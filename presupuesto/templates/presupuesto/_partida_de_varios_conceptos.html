@@ -1,0 +1,36 @@
+{# Una partida de varios conceptos, un renglón debajo de su agrupador en la rama (ADR 0020): su nombre corto, su etiqueta de ubicación y sus conceptos. A control de obra, fuera de una réplica, el nombre corto y la etiqueta para cambiarlos, el botón para quitarla y sus conceptos marcados, con los demás que se pueden marcar de su agrupador, para cambiarlos (`cambiar_conceptos`); si no se le pueden cambiar (`juntada.impide_cambiar`: ella o una de su posición tiene algo cargado, o su posición está ligada), esas casillas y el botón de guardarlos salen desactivados, con el porqué, y el de quitarla, si tampoco se puede quitar (`juntada.impide_quitar`, que nunca impide menos); el nombre corto y la etiqueta siguen editables. En una réplica todo solo se ve. Recibe `juntada` (`partidas.PartidaDeVariosConceptosDeLaRama`), `agrupador` (`partidas.AgrupadorDeLaRama`, el suyo) y `profundidad`. Sin montos. #}
+{% with partida=juntada.partida %}
+  <tr class="sangria-{{ profundidad }} rama__fila--partida" data-partida-de-varios-conceptos="{{ partida.pk }}">
+    <td class="rama__nombre">
+      <span class="etiqueta etiqueta--partida">partida</span>
+      {% if edita and not juntada.es_replica %}
+        <span class="rama__nombre-corto" data-nombre-corto><input type="text" name="nombre-partida-{{ partida.pk }}" value="{{ partida.nombre_corto }}" maxlength="120" aria-label="Nombre corto de {{ juntada.nombre }}"></span>
+      {% else %}
+        <span data-nombre-corto>{{ partida.nombre_corto }}</span>
+      {% endif %}
+      <ul class="rama__conceptos-de-la-partida{% if edita and not juntada.es_replica %} rama__conceptos-de-la-partida--marcables{% endif %}" data-conceptos-de-la-partida>
+        {% for concepto in juntada.conceptos %}<li data-concepto-de-la-partida="{{ concepto.nodo.renglon_id }}">{% if edita and not juntada.es_replica %}<label><input type="checkbox" name="conceptos-partida-{{ partida.pk }}" value="{{ concepto.nodo.renglon_id }}" checked{% include "presupuesto/_desactivado.html" with motivo=juntada.impide_cambiar pk=partida.pk %}> <span><span class="tenue">{{ concepto.nodo.clave }}</span> {{ concepto.nodo.descripcion }}</span></label>{% else %}<span class="tenue">{{ concepto.nodo.clave }}</span> {{ concepto.nodo.descripcion }}{% endif %}</li>{% endfor %}
+      </ul>
+      {% if edita and not juntada.es_replica %}
+        {% if agrupador.para_marcar %}
+          <details class="desplegable rama__para-agregar" data-para-agregar>
+            <summary>Agregarle otros conceptos de «{{ agrupador.opcion.nombre }}»</summary>
+            <ul class="rama__conceptos-de-la-partida rama__conceptos-de-la-partida--marcables">
+              {% for concepto in agrupador.para_marcar %}<li data-concepto-para-agregar="{{ concepto.nodo.renglon_id }}"><label><input type="checkbox" name="conceptos-partida-{{ partida.pk }}" value="{{ concepto.nodo.renglon_id }}"{% include "presupuesto/_desactivado.html" with motivo=juntada.impide_cambiar pk=partida.pk %}> <span><span class="tenue">{{ concepto.nodo.clave }}</span> {{ concepto.nodo.descripcion }}</span></label></li>{% endfor %}
+            </ul>
+          </details>
+        {% endif %}
+        <button type="submit" name="cambiar_conceptos" value="{{ partida.pk }}" class="boton boton--secundario rama__guardar-conceptos"{% include "presupuesto/_desactivado.html" with motivo=juntada.impide_cambiar pk=partida.pk %}>Guardar sus conceptos</button>
+        {% if juntada.impide_cambiar %}<p class="tenue" id="usos-{{ partida.pk }}" data-usos>{{ juntada.impide_cambiar }}</p>{% endif %}
+      {% endif %}
+    </td>
+    <td class="rama__ubicaciones">
+      {% if edita and not juntada.es_replica %}
+        {% include "presupuesto/_etiqueta_de_ubicacion.html" with de="partida" pk=partida.pk valor=partida.etiqueta opcion=juntada %}
+      {% else %}
+        <span class="tenue rama__ubicacion" data-ubicacion>{{ partida.etiqueta_o_rotulo }}{% if edita %} · {% include "presupuesto/_se_cambia_en.html" with donde=juntada.se_edita_en %}{% endif %}</span>
+      {% endif %}
+    </td>
+    {% if edita %}<td class="rama__accion">{% if not juntada.es_replica %}<button type="submit" name="quitar" value="{{ partida.pk }}" class="boton boton--secundario"{% include "presupuesto/_desactivado.html" with motivo=juntada.impide_quitar pk=partida.pk %}>Quitar</button>{% endif %}</td>{% endif %}
+  </tr>
+{% endwith %}

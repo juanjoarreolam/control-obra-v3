@@ -1,0 +1,3 @@
+{% comment %}Encabezado de «Agregar por insumo»: {% include "compras/_pasos_por_insumo.html" with paso="1 de 3" %}.{% endcomment %}
+{% url 'compras:requisicion' requisicion.pk as volver %}
+{% include "_pasos.html" with texto=requisicion.folio que="Agregar por insumo" %}

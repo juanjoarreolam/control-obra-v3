@@ -1,0 +1,6 @@
+{% comment %}Un renglón de la lista de lotes de la obra (`fila`: `ficha_del_lote.FilaDeLote`). Marcas: `data-lote` (con su pk) y `data-presupuesto-del-lote`.{% endcomment %}
+<tr data-lote="{{ fila.lote.pk }}"{% if fila.retirado %} class="renglon--apagado"{% endif %}>
+  <td class="celda--titulo"><a class="folio" href="{% url 'presupuesto:lote' fila.lote.pk %}">{{ fila.lote.nombre }}</a>{% if fila.retirado %} <span class="etiqueta etiqueta--retirado">retirado</span>{% endif %}</td>
+  <td class="celda--folio lotes__presupuesto" data-presupuesto-del-lote>{{ fila.presupuesto.nombre }}</td>
+  <td class="celda--fecha" data-clasificacion>{% include "_manzana_y_etapa.html" with lote=fila.lote %}</td>
+</tr>

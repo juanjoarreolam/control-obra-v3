@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+
+{% block titulo %}Cumplimiento de {{ presupuesto.nombre }} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'programa:cumplimiento' obra.pk %}{% if consulta %}?{{ consulta }}{% endif %}">Cumplimiento semanal</a></li>
+        <li><span aria-current="page">{{ presupuesto.nombre }}</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>{{ presupuesto.nombre }}</h1>
+    <p class="titulo__meta"><span>Cumplimiento semanal por lote</span><span>elige uno para ver sus actividades</span></p>
+  </div>
+
+  {% if not semana %}
+    <p class="vacio">Aún no hay semanas congeladas con actividades programadas: el cumplimiento sale del programa semanal.</p>
+  {% else %}
+    {% include "programa/_semana_del_cumplimiento.html" %}
+    {% include "_filtro_de_lotes.html" %}
+
+    <div class="hoja">
+      <div class="hoja__lado">
+        {% with de_que=de_lo_filtrado|default:"del presupuesto" %}
+          {% include "programa/_resumen_del_cumplimiento.html" with cumplimiento=del_presupuesto.cumplimiento titulo="Cumplimiento "|add:de_que %}
+        {% endwith %}
+      </div>
+
+      <div class="hoja__principal">
+        {% if del_presupuesto.lotes %}
+          <div class="tabla tabla--ligada tabla--lista programa__cumplimientos">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Lote</th>
+                  <th scope="col">Manzana y etapa</th>
+                  <th scope="col" class="numero">Cumplidas</th>
+                  <th scope="col" class="numero">Cumplimiento</th>
+                </tr>
+              </thead>
+              {% if grupos %}
+                {% for del_grupo in grupos %}
+                  {% with grupo=del_grupo.grupo cumplimiento=del_grupo.cumplimiento %}
+                    <tbody data-grupo="{{ grupo.etiqueta }}">
+                      {% include "_banda_de_grupo.html" with columnas=4 detalle="programa/_cumplimiento_del_grupo.html" %}
+                      {% for del_lote in grupo.filas %}{% include "programa/_lote_del_cumplimiento.html" %}{% endfor %}
+                    </tbody>
+                  {% endwith %}
+                {% endfor %}
+              {% else %}
+                <tbody data-lotes>
+                  {% for del_lote in del_presupuesto.lotes %}{% include "programa/_lote_del_cumplimiento.html" %}{% endfor %}
+                </tbody>
+              {% endif %}
+            </table>
+          </div>
+        {% elif etapa or manzana %}
+          <p class="vacio">Ningún lote con esa etapa y esa manzana tiene actividades esa semana.</p>
+        {% else %}
+          <p class="vacio">Ningún lote tiene actividades programadas esa semana.</p>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
+{% endblock %}

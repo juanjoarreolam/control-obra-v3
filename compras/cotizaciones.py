@@ -1,0 +1,195 @@
+"""Cotizaciones: lo que un proveedor ofrece en una obra, capturado por compras.
+
+    capturar(quien, obra, proveedor, precios, *, fecha=None, condiciones=SIN_CONDICIONES)
+    corregir(quien, cotizacion, precios, *, fecha, condiciones, proveedor=None)  # reemplaza
+    Precio(item, precio, unidad=None)  # item: Insumo o ArticuloDeLaBolsa de la obra
+    Condiciones(vigencia, dias_de_entrega, flete, forma_de_pago, dias_de_credito, otras)
+
+El precio es por unidad y sin IVA. Un insumo se cotiza en su unidad de Opus (`unidad=None`) o en
+una de sus unidades de compra; cada renglón guarda el nombre y el factor con que se capturó. Un
+artículo de la bolsa se cotiza en su propia unidad, sin factor (no hay costo de Opus). Si se
+cotiza y su renglón los da su `comprometido.Item`: no se cotiza un artículo de la bolsa cancelado
+o rechazado ni un insumo que ya no se requisita. Al corregir, el renglón ya registrado de uno de
+ellos se conserva tal cual si llega con su mismo precio y en su misma unidad; con otro, se
+rechaza. También al corregir, un precio que llega en la unidad de compra que su renglón ya tenía
+conserva el nombre y el factor guardados, aunque haya dejado de aplicar (ADR 0019); cualquier otra
+tiene que aplicar. Quién puede capturar lo decide la vista (`EDITAR_PEDIDOS`). La confrontación
+está en `compras.comparativo`.
+"""
+
+import datetime
+from dataclasses import dataclass
+from decimal import Decimal
+
+from django.db import transaction
+from django.utils import timezone
+
+from almacen.models import UnidadDeCompra
+from compras import comprometido
+from compras.models import (
+    ArticuloDeLaBolsa,
+    Cotizacion,
+    Flete,
+    FormaDePago,
+    Proveedor,
+    RenglonDeCotizacion,
+)
+from presupuesto.models import Insumo
+
+
+class CotizacionRechazada(Exception):
+    """El mensaje es para quien la capturó."""
+
+
+@dataclass(frozen=True)
+class Precio:
+    item: Insumo | ArticuloDeLaBolsa
+    precio: Decimal
+    unidad: UnidadDeCompra | None = None
+
+
+@dataclass(frozen=True)
+class Condiciones:
+    """Las condiciones de la cotización completa; cada una es opcional (en blanco: el proveedor
+    no la dijo). `otras` es el texto libre para lo que no cabe en los campos."""
+
+    vigencia: datetime.date | None = None
+    dias_de_entrega: int | None = None
+    flete: Flete | str = ""
+    forma_de_pago: FormaDePago | str = ""
+    dias_de_credito: int | None = None
+    otras: str = ""
+
+
+SIN_CONDICIONES = Condiciones()
+
+
+@transaction.atomic
+def capturar(
+    quien,
+    obra,
+    proveedor: Proveedor,
+    precios: list[Precio],
+    *,
+    fecha: datetime.date | None = None,
+    condiciones: Condiciones = SIN_CONDICIONES,
+) -> Cotizacion:
+    renglones = _renglones(obra, precios)
+    fecha = fecha or timezone.localdate()
+    cotizacion = Cotizacion.objects.create(
+        obra=obra,
+        proveedor=proveedor,
+        fecha=fecha,
+        **_condiciones(condiciones, fecha),
+        capturada_por=quien,
+    )
+    _guardar(cotizacion, renglones)
+    return cotizacion
+
+
+@transaction.atomic
+def corregir(
+    quien,
+    cotizacion: Cotizacion,
+    precios: list[Precio],
+    *,
+    fecha: datetime.date,
+    condiciones: Condiciones = SIN_CONDICIONES,
+    proveedor: Proveedor | None = None,
+) -> None:
+    """Corrige lo capturado (un precio mal escrito, uno que faltaba, una condición): sus precios
+    y sus condiciones pasan a ser exactamente `precios` y `condiciones`."""
+    registrados = {
+        comprometido.item(r.item): r
+        for r in cotizacion.renglones.select_related("insumo", "articulo")
+    }
+    renglones = _renglones(cotizacion.obra, precios, registrados)
+    campos = _condiciones(condiciones, fecha)
+    cotizacion.proveedor = proveedor or cotizacion.proveedor
+    cotizacion.fecha = fecha
+    for campo, valor in campos.items():
+        setattr(cotizacion, campo, valor)
+    cotizacion.save(update_fields=["proveedor", "fecha", *campos])
+    cotizacion.renglones.all().delete()
+    _guardar(cotizacion, renglones)
+
+
+def _condiciones(condiciones: Condiciones, fecha: datetime.date) -> dict:
+    """Los campos de la cotización para `condiciones`, o `CotizacionRechazada`."""
+    if condiciones.flete and condiciones.flete not in Flete.values:
+        raise CotizacionRechazada("Elige si el flete va incluido o aparte.")
+    if condiciones.forma_de_pago and condiciones.forma_de_pago not in FormaDePago.values:
+        raise CotizacionRechazada("Elige la forma de pago: contado o crédito.")
+    if condiciones.dias_de_credito is not None:
+        if condiciones.forma_de_pago != FormaDePago.CREDITO:
+            raise CotizacionRechazada("Los días de crédito van solo con crédito.")
+        if condiciones.dias_de_credito <= 0:
+            raise CotizacionRechazada("Los días de crédito deben ser mayores que cero.")
+    if condiciones.dias_de_entrega is not None and condiciones.dias_de_entrega < 0:
+        raise CotizacionRechazada("Los días de entrega no pueden ser negativos.")
+    if condiciones.vigencia is not None and condiciones.vigencia < fecha:
+        raise CotizacionRechazada("La vigencia no puede ser anterior a la fecha de la cotización.")
+    return {
+        "vigencia": condiciones.vigencia,
+        "dias_de_entrega": condiciones.dias_de_entrega,
+        "flete": condiciones.flete or "",
+        "forma_de_pago": condiciones.forma_de_pago or "",
+        "dias_de_credito": condiciones.dias_de_credito,
+        "otras_condiciones": (condiciones.otras or "").strip(),
+    }
+
+
+def _guardar(cotizacion, renglones) -> None:
+    for renglon in renglones:
+        renglon.cotizacion = cotizacion
+    RenglonDeCotizacion.objects.bulk_create(renglones)
+
+
+def _renglones(
+    obra, precios: list[Precio], registrados: dict | None = None
+) -> list[RenglonDeCotizacion]:
+    """Los renglones de `precios`, sin guardar, o `CotizacionRechazada`. `registrados` son los
+    de la cotización que se corrige, por item: el de un item que ya no se cotiza se conserva si
+    llega con su mismo precio y en su misma unidad."""
+    if not precios:
+        raise CotizacionRechazada("Escribe al menos un precio.")
+    registrados = registrados or {}
+    vistos = set()
+    renglones = []
+    for precio in precios:
+        item = comprometido.item(precio.item)
+        if item.fila.obra_id != obra.pk:
+            raise CotizacionRechazada(f"«{item.fila}» no es de esta obra.")
+        if item in vistos:
+            raise CotizacionRechazada(f"«{item.fila}» viene dos veces.")
+        vistos.add(item)
+        if precio.precio is None or precio.precio <= 0:
+            raise CotizacionRechazada(f"El precio de «{item.fila}» debe ser mayor que cero.")
+        renglones.append(_renglon(item, precio, registrados.get(item)))
+    return renglones
+
+
+def _renglon(item, precio: Precio, registrado: RenglonDeCotizacion | None) -> RenglonDeCotizacion:
+    if item.por_que_no_se_cotiza and _sin_cambio(registrado, precio):
+        return RenglonDeCotizacion(
+            insumo_id=registrado.insumo_id,
+            articulo_id=registrado.articulo_id,
+            unidad_de_compra_id=registrado.unidad_de_compra_id,
+            unidad=registrado.unidad,
+            factor=registrado.factor,
+            precio=registrado.precio,
+        )
+    try:
+        return item.renglon_de_cotizacion(precio.precio, precio.unidad, registrado)
+    except comprometido.NoSeCotiza as error:
+        raise CotizacionRechazada(str(error)) from None
+
+
+def _sin_cambio(registrado: RenglonDeCotizacion | None, precio: Precio) -> bool:
+    """El precio llega como quedó registrado: el mismo precio, en la misma unidad de compra (o
+    en ninguna)."""
+    return (
+        registrado is not None
+        and registrado.precio == precio.precio
+        and registrado.unidad_de_compra_id == (precio.unidad.pk if precio.unidad else None)
+    )

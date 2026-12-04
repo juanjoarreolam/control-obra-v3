@@ -1,0 +1,12 @@
+{# Una lista de «Por revisar» con la liga a la fila de cada partida y, a quien edita (`edita`), su «Quitar», desactivado con su porqué si no se puede quitar, como el de la rama. Recibe `filas`: cada una con su `partida`, su `enlace` (la pantalla de partidas en la rama de su lote, en su fila; `partidas.PendienteEnSuLote`) y lo que impide quitarla (`impide_quitar`, `partidas.Impedimentos.quitar`). La partida tiene lote y puede salir también en la rama, con su porqué: el de aquí lleva otro id. #}
+<form method="post">
+  {% csrf_token %}
+  <div class="tabla tabla--apilada">
+    <table>
+      <thead><tr><th scope="col">Partida de control</th><th scope="col">Ubicación</th>{% if edita %}<th scope="col"><span class="solo-lector">Quitar</span></th>{% endif %}</tr></thead>
+      <tbody>
+        {% for fila in filas %}{% with partida=fila.partida su_porque=fila.partida.pk|stringformat:"s"|add:"-en-pendientes" %}<tr data-partida="{{ partida.pk }}"><td>{{ partida.nombre }}</td><td data-ubicacion data-etiqueta="Ubicación"><a href="{{ fila.enlace }}">{% include "presupuesto/_ubicacion_de_la_partida.html" %}</a></td>{% if edita %}<td><button type="submit" name="quitar" value="{{ partida.pk }}" class="boton boton--secundario"{% include "presupuesto/_desactivado.html" with motivo=fila.impide_quitar pk=su_porque %}>Quitar</button>{% if fila.impide_quitar %} <span class="tenue" id="usos-{{ su_porque }}" data-usos>{{ fila.impide_quitar }}</span>{% endif %}</td>{% endif %}</tr>{% endwith %}{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</form>

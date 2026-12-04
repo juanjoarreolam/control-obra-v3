@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% load del_subcontrato %}
+
+{% block titulo %}{{ nombre }} · {{ contrato.folio }} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'subcontratos:contrato' contrato.pk %}" title="{{ contrato }}">{{ contrato.folio }}</a></li>
+        <li><a href="{% url 'subcontratos:alcance' contrato.pk %}">Posiciones de {{ obra.nombre }}</a></li>
+        <li><span aria-current="page">{{ nombre }}</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>{{ nombre }}</h1>
+    <p class="titulo__meta">{% if presupuesto %}<span>{{ presupuesto.nombre }}</span>{% endif %}<span>{{ contrato }}</span></p>
+    {% if not contrato.editable %}<p class="tenue texto-corrido">Autorizado: lo que cambies va como cambio por autorizar; lo que salga queda libre desde el día en que se autorice.</p>{% endif %}
+  </div>
+
+  <form method="post" class="formulario renglon-del-alcance">
+    {% csrf_token %}
+    <div data-errores>{{ form.non_field_errors }}</div>
+    <div class="renglon-del-alcance__precio">
+      <div class="renglon-del-alcance__campo">{{ form.precio.as_field_group }}</div>
+      {% if opus %}
+        <p class="tenue renglon-del-alcance__opus" data-opus-por-lote>{{ opus.lectura.rotulo }}{% if opus.con_lotes %} por lote{% endif %}: {% if opus.varia %}de {{ opus.desde|pesos }} a {{ opus.hasta|pesos }}{% else %}{{ opus.desde|pesos }}{% endif %}</p>
+        {% include "subcontratos/_opus_a_salario_real.html" with lectura=opus.lectura %}
+      {% endif %}
+    </div>
+    <fieldset>
+      <legend>Lotes</legend>
+      <ul class="casillas casillas--lotes">
+        {% for o, cifra in opciones_con_opus %}
+          <li data-opcion>
+            <label><input type="checkbox" name="lote" value="{{ o.valor }}"{% if o.valor in marcadas %} checked{% endif %}{% if not o.en_el_contrato and o.ocupada_por or not o.en_el_contrato and o.no_entra %} disabled{% endif %}>
+              <span class="casilla__texto">
+                <strong data-lote-de-la-opcion>{% if o.lote %}{{ o.lote }}{% else %}Sin lotes{% endif %}</strong>
+                {% if cifra is not None %}<span class="tenue casilla__opus" data-opus-del-lote>{{ cifra|pesos }}</span>{% endif %}
+                {% if o.ocupada_por %}<span class="tenue">en el contrato {{ o.ocupada_por }}</span>{% elif o.no_entra %}<span class="tenue">{{ o.no_entra }}: no entra</span>{% endif %}
+              </span>
+            </label>
+          </li>
+        {% endfor %}
+      </ul>
+    </fieldset>
+    {% if not contrato.editable %}<div>{{ form.descripcion.as_field_group }}</div>{% endif %}
+    <button type="submit" class="boton">{% if contrato.editable %}Guardar{% else %}Enviar el cambio a autorización{% endif %}</button>
+  </form>
+{% endblock %}

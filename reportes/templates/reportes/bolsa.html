@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% load cantidades reporte %}
+
+{% block titulo %}Reporte de la bolsa · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li>Reportes</li>
+        <li><span aria-current="page">Reporte de la bolsa</span></li>
+      </ol>
+    </nav>
+    <div class="cabecera__acciones">
+      <a class="boton boton--secundario" href="{{ excel }}">{% include "_icono.html" with nombre="descargar" %}Excel</a>
+    </div>
+  </header>
+
+  <div class="titulo">
+    <h1>Reporte de la bolsa</h1>
+    <p class="titulo__meta"><span>{{ obra.nombre }}</span><span>lo recibido al {{ reporte.al|date:"d/m/Y" }}, sin IVA, con la versión vigente</span></p>
+  </div>
+
+  <div class="reporte-de-costo__barra">
+    <form method="get" class="programa__filtros reporte-de-costo__filtros" data-filtros-del-reporte>
+      <div class="programa__filtro">
+        <label for="al">Recibido al</label>
+        <input type="date" id="al" name="al" value="{{ reporte.al|date:'Y-m-d' }}" max="{{ hoy|date:'Y-m-d' }}">
+      </div>
+      <button type="submit" class="boton boton--secundario">Ver</button>
+    </form>
+  </div>
+
+  <div class="hoja hoja--suelta">
+    <div class="hoja__principal">
+      <section class="seccion" aria-labelledby="por-presupuesto" data-por-presupuesto>
+        <div class="seccion__cab"><h2 id="por-presupuesto">Total por presupuesto e insumo</h2></div>
+        {% if reporte.por_presupuesto %}
+          <div class="tabla tabla--costo">
+            <table>
+              <thead>
+                <tr><th scope="col">Insumo</th><th scope="col" class="numero">Importe</th></tr>
+              </thead>
+              {% for grupo in reporte.por_presupuesto %}
+                <tbody data-grupo="{{ grupo.clave.nombre }}">
+                  {% include "_banda_de_grupo.html" with columnas=2 %}
+                  {% for herramienta in grupo.filas %}
+                    <tr>
+                      <td class="costo__que">{{ herramienta.insumo.clave }} {{ herramienta.insumo.descripcion }}</td>
+                      <td class="numero" data-etiqueta="Importe">{{ herramienta.importe|pesos }}</td>
+                    </tr>
+                  {% endfor %}
+                  {% include "_banda_de_grupo.html" with columnas=2 pie=True subtotal=grupo.subtotal %}
+                </tbody>
+              {% endfor %}
+              <tfoot data-total-de-la-bolsa>
+                <tr>
+                  <td class="costo__que">Total</td>
+                  <td class="numero" data-etiqueta="Importe">{{ reporte.bolsa.total|pesos }}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        {% else %}
+          <p class="vacio" data-sin-insumos>{{ notas.sin_insumos }}</p>
+        {% endif %}
+      </section>
+
+      <section class="seccion" aria-labelledby="por-semana">
+        <div class="seccion__cab"><h2 id="por-semana">Recibido por semana de la obra</h2></div>
+        {% if reporte.semanas %}
+          <div class="tabla tabla--costo">
+            <table>
+              <thead>
+                <tr><th scope="col">Semana</th><th scope="col" class="numero">Recibido</th></tr>
+              </thead>
+              <tbody>
+                {% for fila in reporte.semanas %}
+                  <tr data-semana-de-la-bolsa>
+                    <td class="costo__que costo__semana">Del {{ fila.semana.inicio|date:"d/m/Y" }} al {{ fila.semana.fin|date:"d/m/Y" }}</td>
+                    <td class="numero" data-etiqueta="Recibido">{{ fila.recibido|pesos }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+              <tfoot data-total-recibido>
+                <tr>
+                  <td class="costo__que">Total al {{ reporte.al|date:"d/m/Y" }}</td>
+                  <td class="numero" data-etiqueta="Recibido">{{ reporte.recibido|pesos }}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <p class="tenue texto-corrido">{{ notas.semanas }}</p>
+        {% else %}
+          <p class="vacio" data-sin-recibido>{{ notas.sin_recibido }}</p>
+        {% endif %}
+      </section>
+
+      <section class="seccion" aria-labelledby="por-articulo">
+        <div class="seccion__cab">
+          <h2 id="por-articulo">Artículos{% if reporte.articulos %} <span class="seccion__cuenta">{{ reporte.articulos|length }}</span>{% endif %}</h2>
+        </div>
+        {% if reporte.articulos %}
+          <div class="tabla tabla--costo">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Artículo</th>
+                  <th scope="col">Pidió</th>
+                  <th scope="col">Estado</th>
+                  <th scope="col" class="numero">Cantidad</th>
+                  <th scope="col" class="numero">Pedido</th>
+                  <th scope="col" class="numero">Recibido</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for fila in reporte.articulos %}
+                  <tr data-articulo-de-la-bolsa>
+                    <td class="costo__que"><span class="folio">{{ fila.articulo.folio }}</span> {{ fila.articulo.descripcion }}</td>
+                    <td data-etiqueta="Pidió">{{ fila.articulo.pedido_por }}</td>
+                    <td data-etiqueta="Estado"><span class="etiqueta etiqueta--{{ fila.articulo.estado }}">{{ fila.articulo.get_estado_display }}</span></td>
+                    <td class="numero" data-etiqueta="Cantidad">{{ fila.articulo.cantidad|cifra }} {{ fila.articulo.unidad }}</td>
+                    <td class="numero" data-etiqueta="Pedido">{{ fila.pedido|pesos }}</td>
+                    <td class="numero" data-etiqueta="Recibido">{{ fila.recibido|pesos }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+              <tfoot data-total-de-los-articulos>
+                <tr>
+                  <td class="costo__que" colspan="4">Total</td>
+                  <td class="numero" data-etiqueta="Pedido">{{ reporte.bolsa.comprometido|pesos }}</td>
+                  <td class="numero" data-etiqueta="Recibido">{{ reporte.recibido|pesos }}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <p class="tenue texto-corrido">{{ notas.articulos }}</p>
+        {% else %}
+          <p class="vacio" data-sin-articulos>{{ notas.sin_articulos }}</p>
+        {% endif %}
+      </section>
+    </div>
+
+    <aside class="hoja__lado" aria-label="Cifras de la bolsa">
+      <section class="lado__bloque" aria-labelledby="cifras">
+        <h2 id="cifras">Bolsa de la obra</h2>
+        <dl class="propiedades" data-cifras-de-la-bolsa>
+          <dt>Total</dt><dd data-cifra="total">{{ reporte.bolsa.total|pesos }}</dd>
+          <dt>Comprometido hoy</dt><dd data-cifra="comprometido">{{ reporte.bolsa.comprometido|pesos }}</dd>
+          <dt>Disponible hoy</dt><dd data-cifra="disponible"><strong>{{ reporte.bolsa.disponible|pesos }}</strong></dd>
+          <dt>{{ notas.recibido_al }}</dt><dd data-cifra="recibido">{{ reporte.recibido|pesos }}</dd>
+        </dl>
+      </section>
+    </aside>
+  </div>
+{% endblock %}

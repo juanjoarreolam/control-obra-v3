@@ -1,0 +1,192 @@
+%% Administrador: facultades sobre la app, no un rol de obra.
+%% Catálogo: docs/diagramas/catalogo.md, fila 3. Flujo completo: general/flujo-general.mmd.
+flowchart TB
+  subgraph facultad ["Qué es"]
+    direction LR
+    noEsRol["<b>Facultad, no rol</b><br/>Se marca en el usuario y no depende de la obra: ve todas las obras, edita su ficha, publica en cualquiera, administra las unidades de compra y sube las facturas de los proveedores; para capturar o autorizar dentro de una obra necesita además un rol en ella"]
+  end
+
+  subgraph usuarios ["Usuarios, contratistas y roles"]
+    direction LR
+    alta["Da de alta a una persona de la constructora con contraseña temporal"]
+    primerIngreso["El usuario entra con la temporal y la app lo obliga a cambiarla antes de cualquier otra pantalla"]
+    edita["Edita o desactiva un usuario"]
+    superusuario{"¿El usuario es superusuario o staff de Django, y quien lo edita no es superusuario?"}
+    soloSuper["Solo lo cambia un superusuario"]
+    queCambia{"¿Qué cambia?"}
+    ultimoAdmin{"¿Quedaría la app sin ningún administrador activo?"}
+    noCambia["No se guarda"]
+    guardado["Se guarda"]
+    restablece["Restablece la contraseña: queda temporal y el usuario debe cambiarla en su siguiente entrada"]
+    contratistas["Contratistas: alta y edición, sin historial; son la contraparte de los contratos y no tienen usuario"]
+    roles["Roles: crea roles con nombre único y elige qué acciones de rol permite cada uno, agrupadas en 11 módulos de ver a editar a autorizar (nunca las del administrador); ningún rol se borra"]
+    asigna["Asigna a cada usuario un rol en una obra o en todas, incluidas las futuras; o se lo quita"]
+    bloqueoEntrada["Cinco intentos fallidos de un usuario, o 20 desde una IP, en 15 minutos bloquean la entrada 15 minutos"]
+
+    alta --> primerIngreso
+    edita --> superusuario
+    superusuario -- "sí" --> soloSuper
+    superusuario -- "no" --> queCambia
+    queCambia -- "sus datos o si está activo" --> ultimoAdmin
+    queCambia -- "su contraseña" --> restablece
+    ultimoAdmin -- "sí" --> noCambia
+    ultimoAdmin -- "no" --> guardado
+    roles --> asigna
+  end
+
+  subgraph obras ["Obras y empresas"]
+    direction LR
+    obra["Da de alta y edita obras: nombre, fecha de corte y umbral de autorización de pedidos"]
+    corteUsado{"¿Cambia la fecha de corte de una obra con saldo inicial de avance (abierto o cerrado) o con compras previas?"}
+    corteFijo["La fecha de corte no se cambia"]
+    ficha["Ficha de la obra: domicilio y día de inicio de su semana (también control de obra)"]
+    empresas["Empresas del grupo a las que se factura cada pedido, cada una con su RFC, obligatorio y sin repetirse; los folios de pedido van por empresa"]
+    rfcConComprobantes{"¿Cambia el RFC de una empresa con comprobantes?"}
+    rfcFijo["Su RFC no se cambia: para el RFC nuevo se da de alta otra empresa"]
+    firmantes["Firmantes de cada contrato con el cliente: «Realizó» y «Autorizó», con nombre, cargo e imagen de firma; la firma solo entra al emitir"]
+
+    obra --> corteUsado
+    corteUsado -- "sí" --> corteFijo
+    obra --> ficha
+    empresas --> rfcConComprobantes
+    rfcConComprobantes -- "sí" --> rfcFijo
+  end
+
+  subgraph importacion ["Importación de Opus, en su equipo"]
+    direction LR
+    respaldo["Saca el respaldo .bak (o un .zip con uno) del proyecto de Opus"]
+    comando["Corre importar_opus: restaura el respaldo en un SQL Server en Docker, lee el proyecto y borra la base temporal"]
+    cuadra{"¿El árbol cuelga de la raíz, los conceptos suman el total de la hoja y la explosión cuadra con esa suma a ±0.01 %?"}
+    respaldoInconsistente["Se rechaza el respaldo"]
+    archivo["Archivo .presupuesto.json.gz listo para subir"]
+
+    respaldo --> comando --> cuadra
+    cuadra -- "no" --> respaldoInconsistente
+    cuadra -- "sí" --> archivo
+  end
+
+  subgraph publicacion ["Publicación de una versión de presupuesto"]
+    direction LR
+    sube["Sube el archivo a la obra (hasta 20 MB)"]
+    valido{"¿Formato, versión y árbol válidos?"}
+    archivoInvalido["Se rechaza el archivo"]
+    destino["Destino: si el archivo de Opus ya es origen de un presupuesto de la obra, va a ese; si no, elige otro existente o uno nuevo"]
+    conflictos["Resuelve los insumos que chocan con los de otros presupuestos vigentes o con historia en compras o almacén: conserva la unidad y descripción de la obra o toma las del archivo; ve el costo de cada lado aunque no tenga rol en la obra, y qué unidades de compra dejarían de aplicar si toma la del archivo"]
+    cambiaMedida{"¿Alguna clave en conflicto cambia de unidad?"}
+    avisoMedida["Avisa que conservar o tomar solo es correcto si es la misma medida con otro nombre: la app no convierte cantidades; un cambio de medida se corrige en Opus"]
+    esBase{"¿Es la primera versión del presupuesto?"}
+    nivel["Elige el nivel de lotificación (la app propone uno); cada agrupador de ese nivel es un lote"]
+    otroArchivo{"¿Viene de otro archivo de Opus?"}
+    coincidencia{"¿Casa al menos el 50 % de los IDs de Opus con la versión anterior?"}
+    hayErrores{"¿Hay errores: conflictos sin resolver, nombre largo o repetido (si es nuevo), claves con distinta unidad o descripción, nivel inexistente?"}
+    rechazada["No se publica"]
+    avisosRevision["Avisa, sin impedir publicar: partidas que saldrán de la rama modelo (cuáles quedarán pendientes, y aparte las retiradas que el archivo trae de vuelta fuera del lote de la rama modelo), que quedarán fuera de los lotes (aparte las de la rama modelo, que no se quitan y se resuelven con otra versión; si la obra tiene abierto su saldo inicial de avance, no se cerrará hasta entonces) o una dentro de otra (solo las parejas nuevas), y las que quedarán pendientes sin que el archivo las mueva o al pasar a un lote que ya tiene otra de su posición; qué lote sucede a la rama modelo si el archivo retira su lote; qué conceptos salen de una partida de varios conceptos y cuáles quedan retiradas sin ninguno; la mano de obra con más de un salario base para la misma clave"]
+    publica["Publica: versión vigente nueva; hereda lotes, partidas de control y viviendas por ID de Opus; lo que salió queda retirado; un lote que vuelve con los mismos ID queda como réplica de la rama modelo y, si no tiene excepciones en sus viviendas, recibe las del prototipo de hoy"]
+    avisoControl["Avisa a quien elige las partidas de control en la obra, menos a quien publicó, cuántas partidas de control pendientes y conceptos sin partida dejó la versión (en la versión base, que elija sus partidas); la versión siguiente del mismo presupuesto reemplaza o retira el que no se leyó"]
+    avisosPublicacion["Ve los avisos de la publicación: a qué lote pasó la rama modelo y lo que la réplica no pudo hacer en los lotes nuevos (partidas que no casaron, conceptos que ya son de otra partida en su lote), para elegirlo a mano; y los lotes que volvieron con excepciones en sus viviendas, que las conservan, para avisarle a control de obra"]
+    cambiarNivel{"¿Cambiar después el nivel de lotificación con partidas de control o lotes con cargos?"}
+    nivelFijo["No se cambia"]
+
+    sube --> valido
+    valido -- "no" --> archivoInvalido
+    valido -- "sí" --> destino --> conflictos --> cambiaMedida
+    cambiaMedida -- "sí" --> avisoMedida --> esBase
+    cambiaMedida -- "no" --> esBase
+    esBase -- "sí" --> nivel --> hayErrores
+    esBase -- "no" --> otroArchivo
+    otroArchivo -- "sí" --> coincidencia
+    otroArchivo -- "no" --> avisosRevision
+    coincidencia -- "no" --> rechazada
+    coincidencia -- "sí" --> avisosRevision --> hayErrores
+    hayErrores -- "sí" --> rechazada
+    hayErrores -- "no" --> publica --> avisosPublicacion
+    publica --> avisoControl
+    publica --> cambiarNivel
+    cambiarNivel -- "sí" --> nivelFijo
+  end
+
+  subgraph unidades ["Unidades de compra, compartidas por clave entre obras"]
+    direction LR
+    pendientesUnidades["Le llegan a sus pendientes, en la obra desde la que se dio de alta o se propuso: unidad nueva por revisar, corrección de factor por autorizar y nombre nuevo por revisar; abre la página de unidades de la clave sin rol en la obra"]
+    revisaUnidad["Marca revisada la unidad, y con ella su nombre nuevo del catálogo: es un control posterior, la unidad se usa desde que se dio de alta"]
+    propuesta["Compras propone, con motivo, otro factor; mientras no se autorice vale el actual, y una propuesta nueva reemplaza a la pendiente"]
+    autorizaFactor{"¿Autoriza la corrección de factor?"}
+    rechazoFactor["La rechaza con motivo: el factor no cambia"]
+    corrigeDirecto["Corrige directo el factor, sin propuesta: la corrección pendiente, si la hay, queda reemplazada"]
+    factorNuevo["El factor nuevo vale en todas las obras que comparten la unidad, para lo que se capture después; lo ya capturado conserva el suyo"]
+    avisoQuienPropuso["Aviso a quien la propuso, con liga a la página de unidades si aún la abre"]
+    historialUnidad["Cada alta, propuesta, autorización, rechazo, corrección y revisión queda en el historial de la unidad"]
+    catalogo["Catálogo de unidades (menú General): renombra un nombre, y con él sus unidades de compra en todas las obras; borra uno que nadie usa; marca revisado un nombre nuevo sin unidades de compra"]
+    noRenombra["No se renombra ni se borra una unidad de Opus, no se le pone el nombre de otro del catálogo, y no se borra uno que es unidad de compra de alguna clave"]
+
+    pendientesUnidades --> revisaUnidad
+    pendientesUnidades --> autorizaFactor
+    propuesta --> autorizaFactor
+    autorizaFactor -- "sí" --> factorNuevo
+    autorizaFactor -- "no" --> rechazoFactor
+    corrigeDirecto --> factorNuevo
+    factorNuevo --> avisoQuienPropuso
+    rechazoFactor --> avisoQuienPropuso
+    factorNuevo --> historialUnidad
+    pendientesUnidades --> catalogo --> noRenombra
+  end
+
+  subgraph facturas ["Facturas de los proveedores (detalle: facturas-del-proveedor.mmd)"]
+    direction LR
+    subir["Subir facturas (desde la bandeja de facturas): los XML de todas las empresas a la vez, sueltos o en un ZIP, hasta 50 comprobantes"]
+    queResulto["Ve qué pasó con cada archivo: nueva, guardada sin mostrar, repetida o rechazada con su motivo"]
+    emisores["Al pie de la bandeja, solo él ve los emisores sin registrar por RFC: nombre, cuántas facturas e importe por moneda"]
+    mismoNombre{"¿Ya hay un proveedor con ese nombre?"}
+    altaEmisor["Lo da de alta como proveedor con el RFC y el nombre ya puestos, aunque no edite pedidos"]
+    otroRfc{"¿Ese proveedor ya tiene otro RFC?"}
+    ponerRfc["Le pone el RFC del emisor; sus facturas aparecen en la bandeja"]
+    noRegistra["No se registra"]
+    proveedoresAdmin["Abre y edita la lista de proveedores, aunque no tenga rol en ninguna obra"]
+    abreBandeja["Abre la bandeja con sus importes, pero no liga, marca ni desliga: eso es de quien edita pedidos y ve costos"]
+    tokenScript["Genera o revoca el token del script; la pantalla dice cuándo se generó y se usó, y si ya no sirve porque quien lo generó ya no sube facturas"]
+
+    subir --> queResulto
+    emisores --> mismoNombre
+    mismoNombre -- "no" --> altaEmisor
+    mismoNombre -- "sí" --> otroRfc
+    otroRfc -- "no" --> ponerRfc
+    otroRfc -- "sí" --> noRegistra
+  end
+
+  subgraph scriptSat ["Script de facturas del SAT, en su equipo"]
+    direction LR
+    asistente["Corre el asistente de instalación: crea la cuenta de Windows del script, le pasa las e.firmas desde una USB y las contraseñas y el token tecleados en su ventana, y registra las dos tareas"]
+    madrugada["Cada noche a las 02:00, como esa cuenta, baja del SAT con la e.firma de cada empresa y sube a la app; la e.firma no sale de esa cuenta"]
+    fallaEmpresa["Una empresa que falla no detiene a las demás; la dirección de la app debe ser https o no le manda el token"]
+    recordar{"Al iniciar su sesión: ¿algo falló varias noches, la app rechaza el token, una e.firma vence en 30 días o menos, o el estado para el aviso no se lee?"}
+    cuadro["Le muestra un cuadro con lo que pasa"]
+    mantener["Lo trae al día solo desde main, y renueva e.firmas o cambia el token repitiendo etapas del asistente"]
+
+    asistente --> madrugada --> fallaEmpresa
+    madrugada --> recordar
+    recordar -- "sí" --> cuadro
+  end
+
+  subgraph historial ["Historial de cambios"]
+    direction LR
+    registro["Consulta quién dio, quitó o cambió usuarios, roles, asignaciones, empresas y firmantes, el nivel de lotificación o las viviendas de un prototipo, quién autorizó, rechazó o emitió qué en las obras, y cada subida de facturas con cuántos archivos tuvo cada resultado, y cuándo"]
+  end
+
+  importacion -- "archivo .presupuesto.json.gz" --> publicacion
+  obras -- "la obra donde se publica" --> publicacion
+  publicacion -- "tomar la unidad del archivo: dejan de aplicar en la obra sus unidades de compra" --> unidades
+  usuarios -- "cada alta, cambio y asignación" --> historial
+  obras -- "cada cambio de empresas y firmantes" --> historial
+  obras -- "el RFC de cada empresa: a cuál va cada factura" --> facturas
+  scriptSat -- "lo que baja cada noche, con el token" --> facturas
+  facturas -- "cada subida" --> historial
+
+  classDef presupuesto fill:#e8f0fe,stroke:#1a56db,stroke-width:2px
+  classDef advertencia fill:#fff4e5,stroke:#d97706,stroke-width:2px
+  classDef bloqueo fill:#fdecea,stroke:#c62828,stroke-width:2px
+  classDef planeado stroke-dasharray:5 5
+
+  class cuadra presupuesto
+  class avisoMedida,avisosRevision,avisosPublicacion,avisoControl advertencia
+  class soloSuper,noCambia,corteFijo,rfcFijo,respaldoInconsistente,archivoInvalido,rechazada,nivelFijo,noRenombra,noRegistra bloqueo
+  class cuadro advertencia

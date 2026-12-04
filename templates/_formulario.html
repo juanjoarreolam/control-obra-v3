@@ -1,0 +1,6 @@
+{% comment %}Formulario estándar: {% include "_formulario.html" with boton="Guardar" %}; con `secundario`, su botón no es el principal de la pantalla.{% endcomment %}
+<form method="post" class="formulario">
+  {% csrf_token %}
+  {{ form }}
+  <button type="submit" class="boton{% if secundario %} boton--secundario{% endif %}">{{ boton }}</button>
+</form>

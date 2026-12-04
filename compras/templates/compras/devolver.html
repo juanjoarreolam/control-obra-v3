@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% load cantidades static %}
+
+{% block titulo %}Devolver al proveedor · {{ pedido.folio }} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'compras:recepcion' recepcion.pk %}">Recepción de {{ pedido.folio }}</a></li>
+        <li><span aria-current="page">Devolver al proveedor</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Devolver a {{ pedido.proveedor }}</h1>
+    <p class="titulo__meta"><span class="folio">{{ pedido.folio }}</span><span>Recepción del {{ recepcion.recibida_en|date:"j M Y, H:i" }}{% if recepcion.remision %} · remisión {{ recepcion.remision }}{% endif %}</span></p>
+  </div>
+
+  {% if directos %}
+    <p class="tenue">No se devuelve desde aquí lo que llegó directo al frente (no está en el almacén): {% for d in directos %}{{ d.descripcion }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>
+  {% endif %}
+  {% if form.insumos %}
+    <form method="post" class="formulario" data-enviar-una-vez>
+      {% csrf_token %}
+      {{ form.token }}
+      <div data-errores-de-la-devolucion>{{ form.token.errors }}{{ form.non_field_errors }}</div>
+      <section class="seccion" aria-labelledby="insumos">
+        <div class="seccion__cab">
+          <h2 id="insumos">Insumos <span class="seccion__cuenta">{{ form.insumos|length }}</span></h2>
+        </div>
+        <div class="tabla tabla--recibir tabla--captura" data-insumos-por-devolver>
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Insumo</th>
+                <th scope="col" class="numero">Recibido</th>
+                <th scope="col">Devolver</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for insumo, queda, cantidad in form.insumos %}
+                <tr data-captura>
+                  <td class="celda--insumo">
+                    <strong data-insumo>{{ insumo.descripcion }}</strong>
+                    {% for recibido, queda_del_renglon in insumo.en_el_almacen %}
+                      {% with origen=recibido.renglon.renglon_de_requisicion %}
+                        <span class="tenue"><span data-origen>{% if origen %}Regresa a {{ origen.requisicion.folio }} · {{ origen.partida.nombre }}{% if origen.lote %} · {{ origen.lote.nombre }}{% endif %}{% else %}Regresa a la Bolsa de la obra · {{ recibido.renglon.articulo.folio }}{% endif %}</span>{% if insumo.en_el_almacen|length > 1 %}: llegaron {{ recibido.cantidad|cifra }} {{ recibido.renglon.unidad }}{% endif %}</span>
+                      {% endwith %}
+                    {% endfor %}
+                    <span class="tenue" {% include "almacen/_en_unidad.html" with u=queda rebasa="Rebasa lo que se puede devolver:" %}>Se pueden devolver {{ queda.cifra|cifra }} {{ insumo.unidad }}{% if queda.opus %} {{ queda.opus }}{% endif %}{% if insumo.insumo.es_de_la_bolsa %} · bolsa de la obra: no sale del almacén{% else %} · sale del almacén{% endif %}</span>
+                  </td>
+                  <td class="numero celda--cifra"><span class="cantidad">{{ insumo.al_almacen|cifra }} {{ insumo.unidad }}</span></td>
+                  <td class="celda--captura">
+                    {% include "almacen/_cantidad_con_maximo.html" with campo=cantidad %}
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <div class="recibir__campo formulario--angosto">{{ form.motivo.as_field_group }}</div>
+      <p class="tenue">Lo devuelto vuelve a quedar por pedir en su requisición y deja de contar en el pedido: baja su importe y su saldo por pagar.</p>
+      <button type="submit" class="boton boton--fijo">Registrar devolución</button>
+    </form>
+    <script src="{% static 'js/capturas.js' %}" defer></script>
+    <script src="{% static 'js/enviar-una-vez.js' %}" defer></script>
+  {% else %}
+    <p class="vacio" data-nada-por-devolver>No hay nada de esta recepción que se pueda devolver desde el almacén.</p>
+    <p class="tenue">Lo devuelto vuelve a quedar por pedir en su requisición y deja de contar en el pedido: baja su importe y su saldo por pagar.</p>
+  {% endif %}
+{% endblock %}

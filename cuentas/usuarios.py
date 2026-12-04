@@ -1,0 +1,115 @@
+"""Alta, cambios y restablecimiento de contraseña de usuarios, con su historial de cambios.
+
+Regla fija (ADR 0002): siempre queda al menos un administrador activo. A los superusuarios y a
+los usuarios staff solo los cambia un superusuario: el admin de Django es solo para emergencias
+técnicas (ADR 0004).
+"""
+
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.db.models import Q
+
+from cuentas import historial
+
+CAMPOS_EDITABLES = ("first_name", "last_name", "email", "is_active", "es_administrador")
+
+SIN_ADMINISTRADOR = "Debe quedar al menos un administrador activo."
+SOLO_SUPERUSUARIOS = "A los superusuarios y a los usuarios staff solo los cambia un superusuario."
+
+
+def puede_cambiar(quien, usuario) -> bool:
+    """¿Puede `quien` cambiar o restablecer la contraseña de `usuario`?"""
+    return quien.is_superuser or not (usuario.is_superuser or usuario.is_staff)
+
+
+def exigir_que_puede_cambiar(quien, usuario) -> None:
+    if not puede_cambiar(quien, usuario):
+        raise ValidationError(SOLO_SUPERUSUARIOS)
+
+
+@transaction.atomic
+def dar_de_alta(quien, *, username: str, contrasena: str, **campos):
+    """Crea un usuario con una contraseña temporal que deberá cambiar al entrar."""
+    usuario = get_user_model().objects.create_user(
+        username=username, password=contrasena, debe_cambiar_contrasena=True, **campos
+    )
+    administrador = " (administrador)" if usuario.es_administrador else ""
+    historial.registrar(
+        quien,
+        f"Dio de alta a {usuario.username}{administrador}.",
+        usuario=usuario,
+        detalle={campo: _legible(getattr(usuario, campo)) for campo in CAMPOS_EDITABLES},
+    )
+    return usuario
+
+
+@transaction.atomic
+def cambiar(quien, usuario, **nuevos) -> dict:
+    """Cambia los campos editables de `usuario` y devuelve {campo: [antes, después]}."""
+    actual = _bloquear_con_los_administradores(usuario)
+    exigir_que_puede_cambiar(quien, actual)
+    diferencias = {
+        campo: [_legible(getattr(actual, campo)), _legible(valor)]
+        for campo, valor in nuevos.items()
+        if campo in CAMPOS_EDITABLES and getattr(actual, campo) != valor
+    }
+    if not diferencias:
+        return {}
+    for campo in diferencias:
+        setattr(actual, campo, nuevos[campo])
+    _validar_que_queda_un_administrador(actual)
+    actual.save(update_fields=list(diferencias))
+    resumen = "; ".join(f"{campo}: {a} → {d}" for campo, (a, d) in diferencias.items())
+    historial.registrar(
+        quien, f"Cambió a {actual.username}: {resumen}.", usuario=actual, detalle=diferencias
+    )
+    return diferencias
+
+
+@transaction.atomic
+def restablecer_contrasena(quien, usuario, temporal: str) -> None:
+    exigir_que_puede_cambiar(quien, usuario)
+    usuario.set_password(temporal)
+    usuario.debe_cambiar_contrasena = True
+    usuario.save(update_fields=["password", "debe_cambiar_contrasena"])
+    historial.registrar(quien, f"Restableció la contraseña de {usuario.username}.", usuario=usuario)
+
+
+def _bloquear_con_los_administradores(usuario):
+    """Bloquea a `usuario` y a los administradores activos, solo sus filas y en orden de pk, y
+    devuelve a `usuario` releído.
+
+    Con los demás administradores bloqueados, `_validar_que_queda_un_administrador` cuenta lo
+    que ya no puede cambiar: de dos cambios a la vez que dejarían cero, el segundo espera al
+    primero y cuenta lo que quedó. En orden de pk, dos cambios que se quitan el permiso uno al
+    otro no se traban.
+
+    El candado es FOR NO KEY UPDATE: detiene a otro cambio, pero no a las llaves foráneas que
+    apuntan a esos usuarios. Con FOR UPDATE se trabaría con quien actualiza a un administrador y
+    registra su historial en la misma transacción (`restablecer_contrasena`): al confirmar, la
+    llave de «quién lo hizo» esperaría a este candado mientras este espera su fila."""
+    bloqueados = (
+        get_user_model()
+        .objects.select_for_update(of=("self",), no_key=True)
+        .filter(Q(pk=usuario.pk) | Q(es_administrador=True, is_active=True))
+        .order_by("pk")
+    )
+    return {bloqueado.pk: bloqueado for bloqueado in bloqueados}[usuario.pk]
+
+
+def _validar_que_queda_un_administrador(usuario) -> None:
+    """Con los administradores activos ya bloqueados (`_bloquear_con_los_administradores`), los
+    cuenta con otra consulta y no con las filas del candado, que son las de antes de esperarlo:
+    así cuenta también a quien otro cambio hizo administrador mientras este esperaba."""
+    if usuario.es_administrador and usuario.is_active:
+        return
+    otros = get_user_model().objects.filter(es_administrador=True, is_active=True)
+    if not otros.exclude(pk=usuario.pk).exists():
+        raise ValidationError(SIN_ADMINISTRADOR)
+
+
+def _legible(valor):
+    if valor is None or isinstance(valor, bool | str | int):
+        return valor
+    return str(valor)

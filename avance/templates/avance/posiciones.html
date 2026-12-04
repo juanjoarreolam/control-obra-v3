@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+
+{% block titulo %}Cada partida en todos los lotes · {{ presupuesto.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'avance:obra' obra.pk %}">Avance</a></li>
+        <li><a href="{% url 'avance:presupuesto' presupuesto.pk %}">{{ presupuesto.nombre }}</a></li>
+        <li><span aria-current="page">Cada partida en todos los lotes</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Cada partida en todos los lotes</h1>
+    <p class="titulo__meta"><span>{{ presupuesto.nombre }}</span><span>su avance físico en todos los lotes, ponderado por el importe de Opus</span><span>solo consulta</span></p>
+  </div>
+
+  {% for grupo in grupos %}
+    <section class="seccion" aria-labelledby="grupo-{{ forloop.counter }}" data-grupo="{{ grupo.etiqueta }}">
+      <div class="seccion__cab">
+        <h2 id="grupo-{{ forloop.counter }}">{{ grupo.etiqueta }} <span class="seccion__cuenta">{{ grupo.cuenta }}</span></h2>
+      </div>
+      <div class="tabla tabla--ligada tabla--lista">
+        <table>
+          <thead>
+            <tr><th scope="col">Partida</th><th scope="col">Lotes al 100 %</th><th scope="col" class="numero">Avance físico</th></tr>
+          </thead>
+          <tbody>
+            {% for posicion, avance in grupo.filas %}
+              <tr data-posicion="{{ posicion.partidas.0.pk }}">
+                <td class="celda--titulo" data-nombre-de-la-posicion><a class="folio" href="{% url 'avance:posicion' posicion.partidas.0.pk %}">{{ posicion.nombre }}</a></td>
+                <td class="celda--folio"><span class="tenue">{% if avance.solo_fuera %}{% include "avance/_porcentaje.html" %}{% else %}{{ avance.al_100 }} de {{ avance.partidas }} lote{{ avance.partidas|pluralize }} al 100 %{% endif %}</span></td>
+                <td class="numero celda--monto">{% if not avance.solo_fuera %}{% if avance.porcentaje is not None %}<meter class="avance__barra" min="0" max="100" value="{{ avance.porcentaje|stringformat:'s' }}" aria-hidden="true"></meter> {% endif %}<strong class="avance__actual">{% include "avance/_porcentaje.html" %}</strong>{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% empty %}
+    <p class="vacio">{{ presupuesto.nombre }} aún no tiene partidas de control: habla con control de obra.</p>
+  {% endfor %}
+{% endblock %}

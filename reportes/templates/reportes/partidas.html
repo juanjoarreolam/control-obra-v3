@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% load reporte %}
+
+{% block titulo %}Costo por partida · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  {% include "reportes/_encabezado.html" with que="costo real contra presupuesto ganado por partida de control" filtros="reportes/_filtros_por_partida.html" %}
+
+  <section class="seccion" aria-labelledby="partidas">
+    <div class="seccion__cab"><h2 id="partidas">{% if reporte.lote %}{{ reporte.lote.nombre }}{% elif reporte.presupuesto %}{{ reporte.presupuesto.nombre_con_tipo }}{% elif reporte.tipo %}{{ reporte.tipo.label }}{% else %}Toda la obra{% endif %}</h2></div>
+    {% if reporte.partidas %}
+      {% with total=reporte.total %}
+        <div class="tabla tabla--costo">
+          <table>
+            <thead>
+              <tr><th scope="col">Partida de control</th><th scope="col" class="numero">Presupuesto</th><th scope="col" class="numero">Paso</th><th scope="col" class="numero">Ganado</th><th scope="col" class="numero">Real</th><th scope="col" class="numero">Diferencia</th><th scope="col" class="numero">Desviación</th><th scope="col" class="numero">Mano de obra ganada</th></tr>
+            </thead>
+            {% comment %}Por presupuesto › lote (`reporte.grupos`): un <tbody> por lote, con la banda del presupuesto en el
+            primero de los suyos y su subtotal en el último; un presupuesto sin lotes, un solo <tbody>. El reporte exige
+            ver costos: los subtotales salen siempre. La banda y el subtotal del presupuesto dicen su tipo (la etiqueta del grupo);
+            `data-presupuesto` es su nombre solo.{% endcomment %}
+            {% for presupuesto in reporte.grupos %}{% with nombre=presupuesto.filas.0.partida.presupuesto.nombre %}
+              {% for lote in presupuesto.subgrupos %}
+                <tbody data-presupuesto="{{ nombre }}" data-grupo="{{ lote.etiqueta }}">
+                  {% if forloop.first %}{% include "_banda_de_grupo.html" with grupo=presupuesto columnas=8 %}{% endif %}
+                  {% include "_banda_de_grupo.html" with grupo=lote columnas=8 sub=True %}
+                  {% include "reportes/_filas_por_partida.html" with filas=lote.filas %}
+                  {% include "reportes/_suma_por_partida.html" with suma=lote.subtotal nombre="Subtotal de "|add:lote.etiqueta clase="renglon--subtotal" marca="data-subtotal-de-grupo" %}
+                  {% if forloop.last %}{% include "reportes/_suma_por_partida.html" with suma=presupuesto.subtotal nombre="Subtotal de "|add:presupuesto.etiqueta clase="renglon--subtotal" marca="data-subtotal-del-presupuesto" %}{% endif %}
+                </tbody>
+              {% empty %}
+                <tbody data-presupuesto="{{ nombre }}" data-grupo="{{ nombre }}">
+                  {% include "_banda_de_grupo.html" with grupo=presupuesto columnas=8 %}
+                  {% include "reportes/_filas_por_partida.html" with filas=presupuesto.filas %}
+                  {% include "reportes/_suma_por_partida.html" with suma=presupuesto.subtotal nombre="Subtotal de "|add:presupuesto.etiqueta clase="renglon--subtotal" marca="data-subtotal-del-presupuesto" %}
+                </tbody>
+              {% endfor %}
+            {% endwith %}{% endfor %}
+            <tfoot data-total>
+              {% include "reportes/_suma_por_partida.html" with suma=total nombre=total.nombre %}
+            </tfoot>
+          </table>
+        </div>
+      {% endwith %}
+      <p class="tenue texto-corrido" data-nota-del-real>{{ notas.real }}</p>
+      <p class="tenue texto-corrido" data-nota-de-mano-de-obra>{{ notas.mano_de_obra }}</p>
+    {% else %}
+      <p class="vacio">{{ notas.sin_partidas }}</p>
+    {% endif %}
+    {% if notas.pendientes %}
+      <div class="mensaje mensaje--warning" data-aviso-sin-partida>
+        <p>{{ notas.pendientes }}</p>
+        {% for del_presupuesto in reporte.sin_partida %}
+          {% with presupuesto=del_presupuesto.presupuesto %}
+            <p><strong>{{ presupuesto.nombre_con_tipo }}</strong>{% if liga_a_los_pendientes %} · <a href="{% url 'presupuesto:partidas' presupuesto.pk %}#pendientes" data-a-los-pendientes>Ver lo que hay por revisar en las partidas de control</a>{% endif %}</p>
+            <ul>
+              {% for del_lote in del_presupuesto.lotes %}
+                <li data-lote-sin-partida="{% if del_lote.lote %}{{ del_lote.lote.pk }}{% endif %}">{{ del_lote.etiqueta }} · {{ del_lote.cuenta }} concepto{{ del_lote.cuenta|pluralize }} sin partida</li>
+              {% endfor %}
+            </ul>
+          {% endwith %}
+        {% endfor %}
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

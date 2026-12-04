@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% load cantidades static %}
+
+{% block titulo %}Solicitud de cotización · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  {% comment %}Sin JavaScript, el selector de unidad de cada insumo va con lo escrito al PDF tal cual, y «Otra unidad…» lleva a la página de unidades del insumo y regresa aquí. Con él, al cambiar de unidad static/js/capturas.js le pide al almacén la cantidad que vale lo mismo en la nueva (a `form.DECIMALES`), salvo al dejar la que ya no aplica, que la vacía, y «Otra unidad…» abre la ventana (almacen/_ventana_de_unidad.html).{% endcomment %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'compras:cotizaciones' obra.pk %}">Cotizaciones</a></li>
+        <li><span aria-current="page">Solicitud de cotización</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Solicitud de cotización</h1>
+    <p class="titulo__meta"><span>Un PDF para mandar a los proveedores, sin precios ni datos internos. No se guarda: se descarga.</span></p>
+  </div>
+  {% if sin_empresas %}<p class="mensaje mensaje--warning">El administrador aún no da de alta las empresas del grupo.</p>{% endif %}
+
+  {% if renglones and not edita %}
+    <section class="seccion" aria-labelledby="por-cotizar" data-por-cotizar>
+      <div class="seccion__cab">
+        <h2 id="por-cotizar">Por cotizar <span class="seccion__cuenta">{{ renglones|length }}</span></h2>
+      </div>
+      <div class="tabla tabla--apilada">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Insumo</th>
+              <th scope="col">Por pedir</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in renglones %}
+              <tr data-renglon="{{ r.clave }}">
+                <td>{{ r.c.item.descripcion }}{% if r.c.es_de_la_bolsa %} <span class="tenue">· Bolsa de la obra</span>{% endif %}</td>
+                <td>{{ r.c.cantidad|cifra }} {{ r.c.unidad }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% elif renglones %}
+    <form method="post" class="formulario" data-captura-de-la-solicitud>
+      {% csrf_token %}
+      {% if form.non_field_errors %}<div data-errores-de-la-solicitud>{{ form.non_field_errors }}</div>{% endif %}
+      <div class="campos">
+        <div>{{ form.proveedor.as_field_group }}</div>
+        <div>{{ form.empresa.as_field_group }}</div>
+        <div>{{ form.uso_del_cfdi.as_field_group }}</div>
+      </div>
+      <section class="seccion" aria-labelledby="que-cotizar">
+        <div class="seccion__cab">
+          <h2 id="que-cotizar">Cotizar <span class="seccion__cuenta">{{ renglones|length }}</span></h2>
+        </div>
+        <div class="tabla tabla--apilada tabla--captura tabla--solicitar">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Cotizar</th>
+                <th scope="col">Cantidad</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for c, clave, incluir, cantidad, unidad, otra_unidad in renglones %}
+                <tr data-captura data-renglon="{{ clave }}">
+                  <td class="captura__que">
+                    <label>{{ incluir }} <strong>{{ c.item.descripcion }}</strong></label>
+                    <span class="tenue">{% if c.es_de_la_bolsa %}Bolsa de la obra · {% endif %}por pedir {{ c.cantidad|cifra }} {{ c.unidad }}</span>
+                  </td>
+                  <td class="captura__cantidad">
+                    {{ cantidad.errors }}
+                    <div class="en-linea solicitar__con-unidad">
+                      <label for="{{ cantidad.id_for_label }}" class="solicitar__etiqueta">{{ cantidad.label }}</label>
+                      {{ cantidad }}
+                      {% if unidad %}
+                        {% include "almacen/_selector_de_unidad.html" with campo=unidad insumo=c.item otra_unidad=otra_unidad decimales=form.DECIMALES %}
+                      {% else %}
+                        <label for="{{ cantidad.id_for_label }}">{{ c.unidad }}</label>
+                      {% endif %}
+                    </div>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <div class="campos">
+        <div>{{ form.lugar_de_entrega.as_field_group }}</div>
+        <div>{{ form.fecha_limite.as_field_group }}</div>
+        <div>{{ form.condiciones.as_field_group }}</div>
+        <div>{{ form.contacto.as_field_group }}</div>
+      </div>
+      <div class="envio">
+        <button type="submit" class="boton">{% include "_icono.html" with nombre="descargar" %}Descargar PDF</button>
+      </div>
+    </form>
+  {% else %}
+    <p class="vacio">No hay nada por cotizar en la obra.</p>
+  {% endif %}
+  {% if con_la_ventana %}{% include "almacen/_ventana_de_unidad.html" %}{% endif %}
+  <script src="{% static 'js/uso-del-cfdi.js' %}" defer></script>
+  <script src="{% static 'js/capturas.js' %}" defer></script>
+{% endblock %}

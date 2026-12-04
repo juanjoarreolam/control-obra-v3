@@ -1,0 +1,17 @@
+{% comment %}Un renglón de la tabla de partidas del pedido nuevo (compras/nuevo_pedido.html): el campo `c` (`forms_pedidos.CampoEnElFormulario`) de una partida de control en un lote, con la partida y su agrupador (sin el lote, que dice su banda, ni el folio de sus requisiciones), o el del artículo de la bolsa del insumo `i`, con su folio. Su «Máx» y su «Por pedir» son la suma de lo por pedir de sus renglones. El campo de una partida se nombra para el lector de pantalla con su partida y su lote (su aria-label, del formulario). Su unidad y su precio son los del insumo del pedido. Para static/js/total-del-insumo.js y static/js/total-del-pedido.js, el renglón lleva data-campo-del-pedido y, a quien ve costos, data-precio.{% endcomment %}
+{% load cantidades %}<tr data-captura data-campo-del-pedido{% if ve_costos %} data-precio="{{ i.insumo.precio|stringformat:'s' }}"{% endif %}>
+  <th scope="row" class="captura__que">
+    {% if c.partida %}<strong data-su-partida>{% include "compras/_partida_con_su_agrupador.html" with en=c.partida %}</strong>{% else %}<strong data-cargado-a>bolsa de la obra</strong>
+    <span class="folio" data-folio>{{ i.insumo.articulo.folio }}</span>{% endif %}
+  </th>
+  <td class="captura__cantidad">
+    {% if c.cantidad.errors %}<div data-error-del-campo>{{ c.cantidad.errors }}</div>{% endif %}
+    <div class="en-linea">
+      {{ c.cantidad }}
+      <label for="{{ c.cantidad.id_for_label }}">{{ i.insumo.unidad }}{% if not c.partida %}<span class="solo-lector"> de bolsa de la obra</span>{% endif %}</label>
+      <button type="button" class="boton boton--secundario" data-maximo hidden>Máx</button>
+    </div>
+    <span class="tenue" data-por-pedir {% include "almacen/_en_unidad.html" with u=c.por_pedir rebasa="Rebasa lo por pedir:" %}>Por pedir {{ c.por_pedir.cifra|cifra }} {{ i.insumo.unidad }}{% if c.por_pedir.opus %} {{ c.por_pedir.opus }}{% endif %}</span>
+    <p class="mensaje mensaje--warning" data-aviso aria-live="polite" hidden></p>
+  </td>
+</tr>

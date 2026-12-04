@@ -1,0 +1,468 @@
+"""Pantallas de ajustes de inventario y conteos físicos (también el inventario inicial).
+
+Ver la bandeja y los conteos, y solicitar ajustes: la familia «Ajustes de inventario y conteos
+físicos» (`almacen.acceso.AJUSTES`). Autorizar o rechazar: `AUTORIZAR_AJUSTES`, salvo lo propio
+(dirección sí). Importes solo con `VER_COSTOS`.
+
+La pantalla del conteo le pregunta a la familia de su clase (`almacen.acceso.del_conteo`): la ve
+quien la abre, la captura quien la edita y regresa a la pantalla de esa familia. El inventario
+inicial (`INVENTARIO_INICIAL`) lo ve además quien ve el almacén, lo abre, captura y cierra quien
+edita el almacén, y regresa a Existencias; el conteo físico (`AJUSTES`), a Ajustes.
+"""
+
+from dataclasses import dataclass
+from decimal import Decimal
+
+from django import forms
+from django.contrib import messages
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db.models import Q
+from django.forms import BoundField
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.views.decorators.http import require_POST
+
+from almacen import acceso, ajustes, conteos, libro, otra_unidad, unidades
+from almacen.acceso import AJUSTES, INVENTARIO_INICIAL
+from almacen.cifras import cifra, exacta, sin_coma_de_miles
+from almacen.forms import elegibles_al_reabrir
+from almacen.forms_ajustes import FormularioDeAjuste, UnidadesDelConteo, lo_contado
+from almacen.models import (
+    Ajuste,
+    Conteo,
+    EstadoDeAjuste,
+    EstadoDeConteo,
+    RenglonDeConteo,
+    TipoDeDocumento,
+)
+from cuentas.acciones import Accion
+from cuentas.permisos import puede
+from obras.models import Obra
+from presupuesto.models import Insumo, que_se_compran
+
+_RECIENTES = 30
+# Cuántos insumos ofrece la búsqueda de «¿Qué insumo se ajusta?» y de «Agregar al conteo».
+_TOPE_DE_LA_BUSQUEDA = 30
+# Lo contado se valida como cualquier cantidad de un formulario: sin NaN, infinitos ni más
+# dígitos de los que cabe en el renglón.
+_CONTADO = forms.DecimalField(required=False, max_digits=24, decimal_places=10)
+# La pantalla a la que regresa cada conteo: la de su familia (su vista y su nombre en la miga).
+_PANTALLA_DE_LA_FAMILIA = {
+    INVENTARIO_INICIAL: ("almacen:existencias", "Existencias"),
+    AJUSTES: ("almacen:ajustes", "Ajustes"),
+}
+
+
+@dataclass
+class _Ajuste:
+    ajuste: Ajuste
+    importe: Decimal | None = None
+    autoriza: bool = False
+
+
+def ajustes_de_la_obra(request, obra_pk):
+    """Bandeja: el conteo abierto, los ajustes por autorizar y lo resuelto hace poco."""
+    obra = get_object_or_404(Obra, pk=obra_pk)
+    solicita = AJUSTES.exigir(request.user, obra)
+    ve_costos = puede(request.user, Accion.VER_COSTOS, obra)
+    sueltos = Ajuste.objects.filter(insumo__obra=obra, conteo=None).select_related(
+        "insumo", "solicitado_por", "resuelto_por"
+    )
+    pendientes = list(sueltos.filter(estado=EstadoDeAjuste.POR_AUTORIZAR))
+    resueltos = list(sueltos.exclude(estado=EstadoDeAjuste.POR_AUTORIZAR)[:_RECIENTES])
+    importes = ajustes.importes(pendientes + resueltos) if ve_costos else {}
+    contexto = {
+        "obra": obra,
+        "solicita": solicita,
+        "abierto": conteos.abierto(obra),
+        "pendientes": [_fila(request.user, a, importes) for a in pendientes],
+        "resueltos": [_fila(request.user, a, importes, para_autorizar=False) for a in resueltos],
+        "conteos": Conteo.objects.filter(obra=obra)
+        .exclude(estado__in=[EstadoDeConteo.CAPTURANDO, EstadoDeConteo.POR_AUTORIZAR])
+        .select_related("enviado_por")[:_RECIENTES],
+    }
+    return render(request, "almacen/ajustes.html", contexto)
+
+
+def nuevo_ajuste(request, obra_pk):
+    """Elegir el insumo a ajustar: los que tienen existencia o, con `q`, los que se almacenan."""
+    obra = get_object_or_404(Obra, pk=obra_pk)
+    AJUSTES.exigir(request.user, obra, envia=True)
+    buscado = request.GET.get("q", "").strip()
+    insumos, hay_mas = _para_elegir(obra, buscado)
+    contexto = {
+        "obra": obra,
+        "buscado": buscado,
+        "insumos": insumos,
+        "hay_mas": hay_mas,
+        "volver": reverse("almacen:ajustes", args=[obra.pk]),
+    }
+    return render(request, "almacen/elegir_insumo.html", contexto)
+
+
+def solicitar_ajuste(request, insumo_pk):
+    insumo = get_object_or_404(Insumo.objects.select_related("obra"), pk=insumo_pk)
+    obra = insumo.obra
+    AJUSTES.exigir(request.user, obra, envia=True)
+    _exigir_que_pase_por_el_almacen(insumo)
+    de_compra = unidades.de(insumo)
+    if request.method == "POST":
+        form = FormularioDeAjuste(request.POST, insumo=insumo, unidades=de_compra)
+        if form.is_valid():
+            datos = form.cleaned_data
+            try:
+                ajuste = ajustes.solicitar(
+                    request.user,
+                    insumo,
+                    datos["cantidad"],
+                    en_mas=datos["en_mas"],
+                    motivo=datos["motivo"],
+                    detalle=datos["detalle"],
+                    unidad=datos["unidad"],
+                )
+            except ajustes.AjusteRechazado as error:
+                form.add_error(None, str(error))
+            else:
+                messages.success(request, f"Se solicitó el {ajuste}. Falta que lo autoricen.")
+                return redirect(_en_la_bandeja(ajuste))
+    else:
+        ultima = unidades.por_omision([insumo], TipoDeDocumento.AJUSTE).get(insumo.pk)
+        form = FormularioDeAjuste(
+            insumo=insumo,
+            unidades=de_compra,
+            initial={"unidad": str(ultima.pk) if ultima else ""},
+        )
+    contexto = {
+        "obra": obra,
+        "insumo": insumo,
+        "existencia": cifra(libro.existencia(insumo)),
+        "form": form,
+        "otra_unidad": otra_unidad.enlaces(request, [insumo])[insumo.pk],
+    }
+    return render(request, "almacen/solicitar_ajuste.html", contexto)
+
+
+@require_POST
+def autorizar_ajuste(request, pk):
+    ajuste = _ajuste_que_resuelve(request.user, pk)
+    try:
+        ajustes.autorizar(request.user, ajuste)
+    except (ajustes.AjusteRechazado, libro.MovimientoRechazado) as error:
+        messages.error(request, str(error))
+    else:
+        messages.success(request, f"Se autorizó el {ajuste}.")
+    return redirect(_en_la_bandeja(ajuste))
+
+
+@require_POST
+def rechazar_ajuste(request, pk):
+    ajuste = _ajuste_que_resuelve(request.user, pk)
+    try:
+        ajustes.rechazar(request.user, ajuste, request.POST.get("motivo", ""))
+    except ajustes.AjusteRechazado as error:
+        messages.error(request, str(error))
+    else:
+        messages.success(request, f"Se rechazó el {ajuste}.")
+    return redirect(_en_la_bandeja(ajuste))
+
+
+@require_POST
+def nuevo_conteo(request, obra_pk):
+    """Abre un conteo; con `todos`, con todos los insumos que tienen existencia."""
+    obra = get_object_or_404(Obra, pk=obra_pk)
+    AJUSTES.exigir(request.user, obra, envia=True)
+    try:
+        conteo = conteos.crear(request.user, obra, todos=bool(request.POST.get("todos")))
+    except conteos.ConteoRechazado as error:
+        messages.error(request, str(error))
+        return redirect("almacen:ajustes", obra.pk)
+    return redirect("almacen:conteo", conteo.pk)
+
+
+@require_POST
+def inventario_inicial(request, obra_pk):
+    """Abre el inventario inicial de la obra (o lleva al que se captura)."""
+    obra = get_object_or_404(Obra, pk=obra_pk)
+    INVENTARIO_INICIAL.exigir(request.user, obra, envia=True)
+    abierto = conteos.inventario_inicial(obra)
+    if abierto and abierto.estado == EstadoDeConteo.CAPTURANDO:
+        return redirect(conteos.enlace(abierto))
+    try:
+        conteo = conteos.crear_inventario_inicial(request.user, obra)
+    except conteos.ConteoRechazado as error:
+        messages.error(request, str(error))
+        return redirect("almacen:existencias", obra.pk)
+    return redirect(conteos.enlace(conteo))
+
+
+@dataclass
+class _Renglon:
+    renglon: RenglonDeConteo
+    unidad: BoundField  # el selector de la unidad en que se captura
+    otra_unidad: str  # «Otra unidad…» sin JavaScript; vacío si no da de alta unidades
+    contado: str  # lo contado, ya formateado para el campo
+    ajuste: Ajuste | None = None
+    importe: Decimal | None = None
+
+
+def conteo(request, pk):
+    """Captura del conteo (mientras se captura y quien lo captura) o sus diferencias."""
+    conteo = get_object_or_404(Conteo.objects.select_related("obra"), pk=pk)
+    obra = conteo.obra
+    edita = acceso.del_conteo(conteo).exigir(request.user, obra)
+    captura = conteo.estado == EstadoDeConteo.CAPTURANDO and edita
+    if request.method == "POST":
+        if not captura:
+            raise PermissionDenied
+        return _capturar(request, conteo)
+    renglones = list(conteo.renglones.select_related("insumo", "unidad_de_compra"))
+    insumos = [r.insumo for r in renglones]
+    # Uno ya contado arranca en su unidad, aunque haya dejado de aplicar; uno sin contar, en la
+    # última con que se contó.
+    ultimas = unidades.por_omision(insumos, TipoDeDocumento.CONTEO)
+    selectores = UnidadesDelConteo(
+        renglones=renglones,
+        unidades=unidades.por_insumo(insumos),
+        elegidas={
+            r.pk: r.unidad_de_compra if r.contado is not None else ultimas.get(r.insumo_id)
+            for r in renglones
+        },
+    )
+    enlaces = otra_unidad.enlaces(request, insumos) if captura else {}
+    ve_costos = puede(request.user, Accion.VER_COSTOS, obra)
+    hechos = {a.insumo_id: a for a in conteo.ajustes.select_related("insumo")}
+    importes = conteos.importes(conteo) if ve_costos and hechos else None
+    filas = []
+    for r in renglones:
+        fila = _Renglon(
+            r,
+            selectores[f"u-{r.pk}"],
+            enlaces.get(r.insumo_id, ""),
+            # Tal cual se guardó: redondeado, guardarlo otra vez lo contaría de nuevo.
+            exacta(r.contado),
+            ajuste=hechos.get(r.insumo_id),
+        )
+        if fila.ajuste and importes is not None:
+            fila.importe = importes.por_ajuste[fila.ajuste.pk]
+        filas.append(fila)
+    autoriza = conteo.estado == EstadoDeConteo.POR_AUTORIZAR and puede(
+        request.user, Accion.AUTORIZAR_AJUSTES, obra, autor=conteo.enviado_por
+    )
+    volver, volver_a = _volver(conteo)
+    contexto = {
+        "obra": obra,
+        "conteo": conteo,
+        "volver": volver,
+        "volver_a": volver_a,
+        "captura": captura,
+        "renglones": filas,
+        "decimales": _CONTADO.decimal_places,
+        "da_de_alta_unidades": any(enlaces.values()),
+        "con_diferencia": len(hechos),
+        "autoriza": autoriza,
+        "importe": importes.neto if importes is not None else None,
+    }
+    return render(request, "almacen/conteo.html", contexto)
+
+
+def agregar_al_conteo(request, pk):
+    """Elegir un insumo de la obra (buscándolo con `q`) y agregarlo al conteo."""
+    conteo = get_object_or_404(Conteo.objects.select_related("obra"), pk=pk)
+    acceso.del_conteo(conteo).exigir(request.user, conteo.obra, envia=True)
+    if request.method == "POST":
+        insumo = get_object_or_404(Insumo, pk=request.POST.get("insumo"), obra=conteo.obra)
+        _exigir_que_pase_por_el_almacen(insumo)
+        try:
+            conteos.agregar(conteo, insumo)
+        except conteos.ConteoRechazado as error:
+            messages.error(request, str(error))
+        return redirect(f"{conteos.enlace(conteo)}#insumo-{insumo.pk}")
+    buscado = request.GET.get("q", "").strip()
+    ya = conteo.renglones.values("insumo")
+    insumos, hay_mas = _para_elegir(conteo.obra, buscado, sin_estos=ya)
+    contexto = {
+        "obra": conteo.obra,
+        "conteo": conteo,
+        "buscado": buscado,
+        "insumos": insumos,
+        "hay_mas": hay_mas,
+        "volver": conteos.enlace(conteo),
+    }
+    if buscado:
+        # Los del conteo que casan, se almacenen o no: un conteo de todo el almacén trae lo que
+        # tiene existencia sin mirar su tipo.
+        contexto["ya_en_el_conteo"] = _que_casan(Insumo.objects.filter(pk__in=ya), buscado).count()
+    elif not insumos:
+        # Sin buscar se ofrece lo que tiene existencia y no se cuenta: si no queda nada y hay
+        # existencias, todas están en el conteo.
+        contexto["todo_en_el_conteo"] = bool(libro.existencias(conteo.obra))
+    return render(request, "almacen/elegir_insumo.html", contexto)
+
+
+@require_POST
+def descartar_conteo(request, pk):
+    conteo = get_object_or_404(Conteo.objects.select_related("obra"), pk=pk)
+    acceso.del_conteo(conteo).exigir(request.user, conteo.obra, envia=True)
+    try:
+        conteos.descartar(conteo)
+    except conteos.ConteoRechazado as error:
+        messages.error(request, str(error))
+        return redirect(conteos.enlace(conteo))
+    messages.success(request, f"Se descartó el {conteo}.")
+    return redirect(_volver(conteo)[0])
+
+
+@require_POST
+def autorizar_conteo(request, pk):
+    conteo = _conteo_que_resuelve(request.user, pk)
+    try:
+        conteos.autorizar(request.user, conteo)
+    except (ajustes.AjusteRechazado, libro.MovimientoRechazado) as error:
+        messages.error(request, str(error))
+    else:
+        messages.success(request, f"Se autorizó el {conteo}: las existencias ya cambiaron.")
+    return redirect(conteos.enlace(conteo))
+
+
+@require_POST
+def rechazar_conteo(request, pk):
+    conteo = _conteo_que_resuelve(request.user, pk)
+    try:
+        conteos.rechazar(request.user, conteo, request.POST.get("motivo", ""))
+    except ajustes.AjusteRechazado as error:
+        messages.error(request, str(error))
+    else:
+        messages.success(request, f"Se rechazó el {conteo}.")
+    return redirect(conteos.enlace(conteo))
+
+
+def _capturar(request, conteo: Conteo):
+    """Lee lo capturado (`c-<renglón>` y `u-<renglón>`, de los renglones que vienen) y lo guarda
+    con `conteos.capturar`. Después, con `quitar`, quita ese renglón (lo tecleado en él no se
+    lee); con `accion=agregar`, lleva a «Agregar al conteo»; con `accion=terminar` y sin errores,
+    lo termina como pide su clase (`conteos.terminar`): el conteo físico se envía a autorizar y
+    el inventario inicial se cierra. Quitar y agregar siguen aunque otro renglón no se guarde:
+    lo que no se pudo guardar se avisa con los mensajes de «Guardar»."""
+    destino = conteos.enlace(conteo)
+    quitar = request.POST.get("quitar")
+    por_quitar = get_object_or_404(RenglonDeConteo, pk=quitar, conteo=conteo) if quitar else None
+    renglones = [
+        r for r in conteo.renglones.select_related("insumo", "unidad_de_compra") if r != por_quitar
+    ]
+    de_cada_insumo = unidades.por_insumo([r.insumo for r in renglones])
+    errores = []
+    capturado = {}
+    for r in renglones:
+        campo = f"c-{r.pk}"
+        if campo not in request.POST:
+            continue
+        texto = sin_coma_de_miles(request.POST[campo])
+        unidad_pk = request.POST.get(f"u-{r.pk}", "")
+        elegibles = elegibles_al_reabrir(de_cada_insumo.get(r.insumo_id, []), lo_contado(r))
+        unidad = elegibles.get(unidad_pk)
+        if unidad_pk and unidad is None:
+            # Una que no se puede elegir en el renglón no se lee como la de Opus.
+            errores.append(f"{r.insumo.descripcion}: esa unidad no es del insumo.")
+            continue
+        try:
+            capturado[r] = (_CONTADO.clean(texto), unidad)
+        except ValidationError:
+            errores.append(f"{r.insumo.descripcion}: «{texto}» no es una cantidad.")
+    errores += conteos.capturar(conteo, capturado)
+    for error in errores:
+        messages.error(request, error)
+    if por_quitar is not None:
+        try:
+            conteos.quitar(por_quitar)
+        except conteos.ConteoRechazado as error:
+            messages.error(request, str(error))
+        return redirect(destino)
+    if request.POST.get("accion") == "agregar":
+        return redirect("almacen:agregar_al_conteo", conteo.pk)
+    if errores:
+        return redirect(destino)
+    if request.POST.get("accion") != "terminar":
+        messages.success(request, "Se guardó lo contado.")
+        return redirect(destino)
+    try:
+        conteos.terminar(request.user, conteo)
+    except (ajustes.AjusteRechazado, libro.MovimientoRechazado) as error:
+        messages.error(request, str(error))
+        return redirect(destino)
+    if conteo.inicial:
+        messages.success(
+            request, "Se cerró el inventario inicial: las existencias quedan como se contaron."
+        )
+    elif conteo.estado == EstadoDeConteo.CERRADO:
+        messages.success(request, "El conteo no tuvo diferencias: se cerró sin ajustes.")
+    else:
+        messages.success(request, "Se envió el conteo. Falta que lo autoricen.")
+    return redirect(destino)
+
+
+def _fila(usuario, ajuste: Ajuste, importes: dict, *, para_autorizar=True) -> _Ajuste:
+    """`importes`: los de quien ve costos (vacío para quien no)."""
+    fila = _Ajuste(ajuste, importes.get(ajuste.pk))
+    if para_autorizar:
+        fila.autoriza = puede(
+            usuario, Accion.AUTORIZAR_AJUSTES, ajuste.insumo.obra_id, autor=ajuste.solicitado_por
+        )
+    return fila
+
+
+def _para_elegir(obra, buscado: str, *, sin_estos=None) -> tuple[list[Insumo], bool]:
+    """Los insumos que se ofrecen para elegir, y si la búsqueda tiene más de los que muestra.
+
+    Sin `buscado`, todos los que tienen existencia; con él, hasta `_TOPE_DE_LA_BUSQUEDA` de los
+    que se almacenan y casan. `sin_estos` (pk de insumos) se quitan en la consulta, antes del
+    tope: el aviso de «hay más» cuenta solo lo que se puede ofrecer."""
+    if not buscado:
+        insumos = Insumo.objects.filter(pk__in=libro.existencias(obra))
+    else:
+        insumos = _que_casan(que_se_compran(Insumo.objects.filter(obra=obra)), buscado)
+    if sin_estos is not None:
+        insumos = insumos.exclude(pk__in=sin_estos)
+    insumos = insumos.order_by("descripcion", "clave")
+    if not buscado:
+        return list(insumos), False
+    hallados = list(insumos[: _TOPE_DE_LA_BUSQUEDA + 1])
+    return hallados[:_TOPE_DE_LA_BUSQUEDA], len(hallados) > _TOPE_DE_LA_BUSQUEDA
+
+
+def _exigir_que_pase_por_el_almacen(insumo) -> None:
+    """404 para el insumo que no se ajusta ni se cuenta: ninguna pantalla lo ofrece."""
+    if not ajustes.pasa_por_el_almacen(insumo):
+        raise Http404
+
+
+def _que_casan(insumos, buscado: str):
+    return insumos.filter(Q(descripcion__icontains=buscado) | Q(clave__icontains=buscado))
+
+
+def _ajuste_que_resuelve(usuario, pk) -> Ajuste:
+    ajuste = get_object_or_404(Ajuste.objects.select_related("insumo__obra"), pk=pk)
+    if not puede(
+        usuario, Accion.AUTORIZAR_AJUSTES, ajuste.insumo.obra, autor=ajuste.solicitado_por
+    ):
+        raise PermissionDenied
+    return ajuste
+
+
+def _conteo_que_resuelve(usuario, pk) -> Conteo:
+    conteo = get_object_or_404(Conteo.objects.select_related("obra"), pk=pk)
+    if conteo.enviado_por is None:  # aún se captura: no hay nada que resolver
+        raise PermissionDenied
+    if not puede(usuario, Accion.AUTORIZAR_AJUSTES, conteo.obra, autor=conteo.enviado_por):
+        raise PermissionDenied
+    return conteo
+
+
+def _en_la_bandeja(ajuste: Ajuste) -> str:
+    return f"{reverse('almacen:ajustes', args=[ajuste.insumo.obra_id])}#ajuste-{ajuste.pk}"
+
+
+def _volver(conteo: Conteo) -> tuple[str, str]:
+    """El enlace y el nombre de la pantalla de la familia del conteo."""
+    vista, nombre = _PANTALLA_DE_LA_FAMILIA[acceso.del_conteo(conteo)]
+    return reverse(vista, args=[conteo.obra_id]), nombre

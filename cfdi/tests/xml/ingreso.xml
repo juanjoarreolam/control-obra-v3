@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Inventado, con la forma del CFDI 4.0. Una persona física en RESICO factura a la constructora:
+     cemento con descuento e IVA de 16 % y agua en garrafón con IVA de 0 %, los dos con la retención
+     de ISR de 1.25 %. Importe con IVA: 9076.00 − 431.00 + 1310.24 = 9955.24; total: 9847.18. -->
+<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.sat.gob.mx/cfd/4 http://www.sat.gob.mx/sitio_internet/cfd/4/cfdv40.xsd" Version="4.0" Serie="A" Folio="1532" Fecha="2026-10-31T23:47:05" FormaPago="99" NoCertificado="00001000000512345678" Certificado="TUlJRm5qQ0NBNGFnQXdJQkFnSVVNREF3TURFd01EQXdNREExTVRJek5EVTJOemd3RFFZSktvWklodmNO" SubTotal="9076.00" Descuento="431.00" Moneda="MXN" Total="9847.18" TipoDeComprobante="I" Exportacion="01" MetodoPago="PPD" LugarExpedicion="34000" Sello="Hq2mXbV9cT4kLr0Zp7WsNd1yUe8fGa3jKo5iBn6vCx2MlQ9tRz4wYs7uPh0eDg1kJf3aSb8nVc5mXo2qLt6rWy0zEi4uKp7jHq7Lw3A==">
+  <cfdi:Emisor Rfc="ROGM750312K45" Nombre="MARIA ROSALES GOMEZ" RegimenFiscal="626"/>
+  <cfdi:Receptor Rfc="COD150311QX2" Nombre="CONSTRUCTORA OBRA DEMO" DomicilioFiscalReceptor="34000" RegimenFiscalReceptor="601" UsoCFDI="G03"/>
+  <cfdi:Conceptos>
+    <cfdi:Concepto ClaveProdServ="30111601" NoIdentificacion="CEM-50" Cantidad="40" ClaveUnidad="H87" Unidad="Bulto" Descripcion="Cemento gris CPC 30 R, bulto de 50 kg" ValorUnitario="215.50" Importe="8620.00" Descuento="431.00" ObjetoImp="02">
+      <cfdi:Impuestos>
+        <cfdi:Traslados>
+          <cfdi:Traslado Base="8189.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="1310.24"/>
+        </cfdi:Traslados>
+        <cfdi:Retenciones>
+          <cfdi:Retencion Base="8189.00" Impuesto="001" TipoFactor="Tasa" TasaOCuota="0.012500" Importe="102.36"/>
+        </cfdi:Retenciones>
+      </cfdi:Impuestos>
+    </cfdi:Concepto>
+    <cfdi:Concepto ClaveProdServ="50202301" Cantidad="12" ClaveUnidad="H87" Unidad="Garrafón" Descripcion="Agua purificada, garrafón de 20 L" ValorUnitario="38.00" Importe="456.00" ObjetoImp="02">
+      <cfdi:Impuestos>
+        <cfdi:Traslados>
+          <cfdi:Traslado Base="456.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.000000" Importe="0.00"/>
+        </cfdi:Traslados>
+        <cfdi:Retenciones>
+          <cfdi:Retencion Base="456.00" Impuesto="001" TipoFactor="Tasa" TasaOCuota="0.012500" Importe="5.70"/>
+        </cfdi:Retenciones>
+      </cfdi:Impuestos>
+    </cfdi:Concepto>
+  </cfdi:Conceptos>
+  <cfdi:Impuestos TotalImpuestosRetenidos="108.06" TotalImpuestosTrasladados="1310.24">
+    <cfdi:Retenciones>
+      <cfdi:Retencion Impuesto="001" Importe="108.06"/>
+    </cfdi:Retenciones>
+    <cfdi:Traslados>
+      <cfdi:Traslado Base="8189.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="1310.24"/>
+      <cfdi:Traslado Base="456.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.000000" Importe="0.00"/>
+    </cfdi:Traslados>
+  </cfdi:Impuestos>
+  <cfdi:Complemento>
+    <tfd:TimbreFiscalDigital xsi:schemaLocation="http://www.sat.gob.mx/TimbreFiscalDigital http://www.sat.gob.mx/sitio_internet/cfd/TimbreFiscalDigital/TimbreFiscalDigitalv11.xsd" Version="1.1" UUID="5f3c9a1e-7b2d-4c8e-9a41-0d6e2b7c3f18" FechaTimbrado="2026-11-01T00:12:44" RfcProvCertif="SPR190613I52" SelloCFD="Hq2mXbV9cT4kLr0Zp7WsNd1yUe8fGa3jKo5iBn6vCx2MlQ9tRz4wYs7uPh0eDg1kJf3aSb8nVc5mXo2qLt6rWy0zEi4uKp7jHq7Lw3A==" NoCertificadoSAT="00001000000509876543" SelloSAT="Zt8pQw2eRy5uIo1pAs4dFg7hJk0lMn3bVc6xZa9sDf2gHj5kLq8wEr1tYu4iOp7aSd0fGh3jKl6zXc9vBn2mQe5rTy8uIo1pAs4dFg7hW9xY=="/>
+  </cfdi:Complemento>
+</cfdi:Comprobante>

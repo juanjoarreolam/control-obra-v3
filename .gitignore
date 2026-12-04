@@ -1,0 +1,26 @@
+# Secretos y rutas locales
+.env
+
+# Worktrees de agentes y configuración local de Claude Code
+.claude/worktrees/
+.claude/settings.local.json
+
+# Python y Django
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+staticfiles/
+media/
+
+# Respaldos de Opus y lo que sale de ellos: nunca entran al repo
+*.bak
+*.presupuesto.json.gz
+
+# Respaldos de la base (pg_dump): llevan datos reales y nunca entran al repo (docs/respaldos.md)
+*.dump
+
+# Mapa de Grafos de Graphify
+graphify-out/
+.codegraph/

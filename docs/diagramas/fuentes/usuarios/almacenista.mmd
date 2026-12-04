@@ -1,0 +1,178 @@
+%% Almacenista: lo que entra, sale y se corrige en el almacén de una obra (matriz de serie del rol).
+%% Catálogo: docs/diagramas/catalogo.md, fila 8. Flujo completo: general/flujo-general.mmd.
+flowchart TB
+  subgraph entrada ["Lo que le llega"]
+    direction LR
+    bandeja["<b>Bandeja de pendientes</b><br/>Pedidos emitidos por recibir, traspasos en tránsito hacia su obra, conteo o inventario inicial que dejó en captura"]
+    avisos["<b>Avisos</b><br/>Dirección autorizó o rechazó su ajuste o su conteo físico"]
+    sinCostos["<b>Sin costos</b><br/>Ve cantidades y existencias, no importes"]
+  end
+
+  subgraph recepcion ["Recepción de un pedido"]
+    direction LR
+    emitido{"¿El pedido está emitido?"}
+    noSeRecibe["No se recibe"]
+    foto["Sube la foto de la remisión: obligatoria y de un solo uso"]
+    cantidades["Captura lo que llegó de cada insumo del pedido; puede ser parcial. Se acredita en orden a sus lotes y partidas, la requisición más antigua primero; lo de más, al último"]
+    difiere{"¿Llegó más de lo pedido, o anota algo distinto?"}
+    avisoCompras["Se registra igual y avisa a compras"]
+    queLlego{"¿Qué es cada insumo?"}
+    sinDuda{"¿No hay duda del lote: le queda un solo renglón por recibir, o llega justo lo que falta?"}
+    dudaDelLote["Se rechaza toda la recepción: lo recibe al almacén y le da salida a su lote"]
+    directoVigente{"¿Es de una requisición y su partida y lote siguen vigentes?"}
+    noDirecto["Se rechaza toda la recepción: lo recibe al almacén y le da salida a otra partida"]
+    directo["Directo al frente: entra y sale a la vez, cargado a la partida y el lote de su requisición"]
+    deLaBolsa["Artículo de la bolsa: se da por consumido, no entra al almacén"]
+    entradaAlmacen["Entrada al almacén: suma a la existencia y recalcula el costo promedio"]
+    llegoTodo{"¿Ya llegó todo lo pedido?"}
+    cerrado["El pedido se cierra solo"]
+
+    emitido -- "no" --> noSeRecibe
+    emitido -- "sí" --> foto --> cantidades --> difiere
+    difiere -- "sí" --> avisoCompras --> queLlego
+    difiere -- "no" --> queLlego
+    queLlego -- "marcado directo al frente" --> sinDuda
+    sinDuda -- "no" --> dudaDelLote
+    sinDuda -- "sí" --> directoVigente
+    directoVigente -- "no" --> noDirecto
+    directoVigente -- "sí" --> directo --> llegoTodo
+    queLlego -- "de la bolsa" --> deLaBolsa --> llegoTodo
+    queLlego -- "insumo" --> entradaAlmacen --> llegoTodo
+    llegoTodo -- "sí" --> cerrado
+  end
+
+  subgraph devolucion ["Devolución a proveedor"]
+    direction LR
+    devuelve["Devuelve por insumo material de una recepción de un pedido emitido o cerrado, con motivo (también lo puede hacer compras); se descuenta de sus lotes en orden inverso, empezando por el último acreditado"]
+    alcanzaDevolucion{"¿Llegó directo al frente, o rebasa lo que queda de esa recepción o la existencia?"}
+    noDevuelve["No se registra"]
+    devuelto["Sale del almacén a costo promedio; lo devuelto vuelve a quedar por pedir, salvo lo que había llegado de más"]
+
+    devuelve --> alcanzaDevolucion
+    alcanzaDevolucion -- "sí" --> noDevuelve
+    alcanzaDevolucion -- "no" --> devuelto
+  end
+
+  subgraph salida ["Salida a la obra"]
+    direction LR
+    insumo["Elige el insumo, entre los que tienen existencia"]
+    conRequisiciones{"¿Llegó al almacén con requisiciones?"}
+    porConcepto["Captura por partida: un campo por cada partida y lote de sus requisiciones, con «le toca» (lo recibido ahí menos lo que ya salió ahí y no regresó por devolución al almacén) como guía y no como tope; una unidad y un «quién recibe» para todos. Una salida por campo con cantidad, todo o nada"]
+    partida["Elige la partida de control: propone las de la requisición con que llegó, luego las posiciones de cada presupuesto"]
+    lote["Elige el lote, si la posición tiene más de uno"]
+    captura["Cantidad en una de sus unidades de compra (arranca en la última con que dio salida), quién lo recibe (usuario, contratista o nombre) y nota"]
+    admite{"¿La partida y el lote admiten cargos?"}
+    noAdmite["No se registra"]
+    existencia{"¿Rebasa la existencia (en la captura por partida, la suma de todas)?"}
+    noSale["No se registra ninguna: nunca sale más de lo que hay"]
+    explosion{"¿Con ella lo cargado rebasa la explosión de la partida (la de varios conceptos, la suma de las de sus conceptos), o el insumo no está en ella?"}
+    fueraDeExplosion["Se registra marcada «fuera de explosión», con aviso en pantalla"]
+    registrada["Salida registrada: cuenta en el consumo de la partida y lote el día que se registra"]
+    devolucionAlmacen["Devolución al almacén del sobrante: regresa a la existencia y resta de la partida y lote de su salida"]
+
+    insumo --> conRequisiciones
+    conRequisiciones -- "sí" --> porConcepto --> admite
+    porConcepto -- "Agregar otra partida" --> partida
+    conRequisiciones -- "no" --> partida --> lote --> captura --> admite
+    admite -- "no" --> noAdmite
+    admite -- "sí" --> existencia
+    existencia -- "sí" --> noSale
+    existencia -- "no" --> explosion
+    explosion -- "sí" --> fueraDeExplosion --> registrada
+    explosion -- "no" --> registrada
+    registrada --> devolucionAlmacen
+  end
+
+  subgraph traspaso ["Traspaso a otra obra"]
+    direction LR
+    envia["Envía material al almacén de cualquier otra obra: sale al costo promedio del origen; sin autorización"]
+    otraUnidad{"¿En la obra destino la misma clave está en otra unidad de Opus («TON» y «Ton.» son la misma)?"}
+    noEnvia["No se envía"]
+    transito["En tránsito; si el insumo no existe en la obra destino, se da de alta"]
+    recibe["El almacenista del destino recibe lo que llegó, una sola vez"]
+    deMas{"¿Recibe más de lo enviado?"}
+    noRecibeTraspaso["No se registra"]
+    recibido["Entra al destino al costo de salida; lo que no llegó queda como faltante"]
+
+    envia --> otraUnidad
+    otraUnidad -- "sí" --> noEnvia
+    otraUnidad -- "no" --> transito --> recibe --> deMas
+    deMas -- "sí" --> noRecibeTraspaso
+    deMas -- "no" --> recibido
+  end
+
+  subgraph ajustes ["Ajustes de inventario y conteos físicos"]
+    direction LR
+    solicita["Solicita un ajuste en más o en menos, con motivo (merma, robo, error de captura)"]
+    puedeAjuste{"¿Ya hay otro ajuste pendiente del insumo, está en un conteo abierto, o en menos rebasa la existencia?"}
+    noAjuste["No se solicita"]
+    ajustePorAutorizar["Por autorizar: aviso a dirección; no mueve existencias hasta autorizarse. Autorizado, en más entra al costo promedio (o al de Opus si nunca entró) y en menos sale al costo promedio, a la obra sin partida"]
+    nuevoConteo{"¿La obra ya tiene un conteo abierto?"}
+    noConteo["No se abre otro"]
+    capturaConteo["Captura lo que de verdad hay, de algunos o de todos los insumos (no los que tienen un ajuste por autorizar); un renglón ya contado abre en su unidad, aunque haya dejado de aplicar, y al guardar otros no se recaptura si nadie lo tocó. Lo puede descartar mientras captura"]
+    vacios{"¿Quedan renglones sin capturar?"}
+    noEnviaConteo["No se envía"]
+    hayDiferencias{"¿Hay diferencias contra lo registrado?"}
+    cerradoSinAutorizacion["Cerrado sin autorización"]
+    conteoPorAutorizar["Cada diferencia es un ajuste; el conteo completo pasa a autorizar: aviso a dirección"]
+
+    solicita --> puedeAjuste
+    puedeAjuste -- "sí" --> noAjuste
+    puedeAjuste -- "no" --> ajustePorAutorizar
+    nuevoConteo -- "sí" --> noConteo
+    nuevoConteo -- "no" --> capturaConteo --> vacios
+    vacios -- "sí" --> noEnviaConteo
+    vacios -- "no" --> hayDiferencias
+    hayDiferencias -- "no" --> cerradoSinAutorizacion
+    hayDiferencias -- "sí" --> conteoPorAutorizar
+  end
+
+  subgraph inventarioInicial ["Inventario inicial, si la obra ya estaba en curso"]
+    direction LR
+    abre{"¿La obra ya cerró su inventario inicial, o tiene otro conteo abierto?"}
+    noReabre["No se abre"]
+    capturaInicial["Captura lo que hay en el almacén"]
+    vaciosInicial{"¿Quedan renglones sin capturar?"}
+    noCierraInicial["No se cierra"]
+    cierra["Lo cierra, sin autorización: fija las existencias a esa fecha"]
+    faltanteInicial["El faltante contra lo registrado es consumo previo, cargado a la obra sin partida"]
+    sobranteInicial["El sobrante entra al precio de las compras previas, o al costo de Opus si no las hay; si el insumo tiene compras previas, era de ellas: el reporte de costo se lo descuenta y lo cuenta al salir"]
+
+    abre -- "sí" --> noReabre
+    abre -- "no" --> capturaInicial --> vaciosInicial
+    vaciosInicial -- "sí" --> noCierraInicial
+    vaciosInicial -- "no" --> cierra
+    cierra --> faltanteInicial
+    cierra --> sobranteInicial
+  end
+
+  subgraph otros ["Unidades de compra y consulta"]
+    direction LR
+    altaUnidad["Da de alta una unidad de compra con «Otra unidad…» desde existencias, la salida, el envío de un traspaso, el ajuste o el conteo (p. ej. 1 SACO = 0.05 TON), o agrega un nombre en el Catálogo de unidades del menú General. Vale para su clave y su unidad de Opus en todas las obras"]
+    parecido{"¿El nombre es nuevo en el catálogo y se parece a otros?"}
+    confirma["Los ve y confirma antes de darla de alta"]
+    dadaDeAlta["Dada de alta: se usa desde ya; el administrador la revisa después. Su factor no lo cambia: lo propone compras"]
+    convierte["Al cambiar de unidad en el selector, lo escrito y su máx se convierten; cada captura arranca en la última unidad usada en ese tipo de documento"]
+    consulta["Consulta presupuestos, requisiciones, pedidos (con sus facturas ligadas, sin importes), existencias, ajustes, conteos y la página de unidades de cada clave"]
+
+    altaUnidad --> parecido
+    parecido -- "sí" --> confirma --> dadaDeAlta
+    parecido -- "no" --> dadaDeAlta
+    dadaDeAlta --> convierte
+  end
+
+  entrada -- "pedido por recibir" --> recepcion
+  entrada -- "traspaso por recibir" --> traspaso
+  entrada -- "conteo en captura" --> ajustes
+  recepcion -- "lo que entró al almacén" --> salida
+  recepcion -- "material ya recibido" --> devolucion
+  inventarioInicial -- "después, un faltante es un ajuste por autorizar" --> ajustes
+
+  classDef presupuesto fill:#e8f0fe,stroke:#1a56db,stroke-width:2px
+  classDef advertencia fill:#fff4e5,stroke:#d97706,stroke-width:2px
+  classDef bloqueo fill:#fdecea,stroke:#c62828,stroke-width:2px
+  classDef planeado stroke-dasharray:5 5
+
+  class explosion presupuesto
+  class avisoCompras,fueraDeExplosion,confirma advertencia
+  class noSeRecibe,dudaDelLote,noDirecto,noDevuelve,noAdmite,noSale,noEnvia,noRecibeTraspaso,noAjuste,noConteo,noEnviaConteo,noReabre,noCierraInicial bloqueo

@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block titulo %}Recibir {{ traspaso }} · {{ traspaso.destino }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>Almacén</li>
+        <li><a href="{% url 'almacen:traspaso' traspaso.pk %}?obra={{ traspaso.destino.pk }}">{{ traspaso }}</a></li>
+        <li><span aria-current="page">Recibir</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Recibir {{ traspaso }}</h1>
+    <p class="titulo__meta"><span>De {{ traspaso.origen }} a {{ traspaso.destino }}</span><span>enviado por {{ traspaso.enviado_por }} el {{ traspaso.enviado_en|date:"j M Y" }}</span></p>
+    <p class="tenue">Escribe lo que de verdad llegó. Lo que falte queda a la vista de las dos obras y no vuelve a ningún almacén.</p>
+  </div>
+
+  <form method="post" class="formulario">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    <div class="tabla tabla--insumos tabla--captura">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Insumo</th>
+            <th scope="col" class="numero">Enviado</th>
+            {% if filas.0.0.costo_unitario is not None %}
+              <th scope="col" class="numero">Costo promedio</th>
+              <th scope="col" class="numero">Importe</th>
+            {% endif %}
+            <th scope="col">Llegó</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r, campo in filas %}
+            <tr>
+              {% include "almacen/_renglon_de_traspaso.html" %}
+              <td class="celda--captura">{{ campo.as_field_group }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="campos">
+      <div>{{ form.nota.as_field_group }}</div>
+    </div>
+    <button type="submit" class="boton boton--fijo">Registrar lo que llegó</button>
+  </form>
+{% endblock %}

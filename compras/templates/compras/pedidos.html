@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% load rotulos %}
+
+{% block titulo %}Pedidos · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li>Compras</li>
+        <li><span aria-current="page">Pedidos</span></li>
+      </ol>
+    </nav>
+    <div class="cabecera__acciones">
+      <a class="boton boton--secundario" href="{% url 'compras:cotizaciones' obra.pk %}">Cotizaciones</a>
+    </div>
+  </header>
+
+  <div class="titulo">
+    <h1>Pedidos</h1>
+    {% de_toda_la_obra obra %}
+  </div>
+
+  {% if edita %}
+    <section class="seccion" aria-labelledby="listos">
+      <div class="seccion__cab">
+        <h2 id="listos">Listo para pedir{% if listos %} <span class="seccion__cuenta">{{ listos|length }}</span>{% endif %}</h2>
+      </div>
+      {% if listos %}
+        <div class="tabla tabla--lista">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Proveedor</th>
+                <th scope="col" class="numero">Por pedir</th>
+                <th scope="col"><span class="solo-lector">Acción</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for proveedor, cuantos in listos %}
+                <tr>
+                  <td class="celda--titulo">{{ proveedor }}</td>
+                  <td class="numero celda--folio"><span class="tenue">{{ cuantos }} por pedir</span></td>
+                  <td class="numero celda--accion"><a class="boton boton--secundario" href="{% url 'compras:nuevo_pedido' obra.pk %}?proveedor={{ proveedor.pk }}">Armar pedido a {{ proveedor }}</a></td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="vacio">Nada tiene proveedor todavía: captura cotizaciones o elige en el comparativo.</p>
+      {% endif %}
+    </section>
+  {% endif %}
+
+  <section class="seccion" aria-labelledby="de-la-obra" data-pedidos-de-la-obra>
+    <div class="seccion__cab">
+      <h2 id="de-la-obra">Pedidos de la obra{% if pedidos %} <span class="seccion__cuenta" data-cuenta-de-pedidos>{{ pagina.paginator.count }}</span>{% endif %}</h2>
+    </div>
+    {% if pedidos %}
+      {% comment %}Los importes solo llegan a quien puede ver montos: sin ellos no hay columna.{% endcomment %}
+      {% with con_montos=ve_costos %}
+        <div class="tabla tabla--ligada tabla--lista">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Folio</th>
+                <th scope="col">Proveedor</th>
+                <th scope="col">Estado</th>
+                <th scope="col">Empresa</th>
+                <th scope="col">Armó</th>
+                <th scope="col">Fecha</th>
+                {% if con_montos %}<th scope="col" class="numero">Total con IVA</th>{% endif %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for pedido, importes in pedidos %}
+                <tr data-pedido-en-la-lista="{{ pedido.pk }}"{% if pedido.estado == 'cancelado' or pedido.estado == 'rechazado' %} class="renglon--apagado"{% endif %}>
+                  <td class="celda--folio">{% if pedido.numero %}<a class="folio" href="{% url 'compras:pedido' pedido.pk %}">{{ pedido.folio }}</a>{% else %}<a class="folio folio--sin" href="{% url 'compras:pedido' pedido.pk %}">Sin folio</a>{% endif %}</td>
+                  <td class="celda--titulo">{{ pedido.proveedor }}</td>
+                  <td class="celda--estado"><span class="etiqueta etiqueta--{{ pedido.estado }}">{{ pedido.get_estado_display }}</span></td>
+                  <td class="celda--oculta">{{ pedido.empresa.nombre }}</td>
+                  <td class="celda--oculta">{{ pedido.creado_por }}</td>
+                  <td class="celda--fecha"><time datetime="{{ pedido.creado_en|date:'Y-m-d' }}">{{ pedido.creado_en|date:"j M Y" }}</time></td>
+                  {% if con_montos %}<td class="numero celda--monto" data-total-con-iva>{% if importes %}${{ importes.total|floatformat:"2g" }}{% endif %}</td>{% endif %}
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endwith %}
+    {% else %}
+      <p class="vacio">Aún no hay pedidos.</p>
+    {% endif %}
+    {% include "_paginas.html" %}
+  </section>
+{% endblock %}

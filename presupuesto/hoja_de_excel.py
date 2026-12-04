@@ -1,0 +1,110 @@
+"""La hoja de Excel común: un libro de una hoja que se escribe fila por fila, hacia abajo, y su
+descarga. La usan el Excel de la explosión de insumos (`presupuesto.excel_de_la_explosion`) y los
+de los reportes (`reportes.excel`); vive aquí, en la capa más baja que las dos alcanzan.
+
+    hoja = Hoja("Título"); hoja.fila(*celdas); hoja.vacia(); hoja.bytes() -> bytes
+    descarga(libro, "nombre.xlsx") -> HttpResponse
+
+Cada celda dice qué es por su tipo:
+
+- Un `Decimal`: un importe, a centavos (la mitad hacia arriba) y con formato de importe.
+- Una `Cantidad`: completa, sin redondear, con formato de cantidad (cuatro decimales a la vista).
+- Un `Factor` (el FSR): completo y sin formato.
+- Un `PorCiento`: a un decimal; vacío si no hay.
+- Una fecha, como fecha. Lo demás, como viene.
+
+Sin «-0.00»: lo que redondea a cero es cero. El redondeo a centavos de la hoja es el único de
+esta capa (`cobro.contratos.centavos` queda arriba, donde `presupuesto` no alcanza)."""
+
+import datetime
+import io
+from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal
+
+from django.http import HttpResponse
+from openpyxl import Workbook
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+IMPORTE = "#,##0.00"
+CANTIDAD = "#,##0.0000"
+POR_CIENTO = "0.0"
+FECHA = "dd/mm/yyyy"
+_CENTAVO = Decimal("0.01")
+_DECIMO = Decimal("0.1")
+
+
+@dataclass(frozen=True)
+class Cantidad:
+    """Una cantidad (jornales, la cantidad de Opus): completa, sin redondear."""
+
+    valor: Decimal
+
+
+@dataclass(frozen=True)
+class Factor:
+    """Un factor (el FSR): completo y sin formato."""
+
+    valor: Decimal
+
+
+@dataclass(frozen=True)
+class PorCiento:
+    """Un porcentaje, a un decimal; vacío si no hay."""
+
+    valor: Decimal | None
+
+
+class Hoja:
+    """Escribe filas hacia abajo, cada celda según su tipo (el docstring del módulo)."""
+
+    def __init__(self, titulo: str):
+        self.libro = Workbook()
+        self.hoja = self.libro.active
+        self.hoja.title = titulo
+        self.filas = 0
+
+    def fila(self, *celdas) -> None:
+        self.filas += 1
+        for columna, original in enumerate(celdas, start=1):
+            celda = self.hoja.cell(self.filas, columna, _valor(original))
+            formato = _formato(original)
+            if formato:
+                celda.number_format = formato
+
+    def vacia(self) -> None:
+        self.filas += 1
+
+    def bytes(self) -> bytes:
+        salida = io.BytesIO()
+        self.libro.save(salida)
+        return salida.getvalue()
+
+
+def descarga(libro: bytes, nombre: str) -> HttpResponse:
+    """El libro como adjunto, con `nombre` (con su `.xlsx`)."""
+    respuesta = HttpResponse(libro, content_type=XLSX)
+    respuesta["Content-Disposition"] = f'attachment; filename="{nombre}"'
+    return respuesta
+
+
+def _formato(celda) -> str | None:
+    if isinstance(celda, PorCiento):
+        return None if celda.valor is None else POR_CIENTO
+    if isinstance(celda, Cantidad):
+        return CANTIDAD
+    if isinstance(celda, Decimal):
+        return IMPORTE
+    if isinstance(celda, datetime.date):
+        return FECHA
+    return None
+
+
+def _valor(celda):
+    if isinstance(celda, PorCiento):
+        celda = None if celda.valor is None else celda.valor.quantize(_DECIMO, ROUND_HALF_UP)
+    elif isinstance(celda, Cantidad | Factor):
+        celda = celda.valor
+    elif isinstance(celda, Decimal):
+        celda = celda.quantize(_CENTAVO, ROUND_HALF_UP)
+    # Sin «-0.00»: lo que redondea a cero es cero.
+    return celda + 0 if isinstance(celda, Decimal) and not celda else celda

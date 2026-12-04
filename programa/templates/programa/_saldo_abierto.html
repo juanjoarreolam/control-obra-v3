@@ -1,0 +1,1 @@
+{% comment %}El aviso del saldo inicial de avance abierto (`reglas.SALDO_ABIERTO`), si la vista lo trae en `aviso_del_saldo` (`reglas.aviso_del_saldo`): el avance se lee en 0 hasta el cierre.{% endcomment %}{% if aviso_del_saldo %}<p class="mensaje mensaje--warning" data-saldo-abierto>{{ aviso_del_saldo }}</p>{% endif %}

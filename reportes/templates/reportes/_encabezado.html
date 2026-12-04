@@ -1,0 +1,36 @@
+{% comment %}La cabeza del reporte de costo: la ruta a la obra con la descarga de la vista (`excel`, con sus filtros), el título con `que` (lo que muestra la vista) y, si la obra trae vivienda y urbanización, el rótulo «De toda la obra» (la vista por partida filtrada, `reporte.filtrado`, no lo lleva), las tres vistas hermanas como control segmentado, que conservan el día del acumulado, y el formulario de ese día con los `filtros` de la vista (una plantilla, opcional). Recibe `obra`, `reporte` (con `.al`), `hoy`, `vista` (obra, partidas o semanas) y `excel`.{% endcomment %}
+{% load rotulos %}
+<header class="cabecera">
+  <nav aria-label="Ruta">
+    <ol class="migas" data-migas>
+      <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+      <li>Reportes</li>
+      <li><span aria-current="page">Reporte de costo</span></li>
+    </ol>
+  </nav>
+  <div class="cabecera__acciones">
+    <a class="boton boton--secundario" href="{{ excel }}">{% include "_icono.html" with nombre="descargar" %}Excel</a>
+  </div>
+</header>
+
+<div class="titulo">
+  <h1>Reporte de costo</h1>
+  {% if not reporte.filtrado %}{% de_toda_la_obra obra %}{% endif %}
+  <p class="titulo__meta"><span>{{ obra.nombre }}</span><span data-acumulado-al>{{ que }} al {{ reporte.al|date:"d/m/Y" }}, sin IVA, con la versión vigente</span></p>
+</div>
+
+<div class="reporte-de-costo__barra">
+  <nav class="avance__pasos reporte-de-costo__vistas" aria-label="Vistas del reporte de costo">
+    <a class="avance__paso" href="{% url 'reportes:obra' obra.pk %}?al={{ reporte.al|date:'Y-m-d' }}"{% if vista == "obra" %} aria-current="page"{% endif %}>Obra</a>
+    <a class="avance__paso" href="{% url 'reportes:partidas' obra.pk %}?al={{ reporte.al|date:'Y-m-d' }}"{% if vista == "partidas" %} aria-current="page"{% endif %}>Por partida</a>
+    <a class="avance__paso" href="{% url 'reportes:semanas' obra.pk %}?al={{ reporte.al|date:'Y-m-d' }}"{% if vista == "semanas" %} aria-current="page"{% endif %}>Por semana</a>
+  </nav>
+  <form method="get" class="programa__filtros reporte-de-costo__filtros" data-filtros-del-reporte{% if filtros %} data-recargar-al-elegir{% endif %}>
+    <div class="programa__filtro">
+      <label for="al">Acumulado al</label>
+      <input type="date" id="al" name="al" value="{{ reporte.al|date:'Y-m-d' }}" max="{{ hoy|date:'Y-m-d' }}">
+    </div>
+    {% if filtros %}{% include filtros %}{% endif %}
+    <button type="submit" class="boton boton--secundario">Ver</button>
+  </form>
+</div>

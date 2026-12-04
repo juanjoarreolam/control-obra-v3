@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% load reporte %}
+
+{% block titulo %}Costo por semana · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  {% include "reportes/_encabezado.html" with que="costo real contra presupuesto ganado por semana de la obra" %}
+
+  <section class="seccion" aria-labelledby="semanas">
+    <div class="seccion__cab"><h2 id="semanas">Por semana de la obra</h2></div>
+    <div class="tabla tabla--costo tabla--costo-semanas">
+      <table>
+        <thead>
+          <tr><th scope="col">Semana</th><th scope="col" class="numero">Ganado</th><th scope="col" class="numero">Real</th><th scope="col" class="numero">Diferencia</th><th scope="col" class="numero">Ganado acumulado</th><th scope="col" class="numero">Real acumulado</th><th scope="col" class="numero" data-columna-del-fisico>% físico de la obra</th><th scope="col" class="numero">% de costo</th></tr>
+        </thead>
+        <tbody>
+          {% for fila in reporte.filas %}
+            <tr data-fila-de-semana{% if not fila.semana %} class="renglon--antes"{% endif %}>
+              {% if fila.semana %}
+                <td class="costo__que costo__semana">Del {{ fila.semana.inicio|date:"d/m/Y" }} al {{ fila.semana.fin|date:"d/m/Y" }}</td>
+              {% else %}
+                {% with antes=reporte.antes_de_la_app %}
+                  <td class="costo__que">{{ notas.antes_de_la_app }}<br><span class="tenue">El saldo inicial de avance frente a las compras previas ({{ antes.compras_previas|pesos }}{% if antes.descontado %}, menos {{ antes.descontado|pesos }} que seguían en el almacén al hacer el inventario inicial{% endif %}), la nómina previa ({{ antes.nomina_previa|pesos }}), el consumo previo del inventario inicial ({{ antes.inventario_inicial|pesos }}) y lo que los contratos ya traían estimado ({{ antes.ya_estimado|pesos }})</span></td>
+                {% endwith %}
+              {% endif %}
+              <td class="numero" data-etiqueta="Ganado">{{ fila.ganado|pesos }}</td>
+              <td class="numero" data-etiqueta="Real">{{ fila.real|pesos }}</td>
+              <td class="numero" data-etiqueta="Diferencia">{{ fila.diferencia|pesos }}</td>
+              <td class="numero" data-etiqueta="Ganado acumulado">{{ fila.ganado_acumulado|pesos }}</td>
+              <td class="numero" data-etiqueta="Real acumulado">{{ fila.real_acumulado|pesos }}</td>
+              <td class="numero" data-etiqueta="% físico de la obra" data-fisico>{{ fila.fisico|por_ciento }}</td>
+              <td class="numero" data-etiqueta="% de costo" data-de-costo>{{ fila.de_costo|por_ciento }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if notas.sin_semanas %}
+      <p class="vacio" data-sin-semanas>{{ notas.sin_semanas }}</p>
+    {% endif %}
+    {% if notas.no_entra %}
+      <div class="mensaje mensaje--warning" data-no-entra><p>{{ notas.no_entra }}</p></div>
+    {% endif %}
+    <p class="tenue texto-corrido" data-nota-de-las-semanas>{{ notas.semanas }}</p>
+    <p class="tenue texto-corrido" data-base-de-los-porcentajes>{{ notas.porcentajes }}</p>
+  </section>
+{% endblock %}

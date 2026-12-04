@@ -1,0 +1,1 @@
+{# Dónde se cambia una réplica: en la rama modelo o, si su posición se edita en otro lote, en ese lote, con la liga a su fila. Recibe `donde` (`partidas.DondeSeEdita` o None). #}se cambia en {% if donde %}«<a href="{{ donde.enlace }}" data-se-cambia-en>{{ donde.lote.nombre }}</a>»{% else %}la rama modelo{% endif %}

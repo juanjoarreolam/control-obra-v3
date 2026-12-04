@@ -1,0 +1,80 @@
+{% comment %}La carátula de una estimación de subcontrato, en dos partes: `parte="periodo"` es el cálculo del periodo (va en el panel lateral) y `parte="contrato"` los saldos del contrato y las estimaciones autorizadas hasta ella (van al centro). {% include "subcontratos/_caratula.html" with caratula=contenido.caratula parte="periodo" %}{% endcomment %}
+{% load del_subcontrato %}{% if parte == "periodo" %}
+  {% with fila=caratula.actual %}
+    <dl class="propiedades caratula caratula-del-periodo" data-caratula-del-periodo>
+      {% if fila.por_descontar %}
+        <dt>Avance del periodo</dt><dd class="numero">${{ fila.avanzado|floatformat:"2g" }}</dd>
+        <dt>Por descontar <span class="tenue">(avance que bajó)</span></dt><dd class="numero">−${{ fila.por_descontar|floatformat:"2g" }}</dd>
+      {% endif %}
+      <dt class="caratula__fuerte">Importe</dt><dd class="numero caratula__fuerte">{{ fila.importe|pesos }}</dd>
+      <dt>Amortización del anticipo</dt>
+      <dd class="numero" data-amortizacion>−${{ fila.amortizacion.aplicada|floatformat:"2g" }}{% if fila.amortizacion.sobrescrita is not None %}<span class="tenue">en lugar de ${{ fila.amortizacion.calculada|floatformat:"2g" }} calculados: {{ fila.amortizacion.motivo }}</span>{% endif %}</dd>
+      <dt>Subtotal</dt><dd class="numero">{{ fila.subtotal|pesos }}</dd>
+      <dt>IVA ({{ fila.tasa_de_iva|floatformat:"-2" }} %)</dt><dd class="numero">{{ fila.iva|pesos }}</dd>
+      {% if fila.retencion.aplicada < 0 %}
+        <dt>Liberación de retención</dt><dd class="numero">${{ fila.retencion.aplicada|floatformat:"2g"|cut:"-" }}<span class="tenue">{{ fila.retencion.motivo }}</span></dd>
+      {% else %}
+        <dt>Retención <span class="tenue">(sobre el importe sin IVA)</span></dt>
+        <dd class="numero">−${{ fila.retencion.aplicada|floatformat:"2g" }}{% if fila.retencion.sobrescrita is not None %}<span class="tenue">en lugar de ${{ fila.retencion.calculada|floatformat:"2g" }} calculados: {{ fila.retencion.motivo }}</span>{% endif %}</dd>
+      {% endif %}
+      {% for d in fila.lista_de_deducciones %}
+        <dt>Deducción: {{ d.texto }}</dt><dd class="numero">−${{ d.monto|floatformat:"2g" }}</dd>
+      {% endfor %}
+      <dt class="caratula__total">Líquido a pagar</dt><dd class="numero caratula__total"><strong>{{ fila.liquido|pesos }}</strong></dd>
+    </dl>
+  {% endwith %}
+{% else %}
+  <div class="caratula__contrato">
+    <h3>Saldos del contrato</h3>
+    <dl class="propiedades caratula">
+      <dt>Monto del contrato sin IVA</dt><dd class="numero" data-monto-del-contrato>{{ caratula.monto|pesos }}</dd>
+      {% if caratula.alta.ya_estimado or caratula.alta.por_amortizar or caratula.alta.retenido %}
+        <dt>A la fecha de alta</dt><dd class="caratula__alta" data-a-la-fecha-de-alta>Estimado ${{ caratula.alta.ya_estimado|floatformat:"2g" }} · por ejercer {{ caratula.alta.por_ejercer|pesos }} · por amortizar ${{ caratula.alta.por_amortizar|floatformat:"2g" }} · retenido ${{ caratula.alta.retenido|floatformat:"2g" }}</dd>
+      {% endif %}
+      <dt>Importe acumulado</dt><dd class="numero" data-importe-acumulado>{{ caratula.importe_acumulado|pesos }}</dd>
+      <dt>Saldo por ejercer</dt><dd class="numero" data-saldo-por-ejercer>{{ caratula.saldo_por_ejercer|pesos }}{% if caratula.saldo_por_ejercer < 0 %}<span class="tenue">se le estimó más que el monto</span>{% endif %}</dd>
+      <dt>Saldo por amortizar del anticipo</dt><dd class="numero" data-saldo-por-amortizar>{{ caratula.saldo_por_amortizar|pesos }}</dd>
+      <dt>Retención acumulada</dt><dd class="numero" data-retencion-acumulada>{{ caratula.retenido|pesos }}</dd>
+    </dl>
+  </div>
+
+  {% if caratula.filas|length > 1 %}
+    <div class="caratula__contrato">
+      <h3>Estimaciones del contrato</h3>
+      <div class="tabla tabla--apilada tabla--caratula" data-estimaciones-del-contrato>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Estimación</th>
+              <th scope="col" class="numero">Importe</th>
+              <th scope="col" class="numero">Amortización</th>
+              <th scope="col" class="numero">IVA</th>
+              <th scope="col" class="numero">Retención</th>
+              <th scope="col" class="numero">Deducciones</th>
+              <th scope="col" class="numero">Líquido</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for f in caratula.filas %}
+              <tr>
+                <td class="caratula__estimacion"><strong>{{ f.estimacion.numero }}</strong>{% if f.estimacion.inicio %} <span class="tenue">· {{ f.estimacion.inicio|date:"j M" }} al {{ f.estimacion.fin|date:"j M Y" }}</span>{% endif %}</td>
+                <td data-etiqueta="Importe" class="numero">{{ f.importe|pesos }}</td>
+                <td data-etiqueta="Amortización" class="numero">${{ f.amortizacion.aplicada|floatformat:"2g" }}</td>
+                <td data-etiqueta="IVA" class="numero">{{ f.iva|pesos }}</td>
+                <td data-etiqueta="Retención" class="numero">{{ f.retencion.aplicada|pesos }}</td>
+                <td data-etiqueta="Deducciones" class="numero">${{ f.deducciones|floatformat:"2g" }}</td>
+                <td data-etiqueta="Líquido" class="numero caratula__liquido">{{ f.liquido|pesos }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+          <tfoot>
+            <tr>
+              <th scope="row" colspan="6">Líquido acumulado</th>
+              <td class="numero" data-etiqueta="Líquido acumulado"><strong>{{ caratula.liquido_acumulado|pesos }}</strong></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+  {% endif %}
+{% endif %}

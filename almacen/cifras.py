@@ -1,0 +1,49 @@
+"""Cómo se escriben las cantidades en pantallas y mensajes, y cómo se leen de vuelta. Vive en
+`almacen` para que lo usen también `compras` (arriba) y sus plantillas (`{% load del_almacen %}` o
+`cantidades`).
+
+    cifra(valor, *, decimales=4, miles=True) -> str   # 1234.50000 → «1,234.5»
+    exacta(valor) -> str                                # sin redondear ni separar miles
+    sin_coma_de_miles(texto) -> str                     # «1,234.5 » → «1234.5»; «1,5» se queda
+
+Sin ceros de relleno. `exacta` es para lo que se vuelve a capturar o se compara (un campo de un
+formulario, un mensaje con la existencia justa). Lo escrito se lee con una sola regla,
+`sin_coma_de_miles`, la de la requisición: solo se quita la coma que va en grupos de tres en toda
+la cifra. Así leen «Contado» en el conteo, las celdas de «Agregar por insumo» y «Editar
+cantidades», y la conversión de una o de varias cantidades al cambiar de unidad.
+"""
+
+import re
+from decimal import Decimal
+
+
+def cifra(valor, *, decimales: int | None = 4, miles: bool = True) -> str:
+    """Hasta `decimales` (None: todos los que tenga) y, con `miles`, con separador de miles.
+    Vacío si no hay valor."""
+    if valor is None or valor == "":
+        return ""
+    valor = Decimal(valor)
+    if decimales is not None:
+        valor = valor.quantize(Decimal(1).scaleb(-decimales))
+    valor = valor.normalize()
+    if valor == valor.to_integral():
+        valor = valor.quantize(Decimal(1))
+    return f"{valor:,f}" if miles else f"{valor:f}"
+
+
+def exacta(valor) -> str:
+    return cifra(valor, decimales=None, miles=False)
+
+
+def sin_coma_de_miles(texto: str) -> str:
+    """Una cantidad escrita en un campo, lista para leerse: sin
+    espacios y, si la coma de miles va en toda la cifra en grupos de tres, como la escribe `cifra`
+    («1,500», «1,000.5»), sin ella. Si no («1,5», «1,20», «1.000,5», «1234,567»), la coma se queda
+    y no se lee como cifra."""
+    texto = (texto or "").strip()
+    if _CON_COMA_DE_MILES.fullmatch(texto):
+        return texto.replace(",", "")
+    return texto
+
+
+_CON_COMA_DE_MILES = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d*)?")

@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% load rotulos %}
+
+{% block titulo %}Ajustes de inventario · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'almacen:existencias' obra.pk %}">Existencias</a></li>
+        <li><span aria-current="page">Ajustes de inventario</span></li>
+      </ol>
+    </nav>
+    {% if solicita %}
+      <div class="cabecera__acciones">
+        <a class="boton" href="{% url 'almacen:nuevo_ajuste' obra.pk %}">Solicitar ajuste</a>
+      </div>
+    {% endif %}
+  </header>
+
+  <div class="titulo">
+    <h1>Ajustes de inventario</h1>
+    {% de_toda_la_obra obra %}
+    <p class="tenue">Un ajuste no cambia las existencias hasta que se autoriza. Un conteo físico arma un ajuste por cada diferencia y se autoriza completo.</p>
+  </div>
+
+  <section class="seccion" aria-labelledby="conteo-fisico">
+    <div class="seccion__cab">
+      <h2 id="conteo-fisico">Conteo físico</h2>
+    </div>
+    {% if abierto %}
+      <div class="tabla tabla--ligada tabla--lista tabla--conteos">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Conteo</th>
+              <th scope="col">Estado</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="celda--titulo"><a class="folio" href="{% url 'almacen:conteo' abierto.pk %}">{{ abierto|capfirst }}</a></td>
+              <td class="celda--estado"><span class="etiqueta etiqueta--{{ abierto.estado }}">{{ abierto.get_estado_display }}</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    {% elif solicita %}
+      <div class="acciones ajustes__contar">
+        <form method="post" action="{% url 'almacen:nuevo_conteo' obra.pk %}">
+          {% csrf_token %}
+          <input type="hidden" name="todos" value="1">
+          <button type="submit" class="boton">Contar todo el almacén</button>
+        </form>
+        <form method="post" action="{% url 'almacen:nuevo_conteo' obra.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="boton boton--secundario">Contar algunos insumos</button>
+        </form>
+      </div>
+    {% else %}
+      <p class="vacio">No hay un conteo abierto.</p>
+    {% endif %}
+  </section>
+
+  <section class="seccion" aria-labelledby="por-autorizar">
+    <div class="seccion__cab">
+      <h2 id="por-autorizar">Por autorizar{% if pendientes %} <span class="seccion__cuenta">{{ pendientes|length }}</span>{% endif %}</h2>
+    </div>
+    {% if pendientes %}
+      <div class="tabla tabla--insumos">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Insumo</th>
+              <th scope="col" class="numero">Cantidad</th>
+              <th scope="col">Estado</th>
+              <th scope="col">Solicitó</th>
+              <th scope="col">Autoriza</th>
+              <th scope="col"><span class="solo-lector">Acción</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for f in pendientes %}{% include "almacen/_ajuste.html" with con_accion=True %}{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="vacio">No hay ajustes sueltos por autorizar.</p>
+    {% endif %}
+  </section>
+
+  {% if resueltos %}
+    <section class="seccion" aria-labelledby="recientes">
+      <div class="seccion__cab">
+        <h2 id="recientes">Ajustes recientes <span class="seccion__cuenta">{{ resueltos|length }}</span></h2>
+      </div>
+      <div class="tabla tabla--insumos">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Insumo</th>
+              <th scope="col" class="numero">Cantidad</th>
+              <th scope="col">Estado</th>
+              <th scope="col">Solicitó</th>
+              <th scope="col">Resolvió</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for f in resueltos %}{% include "almacen/_ajuste.html" with con_accion=False %}{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
+
+  {% if conteos %}
+    <section class="seccion" aria-labelledby="conteos-anteriores">
+      <div class="seccion__cab">
+        <h2 id="conteos-anteriores">Conteos anteriores</h2>
+      </div>
+      <div class="tabla tabla--ligada tabla--lista tabla--conteos">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Conteo</th>
+              <th scope="col">Estado</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for c in conteos %}
+              <tr>
+                <td class="celda--titulo"><a class="folio" href="{% url 'almacen:conteo' c.pk %}">{{ c|capfirst }}</a></td>
+                <td class="celda--estado"><span class="etiqueta etiqueta--{{ c.estado }}">{{ c.get_estado_display }}</span></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
+{% endblock %}

@@ -1,0 +1,9 @@
+{% load rotulos %}{# La etiqueta de ubicación de un agrupador o un concepto de la rama: en un prototipo, un nivel del edificio; sin lotes, texto libre (el área de urbanización). Recibe `de` («renglon» o «partida»), `pk` y `valor`. #}
+{% if rama.lote %}
+  <select name="etiqueta-{{ de }}-{{ pk }}" class="rama__ubicacion" aria-label="Nivel de {{ opcion.nombre }}">
+    <option value=""{% if not valor %} selected{% endif %}>{% rotulo "todo_el_edificio" %}</option>
+    {% for nivel in niveles %}<option value="{{ nivel }}"{% if valor == nivel %} selected{% endif %}>{{ nivel }}</option>{% endfor %}
+  </select>
+{% else %}
+  <input type="text" name="etiqueta-{{ de }}-{{ pk }}" value="{{ valor }}" maxlength="120" class="rama__ubicacion" placeholder="{% rotulo "sin_area" %}" aria-label="Área de urbanización de {{ opcion.nombre }}">
+{% endif %}

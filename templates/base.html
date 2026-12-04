@@ -1,0 +1,83 @@
+{% load static navegacion %}<!doctype html>
+<html lang="es-MX">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f7f7f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0a0e12" media="(prefers-color-scheme: dark)">
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false}'>
+  <title>{% block titulo %}Control de Obra{% endblock %}</title>
+  <link rel="preload" href="{% static 'fonts/inter-latin-wght-normal.woff2' %}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <script src="{% static 'js/tablas.js' %}" defer></script>
+  <script src="{% static 'js/recargar-al-elegir.js' %}" defer></script>
+</head>
+<body class="app{% if not user.is_authenticated %} app--sin-sesion{% endif %}" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+  {% navegacion %}
+  <a class="saltar" href="#contenido">Saltar al contenido</a>
+  <header class="barra">
+    <a class="marca" href="{% url 'inicio' %}"><span class="marca__sello" aria-hidden="true">CO</span><span class="marca__nombre">Control de Obra</span></a>
+    {% if user.is_authenticated and nav_obra %}<span class="barra__obra" data-obra-de-la-barra>{{ nav_obra.nombre }}</span>{% endif %}
+  </header>
+  {% if user.is_authenticated %}
+    <nav class="riel" aria-label="Principal">
+      <a class="marca" href="{% url 'inicio' %}"><span class="marca__sello" aria-hidden="true">CO</span><span class="marca__nombre">Control de Obra</span></a>
+      {% include "_navegacion.html" with lugar="riel" %}
+    </nav>
+  {% endif %}
+  <main id="contenido" class="contenido">
+    {% if messages %}
+      <ul class="mensajes" data-mensajes>
+        {% for mensaje in messages %}
+          <li class="mensaje mensaje--{{ mensaje.tags }}" data-mensaje>
+            <svg class="icono" viewBox="0 0 24 24" aria-hidden="true">{% if mensaje.level >= 40 %}<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/>{% elif mensaje.level >= 30 %}<path d="M12 3.5l9.5 16.5h-19z"/><path d="M12 10v4.5M12 17.5v.01"/>{% elif mensaje.level >= 25 %}<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.75 2.75L16 10"/>{% else %}<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/>{% endif %}</svg>
+            <span>{{ mensaje }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+    {% block contenido %}{% endblock %}
+  </main>
+  {% if user.is_authenticated %}
+    <nav class="navinf" aria-label="Accesos" data-navegacion-inferior>
+      <a class="navinf__ir" href="{% url 'inicio' %}" aria-label="Pendientes{% if nav_por_atender %}: {{ nav_por_atender }} por atender{% endif %}"{% if nav_en_inicio %} aria-current="page"{% endif %}>
+        <span class="navinf__icono">{% include "_icono.html" with nombre="pendientes" %}{% if nav_por_atender %}<span class="cuenta">{{ nav_por_atender }}</span>{% endif %}</span>
+        <span class="navinf__texto">Pendientes</span>
+      </a>
+      {% if nav_obra %}
+        <a class="navinf__ir" href="{% url 'obras:obra' nav_obra.pk %}"{% if nav_en_obra %} aria-current="page"{% endif %}>
+          <span class="navinf__icono">{% include "_icono.html" with nombre="obra" %}</span>
+          <span class="navinf__texto">Obra</span>
+        </a>
+        {% for ir in nav_atajos %}
+          <a class="navinf__ir" href="{{ ir.url }}"{% if ir.actual %} aria-current="page"{% endif %}>
+            <span class="navinf__icono">{% include "_icono.html" with nombre=ir.icono %}</span>
+            <span class="navinf__texto">{{ ir.corto|default:ir.texto }}</span>
+          </a>
+        {% endfor %}
+      {% else %}
+        <a class="navinf__ir" href="{% url 'obras:lista' %}">
+          <span class="navinf__icono">{% include "_icono.html" with nombre="obra" %}</span>
+          <span class="navinf__texto">Obras</span>
+        </a>
+        <a class="navinf__ir" href="{% url 'obras:avisos' %}" aria-label="Avisos{% if avisos_sin_leer %}: {{ avisos_sin_leer }} sin leer{% endif %}"{% if nav_en_avisos %} aria-current="page"{% endif %}>
+          <span class="navinf__icono">{% include "_icono.html" with nombre="avisos" %}{% if avisos_sin_leer %}<span class="cuenta">{{ avisos_sin_leer }}</span>{% endif %}</span>
+          <span class="navinf__texto">Avisos</span>
+        </a>
+      {% endif %}
+      <button class="navinf__ir" type="button" popovertarget="menu"{% if nav_obra and avisos_sin_leer %} aria-label="Menú: {{ avisos_sin_leer }} aviso{{ avisos_sin_leer|pluralize }} sin leer"{% endif %}>
+        <span class="navinf__icono">{% include "_icono.html" with nombre="menu" %}{% if nav_obra and avisos_sin_leer %}<span class="cuenta">{{ avisos_sin_leer }}</span>{% endif %}</span>
+        <span class="navinf__texto">Menú</span>
+      </button>
+    </nav>
+    {# La hoja del menú es la navegación completa del celular: un `nav` con su nombre, distinto del riel («Principal») y de la barra de abajo («Accesos»). Nunca se anuncia junto con el riel: de 64rem en adelante el CSS la quita. #}
+    <nav id="menu" class="menu" popover aria-label="Menú">
+      <div class="menu__cerrar">
+        <span class="marca"><span class="marca__sello" aria-hidden="true">CO</span><span class="marca__nombre">Control de Obra</span></span>
+        <button type="button" class="boton boton--secundario" popovertarget="menu" popovertargetaction="hide">Cerrar</button>
+      </div>
+      {% include "_navegacion.html" with lugar="menu" %}
+    </nav>
+  {% endif %}
+</body>
+</html>

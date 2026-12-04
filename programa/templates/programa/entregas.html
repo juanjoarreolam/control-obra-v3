@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+
+{% block titulo %}Programa de entregas · {{ contrato }} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'programa:entregas_de_la_obra' obra.pk %}">Programa de entregas</a></li>
+        <li><span aria-current="page">{{ contrato }}</span></li>
+      </ol>
+    </nav>
+    <div class="cabecera__acciones">
+      <a class="boton boton--secundario" href="{% url 'programa:leyenda' contrato.pk %}">Leyenda de entregas</a>
+      {% if ve_el_contrato %}<a class="boton boton--secundario" href="{% url 'cobro:contrato' contrato.pk %}">Ver el contrato</a>{% endif %}
+    </div>
+  </header>
+
+  <div class="titulo">
+    <h1>Entregas del {{ contrato }}</h1>
+    <p class="titulo__meta"><span>{{ total }} lote{{ total|pluralize }} · {{ cuantos.entregado }} entregado{{ cuantos.entregado|pluralize }} · {{ cuantos.en_fecha }} en fecha · {{ cuantos.vencido }} vencido{{ cuantos.vencido|pluralize }} · {{ cuantos.sin_fecha }} sin fecha</span></p>
+  </div>
+
+  {% include "_filtro_de_lotes.html" %}
+
+  {% if filas %}
+    <form method="post" class="programa__entregas">
+      {% csrf_token %}
+      {% if error %}<div class="errores" role="alert"><p>{{ error }}</p></div>{% endif %}
+      <div class="hoja{% if not edita %} programa__hoja-sola{% endif %}">
+        <section class="hoja__principal seccion" aria-labelledby="lotes">
+          <div class="seccion__cab">
+            <h2 id="lotes">Lotes <span class="seccion__cuenta">{{ filas|length }}</span></h2>
+            {% if edita %}<a class="boton boton--secundario" href="?{% if filtrado %}{{ filtrado }}&amp;{% endif %}todos=1">Marcar los {{ filas|length }} lote{{ filas|length|pluralize }} que se ven{% if etapa or manzana %} (la etapa y la manzana elegidas){% endif %}</a>{% endif %}
+          </div>
+          <div class="tabla tabla--entregas">
+            <table>
+              <thead>
+                <tr>
+                  {% if edita %}<th scope="col" class="entregas__marcar"><span class="solo-lector">Marcar</span></th>{% endif %}
+                  <th scope="col">Lote</th>
+                  <th scope="col">Manzana y etapa</th>
+                  <th scope="col" class="numero">Fecha comprometida</th>
+                  <th scope="col">Entrega</th>
+                  <th scope="col">Estado</th>
+                </tr>
+              </thead>
+              {% if grupos %}
+                {% for grupo in grupos %}
+                  <tbody data-grupo="{{ grupo.etiqueta }}">
+                    {% if edita %}{% include "_banda_de_grupo.html" with columnas=6 %}{% else %}{% include "_banda_de_grupo.html" with columnas=5 %}{% endif %}
+                    {% for fila in grupo.filas %}{% include "programa/_entrega_del_lote.html" %}{% endfor %}
+                  </tbody>
+                {% endfor %}
+              {% else %}
+                <tbody data-lotes>
+                  {% for fila in filas %}{% include "programa/_entrega_del_lote.html" %}{% endfor %}
+                </tbody>
+              {% endif %}
+            </table>
+          </div>
+        </section>
+
+        {% if edita %}
+          <div class="hoja__lado">
+            <fieldset class="formulario programa__eleccion">
+              <legend>Fecha comprometida de los lotes marcados</legend>
+              <div>
+                <label for="fecha">Fecha comprometida</label>
+                <input type="date" id="fecha" name="fecha" value="{{ fecha_elegida }}" required>
+              </div>
+              <div>
+                <label for="motivo">Motivo, si alguno ya tenía fecha</label>
+                <textarea id="motivo" name="motivo" rows="2">{{ motivo }}</textarea>
+                <p class="helptext">Poner la fecha por primera vez no pide motivo; cambiarla, sí: uno para todos, y queda en el historial de cada lote con la fecha anterior. Un lote entregado ya no cambia su fecha.</p>
+              </div>
+              <button type="submit" class="boton boton--ancho">Poner la fecha a los marcados</button>
+            </fieldset>
+          </div>
+        {% endif %}
+      </div>
+    </form>
+  {% elif etapa or manzana %}
+    <p class="vacio">Ningún lote del contrato con esa etapa y esa manzana.</p>
+  {% else %}
+    <p class="vacio">El contrato aún no tiene lotes: control de obra se los agrega en el cobro al cliente.</p>
+  {% endif %}
+
+  {% if retirados %}
+    <details class="programa__retirados">
+      <summary>{{ retirados|length }} lote{{ retirados|length|pluralize }} retirado{{ retirados|length|pluralize }} del presupuesto</summary>
+      <p class="tenue">Ya no están en la versión vigente: conservan su fecha y su entrega, que ya no cambian.</p>
+      <div class="tabla tabla--ligada tabla--lista programa__elegir">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Lote</th>
+              <th scope="col" class="numero">Fecha comprometida</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for fila in retirados %}
+              <tr class="renglon--apagado">
+                <td class="celda--titulo"><a class="folio" href="{% url 'programa:entrega_del_lote' contrato.pk fila.lote.pk %}">{{ fila.lote.nombre }}</a></td>
+                <td class="numero celda--monto"><span class="tenue">{% if fila.fecha %}{{ fila.fecha|date:"d/m/Y" }}{% else %}sin fecha{% endif %} · {{ fila.estado.label|lower }} · retirado</span></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  {% endif %}
+{% endblock %}

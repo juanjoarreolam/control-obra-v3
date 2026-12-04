@@ -1,0 +1,550 @@
+"""Los PDF de compras, en carta vertical, con ReportLab (sin dependencias del sistema: funciona
+igual en Render y en Windows), en el acomodo «Dos bloques» (#653, la variante B del prototipo):
+una banda con la empresa a la izquierda y el folio a la derecha, cerrada por una raya; «Facturar
+a» junto a «Proveedor», y en el pedido las firmas centradas, cada una sobre su raya.
+
+    del_pedido(pedido) -> bytes
+    de_la_solicitud_de_cotizacion(datos: SolicitudDeCotizacion) -> bytes
+
+La solicitud de cotización no se guarda: se arma con lo que compras eligió y se descarga. Solo
+recibe lo que se imprime (`SolicitudDeCotizacion`), así que ningún dato interno (precios, costos
+de Opus, partidas, lotes, folios de requisición) puede colarse al proveedor. No lleva firma.
+
+## El pedido
+
+Lleva un renglón por insumo del pedido (`compras.insumo_del_pedido`, ADR 0027), como lo cotizó el
+proveedor: la descripción y, debajo, los folios de sus requisiciones (sin lotes ni partidas), la
+cantidad (la suma de sus renglones), la unidad, el precio, la tasa de IVA y el importe, que es la
+suma de los importes de sus renglones, cada uno al centavo. El IVA del total es la suma de los IVA
+de los renglones más el ajuste de IVA completo del pedido (spec #681), sin renglón propio: el
+proveedor solo ve el IVA ya ajustado. Así el subtotal, el IVA y el total son los del pedido al
+emitirlo, al centavo. Un pedido viejo
+con dos tasas o dos precios para el mismo insumo lleva un renglón por cada combinación, y cada
+artículo de la bolsa lleva el suyo, al final.
+
+Se genera en cada descarga a partir de lo guardado en el pedido (descripción, unidad, precio e
+IVA se copiaron al emitirlo), así que no cambia aunque cambien la cotización o el insumo. Si
+algo vuelve a quedar por pedir (cierre con faltante, devolución), el PDF sigue mostrando lo que
+se pidió al emitirlo. Un pedido cancelado o rechazado lo dice bien visible (un aviso bajo el
+encabezado y una marca de agua en cada hoja), para que no se mande como si siguiera vigente.
+
+Firma «Elaboró» quien lo creó. «Autorizó» lleva la firma de autorización con que se emitió (su
+imagen sobre la raya y, debajo, el nombre y el cargo de quien firma, o el cargo solo); sin ella,
+quien lo autorizó en la app, y si nadie lo autorizó (salió bajo el umbral), esa columna no sale.
+Un pedido cancelado sale sin la imagen de la firma, aunque se haya emitido con ella, y su
+«Autorizó» sigue la regla del pedido sin firma.
+
+## Las imágenes
+
+El logo es siempre el actual de la empresa, también en los pedidos ya emitidos: en la banda, en
+lugar de la razón social. Si el almacenamiento no responde o una imagen no se puede leer, no hay
+PDF (`PdfRechazado`, con el mensaje para quien lo pidió): nunca sale uno sin la imagen que le
+toca.
+"""
+
+import datetime
+import io
+from dataclasses import dataclass
+from decimal import Decimal
+from xml.sax.saxutils import escape
+
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER, TA_RIGHT
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import cm
+from reportlab.platypus import (
+    HRFlowable,
+    Image,
+    Paragraph,
+    SimpleDocTemplate,
+    Spacer,
+    Table,
+    TableStyle,
+)
+
+import archivos
+from almacen.cifras import cifra
+from compras import imagenes
+from compras.insumo_del_pedido import InsumoDelPedido, insumos_del_pedido
+from compras.models import (
+    CENTAVO,
+    EstadoDePedido,
+    Pedido,
+    RenglonDePedido,
+    UsoDelCfdi,
+)
+from cuentas.fechas import fecha
+from cuentas.pesos import pesos
+from presupuesto import vigente
+
+# Lo que queda entre márgenes, menos los 6 puntos de relleno que el marco de la hoja deja a cada
+# lado: una tabla de este ancho cae donde caen la tabla de renglones y los totales.
+_ANCHO = letter[0] - 3 * cm - 12
+
+_ESTILOS = getSampleStyleSheet()
+_NORMAL = ParagraphStyle("normal", parent=_ESTILOS["Normal"], fontSize=9, leading=11)
+_CHICO = ParagraphStyle("chico", parent=_NORMAL, fontSize=7.5, leading=9, textColor=colors.grey)
+_TITULO = ParagraphStyle(
+    "titulo", parent=_NORMAL, fontName="Helvetica-Bold", fontSize=13, leading=17
+)
+_DERECHA = ParagraphStyle("derecha", parent=_NORMAL, alignment=TA_RIGHT)
+_ANULADO = ParagraphStyle("anulado", parent=_TITULO, fontSize=16, leading=20, textColor=colors.red)
+_NEGRITA = ParagraphStyle("negrita", parent=_NORMAL, fontName="Helvetica-Bold")
+_NEGRITA_CENTRO = ParagraphStyle("negrita-centro", parent=_NEGRITA, alignment=TA_CENTER)
+_CHICO_CENTRO = ParagraphStyle("chico-centro", parent=_CHICO, alignment=TA_CENTER)
+_ETIQUETA = ParagraphStyle(
+    "etiqueta",
+    parent=_NORMAL,
+    fontName="Helvetica-Bold",
+    fontSize=6.5,
+    leading=9,
+    textColor=colors.grey,
+)
+_ETIQUETA_DER = ParagraphStyle("etiqueta-der", parent=_ETIQUETA, alignment=TA_RIGHT)
+_GRANDE_DER = ParagraphStyle(
+    "grande-der", parent=_TITULO, fontSize=16, leading=20, alignment=TA_RIGHT
+)
+_ANULADOS = (EstadoDePedido.CANCELADO, EstadoDePedido.RECHAZADO)
+_LOGO_ILEGIBLE = (
+    "el logo de la empresa no se puede leer. Hay que subirlo de nuevo en la pantalla de la empresa."
+)
+# Subir otra firma a la empresa no la arregla: el pedido conserva la suya.
+_FIRMA_ILEGIBLE = "la firma de autorización con que se emitió el pedido no se puede leer."
+
+
+class PdfRechazado(Exception):
+    """No salió el PDF (el almacenamiento no respondió o una imagen no se pudo leer); el mensaje
+    es para quien lo pidió."""
+
+
+@dataclass(frozen=True)
+class Membrete:
+    """Lo que el PDF imprime de la empresa a cuyo nombre sale: en la banda y en «Facturar a»."""
+
+    nombre: str
+    rfc: str = ""
+    domicilio: str = ""
+    logo: str = ""  # la clave en el bucket de su copia reducida; vacía: sin logo
+
+    @classmethod
+    def de(cls, empresa) -> "Membrete":
+        return cls(empresa.nombre, empresa.rfc, empresa.domicilio, empresa.logo)
+
+
+def del_pedido(pedido: Pedido) -> bytes:
+    renglones = list(
+        pedido.renglones.select_related(
+            "renglon_de_requisicion__requisicion",
+            "renglon_de_requisicion__insumo",
+            *vigente.para_nombrar(
+                partida="renglon_de_requisicion__partida", lote="renglon_de_requisicion__lote"
+            ),
+            "articulo",
+        )
+    )
+    empresa = Membrete.de(pedido.empresa)
+    anulado = pedido.estado in _ANULADOS
+    lineas = [f"Fecha: {fecha(pedido.emitido_en)}"] if pedido.emitido_en else []
+    contenido = _encabezado(
+        empresa, "PEDIDO", pedido.folio, [*lineas, f"Obra: {pedido.obra.nombre}"]
+    )
+    if anulado:
+        contenido += [Spacer(0, 0.4 * cm), _aviso_de_anulado(pedido)]
+    contenido += [
+        Spacer(0, 0.35 * cm),
+        _dos_cajas(_facturar_a(empresa, pedido.uso_del_cfdi), _proveedor(pedido)),
+        Spacer(0, 0.4 * cm),
+        _tabla(insumos_del_pedido(renglones)),
+        Spacer(0, 0.2 * cm),
+        _totales(renglones, pedido.ajuste_de_iva),
+    ]
+    if pedido.condiciones:
+        contenido += [
+            Spacer(0, 0.4 * cm),
+            Paragraph("<b>Condiciones</b>", _NORMAL),
+            Paragraph(_texto(pedido.condiciones), _NORMAL),
+        ]
+    contenido += [Spacer(0, 0.7 * cm), _firmas(pedido)]
+    marca = _marca_de_agua(pedido.get_estado_display().upper()) if anulado else None
+    return _construir(contenido, f"Pedido {pedido.folio}", empresa.nombre, marca)
+
+
+def _construir(contenido: list, titulo: str, autor: str, marca=None) -> bytes:
+    salida = io.BytesIO()
+    documento = SimpleDocTemplate(
+        salida,
+        pagesize=letter,
+        leftMargin=1.5 * cm,
+        rightMargin=1.5 * cm,
+        topMargin=1.5 * cm,
+        bottomMargin=1.5 * cm,
+        title=titulo,
+        author=autor,
+    )
+    if marca:
+        documento.build(contenido, onFirstPage=marca, onLaterPages=marca)
+    else:
+        documento.build(contenido)
+    return salida.getvalue()
+
+
+def _aviso_de_anulado(pedido: Pedido) -> Table:
+    """El estado, en rojo y en un recuadro: el pedido ya no es vigente."""
+    detalle = "Este pedido ya no es vigente: no se surte ni se paga."
+    if pedido.resuelto_en:
+        detalle += f" {pedido.get_estado_display()} el {fecha(pedido.resuelto_en)}."
+    datos = [
+        Paragraph(f"PEDIDO {_texto(pedido.get_estado_display().upper())}", _ANULADO),
+        Paragraph(detalle, _NORMAL),
+    ]
+    if pedido.motivo:
+        datos.append(Paragraph(f"<b>Motivo:</b> {_texto(pedido.motivo)}", _NORMAL))
+    tabla = Table([[datos]], colWidths=["100%"])
+    tabla.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 1.5, colors.red)]))
+    return tabla
+
+
+def _marca_de_agua(texto: str):
+    """Dibuja `texto` en diagonal, grande y en rojo tenue, detrás de cada hoja."""
+
+    def dibujar(lienzo, documento) -> None:
+        ancho, alto = documento.pagesize
+        lienzo.saveState()
+        lienzo.setFont("Helvetica-Bold", 96)
+        lienzo.setFillColor(colors.red, alpha=0.15)
+        lienzo.translate(ancho / 2, alto / 2)
+        lienzo.rotate(45)
+        lienzo.drawCentredString(0, -32, texto)
+        lienzo.restoreState()
+
+    return dibujar
+
+
+def _encabezado(empresa: Membrete, etiqueta: str, en_grande: str, lineas: list[str]) -> list:
+    """La banda: el logo (sin él, la razón social) a la izquierda; a la derecha `etiqueta` (si la
+    hay), `en_grande` (el folio, o «Solicitud de cotización») y las `lineas`. Una raya la
+    cierra."""
+    izquierda = (
+        _imagen(empresa.logo, imagenes.CAJA_DEL_LOGO, _LOGO_ILEGIBLE)
+        if empresa.logo
+        else Paragraph(_texto(empresa.nombre), _TITULO)
+    )
+    derecha = [Paragraph(_texto(etiqueta), _ETIQUETA_DER)] if etiqueta else []
+    derecha.append(Paragraph(_texto(en_grande), _GRANDE_DER))
+    derecha += [Paragraph(_texto(linea), _DERECHA) for linea in lineas]
+    tabla = Table([[izquierda, derecha]], colWidths=[_ANCHO / 2] * 2)
+    tabla.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE")]))
+    raya = HRFlowable(width="100%", thickness=1.2, color=colors.black, spaceBefore=0, spaceAfter=0)
+    return [tabla, Spacer(0, 0.15 * cm), raya]
+
+
+def _facturar_a(empresa: Membrete, uso_del_cfdi: str) -> list:
+    """La razón social, el RFC, el domicilio y, si lo hay, el uso del CFDI («clave
+    descripción»)."""
+    datos = [Paragraph("FACTURAR A", _ETIQUETA), Paragraph(_texto(empresa.nombre), _NEGRITA)]
+    if empresa.rfc:
+        datos.append(Paragraph(f"RFC {_texto(empresa.rfc)}", _NORMAL))
+    if empresa.domicilio:
+        datos.append(Paragraph(_texto(empresa.domicilio), _NORMAL))
+    if uso_del_cfdi:
+        uso = _texto(UsoDelCfdi(uso_del_cfdi).label)
+        datos += [Spacer(0, 0.1 * cm), Paragraph(f"Uso del CFDI: <b>{uso}</b>", _NORMAL)]
+    return datos
+
+
+def _proveedor(pedido: Pedido) -> list:
+    proveedor = pedido.proveedor
+    datos = [Paragraph("PROVEEDOR", _ETIQUETA), Paragraph(_texto(proveedor.nombre), _NEGRITA)]
+    if proveedor.correo:
+        datos.append(Paragraph(_texto(proveedor.correo), _NORMAL))
+    return datos
+
+
+def _dos_cajas(izquierda: list, derecha: list) -> Table:
+    """Dos recuadros lado a lado, el izquierdo sombreado."""
+    lado = (_ANCHO - 0.4 * cm) / 2
+    tabla = Table([[izquierda, "", derecha]], colWidths=[lado, 0.4 * cm, lado])
+    tabla.setStyle(
+        TableStyle(
+            [
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("BOX", (0, 0), (0, 0), 0.5, colors.grey),
+                ("BOX", (2, 0), (2, 0), 0.5, colors.grey),
+                ("BACKGROUND", (0, 0), (0, 0), colors.whitesmoke),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+            ]
+        )
+    )
+    return tabla
+
+
+_ANCHOS = [0.8 * cm, 7.6 * cm, 2 * cm, 1.8 * cm, 2.3 * cm, 1.2 * cm, 2.8 * cm]
+
+
+def _tabla(insumos: list[InsumoDelPedido]) -> Table:
+    """Un renglón por insumo del pedido, como lo cotizó el proveedor: bajo su descripción, los
+    folios de sus requisiciones (sin lotes); su importe, la suma de los de sus renglones."""
+    filas = [
+        [
+            Paragraph(f"<b>{titulo}</b>", _DERECHA if alineado else _NORMAL)
+            for titulo, alineado in (
+                ("#", False),
+                ("Descripción", False),
+                ("Cantidad", True),
+                ("Unidad", False),
+                ("P. unitario", True),
+                ("IVA", True),
+                ("Importe", True),
+            )
+        ]
+    ]
+    for numero, insumo in enumerate(insumos, start=1):
+        filas.append(
+            [
+                Paragraph(str(numero), _NORMAL),
+                [
+                    Paragraph(_texto(insumo.descripcion), _NORMAL),
+                    Paragraph(_texto(_origen(insumo)), _CHICO),
+                ],
+                Paragraph(cifra(insumo.cantidad), _DERECHA),
+                Paragraph(_texto(insumo.unidad), _NORMAL),
+                Paragraph(_precio(insumo.precio), _DERECHA),
+                Paragraph(f"{insumo.tasa_de_iva} %", _DERECHA),
+                Paragraph(pesos(_importe_del_insumo(insumo)), _DERECHA),
+            ]
+        )
+    tabla = Table(filas, colWidths=_ANCHOS, repeatRows=1)
+    tabla.setStyle(
+        TableStyle(
+            [
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LINEBELOW", (0, 0), (-1, 0), 0.8, colors.black),
+                ("LINEBELOW", (0, 1), (-1, -1), 0.25, colors.lightgrey),
+            ]
+        )
+    )
+    return tabla
+
+
+def _totales(renglones: list[RenglonDePedido], ajuste_de_iva: Decimal) -> Table:
+    """Lo emitido: el subtotal, el IVA calculado más el ajuste completo, y el total."""
+    subtotal = sum((_importe(r) for r in renglones), Decimal(0))
+    calculado = sum((r.iva_de(r.cantidad) for r in renglones), Decimal(0))
+    iva = calculado + ajuste_de_iva
+    filas = [
+        ["Subtotal", pesos(subtotal)],
+        ["IVA", pesos(iva)],
+        ["Total", pesos(subtotal + iva)],
+    ]
+    tabla = Table(
+        [[Paragraph(a, _DERECHA), Paragraph(b, _DERECHA)] for a, b in filas],
+        colWidths=[3 * cm, 2.8 * cm],
+        hAlign="RIGHT",
+    )
+    tabla.setStyle(TableStyle([("LINEABOVE", (0, 2), (-1, 2), 0.8, colors.black)]))
+    return tabla
+
+
+def _firmas(pedido: Pedido) -> Table:
+    """«Elaboró» y «Autorizó» (con la firma del pedido, o quien lo autorizó en la app), en dos
+    columnas centradas."""
+    autorizo = ""
+    if pedido.firma and pedido.estado not in _ANULADOS:
+        autorizo = _firmado("Autorizó", pedido)
+    elif pedido.autorizado_por:
+        autorizo = _con_raya("Autorizó", _nombre(pedido.autorizado_por))
+    firmas = Table(
+        [[_con_raya("Elaboró", _nombre(pedido.creado_por)), autorizo]],
+        colWidths=[_ANCHO / 2] * 2,
+    )
+    firmas.setStyle(
+        TableStyle([("ALIGN", (0, 0), (-1, -1), "CENTER"), ("VALIGN", (0, 0), (-1, -1), "TOP")])
+    )
+    return firmas
+
+
+def _con_raya(rotulo: str, nombre: str) -> list:
+    """El rótulo, el hueco de la firma, la raya y debajo quien firma, todo centrado."""
+    return [
+        Paragraph(rotulo, _CHICO_CENTRO),
+        Spacer(0, imagenes.CAJA_DE_LA_FIRMA[1]),
+        _raya_de_firma(),
+        Paragraph(_texto(nombre), _NEGRITA_CENTRO),
+    ]
+
+
+def _firmado(rotulo: str, pedido: Pedido) -> list:
+    """El rótulo, la imagen de la firma sobre la raya y debajo el nombre y el cargo de quien
+    firma; sin nombre, el cargo toma su lugar."""
+    imagen = _imagen(pedido.firma, imagenes.CAJA_DE_LA_FIRMA, _FIRMA_ILEGIBLE)
+    if pedido.nombre_de_la_firma:
+        quien = [
+            Paragraph(_texto(pedido.nombre_de_la_firma), _NEGRITA_CENTRO),
+            Paragraph(_texto(pedido.cargo_de_la_firma), _CHICO_CENTRO),
+        ]
+    else:
+        quien = [Paragraph(_texto(pedido.cargo_de_la_firma), _NEGRITA_CENTRO)]
+    return [Paragraph(rotulo, _CHICO_CENTRO), imagen, _raya_de_firma(), *quien]
+
+
+def _raya_de_firma() -> HRFlowable:
+    return HRFlowable(
+        width=6.5 * cm, thickness=0.5, color=colors.black, spaceBefore=1, spaceAfter=2
+    )
+
+
+def _imagen(clave: str, caja: tuple[float, float], ilegible: str) -> Image:
+    """La imagen completa dentro de su caja, sin deformarla; `PdfRechazado` si no se puede, con
+    `ilegible` si es la imagen la que no se puede leer."""
+    try:
+        datos = archivos.leer(clave)
+    except archivos.ArchivoRechazado as error:
+        raise PdfRechazado(f"No salió el PDF. {error}") from error
+    try:
+        ancho, alto = imagenes.abrir(datos).size
+    except imagenes.ImagenIlegible:
+        raise PdfRechazado(f"No salió el PDF: {ilegible}") from None
+    escala = min(caja[0] / ancho, caja[1] / alto)
+    return Image(io.BytesIO(datos), width=ancho * escala, height=alto * escala)
+
+
+def _importe(renglon: RenglonDePedido) -> Decimal:
+    """Lo pedido al emitir (sin descontar lo que después volvió a quedar por pedir)."""
+    return renglon.importe_de(renglon.cantidad)
+
+
+def _importe_del_insumo(insumo: InsumoDelPedido) -> Decimal:
+    """La suma de los importes de sus renglones, cada uno al centavo: no se redondea sobre la
+    suma, para que el subtotal sea el del pedido."""
+    return sum((_importe(r) for r in insumo.renglones), Decimal(0))
+
+
+def _origen(insumo: InsumoDelPedido) -> str:
+    """Los folios de sus requisiciones, de la más antigua a la más nueva; el del artículo en la
+    bolsa."""
+    if insumo.es_de_la_bolsa:
+        return f"{insumo.articulo.folio} · bolsa de la obra"
+    return ", ".join(insumo.folios)
+
+
+def _nombre(usuario) -> str:
+    return usuario.get_full_name() or usuario.get_username()
+
+
+def _precio(valor: Decimal) -> str:
+    """Con 2 decimales, o hasta 4 si los tiene."""
+    if valor == valor.quantize(CENTAVO):
+        return pesos(valor)
+    return f"${valor.normalize():,f}"
+
+
+def _texto(valor: str) -> str:
+    return escape(valor or "").replace("\n", "<br/>")
+
+
+# La solicitud de cotización.
+
+
+@dataclass(frozen=True)
+class RenglonPorCotizar:
+    descripcion: str
+    cantidad: Decimal
+    unidad: str
+
+
+@dataclass(frozen=True)
+class SolicitudDeCotizacion:
+    """Todo lo que imprime la solicitud de cotización, y nada más."""
+
+    empresa: Membrete
+    obra: str
+    fecha: datetime.date
+    renglones: list[RenglonPorCotizar]
+    lugar_de_entrega: str
+    fecha_limite: datetime.date
+    contacto: str
+    proveedor: str = ""  # vacío: la misma solicitud de cotización para varios proveedores
+    condiciones: str = ""
+    uso_del_cfdi: str = ""  # una clave de `UsoDelCfdi`; vacío: sin uso
+
+
+def de_la_solicitud_de_cotizacion(datos: SolicitudDeCotizacion) -> bytes:
+    proveedor = [
+        Paragraph("PROVEEDOR", _ETIQUETA),
+        Paragraph(_texto(datos.proveedor or "A quien corresponda"), _NEGRITA),
+        Spacer(0, 0.1 * cm),
+        Paragraph(f"Cotizar a más tardar el <b>{fecha(datos.fecha_limite)}</b>", _NORMAL),
+        Paragraph("Precio unitario sin IVA", _NORMAL),
+    ]
+    contenido = [
+        *_encabezado(
+            datos.empresa,
+            "",
+            "Solicitud de cotización",
+            [f"Fecha: {fecha(datos.fecha)}", f"Obra: {datos.obra}"],
+        ),
+        Spacer(0, 0.35 * cm),
+        _dos_cajas(_facturar_a(datos.empresa, datos.uso_del_cfdi), proveedor),
+        Spacer(0, 0.4 * cm),
+        _tabla_por_cotizar(datos.renglones),
+        Spacer(0, 0.4 * cm),
+        Paragraph("<b>Lugar de entrega</b>", _NORMAL),
+        Paragraph(_texto(datos.lugar_de_entrega), _NORMAL),
+    ]
+    if datos.condiciones:
+        contenido += [
+            Spacer(0, 0.3 * cm),
+            Paragraph("<b>Condiciones</b>", _NORMAL),
+            Paragraph(_texto(datos.condiciones), _NORMAL),
+        ]
+    contenido += [
+        Spacer(0, 0.3 * cm),
+        Paragraph("<b>Contacto</b>", _NORMAL),
+        Paragraph(_texto(datos.contacto), _NORMAL),
+    ]
+    return _construir(contenido, "Solicitud de cotización", datos.empresa.nombre)
+
+
+_ANCHOS_POR_COTIZAR = [0.8 * cm, 8.2 * cm, 2 * cm, 1.8 * cm, 2.6 * cm, 3.1 * cm]
+
+
+def _tabla_por_cotizar(renglones: list[RenglonPorCotizar]) -> Table:
+    """Descripción, cantidad y unidad; el precio y el importe, en blanco para el proveedor."""
+    filas = [
+        [
+            Paragraph(f"<b>{titulo}</b>", _DERECHA if alineado else _NORMAL)
+            for titulo, alineado in (
+                ("#", False),
+                ("Descripción", False),
+                ("Cantidad", True),
+                ("Unidad", False),
+                ("P. unitario", True),
+                ("Importe", True),
+            )
+        ]
+    ]
+    for numero, renglon in enumerate(renglones, start=1):
+        filas.append(
+            [
+                Paragraph(str(numero), _NORMAL),
+                Paragraph(_texto(renglon.descripcion), _NORMAL),
+                Paragraph(cifra(renglon.cantidad), _DERECHA),
+                Paragraph(_texto(renglon.unidad), _NORMAL),
+                "",
+                "",
+            ]
+        )
+    tabla = Table(filas, colWidths=_ANCHOS_POR_COTIZAR, repeatRows=1)
+    tabla.setStyle(
+        TableStyle(
+            [
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LINEBELOW", (0, 0), (-1, 0), 0.8, colors.black),
+                ("LINEBELOW", (0, 1), (-1, -1), 0.25, colors.lightgrey),
+                ("BOTTOMPADDING", (0, 1), (-1, -1), 10),
+            ]
+        )
+    )
+    return tabla

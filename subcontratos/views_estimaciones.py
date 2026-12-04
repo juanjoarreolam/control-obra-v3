@@ -1,0 +1,243 @@
+"""Pantallas de las estimaciones de subcontrato (#227), internas y mobile-first.
+
+Las ve quien tiene «ver contratos con contratistas» y «ver costos» (una estimación es toda
+montos; `pantallas.ve_la_estimacion` es el único punto que decide quién ve una enviada). Captura
+y envía el borrador quien además tiene «editar». Autoriza o rechaza quien tiene «autorizar»,
+salvo la que envió (dirección sí) (ADR 0002 y 0004).
+
+    estimaciones  -> las del contrato, la más nueva primero, y la liga a su borrador
+    borrador      -> renglones por lote (sin lotes, por etiqueta) con sus subtotales, carátula,
+                     periodo, deducciones y sobrescrituras; enviar
+    estimacion    -> una enviada como pantalla imprimible (carátula y renglones), con autorizar
+                     y rechazar para quien le toca y, autorizada, sus pagos
+    periodo, amortizacion, retencion, deducciones, quitar_deduccion, enviar, autorizar,
+    rechazar      -> solo POST
+"""
+
+from django.contrib import messages
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_POST
+
+from cuentas.acciones import Accion
+from cuentas.permisos import exigir
+from subcontratos import estimaciones, pagos, pantallas, vista_de_la_estimacion
+from subcontratos.forms import (
+    FormularioDeDeduccion,
+    FormularioDePeriodo,
+    FormularioDeSobrescritura,
+)
+from subcontratos.models import DeduccionDeLaEstimacion, EstadoDeContrato, EstadoDeEstimacion
+
+
+def lista(request, pk):
+    elegido = pantallas.contrato(pk)
+    pantallas.exigir_que_lo_vea(request.user, elegido.obra)
+    pantallas.exigir_que_vea_las_estimaciones(request.user, elegido)
+    contexto = {
+        "obra": elegido.obra,
+        "contrato": elegido,
+        "estimaciones": estimaciones.del_contrato(elegido),
+        "prepara": pantallas.edita(request.user, elegido.obra)
+        and elegido.estado == EstadoDeContrato.AUTORIZADO,
+    }
+    return render(request, "subcontratos/estimaciones.html", contexto)
+
+
+def borrador(request, pk):
+    elegido = pantallas.contrato(pk)
+    pantallas.exigir_que_lo_edite(request.user, elegido.obra)
+    try:
+        contenido = estimaciones.borrador(elegido)
+    except estimaciones.EstimacionRechazada as rechazo:
+        messages.error(request, str(rechazo))
+        return redirect("subcontratos:estimaciones", elegido.pk)
+    estimacion = contenido.estimacion
+    fila = contenido.caratula.actual
+    contexto = {
+        "obra": elegido.obra,
+        "contrato": elegido,
+        "contenido": contenido,
+        "agrupada": _agrupada(request, elegido, contenido),
+        "estimacion": estimacion,
+        "form_de_periodo": FormularioDePeriodo(
+            initial={"inicio": contenido.inicio, "fin": contenido.fin}, auto_id="periodo_%s"
+        ),
+        "form_de_deduccion": FormularioDeDeduccion(auto_id="deduccion_%s"),
+        "form_de_amortizacion": FormularioDeSobrescritura(
+            initial={
+                "monto": fila.amortizacion.sobrescrita,
+                "motivo": fila.amortizacion.motivo,
+            },
+            auto_id="amortizacion_%s",
+        ),
+        "form_de_retencion": FormularioDeSobrescritura(
+            initial={"monto": fila.retencion.sobrescrita, "motivo": fila.retencion.motivo},
+            negativo=True,
+            auto_id="retencion_%s",
+        ),
+    }
+    return render(request, "subcontratos/borrador.html", contexto)
+
+
+@require_POST
+def periodo(request, pk):
+    elegido = _del_borrador(request, pk)
+    form = FormularioDePeriodo(request.POST)
+    if not form.is_valid():
+        messages.error(request, "Escribe el inicio y el fin del periodo.")
+    else:
+        _capturar(
+            request,
+            lambda: estimaciones.cambiar_periodo(elegido, **form.cleaned_data),
+            "Periodo guardado.",
+        )
+    return redirect("subcontratos:borrador", elegido.pk)
+
+
+@require_POST
+def amortizacion(request, pk):
+    elegido = _del_borrador(request, pk)
+    form = FormularioDeSobrescritura(request.POST)
+    if not form.is_valid():
+        messages.error(request, "La amortización es un monto de cero o más.")
+    else:
+        _capturar(
+            request,
+            lambda: estimaciones.sobrescribir_amortizacion(elegido, **form.cleaned_data),
+            "Amortización guardada.",
+        )
+    return redirect("subcontratos:borrador", elegido.pk)
+
+
+@require_POST
+def retencion(request, pk):
+    elegido = _del_borrador(request, pk)
+    form = FormularioDeSobrescritura(request.POST, negativo=True)
+    if not form.is_valid():
+        messages.error(request, "Escribe la retención como un monto.")
+    else:
+        _capturar(
+            request,
+            lambda: estimaciones.sobrescribir_retencion(elegido, **form.cleaned_data),
+            "Retención guardada.",
+        )
+    return redirect("subcontratos:borrador", elegido.pk)
+
+
+@require_POST
+def deducciones(request, pk):
+    elegido = _del_borrador(request, pk)
+    form = FormularioDeDeduccion(request.POST)
+    if not form.is_valid():
+        messages.error(request, "Escribe qué se deduce y un monto mayor que cero.")
+    else:
+        _capturar(
+            request,
+            lambda: estimaciones.agregar_deduccion(elegido, **form.cleaned_data),
+            "Deducción agregada.",
+        )
+    return redirect("subcontratos:borrador", elegido.pk)
+
+
+@require_POST
+def quitar_deduccion(request, pk):
+    deduccion = get_object_or_404(
+        DeduccionDeLaEstimacion.objects.select_related("estimacion__contrato__obra"), pk=pk
+    )
+    elegido = deduccion.estimacion.contrato
+    pantallas.exigir_que_lo_edite(request.user, elegido.obra)
+    _capturar(request, lambda: estimaciones.quitar_deduccion(deduccion), "Deducción quitada.")
+    return redirect("subcontratos:borrador", elegido.pk)
+
+
+@require_POST
+def enviar(request, pk):
+    elegido = _del_borrador(request, pk)
+    try:
+        enviada = estimaciones.enviar(request.user, elegido)
+    except estimaciones.EstimacionRechazada as rechazo:
+        messages.error(request, str(rechazo))
+        return redirect("subcontratos:borrador", elegido.pk)
+    messages.success(request, f"{enviada} enviada a autorización.")
+    return redirect("subcontratos:estimacion", enviada.pk)
+
+
+def estimacion(request, pk):
+    elegida = pantallas.estimacion(pk)
+    contrato = elegida.contrato
+    if elegida.es_borrador:
+        pantallas.exigir_que_lo_edite(request.user, contrato.obra)
+        return redirect("subcontratos:borrador", contrato.pk)
+    pantallas.exigir_que_vea_la_estimacion(request.user, elegida)
+    autorizada = elegida.estado == EstadoDeEstimacion.AUTORIZADA
+    contexto = {
+        "obra": contrato.obra,
+        "contrato": contrato,
+        "estimacion": elegida,
+        "contenido": (contenido := estimaciones.de(elegida)),
+        "agrupada": _agrupada(request, contrato, contenido),
+        "autoriza": estimaciones.autorizable(request.user, elegida),
+        # Quien ve la estimación ve sus montos: sus pagos, con monto.
+        "pagos": pagos.de_la_estimacion(elegida) if autorizada else None,
+        "saldo": pagos.saldo_por_pagar(contrato, elegida) if autorizada else None,
+        "registra": autorizada and pantallas.PAGOS_DEL_CONTRATO.edita(request.user, contrato.obra),
+    }
+    return render(request, "subcontratos/estimacion.html", contexto)
+
+
+@require_POST
+def autorizar(request, pk):
+    elegida = _para_autorizar(request, pk)
+    _capturar(
+        request,
+        lambda: estimaciones.autorizar(request.user, elegida),
+        f"{elegida} autorizada.",
+    )
+    return redirect("subcontratos:estimacion", elegida.pk)
+
+
+@require_POST
+def rechazar(request, pk):
+    elegida = _para_autorizar(request, pk)
+    motivo = request.POST.get("motivo", "")
+    try:
+        estimaciones.rechazar(request.user, elegida, motivo)
+    except estimaciones.EstimacionRechazada as rechazo:
+        messages.error(request, str(rechazo))
+        return redirect("subcontratos:estimacion", elegida.pk)
+    messages.success(request, f"{elegida} rechazada: vuelve a borrador.")
+    return redirect("subcontratos:estimaciones", elegida.contrato_id)
+
+
+def _agrupada(request, contrato, contenido):
+    """Los renglones agrupados; los subtotales y el total, a quien ve costos."""
+    return vista_de_la_estimacion.agrupada(
+        contenido, con_montos=pantallas.ve_montos(request.user, contrato.obra)
+    )
+
+
+def _del_borrador(request, pk):
+    elegido = pantallas.contrato(pk)
+    pantallas.exigir_que_lo_edite(request.user, elegido.obra)
+    return elegido
+
+
+def _para_autorizar(request, pk):
+    elegida = pantallas.estimacion(pk)
+    pantallas.exigir_que_vea_la_estimacion(request.user, elegida)
+    exigir(
+        request.user,
+        Accion.AUTORIZAR_SUBCONTRATOS,
+        elegida.contrato.obra,
+        autor=elegida.enviada_por,
+    )
+    return elegida
+
+
+def _capturar(request, operacion, hecho: str) -> None:
+    try:
+        operacion()
+    except estimaciones.EstimacionRechazada as rechazo:
+        messages.error(request, str(rechazo))
+    else:
+        messages.success(request, hecho)

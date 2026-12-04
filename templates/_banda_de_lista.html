@@ -1,0 +1,15 @@
+{% comment %}La banda de un grupo (`presupuesto.agrupar.Grupo`) fuera de una tabla: en una lista o una
+leyenda, arriba de lo que agrupa. La misma etiqueta y la misma cuenta que la banda de las tablas
+(`_banda_de_grupo.html`), con el mismo estilo de banda tenue. Para las tablas, esa; esta solo
+donde lo agrupado no es una tabla:
+
+  <div data-grupo="{{ grupo.etiqueta }}">
+    {% include "_banda_de_lista.html" %}
+    <ul>…</ul>
+  </div>
+
+Con `sub=True` es la banda de un subgrupo (`Grupo.subgrupos`), más tenue y marcada
+`data-sub-banda` en lugar de `data-banda`.
+
+Marcas para las pruebas: `data-banda` (o `data-sub-banda`) y `data-cuenta`.{% endcomment %}
+<p class="banda-de-lista{% if sub %} banda-de-lista--sub{% endif %}" {% if sub %}data-sub-banda{% else %}data-banda{% endif %}>{{ grupo.etiqueta }} <span class="seccion__cuenta" data-cuenta>{{ grupo.cuenta }}</span></p>

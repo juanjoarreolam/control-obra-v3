@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block titulo %}Restablecer contraseña · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>Administración</li>
+        <li><a href="{% url 'cuentas:usuarios' %}">Usuarios</a></li>
+        <li><span aria-current="page">{{ elegido.username }}</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Restablecer la contraseña de {{ elegido.username }}</h1>
+  </div>
+  <section class="seccion formulario--angosto" aria-label="Contraseña temporal">
+    {% include "_formulario.html" with boton="Restablecer" %}
+  </section>
+{% endblock %}

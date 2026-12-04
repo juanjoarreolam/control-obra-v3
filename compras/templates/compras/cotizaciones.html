@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% load cantidades %}
+
+{% block titulo %}Cotizaciones · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li>Compras</li>
+        <li><span aria-current="page">Cotizaciones</span></li>
+      </ol>
+    </nav>
+    <div class="cabecera__acciones" data-acciones>
+      <a class="boton boton--secundario" href="{% url 'compras:proveedores' %}">Proveedores</a>
+      <a class="boton boton--secundario" href="{% url 'compras:previas' obra.pk %}">Compras previas</a>
+      {% if pide_cotizacion and pendientes %}<a class="boton boton--secundario" href="{% url 'compras:solicitud_de_cotizacion' obra.pk %}">{% include "_icono.html" with nombre="descargar" %}Pedir cotización (PDF)</a>{% endif %}
+      {% if captura %}
+        <a class="boton" href="{% url 'compras:nueva_cotizacion' obra.pk %}">Capturar cotización</a>
+      {% endif %}
+    </div>
+  </header>
+
+  <div class="titulo">
+    <h1>Cotizaciones</h1>
+  </div>
+
+  <section class="seccion" aria-labelledby="por-pedir">
+    <div class="seccion__cab">
+      <h2 id="por-pedir">Por pedir{% if pendientes %} <span class="seccion__cuenta">{{ pendientes|length }}</span>{% endif %}</h2>
+    </div>
+    {% if pendientes %}
+      <div class="tabla tabla--ligada tabla--lista tabla--por-pedir">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Folio o clave</th>
+              <th scope="col">Insumo</th>
+              <th scope="col" class="numero">Por pedir</th>
+              <th scope="col">Cotizaciones</th>
+              <th scope="col">Proveedor</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for c in pendientes %}
+              <tr>
+                <td class="celda--folio">{% if c.es_de_la_bolsa %}<span class="folio">{{ c.item.folio }}</span>{% else %}{{ c.item.clave }}{% endif %}</td>
+                <td class="celda--titulo">
+                  <a class="folio" href="{{ c.url }}">{{ c.item.descripcion }}</a>
+                  {% if c.es_de_la_bolsa or c.costo_de_opus is not None %}<span class="por-pedir__ref tenue">{% if c.es_de_la_bolsa %}Bolsa de la obra{% endif %}{% if c.costo_de_opus is not None %}Opus ${{ c.costo_de_opus|floatformat:"2g" }} / {{ c.unidad }}{% endif %}</span>{% endif %}
+                </td>
+                <td class="numero celda--monto">{{ c.cantidad|cifra }} {{ c.unidad }}</td>
+                <td class="celda--oculta por-pedir__ofertas">
+                  {% for o in c.ofertas %}
+                    <span class="por-pedir__oferta">{% if o.elegida %}<strong>{{ o.proveedor }}</strong>{% else %}{{ o.proveedor }}{% endif %}{% if o.precio is not None %} · ${{ o.precio|floatformat:"2g" }} / {{ o.unidad }}{% endif %}</span>
+                  {% empty %}
+                    <span class="tenue">Sin cotizaciones.</span>
+                  {% endfor %}
+                </td>
+                <td class="por-pedir__proveedor">
+                  {% if c.elegida %}
+                    <span class="listo">Listo para pedir a {{ c.elegida.proveedor }}</span>
+                  {% elif c.ofertas %}
+                    <span class="aviso-exceso">Elegir proveedor en el comparativo</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="vacio">No hay nada por pedir en la obra.</p>
+    {% endif %}
+  </section>
+
+  <section class="seccion" aria-labelledby="capturadas">
+    <div class="seccion__cab">
+      <h2 id="capturadas">Capturadas{% if capturadas %} <span class="seccion__cuenta">{{ capturadas|length }}</span>{% endif %}</h2>
+    </div>
+    {% if capturadas %}
+      <div class="tabla tabla--ligada tabla--lista">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Fecha</th>
+              <th scope="col">Proveedor</th>
+              <th scope="col">Capturó</th>
+              <th scope="col" class="numero">Precios</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for cotizacion in capturadas %}
+              <tr>
+                <td class="celda--fecha"><time datetime="{{ cotizacion.fecha|date:'Y-m-d' }}">{{ cotizacion.fecha|date:"j M Y" }}</time></td>
+                <td class="celda--titulo"><a class="folio" href="{% url 'compras:cotizacion' cotizacion.pk %}">{{ cotizacion.proveedor }}</a></td>
+                <td class="celda--oculta">{{ cotizacion.capturada_por }}</td>
+                <td class="numero celda--monto"><span class="tenue">{{ cotizacion.precios }} precio{{ cotizacion.precios|pluralize }}</span></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="vacio">Aún no se ha capturado ninguna.</p>
+    {% endif %}
+  </section>
+{% endblock %}

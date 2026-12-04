@@ -1,0 +1,525 @@
+"""Recepciones: lo que llega de un pedido emitido, con foto de la remisión, y su cierre.
+
+    recibir(quien, pedido, cantidades, *, ficha_de_la_foto, remision="", nota="",
+            directo_al_frente=()) -> Recepcion
+    cerrar_con_faltante(quien, pedido, motivo="")   # lo que no llegó vuelve a quedar por pedir
+    recibido(pedido) -> {renglon_de_pedido_pk: Decimal}   # en la unidad de cada renglón,
+                                                          # menos lo devuelto al proveedor
+    recibido_de_varios(pedidos) -> {renglon_de_pedido_pk: Decimal}   # lo mismo, en 2 consultas
+    devuelto_al_proveedor(pedido) -> {renglon_de_pedido_pk: Decimal}
+    por_recibir(renglon_de_pedido, recibido) -> Decimal    # lo comprometido que no ha llegado
+    repartir(faltan, llego) -> cantidades                  # lo que llegó de un insumo, en orden
+    sin_recibir(obra) -> {insumo_pk: Decimal}              # lo pedido que no ha llegado, en
+                                                           # unidad de Opus (suministros, #216)
+    entregas_directas(obra) -> [(PartidaDeControl, Lote | None, [RenglonDeRecepcion])]
+    valuado(obra, al) -> Recibido(de_requisicion, de_la_bolsa, bolsa_por_dia)   # sin IVA
+    valuado_por_articulo(obra, al) -> {articulo_pk: Decimal}   # lo de la bolsa, sin IVA
+    partidas_de_lo_recibido(insumo) -> [PartidaDeControl]   # la salida las propone (#45)
+    recibido_al_almacen(insumo) -> {partida_pk: Decimal}    # la referencia de la salida, en
+                                                            # unidad de Opus (#677)
+    prefijo_de_fotos(pedido) -> str                        # de sus remisiones en el bucket
+
+`cantidades` = {RenglonDePedido: cantidad en su unidad}; los renglones sin cantidad (o en 0) no
+llegaron en esta entrega. Se puede recibir **parcial**, y **más** de lo pedido con aviso a quienes
+emiten pedidos, igual que una `nota` de lo que llegó distinto.
+
+Lo recibido de una requisición entra al almacén de la obra en la unidad de trabajo del almacén
+(`almacen.libro.unidad_de_trabajo`, abierta después de bloquear el pedido, con los insumos de
+todo lo que llegó), en la unidad del renglón de pedido (el libro la convierte a la de Opus con
+el valor `almacen.unidades.Cantidad`) y al precio sin IVA convertido por el mismo valor a la
+unidad de Opus; lo de la bolsa se da por consumido y no entra. Lo que el almacenista marca
+**directo al frente** (`directo_al_frente`, renglones de pedido) entra y sale a la vez al mismo
+costo (`entrega_directa`), cargado a la partida de control y el lote de su requisición: no
+cambia las existencias. Si el almacén rechaza un movimiento, la recepción se rechaza entera con
+el error del almacén (`libro.MovimientoRechazado`, que nombra el insumo y la causa). Cuando
+todo lo comprometido llegó, el pedido queda **cerrado**; compras también puede cerrarlo con
+faltante. Un pedido con recepciones ya no se cancela (`pedidos.cancelar`).
+
+**Foto de la remisión**: la subida se pide para un pedido (`archivos.subida` con
+`prefijo_de_fotos(pedido)`), así que su ficha solo sirve para recibir ese pedido, de esa obra, y
+solo una vez: la recepción que la usa se queda con la foto.
+"""
+
+import datetime
+from collections import defaultdict
+from dataclasses import dataclass
+from decimal import Decimal
+
+from django.db import transaction
+from django.db.models import ExpressionWrapper, F, Q, Sum
+from django.db.models.functions import Coalesce, TruncDate
+from django.urls import reverse
+from django.utils import timezone
+
+import archivos
+from almacen import libro, unidades
+from almacen.models import TipoDeDocumento
+from compras import comprometido, reparto
+from compras.acceso import PEDIDOS
+from compras.models import (
+    EstadoDePedido,
+    Pedido,
+    Recepcion,
+    RenglonDeDevolucion,
+    RenglonDePedido,
+    RenglonDeRecepcion,
+)
+from compras.pedidos import bloquear
+from cuentas.acciones import Accion
+from obras import avisos
+from presupuesto import vigente
+from presupuesto.models import Lote, PartidaDeControl
+from presupuesto.vigente import Cargo
+
+CERO = Decimal(0)
+
+
+class RecepcionRechazada(Exception):
+    """La recepción o el cierre no se pueden hacer; el mensaje es para quien lo intentó."""
+
+
+@transaction.atomic
+def recibir(
+    quien,
+    pedido: Pedido,
+    cantidades: dict[RenglonDePedido, Decimal],
+    *,
+    ficha_de_la_foto: str,
+    remision: str = "",
+    nota: str = "",
+    directo_al_frente=(),
+) -> Recepcion:
+    """Registra una entrega del pedido. La foto de la remisión es obligatoria: `ficha_de_la_foto`
+    es la de su subida al bucket (`archivos.subida` con `prefijo_de_fotos(pedido)`), y no debe
+    haberse usado en otra recepción. `directo_al_frente`: los renglones de pedido que llegaron
+    directo a la obra. Quién puede lo decide la vista (`EDITAR_ALMACEN`)."""
+    bloquear(pedido)
+    if pedido.estado != EstadoDePedido.EMITIDO:
+        raise RecepcionRechazada(
+            f"El {pedido} está {pedido.get_estado_display().lower()}: no se recibe."
+        )
+    llegaron = _validar(pedido, cantidades)
+    directos = {r.pk for r in directo_al_frente}
+    _validar_directos(pedido, [r for r, _ in llegaron if r.pk in directos])
+    foto = _foto(pedido, ficha_de_la_foto)
+
+    with libro.unidad_de_trabajo([renglon.insumo for renglon, _ in llegaron]) as trabajo:
+        ya_recibido = recibido(pedido)
+        recepcion = Recepcion.objects.create(
+            pedido=pedido,
+            foto=foto,
+            remision=(remision or "").strip(),
+            nota=(nota or "").strip(),
+            recibida_por=quien,
+        )
+        de_mas = []
+        for renglon, cantidad in llegaron:
+            directo = renglon.pk in directos
+            renglon_de_recepcion = RenglonDeRecepcion.objects.create(
+                recepcion=recepcion, renglon=renglon, cantidad=cantidad, directo_al_frente=directo
+            )
+            if renglon.insumo is not None:  # lo de la bolsa no es de un insumo
+                unidades.anotar(renglon.insumo, TipoDeDocumento.RECEPCION, renglon.unidad_de_compra)
+            unidad = renglon.su_unidad
+            if directo:
+                trabajo.entrega_directa(
+                    renglon.insumo,
+                    unidades.Cantidad(cantidad, unidad),
+                    costo_unitario=unidad.costo_a_opus(renglon.precio),
+                    partida=renglon.renglon_de_requisicion.partida,
+                    lote=renglon.renglon_de_requisicion.lote,
+                    origen=renglon_de_recepcion,
+                    quien=quien,
+                )
+            elif comprometido.origen_del_pedido(renglon.origen).entra_al_almacen:
+                trabajo.entrada(
+                    renglon.insumo,
+                    unidades.Cantidad(cantidad, unidad),
+                    costo_unitario=unidad.costo_a_opus(renglon.precio),
+                    origen=renglon_de_recepcion,
+                    quien=quien,
+                )
+            if cantidad > por_recibir(renglon, ya_recibido.get(renglon.pk, CERO)):
+                de_mas.append(renglon.descripcion)
+
+    _avisar_si_difiere(quien, recepcion, de_mas)
+    if all(por_recibir(r, v) == 0 for r, v in _con_recibido(pedido)):
+        _cerrar(quien, pedido, "")
+    return recepcion
+
+
+@transaction.atomic
+def cerrar_con_faltante(quien, pedido: Pedido, motivo: str = "") -> None:
+    """Compras da por terminado un pedido emitido que ya tiene recepciones: lo que no llegó
+    vuelve a quedar por pedir en su requisición o artículo de la bolsa (`comprometido.regresar`,
+    en un solo lote), y deja de contar en el pedido (baja su importe y su saldo por pagar). Quién
+    puede lo decide la vista (`EDITAR_PEDIDOS`)."""
+    bloquear(pedido)
+    if pedido.estado != EstadoDePedido.EMITIDO:
+        raise RecepcionRechazada(
+            f"El {pedido} está {pedido.get_estado_display().lower()}: no se cierra."
+        )
+    if not pedido.recepciones.exists():
+        raise RecepcionRechazada(f"El {pedido} no tiene recepciones: cancélalo en su lugar.")
+    faltantes = [
+        (renglon, faltante)
+        for renglon, llegado in _con_recibido(pedido)
+        if (faltante := por_recibir(renglon, llegado)) > 0
+    ]
+    comprometido.regresar(faltantes)
+    _cerrar(quien, pedido, (motivo or "").strip())
+
+
+def prefijo_de_fotos(pedido: Pedido) -> str:
+    """Dónde van en el bucket las fotos de las remisiones del pedido. La ficha de una subida con
+    este prefijo no sirve para recibir otro pedido ni en otra obra."""
+    return f"fotos/remisiones/obra-{pedido.obra_id}/pedido-{pedido.pk}/"
+
+
+def entregas_directas(
+    obra,
+) -> list[tuple[PartidaDeControl, Lote | None, list[RenglonDeRecepcion]]]:
+    """Lo que llegó directo al frente en la obra, agrupado por partida de control y lote: el que
+    guarda el renglón de requisición, que no cambia si una versión nueva mueve la partida a
+    otro lote (#69). Primero las partidas vigentes en el orden del árbol, al final las
+    retiradas; en cada grupo, lo más reciente primero."""
+    renglones = (
+        RenglonDeRecepcion.objects.filter(recepcion__pedido__obra=obra, directo_al_frente=True)
+        .select_related(
+            "recepcion__pedido__empresa",
+            "recepcion__recibida_por",
+            "renglon__renglon_de_requisicion__insumo",
+            *vigente.para_nombrar(
+                partida="renglon__renglon_de_requisicion__partida",
+                lote="renglon__renglon_de_requisicion__lote",
+            ),
+        )
+        .order_by("-recepcion__recibida_en", "-pk")
+    )
+    grupos: dict[tuple[int, int | None], tuple[PartidaDeControl, Lote | None, list]] = {}
+    for renglon in renglones:
+        de_requisicion = renglon.renglon.renglon_de_requisicion
+        clave = (de_requisicion.partida_id, de_requisicion.lote_id)
+        grupos.setdefault(clave, (de_requisicion.partida, de_requisicion.lote, []))[2].append(
+            renglon
+        )
+    presupuestos = vigente.lista_de_presupuestos(obra).en_orden
+    partidas = [p for pre in presupuestos for p in vigente.partidas(pre)]
+    lotes = [lote for pre in presupuestos for lote in vigente.lotes(pre)]
+    orden = {p.pk: i for i, p in enumerate(partidas)}
+    orden_de_lotes = {lote.pk: i for i, lote in enumerate(lotes)}
+
+    def posicion(clave):
+        partida, lote = clave
+        return (
+            orden.get(partida, len(orden)),
+            partida,
+            orden_de_lotes.get(lote, len(orden_de_lotes)),
+            lote or 0,
+        )
+
+    return [grupos[clave] for clave in sorted(grupos, key=posicion)]
+
+
+def partidas_de_lo_recibido(insumo) -> list[PartidaDeControl]:
+    """Las partidas de control de las requisiciones con que el insumo llegó al almacén (no
+    directo al frente), la de la recepción más reciente primero. Para proponerlas en la salida
+    (`almacen.salidas.registrar_propuestas`)."""
+    pks = (
+        _al_almacen(insumo)
+        .order_by("-recepcion__recibida_en", "-pk")
+        .values_list("renglon__renglon_de_requisicion__partida", flat=True)
+    )
+    pks = list(dict.fromkeys(pks))
+    por_pk = PartidaDeControl.objects.select_related(*vigente.para_nombrar(partida="")).in_bulk(pks)
+    return [por_pk[pk] for pk in pks]
+
+
+def recibido_al_almacen(insumo) -> dict[int, Decimal]:
+    """Lo recibido al almacén del insumo para cada partida de control de sus requisiciones (no
+    directo al frente), menos lo devuelto al proveedor, en unidad de Opus. La referencia de la
+    salida por concepto (`almacen.salidas.registrar_propuestas`)."""
+    filas = (
+        _al_almacen(insumo)
+        .annotate(devuelto=Sum("devoluciones__cantidad"))
+        .values_list(
+            "renglon__renglon_de_requisicion__partida",
+            "cantidad",
+            "devuelto",
+            "renglon__unidad",
+            "renglon__factor",
+        )
+    )
+    por_partida: dict[int, Decimal] = defaultdict(lambda: CERO)
+    for partida, cantidad, devuelto, unidad, factor in filas:
+        neto = cantidad - (devuelto or CERO)
+        por_partida[partida] += unidades.Cantidad(neto, unidades.Unidad(unidad, factor)).en_opus
+    return dict(por_partida)
+
+
+def _al_almacen(insumo):
+    """Los renglones de recepción del insumo que llegaron al almacén con una requisición (no
+    directo al frente)."""
+    return RenglonDeRecepcion.objects.filter(
+        renglon__renglon_de_requisicion__insumo=insumo, directo_al_frente=False
+    )
+
+
+def recibido(pedido: Pedido) -> dict[int, Decimal]:
+    """Lo recibido de cada renglón del pedido (solo los que tienen algo), en su unidad, menos lo
+    que se devolvió al proveedor."""
+    filas = (
+        RenglonDeRecepcion.objects.filter(renglon__pedido=pedido)
+        .values("renglon")
+        .annotate(total=Sum("cantidad"))
+        .order_by()
+    )
+    llegado = {fila["renglon"]: fila["total"] for fila in filas}
+    for renglon, devuelto in devuelto_al_proveedor(pedido).items():
+        llegado[renglon] -= devuelto
+    return {renglon: cantidad for renglon, cantidad in llegado.items() if cantidad}
+
+
+def devuelto_al_proveedor(pedido: Pedido) -> dict[int, Decimal]:
+    """Lo devuelto al proveedor de cada renglón del pedido (solo los que tienen algo)."""
+    filas = (
+        RenglonDeDevolucion.objects.filter(renglon__renglon__pedido=pedido)
+        .values("renglon__renglon")
+        .annotate(total=Sum("cantidad"))
+        .order_by()
+    )
+    return {fila["renglon__renglon"]: fila["total"] for fila in filas}
+
+
+def recibido_de_varios(pedidos) -> dict[int, Decimal]:
+    """`recibido` de varios pedidos (o sus pk) en dos consultas: lo llegado de cada renglón de
+    pedido, en su unidad, menos lo devuelto al proveedor (0 los que no tienen nada)."""
+    llegado = defaultdict(
+        Decimal,
+        RenglonDeRecepcion.objects.filter(renglon__pedido__in=pedidos)
+        .values("renglon")
+        .annotate(total=Sum("cantidad"))
+        .order_by()
+        .values_list("renglon", "total"),
+    )
+    devuelto = (
+        RenglonDeDevolucion.objects.filter(renglon__renglon__pedido__in=pedidos)
+        .values("renglon__renglon")
+        .annotate(total=Sum("cantidad"))
+        .order_by()
+        .values_list("renglon__renglon", "total")
+    )
+    for renglon, cantidad in devuelto:
+        llegado[renglon] -= cantidad
+    return llegado
+
+
+@dataclass(frozen=True)
+class Recibido:
+    """Lo recibido de los pedidos de una obra, al precio del pedido sin IVA, menos lo devuelto
+    al proveedor. `bolsa_por_dia`: lo de la bolsa por día (de recepción o de devolución), solo
+    los días con algo."""
+
+    de_requisicion: Decimal
+    de_la_bolsa: Decimal
+    bolsa_por_dia: dict[datetime.date, Decimal]
+
+
+def valuado(obra, al: datetime.date) -> Recibido:
+    """Lo recibido hasta `al` inclusive menos lo devuelto al proveedor hasta ese día, cada renglón
+    a la cantidad por el precio de su renglón de pedido (sin IVA, en su unidad), separado en lo
+    de requisición y lo de la bolsa (que no entra al almacén: es costo al recibirse). Dos
+    consultas."""
+
+    def por_dia(filas, cantidad: str, renglon: str, fecha: str):
+        importe = ExpressionWrapper(F(cantidad) * F(f"{renglon}__precio"), libro.IMPORTE)
+        de_la_bolsa = Q(**{f"{renglon}__articulo__isnull": False})
+        return (
+            filas.annotate(dia=TruncDate(fecha))
+            .order_by()
+            .values("dia")
+            .annotate(
+                requisicion=Coalesce(
+                    Sum(importe, filter=~de_la_bolsa), CERO, output_field=libro.IMPORTE
+                ),
+                bolsa=Coalesce(Sum(importe, filter=de_la_bolsa), CERO, output_field=libro.IMPORTE),
+            )
+            .values_list("dia", "requisicion", "bolsa")
+        )
+
+    llegado = por_dia(_llegado_hasta(obra, al), "cantidad", "renglon", "recepcion__recibida_en")
+    devuelto = por_dia(
+        _devuelto_hasta(obra, al), "cantidad", "renglon__renglon", "devolucion__devuelta_en"
+    )
+    de_requisicion = CERO
+    bolsa: dict[datetime.date, Decimal] = defaultdict(lambda: CERO)
+    for signo, filas in ((1, llegado), (-1, devuelto)):
+        for dia, requisicion, de_la_bolsa in filas:
+            de_requisicion += signo * requisicion
+            bolsa[dia] += signo * de_la_bolsa
+    return Recibido(
+        de_requisicion=de_requisicion,
+        de_la_bolsa=sum(bolsa.values(), CERO),
+        bolsa_por_dia={dia: importe for dia, importe in sorted(bolsa.items()) if importe},
+    )
+
+
+def valuado_por_articulo(obra, al: datetime.date) -> dict[int, Decimal]:
+    """Lo de la bolsa de `valuado`, por pk del artículo (solo los que tienen algo): suma lo mismo,
+    y un pedido que junta varios artículos lleva a cada uno lo suyo. Dos consultas."""
+
+    def por_articulo(filas, cantidad: str, renglon: str):
+        importe = ExpressionWrapper(F(cantidad) * F(f"{renglon}__precio"), libro.IMPORTE)
+        return (
+            filas.filter(**{f"{renglon}__articulo__isnull": False})
+            .order_by()
+            .values_list(f"{renglon}__articulo")
+            .annotate(importe=Sum(importe))
+        )
+
+    recibido: dict[int, Decimal] = defaultdict(lambda: CERO)
+    for articulo, importe in por_articulo(_llegado_hasta(obra, al), "cantidad", "renglon"):
+        recibido[articulo] += importe
+    for articulo, importe in por_articulo(
+        _devuelto_hasta(obra, al), "cantidad", "renglon__renglon"
+    ):
+        recibido[articulo] -= importe
+    return {articulo: importe for articulo, importe in recibido.items() if importe}
+
+
+def _llegado_hasta(obra, al: datetime.date):
+    return RenglonDeRecepcion.objects.filter(
+        recepcion__pedido__obra=obra, recepcion__recibida_en__date__lte=al
+    )
+
+
+def _devuelto_hasta(obra, al: datetime.date):
+    return RenglonDeDevolucion.objects.filter(
+        renglon__recepcion__pedido__obra=obra, devolucion__devuelta_en__date__lte=al
+    )
+
+
+def por_recibir(renglon: RenglonDePedido, recibido: Decimal) -> Decimal:
+    """Lo comprometido del renglón que no ha llegado (0 si ya llegó todo o más)."""
+    return max(renglon.comprometida - recibido, CERO)
+
+
+def repartir(
+    faltan: list[tuple[RenglonDePedido, Decimal]], llego: Decimal
+) -> dict[RenglonDePedido, Decimal]:
+    """Lo que llegó de un insumo del pedido, como lo acredita Recibir (ADR 0027): en orden
+    (`compras.reparto.en_orden`) entre sus renglones con algo por recibir, y lo de más al último
+    de ellos; si ninguno tiene, todo al último. `faltan`: todos sus renglones, en el orden del
+    reparto, cada uno con lo que le falta (`por_recibir`). Regresa las `cantidades` de `recibir`,
+    sin los que quedan en cero."""
+    admiten = [(renglon, falta) for renglon, falta in faltan if falta > 0] or faltan
+    return {renglon: toca for renglon, toca in reparto.en_orden(llego, admiten) if toca}
+
+
+def sin_recibir(obra) -> dict[int, Decimal]:
+    """Lo pedido de cada insumo de la obra que no ha llegado, en unidad de Opus, por pk del
+    insumo (solo los que tienen algo): `por_recibir` de los renglones de requisición en pedidos
+    por autorizar o emitidos. Un pedido cerrado ya no espera nada; lo de la bolsa no es de
+    ningún insumo."""
+    renglones = list(
+        RenglonDePedido.objects.filter(
+            pedido__obra=obra,
+            pedido__estado__in=(EstadoDePedido.POR_AUTORIZAR, EstadoDePedido.EMITIDO),
+            renglon_de_requisicion__isnull=False,
+        ).select_related("renglon_de_requisicion")
+    )
+    llegado = recibido_de_varios({r.pedido_id for r in renglones})
+    faltan: dict[int, Decimal] = defaultdict(Decimal)
+    for renglon in renglones:
+        falta = por_recibir(renglon, llegado[renglon.pk])
+        if falta:
+            insumo = renglon.renglon_de_requisicion.insumo_id  # sin leer el insumo
+            faltan[insumo] += unidades.Cantidad(falta, renglon.su_unidad).en_opus
+    return {insumo: cantidad for insumo, cantidad in faltan.items() if cantidad}
+
+
+def _foto(pedido: Pedido, ficha: str) -> str:
+    """La clave de la foto de la remisión, si la ficha es de una subida para este pedido que
+    llegó al bucket y que ninguna recepción ha usado. Va con el pedido bloqueado: dos
+    recepciones con la misma ficha se forman en fila y la segunda ve a la primera."""
+    try:
+        clave = archivos.confirmar(ficha, prefijo_de_fotos(pedido))
+    except archivos.AlmacenamientoNoDisponible as error:
+        raise RecepcionRechazada(str(error)) from None
+    except archivos.ArchivoRechazado as error:
+        raise RecepcionRechazada(f"Falta la foto de la remisión. {error}") from None
+    if Recepcion.objects.filter(pedido=pedido, foto=clave).exists():
+        raise RecepcionRechazada(
+            "Esa foto de la remisión ya se usó en otra recepción: toma una nueva."
+        )
+    return clave
+
+
+def _validar(pedido: Pedido, cantidades) -> list[tuple[RenglonDePedido, Decimal]]:
+    llegaron = []
+    for renglon, cantidad in cantidades.items():
+        if renglon.pedido_id != pedido.pk:
+            raise RecepcionRechazada(f"«{renglon.descripcion}» no es de este pedido.")
+        if cantidad is None or cantidad == 0:
+            continue
+        if cantidad < 0:
+            raise RecepcionRechazada(
+                f"La cantidad de «{renglon.descripcion}» no puede ser negativa."
+            )
+        llegaron.append((renglon, cantidad))
+    if not llegaron:
+        raise RecepcionRechazada("Anota cuánto llegó de al menos un insumo.")
+    return llegaron
+
+
+def _validar_directos(pedido: Pedido, renglones: list[RenglonDePedido]) -> None:
+    """Lo directo al frente se carga a la partida y al lote de su requisición (el que guardó
+    el renglón): deben admitir cargos."""
+    for renglon in renglones:
+        if renglon.renglon_de_requisicion_id is None:
+            raise RecepcionRechazada(
+                f"«{renglon.descripcion}» es de la bolsa de la obra: no se marca directo al "
+                "frente (no entra al almacén)."
+            )
+    origenes = [r.renglon_de_requisicion for r in renglones]
+    cargos = vigente.admite_cargos(pedido.obra_id, [(o.partida, o.lote) for o in origenes])
+    for renglon, origen in zip(renglones, origenes, strict=True):
+        if cargos[origen.partida, origen.lote] is not Cargo.ADMITE:
+            raise RecepcionRechazada(
+                f"«{origen.cargado_a}» ya no está en el presupuesto vigente: recibe "
+                f"«{renglon.descripcion}» en el almacén y dale salida a otra partida."
+            )
+
+
+def _con_recibido(pedido: Pedido) -> list[tuple[RenglonDePedido, Decimal]]:
+    llegado = recibido(pedido)
+    return [(r, llegado.get(r.pk, CERO)) for r in pedido.renglones.all()]
+
+
+def _avisar_si_difiere(quien, recepcion: Recepcion, de_mas: list[str]) -> None:
+    pedido = recepcion.pedido
+    partes = []
+    if de_mas:
+        partes.append(f"llegó más de lo pedido de {', '.join(f'«{d}»' for d in de_mas)}")
+    if recepcion.nota:
+        partes.append(f"llegó distinto: {recepcion.nota}")
+    if partes:
+        # El punto final es de la app solo si el texto final es suyo: la nota del almacenista
+        # termina como él la escribió.
+        final = "" if recepcion.nota else "."
+        avisos.avisar(
+            pedido.obra,
+            f"En la recepción del {pedido} " + "; ".join(partes) + final,
+            a_quienes_puedan=[Accion.EDITAR_PEDIDOS],
+            de=quien,
+            enlace=reverse("compras:pedido", args=[pedido.pk]),
+            abre=PEDIDOS.abre,
+        )
+
+
+def _cerrar(quien, pedido: Pedido, motivo: str) -> None:
+    pedido.estado = EstadoDePedido.CERRADO
+    pedido.motivo = motivo
+    pedido.resuelto_por = quien
+    pedido.resuelto_en = timezone.now()
+    pedido.save(update_fields=["estado", "motivo", "resuelto_por", "resuelto_en"])

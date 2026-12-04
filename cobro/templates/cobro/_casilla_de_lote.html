@@ -1,0 +1,9 @@
+{% comment %}La casilla de un lote por agregar al contrato (`fila`: `ficha_del_lote.FilaDeLote`): manda
+`lote` con su pk, agrupada o no; abajo, su prototipo, su manzana y su etapa. El renglón (`<li>` o
+`<tr><td>`) lo pone la lista.{% endcomment %}
+<label data-lote="{{ fila.lote.pk }}"><input type="checkbox" name="lote" value="{{ fila.lote.pk }}">
+  <span class="casilla__texto">
+    <strong>{{ fila.lote.nombre }}</strong>
+    <span class="tenue">{{ fila.presupuesto.nombre }} · <span data-clasificacion>{% include "_manzana_y_etapa.html" with lote=fila.lote %}</span></span>
+  </span>
+</label>

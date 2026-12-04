@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% load rotulos %}
+
+{% block titulo %}Requisiciones · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li>Compras</li>
+        <li><span aria-current="page">Requisiciones</span></li>
+      </ol>
+    </nav>
+    {% if edita %}
+      <div class="cabecera__acciones">
+        {% if borrador %}
+          <a class="boton" href="{% url 'compras:requisicion' borrador.pk %}">Seguir con mi borrador</a>
+        {% else %}
+          <form method="post" action="{% url 'compras:nueva' obra.pk %}">
+            {% csrf_token %}
+            <button type="submit" class="boton">Nueva requisición</button>
+          </form>
+        {% endif %}
+      </div>
+    {% endif %}
+  </header>
+
+  <div class="titulo">
+    <h1>Requisiciones</h1>
+    {% de_toda_la_obra obra %}
+  </div>
+
+  {% if propuestas %}
+    {% comment %}Lo que propuso el programa espera que alguien de la obra lo revise y lo envíe.{% endcomment %}
+    <div class="tabla tabla--ligada tabla--lista">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Propuesta</th>
+            <th scope="col">Estado</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for propuesta in propuestas %}
+            <tr>
+              <td class="celda--titulo"><a class="folio" href="{% url 'compras:requisicion' propuesta.pk %}">Requisición propuesta · semana del {{ propuesta.semana|date:"d/m/Y" }}</a></td>
+              <td class="celda--folio"><span class="etiqueta etiqueta--{{ propuesta.estado }}">{{ propuesta.get_estado_display }}</span></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+
+  <section class="seccion" aria-labelledby="enviadas">
+    <div class="seccion__cab">
+      <h2 id="enviadas">Enviadas{% if enviadas %} <span class="seccion__cuenta">{{ enviadas|length }}</span>{% endif %}</h2>
+    </div>
+    {% if enviadas %}
+      <div class="tabla tabla--ligada tabla--lista">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Folio</th>
+              <th scope="col">Pidió</th>
+              <th scope="col">Estado</th>
+              <th scope="col">Enviada</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for requisicion in enviadas %}
+              <tr>
+                <td class="celda--folio"><a class="folio" href="{% url 'compras:requisicion' requisicion.pk %}">{{ requisicion.folio }}</a></td>
+                <td class="celda--titulo">{{ requisicion.pedida_por }}{% if requisicion.origen %} <span class="tenue">· origen: {{ requisicion.origen }}</span>{% endif %}</td>
+                <td class="celda--estado"><span class="etiqueta etiqueta--{{ requisicion.estado }}">{{ requisicion.get_estado_display }}</span></td>
+                <td class="celda--fecha"><time datetime="{{ requisicion.enviada_en|date:'Y-m-d H:i' }}">{{ requisicion.enviada_en|date:"j M Y, H:i" }}</time></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="vacio">Aún no hay requisiciones enviadas.</p>
+    {% endif %}
+  </section>
+{% endblock %}

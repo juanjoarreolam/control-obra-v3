@@ -1,0 +1,206 @@
+"""Pantallas del saldo inicial de avance.
+
+Lo abren, capturan y cierran quienes completan la ficha de los lotes (`EDITAR_LOTES`: control de
+obra); lo consultan quienes consultan el avance. Ninguna muestra importes (ADR 0004).
+
+    saldo                  -> el saldo de la obra: qué lotes faltan (por etapa o por manzana,
+                              «Agrupar por»), qué está pendiente, y cerrarlo
+    abrir_saldo            -> abre el saldo (o lleva al que se captura)
+    cerrar_saldo           -> lo cierra: sus pasos quedan como capturas a la fecha de corte
+    saldo_del_lote         -> un lote, en el orden del presupuesto, con sus dos atajos
+    saldo_del_presupuesto  -> lo mismo en un presupuesto sin lotes
+"""
+
+from django.contrib import messages
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.views.decorators.http import require_POST
+
+from avance import reglas, saldo_inicial
+from avance.acceso import SALDO_INICIAL
+from cuentas.fechas import fecha
+from obras.models import Obra
+from presupuesto import ficha_del_lote, vigente
+from presupuesto.agrupar import agrupar
+from presupuesto.models import Lote, Presupuesto
+
+
+def saldo(request, obra_pk):
+    obra = get_object_or_404(Obra, pk=obra_pk)
+    edita = SALDO_INICIAL.exigir(request.user, obra)
+    el_saldo = saldo_inicial.de(obra)
+    panorama = saldo_inicial.panorama(obra) if el_saldo else saldo_inicial.Panorama([], [])
+    ubicaciones = panorama.ubicaciones
+    con_partidas = [u for u in ubicaciones if u.partidas]
+    abierto = el_saldo is not None and el_saldo.abierto
+    # Lo que no deja cerrar, la misma pregunta que el cierre: las pendientes de cada presupuesto,
+    # también la que quedó fuera de los lotes; se resuelven en sus partidas. Cerrado, ya no hay
+    # qué impedir.
+    no_dejan_cerrar = panorama.pendientes if abierto else []
+    filtro = ficha_del_lote.FiltroDeLotes(obra, request.GET)
+    contexto = {
+        **filtro.contexto,
+        "obra": obra,
+        "saldo": el_saldo,
+        "edita": edita and abierto,
+        "ubicaciones": ubicaciones,
+        "secciones": _secciones(ubicaciones, filtro),
+        "agrupar": filtro.agrupar if any(u.lote for u in ubicaciones) else "",
+        "faltan": sum(u.falta for u in con_partidas),
+        "con_partidas": len(con_partidas),
+        "de_lotes": all(u.lote for u in ubicaciones),
+        "no_dejan_cerrar": no_dejan_cerrar,
+        "total_de_pendientes": sum(len(suyas.partidas) for suyas in no_dejan_cerrar),
+        "por_que_aun_no_se_cierra": saldo_inicial.por_que_aun_no_se_cierra(obra)
+        if abierto
+        else None,
+    }
+    return render(request, "avance/saldo.html", contexto)
+
+
+def _secciones(ubicaciones, filtro: ficha_del_lote.FiltroDeLotes) -> list[tuple]:
+    """Cada presupuesto con sus ubicaciones y, si tiene lotes, sus lotes agrupados según
+    «Agrupar por» (`presupuesto.agrupar.Grupo`; None con «ninguno» o sin lotes)."""
+    return [
+        (
+            del_presupuesto.clave,
+            del_presupuesto.filas,
+            filtro.grupos(del_presupuesto.filas)
+            if del_presupuesto.clave.nivel_de_lotificacion is not None
+            else None,
+        )
+        for del_presupuesto in agrupar(ubicaciones, lambda u: u.presupuesto)
+    ]
+
+
+@require_POST
+def abrir_saldo(request, obra_pk):
+    obra = get_object_or_404(Obra, pk=obra_pk)
+    SALDO_INICIAL.exigir(request.user, obra, envia=True)
+    try:
+        saldo_inicial.abrir(request.user, obra)
+    except saldo_inicial.SaldoRechazado as rechazo:
+        el_saldo = saldo_inicial.de(obra)
+        if el_saldo is not None and el_saldo.abierto:
+            return redirect("avance:saldo", obra.pk)
+        messages.error(request, str(rechazo))
+        return redirect("avance:obra", obra.pk)
+    messages.success(
+        request, "Saldo inicial de avance abierto: nadie captura avance hasta cerrarlo."
+    )
+    return redirect("avance:saldo", obra.pk)
+
+
+@require_POST
+def cerrar_saldo(request, obra_pk):
+    obra = get_object_or_404(Obra, pk=obra_pk)
+    SALDO_INICIAL.exigir(request.user, obra, envia=True)
+    try:
+        cierre = saldo_inicial.cerrar(request.user, obra)
+    except saldo_inicial.SaldoRechazado as rechazo:
+        messages.error(request, str(rechazo))
+    else:
+        n = len(cierre.capturas)
+        cuantas = "1 captura" if n == 1 else f"{n} capturas"
+        messages.success(
+            request, f"Saldo inicial cerrado: {cuantas} al {fecha(obra.fecha_de_corte)}."
+        )
+        if cierre.omitidas == 1:
+            messages.warning(
+                request,
+                "1 partida guardada se omitió: una versión nueva del presupuesto la retiró o la "
+                "movió de lote. Su avance se captura donde está hoy.",
+            )
+        elif cierre.omitidas:
+            messages.warning(
+                request,
+                f"{cierre.omitidas} partidas guardadas se omitieron: una versión nueva del "
+                "presupuesto las retiró o las movió de lote. Su avance se captura donde están hoy.",
+            )
+    return redirect("avance:saldo", obra.pk)
+
+
+def saldo_del_lote(request, pk, lote_pk):
+    presupuesto = get_object_or_404(Presupuesto.objects.filter(vigente__isnull=False), pk=pk)
+    lote = next((lote for lote in vigente.lotes(presupuesto) if lote.pk == lote_pk), None)
+    if lote is None:
+        raise Http404
+    return _captura(request, presupuesto, lote)
+
+
+def saldo_del_presupuesto(request, pk):
+    presupuesto = get_object_or_404(
+        Presupuesto.objects.filter(vigente__isnull=False, nivel_de_lotificacion__isnull=True),
+        pk=pk,
+    )
+    return _captura(request, presupuesto, None)
+
+
+def _captura(request, presupuesto: Presupuesto, lote: Lote | None):
+    obra = presupuesto.obra
+    edita = SALDO_INICIAL.exigir(request.user, obra, envia=request.method == "POST")
+    el_saldo = saldo_inicial.de(obra)
+    if el_saldo is None:
+        raise Http404
+    filas = saldo_inicial.filas(presupuesto, lote)
+    anterior, siguiente = saldo_inicial.vecinos(presupuesto, lote) if lote else (None, None)
+    aqui = (
+        reverse("avance:saldo_del_lote", args=[presupuesto.pk, lote.pk])
+        if lote
+        else reverse("avance:saldo_del_presupuesto", args=[presupuesto.pk])
+    )
+    error = ""
+    if request.method == "POST":
+        try:
+            pasos = _pasos_enviados(request, presupuesto, lote, filas)
+            saldo_inicial.guardar(presupuesto, lote, pasos)
+        except saldo_inicial.SaldoRechazado as rechazo:
+            error = str(rechazo)
+            for fila in filas:
+                fila.paso = _paso(request, fila)
+        else:
+            messages.success(request, f"Guardado: {lote.nombre if lote else presupuesto.nombre}.")
+            if request.POST.get("siguiente") and siguiente:
+                return redirect("avance:saldo_del_lote", presupuesto.pk, siguiente.pk)
+            hasta = request.POST.get("hasta", "")
+            return redirect(aqui + (f"#partida-{hasta}" if hasta.isdigit() else ""))
+    contexto = {
+        "obra": obra,
+        "presupuesto": presupuesto,
+        "lote": lote,
+        "saldo": el_saldo,
+        "captura": edita and el_saldo.abierto,
+        "filas": filas,
+        "pasos": reglas.PASOS,
+        "anterior": anterior,
+        "siguiente": siguiente,
+        "error": error,
+    }
+    return render(request, "avance/saldo_lote.html", contexto)
+
+
+def _pasos_enviados(request, presupuesto, lote, filas) -> dict:
+    """Lo que se mandó de cada partida que entra en el saldo, con el atajo aplicado:
+    «todo al 100 hasta esta partida» (`hasta`) o «copiar del lote anterior» (`copiar`). Si un
+    paso no es número va como None: `saldo_inicial.guardar` lo rechaza."""
+    entran = [fila for fila in filas if not fila.pendiente]
+    pasos = {fila.partida.pk: _paso(request, fila) for fila in entran}
+    hasta = request.POST.get("hasta", "")
+    if hasta.isdigit():
+        pks = [fila.partida.pk for fila in entran]
+        if int(hasta) not in pks:
+            raise saldo_inicial.SaldoRechazado("Esa partida no es de este lote.")
+        pasos |= dict.fromkeys(pks[: pks.index(int(hasta)) + 1], 100)
+    if request.POST.get("copiar") and lote is not None:
+        copiados = saldo_inicial.del_lote_anterior(presupuesto, lote)
+        pasos |= {pk: paso for pk, paso in copiados.items() if pk in pasos}
+    return pasos
+
+
+def _paso(request, fila) -> int | None:
+    """El paso mandado de la fila; el guardado si no vino; None si no es un número."""
+    enviado = request.POST.get(f"paso-{fila.partida.pk}", "")
+    if not enviado:
+        return fila.paso
+    return int(enviado) if enviado.isdigit() else None

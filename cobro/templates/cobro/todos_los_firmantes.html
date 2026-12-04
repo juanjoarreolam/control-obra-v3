@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+
+{% block titulo %}Firmantes · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>Administración</li>
+        <li><span aria-current="page">Firmantes</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Firmantes</h1>
+    <p class="tenue">Quién firma las estimaciones al cliente de cada contrato. Solo tú ves las imágenes de firma; entran en una estimación al emitirla.</p>
+  </div>
+
+  {% if filas %}
+    <section class="seccion" aria-labelledby="contratos">
+      <div class="seccion__cab">
+        <h2 id="contratos">Contratos <span class="seccion__cuenta">{{ filas|length }}</span></h2>
+      </div>
+      <div class="tabla tabla--ligada tabla--apilada">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Contrato</th>
+              <th scope="col">Obra</th>
+              {% for papel, firmante in filas.0.1 %}<th scope="col">{{ papel.label }}</th>{% endfor %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for contrato, papeles in filas %}
+              <tr>
+                <td><a class="folio" href="{% url 'cobro:firmantes' contrato.pk %}">{{ contrato.numero }}</a><br><span class="tenue">{{ contrato.empresa }}</span></td>
+                <td data-etiqueta="Obra">{{ contrato.obra }}</td>
+                {% for papel, firmante in papeles %}
+                  <td data-etiqueta="{{ papel.label }}">{% if firmante %}{{ firmante.nombre }}<br><span class="tenue">{{ firmante.cargo }}</span>{% else %}<span class="aviso-exceso">Falta</span>{% endif %}</td>
+                {% endfor %}
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% else %}
+    <p class="vacio">Aún no hay contratos: los da de alta control de obra.</p>
+  {% endif %}
+{% endblock %}

@@ -1,0 +1,218 @@
+// Pedido nuevo (compras/nuevo_pedido.html), por insumo: la lista de los insumos del pedido
+// ([data-insumos], una liga [data-insumo] por insumo) y, por cada uno, su sección [data-de-insumo]
+// con su IVA, su «Quitar del pedido» (input[name^=quitar]) y un campo por partida de control en un
+// lote (input[name^=cantidad], spec #745; en la bolsa, el de su artículo).
+//
+// Todo va en un solo envío, así que los campos de todos los insumos están en la página: sin
+// JavaScript se ven todos, uno tras otro, y la lista lleva a cada uno. Con él:
+//
+//   - se ve un insumo a la vez: el primero con un error, el de la dirección (#insumo-<clave>) o
+//     el primero; tocar otro en la lista lo muestra sin recargar ni cambiar la dirección (el
+//     envío lleva a la pantalla del pedido), y lo escrito en los demás se queda. Por debajo de 64rem, como en la requisición, la lista y el detalle se apilan: tocar
+//     un insumo abre su detalle, con «Insumos» de vuelta.
+//   - la lista sigue lo escrito: lo que suman los campos de cada insumo ([data-cantidad-del-
+//     insumo]) y si se quitó del pedido ([data-fuera-del-pedido]). Los importes y el total, para
+//     quien ve costos, los sigue static/js/total-del-pedido.js.
+//   - la tabla de lotes de cada insumo ([data-lotes], spec #745) también: la cantidad de cada lote
+//     (tr[data-lote] [data-suma]) es lo que suman los campos de sus partidas (las de su
+//     tbody[data-del-lote] en [data-partidas]), y la de «todos», los de todas. Elegir un lote lo
+//     hace static/js/lote-del-insumo.js.
+//   - al enviar, los campos vacíos o que valen cero («0», «0e0») no viajan: no se piden igual, y
+//     lo vacío no viaja (spec #745).
+//   - si al enviar un campo no vale en un insumo oculto, se muestra ese insumo para que el
+//     navegador lo señale.
+//
+// Lo escrito se lee como el servidor, con `cantidadNoNegativa` (static/js/cantidad-escrita.js,
+// ticket #768): «1e1» vale 10 aquí, en el total del insumo (static/js/total-del-insumo.js), en el
+// importe y en el pedido. La lista y la tabla de lotes se recalculan una vez por turno, no una por
+// campo: escribir el «Total» rellena muchas partidas, y cada una avisa con su input
+// (static/js/una-vez-por-turno.js: las cifras quedan pintadas al terminar la tecla).
+//
+// Mejora progresiva: la validación que manda es la del servidor.
+//
+// Archivo estático y sin nada en línea: lo exige la CSP (config/settings.py).
+(function () {
+  "use strict";
+
+  var raiz = document.querySelector("[data-pedido-por-insumo]");
+  if (!raiz) {
+    return;
+  }
+  var formulario = raiz.closest("form");
+
+  function todos(selector, dentro) {
+    return Array.prototype.slice.call((dentro || raiz).querySelectorAll(selector));
+  }
+
+  var secciones = todos("[data-de-insumo]");
+  var ligas = todos("[data-insumos] [data-insumo]");
+
+  // Lo escrito en un campo, como número; lo que no es una cantidad (lo negativo tampoco) cuenta
+  // como nada.
+  function numero(texto) {
+    var cantidad = window.cantidadNoNegativa(texto);
+    return cantidad ? cantidad.numero : 0;
+  }
+
+  // A 4 decimales a lo más, con separador de miles, como las cifras de la pantalla.
+  function escribir(n) {
+    return n.toLocaleString("en-US", { maximumFractionDigits: 4 });
+  }
+
+  function ligaDe(seccion) {
+    return raiz.querySelector('[data-insumos] [data-insumo="' + seccion.dataset.deInsumo + '"]');
+  }
+
+  function marcar(elemento, atributo, valor, si) {
+    if (si) {
+      elemento.setAttribute(atributo, valor);
+    } else {
+      elemento.removeAttribute(atributo);
+    }
+  }
+
+  function mostrar(clave) {
+    secciones.forEach(function (seccion) {
+      seccion.hidden = seccion.dataset.deInsumo !== clave;
+    });
+    ligas.forEach(function (liga) {
+      marcar(liga, "aria-current", "true", liga.dataset.insumo === clave);
+    });
+  }
+
+  function sumarDe(campos) {
+    return campos.reduce(function (suma, campo) {
+      return suma + numero(campo.value);
+    }, 0);
+  }
+
+  // La tabla de lotes: cada lote, lo que suman los campos de sus partidas; «todos», `delInsumo`.
+  function sumarLotes(seccion, delInsumo) {
+    var partidas = seccion.querySelector("[data-partidas]");
+    todos("[data-lotes] tr[data-lote]", seccion).forEach(function (lote) {
+      var cifra = lote.querySelector("[data-suma]");
+      if (!cifra) {
+        return;
+      }
+      if (lote.dataset.lote === "todos") {
+        cifra.textContent = escribir(delInsumo);
+        return;
+      }
+      var suyas = partidas.querySelector('tbody[data-del-lote="' + lote.dataset.lote + '"]');
+      if (suyas) {
+        cifra.textContent = escribir(sumarDe(todos("input[name^=cantidad]", suyas)));
+      }
+    });
+  }
+
+  function resumir() {
+    secciones.forEach(function (seccion) {
+      var liga = ligaDe(seccion);
+      if (!liga) {
+        return;
+      }
+      var suma = sumarDe(todos("input[name^=cantidad]", seccion));
+      liga.querySelector("[data-cantidad-del-insumo]").textContent = escribir(suma);
+      sumarLotes(seccion, suma);
+      var quitar = seccion.querySelector("input[name^=quitar]");
+      var fuera = Boolean(quitar && quitar.checked);
+      liga.querySelector("[data-fuera-del-pedido]").hidden = !fuera;
+      liga.toggleAttribute("data-quitado", fuera);
+    });
+  }
+
+  // El insumo que se ve al abrir: el primero con un error, el de la dirección o el primero.
+  var conError = secciones.filter(function (seccion) {
+    return seccion.querySelector(".errorlist");
+  })[0];
+  var deLaDireccion = secciones.filter(function (seccion) {
+    return "#" + seccion.id === window.location.hash;
+  })[0];
+  var primero = conError || deLaDireccion || secciones[0];
+  if (!primero) {
+    return;
+  }
+  raiz.classList.add("por-insumo--de-uno-en-uno");
+  if (conError || deLaDireccion) {
+    raiz.classList.add("por-insumo--en-el-detalle");
+  }
+  todos("[data-a-la-lista]").forEach(function (volver) {
+    volver.hidden = false;
+  });
+  mostrar(primero.dataset.deInsumo);
+
+  // La liga del clic, si es un clic simple: con una tecla, el navegador la abre como siempre.
+  function liga(evento) {
+    if (evento.defaultPrevented || evento.button !== 0) {
+      return null;
+    }
+    if (evento.metaKey || evento.ctrlKey || evento.shiftKey || evento.altKey) {
+      return null;
+    }
+    return evento.target.closest("a[href]");
+  }
+
+  raiz.addEventListener("click", function (evento) {
+    var elegida = liga(evento);
+    if (!elegida) {
+      return;
+    }
+    if (elegida.matches("[data-insumos] [data-insumo]")) {
+      evento.preventDefault();
+      mostrar(elegida.dataset.insumo);
+      raiz.classList.add("por-insumo--en-el-detalle");
+      return;
+    }
+    if (elegida.closest("[data-a-la-lista]")) {
+      evento.preventDefault();
+      raiz.classList.remove("por-insumo--en-el-detalle");
+    }
+  });
+
+  // Una vez por turno: los input de las partidas que rellena el «Total» llegan juntos.
+  var agendar = window.unaVezPorTurno(resumir);
+
+  formulario.addEventListener("input", agendar);
+  formulario.addEventListener("change", agendar);
+
+  // Un campo que no vale en un insumo oculto: el navegador no envía y, como no lo ve, no puede
+  // señalarlo. Al primero que no vale (los avisa en orden) se le muestra su insumo, y el navegador
+  // lo señala ahí.
+  var atendido = false;
+  formulario.addEventListener(
+    "invalid",
+    function (evento) {
+      if (atendido) {
+        return;
+      }
+      atendido = true;
+      window.setTimeout(function () {
+        atendido = false;
+      }, 0);
+      var seccion = evento.target.closest("[data-de-insumo]");
+      if (seccion && seccion.hidden) {
+        mostrar(seccion.dataset.deInsumo);
+        raiz.classList.add("por-insumo--en-el-detalle");
+      }
+    },
+    true
+  );
+
+  formulario.addEventListener("submit", function () {
+    todos("input[name^=cantidad]").forEach(function (campo) {
+      var cantidad = window.cantidadNoNegativa(campo.value);
+      if (campo.value.trim() === "" || (cantidad && cantidad.entero === BigInt(0))) {
+        campo.disabled = true;
+      }
+    });
+  });
+
+  // De regreso con «Atrás», los campos vuelven a poder escribirse.
+  window.addEventListener("pageshow", function () {
+    todos("input[name^=cantidad]").forEach(function (campo) {
+      campo.disabled = false;
+    });
+  });
+
+  resumir();
+})();

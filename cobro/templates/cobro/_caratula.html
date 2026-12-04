@@ -1,0 +1,62 @@
+{% comment %}La carátula: una fila por estimación emitida hasta esta (y esta), los saldos y las notas al pie. {% include "cobro/_caratula.html" with caratula=caratula %}
+Se lee como un estado de cuenta: el importe, lo que se le descuenta y el líquido, con el acumulado al pie; abajo, las notas y los saldos del contrato.{% endcomment %}
+<div class="tabla tabla--apilada estado-de-cuenta">
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Estimación</th>
+        <th scope="col" class="numero">Importe</th>
+        <th scope="col" class="numero">Avance financiero</th>
+        <th scope="col" class="numero">Amortización de anticipo</th>
+        <th scope="col" class="numero">Amortización del apoyo</th>
+        <th scope="col" class="numero">Retenciones</th>
+        <th scope="col" class="numero">Deducciones</th>
+        <th scope="col" class="numero">Penalizaciones</th>
+        <th scope="col" class="numero estado-de-cuenta__liquido">Líquido a pagar</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for fila in caratula.filas %}
+        <tr>
+          <td data-etiqueta="Estimación" class="estado-de-cuenta__estimacion"><a class="folio" href="{% url 'cobro:estimacion' fila.estimacion.pk %}">{{ fila.estimacion.numero }}</a>{% if fila.estimacion.es_borrador %} <span class="etiqueta etiqueta--borrador">Borrador</span>{% endif %}<br><span class="tenue">{{ fila.estimacion.inicio|date:"j M Y" }} al {{ fila.estimacion.fin|date:"j M Y" }}</span></td>
+          <td data-etiqueta="Importe" class="numero estado-de-cuenta__importe">${{ fila.importe|floatformat:"2g" }}</td>
+          <td data-etiqueta="Avance financiero" class="numero estado-de-cuenta__avance">{{ fila.porcentaje|floatformat:"2" }} %</td>
+          <td data-etiqueta="Amortización de anticipo" class="numero">${{ fila.amortizacion_de_anticipos|floatformat:"2g" }}</td>
+          <td data-etiqueta="Amortización del apoyo" class="numero">${{ fila.amortizacion_del_apoyo|floatformat:"2g" }}</td>
+          <td data-etiqueta="Retenciones" class="numero">${{ fila.retenciones|floatformat:"2g" }}</td>
+          <td data-etiqueta="Deducciones" class="numero">${{ fila.deducciones|floatformat:"2g" }}</td>
+          <td data-etiqueta="Penalizaciones" class="numero">${{ fila.penalizaciones|floatformat:"2g" }}</td>
+          <td data-etiqueta="Líquido a pagar" class="numero estado-de-cuenta__liquido"><strong>${{ fila.liquido|floatformat:"2g" }}</strong></td>
+        </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr>
+        <th scope="row">Acumulado</th>
+        <td class="numero" data-etiqueta="Importe acumulado">${{ caratula.importe_acumulado|floatformat:"2g" }}</td>
+        <td colspan="6"></td>
+        <td class="numero estado-de-cuenta__liquido" data-etiqueta="Líquido acumulado"><strong>${{ caratula.liquido_acumulado|floatformat:"2g" }}</strong></td>
+      </tr>
+    </tfoot>
+  </table>
+</div>
+
+<div class="estado-de-cuenta__pie">
+  <div class="estado-de-cuenta__notas" data-notas-al-pie>
+    <h3>Notas al pie</h3>
+    <ul class="cobro-notas">
+      {% for nota in caratula.notas_al_pie %}
+        <li><span>{{ nota.redactada }}</span>{% if nota.monto_en_pesos %}<span class="numero">{{ nota.monto_en_pesos }}</span>{% endif %}</li>
+      {% empty %}
+        <li class="tenue">{{ caratula.sin_notas }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+
+  <dl class="propiedades estado-de-cuenta__saldos">
+    <dt>Monto vigente del contrato</dt><dd>${{ caratula.monto_vigente|floatformat:"2g" }}</dd>
+    <dt>Saldo por ejercer</dt><dd>${{ caratula.saldo_por_ejercer|floatformat:"2g" }}</dd>
+    <dt>Saldo por amortizar de anticipos</dt><dd>${{ caratula.saldo_por_amortizar|floatformat:"2g" }}</dd>
+    {% if caratula.saldo_del_apoyo is not None %}<dt>Saldo del apoyo complementario</dt><dd>${{ caratula.saldo_del_apoyo|floatformat:"2g" }}</dd>{% endif %}
+  </dl>
+</div>

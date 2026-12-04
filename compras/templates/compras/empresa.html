@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block titulo %}{{ empresa.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>Administración</li>
+        <li><a href="{% url 'compras:empresas' %}">Empresas</a></li>
+        <li><span aria-current="page">{{ empresa.nombre }}</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>{{ empresa.nombre }}</h1>
+    <p class="tenue">Cambiar la clave cambia cómo se ven los folios ya emitidos, no sus números.</p>
+  </div>
+  <section class="seccion formulario--angosto" aria-label="Datos de la empresa" data-datos-de-la-empresa>
+    {% include "_formulario.html" with boton="Guardar" %}
+  </section>
+
+  <section class="seccion empresa-imagen" aria-labelledby="logo" data-logo>
+    <div class="seccion__cab"><h2 id="logo">Logo</h2></div>
+    <p class="tenue">Encabeza sus pedidos y sus solicitudes de cotización, también los ya emitidos.</p>
+    <div class="empresa-imagen__cuerpo">
+      <div class="empresa-imagen__vista">
+        {% if logo %}
+          <img class="adjunto__vista" src="{{ logo }}" alt="Logo de {{ empresa.nombre }}">
+        {% elif empresa.logo %}
+          <p class="tenue">No se puede mostrar el logo ahora: el almacenamiento no responde.</p>
+        {% else %}
+          <p class="vacio">Sin logo: sus PDF llevan la razón social en su lugar.</p>
+        {% endif %}
+      </div>
+      <div>
+        <form method="post" action="{% url 'compras:logo_de_la_empresa' empresa.pk %}" class="formulario" data-subida="{% url 'compras:subida_del_logo' empresa.pk %}">
+          {% csrf_token %}
+          {{ form_del_logo.non_field_errors }}
+          {{ form_del_logo.logo.errors }}
+          {{ form_del_logo.logo }}
+          <label for="imagen-del-logo">{% if empresa.logo %}Otro logo{% else %}Imagen del logo{% endif %}</label>
+          <input type="file" id="imagen-del-logo" accept="image/png,image/jpeg" data-adjunto="logo" required>
+          <p class="tenue" data-estado aria-live="polite">PNG (de preferencia con fondo transparente) o JPEG, hasta 2 MB.</p>
+          <noscript><p class="errores">Para subir el logo hace falta tener JavaScript activado.</p></noscript>
+          <button type="submit" class="boton boton--secundario">Guardar logo</button>
+        </form>
+        {% if empresa.logo %}
+          <form method="post" action="{% url 'compras:quitar_el_logo' empresa.pk %}" class="formulario">
+            {% csrf_token %}
+            <button type="submit" class="boton boton--peligro">Quitar logo</button>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+  </section>
+  <section class="seccion empresa-imagen" aria-labelledby="firma" data-firma>
+    <div class="seccion__cab"><h2 id="firma">Firma de autorización</h2></div>
+    <p class="tenue">Va en todo pedido que se emite. Cada pedido conserva la firma con que se emitió: cambiarla o quitarla no toca los ya emitidos.</p>
+    <div class="empresa-imagen__cuerpo">
+      <div class="empresa-imagen__vista">
+        {% if firma %}
+          <img class="adjunto__vista" src="{{ firma }}" alt="Firma de {{ empresa.nombre_de_la_firma|default:empresa.cargo_de_la_firma }}">
+        {% elif empresa.firma %}
+          <p class="tenue">No se puede mostrar la firma ahora: el almacenamiento no responde.</p>
+        {% else %}
+          <p class="vacio">Sin firma: sus pedidos salen sin firma de autorización.</p>
+        {% endif %}
+        {% if empresa.firma %}
+          <p class="empresa-imagen__quien">{% if empresa.nombre_de_la_firma %}<strong>{{ empresa.nombre_de_la_firma }}</strong><br>{% endif %}{{ empresa.cargo_de_la_firma }}</p>
+        {% endif %}
+      </div>
+      <div>
+        <form method="post" action="{% url 'compras:firma_de_la_empresa' empresa.pk %}" class="formulario" data-subida="{% url 'compras:subida_de_la_firma' empresa.pk %}">
+          {% csrf_token %}
+          {{ form_de_la_firma }}
+          <label for="imagen-de-la-firma">{% if empresa.firma %}Otra imagen de firma (opcional){% else %}Imagen de la firma{% endif %}</label>
+          <input type="file" id="imagen-de-la-firma" accept="image/png,image/jpeg" data-adjunto="firma"{% if not empresa.firma %} required{% endif %}>
+          <p class="tenue" data-estado aria-live="polite">PNG (de preferencia con fondo transparente) o JPEG, hasta 2 MB.</p>
+          <noscript><p class="errores">Para subir la firma hace falta tener JavaScript activado.</p></noscript>
+          <button type="submit" class="boton boton--secundario">Guardar firma</button>
+        </form>
+        {% if empresa.firma %}
+          <form method="post" action="{% url 'compras:quitar_la_firma' empresa.pk %}" class="formulario">
+            {% csrf_token %}
+            <button type="submit" class="boton boton--peligro">Quitar firma</button>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+  </section>
+  <script src="{% static 'js/subir-foto.js' %}" defer></script>
+  <script src="{% static 'js/adjunto.js' %}" defer></script>
+{% endblock %}

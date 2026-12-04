@@ -1,0 +1,260 @@
+{% extends "base.html" %}
+{% load cantidades %}
+
+{% block titulo %}{{ estimacion }} · {{ contrato }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'cobro:contrato' contrato.pk %}">{{ contrato.numero }}</a></li>
+        <li><a href="{% url 'cobro:estimaciones' contrato.pk %}">Estimaciones</a></li>
+        <li><span aria-current="page">{{ estimacion.numero }}</span></li>
+      </ol>
+    </nav>
+    <div class="cabecera__acciones">
+      {% if estimacion.es_borrador %}
+        <a class="boton boton--secundario" href="{% url 'cobro:pdf' estimacion.pk %}">{% include "_icono.html" with nombre="descargar" %}PDF de borrador</a>
+      {% else %}
+        <a class="boton boton--secundario" href="{% url 'cobro:pdf' estimacion.pk %}">{% include "_icono.html" with nombre="descargar" %}PDF {{ estimacion.get_estado_display|lower }}</a>
+      {% endif %}
+      {% if cancela %}<a class="boton boton--peligro" href="{% url 'cobro:cancelar' estimacion.pk %}">Cancelar la estimación</a>{% endif %}
+      {% if prepara %}<a class="boton" href="{% url 'cobro:borrador' estimacion.pk %}">Preparar el borrador</a>{% endif %}
+    </div>
+  </header>
+
+  <div class="titulo">
+    <div class="titulo__fila">
+      <h1>{{ estimacion }}</h1>
+      <span class="etiqueta etiqueta--{{ estimacion.estado }}">{{ estimacion.get_estado_display|capfirst }}</span>
+    </div>
+    <p class="titulo__meta">
+      <span class="folio">{{ contrato.numero }} · {{ estimacion.numero }}</span>
+      <span>Periodo del {{ estimacion.inicio|date:"j M Y" }} al {{ estimacion.fin|date:"j M Y" }}</span>
+      <span data-viviendas>{{ contenido.viviendas }} vivienda{{ contenido.viviendas|pluralize }} a construir en el periodo</span>
+      <span class="titulo__total">${{ caratula.actual.liquido|floatformat:"2g" }} líquido a pagar</span>
+    </p>
+  </div>
+
+  <div class="hoja">
+    <div class="hoja__principal">
+      <section class="seccion" aria-labelledby="contrato">
+        <div class="seccion__cab"><h2 id="contrato">Contrato</h2></div>
+        <dl class="cobro-ficha">
+          <div><dt>Proyecto</dt><dd>{{ obra.nombre }}</dd></div>
+          <div><dt>Empresa</dt><dd>{{ contrato.empresa.nombre }}</dd></div>
+          <div><dt>Ubicación</dt><dd>{{ obra.domicilio|default:"Sin domicilio" }}</dd></div>
+          <div><dt>Periodo del contrato</dt><dd>{{ contrato.inicio|date:"j M Y" }} al {{ contrato.fin|date:"j M Y" }}</dd></div>
+          <div><dt>Monto del contrato</dt><dd class="numero">${{ contrato.monto_original|floatformat:"2g" }}{% if caratula.monto_vigente != contrato.monto_original %} · vigente ${{ caratula.monto_vigente|floatformat:"2g" }}{% endif %}</dd></div>
+          <div data-viviendas-contractuales><dt>Viviendas contractuales</dt><dd>{{ contrato.viviendas }}{% if caratula.monto_por_vivienda is not None %} <span data-monto-por-vivienda>· ${{ caratula.monto_por_vivienda|floatformat:"2g" }} por vivienda</span>{% endif %}</dd></div>
+          <div><dt>Anticipos</dt><dd>{% for a in anticipos %}{{ a.numero }} · {{ a.fecha|date:"j M Y" }} · ${{ a.monto|floatformat:"2g" }}{% if not forloop.last %}<br>{% endif %}{% empty %}Sin anticipos{% endfor %}</dd></div>
+          <div><dt>Convenios modificatorios</dt><dd>{% for c in convenios %}{{ c.numero }} · {{ c.inicio|date:"j M Y" }} al {{ c.fin|date:"j M Y" }} · ${{ c.monto|floatformat:"2g" }} · {{ c.tipos_legibles }}{% if not forloop.last %}<br>{% endif %}{% empty %}Sin convenios{% endfor %}</dd></div>
+          <div><dt>Apoyo complementario</dt><dd>{% if contrato.apoyo_complementario is not None %}${{ contrato.apoyo_complementario|floatformat:"2g" }} · {{ contrato.fecha_del_apoyo|date:"j M Y" }}{% else %}Sin apoyo complementario{% endif %}</dd></div>
+        </dl>
+      </section>
+    </div>
+
+    <aside class="hoja__lado" aria-label="Cuenta de la estimación">
+      {% with fila=caratula.actual %}
+        <dl class="propiedades cobro-cuenta">
+          <dt>Importe</dt><dd>${{ fila.importe|floatformat:"2g" }}</dd>
+          <dt>Amortización de anticipo</dt><dd class="cobro-resta">${{ fila.amortizacion_de_anticipos|floatformat:"2g" }}</dd>
+          <dt>Amortización del apoyo</dt><dd class="cobro-resta">${{ fila.amortizacion_del_apoyo|floatformat:"2g" }}</dd>
+          <dt>Retenciones</dt><dd class="cobro-resta">${{ fila.retenciones|floatformat:"2g" }}</dd>
+          <dt>Deducciones</dt><dd class="cobro-resta">${{ fila.deducciones|floatformat:"2g" }}</dd>
+          <dt>Penalizaciones</dt><dd class="cobro-resta">${{ fila.penalizaciones|floatformat:"2g" }}</dd>
+          <dt class="cobro-cuenta__total">Líquido a pagar</dt><dd class="cobro-cuenta__total"><strong>${{ fila.liquido|floatformat:"2g" }}</strong></dd>
+        </dl>
+      {% endwith %}
+      {% if estimacion.es_cancelada %}
+        <dl class="propiedades propiedades--texto">
+          <dt>Motivo de la cancelación</dt><dd>{{ estimacion.motivo_de_la_cancelacion }}</dd>
+        </dl>
+      {% endif %}
+      <section class="lado__bloque" aria-labelledby="vida">
+        <h2 id="vida">Seguimiento</h2>
+        <dl class="vida">
+          <div class="vida__paso">
+            <dt class="vida__que">Armó</dt>
+            <dd class="vida__quien">{{ estimacion.creada_por }}</dd>
+            <dd class="vida__cuando">{{ estimacion.creada_en|date:"j M Y, H:i" }}</dd>
+          </div>
+          {% if estimacion.emitida_por_id %}
+            <div class="vida__paso">
+              <dt class="vida__que">Emitió</dt>
+              <dd class="vida__quien">{{ estimacion.emitida_por }}</dd>
+              <dd class="vida__cuando">{{ estimacion.emitida_en|date:"j M Y, H:i" }}</dd>
+            </div>
+          {% endif %}
+          {% if estimacion.cancelada_por_id %}
+            <div class="vida__paso vida__paso--fin">
+              <dt class="vida__que">Canceló</dt>
+              <dd class="vida__quien">{{ estimacion.cancelada_por }}</dd>
+              <dd class="vida__cuando">{{ estimacion.cancelada_en|date:"j M Y, H:i" }}</dd>
+            </div>
+          {% endif %}
+        </dl>
+      </section>
+    </aside>
+  </div>
+
+  <section class="seccion" aria-labelledby="la-caratula">
+    <div class="seccion__cab"><h2 id="la-caratula">Carátula</h2></div>
+    {% include "cobro/_caratula.html" with caratula=caratula %}
+  </section>
+
+  <section class="seccion" aria-labelledby="la-estimacion">
+    <div class="seccion__cab"><h2 id="la-estimacion">Estimación</h2></div>
+    <div class="tabla tabla--apilada cobro-conceptos" data-conceptos-de-la-estimacion>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Clave</th>
+            <th scope="col">Concepto</th>
+            <th scope="col" class="numero">Contractual</th>
+            <th scope="col" class="numero">P.A.</th>
+            <th scope="col" class="numero">Importe presupuestado</th>
+            <th scope="col" class="numero">Estimación anterior</th>
+            <th scope="col" class="numero">Acumulado anterior</th>
+            <th scope="col" class="numero">Esta estimación</th>
+            <th scope="col" class="numero">Acumulado</th>
+            <th scope="col" class="numero">Importe</th>
+          </tr>
+        </thead>
+        {% for grupo in contenido.grupos %}
+          <tbody data-grupo="{{ grupo.etiqueta }}">
+            {% include "_banda_de_grupo.html" with columnas=10 %}
+            {% for c in grupo.filas %}
+              <tr>
+                <td data-etiqueta="Clave" class="cobro-conceptos__clave"><span class="folio">{{ c.concepto.clave }}</span></td>
+                <td data-etiqueta="Concepto" class="cobro-conceptos__concepto">{{ c.concepto.descripcion }} <span class="tenue">{{ c.concepto.unidad }}</span>{% if c.rebasa %}<br><span class="aviso-exceso">El acumulado rebasa la cantidad contractual</span>{% endif %}</td>
+                <td data-etiqueta="Contractual" class="numero">{{ c.concepto.cantidad|cifra }}</td>
+                <td data-etiqueta="P.A." class="numero">${{ c.concepto.precio_alzado|floatformat:"2g" }}</td>
+                <td data-etiqueta="Importe presupuestado" class="numero">${{ c.importe_presupuestado|floatformat:"2g" }}</td>
+                <td data-etiqueta="Estimación anterior" class="numero">{{ c.volumen_anterior|cifra }}</td>
+                <td data-etiqueta="Acumulado anterior" class="numero">{{ c.acumulado_anterior|cifra }}</td>
+                <td data-etiqueta="Esta estimación" class="numero"><strong>{{ c.de_esta|cifra }}</strong></td>
+                <td data-etiqueta="Acumulado" class="numero">{{ c.acumulado|cifra }}</td>
+                <td data-etiqueta="Importe" class="numero cobro-conceptos__importe">${{ c.importe|floatformat:"2g" }}</td>
+              </tr>
+            {% endfor %}
+            {% include "_banda_de_grupo.html" with columnas=10 pie=True subtotal=grupo.subtotal %}
+          </tbody>
+        {% endfor %}
+        <tfoot>
+          <tr>
+            <th scope="row" colspan="9">Total de esta estimación</th>
+            <td class="numero" data-etiqueta="Total de esta estimación"><strong>${{ contenido.importe|floatformat:"2g" }}</strong></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </section>
+
+  <section class="seccion" aria-labelledby="el-generador">
+    <div class="seccion__cab"><h2 id="el-generador">Generador</h2></div>
+    {% for c in contenido.estimados %}
+      <div class="cobro-generador" data-generador="{{ c.concepto.pk }}">
+        <h3>{{ c.concepto.clave }} · {{ c.concepto.descripcion }} <span class="tenue">{{ c.de_esta|cifra }} {{ c.concepto.unidad }}</span></h3>
+        <div class="tabla tabla--apilada">
+          <table>
+            <thead>
+              {% if c.unidades %}
+                <tr>
+                  <th scope="col">Manzana</th>
+                  <th scope="col">Edificio</th>
+                  <th scope="col">Nivel</th>
+                  <th scope="col">Orientación</th>
+                  <th scope="col" class="numero">Cantidad</th>
+                </tr>
+              {% else %}
+                <tr>
+                  <th scope="col">Dónde</th>
+                  <th scope="col" class="numero">Cantidad</th>
+                </tr>
+              {% endif %}
+            </thead>
+            <tbody>
+              {% for u in c.unidades %}
+                <tr>
+                  <td data-etiqueta="Manzana">{{ u.manzana|default:"—" }}</td>
+                  <td data-etiqueta="Edificio">{{ u.nombre_del_lote }}</td>
+                  <td data-etiqueta="Nivel">{{ u.etiqueta|default:"—" }}</td>
+                  <td data-etiqueta="Orientación">{{ u.orientacion|default:"—" }}</td>
+                  <td data-etiqueta="Cantidad" class="numero">1</td>
+                </tr>
+              {% endfor %}
+              {% for r in c.generador_a_mano %}
+                <tr>
+                  <td data-etiqueta="Dónde">{{ r.texto }}</td>
+                  <td data-etiqueta="Cantidad" class="numero">{{ r.cantidad|cifra }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+            <tfoot>
+              <tr>
+                <th scope="row"{% if c.unidades %} colspan="4"{% endif %}>Total</th>
+                <td class="numero" data-etiqueta="Total"><strong>{{ c.de_esta|cifra }}</strong></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+    {% empty %}
+      <p class="vacio">Ningún concepto lleva volumen en esta estimación.</p>
+    {% endfor %}
+  </section>
+
+  <section class="seccion" aria-labelledby="el-croquis">
+    <div class="seccion__cab"><h2 id="el-croquis">Croquis</h2></div>
+    {% for c, planos in croquis %}
+      <div class="cobro-generador">
+        <h3>{{ c.concepto.clave }} · {{ c.concepto.descripcion }} <span class="tenue">{{ c.de_esta|cifra }} {{ c.concepto.unidad }}</span></h3>
+        {% for plano, ver in planos %}
+          <figure class="croquis">
+            {% if not ver %}<p class="tenue">El almacenamiento no responde.</p>{% elif plano.es_pdf %}<a href="{{ ver }}">{{ plano.nombre }} (PDF)</a>{% else %}<img loading="lazy" decoding="async" src="{{ ver }}" alt="Plano de conjunto {{ plano.nombre }}">{% endif %}
+            <figcaption class="tenue">{{ plano.nombre }}</figcaption>
+          </figure>
+        {% empty %}
+          <p><span class="etiqueta etiqueta--falta">sin plano</span></p>
+        {% endfor %}
+      </div>
+    {% empty %}
+      <p class="vacio">Ningún concepto lleva volumen en esta estimación.</p>
+    {% endfor %}
+  </section>
+
+  <section class="seccion" aria-labelledby="el-reporte" data-reporte-fotografico>
+    <div class="seccion__cab"><h2 id="el-reporte">Reporte fotográfico</h2></div>
+    {% for c, fotos in reporte %}
+      <div class="cobro-generador">
+        <h3>{{ c.concepto.clave }} · {{ c.concepto.descripcion }}</h3>
+        {% if fotos %}
+          <ul class="reporte">
+            {% for ver in fotos %}
+              <li>{% if ver %}<img loading="lazy" decoding="async" src="{{ ver }}" alt="Foto {{ forloop.counter }} de {{ c.concepto.clave }}">{% else %}<span class="tenue">El almacenamiento no responde.</span>{% endif %}</li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p><span class="etiqueta etiqueta--falta">sin foto</span></p>
+        {% endif %}
+      </div>
+    {% empty %}
+      <p class="vacio">Ningún concepto lleva volumen en esta estimación.</p>
+    {% endfor %}
+  </section>
+
+  <section class="seccion" aria-labelledby="las-firmas">
+    <div class="seccion__cab"><h2 id="las-firmas">Firmas</h2></div>
+    {% if firmantes %}
+      <dl class="firmas cobro-firmas">
+        {% for papel, nombre, cargo in firmantes %}
+          <div class="firma"><dt>{{ papel }}</dt><dd>{{ nombre }}</dd><dd>{{ cargo }}</dd></div>
+        {% endfor %}
+      </dl>
+    {% else %}
+      <p class="vacio">El contrato aún no tiene firmantes: los da de alta el administrador.</p>
+    {% endif %}
+  </section>
+{% endblock %}

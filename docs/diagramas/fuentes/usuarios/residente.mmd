@@ -1,0 +1,162 @@
+%% Residente: qué programa, qué requisita y qué captura (matriz de serie del rol).
+%% Catálogo: docs/diagramas/catalogo.md, fila 6. Flujo completo: general/flujo-general.mmd.
+flowchart TB
+  subgraph entrada ["Lo que le llega"]
+    direction LR
+    bandeja["<b>Bandeja de pendientes</b><br/>Su requisición en borrador"]
+    avisos["<b>Avisos</b><br/>Compras rechazó un renglón de su requisición o un artículo de la bolsa, con motivo; dirección rechazó el contrato con contratista que capturó o envió, el cambio que propuso o la estimación de subcontrato que envió, con motivo; obra sin programa semanal"]
+  end
+
+  subgraph programa ["Programa semanal"]
+    direction LR
+    programaSemanal["Programa por lote, o en masa por posición, el paso esperado al terminar cada semana: la semana en curso congelada, las 4 siguientes editables"]
+    reglasPrograma{"¿La partida se captura y no está ya al 100 %, el paso supera su paso de hoy y no baja entre semanas?"}
+    noSeGuarda["No se guarda: en la hoja del lote, nada; en masa, solo lo rechazado"]
+    cumplimiento["Cumplimiento, con la vivienda y la urbanización por separado: lo que alcanzó su paso con capturas hasta el fin de la semana, provisional mientras no termina. Con el saldo inicial de avance abierto, ninguna semana tiene cumplimiento ni se sugiere nada: espera a su cierre. Lo no cumplido de la semana pasada se sugiere para la siguiente a la en curso; lo acepta con un clic o lo descarta"]
+    suministros["Programa de suministros: lo que pide cada semana, junto a existencia, pedido sin recibir y saldo por requisitar, sin costos"]
+    saldoAbiertoPrograma{"¿El saldo inicial de avance de la obra está abierto?"}
+    noSeGenera["No se genera: el programa avisa que el avance se lee en 0; pide con su borrador"]
+    generar["Genera la requisición propuesta de una semana: necesidad − existencia − pedido sin recibir, cargada a las partidas y lotes que la piden"]
+    yaHay{"¿Ya hay una propuesta de esa semana?"}
+    reemplaza["Confirma reemplazarla: se descartan sus ediciones"]
+    propuesta["Requisición propuesta, sin dueño; si el programa cambia después, sus renglones se marcan, y también, con su propio aviso, si control de obra cierra el saldo inicial de avance después de generarla. Mientras siga viva cuenta como uso de la semana: la obra no cambia el día en que empieza su semana"]
+
+    programaSemanal --> reglasPrograma
+    reglasPrograma -- "no" --> noSeGuarda
+    reglasPrograma -- "sí" --> suministros
+    cumplimiento --> programaSemanal
+    suministros --> saldoAbiertoPrograma
+    saldoAbiertoPrograma -- "sí" --> noSeGenera
+    saldoAbiertoPrograma -- "no" --> generar --> yaHay
+    yaHay -- "sí" --> reemplaza --> propuesta
+    yaHay -- "no" --> propuesta
+  end
+
+  subgraph requisicion ["Requisición"]
+    direction LR
+    nueva{"¿Ya tiene una requisición en borrador en la obra?"}
+    retoma["Vuelve a ese borrador: uno a la vez por obra"]
+    borrador["Borrador nuevo"]
+    pasos["Agrega en 4 pasos: partida de control (también una de varios conceptos) → lotes → insumos → cantidad, repartida entre los lotes, en la de Opus o una unidad de compra: arranca en la última con que requisitó, lo escrito y su máx se convierten al cambiarla, y con «Otra unidad…» da de alta una nueva"]
+    cargo{"¿El insumo se requisita (no mano de obra ni porcentaje) y la partida y el lote admiten cargos?"}
+    noCarga["No se agrega: la mano de obra va por contratos y lo de porcentaje por la bolsa"]
+    rebasaSaldo{"¿Rebasa el saldo por requisitar de la partida en su lote? En una de varios conceptos, la suma de las explosiones de sus conceptos"}
+    motivo["Pide motivo para seguir; en la propuesta lo pone la app"]
+    agotaObra["Si con eso se agota el saldo de la obra por compras previas, avisa en pantalla"]
+    edita["Cambia o quita renglones; o descarta el borrador"]
+    vigentes{"Al enviar, ¿siguen vigentes todas sus partidas de control?"}
+    noSeEnvia["No se envía"]
+    envia["Enviada a compras con folio; cada renglón sigue a su partida al lote de hoy y, si alguno cambió de lote, el envío lo avisa con el de antes y el de hoy; el saldo se vuelve a revisar con las partidas bloqueadas"]
+    avisoRebase["Si algún renglón rebasa, avisa a compras y a dirección"]
+    cancela{"¿Cancelar un renglón, o toda la requisición, que nadie ha pedido?"}
+    cancelado["Cancelado con motivo, solo lo suyo; si ya no queda nada por pedir, la requisición queda cancelada si nada se pidió, o atendida si algo sí"]
+
+    nueva -- "sí" --> retoma --> pasos
+    nueva -- "no" --> borrador --> pasos
+    pasos --> cargo
+    cargo -- "no" --> noCarga
+    cargo -- "sí" --> rebasaSaldo
+    rebasaSaldo -- "sí" --> motivo --> agotaObra
+    rebasaSaldo -- "no" --> agotaObra
+    agotaObra --> edita --> vigentes
+    vigentes -- "no" --> noSeEnvia
+    vigentes -- "sí" --> envia --> avisoRebase
+    envia --> cancela
+    cancela -- "sí" --> cancelado
+  end
+
+  subgraph bolsa ["Bolsa de la obra"]
+    direction LR
+    pideBolsa["Pide en texto libre herramienta menor, equipo de seguridad o lo que no viene en el presupuesto, sin ver el monto de la bolsa"]
+    cancelaBolsa["Puede cancelarlo con motivo mientras nadie lo pida"]
+
+    pideBolsa --> cancelaBolsa
+  end
+
+  subgraph avance ["Avance"]
+    direction LR
+    captura["Captura el paso (0, 25, 50, 75, 100 %) de una partida en un lote, o de varias a la vez en la hoja del lote, con comentario opcional"]
+    saldoAbierto{"¿El saldo inicial de avance de la obra está abierto?"}
+    capturable{"¿La partida y el lote admiten capturas (ni retirados, ni pendientes, ni en otro lote)?"}
+    noCaptura["No se registra"]
+    mismoPaso{"¿Ya estaba en ese paso?"}
+    nadaNuevo["No se registra nada"]
+    subeOBaja{"¿Sube o baja el paso? Si unas partidas suben y otras bajan, pide las dos cosas"}
+    conFoto{"¿Trae de 1 a 5 fotos de cómo quedó, ninguna usada antes en otra captura?"}
+    sinFoto["No se registra"]
+    motivoBaja["Pide motivo"]
+    deContratista{"¿La partida en ese lote es de un contratista?"}
+    maistro["Elige el maistro mayor, activo en la obra, que hizo el trabajo"]
+    cuenta["Cuenta desde que se guarda, también en las partidas de un contratista; las fotos quedan en cada captura de esa vez"]
+
+    captura --> capturable
+    capturable -- "no" --> noCaptura
+    capturable -- "sí" --> saldoAbierto
+    saldoAbierto -- "sí" --> noCaptura
+    saldoAbierto -- "no" --> mismoPaso
+    mismoPaso -- "sí" --> nadaNuevo
+    mismoPaso -- "no" --> subeOBaja
+    subeOBaja -- "sube" --> conFoto
+    conFoto -- "no" --> sinFoto
+    conFoto -- "sí" --> deContratista
+    subeOBaja -- "baja" --> motivoBaja --> deContratista
+    deContratista -- "no: mano de obra propia" --> maistro --> cuenta
+    deContratista -- "sí" --> cuenta
+  end
+
+  subgraph subcontratos ["Contratos con contratistas"]
+    direction LR
+    alta["Alta en borrador: contratista, subcontrato o destajo, % de IVA, % de retención y saldos a la fecha de alta; los anticipos, aparte"]
+    alcance["Alcance: posiciones de cualquier presupuesto de la obra, sus lotes y su precio; el importe de Opus es solo de referencia"]
+    entra{"¿Cada partida y lote es capturable y está fuera del alcance de otro contrato?"}
+    noEntra["No entra"]
+    enviaContrato["Lo envía a autorizar, sin aviso: dirección lo ve en su bandeja"]
+    porAutorizar["Mientras está por autorizar no se edita, ni sus anticipos"]
+    rechazadoContrato["Si dirección lo rechaza, vuelve a borrador con su motivo y le avisa a quien lo capturó y a quien lo envió; un cambio rechazado, a quien lo propuso"]
+    proponeCambio["Ya autorizado, todo cambio se propone como cambio al contrato"]
+    retirado["Lo que una versión retiró del alcance (una posición o un lote) se marca, sin desplegar los lotes; no deja enviar el contrato y sigue contando en el monto hasta sacarlo"]
+    sacarlo["Lo saca: en borrador se borra la fila; autorizado, sale con un cambio al contrato y el monto baja al autorizarse"]
+    abierta{"¿Hay una estimación de ese contrato por autorizar?"}
+    noOtra["No se arma la siguiente"]
+    estimacionSub["Estimación de subcontrato: precio × incremento del paso al fin del periodo, desde lo ya estimado o el paso base; ajusta periodo, amortización, retención y deducciones"]
+    enviable{"¿Importe mayor que cero y líquido no negativo?"}
+    noSeEnviaEstimacion["No se envía"]
+    enviada["Enviada a autorizar: queda congelada; si dirección la rechaza, vuelve a borrador y le avisa a quien la envió, con liga al borrador"]
+
+    alta --> alcance --> entra
+    entra -- "no" --> noEntra
+    entra -- "sí" --> enviaContrato
+    enviaContrato -- "mientras dirección lo revisa" --> porAutorizar
+    enviaContrato -- "dirección lo rechaza" --> rechazadoContrato
+    alcance --> retirado --> sacarlo
+    enviaContrato -- "dirección lo autoriza" --> proponeCambio
+    enviaContrato -- "dirección lo autoriza" --> abierta
+    abierta -- "sí" --> noOtra
+    abierta -- "no" --> estimacionSub --> enviable
+    enviable -- "no" --> noSeEnviaEstimacion
+    enviable -- "sí" --> enviada
+  end
+
+  subgraph consulta ["Lo que consulta, con costos"]
+    direction LR
+    vePresupuesto["Presupuestos, partidas de control y su avance: el % físico de la vivienda y el de la urbanización por separado; lo que una versión dejó fuera de los lotes dice «Fuera de los lotes»"]
+    veCompras["Requisiciones, pedidos y pagos"]
+    veCuadre["Cuadre de cada pedido: lo pedido, lo recibido, lo facturado y lo pagado, con sus diferencias y «Revisar estatus» en el SAT; solo informa"]
+    veAlmacen["Existencias, salidas, traspasos, ajustes y conteos"]
+    veUnidades["Catálogo de unidades (menú General), donde agrega nombres; si uno es nuevo y se parece a otros, pide confirmar. La página de unidades de cada clave, sin proponer otro factor"]
+  end
+
+  entrada -- "borrador sin enviar; lo rechazado se vuelve a pedir en otro borrador" --> requisicion
+  entrada -- "obra sin programa" --> programa
+  programa -- "la propuesta se edita como un borrador, salvo sus cargos, y se envía igual" --> requisicion
+  avance -- "capturas: cumplimiento semanal" --> programa
+  avance -- "paso al fin del periodo" --> subcontratos
+
+  classDef presupuesto fill:#e8f0fe,stroke:#1a56db,stroke-width:2px
+  classDef advertencia fill:#fff4e5,stroke:#d97706,stroke-width:2px
+  classDef bloqueo fill:#fdecea,stroke:#c62828,stroke-width:2px
+  classDef planeado stroke-dasharray:5 5
+
+  class rebasaSaldo presupuesto
+  class motivo,agotaObra,avisoRebase,motivoBaja,reemplaza advertencia
+  class noSeGuarda,noSeGenera,noCarga,noSeEnvia,noCaptura,sinFoto,noEntra,porAutorizar,noOtra,noSeEnviaEstimacion,retirado bloqueo

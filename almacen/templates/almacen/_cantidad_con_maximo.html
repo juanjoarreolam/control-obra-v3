@@ -1,0 +1,9 @@
+{% comment %}El campo de cantidad de una captura con tope (`campo`, dentro de su data-captura), con sus errores, su etiqueta, el botón «Máx» (llega oculto) y el aviso de que rebasa, para static/js/capturas.js: {% include "almacen/_cantidad_con_maximo.html" with campo=form.cantidad junto=form.unidad %}. `junto`, si se da (el selector de unidad), va en la misma línea.{% endcomment %}
+{{ campo.errors }}
+<label for="{{ campo.id_for_label }}">{{ campo.label }}</label>
+<div class="en-linea">
+  {{ campo }}
+  <button type="button" class="boton boton--secundario" data-maximo hidden>Máx</button>
+  {% if junto %}{{ junto }}{% endif %}
+</div>
+<p class="mensaje mensaje--warning" data-aviso aria-live="polite" hidden></p>

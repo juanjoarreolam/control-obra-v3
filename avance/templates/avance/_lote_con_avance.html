@@ -1,0 +1,14 @@
+{% comment %}Un lote del avance del presupuesto (`del_lote`: `porcentajes.DelLote`) con su manzana y su etapa; `con_importe`, si la tabla lleva la columna del importe.{% endcomment %}
+<tr data-lote="{{ del_lote.lote.pk }}">
+  <td class="celda--titulo"><a class="folio" href="{% url 'avance:lote' presupuesto.pk del_lote.lote.pk %}">{{ del_lote.lote.nombre }}</a></td>
+  <td class="celda--estado" data-clasificacion>{% include "_manzana_y_etapa.html" with lote=del_lote.lote %}</td>
+  {% if del_lote.avance.partidas %}
+    <td class="celda--folio"><span class="tenue">{{ del_lote.avance.al_100 }} de {{ del_lote.avance.partidas }} al 100 %</span></td>
+    <td class="numero celda--monto">{% if del_lote.avance.porcentaje is not None %}<meter class="avance__barra" min="0" max="100" value="{{ del_lote.avance.porcentaje|stringformat:'s' }}" aria-hidden="true"></meter> {% endif %}<strong class="avance__actual">{% include "avance/_porcentaje.html" with avance=del_lote.avance %}</strong></td>
+    {% if con_importe is not None %}<td class="numero celda--fecha">{% if del_lote.avance.importe is not None %}de ${{ del_lote.avance.importe|floatformat:"2g" }}{% endif %}</td>{% endif %}
+  {% else %}
+    <td class="celda--folio"><span class="tenue">sin partidas de control</span></td>
+    <td class="numero celda--monto"></td>
+    {% if con_importe is not None %}<td class="numero celda--fecha"></td>{% endif %}
+  {% endif %}
+</tr>

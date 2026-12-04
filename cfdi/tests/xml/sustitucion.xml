@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Inventado, con la forma del CFDI 4.0. Una factura que sustituye (04) a otra emitida con un
+     error: el emisor timbra primero la nueva y después cancela la vieja. -->
+<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.sat.gob.mx/cfd/4 http://www.sat.gob.mx/sitio_internet/cfd/4/cfdv40.xsd" Version="4.0" Serie="B" Folio="207" Fecha="2026-11-06T09:02:10" FormaPago="03" NoCertificado="00001000000587654321" Certificado="TUlJRm5qQ0NBNGFnQXdJQkFnSVVNREF3TURFd01EQXdNREExT0RjMk5UUXpNakV3RFFZSktvWklodmNO" SubTotal="12450.00" Moneda="MXN" Total="14442.00" TipoDeComprobante="I" Exportacion="01" MetodoPago="PUE" LugarExpedicion="34120" Sello="Ue7rTy1uIo4pAs8dFg2hJk6lMn0bVc3xZa7sDf1gHj5kLq9wEr2tYu6iOp0aSd4fGh8jKl2zXc5vBn9mQe3rTy7uIo1pAs5dFg9hJk3lMx4S8w==">
+  <cfdi:CfdiRelacionados TipoRelacion="04">
+    <cfdi:CfdiRelacionado UUID="d4f7a2c9-8b1e-4d3a-9f6c-7a0e5b2d8c16"/>
+  </cfdi:CfdiRelacionados>
+  <cfdi:Emisor Rfc="AMA0907223T8" Nombre="ACEROS Y MATERIALES DEL ARBOLEDA" RegimenFiscal="601"/>
+  <cfdi:Receptor Rfc="COD150311QX2" Nombre="CONSTRUCTORA OBRA DEMO" DomicilioFiscalReceptor="34000" RegimenFiscalReceptor="601" UsoCFDI="G03"/>
+  <cfdi:Conceptos>
+    <cfdi:Concepto ClaveProdServ="30102304" NoIdentificacion="VAR-38" Cantidad="1.5" ClaveUnidad="TNE" Unidad="Tonelada" Descripcion="Varilla corrugada de 3/8, grado 42" ValorUnitario="8300.00" Importe="12450.00" ObjetoImp="02">
+      <cfdi:Impuestos>
+        <cfdi:Traslados>
+          <cfdi:Traslado Base="12450.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="1992.00"/>
+        </cfdi:Traslados>
+      </cfdi:Impuestos>
+    </cfdi:Concepto>
+  </cfdi:Conceptos>
+  <cfdi:Impuestos TotalImpuestosTrasladados="1992.00">
+    <cfdi:Traslados>
+      <cfdi:Traslado Base="12450.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="1992.00"/>
+    </cfdi:Traslados>
+  </cfdi:Impuestos>
+  <cfdi:Complemento>
+    <tfd:TimbreFiscalDigital xsi:schemaLocation="http://www.sat.gob.mx/TimbreFiscalDigital http://www.sat.gob.mx/sitio_internet/cfd/TimbreFiscalDigital/TimbreFiscalDigitalv11.xsd" Version="1.1" UUID="8e2a5c7f-3b9d-4e1a-a6c4-1f8d0b3e5a92" FechaTimbrado="2026-11-06T09:02:48" RfcProvCertif="SPR190613I52" SelloCFD="Ue7rTy1uIo4pAs8dFg2hJk6lMn0bVc3xZa7sDf1gHj5kLq9wEr2tYu6iOp0aSd4fGh8jKl2zXc5vBn9mQe3rTy7uIo1pAs5dFg9hJk3lMx4S8w==" NoCertificadoSAT="00001000000509876543" SelloSAT="Rt2yUi5oPa8sDf1gHj4kLz7xCv0bNm3qWe6rTy9uIo2pAs5dFg8hJk1lZx4cVb7nMq0wEr3tYu6iOp9aSd2fGh5jKl8zXc1vBn4mQe7rKp2W=="/>
+  </cfdi:Complemento>
+</cfdi:Comprobante>

@@ -1,0 +1,9 @@
+{% comment %}Las que quedarán pendientes (`pendientes`, `partidas.PendienteAlPublicar`) que nombra una sección de la revisión antes de publicar: con sus dos lotes, el de hoy y el de después, o, con `como_hoy`, solo con el de hoy (`PendienteAlPublicar.como_hoy`: sin lote de hoy, en un presupuesto con lotes, «Fuera de los lotes», como «Por revisar» la ubica).{% endcomment %}
+<div class="tabla">
+  <table>
+    <thead><tr><th scope="col">Partida de control</th></tr></thead>
+    <tbody>
+      {% for pendiente in pendientes %}<tr data-partida="{{ pendiente.partida.pk }}"><td>{% if como_hoy %}{{ pendiente.como_hoy }}{% else %}{{ pendiente }}{% endif %}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>

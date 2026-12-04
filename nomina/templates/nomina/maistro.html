@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+
+{% block titulo %}{% if maistro %}{{ maistro.nombre }}{% else %}Nuevo maistro{% endif %} · Maistros mayores · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>General</li>
+        <li><a href="{% url 'nomina:maistros' %}">Maistros mayores</a></li>
+        <li><span aria-current="page">{% if maistro %}{{ maistro.nombre }}{% else %}Nuevo maistro{% endif %}</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>{% if maistro %}{{ maistro.nombre }}{% else %}Nuevo maistro mayor{% endif %}</h1>
+    {% if otras_obras %}
+      <p class="tenue">También está en {% for obra in otras_obras %}{{ obra.nombre }}{% if not forloop.last %}, {% endif %}{% endfor %}: ahí no lo cambias.</p>
+    {% endif %}
+  </div>
+
+  <div class="en-columnas">
+    {% if maistro %}
+      {% include "_formulario.html" with boton="Guardar" %}
+    {% else %}
+      {% include "_formulario.html" with boton="Dar de alta" %}
+    {% endif %}
+  </div>
+{% endblock %}

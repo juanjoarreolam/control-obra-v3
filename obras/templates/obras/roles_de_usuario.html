@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+
+{% block titulo %}Roles de {{ usuario.username }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>Administración</li>
+        <li><a href="{% url 'obras:roles' %}">Roles por usuario</a></li>
+        <li><span aria-current="page">{{ usuario.username }}</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Roles de {{ usuario.username }}</h1>
+  </div>
+
+  {% if asignaciones %}
+    <div class="tabla asignaciones" data-asignaciones>
+      <table>
+        <thead>
+          <tr><th scope="col">Rol</th><th scope="col"><span class="solo-lector">Acción</span></th></tr>
+        </thead>
+        {% for grupo in asignaciones %}
+          <tbody data-obra-de-la-asignacion="{% if grupo.obra %}{{ grupo.obra.pk }}{% else %}todas{% endif %}">
+            {% include "_banda_de_grupo.html" with columnas=2 %}
+            {% for asignacion in grupo.filas %}
+              <tr data-rol-asignado="{{ asignacion.pk }}">
+                <td>{{ asignacion.rol }}</td>
+                <td class="numero asignaciones__accion">
+                  <form method="post" action="{% url 'obras:quitar_rol' asignacion.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="boton boton--secundario">Quitar</button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        {% endfor %}
+      </table>
+    </div>
+  {% else %}
+    <p class="vacio">Sin roles.</p>
+  {% endif %}
+
+  <section class="seccion formulario--angosto" aria-labelledby="dar-rol">
+    <div class="seccion__cab"><h2 id="dar-rol">Dar un rol</h2></div>
+    {% include "_formulario.html" with boton="Asignar" %}
+  </section>
+{% endblock %}

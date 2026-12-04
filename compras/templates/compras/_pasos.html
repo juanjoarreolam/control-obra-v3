@@ -1,0 +1,3 @@
+{% comment %}Encabezado de la captura por partida: {% include "compras/_pasos.html" with paso="1 de 4" %}. La de por insumo usa compras/_pasos_por_insumo.html.{% endcomment %}
+{% url 'compras:requisicion' requisicion.pk as volver %}
+{% include "_pasos.html" with texto=requisicion.folio que="Agregar por partida" %}

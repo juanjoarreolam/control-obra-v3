@@ -1,0 +1,2 @@
+{% comment %}Las celdas de un renglón de la tabla de partidas del pedido creado (compras/pedido.html): lo pedido, con su equivalente en la unidad de Opus si va en una unidad de compra, y lo recibido y lo devuelto. `s` son sus sumas (`views_pedidos._Sumas`) en la unidad del insumo `i`.{% endcomment %}{% load cantidades %}<td class="numero" data-pedido>{{ s.pedido|cifra }} {{ i.unidad }}{% if s.en_opus is not None %}<br><span class="tenue">= {{ s.en_opus|cifra }} {{ i.insumo.unidad }}</span>{% endif %}</td>
+{% include "compras/_recibido_y_devuelto.html" with unidad=i.unidad %}

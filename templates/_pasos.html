@@ -1,0 +1,11 @@
+{% comment %}Fila de regreso de una captura con su regla de pasos: {% include "_pasos.html" with volver=url texto="Salidas" que="Nueva salida" paso="1 de 3" %}{% endcomment %}
+{% load de_la_pantalla %}
+{% with p=paso|de_pasos %}
+  <p class="pasos">
+    <span class="volver"><a href="{{ volver }}">{{ texto }}</a></span>
+    <span class="pasos__paso" role="img" aria-label="{{ que }}: paso {{ p.actual }} de {{ p.total }}">
+      <meter min="0" max="{{ p.total }}" value="{{ p.actual }}"></meter>
+      <span aria-hidden="true">{{ p.actual }}/{{ p.total }}</span>
+    </span>
+  </p>
+{% endwith %}

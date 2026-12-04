@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% load del_almacen %}
+
+{% block titulo %}Nueva salida · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  {% include "almacen/_pasos_de_salida.html" with paso="1 de 3" %}
+  <div class="titulo">
+    <h1>¿Qué sale?</h1>
+  </div>
+  <form method="get" class="buscador">
+    <input type="search" name="q" value="{{ q }}" placeholder="Clave o descripción" aria-label="Buscar insumo">
+    <button type="submit" class="boton boton--secundario">Buscar</button>
+  </form>
+  {% if opciones %}
+    <div class="tabla tabla--ligada tabla--lista tabla--elegir">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Insumo</th>
+            <th scope="col">Clave</th>
+            <th scope="col" class="numero">Existencia</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for o in opciones %}
+            <tr data-insumo="{{ o.insumo.pk }}">
+              <td class="celda--titulo"><a class="folio" href="?insumo={{ o.insumo.pk }}">{{ o.insumo.descripcion }}</a></td>
+              <td class="celda--folio"><span class="tenue">{{ o.insumo.clave }}</span></td>
+              <td class="numero celda--monto">Hay {{ o.existencia|cifra }} {{ o.insumo.unidad }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="vacio">{% if q %}Sin resultados en el almacén.{% else %}No hay existencias en el almacén.{% endif %}</p>
+  {% endif %}
+{% endblock %}

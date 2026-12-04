@@ -1,0 +1,326 @@
+"""Lo común de las pantallas de los contratos con contratistas (ADR 0004).
+
+    CONTRATOS            # familia (`obras.familias`): la abre quien ve o autoriza contratos con
+                         # contratistas; la edita quien los edita y ve costos
+    ESTIMACIONES         # la abre quien abre los contratos y ve costos; la edita quien edita el
+                         # contrato
+    PAGOS_DEL_CONTRATO   # la abre quien abre los pagos de la obra (le pregunta a compras) o los
+                         # contratos; la edita quien registra pagos
+
+    contrato(pk) -> ContratoConContratista   # el de la ruta, con su obra y contratista (404 si no)
+    ve_los_contratos(usuario, obra) -> bool  # «ver» o «autorizar contratos con contratistas»
+    exigir_que_lo_vea(usuario, obra)         # el mismo, para vistas (403 si no)
+    exigir_que_lo_edite(usuario, obra)       # además «editar» y «ver costos»
+    abre_el_borrador(usuario, obra) -> bool  # la misma pregunta, sin el 403: la liga del aviso
+                                             # al rechazar una estimación
+    edita(usuario, obra) -> bool
+    ve_montos(usuario, obra) -> bool         # «ver costos»: precios, montos, anticipos, saldos
+    quitar_saldos(contrato)                  # sin sus saldos a la fecha de alta, para pintarlo a
+                                             # quien no ve costos
+    modificaciones(cambio, con_montos, plan=None) -> [str]   # qué cambia, en palabras
+
+    estimacion(pk) -> EstimacionDeSubcontrato       # la de la ruta, con su contrato (404 si no)
+    ve_las_estimaciones(usuario, contrato) -> bool  # la lista de las del contrato
+    ve_la_estimacion(usuario, estimacion) -> bool   # una enviada (la pantalla imprimible)
+    exigir_que_vea_las_estimaciones / exigir_que_vea_la_estimacion   # 403 si no
+
+Autorizar abre lo que se autoriza: quien autoriza contratos con contratistas los abre, sin la
+regla de autorizar lo propio (`tiene`); si le toca autorizar o rechazar cada uno lo responde el
+dominio: el contrato, `contratos.le_toca_autorizar` (ni quien lo capturó ni quien lo envió); el
+cambio y la estimación, `puede(..., autor=...)` con quien lo propuso o la envió. Editar exige
+ver los costos: capturar el alcance y los anticipos es ver sus montos. Una estimación es toda
+montos: verla exige `ve_los_contratos` y «ver costos»; su borrador se captura con
+`exigir_que_lo_edite`, y su liga en un aviso la lleva quien `abre_el_borrador`. Los pagos de un
+contrato los ve quien ve pagos o contratos en la obra y los registra quien tiene «registrar
+pagos»; sus montos, solo con «ver costos».
+"""
+
+from collections import defaultdict
+from decimal import Decimal
+
+from django.core.exceptions import PermissionDenied
+from django.shortcuts import get_object_or_404
+from django.template.defaultfilters import floatformat
+
+from compras import acceso as de_compras
+from cuentas import fechas
+from cuentas.acciones import Accion
+from cuentas.permisos import puede
+from cuentas.pesos import pesos
+from obras.familias import Con, Familia
+from presupuesto import vigente
+from subcontratos import contratos, pagos
+from subcontratos.models import (
+    CambioAlContrato,
+    ContratoConContratista,
+    EstadoDeCambio,
+    EstadoDeEstimacion,
+    EstimacionDeSubcontrato,
+    QueCambia,
+)
+
+CONTRATOS = Familia(
+    "Contratos con contratistas",
+    abre=Con(Accion.VER_SUBCONTRATOS, Accion.AUTORIZAR_SUBCONTRATOS),
+    edita=Con(Accion.EDITAR_SUBCONTRATOS) & Con(Accion.VER_COSTOS),
+)
+
+ESTIMACIONES = Familia(
+    "Estimaciones de subcontrato",
+    abre=CONTRATOS.quien_abre & Con(Accion.VER_COSTOS),
+    edita=CONTRATOS.quien_edita,
+)
+
+PAGOS_DEL_CONTRATO = Familia(
+    "Pagos de un contrato con contratista",
+    abre=de_compras.PAGOS.quien_abre | CONTRATOS.quien_abre,
+    edita=Con(Accion.REGISTRAR_PAGOS),
+)
+
+
+def contrato(pk) -> ContratoConContratista:
+    return get_object_or_404(
+        ContratoConContratista.objects.select_related(
+            "obra", "contratista", "creado_por", "enviado_por", "autorizado_por", "rechazado_por"
+        ),
+        pk=pk,
+    )
+
+
+def ve_los_contratos(usuario, obra) -> bool:
+    return CONTRATOS.abre(usuario, obra)
+
+
+def exigir_que_lo_vea(usuario, obra) -> None:
+    CONTRATOS.exigir(usuario, obra)
+
+
+def exigir_que_lo_edite(usuario, obra) -> None:
+    CONTRATOS.exigir(usuario, obra, envia=True)
+
+
+def abre_el_borrador(usuario, obra) -> bool:
+    """Lo que pide `exigir_que_lo_edite` a la pantalla del borrador de la siguiente estimación,
+    sin el 403: abrir los contratos y editarlos (un rol puede editarlos sin verlos). La pregunta
+    `estimaciones.rechazar` para la liga de su aviso."""
+    return CONTRATOS.abre(usuario, obra) and CONTRATOS.edita(usuario, obra)
+
+
+def edita(usuario, obra) -> bool:
+    return CONTRATOS.edita(usuario, obra)
+
+
+def ve_montos(usuario, obra) -> bool:
+    return puede(usuario, Accion.VER_COSTOS, obra)
+
+
+def quitar_saldos(contrato: ContratoConContratista) -> None:
+    """Lo deja sin sus saldos a la fecha de alta: lo que no se debe ver no se pasa a la plantilla
+    (README, Convenciones). A esa misma instancia llegan sus cambios (`cambio.contrato`), por eso
+    no es una copia. Solo es para pintarlo: sin saldos, la base no deja guardarlo."""
+    contrato.ya_estimado = contrato.anticipo_por_amortizar = contrato.retencion_acumulada = None
+
+
+def estimacion(pk) -> EstimacionDeSubcontrato:
+    return get_object_or_404(
+        EstimacionDeSubcontrato.objects.select_related(
+            "contrato__obra",
+            "contrato__contratista",
+            "enviada_por",
+            "autorizada_por",
+            "rechazada_por",
+        ),
+        pk=pk,
+    )
+
+
+def ve_las_estimaciones(usuario, contrato: ContratoConContratista) -> bool:
+    """La lista de estimaciones del contrato."""
+    return _ve_estimaciones(usuario, contrato.obra_id)
+
+
+def ve_la_estimacion(usuario, estimacion: EstimacionDeSubcontrato) -> bool:
+    """El único punto que decide quién ve una estimación enviada (por autorizar o autorizada) en
+    su pantalla imprimible: con «ver contratos con contratistas» y «ver costos» en la obra."""
+    if estimacion.estado == EstadoDeEstimacion.BORRADOR:
+        return False
+    return _ve_estimaciones(usuario, estimacion.contrato.obra_id)
+
+
+def exigir_que_vea_las_estimaciones(usuario, contrato: ContratoConContratista) -> None:
+    if not ve_las_estimaciones(usuario, contrato):
+        raise PermissionDenied
+
+
+def exigir_que_vea_la_estimacion(usuario, estimacion: EstimacionDeSubcontrato) -> None:
+    if not ve_la_estimacion(usuario, estimacion):
+        raise PermissionDenied
+
+
+def _ve_estimaciones(usuario, obra) -> bool:
+    return ESTIMACIONES.abre(usuario, obra)
+
+
+def modificaciones(
+    cambio: CambioAlContrato, con_montos: bool, plan: contratos.PlanDelCambio | None = None
+) -> list[str]:
+    """Lo que cambia, en palabras; los precios y montos solo `con_montos`. Lo que entra o sale de
+    una misma posición va junto: dos posiciones del mismo nombre, cada una en su texto.
+
+    Un cambio por autorizar dice lo que su autorización aplicaría hoy (`contratos.plan_del_cambio`):
+    lo que mete, en el lote de hoy de cada partida («(se propuso en …)» si no es el propuesto),
+    desde qué paso contaría hoy cada lote con avance y, `con_montos`, con el precio que tomaría
+    («(se propuso a …)» si no es el propuesto) y cuánto suman al monto, de ese paso a 100 %; lo
+    que saca dice, `con_montos`, lo devengado que seguiría en el monto: por eso no baja al sacar
+    algo ya ejecutado (ADR 0021). Si hoy la autorización lo rechazaría, y en un cambio ya
+    autorizado o rechazado, dice lo que se propuso, de sus filas; la razón del rechazo la dice la
+    pantalla aparte. `plan`: el del cambio por autorizar, si ya se leyó.
+
+    Si autorizarlo hoy le cambiaría el IVA al contrato, su línea del IVA dice además qué le pasa
+    al anticipo (spec #846, `_el_iva_pasa`): lo ya pagado conserva su IVA y, `con_montos`, de
+    cuánto a cuánto pasa lo que falta por pagar; o que ya está pagado y no cambia."""
+    textos, entran, salen = [], defaultdict(list), defaultdict(list)
+    plan = _lo_que_haria(cambio, plan)
+    cambiaria_el_iva = plan is not None and plan.iva is not None
+    que_entra = {e.partida.pk: e for e in plan.entran} if plan else {}
+    que_sale = {(s.fila.partida_id, s.fila.lote_id): s for s in plan.salen} if plan else {}
+    filas = cambio.modificaciones.select_related(
+        *vigente.para_nombrar(partida="posicion", lote="lote")
+    ).order_by("pk")
+    for fila in filas:
+        if fila.que in (QueCambia.ENTRA, QueCambia.SALE):
+            # La posición, por su pk: el nombre se repite entre presupuestos.
+            clave = (fila.posicion_id, fila.posicion.nombre, fila.precio)
+            if fila.que == QueCambia.ENTRA:
+                entran[clave].append(_lote_que_entra(fila, que_entra.get(fila.partida_id)))
+            else:
+                sale = que_sale.get((fila.partida_id, fila.lote_id))
+                devengado = sale.devengado if sale and con_montos else Decimal(0)
+                salen[clave].append((fila.lote.nombre if fila.lote else "", devengado))
+        elif fila.que == QueCambia.PRECIO:
+            texto = f"Cambia el precio de «{fila.posicion.nombre}»"
+            textos.append(f"{texto} a {pesos(fila.precio)}" if con_montos else texto)
+        elif fila.que == QueCambia.IVA:
+            textos.append(
+                _el_iva_pasa(
+                    fila.porcentaje,
+                    cambio.contrato,
+                    cambiaria=cambiaria_el_iva,
+                    con_montos=con_montos,
+                )
+            )
+        elif fila.que == QueCambia.RETENCION:
+            textos.append(f"La retención pasa a {_por_ciento(fila.porcentaje)}")
+        else:
+            que = "Anticipo nuevo" if fila.que == QueCambia.ANTICIPO else "Se quita el anticipo"
+            texto = f"{que} del {fechas.fecha(fila.fecha)}"
+            textos.append(f"{texto} por {pesos(fila.monto)}" if con_montos else texto)
+    movimientos = [
+        _entra(posicion, precio, lotes, con_montos)
+        for (_, posicion, precio), lotes in entran.items()
+    ]
+    movimientos += [_sale(posicion, lotes) for (_, posicion, _), lotes in salen.items()]
+    return movimientos + textos
+
+
+def _lo_que_haria(
+    cambio: CambioAlContrato, plan: contratos.PlanDelCambio | None
+) -> contratos.PlanDelCambio | None:
+    """Lo que la autorización del cambio aplicaría hoy (`plan`, o se lee), si está por autorizar
+    y hoy no se rechazaría; si no, None: el cambio dice lo que se propuso."""
+    if cambio.estado != EstadoDeCambio.POR_AUTORIZAR:
+        return None
+    if plan is None:
+        plan = contratos.plan_del_cambio(cambio)
+    return None if plan.rechazo else plan
+
+
+def _el_iva_pasa(
+    porcentaje: Decimal, contrato: ContratoConContratista, *, cambiaria: bool, con_montos: bool
+) -> str:
+    """«El IVA pasa a `porcentaje`» y, si autorizar el cambio hoy le cambiaría el IVA al contrato
+    (`cambiaria`) y éste tiene anticipos que cuentan, qué le pasa al anticipo, con la regla de
+    `pagos.lo_que_falta_del_anticipo`: lo ya pagado conserva su IVA y lo que falta por pagar pasa
+    de lo de hoy a lo de `porcentaje`; si ya está pagado, que no cambia. Sin `con_montos`, sin
+    cifras: con nada pagado no dice más."""
+    texto = f"El IVA pasa a {_por_ciento(porcentaje)}"
+    if not cambiaria:
+        return texto
+    falta = pagos.lo_que_falta_del_anticipo(contrato, porcentaje)
+    if falta is None:
+        return texto
+    if falta.esta_pagado:
+        return f"{texto}. El anticipo ya está pagado y no cambia."
+    de_cuanto = f"pasa de {pesos(falta.hoy)} a {pesos(falta.con_el_otro_iva)}"
+    if not falta.pagado:
+        return f"{texto}. Lo que falta por pagar del anticipo {de_cuanto}." if con_montos else texto
+    conserva = f"{texto}. Lo ya pagado del anticipo conserva su IVA"
+    return f"{conserva}; lo que falta por pagar {de_cuanto}." if con_montos else f"{conserva}."
+
+
+def _por_ciento(porcentaje: Decimal) -> str:
+    """El IVA o la retención de un cambio como los dice el contrato: «16 %», «10.50 %»."""
+    return f"{floatformat(porcentaje, '-2')} %"
+
+
+def _lote_que_entra(
+    fila, entra: contratos.QueEntra | None
+) -> tuple[str, contratos.QueEntra | None]:
+    """De una fila «entra», cómo se nombra su lote ("" si la posición no tiene lotes) y lo que la
+    autorización haría hoy (`entra`; None si el cambio dice lo propuesto): el lote de hoy de la
+    partida y, si no es el propuesto, el propuesto junto a él. La que entraría hoy tiene lote si
+    se propuso con uno: sin lote, hoy estaría pendiente (fuera de los lotes) y el cambio diría lo
+    propuesto."""
+    propuesto = fila.lote.nombre if fila.lote else ""
+    if entra is None or entra.lote_id == fila.lote_id or entra.lote is None:
+        return propuesto, entra
+    return f"{entra.lote.nombre} (se propuso en {propuesto})", entra
+
+
+def _entra(
+    posicion: str,
+    precio: Decimal,
+    lotes: list[tuple[str, contratos.QueEntra | None]],
+    con_montos: bool,
+) -> str:
+    """«Entra» con sus `lotes`: de cada partida × lote, cómo se nombra su lote ("" si la posición
+    no tiene lotes) y lo que la autorización haría hoy (None en todas si dice lo propuesto). Con
+    eso, cada lote con avance dice el paso desde el que contaría hoy (el de una posición sin
+    lotes, tras su nombre) y, `con_montos`, lo que suman al monto con el precio que tomaría; si
+    no es el `precio` propuesto, dice también el propuesto. Sin lo que haría, el propuesto."""
+    nombres, desde_de_la_posicion = [], ""
+    for nombre, entraria in lotes:
+        desde = f" · desde {entraria.paso} % hoy" if entraria and entraria.paso else ""
+        if nombre:
+            nombres.append(f"{nombre}{desde}")
+        else:
+            desde_de_la_posicion = desde
+    texto = f"Entra «{posicion}»{desde_de_la_posicion}{_en(nombres)}"
+    if not con_montos:
+        return texto
+    entrarian = [entraria for _, entraria in lotes if entraria]
+    if not entrarian:
+        return f"{texto} a {pesos(precio)} por lote"
+    con_que_entra = entrarian[0].precio  # el de la posición: el mismo en todos sus lotes
+    texto = f"{texto} a {pesos(con_que_entra)} por lote"
+    if con_que_entra != precio:
+        texto = f"{texto} (se propuso a {pesos(precio)})"
+    verbo = "suma" if len(entrarian) == 1 else "suman"
+    return f"{texto}: {verbo} {pesos(sum(e.cuenta for e in entrarian))} al monto"
+
+
+def _sale(posicion: str, lotes: list[tuple[str, Decimal]]) -> str:
+    """«Sale» con sus `lotes`: de cada partida × lote, el nombre de su lote ("" si la posición no
+    tiene lotes) y lo devengado que seguiría en el monto (cero si no se dice)."""
+    texto = f"Sale «{posicion}»{_en([nombre for nombre, _ in lotes], 'de')}"
+    sigue = sum((devengado for _, devengado in lotes), Decimal(0))
+    return f"{texto}: {pesos(sigue)} ya devengados siguen en el monto" if sigue else texto
+
+
+def _en(lotes: list[str], preposicion: str = "en") -> str:
+    lotes = [lote for lote in lotes if lote]
+    if not lotes:
+        return ""
+    if len(lotes) == 1:
+        return f" {preposicion} {lotes[0]}"
+    return f" {preposicion} {', '.join(lotes[:-1])} y {lotes[-1]}"

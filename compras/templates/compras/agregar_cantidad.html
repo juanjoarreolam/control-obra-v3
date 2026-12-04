@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% load cantidades static %}
+
+{% block titulo %}Agregar por partida · Control de Obra{% endblock %}
+
+{% block contenido %}
+  {% include "compras/_pasos.html" with paso="4 de 4" %}
+  <div class="titulo">
+    {% if bloques|length == 1 %}
+      {% with insumo=bloques.0.insumo %}<div class="titulo__fila"><h1>{{ insumo.descripcion }}</h1><span class="folio tenue">{{ insumo.clave }}</span></div>{% endwith %}
+    {% else %}
+      <h1>¿Cuánto de cada insumo?</h1>
+    {% endif %}
+    {% include "compras/_lotes.html" %}
+  </div>
+
+  {% comment %}Mejora progresiva. Sin JavaScript se ven todos los bloques apilados con un solo botón de agregar; lo que va sin cantidad no se agrega. static/js/capturas.js, en cada bloque (data-captura): sin él, lo por requisitar va en la unidad de Opus con sus equivalencias como lista; con él, la cifra, la barra y el máx siguen a la unidad elegida, con lo que el servidor ya convirtió. static/js/varios-insumos.js, con varios bloques: uno a la vez con Anterior / Siguiente, puntos de avance, quitar un insumo y la revisión final.{% endcomment %}
+  <form method="post" class="formulario formulario--angosto" data-pasador>
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    <nav class="pasador" data-pasador-nav aria-label="Insumos de la captura" hidden>
+      <p class="pasador__cuenta" data-pasador-cuenta aria-live="polite"></p>
+      <ol class="pasador__puntos" data-pasador-puntos></ol>
+    </nav>
+
+    {% for bloque in bloques %}
+      <section class="bloque" data-captura data-bloque data-insumo="{{ bloque.insumo.pk }}" data-nombre="{{ bloque.insumo.descripcion }}"{% if bloque.motivo.errors or bloque.cantidad.errors %} data-error{% endif %}>
+        {% if bloques|length > 1 %}<h2 class="bloque__titulo" tabindex="-1">{{ bloque.insumo.descripcion }} <span class="tenue">{{ bloque.insumo.clave }}</span></h2>{% endif %}
+        <div class="saldo">
+          <div class="saldo__cab">
+            <span class="saldo__rotulo">Por requisitar</span>
+            <p class="saldo__cifra{% if bloque.leido.agotado %} agotado{% endif %}" data-por-requisitar><span data-muestra="cifra">{{ bloque.leido.se_lee|cifra }}</span> <small data-muestra="nombre">{{ bloque.insumo.unidad }}</small></p>
+          </div>
+          <p class="saldo__detalle" data-muestra="opus" hidden></p>
+          <ul class="equivalencias" data-equivalencias>
+            {% for en in bloque.en_unidades %}{% with u=en.vista %}
+              <li class="saldo__detalle" {% include "almacen/_en_unidad.html" with su_aviso=en.aviso %} data-sin-motivo="{{ en.sin_motivo }}" data-aviso-de-motivo="{{ en.de_motivo }}" data-medida-max="{{ u.medida|stringformat:'s' }}" data-medida-valor="{{ en.barra|stringformat:'s' }}" data-leyenda="{{ u.cifra|cifra }} {{ u.nombre }} de {{ u.medida|cifra }} de la explosión"{% if u.es_de_opus %} hidden{% endif %}>= {{ u.cifra|cifra }} {{ u.nombre }}</li>
+            {% endwith %}{% endfor %}
+            {% comment %}El molde de la unidad que se dé de alta en la ventana: static/js/capturas.js le pide al almacén sus cifras, desde las de Opus (data-en-opus), lo marca data-en-unidad, le pone data-opcion, data-cifra, data-tope y data-sin-motivo y llena los «{…}» de sus textos. La barra se queda con las de Opus: la proporción es la misma.{% endcomment %}
+            {% with m=bloque.molde %}<template data-molde-de-unidad data-en-opus="{{ m.en_opus }}"><li class="saldo__detalle" data-nombre="{nombre}" data-opus="{{ m.opus }}" data-aviso="{{ m.aviso }}" data-aviso-de-motivo="{{ m.de_motivo }}" data-medida-max="{{ bloque.saldo.explosion|stringformat:'s' }}" data-medida-valor="{{ bloque.saldo.por_requisitar|stringformat:'s' }}" data-leyenda="{cifra} {nombre} de {medida} de la explosión">= {cifra} {nombre}</li></template>{% endwith %}
+          </ul>
+          {% if bloque.saldo.explosion > 0 %}<meter min="0" max="{{ bloque.saldo.explosion|stringformat:'s' }}" value="{{ bloque.saldo.por_requisitar|stringformat:'s' }}" aria-label="Por requisitar contra la explosión" data-medida></meter>{% endif %}
+          <p class="saldo__detalle"><span data-muestra="leyenda">{{ bloque.leido.se_lee|cifra }} {{ bloque.insumo.unidad }} de {{ bloque.saldo.explosion|cifra }} de la explosión</span></p>
+          <dl class="propiedades">
+            <dt>Explosión</dt>
+            <dd>{{ bloque.saldo.explosion|cifra }} {{ bloque.insumo.unidad }}</dd>
+            {% for nombre, valor in bloque.saldo.descuentos.items %}
+              <dt>{{ nombre|capfirst }}</dt>
+              <dd>{{ valor|cifra }} {{ bloque.insumo.unidad }}</dd>
+            {% endfor %}
+          </dl>
+        </div>
+
+        {% with de_la_obra=bloque.saldo_de_la_obra %}
+          {% if de_la_obra %}{% with leido=de_la_obra.leido %}
+            <div class="saldo">
+              <div class="saldo__cab">
+                <span class="saldo__rotulo">Saldo de la obra</span>
+                <p class="saldo__cifra{% if leido.agotado %} agotado{% endif %}" data-saldo-de-la-obra>{{ leido.se_lee|cifra }} <small>{{ bloque.insumo.unidad }}</small></p>
+              </div>
+              {% if de_la_obra.explosion > 0 %}<meter min="0" max="{{ de_la_obra.explosion|stringformat:'s' }}" value="{{ de_la_obra.por_requisitar|stringformat:'s' }}" aria-label="Por requisitar en toda la obra contra su explosión"></meter>{% endif %}
+              <p class="saldo__detalle"><span data-leyenda-de-la-obra>{{ leido.se_lee|cifra }} {{ bloque.insumo.unidad }} de {{ de_la_obra.explosion|cifra }} de toda la obra</span></p>
+              <p class="saldo__detalle">Explosión de toda la obra {{ de_la_obra.explosion|cifra }}{% for nombre, valor in de_la_obra.descuentos.items %}, {{ nombre }} {{ valor|cifra }}{% endfor %}.</p>
+            </div>
+            {% if leido.agotado %}
+              <p class="mensaje mensaje--warning">El saldo de la obra de este insumo se agotó: lo comprado antes de la fecha de corte y lo ya requisitado cubren su explosión.</p>
+            {% endif %}
+          {% endwith %}{% endif %}
+        {% endwith %}
+
+        <div class="bloque__campos campos">
+          <div>
+            {% include "almacen/_cantidad_con_maximo.html" with campo=bloque.cantidad %}
+          </div>
+          {% include "almacen/_selector_de_unidad.html" with campo=bloque.unidad insumo=bloque.insumo otra_unidad=bloque.otra_unidad decimales=bloque.cantidad.field.decimal_places %}
+          <div data-motivo{% if not bloque.pide_motivo %} hidden{% endif %}>
+            {% for error in bloque.motivo.errors %}<p class="mensaje mensaje--warning">{{ error }}</p>{% endfor %}
+            <label for="{{ bloque.motivo.id_for_label }}">{{ bloque.motivo.label }}</label>
+            {{ bloque.motivo }}
+            <span class="helptext">Compras y dirección lo verán.</span>
+          </div>
+        </div>
+
+        <div class="pasador__acciones" data-pasador-acciones hidden>
+          <button type="button" class="boton boton--secundario" data-anterior>Anterior</button>
+          <button type="button" class="boton" data-siguiente>Siguiente</button>
+          <button type="button" class="boton boton--secundario pasador__quitar" data-quitar>Quitar este insumo</button>
+        </div>
+      </section>
+    {% endfor %}
+
+    <section class="revision" data-revision hidden>
+      <h2 tabindex="-1">Revisión</h2>
+      <p class="tenue">Toca un insumo para corregirlo. Los que van sin cantidad no se agregan.</p>
+      <ul class="opciones" data-revision-lista></ul>
+    </section>
+
+    <button type="submit" class="boton boton--fijo" data-agregar>Agregar a la requisición</button>
+  </form>
+  {% if da_de_alta_unidades %}{% include "almacen/_ventana_de_unidad.html" %}{% endif %}
+  <script src="{% static 'js/capturas.js' %}" defer></script>
+  <script src="{% static 'js/varios-insumos.js' %}" defer></script>
+{% endblock %}

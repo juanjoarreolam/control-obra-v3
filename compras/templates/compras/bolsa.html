@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+{% load cantidades de_la_pantalla rotulos %}
+
+{% block titulo %}Bolsa de la obra · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li>Compras</li>
+        <li><span aria-current="page">Bolsa de la obra</span></li>
+      </ol>
+    </nav>
+    {% if otras_ligas %}
+      <div class="cabecera__acciones">
+        {% for titulo, url in otras_ligas %}
+          <a class="boton boton--secundario" href="{{ url }}" data-otra-liga>{{ titulo }}</a>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </header>
+
+  <div class="titulo">
+    <div class="titulo__fila">
+      <h1>Bolsa de la obra</h1>
+      {% if bolsa and bolsa.rebasada %}<span class="etiqueta" data-rebasada>Rebasada</span>{% endif %}
+    </div>
+    {% de_toda_la_obra obra %}
+    <p class="titulo__meta">
+      <span>herramienta menor, equipo de seguridad y lo que no viene en el presupuesto</span>
+      {% if bolsa %}<span class="titulo__total" data-disponible>Disponible {{ bolsa.disponible|pesos }}</span>{% endif %}
+    </p>
+  </div>
+
+  <div class="hoja{% if not bolsa %} hoja--sola{% endif %}">
+    <div class="hoja__principal">
+      {% if form %}
+        <section class="seccion" aria-labelledby="pedir">
+          <div class="seccion__cab"><h2 id="pedir">Pedir a la bolsa</h2></div>
+          <form method="post" action="{% url 'compras:pedir_a_la_bolsa' obra.pk %}" class="formulario">
+            {% csrf_token %}
+            <div class="campos campos--bolsa">{{ form }}</div>
+            <button type="submit" class="boton">Pedir a compras</button>
+          </form>
+        </section>
+      {% endif %}
+
+      <section class="seccion" aria-labelledby="lo-pedido">
+        <div class="seccion__cab">
+          <h2 id="lo-pedido">Lo pedido{% if articulos %} <span class="seccion__cuenta">{{ articulos|length }}</span>{% endif %}</h2>
+        </div>
+        {% if articulos %}
+          <div class="tabla tabla--solicitud">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Folio</th>
+                  <th scope="col">Artículo</th>
+                  <th scope="col">Pidió</th>
+                  <th scope="col">Estado</th>
+                  <th scope="col" class="numero">Cantidad</th>
+                  {% if form or rechaza %}<th scope="col"><span class="solo-lector">Acciones</span></th>{% endif %}
+                </tr>
+              </thead>
+              <tbody>
+                {% for articulo in articulos %}
+                  <tr>
+                    <td class="solicitud__clave"><span class="folio">{{ articulo.folio }}</span></td>
+                    <td class="solicitud__que">
+                      <strong>{{ articulo.descripcion }}</strong>
+                      <span class="solicitud__resumen">{{ articulo.folio }} · {{ articulo.pedido_por }} · {{ articulo.creado_en|date:"j M Y, H:i" }}</span>
+                      {% if articulo.nota %}<span class="solicitud__linea tenue">{{ articulo.nota }}</span>{% endif %}
+                      {% if articulo.motivo %}<span class="solicitud__linea tenue">{{ articulo.motivo }}</span>{% endif %}
+                      {% if articulo.resuelto_por %}
+                        {% include "compras/_resuelto.html" with resuelto=articulo %}
+                      {% endif %}
+                    </td>
+                    <td class="solicitud__cargo">{{ articulo.pedido_por }}<span class="solicitud__linea tenue">{{ articulo.creado_en|date:"j M Y, H:i" }}</span></td>
+                    <td class="celda--estado"><span class="etiqueta etiqueta--{{ articulo.estado }}">{{ articulo.get_estado_display }}</span></td>
+                    <td class="numero solicitud__cantidad">{{ articulo.cantidad|cifra }} {{ articulo.unidad }}</td>
+                    {% if form or rechaza %}
+                      <td class="celda--accion">
+                        {% if articulo.estado == por_pedir %}
+                          {% if articulo.pedido_por == user and form or rechaza %}
+                            <div class="solicitud__acciones">
+                              {% if articulo.pedido_por == user and form %}<button type="button" class="boton boton--secundario" popovertarget="cancelar-articulo-{{ articulo.pk }}">Cancelar</button>{% endif %}
+                              {% if rechaza %}<button type="button" class="boton boton--secundario" popovertarget="rechazar-articulo-{{ articulo.pk }}">Rechazar</button>{% endif %}
+                            </div>
+                            {% if articulo.pedido_por == user and form %}
+                              <div id="cancelar-articulo-{{ articulo.pk }}" class="emergente" popover role="dialog" aria-labelledby="cancelar-articulo-{{ articulo.pk }}-titulo" aria-describedby="cancelar-articulo-{{ articulo.pk }}-cual">
+                                <form method="post" action="{% url 'compras:cancelar_articulo' articulo.pk %}" class="formulario">
+                                  {% csrf_token %}
+                                  <h2 id="cancelar-articulo-{{ articulo.pk }}-titulo">Cancelar artículo</h2>
+                                  <p class="tenue" id="cancelar-articulo-{{ articulo.pk }}-cual">{{ articulo.folio }} · {{ articulo.descripcion }}</p>
+                                  <label for="cancelar-{{ articulo.pk }}">Motivo</label>
+                                  <input type="text" name="motivo" id="cancelar-{{ articulo.pk }}" required>
+                                  <div class="acciones">
+                                    <button type="submit" class="boton boton--peligro">Cancelar artículo</button>
+                                    <button type="button" class="boton boton--secundario" popovertarget="cancelar-articulo-{{ articulo.pk }}" popovertargetaction="hide">Volver</button>
+                                  </div>
+                                </form>
+                              </div>
+                            {% endif %}
+                            {% if rechaza %}
+                              <div id="rechazar-articulo-{{ articulo.pk }}" class="emergente" popover role="dialog" aria-labelledby="rechazar-articulo-{{ articulo.pk }}-titulo" aria-describedby="rechazar-articulo-{{ articulo.pk }}-cual">
+                                <form method="post" action="{% url 'compras:rechazar_articulo' articulo.pk %}" class="formulario">
+                                  {% csrf_token %}
+                                  <h2 id="rechazar-articulo-{{ articulo.pk }}-titulo">Rechazar artículo</h2>
+                                  <p class="tenue" id="rechazar-articulo-{{ articulo.pk }}-cual">{{ articulo.folio }} · {{ articulo.descripcion }}</p>
+                                  <label for="rechazar-{{ articulo.pk }}">Motivo (lo verá quien pidió)</label>
+                                  <input type="text" name="motivo" id="rechazar-{{ articulo.pk }}" required>
+                                  <div class="acciones">
+                                    <button type="submit" class="boton boton--peligro">Rechazar artículo</button>
+                                    <button type="button" class="boton boton--secundario" popovertarget="rechazar-articulo-{{ articulo.pk }}" popovertargetaction="hide">Volver</button>
+                                  </div>
+                                </form>
+                              </div>
+                            {% endif %}
+                          {% endif %}
+                        {% endif %}
+                      </td>
+                    {% endif %}
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="vacio">Aún no se ha pedido nada a la bolsa.</p>
+        {% endif %}
+      </section>
+
+      {% if bolsa and bolsa.herramientas %}
+        <details class="desglose">
+          <summary>De dónde sale el total</summary>
+          <div class="tabla tabla--apilada">
+            <table>
+              <thead>
+                <tr><th scope="col">Presupuesto</th><th scope="col">Insumo</th><th scope="col" class="numero">Importe</th></tr>
+              </thead>
+              <tbody>
+                {% for herramienta in bolsa.herramientas %}
+                  <tr>
+                    <td data-del-presupuesto data-etiqueta="Presupuesto">{{ herramienta.presupuesto.nombre_con_tipo }}</td>
+                    <td data-etiqueta="Insumo">{{ herramienta.insumo.clave }} {{ herramienta.insumo.descripcion }}</td>
+                    <td class="numero" data-etiqueta="Importe">{{ herramienta.importe|floatformat:"2g" }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      {% endif %}
+    </div>
+
+    {% if bolsa %}
+      <aside class="hoja__lado" aria-label="Montos de la bolsa">
+        <dl class="propiedades">
+          <dt>Total</dt>
+          <dd data-total-de-la-bolsa>${{ bolsa.total|floatformat:"2g" }}</dd>
+          <dt>Comprometido</dt>
+          <dd>${{ bolsa.comprometido|floatformat:"2g" }}</dd>
+          <dt>Disponible</dt>
+          <dd{% if bolsa.rebasada %} class="aviso-exceso"{% endif %} data-disponible-al-lado><strong>{{ bolsa.disponible|pesos }}</strong>{% if bolsa.rebasada %} (rebasada){% endif %}</dd>
+        </dl>
+        {% if bolsa.total > 0 %}
+          <div class="lado__bloque">
+            <meter min="0" max="{{ bolsa.total|stringformat:'s' }}" value="{{ bolsa.comprometido|stringformat:'s' }}" aria-label="Comprometido contra el total de la bolsa"></meter>
+            <p class="tenue">Comprometido ${{ bolsa.comprometido|floatformat:"2g" }} de ${{ bolsa.total|floatformat:"2g" }}</p>
+          </div>
+        {% endif %}
+        {% if not bolsa.herramientas %}
+          <p class="tenue">Los presupuestos vigentes de la obra no traen insumos en porcentaje.</p>
+        {% endif %}
+      </aside>
+    {% endif %}
+  </div>
+{% endblock %}

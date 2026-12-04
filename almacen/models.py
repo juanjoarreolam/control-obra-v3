@@ -1,0 +1,708 @@
+"""Modelos del almacén de cada obra.
+
+- `Movimiento`: el libro de movimientos. Se escribe y se lee con `almacen.libro`.
+- `Ajuste` (ajuste de inventario), `Conteo` y `RenglonDeConteo` (conteo físico): se solicitan,
+  capturan y resuelven con `almacen.ajustes` y `almacen.conteos`.
+- `NombreDeUnidad` (el catálogo de unidades), `UnidadDeCompra` y su historial
+  `CambioDeUnidadDeCompra`: en qué se requisita, cotiza, pide, recibe y cuenta un insumo, con su
+  factor a la unidad de Opus; la comparten las obras cuyo insumo tiene su clave y su unidad de
+  Opus (ADR 0019). Viven aquí, abajo de `compras`, porque el almacén también cuenta en ellas; se
+  dan de alta y cambian con `almacen.unidades`. Venían de `compras` (mismas filas; ver la
+  migración 0003) y eran de un insumo hasta la 0013. `UnidadPorOmision`: la última con que se
+  capturó cada insumo en cada tipo de documento (`TipoDeDocumento`).
+- `Traspaso` y `RenglonDeTraspaso`: envío de material a otra obra; se escriben con
+  `almacen.traspasos`.
+- `Salida` y `DevolucionAlAlmacen`: material que sale a una partida de control y lo que regresa
+  del frente; se escriben con `almacen.salidas`.
+"""
+
+from decimal import Decimal
+
+from django.conf import settings
+from django.contrib.contenttypes.fields import GenericForeignKey
+from django.contrib.contenttypes.models import ContentType
+from django.core.validators import MinValueValidator
+from django.db import models
+
+from cuentas.fechas import fecha
+from obras.models import Obra
+from presupuesto.models import Insumo, Lote, PartidaDeControl
+
+
+class Sentido(models.TextChoices):
+    ENTRADA = "entrada", "Entrada"
+    SALIDA = "salida", "Salida"
+
+
+class Movimiento(models.Model):
+    """Una entrada o salida de un insumo en el almacén de su obra, en unidad de Opus y valuada
+    por unidad de Opus sin IVA. `origen` es el registro que la causó (una recepción, una salida,
+    un traspaso…): el almacén no sabe de qué app viene. `partida` y `lote` son su imputación,
+    fijada el día del registro (vacía: de la obra). No se edita ni se borra."""
+
+    insumo = models.ForeignKey(Insumo, on_delete=models.PROTECT, related_name="+")
+    sentido = models.CharField(max_length=10, choices=Sentido.choices)
+    cantidad = models.DecimalField(
+        max_digits=24, decimal_places=10, help_text="En unidad de Opus; siempre positiva."
+    )
+    costo_unitario = models.DecimalField(
+        max_digits=28, decimal_places=10, help_text="Por unidad de Opus, sin IVA."
+    )
+    partida = models.ForeignKey(
+        PartidaDeControl,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="Imputación: la salida se carga a la partida de control y a su lote; una "
+        "entrada con partida (devolución al almacén) le resta. Vacía: a la obra, sin partida.",
+    )
+    lote = models.ForeignKey(
+        Lote,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="Imputación: el lote al que se carga con la partida, el de su origen al "
+        "registrarlo (no cambia si una versión mueve la partida a otro lote). Vacío sin "
+        "partida o en urbanización.",
+    )
+    origen_tipo = models.ForeignKey(ContentType, on_delete=models.PROTECT, related_name="+")
+    origen_id = models.PositiveBigIntegerField()
+    origen = GenericForeignKey("origen_tipo", "origen_id")
+    registrado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    registrado_en = models.DateTimeField(auto_now_add=True)
+    # Cómo queda el insumo tras el movimiento (los escribe `almacen.libro`, en orden de pk con el
+    # insumo bloqueado): la salida y el costo promedio parten del último y no recorren la historia.
+    saldo = models.DecimalField(
+        max_digits=24, decimal_places=10, help_text="Existencia tras el movimiento."
+    )
+    valor = models.DecimalField(
+        max_digits=40, decimal_places=20, help_text="Valor de la existencia tras el movimiento."
+    )
+    promedio = models.DecimalField(
+        max_digits=28, decimal_places=10, help_text="Costo promedio tras el movimiento."
+    )
+
+    class Meta:
+        ordering = ["registrado_en", "pk"]
+        verbose_name = "movimiento de almacén"
+        verbose_name_plural = "movimientos de almacén"
+        indexes = [
+            models.Index(fields=["origen_tipo", "origen_id"]),
+            models.Index(fields=["insumo", "id"], name="movimiento_por_insumo"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(cantidad__gt=0), name="movimiento_con_cantidad_positiva"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(costo_unitario__gte=0), name="movimiento_sin_costo_negativo"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.get_sentido_display()} de {self.cantidad.normalize():f} {self.insumo.unidad}"
+
+
+class NombreDeUnidad(models.Model):
+    """Un nombre del catálogo de unidades (PZA, SACO, TON…), único para toda la app sin importar
+    mayúsculas, acentos, espacios ni puntos (`normalizado`, de `almacen.unidades.normalizado`).
+    El catálogo que se busca y se muestra suma las unidades de Opus de los insumos, que no se
+    copian aquí hasta que se usan como unidad de compra (y entonces llegan ya revisadas). Solo
+    nombra: no guarda equivalencias. Uno agregado a mano en su página guarda quién, cuándo y
+    desde qué obra; el que llega con su unidad de compra no (lo dice la unidad)."""
+
+    nombre = models.CharField(max_length=40)
+    normalizado = models.CharField(max_length=40, unique=True)
+    revisado = models.BooleanField(default=False, help_text="Ya lo revisó el administrador.")
+    agregado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="Quien lo agregó a mano.",
+    )
+    agregado_desde = models.ForeignKey(
+        Obra,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="La obra desde la que se agregó a mano.",
+    )
+    agregado_en = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["normalizado"]
+        verbose_name = "nombre del catálogo de unidades"
+        verbose_name_plural = "catálogo de unidades"
+
+    def __str__(self) -> str:
+        return self.nombre
+
+
+class UnidadDeCompra(models.Model):
+    """«1 SACO = 0.05 TON»: un nombre del catálogo con su factor a la unidad de Opus de una clave
+    de insumo. Aplica a todo insumo, de cualquier obra, con esa clave y esa unidad de Opus
+    normalizada (`almacen.unidades.aplica`; ADR 0019)."""
+
+    del_catalogo = models.ForeignKey(
+        NombreDeUnidad, on_delete=models.PROTECT, related_name="unidades_de_compra"
+    )
+    clave = models.CharField("clave del insumo", max_length=100)
+    unidad_de_opus = models.CharField(
+        max_length=40, help_text="Como la escribe el insumo con que se dio de alta."
+    )
+    unidad_de_opus_normalizada = models.CharField(max_length=40)
+    factor = models.DecimalField(
+        max_digits=24,
+        decimal_places=10,
+        validators=[MinValueValidator(Decimal("0.0000000001"))],
+        help_text="Cuántas unidades de Opus son una de esta unidad.",
+    )
+    obra = models.ForeignKey(
+        Obra, on_delete=models.PROTECT, related_name="+", help_text="Desde la que se dio de alta."
+    )
+    dada_de_alta_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    revisada = models.BooleanField(default=False, help_text="Ya la revisó el administrador.")
+
+    class Meta:
+        ordering = ["clave", "unidad_de_opus_normalizada", "del_catalogo__normalizado"]
+        verbose_name = "unidad de compra"
+        verbose_name_plural = "unidades de compra"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["clave", "unidad_de_opus_normalizada", "del_catalogo"],
+                name="unidad_de_compra_unica_por_clave",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"1 {self.nombre} = {self.factor.normalize():f} {self.unidad_de_opus}"
+
+    @property
+    def nombre(self) -> str:
+        return self.del_catalogo.nombre
+
+
+class CambioDeUnidadDeCompra(models.Model):
+    """Historial de una unidad de compra: quién la dio de alta, propuso corregir su factor,
+    autorizó o rechazó la corrección o la corrigió directo, y desde qué obra."""
+
+    unidad = models.ForeignKey(UnidadDeCompra, on_delete=models.CASCADE, related_name="cambios")
+    factor = models.DecimalField(max_digits=24, decimal_places=10)
+    descripcion = models.CharField(max_length=300)
+    quien = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    obra = models.ForeignKey(
+        Obra, on_delete=models.PROTECT, related_name="+", help_text="Desde la que se hizo."
+    )
+    cuando = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-cuando", "-pk"]
+        verbose_name = "cambio de unidad de compra"
+        verbose_name_plural = "cambios de unidades de compra"
+
+    def __str__(self) -> str:
+        return self.descripcion
+
+
+class EstadoDeCorreccion(models.TextChoices):
+    PENDIENTE = "pendiente", "Pendiente"
+    AUTORIZADA = "autorizada", "Autorizada"
+    RECHAZADA = "rechazada", "Rechazada"
+    REEMPLAZADA = "reemplazada", "Reemplazada"
+
+
+class CorreccionDeFactor(models.Model):
+    """Una propuesta de otro factor para una unidad de compra, con su motivo, que el
+    administrador autoriza o rechaza (`almacen.unidades.proponer`). Mientras está pendiente vale
+    el factor actual. A lo más hay una pendiente por unidad: la nueva reemplaza a la anterior."""
+
+    unidad = models.ForeignKey(
+        UnidadDeCompra, on_delete=models.CASCADE, related_name="correcciones"
+    )
+    factor = models.DecimalField(
+        "factor propuesto",
+        max_digits=24,
+        decimal_places=10,
+        validators=[MinValueValidator(Decimal("0.0000000001"))],
+    )
+    motivo = models.TextField()
+    propuesta_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    obra = models.ForeignKey(
+        Obra, on_delete=models.PROTECT, related_name="+", help_text="Desde la que se propuso."
+    )
+    propuesta_en = models.DateTimeField(auto_now_add=True)
+    estado = models.CharField(
+        max_length=12, choices=EstadoDeCorreccion.choices, default=EstadoDeCorreccion.PENDIENTE
+    )
+    resuelta_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="Quien la autorizó o la rechazó, o quien propuso la que la reemplazó.",
+    )
+    resuelta_en = models.DateTimeField(null=True, blank=True)
+    motivo_de_rechazo = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-propuesta_en", "-pk"]
+        verbose_name = "corrección de factor"
+        verbose_name_plural = "correcciones de factor"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["unidad"],
+                condition=models.Q(estado="pendiente"),
+                name="una_correccion_pendiente_por_unidad",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"Corrección de 1 {self.unidad.nombre} a {self.factor.normalize():f}"
+
+
+class TipoDeDocumento(models.TextChoices):
+    """Las capturas que anotan su unidad por omisión. El inventario inicial cuenta como conteo."""
+
+    REQUISICION = "requisicion", "requisición"
+    COMPRA_PREVIA = "compra_previa", "compra previa"
+    RECEPCION = "recepcion", "recepción"
+    DEVOLUCION_A_PROVEEDOR = "devolucion_a_proveedor", "devolución a proveedor"
+    SALIDA = "salida", "salida"
+    DEVOLUCION_AL_ALMACEN = "devolucion_al_almacen", "devolución al almacén"
+    ENVIO_DE_TRASPASO = "envio_de_traspaso", "envío de traspaso"
+    RECEPCION_DE_TRASPASO = "recepcion_de_traspaso", "recepción de traspaso"
+    AJUSTE = "ajuste", "ajuste"
+    CONTEO = "conteo", "conteo"
+
+
+class UnidadPorOmision(models.Model):
+    """La última unidad con que se capturó un insumo de una obra en un tipo de documento (vacía:
+    la de Opus): la siguiente captura de ese tipo arranca en ella. Se anota y se lee con
+    `almacen.unidades` (`anotar`, `por_omision`)."""
+
+    insumo = models.ForeignKey(Insumo, on_delete=models.CASCADE, related_name="+")
+    tipo = models.CharField(max_length=30, choices=TipoDeDocumento.choices)
+    unidad = models.ForeignKey(
+        UnidadDeCompra,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="Vacía: la de Opus.",
+    )
+    anotada_en = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "unidad por omisión"
+        verbose_name_plural = "unidades por omisión"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["insumo", "tipo"], name="una_unidad_por_omision_por_insumo_y_tipo"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.insumo} · {self.get_tipo_display()}"
+
+
+class Traspaso(models.Model):
+    """Envío de material del almacén de una obra (`origen`) al de otra (`destino`). Sin
+    `recibido_en` está en tránsito: ya salió del origen y aún no entra al destino. Se escribe
+    con `almacen.traspasos`."""
+
+    origen = models.ForeignKey(Obra, on_delete=models.PROTECT, related_name="+")
+    destino = models.ForeignKey(Obra, on_delete=models.PROTECT, related_name="+")
+    nota = models.TextField(blank=True)
+    enviado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    enviado_en = models.DateTimeField(auto_now_add=True)
+    nota_de_recepcion = models.TextField(blank=True)
+    recibido_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    recibido_en = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-enviado_en", "-pk"]
+        verbose_name = "traspaso"
+        verbose_name_plural = "traspasos"
+        constraints = [
+            models.CheckConstraint(
+                condition=~models.Q(origen=models.F("destino")), name="traspaso_entre_dos_obras"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"Traspaso {self.pk}"
+
+    @property
+    def en_transito(self) -> bool:
+        return self.recibido_en is None
+
+
+class RenglonDeTraspaso(models.Model):
+    """Un insumo del traspaso. Se envía y se recibe en la misma unidad (`unidad` y `factor`
+    capturados al enviar; vacía = unidad de Opus). `insumo` es el del origen e
+    `insumo_destino`, el de la misma clave en el destino (si no existía, el envío lo da de
+    alta). `salida` y `entrada` son sus movimientos en el libro."""
+
+    traspaso = models.ForeignKey(Traspaso, on_delete=models.CASCADE, related_name="renglones")
+    insumo = models.ForeignKey(Insumo, on_delete=models.PROTECT, related_name="+")
+    insumo_destino = models.ForeignKey(Insumo, on_delete=models.PROTECT, related_name="+")
+    unidad = models.CharField(
+        "unidad de compra", max_length=40, blank=True, help_text="Vacía: unidad de Opus."
+    )
+    factor = models.DecimalField(max_digits=24, decimal_places=10, default=Decimal(1))
+    enviada = models.DecimalField(
+        max_digits=24, decimal_places=10, help_text="En la unidad del renglón."
+    )
+    recibida = models.DecimalField(
+        max_digits=24,
+        decimal_places=10,
+        null=True,
+        blank=True,
+        help_text="En la unidad del renglón; vacía mientras está en tránsito.",
+    )
+    salida = models.OneToOneField(Movimiento, on_delete=models.PROTECT, related_name="+")
+    entrada = models.OneToOneField(
+        Movimiento, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+
+    class Meta:
+        ordering = ["traspaso", "pk"]
+        verbose_name = "renglón de traspaso"
+        verbose_name_plural = "renglones de traspaso"
+        constraints = [
+            models.UniqueConstraint(fields=["traspaso", "insumo"], name="insumo_unico_por_traspaso")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.insumo} en el {self.traspaso}"
+
+    @property
+    def su_unidad(self):
+        """La unidad del renglón (`almacen.unidades.Unidad`): vacía es la de Opus."""
+        from almacen.unidades import Unidad
+
+        return Unidad(self.unidad, self.factor)
+
+    @property
+    def nombre_de_unidad(self) -> str:
+        return self.su_unidad.nombre_en(self.insumo)
+
+    @property
+    def faltante(self) -> Decimal | None:
+        """Lo enviado que no llegó, en la unidad del renglón; None mientras está en tránsito."""
+        return None if self.recibida is None else self.enviada - self.recibida
+
+
+class MotivoDeAjuste(models.TextChoices):
+    MERMA = "merma", "Merma"
+    ROBO = "robo", "Robo"
+    ERROR_DE_CAPTURA = "error_de_captura", "Error de captura"
+    CONTEO_FISICO = "conteo_fisico", "Conteo físico"
+
+
+class EstadoDeAjuste(models.TextChoices):
+    POR_AUTORIZAR = "por_autorizar", "Por autorizar"
+    AUTORIZADO = "autorizado", "Autorizado"
+    RECHAZADO = "rechazado", "Rechazado"
+    APLICADO = "aplicado", "Aplicado sin autorización"  # al cerrar un conteo (inventario inicial)
+
+
+class EstadoDeConteo(models.TextChoices):
+    CAPTURANDO = "capturando", "Capturando"
+    POR_AUTORIZAR = "por_autorizar", "Por autorizar"
+    AUTORIZADO = "autorizado", "Autorizado"
+    RECHAZADO = "rechazado", "Rechazado"
+    CERRADO = "cerrado", "Cerrado sin autorización"  # sin diferencias, o inventario inicial
+
+
+CONTEOS_ABIERTOS = (EstadoDeConteo.CAPTURANDO, EstadoDeConteo.POR_AUTORIZAR)
+
+
+def _cantidad(**opciones):
+    return models.DecimalField(max_digits=24, decimal_places=10, **opciones)
+
+
+class Salida(models.Model):
+    """Material que sale del almacén a la obra, cargado a una partida de control y al lote que
+    tenía al registrarla, y con quién lo recibe: un usuario, un contratista o un nombre. Se
+    registra con `almacen.salidas`; su movimiento en el libro la tiene como origen. No se edita
+    ni se borra."""
+
+    insumo = models.ForeignKey(Insumo, on_delete=models.PROTECT, related_name="+")
+    partida = models.ForeignKey(PartidaDeControl, on_delete=models.PROTECT, related_name="+")
+    lote = models.ForeignKey(
+        Lote,
+        on_delete=models.PROTECT,
+        null=True,
+        editable=False,
+        related_name="+",
+        help_text="El de la partida al registrarla; vacío sin lotes. No cambia si una versión "
+        "nueva mueve la partida a otro lote.",
+    )
+    unidad_de_compra = models.ForeignKey(
+        UnidadDeCompra,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="Vacía: se capturó en la unidad de Opus.",
+    )
+    unidad = models.CharField(max_length=40, help_text="Nombre de la unidad al capturarla.")
+    factor = _cantidad(help_text="Unidades de Opus por unidad, al capturarla.")
+    cantidad = _cantidad(help_text="En `unidad`.")
+    cantidad_en_opus = _cantidad()
+    recibe_usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    recibe_contratista = models.ForeignKey(
+        "cuentas.Contratista", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    recibe_nombre = models.CharField(max_length=120, blank=True)
+    fuera_de_explosion = models.BooleanField(
+        default=False,
+        help_text="El insumo no está en la explosión de la partida o lo cargado ya la rebasa.",
+    )
+    nota = models.TextField(blank=True)
+    registrada_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    registrada_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-registrada_en", "-pk"]
+        verbose_name = "salida"
+        verbose_name_plural = "salidas"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(cantidad__gt=0), name="salida_con_cantidad_positiva"
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(recibe_usuario__isnull=False, recibe_contratista__isnull=True)
+                    & models.Q(recibe_nombre="")
+                )
+                | (
+                    models.Q(recibe_usuario__isnull=True, recibe_contratista__isnull=False)
+                    & models.Q(recibe_nombre="")
+                )
+                | (
+                    models.Q(recibe_usuario__isnull=True, recibe_contratista__isnull=True)
+                    & ~models.Q(recibe_nombre="")
+                ),
+                name="salida_con_quien_recibe",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"salida de {self.cantidad.normalize():f} {self.unidad} de {self.insumo.descripcion}"
+
+    @property
+    def cargado_a(self) -> str:
+        """La partida y el lote de la salida (el suyo, no el de hoy de la partida)."""
+        return self.partida.en(self.lote)
+
+    @property
+    def recibe(self):
+        """El usuario, el contratista o el nombre de quien recibió."""
+        return self.recibe_usuario or self.recibe_contratista or self.recibe_nombre
+
+
+class DevolucionAlAlmacen(models.Model):
+    """Lo que regresa del frente de una salida, en la unidad de la salida: vuelve a la
+    existencia y resta de la partida de control (y el lote) de la salida, a su mismo costo."""
+
+    salida = models.ForeignKey(Salida, on_delete=models.PROTECT, related_name="devoluciones")
+    cantidad = _cantidad(help_text="En la unidad de la salida.")
+    cantidad_en_opus = _cantidad()
+    nota = models.TextField(blank=True)
+    registrada_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    registrada_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["registrada_en", "pk"]
+        verbose_name = "devolución al almacén"
+        verbose_name_plural = "devoluciones al almacén"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(cantidad__gt=0), name="devolucion_al_almacen_positiva"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"devolución de {self.cantidad.normalize():f} {self.salida.unidad}"
+
+
+class Conteo(models.Model):
+    """Conteo físico del almacén de una obra, de algunos o de todos los insumos. Al enviarlo,
+    cada diferencia contra la existencia se vuelve un ajuste de inventario (`ajustes`) y el
+    conteo se autoriza completo. Hay a lo más uno abierto por obra. Se maneja con
+    `almacen.conteos`. El `inicial` (inventario inicial, uno por obra) no se autoriza: se
+    cierra con `conteos.terminar`."""
+
+    obra = models.ForeignKey(Obra, on_delete=models.PROTECT, related_name="+")
+    inicial = models.BooleanField(
+        default=False, help_text="Inventario inicial: fija las existencias sin autorización."
+    )
+    estado = models.CharField(
+        max_length=20, choices=EstadoDeConteo.choices, default=EstadoDeConteo.CAPTURANDO
+    )
+    creado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    creado_en = models.DateTimeField(auto_now_add=True)
+    enviado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="Quien lo envió a autorizar (o lo cerró): el autor para autorizarlo.",
+    )
+    enviado_en = models.DateTimeField(null=True, blank=True)
+    resuelto_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    resuelto_en = models.DateTimeField(
+        null=True, blank=True, help_text="Cuándo se autorizó, rechazó o cerró."
+    )
+    motivo_de_rechazo = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-creado_en", "-pk"]
+        verbose_name = "conteo físico"
+        verbose_name_plural = "conteos físicos"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["obra"],
+                condition=models.Q(estado__in=CONTEOS_ABIERTOS),
+                name="un_conteo_abierto_por_obra",
+            ),
+            models.UniqueConstraint(
+                fields=["obra"],
+                condition=models.Q(inicial=True),
+                name="un_inventario_inicial_por_obra",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        nombre = "inventario inicial" if self.inicial else "conteo físico"
+        return f"{nombre} del {fecha(self.creado_en)}"
+
+
+class RenglonDeConteo(models.Model):
+    """Lo contado de un insumo. `registrado` es la existencia (unidad de Opus) en el momento de
+    capturar lo contado: la diferencia es contra ella, así que lo que se mueva después (una
+    salida mientras se autoriza) no se pierde."""
+
+    conteo = models.ForeignKey(Conteo, on_delete=models.CASCADE, related_name="renglones")
+    insumo = models.ForeignKey(Insumo, on_delete=models.PROTECT, related_name="+")
+    unidad_de_compra = models.ForeignKey(
+        UnidadDeCompra, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    unidad = models.CharField(max_length=40, blank=True, help_text="Nombre al capturar.")
+    factor = _cantidad(default=1)
+    contado = _cantidad(null=True, blank=True, help_text="En `unidad`; vacío: falta contarlo.")
+    contado_en_opus = _cantidad(null=True, blank=True)
+    registrado = _cantidad(null=True, blank=True, help_text="Existencia al capturar lo contado.")
+    contado_en = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["insumo__descripcion", "insumo__clave"]
+        verbose_name = "renglón de conteo físico"
+        verbose_name_plural = "renglones de conteo físico"
+        constraints = [
+            models.UniqueConstraint(fields=["conteo", "insumo"], name="insumo_una_vez_por_conteo")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.insumo.descripcion} en el {self.conteo}"
+
+    @property
+    def su_unidad(self):
+        """La unidad en que se contó (`almacen.unidades.Unidad`): vacía es la de Opus."""
+        from almacen.unidades import Unidad
+
+        return Unidad(self.unidad, self.factor)
+
+    @property
+    def diferencia(self) -> Decimal | None:
+        """Contado menos registrado, en unidad de Opus; None si falta contarlo."""
+        if self.contado_en_opus is None:
+            return None
+        return self.contado_en_opus - self.registrado
+
+
+class Ajuste(models.Model):
+    """Ajuste de inventario: corrige la existencia de un insumo en más o en menos, con motivo.
+    Surte efecto (un movimiento del libro con el ajuste como origen) al autorizarse. Se solicita
+    y resuelve con `almacen.ajustes`."""
+
+    insumo = models.ForeignKey(Insumo, on_delete=models.PROTECT, related_name="+")
+    en_mas = models.BooleanField(help_text="En más (sobra) o en menos (falta).")
+    unidad_de_compra = models.ForeignKey(
+        UnidadDeCompra, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    unidad = models.CharField(max_length=40, help_text="Nombre de la unidad al capturar.")
+    factor = _cantidad(default=1, help_text="Unidades de Opus por una de `unidad`.")
+    cantidad = _cantidad(help_text="En `unidad`; siempre positiva.")
+    # Lo que va al libro: si se solicitó, `unidades.Cantidad(cantidad, unidad).en_opus` en más y,
+    # en menos, lo que el libro sacaría al solicitarlo (`trabajo.lo_que_sale`); si viene de un
+    # conteo, la diferencia exacta (`cantidad` es ella en la unidad, redondeada).
+    cantidad_en_opus = _cantidad()
+    motivo = models.CharField(max_length=20, choices=MotivoDeAjuste.choices)
+    detalle = models.TextField(blank=True)
+    estado = models.CharField(
+        max_length=20, choices=EstadoDeAjuste.choices, default=EstadoDeAjuste.POR_AUTORIZAR
+    )
+    solicitado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    solicitado_en = models.DateTimeField(auto_now_add=True)
+    resuelto_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    resuelto_en = models.DateTimeField(null=True, blank=True)
+    motivo_de_rechazo = models.TextField(blank=True)
+    conteo = models.ForeignKey(
+        Conteo,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="ajustes",
+        help_text="El conteo físico que lo generó: se autoriza o rechaza con él.",
+    )
+
+    class Meta:
+        ordering = ["-solicitado_en", "-pk"]
+        verbose_name = "ajuste de inventario"
+        verbose_name_plural = "ajustes de inventario"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(cantidad__gt=0), name="ajuste_con_cantidad_positiva"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        sentido = "en más" if self.en_mas else "en menos"
+        return (
+            f"ajuste {sentido} de {self.cantidad.normalize():f} {self.unidad} "
+            f"de {self.insumo.descripcion}"
+        )

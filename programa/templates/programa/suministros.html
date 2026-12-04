@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% load cantidades %}
+
+{% block titulo %}Suministros · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'programa:obra' obra.pk %}">Programa semanal</a></li>
+        <li><span aria-current="page">Programa de suministros</span></li>
+      </ol>
+    </nav>
+    {% comment %}A quien genera la propuesta: «Ver la requisición propuesta», si la hay, y generarla si la semana pide algo (`ofrece_generar`; con el saldo inicial abierto no se genera, ni de nuevo: `programa.propuestas`). Sin ninguno de los dos, no queda la caja vacía.{% endcomment %}
+    {% if propuesta or ofrece_generar %}
+      <div class="cabecera__acciones" data-cabecera-acciones>
+        {% if propuesta %}<a class="boton" href="{% url 'compras:requisicion' propuesta.pk %}" data-ver-propuesta>Ver la requisición propuesta</a>{% endif %}
+        {% if ofrece_generar %}
+          <form method="post" action="{% url 'programa:generar_propuesta' obra.pk %}" data-generar-propuesta>
+            {% csrf_token %}
+            <input type="hidden" name="semana" value="{{ semana.inicio|date:"Y-m-d" }}">
+            <button type="submit" class="boton{% if propuesta %} boton--secundario{% endif %}">{% if propuesta %}Generarla de nuevo{% else %}Generar requisición propuesta{% endif %}</button>
+          </form>
+        {% endif %}
+      </div>
+    {% endif %}
+  </header>
+
+  <div class="titulo">
+    <h1>Programa de suministros</h1>
+    <p class="titulo__meta"><span>{{ obra.nombre }}</span><span data-semana-del-programa>semana del {{ semana.inicio|date:"d/m/Y" }} al {{ semana.fin|date:"d/m/Y" }}</span><span>lo que pide el programa por el avance que espera, en unidad de Opus</span></p>
+  </div>
+
+  {% include "programa/_saldo_abierto.html" %}
+
+  <form method="get" class="programa__filtros" data-recargar-al-elegir>
+    <div class="programa__filtro programa__filtro--semana">
+      <label for="semana">Semana</label>
+      <select name="semana" id="semana">
+        {% for s in semanas %}<option value="{{ s.inicio|date:"Y-m-d" }}"{% if s == semana %} selected{% endif %}>{{ s.inicio|date:"d/m/Y" }}{% if forloop.first %} (en curso){% endif %}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="programa__filtro programa__filtro--busca">
+      <input type="search" name="q" value="{{ buscado }}" placeholder="Insumo: descripción o clave" aria-label="Filtrar por insumo">
+    </div>
+    <button type="submit" class="boton boton--secundario">Ver</button>
+  </form>
+
+  {% if filas %}
+    <section class="seccion" aria-labelledby="insumos">
+      <div class="seccion__cab">
+        <h2 id="insumos">Insumos <span class="seccion__cuenta">{{ filas|length }}</span></h2>
+      </div>
+      <div class="tabla tabla--suministros">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Insumo</th>
+              <th scope="col" class="numero">Necesidad de la semana</th>
+              <th scope="col" class="numero">Existencia</th>
+              <th scope="col" class="numero">Pedido sin recibir</th>
+              <th scope="col" class="numero">Saldo por requisitar</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for fila, partidas in renglones %}
+              <tr data-insumo="{{ fila.insumo.pk }}">
+                <td class="suministros__insumo"><div class="suministros__que">
+                  <strong>{{ fila.insumo.descripcion }}</strong>
+                  <span class="tenue">{{ fila.insumo.clave }}</span>
+                  <ul class="suministros__partidas" aria-label="Lo piden">
+                    {% for pide in partidas %}
+                      <li data-partida="{{ pide.partida.pk }}">
+                        <p class="suministros__partida" data-encabezado-de-partida><span class="suministros__nombre">{{ pide.partida.nombre }} <span class="tenue">{{ pide.partida.etiqueta_o_rotulo }}</span></span><span class="cantidad">{{ pide.cantidad|cifra }} {{ fila.insumo.unidad }}{% if pide.lotes %} <span class="tenue">en {{ pide.lotes }} lote{{ pide.lotes|pluralize }}</span>{% endif %}</span></p>
+                        {% if pide.lotes %}
+                          <ul class="programa__cargos">
+                            {% for cargo in pide.cargos %}
+                              <li data-lote="{{ cargo.lote.pk }}"><span>{{ cargo.lote.nombre }}</span><span class="cantidad" data-cantidad-del-lote>{{ cargo.cantidad|cifra }} {{ fila.insumo.unidad }}</span></li>
+                            {% endfor %}
+                          </ul>
+                        {% endif %}
+                      </li>
+                    {% endfor %}
+                  </ul>
+                </div></td>
+                <td class="numero suministros__necesidad"><p class="cantidad" data-necesidad>{{ fila.cantidad|cifra }} {{ fila.insumo.unidad }}</p></td>
+                <td class="numero suministros__dato"><dl><dt>Existencia</dt><dd>{{ fila.existencia|cifra }} {{ fila.insumo.unidad }}</dd></dl></td>
+                <td class="numero suministros__dato"><dl><dt>Pedido sin recibir</dt><dd>{{ fila.sin_recibir|cifra }} {{ fila.insumo.unidad }}</dd></dl></td>
+                <td class="numero suministros__dato suministros__saldo" data-saldo-por-requisitar><dl><dt>Saldo por requisitar</dt><dd>{{ fila.por_requisitar|cifra }} {{ fila.insumo.unidad }}</dd></dl></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% elif buscado and insumos %}
+    <p class="vacio">Ningún insumo de esta semana coincide con «{{ buscado }}».</p>
+  {% else %}
+    <p class="vacio" data-sin-suministros>La semana del {{ semana.inicio|date:"d/m/Y" }} no pide insumos: no tiene actividades programadas que avancen. <a href="{% url 'programa:obra' obra.pk %}">Programa un lote</a>.</p>
+  {% endif %}
+{% endblock %}

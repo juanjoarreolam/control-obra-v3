@@ -1,0 +1,397 @@
+---
+name: Control de Obra
+description: La tabla es la pantalla. Renglones compactos con folio, estado y monto alineados, en un panel blanco sobre el cromo gris, con la paleta CIMA.
+colors:
+  azul-cima: "#2B5B99"
+  azul-hondo: "#153F74"
+  azul-foco: "#5688CA"
+  azul-linea: "#C4DDFE"
+  azul-velo: "#F2F7FE"
+  azul-punto: "#3B6DAE"
+  rojo-cima: "#C00000"
+  rojo-texto: "#A30301"
+  rojo-velo: "#FFF4F2"
+  verde-cima: "#79B34F"
+  verde-punto: "#5C9A27"
+  verde-estado: "#447D02"
+  verde-texto: "#356300"
+  verde-velo: "#EBFEE0"
+  ambar-punto: "#B87506"
+  ambar-estado: "#955E02"
+  ambar-texto: "#774A01"
+  ambar-linea: "#FED29F"
+  ambar-velo: "#FEF5EB"
+  cromo: "#F7F7F7"
+  cromo-hover: "#ECEEF0"
+  hoja: "#FFFFFF"
+  hoja-alterna: "#F7FAFE"
+  hoja-hover: "#EEF4FC"
+  regla: "#E1E7EE"
+  regla-fuerte: "#CFD5DC"
+  regla-control: "#767B82"
+  punto-neutro: "#767B82"
+  tinta: "#171B20"
+  tinta-tenue: "#595E64"
+  noche-cromo: "#0A0E12"
+  noche-hoja: "#171B20"
+  noche-hoja-alterna: "#1D2127"
+  noche-regla: "#2A2E34"
+  noche-tinta: "#F7FAFE"
+  noche-tenue: "#A0A5AC"
+  noche-azul: "#75A4E2"
+  noche-ambar-punto: "#DD8E04"
+typography:
+  titulo:
+    fontFamily: "Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
+    fontSize: "1.25rem"
+    fontWeight: 650
+    lineHeight: 1.2
+    letterSpacing: "-0.015em"
+    fontFeature: "\"cv05\", \"cv08\""
+  titulo-celular:
+    fontFamily: "Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
+    fontSize: "1.375rem"
+    fontWeight: 650
+    lineHeight: 1.2
+    letterSpacing: "-0.015em"
+  cifra:
+    fontFamily: "Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
+    fontSize: "1.25rem"
+    fontWeight: 650
+    lineHeight: 1.1
+    letterSpacing: "-0.015em"
+    fontFeature: "\"tnum\""
+  total:
+    fontFamily: "Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
+    fontSize: "1.0625rem"
+    fontWeight: 650
+    lineHeight: 1.45
+    fontFeature: "\"tnum\""
+  seccion:
+    fontFamily: "Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
+    fontSize: "0.875rem"
+    fontWeight: 650
+    lineHeight: 1.3
+    letterSpacing: "-0.005em"
+  cuerpo:
+    fontFamily: "Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
+    fontSize: "0.875rem"
+    fontWeight: 400
+    lineHeight: 1.45
+    fontFeature: "\"cv05\", \"cv08\""
+  cuerpo-celular:
+    fontFamily: "Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
+    fontSize: "0.9375rem"
+    fontWeight: 400
+    lineHeight: 1.45
+  campo-celular:
+    fontFamily: "Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
+    fontSize: "1rem"
+    fontWeight: 400
+    lineHeight: 1.45
+  chico:
+    fontFamily: "Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
+    fontSize: "0.75rem"
+    fontWeight: 550
+    lineHeight: 1.45
+  chico-celular:
+    fontFamily: "Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
+    fontSize: "0.8125rem"
+    fontWeight: 550
+    lineHeight: 1.45
+rounded:
+  control: "6px"
+  panel: "10px"
+  hoja-menu: "14px"
+  pastilla: "999px"
+spacing:
+  xs: "0.375rem"
+  sm: "0.5rem"
+  md: "0.75rem"
+  base: "1rem"
+  lg: "1.5rem"
+  xl: "2rem"
+  tactil-celular: "2.75rem"
+  tactil-escritorio: "2.25rem"
+components:
+  boton:
+    backgroundColor: "{colors.azul-cima}"
+    textColor: "{colors.hoja}"
+    typography: "{typography.cuerpo}"
+    rounded: "{rounded.control}"
+    padding: "0.375rem 0.875rem"
+    height: "{spacing.tactil-escritorio}"
+  boton-hover:
+    backgroundColor: "{colors.azul-hondo}"
+    textColor: "{colors.hoja}"
+  boton-secundario:
+    backgroundColor: "{colors.hoja}"
+    textColor: "{colors.tinta}"
+    rounded: "{rounded.control}"
+    padding: "0.375rem 0.875rem"
+    height: "{spacing.tactil-escritorio}"
+  boton-secundario-hover:
+    backgroundColor: "{colors.hoja-alterna}"
+    textColor: "{colors.tinta}"
+  boton-peligro:
+    backgroundColor: "{colors.hoja}"
+    textColor: "{colors.rojo-texto}"
+    rounded: "{rounded.control}"
+    padding: "0.375rem 0.875rem"
+  boton-peligro-hover:
+    backgroundColor: "{colors.rojo-cima}"
+    textColor: "{colors.hoja}"
+  campo:
+    backgroundColor: "{colors.hoja}"
+    textColor: "{colors.tinta}"
+    rounded: "{rounded.control}"
+    padding: "0.375rem 0.625rem"
+    height: "{spacing.tactil-escritorio}"
+  etiqueta:
+    textColor: "{colors.tinta}"
+    typography: "{typography.chico}"
+  etiqueta-titulo:
+    backgroundColor: "{colors.hoja}"
+    textColor: "{colors.tinta}"
+    typography: "{typography.chico}"
+    rounded: "{rounded.pastilla}"
+    padding: "0.0625rem 0.5rem 0.0625rem 0.4375rem"
+  paso:
+    backgroundColor: "{colors.hoja}"
+    textColor: "{colors.tinta}"
+    rounded: "{rounded.control}"
+    padding: "0 0.25rem"
+    height: "{spacing.tactil-celular}"
+  paso-elegido:
+    backgroundColor: "{colors.azul-velo}"
+    textColor: "{colors.azul-cima}"
+  envio:
+    backgroundColor: "{colors.hoja}"
+    rounded: "{rounded.panel}"
+    padding: "0.625rem 0.625rem 0.625rem 1rem"
+  tabla-cabecera:
+    backgroundColor: "{colors.hoja-alterna}"
+    textColor: "{colors.tinta-tenue}"
+    typography: "{typography.chico}"
+    padding: "0.375rem 0.75rem"
+  tabla-celda:
+    backgroundColor: "{colors.hoja}"
+    textColor: "{colors.tinta}"
+    typography: "{typography.cuerpo}"
+    padding: "0.5rem 0.75rem"
+  tabla-renglon-hover:
+    backgroundColor: "{colors.hoja-hover}"
+  panel:
+    backgroundColor: "{colors.hoja}"
+    rounded: "{rounded.panel}"
+    padding: "0 2rem 2.5rem"
+  nav-liga:
+    textColor: "{colors.tinta-tenue}"
+    typography: "{typography.cuerpo}"
+    rounded: "{rounded.control}"
+    padding: "0.25rem 0.625rem"
+  nav-liga-actual:
+    backgroundColor: "{colors.hoja}"
+    textColor: "{colors.tinta}"
+  espera:
+    backgroundColor: "{colors.ambar-velo}"
+    textColor: "{colors.ambar-texto}"
+    rounded: "{rounded.control}"
+    padding: "0.75rem 0.875rem"
+  entrada:
+    backgroundColor: "{colors.hoja}"
+    rounded: "{rounded.panel}"
+    padding: "1.5rem 1.25rem 1.25rem"
+    width: "23rem"
+---
+
+# Design System: Control de Obra
+
+## Overview
+
+**Creative North Star: "La tabla es la pantalla"**
+
+Control de Obra es una herramienta de oficina y de obra para unas diez personas: compras, contabilidad y dirección recorren tablas largas en la PC; residente y almacenista capturan en el celular, a pleno sol. El sistema es denso y profesional en la línea de Linear y Stripe, con la paleta de Inmobiliaria CIMA. Cada registro es un renglón compacto con folio, estado y monto alineados; el detalle de un registro es una hoja con la tabla de renglones al centro y su panel de datos (propiedades y línea de vida) a la derecha.
+
+El armazón separa dos materiales. El cromo gris claro es donde viven el menú lateral, la barra y el fondo; el trabajo ocurre en un panel blanco con borde de 1 px y sombra suave, metido 8 px dentro del cromo en el escritorio. En el celular no hay panel: toda la página es la hoja blanca, con barra arriba y navegación inferior al pulgar. El azul CIMA marca lo que se puede hacer y lo elegido; rojo, verde y ámbar solo dicen estado. La jerarquía viene del peso de Inter, no del tamaño: casi todo vive en tres tamaños (chico, base, título).
+
+El tema es claro y oscuro automático: sigue `prefers-color-scheme`, salvo que la página fije `data-theme`. El oscuro no es un invertido: el cromo baja a casi negro azulado, la hoja a gris tinta, el azul sube a su tono 400 con texto azul profundo encima y las sombras se vuelven contorno.
+
+**Key Characteristics:**
+- Tablas densas con cabecera pegajosa, renglón ligado completo y cifras tabulares alineadas a la derecha.
+- Cromo gris (menú, barra) contra panel blanco (trabajo); en el celular, solo la hoja.
+- Azul CIMA solo para acción, selección, liga y foco; estado como punto y texto.
+- Inter servida desde `static/fonts`, peso variable 100–900, alternativas `cv05` y `cv08`.
+- Esquinas de 6 px en controles y 10 px en el panel; reglas de 1 px como estructura.
+- Claro y oscuro automático por el sistema.
+- Objetivos táctiles de 44 px en el celular y donde el puntero es el dedo; 36 px en el escritorio con ratón.
+
+## Colors
+
+Una paleta institucional sobria: neutros con un toque de azul, un solo acento azul y tres colores de estado tomados del logo CIMA más un ámbar agregado para advertencias. Las escalas completas (50–950) viven en `paleta-cima.css` y se repiten en `:root` de `static/css/app.css`; los componentes leen siempre los tokens semánticos (`--primary`, `--surface`, `--text-muted`…), nunca la escala directa, salvo los puntos de estado.
+
+### Primary
+- **Azul CIMA** (azul-cima): el color exacto de la casa del logo. Botón principal, ligas, borde del campo con foco, icono de la liga actual del menú, barra de avance de un `meter`, sello «CO» de la marca. En oscuro lo sustituye **Azul de noche** (noche-azul) con texto azul 950 encima.
+- **Azul hondo** (azul-hondo): hover del botón principal y de las ligas.
+- **Azul foco** (azul-foco): anillo de foco de 2 px con 2 px de separación; en los campos, halo de 3 px al 30 %.
+- **Velo azul** (azul-velo) y **Línea azul** (azul-linea): fondo y borde de lo elegido (casilla marcada, paso elegido del control segmentado, aviso nuevo, inicial del usuario); la línea azul también subraya las ligas en reposo.
+
+### Secondary
+- **Rojo CIMA** (rojo-cima): peligro. Relleno del botón de peligro al pasar el puntero, borde del campo con error. **Rojo texto** (rojo-texto) para texto de error y para el botón de peligro en reposo; **Velo rojo** (rojo-velo) de fondo en el mensaje de error.
+- **Verde CIMA** (verde-cima): el verde del pasto del logo. Solo relleno (barras e iconos), nunca texto: contra blanco da 2.5:1. **Verde punto** (verde-punto) es el punto de «hecho» y el paso firmado de la línea de vida; **Verde estado** (verde-estado) el icono de éxito; **Verde texto** (verde-texto) lo recibido completo; **Velo verde** (verde-velo) el mensaje de éxito.
+
+### Tertiary
+- **Ámbar** (no está en el logo): lo que espera a alguien o le falta algo. **Ámbar punto** (ambar-punto, el ámbar 500; en oscuro, el 400 de noche-ambar-punto) en el punto de estado, el paso que espera, la firma que falta y la barra a medias de un `meter`; **Ámbar estado** (ambar-estado) en iconos; **Ámbar texto** (ambar-texto) en texto de espera y en lo recibido corto; **Velo ámbar** (ambar-velo) con **Línea ámbar** (ambar-linea) en el aviso «Espera tu acción» y en el renglón de tabla por autorizar (mezclado al 70 % con la hoja).
+
+### Neutral
+- **Cromo** (cromo): el fondo del logo. Riel del menú y fondo detrás del panel en el escritorio; fondo de la hoja de menú en el celular.
+- **Cromo hover** (cromo-hover): una liga del menú bajo el puntero.
+- **Hoja** (hoja): el panel de trabajo, tablas, campos, botón secundario y la liga actual del menú.
+- **Hoja alterna** (hoja-alterna): cabecera y pie de tabla, botón deshabilitado, acción desplegada.
+- **Hoja hover** (hoja-hover): el renglón de tabla bajo el puntero o con foco.
+- **Regla** (regla) y **Regla fuerte** (regla-fuerte): divisores de 1 px, bordes de tabla y de panel; la fuerte para botones secundarios, los pasos, el contorno del estado junto al título y la línea de vida.
+- **Regla de control** (regla-control): el borde de un campo, 4.3:1 contra blanco para que se vea al sol.
+- **Punto neutro** (punto-neutro, el mismo neutro 500 de la regla de control, en claro y en oscuro): punto de estado «fuera de juego», flechas del menú, separadores «·».
+- **Tinta** (tinta) y **Tinta tenue** (tinta-tenue): texto principal y secundario (6.5:1).
+- **Noche** (noche-cromo, noche-hoja, noche-hoja-alterna, noche-regla, noche-tinta, noche-tenue): los mismos papeles en oscuro.
+
+### Named Rules
+**La regla del azul que se toca.** El azul CIMA aparece solo donde hay algo que hacer o algo elegido: botón principal, liga, foco, selección, la liga actual. Nunca como decoración ni como fondo de sección.
+
+**La regla del estado en punto.** Rojo, verde y ámbar solo dicen estado, y el estado se dice con un punto de 7 px y texto, sin caja, en tablas, listas y paneles por igual. La única excepción es el estado junto al título del registro, que lleva un contorno neutro en pastilla, nunca relleno de color. El único fondo de color es el velo ámbar de lo que espera.
+
+**La regla del tenue legible.** El texto secundario es tinta tenue (neutro 600); el neutro 500 es borde de control, nunca texto.
+
+**La regla del punto que se ve al sol.** Lo que marca sin ser texto (un punto de estado, una flecha, el borde que es todo lo que se ve de un control) mide al menos 3:1 contra su fondo. Por eso en claro el punto ámbar es el 500 y no el 400 (2.6:1 sobre la hoja), y el punto gris, el neutro 500. Los componentes leen `--warning-dot` y `--neutral-dot`, no la escala. El riel de un `meter` queda fuera de la regla: la medida se lee en la cifra que lo acompaña.
+
+## Typography
+
+**Display Font:** Inter (con system-ui, -apple-system, Segoe UI, Roboto, sans-serif)
+**Body Font:** Inter (misma pila)
+
+**Character:** Una sola familia, servida desde `static/fonts/inter-latin-wght-normal.woff2` (peso variable 100–900, licencia en `OFL-Inter.txt`), con las alternativas `cv05` y `cv08` activas en todo el documento. La jerarquía se arma con pesos intermedios (450, 550, 650) y no con tamaños.
+
+### Hierarchy
+- **Título** (650, 1.25rem escritorio / 1.375rem celular, 1.2, −0.015em): el `h1` de cada pantalla; un solo título por pantalla, con equilibrio de líneas.
+- **Cifra** (650, 1.25rem, 1.1, −0.015em, tabular): montos destacados.
+- **Total** (650, 1.0625rem, tabular): la cifra que cierra una cuenta, un paso arriba del cuerpo: el total del panel de propiedades y el de la barra de envío, el paso de cada captura en el historial de avance, las unidades terminadas de un concepto.
+- **Sección** (650, 0.875rem escritorio / 0.9375rem celular, 1.3): el `h2` de cada sección, mismo tamaño que el cuerpo, distinguido solo por peso; lleva su cuenta al lado en chico tenue.
+- **Cuerpo** (400, 0.875rem escritorio / 0.9375rem celular, 1.45): texto y celdas. Los campos suben a 1rem en el celular para que iOS no haga zoom.
+- **Chico** (500–550, 0.75rem escritorio / 0.8125rem celular): cabeceras de tabla, migas, metadatos, etiquetas de estado, etiquetas de propiedades. En minúsculas de oración, sin tracking.
+
+### Named Rules
+**La regla del peso.** Para subir de jerarquía se sube el peso, no el tamaño. Etiqueta 500, dato 550, folio y encabezado 600, título 650.
+
+**La regla de la cifra tabular.** Montos, cantidades, fechas, folios y cuentas llevan `font-variant-numeric: tabular-nums` y, en tablas, van alineados a la derecha.
+
+**La regla del monto negativo.** Un monto negativo lleva el signo menos antes del peso («−$1,250.00»), nunca después («$-1,250.00»), y se escribe con el filtro `pesos`, que también redondea a centavos. Un saldo a favor se dice con palabras y sin signo: «tiene $116.00 a favor».
+
+## Layout
+
+Mobile-first con tres cortes: 40rem (las tablas dejan de ser lista de renglones), 48rem (más aire en el panel, campos en dos columnas) y 64rem (aparece el riel y el panel). Desde 64rem hay además un corte de alto, la ventana baja.
+
+- **Escritorio (≥ 64rem):** rejilla de dos columnas, riel de 240 px pegajoso a todo el alto, en el cromo; el panel blanco ocupa el resto con margen de 8 px arriba, abajo y a la derecha, relleno lateral de 2rem. Arriba del panel, la cabecera pegajosa de 48 px: migas a la izquierda, acciones a la derecha, regla de 1 px abajo. Debajo, el título (con su estado al lado) y sus metadatos separados por «·». Las tablas largas se quedan en 80 % del alto de la ventana y se desplazan dentro, con la cabecera fija, salvo en la ventana baja. El campo que toma el foco dentro de una tabla larga no queda bajo esa cabecera: la tabla, que se desplaza en su propia caja, lleva su propio `scroll-padding-top` (3.5rem).
+- **Hoja de un registro:** rejilla `1fr 17rem` con 1.75rem de separación; el lado derecho (propiedades y línea de vida) es pegajoso a 4rem. En el celular el lado baja al final.
+- **Celular (< 64rem):** barra blanca pegajosa de 52 px con la marca y el nombre de la obra; navegación inferior fija de 60 px más la zona segura, con hasta cinco accesos; el menú completo se abre como hoja desde abajo (`popover`). Las migas muestran solo la penúltima (la página de arriba; en una pantalla de primer nivel de la obra, la obra misma, que así conserva la liga a su portada) y la actual, en un renglón; las acciones de la cabecera se vuelven una fila desplazable de botones de 44 px sin icono, con la principal primero (en el escritorio cierra la fila, a la derecha) y la orilla por la que quedan acciones desvanecida. Por debajo de 40rem los metadatos del título se apilan uno por línea, sin separadores.
+- **Tablas en el celular (< 40rem):** la tabla ligada se vuelve lista de renglones de dos líneas a todo el ancho, sin cajas (título y monto arriba; folio, estado y fecha abajo). En una lista sin folio (mis obras, los lotes de un presupuesto) el estado va bajo el nombre, sin hueco. La tabla apilada pone cada dato con su etiqueta en dos columnas; un dato rotulado que queda solo toma todo el renglón. En una lista para elegir y en una tabla apilada, el nombre que va en una liga de folio se parte en vez de cortarse. En el escritorio, donde la tabla apilada es tabla, el folio y la clave siguen en una línea; solo el detalle de una cotización parte el nombre del insumo, que empujaría el precio fuera de la caja. La tabla de renglones (lo recibido en una recepción, los conceptos de una factura) deja la descripción y su cifra. Las tablas de captura, la de pendientes y el estado de cuenta se vuelven renglones rotulados de orilla a orilla (ver Components). Ninguna tabla se desplaza de lado en el celular; la rejilla del programa se apila por partida ya por debajo de 64rem.
+- **Con el dedo (≥ 64rem y puntero grueso):** una tablet en horizontal mide lo que un escritorio y recibe su acomodo y su texto, pero lo que se toca conserva lo del celular: `--tactil` y `--control` en 44 px y los campos a 16 px. Los componentes leen esos tokens en vez de fijar 36 px; los pasos de la rejilla del programa suben a 40 × 44 px.
+- **Piso de escritorio (1280 × 600):** una ventana de 1280 × 600 px al 100 % es la más chica donde ninguna pantalla de escritorio esconde de lado lo que se lee o se captura, ni obliga a capturar entre dos desplazamientos anidados. Entre 1024 y 1279 px el acomodo de escritorio sigue, sin esa garantía.
+- **Ventana baja (≥ 64rem, < 43.75rem de alto, con ratón):** tres condiciones a la vez: 64rem o más de ancho, menos de 700 px (43.75rem) de alto y un puntero que no es grueso. Ahí una tabla con tope dejaría una rendija de renglones y la barra flotante taparía uno de los pocos que caben, así que cambian dos cosas. Las tablas no llevan tope de alto: miden lo que sus renglones y se recorren con la página, y su cabecera ya no queda fija, se va con la página; siguen desplazándose de lado si no caben. La barra de envío y el botón fijo no se pegan al pie: quedan al final de su formulario, alineados como siempre y sin sombra de flota. La excepción es la rejilla del programa, que se recorre de lado por diseño: conserva su tope de 80 % y su cabecera de semanas fija (su botón de guardar sí deja de flotar). El lado de «Programar en varios lotes» sigue la regla: no lleva tope de alto ni se pega arriba, sus lotes se recorren con la página y no en su caja, y la ayuda, la cuenta y el botón quedan al final del lado, con su marco y sin sombra de flota. El margen de foco no cambia. Fuera de la regla quedan el celular, también acostado (menos de 64rem), la tablet (puntero grueso) y la impresión.
+- **Margen de foco:** lo que toma el foco (un campo, una liga, un ancla) no queda bajo lo que se pega a las orillas: `html` lleva `scroll-padding`. En el celular cubre arriba la barra (52 px más 0.5rem) y abajo la navegación inferior (60 px más 0.5rem y la zona segura); en el escritorio, arriba la cabecera del panel (4rem) y abajo 1rem. Donde la pantalla lleva barra de envío o botón fijo, el margen de abajo los cubre también: 5.5rem sobre la navegación inferior en el celular y 5.5rem en el escritorio. Con la casilla del ajuste de IVA en la barra del pedido nuevo, la barra del celular crece hasta cuatro renglones y el margen es de 11.5rem sobre la navegación inferior. Un ancla pide solo 0.5rem propio (`scroll-margin-top`).
+- **Ritmo:** el margen base es 1rem; separaciones de 0.375, 0.5, 0.625, 0.75, 1, 1.25 y 1.5rem. Entre secciones del panel, 1.25rem en el celular y 1.5rem en el escritorio; dentro de una sección, 0.625rem.
+
+**La regla de la tabla primero.** Toda colección de registros es una tabla densa, no una pila de tarjetas. El renglón completo abre el registro.
+
+## Elevation & Depth
+
+Sistema plano con tonos. La profundidad la dan el contraste cromo/hoja y las reglas de 1 px; las sombras son mínimas y solo hay tres.
+
+### Shadow Vocabulary
+- **Panel** (`box-shadow: 0 1px 2px rgb(23 27 32 / 0.05), 0 2px 8px -2px rgb(23 27 32 / 0.06)`): el panel de trabajo del escritorio y la tarjeta de entrada. En oscuro, un contorno `0 0 0 1px rgb(0 0 0 / 0.2)`.
+- **Flota** (`box-shadow: 0 12px 32px -8px rgb(23 27 32 / 0.22), 0 2px 6px rgb(23 27 32 / 0.08)`): lo que flota sobre la pantalla: la hoja del menú, la ventana emergente, la barra de envío y el botón fijo al pie (salvo en la ventana baja, donde no se pegan y no la llevan), el enlace «Saltar al contenido».
+- **Botón** (`box-shadow: 0 1px 1px rgb(23 27 32 / 0.06)`): botones, campos y la liga actual del menú. El botón principal suma un brillo interior `inset 0 1px 0 rgb(255 255 255 / 0.12)`; al presionarse, `inset 0 1px 2px rgb(0 0 0 / 0.2)`. En oscuro, sin sombra.
+
+### Named Rules
+**La regla de lo que flota.** Solo lleva sombra de flota lo que está encima de otra cosa (menú, emergente, barra de envío, botón fijo). Tablas, propiedades y secciones se separan con reglas, no con sombras.
+
+## Shapes
+
+Esquinas de 6 px en todo control y contenedor del trabajo (botones, campos, tablas, propiedades, avisos); 10 px en el panel y la ventana emergente; 14 px solo arriba en la hoja del menú del celular; pastilla completa en el contorno del estado junto al título, la cuenta y la inicial del usuario. Los controles segmentados pegan sus piezas con la regla de 1 px compartida y solo redondean los extremos. Bordes de 1 px siempre; el punteado se reserva para zonas de carga de fotos y para lo que falta (el paso pendiente del pasador). En el celular las tablas-lista y las de captura pierden borde lateral y esquinas: van de orilla a orilla. Iconos de trazo de 1.75 (2 en botones) con extremos redondeados, en caja de 24.
+
+## Components
+
+### Buttons
+Firmes y planos, del mismo alto que un campo.
+- **Shape:** esquinas suaves (6 px), alto mínimo de 44 px en el celular y con el dedo, y 36 px en el escritorio con ratón, peso 550, icono opcional de 16 px a 7 px del texto.
+- **Primary:** fondo azul CIMA, texto blanco, borde del mismo azul, relleno 0.375rem 0.875rem. Uno por pantalla, para la acción que le toca a quien mira.
+- **Hover / Focus:** hover a azul hondo en 120 ms ease-out; foco con anillo azul de 2 px separado 2 px; presionado con sombra interior.
+- **Secundario:** hoja blanca, texto tinta, borde regla fuerte; hover a hoja alterna. Es el botón por defecto de la cabecera (Pagos, Descargar PDF, Cerrar con faltante).
+- **Peligro:** en reposo igual que el secundario pero con texto rojo; al pasar el puntero se rellena de rojo CIMA con texto blanco.
+- **Deshabilitado:** hoja alterna, texto tenue, sin sombra.
+- **Fijo:** el botón de enviar de una captura se pega al pie, sobre la navegación inferior en el celular y a la derecha (mín. 12rem) en el escritorio, con sombra de flota. En la ventana baja no se pega: queda al final de su formulario, a la derecha, con la sombra de un botón.
+- **Barra de envío:** en una captura larga con total en vivo (pedido nuevo), una barra de hoja blanca con borde regla, esquinas de 10 px y sombra de flota se pega al pie: el total tabular (1.0625rem a 650) con su rótulo tenue a la izquierda y el botón (mín. 10rem) a la derecha. Con el ajuste de IVA (pedido nuevo, quien ve costos), entre ellos va su casilla de 6rem, con su etiqueta al lado, a 550 como las de los campos, y su ayuda detrás, en chico tenue. Por debajo de 64rem la barra se parte: arriba el total, en una línea con su rótulo; en el segundo renglón la etiqueta, la casilla y el botón, que pierde su mínimo; y en el tercero la ayuda (y el error de la casilla). Más angosto que unos 380 px, el botón baja a un renglón propio. Sin total, la caja desaparece y queda solo el botón flotante, a todo el ancho y de 48 px en el celular. En la ventana baja no se pega: queda al final de su formulario, con la caja o el botón alineados igual y sin sombra de flota.
+
+### Chips
+- **Etiqueta de estado:** punto de 7 px y texto chico 550, sin caja, en todas partes: azul en curso, verde hecho (cerrado con texto tenue), ámbar espera (con texto ámbar), gris fuera de juego; cancelado y rechazado llevan el punto hueco. Solo junto al título del registro se encierra en una pastilla de hoja blanca con borde regla fuerte.
+- **Pasos (control segmentado):** el único selector de pocos valores de la app (avance por pasos, semanas del programa, elección en masa): piezas pegadas con reglas de 1 px compartidas y esquinas de 6 px solo en los extremos, texto 550 sobre hoja blanca con borde regla fuerte; la elegida en velo azul con borde y texto azul CIMA a 650, encima de sus vecinas. 44 px de alto en el celular y con el dedo; con ratón, 36 px en el escritorio y 32 px dentro de la rejilla del programa. Foco con el anillo azul de 2 px.
+- **Cuenta:** cifra en pastilla tinta sobre hoja en la navegación inferior; en el menú es solo la cifra en chico tenue.
+- **Aviso sin leer:** en la lista de avisos, el nuevo lleva velo azul, punto azul de 7 px y el texto a 600. Eso solo se ve: junto a su botón va «Sin leer» en texto oculto (`solo-lector`), que el botón toma como descripción, y la cifra junto al título se calla para decir en su lugar «N sin leer».
+
+### Cards / Containers
+- **Panel:** el contenedor del trabajo en el escritorio: hoja blanca, borde regla, esquinas de 10 px, sombra de panel.
+- **Propiedades:** etiqueta y valor en renglones de 1 px, etiqueta tenue a la izquierda en chico, valor tabular a la derecha; el total en 1.0625rem a 650. Esquinas de 6 px.
+- **Espera:** banda de velo ámbar con línea ámbar, icono ámbar, quién debe actuar en negritas y la acción a la derecha.
+- **Mensajes:** banda de 6 px con velo del estado (verde, rojo, ámbar, azul) y su icono: la palomita en círculo del éxito, el «!» en círculo del error, el triángulo de la advertencia y la «i» en círculo del aviso informativo, que no es éxito ni error.
+- **Ventana emergente:** una acción con motivo que se abre sobre la pantalla (`popover`: cerrar con faltante, cambiar o cancelar un renglón, juntar): hoja blanca con borde regla, esquinas de 10 px, sombra de flota y relleno de 1.25rem, de 28rem a lo más; su título, un `h2` a 1rem. Se anuncia como diálogo con el nombre de ese título (`role="dialog"` y `aria-labelledby`); la que se repite por renglón (requisición, bolsa, juntar conceptos en la rama) lleva además `aria-describedby` a la línea que dice de cuál.
+- **Alcance del título:** en las pantallas que son de toda la obra (compras, almacén, nómina, reporte de costo), si la obra trae vivienda y urbanización, una línea bajo el `h1` y antes de sus metadatos: chico a 500 en tinta tenue, sin caja ni icono. Con un solo tipo no sale.
+- **Encabezado de tipo:** donde las secciones de varios presupuestos se agrupan por tipo (los pasos de elegir partida, el alcance de un contrato), cada tipo abre con un `h2` del mismo tamaño y peso que los de sus presupuestos, separado de lo anterior por una regla fuerte de 1 px con 1rem de aire arriba. El envoltorio guarda entre sus secciones el ritmo del panel (1.25rem en el celular, 1.5rem en el escritorio), así que con un solo tipo, sin encabezado, no se nota.
+- **Entrada:** la pantalla de entrar no lleva barra: sobre el cromo, centrados en una columna de 23rem, el sello «CO» con el nombre, y debajo el formulario en una hoja blanca con borde regla, esquinas de 10 px y sombra de panel; el botón de 44 px.
+
+### Inputs / Fields
+- **Style:** hoja blanca, borde regla de control (4.3:1), esquinas de 6 px, relleno 0.375rem 0.625rem, alto igual al botón. Etiqueta arriba a 550. El `select` lleva su propio chevrón SVG, en la tinta tenue de cada tema (`--flecha-select`).
+- **Focus:** borde azul CIMA y halo de 3 px del azul foco al 30 %; contorno transparente para alto contraste forzado.
+- **Error / Disabled:** borde rojo CIMA; lista de errores en chico 550 rojo texto, y el error general en banda de velo rojo.
+- **Opciones como tarjeta:** una elección de pocas opciones en la que cada una necesita decir lo que implica (el tipo de un presupuesto al publicar): radios apilados a 0.5rem, cada uno en su caja de borde regla y esquinas de 6 px con relleno 0.75rem 0.875rem, el nombre a 650 y debajo su explicación en texto de ayuda. La marcada, en velo azul con borde azul CIMA; el foco, con el anillo azul de 2 px en la caja. No sustituye al control segmentado, que es para valores que se explican solos.
+- **Selectores que recargan.** Un selector que solo cambia lo que la pantalla muestra (un filtro, una semana, un lote, «Agrupar por») se envía solo al cambiar y no lleva botón. Lo que escribe en la base siempre lleva su botón. Un formulario con texto o fecha conserva su «Ver». Cambiar un selector no borra lo capturado en la pantalla: se conserva o, si no se puede mostrar, la pantalla pregunta antes. Una captura que volvió con su error trae lo que se mandó y lleva `data-trae-lo-mandado`: cambiar un selector conserva todo eso, aunque no se haya tocado. Lo conservado sigue tras un rechazo: si la captura vuelve otra vez con su error, lo que su último envío no llevó (lo que esa página no muestra) sigue del anterior, y lo que llevó gana. Se olvida como siempre: al guardar, al salir de la pantalla, al abrirla otra vez, al recargarla y con «Atrás».
+
+### Navigation
+- **Riel (escritorio):** 240 px en el cromo. Marca con sello azul «CO» arriba; Pendientes y Avisos (de todas las obras) con su cuenta neutra; regla y el nombre de la obra en chico tenue; los módulos de la obra como grupos plegables con icono y chevrón que gira 90° en 160 ms; las ligas de un grupo cuelgan de una regla vertical tipo árbol. Una liga puede ser un submenú («Ver presupuesto», con un presupuesto por liga): otro plegable dentro del grupo, sin icono, con su chevrón y su propia regla del árbol, sangrado 0.875rem; es el único tercer nivel y abrirlo no cierra el grupo. La cuenta del usuario al pie.
+- **Estados:** liga en tinta tenue 500; hover sobre cromo hover; la actual en hoja blanca con contorno regla y sombra de botón, texto tinta 600 e icono azul. El grupo que contiene la pantalla actual pinta su icono de azul.
+- **Celular:** navegación inferior con icono de 22 px y texto de 12 px; la actual en azul con una raya de 2 px arriba. «Menú» abre la misma navegación como hoja desde abajo.
+- **Nombres:** cada navegación se anuncia con el suyo (`aria-label`): el riel es «Principal»; la navegación inferior, «Accesos»; la hoja del menú, que es un `nav` y no un grupo suelto, «Menú».
+- **Índice de la obra:** la portada de una obra lista sus módulos como renglones entre reglas: el nombre del módulo a 600 y sus pantallas como ligas del alto táctil (`--tactil`) a 500, sin subrayado hasta el puntero; desde 48rem el nombre ocupa una columna de 9.5rem a la izquierda.
+
+### Tabla densa (componente distintivo)
+Cabecera pegajosa en hoja alterna con texto chico 550 tenue; celdas de 0.5rem × 0.75rem (1rem en las orillas del escritorio) separadas por reglas de 1 px; hover a hoja hover. En la tabla ligada el folio cubre todo el renglón con su liga y el foco dibuja un contorno azul de 2 px dentro del renglón. El renglón por autorizar o vencido se tiñe de ámbar; el cancelado se apaga a tenue. Columnas numéricas a la derecha y tabulares. Cada celda va en una línea, salvo en la lista «Por pedir» de Cotizaciones donde es tabla (desde 40rem): la descripción y cada oferta se parten dentro de su celda, con 0.375rem de aire entre una oferta y la siguiente, y la clave, el folio y la cantidad siguen en una línea.
+
+Variantes del mismo componente, no componentes aparte:
+- **Tabla de captura** (insumos del almacén; recibir y devolver un pedido): en el escritorio, tabla densa con el campo en su celda y su etiqueta oculta. En el celular cada renglón es un bloque sin caja entre reglas: el insumo a 600 y su cifra a 650 arriba, debajo cada dato en chico con su rótulo tenue y el campo a todo el ancho con su etiqueta visible. La de recibir y devolver se apila por el ancho de su caja, no por el de la ventana: es tabla densa, con «Máx» junto a su campo y la casilla «Llegó directo al frente» debajo, donde su caja mide 40rem o más, y se apila, dentro de su caja, donde mide menos. Recibir lleva el lado de la hoja a la derecha desde 64rem, así que se apila también en el escritorio angosto (a 1024 px) y vuelve a ser tabla desde unos 78rem de ventana (a 1280 y a 1440 px). En recibir y devolver cada renglón es un insumo del pedido (spec #667); en recibir, bajo el nombre del insumo va su detalle plegable «Por lote y partida», en chico y tenue, con lo pedido, lo recibido y lo que falta de cada lote, y la casilla «Llegó directo al frente» sale solo si al insumo le queda algo por recibir. La de precios de una cotización (Capturar cotización y «Corregir») también se acomoda por el ancho de su caja: es tabla con el precio y su unidad en una línea donde su caja mide 64rem o más, tabla con la unidad bajo el precio donde mide de 54 a 64rem, y se apila como en el celular donde mide menos, con la clave en una línea y el campo y el selector a todo el ancho (también entre 40 y 64rem de ventana y en la tablet). Los dos cortes salen de lo más ancho que mide la tabla: con la clave más ancha del catálogo real (16 letras) y la opción «1 kilogramo = 0.02 bulto», 995 px en línea y 836 con la unidad bajo el precio. «Corregir» es una captura entera (`accion--captura`), no una acción con motivo: no lleva el tope de 32rem y toma el ancho de la columna de la hoja, así que junto al lado se apila a 1280, a 1366 y a 1440 px, vuelve a ser tabla desde 1536 y lleva la unidad junto al precio a 1920; Capturar cotización, sin lado, lleva la unidad bajo el precio a 1280 y a 1300 px y en línea desde 1366. La de la solicitud de cotización se apila, como la del almacén, por el ancho de la ventana: en el escritorio es tabla, con la casilla y el insumo (y en tenue lo por pedir) a la izquierda y, a la derecha, la cantidad con su unidad en una línea: en un insumo, el campo, «Unidad», el selector y «Otra unidad…»; en un artículo de la bolsa, el campo y su unidad. En el celular la etiqueta «Cantidad» va sobre el campo, el campo a todo el ancho (también el de la bolsa) y bajo él «Unidad» con el selector y, bajo ella, «Otra unidad…»; ahí el selector no pasa de su renglón, y una opción más larga se corta. Un error de la unidad va antes del campo, a todo lo ancho de la cantidad con su unidad.
+- **Tabla de pendientes** (inicio y portada de la obra): qué es con su folio y obra, el asunto, una línea de vida corta (las firmas hechas y, en ámbar con su punto, la que le toca a quien mira), la cifra y la acción; todo el renglón abre el pendiente. En el celular, qué y cifra arriba, el asunto, y abajo las firmas y la acción al pulgar.
+- **Rejilla del programa:** partidas por semanas; en el escritorio la partida queda fija a la izquierda y cada semana es una columna con regla vertical, con su control segmentado al capturar; los grupos de ubicación son bandas de hoja alterna. Por debajo de 64rem cada partida se apila: nombre y avance arriba y una línea por semana con su rótulo de 3rem.
+- **Estado de cuenta** (cobro): una fila por estimación con importe, descuentos y líquido (separado por una regla vertical), encabezados partidos en dos líneas y el acumulado al pie entre reglas fuertes a 650. En el celular cada estimación es un bloque de renglones «concepto … cifra» entre reglas, como un estado de cuenta impreso.
+- **Lista con detalle** (la bandeja de facturas): para despachar una colección registro por registro sin salir de ella. A la izquierda, una lista entre reglas de 1 px en hoja blanca con borde regla: cada renglón es una liga de dos líneas (proveedor y monto tabular a 600 arriba; folio y fecha en chico tenue abajo); la elegida en velo azul con una raya azul de 2 px a la izquierda (`aria-current`). A la derecha, el detalle de la elegida: propiedades, conceptos y acciones. Desde 64rem la rejilla es `20rem 1fr` con 1.5rem de separación y la lista es pegajosa a 4rem, con su propio desplazamiento; por debajo, la lista va primero, de orilla a orilla, y el detalle debajo (`#detalle`). Es la excepción a «el renglón completo abre el registro»: el renglón no abre otra pantalla, elige el que se ve al lado. La requisición, leída por insumo, es otra lista con detalle: cada insumo con su descripción y su total a 600 arriba, su clave y en cuántos lotes y partidas está abajo; a la derecha, los lotes del elegido (el renglón completo elige el lote, del alto de un control) y debajo sus partidas. Como su detalle lleva dos tablas, desde 64rem la rejilla es `2fr 3fr` (la del prototipo de la spec #621) y la lista no es pegajosa; por debajo, sin insumo elegido sale la lista y, al tocar uno, su detalle, con «Insumos» de vuelta. Enviada, cada insumo lleva una tercera línea, «N de M por pedir» (chico a 550), la tabla de lotes una columna «Estado» con cuántos renglones hay en cada uno («1 por pedir · 2 cancelados», sin apagar el lote), y con un lote elegido cada renglón trae su estado y, a la derecha, el botón de texto que le toca («Rechazar», «Cancelar renglón»), cuya ventana parte sus líneas aunque su celda no lo haga. Esa tabla se acomoda por el ancho de su caja: en cuatro columnas donde mide 32rem o más (a 1920 px), y apilada donde mide menos (el celular, y junto al lado de la hoja a 1280, 1366 y 1440 px): la partida y lo que dice a la izquierda; a la derecha, uno debajo del otro, su cantidad, su estado y su botón. El pedido, también por insumo (spec #667), la usa de solo lectura: cada insumo de la lista con lo pedido, lo recibido y lo devuelto, y a la derecha el detalle de todos sus insumos a la vez, uno tras otro; por debajo de 64rem, la lista arriba y los detalles abajo. Como en la requisición (spec #745), el encabezado de cada insumo dice junto a su nombre los folios de sus requisiciones, en chico tenue; cada uno liga a la suya para quien abre esa requisición, y a los demás les sale como texto, como el de la bolsa (spec #753), y debajo van dos tablas: la de lotes («Todos los lotes» y cada lote, con lo pedido, lo recibido y lo devuelto, lo recibido en verde o ámbar texto, completo o corto, como en la de partidas) y la de partidas, agrupada por lote con su banda, una partida de control en un lote por renglón aunque venga de varias requisiciones. Abre en «Todos los lotes»; tocar un lote deja solo sus partidas, sin recargar, y el encabezado de la tabla dice «Partida · {lote}», que se parte en dos líneas antes que llevar la tabla más allá del celular. El pedido nuevo la usa para capturar: cada insumo de la lista con lo que suman sus partidas y, para quien ve costos, su precio y su importe; su detalle lleva los folios junto al nombre, el IVA del insumo, «Quitar del pedido», el total del insumo con su «Máx» (y, si viene de más de una requisición, una línea tenue: primero se surte la más antigua), la tabla de lotes («Lote | Cantidad | Por pedir», de solo lectura, que sigue lo escrito) y la de partidas, con un campo por partida de control en un lote; el lote se elige como en el pedido creado. Sin JavaScript se ven todos los detalles, uno tras otro con 2rem entre ellos; con él, uno a la vez y, por debajo de 64rem, la lista o el detalle, como la requisición. Su total con IVA va en la barra de envío, para que se vea con el detalle abierto en el celular, y junto a él la casilla del ajuste de IVA de todo el pedido.
+
+### Línea de vida (componente distintivo)
+Los pasos de un registro (armó, autoriza, emitió, recibe, cerró) en una columna con punto de 10 px y regla vertical de 1.5 px: verde lo firmado con quién y cuándo, punto hueco ámbar y nombre en ámbar el paso que espera, punto hueco gris el que sigue sin dueño. El paso recién firmado anima de ámbar a verde en 700 ms.
+
+## Do's and Don'ts
+
+### Do:
+- **Do** poner cada colección de registros en una tabla densa con folio, estado y monto alineados, y ligar el renglón completo.
+- **Do** usar el azul CIMA solo para acción, liga, selección y foco; un solo botón principal por pantalla.
+- **Do** decir el estado con punto y texto, sin caja; solo junto al título del registro lleva su contorno neutro.
+- **Do** leer siempre los tokens semánticos (`--primary`, `--surface`, `--text-muted`, `--border-control`) para que el oscuro automático funcione.
+- **Do** usar cifras tabulares y alineación a la derecha en montos, cantidades y fechas.
+- **Do** mantener 44 px de objetivo táctil y 16 px en los campos en el celular y donde el puntero es el dedo: la altura de un control sale de `--tactil` o `--control`, no de una cifra fija.
+- **Do** subir la jerarquía con peso (500, 550, 600, 650) antes que con tamaño.
+- **Do** elegir entre pocos valores con el control segmentado de pasos, el mismo en toda la app.
+- **Do** volver renglones rotulados de orilla a orilla las tablas de captura en el celular, sin desplazamiento de lado.
+
+### Don't:
+- **Don't** apilar tarjetas para listas nuevas: la tabla es la pantalla.
+- **Don't** usar insignias rellenas de color para el estado, ni encerrarlo en pastilla fuera del título del registro.
+- **Don't** usar etiquetas en mayúsculas con tracking.
+- **Don't** usar el verde CIMA (#79B34F) para texto ni como fondo de texto blanco.
+- **Don't** usar el neutro 500 para texto.
+- **Don't** dar sombra de flota a contenedores que no flotan.
+- **Don't** traer fuentes o recursos de terceros: Inter se sirve desde `static/fonts` (la CSP es `self`).

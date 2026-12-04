@@ -1,0 +1,169 @@
+"""Modelos de obras: la obra, la asignación de roles a usuarios por obra, los avisos y los
+maistros mayores."""
+
+from django.conf import settings
+from django.db import models
+
+from cuentas.models import Rol
+
+
+class DiaDeLaSemana(models.IntegerChoices):
+    """Un día de la semana, con el número de `date.weekday()` (lunes = 0)."""
+
+    LUNES = 0, "Lunes"
+    MARTES = 1, "Martes"
+    MIERCOLES = 2, "Miércoles"
+    JUEVES = 3, "Jueves"
+    VIERNES = 4, "Viernes"
+    SABADO = 5, "Sábado"
+    DOMINGO = 6, "Domingo"
+
+
+class Obra(models.Model):
+    """Desarrollo físico contratado, con un único almacén en sitio; todo cuelga de una obra."""
+
+    nombre = models.CharField(max_length=120, unique=True)
+    fecha_de_corte = models.DateField(
+        help_text="Desde cuándo se controla en la app. En una obra nueva, el día en que empieza."
+    )
+    umbral_de_autorizacion = models.DecimalField(
+        "umbral de autorización de pedidos",
+        max_digits=14,
+        decimal_places=2,
+        help_text="Los pedidos por encima de este importe requieren autorización de dirección.",
+    )
+    # Ficha de la obra: datos generales, aparte de los parámetros de control de arriba.
+    domicilio = models.TextField(
+        blank=True, help_text="Dónde está la obra; se propone como lugar de entrega."
+    )
+    # La semana de la obra: la aritmética vive en `programa.semanas`; qué impide cambiar su día
+    # de inicio, en `obras.ficha`.
+    inicio_de_semana = models.PositiveSmallIntegerField(
+        "día de inicio de semana",
+        choices=DiaDeLaSemana,
+        default=DiaDeLaSemana.LUNES,
+        help_text="La semana del programa va de este día al anterior de la siguiente.",
+    )
+
+    class Meta:
+        ordering = ["nombre"]
+        verbose_name = "obra"
+        verbose_name_plural = "obras"
+
+    def __str__(self) -> str:
+        return self.nombre
+
+
+class Maistro(models.Model):
+    """Maistro mayor: encabeza una cuadrilla de mano de obra propia que la empresa paga cada
+    semana (ADR 0015). Es un catálogo de la constructora, sin usuario en la app; está en una o
+    varias obras a la vez, sin historial. La baja es lógica: dado de baja ya no se elige, pero
+    sus capturas y su nómina se quedan. Para leerlo usa `obras.maistros`."""
+
+    nombre = models.CharField(max_length=120)
+    categoria = models.CharField(
+        "categoría", max_length=120, blank=True, help_text="En texto libre, p. ej. «albañil»."
+    )
+    activo = models.BooleanField(
+        default=True, help_text="Dado de baja, ya no se elige al capturar avance ni nómina."
+    )
+    obras = models.ManyToManyField(Obra, blank=True, related_name="maistros")
+    creado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    creado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["nombre", "pk"]
+        verbose_name = "maistro mayor"
+        verbose_name_plural = "maistros mayores"
+
+    def __str__(self) -> str:
+        return self.nombre
+
+
+class Asignacion(models.Model):
+    """Un rol de un usuario en una obra o, sin obra, en todas (incluidas las futuras).
+
+    Solo `cuentas.permisos` la interpreta; para leer o cambiar asignaciones usa
+    `obras.asignaciones`.
+    """
+
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="asignaciones"
+    )
+    rol = models.ForeignKey(Rol, on_delete=models.PROTECT, related_name="asignaciones")
+    obra = models.ForeignKey(
+        Obra, on_delete=models.PROTECT, null=True, blank=True, related_name="asignaciones"
+    )
+
+    class Meta:
+        verbose_name = "asignación de rol"
+        verbose_name_plural = "asignaciones de roles"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["usuario", "rol", "obra"],
+                nulls_distinct=False,
+                name="asignacion_unica_por_usuario_rol_y_obra",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.rol} en {self.obra or 'todas las obras'}"
+
+
+class Aviso(models.Model):
+    """Algo que alguien debe saber en una obra (un rechazo, un saldo rebasado…).
+
+    Se emite y se lee con `obras.avisos`; cada destinatario lo recibe en su bandeja
+    (`AvisoRecibido`), con su propia marca de leído. Uno con asunto reemplaza, en la bandeja de
+    cada destinatario, al anterior de la obra con ese asunto que aún no leyó. Una emisión puede
+    crear dos: uno con enlace, para quienes abren su pantalla, y el mismo sin él, para los demás.
+    """
+
+    obra = models.ForeignKey(Obra, on_delete=models.PROTECT, related_name="avisos")
+    texto = models.TextField()
+    enlace = models.CharField(
+        max_length=300, blank=True, help_text="Ruta de la app a la que lleva el aviso."
+    )
+    de = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        related_name="+",
+        help_text="Quien hizo lo que generó el aviso (vacío: la app).",
+    )
+    creado_en = models.DateTimeField(auto_now_add=True)
+    asunto = models.CharField(
+        max_length=60,
+        blank=True,
+        help_text="De qué trata, p. ej. «sin programa»: el nuevo reemplaza al anterior sin leer.",
+    )
+
+    class Meta:
+        ordering = ["-creado_en", "-pk"]
+        verbose_name = "aviso"
+        verbose_name_plural = "avisos"
+
+    def __str__(self) -> str:
+        return self.texto
+
+
+class AvisoRecibido(models.Model):
+    """Un aviso en la bandeja de un usuario."""
+
+    aviso = models.ForeignKey(Aviso, on_delete=models.CASCADE, related_name="recibidos")
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="avisos_recibidos"
+    )
+    leido_en = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "aviso recibido"
+        verbose_name_plural = "avisos recibidos"
+        constraints = [
+            models.UniqueConstraint(fields=["aviso", "usuario"], name="aviso_recibido_una_vez")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.aviso} → {self.usuario}"

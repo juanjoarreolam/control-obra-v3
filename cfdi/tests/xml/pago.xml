@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Inventado, con la forma del CFDI 4.0 con complemento de pagos 2.0. Dos pagos: el primero abona a
+     dos facturas; el segundo liquida la primera. Un comprobante de pago vale 0 y no trae método ni
+     forma de pago ni nodo de impuestos. -->
+<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" xmlns:pago20="http://www.sat.gob.mx/Pagos20" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.sat.gob.mx/cfd/4 http://www.sat.gob.mx/sitio_internet/cfd/4/cfdv40.xsd http://www.sat.gob.mx/Pagos20 http://www.sat.gob.mx/sitio_internet/cfd/Pagos/Pagos20.xsd" Version="4.0" Serie="P" Folio="41" Fecha="2026-11-08T18:30:00" NoCertificado="00001000000512345678" Certificado="TUlJRm5qQ0NBNGFnQXdJQkFnSVVNREF3TURFd01EQXdNREExTVRJek5EVTJOemd3RFFZSktvWklodmNO" SubTotal="0" Moneda="XXX" Total="0" TipoDeComprobante="P" Exportacion="01" LugarExpedicion="34000" Sello="Ji6kLm9nBv2cXz5aSd8fGh1jKl4qWe7rTy0uIo3pAs6dFg9hJk2lZx5cVb8nMq1wEr4tYu7iOp0aSd3fGh6jKl9zXc2vBn5mQe8rTy1uNb7Q4e==">
+  <cfdi:Emisor Rfc="ROGM750312K45" Nombre="MARIA ROSALES GOMEZ" RegimenFiscal="626"/>
+  <cfdi:Receptor Rfc="COD150311QX2" Nombre="CONSTRUCTORA OBRA DEMO" DomicilioFiscalReceptor="34000" RegimenFiscalReceptor="601" UsoCFDI="CP01"/>
+  <cfdi:Conceptos>
+    <cfdi:Concepto ClaveProdServ="84111506" Cantidad="1" ClaveUnidad="ACT" Descripcion="Pago" ValorUnitario="0" Importe="0" ObjetoImp="01"/>
+  </cfdi:Conceptos>
+  <cfdi:Complemento>
+    <pago20:Pagos Version="2.0">
+      <pago20:Totales MontoTotalPagos="11847.18"/>
+      <pago20:Pago FechaPago="2026-11-05T12:00:00" FormaDePagoP="03" MonedaP="MXN" TipoCambioP="1" Monto="7000.00">
+        <pago20:DoctoRelacionado IdDocumento="5f3c9a1e-7b2d-4c8e-9a41-0d6e2b7c3f18" Serie="A" Folio="1532" MonedaDR="MXN" EquivalenciaDR="1" NumParcialidad="1" ImpSaldoAnt="9847.18" ImpPagado="5000.00" ImpSaldoInsoluto="4847.18" ObjetoImpDR="01"/>
+        <pago20:DoctoRelacionado IdDocumento="b3e8d1a6-9c2f-4a5b-8e7d-6f0a2c9b1e47" Serie="A" Folio="1498" MonedaDR="MXN" EquivalenciaDR="1" NumParcialidad="2" ImpSaldoAnt="3200.00" ImpPagado="2000.00" ImpSaldoInsoluto="1200.00" ObjetoImpDR="01"/>
+      </pago20:Pago>
+      <pago20:Pago FechaPago="2026-11-08T17:45:00" FormaDePagoP="03" MonedaP="MXN" TipoCambioP="1" Monto="4847.18">
+        <pago20:DoctoRelacionado IdDocumento="5f3c9a1e-7b2d-4c8e-9a41-0d6e2b7c3f18" Serie="A" Folio="1532" MonedaDR="MXN" EquivalenciaDR="1" NumParcialidad="2" ImpSaldoAnt="4847.18" ImpPagado="4847.18" ImpSaldoInsoluto="0.00" ObjetoImpDR="01"/>
+      </pago20:Pago>
+    </pago20:Pagos>
+    <tfd:TimbreFiscalDigital xsi:schemaLocation="http://www.sat.gob.mx/TimbreFiscalDigital http://www.sat.gob.mx/sitio_internet/cfd/TimbreFiscalDigital/TimbreFiscalDigitalv11.xsd" Version="1.1" UUID="f6c1a8e3-5d2b-4c9f-b7e0-9a4d3c2b1f85" FechaTimbrado="2026-11-08T18:30:52" RfcProvCertif="SPR190613I52" SelloCFD="Ji6kLm9nBv2cXz5aSd8fGh1jKl4qWe7rTy0uIo3pAs6dFg9hJk2lZx5cVb8nMq1wEr4tYu7iOp0aSd3fGh6jKl9zXc2vBn5mQe8rTy1uNb7Q4e==" NoCertificadoSAT="00001000000509876543" SelloSAT="Wq3eRt6yUi9oPa2sDf5gHj8kLz1xCv4bNm7qWe0rTy3uIo6pAs9dFg2hJk5lZx8cVb1nMq4wEr7tYu0iOp3aSd6fGh9jKl2zXc5vBnHs8P=="/>
+  </cfdi:Complemento>
+</cfdi:Comprobante>

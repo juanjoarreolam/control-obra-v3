@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% load reporte %}
+
+{% block titulo %}Reporte de costo · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  {% include "reportes/_encabezado.html" with que="costo real contra presupuesto ganado" %}
+
+  <div class="hoja hoja--suelta">
+    <div class="hoja__principal">
+      {% with total=reporte.total %}
+        <section class="seccion" aria-labelledby="por-tipo">
+          <div class="seccion__cab"><h2 id="por-tipo">Por tipo de insumo</h2></div>
+          <div class="tabla tabla--costo" data-por-tipo>
+            <table>
+              <thead>
+                <tr><th scope="col">Tipo de insumo</th><th scope="col" class="numero">Presupuesto</th><th scope="col" class="numero">Ganado</th><th scope="col" class="numero">Real</th><th scope="col" class="numero">Diferencia</th><th scope="col" class="numero">Desviación</th></tr>
+              </thead>
+              <tbody>
+                {% for renglon in reporte.por_tipo %}
+                  {% include "reportes/_renglon_del_costo.html" %}
+                {% endfor %}
+                {% if reporte.bolsa %}
+                  {% include "reportes/_renglon_del_costo.html" with renglon=reporte.bolsa marca="data-renglon-de-la-bolsa" liga=liga_a_la_bolsa %}
+                {% endif %}
+                {% include "reportes/_renglon_del_costo.html" with renglon=reporte.sin_partida marca="data-renglon-sin-partida" %}
+              </tbody>
+              <tfoot data-total>
+                {% include "reportes/_renglon_del_costo.html" with renglon=total %}
+              </tfoot>
+            </table>
+          </div>
+          {% if notas.redondeo_de_opus %}
+            <p class="tenue texto-corrido" data-redondeo-de-opus>{{ notas.redondeo_de_opus }}</p>
+          {% endif %}
+        </section>
+      {% endwith %}
+
+      {% if reporte.sin_partida_desglosada %}
+        {% include "reportes/_sin_partida_desglosada.html" %}
+      {% endif %}
+
+      <section class="seccion" aria-labelledby="contratistas">
+        <div class="seccion__cab"><h2 id="contratistas">Contratistas</h2></div>
+        {% if reporte.devengados %}
+          <div class="tabla tabla--costo">
+            <table>
+              <thead>
+                <tr><th scope="col">Contrato</th><th scope="col" class="numero">Devengado</th><th scope="col" class="numero">Estimado</th><th scope="col" class="numero">Pagado con IVA</th></tr>
+              </thead>
+              <tbody>
+                {% for del_contrato in reporte.devengados %}
+                  {% with contrato=del_contrato.contrato %}
+                    <tr>
+                      <td class="costo__que"><span class="folio">{{ contrato.folio }}</span> · {{ contrato.contratista.nombre }}<br><span class="tenue">{{ contrato.get_tipo_display }}</span></td>
+                      <td class="numero" data-etiqueta="Devengado">{{ del_contrato.devengado|pesos }}</td>
+                      <td class="numero" data-etiqueta="Estimado">{{ del_contrato.estimado|pesos }}</td>
+                      <td class="numero" data-etiqueta="Pagado con IVA">{{ del_contrato.pagado|pesos }}</td>
+                    </tr>
+                  {% endwith %}
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <p class="tenue texto-corrido">{{ notas.devengados }}</p>
+        {% else %}
+          <p class="vacio">{{ notas.devengados }}</p>
+        {% endif %}
+      </section>
+    </div>
+
+    <aside class="hoja__lado" aria-label="Cuadre del almacén{% if notas.bolsa %}, bolsa{% endif %} y nómina">
+      <section class="lado__bloque" aria-labelledby="cuadre">
+        <h2 id="cuadre">{{ notas.cuadre.titulo }}</h2>
+        <dl class="propiedades" data-cuadre>
+          {% for cifra in notas.cuadre.cifras %}
+            <dt>{{ cifra.rotulo }}</dt><dd>{% if forloop.last %}<strong>{{ cifra.monto|pesos }}</strong>{% else %}{{ cifra.monto|pesos }}{% endif %}</dd>
+          {% endfor %}
+        </dl>
+        {% with pagado=notas.pagado %}<p class="tenue">{{ pagado.rotulo }}: {{ pagado.monto|pesos }}. {{ pagado.nota }}</p>{% endwith %}
+      </section>
+
+      {% if notas.bolsa %}
+        <section class="lado__bloque" aria-labelledby="bolsa">
+          <h2 id="bolsa">{{ notas.bolsa.titulo }}</h2>
+          <dl class="propiedades">
+            {% for cifra in notas.bolsa.cifras %}
+              <dt>{{ cifra.rotulo }}</dt><dd>{{ cifra.monto|pesos }}</dd>
+            {% endfor %}
+          </dl>
+        </section>
+      {% endif %}
+
+      {% with nomina=reporte.nomina %}
+        <section class="lado__bloque" aria-labelledby="nomina">
+          <h2 id="nomina">Nómina</h2>
+          <dl class="propiedades">
+            <dt>Nómina previa</dt><dd>{{ nomina.previa|pesos }}</dd>
+            <dt>Semanales hasta la del {{ nomina.hasta_la_semana.inicio|date:"d/m/Y" }}</dt><dd>{{ nomina.semanales|pesos }}</dd>
+            <dt>Total</dt><dd><strong>{{ nomina.total|pesos }}</strong></dd>
+          </dl>
+        </section>
+      {% endwith %}
+    </aside>
+  </div>
+{% endblock %}

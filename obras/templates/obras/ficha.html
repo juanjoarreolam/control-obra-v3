@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+
+{% block titulo %}Ficha de {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% if la_ve %}{% url 'obras:obra' obra.pk %}{% else %}{% url 'obras:lista' %}{% endif %}">{{ obra.nombre }}</a></li>
+        <li><span aria-current="page">Ficha de la obra</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Ficha de la obra</h1>
+    <p class="tenue">Los datos generales de {{ obra.nombre }}.</p>
+  </div>
+
+  {% if form %}
+    <section class="seccion formulario--angosto" aria-label="Datos generales">
+      {% include "_formulario.html" with boton="Guardar" %}
+    </section>
+  {% else %}
+    <dl class="propiedades ficha-de-la-obra" data-ficha-de-la-obra>
+      <dt>Domicilio</dt>
+      <dd>{% if obra.domicilio %}{{ obra.domicilio|linebreaksbr }}{% else %}<span class="tenue">Sin domicilio</span>{% endif %}</dd>
+      <dt>Inicio de semana</dt>
+      <dd>{{ obra.get_inicio_de_semana_display }}</dd>
+    </dl>
+  {% endif %}
+{% endblock %}

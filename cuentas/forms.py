@@ -1,0 +1,126 @@
+"""Formularios de cuentas."""
+
+from django import forms
+from django.contrib.auth.forms import AuthenticationForm
+from django.contrib.auth.password_validation import validate_password
+
+from cuentas import acceso
+from cuentas.acciones import agrupar_permisos, los_que_no_ofrece_el_editor, permisos_del_editor
+from cuentas.models import Contratista, Rol, Usuario
+
+
+class FormularioDeEntrada(AuthenticationForm):
+    """Login por usuario y contraseña que avisa cuando la entrada está bloqueada."""
+
+    error_messages = {
+        **AuthenticationForm.error_messages,
+        "invalid_login": "Usuario o contraseña incorrectos.",
+        "bloqueado": acceso.MENSAJE_DE_BLOQUEO,
+    }
+
+    def clean(self):
+        usuario = self.cleaned_data.get("username")
+        if acceso.bloqueado(usuario, acceso.ip_del_cliente(self.request)):
+            raise forms.ValidationError(self.error_messages["bloqueado"], code="bloqueado")
+        return super().clean()
+
+
+class FormularioDeAlta(forms.ModelForm):
+    """Alta de un usuario."""
+
+    contrasena = forms.CharField(
+        label="Contraseña temporal",
+        strip=False,
+        widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}),
+        help_text="La deberá cambiar al entrar por primera vez.",
+    )
+
+    class Meta:
+        model = Usuario
+        fields = ["username", "first_name", "last_name", "email", "es_administrador"]
+
+    def clean_contrasena(self):
+        contrasena = self.cleaned_data["contrasena"]
+        validate_password(contrasena)
+        return contrasena
+
+
+class FormularioDeUsuario(forms.ModelForm):
+    class Meta:
+        model = Usuario
+        fields = ["first_name", "last_name", "email", "is_active", "es_administrador"]
+        labels = {"is_active": "Activo"}
+
+
+class FormularioDeRestablecimiento(forms.Form):
+    contrasena = forms.CharField(
+        label="Contraseña temporal",
+        strip=False,
+        widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}),
+        help_text="El usuario la deberá cambiar al entrar.",
+    )
+
+    def clean_contrasena(self):
+        contrasena = self.cleaned_data["contrasena"]
+        validate_password(contrasena)
+        return contrasena
+
+
+class FormularioDeRol(forms.Form):
+    nombre = forms.CharField(max_length=80)
+    permisos = forms.MultipleChoiceField(
+        widget=forms.CheckboxSelectMultiple,
+        required=False,
+    )
+
+    def __init__(self, *args, rol: Rol | None = None, **kwargs):
+        self.rol = rol
+        if rol is not None:
+            kwargs.setdefault("initial", {"nombre": rol.nombre, "permisos": rol.permisos})
+        super().__init__(*args, **kwargs)
+        # Con el cobro al cliente apagado (#487), sus permisos no abren nada: el editor no los
+        # ofrece ni los acepta (#488).
+        self.fields["permisos"].choices = [
+            (accion.value, accion.label) for accion in permisos_del_editor()
+        ]
+
+    @property
+    def campo_de_permisos(self):
+        # Existe porque la guarda de la pregunta única (tests/test_pregunta_unica.py) no deja
+        # escribir `.permisos` en una plantilla fuera de cuentas: `form.permisos` cuenta como
+        # leer el rol.
+        return self["permisos"]
+
+    @property
+    def grupos(self):
+        """Las casillas de `permisos` en los grupos del editor: `[(grupo, [casilla, ...]), ...]`."""
+        casillas = {casilla.data["value"]: casilla for casilla in self["permisos"]}
+        return [
+            (grupo, [casillas[p.value] for p in permisos])
+            for grupo, permisos in agrupar_permisos(casillas)
+        ]
+
+    def clean_permisos(self):
+        """El rol conserva los permisos que ya tenía y el editor no ofrece hoy (los del cobro al
+        cliente, apagado): no los muestra, pero guardar no se los quita."""
+        permisos = self.cleaned_data["permisos"]
+        if self.rol is None:
+            return permisos
+        return [*permisos, *los_que_no_ofrece_el_editor(self.rol.permisos)]
+
+    def clean_nombre(self):
+        nombre = self.cleaned_data["nombre"].strip()
+        otros = Rol.objects.filter(nombre__iexact=nombre)
+        if self.rol is not None:
+            otros = otros.exclude(pk=self.rol.pk)
+        if otros.exists():
+            raise forms.ValidationError("Ya hay un rol con ese nombre.")
+        return nombre
+
+
+class FormularioDeContratista(forms.ModelForm):
+    class Meta:
+        model = Contratista
+        fields = ["nombre", "rfc", "contacto", "telefono", "notas"]
+        labels = {"rfc": "RFC (opcional)", "contacto": "Contacto", "telefono": "Teléfono"}
+        widgets = {"notas": forms.Textarea(attrs={"rows": 3})}

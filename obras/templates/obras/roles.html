@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block titulo %}Roles por usuario · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>Administración</li>
+        <li><span aria-current="page">Roles por usuario</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Roles por usuario</h1>
+    <p class="tenue">Cada usuario tiene uno o varios roles por obra.</p>
+  </div>
+
+  <div class="tabla tabla--ligada roles-por-usuario">
+    <table>
+      <thead>
+        <tr><th scope="col">Usuario</th><th scope="col">Roles</th></tr>
+      </thead>
+      <tbody>
+        {% for usuario in usuarios %}
+          <tr data-usuario="{{ usuario.pk }}">
+            <td class="roles__usuario"><a class="folio" href="{% url 'obras:roles_de_usuario' usuario.pk %}" title="Cambiar roles">{{ usuario.username }}</a></td>
+            <td class="roles__lista">{% for grupo in usuario.roles_por_obra %}<span data-obra-de-la-asignacion="{% if grupo.obra %}{{ grupo.obra.pk }}{% else %}todas{% endif %}"><strong>{{ grupo.etiqueta }}:</strong> {% for asignacion in grupo.filas %}{{ asignacion.rol }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>{% empty %}<span class="tenue">Sin roles</span>{% endfor %}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endblock %}

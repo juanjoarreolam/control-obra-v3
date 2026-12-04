@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+{% load rotulos %}
+
+{% block titulo %}{{ lote.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'presupuesto:presupuesto' presupuesto.pk %}">{{ presupuesto.nombre }}</a></li>
+        <li><span aria-current="page">{{ lote.nombre }}</span></li>
+      </ol>
+    </nav>
+    <div class="cabecera__acciones">
+      <a class="boton boton--secundario" href="{% url 'presupuesto:lotes' obra.pk %}">Todos los lotes de la obra</a>
+    </div>
+  </header>
+
+  <div class="titulo">
+    <div class="titulo__fila">
+      <h1>{{ lote.nombre }}</h1>
+      {% if retirado %}<span class="etiqueta etiqueta--retirado" data-retirado>retirado</span>{% endif %}
+    </div>
+    <p class="titulo__meta">
+      <span>{{ obra.nombre }}</span>
+      {% if ve_arbol and not retirado %}<a href="{% url 'presupuesto:renglon' presupuesto.pk lote.renglon_id %}">ver en el árbol</a>{% endif %}
+    </p>
+  </div>
+
+  <div class="hoja hoja--suelta">
+    <div class="hoja__principal">
+      <section class="seccion" aria-labelledby="viviendas">
+        <div class="seccion__cab">
+          <h2 id="viviendas">Viviendas{% if not viviendas.retirado and not viviendas.horizontal %} <span class="seccion__cuenta">{{ viviendas.cuantas }}</span>{% endif %}</h2>
+          <a class="seccion__liga" href="{% url 'presupuesto:viviendas' presupuesto.pk %}">Viviendas del prototipo</a>
+        </div>
+        {% if viviendas.retirado %}
+          <p class="vacio">Lote retirado: no recibe viviendas.</p>
+        {% elif viviendas.horizontal %}
+          <p>Vivienda horizontal: el lote es la vivienda (1 vivienda).</p>
+          {% if edita %}
+            <form method="post" class="formulario formulario--angosto">
+              {% csrf_token %}
+              <div>
+                <label for="orientacion_del_lote">Orientación</label>
+                <input type="text" name="orientacion_del_lote" id="orientacion_del_lote" value="{{ lote.orientacion }}" maxlength="40" list="orientaciones">
+              </div>
+              <button type="submit" class="boton">Guardar</button>
+            </form>
+          {% else %}
+            <dl class="propiedades lote__propiedades">
+              <dt>Orientación</dt>
+              <dd>{% if lote.orientacion %}{{ lote.orientacion }}{% else %}<span class="tenue">Sin capturar</span>{% endif %}</dd>
+            </dl>
+          {% endif %}
+        {% else %}
+          <p class="tenue" data-cuantas-viviendas>{{ viviendas.cuantas }} vivienda{{ viviendas.cuantas|pluralize }}{% if viviendas.con_excepcion %} <span class="etiqueta">con excepción</span>{% endif %}</p>
+          <div class="tabla tabla--apilada tabla--viviendas">
+            <table>
+              <thead>
+                <tr><th scope="col">Nivel</th><th scope="col">Orientación</th>{% if edita %}<th scope="col"><span class="solo-lector">Acciones</span></th>{% endif %}</tr>
+              </thead>
+              <tbody>
+                {% for nivel in viviendas.niveles %}
+                  {% for vivienda in nivel.viviendas %}
+                    <tr data-vivienda="{{ vivienda.pk }}">
+                      <td data-etiqueta="Nivel" class="viviendas__nivel">{{ nivel.etiqueta }}</td>
+                      {% if edita %}
+                        <td data-etiqueta="Orientación">
+                          <form method="post" class="en-linea">
+                            {% csrf_token %}
+                            <input type="hidden" name="orientar_vivienda" value="{{ vivienda.pk }}">
+                            <label class="solo-lector" for="orientacion-{{ vivienda.pk }}">Orientación de la vivienda {{ vivienda }}</label>
+                            <input type="text" name="orientacion" id="orientacion-{{ vivienda.pk }}" value="{{ vivienda.orientacion }}" maxlength="40" list="orientaciones" required>
+                            <button type="submit" class="boton boton--secundario">Cambiar</button>
+                          </form>
+                        </td>
+                        <td class="viviendas__quitar">
+                          <form method="post">
+                            {% csrf_token %}
+                            <button type="submit" name="quitar_vivienda" value="{{ vivienda.pk }}" class="boton boton--secundario">Quitar</button>
+                          </form>
+                        </td>
+                      {% else %}
+                        <td data-etiqueta="Orientación">{{ vivienda.orientacion }}</td>
+                      {% endif %}
+                    </tr>
+                  {% empty %}
+                    <tr><td data-etiqueta="Nivel" class="viviendas__nivel">{{ nivel.etiqueta }}</td><td data-etiqueta="Orientación" colspan="{% if edita %}2{% else %}1{% endif %}"><span class="tenue">Sin viviendas</span></td></tr>
+                  {% endfor %}
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% if viviendas.fuera %}
+            <p class="tenue">No cuentan, porque su nivel ya no está en el prototipo: {% for vivienda in viviendas.fuera %}{{ vivienda }}{% if not forloop.last %}, {% endif %}{% endfor %}.{% if edita %} Quítalas o vuelve al prototipo.{% endif %}</p>
+          {% endif %}
+          {% if edita %}
+            <form method="post" class="formulario viviendas__agregar">
+              {% csrf_token %}
+              <div class="campos">
+                <div>
+                  <label for="agregar_vivienda">Agregar una vivienda en el nivel</label>
+                  <select name="agregar_vivienda" id="agregar_vivienda">
+                    {% for nivel in viviendas.niveles %}<option value="{{ nivel.etiqueta }}">{{ nivel.etiqueta }}</option>{% endfor %}
+                  </select>
+                </div>
+                <div>
+                  <label for="orientacion_nueva">Orientación</label>
+                  <input type="text" name="orientacion" id="orientacion_nueva" maxlength="40" list="orientaciones" required>
+                  <p class="helptext">Solo en este lote; desde entonces, cambiar el prototipo ya no cambia sus viviendas.</p>
+                </div>
+              </div>
+              <div class="acciones">
+                <button type="submit" class="boton">Agregar</button>
+              </div>
+            </form>
+            {% if viviendas.con_excepcion %}
+              <form method="post" data-volver-al-prototipo>
+                {% csrf_token %}
+                <button type="submit" name="volver_al_prototipo" value="1" class="boton boton--secundario">Volver a las viviendas del prototipo</button>
+              </form>
+            {% endif %}
+          {% endif %}
+        {% endif %}
+        {% if edita %}<datalist id="orientaciones">{% for orientacion in orientaciones %}<option value="{{ orientacion }}">{% endfor %}</datalist>{% endif %}
+      </section>
+    </div>
+
+    <aside class="hoja__lado" aria-labelledby="ficha">
+      <section class="lado__bloque">
+        <h2 id="ficha">Ficha del lote</h2>
+        {% if form %}
+          {% include "_formulario.html" with boton="Guardar" %}
+          <div class="lote__altas">
+            <details>
+              <summary>Otra manzana</summary>
+              <form method="post" class="formulario">
+                {% csrf_token %}
+                <div>
+                  <label for="nueva_manzana">Nombre de la manzana</label>
+                  <input type="text" name="nueva_manzana" id="nueva_manzana" maxlength="80" required>
+                  <p class="helptext">Queda en el catálogo de {{ obra.nombre }} y asignada a este lote.</p>
+                </div>
+                <button type="submit" class="boton">Dar de alta</button>
+              </form>
+            </details>
+            <details>
+              <summary>Otra etapa</summary>
+              <form method="post" class="formulario">
+                {% csrf_token %}
+                <div>
+                  <label for="nueva_etapa">Nombre de la etapa</label>
+                  <input type="text" name="nueva_etapa" id="nueva_etapa" maxlength="80" required>
+                  <p class="helptext">Queda en el catálogo de {{ obra.nombre }} y asignada a este lote.</p>
+                </div>
+                <button type="submit" class="boton">Dar de alta</button>
+              </form>
+            </details>
+          </div>
+        {% else %}
+          <dl class="propiedades lote__propiedades">
+            <dt>Manzana</dt>
+            <dd>{% if lote.manzana %}{{ lote.manzana.nombre }}{% else %}<span class="tenue">{% rotulo "sin_manzana" %}</span>{% endif %}</dd>
+            <dt>Etapa</dt>
+            <dd>{% if lote.etapa %}{{ lote.etapa.nombre }}{% else %}<span class="tenue">{% rotulo "sin_etapa" %}</span>{% endif %}</dd>
+          </dl>
+        {% endif %}
+      </section>
+    </aside>
+  </div>
+{% endblock %}

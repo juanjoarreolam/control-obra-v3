@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+
+{% block titulo %}Carátula · Borrador de la {{ estimacion }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'cobro:estimaciones' contrato.pk %}">Estimaciones</a></li>
+        <li><a href="{% url 'cobro:borrador' estimacion.pk %}">Borrador de la {{ estimacion.numero }}</a></li>
+        <li><span aria-current="page">Carátula</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <div class="titulo__fila">
+      <h1>Carátula del borrador</h1>
+      <span class="etiqueta etiqueta--borrador">Borrador</span>
+    </div>
+    <p class="titulo__meta"><span class="folio">{{ contrato.numero }} · {{ estimacion.numero }}</span><span>{{ estimacion }}</span></p>
+    <p class="tenue">Los montos se calculan del contrato. Sobrescribe una amortización o la retención solo con motivo: la calculada se conserva y sale en la nota al pie.</p>
+  </div>
+
+  {% with fila=caratula.actual %}
+    <div class="hoja">
+      <div class="hoja__principal">
+        <section class="seccion" aria-labelledby="amortizaciones">
+          <div class="seccion__cab"><h2 id="amortizaciones">Amortizaciones</h2></div>
+          {% for a, adelanto in amortizaciones %}
+            <article class="cobro-ajuste">
+              <div class="cobro-ajuste__cab">
+                <h3>{{ a.adelanto.nombre }} <span class="tenue">de ${{ a.adelanto.monto|floatformat:"2g" }}</span></h3>
+                <p class="cobro-ajuste__cifras">Calculada: ${{ a.calculada|floatformat:"2g" }}{% if a.sobrescrita is not None %} · <strong>sobrescrita: ${{ a.sobrescrita|floatformat:"2g" }}</strong> <span class="tenue">{{ a.motivo }}</span>{% endif %}</p>
+              </div>
+              <form method="post" action="{% url 'cobro:amortizacion' estimacion.pk %}" class="formulario cobro-columnas cobro-ajuste__campos">
+                {% csrf_token %}
+                <input type="hidden" name="adelanto" value="{{ adelanto }}">
+                <div>
+                  <label for="amortizacion-{{ adelanto }}">Monto sobrescrito</label>
+                  <input type="text" id="amortizacion-{{ adelanto }}" name="monto" inputmode="decimal" value="{% if a.sobrescrita is not None %}{{ a.sobrescrita }}{% endif %}">
+                  <p class="tenue">Vacío: vuelve a la calculada.</p>
+                </div>
+                <div>
+                  <label for="motivo-{{ adelanto }}">Motivo</label>
+                  <textarea id="motivo-{{ adelanto }}" name="motivo" rows="2">{{ a.motivo }}</textarea>
+                </div>
+                <button type="submit" class="boton boton--secundario">Guardar</button>
+              </form>
+            </article>
+          {% empty %}
+            <p class="vacio">El contrato no tiene anticipos ni apoyo complementario.</p>
+          {% endfor %}
+        </section>
+
+        <section class="seccion" aria-labelledby="retencion">
+          <div class="seccion__cab"><h2 id="retencion">Retención</h2></div>
+          <article class="cobro-ajuste">
+            <div class="cobro-ajuste__cab">
+              <p class="cobro-ajuste__cifras">Calculada ({{ contrato.retencion|floatformat:"-2" }} % del importe): ${{ fila.retencion.calculada|floatformat:"2g" }}{% if fila.retencion.sobrescrita is not None %} · <strong>sobrescrita: ${{ fila.retencion.sobrescrita|floatformat:"2g" }}</strong> <span class="tenue">{{ fila.retencion.motivo }}</span>{% endif %}</p>
+            </div>
+            <form method="post" action="{% url 'cobro:retencion' estimacion.pk %}" class="formulario cobro-columnas cobro-ajuste__campos">
+              {% csrf_token %}
+              {{ form_de_retencion }}
+              <button type="submit" class="boton boton--secundario">Guardar</button>
+            </form>
+          </article>
+        </section>
+
+        <section class="seccion" aria-labelledby="renglones">
+          <div class="seccion__cab">
+            <h2 id="renglones">Liberaciones, deducciones y penalizaciones{% if fila.notas %} <span class="seccion__cuenta">{{ fila.notas|length }}</span>{% endif %}</h2>
+          </div>
+          {% if fila.notas %}
+            <div class="tabla tabla--lista cobro-con-accion">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Nota</th>
+                    <th scope="col" class="numero">Monto</th>
+                    <th scope="col"><span class="solo-lector">Quitar</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for nota in fila.notas %}
+                    <tr>
+                      <td class="celda--titulo cobro-nota">{{ nota.nombre }}: {{ nota.texto }}</td>
+                      <td class="numero celda--folio"><strong>${{ nota.monto|floatformat:"2g" }}</strong></td>
+                      <td class="numero celda--accion">
+                        <form method="post" action="{% url 'cobro:quitar_renglon' nota.renglon.pk %}">
+                          {% csrf_token %}
+                          <button type="submit" class="boton boton--secundario">Quitar</button>
+                        </form>
+                      </td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          {% else %}
+            <p class="vacio">Sin liberaciones, deducciones ni penalizaciones.</p>
+          {% endif %}
+          <details class="accion">
+            <summary class="boton boton--secundario">Agregar</summary>
+            <form method="post" action="{% url 'cobro:renglones' estimacion.pk %}" class="formulario cobro-columnas">
+              {% csrf_token %}
+              {{ form_de_renglon }}
+              <p class="tenue">Una liberación devuelve retenciones: cuenta como retención negativa.</p>
+              <button type="submit" class="boton">Agregar</button>
+            </form>
+          </details>
+        </section>
+      </div>
+
+      <aside class="hoja__lado" aria-label="Cuenta del borrador">
+        <dl class="propiedades cobro-cuenta">
+          <dt>Importe</dt><dd>${{ fila.importe|floatformat:"2g" }}</dd>
+          <dt>Amortización de anticipo</dt><dd class="cobro-resta">${{ fila.amortizacion_de_anticipos|floatformat:"2g" }}</dd>
+          <dt>Amortización del apoyo</dt><dd class="cobro-resta">${{ fila.amortizacion_del_apoyo|floatformat:"2g" }}</dd>
+          <dt>Retenciones</dt><dd class="cobro-resta">${{ fila.retenciones|floatformat:"2g" }}</dd>
+          <dt>Deducciones</dt><dd class="cobro-resta">${{ fila.deducciones|floatformat:"2g" }}</dd>
+          <dt>Penalizaciones</dt><dd class="cobro-resta">${{ fila.penalizaciones|floatformat:"2g" }}</dd>
+          <dt class="cobro-cuenta__total">Líquido a pagar</dt><dd class="cobro-cuenta__total"><strong>${{ fila.liquido|floatformat:"2g" }}</strong></dd>
+        </dl>
+      </aside>
+    </div>
+  {% endwith %}
+
+  <section class="seccion" aria-labelledby="anteriores">
+    <div class="seccion__cab"><h2 id="anteriores">Con las estimaciones anteriores</h2></div>
+    {% include "cobro/_caratula.html" with caratula=caratula %}
+  </section>
+{% endblock %}

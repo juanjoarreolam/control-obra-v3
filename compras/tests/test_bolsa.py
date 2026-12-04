@@ -1,0 +1,266 @@
+"""Bolsa de la obra: su total, lo comprometido y lo que el residente pide contra ella.
+
+Herramienta menor del sintético (`(%)mo`, cuentas de `presupuesto/tests/opus_sintetico.py`):
+el muro lleva 2.40 por m2 y el firme 0.24 (0.1 m2 de muro por m2), así que cada edificio
+aporta 40 × 2.40 + 120.004 × 0.24 = 124.80096 y el presupuesto 374.40288.
+"""
+
+from decimal import Decimal as D
+
+import pytest
+from django.urls import reverse
+
+from compras import bolsa, empresas, proveedores
+from compras.models import EstadoDeRenglon
+from compras.pedidos import PedidoRechazado, Renglon
+from compras.pedidos import crear as crear_pedido
+from compras.tests.utiles import arboleda
+from cuentas.acciones import Accion
+from cuentas.tests.montos import muestra_monto
+from obras import avisos
+from obras.tests.utiles import (
+    asignar,
+    con_rol,
+    crear_administrador,
+    crear_obra,
+    crear_usuario,
+    enlaces_de_la_bandeja,
+    le_cambian_el_rol,
+)
+from presupuesto.tests.utiles import de_otro_archivo, modificado_en_opus, publicar_sintetico
+
+pytestmark = pytest.mark.django_db
+
+
+def test_el_total_es_el_importe_en_porcentaje_explotado_de_los_presupuestos_vigentes():
+    obra = crear_obra()
+    publicar_sintetico(obra)
+    publicar_sintetico(obra, de_otro_archivo())
+
+    assert bolsa.de(obra).total == D("748.80576")
+
+
+def test_el_total_cambia_al_publicar_una_version():
+    obra = crear_obra()
+    publicar_sintetico(obra)
+
+    publicar_sintetico(obra, modificado_en_opus())
+
+    # Edificio 3 pierde 40 m2 de muro (-96) y Edificio 1 gana 10 m2 (+24).
+    assert bolsa.de(obra).total == D("302.40288")
+
+
+def test_una_obra_sin_presupuestos_tiene_la_bolsa_en_cero():
+    assert bolsa.de(crear_obra()).total == D(0)
+
+
+@pytest.fixture
+def g():
+    return arboleda()
+
+
+def test_el_residente_pide_articulos_en_texto_libre_con_unidad_y_cantidad(g):
+    guantes = bolsa.pedir(g.residente, g.obra, "Guantes de carnaza", "par", D("12"))
+    casco = bolsa.pedir(g.residente, g.obra, "Casco blanco", "pieza", D("3"), nota="Para Edif. 2")
+
+    assert (guantes.folio, guantes.descripcion, guantes.unidad, guantes.cantidad) == (
+        "B-1",
+        "Guantes de carnaza",
+        "par",
+        D("12"),
+    )
+    assert (casco.folio, casco.nota, casco.pedido_por) == ("B-2", "Para Edif. 2", g.residente)
+    assert guantes.estado == casco.estado == EstadoDeRenglon.POR_PEDIR
+    assert list(bolsa.por_pedir(g.obra)) == [guantes, casco]
+
+
+@pytest.mark.parametrize(
+    ("descripcion", "unidad", "cantidad"),
+    [("", "par", D("1")), ("Guantes", "", D("1")), ("Guantes", "par", D("0"))],
+)
+def test_un_articulo_necesita_descripcion_unidad_y_cantidad(g, descripcion, unidad, cantidad):
+    with pytest.raises(bolsa.BolsaRechazada):
+        bolsa.pedir(g.residente, g.obra, descripcion, unidad, cantidad)
+
+
+def test_compras_ve_total_comprometido_y_disponible(g, pedidos):
+    pedidos[g.obra.pk] = D("100.40288")
+
+    actual = bolsa.de(g.obra)
+
+    assert (actual.total, actual.comprometido, actual.disponible) == (
+        D("374.40288"),
+        D("100.40288"),
+        D("274"),
+    )
+    assert actual.comprometido_por_fuente == {"pedidos": D("100.40288")}
+    assert not actual.rebasada
+
+
+def test_sin_pedidos_nada_esta_comprometido(g):
+    assert bolsa.de(g.obra).comprometido == D(0)
+
+
+def _textos(usuario):
+    return [r.aviso.texto for r in avisos.bandeja(usuario)]
+
+
+def test_rebasar_la_bolsa_avisa_a_compras_y_direccion_sin_montos(g, pedidos):
+    otro_de_compras = crear_usuario("compras2")
+    asignar(otro_de_compras, "compras", g.obra)
+    pedidos[g.obra.pk] = D("500")
+
+    assert bolsa.avisar_si_rebasa(g.compras, g.obra, por="el pedido P-7")
+
+    assert bolsa.de(g.obra).rebasada
+    [texto] = _textos(g.direccion)
+    assert "P-7" in texto
+    assert "bolsa de la obra" in texto
+    # Ni lo comprometido, ni el exceso (ni el disponible negativo), ni el total de la bolsa.
+    for monto in (D("500"), D("125.59712"), D("374.40288")):
+        assert not muestra_monto(texto, monto)
+    assert _textos(otro_de_compras) == [texto]
+    assert _textos(g.compras) == []  # lo hizo compras: no se avisa a sí mismo
+    assert _textos(g.residente) == []
+    # Los roles de serie abren la bolsa: les llega con su liga.
+    for usuario in (g.direccion, otro_de_compras):
+        assert enlaces_de_la_bandeja(usuario) == [reverse("compras:bolsa", args=[g.obra.pk])]
+
+
+def test_la_bolsa_rebasada_liga_a_la_bolsa_solo_a_quien_la_abre(client, g, pedidos):
+    admin = crear_administrador("admin-de-roles")
+    sin_bolsa = con_rol(admin, crear_usuario("autoriza"), g.obra, "pedidos.autorizar")
+    con_bolsa = con_rol(
+        admin, crear_usuario("autoriza-y-ve"), g.obra, "pedidos.autorizar", "bolsa.ver"
+    )
+    # La abre por ver las requisiciones de la obra, no por ver la bolsa.
+    por_requisiciones = con_rol(
+        admin,
+        crear_usuario("autoriza-y-requisiciones"),
+        g.obra,
+        "pedidos.autorizar",
+        "requisiciones.ver",
+    )
+    pedidos[g.obra.pk] = D("500")
+
+    assert bolsa.avisar_si_rebasa(g.compras, g.obra, por="el pedido P-7")
+
+    texto = "La bolsa de la obra quedó rebasada con el pedido P-7."
+    assert _textos(sin_bolsa) == [texto]
+    assert enlaces_de_la_bandeja(sin_bolsa) == [""]
+    liga = reverse("compras:bolsa", args=[g.obra.pk])
+    assert enlaces_de_la_bandeja(con_bolsa) == [liga]
+    assert enlaces_de_la_bandeja(por_requisiciones) == [liga]
+    assert _textos(g.compras) == []
+    for abre in (con_bolsa, por_requisiciones):
+        client.force_login(abre)
+        assert client.get(liga).status_code == 200
+    client.force_login(sin_bolsa)
+    assert client.get(liga).status_code == 403
+
+
+def test_sin_rebasarla_no_avisa(g, pedidos):
+    pedidos[g.obra.pk] = D("374.40288")
+
+    assert not bolsa.avisar_si_rebasa(g.compras, g.obra, por="el pedido P-7")
+
+    assert _textos(g.direccion) == []
+
+
+def test_quien_pidio_cancela_con_motivo_mientras_no_este_pedido(g):
+    guantes = bolsa.pedir(g.residente, g.obra, "Guantes", "par", D("12"))
+
+    with pytest.raises(bolsa.BolsaRechazada):
+        bolsa.cancelar(g.residente, guantes, "  ")
+    with pytest.raises(bolsa.BolsaRechazada):
+        bolsa.cancelar(g.compras, guantes, "No es suyo")
+    bolsa.cancelar(g.residente, guantes, "Ya llegaron del otro frente")
+
+    guantes.refresh_from_db()
+    assert (guantes.estado, guantes.motivo, guantes.resuelto_por) == (
+        EstadoDeRenglon.CANCELADO,
+        "Ya llegaron del otro frente",
+        g.residente,
+    )
+    assert list(bolsa.por_pedir(g.obra)) == []
+
+
+def test_compras_rechaza_con_motivo_y_quien_pidio_recibe_aviso(g):
+    casco = bolsa.pedir(g.residente, g.obra, "Casco", "pieza", D("3"))
+
+    bolsa.rechazar(g.compras, casco, "Hay cascos en el almacén")
+
+    casco.refresh_from_db()
+    assert casco.estado == EstadoDeRenglon.RECHAZADO
+    [texto] = _textos(g.residente)
+    assert "B-1" in texto and "Casco" in texto and "Hay cascos en el almacén" in texto
+
+
+def test_al_pedirlo_al_proveedor_queda_pedido_y_ya_no_se_cancela(g):
+    guantes = bolsa.pedir(g.residente, g.obra, "Guantes", "par", D("12"))
+    casco = bolsa.pedir(g.residente, g.obra, "Casco", "pieza", D("3"))
+    cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
+    robledo = empresas.dar_de_alta(
+        crear_administrador(), "Constructora Robledo", clave="CA", rfc="CAA010101AB1"
+    )
+
+    def pedir_los_guantes():
+        crear_pedido(g.compras, g.obra, cemex, robledo, [Renglon(guantes, D("12"), D("30"))])
+
+    pedir_los_guantes()
+
+    assert list(bolsa.por_pedir(g.obra)) == [casco]
+    with pytest.raises(bolsa.BolsaRechazada, match="ya está pedido"):
+        bolsa.cancelar(g.residente, guantes, "Ya no")
+    with pytest.raises(PedidoRechazado, match="no está por pedir"):
+        pedir_los_guantes()
+
+
+def test_pedido_en_parte_ya_no_se_cancela_ni_se_rechaza(g):
+    guantes = bolsa.pedir(g.residente, g.obra, "Guantes", "par", D("12"))
+    cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
+    robledo = empresas.dar_de_alta(
+        crear_administrador(), "Constructora Robledo", clave="CA", rfc="CAA010101AB1"
+    )
+    crear_pedido(g.compras, g.obra, cemex, robledo, [Renglon(guantes, D("6"), D("30"))])
+
+    with pytest.raises(bolsa.BolsaRechazada, match="pedido en parte"):
+        bolsa.cancelar(g.residente, guantes, "Ya no")
+    with pytest.raises(bolsa.BolsaRechazada, match="pedido en parte"):
+        bolsa.rechazar(g.compras, guantes, "Hay guantes en el almacén")
+
+    guantes.refresh_from_db()
+    assert (guantes.estado, guantes.cantidad_pedida) == (EstadoDeRenglon.POR_PEDIR, D("6"))
+
+
+# El aviso al residente de que compras rechazó su artículo (#822): la liga a la bolsa, solo a quien
+# la abre. El residente pide B-1, 12 par de guantes de carnaza; residente-2, B-2, 4 par de botas.
+
+
+@pytest.mark.parametrize(
+    "le_dejan, con_liga", [(Accion.VER_PAGOS, False), (Accion.VER_BOLSA, True)]
+)
+def test_el_articulo_rechazado_liga_a_la_bolsa_solo_a_quien_la_abre(client, g, le_dejan, con_liga):
+    residente_2 = crear_usuario("residente-2")
+    asignar(residente_2, "residente", g.obra)
+    b_1 = bolsa.pedir(g.residente, g.obra, "Guantes de carnaza", "par", D("12"))
+    b_2 = bolsa.pedir(residente_2, g.obra, "Botas", "par", D("4"))
+    le_cambian_el_rol(crear_administrador(), g.residente, g.obra, "residente", le_dejan)
+
+    for articulo in (b_1, b_2):
+        bolsa.rechazar(g.compras, articulo, "Ya hay en el almacén")
+
+    liga = reverse("compras:bolsa", args=[g.obra.pk])
+    assert _textos(g.residente) == [
+        "Compras rechazó B-1 Guantes de carnaza de la bolsa de la obra: Ya hay en el almacén"
+    ]
+    assert enlaces_de_la_bandeja(g.residente) == [liga if con_liga else ""]
+    client.force_login(g.residente)
+    assert client.get(liga).status_code == (200 if con_liga else 403)
+    # Control: residente-2 sigue con su rol y recibe el de B-2 con la liga, que abre.
+    assert _textos(residente_2) == [
+        "Compras rechazó B-2 Botas de la bolsa de la obra: Ya hay en el almacén"
+    ]
+    assert enlaces_de_la_bandeja(residente_2) == [liga]
+    client.force_login(residente_2)
+    assert client.get(liga).status_code == 200

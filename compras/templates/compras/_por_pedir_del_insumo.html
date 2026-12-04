@@ -1,0 +1,17 @@
+{% comment %}La ventana de «Rechazar lo por pedir de este insumo» o «Cancelar lo por pedir» (`requisiciones.rechazar_insumo` y `cancelar_insumo`): cuántos renglones toma (los por pedir de los que nada se ha pedido, `DeInsumo.por_tomar`) y, si hay pedidos en parte, que esos no; un motivo para todos. Vuelve al mismo insumo, lote y vista (`aqui`). Recibe `id`, `accion` (la URL), `verbo` («rechaza» o «cancela») y `titulo` («Rechazar» o «Cancelar»; el botón de enviar nombra lo que toma, «Cancelar lo por pedir», para no leerse como cerrar la ventana).{% endcomment %}
+<div id="{{ id }}" class="emergente" popover role="dialog" aria-labelledby="{{ id }}-titulo" aria-describedby="{{ id }}-cuanto">
+  <form method="post" action="{{ accion }}{{ aqui }}" class="formulario">
+    {% csrf_token %}
+    <h2 id="{{ id }}-titulo">{{ titulo }} lo por pedir de {{ insumo.insumo.descripcion }}</h2>
+    {% with tomados=insumo.por_tomar en_parte=insumo.en_parte %}
+      <p id="{{ id }}-cuanto" data-dice>{% if tomados == 1 %}Se {{ verbo }} su renglón por pedir{% else %}Se {{ verbo }}n sus {{ tomados }} renglones por pedir{% endif %}, con un motivo para todos.</p>
+      {% if en_parte == 1 %}<p data-dice>El pedido en parte no se {{ verbo }}: lo que le falta sigue por pedir.</p>{% elif en_parte %}<p data-dice>Los {{ en_parte }} pedidos en parte no se {{ verbo }}n: lo que les falta sigue por pedir.</p>{% endif %}
+    {% endwith %}
+    <label for="{{ id }}-motivo">Motivo</label>
+    <input type="text" name="motivo" id="{{ id }}-motivo" required>
+    <div class="acciones">
+      <button type="submit" class="boton boton--peligro" data-confirmar>{{ titulo }} lo por pedir</button>
+      <button type="button" class="boton boton--secundario" popovertarget="{{ id }}" popovertargetaction="hide" data-volver>Volver</button>
+    </div>
+  </form>
+</div>

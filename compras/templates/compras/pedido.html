@@ -1,0 +1,293 @@
+{% extends "base.html" %}
+{% load de_la_pantalla %}
+{% load cantidades static %}
+
+{% block titulo %}{% if pedido.numero %}Pedido {{ pedido.folio }}{% else %}Pedido por autorizar{% endif %} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera" data-cabecera-del-pedido>
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'compras:pedidos' obra.pk %}">Pedidos</a></li>
+        <li><span aria-current="page">{% if pedido.numero %}{{ pedido.folio }}{% else %}Sin folio{% endif %}</span></li>
+      </ol>
+    </nav>
+    {% if ve_pagos or con_pdf or recibe or cierra %}
+      <div class="cabecera__acciones">
+        {% if ve_pagos %}<a class="boton boton--secundario" href="{% url 'compras:pagos_del_pedido' pedido.pk %}">Pagos</a>{% endif %}
+        {% if con_pdf %}<a class="boton boton--secundario" href="{% url 'compras:pdf_del_pedido' pedido.pk %}">{% include "_icono.html" with nombre="descargar" %}Descargar PDF</a>{% endif %}
+        {% if cierra %}<button type="button" class="boton boton--secundario" popovertarget="cerrar-pedido">Cerrar con faltante</button>{% endif %}
+        {% if recibe %}<a class="boton" href="{% url 'compras:recibir' pedido.pk %}">{% include "_icono.html" with nombre="recibir" %}Recibir</a>{% endif %}
+      </div>
+    {% endif %}
+  </header>
+  {% if cierra %}
+    <div id="cerrar-pedido" class="emergente" popover role="dialog" aria-labelledby="cerrar-pedido-titulo">
+      <form method="post" action="{% url 'compras:cerrar_pedido' pedido.pk %}" class="formulario">
+        {% csrf_token %}
+        <h2 id="cerrar-pedido-titulo">Cerrar con faltante</h2>
+        <p class="tenue">Lo que no ha llegado vuelve a quedar por pedir y deja de contar en el importe del pedido.</p>
+        <label for="cerrar">Motivo (opcional)</label>
+        <input type="text" name="motivo" id="cerrar">
+        <div class="acciones">
+          <button type="submit" class="boton boton--peligro">Cerrar pedido</button>
+          <button type="button" class="boton boton--secundario" popovertarget="cerrar-pedido" popovertargetaction="hide">Volver</button>
+        </div>
+      </form>
+    </div>
+  {% endif %}
+
+  <div class="titulo">
+    <div class="titulo__fila">
+      <h1>Pedido a {{ pedido.proveedor }}</h1>
+      <span class="etiqueta etiqueta--{{ pedido.estado }}">{{ pedido.get_estado_display }}</span>
+    </div>
+    <p class="titulo__meta">
+      {% if pedido.numero %}<span class="folio" data-folio-del-pedido>{{ pedido.folio }}</span>{% endif %}
+      <span>A nombre de {{ pedido.empresa }}</span>
+      <span data-uso-del-cfdi>{% if pedido.uso_del_cfdi %}Uso del CFDI: {{ pedido.get_uso_del_cfdi_display }}{% else %}Sin uso del CFDI{% endif %}</span>
+      {% if importes %}<span class="titulo__total" data-total-con-iva>Total ${{ importes.total|floatformat:"2g" }} con IVA</span>{% endif %}
+    </p>
+  </div>
+
+  {% if autoriza %}
+    <section class="espera" aria-labelledby="autorizacion">
+      <div class="espera__texto">
+        {% include "_icono.html" with nombre="pendientes" %}
+        <div>
+          <strong id="autorizacion">Autorización</strong>
+          <span>Rebasa el umbral de la obra: espera tu autorización.</span>
+        </div>
+      </div>
+      <div class="acciones">
+        <form method="post" action="{% url 'compras:autorizar_pedido' pedido.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="boton">Autorizar y emitir</button>
+        </form>
+        <details class="accion">
+          <summary class="boton boton--peligro">Rechazar</summary>
+          <form method="post" action="{% url 'compras:rechazar_pedido' pedido.pk %}" class="formulario">
+            {% csrf_token %}
+            <label for="rechazar">Motivo (lo verá quien lo armó)</label>
+            <input type="text" name="motivo" id="rechazar" required>
+            <button type="submit" class="boton boton--peligro">Rechazar pedido</button>
+          </form>
+        </details>
+      </div>
+    </section>
+  {% elif pedido.estado == "por_autorizar" %}
+    <p class="espera"><span class="espera__texto">{% include "_icono.html" with nombre="pendientes" %}<span>Rebasa el umbral de la obra: espera la autorización de dirección.</span></span></p>
+  {% endif %}
+
+  <div class="hoja">
+    <div class="hoja__principal">
+      {% comment %}Por insumo del pedido (`compras.insumo_del_pedido`, spec #667), de solo lectura, con la forma de la
+      requisición por insumo: a la izquierda cada insumo con lo pedido, lo recibido y lo devuelto en total; a la derecha,
+      el detalle de todos, cada uno con su encabezado (los folios de sus requisiciones como ligas y, a quien autoriza, su
+      comparativo una sola vez), su tabla de lotes y su tabla de partidas, como al armarlo (spec #745): el pedido no separa
+      por requisición, así que cada partida de control en un lote es un solo renglón con lo de sus renglones sumado. Sin
+      JavaScript van todos los lotes de cada insumo, cada uno en su &lt;tbody data-del-lote&gt; con su banda, y cada lote de la
+      tabla de lotes lleva a su banda; con él abren igual, en «Todos los lotes», y static/js/lote-del-insumo.js deja solo
+      las partidas del lote que se toca. Un artículo de la bolsa lleva solo la tabla «Artículo», con su renglón. En
+      pantalla angosta, la lista arriba y los detalles abajo.{% endcomment %}
+      <section class="seccion" aria-labelledby="insumos">
+        <div class="seccion__cab">
+          <h2 id="insumos">Insumos <span class="seccion__cuenta">{{ insumos|length }}</span></h2>
+        </div>
+        <div class="por-insumo por-insumo--todos">
+          <nav class="por-insumo__lista" aria-label="Insumos del pedido" data-insumos>
+            <ul>
+              {% for d in insumos %}{% with i=d.insumo %}
+                <li data-renglon-de-insumo><a class="por-insumo__insumo" href="#insumo-{{ i.clave }}">
+                  <span class="por-insumo__nombre" data-nombre>{{ i.descripcion }}</span>
+                  <span class="folio por-insumo__clave" data-clave>{% if i.es_de_la_bolsa %}{{ i.articulo.folio }}{% else %}{{ i.insumo.clave }}{% endif %}</span>
+                  <span class="por-insumo__total" data-pedido>{{ d.sumas.pedido|cifra }} {{ i.unidad }}</span>
+                  <span class="tenue por-insumo__cuenta" data-cuenta>{% if i.es_de_la_bolsa %}bolsa de la obra{% else %}{{ i.cuantos_lotes }} lote{{ i.cuantos_lotes|pluralize }} · {{ i.cuantas_partidas }} partida{{ i.cuantas_partidas|pluralize }}{% endif %} · <span data-iva>IVA {{ i.renglones.0.get_tasa_de_iva_display }}</span></span>
+                  {% if recepciones %}<span class="tenue" data-recibido>Recibido {{ d.sumas.recibido|cifra }} {{ i.unidad }}</span>{% endif %}
+                  {% if d.sumas.devuelto %}<span class="tenue" data-devuelto>Devuelto {{ d.sumas.devuelto|cifra }} {{ i.unidad }}</span>{% endif %}
+                  {% if ve_costos %}<span class="por-insumo__capturado" data-importe>${{ d.importe|floatformat:"2g" }}</span>{% endif %}
+                </a></li>
+              {% endwith %}{% endfor %}
+            </ul>
+          </nav>
+          <div class="por-insumo__detalle">
+            {% for d in insumos %}{% with i=d.insumo %}
+              <section id="insumo-{{ i.clave }}" class="por-insumo__detalle" aria-labelledby="insumo-{{ i.clave }}-titulo" data-detalle-del-insumo="{{ i.clave }}">
+                <div class="por-insumo__cab" data-encabezado-del-insumo>
+                  <h3 id="insumo-{{ i.clave }}-titulo">{{ i.descripcion }} <span class="folio">{% if i.es_de_la_bolsa %}{{ i.articulo.folio }}{% else %}{{ i.insumo.clave }}{% endif %}</span></h3>
+                  {% comment %}Los folios de sus requisiciones, una sola vez, de la más antigua a la más nueva (spec #745): los renglones de las partidas ya no los dicen. Cada uno liga a la suya solo para quien abre esa requisición; a los demás, como a contabilidad, les sale como texto (spec #753). Un artículo de la bolsa no lleva: su folio va junto a su descripción.{% endcomment %}
+                  {% if i.requisiciones %}<span class="tenue por-insumo__folios" data-folios-del-insumo>{% for q in i.requisiciones %}{% if q.pk in abiertas %}<a class="folio" href="{% url 'compras:requisicion' q.pk %}">{{ q.folio }}</a>{% else %}<span class="folio">{{ q.folio }}</span>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</span>{% endif %}
+                  <p class="tenue">
+                    {% comment %}Lo que sigue pedido (spec #722); si algo volvió a quedar por pedir, al lado lo emitido («se pidieron» si nunca tuvo folio).{% endcomment %}
+                    <span data-linea-del-pedido>Pedido {{ d.sumas.pedido|cifra }} {{ i.unidad }}{% if d.sumas.en_opus is not None or d.sumas.regresado %} ({% if d.sumas.en_opus is not None %}= {{ d.sumas.en_opus|cifra }} {{ i.insumo.unidad }}{% if d.sumas.regresado %}; {% endif %}{% endif %}{% if d.sumas.regresado %}{% if pedido.numero is None %}se pidieron{% else %}se emitieron{% endif %} {{ i.cantidad|cifra }}; {{ d.sumas.regresado|cifra }} volvieron a quedar por pedir{% endif %}){% endif %}{% if recepciones %} · recibido {{ d.sumas.recibido|cifra }}{% endif %}{% if d.sumas.devuelto %} · devuelto {{ d.sumas.devuelto|cifra }}{% endif %} · IVA {{ i.renglones.0.get_tasa_de_iva_display }}{% if ve_costos %} · ${{ d.precio|floatformat:"2g" }} / {{ i.unidad }} · importe ${{ d.importe|floatformat:"2g" }}{% endif %}</span>
+                    · <a href="{{ d.url_del_comparativo }}">Ver comparativo</a>
+                  </p>
+                  {% if d.comparativo %}
+                    {% for o in d.comparativo.ofertas %}{% if o.vencida and o.proveedor == pedido.proveedor %}<p class="aviso-exceso">La cotización de {{ o.proveedor }} está vencida: valía hasta el {{ o.cotizacion.vigencia|date:"j M Y" }}.</p>{% endif %}{% endfor %}
+                    <details class="ofertas" data-ofertas>
+                      <summary>Cotizaciones de este insumo ({{ d.comparativo.ofertas|length }})</summary>
+                      <ul class="historial">
+                        {% for o in d.comparativo.ofertas %}
+                          <li>{% if o.elegida %}<strong>{{ o.proveedor }}</strong>{% else %}{{ o.proveedor }}{% endif %}{% if o.precio is not None %} · ${{ o.precio|floatformat:"2g" }} / {{ o.unidad }}{% if o.diferencia is not None %} · Opus {{ o.diferencia|porcentaje }}{% endif %}{% endif %} · {{ o.fecha|date:"j M Y" }}{% if o.cotizacion.vigencia or o.cotizacion.condiciones_en_palabras %}<br><span class="tenue">{% include "compras/_condiciones_de_cotizacion.html" with cot=o.cotizacion %}</span>{% endif %}</li>
+                        {% endfor %}
+                      </ul>
+                    </details>
+                  {% endif %}
+                </div>
+                {% if not i.es_de_la_bolsa %}
+                {% comment %}La tabla de lotes (spec #745), de solo lectura y solo en la unidad del pedido: «Todos los lotes» y cada lote en el orden del árbol, con lo pedido, lo recibido y lo devuelto de sus partidas. Lo recibido se marca corto o completo sobre la suma del renglón.{% endcomment %}
+                <div class="tabla por-insumo__lotes" data-lotes>
+                  <table>
+                    <thead><tr>
+                      <th scope="col">Lote</th>
+                      <th scope="col" class="numero">Pedido</th>
+                      {% if recepciones %}<th scope="col" class="numero">Recibido</th>{% endif %}
+                      {% if hay_devuelto %}<th scope="col" class="numero">Devuelto</th>{% endif %}
+                    </tr></thead>
+                    <tbody>
+                      <tr data-lote="todos">
+                        <th scope="row" data-nombre><a href="#insumo-{{ i.clave }}-partidas">Todos los lotes</a> <span class="seccion__cuenta">{{ d.lotes|length }}</span></th>
+                        <td class="numero" data-pedido><strong>{{ d.sumas.pedido|cifra }} {{ i.unidad }}</strong></td>
+                        {% include "compras/_recibido_y_devuelto.html" with s=d.sumas unidad=i.unidad %}
+                      </tr>
+                      {% for l in d.lotes %}
+                        <tr data-lote="{{ l.lote.clave }}">
+                          <th scope="row" data-nombre><a href="#insumo-{{ i.clave }}-lote-{{ l.lote.clave }}">{{ l.lote.nombre }}</a></th>
+                          <td class="numero" data-pedido>{{ l.sumas.pedido|cifra }} {{ i.unidad }}</td>
+                          {% include "compras/_recibido_y_devuelto.html" with s=l.sumas unidad=i.unidad %}
+                        </tr>
+                      {% endfor %}
+                    </tbody>
+                  </table>
+                </div>
+                {% endif %}
+                {% comment %}La tabla de partidas (spec #745): una partida de control en un lote es un solo renglón, con su agrupador y sin el lote (lo dice su banda) ni el folio de sus requisiciones, y con lo pedido (y su equivalente en la unidad de Opus), lo recibido, lo devuelto y lo que volvió a quedar por pedir de sus renglones sumados.{% endcomment %}
+                <div class="tabla por-insumo__partidas" id="insumo-{{ i.clave }}-partidas" data-partidas>
+                  <table>
+                    <thead><tr>
+                      <th scope="col">{% if i.es_de_la_bolsa %}Artículo{% else %}Partida <span class="tenue" data-lote-elegido hidden></span>{% endif %}</th>
+                      <th scope="col" class="numero">Pedido</th>
+                      {% if recepciones %}<th scope="col" class="numero">Recibido</th>{% endif %}
+                      {% if hay_devuelto %}<th scope="col" class="numero">Devuelto</th>{% endif %}
+                    </tr></thead>
+                    {% if i.es_de_la_bolsa %}
+                      <tbody>
+                        {% for fila in d.renglones %}{% with r=fila.renglon %}
+                          <tr data-renglon-del-insumo>
+                            <th scope="row" class="solicitud__que" data-donde>
+                              <span class="folio">{{ r.articulo.folio }}</span> <span class="tenue">bolsa de la obra</span>
+                              {% if fila.sumas.regresado %}<br><span class="aviso-exceso" data-regresado>{{ fila.sumas.regresado|cifra }} {{ i.unidad }} volvieron a quedar por pedir.</span>{% endif %}
+                            </th>
+                            {% include "compras/_lo_pedido_de_la_partida.html" with s=fila.sumas %}
+                          </tr>
+                        {% endwith %}{% endfor %}
+                      </tbody>
+                    {% else %}
+                      {% for l in d.lotes %}
+                        <tbody id="insumo-{{ i.clave }}-lote-{{ l.lote.clave }}" data-grupo="{{ l.lote.nombre }}" data-del-lote="{{ l.lote.clave }}">
+                          {% include "_banda_de_grupo.html" with grupo=l.lote columnas=columnas_del_detalle %}
+                          {% for p in l.partidas %}
+                            <tr data-partida-del-insumo>
+                              <th scope="row" class="solicitud__que" data-donde>
+                                <strong data-su-partida>{% include "compras/_partida_con_su_agrupador.html" with en=p.partida %}</strong>
+                                {% if p.sumas.regresado %}<span class="aviso-exceso" data-regresado>{{ p.sumas.regresado|cifra }} {{ i.unidad }} volvieron a quedar por pedir.</span>{% endif %}
+                              </th>
+                              {% include "compras/_lo_pedido_de_la_partida.html" with s=p.sumas %}
+                            </tr>
+                          {% endfor %}
+                        </tbody>
+                      {% endfor %}
+                    {% endif %}
+                  </table>
+                </div>
+              </section>
+            {% endwith %}{% endfor %}
+          </div>
+        </div>
+      </section>
+
+      {% include "compras/_recepciones_del_pedido.html" %}
+
+      {% if cancela %}
+        <section class="seccion zona" aria-label="Cancelar" data-cancelar-pedido>
+          <div class="acciones">
+            <details class="accion">
+              <summary class="boton boton--peligro">Cancelar pedido</summary>
+              <form method="post" action="{% url 'compras:cancelar_pedido' pedido.pk %}" class="formulario">
+                {% csrf_token %}
+                <label for="cancelar">Motivo</label>
+                <input type="text" name="motivo" id="cancelar" required>
+                <button type="submit" class="boton boton--peligro">Cancelar pedido</button>
+              </form>
+            </details>
+          </div>
+        </section>
+      {% endif %}
+    </div>
+
+    <aside class="hoja__lado" aria-label="Datos del pedido">
+      {% if importes or ve_pagos and saldo_por_pagar is not None %}
+        <dl class="propiedades" data-importes>
+          {% if importes %}
+            <dt>Subtotal</dt><dd>${{ importes.subtotal|floatformat:"2g" }}</dd>
+            <dt>IVA</dt><dd>${{ importes.iva|floatformat:"2g" }}{% if importes.ajuste_de_iva %}, con ajuste de {% if importes.ajuste_de_iva > 0 %}+{% else %}−{% endif %}${{ importes.ajuste_de_iva|floatformat:"2g"|cut:"-" }}{% endif %}</dd>
+            <dt>Total</dt><dd><strong>${{ importes.total|floatformat:"2g" }}</strong></dd>
+          {% endif %}
+          {% if ve_pagos and saldo_por_pagar is not None %}
+            <dt>Pagos</dt><dd>{% if saldo_por_pagar < 0 %}a favor ${{ saldo_por_pagar|floatformat:"2g"|cut:"-" }}{% else %}por pagar ${{ saldo_por_pagar|floatformat:"2g" }}{% endif %}</dd>
+          {% endif %}
+        </dl>
+      {% endif %}
+      {% include "compras/_cuadre_del_pedido.html" %}
+      {% if pedido.motivo or pedido.condiciones %}
+        <dl class="propiedades propiedades--texto">
+          {% if pedido.motivo %}<dt>Motivo</dt><dd>{{ pedido.motivo }}</dd>{% endif %}
+          {% if pedido.condiciones %}<dt>Condiciones</dt><dd>{{ pedido.condiciones|linebreaksbr }}</dd>{% endif %}
+        </dl>
+      {% endif %}
+      <section class="lado__bloque" aria-labelledby="vida">
+        <h2 id="vida">Seguimiento</h2>
+        <dl class="vida">
+          <div class="vida__paso">
+            <dt class="vida__que">{% if pedido.numero and not pedido.autorizado_por_id %}Emitió{% else %}Armó{% endif %}</dt>
+            <dd class="vida__quien">{{ pedido.creado_por }}</dd>
+            <dd class="vida__cuando">{{ pedido.creado_en|date:"j M Y, H:i" }}</dd>
+          </div>
+          {% if pedido.autorizado_por_id %}
+            <div class="vida__paso{% if pedido.autorizado_en|es_reciente %} vida__paso--recien{% endif %}">
+              <dt class="vida__que">Autorizó</dt>
+              <dd class="vida__quien">{{ pedido.autorizado_por }}</dd>
+              <dd class="vida__cuando">{{ pedido.autorizado_en|date:"j M Y, H:i" }}</dd>
+            </div>
+          {% elif pedido.estado == "por_autorizar" %}
+            <div class="vida__paso vida__paso--espera">
+              <dt class="vida__que">Autoriza</dt>
+              <dd class="vida__quien">Dirección</dd>
+            </div>
+          {% endif %}
+          {% if recepciones %}
+            <div class="vida__paso">
+              <dt class="vida__que">Recibió</dt>
+              <dd class="vida__quien">{{ recepciones|length }} recepci{{ recepciones|length|pluralize:"ón,ones" }}</dd>
+            </div>
+          {% endif %}
+          {% if pedido.estado == "emitido" %}
+            <div class="vida__paso vida__paso--espera">
+              <dt class="vida__que">{% if recepciones %}Recibe lo que falta{% else %}Recibe{% endif %}</dt>
+              <dd class="vida__quien">Almacén</dd>
+            </div>
+          {% endif %}
+          {% if pedido.resuelto_por_id %}
+            <div class="vida__paso vida__paso--fin">
+              <dt class="vida__que">{% if pedido.estado == "rechazado" %}Rechazó{% elif pedido.estado == "cancelado" %}Canceló{% else %}Cerró{% endif %}</dt>
+              <dd class="vida__quien">{{ pedido.resuelto_por }}</dd>
+              <dd class="vida__cuando">{{ pedido.resuelto_en|date:"j M Y, H:i" }}</dd>
+            </div>
+          {% endif %}
+        </dl>
+      </section>
+    </aside>
+  </div>
+  <script src="{% static 'js/lote-del-insumo.js' %}" defer></script>
+{% endblock %}

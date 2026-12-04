@@ -1,0 +1,1 @@
+{% comment %}La manzana y la etapa de un lote, en una línea tenue: {% include "presupuesto/_ficha_del_lote.html" %}{% endcomment %}{% if lote.manzana or lote.etapa %}<br><span class="tenue">{% if lote.manzana %}{{ lote.manzana.nombre }}{% endif %}{% if lote.manzana and lote.etapa %} · {% endif %}{% if lote.etapa %}{{ lote.etapa.nombre }}{% endif %}</span>{% endif %}

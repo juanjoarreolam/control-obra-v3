@@ -1,0 +1,1 @@
+{# Dentro de la etiqueta de un control que no se puede usar: lo desactiva y lo liga al texto que dice por qué (`_por_que_no.html`, con el mismo `pk`). Sin `motivo`, nada. #}{% if motivo %} disabled aria-describedby="usos-{{ pk }}"{% endif %}

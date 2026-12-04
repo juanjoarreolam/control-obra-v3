@@ -1,0 +1,45 @@
+{% comment %}Un ajuste suelto como renglón de la tabla de ajustes (ajustes.html), con su acción si quien mira lo autoriza: {% for f in … %}{% include "almacen/_ajuste.html" %}{% endfor %}{% endcomment %}
+{% load de_la_pantalla %}
+{% load del_almacen %}{% with a=f.ajuste %}
+<tr id="ajuste-{{ a.pk }}">
+  <td class="celda--insumo">
+    <strong>{{ a.insumo.descripcion }}</strong>
+    <span class="tenue">{{ a.insumo.clave }} · {{ a.get_motivo_display }}</span>
+    {% if a.detalle %}<span class="ajuste__texto"><span class="tenue">Detalle</span> {{ a.detalle }}</span>{% endif %}
+    {% if a.motivo_de_rechazo %}<span class="ajuste__texto"><span class="tenue">Motivo del rechazo</span> {{ a.motivo_de_rechazo }}</span>{% endif %}
+  </td>
+  <td class="numero celda--cifra">
+    {{ a.cantidad|cifra }} {{ a.unidad }} {% if a.en_mas %}en más{% else %}en menos{% endif %}
+    {% if a.unidad_de_compra_id %}<br><span class="tenue">{{ a.cantidad_en_opus|cifra }} {{ a.insumo.unidad }}</span>{% endif %}
+    {% if f.importe is not None %}<br><span class="tenue">Importe ${{ f.importe|floatformat:"2g" }} sin IVA</span>{% endif %}
+  </td>
+  <td class="celda--estado"><span class="etiqueta etiqueta--{{ a.estado }}">{{ a.get_estado_display }}</span></td>
+  <td data-etiqueta="Solicitó">{{ a.solicitado_por }}<br><span class="tenue">{{ a.solicitado_en|date:"j M Y, H:i" }}</span></td>
+  <td>
+    {% if a.resuelto_por %}
+      <span class="tenue">{% if a.estado == "rechazado" %}Rechazó{% elif a.estado == "aplicado" %}Aplicó{% else %}Autorizó{% endif %}</span> <span class="ajuste__firma{% if a.resuelto_en|es_reciente %} ajuste__firma--recien{% endif %}">{{ a.resuelto_por }}</span><br><span class="tenue">{{ a.resuelto_en|date:"j M Y, H:i" }}</span>
+    {% elif a.estado == "por_autorizar" %}
+      <span class="tenue">Autoriza</span> <span class="ajuste__falta">Pendiente</span>
+    {% endif %}
+  </td>
+  {% if f.autoriza %}
+    <td class="celda--accion">
+      <form method="post" action="{% url 'almacen:autorizar_ajuste' a.pk %}" id="autorizar-{{ a.pk }}">{% csrf_token %}</form>
+      <div class="acciones">
+        <button type="submit" form="autorizar-{{ a.pk }}" class="boton">Autorizar</button>
+        <details class="accion">
+          <summary class="boton boton--secundario">Rechazar</summary>
+          <form method="post" action="{% url 'almacen:rechazar_ajuste' a.pk %}" class="formulario">
+            {% csrf_token %}
+            <label for="rechazar-{{ a.pk }}">Motivo (lo verá quien lo solicitó)</label>
+            <input type="text" name="motivo" id="rechazar-{{ a.pk }}" required>
+            <button type="submit" class="boton boton--peligro">Rechazar ajuste</button>
+          </form>
+        </details>
+      </div>
+    </td>
+  {% elif con_accion %}
+    <td class="celda--accion"></td>
+  {% endif %}
+</tr>
+{% endwith %}

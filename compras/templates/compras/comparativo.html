@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% load cantidades %}
+
+{% block titulo %}Comparativo · {{ c.item.descripcion }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'compras:cotizaciones' obra.pk %}">Cotizaciones</a></li>
+        <li><span aria-current="page">{% if c.es_de_la_bolsa %}{{ c.item.folio }}{% else %}{{ c.item.clave }}{% endif %}</span></li>
+      </ol>
+    </nav>
+    {% if captura %}
+      <div class="cabecera__acciones" data-acciones>
+        <a class="boton boton--secundario" href="{% url 'compras:nueva_cotizacion' obra.pk %}">Capturar otra cotización</a>
+      </div>
+    {% endif %}
+  </header>
+
+  <div class="titulo">
+    <h1>{{ c.item.descripcion }}</h1>
+    <p class="titulo__meta">
+      {% if c.es_de_la_bolsa %}<span class="folio">{{ c.item.folio }}</span><span>Bolsa de la obra</span>{% else %}<span class="folio">{{ c.item.clave }}</span>{% endif %}
+      {% if c.elegida %}<span class="listo">Listo para pedir a {{ c.elegida.proveedor }}</span>{% endif %}
+      <span class="titulo__cifra" data-por-pedir>{{ c.cantidad|cifra }} {{ c.unidad }} por pedir</span>
+      {% if c.costo_de_opus is not None %}<span>Costo de Opus ${{ c.costo_de_opus|floatformat:"2g" }} / {{ c.unidad }} (solo referencia)</span>{% endif %}
+    </p>
+  </div>
+
+  {% if not c.elegida and c.ofertas %}
+    <p class="espera"><span class="espera__texto">{% include "_icono.html" with nombre="pendientes" %}<span>Hay varias cotizaciones: elige el proveedor.</span></span></p>
+  {% elif c.elegida.vencida %}
+    <p class="espera"><span class="espera__texto">{% include "_icono.html" with nombre="pendientes" %}<span>La cotización elegida está vencida: confirma el precio con {{ c.elegida.proveedor }} o pide otra antes de pedir.</span></span></p>
+  {% endif %}
+
+  <section class="seccion" aria-labelledby="cotizaciones">
+    <div class="seccion__cab">
+      <h2 id="cotizaciones">Cotizaciones{% if c.ofertas %} <span class="seccion__cuenta">{{ c.ofertas|length }}</span>{% endif %}</h2>
+    </div>
+    {% if c.ofertas %}
+      {% comment %}Las columnas de montos solo para quien los ve: a quien no, los precios ni llegan.{% endcomment %}
+      {% with con_montos=ve_costos %}
+        <div class="tabla tabla--apilada tabla--comparativo">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Proveedor</th>
+                {% if con_montos %}
+                  <th scope="col" class="numero">Precio sin IVA</th>
+                  {% if c.costo_de_opus is not None %}<th scope="col" class="numero">Contra Opus</th>{% endif %}
+                  {% if c.cantidad %}<th scope="col" class="numero">Lo por pedir</th>{% endif %}
+                {% endif %}
+                <th scope="col">Condiciones</th>
+                <th scope="col">Cotización</th>
+                <th scope="col"><span class="solo-lector">Elegir</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for o in c.ofertas %}
+                <tr{% if o.elegida %} class="oferta--elegida"{% endif %}>
+                  <td class="oferta__proveedor">{% if o.elegida %}<strong>{{ o.proveedor }}</strong>{% else %}{{ o.proveedor }}{% endif %}</td>
+                  {% if con_montos %}
+                    <td class="numero oferta__precio" data-etiqueta="Precio sin IVA">
+                      {% if o.precio is not None %}
+                        <span class="oferta__cifra">${{ o.precio|floatformat:"2g" }} / {{ o.unidad }}</span>
+                        {% if o.unidad != c.unidad %}<span class="oferta__linea tenue">= ${{ o.precio_comparable|floatformat:"2g" }} / {{ c.unidad }}</span>{% endif %}
+                      {% endif %}
+                    </td>
+                    {% if c.costo_de_opus is not None %}
+                      <td class="numero" data-etiqueta="Contra Opus">{% if o.precio is not None and o.costo_de_opus is not None %}<span class="oferta__cifra">{{ o.diferencia|porcentaje }}</span><span class="oferta__linea tenue">Opus ${{ o.costo_de_opus|floatformat:"2g" }} / {{ o.unidad }}</span>{% endif %}</td>
+                    {% endif %}
+                    {% if c.cantidad %}
+                      <td class="numero" data-etiqueta="Lo por pedir">{% if o.precio is not None %}<span class="oferta__cifra">${{ o.importe|floatformat:"2g" }}</span><span class="oferta__linea tenue">sin IVA</span>{% endif %}</td>
+                    {% endif %}
+                  {% endif %}
+                  <td class="oferta__condiciones" data-etiqueta="Condiciones">
+                    {% include "compras/_condiciones_de_cotizacion.html" with cot=o.cotizacion %}
+                    {% if o.cotizacion.otras_condiciones %}<span class="oferta__linea tenue">{{ o.cotizacion.otras_condiciones }}</span>{% endif %}
+                  </td>
+                  <td class="oferta__cotizacion" data-etiqueta="Cotización"><a href="{% url 'compras:cotizacion' o.cotizacion.pk %}">Cotización del {{ o.fecha|date:"j M Y" }}</a></td>
+                  <td class="oferta__eleccion">
+                    {% if o.elegida %}
+                      <strong class="oferta__elegido">Elegido</strong>
+                    {% elif elige %}
+                      <form method="post">
+                        {% csrf_token %}
+                        <input type="hidden" name="proveedor" value="{{ o.proveedor.pk }}">
+                        <button type="submit" class="boton boton--secundario">Elegir a {{ o.proveedor }}</button>
+                      </form>
+                    {% endif %}
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endwith %}
+    {% else %}
+      <p class="vacio">Aún no hay cotizaciones.</p>
+    {% endif %}
+  </section>
+
+  {% if c.por_pedir %}
+    <section class="seccion" aria-labelledby="de-donde" data-de-donde-sale>
+      <div class="seccion__cab"><h2 id="de-donde">De dónde sale lo por pedir</h2></div>
+      <ul class="historial">
+        {% for pendiente in c.por_pedir %}
+          {% if c.es_de_la_bolsa %}
+            <li data-origen>{{ pendiente.folio }} · {{ pendiente.por_pedir|cifra }} {{ pendiente.unidad }} · {{ pendiente.pedido_por }}{% if pendiente.nota %} · {{ pendiente.nota }}{% endif %}</li>
+          {% else %}
+            <li data-origen>{% if pendiente.requisicion_id in abiertas %}<a href="{% url 'compras:requisicion' pendiente.requisicion_id %}">{{ pendiente.requisicion.folio }}</a>{% else %}{{ pendiente.requisicion.folio }}{% endif %}{% if pendiente.requisicion.origen %} ({{ pendiente.requisicion.origen }}){% endif %} · {{ pendiente.cargado_a }} · {{ pendiente.por_pedir|cifra }} {{ pendiente.unidad }}</li>
+          {% endif %}
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+{% endblock %}

@@ -1,0 +1,382 @@
+"""Pantallas de presupuesto: publicar versiones y el visor del árbol."""
+
+import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+
+from cuentas.tests.montos import muestra_monto
+from obras.tests.utiles import (
+    asignar,
+    crear_administrador,
+    crear_obra,
+    crear_usuario,
+    nombrar,
+)
+from presupuesto.models import Presupuesto
+from presupuesto.tests import opus_sintetico
+from presupuesto.tests.utiles import (
+    archivo_sintetico,
+    de_otro_archivo,
+    modificado_en_opus,
+    muros_del_3_de_vuelta,
+    publicar_sintetico,
+    recursos_con,
+    renglon_de_opus,
+)
+from tests.elementos import elemento, elementos, texto
+
+pytestmark = pytest.mark.django_db
+
+TOTAL_DEL_FIRME = "13360.80"  # Firme del Edificio 1: 120.004 m2 × 111.34
+IMPORTE_DEL_CEMENTO = "13040.41"  # Cemento explotado en el Edificio 1 (13,040.408)
+
+
+@pytest.fixture
+def obra():
+    return crear_obra()
+
+
+@pytest.fixture
+def como_admin(client):
+    client.force_login(crear_administrador())
+    return client
+
+
+def _subir(client, obra, contenido, nombre="arboleda.presupuesto.json.gz"):
+    archivo = SimpleUploadedFile(nombre, contenido, content_type="application/gzip")
+    return client.post(reverse("presupuesto:subir", args=[obra.pk]), {"archivo": archivo})
+
+
+def test_el_administrador_sube_revisa_y_publica_la_primera_version(como_admin, obra):
+    respuesta = _subir(como_admin, obra, archivo_sintetico())
+    assert respuesta.status_code == 302
+
+    revision = como_admin.get(respuesta.url).text
+    assert "Versión base" in revision
+    assert "Arboleda sintético" in revision
+
+    publicada = como_admin.post(
+        respuesta.url, {"destino": "", "nombre": "Prototipo A", "tipo": "urbanizacion"}
+    )
+
+    presupuesto = Presupuesto.objects.get(obra=obra)
+    assert presupuesto.nombre == "Prototipo A"
+    assert publicada.url == reverse("presupuesto:presupuesto", args=[presupuesto.pk])
+    assert "Versión 1 de Prototipo A publicada" in como_admin.get(publicada.url).text
+
+
+def test_publicar_otra_vez_el_mismo_respaldo_avisa_que_no_deja_pendientes_ni_retirados(
+    como_admin, obra
+):
+    presupuesto = publicar_sintetico(obra).presupuesto
+    respuesta = _subir(como_admin, obra, archivo_sintetico())
+
+    revision = como_admin.get(respuesta.url).text
+    publicada = como_admin.post(respuesta.url, {}, follow=True).text
+
+    assert "Versión 2 de Arboleda sintético" in revision
+    assert "0 renglones nuevos" in revision
+    assert "0 retirados" in revision
+    assert "Versión 2 de Arboleda sintético publicada: 0 pendientes y 0 retirados." in publicada
+    assert presupuesto.versiones.count() == 2
+
+
+def test_la_revision_cuenta_los_renglones_nuevos_y_retirados_en_singular_y_en_plural(
+    como_admin, obra
+):
+    publicar_sintetico(obra)
+    respuesta = _subir(como_admin, obra, modificado_en_opus())  # 1 renglón nuevo y 2 retirados
+
+    cambios = texto(elemento(como_admin.get(respuesta.url).text, "[data-cambios]"))
+
+    assert cambios.startswith("1 renglón nuevo (")
+    assert ") y 2 retirados respecto de la versión vigente." in cambios
+    # Al revés: publicada esa, el archivo de antes trae 2 renglones nuevos y retira 1.
+    publicar_sintetico(obra, modificado_en_opus())
+    respuesta = _subir(como_admin, obra, archivo_sintetico())
+    cambios = texto(elemento(como_admin.get(respuesta.url).text, "[data-cambios]"))
+    assert cambios.startswith("2 renglones nuevos (")
+    assert ") y 1 retirado respecto de la versión vigente." in cambios
+
+
+def test_la_revision_muestra_la_fecha_del_respaldo_como_la_escribio_opus(como_admin, obra):
+    respaldo = {**opus_sintetico.tablas().respaldo, "BackupFinishDate": "2026-10-19T23:30:00"}
+    respuesta = _subir(como_admin, obra, archivo_sintetico(respaldo=respaldo))
+
+    revision = como_admin.get(respuesta.url).text
+
+    assert texto(elemento(revision, "[data-fecha-del-respaldo]")) == "19 Oct 2026, 23:30"
+    assert "2026-10-19T23:30" not in revision
+
+
+@pytest.mark.parametrize(
+    ("de_opus", "se_lee"),
+    [
+        ("19/10/2026 23:30", ["19/10/2026 23:30"]),
+        ("None", ["None"]),
+        ("", []),
+        # Control: con zona, la hora es la que escribió Opus, sin correrla a la de la obra.
+        ("2026-10-19T23:30:00-03:00", ["19 Oct 2026, 23:30"]),
+    ],
+)
+def test_una_fecha_del_respaldo_que_no_se_puede_leer_se_pinta_tal_cual(
+    como_admin, obra, de_opus, se_lee
+):
+    respaldo = {**opus_sintetico.tablas().respaldo, "BackupFinishDate": de_opus}
+    respuesta = _subir(como_admin, obra, archivo_sintetico(respaldo=respaldo))
+
+    revision = como_admin.get(respuesta.url)
+
+    assert revision.status_code == 200
+    del_respaldo = elemento(revision.text, "[data-respaldo]")
+    assert "arboleda-sintetico.bak" in del_respaldo
+    fechas = [texto(f) for f in elementos(del_respaldo, "[data-fecha-del-respaldo]")]
+    assert fechas == se_lee
+    assert ("(" in texto(del_respaldo)) == bool(se_lee)
+
+
+def test_un_archivo_que_no_es_del_importador_se_rechaza(como_admin, obra):
+    respuesta = _subir(como_admin, obra, b"no es un archivo del importador")
+
+    assert respuesta.status_code == 200
+    assert "no es un archivo del importador de Opus" in respuesta.text
+
+
+def test_un_archivo_con_el_gzip_danado_se_rechaza_con_mensaje(como_admin, obra):
+    datos = archivo_sintetico()
+    danado = datos[:10] + b"\xff" * 30 + datos[40:]
+
+    respuesta = _subir(como_admin, obra, danado)
+
+    assert respuesta.status_code == 200
+    assert "El archivo no es válido" in respuesta.text
+
+
+def test_un_proyecto_de_opus_con_nombre_muy_largo_se_publica_con_el_nombre_recortado(
+    como_admin, obra
+):
+    largo = "Fraccionamiento " * 20  # 320 caracteres; el nombre del presupuesto admite 200
+    respuesta = _subir(como_admin, obra, de_otro_archivo(nombre=largo))
+
+    revision = como_admin.get(respuesta.url)
+    publicada = como_admin.post(respuesta.url, {"destino": "", "tipo": "urbanizacion"})
+
+    assert largo in revision.text  # El proyecto de Opus se muestra completo.
+    assert publicada.status_code == 302
+    presupuesto = Presupuesto.objects.get(obra=obra)
+    assert len(presupuesto.nombre) == 200
+    assert presupuesto.vigente.origen["proyecto"] == largo
+
+
+def test_solo_el_administrador_publica(client, obra):
+    control = crear_usuario("control")
+    asignar(control, "control-de-obra", obra)
+    archivo = publicar_sintetico(obra).archivo
+    client.force_login(control)
+
+    assert client.get(reverse("presupuesto:subir", args=[obra.pk])).status_code == 403
+    assert client.get(reverse("presupuesto:revisar", args=[archivo.pk])).status_code == 403
+
+
+def test_el_administrador_resuelve_en_pantalla_la_clave_que_no_coincide(como_admin, obra):
+    publicar_sintetico(obra)
+    recursos = recursos_con("MAT-CEM", UnidadMedida="saco", Descripcion="Cemento CPC 30R")
+    respuesta = _subir(como_admin, obra, de_otro_archivo(recursos=recursos))
+
+    revision = como_admin.get(respuesta.url).text
+    nuevo = {"destino": "", "nombre": "Urbanización", "tipo": "urbanizacion"}
+    sin_decidir = como_admin.post(respuesta.url, nuevo)
+    decidido = como_admin.post(respuesta.url, {**nuevo, "resolucion-MAT-CEM": "archivo"})
+
+    assert "MAT-CEM" in revision
+    assert "saco" in revision
+    assert "Falta decidir la unidad y descripción de: MAT-CEM." in sin_decidir.text
+    assert decidido.status_code == 302
+    assert Presupuesto.objects.filter(obra=obra, nombre="Urbanización").exists()
+
+
+def _ver(client, rol, obra):
+    usuario = crear_usuario(rol)
+    asignar(usuario, rol, obra)
+    client.force_login(usuario)
+    return client
+
+
+def _url_renglon(presupuesto, opus_id, vista="renglon", version=None):
+    url = reverse(
+        f"presupuesto:{vista}", args=[presupuesto.pk, renglon_de_opus(presupuesto, opus_id).pk]
+    )
+    return url if version is None else f"{url}?version={version}"
+
+
+def test_el_visor_recorre_el_arbol_vigente_y_explota_un_agrupador(client, obra):
+    presupuesto = publicar_sintetico(obra).presupuesto
+    _ver(client, "residente", obra)
+
+    inicio = client.get(reverse("presupuesto:presupuesto", args=[presupuesto.pk])).text
+    edificio = client.get(_url_renglon(presupuesto, 20)).text
+    explosion = client.get(_url_renglon(presupuesto, 20, "explosion")).text
+
+    # El árbol vigente: su única fila, «Presupuesto» (renglón 2), con la liga a su renglón.
+    liga = f'href="{_url_renglon(presupuesto, 2)}">Presupuesto</a>'
+    assert liga in elemento(inicio, "[data-arbol]")
+    assert "Cimentación" in edificio
+    assert "Muros" in edificio
+    assert "Cemento gris" in explosion
+    assert "65.2020" in explosion  # bultos, en unidad de Opus
+    assert "bulto" in explosion
+
+
+@pytest.mark.parametrize("vista", ["renglon", "explosion"])
+def test_quien_no_debe_ver_montos_no_los_ve_en_el_visor(client, obra, vista):
+    presupuesto = publicar_sintetico(obra).presupuesto
+    opus_id, monto = (23, TOTAL_DEL_FIRME) if vista == "renglon" else (20, IMPORTE_DEL_CEMENTO)
+    url = _url_renglon(presupuesto, opus_id, vista)
+
+    assert muestra_monto(_ver(client, "compras", obra).get(url), monto)
+    assert not muestra_monto(_ver(client, "almacenista", obra).get(url), monto)
+
+
+def test_las_versiones_anteriores_se_siguen_consultando(client, obra):
+    presupuesto = publicar_sintetico(obra).presupuesto
+    publicar_sintetico(obra, modificado_en_opus())
+    _ver(client, "control-de-obra", obra)
+
+    vigente_3 = client.get(_url_renglon(presupuesto, 30)).text
+    base_3 = client.get(_url_renglon(presupuesto, 30, version=1)).text
+    versiones = client.get(reverse("presupuesto:presupuesto", args=[presupuesto.pk])).text
+
+    assert "Muros" not in vigente_3
+    assert "Muros" in base_3
+    assert "Versión base" in versiones
+    assert "1 pendiente · 2 retirados" in texto(elemento(versiones, "[data-version='2']"))
+
+
+def _cambios(html, numero):
+    """Lo que dice la columna «Cambios» (la última) del renglón de esa versión."""
+    return texto(elemento(html, f"[data-version='{numero}']")).rsplit(" · ", 1)
+
+
+def test_cada_version_cuenta_sus_renglones_nuevos_y_los_que_retira_de_la_anterior(client, obra):
+    presupuesto = publicar_sintetico(obra).presupuesto
+    publicar_sintetico(obra, modificado_en_opus())  # 1 nuevo (40); retira 31 y 32
+    publicar_sintetico(obra, muros_del_3_de_vuelta())  # vuelven 31 y 32, nuevo 41; retira 40
+    _ver(client, "control-de-obra", obra)
+
+    versiones = client.get(reverse("presupuesto:presupuesto", args=[presupuesto.pk])).text
+
+    assert _cambios(versiones, 1)[-1] == "0 retirados"
+    assert _cambios(versiones, 1)[0].endswith(" 0 pendientes")
+    assert _cambios(versiones, 2)[-1] == "2 retirados"
+    assert _cambios(versiones, 2)[0].endswith(" 1 pendiente")
+    # Contados contra la base, serían 0 retirados: se cuentan contra la anterior.
+    assert _cambios(versiones, 3)[-1] == "1 retirado"
+    assert _cambios(versiones, 3)[0].endswith(" 3 pendientes")
+
+
+def _con_versiones(obra, cuantas):
+    contenidos = [None, modificado_en_opus(), muros_del_3_de_vuelta(), modificado_en_opus()]
+    for contenido in contenidos[:cuantas]:
+        presupuesto = publicar_sintetico(obra, contenido).presupuesto
+    return presupuesto
+
+
+def _consultas_de_la_pagina(client, presupuesto):
+    with CaptureQueriesContext(connection) as consultas:
+        pagina = client.get(reverse("presupuesto:presupuesto", args=[presupuesto.pk]))
+    return pagina.text, len(consultas)
+
+
+def test_la_tabla_de_versiones_no_hace_mas_consultas_con_mas_versiones(client):
+    chica, grande = crear_obra("Chica"), crear_obra("Grande")
+    de_dos, de_cuatro = _con_versiones(chica, 2), _con_versiones(grande, 4)
+    usuario = crear_usuario("control-de-obra")
+    asignar(usuario, "control-de-obra", chica)
+    asignar(usuario, "control-de-obra", grande)
+    client.force_login(usuario)
+
+    _, con_dos = _consultas_de_la_pagina(client, de_dos)
+    pagina, con_cuatro = _consultas_de_la_pagina(client, de_cuatro)
+
+    assert con_cuatro == con_dos
+    # Control: la tabla trae las cuatro versiones, cada una con su número.
+    renglones = elementos(pagina, "[data-version]")
+    assert [r.split('data-version="')[1].split('"')[0] for r in renglones] == ["4", "3", "2", "1"]
+
+
+def test_la_historia_de_versiones_nombra_a_quien_publico_con_su_nombre(client, obra):
+    quien = nombrar(crear_administrador("asofia"), "Ana Sofía", "Treviño Morales")
+    presupuesto = publicar_sintetico(obra).presupuesto
+    publicar_sintetico(obra, modificado_en_opus(), quien=quien)
+    _ver(client, "control-de-obra", obra)
+
+    versiones = client.get(reverse("presupuesto:presupuesto", args=[presupuesto.pk])).text
+
+    assert "Ana Sofía Treviño Morales (asofia)" in elemento(versiones, "[data-version='2']")
+    assert "admin-presupuestos" in elemento(versiones, "[data-version='1']")
+
+
+def test_quien_no_tiene_rol_en_la_obra_no_ve_su_presupuesto(client, obra):
+    presupuesto = publicar_sintetico(obra).presupuesto
+    _ver(client, "residente", crear_obra("Real del Valle"))
+
+    assert client.get(reverse("presupuesto:presupuesto", args=[presupuesto.pk])).status_code == 403
+    assert client.get(_url_renglon(presupuesto, 20, "explosion")).status_code == 403
+
+
+# Sin lo que va en porcentaje (Herramienta menor, `(%)mo`), por unidad: Muro 113.40 - 2.40 y Firme
+# 111.34 - 0.24 (el muro que lleva dentro). Raíz: 3 × (40 × 111.00 + 120.004 × 111.10).
+RAIZ_SIN_BOLSA = "53317.33"  # 53,317.3332, lo mismo que suma su explosión sin la bolsa
+RAIZ_CON_BOLSA = "53690.40"  # el total de Opus
+
+
+def test_sin_permiso_de_ver_la_bolsa_el_renglon_raiz_muestra_lo_mismo_que_su_explosion(
+    client, obra
+):
+    presupuesto = publicar_sintetico(obra).presupuesto
+    residente = _ver(client, "residente", obra)  # ve costos, no la bolsa
+
+    renglon = residente.get(_url_renglon(presupuesto, 1))
+    explosion = residente.get(_url_renglon(presupuesto, 1, "explosion"))
+
+    assert muestra_monto(explosion, RAIZ_SIN_BOLSA)
+    assert muestra_monto(renglon, RAIZ_SIN_BOLSA)
+    assert not muestra_monto(renglon, RAIZ_CON_BOLSA)
+
+
+def test_con_permiso_de_ver_la_bolsa_el_importe_incluye_lo_que_va_en_porcentaje(client, obra):
+    presupuesto = publicar_sintetico(obra).presupuesto
+    compras = _ver(client, "compras", obra)  # ve costos y la bolsa
+
+    renglon = compras.get(_url_renglon(presupuesto, 1))
+
+    assert muestra_monto(renglon, RAIZ_CON_BOLSA)
+    assert not muestra_monto(renglon, RAIZ_SIN_BOLSA)
+
+
+@pytest.mark.parametrize(
+    ("opus_id", "sin_bolsa", "con_bolsa"),
+    [
+        # Edificio 1: su importe y el de sus agrupadores (Cimentación y Muros) en el árbol.
+        (20, ["17772.44", "13332.44", "4440.00"], ["17896.80", "13360.80", "4536.00"]),
+        # Muros: el concepto Muro (40 m2), su precio unitario y su importe.
+        (21, ["111.00", "4440.00"], ["113.40", "4536.00"]),
+        # Cimentación: el concepto Firme (120.004 m2).
+        (23, ["111.10", "13332.44"], ["111.34", "13360.80"]),
+    ],
+)
+def test_en_el_arbol_cada_agrupador_y_concepto_excluye_la_bolsa_si_no_se_puede_ver(
+    client, obra, opus_id, sin_bolsa, con_bolsa
+):
+    presupuesto = publicar_sintetico(obra).presupuesto
+    url = _url_renglon(presupuesto, opus_id)
+
+    residente = _ver(client, "residente", obra).get(url)
+    assert all(muestra_monto(residente, monto) for monto in sin_bolsa)
+    assert not any(muestra_monto(residente, monto) for monto in con_bolsa)
+
+    compras = _ver(client, "compras", obra).get(url)
+    assert all(muestra_monto(compras, monto) for monto in con_bolsa)
+    assert not any(muestra_monto(compras, monto) for monto in sin_bolsa)

@@ -1,0 +1,35 @@
+{% comment %}«Cancelar renglón» (quien pidió) y «Rechazar» (compras) de un renglón del lote elegido de la requisición enviada, con su ventana de motivo. Solo el renglón por pedir del que nada se ha pedido (`RenglonDeRequisicion.sin_nada_pedido`): el pedido en parte ya no se cancela ni se rechaza (`requisiciones._resolver`). El envío lleva el insumo y el lote (`aqui`), para volver ahí (`views._en_el_lote`).{% endcomment %}
+{% if renglon.sin_nada_pedido %}
+  {% if cancela %}<button type="button" class="por-insumo__llenar" popovertarget="cancelar-renglon-{{ renglon.pk }}" data-accion-del-renglon>Cancelar renglón</button>{% endif %}
+  {% if rechaza %}<button type="button" class="por-insumo__llenar" popovertarget="rechazar-renglon-{{ renglon.pk }}" data-accion-del-renglon>Rechazar</button>{% endif %}
+  {% if cancela %}
+    <div id="cancelar-renglon-{{ renglon.pk }}" class="emergente" popover role="dialog" aria-labelledby="cancelar-renglon-{{ renglon.pk }}-titulo" aria-describedby="cancelar-renglon-{{ renglon.pk }}-cual">
+      <form method="post" action="{% url 'compras:cancelar_renglon' renglon.pk %}{{ aqui }}" class="formulario">
+        {% csrf_token %}
+        <h2 id="cancelar-renglon-{{ renglon.pk }}-titulo">Cancelar renglón</h2>
+        <p class="tenue" id="cancelar-renglon-{{ renglon.pk }}-cual">{{ renglon.insumo.descripcion }} · {{ renglon.cargado_a }}</p>
+        <label for="cancelar-{{ renglon.pk }}">Motivo</label>
+        <input type="text" name="motivo" id="cancelar-{{ renglon.pk }}" required>
+        <div class="acciones">
+          <button type="submit" class="boton boton--peligro">Cancelar renglón</button>
+          <button type="button" class="boton boton--secundario" popovertarget="cancelar-renglon-{{ renglon.pk }}" popovertargetaction="hide">Volver</button>
+        </div>
+      </form>
+    </div>
+  {% endif %}
+  {% if rechaza %}
+    <div id="rechazar-renglon-{{ renglon.pk }}" class="emergente" popover role="dialog" aria-labelledby="rechazar-renglon-{{ renglon.pk }}-titulo" aria-describedby="rechazar-renglon-{{ renglon.pk }}-cual">
+      <form method="post" action="{% url 'compras:rechazar' renglon.pk %}{{ aqui }}" class="formulario">
+        {% csrf_token %}
+        <h2 id="rechazar-renglon-{{ renglon.pk }}-titulo">Rechazar</h2>
+        <p class="tenue" id="rechazar-renglon-{{ renglon.pk }}-cual">{{ renglon.insumo.descripcion }} · {{ renglon.cargado_a }}</p>
+        <label for="rechazar-{{ renglon.pk }}">Motivo (lo verá quien pidió)</label>
+        <input type="text" name="motivo" id="rechazar-{{ renglon.pk }}" required>
+        <div class="acciones">
+          <button type="submit" class="boton boton--peligro">Rechazar renglón</button>
+          <button type="button" class="boton boton--secundario" popovertarget="rechazar-renglon-{{ renglon.pk }}" popovertargetaction="hide">Volver</button>
+        </div>
+      </form>
+    </div>
+  {% endif %}
+{% endif %}

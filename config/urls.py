@@ -1,0 +1,26 @@
+"""Rutas de la app. Cada app del dominio agrega las suyas con include()."""
+
+from django.contrib import admin
+from django.urls import include, path
+
+from config import views
+
+admin.site.site_header = "Control de Obra (emergencias)"
+
+urlpatterns = [
+    path("", views.inicio, name="inicio"),
+    path("salud/", views.salud, name="salud"),
+    path("", include("cuentas.urls")),
+    path("obras/", include("obras.urls")),
+    path("presupuestos/", include("presupuesto.urls")),
+    path("compras/", include("compras.urls")),
+    path("almacen/", include("almacen.urls")),
+    path("avance/", include("avance.urls")),
+    path("cobro/", include("cobro.urls")),
+    path("programa/", include("programa.urls")),
+    path("subcontratos/", include("subcontratos.urls")),
+    path("nomina/", include("nomina.urls")),
+    path("reportes/", include("reportes.urls")),
+    # El admin de Django es solo para emergencias técnicas (ADR 0004).
+    path("admin-emergencia/", admin.site.urls),
+]

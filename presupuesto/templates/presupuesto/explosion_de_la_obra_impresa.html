@@ -1,0 +1,22 @@
+{% extends "presupuesto/impresion_de_la_explosion.html" %}
+
+{% block titulo %}Explosión de insumos · {{ obra.nombre }}{% endblock %}
+
+{% block datos %}
+  <div data-dato="obra"><dt>Obra</dt><dd>{{ obra.nombre }}</dd></div>
+  <div data-dato="presupuestos"><dt>Presupuestos</dt><dd class="impresion__lista">{% for presupuesto in explosion.marcados %}<span data-presupuesto-marcado>{{ presupuesto.nombre }} (versión vigente {{ presupuesto.vigente.numero }})</span>{% empty %}ninguno publicado{% endfor %}</dd></div>
+{% endblock %}
+
+{% block cuerpo %}
+  {% if explosion.presupuestos %}
+    {% include "presupuesto/_sin_salarios_de_la_explosion.html" %}
+
+    {% include "presupuesto/_total_de_la_explosion.html" with titulo="Total de la obra" %}
+
+    {% for suyo in explosion.por_presupuesto %}
+      {% include "presupuesto/_presupuesto_de_la_explosion.html" %}
+    {% endfor %}
+  {% else %}
+    <p class="vacio" data-sin-presupuestos>La obra no tiene presupuestos publicados, así que no tiene explosión de insumos.</p>
+  {% endif %}
+{% endblock %}

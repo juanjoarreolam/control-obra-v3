@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% load rotulos sin_salario %}
+
+{% block titulo %}Pagado contra ganado · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li>Mano de obra</li>
+        <li><span aria-current="page">Pagado contra ganado</span></li>
+      </ol>
+    </nav>
+    <div class="cabecera__acciones">
+      <a class="boton boton--secundario" href="{% url 'nomina:semanal' obra.pk %}" title="Nómina semanal de {{ obra.nombre }}">Nómina semanal</a>
+    </div>
+  </header>
+
+  <div class="titulo">
+    <h1>Pagado contra ganado</h1>
+    {% de_toda_la_obra obra %}
+    <p class="titulo__meta"><span>{{ obra.nombre }}</span><span>{% if not ve_costos %}lo pagado a la cuadrilla de cada maistro mayor por semana{% elif con_el_real %}lo pagado a la cuadrilla de cada maistro mayor contra el valor ganado de mano de obra a salario base, con el de salario real al lado, con la versión vigente{% else %}lo pagado a la cuadrilla de cada maistro mayor contra el valor ganado de mano de obra a salario real, con la versión vigente{% endif %}</span></p>
+  </div>
+
+  {% if comparacion.sin_salario_base %}
+    <p class="mensaje mensaje--warning" data-sin-salario-base>El valor ganado va a salario real, con el factor de salario real de Opus, que la nómina no trae: {% sin_salario_de_cada_presupuesto comparacion.sin_salario_base %}.</p>
+  {% endif %}
+
+  {% with acumulado=comparacion.acumulado %}
+    <section class="seccion" aria-labelledby="acumulado" data-acumulado>
+      <div class="seccion__cab"><h2 id="acumulado">Acumulado de la obra</h2></div>
+      <div class="tabla tabla--comparacion{% if ve_costos %} tabla--comparacion-costos{% endif %}{% if con_el_real %} tabla--comparacion-con-el-real{% endif %}">
+        <table>
+          <thead>
+            {% include "nomina/_encabezado_de_la_comparacion.html" %}
+          </thead>
+          <tbody>
+            {% for renglon in acumulado %}
+              {% if renglon.maistro %}
+                {% include "nomina/_renglon_de_la_comparacion.html" with nombre=renglon.maistro.nombre %}
+              {% elif ve_costos %}
+                {% include "nomina/_renglon_de_la_comparacion.html" with nombre="Sin maistro" marca="sin-maistro" %}
+              {% endif %}
+            {% endfor %}
+            {% if comparacion.previa.pagado is not None or ve_costos %}
+              {% include "nomina/_renglon_de_la_comparacion.html" with renglon=comparacion.previa nombre="Nómina previa contra el saldo inicial de avance" marca="previa" %}
+            {% endif %}
+          </tbody>
+          <tfoot>
+            {% include "nomina/_renglon_de_la_comparacion.html" with renglon=comparacion.total nombre="Total de la obra" marca="total-de-la-obra" %}
+          </tfoot>
+        </table>
+      </div>
+    </section>
+  {% endwith %}
+
+  <section class="seccion" aria-labelledby="por-semana">
+    <div class="seccion__cab"><h2 id="por-semana">Por semana</h2></div>
+    {% if not comparacion.semanas %}
+      <p class="vacio">Aún no hay nómina semanal ni avance capturado con maistro en la obra.</p>
+    {% else %}
+      <nav class="comparacion__navegacion semanas__ir" aria-label="Semanas">
+        {% if anterior %}<a class="boton boton--secundario" href="{{ anterior }}">Semana anterior</a>{% endif %}
+        <strong class="semanas__elegida">Semana del {{ elegida.semana.inicio|date:"d/m/Y" }}{% if elegida.semana == en_curso %} (en curso){% endif %}</strong>
+        {% if siguiente %}<a class="boton boton--secundario" href="{{ siguiente }}">Semana siguiente</a>{% endif %}
+      </nav>
+      <div class="tabla tabla--comparacion comparacion{% if ve_costos %} tabla--comparacion-costos{% endif %}{% if con_el_real %} tabla--comparacion-con-el-real{% endif %}">
+        <table>
+          <thead>
+            {% include "nomina/_encabezado_de_la_comparacion.html" %}
+          </thead>
+          {% for fila in comparacion.semanas %}
+            <tbody class="comparacion__semana{% if fila.semana == elegida.semana %} comparacion__semana--elegida{% endif %}" data-semana="{{ fila.semana.inicio|date:'Y-m-d' }}">
+              <tr class="comparacion__cabeza"><th colspan="{{ columnas }}" scope="rowgroup">Semana del {{ fila.semana.inicio|date:"d/m/Y" }} al {{ fila.semana.fin|date:"d/m/Y" }}{% if fila.semana == en_curso %} (en curso){% endif %}</th></tr>
+              {% for renglon in fila.renglones %}
+                {% if renglon.maistro %}
+                  {% include "nomina/_renglon_de_la_comparacion.html" with nombre=renglon.maistro.nombre %}
+                {% elif ve_costos %}
+                  {% include "nomina/_renglon_de_la_comparacion.html" with nombre="Sin maistro" marca="sin-maistro" %}
+                {% endif %}
+              {% empty %}
+                <tr><td colspan="{{ columnas }}" class="tenue">Sin nómina ni avance con maistro.</td></tr>
+              {% endfor %}
+              {% if fila.renglones %}
+                {% include "nomina/_renglon_de_la_comparacion.html" with renglon=fila.total nombre="Total de la semana" clase="comparacion__total" %}
+              {% endif %}
+            </tbody>
+          {% endfor %}
+        </table>
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

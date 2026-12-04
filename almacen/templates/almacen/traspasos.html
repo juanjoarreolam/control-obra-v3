@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% load rotulos %}
+
+{% block titulo %}Traspasos · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li>Almacén</li>
+        <li><span aria-current="page">Traspasos</span></li>
+      </ol>
+    </nav>
+    <div class="cabecera__acciones">
+      <a class="boton boton--secundario" href="{% url 'almacen:existencias' obra.pk %}">Existencias</a>
+      {% if envia %}<a class="boton" href="{% url 'almacen:enviar_traspaso' obra.pk %}">Enviar a otra obra</a>{% endif %}
+    </div>
+  </header>
+
+  <div class="titulo">
+    <h1>Traspasos</h1>
+    {% de_toda_la_obra obra %}
+    <p class="titulo__meta"><span>Almacén de {{ obra.nombre }}</span></p>
+  </div>
+
+  <section class="seccion" aria-labelledby="en-transito">
+    <div class="seccion__cab">
+      <h2 id="en-transito">En tránsito{% if en_transito %} <span class="seccion__cuenta">{{ en_transito|length }}</span>{% endif %}</h2>
+    </div>
+    {% if en_transito %}
+      <div class="tabla tabla--ligada tabla--lista">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Folio</th>
+              <th scope="col">Obra</th>
+              <th scope="col">Estado</th>
+              <th scope="col">Seguimiento</th>
+              <th scope="col">Enviado</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for t in en_transito %}{% include "almacen/_traspaso_en_lista.html" %}{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="vacio">No hay nada en tránsito.</p>
+    {% endif %}
+  </section>
+
+  <section class="seccion" aria-labelledby="recibidos">
+    <div class="seccion__cab">
+      <h2 id="recibidos">Recibidos{% if recibidos %} <span class="seccion__cuenta">{{ recibidos|length }}</span>{% endif %}</h2>
+    </div>
+    {% if recibidos %}
+      <div class="tabla tabla--ligada tabla--lista">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Folio</th>
+              <th scope="col">Obra</th>
+              <th scope="col">Estado</th>
+              <th scope="col">Seguimiento</th>
+              <th scope="col">Enviado</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for t in recibidos %}{% include "almacen/_traspaso_en_lista.html" %}{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="vacio">Aún no hay traspasos recibidos.</p>
+    {% endif %}
+  </section>
+{% endblock %}

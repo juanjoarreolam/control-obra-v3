@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+
+{% block titulo %}Avance de {{ presupuesto.nombre }} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'avance:obra' obra.pk %}{% if filtrado %}?{{ filtrado }}{% endif %}">Avance</a></li>
+        <li><span aria-current="page">{{ presupuesto.nombre }}</span></li>
+      </ol>
+    </nav>
+    {% if del_presupuesto.lotes %}
+      <div class="cabecera__acciones">
+        <a class="boton boton--secundario" href="{% url 'avance:posiciones' presupuesto.pk %}">Cada partida en todos los lotes</a>
+      </div>
+    {% endif %}
+  </header>
+
+  <div class="titulo">
+    <h1>{{ presupuesto.nombre }}</h1>
+    <p class="titulo__meta"><span>{{ del_presupuesto.lotes|length }} lote{{ del_presupuesto.lotes|length|pluralize }}</span><span>elige uno para capturar su avance</span></p>
+  </div>
+
+  {% include "_filtro_de_lotes.html" %}
+  {% with de_que=de_lo_filtrado|default:"del presupuesto" %}
+    {% include "avance/_resumen.html" with avance=del_presupuesto.avance titulo="Avance físico "|add:de_que detalle="Ponderado por el importe de Opus de cada partida de control" no_entra=del_presupuesto.no_entra %}
+  {% endwith %}
+
+  <section class="seccion" aria-labelledby="lotes">
+    <div class="seccion__cab">
+      <h2 id="lotes">Lotes{% if del_presupuesto.lotes %} <span class="seccion__cuenta">{{ del_presupuesto.lotes|length }}</span>{% endif %}</h2>
+    </div>
+    {% if del_presupuesto.lotes %}
+      {% with con_importe=del_presupuesto.avance.importe %}
+        <div class="tabla tabla--ligada tabla--lista">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Lote</th>
+                <th scope="col">Manzana y etapa</th>
+                <th scope="col">Partidas al 100 %</th>
+                <th scope="col" class="numero">Avance físico</th>
+                {% if con_importe is not None %}<th scope="col" class="numero">Importe</th>{% endif %}
+              </tr>
+            </thead>
+            {% if grupos %}
+              {% for del_grupo in grupos %}
+                {% with grupo=del_grupo.grupo avance=del_grupo.avance %}
+                  <tbody data-grupo="{{ grupo.etiqueta }}">
+                    {% if con_importe is not None %}{% include "_banda_de_grupo.html" with columnas=5 detalle="avance/_avance_del_grupo.html" %}{% else %}{% include "_banda_de_grupo.html" with columnas=4 detalle="avance/_avance_del_grupo.html" %}{% endif %}
+                    {% for del_lote in grupo.filas %}{% include "avance/_lote_con_avance.html" %}{% endfor %}
+                  </tbody>
+                {% endwith %}
+              {% endfor %}
+            {% else %}
+              <tbody data-lotes>
+                {% for del_lote in del_presupuesto.lotes %}{% include "avance/_lote_con_avance.html" %}{% endfor %}
+              </tbody>
+            {% endif %}
+          </table>
+        </div>
+      {% endwith %}
+    {% elif etapa or manzana %}
+      <p class="vacio">Ningún lote con esa etapa y esa manzana.</p>
+    {% else %}
+      <p class="vacio">La versión vigente no tiene lotes.</p>
+    {% endif %}
+  </section>
+
+  {% if retirados %}
+    <details class="desplegable">
+      <summary>{{ retirados|length }} lote{{ retirados|length|pluralize }} retirado{{ retirados|length|pluralize }} con avance</summary>
+      <p class="tenue">Ya no están en la versión vigente: su avance se ve, pero no se captura ni cuenta en el %.</p>
+      <div class="tabla tabla--ligada tabla--lista tabla--elegir tabla--sin-folio">
+        <table>
+          <thead><tr><th scope="col">Lote</th><th scope="col"><span class="solo-lector">Estado</span></th></tr></thead>
+          <tbody>
+            {% for lote in retirados %}
+              <tr class="renglon--apagado"><td class="celda--titulo"><a class="folio" href="{% url 'avance:lote' presupuesto.pk lote.pk %}">{{ lote.nombre }}</a></td><td class="celda--estado"><span class="etiqueta etiqueta--retirado">retirado</span></td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  {% endif %}
+{% endblock %}

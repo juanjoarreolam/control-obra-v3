@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+
+{% block titulo %}Estimación {{ estimacion.numero }} · {{ contrato.folio }} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'subcontratos:contratos' obra.pk %}">Contratistas</a></li>
+        <li><a href="{% url 'subcontratos:estimaciones' contrato.pk %}">Estimaciones del {{ contrato.folio }}</a></li>
+        <li><span aria-current="page">{{ estimacion.folio }}</span></li>
+      </ol>
+    </nav>
+    {% if registra %}
+      <div class="cabecera__acciones">
+        <a class="boton boton--secundario" href="{% url 'subcontratos:pagos' contrato.pk %}">Registrar pago</a>
+      </div>
+    {% endif %}
+  </header>
+
+  <div class="titulo">
+    <div class="titulo__fila">
+      <h1>Estimación {{ estimacion.numero }} de {{ contrato.contratista }}</h1>
+      <span class="etiqueta etiqueta--{{ estimacion.estado }}">{{ estimacion.get_estado_display }}</span>
+    </div>
+    <p class="titulo__meta">
+      <span class="folio">{{ estimacion.folio }}</span>
+      <span>{{ contrato.get_tipo_display }} {{ contrato.folio }} en {{ obra.nombre }}</span>
+      <span>del {{ estimacion.inicio|date:"j M Y" }} al {{ estimacion.fin|date:"j M Y" }}</span>
+      <span class="titulo__total">${{ estimacion.liquido|floatformat:"2g" }} líquido a pagar</span>
+    </p>
+  </div>
+
+  {% if autoriza %}
+    <section class="espera sin-imprimir" aria-labelledby="autorizacion" data-autorizacion>
+      <div class="espera__texto">
+        {% include "_icono.html" with nombre="pendientes" %}
+        <div>
+          <strong id="autorizacion">Autorización</strong>
+          <span>Autorizada ya no cambia ni se cancela y pasa a pago; entonces compártele al contratista esta pantalla imprimible.</span>
+        </div>
+      </div>
+      <div class="acciones">
+        <form method="post" action="{% url 'subcontratos:autorizar_estimacion' estimacion.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="boton">Autorizar estimación</button>
+        </form>
+        <details class="accion">
+          <summary class="boton boton--peligro">Rechazar</summary>
+          <form method="post" action="{% url 'subcontratos:rechazar_estimacion' estimacion.pk %}" class="formulario">
+            {% csrf_token %}
+            <label for="rechazar">Motivo (vuelve a borrador y se recalcula al abrirlo)</label>
+            <input type="text" name="motivo" id="rechazar" required>
+            <button type="submit" class="boton boton--peligro">Rechazar estimación</button>
+          </form>
+        </details>
+      </div>
+    </section>
+  {% endif %}
+
+  <div class="hoja hoja--estimacion">
+    <div class="hoja__principal">
+      <section class="seccion" aria-labelledby="renglones">
+        <div class="seccion__cab"><h2 id="renglones">Renglones</h2></div>
+        {% include "subcontratos/_renglones.html" with agrupada=agrupada %}
+      </section>
+
+      <section class="seccion" aria-labelledby="del-contrato">
+        <div class="seccion__cab"><h2 id="del-contrato">Carátula</h2></div>
+        {% include "subcontratos/_caratula.html" with caratula=contenido.caratula parte="contrato" %}
+      </section>
+
+      {% if pagos is not None %}
+        <section class="seccion" aria-labelledby="pagos">
+          <div class="seccion__cab">
+            <h2 id="pagos">Pagos{% if pagos %} <span class="seccion__cuenta">{{ pagos|length }}</span>{% endif %}</h2>
+          </div>
+          {% if pagos %}
+            <div class="tabla tabla--apilada">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Fecha</th>
+                    <th scope="col">Referencia</th>
+                    <th scope="col">Factura</th>
+                    <th scope="col" class="numero">Monto</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for p in pagos %}
+                    <tr>
+                      <td><strong>{{ p.fecha|date:"j M Y" }}</strong></td>
+                      <td data-etiqueta="Referencia">{{ p.referencia }}</td>
+                      <td data-etiqueta="Factura">{% if p.folio_de_factura %}factura {{ p.folio_de_factura }}{% endif %}</td>
+                      <td data-etiqueta="Monto" class="numero">${{ p.monto|floatformat:"2g" }}</td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          {% else %}
+            <p class="vacio">Aún no hay pagos de esta estimación.</p>
+          {% endif %}
+          <p class="saldo-de-pagos">{% if saldo > 0 %}Saldo por pagar: <strong>${{ saldo|floatformat:"2g" }}</strong>{% else %}Pagada.{% endif %}</p>
+        </section>
+      {% endif %}
+    </div>
+
+    <aside class="hoja__lado" aria-label="Cuenta de la estimación">
+      <section class="lado__bloque" aria-labelledby="periodo">
+        <h2 id="periodo">Carátula del periodo</h2>
+        {% include "subcontratos/_caratula.html" with caratula=contenido.caratula parte="periodo" %}
+      </section>
+      <section class="lado__bloque" aria-labelledby="vida">
+        <h2 id="vida">Seguimiento</h2>
+        <dl class="vida">
+          <div class="vida__paso">
+            <dt class="vida__que">Envió</dt>
+            <dd class="vida__quien">{{ estimacion.enviada_por }}</dd>
+            <dd class="vida__cuando">{{ estimacion.enviada_en|date:"j M Y, H:i" }}</dd>
+          </div>
+          {% if estimacion.autorizada_por_id %}
+            <div class="vida__paso">
+              <dt class="vida__que">Autorizó</dt>
+              <dd class="vida__quien">{{ estimacion.autorizada_por }}</dd>
+              <dd class="vida__cuando">{{ estimacion.autorizada_en|date:"j M Y, H:i" }}</dd>
+            </div>
+          {% else %}
+            <div class="vida__paso vida__paso--espera">
+              <dt class="vida__que">Autoriza</dt>
+              <dd class="vida__quien">{% if autoriza %}Tú{% else %}Dirección{% endif %}</dd>
+            </div>
+          {% endif %}
+        </dl>
+      </section>
+    </aside>
+  </div>
+{% endblock %}

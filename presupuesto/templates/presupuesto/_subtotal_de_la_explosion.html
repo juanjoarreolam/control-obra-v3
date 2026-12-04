@@ -1,0 +1,4 @@
+{# El pie de un grupo de la explosión (el de `_banda_de_grupo.html` con `pie=True`, con las dos columnas de monto de la explosión): «Subtotal de …» y sus importes a salario base y a salario real. Solo si el grupo trae subtotal (con costos). Recibe `grupo` y `explosion` y, solo en la impresión, `sin_columnas_de_salario_real` (sin la columna de FSR ni la de salario real). #}{% if grupo.subtotal %}<tr class="banda banda--pie" data-subtotal-de-grupo>
+  <th scope="row" colspan="{% if sin_columnas_de_salario_real %}6{% else %}7{% endif %}">Subtotal de {{ grupo.etiqueta }}</th>
+  {% include "presupuesto/_importes_de_la_explosion.html" with importes=grupo.subtotal opciones=explosion.opciones que="subtotal" %}
+</tr>{% endif %}

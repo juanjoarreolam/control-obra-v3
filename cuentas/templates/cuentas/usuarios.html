@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+
+{% block titulo %}Usuarios · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>Administración</li>
+        <li><span aria-current="page">Usuarios</span></li>
+      </ol>
+    </nav>
+    <div class="cabecera__acciones">
+      <a class="boton" href="{% url 'cuentas:usuario_nuevo' %}">Nuevo usuario</a>
+    </div>
+  </header>
+
+  <div class="titulo">
+    <h1>Usuarios<span class="titulo-cuenta">{{ usuarios|length }}</span></h1>
+  </div>
+
+  <div class="tabla tabla--ligada tabla--lista">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Usuario</th>
+          <th scope="col">Nombre</th>
+          <th scope="col">Notas</th>
+          <th scope="col"><span class="solo-lector">Acción</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for u in usuarios %}
+          <tr data-usuario="{{ u.pk }}"{% if not u.is_active %} class="renglon--apagado"{% endif %}>
+            <td class="celda--folio">{% if u.editable %}<a class="folio" href="{% url 'cuentas:usuario' u.pk %}">{{ u.username }}</a>{% else %}<span class="folio">{{ u.username }}</span>{% endif %}</td>
+            <td class="celda--titulo">{{ u.get_full_name }}</td>
+            <td class="celda--estado usuario__notas">
+              {% if u.es_administrador %}<span>administrador</span>{% endif %}
+              {% if not u.is_active %}<span class="etiqueta etiqueta--retirado">desactivado</span>{% endif %}
+              {% if not u.editable %}<span class="tenue">técnico: solo los cambia un superusuario</span>{% endif %}
+            </td>
+            <td class="numero celda--accion">
+              {% if u.editable %}<a class="sobre-renglon" href="{% url 'cuentas:restablecer' u.pk %}">Restablecer contraseña</a>{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endblock %}

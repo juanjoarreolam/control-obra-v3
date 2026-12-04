@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% load cantidades %}
+
+{% block titulo %}Catálogo · {{ contrato }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'cobro:contratos' obra.pk %}">Contratos</a></li>
+        <li><a href="{% url 'cobro:contrato' contrato.pk %}">{{ contrato.numero }}</a></li>
+        <li><span aria-current="page">Catálogo</span></li>
+      </ol>
+    </nav>
+    {% if conceptos %}
+      <div class="cabecera__acciones">
+        <a class="boton boton--secundario" href="{% url 'cobro:unidades' contrato.pk %}">Unidades terminadas hoy</a>
+      </div>
+    {% endif %}
+  </header>
+
+  <div class="titulo">
+    <div class="titulo__fila">
+      <h1>Catálogo del contrato</h1>
+      {% if contrato.catalogo_abierto %}
+        <span class="etiqueta etiqueta--capturando">catálogo original abierto</span>
+      {% else %}
+        <span class="etiqueta etiqueta--cerrado">catálogo original cerrado el {{ contrato.catalogo_cerrado_en|date:"j M Y" }}</span>
+      {% endif %}
+    </div>
+    <p class="tenue">Los conceptos con los que se le cobra al cliente, con su cantidad contractual y su precio alzado por unidad.</p>
+    {% if contrato.catalogo_abierto %}
+      <p class="tenue">Mientras el catálogo original está abierto, los conceptos se capturan y se corrigen libremente. Al cerrarlo (o al crear el primer borrador de estimación), cada cambio y cada concepto nuevo citan un convenio modificatorio y quedan en el historial.</p>
+    {% else %}
+      <p class="tenue">Cada cambio a un concepto y cada extraordinario citan un convenio de catálogo y quedan en el historial del concepto.</p>
+    {% endif %}
+  </div>
+
+  <section class="seccion" aria-labelledby="conceptos">
+    <div class="seccion__cab">
+      <h2 id="conceptos">Conceptos{% if conceptos %} <span class="seccion__cuenta">{{ conceptos|length }}</span>{% endif %}</h2>
+    </div>
+    {% if conceptos %}
+      <div class="tabla tabla--ligada tabla--lista" data-catalogo>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Clave</th>
+              <th scope="col">Concepto</th>
+              <th scope="col" class="numero">Cantidad</th>
+              <th scope="col" class="numero">P.A.</th>
+              <th scope="col">Cuenta por</th>
+              <th scope="col">Planos</th>
+              <th scope="col" class="numero">Importe</th>
+            </tr>
+          </thead>
+          {% for grupo in grupos %}
+            <tbody data-grupo="{{ grupo.etiqueta }}">
+              {% include "_banda_de_grupo.html" with columnas=7 %}
+              {% for fila in grupo.filas %}{% with c=fila.concepto %}
+                <tr data-concepto="{{ c.pk }}">
+                  <td class="celda--folio"><a class="folio" href="{% url 'cobro:concepto' c.pk %}">{{ c.clave }}</a></td>
+                  <td class="celda--titulo cobro-concepto">{{ c.descripcion }}{% if c.extraordinario %} <span class="etiqueta">extraordinario · {{ c.convenio.numero }}</span>{% endif %}
+                    {% if fila.partidas %}
+                      <details class="cobro-ligadas" data-partidas-ligadas>
+                        <summary>Partidas de control <span class="tenue">· {{ c.ligadas }}</span></summary>
+                        {% include "cobro/_partidas_ligadas.html" with grupos=fila.partidas %}
+                      </details>
+                    {% endif %}
+                  </td>
+                  <td class="numero celda--fecha">{{ c.cantidad|cifra }} <span class="tenue">{{ c.unidad }}</span></td>
+                  <td class="numero celda--monto">${{ c.precio_alzado|floatformat:"2g" }}</td>
+                  <td class="celda--oculta">{% if c.ligadas %}{{ c.get_unidad_de_conteo_display }} <span class="tenue">· {{ c.ligadas }} posici{{ c.ligadas|pluralize:"ón,ones" }}</span>{% else %}<span class="etiqueta">a mano</span>{% endif %}</td>
+                  <td class="celda--oculta">{% for plano in c.planos.all %}{{ plano.nombre }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="tenue">Sin planos</span>{% endfor %}</td>
+                  <td class="numero celda--oculta">${{ fila.importe|floatformat:"2g" }}</td>
+                </tr>
+              {% endwith %}{% endfor %}
+              {% include "_banda_de_grupo.html" with columnas=7 pie=True subtotal=grupo.subtotal %}
+            </tbody>
+          {% endfor %}
+          <tfoot>
+            <tr data-total-del-catalogo>
+              <th scope="row" colspan="6">Total del catálogo</th>
+              <td class="numero"><strong>${{ total|floatformat:"2g" }}</strong></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    {% else %}
+      <p class="vacio">El catálogo del contrato aún no tiene conceptos.</p>
+    {% endif %}
+  </section>
+
+  {% if form %}
+    <section class="seccion cobro-columnas" aria-labelledby="nuevo">
+      <div class="seccion__cab"><h2 id="nuevo">Nuevo concepto</h2></div>
+      {% if not contrato.catalogo_abierto %}<p class="tenue">Con el catálogo original cerrado, un concepto nuevo es extraordinario: cita su convenio.</p>{% endif %}
+      {% include "_formulario.html" with boton="Agregar concepto" %}
+    </section>
+    {% if contrato.catalogo_abierto and conceptos %}
+      <section class="seccion zona" aria-labelledby="cerrar">
+        <div class="seccion__cab"><h2 id="cerrar">Cerrar catálogo original</h2></div>
+        <p class="tenue">Cuando el catálogo ya cuadra con el del contrato firmado. Después, cada cambio cita un convenio.</p>
+        <form method="post" action="{% url 'cobro:cerrar_catalogo' contrato.pk %}" class="acciones">
+          {% csrf_token %}
+          <button type="submit" class="boton boton--secundario">Cerrar catálogo original</button>
+        </form>
+      </section>
+    {% endif %}
+  {% endif %}
+{% endblock %}

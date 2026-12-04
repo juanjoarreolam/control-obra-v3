@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% load cantidades static %}
+
+{% block titulo %}Recibir {{ pedido.folio }} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'compras:recepciones' obra.pk %}">Recepciones</a></li>
+        <li><span aria-current="page">{{ pedido.folio }}</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>{{ pedido.proveedor }}</h1>
+    <p class="titulo__meta"><span>Recibir pedido</span><span>{{ pedido.empresa.nombre }}</span></p>
+  </div>
+
+  <form method="post" class="formulario recibir" data-subida="{% url 'compras:subida_de_remision' pedido.pk %}">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+
+    <div class="hoja">
+      {% comment %}En el celular la foto y la remisión van primero: es lo que se hace al bajar el material.{% endcomment %}
+      <aside class="hoja__lado" aria-label="Remisión">
+        <div class="foto-de-remision">
+          <label for="foto-de-remision"><strong>Foto de la remisión</strong></label>
+          <input type="file" id="foto-de-remision" accept="image/*" data-foto>
+          {{ form.foto }}
+          {{ form.foto.errors }}
+          <p class="tenue" data-estado-foto aria-live="polite">{% if foto %}Foto lista.{% else %}Tómala con la cámara o elígela de la galería.{% endif %}</p>
+          <img class="foto-de-remision__vista" data-vista-previa alt="Foto de la remisión"{% if foto %} src="{{ foto }}"{% else %} hidden{% endif %}>
+          <noscript><p class="errores">Para subir la foto hace falta tener JavaScript activado.</p></noscript>
+        </div>
+        <div class="recibir__campo">{{ form.remision.as_field_group }}</div>
+      </aside>
+
+      <div class="hoja__principal">
+        <section class="seccion" aria-labelledby="insumos">
+          <div class="seccion__cab">
+            <h2 id="insumos">Insumos <span class="seccion__cuenta">{{ form.insumos|length }}</span></h2>
+            <button type="button" class="boton boton--secundario" data-todo hidden>Llegó todo</button>
+          </div>
+          {% comment %}Un renglón por insumo del pedido (`compras.insumo_del_pedido`), con su campo: lo que llega se acredita en orden a sus renglones. Su detalle, de solo lectura, dice lo de cada lote y partida. La casilla «Llegó directo al frente» va por insumo: todo lo que llega de él va al frente o al almacén.{% endcomment %}
+          <div class="tabla tabla--recibir tabla--captura" data-insumos-por-recibir>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Insumo</th>
+                  <th scope="col" class="numero">Pedido</th>
+                  <th scope="col">Recibido</th>
+                  <th scope="col">Llegó</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for i in form.insumos %}
+                  <tr data-captura data-insumo-del-pedido="{{ i.insumo.clave }}">
+                    <td class="celda--insumo">
+                      <strong data-insumo>{{ i.insumo.descripcion }}</strong>
+                      <span class="tenue" data-entra-al-almacen>{% if i.insumo.es_de_la_bolsa %}Bolsa de la obra: no entra al almacén{% else %}{% if i.renglon.unidad_de_compra_id %}1 {{ i.insumo.unidad }} = {{ i.renglon.factor|cifra }} {{ i.insumo.insumo.unidad }} · {% endif %}entra al almacén{% endif %}</span>
+                      {% if not i.insumo.es_de_la_bolsa %}
+                        <details class="recibir__lotes" data-detalle-del-insumo>
+                          <summary>Por lote y partida · {{ i.renglones|length }}</summary>
+                          <ul>
+                            {% for r in i.renglones %}
+                              <li data-renglon-del-insumo>
+                                <span class="recibir__lote" data-lote>{{ r.renglon.renglon_de_requisicion.requisicion.folio }} · {{ r.renglon.renglon_de_requisicion.cargado_a }}</span>
+                                <span class="tenue">Pedido <span data-pedido>{{ r.pedido|cifra }}</span> · recibido <span data-recibido>{{ r.recibido|cifra }}</span> · faltan <span data-falta>{{ r.falta|cifra }}</span> {{ i.insumo.unidad }}</span>
+                              </li>
+                            {% endfor %}
+                          </ul>
+                        </details>
+                      {% endif %}
+                    </td>
+                    <td class="numero celda--cifra"><span class="cantidad"><span data-total-pedido>{{ i.pedido|cifra }}</span> {{ i.insumo.unidad }}</span></td>
+                    <td class="recibir__avance">
+                      <meter min="0" max="{{ i.pedido|stringformat:'s' }}" value="{{ i.recibido|stringformat:'s' }}" aria-label="Recibido contra lo comprometido"></meter>
+                      <p class="medida__texto" {% include "almacen/_en_unidad.html" with u=i.por_recibir rebasa="Llega más de lo que falta por recibir:" luego="Compras recibirá un aviso." %}><span>Recibido: <span data-total-recibido>{{ i.recibido|cifra }}</span> · faltan <span data-total-falta>{{ i.por_recibir.cifra|cifra }}</span> {{ i.insumo.unidad }}{% if i.por_recibir.opus %} {{ i.por_recibir.opus }}{% endif %}</span></p>
+                    </td>
+                    <td class="celda--captura">
+                      {% include "almacen/_cantidad_con_maximo.html" with campo=i.campo %}
+                      {% comment %}Sin nada por recibir la casilla no se ofrece: no queda lote sin duda (lo de más iría al último).{% endcomment %}
+                      {% if i.directo %}
+                        {% if i.falta %}<label class="casilla-directo" data-directo-al-frente><input type="checkbox" name="{{ i.directo.html_name }}" id="{{ i.directo.id_for_label }}"{% if i.directo.value %} checked{% endif %}> <span>Llegó directo al frente <span class="tenue">· {% if i.directo_a %}{{ i.directo_a }}{% else %}solo si llega justo lo que falta{% endif %}</span></span></label>{% endif %}
+                        {{ i.directo.errors }}
+                      {% endif %}
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <div class="recibir__campo">{{ form.nota.as_field_group }}</div>
+        <p class="tenue">Se puede recibir una parte; lo que falte se recibe después o compras cierra el pedido con faltante. Si llega más de lo pedido, compras recibe un aviso. Lo que llega directo al frente entra y sale a la vez, cargado a la partida de su requisición.</p>
+      </div>
+    </div>
+    <button type="submit" class="boton boton--fijo">Registrar recepción</button>
+  </form>
+  <script src="{% static 'js/subir-foto.js' %}" defer></script>
+  <script src="{% static 'js/remision.js' %}" defer></script>
+  <script src="{% static 'js/capturas.js' %}" defer></script>
+{% endblock %}

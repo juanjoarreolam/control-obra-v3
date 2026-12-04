@@ -1,0 +1,218 @@
+"""El pedido nuevo por insumo en Chromium (fixture `navegador`, ticket #669): el cambio de insumo
+en la lista, que muestra uno a la vez sin perder lo escrito; la lista y el total con IVA que siguen
+lo escrito; y, en el celular, la lista y el detalle apilados.
+
+El caso base de la spec #667 (`cemento_en_tres_lotes`): arena 0.8 m3 (R-2, Muros E1) y cemento
+gris 4, 6 y 5 bultos (R-1 E1, R-1 E2, R-2 E3), a $380 y $195 con Cemex. La lista va por clave: la
+arena primero."""
+
+import re
+from decimal import Decimal as D
+from urllib.parse import parse_qs
+
+import pytest
+from django.urls import reverse
+from playwright.sync_api import expect
+
+from compras import empresas, proveedores
+from compras.models import Pedido, RenglonDeRequisicion
+from compras.tests.test_por_insumo_en_navegador import _a_la_vista, _filtrar
+from compras.tests.utiles import arboleda, cantidad_en_el_pedido_nuevo, cemento_en_tres_lotes
+from obras.tests.utiles import crear_administrador
+from tests.navegador import CELULAR, LAPTOP, abrir, ancho_de_la_pagina, dentro_de
+
+pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
+
+
+@pytest.fixture
+def caso():
+    g = arboleda()
+    cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
+    empresas.dar_de_alta(
+        crear_administrador(), "Constructora Robledo SA de CV", clave="CA", rfc="CAA010101AB1"
+    )
+    cemento_en_tres_lotes(g, cemex)
+    ruta = reverse("compras:nuevo_pedido", args=[g.obra.pk]) + f"?proveedor={cemex.pk}"
+    return g, ruta
+
+
+def _renglon(g, folio: int, edificio: int, clave: str) -> RenglonDeRequisicion:
+    return RenglonDeRequisicion.objects.get(
+        requisicion__numero=folio, partida=g.muros(edificio), insumo=g.insumo(clave)
+    )
+
+
+def _seccion(pagina, nombre: str):
+    return pagina.locator("[data-de-insumo]").filter(has_text=nombre)
+
+
+def _en_la_lista(pagina, nombre: str):
+    return pagina.locator("[data-insumos] [data-insumo]").filter(has_text=nombre)
+
+
+def test_se_ve_un_insumo_a_la_vez_y_al_cambiar_lo_escrito_se_queda(navegador, caso):
+    g, ruta = caso
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    arena, cemento = _seccion(pagina, "Arena"), _seccion(pagina, "Cemento gris")
+    expect(arena).to_be_visible()
+    expect(cemento).to_be_hidden()
+    expect(_en_la_lista(pagina, "Arena")).to_have_attribute("aria-current", "true")
+
+    arena.locator("input[name^=cantidad]").fill("0.5")
+    _en_la_lista(pagina, "Cemento gris").click()
+
+    expect(cemento).to_be_visible()
+    expect(arena).to_be_hidden()
+    expect(_en_la_lista(pagina, "Cemento gris")).to_have_attribute("aria-current", "true")
+    expect(cemento.locator("[data-campo-del-pedido]")).to_have_count(3)
+    _en_la_lista(pagina, "Arena").click()
+    expect(arena.locator("input[name^=cantidad]")).to_have_value("0.5")
+
+
+def test_la_lista_y_el_total_con_iva_siguen_lo_escrito(navegador, caso):
+    g, ruta = caso
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    total = pagina.locator("[data-total-del-pedido] [data-total]")
+    expect(total).to_have_text("$3,745.64")
+    _en_la_lista(pagina, "Cemento gris").click()
+    cemento = _seccion(pagina, "Cemento gris")
+
+    cemento.locator("select[name^=iva]").select_option("8")
+    expect(total).to_have_text("$3,511.64")
+
+    e2 = _renglon(g, 1, 2, "MAT-CEM")
+    cemento.locator(f"input[name={cantidad_en_el_pedido_nuevo(e2)}]").fill("0")
+    en_la_lista = _en_la_lista(pagina, "Cemento gris")
+    expect(en_la_lista.locator("[data-cantidad-del-insumo]")).to_have_text("9")
+    expect(en_la_lista.locator("[data-importe]")).to_have_text("$1,755.00")
+    # 9 × 195 = 1,755 al 8 %, más la arena: 304 al 16 %.
+    expect(total).to_have_text("$2,248.04")
+
+    _en_la_lista(pagina, "Arena").click()
+    _seccion(pagina, "Arena").get_by_label("Quitar del pedido").check()
+    expect(_en_la_lista(pagina, "Arena").locator("[data-fuera-del-pedido]")).to_be_visible()
+    expect(en_la_lista.locator("[data-fuera-del-pedido]")).to_be_hidden()
+    expect(total).to_have_text("$1,895.40")
+
+
+def test_con_javascript_el_lote_en_cero_tampoco_se_pide(navegador, caso):
+    g, ruta = caso
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    _en_la_lista(pagina, "Cemento gris").click()
+    e2 = _renglon(g, 1, 2, "MAT-CEM")
+    campo = f"input[name={cantidad_en_el_pedido_nuevo(e2)}]"
+    _seccion(pagina, "Cemento gris").locator(campo).fill("0")
+
+    pagina.get_by_role("button", name="Crear pedido").click()
+
+    pagina.wait_for_url(re.compile(r"/compras/pedidos/\d+/$"))
+    pedido = Pedido.objects.get()
+    assert sorted(
+        (r.renglon_de_requisicion.partida_id, r.cantidad) for r in pedido.renglones.all()
+    ) == sorted([(g.muros(1).pk, D("4")), (g.muros(3).pk, D("5")), (g.muros(1).pk, D("0.8"))])
+    e2.refresh_from_db()
+    assert e2.por_pedir == D("6")
+
+
+def test_al_enviar_el_total_que_dice_lo_mismo_que_sus_lotes_no_viaja(navegador, caso):
+    # Sin él mandan los lotes, igual que con él: así caben más insumos en un envío.
+    g, ruta = caso
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    pagina.locator("select[name=empresa]").select_option(label="Constructora Robledo SA de CV")
+
+    with pagina.expect_request(lambda r: r.method == "POST") as peticion:
+        pagina.get_by_role("button", name="Crear pedido").click()
+
+    enviado = parse_qs(peticion.value.post_data)
+    assert [c for c in enviado if c.startswith("total-")] == []
+    assert len([c for c in enviado if c.startswith("iva-")]) == 2
+    pagina.wait_for_url(re.compile(r"/compras/pedidos/\d+/$"))
+    assert Pedido.objects.get().renglones.count() == 4
+
+
+def test_un_campo_que_no_vale_en_un_insumo_oculto_muestra_su_insumo_al_enviar(navegador, caso):
+    g, ruta = caso
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    pagina.locator("select[name=empresa]").select_option(label="Constructora Robledo SA de CV")
+    arena = _seccion(pagina, "Arena")
+    campo = arena.locator("input[name^=cantidad]")
+    campo.fill("-1")
+    _en_la_lista(pagina, "Cemento gris").click()
+    expect(arena).to_be_hidden()
+
+    pagina.get_by_role("button", name="Crear pedido").click()
+
+    expect(arena).to_be_visible()
+    expect(campo).to_be_focused()
+    expect(_en_la_lista(pagina, "Arena")).to_have_attribute("aria-current", "true")
+    assert not Pedido.objects.exists()
+
+
+def test_en_el_celular_la_lista_abre_el_detalle_y_insumos_regresa(navegador, caso):
+    g, ruta = caso
+    pagina = abrir(navegador, g.compras, ruta, CELULAR)
+    lista = pagina.locator("[data-insumos]")
+    cemento = _seccion(pagina, "Cemento gris")
+    expect(lista).to_be_visible()
+    expect(pagina.locator("[data-de-insumo]:visible")).to_have_count(0)
+
+    _en_la_lista(pagina, "Cemento gris").click()
+    expect(cemento).to_be_visible()
+    expect(lista).to_be_hidden()
+
+    cemento.get_by_role("link", name="Insumos").click()
+    expect(lista).to_be_visible()
+    expect(cemento).to_be_hidden()
+
+
+def test_en_el_celular_el_total_del_insumo_cabe_con_su_maximo(navegador, caso):
+    """El renglón del total (ticket #670) va sin partirse: su campo no crece como el de un lote, y
+    el «Máx» queda dentro del detalle sin ensanchar la página."""
+    g, ruta = caso
+    pagina = abrir(navegador, g.compras, ruta, CELULAR)
+    _en_la_lista(pagina, "Cemento gris").click()
+    cemento = _seccion(pagina, "Cemento gris")
+    maximo = cemento.locator("[data-total-a-pedir]").get_by_role("button", name="Máx")
+    # Control: con JavaScript, el «Máx» del total se ve.
+    expect(maximo).to_be_visible()
+
+    assert dentro_de(maximo, cemento)
+    assert ancho_de_la_pagina(pagina) <= CELULAR
+
+
+# ───── El filtro, sin acentos ni mayúsculas ─────
+
+
+@pytest.fixture
+def con_acento(caso):
+    g, ruta = caso
+    arena = g.insumo("MAT-ARE")
+    arena.descripcion = "Arena de río"
+    arena.save()
+    return g, ruta
+
+
+@pytest.mark.parametrize(("a_la_vista", "escrito"), [("Arena", "grís"), ("Cemento gris", "RIO")])
+def test_el_filtro_no_distingue_acentos_ni_mayusculas(navegador, con_acento, a_la_vista, escrito):
+    g, ruta = con_acento
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    _en_la_lista(pagina, a_la_vista).click()
+    expect(_en_la_lista(pagina, a_la_vista)).to_have_attribute("aria-current", "true")
+
+    _filtrar(pagina, escrito)
+
+    assert _a_la_vista(pagina) == ["Arena de río", "Cemento gris"]
+    expect(pagina.locator("[data-ninguno-casa]")).to_be_hidden()
+
+
+def test_si_ninguno_casa_queda_el_que_esta_a_la_vista_y_lo_dice(navegador, con_acento):
+    g, ruta = con_acento
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    _en_la_lista(pagina, "Cemento gris").click()
+
+    _filtrar(pagina, "gruesa")
+
+    assert _a_la_vista(pagina) == ["Cemento gris"]
+    ninguno = pagina.locator("[data-insumos] [data-ninguno-casa]")
+    expect(ninguno).to_be_visible()
+    expect(ninguno).to_have_text("Ningún insumo casa con «gruesa».")

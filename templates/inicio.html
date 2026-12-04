@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+
+{% block titulo %}Pendientes · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><span aria-current="page">Pendientes</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Pendientes{% if pendientes %}<span class="titulo-cuenta">{{ pendientes|length }}</span>{% endif %}</h1>
+    <p class="tenue">Lo que espera tu acción, en todas tus obras.</p>
+  </div>
+
+  {% if pendientes %}
+    {% comment %}La vista entrega la lista plana, ya por obra y antigüedad (`config.pendientes.de`):
+    la banda de cada obra es de la plantilla.{% endcomment %}
+    {% regroup pendientes by obra as por_obra %}
+    <div class="tabla tabla--pendientes" data-pendientes>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Pendiente</th>
+            <th scope="col">Asunto</th>
+            <th scope="col">Seguimiento</th>
+            <th scope="col" class="numero">Cuánto</th>
+            <th scope="col"><span class="solo-lector">Acción</span></th>
+          </tr>
+        </thead>
+        {% for grupo in por_obra %}
+          <tbody data-grupo="{{ grupo.grouper.nombre }}">
+            {% if grupo.grouper.pk in abiertas %}
+              {% url 'obras:obra' grupo.grouper.pk as a_la_obra %}
+              {% include "_banda_de_grupo.html" with columnas=5 enlace=a_la_obra %}
+            {% else %}
+              {% include "_banda_de_grupo.html" with columnas=5 %}
+            {% endif %}
+            {% for pendiente in grupo.list %}
+              {% include "_nota_pendiente.html" with p=pendiente %}
+            {% endfor %}
+          </tbody>
+        {% endfor %}
+      </table>
+    </div>
+  {% else %}
+    <div class="vacio" data-sin-pendientes>
+      <strong>No tienes nada pendiente.</strong>
+      <span>Aquí aparece lo que espera tu acción: un pedido por autorizar, una entrega o un traspaso por recibir, un ajuste por revisar.</span>
+    </div>
+  {% endif %}
+
+  <section class="seccion" aria-labelledby="mis-obras" data-mis-obras>
+    <div class="seccion__cab">
+      <h2 id="mis-obras">Mis obras{% if obras %} <span class="seccion__cuenta">{{ obras|length }}</span>{% endif %}</h2>
+    </div>
+    {% if obras %}
+      <div class="tabla tabla--ligada tabla--lista mis-obras">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Obra</th>
+              <th scope="col">Pendientes</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for obra, cuantos in obras %}
+              <tr data-mi-obra="{{ obra.pk }}">
+                <td class="celda--titulo"><a class="folio" href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></td>
+                <td class="celda--estado">{% if cuantos %}<span class="etiqueta etiqueta--pendiente">{{ cuantos }} pendiente{{ cuantos|pluralize }}</span>{% else %}<span class="etiqueta etiqueta--cumplida">Al corriente</span>{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% elif administra_obras %}
+      <div class="vacio">
+        <strong>No tienes rol en ninguna obra.</strong>
+        <span>Como administrador, las das de alta y las editas desde <a href="{% url 'obras:lista' %}">la lista de obras</a>.</span>
+      </div>
+    {% else %}
+      <div class="vacio">
+        <strong>No tienes obras asignadas.</strong>
+        <span>El administrador te da un rol en cada obra en la que trabajas.</span>
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

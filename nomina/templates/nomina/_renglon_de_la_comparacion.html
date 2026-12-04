@@ -1,0 +1,14 @@
+{% load cantidades %}{% comment %}Un renglón de pagado contra ganado: `renglon` (`nomina.comparacion.RenglonDeLaComparacion`), `nombre` (lo que va en la primera columna), `ve_costos`, `con_el_real` (el ganado a salario real al lado) y, opcionales, `clase` del <tr> y `marca` (su `data-renglon` si no es de un maistro). Sin «ver costos» solo lo pagado.{% endcomment %}
+<tr{% if clase %} class="{{ clase }}"{% endif %}{% if renglon.maistro %} data-maistro="{{ renglon.maistro.pk }}"{% elif marca %} data-renglon="{{ marca }}"{% endif %}>
+  <td class="comparacion__maistro">{{ nombre }}</td>
+  <td class="numero" data-etiqueta="Pagado">{% if renglon.pagado is not None %}${{ renglon.pagado|floatformat:"2g" }}{% elif renglon.maistro %}<span class="tenue">Sin capturar</span>{% else %}<span class="tenue">—</span>{% endif %}</td>
+  {% if ve_costos %}
+    <td class="numero" data-etiqueta="Ganado" data-ganado>${{ renglon.ganado|floatformat:"2g" }}</td>
+    {% if con_el_real %}
+      <td class="numero tenue" data-etiqueta="A salario real" data-a-salario-real>${{ renglon.a_salario_real|floatformat:"2g" }}</td>
+    {% endif %}
+    {% with diferencia=renglon.diferencia %}
+      <td class="numero comparacion__diferencia" data-etiqueta="Diferencia">{% if diferencia is None %}<span class="tenue">—</span>{% elif diferencia < 0 %}−${{ diferencia|negativo|floatformat:"2g" }}{% elif diferencia == 0 %}${{ diferencia|floatformat:"2g" }}{% else %}+${{ diferencia|floatformat:"2g" }}{% endif %}</td>
+    {% endwith %}
+  {% endif %}
+</tr>

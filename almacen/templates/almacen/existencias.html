@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% load rotulos %}
+
+{% block titulo %}Existencias · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li>Almacén</li>
+        <li><span aria-current="page">Existencias</span></li>
+      </ol>
+    </nav>
+    <div class="cabecera__acciones">
+      <a class="boton boton--secundario" href="{% url 'almacen:salidas' obra.pk %}">Salidas</a>
+      <a class="boton boton--secundario" href="{% url 'almacen:traspasos' obra.pk %}">Traspasos con otras obras</a>
+    </div>
+  </header>
+
+  <div class="titulo">
+    <h1>Existencias</h1>
+    {% de_toda_la_obra obra %}
+    <p class="titulo__meta"><span>Almacén de {{ obra.nombre }}</span></p>
+    {% if inicial and inicial.estado == "cerrado" %}
+      <p class="tenue">En unidad de Opus y en una unidad de compra. <a href="{% url 'almacen:conteo' inicial.pk %}">Inventario inicial del {{ inicial.resuelto_en|date:"j M Y" }}</a>: desde entonces toda salida se registra.</p>
+    {% else %}
+      <p class="tenue">En unidad de Opus y en una unidad de compra. Solo cuenta lo recibido desde la fecha de corte.</p>
+    {% endif %}
+  </div>
+
+  {% if not inicial or inicial.estado != "cerrado" %}
+    {% if abre_inventario %}
+      <form method="post" action="{% url 'almacen:inventario_inicial' obra.pk %}" class="inventario-inicial" data-abrir-inventario>
+        {% csrf_token %}
+        {% if inicial %}
+          <button type="submit" class="boton boton--secundario">Seguir el inventario inicial</button>
+        {% else %}
+          <span>¿La obra ya estaba en curso en su fecha de corte? Cuenta una sola vez lo que hay en el almacén para fijar las existencias.</span>
+          <button type="submit" class="boton boton--secundario">Hacer el inventario inicial</button>
+        {% endif %}
+      </form>
+    {% elif inicial %}
+      <p class="tenue"><a href="{% url 'almacen:conteo' inicial.pk %}">El inventario inicial se está capturando.</a></p>
+    {% endif %}
+  {% endif %}
+
+  <section class="seccion" aria-label="Existencias">
+    {% if existencias %}
+      {% comment %}«Ver en»: un solo formulario GET para todos los renglones; cada selector es suyo (atributo form), así que «Ver» en uno no pierde lo elegido en los demás. Con data-recargar-al-elegir (static/js/recargar-al-elegir.js, spec #654), elegir en un selector envía como si se pulsara el «Ver» de su renglón, que regresa la página a él (formaction), y ningún «Ver» se ve. «Otra unidad…» da de alta una en la ventana (static/js/otra-unidad.js), que la agrega al selector de su renglón, la elige ahí y avisa del cambio: el renglón queda en ella. Sin JavaScript, «Ver» muestra la existencia en lo elegido, y «Otra unidad…» lleva a la página de unidades, que regresa aquí con lo elegido.{% endcomment %}
+      <form id="{{ ver_en }}" method="get" hidden data-recargar-al-elegir></form>
+      <div class="tabla tabla--insumos">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Insumo</th>
+              <th scope="col">Clave</th>
+              <th scope="col" class="numero">Existencia</th>
+              {% if ve_costos %}
+                <th scope="col" class="numero">Costo promedio</th>
+                <th scope="col" class="numero">Importe</th>
+              {% endif %}
+              <th scope="col">Unidad de compra</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for e in existencias %}
+              <tr id="insumo-{{ e.insumo.pk }}" data-existencia="{{ e.insumo.pk }}">
+                <td class="celda--insumo">
+                  <strong>{{ e.insumo.descripcion }}</strong>
+                  <span class="insumo__resumen" aria-hidden="true">{{ e.insumo.clave }}{% if e.unidad %} · {{ e.unidad }}{% endif %}</span>
+                </td>
+                <td class="celda--oculta"><span class="folio">{{ e.insumo.clave }}</span></td>
+                <td class="numero celda--cifra" data-cantidades>{{ e.cantidad }} {{ e.insumo.unidad }}{% if e.unidad %} · {{ e.en_unidad }} {{ e.unidad.nombre }}{% endif %}</td>
+                {% if ve_costos %}
+                  <td class="numero" data-etiqueta="Costo promedio">{% if e.costo_promedio is not None %}${{ e.costo_promedio|floatformat:"2g" }} / {{ e.insumo.unidad }}{% if e.costo_en_unidad is not None %}<br><span class="tenue">${{ e.costo_en_unidad|floatformat:"2g" }} / {{ e.unidad.nombre }}</span>{% endif %}{% endif %}</td>
+                  <td class="numero" data-etiqueta="Importe">{% if e.costo_promedio is not None %}${{ e.importe|floatformat:"2g" }}{% endif %}</td>
+                {% endif %}
+                <td class="celda--accion">
+                  {% if e.ver_en %}
+                    <div class="en-linea existencias__ver">
+                      {% include "almacen/_selector_de_unidad.html" with campo=e.ver_en insumo=e.insumo otra_unidad=e.otra_unidad decimales=None %}
+                      <button type="submit" form="{{ ver_en }}" formaction="#insumo-{{ e.insumo.pk }}" class="boton boton--secundario">Ver</button>
+                    </div>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="vacio">El almacén está vacío: aún no se recibe nada.</p>
+    {% endif %}
+  </section>
+  {% if da_de_alta %}{% include "almacen/_ventana_de_unidad.html" %}{% endif %}
+{% endblock %}

@@ -1,0 +1,26 @@
+{% comment %}La hoja de impresión de la explosión de insumos, de la que heredan la de un renglón (`explosion_impresa.html`) y la de la obra (`explosion_de_la_obra_impresa.html`): una página propia, sin el menú ni los controles de `base.html`, que el navegador imprime o guarda como PDF (`js/imprimir.js` abre el diálogo), siempre en el tema claro (`data-theme="light"`): los tokens de noche no se leen sobre papel blanco. El encabezado (`data-encabezado`) lleva los datos del alcance (bloque `datos`), la fecha en que se imprime y las opciones de la URL (`data-opcion`); el cuerpo (bloque `cuerpo`), las tablas. Recibe `explosion` (`presupuesto.explosion.Explosion`).{% endcomment %}{% load static %}<!doctype html>
+<html lang="es-MX" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}{% endblock %} · Control de Obra</title>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <script src="{% static 'js/imprimir.js' %}" defer></script>
+</head>
+<body class="impresion">
+  <main id="contenido" class="impresion__hoja">
+    <header class="impresion__encabezado" data-encabezado>
+      <h1>Explosión de insumos</h1>
+      <dl class="impresion__datos">
+        {% block datos %}{% endblock %}
+        <div><dt>Fecha</dt><dd data-fecha>{% now "d/m/Y" %}</dd></div>
+        <div data-opcion="tipos"><dt>Tipos de recurso</dt><dd class="impresion__lista">{% for casilla in explosion.tipos %}{% if casilla.marcada %}<span data-tipo="{{ casilla.valor }}">{{ casilla.texto }}</span>{% endif %}{% endfor %}</dd></div>
+        <div data-opcion="salario"><dt>Mano de obra a</dt><dd>{{ explosion.opciones.salario.label }}</dd></div>
+        <div data-opcion="division"><dt>División</dt><dd>{{ explosion.opciones.division.label }}</dd></div>
+        <div><dt>Cantidades</dt><dd>en unidad de Opus</dd></div>
+      </dl>
+    </header>
+    {% block cuerpo %}{% endblock %}
+  </main>
+</body>
+</html>

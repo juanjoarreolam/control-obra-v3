@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+
+{% block titulo %}{{ presupuesto.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' presupuesto.obra_id %}">{{ presupuesto.obra.nombre }}</a></li>
+        <li><span aria-current="page">{{ presupuesto.nombre }}</span></li>
+      </ol>
+    </nav>
+    {% if publica %}
+      <div class="cabecera__acciones">
+        <a class="boton" href="{% url 'presupuesto:subir' presupuesto.obra_id %}">Publicar versión</a>
+      </div>
+    {% endif %}
+  </header>
+
+  <div class="titulo">
+    <h1 data-nombre-del-presupuesto>{{ presupuesto.nombre_con_tipo }}</h1>
+    <p class="titulo__meta">
+      <span>{{ presupuesto.obra.nombre }}</span>
+      {% if es_vigente %}<span>versión vigente ({{ version.numero }})</span>{% else %}<span>versión {{ version.numero }}, no vigente</span><a href="{% url 'presupuesto:presupuesto' presupuesto.pk %}">ir a la vigente</a>{% endif %}
+    </p>
+  </div>
+
+  {% if ve_arbol %}
+    <section class="seccion" aria-labelledby="arbol">
+      <div class="seccion__cab">
+        <h2 id="arbol">Árbol del presupuesto <span class="seccion__cuenta">{{ hijos|length }}</span></h2>
+      </div>
+      <div class="tabla tabla--ligada tabla--lista">
+        <table>
+          <thead>
+            <tr><th scope="col">Descripción</th><th scope="col">Clave</th></tr>
+          </thead>
+          <tbody data-arbol>
+            {% for hijo in hijos %}
+              <tr>
+                <td class="celda--titulo"><a class="folio" href="{% url 'presupuesto:renglon' presupuesto.pk hijo.renglon_id %}{% include "presupuesto/_version.html" %}">{{ hijo.descripcion }}</a></td>
+                <td class="celda--folio">{% if hijo.clave %}<span class="tenue">{{ hijo.clave }}</span>{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="desplegables">
+        <details class="desplegable">
+          <summary>{{ pendientes|length }} pendiente{{ pendientes|length|pluralize }} en esta versión</summary>
+          <p class="tenue">Renglones que no venían en la versión anterior; control de obra los revisa.</p>
+          {% if pendientes %}
+            <div class="tabla tabla--ligada tabla--lista">
+              <table>
+                <thead>
+                  <tr><th scope="col">Clave</th><th scope="col">Descripción</th></tr>
+                </thead>
+                <tbody>
+                  {% for fila in pendientes %}
+                    <tr>
+                      <td class="celda--folio"><span class="tenue">{{ fila.clave }}</span></td>
+                      <td class="celda--titulo"><a class="folio" href="{% url 'presupuesto:renglon' presupuesto.pk fila.renglon_id %}{% include "presupuesto/_version.html" %}">{{ fila.descripcion }}</a></td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          {% endif %}
+        </details>
+        <details class="desplegable">
+          <summary>{{ retirados|length }} retirado{{ retirados|length|pluralize }} en esta versión</summary>
+          <p class="tenue">Renglones de la versión anterior que esta ya no trae.</p>
+          {% if retirados %}
+            <div class="tabla">
+              <table>
+                <thead>
+                  <tr><th scope="col">Renglón</th></tr>
+                </thead>
+                <tbody>
+                  {% for retirado in retirados %}
+                    <tr><td>{{ retirado }}</td></tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          {% endif %}
+        </details>
+      </div>
+    </section>
+  {% endif %}
+
+  {% if ve_arbol or publica %}
+    <section class="seccion" aria-labelledby="lotes" data-lotes>
+      <div class="seccion__cab">
+        <h2 id="lotes">Lotes{% if presupuesto.nivel_de_lotificacion is not None %} <span class="seccion__cuenta">{{ lotes|length }}</span>{% endif %}</h2>
+        {% if publica %}<a class="boton boton--secundario" href="{% url 'presupuesto:lotificacion' presupuesto.pk %}">Cambiar nivel de lotificación</a>{% endif %}
+      </div>
+      {% if presupuesto.nivel_de_lotificacion is None %}
+        <p class="vacio">Presupuesto de urbanización: se requisita solo por partida de control.</p>
+      {% else %}
+        <details class="desplegable">
+          <summary>{{ lotes|length }} lote{{ lotes|length|pluralize }} en el nivel {{ presupuesto.nivel_de_lotificacion }}{% if lotes_retirados %} y {{ lotes_retirados|length }} retirado{{ lotes_retirados|length|pluralize }}{% endif %}</summary>
+          <div class="tabla tabla--ligada tabla--lista tabla--elegir tabla--sin-folio">
+            <table>
+              <thead>
+                <tr><th scope="col">Lote</th><th scope="col"><span class="solo-lector">Estado</span></th></tr>
+              </thead>
+              <tbody>
+                {% for lote in lotes %}
+                  <tr>
+                    <td class="celda--titulo"><a class="folio" href="{% url 'presupuesto:lote' lote.pk %}">{{ lote.nombre }}</a>{% include "presupuesto/_ficha_del_lote.html" %}</td>
+                    <td class="celda--estado"></td>
+                  </tr>
+                {% endfor %}
+                {% for lote in lotes_retirados %}
+                  <tr class="renglon--apagado">
+                    <td class="celda--titulo"><a class="folio" href="{% url 'presupuesto:lote' lote.pk %}">{{ lote.nombre }}</a>{% include "presupuesto/_ficha_del_lote.html" %}</td>
+                    <td class="celda--estado"><span class="etiqueta etiqueta--retirado">retirado</span></td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </details>
+        <ul class="ligas">
+          <li><a href="{% url 'presupuesto:lotes' presupuesto.obra_id %}">Lotes de la obra con su manzana y su etapa</a></li>
+          {% if presupuesto.vigente_id %}<li><a href="{% url 'presupuesto:viviendas' presupuesto.pk %}">Viviendas del prototipo y de cada lote</a></li>{% endif %}
+        </ul>
+      {% endif %}
+    </section>
+  {% endif %}
+
+  {% if ve_arbol and presupuesto.vigente_id %}
+    <section class="seccion" aria-labelledby="partidas">
+      <div class="seccion__cab">
+        <h2 id="partidas">Partidas de control <span class="seccion__cuenta" data-cuantas-partidas>{{ partidas }}</span></h2>
+      </div>
+      <ul class="ligas">
+        <li><a href="{% url 'presupuesto:partidas' presupuesto.pk %}">{{ partidas }} partida{{ partidas|pluralize }} de control en la versión vigente</a></li>
+      </ul>
+    </section>
+  {% endif %}
+
+  <section class="seccion" aria-labelledby="versiones">
+    <div class="seccion__cab">
+      <h2 id="versiones">Versiones <span class="seccion__cuenta">{{ historia|length }}</span></h2>
+    </div>
+    <div class="tabla tabla--ligada tabla--lista">
+      <table>
+        <thead>
+          <tr><th scope="col">Versión</th><th scope="col">Respaldo de Opus</th><th scope="col">Publicó</th><th scope="col">Publicada</th><th scope="col" class="numero">Cambios</th></tr>
+        </thead>
+        <tbody>
+          {% for paso in historia %}
+            <tr data-version="{{ paso.version.numero }}">
+              <td class="celda--folio"><a class="folio" href="{% url 'presupuesto:presupuesto' presupuesto.pk %}?version={{ paso.version.numero }}">{% if paso.version.es_base %}Versión base{% else %}Versión {{ paso.version.numero }}{% endif %}</a>{% if paso.version.pk == presupuesto.vigente_id %} <span class="etiqueta etiqueta--vigente">vigente</span>{% endif %}</td>
+              <td class="celda--titulo">{{ paso.version.origen.respaldo }}{% if paso.version.cambio_de_archivo %} <span class="tenue">· otro archivo de Opus</span>{% endif %}</td>
+              <td class="celda--oculta">{{ paso.version.publicada_por }}</td>
+              <td class="celda--fecha"><time datetime="{{ paso.version.publicada_en|date:'Y-m-d' }}">{{ paso.version.publicada_en|date:"j M Y, H:i" }}</time></td>
+              <td class="numero celda--monto presupuesto__cambios">{{ paso.pendientes }} pendiente{{ paso.pendientes|pluralize }} · {{ paso.retirados }} retirado{{ paso.retirados|pluralize }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

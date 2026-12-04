@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+
+{% block titulo %}Contratos · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li>Cobro al cliente</li>
+        <li><span aria-current="page">Contratos</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Contratos</h1>
+    <p class="tenue">Los contratos con el cliente de {{ obra.nombre }}. Cada lote está a lo más en uno.</p>
+  </div>
+
+  <section class="seccion" aria-labelledby="de-la-obra">
+    <div class="seccion__cab">
+      <h2 id="de-la-obra">Contratos de la obra{% if filas %} <span class="seccion__cuenta">{{ filas|length }}</span>{% endif %}</h2>
+    </div>
+    {% if filas %}
+      <div class="tabla tabla--ligada tabla--lista">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Contrato</th>
+              <th scope="col">Empresa</th>
+              <th scope="col">Periodo</th>
+              <th scope="col" class="numero">Monto vigente</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for contrato, vigente in filas %}
+              <tr>
+                <td class="celda--folio"><a class="folio" href="{% url 'cobro:contrato' contrato.pk %}">{{ contrato.numero }}</a></td>
+                <td class="celda--titulo">{{ contrato.empresa }}</td>
+                <td class="celda--fecha">{{ contrato.inicio|date:"j M Y" }} al {{ contrato.fin|date:"j M Y" }}</td>
+                <td class="numero celda--monto">${{ vigente|floatformat:"2g" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="vacio">Sin contratos todavía.</p>
+    {% endif %}
+  </section>
+
+  {% if form %}
+    <section class="seccion cobro-columnas" aria-labelledby="nuevo">
+      <div class="seccion__cab"><h2 id="nuevo">Nuevo contrato</h2></div>
+      {% include "_formulario.html" with boton="Dar de alta" %}
+    </section>
+  {% endif %}
+{% endblock %}

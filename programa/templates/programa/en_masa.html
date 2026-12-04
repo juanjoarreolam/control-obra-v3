@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block titulo %}Programar en varios lotes · {{ presupuesto.nombre }} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'programa:obra' obra.pk %}">Programa semanal</a></li>
+        <li><a href="{% url 'programa:presupuesto' presupuesto.pk %}">{{ presupuesto.nombre }}</a></li>
+        <li><span aria-current="page">Programar en varios lotes</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Programar en varios lotes</h1>
+    <p class="titulo__meta" data-subtitulo><span>{{ presupuesto.nombre }}</span><span>varias partidas, cada una a su paso, en la misma semana y en los lotes que marques</span></p>
+  </div>
+
+  {% include "programa/_saldo_abierto.html" %}
+
+  {% if not posiciones %}
+    <p class="vacio" data-sin-partidas>{{ presupuesto.nombre }} aún no tiene partidas de control: habla con control de obra.</p>
+  {% else %}
+    {% if manzanas or etapas %}<div data-agrupar-lotes>{% include "_filtro_de_lotes.html" with solo_agrupar=True %}</div>{% endif %}
+    {# Con el error, la captura trae lo mandado: data-trae-lo-mandado hace que reagrupar lo conserve, cambiado o no (static/js/recargar-al-elegir.js, ticket #700). #}
+    <form method="post" class="programa__varias" data-programar{% if error %} data-trae-lo-mandado{% endif %}>
+      {% csrf_token %}
+      {% if error %}<div class="errores" role="alert" data-error><p>{{ error }}</p></div>{% endif %}
+      <div class="hoja programa__varias-hoja">
+        <section class="hoja__principal seccion" aria-labelledby="partidas" data-partidas>
+          <div class="seccion__cab">
+            <h2 id="partidas">Partidas y el paso de cada una</h2>
+            <input type="search" id="filtrar-partidas" class="programa__filtrar" placeholder="Filtrar partidas" aria-label="Filtrar partidas" autocomplete="off" data-filtro hidden>
+          </div>
+          <p class="helptext" data-ayuda>«—» deja la partida como está: no programa ni quita nada. Para quitar una actividad, abre la hoja de su lote.</p>
+          <div class="programa__grupos">
+            {% for grupo in partidas %}
+              <details class="programa__grupo" data-grupo="{{ grupo.etiqueta }}"{% if grupo.abierto %} open{% endif %}>
+                <summary><span data-etiqueta>{{ grupo.etiqueta }}</span> <span class="seccion__cuenta" data-cuenta>{{ grupo.cuenta }}</span></summary>
+                {% for bloque in grupo.bloques %}
+                  <div class="programa__bloque{% if bloque.agrupador %} programa__bloque--agrupado{% endif %}" data-bloque>
+                    {% if bloque.agrupador %}
+                      <div class="programa__cab-del-agrupador">
+                        <p class="programa__agrupador" data-agrupador>{{ bloque.agrupador }}</p>
+                        <div class="avance__pasos" role="group" aria-label="Poner todas las de {{ bloque.agrupador }} a" data-poner="{{ bloque.agrupador }}" hidden>
+                          <button type="button" class="avance__paso" data-paso=""><span aria-hidden="true">—</span><span class="solo-lector">Sin cambio</span></button>{% for paso in pasos %}<button type="button" class="avance__paso" data-paso="{{ paso }}">{{ paso }}</button>{% endfor %}
+                        </div>
+                      </div>
+                    {% endif %}
+                    {% for fila in bloque.filas %}
+                      <div class="programa__renglon" data-partida="{{ fila.clave }}">
+                        <div class="programa__la-partida">
+                          <span data-nombre><span data-propio>{{ fila.propio }}</span> <span class="tenue">· {{ fila.lotes }} lote{{ fila.lotes|pluralize }}</span></span>
+                          {% for porque in fila.fuera %}<p class="tenue" data-fuera-de-los-lotes>{{ porque }}</p>{% endfor %}
+                        </div>
+                        <div class="avance__pasos" role="radiogroup" aria-label="Paso esperado de {{ fila.nombre }}">
+                          <label class="avance__paso" data-opcion><input type="radio" name="{{ fila.campo }}" value=""{% if not fila.paso %} checked{% endif %}><span aria-hidden="true">—</span><span class="solo-lector">Sin cambio</span></label>
+                          {% for paso in pasos %}<label class="avance__paso" data-opcion><input type="radio" name="{{ fila.campo }}" value="{{ paso }}"{% if fila.paso == paso|stringformat:"d" %} checked{% endif %}><span>{{ paso }}</span></label>{% endfor %}
+                        </div>
+                      </div>
+                    {% endfor %}
+                  </div>
+                {% endfor %}
+              </details>
+            {% endfor %}
+          </div>
+        </section>
+
+        <div class="hoja__lado programa__lado" data-lado>
+          <fieldset class="programa__eleccion" data-semanas>
+            <legend>Semana</legend>
+            <div class="avance__pasos" role="radiogroup" aria-label="Semana">
+              {% for semana in semanas %}
+                <label class="avance__paso"><input type="radio" name="semana" value="{{ semana.inicio|date:'Y-m-d' }}"{% if semana.inicio|date:'Y-m-d' == semana_elegida %} checked{% endif %}><span>{{ semana.inicio|date:"d/m" }}</span></label>
+              {% endfor %}
+            </div>
+          </fieldset>
+
+          <section class="seccion programa__lotes" aria-labelledby="lotes" data-lotes>
+            <div class="seccion__cab">
+              <h2 id="lotes">Lotes <span class="seccion__cuenta">{{ lotes|length }}</span></h2>
+              <button type="button" class="boton boton--secundario" data-marcar-todos data-dice-marcar="Marcar los {{ lotes|length }} lotes" data-dice-desmarcar="Desmarcar los {{ lotes|length }} lotes" hidden>Marcar los {{ lotes|length }} lotes</button>
+            </div>
+            {% if grupos_de_lotes %}
+              <div class="tabla tabla--casillas programa__casillas" data-casillas>
+                <table>
+                  {% for grupo in grupos_de_lotes %}
+                    <tbody data-grupo="{{ grupo.etiqueta }}">
+                      {% include "_banda_de_grupo.html" with columnas=1 detalle="programa/_marcar_los_del_grupo.html" %}
+                      {% for lote in grupo.filas %}<tr><td><label data-lote="{{ lote.pk }}"><input type="checkbox" name="lote" value="{{ lote.pk }}"{% if lote.pk in marcados %} checked{% endif %}> <span>{{ lote.nombre }}</span></label></td></tr>{% endfor %}
+                    </tbody>
+                  {% endfor %}
+                </table>
+              </div>
+            {% else %}
+              <ul class="casillas programa__casillas" data-casillas>
+                {% for lote in lotes %}<li><label data-lote="{{ lote.pk }}"><input type="checkbox" name="lote" value="{{ lote.pk }}"{% if lote.pk in marcados %} checked{% endif %}> <span>{{ lote.nombre }}</span></label></li>{% endfor %}
+              </ul>
+            {% endif %}
+          </section>
+
+          <div class="programa__envio" data-envio>
+            <p class="helptext" data-ayuda-al-guardar>El lote donde no se pueda (ya está al 100 %, el paso no supera su avance, dejaría otra semana por debajo…) se dice al guardar y no detiene a los demás.</p>
+            <p class="programa__lo-que-se-programa" aria-live="polite" data-lo-que-se-programa hidden></p>
+            <button type="submit" class="boton boton--ancho">Programar en los lotes marcados</button>
+          </div>
+        </div>
+      </div>
+    </form>
+    <script src="{% static 'js/varias-partidas.js' %}" defer></script>
+  {% endif %}
+{% endblock %}

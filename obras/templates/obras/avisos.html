@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+
+{% block titulo %}Avisos · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><span aria-current="page">Avisos</span></li>
+      </ol>
+    </nav>
+    {% if pagina %}
+      <div class="cabecera__acciones">
+        <form method="post" action="{% url 'obras:avisos_leidos' %}">
+          {% csrf_token %}
+          <button type="submit" class="boton boton--secundario" data-marcar-todo-leido>Marcar todo como leído</button>
+        </form>
+      </div>
+    {% endif %}
+  </header>
+
+  <div class="titulo">
+    {# La cifra junto al título cuenta los avisos sin leer; a quien lo oye se lo dice el texto oculto, y la cifra suelta se calla. #}
+    <h1>Avisos{% if avisos_sin_leer %}<span class="titulo-cuenta" aria-hidden="true" data-cifra-del-titulo>{{ avisos_sin_leer }}</span><span class="solo-lector" data-avisos-sin-leer>{{ avisos_sin_leer }} sin leer</span>{% endif %}</h1>
+    <p class="tenue">Ábrelo para ir a lo que avisa; al abrirlo queda leído.</p>
+  </div>
+
+  {% if pagina %}
+    <div class="tabla tabla--avisos" data-bandeja-de-avisos>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Aviso</th>
+            <th scope="col">Obra</th>
+            <th scope="col">Fecha</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for recibido in pagina %}
+            <tr class="aviso{% if not recibido.leido_en %} aviso--nuevo{% endif %}" data-aviso-recibido>
+              <td class="aviso__texto">
+                {# El velo, el punto y las negritas del aviso nuevo solo se ven: esto lo dice. Va fuera del botón, para que su nombre siga siendo el texto del aviso, y el botón lo toma como descripción: se oye al recorrer la tabla y al llegar con Tab. #}
+                {% if not recibido.leido_en %}<span class="solo-lector" id="aviso-{{ recibido.pk }}-sin-leer" data-sin-leer>Sin leer</span>{% endif %}
+                <form method="post" action="{% url 'obras:aviso' recibido.pk %}" class="aviso__abrir">
+                  {% csrf_token %}
+                  <button type="submit" class="aviso__boton" data-texto-del-aviso{% if not recibido.leido_en %} aria-describedby="aviso-{{ recibido.pk }}-sin-leer"{% endif %}>{{ recibido.aviso.texto }}</button>
+                </form>
+              </td>
+              <td class="aviso__obra" data-obra-del-aviso>{{ recibido.aviso.obra.nombre }}</td>
+              <td class="aviso__fecha"><time datetime="{{ recibido.aviso.creado_en|date:'c' }}">{{ recibido.aviso.creado_en|date:"j M, H:i" }}</time></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include "_paginas.html" %}
+  {% else %}
+    <p class="vacio">No tienes avisos.</p>
+  {% endif %}
+{% endblock %}

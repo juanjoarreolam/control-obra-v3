@@ -1,0 +1,29 @@
+{% comment %}Una partida en la rejilla del programa (un renglón de `.tabla--programa`): {% include "programa/_fila.html" %} con `fila` y `captura`. La partida con su responsable (contratista o propia); la semana en curso, en solo lectura con lo esperado y lo real; las 4 siguientes, por pasos si se programa. En el celular el renglón se apila y cada semana lleva su fecha.{% endcomment %}
+<tr class="programa__fila{% if fila.por_que %} programa__fila--solo{% endif %}" id="partida-{{ fila.partida.pk }}">
+  <th scope="row" class="programa__partida">
+    <span class="programa__nombre">{{ fila.partida.nombre }}</span>
+    <span class="programa__actual">{{ fila.avance }} %</span>
+    <p class="programa__responsable" data-responsable>{% if fila.responsable %}{{ fila.responsable.nombre }}{% else %}Propia{% endif %}</p>
+    {% if fila.programada and fila.marca or fila.programada and hoja.lote_retirado %}
+      <p class="programa__por-que" data-por-que>{{ fila.por_que|capfirst }}: su programa se conserva, pero no se edita ni cuenta.</p>
+    {% elif fila.por_que %}
+      <p class="programa__por-que" data-por-que>{{ fila.por_que|capfirst }}: no se programa.{% if captura and fila.editable %} Lo programado se puede quitar.{% endif %}</p>
+    {% endif %}
+  </th>
+  <td class="programa__curso"><p class="programa__en-curso">Esta semana ({{ fila.en_curso.semana.inicio|date:"d/m" }}): esperado {% if fila.en_curso.paso is None %}—{% else %}{{ fila.en_curso.paso }} %{% endif %} · real {{ fila.avance }} %</p></td>
+  {% for celda in fila.siguientes %}
+    <td class="programa__semana{% if celda.paso is not None %} programa__semana--con{% endif %}">
+      <span class="programa__fecha">{{ celda.semana.inicio|date:"d/m" }}</span>
+      {% if captura and celda.editable %}
+        <div class="avance__pasos" role="radiogroup" aria-label="Paso esperado de {{ fila.partida.nombre }} la semana del {{ celda.semana.inicio|date:'d/m/Y' }}">
+          <label class="avance__paso"><input type="radio" name="{{ celda.campo }}" value=""{% if celda.paso is None %} checked{% endif %}><span aria-hidden="true">—</span><span class="solo-lector">Sin actividad</span></label>
+          {% for paso in celda.opciones %}
+            <label class="avance__paso"><input type="radio" name="{{ celda.campo }}" value="{{ paso }}"{% if paso == celda.paso %} checked{% endif %}><span>{{ paso }}</span></label>
+          {% endfor %}
+        </div>
+      {% else %}
+        <span class="programa__paso">{% if celda.paso is None %}—{% else %}{{ celda.paso }} %{% endif %}</span>
+      {% endif %}
+    </td>
+  {% endfor %}
+</tr>

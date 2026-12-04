@@ -1,0 +1,21 @@
+{% load cantidades %}<tr data-compra>
+  <td class="previas__insumo"><strong>{{ c.compra.insumo.descripcion }}</strong><br><span class="tenue">{{ c.compra.insumo.clave }}</span></td>
+  <td class="previas__proveedor" data-etiqueta="Proveedor">{% if c.compra.proveedor %}<span>{{ c.compra.proveedor }}</span>{% endif %}{% if c.compra.referencia %}<span class="tenue">{{ c.compra.referencia }}</span>{% endif %}</td>
+  <td class="celda--fecha" data-etiqueta="Fecha"><time datetime="{{ c.compra.fecha|date:'Y-m-d' }}">{{ c.compra.fecha|date:"j M Y" }}</time></td>
+  <td class="numero" data-etiqueta="Cantidad">{{ c.compra.cantidad|cifra }} {{ c.compra.unidad }}</td>
+  {% if total is not None %}
+    <td class="numero" data-etiqueta="Precio sin IVA">{% if c.precio is not None %}${{ c.precio|floatformat:"2g" }} / {{ c.compra.unidad }}{% endif %}</td>
+    <td class="numero previas__importe" data-etiqueta="Importe">{% if c.precio is not None %}${{ c.importe|floatformat:"2g" }}{% endif %}</td>
+  {% endif %}
+  {% if edita %}
+    <td class="previas__acciones">
+      <div class="acciones">
+        <a class="boton boton--secundario" href="{% url 'compras:compra_previa' c.compra.pk %}">Corregir</a>
+        <form method="post" action="{% url 'compras:quitar_compra_previa' c.compra.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="boton boton--peligro">Quitar</button>
+        </form>
+      </div>
+    </td>
+  {% endif %}
+</tr>

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+
+{% block titulo %}Obras · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        {% if administra %}<li>Administración</li>{% endif %}
+        <li><span aria-current="page">Obras</span></li>
+      </ol>
+    </nav>
+    {% if administra %}
+      <div class="cabecera__acciones">
+        <a class="boton" href="{% url 'obras:nueva' %}">Nueva obra</a>
+      </div>
+    {% endif %}
+  </header>
+
+  <div class="titulo">
+    <h1>Obras</h1>
+  </div>
+
+  {% if renglones %}
+    <div class="tabla tabla--ligada tabla--lista">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Obra</th>
+            <th scope="col">Fecha de corte</th>
+            {% if administra %}<th scope="col"><span class="solo-lector">Acciones</span></th>{% endif %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for obra, la_ve in renglones %}
+            <tr data-obra="{{ obra.pk }}">
+              <td class="celda--titulo">{% if la_ve %}<a class="folio" href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a>{% else %}<span class="folio">{{ obra.nombre }}</span>{% endif %}</td>
+              <td class="celda--fecha"><time datetime="{{ obra.fecha_de_corte|date:'Y-m-d' }}">{{ obra.fecha_de_corte|date:"j M Y" }}</time></td>
+              {% if administra %}<td class="numero celda--accion"><span class="ligas-del-renglon"><a class="sobre-renglon" href="{% url 'obras:ficha' obra.pk %}">Ficha</a> <a class="sobre-renglon" href="{% url 'obras:editar' obra.pk %}">Editar</a></span></td>{% endif %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="vacio">No tienes obras asignadas.</p>
+  {% endif %}
+{% endblock %}

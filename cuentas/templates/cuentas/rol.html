@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+
+{% block titulo %}{% if rol %}{{ rol.nombre }}{% else %}Nuevo rol{% endif %} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>Administración</li>
+        <li><a href="{% url 'cuentas:roles' %}">Roles y permisos</a></li>
+        <li><span aria-current="page">{% if rol %}{{ rol.nombre }}{% else %}Nuevo rol{% endif %}</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>{% if rol %}{{ rol.nombre }}{% else %}Nuevo rol{% endif %}</h1>
+  </div>
+  <section class="seccion permisos-del-rol" aria-label="Nombre y permisos del rol">
+    <form method="post" class="formulario" id="formulario-del-rol">
+      {% csrf_token %}
+      {{ form.non_field_errors }}
+      {{ form.nombre.as_field_group }}
+      <fieldset class="permisos" id="permisos-del-rol">
+        <legend>{{ form.campo_de_permisos.label }}</legend>
+        {{ form.campo_de_permisos.errors }}
+        {% for grupo, casillas in form.grupos %}
+          <div class="permisos__grupo" data-grupo-de-permisos="{{ grupo.clave }}">
+            <h2 class="permisos__encabezado" data-encabezado-de-grupo>{{ grupo.nombre }}</h2>
+            {% if grupo.nota %}<p class="permisos__nota tenue" data-nota-de-grupo>{{ grupo.nota }}</p>{% endif %}
+            {% for casilla in casillas %}<div>{{ casilla }}</div>{% endfor %}
+          </div>
+        {% endfor %}
+      </fieldset>
+      <button type="submit" class="boton">Guardar</button>
+    </form>
+  </section>
+{% endblock %}

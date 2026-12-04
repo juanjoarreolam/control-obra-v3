@@ -1,0 +1,15 @@
+{% comment %}Un renglón de los lotes del contrato (`fila`: `ficha_del_lote.FilaDeLote`), con su manzana y su
+etapa en una celda que el celular no oculta; el presupuesto se dice una vez arriba de la tabla, no aquí. Con `prepara`, el botón de quitar.{% endcomment %}
+<tr data-lote="{{ fila.lote.pk }}"{% if fila.retirado %} class="renglon--apagado"{% endif %}>
+  <td class="celda--titulo"><strong>{{ fila.lote.nombre }}</strong>{% if fila.retirado %} <span class="etiqueta etiqueta--retirado">retirado</span>{% endif %}</td>
+  <td class="celda--folio" data-clasificacion>{% include "_manzana_y_etapa.html" with lote=fila.lote %}</td>
+  {% if prepara %}
+    <td class="numero celda--accion">
+      <form method="post" action="{% url 'cobro:quitar_lote' contrato.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="lote" value="{{ fila.lote.pk }}">
+        <button type="submit" class="boton boton--secundario">Quitar</button>
+      </form>
+    </td>
+  {% endif %}
+</tr>

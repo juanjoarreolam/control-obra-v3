@@ -1,0 +1,20 @@
+{% comment %}Las dos celdas del nombre de una partida en una lista: el agrupador en su columna, una sola vez
+sobre sus partidas seguidas, y la partida con lo suyo (`presupuesto/templatetags/cascada.py`).
+Recibe `cascada` (un `EnCascada` de `en_cascada`) y, si el renglón abre algo, `enlace`. La tabla
+lleva en su encabezado «Agrupador» y «Partida», y sus bandas, una columna más:
+
+  <thead><tr><th scope="col">Agrupador</th><th scope="col">Partida</th>…</tr></thead>
+  {% for fila in grupo.filas|en_cascada:"partida" %}
+    <tr>{% include "_nombre_en_cascada.html" with cascada=fila enlace=… %}<td>…</td></tr>
+  {% endfor %}
+
+Sin agrupador (una partida de un agrupador, «ESCALERAS») el nombre ocupa las dos columnas. El
+lector de pantalla lee en la celda de la partida el nombre entero («MURO N1 › Malla»), porque a la
+vista solo dice lo propio; la celda del agrupador la salta. En el celular el agrupador va encima
+de su primera partida (`.celda--agrupador` en app.css).
+
+Marcas para las pruebas: `data-agrupador` (la celda del agrupador), `data-partida` (la de la
+partida) y `data-al-lector` (el agrupador que solo oye el lector de pantalla).{% endcomment %}
+{% if cascada.agrupador %}{% if cascada.abarca %}<td class="celda--agrupador" rowspan="{{ cascada.abarca }}" aria-hidden="true" data-agrupador>{{ cascada.agrupador }}</td>{% endif %}
+<td class="celda--titulo celda--en-cascada" data-partida>{% if enlace %}<a class="folio" href="{{ enlace }}">{% endif %}<span class="solo-lector" data-al-lector>{{ cascada.agrupador }} › </span>{{ cascada.propio }}{% if enlace %}</a>{% endif %}</td>{% else %}
+<td class="celda--titulo celda--en-cascada" colspan="2" data-partida>{% if enlace %}<a class="folio" href="{{ enlace }}">{{ cascada.propio }}</a>{% else %}{{ cascada.propio }}{% endif %}</td>{% endif %}

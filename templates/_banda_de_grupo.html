@@ -1,0 +1,50 @@
+{% comment %}La banda de un grupo (`presupuesto.agrupar.Grupo`), la misma en toda la app: una fila que
+abarca las `columnas` de la tabla, con la etiqueta del grupo y su cuenta. Cada grupo es su propio
+<tbody data-grupo>; la banda va arriba y, si el grupo lleva subtotal, otra vez abajo con `pie=True`:
+
+  {% for grupo in grupos %}
+    <tbody data-grupo="{{ grupo.etiqueta }}">
+      {% include "_banda_de_grupo.html" with columnas=4 %}
+      {% for fila in grupo.filas %}<tr>…</tr>{% endfor %}
+      {% include "_banda_de_grupo.html" with columnas=4 pie=True subtotal=grupo.subtotal %}
+    </tbody>
+  {% endfor %}
+
+Con `pie=True` pinta «Subtotal» a lo ancho de `columnas` menos una y el monto en la última, solo
+si `subtotal` trae un monto (0 también es un monto); con None no pinta nada. El subtotal solo se
+calcula para quien puede ver lo que suma (`agrupar(..., subtotal=)`), así que la plantilla no
+pregunta permisos.
+
+La banda de arriba acepta además (y se combinan):
+
+- `enlace`: la etiqueta es una liga a él.
+- `sub=True`: es la banda de un subgrupo (`Grupo.subgrupos`: el lote dentro de su partida), más
+  tenue y marcada `data-sub-banda` en lugar de `data-banda`.
+- `detalle` (el nombre de una plantilla): la incluye tras la cuenta, con el mismo contexto; p. ej.
+  el % de avance del grupo.
+
+`grupo` también puede ser uno de `{% regroup %}`, cuando la vista entrega una lista plana ya en
+orden y la agrupación es de la plantilla (el inicio): la etiqueta es su `grouper` y la cuenta,
+cuántos trae su `list`. Ese no lleva pie.
+
+El pie acepta además:
+
+- `subtotal_escrito`: el subtotal como lo escribe la app, si puede salir negativo y lo escribe con
+  su signo (el filtro `pesos`, `cuentas.pesos`); sin él, `$` y la cifra.
+- `con_segundo=True`: la tabla lleva una columna de monto más tras la del subtotal (el Opus del
+  alcance de un contrato): el subtotal va en la penúltima de `columnas` y `segundo` en la última,
+  vacía si `segundo` es None; `nombre_del_segundo` la rotula en el celular.
+- `despues`: cuántas columnas hay después de las de monto (las acciones), fuera de `columnas`; el
+  pie las cierra con una celda vacía.
+
+Marcas para las pruebas: `data-banda` (la fila de arriba), `data-sub-banda` (la de un subgrupo),
+`data-enlace` (su liga), `data-cuenta`, `data-subtotal-de-grupo` (el pie), `data-subtotal-monto`
+(su monto) y `data-segundo-subtotal`.{% endcomment %}
+{% if pie %}{% if subtotal is not None %}<tr class="banda banda--pie" data-subtotal-de-grupo>
+  <th scope="row" colspan="{% if con_segundo %}{{ columnas|add:-2 }}{% else %}{{ columnas|add:-1 }}{% endif %}">Subtotal de {{ grupo.etiqueta }}</th>
+  <td class="numero" data-etiqueta="Subtotal" data-subtotal-monto>{% if subtotal_escrito %}{{ subtotal_escrito }}{% else %}${{ subtotal|floatformat:"2g" }}{% endif %}</td>{% if con_segundo %}
+  <td class="numero" data-etiqueta="{{ nombre_del_segundo }}">{% if segundo is not None %}<span data-segundo-subtotal>${{ segundo|floatformat:"2g" }}</span>{% endif %}</td>{% endif %}{% if despues %}
+  <td colspan="{{ despues }}"></td>{% endif %}
+</tr>{% endif %}{% else %}<tr class="banda{% if sub %} banda--sub{% endif %}" {% if sub %}data-sub-banda{% else %}data-banda{% endif %}>
+  {% firstof grupo.etiqueta grupo.grouper as etiqueta %}<th scope="rowgroup" colspan="{{ columnas }}">{% if enlace %}<a href="{{ enlace }}" data-enlace>{{ etiqueta }}</a>{% else %}{{ etiqueta }}{% endif %} <span class="seccion__cuenta" data-cuenta>{% if grupo.list %}{{ grupo.list|length }}{% else %}{{ grupo.cuenta }}{% endif %}</span>{% if detalle %} {% include detalle %}{% endif %}</th>
+</tr>{% endif %}

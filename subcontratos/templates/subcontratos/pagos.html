@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+
+{% block titulo %}Pagos del {{ contrato.folio }} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li>Contratistas</li>
+        {% if ve_contrato %}<li><a href="{% url 'subcontratos:contrato' contrato.pk %}">Contrato {{ contrato.folio }}</a></li>{% endif %}
+        <li><span aria-current="page">Pagos</span></li>
+      </ol>
+    </nav>
+    <div class="cabecera__acciones">
+      <a class="boton boton--secundario" href="{% url 'compras:pagos' obra.pk %}">Pagos de {{ obra.nombre }}</a>
+    </div>
+  </header>
+
+  <div class="titulo">
+    <div class="titulo__fila">
+      <h1>Pagos del {{ contrato.folio }}</h1>
+      <span class="etiqueta etiqueta--{{ contrato.estado }}">{{ contrato.get_estado_display }}</span>
+    </div>
+    <p class="titulo__meta">
+      <span>{{ contrato.get_tipo_display }} de {{ contrato.contratista }}</span>
+      {% if cuenta %}<span class="titulo__total">Saldo por pagar ${{ cuenta.por_pagar|floatformat:"2g" }}</span>{% endif %}
+    </p>
+  </div>
+
+  <div class="hoja">
+    <div class="hoja__principal">
+      <section class="seccion" aria-labelledby="que-se-debe" data-que-se-le-debe>
+        <div class="seccion__cab">
+          <h2 id="que-se-debe">Qué se le debe{% if documentos %} <span class="seccion__cuenta">{{ documentos|length }}</span>{% endif %}</h2>
+        </div>
+        {% if nota_del_anticipo %}
+          <p class="tenue" data-nota-del-anticipo>Los anticipos de antes del alta ya van en el saldo del anticipo por amortizar a la fecha de alta: no se pagan aquí.</p>
+        {% endif %}
+        {% if documentos %}
+          <div class="tabla tabla--apilada tabla--adeudos">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Concepto</th>
+                  {% if cuenta %}
+                    <th scope="colgroup" colspan="2" class="numero">Total y pagado</th>
+                    <th scope="col" class="numero">Saldo</th>
+                  {% endif %}
+                </tr>
+              </thead>
+              <tbody>
+                {% for fila in documentos %}
+                  {% with d=fila.documento c=fila.cuenta %}
+                    <tr data-documento>
+                      <td class="adeudos__concepto">{% if d.estimacion and ve_estimaciones %}<a class="folio" href="{% url 'subcontratos:estimacion' d.estimacion.pk %}">{{ d.concepto }}</a>{% else %}<strong>{{ d.concepto }}</strong>{% endif %}{% if d.estimacion %} <span class="tenue">· del {{ d.estimacion.inicio|date:"j M" }} al {{ d.estimacion.fin|date:"j M Y" }}</span>{% endif %}</td>
+                      {% if cuenta %}
+                        <td class="numero" data-etiqueta="{% if d.estimacion %}Líquido{% else %}Con IVA{% endif %}"><span class="tenue adeudos__prefijo">{% if d.estimacion %}líquido{% else %}con IVA{% endif %}</span> ${{ c.total|floatformat:"2g" }}</td>
+                        <td class="numero" data-etiqueta="Pagado"><span class="tenue adeudos__prefijo">pagado</span> ${{ c.pagado|floatformat:"2g" }}</td>
+                        <td class="numero adeudos__saldo" data-etiqueta="Saldo">{% if c.saldo < 0 %}a favor ${{ c.saldo|floatformat:"2g"|cut:"-" }}{% else %}<strong>${{ c.saldo|floatformat:"2g" }}</strong>{% endif %}</td>
+                      {% endif %}
+                    </tr>
+                  {% endwith %}
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% elif nota_del_anticipo %}
+          {% comment %}Sin documentos, la nota de arriba dice por qué: no va «Sin anticipo ni estimaciones autorizadas.».{% endcomment %}
+        {% elif contrato.estado == "autorizado" %}
+          <p class="vacio">Sin anticipo ni estimaciones autorizadas.</p>
+        {% else %}
+          <p class="vacio">El contrato aún no está autorizado: no hay qué pagar.</p>
+        {% endif %}
+      </section>
+
+      <section class="seccion" aria-labelledby="registrados" data-pagos-registrados>
+        <div class="seccion__cab">
+          <h2 id="registrados">Pagos registrados{% if pagos %} <span class="seccion__cuenta">{{ pagos|length }}</span>{% endif %}</h2>
+        </div>
+        {% if pagos %}
+          <div class="tabla tabla--apilada">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Fecha</th>
+                  <th scope="col">Concepto</th>
+                  <th scope="col">Referencia</th>
+                  <th scope="col">Factura</th>
+                  <th scope="col">Registró</th>
+                  {% if cuenta %}<th scope="col" class="numero">Monto</th>{% endif %}
+                </tr>
+              </thead>
+              <tbody>
+                {% for fila in pagos %}
+                  {% with p=fila.pago %}
+                    <tr>
+                      <td><strong>{{ p.fecha|date:"j M Y" }}</strong></td>
+                      <td data-etiqueta="Concepto">{{ p.concepto }}</td>
+                      <td data-etiqueta="Referencia">{{ p.referencia }}</td>
+                      <td data-etiqueta="Factura">{{ p.folio_de_factura }}</td>
+                      <td data-etiqueta="Registró">{{ p.registrado_por }}</td>
+                      {% if cuenta %}<td class="numero" data-etiqueta="Monto">{% if fila.monto is not None %}${{ fila.monto|floatformat:"2g" }}{% endif %}</td>{% endif %}
+                    </tr>
+                  {% endwith %}
+                {% endfor %}
+              </tbody>
+              {% if cuenta %}
+                <tfoot>
+                  <tr><th scope="row" colspan="5">Pagado</th><td class="numero">${{ cuenta.pagado|floatformat:"2g" }}</td></tr>
+                </tfoot>
+              {% endif %}
+            </table>
+          </div>
+        {% else %}
+          <p class="vacio">Aún no hay pagos.</p>
+        {% endif %}
+      </section>
+
+      {% if form %}
+        <section class="seccion formulario--angosto" aria-labelledby="registrar" data-registrar-pago>
+          <div class="seccion__cab"><h2 id="registrar">Registrar pago</h2></div>
+          <p class="tenue">En parcialidades: el anticipo o una estimación autorizada, hasta su saldo.</p>
+          <div class="en-columnas">
+            {% include "_formulario.html" with boton="Registrar pago" %}
+          </div>
+        </section>
+      {% endif %}
+    </div>
+
+    {% if cuenta %}
+      <aside class="hoja__lado" aria-label="Cuenta del contrato" data-cuenta-del-contrato>
+        <dl class="propiedades">
+          <dt>Total con IVA</dt><dd>${{ cuenta.total|floatformat:"2g" }}</dd>
+          <dt>Pagado</dt><dd>${{ cuenta.pagado|floatformat:"2g" }}</dd>
+          <dt>Saldo por pagar</dt><dd><strong>${{ cuenta.por_pagar|floatformat:"2g" }}</strong></dd>
+        </dl>
+      </aside>
+    {% endif %}
+  </div>
+{% endblock %}

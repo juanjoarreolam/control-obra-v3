@@ -1,0 +1,1 @@
+{% comment %}Un monto de un CFDI (`monto`), con su `moneda` si no es en pesos: «$1,740.00 USD».{% endcomment %}{% load cantidades %}${{ monto|floatformat:"2g" }}{% if not moneda|en_pesos %} {{ moneda }}{% endif %}

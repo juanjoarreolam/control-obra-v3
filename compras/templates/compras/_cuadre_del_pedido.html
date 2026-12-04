@@ -1,0 +1,54 @@
+{% comment %}El cuadre de un pedido emitido, en el lado de compras/pedido.html y de compras/pagos_del_pedido.html (`views_pagos.bloque_del_cuadre`): a quien ve costos, sus cuatro cifras, sus diferencias, sus facturas con importe y sus egresos en negativo (`compras.cuadre`), cada uno con su estatus en el SAT y, el que no resta, con su motivo (`cuadre.NoResta`; en texto, que se parte en renglones: el más largo no cabe como etiqueta de estado en los 17rem del lado), y «Revisar estatus»; a quien no, solo sus facturas con su estatus, sin importes. Las sustituidas y las canceladas siguen a la vista, marcadas.{% endcomment %}
+{% if cuadre %}
+  <section class="lado__bloque" aria-labelledby="cuadre" data-cuadre>
+    <h2 id="cuadre">Cuadre</h2>
+    <dl class="propiedades">
+      <dt>Pedido</dt><dd data-cifra="pedido">${{ cuadre.pedido|floatformat:"2g" }}</dd>
+      <dt>Recibido</dt><dd data-cifra="recibido">${{ cuadre.recibido|floatformat:"2g" }}</dd>
+      <dt>Facturado</dt><dd data-cifra="facturado">{% if cuadre.sin_factura %}sin factura{% else %}${{ cuadre.facturado|floatformat:"2g" }}{% if cuadre.total_de_las_facturas != cuadre.facturado %}<span class="tenue">Contra los pagos, sin lo retenido: ${{ cuadre.total_de_las_facturas|floatformat:"2g" }}</span>{% endif %}{% endif %}</dd>
+      <dt>Pagado</dt><dd data-cifra="pagado">${{ cuadre.pagado|floatformat:"2g" }}</dd>
+    </dl>
+    {% if cuadre.diferencias %}
+      <ul class="historial" aria-label="Diferencias">
+        {% for d in cuadre.diferencias %}
+          <li class="aviso-exceso" data-diferencia="{{ d.tipo }}">{{ d.tipo.label }} por ${{ d.monto|floatformat:"2g" }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+    {% if cuadre.facturas %}
+      <ul class="historial" aria-label="Facturas">
+        {% for f in cuadre.facturas %}
+          <li data-factura{% if f.cancelado %} data-cancelada{% endif %}>{{ f.folio_mostrado }} · {{ f.fecha_emision|date:"j M Y" }} · {% include "compras/_monto_del_cfdi.html" with monto=f.importe_con_iva moneda=f.moneda %}{% if f.sustituida %} <span class="etiqueta etiqueta--cancelada" data-sustituida>sustituida</span>{% endif %} · {% include "compras/_estatus_en_el_sat.html" with estatus=f.estatus cancelado=f.cancelado sin_novedad=f.estatus_sin_novedad %}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+    {% if cuadre.egresos %}
+      <ul class="historial" aria-label="Egresos">
+        {% for e, no_resta in cuadre.egresos_y_por_que_no_restan %}
+          <li data-egreso{% if e.cancelado %} data-cancelada{% endif %}>{{ e.folio_mostrado }} · {{ e.fecha_emision|date:"j M Y" }} · −{% include "compras/_monto_del_cfdi.html" with monto=e.importe_con_iva moneda=e.moneda %}{% if no_resta %} <span class="tenue" data-no-resta="{{ no_resta }}">{{ no_resta.label }}</span>{% endif %} · {% include "compras/_estatus_en_el_sat.html" with estatus=e.estatus cancelado=e.cancelado sin_novedad=e.estatus_sin_novedad %}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+    {% if cuadre.facturas %}
+      <form method="post" action="{% url 'compras:revisar_estatus_del_pedido' pedido.pk %}" data-revisar-estatus>
+        {% csrf_token %}
+        <input type="hidden" name="volver" value="{{ request.resolver_match.url_name }}">
+        <button type="submit" class="boton boton--secundario">Revisar estatus en el SAT</button>
+      </form>
+    {% endif %}
+    {% if cuadre.en_otra_moneda %}<p class="tenue" data-otra-moneda>Lo que no es en pesos no entra a las sumas ni se compara.</p>{% endif %}
+  </section>
+{% elif facturas_sin_importes is not None %}
+  <section class="lado__bloque" aria-labelledby="facturas-del-pedido" data-facturas-del-pedido>
+    <h2 id="facturas-del-pedido">Facturas</h2>
+    {% if facturas_sin_importes %}
+      <ul class="historial">
+        {% for f in facturas_sin_importes %}
+          <li data-factura{% if f.cancelado %} data-cancelada{% endif %}>{{ f.folio }} · {{ f.fecha|date:"j M Y" }}{% if f.sustituida %} <span class="etiqueta etiqueta--cancelada" data-sustituida>sustituida</span>{% endif %} · {% include "compras/_estatus_en_el_sat.html" with estatus=f.estatus cancelado=f.cancelado sin_novedad=f.sin_novedad %}</li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="tenue">Sin facturas ligadas.</p>
+    {% endif %}
+  </section>
+{% endif %}

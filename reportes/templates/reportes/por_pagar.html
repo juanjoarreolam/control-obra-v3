@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+
+{% block titulo %}Por pagar a contratistas · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>General</li>
+        <li><span aria-current="page">Por pagar a contratistas</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Por pagar a contratistas</h1>
+    <p class="tenue texto-corrido" data-que-lleva>Por obra, las estimaciones de subcontrato autorizadas en la semana, de lunes a domingo, que siguen con saldo por pagar a hoy y, aparte, en «Pendiente de semanas anteriores», las autorizadas antes que también lo siguen; con el subtotal de cada obra y el total.</p>
+  </div>
+
+  <form method="get" action="{% url 'reportes:por_pagar_pdf' %}" class="programa__filtros" data-elegir-la-semana>
+    <div class="programa__filtro">
+      <label for="semana">Semana del día</label>
+      <input type="date" id="semana" name="semana" value="{{ semana.inicio|date:'Y-m-d' }}" max="{{ semana.fin|date:'Y-m-d' }}" required>
+    </div>
+    <button type="submit" class="boton">{% include "_icono.html" with nombre="descargar" %}Descargar PDF</button>
+  </form>
+{% endblock %}

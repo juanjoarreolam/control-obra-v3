@@ -1,0 +1,4 @@
+{% comment %}La manzana y la etapa de un `lote` (con su ficha), para la celda que las dice en cada renglón de
+una lista de lotes: «Manzana 2 · Primera etapa», o «Sin manzana» / «Sin etapa» tenues. La celda
+(un `<td data-clasificacion>`) la pone la tabla con la clase de una que el celular no oculta: así
+la clasificación se ve aunque las columnas se apilen.{% endcomment %}{% load rotulos %}{% if lote.manzana %}{{ lote.manzana.nombre }}{% else %}<span class="tenue">{% rotulo "sin_manzana" %}</span>{% endif %} · {% if lote.etapa %}{{ lote.etapa.nombre }}{% else %}<span class="tenue">{% rotulo "sin_etapa" %}</span>{% endif %}

@@ -1,0 +1,28 @@
+{% comment %}La reprogramación sugerida de la hoja (`sugerencia`, programa.sugerencia.Sugerencia o None): lo no cumplido la semana pasada, para la siguiente a la en curso. Con `acepta` (captura el programa), los botones de aceptar y descartar; la app no la copia sola. Va en la franja de espera, arriba de la rejilla.{% endcomment %}
+{% if sugerencia %}
+  <section class="espera programa__sugiere" aria-labelledby="sugerencia" data-sugerencia>
+    <div class="espera__texto">
+      {% include "_icono.html" with nombre="pendientes" %}
+      <div>
+        <h2 id="sugerencia">No se cumplió en la semana del {{ sugerencia.pasada.inicio|date:"d/m/Y" }}</h2>
+        <span>Sin programar después. Se sugiere para la semana del {{ sugerencia.para.inicio|date:"d/m/Y" }}, al mismo paso.</span>
+      </div>
+    </div>
+    {% if acepta %}
+      <form method="post" action="{% if sugerencia.lote %}{% url 'programa:sugerencia_del_lote' presupuesto.pk sugerencia.lote.pk %}{% else %}{% url 'programa:sugerencia' presupuesto.pk %}{% endif %}" class="acciones">
+        {% csrf_token %}
+        <button type="submit" name="sugerencia" value="aceptar" class="boton">Programar {% if sugerencia.actividades|length == 1 %}la actividad{% else %}las {{ sugerencia.actividades|length }}{% endif %} en la semana del {{ sugerencia.para.inicio|date:"d/m" }}</button>
+        <button type="submit" name="sugerencia" value="descartar" class="boton boton--secundario">Descartar la sugerencia</button>
+      </form>
+    {% endif %}
+    <ul class="programa__sugeridas">
+      {% for sugerida in sugerencia.actividades %}
+        <li>
+          <span class="programa__sugerida">{{ sugerida.partida.nombre }}</span>
+          <span class="programa__alcanzado">Alcanzó {{ sugerida.alcanzado }} % al {{ sugerencia.pasada.fin|date:"d/m" }}</span>
+          <span class="programa__paso">{{ sugerida.paso }} %</span>
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endif %}

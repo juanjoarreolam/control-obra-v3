@@ -1,0 +1,16 @@
+{% comment %}Un renglón del insumo que se edita («Editar cantidades»): su partida con lo que dice hoy su renglón y, al lado, su cantidad en un campo (`renglon.campo`, de `FormularioDeEdicion`) con la unidad en que va (`renglon.unidad_del_campo`: la del selector del insumo o la suya). Vaciarlo o escribir 0 lo quita. `lote_nombre`: el de su lote, para el nombre del campo. Para static/js/unidad-al-editar.js, el campo lleva en data-unidad la opción del selector de su renglón (y data-ya-no-aplica si esa ya no aplica: no se convierte), y el rótulo, en data-suya, el nombre guardado de su unidad. Para static/js/editar-cantidades.js, en data-original lo que tiene hoy su renglón. Para los dos, data-no-es-la-de-hoy, con el nombre de hoy de su unidad, si va en ella con otro nombre o factor que los de hoy (`FormularioDeEdicion.no_es_la_de_hoy`): elegirla en el selector la pasa a la de hoy, así que editar-cantidades.js manda su campo aunque diga la misma cifra y unidad-al-editar.js lo rotula con ese nombre.{% endcomment %}
+{% with campo=renglon.campo %}
+<tr id="renglon-{{ renglon.pk }}" data-partida{% if renglon.lo_cambio_el_programa %} class="renglon--marcado"{% endif %}>
+  <th scope="row" class="solicitud__que" data-nombre>
+    <strong>{% include "compras/_partida_con_su_agrupador.html" with en=partida %}</strong>
+    {% include "compras/_avisos_del_renglon.html" %}
+  </th>
+  <td class="numero solicitud__cantidad" data-cantidad>
+    <span class="por-insumo__campo">
+      <input type="text" inputmode="decimal" autocomplete="off" name="{{ campo.html_name }}" id="{{ campo.auto_id }}" value="{{ campo.value|default_if_none:'' }}" data-original="{{ campo.initial }}" aria-label="{{ partida.nombre }} · {{ lote_nombre }}" data-unidad="{{ renglon.unidad_de_compra_id|default_if_none:'' }}"{% if renglon.ya_no_aplica %} data-ya-no-aplica{% endif %}{% if renglon.no_es_la_de_hoy %} data-no-es-la-de-hoy="{{ renglon.unidad_de_compra.nombre }}"{% endif %}{% if campo.errors %} aria-invalid="true" aria-describedby="{{ campo.auto_id }}-error"{% endif %}>
+      <span class="tenue" data-unidad-del-campo data-suya="{{ renglon.unidad }}">{{ renglon.unidad_del_campo }}</span>
+    </span>
+    {% if campo.errors %}<span class="error-de-campo" id="{{ campo.auto_id }}-error" data-error>{{ campo.errors|join:" " }}</span>{% endif %}
+  </td>
+</tr>
+{% endwith %}

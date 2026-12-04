@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block titulo %}{% if obra %}{{ obra.nombre }}{% else %}Nueva obra{% endif %} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>Administración</li>
+        <li><a href="{% url 'obras:lista' %}">Obras</a></li>
+        <li><span aria-current="page">{% if obra %}{{ obra.nombre }}{% else %}Nueva obra{% endif %}</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>{% if obra %}{{ obra.nombre }}{% else %}Nueva obra{% endif %}</h1>
+  </div>
+  <section class="seccion formulario--angosto" aria-label="Datos de la obra">
+    {% include "_formulario.html" with boton="Guardar" %}
+  </section>
+{% endblock %}

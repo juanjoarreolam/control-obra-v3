@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+
+{% block titulo %}Publicar presupuesto · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><span aria-current="page">Publicar versión</span></li>
+      </ol>
+    </nav>
+    <div class="cabecera__acciones">
+      <span class="pasos__paso" role="img" aria-label="Publicar versión: paso 1 de 2">
+        <meter min="0" max="2" value="1"></meter>
+        <span aria-hidden="true">1/2</span>
+      </span>
+    </div>
+  </header>
+
+  <div class="titulo">
+    <h1>Publicar presupuesto en {{ obra.nombre }}</h1>
+    <p class="titulo__meta"><span>Sube el archivo que generó el importador de Opus en tu equipo. Antes de publicar verás a qué presupuesto va y qué cambia.</span></p>
+  </div>
+
+  <form method="post" enctype="multipart/form-data" class="formulario formulario--angosto">
+    {% csrf_token %}
+    {{ form }}
+    <div class="acciones">
+      <button type="submit" class="boton">Revisar</button>
+    </div>
+  </form>
+{% endblock %}

@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+{% load cantidades static %}
+
+{% block titulo %}Pedido a {{ proveedor }} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'compras:pedidos' obra.pk %}">Pedidos</a></li>
+        <li><span aria-current="page">Nuevo pedido</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Pedido a {{ proveedor }}</h1>
+    <p class="tenue">Si el total con IVA rebasa el umbral de la obra, el pedido queda por autorizar y no tiene folio hasta que dirección lo autoriza.</p>
+  </div>
+  {% if sin_empresas %}<p class="mensaje mensaje--warning">El administrador aún no da de alta las empresas del grupo.</p>{% endif %}
+  <form method="post" class="formulario" data-enviar-una-vez>
+    {% csrf_token %}
+    {{ form.token }}
+    {% comment %}Lo que manda la pantalla tal como abre pasa del tope de campos por envío (`FormularioDePedido.demasiados_campos`): Django lo rechazaría con un 400, con o sin JavaScript.{% endcomment %}
+    {% if form.demasiados_campos %}<p class="mensaje mensaje--warning" role="alert" data-demasiados-campos>Este pedido lleva {{ form.campos_del_envio|cifra }} campos y en un envío caben {{ form.tope_de_campos|cifra }}: pon en 0 el «Total» de algún insumo y pídelo en otro pedido.</p>{% endif %}
+    <div data-errores-del-pedido>
+      {{ form.non_field_errors }}
+      {{ form.token.errors }}
+    </div>
+    <div class="campos">
+      <div data-empresa>{{ form.empresa.as_field_group }}</div>
+      <div>{{ form.uso_del_cfdi.as_field_group }}</div>
+      <div>{{ form.condiciones.as_field_group }}</div>
+    </div>
+    {% comment %}Por insumo, como la requisición (spec #667): a la izquierda los insumos del pedido (`compras.insumo_del_pedido`), cada uno con lo que suman sus renglones, su precio y su importe; a la derecha, cada insumo con su IVA (uno para todos sus renglones), «Quitar del pedido», su total, su tabla de lotes y su tabla de partidas, con un campo por partida de control en un lote (spec #745). Todo va en un solo envío: sin JavaScript se ven todos los insumos, uno tras otro, y la lista lleva a cada uno; con él, static/js/pedido-por-insumo.js muestra uno a la vez y sigue lo escrito en la lista, y static/js/total-del-pedido.js, los importes y el total. En cada insumo, static/js/lote-del-insumo.js elige el lote de la tabla de partidas.{% endcomment %}
+    {% with insumos=form.insumos %}
+    <section class="seccion" aria-labelledby="que-pedir">
+      <div class="seccion__cab">
+        <h2 id="que-pedir">Insumos <span class="seccion__cuenta">{{ insumos|length }}</span></h2>
+      </div>
+      <div class="por-insumo" data-pedido-por-insumo>
+        <nav class="por-insumo__lista" id="insumos-del-pedido" aria-label="Insumos del pedido" data-insumos>
+          {% comment %}El filtro (static/js/por-insumo.js), como en la requisición. Sin JavaScript no sale.{% endcomment %}
+          <input type="search" class="por-insumo__filtro" placeholder="Clave o descripción" aria-label="Clave o descripción" autocomplete="off" data-filtro hidden>
+          <p class="tenue por-insumo__ninguno" role="status" data-ninguno-casa hidden></p>
+          <ul>
+            {% for i in insumos %}
+              <li data-renglon-de-insumo><a class="por-insumo__insumo" href="#insumo-{{ i.clave_en_el_formulario }}" data-insumo="{{ i.clave_en_el_formulario }}"{% if i.quitado %} data-quitado{% endif %}>
+                <span class="por-insumo__nombre" data-nombre>{{ i.insumo.descripcion }}</span>
+                <span class="folio por-insumo__clave" data-clave>{% if i.insumo.insumo %}{{ i.insumo.insumo.clave }}{% else %}{{ i.insumo.articulo.folio }}{% endif %}</span>
+                <span class="por-insumo__total" data-total-del-insumo><span data-cantidad-del-insumo>{{ i.cantidad|cifra }}</span> {{ i.insumo.unidad }}</span>
+                {% if ve_costos %}
+                  <span class="tenue por-insumo__precio" data-precio>${{ i.insumo.precio|floatformat:"2g" }} / {{ i.insumo.unidad }}</span>
+                  <span class="por-insumo__importe" data-importe>${{ i.importe|floatformat:"2g" }}</span>
+                {% endif %}
+                <span class="por-insumo__de-estado" data-fuera-del-pedido{% if not i.quitado %} hidden{% endif %}>Fuera del pedido</span>
+              </a></li>
+            {% endfor %}
+          </ul>
+        </nav>
+
+        <div class="por-insumo__detalles">
+          {% for i in insumos %}
+            <section class="por-insumo__detalle" id="insumo-{{ i.clave_en_el_formulario }}" aria-labelledby="insumo-{{ i.clave_en_el_formulario }}-nombre" data-de-insumo="{{ i.clave_en_el_formulario }}">
+              <p class="volver por-insumo__a-la-lista" data-a-la-lista hidden><a href="#insumos-del-pedido">Insumos</a></p>
+              <div class="por-insumo__cab" data-encabezado-del-insumo>
+                <h3 id="insumo-{{ i.clave_en_el_formulario }}-nombre">{{ i.insumo.descripcion }} <span class="folio">{% if i.insumo.insumo %}{{ i.insumo.insumo.clave }}{% else %}{{ i.insumo.articulo.folio }}{% endif %}</span></h3>
+                {% comment %}Los folios de sus requisiciones, una sola vez y de la más antigua a la más nueva (spec #745): los renglones de las partidas ya no los dicen. Un artículo de la bolsa no lleva: su folio va junto a su descripción.{% endcomment %}
+                {% if i.insumo.folios %}<span class="tenue por-insumo__folios" data-folios-del-insumo>{{ i.insumo.folios|join:", " }}</span>{% endif %}
+                <div class="acciones por-insumo__del-insumo">
+                  <span class="en-linea">
+                    <label for="{{ i.iva.id_for_label }}">IVA</label>
+                    {{ i.iva }}
+                  </span>
+                  <label class="por-insumo__quitar">{{ i.quitar }} Quitar del pedido</label>
+                </div>
+                {{ i.iva.errors }}
+                {% comment %}El total del insumo (ticket #670): llega vacío y, si se escribe uno distinto de lo que suman sus partidas, el servidor lo reparte en orden; con JavaScript, static/js/total-del-insumo.js lo llena con la suma y, al escribirlo, rellena las partidas en el orden del reparto. Su «Máx» es la suma de lo por pedir.{% endcomment %}
+                <div class="por-insumo__total-a-pedir" data-captura data-total-a-pedir>
+                  {{ i.total.errors }}
+                  <div class="en-linea">
+                    <label for="{{ i.total.id_for_label }}">Total</label>
+                    {{ i.total }}
+                    <span>{{ i.insumo.unidad }}</span>
+                    <button type="button" class="boton boton--secundario" data-maximo hidden>Máx</button>
+                  </div>
+                  <span class="tenue" {% include "almacen/_en_unidad.html" with u=i.por_pedir rebasa="Rebasa lo por pedir:" %}>Por pedir {{ i.por_pedir.cifra|cifra }} {{ i.insumo.unidad }}{% if i.por_pedir.opus %} {{ i.por_pedir.opus }}{% endif %}</span>
+                  {% comment %}Con más de una requisición, el «Total» que se queda corto deja corta a la más nueva, no a un lote (ADR 0027). Con una sola, el orden es el del árbol y la frase sobra.{% endcomment %}
+                  {% if i.insumo.folios|length > 1 %}<span class="tenue" data-orden-del-reparto>Si pides menos, se surte primero la requisición más antigua.</span>{% endif %}
+                  <p class="mensaje mensaje--warning" data-aviso aria-live="polite" hidden></p>
+                </div>
+              </div>
+              {% if not i.insumo.es_de_la_bolsa %}
+              {% comment %}La tabla de lotes (spec #745), de solo lectura, como la de la requisición: «Todos los lotes» y cada lote en el orden del árbol, con lo que dicen los campos de sus partidas ([data-suma], que static/js/pedido-por-insumo.js sigue en vivo) y lo que tiene por pedir. Sale aunque el insumo vaya a un solo lote. Sin JavaScript, cada lote lleva a su banda en la tabla de partidas y «Todos los lotes», a la tabla.{% endcomment %}
+              <div class="tabla por-insumo__lotes" data-lotes>
+                <table>
+                  <thead><tr><th scope="col">Lote</th><th scope="col" class="numero">Cantidad</th><th scope="col" class="numero">Por pedir</th></tr></thead>
+                  <tbody>
+                    <tr data-lote="todos">
+                      <th scope="row" data-nombre><a href="#insumo-{{ i.clave_en_el_formulario }}-partidas">Todos los lotes</a> <span class="seccion__cuenta">{{ i.lotes|length }}</span></th>
+                      <td class="numero" data-cantidad><strong><span data-suma>{{ i.en_los_campos|cifra }}</span> {{ i.insumo.unidad }}</strong></td>
+                      <td class="numero" data-por-pedir>{{ i.insumo.cantidad|cifra }} {{ i.insumo.unidad }}</td>
+                    </tr>
+                    {% for l in i.lotes %}
+                      <tr data-lote="{{ l.lote.clave }}">
+                        <th scope="row" data-nombre><a href="#insumo-{{ i.clave_en_el_formulario }}-lote-{{ l.lote.clave }}">{{ l.lote.nombre }}</a></th>
+                        <td class="numero" data-cantidad><span data-suma>{{ l.cantidad|cifra }}</span> {{ i.insumo.unidad }}</td>
+                        <td class="numero" data-por-pedir>{{ l.lote.cantidad|cifra }} {{ i.insumo.unidad }}</td>
+                      </tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+              {% endif %}
+              {% comment %}La tabla de partidas (spec #745): una partida de control en un lote es un solo renglón con un solo campo, prellenado con lo por pedir, aunque venga de varias requisiciones (lo escrito ahí se reparte entre ellas, primero la más antigua). Sin JavaScript van todos los lotes, cada uno en su <tbody data-del-lote> con su banda de grupo; con él abren igual, en «Todos los lotes», y static/js/lote-del-insumo.js deja solo los del lote que se toca y pone su nombre en [data-lote-elegido]. Un artículo de la bolsa lleva solo esta tabla, «Artículo | Cantidad», con su renglón.{% endcomment %}
+              <div class="tabla tabla--apilada tabla--captura" id="insumo-{{ i.clave_en_el_formulario }}-partidas" data-partidas>
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">{% if i.insumo.es_de_la_bolsa %}Artículo{% else %}Partida <span class="tenue" data-lote-elegido hidden></span>{% endif %}</th>
+                      <th scope="col">Cantidad</th>
+                    </tr>
+                  </thead>
+                  {% if i.insumo.es_de_la_bolsa %}
+                    <tbody>
+                      {% for c in i.campos %}{% include "compras/_campo_del_pedido_nuevo.html" %}{% endfor %}
+                    </tbody>
+                  {% else %}
+                    {% for l in i.lotes %}
+                      <tbody id="insumo-{{ i.clave_en_el_formulario }}-lote-{{ l.lote.clave }}" data-grupo="{{ l.lote.nombre }}" data-del-lote="{{ l.lote.clave }}">
+                        {% include "_banda_de_grupo.html" with grupo=l.lote columnas=2 %}
+                        {% for c in l.campos %}{% include "compras/_campo_del_pedido_nuevo.html" %}{% endfor %}
+                      </tbody>
+                    {% endfor %}
+                  {% endif %}
+                </table>
+              </div>
+            </section>
+          {% endfor %}
+        </div>
+      </div>
+    </section>
+    {% endwith %}
+    {% comment %}Al pie, el total con IVA de lo escrito, para quien ve costos: lo pinta el servidor y static/js/total-del-pedido.js lo sigue en vivo. Va en la barra de envío para que se vea también en el celular, con el detalle de un insumo abierto. Junto a él, el ajuste de IVA de todo el pedido (spec #681), que el total ya suma: el campo solo existe para quien ve costos.{% endcomment %}
+    <div class="envio" data-envio>
+      {% if ve_costos %}<p class="envio__total" data-total-del-pedido aria-live="polite"><span class="envio__rotulo">Total con IVA</span> <strong data-total>${{ form.total_con_iva|floatformat:"2g" }}</strong></p>
+      <div class="envio__ajuste-de-iva" data-ajuste-de-iva>
+        <label class="envio__rotulo" for="{{ form.ajuste_de_iva.id_for_label }}">{{ form.ajuste_de_iva.label }}</label>
+        {{ form.ajuste_de_iva }}
+        <span class="helptext" id="{{ form.ajuste_de_iva.auto_id }}_helptext">{{ form.ajuste_de_iva.help_text }}</span>
+        {{ form.ajuste_de_iva.errors }}
+      </div>{% endif %}
+      <button type="submit" class="boton">Crear pedido</button>
+    </div>
+  </form>
+  <script src="{% static 'js/enviar-una-vez.js' %}" defer></script>
+  <script src="{% static 'js/capturas.js' %}" defer></script>
+  <script src="{% static 'js/para-comparar.js' %}" defer></script>
+  <script src="{% static 'js/cantidad-escrita.js' %}" defer></script>
+  <script src="{% static 'js/una-vez-por-turno.js' %}" defer></script>
+  <script src="{% static 'js/por-insumo.js' %}" defer></script>
+  <script src="{% static 'js/pedido-por-insumo.js' %}" defer></script>
+  <script src="{% static 'js/lote-del-insumo.js' %}" defer></script>
+  <script src="{% static 'js/total-del-insumo.js' %}" defer></script>
+  <script src="{% static 'js/total-del-pedido.js' %}" defer></script>
+  <script src="{% static 'js/uso-del-cfdi.js' %}" defer></script>
+{% endblock %}

@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+
+{% block titulo %}Catálogo de unidades · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>General</li>
+        <li><span aria-current="page">Catálogo de unidades</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Catálogo de unidades</h1>
+    <p class="tenue">Los nombres de las unidades de compra, los mismos en todas las obras, y las unidades de Opus de los insumos.</p>
+  </div>
+
+  {% if form %}
+    <details class="accion" data-agregar-nombre{% if form.errors or parecidos %} open{% endif %}>
+      <summary class="boton">Agregar un nombre</summary>
+      {% if parecidos %}
+        <div class="catalogo__parecidos" role="status" data-parecidos>
+          <p>«{{ por_agregar }}» se parece a {% if parecidos|length == 1 %}este nombre{% else %}estos nombres{% endif %} del catálogo:</p>
+          <ul>
+            {% for parecido in parecidos %}<li data-parecido>{{ parecido }}</li>{% endfor %}
+          </ul>
+          <p class="tenue">Si es {% if parecidos|length == 1 %}el mismo{% else %}uno de ellos{% endif %}, úsalo en lugar de agregar otro.</p>
+          <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="nombre" value="{{ por_agregar }}">
+            <input type="hidden" name="confirmar" value="1">
+            <button type="submit" class="boton boton--secundario">Agregar «{{ por_agregar }}» de todos modos</button>
+          </form>
+        </div>
+      {% endif %}
+      {% include "_formulario.html" with boton="Agregar" %}
+    </details>
+  {% endif %}
+
+  <section class="seccion" aria-labelledby="nombres">
+    <div class="seccion__cab">
+      <h2 id="nombres">Nombres{% if nombres %} <span class="seccion__cuenta">{{ nombres|length }}</span>{% endif %}</h2>
+    </div>
+    {% if nombres %}
+      <div class="tabla tabla--apilada tabla--catalogo">
+        <table>
+          <thead data-encabezados>
+            <tr>
+              <th scope="col" data-encabezado>Nombre</th>
+              <th scope="col" data-encabezado>Claves en que es unidad de compra</th>
+              {% if administra %}<th scope="col" data-encabezado><span class="solo-lector">Acciones</span></th>{% endif %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for n in nombres %}
+              <tr data-nombre="{{ n.normalizado }}"{% if n.guardado %} id="nombre-{{ n.guardado.pk }}"{% endif %}>
+                <td class="celda--titulo">
+                  <strong data-escrito>{{ n.nombre }}</strong>
+                  {% if n.de_opus %}<span class="tenue" data-de-opus>Unidad de Opus</span>{% endif %}
+                  {% if n.por_revisar %}<span class="tenue" data-nombre-nuevo>Nuevo, por revisar</span>{% endif %}
+                </td>
+                <td data-etiqueta="Claves">
+                  {% if n.claves %}
+                    <ul class="catalogo__claves">
+                      {% for clave in n.claves %}<li data-clave>{{ clave }}</li>{% endfor %}
+                    </ul>
+                  {% else %}
+                    <span class="tenue">Sin uso</span>
+                  {% endif %}
+                </td>
+                {% if administra %}
+                  <td>
+                    <div class="catalogo__acciones">
+                      {% if n.por_revisar %}
+                        <form method="post" action="{% url 'almacen:revisar_nombre' n.guardado.pk %}" data-revisar-nombre>
+                          {% csrf_token %}
+                          <button type="submit" class="boton boton--secundario">Marcar revisado</button>
+                        </form>
+                      {% endif %}
+                      {% if n.se_renombra %}
+                        <form method="post" action="{% url 'almacen:renombrar_nombre' n.guardado.pk %}" class="en-linea" data-renombrar>
+                          {% csrf_token %}
+                          <label for="renombrar-{{ n.guardado.pk }}" class="solo-lector">Nombre nuevo de {{ n.nombre }}</label>
+                          <input type="text" name="nombre" id="renombrar-{{ n.guardado.pk }}" value="{{ n.nombre }}" maxlength="40" required>
+                          <button type="submit" class="boton boton--secundario">Renombrar</button>
+                        </form>
+                        {% if n.se_borra %}
+                          <form method="post" action="{% url 'almacen:borrar_nombre' n.guardado.pk %}" data-borrar>
+                            {% csrf_token %}
+                            <button type="submit" class="boton boton--peligro">Borrar</button>
+                          </form>
+                        {% endif %}
+                      {% endif %}
+                    </div>
+                  </td>
+                {% endif %}
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="vacio">Aún no hay nombres en el catálogo.</p>
+    {% endif %}
+  </section>
+{% endblock %}

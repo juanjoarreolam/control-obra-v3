@@ -1,0 +1,15 @@
+{% comment %}El encabezado de un tipo de presupuesto («Vivienda», «Urbanización») en un paso de elegir
+partida: sale solo cuando la obra trae de los dos tipos (spec #525, punto 3); con uno, el paso se ve
+como antes. Recibe `tipo`, un grupo de `tipo_de_presupuesto.agrupados`, y `tipos`, la lista
+entera: como ahí un tipo sin presupuestos no sale, más de un grupo es traer los dos.
+
+  {% for tipo in tipos %}
+    <div class="por-tipo" data-tipo-de-presupuesto="{{ tipo.clave }}">
+      {% include "presupuesto/_encabezado_de_tipo.html" %}
+      {% for presupuesto, … in tipo.filas %}<section class="seccion">…</section>{% endfor %}
+    </div>
+  {% endfor %}
+
+Cada presupuesto dice además su tipo junto al nombre (`presupuesto.nombre_con_tipo`). Marcas para
+las pruebas: `data-tipo-de-presupuesto` (el envoltorio) y `data-encabezado-de-tipo`.{% endcomment %}
+{% if tipos|length > 1 %}<h2 class="por-tipo__titulo" data-encabezado-de-tipo>{{ tipo.etiqueta }}</h2>{% endif %}

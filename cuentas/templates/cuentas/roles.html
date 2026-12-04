@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block titulo %}Roles · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>Administración</li>
+        <li><span aria-current="page">Roles y permisos</span></li>
+      </ol>
+    </nav>
+    <div class="cabecera__acciones">
+      <a class="boton" href="{% url 'cuentas:rol_nuevo' %}">Nuevo rol</a>
+    </div>
+  </header>
+
+  <div class="titulo">
+    <h1>Roles</h1>
+    <p class="tenue">Un rol es un conjunto de permisos. Nadie autoriza lo que creó, salvo dirección.</p>
+  </div>
+
+  <div class="tabla tabla--ligada tabla--lista">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Rol</th>
+          <th scope="col">Módulos</th>
+          <th scope="col" class="numero">Permisos</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for rol in roles %}
+          <tr data-rol="{{ rol.pk }}">
+            <td class="celda--titulo"><a class="folio" href="{% url 'cuentas:rol' rol.pk %}" data-nombre-del-rol>{{ rol.nombre }}</a>{% if rol.clave %} <span class="tenue">· de serie</span>{% endif %}</td>
+            <td class="roles__modulos" data-modulos-del-rol>
+              {% if rol.modulos %}
+                <ul>
+                  {% for grupo, niveles in rol.modulos %}
+                    <li data-grupo-de-permisos="{{ grupo.clave }}"><span data-nombre-de-grupo>{{ grupo.nombre }}</span> <span class="tenue" data-niveles>{{ niveles|join:", " }}</span></li>
+                  {% endfor %}
+                </ul>
+              {% else %}
+                <span class="tenue">Ningún módulo</span>
+              {% endif %}
+            </td>
+            <td class="numero celda--monto" data-cuenta-de-permisos>{{ rol.cuantos_permisos }} permiso{{ rol.cuantos_permisos|pluralize }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endblock %}

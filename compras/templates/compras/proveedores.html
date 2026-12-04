@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+
+{% block titulo %}Proveedores · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>General</li>
+        <li><span aria-current="page">Proveedores</span></li>
+      </ol>
+    </nav>
+    {% if siguiente %}
+      <div class="cabecera__acciones">
+        <p class="volver"><a href="{{ siguiente }}">Volver</a></p>
+      </div>
+    {% endif %}
+  </header>
+
+  <div class="titulo">
+    <h1>Proveedores</h1>
+    <p class="tenue">Venden material a la constructora; no entran a la app. Son los mismos en todas las obras.</p>
+  </div>
+
+  {% if form %}
+    <details class="accion"{% if form.errors %} open{% endif %}>
+      <summary class="boton">Dar de alta un proveedor</summary>
+      {% include "_formulario.html" with boton="Dar de alta" %}
+    </details>
+  {% endif %}
+
+  <section class="seccion" aria-labelledby="todos">
+    <div class="seccion__cab">
+      <h2 id="todos">Proveedores{% if proveedores %} <span class="seccion__cuenta">{{ proveedores|length }}</span>{% endif %}</h2>
+    </div>
+    {% if proveedores %}
+      <div class="tabla{% if form %} tabla--ligada{% endif %} tabla--lista tabla--proveedores">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Proveedor</th>
+              <th scope="col">Correo</th>
+              {% if form %}<th scope="col"><span class="solo-lector">Acción</span></th>{% endif %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for proveedor in proveedores %}
+              <tr>
+                <td class="celda--titulo">{% if form %}<a class="folio" href="{% url 'compras:proveedor' proveedor.pk %}">{{ proveedor.nombre }}</a>{% else %}<strong>{{ proveedor.nombre }}</strong>{% endif %}</td>
+                <td class="proveedores__correo">{{ proveedor.correo }}</td>
+                {% if form %}<td class="numero celda--oculta"><span class="tenue">Corregir</span></td>{% endif %}
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="vacio">Aún no hay proveedores.</p>
+    {% endif %}
+  </section>
+{% endblock %}

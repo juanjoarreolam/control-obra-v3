@@ -1,0 +1,8 @@
+{% comment %}Las ligas entre las páginas de una lista (`pagina`, la de `django.core.paginator`): «Más recientes», «Página n de m» y «Más antiguos», cada una a `?pagina=n`. Con una sola página no sale. Lo usan «Pedidos de la obra», el historial de cambios y la bandeja de avisos.{% endcomment %}
+{% if pagina.has_other_pages %}
+  <nav class="paginas" aria-label="Páginas" data-paginas>
+    {% if pagina.has_previous %}<a class="boton boton--secundario" href="?pagina={{ pagina.previous_page_number }}">Más recientes</a>{% else %}<span></span>{% endif %}
+    <span class="tenue">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
+    {% if pagina.has_next %}<a class="boton boton--secundario" href="?pagina={{ pagina.next_page_number }}">Más antiguos</a>{% else %}<span></span>{% endif %}
+  </nav>
+{% endif %}

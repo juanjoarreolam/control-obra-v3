@@ -1,0 +1,1122 @@
+"""Bandeja de pendientes: lo que espera la acción del usuario en todas sus obras.
+
+    de(usuario) -> [Pendiente]                # por obra (en orden de nombre) y, en cada una, el
+                                              # que lleva más tiempo esperando primero
+    contar(usuario) -> int                    # cuántos hay, sin armarlos (para la barra)
+    de_la_obra(usuario, obra) -> [Pendiente]  # los de una obra, en el mismo orden
+
+Qué espera a quién (la acción que lo pide, en la obra del registro):
+
+- Pedido por autorizar: `AUTORIZAR_PEDIDOS`, salvo el que creó (dirección sí).
+- Pedido por recibir (emitido): `EDITAR_ALMACEN`.
+- Traspaso por recibir (en tránsito): `EDITAR_ALMACEN` en el destino.
+- Ajuste suelto o conteo físico por autorizar: `AUTORIZAR_AJUSTES`, salvo lo que solicitó o
+  envió (dirección sí). Los ajustes de un conteo se autorizan con él: no van sueltos.
+- Lo por pedir de la obra (renglones de requisiciones enviadas y artículos de la bolsa), uno por
+  obra: `EDITAR_PEDIDOS`.
+- Su requisición en borrador: `EDITAR_REQUISICIONES`.
+- El conteo físico (o inventario inicial) que abrió y sigue en captura, si aún edita la familia
+  de su clase (`almacen.acceso.conteos_que_captura`).
+- Lo por pagar de la obra, uno por obra: `REGISTRAR_PAGOS`. Los pedidos emitidos o cerrados con
+  saldo por pagar, las estimaciones de subcontrato autorizadas con saldo y los anticipos con
+  saldo de los contratos con contratistas autorizados (`subcontratos.pagos`); sin «ver costos»,
+  cuántos documentos.
+- Contrato con contratista por autorizar: `AUTORIZAR_SUBCONTRATOS`, salvo el que capturó o
+  envió (dirección sí).
+- Cambio al contrato por autorizar: `AUTORIZAR_SUBCONTRATOS`, salvo el que propuso (dirección sí).
+- Estimación de subcontrato por autorizar: `AUTORIZAR_SUBCONTRATOS`, en las obras donde se abren
+  las estimaciones (`subcontratos.pantallas.ESTIMACIONES`: son toda montos y piden además «ver
+  costos»), salvo la que envió (dirección sí).
+- Unidad nueva por revisar (sin revisar todavía, y si su nombre también es nuevo en el catálogo)
+  y corrección de factor por autorizar: al administrador (`almacen.acceso.ADMINISTRAN_UNIDADES`,
+  fuera de los roles), en la obra desde la que se dio de alta o se propuso. Ligan a la página de
+  unidades del insumo de su clave en esa obra o, si ahí ya no le aplica (tomó otra unidad de
+  Opus), en la primera obra donde le aplica: ahí se revisa o se autoriza.
+- Nombre nuevo por revisar: uno que se agregó a mano al catálogo de unidades, sin revisar y sin
+  ninguna unidad de compra (si ya tiene una, lo dice «Unidad nueva por revisar»). Al
+  administrador, en la obra desde la que se agregó; liga a su renglón en la página del catálogo.
+
+Cada pendiente liga a una pantalla que su destinatario abre (lo vigila la prueba genérica,
+`config/tests/test_la_navegacion_ofrece_lo_que_abre.py`).
+
+Cada fuente es una consulta con una fila por pendiente: `contar` las cuenta y `de` las arma, así
+que `contar(u) == len(de(u))`. Los permisos se preguntan a `cuentas.permisos` y, donde el
+pendiente pide abrir o editar una familia de pantallas, a su module de acceso
+(`subcontratos.pantallas.ESTIMACIONES`, `almacen.acceso`). Un importe solo va en `cifra` si
+el usuario puede `VER_COSTOS` en la obra; si no, va cuántos. Las firmas son las ya hechas, en
+orden, y al final la que falta (de quien ve el pendiente: «Tú»).
+"""
+
+from collections import defaultdict
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal
+from functools import cached_property, reduce
+from operator import or_
+
+from django.db.models import (
+    Count,
+    DecimalField,
+    Exists,
+    ExpressionWrapper,
+    F,
+    OuterRef,
+    Prefetch,
+    Q,
+    QuerySet,
+    Subquery,
+    Sum,
+    Value,
+)
+from django.db.models.functions import Coalesce, NullIf, Round
+from django.urls import reverse
+
+from almacen import unidades
+from almacen.acceso import ADMINISTRAN_UNIDADES, conteos_que_captura
+from almacen.cifras import cifra, exacta
+from almacen.models import (
+    Ajuste,
+    CambioDeUnidadDeCompra,
+    Conteo,
+    CorreccionDeFactor,
+    EstadoDeAjuste,
+    EstadoDeConteo,
+    EstadoDeCorreccion,
+    NombreDeUnidad,
+    RenglonDeTraspaso,
+    Traspaso,
+    UnidadDeCompra,
+)
+from compras import recepciones
+from compras.insumo_del_pedido import CARGADO_PARA_CONTAR, insumos_para_contar
+from compras.models import (
+    PEDIDOS_VIGENTES,
+    SIN_ENVIAR,
+    ArticuloDeLaBolsa,
+    EstadoDePedido,
+    EstadoDeRenglon,
+    EstadoDeRequisicion,
+    Pago,
+    Pedido,
+    RenglonDePedido,
+    RenglonDeRequisicion,
+    Requisicion,
+)
+from cuentas import fechas
+from cuentas.acciones import Accion
+from cuentas.permisos import filtrar, puede
+from cuentas.pesos import pesos
+from obras.familias import Familia, Regla
+from obras.models import Obra
+from presupuesto.models import Insumo
+from subcontratos import contratos as contratos_con_contratista
+from subcontratos import pagos as pagos_de_contratos
+from subcontratos import pantallas as de_subcontratos
+from subcontratos.models import (
+    CambioAlContrato,
+    ContratoConContratista,
+    EstadoDeCambio,
+    EstadoDeContrato,
+    EstadoDeEstimacion,
+    EstimacionDeSubcontrato,
+)
+
+TU = "Tú"
+CERO = Decimal(0)
+_DINERO = DecimalField(max_digits=24, decimal_places=4)
+
+
+@dataclass(frozen=True)
+class Firma:
+    papel: str  # "Emitió", "Autorizó", "Recibe", "Envió", "Solicitó", "Capturó"…
+    quien: str  # nombre de quien firmó, o «Tú» en la que falta
+    cuando: datetime | date | None
+    falta: bool  # la firma que espera este pendiente
+
+
+@dataclass(frozen=True)
+class Pendiente:
+    obra: Obra
+    folio: str  # el del registro (vacío si no tiene; no se inventa), o «Por pedir» / «Por pagar»
+    que: str
+    titulo: str
+    detalle: str
+    cifra: str | None  # ya formateada; un importe solo para quien puede VER_COSTOS
+    unidad: str
+    url: str
+    accion: str
+    firmas: tuple[Firma, ...]
+    hecho: Decimal | None  # para un medidor de avance (None si no aplica)
+    total: Decimal | None
+    desde: datetime
+    medida: str = ""  # el medidor en palabras: cuánto va, de cuánto y cuánto falta
+
+
+def de(usuario) -> list[Pendiente]:
+    return _pendientes(usuario, None)
+
+
+def de_la_obra(usuario, obra) -> list[Pendiente]:
+    return _pendientes(usuario, obra)
+
+
+def contar(usuario) -> int:
+    """Una sola consulta con las filas de todas las fuentes, más una pregunta de permisos por
+    acción (y, en las autorizaciones, una por obra con algo suyo pendiente)."""
+    quien = _Quien(usuario)
+    filas = [f.consulta(quien, None).order_by().values_list("pk") for f in _FUENTES]
+    return filas[0].union(*filas[1:], all=True).count()
+
+
+class _Quien:
+    """El usuario y sus obras por acción: una sola pregunta a `cuentas.permisos` por acción."""
+
+    def __init__(self, usuario):
+        self.usuario = usuario
+        self._obras = {}
+        self._abre = {}
+        self._vale = {}
+
+    def obras(self, accion: Accion) -> QuerySet[Obra]:
+        """Las obras donde puede `accion`, sin evaluar: van como subconsulta."""
+        if accion not in self._obras:
+            self._obras[accion] = filtrar(self.usuario, accion, Obra.objects.all(), "pk")
+        return self._obras[accion]
+
+    def donde_puede(self, accion: Accion, consulta: QuerySet, campo: str = "obra") -> QuerySet:
+        """Como `filtrar(usuario, accion, consulta, campo)`, con la pregunta ya hecha."""
+        return consulta.filter(**{f"{campo}__in": self.obras(accion)})
+
+    def donde_abre(self, familia: Familia, consulta: QuerySet, campo: str = "obra") -> QuerySet:
+        """`consulta` en las obras donde el usuario abre las pantallas de `familia`
+        (`obras_donde_abre`), con la pregunta hecha una sola vez."""
+        if familia not in self._abre:
+            self._abre[familia] = familia.obras_donde_abre(self.usuario)
+        return consulta.filter(**{f"{campo}__in": self._abre[familia]})
+
+    def donde_vale(self, regla: Regla, consulta: QuerySet, campo: str = "obra") -> QuerySet:
+        """`consulta` en las obras donde vale `regla` para el usuario (una facultad del
+        administrador vale en todas o en ninguna), con la pregunta hecha una sola vez."""
+        if regla not in self._vale:
+            self._vale[regla] = regla.obras(self.usuario)
+        return consulta.filter(**{f"{campo}__in": self._vale[regla]})
+
+    @cached_property
+    def _con_costos(self) -> set[int]:
+        return set(self.obras(Accion.VER_COSTOS).values_list("pk", flat=True))
+
+    def ve_costos(self, obra_id: int) -> bool:
+        return obra_id in self._con_costos
+
+
+@dataclass(frozen=True)
+class _Fuente:
+    consulta: Callable[[_Quien, Obra | None], QuerySet]  # una fila por pendiente
+    armar: Callable[[QuerySet, _Quien], list[Pendiente]]
+
+
+def _pendientes(usuario, obra) -> list[Pendiente]:
+    quien = _Quien(usuario)
+    todos = [p for f in _FUENTES for p in f.armar(f.consulta(quien, obra), quien)]
+    return sorted(todos, key=lambda p: (p.obra.nombre.lower(), p.obra.pk, p.desde, p.folio))
+
+
+# Pedidos por autorizar.
+
+
+def _pedidos_por_autorizar(quien: _Quien, obra) -> QuerySet[Pedido]:
+    accion = Accion.AUTORIZAR_PEDIDOS
+    por_autorizar = Pedido.objects.filter(estado=EstadoDePedido.POR_AUTORIZAR)
+    consulta = _en(quien.donde_puede(accion, por_autorizar), obra)
+    return _sin_lo_propio(quien, accion, consulta, "creado_por")
+
+
+def _armar_pedidos_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
+    pendientes = []
+    for pedido in consulta.select_related("obra", "proveedor", "creado_por").prefetch_related(
+        _renglones_para_contar()
+    ):
+        insumos = insumos_para_contar(pedido.renglones.all())
+        ve_costos = quien.ve_costos(pedido.obra_id)
+        pendientes.append(
+            Pendiente(
+                obra=pedido.obra,
+                folio=_folio_del_pedido(pedido),
+                que="Pedido por autorizar",
+                titulo=pedido.proveedor.nombre,
+                detalle=_resumen(i.descripcion for i in insumos),
+                cifra=pesos(pedido.total) if ve_costos else str(len(insumos)),
+                unidad="" if ve_costos else _de(len(insumos), "insumo", "insumos"),
+                url=reverse("compras:pedido", args=[pedido.pk]),
+                accion="Autorizar",
+                firmas=(
+                    Firma("Capturó", _nombre(pedido.creado_por), pedido.creado_en, False),
+                    _falta("Autoriza"),
+                ),
+                hecho=None,
+                total=None,
+                desde=pedido.creado_en,
+            )
+        )
+    return pendientes
+
+
+# Pedidos por recibir.
+
+
+def _pedidos_por_recibir(quien: _Quien, obra) -> QuerySet[Pedido]:
+    emitidos = Pedido.objects.filter(estado=EstadoDePedido.EMITIDO)
+    return _en(quien.donde_puede(Accion.EDITAR_ALMACEN, emitidos), obra)
+
+
+def _armar_pedidos_por_recibir(consulta, quien: _Quien) -> list[Pendiente]:
+    pedidos = list(
+        consulta.select_related(
+            "obra", "proveedor", "empresa", "creado_por", "autorizado_por"
+        ).prefetch_related(_renglones_para_contar())
+    )
+    llegado = recepciones.recibido_de_varios([p.pk for p in pedidos])
+    pendientes = []
+    for pedido in pedidos:
+        renglones = list(pedido.renglones.all())
+        falta = {r.pk: recepciones.por_recibir(r, llegado.get(r.pk, CERO)) for r in renglones}
+        insumos = insumos_para_contar(renglones)
+        cuanto, unidad, hecho, total, medida = _medidor(insumos, falta)
+        if pedido.autorizado_por_id:
+            firmas = (
+                Firma("Capturó", _nombre(pedido.creado_por), pedido.creado_en, False),
+                Firma("Autorizó", _nombre(pedido.autorizado_por), pedido.autorizado_en, False),
+            )
+        else:
+            firmas = (Firma("Emitió", _nombre(pedido.creado_por), pedido.emitido_en, False),)
+        pendientes.append(
+            Pendiente(
+                obra=pedido.obra,
+                folio=_folio_del_pedido(pedido),
+                que="Pedido por recibir",
+                titulo=pedido.proveedor.nombre,
+                detalle=_resumen(i.descripcion for i in _con_algo_por_recibir(insumos, falta)),
+                cifra=cuanto,
+                unidad=unidad,
+                url=reverse("compras:recibir", args=[pedido.pk]),
+                accion="Recibir entrega",
+                firmas=(*firmas, _falta("Recibe")),
+                hecho=hecho,
+                total=total,
+                desde=pedido.emitido_en or pedido.creado_en,
+                medida=medida,
+            )
+        )
+    return pendientes
+
+
+def _renglones_para_contar() -> Prefetch:
+    """Los renglones de cada pedido, con lo que `insumos_para_contar` lee de ellos: una consulta
+    para todos los pedidos, sin leer el árbol."""
+    return Prefetch(
+        "renglones", queryset=RenglonDePedido.objects.select_related(*CARGADO_PARA_CONTAR)
+    )
+
+
+def _con_algo_por_recibir(insumos, falta) -> list:
+    """Los insumos del pedido a los que les falta algo por recibir: la suma de lo que falta de sus
+    renglones (`falta`, por pk), como en Recibir."""
+    return [i for i in insumos if sum((falta[r.pk] for r in i.renglones), CERO) > 0]
+
+
+def _medidor(insumos, falta):
+    """Cifra, unidad, medidor y su texto de lo que falta recibir de los insumos del pedido
+    (`falta`: lo de cada renglón, por pk). Si todos sus renglones van en la misma unidad, en
+    cantidades (lo recibido, hasta lo pedido, contra lo pedido); si no, en insumos del pedido,
+    como los campos de Recibir (los que ya no tienen nada por recibir contra todos)."""
+    renglones = [r for insumo in insumos for r in insumo.renglones]
+    unidades = {r.unidad for r in renglones}
+    if len(unidades) == 1:
+        unidad = unidades.pop()
+        total = sum((r.comprometida for r in renglones), CERO)
+        por_recibir = sum((falta[r.pk] for r in renglones), CERO)
+        texto = (
+            f"Recibido {cifra(total - por_recibir)} de {cifra(total)} {unidad}"
+            f" · falta {cifra(por_recibir)}"
+        )
+        return cifra(por_recibir), f"{unidad} por recibir", total - por_recibir, total, texto
+    if not insumos:
+        return "0", "insumos por recibir", None, None, ""
+    faltan = len(_con_algo_por_recibir(insumos, falta))
+    completos, todos = len(insumos) - faltan, len(insumos)
+    texto = (
+        f"{_de(completos, 'Recibido', 'Recibidos')} {completos} de {todos}"
+        f" {_de(todos, 'insumo', 'insumos')} · {_de(faltan, 'falta', 'faltan')} {faltan}"
+    )
+    return (
+        str(faltan),
+        f"{_de(faltan, 'insumo', 'insumos')} por recibir",
+        Decimal(completos),
+        Decimal(todos),
+        texto,
+    )
+
+
+# Traspasos por recibir.
+
+
+def _traspasos_por_recibir(quien: _Quien, obra) -> QuerySet[Traspaso]:
+    en_transito = Traspaso.objects.filter(recibido_en__isnull=True)
+    consulta = quien.donde_puede(Accion.EDITAR_ALMACEN, en_transito, "destino")
+    return _en(consulta, obra, "destino")
+
+
+def _armar_traspasos_por_recibir(consulta, quien: _Quien) -> list[Pendiente]:
+    pendientes = []
+    for traspaso in consulta.select_related("origen", "destino", "enviado_por").prefetch_related(
+        Prefetch("renglones", queryset=RenglonDeTraspaso.objects.select_related("insumo"))
+    ):
+        renglones = list(traspaso.renglones.all())
+        if len(renglones) == 1:
+            cuanto, unidad = cifra(renglones[0].enviada), renglones[0].nombre_de_unidad
+        else:
+            cuanto, unidad = str(len(renglones)), _de(len(renglones), "insumo", "insumos")
+        pendientes.append(
+            Pendiente(
+                obra=traspaso.destino,
+                folio="",
+                que="Traspaso por recibir",
+                titulo=f"De {traspaso.origen}",
+                detalle=_resumen(r.insumo.descripcion for r in renglones),
+                cifra=cuanto,
+                unidad=unidad,
+                url=reverse("almacen:recibir_traspaso", args=[traspaso.pk]),
+                accion="Recibir traspaso",
+                firmas=(
+                    Firma("Envió", _nombre(traspaso.enviado_por), traspaso.enviado_en, False),
+                    _falta("Recibe"),
+                ),
+                hecho=None,
+                total=None,
+                desde=traspaso.enviado_en,
+            )
+        )
+    return pendientes
+
+
+# Ajustes y conteos físicos por autorizar.
+
+
+def _ajustes_por_autorizar(quien: _Quien, obra) -> QuerySet[Ajuste]:
+    accion = Accion.AUTORIZAR_AJUSTES
+    sueltos = Ajuste.objects.filter(estado=EstadoDeAjuste.POR_AUTORIZAR, conteo=None)
+    consulta = _en(quien.donde_puede(accion, sueltos, "insumo__obra"), obra, "insumo__obra")
+    return _sin_lo_propio(quien, accion, consulta, "solicitado_por", obra="insumo__obra")
+
+
+def _armar_ajustes_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
+    return [
+        Pendiente(
+            obra=ajuste.insumo.obra,
+            folio="",
+            que="Ajuste por autorizar",
+            titulo=ajuste.insumo.descripcion,
+            detalle=f"{'En más' if ajuste.en_mas else 'En menos'} · {ajuste.get_motivo_display()}",
+            cifra=cifra(ajuste.cantidad),
+            unidad=ajuste.unidad,
+            url=f"{reverse('almacen:ajustes', args=[ajuste.insumo.obra_id])}#ajuste-{ajuste.pk}",
+            accion="Revisar ajuste",
+            firmas=(
+                Firma("Solicitó", _nombre(ajuste.solicitado_por), ajuste.solicitado_en, False),
+                _falta("Autoriza"),
+            ),
+            hecho=None,
+            total=None,
+            desde=ajuste.solicitado_en,
+        )
+        for ajuste in consulta.select_related("insumo__obra", "solicitado_por")
+    ]
+
+
+def _conteos_por_autorizar(quien: _Quien, obra) -> QuerySet[Conteo]:
+    accion = Accion.AUTORIZAR_AJUSTES
+    enviados = Conteo.objects.filter(estado=EstadoDeConteo.POR_AUTORIZAR)
+    consulta = _en(quien.donde_puede(accion, enviados), obra)
+    return _sin_lo_propio(quien, accion, consulta, "enviado_por")
+
+
+def _armar_conteos_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
+    pendientes = []
+    for conteo in consulta.select_related("obra", "enviado_por").annotate(
+        diferencias=Count("ajustes", distinct=True), insumos=Count("renglones", distinct=True)
+    ):
+        pendientes.append(
+            Pendiente(
+                obra=conteo.obra,
+                folio="",
+                que="Conteo por autorizar",
+                titulo=_mayuscula(str(conteo)),
+                detalle=f"{conteo.insumos} {_de(conteo.insumos, 'insumo', 'insumos')} contados",
+                cifra=str(conteo.diferencias),
+                unidad=_de(conteo.diferencias, "diferencia", "diferencias"),
+                url=reverse("almacen:conteo", args=[conteo.pk]),
+                accion="Revisar conteo",
+                firmas=(
+                    Firma("Envió", _nombre(conteo.enviado_por), conteo.enviado_en, False),
+                    _falta("Autoriza"),
+                ),
+                hecho=None,
+                total=None,
+                desde=conteo.enviado_en or conteo.creado_en,
+            )
+        )
+    return pendientes
+
+
+# Lo por pedir, uno por obra.
+
+
+def _renglones_por_pedir() -> QuerySet[RenglonDeRequisicion]:
+    """Como `comparativo.por_cotizar`: los renglones con algo por pedir de requisiciones ya
+    enviadas."""
+    return RenglonDeRequisicion.objects.filter(estado=EstadoDeRenglon.POR_PEDIR).exclude(
+        requisicion__estado__in=SIN_ENVIAR
+    )
+
+
+def _articulos_por_pedir() -> QuerySet[ArticuloDeLaBolsa]:
+    return ArticuloDeLaBolsa.objects.filter(estado=EstadoDeRenglon.POR_PEDIR)
+
+
+def _obras_con_por_pedir(quien: _Quien, obra) -> QuerySet[Obra]:
+    con_algo = Obra.objects.filter(
+        Exists(_renglones_por_pedir().filter(requisicion__obra=OuterRef("pk")))
+        | Exists(_articulos_por_pedir().filter(obra=OuterRef("pk")))
+    )
+    return _en(quien.donde_puede(Accion.EDITAR_PEDIDOS, con_algo, "pk"), obra, "pk")
+
+
+def _armar_por_pedir(consulta, quien: _Quien) -> list[Pendiente]:
+    obras = list(consulta)
+    requisiciones = defaultdict(list)
+    for requisicion in (
+        Requisicion.objects.filter(obra__in=obras)
+        .exclude(estado__in=SIN_ENVIAR)
+        .annotate(
+            por_pedir=Count("renglones", filter=Q(renglones__estado=EstadoDeRenglon.POR_PEDIR))
+        )
+        .filter(por_pedir__gt=0)
+        .select_related("pedida_por")
+        .order_by("numero")
+    ):
+        requisiciones[requisicion.obra_id].append(requisicion)
+    articulos = defaultdict(list)
+    for articulo in _articulos_por_pedir().filter(obra__in=obras).select_related("pedido_por"):
+        articulos[articulo.obra_id].append(articulo)
+
+    pendientes = []
+    for obra in obras:
+        de_requisiciones, de_la_bolsa = requisiciones[obra.pk], articulos[obra.pk]
+        renglones = sum(r.por_pedir for r in de_requisiciones)
+        n = renglones + len(de_la_bolsa)
+        partes = []
+        if renglones:
+            partes.append(f"{renglones} de requisición")
+        if de_la_bolsa:
+            partes.append(f"{len(de_la_bolsa)} de la bolsa de la obra")
+        desde = min(
+            [r.enviada_en or r.creada_en for r in de_requisiciones]
+            + [a.creado_en for a in de_la_bolsa]
+        )
+        solicitantes = {r.pedida_por for r in de_requisiciones} | {
+            a.pedido_por for a in de_la_bolsa
+        }
+        pendientes.append(
+            Pendiente(
+                obra=obra,
+                folio="Por pedir",
+                que="Renglones por pedir",
+                titulo=_lista(
+                    [r.folio for r in de_requisiciones] + (["Bolsa"] if de_la_bolsa else [])
+                ),
+                detalle=" · ".join(partes),
+                cifra=str(n),
+                unidad=_de(n, "renglón", "renglones"),
+                url=reverse("compras:cotizaciones", args=[obra.pk]),
+                accion="Cotizar y pedir",
+                firmas=(
+                    Firma(
+                        "Solicitó",
+                        _nombre(solicitantes.pop()) if len(solicitantes) == 1 else "Varios",
+                        desde,
+                        False,
+                    ),
+                    _falta("Pide"),
+                ),
+                hecho=None,
+                total=None,
+                desde=desde,
+            )
+        )
+    return pendientes
+
+
+# Su requisición en borrador.
+
+
+def _borradores(quien: _Quien, obra) -> QuerySet[Requisicion]:
+    propios = Requisicion.objects.filter(
+        estado=EstadoDeRequisicion.BORRADOR, pedida_por=quien.usuario.pk
+    )
+    return _en(quien.donde_puede(Accion.EDITAR_REQUISICIONES, propios), obra)
+
+
+def _armar_borradores(consulta, quien: _Quien) -> list[Pendiente]:
+    pendientes = []
+    for requisicion in consulta.select_related("obra").annotate(capturados=Count("renglones")):
+        n = requisicion.capturados
+        pendientes.append(
+            Pendiente(
+                obra=requisicion.obra,
+                folio=requisicion.folio,
+                que="Borrador sin enviar",
+                titulo="Requisición",
+                detalle=f"{n} {_de(n, 'renglón capturado', 'renglones capturados')}"
+                if n
+                else "Sin renglones todavía",
+                cifra=str(n),
+                unidad=_de(n, "renglón", "renglones"),
+                url=reverse("compras:requisicion", args=[requisicion.pk]),
+                accion="Seguir capturando",
+                firmas=(_falta("Solicita"),),
+                hecho=None,
+                total=None,
+                desde=requisicion.creada_en,
+            )
+        )
+    return pendientes
+
+
+# El conteo que abrió y sigue en captura.
+
+
+def _conteos_en_captura(quien: _Quien, obra) -> QuerySet[Conteo]:
+    """Los que abrió y aún puede capturar: los de cada clase en las obras donde edita su familia
+    (`almacen.acceso.conteos_que_captura`)."""
+    propios = Conteo.objects.filter(estado=EstadoDeConteo.CAPTURANDO, creado_por=quien.usuario.pk)
+    return _en(propios.filter(conteos_que_captura(quien.usuario)), obra)
+
+
+def _armar_conteos_en_captura(consulta, quien: _Quien) -> list[Pendiente]:
+    pendientes = []
+    for conteo in consulta.select_related("obra").annotate(
+        insumos=Count("renglones"),
+        contados=Count("renglones", filter=Q(renglones__contado__isnull=False)),
+    ):
+        por_contar = conteo.insumos - conteo.contados
+        pendientes.append(
+            Pendiente(
+                obra=conteo.obra,
+                folio="",
+                que="Inventario inicial en captura" if conteo.inicial else "Conteo en captura",
+                titulo=_mayuscula(str(conteo)),
+                detalle=f"{conteo.contados} de {conteo.insumos} insumos contados",
+                cifra=str(por_contar),
+                unidad="por contar",
+                url=reverse("almacen:conteo", args=[conteo.pk]),
+                accion="Seguir capturando",
+                firmas=(_falta("Captura"),),
+                hecho=Decimal(conteo.contados) if conteo.insumos else None,
+                total=Decimal(conteo.insumos) if conteo.insumos else None,
+                medida=(
+                    f"Contados {conteo.contados} de {conteo.insumos} insumos · faltan {por_contar}"
+                ),
+                desde=conteo.creado_en,
+            )
+        )
+    return pendientes
+
+
+# Lo por pagar, uno por obra.
+
+
+def _con_saldo() -> QuerySet[Pedido]:
+    """Los pedidos que admiten pagos (`pagos.admite_pagos`: con folio y vigentes) con saldo por
+    pagar (`pagos.saldo_por_pagar` > 0), anotados con `importe_vigente` y `suma_pagada`. El
+    importe se calcula en la base como `Pedido.total`: por renglón, el subtotal de lo que sigue
+    pedido a centavos y su IVA a centavos; más el ajuste de IVA que le toca a ese IVA calculado
+    (`Pedido.ajuste_de_iva_para`: el ajuste × el IVA calculado de lo que sigue pedido ÷ el de lo
+    pedido al crearlo, a centavos; sin IVA al crearlo, cero). ROUND de Postgres redondea la mitad
+    lejos del cero, como HALF_UP también en los negativos."""
+
+    def al_centavo(expresion):
+        return Round(ExpressionWrapper(expresion, output_field=_DINERO), 2)
+
+    def iva_de(sin_iva):
+        return al_centavo(sin_iva * F("tasa_de_iva") / Value(100))
+
+    ajuste_de_iva = al_centavo(
+        OuterRef("ajuste_de_iva") * Sum("iva_calculado") / NullIf(Sum("iva_al_crearlo"), CERO)
+    )
+    importe = (
+        RenglonDePedido.objects.filter(pedido=OuterRef("pk"))
+        .annotate(
+            sigue=al_centavo((F("cantidad") - F("regresada")) * F("precio")),
+            al_crearlo=al_centavo(F("cantidad") * F("precio")),
+        )
+        .annotate(iva_calculado=iva_de(F("sigue")), iva_al_crearlo=iva_de(F("al_crearlo")))
+        .values("pedido")
+        .annotate(
+            suma=ExpressionWrapper(
+                Sum(F("sigue") + F("iva_calculado")) + Coalesce(ajuste_de_iva, Value(CERO)),
+                output_field=_DINERO,
+            )
+        )
+        .values("suma")
+    )
+    pagado = (
+        Pago.objects.filter(pedido=OuterRef("pk"))
+        .values("pedido")
+        .annotate(suma=Sum("monto"))
+        .values("suma")
+    )
+    return (
+        Pedido.objects.filter(numero__isnull=False, estado__in=PEDIDOS_VIGENTES)
+        .annotate(
+            importe_vigente=Coalesce(Subquery(importe), Value(CERO), output_field=_DINERO),
+            suma_pagada=Coalesce(Subquery(pagado), Value(CERO), output_field=_DINERO),
+        )
+        .filter(importe_vigente__gt=F("suma_pagada"))
+    )
+
+
+def _obras_con_saldo(quien: _Quien, obra) -> QuerySet[Obra]:
+    en_la_obra = OuterRef("pk")
+    con_saldo = Obra.objects.filter(
+        Exists(_con_saldo().filter(obra=en_la_obra))
+        | Exists(pagos_de_contratos.estimaciones_por_pagar().filter(contrato__obra=en_la_obra))
+        | Exists(pagos_de_contratos.anticipos_por_pagar().filter(obra=en_la_obra))
+    )
+    return _en(quien.donde_puede(Accion.REGISTRAR_PAGOS, con_saldo, "pk"), obra, "pk")
+
+
+@dataclass(frozen=True)
+class _PorPagar:
+    """Un documento con saldo por pagar: un pedido, una estimación de subcontrato o el anticipo
+    de un contrato con contratista."""
+
+    de_quien: str
+    saldo: Decimal
+    desde: datetime
+
+
+def _armar_por_pagar(consulta, quien: _Quien) -> list[Pendiente]:
+    """Uno por obra, con tres consultas fijas: pedidos, estimaciones y anticipos con saldo."""
+    obras = list(consulta)
+    pedidos, estimaciones, anticipos = defaultdict(list), defaultdict(list), defaultdict(list)
+    for pedido in (
+        _con_saldo().filter(obra__in=obras).select_related("proveedor").order_by("emitido_en")
+    ):
+        pedidos[pedido.obra_id].append(
+            _PorPagar(
+                pedido.proveedor.nombre,
+                pedido.importe_vigente - pedido.suma_pagada,
+                pedido.emitido_en or pedido.creado_en,
+            )
+        )
+    for estimacion in (
+        pagos_de_contratos.estimaciones_por_pagar()
+        .filter(contrato__obra__in=obras)
+        .select_related("contrato__contratista")
+        .order_by("autorizada_en")
+    ):
+        estimaciones[estimacion.contrato.obra_id].append(
+            _PorPagar(
+                estimacion.contrato.contratista.nombre,
+                estimacion.liquido - estimacion.pagado,
+                estimacion.autorizada_en,
+            )
+        )
+    for contrato in (
+        pagos_de_contratos.anticipos_por_pagar()
+        .filter(obra__in=obras)
+        .select_related("contratista")
+        .order_by("autorizado_en")
+    ):
+        anticipos[contrato.obra_id].append(
+            _PorPagar(
+                contrato.contratista.nombre,
+                contrato.anticipo - contrato.pagado,
+                contrato.autorizado_en,
+            )
+        )
+    pendientes = []
+    for obra in obras:
+        cuantos = {
+            ("pedido", "pedidos"): pedidos[obra.pk],
+            ("estimación", "estimaciones"): estimaciones[obra.pk],
+            ("anticipo", "anticipos"): anticipos[obra.pk],
+        }
+        documentos = [d for de_un_tipo in cuantos.values() for d in de_un_tipo]
+        ve_costos = quien.ve_costos(obra.pk)
+        saldo = sum((d.saldo for d in documentos), CERO)
+        detalle = _lista([f"{len(de)} {_de(len(de), *tipo)}" for tipo, de in cuantos.items() if de])
+        pendientes.append(
+            Pendiente(
+                obra=obra,
+                folio="Por pagar",
+                que="Lo por pagar",
+                titulo=_lista(list(dict.fromkeys(d.de_quien for d in documentos))),
+                detalle=f"{detalle} con saldo por pagar",
+                cifra=pesos(saldo) if ve_costos else str(len(documentos)),
+                unidad="" if ve_costos else _de(len(documentos), "documento", "documentos"),
+                url=reverse("compras:pagos", args=[obra.pk]),
+                accion="Registrar pagos",
+                firmas=(_falta("Paga"),),
+                hecho=None,
+                total=None,
+                desde=min(d.desde for d in documentos),
+            )
+        )
+    return pendientes
+
+
+# Contratos con contratistas y cambios al contrato por autorizar.
+
+
+def _contratos_por_autorizar(quien: _Quien, obra) -> QuerySet[ContratoConContratista]:
+    accion = Accion.AUTORIZAR_SUBCONTRATOS
+    por_autorizar = ContratoConContratista.objects.filter(estado=EstadoDeContrato.POR_AUTORIZAR)
+    consulta = _en(quien.donde_puede(accion, por_autorizar), obra)
+    autores = contratos_con_contratista.AUTORES_DEL_CONTRATO
+    return _sin_lo_propio(quien, accion, consulta, *autores)
+
+
+_EN_EL_ALCANCE = Q(renglones__partidas__isnull=False, renglones__partidas__quitada_el__isnull=True)
+
+
+def _armar_contratos_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
+    por_autorizar = list(
+        consulta.select_related("obra", "contratista", "creado_por", "enviado_por").annotate(
+            partidas=Count("renglones__partidas", filter=_EN_EL_ALCANCE),
+        )
+    )
+    montos = contratos_con_contratista.montos(por_autorizar)
+    pendientes = []
+    for contrato in por_autorizar:
+        ve_costos = quien.ve_costos(contrato.obra_id)
+        firmas = [Firma("Capturó", _nombre(contrato.creado_por), contrato.creado_en, False)]
+        if contrato.enviado_por_id and contrato.enviado_por_id != contrato.creado_por_id:
+            firmas.append(Firma("Envió", _nombre(contrato.enviado_por), contrato.enviado_en, False))
+        pendientes.append(
+            Pendiente(
+                obra=contrato.obra,
+                folio=contrato.folio,
+                que="Contrato por autorizar",
+                titulo=contrato.contratista.nombre,
+                detalle=contrato.get_tipo_display(),
+                cifra=pesos(montos[contrato.pk]) if ve_costos else str(contrato.partidas),
+                unidad=""
+                if ve_costos
+                else _de(contrato.partidas, "partida × lote", "partidas × lote"),
+                url=reverse("subcontratos:contrato", args=[contrato.pk]),
+                accion="Autorizar",
+                firmas=(*firmas, _falta("Autoriza")),
+                hecho=None,
+                total=None,
+                desde=contrato.enviado_en or contrato.creado_en,
+            )
+        )
+    return pendientes
+
+
+def _cambios_por_autorizar(quien: _Quien, obra) -> QuerySet[CambioAlContrato]:
+    accion = Accion.AUTORIZAR_SUBCONTRATOS
+    por_autorizar = CambioAlContrato.objects.filter(estado=EstadoDeCambio.POR_AUTORIZAR)
+    consulta = _en(
+        quien.donde_puede(accion, por_autorizar, "contrato__obra"), obra, "contrato__obra"
+    )
+    return _sin_lo_propio(quien, accion, consulta, "propuesto_por", obra="contrato__obra")
+
+
+def _armar_cambios_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
+    return [
+        Pendiente(
+            obra=cambio.contrato.obra,
+            folio=cambio.contrato.folio,
+            que="Cambio al contrato por autorizar",
+            titulo=cambio.contrato.contratista.nombre,
+            detalle=f"Cambio {cambio.numero}: {cambio.descripcion}",
+            cifra=str(cambio.cuantas),
+            unidad=_de(cambio.cuantas, "modificación", "modificaciones"),
+            url=f"{reverse('subcontratos:contrato', args=[cambio.contrato_id])}#cambio-{cambio.pk}",
+            accion="Revisar cambio",
+            firmas=(
+                Firma("Propuso", _nombre(cambio.propuesto_por), cambio.propuesto_en, False),
+                _falta("Autoriza"),
+            ),
+            hecho=None,
+            total=None,
+            desde=cambio.propuesto_en,
+        )
+        for cambio in consulta.select_related(
+            "contrato__obra", "contrato__contratista", "propuesto_por"
+        ).annotate(cuantas=Count("modificaciones"))
+    ]
+
+
+# Estimaciones de subcontrato por autorizar.
+
+
+def _estimaciones_por_autorizar(quien: _Quien, obra) -> QuerySet[EstimacionDeSubcontrato]:
+    accion = Accion.AUTORIZAR_SUBCONTRATOS
+    por_autorizar = EstimacionDeSubcontrato.objects.filter(estado=EstadoDeEstimacion.POR_AUTORIZAR)
+    # Solo donde se abre: la estimación es toda montos y pide además «ver costos».
+    que_abre = quien.donde_abre(de_subcontratos.ESTIMACIONES, por_autorizar, "contrato__obra")
+    consulta = _en(quien.donde_puede(accion, que_abre, "contrato__obra"), obra, "contrato__obra")
+    return _sin_lo_propio(quien, accion, consulta, "enviada_por", obra="contrato__obra")
+
+
+def _armar_estimaciones_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
+    pendientes = []
+    for estimacion in consulta.select_related(
+        "contrato__obra", "contrato__contratista", "enviada_por"
+    ):
+        contrato = estimacion.contrato
+        pendientes.append(
+            Pendiente(
+                obra=contrato.obra,
+                folio=estimacion.folio,
+                que="Estimación de subcontrato por autorizar",
+                titulo=contrato.contratista.nombre,
+                detalle=f"{contrato.get_tipo_display()} · del {fechas.fecha(estimacion.inicio)} "
+                f"al {fechas.fecha(estimacion.fin)}",
+                cifra=pesos(estimacion.liquido),
+                unidad="líquido",
+                url=reverse("subcontratos:estimacion", args=[estimacion.pk]),
+                accion="Autorizar",
+                firmas=(
+                    Firma("Envió", _nombre(estimacion.enviada_por), estimacion.enviada_en, False),
+                    _falta("Autoriza"),
+                ),
+                hecho=None,
+                total=None,
+                desde=estimacion.enviada_en,
+            )
+        )
+    return pendientes
+
+
+# Unidades y nombres nuevos por revisar y correcciones de factor por autorizar: del
+# administrador.
+
+
+def _unidades_por_revisar(quien: _Quien, obra) -> QuerySet[UnidadDeCompra]:
+    por_revisar = UnidadDeCompra.objects.filter(revisada=False)
+    return _en(quien.donde_vale(ADMINISTRAN_UNIDADES, por_revisar), obra)
+
+
+def _armar_unidades_por_revisar(consulta, quien: _Quien) -> list[Pendiente]:
+    alta = CambioDeUnidadDeCompra.objects.filter(unidad=OuterRef("pk")).order_by("cuando", "pk")
+    por_revisar = list(
+        consulta.select_related("del_catalogo", "obra", "dada_de_alta_por").annotate(
+            dada_en=Subquery(alta.values("cuando")[:1])
+        )
+    )
+    suyos = _donde_aplican([(unidad, unidad.obra_id) for unidad in por_revisar])
+    pendientes = []
+    for unidad in por_revisar:
+        insumo = suyos[unidad.pk, unidad.obra_id]
+        pendientes.append(
+            Pendiente(
+                obra=unidad.obra,
+                folio="",
+                que="Unidad nueva por revisar",
+                titulo=str(unidad),
+                detalle=f"{unidad.clave} {insumo.descripcion}"
+                + ("" if unidad.del_catalogo.revisado else " · Nombre nuevo en el catálogo"),
+                cifra=None,
+                unidad="",
+                url=_pagina_de_unidades(insumo.pk, unidad),
+                accion="Revisar",
+                firmas=(
+                    Firma("Dio de alta", _nombre(unidad.dada_de_alta_por), unidad.dada_en, False),
+                    _falta("Revisa"),
+                ),
+                hecho=None,
+                total=None,
+                desde=unidad.dada_en,
+            )
+        )
+    return pendientes
+
+
+def _correcciones_por_autorizar(quien: _Quien, obra) -> QuerySet[CorreccionDeFactor]:
+    por_autorizar = CorreccionDeFactor.objects.filter(estado=EstadoDeCorreccion.PENDIENTE)
+    return _en(quien.donde_vale(ADMINISTRAN_UNIDADES, por_autorizar), obra)
+
+
+def _armar_correcciones_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
+    por_autorizar = list(consulta.select_related("unidad__del_catalogo", "obra", "propuesta_por"))
+    suyos = _donde_aplican([(c.unidad, c.obra_id) for c in por_autorizar])
+    pendientes = []
+    for correccion in por_autorizar:
+        unidad = correccion.unidad
+        insumo = suyos[unidad.pk, correccion.obra_id]
+        pendientes.append(
+            Pendiente(
+                obra=correccion.obra,
+                folio="",
+                que="Corrección de factor por autorizar",
+                titulo=f"1 {unidad.nombre} de {exacta(unidad.factor)} a "
+                f"{exacta(correccion.factor)} {unidad.unidad_de_opus}",
+                detalle=f"{unidad.clave} {insumo.descripcion} · {correccion.motivo}",
+                cifra=None,
+                unidad="",
+                url=_pagina_de_unidades(insumo.pk, unidad),
+                accion="Autorizar",
+                firmas=(
+                    Firma(
+                        "Propuso", _nombre(correccion.propuesta_por), correccion.propuesta_en, False
+                    ),
+                    _falta("Autoriza"),
+                ),
+                hecho=None,
+                total=None,
+                desde=correccion.propuesta_en,
+            )
+        )
+    return pendientes
+
+
+def _nombres_por_revisar(quien: _Quien, obra) -> QuerySet[NombreDeUnidad]:
+    con_unidad = UnidadDeCompra.objects.filter(del_catalogo=OuterRef("pk"))
+    por_revisar = NombreDeUnidad.objects.filter(revisado=False).exclude(Exists(con_unidad))
+    desde = "agregado_desde"
+    return _en(quien.donde_vale(ADMINISTRAN_UNIDADES, por_revisar, desde), obra, desde)
+
+
+def _armar_nombres_por_revisar(consulta, quien: _Quien) -> list[Pendiente]:
+    catalogo = reverse("almacen:catalogo")
+    return [
+        Pendiente(
+            obra=nombre.agregado_desde,
+            folio="",
+            que="Nombre nuevo por revisar",
+            titulo=nombre.nombre,
+            detalle="En el catálogo de unidades, sin unidades de compra",
+            cifra=None,
+            unidad="",
+            url=f"{catalogo}#nombre-{nombre.pk}",
+            accion="Revisar",
+            firmas=(
+                Firma("Agregó", _nombre(nombre.agregado_por), nombre.agregado_en, False),
+                _falta("Revisa"),
+            ),
+            hecho=None,
+            total=None,
+            desde=nombre.agregado_en,
+        )
+        for nombre in consulta.select_related("agregado_desde", "agregado_por")
+    ]
+
+
+def _donde_aplican(pares: list[tuple[UnidadDeCompra, int]]) -> dict[tuple[int, int], Insumo]:
+    """Por cada (unidad, obra del pendiente): el insumo de su clave cuya página de unidades la
+    lista, al que liga el pendiente. El de esa obra si ahí le aplica; si ya no (la obra tomó otra
+    unidad de Opus), el de la primera obra, por nombre, donde le aplica; si en ninguna, el de la
+    obra. Una sola consulta."""
+    claves = {unidad.clave for unidad, _ in pares}
+    por_clave: dict[str, list[Insumo]] = defaultdict(list)
+    for insumo in (
+        Insumo.objects.filter(clave__in=claves)
+        .only("pk", "obra_id", "clave", "unidad", "descripcion")
+        .order_by("obra__nombre", "obra_id")
+    ):
+        por_clave[insumo.clave].append(insumo)
+    suyos = {}
+    for unidad, obra_id in pares:
+        de_la_clave = por_clave[unidad.clave]
+        aplican = [i for i in de_la_clave if unidades.aplica(unidad, i)]
+        en_la_obra = [i for i in de_la_clave if i.obra_id == obra_id]
+        suyos[unidad.pk, obra_id] = next(
+            (i for i in aplican if i.obra_id == obra_id), (aplican or en_la_obra)[0]
+        )
+    return suyos
+
+
+def _pagina_de_unidades(insumo_pk: int, unidad: UnidadDeCompra) -> str:
+    return f"{reverse('compras:unidades', args=[insumo_pk])}#unidad-{unidad.pk}"
+
+
+_FUENTES = (
+    _Fuente(_pedidos_por_autorizar, _armar_pedidos_por_autorizar),
+    _Fuente(_pedidos_por_recibir, _armar_pedidos_por_recibir),
+    _Fuente(_traspasos_por_recibir, _armar_traspasos_por_recibir),
+    _Fuente(_ajustes_por_autorizar, _armar_ajustes_por_autorizar),
+    _Fuente(_conteos_por_autorizar, _armar_conteos_por_autorizar),
+    _Fuente(_obras_con_por_pedir, _armar_por_pedir),
+    _Fuente(_borradores, _armar_borradores),
+    _Fuente(_conteos_en_captura, _armar_conteos_en_captura),
+    _Fuente(_obras_con_saldo, _armar_por_pagar),
+    _Fuente(_contratos_por_autorizar, _armar_contratos_por_autorizar),
+    _Fuente(_cambios_por_autorizar, _armar_cambios_por_autorizar),
+    _Fuente(_estimaciones_por_autorizar, _armar_estimaciones_por_autorizar),
+    _Fuente(_unidades_por_revisar, _armar_unidades_por_revisar),
+    _Fuente(_correcciones_por_autorizar, _armar_correcciones_por_autorizar),
+    _Fuente(_nombres_por_revisar, _armar_nombres_por_revisar),
+)
+
+
+# Ayudantes.
+
+
+def _en(consulta: QuerySet, obra, campo: str = "obra") -> QuerySet:
+    return consulta if obra is None else consulta.filter(**{campo: getattr(obra, "pk", obra)})
+
+
+def _sin_lo_propio(quien: _Quien, accion, consulta: QuerySet, *autores: str, obra: str = "obra"):
+    """Nadie autoriza lo que creó, salvo dirección: quita lo del usuario en las obras donde
+    `puede(..., autor=usuario)` se lo niega (una pregunta por obra con algo suyo pendiente). Es
+    suyo si lo es en cualquiera de los campos de `autores` (del contrato, quien lo capturó y
+    quien lo envió)."""
+    usuario = quien.usuario
+    suyo = reduce(or_, (Q(**{campo: usuario.pk}) for campo in autores))
+    propias = set(consulta.filter(suyo).values_list(obra, flat=True))
+    vetadas = [o for o in propias if not puede(usuario, accion, o, autor=usuario)]
+    if not vetadas:
+        return consulta
+    return consulta.exclude(suyo & Q(**{f"{obra}__in": vetadas}))
+
+
+def _falta(papel: str) -> Firma:
+    return Firma(papel, TU, None, True)
+
+
+def _folio_del_pedido(pedido: Pedido) -> str:
+    return pedido.folio if pedido.numero else ""
+
+
+def _nombre(usuario) -> str:
+    return usuario.get_full_name() or usuario.get_username()
+
+
+def _de(n: int, uno: str, varios: str) -> str:
+    return uno if n == 1 else varios
+
+
+def _mayuscula(texto: str) -> str:
+    return texto[:1].upper() + texto[1:]
+
+
+def _resumen(textos: Iterable[str]) -> str:
+    """El primero y cuántos más: «Cemento gris y 2 más»."""
+    textos = list(textos)
+    if len(textos) <= 1:
+        return "".join(textos)
+    return f"{textos[0]} y {len(textos) - 1} más"
+
+
+def _lista(textos: list[str], hasta: int = 3) -> str:
+    """«R-12, R-14 y Bolsa»; con más de `hasta`, «R-12, R-14, R-15 y 2 más»."""
+    if len(textos) <= 1:
+        return "".join(textos)
+    if len(textos) <= hasta:
+        return f"{', '.join(textos[:-1])} y {textos[-1]}"
+    return f"{', '.join(textos[:hasta])} y {len(textos) - hasta} más"

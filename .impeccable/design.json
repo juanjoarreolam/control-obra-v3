@@ -1,0 +1,880 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-19T10:05:11Z",
+  "title": "Design System: Control de Obra",
+  "extensions": {
+    "colorMeta": {
+      "azul-cima": {
+        "role": "primary",
+        "displayName": "Azul CIMA",
+        "canonical": "#2B5B99",
+        "tonalRamp": [
+          "#031A38",
+          "#153F74",
+          "#2B5B99",
+          "#3B6DAE",
+          "#5688CA",
+          "#75A4E2",
+          "#C4DDFE",
+          "#F2F7FE"
+        ]
+      },
+      "azul-hondo": {
+        "role": "primary",
+        "displayName": "Azul hondo",
+        "canonical": "#153F74",
+        "tonalRamp": [
+          "#031A38",
+          "#153F74",
+          "#2B5B99",
+          "#3B6DAE",
+          "#5688CA",
+          "#75A4E2",
+          "#C4DDFE",
+          "#F2F7FE"
+        ]
+      },
+      "azul-foco": {
+        "role": "primary",
+        "displayName": "Azul foco",
+        "canonical": "#5688CA",
+        "tonalRamp": [
+          "#031A38",
+          "#153F74",
+          "#2B5B99",
+          "#3B6DAE",
+          "#5688CA",
+          "#75A4E2",
+          "#C4DDFE",
+          "#F2F7FE"
+        ]
+      },
+      "azul-linea": {
+        "role": "primary",
+        "displayName": "Línea azul",
+        "canonical": "#C4DDFE",
+        "tonalRamp": [
+          "#031A38",
+          "#153F74",
+          "#2B5B99",
+          "#3B6DAE",
+          "#5688CA",
+          "#75A4E2",
+          "#C4DDFE",
+          "#F2F7FE"
+        ]
+      },
+      "azul-velo": {
+        "role": "primary",
+        "displayName": "Velo azul",
+        "canonical": "#F2F7FE",
+        "tonalRamp": [
+          "#031A38",
+          "#153F74",
+          "#2B5B99",
+          "#3B6DAE",
+          "#5688CA",
+          "#75A4E2",
+          "#C4DDFE",
+          "#F2F7FE"
+        ]
+      },
+      "azul-punto": {
+        "role": "primary",
+        "displayName": "Azul de estado en curso",
+        "canonical": "#3B6DAE",
+        "tonalRamp": [
+          "#031A38",
+          "#153F74",
+          "#2B5B99",
+          "#3B6DAE",
+          "#5688CA",
+          "#75A4E2",
+          "#C4DDFE",
+          "#F2F7FE"
+        ]
+      },
+      "rojo-cima": {
+        "role": "secondary",
+        "displayName": "Rojo CIMA",
+        "canonical": "#C00000",
+        "tonalRamp": [
+          "#3B0000",
+          "#7C0201",
+          "#A30301",
+          "#C00000",
+          "#E84133",
+          "#FF6C5B",
+          "#FECDC5",
+          "#FFF4F2"
+        ]
+      },
+      "rojo-texto": {
+        "role": "secondary",
+        "displayName": "Rojo texto",
+        "canonical": "#A30301",
+        "tonalRamp": [
+          "#3B0000",
+          "#7C0201",
+          "#A30301",
+          "#C00000",
+          "#E84133",
+          "#FF6C5B",
+          "#FECDC5",
+          "#FFF4F2"
+        ]
+      },
+      "rojo-velo": {
+        "role": "secondary",
+        "displayName": "Velo rojo",
+        "canonical": "#FFF4F2",
+        "tonalRamp": [
+          "#3B0000",
+          "#7C0201",
+          "#A30301",
+          "#C00000",
+          "#E84133",
+          "#FF6C5B",
+          "#FECDC5",
+          "#FFF4F2"
+        ]
+      },
+      "verde-cima": {
+        "role": "secondary",
+        "displayName": "Verde CIMA (solo relleno)",
+        "canonical": "#79B34F",
+        "tonalRamp": [
+          "#0D2000",
+          "#264B00",
+          "#356300",
+          "#447D02",
+          "#5C9A27",
+          "#79B34F",
+          "#C4E8AE",
+          "#EBFEE0"
+        ]
+      },
+      "verde-punto": {
+        "role": "secondary",
+        "displayName": "Verde punto",
+        "canonical": "#5C9A27",
+        "tonalRamp": [
+          "#0D2000",
+          "#264B00",
+          "#356300",
+          "#447D02",
+          "#5C9A27",
+          "#79B34F",
+          "#C4E8AE",
+          "#EBFEE0"
+        ]
+      },
+      "verde-estado": {
+        "role": "secondary",
+        "displayName": "Verde estado",
+        "canonical": "#447D02",
+        "tonalRamp": [
+          "#0D2000",
+          "#264B00",
+          "#356300",
+          "#447D02",
+          "#5C9A27",
+          "#79B34F",
+          "#C4E8AE",
+          "#EBFEE0"
+        ]
+      },
+      "verde-texto": {
+        "role": "secondary",
+        "displayName": "Verde texto",
+        "canonical": "#356300",
+        "tonalRamp": [
+          "#0D2000",
+          "#264B00",
+          "#356300",
+          "#447D02",
+          "#5C9A27",
+          "#79B34F",
+          "#C4E8AE",
+          "#EBFEE0"
+        ]
+      },
+      "verde-velo": {
+        "role": "secondary",
+        "displayName": "Velo verde",
+        "canonical": "#EBFEE0",
+        "tonalRamp": [
+          "#0D2000",
+          "#264B00",
+          "#356300",
+          "#447D02",
+          "#5C9A27",
+          "#79B34F",
+          "#C4E8AE",
+          "#EBFEE0"
+        ]
+      },
+      "ambar-punto": {
+        "role": "tertiary",
+        "displayName": "Ámbar punto",
+        "canonical": "#B87506",
+        "tonalRamp": [
+          "#281600",
+          "#5A3701",
+          "#774A01",
+          "#955E02",
+          "#B87506",
+          "#DD8E04",
+          "#FED29F",
+          "#FEF5EB"
+        ]
+      },
+      "ambar-estado": {
+        "role": "tertiary",
+        "displayName": "Ámbar estado",
+        "canonical": "#955E02",
+        "tonalRamp": [
+          "#281600",
+          "#5A3701",
+          "#774A01",
+          "#955E02",
+          "#B87506",
+          "#DD8E04",
+          "#FED29F",
+          "#FEF5EB"
+        ]
+      },
+      "ambar-texto": {
+        "role": "tertiary",
+        "displayName": "Ámbar texto",
+        "canonical": "#774A01",
+        "tonalRamp": [
+          "#281600",
+          "#5A3701",
+          "#774A01",
+          "#955E02",
+          "#B87506",
+          "#DD8E04",
+          "#FED29F",
+          "#FEF5EB"
+        ]
+      },
+      "ambar-linea": {
+        "role": "tertiary",
+        "displayName": "Línea ámbar",
+        "canonical": "#FED29F",
+        "tonalRamp": [
+          "#281600",
+          "#5A3701",
+          "#774A01",
+          "#955E02",
+          "#B87506",
+          "#DD8E04",
+          "#FED29F",
+          "#FEF5EB"
+        ]
+      },
+      "ambar-velo": {
+        "role": "tertiary",
+        "displayName": "Velo ámbar",
+        "canonical": "#FEF5EB",
+        "tonalRamp": [
+          "#281600",
+          "#5A3701",
+          "#774A01",
+          "#955E02",
+          "#B87506",
+          "#DD8E04",
+          "#FED29F",
+          "#FEF5EB"
+        ]
+      },
+      "cromo": {
+        "role": "neutral",
+        "displayName": "Cromo",
+        "canonical": "#F7F7F7",
+        "tonalRamp": [
+          "#1F1F1F",
+          "#3A3A3A",
+          "#575757",
+          "#767676",
+          "#969696",
+          "#C6C6C6",
+          "#ECEEF0",
+          "#F7F7F7"
+        ]
+      },
+      "cromo-hover": {
+        "role": "neutral",
+        "displayName": "Cromo hover",
+        "canonical": "#ECEEF0",
+        "tonalRamp": [
+          "#1F1F1F",
+          "#3A3A3A",
+          "#575757",
+          "#767676",
+          "#969696",
+          "#C6C6C6",
+          "#ECEEF0",
+          "#F7F7F7"
+        ]
+      },
+      "hoja": {
+        "role": "neutral",
+        "displayName": "Hoja",
+        "canonical": "#FFFFFF",
+        "tonalRamp": [
+          "#171B20",
+          "#595E64",
+          "#767B82",
+          "#CFD5DC",
+          "#E1E7EE",
+          "#EEF4FC",
+          "#F7FAFE",
+          "#FFFFFF"
+        ]
+      },
+      "hoja-alterna": {
+        "role": "neutral",
+        "displayName": "Hoja alterna",
+        "canonical": "#F7FAFE",
+        "tonalRamp": [
+          "#171B20",
+          "#595E64",
+          "#767B82",
+          "#CFD5DC",
+          "#E1E7EE",
+          "#EEF4FC",
+          "#F7FAFE",
+          "#FFFFFF"
+        ]
+      },
+      "hoja-hover": {
+        "role": "neutral",
+        "displayName": "Hoja hover",
+        "canonical": "#EEF4FC",
+        "tonalRamp": [
+          "#171B20",
+          "#595E64",
+          "#767B82",
+          "#CFD5DC",
+          "#E1E7EE",
+          "#EEF4FC",
+          "#F7FAFE",
+          "#FFFFFF"
+        ]
+      },
+      "regla": {
+        "role": "neutral",
+        "displayName": "Regla",
+        "canonical": "#E1E7EE",
+        "tonalRamp": [
+          "#171B20",
+          "#595E64",
+          "#767B82",
+          "#CFD5DC",
+          "#E1E7EE",
+          "#EEF4FC",
+          "#F7FAFE",
+          "#FFFFFF"
+        ]
+      },
+      "regla-fuerte": {
+        "role": "neutral",
+        "displayName": "Regla fuerte",
+        "canonical": "#CFD5DC",
+        "tonalRamp": [
+          "#171B20",
+          "#595E64",
+          "#767B82",
+          "#CFD5DC",
+          "#E1E7EE",
+          "#EEF4FC",
+          "#F7FAFE",
+          "#FFFFFF"
+        ]
+      },
+      "regla-control": {
+        "role": "neutral",
+        "displayName": "Regla de control",
+        "canonical": "#767B82",
+        "tonalRamp": [
+          "#171B20",
+          "#595E64",
+          "#767B82",
+          "#CFD5DC",
+          "#E1E7EE",
+          "#EEF4FC",
+          "#F7FAFE",
+          "#FFFFFF"
+        ]
+      },
+      "punto-neutro": {
+        "role": "neutral",
+        "displayName": "Punto neutro",
+        "canonical": "#767B82",
+        "tonalRamp": [
+          "#171B20",
+          "#595E64",
+          "#767B82",
+          "#CFD5DC",
+          "#E1E7EE",
+          "#EEF4FC",
+          "#F7FAFE",
+          "#FFFFFF"
+        ]
+      },
+      "tinta": {
+        "role": "neutral",
+        "displayName": "Tinta",
+        "canonical": "#171B20",
+        "tonalRamp": [
+          "#171B20",
+          "#595E64",
+          "#767B82",
+          "#CFD5DC",
+          "#E1E7EE",
+          "#EEF4FC",
+          "#F7FAFE",
+          "#FFFFFF"
+        ]
+      },
+      "tinta-tenue": {
+        "role": "neutral",
+        "displayName": "Tinta tenue",
+        "canonical": "#595E64",
+        "tonalRamp": [
+          "#171B20",
+          "#595E64",
+          "#767B82",
+          "#CFD5DC",
+          "#E1E7EE",
+          "#EEF4FC",
+          "#F7FAFE",
+          "#FFFFFF"
+        ]
+      },
+      "noche-cromo": {
+        "role": "neutral",
+        "displayName": "Cromo de noche",
+        "canonical": "#0A0E12",
+        "tonalRamp": [
+          "#0A0E12",
+          "#171B20",
+          "#2A2E34",
+          "#41454C",
+          "#767B82",
+          "#A0A5AC",
+          "#E1E7EE",
+          "#F7FAFE"
+        ]
+      },
+      "noche-hoja": {
+        "role": "neutral",
+        "displayName": "Hoja de noche",
+        "canonical": "#171B20",
+        "tonalRamp": [
+          "#0A0E12",
+          "#171B20",
+          "#2A2E34",
+          "#41454C",
+          "#767B82",
+          "#A0A5AC",
+          "#E1E7EE",
+          "#F7FAFE"
+        ]
+      },
+      "noche-hoja-alterna": {
+        "role": "neutral",
+        "displayName": "Hoja alterna de noche",
+        "canonical": "#1D2127",
+        "tonalRamp": [
+          "#0A0E12",
+          "#171B20",
+          "#1D2127",
+          "#2A2E34",
+          "#41454C",
+          "#767B82",
+          "#A0A5AC",
+          "#F7FAFE"
+        ]
+      },
+      "noche-regla": {
+        "role": "neutral",
+        "displayName": "Regla de noche",
+        "canonical": "#2A2E34",
+        "tonalRamp": [
+          "#0A0E12",
+          "#171B20",
+          "#2A2E34",
+          "#41454C",
+          "#767B82",
+          "#A0A5AC",
+          "#E1E7EE",
+          "#F7FAFE"
+        ]
+      },
+      "noche-tinta": {
+        "role": "neutral",
+        "displayName": "Tinta de noche",
+        "canonical": "#F7FAFE",
+        "tonalRamp": [
+          "#0A0E12",
+          "#171B20",
+          "#2A2E34",
+          "#41454C",
+          "#767B82",
+          "#A0A5AC",
+          "#E1E7EE",
+          "#F7FAFE"
+        ]
+      },
+      "noche-tenue": {
+        "role": "neutral",
+        "displayName": "Tenue de noche",
+        "canonical": "#A0A5AC",
+        "tonalRamp": [
+          "#0A0E12",
+          "#171B20",
+          "#2A2E34",
+          "#41454C",
+          "#767B82",
+          "#A0A5AC",
+          "#E1E7EE",
+          "#F7FAFE"
+        ]
+      },
+      "noche-azul": {
+        "role": "primary",
+        "displayName": "Azul de noche",
+        "canonical": "#75A4E2",
+        "tonalRamp": [
+          "#031A38",
+          "#153F74",
+          "#2B5B99",
+          "#3B6DAE",
+          "#5688CA",
+          "#75A4E2",
+          "#C4DDFE",
+          "#F2F7FE"
+        ]
+      },
+      "noche-ambar-punto": {
+        "role": "tertiary",
+        "displayName": "Ámbar punto de noche",
+        "canonical": "#DD8E04",
+        "tonalRamp": [
+          "#281600",
+          "#5A3701",
+          "#774A01",
+          "#955E02",
+          "#B87506",
+          "#DD8E04",
+          "#FED29F",
+          "#FEF5EB"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "titulo": {
+        "displayName": "Título",
+        "purpose": "El h1 de cada pantalla en el escritorio; un solo título por pantalla."
+      },
+      "titulo-celular": {
+        "displayName": "Título (celular)",
+        "purpose": "El h1 por debajo de 64rem."
+      },
+      "cifra": {
+        "displayName": "Cifra",
+        "purpose": "Montos destacados, tabulares."
+      },
+      "total": {
+        "displayName": "Total",
+        "purpose": "La cifra que cierra una cuenta, un paso arriba del cuerpo: el total del panel de propiedades y el de la barra de envío, el paso de cada captura en el historial de avance, las unidades terminadas de un concepto."
+      },
+      "seccion": {
+        "displayName": "Sección",
+        "purpose": "El h2 de una sección; mismo tamaño que el cuerpo (0.9375rem en el celular), distinto solo por peso."
+      },
+      "cuerpo": {
+        "displayName": "Cuerpo",
+        "purpose": "Texto y celdas en el escritorio."
+      },
+      "cuerpo-celular": {
+        "displayName": "Cuerpo (celular)",
+        "purpose": "Texto y celdas por debajo de 64rem."
+      },
+      "campo-celular": {
+        "displayName": "Campo (celular y con el dedo)",
+        "purpose": "Campos a 16 px en el celular y donde el puntero es el dedo, para que iOS no haga zoom."
+      },
+      "chico": {
+        "displayName": "Chico",
+        "purpose": "Cabeceras de tabla, migas, metadatos, etiquetas de estado y de propiedades en el escritorio."
+      },
+      "chico-celular": {
+        "displayName": "Chico (celular)",
+        "purpose": "Lo mismo por debajo de 64rem."
+      }
+    },
+    "shadows": [
+      {
+        "name": "sombra-panel",
+        "value": "0 1px 2px rgb(23 27 32 / 0.05), 0 2px 8px -2px rgb(23 27 32 / 0.06)",
+        "purpose": "Panel de trabajo del escritorio y tarjeta de entrada. Oscuro: 0 0 0 1px rgb(0 0 0 / 0.2)."
+      },
+      {
+        "name": "sombra-flota",
+        "value": "0 12px 32px -8px rgb(23 27 32 / 0.22), 0 2px 6px rgb(23 27 32 / 0.08)",
+        "purpose": "Lo que flota sobre la pantalla: la hoja del menú, la ventana emergente, la barra de envío y el botón fijo al pie (salvo en la ventana baja, donde no se pegan y no la llevan), el enlace «Saltar al contenido». Oscuro: 0 12px 32px -8px rgb(0 0 0 / 0.6)."
+      },
+      {
+        "name": "sombra-boton",
+        "value": "0 1px 1px rgb(23 27 32 / 0.06)",
+        "purpose": "Botones, campos y la liga actual del menú. Oscuro: none."
+      },
+      {
+        "name": "brillo-boton",
+        "value": "inset 0 1px 0 rgb(255 255 255 / 0.12)",
+        "purpose": "Brillo interior del botón principal, sumado a la sombra de botón."
+      },
+      {
+        "name": "boton-presionado",
+        "value": "inset 0 1px 2px rgb(0 0 0 / 0.2)",
+        "purpose": "Botón presionado."
+      },
+      {
+        "name": "halo-foco",
+        "value": "0 0 0 3px color-mix(in srgb, var(--focus-ring) 30%, transparent)",
+        "purpose": "Campo con foco: halo de 3 px del azul foco al 30 %, con el borde en azul CIMA."
+      }
+    ],
+    "motion": [
+      {
+        "name": "control",
+        "value": "120ms ease-out",
+        "purpose": "Fondo, borde y sombra de botones y campos."
+      },
+      {
+        "name": "plegar",
+        "value": "160ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Giro de 90° del chevrón de un grupo del menú al abrirse."
+      },
+      {
+        "name": "firmar",
+        "value": "700ms cubic-bezier(0.22, 1, 0.36, 1) 200ms",
+        "purpose": "El paso recién firmado de la línea de vida pasa de ámbar a verde."
+      },
+      {
+        "name": "firma-recien",
+        "value": "900ms cubic-bezier(0.22, 1, 0.36, 1) 250ms",
+        "purpose": "La firma recién puesta (tira de firmas, ajustes de inventario) pasa de ámbar a tinta."
+      },
+      {
+        "name": "fundir-las-orillas",
+        "value": "fundir-las-orillas linear both; animation-timeline: scroll(self inline)",
+        "purpose": "La fila de acciones de la cabecera en el celular (por debajo de 64rem) desvanece 2rem de la orilla por la que quedan acciones. La máscara sigue al desplazamiento de la fila, sin JavaScript: anima las propiedades registradas `--fundido-al-inicio` y `--fundido-al-final`. Donde el navegador no entiende `animation-timeline: scroll()`, y cuando todo cabe, la fila se ve entera."
+      },
+      {
+        "name": "movimiento-reducido",
+        "value": "1ms",
+        "purpose": "Con `prefers-reduced-motion: reduce`, animaciones y transiciones duran 1 ms y pierden su retardo."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "lista",
+        "value": "40rem"
+      },
+      {
+        "name": "tablet",
+        "value": "48rem"
+      },
+      {
+        "name": "escritorio",
+        "value": "64rem"
+      },
+      {
+        "name": "con-el-dedo",
+        "value": "(min-width: 64rem) and (pointer: coarse)"
+      },
+      {
+        "name": "ventana-baja",
+        "value": "screen and (min-width: 64rem) and (height < 43.75rem) and (not (pointer: coarse))"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Botón principal",
+      "kind": "button",
+      "refersTo": "boton",
+      "description": "La acción que le toca a quien mira; uno por pantalla. Su alto sale de `--control`: 36 px con ratón, 44 px en el celular y con el dedo.",
+      "html": "<button class=\"ds-boton\" type=\"button\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M3 7h11v9H3z\"/><path d=\"M14 10h4l3 3v3h-7\"/><circle cx=\"7\" cy=\"17.5\" r=\"1.5\"/><circle cx=\"17\" cy=\"17.5\" r=\"1.5\"/></svg>Recibir</button>",
+      "css": ".ds-boton { box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; gap:0.4375rem; min-height:var(--control, 2.25rem); padding:0.375rem 0.875rem; font-family:Inter, system-ui, sans-serif; font-size:var(--t-base, 0.875rem); font-weight:550; line-height:1.2; white-space:nowrap; color:var(--text-on-primary, #FFFFFF); background:var(--primary, #2B5B99); border:1px solid var(--primary, #2B5B99); border-radius:var(--radio, 6px); box-shadow:var(--sombra-boton, 0 1px 1px rgb(23 27 32 / 0.06)), inset 0 1px 0 rgb(255 255 255 / 0.12); cursor:pointer; transition:background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out; } .ds-boton svg { width:1rem; height:1rem; flex:none; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; } .ds-boton:hover { background:var(--primary-hover, #153F74); border-color:var(--primary-hover, #153F74); } .ds-boton:active { box-shadow:inset 0 1px 2px rgb(0 0 0 / 0.2); } .ds-boton:focus-visible { outline:2px solid var(--focus-ring, #5688CA); outline-offset:2px; } .ds-boton:disabled { color:var(--text-muted, #595E64); background:var(--surface-alt, #F7FAFE); border-color:var(--border, #E1E7EE); box-shadow:none; cursor:not-allowed; }"
+    },
+    {
+      "name": "Botón secundario",
+      "kind": "button",
+      "refersTo": "boton-secundario",
+      "description": "Botón por defecto de la cabecera y de las acciones que no son la principal.",
+      "html": "<button class=\"ds-boton-sec\" type=\"button\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 4v11\"/><path d=\"M7.5 10.5L12 15l4.5-4.5\"/><path d=\"M4.5 19.5h15\"/></svg>Descargar PDF</button>",
+      "css": ".ds-boton-sec { box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; gap:0.4375rem; min-height:var(--control, 2.25rem); padding:0.375rem 0.875rem; font-family:Inter, system-ui, sans-serif; font-size:var(--t-base, 0.875rem); font-weight:550; line-height:1.2; white-space:nowrap; color:var(--text, #171B20); background:var(--surface, #FFFFFF); border:1px solid var(--border-strong, #CFD5DC); border-radius:var(--radio, 6px); box-shadow:var(--sombra-boton, 0 1px 1px rgb(23 27 32 / 0.06)); cursor:pointer; transition:background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out; } .ds-boton-sec svg { width:1rem; height:1rem; flex:none; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; } .ds-boton-sec:hover { background:var(--surface-alt, #F7FAFE); border-color:var(--neutro-400, #A0A5AC); } .ds-boton-sec:active { box-shadow:inset 0 1px 2px rgb(0 0 0 / 0.2); } .ds-boton-sec:focus-visible { outline:2px solid var(--focus-ring, #5688CA); outline-offset:2px; }"
+    },
+    {
+      "name": "Botón de peligro",
+      "kind": "button",
+      "refersTo": "boton-peligro",
+      "description": "Cancelar o rechazar: en reposo igual que el secundario pero con texto rojo; al pasar el puntero se rellena de rojo CIMA.",
+      "html": "<button class=\"ds-boton-peligro\" type=\"button\">Cancelar pedido</button>",
+      "css": ".ds-boton-peligro { box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; gap:0.4375rem; min-height:var(--control, 2.25rem); padding:0.375rem 0.875rem; font-family:Inter, system-ui, sans-serif; font-size:var(--t-base, 0.875rem); font-weight:550; line-height:1.2; white-space:nowrap; color:var(--danger-text, #A30301); background:var(--surface, #FFFFFF); border:1px solid var(--border-strong, #CFD5DC); border-radius:var(--radio, 6px); box-shadow:var(--sombra-boton, 0 1px 1px rgb(23 27 32 / 0.06)); cursor:pointer; transition:background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out; } .ds-boton-peligro:hover { color:var(--surface, #FFFFFF); background:var(--danger, #C00000); border-color:var(--danger, #C00000); } .ds-boton-peligro:active { box-shadow:inset 0 1px 2px rgb(0 0 0 / 0.2); } .ds-boton-peligro:focus-visible { outline:2px solid var(--focus-ring, #5688CA); outline-offset:2px; }"
+    },
+    {
+      "name": "Campo",
+      "kind": "input",
+      "refersTo": "campo",
+      "description": "Campo de texto y `select` con su etiqueta arriba: borde de control que se ve al sol, halo azul al enfocar y el chevrón propio en la tinta tenue del tema (`--flecha-select`). Alto de `--control` y letra de `--t-campo` (16 px en el celular y con el dedo).",
+      "html": "<div class=\"ds-campos\"><label class=\"ds-campo\"><span>Remisión</span><input type=\"text\" placeholder=\"MEC-3302\"></label><label class=\"ds-campo\"><span>Unidad</span><select><option>Bulto</option><option>Tonelada</option></select></label></div>",
+      "css": ".ds-campos { display:grid; grid-template-columns:repeat(2, minmax(0, 12rem)); gap:1rem; font-family:Inter, system-ui, sans-serif; } .ds-campo { display:flex; flex-direction:column; gap:0.375rem; font-size:var(--t-base, 0.875rem); font-weight:550; line-height:1.45; color:var(--text, #171B20); } .ds-campo input, .ds-campo select { box-sizing:border-box; width:100%; min-height:var(--control, 2.25rem); padding:0.375rem 0.625rem; font-family:inherit; font-size:var(--t-campo, 0.875rem); font-weight:400; color:var(--text, #171B20); background:var(--surface, #FFFFFF); border:1px solid var(--border-control, #767B82); border-radius:var(--radio, 6px); box-shadow:var(--sombra-boton, 0 1px 1px rgb(23 27 32 / 0.06)); transition:border-color 120ms ease-out, box-shadow 120ms ease-out; } .ds-campo select { -webkit-appearance:none; appearance:none; padding-right:2rem; background:var(--surface, #FFFFFF) no-repeat right 0.625rem center / 0.875rem var(--flecha-select, url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23595E64' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E\")); } .ds-campo input::placeholder { color:var(--text-muted, #595E64); } .ds-campo input:hover, .ds-campo select:hover { border-color:var(--text-muted, #595E64); } .ds-campo input:focus, .ds-campo select:focus { outline:2px solid transparent; border-color:var(--primary, #2B5B99); box-shadow:0 0 0 3px color-mix(in srgb, var(--focus-ring, #5688CA) 30%, transparent); } .ds-campo input[aria-invalid='true'] { border-color:var(--danger, #C00000); }"
+    },
+    {
+      "name": "Etiqueta de estado",
+      "kind": "chip",
+      "refersTo": "etiqueta",
+      "description": "Estado como punto de 7 px y texto, sin caja, en todas partes; solo junto al título del registro lleva contorno neutro en pastilla. El punto ámbar y el gris leen `--warning-dot` y `--neutral-dot`: 3:1 o más contra la hoja.",
+      "html": "<div class=\"ds-titulo\"><strong>Pedido a Material Eléctrico del Centro</strong> <span class=\"ds-etiqueta ds-etiqueta--curso ds-etiqueta--titulo\">Emitido</span></div><p class=\"ds-estados\"><span class=\"ds-etiqueta ds-etiqueta--hecho\">Recibido</span> <span class=\"ds-etiqueta ds-etiqueta--espera\">Por autorizar</span> <span class=\"ds-etiqueta ds-etiqueta--fuera\">Borrador</span> <span class=\"ds-etiqueta ds-etiqueta--fuera ds-etiqueta--hueco\">Cancelado</span></p>",
+      "css": ".ds-titulo { display:flex; flex-wrap:wrap; align-items:baseline; gap:0.25rem 0.75rem; font-family:Inter, system-ui, sans-serif; font-size:var(--t-titulo, 1.25rem); line-height:1.2; letter-spacing:-0.015em; color:var(--text, #171B20); } .ds-titulo strong { font-weight:650; } .ds-estados { display:flex; flex-wrap:wrap; gap:0.5rem 1rem; margin:0.75rem 0 0; } .ds-etiqueta { display:inline-flex; align-items:center; gap:0.375rem; max-width:100%; font-family:Inter, system-ui, sans-serif; font-size:var(--t-chico, 0.75rem); font-weight:550; line-height:1.5; letter-spacing:0; white-space:nowrap; color:var(--text, #171B20); --punto:var(--neutral-dot, #767B82); } .ds-etiqueta::before { content:''; width:0.4375rem; height:0.4375rem; flex:none; background:var(--punto); border-radius:999px; } .ds-etiqueta--titulo { padding:0.0625rem 0.5rem 0.0625rem 0.4375rem; background:var(--surface, #FFFFFF); border:1px solid var(--border-strong, #CFD5DC); border-radius:999px; } .ds-etiqueta--curso { --punto:var(--azul-600, #3B6DAE); } .ds-etiqueta--hecho { --punto:var(--verde-500, #5C9A27); } .ds-etiqueta--espera { --punto:var(--warning-dot, #B87506); color:var(--warning-text, #774A01); } .ds-etiqueta--fuera { color:var(--text-muted, #595E64); } .ds-etiqueta--hueco::before { background:none; box-shadow:inset 0 0 0 1.5px var(--punto); }"
+    },
+    {
+      "name": "Navegación del riel",
+      "kind": "nav",
+      "refersTo": "nav-liga-actual",
+      "description": "El riel del escritorio, en el cromo: ligas en tinta tenue, grupos plegables con chevrón que gira y regla del árbol; la actual es blanca con contorno regla y sombra de botón, y su grupo pinta el icono de azul. Se anuncia como «Principal»; la barra de abajo es «Accesos» y la hoja del menú del celular, «Menú».",
+      "html": "<nav class=\"ds-nav\" aria-label=\"Principal\"><a class=\"ds-nav__ir ds-nav__ir--raiz\" href=\"#\" aria-label=\"Pendientes: 1 por atender\"><svg class=\"ds-nav__icono\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M6 3.5h12v17H6z\"/><path d=\"M9 8.5h6M9 12h6M9 15.5h3.5\"/></svg><span class=\"ds-nav__texto\">Pendientes</span><span class=\"ds-nav__cuenta\">1</span></a><a class=\"ds-nav__ir ds-nav__ir--raiz\" href=\"#\" aria-label=\"Avisos: 3 sin leer\"><svg class=\"ds-nav__icono\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 2h-14z\"/><path d=\"M10 20.5h4\"/></svg><span class=\"ds-nav__texto\">Avisos</span><span class=\"ds-nav__cuenta\">3</span></a><details class=\"ds-nav__grupo\" open><summary class=\"ds-nav__ir ds-nav__ir--raiz\"><svg class=\"ds-nav__icono\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M5 8.5h14l-1 12H6z\"/><path d=\"M9 8.5V7a3 3 0 0 1 6 0v1.5\"/></svg><span class=\"ds-nav__texto\">Compras</span><span class=\"ds-nav__flecha\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M9 6l6 6-6 6\"/></svg></span></summary><div class=\"ds-nav__ligas\"><a class=\"ds-nav__ir\" href=\"#\"><span class=\"ds-nav__texto\">Requisiciones</span></a><a class=\"ds-nav__ir\" href=\"#\" aria-current=\"page\"><span class=\"ds-nav__texto\">Pedidos</span></a><a class=\"ds-nav__ir\" href=\"#\"><span class=\"ds-nav__texto\">Pagos</span></a></div></details></nav>",
+      "css": ".ds-nav { box-sizing:border-box; display:flex; flex-direction:column; gap:1px; width:var(--ancho-riel, 15rem); max-width:100%; padding:0.5rem 0.5rem 1rem; background:var(--bg, #F7F7F7); font-family:Inter, system-ui, sans-serif; } .ds-nav__ir { box-sizing:border-box; display:flex; align-items:center; gap:0.625rem; min-height:var(--tactil, 2.25rem); padding:0.25rem 0.625rem; font-size:var(--t-base, 0.875rem); font-weight:500; line-height:1.45; color:var(--text-muted, #595E64); text-decoration:none; border-radius:var(--radio, 6px); cursor:pointer; } .ds-nav__ir--raiz { color:var(--text, #171B20); } .ds-nav__icono { width:1.125rem; height:1.125rem; flex:none; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; color:var(--text-muted, #595E64); } .ds-nav__texto { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .ds-nav__ir:hover { color:var(--text, #171B20); background:var(--cromo-hover, #ECEEF0); } .ds-nav__ir[aria-current='page'] { color:var(--text, #171B20); font-weight:600; background:var(--cromo-actual, #FFFFFF); box-shadow:0 0 0 1px var(--border, #E1E7EE), var(--sombra-boton, 0 1px 1px rgb(23 27 32 / 0.06)); } .ds-nav__ir:focus-visible { outline:2px solid var(--focus-ring, #5688CA); outline-offset:2px; } .ds-nav__cuenta { font-size:var(--t-chico, 0.75rem); font-weight:600; color:var(--text-muted, #595E64); font-variant-numeric:tabular-nums; } .ds-nav__grupo > summary { list-style:none; } .ds-nav__grupo > summary::-webkit-details-marker { display:none; } .ds-nav__flecha { display:inline-flex; color:var(--neutral-dot, #767B82); transition:transform 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-nav__flecha svg { width:0.875rem; height:0.875rem; fill:none; stroke:currentColor; stroke-width:2.25; stroke-linecap:round; stroke-linejoin:round; } .ds-nav__grupo[open] > summary .ds-nav__flecha { transform:rotate(90deg); } .ds-nav__grupo:has([aria-current='page']) > summary .ds-nav__icono { color:var(--primary, #2B5B99); } .ds-nav__ligas { position:relative; display:flex; flex-direction:column; gap:1px; padding:1px 0 0.375rem 1.75rem; } .ds-nav__ligas::before { content:''; position:absolute; top:0.125rem; bottom:0.5rem; left:1.1875rem; width:1px; background:var(--border-strong, #CFD5DC); } @media (prefers-reduced-motion: reduce) { .ds-nav__flecha { transition-duration:1ms; } }"
+    },
+    {
+      "name": "Tabla densa",
+      "kind": "custom",
+      "refersTo": "tabla-celda",
+      "description": "La colección de registros: cabecera pegajosa, el folio liga el renglón completo y el foco dibuja su contorno dentro del renglón; cifras tabulares a la derecha. El que espera se tiñe de ámbar y el cancelado se apaga. En el escritorio se queda en 80 % del alto y lleva su propio `scroll-padding-top` (3.5rem) para que el foco no quede bajo la cabecera; en la ventana baja (menos de 700 px de alto, con ratón) no lleva tope: mide lo que sus renglones y se recorre con la página, con su cabecera, que se va con ella. La rejilla del programa conserva ahí su tope y su cabecera fija. Cada celda va en una línea, salvo en la lista «Por pedir» de Cotizaciones donde es tabla (desde 40rem): la descripción y cada oferta se parten dentro de su celda, y la clave, el folio y la cantidad siguen en una línea.",
+      "html": "<div class=\"ds-tabla\"><table><thead><tr><th scope=\"col\">Folio</th><th scope=\"col\">Proveedor</th><th scope=\"col\">Estado</th><th scope=\"col\" class=\"ds-num\">Total con IVA</th></tr></thead><tbody><tr class=\"ds-espera\"><td><a href=\"#\" class=\"ds-folio ds-folio--sin\">Sin folio</a></td><td>Blockera del Valle del Arboleda</td><td><span class=\"ds-etq ds-etq--espera\">Por autorizar</span></td><td class=\"ds-num\">$116,092.80</td></tr><tr><td><a href=\"#\" class=\"ds-folio\">CIMA-3</a></td><td>Material Eléctrico del Centro</td><td><span class=\"ds-etq ds-etq--curso\">Emitido</span></td><td class=\"ds-num\">$18,469.52</td></tr><tr><td><a href=\"#\" class=\"ds-folio\">CIMA-5</a></td><td>Aceros y Cementos del Norte</td><td><span class=\"ds-etq ds-etq--cerrado\">Cerrado</span></td><td class=\"ds-num\">$9,938.88</td></tr><tr class=\"ds-apagado\"><td><a href=\"#\" class=\"ds-folio\">CIMA-4</a></td><td>Ferretería La Paloma</td><td><span class=\"ds-etq ds-etq--fuera\">Cancelado</span></td><td class=\"ds-num\">$4,210.00</td></tr></tbody></table></div>",
+      "css": ".ds-tabla { overflow:auto; max-height:80vh; scroll-padding-top:3.5rem; background:var(--surface, #FFFFFF); border:1px solid var(--border, #E1E7EE); border-radius:var(--radio, 6px); font-family:Inter, system-ui, sans-serif; scrollbar-width:thin; scrollbar-color:var(--border-strong, #CFD5DC) transparent; } .ds-tabla table { width:100%; border-collapse:separate; border-spacing:0; font-size:var(--t-base, 0.875rem); line-height:1.45; color:var(--text, #171B20); } .ds-tabla th, .ds-tabla td { padding:0.5rem 0.75rem; text-align:left; vertical-align:top; font-weight:400; white-space:nowrap; border-bottom:1px solid var(--border, #E1E7EE); } .ds-tabla th:first-child, .ds-tabla td:first-child { padding-left:1rem; } .ds-tabla th:last-child, .ds-tabla td:last-child { padding-right:1rem; } .ds-tabla tbody tr:last-child td { border-bottom:0; } .ds-tabla thead th { position:sticky; top:0; z-index:1; padding-top:0.375rem; padding-bottom:0.375rem; font-size:var(--t-chico, 0.75rem); font-weight:550; color:var(--text-muted, #595E64); background:var(--surface-alt, #F7FAFE); } .ds-tabla tbody tr { position:relative; cursor:pointer; } .ds-tabla tbody tr:hover td { background:var(--surface-hover, #EEF4FC); } .ds-tabla tbody tr.ds-espera td { background:color-mix(in srgb, var(--warning-bg, #FEF5EB) 70%, var(--surface, #FFFFFF)); } .ds-tabla tbody tr:has(.ds-folio:focus-visible) td { background:var(--surface-hover, #EEF4FC); } .ds-tabla tbody tr:has(.ds-folio:focus-visible) { outline:2px solid var(--focus-ring, #5688CA); outline-offset:-2px; } .ds-tabla tbody tr.ds-apagado td { color:var(--text-muted, #595E64); } .ds-folio { font-weight:600; color:var(--text, #171B20); text-decoration:none; } .ds-folio::after { content:''; position:absolute; inset:0; } .ds-folio:hover { color:var(--primary, #2B5B99); text-decoration:underline; } .ds-folio:focus-visible { outline:0; } .ds-folio--sin { font-weight:500; font-style:italic; color:var(--text-muted, #595E64); } .ds-etq { display:inline-flex; align-items:center; gap:0.375rem; font-size:var(--t-chico, 0.75rem); font-weight:550; line-height:1.5; --punto:var(--neutral-dot, #767B82); } .ds-etq::before { content:''; width:0.4375rem; height:0.4375rem; flex:none; background:var(--punto); border-radius:999px; } .ds-etq--espera { --punto:var(--warning-dot, #B87506); color:var(--warning-text, #774A01); } .ds-etq--curso { --punto:var(--azul-600, #3B6DAE); } .ds-etq--cerrado { --punto:var(--verde-500, #5C9A27); color:var(--text-muted, #595E64); } .ds-etq--fuera { color:var(--text-muted, #595E64); } .ds-etq--fuera::before { background:none; box-shadow:inset 0 0 0 1.5px var(--punto); } .ds-tabla .ds-num { text-align:right; font-variant-numeric:tabular-nums; }"
+    },
+    {
+      "name": "Propiedades",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "El panel de datos de un registro, a la derecha de la hoja: etiqueta tenue en chico a la izquierda, valor tabular a la derecha y el total a 1.0625rem y 650.",
+      "html": "<dl class=\"ds-prop\"><dt>Subtotal</dt><dd>$15,922.00</dd><dt>IVA</dt><dd>$2,547.52</dd><dt>Total</dt><dd><strong>$18,469.52</strong></dd><dt>Pagos</dt><dd>por pagar $18,469.52</dd></dl>",
+      "css": ".ds-prop { box-sizing:border-box; display:grid; grid-template-columns:minmax(0, max-content) minmax(min-content, 1fr); width:17rem; max-width:100%; margin:0; font-family:Inter, system-ui, sans-serif; font-size:var(--t-base, 0.875rem); line-height:1.45; color:var(--text, #171B20); background:var(--surface, #FFFFFF); border:1px solid var(--border, #E1E7EE); border-radius:var(--radio, 6px); } .ds-prop dt, .ds-prop dd { padding:0.5rem 0.75rem; border-bottom:1px solid var(--border, #E1E7EE); } .ds-prop dt:last-of-type, .ds-prop dt:last-of-type + dd { border-bottom:0; } .ds-prop dt { padding-top:0.5625rem; font-size:var(--t-chico, 0.75rem); color:var(--text-muted, #595E64); } .ds-prop dd { margin:0; min-width:0; text-align:right; overflow-wrap:break-word; font-variant-numeric:tabular-nums; } .ds-prop strong { font-size:1.0625rem; font-weight:650; letter-spacing:-0.01em; white-space:nowrap; }"
+    },
+    {
+      "name": "Línea de vida",
+      "kind": "custom",
+      "refersTo": "panel",
+      "description": "Quién firmó cada paso y cuándo, en el lado de la hoja: verde lo firmado, punto hueco ámbar y nombre en ámbar el que espera, en gris el que sigue sin dueño. El paso recién firmado anima de ámbar a verde en 700 ms.",
+      "html": "<dl class=\"ds-vida\"><div class=\"ds-vida__paso ds-vida__paso--recien\"><dt class=\"ds-vida__que\">Emitió</dt><dd class=\"ds-vida__quien\">Mariana Quiñones Leal</dd><dd class=\"ds-vida__cuando\">23 Sep 2026, 10:30</dd></div><div class=\"ds-vida__paso ds-vida__paso--espera\"><dt class=\"ds-vida__que\">Recibe</dt><dd class=\"ds-vida__quien\">Almacén</dd></div><div class=\"ds-vida__paso ds-vida__paso--sigue\"><dt class=\"ds-vida__que\">Cierra</dt><dd class=\"ds-vida__quien\">Compras</dd></div></dl>",
+      "css": ".ds-vida { display:flex; flex-direction:column; margin:0; padding:0; font-family:Inter, system-ui, sans-serif; font-size:var(--t-base, 0.875rem); line-height:1.45; color:var(--text, #171B20); } .ds-vida__paso { position:relative; display:grid; grid-template-columns:1rem minmax(0, 1fr); gap:0 0.75rem; padding-bottom:0.875rem; } .ds-vida__paso:last-child { padding-bottom:0; } .ds-vida__paso::before { content:''; grid-row:1 / span 3; width:0.625rem; height:0.625rem; margin:0.3125rem 0 0 0.1875rem; background:var(--verde-500, #5C9A27); border-radius:999px; box-shadow:0 0 0 3px var(--surface, #FFFFFF); z-index:1; } .ds-vida__paso:not(:last-child)::after { content:''; position:absolute; top:0.75rem; bottom:-0.25rem; left:0.4375rem; width:1.5px; background:var(--border-strong, #CFD5DC); } .ds-vida__paso dt, .ds-vida__paso dd { grid-column:2; margin:0; } .ds-vida__que, .ds-vida__cuando { font-size:var(--t-chico, 0.75rem); color:var(--text-muted, #595E64); } .ds-vida__cuando { font-variant-numeric:tabular-nums; } .ds-vida__quien { font-weight:550; overflow-wrap:anywhere; } .ds-vida__paso--espera::before { background:var(--warning-bg, #FEF5EB); box-shadow:0 0 0 3px var(--surface, #FFFFFF), inset 0 0 0 2px var(--warning-dot, #B87506); } .ds-vida__paso--espera .ds-vida__quien { color:var(--warning-text, #774A01); } .ds-vida__paso--sigue::before { background:var(--surface, #FFFFFF); box-shadow:0 0 0 3px var(--surface, #FFFFFF), inset 0 0 0 1.5px var(--neutral-dot, #767B82); } .ds-vida__paso--sigue .ds-vida__quien { color:var(--text-muted, #595E64); font-weight:500; } .ds-vida__paso--recien::before { animation:ds-firmar 700ms cubic-bezier(0.22, 1, 0.36, 1) 200ms both; } @keyframes ds-firmar { from { background:var(--warning-bg, #FEF5EB); box-shadow:0 0 0 3px var(--surface, #FFFFFF), inset 0 0 0 2px var(--warning-dot, #B87506); } to { background:var(--verde-500, #5C9A27); box-shadow:0 0 0 3px var(--surface, #FFFFFF); } } @media (prefers-reduced-motion: reduce) { .ds-vida__paso--recien::before { animation-duration:1ms; animation-delay:0ms; } }"
+    },
+    {
+      "name": "Pasos (control segmentado)",
+      "kind": "custom",
+      "refersTo": "paso",
+      "description": "El único selector de pocos valores: piezas pegadas con reglas de 1 px compartidas y esquinas solo en los extremos; la elegida en velo azul con borde y texto azul a 650. 44 px en el celular y con el dedo; con ratón, 36 px en el escritorio y 32 px en la rejilla del programa.",
+      "html": "<div class=\"ds-pasos\" role=\"group\" aria-label=\"Avance\"><label class=\"ds-paso\"><input type=\"radio\" name=\"ds-avance\" value=\"0\">0 %</label><label class=\"ds-paso\"><input type=\"radio\" name=\"ds-avance\" value=\"25\">25 %</label><label class=\"ds-paso\"><input type=\"radio\" name=\"ds-avance\" value=\"50\" checked>50 %</label><label class=\"ds-paso\"><input type=\"radio\" name=\"ds-avance\" value=\"75\">75 %</label><label class=\"ds-paso\"><input type=\"radio\" name=\"ds-avance\" value=\"100\">100 %</label></div>",
+      "css": ".ds-pasos { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:0; max-width:24rem; font-family:Inter, system-ui, sans-serif; } .ds-paso { box-sizing:border-box; position:relative; display:flex; align-items:center; justify-content:center; min-height:2.75rem; margin-left:-1px; padding:0 0.25rem; font-size:var(--t-base, 0.875rem); font-weight:550; font-variant-numeric:tabular-nums; color:var(--text, #171B20); background:var(--surface, #FFFFFF); border:1px solid var(--border-strong, #CFD5DC); border-radius:0; cursor:pointer; } .ds-paso:first-child { margin-left:0; border-radius:var(--radio, 6px) 0 0 var(--radio, 6px); } .ds-paso:last-child { border-radius:0 var(--radio, 6px) var(--radio, 6px) 0; } .ds-paso:hover { background:var(--surface-hover, #EEF4FC); } .ds-paso:has(input:checked) { z-index:1; color:var(--primary, #2B5B99); background:var(--primary-subtle, #F2F7FE); border-color:var(--primary, #2B5B99); font-weight:650; } .ds-paso input { position:absolute; opacity:0; width:1px; height:1px; margin:0; } .ds-paso:has(input:focus-visible) { z-index:2; outline:2px solid var(--focus-ring, #5688CA); outline-offset:2px; }"
+    },
+    {
+      "name": "Barra de envío",
+      "kind": "custom",
+      "refersTo": "envio",
+      "description": "Pegada al pie de una captura larga: el total en vivo con su rótulo tenue a la izquierda y el botón (mín. 10rem) a la derecha, con sombra de flota. Sin total, la caja desaparece y queda solo el botón flotante. El margen de foco de la página la deja libre. En la ventana baja (menos de 700 px de alto, con ratón) no se pega: queda al final de su formulario, alineada igual y sin sombra de flota, como el botón fijo.",
+      "html": "<div class=\"ds-envio\"><p class=\"ds-envio__total\"><span class=\"ds-envio__rotulo\">Total con IVA</span> <strong>$134,562.32</strong></p><button class=\"ds-envio__boton\" type=\"button\">Crear pedido</button></div>",
+      "css": ".ds-envio { display:flex; gap:0.75rem 1rem; align-items:center; justify-content:flex-end; padding:0.625rem 0.625rem 0.625rem 1rem; font-family:Inter, system-ui, sans-serif; color:var(--text, #171B20); background:var(--surface, #FFFFFF); border:1px solid var(--border, #E1E7EE); border-radius:var(--radio-panel, 10px); box-shadow:var(--sombra-flota, 0 12px 32px -8px rgb(23 27 32 / 0.22), 0 2px 6px rgb(23 27 32 / 0.08)); } .ds-envio__total { display:flex; flex-direction:column; margin:0 auto 0 0; line-height:1.25; } .ds-envio__rotulo { font-size:var(--t-chico, 0.75rem); color:var(--text-muted, #595E64); white-space:nowrap; } .ds-envio__total strong { font-size:1.0625rem; font-weight:650; font-variant-numeric:tabular-nums; } @media (min-width: 64rem) { .ds-envio__total { flex-direction:row; gap:0.625rem; align-items:baseline; } } .ds-envio__boton { box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; min-height:2.75rem; min-width:10rem; padding:0.375rem 0.875rem; font-family:inherit; font-size:var(--t-base, 0.875rem); font-weight:550; line-height:1.2; white-space:nowrap; color:var(--text-on-primary, #FFFFFF); background:var(--primary, #2B5B99); border:1px solid var(--primary, #2B5B99); border-radius:var(--radio, 6px); box-shadow:var(--sombra-boton, 0 1px 1px rgb(23 27 32 / 0.06)), inset 0 1px 0 rgb(255 255 255 / 0.12); cursor:pointer; transition:background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out; } .ds-envio__boton:hover { background:var(--primary-hover, #153F74); border-color:var(--primary-hover, #153F74); } .ds-envio__boton:active { box-shadow:inset 0 1px 2px rgb(0 0 0 / 0.2); } .ds-envio__boton:focus-visible { outline:2px solid var(--focus-ring, #5688CA); outline-offset:2px; }"
+    },
+    {
+      "name": "Espera tu acción",
+      "kind": "custom",
+      "refersTo": "espera",
+      "description": "Banda de velo ámbar con línea ámbar e icono ámbar: lo que espera la acción de quien mira, con quién debe actuar en negritas y su botón a la mano.",
+      "html": "<section class=\"ds-espera\" aria-labelledby=\"ds-espera-titulo\"><div class=\"ds-espera__texto\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M6 3.5h12v17H6z\"/><path d=\"M9 8.5h6M9 12h6M9 15.5h3.5\"/></svg><div><strong id=\"ds-espera-titulo\">Autorización</strong><span>Rebasa el umbral de la obra: espera tu autorización.</span></div></div><button class=\"ds-espera__boton\" type=\"button\">Autorizar y emitir</button></section>",
+      "css": ".ds-espera { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.75rem 1rem; padding:0.75rem 0.875rem; font-family:Inter, system-ui, sans-serif; font-size:var(--t-base, 0.875rem); line-height:1.45; color:var(--text, #171B20); background:var(--warning-bg, #FEF5EB); border:1px solid var(--warning-line, #FED29F); border-radius:var(--radio, 6px); } .ds-espera__texto { display:flex; gap:0.625rem; align-items:flex-start; min-width:0; flex:1 1 16rem; } .ds-espera__texto svg { width:1.25rem; height:1.25rem; flex:none; margin-top:0.0625rem; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; color:var(--warning, #955E02); } .ds-espera__texto strong { display:block; font-weight:600; color:var(--text, #171B20); } .ds-espera__texto span { font-size:var(--t-chico, 0.75rem); color:var(--warning-text, #774A01); } .ds-espera__boton { box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; min-height:var(--control, 2.25rem); padding:0.375rem 0.875rem; font-family:inherit; font-size:var(--t-base, 0.875rem); font-weight:550; line-height:1.2; white-space:nowrap; color:var(--text-on-primary, #FFFFFF); background:var(--primary, #2B5B99); border:1px solid var(--primary, #2B5B99); border-radius:var(--radio, 6px); box-shadow:var(--sombra-boton, 0 1px 1px rgb(23 27 32 / 0.06)), inset 0 1px 0 rgb(255 255 255 / 0.12); cursor:pointer; transition:background-color 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out; } .ds-espera__boton:hover { background:var(--primary-hover, #153F74); border-color:var(--primary-hover, #153F74); } .ds-espera__boton:active { box-shadow:inset 0 1px 2px rgb(0 0 0 / 0.2); } .ds-espera__boton:focus-visible { outline:2px solid var(--focus-ring, #5688CA); outline-offset:2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "La tabla es la pantalla",
+    "overview": "Control de Obra es una herramienta de oficina y de obra para unas diez personas: compras, contabilidad y dirección recorren tablas largas en la PC; residente y almacenista capturan en el celular, a pleno sol. El sistema es denso y profesional en la línea de Linear y Stripe, con la paleta de Inmobiliaria CIMA. Cada registro es un renglón compacto con folio, estado y monto alineados; el detalle de un registro es una hoja con la tabla de renglones al centro y su panel de datos (propiedades y línea de vida) a la derecha.\n\nEl armazón separa dos materiales. El cromo gris claro es donde viven el menú lateral, la barra y el fondo; el trabajo ocurre en un panel blanco con borde de 1 px y sombra suave, metido 8 px dentro del cromo en el escritorio. En el celular no hay panel: toda la página es la hoja blanca, con barra arriba y navegación inferior al pulgar. El azul CIMA marca lo que se puede hacer y lo elegido; rojo, verde y ámbar solo dicen estado. La jerarquía viene del peso de Inter, no del tamaño: casi todo vive en tres tamaños (chico, base, título).\n\nEl tema es claro y oscuro automático: sigue `prefers-color-scheme`, salvo que la página fije `data-theme`. El oscuro no es un invertido: el cromo baja a casi negro azulado, la hoja a gris tinta, el azul sube a su tono 400 con texto azul profundo encima y las sombras se vuelven contorno.",
+    "keyCharacteristics": [
+      "Tablas densas con cabecera pegajosa, renglón ligado completo y cifras tabulares alineadas a la derecha.",
+      "Cromo gris (menú, barra) contra panel blanco (trabajo); en el celular, solo la hoja.",
+      "Azul CIMA solo para acción, selección, liga y foco; estado como punto y texto.",
+      "Inter servida desde `static/fonts`, peso variable 100–900, alternativas `cv05` y `cv08`.",
+      "Esquinas de 6 px en controles y 10 px en el panel; reglas de 1 px como estructura.",
+      "Claro y oscuro automático por el sistema.",
+      "Objetivos táctiles de 44 px en el celular y donde el puntero es el dedo; 36 px en el escritorio con ratón."
+    ],
+    "rules": [
+      {
+        "name": "La regla del azul que se toca",
+        "body": "El azul CIMA aparece solo donde hay algo que hacer o algo elegido: botón principal, liga, foco, selección, la liga actual. Nunca como decoración ni como fondo de sección.",
+        "section": "colors"
+      },
+      {
+        "name": "La regla del estado en punto",
+        "body": "Rojo, verde y ámbar solo dicen estado, y el estado se dice con un punto de 7 px y texto, sin caja, en tablas, listas y paneles por igual. La única excepción es el estado junto al título del registro, que lleva un contorno neutro en pastilla, nunca relleno de color. El único fondo de color es el velo ámbar de lo que espera.",
+        "section": "colors"
+      },
+      {
+        "name": "La regla del tenue legible",
+        "body": "El texto secundario es tinta tenue (neutro 600); el neutro 500 es borde de control, nunca texto.",
+        "section": "colors"
+      },
+      {
+        "name": "La regla del punto que se ve al sol",
+        "body": "Lo que marca sin ser texto (un punto de estado, una flecha, el borde que es todo lo que se ve de un control) mide al menos 3:1 contra su fondo. Por eso en claro el punto ámbar es el 500 y no el 400 (2.6:1 sobre la hoja), y el punto gris, el neutro 500. Los componentes leen `--warning-dot` y `--neutral-dot`, no la escala. El riel de un `meter` queda fuera de la regla: la medida se lee en la cifra que lo acompaña.",
+        "section": "colors"
+      },
+      {
+        "name": "La regla del peso",
+        "body": "Para subir de jerarquía se sube el peso, no el tamaño. Etiqueta 500, dato 550, folio y encabezado 600, título 650.",
+        "section": "typography"
+      },
+      {
+        "name": "La regla de la cifra tabular",
+        "body": "Montos, cantidades, fechas, folios y cuentas llevan `font-variant-numeric: tabular-nums` y, en tablas, van alineados a la derecha.",
+        "section": "typography"
+      },
+      {
+        "name": "La regla de la tabla primero",
+        "body": "Toda colección de registros es una tabla densa, no una pila de tarjetas. El renglón completo abre el registro.",
+        "section": "layout"
+      },
+      {
+        "name": "La regla de lo que flota",
+        "body": "Solo lleva sombra de flota lo que está encima de otra cosa (menú, emergente, barra de envío, botón fijo). Tablas, propiedades y secciones se separan con reglas, no con sombras.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** poner cada colección de registros en una tabla densa con folio, estado y monto alineados, y ligar el renglón completo.",
+      "**Do** usar el azul CIMA solo para acción, liga, selección y foco; un solo botón principal por pantalla.",
+      "**Do** decir el estado con punto y texto, sin caja; solo junto al título del registro lleva su contorno neutro.",
+      "**Do** leer siempre los tokens semánticos (`--primary`, `--surface`, `--text-muted`, `--border-control`) para que el oscuro automático funcione.",
+      "**Do** usar cifras tabulares y alineación a la derecha en montos, cantidades y fechas.",
+      "**Do** mantener 44 px de objetivo táctil y 16 px en los campos en el celular y donde el puntero es el dedo: la altura de un control sale de `--tactil` o `--control`, no de una cifra fija.",
+      "**Do** subir la jerarquía con peso (500, 550, 600, 650) antes que con tamaño.",
+      "**Do** elegir entre pocos valores con el control segmentado de pasos, el mismo en toda la app.",
+      "**Do** volver renglones rotulados de orilla a orilla las tablas de captura en el celular, sin desplazamiento de lado."
+    ],
+    "donts": [
+      "**Don't** apilar tarjetas para listas nuevas: la tabla es la pantalla.",
+      "**Don't** usar insignias rellenas de color para el estado, ni encerrarlo en pastilla fuera del título del registro.",
+      "**Don't** usar etiquetas en mayúsculas con tracking.",
+      "**Don't** usar el verde CIMA (#79B34F) para texto ni como fondo de texto blanco.",
+      "**Don't** usar el neutro 500 para texto.",
+      "**Don't** dar sombra de flota a contenedores que no flotan.",
+      "**Don't** traer fuentes o recursos de terceros: Inter se sirve desde `static/fonts` (la CSP es `self`)."
+    ]
+  }
+}

@@ -1,0 +1,104 @@
+%% Dirección: qué autoriza y qué consulta (matriz de serie del rol).
+%% Catálogo: docs/diagramas/catalogo.md, fila 4. Flujo completo: general/flujo-general.mmd.
+flowchart TB
+  subgraph entrada ["Lo que le llega"]
+    direction LR
+    bandeja["<b>Bandeja de pendientes</b><br/>En todas sus obras: pedidos, ajustes, conteos, contratos con contratistas, cambios y estimaciones de subcontrato por autorizar. Los de subcontratos llegan solo aquí, sin aviso"]
+    avisosRecibe["<b>Avisos</b><br/>Pedido por autorizar, ajuste o conteo por autorizar, obra sin programa"]
+    avisosRebase["<b>Avisos de rebase</b><br/>Requisición que rebasa el saldo por requisitar; bolsa de la obra rebasada"]
+    regla["<b>Regla de las autorizaciones</b><br/>Nadie autoriza lo que creó, salvo dirección: es el único rol que autoriza lo suyo. Del contrato con contratista, ni quien lo capturó ni quien lo envió. Toda autorización o rechazo queda en el historial de cambios"]
+  end
+
+  subgraph pedidos ["Pedidos sobre el umbral de la obra"]
+    direction LR
+    pedidoPorAutorizar["Pedido por autorizar: su total con IVA rebasa el umbral de la obra"]
+    revisaPedido["Revisa cada renglón con las cotizaciones de su insumo, el costo de Opus solo de referencia y si la cotización está vencida"]
+    autorizaPedido{"¿Autoriza el pedido?"}
+    pedidoEmitido["Pedido emitido con el folio de su empresa; aviso a quien lo capturó"]
+    pedidoRechazado["Lo rechaza con motivo: su total queda en cero y sus renglones vuelven a por pedir; aviso a quien lo capturó"]
+
+    pedidoPorAutorizar --> revisaPedido --> autorizaPedido
+    autorizaPedido -- "sí" --> pedidoEmitido
+    autorizaPedido -- "no" --> pedidoRechazado
+  end
+
+  subgraph ajustes ["Ajustes de inventario y conteos físicos"]
+    direction LR
+    ajusteSuelto["Ajuste por autorizar: en más o en menos, con su motivo (merma, robo, error de captura)"]
+    conteo["Conteo físico por autorizar: cada diferencia contra lo registrado es un ajuste"]
+    autorizaAjuste{"¿Autoriza?"}
+    alcanza{"Si es en menos, ¿alcanza la existencia?"}
+    noAlcanza["No se aplica; en un conteo no se aplica ninguno de sus ajustes"]
+    ajusteAplicado["Mueve las existencias: en más al costo promedio (o al de Opus si nunca entró), en menos al costo promedio; aviso a quien lo solicitó o envió el conteo"]
+    ajusteRechazado["Lo rechaza con motivo, el conteo completo: no mueve nada; aviso a quien lo solicitó o envió el conteo"]
+
+    ajusteSuelto --> autorizaAjuste
+    conteo -- "todo o nada" --> autorizaAjuste
+    autorizaAjuste -- "sí" --> alcanza
+    alcanza -- "no" --> noAlcanza
+    alcanza -- "sí" --> ajusteAplicado
+    autorizaAjuste -- "no" --> ajusteRechazado
+  end
+
+  subgraph subcontratos ["Subcontratos y destajos"]
+    direction LR
+    contratoPorAutorizar["Contrato con contratista por autorizar: alcance de partidas y lotes, precios, anticipo y retención"]
+    saldoAbierto{"¿La obra tiene abierto su saldo inicial de avance?"}
+    esperaAlSaldo["No se autoriza aún: el paso base de cada lote sale del saldo. En lugar de «Autorizar» dice que se autoriza cuando control de obra lo cierre; rechazarlo sí. Lo mismo un cambio que mete partidas; el que solo saca lotes o cambia precios, el IVA, la retención o los anticipos se autoriza"]
+    autorizaContrato{"¿Autoriza el contrato?"}
+    entran{"¿Cada partida y lote sigue capturable y fuera del alcance de otro contrato?"}
+    noEntra["No se autoriza"]
+    contratoAutorizado["Autorizado: el alcance queda vigente desde el paso de hoy (su paso base); queda en el historial. Su monto: lo ya estimado a su fecha de alta, más lo que sigue de su paso base a 100 %, más lo devengado por lo que salió"]
+    contratoRechazado["Lo rechaza con motivo: vuelve a borrador; aviso a quien lo capturó y a quien lo envió"]
+    cambioPorAutorizar["Cambio al contrato por autorizar: entra o sale alcance (también lo que una versión retiró del presupuesto, que sigue contando en el monto hasta sacarlo), cambia un precio, el IVA, la retención o el anticipo"]
+    conservaria["Lo que sale dice lo ya devengado que seguiría en el monto si se autoriza hoy: sacar algo ejecutado no baja lo ganado. Un cambio de IVA dice qué le pasa al anticipo al contratista: lo ya pagado conserva su IVA y lo que falta por pagar pasa de lo de hoy a lo del IVA nuevo, o ya está pagado y no cambia"]
+    autorizaCambio{"¿Autoriza el cambio?"}
+    sigueEntrandoCambio{"Al revisarlo otra vez, ¿todo lo que entra sigue capturable y libre de otro contrato?"}
+    cambioAplicado["Se aplica hoy: lo que entra toma su paso base, lo que sale queda quitado con su paso de ese día y su devengado sigue en el monto"]
+    cambioRechazado["Lo rechaza con motivo: el cambio queda rechazado y no se reabre; aviso a quien lo propuso"]
+    estimacionPorAutorizar["Estimación de subcontrato por autorizar: precio × incremento de paso, menos amortización, retención y deducciones"]
+    autorizaEstimacion{"¿Autoriza la estimación?"}
+    estimacionAutorizada["Autorizada: ya no cambia ni se cancela y pasa a pago; queda en el historial. No hay aviso al contratista: se le comparte la pantalla imprimible"]
+    estimacionRechazada["La rechaza con motivo: vuelve a borrador y se recalcula; mientras estuvo por autorizar no hubo siguiente; aviso a quien la envió, con liga al borrador"]
+
+    contratoPorAutorizar --> saldoAbierto
+    saldoAbierto -- "sí" --> esperaAlSaldo
+    saldoAbierto -- "no" --> autorizaContrato
+    autorizaContrato -- "sí" --> entran
+    entran -- "no" --> noEntra
+    entran -- "sí" --> contratoAutorizado
+    autorizaContrato -- "no" --> contratoRechazado
+    contratoAutorizado --> cambioPorAutorizar --> conservaria --> autorizaCambio
+    autorizaCambio -- "sí" --> sigueEntrandoCambio
+    sigueEntrandoCambio -- "no: nada se aplica" --> noEntra
+    sigueEntrandoCambio -- "sí" --> cambioAplicado
+    autorizaCambio -- "no" --> cambioRechazado
+    contratoAutorizado --> estimacionPorAutorizar --> autorizaEstimacion
+    autorizaEstimacion -- "sí" --> estimacionAutorizada
+    autorizaEstimacion -- "no" --> estimacionRechazada
+  end
+
+  subgraph consulta ["Lo que consulta, con costos y precio de venta"]
+    direction LR
+    veObra["Presupuestos, partidas de control y su avance, que lee aparte la vivienda y la urbanización"]
+    veCompras["Requisiciones, bolsa de la obra con sus montos, pedidos y pagos"]
+    veCuadre["Cuadre de cada pedido: lo pedido, lo recibido, lo facturado y lo pagado, con sus diferencias y «Revisar estatus» en el SAT; solo informa"]
+    veAlmacen["Existencias, salidas, traspasos, ajustes y conteos"]
+    veEjecucion["Programa semanal, cumplimiento, suministros y entregas; contratos con contratistas, sus estimaciones y pagos"]
+    veCliente["Estimaciones al cliente: control de obra las emite sin autorización de dirección"]
+    veNomina["Nómina semanal y previa contra el valor ganado de mano de obra"]
+    veReporte["Reporte de costo: costo real contra presupuesto ganado por obra, por partida de control y por semana, con la bolsa y con Excel"]
+    veReporteBolsa["Reporte de la bolsa: total por presupuesto e insumo, comprometido y disponible, recibido por semana y cada artículo, con Excel"]
+  end
+
+  entrada -- "pedido por autorizar" --> pedidos
+  entrada -- "ajuste o conteo por autorizar" --> ajustes
+  entrada -- "contrato, cambio o estimación por autorizar" --> subcontratos
+
+  classDef presupuesto fill:#e8f0fe,stroke:#1a56db,stroke-width:2px
+  classDef advertencia fill:#fff4e5,stroke:#d97706,stroke-width:2px
+  classDef bloqueo fill:#fdecea,stroke:#c62828,stroke-width:2px
+  classDef planeado stroke-dasharray:5 5
+
+  class avisosRebase advertencia
+  class noAlcanza,noEntra,esperaAlSaldo bloqueo

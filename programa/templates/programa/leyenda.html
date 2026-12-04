@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+
+{% block titulo %}Leyenda de entregas · {{ contrato }} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'programa:entregas_de_la_obra' obra.pk %}">Programa de entregas</a></li>
+        <li><a href="{% url 'programa:entregas' contrato.pk %}">Entregas del {{ contrato }}</a></li>
+        <li><span aria-current="page">Leyenda de entregas</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Leyenda de entregas</h1>
+    <p class="titulo__meta"><span>{{ obra.nombre }}</span><span>{{ contrato }}</span><span>{{ total }} lote{{ total|pluralize }} en {{ grupos|length }} grupo{{ grupos|length|pluralize }} por fecha comprometida</span></p>
+  </div>
+  <p class="tenue leyenda__ayuda">Para colorear el plano de conjunto fuera de la app: un color por grupo. Se imprime desde el navegador, sin menús.</p>
+
+  {% if grupos %}
+    {% if manzanas or etapas %}<div class="sin-imprimir">{% include "_filtro_de_lotes.html" with solo_agrupar=True %}</div>{% endif %}
+    <div class="programa__leyenda">
+      {% for grupo, por_clasificacion in grupos %}
+        <section class="leyenda__grupo" data-fecha="{% if grupo.clave %}{{ grupo.clave|date:'Y-m-d' }}{% else %}sin{% endif %}">
+          <h2>{{ grupo.etiqueta }} <span class="tenue">· {{ grupo.cuenta }} lote{{ grupo.cuenta|pluralize }}</span></h2>
+          {% if por_clasificacion %}
+            {% for clasificacion in por_clasificacion %}
+              <div class="leyenda__clasificacion" data-grupo="{{ clasificacion.etiqueta }}">
+                {% include "_banda_de_lista.html" with grupo=clasificacion %}
+                {% include "programa/_lotes_de_la_leyenda.html" with filas=clasificacion.filas %}
+              </div>
+            {% endfor %}
+          {% else %}
+            {% include "programa/_lotes_de_la_leyenda.html" with filas=grupo.filas %}
+          {% endif %}
+        </section>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="vacio">El contrato aún no tiene lotes.</p>
+  {% endif %}
+{% endblock %}

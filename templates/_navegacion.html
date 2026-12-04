@@ -1,0 +1,79 @@
+{% comment %}Menú completo: el riel en el escritorio y la hoja del menú en el celular (`lugar`). Lo arma
+config/navegacion.py: arriba Pendientes y Avisos; luego la obra actual con sus módulos, cada uno
+plegado salvo el de la pantalla actual; al pie, la cuenta. Un módulo de una sola liga es liga. Una
+liga con submenú (`ir.sub`, #542) es otro plegable dentro de su módulo: el único tercer nivel.{% endcomment %}
+<div class="nav">
+  {% for grupo in nav_grupos %}
+    {% if grupo.encabeza_la_obra %}
+      <a class="nav__obra" data-obra-del-menu href="{% url 'obras:obra' nav_obra.pk %}"{% if nav_en_obra %} aria-current="page"{% endif %}>
+        <span class="nav__obra-icono">{% include "_icono.html" with nombre="obra" %}</span>
+        <span class="nav__obra-nombre">{{ nav_obra.nombre }}</span>
+      </a>
+    {% endif %}
+    {% if not grupo.titulo %}
+      {% for ir in grupo.ligas %}
+        <a class="nav__ir nav__ir--raiz" href="{{ ir.url }}"{% if ir.cuenta %} aria-label="{{ ir.texto }}: {{ ir.cuenta }} {{ ir.cuenta_de }}"{% endif %}{% if ir.actual %} aria-current="page"{% endif %}>
+          {% if ir.icono %}{% include "_icono.html" with nombre=ir.icono %}{% endif %}
+          <span class="nav__texto">{{ ir.texto }}</span>
+          {% if ir.cuenta %}<span class="cuenta">{{ ir.cuenta }}</span>{% endif %}
+        </a>
+      {% endfor %}
+    {% elif grupo.ligas|length == 1 and not grupo.ligas.0.sub %}
+      {% with ir=grupo.ligas.0 %}
+        <a class="nav__ir nav__ir--raiz" data-modulo="{{ grupo.titulo }}" href="{{ ir.url }}"{% if ir.cuenta %} aria-label="{{ grupo.titulo }}: {{ ir.cuenta }} {{ ir.cuenta_de }}"{% endif %}{% if ir.actual %} aria-current="page"{% endif %}>
+          {% include "_icono.html" with nombre=grupo.icono %}
+          <span class="nav__texto">{{ grupo.titulo }}</span>
+          {% if ir.cuenta %}<span class="cuenta">{{ ir.cuenta }}</span>{% endif %}
+        </a>
+      {% endwith %}
+    {% else %}
+      <details class="nav__grupo" data-modulo="{{ grupo.titulo }}" name="modulos-{{ lugar }}"{% if grupo.actual %} open{% endif %}>
+        <summary class="nav__ir nav__ir--raiz nav__modulo">
+          {% include "_icono.html" with nombre=grupo.icono %}
+          <span class="nav__texto">{{ grupo.titulo }}</span>
+          <span class="nav__flecha">{% include "_icono.html" with nombre="chevron" %}</span>
+        </summary>
+        <div class="nav__ligas">
+          {% for ir in grupo.ligas %}
+            {% if ir.sub %}
+              {# El submenú: sin `name`, para que abrirlo no cierre el módulo que lo lleva. #}
+              <details class="nav__grupo" data-submenu{% if ir.abierta %} open{% endif %}>
+                <summary class="nav__ir">
+                  <span class="nav__texto" data-titulo-del-submenu>{{ ir.texto }}</span>
+                  <span class="nav__flecha">{% include "_icono.html" with nombre="chevron" %}</span>
+                </summary>
+                <div class="nav__ligas nav__ligas--sub">
+                  {# El nombre lo capturó alguien en Opus: si no cabe, el `title` lo dice entero. #}
+                  {% for destino in ir.sub %}
+                    <a class="nav__ir" href="{{ destino.url }}" title="{{ destino.texto }}"{% if destino.actual %} aria-current="page"{% endif %}>
+                      <span class="nav__texto">{{ destino.texto }}</span>
+                    </a>
+                  {% endfor %}
+                </div>
+              </details>
+            {% else %}
+              <a class="nav__ir" href="{{ ir.url }}"{% if ir.cuenta %} aria-label="{{ ir.texto }}: {{ ir.cuenta }} {{ ir.cuenta_de }}"{% endif %}{% if ir.actual %} aria-current="page"{% endif %}>
+                <span class="nav__texto">{{ ir.texto }}</span>
+                {% if ir.cuenta %}<span class="cuenta">{{ ir.cuenta }}</span>{% endif %}
+              </a>
+            {% endif %}
+          {% endfor %}
+        </div>
+      </details>
+    {% endif %}
+  {% endfor %}
+  <details class="nav__cuenta">
+    <summary class="nav__ir nav__ir--raiz">
+      <span class="nav__inicial" aria-hidden="true">{{ user.get_username|slice:":1"|upper }}</span>
+      <span class="nav__texto">{{ user.get_username }}</span>
+      <span class="nav__flecha">{% include "_icono.html" with nombre="chevron" %}</span>
+    </summary>
+    <div class="nav__ligas">
+      <a class="nav__ir" href="{% url 'cuentas:cambiar_contrasena' %}"><span class="nav__texto">Cambiar contraseña</span></a>
+      <form class="nav__salir" method="post" action="{% url 'cuentas:salir' %}">
+        {% csrf_token %}
+        <button type="submit" class="nav__ir">Salir</button>
+      </form>
+    </div>
+  </details>
+</div>

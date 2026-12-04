@@ -1,0 +1,166 @@
+"""Vistas de cuentas: entrada y salida, y las pantallas de usuarios, roles, contratistas e
+historial del administrador."""
+
+from django.contrib import messages
+from django.contrib.auth import update_session_auth_hash
+from django.contrib.auth import views as auth_views
+from django.core.exceptions import ValidationError
+from django.core.paginator import Paginator
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse_lazy
+
+from cuentas import historial as historial_de_cambios
+from cuentas import roles, usuarios
+from cuentas.acciones import Accion
+from cuentas.forms import (
+    FormularioDeAlta,
+    FormularioDeContratista,
+    FormularioDeEntrada,
+    FormularioDeRestablecimiento,
+    FormularioDeRol,
+    FormularioDeUsuario,
+)
+from cuentas.models import Cambio, Contratista, Rol, Usuario
+from cuentas.permisos import exigir
+
+entrar = auth_views.LoginView.as_view(
+    template_name="cuentas/entrar.html",
+    authentication_form=FormularioDeEntrada,
+    redirect_authenticated_user=True,
+)
+
+salir = auth_views.LogoutView.as_view()
+
+
+class _CambiarContrasena(auth_views.PasswordChangeView):
+    template_name = "cuentas/cambiar_contrasena.html"
+    success_url = reverse_lazy("inicio")
+
+    def form_valid(self, form):
+        respuesta = super().form_valid(form)
+        usuario = form.user
+        usuario.debe_cambiar_contrasena = False
+        usuario.save(update_fields=["debe_cambiar_contrasena"])
+        update_session_auth_hash(self.request, usuario)
+        messages.success(self.request, "Contraseña cambiada.")
+        return respuesta
+
+
+cambiar_contrasena = _CambiarContrasena.as_view()
+
+
+def lista_de_usuarios(request):
+    exigir(request.user, Accion.ADMINISTRAR_USUARIOS)
+    lista = list(Usuario.objects.all())
+    for u in lista:
+        u.editable = usuarios.puede_cambiar(request.user, u)
+    return render(request, "cuentas/usuarios.html", {"usuarios": lista})
+
+
+def usuario_nuevo(request):
+    exigir(request.user, Accion.ADMINISTRAR_USUARIOS)
+    form = FormularioDeAlta(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        datos = dict(form.cleaned_data)
+        try:
+            nuevo = usuarios.dar_de_alta(request.user, **datos)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, f"Usuario {nuevo.username} dado de alta.")
+            return redirect("cuentas:usuarios")
+    return render(request, "cuentas/usuario_nuevo.html", {"form": form})
+
+
+def usuario(request, pk):
+    exigir(request.user, Accion.ADMINISTRAR_USUARIOS)
+    elegido = get_object_or_404(Usuario, pk=pk)
+    if not usuarios.puede_cambiar(request.user, elegido):
+        return _no_se_puede_cambiar(request)
+    form = FormularioDeUsuario(request.POST or None, instance=Usuario.objects.get(pk=pk))
+    if request.method == "POST" and form.is_valid():
+        try:
+            usuarios.cambiar(request.user, elegido, **form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, f"Usuario {elegido.username} guardado.")
+            return redirect("cuentas:usuarios")
+    return render(request, "cuentas/usuario.html", {"form": form, "elegido": elegido})
+
+
+def restablecer(request, pk):
+    exigir(request.user, Accion.ADMINISTRAR_USUARIOS)
+    elegido = get_object_or_404(Usuario, pk=pk)
+    if not usuarios.puede_cambiar(request.user, elegido):
+        return _no_se_puede_cambiar(request)
+    form = FormularioDeRestablecimiento(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        usuarios.restablecer_contrasena(request.user, elegido, form.cleaned_data["contrasena"])
+        messages.success(request, f"Contraseña de {elegido.username} restablecida.")
+        return redirect("cuentas:usuarios")
+    return render(request, "cuentas/restablecer.html", {"form": form, "elegido": elegido})
+
+
+def _no_se_puede_cambiar(request):
+    messages.error(request, usuarios.SOLO_SUPERUSUARIOS)
+    return redirect("cuentas:usuarios")
+
+
+def lista_de_roles(request):
+    exigir(request.user, Accion.ADMINISTRAR_USUARIOS)
+    return render(request, "cuentas/roles.html", {"roles": roles.con_sus_modulos()})
+
+
+def rol_nuevo(request):
+    exigir(request.user, Accion.ADMINISTRAR_USUARIOS)
+    form = FormularioDeRol(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        rol = roles.crear_rol(request.user, **form.cleaned_data)
+        messages.success(request, f"Rol {rol} creado.")
+        return redirect("cuentas:roles")
+    return render(request, "cuentas/rol.html", {"form": form, "rol": None})
+
+
+def rol(request, pk):
+    exigir(request.user, Accion.ADMINISTRAR_USUARIOS)
+    elegido = get_object_or_404(Rol, pk=pk)
+    form = FormularioDeRol(request.POST or None, rol=elegido)
+    if request.method == "POST" and form.is_valid():
+        roles.cambiar_rol(request.user, elegido, **form.cleaned_data)
+        messages.success(request, f"Rol {form.cleaned_data['nombre']} guardado.")
+        return redirect("cuentas:roles")
+    return render(request, "cuentas/rol.html", {"form": form, "rol": elegido})
+
+
+def historial(request):
+    exigir(request.user, Accion.ADMINISTRAR_USUARIOS)
+    cambios = Cambio.objects.select_related("quien", "usuario")
+    pagina = Paginator(cambios, 100).get_page(request.GET.get("pagina"))
+    for cambio in pagina:
+        if historial_de_cambios.es_de_un_rol(cambio):
+            cambio.titulo = historial_de_cambios.titulo_del_cambio(cambio)
+            cambio.listas_por_grupo = historial_de_cambios.permisos_del_cambio(cambio)
+    return render(request, "cuentas/historial.html", {"pagina": pagina})
+
+
+def contratistas(request):
+    exigir(request.user, Accion.ADMINISTRAR_USUARIOS)
+    form = FormularioDeContratista(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        contratista = form.save()
+        messages.success(request, f"Contratista {contratista} dado de alta.")
+        return redirect("cuentas:contratistas")
+    lista = Contratista.objects.all()
+    return render(request, "cuentas/contratistas.html", {"form": form, "contratistas": lista})
+
+
+def contratista(request, pk):
+    exigir(request.user, Accion.ADMINISTRAR_USUARIOS)
+    elegido = get_object_or_404(Contratista, pk=pk)
+    form = FormularioDeContratista(request.POST or None, instance=elegido)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, f"Contratista {elegido} guardado.")
+        return redirect("cuentas:contratistas")
+    return render(request, "cuentas/contratista.html", {"form": form, "contratista": elegido})

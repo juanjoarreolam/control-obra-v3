@@ -1,0 +1,265 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block titulo %}{{ contrato }} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'cobro:contratos' obra.pk %}">Contratos</a></li>
+        <li><span aria-current="page">{{ contrato.numero }}</span></li>
+      </ol>
+    </nav>
+    <div class="cabecera__acciones">
+      {% if prepara %}
+        <a class="boton boton--secundario" href="{% url 'cobro:editar' contrato.pk %}">Editar datos</a>
+        <a class="boton boton--secundario" href="{% url 'cobro:convenio' contrato.pk %}">Agregar convenio</a>
+      {% endif %}
+      <a class="boton" href="{% url 'cobro:estimaciones' contrato.pk %}">Ver las estimaciones y la carátula</a>
+    </div>
+  </header>
+
+  <div class="titulo">
+    <h1>{{ contrato }}</h1>
+    <p class="titulo__meta">
+      <span>{{ contrato.empresa }}</span>
+      <span>{{ contrato.inicio|date:"j M Y" }} al {{ contrato.fin|date:"j M Y" }}</span>
+      <span class="titulo__total">${{ resumen.monto_vigente|floatformat:"2g" }} monto vigente</span>
+    </p>
+  </div>
+
+  {% if resumen.aviso_de_viviendas %}
+    <p class="mensaje mensaje--warning">{{ resumen.aviso_de_viviendas }}</p>
+  {% endif %}
+
+  <div class="hoja">
+    <div class="hoja__principal">
+      <section class="seccion" aria-labelledby="catalogo">
+        <div class="seccion__cab">
+          <h2 id="catalogo">Catálogo del contrato</h2>
+          <div class="acciones">
+            <a class="boton boton--secundario" href="{% url 'cobro:catalogo' contrato.pk %}">Ver el catálogo</a>
+            <a class="boton boton--secundario" href="{% url 'cobro:unidades' contrato.pk %}">Unidades terminadas hoy</a>
+          </div>
+        </div>
+        <p class="cobro-linea">{% with cuantos=contrato.conceptos.count %}{{ cuantos }} concepto{{ cuantos|pluralize }}{% endwith %} <span class="tenue">· catálogo original {% if contrato.catalogo_abierto %}abierto{% else %}cerrado{% endif %}</span></p>
+      </section>
+
+      <section class="seccion" aria-labelledby="convenios">
+        <div class="seccion__cab">
+          <h2 id="convenios">Convenios modificatorios{% if resumen.convenios %} <span class="seccion__cuenta">{{ resumen.convenios|length }}</span>{% endif %}</h2>
+        </div>
+        {% if resumen.convenios %}
+          <div class="tabla tabla--apilada">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Convenio</th>
+                  <th scope="col">Qué cambia</th>
+                  <th scope="col">Periodo</th>
+                  <th scope="col" class="numero">Monto</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for c in resumen.convenios %}
+                  <tr>
+                    <td data-etiqueta="Convenio"><span class="folio">{{ c.numero }}</span><br><span class="tenue">{{ c.fecha|date:"j M Y" }}</span></td>
+                    <td data-etiqueta="Qué cambia">{{ c.tipos_legibles|capfirst }}<br><span class="tenue">{{ c.descripcion }}</span></td>
+                    <td data-etiqueta="Periodo" class="celda--fecha">{{ c.inicio|date:"j M Y" }} al {{ c.fin|date:"j M Y" }}</td>
+                    <td data-etiqueta="Monto" class="numero">${{ c.monto|floatformat:"2g" }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="vacio">Sin convenios: el monto vigente es el original.</p>
+        {% endif %}
+      </section>
+
+      <section class="seccion" aria-labelledby="anticipos">
+        <div class="seccion__cab">
+          <h2 id="anticipos">Anticipos{% if resumen.anticipos %} <span class="seccion__cuenta">{{ resumen.anticipos|length }}</span>{% endif %}</h2>
+        </div>
+        {% if resumen.anticipos %}
+          <div class="tabla tabla--apilada cobro-con-accion">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Anticipo</th>
+                  <th scope="col">Fecha</th>
+                  <th scope="col" class="numero">Monto</th>
+                  {% if prepara %}<th scope="col"><span class="solo-lector">Quitar</span></th>{% endif %}
+                </tr>
+              </thead>
+              <tbody>
+                {% for a in resumen.anticipos %}
+                  <tr>
+                    <td data-etiqueta="Anticipo"><span class="folio">{{ a.numero }}</span></td>
+                    <td data-etiqueta="Fecha" class="celda--fecha">{{ a.fecha|date:"j M Y" }}</td>
+                    <td data-etiqueta="Monto" class="numero">${{ a.monto|floatformat:"2g" }}</td>
+                    {% if prepara %}
+                      <td class="numero celda--accion">
+                        <form method="post" action="{% url 'cobro:quitar_anticipo' a.pk %}">
+                          {% csrf_token %}
+                          <button type="submit" class="boton boton--secundario">Quitar</button>
+                        </form>
+                      </td>
+                    {% endif %}
+                  </tr>
+                {% endfor %}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th scope="row" colspan="2">Suma de anticipos</th>
+                  <td class="numero" data-etiqueta="Suma de anticipos"><strong>${{ resumen.total_de_anticipos|floatformat:"2g" }}</strong></td>
+                  {% if prepara %}<td></td>{% endif %}
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        {% else %}
+          <p class="vacio">Sin anticipos.</p>
+        {% endif %}
+        {% if form_de_anticipo %}
+          <details class="accion">
+            <summary class="boton boton--secundario">Agregar anticipo</summary>
+            <form method="post" action="{% url 'cobro:anticipos' contrato.pk %}" class="formulario cobro-columnas">
+              {% csrf_token %}
+              {{ form_de_anticipo }}
+              <button type="submit" class="boton">Agregar</button>
+            </form>
+          </details>
+        {% endif %}
+      </section>
+
+      <section class="seccion" aria-labelledby="lotes" data-lotes-del-contrato>
+        <div class="seccion__cab">
+          <h2 id="lotes">Lotes{% if lotes %} <span class="seccion__cuenta">{{ lotes|length }}</span>{% endif %}</h2>
+          {% if prepara %}<a class="boton boton--secundario" href="{% url 'cobro:lotes' contrato.pk %}">Agregar lotes</a>{% endif %}
+        </div>
+        {% if lotes %}
+          <p class="tenue" data-presupuestos>De {% for p in presupuestos %}{% if not forloop.first %}{% if forloop.last %} y {% else %}, {% endif %}{% endif %}{{ p.nombre }}{% endfor %}.</p>
+          {% include "_filtro_de_lotes.html" with solo_agrupar=True %}
+        {% endif %}
+        {% if filas %}
+          <div class="tabla tabla--lista cobro-con-accion">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Lote</th>
+                  <th scope="col">Manzana y etapa</th>
+                  {% if prepara %}<th scope="col"><span class="solo-lector">Quitar</span></th>{% endif %}
+                </tr>
+              </thead>
+              {% if grupos %}
+                {% for grupo in grupos %}
+                  <tbody data-grupo="{{ grupo.etiqueta }}">
+                    {% include "_banda_de_grupo.html" with columnas=prepara|yesno:"3,2" %}
+                    {% for fila in grupo.filas %}{% include "cobro/_lote_del_contrato.html" %}{% endfor %}
+                  </tbody>
+                {% endfor %}
+              {% else %}
+                <tbody>
+                  {% for fila in filas %}{% include "cobro/_lote_del_contrato.html" %}{% endfor %}
+                </tbody>
+              {% endif %}
+            </table>
+          </div>
+        {% elif lotes %}
+          <p class="vacio">Ningún lote del contrato con esa manzana y esa etapa.</p>
+        {% else %}
+          <p class="vacio">El contrato aún no cubre ningún lote.</p>
+        {% endif %}
+      </section>
+
+      <section class="seccion" aria-labelledby="planos">
+        <div class="seccion__cab">
+          <h2 id="planos">Planos de conjunto{% if planos %} <span class="seccion__cuenta">{{ planos|length }}</span>{% endif %}</h2>
+        </div>
+        {% if planos %}
+          <div class="tabla tabla--lista cobro-con-accion">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Plano</th>
+                  <th scope="col">Archivo</th>
+                  {% if prepara %}<th scope="col"><span class="solo-lector">Reemplazar</span></th>{% endif %}
+                </tr>
+              </thead>
+              <tbody>
+                {% for plano, ver in planos %}
+                  <tr>
+                    <td class="celda--titulo"><strong>{{ plano.nombre }}</strong></td>
+                    <td class="celda--folio"><span class="tenue">{% if plano.es_pdf %}PDF{% else %}PNG{% endif %} · subido el {{ plano.subido_en|date:"j M Y" }}</span>{% if ver %} · <a href="{{ ver }}">Ver el plano</a>{% else %}<br><span class="tenue">No se puede mostrar ahora: el almacenamiento no responde.</span>{% endif %}</td>
+                    {% if prepara %}
+                      <td class="numero celda--accion">
+                        <form method="post" action="{% url 'cobro:reemplazar_plano' plano.pk %}" class="cobro-reemplazar" data-subida="{% url 'cobro:subida_de_plano' contrato.pk %}">
+                          {% csrf_token %}
+                          <input type="hidden" name="plano">
+                          <label class="boton boton--secundario">Reemplazar<input type="file" class="solo-lector" accept="application/pdf,image/png" data-adjunto="plano" data-enviar></label>
+                          <p class="tenue" data-estado aria-live="polite"></p>
+                        </form>
+                      </td>
+                    {% endif %}
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="vacio">Sin planos de conjunto.</p>
+        {% endif %}
+        {% if prepara %}
+          <details class="accion">
+            <summary class="boton boton--secundario">Subir plano</summary>
+            <form method="post" action="{% url 'cobro:planos' contrato.pk %}" class="formulario cobro-columnas" data-subida="{% url 'cobro:subida_de_plano' contrato.pk %}">
+              {% csrf_token %}
+              <div>
+                <label for="nombre-del-plano">Nombre del plano</label>
+                <input type="text" id="nombre-del-plano" name="nombre" maxlength="120" required>
+              </div>
+              <div>
+                <label for="archivo-del-plano">Archivo (PDF o PNG, hasta 30 MB)</label>
+                <input type="file" id="archivo-del-plano" accept="application/pdf,image/png" data-adjunto="plano" required>
+                <input type="hidden" name="plano">
+                <p class="tenue" data-estado aria-live="polite"></p>
+              </div>
+              <noscript><p class="errores">Para subir planos hace falta tener JavaScript activado.</p></noscript>
+              <button type="submit" class="boton">Subir</button>
+            </form>
+          </details>
+          <script src="{% static 'js/subir-foto.js' %}" defer></script>
+          <script src="{% static 'js/adjunto.js' %}" defer></script>
+        {% endif %}
+      </section>
+    </div>
+
+    <aside class="hoja__lado" aria-label="Datos del contrato">
+      <dl class="propiedades cobro-propiedades">
+        <dt>Monto original</dt><dd>${{ contrato.monto_original|floatformat:"2g" }}</dd>
+        <dt>Monto vigente</dt><dd><strong>${{ resumen.monto_vigente|floatformat:"2g" }}</strong>{% if resumen.convenios %} <span class="tenue">con {{ resumen.convenios|length }} convenio{{ resumen.convenios|length|pluralize }}</span>{% endif %}</dd>
+        <dt>Retención</dt><dd>{{ contrato.retencion|floatformat:"-2" }} %</dd>
+        <dt>Viviendas contractuales</dt><dd>{{ contrato.viviendas }}</dd>
+        <dt>Apoyo complementario</dt><dd>{% if resumen.apoyo_complementario is not None %}${{ resumen.apoyo_complementario|floatformat:"2g" }} <span class="tenue">· {{ contrato.fecha_del_apoyo|date:"j M Y" }}</span>{% else %}<span class="tenue">Sin apoyo complementario</span>{% endif %}</dd>
+      </dl>
+
+      <section class="lado__bloque" aria-labelledby="firmantes">
+        <h2 id="firmantes">Firmantes</h2>
+        <dl class="propiedades propiedades--texto">
+          {% for papel, firmante in firmantes %}
+            <dt>{{ papel.label }}</dt>
+            {% if firmante %}
+              <dd><span class="cobro-nombre">{{ firmante.nombre }}</span><span class="tenue">{{ firmante.cargo }}</span></dd>
+            {% else %}
+              <dd class="aviso-exceso">Falta: lo da de alta el administrador</dd>
+            {% endif %}
+          {% endfor %}
+        </dl>
+        {% if administra_firmantes %}<p class="tenue"><a href="{% url 'cobro:firmantes' contrato.pk %}">Cambiar los firmantes</a></p>{% endif %}
+      </section>
+    </aside>
+  </div>
+{% endblock %}

@@ -1,0 +1,10 @@
+{% load cantidades %}{% comment %}Lo que dice un renglón de requisición debajo de su nombre: lo propuesto, que el programa cambió lo que pide su cargo y por cuánto rebasa el saldo, con su motivo. Sin enviar, lo que rebasa hoy (`renglon.rebase_de_hoy`, de `requisiciones.lo_que_rebasa`) con el motivo que le vale o, si no tiene, que al enviar se pide; sin rebasar hoy, nada, aunque guarde motivo. Enviado, lo que registró al enviarse y, como hoy, la de antes de que el envío registrara el exceso, que guarda el motivo sin exceso: «Rebasa el saldo. Motivo: …». El exceso, con `rebasa_por`: «0.00004», nunca «0». Lo usan los renglones del lote elegido de la requisición (por insumo) y los de «Editar cantidades».{% endcomment %}
+{% if renglon.es_propuesto %}<span class="solicitud__linea tenue" data-propuesto>Propuesto: {{ renglon.propuesta_en_su_unidad|cifra }} {{ renglon.unidad }}</span>{% endif %}
+{% if renglon.lo_cambio_el_programa %}<span class="solicitud__linea aviso-exceso">El programa cambió lo que pide este cargo.</span>{% endif %}
+{% if renglon.exceso %}
+  <span class="solicitud__linea aviso-exceso">Rebasa el saldo por {{ renglon.exceso|rebasa_por }} {{ renglon.insumo.unidad }}. Motivo: {{ renglon.motivo_de_exceso }}</span>
+{% elif renglon.rebase_de_hoy.exceso %}
+  {% with rebase=renglon.rebase_de_hoy %}<span class="solicitud__linea aviso-exceso">Rebasa el saldo por {{ rebase.exceso|rebasa_por }} {{ renglon.insumo.unidad }}{% if rebase.pide_motivo %}: al enviar te pide el motivo{% else %}. Motivo: {{ rebase.motivo }}{% endif %}</span>{% endwith %}
+{% elif renglon.motivo_de_exceso and not renglon.requisicion.sin_enviar %}
+  <span class="solicitud__linea aviso-exceso">Rebasa el saldo. Motivo: {{ renglon.motivo_de_exceso }}</span>
+{% endif %}

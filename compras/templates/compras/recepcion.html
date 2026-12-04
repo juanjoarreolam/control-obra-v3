@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+{% load de_la_pantalla %}
+{% load cantidades %}
+
+{% block titulo %}Recepción de {{ pedido.folio }} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'compras:recepciones' obra.pk %}">Recepciones</a></li>
+        <li><span aria-current="page">{{ pedido.folio }}</span></li>
+      </ol>
+    </nav>
+    {% if devuelve %}
+      <div class="cabecera__acciones" data-acciones-de-la-recepcion>
+        <a class="boton boton--secundario" href="{% url 'compras:devolver' recepcion.pk %}">Devolver al proveedor</a>
+      </div>
+    {% endif %}
+  </header>
+
+  <div class="titulo">
+    <h1>{{ pedido.proveedor }}</h1>
+    <p class="titulo__meta">
+      <span>Recepción</span>
+      <a href="{% url 'compras:pedido' pedido.pk %}">Pedido {{ pedido.folio }}</a>
+      <span>{{ recepcion.recibida_en|date:"j M Y, H:i" }}</span>
+    </p>
+  </div>
+
+  <div class="hoja">
+    <div class="hoja__principal">
+      <section class="seccion" aria-labelledby="insumos">
+        <div class="seccion__cab">
+          <h2 id="insumos">Insumos <span class="seccion__cuenta">{{ insumos|length }}</span></h2>
+        </div>
+        <div class="tabla tabla--renglones">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Descripción</th>
+                <th scope="col" class="numero">Recibido</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for insumo in insumos %}
+                <tr data-insumo-recibido="{{ insumo.clave }}">
+                  <td class="renglon__descripcion">
+                    <strong data-insumo>{{ insumo.descripcion }}</strong>
+                    <span class="tenue" data-entro-al-almacen>{% if insumo.cantidad_en_opus is None %}Bolsa de la obra: no entra al almacén{% elif insumo.renglon.unidad_de_compra_id %}Entró al almacén: {{ insumo.cantidad_en_opus|cifra }} {{ insumo.renglon.insumo.unidad }}{% else %}Entró al almacén{% endif %}</span>
+                    {% if insumo.devuelto %}<span class="aviso-exceso" data-devuelto>Devuelto: {{ insumo.devuelto|cifra }} {{ insumo.unidad }}</span>{% endif %}
+                    <ul class="recepcion__detalle tenue" data-detalle>
+                      {% for r in insumo.recibidos %}
+                        {% with origen=r.renglon.renglon_de_requisicion %}
+                          <li data-renglon-recibido>
+                            <span data-donde>{% if origen %}{{ origen.requisicion.folio }} · {{ origen.cargado_a }}{% else %}Bolsa de la obra · {{ r.renglon.articulo.folio }}{% endif %}</span>:
+                            <span data-cantidad>{{ r.cantidad|cifra }} {{ r.renglon.unidad }}</span>
+                            {% if r.directo_al_frente %}<span data-directo>Directo al frente: {{ origen.cargado_a }}</span>{% endif %}
+                            {% if r.devuelto %}<span class="aviso-exceso" data-devuelto-del-renglon>Devuelto: {{ r.devuelto|cifra }} {{ r.renglon.unidad }}</span>{% endif %}
+                          </li>
+                        {% endwith %}
+                      {% endfor %}
+                    </ul>
+                  </td>
+                  <td class="numero renglon__importe" data-cantidad-recibida>{{ insumo.cantidad|cifra }} {{ insumo.unidad }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {% if devoluciones %}
+        <section class="seccion" aria-labelledby="devoluciones" data-devoluciones-de-la-recepcion>
+          <div class="seccion__cab">
+            <h2 id="devoluciones">Devoluciones al proveedor <span class="seccion__cuenta">{{ devoluciones|length }}</span></h2>
+          </div>
+          <div class="tabla tabla--apilada">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Lo devuelto</th>
+                  <th scope="col">Motivo</th>
+                  <th scope="col">Devolvió</th>
+                  <th scope="col">Fecha</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for devolucion in devoluciones %}
+                  <tr>
+                    <td><strong>{% for d in devolucion.renglones.all %}{{ d }}{% if not forloop.last %}, {% endif %}{% endfor %}</strong></td>
+                    <td data-etiqueta="Motivo">{{ devolucion.motivo }}</td>
+                    <td data-etiqueta="Devolvió">{{ devolucion.devuelta_por }}</td>
+                    <td class="celda--fecha" data-etiqueta="Fecha"><time datetime="{{ devolucion.devuelta_en|date:'c' }}">{{ devolucion.devuelta_en|date:"j M, H:i" }}</time></td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      {% endif %}
+    </div>
+
+    <aside class="hoja__lado" aria-label="Datos de la recepción">
+      {% if recepcion.remision %}
+        <dl class="propiedades">
+          <dt>Remisión</dt><dd>{{ recepcion.remision }}</dd>
+        </dl>
+      {% endif %}
+      {% if recepcion.nota %}
+        <dl class="propiedades propiedades--texto">
+          <dt>Llegó distinto</dt><dd>{{ recepcion.nota|linebreaksbr }}</dd>
+        </dl>
+      {% endif %}
+      <section class="lado__bloque" aria-labelledby="vida">
+        <h2 id="vida">Seguimiento</h2>
+        <dl class="vida">
+          <div class="vida__paso{% if recepcion.recibida_en|es_reciente %} vida__paso--recien{% endif %}">
+            <dt class="vida__que">Recibió</dt>
+            <dd class="vida__quien">{{ recepcion.recibida_por }}</dd>
+            <dd class="vida__cuando">{{ recepcion.recibida_en|date:"j M Y, H:i" }}</dd>
+          </div>
+          {% for devolucion in devoluciones %}
+            <div class="vida__paso">
+              <dt class="vida__que">Devolvió</dt>
+              <dd class="vida__quien">{{ devolucion.devuelta_por }}</dd>
+              <dd class="vida__cuando">{{ devolucion.devuelta_en|date:"j M Y, H:i" }}</dd>
+            </div>
+          {% endfor %}
+        </dl>
+      </section>
+      <section class="lado__bloque" aria-labelledby="foto">
+        <h2 id="foto">Foto de la remisión</h2>
+        {% if foto %}
+          <a class="recepcion__foto" href="{{ foto }}" target="_blank" rel="noopener"><img class="foto-de-remision__vista" src="{{ foto }}" alt="Foto de la remisión de {{ pedido.folio }}"></a>
+        {% else %}
+          <p class="vacio">{{ sin_foto }}</p>
+        {% endif %}
+      </section>
+    </aside>
+  </div>
+{% endblock %}

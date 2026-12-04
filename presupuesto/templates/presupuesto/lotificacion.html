@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+
+{% block titulo %}Nivel de lotificación · {{ presupuesto.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' presupuesto.obra_id %}">{{ presupuesto.obra.nombre }}</a></li>
+        <li><a href="{% url 'presupuesto:presupuesto' presupuesto.pk %}">{{ presupuesto.nombre }}</a></li>
+        <li><span aria-current="page">Nivel de lotificación</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Nivel de lotificación de {{ presupuesto.nombre }}</h1>
+    <p class="titulo__meta"><span>{{ presupuesto.obra.nombre }}</span></p>
+  </div>
+
+  <p class="texto-corrido">Cada agrupador del nivel elegido en la versión vigente es un lote. Al cambiar el nivel se rehacen todos los lotes, así que solo se puede mientras ningún lote, ni retirado, tenga requisiciones, y mientras el presupuesto no tenga partidas de control.</p>
+
+  {% if causas.impiden %}
+    <div class="errores" data-hoy-no-se-puede>
+      <p>Hoy no se puede cambiar:</p>
+      <ul>{% for renglon in causas.renglones %}<li data-causa>{{ renglon }}</li>{% endfor %}</ul>
+    </div>
+  {% endif %}
+
+  <form method="post" class="formulario formulario--angosto" data-cambio-de-nivel>
+    {% csrf_token %}
+    {{ form }}
+    <div class="acciones">
+      <button type="submit" class="boton">Cambiar nivel</button>
+    </div>
+  </form>
+{% endblock %}

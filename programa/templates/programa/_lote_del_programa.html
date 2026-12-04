@@ -1,0 +1,6 @@
+{% comment %}Un lote del programa del presupuesto (`fila`: `programa.views.LoteDelPrograma`): su liga con su manzana y su etapa debajo del nombre, que el celular no oculta, y cuántas actividades tiene.{% endcomment %}
+{% with lote=fila.lote cuantas=fila.cuantas de_contratistas=fila.de_contratistas alguna=fila.alguna %}
+  <tr data-lote="{{ lote.pk }}">
+    <td class="celda--titulo"><a class="folio programa__liga" href="{% url 'programa:lote' presupuesto.pk lote.pk %}"><span>{{ lote.nombre }}<span class="programa__clasificacion" data-clasificacion>{% include "_manzana_y_etapa.html" %}</span></span><span class="tenue">{% if cuantas %}{{ cuantas }} actividad{{ cuantas|pluralize:"es" }}{% if de_contratistas %} · {{ de_contratistas }} de contratistas{% endif %}{% elif alguna %}ninguna cuenta: retiradas o pendientes{% else %}sin actividades{% endif %}</span></a></td>
+  </tr>
+{% endwith %}

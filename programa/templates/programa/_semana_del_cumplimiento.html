@@ -1,0 +1,16 @@
+{% comment %}Elegir la semana congelada del cumplimiento (`ofrecidas`, `semana`, `en_curso`), conservando la etapa, la manzana y el «Agrupar por» elegidos (los elige `_filtro_de_lotes.html`, que la pantalla pone aparte con `conservar` de la semana). Con JavaScript, el selector se envía solo y «Ver» no se ve (`data-recargar-al-elegir`, `static/js/recargar-al-elegir.js`). Debajo, si su cumplimiento aún es provisional (la semana en curso) o ya quedó fijo; con el saldo inicial de avance abierto (`al_cierre_del_saldo`) ninguna es provisional: espera al cierre.{% endcomment %}
+<form method="get" class="programa__filtros" data-recargar-al-elegir>
+  <div class="programa__filtro programa__filtro--semana">
+    <label for="semana">Semana</label>
+    <select name="semana" id="semana">
+      {% for una in ofrecidas %}<option value="{{ una.inicio|date:'Y-m-d' }}"{% if una == semana %} selected{% endif %}>del {{ una.inicio|date:"d/m/Y" }}{% if una == en_curso %} (en curso){% endif %}</option>{% endfor %}
+    </select>
+  </div>
+  {% for nombre, valor in con_los_filtros %}<input type="hidden" name="{{ nombre }}" value="{{ valor }}">{% endfor %}
+  <button type="submit" class="boton boton--secundario">Ver</button>
+</form>
+{% if semana == en_curso and not al_cierre_del_saldo %}
+  <p class="mensaje mensaje--info" data-estado-de-la-semana>La semana está en curso: su cumplimiento es provisional hasta el {{ semana.fin|date:"d/m/Y" }} y cambia con cada captura de avance.</p>
+{% else %}
+  <p class="tenue programa__periodo" data-estado-de-la-semana>Del {{ semana.inicio|date:"d/m/Y" }} al {{ semana.fin|date:"d/m/Y" }}.</p>
+{% endif %}

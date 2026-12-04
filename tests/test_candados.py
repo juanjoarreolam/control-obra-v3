@@ -1,0 +1,365 @@
+"""Los insumos del libro los bloquea solo la unidad de trabajo del almacén
+(`almacen.libro.unidad_de_trabajo`, ADR 0010): de entrada, todos y por pk. Un `select_for_update`
+de insumos en otro lado, o un movimiento con el atajo de un insumo (que abre su propia unidad si
+no hay una), vuelve a bloquear uno por uno, en el orden en que le toca a quien llama.
+
+Todo candado de la app bloquea solo las filas de su modelo (`of=("self",)`, ADR 0010 §1): sin
+`of`, el `ordering` del modelo o un `select_related` arrastran al candado las filas de sus FK (la
+obra, el almacén). La obra no tiene un module dueño de su candado: la bloquean solo las siete
+operaciones de `LA_OBRA` (enmienda al ADR 0010), y una octava pone roja su guarda. La guarda ve
+cada consulta que bloquea la obra, por la función que la tiene: una operación nueva que la bloquee
+llamando a una de esas funciones (los `_bloquear` de `avance.capturas` y `avance.saldo_inicial`)
+no la pone roja, y quien la agregue la suma al ADR. Estas dos
+guardas recorren todo el Python del repo (`_todo_el_codigo`), no solo las apps de `CAPAS`: un
+candado también se puede escribir en `config`, `archivos`, `respaldos` o `scripts`.
+
+El rechazo del almacén (`libro.MovimientoRechazado`) es uno solo y nadie lo traduce: lo atrapan
+las vistas. Y las pruebas concurrentes del almacén y de compras usan el arnés de hilos
+(`tests.hilos`), no hilos propios."""
+
+import ast
+from pathlib import Path
+
+from tests.arquitectura import CAPAS
+
+RAIZ = Path(__file__).resolve().parent.parent
+APPS = CAPAS
+EL_LIBRO = "almacen/libro.py"
+EL_CONTRATO = "cobro/contratos.py"
+ATAJOS = {"registrar_entrada", "registrar_salida", "registrar_entrega_directa", "bloquear"}
+DE_LAS_PRUEBAS = ("almacen/tests/", "compras/tests/")
+LA_OBRA = [
+    "compras/requisiciones.py:enviar",
+    "compras/bolsa.py:pedir",
+    "compras/previas.py:cargar",
+    "subcontratos/contratos.py:dar_de_alta",
+    "avance/capturas.py:_bloquear",
+    "avance/saldo_inicial.py:_bloquear",
+    "programa/actividades.py:guardar",
+]
+
+
+def _modulos(*carpetas: str):
+    for carpeta in carpetas:
+        for archivo in sorted((RAIZ / carpeta).rglob("*.py")):
+            relativo = archivo.relative_to(RAIZ).as_posix()
+            if "/migrations/" not in relativo:
+                yield relativo, archivo.read_text(encoding="utf-8")
+
+
+def _carpetas_con_codigo() -> list[str]:
+    """Las carpetas del primer nivel del repo con Python propio: las apps y también `config`,
+    `archivos`, `respaldos`, `scripts`… Las ocultas (`.venv`, `.git`, `.claude`), no."""
+    return sorted(
+        carpeta.name
+        for carpeta in RAIZ.iterdir()
+        if carpeta.is_dir() and not carpeta.name.startswith(".") and any(carpeta.glob("*.py"))
+    )
+
+
+def _todo_el_codigo():
+    """Todo el Python del repo: el de cada carpeta con código y los archivos sueltos de la raíz."""
+    for archivo in sorted(RAIZ.glob("*.py")):
+        yield archivo.name, archivo.read_text(encoding="utf-8")
+    yield from _modulos(*_carpetas_con_codigo())
+
+
+def _de_pruebas(relativo: str) -> bool:
+    """¿Es código de pruebas? El de `tests/` de cada app, el de `tests/` de la raíz y los
+    `conftest.py`."""
+    return "/tests/" in f"/{relativo}" or Path(relativo).name == "conftest.py"
+
+
+def _cadena(nodo: ast.AST) -> list[str]:
+    """Los nombres de `Insumo.objects.select_for_update(...).filter` (de afuera hacia adentro)."""
+    nombres = []
+    while True:
+        if isinstance(nodo, ast.Call):
+            nodo = nodo.func
+        elif isinstance(nodo, ast.Attribute):
+            nombres.append(nodo.attr)
+            nodo = nodo.value
+        elif isinstance(nodo, ast.Name):
+            nombres.append(nodo.id)
+            return nombres
+        else:
+            return nombres
+
+
+def candados_de_insumos(relativo: str, codigo: str) -> list[str]:
+    """Lo que bloquea insumos fuera de la unidad de trabajo: un `select_for_update` sobre
+    `Insumo` o un atajo de un insumo del libro (en código que no es de pruebas)."""
+    if relativo == EL_LIBRO:
+        return []
+    encontrados = []
+    for nodo in ast.walk(ast.parse(codigo)):
+        if not isinstance(nodo, ast.Call):
+            continue
+        cadena = _cadena(nodo)
+        if cadena and cadena[0] == "select_for_update" and "Insumo" in cadena:
+            encontrados.append(f"{relativo}:{nodo.lineno}: bloquea insumos (usa la unidad)")
+        es_atajo = len(cadena) == 2 and cadena[1] == "libro" and cadena[0] in ATAJOS
+        if es_atajo and "/tests/" not in relativo:
+            encontrados.append(
+                f"{relativo}:{nodo.lineno}: libro.{cadena[0]} fuera de la unidad de trabajo"
+            )
+    return sorted(encontrados, key=lambda encontrado: int(encontrado.split(":")[1]))
+
+
+def candados_del_contrato(relativo: str, codigo: str) -> list[str]:
+    """Los `select_for_update` de `Contrato` fuera de `cobro.contratos.bloquear` (ADR 0010: cada
+    tipo de fila lo bloquea solo su module dueño)."""
+    if relativo == EL_CONTRATO or "/tests/" in relativo:
+        return []
+    return [
+        f"{relativo}:{nodo.lineno}: bloquea el contrato (usa contratos.bloquear)"
+        for nodo in ast.walk(ast.parse(codigo))
+        if isinstance(nodo, ast.Call)
+        and _cadena(nodo)[:1] == ["select_for_update"]
+        and "Contrato" in _cadena(nodo)
+    ]
+
+
+def candados_de_la_obra(relativo: str, codigo: str) -> list[str]:
+    """Quién bloquea la obra: cada `select_for_update` sobre `Obra` (o sobre el nombre con que
+    el module la importa: `import Obra as …`), como «archivo:función» (la función que lo
+    encierra), en código que no es de pruebas. La enmienda al ADR 0010 dice cuáles son
+    (`LA_OBRA`)."""
+    if _de_pruebas(relativo):
+        return []
+    arbol = ast.parse(codigo)
+    la_obra = {"Obra"} | {
+        alias.asname
+        for nodo in ast.walk(arbol)
+        if isinstance(nodo, ast.ImportFrom)
+        for alias in nodo.names
+        if alias.name == "Obra" and alias.asname
+    }
+    encontrados = []
+
+    def recorrer(nodo: ast.AST, funcion: str) -> None:
+        if isinstance(nodo, ast.FunctionDef | ast.AsyncFunctionDef):
+            funcion = nodo.name
+        if isinstance(nodo, ast.Call):
+            cadena = _cadena(nodo)
+            if cadena[:1] == ["select_for_update"] and la_obra & set(cadena):
+                encontrados.append(f"{relativo}:{funcion}")
+        for hijo in ast.iter_child_nodes(nodo):
+            recorrer(hijo, funcion)
+
+    recorrer(arbol, "")
+    return encontrados
+
+
+def _solo_su_fila(nodo: ast.Call) -> bool:
+    """¿El candado lleva `of=("self",)`, literal?"""
+    for argumento in nodo.keywords:
+        if argumento.arg == "of":
+            try:
+                return ast.literal_eval(argumento.value) == ("self",)
+            except ValueError:
+                return False
+    return False
+
+
+def candados_sin_of(relativo: str, codigo: str) -> list[str]:
+    """Los `select_for_update` sin `of=("self",)` (en código que no es de pruebas)."""
+    if _de_pruebas(relativo):
+        return []
+    return [
+        f'{relativo}:{nodo.lineno}: select_for_update sin of=("self",) (bloquea solo su fila)'
+        for nodo in ast.walk(ast.parse(codigo))
+        if isinstance(nodo, ast.Call)
+        and _cadena(nodo)[:1] == ["select_for_update"]
+        and not _solo_su_fila(nodo)
+    ]
+
+
+def traducciones(relativo: str, codigo: str) -> list[str]:
+    """Los `except` de `MovimientoRechazado` fuera de las vistas."""
+    if Path(relativo).name.startswith("views") or "/tests/" in relativo:
+        return []
+    return [
+        f"{relativo}:{nodo.lineno}: traduce el rechazo del almacén (que lo atrape la vista)"
+        for nodo in ast.walk(ast.parse(codigo))
+        if isinstance(nodo, ast.ExceptHandler)
+        and nodo.type is not None
+        and "MovimientoRechazado" in ast.unparse(nodo.type)
+    ]
+
+
+def textos_propios(relativo: str, codigo: str) -> list[str]:
+    """Las vistas que arman su propio texto del rechazo del almacén (leen `.causa` o `.insumo`)
+    en vez de mostrar `str(error)`, que es el mismo en todas las pantallas (historia 21)."""
+    encontrados = []
+    for nodo in ast.walk(ast.parse(codigo)):
+        if not (
+            isinstance(nodo, ast.ExceptHandler)
+            and nodo.type is not None
+            and "MovimientoRechazado" in ast.unparse(nodo.type)
+            and nodo.name
+        ):
+            continue
+        encontrados += [
+            f"{relativo}:{dentro.lineno}: arma su texto del rechazo (muestra str({nodo.name}))"
+            for linea in nodo.body
+            for dentro in ast.walk(linea)
+            if isinstance(dentro, ast.Attribute)
+            and isinstance(dentro.value, ast.Name)
+            and dentro.value.id == nodo.name
+        ]
+    return encontrados
+
+
+def hilos_propios(relativo: str, codigo: str) -> list[str]:
+    """Las pruebas que usan `threading` en vez del arnés."""
+    return [
+        f"{relativo}:{nodo.lineno}: hilo propio (usa tests.hilos)"
+        for nodo in ast.walk(ast.parse(codigo))
+        if (isinstance(nodo, ast.Import) and any(a.name == "threading" for a in nodo.names))
+        or (isinstance(nodo, ast.ImportFrom) and nodo.module == "threading")
+    ]
+
+
+def test_solo_la_unidad_de_trabajo_bloquea_insumos():
+    from almacen import libro
+
+    encontrados = [e for r, c in _modulos(*APPS) for e in candados_de_insumos(r, c)]
+
+    assert encontrados == []
+    assert not hasattr(libro, "bloquear")
+
+
+def test_solo_cobro_contratos_bloquea_el_contrato():
+    encontrados = [e for r, c in _modulos(*APPS) for e in candados_del_contrato(r, c)]
+
+    assert encontrados == []
+
+
+def test_solo_las_siete_operaciones_de_la_enmienda_bloquean_la_obra():
+    encontrados = [e for r, c in _todo_el_codigo() for e in candados_de_la_obra(r, c)]
+
+    assert sorted(encontrados) == sorted(LA_OBRA)
+
+
+def test_todos_los_candados_bloquean_solo_su_fila():
+    encontrados = [e for r, c in _todo_el_codigo() for e in candados_sin_of(r, c)]
+
+    assert encontrados == []
+
+
+def test_ningun_module_de_almacen_ni_de_compras_traduce_el_rechazo_del_almacen():
+    assert [e for r, c in _modulos("almacen", "compras") for e in traducciones(r, c)] == []
+
+
+def test_todas_las_pantallas_dicen_el_rechazo_del_almacen_con_el_mismo_texto():
+    vistas = [(r, c) for r, c in _modulos("almacen", "compras") if Path(r).name.startswith("views")]
+
+    assert [e for r, c in vistas for e in textos_propios(r, c)] == []
+
+
+def test_ninguna_prueba_del_almacen_ni_de_compras_define_su_propio_hilo():
+    assert [e for r, c in _modulos(*DE_LAS_PRUEBAS) for e in hilos_propios(r, c)] == []
+
+
+def test_las_guardas_ven_candados_atajos_traducciones_e_hilos():
+    codigo = """
+import threading
+from almacen import libro
+
+def salir(insumo):
+    Insumo.objects.select_for_update(no_key=True).filter(pk=insumo.pk).first()
+    try:
+        libro.registrar_salida(insumo, cantidad, origen=insumo, quien=None)
+    except (Rechazada, libro.MovimientoRechazado) as error:
+        raise Rechazada(error.causa)
+    with libro.unidad_de_trabajo([insumo]) as trabajo:
+        trabajo.salida(insumo, cantidad, origen=insumo, quien=None)
+"""
+    assert candados_de_insumos("compras/ejemplo.py", codigo) == [
+        "compras/ejemplo.py:6: bloquea insumos (usa la unidad)",
+        "compras/ejemplo.py:8: libro.registrar_salida fuera de la unidad de trabajo",
+    ]
+    assert candados_de_insumos("almacen/tests/test_ejemplo.py", codigo) == [
+        "almacen/tests/test_ejemplo.py:6: bloquea insumos (usa la unidad)"
+    ]
+    assert candados_sin_of("compras/ejemplo.py", codigo) == [
+        'compras/ejemplo.py:6: select_for_update sin of=("self",) (bloquea solo su fila)'
+    ]
+    assert candados_sin_of("compras/tests/test_ejemplo.py", codigo) == []
+    arrastra = 'Pedido.objects.select_for_update(of=("self", "obra")).get(pk=1)\n'
+    assert candados_sin_of("compras/pedidos.py", arrastra) == [
+        'compras/pedidos.py:1: select_for_update sin of=("self",) (bloquea solo su fila)'
+    ]
+    assert candados_sin_of("compras/pedidos.py", arrastra.replace(', "obra"', ",")) == []
+    assert traducciones("compras/ejemplo.py", codigo) == [
+        "compras/ejemplo.py:9: traduce el rechazo del almacén (que lo atrape la vista)"
+    ]
+    assert traducciones("compras/views_ejemplo.py", codigo) == []
+    assert textos_propios("compras/views_ejemplo.py", codigo) == [
+        "compras/views_ejemplo.py:10: arma su texto del rechazo (muestra str(error))"
+    ]
+    assert hilos_propios("almacen/tests/test_ejemplo.py", codigo) == [
+        "almacen/tests/test_ejemplo.py:2: hilo propio (usa tests.hilos)"
+    ]
+    del_contrato = "contrato = Contrato.objects.select_for_update(of=('self',)).get(pk=1)\n"
+    assert candados_del_contrato("cobro/borradores.py", del_contrato) == [
+        "cobro/borradores.py:1: bloquea el contrato (usa contratos.bloquear)"
+    ]
+    assert candados_del_contrato(EL_CONTRATO, del_contrato) == []
+    del_subcontrato = "ContratoConContratista.objects.select_for_update().get(pk=1)\n"
+    assert candados_sin_of("subcontratos/ejemplo.py", del_subcontrato) == [
+        'subcontratos/ejemplo.py:1: select_for_update sin of=("self",) (bloquea solo su fila)'
+    ]
+    assert candados_sin_of("subcontratos/tests/test_ejemplo.py", del_subcontrato) == []
+    de_la_obra = """
+def cerrar(obra):
+    Obra.objects.select_for_update(of=("self",)).get(pk=1)
+
+def enviar(requisicion):
+    Obra.objects.select_for_update(of=("self",)).filter(pk=1).first()
+    Pedido.objects.select_for_update(of=("self",)).get(pk=1)
+"""
+    assert candados_de_la_obra("compras/ejemplo.py", de_la_obra) == [
+        "compras/ejemplo.py:cerrar",
+        "compras/ejemplo.py:enviar",
+    ]
+    assert candados_de_la_obra("compras/tests/test_ejemplo.py", de_la_obra) == []
+    en_bloquear = (
+        'def _bloquear(obra):\n    Obra.objects.select_for_update(of=("self",)).get(pk=1)\n'
+    )
+    assert candados_de_la_obra("avance/capturas.py", en_bloquear) == [
+        "avance/capturas.py:_bloquear"
+    ]
+    assert "avance/capturas.py:_bloquear" in LA_OBRA
+    en_capturar = en_bloquear.replace("_bloquear", "capturar")
+    assert candados_de_la_obra("avance/capturas.py", en_capturar) == ["avance/capturas.py:capturar"]
+    assert "avance/capturas.py:capturar" not in LA_OBRA
+    con_otro_nombre = "from obras.models import Obra as LaObra\n" + de_la_obra.replace(
+        "Obra.objects", "LaObra.objects"
+    )
+    assert candados_de_la_obra("compras/ejemplo.py", con_otro_nombre) == [
+        "compras/ejemplo.py:cerrar",
+        "compras/ejemplo.py:enviar",
+    ]
+    # Fuera de las apps también se ven; en las pruebas de la raíz, no.
+    assert candados_de_la_obra("config/pendientes.py", de_la_obra) == [
+        "config/pendientes.py:cerrar",
+        "config/pendientes.py:enviar",
+    ]
+    assert candados_de_la_obra("tests/ejemplo.py", de_la_obra) == []
+    assert candados_de_la_obra("conftest.py", de_la_obra) == []
+    assert candados_sin_of("scripts/ejemplo.py", del_subcontrato) == [
+        'scripts/ejemplo.py:1: select_for_update sin of=("self",) (bloquea solo su fila)'
+    ]
+    assert candados_sin_of("tests/ejemplo.py", del_subcontrato) == []
+
+
+def test_las_guardas_de_la_obra_y_de_solo_su_fila_recorren_todo_el_codigo_del_repo():
+    recorridos = {relativo for relativo, _ in _todo_el_codigo()}
+    carpetas = {relativo.split("/")[0] for relativo in recorridos if "/" in relativo}
+
+    assert carpetas >= {*CAPAS, "config", "archivos", "respaldos", "scripts"}
+    assert {"manage.py", "config/pendientes.py", "archivos/s3.py"} <= recorridos
+    assert not any("/migrations/" in relativo for relativo in recorridos)
+    assert not any(carpeta.startswith(".") for carpeta in carpetas)  # ni `.venv` ni `.claude`

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+
+{% block titulo %}Entrar · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <section class="entrada" aria-labelledby="entrar">
+    <div class="entrada__marca">
+      <span class="marca__sello" aria-hidden="true">CO</span>
+      <div>
+        <h1 id="entrar">Control de Obra</h1>
+        <p class="tenue">Entra con tu usuario y tu contraseña.</p>
+      </div>
+    </div>
+    <form method="post" class="formulario entrada__hoja">
+      {% csrf_token %}
+      {% if form.non_field_errors %}
+        <div class="errores" role="alert">
+          {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+        </div>
+      {% endif %}
+      <div>
+        <label for="{{ form.username.id_for_label }}">Usuario</label>
+        {{ form.username }}
+      </div>
+      <div>
+        <label for="{{ form.password.id_for_label }}">Contraseña</label>
+        {{ form.password }}
+      </div>
+      <input type="hidden" name="next" value="{{ next }}">
+      <button type="submit" class="boton boton--ancho">Entrar</button>
+    </form>
+  </section>
+{% endblock %}

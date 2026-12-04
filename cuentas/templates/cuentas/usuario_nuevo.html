@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block titulo %}Nuevo usuario · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>Administración</li>
+        <li><a href="{% url 'cuentas:usuarios' %}">Usuarios</a></li>
+        <li><span aria-current="page">Nuevo usuario</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Nuevo usuario</h1>
+  </div>
+  <section class="seccion formulario--angosto" aria-label="Datos del usuario">
+    {% include "_formulario.html" with boton="Dar de alta" %}
+  </section>
+{% endblock %}

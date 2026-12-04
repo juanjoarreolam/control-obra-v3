@@ -1,0 +1,21 @@
+# Unidades de compra compartidas entre obras por clave, con un catálogo de nombres
+
+Una unidad de compra deja de ser de un insumo de una obra: es un nombre del **catálogo de unidades**, único en toda la app, con su factor a la unidad de Opus de una **clave** de insumo, y la comparten todas las obras cuyo insumo tiene esa clave y esa unidad de Opus. Se eligió así porque la equivalencia es del material y no de la obra («1 PZA = 0.00672 TON» vale para la varilla de 3/8" en cualquier obra), y la clave ya identifica al insumo entre obras (el traspaso lleva el material al insumo de la misma clave en el destino); por obra, cada una daría de alta otra vez las mismas unidades, y sin catálogo convivirían «PZA», «pieza» y «piezas». Exigir también la misma unidad de Opus evita que un factor escrito contra TON se lea contra KG en otra obra. Como una unidad compartida pesa en todas las obras, dar de alta sigue abierto a quien captura (quien edita requisiciones, pedidos o almacén), para no atorarlo a media captura, pero el administrador revisa después cada unidad y cada nombre nuevo, y una **corrección de factor** la propone compras con motivo y solo surte efecto al autorizarla el administrador (o al hacerla él directo).
+
+## Considered Options
+
+- **Por obra, como hasta ahora**: dar de alta en una obra no toca a ninguna otra, pero las mismas unidades se dan de alta en cada obra, quizá con factores distintos para el mismo material.
+- **Copiar la unidad a las obras con la misma clave al darla de alta**: ahorra la captura, pero desde la copia cada obra corrige la suya y la misma clave termina con factores distintos sin que nadie lo decida.
+- **Sugerir, al dar de alta, las unidades de otras obras con la misma clave**: no comparte nada sin querer, pero deja a cada quien aceptar la sugerencia obra por obra.
+- **Nombre en texto libre con sugerencias**: sin una lista única las variantes se cuelan igual; el catálogo las detiene al comparar sin mayúsculas, acentos, espacios ni puntos.
+- **Que corrija el factor quien da de alta, como hasta ahora**: con la unidad compartida, una corrección cambia todas las obras; por eso pasa por el administrador.
+- **Que una unidad nueva no se use hasta autorizarla**: protege el factor, pero deja al residente atorado a media requisición, que es lo que se quería evitar.
+
+## Consequences
+
+- Una clave tiene un solo factor por nombre del catálogo: si dos obras compran la misma clave en piezas de distinto largo, una de ellas necesita otro nombre («PZA 6 M»).
+- Lo ya capturado conserva siempre el nombre y el factor con que se capturó, también los renglones de un borrador: una corrección autorizada vale, en todas las obras, solo para lo que se capture después.
+- El catálogo reúne las unidades de Opus de los presupuestos publicados y los nombres de las unidades de compra. Renombrar o borrar un nombre es del administrador y no cambia lo ya guardado; un nombre que es la unidad de Opus de algún insumo no se renombra ni se borra, porque viene de Opus.
+- Si al publicar una clave cambia de unidad de Opus en una obra, esa obra deja de ofrecer las unidades de compra de la unidad anterior; la publicación lo avisa. Lo ya capturado en ellas las conserva también al reabrirlo para cambiarlo o corregirlo, rotuladas como que ya no aplican, hasta que alguien elija otra que aplique; un renglón que nadie toca no cambia de unidad. Al dejarla por otra, lo escrito se vacía, porque su factor va contra la unidad de Opus anterior y no se convierte (decisión del 3 nov 2026).
+- La app no convierte cantidades en la unidad de Opus: publicar solo reescribe la unidad y el costo del insumo. Lo capturado en la unidad de Opus anterior, sin unidad de compra, se lee en la nueva, y conservar la de la obra deja la explosión del archivo leída en la de la obra; por eso las dos opciones del conflicto solo valen si es la misma medida con otro nombre (bulto y saco). La revisión avisa con costos («$4,000.00 / TON» y «$4.00 / KG»), sin bloquear ni pedir factor, y un cambio de medida se corrige en Opus: se regresa la unidad o se usa otra clave, y se vuelve a importar. Eso cierra lo «Sin decidir» de la PR #404 (decisión del 4 nov 2026).
+- La plantilla de compras previas usa el mismo catálogo: un nombre parecido a otro sin ser igual rechaza el archivo.

@@ -1,0 +1,31 @@
+{% comment %}Al pie de la bandeja, solo para quien sube facturas: los emisores de facturas guardadas que no son proveedores registrados (`sin_registrar`, de `compras.bandeja`).{% endcomment %}
+<section class="seccion" aria-labelledby="emisores-sin-registrar" data-sin-registrar>
+  <div class="seccion__cab">
+    <h2 id="emisores-sin-registrar">Emisores sin registrar <span class="seccion__cuenta">{{ sin_registrar|length }}</span></h2>
+  </div>
+  <p class="tenue">Sus facturas se guardaron, pero la bandeja de facturas no las muestra porque el emisor no es un proveedor registrado. En cuanto se registra, aparecen. Solo lo ve el administrador.</p>
+  <div class="tabla tabla--apilada">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Nombre en la factura</th>
+          <th scope="col">RFC</th>
+          <th scope="col" class="numero">Facturas</th>
+          <th scope="col" class="numero">Importe con IVA</th>
+          <th scope="col"><span class="solo-lector">Acción</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for e in sin_registrar %}
+          <tr data-emisor="{{ e.rfc }}">
+            <td><strong>{{ e.nombre }}</strong></td>
+            <td data-etiqueta="RFC">{{ e.rfc }}</td>
+            <td data-etiqueta="Facturas" class="numero">{{ e.facturas }}</td>
+            <td data-etiqueta="Importe con IVA" class="numero">{% for i in e.importes %}{% include "compras/_monto_del_cfdi.html" with monto=i.monto moneda=i.moneda %}{% if not forloop.last %}<br>{% endif %}{% endfor %}</td>
+            <td class="celda--accion"><a class="boton boton--secundario" href="{% url 'compras:registrar_emisor' e.rfc %}">Registrar como proveedor</a></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>

@@ -1,0 +1,369 @@
+"""Pantallas de salidas y devoluciones al almacén, pensadas para el celular del almacenista.
+
+Ver: `VER_ALMACEN` o `EDITAR_ALMACEN` en la obra. Dar salida y registrar devoluciones:
+`EDITAR_ALMACEN`. No muestran costos ni importes.
+
+La captura va por pasos con GET (como la de requisiciones): sin `insumo` → qué sale (de lo que
+hay en existencia, `q=` para buscar); `insumo=` → si llegó con requisiciones (`salidas.propuestas`),
+cuánto va a cada uno de sus conceptos en su lote y quién recibe, en un solo envío; si no, o con
+`otro=1` («Agregar otra partida»), a qué partida; `posicion=<partida>` → en qué lote;
+`p=<partida>` → cuánto y quién recibe.
+"""
+
+import json
+from dataclasses import dataclass
+from decimal import Decimal
+
+from django.contrib import messages
+from django.contrib.auth import get_user_model
+from django.db.models import Q
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.views.decorators.http import require_POST
+
+from almacen import libro, otra_unidad, salidas, topes, unidades
+from almacen.acceso import ALMACEN, exigir_ver_almacen
+from almacen.cifras import cifra
+from almacen.forms import (
+    FormularioDeDevolucion,
+    FormularioDeSalida,
+    FormularioDeSalidaPorConcepto,
+)
+from almacen.models import Salida, TipoDeDocumento
+from cuentas.models import Contratista
+from obras.models import Obra
+from presupuesto import ficha_del_lote, vigente
+from presupuesto.models import Insumo
+
+_ULTIMAS = 100
+
+# La captura por concepto lleva un campo por concepto, a lo más estos: arriba de este recorte trae
+# los de las recepciones más recientes y dice cuántos no salen en ella, que se agregan con «Agregar
+# otra partida». No es el tope de campos por envío (DATA_UPLOAD_MAX_NUMBER_FIELDS, 10 000): es lo
+# que el almacenista ve en una pantalla, como hasta hoy.
+CONCEPTOS_EN_LA_CAPTURA = 900
+
+
+def lista(request, obra_pk):
+    """Las últimas salidas de la obra, con su partida y lote y quién recibió."""
+    obra = get_object_or_404(Obra, pk=obra_pk)
+    edita = exigir_ver_almacen(request.user, obra)
+    contexto = {
+        "obra": obra,
+        "edita": edita,
+        "salidas": _con_todo(salidas.de_la_obra(obra))[:_ULTIMAS],
+    }
+    return render(request, "almacen/salidas.html", contexto)
+
+
+def nueva(request, obra_pk):
+    obra = get_object_or_404(Obra, pk=obra_pk)
+    ALMACEN.exigir(request.user, obra, envia=True)
+    insumo = _elegido(request, "insumo", Insumo.objects.filter(obra=obra))
+    if insumo is None:
+        return _paso_insumo(request, obra)
+    partidas_de_la_obra = vigente.partidas_de_la_obra(obra)
+    partida = _elegido(request, "p", partidas_de_la_obra)
+    if partida is None:
+        posicion = _elegido(request, "posicion", partidas_de_la_obra)
+        if posicion is not None:
+            return _paso_lote(request, obra, insumo, posicion)
+        if "otro" not in request.GET:
+            de_sus_requisiciones = salidas.propuestas(insumo, maximo=None)
+            if de_sus_requisiciones:
+                return _paso_por_concepto(request, obra, insumo, de_sus_requisiciones)
+        return _paso_partida(request, obra, insumo, salidas.propuestas(insumo))
+    return _paso_captura(request, obra, insumo, partida)
+
+
+def salida(request, pk):
+    elegida = get_object_or_404(_con_todo(Salida.objects.all()), pk=pk)
+    obra = elegida.insumo.obra
+    edita = exigir_ver_almacen(request.user, obra)
+    por_devolver = salidas.por_devolver(elegida)
+    contexto = {
+        "obra": obra,
+        "salida": elegida,
+        "devoluciones": elegida.devoluciones.select_related("registrada_por"),
+        "por_devolver": por_devolver,
+        # El tope de la devolución es lo por devolver, en la unidad de la salida.
+        "en_unidad": topes.del_documento(elegida, por_devolver),
+        "form": FormularioDeDevolucion(unidad=elegida.unidad)
+        if edita and por_devolver > 0
+        else None,
+    }
+    return render(request, "almacen/salida.html", contexto)
+
+
+@require_POST
+def devolver(request, pk):
+    elegida = get_object_or_404(Salida.objects.select_related("insumo__obra"), pk=pk)
+    ALMACEN.exigir(request.user, elegida.insumo.obra, envia=True)
+    form = FormularioDeDevolucion(request.POST)
+    if not form.is_valid():
+        messages.error(request, "Anota cuánto regresa: una cantidad mayor que cero.")
+    else:
+        try:
+            salidas.devolver(
+                request.user, elegida, form.cleaned_data["cantidad"], nota=form.cleaned_data["nota"]
+            )
+        except (salidas.SalidaRechazada, libro.MovimientoRechazado) as error:
+            messages.error(request, str(error))
+        else:
+            messages.success(request, "Devolución al almacén registrada.")
+    return redirect("almacen:salida", pk=elegida.pk)
+
+
+# Pasos de la captura.
+
+
+@dataclass
+class _Opcion:
+    insumo: Insumo
+    existencia: Decimal
+
+
+def _paso_insumo(request, obra):
+    cantidades = libro.existencias(obra)
+    q = request.GET.get("q", "").strip()
+    insumos = Insumo.objects.filter(pk__in=[pk for pk, c in cantidades.items() if c > 0])
+    if q:
+        insumos = insumos.filter(Q(descripcion__icontains=q) | Q(clave__icontains=q))
+    opciones = [_Opcion(i, cantidades[i.pk]) for i in insumos.order_by("descripcion", "clave")]
+    contexto = {"obra": obra, "opciones": opciones, "q": q}
+    return render(request, "almacen/salida_insumo.html", contexto)
+
+
+def _paso_partida(request, obra, insumo, propuestas):
+    """Las propuestas de su requisición, y los presupuestos por tipo con las posiciones de cada
+    uno, agrupadas por etiqueta de ubicación. Con propuestas se llega aquí por «Agregar otro
+    concepto», que puede volver a la captura por concepto."""
+    contexto = {
+        "obra": obra,
+        "insumo": insumo,
+        "existencia": libro.existencia(insumo),
+        "propuestas": propuestas,
+        "por_concepto": _a_la_salida(obra, insumo) if propuestas else "",
+        "tipos": vigente.posiciones_por_etiqueta(obra),
+    }
+    return render(request, "almacen/salida_partida.html", contexto)
+
+
+def _paso_por_concepto(request, obra, insumo, propuestas):
+    """La captura de un envío a los conceptos de sus requisiciones (`propuestas`, todas, la más
+    reciente primero; a lo más `CONCEPTOS_EN_LA_CAPTURA`, en el orden del árbol): un campo por
+    cada uno, con su referencia al lado (`salidas.referencias`, en unidad de Opus), una unidad y
+    un «quién recibe» para todos. Registra una salida por cada campo con cantidad, todo o nada
+    (`salidas.registrar_envio`). La existencia y cada referencia van también en cada unidad del
+    selector, para que la pantalla las lea en la elegida al cambiarla."""
+    sus_unidades = unidades.de(insumo)
+    en_la_captura = propuestas[:CONCEPTOS_EN_LA_CAPTURA]
+    partidas = _en_el_orden_del_arbol(obra, en_la_captura)
+    form = FormularioDeSalidaPorConcepto(
+        request.POST or None,
+        partidas=partidas,
+        insumo=insumo,
+        unidades=sus_unidades,
+        usuarios=_usuarios_de(obra),
+        contratistas=list(Contratista.objects.all()),
+        por_omision=unidades.por_omision([insumo], TipoDeDocumento.SALIDA).get(insumo.pk),
+    )
+    if request.method == "POST" and form.is_valid():
+        try:
+            registradas = salidas.registrar_envio(
+                request.user,
+                insumo,
+                form.cantidades(),
+                unidad=form.cleaned_data["unidad"],
+                recibe=form.quien_recibe(),
+                nota=form.cleaned_data["nota"],
+            )
+        except (salidas.SalidaRechazada, libro.MovimientoRechazado) as error:
+            form.add_error(None, str(error))
+        else:
+            _avisar_lo_registrado(request, registradas)
+            return redirect("almacen:salidas", obra_pk=obra.pk)
+    existencia = libro.existencia(insumo)
+    decimales = FormularioDeSalida.base_fields["cantidad"].decimal_places
+    en_cada = topes.tope_en_cada_unidad(sus_unidades, existencia, decimales=decimales)
+    referencias = salidas.referencias(insumo, partidas)
+
+    def en_cada_unidad(en_opus):
+        return topes.en_cada_unidad(insumo, sus_unidades, cifra_en_opus=en_opus, topes=en_cada)
+
+    en_unidades = en_cada_unidad(existencia)
+    contexto = {
+        "obra": obra,
+        "insumo": insumo,
+        "form": form,
+        "filas": [
+            (p, campo, referencias[p.pk], _por_unidad(en_cada_unidad(referencias[p.pk])))
+            for p, campo in form.filas()
+        ],
+        "faltan": len(propuestas) - len(en_la_captura),
+        "existencia": existencia,
+        "en_unidades": en_unidades,
+        "existencia_por_unidad": _por_unidad(en_unidades),
+        "en_opus": topes.equivale_en_opus(existencia, insumo.unidad),
+        "decimales": decimales,
+        "otro_concepto": _a_otro_concepto(obra, insumo),
+        "otra_unidad": otra_unidad.enlaces(request, [insumo])[insumo.pk],
+    }
+    return render(request, "almacen/salida_por_concepto.html", contexto)
+
+
+def _por_unidad(vistas: list[topes.EnUnidad]) -> str:
+    """Una cifra en cada unidad del selector (`topes.en_cada_unidad`), como se lee y con el nombre
+    de la unidad, en JSON: {opción: «750 kilo»}. Con JavaScript, la captura por concepto copia la
+    de la unidad elegida (static/js/salida-por-concepto.js)."""
+    return json.dumps(
+        {v.opcion: f"{cifra(v.cifra)} {v.nombre}" for v in vistas}, ensure_ascii=False
+    )
+
+
+def _avisar_lo_registrado(request, registradas) -> None:
+    nombres = ", ".join(f"«{s.partida}»" for s in registradas)
+    if len(registradas) == 1:
+        messages.success(request, f"Salida registrada a {nombres}.")
+    else:
+        messages.success(request, f"{len(registradas)} salidas registradas: a {nombres}.")
+    fuera = [s for s in registradas if s.fuera_de_explosion]
+    if fuera:
+        messages.warning(
+            request,
+            "Quedó fuera de explosión la de "
+            + ", ".join(f"«{s.partida}»" for s in fuera)
+            + ": con ella, lo cargado a la partida rebasa su explosión (o el insumo no está en "
+            "ella).",
+        )
+
+
+def _paso_lote(request, obra, insumo, partida):
+    """Los lotes de la posición, agrupados por etapa o manzana según el «Agrupar por»
+    (`?agrupar=`), que vuelve a este paso con el insumo y la posición. Solo las partidas en un
+    lote (`en_sus_lotes`, la única lista que lee la plantilla): la que quedó fuera de los lotes
+    no se ofrece, y la plantilla lo dice."""
+    posicion = vigente.posicion(partida)
+    if posicion is None:
+        messages.info(request, f"«{partida}» ya no está en el presupuesto vigente.")
+        return redirect(reverse("almacen:nueva_salida", args=[obra.pk]) + f"?insumo={insumo.pk}")
+    filtro = ficha_del_lote.FiltroDeLotes(obra, request.GET)
+    en_sus_lotes = posicion.en_sus_lotes
+    contexto = {
+        **filtro.contexto,
+        "obra": obra,
+        "insumo": insumo,
+        "posicion": posicion,
+        "en_sus_lotes": en_sus_lotes,
+        "grupos": filtro.grupos(en_sus_lotes),
+        "conservar": [("insumo", insumo.pk), ("posicion", partida.pk)],
+    }
+    return render(request, "almacen/salida_lote.html", contexto)
+
+
+def _paso_captura(request, obra, insumo, partida):
+    sus_unidades = unidades.de(insumo)
+    form = FormularioDeSalida(
+        request.POST or None,
+        insumo=insumo,
+        unidades=sus_unidades,
+        usuarios=_usuarios_de(obra),
+        contratistas=list(Contratista.objects.all()),
+        por_omision=unidades.por_omision([insumo], TipoDeDocumento.SALIDA).get(insumo.pk),
+    )
+    if request.method == "POST" and form.is_valid():
+        try:
+            registrada = salidas.registrar(
+                request.user,
+                insumo,
+                partida,
+                form.cleaned_data["cantidad"],
+                unidad=form.cleaned_data["unidad"],
+                recibe=form.quien_recibe(),
+                nota=form.cleaned_data["nota"],
+            )
+        except (salidas.SalidaRechazada, libro.MovimientoRechazado) as error:
+            form.add_error(None, str(error))
+        else:
+            messages.success(request, f"Salida registrada a «{partida}».")
+            if registrada.fuera_de_explosion:
+                messages.warning(
+                    request,
+                    "Quedó fuera de explosión: con ella, lo cargado a la partida rebasa su "
+                    "explosión (o el insumo no está en ella).",
+                )
+            return redirect("almacen:salida", pk=registrada.pk)
+    existencia = libro.existencia(insumo)
+    en_unidades, molde = topes.contra_la_existencia(
+        insumo,
+        sus_unidades,
+        existencia,
+        decimales=form.fields["cantidad"].decimal_places,
+    )
+    contexto = {
+        "obra": obra,
+        "insumo": insumo,
+        "partida": partida,
+        "form": form,
+        "existencia": existencia,
+        "en_unidades": en_unidades,
+        "molde": molde,
+        "explosion": salidas.explotado(partida, insumo),
+        "cargado": libro.cargado([partida], [insumo]).get((partida.pk, insumo.pk), Decimal(0)),
+        "otra_partida": _a_otro_concepto(obra, insumo),
+        "otra_unidad": otra_unidad.enlaces(request, [insumo])[insumo.pk],
+    }
+    return render(request, "almacen/salida_captura.html", contexto)
+
+
+# Ayudantes.
+
+
+def _a_la_salida(obra, insumo) -> str:
+    """El paso que sigue a elegir el insumo."""
+    return reverse("almacen:nueva_salida", args=[obra.pk]) + f"?insumo={insumo.pk}"
+
+
+def _a_otro_concepto(obra, insumo) -> str:
+    """«Agregar otra partida» (u «Otra partida»): los pasos de hoy aunque haya propuestas."""
+    return _a_la_salida(obra, insumo) + "&otro=1"
+
+
+def _en_el_orden_del_arbol(obra, partidas) -> list:
+    """Las `partidas` (vigentes) en el orden de los presupuestos de la obra y, en cada uno, en el
+    del árbol: lote por lote y, en cada lote, sus conceptos."""
+    orden = {
+        p.pk: i
+        for i, p in enumerate(
+            p
+            for presupuesto in vigente.lista_de_presupuestos(obra).en_orden
+            for p in vigente.partidas(presupuesto, solo=[p.pk for p in partidas])
+        )
+    }
+    return sorted(partidas, key=lambda p: orden.get(p.pk, len(orden)))
+
+
+def _elegido(request, nombre, consulta):
+    pk = request.GET.get(nombre, "")
+    return consulta.filter(pk=pk).first() if pk.isdigit() else None
+
+
+def _usuarios_de(obra) -> list:
+    """Los usuarios con algún rol en la obra (o en todas), por nombre."""
+    return list(
+        get_user_model()
+        .objects.filter(Q(asignaciones__obra=obra) | Q(asignaciones__obra__isnull=True))
+        .filter(is_active=True)
+        .distinct()
+        .order_by("first_name", "last_name", "username")
+    )
+
+
+def _con_todo(consulta):
+    return consulta.select_related(
+        "insumo__obra",
+        *vigente.para_nombrar(partida="partida", lote="lote"),
+        "recibe_usuario",
+        "recibe_contratista",
+        "registrada_por",
+    )

@@ -1,0 +1,8 @@
+{% comment %}Un traspaso en la tabla de la obra, como renglón: {% for t in … %}{% include "almacen/_traspaso_en_lista.html" %}{% endfor %}{% endcomment %}
+<tr data-traspaso="{{ t.pk }}">
+  <td class="celda--folio"><a class="folio" href="{% url 'almacen:traspaso' t.pk %}?obra={{ obra.pk }}">{{ t }}</a></td>
+  <td class="celda--titulo">{% if t.origen == obra %}A {{ t.destino }}{% else %}De {{ t.origen }}{% endif %}</td>
+  <td class="celda--estado">{% if t.en_transito %}<span class="etiqueta etiqueta--enviado">En tránsito</span>{% elif t.con_faltante %}<span class="etiqueta etiqueta--falta">Con faltante</span>{% else %}<span class="etiqueta etiqueta--recibido">Recibido</span>{% endif %}</td>
+  <td class="celda--oculta">{% if t.en_transito %}<span class="tenue">En tránsito: ya salió de {{ t.origen }} y aún no se recibe en {{ t.destino }}.</span>{% else %}<span class="tenue">Recibido {{ t.recibido_en|date:"j M Y" }}{% if t.con_faltante %}, con faltante{% endif %}.</span>{% endif %}</td>
+  <td class="celda--fecha"><time datetime="{{ t.enviado_en|date:'Y-m-d' }}">{{ t.enviado_en|date:"j M Y" }}</time></td>
+</tr>

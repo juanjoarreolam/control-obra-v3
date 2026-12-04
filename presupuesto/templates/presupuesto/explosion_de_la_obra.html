@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+
+{% block titulo %}Explosión de insumos · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><span aria-current="page">Explosión de insumos</span></li>
+      </ol>
+    </nav>
+    {% if explosion.presupuestos %}<div class="cabecera__acciones">
+      <a class="boton boton--secundario" href="{% url 'presupuesto:explosion_de_la_obra_excel' obra.pk %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}" data-exportar-a-excel>{% include "_icono.html" with nombre="descargar" %}Exportar a Excel</a>
+      <a class="boton boton--secundario" href="{% url 'presupuesto:explosion_de_la_obra_impresa' obra.pk %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}" data-imprimir>Imprimir</a>
+    </div>{% endif %}
+  </header>
+
+  <div class="titulo">
+    <h1>Explosión de insumos</h1>
+    <p class="titulo__meta">
+      <span>{{ obra.nombre }}</span>
+      <span>versiones vigentes de sus presupuestos</span>
+      <span>cantidades en unidad de Opus</span>
+    </p>
+  </div>
+
+  {% if explosion.presupuestos %}
+    {% include "presupuesto/_opciones_de_la_explosion.html" with es_vigente=True version=None %}
+    {% include "presupuesto/_sin_salarios_de_la_explosion.html" %}
+
+    {% include "presupuesto/_total_de_la_explosion.html" with titulo="Total de la obra" %}
+
+    {% for suyo in explosion.por_presupuesto %}
+      {% include "presupuesto/_presupuesto_de_la_explosion.html" %}
+    {% endfor %}
+  {% else %}
+    <p class="vacio" data-sin-presupuestos>La obra no tiene presupuestos publicados, así que no tiene explosión de insumos.</p>
+  {% endif %}
+{% endblock %}

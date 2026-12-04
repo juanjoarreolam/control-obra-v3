@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block titulo %}Firmantes · {{ contrato }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>Administración</li>
+        <li><a href="{% url 'cobro:todos_los_firmantes' %}">Firmantes</a></li>
+        <li><span aria-current="page">{{ contrato.numero }}</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Firmantes del {{ contrato }}</h1>
+    <p class="titulo__meta"><span>{{ contrato.obra }}</span><span>{{ contrato.empresa }}</span></p>
+    <p class="tenue">Cada cambio queda en el historial de cambios. Nadie más ve las imágenes de firma: entran en una estimación al cliente solo al emitirla.</p>
+  </div>
+
+  {% for papel, firmante, firma, form in papeles %}
+    <section class="seccion cobro-firmante" aria-labelledby="papel-{{ papel.value }}">
+      <div class="seccion__cab"><h2 id="papel-{{ papel.value }}">{{ papel.label }}</h2></div>
+      <div class="cobro-firmante__cuerpo">
+        <div class="cobro-firmante__firma">
+          {% if firma %}
+            <img class="adjunto__vista" src="{{ firma }}" alt="Firma de {{ firmante.nombre }}">
+          {% elif firmante %}
+            <p class="tenue">No se puede mostrar la firma ahora: el almacenamiento no responde.</p>
+          {% endif %}
+        </div>
+        <form method="post" class="formulario cobro-columnas" data-subida="{% url 'cobro:subida_de_firma' contrato.pk %}">
+          {% csrf_token %}
+          {{ form }}
+          <div class="cobro-a-lo-ancho">
+            <label for="{{ papel.value }}_imagen">{% if firmante %}Otra imagen de firma (opcional){% else %}Imagen de firma{% endif %}</label>
+            <input type="file" id="{{ papel.value }}_imagen" accept="image/png,image/jpeg" data-adjunto="firma"{% if not firmante %} required{% endif %}>
+            <p class="tenue" data-estado aria-live="polite">PNG (de preferencia con fondo transparente) o JPEG, hasta 2 MB.</p>
+          </div>
+          <noscript><p class="errores">Para subir la firma hace falta tener JavaScript activado.</p></noscript>
+          <button type="submit" class="boton">{% if firmante %}Guardar cambios{% else %}Dar de alta{% endif %}</button>
+        </form>
+      </div>
+    </section>
+  {% endfor %}
+  <script src="{% static 'js/subir-foto.js' %}" defer></script>
+  <script src="{% static 'js/adjunto.js' %}" defer></script>
+{% endblock %}

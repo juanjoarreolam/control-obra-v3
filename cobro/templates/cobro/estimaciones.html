@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+
+{% block titulo %}Estimaciones al cliente · {{ contrato }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'cobro:contratos' obra.pk %}">Contratos</a></li>
+        <li><a href="{% url 'cobro:contrato' contrato.pk %}">{{ contrato.numero }}</a></li>
+        <li><span aria-current="page">Estimaciones</span></li>
+      </ol>
+    </nav>
+    {% if prepara %}
+      <div class="cabecera__acciones">
+        {% if borrador %}
+          <a class="boton" href="{% url 'cobro:borrador' borrador.pk %}">Seguir con el borrador de la {{ borrador.numero }}</a>
+        {% else %}
+          <form method="post" action="{% url 'cobro:crear_borrador' contrato.pk %}">
+            {% csrf_token %}
+            <button type="submit" class="boton">Armar la siguiente estimación</button>
+          </form>
+        {% endif %}
+      </div>
+    {% endif %}
+  </header>
+
+  <div class="titulo">
+    <h1>Estimaciones al cliente</h1>
+    <p class="titulo__meta"><span class="folio">{{ contrato.numero }}</span><span>{{ contrato.empresa }}</span></p>
+    <p class="tenue">La carátula del contrato: cada estimación emitida con sus montos, sin IVA. Se arma un borrador a la vez, cuando la anterior ya se emitió.</p>
+  </div>
+
+  <section class="seccion" aria-labelledby="caratula">
+    <div class="seccion__cab">
+      <h2 id="caratula">Carátula{% if caratula %} <span class="seccion__cuenta">{{ caratula.filas|length }}</span>{% endif %}</h2>
+    </div>
+    {% if caratula %}
+      {% include "cobro/_caratula.html" with caratula=caratula %}
+    {% else %}
+      <p class="vacio">El contrato aún no tiene estimaciones.</p>
+    {% endif %}
+  </section>
+
+  {% if historial %}
+    <section class="seccion" aria-labelledby="historial">
+      <div class="seccion__cab">
+        <h2 id="historial">Historial del contrato <span class="seccion__cuenta">{{ historial|length }}</span></h2>
+      </div>
+      <div class="tabla tabla--ligada tabla--lista cobro-con-ligas">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Estimación</th>
+              <th scope="col">Estado</th>
+              <th scope="col">Periodo</th>
+              <th scope="col">Quién y cuándo</th>
+              <th scope="col" class="numero">Importe</th>
+              <th scope="col" class="numero">Líquido a pagar</th>
+              <th scope="col">PDF</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for e, fila in historial %}
+              <tr data-historial="{{ e.pk }}">
+                <td class="celda--folio"><a class="folio" href="{% url 'cobro:estimacion' e.pk %}">{{ e.numero }}</a></td>
+                <td class="celda--estado"><span class="etiqueta etiqueta--{{ e.estado }}">{{ e.get_estado_display|capfirst }}</span></td>
+                <td class="celda--titulo">{{ e.inicio|date:"j M Y" }} al {{ e.fin|date:"j M Y" }}</td>
+                <td class="celda--oculta cobro-quien">
+                  {% if e.emitida_por_id %}Emitió {{ e.emitida_por }} el {{ e.emitida_en|date:"j M Y, H:i" }}{% else %}Armó {{ e.creada_por }} el {{ e.creada_en|date:"j M Y" }}{% endif %}
+                  {% if e.cancelada_por_id %}<br><span class="tenue">Canceló {{ e.cancelada_por }} el {{ e.cancelada_en|date:"j M Y, H:i" }}: {{ e.motivo_de_la_cancelacion }}</span>{% endif %}
+                </td>
+                <td class="numero celda--oculta">${{ fila.importe|floatformat:"2g" }}</td>
+                <td class="numero celda--monto">${{ fila.liquido|floatformat:"2g" }}</td>
+                <td class="celda--fecha cobro-liga"><a href="{% url 'cobro:pdf' e.pk %}">{% if e.es_borrador %}De borrador{% else %}Descargar{% endif %}</a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
+{% endblock %}

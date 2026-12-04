@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% load del_subcontrato %}
+
+{% block titulo %}Contratistas · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li>Contratistas</li>
+        <li><span aria-current="page">Subcontratos y destajos</span></li>
+      </ol>
+    </nav>
+    {% if form %}
+      <div class="cabecera__acciones">
+        <a class="boton" href="#nuevo">Nuevo contrato</a>
+      </div>
+    {% endif %}
+  </header>
+
+  <div class="titulo">
+    <h1>Contratos con contratistas</h1>
+    <p class="tenue texto-corrido">Los subcontratos y destajos de {{ obra.nombre }}. Una partida de control × lote está a lo más en un contrato autorizado.</p>
+  </div>
+
+  <section class="seccion" aria-labelledby="de-la-obra">
+    <div class="seccion__cab">
+      <h2 id="de-la-obra">Contratos{% if filas %} <span class="seccion__cuenta">{{ filas|length }}</span>{% endif %}</h2>
+    </div>
+    {% if filas %}
+      <div class="tabla tabla--ligada tabla--lista">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Contrato</th>
+              <th scope="col">Contratista</th>
+              <th scope="col">Tipo</th>
+              <th scope="col">Estado</th>
+              {% if ve_montos %}<th scope="col" class="numero">Monto sin IVA</th>{% endif %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for contrato, monto in filas %}
+              <tr>
+                <td class="celda--folio"><a class="folio" href="{% url 'subcontratos:contrato' contrato.pk %}">{{ contrato.folio }}</a></td>
+                <td class="celda--titulo">{{ contrato.contratista }}</td>
+                <td class="celda--fecha">{{ contrato.get_tipo_display }}</td>
+                <td class="celda--estado"><span class="etiqueta etiqueta--{{ contrato.estado }}">{{ contrato.get_estado_display }}</span>{% if contrato.estado == "borrador" and contrato.motivo_del_rechazo %} <span class="tenue">· rechazado</span>{% endif %}</td>
+                {% if ve_montos %}<td class="numero celda--monto" data-monto-en-la-lista>{{ monto|pesos }}</td>{% endif %}
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="vacio">Sin contratos con contratistas todavía.{% if form %} Da de alta el primero abajo.{% endif %}</p>
+    {% endif %}
+  </section>
+
+  {% if form %}
+    <section class="seccion" id="nuevo" aria-labelledby="nuevo-contrato">
+      <div class="seccion__cab"><h2 id="nuevo-contrato">Nuevo contrato</h2></div>
+      <p class="tenue">Queda en borrador: después eliges su alcance y lo envías a autorización.</p>
+      <div class="en-columnas">
+        {% include "_formulario.html" with boton="Dar de alta" %}
+      </div>
+    </section>
+  {% endif %}
+{% endblock %}

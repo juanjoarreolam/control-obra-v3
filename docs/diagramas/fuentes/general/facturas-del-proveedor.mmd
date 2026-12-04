@@ -1,0 +1,110 @@
+%% Facturas del proveedor (ADR 0025): de la subida a la bandeja, su estatus en el SAT y el cuadre del pedido.
+%% Catálogo: docs/diagramas/catalogo.md, fila 11. Flujo completo: general/flujo-general.mmd.
+flowchart TB
+  subgraph entrada ["Cómo entran"]
+    direction LR
+    aMano["<b>Administrador</b><br/>Subir facturas: los XML de facturas, egresos y complementos de pago de todas las empresas a la vez, sueltos o en un ZIP tal cual"]
+    script["<b>Script del SAT</b><br/>Cada madrugada, en el equipo del administrador y en una cuenta de Windows solo suya, baja con la e.firma de cada empresa lo que le emitieron y lo sube por la entrada del script con su token"]
+    token{"¿El token sirve? Lo generó alguien que sigue activo y sube facturas, y no se revocó"}
+    sinToken["La app no recibe nada; «recordar» avisa al administrador al iniciar su sesión"]
+    tope{"¿Más de 50 comprobantes, sumando los de cada ZIP?"}
+    topeRebasado["Se rechaza la subida entera, sin guardar nada"]
+
+    script --> token
+    token -- "no" --> sinToken
+    token -- "sí" --> tope
+    aMano --> tope
+    tope -- "sí" --> topeRebasado
+  end
+
+  subgraph resultado ["Qué pasa con cada archivo"]
+    direction LR
+    lee{"¿Es un CFDI 4.0 de tipo factura, egreso o complemento de pago, a una empresa del grupo, con datos que caben?"}
+    rechazado["Rechazado con su motivo; no se guarda nada ni detiene al resto"]
+    repetido{"¿Ese UUID ya estaba?"}
+    repetida["Repetida: no se guarda otra vez; si nunca se consultó en el SAT, se consulta, y si sigue por ligar puede ligarse sola"]
+    bucket{"¿El bucket guardó su XML?"}
+    interrumpida["Subida del script interrumpida: no se guarda ninguno de la subida y contesta 503; el script la reenvía la noche siguiente"]
+    emisor{"¿Su RFC emisor es de un proveedor registrado?"}
+    sinMostrar["Guardada sin mostrar: aparece en cuanto el administrador registra al emisor o le pone su RFC a un proveedor del mismo nombre"]
+    nueva["Nueva: se guarda con sus conceptos, impuestos, relacionados y documentos pagados, y su XML en el bucket; una factura queda por ligar"]
+    sustituye{"¿Es una factura por ligar que sustituye (04) a una ligada, del mismo emisor y empresa, a un pedido emitido o cerrado, y el SAT no la reporta cancelada?"}
+    ligaSola["Se liga sola a ese pedido, con las mismas reglas que a mano"]
+
+    lee -- "no" --> rechazado
+    lee -- "sí" --> repetido
+    repetido -- "sí" --> repetida --> sustituye
+    repetido -- "no" --> bucket
+    bucket -- "no, subida a mano" --> rechazado
+    bucket -- "no, subida del script" --> interrumpida
+    bucket -- "sí" --> emisor
+    emisor -- "no" --> sinMostrar
+    emisor -- "sí" --> nueva --> sustituye
+    sustituye -- "sí" --> ligaSola
+  end
+
+  subgraph estatus ["Estatus en el SAT"]
+    direction LR
+    consulta["Al subir, pregunta al SAT si cada comprobante nuevo, o repetido que nunca se consultó, sigue vigente, sin credenciales; a lo más 5 s por consulta y 25 s por subida"]
+    contesta{"¿Contestó a tiempo?"}
+    sinConsultar["Sin consultar: cuenta como vigente"]
+    guardado["Guarda la respuesta tal como llega; si el emisor está en el 69-B, el detalle lo dice"]
+    revisar["«Revisar estatus» lo pregunta otra vez desde el detalle de la bandeja o desde el cuadre; no hay cron"]
+    cancelada["Una factura cancelada sigue a la vista, marcada: no se liga, no sustituye, no cuenta en el cuadre ni en lo por ligar; un egreso cancelado deja de restar"]
+
+    consulta --> contesta
+    contesta -- "no" --> sinConsultar
+    contesta -- "sí" --> guardado --> cancelada
+    revisar --> guardado
+  end
+
+  subgraph bandeja ["Bandeja de facturas, menú General"]
+    direction LR
+    abre["<b>Compras</b> (edita pedidos y ve costos en alguna obra) y el <b>administrador</b><br/>«Facturas» con la cuenta de las por ligar; por empresa y en cuatro pestañas: por ligar, ligadas, no son de pedido, y egresos y complementos de pago, con sus importes"]
+    propuestos["Detalle de la por ligar: los pedidos emitidos o cerrados de su proveedor y su empresa, en las obras donde quien mira liga, del más parecido al menos por lo que les falta facturar: igual a un peso, parcial o rebasa por cuánto; en otra moneda no se compara"]
+    decide{"¿Qué hace con ella? (solo quien liga)"}
+    ligar{"¿Mismo proveedor y empresa, pedido emitido o cerrado, y no cancelada?"}
+    noLiga["No se liga"]
+    ligada["Ligada al pedido, con quién y cuándo, en el historial"]
+    noEsDePedido["No es de pedido, sin motivo; se puede regresar a por ligar"]
+    saltar["Saltar: pasa a la siguiente sin decidir"]
+    desligar["Desligar una ligada: quien liga en la obra de su pedido"]
+    otraObra["En «Ligadas», el pedido y su obra solo los ve quien abre los pedidos de esa obra"]
+
+    abre --> propuestos --> decide
+    decide -- "ligar" --> ligar
+    ligar -- "no" --> noLiga
+    ligar -- "sí" --> ligada
+    decide -- "no es de pedido" --> noEsDePedido
+    decide -- "saltar" --> saltar
+    ligada --> desligar
+    ligada --> otraObra
+  end
+
+  subgraph cuadre ["Cuadre del pedido"]
+    direction LR
+    quienVe["<b>Dirección</b>, <b>control de obra</b>, <b>residente</b>, <b>compras</b> y <b>contabilidad</b>, con ver costos en la obra<br/>En el pedido y en sus pagos: lo pedido, lo recibido, lo facturado y lo pagado, con IVA, lado a lado"]
+    facturado["Facturado: las ligadas en pesos no canceladas ni sustituidas, menos los egresos que relacionan solo facturas de ese pedido, no todas canceladas. Contra los pagos va el total de los CFDI, ya con lo retenido"]
+    diferencias{"¿Una diferencia pasa de un peso? Facturado sobre el pedido o sobre lo recibido, pagado sobre lo facturado"}
+    muestra["La muestra, o «sin factura»; solo informa: no bloquea recibir ni pagar, ni avisa"]
+    listaPagos["Lista de pagos de la obra: columnas Recibido, Facturado y Diferencias, y el filtro por diferencias o sin factura"]
+    sinCostos["Quien abre el pedido sin ver costos (de serie, el almacenista) ve sus facturas sin importes"]
+
+    quienVe --> facturado --> diferencias
+    diferencias -- "sí" --> muestra
+    muestra --> listaPagos
+  end
+
+  entrada -- "los archivos de la subida" --> resultado
+  resultado -- "lo nuevo de la subida y lo repetido sin consultar" --> estatus
+  resultado -- "lo nuevo de proveedores registrados" --> bandeja
+  estatus -- "el estatus de cada comprobante" --> bandeja
+  bandeja -- "las ligadas a cada pedido" --> cuadre
+
+  classDef presupuesto fill:#e8f0fe,stroke:#1a56db,stroke-width:2px
+  classDef advertencia fill:#fff4e5,stroke:#d97706,stroke-width:2px
+  classDef bloqueo fill:#fdecea,stroke:#c62828,stroke-width:2px
+  classDef planeado stroke-dasharray:5 5
+
+  class sinToken,sinConsultar,cancelada,muestra advertencia
+  class topeRebasado,rechazado,interrumpida,noLiga bloqueo

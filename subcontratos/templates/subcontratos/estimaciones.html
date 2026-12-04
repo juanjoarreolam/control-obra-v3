@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+
+{% block titulo %}Estimaciones · {{ contrato.folio }} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'subcontratos:contratos' obra.pk %}">Contratistas</a></li>
+        <li><a href="{% url 'subcontratos:contrato' contrato.pk %}" title="{{ contrato }}">{{ contrato.folio }}</a></li>
+        <li><span aria-current="page">Estimaciones</span></li>
+      </ol>
+    </nav>
+    {% if prepara %}
+      <div class="cabecera__acciones">
+        <a class="boton" href="{% url 'subcontratos:borrador' contrato.pk %}">Borrador de la siguiente</a>
+      </div>
+    {% endif %}
+  </header>
+
+  <div class="titulo">
+    <h1>Estimaciones del {{ contrato.folio }}</h1>
+    <p class="titulo__meta"><span>{{ contrato.get_tipo_display }} con {{ contrato.contratista }}</span></p>
+    <p class="tenue texto-corrido">Cada estimación paga los incrementos de paso capturados de su alcance; dirección la autoriza antes de pasar a pago.</p>
+  </div>
+
+  <section class="seccion" aria-labelledby="enviadas">
+    <div class="seccion__cab">
+      <h2 id="enviadas">Estimaciones{% if estimaciones %} <span class="seccion__cuenta">{{ estimaciones|length }}</span>{% endif %}</h2>
+    </div>
+    {% if estimaciones %}
+      <div class="tabla tabla--ligada tabla--lista tabla--estimaciones">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Estimación</th>
+              <th scope="col">Periodo</th>
+              <th scope="col">Estado</th>
+              <th scope="col" class="numero">Importe</th>
+              <th scope="col" class="numero">Líquido</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for e in estimaciones %}
+              <tr>
+                <td class="celda--titulo"><a class="folio" href="{% url 'subcontratos:estimacion' e.pk %}">{{ e.folio }}</a></td>
+                <td class="celda--folio">{{ e.inicio|date:"j M Y" }} al {{ e.fin|date:"j M Y" }}</td>
+                <td class="celda--estado"><span class="etiqueta etiqueta--{{ e.estado }}">{{ e.get_estado_display }}</span></td>
+                <td class="numero celda--oculta">${{ e.importe|floatformat:"2g" }}</td>
+                <td class="numero celda--monto">${{ e.liquido|floatformat:"2g" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="vacio">Sin estimaciones enviadas todavía.</p>
+    {% endif %}
+  </section>
+{% endblock %}

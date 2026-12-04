@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block titulo %}Fotos de {{ concepto.clave }} · {{ estimacion }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'cobro:estimaciones' contrato.pk %}">Estimaciones</a></li>
+        <li><a href="{% url 'cobro:borrador' estimacion.pk %}">Borrador de la {{ estimacion.numero }}</a></li>
+        <li><span aria-current="page">Fotos de {{ concepto.clave }}</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Fotos de {{ concepto.clave }}</h1>
+    <p class="titulo__meta"><span>{{ del_concepto.fotos|length }} elegida{{ del_concepto.fotos|length|pluralize }}</span>{% if paginas %}<span>{{ paginas }} página{{ paginas|pluralize }}</span>{% endif %}</p>
+    <p class="tenue">{{ concepto.descripcion }}. Las que salen en el reporte fotográfico, 4 por página: elige de las del avance capturado de sus unidades o sube otras.</p>
+  </div>
+
+  {% if del_concepto.sin_foto %}
+    <p class="mensaje mensaje--warning">Sin foto: el borrador se guarda, pero no se emite hasta que el concepto tenga al menos una.</p>
+  {% endif %}
+
+  <section class="seccion" aria-labelledby="del-avance">
+    <div class="seccion__cab">
+      <h2 id="del-avance">Del avance capturado{% if propuestas %} <span class="seccion__cuenta">{{ propuestas|length }}</span>{% endif %}</h2>
+    </div>
+    {% if propuestas %}
+      <form method="post" class="formulario">
+        {% csrf_token %}
+        <ul class="fotos-de-avance__lista cobro-fotos">
+          {% for foto, ver, elegida in propuestas %}
+            <li data-propuesta="{{ foto.pk }}">
+              <label>
+                {% if ver %}<img loading="lazy" decoding="async" src="{{ ver }}" alt="Foto del avance del {{ foto.captura.fecha|date:'j M Y' }}">{% else %}<span class="tenue">El almacenamiento no responde.</span>{% endif %}
+                <span class="cobro-fotos__pie"><input type="checkbox" name="foto" value="{{ foto.pk }}"{% if elegida %} checked{% endif %}> {{ foto.captura.fecha|date:"j M Y" }} · {{ foto.captura.get_paso_display }}</span>
+              </label>
+            </li>
+          {% endfor %}
+        </ul>
+        <div class="envio">
+          <button type="submit" class="boton">Guardar las elegidas</button>
+        </div>
+      </form>
+    {% else %}
+      <p class="vacio">Las capturas de las unidades de este concepto no tienen fotos{% if not del_concepto.ligado %}: es a mano, sube las suyas{% endif %}.</p>
+    {% endif %}
+  </section>
+
+  <section class="seccion" aria-labelledby="subidas">
+    <div class="seccion__cab">
+      <h2 id="subidas">Subidas aparte{% if subidas %} <span class="seccion__cuenta">{{ subidas|length }}</span>{% endif %}</h2>
+    </div>
+    {% if subidas %}
+      <ul class="fotos-de-avance__lista cobro-fotos">
+        {% for foto, ver in subidas %}
+          <li>
+            {% if ver %}<img loading="lazy" decoding="async" src="{{ ver }}" alt="Foto subida {{ forloop.counter }}">{% else %}<span class="tenue">El almacenamiento no responde.</span>{% endif %}
+            <form method="post" action="{% url 'cobro:quitar_foto' foto.pk %}">
+              {% csrf_token %}
+              <button type="submit" class="boton boton--secundario">Quitar</button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+    <form method="post" action="{% url 'cobro:subir_fotos' estimacion.pk concepto.pk %}" class="formulario cobro-angosto" data-subida="{% url 'cobro:subida_de_foto' estimacion.pk %}" data-maximo="8">
+      {% csrf_token %}
+      <div class="fotos-de-avance">
+        <label for="fotos-del-concepto"><strong>Subir fotos (hasta 8 a la vez)</strong></label>
+        <input type="file" id="fotos-del-concepto" accept="image/*" multiple data-fotos>
+        <p class="tenue" data-estado-fotos aria-live="polite">Elígelas de la galería o tómalas con la cámara.</p>
+        <ul class="fotos-de-avance__lista" data-vistas></ul>
+      </div>
+      <noscript><p class="errores">Para subir fotos hace falta tener JavaScript activado.</p></noscript>
+      <button type="submit" class="boton">Agregar las fotos</button>
+    </form>
+    <script src="{% static 'js/subir-foto.js' %}" defer></script>
+    <script src="{% static 'js/fotos-de-avance.js' %}" defer></script>
+  </section>
+{% endblock %}

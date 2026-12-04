@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=390">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,400..800&display=swap" rel="stylesheet">
+<style>
+  :root { --pasta:#16352A; --verde:#1F6B47; --fondo:#F3F5F1; --hoja:#FFFFFF; --regla:#C9D6CC; --texto:#17201B; --tenue:#56635B; --folio:#B3261E; --firma:#1D3F8F; --falta:#A86A12; }
+  * { box-sizing:border-box; margin:0; }
+  html, body { width:390px; height:844px; overflow:hidden; }
+  body { font-family:"Archivo", system-ui, sans-serif; background:var(--fondo); color:var(--texto); font-size:16px; line-height:1.35; }
+  .barra { height:56px; background:var(--pasta); color:#fff; display:flex; align-items:center; justify-content:space-between; padding:0 16px; }
+  .marca { font-weight:800; font-stretch:80%; font-size:19px; letter-spacing:.01em; }
+  .barra__der { display:flex; gap:12px; align-items:center; font-size:14px; }
+  .avisos { border:1px solid rgba(255,255,255,.35); border-radius:4px; padding:4px 8px; font-weight:600; }
+  .avisos b { color:#FFD9A0; }
+  .yo { width:32px; height:32px; border-radius:50%; background:#2C5A46; display:grid; place-items:center; font-weight:700; font-size:13px; }
+  .contexto { padding:14px 16px 0; font-size:13px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--tenue); }
+  h1 { padding:2px 16px 0; font-size:28px; font-weight:800; font-stretch:85%; display:flex; align-items:baseline; gap:10px; }
+  h1 span { font-size:16px; font-weight:700; color:var(--folio); font-variant-numeric:tabular-nums; }
+  .sub { padding:0 16px 12px; color:var(--tenue); font-size:15px; }
+  .nota { margin:0 12px 10px; background:var(--hoja); border:1px solid var(--regla); border-radius:3px; }
+  .nota__cab { display:flex; justify-content:space-between; align-items:baseline; padding:10px 14px 0; font-size:13px; }
+  .folio { color:var(--folio); font-weight:800; font-variant-numeric:tabular-nums; letter-spacing:.04em; font-size:15px; }
+  .obra { color:var(--tenue); font-weight:600; }
+  .nota__que { padding:2px 14px 0; font-size:13px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:var(--falta); }
+  .nota__cuerpo { padding:4px 14px 10px; display:flex; justify-content:space-between; align-items:flex-end; gap:12px; }
+  .insumo { font-size:16px; font-weight:600; }
+  .prov { font-size:14px; color:var(--tenue); }
+  .cant { text-align:right; font-weight:800; font-stretch:80%; font-size:28px; font-variant-numeric:tabular-nums; line-height:1; white-space:nowrap; }
+  .cant small { display:block; font-size:13px; font-weight:600; font-stretch:100%; color:var(--tenue); }
+  .llenado { margin:0 14px 10px; height:6px; background:#E6ECE7; border-radius:1px; position:relative; }
+  .llenado i { position:absolute; inset:0 auto 0 0; background:var(--verde); }
+  .llenado__txt { margin:-6px 14px 10px; font-size:13px; color:var(--tenue); display:flex; justify-content:space-between; }
+  .firmas { display:grid; grid-template-columns:repeat(3,1fr); border-top:1px solid var(--regla); }
+  .firma { padding:7px 10px 8px; border-left:1px solid var(--regla); font-size:13px; }
+  .firma:first-child { border-left:0; }
+  .firma dt { font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--tenue); }
+  .firma dd { color:var(--firma); font-weight:600; border-bottom:1px solid var(--firma); padding-bottom:1px; }
+  .firma--falta dd { color:var(--falta); border-bottom:1.5px dashed var(--falta); }
+  .nota__accion { display:flex; gap:8px; padding:10px 14px 12px; border-top:1px solid var(--regla); }
+  .boton { flex:1; min-height:48px; border-radius:4px; background:var(--verde); color:#fff; font:inherit; font-weight:700; font-size:16px; border:0; }
+  .boton--2 { flex:0 0 auto; padding:0 16px; background:transparent; color:var(--texto); border:1px solid var(--regla); font-weight:600; }
+  .navinf { position:fixed; left:0; right:0; bottom:0; height:68px; background:var(--hoja); border-top:1px solid var(--regla); display:grid; grid-template-columns:repeat(4,1fr); }
+  .navinf a { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; font-size:12px; font-weight:600; color:var(--tenue); text-decoration:none; }
+  .navinf a.activo { color:var(--pasta); box-shadow:inset 0 3px 0 var(--verde); }
+  .navinf svg { width:22px; height:22px; stroke:currentColor; fill:none; stroke-width:1.8; }
+  .badge { background:var(--folio); color:#fff; border-radius:8px; padding:0 5px; font-size:11px; }
+</style>
+</head>
+<body>
+  <header class="barra">
+    <span class="marca">Control de Obra</span>
+    <span class="barra__der"><span class="avisos">Avisos <b>3</b></span><span class="yo">LM</span></span>
+  </header>
+  <p class="contexto">Sábado 18 oct · Almacén</p>
+  <h1>Pendientes <span>4</span></h1>
+  <p class="sub">Lo que espera tu firma o tu acción.</p>
+
+  <article class="nota">
+    <div class="nota__cab"><span class="folio">CIMA-142</span><span class="obra">Bosques Arboleda</span></div>
+    <p class="nota__que">Pedido por recibir</p>
+    <div class="nota__cuerpo">
+      <div><p class="insumo">Cemento gris CPC 30R</p><p class="prov">Materiales del Arboleda · 2 renglones</p></div>
+      <p class="cant">120<small>bultos</small></p>
+    </div>
+    <div class="llenado"><i style="width:35%"></i></div>
+    <p class="llenado__txt"><span>Recibido 42 de 120</span><span>falta 78</span></p>
+    <dl class="firmas">
+      <div class="firma"><dt>Emitió</dt><dd>Compras · 14 oct</dd></div>
+      <div class="firma"><dt>Autorizó</dt><dd>Dirección · 15 oct</dd></div>
+      <div class="firma firma--falta"><dt>Recibe</dt><dd>Tú</dd></div>
+    </dl>
+    <div class="nota__accion"><button class="boton">Recibir entrega</button><button class="boton boton--2">Ver</button></div>
+  </article>
+
+  <article class="nota">
+    <div class="nota__cab"><span class="folio">T-7</span><span class="obra">Bosques Arboleda</span></div>
+    <p class="nota__que">Traspaso por recibir</p>
+    <div class="nota__cuerpo">
+      <div><p class="insumo">Varilla corrugada 3/8″</p><p class="prov">Envía Las Alamedas · 16 oct</p></div>
+      <p class="cant">2.10<small>ton</small></p>
+    </div>
+    <dl class="firmas">
+      <div class="firma"><dt>Envió</dt><dd>Almacén LA · 16 oct</dd></div>
+      <div class="firma firma--falta"><dt>Recibe</dt><dd>Tú</dd></div>
+      <div class="firma"><dt>&nbsp;</dt><dd style="border:0">&nbsp;</dd></div>
+    </dl>
+  </article>
+
+  <nav class="navinf">
+    <a class="activo" href="#"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5z M8 9h8 M8 13h8 M8 17h5"/></svg>Pendientes <span class="badge">4</span></a>
+    <a href="#"><svg viewBox="0 0 24 24"><path d="M3 10l9-6 9 6v10H3z M8 20v-6h8v6"/></svg>Almacén</a>
+    <a href="#"><svg viewBox="0 0 24 24"><path d="M4 6h16l-2 9H6z M9 20h.01 M17 20h.01"/></svg>Compras</a>
+    <a href="#"><svg viewBox="0 0 24 24"><path d="M4 6h16 M4 12h16 M4 18h16"/></svg>Obra</a>
+  </nav>
+</body>
+</html>

@@ -1,0 +1,387 @@
+"""Salidas del almacén a la obra y devoluciones al almacén.
+
+    registrar(quien, insumo, partida, cantidad, *, recibe, unidad=None, nota="") -> Salida
+    registrar_envio(quien, insumo, {partida: cantidad}, *, recibe, unidad=None, nota="")
+        -> [Salida]                                 # una por partida, todo o nada
+    de_la_obra(obra) -> QuerySet[Salida]            # la más reciente primero
+    devolver(quien, salida, cantidad, *, nota="") -> DevolucionAlAlmacen  # en su unidad
+    por_devolver(salida) -> Decimal                 # lo que salió menos lo devuelto, en su unidad
+    explotado(partida, insumo) -> Decimal | None    # su explosión en la partida, sin anidadas
+    propuestas(insumo, maximo=10) -> [PartidaDeControl]  # de dónde vino: la más reciente primero
+    referencias(insumo, partidas) -> {partida_pk: Decimal}  # lo recibido ahí menos lo salido neto
+    registrar_propuestas(nombre, fuente, *, recibido=None)  # otra app dice de dónde vino
+    SalidaRechazada                                 # el mensaje es para quien la intentó
+
+La salida se carga a una partida de control y al lote que tiene hoy, que la salida guarda (en
+urbanización, solo a la partida): si una versión nueva mueve la partida a otro lote, lo que ya
+salió conserva el suyo. Dice quién recibe: un usuario, un contratista o un nombre en texto. La
+cantidad va en la `unidad` de compra (o en la de Opus, sin unidad); el libro la convierte a
+unidad de Opus (`almacen.unidades.Cantidad`) y la saca al costo promedio. Nunca rebasa la
+existencia: lo que el libro rechaza llega tal cual (`libro.MovimientoRechazado`, con el insumo y
+la causa). La que cubre la existencia salvo el residuo de convertir se la lleva toda
+(`trabajo.lo_que_sale`): la salida guarda en `cantidad_en_opus` lo que el libro mueve, y con
+eso se decide «fuera de explosión». Quién puede lo decide la vista (`EDITAR_ALMACEN`).
+
+Un **envío** a varios conceptos (`registrar_envio`) es una salida por partida con la misma unidad
+y el mismo «quién recibe», en una sola transacción: todo o nada. Entre todas no rebasan la
+existencia, que es una sola para toda la obra: se le pregunta al libro por la suma y, si la cubre
+salvo el residuo de convertir, la última partida se lleva lo que queda. Lo que una salida lee (si
+la partida admite cargos, su explosión, lo cargado y el saldo) el envío lo lee una vez para todas
+(`trabajo.en_fila`): sus consultas no crecen con sus partidas.
+
+Las dos corren en la unidad de trabajo del almacén (`libro.unidad_de_trabajo`) con su insumo:
+dos salidas a la vez se forman en fila y la segunda decide si queda fuera de explosión viendo
+ya a la primera; la devolución bloquea antes su salida (el documento), así dos devoluciones de
+la misma salida no devuelven más de lo que salió.
+
+La **devolución al almacén** es el sobrante del frente que regresa: se registra contra su
+salida, entra al costo de esa salida (así no mueve el costo promedio de lo demás) y resta de su
+partida y su lote. Devolver todo lo que queda de una salida regresa lo que salió menos lo ya
+devuelto. Lo cargado a cada partida es `almacen.libro.cargado`.
+
+**Propuestas**: si el material vino de una requisición, la salida propone su partida y su
+lote. `almacen` no conoce las requisiciones (están arriba, en `compras`): compras registra
+en `ComprasConfig.ready` una fuente `fuente(insumo) -> [PartidaDeControl]`.
+
+**Referencia** de cada concepto propuesto: lo que la fuente dice que llegó al almacén para él
+(`recibido(insumo) -> {partida_pk: Decimal}`, en unidad de Opus) menos lo que ya salió del insumo
+a él, neto de lo que volvió de esas salidas por devolución al almacén; si da negativa, cero. Es
+una guía, no un tope: el tope es la existencia.
+"""
+
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from decimal import Decimal
+
+from django.contrib.auth import get_user_model
+from django.db import transaction
+from django.db.models import QuerySet, Sum
+
+from almacen import libro, unidades
+from almacen.cifras import exacta
+from almacen.models import DevolucionAlAlmacen, Salida, TipoDeDocumento
+from cuentas.models import Contratista
+from presupuesto import vigente
+from presupuesto.models import Insumo, PartidaDeControl
+from presupuesto.vigente import Cargo
+
+CERO = Decimal(0)
+
+_MAXIMO_DE_PROPUESTAS = 10
+
+FuenteDePropuestas = Callable[[Insumo], Iterable[PartidaDeControl]]
+_fuentes_de_propuestas: dict[str, FuenteDePropuestas] = {}
+RecibidoPorConcepto = Callable[[Insumo], Mapping[int, Decimal]]
+_recibido_por_fuente: dict[str, RecibidoPorConcepto] = {}
+
+
+class SalidaRechazada(Exception):
+    """La salida o la devolución no se pueden registrar; el mensaje es para quien lo intentó."""
+
+
+@transaction.atomic
+def registrar(quien, insumo, partida, cantidad: Decimal, *, recibe, unidad=None, nota="") -> Salida:
+    """Saca `cantidad` (en `unidad`, o en la de Opus si es None) del insumo y la carga a
+    `partida`. Si con ella lo cargado a la partida rebasa su explosión (o el insumo no está en
+    ella) se registra igual, marcada «fuera de explosión»."""
+    _validar_partidas(insumo, [partida])
+    _validar_unidad(insumo, unidad)
+    _validar_cantidad(cantidad)
+    with libro.unidad_de_trabajo([insumo]) as trabajo:
+        salida = _sacar(
+            trabajo.en_fila(insumo),
+            quien,
+            insumo,
+            partida,
+            unidades.Cantidad.en(cantidad, unidad),
+            unidad=unidad,
+            en_la_explosion=explotado(partida, insumo),
+            cargado=trabajo.cargado(partida, insumo),
+            nota=nota,
+            quien_recibe=_quien_recibe(recibe),
+        )
+        unidades.anotar(insumo, TipoDeDocumento.SALIDA, unidad)
+    return salida
+
+
+@transaction.atomic
+def registrar_envio(
+    quien, insumo, cantidades: dict, *, recibe, unidad=None, nota=""
+) -> list[Salida]:
+    """Un envío a varios conceptos en sus lotes: una salida por cada partida de `cantidades`
+    ({partida: cantidad}, en `unidad`), como las de `registrar` y en ese orden, todas con el
+    mismo `recibe` y la misma `nota`. Todo o nada: si una se rechaza, no queda ninguna. Entre
+    todas no rebasan la existencia, según el libro (`trabajo.en_fila`, con el insumo ya
+    bloqueado, así que nadie la cambia mientras tanto): si la cubren salvo el residuo de convertir,
+    la última se lleva lo que queda.
+
+    Lo que `registrar` lee por salida (si la partida admite cargos, su explosión, lo cargado y el
+    saldo) se lee una vez para todas, y la unidad se anota una vez: por partida quedan la salida
+    y su movimiento. Cada una decide «fuera de explosión» con lo cargado antes del envío (las
+    partidas no se repiten) y con lo que de verdad sale."""
+    if not cantidades:
+        raise SalidaRechazada("Anota cuánto sale a al menos una partida.")
+    for cantidad in cantidades.values():
+        _validar_cantidad(cantidad)
+    _validar_unidad(insumo, unidad)
+    with libro.unidad_de_trabajo([insumo]) as trabajo:
+        fila = trabajo.en_fila(insumo)
+        # Le pregunta al libro por todas juntas: la última partida se lleva lo que queda.
+        todas = unidades.Cantidad.en(sum(cantidades.values(), CERO), unidad)
+        if (sale := fila.lo_que_sale(todas)) > fila.existencia:
+            # Lo que sale cada una, sumado; o lo que saca la suma, si es más: lo que rebasa aunque
+            # su conversión redondeada dé la existencia (`unidades.lo_que_sale`).
+            suma = max(
+                sale,
+                sum(
+                    (
+                        unidades.Cantidad.en(cantidad, unidad).en_opus
+                        for cantidad in cantidades.values()
+                    ),
+                    CERO,
+                ),
+            )
+            raise SalidaRechazada(
+                f"Entre todas las partidas salen {exacta(suma)} {insumo.unidad} y hay "
+                f"{exacta(fila.existencia)} {insumo.unidad} en el almacén: no se registró ninguna."
+            )
+        partidas = list(cantidades)
+        _validar_partidas(insumo, partidas)
+        explosion = vigente.explosion_por_partida(partidas)
+        cargado = trabajo.cargado_a(partidas, insumo)
+        quien_recibe = _quien_recibe(recibe)
+        registradas = [
+            _sacar(
+                fila,
+                quien,
+                insumo,
+                partida,
+                unidades.Cantidad.en(cantidad, unidad),
+                unidad=unidad,
+                en_la_explosion=_del_insumo(explosion.get(partida, []), insumo),
+                cargado=cargado[partida.pk],
+                nota=nota,
+                quien_recibe=quien_recibe,
+            )
+            for partida, cantidad in cantidades.items()
+        ]
+        unidades.anotar(insumo, TipoDeDocumento.SALIDA, unidad)
+    return registradas
+
+
+def _sacar(
+    fila: libro.SalidasEnFila,
+    quien,
+    insumo,
+    partida,
+    en_su_unidad: unidades.Cantidad,
+    *,
+    unidad,
+    en_la_explosion: Decimal | None,
+    cargado: Decimal,
+    nota,
+    quien_recibe: dict,
+) -> Salida:
+    """Una salida a `partida` y su movimiento en `fila`, con la cantidad capturada
+    (`en_su_unidad`, en `unidad`): guarda lo que mueve el libro (`fila.lo_que_sale`) y, con
+    eso, si queda «fuera de explosión» frente a `en_la_explosion` y lo `cargado` antes (en
+    unidad de Opus). Lo que rechace el libro llega tal cual."""
+    sale = fila.lo_que_sale(en_su_unidad)  # lo que mueve el libro
+    salida = Salida.objects.create(
+        insumo=insumo,
+        partida=partida,
+        lote_id=partida.lote_id,
+        unidad_de_compra=unidad,
+        unidad=en_su_unidad.unidad.nombre_en(insumo),
+        factor=en_su_unidad.unidad.factor,
+        cantidad=en_su_unidad.cantidad,
+        cantidad_en_opus=sale,
+        fuera_de_explosion=_rebasa(en_la_explosion, cargado, sale),
+        nota=(nota or "").strip(),
+        registrada_por=quien,
+        **quien_recibe,
+    )
+    fila.salida(en_su_unidad, partida=partida, lote=partida.lote, origen=salida, quien=quien)
+    return salida
+
+
+@transaction.atomic
+def devolver(quien, salida: Salida, cantidad: Decimal, *, nota="") -> DevolucionAlAlmacen:
+    """Regresa al almacén `cantidad` (en la unidad de la salida) del sobrante del frente: vuelve
+    a la existencia al costo de la salida y resta de su partida (y su lote). No se devuelve más
+    de lo que salió menos lo ya devuelto. Se convierte por acumulados (lo devuelto hasta hoy
+    más esta parte, menos lo devuelto), y devolver todo lo que queda regresa lo que salió (en la
+    de Opus) menos lo ya devuelto: devolver toda la salida, de una vez o en partes, deja en cero
+    lo cargado, aunque la salida se haya llevado la existencia salvo el residuo de convertir."""
+    Salida.objects.select_for_update(of=("self",)).filter(pk=salida.pk).exists()
+    if cantidad is None or cantidad <= 0:
+        raise SalidaRechazada("La cantidad que regresa debe ser mayor que cero.")
+    with libro.unidad_de_trabajo([salida.insumo]) as trabajo:
+        devuelto = _devuelto(salida)  # con la salida bloqueada: lo ya devuelto no cambia
+        queda = salida.cantidad - devuelto.cantidad
+        if cantidad > queda:
+            raise SalidaRechazada(
+                f"No se devuelve más de lo que salió. Quedan {exacta(queda)} {salida.unidad} "
+                "por devolver."
+            )
+        if cantidad == queda:  # todo lo que queda: lo que salió menos lo ya devuelto
+            regresa = unidades.Cantidad(salida.cantidad_en_opus - devuelto.en_opus)
+        else:
+            regresa = unidades.Cantidad(
+                cantidad,
+                unidades.Unidad(salida.unidad, salida.factor),
+                despues_de=devuelto.cantidad,
+            )
+        devolucion = DevolucionAlAlmacen.objects.create(
+            salida=salida,
+            cantidad=cantidad,
+            cantidad_en_opus=regresa.en_opus,
+            nota=(nota or "").strip(),
+            registrada_por=quien,
+        )
+        (movimiento,) = libro.del_origen(salida)
+        trabajo.entrada(
+            salida.insumo,
+            regresa,
+            costo_unitario=movimiento.costo_unitario,
+            partida=salida.partida,
+            lote=salida.lote,
+            origen=devolucion,
+            quien=quien,
+        )
+        unidades.anotar(
+            salida.insumo, TipoDeDocumento.DEVOLUCION_AL_ALMACEN, salida.unidad_de_compra
+        )
+    return devolucion
+
+
+def por_devolver(salida: Salida) -> Decimal:
+    """Lo que salió menos lo ya devuelto, en la unidad de la salida."""
+    return salida.cantidad - _devuelto(salida).cantidad
+
+
+@dataclass(frozen=True)
+class _Devuelto:
+    cantidad: Decimal  # en la unidad de la salida
+    en_opus: Decimal
+
+
+def _devuelto(salida: Salida) -> _Devuelto:
+    """Lo ya devuelto de la salida, en su unidad y en la de Opus. Una consulta."""
+    totales = salida.devoluciones.aggregate(
+        cantidad=Sum("cantidad"), en_opus=Sum("cantidad_en_opus")
+    )
+    return _Devuelto(totales["cantidad"] or CERO, totales["en_opus"] or CERO)
+
+
+def registrar_propuestas(
+    nombre: str, fuente: FuenteDePropuestas | None, *, recibido: RecibidoPorConcepto | None = None
+) -> None:
+    """Declara de dónde vino un insumo, p. ej. `"requisiciones"`: `fuente(insumo)` da las
+    partidas de control a proponer, la más reciente primero, y `recibido(insumo)`, lo que llegó
+    al almacén para cada una ({partida_pk: Decimal}, en unidad de Opus), para su referencia.
+    `None` la quita."""
+    _recibido_por_fuente.pop(nombre, None)
+    if fuente is None:
+        _fuentes_de_propuestas.pop(nombre, None)
+        return
+    _fuentes_de_propuestas[nombre] = fuente
+    if recibido is not None:
+        _recibido_por_fuente[nombre] = recibido
+
+
+def referencias(insumo, partidas) -> dict[int, Decimal]:
+    """{partida_pk: referencia} de cada una de `partidas`: lo recibido al almacén para ella según
+    las fuentes menos lo que ya salió del insumo a ella y no volvió por devolución al almacén, en
+    unidad de Opus; cero si da negativa. No es un tope."""
+    pks = [p.pk for p in partidas]
+    recibido = dict.fromkeys(pks, CERO)
+    for _, de_la_fuente in sorted(_recibido_por_fuente.items()):
+        for pk, cantidad in de_la_fuente(insumo).items():
+            if pk in recibido:
+                recibido[pk] += cantidad
+    salido = dict(
+        Salida.objects.filter(insumo=insumo, partida__in=pks)
+        .values("partida")
+        .annotate(total=Sum("cantidad_en_opus"))
+        .order_by()
+        .values_list("partida", "total")
+    )
+    devuelto = dict(
+        DevolucionAlAlmacen.objects.filter(salida__insumo=insumo, salida__partida__in=pks)
+        .values("salida__partida")
+        .annotate(total=Sum("cantidad_en_opus"))
+        .order_by()
+        .values_list("salida__partida", "total")
+    )
+    return {
+        pk: max(recibido[pk] - (salido.get(pk, CERO) - devuelto.get(pk, CERO)), CERO) for pk in pks
+    }
+
+
+def propuestas(insumo, maximo: int | None = _MAXIMO_DE_PROPUESTAS) -> list[PartidaDeControl]:
+    """Las partidas de control a proponer para sacar el insumo (sin repetir y solo las que
+    admiten cargos), en el orden de las fuentes: a lo más `maximo`, o todas con None."""
+    vistas: dict[int, PartidaDeControl] = {}
+    for _, fuente in sorted(_fuentes_de_propuestas.items()):
+        for partida in fuente(insumo):
+            vistas.setdefault(partida.pk, partida)
+    cargos = vigente.admite_cargos(insumo.obra_id, vistas.values())
+    admiten = [p for p in vistas.values() if cargos[p] is Cargo.ADMITE]
+    return admiten if maximo is None else admiten[:maximo]
+
+
+def _rebasa(en_la_explosion: Decimal | None, cargado: Decimal, cantidad: Decimal) -> bool:
+    """¿`cantidad` más sobre lo `cargado` rebasa lo que trae la explosión (None: no está)?"""
+    return en_la_explosion is None or cargado + cantidad > en_la_explosion
+
+
+def explotado(partida, insumo) -> Decimal | None:
+    """Cuánto del insumo trae la explosión de la partida (unidad de Opus), o None si no está en
+    ella. Solo lo que es de la partida: lo de una partida anidada cuenta en la de adentro, igual
+    que en el saldo por requisitar. Lo que compara «fuera de explosión» y lo que muestra la
+    captura de la salida."""
+    return _del_insumo(vigente.explosion_por_partida([partida]).get(partida, []), insumo)
+
+
+def _del_insumo(explosion, insumo) -> Decimal | None:
+    """Cuánto del insumo trae `explosion` (la de una partida), o None si no está en ella."""
+    return next((e.cantidad for e in explosion if e.insumo.pk == insumo.pk), None)
+
+
+def _validar_partidas(insumo, partidas) -> None:
+    """Que cada partida admita cargos en la obra del insumo; rechaza con la primera que no, en
+    su orden. Una lectura para todas."""
+    cargos = vigente.admite_cargos(insumo.obra_id, partidas)
+    for partida in partidas:
+        if cargos[partida] is Cargo.DE_OTRA_OBRA:
+            raise SalidaRechazada(f"«{partida}» es de otra obra.")
+        if cargos[partida] is not Cargo.ADMITE:
+            raise SalidaRechazada(
+                f"«{partida}» ya no está en el presupuesto vigente: no admite cargos nuevos."
+            )
+
+
+def _validar_unidad(insumo, unidad) -> None:
+    if unidad is not None and not unidades.aplica(unidad, insumo):
+        raise SalidaRechazada(f"«{unidad.nombre}» no es una unidad de {insumo.descripcion}.")
+
+
+def _validar_cantidad(cantidad: Decimal | None) -> None:
+    if cantidad is None or cantidad <= 0:
+        raise SalidaRechazada("La cantidad que sale debe ser mayor que cero.")
+
+
+def _quien_recibe(recibe) -> dict:
+    if isinstance(recibe, Contratista):
+        return {"recibe_contratista": recibe}
+    if isinstance(recibe, get_user_model()):
+        return {"recibe_usuario": recibe}
+    nombre = (recibe or "").strip() if isinstance(recibe, str) or recibe is None else ""
+    if not nombre:
+        raise SalidaRechazada("Anota quién recibe el material.")
+    return {"recibe_nombre": nombre[:120]}
+
+
+def de_la_obra(obra) -> QuerySet[Salida]:
+    return Salida.objects.filter(insumo__obra=obra)

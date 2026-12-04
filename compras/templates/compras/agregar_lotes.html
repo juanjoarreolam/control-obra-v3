@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+
+{% block titulo %}Agregar por partida · Control de Obra{% endblock %}
+
+{% block contenido %}
+  {% include "compras/_pasos.html" with paso="2 de 4" %}
+  <div class="titulo">
+    <h1>{{ posicion.nombre }}: ¿para qué lotes?</h1>
+    <p class="titulo__meta"><span>Si marcas varios, la cantidad se reparte según lo que le falta a cada uno.</span></p>
+  </div>
+  {% include "presupuesto/_fuera_de_los_lotes_de_la_posicion.html" with angosto=True %}
+  {% if manzanas or etapas %}
+    <div class="formulario--angosto" data-agrupar-lotes>{% include "_filtro_de_lotes.html" with solo_agrupar=True %}</div>
+  {% endif %}
+  <form method="get" class="formulario formulario--angosto" data-lotes>
+    <div class="seccion">
+      <p class="acciones"><a class="boton boton--secundario" href="?{% for partida in en_sus_lotes %}p={{ partida.pk }}{% if not forloop.last %}&amp;{% endif %}{% endfor %}">Todos los lotes ({{ en_sus_lotes|length }})</a></p>
+      {% if grupos %}
+        <div class="tabla tabla--casillas">
+          <table>
+            {% for grupo in grupos %}
+              <tbody data-grupo="{{ grupo.etiqueta }}">
+                {% include "_banda_de_grupo.html" with columnas=1 %}
+                {% for partida in grupo.filas %}
+                  <tr><td>{% include "compras/_casilla_de_lote.html" %}</td></tr>
+                {% endfor %}
+              </tbody>
+            {% endfor %}
+          </table>
+        </div>
+      {% else %}
+        <ul class="casillas">
+          {% for partida in en_sus_lotes %}
+            <li>{% include "compras/_casilla_de_lote.html" %}</li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    </div>
+    <button type="submit" class="boton boton--fijo">Siguiente</button>
+  </form>
+{% endblock %}

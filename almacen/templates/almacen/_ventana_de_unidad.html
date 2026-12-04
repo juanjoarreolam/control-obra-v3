@@ -1,0 +1,36 @@
+{% load static %}
+{% comment %}La ventana «Otra unidad…»: una sola por página, para todos los selectores de unidad de la captura (almacen/_selector_de_unidad.html). Va fuera del formulario de la captura: lleva el suyo, con su CSRF; abierta desde una emergente ([popover]), va dentro de ella, para no cerrarla. La abre, la llena y la atiende static/js/otra-unidad.js, que también se carga aquí; sin JavaScript nunca se abre y «Otra unidad…» lleva a la página de unidades.
+
+Se busca la unidad en el catálogo mientras se escribe (data-ventana-catalogo: si el insumo ya la tiene, con su equivalencia y «Elegir»), se escribe la equivalencia en el sentido que se sepa (data-ventana-sentido: «1 nueva = x de Opus» o, al revés, «1 de Opus = x nueva»), se ve leída al revés (data-ventana-lectura, la calcula el servidor) y se agrega; data-ventana-aviso dice el error, que ya existe o los parecidos, que se pueden agregar de todos modos.{% endcomment %}
+<dialog class="emergente ventana-de-unidad" data-ventana-de-unidad aria-labelledby="ventana-de-unidad-titulo">
+  <form method="post" class="formulario" novalidate>
+    {% csrf_token %}
+    <div>
+      <h2 id="ventana-de-unidad-titulo">Otra unidad</h2>
+      <p class="tenue" data-ventana-insumo></p>
+    </div>
+    <div>
+      <label for="ventana-de-unidad-nombre">Unidad</label>
+      <input type="text" id="ventana-de-unidad-nombre" name="nombre" maxlength="40" autocomplete="off" spellcheck="false" aria-describedby="ventana-de-unidad-ayuda" data-ventana-nombre>
+      <span class="helptext" id="ventana-de-unidad-ayuda">Búscala en el catálogo; si no está, escríbela.</span>
+    </div>
+    <ul class="ventana-de-unidad__catalogo" aria-label="En el catálogo" data-ventana-catalogo hidden></ul>
+    <fieldset>
+      <legend>La equivalencia que sabes</legend>
+      {% comment %}El texto de cada opción va en un solo <span>: la etiqueta es flex (.formulario) y, suelto, cada pedazo sería un elemento con su hueco («1  sa  en  bulto»).{% endcomment %}
+      <label><input type="radio" name="sentido" value="" checked data-ventana-sentido> <span>1 <span data-ventana-nueva>unidad</span> en <span data-ventana-opus></span></span></label>
+      <label><input type="radio" name="sentido" value="al_reves" data-ventana-sentido> <span>1 <span data-ventana-opus></span> en <span data-ventana-nueva>unidad</span></span></label>
+    </fieldset>
+    <div>
+      <label for="ventana-de-unidad-factor">1 <span data-ventana-de>unidad</span> equivale a (en <span data-ventana-en></span>)</label>
+      <input type="number" id="ventana-de-unidad-factor" name="factor" inputmode="decimal" step="any" min="0" aria-describedby="ventana-de-unidad-lectura" data-ventana-factor>
+      <span class="helptext" id="ventana-de-unidad-lectura" aria-live="polite" data-ventana-lectura hidden>Es decir, <span data-ventana-otra-lectura></span>.</span>
+    </div>
+    <div class="mensaje mensaje--warning ventana-de-unidad__aviso" role="alert" data-ventana-aviso hidden></div>
+    <div class="acciones">
+      <button type="submit" class="boton" data-ventana-agregar>Agregar</button>
+      <button type="button" class="boton boton--secundario" data-ventana-cancelar>Cancelar</button>
+    </div>
+  </form>
+</dialog>
+<script src="{% static 'js/otra-unidad.js' %}" defer></script>

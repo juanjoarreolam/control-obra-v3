@@ -1,0 +1,83 @@
+%% Reporte de costo de una obra (ADR 0016) y reporte de la bolsa: de dónde sale cada cifra y quién lo ve.
+%% Catálogo: docs/diagramas/catalogo.md, fila 2. Flujo completo: general/flujo-general.mmd.
+flowchart TB
+  subgraph acceso ["Quién lo ve"]
+    direction LR
+    quien["<b>Dirección</b>, <b>control de obra</b> y <b>contabilidad</b><br/>Lo abren desde el menú de la obra; nadie lo edita"]
+    permisos{"¿Tiene «ver reportes» y además «ver costos» en esa obra?"}
+    noEntra["No entra"]
+    veBolsa{"¿Ve los montos de la bolsa en esa obra?"}
+    conBolsa["Lo lee completo, con el renglón de la bolsa y el total de Opus (de serie, dirección)"]
+    sinBolsa["Lo lee sin la bolsa: la vista de la obra, la de por semana y sus Excel van sin su renglón, con el presupuesto total y el real sin ella y sin el total de Opus (de serie, control de obra y contabilidad)"]
+    al["Elige el día del acumulado («Acumulado al»): vacío o futuro es hoy. Todo se calcula al consultar, con la versión vigente; nada se guarda"]
+
+    quien --> permisos
+    permisos -- "no" --> noEntra
+    permisos -- "sí" --> veBolsa
+    veBolsa -- "sí" --> conBolsa
+    veBolsa -- "no" --> sinBolsa
+    conBolsa --> al
+    sinBolsa --> al
+  end
+
+  subgraph ganado ["Presupuesto ganado"]
+    direction LR
+    explosion["Explosión de cada partida de control vigente en su lote, sin lo de porcentaje (la bolsa), por tipo de insumo: materiales y equipo, mano de obra, subcontrato"]
+    paso["Paso de la partida en su lote a esa fecha, por fecha de captura; la que una versión dejó fuera de los lotes va en 0"]
+    ganadoPorTipo["Ganado = explosión × paso / 100; la bolsa, lo que no cubre ninguna partida y las partidas fuera de los lotes no tienen ganado"]
+
+    explosion --> ganadoPorTipo
+    paso --> ganadoPorTipo
+  end
+
+  subgraph real ["Costo real, sin IVA"]
+    direction LR
+    materiales["Materiales y equipo: consumo del almacén por partida y lote (salidas menos devoluciones, y lo que llegó directo al frente) más las compras previas con partida, sin lo que de ellas seguía en el almacén al hacer el inventario inicial, que cuenta al salir"]
+    manoDeObra["Mano de obra: nómina previa y nóminas semanales hasta la semana del acumulado"]
+    subcontrato["Subcontrato: devengado de cada contrato autorizado a esa fecha, precio × (paso a la fecha − paso base), más lo que ya traía estimado; lo que salió del alcance cuenta hasta el paso con que salió"]
+    bolsa["Bolsa de la obra: lo recibido de ella, menos lo devuelto; solo a quien la ve"]
+    sinPartida["Sin partida de control: faltante del inventario inicial y compras previas sin partida, sin lo que de ellas seguía en el almacén al hacer el inventario inicial, que cuenta al salir"]
+  end
+
+  subgraph comparacion ["Comparación"]
+    direction LR
+    diferencia["Diferencia = real − ganado (positiva: sobrecosto) y su % sobre el ganado"]
+    cuadre["Cuadre del almacén: comprado + compras previas + traspasos + ajustes − en almacén = consumido; el sobrante que se descuenta de las compras previas sale de los ajustes netos, como el faltante del inventario inicial; que cierre es una prueba, no una resta"]
+  end
+
+  subgraph vistas ["Tres vistas, cada una con su Excel"]
+    direction LR
+    vistaObra["Obra: por tipo de insumo, con la bolsa a quien la ve (su renglón liga al reporte de la bolsa al mismo día), lo sin partida desglosado por lote y agrupador, el cuadre, los contratistas y la nómina"]
+    vistaPartida["Por partida de control: de la obra, de un presupuesto o de un lote, por presupuesto y lote con subtotal; lo cargado a una partida retirada, movida de lote o que una versión dejó fuera de los lotes sale rotulado, con presupuesto y ganado en cero; la nómina, la bolsa y lo ya estimado quedan solo en la vista de la obra"]
+    vistaSemana["Por semana de la obra: «Antes de la app» primero (saldo inicial de avance, compras y nómina previas, faltante inicial, lo ya estimado), con acumulados"]
+    porcentajes["% físico de la obra: el ganado entre el importe de las partidas de control, sin la bolsa, la cuenta de Avance; es la única cifra que junta vivienda y urbanización, y avisa lo que no entra. % de costo: el real entre el presupuesto total"]
+
+    vistaSemana --> porcentajes
+  end
+
+  subgraph deLaBolsa ["Reporte de la bolsa, con su Excel"]
+    direction LR
+    quienBolsa["<b>Dirección</b> y <b>compras</b><br/>Lo abre quien ve los montos de la bolsa, aunque no vea reportes ni costos: desde el menú de la obra o la pantalla de la bolsa; nadie lo edita"]
+    totalBolsa["Total por presupuesto e insumo en porcentaje, con lo comprometido y lo disponible de hoy"]
+    recibidoBolsa["Recibido al día elegido, sin IVA y menos lo devuelto (el real del renglón de la bolsa), y por semana de la obra"]
+    articulos["Cada artículo de la bolsa: quién lo pidió, su estado y cantidad, lo pedido en pedidos vigentes (de hoy) y lo recibido (al día elegido)"]
+
+    quienBolsa --> totalBolsa
+    quienBolsa --> recibidoBolsa
+    quienBolsa --> articulos
+  end
+
+  acceso -- "acumulado al día elegido" --> ganado
+  acceso -- "acumulado al día elegido" --> real
+  ganado -- "ganado por tipo" --> comparacion
+  real -- "real por tipo" --> comparacion
+  comparacion -- "las mismas cifras, por obra, partida o semana" --> vistas
+  vistas -- "el renglón de la bolsa, a quien abre su reporte" --> deLaBolsa
+
+  classDef presupuesto fill:#e8f0fe,stroke:#1a56db,stroke-width:2px
+  classDef advertencia fill:#fff4e5,stroke:#d97706,stroke-width:2px
+  classDef bloqueo fill:#fdecea,stroke:#c62828,stroke-width:2px
+  classDef planeado stroke-dasharray:5 5
+
+  class noEntra bloqueo
+  class porcentajes advertencia

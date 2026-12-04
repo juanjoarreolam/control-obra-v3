@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=390">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,400..800&display=swap" rel="stylesheet">
+<style>
+  :root { --diazo:#2B2F7A; --linea:#4C55C8; --fondo:#EEF0F7; --hoja:#FFFFFF; --regla:#C7CBE6; --texto:#191B33; --tenue:#585C80; --alerta:#C2410C; --ok:#0F766E; }
+  * { box-sizing:border-box; margin:0; }
+  html, body { width:390px; height:844px; overflow:hidden; }
+  body { font-family:"Archivo", system-ui, sans-serif; background:var(--fondo); color:var(--texto); font-size:16px; line-height:1.35; }
+  .barra { height:56px; background:var(--diazo); color:#fff; display:flex; align-items:center; justify-content:space-between; padding:0 16px; }
+  .marca { font-weight:700; font-stretch:80%; font-size:18px; letter-spacing:.12em; text-transform:uppercase; }
+  .obra { font-size:14px; border:1px solid rgba(255,255,255,.4); border-radius:3px; padding:4px 8px; }
+  .plano { margin:12px; background:var(--hoja); border:1px solid var(--regla); padding:12px; }
+  .plano__tit { display:flex; justify-content:space-between; font-size:12px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; color:var(--linea); margin-bottom:8px; }
+  .manzanas { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .mz { border:1.5px solid var(--linea); padding:6px; }
+  .mz b { display:block; font-size:11px; color:var(--linea); letter-spacing:.1em; margin-bottom:4px; }
+  .lotes { display:grid; grid-template-columns:repeat(6,1fr); gap:3px; }
+  .lotes i { height:22px; border:1px solid var(--linea); }
+  .l-ok { background:#CDE7E3; } .l-pend { background:#FBD9C4; border-color:var(--alerta)!important; } .l-sel { background:var(--linea); }
+  .leyenda { display:flex; gap:12px; margin-top:8px; font-size:12px; color:var(--tenue); }
+  .leyenda span::before { content:""; display:inline-block; width:10px; height:10px; margin-right:4px; vertical-align:-1px; border:1px solid var(--linea); }
+  .leyenda .a::before { background:#FBD9C4; } .leyenda .b::before { background:#CDE7E3; }
+  h1 { padding:4px 16px 8px; font-size:22px; font-weight:800; font-stretch:85%; }
+  h1 small { font-size:14px; color:var(--tenue); font-weight:600; }
+  .item { margin:0 12px 8px; background:var(--hoja); border:1px solid var(--regla); border-left:4px solid var(--alerta); padding:10px 12px; display:flex; justify-content:space-between; gap:10px; align-items:center; }
+  .item p { font-size:14px; color:var(--tenue); }
+  .item strong { display:block; font-size:16px; }
+  .cant { font-weight:800; font-stretch:80%; font-size:22px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .boton { margin:6px 12px; width:calc(100% - 24px); min-height:48px; border:0; border-radius:3px; background:var(--diazo); color:#fff; font:inherit; font-weight:700; }
+  .navinf { position:fixed; left:0; right:0; bottom:0; height:68px; background:var(--hoja); border-top:1px solid var(--regla); display:grid; grid-template-columns:repeat(4,1fr); }
+  .navinf a { display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:600; color:var(--tenue); text-decoration:none; }
+  .navinf a.activo { color:var(--diazo); box-shadow:inset 0 3px 0 var(--linea); }
+</style>
+</head>
+<body>
+  <header class="barra"><span class="marca">Control de Obra</span><span class="obra">Bosques Arboleda ▾</span></header>
+  <section class="plano">
+    <p class="plano__tit"><span>Plano de lotificación</span><span>Etapa 1</span></p>
+    <div class="manzanas">
+      <div class="mz"><b>MZ 1</b><div class="lotes"><i class="l-ok"></i><i class="l-ok"></i><i class="l-pend"></i><i class="l-ok"></i><i></i><i></i><i class="l-ok"></i><i class="l-sel"></i><i></i><i class="l-pend"></i><i></i><i></i></div></div>
+      <div class="mz"><b>MZ 2</b><div class="lotes"><i class="l-ok"></i><i></i><i></i><i class="l-ok"></i><i class="l-ok"></i><i></i><i></i><i class="l-pend"></i><i></i><i></i><i class="l-ok"></i><i></i></div></div>
+      <div class="mz"><b>MZ 3</b><div class="lotes"><i></i><i></i><i class="l-ok"></i><i></i><i></i><i></i><i></i><i></i><i class="l-pend"></i><i></i><i></i><i></i></div></div>
+      <div class="mz"><b>MZ 4</b><div class="lotes"><i class="l-ok"></i><i class="l-ok"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+    </div>
+    <p class="leyenda"><span class="a">Con pendientes</span><span class="b">Al corriente</span></p>
+  </section>
+  <h1>Edificio 8 <small>· MZ 1 · 3 pendientes</small></h1>
+  <div class="item"><div><strong>Cemento gris CPC 30R</strong><p>CIMA-142 · por recibir</p></div><span class="cant">78 bultos</span></div>
+  <div class="item"><div><strong>Block 12×20×40</strong><p>R-31 · por cotizar</p></div><span class="cant">1 800 pzas</span></div>
+  <button class="boton">Recibir entrega</button>
+  <nav class="navinf"><a class="activo" href="#">Plano</a><a href="#">Almacén</a><a href="#">Compras</a><a href="#">Más</a></nav>
+</body>
+</html>

@@ -1,0 +1,20 @@
+{% comment %}
+Las partidas de control ligadas a un concepto del contrato, por prototipo › nivel
+(`catalogo.partidas_ligadas`): `grupos` es la lista de un concepto. Cada prototipo y cada nivel
+llevan su `data-` propio y la banda de lista (`_banda_de_lista.html`; el nivel, `sub`); una ligada que ya salió de los prototipos del contrato, la marca «fuera».
+{% endcomment %}
+{% for prototipo in grupos %}
+  <div class="cobro-ligadas__prototipo" data-prototipo="{{ prototipo.etiqueta }}">
+    {% include "_banda_de_lista.html" with grupo=prototipo %}
+    {% for nivel in prototipo.subgrupos %}
+      <div class="cobro-ligadas__nivel" data-nivel="{{ nivel.etiqueta }}">
+        {% include "_banda_de_lista.html" with grupo=nivel sub=True %}
+        <ul class="cobro-ligadas__lista">
+          {% for ligada in nivel.filas %}
+            <li data-partida-ligada><span data-nombre-de-la-partida>{{ ligada.nombre }}</span>{% if ligada.fuera %} <span class="etiqueta" data-fuera title="Ya no está en los prototipos del contrato: no cuenta unidades.">fuera</span>{% endif %}</li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endfor %}
+  </div>
+{% endfor %}

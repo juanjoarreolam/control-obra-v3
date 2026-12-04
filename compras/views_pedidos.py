@@ -1,0 +1,427 @@
+"""Pantallas de pedidos, pensadas para el celular de compras y dirección (las de las
+empresas, en `compras.views_empresas`).
+
+Quién los abre y quién los arma y cancela,
+`compras.acceso.PEDIDOS` (autorizar abre lo que se autoriza); autorizar y rechazar con
+`AUTORIZAR_PEDIDOS` (nadie lo suyo, salvo dirección). Precios e importes solo llegan a la
+plantilla de quien puede `VER_COSTOS` (el cuadre del pedido también), y el PDF (que los trae)
+solo lo descarga quien puede verlos.
+"""
+
+from dataclasses import dataclass
+from decimal import Decimal
+
+from django.contrib import messages
+from django.core.exceptions import PermissionDenied
+from django.core.paginator import Paginator
+from django.db.models import Case, Prefetch, Value, When
+from django.http import Http404, HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_POST
+
+from almacen.unidades import Cantidad
+from compras import comparativo, pagos, pedidos, recepciones
+from compras.acceso import PAGOS, PEDIDOS
+from compras.forms_pedidos import FormularioDePedido
+from compras.insumo_del_pedido import InsumoDelPedido, insumos_del_pedido
+from compras.models import Empresa, EstadoDePedido, Pedido, Proveedor, RenglonDePedido
+from compras.views_cotizaciones import _vista, las_que_abre, url_del_comparativo
+from compras.views_pagos import bloque_del_cuadre
+from cuentas.acciones import Accion
+from cuentas.permisos import exigir, puede
+from obras.models import Obra
+from presupuesto import vigente
+
+# Pedidos.
+
+# Los de «Pedidos de la obra» por página, como el Historial de cambios.
+PEDIDOS_POR_PAGINA = 100
+
+
+@dataclass(frozen=True)
+class _Importes:
+    subtotal: Decimal
+    iva: Decimal  # con el ajuste de IVA que le toca
+    total: Decimal
+    ajuste_de_iva: Decimal  # el que le toca a lo que sigue pedido (cero: no se dice)
+
+
+def lista_de_pedidos(request, obra_pk):
+    """Lo listo para pedir, por proveedor, y los pedidos de la obra en páginas de
+    `PEDIDOS_POR_PAGINA` (los por autorizar primero, luego del más nuevo al más viejo); una
+    página que no existe lleva a la última."""
+    obra = get_object_or_404(Obra, pk=obra_pk)
+    edita = PEDIDOS.exigir(request.user, obra)
+    ve_costos = puede(request.user, Accion.VER_COSTOS, obra)
+    de_la_obra = (
+        Pedido.objects.filter(obra=obra)
+        .select_related("proveedor", "empresa", "creado_por")
+        .alias(
+            por_autorizar=Case(
+                When(estado=EstadoDePedido.POR_AUTORIZAR, then=Value(0)), default=Value(1)
+            )
+        )
+        .order_by("por_autorizar", "-creado_en", "-pk")
+    )
+    # Sus renglones solo los leen los importes: solo para quien los ve, y solo los de la página.
+    if ve_costos:
+        de_la_obra = de_la_obra.prefetch_related("renglones")
+    pagina = Paginator(de_la_obra, PEDIDOS_POR_PAGINA).get_page(request.GET.get("pagina"))
+    contexto = {
+        "obra": obra,
+        "edita": edita,
+        "listos": [
+            (proveedor, len(grupo))
+            for proveedor, grupo in comparativo.listos_para_pedir(obra).items()
+        ]
+        if edita
+        else [],
+        "pedidos": [(p, _importes(p) if ve_costos else None) for p in pagina],
+        "pagina": pagina,
+        "ve_costos": ve_costos,
+    }
+    return render(request, "compras/pedidos.html", contexto)
+
+
+def nuevo_pedido(request, obra_pk):
+    obra = get_object_or_404(Obra, pk=obra_pk)
+    PEDIDOS.exigir(request.user, obra, envia=True)
+    proveedor = get_object_or_404(Proveedor, pk=request.GET.get("proveedor") or 0)
+    if request.method == "POST":
+        # Doble clic o recarga: el formulario ya creó su pedido (aunque ya no quede qué pedir).
+        ya = pedidos.ya_creado(obra, request.POST.get("token"))
+        if ya is not None:
+            messages.info(request, "Ese formulario ya se había enviado: no se creó otro pedido.")
+            return redirect("compras:pedido", pk=ya.pk)
+    propuesta = pedidos.propuesta(obra, proveedor)
+    if not propuesta:
+        messages.info(request, f"No hay nada listo para pedir a {proveedor}.")
+        return redirect("compras:pedidos", obra_pk=obra.pk)
+    empresa_propuesta = pedidos.empresa_propuesta(proveedor)
+    ve_costos = puede(request.user, Accion.VER_COSTOS, obra)
+    form = FormularioDePedido(
+        request.POST or None,
+        propuesta=propuesta,
+        ve_costos=ve_costos,
+        initial={
+            "empresa": empresa_propuesta.pk if empresa_propuesta else None,
+            "uso_del_cfdi": empresa_propuesta.uso_del_cfdi if empresa_propuesta else "",
+        },
+    )
+    if request.method == "POST" and form.is_valid():
+        try:
+            pedido = pedidos.crear(
+                request.user,
+                obra,
+                proveedor,
+                form.cleaned_data["empresa"],
+                form.a_pedir(),
+                condiciones=form.cleaned_data["condiciones"],
+                token=form.cleaned_data["token"],
+                uso_del_cfdi=form.cleaned_data["uso_del_cfdi"],
+                ajuste_de_iva=form.cleaned_data.get("ajuste_de_iva") or Decimal(0),
+            )
+        except pedidos.PedidoRechazado as error:
+            form.add_error(None, str(error))
+        else:
+            if pedido.estado == EstadoDePedido.EMITIDO:
+                messages.success(request, f"Pedido {pedido.folio} emitido.")
+            else:
+                messages.success(
+                    request, "El pedido rebasa el umbral de la obra: quedó por autorizar."
+                )
+            return redirect("compras:pedido", pk=pedido.pk)
+    contexto = {
+        "obra": obra,
+        "proveedor": proveedor,
+        "form": form,
+        "ve_costos": ve_costos,
+        "sin_empresas": not Empresa.objects.exists(),
+    }
+    return render(request, "compras/nuevo_pedido.html", contexto)
+
+
+def pedido(request, pk):
+    # Sus renglones, precargados una vez: la lista de insumos, sus importes (`_importes`) y su
+    # cuadre los leen de ahí.
+    renglones_a_nombrar = RenglonDePedido.objects.select_related(
+        "renglon_de_requisicion__requisicion",
+        "renglon_de_requisicion__insumo",
+        *vigente.para_nombrar(
+            partida="renglon_de_requisicion__partida", lote="renglon_de_requisicion__lote"
+        ),
+        "articulo",
+    )
+    elegido = get_object_or_404(
+        Pedido.objects.select_related(
+            "obra", "proveedor", "empresa", "creado_por"
+        ).prefetch_related(Prefetch("renglones", queryset=renglones_a_nombrar)),
+        pk=pk,
+    )
+    obra = elegido.obra
+    edita = PEDIDOS.exigir(request.user, obra)
+    ve_costos = puede(request.user, Accion.VER_COSTOS, obra)
+    autoriza = _autoriza(request.user, elegido)
+    renglones = list(elegido.renglones.all())
+    llegado = recepciones.recibido(elegido)
+    devuelto = recepciones.devuelto_al_proveedor(elegido)
+    emitido = elegido.estado == EstadoDePedido.EMITIDO
+    sus_recepciones = list(elegido.recepciones.select_related("recibida_por"))
+    insumos = insumos_del_pedido(renglones)
+    # Quien autoriza ve las demás ofertas de cada insumo sin salir del pedido: los comparativos de
+    # todos, de una vez.
+    comparativos = comparativo.de_varios(obra, [i.item for i in insumos]) if autoriza else {}
+    contexto = {
+        "pedido": elegido,
+        "obra": obra,
+        "ve_costos": ve_costos,
+        "insumos": [
+            _insumo_en_pantalla(
+                insumo,
+                llegado,
+                devuelto,
+                ve_costos=ve_costos,
+                comparativo_del_item=comparativos.get(insumo.item),
+            )
+            for insumo in insumos
+        ],
+        # El folio de cada requisición liga solo si quien mira la abre; si no, va como texto.
+        "abiertas": las_que_abre(request.user, [q for i in insumos for q in i.requisiciones]),
+        "hay_devuelto": bool(devuelto),
+        # Las del detalle de cada insumo: la partida (o el lote) y lo pedido; lo recibido si tiene
+        # recepciones y lo devuelto si tiene devoluciones. Para la banda de cada lote.
+        "columnas_del_detalle": 2 + bool(sus_recepciones) + bool(devuelto),
+        "importes": _importes(elegido) if ve_costos else None,
+        "autoriza": autoriza,
+        "cancela": edita and pedidos.cancelable(elegido),
+        "recepciones": sus_recepciones,
+        "recibe": emitido and puede(request.user, Accion.EDITAR_ALMACEN, obra),
+        # Lo que exige el cierre: que tenga recepciones, aunque se haya devuelto lo recibido.
+        "cierra": edita and emitido and bool(sus_recepciones),
+        "con_pdf": elegido.numero is not None and ve_costos,
+        **_pagos(request.user, elegido, ve_costos),
+        **bloque_del_cuadre(elegido, ve_costos),
+    }
+    return render(request, "compras/pedido.html", contexto)
+
+
+@require_POST
+def autorizar_pedido(request, pk):
+    elegido = get_object_or_404(Pedido, pk=pk)
+    if not _autoriza(request.user, elegido):
+        raise PermissionDenied
+    try:
+        pedidos.autorizar(request.user, elegido)
+    except pedidos.PedidoRechazado as error:
+        messages.error(request, str(error))
+    else:
+        messages.success(request, f"Pedido {elegido.folio} autorizado y emitido.")
+    return redirect("compras:pedido", pk=elegido.pk)
+
+
+@require_POST
+def rechazar_pedido(request, pk):
+    elegido = get_object_or_404(Pedido, pk=pk)
+    if not _autoriza(request.user, elegido):
+        raise PermissionDenied
+    try:
+        pedidos.rechazar(request.user, elegido, request.POST.get("motivo", ""))
+    except pedidos.PedidoRechazado as error:
+        messages.error(request, str(error))
+    else:
+        messages.success(request, "Pedido rechazado: lo pedido volvió a quedar por pedir.")
+    return redirect("compras:pedido", pk=elegido.pk)
+
+
+@require_POST
+def cancelar_pedido(request, pk):
+    elegido = get_object_or_404(Pedido, pk=pk)
+    PEDIDOS.exigir(request.user, elegido.obra, envia=True)
+    try:
+        por_ligar = pedidos.cancelar(request.user, elegido, request.POST.get("motivo", ""))
+    except pedidos.PedidoRechazado as error:
+        messages.error(request, str(error))
+    else:
+        messages.success(
+            request,
+            "Pedido cancelado: lo pedido volvió a quedar por pedir."
+            + _volvieron_a_por_ligar([f.folio_mostrado for f in por_ligar]),
+        )
+    return redirect("compras:pedido", pk=elegido.pk)
+
+
+def _volvieron_a_por_ligar(folios: list[str]) -> str:
+    """« La factura A101 volvió a Por ligar.», o con varias, todas; "" sin ninguna."""
+    if not folios:
+        return ""
+    if len(folios) == 1:
+        return f" La factura {folios[0]} volvió a Por ligar."
+    return f" Las facturas {', '.join(folios[:-1])} y {folios[-1]} volvieron a Por ligar."
+
+
+def pdf_del_pedido(request, pk):
+    elegido = get_object_or_404(Pedido.objects.select_related("obra", "empresa"), pk=pk)
+    PEDIDOS.exigir(request.user, elegido.obra)
+    exigir(request.user, Accion.VER_COSTOS, elegido.obra)
+    if elegido.numero is None:
+        raise Http404("El pedido no se ha emitido.")
+    try:
+        contenido = pedidos.pdf(elegido)
+    except pedidos.PedidoRechazado as error:
+        messages.error(request, str(error))
+        return redirect("compras:pedido", pk=elegido.pk)
+    respuesta = HttpResponse(contenido, content_type="application/pdf")
+    respuesta["Content-Disposition"] = f'attachment; filename="pedido-{elegido.folio}.pdf"'
+    return respuesta
+
+
+# Apoyo.
+
+
+def _importes(pedido: Pedido) -> _Importes:
+    return _Importes(pedido.subtotal, pedido.iva, pedido.total, pedido.ajuste_de_iva_que_le_toca)
+
+
+def _pagos(usuario, pedido: Pedido, ve_costos: bool) -> dict:
+    """El enlace a sus pagos (#41) para quien puede verlos, con el saldo si ve montos."""
+    obra = pedido.obra
+    ve_pagos = pedido.numero is not None and PAGOS.abre(usuario, obra)
+    return {
+        "ve_pagos": ve_pagos,
+        "saldo_por_pagar": pagos.saldo_por_pagar(pedido) if ve_pagos and ve_costos else None,
+    }
+
+
+def _autoriza(usuario, pedido: Pedido) -> bool:
+    """¿Puede autorizar (o rechazar) este pedido ahora?"""
+    return pedido.estado == EstadoDePedido.POR_AUTORIZAR and puede(
+        usuario, Accion.AUTORIZAR_PEDIDOS, pedido.obra, autor=pedido.creado_por
+    )
+
+
+@dataclass(frozen=True)
+class _Sumas:
+    """Lo de uno o varios renglones de un insumo del pedido, sumado: todos comparten unidad.
+
+    pedido      # lo que sigue pedido (`comprometida`), en la unidad del pedido
+    en_opus     # lo mismo en la unidad de Opus, si es una unidad de compra; si no, None
+    regresado   # lo que volvió a quedar por pedir
+    recibido    # menos lo devuelto al proveedor
+    devuelto
+    """
+
+    pedido: Decimal
+    en_opus: Decimal | None
+    regresado: Decimal
+    recibido: Decimal
+    devuelto: Decimal
+
+    @property
+    def corto(self) -> bool:
+        """¿Falta recibir algo de lo que sigue pedido? El color de «Recibido»."""
+        return self.recibido < self.pedido
+
+
+@dataclass(frozen=True)
+class _RenglonEnPantalla:
+    """Un renglón del pedido con lo suyo: el de un artículo de la bolsa, que se lee solo, sin lote
+    ni partida."""
+
+    renglon: object  # el RenglonDePedido
+    sumas: _Sumas
+
+
+@dataclass(frozen=True)
+class _PartidaEnPantalla:
+    """Una partida de control en un lote (`insumo_del_pedido.PartidaDelPedido`), con lo de sus
+    renglones de todas sus requisiciones sumado."""
+
+    partida: object  # la PartidaDelPedido: su nombre en dos partes
+    sumas: _Sumas
+
+
+@dataclass(frozen=True)
+class _LoteEnPantalla:
+    """Un lote del insumo (`insumo_del_pedido.LoteDelPedido`: su clave, su nombre y su banda) con
+    sus partidas y lo de todas sumado."""
+
+    lote: object  # el LoteDelPedido
+    partidas: list[_PartidaEnPantalla]
+    sumas: _Sumas
+
+
+@dataclass(frozen=True)
+class _InsumoEnPantalla:
+    """Un insumo del pedido en su pantalla (spec #667): sus totales y, como al armarlo (spec
+    #745), sus lotes en el orden del árbol con sus partidas, cada una con lo de sus renglones
+    sumado; un artículo de la bolsa, en lugar de lotes, su renglón (`renglones`, vacío fuera de
+    la bolsa). `importe` y `precio`, solo para quien ve costos; `comparativo`, solo para quien
+    autoriza: uno por insumo del pedido, con el item de su primer renglón (todos comparten); dos
+    insumos del pedido del mismo item comparten el suyo, leído con los de los demás de una vez.
+
+    En `sumas`, `pedido` es lo que sigue pedido (spec #722): la suma de `comprometida` de sus
+    renglones; lo emitido sigue en `insumo.cantidad`, y `regresado` es lo que volvió a quedar
+    por pedir."""
+
+    insumo: InsumoDelPedido
+    renglones: list[_RenglonEnPantalla]
+    lotes: list[_LoteEnPantalla]
+    sumas: _Sumas  # lo de todos sus renglones: su encabezado, su línea y «Todos los lotes»
+    precio: Decimal | None
+    importe: Decimal | None
+    comparativo: object
+    url_del_comparativo: str
+
+
+def _sumas(renglones, llegado: dict, devuelto: dict) -> _Sumas:
+    """Lo de `renglones` (los `RenglonDePedido` de un insumo del pedido), sumado."""
+    en_opus = [
+        Cantidad(r.comprometida, r.su_unidad).en_opus if r.unidad_de_compra_id else None
+        for r in renglones
+    ]
+    return _Sumas(
+        pedido=sum((r.comprometida for r in renglones), recepciones.CERO),
+        en_opus=None if None in en_opus else sum(en_opus, recepciones.CERO),
+        regresado=sum((r.regresada for r in renglones), recepciones.CERO),
+        recibido=sum((llegado.get(r.pk, recepciones.CERO) for r in renglones), recepciones.CERO),
+        devuelto=sum((devuelto.get(r.pk, recepciones.CERO) for r in renglones), recepciones.CERO),
+    )
+
+
+def _insumo_en_pantalla(
+    insumo: InsumoDelPedido,
+    llegado: dict,
+    devuelto: dict,
+    *,
+    ve_costos: bool,
+    comparativo_del_item: comparativo.Comparativo | None,
+) -> _InsumoEnPantalla:
+    """`comparativo_del_item`, el de su item, solo para quien autoriza; si no, None."""
+
+    def sumas(renglones) -> _Sumas:
+        return _sumas(renglones, llegado, devuelto)
+
+    lotes = [
+        _LoteEnPantalla(
+            lote=lote,
+            partidas=[_PartidaEnPantalla(p, sumas(p.renglones)) for p in lote.partidas],
+            sumas=sumas(lote.renglones),
+        )
+        for lote in insumo.lotes or ()
+    ]
+    return _InsumoEnPantalla(
+        insumo=insumo,
+        renglones=[_RenglonEnPantalla(r, sumas([r])) for r in insumo.renglones]
+        if insumo.es_de_la_bolsa
+        else [],
+        lotes=lotes,
+        sumas=sumas(insumo.renglones),
+        precio=insumo.precio if ve_costos else None,
+        importe=sum((r.subtotal for r in insumo.renglones), recepciones.CERO)
+        if ve_costos
+        else None,
+        comparativo=_vista(comparativo_del_item, ve_costos)
+        if comparativo_del_item is not None
+        else None,
+        url_del_comparativo=url_del_comparativo(insumo.item),
+    )

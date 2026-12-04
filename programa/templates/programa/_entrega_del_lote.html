@@ -1,0 +1,11 @@
+{% comment %}Un lote del programa de entregas del contrato (`fila`: `programa.entregas.Fila`) con su manzana y su etapa (que el celular no oculta); con `edita`, la casilla para marcarlo.{% endcomment %}
+<tr data-lote="{{ fila.lote.pk }}">
+  {% if edita %}
+    <td class="entregas__marcar">{% if fila.entrega %}<span class="tenue">—</span>{% else %}<label class="entregas__casilla"><input type="checkbox" name="lote" value="{{ fila.lote.pk }}"{% if fila.lote.pk|stringformat:"d" in marcadas %} checked{% endif %} aria-label="Marcar {{ fila.lote.nombre }}"></label>{% endif %}</td>
+  {% endif %}
+  <td class="entregas__lote"><a class="folio" href="{% url 'programa:entrega_del_lote' contrato.pk fila.lote.pk %}">{{ fila.lote.nombre }}</a></td>
+  <td class="entregas__clasificacion" data-clasificacion>{% include "_manzana_y_etapa.html" with lote=fila.lote %}</td>
+  <td class="numero entregas__fecha" data-etiqueta="Fecha comprometida">{% if fila.fecha %}{{ fila.fecha|date:"d/m/Y" }}{% if fila.cambios %} <span class="tenue">· original {{ fila.original|date:"d/m/Y" }}</span>{% endif %}{% else %}<span class="tenue">Sin fecha</span>{% endif %}</td>
+  <td class="entregas__entrega">{% if fila.entrega %}Acta del {{ fila.entrega.fecha_del_acta|date:"d/m/Y" }}{% else %}<span class="tenue">—</span>{% endif %}</td>
+  <td class="celda--estado entregas__estado"><span class="etiqueta etiqueta--{{ fila.estado }}">{{ fila.estado.label }}</span></td>
+</tr>

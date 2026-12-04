@@ -1,0 +1,26 @@
+{% comment %}Tabla de renglones: {% include "presupuesto/_filas.html" with filas=hijos %}. Las columnas de montos solo salen con `costos`. Los agrupadores abren su renglón (todo el renglón es la liga); los conceptos no. Cada fila lleva `data-fila` (el id de su renglón) y, en la versión vigente, su marca de partida de control (`fila.marca`).{% endcomment %}
+<div class="tabla tabla--ligada tabla--opus{% if costos %} tabla--opus-con-montos{% endif %}">
+  <table>
+    <thead>
+      <tr><th scope="col">Clave</th><th scope="col">Descripción</th><th scope="col">Unidad</th><th scope="col" class="numero">Cantidad</th>{% if costos %}<th scope="col" class="numero">P. U.</th><th scope="col" class="numero">Importe</th>{% endif %}</tr>
+    </thead>
+    <tbody>
+      {% for fila in filas %}
+        <tr data-fila="{{ fila.renglon_id }}"{% if fila.es_concepto %} class="opus__concepto"{% endif %}>
+          <td class="opus__clave">{{ fila.clave }}</td>
+          <td class="opus__descripcion">
+            {% if fila.es_concepto %}{{ fila.descripcion }}{% else %}<a class="folio" href="{% url 'presupuesto:renglon' presupuesto.pk fila.renglon_id %}{% include "presupuesto/_version.html" %}">{{ fila.descripcion }}</a>{% endif %}
+            {% if fila.nuevo %}<span class="etiqueta etiqueta--nuevo" data-nuevo>nuevo en esta versión</span>{% endif %}
+            {% include "presupuesto/_marca_de_partida.html" with marca=fila.marca %}
+          </td>
+          <td class="opus__unidad">{{ fila.unidad }}</td>
+          <td class="numero opus__cantidad">{% if fila.cantidad is not None %}{{ fila.cantidad|floatformat:"-4g" }}{% endif %}</td>
+          {% if costos %}
+            <td class="numero opus__pu">{% if fila.precio_unitario is not None %}{{ fila.precio_unitario|floatformat:"2g" }}{% endif %}</td>
+            <td class="numero opus__importe">{{ fila.total|floatformat:"2g" }}</td>
+          {% endif %}
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+
+{% block titulo %}Lotes · {{ contrato }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'cobro:contratos' obra.pk %}">Contratos</a></li>
+        <li><a href="{% url 'cobro:contrato' contrato.pk %}">{{ contrato.numero }}</a></li>
+        <li><span aria-current="page">Agregar lotes</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Agregar lotes</h1>
+    <p class="titulo__meta"><span>{{ contrato }}</span></p>
+    <p class="tenue">Los lotes vigentes de {{ obra.nombre }} que no están en ningún contrato, de cualquier presupuesto.</p>
+  </div>
+
+  {% if error %}<p class="mensaje mensaje--error" role="alert">{{ error }}</p>{% endif %}
+
+  {% if por_agregar %}
+    <section class="seccion cobro-angosto" aria-labelledby="por-agregar" data-por-agregar>
+      <div class="seccion__cab">
+        <h2 id="por-agregar">Lotes sin contrato <span class="seccion__cuenta">{{ por_agregar|length }}</span></h2>
+      </div>
+      {% include "_filtro_de_lotes.html" with solo_agrupar=True %}
+      {% if filas %}
+        <form method="post" class="formulario">
+          {% csrf_token %}
+          {% if grupos %}
+            <div class="tabla tabla--casillas">
+              <table>
+                {% for grupo in grupos %}
+                  <tbody data-grupo="{{ grupo.etiqueta }}">
+                    {% include "_banda_de_grupo.html" with columnas=1 %}
+                    {% for fila in grupo.filas %}<tr><td>{% include "cobro/_casilla_de_lote.html" %}</td></tr>{% endfor %}
+                  </tbody>
+                {% endfor %}
+              </table>
+            </div>
+          {% else %}
+            <ul class="casillas">
+              {% for fila in filas %}<li>{% include "cobro/_casilla_de_lote.html" %}</li>{% endfor %}
+            </ul>
+          {% endif %}
+          <div class="envio">
+            <button type="submit" class="boton">Agregar al contrato</button>
+          </div>
+        </form>
+      {% else %}
+        <p class="vacio">Ningún lote sin contrato con esa manzana y esa etapa.</p>
+      {% endif %}
+    </section>
+  {% else %}
+    <p class="vacio">Todos los lotes vigentes de la obra ya están en algún contrato.</p>
+  {% endif %}
+{% endblock %}

@@ -1,0 +1,9 @@
+{% comment %}Las partidas de control (`partidas`) que nombra una sección de la revisión antes de publicar.{% endcomment %}
+<div class="tabla">
+  <table>
+    <thead><tr><th scope="col">Partida de control</th></tr></thead>
+    <tbody>
+      {% for partida in partidas %}<tr data-partida="{{ partida.pk }}"><td>{{ partida }}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>

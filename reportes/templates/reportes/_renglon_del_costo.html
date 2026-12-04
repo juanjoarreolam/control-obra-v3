@@ -1,0 +1,9 @@
+{% load reporte %}{% comment %}Un renglón del reporte de costo: `renglon` (`reportes.costo.RenglonDelCosto`), con su nota bajo el nombre si la tiene; `marca`, si se da, el atributo `data-` de la fila; `liga`, si se da, a dónde lleva su nombre.{% endcomment %}
+<tr{% if marca %} {{ marca }}{% endif %}>
+  <td class="costo__que">{% if liga %}<a href="{{ liga }}">{{ renglon.nombre }}</a>{% else %}{{ renglon.nombre }}{% endif %}{% if renglon.nota %}<br><span class="tenue">{{ renglon.nota }}</span>{% endif %}</td>
+  <td class="numero" data-etiqueta="Presupuesto">{{ renglon.presupuesto|pesos }}</td>
+  <td class="numero" data-etiqueta="Ganado">{{ renglon.ganado|pesos }}</td>
+  <td class="numero" data-etiqueta="Real">{{ renglon.real|pesos }}</td>
+  <td class="numero" data-etiqueta="Diferencia">{{ renglon.diferencia|pesos }}</td>
+  <td class="numero" data-etiqueta="Desviación">{{ renglon.desviacion|desviacion }}</td>
+</tr>

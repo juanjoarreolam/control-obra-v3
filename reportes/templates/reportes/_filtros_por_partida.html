@@ -1,0 +1,28 @@
+{% comment %}Los filtros de la vista por partida, dentro del formulario de `_encabezado.html`: tipo (solo si la obra trae vivienda y urbanización), presupuesto (con más de uno, cada uno con su tipo) y lote (con más de un presupuesto, con el suyo y su tipo). Recibe `tipos`, `presupuestos`, `lotes` y `reporte`.{% endcomment %}
+{% if tipos|length > 1 %}
+  <div class="programa__filtro" data-filtro-de-tipo>
+    <label for="tipo">Tipo de presupuesto</label>
+    <select name="tipo" id="tipo">
+      <option value="">Todos</option>
+      {% for tipo in tipos %}<option value="{{ tipo }}"{% if tipo == reporte.tipo %} selected{% endif %}>{{ tipo.label }}</option>{% endfor %}
+    </select>
+  </div>
+{% endif %}
+{% if presupuestos|length > 1 %}
+  <div class="programa__filtro">
+    <label for="presupuesto">Presupuesto</label>
+    <select name="presupuesto" id="presupuesto">
+      <option value="">Todos</option>
+      {% for presupuesto in presupuestos %}<option value="{{ presupuesto.pk }}"{% if presupuesto == reporte.presupuesto %} selected{% endif %}>{{ presupuesto.nombre_con_tipo }}</option>{% endfor %}
+    </select>
+  </div>
+{% endif %}
+{% if lotes %}
+  <div class="programa__filtro">
+    <label for="lote">Lote</label>
+    <select name="lote" id="lote">
+      <option value="">Todos</option>
+      {% for presupuesto, lote in lotes %}<option value="{{ lote.pk }}"{% if lote == reporte.lote %} selected{% endif %}>{{ lote.nombre }}{% if presupuestos|length > 1 and not reporte.presupuesto %} · {{ presupuesto.nombre_con_tipo }}{% endif %}</option>{% endfor %}
+    </select>
+  </div>
+{% endif %}

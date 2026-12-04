@@ -1,0 +1,886 @@
+"""Facturas de los proveedores: los CFDI que llegan a la app.
+
+    subir(quien, archivos, *, por_el_script=False) -> list[Resultado]
+                                                # archivos: [(nombre, bytes o archivo abierto)]
+
+Cada archivo es un XML o un ZIP de XML, tal cual. De un ZIP se lee cada entrada `.xml` como si
+se subiera suelta; lo demás, y un ZIP dentro del ZIP, se rechaza sin abrirse, y uno que
+descomprimido pesaría más de `TOPE_DE_UN_ZIP` se rechaza entero sin abrirse. De cada XML se lee a
+lo más un byte más de lo que admite el lector. Una subida lleva a lo más `COMPROBANTES_POR_SUBIDA`
+comprobantes: con uno más se rechaza entera (`SubidaRechazada`) antes de guardar nada.
+
+Cada XML se lee con `cfdi.lector` y, si es un comprobante nuevo, se guarda con todo lo que trae
+(`compras.models.Comprobante`) y su XML original en el bucket, en la empresa de su RFC receptor.
+Una factura nueva queda por ligar. Si su emisor no es un proveedor registrado, se guarda igual pero
+«sin mostrar»: aparece en cuanto se registre. Una factura nueva que sustituye (04) a una ya
+ligada, si el SAT no la reporta cancelada, se liga sola al mismo pedido, y lo dice, con las
+mismas reglas que a mano (que otra guardada no la sustituya ya, empresa, proveedor y estado del
+pedido); si la sustituida no está
+ligada, queda por ligar como cualquiera, y la sustituida ya no se liga: se liga la nueva. Uno ya
+subido (el mismo UUID) es «repetido» y no se vuelve a guardar, pero la subida que lo guardó pudo
+cortarse antes de terminar: si nunca se
+consultó en el SAT, se consulta, y si es una factura por ligar que sustituye a una ligada, se liga
+sola como una nueva. Lo que no se lee, lo que no es una factura, un egreso ni un complemento de
+pago (un traslado, una nómina), lo que va a otro receptor y lo que trae un dato que no cabe en su
+campo se rechazan con su motivo, sin guardar nada ni tirar el resto. Si el almacenamiento falla al
+guardar un XML, no es culpa del XML: a mano, se rechaza con el motivo; en una subida del script,
+se interrumpe la subida entera sin guardar ninguno (`SubidaInterrumpida`), y el script la
+reintenta. En una subida del script, lo que va a un receptor que no es empresa de la app tampoco
+se rechaza: queda «por reintentar», sin guardar nada, y el script lo reenvía la corrida siguiente.
+El script baja lo que recibe cada empresa de su configuración: casi siempre es un alta que falta.
+
+Quién sube lo decide la vista (`Accion.SUBIR_FACTURAS`, del administrador), o la entrada del
+script de descarga, a nombre de quien generó su token (`compras.token_del_script`). Cada subida es
+un renglón del historial de cambios, que dice si la hizo el script.
+
+    revisar_estatus(comprobantes) -> Revision   # su estatus en el SAT, al momento
+    revisar_estatus_del_pedido(pedido) -> Revision  # el de lo que lee su cuadre
+    revisar_estatus_con_su_cadena(factura) -> RevisionConSuCadena  # el de ella y el de su
+                                                # cadena de sustituciones (`cuadre.cadena`)
+
+Ya guardados los nuevos de una subida, se consulta su estatus en el SAT (`cfdi.estatus`), y el de
+los repetidos que nunca se consultaron, con un tiempo límite por consulta y otro para todas: lo
+que no alcanza, o por lo que el SAT no responde, queda «sin consultar» y cuenta como vigente. Al
+revisarlo a mano, lo que no responde se queda con el que tenía. Una factura cancelada o
+sustituida (`cuadre.ya_no_cuenta`) sigue donde estaba, pero no cuenta en el cuadre ni se liga.
+
+    propuestos(quien, factura) -> Propuestos    # los pedidos a los que se liga, del más parecido
+                                                # al menos, y cuántos más hay donde no liga
+    ligar(quien, factura, pedido)               # `FacturaRechazada` si no se puede
+    marcar(quien, factura)                      # «no es de pedido», sin motivo
+    regresar(quien, factura)                    # una marcada, a por ligar
+    desligar(quien, factura)                    # una ligada, a por ligar
+    del_pedido_cancelado(quien, pedido) -> [Comprobante]  # sus ligadas, a por ligar; la llama
+                                                # `pedidos.cancelar`
+
+Una factura por ligar se propone contra los pedidos emitidos o cerrados de su proveedor (el que
+tiene su RFC de emisor) y su empresa, en las obras donde quien la mira liga
+(`acceso.LIGAN_FACTURAS`). De cada uno se compara su importe con IVA con lo que al pedido le falta
+facturar: su total menos lo ya facturado, el de su cuadre (`cuadre.facturado`). Se liga solo a
+uno de esos.
+
+Cada acción parte de una situación (marcar, de por ligar; regresar, de «no es de pedido»;
+desligar, de ligada) y, si la factura ya no está ahí, se rechaza con `FacturaRechazada` sin
+cambiar nada. Ligar y marcar guardan quién y cuándo; regresar y desligar la dejan por ligar, sin
+pedido ni decisión. Todas quedan en el historial de cambios. Desliga solo quien liga en la obra
+del pedido; quién marca y regresa (quien liga en alguna obra) lo decide la vista.
+"""
+
+import io
+import lzma
+import zipfile
+import zlib
+from collections.abc import Callable
+from contextlib import ExitStack
+from dataclasses import dataclass, replace
+from decimal import Decimal
+from functools import partial
+from pathlib import PurePosixPath
+
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, models, transaction
+from django.utils import timezone
+
+import archivos
+from cfdi import estatus, lector
+from compras import acceso, cuadre, pedidos, rfc
+from compras.models import (
+    CfdiRelacionado,
+    Comprobante,
+    ConceptoDelComprobante,
+    DocumentoPagado,
+    Empresa,
+    EstadoDePedido,
+    ImpuestoDelConcepto,
+    Pedido,
+    Proveedor,
+    SituacionDeLaFactura,
+    TipoDeComprobante,
+)
+from cuentas import historial
+
+# Dónde quedan los XML originales en el bucket.
+PREFIJO = "facturas/"
+
+# Lo que basta leer de cada archivo subido: con un byte más del tope, el lector ya lo rechaza por
+# pesado sin que el servidor cargue el resto.
+BYTES_POR_ARCHIVO = lector.TAMANO_MAXIMO + 1
+
+# A lo más tantos comprobantes por subida, para que quepa en el tiempo del servidor.
+COMPROBANTES_POR_SUBIDA = 50
+
+# Lo más que puede pesar un ZIP descomprimido: lo que pesarían sus comprobantes, todos del tamaño
+# más grande que lee el lector.
+TOPE_DE_UN_ZIP = COMPROBANTES_POR_SUBIDA * lector.TAMANO_MAXIMO
+
+
+class QuePaso(models.TextChoices):
+    """Lo que pasó con un archivo de la subida."""
+
+    NUEVA = "nueva", "Nueva"
+    # Guardada, pero el emisor no es un proveedor registrado: aparece en cuanto se registre.
+    SIN_MOSTRAR = "sin_mostrar", "Guardada sin mostrar"
+    REPETIDA = "repetida", "Repetida"
+    RECHAZADA = "rechazada", "Rechazada"
+    # Solo por el script: el receptor no es empresa de la app, casi siempre un alta que falta. No
+    # se guarda nada y el script la reenvía la corrida siguiente; a mano, sale rechazada.
+    POR_REINTENTAR = "por_reintentar", "Por reintentar"
+
+
+@dataclass(frozen=True)
+class Resultado:
+    archivo: str  # su nombre, como se subió
+    que_paso: QuePaso
+    comprobante: Comprobante | None = None  # el guardado, o el que ya estaba si es repetido
+    motivo: str = ""  # por qué se rechazó, por qué no se muestra o a qué pedido se ligó sola
+
+
+@dataclass(frozen=True)
+class _PorLeer:
+    """Un XML de la subida, suelto o de un ZIP, todavía sin leer."""
+
+    archivo: str  # su nombre; el de un ZIP lleva antes el del ZIP: «octubre.zip/A1532.xml»
+    leer: Callable[[], bytes]
+
+
+class SubidaRechazada(Exception):
+    """La subida entera se rechaza, sin guardar nada; el mensaje dice por qué."""
+
+
+class SubidaInterrumpida(Exception):
+    """El almacenamiento falló durante una subida del script: no es culpa de ningún XML, así que
+    no se guarda ninguno y el script la reintenta entera. El mensaje dice por qué."""
+
+
+def subir(quien, archivos, *, por_el_script: bool = False) -> list[Resultado]:
+    """Guarda los comprobantes nuevos de `archivos` (pares de nombre y contenido: los bytes o el
+    archivo abierto de un XML o de un ZIP de XML) y dice qué pasó con cada XML, en su orden.
+    `SubidaRechazada` si trae más de `COMPROBANTES_POR_SUBIDA`. `por_el_script`: los subió el
+    script de descarga a nombre de `quien`, y así lo dice el historial; si el almacenamiento falla
+    al guardar un XML, `SubidaInterrumpida` sin guardar ninguno. A mano, ese XML sale rechazado
+    con el motivo y el resto sigue.
+
+    Ya guardados, consulta su estatus en el SAT (`revisar_estatus`), y el de los repetidos que
+    nunca se consultaron, fuera de la transacción: la espera no detiene a nadie más. Luego liga
+    sola cada factura nueva, o repetida por ligar, que sustituye a una ligada y que el SAT no
+    reporta cancelada."""
+    resultados = _guardar(quien, archivos, por_el_script)
+    revisar_estatus(r.comprobante for r in resultados if _por_consultar(r))
+    return [_si_sustituye(quien, resultado) for resultado in resultados]
+
+
+def _por_consultar(resultado: Resultado) -> bool:
+    """Lo recién guardado y lo repetido «sin consultar»: la subida que lo guardó pudo cortarse
+    antes de consultarlo, o el SAT no respondió."""
+    if resultado.que_paso in (QuePaso.NUEVA, QuePaso.SIN_MOSTRAR):
+        return True
+    return resultado.que_paso == QuePaso.REPETIDA and resultado.comprobante.sin_consultar
+
+
+@transaction.atomic
+def _guardar(quien, archivos, por_el_script: bool) -> list[Resultado]:
+    with ExitStack() as zips_abiertos:
+        piezas = [
+            pieza
+            for nombre, contenido in archivos
+            for pieza in _piezas(nombre, contenido, zips_abiertos)
+        ]
+        comprobantes = sum(isinstance(pieza, _PorLeer) for pieza in piezas)
+        if comprobantes > COMPROBANTES_POR_SUBIDA:
+            raise SubidaRechazada(
+                f"Una subida lleva a lo más {COMPROBANTES_POR_SUBIDA} comprobantes y esta trae "
+                f"{comprobantes}: no se guardó ninguno."
+            )
+        resultados = [_subir_uno(quien, pieza, por_el_script) for pieza in piezas]
+    historial.registrar(quien, _renglon_del_historial(resultados, por_el_script))
+    return resultados
+
+
+def _piezas(nombre: str, contenido, zips_abiertos: ExitStack) -> list[_PorLeer | Resultado]:
+    """Lo que trae un archivo de la subida: él mismo si es un XML; si es un ZIP, sus XML y lo que
+    de él se rechaza sin abrirse."""
+    if isinstance(contenido, bytes):
+        contenido = io.BytesIO(contenido)
+    if _extension(nombre) != ".zip":
+        return [_PorLeer(nombre, partial(contenido.read, BYTES_POR_ARCHIVO))]
+    try:
+        zip_ = zips_abiertos.enter_context(zipfile.ZipFile(contenido))
+    except _ZIP_ILEGIBLE:
+        return [_rechazado(nombre, "No es un ZIP o está dañado: no se abrió.")]
+    entradas = [entrada for entrada in zip_.infolist() if not entrada.is_dir()]
+    # Lo que el ZIP dice que pesa cada entrada: `zipfile` no descomprime más que eso.
+    if sum(entrada.file_size for entrada in entradas) > TOPE_DE_UN_ZIP:
+        return [
+            _rechazado(
+                nombre, f"Descomprimido pesa más de {TOPE_DE_UN_ZIP // 2**20} MB: no se abrió."
+            )
+        ]
+    return [_entrada(f"{nombre}/{entrada.filename}", zip_, entrada) for entrada in entradas]
+
+
+def _entrada(nombre: str, zip_: zipfile.ZipFile, entrada: zipfile.ZipInfo) -> _PorLeer | Resultado:
+    match _extension(entrada.filename):
+        case ".xml":
+            return _PorLeer(nombre, partial(_leer_del_zip, zip_, entrada))
+        case ".zip":
+            return _rechazado(nombre, "Es un ZIP dentro del ZIP: no se abrió.")
+        case _:
+            return _rechazado(nombre, "De un ZIP solo se leen los .xml: este no se abrió.")
+
+
+def _extension(nombre: str) -> str:
+    return PurePosixPath(nombre).suffix.lower()
+
+
+def _rechazado(nombre: str, motivo: str) -> Resultado:
+    return Resultado(nombre, QuePaso.RECHAZADA, motivo=motivo)
+
+
+class _EntradaDanada(Exception):
+    pass
+
+
+# Lo que levanta `zipfile` al abrir un ZIP dañado o al leer una entrada dañada, cifrada o en una
+# versión o compresión que no conoce (un `seek` negativo da ValueError o OSError; la versión y la
+# compresión, NotImplementedError, que es un RuntimeError).
+_ZIP_ILEGIBLE = (
+    zipfile.BadZipFile,
+    zlib.error,
+    lzma.LZMAError,
+    EOFError,
+    OSError,
+    ValueError,
+    RuntimeError,
+)
+
+
+def _leer_del_zip(zip_: zipfile.ZipFile, entrada: zipfile.ZipInfo) -> bytes:
+    try:
+        with zip_.open(entrada) as abierta:
+            return abierta.read(BYTES_POR_ARCHIVO)
+    except _ZIP_ILEGIBLE:
+        raise _EntradaDanada("Esta entrada del ZIP está dañada: no se leyó.") from None
+
+
+def _subir_uno(quien, pieza: _PorLeer | Resultado, por_el_script: bool) -> Resultado:
+    if isinstance(pieza, Resultado):  # rechazada sin abrirse
+        return pieza
+    nombre = pieza.archivo
+    try:
+        contenido = pieza.leer()
+        leido = lector.leer(contenido)
+    except (_EntradaDanada, lector.CfdiRechazado) as error:
+        return _rechazado(nombre, str(error))
+    if leido.tipo not in TipoDeComprobante.values:  # un traslado, una nómina…
+        return _rechazado(
+            nombre,
+            f"No es una factura, un egreso ni un complemento de pago: es de tipo {leido.tipo}.",
+        )
+    ya = Comprobante.objects.filter(uuid=leido.uuid).first()
+    if ya is not None:
+        return Resultado(nombre, QuePaso.REPETIDA, ya)
+    empresa = Empresa.objects.filter(rfc=rfc.limpio(leido.rfc_receptor)).first()
+    if empresa is None:  # el script lo reenvía cuando se dé de alta
+        return Resultado(
+            nombre,
+            QuePaso.POR_REINTENTAR if por_el_script else QuePaso.RECHAZADA,
+            motivo=f"El receptor no es una empresa del grupo (RFC {leido.rfc_receptor}).",
+        )
+    filas = _armar(quien, leido, empresa)
+    if motivo := filas.lo_que_no_cabe():
+        return Resultado(nombre, QuePaso.RECHAZADA, motivo=motivo)
+    try:
+        clave = archivos.guardar(PREFIJO, contenido, "application/xml")
+    except archivos.ArchivoRechazado as error:  # el bucket falló o no está configurado
+        if por_el_script:  # deshace lo ya guardado de la subida (`_guardar` es atómica)
+            raise SubidaInterrumpida(
+                f"{error} No se guardó ninguna factura de esta subida."
+            ) from error
+        return Resultado(nombre, QuePaso.RECHAZADA, motivo=str(error))
+    try:
+        with transaction.atomic():
+            comprobante = filas.guardar(clave)
+    except IntegrityError:
+        # Otra subida lo guardó al mismo tiempo: este esperó a que terminara.
+        ya = Comprobante.objects.filter(uuid=leido.uuid).first()
+        if ya is None:
+            raise
+        return Resultado(nombre, QuePaso.REPETIDA, ya)
+    if not Proveedor.objects.filter(rfc=comprobante.rfc_emisor).exists():
+        return Resultado(
+            nombre,
+            QuePaso.SIN_MOSTRAR,
+            comprobante,
+            f"El emisor no es un proveedor registrado (RFC {comprobante.rfc_emisor}): se muestra "
+            "en cuanto se registre.",
+        )
+    return Resultado(nombre, QuePaso.NUEVA, comprobante)
+
+
+def _si_sustituye(quien, resultado: Resultado) -> Resultado:
+    """El resultado de una factura nueva o repetida, ya consultada en el SAT, que se liga sola si
+    sustituye a una ligada (`_ligar_si_sustituye`): con el pedido en su motivo. La repetida, si
+    sigue por ligar: la subida que la guardó pudo cortarse antes de ligarla, o llegó cuando la
+    sustituida aún no estaba ligada. Una que el SAT reporta cancelada no sustituye a nadie: no se
+    liga sola."""
+    if (
+        resultado.que_paso not in (QuePaso.NUEVA, QuePaso.REPETIDA)
+        or resultado.comprobante.cancelado
+    ):
+        return resultado
+    with transaction.atomic():
+        motivo = _ligar_si_sustituye(quien, resultado.comprobante)
+    return replace(resultado, motivo=motivo)
+
+
+def _ligar_si_sustituye(quien, factura: Comprobante) -> str:
+    """Una factura por ligar que sustituye (`cuadre.SUSTITUCION`) a facturas ligadas a un mismo
+    pedido se liga sola a ese pedido, si a mano se ligaría (ninguna otra guardada la sustituye, y
+    `_por_que_no_se_liga_a`: su misma empresa, su mismo proveedor, emitido o cerrado), a nombre de
+    quien la subió y en el historial
+    de cambios. Dice a cuál se ligó y a qué sustituye; "" si no se ligó, o si alguien más ya la
+    decidió mientras se consultaba el SAT.
+
+    Como `ligar`, bloquea el pedido (primero, ADR 0010) y luego la factura, y ya con los dos
+    vuelve a leer a qué sustituye: lo pudieron desligar mientras tanto."""
+    if factura.tipo != TipoDeComprobante.FACTURA:
+        return ""
+    sustituidas = _sustituidas_ligadas(factura)
+    pedidos_de_las_sustituidas = {f.pedido for f in sustituidas}
+    if len(pedidos_de_las_sustituidas) != 1:
+        return ""
+    (pedido,) = pedidos_de_las_sustituidas
+    pedidos.bloquear(pedido)
+    factura = _bloquear(factura)
+    sustituidas = _sustituidas_ligadas(factura)
+    (factura,) = cuadre.con_sustituta([factura])
+    if (
+        factura.situacion != SituacionDeLaFactura.POR_LIGAR
+        or factura.sustituida
+        or {f.pedido for f in sustituidas} != {pedido}
+        or _por_que_no_se_liga_a(factura, pedido)
+    ):
+        return ""
+    _ligada(quien, factura, pedido)
+    sustituye = f"sustituye a {', '.join(f.folio_mostrado for f in sustituidas)}"
+    historial.registrar(
+        quien,
+        f"La factura {factura.folio_mostrado} de {pedido.proveedor} se ligó sola "
+        f"al {pedido} de {pedido.obra}: {sustituye}.",
+        detalle={"factura": factura.pk, "uuid": factura.uuid, "pedido": pedido.pk},
+    )
+    return f"Se ligó sola al {pedido}: {sustituye}."
+
+
+def _sustituidas_ligadas(factura: Comprobante) -> list[Comprobante]:
+    """Las facturas ligadas que `factura` sustituye, con su pedido."""
+    return list(
+        Comprobante.objects.filter(
+            uuid__in=factura.relacionados.filter(tipo_relacion=cuadre.SUSTITUCION).values("uuid"),
+            situacion=SituacionDeLaFactura.LIGADA,
+        ).select_related("pedido__empresa", "pedido__obra", "pedido__proveedor")
+    )
+
+
+@dataclass(frozen=True)
+class _Filas:
+    """Las filas de un comprobante, armadas sin guardar: se revisan antes de tocar el bucket."""
+
+    comprobante: Comprobante
+    conceptos: list[tuple[ConceptoDelComprobante, list[ImpuestoDelConcepto]]]
+    relacionados: list[CfdiRelacionado]
+    documentos_pagados: list[DocumentoPagado]
+
+    def todas(self):
+        yield self.comprobante
+        for concepto, impuestos in self.conceptos:
+            yield concepto
+            yield from impuestos
+        yield from self.relacionados
+        yield from self.documentos_pagados
+
+    def lo_que_no_cabe(self) -> str:
+        """Por qué un dato no cabe en su campo (más largo, con más dígitos…); "" si todo cabe.
+        La base lo rechazaría a medio guardar."""
+        for fila in self.todas():
+            for campo in fila._meta.concrete_fields:
+                try:
+                    campo.run_validators(getattr(fila, campo.attname))
+                except ValidationError as error:
+                    return (
+                        f"No cabe en la app: {campo.verbose_name} del {fila._meta.verbose_name}. "
+                        f"{' '.join(error.messages)}"
+                    )
+        return ""
+
+    def guardar(self, clave: str) -> Comprobante:
+        """Las guarda con `clave`, la del XML en el bucket."""
+        self.comprobante.xml = clave
+        self.comprobante.save(force_insert=True)
+        for concepto, impuestos in self.conceptos:
+            concepto.save(force_insert=True)
+            ImpuestoDelConcepto.objects.bulk_create(impuestos)
+        CfdiRelacionado.objects.bulk_create(self.relacionados)
+        DocumentoPagado.objects.bulk_create(self.documentos_pagados)
+        return self.comprobante
+
+
+def _armar(quien, leido: lector.Comprobante, empresa: Empresa) -> _Filas:
+    es_factura = leido.tipo == TipoDeComprobante.FACTURA
+    comprobante = Comprobante(
+        uuid=leido.uuid,
+        tipo=leido.tipo,
+        empresa=empresa,
+        rfc_emisor=rfc.limpio(leido.rfc_emisor),
+        nombre_emisor=leido.nombre_emisor,
+        serie=leido.serie,
+        folio=leido.folio,
+        # Sin zona: en la de la app se lee con la misma hora que escribió el emisor.
+        fecha_emision=timezone.make_aware(leido.fecha_emision),
+        fecha_timbrado=leido.fecha_timbrado,
+        metodo_pago=leido.metodo_pago,
+        forma_pago=leido.forma_pago,
+        moneda=leido.moneda,
+        tipo_cambio=leido.tipo_cambio,
+        subtotal=leido.subtotal,
+        descuento=leido.descuento,
+        total=leido.total,
+        trasladados=leido.trasladados,
+        retenidos=leido.retenidos,
+        sello=leido.sello_ultimos_8,
+        subido_por=quien,
+        situacion=SituacionDeLaFactura.POR_LIGAR if es_factura else "",
+    )
+    return _Filas(
+        comprobante,
+        [_armar_concepto(comprobante, concepto) for concepto in leido.conceptos],
+        [
+            CfdiRelacionado(comprobante=comprobante, tipo_relacion=r.tipo_relacion, uuid=r.uuid)
+            for r in leido.relacionados
+        ],
+        [
+            DocumentoPagado(
+                comprobante=comprobante,
+                uuid_factura=d.uuid_factura,
+                parcialidad=d.parcialidad,
+                importe_pagado=d.importe_pagado,
+                saldo_insoluto=d.saldo_insoluto,
+            )
+            for d in leido.documentos_pagados
+        ],
+    )
+
+
+def _armar_concepto(
+    comprobante: Comprobante, concepto: lector.Concepto
+) -> tuple[ConceptoDelComprobante, list[ImpuestoDelConcepto]]:
+    armado = ConceptoDelComprobante(
+        comprobante=comprobante,
+        clave_prod_serv=concepto.clave_prod_serv,
+        no_identificacion=concepto.no_identificacion,
+        cantidad=concepto.cantidad,
+        clave_unidad=concepto.clave_unidad,
+        unidad=concepto.unidad,
+        descripcion=concepto.descripcion,
+        valor_unitario=concepto.valor_unitario,
+        importe=concepto.importe,
+        descuento=concepto.descuento,
+        objeto_imp=concepto.objeto_imp,
+    )
+    return armado, [
+        ImpuestoDelConcepto(
+            concepto=armado,
+            es_retencion=es_retencion,
+            base=impuesto.base,
+            impuesto=impuesto.impuesto,
+            tipo_factor=impuesto.tipo_factor,
+            tasa_o_cuota=impuesto.tasa_o_cuota,
+            importe=impuesto.importe,
+        )
+        for es_retencion, impuestos in ((False, concepto.traslados), (True, concepto.retenciones))
+        for impuesto in impuestos
+    ]
+
+
+def _renglon_del_historial(resultados: list[Resultado], por_el_script: bool) -> str:
+    """Cuántos archivos tuvo cada resultado; «por reintentar», solo en las del script."""
+    *primeras, ultima = (
+        _cuenta_de(que, sum(r.que_paso == que for r in resultados))
+        for que in QuePaso
+        if por_el_script or que != QuePaso.POR_REINTENTAR
+    )
+    return (
+        f"{'El script de descarga subió' if por_el_script else 'Subió'} "
+        f"{_cuantas(len(resultados), 'archivo')} de facturas: {', '.join(primeras)} y {ultima}."
+    )
+
+
+def _cuenta_de(que: QuePaso, cuantas: int) -> str:
+    if que == QuePaso.POR_REINTENTAR:  # no lleva plural
+        return f"{cuantas} {que.label.lower()}"
+    return _cuantas(cuantas, que.label.lower())
+
+
+def _cuantas(cuantas: int, nombre: str) -> str:
+    """«1 guardada sin mostrar», «2 guardadas sin mostrar»: el plural va en la primera palabra."""
+    palabra, espacio, resto = nombre.partition(" ")
+    return f"{cuantas} {palabra}{'' if cuantas == 1 else 's'}{espacio}{resto}"
+
+
+# El estatus en el SAT.
+
+# Lo que se espera al SAT: por consulta y, al subir o al revisar varios, todas juntas. Caben, con
+# la subida misma, en los 60 s que gunicorn le da a una petición (`gunicorn.conf.py`).
+SEGUNDOS_POR_CONSULTA = 5
+SEGUNDOS_PARA_CONSULTAR = 25
+
+# Los campos de la respuesta del SAT en `Comprobante`.
+_DEL_SAT = ("codigo_estatus", "estado", "es_cancelable", "estatus_cancelacion", "validacion_efos")
+
+
+@dataclass(frozen=True)
+class Revision:
+    comprobantes: int  # cuántos se revisaron
+    respondidos: int  # por cuántos respondió el SAT
+
+
+def revisar_estatus(comprobantes) -> Revision:
+    """Consulta al SAT, al momento, el estatus de `comprobantes` (con su empresa) y guarda cada
+    respuesta con la hora en que llegó. Al que el SAT no responde, o que ya no alcanza el tiempo,
+    se le queda el que tenía: «sin consultar» si nunca se consultó."""
+    comprobantes = list(comprobantes)
+    respuestas = estatus.consultar(
+        [_pregunta(c) for c in comprobantes],
+        por_consulta=SEGUNDOS_POR_CONSULTA,
+        en_total=SEGUNDOS_PARA_CONSULTAR,
+    )
+    for comprobante, respuesta in zip(comprobantes, respuestas, strict=True):
+        if respuesta is None:
+            continue
+        for campo in _DEL_SAT:
+            largo = Comprobante._meta.get_field(campo).max_length
+            setattr(comprobante, campo, getattr(respuesta, campo)[:largo])
+        comprobante.consultado_en = timezone.now()
+        comprobante.save(update_fields=[*_DEL_SAT, "consultado_en"])
+    return Revision(len(comprobantes), sum(respuesta is not None for respuesta in respuestas))
+
+
+def revisar_estatus_del_pedido(pedido: Pedido) -> Revision:
+    """`revisar_estatus` de los comprobantes de los que dependen las cifras del cuadre de
+    `pedido` (`cuadre.de_los_que_depende`)."""
+    return revisar_estatus(cuadre.de_los_que_depende(pedido))
+
+
+@dataclass(frozen=True)
+class RevisionConSuCadena(Revision):
+    cadena: list[Comprobante]  # las otras de su cadena de sustituciones, por fecha de emisión
+
+
+def revisar_estatus_con_su_cadena(factura: Comprobante) -> RevisionConSuCadena:
+    """`revisar_estatus` de `factura` y de las otras de su cadena de sustituciones
+    (`cuadre.cadena`), todas por fecha de emisión: si el SAT canceló una sustituta, la que ella
+    sustituía vuelve a contar, y de su estatus depende que cuente de verdad."""
+    otras = cuadre.cadena(factura)
+    revision = revisar_estatus(sorted([factura, *otras], key=lambda f: (f.fecha_emision, f.pk)))
+    return RevisionConSuCadena(
+        comprobantes=revision.comprobantes, respondidos=revision.respondidos, cadena=otras
+    )
+
+
+def _pregunta(comprobante: Comprobante) -> estatus.Pregunta:
+    return estatus.Pregunta(
+        rfc_emisor=comprobante.rfc_emisor,
+        rfc_receptor=comprobante.empresa.rfc,  # la empresa es la de su RFC receptor
+        total=comprobante.total,
+        uuid=comprobante.uuid,
+        sello=comprobante.sello,
+    )
+
+
+# Ligar.
+
+# Hasta un peso de diferencia, la factura es igual a lo que falta facturar: el peso del cuadre.
+UN_PESO = cuadre.UN_PESO
+
+# Los pedidos a los que se liga una factura: los emitidos (con folio) y los cerrados.
+PEDIDOS_QUE_SE_LIGAN = (EstadoDePedido.EMITIDO, EstadoDePedido.CERRADO)
+
+
+class FacturaRechazada(Exception):
+    """La factura no se puede ligar; el mensaje es para quien lo intentó."""
+
+
+@transaction.atomic
+def ligar(quien, factura: Comprobante, pedido: Pedido) -> None:
+    """Liga a `pedido` una factura por ligar: queda ligada, con quién y cuándo, y en el historial
+    de cambios. Un pedido lleva las facturas que haga falta. `FacturaRechazada`, sin cambiar
+    nada, si es un egreso o un complemento de pago, si ya no está por ligar, si el SAT la reporta
+    cancelada, si otra la sustituye (`cuadre.con_sustituta`: se liga esa), si quien liga no puede
+    en la obra del pedido, o si el pedido es de otra empresa, de otro proveedor o no está emitido
+    ni cerrado.
+
+    Bloquea el pedido (primero, ADR 0010) y luego la factura: dos que la ligan a la vez se forman
+    en fila y la segunda ya no la encuentra por ligar."""
+    pedidos.bloquear(pedido)
+    factura = _bloquear(factura)
+    _exigir_que_se_ligue(quien, factura, pedido)
+    _ligada(quien, factura, pedido)
+    historial.registrar(
+        quien,
+        f"Ligó la factura {factura.folio_mostrado} de {pedido.proveedor} al "
+        f"{pedido} de {pedido.obra}.",
+        detalle={"factura": factura.pk, "uuid": factura.uuid, "pedido": pedido.pk},
+    )
+
+
+def _exigir_que_se_ligue(quien, factura: Comprobante, pedido: Pedido) -> None:
+    if factura.tipo == TipoDeComprobante.EGRESO:
+        raise FacturaRechazada(
+            "Un egreso no se liga a un pedido: sigue a las facturas que relaciona."
+        )
+    if factura.tipo == TipoDeComprobante.COMPLEMENTO_DE_PAGO:
+        raise FacturaRechazada(
+            "Un complemento de pago no se liga a un pedido: sigue a las facturas que paga."
+        )
+    if not acceso.LIGAN_FACTURAS.en(quien, pedido.obra):
+        raise FacturaRechazada(f"No puedes ligar facturas a los pedidos de {pedido.obra}.")
+    folio = factura.folio_mostrado
+    if factura.situacion == SituacionDeLaFactura.LIGADA:
+        raise FacturaRechazada(f"La factura {folio} ya está ligada al {factura.pedido}.")
+    if factura.situacion != SituacionDeLaFactura.POR_LIGAR:
+        raise FacturaRechazada(
+            f"La factura {folio} está marcada como «no es de pedido»: regrésala a por ligar "
+            "para ligarla."
+        )
+    if factura.cancelado:
+        raise FacturaRechazada(f"La factura {folio} está cancelada en el SAT: ya no se liga.")
+    (factura,) = cuadre.con_sustituta([factura])
+    if factura.sustituida:
+        sustituta = factura.sustituida_por.folio_mostrado
+        raise FacturaRechazada(
+            f"La factura {folio} está sustituida por {sustituta}: ya no se liga. Liga {sustituta} "
+            "en su lugar."
+        )
+    if motivo := _por_que_no_se_liga_a(factura, pedido):
+        raise FacturaRechazada(motivo)
+
+
+def _por_que_no_se_liga_a(factura: Comprobante, pedido: Pedido) -> str:
+    """A qué pedido se liga una factura, a mano o sola: uno de su misma empresa y su mismo
+    proveedor (el del RFC del emisor), emitido o cerrado. Por qué no a `pedido`; "" si sí."""
+    if pedido.empresa_id != factura.empresa_id:
+        return f"El {pedido} es de {pedido.empresa} y la factura, de {factura.empresa}."
+    if pedido.proveedor.rfc != factura.rfc_emisor:
+        return (
+            f"El {pedido} es a {pedido.proveedor} y la factura la emitió otro RFC "
+            f"({factura.rfc_emisor})."
+        )
+    if pedido.estado not in PEDIDOS_QUE_SE_LIGAN:
+        return (
+            f"El {pedido} está {pedido.get_estado_display().lower()}: solo se ligan pedidos "
+            "emitidos o cerrados."
+        )
+    return ""
+
+
+def _ligada(quien, factura: Comprobante, pedido: Pedido) -> None:
+    """La deja ligada a `pedido`, con quién y cuándo."""
+    factura.situacion = SituacionDeLaFactura.LIGADA
+    factura.pedido = pedido
+    factura.decidida_por = quien
+    factura.decidida_en = timezone.now()
+    factura.save(update_fields=["situacion", "pedido", "decidida_por", "decidida_en"])
+
+
+# Marcar, regresar y desligar.
+
+
+@transaction.atomic
+def marcar(quien, factura: Comprobante) -> None:
+    """Marca una factura por ligar como «no es de pedido», sin motivo: queda con quién y cuándo,
+    y en el historial de cambios."""
+    factura = _bloquear(factura)
+    _exigir_que_este(factura, SituacionDeLaFactura.POR_LIGAR)
+    factura.situacion = SituacionDeLaFactura.NO_ES_DE_PEDIDO
+    factura.decidida_por = quien
+    factura.decidida_en = timezone.now()
+    factura.save(update_fields=["situacion", "decidida_por", "decidida_en"])
+    historial.registrar(
+        quien,
+        f"Marcó la factura {factura.folio_mostrado} de {_emisor(factura)} como «no es de pedido».",
+        detalle={"factura": factura.pk, "uuid": factura.uuid},
+    )
+
+
+@transaction.atomic
+def regresar(quien, factura: Comprobante) -> None:
+    """Regresa a por ligar una factura marcada como «no es de pedido»; queda en el historial de
+    cambios."""
+    factura = _bloquear(factura)
+    _exigir_que_este(factura, SituacionDeLaFactura.NO_ES_DE_PEDIDO)
+    _por_ligar(factura)
+    historial.registrar(
+        quien,
+        f"Regresó a por ligar la factura {factura.folio_mostrado} de {_emisor(factura)}.",
+        detalle={"factura": factura.pk, "uuid": factura.uuid},
+    )
+
+
+@transaction.atomic
+def desligar(quien, factura: Comprobante) -> None:
+    """Regresa a por ligar una factura ligada, y lo ya facturado de su pedido baja; queda en el
+    historial de cambios. `FacturaRechazada`, sin cambiar nada, si quien desliga no liga en la
+    obra del pedido.
+
+    Bloquea el pedido de ahora (primero, ADR 0010) y luego la factura."""
+    pedido = Pedido.objects.filter(facturas=factura.pk).first()
+    if pedido is not None:
+        pedidos.bloquear(pedido)
+    factura = _bloquear(factura)
+    _exigir_que_este(factura, SituacionDeLaFactura.LIGADA)
+    if pedido is None or factura.pedido_id != pedido.pk:  # la ligaron a otro mientras tanto
+        raise FacturaRechazada(
+            f"La factura {factura.folio_mostrado} cambió de pedido mientras la "
+            "desligabas: vuelve a intentarlo."
+        )
+    if not acceso.LIGAN_FACTURAS.en(quien, pedido.obra):
+        raise FacturaRechazada(f"No puedes desligar facturas de los pedidos de {pedido.obra}.")
+    _por_ligar(factura)
+    historial.registrar(
+        quien,
+        f"Desligó la factura {factura.folio_mostrado} de {_emisor(factura)} del "
+        f"{pedido} de {pedido.obra}.",
+        detalle={"factura": factura.pk, "uuid": factura.uuid, "pedido": pedido.pk},
+    )
+
+
+def del_pedido_cancelado(quien, pedido: Pedido) -> list[Comprobante]:
+    """Las facturas ligadas a `pedido`, que se acaba de cancelar, quedan por ligar, sin pedido ni
+    decisión, como al desligarlas, cada una en el historial de cambios; las devuelve. La llama
+    `pedidos.cancelar`, que ya tomó el candado del pedido: aquí se toman los de sus facturas,
+    después (ADR 0010)."""
+    ligadas = list(
+        pedido.facturas.select_for_update(of=("self",))
+        .filter(situacion=SituacionDeLaFactura.LIGADA)
+        .order_by("pk")
+    )
+    for factura in ligadas:
+        _por_ligar(factura)
+        historial.registrar(
+            quien,
+            f"La factura {factura.folio_mostrado} de {pedido.proveedor} volvió a por ligar: se "
+            f"canceló el {pedido} de {pedido.obra}.",
+            detalle={"factura": factura.pk, "uuid": factura.uuid, "pedido": pedido.pk},
+        )
+    return ligadas
+
+
+def _por_ligar(factura: Comprobante) -> None:
+    """La deja por ligar, sin pedido ni decisión."""
+    factura.situacion = SituacionDeLaFactura.POR_LIGAR
+    factura.pedido = factura.decidida_por = factura.decidida_en = None
+    factura.save(update_fields=["situacion", "pedido", "decidida_por", "decidida_en"])
+
+
+def _exigir_que_este(factura: Comprobante, situacion: SituacionDeLaFactura) -> None:
+    """`FacturaRechazada` si `factura` no está en `situacion`, con la que tiene: otro ya la
+    decidió, o no es una factura."""
+    if factura.situacion == situacion:
+        return
+    folio = factura.folio_mostrado
+    match factura.situacion:
+        case SituacionDeLaFactura.POR_LIGAR:
+            esta = "ya está por ligar"
+        case SituacionDeLaFactura.LIGADA:
+            esta = f"ya está ligada al {factura.pedido}"
+        case SituacionDeLaFactura.NO_ES_DE_PEDIDO:
+            esta = "ya está marcada como «no es de pedido»"
+        case _:
+            raise FacturaRechazada(f"El comprobante {folio} no es una factura.")
+    raise FacturaRechazada(f"La factura {folio} {esta}.")
+
+
+def _bloquear(factura: Comprobante) -> Comprobante:
+    """La factura, releída con su candado."""
+    return Comprobante.objects.select_for_update(of=("self",)).get(pk=factura.pk)
+
+
+def _emisor(factura: Comprobante) -> str:
+    """El nombre del proveedor que la emitió, como está registrado; el del CFDI si no lo está."""
+    registrado = (
+        Proveedor.objects.filter(rfc=factura.rfc_emisor).values_list("nombre", flat=True).first()
+    )
+    return registrado or factura.nombre_emisor
+
+
+class Ajuste(models.TextChoices):
+    """Cómo quedaría un pedido con la factura, de lo que le falta facturar."""
+
+    IGUAL = "igual", "Igual"  # lo cubre, a un peso (`UN_PESO`)
+    PARCIAL = "parcial", "Parcial"  # aún faltaría
+    REBASA = "rebasa", "Rebasa"
+    OTRA_MONEDA = "otra_moneda", "En otra moneda"  # no es en pesos: no se compara
+
+
+@dataclass(frozen=True)
+class Propuesto:
+    """Un pedido al que se puede ligar la factura y cómo quedaría con ella (`como`); una factura
+    que no es en pesos no se compara: sin `diferencia`."""
+
+    pedido: Pedido
+    total: Decimal  # con IVA, de lo que sigue pedido
+    ya_facturado: Decimal
+    como: Ajuste
+    diferencia: Decimal | None  # el importe con IVA de la factura menos lo que falta facturar
+
+    @property
+    def falta_facturar(self) -> Decimal:
+        return self.total - self.ya_facturado
+
+    @property
+    def cuanto(self) -> Decimal | None:
+        """La diferencia sin signo: lo que aún faltaría facturar, o en cuánto rebasa."""
+        return None if self.diferencia is None else abs(self.diferencia)
+
+
+@dataclass(frozen=True)
+class Propuestos:
+    pedidos: list[Propuesto]
+    otros: int  # los que se propondrían en obras donde quien mira no liga
+
+
+def propuestos(quien, factura: Comprobante) -> Propuestos:
+    """Los pedidos a los que `quien` puede ligar `factura`, del más parecido al menos (por la
+    diferencia, sin signo); entre los que no se comparan, el más reciente primero."""
+    del_proveedor = Pedido.objects.filter(
+        empresa=factura.empresa_id,
+        proveedor__rfc=factura.rfc_emisor,
+        estado__in=PEDIDOS_QUE_SE_LIGAN,
+    )
+    donde_liga = acceso.LIGAN_FACTURAS.obras(quien)
+    suyos = list(
+        del_proveedor.filter(obra__in=donde_liga)
+        .select_related("obra", "empresa")
+        .prefetch_related("renglones")
+        .order_by("-creado_en", "-pk")
+    )
+    ya_facturado = cuadre.facturado(suyos)
+    lista = [
+        _propuesto(factura, pedido, ya_facturado.get(pedido.pk, Decimal(0))) for pedido in suyos
+    ]
+    lista.sort(key=lambda p: Decimal("Infinity") if p.cuanto is None else p.cuanto)
+    return Propuestos(lista, del_proveedor.exclude(obra__in=donde_liga).count())
+
+
+def _propuesto(factura: Comprobante, pedido: Pedido, ya_facturado: Decimal) -> Propuesto:
+    total = pedido.total
+    if factura.moneda != cuadre.PESOS:
+        return Propuesto(pedido, total, ya_facturado, Ajuste.OTRA_MONEDA, None)
+    diferencia = factura.importe_con_iva - (total - ya_facturado)
+    if abs(diferencia) <= UN_PESO:
+        como = Ajuste.IGUAL
+    elif diferencia < 0:
+        como = Ajuste.PARCIAL
+    else:
+        como = Ajuste.REBASA
+    return Propuesto(pedido, total, ya_facturado, como, diferencia)

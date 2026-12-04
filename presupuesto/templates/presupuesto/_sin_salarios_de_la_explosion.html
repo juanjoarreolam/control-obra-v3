@@ -1,0 +1,5 @@
+{# El aviso de la explosión cuando le falta el salario base a alguna mano de obra (historia 22; spec #566): la cifra a salario base no está disponible, por qué y qué hacer. La causa y las categorías las da `explotar` (`SinSalarioBase`, con `anterior_al_importador`) y el texto, `presupuesto.notas` (el mismo de la «Nota» del Excel); aquí solo se pinta. En la de la obra, cada presupuesto con lo suyo (`explosion.sin_salarios_en`); en la de un renglón, la versión (`explosion.sin_salarios`, con `version`). Lo pintan la pantalla y la hoja de impresión. Marca: `data-sin-salarios`. #}{% load sin_salario %}{% if explosion.sin_salarios_en %}
+  <p class="mensaje mensaje--warning explosion__sin-salarios" data-sin-salarios>{% sin_salario_de_la_obra explosion.sin_salarios_en %}</p>
+{% elif explosion.sin_salarios.categorias %}
+  <p class="mensaje mensaje--warning explosion__sin-salarios" data-sin-salarios>{% sin_salario_de_la_version explosion.sin_salarios version %}</p>
+{% endif %}

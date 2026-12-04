@@ -1,0 +1,1 @@
+{% comment %}El % de un `cumplimiento` (programa.cumplimiento.Cumplimiento): «75 %», o «sin actividades» si no hay ninguna que cuente.{% endcomment %}{% if cumplimiento.porcentaje is None %}sin actividades{% else %}{{ cumplimiento.porcentaje|floatformat:"-1" }} %{% endif %}

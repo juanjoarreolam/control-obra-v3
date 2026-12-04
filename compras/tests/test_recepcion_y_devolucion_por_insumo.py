@@ -1,0 +1,194 @@
+"""El detalle de la recepción y Devolver al proveedor, por insumo del pedido (spec #667, ADR 0027):
+el detalle junta lo recibido por insumo, con su detalle por lote; Devolver lleva un campo por
+insumo y lo reparte en orden inverso entre los renglones que llegaron al almacén.
+
+Caso base: en Arboleda, R-1 (la más antigua) se capturó con el E2 primero: cemento 6 bultos en
+Muros E2 y 4 en Muros E1. R-2 pide cemento 5 bultos en Muros E3 y arena 0.8 m3 en Muros E1.
+Cemex cotiza el cemento a 195 el bulto y la arena a 380 el m3. El orden del reparto del cemento
+es R-1 E1 (4), R-1 E2 (6), R-2 E3 (5). Llega todo en una recepción: el cemento al almacén y la
+arena directo al frente.
+"""
+
+from decimal import Decimal as D
+
+import pytest
+from django.urls import reverse
+
+from almacen import libro
+from compras.models import RenglonDeRequisicion
+from compras.tests.utiles import (
+    arboleda,
+    campos_por_insumo,
+    claves_recibidas,
+    envio_de_devolver,
+    formulario_de_devolver,
+    recibir_el_caso_base,
+)
+from obras.tests.utiles import asignar, crear_usuario
+from tests.elementos import elemento, elementos, texto
+
+pytestmark = pytest.mark.django_db
+
+FOTO = b"\xff\xd8\xff remision 675"
+
+
+@pytest.fixture
+def g():
+    return arboleda()
+
+
+@pytest.fixture
+def almacenista(g):
+    usuario = crear_usuario("almacenista")
+    asignar(usuario, "almacenista", g.obra)
+    return usuario
+
+
+@pytest.fixture
+def recepcion(g, almacenista, archivos_en_memoria):
+    """Llegan los 15 bultos de cemento al almacén y los 0.8 m3 de arena directo al frente."""
+    return recibir_el_caso_base(
+        g, almacenista, archivos_en_memoria, FOTO, arena_directo_al_frente=True
+    )
+
+
+def _detalle(client, recepcion) -> str:
+    return client.get(reverse("compras:recepcion", args=[recepcion.pk])).content.decode()
+
+
+def _leido(insumo: str) -> tuple:
+    """Un insumo del detalle como se lee: su descripción, lo recibido y, por renglón, dónde, cuánto
+    y si llegó directo al frente."""
+    return (
+        texto(elemento(insumo, "[data-insumo]")),
+        texto(elemento(insumo, "[data-cantidad-recibida]")),
+        [
+            (
+                texto(elemento(r, "[data-donde]")),
+                texto(elemento(r, "[data-cantidad]")),
+                texto("".join(elementos(r, "[data-directo]"))),
+            )
+            for r in elementos(insumo, "[data-renglon-recibido]")
+        ],
+    )
+
+
+def test_el_detalle_muestra_lo_recibido_por_insumo_con_su_detalle_por_lote(
+    client, almacenista, recepcion
+):
+    client.force_login(almacenista)
+
+    insumos = elementos(_detalle(client, recepcion), "[data-insumo-recibido]")
+
+    assert [_leido(insumo) for insumo in insumos] == [
+        (
+            "Arena",
+            "0.8 m3",
+            [
+                (
+                    "R-2 · Muros · Entrega de Edificio 1",
+                    "0.8 m3",
+                    "Directo al frente: Muros · Entrega de Edificio 1",
+                )
+            ],
+        ),
+        (
+            "Cemento gris",
+            "15 bulto",
+            [
+                ("R-1 · Muros · Entrega de Edificio 1", "4 bulto", ""),
+                ("R-1 · Muros · Entrega de Edificio 2", "6 bulto", ""),
+                ("R-2 · Muros · Entrega de Edificio 3", "5 bulto", ""),
+            ],
+        ),
+    ]
+
+
+def _por_pedir_del_cemento(g) -> dict[str, D]:
+    """Lo que queda por pedir del cemento en cada lote («E1», «E2», «E3»)."""
+    lotes = {g.muros(edificio).pk: f"E{edificio}" for edificio in (1, 2, 3)}
+    return {
+        lotes[r.partida_id]: r.por_pedir
+        for r in RenglonDeRequisicion.objects.filter(insumo=g.insumo("MAT-CEM"))
+    }
+
+
+def _devolver(client, recepcion, cantidades: dict[str, str]):
+    """Devuelve desde la pantalla ({descripción del insumo: cantidad}), con el campo que la
+    pantalla trae para ese insumo y su token."""
+    url = reverse("compras:devolver", args=[recepcion.pk])
+    return client.post(url, envio_de_devolver(client, recepcion, cantidades, motivo="Bultos rotos"))
+
+
+def test_lo_devuelto_se_descuenta_en_orden_inverso_y_vuelve_a_quedar_por_pedir(
+    client, g, almacenista, recepcion
+):
+    client.force_login(almacenista)
+    assert _por_pedir_del_cemento(g) == {"E1": 0, "E2": 0, "E3": 0}
+
+    respuesta = _devolver(client, recepcion, {"Cemento gris": "7"})
+
+    assert respuesta.status_code == 302
+    assert _por_pedir_del_cemento(g) == {"E1": 0, "E2": 2, "E3": 5}
+    assert libro.existencia(g.insumo("MAT-CEM")) == D("8")
+
+    respuesta = _devolver(client, recepcion, {"Cemento gris": "3"})
+
+    assert respuesta.status_code == 302
+    assert _por_pedir_del_cemento(g) == {"E1": 0, "E2": 5, "E3": 5}
+    assert libro.existencia(g.insumo("MAT-CEM")) == D("5")
+
+
+def test_no_se_devuelve_mas_de_lo_que_queda_del_insumo_en_la_recepcion(
+    client, g, almacenista, recepcion
+):
+    client.force_login(almacenista)
+
+    respuesta = _devolver(client, recepcion, {"Cemento gris": "16"})
+
+    assert respuesta.status_code == 200
+    errores = elemento(respuesta.content.decode(), "[data-errores-de-la-devolucion]")
+    assert "solo quedan 15 bulto por devolver" in texto(errores)
+    assert not recepcion.devoluciones.exists()
+    assert _por_pedir_del_cemento(g) == {"E1": 0, "E2": 0, "E3": 0}
+
+
+def test_tras_devolver_7_el_tope_es_lo_que_queda_8(client, g, almacenista, recepcion):
+    client.force_login(almacenista)
+    assert _devolver(client, recepcion, {"Cemento gris": "7"}).status_code == 302
+
+    rechazada = _devolver(client, recepcion, {"Cemento gris": "9"})
+
+    assert rechazada.status_code == 200
+    errores = elemento(rechazada.content.decode(), "[data-errores-de-la-devolucion]")
+    assert "solo quedan 8 bulto por devolver" in texto(errores)
+    assert recepcion.devoluciones.count() == 1
+    assert _por_pedir_del_cemento(g) == {"E1": 0, "E2": 2, "E3": 5}
+
+    aceptada = _devolver(client, recepcion, {"Cemento gris": "8"})
+
+    assert aceptada.status_code == 302
+    assert recepcion.devoluciones.count() == 2
+    assert _por_pedir_del_cemento(g) == {"E1": 4, "E2": 6, "E3": 5}
+    assert libro.existencia(g.insumo("MAT-CEM")) == D("0")
+
+
+def test_lo_que_llego_directo_al_frente_no_trae_campo_de_devolver(
+    client, g, almacenista, recepcion
+):
+    client.force_login(almacenista)
+    url = reverse("compras:devolver", args=[recepcion.pk])
+    arena = RenglonDeRequisicion.objects.get(insumo=g.insumo("MAT-ARE"))
+    # El campo que llevaría la arena: el de la clave con que el detalle marca su insumo del pedido.
+    campo = f"cantidad-{claves_recibidas(_detalle(client, recepcion))['Arena']}"
+
+    pantalla, token = formulario_de_devolver(client, recepcion)
+
+    # Control: el cemento, que llegó al almacén en la misma recepción, sí trae su campo.
+    assert list(campos_por_insumo(pantalla)) == ["Cemento gris"]
+    assert campo not in pantalla
+    respuesta = client.post(url, {campo: "0.8", "motivo": "Mojada", "token": token})
+    assert respuesta.status_code == 200
+    assert not recepcion.devoluciones.exists()
+    arena.refresh_from_db()
+    assert arena.por_pedir == 0

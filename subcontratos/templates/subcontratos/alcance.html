@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% load cascada rotulos %}
+
+{% block titulo %}Alcance · {{ contrato.folio }} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'subcontratos:contratos' obra.pk %}">Contratistas</a></li>
+        <li><a href="{% url 'subcontratos:contrato' contrato.pk %}" title="{{ contrato }}">{{ contrato.folio }}</a></li>
+        <li><span aria-current="page">Alcance</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Elige la posición</h1>
+    <p class="titulo__meta"><span>{{ contrato }}</span></p>
+    <p class="tenue texto-corrido">Las partidas de control de la rama modelo de cada presupuesto de la obra (en urbanización, cada partida). Después eliges su precio y sus lotes.{% if not contrato.editable %} El contrato está autorizado: lo que cambies va como cambio por autorizar.{% endif %}</p>
+  </div>
+
+  {% for tipo in tipos %}
+    <div class="por-tipo" data-tipo-de-presupuesto="{{ tipo.clave }}">
+    {% include "presupuesto/_encabezado_de_tipo.html" %}
+    {% for presupuesto, niveles in tipo.filas %}
+    <section class="seccion" aria-labelledby="presupuesto-{{ presupuesto.pk }}" data-presupuesto="{{ presupuesto.pk }}">
+      <div class="seccion__cab"><h2 id="presupuesto-{{ presupuesto.pk }}">{{ presupuesto.nombre_con_tipo }}</h2></div>
+      <div class="tabla tabla--ligada tabla--lista tabla--posiciones">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Agrupador</th>
+              <th scope="col">Partida</th>
+              <th scope="col" class="numero">Lotes</th>
+            </tr>
+          </thead>
+          {% for grupo in niveles %}
+            <tbody data-grupo="{{ grupo.etiqueta }}">
+              {% include "_banda_de_grupo.html" with columnas=3 %}
+              {% for cascada in grupo.filas|en_cascada:"posicion" %}
+                {% with posicion=cascada.fila.posicion lotes=cascada.fila.lotes %}
+                <tr{% if lotes %} class="posicion--en-el-contrato"{% endif %} data-posicion="{{ posicion.clave }}">
+                  {% url 'subcontratos:renglon' contrato.pk posicion.clave as enlace %}{% include "_nombre_en_cascada.html" %}
+                  {% comment %}Sin lotes (urbanización) no se cuentan lotes: la posición está en el contrato o no. Con lotes, la que está en el contrato cuenta los del alcance guardado; la que no, los suyos que siguen en un lote (la que quedó fuera no cuenta). La que no tiene ninguna en un lote (`solo_fuera_de_los_lotes`) no cuenta lotes: en el contrato lo dice a secas, como sin lotes; fuera de él, dice que quedó fuera de los lotes.{% endcomment %}
+                  <td class="numero celda--monto" data-lotes>{% if presupuesto.nivel_de_lotificacion is None %}{% if lotes %}<span class="tenue">en el contrato</span>{% endif %}{% elif lotes %}<span class="tenue">en el contrato{% if not posicion.solo_fuera_de_los_lotes %} · {{ lotes }} lote{{ lotes|pluralize }}{% endif %}</span>{% elif posicion.solo_fuera_de_los_lotes %}<span class="tenue">{% rotulo "fuera_de_los_lotes" %}</span>{% else %}{% with en_sus_lotes=posicion.en_sus_lotes %}<span class="tenue">{{ en_sus_lotes|length }} lote{{ en_sus_lotes|length|pluralize }}</span>{% endwith %}{% endif %}</td>
+                </tr>
+                {% endwith %}
+              {% endfor %}
+            </tbody>
+          {% endfor %}
+        </table>
+      </div>
+    </section>
+    {% endfor %}
+    </div>
+  {% empty %}
+    <p class="vacio">La obra no tiene partidas de control: pide a control de obra que las elija en el presupuesto.</p>
+  {% endfor %}
+{% endblock %}

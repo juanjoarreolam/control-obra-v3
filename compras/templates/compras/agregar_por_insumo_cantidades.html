@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+{% load cantidades static %}
+
+{% block titulo %}Agregar por insumo · Control de Obra{% endblock %}
+
+{% block contenido %}
+  {% include "compras/_pasos_por_insumo.html" with paso="3 de 3" %}
+  <div class="titulo">
+    <h1 data-titulo-del-paso>Las cantidades</h1>
+    <p class="titulo__meta">
+      <span>Por partida y lote, en la unidad de cada insumo</span>
+      {% if captura.sin_saldo %}<span data-sin-saldo>{{ captura.sin_saldo }} sin saldo no sale{{ captura.sin_saldo|pluralize:"n" }}</span>{% endif %}
+    </p>
+  </div>
+
+  {% comment %}Sin ninguna celda (los insumos, agotados en esos lotes), lo dice; cada insumo sale igual, con su encabezado, para cargarlo por «Agregar otra partida».{% endcomment %}
+  {% if not captura.celdas %}
+    <p class="vacio" data-vacio>Ninguna partida con saldo pide esos insumos en esos lotes.</p>
+  {% endif %}
+  {% comment %}En el acomodo de la requisición por insumo (`compras.captura_por_insumo`): los insumos a la izquierda; a la derecha, los lotes del elegido arriba y sus partidas abajo. Con un lote elegido, una celda por partida: su campo, con lo que le falta de sugerencia, y lo que la requisición ya lleva ahí. Con «Todos los lotes», cada partida con lo que le falta en total. Lo que falta en la lista, en cada lote (también «Todos los lotes»), en cada partida y en cada agrupador (`falta_en_su_unidad`): en la unidad de Opus, lo que suman sus celdas; en una de compra, lo que suman las sugerencias de sus celdas en ella, lo que escribe «lo que falta» (#740). «ya lleva» es una cantidad, al medio hacia arriba (`en_su_unidad`). El insumo con compras previas sin partida de control dice en su encabezado el saldo de la obra y avisa al rebasarlo ([data-saldo-de-la-obra] y [data-rebasa-la-obra]).
+
+  Todas las celdas de todos los insumos van en un solo formulario, que se envía a esta misma pantalla (`accion`: lo marcado, las partidas de «Agregar otra partida» y el insumo y el lote que se ven). Sin JavaScript se ve un insumo y un lote a la vez, elegidos en la dirección (`ver=<pk del insumo>`, `en=<clave del lote>`; sin ellos, el primer insumo en «Todos los lotes»): los demás van escondidos y sus campos, vacíos, en el envío. Las ligas conservan lo marcado en los pasos 1 y 2 y las partidas agregadas (`paso`). En el celular se apilan como en la requisición: sin insumo en la dirección, la lista; con uno, su detalle.{% endcomment %}
+  <form method="post" action="?{{ accion }}" data-captura-por-insumo novalidate>
+    {% csrf_token %}
+    {% if captura.demasiadas_sin_javascript %}<noscript data-demasiadas-celdas><p class="mensaje mensaje--warning" role="alert">Sin JavaScript, sus {{ captura.celdas|length|cifra }} celdas no caben en un envío. Vuelve a <a href="?{{ a_los_lotes }}">«¿En qué lotes?»</a> y marca menos lotes.</p></noscript>{% endif %}
+    {% comment %}Lo que no va en una celda, uno tras otro (`error_de_la_captura`, de la vista): la partida de «Agregar otra partida» que no se acepta, lo que el formulario rechaza y lo escrito en una partida que dejó de ser celda.{% endcomment %}
+    {% if error_de_la_captura %}<p class="mensaje mensaje--error" role="alert" data-error-de-la-captura>{{ error_de_la_captura|join:" " }}</p>{% endif %}
+    {% comment %}«Por agrupador | Cada partida», como en la requisición: ligas que vuelven a abrir el paso en la otra vista; con JavaScript cambia en la página, sin perder lo escrito.{% endcomment %}
+    <nav class="avance__pasos por-insumo__vista" aria-label="Cómo se suman las partidas" data-vistas>
+      <a class="avance__paso" href="?{{ a_cada_vista.agrupador }}" data-vista="agrupador"{% if por_agrupador %} aria-current="page"{% endif %}>Por agrupador</a><a class="avance__paso" href="?{{ a_cada_vista.partida }}" data-vista="partida"{% if not por_agrupador %} aria-current="page"{% endif %}>Cada partida</a>
+    </nav>
+    <div class="por-insumo{% if 'ver' in request.GET %} por-insumo--en-el-detalle{% endif %}">
+      <nav class="por-insumo__lista" aria-label="Insumos que se agregan" data-insumos>
+        <ul>
+          {% for d in captura.insumos %}{% with u=formulario|unidad_de:d.insumo %}
+            <li><a class="por-insumo__insumo" href="?{{ paso }}&amp;ver={{ d.insumo.pk }}" data-insumo="{{ d.insumo.pk }}"{% if d is insumo %} aria-current="true"{% endif %}>
+              <span class="por-insumo__nombre" data-nombre>{{ d.insumo.descripcion }}</span>
+              <span class="folio por-insumo__clave" data-clave>{{ d.insumo.clave }}</span>
+              {% with f=d|falta_en_su_unidad:u %}<span class="por-insumo__total" data-total><span data-falta>faltan <span data-por-unidad="{{ f.cifras_json }}">{{ f.en_la_elegida }}</span></span> <span class="tenue" data-por-unidad="{{ u.nombres }}">{{ u.nombre }}</span></span>{% endwith %}
+              <span class="tenue por-insumo__cuenta" data-cuenta>{{ d.lotes|length }} lote{{ d.lotes|length|pluralize }} · {{ d.partidas|length }} partida{{ d.partidas|length|pluralize }}</span>
+              <span class="por-insumo__capturado" data-capturado hidden><span data-suma>0</span> <span data-por-unidad="{{ u.nombres }}">{{ u.nombre }}</span> capturado</span>
+              {% if d.insumo.pk in pide_motivo %}<span class="por-insumo__marcas"><span class="aviso-exceso" data-pide-motivo>rebasa lo que falta</span></span>{% endif %}
+            </a></li>
+          {% endwith %}{% endfor %}
+        </ul>
+      </nav>
+
+      {% for d in captura.insumos %}{% with u=formulario|unidad_de:d.insumo %}
+        <section class="por-insumo__detalle" aria-labelledby="insumo-{{ d.insumo.pk }}" data-de-insumo="{{ d.insumo.pk }}"{% if d is not insumo %} hidden{% endif %}>
+          <p class="volver por-insumo__a-la-lista"><a href="?{{ paso }}">Insumos</a></p>
+          <div class="por-insumo__cab" data-encabezado-del-insumo>
+            <h2 id="insumo-{{ d.insumo.pk }}">{{ d.insumo.descripcion }} <span class="folio">{{ d.insumo.clave }}</span></h2>
+            {% comment %}La unidad de todas las celdas del insumo. El selector va en el formulario de «Ver» (abajo, fuera de este), que vuelve a abrir el paso en la unidad elegida; en este, la unidad en que va lo escrito, escondida. Con JavaScript, static/js/agregar-por-insumo-unidad.js esconde «Ver» y convierte en la página, con una sola petición (static/js/convertir-cantidades.js): mientras convierte, este formulario no se envía; si lo escrito en una celda no llega a 0.0001 de la elegida, el selector regresa y [data-no-llega] dice por qué. «Otra unidad…» lleva a la página de unidades y regresa aquí, sin la ventana.{% endcomment %}
+            <div class="en-linea por-insumo__unidad">
+              {% include "almacen/_selector_de_unidad.html" with campo=u.campo insumo=d.insumo otra_unidad=u.otra_unidad decimales=formulario.DECIMALES %}
+              <button type="submit" form="{{ u.ver }}" class="boton boton--secundario" data-ver-en-la-unidad>Ver</button>
+              <input type="hidden" name="{{ u.campo.html_name }}" value="{{ u.opcion }}" data-unidad-de-las-celdas>
+            </div>
+            <p class="error-de-campo por-insumo__no-llega" role="alert" data-no-llega hidden></p>
+            {% comment %}El saldo de la obra, solo del insumo con compras previas sin partida de control (como en «Agregar por partida»), contando lo que la requisición ya lleva: en la unidad elegida y, en data-por-unidad, en cada una del selector, que cambia con ella. Agotado y lo que se lee, como en el paso 1: lo que queda a menos de 0.0001 de cero es «0» en cada unidad. Debajo, el aviso de rebasarlo: con JavaScript sale mientras lo escrito en todas las celdas del insumo (en todos sus lotes) pasa del tope de la unidad del envío (data-topes; static/js/agregar-por-insumo-ayudas.js). No pide motivo; sin JavaScript no sale.{% endcomment %}
+            {% with o=de_la_obra|del_insumo:d.insumo %}{% if o %}
+              <p class="por-insumo__de-la-obra {% if o.agotado %}agotado{% else %}tenue{% endif %}" data-saldo-de-la-obra>Saldo de la obra: <span data-por-unidad="{{ o.cifras_json }}">{{ o.en_la_elegida }}</span>{% if o.agotado %} · <span data-agotado>Agotado</span>{% endif %}</p>
+              <p class="aviso-exceso por-insumo__de-la-obra" role="status" data-rebasa-la-obra data-topes="{{ o.topes_json }}" data-por-unidad="{{ o.avisos_json }}" hidden>{{ o.aviso }}</p>
+            {% endif %}{% endwith %}
+            {% comment %}Llena todas sus celdas con su sugerencia (static/js/agregar-por-insumo-ayudas.js); sin JavaScript no sale.{% endcomment %}
+            {% if d.celdas %}<button type="button" class="boton boton--secundario" data-llenar-insumo hidden>Lo que falta, en todos sus lotes</button>{% endif %}
+            {% comment %}«Agregar otra partida»: las de los lotes marcados que no salieron entre sus celdas, por etiqueta como en «¿Para qué partida?». Cada opción es `<insumo>-<partida>` en `otra`; «Agregar» vuelve a esta pantalla, con lo escrito, y sus celdas (una por lote marcado) se suman a las del insumo.{% endcomment %}
+            {% if d.otras %}
+              <div class="por-insumo__otra" data-otra-partida>
+                <label for="otra-{{ d.insumo.pk }}">Agregar otra partida</label>
+                <select id="otra-{{ d.insumo.pk }}" name="otra">
+                  <option value="">Elige la partida</option>
+                  {% for grupo in d.otras %}<optgroup label="{{ grupo.etiqueta }}">{% for o in grupo.filas %}<option value="{{ d.insumo.pk }}-{{ o.partida.pk }}">{{ o.nombre }}</option>{% endfor %}</optgroup>{% endfor %}
+                </select>
+                <button type="submit" class="boton boton--secundario" name="agregar-otra" value="{{ d.insumo.pk }}">Agregar</button>
+              </div>
+            {% endif %}
+          </div>
+          {% comment %}Las posiciones que piden el insumo, de un presupuesto con algo marcado, con partidas que quedaron fuera de los lotes y no salen aquí porque la posición tiene otras en sus lotes (`DeInsumo.no_se_ofrecen`): una línea por posición. La que tiene todas fuera sale en «Fuera de los lotes».{% endcomment %}
+          {% for posicion in d.no_se_ofrecen %}{% with cuantas=posicion.no_se_ofrecen|length %}
+            <p class="mensaje mensaje--warning" data-no-se-ofrece="{{ posicion.clave }}">{{ cuantas }} partida{{ cuantas|pluralize }} de «{{ posicion.nombre }}» {{ cuantas|pluralize:"quedó,quedaron" }} fuera de los lotes tras una versión nueva del presupuesto y {{ cuantas|pluralize:"está,están" }} pendiente{{ cuantas|pluralize }} para control de obra: no {{ cuantas|pluralize:"sale,salen" }} aquí.</p>
+          {% endwith %}{% endfor %}
+          {% comment %}El motivo del insumo, uno para todas sus celdas, por si alguna rebasa lo que le falta (el prototipo lo llama `pi__motivo`). Sin JavaScript está siempre; si se agregó sin él y rebasa, dice cuánto.{% endcomment %}
+          <div class="por-insumo__motivo" data-motivo-de="{{ d.insumo.pk }}">{% with campo=formulario|motivo_de:d.insumo %}
+            <label for="{{ campo.auto_id }}">{{ campo.label }}</label>
+            <input type="text" name="{{ campo.html_name }}" id="{{ campo.auto_id }}" value="{{ campo.value|default_if_none:'' }}"{% if d.insumo.pk in pide_motivo %} aria-invalid="true" aria-describedby="{{ campo.auto_id }}-error"{% endif %}>
+            {% for pk, mensaje in pide_motivo.items %}{% if pk == d.insumo.pk %}<span class="error-de-campo" id="{{ campo.auto_id }}-error" data-falta-motivo>{{ mensaje }}</span>{% endif %}{% endfor %}
+          {% endwith %}</div>
+          {% if not d.celdas %}
+            {% comment %}El insumo sin celdas: solo «Agregar otra partida» le da. Si ningún insumo tiene, lo dice arriba la pantalla.{% endcomment %}
+            {% if captura.celdas %}<p class="vacio" data-sin-celdas>Ninguna partida con saldo lo pide en esos lotes.</p>{% endif %}
+          {% else %}
+          <div class="tabla por-insumo__lotes" data-lotes>
+            <table>
+              <thead><tr><th scope="col">Lote</th><th scope="col" class="numero">Falta por requisitar</th><th scope="col"><span class="solo-lector">Llenar</span></th></tr></thead>
+              <tbody>
+                <tr data-lote="todos"{% if d is insumo and not lote %} aria-current="true"{% endif %}>
+                  <th scope="row" data-nombre><a href="?{{ paso }}&amp;ver={{ d.insumo.pk }}">Todos los lotes</a> <span class="seccion__cuenta">{{ d.lotes|length }}</span></th>
+                  {% with f=d|falta_en_su_unidad:u %}<td class="numero" data-falta><strong data-por-unidad="{{ f.con_nombres_json }}">{{ f.con_nombre }}</strong></td>{% endwith %}
+                  <td></td>
+                </tr>
+                {% for l in d.lotes %}
+                  <tr data-lote="{{ l.clave }}"{% if l is lote %} aria-current="true"{% endif %}>
+                    <th scope="row" data-nombre><a href="?{{ paso }}&amp;ver={{ d.insumo.pk }}&amp;en={{ l.clave }}">{{ l.nombre }}</a></th>
+                    {% with f=l|falta_en_su_unidad:u %}<td class="numero" data-falta><span data-por-unidad="{{ f.con_nombres_json }}">{{ f.con_nombre }}</span></td>{% endwith %}
+                    <td class="por-insumo__accion"><button type="button" class="por-insumo__llenar" data-llenar-lote="{{ l.clave }}" aria-label="Lo que falta en {{ l.nombre }}" hidden>lo que falta</button></td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="tabla por-insumo__partidas" data-partidas>
+            <table>
+              <thead><tr><th scope="col">Partida</th><th scope="col" class="numero">Cantidad</th></tr></thead>
+              {% comment %}«Todos los lotes», cada partida con lo que le falta en total y su «a cada lote» (static/js/agregar-por-insumo-ayudas.js; sin JavaScript no sale): la misma cantidad en su celda de cada lote. Su campo no lleva nombre: no viaja en el envío.{% endcomment %}
+              <tbody data-si-lote="todos"{% if d is insumo and lote or por_agrupador %} hidden{% endif %}>
+                {% for en in d.partidas %}
+                  <tr data-partida>
+                    <th scope="row" data-nombre>{% include "compras/_partida_con_su_agrupador.html" %} <span class="tenue">· {{ en.celdas|length }} lote{{ en.celdas|length|pluralize }}</span></th>
+                    {% with f=en|falta_en_su_unidad:u %}<td class="numero tenue" data-falta><span class="por-insumo__a-cada-lote" hidden><input type="text" inputmode="decimal" autocomplete="off" placeholder="a cada lote" data-a-cada-lote="{{ en.clave }}" aria-label="{% if en.agrupador %}{{ en.agrupador }} › {% endif %}{{ en.propio }}: la misma cantidad a cada lote"></span>faltan <span data-por-unidad="{{ f.con_nombres_json }}">{{ f.con_nombre }}</span></td>{% endwith %}
+                  </tr>
+                {% endfor %}
+              </tbody>
+              {% comment %}«Por agrupador»: lo que les falta, sumado por agrupador, en «Todos los lotes» o en el lote elegido. Ahí no se captura.{% endcomment %}
+              <tbody data-agrupadores-de="todos"{% if not por_agrupador or d is insumo and lote %} hidden{% endif %}>
+                {% for a in d.agrupadores %}
+                  <tr data-agrupador>
+                    <th scope="row" data-nombre>{{ a.nombre }} <span class="tenue">· {{ a.partidas|length }} partida{{ a.partidas|length|pluralize }}</span></th>
+                    {% with f=a|falta_en_su_unidad:u %}<td class="numero tenue" data-falta>faltan <span data-por-unidad="{{ f.con_nombres_json }}">{{ f.con_nombre }}</span></td>{% endwith %}
+                  </tr>
+                {% endfor %}
+              </tbody>
+              {% for l in d.lotes %}
+                <tbody data-agrupadores-de="{{ l.clave }}"{% if not por_agrupador or l is not lote %} hidden{% endif %}>
+                  {% for a in l.agrupadores %}
+                    <tr data-agrupador>
+                      <th scope="row" data-nombre>{{ a.nombre }} <span class="tenue">· {{ a.partidas|length }} partida{{ a.partidas|length|pluralize }}</span></th>
+                      {% with f=a|falta_en_su_unidad:u %}<td class="numero tenue" data-falta>faltan <span data-por-unidad="{{ f.con_nombres_json }}">{{ f.con_nombre }}</span></td>{% endwith %}
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              {% endfor %}
+              {% for l in d.lotes %}
+                <tbody data-si-lote="{{ l.clave }}"{% if l is not lote or por_agrupador %} hidden{% endif %}>
+                  {% for celda in l.celdas %}
+                    <tr data-celda="{{ celda.campo }}" data-posicion="{{ celda.posicion }}"{% if celda.ya %} data-se-suma{% endif %}>
+                      <th scope="row" class="solicitud__que">
+                        <strong data-nombre>{% include "compras/_partida_con_su_agrupador.html" with en=celda %}</strong>
+                        {% if celda.ya %}{% with f=celda.ya|en_su_unidad:u %}<span class="solicitud__linea tenue" data-ya-lleva>ya lleva <span data-por-unidad="{{ f.con_nombres_json }}">{{ f.con_nombre }}</span></span>{% endwith %}{% endif %}
+                      </th>
+                      <td class="numero">{% with campo=formulario|campo_de:celda sugerencia=celda|sugerencia_en_su_unidad:u %}
+                        <span class="por-insumo__campo">
+                          {% comment %}La celda de «Agregar otra partida» (`celda.otra`) no sugiere nada.{% endcomment %}
+                          <input type="text" inputmode="decimal" autocomplete="off" name="{{ campo.html_name }}" id="{{ campo.auto_id }}" value="{{ campo.value|default_if_none:'' }}" placeholder="{% if not celda.otra %}{{ sugerencia.en_la_elegida }}{% endif %}"{% if not celda.otra %} data-por-unidad="{{ sugerencia.cifras_json }}" data-sugerencia="{{ sugerencia.campos_json }}"{% endif %} aria-label="{{ celda.nombre }}"{% if campo.errors %} aria-invalid="true" aria-describedby="{{ campo.auto_id }}-error"{% endif %}>
+                          <span class="tenue" data-unidad-del-campo data-por-unidad="{{ u.nombres }}">{{ u.nombre }}</span>
+                        </span>
+                        {% if campo.errors %}<span class="error-de-campo" id="{{ campo.auto_id }}-error" data-error>{{ campo.errors|join:" " }}</span>{% endif %}
+                      {% endwith %}</td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              {% endfor %}
+            </table>
+          </div>
+          {% endif %}
+        </section>
+      {% endwith %}{% endfor %}
+    </div>
+    {% comment %}El pie: cuántos renglones nuevos van y cuántas celdas se suman a lo que la requisición ya lleva (las de data-se-suma, las que dicen «ya lleva»; static/js/agregar-por-insumo-ayudas.js; sin JavaScript no sale) y el botón. En la ventana baja se queda al final del formulario y no tapa las celdas. Sin ninguna celda no hay qué agregar: no sale.{% endcomment %}
+    {% if captura.celdas %}
+      <div class="envio">
+        <p class="envio__total" aria-live="polite" hidden><strong data-resumen>Sin cambios</strong></p>
+        <button type="submit" class="boton" data-agregar>Agregar a la requisición</button>
+      </div>
+    {% endif %}
+  </form>
+  {% comment %}«Ver» de cada insumo: vuelve a abrir el paso con toda la dirección y la unidad de su selector.{% endcomment %}
+  {% for d in captura.insumos %}{% with u=formulario|unidad_de:d.insumo %}
+    <form id="{{ u.ver }}" method="get" hidden>
+      {% for nombre, valor in conservar %}{% if nombre != u.campo.html_name %}<input type="hidden" name="{{ nombre }}" value="{{ valor }}">{% endif %}{% endfor %}
+    </form>
+  {% endwith %}{% endfor %}
+  <script src="{% static 'js/convertir-cantidades.js' %}" defer></script>
+  <script src="{% static 'js/agregar-por-insumo-unidad.js' %}" defer></script>
+  <script src="{% static 'js/cantidad-escrita.js' %}" defer></script>
+  <script src="{% static 'js/agregar-por-insumo-ayudas.js' %}" defer></script>
+{% endblock %}

@@ -1,0 +1,36 @@
+{% load rotulos %}{% comment %}El filtro de las listas de lotes: etapa y manzana (sin etapa y sin manzana cuentan como valor)
+y, si la pantalla agrupa, el «Agrupar por». Lo que pide es el `contexto` de
+`presupuesto.ficha_del_lote.FiltroDeLotes`: `etapas`, `manzanas` (los catálogos), `etapa`,
+`manzana` (`valor_del_filtro`), `sin` (`SIN`) y, para el selector, `agrupar` (el elegido) y
+`opciones_de_agrupar` (`AGRUPAR_POR`, cada valor con su texto). Sin `agrupar` no sale el
+selector; con `solo_agrupar`, sale solo el selector (la pantalla no filtra). Los grupos los arma
+`FiltroDeLotes.grupos` y cada uno lleva su banda (`_banda_de_grupo.html`). Con JavaScript, cada selector se
+envía solo, con los otros y los ocultos de `conservar`, y «Ver» no se ve (`data-recargar-al-elegir`,
+`static/js/recargar-al-elegir.js`, spec #654); lo cambiado sin guardar en la pantalla vuelve tras
+la recarga (ticket #659), y también lo mandado en una captura que volvió con su error y lleva
+data-trae-lo-mandado (ticket #700). Sin él, «Ver» filtra como siempre.{% endcomment %}
+<form method="get" class="en-linea filtros" data-recargar-al-elegir>
+  {% if not solo_agrupar %}
+  <label for="etapa">Etapa</label>
+  <select name="etapa" id="etapa">
+    <option value="">Todas</option>
+    <option value="{{ sin }}"{% if etapa == sin %} selected{% endif %}>{% rotulo "sin_etapa" %}</option>
+    {% for e in etapas %}<option value="{{ e.pk }}"{% if etapa == e.pk|stringformat:"d" %} selected{% endif %}>{{ e.nombre }}</option>{% endfor %}
+  </select>
+  <label for="manzana">Manzana</label>
+  <select name="manzana" id="manzana">
+    <option value="">Todas</option>
+    <option value="{{ sin }}"{% if manzana == sin %} selected{% endif %}>{% rotulo "sin_manzana" %}</option>
+    {% for m in manzanas %}<option value="{{ m.pk }}"{% if manzana == m.pk|stringformat:"d" %} selected{% endif %}>{{ m.nombre }}</option>{% endfor %}
+  </select>
+  {% endif %}
+  {% if agrupar %}
+    <label for="agrupar">Agrupar por</label>
+    <select name="agrupar" id="agrupar">
+      {% for valor, texto in opciones_de_agrupar %}<option value="{{ valor }}"{% if agrupar == valor %} selected{% endif %}>{{ texto }}</option>{% endfor %}
+    </select>
+  {% endif %}
+  {# `conservar`: pares (nombre, valor) que el formulario vuelve a mandar ocultos, para que un paso de captura (`?p=…&lotes=1`) siga en el mismo paso al cambiar el «Agrupar por». #}
+  {% for nombre, valor in conservar %}<input type="hidden" name="{{ nombre }}" value="{{ valor }}">{% endfor %}
+  <button type="submit" class="boton boton--secundario">Ver</button>
+</form>

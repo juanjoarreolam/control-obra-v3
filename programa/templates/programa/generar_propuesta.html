@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block titulo %}Generar de nuevo · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'programa:suministros' obra.pk %}?semana={{ semana.inicio|date:"Y-m-d" }}">Programa de suministros</a></li>
+        <li><span aria-current="page">Generar de nuevo</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Ya hay una requisición propuesta</h1>
+  </div>
+
+  <section class="espera" aria-label="Generar de nuevo">
+    <div class="espera__texto">
+      {% include "_icono.html" with nombre="pendientes" %}
+      <span>La semana del {{ semana.inicio|date:"d/m/Y" }} ya tiene su requisición propuesta. Generarla de nuevo la descarta con todo lo que se le cambió y arma otra con lo que pide hoy el programa.</span>
+    </div>
+    <div class="acciones">
+      <a class="boton boton--secundario" href="{% url 'compras:requisicion' propuesta.pk %}">Ver la propuesta</a>
+      <form method="post" action="{% url 'programa:generar_propuesta' obra.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="semana" value="{{ semana.inicio|date:"Y-m-d" }}">
+        <input type="hidden" name="reemplazar" value="1">
+        <button type="submit" class="boton boton--peligro">Descartarla y generar otra</button>
+      </form>
+    </div>
+  </section>
+{% endblock %}

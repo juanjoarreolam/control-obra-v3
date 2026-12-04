@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% load cantidades %}
+
+{% block titulo %}Enviar requisición · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' requisicion.obra.pk %}">{{ requisicion.obra.nombre }}</a></li>
+        <li><a href="{% url 'compras:requisicion' requisicion.pk %}">{% if requisicion.es_propuesta %}Requisición propuesta{% else %}Borrador de requisición{% endif %}</a></li>
+        <li><span aria-current="page">Antes de enviar</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Antes de enviar</h1>
+  </div>
+  <p class="mensaje mensaje--warning" data-aviso-de-motivos>{{ error }} El saldo por requisitar de esas partidas bajó desde que los agregaste.</p>
+  <form method="post" action="{% url 'compras:enviar' requisicion.pk %}" class="formulario">
+    {% csrf_token %}
+    <div class="tabla tabla--apilada tabla--motivos" data-renglones>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Insumo</th>
+            <th scope="col">Motivo</th>
+          </tr>
+        </thead>
+        {% comment %}Agrupados como en la requisición (`presupuesto.por_partida`).{% endcomment %}
+        {% for partida in grupos %}{% for lote in partida.subgrupos %}
+          <tbody data-grupo="{{ lote.etiqueta }}" data-partida="{{ partida.etiqueta }}">
+            {% if forloop.first %}{% include "_banda_de_grupo.html" with grupo=partida columnas=2 %}{% endif %}
+            {% if lote.clave is not None %}{% include "_banda_de_grupo.html" with grupo=lote columnas=2 sub=True %}{% endif %}
+            {% for renglon in lote.filas %}
+              <tr data-clave="{{ renglon.insumo.clave }}">
+                <td><label for="motivo-{{ renglon.pk }}"><strong>{{ renglon.insumo.descripcion }}</strong>: {{ renglon.cantidad|cifra }} {{ renglon.unidad }} · rebasa por {{ renglon.rebase_de_hoy.exceso|rebasa_por }} {{ renglon.insumo.unidad }}</label></td>
+                <td><textarea name="motivo-{{ renglon.pk }}" id="motivo-{{ renglon.pk }}" rows="2" required></textarea></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        {% endfor %}{% endfor %}
+      </table>
+    </div>
+    <div class="envio">
+      <button type="submit" class="boton">Enviar a compras</button>
+    </div>
+  </form>
+{% endblock %}

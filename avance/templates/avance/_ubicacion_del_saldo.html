@@ -1,0 +1,7 @@
+{% comment %}Un renglón del saldo inicial (`u`: `saldo_inicial.Ubicacion`): el lote (o el presupuesto sin lotes), sus pendientes, si ya se guardó y, con lote, su manzana y su etapa.{% endcomment %}
+<tr{% if u.lote %} data-lote="{{ u.lote.pk }}"{% endif %}>
+  <td class="celda--titulo"><a class="folio" href="{% if u.lote %}{% url 'avance:saldo_del_lote' u.presupuesto.pk u.lote.pk %}{% else %}{% url 'avance:saldo_del_presupuesto' u.presupuesto.pk %}{% endif %}">{% if u.lote %}{{ u.lote.nombre }}{% else %}{{ u.presupuesto.nombre }}{% endif %}</a></td>
+  <td class="celda--folio">{% if u.pendientes %}<span class="tenue">{{ u.pendientes }} pendiente{{ u.pendientes|pluralize }}</span>{% endif %}</td>
+  <td class="celda--estado">{% if not u.partidas %}{% if not u.pendientes %}<span class="tenue">sin partidas de control</span>{% endif %}{% elif u.guardada %}<span class="etiqueta etiqueta--guardado">guardado</span>{% else %}<span class="etiqueta etiqueta--falta">falta</span>{% endif %}</td>
+  {% if u.lote %}<td class="celda--fecha" data-clasificacion>{% include "_manzana_y_etapa.html" with lote=u.lote %}</td>{% endif %}
+</tr>

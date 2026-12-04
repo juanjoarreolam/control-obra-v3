@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% load del_subcontrato %}
+
+{% block titulo %}Borrador de la estimación {{ estimacion.numero }} · {{ contrato.folio }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'subcontratos:contratos' obra.pk %}">Contratistas</a></li>
+        <li><a href="{% url 'subcontratos:estimaciones' contrato.pk %}">Estimaciones del {{ contrato.folio }}</a></li>
+        <li><span aria-current="page">{{ estimacion.folio }}</span></li>
+      </ol>
+    </nav>
+    {% if contenido.enviable %}
+      <div class="cabecera__acciones">
+        <form method="post" action="{% url 'subcontratos:enviar_estimacion' contrato.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="boton">Enviar a autorización</button>
+        </form>
+      </div>
+    {% endif %}
+  </header>
+
+  <div class="titulo">
+    <div class="titulo__fila">
+      <h1>Estimación {{ estimacion.numero }} de {{ contrato.contratista }}</h1>
+      <span class="etiqueta etiqueta--borrador">Borrador</span>
+    </div>
+    <p class="titulo__meta">
+      <span class="folio">{{ estimacion.folio }}</span>
+      <span>{{ contrato.get_tipo_display }} {{ contrato.folio }}</span>
+      {% if contenido.inicio %}<span>del {{ contenido.inicio|date:"j M Y" }} al {{ contenido.fin|date:"j M Y" }}{% if contenido.propuesto %} <span class="tenue">(periodo propuesto)</span>{% endif %}</span>{% endif %}
+      <span class="titulo__total">{{ contenido.caratula.actual.liquido|pesos }} líquido · importe {{ contenido.importe|pesos }}</span>
+    </p>
+    <p class="tenue texto-corrido">Se recalcula cada vez que lo abres: entra todo el avance capturado hasta el fin del periodo que no se ha estimado.{% if contenido.enviable %} Al enviarla se congelan sus renglones y su carátula: lo que dirección autorice es lo que se paga.{% endif %}</p>
+  </div>
+
+  {% if estimacion.motivo_del_rechazo %}
+    <p class="mensaje mensaje--warning" data-rechazada><strong>Rechazada:</strong> {{ estimacion.motivo_del_rechazo }} <span class="tenue">· {{ estimacion.rechazada_por }}, {{ estimacion.rechazada_en|date:"j M Y, H:i" }}</span></p>
+  {% endif %}
+  {% if not contenido.enviable %}
+    <p class="mensaje mensaje--warning" data-por-que-no-se-envia>{{ contenido.por_que_no_se_envia }}</p>
+  {% endif %}
+
+  <div class="hoja hoja--estimacion hoja--suelta">
+    <div class="hoja__principal">
+      <section class="seccion" aria-labelledby="renglones">
+        <div class="seccion__cab"><h2 id="renglones">Renglones</h2></div>
+        {% include "subcontratos/_renglones.html" with agrupada=agrupada %}
+      </section>
+
+      <section class="seccion" aria-labelledby="deducciones">
+        <div class="seccion__cab">
+          <h2 id="deducciones">Deducciones{% if contenido.deducciones %} <span class="seccion__cuenta">{{ contenido.deducciones|length }}</span>{% endif %}</h2>
+        </div>
+        {% if contenido.deducciones %}
+          <div class="tabla tabla--apilada tabla--deducciones">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Deducción</th>
+                  <th scope="col" class="numero">Monto</th>
+                  <th scope="col"><span class="solo-lector">Acción</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for d in contenido.deducciones %}
+                  <tr>
+                    <td>{{ d.texto }}</td>
+                    <td class="numero" data-etiqueta="Monto"><strong>${{ d.monto|floatformat:"2g" }}</strong></td>
+                    <td class="deducciones__accion">
+                      <form method="post" action="{% url 'subcontratos:quitar_deduccion' d.pk %}">
+                        {% csrf_token %}
+                        <button type="submit" class="boton boton--secundario">Quitar</button>
+                      </form>
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="vacio">Sin deducciones.</p>
+        {% endif %}
+        <details class="accion accion--angosta">
+          <summary class="boton boton--secundario">Agregar deducción</summary>
+          <form method="post" action="{% url 'subcontratos:deducciones_del_borrador' contrato.pk %}" class="formulario">
+            {% csrf_token %}
+            {{ form_de_deduccion }}
+            <button type="submit" class="boton">Agregar</button>
+          </form>
+        </details>
+      </section>
+
+      <section class="seccion" aria-labelledby="sobrescribir">
+        <div class="seccion__cab"><h2 id="sobrescribir">Sobrescribir amortización o retención</h2></div>
+        <p class="tenue texto-corrido">Para lo que el contrato no prevé: la calculada se conserva y el motivo sale en la carátula. Una retención negativa libera retención.</p>
+        <div class="acciones">
+          <details class="accion accion--angosta">
+            <summary class="boton boton--secundario">Amortización</summary>
+            <form method="post" action="{% url 'subcontratos:amortizacion_del_borrador' contrato.pk %}" class="formulario">
+              {% csrf_token %}
+              {{ form_de_amortizacion }}
+              <button type="submit" class="boton">Guardar amortización</button>
+            </form>
+          </details>
+          <details class="accion accion--angosta">
+            <summary class="boton boton--secundario">Retención o liberación</summary>
+            <form method="post" action="{% url 'subcontratos:retencion_del_borrador' contrato.pk %}" class="formulario">
+              {% csrf_token %}
+              {{ form_de_retencion }}
+              <button type="submit" class="boton">Guardar retención</button>
+            </form>
+          </details>
+        </div>
+      </section>
+
+      <section class="seccion" aria-labelledby="del-contrato">
+        <div class="seccion__cab"><h2 id="del-contrato">Carátula</h2></div>
+        {% include "subcontratos/_caratula.html" with caratula=contenido.caratula parte="contrato" %}
+      </section>
+    </div>
+
+    <aside class="hoja__lado" aria-label="Cuenta del borrador">
+      <section class="lado__bloque" aria-labelledby="periodo">
+        <h2 id="periodo">Periodo</h2>
+        <form method="post" action="{% url 'subcontratos:periodo_del_borrador' contrato.pk %}" class="formulario periodo-del-borrador">
+          {% csrf_token %}
+          {{ form_de_periodo }}
+          <button type="submit" class="boton boton--secundario">Guardar periodo</button>
+        </form>
+      </section>
+      <section class="lado__bloque" aria-labelledby="cuenta-del-periodo">
+        <h2 id="cuenta-del-periodo">Carátula del periodo</h2>
+        {% include "subcontratos/_caratula.html" with caratula=contenido.caratula parte="periodo" %}
+      </section>
+    </aside>
+  </div>
+{% endblock %}

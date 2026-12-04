@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+
+{% block titulo %}Programa de {{ presupuesto.nombre }} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'programa:obra' obra.pk %}">Programa semanal</a></li>
+        <li><span aria-current="page">{{ presupuesto.nombre }}</span></li>
+      </ol>
+    </nav>
+    {% if captura %}
+      <div class="cabecera__acciones">
+        <a class="boton" href="{% url 'programa:en_masa' presupuesto.pk %}" data-a-varios-lotes>Programar en varios lotes</a>
+      </div>
+    {% endif %}
+  </header>
+
+  <div class="titulo">
+    <h1>{{ presupuesto.nombre }}</h1>
+    <p class="titulo__meta"><span>{{ lotes|length }} lote{{ lotes|length|pluralize }}</span><span>actividades del {{ semanas.0.inicio|date:"d/m/Y" }} en adelante</span><span>elige uno para programarlo</span></p>
+  </div>
+
+  <section class="seccion" aria-label="Lotes">
+    {% include "_filtro_de_lotes.html" %}
+
+    {% if lotes %}
+      {% comment %}El nombre y su cuenta van juntos en la liga: la cuenta se alinea a la derecha.{% endcomment %}
+      <div class="tabla tabla--ligada tabla--lista programa__elegir">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col"><span class="programa__cab-doble"><span>Lote</span><span>Actividades</span></span></th>
+            </tr>
+          </thead>
+          {% if grupos %}
+            {% for grupo in grupos %}
+              <tbody data-grupo="{{ grupo.etiqueta }}">
+                {% include "_banda_de_grupo.html" with columnas=1 %}
+                {% for fila in grupo.filas %}{% include "programa/_lote_del_programa.html" %}{% endfor %}
+              </tbody>
+            {% endfor %}
+          {% else %}
+            <tbody data-lotes>
+              {% for fila in lotes %}{% include "programa/_lote_del_programa.html" %}{% endfor %}
+            </tbody>
+          {% endif %}
+        </table>
+      </div>
+    {% elif etapa or manzana %}
+      <p class="vacio">Ningún lote con esa etapa y esa manzana.</p>
+    {% else %}
+      <p class="vacio">La versión vigente no tiene lotes.</p>
+    {% endif %}
+  </section>
+
+  {% if retirados %}
+    <details class="programa__retirados" data-retirados>
+      <summary>{{ retirados|length }} lote{{ retirados|length|pluralize }} retirado{{ retirados|length|pluralize }} con actividades</summary>
+      <p class="tenue">Ya no están en la versión vigente: sus actividades se conservan marcadas, no se editan y no cuentan.</p>
+      <div class="tabla tabla--ligada tabla--lista programa__elegir">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col"><span class="programa__cab-doble"><span>Lote</span><span>Actividades</span></span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for lote, cuantas in retirados %}
+              <tr class="renglon--apagado" data-lote-retirado="{{ lote.pk }}">
+                <td class="celda--titulo"><a class="folio programa__liga" href="{% url 'programa:lote' presupuesto.pk lote.pk %}"><span>{{ lote.nombre }}</span><span class="tenue">{{ cuantas }} actividad{{ cuantas|pluralize:"es" }} · retirado</span></a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  {% endif %}
+{% endblock %}

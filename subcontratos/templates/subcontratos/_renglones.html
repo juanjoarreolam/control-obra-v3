@@ -1,0 +1,41 @@
+{% comment %}Los renglones de una estimación de subcontrato agrupados (`vista_de_la_estimacion.agrupada`): una tabla, un grupo por lote (su banda con la manzana y la etapa) o, sin lotes, por etiqueta de ubicación; a quien ve costos, el subtotal de cada grupo y el total. {% include "subcontratos/_renglones.html" with agrupada=agrupada %}{% endcomment %}
+{% load del_subcontrato %}{% if agrupada.grupos %}
+  <div class="tabla tabla--estimados" data-renglones-de-la-estimacion>
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Partida</th>
+          <th scope="col" class="numero">Paso estimado</th>
+          <th scope="col" class="numero">Paso al fin del periodo</th>
+          <th scope="col" class="numero">Precio</th>
+          <th scope="col" class="numero">Importe</th>
+        </tr>
+      </thead>
+      {% for g in agrupada.grupos %}{% with grupo=g.grupo %}
+        <tbody data-grupo="{{ grupo.etiqueta }}">
+          {% if g.lote %}{% include "_banda_de_grupo.html" with columnas=5 detalle="subcontratos/_lote_de_la_estimacion.html" lote=g.lote %}{% else %}{% include "_banda_de_grupo.html" with columnas=5 %}{% endif %}
+          {% for r in grupo.filas %}
+            <tr data-renglon>
+              <td class="estimados__partida"><strong data-nombre-de-la-partida>{{ r.partida.nombre }}</strong> <span class="tenue">{{ r.partida.presupuesto.nombre }}</span></td>
+              <td data-etiqueta="Paso estimado" class="numero estimados__dato">{{ r.anterior }} %</td>
+              <td data-etiqueta="Paso al fin del periodo" class="numero estimados__dato">{{ r.paso }} %{% if r.incremento < 0 %} <span class="etiqueta etiqueta--falta">bajó</span>{% endif %}</td>
+              <td data-etiqueta="Precio" class="numero estimados__dato">${{ r.precio|floatformat:"2g" }}</td>
+              <td class="numero estimados__importe">{{ r.importe|pesos }}</td>
+            </tr>
+          {% endfor %}
+          {% include "_banda_de_grupo.html" with columnas=5 pie=True subtotal=grupo.subtotal subtotal_escrito=grupo.subtotal|pesos %}
+        </tbody>
+      {% endwith %}{% endfor %}
+      {% if agrupada.total is not None %}
+        <tfoot>
+          <tr data-total-de-la-estimacion>
+            <th scope="row" colspan="4">Total</th>
+            <td class="numero estimados__importe" data-etiqueta="Total">{{ agrupada.total|pesos }}</td>
+          </tr>
+        </tfoot>
+      {% endif %}
+    </table>
+  </div>
+{% else %}
+  <p class="vacio">Sin incrementos de paso capturados por estimar hasta el fin del periodo.</p>
+{% endif %}

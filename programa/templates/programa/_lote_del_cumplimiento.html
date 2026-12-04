@@ -1,0 +1,15 @@
+{% comment %}Un lote del cumplimiento del presupuesto (`del_lote`: `programa.cumplimiento.DelLote`) con su manzana y su etapa, que el celular no oculta. Sin cifra mientras espera el cierre del saldo inicial de avance.{% endcomment %}
+<tr data-lote="{{ del_lote.lote.pk }}">
+  <td class="celda--titulo"><a class="folio" href="{% url 'programa:cumplimiento_del_lote' presupuesto.pk del_lote.lote.pk %}?{{ consulta }}">{{ del_lote.lote.nombre }}</a></td>
+  <td class="celda--estado" data-clasificacion>{% include "_manzana_y_etapa.html" with lote=del_lote.lote %}</td>
+  {% if del_lote.cumplimiento.espera %}
+    <td class="numero celda--folio"><span class="tenue">{% include "programa/_espera_del_saldo.html" %}</span></td>
+    <td class="numero celda--monto"></td>
+  {% elif del_lote.cumplimiento.programadas %}
+    <td class="numero celda--folio"><span class="tenue">{{ del_lote.cumplimiento.cumplidas }} de {{ del_lote.cumplimiento.programadas }}</span></td>
+    <td class="numero celda--monto">{% include "programa/_porcentaje_del_cumplimiento.html" with cumplimiento=del_lote.cumplimiento %}</td>
+  {% else %}
+    <td class="numero celda--folio"><span class="tenue">ninguna cuenta: retiradas o pendientes</span></td>
+    <td class="numero celda--monto"></td>
+  {% endif %}
+</tr>

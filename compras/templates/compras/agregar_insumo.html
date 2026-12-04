@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% load cantidades static %}
+
+{% block titulo %}Agregar por partida · Control de Obra{% endblock %}
+
+{% block contenido %}
+  {% include "compras/_pasos.html" with paso="3 de 4" %}
+  <div class="titulo">
+    <h1>¿Qué insumos?</h1>
+    {% include "compras/_lotes.html" %}
+  </div>
+
+  {% comment %}Un solo formulario GET: los insumos marcados viajan en la URL (insumo=…&insumo=…) como las partidas. «Buscar» (el primer botón, el que toma Enter) vuelve a este paso con los marcados; «Continuar» va a la cantidad. static/js/varios-insumos.js cuenta los marcados en el botón.{% endcomment %}
+  <form method="get" class="formulario" data-marcar>
+    {% for partida in partidas %}<input type="hidden" name="p" value="{{ partida.pk }}">{% endfor %}
+    {% if insumos %}
+      <ul class="casillas casillas--insumos">
+        {% for insumo, saldo, leido, marcado in insumos %}
+          <li data-insumo="{{ insumo.pk }}">
+            <label><input type="checkbox" name="insumo" value="{{ insumo.pk }}"{% if marcado %} checked{% endif %}>
+              <span class="casilla__texto">
+                <span class="casilla__titulo">{{ insumo.descripcion }} <span class="tenue">{{ insumo.clave }}</span></span>
+                <span class="casilla__saldo {% if leido.agotado %}agotado{% else %}tenue{% endif %}" data-por-requisitar>Por requisitar: {{ leido.se_lee|cifra }} {{ insumo.unidad }}</span>
+                <meter min="0" max="{{ saldo.explosion|stringformat:'s' }}" value="{{ saldo.por_requisitar|stringformat:'s' }}" title="Por requisitar {{ leido.se_lee|cifra }} de {{ saldo.explosion|cifra }} {{ insumo.unidad }} de la explosión"></meter>
+              </span>
+            </label>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="vacio">Esta partida no tiene insumos que se requisiten.</p>
+    {% endif %}
+
+    <section class="seccion separado" aria-labelledby="otro-insumo">
+      <div class="seccion__cab">
+        <h2 id="otro-insumo">¿Otro insumo de la obra?</h2>
+      </div>
+      <p class="tenue">Fuera de la explosión de la partida no hay saldo: tendrás que escribir el motivo.</p>
+      <div class="buscador">
+        <input type="search" name="q" value="{{ buscado }}" placeholder="Clave o descripción" aria-label="Buscar insumo">
+        <button type="submit" name="buscar" value="1" class="boton boton--secundario">Buscar</button>
+      </div>
+      {% if otros %}
+        <ul class="casillas casillas--insumos" data-otros>
+          {% for insumo, marcado in otros %}
+            <li>
+              <label><input type="checkbox" name="insumo" value="{{ insumo.pk }}"{% if marcado %} checked{% endif %}>
+                <span class="casilla__texto">
+                  <span class="casilla__titulo">{{ insumo.descripcion }} <span class="tenue">{{ insumo.clave }}</span></span>
+                  <span class="casilla__saldo tenue">Fuera de la explosión · {{ insumo.unidad }}</span>
+                </span>
+              </label>
+            </li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+      {% if hay_mas and sin_resultados %}<p class="vacio" data-ninguno-requisitable>Ninguno de los primeros {{ tope_de_otros }} se puede requisitar: escribe más letras.</p>
+      {% elif hay_mas %}<p class="tenue" data-hay-mas>Hay más: escribe más letras.</p>
+      {% elif sin_resultados %}<p class="vacio" data-sin-resultados>Sin resultados.</p>{% endif %}
+    </section>
+
+    <button type="submit" name="continuar" value="1" class="boton boton--fijo" data-continuar>{% if marcados %}Continuar con {{ marcados }} insumo{{ marcados|pluralize }}{% else %}Continuar{% endif %}</button>
+  </form>
+  <script src="{% static 'js/varios-insumos.js' %}" defer></script>
+{% endblock %}

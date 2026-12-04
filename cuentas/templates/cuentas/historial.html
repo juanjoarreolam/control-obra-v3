@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+
+{% block titulo %}Historial de cambios · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>Administración</li>
+        <li><span aria-current="page">Historial de cambios</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Historial de cambios</h1>
+    <p class="tenue">Quién cambió qué y cuándo.</p>
+  </div>
+
+  {% if pagina %}
+    <div class="tabla tabla--bitacora">
+      <table>
+        <thead>
+          <tr><th scope="col">Cuándo</th><th scope="col">Quién</th><th scope="col">Cambio</th></tr>
+        </thead>
+        <tbody>
+          {% for cambio in pagina %}
+            <tr data-cambio="{{ cambio.pk }}">
+              <td class="bitacora__cuando"><time datetime="{{ cambio.cuando|date:'c' }}">{{ cambio.cuando|date:"j M Y, H:i" }}</time></td>
+              <td class="bitacora__quien">{{ cambio.quien.username }}</td>
+              <td class="bitacora__cambio">
+                {% if cambio.titulo %}
+                  <p>{{ cambio.titulo }}{% if cambio.listas_por_grupo %}:{% else %}.{% endif %}</p>
+                  {% for clave, verbo, grupos in cambio.listas_por_grupo %}
+                    <div class="bitacora__permisos" data-permisos-{{ clave }}>
+                      <p class="tenue">{{ verbo }}</p>
+                      <ul>
+                        {% for grupo, acciones in grupos %}
+                          <li data-grupo-de-permisos="{{ grupo.clave }}"><strong><span data-nombre-de-grupo>{{ grupo.nombre }}</span>:</strong> {% for accion in acciones %}{{ accion.label }}{% if not forloop.last %}; {% endif %}{% endfor %}</li>
+                        {% endfor %}
+                      </ul>
+                    </div>
+                  {% endfor %}
+                {% else %}
+                  {{ cambio.descripcion }}
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="vacio">Sin cambios todavía.</p>
+  {% endif %}
+
+  {% include "_paginas.html" %}
+{% endblock %}

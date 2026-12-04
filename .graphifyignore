@@ -1,0 +1,5 @@
+**/migrations/
+staticfiles/
+media/
+**/fixtures/
+graphify-out/

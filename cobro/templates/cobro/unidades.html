@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% load cantidades %}
+
+{% block titulo %}Unidades terminadas · {{ contrato }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'cobro:contrato' contrato.pk %}">{{ contrato.numero }}</a></li>
+        <li><a href="{% url 'cobro:catalogo' contrato.pk %}">Catálogo</a></li>
+        <li><span aria-current="page">Unidades terminadas</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Unidades terminadas hoy</h1>
+    <p class="tenue">Por concepto del contrato, las unidades cuyas partidas ligadas tienen todas su avance al 100 %, lote por lote. No hay unidades parciales · solo consulta.</p>
+  </div>
+
+  {% for c, partidas in conceptos %}
+    <section class="seccion cobro-unidades" aria-labelledby="concepto-{{ c.concepto.pk }}" data-seccion-del-concepto="{{ c.concepto.pk }}">
+      <div class="seccion__cab">
+        <h2 id="concepto-{{ c.concepto.pk }}"><span class="folio">{{ c.concepto.clave }}</span> {{ c.concepto.descripcion }}</h2>
+        <p class="cobro-cuantas"><strong>{{ c.terminadas }} de {{ c.concepto.cantidad|cifra }}</strong> <span class="tenue">{{ c.concepto.unidad }} · cuenta por {{ c.concepto.get_unidad_de_conteo_display|lower }}</span></p>
+      </div>
+      <div class="cobro-ligadas" data-partidas-del-concepto>
+        {% include "cobro/_partidas_ligadas.html" with grupos=partidas %}
+      </div>
+      {% if c.rebasa %}
+        <p class="mensaje mensaje--warning">Rebasa la cantidad contractual: {{ c.terminadas }} unidades terminadas y el contrato dice {{ c.concepto.cantidad|cifra }}. No bloquea: control de obra lo revisa al estimar.</p>
+      {% endif %}
+      {% if c.sin_etiqueta %}
+        <p class="mensaje mensaje--warning">Ligadas sin nivel (sin etiqueta de ubicación), no cuentan como unidad: {% for nombre in c.sin_etiqueta %}«{{ nombre }}»{% if not forloop.last %}, {% endif %}{% endfor %}. Ponles su nivel en las partidas de control o desligalas del concepto.</p>
+      {% endif %}
+      {% if c.por_lote %}
+        <div class="tabla tabla--apilada">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Lote</th>
+                <th scope="col" class="numero">Unidades</th>
+                <th scope="col">Cuáles</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for lote, suyas in c.por_lote %}
+                <tr data-lote="{{ lote.pk }}">
+                  <td data-etiqueta="Lote" class="cobro-unidades__lote"><strong>{{ lote.nombre }}</strong></td>
+                  <td data-etiqueta="Unidades" class="numero cobro-unidades__cuantas">{{ suyas|length }}</td>
+                  <td data-etiqueta="Cuáles">{% for u in suyas %}{{ u.texto }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="vacio">Ningún lote del contrato tiene una unidad terminada de este concepto.</p>
+      {% endif %}
+    </section>
+  {% empty %}
+    <p class="vacio">Ningún concepto del contrato tiene posiciones ligadas.</p>
+  {% endfor %}
+
+  {% if a_mano %}
+    <section class="seccion" aria-labelledby="a-mano">
+      <div class="seccion__cab"><h2 id="a-mano">A mano <span class="seccion__cuenta">{{ a_mano|length }}</span></h2></div>
+      <p class="tenue">Sin posiciones ligadas: su volumen se captura en cada estimación.</p>
+      <div class="tabla tabla--ligada tabla--lista">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Clave</th>
+              <th scope="col">Concepto</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for c in a_mano %}
+              <tr>
+                <td class="celda--folio"><a class="folio" href="{% url 'cobro:concepto' c.pk %}">{{ c.clave }}</a></td>
+                <td class="celda--titulo">{{ c.descripcion }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
+{% endblock %}

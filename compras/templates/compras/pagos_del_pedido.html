@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+
+{% block titulo %}Pagos del pedido {{ pedido.folio }} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'compras:pagos' obra.pk %}">Pagos</a></li>
+        <li><span aria-current="page">{{ pedido.folio }}</span></li>
+      </ol>
+    </nav>
+    <div class="cabecera__acciones">
+      <a class="boton boton--secundario" href="{% url 'compras:pedido' pedido.pk %}">Ver pedido</a>
+    </div>
+  </header>
+
+  <div class="titulo">
+    <div class="titulo__fila">
+      <h1>Pagos del pedido {{ pedido.folio }}</h1>
+      <span class="etiqueta etiqueta--{{ pedido.estado }}">{{ pedido.get_estado_display }}</span>
+    </div>
+    <p class="titulo__meta"><span>{{ pedido.proveedor }}</span><span>A nombre de {{ pedido.empresa }}</span></p>
+  </div>
+
+  <div class="hoja">
+    <aside class="hoja__lado" aria-label="Cuenta del pedido">
+      {% if cuenta %}
+        <dl class="propiedades" data-cuenta-del-pedido>
+          <dt>Importe con IVA</dt><dd>${{ cuenta.total|floatformat:"2g" }}</dd>
+          <dt>Pagado</dt><dd>${{ cuenta.pagado|floatformat:"2g" }}</dd>
+          {% if cuenta.saldo < 0 %}
+            <dt>Saldo a favor</dt><dd><strong>${{ cuenta.saldo|floatformat:"2g"|cut:"-" }}</strong></dd>
+          {% else %}
+            <dt>Saldo por pagar</dt><dd><strong>${{ cuenta.saldo|floatformat:"2g" }}</strong></dd>
+          {% endif %}
+        </dl>
+      {% endif %}
+      {% include "compras/_cuadre_del_pedido.html" %}
+    </aside>
+
+    <div class="hoja__principal">
+      <section class="seccion" aria-labelledby="registrados">
+        <div class="seccion__cab">
+          <h2 id="registrados">Pagos registrados{% if pagos %} <span class="seccion__cuenta">{{ pagos|length }}</span>{% endif %}</h2>
+        </div>
+        {% if pagos %}
+          <div class="tabla tabla--apilada">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Fecha</th>
+                  <th scope="col">Referencia</th>
+                  <th scope="col">Factura</th>
+                  <th scope="col">Registró</th>
+                  {% if cuenta %}<th scope="col" class="numero">Monto</th>{% endif %}
+                </tr>
+              </thead>
+              <tbody>
+                {% for fila in pagos %}
+                  {% with p=fila.pago %}
+                    <tr>
+                      <td><strong>{{ p.fecha|date:"j M Y" }}</strong></td>
+                      <td data-etiqueta="Referencia">{{ p.referencia }}</td>
+                      <td data-etiqueta="Factura">{{ p.folio_de_factura }}</td>
+                      <td data-etiqueta="Registró">{{ p.registrado_por }}</td>
+                      {% if cuenta %}<td class="numero" data-etiqueta="Monto">{% if fila.monto is not None %}${{ fila.monto|floatformat:"2g" }}{% endif %}</td>{% endif %}
+                    </tr>
+                  {% endwith %}
+                {% endfor %}
+              </tbody>
+              {% if cuenta %}
+                <tfoot>
+                  <tr><th scope="row" colspan="4">Pagado</th><td class="numero">${{ cuenta.pagado|floatformat:"2g" }}</td></tr>
+                </tfoot>
+              {% endif %}
+            </table>
+          </div>
+        {% else %}
+          <p class="vacio">Aún no hay pagos.</p>
+        {% endif %}
+      </section>
+
+      {% if form %}
+        <section class="seccion formulario--angosto" aria-labelledby="registrar" data-registrar-pago>
+          <div class="seccion__cab"><h2 id="registrar">Registrar pago</h2></div>
+          {% include "_formulario.html" with boton="Registrar pago" %}
+        </section>
+      {% endif %}
+    </div>
+  </div>
+{% endblock %}

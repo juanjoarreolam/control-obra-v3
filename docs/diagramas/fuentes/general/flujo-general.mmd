@@ -1,0 +1,229 @@
+%% Flujo general de una obra: qué pasa y quién lo hace (matriz de serie de los roles).
+%% Catálogo: docs/diagramas/catalogo.md, fila 1.
+%% Cada etapa es una franja; las flechas entre etapas dicen qué pasa de una a otra.
+flowchart TB
+  subgraph presupuesto ["Presupuesto, desde Opus"]
+    direction LR
+    bak["<b>Administrador</b><br/>Saca el respaldo .bak de Opus"]
+    importar["<b>Administrador</b>, en su equipo<br/>importar_opus: lo restaura en SQL Server (Docker) y arma el .presupuesto.json.gz"]
+    cuadra{"¿Los conceptos suman el total y la explosión cuadra con esa suma?"}
+    revisar["<b>Administrador</b><br/>Sube el archivo y revisa la versión: qué cambia en las partidas de control y, en las claves en conflicto, el costo de cada lado"]
+    publicable{"¿Sin errores, conflictos de insumos resueltos y, si viene de otro archivo de Opus, casa al menos el 50 % de los IDs?"}
+    rechazoOpus["Se rechaza: se corrige en Opus o en el archivo"]
+    vigente["Versión vigente; hereda lotes y partidas por ID de Opus; si retira el lote de la rama modelo, la sucede otro lote"]
+    partidas["<b>Control de obra</b><br/>Elige las partidas de control en la rama modelo: agrupadores, conceptos o varios conceptos de un agrupador juntos en una partida (con nombre corto obligatorio); se replican por posición en cada lote"]
+    ficha["<b>Control de obra</b><br/>Ficha de cada lote y viviendas del prototipo"]
+
+    bak --> importar --> cuadra
+    cuadra -- "no" --> rechazoOpus
+    cuadra -- "sí" --> revisar --> publicable
+    publicable -- "no" --> rechazoOpus
+    publicable -- "sí" --> vigente --> partidas --> ficha
+  end
+
+  subgraph arranque ["Obra que ya estaba en curso, desde su fecha de corte"]
+    direction LR
+    saldoAvance["<b>Control de obra</b><br/>Saldo inicial de avance: el paso de cada partida al empezar el día de corte; se cierra desde ese día y no cuenta en ningún periodo"]
+    inventarioInicial["<b>Almacenista</b><br/>Inventario inicial: fija las existencias, sin autorización"]
+    comprasPrevias["<b>Compras</b><br/>Compras previas (Excel): descuentan del saldo por requisitar"]
+    nominaPrevia["<b>Recursos humanos</b><br/>Nómina previa: se compara con el valor ganado del saldo inicial"]
+    corteFijo["Con saldo inicial de avance o compras previas, la fecha de corte de la obra ya no cambia"]
+
+    saldoAvance --> corteFijo
+    comprasPrevias --> corteFijo
+  end
+
+  subgraph programa ["Programa semanal"]
+    direction LR
+    programaSemanal["<b>Residente</b> o <b>control de obra</b><br/>Programa semanal: la semana en curso congelada y las 4 siguientes editables"]
+    cumplimiento["Cumplimiento según las capturas hasta el fin de la semana, provisional mientras no termina: lo no cumplido de la semana pasada se sugiere para la siguiente a la en curso"]
+    suministros["Programa de suministros: explosión × incremento de paso programado"]
+    propuesta["<b>Residente</b><br/>Genera la requisición propuesta: necesidad − existencia − pedido sin recibir"]
+
+    programaSemanal --> suministros --> propuesta
+    cumplimiento -- "el residente acepta la sugerencia" --> programaSemanal
+  end
+
+  subgraph compras ["Requisición y pedido"]
+    direction LR
+    requisicion["<b>Residente</b><br/>Requisición: cada insumo a una partida de control y lote"]
+    rebasaSaldo{"¿Rebasa el saldo por requisitar?"}
+    motivo["Exige motivo (en la propuesta lo pone la app); al enviarla avisa a compras y dirección"]
+    cargoVigente{"¿Partida y lote vigentes?"}
+    noSeEnvia["No se envía"]
+    enviada["Requisición enviada"]
+    rechazaRenglon{"<b>Compras</b><br/>¿Rechaza el renglón?"}
+    avisoRechazo["Aviso al residente, con motivo"]
+    bolsa["<b>Residente</b><br/>Pide contra la bolsa de la obra"]
+    cotizar["<b>Compras</b><br/>Solicitud de cotización, cotizaciones y comparativo"]
+    pedido["<b>Compras</b><br/>Pedido a nombre de una empresa; lo cancela si aún no tiene recepciones"]
+    rebasaBolsa{"¿Rebasa la bolsa?"}
+    avisoBolsa["Aviso a compras y dirección"]
+    umbral{"¿Total con IVA mayor que el umbral de la obra?"}
+    autoriza{"<b>Dirección</b><br/>¿Autoriza? (nadie autoriza lo suyo, salvo dirección)"}
+    emitido["Pedido emitido (PDF)"]
+    unidadesCompra["<b>Residente</b>, <b>compras</b> o <b>almacenista</b><br/>Capturan en la unidad de Opus o en una unidad de compra con su factor, compartida por clave entre obras; compras propone otro factor con motivo y el administrador lo autoriza; el saldo se lleva en la unidad de Opus"]
+
+    unidadesCompra -- "en qué unidad se captura" --> requisicion
+    requisicion --> cargoVigente
+    cargoVigente -- "no" --> noSeEnvia
+    cargoVigente -- "sí" --> rebasaSaldo
+    rebasaSaldo -- "sí" --> motivo --> enviada
+    rebasaSaldo -- "no" --> enviada
+    enviada --> rechazaRenglon
+    rechazaRenglon -- "sí" --> avisoRechazo
+    rechazaRenglon -- "no" --> cotizar
+    bolsa --> cotizar
+    cotizar --> pedido --> umbral
+    pedido -- "con artículos de la bolsa" --> rebasaBolsa
+    rebasaBolsa -- "sí" --> avisoBolsa
+    umbral -- "no" --> emitido
+    umbral -- "sí" --> autoriza
+    autoriza -- "sí" --> emitido
+    autoriza -- "no: vuelve a por pedir" --> pedido
+  end
+
+  subgraph almacen ["Almacén"]
+    direction LR
+    recepcion["<b>Almacenista</b><br/>Recepción con foto de la remisión"]
+    queLlego{"¿Qué llegó?"}
+    directo["Directo al frente: entra y sale a la partida y lote de su requisición"]
+    deLaBolsa["De la bolsa: se da por consumido, no entra al almacén"]
+    entrada["Entrada al almacén, a costo promedio"]
+    llegoTodo{"¿Llegó todo lo pedido?"}
+    cerrado["Pedido cerrado"]
+    conFaltante["<b>Compras</b><br/>Lo cierra con faltante: vuelve a por pedir"]
+    salida["<b>Almacenista</b><br/>Salida a una partida de control y lote"]
+    rebasaExistencia{"¿Rebasa la existencia?"}
+    noSale["No se registra"]
+    rebasaExplosion{"¿Rebasa la explosión de la partida?"}
+    fueraDeExplosion["Se registra marcada «fuera de explosión»"]
+    consumo["Consumo de la partida y lote"]
+
+    recepcion --> queLlego
+    queLlego -- "directo al frente" --> directo
+    queLlego -- "de la bolsa" --> deLaBolsa
+    queLlego -- "insumo" --> entrada
+    directo --> llegoTodo
+    deLaBolsa --> llegoTodo
+    entrada --> llegoTodo
+    llegoTodo -- "sí" --> cerrado
+    llegoTodo -- "no: otra recepción" --> recepcion
+    llegoTodo -- "no: ya no llegará" --> conFaltante
+    entrada --> salida --> rebasaExistencia
+    rebasaExistencia -- "sí" --> noSale
+    rebasaExistencia -- "no" --> rebasaExplosion
+    rebasaExplosion -- "sí" --> fueraDeExplosion --> consumo
+    rebasaExplosion -- "no" --> consumo
+    directo --> consumo
+  end
+
+  subgraph avance ["Avance"]
+    direction LR
+    captura["<b>Residente</b> o <b>control de obra</b><br/>Captura el paso (0, 25, 50, 75 o 100 %) de una partida en un lote, o de varias en la hoja del lote; en mano de obra propia, con su maistro mayor"]
+    subeOBaja{"¿Sube o baja el paso?"}
+    conFoto{"¿Trae de 1 a 5 fotos de cómo quedó?"}
+    noSeRegistra["No se registra"]
+    motivoBaja["Pide motivo"]
+    cuenta["Avance: cuenta desde que se guarda, también en las partidas de un contratista"]
+
+    captura --> subeOBaja
+    subeOBaja -- "sube" --> conFoto
+    conFoto -- "no" --> noSeRegistra
+    conFoto -- "sí" --> cuenta
+    subeOBaja -- "baja" --> motivoBaja --> cuenta
+  end
+
+  subgraph subcontratos ["Subcontratos y destajos"]
+    direction LR
+    contratoSub["<b>Residente</b> o <b>control de obra</b><br/>Contrato con contratista: alcance de partidas y lotes, con precios"]
+    autorizaContrato{"<b>Dirección</b><br/>¿Autoriza el contrato?"}
+    alcanceVigente["Alcance vigente desde su paso base"]
+    estimacionSub["<b>Residente</b> o <b>control de obra</b><br/>Estimación de subcontrato: precio × incremento del paso al fin del periodo desde lo ya estimado; lo que bajó queda por descontar"]
+    autorizaEstimacion{"<b>Dirección</b><br/>¿Autoriza la estimación?"}
+    estimacionAutorizada["Estimación autorizada"]
+
+    contratoSub --> autorizaContrato
+    autorizaContrato -- "no: vuelve a borrador" --> contratoSub
+    autorizaContrato -- "sí" --> alcanceVigente --> estimacionSub --> autorizaEstimacion
+    autorizaEstimacion -- "no: vuelve a borrador" --> estimacionSub
+    autorizaEstimacion -- "sí" --> estimacionAutorizada
+  end
+
+  subgraph cobro ["Estimación al cliente"]
+    direction LR
+    contratoCliente["<b>Control de obra</b><br/>Contrato con el cliente y su catálogo, ligado a posiciones"]
+    estimables["Unidades estimables: nivel, vivienda o edificio con sus partidas capturadas al 100 % hasta el fin del periodo"]
+    borrador["<b>Control de obra</b><br/>Borrador: excluye unidades, elige fotos, sobrescribe la carátula con motivo"]
+    completa{"¿Periodo capturado, firmantes, y foto y plano en cada concepto?"}
+    noSeEmite["No se emite"]
+    emitida["Estimación emitida: PDF guardado para el cliente"]
+
+    contratoCliente --> estimables --> borrador --> completa
+    completa -- "no" --> noSeEmite
+    completa -- "sí" --> emitida
+  end
+
+  subgraph manoDeObra ["Mano de obra propia"]
+    direction LR
+    nominaSemanal["<b>Recursos humanos</b><br/>Nómina semanal por maistro mayor"]
+    valorGanado["Valor ganado de mano de obra: importe de mano de obra × incremento de paso"]
+    comparacion["<b>Dirección</b>, <b>control de obra</b> y <b>contabilidad</b><br/>Comparan lo pagado contra lo ganado"]
+
+    nominaSemanal --> comparacion
+    valorGanado --> comparacion
+  end
+
+  subgraph facturas ["Facturas del proveedor"]
+    direction LR
+    subeFacturas["<b>Administrador</b> y el <b>script del SAT</b><br/>Suben los XML de las facturas, egresos y complementos de pago; el script, cada madrugada desde el equipo del administrador"]
+    estatusSat["Estatus en el SAT al subir y con «Revisar estatus»; una cancelada no se liga ni cuenta"]
+    ligaFactura["<b>Compras</b><br/>En la bandeja de facturas, liga cada una a un pedido de su proveedor y su empresa, o la marca como que no es de pedido (detalle: facturas-del-proveedor.mmd)"]
+    cuadrePedido["<b>Quien ve costos</b><br/>Cuadre del pedido: pedido, recibido, facturado y pagado; solo informa"]
+
+    subeFacturas --> estatusSat --> ligaFactura --> cuadrePedido
+  end
+
+  subgraph pagos ["Pagos"]
+    direction LR
+    pagoPedido["<b>Contabilidad</b><br/>Pago del pedido, sin rebasar su saldo"]
+    pagoContratista["<b>Contabilidad</b><br/>Pago del anticipo o de la estimación, sin rebasar su saldo"]
+  end
+
+  subgraph reporte ["Reportes de costo y de la bolsa"]
+    direction LR
+    costo["<b>Dirección</b>, <b>control de obra</b> y <b>contabilidad</b>, con ver costos<br/>Costo real contra presupuesto ganado, por obra, partida y semana, con Excel; quien no ve la bolsa lo lee sin ella (detalle: reporte-de-costo.mmd)"]
+    reporteBolsa["<b>Dirección</b> y <b>compras</b>, con ver la bolsa<br/>Reporte de la bolsa: su total por presupuesto e insumo, lo comprometido, lo recibido a una fecha y por semana, y cada artículo, con Excel"]
+  end
+
+  %% Lo que pasa de una etapa a otra.
+  presupuesto -- "obra en curso" --> arranque
+  presupuesto -- "partidas de control en su lote" --> programa
+  programa -- "requisición propuesta: se edita y envía como cualquier otra" --> compras
+  compras -- "pedido emitido" --> almacen
+  compras -- "pedido emitido" --> pagos
+  compras -- "pedido emitido o cerrado" --> facturas
+  facturas -- "lo facturado, en el cuadre y la lista de pagos" --> pagos
+  almacen -- "lo que falta vuelve a por pedir" --> compras
+  presupuesto -- "partidas de control en su lote" --> avance
+  presupuesto -- "posiciones" --> subcontratos
+  avance -- "paso de cada partida en su lote" --> subcontratos
+  subcontratos -- "anticipo del contrato autorizado y estimación autorizada" --> pagos
+  presupuesto -- "posiciones" --> cobro
+  avance -- "partidas al 100 %" --> cobro
+  avance -- "capturas con maistro mayor" --> manoDeObra
+  avance -- "paso a la fecha: presupuesto ganado" --> reporte
+  almacen -- "consumo por partida y lote, y lo recibido de la bolsa" --> reporte
+  compras -- "lo comprometido de la bolsa" --> reporte
+  subcontratos -- "devengado de los contratistas" --> reporte
+  manoDeObra -- "nómina pagada" --> reporte
+  arranque -- "lo de antes de la app" --> reporte
+
+  classDef presupuesto fill:#e8f0fe,stroke:#1a56db,stroke-width:2px
+  classDef advertencia fill:#fff4e5,stroke:#d97706,stroke-width:2px
+  classDef bloqueo fill:#fdecea,stroke:#c62828,stroke-width:2px
+  classDef planeado stroke-dasharray:5 5
+
+  class rebasaSaldo,rebasaExplosion,rebasaBolsa,cuadra presupuesto
+  class motivo,avisoBolsa,fueraDeExplosion,motivoBaja advertencia
+  class rechazoOpus,noSeEnvia,noSale,noSeEmite,noSeRegistra,corteFijo bloqueo

@@ -1,0 +1,11 @@
+{% load reporte %}{% comment %}Una suma del reporte por partida (`reportes.costo.SumaDePartidas`): el total al pie de la tabla o el subtotal de un grupo, con las columnas de las filas. `nombre` lo rotula y `marca`, si se da, es el atributo `data-` de la fila; `clase`, la suya.{% endcomment %}
+<tr{% if clase %} class="{{ clase }}"{% endif %}{% if marca %} {{ marca }}{% endif %}>
+  <td class="costo__que">{{ nombre }}</td>
+  <td class="numero" data-etiqueta="Presupuesto">{{ suma.presupuesto|pesos }}</td>
+  <td></td>
+  <td class="numero" data-etiqueta="Ganado">{{ suma.ganado|pesos }}</td>
+  <td class="numero" data-etiqueta="Real">{{ suma.real|pesos }}</td>
+  <td class="numero" data-etiqueta="Diferencia">{{ suma.diferencia|pesos }}</td>
+  <td class="numero" data-etiqueta="Desviación">{{ suma.desviacion|desviacion }}</td>
+  <td class="numero" data-etiqueta="Mano de obra ganada">{{ suma.mano_de_obra|pesos }}</td>
+</tr>

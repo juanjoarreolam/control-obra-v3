@@ -1,0 +1,93 @@
+%% Contabilidad: registro de pagos y lo que consulta (matriz de serie del rol).
+%% Catálogo: docs/diagramas/catalogo.md, fila 9. Flujo completo: general/flujo-general.mmd.
+flowchart TB
+  subgraph entrada ["Lo que le llega"]
+    direction LR
+    bandeja["<b>Bandeja de pendientes</b><br/>Lo por pagar de cada obra: pedidos con saldo, estimaciones de subcontrato autorizadas con saldo y anticipos de contratos autorizados con saldo"]
+    fuera["<b>El pago ocurre fuera de la app</b><br/>Aquí solo se registra; la nómina de mano de obra propia no se paga en la app"]
+  end
+
+  subgraph cuenta ["Cuenta de la obra"]
+    direction LR
+    pantalla["Pagos de la obra: cada pedido con folio y vigente (y los cancelados con pagos) y cada contrato con contratista autorizado, con su total, lo pagado y el saldo"]
+    saldoDerivado["El saldo no se guarda. Pedido: su total menos lo pagado; baja si algo vuelve a por pedir, y uno cancelado deja lo pagado a favor. Contrato: líquido de cada estimación menos lo pagado; del anticipo, lo que sus pagos no han cubierto, con el IVA de hoy, porque cada pago conserva el IVA con que se pagó; en uno que ya iba antes de la app solo cuentan los anticipos posteriores a su alta, porque los de antes ya van en su saldo por amortizar"]
+
+    columnasCuadre["Junto a cada pedido, las columnas Recibido, Facturado y Diferencias de su cuadre; filtra por los que tienen alguna diferencia, por tipo de diferencia o por los que están sin factura"]
+
+    pantalla --> saldoDerivado
+    pantalla --> columnasCuadre
+  end
+
+  subgraph cuadre ["Cuadre del pedido, en sus pagos (detalle: facturas-del-proveedor.mmd)"]
+    direction LR
+    ladoALado["Lo pedido, lo recibido, lo facturado y lo pagado, con IVA, lado a lado; sus facturas y egresos con su estatus en el SAT"]
+    contraPagos["Contra lo pagado va el total de los CFDI, que ya resta lo retenido"]
+    difiere{"¿Una diferencia pasa de un peso?"}
+    laMuestra["La muestra; no bloquea el pago ni avisa"]
+    revisaEstatus["«Revisar estatus» pregunta al SAT al momento si sus facturas y egresos siguen vigentes"]
+
+    ladoALado --> contraPagos --> difiere
+    difiere -- "sí" --> laMuestra
+    ladoALado --> revisaEstatus
+  end
+
+  subgraph pedido ["Pago de un pedido"]
+    direction LR
+    admitePedido{"¿El pedido está emitido o cerrado, con folio?"}
+    noPagoPedido["No admite pagos"]
+    capturaPedido["Fecha no futura, monto mayor que cero, referencia y folio de factura en texto libre, sin validar el CFDI; en parcialidades y aun antes de recibir"]
+    rebasaPedido{"¿El monto rebasa el saldo por pagar?"}
+    noSeRegistraPedido["No se registra"]
+    pagoPedido["Pago registrado"]
+
+    admitePedido -- "no" --> noPagoPedido
+    admitePedido -- "sí" --> capturaPedido --> rebasaPedido
+    rebasaPedido -- "sí" --> noSeRegistraPedido
+    rebasaPedido -- "no" --> pagoPedido
+  end
+
+  subgraph contratista ["Pago a un contratista"]
+    direction LR
+    autorizado{"¿El contrato con contratista está autorizado?"}
+    noPagoContrato["No se paga"]
+    deQue{"¿De qué es el pago?"}
+    estimacionAutorizada{"¿La estimación de subcontrato está autorizada?"}
+    noPagoEstimacion["No se paga"]
+    capturaContrato["Fecha no futura, monto mayor que cero, referencia y folio de factura opcional"]
+    rebasaContrato{"¿Rebasa el saldo del anticipo o de la estimación?"}
+    noSeRegistraContrato["No se registra"]
+    pagoContrato["Pago registrado"]
+
+    autorizado -- "no" --> noPagoContrato
+    autorizado -- "sí" --> deQue
+    deQue -- "anticipo" --> capturaContrato
+    deQue -- "estimación" --> estimacionAutorizada
+    estimacionAutorizada -- "no" --> noPagoEstimacion
+    estimacionAutorizada -- "sí" --> capturaContrato
+    capturaContrato --> rebasaContrato
+    rebasaContrato -- "sí" --> noSeRegistraContrato
+    rebasaContrato -- "no" --> pagoContrato
+  end
+
+  subgraph consulta ["Lo que consulta, con costos y precio de venta"]
+    direction LR
+    vePresupuesto["Presupuestos, partidas de control y su avance"]
+    vePedidos["Pedidos, existencias, ajustes y conteos"]
+    veContratos["Contratos con contratistas y sus estimaciones; los pagos los ven también otros roles, pero de serie solo contabilidad los registra"]
+    veCliente["Contratos con el cliente y estimaciones al cliente"]
+    veNomina["Nómina semanal y previa contra el valor ganado de mano de obra"]
+    veReporte["Reporte de costo: costo real contra presupuesto ganado por obra, por partida de control y por semana, con Excel"]
+  end
+
+  entrada -- "lo por pagar" --> cuenta
+  cuenta -- "un pedido" --> pedido
+  cuenta -- "los pagos de un pedido" --> cuadre
+  cuenta -- "un contrato con contratista" --> contratista
+
+  classDef presupuesto fill:#e8f0fe,stroke:#1a56db,stroke-width:2px
+  classDef advertencia fill:#fff4e5,stroke:#d97706,stroke-width:2px
+  classDef bloqueo fill:#fdecea,stroke:#c62828,stroke-width:2px
+  classDef planeado stroke-dasharray:5 5
+
+  class noPagoPedido,noSeRegistraPedido,noPagoContrato,noPagoEstimacion,noSeRegistraContrato bloqueo
+  class laMuestra advertencia

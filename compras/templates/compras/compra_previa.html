@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block titulo %}Compra previa · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'compras:previas' obra.pk %}">Compras previas</a></li>
+        <li><span aria-current="page">{% if compra %}Corregir{% else %}Capturar{% endif %}</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>{% if compra %}Corregir compra previa{% else %}Capturar compra previa{% endif %}</h1>
+    {% if compra %}<p class="titulo__meta"><span>{{ compra.insumo }}</span>{% if compra.fila %}<span>fila {{ compra.fila }} de la plantilla</span>{% endif %}</p>{% endif %}
+  </div>
+  {% comment %}Primero el insumo, por su clave (data-elegir-insumo, un GET a esta misma página con ?clave=): de él salen las unidades que ofrece el selector. Con él, la captura (data-captura): la unidad se elige en el selector de unidad con «Otra unidad…» (almacen/_selector_de_unidad.html, con la ventana fuera del formulario). Mejora progresiva (static/js/capturas.js y static/js/otra-unidad.js): con JavaScript, la ventana da de alta sin perder lo escrito y cambiar de unidad convierte la cantidad y el precio; sin él, «Otra unidad…» lleva a la página de unidades, que regresa aquí con el mismo insumo.{% endcomment %}
+  <section class="seccion formulario--angosto" aria-label="Compra previa">
+    {% if eleccion %}
+      <form method="get" class="formulario" data-elegir-insumo>
+        {{ eleccion }}
+        <button type="submit" class="boton">Seguir</button>
+      </form>
+    {% else %}
+      <p data-insumo-de-la-compra><span class="folio">{{ insumo.clave }}</span> {{ insumo.descripcion }} · <a href="{{ otro_insumo }}">Otro insumo</a></p>
+      <form method="post" class="formulario" data-captura>
+        {% csrf_token %}
+        {% if form.non_field_errors %}<div data-errores-de-la-compra>{{ form.non_field_errors }}</div>{% endif %}
+        {{ form.cantidad.as_field_group }}
+        {% include "almacen/_selector_de_unidad.html" with campo=form.unidad insumo=insumo otra_unidad=otra_unidad decimales=decimales decimales_del_precio=decimales_del_precio %}
+        {{ form.precio.as_field_group }}
+        {{ form.fecha.as_field_group }}
+        {{ form.proveedor.as_field_group }}
+        {{ form.referencia.as_field_group }}
+        {{ form.partida.as_field_group }}
+        <button type="submit" class="boton">Guardar</button>
+      </form>
+    {% endif %}
+  </section>
+  {% if otra_unidad %}{% include "almacen/_ventana_de_unidad.html" %}{% endif %}
+  <script src="{% static 'js/capturas.js' %}" defer></script>
+{% endblock %}

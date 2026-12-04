@@ -1,0 +1,74 @@
+%% Recursos humanos: maistros mayores y nómina de la mano de obra propia (matriz de serie del rol).
+%% Catálogo: docs/diagramas/catalogo.md, fila 10. Flujo completo: general/flujo-general.mmd.
+flowchart TB
+  subgraph rol ["Qué hace"]
+    direction LR
+    alcance["<b>Mano de obra propia</b><br/>Mantiene el catálogo de maistros mayores (también control de obra) y registra lo que la empresa les pagó; la nómina se calcula y se paga fuera de la app. Sin historial, avisos ni pendientes"]
+    sinCostos["<b>Sin costos</b><br/>No ve importes de Opus ni el valor ganado"]
+  end
+
+  subgraph maistros ["Maistros mayores"]
+    direction LR
+    alta["Da de alta un maistro mayor: nombre, categoría en texto libre y en cuáles de sus obras está"]
+    editaMaistro["Edita un maistro; ve a todos"]
+    suyo{"¿El maistro está en alguna de sus obras, o en ninguna?"}
+    noLoToca["No lo edita"]
+    edita["Cambia sus datos, lo pone o lo quita de sus obras (las demás quedan igual) o lo da de baja sin borrarlo"]
+    eligen["El residente o control de obra lo elige, entre los activos en la obra, en cada captura de avance de mano de obra propia"]
+
+    alta --> eligen
+    editaMaistro --> suyo
+    suyo -- "no" --> noLoToca
+    suyo -- "sí" --> edita
+  end
+
+  subgraph semanal ["Nómina semanal"]
+    direction LR
+    semana["Elige una semana de la obra, desde su día de inicio: la en curso o una pasada"]
+    futura{"¿Es una semana futura?"}
+    noFutura["No se captura"]
+    renglones["Un renglón por maistro activo en la obra, más los que ya tienen monto aunque se hayan ido"]
+    montos["Captura lo pagado a cada cuadrilla, sin desglose; un monto vacío borra el renglón"]
+    validos{"¿Algún monto es negativo, o es nuevo para un maistro que no está en la obra?"}
+    noGuarda["No se guarda nada: todo o nada"]
+    guardada["Guardada, sin autorización; la edita cuando quiere. Es el costo real de la mano de obra propia"]
+    diaFijo["Con la primera nómina, el día de inicio de la semana de la obra ya no cambia"]
+
+    semana --> futura
+    futura -- "sí" --> noFutura
+    futura -- "no" --> renglones --> montos --> validos
+    validos -- "sí" --> noGuarda
+    validos -- "no" --> guardada --> diaFijo
+  end
+
+  subgraph previa ["Nómina previa, si la obra ya estaba en curso"]
+    direction LR
+    propone["Un solo monto por obra: lo pagado antes de usar la app; propone la fecha de corte si hay saldo inicial de avance"]
+    validaPrevia{"¿Monto negativo o fecha futura?"}
+    noPrevia["No se guarda"]
+    guardaPrevia["Guardada: entra solo en el acumulado de la obra"]
+
+    propone --> validaPrevia
+    validaPrevia -- "sí" --> noPrevia
+    validaPrevia -- "no" --> guardaPrevia
+  end
+
+  subgraph comparacion ["Comparación"]
+    direction LR
+    vePagado["Ve lo pagado por semana y por maistro; sin «ver costos» no aparece el valor ganado ni la diferencia"]
+    otros["Dirección, control de obra y contabilidad lo ven contra el valor ganado de mano de obra"]
+
+    vePagado --> otros
+  end
+
+  rol --> maistros
+  maistros -- "maistros activos en la obra" --> semanal
+  semanal -- "lo pagado" --> comparacion
+  previa -- "lo pagado antes de la app" --> comparacion
+
+  classDef presupuesto fill:#e8f0fe,stroke:#1a56db,stroke-width:2px
+  classDef advertencia fill:#fff4e5,stroke:#d97706,stroke-width:2px
+  classDef bloqueo fill:#fdecea,stroke:#c62828,stroke-width:2px
+  classDef planeado stroke-dasharray:5 5
+
+  class noLoToca,noFutura,noGuarda,noPrevia bloqueo

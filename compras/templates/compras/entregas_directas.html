@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% load cantidades %}
+
+{% block titulo %}Entregas directas · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'compras:recepciones' obra.pk %}">Recepciones</a></li>
+        <li><span aria-current="page">Entregas directas</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Entregas directas al frente</h1>
+    <p class="tenue">Lo que llegó directo a la obra sin pasar por el almacén, cargado a la partida de control y el lote de su requisición.</p>
+  </div>
+
+  {% for partida, lote, totales, renglones in grupos %}
+    <section class="seccion" aria-labelledby="grupo-{{ forloop.counter }}">
+      <div class="seccion__cab">
+        <h2 id="grupo-{{ forloop.counter }}">{{ partida.nombre }}{% if lote %} <span class="seccion__cuenta">· {{ lote.nombre }}</span>{% endif %}</h2>
+      </div>
+      <dl class="propiedades entregas__totales" aria-label="Total por insumo">
+        {% for insumo, total in totales %}
+          <dt>{{ insumo.descripcion }}</dt><dd><span class="cantidad">{{ total|cifra }} {{ insumo.unidad }}</span></dd>
+        {% endfor %}
+      </dl>
+      <div class="tabla tabla--ligada tabla--lista">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Pedido</th>
+              <th scope="col">Insumo</th>
+              <th scope="col">Estado</th>
+              <th scope="col">Recibió</th>
+              <th scope="col">Fecha</th>
+              <th scope="col" class="numero">Cantidad</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in renglones %}
+              <tr>
+                <td class="celda--folio"><a class="folio" href="{% url 'compras:recepcion' r.recepcion_id %}">{{ r.recepcion.pedido.folio }}</a></td>
+                <td class="celda--titulo">{{ r.renglon.renglon_de_requisicion.insumo.descripcion }}</td>
+                <td class="celda--estado"><span class="tenue">Directo al frente</span></td>
+                <td class="celda--oculta">{{ r.recepcion.recibida_por }}</td>
+                <td class="celda--fecha"><time datetime="{{ r.recepcion.recibida_en|date:'c' }}">{{ r.recepcion.recibida_en|date:"j M, H:i" }}</time></td>
+                <td class="numero celda--monto">{{ r.cantidad|cifra }} {{ r.renglon.unidad }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% empty %}
+    <p class="vacio">Aún no ha llegado nada directo al frente.</p>
+  {% endfor %}
+{% endblock %}

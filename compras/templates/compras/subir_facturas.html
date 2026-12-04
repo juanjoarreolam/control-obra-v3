@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+
+{% block titulo %}Subir facturas · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'compras:facturas' %}">Facturas</a></li>
+        <li><span aria-current="page">Subir facturas</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Subir facturas</h1>
+    <p class="tenue">Los XML de las facturas, egresos y complementos de pago de los proveedores, de todas las empresas a la vez, sueltos o en un ZIP tal cual. Cada uno va a la empresa de su RFC receptor; uno que ya se subió no cambia nada.</p>
+  </div>
+
+  <section class="seccion formulario--angosto" aria-labelledby="elegir" id="subir-facturas">
+    <div class="seccion__cab"><h2 id="elegir">Elegir los XML</h2></div>
+    {% if error %}<p class="errores" role="alert" id="error-de-la-subida">{{ error }}</p>{% endif %}
+    <form method="post" action="{% url 'compras:subir_facturas' %}" enctype="multipart/form-data" class="formulario">
+      {% csrf_token %}
+      <div>
+        <label for="xml-de-facturas">Archivos XML o ZIP</label>
+        <input type="file" id="xml-de-facturas" name="xml" accept=".xml,.zip,text/xml,application/xml,application/zip" multiple required aria-describedby="tope-de-la-subida">
+        <p class="helptext" id="tope-de-la-subida">A lo más {{ tope }} comprobantes por subida, contando los de cada ZIP.</p>
+      </div>
+      <button type="submit" class="boton">Subir</button>
+    </form>
+  </section>
+
+  {% if resultados %}
+    <section class="seccion" aria-labelledby="que-paso" data-resultados>
+      <div class="seccion__cab">
+        <h2 id="que-paso">Qué pasó con cada archivo <span class="seccion__cuenta">{{ resultados|length }}</span></h2>
+      </div>
+      <div class="tabla tabla--lista">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Archivo</th>
+              <th scope="col">Resultado</th>
+              <th scope="col">Comprobante</th>
+              <th scope="col">Empresa</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in resultados %}
+              <tr data-resultado>
+                <td class="celda--titulo">{{ r.archivo }}</td>
+                <td><span class="etiqueta etiqueta--{{ r.que_paso }}">{{ r.que_paso.label }}</span>{% if r.motivo %} <span class="tenue">{{ r.motivo }}</span>{% endif %}</td>
+                <td>{% if r.comprobante %}{{ r.comprobante.get_tipo_display }} {{ r.comprobante.folio_mostrado }} <span class="tenue">{{ r.comprobante.nombre_emisor }}</span>{% endif %}</td>
+                <td>{% if r.comprobante %}{{ r.comprobante.empresa }}{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
+
+  <section class="seccion formulario--angosto" aria-labelledby="script" id="token-del-script">
+    <div class="seccion__cab"><h2 id="script">Token del script de descarga</h2></div>
+    <p class="tenue">Con él, el script que baja las facturas del SAT las sube solo, sin la sesión de nadie; no abre ninguna otra pantalla. Lo que sube queda a nombre de quien generó el token.</p>
+    {% if token_nuevo %}
+      <div class="espera" role="status">
+        <span class="espera__texto">{% include "_icono.html" with nombre="pendientes" %}<span><strong>Cópialo ahora: no se vuelve a mostrar.</strong> Guárdalo en el Administrador de credenciales de la cuenta del script.</span></span>
+        <code id="token-nuevo">{{ token_nuevo }}</code>
+      </div>
+    {% endif %}
+    {% if token %}
+      <p data-token-vigente>Generado el {{ token.generado_en|date:"j M Y, H:i" }} por {{ token.generado_por }}. {% if token.usado_en %}Usado por última vez el {{ token.usado_en|date:"j M Y, H:i" }}.{% else %}Aún no se ha usado.{% endif %}</p>
+      {% if not token_sirve %}<p class="aviso-exceso" data-no-sirve>Ya no sirve: {{ token.generado_por }} ya no puede subir facturas. Regenéralo y guarda el nuevo en la cuenta del script.</p>{% endif %}
+      <div class="acciones">
+        <details class="accion">
+          <summary class="boton boton--secundario">Regenerar</summary>
+          <form method="post" action="{% url 'compras:generar_token_del_script' %}" class="formulario">
+            {% csrf_token %}
+            <p class="tenue">El de ahora deja de servir: el script no sube hasta que guardes el nuevo en su cuenta.</p>
+            <button type="submit" class="boton boton--secundario">Regenerar token</button>
+          </form>
+        </details>
+        <details class="accion">
+          <summary class="boton boton--peligro">Revocar</summary>
+          <form method="post" action="{% url 'compras:revocar_token_del_script' %}" class="formulario">
+            {% csrf_token %}
+            <p class="tenue">El script se queda sin token: no sube facturas hasta que generes otro.</p>
+            <button type="submit" class="boton boton--peligro">Revocar token</button>
+          </form>
+        </details>
+      </div>
+    {% else %}
+      <p data-token-vigente>El script no tiene token: no puede subir facturas.</p>
+      <form method="post" action="{% url 'compras:generar_token_del_script' %}">
+        {% csrf_token %}
+        <button type="submit" class="boton boton--secundario">Generar token</button>
+      </form>
+    {% endif %}
+  </section>
+{% endblock %}

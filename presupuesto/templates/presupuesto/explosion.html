@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+
+{% block titulo %}Explosión · {{ renglon }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' presupuesto.obra_id %}">{{ presupuesto.obra.nombre }}</a></li>
+        <li><a href="{% url 'presupuesto:presupuesto' presupuesto.pk %}{% include "presupuesto/_version.html" %}">{{ presupuesto.nombre }}</a></li>
+        <li><a href="{% url 'presupuesto:renglon' presupuesto.pk renglon.pk %}{% include "presupuesto/_version.html" %}">{{ renglon }}</a></li>
+        <li><span aria-current="page">Explosión de insumos</span></li>
+      </ol>
+    </nav>
+    {% if explosion.con_insumos %}<div class="cabecera__acciones">
+      <a class="boton boton--secundario" href="{% url 'presupuesto:explosion_excel' presupuesto.pk renglon.pk %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}" data-exportar-a-excel>{% include "_icono.html" with nombre="descargar" %}Exportar a Excel</a>
+      <a class="boton boton--secundario" href="{% url 'presupuesto:explosion_impresa' presupuesto.pk renglon.pk %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}" data-imprimir>Imprimir</a>
+    </div>{% endif %}
+  </header>
+
+  <div class="titulo">
+    <h1>Explosión de insumos</h1>
+    <p class="titulo__meta">
+      <span>{{ presupuesto.nombre }}</span>
+      <span>{% if es_vigente %}versión vigente ({{ version.numero }}){% else %}versión {{ version.numero }}, no vigente{% endif %}</span>
+      <span>cantidades en unidad de Opus</span>
+      {% if explosion.duena %}<span data-partida-de-la-explosion>{% if explosion.duena.propia %}Es la partida de control{% else %}En la partida de control{% endif %} {{ explosion.duena.partida.nombre }} · {% include "presupuesto/_ubicacion_de_la_partida.html" with partida=explosion.duena.partida %}</span>{% endif %}
+    </p>
+  </div>
+
+  {% if explosion.con_insumos %}
+    {% include "presupuesto/_opciones_de_la_explosion.html" %}
+    {% include "presupuesto/_sin_salarios_de_la_explosion.html" %}
+
+    {% include "presupuesto/_total_de_la_explosion.html" with titulo="Total del renglón" %}
+
+    {% if explosion.secciones %}{% include "presupuesto/_secciones_de_la_explosion.html" with ancla="" %}{% endif %}
+
+    {% include "presupuesto/_por_partida_de_la_explosion.html" with ancla="" %}
+  {% else %}
+    {% include "presupuesto/_explosion_vacia.html" %}
+  {% endif %}
+{% endblock %}

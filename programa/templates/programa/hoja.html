@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+
+{% block titulo %}Programa de {% if hoja.lote %}{{ hoja.lote.nombre }}{% else %}{{ presupuesto.nombre }}{% endif %} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'programa:obra' obra.pk %}">Programa semanal</a></li>
+        {% if hoja.lote %}
+          <li><a href="{% url 'programa:presupuesto' presupuesto.pk %}">{{ presupuesto.nombre }}</a></li>
+          <li><span aria-current="page">{{ hoja.lote.nombre }}</span></li>
+        {% else %}
+          <li><span aria-current="page">{{ presupuesto.nombre }}</span></li>
+        {% endif %}
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <div class="titulo__fila">
+      <h1>{% if hoja.lote %}{{ hoja.lote.nombre }}{% else %}{{ presupuesto.nombre }}{% endif %}</h1>
+      {% if hoja.lote_retirado %}<span class="etiqueta etiqueta--retirado">Lote retirado</span>{% endif %}
+    </div>
+    <p class="titulo__meta">{% if hoja.lote %}<span>{{ presupuesto.nombre }}</span>{% endif %}<span>{{ hoja.filas|length }} partida{{ hoja.filas|length|pluralize }} de control</span></p>
+  </div>
+
+  {% include "programa/_saldo_abierto.html" %}
+
+  {% if hoja.lote_retirado %}
+    <p class="mensaje mensaje--info">Este lote ya no está en la versión vigente: su programa se ve, pero ya no se edita ni cuenta.</p>
+  {% elif not hoja.filas %}
+    {% include "_sin_partidas.html" %}
+  {% elif captura %}
+    <p class="tenue programa__ayuda">El paso esperado de cada partida al terminar cada semana, acumulado. La semana en curso ya no se edita; en las 4 siguientes elige el paso, o «—» sin actividad, y guarda la hoja completa.</p>
+  {% endif %}
+
+  {% include "programa/_sugerencia.html" %}
+
+  <form method="post" class="programa__hoja">
+    {% csrf_token %}
+    {% if errores %}<div class="errores" role="alert" data-rechazo>{% for error in errores %}<p>{{ error }}</p>{% endfor %}</div>{% endif %}
+    {% if hoja.grupos %}
+      <div class="tabla tabla--programa{% if captura %} tabla--programa-captura{% endif %}" id="hoja-del-programa">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Partida</th>
+              <th scope="col">Esta semana</th>
+              {% for semana in hoja.semanas|slice:"1:" %}<th scope="col" class="programa__cab-semana">{{ semana.inicio|date:"d/m" }}</th>{% endfor %}
+            </tr>
+          </thead>
+          {% for grupo in hoja.grupos %}
+            <tbody data-grupo="{{ grupo.etiqueta }}">
+              {% include "_banda_de_grupo.html" with columnas=hoja.semanas|length|add:1 %}
+              {% for fila in grupo.filas %}
+                {% include "programa/_fila.html" %}
+              {% endfor %}
+            </tbody>
+          {% endfor %}
+        </table>
+      </div>
+    {% endif %}
+
+    {% if captura %}
+      <button type="submit" class="boton boton--fijo">Guardar el programa</button>
+    {% endif %}
+  </form>
+
+  {% if hoja.otras %}
+    <section class="seccion" aria-labelledby="otras" data-otras>
+      <div class="seccion__cab">
+        <h2 id="otras">Ya no son de {% if hoja.lote %}este lote{% else %}este presupuesto{% endif %} <span class="seccion__cuenta">{{ hoja.otras|length }}</span></h2>
+      </div>
+      <p class="tenue">Una versión nueva del presupuesto las retiró o las movió de lote: su programa se conserva aquí, marcado; no se edita ni cuenta.</p>
+      <div class="tabla tabla--programa">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Partida</th>
+              <th scope="col">Esta semana</th>
+              {% for semana in hoja.semanas|slice:"1:" %}<th scope="col" class="programa__cab-semana">{{ semana.inicio|date:"d/m" }}</th>{% endfor %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for fila in hoja.otras %}
+              {% include "programa/_fila.html" with captura=False %}
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
+{% endblock %}

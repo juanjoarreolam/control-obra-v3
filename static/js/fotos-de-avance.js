@@ -1,0 +1,80 @@
+// Fotos de una captura de avance (avance/partida.html y la captura en masa de avance/hoja.html,
+// en avance/_fotos.html) o las que se suben aparte para un concepto del borrador de estimación
+// al cliente (cobro/fotos.html): hasta data-maximo, cada una se sube directo al bucket con una URL firmada, como la foto de la remisión (subir-foto.js,
+// que va antes).
+//
+// 1. El residente toma o elige una o varias fotos en <input type="file" multiple data-fotos>.
+// 2. Cada una se reduce, se pide su subida a data-subida y se sube al bucket (subirFoto).
+// 3. La ficha firmada de cada una va en un campo oculto «foto» junto a su vista previa; al
+//    guardar, la app confirma que llegó. Subir el paso del avance pide al menos una: sin
+//    JavaScript solo se puede bajar. Las fichas solo sirven para esta obra y para una sola
+//    llamada de captura (en la hoja, quedan en cada partida marcada).
+//
+// Archivo estático y sin nada en línea: lo exige la CSP (config/settings.py).
+(function () {
+  "use strict";
+
+  var entrada = document.querySelector("[data-fotos]");
+  if (!entrada) {
+    return;
+  }
+  var formulario = entrada.form;
+  var maximo = parseInt(formulario.dataset.maximo, 10) || 5;
+  var estado = formulario.querySelector("[data-estado-fotos]");
+  var vistas = formulario.querySelector("[data-vistas]");
+  // En la hoja el formulario también tiene los botones de cada paso: se usa el de data-guardar.
+  var boton =
+    formulario.querySelector("[data-guardar]") || formulario.querySelector("button[type=submit]");
+
+  function listas() {
+    return vistas.querySelectorAll("input[name=foto]").length;
+  }
+
+  function agregar(subida) {
+    var renglon = document.createElement("li");
+    var ficha = document.createElement("input");
+    ficha.type = "hidden";
+    ficha.name = "foto";
+    ficha.value = subida.ficha;
+    var vista = document.createElement("img");
+    vista.src = subida.ver;
+    vista.alt = "Foto " + (listas() + 1);
+    renglon.appendChild(ficha);
+    renglon.appendChild(vista);
+    vistas.appendChild(renglon);
+  }
+
+  entrada.addEventListener("change", function () {
+    var archivos = Array.prototype.slice.call(entrada.files || []);
+    var lugar = maximo - listas();
+    if (!archivos.length) {
+      return;
+    }
+    if (archivos.length > lugar) {
+      archivos = archivos.slice(0, Math.max(lugar, 0));
+      estado.textContent = "Una captura lleva a lo más " + maximo + " fotos.";
+    }
+    if (!archivos.length) {
+      entrada.value = "";
+      return;
+    }
+    boton.disabled = true;
+    estado.textContent = "Subiendo " + archivos.length + " foto(s)…";
+    var cadena = Promise.resolve();
+    var fallo = null;
+    archivos.forEach(function (archivo) {
+      cadena = cadena.then(function () {
+        return window.subirFoto(formulario, archivo).then(agregar, function (error) {
+          fallo = error;
+        });
+      });
+    });
+    cadena.then(function () {
+      entrada.value = "";
+      boton.disabled = false;
+      estado.textContent = fallo
+        ? fallo.message
+        : listas() + " de " + maximo + " fotos listas.";
+    });
+  });
+})();

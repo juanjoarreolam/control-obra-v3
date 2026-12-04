@@ -1,0 +1,11 @@
+{# Una fila de una tabla de explosión de insumos. Recibe `fila` (`presupuesto.explosion.Fila`) y `costos`; con costos, la mano de obra trae su salario base, su FSR y sus importes a salario base y a salario real (en la obra sin dividir, sin salario ni FSR si sus presupuestos traen otros). Solo en la impresión, `sin_columnas_de_salario_real` (con «salario base»): sin el FSR ni el importe a salario real. #}<tr data-insumo>
+  <td class="opus__clave" data-clave>{{ fila.clave }}</td>
+  <td class="opus__descripcion">{{ fila.descripcion }}</td>
+  <td class="opus__tipo">{{ fila.naturaleza }}</td>
+  <td class="opus__unidad">{{ fila.unidad }}</td>
+  <td class="numero opus__cantidad" data-cantidad>{% if fila.cantidad is not None %}{{ fila.cantidad|floatformat:"-4g" }}{% else %}<span class="tenue">en porcentaje</span>{% endif %}</td>
+  {% if costos %}<td class="numero opus__salario opus__salario-base" data-salario-base>{% if fila.sin_salario %}<span class="tenue">no disponible</span>{% elif fila.salario_distinto %}<span class="tenue">distinto por presupuesto</span>{% elif fila.salario_base is not None %}{{ fila.salario_base|floatformat:"2g" }}{% endif %}</td>
+  {% if not sin_columnas_de_salario_real %}<td class="numero opus__salario opus__fsr" data-fsr>{% if fila.sin_salario %}<span class="tenue">no disponible</span>{% elif fila.salario_distinto %}<span class="tenue">distinto por presupuesto</span>{% elif fila.fsr is not None %}{{ fila.fsr }}{% endif %}</td>{% endif %}
+  <td class="numero opus__importe opus__importe--base" data-importe-a-salario-base>{% if fila.en_la_bolsa %}<span class="tenue">bolsa de la obra</span>{% elif fila.sin_salario %}<span class="tenue">no disponible</span>{% else %}{{ fila.importe_a_salario_base|floatformat:"2g" }}{% endif %}</td>
+  {% if not sin_columnas_de_salario_real %}<td class="numero opus__importe" data-importe-a-salario-real>{% if fila.en_la_bolsa %}<span class="tenue">bolsa de la obra</span>{% else %}{{ fila.importe_a_salario_real|floatformat:"2g" }}{% endif %}</td>{% endif %}{% endif %}
+</tr>

@@ -1,0 +1,15 @@
+{% comment %}El cumplimiento de la vivienda o la urbanización de una obra, de un presupuesto o de un lote, para el panel lateral de la hoja:
+{% include "programa/_resumen_del_cumplimiento.html" with cumplimiento=… titulo=… cifra_de=… %}. Cuenta actividades, sin importes. `cifra_de` marca cuál de las cifras de la obra es (opcional). Mientras el saldo inicial de avance de la obra está abierto, dice el aviso que trae la vista en `al_cierre_del_saldo` en lugar del porcentaje, el medidor y la cuenta, también si ninguna de sus actividades cuenta (sin «0 de 0»).{% endcomment %}
+<section class="lado__bloque programa__resumen" aria-label="{{ titulo }}" data-resumen-del-cumplimiento{% if cifra_de %} data-cifra-de="{{ cifra_de }}"{% endif %}>
+  <h2>{{ titulo }}</h2>
+  {% if al_cierre_del_saldo %}
+    <p class="mensaje mensaje--info" data-al-cierre-del-saldo>{{ al_cierre_del_saldo }}</p>
+  {% else %}
+    <div class="programa__medidor">
+      <p class="cifra">{% include "programa/_porcentaje_del_cumplimiento.html" %}<small>cumplido</small></p>
+      {% if cumplimiento.porcentaje is not None %}<meter min="0" max="100" value="{{ cumplimiento.porcentaje|stringformat:'s' }}" aria-label="Cumplimiento semanal"></meter>{% endif %}
+      <p class="programa__cuenta">{{ cumplimiento.cumplidas }} de {{ cumplimiento.programadas }} actividad{{ cumplimiento.programadas|pluralize:"es" }} cumplida{{ cumplimiento.cumplidas|pluralize }}</p>
+    </div>
+  {% endif %}
+  <p class="helptext">Actividades que alcanzaron su paso esperado con el avance capturado hasta el fin de la semana</p>
+</section>

@@ -1,0 +1,59 @@
+# Postgres de desarrollo y pruebas, compartido por todos los worktrees.
+# Cada worktree usa su propia base (POSTGRES_DB=co_t<n> en su .env); ver README.
+# El S3 local (fotos) solo se levanta con `docker compose --profile fotos up -d s3`.
+name: control-obra-v2
+
+services:
+  db:
+    image: postgres:16
+    container_name: control-obra-v2-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-control_obra}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-control_obra}
+      POSTGRES_DB: control_obra
+    # Solo para desarrollo: confirmar sin esperar al disco acelera las pruebas y, ante un
+    # apagón, pierde a lo más las últimas transacciones (no corrompe la base).
+    command: ["postgres", "-c", "synchronous_commit=off"]
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # Un S3 compatible en lugar de Cloudflare R2, para las fotos en local (nunca credenciales
+  # reales). Credenciales y bucket: los de .env.example. CORS abierto a cualquier origen.
+  s3:
+    image: chrislusf/seaweedfs:4.48
+    container_name: control-obra-v2-s3
+    profiles: ["fotos"]
+    restart: unless-stopped
+    command:
+      - server
+      - -dir=/data
+      - -s3
+      - -s3.port=8333
+      - -s3.config=/etc/seaweedfs/s3.json
+      - -s3.allowedOrigins=*
+    configs:
+      - source: s3-identidades
+        target: /etc/seaweedfs/s3.json
+    ports:
+      - "127.0.0.1:${S3_PORT:-8333}:8333"
+    volumes:
+      - s3-data:/data
+
+configs:
+  s3-identidades:
+    content: |
+      {"identities": [{"name": "local",
+        "credentials": [{"accessKey": "control-obra-local", "secretKey": "control-obra-local-secreto"}],
+        "actions": ["Admin", "Read", "Write", "List", "Tagging"]}]}
+
+volumes:
+  pg-data:
+  s3-data:

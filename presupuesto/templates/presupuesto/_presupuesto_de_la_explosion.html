@@ -1,0 +1,10 @@
+{# Un presupuesto de la explosión de la obra dividida (`suyo`: `presupuesto.explosion.DelPresupuesto`): su título con su versión vigente, su subtotal (con costos) y sus divisiones. Recibe además `costos` y, solo en la hoja de impresión, `abiertos` y `sin_columnas_de_salario_real` (los de `_por_partida_de_la_explosion.html`). Marcas: `data-presupuesto` (con su pk), `data-subtotal-del-presupuesto` y las de sus divisiones. #}<section class="seccion{% if abiertos %} impresion__presupuesto{% endif %}" aria-labelledby="presupuesto-{{ suyo.presupuesto.pk }}" data-presupuesto="{{ suyo.presupuesto.pk }}">
+  <div class="seccion__cab">
+    <h2 id="presupuesto-{{ suyo.presupuesto.pk }}">{{ suyo.presupuesto.nombre }} <span class="tenue">versión vigente ({{ suyo.presupuesto.vigente.numero }})</span></h2>
+    {% if costos %}<p class="tenue" data-subtotal-del-presupuesto>Subtotal{% if suyo.explosion.opciones.a_salario_base %} a salario base: <span data-subtotal-del-presupuesto-a-salario-base>{% if suyo.explosion.total.a_salario_base is None %}no disponible{% else %}${{ suyo.explosion.total.a_salario_base|floatformat:"2g" }}{% endif %}</span>{% endif %}{% if suyo.explosion.opciones.a_salario_real %}{% if suyo.explosion.opciones.a_salario_base %};{% endif %} a salario real: <span data-subtotal-del-presupuesto-a-salario-real>${{ suyo.explosion.total.a_salario_real|floatformat:"2g" }}</span>{% endif %}</p>{% endif %}
+  </div>
+  {% with explosion=suyo.explosion ancla=suyo.presupuesto.pk|stringformat:"d" %}
+    {% if explosion.secciones %}{% include "presupuesto/_secciones_de_la_explosion.html" with ancla="-"|add:ancla %}{% endif %}
+    {% include "presupuesto/_por_partida_de_la_explosion.html" with ancla="-"|add:ancla %}
+  {% endwith %}
+</section>

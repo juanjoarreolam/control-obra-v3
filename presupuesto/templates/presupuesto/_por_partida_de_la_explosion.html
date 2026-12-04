@@ -1,0 +1,31 @@
+{# La explosión dividida por partida de control (`explosion.partidas`, `explosion.lotes`, `explosion.sin_partida`, `explosion.todo_sin_partida`). Recibe además `costos`, `ancla`, lo que distingue el `id` del encabezado si la página trae varias (uno por presupuesto, en la de la obra; vacío en la del renglón), y, solo en la hoja de impresión, `abiertos` (cada lote abierto bajo su título, porque un `<details>` cerrado no se imprime) y `sin_columnas_de_salario_real`. Marcas: `data-todo-sin-partida`, `data-por-partida`, `data-lote` y las de `_partidas_de_la_explosion.html`. #}{% load rotulos %}{% if explosion.todo_sin_partida %}
+  <p class="tenue" data-todo-sin-partida>Todo el renglón es <strong>{% rotulo "sin_partida_de_control" %}</strong>: ninguna partida lo cubre, así que sus insumos no se pueden requisitar.</p>
+{% elif explosion.partidas or explosion.lotes or explosion.sin_partida %}
+  <section class="seccion" aria-labelledby="por-partida{{ ancla }}" data-por-partida>
+    <div class="seccion__cab">
+      <h2 id="por-partida{{ ancla }}">Por partida de control</h2>
+    </div>
+    {% if explosion.lotes %}
+      {% if abiertos %}
+        {% for lote in explosion.lotes %}
+          <section class="impresion__lote" data-lote="{{ lote.clave }}">
+            <h3>{{ lote.etiqueta }} <span class="seccion__cuenta">{{ lote.cuenta }} partida{{ lote.cuenta|pluralize }}</span></h3>
+            {% include "presupuesto/_partidas_de_la_explosion.html" with grupos=lote.filas sin_partida=None %}
+          </section>
+        {% endfor %}
+      {% else %}
+        <div class="desplegables">
+          {% for lote in explosion.lotes %}
+            <details class="desglose" data-lote="{{ lote.clave }}">
+              <summary data-resumen-del-lote>{{ lote.etiqueta }} <span class="seccion__cuenta">{{ lote.cuenta }} partida{{ lote.cuenta|pluralize }}</span></summary>
+              {% include "presupuesto/_partidas_de_la_explosion.html" with grupos=lote.filas sin_partida=None %}
+            </details>
+          {% endfor %}
+        </div>
+      {% endif %}
+      {% if explosion.sin_partida %}{% include "presupuesto/_partidas_de_la_explosion.html" with grupos=None sin_partida=explosion.sin_partida %}{% endif %}
+    {% else %}
+      {% include "presupuesto/_partidas_de_la_explosion.html" with grupos=explosion.partidas sin_partida=explosion.sin_partida %}
+    {% endif %}
+  </section>
+{% endif %}

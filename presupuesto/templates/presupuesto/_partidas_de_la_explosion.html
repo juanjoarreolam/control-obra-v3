@@ -1,0 +1,20 @@
+{# Una tabla con un grupo por partida de control (`grupos`: `Grupo` con la partida en `clave`, sus filas y, con costos, sus `Importes` de subtotal) y, si se da, el de lo que ninguna cubre (`sin_partida`). Recibe además `costos` y `explosion` (sus opciones dicen qué subtotales salen) y, solo en la impresión, `sin_columnas_de_salario_real` (sin la columna de FSR ni la de salario real). #}{% if not costos %}{% firstof "5" as columnas %}{% elif sin_columnas_de_salario_real %}{% firstof "7" as columnas %}{% else %}{% firstof "9" as columnas %}{% endif %}
+<div class="tabla tabla--opus tabla--explosion{% if costos %} tabla--opus-con-montos{% endif %}">
+  <table>
+    {% include "presupuesto/_cabeza_de_la_explosion.html" %}
+    {% for grupo in grupos %}
+      <tbody data-grupo="{{ grupo.etiqueta }}" data-partida="{{ grupo.clave.pk }}">
+        {% include "_banda_de_grupo.html" with detalle="presupuesto/_ubicacion_en_la_banda.html" %}
+        {% for fila in grupo.filas %}{% include "presupuesto/_insumo_explotado.html" %}{% endfor %}
+        {% include "presupuesto/_subtotal_de_la_explosion.html" %}
+      </tbody>
+    {% endfor %}
+    {% if sin_partida %}
+      <tbody data-grupo="{{ sin_partida.etiqueta }}" data-sin-partida-de-control>
+        {% include "_banda_de_grupo.html" with grupo=sin_partida %}
+        {% for fila in sin_partida.filas %}{% include "presupuesto/_insumo_explotado.html" %}{% endfor %}
+        {% include "presupuesto/_subtotal_de_la_explosion.html" with grupo=sin_partida %}
+      </tbody>
+    {% endif %}
+  </table>
+</div>

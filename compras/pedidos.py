@@ -1,0 +1,498 @@
+"""Pedidos: compras pide a un proveedor, a nombre de una empresa, lo por pedir de una obra.
+
+    propuesta(obra, proveedor) -> [Renglon]   # lo listo para pedirle, al precio de su oferta
+    empresa_propuesta(proveedor) -> Empresa | None   # la última usada con ese proveedor
+    crear(quien, obra, proveedor, empresa, renglones, *, condiciones="", token=None,
+          uso_del_cfdi="") -> Pedido
+    ya_creado(obra, token) -> Pedido | None   # el que ya creó ese formulario (doble clic)
+    token_leido(token) -> UUID | None         # el token de un solo uso de un envío
+    CADUCO                                    # el aviso del formulario sin token o con otro
+    autorizar(quien, pedido)                  # nadie autoriza lo suyo, salvo dirección
+    rechazar(quien, pedido, motivo)           # quien puede autorizarlo; vuelve a por pedir
+    cancelar(quien, pedido, motivo) -> [Comprobante]  # sin recepciones; vuelve a por pedir, y
+                                              # sus facturas, las que devuelve, a por ligar
+    cancelable(pedido) -> bool                # por autorizar o emitido, sin recepciones
+    bloquear(pedido)                          # su candado; lo toma quien opera el pedido
+    pdf(pedido) -> bytes                      # con folio; si se canceló, lo dice; sin
+                                              # sus imágenes, PedidoRechazado
+    correo(pedido) -> EmailMessage | None     # al proveedor con el PDF, sin mandarlo
+    Renglon(fila, cantidad, precio, tasa_de_iva=16, unidad_de_compra=None, factor=None,
+            cotizacion=None)  # fila: RenglonDeRequisicion o ArticuloDeLaBolsa
+    renglon.origen_del_pedido -> comprometido.OrigenDelPedido   # el adapter de su fila
+    renglon.origen, .descripcion, .su_unidad   # como en `RenglonDePedido`
+
+Lo pedido se lleva por **cantidades**: cada renglón de pedido viene de un renglón de requisición o
+de un artículo de la bolsa (su **origen del pedido**), y al crearlo su cantidad (convertida a la
+unidad de su origen del pedido) deja de estar por pedir (`comprometido.apartar`). Se puede pedir
+menos de lo que falta; más, no. Lo que se necesita del origen del pedido (obra, descripción,
+unidad, factor, lo por pedir) lo da su adapter (`comprometido.OrigenDelPedido`): aquí no se
+pregunta de qué tipo es.
+
+Si el total con IVA rebasa el umbral de la obra, el pedido queda por autorizar, sin folio. Si
+no, se emite al crearlo con el siguiente folio de la empresa.
+
+El uso del CFDI (una clave de `UsoDelCfdi`, o vacío: sin uso) se fija al crearlo y ya no
+cambia: no hay operación para cambiarlo después.
+
+Al emitirse (al darle folio: al crearlo bajo el umbral, o al autorizarlo dirección) toma la firma
+de autorización que su empresa tiene en ese momento (imagen, cargo y nombre) y la conserva:
+cambiarla o quitarla en la empresa no toca los pedidos ya emitidos, y uno emitido sin firma sigue
+sin ella. La toma bajo el candado de la empresa que ya toma para el folio (ADR 0010), el mismo
+que toma quien cambia la firma (`empresas.bloquear`): no se cruzan.
+
+El formulario de pedido nuevo lleva un token de un solo uso: crear con un token que ya creó un
+pedido (doble clic, recarga) devuelve ese pedido sin crear otro, aunque los dos envíos lleguen a
+la vez (el token es único en la base). Devolver al proveedor lleva el suyo
+(`compras.devoluciones`): los dos leen el token y avisan que el formulario caducó igual
+(`token_leido`, `CADUCO`).
+
+Rechazar o cancelar un pedido regresa a por pedir toda su cantidad comprometida, en un solo
+lote (`comprometido.regresar`): su total queda en cero, así que ya no se debe y lo pagado como
+anticipo queda a favor (`pagos`). Cancelarlo, además, deja por ligar las facturas ligadas a él,
+aunque tenga un anticipo pagado: la factura nunca impide cancelar.
+"""
+
+import uuid
+from dataclasses import dataclass
+from decimal import Decimal
+
+from django.core.mail import EmailMessage
+from django.db import IntegrityError, transaction
+from django.db.models import Max
+from django.urls import reverse
+from django.utils import timezone
+
+from almacen.models import UnidadDeCompra
+from almacen.unidades import Unidad, aplica
+from compras import bolsa, comparativo, comprometido, empresas
+from compras import pdf as pdf_de_pedido
+from compras.acceso import PEDIDOS
+from compras.models import (
+    ArticuloDeLaBolsa,
+    Comprobante,
+    Cotizacion,
+    Empresa,
+    EstadoDePedido,
+    Pedido,
+    Proveedor,
+    RenglonDePedido,
+    RenglonDeRequisicion,
+    TasaDeIva,
+    UsoDelCfdi,
+)
+from cuentas import historial
+from cuentas.acciones import Accion
+from cuentas.permisos import puede
+from obras import avisos
+
+_CANCELABLES = (EstadoDePedido.POR_AUTORIZAR, EstadoDePedido.EMITIDO)
+
+
+class PedidoRechazado(Exception):
+    """Lo que se intentó no se puede hacer; el mensaje es para quien lo intentó."""
+
+
+@dataclass(frozen=True)
+class Renglon:
+    """Lo que se pide de un origen del pedido (`fila`: el renglón de requisición o el artículo
+    de la bolsa), en la unidad y al precio (sin IVA) de la cotización."""
+
+    fila: RenglonDeRequisicion | ArticuloDeLaBolsa
+    cantidad: Decimal
+    precio: Decimal
+    tasa_de_iva: int = TasaDeIva.DIECISEIS
+    unidad_de_compra: UnidadDeCompra | None = None  # None: la de Opus (o la del artículo)
+    factor: Decimal | None = None  # el de la cotización; None: el de `unidad_de_compra` hoy
+    cotizacion: Cotizacion | None = None
+
+    @property
+    def origen_del_pedido(self) -> comprometido.OrigenDelPedido:
+        return comprometido.origen_del_pedido(self.fila)
+
+    @property
+    def origen(self) -> RenglonDeRequisicion | ArticuloDeLaBolsa:
+        """Su fila, con el nombre que tiene en `RenglonDePedido.origen`."""
+        return self.fila
+
+    @property
+    def descripcion(self) -> str:
+        return self.origen_del_pedido.descripcion
+
+    @property
+    def su_unidad(self) -> Unidad | None:
+        """La unidad en que se pide, con su factor a la de Opus, como
+        `RenglonDePedido.su_unidad`; None en la bolsa."""
+        factor = self.factor_a_opus
+        return None if factor is None else Unidad(self.unidad, factor)
+
+    @property
+    def unidad(self) -> str:
+        if self.unidad_de_compra is not None:
+            return self.unidad_de_compra.nombre
+        return self.origen_del_pedido.unidad_de_opus
+
+    @property
+    def factor_a_opus(self) -> Decimal | None:
+        factor = self.factor if self.factor is not None else Unidad.de(self.unidad_de_compra).factor
+        return self.origen_del_pedido.factor_en_el_pedido(factor)
+
+
+def propuesta(obra, proveedor: Proveedor) -> list[Renglon]:
+    """Todo lo por pedir de la obra cuyo proveedor es este (elegido o única cotización), un
+    renglón por renglón de requisición o artículo de la bolsa, en la unidad y al precio de su
+    oferta, con IVA de 16 %."""
+    renglones = []
+    for c in comparativo.listos_para_pedir(obra).get(proveedor, []):
+        oferta = c.elegida
+        for fila in c.por_pedir:
+            cotizado = oferta.renglon
+            origen_del_pedido = comprometido.origen_del_pedido(fila)
+            renglones.append(
+                Renglon(
+                    fila=fila,
+                    cantidad=origen_del_pedido.por_pedir_en(cotizado.su_unidad),
+                    precio=cotizado.precio,
+                    unidad_de_compra=cotizado.unidad_de_compra,
+                    factor=cotizado.factor,
+                    cotizacion=oferta.cotizacion,
+                )
+            )
+    return renglones
+
+
+def empresa_propuesta(proveedor: Proveedor) -> Empresa | None:
+    """La empresa del último pedido a ese proveedor (en cualquier obra); si no hay, la única
+    empresa dada de alta, si es una sola."""
+    ultimo = Pedido.objects.filter(proveedor=proveedor).order_by("-creado_en", "-pk").first()
+    if ultimo is not None:
+        return ultimo.empresa
+    empresas = list(Empresa.objects.all()[:2])
+    return empresas[0] if len(empresas) == 1 else None
+
+
+@transaction.atomic
+def crear(
+    quien,
+    obra,
+    proveedor: Proveedor,
+    empresa: Empresa,
+    renglones: list[Renglon],
+    *,
+    condiciones: str = "",
+    token: uuid.UUID | None = None,
+    uso_del_cfdi: str = "",
+    ajuste_de_iva: Decimal = Decimal(0),
+) -> Pedido:
+    """Arma el pedido y aparta lo pedido de sus orígenes. Bajo el umbral de la obra (con el total
+    que lleva el ajuste de IVA) se emite de una vez; sobre él queda por autorizar. Si `token` ya
+    creó un pedido, lo devuelve sin crear otro. `ajuste_de_iva`: en pesos y con signo, con dos
+    decimales a lo más (los cuida el formulario), lo que se suma al IVA calculado de todo el
+    pedido; queda fijo. Si `token` es de un pedido de otra obra, el formulario caducó
+    (`CADUCO`)."""
+    if token is not None and (ya := ya_creado(obra, token)) is not None:
+        return ya
+    _validar(obra, renglones)
+    if uso_del_cfdi and uso_del_cfdi not in UsoDelCfdi.values:
+        raise PedidoRechazado(f"«{uso_del_cfdi}» no es un uso del CFDI del catálogo del SAT.")
+    try:
+        # Si otro envío con el mismo token va a la mitad, el INSERT espera a que termine.
+        with transaction.atomic():
+            pedido = Pedido.objects.create(
+                obra=obra,
+                proveedor=proveedor,
+                empresa=empresa,
+                estado=EstadoDePedido.POR_AUTORIZAR,
+                condiciones=(condiciones or "").strip(),
+                uso_del_cfdi=uso_del_cfdi or "",
+                ajuste_de_iva=ajuste_de_iva,
+                creado_por=quien,
+                token=token,
+            )
+    except IntegrityError:
+        if token is not None:
+            if (ya := ya_creado(obra, token)) is not None:
+                return ya
+            # El token es único en la base: si ya es de un pedido, es de otra obra. Como en
+            # Devolver, se pregunta; un choque por otra causa no es «caducó».
+            if Pedido.objects.filter(token=token).exists():
+                raise PedidoRechazado(CADUCO) from None
+        raise
+    creados = [
+        RenglonDePedido.objects.create(
+            pedido=pedido,
+            **renglon.origen_del_pedido.en_el_pedido,
+            descripcion=renglon.origen_del_pedido.descripcion,
+            unidad_de_compra=renglon.unidad_de_compra,
+            unidad=renglon.unidad,
+            factor=renglon.factor_a_opus,
+            cantidad=renglon.cantidad,
+            precio=renglon.precio,
+            tasa_de_iva=renglon.tasa_de_iva,
+            cotizacion=renglon.cotizacion,
+        )
+        for renglon in renglones
+    ]
+    _validar_el_ajuste_de_iva(pedido)
+    _apartar(creados)
+    if pedido.total <= obra.umbral_de_autorizacion:
+        _emitir(pedido)
+    else:
+        avisos.avisar(
+            obra,
+            f"Hay un pedido a {proveedor} por autorizar (de {quien}).",
+            a_quienes_puedan=[Accion.AUTORIZAR_PEDIDOS],
+            de=quien,
+            enlace=_enlace(pedido),
+            abre=PEDIDOS.abre,
+        )
+    if any(r.origen_del_pedido.compromete_la_bolsa for r in renglones):
+        bolsa.avisar_si_rebasa(quien, obra, por=f"el {pedido}")
+    return pedido
+
+
+def ya_creado(obra, token) -> Pedido | None:
+    """El pedido de `obra` que ya creó el formulario con ese token, si lo hay (un token que no
+    es UUID no creó ninguno)."""
+    if (token := token_leido(token)) is None:
+        return None
+    return Pedido.objects.filter(obra=obra, token=token).first()
+
+
+# El aviso del formulario que llega sin su token de un solo uso, con uno que no se entiende o con
+# el de otro (el pedido nuevo y Devolver al proveedor).
+CADUCO = "El formulario caducó: vuelve a abrirlo."
+
+
+def token_leido(token) -> uuid.UUID | None:
+    """El token de un solo uso de un envío (lo que llegó en su campo `token`, o None); None si no
+    es un UUID."""
+    try:
+        return uuid.UUID(str(token))
+    except ValueError:
+        return None
+
+
+@transaction.atomic
+def autorizar(quien, pedido: Pedido) -> None:
+    """Dirección (o quien tenga el permiso) autoriza un pedido sobre el umbral y se emite con el
+    siguiente folio de la empresa. Nadie autoriza lo que creó, salvo dirección. Queda en el
+    historial de cambios y quien lo creó recibe un aviso."""
+    bloquear(pedido)
+    _exigir_por_autorizar(quien, pedido)
+    pedido.autorizado_por = quien
+    pedido.autorizado_en = timezone.now()
+    pedido.save(update_fields=["autorizado_por", "autorizado_en"])
+    _emitir(pedido)
+    historial.registrar(
+        quien,
+        f"Autorizó el pedido {pedido.folio} de {pedido.obra} a {pedido.proveedor}.",
+        detalle={"pedido": pedido.pk, "obra": pedido.obra_id, "total": str(pedido.total)},
+    )
+    avisos.avisar(
+        pedido.obra,
+        f"{quien} autorizó el pedido {pedido.folio} a {pedido.proveedor}.",
+        a=[pedido.creado_por],
+        de=quien,
+        enlace=_enlace(pedido),
+        abre=PEDIDOS.abre,
+    )
+
+
+@transaction.atomic
+def rechazar(quien, pedido: Pedido, motivo: str) -> None:
+    """Quien puede autorizarlo lo rechaza con motivo: lo pedido vuelve a quedar por pedir (su
+    total queda en cero) y quien lo creó recibe un aviso. Queda en el historial de cambios, con
+    el total que tenía antes de rechazarlo."""
+    motivo = _motivo(motivo)
+    bloquear(pedido)
+    _exigir_por_autorizar(quien, pedido)
+    total = pedido.total  # el que tenía: al regresar lo pedido queda en cero
+    _resolver(quien, pedido, EstadoDePedido.RECHAZADO, motivo)
+    historial.registrar(
+        quien,
+        f"Rechazó el {pedido} de {pedido.obra}: {motivo}",
+        detalle={"pedido": pedido.pk, "obra": pedido.obra_id, "total": str(total)},
+    )
+    avisos.avisar(
+        pedido.obra,
+        f"{quien} rechazó el {pedido}: {motivo}",
+        a=[pedido.creado_por],
+        de=quien,
+        enlace=_enlace(pedido),
+        abre=PEDIDOS.abre,
+    )
+
+
+@transaction.atomic
+def cancelar(quien, pedido: Pedido, motivo: str) -> list[Comprobante]:
+    """Compras cancela, con motivo, un pedido por autorizar o emitido que no tenga recepciones;
+    lo pedido vuelve a quedar por pedir y su total queda en cero (lo pagado como anticipo queda a
+    favor, en el pedido). Un pedido emitido conserva su folio. Sus facturas ligadas vuelven a
+    quedar por ligar, cada una en el historial de cambios (`facturas.del_pedido_cancelado`, que
+    las bloquea después del pedido, ADR 0010): las devuelve, para decirlo. Quién puede cancelar
+    lo decide la vista (`EDITAR_PEDIDOS`)."""
+    motivo = _motivo(motivo)
+    bloquear(pedido)
+    if pedido.estado not in _CANCELABLES:
+        raise PedidoRechazado(f"El {pedido} ya está {pedido.get_estado_display().lower()}.")
+    if pedido.recepciones.exists():
+        raise PedidoRechazado(
+            f"El {pedido} ya tiene recepciones: no se cancela. Ciérralo con faltante."
+        )
+    _resolver(quien, pedido, EstadoDePedido.CANCELADO, motivo)
+    # `facturas` importa este módulo (`bloquear`), y `recepciones` también, desde `cuadre`:
+    # importarlo arriba lo cargaría a medias.
+    from compras import facturas
+
+    return facturas.del_pedido_cancelado(quien, pedido)
+
+
+def cancelable(pedido: Pedido) -> bool:
+    """¿Se puede cancelar? Por autorizar o emitido, y sin recepciones."""
+    return pedido.estado in _CANCELABLES and not pedido.recepciones.exists()
+
+
+def bloquear(pedido: Pedido) -> None:
+    """Toma el candado del pedido y relee su estado, dentro de la transacción de quien lo opera
+    (autorizar, rechazar, cancelar, recibir, cerrar con faltante, devolver al proveedor). Es el
+    primero del orden de candados (ADR 0010): se toma antes que los de sus insumos y sus
+    orígenes.
+
+    Solo el del pedido (`of`): el orden por omisión pasa por la obra y, sin `of`, también la
+    bloquearía. Con la obra bloqueada, un pedido que se crea a la vez y ya tomó sus
+    requisiciones esperaría a la obra al confirmar (su llave foránea) mientras este espera esas
+    requisiciones: deadlock."""
+    Pedido.objects.select_for_update(of=("self",)).filter(pk=pedido.pk).first()
+    pedido.refresh_from_db()
+
+
+def _resolver(quien, pedido: Pedido, estado, motivo: str) -> None:
+    """Rechaza o cancela el pedido (ya bloqueado): todo lo que sigue pedido regresa, así que su
+    total queda en cero."""
+    renglones = pedido.renglones.order_by("pk")
+    comprometido.regresar([(r, r.comprometida) for r in renglones if r.comprometida > 0])
+    pedido.estado = estado
+    pedido.motivo = motivo
+    pedido.resuelto_por = quien
+    pedido.resuelto_en = timezone.now()
+    pedido.save(update_fields=["estado", "motivo", "resuelto_por", "resuelto_en"])
+
+
+def _motivo(motivo: str) -> str:
+    motivo = (motivo or "").strip()
+    if not motivo:
+        raise PedidoRechazado("Escribe el motivo.")
+    return motivo
+
+
+def _exigir_por_autorizar(quien, pedido: Pedido) -> None:
+    if pedido.estado != EstadoDePedido.POR_AUTORIZAR:
+        raise PedidoRechazado(f"El {pedido} no está por autorizar.")
+    if not puede(quien, Accion.AUTORIZAR_PEDIDOS, pedido.obra, autor=pedido.creado_por):
+        raise PedidoRechazado(
+            "No puedes autorizar este pedido: nadie autoriza lo que creó, salvo dirección."
+        )
+
+
+def pdf(pedido: Pedido) -> bytes:
+    """El PDF para descargar o mandar al proveedor; solo de un pedido emitido (tiene folio). Un
+    pedido cancelado se sigue pudiendo bajar, con su estado bien visible. Si el almacenamiento
+    no responde o una imagen (el logo, la firma) no se puede leer, no hay PDF: PedidoRechazado
+    con el mensaje, para reintentar."""
+    if pedido.numero is None:
+        raise PedidoRechazado(f"El {pedido} no se ha emitido: no tiene folio ni PDF.")
+    try:
+        return pdf_de_pedido.del_pedido(pedido)
+    except pdf_de_pedido.PdfRechazado as rechazo:
+        raise PedidoRechazado(str(rechazo)) from rechazo
+
+
+def correo(pedido: Pedido) -> EmailMessage | None:
+    """El correo al proveedor con el PDF adjunto, listo para `.send()`; None si el proveedor no
+    tiene correo. No se manda solo: falta configurar el servidor de correo (`EMAIL_*`)."""
+    if not pedido.proveedor.correo:
+        return None
+    mensaje = EmailMessage(
+        subject=f"Pedido {pedido.folio} de {pedido.empresa}",
+        body=(
+            f"Le enviamos el pedido {pedido.folio} de {pedido.empresa} para la obra "
+            f"{pedido.obra}. Va adjunto en PDF."
+        ),
+        to=[pedido.proveedor.correo],
+    )
+    mensaje.attach(f"pedido-{pedido.folio}.pdf", pdf(pedido), "application/pdf")
+    return mensaje
+
+
+def _validar(obra, renglones: list[Renglon]) -> None:
+    if not renglones:
+        raise PedidoRechazado("El pedido no tiene renglones.")
+    vistos = set()
+    for renglon in renglones:
+        origen = renglon.origen_del_pedido
+        if origen.obra_id != obra.pk:
+            raise PedidoRechazado(f"«{origen.descripcion}» es de otra obra.")
+        if origen.clave in vistos:
+            raise PedidoRechazado(f"«{origen.descripcion}» viene dos veces.")
+        vistos.add(origen.clave)
+        if renglon.cantidad is None or renglon.cantidad <= 0:
+            raise PedidoRechazado("La cantidad debe ser mayor que cero.")
+        if renglon.precio is None or renglon.precio <= 0:
+            raise PedidoRechazado("El precio debe ser mayor que cero.")
+        if renglon.tasa_de_iva not in TasaDeIva.values:
+            raise PedidoRechazado("El IVA es de 16, 8 o 0 %.")
+        unidad = renglon.unidad_de_compra
+        if unidad is not None and not (
+            origen.insumo_id is not None and aplica(unidad, origen.item)
+        ):
+            raise PedidoRechazado(f"«{unidad.nombre}» no es una unidad de «{origen.descripcion}».")
+
+
+def _validar_el_ajuste_de_iva(pedido: Pedido) -> None:
+    """El ajuste de IVA del pedido recién armado no va en un pedido sin IVA y no deja su IVA bajo
+    cero, contra el IVA calculado al crearlo (`Pedido.iva_calculado_al_crearlo`). Rechazado,
+    `crear` deshace el pedido y sus renglones. Con un ajuste negativo en un pedido sin IVA se
+    cumplen las dos: dice la de sin IVA, que se corrige poniendo la tasa al insumo."""
+    if not pedido.ajuste_de_iva:
+        return
+    calculado = pedido.iva_calculado_al_crearlo
+    if not calculado:
+        raise PedidoRechazado("Un pedido sin IVA no lleva ajuste.")
+    if calculado + pedido.ajuste_de_iva < 0:
+        raise PedidoRechazado("El ajuste deja el IVA del pedido en negativo.")
+
+
+def _apartar(creados: list[RenglonDePedido]) -> None:
+    """Lo pedido deja de estar por pedir en sus orígenes, todos juntos (`comprometido.apartar`,
+    que toma sus candados)."""
+    try:
+        comprometido.apartar(creados)
+    except comprometido.ComprometidoRechazado as error:
+        raise PedidoRechazado(str(error)) from None
+
+
+def _emitir(pedido: Pedido) -> None:
+    """Le da el siguiente folio de su empresa y lo emite con la firma que la empresa tiene ahora,
+    todo bajo el candado de la empresa."""
+    empresa = empresas.bloquear(pedido.empresa)
+    ultimo = Pedido.objects.filter(empresa=pedido.empresa_id).aggregate(n=Max("numero"))["n"]
+    pedido.numero = (ultimo or 0) + 1
+    pedido.estado = EstadoDePedido.EMITIDO
+    pedido.emitido_en = timezone.now()
+    pedido.firma = empresa.firma
+    pedido.cargo_de_la_firma = empresa.cargo_de_la_firma
+    pedido.nombre_de_la_firma = empresa.nombre_de_la_firma
+    pedido.save(
+        update_fields=[
+            "numero",
+            "estado",
+            "emitido_en",
+            "firma",
+            "cargo_de_la_firma",
+            "nombre_de_la_firma",
+        ]
+    )
+
+
+def _enlace(pedido: Pedido) -> str:
+    return reverse("compras:pedido", args=[pedido.pk])

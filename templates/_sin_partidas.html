@@ -1,0 +1,2 @@
+{# El aviso de una hoja sin partidas de control, la del programa y la de avance: nombra al lote si el presupuesto tiene partidas y ese lote no; si no, al presupuesto. #}
+<p class="mensaje mensaje--warning" data-sin-partidas>{% if hoja.lote and hoja.presupuesto_con_partidas %}{{ hoja.lote.nombre }}{% else %}{{ presupuesto.nombre }}{% endif %} aún no tiene partidas de control: habla con control de obra.</p>

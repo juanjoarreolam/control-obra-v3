@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+
+{% block titulo %}Compras previas · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'compras:cotizaciones' obra.pk %}">Cotizaciones</a></li>
+        <li><span aria-current="page">Compras previas</span></li>
+      </ol>
+    </nav>
+    {% if edita %}
+      <div class="cabecera__acciones">
+        <a class="boton boton--secundario" href="{% url 'compras:nueva_compra_previa' obra.pk %}">Capturar una a mano</a>
+      </div>
+    {% endif %}
+  </header>
+
+  <div class="titulo">
+    <h1>Compras previas</h1>
+    <p class="tenue">Lo comprado antes de la fecha de corte ({{ obra.fecha_de_corte|date:"j M Y" }}). Descuentan del saldo por requisitar y cuentan en el costo real; no crean pedidos ni pagos.</p>
+  </div>
+
+  {% if form %}
+    <section class="seccion formulario--angosto" aria-labelledby="subir">
+      <div class="seccion__cab"><h2 id="subir">Subir la plantilla</h2></div>
+      <p>Se sube una sola vez. <a href="{% url 'compras:plantilla_de_previas' obra.pk %}">Descargar la plantilla</a> con los insumos y las partidas de control de la obra, llenarla y subirla aquí. Si algo está mal, no se carga nada.</p>
+      {% if errores %}
+        <div class="errores">
+          <p>El archivo no se cargó. Corrige estas filas y vuelve a subirlo:</p>
+          <ul>
+            {% for error in errores %}<li data-error>{% if error.fila %}<strong>Fila {{ error.fila }}</strong>: {% endif %}{{ error.mensaje }}{% if error.liga %} <a href="{{ error.liga }}">Abrir la página de unidades</a>{% endif %}</li>{% endfor %}
+          </ul>
+        </div>
+      {% endif %}
+      <form method="post" enctype="multipart/form-data" class="formulario">
+        {% csrf_token %}
+        {{ form }}
+        <button type="submit" class="boton">Subir y cargar</button>
+      </form>
+    </section>
+  {% endif %}
+
+  <section class="seccion" aria-labelledby="cargadas" data-cargadas>
+    <div class="seccion__cab">
+      <h2 id="cargadas">Cargadas{% if cuantas %} <span class="seccion__cuenta">{{ cuantas }}</span>{% endif %}</h2>
+    </div>
+    {% if grupos %}
+      <div class="tabla tabla--apilada tabla--previas">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Insumo</th>
+              <th scope="col">Proveedor</th>
+              <th scope="col">Fecha</th>
+              <th scope="col" class="numero">Cantidad</th>
+              {% if total is not None %}
+                <th scope="col" class="numero">Precio sin IVA</th>
+                <th scope="col" class="numero">Importe</th>
+              {% endif %}
+              {% if edita %}<th scope="col"><span class="solo-lector">Acciones</span></th>{% endif %}
+            </tr>
+          </thead>
+          {% comment %}Un <tbody> por partida y lote (`presupuesto.por_partida`), con el presupuesto en la
+          banda de la partida, que va en el primero de los suyos; su subtotal, en el último. Lo que
+          no tiene partida, en un <tbody> final sin lotes. El pie va bajo el importe y cierra las
+          acciones con `despues`.{% endcomment %}
+          {% for partida in grupos %}
+            {% if partida.subgrupos %}
+              {% for lote in partida.subgrupos %}
+                <tbody data-grupo="{{ lote.etiqueta }}" data-partida="{{ partida.etiqueta }}">
+                  {% if forloop.first %}{% include "_banda_de_grupo.html" with grupo=partida %}{% endif %}
+                  {% if lote.clave is not None %}{% include "_banda_de_grupo.html" with grupo=lote sub=True %}{% endif %}
+                  {% for c in lote.filas %}{% include "compras/_compra_previa.html" %}{% endfor %}
+                  {% include "_banda_de_grupo.html" with grupo=lote columnas=6 despues=despues pie=True subtotal=lote.subtotal %}
+                  {% if forloop.last %}{% include "_banda_de_grupo.html" with grupo=partida columnas=6 despues=despues pie=True subtotal=partida.subtotal %}{% endif %}
+                </tbody>
+              {% endfor %}
+            {% else %}
+              <tbody data-grupo="{{ partida.etiqueta }}" data-partida="{{ partida.etiqueta }}">
+                {% include "_banda_de_grupo.html" with grupo=partida %}
+                {% for c in partida.filas %}{% include "compras/_compra_previa.html" %}{% endfor %}
+                {% include "_banda_de_grupo.html" with grupo=partida columnas=6 despues=despues pie=True subtotal=partida.subtotal %}
+              </tbody>
+            {% endif %}
+          {% endfor %}
+          {% if total is not None %}
+            <tfoot>
+              <tr data-total>
+                <th scope="row" colspan="5">Total sin IVA</th>
+                <td class="numero">${{ total|floatformat:"2g" }}</td>
+                {% if edita %}<td></td>{% endif %}
+              </tr>
+            </tfoot>
+          {% endif %}
+        </table>
+      </div>
+    {% else %}
+      <p class="vacio">Aún no hay compras previas.</p>
+    {% endif %}
+  </section>
+{% endblock %}

@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+
+{% block titulo %}{{ posicion.nombre }} en todos los lotes · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'avance:obra' obra.pk %}">Avance</a></li>
+        <li><a href="{% url 'avance:presupuesto' posicion.presupuesto.pk %}">{{ posicion.presupuesto.nombre }}</a></li>
+        <li><span aria-current="page">{{ posicion.nombre }} en todos los lotes</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>{{ posicion.nombre }} en todos los lotes</h1>
+    <p class="titulo__meta"><span>{{ posicion.presupuesto.nombre }}</span>{% if avance.solo_fuera %}<span data-cuantos-lotes data-avance-de-la-posicion>{% include "avance/_porcentaje.html" %}</span>{% else %}<span data-cuantos-lotes>{{ cuantos_lotes }} lote{{ cuantos_lotes|pluralize }}</span><span><strong class="avance__actual" data-avance-de-la-posicion>{% include "avance/_porcentaje.html" %}</strong> en todos, ponderado por el importe de Opus</span>{% endif %}<span>solo consulta</span></p>
+  </div>
+
+  {% if con_lotes %}<div data-agrupar-lotes>{% include "_filtro_de_lotes.html" with solo_agrupar=True %}</div>{% endif %}
+
+  <div class="tabla tabla--ligada tabla--lista">
+    <table>
+      <thead>
+        <tr><th scope="col">Lote</th>{% if con_lotes %}<th scope="col" data-columna-de-clasificacion>Manzana y etapa</th>{% endif %}<th scope="col" class="numero">Paso</th></tr>
+      </thead>
+      {% if grupos %}
+        {% for del_grupo in grupos %}
+          {% with grupo=del_grupo.grupo avance=del_grupo.avance %}
+            <tbody data-grupo="{{ grupo.etiqueta }}">
+              {% include "_banda_de_grupo.html" with columnas=3 detalle="avance/_avance_del_grupo.html" %}
+              {% for fila in grupo.filas %}{% include "avance/_partida_en_el_lote.html" %}{% endfor %}
+            </tbody>
+          {% endwith %}
+        {% endfor %}
+      {% else %}
+        <tbody data-lotes>
+          {% for fila in filas %}{% include "avance/_partida_en_el_lote.html" %}{% endfor %}
+        </tbody>
+      {% endif %}
+    </table>
+  </div>
+{% endblock %}

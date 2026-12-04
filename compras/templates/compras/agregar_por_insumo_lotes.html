@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block titulo %}Agregar por insumo · Control de Obra{% endblock %}
+
+{% block contenido %}
+  {% include "compras/_pasos_por_insumo.html" with paso="2 de 3" %}
+  <div class="titulo">
+    <h1 data-titulo-del-paso>¿En qué lotes?</h1>
+  </div>
+  {% if manzanas or etapas %}
+    <div class="formulario--angosto" data-agrupar-lotes>{% include "_filtro_de_lotes.html" with solo_agrupar=True %}</div>
+  {% endif %}
+
+  {% comment %}Un formulario GET: los insumos del paso 1 viajan ocultos y los lotes marcados (lote=…), los presupuestos sin lotes marcados (presupuesto=…) y «Fuera de los lotes» de un presupuesto con lotes (fuera=…, la casilla [data-fuera-de-los-lotes] que la vista agrega tras sus lotes, `casilla_fuera`) van con ellos a las cantidades (cantidades=1). Con varios presupuestos, los lotes de cada uno van bajo su nombre ([data-presupuesto]). static/js/agregar-por-insumo-lotes.js muestra «Marcar o desmarcar todos» y el de cada grupo, y cuenta los lotes marcados.{% endcomment %}
+  <form method="get" class="formulario formulario--angosto" data-lotes-por-insumo>
+    {% for insumo in insumos %}<input type="hidden" name="insumo" value="{{ insumo.pk }}">{% endfor %}
+    {% if agrupar_elegido %}<input type="hidden" name="agrupar" value="{{ agrupar_elegido }}">{% endif %}
+    <div data-lotes-a-elegir>
+      <div class="seccion__cab">
+        <p class="tenue">Salen todos marcados; deja solo los que vas a trabajar.</p>
+        <button type="button" class="boton boton--secundario" data-marcar-todos hidden>Marcar o desmarcar todos</button>
+      </div>
+      {% for presupuesto, lotes, grupos in secciones %}
+        <section class="seccion" data-presupuesto="{{ presupuesto.pk }}">
+          {% if lotes %}
+            {% if varios %}<h2 data-nombre-del-presupuesto>{{ presupuesto.nombre }}</h2>{% endif %}
+            {% if grupos %}
+              <div class="tabla tabla--casillas">
+                <table>
+                  {% for grupo in grupos %}
+                    <tbody data-grupo="{{ grupo.etiqueta }}">
+                      {% include "_banda_de_grupo.html" with columnas=1 detalle="compras/_marcar_el_grupo.html" %}
+                      {% for lote in grupo.filas %}
+                        <tr><td>{% include "compras/_casilla_de_lote_por_insumo.html" %}</td></tr>
+                      {% endfor %}
+                    </tbody>
+                  {% endfor %}
+                </table>
+              </div>
+            {% else %}
+              <ul class="casillas" data-sin-agrupar>
+                {% for lote in lotes %}
+                  <li>{% include "compras/_casilla_de_lote_por_insumo.html" %}</li>
+                {% endfor %}
+              </ul>
+            {% endif %}
+          {% else %}
+            <ul class="casillas">
+              <li><label data-sin-lotes="{{ presupuesto.pk }}"><input type="checkbox" name="presupuesto" value="{{ presupuesto.pk }}" checked> <span data-nombre>{{ presupuesto.nombre }}</span></label></li>
+            </ul>
+          {% endif %}
+        </section>
+      {% endfor %}
+    </div>
+    <p class="tenue" data-marcados aria-live="polite"></p>
+    <button type="submit" name="cantidades" value="1" class="boton boton--fijo" data-continuar>Continuar</button>
+  </form>
+  <script src="{% static 'js/agregar-por-insumo-lotes.js' %}" defer></script>
+{% endblock %}

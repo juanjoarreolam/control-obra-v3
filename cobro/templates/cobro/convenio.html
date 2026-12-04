@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block titulo %}Convenio modificatorio · {{ contrato }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'cobro:contratos' obra.pk %}">Contratos</a></li>
+        <li><a href="{% url 'cobro:contrato' contrato.pk %}">{{ contrato.numero }}</a></li>
+        <li><span aria-current="page">Convenio modificatorio</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Convenio modificatorio</h1>
+    <p class="titulo__meta"><span>{{ contrato }}</span></p>
+    <p class="tenue">Su monto se suma al monto vigente del contrato. Nunca reescribe lo ya estimado.</p>
+  </div>
+
+  <section class="seccion cobro-columnas" aria-label="Convenio modificatorio">
+    {% include "_formulario.html" with boton="Agregar convenio" %}
+  </section>
+{% endblock %}

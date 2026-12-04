@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+
+{% block titulo %}{% if conteo %}Agregar al conteo{% else %}Ajuste de inventario{% endif %} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{{ volver }}">{% if conteo %}{{ conteo|capfirst }}{% else %}Ajustes de inventario{% endif %}</a></li>
+        <li><span aria-current="page">{% if conteo %}Agregar al conteo{% else %}Ajuste de inventario{% endif %}</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>{% if conteo %}Agregar al conteo{% else %}¿Qué insumo se ajusta?{% endif %}</h1>
+    <p class="tenue">{% if buscado %}Insumos de la obra que coinciden con «{{ buscado }}».{% else %}Insumos con existencia. Busca para ver los demás.{% endif %}</p>
+  </div>
+  <form method="get" class="buscador">
+    <input type="search" name="q" id="q" value="{{ buscado }}" placeholder="Descripción o clave" aria-label="Buscar en los insumos de la obra">
+    <button type="submit" class="boton boton--secundario">Buscar</button>
+  </form>
+
+  {% if insumos %}
+    {% if conteo %}
+      <div class="tabla tabla--insumos" data-insumos>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Insumo</th>
+              <th scope="col"><span class="solo-lector">Acción</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for insumo in insumos %}
+              <tr data-insumo="{{ insumo.pk }}">
+                <td class="celda--insumo">
+                  <strong>{{ insumo.descripcion }}</strong>
+                  <span class="tenue">{{ insumo.clave }} · {{ insumo.unidad }}</span>
+                </td>
+                <td class="celda--cifra celda--boton">
+                  <form method="post">
+                    {% csrf_token %}
+                    <input type="hidden" name="insumo" value="{{ insumo.pk }}">
+                    <button type="submit" class="boton boton--secundario">Agregar</button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="tabla tabla--ligada tabla--lista tabla--elegir" data-insumos>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Insumo</th>
+              <th scope="col">Clave</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for insumo in insumos %}
+              <tr data-insumo="{{ insumo.pk }}">
+                <td class="celda--titulo"><a class="folio" href="{% url 'almacen:solicitar_ajuste' insumo.pk %}">{{ insumo.descripcion }}</a></td>
+                <td class="celda--folio"><span class="tenue">{{ insumo.clave }} · {{ insumo.unidad }}</span></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+    {% if hay_mas %}<p class="tenue" data-hay-mas>Hay más: escribe más letras.</p>{% endif %}
+  {% elif buscado and not ya_en_el_conteo %}
+    <p class="vacio" data-vacio>Ningún insumo coincide.</p>
+  {% elif not buscado and not todo_en_el_conteo %}
+    <p class="vacio" data-vacio>El almacén está vacío: busca el insumo.</p>
+  {% endif %}
+  {% if ya_en_el_conteo %}
+    <p class="tenue" data-ya-en-el-conteo>{{ ya_en_el_conteo }} que coincide{{ ya_en_el_conteo|pluralize:"n" }} ya está{{ ya_en_el_conteo|pluralize:"n" }} en el conteo.</p>
+  {% elif todo_en_el_conteo %}
+    <p class="vacio" data-ya-en-el-conteo>Todo lo que tiene existencia ya está en el conteo. Busca para agregar otro insumo.</p>
+  {% endif %}
+{% endblock %}

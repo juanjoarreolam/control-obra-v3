@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+
+{% block titulo %}Saldo inicial de {% if lote %}{{ lote.nombre }}{% else %}{{ presupuesto.nombre }}{% endif %} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'avance:saldo' obra.pk %}">Saldo inicial de avance</a></li>
+        <li><span aria-current="page">{% if lote %}{{ lote.nombre }}{% else %}{{ presupuesto.nombre }}{% endif %}</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>{% if lote %}{{ lote.nombre }}{% else %}{{ presupuesto.nombre }}{% endif %}</h1>
+    <p class="titulo__meta">{% if lote %}<span>{{ presupuesto.nombre }}</span>{% endif %}<span>saldo inicial al {{ obra.fecha_de_corte|date:"d/m/Y" }}</span><span>{{ filas|length }} partida{{ filas|length|pluralize }} de control</span></p>
+  </div>
+
+  {% if not saldo.abierto %}
+    <p class="mensaje mensaje--info">El saldo inicial se cerró el {{ saldo.cerrado_en|date:"d/m/Y" }}: lo que falte se corrige con capturas.</p>
+  {% elif not filas %}
+    <p class="mensaje mensaje--warning">{% if lote %}{{ lote.nombre }}{% else %}{{ presupuesto.nombre }}{% endif %} aún no tiene partidas de control: habla con control de obra.</p>
+  {% endif %}
+
+  <form method="post" class="avance hoja-de-avance saldo-del-lote">
+    {% csrf_token %}
+    {% if error %}<div class="errores" role="alert"><p>{{ error }}</p></div>{% endif %}
+    {% if captura and filas %}<p class="tenue">En el orden del presupuesto. Cada partida arranca en 0; guarda las veces que haga falta y retoma después.</p>{% endif %}
+    <ul class="avance__lista">
+      {% for fila in filas %}
+        <li class="avance__renglon{% if fila.pendiente %} avance__renglon--solo{% endif %}" id="partida-{{ fila.partida.pk }}">
+          <div class="avance__partida">
+            <span class="avance__nombre">{{ fila.partida.nombre }}{% if fila.partida.etiqueta %} <span class="tenue">· {{ fila.partida.etiqueta }}</span>{% endif %}</span>
+            <span class="avance__actual">{% if fila.paso is not None %}{{ fila.paso }} %{% endif %}</span>
+          </div>
+          {% if fila.pendiente %}
+            <p>Pendiente para control de obra: no entra en el saldo inicial.</p>
+          {% elif captura %}
+            <div class="avance__pasos" role="radiogroup" aria-label="Paso de {{ fila.partida.nombre }}">
+              {% for paso in pasos %}
+                <label class="avance__paso"><input type="radio" name="paso-{{ fila.partida.pk }}" value="{{ paso }}"{% if paso == fila.paso %} checked{% endif %}><span>{{ paso }}</span></label>
+              {% endfor %}
+            </div>
+            <button type="submit" name="hasta" value="{{ fila.partida.pk }}" class="boton boton--secundario saldo__hasta">Todo al 100 hasta esta partida</button>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+
+    {% if captura and filas %}
+      <div class="saldo__acciones">
+        <div class="acciones">
+          <button type="submit" name="guardar" value="1" class="boton">Guardar</button>
+          {% if siguiente %}
+            <button type="submit" name="siguiente" value="1" class="boton boton--secundario">Guardar y seguir con {{ siguiente.nombre }}</button>
+          {% endif %}
+          {% if anterior %}
+            <button type="submit" name="copiar" value="1" class="boton boton--secundario">Copiar del lote anterior ({{ anterior.nombre }})</button>
+          {% endif %}
+        </div>
+        {% if anterior %}<p class="tenue">Copia lo guardado en {{ anterior.nombre }}, cada partida a la que ocupa su misma posición aquí, y lo guarda.</p>{% endif %}
+      </div>
+    {% endif %}
+  </form>
+{% endblock %}

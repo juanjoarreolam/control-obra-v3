@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+
+{% block titulo %}{{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><span aria-current="page">{{ obra.nombre }}</span></li>
+      </ol>
+    </nav>
+    <div class="cabecera__acciones">
+      <a class="boton boton--secundario" href="{% url 'obras:ficha' obra.pk %}">Ficha de la obra</a>
+    </div>
+  </header>
+
+  <div class="titulo">
+    <h1>{{ obra.nombre }}</h1>
+  </div>
+
+  <section class="seccion" aria-labelledby="pendientes">
+    <div class="seccion__cab">
+      <h2 id="pendientes">Pendientes en esta obra{% if nav_pendientes_obra %} <span class="seccion__cuenta">{{ nav_pendientes_obra|length }}</span>{% endif %}</h2>
+    </div>
+    {% if nav_pendientes_obra %}
+      <div class="tabla tabla--pendientes">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Pendiente</th>
+              <th scope="col">Asunto</th>
+              <th scope="col">Seguimiento</th>
+              <th scope="col" class="numero">Cuánto</th>
+              <th scope="col"><span class="solo-lector">Acción</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for pendiente in nav_pendientes_obra %}
+              {% include "_nota_pendiente.html" with p=pendiente %}
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="vacio">Nada espera tu acción en esta obra.</p>
+    {% endif %}
+  </section>
+
+  <div class="hoja">
+    <div class="hoja__principal">
+      {% if nav_modulos %}
+        <section class="seccion" aria-labelledby="modulos" data-modulos>
+          <div class="seccion__cab">
+            <h2 id="modulos">Módulos</h2>
+          </div>
+          <dl class="indice">
+            {% for grupo in nav_modulos %}
+              <div class="indice__grupo" data-modulo-del-indice>
+                <dt data-nombre-del-modulo>{{ grupo.titulo }}</dt>
+                <dd>
+                  <ul>
+                    {% for ir in grupo.destinos %}<li><a href="{{ ir.url }}">{{ ir.texto }}</a></li>{% endfor %}
+                  </ul>
+                </dd>
+              </div>
+            {% endfor %}
+          </dl>
+        </section>
+      {% endif %}
+
+      {# Le llega de config/navegacion.py, con las ligas ya resueltas: obras no conoce presupuesto. #}
+      {% if nav_presupuestos_obra %}
+        <section class="seccion" aria-labelledby="presupuestos" data-presupuestos-de-la-obra>
+          <div class="seccion__cab">
+            <h2 id="presupuestos">Presupuestos</h2>
+          </div>
+          {% if nav_comparten_obra %}<p class="tenue" data-comparten>{{ nav_comparten_obra }}</p>{% endif %}
+          <dl class="indice">
+            {% for grupo in nav_presupuestos_obra %}
+              <div class="indice__grupo" data-grupo-de-tipo>
+                <dt data-tipo>{{ grupo.titulo }}</dt>
+                <dd>
+                  <ul>
+                    {% for ir in grupo.ligas %}<li data-presupuesto>{% if ir.url %}<a href="{{ ir.url }}">{{ ir.texto }}</a>{% else %}<span class="indice__nombre">{{ ir.texto }}</span>{% endif %}</li>{% endfor %}
+                  </ul>
+                </dd>
+              </div>
+            {% endfor %}
+          </dl>
+        </section>
+      {% endif %}
+    </div>
+
+    <aside class="hoja__lado" aria-label="Datos de la obra">
+      <dl class="propiedades propiedades--texto">
+        <dt>Fecha de corte</dt>
+        <dd>{{ obra.fecha_de_corte|date:"j M Y" }}</dd>
+        {% if umbral is not None %}
+          <dt>Umbral de autorización de pedidos</dt>
+          <dd class="numero">${{ umbral|floatformat:"2g" }}</dd>
+        {% endif %}
+        <dt>Domicilio</dt>
+        <dd>{% if obra.domicilio %}{{ obra.domicilio|linebreaksbr }}{% else %}<span class="tenue">Sin domicilio</span>{% endif %}</dd>
+      </dl>
+    </aside>
+  </div>
+{% endblock %}

@@ -1,0 +1,6 @@
+{% load rotulos %}{% comment %}Un renglón de la partida en todos los lotes (`fila`: `avance.views._EnUnLote`; `con_lotes`: si el presupuesto tiene nivel de lotificación): el lote con su manzana y su etapa y el paso de hoy. La que una versión dejó fuera de los lotes se rotula, sin cifra ni barra (su avance se quedó en el lote de antes), y no liga a su pantalla: sin lote no hay dónde capturarla, y ahí solo se vería pendiente para control de obra.{% endcomment %}
+<tr{% if fila.lote %} data-lote="{{ fila.lote.pk }}"{% elif con_lotes %} data-sin-lote{% endif %}>
+  <td class="celda--titulo">{% if con_lotes and not fila.lote %}{{ fila.partida.nombre }}{% else %}<a class="folio" href="{% url 'avance:partida' fila.partida.pk %}">{% if fila.lote %}{{ fila.lote.nombre }}{% else %}{{ fila.partida.nombre }}{% endif %}</a>{% endif %}</td>
+  {% if con_lotes %}<td class="celda--estado" data-clasificacion>{% if fila.lote %}{% include "_manzana_y_etapa.html" with lote=fila.lote %}{% else %}<span class="tenue">{% rotulo "fuera_de_los_lotes" %}</span>{% endif %}</td>{% endif %}
+  <td class="numero celda--monto">{% if not fila.avance.solo_fuera %}<meter class="avance__barra" min="0" max="100" value="{{ fila.paso }}" aria-hidden="true"></meter> <span class="avance__actual">{{ fila.paso }} %</span>{% endif %}</td>
+</tr>

@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+
+{% block titulo %}{{ renglon }} · {{ presupuesto.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta en el presupuesto">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' presupuesto.obra_id %}">{{ presupuesto.obra.nombre }}</a></li>
+        <li><a href="{% url 'presupuesto:presupuesto' presupuesto.pk %}{% include "presupuesto/_version.html" %}">{{ presupuesto.nombre }}</a></li>
+        {% for ancestro in ancestros %}{% if ancestro.nivel >= 0 %}<li><a href="{% url 'presupuesto:renglon' presupuesto.pk ancestro.renglon_id %}{% include "presupuesto/_version.html" %}">{{ ancestro.descripcion }}</a></li>{% endif %}{% endfor %}
+        <li><span aria-current="page">{% if nodo %}{{ nodo.descripcion }}{% else %}{{ renglon }}{% endif %}</span></li>
+      </ol>
+    </nav>
+    {% if nodo %}
+      <div class="cabecera__acciones">
+        <a class="boton boton--secundario" href="{% url 'presupuesto:explosion' presupuesto.pk renglon.pk %}{% include "presupuesto/_version.html" %}">Explosión de insumos</a>
+      </div>
+    {% endif %}
+  </header>
+
+  {% if nodo %}
+    <div class="titulo">
+      <div class="titulo__fila">
+        <h1>{% if nodo.clave %}<span class="opus__clave-del-titulo">{{ nodo.clave }}</span> {% endif %}{{ nodo.descripcion }}</h1>
+        {% if nodo.nuevo %}<span class="etiqueta etiqueta--nuevo">nuevo en esta versión</span>{% endif %}
+      </div>
+      <p class="titulo__meta">
+        <span>{% if es_vigente %}Versión vigente ({{ version.numero }}){% else %}Versión {{ version.numero }}, no vigente{% endif %}</span>
+        {% if nodo.marca.partida %}<span data-partida-del-titulo>{% if nodo.marca.propia %}Es la partida de control{% else %}En la partida de control{% endif %} {{ nodo.marca.partida.nombre }} · {% include "presupuesto/_ubicacion_de_la_partida.html" with partida=nodo.marca.partida %}</span>{% endif %}
+        <span>nivel {{ nodo.nivel }}</span>
+        {% if costos %}<span class="titulo__total">${{ nodo.total|floatformat:"2g" }} importe</span>{% endif %}
+      </p>
+    </div>
+
+    <div class="hoja">
+      <div class="hoja__principal">
+        {% if hijos %}
+          <section class="seccion" aria-labelledby="renglones">
+            <div class="seccion__cab">
+              <h2 id="renglones">Renglones <span class="seccion__cuenta">{{ hijos|length }}</span></h2>
+            </div>
+            {% include "presupuesto/_filas.html" with filas=hijos %}
+          </section>
+        {% endif %}
+      </div>
+      {% if costos %}
+        <aside class="hoja__lado" aria-label="Importe del renglón">
+          <dl class="propiedades">
+            <dt>Importe</dt><dd><strong>${{ nodo.total|floatformat:"2g" }}</strong></dd>
+          </dl>
+        </aside>
+      {% endif %}
+    </div>
+  {% else %}
+    <div class="titulo">
+      <h1>{{ renglon }}</h1>
+    </div>
+    <p class="vacio">Este renglón no está en la versión {{ version.numero }}{% if es_vigente %}: está retirado{% endif %}.</p>
+  {% endif %}
+{% endblock %}

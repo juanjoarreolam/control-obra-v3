@@ -1,0 +1,6 @@
+{% comment %}En el paso que ofrece los lotes de una `posicion` (la requisición, la salida del almacén): cuántas de sus partidas quedaron fuera de los lotes y por eso no salen en la lista. Nada si ninguna. `angosto`: si la lista va en una columna angosta (`formulario--angosto`), para que la banda no la rebase.{% endcomment %}
+{% with cuantas=posicion.fuera_de_los_lotes|length %}
+  {% if cuantas %}
+    <p class="mensaje mensaje--warning{% if angosto %} formulario--angosto{% endif %}" data-fuera-de-los-lotes>{{ cuantas }} partida{{ cuantas|pluralize }} de «{{ posicion.nombre }}» {{ cuantas|pluralize:"quedó,quedaron" }} fuera de los lotes tras una versión nueva del presupuesto y {{ cuantas|pluralize:"está,están" }} pendiente{{ cuantas|pluralize }} para control de obra: no {{ cuantas|pluralize:"sale,salen" }} en esta lista.</p>
+  {% endif %}
+{% endwith %}

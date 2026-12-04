@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block titulo %}{{ contrato }} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'cobro:contratos' obra.pk %}">Contratos</a></li>
+        <li><a href="{% url 'cobro:contrato' contrato.pk %}">{{ contrato.numero }}</a></li>
+        <li><span aria-current="page">Datos del contrato</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Datos del contrato</h1>
+    <p class="titulo__meta"><span>{{ contrato }}</span></p>
+    <p class="tenue">Los cambios de monto, plazo o catálogo que firma el cliente van como convenio modificatorio, no aquí.</p>
+  </div>
+
+  <section class="seccion cobro-columnas" aria-label="Datos del contrato">
+    {% include "_formulario.html" with boton="Guardar" %}
+  </section>
+{% endblock %}

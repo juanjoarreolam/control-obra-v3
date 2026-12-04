@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% load del_almacen static %}
+
+{% block titulo %}Nueva salida · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  {% include "almacen/_pasos_de_salida.html" with paso="3 de 3" %}
+  <div class="titulo">
+    <h1>{{ insumo.descripcion }}</h1>
+    <p class="titulo__meta"><span>{{ partida }}</span><a href="{{ otra_partida }}">Otra partida</a></p>
+  </div>
+
+  {% comment %}Mejora progresiva (static/js/capturas.js): con JavaScript, la existencia y el máx siguen a la unidad elegida y lo escrito se convierte al cambiarla, sin pasar de la existencia; «Otra unidad…» da de alta una en la ventana sin perder lo escrito (static/js/otra-unidad.js, con el molde de la existencia en ella). Sin JavaScript, lleva a la página de unidades, que regresa aquí.{% endcomment %}
+  <div class="captura" data-captura>
+    <div class="hoja">
+      <aside class="hoja__lado" aria-label="Existencia">
+        <dl class="propiedades salida__existencia">
+          <dt>Existencia</dt>
+          <dd>
+            <strong><span data-muestra="cifra">{{ existencia|cifra }}</span> <span data-muestra="nombre">{{ insumo.unidad }}</span></strong>
+            <span class="salida__opus" data-muestra="opus" hidden></span>
+            <ul class="equivalencias salida__equivalencias" data-equivalencias>
+              {% for u in en_unidades %}
+                <li {% include "almacen/_en_unidad.html" with rebasa="Rebasa la existencia:" %}{% if u.es_de_opus %} hidden{% endif %}>= {{ u.cifra|cifra }} {{ u.nombre }}</li>
+              {% endfor %}
+              {% include "almacen/_molde_de_unidad.html" with rebasa="Rebasa la existencia:" %}
+            </ul>
+            <span class="salida__almacen">Almacén de {{ obra.nombre }}</span>
+          </dd>
+          <dt>Ya cargado</dt><dd>{{ cargado|cifra }} {{ insumo.unidad }}</dd>
+          {% if explosion is not None %}<dt>Explosión de la partida</dt><dd>{{ explosion|cifra }} {{ insumo.unidad }}</dd>{% endif %}
+        </dl>
+        {% if explosion is None %}
+          <p class="agotado salida__explosion">No está en su explosión</p>
+        {% else %}
+          <meter class="salida__explosion" min="0" max="{{ explosion|stringformat:'s' }}" value="{{ cargado|stringformat:'s' }}" aria-label="Cargado a la partida contra su explosión"></meter>
+        {% endif %}
+      </aside>
+
+      <div class="hoja__principal">
+        <form method="post" class="formulario formulario--angosto">
+          {% csrf_token %}
+          {{ form.non_field_errors }}
+          <div>
+            {% include "almacen/_cantidad_con_maximo.html" with campo=form.cantidad %}
+          </div>
+          {% include "almacen/_selector_de_unidad.html" with campo=form.unidad otra_unidad=otra_unidad decimales=form.cantidad.field.decimal_places %}
+          {{ form.recibe.as_field_group }}
+          {{ form.otro.as_field_group }}
+          {{ form.nota.as_field_group }}
+          <p class="tenue">Si lo cargado a la partida rebasa su explosión, la salida se registra igual y queda marcada «fuera de explosión».</p>
+          <button type="submit" class="boton boton--fijo">Registrar salida</button>
+        </form>
+      </div>
+    </div>
+  </div>
+  {% if otra_unidad %}{% include "almacen/_ventana_de_unidad.html" %}{% endif %}
+  <script src="{% static 'js/capturas.js' %}" defer></script>
+{% endblock %}

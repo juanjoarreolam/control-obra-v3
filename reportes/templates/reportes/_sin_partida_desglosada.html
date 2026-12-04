@@ -1,0 +1,37 @@
+{% load reporte %}{% comment %}El desglose del renglón «Sin partida de control» de la vista de la obra (`reporte.sin_partida_desglosada`): por presupuesto, cada lote plegado con su cuenta y su importe y, dentro, una banda por agrupador con sus conceptos y su subtotal. Los importes van sin `(%)mo`, como el renglón. A quien abre las partidas de control (`liga_a_los_pendientes`), cada presupuesto liga a sus pendientes y cada agrupador a su fila en la rama.{% endcomment %}
+<section class="seccion" aria-labelledby="sin-partida" data-desglose-sin-partida>
+  <div class="seccion__cab"><h2 id="sin-partida">{{ reporte.sin_partida.nombre }}: lo que no cubre ninguna partida</h2></div>
+  {% for del_presupuesto in reporte.sin_partida_desglosada %}
+    {% with presupuesto=del_presupuesto.presupuesto %}
+      <div data-presupuesto-sin-partida="{{ presupuesto.pk }}">
+        <p>
+          <strong>{{ presupuesto.nombre_con_tipo }}</strong> · {{ del_presupuesto.cuenta }} concepto{{ del_presupuesto.cuenta|pluralize }} sin partida · <span data-importe-sin-partida>{{ del_presupuesto.importe|pesos }}</span>
+          {% if liga_a_los_pendientes %} · <a href="{% url 'presupuesto:partidas' presupuesto.pk %}#pendientes" data-a-los-pendientes>Ver lo que hay por revisar en las partidas de control</a>{% endif %}
+        </p>
+        {% for del_lote in del_presupuesto.lotes %}
+          <details class="desplegable" data-lote-sin-partida="{% if del_lote.lote %}{{ del_lote.lote.pk }}{% endif %}">
+            <summary data-resumen-del-lote>{{ del_lote.etiqueta }} <span class="tenue">{{ del_lote.cuenta }} concepto{{ del_lote.cuenta|pluralize }}</span> · <span data-importe-del-lote>{{ del_lote.importe|pesos }}</span></summary>
+            <div class="tabla tabla--opus tabla--opus-con-montos">
+              <table>
+                <thead><tr><th scope="col">Clave</th><th scope="col">Concepto</th><th scope="col">Unidad</th><th scope="col" class="numero">Importe</th></tr></thead>
+                {% for agrupador in del_lote.agrupadores %}
+                  <tbody data-grupo="{{ agrupador.etiqueta }}" data-agrupador-sin-partida="{{ agrupador.agrupador.renglon_id }}">
+                    {% if liga_a_los_pendientes %}
+                      {% include "_banda_de_grupo.html" with grupo=agrupador columnas=4 enlace=agrupador.enlace %}
+                    {% else %}
+                      {% include "_banda_de_grupo.html" with grupo=agrupador columnas=4 %}
+                    {% endif %}
+                    {% for concepto in agrupador.conceptos %}
+                      <tr data-concepto-sin-partida="{{ concepto.nodo.renglon_id }}"><td class="opus__clave" data-etiqueta="Clave">{{ concepto.nodo.clave }}</td><td class="opus__descripcion" data-etiqueta="Concepto">{{ concepto.nodo.descripcion }}</td><td class="opus__unidad" data-etiqueta="Unidad">{{ concepto.nodo.unidad }}</td><td class="numero opus__importe" data-etiqueta="Importe">{{ concepto.nodo.total|pesos }}</td></tr>
+                    {% endfor %}
+                    {% include "_banda_de_grupo.html" with grupo=agrupador columnas=4 pie=True subtotal=agrupador.importe %}
+                  </tbody>
+                {% endfor %}
+              </table>
+            </div>
+          </details>
+        {% endfor %}
+      </div>
+    {% endwith %}
+  {% endfor %}
+</section>

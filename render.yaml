@@ -1,0 +1,137 @@
+# Infraestructura de obra.example.com en Render (ADR 0004). Blueprint: Render lo lee de `main`.
+# Esquema: https://render.com/schema/render.yaml.json · Pasos manuales: scripts/asistente-despliegue.sh
+#
+# Costo al mes, sin IVA (precios de render.com/pricing del 2026-10-15):
+#   web 0.5c-512mb 7 USD + Postgres 0.5c-1g 19 USD + 5 GB de disco ~1.5 USD + dos cron ~2 USD
+#   ≈ 29.5 USD, ≈ 34 USD con IVA. Tope: 50 USD con IVA. R2 cabe en su capa gratuita (10 GB).
+
+services:
+  - type: web
+    name: control-obra
+    runtime: python  # versión de .python-version; uv porque hay uv.lock
+    plan: 0.5c-512mb
+    region: ohio
+    branch: main
+    # Despliega cada commit de main, pero solo cuando el CI de GitHub pasa.
+    autoDeployTrigger: checksPass
+    buildCommand: >-
+      uv sync --locked --no-dev --no-group importador --no-group sat &&
+      uv run --no-sync python manage.py collectstatic --noinput
+    preDeployCommand: uv run --no-sync python manage.py migrate --noinput
+    startCommand: uv run --no-sync gunicorn config.wsgi  # opciones en gunicorn.conf.py
+    healthCheckPath: /salud/
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      # El dominio propio va en el panel del servicio (Custom Domains), y ALLOWED_HOSTS con él.
+      - key: ALLOWED_HOSTS
+        sync: false
+      # Proxies delante de la app que agregan su IP a X-Forwarded-For. Al crear el Blueprint se
+      # pone 2: aunque el CNAME esté en «DNS only», Render tiene su propio Cloudflare delante
+      # (medido el 2026-10-16). El asistente lo mide tras el primer despliegue y, si cambia, se
+      # corrige en el panel. Con sync: false, sincronizar el Blueprint no lo regresa a 2.
+      - key: PROXIES_DE_CONFIANZA
+        sync: false
+      - key: POSTGRES_HOST
+        fromDatabase: { name: control-obra-db, property: host }
+      - key: POSTGRES_PORT
+        fromDatabase: { name: control-obra-db, property: port }
+      - key: POSTGRES_DB
+        fromDatabase: { name: control-obra-db, property: database }
+      - key: POSTGRES_USER
+        fromDatabase: { name: control-obra-db, property: user }
+      - key: POSTGRES_PASSWORD
+        fromDatabase: { name: control-obra-db, property: password }
+      # Fotos (remisiones de las recepciones…) en el bucket de siempre, con prefijo fotos/: no se
+      # renombra, para no perder las ya guardadas. El navegador sube directo con URL firmada: el
+      # bucket necesita CORS para https://obra.example.com (asistente). La llave es la del web
+      # («control-obra-web» en R2): lee y escribe solo este bucket y no alcanza el de respaldos.
+      # Si el Blueprint ya existe, sync: false no las pregunta: se agregan a mano en el panel del
+      # servicio.
+      - key: R2_BUCKET
+        value: control-obra
+      - key: R2_ENDPOINT_URL
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+
+  # Respaldo nocturno con pg_dump a R2 (respaldos/r2.py): diarios 30 días y uno mensual 12
+  # meses (reglas del bucket en R2), además de los 3 días de PITR de Render. Restauración:
+  # docs/respaldos.md.
+  - type: cron
+    name: control-obra-respaldo
+    runtime: docker
+    plan: 0.5c-512mb
+    region: ohio
+    branch: main
+    autoDeployTrigger: checksPass
+    dockerfilePath: ./respaldos/Dockerfile
+    dockerContext: ./respaldos
+    schedule: "0 9 * * *"  # en UTC: 03:00 en Ciudad de México (UTC-6 todo el año)
+    envVars:
+      - key: PGHOST
+        fromDatabase: { name: control-obra-db, property: host }
+      - key: PGPORT
+        fromDatabase: { name: control-obra-db, property: port }
+      - key: PGDATABASE
+        fromDatabase: { name: control-obra-db, property: database }
+      - key: PGUSER
+        fromDatabase: { name: control-obra-db, property: user }
+      - key: PGPASSWORD
+        fromDatabase: { name: control-obra-db, property: password }
+      # Su propio bucket y su propia llave («control-obra-respaldos» en R2), distintas de las del
+      # web: escribe en el bucket de respaldos y no alcanza el de las fotos. El bucket tiene un
+      # candado de retención, así que ni esta llave puede borrar un respaldo antes de que venza
+      # (docs/respaldos.md). Las pide Render al crear el Blueprint; nunca van en el repo ni en un
+      # equipo local.
+      - key: R2_RESPALDOS_BUCKET
+        value: control-obra-respaldos
+      - key: R2_ENDPOINT_URL
+        sync: false
+      - key: R2_RESPALDOS_ACCESS_KEY_ID
+        sync: false
+      - key: R2_RESPALDOS_SECRET_ACCESS_KEY
+        sync: false
+
+  # Aviso diario de obra sin programa (programa/avisos.py): corre Django, como el web, sin
+  # collectstatic ni R2. Un aviso nuevo reemplaza al anterior que nadie haya leído.
+  - type: cron
+    name: control-obra-aviso-sin-programa
+    runtime: python  # versión de .python-version; uv porque hay uv.lock
+    plan: 0.5c-512mb
+    region: ohio
+    branch: main
+    autoDeployTrigger: checksPass
+    buildCommand: uv sync --locked --no-dev --no-group importador --no-group sat
+    startCommand: uv run --no-sync python manage.py avisar_sin_programa
+    schedule: "0 12 * * *"  # en UTC: 06:00 en Ciudad de México (UTC-6 todo el año)
+    envVars:
+      # Obligatoria con RENDER definido (config/settings.py); la misma del web.
+      - key: SECRET_KEY
+        fromService: { type: web, name: control-obra, envVarKey: SECRET_KEY }
+      - key: POSTGRES_HOST
+        fromDatabase: { name: control-obra-db, property: host }
+      - key: POSTGRES_PORT
+        fromDatabase: { name: control-obra-db, property: port }
+      - key: POSTGRES_DB
+        fromDatabase: { name: control-obra-db, property: database }
+      - key: POSTGRES_USER
+        fromDatabase: { name: control-obra-db, property: user }
+      - key: POSTGRES_PASSWORD
+        fromDatabase: { name: control-obra-db, property: password }
+
+databases:
+  - name: control-obra-db
+    databaseName: control_obra
+    user: control_obra
+    plan: 0.5c-1g
+    region: ohio
+    # La misma versión mayor que el Postgres de desarrollo y CI, y que el pg_dump de
+    # respaldos/Dockerfile. No se puede cambiar después de crear la base.
+    postgresMajorVersion: "16"
+    diskSizeGB: 5
+    storageAutoscalingEnabled: true
+    # Lista vacía: nadie entra desde fuera de Render, solo la app y el cron por la red privada.
+    ipAllowList: []

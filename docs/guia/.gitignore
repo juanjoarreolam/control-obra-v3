@@ -1,0 +1,8 @@
+# Se regenera con scripts/guia/ (ver su README).
+capturas/
+imagenes/
+*.html
+*.pdf
+*.docx
+guia.json
+*.zip

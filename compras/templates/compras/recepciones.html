@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% load rotulos %}
+
+{% block titulo %}Recepciones · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li>Almacén</li>
+        <li><span aria-current="page">Recepciones</span></li>
+      </ol>
+    </nav>
+    <div class="cabecera__acciones">
+      <a class="boton boton--secundario" href="{% url 'almacen:existencias' obra.pk %}">Existencias</a>
+      <a class="boton boton--secundario" href="{% url 'almacen:salidas' obra.pk %}">Salidas</a>
+      <a class="boton boton--secundario" href="{% url 'compras:entregas_directas' obra.pk %}">Entregas directas</a>
+    </div>
+  </header>
+
+  <div class="titulo">
+    <h1>Recepciones</h1>
+    {% de_toda_la_obra obra %}
+  </div>
+
+  <section class="seccion" aria-labelledby="por-recibir" data-por-recibir>
+    <div class="seccion__cab">
+      <h2 id="por-recibir">Por recibir{% if por_recibir %} <span class="seccion__cuenta">{{ por_recibir|length }}</span>{% endif %}</h2>
+    </div>
+    {% if por_recibir %}
+      {% comment %}Quien recibe abre la captura tocando el renglón; quien solo ve, lo lee.{% endcomment %}
+      <div class="tabla{% if edita %} tabla--ligada{% endif %} tabla--lista recepciones__por-recibir">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Folio</th>
+              <th scope="col">Proveedor</th>
+              <th scope="col">Estado</th>
+              <th scope="col">Emitió</th>
+              <th scope="col">Recibe</th>
+              <th scope="col">Fecha</th>
+              {% if edita %}<th scope="col"><span class="solo-lector">Acción</span></th>{% endif %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for pedido in por_recibir %}
+              <tr>
+                <td class="celda--folio">{% if edita %}<a class="folio" href="{% url 'compras:recibir' pedido.pk %}">{{ pedido.folio }}</a>{% else %}<span class="folio">{{ pedido.folio }}</span>{% endif %}</td>
+                <td class="celda--titulo">{{ pedido.proveedor }}</td>
+                <td class="celda--estado"><span class="etiqueta etiqueta--pendiente">Pedido por recibir</span></td>
+                <td class="celda--oculta">{{ pedido.empresa.nombre }}</td>
+                <td class="celda--oculta">Almacén</td>
+                <td class="celda--fecha"><time datetime="{{ pedido.emitido_en|date:'Y-m-d' }}">{{ pedido.emitido_en|date:"j M Y" }}</time></td>
+                {% if edita %}<td class="numero celda--accion"><a class="boton boton--secundario" href="{% url 'compras:recibir' pedido.pk %}">{% include "_icono.html" with nombre="recibir" %}Recibir</a></td>{% endif %}
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="vacio">No hay pedidos emitidos por recibir.</p>
+    {% endif %}
+  </section>
+
+  <section class="seccion" aria-labelledby="ultimas">
+    <div class="seccion__cab">
+      <h2 id="ultimas">Últimas recepciones</h2>
+    </div>
+    {% if recepciones %}
+      <div class="tabla tabla--ligada tabla--lista">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Pedido</th>
+              <th scope="col">Proveedor</th>
+              <th scope="col">Remisión</th>
+              <th scope="col">Recibió</th>
+              <th scope="col">Fecha</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for recepcion in recepciones %}
+              <tr>
+                <td class="celda--folio"><a class="folio" href="{% url 'compras:recepcion' recepcion.pk %}">{{ recepcion.pedido.folio }}</a></td>
+                <td class="celda--titulo">{{ recepcion.pedido.proveedor }}</td>
+                <td class="celda--estado">{% if recepcion.remision %}<span class="tenue">Remisión {{ recepcion.remision }}</span>{% endif %}</td>
+                <td class="celda--oculta">{{ recepcion.recibida_por }}</td>
+                <td class="celda--fecha"><time datetime="{{ recepcion.recibida_en|date:'c' }}">{{ recepcion.recibida_en|date:"j M Y, H:i" }}</time></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="vacio">Aún no hay recepciones.</p>
+    {% endif %}
+  </section>
+{% endblock %}

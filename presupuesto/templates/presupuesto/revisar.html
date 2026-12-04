@@ -1,0 +1,338 @@
+{% extends "base.html" %}
+{% load rotulos sin_salario varios_salarios static %}
+
+{% block titulo %}Revisar publicación · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><span aria-current="page">Publicar versión</span></li>
+      </ol>
+    </nav>
+    <div class="cabecera__acciones">
+      <span class="pasos__paso" role="img" aria-label="Publicar versión: paso 2 de 2">
+        <meter min="0" max="2" value="2"></meter>
+        <span aria-hidden="true">2/2</span>
+      </span>
+      <a class="boton boton--secundario" href="{% url 'presupuesto:subir' obra.pk %}">Subir otro archivo</a>
+    </div>
+  </header>
+
+  <div class="titulo">
+    <h1>Publicar presupuesto en {{ obra.nombre }}</h1>
+    <p class="titulo__meta"><span>Revisa a qué presupuesto va y qué cambia antes de publicar.</span></p>
+  </div>
+
+  <div class="hoja hoja--suelta">
+    <aside class="hoja__lado" aria-label="El archivo">
+      <dl class="propiedades propiedades--texto propiedades--ajusta">
+        <dt>Archivo</dt><dd>{{ archivo.nombre }}</dd>
+        <dt>Respaldo de Opus</dt><dd data-respaldo>{{ origen.respaldo }}{% if fecha_del_respaldo %} (<time datetime="{{ fecha_del_respaldo|date:'Y-m-d' }}" data-fecha-del-respaldo>{{ fecha_del_respaldo|date:"j M Y, H:i" }}</time>){% elif origen.fecha_respaldo %} (<span data-fecha-del-respaldo>{{ origen.fecha_respaldo }}</span>){% endif %}</dd>
+        <dt>Proyecto de Opus</dt><dd>{{ origen.proyecto }}</dd>
+        <dt>Renglones</dt><dd>{{ revision.opus.renglones|length }}</dd>
+      </dl>
+      {% if destinos is not None %}
+        {# Elegir el destino rehace la revisión sola (spec #654, static/js/recargar-al-elegir.js); lo elegido abajo, en publicar, vuelve tras la recarga, también tras un rechazo al publicar (ticket #701). Sin JS, «Revisar». #}
+        <form method="get" class="formulario" data-recargar-al-elegir>
+          <div>
+            <label for="destino">Publicar como</label>
+            <select name="destino" id="destino">
+              <option value="">Presupuesto nuevo de la obra</option>
+              {% for grupo in destinos %}
+                <optgroup label="{{ grupo.etiqueta }}" data-grupo="{{ grupo.clave }}">
+                  {% for destino in grupo.filas %}
+                    <option value="{{ destino.pk }}"{% if destino == elegido %} selected{% endif %}>Versión nueva de «{{ destino.nombre }}»</option>
+                  {% endfor %}
+                </optgroup>
+              {% endfor %}
+            </select>
+          </div>
+          <button type="submit" class="boton boton--secundario">Revisar</button>
+        </form>
+      {% endif %}
+    </aside>
+
+    <div class="hoja__principal">
+      <section class="seccion" aria-labelledby="la-version" data-la-version>
+        {% if revision.es_base %}
+          {# Con JavaScript, el nombre sigue al campo del nombre; vacío, el del proyecto en Opus (static/js/version-base.js, ticket #741). Todo el texto va en un solo span: el h2 es flex y separaría sus partes. #}
+          <div class="seccion__cab"><h2 id="la-version"><span>Versión base de «<span data-nombre-de-la-version="{{ origen.proyecto }}">{{ revision.nombre }}</span>»</span></h2></div>
+          <script src="{% static 'js/version-base.js' %}" defer></script>
+          <p>Es la primera versión de un presupuesto nuevo de la obra.</p>
+        {% else %}
+          <div class="seccion__cab"><h2 id="la-version">Versión {{ revision.numero }} de {{ revision.presupuesto.nombre_con_tipo }}</h2></div>
+          <p data-cambios>{{ revision.nuevos }} rengl{{ revision.nuevos|pluralize:"ón,ones" }} nuevo{{ revision.nuevos|pluralize }} (los que no caen dentro de una partida de control quedarán pendientes para control de obra) y {{ revision.retirados }} retirado{{ revision.retirados|pluralize }} respecto de la versión vigente. La versión nueva queda vigente al publicarla.</p>
+          {% if revision.cambio_de_archivo %}
+            <p class="mensaje mensaje--warning">El archivo viene de otro archivo de Opus (posible copia o restauración). Se hereda por ID y, desde esta versión, ese archivo es el origen del presupuesto.</p>
+          {% endif %}
+        {% endif %}
+      </section>
+
+      {% if revision.sin_salario_base %}
+        {% with cuantas=revision.sin_salario_base|length %}
+          <section class="seccion" aria-labelledby="sin-salario" data-mano-de-obra-sin-salario>
+            <div class="seccion__cab"><h2 id="sin-salario">Mano de obra sin salario base en Opus</h2></div>
+            <p class="mensaje mensaje--warning">Este archivo trae {{ cuantas }} categoría{{ cuantas|pluralize }} de mano de obra sin salario base en Opus: {{ revision.sin_salario_base|categorias_sin_salario }}.</p>
+            <p class="tenue">No impide publicar. Con esta versión vigente, su importe a salario base saldrá «no disponible» en la explosión de insumos y toda la obra se comparará a salario real en Pagado contra ganado. Para evitarlo, captura su{{ cuantas|pluralize }} salario{{ cuantas|pluralize }} en Opus y genera el archivo otra vez.</p>
+          </section>
+        {% endwith %}
+      {% endif %}
+
+      {% if revision.varios_salarios_base %}
+        <section class="seccion" aria-labelledby="varios-salarios" data-varios-salarios-base>
+          <div class="seccion__cab"><h2 id="varios-salarios">{% varios_salarios_encabezado %}</h2></div>
+          <p class="mensaje mensaje--warning">{% varios_salarios_aviso revision.varios_salarios_base|length %}</p>
+          <div class="tabla">
+            <table>
+              <thead><tr><th scope="col">Categoría</th><th scope="col">Salarios base en Opus</th><th scope="col">Se publica con</th></tr></thead>
+              <tbody>
+                {% for categoria in revision.varios_salarios_base %}<tr data-categoria="{{ categoria.clave }}"><td data-nombre>{{ categoria|nombre_de_categoria }}</td><td data-salarios-base>{{ categoria|salarios_base }}</td><td data-se-publica-con>{{ categoria.se_publica_con|pesos_de_opus }}</td></tr>{% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <p class="tenue">{% varios_salarios_no_impide %}</p>
+        </section>
+      {% endif %}
+
+      {% if revision.sucesion %}
+        <section class="seccion" aria-labelledby="sucesion" data-sucesion>
+          <div class="seccion__cab"><h2 id="sucesion">La rama modelo sale de esta versión</h2></div>
+          <p class="mensaje mensaje--warning">{{ revision.sucesion }}</p>
+          <p class="tenue">No impide publicar. Lo ligado a sus posiciones (conceptos del contrato, alcance de los contratistas) no cambia.</p>
+        </section>
+      {% endif %}
+
+      {% if revision.cuantas_salen_de_la_rama_modelo %}
+        {% with cuantas=revision.cuantas_salen_de_la_rama_modelo %}
+          <section class="seccion" aria-labelledby="fuera-de-la-rama" data-fuera-de-la-rama-modelo>
+            <div class="seccion__cab"><h2 id="fuera-de-la-rama">{{ cuantas }} partida{{ cuantas|pluralize }} de control sale{{ cuantas|pluralize:"n" }} de la rama modelo</h2></div>
+            {% comment %}Cada parte es otra `.seccion` para que su párrafo y su tabla guarden el ritmo de la sección.{% endcomment %}
+            {% with quedaran=revision.quedaran_pendientes|length %}
+              {% if quedaran %}
+                <div class="seccion" data-quedaran-pendientes>
+                  <p class="tenue">Su{{ quedaran|pluralize }} agrupador{{ quedaran|pluralize:"es" }} pasa{{ quedaran|pluralize:"n" }} a otro lote. No impide publicar: quedará{{ quedaran|pluralize:"n" }} pendiente{{ quedaran|pluralize }} para control de obra y ya no se replicará{{ quedaran|pluralize:"n" }} en los lotes nuevos. Lo que ya se le{{ quedaran|pluralize }} cargó conserva su lote.</p>
+                  {% include "presupuesto/_partidas_de_la_revision.html" with partidas=revision.quedaran_pendientes %}
+                </div>
+              {% endif %}
+            {% endwith %}
+            {% with vuelven=revision.vuelven_fuera_de_la_rama %}
+              {% if vuelven %}
+                {% with de=vuelven|length %}
+                  <div class="seccion" data-vuelven-fuera-de-la-rama>
+                    <p class="tenue">Una versión anterior la{{ de|pluralize }} retiró y el archivo la{{ de|pluralize }} trae de vuelta fuera del lote de la rama modelo, {{ revision.lote_de_la_rama.nombre }}. No impide publicar: quedará{{ de|pluralize:"n" }} pendiente{{ de|pluralize }} para control de obra y ya no se replicará{{ de|pluralize:"n" }} en los lotes nuevos, hasta que otra versión de Opus regrese su{{ de|pluralize }} agrupador{{ de|pluralize:"es" }} a la rama modelo; {{ de|pluralize:"quitarla,quitar una" }}, en las partidas de su lote, quita también su posición de todos los lotes si es la que manda en ella. Mientras tanto su avance no se captura ni se programa. Lo que ya se le{{ de|pluralize }} cargó conserva su lote.</p>
+                    {% include "presupuesto/_pendientes_de_la_revision.html" with pendientes=vuelven %}
+                  </div>
+                {% endwith %}
+              {% endif %}
+            {% endwith %}
+            {% with sin_pendiente=revision.sin_pendiente %}
+              {% if sin_pendiente %}
+                {% with no_quedaran=sin_pendiente|length %}
+                  <div class="seccion" data-sin-pendiente>
+                    <p class="tenue">No tiene{{ no_quedaran|pluralize:"n" }} réplicas en los demás lotes: al publicar queda{{ no_quedaran|pluralize:"n" }} como {{ no_quedaran|pluralize:"una partida elegida,partidas elegidas" }} en su lote nuevo y ya no se replicará{{ no_quedaran|pluralize:"n" }} en los lotes nuevos, sin quedar pendiente{{ no_quedaran|pluralize }} para control de obra. Lo que ya se le{{ no_quedaran|pluralize }} cargó conserva su lote.</p>
+                    {% include "presupuesto/_partidas_de_la_revision.html" with partidas=sin_pendiente %}
+                  </div>
+                {% endwith %}
+              {% endif %}
+            {% endwith %}
+            {% with sin_partida=revision.sin_partida_en_la_rama %}
+              {% if sin_partida %}
+                {% with cuantas_sin=sin_partida|length %}
+                  <div class="seccion" data-sin-partida-en-la-rama>
+                    <p class="tenue">{{ cuantas_sin|pluralize:"Su posición tiene,Sus posiciones tienen" }} partidas en otros lotes: al publicar queda{{ cuantas_sin|pluralize:"n" }} sin partida en la rama modelo, se edita{{ cuantas_sin|pluralize:"n" }} en el primer lote del árbol que la{{ cuantas_sin|pluralize }} tenga y ya no se replica{{ cuantas_sin|pluralize:"n" }} en los lotes nuevos, sin quedar pendiente{{ cuantas_sin|pluralize }} para control de obra. Lo que ya se le{{ cuantas_sin|pluralize }} cargó conserva su lote.</p>
+                    {% include "presupuesto/_partidas_de_la_revision.html" with partidas=sin_partida %}
+                  </div>
+                {% endwith %}
+              {% endif %}
+            {% endwith %}
+          </section>
+        {% endwith %}
+      {% endif %}
+
+      {% with fuera=revision.fuera_de_los_lotes %}
+      {% if fuera %}
+        {% with cuantas=fuera|length %}
+          <section class="seccion" aria-labelledby="fuera-de-los-lotes" data-fuera-de-los-lotes>
+            <div class="seccion__cab"><h2 id="fuera-de-los-lotes">{{ cuantas }} partida{{ cuantas|pluralize }} de control queda{{ cuantas|pluralize:"n" }} fuera de los lotes</h2></div>
+            {% comment %}Dos partes, como las de las que salen de la rama modelo: la de la rama modelo que mandará en su posición (no se quita: se resuelve con otra versión) y las demás, que se quitan solas.{% endcomment %}
+            {% with de_la_rama=revision.de_la_rama_sin_lote %}
+              {% if de_la_rama %}
+                {% with de=de_la_rama|length %}
+                  <div class="seccion" data-de-la-rama-sin-lote>
+                    <p class="tenue">{{ de|pluralize:"Es la partida,Son las partidas" }} de la rama modelo de su posición y su{{ de|pluralize }} agrupador{{ de|pluralize:"es" }} sube{{ de|pluralize:"n" }} arriba del nivel de lotificación. No impide publicar: quedará{{ de|pluralize:"n" }} pendiente{{ de|pluralize }} para control de obra, que no la{{ de|pluralize }} puede quitar sin llevarse {{ de|pluralize:"su posición,sus posiciones" }} de todos los lotes; se resuelve{{ de|pluralize:"n" }} con otra versión de Opus que regrese su{{ de|pluralize }} agrupador{{ de|pluralize:"es" }} a su lote. Mientras tanto su avance no se captura y {{ de|pluralize:"su posición ya no se replica,sus posiciones ya no se replican" }} en los lotes nuevos. Lo que ya se le{{ de|pluralize }} cargó conserva su lote.{% if revision.saldo_inicial_abierto %} La obra tiene abierto su saldo inicial de avance: no se podrá cerrar hasta otra versión que la{{ de|pluralize }} regrese a su lote.{% endif %}</p>
+                    {% include "presupuesto/_pendientes_de_la_revision.html" with pendientes=de_la_rama como_hoy=True %}
+                  </div>
+                {% endwith %}
+              {% endif %}
+            {% endwith %}
+            {% with demas=revision.demas_sin_lote %}
+              {% if demas %}
+                <div class="seccion" data-demas-sin-lote>
+                  <p class="tenue">Su agrupador sube arriba del nivel de lotificación. No impide publicar: quedará pendiente para control de obra y su avance no se capturará mientras siga así. Lo que ya se le cargó conserva su lote.</p>
+                  {% include "presupuesto/_pendientes_de_la_revision.html" with pendientes=demas como_hoy=True %}
+                </div>
+              {% endif %}
+            {% endwith %}
+          </section>
+        {% endwith %}
+      {% endif %}
+      {% endwith %}
+
+      {% with anidadas=revision.anidadas_nuevas %}
+      {% if anidadas %}
+        {% with cuantas=anidadas|length %}
+          <section class="seccion" aria-labelledby="anidadas" data-anidadas>
+            <div class="seccion__cab"><h2 id="anidadas">{{ cuantas }} partida{{ cuantas|pluralize }} de control queda{{ cuantas|pluralize:"n" }} dentro de otra</h2></div>
+            <p class="tenue">Su agrupador pasa a estar dentro de otra partida de control. No impide publicar: quedará pendiente para control de obra, y mientras siga así sus conceptos cuentan solo en la de adentro, para que el saldo por requisitar no ofrezca dos veces su explosión.</p>
+            <div class="tabla">
+              <table>
+                <thead><tr><th scope="col">Partida de control</th></tr></thead>
+                <tbody>
+                  {% for anidada in anidadas %}<tr data-partida="{{ anidada.partida.pk }}"><td>{{ anidada }}</td></tr>{% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        {% endwith %}
+      {% endif %}
+      {% endwith %}
+
+      {% with sin_moverlas=revision.pendientes_sin_moverlas %}
+        {% if sin_moverlas %}
+          {% with cuantas=sin_moverlas|length %}
+            <section class="seccion" aria-labelledby="pendientes-sin-moverlas" data-pendientes-sin-moverlas>
+              <div class="seccion__cab"><h2 id="pendientes-sin-moverlas">{{ cuantas }} partida{{ cuantas|pluralize }} de control quedará{{ cuantas|pluralize:"n" }} pendiente{{ cuantas|pluralize }} sin que el archivo la{{ cuantas|pluralize }} mueva</h2></div>
+              <p class="tenue">El archivo deja en su lote otra partida de su misma posición. No impide publicar: quedará{{ cuantas|pluralize:"n" }} pendiente{{ cuantas|pluralize }} para control de obra, que quita una de las dos en Partidas de control; mientras tanto su avance no se captura ni se programa. Lo que ya se le{{ cuantas|pluralize }} cargó conserva su lote.</p>
+              {% include "presupuesto/_partidas_de_la_revision.html" with partidas=sin_moverlas %}
+            </section>
+          {% endwith %}
+        {% endif %}
+      {% endwith %}
+
+      {% with al_pasar=revision.pendientes_al_pasar_de_lote %}
+        {% if al_pasar %}
+          {% with cuantas=al_pasar|length %}
+            <section class="seccion" aria-labelledby="pendientes-al-pasar-de-lote" data-pendientes-al-pasar-de-lote>
+              <div class="seccion__cab"><h2 id="pendientes-al-pasar-de-lote">{{ cuantas }} partida{{ cuantas|pluralize }} de control quedará{{ cuantas|pluralize:"n" }} pendiente{{ cuantas|pluralize }} al pasar a un lote que ya tiene otra de su posición</h2></div>
+              <p class="tenue">El archivo la{{ cuantas|pluralize }} pasa a un lote donde ya hay otra partida de su misma posición. No impide publicar: quedará{{ cuantas|pluralize:"n" }} pendiente{{ cuantas|pluralize }} para control de obra, que quita una de las dos en Partidas de control; mientras tanto su avance no se captura ni se programa. Lo que ya se le{{ cuantas|pluralize }} cargó conserva su lote.</p>
+              {% include "presupuesto/_pendientes_de_la_revision.html" with pendientes=al_pasar %}
+            </section>
+          {% endwith %}
+        {% endif %}
+      {% endwith %}
+
+      {% with al_llegar=revision.pendientes_al_llegar_con_su_lote %}
+        {% if al_llegar %}
+          {% with cuantas=al_llegar|length %}
+            <section class="seccion" aria-labelledby="pendientes-al-llegar-con-su-lote" data-pendientes-al-llegar-con-su-lote>
+              <div class="seccion__cab"><h2 id="pendientes-al-llegar-con-su-lote">{{ cuantas }} partida{{ cuantas|pluralize }} de control quedará{{ cuantas|pluralize:"n" }} pendiente{{ cuantas|pluralize }} al llegar con su lote a otro</h2></div>
+              <p class="tenue">El archivo mete su lote dentro de otro lote, donde no hay otra partida de su misma posición, y su posición tiene partidas en otros lotes. No impide publicar: quedará{{ cuantas|pluralize:"n" }} pendiente{{ cuantas|pluralize }} para control de obra, que decide si la{{ cuantas|pluralize }} quita en Partidas de control; mientras tanto su avance no se captura ni se programa. Lo que ya se le{{ cuantas|pluralize }} cargó conserva su lote.</p>
+              {% include "presupuesto/_pendientes_de_la_revision.html" with pendientes=al_llegar %}
+            </section>
+          {% endwith %}
+        {% endif %}
+      {% endwith %}
+
+      {% if revision.conceptos_que_salen %}
+        {% with cuantas=revision.conceptos_que_salen|length %}
+          <section class="seccion" aria-labelledby="conceptos-que-salen" data-conceptos-que-salen>
+            <div class="seccion__cab"><h2 id="conceptos-que-salen">{{ cuantas }} partida{{ cuantas|pluralize }} de varios conceptos pierde{{ cuantas|pluralize:"n" }} conceptos o queda{{ cuantas|pluralize:"n" }} retirada{{ cuantas|pluralize }}</h2></div>
+            <p class="tenue">No impide publicar. Un concepto que el archivo pasa a otro agrupador sale de su partida y queda donde caiga: sin partida, pendiente para control de obra, o en la partida de su agrupador nuevo. Uno que el archivo ya no trae sigue en ella y deja de contar. La que se queda sin conceptos queda retirada, pendiente para control de obra.</p>
+            <div class="tabla tabla--apilada">
+              <table>
+                <thead><tr><th scope="col">Partida de control</th><th scope="col">Conceptos que salen</th><th scope="col">Queda</th></tr></thead>
+                <tbody>
+                  {% for cambio in revision.conceptos_que_salen %}
+                    <tr data-partida="{{ cambio.partida.pk }}">
+                      <td>{{ cambio.partida }}</td>
+                      <td data-etiqueta="Conceptos que salen" data-salen>{% for concepto in cambio.conceptos %}{{ concepto.descripcion }}{% if not forloop.last %}; {% endif %}{% empty %}—{% endfor %}</td>
+                      <td data-etiqueta="Queda" data-retirada>{% if cambio.retirada %}Queda retirada{% else %}Vigente{% endif %}</td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        {% endwith %}
+      {% endif %}
+
+      {% if revision.errores %}
+        <div class="errores" data-errores>{% for error in revision.errores %}<p>{{ error }}</p>{% endfor %}</div>
+      {% endif %}
+
+      {% if revision.conflictos %}
+        <section class="seccion" aria-labelledby="conflictos" data-conflictos>
+          <div class="seccion__cab"><h2 id="conflictos">Insumos con la misma clave y distinta unidad o descripción <span class="seccion__cuenta">{{ revision.conflictos|length }}</span></h2></div>
+          {% if revision.cambia_alguna_unidad %}
+            <p class="mensaje mensaje--warning" data-aviso-de-medida>Conservar y Tomar solo son correctos si es la misma medida con otro nombre (bulto y saco). Si cambió la medida (de toneladas a kilos), la app no convierte: con Tomar, lo capturado se leería en la unidad nueva y se mezclaría con lo que entre después; con Conservar, las cantidades y el costo de este archivo se leerían en la unidad de la obra. En ese caso, corrígelo en Opus (regresa la unidad o usa otra clave) y vuelve a importar.</p>
+          {% endif %}
+          <p class="tenue">Un insumo es el mismo en toda la obra si tiene la misma clave. Decide con qué unidad y descripción se queda; si en realidad son insumos distintos, corrígelo en Opus y vuelve a importar. Lo que tiene historia (almacén, compras) está registrado en la unidad de la obra: si tomas la del archivo, esas cantidades se leerán en la unidad nueva. Una unidad de compra va con su clave y su unidad de Opus: con la del archivo, la obra ofrece las que la clave ya tenga en esa unidad, y lo capturado en una unidad de compra conserva su unidad y su factor; lo capturado en la de Opus se lee en la nueva.</p>
+          <div class="tabla tabla--apilada">
+            <table>
+              <thead><tr><th scope="col">Clave</th><th scope="col">En la obra</th><th scope="col">En este archivo</th></tr></thead>
+              <tbody>
+                {% for fila in conflictos %}{% with conflicto=fila.conflicto %}
+                  <tr data-conflicto="{{ conflicto.clave }}">
+                    <td class="opus__clave">{{ conflicto.clave }}</td>
+                    <td data-etiqueta="En la obra">{{ conflicto.insumo.descripcion }} ({{ conflicto.insumo.unidad }})<div class="cantidad" data-costo-de-la-obra>${{ fila.de_la_obra|floatformat:"2g" }} / {{ conflicto.insumo.unidad }}</div>{% if conflicto.presupuestos %}<div class="tenue">{{ conflicto.presupuestos|join:", " }}</div>{% endif %}{% if conflicto.usos %}<div class="tenue">Con historia en {{ conflicto.usos|join:", " }}</div>{% endif %}{% if conflicto.unidades_de_compra %}<div class="tenue" data-dejan-de-aplicar="{{ conflicto.clave }}">Si tomas la del archivo, en la obra dejan de aplicar estas unidades de compra: {{ conflicto.unidades_de_compra|join:", " }}.</div>{% endif %}</td>
+                    <td data-etiqueta="En este archivo">{{ conflicto.descripcion }} ({{ conflicto.unidad }})<div class="cantidad" data-costo-del-archivo>${{ fila.del_archivo|floatformat:"2g" }} / {{ conflicto.unidad }}</div></td>
+                  </tr>
+                {% endwith %}{% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      {% endif %}
+
+      {% if not revision.errores %}
+        {# Con un error (el rechazo al publicar o el del formulario), trae lo mandado: data-trae-lo-mandado hace que cambiar «Publicar como» lo conserve, cambiado o no (static/js/recargar-al-elegir.js, ticket #701). #}
+        <form method="post" class="formulario formulario--angosto revisar__publicar" data-publicar{% if form.errors %} data-trae-lo-mandado{% endif %}>
+          {% csrf_token %}
+          {% if elegido %}<input type="hidden" name="destino" value="{{ elegido.pk }}">{% endif %}
+          {{ form.non_field_errors }}
+          {% for campo in form %}
+            {% if campo.name == "tipo" %}
+              {# Cada opción con lo que implica. El CSS oculta el nivel con «Urbanización» marcada (`:has(:checked)`, sin JS). #}
+              <fieldset class="tipos-de-presupuesto" data-tipo-de-presupuesto aria-describedby="{{ campo.auto_id }}_helptext">
+                <legend>{{ campo.label }}</legend>
+                {{ campo.errors }}
+                <div class="tipos-de-presupuesto__opciones" id="{{ campo.auto_id }}">
+                  {% for opcion, implica in form.tipos %}
+                    <label for="{{ opcion.id_for_label }}" data-tipo="{{ opcion.data.value }}">{{ opcion.tag }}<span class="tipos-de-presupuesto__texto"><span class="tipos-de-presupuesto__nombre">{{ opcion.choice_label }}</span> <span class="helptext">{{ implica }}</span></span></label>
+                  {% endfor %}
+                </div>
+                <p class="helptext" id="{{ campo.auto_id }}_helptext">{{ campo.help_text }}</p>
+              </fieldset>
+            {% elif campo.name == "nivel_de_lotificacion" %}
+              <div class="revisar__nivel" data-nivel-de-lotificacion>{{ campo.as_field_group }}</div>
+            {% else %}
+              <div>{{ campo.as_field_group }}</div>
+            {% endif %}
+          {% endfor %}
+          <p data-la-obra-ya-tiene>Esta obra ya tiene{% for grupo in ya_tiene %}{% if forloop.first %}, de{% else %} De{% endif %} {{ grupo.etiqueta|lower }}: {% for presupuesto in grupo.filas %}{{ presupuesto.nombre }}{% if not forloop.last %}, {% endif %}{% empty %}ninguno{% endfor %}.{% endfor %}</p>
+          {# Avisos que no bloquean. El servidor pinta los que pueden aplicar, con el valor de la opción que los dispara en `data-se-ve-con` («vivienda», «urbanizacion»); el CSS lee esa marca y los muestra con esa opción marcada (`:has(:checked)`, sin JS). #}
+          {% if suma_el_tipo %}
+            <div class="revisar__aviso" data-aviso-de-los-dos-tipos data-se-ve-con="{{ suma_el_tipo }}">
+              <p class="mensaje mensaje--warning">Con este presupuesto la obra tendrá vivienda y urbanización. {% rotulo "comparten" %}</p>
+              <p class="tenue">No impide publicar.</p>
+            </div>
+          {% endif %}
+          {% with nivel=revision.nivel_con_identicos %}
+            {% if nivel %}
+              <div class="revisar__aviso" data-aviso-de-lotes-identicos data-se-ve-con="urbanizacion">
+                <p class="mensaje mensaje--warning">En el nivel {{ nivel.nivel }} la app encontró {{ nivel.identicos }} agrupadores idénticos, que con «Vivienda» serían sus lotes. Como urbanización, este presupuesto no tendrá lotes.</p>
+                <p class="tenue">No impide publicar.</p>
+              </div>
+            {% endif %}
+          {% endwith %}
+          <div class="acciones">
+            <button type="submit" class="boton">Publicar</button>
+          </div>
+        </form>
+      {% endif %}
+    </div>
+
+  </div>
+{% endblock %}

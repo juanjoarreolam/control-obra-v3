@@ -1,0 +1,18 @@
+{# La tabla del total de la explosión (`explosion.filas` y `explosion.total`), con su `titulo` («Total del renglón», «Total de la obra»). Recibe además `costos` y, solo en la impresión, `sin_columnas_de_salario_real` (sin la columna de FSR ni la de salario real). Marca: `data-total`. #}<section class="seccion" aria-labelledby="insumos" data-total>
+  <div class="seccion__cab">
+    <h2 id="insumos">{{ titulo }} <span class="seccion__cuenta">{{ explosion.filas|length }}</span></h2>
+  </div>
+  <div class="tabla tabla--opus tabla--explosion{% if costos %} tabla--opus-con-montos{% endif %}">
+    <table>
+      {% include "presupuesto/_cabeza_de_la_explosion.html" %}
+      <tbody>
+        {% for fila in explosion.filas %}{% include "presupuesto/_insumo_explotado.html" %}{% endfor %}
+      </tbody>
+      {% if costos %}
+        <tfoot>
+          <tr><th scope="row" colspan="{% if sin_columnas_de_salario_real %}6{% else %}7{% endif %}">Importe{% if explosion.sin_bolsa %} <span class="tenue">sin lo que va en porcentaje (bolsa de la obra)</span>{% endif %}</th>{% include "presupuesto/_importes_de_la_explosion.html" with importes=explosion.total opciones=explosion.opciones que="total" %}</tr>
+        </tfoot>
+      {% endif %}
+    </table>
+  </div>
+</section>

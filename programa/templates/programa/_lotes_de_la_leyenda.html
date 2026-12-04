@@ -1,0 +1,6 @@
+{% comment %}Los lotes de un grupo de la leyenda de entregas (`filas`: `programa.entregas.Fila`).{% endcomment %}
+<ul class="leyenda__lotes">
+  {% for fila in filas %}
+    <li data-lote="{{ fila.lote.pk }}">{{ fila.lote.nombre }}{% if fila.entrega %} <span class="tenue">· entregado</span>{% endif %}</li>
+  {% endfor %}
+</ul>

@@ -1,0 +1,269 @@
+{% extends "base.html" %}
+{% load rotulos %}
+
+{% block titulo %}Partidas de control · {{ presupuesto.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' presupuesto.obra_id %}">{{ presupuesto.obra.nombre }}</a></li>
+        <li><a href="{% url 'presupuesto:presupuesto' presupuesto.pk %}">{{ presupuesto.nombre }}</a></li>
+        <li><span aria-current="page">Partidas de control</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Partidas de control de {{ presupuesto.nombre }}</h1>
+    <p class="titulo__meta"><span>{{ presupuesto.obra.nombre }}</span></p>
+  </div>
+
+  <section class="seccion" aria-labelledby="pendientes" data-pendientes>
+    <div class="seccion__cab">
+      <h2 id="pendientes">Por revisar</h2>
+    </div>
+    {% if conceptos_sin_partida or retiradas or fuera_de_la_rama_modelo or de_la_rama_sin_lote or fuera_de_los_lotes or comparten_lote or llegaron_con_su_lote or anidadas or sin_partida_en_la_rama %}
+      {% if conceptos_sin_partida %}<p data-resumen>{{ conceptos_sin_partida }} concepto{{ conceptos_sin_partida|pluralize }} sin partida: sus insumos no se pueden requisitar.</p>{% endif %}
+      {% for del_lote in sin_partida %}
+        <details class="desplegable" data-lote-sin-partida="{% if del_lote.lote %}{{ del_lote.lote.pk }}{% endif %}">
+          <summary>{{ del_lote.etiqueta }} <span class="tenue" data-cuenta-del-lote>{{ del_lote.cuenta }} concepto{{ del_lote.cuenta|pluralize }} sin partida</span></summary>
+          <div class="tabla tabla--opus">
+            <table>
+              <thead><tr><th scope="col">Clave</th><th scope="col">Concepto</th><th scope="col">Unidad</th></tr></thead>
+              {% for agrupador in del_lote.agrupadores %}
+                <tbody data-grupo="{{ agrupador.etiqueta }}" data-agrupador-sin-partida="{{ agrupador.renglon_id|default_if_none:"" }}">
+                  {% include "_banda_de_grupo.html" with grupo=agrupador columnas=3 enlace=agrupador.enlace %}
+                  {% for concepto in agrupador.conceptos %}
+                    <tr data-concepto-sin-partida="{{ concepto.renglon_id }}"><td class="opus__clave" data-etiqueta="Clave">{{ concepto.clave }}</td><td class="opus__descripcion" data-etiqueta="Concepto">{{ concepto.descripcion }}</td><td class="opus__unidad" data-etiqueta="Unidad">{{ concepto.unidad }}</td></tr>
+                  {% endfor %}
+                </tbody>
+              {% endfor %}
+            </table>
+          </div>
+        </details>
+      {% endfor %}
+      {% if retiradas %}
+        <p data-cuantas-retiradas>{{ retiradas|length }} partida{{ retiradas|length|pluralize }} retirada{{ retiradas|length|pluralize }}: ya no está{{ retiradas|length|pluralize:"n" }} en la versión vigente.</p>
+        <div class="tabla tabla--apilada" data-retiradas>
+          <table>
+            <thead><tr><th scope="col">Partida de control</th><th scope="col">Ubicación</th><th scope="col">Por qué</th><th scope="col"><span class="solo-lector">Estado</span></th></tr></thead>
+            <tbody>
+              {% for partida in retiradas %}
+                <tr class="renglon--apagado" data-partida="{{ partida.pk }}"><td>{{ partida.nombre }}</td><td data-ubicacion data-etiqueta="Ubicación">{% include "presupuesto/_ubicacion_de_la_partida.html" %}</td><td data-por-que data-etiqueta="Por qué">{{ partida.por_que_retirada }}</td><td class="celda--estado"><span class="etiqueta etiqueta--retirada">retirada</span></td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+      {% if fuera_de_la_rama_modelo %}
+        {% with cuantas=fuera_de_la_rama_modelo|length %}
+          <p data-cuantas-fuera-de-la-rama-modelo>{{ cuantas }} partida{{ cuantas|pluralize }} de control {% if cuantas == 1 %}salió{% else %}salieron{% endif %} de la rama modelo: una versión movió su agrupador a otro lote y ya no se replica{{ cuantas|pluralize:"n" }} en los lotes nuevos. {% if cuantas == 1 %}Sigue pendiente hasta que otra versión de Opus regrese su agrupador a la rama modelo. Quitarla{% else %}Siguen pendientes hasta que otra versión de Opus regrese sus agrupadores a la rama modelo. Quitar una{% endif %}, en las partidas de su lote, quita también su posición de todos los lotes si es la que manda en ella, y hay que elegirla otra vez.</p>
+        {% endwith %}
+        <div class="tabla tabla--apilada" data-fuera-de-la-rama-modelo>
+          <table>
+            <thead><tr><th scope="col">Partida de control</th><th scope="col">Ubicación</th></tr></thead>
+            <tbody>
+              {% for partida in fuera_de_la_rama_modelo %}<tr data-partida="{{ partida.pk }}"><td>{{ partida.nombre }}</td><td data-ubicacion data-etiqueta="Ubicación">{% include "presupuesto/_ubicacion_de_la_partida.html" %}</td></tr>{% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+      {% if de_la_rama_sin_lote %}
+        <div data-de-la-rama-sin-lote>
+          {% with cuantas=de_la_rama_sin_lote|length %}
+            <p data-cuantas-de-la-rama-sin-lote>{% if cuantas == 1 %}1 partida de control de la rama modelo quedó fuera de los lotes: una versión subió su agrupador arriba del nivel de lotificación, así que su avance no se captura mientras siga así y su posición ya no se replica en los lotes nuevos; lo capturado en su lote de antes se conserva. No se quita aquí, porque quitarla se llevaría su posición de todos los lotes: se resuelve con otra versión de Opus que regrese su agrupador a su lote.{% else %}{{ cuantas }} partidas de control de la rama modelo quedaron fuera de los lotes: una versión subió sus agrupadores arriba del nivel de lotificación, así que su avance no se captura mientras sigan así y sus posiciones ya no se replican en los lotes nuevos; lo capturado en su lote de antes se conserva. No se quitan aquí, porque quitarlas se llevaría sus posiciones de todos los lotes: se resuelven con otra versión de Opus que regrese sus agrupadores a su lote.{% endif %}</p>
+          {% endwith %}
+          <div class="tabla tabla--apilada">
+            <table>
+              <thead><tr><th scope="col">Partida de control</th><th scope="col">Ubicación</th></tr></thead>
+              <tbody>
+                {% for partida in de_la_rama_sin_lote %}<tr data-partida="{{ partida.pk }}"><td>{{ partida.nombre }}</td><td data-ubicacion data-etiqueta="Ubicación">{% include "presupuesto/_ubicacion_de_la_partida.html" %}</td></tr>{% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      {% endif %}
+      {% if fuera_de_los_lotes %}
+        <div data-fuera-de-los-lotes>
+          {% with cuantas=fuera_de_los_lotes|length %}
+            <p data-cuantas-fuera-de-los-lotes>{{ cuantas }} partida{{ cuantas|pluralize }} de control {% if cuantas == 1 %}quedó{% else %}quedaron{% endif %} fuera de los lotes: una versión subió su agrupador arriba del nivel de lotificación, así que su avance no se captura mientras siga{{ cuantas|pluralize:"n" }} así; lo capturado en su lote de antes se conserva. Decide si se queda{{ cuantas|pluralize:"n" }} así o si la{{ cuantas|pluralize }} quitas.</p>
+          {% endwith %}
+          <form method="post">
+            {% csrf_token %}
+            <div class="tabla tabla--apilada">
+              <table>
+                <thead><tr><th scope="col">Partida de control</th><th scope="col">Ubicación</th>{% if edita %}<th scope="col"><span class="solo-lector">Quitar</span></th>{% endif %}</tr></thead>
+                <tbody>
+                  {% for fuera in fuera_de_los_lotes %}{% with partida=fuera.partida %}<tr data-partida="{{ partida.pk }}"><td>{{ partida.nombre }}</td><td data-ubicacion data-etiqueta="Ubicación">{% include "presupuesto/_ubicacion_de_la_partida.html" %}</td>{% if edita %}<td><button type="submit" name="quitar" value="{{ partida.pk }}" class="boton boton--secundario"{% include "presupuesto/_desactivado.html" with motivo=fuera.impide_quitar pk=partida.pk %}>Quitar</button>{% if fuera.impide_quitar %} <span class="tenue" id="usos-{{ partida.pk }}" data-usos>{{ fuera.impide_quitar }}</span>{% endif %}</td>{% endif %}</tr>{% endwith %}{% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </form>
+        </div>
+      {% endif %}
+      {% if comparten_lote %}
+        <div data-comparten-lote>
+          {% with cuantas=comparten_lote|length %}
+            <p data-cuantas-comparten-lote>{{ cuantas }} partida{{ cuantas|pluralize }} de control {% if cuantas == 1 %}comparte{% else %}comparten{% endif %} lote con otra de su posición: una versión dejó dos partidas de la misma posición en un mismo lote, así que su avance no se captura ni se programa mientras siga{{ cuantas|pluralize:"n" }} así; lo que ya se {% if cuantas == 1 %}le{% else %}les{% endif %} cargó conserva su lote. Quita la que sobra: quitar una de esta lista quita solo esa.</p>
+          {% endwith %}
+          {% include "presupuesto/_pendientes_con_quitar.html" with filas=comparten_lote %}
+        </div>
+      {% endif %}
+      {% if llegaron_con_su_lote %}
+        <div data-llegaron-con-su-lote>
+          {% with cuantas=llegaron_con_su_lote|length %}
+            <p data-cuantas-llegaron-con-su-lote>{{ cuantas }} partida{{ cuantas|pluralize }} de control {% if cuantas == 1 %}llegó{% else %}llegaron{% endif %} con su lote a otro: una versión metió su lote dentro de otro lote y su posición tiene partidas en otros lotes, así que su avance no se captura ni se programa mientras siga{{ cuantas|pluralize:"n" }} así; lo que ya se {% if cuantas == 1 %}le{% else %}les{% endif %} cargó conserva su lote. Decide si se queda{{ cuantas|pluralize:"n" }} así o si la{{ cuantas|pluralize }} quitas: {% if cuantas == 1 %}quitarla{% else %}quitar una{% endif %} quita solo esa.</p>
+          {% endwith %}
+          {% include "presupuesto/_pendientes_con_quitar.html" with filas=llegaron_con_su_lote %}
+        </div>
+      {% endif %}
+      {% if anidadas %}
+        {% with cuantas=anidadas|length %}
+          <p data-cuantas-anidadas>{{ cuantas }} partida{{ cuantas|pluralize }} de control {% if cuantas == 1 %}quedó{% else %}quedaron{% endif %} dentro de otra: una versión movió su agrupador. Mientras siga{{ cuantas|pluralize:"n" }} así, sus conceptos cuentan solo en la de adentro y el saldo por requisitar no los ofrece dos veces. Quita una de las dos.</p>
+        {% endwith %}
+        <div class="tabla tabla--apilada" data-anidadas>
+          <table>
+            <thead><tr><th scope="col">Partida de control</th><th scope="col">Ubicación</th><th scope="col">Dentro de</th></tr></thead>
+            <tbody>
+              {% for anidada in anidadas %}<tr data-partida="{{ anidada.partida.pk }}"><td>{{ anidada.partida.nombre }}</td><td data-ubicacion data-etiqueta="Ubicación">{% include "presupuesto/_ubicacion_de_la_partida.html" with partida=anidada.partida %}</td><td data-etiqueta="Dentro de">{{ anidada.contenedora.nombre }}</td></tr>{% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+      {% if sin_partida_en_la_rama %}
+        {% with cuantas=sin_partida_en_la_rama|length %}
+          <p data-cuantas-sin-partida-en-la-rama>{{ cuantas }} posici{{ cuantas|pluralize:"ón,ones" }} sin partida en la rama modelo: se edita{{ cuantas|pluralize:"n" }} en su lote, el primero del árbol que la{{ cuantas|pluralize }} tiene, y no se replica{{ cuantas|pluralize:"n" }} en los lotes nuevos. Su avance se sigue capturando.</p>
+        {% endwith %}
+        <div class="tabla tabla--apilada" data-sin-partida-en-la-rama>
+          <table>
+            <thead><tr><th scope="col">Posición</th><th scope="col">Se edita en</th></tr></thead>
+            <tbody>
+              {% for sin_partida in sin_partida_en_la_rama %}<tr data-partida="{{ sin_partida.partida.pk }}"><td>{{ sin_partida.partida.nombre }}</td><td data-etiqueta="Se edita en"><a href="{{ sin_partida.enlace }}">{{ sin_partida.partida.lote.nombre }}</a></td></tr>{% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+    {% else %}
+      <p class="vacio">Nada por revisar: cada concepto cuelga de una partida de control.</p>
+    {% endif %}
+  </section>
+
+  <section class="seccion" aria-labelledby="la-rama" data-rama>
+    <div class="seccion__cab">
+      {% if rama.lote %}
+        <h2 id="la-rama">{% if rama.es_modelo %}Rama modelo: {% endif %}{{ rama.lote.nombre }}</h2>
+        {# Elegir otro lote cambia la rama solo; con cambios sin guardar en la rama, antes pregunta en la emergente de abajo (spec #654, static/js/recargar-al-elegir.js). Otro lote es otro árbol: lo no guardado no se puede llevar. Sin JS, «Ver». #}
+        <form method="get" class="en-linea filtros" data-preguntar-al-elegir="cambiar-de-lote">
+          <label for="lote">Lote</label>
+          <select name="lote" id="lote">
+            {% for otro in lotes %}<option value="{{ otro.pk }}"{% if otro == rama.lote %} selected{% endif %}>{{ otro.nombre }}</option>{% endfor %}
+          </select>
+          <button type="submit" class="boton boton--secundario">Ver</button>
+        </form>
+      {% else %}
+        <h2 id="la-rama">Árbol completo</h2>
+      {% endif %}
+    </div>
+    <div class="texto-corrido">
+      {% if rama.lote %}
+        {% if rama.es_modelo %}
+          <p class="tenue">Lo que elijas aquí se replica en los otros {{ lotes|length|add:"-1" }} lotes por su posición; lo que no case queda pendiente solo en ese lote.</p>
+        {% else %}
+          <p class="tenue">Lo que elijas aquí es solo para este lote.</p>
+        {% endif %}
+        {% if etiquetas %}<p>Niveles del prototipo: {{ etiquetas|join:", " }}</p>{% endif %}
+      {% else %}
+        <p class="tenue" data-sobre-todo-el-arbol>Presupuesto de urbanización: las partidas se eligen sobre todo el árbol.</p>
+        {% if etiquetas %}<p>Áreas de urbanización: {{ etiquetas|join:", " }}</p>{% endif %}
+      {% endif %}
+      {% if edita %}
+        <p class="tenue">Cada partida lleva su etiqueta de ubicación: {% if rama.lote %}el nivel del edificio, propuesto con su nombre de Opus (sin nivel, es de todo el edificio){% else %}el área de urbanización, propuesta con el nombre de su lugar{% endif %}. Confírmala o corrígela antes de guardar; solo agrupa la captura y los porcentajes.</p>
+      {% endif %}
+    </div>
+
+    {% if rama.lote %}
+      {# La pregunta del selector «Lote», que abre el script; su «Cambiar de lote» envía el selector. #}
+      <div id="cambiar-de-lote" class="emergente" popover role="dialog" aria-labelledby="cambiar-de-lote-titulo">
+        <div class="formulario">
+          <h2 id="cambiar-de-lote-titulo">Tienes cambios sin guardar en {{ rama.lote.nombre }}.</h2>
+          <p data-motivo>Si cambias de lote, se pierden.</p>
+          <div class="acciones">
+            <button type="button" class="boton" data-confirmar>Cambiar de lote</button>
+            <button type="button" class="boton boton--secundario" popovertarget="cambiar-de-lote" popovertargetaction="hide">Volver</button>
+          </div>
+        </div>
+      </div>
+    {% endif %}
+
+    {% if de_una_vez %}
+      <div data-conceptos-sin-partida>
+        <button type="button" class="boton boton--secundario" popovertarget="elegir-sin-partida">{{ de_una_vez.boton }}</button>
+        <div id="elegir-sin-partida" class="emergente" popover role="dialog" aria-labelledby="elegir-sin-partida-titulo">
+          <form method="post" class="formulario">
+            {% csrf_token %}
+            <h2 id="elegir-sin-partida-titulo">Elegir los conceptos sin partida</h2>
+            <p data-confirmacion>{{ de_una_vez.confirmacion }}</p>
+            <p class="tenue">Cada uno lleva su etiqueta propuesta y ningún nombre corto; se corrigen aquí después. No se deshace de una vez: cada partida se quita por separado. Lo que marcaste o cambiaste en la rama sin guardar se pierde.</p>
+            <div class="acciones">
+              <button type="submit" name="conceptos_sin_partida" class="boton">Elegir</button>
+              <button type="button" class="boton boton--secundario" popovertarget="elegir-sin-partida" popovertargetaction="hide">Volver</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    {% endif %}
+
+    <form method="post" class="rama__formulario" data-formulario-de-la-rama>
+      {% csrf_token %}
+      {# Enter en un campo de texto (el nombre corto al juntar) pulsa el primer botón de envío, que sería «Quitar» de la primera partida: deshabilitado, Enter no manda nada. #}
+      {% if edita %}<button type="submit" disabled hidden></button>{% endif %}
+      <div class="tabla tabla--rama">
+        <table>
+          <thead>
+            <tr><th scope="col">Agrupador y sus conceptos</th><th scope="col">Ubicación</th>{% if edita %}<th scope="col"><span class="solo-lector">Acciones</span></th>{% endif %}</tr>
+          </thead>
+          {% for agrupador in agrupadores %}
+            <tbody id="{{ agrupador.ancla }}" data-agrupador="{{ agrupador.opcion.nodo.renglon_id }}">
+              {% with opcion=agrupador.opcion %}
+                <tr class="sangria-{{ opcion.profundidad }}{% if opcion.partida %} rama__fila--partida{% endif %}" data-opcion="{{ opcion.nodo.renglon_id }}">
+                  {% include "presupuesto/_opcion_de_la_rama.html" %}
+                </tr>
+              {% endwith %}
+              {% for juntada in agrupador.juntadas %}
+                {% include "presupuesto/_partida_de_varios_conceptos.html" with agrupador=agrupador profundidad=agrupador.opcion.profundidad|add:1 %}
+              {% endfor %}
+              {% if agrupador.conceptos %}
+                <tr class="rama__conceptos">
+                  <td colspan="{% if edita %}3{% else %}2{% endif %}" class="sangria-{{ agrupador.opcion.profundidad|add:1 }}">
+                    <details class="desplegable" data-conceptos>
+                      {# Con una partida de varios conceptos, los conceptos no son partidas: se dice en cuántas están. #}
+                      {% with cuantos=agrupador.conceptos|length elegidos=agrupador.elegidos en=agrupador.partidas_de_sus_conceptos %}
+                        <summary data-cuantos>{{ cuantos }} concepto{{ cuantos|pluralize }}{% if elegidos %} · {% if agrupador.juntadas %}{{ elegidos }} en {{ en }} partida{{ en|pluralize }}{% else %}{{ elegidos }} ya {% if elegidos == 1 %}es partida{% else %}son partidas{% endif %}{% endif %}{% endif %}</summary>
+                      {% endwith %}
+                      <table>
+                        <tbody>
+                          {% for opcion in agrupador.conceptos %}
+                            <tr class="{% if opcion.partida %}rama__fila--partida{% endif %}" data-opcion="{{ opcion.nodo.renglon_id }}">
+                              {% include "presupuesto/_opcion_de_la_rama.html" %}
+                            </tr>
+                          {% endfor %}
+                        </tbody>
+                      </table>
+                      {% if edita and agrupador.se_juntan %}{% include "presupuesto/_juntar.html" %}{% endif %}
+                    </details>
+                  </td>
+                </tr>
+              {% endif %}
+            </tbody>
+          {% endfor %}
+        </table>
+      </div>
+      {% if edita %}
+        <div class="envio">
+          <button type="submit" class="boton">Guardar partidas, etiquetas y nombres cortos</button>
+        </div>
+      {% endif %}
+    </form>
+  </section>
+{% endblock %}

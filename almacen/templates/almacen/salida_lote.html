@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+
+{% block titulo %}Nueva salida · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  {% include "almacen/_pasos_de_salida.html" with paso="2 de 3" %}
+  <div class="titulo">
+    <h1>{{ posicion.nombre }}: ¿en qué lote?</h1>
+    <p class="titulo__meta"><span>{{ insumo.descripcion }}</span><a href="?insumo={{ insumo.pk }}">Otra partida</a></p>
+  </div>
+  {% include "presupuesto/_fuera_de_los_lotes_de_la_posicion.html" with angosto=False %}
+  {% if manzanas or etapas %}
+    <div data-agrupar-lotes>{% include "_filtro_de_lotes.html" with solo_agrupar=True %}</div>
+  {% endif %}
+  <div class="tabla tabla--ligada tabla--lista tabla--elegir" data-lotes>
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Lote</th>
+        </tr>
+      </thead>
+      {% if grupos %}
+        {% for grupo in grupos %}
+          <tbody data-grupo="{{ grupo.etiqueta }}">
+            {% include "_banda_de_grupo.html" with columnas=1 %}
+            {% for partida in grupo.filas %}{% include "almacen/_lote_de_la_salida.html" %}{% endfor %}
+          </tbody>
+        {% endfor %}
+      {% else %}
+        <tbody>
+          {% for partida in en_sus_lotes %}{% include "almacen/_lote_de_la_salida.html" %}{% endfor %}
+        </tbody>
+      {% endif %}
+    </table>
+  </div>
+{% endblock %}

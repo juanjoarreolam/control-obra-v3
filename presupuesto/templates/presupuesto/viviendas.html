@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+
+{% block titulo %}Viviendas · {{ presupuesto.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'presupuesto:presupuesto' presupuesto.pk %}">{{ presupuesto.nombre }}</a></li>
+        <li><span aria-current="page">Viviendas</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Viviendas de {{ presupuesto.nombre }}</h1>
+    <p class="titulo__meta"><span>{{ obra.nombre }}</span><span data-cuantas-viviendas>{{ total }} vivienda{{ total|pluralize }} en {{ filas|length }} lote{{ filas|length|pluralize }} vigente{{ filas|length|pluralize }}</span></p>
+  </div>
+
+  {% if prototipo.horizontal %}
+    <p class="texto-corrido">Vivienda horizontal: el prototipo no tiene niveles, así que cada lote es una vivienda. Su orientación se captura en la ficha de cada lote.</p>
+  {% endif %}
+
+  <div class="hoja hoja--suelta">
+    {% if not prototipo.horizontal %}
+      <aside class="hoja__lado" aria-labelledby="por-nivel">
+        <section class="lado__bloque">
+          <h2 id="por-nivel">Viviendas por nivel</h2>
+          {% if edita %}
+            <form method="post" class="formulario">
+              {% csrf_token %}
+              {% for etiqueta, orientaciones in capturado %}
+                <div>
+                  <label for="en-{{ etiqueta }}">{{ etiqueta }}</label>
+                  <input type="text" name="en-{{ etiqueta }}" id="en-{{ etiqueta }}" value="{{ orientaciones }}" list="orientaciones" aria-describedby="ayuda-orientaciones">
+                </div>
+              {% endfor %}
+              <p class="helptext" id="ayuda-orientaciones">La orientación de cada vivienda del nivel, separadas por comas (p. ej. {{ orientaciones|join:", " }}); no se repiten dentro del nivel. Vacío: el nivel no tiene viviendas. Se replican en cada lote sin excepciones.</p>
+              <datalist id="orientaciones">{% for orientacion in orientaciones %}<option value="{{ orientacion }}">{% endfor %}</datalist>
+              <button type="submit" class="boton">Guardar</button>
+            </form>
+          {% else %}
+            <dl class="propiedades propiedades--ajusta">
+              {% for etiqueta, orientaciones in capturado %}
+                <dt>{{ etiqueta }}</dt>
+                <dd>{% if orientaciones %}{{ orientaciones }}{% else %}<span class="tenue">Sin viviendas</span>{% endif %}</dd>
+              {% endfor %}
+            </dl>
+          {% endif %}
+          <p class="tenue" data-viviendas-por-lote>{{ prototipo.por_lote }} vivienda{{ prototipo.por_lote|pluralize }} por lote en el prototipo.</p>
+        </section>
+      </aside>
+    {% endif %}
+    <div class="hoja__principal">
+      <section class="seccion" aria-labelledby="por-lote">
+        <div class="seccion__cab">
+          <h2 id="por-lote">Por lote{% if filas %} <span class="seccion__cuenta">{{ filas|length }}</span>{% endif %}</h2>
+        </div>
+        {% if filas %}
+          <div class="tabla tabla--ligada tabla--lista tabla--elegir">
+            <table>
+              <thead>
+                <tr><th scope="col">Lote</th>{% if prototipo.horizontal %}<th scope="col">Orientación</th>{% endif %}<th scope="col" class="numero">Viviendas</th></tr>
+              </thead>
+              <tbody>
+                {% for fila in filas %}
+                  <tr data-viviendas-del-lote="{{ fila.lote.pk }}">
+                    <td class="celda--titulo" data-etiqueta="Lote"><a class="folio" href="{% url 'presupuesto:lote' fila.lote.pk %}">{{ fila.lote.nombre }}</a>{% if fila.lote.viviendas_con_excepcion and not prototipo.horizontal %} <span class="etiqueta">con excepción</span>{% endif %}</td>
+                    {% if prototipo.horizontal %}<td class="celda--folio" data-etiqueta="Orientación">{% if fila.lote.orientacion %}{{ fila.lote.orientacion }}{% else %}<span class="tenue">Sin capturar</span>{% endif %}</td>{% endif %}
+                    <td data-etiqueta="Viviendas" class="numero celda--monto">{{ fila.cuantas }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+              <tfoot>
+                <tr><th scope="row"{% if prototipo.horizontal %} colspan="2"{% endif %}>Total</th><td class="numero">{{ total }}</td></tr>
+              </tfoot>
+            </table>
+          </div>
+        {% else %}
+          <p class="vacio">El prototipo no tiene lotes vigentes.</p>
+        {% endif %}
+        <p class="tenue">Los lotes retirados no reciben viviendas.</p>
+      </section>
+    </div>
+
+  </div>
+{% endblock %}

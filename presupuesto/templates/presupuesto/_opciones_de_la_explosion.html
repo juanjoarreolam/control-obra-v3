@@ -1,0 +1,21 @@
+{% comment %}Las opciones de la explosión de insumos (`presupuesto.explosion.Opciones`), en la cadena de consulta: una casilla por tipo de recurso que trae el renglón y, en el control segmentado de pasos (`DESIGN.md`), la mano de obra a salario base, real o ambos, y la división (la de partida de control, solo en la vigente). Recibe `explosion` (`presupuesto.explosion.Explosion`), `es_vigente` y `version`: fuera de la vigente, la versión viaja oculta para no regresar a la vigente al cambiar una opción. En la de la obra, además, una casilla por presupuesto con versión vigente (`explosion.presupuestos`, `?presupuestos=`).{% endcomment %}
+<form method="get" class="opciones-de-la-explosion" data-opciones>
+  {% if not es_vigente %}<input type="hidden" name="version" value="{{ version.numero }}">{% endif %}
+  {% if explosion.presupuestos %}<fieldset data-presupuestos>
+    <legend>Presupuestos</legend>
+    {% for casilla in explosion.presupuestos %}<label data-casilla-de-presupuesto="{{ casilla.valor }}"><input type="checkbox" name="presupuestos" value="{{ casilla.valor }}"{% if casilla.marcada %} checked{% endif %}> {{ casilla.texto }}</label>{% endfor %}
+  </fieldset>{% endif %}
+  <fieldset data-tipos>
+    <legend>Tipos de recurso</legend>
+    {% for casilla in explosion.tipos %}<label data-tipo="{{ casilla.valor }}"><input type="checkbox" name="tipos" value="{{ casilla.valor }}"{% if casilla.marcada %} checked{% endif %}> {{ casilla.texto }}</label>{% endfor %}
+  </fieldset>
+  <fieldset data-salarios>
+    <legend>Mano de obra a</legend>
+    <div class="avance__pasos">{% for casilla in explosion.salarios %}<label class="avance__paso" data-salario="{{ casilla.valor }}"><input type="radio" name="salario" value="{{ casilla.valor }}"{% if casilla.marcada %} checked{% endif %}><span>{{ casilla.texto }}</span></label>{% endfor %}</div>
+  </fieldset>
+  <fieldset data-divisiones>
+    <legend>División</legend>
+    <div class="avance__pasos">{% for casilla in explosion.divisiones %}<label class="avance__paso" data-opcion-de-division="{{ casilla.valor }}"><input type="radio" name="division" value="{{ casilla.valor }}"{% if casilla.marcada %} checked{% endif %}><span>{{ casilla.texto }}</span></label>{% endfor %}</div>
+  </fieldset>
+  <button type="submit" class="boton boton--secundario">Ver</button>
+</form>

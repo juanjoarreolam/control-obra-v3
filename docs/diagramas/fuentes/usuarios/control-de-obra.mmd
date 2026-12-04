@@ -1,0 +1,260 @@
+%% Control de obra: qué captura, qué decide y qué consulta (matriz de serie del rol).
+%% Catálogo: docs/diagramas/catalogo.md, fila 5. Flujo completo: general/flujo-general.mmd.
+flowchart TB
+  subgraph entrada ["Lo que le llega"]
+    direction LR
+    avisoPrograma["<b>Aviso</b><br/>Obra sin programa semanal"]
+    avisoVersion["<b>Aviso</b><br/>Una versión del presupuesto le dejó partidas de control pendientes y conceptos sin partida (en la versión base: que elija sus partidas), con liga a «Por revisar»; la versión siguiente lo reemplaza o lo retira"]
+    avisoRechazo["<b>Aviso</b><br/>Dirección rechazó el contrato con contratista que capturó o envió, el cambio que propuso o la estimación de subcontrato que envió, con motivo"]
+    sinPendientes["<b>Bandeja de pendientes</b><br/>De serie no le llega nada: lo que captura lo busca en el menú de la obra"]
+  end
+
+  subgraph presupuesto ["Partidas de control y lotes, sobre la versión vigente"]
+    direction LR
+    elige["Elige las partidas de control en la rama modelo de cada prototipo (o en todo el árbol si no tiene lotes): agrupadores o conceptos, como el fierro, el molde y el colado de un muro, con su etiqueta de ubicación (la de un concepto, la de su agrupador) y un nombre corto opcional"]
+    deUnaVez["De una vez, con confirmación: cada concepto que aún no cuelga de una partida se vuelve partida, con su etiqueta propuesta; se salta lo que ya es partida"]
+    anidada{"¿Algún concepto quedaría en dos partidas, o la partida agruparía varios lotes?"}
+    noSeAnida["No se elige: las partidas no se anidan"]
+    replica["Se replican por posición en los demás lotes, con la etiqueta y el nombre corto de su partida modelo; lo que no casa queda pendiente en ese lote"]
+    juntar["Junta los conceptos marcados de un agrupador en una partida de varios conceptos, como las contraligas de una cimentación, con nombre corto obligatorio y la etiqueta de su agrupador"]
+    juntarValida{"¿Falta el nombre corto, algún concepto está dentro de otra partida o en otra de varios conceptos, o el que ya es partida tiene algo cargado?"}
+    noSeJunta["No se junta: dice qué lo impide"]
+    sustituye["Lo que ya era partida se sustituye, con sus réplicas"]
+    replicaVarios["Se replica en los demás lotes con los conceptos que casan por posición; avisa el lote donde no casa ninguno y el concepto que en su lote ya es de otra partida"]
+    cambiarConceptos{"¿Cambiar sus conceptos (al menos dos, de su agrupador) cuando ella o una réplica tiene algo cargado?"}
+    noSeCambian["No se cambian"]
+    nombreCorto["Cambia o borra el nombre corto en la rama modelo cuando quiera, aunque la partida ya tenga avance o requisiciones, sin historial; el de una de varios conceptos no se borra"]
+    versionNueva["Con cada versión nueva revisa «Por revisar»: conceptos sin partida, partidas retiradas, fuera de la rama modelo (sigue pendiente hasta que otra versión regrese su agrupador a la rama modelo) o una dentro de otra, y posiciones sin partida en la rama modelo, que se editan en su réplica del primer lote y solo avisan"]
+    desliga["Los conceptos que una versión saca de su agrupador se desligan de su partida de varios conceptos y no vuelven solos; uno nuevo no entra solo"]
+    pendienteBloquea["Una partida pendiente no admite avance, programa ni contratos, y no deja cerrar el saldo inicial"]
+    quitar{"¿Quitar una partida (con sus réplicas, todo o nada) que tiene requisiciones, compras previas, movimientos de almacén, avance, programa, concepto del cliente o contrato con contratista?"}
+    noSeQuita["No se quita"]
+    seQuita["Se quita"]
+    fichaLote["Ficha de cada lote: manzana y etapa, de los catálogos de la obra; la urbanización no lleva etapa"]
+    viviendas["Viviendas del prototipo: cuántas por nivel y su orientación; se replican en cada lote, también en el que una versión trae de vuelta sin excepciones"]
+    excepcion["En un lote agrega, quita u orienta viviendas como excepción, o lo regresa al prototipo"]
+
+    elige --> anidada
+    anidada -- "sí" --> noSeAnida
+    anidada -- "no" --> replica --> nombreCorto
+    deUnaVez --> replica
+    juntar --> juntarValida
+    juntarValida -- "sí" --> noSeJunta
+    juntarValida -- "no" --> sustituye --> replicaVarios
+    cambiarConceptos -- "sí" --> noSeCambian
+    cambiarConceptos -- "no: recalcula sus réplicas" --> replicaVarios
+    versionNueva --> desliga
+    versionNueva -- "las deja así o quita una" --> quitar
+    versionNueva --> pendienteBloquea
+    quitar -- "sí" --> noSeQuita
+    quitar -- "no" --> seQuita
+    fichaLote --> viviendas --> excepcion
+  end
+
+  subgraph saldoInicial ["Saldo inicial de avance, si la obra ya estaba en curso"]
+    direction LR
+    abrir{"¿La obra no tiene capturas de avance ni otro saldo inicial?"}
+    noAbre["No se abre"]
+    corteFijo["Desde que se abre, la fecha de corte de la obra ya no cambia"]
+    capturaSaldo["Captura el paso de cada partida al empezar el día de corte, lote por lote (atajos: todo al 100 % hasta aquí, copiar del lote anterior); mientras está abierto nadie captura avance"]
+    yaEsCorte{"¿Hoy ya es la fecha de corte o después?"}
+    noCierraAun["Aún no se cierra: la pantalla dice desde cuándo"]
+    quedanPendientes{"¿Quedan partidas pendientes para control de obra?"}
+    noCierra["No se cierra"]
+    saldoCerrado["Cerrado: cada paso mayor que cero queda como captura con la fecha de corte, sin foto, que no cuenta en ningún periodo; no se reabre: lo que falte se corrige con capturas"]
+
+    abrir -- "no" --> noAbre
+    abrir -- "sí" --> corteFijo --> capturaSaldo --> yaEsCorte
+    yaEsCorte -- "no" --> noCierraAun
+    yaEsCorte -- "sí" --> quedanPendientes
+    quedanPendientes -- "sí" --> noCierra
+    quedanPendientes -- "no" --> saldoCerrado
+  end
+
+  subgraph avance ["Avance"]
+    direction LR
+    captura["Captura el paso (0, 25, 50, 75, 100 %) de una partida en un lote, o de varias a la vez en la hoja del lote, con comentario opcional"]
+    saldoAbierto{"¿El saldo inicial de avance de la obra está abierto?"}
+    capturable{"¿La partida y el lote admiten capturas (ni retirados, ni pendientes, ni movidos a otro lote o fuera de los lotes)?"}
+    noCaptura["No se registra"]
+    mismoPaso{"¿Ya estaba en ese paso?"}
+    nadaNuevo["No se registra nada"]
+    subeOBaja{"¿Sube o baja el paso? Si unas partidas suben y otras bajan, pide las dos cosas"}
+    conFoto{"¿Trae de 1 a 5 fotos de cómo quedó, ninguna usada antes en otra captura?"}
+    sinFoto["No se registra"]
+    motivoBaja["Pide motivo"]
+    deContratista{"¿La partida en ese lote es de un contratista?"}
+    maistro["Elige el maistro mayor, activo en la obra, que hizo el trabajo"]
+    cuenta["Cuenta desde que se guarda, también en las partidas de un contratista; las fotos quedan en cada captura de esa vez"]
+
+    captura --> saldoAbierto
+    saldoAbierto -- "sí" --> noCaptura
+    saldoAbierto -- "no" --> capturable
+    capturable -- "no" --> noCaptura
+    capturable -- "sí" --> mismoPaso
+    mismoPaso -- "sí" --> nadaNuevo
+    mismoPaso -- "no" --> subeOBaja
+    subeOBaja -- "sube" --> conFoto
+    conFoto -- "no" --> sinFoto
+    conFoto -- "sí" --> deContratista
+    subeOBaja -- "baja" --> motivoBaja --> deContratista
+    deContratista -- "no: mano de obra propia" --> maistro --> cuenta
+    deContratista -- "sí" --> cuenta
+  end
+
+  subgraph programa ["Programa semanal y programa de entregas"]
+    direction LR
+    programaSemanal["Programa semanal por lote o en masa por posición: la semana en curso congelada, las 4 siguientes editables"]
+    reglasPrograma{"¿La partida se captura y no está ya al 100 %, el paso supera su paso de hoy y no baja entre semanas?"}
+    noSeGuarda["No se guarda: en la hoja del lote, nada; en masa, solo lo rechazado"]
+    cumplimiento["Cumplimiento: lo que alcanzó su paso con capturas hasta el fin de la semana, provisional mientras no termina. Con el saldo inicial de avance abierto, ninguna semana tiene cumplimiento ni se sugiere nada: espera a su cierre. Lo no cumplido de la semana pasada se sugiere para la siguiente a la en curso; lo acepta o lo descarta"]
+    fechaComprometida["Fecha comprometida de entrega de lotes del contrato, uno o varios a la vez"]
+    yaEntregado{"¿Alguno ya se entregó?"}
+    fechaFija["No se cambia: la entrega fija la fecha"]
+    cambia{"¿Cambia una fecha que ya tenía?"}
+    motivoFecha["Pide motivo y conserva la fecha original en su historial"]
+    fechaGuardada["Fecha comprometida guardada"]
+    leyenda["Leyenda de entregas: los lotes agrupados por fecha comprometida, para colorear el plano de conjunto fuera de la app"]
+    entrega["Registra la entrega de un lote con la fecha del acta, hoy o antes; una sola por lote"]
+
+    programaSemanal --> reglasPrograma
+    reglasPrograma -- "no" --> noSeGuarda
+    cumplimiento --> programaSemanal
+    fechaComprometida --> yaEntregado
+    yaEntregado -- "sí" --> fechaFija
+    yaEntregado -- "no" --> cambia
+    cambia -- "sí" --> motivoFecha --> fechaGuardada
+    cambia -- "no" --> fechaGuardada
+    fechaGuardada --> leyenda
+  end
+
+  subgraph contratoCliente ["Contrato con el cliente"]
+    direction LR
+    contrato["Contrato: número, periodo, monto, % de retención y empresa; sus lotes, cada uno en un solo contrato; un lote con fecha comprometida, entrega o unidades emitidas ya no se quita"]
+    adelantos["Anticipos, apoyo complementario, convenios modificatorios y planos de conjunto; un anticipo ya amortizado no se quita"]
+    catalogo["Catálogo: conceptos con clave del cliente, cantidad contractual, precio y unidad de conteo, ligados a posiciones"]
+    cerrado{"¿El catálogo ya se cerró (con el botón o al crear la primera estimación)?"}
+    conConvenio["Los datos contractuales de un concepto y los conceptos nuevos citan un convenio de catálogo, con historial; ningún concepto se quita. Unidad de conteo, posiciones y planos cambian sin convenio"]
+    conEmitidas{"¿El concepto tiene unidades en una estimación emitida?"}
+    noCambiaConteo["No cambia su unidad de conteo ni pierde posiciones (agregarle sí): pide cancelar desde la última estimación hacia atrás"]
+    ligaAMano{"¿Le liga posiciones mientras el borrador abierto le lleva volumen a mano?"}
+    noSeLiga["No se liga: cuenta por unidades o a mano, no por las dos"]
+
+    contrato --> adelantos --> catalogo --> cerrado
+    cerrado -- "sí" --> conConvenio
+    catalogo -- "cambia su unidad de conteo o le quita posiciones" --> conEmitidas
+    conEmitidas -- "sí" --> noCambiaConteo
+    catalogo -- "le liga posiciones" --> ligaAMano
+    ligaAMano -- "sí" --> noSeLiga
+  end
+
+  subgraph estimacionCliente ["Estimación al cliente"]
+    direction LR
+    crear{"¿El contrato ya tiene un borrador, o su catálogo está vacío?"}
+    noSeCrea["No se crea"]
+    borrador["Borrador con el número siguiente y la quincena propuesta"]
+    unidades["Unidades estimables: nivel, vivienda o edificio con sus partidas ligadas capturadas al 100 % hasta el fin del periodo; excluye las que no van. Una ya estimada no vuelve aunque baje, con aviso"]
+    aMano["Conceptos sin posiciones: captura el volumen y su generador en texto"]
+    sumaGenerador{"¿El generador suma el volumen?"}
+    noSuma["No se guarda"]
+    rebasaContractual{"¿Rebasa la cantidad contractual?"}
+    avisoContractual["Avisa, no bloquea"]
+    fotos["Elige fotos del avance o las sube aparte; en cualquier borrador, la foto de avance que ya no se propone deja de contar"]
+    caratula["Carátula: sobrescribe amortización y retención con motivo; deducciones, penalizaciones, liberación de retención"]
+    pesado["Si el PDF pasa de 20 MB, avisa en el borrador"]
+    completa{"¿Periodo capturado, los dos firmantes dados de alta por el administrador, y foto y plano en cada concepto?"}
+    noSeEmite["No se emite"]
+    emitida["Emitida sin más autorización: congela montos y guarda el PDF con firmas; ya no se edita"]
+    cancela{"¿Cancelarla? Solo la última emitida, con motivo"}
+    reemplazo["Si había un borrador posterior, se borra; borrador nuevo con el mismo número, precargado; vuelven a ser estimables las unidades que su concepto sigue contando así, de lotes que siguen en el contrato"]
+
+    crear -- "sí" --> noSeCrea
+    crear -- "no" --> borrador --> unidades --> rebasaContractual
+    borrador --> aMano --> sumaGenerador
+    sumaGenerador -- "no" --> noSuma
+    sumaGenerador -- "sí" --> rebasaContractual
+    rebasaContractual -- "sí" --> avisoContractual --> fotos
+    rebasaContractual -- "no" --> fotos
+    fotos --> caratula --> pesado --> completa
+    completa -- "no" --> noSeEmite
+    completa -- "sí" --> emitida --> cancela
+    cancela -- "sí" --> reemplazo
+  end
+
+  subgraph subcontratos ["Contratos con contratistas"]
+    direction LR
+    alta["Alta en borrador: contratista, subcontrato o destajo, % de IVA, % de retención y saldos a la fecha de alta; los anticipos, aparte"]
+    alcance["Alcance: posiciones de cualquier presupuesto de la obra, sus lotes y su precio; el importe de Opus es solo de referencia"]
+    entra{"¿Cada partida y lote es capturable y está fuera del alcance de otro contrato?"}
+    noEntra["No entra"]
+    enviaContrato["Lo envía a autorizar"]
+    porAutorizar["Mientras está por autorizar no se edita, ni sus anticipos"]
+    rechazadoContrato["Si dirección lo rechaza, vuelve a borrador con su motivo y le avisa a quien lo capturó y a quien lo envió; un cambio rechazado, a quien lo propuso"]
+    proponeCambio["Ya autorizado, todo cambio se propone como cambio al contrato; se revisa al proponer y otra vez al autorizar"]
+    retirado["Lo que una versión retiró del alcance se ve marcado y sigue en el monto hasta sacarlo; no deja enviar ni autorizar. En borrador se borra; autorizado, sale con un cambio"]
+    monto["Monto: lo ya estimado a la fecha de alta, más lo que sigue de su paso base a 100 %, más lo devengado por lo que salió; el cambio dice lo devengado que conservaría"]
+    abierta{"¿Hay una estimación de ese contrato por autorizar?"}
+    noOtra["No se arma la siguiente"]
+    estimacionSub["Estimación de subcontrato: precio × incremento del paso al fin del periodo, desde lo ya estimado o el paso base; lo que bajó queda por descontar. Ajusta periodo, amortización, retención y deducciones"]
+    enviable{"¿Importe mayor que cero y líquido no negativo?"}
+    noSeEnvia["No se envía"]
+    enviada["Enviada a autorizar: queda congelada; si dirección la rechaza, vuelve a borrador y le avisa a quien la envió, con liga al borrador"]
+
+    alta --> alcance --> entra
+    entra -- "no" --> noEntra
+    entra -- "sí" --> enviaContrato
+    enviaContrato -- "mientras dirección lo revisa" --> porAutorizar
+    enviaContrato -- "dirección lo rechaza" --> rechazadoContrato
+    enviaContrato -- "dirección lo autoriza" --> proponeCambio
+    enviaContrato -- "dirección lo autoriza" --> abierta
+    retirado -- "autorizado" --> proponeCambio
+    proponeCambio -- "al autorizarse una salida" --> monto
+    abierta -- "sí" --> noOtra
+    abierta -- "no" --> estimacionSub --> enviable
+    enviable -- "no" --> noSeEnvia
+    enviable -- "sí" --> enviada
+  end
+
+  subgraph otros ["Obra y maistros"]
+    direction LR
+    fichaObra["Ficha de la obra: domicilio y día de inicio de la semana"]
+    semanaFija{"¿Ya hay actividades programadas, nóminas semanales o una requisición propuesta viva?"}
+    diaFijo["El día de inicio ya no cambia"]
+    maistros["Maistros mayores: alta, baja sin borrarlos y en qué obras están"]
+
+    fichaObra --> semanaFija
+    semanaFija -- "sí" --> diaFijo
+  end
+
+  subgraph consulta ["Lo que consulta, con costos y precio de venta"]
+    direction LR
+    veCompras["Requisiciones, pedidos y pagos"]
+    veCuadre["Cuadre de cada pedido: lo pedido, lo recibido, lo facturado y lo pagado, con sus diferencias y «Revisar estatus» en el SAT; solo informa"]
+    veAlmacen["Existencias, salidas, traspasos, ajustes y conteos"]
+    veNomina["Nómina semanal y previa contra el valor ganado de mano de obra"]
+    veReporte["Reporte de costo: costo real contra presupuesto ganado por obra, por partida de control y por semana, con Excel; sin la bolsa de la obra ni lo recibido de ella"]
+    veAvance["Avance y cumplimiento del programa: la cifra de vivienda y aparte la de urbanización; etapa y manzana filtran solo lotes, y lo que una versión dejó fuera de los lotes se rotula así, sin cifra"]
+  end
+
+  entrada -- "obra sin programa" --> programa
+  entrada -- "versión que le deja pendientes" --> presupuesto
+  entrada -- "contrato, cambio o estimación rechazados" --> subcontratos
+  presupuesto -- "obra en curso" --> saldoInicial
+  presupuesto -- "partidas de control en su lote" --> avance
+  saldoInicial -- "al cerrarse, ya se captura avance" --> avance
+  avance -- "capturas: cumplimiento semanal" --> programa
+  presupuesto -- "posiciones" --> contratoCliente
+  contratoCliente -- "lotes del contrato" --> programa
+  contratoCliente -- "catálogo" --> estimacionCliente
+  avance -- "partidas al 100 %" --> estimacionCliente
+  presupuesto -- "posiciones" --> subcontratos
+  avance -- "paso al fin del periodo" --> subcontratos
+
+  classDef presupuesto fill:#e8f0fe,stroke:#1a56db,stroke-width:2px
+  classDef advertencia fill:#fff4e5,stroke:#d97706,stroke-width:2px
+  classDef bloqueo fill:#fdecea,stroke:#c62828,stroke-width:2px
+  classDef planeado stroke-dasharray:5 5
+
+  class anidada presupuesto
+  class replica,replicaVarios,motivoBaja,motivoFecha,avisoContractual,pesado advertencia
+  class noSeAnida,noSeJunta,noSeCambian,noCambiaConteo,noSeLiga,noSeQuita,pendienteBloquea,noAbre,corteFijo,noCierraAun,noCierra,noCaptura,sinFoto,noSeGuarda,fechaFija,noSeCrea,noSuma,noSeEmite,noEntra,porAutorizar,noOtra,noSeEnvia,diaFijo bloqueo

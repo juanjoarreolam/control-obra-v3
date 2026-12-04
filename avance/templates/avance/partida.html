@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block titulo %}{{ partida.nombre }} · Avance · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'avance:obra' obra.pk %}">Avance</a></li>
+        {% if fila.lote %}
+          <li><a href="{% url 'avance:lote' partida.presupuesto.pk fila.lote.pk %}#partida-{{ partida.pk }}">{{ fila.lote.nombre }}</a></li>
+        {% else %}
+          <li><a href="{% url 'avance:presupuesto' partida.presupuesto.pk %}#partida-{{ partida.pk }}">{{ partida.presupuesto.nombre }}</a></li>
+        {% endif %}
+        <li><span aria-current="page">{{ partida.nombre }}</span></li>
+      </ol>
+    </nav>
+    {% if otros_lotes %}
+      <div class="cabecera__acciones">
+        <a class="boton boton--secundario" href="{% url 'avance:posicion' partida.pk %}">Ver esta partida en todos los lotes</a>
+      </div>
+    {% endif %}
+  </header>
+
+  <div class="titulo titulo--con-cifra">
+    <div>
+      <h1>{{ partida.nombre }}</h1>
+      {# Bajo su nombre: su etiqueta o rótulo si tiene etiqueta o la hoja es de un lote (en urbanización, lo sin etiqueta no dice «Sin área») y no está vacío (la que quedó fuera de los lotes, sin etiqueta, no lleva rótulo: el estilo separa con « · »), su lote y el presupuesto. #}
+      <p class="titulo__meta" data-bajo-su-nombre>{% if partida.etiqueta or fila.lote %}{% if partida.etiqueta_o_rotulo %}<span>{{ partida.etiqueta_o_rotulo }}</span>{% endif %}{% endif %}{% if fila.lote %}<span>{{ fila.lote.nombre }}</span>{% endif %}<span>{{ partida.presupuesto.nombre }}</span></p>
+    </div>
+    <p class="cifra" data-paso-de-hoy>{{ fila.paso }} %<small>paso de hoy</small></p>
+  </div>
+
+  {% if not fila.capturable %}
+    <p class="tenue" data-solo-lectura>{{ fila.solo_lectura|capfirst }}: su avance se ve, pero no se captura.</p>
+  {% endif %}
+  {% if saldo_abierto %}
+    <p class="mensaje mensaje--warning">Control de obra está capturando el saldo inicial de avance de la obra: nadie captura avance hasta que lo cierre.</p>
+  {% endif %}
+
+  <div class="hoja hoja--suelta hoja--avance{% if not captura %} hoja--sola{% endif %}">
+    {% if captura %}
+      <div class="hoja__principal">
+        <form method="post" class="formulario captura-de-avance" data-captura-de-avance data-subida="{% url 'avance:subida' obra.pk %}" data-maximo="{{ maximo_de_fotos }}">
+          {% csrf_token %}
+          {% if error %}<div class="errores" role="alert" data-rechazo><p>{{ error }}</p></div>{% endif %}
+          {% if pide_maistro %}
+            {% include "avance/_maistro.html" with ayuda="También al bajar el paso: el valor ganado se le atribuye o se le descuenta." %}
+          {% endif %}
+          <fieldset>
+            <legend>Paso</legend>
+            <div class="avance__pasos" role="radiogroup" aria-label="Paso">
+              {% for paso in pasos %}
+                <label class="avance__paso"><input type="radio" name="paso" value="{{ paso }}"{% if paso|stringformat:"d" == paso_elegido %} checked{% endif %}><span>{{ paso }} %</span></label>
+              {% endfor %}
+            </div>
+          </fieldset>
+
+          {% include "avance/_fotos.html" with ayuda="Tómalas con la cámara o elígelas de la galería. Subir el paso pide al menos una." %}
+
+          <div class="campos">
+            <div>
+              <label for="motivo">Motivo, si baja</label>
+              <textarea id="motivo" name="motivo" rows="2">{{ motivo }}</textarea>
+            </div>
+            <div>
+              <label for="comentario">Comentario (opcional)</label>
+              <textarea id="comentario" name="comentario" rows="2">{{ comentario }}</textarea>
+            </div>
+          </div>
+          <button type="submit" class="boton boton--fijo">Registrar avance</button>
+        </form>
+        <script src="{% static 'js/subir-foto.js' %}" defer></script>
+        <script src="{% static 'js/fotos-de-avance.js' %}" defer></script>
+      </div>
+    {% endif %}
+
+    <section class="hoja__lado historial-de-avance" aria-label="Historial" data-historial>
+      <h2>Historial</h2>
+      {% if historial %}
+        <ol class="avance__historial">
+          {% for c, urls, sin_foto in historial %}
+            <li class="captura-pasada{% if forloop.counter > 1 %} captura-pasada--anterior{% endif %}">
+              <div class="captura-pasada__cab">
+                <div>
+                  <p class="captura-pasada__fecha">{{ c.fecha|date:"d/m/Y" }}{% if c.saldo_inicial %} · saldo inicial{% endif %}</p>
+                  <p class="tenue">{{ c.capturada_por.get_full_name|default:c.capturada_por.username }}{% if c.maistro %} · maistro {{ c.maistro.nombre }}{% endif %}</p>
+                </div>
+                <p class="captura-pasada__paso">{{ c.paso }} %</p>
+              </div>
+              {% if c.motivo %}<p><strong>Motivo:</strong> {{ c.motivo|linebreaksbr }}</p>{% endif %}
+              {% if c.comentario %}<p>{{ c.comentario|linebreaksbr }}</p>{% endif %}
+              {% if urls %}
+                <ul class="fotos-de-avance__lista">
+                  {% for url in urls %}<li><a href="{{ url }}"><img loading="lazy" decoding="async" src="{{ url }}" alt="Foto {{ forloop.counter }} del {{ c.fecha|date:'d/m/Y' }}"></a></li>{% endfor %}
+                </ul>
+              {% elif sin_foto %}
+                <p class="tenue">{{ sin_foto }}</p>
+              {% endif %}
+            </li>
+          {% endfor %}
+        </ol>
+      {% else %}
+        <p class="vacio">Sin capturas en {% if fila.lote %}este lote{% else %}este presupuesto{% endif %}: está en <strong>0 %</strong>.</p>
+      {% endif %}
+    </section>
+  </div>
+{% endblock %}

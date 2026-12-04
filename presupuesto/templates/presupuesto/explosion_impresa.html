@@ -1,0 +1,22 @@
+{% extends "presupuesto/impresion_de_la_explosion.html" %}
+
+{% block titulo %}Explosión · {{ renglon }}{% endblock %}
+
+{% block datos %}
+  <div data-dato="obra"><dt>Obra</dt><dd>{{ presupuesto.obra.nombre }}</dd></div>
+  <div data-dato="presupuesto"><dt>Presupuesto</dt><dd>{{ presupuesto.nombre }}</dd></div>
+  <div data-dato="renglon"><dt>Renglón</dt><dd>{{ renglon }}</dd></div>
+  <div data-dato="version"><dt>Versión</dt><dd>{% if es_vigente %}vigente ({{ version.numero }}){% else %}{{ version.numero }}, no vigente{% endif %}</dd></div>
+  {% if explosion.duena %}<div data-partida-de-la-explosion><dt>Partida de control</dt><dd>{% if explosion.duena.propia %}Es la partida{% else %}En la partida{% endif %} {{ explosion.duena.partida.nombre }}</dd></div>{% endif %}
+{% endblock %}
+
+{% block cuerpo %}
+  {% if explosion.con_insumos %}
+    {% include "presupuesto/_sin_salarios_de_la_explosion.html" %}
+    {% include "presupuesto/_total_de_la_explosion.html" with titulo="Total del renglón" %}
+    {% if explosion.secciones %}{% include "presupuesto/_secciones_de_la_explosion.html" with ancla="" %}{% endif %}
+    {% include "presupuesto/_por_partida_de_la_explosion.html" with ancla="" %}
+  {% else %}
+    {% include "presupuesto/_explosion_vacia.html" %}
+  {% endif %}
+{% endblock %}

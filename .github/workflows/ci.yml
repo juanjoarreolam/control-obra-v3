@@ -1,0 +1,184 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  # ready_for_review: marcar lista la PR borrador dispara la suite completa. labeled: ponerle la
+  # etiqueta suite-completa también.
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+  # A mano, desde la pestaña Actions o con `gh workflow run CI --ref main`: la suite completa en
+  # la rama que se elija.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Si corre la suite completa (ver abajo). Es la cadena «true» o «false».
+env:
+  SUITE_COMPLETA: >-
+    ${{ github.event_name == 'workflow_dispatch' || (
+      github.event_name == 'pull_request' && !github.event.pull_request.draft && (
+        github.event.action == 'opened' || github.event.action == 'ready_for_review' ||
+        (github.event.action == 'labeled' && github.event.label.name == 'suite-completa') ||
+        (github.event.action != 'labeled' &&
+          contains(github.event.pull_request.labels.*.name, 'suite-completa')))) }}
+
+# Poner otra etiqueta a la PR dispara una corrida (solo lint) que no debe cancelar la suite que
+# va: lleva su propio grupo.
+concurrency:
+  group: >-
+    ci-${{ github.ref }}${{ github.event.action == 'labeled' &&
+    github.event.label.name != 'suite-completa' && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
+
+# `lint` (el lint, la prueba de arquitectura y las migraciones) corre siempre. La suite completa
+# (`pruebas` y `navegador`, ~65 min facturados) solo en una PR que no es borrador, cuando:
+#   - se abre ya lista o se marca lista (`gh pr ready`), o
+#   - lleva la etiqueta suite-completa: al ponérsela y en cada push mientras la tenga.
+# Antes de fusionar: trae main a la rama si cambió desde su última suite y ponle la etiqueta
+# (`gh pr edit N --add-label suite-completa`); se fusiona con ese verde. En main no corre: la PR ya
+# la pasó con main adentro (a mano: workflow_dispatch).
+# Antes corría en cada push de una PR lista y en main. Con varias specs a la vez, cada spec que
+# entraba a main obligaba a fusionar main en las demás, y cada fusión repetía la suite: el 3 y 4 dic
+# 2026, 35 suites completas (~2,370 min) en día y medio, 70% de los minutos del mes. Antes aún,
+# cada fusión de un ticket a la PR borrador la corría, unas 5 veces por spec.
+#
+# La suite ya no cabe en una máquina de GitHub (2 núcleos) dentro de un tope razonable: hasta el
+# 24 nov 2026 las pruebas sin navegador tardaban de 11 a 26 min con `-n auto`, con cortes
+# ocasionales en el tope sin fallos, y las de navegador, en serie, ~2.6 s cada una (406 en 17:25
+# de pytest). Por eso cada job corre en partes, una por máquina: `--parte K/N` (tests/partes.py,
+# plugin de conftest.py) deja la parte K de N de lo que eligió `-m`, por archivos completos y
+# repartidos por número de pruebas. N es el largo de la lista `parte` de la matriz
+# (`strategy.job-total`): para repartir en más partes, se alarga la lista, sin pasar del número de
+# archivos (una parte vacía sale en rojo con «no tests collected»). Con `fail-fast: false`, una
+# parte roja no cancela las demás y la corrida muestra todas las pruebas que fallan. Actions añade
+# la parte al nombre del job («Pruebas (2)»); el nombre no lleva `matrix`, porque un job saltado
+# (en borrador) no expande la matriz y mostraría la expresión sin evaluar.
+#
+# Si una parte se corta por tope, mira en el log de su paso de pruebas: el error de Postgres
+# «canceling statement due to statement timeout» (o «lock timeout») trae el SQL atorado y la prueba
+# que lo lanzó (#493); si no hay, busca «Timeout (0:05:00)!», el volcado de faulthandler con la
+# pila de cada hilo de la prueba que pasó de 5 minutos. Al final del paso de `pruebas`, «slowest
+# 25 durations» lista las más lentas de esa parte. Si una parte se acerca al tope sin atorones, la
+# salida es una parte más.
+jobs:
+  lint:
+    name: Lint, arquitectura y migraciones
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      suite-completa: ${{ env.SUITE_COMPLETA }}
+
+    # El servicio y el entorno van una vez, con ancla (&): los jobs de pruebas los repiten con
+    # alias (*), para que la próxima versión de Postgres cambie en un solo lugar.
+    services: &servicios
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: control_obra
+          POSTGRES_PASSWORD: control_obra
+          POSTGRES_DB: control_obra
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U control_obra"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+
+    env: &entorno
+      SECRET_KEY: solo-para-ci
+      POSTGRES_DB: control_obra
+      POSTGRES_USER: control_obra
+      POSTGRES_PASSWORD: control_obra
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: "5432"
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          enable-cache: true
+
+      - name: Instalar dependencias
+        run: uv sync --locked
+
+      - name: Lint
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+
+      - name: Prueba de arquitectura
+        run: uv run pytest tests/test_arquitectura.py
+
+      - name: Migraciones al día
+        run: uv run python manage.py makemigrations --check --dry-run
+
+  pruebas:
+    name: Pruebas
+    needs: lint
+    if: needs.lint.outputs.suite-completa == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [1, 2, 3]
+    services: *servicios
+    env: *entorno
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          enable-cache: true
+
+      - name: Instalar dependencias
+        run: uv sync --locked
+
+      # En paralelo, con un archivo por proceso, como la suite local. Los topes de Postgres van solo
+      # aquí: libpq lee PGOPTIONS, así que ni config/settings.py ni producción cambian. La espera
+      # más larga del arnés de hilos (tests/hilos.py) es de 30 s, por debajo de los 60 s del
+      # lock_timeout.
+      - name: Pruebas
+        env:
+          PGOPTIONS: "-c statement_timeout=120s -c lock_timeout=60s"
+        run: >-
+          uv run pytest --fail-on-template-vars -m "not navegador" -n auto --dist loadfile
+          --parte ${{ matrix.parte }}/${{ strategy.job-total }} --durations=25
+
+  navegador:
+    name: Pruebas en navegador
+    needs: lint
+    if: needs.lint.outputs.suite-completa == 'true'
+    runs-on: ubuntu-latest
+    # En serie, sin -n: cada proceso levantaría su servidor y su Chromium en una máquina de 2
+    # núcleos.
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [1, 2, 3, 4]
+    services: *servicios
+    env: *entorno
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          enable-cache: true
+
+      - name: Instalar dependencias
+        run: uv sync --locked
+
+      - name: Instalar Chromium
+        run: uv run playwright install --with-deps chromium
+
+      # Chromium (Playwright) sobre el servidor de pruebas: las que usan el fixture `navegador`.
+      - name: Pruebas en navegador
+        run: uv run pytest -m navegador --parte ${{ matrix.parte }}/${{ strategy.job-total }}
+

@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+
+{% block titulo %}Cumplimiento de {% if lote %}{{ lote.nombre }}{% else %}{{ presupuesto.nombre }}{% endif %} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'programa:cumplimiento' obra.pk %}{% if consulta %}?{{ consulta }}{% endif %}">Cumplimiento semanal</a></li>
+        {% if lote %}
+          <li><a href="{% url 'programa:cumplimiento_del_presupuesto' presupuesto.pk %}{% if consulta %}?{{ consulta }}{% endif %}">{{ presupuesto.nombre }}</a></li>
+          <li><span aria-current="page">{{ lote.nombre }}</span></li>
+        {% else %}
+          <li><span aria-current="page">{{ presupuesto.nombre }}</span></li>
+        {% endif %}
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>{% if lote %}{{ lote.nombre }}{% else %}{{ presupuesto.nombre }}{% endif %}</h1>
+    <p class="titulo__meta">{% if lote %}<span>{{ presupuesto.nombre }}</span>{% endif %}<span>cumplimiento semanal de cada actividad</span></p>
+  </div>
+
+  {% if not semana %}
+    <p class="vacio">Aún no hay semanas congeladas con actividades programadas: el cumplimiento sale del programa semanal.</p>
+  {% else %}
+    {% include "programa/_semana_del_cumplimiento.html" %}
+
+    <div class="hoja">
+      <div class="hoja__lado">
+        {% include "programa/_resumen_del_cumplimiento.html" with cumplimiento=del_lote.cumplimiento titulo="Cumplimiento" %}
+      </div>
+
+      <div class="hoja__principal">
+        {% if del_lote.actividades %}
+          <div class="tabla tabla--lista programa__actividades">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Partida</th>
+                  <th scope="col" class="numero">Esperado y alcanzado</th>
+                  <th scope="col">Estado</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for actividad in del_lote.actividades %}
+                  <tr data-partida="{{ actividad.partida.pk }}"{% if actividad.marca %} class="renglon--apagado"{% endif %}>
+                    <td class="celda--titulo">{{ actividad.partida.nombre }}{% if actividad.marca %}<span class="tenue programa__no-cuenta">No cuenta en el cumplimiento.</span>{% endif %}</td>
+                    <td class="numero celda--folio"><span class="programa__alcanzado">Esperado {{ actividad.paso }} %{% if actividad.alcanzado is not None %} · alcanzado {{ actividad.alcanzado }} %{% endif %}</span></td>
+                    <td class="celda--estado">{% if actividad.marca %}<span class="etiqueta etiqueta--retirada" data-marca>{{ actividad.marcada.rotulo|capfirst }}</span>{% elif actividad.alcanzado is None %}{% elif actividad.cumplida %}<span class="etiqueta etiqueta--cumplida">Cumplida</span>{% else %}<span class="etiqueta etiqueta--no-cumplida">No cumplida</span>{% endif %}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="vacio">Sin actividades programadas esa semana.</p>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
+{% endblock %}

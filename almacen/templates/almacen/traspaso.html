@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% load de_la_pantalla %}
+
+{% block titulo %}{{ traspaso }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>Almacén</li>
+        <li><a href="{% url 'almacen:traspasos' traspaso.origen.pk %}">Traspasos de {{ traspaso.origen }}</a></li>
+        <li><span aria-current="page">{{ traspaso }}</span></li>
+      </ol>
+    </nav>
+    <div class="cabecera__acciones">
+      <a class="boton boton--secundario" href="{% url 'almacen:traspasos' traspaso.destino.pk %}">Traspasos de {{ traspaso.destino }}</a>
+      {% if recibe %}<a class="boton" href="{% url 'almacen:recibir_traspaso' traspaso.pk %}">{% include "_icono.html" with nombre="recibir" %}Recibir</a>{% endif %}
+    </div>
+  </header>
+
+  <div class="titulo">
+    <div class="titulo__fila">
+      <h1>De {{ traspaso.origen }} a {{ traspaso.destino }}</h1>
+      {% if traspaso.en_transito %}<span class="etiqueta etiqueta--enviado">En tránsito</span>{% else %}<span class="etiqueta etiqueta--recibido">Recibido</span>{% endif %}
+    </div>
+    <p class="titulo__meta"><span class="folio">{{ traspaso }}</span><span>{{ traspaso.enviado_en|date:"j M Y" }}</span></p>
+  </div>
+
+  {% if traspaso.en_transito %}
+    <p class="espera"><span class="espera__texto">{% include "_icono.html" with nombre="pendientes" %}<span>En tránsito: aún no se recibe en {{ traspaso.destino }}</span></span></p>
+  {% endif %}
+
+  <div class="hoja">
+    <div class="hoja__principal">
+      <section class="seccion" aria-labelledby="enviado">
+        <div class="seccion__cab">
+          <h2 id="enviado">Lo que se envió <span class="seccion__cuenta">{{ renglones|length }}</span></h2>
+        </div>
+        <div class="tabla tabla--insumos">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Insumo</th>
+                <th scope="col" class="numero">Enviado</th>
+                {% if not traspaso.en_transito %}<th scope="col">Recepción</th>{% endif %}
+                {% if renglones.0.costo_unitario is not None %}
+                  <th scope="col" class="numero">Costo promedio</th>
+                  <th scope="col" class="numero">Importe</th>
+                {% endif %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for r in renglones %}
+                <tr data-renglon="{{ r.renglon.pk }}">{% include "almacen/_renglon_de_traspaso.html" %}</tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <aside class="hoja__lado" aria-label="Datos del traspaso">
+      {% if traspaso.nota or traspaso.nota_de_recepcion and not traspaso.en_transito %}
+        <dl class="propiedades propiedades--texto">
+          {% if traspaso.nota %}<dt>Nota</dt><dd>{{ traspaso.nota|linebreaksbr }}</dd>{% endif %}
+          {% if traspaso.nota_de_recepcion and not traspaso.en_transito %}<dt>Llegó distinto</dt><dd>{{ traspaso.nota_de_recepcion|linebreaksbr }}</dd>{% endif %}
+        </dl>
+      {% endif %}
+      <section class="lado__bloque" aria-label="Firmas">
+        <dl class="vida">
+          <div class="vida__paso">
+            <dt class="vida__que">Envió</dt>
+            <dd class="vida__quien">{{ traspaso.enviado_por }}</dd>
+            <dd class="vida__cuando">{{ traspaso.enviado_en|date:"j M Y, H:i" }}</dd>
+          </div>
+          {% if traspaso.en_transito %}
+            <div class="vida__paso vida__paso--espera">
+              <dt class="vida__que">Recibe</dt>
+              <dd class="vida__quien">{{ traspaso.destino }}</dd>
+            </div>
+          {% else %}
+            <div class="vida__paso{% if traspaso.recibido_en|es_reciente %} vida__paso--recien{% endif %}">
+              <dt class="vida__que">Recibió</dt>
+              <dd class="vida__quien">{{ traspaso.recibido_por }}</dd>
+              <dd class="vida__cuando">{{ traspaso.recibido_en|date:"j M Y, H:i" }}</dd>
+            </div>
+          {% endif %}
+        </dl>
+      </section>
+    </aside>
+  </div>
+{% endblock %}

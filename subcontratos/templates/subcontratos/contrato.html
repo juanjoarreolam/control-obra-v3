@@ -1,0 +1,341 @@
+{% extends "base.html" %}
+{% load de_la_pantalla del_subcontrato %}
+
+{% block titulo %}{{ contrato.folio }} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'subcontratos:contratos' obra.pk %}">Contratistas</a></li>
+        <li><span aria-current="page">{{ contrato.folio }}</span></li>
+      </ol>
+    </nav>
+    {% if ve_estimaciones or autorizado or envia or edita %}
+      <div class="cabecera__acciones">
+        {% if ve_estimaciones %}<a class="boton boton--secundario" href="{% url 'subcontratos:estimaciones' contrato.pk %}">Estimaciones del {{ contrato.folio }}</a>{% endif %}
+        {% if autorizado %}<a class="boton boton--secundario" href="{% url 'subcontratos:pagos' contrato.pk %}" title="Del anticipo y de las estimaciones autorizadas">Pagos del {{ contrato.folio }}</a>{% endif %}
+        {% if envia or edita %}<a class="boton boton--secundario" href="{% url 'subcontratos:datos' contrato.pk %}">{% if en_borrador %}Editar datos{% else %}Cambiar IVA o retención{% endif %}</a>{% endif %}
+        {% if envia %}
+          <form method="post" action="{% url 'subcontratos:enviar' contrato.pk %}">
+            {% csrf_token %}
+            <button type="submit" class="boton">Enviar a autorización</button>
+          </form>
+        {% endif %}
+      </div>
+    {% endif %}
+  </header>
+
+  <div class="titulo">
+    <div class="titulo__fila">
+      <h1>{{ contrato.get_tipo_display }} con {{ contrato.contratista }}</h1>
+      <span class="etiqueta etiqueta--{{ contrato.estado }}">{{ contrato.get_estado_display }}</span>
+    </div>
+    <p class="titulo__meta">
+      <span class="folio">{{ contrato.folio }}</span>
+      <span>{{ obra.nombre }}</span>
+      {% if ve_montos %}<span class="titulo__total" data-monto-del-titulo>{{ monto|pesos }} monto sin IVA</span>{% endif %}
+    </p>
+  </div>
+
+  {% if autoriza %}
+    <section class="espera" aria-labelledby="autorizacion" data-autorizacion>
+      <div class="espera__texto">
+        {% include "_icono.html" with nombre="pendientes" %}
+        <div>
+          <strong id="autorizacion">Autorización</strong>
+          <span>Al autorizarlo, cada partida × lote de su alcance queda de este contratista con su avance de hoy como paso base.</span>
+        </div>
+      </div>
+      <div class="acciones">
+        {% if espera_al_saldo %}
+          <p class="tenue texto-corrido" data-espera-al-saldo>{{ espera_al_saldo }}</p>
+        {% else %}
+          <form method="post" action="{% url 'subcontratos:autorizar' contrato.pk %}">
+            {% csrf_token %}
+            <button type="submit" class="boton">Autorizar contrato</button>
+          </form>
+        {% endif %}
+        <details class="accion">
+          <summary class="boton boton--peligro">Rechazar</summary>
+          <form method="post" action="{% url 'subcontratos:rechazar' contrato.pk %}" class="formulario">
+            {% csrf_token %}
+            <label for="rechazar">Motivo (vuelve a borrador y se avisa a quien lo capturó y a quien lo envió)</label>
+            <input type="text" name="motivo" id="rechazar" required>
+            <button type="submit" class="boton boton--peligro">Rechazar contrato</button>
+          </form>
+        </details>
+      </div>
+    </section>
+  {% elif contrato.estado == "por_autorizar" %}
+    <p class="espera" data-por-autorizar><span class="espera__texto">{% include "_icono.html" with nombre="pendientes" %}<span>Por autorizar: no se edita mientras dirección lo revisa.</span></span></p>
+  {% endif %}
+
+  {% if en_borrador and contrato.motivo_del_rechazo %}
+    <p class="mensaje mensaje--warning"><strong>Rechazado:</strong> {{ contrato.motivo_del_rechazo }} <span class="tenue">· {{ contrato.rechazado_por }}, {{ contrato.rechazado_en|date:"j M Y, H:i" }}</span></p>
+  {% endif %}
+
+  <div class="hoja">
+    <div class="hoja__principal">
+      <section class="seccion" aria-labelledby="alcance">
+        <div class="seccion__cab">
+          <h2 id="alcance">Alcance{% if cuenta_de_renglones %} <span class="seccion__cuenta" data-cuenta-de-renglones>{{ cuenta_de_renglones }}</span>{% endif %}</h2>
+          {% if edita %}<a class="boton boton--secundario" href="{% url 'subcontratos:alcance' contrato.pk %}">{% if en_borrador %}Agregar o cambiar posiciones{% else %}Proponer un cambio al alcance{% endif %}</a>{% endif %}
+        </div>
+        {% if cuenta_de_renglones %}
+          <div class="tabla tabla--apilada tabla--alcance" data-alcance>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Posición</th>
+                  <th scope="col">Lotes</th>
+                  {% if ve_montos %}
+                    <th scope="col" class="numero">Precio por lote</th>
+                    <th scope="col" class="numero">Monto</th>
+                    <th scope="col" class="numero">{{ lectura_de_opus.rotulo }}</th>
+                  {% endif %}
+                </tr>
+              </thead>
+              {% for g in grupos %}{% with grupo=g.grupo %}
+                <tbody data-grupo="{{ grupo.etiqueta }}">
+                  {% include "_banda_de_grupo.html" with columnas=columnas %}
+                  {% for fila in grupo.filas %}
+                    <tr data-renglon>
+                      <td class="alcance__posicion">
+                        <span data-posicion>{% if edita and fila.se_abre %}<a href="{% url 'subcontratos:renglon' contrato.pk fila.posicion_id %}"><strong>{{ fila.nombre }}</strong></a>{% else %}<strong>{{ fila.nombre }}</strong>{% endif %}</span>{% if fila.retirada %} <span class="etiqueta etiqueta--retirada" data-retirada>retirada</span>{% endif %}
+                      </td>
+                      <td class="alcance__lotes">
+                        {% if fila.lotes_retirados %}{% with cuantos=fila.lotes_retirados|length %}
+                          <p class="alcance__retirados" data-lotes-retirados><span class="etiqueta etiqueta--falta">{{ cuantos }} lote{{ cuantos|pluralize }} retirado{{ cuantos|pluralize }}</span>{% if ve_montos %} sigue{{ cuantos|pluralize:"n" }} contando en el monto hasta sacarlo{{ cuantos|pluralize }}{% endif %}</p>
+                        {% endwith %}{% endif %}
+                        {% if fila.lotes %}
+                          {% for lotes in fila.lotes %}
+                            <details class="alcance__plegado" data-lotes="{{ lotes.etiqueta }}">
+                              <summary data-cuenta-de-lotes>{{ lotes.etiqueta }} · {{ lotes.cuenta }} lote{{ lotes.cuenta|pluralize }}</summary>
+                              <ul class="alcance__lista">{% for f in lotes.filas %}{% include "subcontratos/_lote_del_alcance.html" %}{% endfor %}</ul>
+                            </details>
+                          {% endfor %}
+                        {% elif fila.con_lotes and fila.partidas %}
+                          <details class="alcance__plegado" data-lotes>
+                            <summary data-cuenta-de-lotes>{{ fila.partidas|length }} lote{{ fila.partidas|length|pluralize }}</summary>
+                            <ul class="alcance__lista">{% for f in fila.partidas %}{% include "subcontratos/_lote_del_alcance.html" %}{% endfor %}</ul>
+                          </details>
+                        {% else %}
+                          <ul class="alcance__lista">{% for f in fila.partidas %}{% include "subcontratos/_lote_del_alcance.html" %}{% empty %}<li class="tenue">Ninguno</li>{% endfor %}</ul>
+                        {% endif %}
+                        {% if fila.quitadas %}
+                          <details class="alcance__plegado" data-quitadas>
+                            <summary>Salieron {{ fila.quitadas|length }}</summary>
+                            <ul class="alcance__lista">{% for q in fila.quitadas %}<li class="tenue" data-quitada>Salió {% if q.lote %}{{ q.lote.nombre }}{% endif %} el {{ q.quitada_el|date:"j M Y" }} en {{ q.paso_al_quitar }} %{% if q.devengado %} · {{ q.devengado|pesos }} devengados{% endif %}</li>{% endfor %}</ul>
+                          </details>
+                        {% endif %}
+                      </td>
+                      {% if ve_montos %}
+                        <td data-etiqueta="Precio por lote" class="numero">${{ fila.precio|floatformat:"2g" }}</td>
+                        <td data-etiqueta="Monto" class="numero alcance__monto" data-monto-del-renglon>{{ fila.monto|pesos }}{% if fila.devengado_de_lo_que_salio %}<span class="tenue">incluye {{ fila.devengado_de_lo_que_salio|pesos }} devengados de lo que salió</span>{% endif %}</td>
+                        <td data-etiqueta="{{ lectura_de_opus.rotulo }}" class="numero tenue-cifra" data-opus-del-renglon>${{ fila.opus|floatformat:"2g" }}</td>
+                      {% endif %}
+                    </tr>
+                  {% endfor %}
+                  {% if ve_montos %}{% include "_banda_de_grupo.html" with columnas=columnas pie=True subtotal=grupo.subtotal subtotal_escrito=grupo.subtotal|pesos con_segundo=True segundo=g.opus nombre_del_segundo=lectura_de_opus.rotulo %}{% endif %}
+                </tbody>
+              {% endwith %}{% endfor %}
+              {% if ve_montos %}
+                <tfoot>
+                  {% if contrato.ya_estimado %}
+                    <tr data-ya-estimado-en-el-pie>
+                      <th scope="row" colspan="3">Ya estimado a la fecha de alta</th>
+                      <td class="numero" data-etiqueta="Monto">{{ contrato.ya_estimado|pesos }}</td>
+                      <td></td>
+                    </tr>
+                  {% endif %}
+                  <tr data-total-del-alcance>
+                    <th scope="row" colspan="3">Total</th>
+                    <td class="numero" data-etiqueta="Monto">{{ monto|pesos }}</td>
+                    <td class="numero" data-etiqueta="{{ lectura_de_opus.rotulo }}" data-opus-del-total>${{ opus|floatformat:"2g" }}</td>
+                  </tr>
+                </tfoot>
+              {% endif %}
+            </table>
+          </div>
+          {% if ve_montos %}
+            {% if lectura_de_opus.de_mano_de_obra %}
+              <p class="tenue" data-nota-de-opus>{{ lectura_de_opus.rotulo }}: la mano de obra a salario {% if lectura_de_opus.a_salario_real %}real{% else %}base{% endif %} de esas mismas partidas × lotes, al 100 %, solo como referencia.</p>
+            {% else %}
+              <p class="tenue" data-nota-de-opus>{{ lectura_de_opus.rotulo }}: el importe del presupuesto de esas mismas partidas × lotes, solo como referencia.</p>
+            {% endif %}
+            {% include "subcontratos/_opus_a_salario_real.html" with lectura=lectura_de_opus %}
+          {% endif %}
+          {% if conserva_devengado %}<p class="tenue" data-por-que-no-baja>Lo que salió con avance sigue en el monto por lo devengado hasta el paso con que salió: sacarlo no baja lo que ya se ganó.</p>{% endif %}
+        {% else %}
+          <p class="vacio">Sin alcance todavía.{% if edita %} Agrega la primera posición.{% endif %}</p>
+        {% endif %}
+      </section>
+
+      <section class="seccion" aria-labelledby="anticipos">
+        <div class="seccion__cab">
+          <h2 id="anticipos">Anticipos{% if anticipos %} <span class="seccion__cuenta">{{ anticipos|length }}</span>{% endif %}</h2>
+        </div>
+        {% if anticipos %}
+          <div class="tabla tabla--apilada tabla--anticipos">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Fecha</th>
+                  {% if ve_montos %}<th scope="col" class="numero">Monto sin IVA</th>{% endif %}
+                  {% if form_de_anticipo %}<th scope="col"><span class="solo-lector">Acción</span></th>{% endif %}
+                </tr>
+              </thead>
+              <tbody>
+                {% for anticipo in anticipos %}
+                  <tr data-anticipo>
+                    <td data-etiqueta="Fecha">{{ anticipo.fecha|date:"j M Y" }}</td>
+                    {% if ve_montos %}<td data-etiqueta="Monto" class="numero"><strong>${{ anticipo.monto|floatformat:"2g" }}</strong> <span class="tenue">sin IVA</span></td>{% endif %}
+                    {% if form_de_anticipo %}
+                      <td class="anticipos__accion">
+                        {% if en_borrador %}
+                          <form method="post" action="{% url 'subcontratos:quitar_anticipo' contrato.pk anticipo.pk %}">
+                            {% csrf_token %}
+                            <button type="submit" class="boton boton--secundario">Quitar</button>
+                          </form>
+                        {% else %}
+                          <details class="accion">
+                            <summary class="boton boton--secundario">Proponer quitarlo</summary>
+                            <form method="post" action="{% url 'subcontratos:quitar_anticipo' contrato.pk anticipo.pk %}" class="formulario">
+                              {% csrf_token %}
+                              <label for="quitar-{{ anticipo.pk }}">Descripción del cambio</label>
+                              <input type="text" name="descripcion" id="quitar-{{ anticipo.pk }}" required>
+                              <button type="submit" class="boton boton--secundario">Enviar el cambio a autorización</button>
+                            </form>
+                          </details>
+                        {% endif %}
+                      </td>
+                    {% endif %}
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="vacio">Sin anticipos.</p>
+        {% endif %}
+        {% if form_de_anticipo %}
+          <details class="accion accion--angosta">
+            <summary class="boton boton--secundario">{% if en_borrador %}Agregar anticipo{% else %}Proponer un anticipo{% endif %}</summary>
+            <form method="post" action="{% url 'subcontratos:anticipos' contrato.pk %}" class="formulario">
+              {% csrf_token %}
+              {{ form_de_anticipo }}
+              <button type="submit" class="boton">{% if en_borrador %}Agregar{% else %}Enviar el cambio a autorización{% endif %}</button>
+            </form>
+          </details>
+        {% endif %}
+      </section>
+
+      {% if autorizado or cambios %}
+        <section class="seccion" aria-labelledby="cambios">
+          <div class="seccion__cab">
+            <h2 id="cambios">Cambios al contrato{% if cambios %} <span class="seccion__cuenta">{{ cambios|length }}</span>{% endif %}</h2>
+          </div>
+          {% if cambios %}
+            <ol class="cambios">
+              {% for cambio, textos, autoriza_el_cambio, lo_detiene_el_saldo, rechazo_de_hoy in cambios %}
+                <li class="cambio{% if cambio.estado == 'por_autorizar' %} cambio--espera{% endif %}" id="cambio-{{ cambio.pk }}">
+                  <div class="cambio__que">
+                    <p class="cambio__cab"><span class="folio">Cambio {{ cambio.numero }}</span> <span class="etiqueta etiqueta--{{ cambio.estado }}">{{ cambio.get_estado_display }}</span></p>
+                    <p class="cambio__descripcion">{{ cambio.descripcion }}</p>
+                    <ul class="historial">{% for texto in textos %}<li data-modificacion>{{ texto }}</li>{% endfor %}</ul>
+                    {% if rechazo_de_hoy %}<p class="cambio__motivo" data-hoy-no-se-autorizaria><span class="tenue">Hoy no se autorizaría:</span> {{ rechazo_de_hoy }}</p>{% endif %}
+                    {% if cambio.motivo %}<p class="cambio__motivo"><span class="tenue">Motivo del rechazo:</span> {{ cambio.motivo }}</p>{% endif %}
+                  </div>
+                  <dl class="vida cambio__vida">
+                    <div class="vida__paso">
+                      <dt class="vida__que">Propuso</dt>
+                      <dd class="vida__quien">{{ cambio.propuesto_por }}</dd>
+                      <dd class="vida__cuando">{{ cambio.propuesto_en|date:"j M Y, H:i" }}</dd>
+                    </div>
+                    {% if cambio.resuelto_por_id %}
+                      <div class="vida__paso{% if cambio.estado == 'rechazado' %} vida__paso--fin{% endif %}">
+                        <dt class="vida__que">{% if cambio.estado == "rechazado" %}Rechazó{% else %}Autorizó{% endif %}</dt>
+                        <dd class="vida__quien">{{ cambio.resuelto_por }}</dd>
+                        <dd class="vida__cuando">{{ cambio.resuelto_en|date:"j M Y, H:i" }}</dd>
+                      </div>
+                    {% else %}
+                      <div class="vida__paso vida__paso--espera">
+                        <dt class="vida__que">Autoriza</dt>
+                        <dd class="vida__quien">{% if autoriza_el_cambio %}Tú{% else %}Dirección{% endif %}</dd>
+                      </div>
+                    {% endif %}
+                  </dl>
+                  {% if autoriza_el_cambio %}
+                    <div class="acciones cambio__acciones">
+                      {% if not lo_detiene_el_saldo %}
+                        <form method="post" action="{% url 'subcontratos:autorizar_cambio' cambio.pk %}">
+                          {% csrf_token %}
+                          <button type="submit" class="boton">Autorizar cambio</button>
+                        </form>
+                      {% endif %}
+                      <details class="accion">
+                        <summary class="boton boton--peligro">Rechazar</summary>
+                        <form method="post" action="{% url 'subcontratos:rechazar_cambio' cambio.pk %}" class="formulario">
+                          {% csrf_token %}
+                          <label for="rechazar-{{ cambio.pk }}">Motivo</label>
+                          <input type="text" name="motivo" id="rechazar-{{ cambio.pk }}" required>
+                          <button type="submit" class="boton boton--peligro">Rechazar cambio</button>
+                        </form>
+                      </details>
+                    </div>
+                  {% endif %}
+                </li>
+              {% endfor %}
+            </ol>
+          {% else %}
+            <p class="vacio">Sin cambios desde que se autorizó.</p>
+          {% endif %}
+        </section>
+      {% endif %}
+    </div>
+
+    <aside class="hoja__lado" aria-label="Datos del contrato">
+      <dl class="propiedades propiedades--contrato">
+        {% if ve_montos %}<dt>Monto sin IVA</dt><dd data-monto-en-el-resumen><strong>{{ monto|pesos }}</strong></dd>{% endif %}
+        <dt>IVA</dt><dd>{{ contrato.iva|floatformat:"-2" }} %</dd>
+        <dt>Retención</dt><dd>{{ contrato.retencion|floatformat:"-2" }} % <span class="tenue">sobre el importe sin IVA</span></dd>
+        {% if ve_montos %}
+          <dt>Ya estimado a la fecha de alta</dt><dd data-saldo-ya-estimado>${{ contrato.ya_estimado|floatformat:"2g" }}</dd>
+          <dt>Anticipo por amortizar a la fecha de alta</dt><dd data-saldo-anticipo-por-amortizar>${{ contrato.anticipo_por_amortizar|floatformat:"2g" }}</dd>
+          <dt>Retención acumulada a la fecha de alta</dt><dd data-saldo-retencion-acumulada>${{ contrato.retencion_acumulada|floatformat:"2g" }}</dd>
+        {% endif %}
+      </dl>
+      <section class="lado__bloque" aria-labelledby="vida">
+        <h2 id="vida">Seguimiento</h2>
+        <dl class="vida">
+          <div class="vida__paso">
+            <dt class="vida__que">Capturó</dt>
+            <dd class="vida__quien">{{ contrato.creado_por }}</dd>
+            <dd class="vida__cuando">{{ contrato.creado_en|date:"j M Y, H:i" }}</dd>
+          </div>
+          {% if contrato.enviado_por_id and not en_borrador %}
+            <div class="vida__paso">
+              <dt class="vida__que">Envió</dt>
+              <dd class="vida__quien">{{ contrato.enviado_por }}</dd>
+              <dd class="vida__cuando">{{ contrato.enviado_en|date:"j M Y, H:i" }}</dd>
+            </div>
+          {% endif %}
+          {% if autorizado %}
+            <div class="vida__paso{% if contrato.autorizado_en|es_reciente %} vida__paso--recien{% endif %}">
+              <dt class="vida__que">Autorizó</dt>
+              <dd class="vida__quien">{{ contrato.autorizado_por }}</dd>
+              <dd class="vida__cuando">{{ contrato.autorizado_en|date:"j M Y, H:i" }}</dd>
+            </div>
+          {% elif contrato.estado == "por_autorizar" %}
+            <div class="vida__paso vida__paso--espera">
+              <dt class="vida__que">Autoriza</dt>
+              <dd class="vida__quien">{% if autoriza %}Tú{% else %}Dirección{% endif %}</dd>
+            </div>
+          {% endif %}
+        </dl>
+      </section>
+    </aside>
+  </div>
+{% endblock %}

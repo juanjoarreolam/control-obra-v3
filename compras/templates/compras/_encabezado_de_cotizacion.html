@@ -1,0 +1,27 @@
+{% if form.non_field_errors %}<div data-rechazo>{{ form.non_field_errors }}</div>{% endif %}
+<div class="campos">
+  <div>
+    {{ form.proveedor.errors }}
+    <label for="{{ form.proveedor.id_for_label }}">Proveedor</label>
+    {{ form.proveedor }}
+    <a class="tenue" href="{% url 'compras:proveedores' %}?siguiente={{ aqui|urlencode }}">Dar de alta otro proveedor</a>
+  </div>
+  <div>
+    {{ form.fecha.errors }}
+    <label for="{{ form.fecha.id_for_label }}">Fecha de la cotización</label>
+    {{ form.fecha }}
+  </div>
+</div>
+<fieldset class="condiciones">
+  <legend>Condiciones</legend>
+  <p class="tenue">Deja en blanco lo que el proveedor no dijo.</p>
+  <div class="campos campos--condiciones">
+    <div>{{ form.vigencia.as_field_group }}</div>
+    <div>{{ form.dias_de_entrega.as_field_group }}</div>
+    <div>{{ form.flete.as_field_group }}</div>
+    <div>{{ form.forma_de_pago.as_field_group }}</div>
+    <div>{{ form.dias_de_credito.as_field_group }}</div>
+    <div class="condiciones__otras">{{ form.otras_condiciones.as_field_group }}</div>
+  </div>
+</fieldset>
+<p class="tenue">Precio por unidad, sin IVA. Deja en blanco lo que el proveedor no cotizó.</p>

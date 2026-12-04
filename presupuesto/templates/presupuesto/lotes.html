@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block titulo %}Lotes de {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li>Lotificación</li>
+        <li><span aria-current="page">Lotes</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Lotes</h1>
+    <p class="titulo__meta"><span>Los lotes de los presupuestos de {{ obra.nombre }}, con su manzana y su etapa.</span></p>
+  </div>
+
+  <section class="seccion" aria-labelledby="los-lotes">
+    <div class="seccion__cab">
+      <h2 id="los-lotes">Lotes de la obra{% if filas %} <span class="seccion__cuenta">{{ filas|length }}</span>{% endif %}</h2>
+      {% include "_filtro_de_lotes.html" %}
+    </div>
+
+    {% if filas %}
+      <div class="tabla tabla--ligada tabla--lista">
+        <table>
+          <thead>
+            <tr><th scope="col">Lote</th><th scope="col">Presupuesto</th><th scope="col">Manzana y etapa</th></tr>
+          </thead>
+          {% if grupos %}
+            {% for grupo in grupos %}
+              <tbody data-grupo="{{ grupo.etiqueta }}">
+                {% include "_banda_de_grupo.html" with columnas=3 %}
+                {% for fila in grupo.filas %}{% include "presupuesto/_fila_de_lote.html" %}{% endfor %}
+              </tbody>
+            {% endfor %}
+          {% else %}
+            <tbody data-lotes>
+              {% for fila in filas %}{% include "presupuesto/_fila_de_lote.html" %}{% endfor %}
+            </tbody>
+          {% endif %}
+        </table>
+      </div>
+    {% elif manzana or etapa %}
+      <p class="vacio">Ningún lote con esa manzana y esa etapa.</p>
+    {% else %}
+      <p class="vacio">{{ obra.nombre }} aún no tiene lotes: salen del nivel de lotificación al publicar un presupuesto.</p>
+    {% endif %}
+  </section>
+{% endblock %}

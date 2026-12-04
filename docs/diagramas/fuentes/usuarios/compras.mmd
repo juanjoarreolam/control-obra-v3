@@ -1,0 +1,153 @@
+%% Compras: de la requisición enviada al pedido (matriz de serie del rol).
+%% Catálogo: docs/diagramas/catalogo.md, fila 7. Flujo completo: general/flujo-general.mmd.
+flowchart TB
+  subgraph entrada ["Lo que le llega"]
+    direction LR
+    bandeja["<b>Bandeja de pendientes</b><br/>Lo por pedir de cada obra: renglones de requisiciones enviadas y artículos de la bolsa"]
+    avisosRebase["<b>Avisos de rebase</b><br/>Requisición que rebasa el saldo por requisitar; bolsa de la obra rebasada"]
+    avisos["<b>Avisos</b><br/>Dirección autorizó o rechazó su pedido; en una recepción llegó más de lo pedido o algo distinto; el administrador autorizó o rechazó el factor que propuso"]
+  end
+
+  subgraph revision ["Revisión de lo requisitado"]
+    direction LR
+    porPedir["Renglones por pedir y artículos de la bolsa"]
+    rechaza{"¿Lo rechaza?"}
+    rechazado["Rechazado con motivo, solo si nadie lo ha pedido; aviso al residente"]
+    sigue["Sigue por pedir"]
+
+    porPedir --> rechaza
+    rechaza -- "sí" --> rechazado
+    rechaza -- "no" --> sigue
+  end
+
+  subgraph cotizacion ["Proveedores, cotizaciones y comparativo"]
+    direction LR
+    proveedores["Da de alta proveedores, con su RFC si lo sabe: opcional, pero sin repetirse"]
+    solicitud["Solicitud de cotización en PDF: empresa, insumos y artículos con sus cantidades, lugar de entrega, fecha límite y condiciones; sin precios ni datos internos, no se guarda"]
+    captura["Captura cada cotización: vigencia, tiempo de entrega, flete, forma de pago y precio por insumo, que arranca en la unidad requisitada (la de Opus si ya no le aplica); la corrige si hace falta, en la unidad que ya tenía aunque haya dejado de aplicar"]
+    unaSola{"¿Hay más de una cotización del insumo?"}
+    elegidaSola["Esa queda elegida, aunque esté vencida"]
+    comparativo["Comparativo: elige proveedor por insumo; cada precio con sus condiciones y contra el costo de Opus, solo de referencia. Sin elección no queda listo para pedir"]
+    vencida{"¿La cotización elegida ya venció?"}
+    avisoVencida["Se puede elegir igual, con aviso"]
+    listo["Listo para pedir, agrupado por proveedor"]
+
+    proveedores --> solicitud --> captura --> unaSola
+    unaSola -- "no" --> elegidaSola --> listo
+    unaSola -- "sí" --> comparativo --> vencida
+    vencida -- "sí" --> avisoVencida --> listo
+    vencida -- "no" --> listo
+  end
+
+  subgraph pedido ["Pedido"]
+    direction LR
+    nuevo["Pedido nuevo a un proveedor, por insumo: lo de una o varias requisiciones de la obra que comparte insumo, unidad, precio e IVA, con un campo por lote y partida y su total, que se reparte en orden (la requisición más antigua primero); cada artículo de la bolsa, aparte; quien ve costos escribe el ajuste de IVA de todo el pedido, en pesos y con su signo, y el total con IVA lo suma en vivo"]
+    empresa["Empresa a la que se factura: propone la última usada con ese proveedor"]
+    excede{"¿Pide más de lo que falta por pedir?"}
+    noSePide["No se pide"]
+    ajusteIva{"¿El ajuste de IVA deja el IVA del pedido bajo cero, o el pedido no lleva IVA?"}
+    bolsaRebasa{"¿Lleva artículos de la bolsa y la bolsa queda rebasada?"}
+    avisoBolsa["Aviso a los demás de compras y a dirección; no bloquea"]
+    umbral{"¿Total con IVA, con su ajuste, mayor que el umbral de la obra?"}
+    porAutorizar["Por autorizar: aviso a dirección"]
+    emitido["Emitido con el folio consecutivo de su empresa; PDF para el proveedor, un renglón por insumo con los folios de sus requisiciones y el IVA ya ajustado"]
+    cancelar{"¿Cancelarlo? Solo si no tiene recepciones"}
+    cancelado["Cancelado: conserva su folio si ya estaba emitido; lo pedido vuelve a por pedir y lo pagado queda a favor"]
+    faltante{"¿Ya no llegará lo que falta? También si lo recibido se devolvió entero: el pedido dice el 0 recibido y cuánto se devolvió"}
+    cerradoConFaltante["Lo cierra con faltante: lo que falta vuelve a por pedir y el ajuste de IVA baja en proporción al IVA de lo que sigue pedido"]
+
+    nuevo --> empresa --> excede
+    excede -- "sí" --> noSePide
+    excede -- "no" --> ajusteIva
+    ajusteIva -- "sí" --> noSePide
+    ajusteIva -- "no" --> bolsaRebasa
+    bolsaRebasa -- "sí" --> avisoBolsa --> umbral
+    bolsaRebasa -- "no" --> umbral
+    umbral -- "sí" --> porAutorizar
+    umbral -- "no" --> emitido
+    porAutorizar -- "dirección lo autoriza" --> emitido
+    porAutorizar --> cancelar
+    emitido --> cancelar
+    cancelar -- "sí" --> cancelado
+    emitido -- "con recepciones" --> faltante
+    faltante -- "sí" --> cerradoConFaltante
+  end
+
+  subgraph previas ["Compras previas, si la obra ya estaba en curso"]
+    direction LR
+    plantilla["Descarga la plantilla de Excel, con sus hojas Insumos y Partidas (la de varios conceptos, con la ruta de su agrupador y su nombre corto); se carga solo mientras la obra no tenga compras previas"]
+    carga["Carga lo comprado antes de la fecha de corte, o lo captura renglón por renglón: primero el insumo, luego la unidad en el selector o con «Otra unidad…»; con partida de control y lote cuando los lleva. Después la corrige en pantalla"]
+    errores{"¿Algún renglón con errores: fecha que no es anterior a la de corte, unidad nueva con un nombre que se parece a otro, u otro factor para una unidad que la clave ya tiene (manda a proponer la corrección)?"}
+    noCarga["No se carga nada"]
+    descuentan["Las unidades nuevas del archivo se dan de alta para su clave; descuentan del saldo por requisitar y su precio valúa el sobrante del inventario inicial: lo que de ellas seguía en el almacén, que se descuenta de su costo y cuenta en el costo real cuando sale"]
+    corteFijo["Desde la primera carga, la fecha de corte de la obra ya no cambia"]
+
+    plantilla --> carga --> errores
+    errores -- "sí" --> noCarga
+    errores -- "no" --> descuentan --> corteFijo
+  end
+
+  subgraph otros ["Unidades de compra y devoluciones"]
+    direction LR
+    altaUnidad["Da de alta una unidad de compra con «Otra unidad…» desde la cotización o las compras previas (p. ej. 1 SACO = 0.05 TON), o agrega un nombre en el Catálogo de unidades del menú General. Vale para su clave y su unidad de Opus en todas las obras"]
+    parecido{"¿El nombre es nuevo en el catálogo y se parece a otros?"}
+    confirma["Los ve y confirma antes de darla de alta"]
+    dadaDeAlta["Dada de alta: se usa desde ya; el administrador la revisa después"]
+    convierte["Al cambiar de unidad en el selector, la cantidad y el precio escritos se convierten"]
+    proponeFactor["En la página de unidades de la clave, propone otro factor con su motivo; ya no lo cambia directo"]
+    valeActual["Corrección de factor: vale el actual hasta que el administrador la autoriza, y entonces para lo que se capture después en todas las obras que la comparten; si la rechaza, con motivo, no cambia"]
+    devolucion["Registra una devolución a proveedor de lo ya recibido, igual que el almacenista: lo devuelto vuelve a por pedir"]
+
+    altaUnidad --> parecido
+    parecido -- "sí" --> confirma --> dadaDeAlta
+    parecido -- "no" --> dadaDeAlta
+    dadaDeAlta --> convierte
+    proponeFactor --> valeActual
+  end
+
+  subgraph facturas ["Bandeja de facturas, menú General (detalle: facturas-del-proveedor.mmd)"]
+    direction LR
+    cuentaPorLigar["«Facturas» con la cuenta de las por ligar de todas las empresas, sin las canceladas en el SAT; por empresa y en cuatro pestañas: por ligar, ligadas, no son de pedido, y egresos y complementos de pago"]
+    propuestos["Detalle de la por ligar: sus datos, sus conceptos, su estatus si no es vigente y los pedidos emitidos o cerrados de su proveedor y su empresa en sus obras, del más parecido al menos: igual a un peso, parcial o rebasa por cuánto; el primero viene elegido"]
+    decide{"¿Qué hace con ella?"}
+    ligable{"¿Mismo proveedor y empresa, pedido emitido o cerrado, y la factura no está cancelada?"}
+    noLiga["No se liga"]
+    ligada["Ligada: la lista avanza sola a la siguiente; queda en el historial"]
+    marcada["No es de pedido, sin motivo; la regresa a por ligar si se equivocó"]
+    saltar["Saltar: pasa sin decidir"]
+    desliga["Desliga una ligada a un pedido de sus obras"]
+    sustituta["La que sustituye a una ligada se liga sola al subirse"]
+
+    cuentaPorLigar --> propuestos --> decide
+    decide -- "ligar" --> ligable
+    ligable -- "no" --> noLiga
+    ligable -- "sí" --> ligada
+    decide -- "no es de pedido" --> marcada
+    decide -- "saltar" --> saltar
+    ligada --> desliga
+  end
+
+  subgraph consulta ["Lo que consulta, con costos y precio de venta"]
+    direction LR
+    veCuadre["Cuadre del pedido: lo pedido, lo recibido, lo facturado y lo pagado, con sus diferencias de más de un peso y «Revisar estatus»; solo informa"]
+    veBolsa["Bolsa de la obra: total, comprometido y disponible, con liga a su reporte"]
+    reporteBolsa["Reporte de la bolsa (menú Reportes): lo pedido y lo recibido, sin IVA y menos lo devuelto, por artículo y por semana de la obra, y de qué insumos de cada presupuesto sale su total; se baja a Excel"]
+    veAlmacen["Recepciones, existencias, salidas y traspasos"]
+    vePagos["Pagos de los pedidos"]
+    vePrograma["Programa semanal y programa de suministros"]
+  end
+
+  entrada -- "lo por pedir" --> revision
+  revision -- "lo que sigue por pedir" --> cotizacion
+  cotizacion -- "lo listo para pedir" --> pedido
+  pedido -- "rechazado por dirección: vuelve a listo para pedir, con su elección" --> cotizacion
+  pedido -- "emitido o cerrado: se le proponen sus facturas" --> facturas
+
+  classDef presupuesto fill:#e8f0fe,stroke:#1a56db,stroke-width:2px
+  classDef advertencia fill:#fff4e5,stroke:#d97706,stroke-width:2px
+  classDef bloqueo fill:#fdecea,stroke:#c62828,stroke-width:2px
+  classDef planeado stroke-dasharray:5 5
+
+  class bolsaRebasa presupuesto
+  class avisosRebase,avisoBolsa,avisoVencida,confirma,valeActual advertencia
+  class noSePide,noCarga,corteFijo,noLiga bloqueo

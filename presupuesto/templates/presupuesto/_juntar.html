@@ -1,0 +1,23 @@
+{# El botón «Juntar» debajo de los conceptos de un agrupador de la rama (ADR 0020) y su ventana: el nombre corto y la etiqueta de ubicación propuesta para confirmarla o corregirla. Va dentro del formulario de la rama: junta los conceptos marcados (`renglon`) de este agrupador. Recibe `agrupador` (`partidas.AgrupadorDeLaRama`). Sin montos. #}
+{% with pk=agrupador.opcion.nodo.renglon_id ventana="juntar-"|add:agrupador.ancla %}
+  <div class="rama__juntar" data-juntar>
+    <button type="button" class="boton boton--secundario" popovertarget="{{ ventana }}">Juntar</button>
+    <div id="{{ ventana }}" class="emergente" popover role="dialog" aria-labelledby="{{ ventana }}-titulo" aria-describedby="{{ ventana }}-cual">
+      <div class="formulario">
+        <h2 id="{{ ventana }}-titulo">Juntar en una partida de control</h2>
+        <p class="tenue" id="{{ ventana }}-cual">Los conceptos que marcaste de «{{ agrupador.opcion.nombre }}» quedan en una sola partida, que se lee «{{ agrupador.opcion.nombre }} › nombre corto»{% if rama.es_modelo and lotes|length > 1 %}, con su réplica en los demás lotes con los conceptos que casan{% endif %}. Lo que cambiaste en la rama sin guardar se pierde.</p>
+        <div>
+          <label for="nombre-{{ ventana }}">Nombre corto</label>
+          <input type="text" name="nombre-juntar-{{ pk }}" id="nombre-{{ ventana }}" maxlength="120">
+        </div>
+        <div class="rama__ubicaciones">
+          {% include "presupuesto/_etiqueta_de_ubicacion.html" with de="juntar" pk=pk valor=agrupador.propuesta opcion=agrupador.opcion %}
+        </div>
+        <div class="acciones">
+          <button type="submit" name="juntar" value="{{ pk }}" class="boton">Juntar</button>
+          <button type="button" class="boton boton--secundario" popovertarget="{{ ventana }}" popovertargetaction="hide">Volver</button>
+        </div>
+      </div>
+    </div>
+  </div>
+{% endwith %}

@@ -1,0 +1,14 @@
+<div class="avance__maistro">
+  {% if maistros %}
+    <label for="maistro">Maistro mayor que hizo el trabajo</label>
+    <select id="maistro" name="maistro">
+      <option value="">Elige el maistro</option>
+      {% for m in maistros %}
+        <option value="{{ m.pk }}"{% if m.pk == maistro_elegido %} selected{% endif %}>{{ m.nombre }}{% if m.categoria %} · {{ m.categoria }}{% endif %}</option>
+      {% endfor %}
+    </select>
+    <p class="helptext">{{ ayuda }}</p>
+  {% else %}
+    <p class="mensaje mensaje--warning">Esta obra no tiene maistros mayores: pide a recursos humanos o a control de obra que den de alta al que hizo el trabajo.</p>
+  {% endif %}
+</div>

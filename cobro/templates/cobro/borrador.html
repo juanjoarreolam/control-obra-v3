@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% load cantidades %}
+
+{% block titulo %}Borrador de la {{ estimacion }} · {{ contrato }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'cobro:contrato' contrato.pk %}">{{ contrato.numero }}</a></li>
+        <li><a href="{% url 'cobro:estimaciones' contrato.pk %}">Estimaciones</a></li>
+        <li><span aria-current="page">Borrador de la {{ estimacion.numero }}</span></li>
+      </ol>
+    </nav>
+    <div class="cabecera__acciones">
+      <a class="boton boton--secundario" href="{% url 'cobro:estimacion' estimacion.pk %}">Vista previa</a>
+      <a class="boton boton--secundario" href="{% url 'cobro:pdf' estimacion.pk %}">{% include "_icono.html" with nombre="descargar" %}PDF de borrador</a>
+      <form method="post" action="{% url 'cobro:emitir' estimacion.pk %}">
+        {% csrf_token %}
+        <button type="submit" class="boton">Emitir la estimación</button>
+      </form>
+    </div>
+  </header>
+
+  <div class="titulo">
+    <div class="titulo__fila">
+      <h1>Borrador de la {{ estimacion }}</h1>
+      <span class="etiqueta etiqueta--borrador">Borrador</span>
+    </div>
+    <p class="titulo__meta">
+      <span class="folio">{{ contrato.numero }} · {{ estimacion.numero }}</span>
+      <span>Periodo del {{ estimacion.inicio|date:"j M Y" }} al {{ estimacion.fin|date:"j M Y" }}</span>
+      <span class="titulo__total">${{ contenido.importe|floatformat:"2g" }} importe · líquido ${{ liquido|floatformat:"2g" }}</span>
+    </p>
+    <p class="tenue">Entran las unidades terminadas con avance capturado al 100 % hasta el fin del periodo que no estén en una estimación emitida.</p>
+  </div>
+
+  {% if pesado %}
+    <p class="mensaje mensaje--warning">El PDF pasaría de {{ peso_maximo }} MB (unos {{ pesado }} MB por sus fotos y planos): el cliente puede no recibirlo por correo. Quita fotos o sube planos más ligeros.</p>
+  {% endif %}
+
+  {% if contenido.faltan %}
+    <p class="mensaje mensaje--warning">Falta foto o plano en {{ contenido.faltan|length }} concepto{{ contenido.faltan|length|pluralize }}: el borrador se guarda, pero no se emite hasta que cada concepto estimado tenga al menos una foto y un plano de conjunto.</p>
+  {% endif %}
+
+  <div class="hoja">
+    <div class="hoja__principal">
+      <section class="seccion" aria-labelledby="conceptos">
+        <div class="seccion__cab">
+          <h2 id="conceptos">Conceptos{% if contenido.conceptos %} <span class="seccion__cuenta">{{ contenido.conceptos|length }}</span>{% endif %}</h2>
+        </div>
+        {% if contenido.conceptos %}
+          <div class="tabla tabla--apilada cobro-borrador" data-conceptos-de-la-estimacion>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Concepto</th>
+                  <th scope="col" class="numero">Esta estimación</th>
+                  <th scope="col" class="numero">Acumulado</th>
+                  <th scope="col" class="numero">Importe</th>
+                </tr>
+              </thead>
+              {% for grupo in contenido.grupos %}
+              <tbody data-grupo="{{ grupo.etiqueta }}">
+                {% include "_banda_de_grupo.html" with columnas=4 %}
+                {% for c in grupo.filas %}
+                  <tr data-concepto="{{ c.concepto.pk }}">
+                    <td class="cobro-borrador__concepto">
+                      <h3><span class="folio">{{ c.concepto.clave }}</span> · {{ c.concepto.descripcion }}</h3>
+                      {% if c.sin_foto or c.sin_plano %}
+                        <p class="cobro-borrador__faltas">
+                          {% if c.sin_foto %}<span class="etiqueta etiqueta--falta">sin foto</span>{% endif %}
+                          {% if c.sin_plano %}<span class="etiqueta etiqueta--falta">sin plano</span>{% endif %}
+                        </p>
+                      {% endif %}
+                      {% if c.rebasa %}
+                        <p class="aviso-exceso">El acumulado ({{ c.acumulado|cifra }}) rebasa la cantidad contractual ({{ c.concepto.cantidad|cifra }}). No bloquea: revísalo con el cliente.</p>
+                      {% endif %}
+                      {% if c.sin_etiqueta %}
+                        <p class="aviso-exceso">Ligadas sin nivel, no cuentan como unidad: {% for nombre in c.sin_etiqueta %}«{{ nombre }}»{% if not forloop.last %}, {% endif %}{% endfor %}.</p>
+                      {% endif %}
+                      {% for u in c.bajaron %}
+                        <p class="aviso-exceso" data-ya-estimada-que-bajo>{{ u.nombre_del_lote }} · {{ u.texto }} ya se estimó en la {{ u.estimacion.numero }} y hoy alguna de sus partidas no está al 100 %. No se vuelve a proponer ni se descuenta.</p>
+                      {% endfor %}
+                      {% for u in c.ya_estimadas_que_no_cuentan %}
+                        <p class="aviso-exceso" data-ya-estimada-que-no-cuenta>{{ u.nombre_del_lote }} · {{ u.texto }} ya se estimó en la {{ u.estimacion.numero }} y hoy no se cuenta en este concepto. No se vuelve a proponer ni se descuenta.</p>
+                      {% endfor %}
+                      {% for u in c.precargadas_sin_terminar %}
+                        <p class="aviso-exceso" data-precargada-sin-terminar>{{ u.nombre_del_lote }} · {{ u.texto }} viene de la estimación cancelada y hoy alguna de sus partidas no está al 100 % al fin del periodo. Entra precargada: exclúyela si no se cobra.</p>
+                      {% endfor %}
+                      {% for u in c.precargadas_que_no_cuentan %}
+                        <p class="aviso-exceso" data-precargada-que-no-cuenta>{{ u.nombre_del_lote }} · {{ u.texto }} viene de la estimación cancelada y hoy no se cuenta en este concepto. Entra precargada: exclúyela si no se cobra.</p>
+                      {% endfor %}
+                      {% if c.a_mano_sin_traer %}
+                        <p class="aviso-exceso" data-a-mano-sin-traer>Los {{ c.a_mano_sin_traer|cifra }} {{ c.concepto.unidad }} a mano de la estimación cancelada ya no cuentan: este concepto tiene posiciones ligadas y cuenta por unidades.</p>
+                      {% endif %}
+                      {% for hoy, antes in c.ya_estimadas_con_otro_nombre %}
+                        <p class="aviso-exceso">{{ hoy.nombre_del_lote }} · {{ hoy.texto }} ya se estimó como «{{ antes.texto }}» en la {{ antes.estimacion.numero }} (cambió su nivel o su orientación). No se vuelve a proponer.</p>
+                      {% endfor %}
+
+                      <div class="cobro-borrador__acciones">
+                        {% if c.ligado %}
+                          {% if c.unidades or c.excluidas %}
+                            <details class="accion"{% if c.excluidas %} open{% endif %}>
+                              <summary class="boton boton--secundario">Unidades: {{ c.unidades|length }} entran{% if c.excluidas %}, {{ c.excluidas|length }} excluida{{ c.excluidas|length|pluralize }}{% endif %}</summary>
+                              <form method="post" action="{% url 'cobro:unidades_del_borrador' estimacion.pk c.concepto.pk %}" class="formulario">
+                                {% csrf_token %}
+                                <p class="tenue">Desmarca las que no entran: pasan a la siguiente estimación.</p>
+                                <ul class="casillas cobro-casillas">
+                                  {% for u in c.unidades %}
+                                    <li><label><input type="hidden" name="mostrada" value="{{ u.lote.pk }}|{{ u.etiqueta }}|{{ u.orientacion }}"><input type="checkbox" name="unidad" value="{{ u.lote.pk }}|{{ u.etiqueta }}|{{ u.orientacion }}" checked> {{ u.nombre_del_lote }} · {{ u.texto }}</label></li>
+                                  {% endfor %}
+                                  {% for u in c.excluidas %}
+                                    <li><label><input type="hidden" name="mostrada" value="{{ u.lote.pk }}|{{ u.etiqueta }}|{{ u.orientacion }}"><input type="checkbox" name="unidad" value="{{ u.lote.pk }}|{{ u.etiqueta }}|{{ u.orientacion }}"> {{ u.nombre_del_lote }} · {{ u.texto }} <span class="tenue">excluida</span></label></li>
+                                  {% endfor %}
+                                </ul>
+                                <button type="submit" class="boton">Guardar unidades</button>
+                              </form>
+                            </details>
+                          {% else %}
+                            <p class="tenue">Ninguna unidad estimable de este concepto al fin del periodo.</p>
+                          {% endif %}
+                        {% else %}
+                          <a class="boton boton--secundario" href="{% url 'cobro:a_mano' estimacion.pk c.concepto.pk %}">{% if c.a_mano %}Cambiar el volumen a mano{% else %}Capturar volumen a mano{% endif %}</a>
+                        {% endif %}
+                        {% if c.estimado %}
+                          <a class="cobro-borrador__fotos" href="{% url 'cobro:fotos' estimacion.pk c.concepto.pk %}">Fotos: {{ c.fotos|length }} elegida{{ c.fotos|length|pluralize }}</a>
+                        {% endif %}
+                      </div>
+                    </td>
+                    <td class="numero" data-etiqueta="Esta estimación"><span><strong>{{ c.de_esta|cifra }}</strong> <span class="tenue">{{ c.concepto.unidad }}</span></span></td>
+                    <td class="numero" data-etiqueta="Acumulado"><span>{{ c.acumulado|cifra }} <span class="tenue">de {{ c.concepto.cantidad|cifra }}</span></span></td>
+                    <td class="numero cobro-conceptos__importe" data-etiqueta="Importe">${{ c.importe|floatformat:"2g" }}</td>
+                  </tr>
+                {% endfor %}
+                {% include "_banda_de_grupo.html" with columnas=4 pie=True subtotal=grupo.subtotal %}
+              </tbody>
+              {% endfor %}
+            </table>
+          </div>
+        {% else %}
+          <p class="vacio">El catálogo del contrato no tiene conceptos.</p>
+        {% endif %}
+      </section>
+    </div>
+
+    <aside class="hoja__lado" aria-label="Cuenta del borrador">
+      <dl class="propiedades">
+        <dt>Importe</dt><dd>${{ contenido.importe|floatformat:"2g" }}</dd>
+        <dt>Líquido a pagar</dt><dd><strong>${{ liquido|floatformat:"2g" }}</strong></dd>
+      </dl>
+      <a class="boton boton--secundario boton--ancho" href="{% url 'cobro:caratula' estimacion.pk %}">Carátula: amortizaciones, retención y notas</a>
+      <p class="tenue">Emitir genera el PDF definitivo con las firmas y lo guarda como documento oficial: ya no se cambia, solo se cancela.</p>
+
+      <section class="lado__bloque cobro-periodo" aria-labelledby="periodo">
+        <h2 id="periodo">Periodo y viviendas</h2>
+        <p class="tenue">Viviendas propuestas: {{ contenido.viviendas_propuestas }} (las que tienen alguna unidad en este borrador).</p>
+        {% include "_formulario.html" with boton="Guardar periodo" %}
+      </section>
+    </aside>
+  </div>
+{% endblock %}

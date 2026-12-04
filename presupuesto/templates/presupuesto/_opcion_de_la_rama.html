@@ -1,0 +1,31 @@
+{# Las celdas de una opción de la rama (un agrupador o uno de sus conceptos): su nombre de Opus, el nombre corto de la partida, su etiqueta de ubicación y, a control de obra, la casilla para elegirla, por qué no se elige o el botón para quitarla: desactivado, con el porqué, si no se puede quitar (`opcion.impide_quitar`). Un concepto de una partida de varios conceptos dice en cuál está, a todos, y no se elige solo. El nombre corto y la etiqueta de una réplica solo se ven: se cambian en la rama modelo o en el lote donde se edita su posición. Recibe `opcion`. Sin montos. #}
+{% if opcion.partida %}
+  <td class="rama__nombre">
+    <span class="etiqueta etiqueta--partida">partida</span> <span class="tenue">{{ opcion.nodo.clave }}</span> {{ opcion.nodo.descripcion }}
+    {% if edita and not opcion.es_replica %}
+      <span class="rama__nombre-corto" data-nombre-corto><input type="text" name="nombre-partida-{{ opcion.partida.pk }}" value="{{ opcion.partida.nombre_corto }}" maxlength="120" placeholder="Nombre corto (opcional)" aria-label="Nombre corto de {{ opcion.nombre }}"></span>
+    {% elif opcion.partida.nombre_corto %}
+      <span class="rama__nombre-corto" data-nombre-corto><span class="tenue">Nombre corto:</span> {{ opcion.partida.nombre_corto }}</span>
+    {% endif %}
+  </td>
+  <td class="rama__ubicaciones">
+    {% if edita and not opcion.es_replica %}
+      {% include "presupuesto/_etiqueta_de_ubicacion.html" with de="partida" pk=opcion.partida.pk valor=opcion.partida.etiqueta %}
+    {% else %}
+      <span class="tenue rama__ubicacion" data-ubicacion>{{ opcion.partida.etiqueta_o_rotulo }}{% if edita %} · {% include "presupuesto/_se_cambia_en.html" with donde=opcion.se_edita_en %}{% endif %}</span>
+    {% endif %}
+  </td>
+  {% if edita %}<td class="rama__accion"><button type="submit" name="quitar" value="{{ opcion.partida.pk }}" class="boton boton--secundario"{% include "presupuesto/_desactivado.html" with motivo=opcion.impide_quitar pk=opcion.partida.pk %}>Quitar</button>{% if opcion.impide_quitar %} <span class="tenue" id="usos-{{ opcion.partida.pk }}" data-usos>{{ opcion.impide_quitar }}</span>{% endif %}</td>{% endif %}
+{% elif opcion.en %}
+  <td class="rama__nombre"><span class="tenue">{{ opcion.nodo.clave }}</span> {{ opcion.nodo.descripcion }}</td>
+  <td class="rama__ubicaciones"><span class="tenue rama__ubicacion" data-en-partida>en «{{ opcion.en.nombre }}»</span></td>
+  {% if edita %}<td class="rama__accion"></td>{% endif %}
+{% elif edita and not opcion.motivo %}
+  <td class="rama__nombre"><label><input type="checkbox" name="renglon" value="{{ opcion.nodo.renglon_id }}"> <span class="tenue">{{ opcion.nodo.clave }}</span> {{ opcion.nodo.descripcion }}</label></td>
+  <td class="rama__ubicaciones">{% include "presupuesto/_etiqueta_de_ubicacion.html" with de="renglon" pk=opcion.nodo.renglon_id valor=opcion.propuesta %}</td>
+  <td class="rama__accion"></td>
+{% else %}
+  <td class="rama__nombre"><span class="tenue">{{ opcion.nodo.clave }}</span> {{ opcion.nodo.descripcion }}</td>
+  <td class="rama__ubicaciones">{% if edita and opcion.motivo %}<span class="tenue rama__ubicacion" data-motivo>{{ opcion.motivo }}</span>{% endif %}</td>
+  {% if edita %}<td class="rama__accion"></td>{% endif %}
+{% endif %}

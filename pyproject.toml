@@ -1,0 +1,70 @@
+[project]
+name = "control-obra"
+version = "0.1.0"
+description = "Gestión interna de las obras de la constructora."
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "boto3>=1.43.114",
+    "defusedxml>=0.7.1",
+    "django>=6.1,<6.2",
+    "gunicorn>=26.2.0",
+    "openpyxl>=3.1.5",
+    "pillow>=12.3.0",
+    "psycopg[binary]>=3.3",
+    "pypdf>=6.20.1",
+    "python-dotenv>=1.2",
+    "reportlab>=4.4",
+    "whitenoise>=6.12.0",
+]
+
+[tool.uv]
+package = false
+# `importador` (cliente de SQL Server) y `sat` (descarga masiva del SAT, Administrador de
+# credenciales y la subida a la app) solo hacen falta en el equipo del administrador; el
+# despliegue los omite con `uv sync --no-group importador --no-group sat`.
+default-groups = ["dev", "importador", "sat"]
+
+[dependency-groups]
+dev = [
+    "playwright>=1.64.1",
+    "pytest>=9.1.1",
+    "pytest-django>=4.14.0",
+    "pytest-xdist>=3.8.0",
+    "ruff>=0.17.1",
+    "time-machine>=3.6.0",
+]
+importador = [
+    "pymssql>=2.4.4",
+]
+sat = [
+    "keyring>=25.7.0",
+    "requests>=2.34.2",
+    "satcfdi>=26.10.1",
+]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings"
+addopts = "--fail-on-template-vars --strict-markers"
+# Una prueba que pasa de 5 minutos vuelca la pila de todos sus hilos (no la mata): un atorón dice dónde.
+faulthandler_timeout = 300
+markers = [
+    "navegador: en Chromium (Playwright) sobre el servidor de pruebas; la lleva sola toda prueba que usa el fixture `navegador` (conftest.py). Solas: -m navegador; sin ellas: -m 'not navegador'.",
+]
+python_files = ["test_*.py"]
+testpaths = ["tests", "config", "respaldos", "archivos", "cfdi", "cuentas", "obras", "presupuesto", "compras", "almacen", "avance", "cobro", "subcontratos", "programa", "nomina", "reportes", "sat"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+extend-exclude = ["*/migrations/*", "scripts/guia/construir_guia.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "DJ", "SIM", "RUF"]
+# RUF012 choca con el idioma de Django (Meta.indexes, error_messages, etc.).
+ignore = ["RUF012"]
+# El vocabulario del dominio escribe «partida de control × lote» y «cantidad × costo», y un
+# concepto que es partida se nombra con su agrupador: «MURO N1 › Malla» (ADR 0018).
+allowed-confusables = ["×", "›"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["config", "respaldos", "archivos", "cfdi", "cuentas", "obras", "presupuesto", "compras", "almacen", "avance", "cobro", "subcontratos", "programa", "nomina", "reportes", "sat"]

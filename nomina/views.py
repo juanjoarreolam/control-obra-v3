@@ -1,0 +1,262 @@
+"""Pantallas de la mano de obra propia (ADR 0015).
+
+    maistros       -> los maistros mayores de la constructora, activos primero, con sus obras
+    maistro_nuevo  -> alta de un maistro en las obras de quien lo da de alta
+    maistro        -> edición: nombre, categoría, baja lógica y obras
+    semanal        -> la nómina semanal de una obra en una semana (`?semana=`, por omisión la en
+                      curso; nunca una futura): un renglón por maistro, guardada en masa
+    previa         -> la nómina previa de la obra: fecha y monto
+    comparacion    -> pagado contra valor ganado de mano de obra: las semanas en filas con cada
+                      maistro, los acumulados y el total de la obra; en el celular, una semana a
+                      la vez (`?semana=`, por omisión la en curso)
+
+Los maistros los mantiene quien tiene «mantener los maistros» (`nomina.maistros`) en alguna obra
+(recursos humanos y control de obra de serie); solo los pone y los quita en esas obras, y solo
+edita o da de baja un maistro que esté en alguna de ellas o en ninguna obra (403 si no). La
+nómina semanal y la previa las captura quien tiene «capturar la nómina» en la obra (recursos
+humanos de serie) y las ve, sin formulario, quien tiene «ver la nómina»; los montos pagados no
+piden «ver costos» (ADR 0015). La comparación la ve quien tiene «ver la nómina»; el valor ganado
+y la diferencia, solo si además ve costos. Quién abre y quién edita cada familia lo responde
+`nomina.acceso`; qué maistro corrige cada quien, por registro, se decide aquí.
+"""
+
+import datetime
+
+from django.contrib import messages
+from django.core.exceptions import PermissionDenied
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+
+from cuentas.acciones import Accion
+from cuentas.fechas import fecha
+from cuentas.permisos import puede
+from nomina import acceso
+from nomina import comparacion as nomina_comparacion
+from nomina import previa as nomina_previa
+from nomina import semanal as nomina_semanal
+from nomina.forms import FormularioDeLaPrevia, FormularioDeLaSemana, FormularioDeMaistro
+from obras import maistros as catalogo
+from obras.models import Maistro, Obra
+from programa import semanas
+from programa.semanas import Semana
+
+
+def maistros(request):
+    suyas = set(_obras_para_maistros(request.user).values_list("pk", flat=True))
+    filas = [(m, _lo_corrige(m, suyas)) for m in catalogo.todos()]
+    return render(request, "nomina/maistros.html", {"filas": filas})
+
+
+def maistro_nuevo(request):
+    obras = _obras_para_maistros(request.user)
+    form = FormularioDeMaistro(request.POST or None, obras=obras, con_activo=False)
+    if request.method == "POST" and form.is_valid():
+        try:
+            nuevo = catalogo.dar_de_alta(
+                request.user,
+                form.cleaned_data["nombre"],
+                categoria=form.cleaned_data["categoria"],
+                obras=form.cleaned_data["obras"],
+            )
+        except catalogo.MaistroRechazado as error:
+            form.add_error("nombre", str(error))
+        else:
+            messages.success(request, f"{nuevo} dado de alta.")
+            return redirect("nomina:maistros")
+    return render(request, "nomina/maistro.html", {"maistro": None, "form": form})
+
+
+def maistro(request, pk):
+    obras = _obras_para_maistros(request.user)
+    elegido = get_object_or_404(Maistro, pk=pk)
+    if not _lo_corrige(elegido, set(obras.values_list("pk", flat=True))):
+        raise PermissionDenied
+    inicial = {
+        "nombre": elegido.nombre,
+        "categoria": elegido.categoria,
+        "activo": elegido.activo,
+        "obras": list(elegido.obras.filter(pk__in=obras)),
+    }
+    form = FormularioDeMaistro(request.POST or None, initial=inicial, obras=obras, con_activo=True)
+    if request.method == "POST" and form.is_valid():
+        try:
+            catalogo.cambiar(
+                elegido,
+                nombre=form.cleaned_data["nombre"],
+                categoria=form.cleaned_data["categoria"],
+                activo=form.cleaned_data["activo"],
+                obras=form.cleaned_data["obras"],
+                entre=obras,
+            )
+        except catalogo.MaistroRechazado as error:
+            form.add_error("nombre", str(error))
+        else:
+            messages.success(request, f"{elegido} guardado.")
+            return redirect("nomina:maistros")
+    otras = [o for o in elegido.obras.all() if o not in obras]
+    contexto = {"maistro": elegido, "form": form, "otras_obras": otras}
+    return render(request, "nomina/maistro.html", contexto)
+
+
+def semanal(request, obra_pk):
+    obra, captura = _nomina_de_la_obra(request, obra_pk)
+    hoy = timezone.localdate()
+    en_curso = semanas.en_curso(obra, hoy)
+    semana = _pedida(obra, request.GET.get("semana"), en_curso)
+    renglones = nomina_semanal.de_la_semana(obra, semana)
+    datos = request.POST if request.method == "POST" else None
+    form = FormularioDeLaSemana(datos, renglones=renglones) if captura else None
+    error = ""
+    if datos is not None:
+        if form.is_valid():
+            try:
+                guardado = nomina_semanal.guardar(
+                    request.user, obra, semana, form.montos(), hoy=hoy
+                )
+            except nomina_semanal.NominaRechazada as rechazo:
+                error = str(rechazo)
+            else:
+                _avisar_lo_guardado(request, semana, guardado)
+                return redirect(_url_de_la_semana(obra, semana))
+        else:
+            error = "Revisa los montos marcados: no se guardó nada."
+    filas = form.con_campos() if form else [(r, None) for r in renglones]
+    contexto = {
+        "obra": obra,
+        "semana": semana,
+        "en_curso": en_curso,
+        "anterior": _url_de_la_semana(obra, semana.anterior()),
+        "siguiente": _url_de_la_semana(obra, semana.siguiente()) if semana < en_curso else "",
+        "a_la_en_curso": _url_de_la_semana(obra, en_curso) if semana < en_curso else "",
+        "filas": filas,
+        "total": sum(r.monto for r in renglones if r.monto is not None),
+        "con_montos": any(r.monto is not None for r in renglones),
+        "captura": captura,
+        "error": error,
+        "mantiene_maistros": acceso.MAISTROS.edita(request.user, obra),
+    }
+    return render(request, "nomina/semanal.html", contexto)
+
+
+def previa(request, obra_pk):
+    obra, captura = _nomina_de_la_obra(request, obra_pk)
+    guardada = nomina_previa.de(obra)
+    form = None
+    if captura:
+        if guardada:
+            inicial = {"fecha": guardada.fecha, "monto": guardada.monto}
+        else:
+            inicial = {"fecha": nomina_previa.fecha_propuesta(obra)}
+        datos = request.POST if request.method == "POST" else None
+        form = FormularioDeLaPrevia(datos, initial=inicial)
+        if datos is not None and form.is_valid():
+            try:
+                nomina_previa.guardar(
+                    request.user, obra, form.cleaned_data["fecha"], form.cleaned_data["monto"]
+                )
+            except nomina_previa.NominaPreviaRechazada as rechazo:
+                form.add_error(None, str(rechazo))
+            else:
+                messages.success(request, "Nómina previa guardada.")
+                return redirect("nomina:previa", obra_pk=obra.pk)
+    contexto = {
+        "obra": obra,
+        "guardada": guardada,
+        "form": form,
+        "con_saldo_inicial": nomina_previa.fecha_propuesta(obra) is not None,
+    }
+    return render(request, "nomina/previa.html", contexto)
+
+
+def comparacion(request, obra_pk):
+    obra = get_object_or_404(Obra, pk=obra_pk)
+    acceso.COMPARACION.exigir(request.user, obra)
+    hoy = timezone.localdate()
+    ve_costos = puede(request.user, Accion.VER_COSTOS, obra)
+    de_la_obra = nomina_comparacion.de_la_obra(obra, hoy)
+    if not ve_costos:  # los montos que no ve no llegan a la plantilla
+        de_la_obra = nomina_comparacion.sin_costos(de_la_obra)
+    filas = de_la_obra.semanas
+    en_curso = semanas.en_curso(obra, hoy)
+    pedida = request.GET.get("semana")
+    semana = _pedida(obra, pedida, en_curso)
+    elegida = next((f for f in filas if f.semana == semana), None)  # sin pedir, la en curso
+    if pedida and elegida is None:
+        raise Http404  # antes de la primera fila
+    i = filas.index(elegida) if elegida else 0
+    # A salario base, el de salario real va al lado; si la obra se compara a salario real, no.
+    con_el_real = ve_costos and not de_la_obra.sin_salario_base
+    contexto = {
+        "obra": obra,
+        "comparacion": de_la_obra,
+        "con_el_real": con_el_real,
+        "columnas": (5 if con_el_real else 4) if ve_costos else 2,
+        "elegida": elegida,
+        "anterior": _url_de_la_comparacion(obra, filas[i - 1].semana) if i > 0 else "",
+        "siguiente": (
+            _url_de_la_comparacion(obra, filas[i + 1].semana) if i + 1 < len(filas) else ""
+        ),
+        "en_curso": en_curso,
+        "ve_costos": ve_costos,
+    }
+    return render(request, "nomina/comparacion.html", contexto)
+
+
+def _url_de_la_comparacion(obra: Obra, semana: Semana) -> str:
+    url = reverse("nomina:comparacion", args=[obra.pk])
+    return f"{url}?semana={semana.inicio.isoformat()}"
+
+
+def _obras_para_maistros(usuario):
+    """Las obras en las que el usuario mantiene los maistros; 403 si en ninguna."""
+    acceso.MAISTROS.exigir_en_alguna(usuario)
+    return acceso.MAISTROS.obras_donde_abre(usuario)
+
+
+def _lo_corrige(maistro: Maistro, suyas: set[int]) -> bool:
+    """Si quien mantiene los maistros en las obras `suyas` (pks) edita o da de baja a este: si
+    está en alguna de ellas o en ninguna obra."""
+    donde = {obra.pk for obra in maistro.obras.all()}
+    return not donde or bool(donde & suyas)
+
+
+def _nomina_de_la_obra(request, obra_pk) -> tuple[Obra, bool]:
+    """La obra y si el usuario captura su nómina. 403 si no la ve ni la captura, o si manda
+    algo sin capturarla."""
+    obra = get_object_or_404(Obra, pk=obra_pk)
+    captura = acceso.NOMINA.exigir(request.user, obra, envia=request.method == "POST")
+    return obra, captura
+
+
+def _pedida(obra: Obra, pedida: str | None, en_curso: Semana) -> Semana:
+    """La semana de `?semana=` (su día de inicio); la en curso si no viene. 404 si la fecha no
+    es el inicio de una semana de la obra o si la semana aún no empieza."""
+    if not pedida:
+        return en_curso
+    try:
+        inicio = datetime.date.fromisoformat(pedida)
+    except ValueError:
+        raise Http404 from None
+    semana = semanas.de(obra, inicio)
+    if semana.inicio != inicio or en_curso < semana:
+        raise Http404
+    return semana
+
+
+def _url_de_la_semana(obra: Obra, semana: Semana) -> str:
+    return f"{reverse('nomina:semanal', args=[obra.pk])}?semana={semana.inicio.isoformat()}"
+
+
+def _avisar_lo_guardado(request, semana: Semana, guardado) -> None:
+    partes = []
+    if n := len(guardado.guardadas):
+        partes.append("1 monto" if n == 1 else f"{n} montos")
+    if n := guardado.borradas:
+        partes.append("1 borrado" if n == 1 else f"{n} borrados")
+    de_la_semana = f"Nómina de la semana del {fecha(semana.inicio)}"
+    if partes:
+        messages.success(request, f"{de_la_semana} guardada: {' y '.join(partes)}.")
+    else:
+        messages.info(request, f"{de_la_semana}: sin cambios.")

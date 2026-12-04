@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+{% load cantidades %}
+
+{% block titulo %}{{ concepto.clave }} · {{ contrato }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'cobro:contrato' contrato.pk %}">{{ contrato.numero }}</a></li>
+        <li><a href="{% url 'cobro:catalogo' contrato.pk %}">Catálogo</a></li>
+        <li><span aria-current="page">{{ concepto.clave }}</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <div class="titulo__fila">
+      <h1>{{ concepto.descripcion }}</h1>
+      {% if concepto.extraordinario %}<span class="etiqueta">extraordinario · {{ concepto.convenio.numero }}</span>{% endif %}
+    </div>
+    <p class="titulo__meta">
+      <span class="folio">{{ concepto.clave }}</span>
+      <span>{{ concepto.grupo }}</span>
+      <span class="titulo__total">${{ concepto.precio_alzado|floatformat:"2g" }} precio alzado por {{ concepto.unidad }}</span>
+    </p>
+  </div>
+
+  <div class="hoja">
+    <div class="hoja__principal">
+      {% if form %}
+        <details class="accion" data-cambiar-datos{% if form.errors %} open{% endif %}>
+          <summary class="boton boton--secundario">Cambiar datos</summary>
+          <div class="cobro-columnas">
+            {% include "_formulario.html" with boton="Guardar" %}
+          </div>
+        </details>
+      {% endif %}
+
+      <section class="seccion" aria-labelledby="posiciones">
+        <div class="seccion__cab"><h2 id="posiciones">Posiciones ligadas</h2></div>
+        <p class="tenue">Las partidas de control de la rama modelo de los prototipos del contrato; con cada una, sus réplicas en todos los lotes del contrato. Una posición se liga a lo más a un concepto.</p>
+        {% if prepara %}
+          <form method="post" action="{% url 'cobro:posiciones' concepto.pk %}" class="formulario">
+            {% csrf_token %}
+            {% for prototipo in prototipos %}
+              <h3>{{ prototipo.etiqueta }}</h3>
+              {% for nivel in prototipo.subgrupos %}
+                <fieldset>
+                  <legend>{{ nivel.etiqueta }}</legend>
+                  <ul class="casillas cobro-casillas">
+                    {% for c in nivel.filas %}
+                      <li data-posicion="{{ c.clave }}">
+                        <label><input type="checkbox" name="posicion" value="{{ c.clave }}"{% if c.concepto == concepto %} checked{% elif c.concepto %} disabled{% endif %}>
+                          <span class="casilla__texto">
+                            <strong>{{ c.nombre }}</strong>
+                            {% if c.concepto and c.concepto != concepto %}<span class="tenue">ligada a «{{ c.concepto }}»</span>{% endif %}
+                          </span>
+                        </label>
+                      </li>
+                    {% endfor %}
+                  </ul>
+                </fieldset>
+              {% endfor %}
+            {% empty %}
+              <p class="vacio">Los lotes del contrato no tienen partidas de control: agrega lotes al contrato o pide a control de obra que elija partidas.</p>
+            {% endfor %}
+            {% if prototipos %}<button type="submit" class="boton">Guardar posiciones</button>{% endif %}
+          </form>
+        {% else %}
+          <ul class="cobro-renglones">
+            {% for prototipo in prototipos %}
+              {% for nivel in prototipo.subgrupos %}
+                {% for c in nivel.filas %}
+                  {% if c.concepto == concepto %}<li><strong>{{ c.nombre }}</strong> <span class="tenue">· {{ nivel.etiqueta }} · {{ prototipo.etiqueta }}</span></li>{% endif %}
+                {% endfor %}
+              {% endfor %}
+            {% endfor %}
+          </ul>
+          {% if a_mano %}<p class="vacio">Sin posiciones ligadas: se estima a mano.</p>{% endif %}
+        {% endif %}
+        {% if fuera %}
+          <h3>Fuera de los prototipos del contrato</h3>
+          <div class="tabla tabla--lista cobro-con-accion">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Partida</th>
+                  <th scope="col"><span class="solo-lector">Aviso</span></th>
+                  {% if prepara %}<th scope="col"><span class="solo-lector">Desligar</span></th>{% endif %}
+                </tr>
+              </thead>
+              <tbody>
+                {% for partida in fuera %}
+                  <tr>
+                    <td class="celda--titulo"><strong>{{ partida.nombre }}</strong></td>
+                    <td class="celda--folio"><span class="tenue">Ya no está en los lotes vigentes del contrato: no cuenta unidades.</span></td>
+                    {% if prepara %}
+                      <td class="numero celda--accion">
+                        <form method="post" action="{% url 'cobro:desligar' concepto.pk %}">
+                          {% csrf_token %}
+                          <input type="hidden" name="posicion" value="{{ partida.pk }}">
+                          <button type="submit" class="boton boton--secundario">Desligar</button>
+                        </form>
+                      </td>
+                    {% endif %}
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% endif %}
+      </section>
+
+      <section class="seccion" aria-labelledby="planos">
+        <div class="seccion__cab"><h2 id="planos">Planos de conjunto</h2></div>
+        {% if prepara and planos %}
+          <form method="post" action="{% url 'cobro:planos_del_concepto' concepto.pk %}" class="formulario">
+            {% csrf_token %}
+            <ul class="casillas cobro-casillas">
+              {% for plano in planos %}
+                <li><label><input type="checkbox" name="plano" value="{{ plano.pk }}"{% if plano.pk in asignados %} checked{% endif %}> <span class="casilla__texto"><strong>{{ plano.nombre }}</strong></span></label></li>
+              {% endfor %}
+            </ul>
+            <button type="submit" class="boton">Guardar planos</button>
+          </form>
+        {% else %}
+          <ul class="cobro-renglones">
+            {% for plano in planos %}
+              {% if plano.pk in asignados %}<li>{{ plano.nombre }}</li>{% endif %}
+            {% endfor %}
+          </ul>
+          {% if not asignados %}<p class="vacio">Sin planos asignados.{% if prepara %} Sube los planos de conjunto en la vista del contrato.{% endif %}</p>{% endif %}
+        {% endif %}
+      </section>
+
+      <section class="seccion" aria-labelledby="historial">
+        <div class="seccion__cab">
+          <h2 id="historial">Historial{% if cambios %} <span class="seccion__cuenta">{{ cambios|length }}</span>{% endif %}</h2>
+        </div>
+        {% if cambios %}
+          <div class="tabla tabla--apilada">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Cuándo</th>
+                  <th scope="col">Qué</th>
+                  <th scope="col">Antes</th>
+                  <th scope="col">Después</th>
+                  <th scope="col">Convenio</th>
+                  <th scope="col">Quién</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for cambio in cambios %}
+                  <tr data-cambio="{{ cambio.pk }}">
+                    <td data-etiqueta="Cuándo">{{ cambio.hecho_en|date:"j M Y" }}</td>
+                    <td data-etiqueta="Qué">{{ cambio.que }}</td>
+                    <td data-etiqueta="Antes">{{ cambio.anterior }}</td>
+                    <td data-etiqueta="Después">{{ cambio.nuevo }}</td>
+                    <td data-etiqueta="Convenio"><span class="folio">{{ cambio.convenio.numero }}</span></td>
+                    <td data-etiqueta="Quién">{{ cambio.hecho_por }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="vacio">{% if contrato.catalogo_abierto %}Sin cambios: el catálogo original sigue abierto.{% else %}Sin cambios desde que se cerró el catálogo original.{% endif %}</p>
+        {% endif %}
+      </section>
+
+      {% if form and contrato.catalogo_abierto %}
+        <section class="seccion zona" aria-label="Quitar del catálogo">
+          <form method="post" action="{% url 'cobro:quitar_concepto' concepto.pk %}" class="acciones">
+            {% csrf_token %}
+            <button type="submit" class="boton boton--peligro">Quitar del catálogo</button>
+          </form>
+        </section>
+      {% endif %}
+    </div>
+
+    <aside class="hoja__lado" aria-label="Datos del concepto">
+      <dl class="propiedades cobro-propiedades">
+        <dt>Precio alzado por {{ concepto.unidad }}</dt><dd><strong>${{ concepto.precio_alzado|floatformat:"2g" }}</strong></dd>
+        <dt>Cantidad contractual</dt><dd>{{ concepto.cantidad|cifra }} {{ concepto.unidad }}</dd>
+        <dt>Cuenta por</dt><dd>{% if a_mano %}<span class="etiqueta">a mano</span> <span class="tenue">sin posiciones ligadas: se estima capturando su volumen</span>{% else %}{{ concepto.get_unidad_de_conteo_display }}{% endif %}</dd>
+      </dl>
+    </aside>
+  </div>
+{% endblock %}

@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% load rotulos %}
+
+{% block titulo %}Cumplimiento semanal ·{{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'programa:obra' obra.pk %}">Programa semanal</a></li>
+        <li><span aria-current="page">Cumplimiento semanal</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Cumplimiento semanal</h1>
+    <p class="titulo__meta"><span>{{ obra.nombre }}</span><span>qué parte de lo programado en una semana congelada se alcanzó</span></p>
+  </div>
+
+  {% if not semana %}
+    <p class="vacio">Aún no hay semanas congeladas con actividades programadas: el cumplimiento sale del programa semanal.</p>
+  {% else %}
+    {% include "programa/_semana_del_cumplimiento.html" %}
+    {% comment %}La obra lista presupuestos: aquí no se agrupa (el «Agrupar por» elegido pasa a cada presupuesto).{% endcomment %}
+    {% include "_filtro_de_lotes.html" with agrupar=None %}
+
+    <div class="hoja">
+      {% comment %}Vivienda y urbanización se leen aparte (ADR 0024); con un filtro puesto solo sale la de vivienda, con el título de lo filtrado.{% endcomment %}
+      {% if de_la_obra.vivienda or de_la_obra.urbanizacion %}
+        <div class="hoja__lado" data-de-la-obra>
+          {% if de_la_obra.vivienda %}
+            {% with de_que=de_lo_filtrado|default:"de vivienda" %}
+              {% include "programa/_resumen_del_cumplimiento.html" with cumplimiento=de_la_obra.vivienda titulo="Cumplimiento "|add:de_que cifra_de="vivienda" %}
+            {% endwith %}
+          {% endif %}
+          {% if de_la_obra.urbanizacion %}
+            {% include "programa/_resumen_del_cumplimiento.html" with cumplimiento=de_la_obra.urbanizacion titulo="Cumplimiento de urbanización" cifra_de="urbanizacion" %}
+          {% endif %}
+        </div>
+      {% endif %}
+
+      <div class="hoja__principal">
+        {% if de_la_obra.presupuestos %}
+          <div class="tabla tabla--ligada tabla--lista programa__cumplimientos">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Presupuesto</th>
+                  <th scope="col" class="numero">Cumplidas</th>
+                  <th scope="col" class="numero">Cumplimiento</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for del_presupuesto in de_la_obra.presupuestos %}
+                  <tr data-presupuesto="{{ del_presupuesto.presupuesto.pk }}">
+                    <td class="celda--titulo"><a class="folio" href="{% url 'programa:cumplimiento_del_presupuesto' del_presupuesto.presupuesto.pk %}?{{ consulta }}">{{ del_presupuesto.presupuesto.nombre_con_tipo }}</a></td>
+                    {% if del_presupuesto.cumplimiento.espera %}
+                      <td class="numero celda--folio"><span class="tenue">{% include "programa/_espera_del_saldo.html" %}</span></td>
+                      <td class="numero celda--monto"></td>
+                    {% elif del_presupuesto.cumplimiento.programadas %}
+                      <td class="numero celda--folio"><span class="tenue">{{ del_presupuesto.cumplimiento.cumplidas }} de {{ del_presupuesto.cumplimiento.programadas }}</span></td>
+                      <td class="numero celda--monto">{% include "programa/_porcentaje_del_cumplimiento.html" with cumplimiento=del_presupuesto.cumplimiento %}</td>
+                    {% else %}
+                      <td class="numero celda--folio"><span class="tenue">sin actividades</span></td>
+                      <td class="numero celda--monto"></td>
+                    {% endif %}
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% elif etapa or manzana %}
+          <p class="vacio" data-sin-presupuestos>{% rotulo "sin_presupuestos_con_lotes" %}</p>
+        {% else %}
+          <p class="vacio">La obra aún no tiene presupuestos publicados.</p>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
+{% endblock %}

@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+
+{% block titulo %}Programa de entregas · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li>Programa</li>
+        <li><span aria-current="page">Programa de entregas</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Programa de entregas</h1>
+    <p class="titulo__meta"><span>{{ obra.nombre }}</span><span>la fecha comprometida con el cliente de cada lote de sus contratos y su entrega</span></p>
+  </div>
+
+  {% if filas %}
+    <div class="tabla tabla--ligada tabla--lista programa__elegir">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Contrato</th>
+            <th scope="col" class="numero">Lotes</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for contrato, total, cuantos in filas %}
+            <tr>
+              <td class="celda--titulo"><a class="folio" href="{% url 'programa:entregas' contrato.pk %}">{{ contrato }}</a></td>
+              <td class="numero celda--monto"><span class="tenue">{% if total %}{{ total }} lote{{ total|pluralize }} · {{ cuantos.entregado }} entregado{{ cuantos.entregado|pluralize }}{% if cuantos.vencido %} · {{ cuantos.vencido }} vencido{{ cuantos.vencido|pluralize }}{% endif %}{% if cuantos.sin_fecha %} · {{ cuantos.sin_fecha }} sin fecha{% endif %}{% else %}sin lotes{% endif %}</span></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="vacio">La obra aún no tiene contratos con el cliente: control de obra los da de alta en el cobro al cliente.</p>
+  {% endif %}
+{% endblock %}

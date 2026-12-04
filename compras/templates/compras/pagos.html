@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+
+{% block titulo %}Pagos · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li>Compras</li>
+        <li><span aria-current="page">Pagos</span></li>
+      </ol>
+    </nav>
+    <div class="cabecera__acciones">
+      <a class="boton boton--secundario" href="{% url 'compras:pedidos' obra.pk %}">Pedidos</a>
+    </div>
+  </header>
+
+  <div class="titulo">
+    <h1>Pagos</h1>
+  </div>
+  {% if por_pagar is not None %}
+    <dl class="propiedades pagos__total" data-por-pagar-en-la-obra>
+      <dt>Por pagar en la obra</dt><dd><strong>${{ por_pagar|floatformat:"2g" }}</strong></dd>
+    </dl>
+  {% endif %}
+
+  <section class="seccion" aria-labelledby="pedidos">
+    <div class="seccion__cab">
+      <h2 id="pedidos">Pedidos{% if cuentas %} <span class="seccion__cuenta">{{ cuentas|length }}</span>{% endif %}</h2>
+      {% comment %}Los filtros del cuadre (`views_pagos.lista_de_pagos`), solo para quien ve costos. Con JavaScript, el selector se envía solo y «Ver» no se ve (`data-recargar-al-elegir`, `static/js/recargar-al-elegir.js`).{% endcomment %}
+      {% if filtro_del_cuadre is not None and hay_pedidos %}
+        <form method="get" class="en-linea filtros" id="filtro-del-cuadre" data-recargar-al-elegir>
+          <label for="cuadre">Cuadre</label>
+          <select name="cuadre" id="cuadre">
+            <option value="">Todos</option>
+            <optgroup label="Con diferencia">
+              <option value="con_diferencia"{% if filtro_del_cuadre == "con_diferencia" %} selected{% endif %}>Cualquiera</option>
+              {% for valor, texto in tipos_de_diferencia %}<option value="{{ valor }}"{% if filtro_del_cuadre == valor %} selected{% endif %}>{{ texto }}</option>{% endfor %}
+            </optgroup>
+            <option value="sin_factura"{% if filtro_del_cuadre == "sin_factura" %} selected{% endif %}>Sin factura</option>
+          </select>
+          <button type="submit" class="boton boton--secundario">Ver</button>
+        </form>
+      {% endif %}
+    </div>
+    {% if cuentas %}
+      <div class="tabla tabla--ligada tabla--lista">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Folio</th>
+              <th scope="col">Proveedor</th>
+              <th scope="col">Estado</th>
+              <th scope="col">Empresa</th>
+              {% if por_pagar is not None %}
+                <th scope="col" class="numero">Importe con IVA y pagado</th>
+                <th scope="col" class="numero">Recibido</th>
+                <th scope="col" class="numero">Facturado</th>
+                <th scope="col">Diferencias</th>
+                <th scope="col" class="numero">Saldo</th>
+              {% endif %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for pedido, cuenta, del_cuadre in cuentas %}
+              <tr data-pedido="{{ pedido.folio }}"{% if pedido.estado == 'cancelado' %} class="renglon--apagado"{% endif %}>
+                <td class="celda--folio"><a class="folio" href="{% url 'compras:pagos_del_pedido' pedido.pk %}">{{ pedido.folio }}</a></td>
+                <td class="celda--titulo">{{ pedido.proveedor }}</td>
+                <td class="celda--estado"><span class="etiqueta etiqueta--{{ pedido.estado }}">{{ pedido.get_estado_display }}</span></td>
+                <td class="celda--oculta">{{ pedido.empresa.nombre }}</td>
+                {% if por_pagar is not None %}
+                  <td class="numero celda--oculta">{% if cuenta %}<span class="tenue">importe ${{ cuenta.total|floatformat:"2g" }} · pagado ${{ cuenta.pagado|floatformat:"2g" }}</span>{% endif %}</td>
+                  <td class="numero celda--oculta">{% if del_cuadre %}<span data-cifra="recibido">${{ del_cuadre.recibido|floatformat:"2g" }}</span>{% endif %}</td>
+                  <td class="numero celda--oculta">{% if del_cuadre %}<span data-cifra="facturado">{% if del_cuadre.sin_factura %}sin factura{% else %}${{ del_cuadre.facturado|floatformat:"2g" }}{% endif %}</span>{% endif %}</td>
+                  <td class="celda--diferencias">{% for d in del_cuadre.diferencias %}<span class="aviso-exceso" data-diferencia="{{ d.tipo }}">{{ d.tipo.label }} por ${{ d.monto|floatformat:"2g" }}</span>{% endfor %}</td>
+                  <td class="numero celda--monto" data-saldo>{% if cuenta %}{% if cuenta.saldo < 0 %}a favor ${{ cuenta.saldo|floatformat:"2g"|cut:"-" }}{% else %}<strong>${{ cuenta.saldo|floatformat:"2g" }}</strong>{% endif %}{% endif %}</td>
+                {% endif %}
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% elif hay_pedidos %}
+      <p class="vacio" data-vacio>Ningún pedido con ese filtro.</p>
+    {% else %}
+      <p class="vacio">No hay pedidos emitidos.</p>
+    {% endif %}
+  </section>
+
+  {% for titulo, filas in otras %}
+    <section class="seccion" aria-labelledby="otras-{{ forloop.counter }}">
+      <div class="seccion__cab">
+        <h2 id="otras-{{ forloop.counter }}">{{ titulo }} <span class="seccion__cuenta">{{ filas|length }}</span></h2>
+      </div>
+      <div class="tabla tabla--ligada tabla--lista">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Folio</th>
+              <th scope="col">De</th>
+              <th scope="col">Tipo</th>
+              {% if por_pagar is not None %}
+                <th scope="col" class="numero">Total con IVA y pagado</th>
+                <th scope="col" class="numero">Por pagar</th>
+              {% endif %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for fila in filas %}
+              <tr data-otra-cuenta="{{ fila.folio }}">
+                <td class="celda--folio"><a class="folio" href="{{ fila.url }}">{{ fila.folio }}</a></td>
+                <td class="celda--titulo">{{ fila.de_quien }}</td>
+                <td class="celda--estado"><span class="tenue">{{ fila.que }}</span></td>
+                {% if por_pagar is not None %}
+                  <td class="numero celda--oculta">{% if fila.cuenta %}<span class="tenue">total ${{ fila.cuenta.total|floatformat:"2g" }} · pagado ${{ fila.cuenta.pagado|floatformat:"2g" }}</span>{% endif %}</td>
+                  <td class="numero celda--monto">{% if fila.cuenta %}<strong>${{ fila.cuenta.por_pagar|floatformat:"2g" }}</strong>{% endif %}</td>
+                {% endif %}
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endfor %}
+{% endblock %}

@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% load cantidades static %}
+
+{% block titulo %}Cotización de {{ cotizacion.proveedor }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' cotizacion.obra.pk %}">{{ cotizacion.obra.nombre }}</a></li>
+        <li><a href="{% url 'compras:cotizaciones' cotizacion.obra.pk %}">Cotizaciones</a></li>
+        <li><span aria-current="page">{{ cotizacion.proveedor }}</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Cotización de {{ cotizacion.proveedor }}</h1>
+    <p class="titulo__meta">
+      <span>Cotización del {{ cotizacion.fecha|date:"j M Y" }}</span>
+      <span>{{ precios|length }} precio{{ precios|length|pluralize }}</span>
+    </p>
+  </div>
+
+  <div class="hoja">
+    <div class="hoja__principal">
+      <section class="seccion" aria-labelledby="precios">
+        <div class="seccion__cab">
+          <h2 id="precios">Precios <span class="seccion__cuenta">{{ precios|length }}</span></h2>
+        </div>
+        <div class="tabla tabla--ligada tabla--apilada tabla--cotizacion">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Insumo</th>
+                <th scope="col" class="numero">Precio</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for p in precios %}
+                <tr>
+                  <td><a class="folio" href="{{ p.url }}">{{ p.nombre }}</a></td>
+                  <td class="numero" data-etiqueta="Precio">
+                    {% if p.precio is not None %}<span class="cantidad">${{ p.precio|floatformat:"2g" }} / {{ p.unidad }}</span>{% else %}<span class="tenue">por {{ p.unidad }}</span>{% endif %}
+                    {% if p.costo_de_opus is not None %}<span class="cotizacion__opus tenue">Opus ${{ p.costo_de_opus|floatformat:"2g" }} / {{ p.unidad }} (referencia)</span>{% endif %}
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {% if form %}
+        <section class="seccion zona" aria-label="Corregir">
+          <details class="accion accion--captura"{% if form.errors %} open{% endif %}>
+            <summary class="boton boton--secundario">Corregir</summary>
+            <form method="post" class="formulario" data-correccion>
+              {% csrf_token %}
+              {% include "compras/_encabezado_de_cotizacion.html" %}
+              {% include "compras/_precios.html" %}
+              <div class="envio">
+                <button type="submit" class="boton">Guardar corrección</button>
+              </div>
+            </form>
+          </details>
+        </section>
+        {% if con_la_ventana %}{% include "almacen/_ventana_de_unidad.html" %}{% endif %}
+        <script src="{% static 'js/capturas.js' %}" defer></script>
+      {% endif %}
+    </div>
+
+    <aside class="hoja__lado" aria-label="Datos de la cotización">
+      {% if cotizacion.vigencia or cotizacion.condiciones_en_palabras or cotizacion.otras_condiciones %}
+        <dl class="propiedades propiedades--texto">
+          {% if cotizacion.vigencia or cotizacion.condiciones_en_palabras %}<dt>Condiciones</dt><dd data-condiciones>{% include "compras/_condiciones_de_cotizacion.html" with cot=cotizacion %}</dd>{% endif %}
+          {% if cotizacion.otras_condiciones %}<dt>Otras condiciones</dt><dd>{{ cotizacion.otras_condiciones|linebreaksbr }}</dd>{% endif %}
+        </dl>
+      {% endif %}
+      <section class="lado__bloque" aria-labelledby="vida">
+        <h2 id="vida">Seguimiento</h2>
+        <dl class="vida">
+          <div class="vida__paso">
+            <dt class="vida__que">Capturó</dt>
+            <dd class="vida__quien">{{ cotizacion.capturada_por }}</dd>
+            <dd class="vida__cuando">{{ cotizacion.capturada_en|date:"j M Y, H:i" }}</dd>
+          </div>
+        </dl>
+      </section>
+    </aside>
+  </div>
+{% endblock %}

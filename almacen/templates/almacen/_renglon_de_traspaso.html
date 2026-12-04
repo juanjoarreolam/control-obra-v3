@@ -1,0 +1,18 @@
+{% comment %}Las celdas de un renglón del traspaso, dentro de su <tr> (en traspaso.html y recibir_traspaso.html): {% include "almacen/_renglon_de_traspaso.html" %}. La recepción, solo si el traspaso ya se recibió; costo e importe, solo a quien ve costos.{% endcomment %}
+<td class="celda--insumo">
+  <strong>{{ r.renglon.insumo.descripcion }}</strong>
+  <span class="tenue">{{ r.renglon.insumo.clave }}{% if r.en_opus %} · {{ r.en_opus }} {{ r.renglon.insumo.unidad }}{% endif %}</span>
+  {% if r.fuera_de_presupuestos %}<span class="traspaso__fuera"><strong>No está en los presupuestos de {{ traspaso.destino }}</strong>: se recibe igual, como insumo de la obra fuera de presupuesto.</span>{% endif %}
+</td>
+<td class="numero celda--cifra">{{ r.enviada }} {{ r.renglon.nombre_de_unidad }}</td>
+{% if not traspaso.en_transito %}
+  <td class="traspaso__recepcion">
+    <meter min="0" max="{{ r.renglon.enviada|stringformat:'s' }}" low="{{ r.renglon.enviada|stringformat:'s' }}" high="{{ r.renglon.enviada|stringformat:'s' }}" optimum="{{ r.renglon.enviada|stringformat:'s' }}" value="{{ r.renglon.recibida|default:0|stringformat:'s' }}" aria-label="Recibido contra lo enviado"></meter>
+    <span>{% if r.recibida %}Llegó {{ r.recibida }} {{ r.renglon.nombre_de_unidad }}{% else %}No llegó nada{% endif %}</span>
+    {% if r.faltante %}<span class="aviso-exceso">Faltó {{ r.faltante }} {{ r.renglon.nombre_de_unidad }}</span>{% endif %}
+  </td>
+{% endif %}
+{% if r.costo_unitario is not None %}
+  <td class="numero" data-etiqueta="Costo promedio" data-costo-promedio>${{ r.costo_unitario|floatformat:"2g" }} / {{ r.renglon.insumo.unidad }} <span class="tenue">en {{ traspaso.origen }}</span></td>
+  <td class="numero" data-etiqueta="Importe" data-importe>${{ r.importe|floatformat:"2g" }}</td>
+{% endif %}

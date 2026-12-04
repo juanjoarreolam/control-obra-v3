@@ -1,0 +1,457 @@
+"""Despachar las facturas de la bandeja que no se ligan: marcar la que no es de pedido, regresar
+a por ligar una marcada, desligar una ligada y saltar la que no se quiere decidir todavía.
+
+Los XML son los inventados de `compras.tests.cfdis` (el ingreso de María Rosales trae un importe
+con IVA de 9,955.24); los pedidos, los de `test_ligar_facturas`, de un artículo con IVA de 16 %.
+"""
+
+import datetime
+import re
+from decimal import Decimal as D
+from html import unescape
+
+import pytest
+from django.urls import reverse
+from django.utils import timezone
+
+from compras import empresas, facturas, proveedores
+from compras.models import Comprobante, SituacionDeLaFactura
+from compras.tests.cfdis import EMISOR, RECEPTOR, factura_por, xml
+from compras.tests.test_ligar_facturas import SEGUNDA, _pedido, _propuestos, _subir, _texto
+from cuentas.acciones import Accion
+from cuentas.models import Cambio
+from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
+from tests.elementos import elemento, elementos
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def admin():
+    return crear_administrador()
+
+
+@pytest.fixture
+def obra():
+    return crear_obra("Real de Minas")
+
+
+@pytest.fixture
+def compras(admin, obra):
+    """Edita pedidos y ve costos en Real de Minas: ahí liga."""
+    return con_rol(admin, crear_usuario("compras"), obra, Accion.EDITAR_PEDIDOS, Accion.VER_COSTOS)
+
+
+@pytest.fixture
+def demo(admin):
+    return empresas.dar_de_alta(admin, "Constructora Obra Demo", clave="COD", rfc=RECEPTOR)
+
+
+@pytest.fixture
+def rosales(admin):
+    return proveedores.dar_de_alta(admin, "María Rosales Gómez", rfc=EMISOR)
+
+
+def _decision(factura) -> tuple:
+    factura.refresh_from_db()
+    return (factura.situacion, factura.pedido, factura.decidida_por)
+
+
+# Servicio: marcar «no es de pedido».
+
+
+def test_marcar_la_pasa_a_no_es_de_pedido_con_quien_y_cuando_y_queda_en_el_historial(
+    admin, compras, demo, rosales, archivos_en_memoria
+):
+    (factura,) = _subir(admin, xml("ingreso"))
+    antes, cambios = timezone.now(), Cambio.objects.count()
+
+    facturas.marcar(compras, factura)
+
+    assert _decision(factura) == (SituacionDeLaFactura.NO_ES_DE_PEDIDO, None, compras)
+    assert antes <= factura.decidida_en <= timezone.now()
+    assert Cambio.objects.count() == cambios + 1
+    renglon = Cambio.objects.latest("pk")
+    assert renglon.quien == compras
+    assert renglon.descripcion == (
+        "Marcó la factura A1532 de María Rosales Gómez como «no es de pedido»."
+    )
+
+
+# Servicio: regresar a por ligar.
+
+
+def test_regresar_devuelve_una_marcada_a_por_ligar_y_queda_en_el_historial(
+    admin, compras, demo, rosales, archivos_en_memoria
+):
+    (factura,) = _subir(admin, xml("ingreso"))
+    facturas.marcar(admin, factura)
+    cambios = Cambio.objects.count()
+
+    facturas.regresar(compras, factura)
+
+    assert _decision(factura) == (SituacionDeLaFactura.POR_LIGAR, None, None)
+    assert factura.decidida_en is None
+    assert Cambio.objects.count() == cambios + 1
+    renglon = Cambio.objects.latest("pk")
+    assert renglon.quien == compras
+    assert renglon.descripcion == "Regresó a por ligar la factura A1532 de María Rosales Gómez."
+
+
+# Servicio: desligar.
+
+
+def test_desligar_la_regresa_a_por_ligar_y_baja_lo_ya_facturado_de_su_pedido(
+    admin, obra, compras, demo, rosales, archivos_en_memoria
+):
+    primera, segunda = _subir(admin, xml("ingreso"), xml("ingreso", uuid=SEGUNDA))
+    pedido = _pedido(admin, obra, rosales, demo, 7, "17164.69")  # 19,911.04
+    facturas.ligar(compras, primera, pedido)
+    facturas.ligar(compras, segunda, pedido)
+    cambios = Cambio.objects.count()
+
+    facturas.desligar(compras, segunda)
+
+    assert _decision(segunda) == (SituacionDeLaFactura.POR_LIGAR, None, None)
+    assert segunda.decidida_en is None
+    assert Cambio.objects.count() == cambios + 1
+    renglon = Cambio.objects.latest("pk")
+    assert renglon.quien == compras
+    assert renglon.descripcion == (
+        "Desligó la factura A1532 de María Rosales Gómez del pedido COD-7 de Real de Minas."
+    )
+    # Ya facturado: de 19,910.48 con las dos, a 9,955.24 con la primera.
+    assert _propuestos(compras, segunda) == [
+        (pedido, D("19911.04"), D("9955.24"), D("9955.80"), "igual", D("-0.56")),
+    ]
+    assert list(pedido.facturas.all()) == [primera]
+
+
+def test_solo_desliga_quien_liga_en_la_obra_del_pedido(
+    admin, obra, compras, demo, rosales, archivos_en_memoria
+):
+    otra = crear_obra("Los Arcos")
+    de_otra_obra = con_rol(
+        admin, crear_usuario("arcos"), otra, Accion.EDITAR_PEDIDOS, Accion.VER_COSTOS
+    )
+    (factura,) = _subir(admin, xml("ingreso"))
+    pedido = _pedido(admin, obra, rosales, demo, 7, "8582.59")
+    facturas.ligar(compras, factura, pedido)
+    cambios = Cambio.objects.count()
+
+    with pytest.raises(facturas.FacturaRechazada) as rechazo:
+        facturas.desligar(de_otra_obra, factura)
+    assert str(rechazo.value) == "No puedes desligar facturas de los pedidos de Real de Minas."
+    assert _decision(factura) == (SituacionDeLaFactura.LIGADA, pedido, compras)
+    assert Cambio.objects.count() == cambios
+
+    facturas.desligar(compras, factura)  # control: quien liga en Real de Minas, sí
+    assert _decision(factura) == (SituacionDeLaFactura.POR_LIGAR, None, None)
+
+
+# Servicio: cada acción, solo desde su situación.
+
+POR_LIGAR = "La factura A1532 ya está por ligar."
+LIGADA = "La factura A1532 ya está ligada al pedido COD-7."
+MARCADA = "La factura A1532 ya está marcada como «no es de pedido»."
+EGRESO = "El comprobante 88 no es una factura."
+
+
+@pytest.mark.parametrize(
+    ("accion", "desde", "motivo"),
+    [
+        ("marcar", "ligada", LIGADA),
+        ("marcar", "marcada", MARCADA),
+        ("marcar", "egreso", EGRESO),
+        ("regresar", "por_ligar", POR_LIGAR),
+        ("regresar", "ligada", LIGADA),
+        ("desligar", "por_ligar", POR_LIGAR),
+        ("desligar", "marcada", MARCADA),
+        ("desligar", "egreso", EGRESO),
+    ],
+)
+def test_cada_accion_se_rechaza_fuera_de_su_situacion_sin_cambiar_nada(
+    accion, desde, motivo, admin, obra, compras, demo, rosales, archivos_en_memoria
+):
+    factura, egreso = _subir(admin, xml("ingreso"), xml("egreso"))
+    pedido = _pedido(admin, obra, rosales, demo, 7, "8582.59")
+    if desde == "ligada":
+        facturas.ligar(compras, factura, pedido)
+    elif desde == "marcada":
+        facturas.marcar(compras, factura)
+    comprobante = egreso if desde == "egreso" else factura
+    antes, cambios = _decision(comprobante), Cambio.objects.count()
+
+    with pytest.raises(facturas.FacturaRechazada) as rechazo:
+        getattr(facturas, accion)(compras, comprobante)
+    assert str(rechazo.value) == motivo
+    assert _decision(comprobante) == antes
+    assert Cambio.objects.count() == cambios
+
+
+# Pantalla: la bandeja de facturas.
+
+URL = "compras:facturas"
+TERCERA = "5f3c9a1e-7b2d-4c8e-9a41-000000000003"
+
+
+def _tres(admin) -> list:
+    """Tres facturas por ligar de María Rosales, en este orden en la lista: A1532, A1600, A1601."""
+    return _subir(
+        admin,
+        xml("ingreso"),
+        xml("ingreso", uuid=SEGUNDA, cambios={'Folio="1532"': 'Folio="1600"'}),
+        xml("ingreso", uuid=TERCERA, cambios={'Folio="1532"': 'Folio="1601"'}),
+    )
+
+
+def _detalle(client, empresa, **pedido) -> str:
+    return elemento(
+        client.get(reverse(URL), {"empresa": empresa.pk, **pedido}).text, "[data-detalle]"
+    )
+
+
+def test_no_es_de_pedido_la_marca_sin_motivo_y_la_lista_avanza_a_la_siguiente(
+    client, admin, compras, demo, rosales, archivos_en_memoria
+):
+    _, a1600, a1601 = _tres(admin)
+    client.force_login(compras)
+    assert elementos(_detalle(client, demo, factura=a1600.pk), "[data-marcar]")
+
+    respuesta = client.post(reverse("compras:marcar_factura", args=[a1600.pk]))
+
+    bandeja = f"{reverse(URL)}?empresa={demo.pk}"
+    assert respuesta.status_code == 302
+    assert respuesta.url == f"{bandeja}&factura={a1601.pk}#detalle"
+    html = client.get(respuesta.url).text
+    assert _texto(elemento(html, "[data-mensajes]")) == (
+        "Marcaste la factura A1600 como «no es de pedido»."
+    )
+    assert _texto(elemento(html, "#factura-elegida")) == "A1601 · María Rosales Gómez"
+
+    # En su pestaña, con quién y cuándo (ya de noche: en UTC es el día siguiente).
+    Comprobante.objects.filter(pk=a1600.pk).update(
+        decidida_en=datetime.datetime(2026, 11, 8, 5, 30, tzinfo=datetime.UTC)
+    )
+    detalle = _detalle(client, demo, pestana="no_son_de_pedido")
+    assert _texto(elemento(detalle, "[data-marcada]")) == (
+        "Marcada como «no es de pedido» · compras · 7 Nov 2026, 23:30"
+    )
+
+
+def test_la_marca_quien_liga_en_alguna_obra(
+    client, admin, compras, demo, rosales, archivos_en_memoria
+):
+    (factura,) = _subir(admin, xml("ingreso"))
+    url = reverse("compras:marcar_factura", args=[factura.pk])
+
+    # El administrador abre la bandeja, pero no liga en ninguna obra.
+    client.force_login(admin)
+    assert not elementos(_detalle(client, demo), "[data-marcar]")
+    assert client.post(url).status_code == 403
+    assert _decision(factura) == (SituacionDeLaFactura.POR_LIGAR, None, None)
+
+    client.force_login(compras)  # control: quien liga en alguna obra, sí
+    assert elementos(_detalle(client, demo), "[data-marcar]")
+    assert client.post(url).status_code == 302
+    assert _decision(factura) == (SituacionDeLaFactura.NO_ES_DE_PEDIDO, None, compras)
+
+
+def test_regresar_a_por_ligar_devuelve_la_marcada_a_la_bandeja(
+    client, admin, compras, demo, rosales, archivos_en_memoria
+):
+    (factura,) = _subir(admin, xml("ingreso"))
+    facturas.marcar(compras, factura)
+    url = reverse("compras:regresar_factura", args=[factura.pk])
+
+    client.force_login(admin)  # abre la bandeja, pero no liga en ninguna obra
+    assert not elementos(_detalle(client, demo, pestana="no_son_de_pedido"), "[data-regresar]")
+    assert client.post(url).status_code == 403
+    assert _decision(factura) == (SituacionDeLaFactura.NO_ES_DE_PEDIDO, None, compras)
+
+    client.force_login(compras)  # control: quien liga en alguna obra, sí
+    assert elementos(_detalle(client, demo, pestana="no_son_de_pedido"), "[data-regresar]")
+    respuesta = client.post(url)
+    assert respuesta.status_code == 302
+    assert respuesta.url == f"{reverse(URL)}?empresa={demo.pk}&pestana=no_son_de_pedido"
+    html = client.get(respuesta.url).text
+    assert _texto(elemento(html, "[data-mensajes]")) == "Regresaste la factura A1532 a por ligar."
+    detalle = _detalle(client, demo)  # de nuevo por ligar
+    assert _texto(elemento(detalle, "#factura-elegida")) == "A1532 · María Rosales Gómez"
+    assert elementos(detalle, "[data-marcar]")
+
+
+def test_desligar_es_de_quien_liga_en_la_obra_del_pedido(
+    client, admin, obra, compras, demo, rosales, archivos_en_memoria
+):
+    arcos = con_rol(
+        admin,
+        crear_usuario("arcos"),
+        crear_obra("Los Arcos"),
+        Accion.EDITAR_PEDIDOS,
+        Accion.VER_COSTOS,
+    )
+    (factura,) = _subir(admin, xml("ingreso"))
+    pedido = _pedido(admin, obra, rosales, demo, 7, "8582.59")
+    facturas.ligar(compras, factura, pedido)
+    url = reverse("compras:desligar_factura", args=[factura.pk])
+
+    # Abren la bandeja y ven la ligada, pero no ligan en Real de Minas.
+    for otro in (arcos, admin):
+        client.force_login(otro)
+        detalle = _detalle(client, demo, pestana="ligadas")
+        assert elementos(detalle, "[data-ligada]")
+        assert not elementos(detalle, "[data-desligar]")
+        assert client.post(url).status_code == 403
+    assert _decision(factura) == (SituacionDeLaFactura.LIGADA, pedido, compras)
+
+    client.force_login(compras)  # control: quien liga en Real de Minas, sí
+    assert elementos(_detalle(client, demo, pestana="ligadas"), "[data-desligar]")
+    respuesta = client.post(url)
+    assert respuesta.status_code == 302
+    assert respuesta.url == f"{reverse(URL)}?empresa={demo.pk}&pestana=ligadas"
+    html = client.get(respuesta.url).text
+    assert _texto(elemento(html, "[data-mensajes]")) == (
+        "Desligaste la factura A1532 del pedido COD-7."
+    )
+    assert _decision(factura) == (SituacionDeLaFactura.POR_LIGAR, None, None)
+
+
+def test_en_ligadas_el_pedido_y_su_obra_solo_los_ve_quien_abre_los_pedidos_de_esa_obra(
+    client, admin, obra, compras, demo, rosales, archivos_en_memoria
+):
+    arcos = con_rol(
+        admin,
+        crear_usuario("arcos"),
+        crear_obra("Los Arcos"),
+        Accion.EDITAR_PEDIDOS,
+        Accion.VER_COSTOS,
+    )
+    (factura,) = _subir(admin, xml("ingreso"))
+    facturas.ligar(compras, factura, _pedido(admin, obra, rosales, demo, 7, "8582.59"))
+    Comprobante.objects.filter(pk=factura.pk).update(
+        decidida_en=datetime.datetime(2026, 11, 8, 5, 30, tzinfo=datetime.UTC)
+    )
+
+    def ligada(quien) -> str:
+        client.force_login(quien)
+        detalle = _detalle(client, demo, pestana="ligadas")
+        return _texto(elemento(detalle, "[data-ligada]"))
+
+    for otro in (arcos, admin):  # abren la bandeja, pero no los pedidos de Real de Minas
+        assert ligada(otro) == "Ligada a un pedido de otra obra · compras · 7 Nov 2026, 23:30"
+        assert "COD-7" not in _detalle(client, demo, pestana="ligadas")
+    # Control: quien abre los pedidos de Real de Minas ve cuál.
+    assert ligada(compras) == "Ligada al pedido COD-7 · Real de Minas · compras · 7 Nov 2026, 23:30"
+
+
+SIN_REGISTRAR = "GOPJ800101AB3"  # un emisor que no es proveedor: la bandeja no lo muestra
+
+
+@pytest.mark.parametrize(
+    ("accion", "situacion"),
+    [
+        ("ligar_factura", SituacionDeLaFactura.POR_LIGAR),
+        ("marcar_factura", SituacionDeLaFactura.POR_LIGAR),
+        ("regresar_factura", SituacionDeLaFactura.NO_ES_DE_PEDIDO),
+        ("desligar_factura", SituacionDeLaFactura.LIGADA),
+        ("revisar_estatus_de_la_factura", SituacionDeLaFactura.POR_LIGAR),
+    ],
+)
+def test_las_acciones_de_la_bandeja_no_encuentran_la_factura_de_un_emisor_sin_registrar(
+    accion,
+    situacion,
+    client,
+    admin,
+    obra,
+    compras,
+    demo,
+    rosales,
+    archivos_en_memoria,
+    sat_en_memoria,
+):
+    oculta, suya = _subir_guardadas(
+        admin, xml("ingreso", uuid=SEGUNDA, emisor=SIN_REGISTRAR), xml("ingreso")
+    )
+    pedido = _pedido(admin, obra, rosales, demo, 7, "8582.59")
+    ligada = situacion == SituacionDeLaFactura.LIGADA
+    Comprobante.objects.filter(pk__in=[oculta.pk, suya.pk]).update(
+        situacion=situacion,
+        pedido=pedido if ligada else None,
+        decidida_por=None if situacion == SituacionDeLaFactura.POR_LIGAR else compras,
+    )
+    antes, consultas = _decision(oculta), len(sat_en_memoria.expresiones)
+    client.force_login(compras)
+
+    def pulsar(factura):
+        return client.post(reverse(f"compras:{accion}", args=[factura.pk]), {"pedido": pedido.pk})
+
+    assert pulsar(oculta).status_code == 404
+    assert _decision(oculta) == antes
+    assert len(sat_en_memoria.expresiones) == consultas
+    # Control: la del proveedor registrado, en la misma situación, sí.
+    assert pulsar(suya).status_code == 302
+    if accion == "revisar_estatus_de_la_factura":
+        assert len(sat_en_memoria.expresiones) == consultas + 1
+    else:
+        assert _decision(suya) != antes
+
+
+def _subir_guardadas(quien, *contenidos: bytes) -> list:
+    """Sube los XML y devuelve sus comprobantes, nuevos o guardados sin mostrar."""
+    resultados = facturas.subir(quien, [(f"{i}.xml", c) for i, c in enumerate(contenidos)])
+    guardadas = {facturas.QuePaso.NUEVA, facturas.QuePaso.SIN_MOSTRAR}
+    assert {r.que_paso for r in resultados} <= guardadas, resultados
+    return [r.comprobante for r in resultados]
+
+
+def _saltar(detalle: str) -> str:
+    """A dónde lleva «Saltar»."""
+    (enlace,) = elementos(detalle, "[data-saltar]")
+    return unescape(re.search(r'href="([^"]+)"', enlace).group(1))
+
+
+def test_saltar_no_pasa_a_una_factura_de_otra_empresa(
+    client, admin, compras, demo, rosales, archivos_en_memoria
+):
+    empresas.dar_de_alta(admin, "Constructora Robledo", clave="CA", rfc="CAA010101AB1")
+    temprana, de_robledo, tardia = _subir(
+        admin,
+        factura_por(1, "100.00", "16.00", fecha="2026-11-01T10:00:00"),
+        _con_receptor(
+            factura_por(2, "100.00", "16.00", fecha="2026-11-02T10:00:00"), "CAA010101AB1"
+        ),
+        factura_por(3, "100.00", "16.00", fecha="2026-11-03T10:00:00"),
+    )
+    client.force_login(compras)
+
+    # La de Robledo tiene fecha de en medio, pero es de otra empresa.
+    assert _saltar(_detalle(client, demo, factura=temprana.pk)) == (
+        f"?empresa={demo.pk}&factura={tardia.pk}#detalle"
+    )
+    assert de_robledo.empresa != demo
+
+
+def _con_receptor(contenido: bytes, rfc: str) -> bytes:
+    assert f'Rfc="{RECEPTOR}"'.encode() in contenido
+    return contenido.replace(f'Rfc="{RECEPTOR}"'.encode(), f'Rfc="{rfc}"'.encode())
+
+
+def test_saltar_pasa_a_la_siguiente_sin_cambiar_nada_y_desde_la_ultima_a_la_primera(
+    client, admin, compras, demo, rosales, archivos_en_memoria
+):
+    a1532, a1600, a1601 = _tres(admin)
+    cambios = Cambio.objects.count()
+    client.force_login(compras)
+    bandeja = f"?empresa={demo.pk}"  # la liga es relativa a la bandeja
+
+    a_la_siguiente = _saltar(_detalle(client, demo, factura=a1600.pk))
+    assert a_la_siguiente == f"{bandeja}&factura={a1601.pk}#detalle"
+    detalle = elemento(client.get(reverse(URL) + a_la_siguiente).text, "[data-detalle]")
+    assert _texto(elemento(detalle, "#factura-elegida")) == "A1601 · María Rosales Gómez"
+    assert _saltar(detalle) == f"{bandeja}&factura={a1532.pk}#detalle"
+
+    assert [_decision(f) for f in (a1532, a1600, a1601)] == [
+        (SituacionDeLaFactura.POR_LIGAR, None, None)
+    ] * 3
+    assert Cambio.objects.count() == cambios

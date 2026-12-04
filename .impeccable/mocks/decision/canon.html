@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=390">
+<style>
+  :root { --fondo:#F8FAFC; --hoja:#FFFFFF; --borde:#E2E8F0; --texto:#0F172A; --tenue:#64748B; --azul:#2563EB; }
+  * { box-sizing:border-box; margin:0; }
+  html, body { width:390px; height:844px; overflow:hidden; }
+  body { font-family:system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--fondo); color:var(--texto); font-size:16px; line-height:1.4; }
+  .barra { height:56px; background:var(--hoja); border-bottom:1px solid var(--borde); display:flex; align-items:center; justify-content:space-between; padding:0 16px; }
+  .marca { font-weight:700; }
+  .menu { width:36px; height:36px; border:1px solid var(--borde); border-radius:8px; display:grid; place-items:center; }
+  h1 { padding:20px 16px 4px; font-size:24px; font-weight:700; }
+  .sub { padding:0 16px 16px; color:var(--tenue); font-size:15px; }
+  .resumen { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; padding:0 16px 16px; }
+  .kpi { background:var(--hoja); border:1px solid var(--borde); border-radius:10px; padding:10px; }
+  .kpi b { display:block; font-size:22px; }
+  .kpi span { font-size:12px; color:var(--tenue); }
+  .card { margin:0 16px 10px; background:var(--hoja); border:1px solid var(--borde); border-radius:12px; padding:14px; }
+  .card__top { display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; }
+  .pill { font-size:12px; font-weight:600; border-radius:999px; padding:2px 8px; background:#FEF3C7; color:#92400E; }
+  .pill--azul { background:#DBEAFE; color:#1E40AF; }
+  .card p { color:var(--tenue); font-size:14px; }
+  .card strong { font-size:16px; }
+  .boton { margin-top:10px; width:100%; min-height:44px; border:0; border-radius:8px; background:var(--azul); color:#fff; font:inherit; font-weight:600; }
+  .navinf { position:fixed; left:0; right:0; bottom:0; height:64px; background:var(--hoja); border-top:1px solid var(--borde); display:grid; grid-template-columns:repeat(4,1fr); }
+  .navinf a { display:flex; align-items:center; justify-content:center; font-size:12px; color:var(--tenue); text-decoration:none; }
+  .navinf a.activo { color:var(--azul); font-weight:600; }
+</style>
+</head>
+<body>
+  <header class="barra"><span class="marca">Control de Obra</span><span class="menu">≡</span></header>
+  <h1>Pendientes</h1>
+  <p class="sub">Bosques Arboleda · Almacén</p>
+  <div class="resumen">
+    <div class="kpi"><b>2</b><span>Por recibir</span></div>
+    <div class="kpi"><b>1</b><span>Traspasos</span></div>
+    <div class="kpi"><b>1</b><span>Conteos</span></div>
+  </div>
+  <div class="card">
+    <div class="card__top"><strong>Pedido CIMA-142</strong><span class="pill">Por recibir</span></div>
+    <p>Cemento gris CPC 30R · 120 bultos · Materiales del Arboleda</p>
+    <button class="boton">Recibir entrega</button>
+  </div>
+  <div class="card">
+    <div class="card__top"><strong>Traspaso T-7</strong><span class="pill pill--azul">En camino</span></div>
+    <p>Varilla corrugada 3/8″ · 2.10 ton · desde Las Alamedas</p>
+    <button class="boton">Recibir traspaso</button>
+  </div>
+  <nav class="navinf"><a class="activo" href="#">Inicio</a><a href="#">Almacén</a><a href="#">Compras</a><a href="#">Perfil</a></nav>
+</body>
+</html>

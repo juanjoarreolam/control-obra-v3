@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% load rotulos cascada %}
+
+{% block titulo %}Agregar por partida · Control de Obra{% endblock %}
+
+{% block contenido %}
+  {% include "compras/_pasos.html" with paso="1 de 4" %}
+  <div class="titulo">
+    <h1 data-titulo-del-paso>¿Para qué partida?</h1>
+  </div>
+  {% for tipo in tipos %}
+    <div class="por-tipo" data-tipo-de-presupuesto="{{ tipo.clave }}">
+      {% include "presupuesto/_encabezado_de_tipo.html" %}
+      {% for presupuesto, posiciones, grupos in tipo.filas %}
+        <section class="seccion" aria-labelledby="presupuesto-{{ presupuesto.pk }}">
+          <div class="seccion__cab">
+            <h2 id="presupuesto-{{ presupuesto.pk }}"><span data-nombre-del-presupuesto>{{ presupuesto.nombre_con_tipo }}</span>{% if posiciones %} <span class="seccion__cuenta">{{ posiciones|length }}</span>{% endif %}</h2>
+          </div>
+          {% if posiciones %}
+            <div class="tabla tabla--ligada tabla--lista">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Agrupador</th>
+                    <th scope="col">Partida</th>
+                    <th scope="col" class="numero">Lotes</th>
+                  </tr>
+                </thead>
+                {% for grupo in grupos %}
+                <tbody data-grupo="{{ grupo.etiqueta }}">
+                  {% include "_banda_de_grupo.html" with columnas=3 %}
+                  {% comment %}Una fila por posición con alguna partida en un lote, que lleva a elegirlos; de las demás, una por partida (`ofrecidas`), ligada a ella: la de un presupuesto sin lotes o cada una de la posición con todas fuera de los lotes. Las filas de una posición llevan su misma marca.{% endcomment %}
+                  {% for cascada in grupo.filas|ofrecidas|en_cascada %}
+                    {% with posicion=cascada.fila.posicion partida=cascada.fila.partida %}
+                    <tr data-posicion="{{ posicion.clave }}">
+                      {% if partida %}
+                        {% consulta p=partida.pk as enlace %}{% include "_nombre_en_cascada.html" %}
+                        <td class="numero celda--monto" data-lotes>{% if posicion.solo_fuera_de_los_lotes %}<span class="tenue">{% include "presupuesto/_ubicacion_de_la_partida.html" %}</span>{% endif %}</td>
+                      {% else %}
+                        {% with en_sus_lotes=posicion.en_sus_lotes %}
+                        {% consulta p=en_sus_lotes.0.pk lotes=1 as enlace %}{% include "_nombre_en_cascada.html" %}
+                        <td class="numero celda--monto" data-lotes><span class="tenue">{{ en_sus_lotes|length }} lote{{ en_sus_lotes|length|pluralize }}</span></td>
+                        {% endwith %}
+                      {% endif %}
+                    </tr>
+                    {% endwith %}
+                  {% endfor %}
+                </tbody>
+                {% endfor %}
+              </table>
+            </div>
+          {% else %}
+            <p class="mensaje mensaje--warning">{{ presupuesto.nombre }} aún no tiene partidas de control: sus insumos no se pueden requisitar. Para pedirlos, habla con control de obra.</p>
+          {% endif %}
+        </section>
+      {% endfor %}
+    </div>
+  {% empty %}
+    <p class="mensaje mensaje--warning">La obra aún no tiene presupuestos publicados.</p>
+  {% endfor %}
+{% endblock %}

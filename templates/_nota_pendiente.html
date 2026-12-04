@@ -1,0 +1,32 @@
+{% comment %}Un pendiente como renglón de la tabla de pendientes (inicio y portada de la obra):
+{% include "_nota_pendiente.html" with p=pendiente %}
+Va dentro del <tbody> de una .tabla--pendientes. No dice la obra: en el inicio la dice la banda de
+su grupo y en la portada, la pantalla. Todo el renglón abre lo pendiente (la liga de la acción lo
+cubre); las firmas son la línea de vida corta: las hechas y, al final, la que espera.{% endcomment %}
+<tr data-pendiente>
+  <td class="pendiente__que">
+    <span class="pendiente__tipo">{{ p.que }}</span>
+    {% if p.folio %}<span class="pendiente__donde"><span class="folio">{{ p.folio }}</span></span>{% endif %}
+  </td>
+  <td class="pendiente__asunto">
+    <strong>{{ p.titulo }}</strong>
+    {% if p.detalle %}<span class="pendiente__detalle">{{ p.detalle }}</span>{% endif %}
+    {% if p.total %}
+      <span class="pendiente__medida">
+        <meter min="0" max="{{ p.total|stringformat:'s' }}" value="{{ p.hecho|default:0|stringformat:'s' }}" aria-label="{{ p.medida|default:'Avance' }}"></meter>
+        <span>{{ p.medida }}</span>
+      </span>
+    {% endif %}
+  </td>
+  <td class="pendiente__firmas">
+    {% if p.firmas %}
+      <ol class="pendiente__vida">
+        {% for f in p.firmas %}
+          <li{% if f.falta %} class="pendiente__falta"{% endif %}><span class="pendiente__papel">{{ f.papel }}</span> <span class="pendiente__quien">{{ f.quien }}</span>{% if f.cuando %} <time class="pendiente__cuando" datetime="{{ f.cuando|date:'Y-m-d' }}">{{ f.cuando|date:"j M" }}</time>{% endif %}</li>
+        {% endfor %}
+      </ol>
+    {% endif %}
+  </td>
+  <td class="numero pendiente__cifra">{% if p.cifra %}<span class="pendiente__monto">{{ p.cifra }}</span>{% if p.unidad %}<span class="pendiente__unidad">{{ p.unidad }}</span>{% endif %}{% endif %}</td>
+  <td class="pendiente__accion"><a class="boton boton--secundario pendiente__ir" href="{{ p.url }}">{{ p.accion }}</a></td>
+</tr>

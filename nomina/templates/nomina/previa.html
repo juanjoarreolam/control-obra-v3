@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+
+{% block titulo %}Nómina previa · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'nomina:semanal' obra.pk %}" title="Nómina semanal de {{ obra.nombre }}">Nómina semanal</a></li>
+        <li><span aria-current="page">Nómina previa</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Nómina previa</h1>
+    <p class="tenue texto-corrido">Lo pagado de mano de obra propia en {{ obra.nombre }} antes de usar la app: un solo monto para la obra{% if con_saldo_inicial %}, a la fecha del saldo inicial de avance{% endif %}. Entra solo en el acumulado de la obra.</p>
+  </div>
+
+  <div class="hoja">
+    <div class="hoja__principal">
+      {% if form %}
+        <div class="en-columnas">
+          {% include "_formulario.html" with boton="Guardar la nómina previa" %}
+        </div>
+      {% elif not guardada %}
+        <p class="vacio">Aún no se captura la nómina previa de la obra.</p>
+      {% endif %}
+    </div>
+
+    {% if guardada %}
+      <aside class="hoja__lado" aria-label="Nómina previa guardada">
+        <dl class="propiedades">
+          <dt>Pagado al {{ guardada.fecha|date:"d/m/Y" }}</dt><dd><strong>${{ guardada.monto|floatformat:"2g" }}</strong></dd>
+        </dl>
+        <p class="tenue">Capturó {{ guardada.capturada_por }} el {{ guardada.capturada_en|date:"d/m/Y H:i" }}.</p>
+      </aside>
+    {% endif %}
+  </div>
+{% endblock %}

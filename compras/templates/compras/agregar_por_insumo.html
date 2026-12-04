@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% load cantidades static %}
+
+{% block titulo %}Agregar por insumo · Control de Obra{% endblock %}
+
+{% block contenido %}
+  {% include "compras/_pasos_por_insumo.html" with paso="1 de 3" %}
+  <div class="titulo">
+    <h1 data-titulo-del-paso>¿Qué insumos?</h1>
+  </div>
+
+  {% comment %}Un formulario GET: los insumos marcados viajan en la URL (insumo=…&insumo=…). static/js/agregar-por-insumo.js muestra el filtro (sin JavaScript la lista sale completa) y cuenta los marcados.{% endcomment %}
+  <form method="get" class="formulario" data-por-insumo>
+    <p class="tenue">Marca varios; después dices en qué lotes y a qué partidas van.</p>
+    <div class="buscador" data-filtro-de-insumos hidden>
+      <input type="search" placeholder="Clave o descripción" aria-label="Filtrar insumos por clave o descripción" data-filtro>
+    </div>
+    {% if insumos %}
+      <ul class="casillas casillas--insumos" data-lista-de-insumos>
+        {% for insumo, se_lee, agotado, marcado in insumos %}
+          <li data-insumo="{{ insumo.pk }}">
+            <label><input type="checkbox" name="insumo" value="{{ insumo.pk }}"{% if marcado %} checked{% endif %} data-casilla>
+              <span class="casilla__texto">
+                <span class="casilla__titulo"><span data-descripcion>{{ insumo.descripcion }}</span> <span class="tenue" data-clave>{{ insumo.clave }}</span></span>
+                <span class="casilla__saldo {% if agotado %}agotado{% else %}tenue{% endif %}"><span data-saldo>Por requisitar en la obra: {{ se_lee|cifra }} {{ insumo.unidad }}</span>{% if agotado %} · <span data-agotado>Agotado</span>{% endif %}</span>
+              </span>
+            </label>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="vacio">La obra no tiene insumos que se requisiten.</p>
+    {% endif %}
+    <p class="tenue" data-marcados aria-live="polite"></p>
+    <button type="submit" name="lotes" value="1" class="boton boton--fijo" data-continuar>Continuar</button>
+  </form>
+  <script src="{% static 'js/para-comparar.js' %}" defer></script>
+  <script src="{% static 'js/agregar-por-insumo.js' %}" defer></script>
+{% endblock %}

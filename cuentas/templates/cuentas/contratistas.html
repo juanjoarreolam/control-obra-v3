@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+
+{% block titulo %}Contratistas · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>Administración</li>
+        <li><span aria-current="page">Contratistas</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Contratistas</h1>
+    <p class="tenue">Empresas o personas con subcontratos o destajos. No entran a la app.</p>
+  </div>
+
+  <section class="seccion" aria-labelledby="dados-de-alta">
+    <div class="seccion__cab">
+      <h2 id="dados-de-alta">Contratistas{% if contratistas %} <span class="seccion__cuenta">{{ contratistas|length }}</span>{% endif %}</h2>
+    </div>
+    {% if contratistas %}
+      <div class="tabla tabla--ligada tabla--lista">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Nombre</th>
+              <th scope="col">RFC</th>
+              <th scope="col">Contacto</th>
+              <th scope="col">Teléfono</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for contratista in contratistas %}
+              <tr data-contratista="{{ contratista.pk }}">
+                <td class="celda--titulo"><a class="folio" href="{% url 'cuentas:contratista' contratista.pk %}">{{ contratista.nombre }}</a></td>
+                <td class="celda--folio">{% if contratista.rfc %}<span class="tenue">RFC</span> {{ contratista.rfc }}{% endif %}</td>
+                <td class="celda--oculta">{{ contratista.contacto }}</td>
+                <td class="celda--fecha">{{ contratista.telefono }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="vacio">Sin contratistas todavía.</p>
+    {% endif %}
+  </section>
+
+  <section class="seccion formulario--angosto" aria-labelledby="nuevo">
+    <div class="seccion__cab"><h2 id="nuevo">Nuevo contratista</h2></div>
+    {% include "_formulario.html" with boton="Dar de alta" %}
+  </section>
+{% endblock %}

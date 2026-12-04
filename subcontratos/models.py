@@ -1,0 +1,544 @@
+"""Contratos con contratistas (#224): subcontratos y destajos con su alcance por posición, sus
+anticipos, los tres saldos a la fecha de alta y sus cambios al contrato. Las reglas viven en
+`subcontratos.contratos`; qué partida × lote es de qué contratista, en `subcontratos.alcance`.
+Sus estimaciones (#227), en `subcontratos.estimaciones` y `subcontratos.caratula`; sus pagos
+(#228), en `subcontratos.pagos`."""
+
+from django.conf import settings
+from django.db import models
+from django.db.models import Q
+
+from cuentas import fechas
+from cuentas.models import Contratista
+from obras.models import Obra
+from presupuesto.models import Lote, PartidaDeControl
+
+_MONTO = {"max_digits": 16, "decimal_places": 2}
+_PORCENTAJE = {"max_digits": 5, "decimal_places": 2}
+
+
+class TipoDeContrato(models.TextChoices):
+    SUBCONTRATO = "subcontrato", "Subcontrato"
+    DESTAJO = "destajo", "Destajo"
+
+
+class EstadoDeContrato(models.TextChoices):
+    """Rechazar no es un estado: el contrato vuelve a borrador con el motivo a la vista."""
+
+    BORRADOR = "borrador", "Borrador"
+    POR_AUTORIZAR = "por_autorizar", "Por autorizar"
+    AUTORIZADO = "autorizado", "Autorizado"
+
+
+class ContratoConContratista(models.Model):
+    """Un subcontrato o un destajo con un contratista en una obra (no cruza obras, sí sus
+    presupuestos). Lo capturan control de obra o el residente y lo autoriza dirección; en
+    borrador se edita libre y autorizado solo cambia con cambios al contrato autorizados.
+
+    Su monto no se guarda: es lo ya estimado a su fecha de alta, más lo que sigue en su alcance de
+    su paso base a 100 %, más lo devengado por lo que salió (`contratos.monto`). Los tres saldos a
+    la fecha de alta son de un contrato que ya iba antes de la app (en cero para uno nuevo)."""
+
+    obra = models.ForeignKey(Obra, on_delete=models.PROTECT, related_name="+")
+    numero = models.PositiveIntegerField("número", help_text="Consecutivo por obra: C-1, C-2…")
+    tipo = models.CharField(max_length=12, choices=TipoDeContrato.choices)
+    contratista = models.ForeignKey(Contratista, on_delete=models.PROTECT, related_name="+")
+    estado = models.CharField(
+        max_length=14, choices=EstadoDeContrato.choices, default=EstadoDeContrato.BORRADOR
+    )
+    iva = models.DecimalField("% de IVA", **_PORCENTAJE, default=0)
+    retencion = models.DecimalField("% de retención", **_PORCENTAJE, default=0)
+    ya_estimado = models.DecimalField("importe ya estimado a la fecha de alta", **_MONTO, default=0)
+    anticipo_por_amortizar = models.DecimalField(
+        "saldo del anticipo por amortizar a la fecha de alta", **_MONTO, default=0
+    )
+    retencion_acumulada = models.DecimalField(
+        "retención acumulada a la fecha de alta", **_MONTO, default=0
+    )
+    creado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    creado_en = models.DateTimeField(auto_now_add=True)
+    enviado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
+    )
+    enviado_en = models.DateTimeField(null=True)
+    autorizado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
+    )
+    autorizado_en = models.DateTimeField(null=True)
+    rechazado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
+    )
+    rechazado_en = models.DateTimeField(null=True)
+    motivo_del_rechazo = models.TextField(blank=True)
+
+    class Meta:
+        verbose_name = "contrato con contratista"
+        verbose_name_plural = "contratos con contratistas"
+        ordering = ["obra", "numero"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["obra", "numero"], name="contrato_con_contratista_unico"
+            ),
+            models.CheckConstraint(
+                condition=Q(iva__gte=0, iva__lte=100, retencion__gte=0, retencion__lte=100),
+                name="porcentajes_del_contrato_con_contratista",
+            ),
+            models.CheckConstraint(
+                condition=Q(ya_estimado__gte=0, anticipo_por_amortizar__gte=0)
+                & Q(retencion_acumulada__gte=0),
+                name="saldos_a_la_fecha_de_alta_no_negativos",
+            ),
+            models.CheckConstraint(
+                condition=~Q(estado=EstadoDeContrato.AUTORIZADO)
+                | Q(autorizado_por__isnull=False, autorizado_en__isnull=False),
+                name="contrato_con_contratista_autorizado_firmado",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.folio} de {self.contratista}"
+
+    @property
+    def folio(self) -> str:
+        return f"C-{self.numero}"
+
+    @property
+    def editable(self) -> bool:
+        """En borrador (también el rechazado) se edita libre; autorizado, solo con cambios."""
+        return self.estado == EstadoDeContrato.BORRADOR
+
+
+class AnticipoDelContrato(models.Model):
+    """Un anticipo al contratista: monto sin IVA y fecha; un contrato tiene cero o varios."""
+
+    contrato = models.ForeignKey(
+        ContratoConContratista, on_delete=models.CASCADE, related_name="anticipos"
+    )
+    monto = models.DecimalField(**_MONTO)
+    fecha = models.DateField()
+
+    class Meta:
+        verbose_name = "anticipo del contrato"
+        verbose_name_plural = "anticipos del contrato"
+        ordering = ["fecha", "pk"]
+        constraints = [
+            models.CheckConstraint(condition=Q(monto__gt=0), name="anticipo_del_contrato_positivo")
+        ]
+
+    def __str__(self) -> str:
+        return f"Anticipo del {fechas.fecha(self.fecha)}"
+
+
+class RenglonDelAlcance(models.Model):
+    """Una posición (la partida de la rama modelo que la identifica, o la partida misma sin
+    lotes) a un precio sin IVA por partida × lote; sus partidas × lote son `partidas`."""
+
+    contrato = models.ForeignKey(
+        ContratoConContratista, on_delete=models.CASCADE, related_name="renglones"
+    )
+    posicion = models.ForeignKey(PartidaDeControl, on_delete=models.PROTECT, related_name="+")
+    precio = models.DecimalField("precio sin IVA", **_MONTO)
+
+    class Meta:
+        verbose_name = "renglón del alcance"
+        verbose_name_plural = "renglones del alcance"
+        ordering = ["contrato", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["contrato", "posicion"], name="una_posicion_por_contrato"
+            ),
+            models.CheckConstraint(condition=Q(precio__gt=0), name="precio_del_alcance_positivo"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.posicion.nombre} en {self.contrato}"
+
+
+class PartidaDelAlcance(models.Model):
+    """Una partida de control × lote (vacío sin lotes) del alcance del contrato.
+
+    `vigente`: el contrato está autorizado y no se ha quitado; una partida × lote está a lo más
+    en un alcance vigente (la base lo garantiza). Al volverse vigente guarda su **paso base** (el
+    validado ese día) y su fecha de entrada; al quitarse por un cambio guarda la fecha y el paso
+    validado ese día, hasta donde se le estima a este contrato."""
+
+    renglon = models.ForeignKey(
+        RenglonDelAlcance, on_delete=models.CASCADE, related_name="partidas"
+    )
+    partida = models.ForeignKey(PartidaDeControl, on_delete=models.PROTECT, related_name="+")
+    lote = models.ForeignKey(Lote, on_delete=models.PROTECT, null=True, related_name="+")
+    vigente = models.BooleanField(default=False)
+    paso_base = models.PositiveSmallIntegerField(null=True)
+    entro_el = models.DateField(null=True)
+    quitada_el = models.DateField(null=True)
+    paso_al_quitar = models.PositiveSmallIntegerField(null=True)
+
+    class Meta:
+        verbose_name = "partida del alcance"
+        verbose_name_plural = "partidas del alcance"
+        ordering = ["renglon", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["partida", "lote"],
+                condition=Q(vigente=True),
+                nulls_distinct=False,
+                name="una_partida_por_alcance_vigente",
+            ),
+            models.UniqueConstraint(
+                fields=["renglon", "partida", "lote"],
+                condition=Q(quitada_el__isnull=True),
+                nulls_distinct=False,
+                name="una_vez_en_el_alcance_del_contrato",
+            ),
+            models.CheckConstraint(
+                condition=Q(vigente=False)
+                | Q(paso_base__isnull=False, entro_el__isnull=False, quitada_el__isnull=True),
+                name="partida_vigente_con_paso_base",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.partida.en(self.lote)
+
+
+class EstadoDeCambio(models.TextChoices):
+    POR_AUTORIZAR = "por_autorizar", "Por autorizar"
+    AUTORIZADO = "autorizado", "Autorizado"
+    RECHAZADO = "rechazado", "Rechazado"
+
+
+class CambioAlContrato(models.Model):
+    """Una modificación propuesta a un contrato autorizado, con su descripción; surte efecto al
+    autorizarse. Rechazado no se reabre: se propone otro."""
+
+    contrato = models.ForeignKey(
+        ContratoConContratista, on_delete=models.CASCADE, related_name="cambios"
+    )
+    numero = models.PositiveIntegerField("número", help_text="Consecutivo por contrato.")
+    descripcion = models.TextField("descripción")
+    estado = models.CharField(
+        max_length=14, choices=EstadoDeCambio.choices, default=EstadoDeCambio.POR_AUTORIZAR
+    )
+    propuesto_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    propuesto_en = models.DateTimeField(auto_now_add=True)
+    resuelto_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
+    )
+    resuelto_en = models.DateTimeField(null=True)
+    motivo = models.TextField(blank=True, help_text="El del rechazo.")
+
+    class Meta:
+        verbose_name = "cambio al contrato"
+        verbose_name_plural = "cambios al contrato"
+        ordering = ["contrato", "numero"]
+        constraints = [
+            models.UniqueConstraint(fields=["contrato", "numero"], name="cambio_al_contrato_unico"),
+            models.CheckConstraint(
+                condition=~Q(estado=EstadoDeCambio.RECHAZADO) | ~Q(motivo=""),
+                name="cambio_rechazado_con_motivo",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Cambio {self.numero} al {self.contrato.folio}"
+
+
+class QueCambia(models.TextChoices):
+    ENTRA = "entra", "Entra al alcance"
+    SALE = "sale", "Sale del alcance"
+    PRECIO = "precio", "Precio"
+    IVA = "iva", "% de IVA"
+    RETENCION = "retencion", "% de retención"
+    ANTICIPO = "anticipo", "Anticipo nuevo"
+    SIN_ANTICIPO = "sin_anticipo", "Anticipo que se quita"
+
+
+class ModificacionDelCambio(models.Model):
+    """Una de las modificaciones de un cambio al contrato. Según `que`: una partida × lote que
+    entra (con su posición y el precio del renglón nuevo) o sale; el precio nuevo de una posición;
+    el % de IVA o de retención; un anticipo nuevo (monto y fecha) o uno que se quita (copia su
+    monto y fecha)."""
+
+    cambio = models.ForeignKey(
+        CambioAlContrato, on_delete=models.CASCADE, related_name="modificaciones"
+    )
+    que = models.CharField(max_length=14, choices=QueCambia.choices)
+    posicion = models.ForeignKey(
+        PartidaDeControl, on_delete=models.PROTECT, null=True, related_name="+"
+    )
+    partida = models.ForeignKey(
+        PartidaDeControl, on_delete=models.PROTECT, null=True, related_name="+"
+    )
+    lote = models.ForeignKey(Lote, on_delete=models.PROTECT, null=True, related_name="+")
+    precio = models.DecimalField(**_MONTO, null=True)
+    porcentaje = models.DecimalField(**_PORCENTAJE, null=True)
+    monto = models.DecimalField(**_MONTO, null=True)
+    fecha = models.DateField(null=True)
+    anticipo = models.ForeignKey(
+        AnticipoDelContrato, on_delete=models.SET_NULL, null=True, related_name="+"
+    )
+
+    class Meta:
+        verbose_name = "modificación del cambio"
+        verbose_name_plural = "modificaciones del cambio"
+        ordering = ["cambio", "pk"]
+
+    def __str__(self) -> str:
+        return self.get_que_display()
+
+
+class EstadoDeEstimacion(models.TextChoices):
+    """Rechazar no es un estado: la estimación vuelve a borrador con el motivo a la vista."""
+
+    BORRADOR = "borrador", "Borrador"
+    POR_AUTORIZAR = "por_autorizar", "Por autorizar"
+    AUTORIZADA = "autorizada", "Autorizada"
+
+
+class EstimacionDeSubcontrato(models.Model):
+    """Lo que se le paga a un contratista (subcontrato o destajo) por los incrementos de paso
+    validados de su alcance, con su carátula (#227). Las reglas viven en
+    `subcontratos.estimaciones` y la carátula en `subcontratos.caratula`.
+
+    El borrador no guarda lo calculado: su fila existe desde que control de obra le captura algo
+    (periodo, deducciones, sobrescrituras) y solo guarda eso; sus renglones y su carátula se
+    arman al abrirlo. Al enviarla se congelan (`RenglonEstimado` y los montos de aquí); al
+    rechazarla vuelve a borrador sin ellos. Autorizada no se cancela ni se edita. Un contrato
+    tiene a lo más una abierta (en borrador o por autorizar)."""
+
+    contrato = models.ForeignKey(
+        ContratoConContratista, on_delete=models.PROTECT, related_name="estimaciones"
+    )
+    numero = models.PositiveIntegerField("número", help_text="Consecutivo por contrato, desde 1.")
+    estado = models.CharField(
+        max_length=14, choices=EstadoDeEstimacion.choices, default=EstadoDeEstimacion.BORRADOR
+    )
+    inicio = models.DateField(null=True, help_text="Vacío en el borrador: el periodo propuesto.")
+    fin = models.DateField(null=True)
+    amortizacion_sobrescrita = models.DecimalField(**_MONTO, null=True)
+    motivo_de_la_amortizacion = models.TextField(blank=True)
+    retencion_sobrescrita = models.DecimalField(
+        **_MONTO, null=True, help_text="Negativa: liberación de retención."
+    )
+    motivo_de_la_retencion = models.TextField(blank=True)
+
+    # Lo congelado al enviarla (vacío en el borrador).
+    importe = models.DecimalField(
+        **_MONTO, null=True, help_text="Neto del periodo: Σ renglones, ya sin lo por descontar."
+    )
+    por_descontar = models.DecimalField(
+        **_MONTO, null=True, help_text="Σ renglones negativos (avance que bajó), en positivo."
+    )
+    amortizacion_calculada = models.DecimalField(**_MONTO, null=True)
+    retencion_calculada = models.DecimalField(**_MONTO, null=True)
+    tasa_de_iva = models.DecimalField(**_PORCENTAJE, null=True)
+    iva = models.DecimalField(**_MONTO, null=True)
+    liquido = models.DecimalField("líquido", **_MONTO, null=True)
+    monto_del_contrato = models.DecimalField(**_MONTO, null=True)
+    por_amortizar_inicial = models.DecimalField(
+        **_MONTO,
+        null=True,
+        help_text="El saldo por amortizar del contrato antes de su primera estimación.",
+    )
+
+    enviada_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
+    )
+    enviada_en = models.DateTimeField(null=True)
+    autorizada_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
+    )
+    autorizada_en = models.DateTimeField(null=True)
+    rechazada_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
+    )
+    rechazada_en = models.DateTimeField(null=True)
+    motivo_del_rechazo = models.TextField(blank=True)
+
+    class Meta:
+        verbose_name = "estimación de subcontrato"
+        verbose_name_plural = "estimaciones de subcontrato"
+        ordering = ["contrato", "numero"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["contrato", "numero"], name="estimacion_de_subcontrato_unica"
+            ),
+            models.UniqueConstraint(
+                fields=["contrato"],
+                condition=Q(estado__in=["borrador", "por_autorizar"]),
+                name="una_estimacion_abierta_por_contrato",
+            ),
+            models.CheckConstraint(
+                condition=Q(estado="borrador")
+                | Q(
+                    inicio__isnull=False,
+                    fin__isnull=False,
+                    importe__gt=0,
+                    por_descontar__gte=0,
+                    amortizacion_calculada__isnull=False,
+                    retencion_calculada__isnull=False,
+                    tasa_de_iva__isnull=False,
+                    iva__isnull=False,
+                    liquido__gte=0,
+                    monto_del_contrato__isnull=False,
+                    por_amortizar_inicial__isnull=False,
+                    enviada_por__isnull=False,
+                    enviada_en__isnull=False,
+                ),
+                name="estimacion_enviada_congelada",
+            ),
+            models.CheckConstraint(
+                condition=~Q(estado="autorizada")
+                | Q(autorizada_por__isnull=False, autorizada_en__isnull=False),
+                name="estimacion_autorizada_firmada",
+            ),
+            models.CheckConstraint(
+                condition=Q(inicio__isnull=True, fin__isnull=True)
+                | Q(inicio__isnull=False, inicio__lte=models.F("fin")),
+                name="periodo_de_la_estimacion_en_orden",
+            ),
+            models.CheckConstraint(
+                condition=Q(amortizacion_sobrescrita__isnull=True)
+                | Q(amortizacion_sobrescrita__gte=0) & ~Q(motivo_de_la_amortizacion=""),
+                name="amortizacion_de_subcontrato_sobrescrita_con_motivo",
+            ),
+            models.CheckConstraint(
+                condition=Q(retencion_sobrescrita__isnull=True) | ~Q(motivo_de_la_retencion=""),
+                name="retencion_de_subcontrato_sobrescrita_con_motivo",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Estimación {self.numero} del {self.contrato.folio}"
+
+    @property
+    def folio(self) -> str:
+        return f"{self.contrato.folio} · E-{self.numero}"
+
+    @property
+    def es_borrador(self) -> bool:
+        return self.estado == EstadoDeEstimacion.BORRADOR
+
+
+class RenglonEstimado(models.Model):
+    """Una partida × lote del alcance en una estimación enviada: del paso estimado anterior (o
+    el paso base) al validado al fin del periodo, a su precio. Negativo si el avance bajó."""
+
+    estimacion = models.ForeignKey(
+        EstimacionDeSubcontrato, on_delete=models.CASCADE, related_name="renglones"
+    )
+    partida_del_alcance = models.ForeignKey(
+        PartidaDelAlcance, on_delete=models.PROTECT, related_name="+"
+    )
+    paso_anterior = models.PositiveSmallIntegerField()
+    paso = models.PositiveSmallIntegerField()
+    precio = models.DecimalField(**_MONTO)
+    importe = models.DecimalField(**_MONTO)
+
+    class Meta:
+        verbose_name = "renglón estimado"
+        verbose_name_plural = "renglones estimados"
+        ordering = ["estimacion", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["estimacion", "partida_del_alcance"],
+                name="un_renglon_por_partida_estimada",
+            ),
+            models.CheckConstraint(
+                condition=~Q(paso=models.F("paso_anterior")),
+                name="renglon_estimado_con_incremento",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.partida_del_alcance} en la {self.estimacion}"
+
+
+class DeduccionDeLaEstimacion(models.Model):
+    """Lo que se le descuenta al contratista en una estimación, ajeno al anticipo y a la
+    retención (material que surtió la constructora, préstamos, multas): texto libre y monto."""
+
+    estimacion = models.ForeignKey(
+        EstimacionDeSubcontrato, on_delete=models.CASCADE, related_name="deducciones"
+    )
+    texto = models.CharField(max_length=200)
+    monto = models.DecimalField(**_MONTO)
+
+    class Meta:
+        verbose_name = "deducción de la estimación"
+        verbose_name_plural = "deducciones de la estimación"
+        ordering = ["estimacion", "pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(monto__gt=0) & ~Q(texto=""), name="deduccion_con_texto_y_monto"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return self.texto
+
+
+class PagoDelContrato(models.Model):
+    """Registro de que contabilidad pagó (fecha, monto con IVA si el contrato lo lleva,
+    referencia) parte de una estimación autorizada del contrato o, sin estimación, de su anticipo;
+    el pago ocurre fuera de la app (#228). Se registra con `subcontratos.pagos`; los saldos no se
+    guardan: el de una estimación es su líquido menos sus pagos; el del anticipo, lo que sus pagos
+    no han cubierto, con el IVA de hoy. Por eso un pago del anticipo guarda la tasa de IVA del
+    contrato al registrarse: cubre su monto entre uno más esa tasa (ADR 0028). Uno de estimación
+    no la guarda: la estimación congela la suya al enviarse."""
+
+    contrato = models.ForeignKey(
+        ContratoConContratista, on_delete=models.PROTECT, related_name="pagos"
+    )
+    estimacion = models.ForeignKey(
+        EstimacionDeSubcontrato,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="pagos",
+        help_text="Vacía: pago del anticipo.",
+    )
+    fecha = models.DateField()
+    monto = models.DecimalField(**_MONTO, help_text="Con IVA, si el contrato lo lleva.")
+    tasa_de_iva = models.DecimalField(
+        "% de IVA",
+        **_PORCENTAJE,
+        null=True,
+        blank=True,
+        help_text="La del contrato al registrar un pago del anticipo; vacía en uno de estimación.",
+    )
+    referencia = models.CharField(max_length=100, help_text="De la transferencia o el cheque.")
+    folio_de_factura = models.CharField(max_length=60, blank=True)
+    registrado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    registrado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "pago del contrato"
+        verbose_name_plural = "pagos del contrato"
+        ordering = ["contrato", "fecha", "pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(monto__gt=0) & ~Q(referencia=""), name="pago_del_contrato_completo"
+            ),
+            models.CheckConstraint(
+                condition=Q(estimacion__isnull=True, tasa_de_iva__isnull=False)
+                | Q(estimacion__isnull=False, tasa_de_iva__isnull=True),
+                name="tasa_de_iva_solo_del_pago_del_anticipo",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Pago del {self.contrato.folio} · {fechas.fecha(self.fecha)}"
+
+    @property
+    def concepto(self) -> str:
+        """A qué se pagó: «Estimación n» o «Anticipo»."""
+        if self.estimacion_id is None:
+            return "Anticipo"
+        return f"Estimación {self.estimacion.numero}"

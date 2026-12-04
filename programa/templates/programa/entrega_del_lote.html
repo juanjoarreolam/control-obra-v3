@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+
+{% block titulo %}Entrega de {{ fila.lote.nombre }} · {{ contrato }} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'programa:entregas_de_la_obra' obra.pk %}">Programa de entregas</a></li>
+        <li><a href="{% url 'programa:entregas' contrato.pk %}">Entregas del {{ contrato }}</a></li>
+        <li><span aria-current="page">{{ fila.lote.nombre }}</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <div class="titulo__fila">
+      <h1>{{ fila.lote.nombre }}</h1>
+      <span class="etiqueta etiqueta--{{ fila.estado }}">{{ fila.estado.label }}</span>
+    </div>
+    <p class="titulo__meta"><span>{{ fila.presupuesto.nombre }}</span><span>{{ contrato }}</span>{% if fila.lote.etapa %}<span>{{ fila.lote.etapa.nombre }}</span>{% endif %}{% if fila.lote.manzana %}<span>{{ fila.lote.manzana.nombre }}</span>{% endif %}{% if fila.retirado %}<span>retirado del presupuesto</span>{% endif %}</p>
+  </div>
+
+  {% if error %}<div class="errores" role="alert"><p>{{ error }}</p></div>{% endif %}
+
+  <div class="hoja">
+    <div class="hoja__lado">
+      <dl class="propiedades">
+        <dt>Fecha comprometida</dt>
+        <dd>{% if fila.fecha %}{{ fila.fecha|date:"d/m/Y" }}{% else %}<span class="tenue">Sin fecha</span>{% endif %}</dd>
+        <dt>Fecha original</dt>
+        <dd data-fecha-original>{% if fila.original %}{{ fila.original|date:"d/m/Y" }}{% if fila.cambios %} <span class="tenue">· cambió {{ fila.cambios }} vez{{ fila.cambios|pluralize:"ces" }}</span>{% endif %}{% else %}<span class="tenue">Sin fecha</span>{% endif %}</dd>
+        <dt>Entrega</dt>
+        <dd>{% if fila.entrega %}Acta del {{ fila.entrega.fecha_del_acta|date:"d/m/Y" }} <span class="tenue">· la registró {{ fila.entrega.registrada_por }} el {{ fila.entrega.registrada_en|date:"d/m/Y" }}</span>{% else %}<span class="tenue">Sin entrega</span>{% endif %}</dd>
+      </dl>
+    </div>
+
+    <div class="hoja__principal">
+      {% if edita %}
+        <div class="programa__formas">
+          <section class="seccion" aria-labelledby="registrar">
+            <div class="seccion__cab"><h2 id="registrar">Registrar la entrega</h2></div>
+            <form method="post" class="formulario">
+              {% csrf_token %}
+              <div>
+                <label for="fecha_del_acta">Fecha del acta de entrega</label>
+                <input type="date" id="fecha_del_acta" name="fecha_del_acta" value="{{ acta_elegida }}" required>
+                <p class="helptext">Una vez registrada, el lote ya no cambia su fecha comprometida y no admite otra entrega.</p>
+              </div>
+              <button type="submit" class="boton">Registrar la entrega</button>
+            </form>
+          </section>
+
+          <section class="seccion" aria-labelledby="comprometer">
+            <div class="seccion__cab"><h2 id="comprometer">{% if fila.fecha %}Cambiar la fecha comprometida{% else %}Poner la fecha comprometida{% endif %}</h2></div>
+            <form method="post" class="formulario">
+              {% csrf_token %}
+              <div>
+                <label for="fecha">Fecha comprometida</label>
+                <input type="date" id="fecha" name="fecha" value="{{ fecha_elegida }}" required>
+              </div>
+              {% if fila.fecha %}
+                <div>
+                  <label for="motivo">Motivo del cambio</label>
+                  <textarea id="motivo" name="motivo" rows="2" required>{{ motivo }}</textarea>
+                </div>
+              {% endif %}
+              <button type="submit" class="boton boton--secundario">{% if fila.fecha %}Cambiar la fecha{% else %}Poner la fecha{% endif %}</button>
+            </form>
+          </section>
+        </div>
+      {% endif %}
+
+      <section class="seccion" aria-labelledby="historial">
+        <div class="seccion__cab">
+          <h2 id="historial">Historial de la fecha comprometida{% if historial %} <span class="seccion__cuenta">{{ historial|length }}</span>{% endif %}</h2>
+        </div>
+        {% if historial %}
+          <div class="tabla tabla--apilada">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Cuándo</th>
+                  <th scope="col">Quién</th>
+                  <th scope="col" class="numero">Anterior</th>
+                  <th scope="col" class="numero">Nueva</th>
+                  <th scope="col">Motivo</th>
+                </tr>
+              </thead>
+              <tbody data-historial>
+                {% for registro in historial %}
+                  <tr>
+                    <td class="celda--fecha" data-etiqueta="Cuándo">{{ registro.registrado_en|date:"d/m/Y H:i" }}</td>
+                    <td data-etiqueta="Quién">{{ registro.registrado_por }}</td>
+                    <td class="numero" data-etiqueta="Anterior">{% if registro.anterior %}{{ registro.anterior|date:"d/m/Y" }}{% else %}<span class="tenue">La original</span>{% endif %}</td>
+                    <td class="numero" data-etiqueta="Nueva">{{ registro.nueva|date:"d/m/Y" }}</td>
+                    <td class="programa__motivo" data-etiqueta="Motivo">{{ registro.motivo|default:"—" }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="vacio">Aún no tiene fecha comprometida.</p>
+        {% endif %}
+      </section>
+    </div>
+  </div>
+{% endblock %}

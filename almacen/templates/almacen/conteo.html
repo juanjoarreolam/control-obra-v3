@@ -1,0 +1,213 @@
+{% extends "base.html" %}
+{% load static %}
+{% load de_la_pantalla %}
+{% load del_almacen %}
+
+{% block titulo %}{% if conteo.inicial %}Inventario inicial{% else %}Conteo físico{% endif %} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{{ volver }}" data-volver>{{ volver_a }}</a></li>
+        <li><span aria-current="page">{% if conteo.inicial %}Inventario inicial{% else %}Conteo físico{% endif %}</span></li>
+      </ol>
+    </nav>
+    {% if autoriza %}
+      <div class="cabecera__acciones">
+        <button type="button" class="boton boton--secundario" popovertarget="rechazar-conteo">Rechazar</button>
+        <form method="post" action="{% url 'almacen:autorizar_conteo' conteo.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="boton">Autorizar el conteo completo</button>
+        </form>
+      </div>
+    {% endif %}
+  </header>
+  {% if autoriza %}
+    <div id="rechazar-conteo" class="emergente" popover role="dialog" aria-labelledby="rechazar-conteo-titulo">
+      <form method="post" action="{% url 'almacen:rechazar_conteo' conteo.pk %}" class="formulario">
+        {% csrf_token %}
+        <h2 id="rechazar-conteo-titulo">Rechazar el conteo</h2>
+        <label for="rechazar">Motivo (lo verá quien lo envió)</label>
+        <input type="text" name="motivo" id="rechazar" required>
+        <div class="acciones">
+          <button type="submit" class="boton boton--peligro">Rechazar el conteo</button>
+          <button type="button" class="boton boton--secundario" popovertarget="rechazar-conteo" popovertargetaction="hide">Volver</button>
+        </div>
+      </form>
+    </div>
+  {% endif %}
+
+  <div class="titulo">
+    <div class="titulo__fila">
+      <h1>{{ conteo|capfirst }}</h1>
+      <span class="etiqueta etiqueta--{{ conteo.estado }}">{{ conteo.get_estado_display }}</span>
+    </div>
+    <p class="titulo__meta"><span>Almacén de {{ obra.nombre }}</span></p>
+  </div>
+
+  <div class="hoja">
+    <div class="hoja__principal">
+      {% if captura %}
+        <section class="seccion" aria-label="Captura del conteo">
+          {% comment %}«Quitar» y «Agregar insumo» envían el formulario de la captura, para que el servidor guarde lo tecleado antes de quitar o de ir a agregar. Enter en un campo envía con el primer botón del formulario en el orden del HTML: este «Guardar» escondido va antes que los demás.{% endcomment %}
+          <button type="submit" form="captura-del-conteo" name="accion" value="guardar" class="solo-lector" tabindex="-1" aria-hidden="true">Guardar</button>
+          <div class="seccion__cab conteo__cab">
+            {% if conteo.inicial %}
+              <p class="tenue" data-instrucciones-del-conteo>Cuenta lo que hay en el almacén y anótalo, 0 si no hay. Al cerrarlo, las existencias quedan como las cuentes: lo que falte contra lo registrado se toma como consumo previo al conteo y lo que sobre entra al precio de las compras previas. Si el insumo tiene compras previas, lo que sobre era de ellas: el reporte de costo se lo descuenta y lo cuenta cuando salga. No se autoriza y se hace una sola vez: desde entonces toda salida se registra.</p>
+            {% else %}
+              <p class="tenue" data-instrucciones-del-conteo>Cuenta lo que hay y anótalo, 0 si no hay. Las diferencias contra lo registrado se calculan al enviarlo.</p>
+            {% endif %}
+            <button type="submit" form="captura-del-conteo" name="accion" value="agregar" class="boton boton--secundario">Agregar insumo</button>
+          </div>
+          {% comment %}Mejora progresiva (static/js/capturas.js), en cada renglón (data-captura, con lo contado en data-cantidad): con JavaScript, lo escrito se convierte al cambiar de unidad. «Otra unidad…», para quien da de alta unidades, da de alta una en la ventana sin perder lo escrito sin guardar en los demás renglones (static/js/otra-unidad.js); sin JavaScript, lleva a la página de unidades, que regresa aquí.{% endcomment %}
+          <form method="post" class="formulario" id="captura-del-conteo" data-captura-del-conteo>
+            {% csrf_token %}
+            {% if renglones %}
+              <div class="tabla tabla--insumos tabla--captura tabla--conteo">
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">Insumo</th>
+                      <th scope="col">Contado</th>
+                      <th scope="col">Unidad</th>
+                      <th scope="col"><span class="solo-lector">Quitar</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {% for f in renglones %}
+                      {% with r=f.renglon %}
+                        <tr id="insumo-{{ r.insumo_id }}" data-captura>
+                          <td class="celda--insumo">
+                            <strong>{{ r.insumo.descripcion }}</strong>
+                            <span class="tenue">{{ r.insumo.clave }}</span>
+                          </td>
+                          <td class="celda--captura conteo__contado">
+                            <label for="c-{{ r.pk }}">Contado</label>
+                            <input type="text" inputmode="decimal" name="c-{{ r.pk }}" id="c-{{ r.pk }}" value="{{ f.contado }}" autocomplete="off" data-cantidad>
+                          </td>
+                          <td class="celda--captura conteo__unidad">
+                            {% include "almacen/_selector_de_unidad.html" with campo=f.unidad insumo=r.insumo otra_unidad=f.otra_unidad decimales=decimales %}
+                          </td>
+                          <td class="celda--cifra celda--boton">
+                            <button type="submit" name="quitar" value="{{ r.pk }}" class="boton boton--secundario">Quitar</button>
+                          </td>
+                        </tr>
+                      {% endwith %}
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+            {% else %}
+              <p class="vacio">Agrega los insumos que vas a contar.</p>
+            {% endif %}
+            <div class="envio conteo__envio">
+              <button type="submit" name="accion" value="guardar" class="boton boton--secundario">Guardar</button>
+              <button type="submit" name="accion" value="terminar" class="boton" data-terminar>{% if conteo.inicial %}Cerrar el inventario inicial{% else %}Enviar a autorizar{% endif %}</button>
+            </div>
+          </form>
+          {% if da_de_alta_unidades %}{% include "almacen/_ventana_de_unidad.html" %}{% endif %}
+          <script src="{% static 'js/capturas.js' %}" defer></script>
+        </section>
+
+        <section class="seccion zona" aria-label="Descartar">
+          <form method="post" action="{% url 'almacen:descartar_conteo' conteo.pk %}">
+            {% csrf_token %}
+            <button type="submit" class="boton boton--peligro">Descartar el conteo</button>
+          </form>
+        </section>
+      {% else %}
+        <section class="seccion" aria-labelledby="diferencias">
+          <div class="seccion__cab">
+            {% if conteo.estado == "capturando" %}
+              <p class="tenue" id="diferencias">El conteo se está capturando.</p>
+            {% else %}
+              <h2 id="diferencias">{% if con_diferencia == 1 %}1 diferencia{% else %}{{ con_diferencia }} diferencias{% endif %} contra lo registrado al contar</h2>
+            {% endif %}
+          </div>
+          <div class="tabla tabla--insumos tabla--diferencias">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Insumo</th>
+                  <th scope="col" class="numero">Contado</th>
+                  <th scope="col" class="numero">Registrado</th>
+                  <th scope="col" class="numero">Diferencia</th>
+                  {% if importe is not None %}<th scope="col" class="numero">Importe</th>{% endif %}
+                </tr>
+              </thead>
+              <tbody>
+                {% for f in renglones %}
+                  {% with r=f.renglon a=f.ajuste %}
+                    <tr id="insumo-{{ r.insumo_id }}"{% if not a and r.contado is not None %} class="renglon--apagado"{% endif %}>
+                      <td class="celda--insumo">
+                        <strong>{{ r.insumo.descripcion }}</strong>
+                        <span class="tenue">{{ r.insumo.clave }}</span>
+                      </td>
+                      {% if r.contado is not None %}
+                        <td class="numero conteo__leido" data-etiqueta="Contado">{{ r.contado|cifra }} {{ r.unidad }}{% if r.unidad_de_compra_id %} <span class="tenue">({{ r.contado_en_opus|cifra }} {{ r.insumo.unidad }})</span>{% endif %}</td>
+                        <td class="numero conteo__registrado" data-etiqueta="Registrado">{{ r.registrado|cifra }} {{ r.insumo.unidad }}</td>
+                      {% else %}
+                        <td class="conteo__falta" colspan="2">Falta contarlo</td>
+                      {% endif %}
+                      <td class="numero celda--cifra">{% if a %}<span class="cantidad">{% if conteo.inicial %}{% if a.en_mas %}Sobrante{% else %}Consumo previo{% endif %}{% elif a.en_mas %}En más{% else %}En menos{% endif %} {{ a.cantidad_en_opus|cifra }} {{ r.insumo.unidad }}</span>{% elif r.contado is not None %}<span class="tenue">Sin diferencia</span>{% endif %}</td>
+                      {% if importe is not None %}<td class="numero" data-etiqueta="Importe">{% if f.importe is not None %}${{ f.importe|floatformat:"2g" }} <span class="tenue">sin IVA</span>{% endif %}</td>{% endif %}
+                    </tr>
+                  {% endwith %}
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      {% endif %}
+    </div>
+
+    <aside class="hoja__lado" aria-label="Datos del conteo">
+      {% if importe is not None %}
+        <dl class="propiedades">
+          <dt>Importe neto</dt><dd data-importe-neto><strong>{% if importe < 0 %}−${{ importe|floatformat:"2g"|cut:"-" }}{% else %}${{ importe|floatformat:"2g" }}{% endif %}</strong><span class="tenue">{% if importe < 0 %}sin IVA, sale del almacén{% else %}sin IVA, entra al almacén{% endif %}</span></dd>
+        </dl>
+      {% endif %}
+      {% if conteo.motivo_de_rechazo %}
+        <dl class="propiedades propiedades--texto">
+          <dt>Motivo del rechazo</dt><dd>{{ conteo.motivo_de_rechazo }}</dd>
+        </dl>
+      {% endif %}
+      <section class="lado__bloque" aria-label="Firmas">
+        <dl class="vida">
+          <div class="vida__paso">
+            <dt class="vida__que">Abrió</dt>
+            <dd class="vida__quien">{{ conteo.creado_por }}</dd>
+            <dd class="vida__cuando">{{ conteo.creado_en|date:"j M Y, H:i" }}</dd>
+          </div>
+          {% if conteo.inicial and conteo.resuelto_en %}
+            <div class="vida__paso vida__paso--fin">
+              <dt class="vida__que">Cerró</dt>
+              <dd class="vida__quien">{{ conteo.resuelto_por }}</dd>
+              <dd class="vida__cuando">Fecha del conteo {{ conteo.resuelto_en|date:"j M Y" }}</dd>
+            </div>
+          {% elif conteo.enviado_por %}
+            <div class="vida__paso{% if conteo.enviado_en|es_reciente %} vida__paso--recien{% endif %}">
+              <dt class="vida__que">Envió</dt>
+              <dd class="vida__quien">{{ conteo.enviado_por }}</dd>
+              <dd class="vida__cuando">{{ conteo.enviado_en|date:"j M Y, H:i" }}</dd>
+            </div>
+          {% endif %}
+          {% if conteo.resuelto_por and conteo.estado != "cerrado" %}
+            <div class="vida__paso{% if conteo.estado == "rechazado" %} vida__paso--fin{% endif %}{% if conteo.resuelto_en|es_reciente %} vida__paso--recien{% endif %}">
+              <dt class="vida__que">{% if conteo.estado == "rechazado" %}Rechazó{% else %}Autorizó{% endif %}</dt>
+              <dd class="vida__quien">{{ conteo.resuelto_por }}</dd>
+              <dd class="vida__cuando">{{ conteo.resuelto_en|date:"j M Y, H:i" }}</dd>
+            </div>
+          {% elif conteo.estado == "por_autorizar" %}
+            <div class="vida__paso vida__paso--espera">
+              <dt class="vida__que">Autoriza</dt>
+              <dd class="vida__quien">Pendiente</dd>
+            </div>
+          {% endif %}
+        </dl>
+      </section>
+    </aside>
+  </div>
+{% endblock %}

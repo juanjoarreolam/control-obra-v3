@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% block titulo %}Datos · {{ contrato.folio }} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'subcontratos:contratos' obra.pk %}">Contratistas</a></li>
+        <li><a href="{% url 'subcontratos:contrato' contrato.pk %}" title="{{ contrato }}">{{ contrato.folio }}</a></li>
+        <li><span aria-current="page">Datos</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  {% if contrato.editable %}
+    <div class="titulo">
+      <h1>Datos del {{ contrato.folio }}</h1>
+      <p class="tenue">En borrador se cambian directo.</p>
+    </div>
+    <div class="en-columnas">
+      {% include "_formulario.html" with boton="Guardar" %}
+    </div>
+  {% else %}
+    <div class="titulo">
+      <h1>Cambiar IVA o retención</h1>
+      <p class="tenue">El {{ contrato.folio }} está autorizado: el cambio surte efecto cuando dirección lo autorice.</p>
+    </div>
+    <div class="en-columnas">
+      {% include "_formulario.html" with boton="Enviar el cambio a autorización" %}
+    </div>
+  {% endif %}
+{% endblock %}

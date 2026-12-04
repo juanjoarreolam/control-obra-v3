@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% load del_almacen rotulos %}
+
+{% block titulo %}Salidas · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li>Almacén</li>
+        <li><span aria-current="page">Salidas</span></li>
+      </ol>
+    </nav>
+    <div class="cabecera__acciones">
+      <a class="boton boton--secundario" href="{% url 'almacen:existencias' obra.pk %}">Existencias</a>
+      {% if edita %}<a class="boton" href="{% url 'almacen:nueva_salida' obra.pk %}">Nueva salida</a>{% endif %}
+    </div>
+  </header>
+
+  <div class="titulo">
+    <h1>Salidas{% if salidas %} <span class="titulo-cuenta">{{ salidas|length }}</span>{% endif %}</h1>
+    {% de_toda_la_obra obra %}
+    <p class="titulo__meta"><span>Almacén de {{ obra.nombre }}</span></p>
+  </div>
+
+  {% if salidas %}
+    <div class="tabla tabla--ligada tabla--lista tabla--salidas">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Insumo</th>
+            <th scope="col">Partida</th>
+            <th scope="col">Registró</th>
+            <th scope="col">Recibió</th>
+            <th scope="col">Fecha</th>
+            <th scope="col" class="numero">Cantidad</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in salidas %}
+            <tr>
+              <td class="celda--titulo"><a class="folio" href="{% url 'almacen:salida' s.pk %}">{{ s.insumo.descripcion }}</a></td>
+              <td class="celda--folio">{{ s.cargado_a }}{% if s.fuera_de_explosion %} <span class="etiqueta etiqueta--fuera-de-explosion">Fuera de explosión</span>{% endif %}</td>
+              <td class="salidas__persona">{{ s.registrada_por }}</td>
+              <td class="salidas__persona">{{ s.recibe }}</td>
+              <td class="celda--fecha"><time datetime="{{ s.registrada_en|date:'c' }}">{{ s.registrada_en|date:"j M Y, H:i" }}</time></td>
+              <td class="numero celda--monto">{{ s.cantidad|cifra }} {{ s.unidad }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="vacio">Aún no hay salidas.</p>
+  {% endif %}
+{% endblock %}

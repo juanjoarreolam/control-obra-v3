@@ -1,0 +1,155 @@
+"""Modelos de cuentas: usuarios, contratistas, roles, historial de cambios e intentos de entrada.
+
+La asignación de roles a usuarios por obra vive en `obras` (que conoce el modelo `Obra`);
+`cuentas.permisos` la lee a través de la fuente que `obras` registra al arrancar.
+"""
+
+from django.conf import settings
+from django.contrib.auth.models import AbstractUser, UserManager
+from django.contrib.postgres.fields import ArrayField
+from django.core.exceptions import ValidationError
+from django.db import models
+
+from cuentas.acciones import ACCIONES_DE_ROL, Accion
+from cuentas.fechas import fecha_y_hora
+
+
+class Contratista(models.Model):
+    """Empresa o persona externa con subcontratos o destajos. No tiene usuario en la app
+    (ADR 0017); su catálogo lo mantiene quien administra usuarios."""
+
+    nombre = models.CharField(max_length=200, unique=True)
+    rfc = models.CharField("RFC", max_length=13, blank=True)
+    contacto = models.CharField(max_length=120, blank=True, help_text="A quién buscar.")
+    telefono = models.CharField("teléfono", max_length=30, blank=True)
+    notas = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["nombre"]
+        verbose_name = "contratista"
+        verbose_name_plural = "contratistas"
+
+    def __str__(self) -> str:
+        return self.nombre
+
+
+class UsuarioManager(UserManager):
+    def create_superuser(self, username, email=None, password=None, **extra_fields):
+        # El superusuario de consola es el primer administrador de la app.
+        extra_fields.setdefault("es_administrador", True)
+        return super().create_superuser(username, email, password, **extra_fields)
+
+
+class Usuario(AbstractUser):
+    """Persona de la constructora con inicio de sesión propio (usuario y contraseña); el email
+    es opcional. Los contratistas no tienen usuario (ADR 0017).
+
+    Los permisos sobre la app y las obras se preguntan siempre a `cuentas.permisos`.
+    """
+
+    es_administrador = models.BooleanField(
+        "administrador",
+        default=False,
+        help_text="Da de alta usuarios, asigna roles y administra obras. "
+        "Por sí solo no da acceso a ninguna obra.",
+    )
+    debe_cambiar_contrasena = models.BooleanField(
+        default=False, help_text="Tiene una contraseña temporal que debe cambiar al entrar."
+    )
+
+    objects = UsuarioManager()
+
+    class Meta:
+        ordering = ["username"]
+        verbose_name = "usuario"
+        verbose_name_plural = "usuarios"
+
+    def __str__(self) -> str:
+        nombre = self.get_full_name()
+        return f"{nombre} ({self.username})" if nombre else self.username
+
+
+def _validar_permisos(valor: list[str]) -> None:
+    desconocidos = sorted(set(valor) - set(ACCIONES_DE_ROL))
+    if desconocidos:
+        raise ValidationError(f"Permisos que no se reparten por rol: {', '.join(desconocidos)}.")
+
+
+class Rol(models.Model):
+    """Conjunto de permisos con nombre que un usuario desempeña en una obra o en todas.
+
+    Los roles de serie traen `clave`; los que crea el administrador no. `cuentas.permisos` solo
+    reconoce por clave a dirección (ADR 0002).
+    """
+
+    nombre = models.CharField(max_length=80, unique=True)
+    clave = models.SlugField(max_length=40, unique=True, null=True, blank=True, editable=False)
+    permisos = ArrayField(
+        models.CharField(max_length=40, choices=Accion.choices),
+        default=list,
+        blank=True,
+        validators=[_validar_permisos],
+    )
+
+    class Meta:
+        ordering = ["nombre"]
+        verbose_name = "rol"
+        verbose_name_plural = "roles"
+
+    def __str__(self) -> str:
+        return self.nombre
+
+
+class Cambio(models.Model):
+    """Un renglón del historial de cambios: permanente, no se edita ni se borra."""
+
+    cuando = models.DateTimeField(auto_now_add=True, db_index=True)
+    quien = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="cambios_hechos"
+    )
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="cambios_recibidos",
+        help_text="Usuario afectado, si lo hay.",
+    )
+    descripcion = models.TextField()
+    detalle = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ["-cuando", "-id"]
+        verbose_name = "cambio del historial"
+        verbose_name_plural = "historial de cambios"
+
+    def __str__(self) -> str:
+        return self.descripcion
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValueError("El historial de cambios no se edita.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("El historial de cambios no se borra.")
+
+
+class IntentoFallido(models.Model):
+    """Un intento de entrada fallido, para el bloqueo por usuario y el límite por IP."""
+
+    usuario = models.CharField(max_length=150, help_text="Usuario tecleado, normalizado.")
+    ip = models.GenericIPAddressField(null=True, blank=True)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "intento fallido"
+        verbose_name_plural = "intentos fallidos"
+        indexes = [
+            models.Index(fields=["usuario", "-creado"]),
+            models.Index(fields=["ip", "-creado"]),
+            models.Index(fields=["creado"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.usuario} desde {self.ip} el {fecha_y_hora(self.creado)}"

@@ -1,0 +1,28 @@
+"""Cómo se escribe un monto en pesos en todas las apps: en los mensajes, las notas, los PDF y, con
+el filtro `pesos` (`{% load de_la_pantalla %}{{ x|pesos }}`), en las pantallas. Vive en
+`cuentas` (la capa de abajo) para que lo usen todas las apps.
+
+    pesos(monto, sin_monto="") -> str  # 1234.567 → «$1,234.57»; -250, con el menos antes del «$»
+
+A centavos, con la mitad hacia arriba (0.125 → «$0.13»), con coma de miles y, si es negativo, el
+signo menos tipográfico (U+2212) antes del peso, nunca después («$-250.00»), como lo fija el ADR
+0021. Lo que redondea a cero va sin signo (-0.004 → «$0.00»). Sin monto (None, o el vacío en que
+una plantilla convierte una variable que no existe) escribe `sin_monto`: vacío, o la raya que
+pida quien lo llama. Presupuesto escribe aparte los decimales de Opus (`presupuesto.notas.pesos`).
+"""
+
+from decimal import ROUND_HALF_UP, Decimal
+
+_CENTAVO = Decimal("0.01")
+_MENOS = "\N{MINUS SIGN}"
+
+
+def pesos(monto, sin_monto: str = "") -> str:
+    if monto is None or monto == "":
+        return sin_monto
+    # Un flotante se lee como se escribe (0.125), no por su binario.
+    redondeado = Decimal(str(monto) if isinstance(monto, float) else monto).quantize(
+        _CENTAVO, rounding=ROUND_HALF_UP
+    )
+    signo = _MENOS if redondeado < 0 else ""
+    return f"{signo}${abs(redondeado):,.2f}"

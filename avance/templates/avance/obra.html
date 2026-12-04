@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% load rotulos %}
+
+{% block titulo %}Avance ·{{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><span aria-current="page">Avance</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Avance</h1>
+    <p class="titulo__meta"><span>{{ obra.nombre }}</span><span>por partida de control en cada lote; en urbanización, en el presupuesto</span></p>
+  </div>
+
+  {% if saldo.abierto %}
+    <p class="mensaje mensaje--warning">Control de obra está capturando el saldo inicial de avance: nadie captura avance hasta que lo cierre. <a href="{% url 'avance:saldo' obra.pk %}">Ver el saldo inicial</a></p>
+  {% elif saldo %}
+    <p class="tenue"><a href="{% url 'avance:saldo' obra.pk %}">Saldo inicial de avance al {{ obra.fecha_de_corte|date:"d/m/Y" }}</a>, cerrado el {{ saldo.cerrado_en|date:"d/m/Y" }}.</p>
+  {% elif abre_saldo %}
+    <form method="post" action="{% url 'avance:abrir_saldo' obra.pk %}">
+      {% csrf_token %}
+      <div class="vacio">
+        <span>¿La obra ya estaba en curso en su fecha de corte ({{ obra.fecha_de_corte|date:"d/m/Y" }})? Captura una sola vez el avance que ya tenía cada partida en cada lote. Mientras lo capturas, nadie captura avance.</span>
+        <button type="submit" class="boton boton--secundario">Abrir el saldo inicial de avance</button>
+      </div>
+    </form>
+  {% endif %}
+
+  {% if de_la_obra.presupuestos or etapa or manzana %}
+    {% include "_filtro_de_lotes.html" %}
+    {% comment %}Vivienda y urbanización se leen aparte (ADR 0024); con un filtro puesto solo sale la de vivienda, con el título de lo filtrado.{% endcomment %}
+    {% with de_que=de_lo_filtrado|default:"de vivienda" detalle="Ponderado por el importe de Opus de cada partida de control" %}
+      {% if de_la_obra.vivienda %}
+        {% include "avance/_resumen.html" with avance=de_la_obra.vivienda.avance titulo="Avance físico "|add:de_que no_entra=de_la_obra.vivienda.no_entra cifra_de="vivienda" %}
+      {% endif %}
+      {% if de_la_obra.urbanizacion %}
+        {% include "avance/_resumen.html" with avance=de_la_obra.urbanizacion.avance titulo="Avance físico de urbanización" no_entra=de_la_obra.urbanizacion.no_entra cifra_de="urbanizacion" %}
+      {% endif %}
+    {% endwith %}
+
+    <section class="seccion" aria-labelledby="presupuestos">
+      <div class="seccion__cab">
+        <h2 id="presupuestos">Presupuestos <span class="seccion__cuenta">{{ de_la_obra.presupuestos|length }}</span></h2>
+      </div>
+      {% if de_la_obra.presupuestos %}
+        {% with con_importe=de_la_obra.con_importe %}
+          <div class="tabla tabla--ligada tabla--lista">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Presupuesto</th>
+                  <th scope="col">Lotes</th>
+                  <th scope="col" class="numero">Avance físico</th>
+                  {% if con_importe %}<th scope="col" class="numero">Importe</th>{% endif %}
+                </tr>
+              </thead>
+              <tbody data-presupuestos>
+                {% for del_presupuesto in de_la_obra.presupuestos %}
+                  <tr data-presupuesto="{{ del_presupuesto.presupuesto.pk }}">
+                    <td class="celda--titulo"><a class="folio" href="{% url 'avance:presupuesto' del_presupuesto.presupuesto.pk %}{% if filtrado %}?{{ filtrado }}{% endif %}">{{ del_presupuesto.presupuesto.nombre_con_tipo }}</a></td>
+                    {% comment %}El tipo va tras el nombre; la urbanización no tiene lotes que contar.{% endcomment %}
+                    <td class="celda--folio">{% if del_presupuesto.presupuesto.nivel_de_lotificacion is not None %}<span class="tenue">{{ del_presupuesto.lotes|length }} lote{{ del_presupuesto.lotes|length|pluralize }}</span>{% endif %}</td>
+                    <td class="numero celda--monto">{% if del_presupuesto.avance.porcentaje is not None %}<meter class="avance__barra" min="0" max="100" value="{{ del_presupuesto.avance.porcentaje|stringformat:'s' }}" aria-hidden="true"></meter> {% endif %}<strong class="avance__actual">{% include "avance/_porcentaje.html" with avance=del_presupuesto.avance %}</strong></td>
+                    {% if con_importe %}<td class="numero celda--fecha">{% if del_presupuesto.avance.importe is not None %}de ${{ del_presupuesto.avance.importe|floatformat:"2g" }}{% endif %}</td>{% endif %}
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% endwith %}
+      {% else %}
+        <p class="vacio" data-sin-presupuestos>{% rotulo "sin_presupuestos_con_lotes" %}</p>
+      {% endif %}
+    </section>
+
+    {% if grupos %}
+      <section class="seccion" aria-labelledby="por-grupo">
+        <div class="seccion__cab">
+          <h2 id="por-grupo">Lotes por {{ agrupar }} <span class="seccion__cuenta">{{ grupos|length }}</span></h2>
+        </div>
+        {% with con_importe=de_la_obra.con_importe %}
+          <div class="tabla tabla--lista">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">{% if agrupar == "etapa" %}Etapa{% else %}Manzana{% endif %}</th>
+                  <th scope="col">Lotes</th>
+                  <th scope="col" class="numero">Avance físico</th>
+                  {% if con_importe %}<th scope="col" class="numero">Importe</th>{% endif %}
+                </tr>
+              </thead>
+              <tbody>
+                {% for del_grupo in grupos %}
+                  <tr data-grupo="{{ del_grupo.grupo.etiqueta }}">
+                    <td class="celda--titulo">{{ del_grupo.grupo.etiqueta }}</td>
+                    <td class="celda--folio"><span class="tenue"><span data-cuenta>{{ del_grupo.grupo.cuenta }}</span> lote{{ del_grupo.grupo.cuenta|pluralize }}</span></td>
+                    <td class="numero celda--monto">{% if del_grupo.avance.porcentaje is not None %}<meter class="avance__barra" min="0" max="100" value="{{ del_grupo.avance.porcentaje|stringformat:'s' }}" aria-hidden="true"></meter> {% endif %}<strong class="avance__actual" data-avance-del-grupo>{% include "avance/_porcentaje.html" with avance=del_grupo.avance %}</strong></td>
+                    {% if con_importe %}<td class="numero celda--fecha">{% if del_grupo.avance.importe is not None %}de ${{ del_grupo.avance.importe|floatformat:"2g" }}{% endif %}</td>{% endif %}
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% endwith %}
+      </section>
+    {% endif %}
+  {% else %}
+    <p class="vacio">La obra aún no tiene presupuestos publicados.</p>
+  {% endif %}
+{% endblock %}

@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+
+{% block titulo %}Saldo inicial de avance · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'avance:obra' obra.pk %}">Avance</a></li>
+        <li><span aria-current="page">Saldo inicial de avance</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <div class="titulo__fila">
+      <h1>Saldo inicial de avance</h1>
+      {% if saldo %}
+        {% if saldo.abierto %}<span class="etiqueta etiqueta--capturando">Capturando</span>{% else %}<span class="etiqueta etiqueta--cerrado">Cerrado</span>{% endif %}
+      {% endif %}
+    </div>
+    <p class="titulo__meta"><span>{{ obra.nombre }}</span><span>el avance de cada partida de control al empezar el día de corte, {{ obra.fecha_de_corte|date:"d/m/Y" }}</span></p>
+  </div>
+
+  {% if not saldo %}
+    <p class="vacio">La obra no tiene saldo inicial de avance. Control de obra lo abre desde el avance de la obra, solo si la obra ya estaba en curso y aún no tiene capturas.</p>
+  {% else %}
+    {% if saldo.abierto %}
+      <p class="mensaje mensaje--warning">Mientras se captura el saldo inicial, nadie captura avance en la obra.</p>
+    {% else %}
+      <p class="mensaje mensaje--info" data-saldo-cerrado>Se cerró el {{ saldo.cerrado_en|date:"d/m/Y" }}: sus pasos quedaron como capturas al {{ obra.fecha_de_corte|date:"d/m/Y" }}. Cerrado no se reabre; lo que falte se corrige con capturas.</p>
+    {% endif %}
+
+    {% if no_dejan_cerrar %}
+      <div class="mensaje mensaje--warning" data-pendientes>
+        <p><strong>{{ total_de_pendientes }} partida{{ total_de_pendientes|pluralize }} de control pendiente{{ total_de_pendientes|pluralize }}</strong> para control de obra tras una versión nueva del presupuesto: no entra{{ total_de_pendientes|pluralize:"n" }} en el saldo y no se puede cerrar hasta resolverla{{ total_de_pendientes|pluralize }}. Por revisar, en las partidas de control, dice cómo se resuelve{% if total_de_pendientes != 1 %} cada una{% endif %}:</p>
+        <ul>
+          {% for del_presupuesto in no_dejan_cerrar %}
+            {% with presupuesto=del_presupuesto.presupuesto cuantas=del_presupuesto.partidas|length %}
+              <li><a href="{% url 'presupuesto:partidas' presupuesto.pk %}">{{ presupuesto.nombre_con_tipo }}</a> · {{ cuantas }} pendiente{{ cuantas|pluralize }}</li>
+            {% endwith %}
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+
+    {% if con_partidas %}
+      <p>{% if faltan %}<strong>Faltan {{ faltan }} de {{ con_partidas }} {% if de_lotes %}lotes{% else %}ubicaciones{% endif %}</strong> por guardar{% if saldo.abierto %}: al cerrar, lo que no se guardó queda en 0{% endif %}.{% else %}Todas se guardaron al menos una vez.{% endif %}</p>
+    {% endif %}
+
+    {% if agrupar %}{% include "_filtro_de_lotes.html" with solo_agrupar=True %}{% endif %}
+
+    {% for presupuesto, suyas, grupos in secciones %}
+      <section class="seccion" aria-labelledby="saldo-{{ presupuesto.pk }}" data-saldo-del-presupuesto="{{ presupuesto.pk }}">
+        <div class="seccion__cab">
+          <h2 id="saldo-{{ presupuesto.pk }}">{{ presupuesto.nombre_con_tipo }} <span class="seccion__cuenta">{{ suyas|length }}</span></h2>
+        </div>
+        {% with con_lotes=suyas.0.lote %}
+          <div class="tabla tabla--ligada tabla--lista">
+            <table>
+              <thead>
+                <tr><th scope="col">{% if de_lotes %}Lote{% else %}Ubicación{% endif %}</th><th scope="col">Pendientes</th><th scope="col">Estado</th>{% if con_lotes %}<th scope="col">Manzana y etapa</th>{% endif %}</tr>
+              </thead>
+              {% if grupos %}
+                {% for grupo in grupos %}
+                  <tbody data-grupo="{{ grupo.etiqueta }}">
+                    {% include "_banda_de_grupo.html" with columnas=4 %}
+                    {% for u in grupo.filas %}{% include "avance/_ubicacion_del_saldo.html" %}{% endfor %}
+                  </tbody>
+                {% endfor %}
+              {% else %}
+                <tbody data-lotes>
+                  {% for u in suyas %}{% include "avance/_ubicacion_del_saldo.html" %}{% endfor %}
+                </tbody>
+              {% endif %}
+            </table>
+          </div>
+        {% endwith %}
+      </section>
+    {% empty %}
+      <p class="vacio">La obra aún no tiene presupuestos publicados.</p>
+    {% endfor %}
+
+    {% if edita %}
+      <div data-cierre>
+        {% if por_que_aun_no_se_cierra %}
+          <p class="mensaje mensaje--warning">{{ por_que_aun_no_se_cierra }}</p>
+        {% elif not no_dejan_cerrar %}
+          <form method="post" action="{% url 'avance:cerrar_saldo' obra.pk %}" class="seccion zona saldo__cierre">
+            {% csrf_token %}
+            <p>Al cerrar, cada partida con paso mayor que 0 queda como una captura al {{ obra.fecha_de_corte|date:"d/m/Y" }}, marcada como saldo inicial. Se cierra una sola vez: después, lo que falte se corrige con capturas.</p>
+            <div class="acciones">
+              <button type="submit" class="boton">Cerrar el saldo inicial</button>
+            </div>
+          </form>
+        {% endif %}
+      </div>
+    {% endif %}
+  {% endif %}
+{% endblock %}

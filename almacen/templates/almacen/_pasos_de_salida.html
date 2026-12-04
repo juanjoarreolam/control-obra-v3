@@ -1,0 +1,17 @@
+{% comment %}Cabecera de la captura de una salida, con su regla de pasos: {% include "almacen/_pasos_de_salida.html" with paso="1 de 3" %}{% endcomment %}
+{% load de_la_pantalla %}
+{% with p=paso|de_pasos %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'almacen:salidas' obra.pk %}">Salidas</a></li>
+        <li><span aria-current="page">Nueva salida</span></li>
+      </ol>
+    </nav>
+    <p class="pasos__paso" role="img" aria-label="Nueva salida: paso {{ p.actual }} de {{ p.total }}">
+      <meter min="0" max="{{ p.total }}" value="{{ p.actual }}"></meter>
+      <span aria-hidden="true">{{ p.actual }}/{{ p.total }}</span>
+    </p>
+  </header>
+{% endwith %}

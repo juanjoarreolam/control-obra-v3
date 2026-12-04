@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% load cascada del_almacen rotulos %}
+
+{% block titulo %}Nueva salida · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  {% include "almacen/_pasos_de_salida.html" with paso="2 de 3" %}
+  <div class="titulo">
+    <h1>{{ insumo.descripcion }}: ¿a qué partida?</h1>
+    <p class="titulo__meta"><span class="folio">{{ insumo.clave }}</span><span>hay {{ existencia|cifra }} {{ insumo.unidad }}</span>{% if por_concepto %}<a href="{{ por_concepto }}" data-por-concepto>Volver a las partidas de sus requisiciones</a>{% endif %}</p>
+  </div>
+
+  {% if propuestas %}
+    <section class="seccion" aria-labelledby="de-su-requisicion">
+      <div class="seccion__cab">
+        <h2 id="de-su-requisicion">De su requisición <span class="seccion__cuenta">{{ propuestas|length }}</span></h2>
+      </div>
+      <div class="tabla tabla--ligada tabla--lista tabla--elegir">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Agrupador</th>
+              <th scope="col">Partida</th>
+              <th scope="col">Lote</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for cascada in propuestas|en_cascada %}
+              {% with partida=cascada.fila %}
+              <tr data-propuesta="{{ partida.pk }}">
+                {% consulta insumo=insumo.pk p=partida.pk as enlace %}{% include "_nombre_en_cascada.html" %}
+                <td class="celda--monto">{% if partida.lote %}<span class="tenue">{{ partida.lote.nombre }}</span>{% endif %}</td>
+              </tr>
+              {% endwith %}
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
+
+  {% for tipo in tipos %}
+    <div class="por-tipo" data-tipo-de-presupuesto="{{ tipo.clave }}">
+      {% include "presupuesto/_encabezado_de_tipo.html" %}
+      {% for presupuesto, posiciones, grupos in tipo.filas %}
+        <section class="seccion" aria-labelledby="presupuesto-{{ presupuesto.pk }}">
+          <div class="seccion__cab">
+            <h2 id="presupuesto-{{ presupuesto.pk }}"><span data-nombre-del-presupuesto>{{ presupuesto.nombre_con_tipo }}</span>{% if posiciones %} <span class="seccion__cuenta">{{ posiciones|length }}</span>{% endif %}</h2>
+          </div>
+          {% if posiciones %}
+            <div class="tabla tabla--ligada tabla--lista tabla--elegir">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Agrupador</th>
+                    <th scope="col">Partida</th>
+                    <th scope="col">Lote</th>
+                  </tr>
+                </thead>
+                {% for grupo in grupos %}
+                <tbody data-grupo="{{ grupo.etiqueta }}">
+                  {% include "_banda_de_grupo.html" with columnas=3 %}
+                  {% comment %}Una fila por posición con alguna partida en un lote: con varios lleva a «¿en qué lote?», que avisa de las que quedaron fuera; con uno, liga directo a la de ese lote y su celda avisa de ellas (`no_se_ofrecen`). De las demás posiciones, una fila por partida (`ofrecidas`), ligada a su captura: la de un presupuesto sin lotes o cada una de la posición con todas fuera de los lotes. Las filas de una posición llevan su misma marca.{% endcomment %}
+                  {% for cascada in grupo.filas|ofrecidas|en_cascada %}
+                    {% with posicion=cascada.fila.posicion partida=cascada.fila.partida %}
+                    <tr data-posicion="{{ posicion.clave }}">
+                      {% if partida %}
+                        {% consulta insumo=insumo.pk p=partida.pk as enlace %}{% include "_nombre_en_cascada.html" %}
+                        <td class="celda--monto" data-lotes>{% if posicion.solo_fuera_de_los_lotes %}<span class="tenue">{% include "presupuesto/_ubicacion_de_la_partida.html" %}</span>{% endif %}</td>
+                      {% else %}{% with en_sus_lotes=posicion.en_sus_lotes %}
+                        {% if en_sus_lotes|length > 1 %}
+                          {% consulta insumo=insumo.pk posicion=en_sus_lotes.0.pk as enlace %}{% include "_nombre_en_cascada.html" %}
+                          <td class="celda--monto" data-lotes><span class="tenue">{{ en_sus_lotes|length }} lotes</span></td>
+                        {% else %}
+                          {% consulta insumo=insumo.pk p=en_sus_lotes.0.pk as enlace %}{% include "_nombre_en_cascada.html" %}
+                          <td class="celda--monto" data-lotes><span class="tenue">{{ en_sus_lotes.0.lote.nombre }}</span>{% with otras=posicion.no_se_ofrecen|length %}{% if otras %}<br><span class="aviso-exceso" data-otras-fuera-de-los-lotes>{% if otras == 1 %}Otra quedó fuera de los lotes: pendiente{% else %}Otras {{ otras }} quedaron fuera de los lotes: pendientes{% endif %} para control de obra.</span>{% endif %}{% endwith %}</td>
+                        {% endif %}
+                      {% endwith %}{% endif %}
+                    </tr>
+                    {% endwith %}
+                  {% endfor %}
+                </tbody>
+                {% endfor %}
+              </table>
+            </div>
+          {% else %}
+            <p class="mensaje mensaje--warning">{{ presupuesto.nombre }} aún no tiene partidas de control: habla con control de obra.</p>
+          {% endif %}
+        </section>
+      {% endfor %}
+    </div>
+  {% empty %}
+    <p class="mensaje mensaje--warning">La obra aún no tiene presupuestos publicados.</p>
+  {% endfor %}
+{% endblock %}

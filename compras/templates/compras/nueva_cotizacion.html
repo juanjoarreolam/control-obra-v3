@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block titulo %}Capturar cotización · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'compras:cotizaciones' obra.pk %}">Cotizaciones</a></li>
+        <li><span aria-current="page">Capturar cotización</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Capturar cotización</h1>
+  </div>
+  <form method="post" class="formulario">
+    {% csrf_token %}
+    {% include "compras/_encabezado_de_cotizacion.html" %}
+    {% include "compras/_precios.html" %}
+    {% if renglones %}
+      <div class="envio">
+        <button type="submit" class="boton">Guardar cotización</button>
+      </div>
+    {% endif %}
+  </form>
+  {% if con_la_ventana %}{% include "almacen/_ventana_de_unidad.html" %}{% endif %}
+  <script src="{% static 'js/capturas.js' %}" defer></script>
+{% endblock %}

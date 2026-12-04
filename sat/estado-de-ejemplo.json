@@ -1,0 +1,28 @@
+{
+  "corrida": "2026-11-10T02:17",
+  "empresas": {
+    "PRUEBA": {
+      "ultima_descarga": "2026-11-10T02:17",
+      "ultima_subida": "2026-11-10T02:17",
+      "descargadas": 0,
+      "entregadas": 0,
+      "por_subir": 0,
+      "por_reintentar": 0,
+      "fallas_seguidas": 0,
+      "efirma_inservible": true,
+      "efirma_vence": null,
+      "mensajes": [
+        "este es el cuadro de prueba del asistente de instalación: «recordar» corre desde tu clon. Ciérralo para seguir."
+      ]
+    }
+  },
+  "app": {
+    "ultima_subida": "2026-11-10T02:17",
+    "entregadas": 0,
+    "por_subir": 0,
+    "por_reintentar_sin_empresa": 0,
+    "fallas_seguidas": 0,
+    "token_rechazado": false,
+    "mensajes": []
+  }
+}

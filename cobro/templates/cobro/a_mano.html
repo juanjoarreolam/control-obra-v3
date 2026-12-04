@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% load cantidades %}
+
+{% block titulo %}{{ concepto.clave }} a mano · {{ estimacion }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'cobro:estimaciones' contrato.pk %}">Estimaciones</a></li>
+        <li><a href="{% url 'cobro:borrador' estimacion.pk %}">Borrador de la {{ estimacion.numero }}</a></li>
+        <li><span aria-current="page">{{ concepto.clave }}</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>{{ concepto.clave }} · {{ concepto.descripcion }}</h1>
+    <p class="tenue">Sin posiciones ligadas: el volumen de esta estimación se captura a mano, con los renglones de su generador (dónde y cuánto), que suman el volumen. P.A. ${{ concepto.precio_alzado|floatformat:"2g" }} por {{ concepto.unidad }} · acumulado anterior {{ del_concepto.acumulado_anterior|cifra }} de {{ concepto.cantidad|cifra }}.</p>
+  </div>
+
+  {% if del_concepto.rebasa %}
+    <p class="mensaje mensaje--warning">Con este volumen el acumulado ({{ del_concepto.acumulado|cifra }}) rebasa la cantidad contractual ({{ concepto.cantidad|cifra }}). No bloquea.</p>
+  {% endif %}
+
+  <form method="post" class="formulario cobro-angosto">
+    {% csrf_token %}
+    {% if error %}<div class="errores" role="alert"><p>{{ error }}</p></div>{% endif %}
+    <div class="campos">
+      <div>
+        <label for="volumen">Volumen de esta estimación ({{ concepto.unidad }})</label>
+        <input type="text" id="volumen" name="volumen" inputmode="decimal" value="{{ volumen }}">
+        <p class="tenue">Vacío o cero: el concepto no entra en esta estimación.</p>
+      </div>
+    </div>
+    <fieldset class="seccion">
+      <legend class="cobro-leyenda">Generador</legend>
+      <div class="tabla cobro-generador-a-mano">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Dónde</th>
+              <th scope="col" class="numero">Cantidad</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for donde, cantidad in renglones %}
+              <tr>
+                <td><input type="text" name="donde" maxlength="200" value="{{ donde }}" aria-label="Dónde, renglón {{ forloop.counter }}"></td>
+                <td class="numero"><input type="text" name="cantidad" inputmode="decimal" value="{{ cantidad }}" aria-label="Cantidad del renglón {{ forloop.counter }}"></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="tenue">¿Hacen falta más renglones? Guarda y vuelve: siempre quedan tres en blanco.</p>
+    </fieldset>
+    <div class="envio">
+      <button type="submit" class="boton">Guardar</button>
+    </div>
+  </form>
+{% endblock %}

@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% load del_almacen %}
+
+{% block titulo %}Unidades de compra · {{ insumo.clave }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' insumo.obra.pk %}">{{ insumo.obra.nombre }}</a></li>
+        <li>{{ insumo.clave }}</li>
+        <li><span aria-current="page">Unidades de compra</span></li>
+      </ol>
+    </nav>
+    {% if siguiente %}
+      <div class="cabecera__acciones">
+        <p class="volver"><a href="{{ siguiente }}">Volver a la captura</a></p>
+      </div>
+    {% endif %}
+  </header>
+
+  <div class="titulo">
+    <h1>Unidades de compra</h1>
+    <p class="titulo__meta"><span class="unidades__insumo">{{ insumo.descripcion }}</span><span>{{ insumo.clave }}</span><span>{{ insumo.obra.nombre }}</span><span>unidad de Opus: {{ insumo.unidad }}</span></p>
+    <p class="tenue">Las comparten todas las obras con la clave {{ insumo.clave }} en {{ insumo.unidad }}.</p>
+  </div>
+
+  <section class="seccion" aria-labelledby="unidades">
+    <div class="seccion__cab">
+      <h2 id="unidades">Unidades{% if unidades %} <span class="seccion__cuenta">{{ unidades|length }}</span>{% endif %}</h2>
+    </div>
+    {% if unidades %}
+      <div class="tabla tabla--apilada tabla--unidades">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Unidad</th>
+              {% if con_correcciones %}<th scope="col">Factor</th>{% endif %}
+              <th scope="col">Cambios</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for fila in unidades %}{% with unidad=fila.unidad form=fila.form pendiente=fila.pendiente cambios=fila.cambios %}
+              <tr id="unidad-{{ unidad.pk }}" data-unidad="{{ unidad.pk }}">
+                <td><strong>{{ unidad }}</strong></td>
+                {% if con_correcciones %}
+                  <td class="unidades__factor">
+                    <div class="unidades__acciones">
+                      {% if administra and not unidad.revisada %}
+                        <form method="post" action="{% url 'compras:revisar_unidad' insumo.pk unidad.pk %}{{ regreso }}" class="en-linea" data-revisar>
+                          {% csrf_token %}
+                          <span>Nueva, por revisar{% if not unidad.del_catalogo.revisado %}, con un nombre nuevo en el catálogo{% endif %}.</span>
+                          <button type="submit" class="boton boton--secundario">Marcar revisada</button>
+                        </form>
+                      {% endif %}
+                      {% if pendiente %}
+                        <div class="unidades__propuesta" data-propuesta>
+                          <p><strong>Corrección por autorizar:</strong> de {{ unidad }} a 1 {{ unidad.nombre }} = {{ pendiente.factor|exacta }} {{ unidad.unidad_de_opus }}. Mientras no se autorice, vale el actual.</p>
+                          <p>Motivo: {{ pendiente.motivo }}</p>
+                          <p class="tenue">La propuso {{ pendiente.propuesta_por }} desde {{ pendiente.obra.nombre }}, el {{ pendiente.propuesta_en|date:"j M Y H:i" }}.</p>
+                          {% if administra %}
+                            <form method="post" action="{% url 'compras:autorizar_correccion' insumo.pk pendiente.pk %}{{ regreso }}" data-autorizar>
+                              {% csrf_token %}
+                              <button type="submit" class="boton boton--secundario">Autorizar</button>
+                            </form>
+                            <form method="post" action="{% url 'compras:rechazar_correccion' insumo.pk pendiente.pk %}{{ regreso }}" class="en-linea unidades__con-motivo" data-rechazar>
+                              {% csrf_token %}
+                              <label for="rechazo-{{ pendiente.pk }}">Motivo del rechazo</label>
+                              <input type="text" name="motivo" id="rechazo-{{ pendiente.pk }}" maxlength="500" required>
+                              <button type="submit" class="boton boton--peligro">Rechazar</button>
+                            </form>
+                          {% endif %}
+                        </div>
+                      {% endif %}
+                      {% if propone %}
+                        <form method="post" action="{% url 'compras:proponer_factor' insumo.pk unidad.pk %}{{ regreso }}" class="en-linea unidades__con-motivo" data-proponer>
+                          {% csrf_token %}
+                          <label for="propuesta-{{ unidad.pk }}">Proponer 1 {{ unidad.nombre }} =</label>
+                          <input type="number" name="factor" id="propuesta-{{ unidad.pk }}" step="any" inputmode="decimal" required>
+                          <span>{{ insumo.unidad }}</span>
+                          <label for="motivo-{{ unidad.pk }}">Motivo</label>
+                          <input type="text" name="motivo" id="motivo-{{ unidad.pk }}" maxlength="500" required>
+                          <button type="submit" class="boton boton--secundario">Proponer</button>
+                        </form>
+                      {% endif %}
+                      {% if administra %}
+                        <form method="post" action="{% url 'compras:corregir_factor' insumo.pk unidad.pk %}{{ regreso }}" class="en-linea" data-corregir>
+                          {% csrf_token %}
+                          <label for="corregir-{{ unidad.pk }}">1 {{ unidad.nombre }} =</label>
+                          <input type="number" name="factor" id="corregir-{{ unidad.pk }}" value="{{ form.factor.value }}" step="any" inputmode="decimal" required>
+                          <span>{{ insumo.unidad }}</span>
+                          <button type="submit" class="boton boton--secundario">Corregir directo</button>
+                        </form>
+                      {% endif %}
+                    </div>
+                  </td>
+                {% endif %}
+                <td>
+                  {% if cambios %}
+                    <ul class="historial" data-historial>
+                      {% for cambio in cambios %}
+                        <li data-cambio>{{ cambio.cuando|date:"j M Y H:i" }} · {{ cambio.quien }} desde {{ cambio.obra.nombre }}: {{ cambio.descripcion }}</li>
+                      {% endfor %}
+                    </ul>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endwith %}{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="vacio">Sin unidades de compra: se requisita en la unidad de Opus ({{ insumo.unidad }}).</p>
+    {% endif %}
+  </section>
+
+  {% if edita %}
+    <section class="seccion formulario--angosto" aria-labelledby="otra" data-alta-de-unidad>
+      <div class="seccion__cab"><h2 id="otra">Otra unidad</h2></div>
+      {% include "_formulario.html" with boton="Dar de alta" %}
+    </section>
+  {% endif %}
+{% endblock %}

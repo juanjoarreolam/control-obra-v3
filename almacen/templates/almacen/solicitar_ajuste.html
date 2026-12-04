@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block titulo %}Ajuste de inventario · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'almacen:ajustes' obra.pk %}">Ajustes de inventario</a></li>
+        <li><span aria-current="page">Ajuste de inventario</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>{{ insumo.descripcion }}</h1>
+    <p class="titulo__meta"><span class="folio">{{ insumo.clave }}</span><span class="ajuste__hay">Hay {{ existencia }} {{ insumo.unidad }}</span></p>
+    <p class="tenue">La existencia no cambia hasta que lo autoricen.</p>
+  </div>
+
+  {% comment %}Mejora progresiva (static/js/capturas.js): con JavaScript, lo escrito se convierte al cambiar de unidad; «Otra unidad…», para quien da de alta unidades, da de alta una en la ventana sin perder lo escrito (static/js/otra-unidad.js). Sin JavaScript, lleva a la página de unidades, que regresa aquí.{% endcomment %}
+  <form method="post" class="formulario formulario--angosto" data-captura>
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    <div>{{ form.en_mas.as_field_group }}</div>
+    <div>{{ form.cantidad.as_field_group }}</div>
+    {% include "almacen/_selector_de_unidad.html" with campo=form.unidad otra_unidad=otra_unidad decimales=form.cantidad.field.decimal_places %}
+    <div>{{ form.motivo.as_field_group }}</div>
+    <div>{{ form.detalle.as_field_group }}</div>
+    <button type="submit" class="boton boton--fijo">Solicitar ajuste</button>
+  </form>
+  {% if otra_unidad %}{% include "almacen/_ventana_de_unidad.html" %}{% endif %}
+  <script src="{% static 'js/capturas.js' %}" defer></script>
+{% endblock %}

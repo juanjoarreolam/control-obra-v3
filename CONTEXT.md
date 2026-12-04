@@ -1,0 +1,615 @@
+# Control de Obra
+
+Gestión interna de las obras de la constructora: lo que ocurre después de presupuestar (compras, almacén, avance, programa, subcontratos, destajos, mano de obra y estimaciones). El presupuesto se elabora en Opus y llega aquí en un solo sentido.
+
+## Language
+
+### Obra y presupuesto
+
+**Obra**:
+Un desarrollo físico contratado, con un único almacén en sitio, que agrupa uno o varios presupuestos; todo lo demás cuelga de una obra.
+_Avoid_: Proyecto, contrato (una obra puede tener varios **contratos**)
+
+**Ficha de la obra**:
+Los datos generales de una obra, que llenan el administrador y control de obra: su domicilio, que la solicitud de cotización propone como lugar de entrega, y su semana de la obra.
+_Avoid_: Ficha del proyecto, dirección (se reserva para el rol)
+
+**Etapa**:
+Agrupación de lotes de una obra que se construye y entrega junta; no tiene presupuesto propio. Un lote está a lo más en una etapa; la urbanización no lleva etapa.
+_Avoid_: Frente
+
+**Manzana**:
+Bloque del plano de lotificación de una obra; agrupa lotes. Un lote está a lo más en una manzana.
+
+**Ficha del lote**:
+Lo que control de obra completa en pantalla sobre un lote: su manzana y su etapa, ambas opcionales y elegidas de los catálogos de la obra, que se cambian libremente, y sus viviendas, que llegan replicadas del prototipo y aquí admiten excepciones (en horizontal, la orientación del lote).
+
+**Lote**:
+Fracción de una manzana sobre la que se construye un edificio o una vivienda horizontal. Cada agrupador del nivel de lotificación de un presupuesto es un lote, con el nombre que trae de Opus, que no se edita; a él se carga la requisición.
+
+**Nivel de lotificación**:
+Nivel del árbol de un presupuesto en el que cada agrupador es un lote; lo elige el administrador al publicar la primera versión, se hereda en las siguientes y solo se cambia mientras el presupuesto no tenga partidas de control y ningún lote, ni retirado, tenga requisiciones. Un presupuesto sin nivel de lotificación, como la urbanización, no tiene lotes.
+_Avoid_: Nivel de la unidad, rama repetida, «nivel» a secas (es el piso de un edificio)
+
+**Lote retirado**:
+Lote cuyo agrupador ya no existe en la versión vigente o ya no está en su nivel de lotificación; conserva sus requisiciones y no admite nuevas. Así los lotes vigentes nunca quedan uno dentro de otro.
+
+**Edificio**:
+Construcción de varios niveles con varias viviendas, levantada sobre un lote; solo existe en vivienda vertical.
+
+**Nivel**:
+Piso de un edificio (PB, N1, N2…). No es una ubicación: es la etiqueta de ubicación de las partidas de control de vivienda vertical, y los niveles de un prototipo son las etiquetas de sus posiciones (las de la partida donde se edita cada una), en el orden en que salen dentro de su lote.
+_Avoid_: Nivel de lotificación, nivel del árbol, piso
+
+**Vivienda**:
+Unidad habitacional individual, ubicada en un lote (horizontal) o en un nivel de un edificio (vertical), con su orientación; la app la conoce una por una. En vertical se identifica por lote, nivel y orientación, única en su nivel, sin número propio; se captura por prototipo (cuántas por nivel y con qué orientación) y se replica en cada lote. En horizontal, el lote es la vivienda.
+
+**Orientación**:
+Hacia dónde da una vivienda (Norte, Sur, Oriente, Poniente…); texto corto que la distingue de las demás de su nivel y que el generador imprime.
+
+**Presupuesto**:
+El catálogo de conceptos, insumos y cantidades de una parte de la obra tal como se elaboró en un proyecto de Opus (un prototipo de vivienda, la urbanización…); la app lo consume, nunca lo edita.
+_Avoid_: Catálogo (a secas), cotización, proyecto de Opus
+
+**Tipo de presupuesto**:
+Vivienda o urbanización: es de vivienda el presupuesto con nivel de lotificación y de urbanización el que no lo tiene. Lo dice el administrador al publicar la primera versión y solo se cambia mientras el presupuesto no tenga partidas de control. Una obra puede traer de los dos: comparten el almacén, la bolsa de la obra, la nómina y el reporte de costo, y su avance y su programa se leen aparte.
+_Avoid_: Tipo de obra (la obra no tiene tipo), «sin lotes» como nombre en pantalla
+
+**Prototipo**:
+Modelo de vivienda o de edificio que se repite dentro de una obra; cada presupuesto de vivienda es un solo prototipo replicado N veces (una rama del árbol por lote). Los presupuestos sin repetición, como la urbanización, no son prototipos.
+
+**Concepto**:
+Renglón del presupuesto con su unidad, cantidad, precio y explosión de insumos; cuelga de los agrupadores del árbol de Opus.
+_Avoid_: Concepto del contrato (es el del cliente)
+
+**Partida de Opus**:
+El agrupador que cuelga justo debajo del lote en el árbol de Opus (cimentación, estructura, acabados); en un presupuesto sin lotes, el que cuelga del agrupador que Opus pone debajo de la raíz para todo el presupuesto. Es una de las divisiones de la explosión de insumos; no se le requisita ni se le captura avance, salvo que control de obra la elija como partida de control.
+_Avoid_: Partida (a secas), capítulo
+
+**Tipo de recurso**:
+La clase de un insumo como viene de Opus: material, mano de obra, herramienta, equipo, equipo con costo horario, auxiliar, concepto, trabajos a precio alzado o flete. Con él se filtra la explosión de insumos.
+_Avoid_: Tipo de insumo (son los tres renglones del reporte de costo)
+
+**Explosión de insumos**:
+Los insumos hoja que pide un renglón del presupuesto (un concepto, un agrupador, un lote), un prototipo o una obra, sumados por insumo en la unidad de Opus, con su importe para quien ve costos. La de la obra suma las versiones vigentes de los presupuestos que se elijan. Se filtra por tipo de recurso y se lee sin dividir o dividida por partida de Opus, por concepto o por partida de control; al dividir un prototipo, lo mismo de todos sus lotes va junto, casado por su posición, y los prototipos de una obra van aparte. La mano de obra se lee a salario base, a salario real o a los dos; la de un lote, solo de mano de obra y a salario base, es la que se imprime para los maistros mayores. Se consulta en la app, se exporta a Excel y se imprime; lo que va en `(%)mo` solo lo ve quien ve la bolsa de la obra.
+_Avoid_: Explosión de materiales, cuantificación
+
+**Partida de control**:
+Agrupador o concepto del presupuesto, o partida de varios conceptos, al que se requisita y en el que se captura el avance; los conceptos que cuelgan de un agrupador heredan su avance. Las elige control de obra sobre la versión vigente, viendo el árbol como viene de Opus y bajando en cada rama hasta donde quiere llevar el control (en un muro, sus conceptos de fierro, molde y colado, que llevan contratistas distintos) o juntando los conceptos de un agrupador que se ejecutan y se pagan juntos (las contraligas de una cimentación), o de una vez, en la rama modelo o en un presupuesto sin lotes, todos los conceptos que aún no cuelgan de una partida; sin anidar (ningún concepto está en dos); si una versión nueva deja una dentro de otra, queda pendiente y, mientras siga así, sus conceptos cuentan solo en la de adentro. Una partida con requisiciones o avance ya no se puede quitar. Puede llevar una etiqueta de ubicación y un nombre corto; sin nombre corto, lleva el de Opus, salvo la de varios conceptos, que siempre lleva el suyo. Su lote es el agrupador del nivel de lotificación del que cuelga en la versión vigente: si una versión nueva la mueve a otro lote, lo nuevo se carga al lote vigente y lo ya cargado conserva el suyo.
+_Avoid_: Actividad, tarea, subpartida (un concepto elegido o una partida de varios conceptos es una partida de control como cualquier otra)
+
+**Partida de varios conceptos**:
+Partida de control que control de obra arma juntando varios conceptos de un mismo agrupador que se ejecutan y se pagan juntos, como las cuatro contraligas de una cimentación; el agrupador queda partido. Lleva siempre nombre corto («CIMENTACION EDIFICIO › Contraligas»), y sus conceptos solo cambian mientras no tenga requisiciones ni avance: un concepto nuevo de una versión no entra solo, queda pendiente, y uno que una versión mueve a otro agrupador sale de ella.
+_Avoid_: Grupo (es el de «Agrupar por» y el del catálogo del contrato), subpartida, paquete
+
+**Rama modelo**:
+La rama de un lote de un prototipo sobre la que control de obra elige las partidas de control; la app las replica en los demás lotes por su posición (una partida de varios conceptos, con los suyos que casan), y lo que no casa queda pendiente solo en ese lote. Una partida de la rama modelo que una versión nueva mueve a otro lote deja de replicarse; la revisión antes de publicar lo avisa y, si tiene réplicas, queda pendiente para control de obra. También queda pendiente la partida, de la rama modelo o réplica, que una versión deja fuera de los lotes. Nunca queda retirada: si una versión retira su lote, la sucede el lote vigente con más réplicas (en empate, el primero del árbol), y la revisión antes de publicar lo avisa; sin lotes con réplicas, es el próximo lote en que se elija. Si otra versión trae de vuelta el lote que dejó con los mismos ID, la rama modelo se queda en el sucesor y ese lote queda como réplica, sin pendientes. La de la rama modelo que manda en su posición y una versión deja fuera de los lotes no se quita desde «Por revisar», en las partidas de control, porque se llevaría su posición de todos los lotes: se resuelve con otra versión que la regrese a su lote, y mientras tanto el saldo inicial de avance de la obra, si está abierto, no se cierra.
+
+**Por revisar**:
+La sección de Partidas de control donde control de obra revisa lo que las versiones del presupuesto le dejaron: los conceptos sin partida, las partidas pendientes para control de obra, cada una con su porqué y su salida, las retiradas y las posiciones sin partida en la rama modelo. Cada partida conserva su estado, pendiente para control de obra.
+_Avoid_: Pendientes (es lo que espera a cada usuario en todas sus obras)
+
+**Posición**:
+Una partida de control de la rama modelo junto con sus réplicas en los demás lotes; quien requisita o saca material elige primero la posición y después los lotes. En un presupuesto sin lotes, cada partida de control es su propia posición. Se edita en su partida de la rama modelo o, si ahí no tiene, en la del primer lote del árbol que la tenga, que no se replica en lotes nuevos; la partida donde se edita es la que *manda* en la posición. Conserva su identidad aunque cambie la rama modelo, así que lo ligado a ella no cambia. Si todas sus partidas quedaron fuera de los lotes, quien requisita o saca material elige cuál; si tiene alguna en un lote, la que quedó fuera no se ofrece y la pantalla lo avisa.
+
+**Partida de control retirada**:
+Partida de control que ya no existe en la versión vigente (una de varios conceptos, cuando ya no le queda ninguno en su agrupador); su avance se conserva como histórico y no admite capturas nuevas.
+
+**Traslado de avance**:
+Operación de control de obra que pasa el avance y el alcance de los contratistas de una partida de control retirada a otra de la versión vigente, en las mismas ubicaciones; no es avance nuevo, así que no cuenta en ningún periodo ni reabre cortes.
+_Avoid_: Reasignación, recaptura
+
+**Ubicación**:
+El lote en el que se captura el avance de una partida de control (un edificio en vertical, una vivienda en horizontal) o, en un presupuesto sin lotes como la urbanización, el presupuesto entero: la misma pareja a la que se cargan la requisición y la salida. El nivel del edificio y el área de urbanización no son ubicaciones, sino etiquetas de ubicación.
+_Avoid_: Frente, zona, nivel
+
+**Etiqueta de ubicación**:
+El nivel del edificio o el área de urbanización al que pertenece una partida de control; control de obra la confirma en la rama modelo a partir del nombre de Opus (el de su agrupador, si la partida es un concepto o de varios conceptos) y se replica por posición. Sin etiqueta, la partida es de todo el edificio. Solo agrupa y reporta: no es donde se captura, y cambiarla no mueve capturas.
+
+**Nombre corto**:
+Nombre que control de obra le pone a una partida de control para que se lea mejor que el de Opus («Fierro» en vez de «Malla electrosoldada 6-6/6-6…»); se pone en la rama modelo, se replica por posición, solo nombra y no cambia si Opus renombra el renglón. Una partida que es concepto o de varios conceptos se nombra siempre precedida de su agrupador («MURO N1 › Fierro», «CIMENTACION EDIFICIO › Contraligas»). La de varios conceptos lo lleva siempre, porque Opus no le da uno: se pide al juntar y después solo se cambia.
+
+**Agrupador de la partida**:
+El agrupador de Opus del que cuelga directamente una partida de control que es concepto o de varios conceptos: el que va antes de «›» en su nombre («MURO N1 › Fierro»). Una partida que es agrupador es su propio agrupador. Sirve para juntar las partidas de control al leerlas o al marcarlas («por agrupador» contra «cada partida»); nada se carga ni se programa a él: el cargo y la actividad siguen siendo de cada partida de control en su lote.
+_Avoid_: Partida (a secas: así le dicen en obra, donde a la partida de control le dicen «concepto»; en la app «partida» es la partida de control), partida de Opus (es el agrupador que cuelga justo debajo del lote), capítulo
+
+**Área de urbanización**:
+Lugar de la urbanización (una calle, un pozo) que da nombre a la etiqueta de ubicación de sus partidas de control; sale del árbol de Opus, no se captura aparte.
+
+**Importación**:
+Carga unidireccional de un presupuesto desde un respaldo `.bak` de Opus, que solo hace el administrador; cada importación publica una nueva versión del presupuesto. Los renglones que Opus deja en blanco no entran al presupuesto.
+_Avoid_: Sincronización
+
+**Versión de presupuesto**:
+El presupuesto tal como quedó en una importación concreta; una vez publicada no se modifica y se puede seguir consultando. Hereda de la versión anterior el nivel de lotificación y las partidas de control.
+_Avoid_: Revisión
+
+**Versión vigente**:
+La última versión publicada de un presupuesto; contra ella se captura y se reporta. Una versión es vigente desde que se publica, y para regresar a un presupuesto anterior se vuelve a publicar su archivo como versión nueva.
+_Avoid_: Versión activa
+
+**Versión base**:
+La primera versión publicada de un presupuesto; sirve de referencia para medir cuánto ha cambiado el presupuesto.
+_Avoid_: Presupuesto original
+
+**Modificación de presupuesto**:
+Cambio que el presupuestador hace en Opus, como agregar conceptos no previstos o cambiar cantidades o precios, y que llega a la app como una versión nueva, sin otro trato.
+_Avoid_: Ajuste (se reserva para los ajustes de inventario), extraordinario (se reserva para lo que se cobra al cliente)
+
+**Cliente**:
+Quien contrata la obra y a quien se le cobra por estimaciones; hoy es Infonavit.
+
+**Contrato**:
+Acuerdo con el cliente para ejecutar toda o parte de una obra, con su número, periodo, monto, viviendas contractuales, anticipos, apoyo complementario, % de retención, convenios, firmantes, planos de conjunto y catálogo; lo captura control de obra. Cubre un conjunto de lotes de la obra, y cada lote pertenece a lo más a un contrato y no sale de él mientras tenga unidades en una estimación emitida. Una obra puede tener uno o varios. Su monto para la carátula es el original más sus convenios.
+
+**Anticipo**:
+Monto que el cliente adelanta sobre un contrato, con número y fecha; un contrato puede tener varios. Se recupera por amortización en cada estimación.
+
+**Apoyo complementario**:
+Monto adicional que el cliente adelanta sobre un contrato, aparte de los anticipos, con su propio saldo por amortizar.
+
+**Amortización**:
+Lo que cada estimación al cliente descuenta de un anticipo o del apoyo complementario: el % que ese adelanto representa del monto del contrato, aplicado al importe de la estimación, hasta agotar su saldo; control de obra puede sobrescribirla con motivo.
+
+**Retención**:
+Lo que el cliente retiene de cada estimación: un % del contrato sobre el importe, que control de obra puede sobrescribir con motivo.
+
+**Liberación de retención**:
+Devolución de retenciones acumuladas, capturada como una retención negativa en la estimación donde se libera, con nota al pie.
+
+**Deducción**:
+Descuento a una estimación al cliente ajeno a anticipos y retenciones, capturado como texto libre con monto; sale en la carátula y como nota al pie.
+
+**Penalización**:
+Sanción del cliente que se descuenta de una estimación, capturada como texto libre con monto; sale en la carátula y como nota al pie.
+_Avoid_: Multa, deducción (es otro renglón de la carátula)
+
+**Catálogo del contrato**:
+La lista de conceptos del contrato con los que se le cobra al cliente; no es el presupuesto de Opus y no se corresponde uno a uno con él.
+_Avoid_: Catálogo (a secas), presupuesto del cliente
+
+**Concepto del contrato**:
+Renglón del catálogo del contrato, con su clave del cliente, grupo, cantidad contractual y precio alzado por unidad; se liga a una o más posiciones (y con ellas a todos los lotes del contrato de ese prototipo) y tiene una unidad de conteo. Sin posiciones ligadas, como los de urbanización o un extraordinario, se estima a mano. Rebasar su cantidad contractual avisa, no bloquea.
+_Avoid_: Concepto (a secas, que es el de Opus)
+
+**Unidad de conteo**:
+Qué cuenta como una unidad de un concepto del contrato: un nivel (las partidas ligadas del lote con esa etiqueta), una vivienda (las de su nivel, tantas como viviendas tenga) o un edificio (el lote completo) en el que todas sus partidas de control ligadas tienen avance al 100 %; no hay unidades parciales. Una unidad ya estimada sigue estimada aunque después baje el avance. Mientras un concepto tenga unidades en una estimación emitida, no le cambia la unidad de conteo ni se le quitan posiciones.
+
+**Unidad estimable**:
+Unidad de conteo terminada con capturas al 100 % de fecha no posterior al fin del periodo de la estimación y que no se ha estimado; la app la propone y control de obra puede excluirla, con lo que pasa a la siguiente.
+
+**Estimación a mano**:
+Cobro de un concepto del contrato sin posiciones ligadas: control de obra captura el volumen de esta estimación y los renglones de su generador en texto, que suman el volumen, y sube sus fotos aparte.
+
+**Convenio modificatorio**:
+Cambio formal a un contrato con número, fecha, periodo, monto, tipo (monto, plazo o catálogo, uno o varios) y descripción; nunca reescribe lo ya estimado. Los cambios al catálogo se capturan sobre el catálogo citando el convenio, con historial.
+
+**Extraordinario**:
+Concepto del contrato que no venía en el catálogo original y entra por un convenio modificatorio.
+_Avoid_: Modificación de presupuesto (es del lado de Opus)
+
+**Fecha de corte**:
+Fecha a partir de la cual una obra que ya estaba en curso empieza a controlarse en la app: lo de ese día ya es de la app. No se cambia una vez que la obra tiene saldo inicial de avance (abierto o cerrado) o compras previas.
+
+**Saldo inicial**:
+Los acumulados de una obra en curso a su fecha de corte (avance, lo ya estimado, etc.), capturados sin historial detallado. El de lo ya estimado al cliente aún no existe en la app: se decide antes de dar de alta una obra con estimaciones previas.
+_Avoid_: Migración de historial
+
+**Saldo inicial de avance**:
+El paso de cada partida de control en cada ubicación al empezar el día de corte de una obra en curso. Control de obra lo abre (a lo más uno por obra, y solo si no hay capturas de avance), lo captura lote por lote y lo cierra una vez, no antes de la fecha de corte; mientras está abierto nadie captura avance en la obra, dirección no autoriza un contrato con contratista ni un cambio que le mete partidas, porque su paso base sale del saldo, el programa semanal lee el avance en 0 y lo avisa, la requisición propuesta no se genera y ninguna semana tiene cumplimiento; y cerrado no se reabre: lo que falte se corrige con capturas, que cuentan en su periodo contra él aunque sean del mismo día de corte. No cuenta en ningún periodo ni exige foto.
+
+### Personas y acceso
+
+**Usuario**:
+Una persona de la constructora con inicio de sesión propio (usuario y contraseña) en la app. Los contratistas no tienen usuario.
+_Avoid_: Usuario interno, usuario externo
+
+**Rol**:
+Función que un usuario desempeña en una obra concreta o en todas las obras (incluidas las futuras) y que determina qué puede ver y hacer en ellas; un usuario puede tener roles distintos en obras distintas, y varios roles en la misma obra. El administrador define qué permite cada rol y puede crear roles nuevos.
+_Avoid_: Perfil, puesto
+
+**Permiso**:
+Lo que un rol deja hacer en una obra: una acción sobre un módulo (ver, editar, autorizar…), más ver costos y ver precio de venta. Las pantallas preguntan permisos, nunca nombres de rol.
+_Avoid_: Acción (en pantalla), facultad (se reserva para el administrador)
+
+**Administrador**:
+Usuario que da de alta a los usuarios, les asigna roles y publica las versiones de los presupuestos (eligiendo su nivel de lotificación en la primera); es una facultad sobre la app, no un rol de obra. Al publicar ve los costos de los conflictos de clave, y en la bandeja de facturas los importes de las facturas de cada empresa; fuera de eso, sin un rol en la obra no ve sus costos.
+
+**Dirección**:
+Rol que ve todas las obras y autoriza lo que rebasa los límites de los demás roles, como los pedidos por encima de cierto monto.
+
+**Autorización**:
+Visto bueno que necesitan ciertas operaciones antes de surtir efecto: los pedidos por encima del umbral de la obra, el alta de subcontratos y destajos o los cambios a sus montos, las estimaciones de subcontrato antes de pasar a pago, y los ajustes de inventario. Quien puede autorizar algo también lo abre, aunque sus montos solo los ve quien ve costos. Nadie autoriza lo que creó, salvo dirección. Quién lo creó depende de lo que se autoriza: del pedido, quien lo creó; del ajuste, quien lo solicitó; del conteo físico, quien lo envió (no quien lo abrió); del contrato con contratista, quien lo capturó y también quien lo envió; del cambio al contrato, quien lo propuso; de la estimación de subcontrato, quien la envió. La nómina semanal no se autoriza: es un registro informativo.
+_Avoid_: Aprobación, visto bueno
+
+**Historial de cambios**:
+Registro permanente de quién autorizó qué y de quién dio, quitó o cambió usuarios, roles y permisos, y cuándo.
+_Avoid_: Bitácora (se reserva para la bitácora de obra)
+
+**Control de obra**:
+Rol que, sobre los presupuestos publicados, elige las partidas de control y confirma sus etiquetas de ubicación; además completa la ficha de cada lote y las viviendas del prototipo, captura el avance y el saldo inicial de avance, el contrato con su catálogo y sus convenios, el programa de entregas, registra las entregas y prepara y emite las estimaciones al cliente.
+_Avoid_: Costos, administración de obra
+
+**Residente**:
+Rol de quien dirige la ejecución en sitio; origina las requisiciones, captura el avance y el programa semanal, y recibe el aviso cuando falta programa.
+_Avoid_: Superintendente, jefe de obra
+
+**Compras**:
+Rol que cotiza con proveedores y emite los pedidos.
+
+**Almacenista**:
+Rol que recibe el material de los proveedores y lo distribuye.
+
+**Contabilidad**:
+Rol que registra los pagos, programa lo por pagar y captura los gastos indirectos.
+_Avoid_: Contadora, administración
+
+**Recursos humanos**:
+Rol que mantiene el catálogo de maistros mayores y captura la nómina semanal, la nómina previa y las cuotas de mano de obra de cada obra; no ve costos ni el valor ganado.
+_Avoid_: RH (en pantalla), nómina (es lo que captura, no el rol)
+
+**Contratista**:
+Empresa o persona externa con la que la constructora firma subcontratos o destajos, en una o varias obras. No entra a la app: su avance lo captura el personal de la constructora.
+_Avoid_: Proveedor (vende material, no ejecuta obra), subcontratista y destajista (eran roles de usuario)
+
+**Aviso**:
+Mensaje corto, sin montos, que la app manda a los usuarios de una obra que deben enterarse de algo (un rebase, un rechazo, una obra sin programa, una versión del presupuesto que deja partidas pendientes o conceptos sin partida): llega a sus avisos en la app y, si el usuario capturó su número y dio su opt-in en su perfil, también por WhatsApp. Un aviso nuevo del mismo asunto reemplaza al anterior que nadie ha leído. Su liga solo le llega a quien abre la pantalla a la que lleva; los demás lo reciben sin ella.
+_Avoid_: Notificación, alerta
+
+**Pendientes**:
+Lo que espera la acción de un usuario, en todas sus obras: cada pendiente liga a una pantalla que su destinatario abre. Lo que una versión del presupuesto le deja a control de obra no entra: le llega en un aviso al publicarse y lo revisa en «Por revisar», en las partidas de control.
+_Avoid_: Bandeja (a secas), tareas
+
+### Compras
+
+**Requisición**:
+Solicitud de insumos que un residente envía a compras para una obra. Cada renglón se carga a una partida de control en un lote (en urbanización, a la partida de control) y se compara con lo que falta por requisitar según la explosión de insumos; rebasarlo pide motivo, pero no se bloquea. Un insumo lleva a lo más un renglón por partida de control y lote: pedirlo otra vez ahí suma al que ya existe. Quien tiene una requisición en borrador en una obra no puede crear otra ahí.
+_Avoid_: Solicitud, pedido (así le dicen en obra; en la app el pedido es el de compras al proveedor)
+
+**Requisición propuesta**:
+Requisición que la app arma desde el programa de suministros de una semana, a lo más una por obra y semana y sin dueño, con cada insumo cargado a las partidas de control y lotes de las actividades que lo piden y con cantidad = necesidad de la semana − existencia − pedido sin recibir. Se edita como un borrador, salvo los cargos de lo propuesto, mostrando junto a cada renglón lo que el programa propuso; si el programa cambia, se regenera descartando las ediciones. Enviada, es una requisición como cualquier otra con origen «programa».
+_Avoid_: Requisición automática, borrador del programa
+
+**Bolsa de la obra**:
+Monto para herramienta menor, equipo de seguridad y lo que no viene en el presupuesto: la suma del importe explotado de los insumos en `(%)mo` de los presupuestos vigentes de la obra. El residente pide contra ella en texto libre sin ver su monto; compras ve el total, lo comprometido y lo disponible, y compra contra ella. Rebasarla avisa a compras y a dirección, sin bloquear. Lo que se compra con ella no entra al almacén: se da por consumido al recibirlo y cuenta en el costo real de la obra, fuera de las partidas de control, contra el total de la bolsa. Quien ve sus montos lee el presupuesto y los gastos de la obra completos; a quien no los ve se le restan la bolsa del presupuesto y lo recibido de ella.
+_Avoid_: Fondo, caja chica
+
+**Proveedor**:
+Empresa que vende material a la constructora; no entra a la app, y sus cotizaciones las captura compras. Su RFC es opcional: sin él es que no factura, y con él sus facturas llegan a la bandeja de facturas. Mientras tenga facturas ligadas a sus pedidos, su RFC no se cambia ni se quita.
+_Avoid_: Contratista (ejecuta obra, no vende material)
+
+**Catálogo de unidades**:
+Lista única, para toda la app, de los nombres de unidad (PZA, SACO, TON…), en la que dos nombres son el mismo sin importar mayúsculas, acentos, espacios ni puntos; reúne las unidades de Opus de los presupuestos publicados y los nombres de las unidades de compra. Solo nombra: no guarda equivalencias.
+
+**Unidad de compra**:
+Nombre del catálogo de unidades con su factor a la unidad de Opus de una clave de insumo (p. ej. «1 PZA = 0.00672 TON» de la varilla de 3/8"), en el que se requisita, cotiza, pide, recibe, sale, traspasa, ajusta y cuenta ese insumo; la comparten todas las obras cuyo insumo tiene esa clave y esa unidad de Opus. La dan de alta quienes editan requisiciones, pedidos o almacén, el administrador la revisa después, y cada documento guarda el nombre y el factor con que se capturó, y los conserva aunque la unidad deje de aplicar. Dos cantidades van en la misma unidad de compra solo si coinciden el nombre y el factor con que se capturaron. El saldo contra el presupuesto se lleva siempre en la unidad de Opus.
+_Avoid_: Unidad (a secas: también están la unidad de Opus y la unidad de conteo), unidad de cotización (es la unidad de compra en que se pide o se captura un precio)
+
+**Corrección de factor**:
+Cambio del factor de una unidad de compra, que compras propone con motivo y surte efecto al autorizarlo el administrador (o al hacerlo él directo); vale, en todas las obras que la comparten, para lo que se capture después.
+_Avoid_: Cambio de unidad (es elegir otra unidad al capturar)
+
+**Cotización**:
+Precio y condiciones que un proveedor ofrece para uno o varios insumos requisitados: su vigencia, tiempo de entrega, si incluye el flete y su forma de pago. Sus días de crédito dan la fecha de vencimiento de las facturas del pedido. Pasada su vigencia queda vencida: se puede elegir igual, con aviso.
+
+**Solicitud de cotización**:
+PDF que compras arma para pedirle precio a uno o varios proveedores: a nombre de una empresa, con su logo, con los insumos y artículos de la bolsa por cotizar que elige y sus cantidades, el lugar de entrega, la fecha límite para cotizar, las condiciones que se piden, el uso del CFDI y su contacto, sin precios ni costos de Opus ni datos internos (partidas, lotes, requisiciones, equivalencias de unidades). Cada insumo va en la unidad que compras escoge, la de Opus o una de sus unidades de compra, y arranca en la unidad en que más se requisitó (en un empate, la de la requisición más antigua); un artículo de la bolsa va siempre en la suya. No se guarda ni lleva folio, así que la unidad escogida vale solo para ese PDF; se descarga y se comparte fuera de la app.
+_Avoid_: Cotización (es lo que contesta el proveedor), requisición
+
+**Comparativo**:
+La confrontación de las cotizaciones de los insumos requisitados para elegir proveedor por insumo. No es obligatorio: basta una cotización, pero dirección lo ve al autorizar un pedido sobre el umbral. Cada precio se muestra con las condiciones de su cotización y contra el costo de Opus solo como referencia, y los precios quedan registrados para ajustar costos.
+
+**Ahorro de compra**:
+Lo que una compra cuesta por debajo del costo de Opus: el costo de Opus del día en que se crea el pedido menos el precio pedido, por la cantidad pedida, sin IVA, de cada renglón de pedido (los de la bolsa no tienen); se suma por pedido y por obra, y negativo es sobrecosto. Es una lectura, no un monto que se gaste; lo ve quien ve costos.
+_Avoid_: Bolsa de ahorro (no se gasta: la bolsa es la de la obra), descuento
+
+**Empresa**:
+Razón social del grupo a la que el proveedor factura un pedido y que le paga a un contratista; la da de alta el administrador y se elige en cada pedido, proponiendo la última usada con ese proveedor. Los folios de pedido son consecutivos por empresa. Su RFC es obligatorio: es el que la reconoce como receptora de una factura. Puede llevar un logo, que encabeza sus pedidos y sus solicitudes de cotización (siempre el actual, también en los ya emitidos), una firma de autorización y un uso habitual del CFDI. Mientras tenga comprobantes, su RFC no se cambia.
+
+**Firma de autorización**:
+La imagen de la firma con que una empresa respalda sus pedidos, con el cargo de quien firma y, si se quiere, su nombre; el administrador la sube, la cambia o la quita en la empresa. Va en todo pedido emitido, haya pasado o no por la autorización de dirección, y cada pedido conserva la firma con que se emitió: cambiarla o quitarla no toca los anteriores, y uno emitido sin firma sigue sin ella. El PDF de un pedido cancelado sale sin firma. La solicitud de cotización no la lleva: nadie la autoriza.
+_Avoid_: Firmante (es quien firma las estimaciones al cliente de un contrato)
+
+**Pedido**:
+Compromiso de compra emitido a un proveedor, a nombre de una empresa, con renglones de una o varias requisiciones de la misma obra; si supera el umbral de la obra requiere autorización de dirección. Quien lo crea por encima del umbral escribe por qué, y dirección lo lee junto con cuánto rebasa y, como información, los precios sobre el costo de Opus y las cotizaciones vencidas. Sale como PDF, con el logo y la firma de autorización de la empresa y el uso del CFDI.
+_Avoid_: Orden de compra, OC
+
+**Renglón de pedido**:
+Lo pedido de un origen del pedido: un insumo en una partida de control y un lote (o un artículo de la bolsa de la obra), con su cantidad, su precio y su IVA. Es lo que se aparta de lo por pedir, se recibe y vuelve a quedar por pedir. Un pedido lleva más de uno del mismo insumo, partida de control y lote cuando vienen de requisiciones distintas; al leerse no se separan: el pedido se lee por insumo, lote y partida de control, y de cada insumo dice una sola vez de qué requisiciones viene.
+
+**Insumo del pedido**:
+Lo que un pedido lleva de un insumo: la suma de sus renglones de pedido, en la unidad y al precio de su cotización, con un solo IVA. Es la línea que el proveedor ve en el PDF y la que el almacenista recibe y devuelve.
+_Avoid_: Renglón (a secas: es el de un origen del pedido)
+
+**Ajuste de IVA**:
+Lo que se suma o se resta, en pesos, al IVA que dan los renglones de un pedido, para que su IVA sea el que cobra el proveedor. Se escribe al crear el pedido y queda fijo; no lleva tope ni motivo, el IVA del pedido con él no baja de cero y un pedido sin IVA en sus renglones no lo lleva. El total con el ajuste es el que se juzga contra el umbral y el que se paga. Cuando algo vuelve a quedar por pedir, baja en proporción al IVA de los renglones que sigue pedido; lo recibido lo lleva en proporción al IVA de los renglones recibido. El proveedor solo ve el IVA ya ajustado.
+_Avoid_: Redondeo de IVA (no es solo de centavos)
+
+**Uso del CFDI**:
+La clave del catálogo del SAT (p. ej. «G01 Adquisición de mercancías») con la que un pedido o una solicitud de cotización le dice al proveedor cómo timbrar su factura; compras la elige en cada uno, con el uso habitual de la empresa como propuesta, y es opcional. En el pedido queda fija al crearlo. Solo se imprime: la app no la compara con la factura que llega.
+
+**Origen del pedido**:
+Lo que pide un renglón de pedido: un renglón de requisición o un artículo de la bolsa de la obra.
+_Avoid_: Origen (a secas: es el almacén que envía un traspaso)
+
+**Por pedir**:
+Lo que falta de un origen del pedido para quedar en pedidos vigentes. Vuelve a quedar por pedir lo de un pedido rechazado o cancelado, el faltante de un pedido cerrado con faltante y lo devuelto al proveedor.
+
+**Recepción**:
+Registro que hace el almacenista, con foto de la remisión, de lo que llegó de un pedido; puede ser parcial o distinta de lo pedido (con aviso). Compras puede cerrar un pedido con faltante, que vuelve a quedar por pedir; un pedido con recepciones ya no se cancela. El almacenista recibe por insumo del pedido, y lo recibido se acredita a sus renglones en orden: primero la requisición más antigua y, en ella, el orden del árbol, con lo que está fuera de los lotes al final de su presupuesto. Cada insumo de una recepción llega al almacén o directo al frente, no a los dos. Lo que llega directo al frente entra y sale a la vez, cargado a la partida de control y el lote de su requisición; solo se recibe así cuando no hay duda de a qué lote va (le queda uno por recibir, o llega justo lo que falta). Si no, entra al almacén y el almacenista le da salida a su lote.
+
+**Pago**:
+Registro de que contabilidad pagó (fecha, monto, referencia) un pedido, subcontrato o destajo, en una o varias parcialidades; el pago en sí ocurre fuera de la app. La app propone como monto el saldo por pagar con IVA del documento, que contabilidad confirma o baja. La nómina de la mano de obra propia no se paga en la app: se registra como nómina semanal. En un subcontrato o destajo que ya iba antes de la app (con algún saldo a la fecha de alta), los anticipos con fecha hasta su alta no se pagan en la app: se dan por pagados y ya van en su saldo del anticipo por amortizar a la fecha de alta.
+
+**Fecha de vencimiento**:
+Cuándo se debe pagar algo por pagar según su crédito; la app la propone desde los días de crédito y contabilidad la puede mover. Pasada sin pagarse, lo por pagar está vencido.
+_Avoid_: Fecha programada (es cuándo piensa pagar contabilidad)
+
+**Fecha programada**:
+Cuándo piensa pagar contabilidad algo por pagar; parte de la fecha de vencimiento y contabilidad la mueve. Con ella se lee qué tan próximo está un pago.
+_Avoid_: Fecha de vencimiento, fecha de pago (es la del pago registrado)
+
+**Por pagar**:
+Lo que contabilidad debe pagar: cada factura ligada a un pedido, por su saldo, con la fecha de vencimiento de su fecha más los días de crédito de la cotización (de contado, su propia fecha); lo pedido aún sin factura, como por facturar; cada estimación de subcontrato autorizada, que vence a los días de crédito de su contrato desde que se autoriza; y cada anticipo al contratista, que vence en su fecha. Un pago a un pedido se aplica a sus facturas de la más antigua a la más nueva.
+_Avoid_: Cuentas por pagar (en pantalla), saldo (a secas)
+
+**Pasivo**:
+Todo lo por pagar a una fecha, dividido en vencido y por vencer, con lo retenido a contratistas aparte.
+_Avoid_: Deuda, adeudo
+
+**Reporte de pagos**:
+Consulta, por semana o quincena y por empresa y obra, de lo pagado en el periodo, lo programado en él y el pasivo a su último día; se exporta a Excel.
+
+**Factura**:
+Comprobante fiscal de ingreso que un proveedor emite a una empresa del grupo. Llega a la app al subirla la descarga del SAT o, a mano, el administrador; compras la liga a un solo pedido de ese proveedor y esa empresa; un pedido puede tener varias. Si su pedido se cancela, vuelve a quedar por ligar. Es informativa: nunca impide recibir ni pagar. Su importe con IVA se compara con el pedido y con lo recibido; su total, que ya descuenta lo retenido, con los pagos. Cancelada o sustituida por otra, deja de contar y ya no se liga.
+_Avoid_: CFDI (en pantalla), comprobante (es el genérico de factura, egreso y complemento de pago)
+
+**Egreso**:
+Comprobante con el que un proveedor acredita una o varias facturas: una nota de crédito, una devolución o la aplicación de un anticipo. No se liga a mano: resta de lo facturado de un pedido cuando todas las facturas que acredita están ligadas a él y alguna sigue contando: si todas están canceladas o sustituidas, ya no resta. Un egreso que sustituye a otro acredita lo que acreditaba aquel: resta por las facturas que relaciona, sin contar al que sustituye, o, si solo relaciona a ese, por las que acreditaba aquel, y así por la cadena; y el sustituido deja de restar aunque el SAT aún no lo reporte cancelado y aunque el que lo sustituye no reste (en dólares, por ejemplo), mientras alguno de los que van después de él en la cadena (el que lo sustituye, el que sustituye a ese, y así) no esté cancelado: si el SAT los cancela a todos, vuelve a restar.
+_Avoid_: Nota de crédito (es solo uno de sus usos)
+
+**Complemento de pago**:
+Comprobante con el que un proveedor reconoce que le pagaron una factura. Se guarda y se consulta, pero no entra al cuadre.
+_Avoid_: Pago (es el registro de contabilidad)
+
+**Comprobante**:
+En pantalla, el genérico de factura, egreso y complemento de pago: lo que se sube, lo que cuenta el tope de una subida y lo que lista la pestaña de egresos y complementos. De uno solo se dice cuál es.
+_Avoid_: CFDI (en pantalla)
+
+**Por reintentar**:
+El comprobante que el script de descarga sube para una empresa que aún no está dada de alta en la app: la app no lo guarda ni lo da por entregado, y el script lo reenvía cada corrida hasta que entra; subido a mano, se rechaza.
+
+**Bandeja de facturas**:
+La pantalla, por empresa, donde compras decide cada factura: la liga a un pedido o la marca «no es de pedido»; mientras tanto está por ligar. Solo muestra las de proveedores registrados: la de un emisor que no lo es se guarda sin mostrarse y aparece al registrarlo. Es de la empresa, no de una obra: muestra los importes a quien la abre (ADR 0002).
+_Avoid_: Bandeja (a secas), pendientes (son lo que espera la acción de un usuario)
+
+**Cuadre**:
+La comparación, por pedido y en dinero con IVA, de cuatro cifras: lo pedido, lo recibido, lo facturado y lo pagado. Lo facturado suma las facturas ligadas que cuentan, en pesos, menos sus egresos; un pedido sin ellas dice «sin factura». Solo informa.
+_Avoid_: Conciliación, validación
+
+**Diferencia**:
+Lo que el cuadre marca, con su monto, cuando lo facturado supera al pedido, lo facturado supera a lo recibido o lo pagado supera a lo facturado, por más de un peso. Se ve en pantalla: no es un aviso ni un pendiente.
+_Avoid_: Aviso, alerta, discrepancia
+
+### Almacén
+
+**Almacén**:
+El inventario físico de una obra; los pedidos se entregan directo en él y abastece a todos los presupuestos de la obra.
+_Avoid_: Almacén central (no existe)
+
+**Existencia**:
+Cantidad de un insumo en el almacén de una obra, llevada en unidad de Opus y consultable en cualquiera de sus unidades de compra (por omisión, la última con que se movió en el almacén). Un resto de menos de una milmillonésima de la unidad de Opus es residuo de redondeo y no es existencia: vale cero en todas las pantallas, y la siguiente entrada lo absorbe.
+_Avoid_: Stock, inventario (a secas)
+
+**Costo promedio**:
+Costo ponderado de un insumo en el almacén de una obra, con el que se valúan sus existencias, salidas, traspasos y ajustes.
+
+**Imputación**:
+La partida de control y el lote a los que se carga un movimiento del almacén, fijados el día que se registra: no cambian si una versión mueve la partida a otro lote. Vacía, el movimiento es de la obra.
+_Avoid_: cargo (es si una partida admite cargos)
+
+**Salida**:
+Registro que hace el almacenista del material que sale del almacén a la obra, cargado a una partida de control en un lote (en urbanización, a la partida de control) y con quién lo recibe, y, si el almacenista quiere, con fotos; nunca rebasa la existencia. La que se captura en una unidad de compra y cubre la existencia salvo un residuo de convertir se lleva toda la existencia y la deja en cero; un residuo de convertir nunca pasa de 0.00005 de esa unidad ni de la de Opus. Cuenta en el consumo el día que se registra.
+_Avoid_: Vale, consumo (es el importe valuado, no el registro)
+
+**Devolución al almacén**:
+Regreso del material sobrante del frente al almacén; resta de la partida de control y el lote de su salida.
+
+**Devolución a proveedor**:
+Regreso al proveedor de material ya recibido de un pedido; lo devuelto vuelve a quedar por pedir. Lo devuelto de un insumo del pedido se descuenta de sus renglones en el orden inverso al de la recepción.
+
+**Traspaso**:
+Envío de material del almacén de una obra al de otra, que el origen envía y el destino recibe con lo que llegó, al costo promedio del origen; no requiere autorización.
+
+**Ajuste de inventario**:
+Corrección de existencias en más o en menos, con motivo (merma, robo, error de captura, conteo físico), que solicita el almacenista y surte efecto al autorizarse.
+_Avoid_: Ajuste (a secas)
+
+**Compras previas**:
+Lo que se compró para una obra en curso antes de su fecha de corte, capturado como saldo inicial sin pedidos ni pagos; descuenta del saldo por requisitar y cuenta en el consumo de antes de la app, en su partida de control y lote cuando los lleva y, si no, sin partida de control. Lo que de ellas seguía en el almacén al cerrar el inventario inicial (el sobrante) no cuenta en ese consumo: cuenta cuando sale.
+_Avoid_: Pedidos históricos
+
+**Conteo físico**:
+Captura de lo que de verdad hay en el almacén, de algunos o de todos los insumos; cada diferencia se vuelve un ajuste de inventario y el conteo se autoriza completo.
+
+**Inventario inicial**:
+Captura de lo que de verdad hay en el almacén con la que una obra en curso fija sus existencias en una fecha, una sola vez. Se captura como un conteo físico pero se cierra sin autorización: el faltante contra lo registrado se toma como consumo previo, cargado a la obra sin partida, y el sobrante entra al precio de las compras previas (o al costo de Opus si no las hay). En un insumo con compras previas el sobrante es material de ellas: el reporte de costo se lo descuenta, al importe con que entró y hasta lo comprado. Desde entonces toda salida se registra.
+_Avoid_: Conteo físico (ese se autoriza)
+
+### Ejecución y cobro
+
+**Subcontrato**:
+Contrato con un contratista, a nombre de una empresa, con anticipo, retenciones al contratista y días de crédito, cuyo alcance son partidas de control en ciertas ubicaciones y que se paga mediante estimaciones de subcontrato.
+
+**Destajo**:
+Trabajo encargado a un contratista que encabeza una cuadrilla, cuyo alcance son partidas de control en ciertas ubicaciones, y que se paga por su avance, normalmente cada semana.
+_Avoid_: Subcontrato
+
+**Retención al contratista**:
+Lo que la constructora retiene de cada estimación de subcontrato, con nombre y un % sobre su importe (un fondo de garantía, por ejemplo), y que después le devuelve; un contrato con contratista puede llevar varias, cada una con su acumulado.
+_Avoid_: Retención (a secas: es la que el cliente retiene), deducción (no se devuelve)
+
+**Devolución de retención**:
+Renglón de una estimación de subcontrato que le regresa al contratista lo acumulado de una de sus retenciones, sin rebasarlo.
+_Avoid_: Liberación de retención (es la del cliente), retención negativa
+
+**Deducción al contratista**:
+Descuento a una estimación de subcontrato que no se devuelve (material que surtió la constructora, préstamos, multas), capturado como texto libre con monto.
+_Avoid_: Retención al contratista (esa se devuelve)
+
+**Anticipo al contratista**:
+Monto sin IVA que la constructora adelanta a un contratista sobre su subcontrato o destajo, con fecha; un contrato puede tener varios. Contabilidad lo paga en una o varias parcialidades y se recupera por amortización en sus estimaciones. Lo ya pagado conserva el IVA con que se pagó: si un cambio al contrato cambia el IVA, el nuevo aplica solo a lo que falta por pagar.
+_Avoid_: Anticipo (a secas: es el que adelanta el cliente)
+
+**Avance**:
+Porcentaje ejecutado, por pasos (0, 25, 50, 75 o 100 %), de una partida de control en una ubicación. De él sale el % físico de un lote, un presupuesto o una obra.
+
+**% físico**:
+Cuánto se ha ejecutado de lo que tiene partida de control: el importe de Opus de cada partida en la versión vigente, sin la bolsa de la obra, por su paso, entre ese mismo importe; es la misma cuenta en todas las pantallas. Avance lee aparte los presupuestos de vivienda y los de urbanización; solo el reporte de costo los junta, como el de la obra. Lo que ninguna partida cubre y las partidas que una versión dejó fuera de los lotes no entran, y se avisa que no entran: con su importe a quien ve costos, sin monto a los demás.
+_Avoid_: «Físico» de la carátula (es el importe de la estimación entre el monto vigente del contrato), ganado entre el total (ese total incluye lo que ninguna captura puede subir)
+
+**Captura de avance**:
+Registro, con la fecha de hoy y quien lo hizo, del paso de una partida de control en una ubicación, con comentario opcional; subir el paso exige de una a cinco fotos, y bajarlo, motivo. La captura en masa de la hoja de un lote lleva las mismas fotos para todas las partidas que marca. No se edita ni se borra: se corrige con otra captura, y el historial las conserva todas. Cuenta desde que se captura, sin revisión aparte, también en las partidas de un contratista; si la partida en esa ubicación no pertenece a un contratista, lleva el maistro mayor que hizo el trabajo, y si pertenece, la marca de que era de un contratista. Quién hizo cada cambio de paso queda así escrito al capturar, aunque el alcance cambie después.
+_Avoid_: Edición de avance, actualización, avance reportado (los contratistas no capturan)
+
+**Mano de obra**:
+Personal propio de la constructora, organizado en cuadrillas que encabeza un maistro mayor; ejecuta las partidas de control que no pertenecen a un contratista y se paga fuera de la app, que solo registra su nómina semanal y sus cuotas de mano de obra.
+_Avoid_: Destajo, lista de raya (la app no la lleva)
+
+**Maistro mayor**:
+Encargado de una cuadrilla de mano de obra propia, con nombre y categoría en texto libre; es un catálogo de la constructora y está en una o varias obras a la vez. Lo mantienen recursos humanos y control de obra, se da de baja sin borrarse y no tiene usuario en la app. El residente lo elige en cada captura de avance de mano de obra propia.
+_Avoid_: Maestro de obra, encargado, cabo
+
+**Nómina semanal**:
+El monto que la empresa pagó en una semana de la obra a la cuadrilla de un maistro mayor, sin desglose; lo captura recursos humanos, a lo más uno por obra, maistro y semana, y lo edita cuando quiere, sin autorización ni pago en la app. Es el costo real de la mano de obra propia.
+_Avoid_: Lista de raya, raya, nómina (a secas: la fiscal se lleva fuera)
+
+**Nómina previa**:
+Lo pagado de mano de obra propia en una obra en curso antes de usar la app: un solo monto por obra a la fecha del saldo inicial de avance, que captura recursos humanos y entra solo en el acumulado de la obra.
+_Avoid_: Saldo inicial de nómina, carga inicial
+
+**Salario base**:
+Lo que la constructora paga por jornada a una categoría de mano de obra (peón, oficial albañil, cabo), como lo trae Opus. La mano de obra de un concepto a salario base es lo que se le paga al maistro mayor por ejecutarlo. No se captura en la app: si cambia, se corrige en Opus y se publica otra versión.
+_Avoid_: Salario nominal, tabulador, precio de destajo
+
+**Salario real**:
+El salario base por el factor de salario real (FSR) de su categoría: lo que le cuesta la jornada a la empresa con IMSS, Infonavit y prestaciones. Es el costo de la mano de obra en el presupuesto de Opus; esa carga se paga fuera de la app y entra al costo real como cuotas de mano de obra.
+_Avoid_: Salario integrado, costo de nómina
+
+**Valor ganado de mano de obra**:
+Lo que valía, a salario base, el trabajo de mano de obra propia que avanzó: por cada captura de avance con maistro mayor, el importe de mano de obra a salario base de la partida de control en su ubicación por el incremento de paso; se calcula con la versión vigente, en la semana de la obra de la captura, y se compara contra la nómina semanal por maistro y para la obra. A su lado va, como dato, el mismo importe a salario real; mientras la versión vigente no traiga el salario base, se calcula a salario real y se avisa. El del saldo inicial de avance no tiene maistro y se compara con la nómina previa. Se redondea a centavos, la mitad hacia arriba, una sola vez por semana y maistro mayor (y lo sin maistro) y una vez el del saldo inicial, no por captura; las diferencias, los totales y los acumulados se calculan sobre esas cifras.
+_Avoid_: Valor ganado (a secas), producción
+
+**Estimación al cliente**:
+Cobro periódico al cliente por la obra ejecutada, que se entrega como un PDF en el formato que exige el cliente, sin IVA. Lleva número consecutivo por contrato y un periodo que captura control de obra (la app propone la quincena siguiente). Propone las unidades estimables; control de obra puede excluir unidades, que pasan a la siguiente, pero no agregar unidades que no estén terminadas. Se arma como borrador (uno por contrato, cuando la anterior está emitida) y, una vez emitida sin más autorización, queda cerrada: no se edita ni se retoca el archivo.
+
+**Periodo de estimación**:
+Las fechas que cubre una estimación al cliente, normalmente una quincena; en ella entra lo terminado hasta su fin que no se haya estimado antes, sin periodos cerrados.
+
+**Carátula**:
+Primera sección de la estimación al cliente, con todas las estimaciones del contrato y sus montos: importe, amortizaciones, retenciones, deducciones, penalizaciones, líquido a pagar y saldos. Se deriva del contrato y de las estimaciones; lo único que se captura son las sobrescrituras con motivo, las deducciones, las penalizaciones y las viviendas a construir en el periodo.
+
+**Cancelación de estimación**:
+Anulación, con motivo, de una estimación al cliente ya emitida, posible solo mientras no se haya emitido la siguiente; sus unidades vuelven a ser estimables y la app crea el borrador con el mismo número, precargado con la cancelada. La cancelada se conserva.
+_Avoid_: Reapertura, corrección
+
+**Plano de conjunto**:
+Plano de la lotificación de un contrato, con los lotes coloreados según el programa de entregas, que control de obra sube una vez y acompaña a uno o varios conceptos del contrato en el croquis de cada estimación al cliente.
+_Avoid_: Croquis (es la sección de la estimación, no el plano)
+
+**Firmante**:
+Persona que firma las estimaciones al cliente de un contrato, «Realizó» (de la empresa) o «Autorizó» (del cliente), con su nombre, cargo e imagen de firma; solo el administrador los da de alta o los cambia, y la firma solo entra en una estimación al emitirla.
+
+**Reporte fotográfico**:
+Sección de la estimación al cliente con fotos de lo estimado por concepto del contrato, elegidas por control de obra de entre las del avance de las unidades estimadas o subidas aparte.
+
+**Generador**:
+Detalle de dónde está cada unidad estimada de un concepto del contrato (manzana, lote o edificio, nivel y orientación); se deriva de las unidades de la estimación y solo se captura en texto en una estimación a mano.
+
+**Estimación de subcontrato**:
+Cobro periódico de un contrato con contratista (subcontrato o destajo) por su avance, que la app propone, control de obra envía y dirección autoriza antes de pasar a pago.
+_Avoid_: Estimación (a secas)
+
+**Monto del contrato con contratista**:
+Lo que un subcontrato o destajo ya traía estimado a su fecha de alta, más lo que sigue en su alcance de su paso base a 100 %, más lo devengado por lo que salió de él, con el paso con que salió (en negativo si salió por debajo de su paso base); sacar algo ya ejecutado no lo baja en lo que ya se ganó.
+
+**Importe de Opus del alcance**:
+Lo que valen en Opus al 100 %, con la versión vigente, las partidas × lote del alcance de un contrato con contratista, solo como referencia para pactar su precio: en un subcontrato, su importe completo (sin la bolsa de la obra para quien no la ve); en un destajo, solo su mano de obra a salario base o, si a algún presupuesto vigente de la obra le falta el salario base, la de todos los destajos de la obra a salario real, con aviso. Al registrar el precio de una posición se lee por lote; no lo tienen un lote retirado ni el lote viejo de una partida que ya es de otro.
+_Avoid_: Monto de Opus, presupuesto del contrato
+
+**Saldo por ejercer**:
+Lo que falta por estimar de un contrato: su monto menos el importe acumulado. En un contrato con contratista, negativo significa que se le estimó más que el monto.
+
+### Programa
+
+**Semana de la obra**:
+La semana con la que una obra programa y mide: empieza el día que elige su ficha (lunes por omisión) y termina el día anterior de la siguiente. Ese día se cambia solo mientras la obra no tenga actividades programadas, nóminas semanales ni una requisición propuesta viva (sin enviar ni descartar).
+_Avoid_: Semana de raya, semana natural
+
+**Programa semanal**:
+Lo que se planea ejecutar en una obra desde la semana en curso hasta 4 semanas adelante; lo captura el residente sin autorización, por lote y en masa por posición, y de él sale el programa de suministros. La semana en curso está congelada desde su día de inicio y nadie la edita; las 4 siguientes se editan.
+_Avoid_: Programa de obra (a secas), programa de Opus
+
+**Actividad programada**:
+Renglón del programa semanal: una partida de control en una ubicación en una semana de la obra, con el paso de avance acumulado (0, 25, 50, 75 o 100) que se espera alcanzar al terminarla; el trabajo de la semana es la diferencia contra el mayor entre la semana anterior programada y el avance (sin semana anterior, contra el avance). No se programa una partida al 100 %, el paso esperado supera el avance al capturar y las semanas sucesivas no decrecen. Guarda quién la capturó por última vez. Su responsable no se captura: es el contratista que tiene esa partida en esa ubicación en su alcance, o mano de obra propia.
+
+**Cumplimiento semanal**:
+Qué parte de las actividades programadas de una semana congelada alcanzó el paso esperado, según las capturas de fecha dentro de la semana o anteriores; se calcula, no se guarda. Lo no cumplido se sugiere para la semana siguiente y el residente lo acepta con un clic.
+
+**Programa de entregas**:
+La fecha comprometida con el cliente para entregar cada edificio (vertical) o lote (horizontal) de un contrato; la captura control de obra y cada cambio conserva la fecha original y pide motivo.
+_Avoid_: Programa de obra
+
+**Entrega**:
+Registro, con la fecha del acta, de que el cliente recibió un edificio o lote; la captura control de obra, no se deduce del avance y bloquea la fecha comprometida.
+
+**Leyenda de entregas**:
+Lista de los lotes de un contrato agrupados por fecha comprometida, con la que control de obra colorea fuera de la app el plano de conjunto; la app no pinta planos.
+
+**Programa de suministros**:
+Los insumos que pide el programa semanal, semana por semana: la explosión de cada partida de control en su lote por lo que le falta para llegar al paso programado, desde el mayor entre la semana anterior programada y el avance, junto a la existencia, lo pedido sin recibir y el saldo por requisitar, sin costos. De él se arma la requisición propuesta.
+
+### Reportes
+
+**Reporte de costo**:
+Consulta por obra que compara el costo real contra el presupuesto ganado, en tres vistas: la obra (por tipo de insumo, con el cuadre del almacén), cada partida de control (filtrable por lote) y cada semana de la obra (con acumulados y una primera fila con lo de antes de la app). Se calcula al consultar, con la versión vigente, acumulado a una fecha que elige quien consulta; se exporta a Excel. Lo ven dirección, control de obra y contabilidad; exige ver costos, y quien no ve la bolsa lo lee sin ella.
+_Avoid_: Reporte físico-financiero (sin cobro al cliente son las mismas dos curvas), costos (a secas)
+
+**Bolsa de indirectos**:
+Monto para los gastos indirectos de una obra (oficina de campo, sueldos del personal de obra, fianzas): un % que dirección fija sobre el importe de Opus de los presupuestos vigentes. Se carga con artículos de indirectos, que se piden como los de la bolsa de la obra, y con gastos indirectos; cuenta en el costo real como renglón propio y no toca el % físico.
+_Avoid_: Indirectos de Opus (la app no importa el sobrecosto), bolsa (a secas: es la de la obra)
+
+**Gasto indirecto**:
+Gasto de una obra que no pasa por un pedido (la renta de la oficina, un sueldo, una fianza), que contabilidad captura con concepto, fecha y monto y se carga a la bolsa de indirectos.
+_Avoid_: Gasto (a secas)
+
+**Cuotas de mano de obra**:
+Lo pagado al IMSS, al Infonavit y de impuesto sobre nómina por la mano de obra de una obra en un mes, por tipo, que recursos humanos captura ya repartido entre obras; cubre a la mano de obra propia y a las cuadrillas de los destajos, y es costo real de mano de obra junto a la nómina.
+_Avoid_: Carga social (es el FSR de Opus), impuestos de nómina
+
+**Reporte de la bolsa**:
+Consulta por obra de la bolsa de la obra: su total por presupuesto e insumo, lo comprometido, lo recibido a una fecha y por semana de la obra, y cada artículo con lo pedido y lo recibido; se exporta a Excel. Lo ve quien ve los montos de la bolsa. El reporte de costo conserva su renglón, solo para quien la ve.
+
+**Por pagar a contratistas**:
+PDF de una semana de lunes a domingo, la misma para todas las obras, con lo que hay que pagarles a los contratistas, agrupado por obra: cada estimación de subcontrato (de un subcontrato o un destajo) autorizada en la semana, con la hora de Ciudad de México, que sigue con saldo por pagar (su líquido menos lo pagado hasta hoy, el mismo saldo de los pagos del contrato) y, en una sección aparte de su obra, «Pendiente de semanas anteriores», las autorizadas antes de la semana que siguen con saldo; con su subtotal por obra, que suma las dos, y el total general. No lleva las estimaciones en borrador ni por autorizar, las ya pagadas, la nómina de la mano de obra propia, los anticipos ni los pedidos a proveedores. Lo genera, desde General, quien abre los pagos o los contratos con contratistas de una obra y además ve costos ahí, solo con esas obras; se le manda a recursos humanos por fuera de la app.
+_Avoid_: Orden de pago (a secas), nómina de contratistas (la nómina es de la mano de obra propia)
+
+**Costo real**:
+Lo que de verdad ha costado una obra, sin IVA: el consumo del almacén, el devengado de los contratistas, la nómina de la mano de obra propia (previa y semanales), las cuotas de mano de obra, lo recibido de la bolsa de la obra y lo cargado a la bolsa de indirectos. No es lo comprado ni lo pagado: lo que está en el almacén aún no es costo, y los pagos solo se muestran como información.
+_Avoid_: Costo ejercido, gasto, costo contable
+
+**Presupuesto ganado**:
+Lo que vale en Opus lo que ya avanzó: el importe de cada partida de control en su lote, con la versión vigente, por su paso. Para la obra es el numerador del % físico; por tipo de insumo, la parte de ese importe de cada tipo. Su parte de mano de obra va a salario real; el valor ganado de mano de obra es esa misma parte a salario base.
+_Avoid_: Presupuesto devengado, avance financiero, valor ganado (a secas: se reserva para la mano de obra)
+
+**Tipo de insumo**:
+Los tres renglones en que el reporte de costo junta los tipos de recurso de Opus: materiales y equipo, mano de obra y subcontrato.
+_Avoid_: Tipo de recurso (es el de Opus, con el que se filtra la explosión de insumos)
+
+**Consumo**:
+El material que salió del almacén a una partida de control en un lote, valuado a costo promedio, menos lo que volvió por devolución al almacén; más las compras previas, en su partida de control y lote cuando los llevan, y, sin partida de control, el faltante del inventario inicial y las compras previas que no la llevan. De las compras previas, con partida o sin ella, se descuenta lo que seguía en el almacén al cerrar el inventario inicial, que cuenta cuando sale. Cuadra con lo comprado: comprado más compras previas, traspasos y ajustes, menos lo que queda en almacén, es lo consumido; ni el faltante del inventario inicial ni el sobrante que se descuenta de las compras previas son ajustes.
+_Avoid_: Salidas (es el registro), gasto de material
+
+**Devengado de contratista**:
+Lo que un contratista ya ganó por su avance, estimado o no: el precio de cada posición de su alcance por el incremento de paso desde su paso base, sin IVA; es lo mismo que la app propone en su estimación de subcontrato. Es el costo real de los subcontratos y destajos; lo estimado y lo pagado se muestran a su lado.
+_Avoid_: Ejecutado, estimado (es lo que ya está en una estimación)

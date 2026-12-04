@@ -1,0 +1,298 @@
+{% extends "base.html" %}
+{% load cantidades static %}
+
+{% block titulo %}{{ requisicion.folio }} · {{ requisicion.obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' requisicion.obra.pk %}">{{ requisicion.obra.nombre }}</a></li>
+        <li><a href="{% url 'compras:requisiciones' requisicion.obra.pk %}">Requisiciones</a></li>
+        <li><span aria-current="page">{{ requisicion.folio }}</span></li>
+      </ol>
+    </nav>
+    {% if edita %}
+      <div class="cabecera__acciones" data-cabecera-acciones>
+        <a class="boton boton--secundario" href="{% url 'compras:agregar' requisicion.pk %}" data-agregar-por-partida>Agregar por partida</a>
+        <a class="boton{% if renglones %} boton--secundario{% endif %}" href="{% url 'compras:agregar_por_insumo' requisicion.pk %}" data-agregar-por-insumo>Agregar por insumo</a>
+      </div>
+    {% endif %}
+  </header>
+  {% if edita %}
+    <form method="post" action="{% url 'compras:enviar' requisicion.pk %}" id="enviar-requisicion" class="solo-lector" hidden>{% csrf_token %}</form>
+  {% endif %}
+
+  <div class="titulo">
+    <div class="titulo__fila">
+      <h1 data-titulo>{% if requisicion.es_borrador %}Borrador de requisición{% elif requisicion.es_propuesta %}Requisición propuesta{% else %}Requisición {{ requisicion.folio }}{% endif %}</h1>
+      <span class="etiqueta etiqueta--{{ requisicion.estado }}" data-estado-de-la-requisicion>{{ requisicion.get_estado_display }}</span>
+    </div>
+    <p class="titulo__meta" data-meta>
+      {% if not requisicion.sin_enviar %}<span class="folio">{{ requisicion.folio }}</span>{% endif %}
+      {% if requisicion.origen %}<span>Origen: {{ requisicion.origen }}</span>{% endif %}
+      <span>{{ renglones|length }} {% if renglones|length == 1 %}renglón{% else %}renglones{% endif %}</span>
+    </p>
+  </div>
+
+  {% comment %}La revisión de la propuesta sin enviar (`propuestas.revision`): un aviso por motivo, el del programa y el del cierre del saldo inicial de avance después de generarla, cada uno con la misma cola (`_generarla_de_nuevo.html`). Con el saldo abierto, su aviso arriba y el del programa sin enlace para generarla de nuevo.{% endcomment %}
+  {% if revision.aviso_del_saldo %}
+    <p class="mensaje mensaje--warning" data-saldo-abierto>{{ revision.aviso_del_saldo }}</p>
+  {% endif %}
+  {% if revision %}{% if revision.cambio %}
+    <p class="mensaje mensaje--warning" data-aviso-del-programa>El programa de esta semana cambió desde que se generó la propuesta{% if revision.renglones %}: los renglones marcados piden ahora otra cantidad{% endif %}.{% include "compras/_generarla_de_nuevo.html" %}</p>
+  {% endif %}{% if revision.cierre %}
+    <p class="mensaje mensaje--warning" data-aviso-del-cierre>Control de obra cerró el saldo inicial de avance después de generarla{% if revision.renglones %}: los renglones marcados piden ahora otra cantidad{% endif %}.{% include "compras/_generarla_de_nuevo.html" %}</p>
+  {% endif %}{% endif %}
+
+  <div class="hoja">
+    <div class="hoja__principal">
+      <section class="seccion" aria-labelledby="insumos">
+        <div class="seccion__cab">
+          <h2 id="insumos">Insumos{% if insumos %} <span class="seccion__cuenta">{{ insumos|length }}</span>{% endif %}</h2>
+        </div>
+        {% if insumo %}
+          {% comment %}Por insumo (`compras.por_insumo`): la lista a la izquierda; a la derecha, los lotes del elegido
+          arriba y sus partidas abajo. El insumo y el lote van en la dirección (?insumo=&lote=); con un lote elegido, sus
+          renglones. «Por agrupador» (?vista=agrupador) suma las partidas por su agrupador; sin nada, «Cada partida». La
+          vista se conserva al cambiar de insumo o de lote. Enviada, con el estado: en la lista, cuántos renglones de cada
+          insumo siguen por pedir; en los lotes, cuántos hay en cada estado; en cada renglón, su estado y lo que dice.
+          Sin enviar, «Editar cantidades» (&editar=1) vuelve campos los renglones del
+          insumo, en cualquier vista: los del lote elegido o, con todos los lotes, todos, lote por lote. El formulario se
+          envía a la dirección del insumo que se pinta (`a_guardar`: su insumo, su lote, su vista y `editar=1`), también
+          si la de la página no lo traía, y si no se guarda se pinta de nuevo ahí, con lo escrito.{% endcomment %}
+          <nav class="avance__pasos por-insumo__vista" aria-label="Cómo se suman las partidas" data-vistas>
+            <a class="avance__paso" href="{{ a_cada_vista.agrupador }}" data-vista="agrupador"{% if por_agrupador %} aria-current="page"{% endif %}>Por agrupador</a><a class="avance__paso" href="{{ a_cada_vista.partida }}" data-vista="partida"{% if not por_agrupador %} aria-current="page"{% endif %}>Cada partida</a>
+          </nav>
+          {% comment %}En la laptop, lado a lado. En el celular se apilan: sin insumo en la dirección, la lista; al tocar uno, su detalle, con el enlace «Insumos» de vuelta a la lista.{% endcomment %}
+          <div class="por-insumo{% if en_el_detalle %} por-insumo--en-el-detalle{% endif %}">
+            <nav class="por-insumo__lista" aria-label="Insumos de la requisición" data-insumos>
+              {% comment %}El filtro (static/js/por-insumo.js) deja a la vista los insumos cuya clave o descripción llevan lo escrito, y nunca esconde el elegido. Sin JavaScript no sale y la lista va completa.{% endcomment %}
+              <input type="search" class="por-insumo__filtro" placeholder="Clave o descripción" aria-label="Clave o descripción" autocomplete="off" data-filtro hidden>
+              <p class="tenue por-insumo__ninguno" role="status" data-ninguno-casa hidden></p>
+              <ul>
+                {% for d in insumos %}
+                  <li data-renglon-de-insumo><a class="por-insumo__insumo" href="?insumo={{ d.insumo.pk }}{{ con_la_vista }}" data-insumo="{{ d.insumo.pk }}"{% if d.insumo.pk == insumo.insumo.pk %} aria-current="true"{% endif %}>
+                    <span class="por-insumo__nombre" data-nombre>{{ d.insumo.descripcion }}</span>
+                    <span class="folio por-insumo__clave" data-clave>{{ d.insumo.clave }}</span>
+                    <span class="por-insumo__total" data-total>{{ d.total|cifra }} {{ d.unidad }}</span>
+                    <span class="tenue por-insumo__cuenta" data-cuenta>{{ d.lotes|length }} lote{{ d.lotes|length|pluralize }} · {{ d.partidas|length }} partida{{ d.partidas|length|pluralize }}</span>
+                    {% if d.propuesto is not None %}<span class="tenue por-insumo__propuesto" data-propuesto>Propuesto: {{ d.propuesto|cifra }}</span>{% endif %}
+                    {% if not requisicion.sin_enviar %}<span class="por-insumo__de-estado" data-por-pedir>{{ d.renglones_por_pedir }} de {{ d.renglones|length }} por pedir</span>{% endif %}
+                    {% include "compras/_marcas_del_insumo.html" with marcas=d.marcas %}
+                  </a></li>
+                {% endfor %}
+              </ul>
+            </nav>
+
+            <section class="por-insumo__detalle" aria-labelledby="insumo-elegido" data-detalle>
+              <p class="volver por-insumo__a-la-lista" data-a-la-lista><a href="{{ a_la_lista }}">Insumos</a></p>
+              {% if edicion %}<form method="post" action="{{ a_guardar }}" class="por-insumo__edicion" data-edicion novalidate>{% csrf_token %}
+                {% comment %}Lo que llegó de otros lotes en un envío que no se guardó (static/js/editar-cantidades.js), en la unidad del selector; cada uno en su <span> con su rótulo escondido, para static/js/unidad-al-editar.js.{% endcomment %}
+                {% for renglon in fuera_del_lote %}<span hidden><input type="hidden" name="{{ renglon.campo.html_name }}" value="{{ renglon.campo.value|default_if_none:'' }}" data-original="{{ renglon.campo.initial }}" data-unidad="{{ renglon.unidad_de_compra_id|default_if_none:'' }}"{% if renglon.ya_no_aplica %} data-ya-no-aplica{% endif %}{% if renglon.no_es_la_de_hoy %} data-no-es-la-de-hoy="{{ renglon.unidad_de_compra.nombre }}"{% endif %} data-de-otro-lote><span data-unidad-del-campo data-suya="{{ renglon.unidad }}">{{ renglon.unidad_del_campo }}</span></span>{% endfor %}
+              {% endif %}
+              <div class="por-insumo__cab" data-insumo-elegido>
+                <h3 id="insumo-elegido">{{ insumo.insumo.descripcion }} <span class="folio">{{ insumo.insumo.clave }}</span></h3>
+                {% if edicion %}
+                  {% comment %}La unidad del insumo, una para todos sus renglones (`FormularioDeEdicion.unidad`): con JavaScript, al cambiarla static/js/unidad-al-editar.js convierte lo escrito en cada campo, todo en una sola petición (static/js/convertir-cantidades.js, que se carga antes que él); mientras convierte, junto al selector dice «Convirtiendo las cantidades…» y el formulario no se envía.{% endcomment %}
+                  {% include "almacen/_selector_de_unidad.html" with campo=edicion.unidad insumo=insumo.insumo otra_unidad=otra_unidad decimales=edicion.DECIMALES %}{{ edicion.unidad_al_abrir }}
+                {% endif %}
+                {% if edita %}
+                <div class="acciones">
+                  {% if edicion %}
+                    <span class="por-insumo__resumen" role="status" data-resumen hidden></span>
+                    <button type="submit" class="boton" data-guardar-insumo>Guardar este insumo</button>
+                    <a class="boton boton--secundario" href="?insumo={{ insumo.insumo.pk }}{% if lote %}&amp;lote={{ lote.clave }}{% endif %}{{ con_la_vista }}" data-cancelar-edicion>Cancelar</a>
+                  {% else %}
+                    <a class="boton boton--secundario" href="?insumo={{ insumo.insumo.pk }}{% if lote %}&amp;lote={{ lote.clave }}{% endif %}{{ con_la_vista }}&amp;editar=1" data-editar-insumo>Editar cantidades</a>
+                    <button type="button" class="boton boton--secundario" popovertarget="quitar-insumo" data-quitar-insumo>Quitar el insumo</button>
+                  {% endif %}
+                </div>
+                {% elif insumo.por_tomar %}{% if rechaza or cancela %}
+                {% comment %}Enviada, lo por pedir del insumo de una vez, si tiene algo que tomar: «Rechazar…» a quien rechaza y «Cancelar…» a quien pidió (la ventana dice cuántos renglones).{% endcomment %}
+                <div class="acciones">
+                  {% if rechaza %}<button type="button" class="boton boton--secundario" popovertarget="rechazar-insumo" data-rechazar-insumo>Rechazar lo por pedir de este insumo</button>{% endif %}
+                  {% if cancela %}<button type="button" class="boton boton--secundario" popovertarget="cancelar-insumo" data-cancelar-insumo>Cancelar lo por pedir</button>{% endif %}
+                </div>
+                {% endif %}{% endif %}
+              </div>
+              {% if edicion %}
+                {% if edicion.non_field_errors %}<p class="mensaje mensaje--error" role="alert" data-error-de-la-edicion>{{ edicion.non_field_errors|join:" " }}</p>{% endif %}
+                <div class="por-insumo__motivo" data-motivo>{{ edicion.motivo.as_field_group }}</div>
+              {% elif edita %}
+                {% comment %}«Quitar el insumo» (`requisiciones.quitar_insumo`): todos sus renglones, en todos sus lotes y partidas; la emergente dice cuántos. Solo al leer: mientras se edita, el formulario de la edición envuelve el detalle y no lleva otro dentro.{% endcomment %}
+                <div id="quitar-insumo" class="emergente" popover role="dialog" aria-labelledby="quitar-insumo-titulo" aria-describedby="quitar-insumo-cuanto">
+                  <form method="post" action="{% url 'compras:quitar_insumo' requisicion.pk insumo.insumo.pk %}{% if por_agrupador %}?vista=agrupador{% endif %}" class="formulario">
+                    {% csrf_token %}
+                    <h2 id="quitar-insumo-titulo">Quitar {{ insumo.insumo.descripcion }}</h2>
+                    {% with renglones=insumo.renglones|length lotes=insumo.lotes|length %}
+                      <p id="quitar-insumo-cuanto" data-cuanto>{% if renglones == 1 %}Se quita su renglón{% else %}Se quitan sus {{ renglones }} renglones{% endif %}, de {{ lotes }} lote{{ lotes|pluralize }}.</p>
+                    {% endwith %}
+                    <div class="acciones">
+                      <button type="submit" class="boton boton--peligro" data-confirmar>Quitar el insumo</button>
+                      <button type="button" class="boton boton--secundario" popovertarget="quitar-insumo" popovertargetaction="hide" data-volver>Volver</button>
+                    </div>
+                  </form>
+                </div>
+              {% elif insumo.por_tomar %}
+                {% if rechaza %}{% url 'compras:rechazar_insumo' requisicion.pk insumo.insumo.pk as accion %}{% include "compras/_por_pedir_del_insumo.html" with id="rechazar-insumo" accion=accion verbo="rechaza" titulo="Rechazar" %}{% endif %}
+                {% if cancela %}{% url 'compras:cancelar_insumo' requisicion.pk insumo.insumo.pk as accion %}{% include "compras/_por_pedir_del_insumo.html" with id="cancelar-insumo" accion=accion verbo="cancela" titulo="Cancelar" %}{% endif %}
+              {% endif %}
+              <div class="tabla por-insumo__lotes" data-lotes>
+                <table>
+                  {% comment %}Enviada, el estado de los renglones del insumo y de cada lote (`por_insumo.EnEstado`): «1 por pedir · 1 rechazado».{% endcomment %}
+                  <thead><tr><th scope="col">Lote</th><th scope="col" class="numero">Cantidad</th>{% if not requisicion.sin_enviar %}<th scope="col">Estado</th>{% endif %}</tr></thead>
+                  <tbody>
+                    <tr data-lote="todos"{% if not lote %} aria-current="true"{% endif %}>
+                      <th scope="row" data-nombre><a href="?insumo={{ insumo.insumo.pk }}{{ con_la_vista }}{% if edicion %}&amp;editar=1{% endif %}">Todos los lotes</a> <span class="seccion__cuenta">{{ insumo.lotes|length }}</span></th>
+                      <td class="numero" data-cantidad><strong>{{ insumo.total|cifra }} {{ insumo.unidad }}</strong></td>
+                      {% if not requisicion.sin_enviar %}<td data-estados><span class="por-insumo__estados">{% for e in insumo.estados %}<span class="etiqueta etiqueta--{{ e.valor }}" data-en-estado>{{ e.texto }}</span>{% endfor %}</span></td>{% endif %}
+                    </tr>
+                    {% for l in insumo.lotes %}
+                      <tr data-lote="{{ l.clave }}"{% if l.clave == lote.clave %} aria-current="true"{% endif %}>
+                        <th scope="row"><span data-nombre><a href="?insumo={{ insumo.insumo.pk }}&amp;lote={{ l.clave }}{{ con_la_vista }}{% if edicion %}&amp;editar=1{% endif %}">{{ l.nombre }}</a></span>{% include "compras/_marcas_del_insumo.html" with marcas=l.marcas %}</th>
+                        <td class="numero" data-cantidad>{{ l.total|cifra }} {{ insumo.unidad }}</td>
+                        {% if not requisicion.sin_enviar %}<td data-estados><span class="por-insumo__estados">{% for e in l.estados %}<span class="etiqueta etiqueta--{{ e.valor }}" data-en-estado>{{ e.texto }}</span>{% endfor %}</span></td>{% endif %}
+                      </tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+
+              {% comment %}Enviada, con un lote elegido, en «Cada partida» (`con_estado`): cada renglón con su estado y el botón que le toca; donde su caja es angosta, apilado (static/css/app.css).{% endcomment %}
+              <div class="tabla por-insumo__partidas{% if con_estado %} por-insumo__partidas--con-estado{% endif %}" data-partidas>
+                <table>
+                  <thead><tr>
+                    <th scope="col">Partida{% if lote %} <span class="tenue">· {{ lote.nombre }}</span>{% endif %}</th>
+                    <th scope="col" class="numero">Cantidad</th>
+                    {% if con_estado %}<th scope="col">Estado</th>{% if cancela or rechaza %}<th scope="col"><span class="solo-lector">Acciones</span></th>{% endif %}{% endif %}
+                  </tr></thead>
+                  {% if edicion and not lote %}
+                    {% comment %}Con todos los lotes, lote por lote: un <tbody> por lote con su banda de grupo.{% endcomment %}
+                    {% for l in insumo.lotes %}
+                      <tbody data-grupo="{{ l.nombre }}">
+                        {% include "_banda_de_grupo.html" with grupo=l columnas=2 %}
+                        {% for partida in l.partidas %}{% for renglon in partida.renglones %}
+                          {% include "compras/_renglon_a_editar.html" with lote_nombre=l.nombre %}
+                        {% endfor %}{% endfor %}
+                      </tbody>
+                    {% endfor %}
+                  {% else %}
+                  <tbody>
+                    {% if edicion %}
+                      {% for partida in lote.partidas %}{% for renglon in partida.renglones %}
+                        {% include "compras/_renglon_a_editar.html" with lote_nombre=lote.nombre %}
+                      {% endfor %}{% endfor %}
+                    {% elif por_agrupador %}
+                      {% for agrupador in lote.agrupadores|default:insumo.agrupadores %}
+                        <tr data-agrupador>
+                          <th scope="row" data-nombre>{{ agrupador.nombre }} <span class="tenue">· {{ agrupador.partidas|length }} partida{{ agrupador.partidas|length|pluralize }}</span></th>
+                          <td class="numero" data-cantidad>{{ agrupador.total|cifra }} {{ insumo.unidad }}</td>
+                        </tr>
+                      {% endfor %}
+                    {% elif lote %}
+                      {% comment %}Cada renglón del lote. Enviado, con lo que dice de su estado: el motivo de la cancelación o del rechazo, «Pedido X; faltan Y.» si está pedido en parte y quién lo resolvió y cuándo; y la etiqueta de su estado.{% endcomment %}
+                      {% for partida in lote.partidas %}{% for renglon in partida.renglones %}
+                        <tr id="renglon-{{ renglon.pk }}" data-partida{% if renglon.lo_cambio_el_programa %} class="renglon--marcado"{% endif %}>
+                          <th scope="row" class="solicitud__que" data-nombre>
+                            <strong data-su-partida>{% include "compras/_partida_con_su_agrupador.html" with en=partida %}</strong>
+                            {% include "compras/_avisos_del_renglon.html" %}
+                            {% if renglon.motivo %}<span class="solicitud__linea tenue" data-motivo-del-renglon>{{ renglon.motivo }}</span>{% endif %}
+                            {% if renglon.pedido_en_parte %}
+                              <span class="solicitud__medida" data-pedido-en-parte>
+                                <meter min="0" max="{{ renglon.cantidad|stringformat:'s' }}" value="{{ renglon.cantidad_pedida|stringformat:'s' }}" aria-label="Pedido contra lo requisitado"></meter>
+                                <span>Pedido {{ renglon.cantidad_pedida|cifra }} {{ renglon.unidad }}; faltan {{ renglon.por_pedir|cifra }}.</span>
+                              </span>
+                            {% endif %}
+                            {% if renglon.resuelto_por %}{% include "compras/_resuelto.html" with resuelto=renglon %}{% endif %}
+                          </th>
+                          <td class="numero solicitud__cantidad" data-cantidad>
+                            {{ renglon.cantidad|cifra }} {{ renglon.unidad }}
+                            {% if renglon.unidad_de_compra_id %}<span class="solicitud__equivale">= {{ renglon.cantidad_en_opus|cifra }} {{ renglon.insumo.unidad }}</span>{% endif %}
+                          </td>
+                          {% if con_estado %}<td class="celda--estado" data-estado><span class="etiqueta etiqueta--{{ renglon.estado }}">{{ renglon.get_estado_display }}</span></td>
+                            {% if cancela or rechaza %}<td class="por-insumo__accion">{% include "compras/_rechazar_o_cancelar_el_renglon.html" %}</td>{% endif %}
+                          {% endif %}
+                        </tr>
+                      {% endfor %}{% endfor %}
+                    {% else %}
+                      {% for partida in insumo.partidas %}
+                        <tr data-partida>
+                          <th scope="row" data-nombre>{% include "compras/_partida_con_su_agrupador.html" with en=partida %} <span class="tenue">· {{ partida.lotes }} lote{{ partida.lotes|pluralize }}</span></th>
+                          <td class="numero" data-cantidad>{{ partida.total|cifra }} {{ insumo.unidad }}</td>
+                        </tr>
+                      {% endfor %}
+                    {% endif %}
+                  </tbody>
+                  {% endif %}
+                </table>
+              </div>
+              {% if edicion %}</form>{% endif %}
+            </section>
+          </div>
+          <script src="{% static 'js/para-comparar.js' %}" defer></script>
+          <script src="{% static 'js/por-insumo.js' %}" defer></script>
+          {% if edita %}<script src="{% static 'js/cantidad-escrita.js' %}" defer></script><script src="{% static 'js/editar-cantidades.js' %}" defer></script>{% endif %}
+        {% elif edita %}
+          <p class="vacio" data-vacio>Agrega el primer insumo.</p>
+        {% else %}
+          <p class="vacio" data-vacio>Sin renglones.</p>
+        {% endif %}
+      </section>
+
+      {% if edita %}
+        <section class="seccion zona" aria-label="Descartar" data-descartar>
+          <div class="acciones">
+            <form method="post" action="{% url 'compras:descartar' requisicion.pk %}">
+              {% csrf_token %}
+              <button type="submit" class="boton boton--peligro">{% if requisicion.es_propuesta %}Descartar propuesta{% else %}Descartar borrador{% endif %}</button>
+            </form>
+          </div>
+        </section>
+      {% elif cancela and hay_que_cancelar %}
+        <section class="seccion zona" aria-label="Cancelar" data-cancelar-lo-que-falta>
+          <div class="acciones">
+            <details class="accion">
+              <summary class="boton boton--peligro">Cancelar lo que falta por pedir</summary>
+              <form method="post" action="{% url 'compras:cancelar' requisicion.pk %}" class="formulario">
+                {% csrf_token %}
+                <label for="cancelar-requisicion">Motivo</label>
+                <input type="text" name="motivo" id="cancelar-requisicion" required>
+                <button type="submit" class="boton boton--peligro">Cancelar requisición</button>
+              </form>
+            </details>
+          </div>
+        </section>
+      {% endif %}
+    </div>
+
+    <aside class="hoja__lado" aria-label="Datos de la requisición">
+      <section class="lado__bloque" aria-labelledby="vida" data-seguimiento>
+        <h2 id="vida">Seguimiento</h2>
+        <dl class="vida">
+          <div class="vida__paso">
+            <dt class="vida__que">Pidió</dt>
+            {% if requisicion.pedida_por %}<dd class="vida__quien">{{ requisicion.pedida_por }}</dd>{% else %}<dd class="vida__quien">La propuso el programa</dd>{% endif %}
+            {% if requisicion.enviada_en %}<dd class="vida__cuando">enviada el {{ requisicion.enviada_en|date:"j M Y, H:i" }}</dd>{% endif %}
+          </div>
+          {% if requisicion.sin_enviar %}
+            <div class="vida__paso vida__paso--espera">
+              <dt class="vida__que">Compras</dt>
+              <dd class="vida__quien">Sin enviar</dd>
+            </div>
+          {% endif %}
+        </dl>
+      </section>
+    </aside>
+  </div>
+
+  {% if edita and renglones %}
+    <button type="submit" form="enviar-requisicion" class="boton boton--fijo" data-enviar>Enviar a compras</button>
+  {% endif %}
+  {% comment %}También al leer: con JavaScript, «Editar cantidades» abre la edición sin recargar (static/js/editar-cantidades.js) y estos ya deben estar en la página.{% endcomment %}
+  {% if edita and insumo %}
+    {% if otra_unidad %}{% include "almacen/_ventana_de_unidad.html" %}{% endif %}
+    <script src="{% static 'js/convertir-cantidades.js' %}" defer></script>
+    <script src="{% static 'js/unidad-al-editar.js' %}" defer></script>
+  {% endif %}
+{% endblock %}

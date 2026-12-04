@@ -1,0 +1,177 @@
+"""Pantallas de obras y de roles por usuario."""
+
+from decimal import Decimal
+
+import pytest
+from django.urls import reverse
+
+from cuentas.acciones import Accion
+from cuentas.models import Cambio, Rol
+from cuentas.permisos import puede
+from cuentas.tests.montos import muestra_monto
+from obras.models import Asignacion, Obra
+from obras.tests.utiles import (
+    asignar,
+    crear_administrador,
+    crear_obra,
+    crear_usuario,
+)
+from tests.elementos import elemento
+
+pytestmark = pytest.mark.django_db
+
+UMBRAL = Decimal("987654.32")
+
+
+@pytest.fixture
+def admin():
+    return crear_administrador()
+
+
+@pytest.fixture
+def como_admin(client, admin):
+    client.force_login(admin)
+    return client
+
+
+def como(client, usuario):
+    client.force_login(usuario)
+    return client
+
+
+def test_un_residente_asignado_solo_a_arboleda_solo_ve_arboleda(client):
+    arboleda = crear_obra("Bosques Arboleda")
+    otra = crear_obra("Real del Valle")
+    residente = crear_usuario("residente")
+    asignar(residente, "residente", arboleda)
+    como(client, residente)
+
+    lista = client.get(reverse("obras:lista")).text
+
+    renglon = elemento(lista, f"[data-obra={arboleda.pk}]")
+    assert f'href="{reverse("obras:obra", args=[arboleda.pk])}">Bosques Arboleda</a>' in renglon
+    assert "Real del Valle" not in lista
+    assert client.get(reverse("obras:obra", args=[arboleda.pk])).status_code == 200
+    assert client.get(reverse("obras:obra", args=[otra.pk])).status_code == 403
+
+
+def test_quien_no_debe_ver_montos_no_ve_el_umbral_de_la_obra(client):
+    arboleda = crear_obra(umbral_de_autorizacion=UMBRAL)
+    directora = crear_usuario("directora")
+    asignar(directora, "direccion", arboleda)
+    almacenista = crear_usuario("almacenista")
+    asignar(almacenista, "almacenista", arboleda)
+    url = reverse("obras:obra", args=[arboleda.pk])
+
+    assert muestra_monto(como(client, directora).get(url), UMBRAL)
+    assert not muestra_monto(como(client, almacenista).get(url), UMBRAL)
+    assert not muestra_monto(client.get(reverse("obras:lista")), UMBRAL)
+
+
+def test_el_administrador_da_de_alta_y_edita_obras(como_admin, client):
+    respuesta = como_admin.post(
+        reverse("obras:nueva"),
+        {
+            "nombre": "Bosques Arboleda",
+            "fecha_de_corte": "2026-10-01",
+            "umbral_de_autorizacion": "50000",
+        },
+    )
+    assert respuesta.status_code == 302
+    obra = Obra.objects.get(nombre="Bosques Arboleda")
+
+    como_admin.post(
+        reverse("obras:editar", args=[obra.pk]),
+        {
+            "nombre": "Bosques Arboleda",
+            "fecha_de_corte": "2026-10-01",
+            "umbral_de_autorizacion": "75000",
+        },
+    )
+
+    obra.refresh_from_db()
+    assert obra.umbral_de_autorizacion == Decimal("75000")
+    lista = como_admin.get(reverse("obras:lista")).text  # con los avisos de alta y edición
+    renglon = elemento(lista, f"[data-obra={obra.pk}]")
+    assert "Bosques Arboleda" in renglon
+    assert f'href="{reverse("obras:editar", args=[obra.pk])}"' in renglon
+
+    como(client, crear_usuario("residente"))
+    assert client.get(reverse("obras:nueva")).status_code == 403
+    assert client.get(reverse("obras:editar", args=[obra.pk])).status_code == 403
+
+
+def test_el_administrador_asigna_y_quita_roles_y_queda_en_el_historial(como_admin, admin):
+    arboleda = crear_obra()
+    residente = crear_usuario("residente")
+    rol = Rol.objects.get(clave="residente")
+    url = reverse("obras:roles_de_usuario", args=[residente.pk])
+
+    como_admin.post(url, {"rol": rol.pk, "obra": arboleda.pk})
+
+    assert puede(residente, Accion.EDITAR_REQUISICIONES, arboleda)
+    cambio = Cambio.objects.first()
+    assert (cambio.quien, cambio.usuario) == (admin, residente)
+    assert cambio.descripcion == "Dio a residente el rol Residente en Bosques Arboleda."
+    en_arboleda = elemento(como_admin.get(url).text, f"[data-obra-de-la-asignacion={arboleda.pk}]")
+    assert "Bosques Arboleda" in en_arboleda and "Residente" in en_arboleda
+
+    asignacion = Asignacion.objects.get(usuario=residente)
+    como_admin.post(reverse("obras:quitar_rol", args=[asignacion.pk]))
+
+    assert not puede(residente, Accion.EDITAR_REQUISICIONES, arboleda)
+    assert Cambio.objects.first().descripcion == (
+        "Quitó a residente el rol Residente en Bosques Arboleda."
+    )
+
+
+def test_un_rol_sin_obra_se_asigna_en_todas_las_obras(como_admin):
+    directora = crear_usuario("directora")
+    rol = Rol.objects.get(clave="direccion")
+
+    como_admin.post(reverse("obras:roles_de_usuario", args=[directora.pk]), {"rol": rol.pk})
+
+    assert puede(directora, Accion.VER_COSTOS, crear_obra("Obra futura"))
+    assert "todas las obras" in Cambio.objects.first().descripcion
+
+
+def test_asignar_el_mismo_rol_dos_veces_no_duplica(como_admin):
+    arboleda = crear_obra()
+    residente = crear_usuario("residente")
+    rol = Rol.objects.get(clave="residente")
+    url = reverse("obras:roles_de_usuario", args=[residente.pk])
+
+    como_admin.post(url, {"rol": rol.pk, "obra": arboleda.pk})
+    como_admin.post(url, {"rol": rol.pk, "obra": arboleda.pk})
+
+    assert Asignacion.objects.filter(usuario=residente).count() == 1
+
+
+def test_solo_el_administrador_asigna_roles(client):
+    arboleda = crear_obra()
+    residente = crear_usuario("residente")
+    asignacion = asignar(residente, "residente", arboleda)
+    direccion = Rol.objects.get(clave="direccion")
+    url = reverse("obras:roles_de_usuario", args=[residente.pk])
+    como(client, residente)
+
+    assert client.get(reverse("obras:roles")).status_code == 403
+    assert client.get(url).status_code == 403
+    assert client.post(url, {"rol": direccion.pk, "obra": arboleda.pk}).status_code == 403
+    assert client.post(reverse("obras:quitar_rol", args=[asignacion.pk])).status_code == 403
+    assert list(Asignacion.objects.filter(usuario=residente)) == [asignacion]
+
+
+def test_cambiar_los_permisos_de_un_rol_cambia_lo_que_puede_quien_lo_tiene(como_admin):
+    arboleda = crear_obra()
+    residente = crear_usuario("residente")
+    asignar(residente, "residente", arboleda)
+    rol = Rol.objects.get(clave="residente")
+    assert puede(residente, Accion.VER_COSTOS, arboleda)
+
+    sin_costos = [p for p in rol.permisos if p != Accion.VER_COSTOS]
+    como_admin.post(
+        reverse("cuentas:rol", args=[rol.pk]), {"nombre": rol.nombre, "permisos": sin_costos}
+    )
+
+    assert not puede(residente, Accion.VER_COSTOS, arboleda)

@@ -1,0 +1,18 @@
+{# La explosión dividida por partida de Opus o por concepto (`explosion.secciones`, `presupuesto.explosion.Seccion`): una tabla con un grupo por sección, con su banda, sus filas y, con costos, su subtotal. Recibe `explosion`, `costos`, solo en la impresión `sin_columnas_de_salario_real` (sin la columna de FSR ni la de salario real) y `ancla`, lo que distingue el `id` del encabezado si la página trae varias (uno por presupuesto, en la de la obra; vacío en la del renglón). Marcas: `data-division` (la sección de la página, con el valor de la división), `data-seccion` (cada grupo, con su etiqueta) y las del detalle de la banda (`_seccion_de_la_explosion.html`). #}<section class="seccion" aria-labelledby="dividida{{ ancla }}" data-division="{{ explosion.opciones.division }}">
+  <div class="seccion__cab">
+    <h2 id="dividida{{ ancla }}">{{ explosion.opciones.division.label }}</h2>
+  </div>
+  {% if not costos %}{% firstof "5" as columnas %}{% elif sin_columnas_de_salario_real %}{% firstof "7" as columnas %}{% else %}{% firstof "9" as columnas %}{% endif %}
+  <div class="tabla tabla--opus tabla--explosion{% if costos %} tabla--opus-con-montos{% endif %}">
+    <table>
+      {% include "presupuesto/_cabeza_de_la_explosion.html" %}
+      {% for seccion in explosion.secciones %}
+        <tbody data-grupo="{{ seccion.etiqueta }}" data-seccion="{{ seccion.etiqueta }}">
+          {% include "_banda_de_grupo.html" with grupo=seccion detalle="presupuesto/_seccion_de_la_explosion.html" %}
+          {% for fila in seccion.filas %}{% include "presupuesto/_insumo_explotado.html" %}{% endfor %}
+          {% include "presupuesto/_subtotal_de_la_explosion.html" with grupo=seccion %}
+        </tbody>
+      {% endfor %}
+    </table>
+  </div>
+</section>

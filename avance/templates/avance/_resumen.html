@@ -1,0 +1,14 @@
+{% comment %}El % físico de la vivienda o la urbanización de una obra, de un presupuesto o de un lote, como franja sin caja:
+{% include "avance/_resumen.html" with avance=… titulo=… detalle=… no_entra=… cifra_de=… %}
+`avance.importe` solo viene a quien ve costos; `no_entra` (`porcentajes.NoEntra`; None si la pantalla no avisa) es lo que no entra en el %: con su importe a quien ve costos, sin monto a los demás, y con un filtro puesto dice de qué es (`no_entra.de_todo`), porque no se filtra. `cifra_de` marca cuál de las cifras de la obra es (opcional).{% endcomment %}
+<section class="resumen-de-avance" aria-label="{{ titulo }}" data-resumen-de-avance{% if cifra_de %} data-cifra-de="{{ cifra_de }}"{% endif %}>
+  <div class="resumen-de-avance__cab">
+    <div>
+      <p class="resumen-de-avance__titulo">{{ titulo }}</p>
+      <p class="tenue">{{ detalle }}</p>
+    </div>
+    <p class="cifra" data-avance-fisico>{% include "avance/_porcentaje.html" %}<small>{% if avance.importe is not None %}de ${{ avance.importe|floatformat:"2g" }}{% else %}avance físico{% endif %}</small></p>
+  </div>
+  {% if avance.porcentaje is not None %}<meter class="resumen-de-avance__barra" min="0" max="100" value="{{ avance.porcentaje|stringformat:'s' }}" aria-label="Avance físico"></meter>{% endif %}
+  <p class="medida__texto"><span>{{ avance.al_100|floatformat:"g" }} de {{ avance.partidas|floatformat:"g" }} partida{{ avance.partidas|pluralize }} al 100 %</span>{% if no_entra.hay %}<span data-no-entra>{% if no_entra.importe is not None %}${{ no_entra.importe|floatformat:"2g" }} del importe{% if no_entra.de_todo %} de {{ no_entra.de_todo }}{% endif %} no entra en el %{% elif no_entra.de_todo %}En {{ no_entra.de_todo }} hay conceptos que no entran en el %{% else %}Hay conceptos que no entran en el %{% endif %}: {{ no_entra.que }}</span>{% endif %}</p>
+</section>
