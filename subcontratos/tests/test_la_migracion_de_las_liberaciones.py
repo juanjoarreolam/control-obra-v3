@@ -6,40 +6,22 @@ esa retención por el valor absoluto; el líquido congelado no cambia. La prueba
 liberación con los modelos de entonces y migra otra vez hasta hoy. Mueve la estructura de la base:
 es transaccional, como las de navegador, y al terminar la base queda migrada aunque falle."""
 
-import contextlib
-import datetime
 from decimal import Decimal as D
 
 import pytest
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 from django.utils import timezone
 
 from subcontratos import contratos, estimaciones
 from subcontratos.models import (
     ContratoConContratista,
     EstadoDeContrato,
-    EstadoDeEstimacion,
     EstimacionDeSubcontrato,
     RetencionDeLaEstimacion,
     RetencionDelContrato,
 )
-from subcontratos.tests.utiles import contratista
+from subcontratos.tests.utiles import autorizada_a_mano, como_antes, contratista
 
 ANTES = ("subcontratos", "0011_devoluciones_de_retencion")
-
-
-@contextlib.contextmanager
-def _como_antes():
-    """La base en `ANTES` y sus modelos de entonces; al salir, migrada otra vez hasta la última de
-    `subcontratos`, aunque la prueba falle."""
-    ejecutor = MigrationExecutor(connection)
-    (ultima,) = [nodo for nodo in ejecutor.loader.graph.leaf_nodes() if nodo[0] == ANTES[0]]
-    ejecutor.migrate([ANTES])
-    try:
-        yield MigrationExecutor(connection).loader.project_state([ANTES]).apps
-    finally:
-        MigrationExecutor(connection).migrate([ultima])
 
 
 @pytest.fixture
@@ -67,27 +49,9 @@ def con_retencion(obra, control):
 
 
 def _autorizada(elegido, quien, numero: int, liquido: str) -> EstimacionDeSubcontrato:
-    """La estimación `numero` del contrato, autorizada, con los montos de los datos comunes
-    congelados, su «Retención» calculada en $617.28 y su líquido."""
-    autorizada = EstimacionDeSubcontrato.objects.create(
-        contrato=elegido,
-        numero=numero,
-        estado=EstadoDeEstimacion.AUTORIZADA,
-        inicio=datetime.date(2026, 10, numero),
-        fin=datetime.date(2026, 10, numero),
-        importe=D("12345.67"),
-        por_descontar=D("0"),
-        amortizacion_calculada=D("1234.57"),
-        tasa_de_iva=D("16"),
-        iva=D("1777.78"),
-        liquido=D(liquido),
-        monto_del_contrato=D("100000"),
-        por_amortizar_inicial=D("1234.57"),
-        enviada_por=quien,
-        enviada_en=timezone.now(),
-        autorizada_por=quien,
-        autorizada_en=timezone.now(),
-    )
+    """La estimación `numero` del contrato, autorizada (`autorizada_a_mano`), con su «Retención»
+    calculada en $617.28 y su líquido."""
+    autorizada = autorizada_a_mano(elegido, quien, numero, liquido, por_amortizar_inicial="1234.57")
     RetencionDeLaEstimacion.objects.create(
         estimacion=autorizada,
         retencion=elegido.retenciones.get(),
@@ -117,7 +81,7 @@ def test_la_liberacion_pasa_a_retencion_en_cero_mas_una_devolucion_sin_cambiar_e
     # Control: una sobrescrita de cero o más se queda como estaba.
     ajustada = _autorizada(con_retencion, control, 2, "12588.88")
 
-    with _como_antes() as entonces:
+    with como_antes(ANTES) as entonces:
         de_entonces = entonces.get_model("subcontratos", "RetencionDeLaEstimacion")
         de_entonces.objects.filter(estimacion=liberada.pk).update(
             sobrescrita=D("-2000"), motivo="Libera fondo"

@@ -9,25 +9,25 @@ ocultos» 2 %; importe del periodo $12,345.67, amortización $1,234.57 (subtotal
 $1,777.78) y una deducción de $150.00. Fondo retiene $617.28, Vicios $246.91 y el líquido es
 $11,874.69."""
 
-import datetime
 import re
 from decimal import Decimal as D
 
 import pytest
 
 from avance.tests.utiles import el_maistro
-from subcontratos import contratos, estimaciones
+from subcontratos import estimaciones
 from subcontratos.models import RetencionDelContrato
-from subcontratos.tests.utiles import autorizado, con_alcance, contrato, en_lotes
+from subcontratos.tests.utiles import (
+    FONDO,
+    FONDO_DE_ANTES_Y_VICIOS,
+    VICIOS,
+    a_mediodia,
+    de_la_spec_3,
+    en_lotes,
+)
 from tests.fotos_de_avance import capturar_con_foto
 
 pytestmark = pytest.mark.django_db
-
-FONDO, VICIOS = "Fondo de garantía", "Vicios ocultos"
-
-
-def _hoy(time_machine, dia: int):
-    time_machine.move_to(datetime.datetime(2026, 10, dia, 18, tzinfo=datetime.UTC), tick=False)
 
 
 @pytest.fixture
@@ -48,30 +48,15 @@ def capturar(obra, residente, muros, archivos_en_memoria):
     return a
 
 
-def _subcontrato(obra, control, direccion, muros, precio, *edificios, anticipo=None):
-    """Un subcontrato con IVA 16 %, «Muro PB» a `precio` en los `edificios`, «Fondo de garantía»
-    5 % con $3,000.00 retenidos a la fecha de alta y «Vicios ocultos» 2 %, autorizado; con
-    `anticipo`, uno del 7 oct, posterior al día de su alta (el 6): cuenta aunque el contrato ya
-    iba."""
-    retenciones = [
-        contratos.RetencionDelAlta(FONDO, D("5"), D("3000")),
-        contratos.RetencionDelAlta(VICIOS, D("2")),
-    ]
-    elegido = contrato(obra, control, retenciones=retenciones)
-    con_alcance(elegido, muros["Muro PB"], D(precio), *edificios)
-    if anticipo:
-        contratos.editar(elegido, contratos.Anticipo(D(anticipo), datetime.date(2026, 10, 7)))
-    return autorizado(elegido, control, direccion)
-
-
 @pytest.fixture
 def con_fondo(obra, control, direccion, muros, capturar, time_machine):
     """El subcontrato de los datos comunes, autorizado el 6 oct, con «Muro PB» del Edificio 1 a
     $12,345.67 capturado a 100 % (el importe del periodo), un anticipo de $1,234.57 (su
     amortización) y la deducción de $150.00. Fondo tiene $3,000.00 por devolver: lo de la fecha de
     alta."""
-    _hoy(time_machine, 6)
-    elegido = _subcontrato(obra, control, direccion, muros, "12345.67", 1, anticipo="1234.57")
+    a_mediodia(time_machine, 6)
+    # El anticipo, del 7 oct: posterior al día de su alta, cuenta aunque el contrato ya iba.
+    elegido = de_la_spec_3(obra, control, direccion, muros, FONDO_DE_ANTES_Y_VICIOS, anticipo_del=7)
     capturar(1, 100)
     estimaciones.agregar_deduccion(elegido, texto="Material surtido", monto=D("150"))
     return elegido
@@ -121,11 +106,11 @@ def con_una_autorizada(obra, control, direccion, muros, capturar, time_machine):
     la fecha de alta. Su Estimación 1, del Edificio 1 a 100 %, autorizada, retiene $617.28 de Fondo
     y $246.91 de Vicios; el borrador de la 2, con el Edificio 2 a 100 % el 8 oct, vuelve a
     retenerlos. Fondo tiene $3,617.28 por devolver y Vicios $246.91."""
-    _hoy(time_machine, 6)
-    elegido = _subcontrato(obra, control, direccion, muros, "12345.67", 1, 2)
+    a_mediodia(time_machine, 6)
+    elegido = de_la_spec_3(obra, control, direccion, muros, FONDO_DE_ANTES_Y_VICIOS, 1, 2)
     capturar(1, 100)
     estimaciones.autorizar(direccion, estimaciones.enviar(control, elegido))
-    _hoy(time_machine, 8)
+    a_mediodia(time_machine, 8)
     capturar(2, 100)
     return elegido
 
@@ -212,7 +197,7 @@ def test_lo_devuelto_en_las_autorizadas_ya_no_esta_por_devolver(
     fondo = _retencion(con_una_autorizada, FONDO)
     estimaciones.agregar_devolucion(con_una_autorizada, fondo, monto=D("1000"))
     estimaciones.autorizar(direccion, estimaciones.enviar(control, con_una_autorizada))
-    _hoy(time_machine, 10)
+    a_mediodia(time_machine, 10)
 
     # 3,000.00 + 617.28 + 617.28 retenidos, menos los 1,000.00 devueltos en la 2.
     assert _por_devolver(estimaciones.borrador(con_una_autorizada)) == {
@@ -249,8 +234,8 @@ def sin_avance(obra, control, direccion, muros, time_machine):
     """Un subcontrato de «Muro PB» a $1,000.00 en el Edificio 1, sin anticipo y con $3,000.00 de
     Fondo a la fecha de alta, autorizado el 6 oct, sin avance capturado: su borrador lleva importe
     $0.00."""
-    _hoy(time_machine, 6)
-    return _subcontrato(obra, control, direccion, muros, "1000", 1)
+    a_mediodia(time_machine, 6)
+    return de_la_spec_3(obra, control, direccion, muros, FONDO_DE_ANTES_Y_VICIOS, precio="1000")
 
 
 def test_la_estimacion_que_solo_devuelve_se_envia_sin_avance(sin_avance, control):
@@ -278,7 +263,7 @@ def test_con_importe_negativo_no_se_envia_aunque_devuelva(
 ):
     capturar(1, 100)
     estimaciones.autorizar(direccion, estimaciones.enviar(control, sin_avance))
-    _hoy(time_machine, 8)
+    a_mediodia(time_machine, 8)
     capturar(1, 50, motivo="Se demolió")
     estimaciones.agregar_devolucion(sin_avance, _retencion(sin_avance, FONDO), monto=D("1000"))
 

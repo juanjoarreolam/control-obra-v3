@@ -10,7 +10,6 @@ ocultos» 2 %; importe del periodo $12,345.67, amortización $1,234.57 (subtotal
 $1,777.78) y una deducción de $150.00. Fondo retiene $617.28, Vicios $246.91 y el líquido es
 $11,874.69."""
 
-import datetime
 import re
 from decimal import Decimal as D
 
@@ -18,25 +17,31 @@ import pytest
 from django.urls import reverse
 
 from avance.tests.utiles import el_maistro
-from subcontratos import contratos, estimaciones
+from subcontratos import estimaciones
 from subcontratos.models import EstadoDeEstimacion
-from subcontratos.tests.utiles import autorizado, con_alcance, con_rol, contrato, en_lotes
+from subcontratos.tests.utiles import (
+    FONDO,
+    FONDO_DE_ANTES_Y_VICIOS,
+    VICIOS,
+    a_mediodia,
+    autorizado,
+    con_alcance,
+    con_rol,
+    contrato,
+    de_la_spec_3,
+    en_lotes,
+)
 from tests.elementos import elemento, elementos, mensajes, texto
 from tests.fotos_de_avance import capturar_con_foto
 
 pytestmark = pytest.mark.django_db
 
-FONDO, VICIOS = "Fondo de garantía", "Vicios ocultos"
 MENOS = "\N{MINUS SIGN}"
 NO_SE_DEVUELVEN = "Las deducciones son descuentos que no se le devuelven al contratista"
 
 
 def _url(nombre, *args):
     return reverse(f"subcontratos:{nombre}", args=args)
-
-
-def _hoy(time_machine, dia: int):
-    time_machine.move_to(datetime.datetime(2026, 10, dia, 18, tzinfo=datetime.UTC), tick=False)
 
 
 @pytest.fixture
@@ -56,27 +61,13 @@ def capturar(obra, residente, muros, archivos_en_memoria):
     return a
 
 
-def _subcontrato(obra, control, direccion, muros, *edificios, anticipo=None):
-    """Un subcontrato con IVA 16 %, «Muro PB» a $12,345.67 en los `edificios`, «Fondo de
-    garantía» 5 % con $3,000.00 retenidos a la fecha de alta y «Vicios ocultos» 2 %, autorizado;
-    con `anticipo`, uno del 7 oct, posterior al día de su alta (el 6)."""
-    retenciones = [
-        contratos.RetencionDelAlta(FONDO, D("5"), D("3000")),
-        contratos.RetencionDelAlta(VICIOS, D("2")),
-    ]
-    elegido = contrato(obra, control, retenciones=retenciones)
-    con_alcance(elegido, muros["Muro PB"], D("12345.67"), *edificios)
-    if anticipo:
-        contratos.editar(elegido, contratos.Anticipo(D(anticipo), datetime.date(2026, 10, 7)))
-    return autorizado(elegido, control, direccion)
-
-
 @pytest.fixture
 def con_fondo(obra, control, direccion, muros, capturar, time_machine):
     """El subcontrato de los datos comunes, autorizado el 6 oct, con el Edificio 1 a 100 % y la
     deducción de $150.00: Fondo tiene $3,000.00 por devolver, lo de la fecha de alta."""
-    _hoy(time_machine, 6)
-    elegido = _subcontrato(obra, control, direccion, muros, 1, anticipo="1234.57")
+    a_mediodia(time_machine, 6)
+    # El anticipo, del 7 oct: posterior al día de su alta, cuenta aunque el contrato ya iba.
+    elegido = de_la_spec_3(obra, control, direccion, muros, FONDO_DE_ANTES_Y_VICIOS, anticipo_del=7)
     capturar(1, 100)
     estimaciones.agregar_deduccion(elegido, texto="Material surtido", monto=D("150"))
     return elegido
@@ -87,11 +78,11 @@ def con_una_autorizada(obra, control, direccion, muros, capturar, time_machine):
     """Con los Edificios 1 y 2: la Estimación 1, autorizada, retiene del 1 $617.28 de Fondo y
     $246.91 de Vicios; el borrador de la 2 vuelve a retenerlos del 2. Fondo tiene $3,617.28 por
     devolver y Vicios $246.91."""
-    _hoy(time_machine, 6)
-    elegido = _subcontrato(obra, control, direccion, muros, 1, 2)
+    a_mediodia(time_machine, 6)
+    elegido = de_la_spec_3(obra, control, direccion, muros, FONDO_DE_ANTES_Y_VICIOS, 1, 2)
     capturar(1, 100)
     estimaciones.autorizar(direccion, estimaciones.enviar(control, elegido))
-    _hoy(time_machine, 8)
+    a_mediodia(time_machine, 8)
     capturar(2, 100)
     return elegido
 
@@ -224,7 +215,7 @@ def test_direccion_ve_la_devolucion_al_autorizar_y_la_caratula_da_lo_devuelto_y_
 def con_retencion(obra, control, direccion, muros, capturar, time_machine):
     """Un subcontrato de «Muro PB» a $12,345.67 en el Edificio 1 con su «Retención» de 5 % (la
     que el borrador sobrescribe), autorizado y con el edificio a 100 %."""
-    _hoy(time_machine, 6)
+    a_mediodia(time_machine, 6)
     elegido = autorizado(
         con_alcance(contrato(obra, control), muros["Muro PB"], D("12345.67"), 1),
         control,

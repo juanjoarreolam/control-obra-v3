@@ -1,11 +1,17 @@
-"""Contratos con contratistas inventados para las pruebas (nunca datos reales), y el caso base de la
-spec #824 (`muro_n1_y_escaleras`)."""
+"""Contratos con contratistas inventados para las pruebas (nunca datos reales), el caso base de la
+spec #824 (`muro_n1_y_escaleras`) y el subcontrato de los datos comunes de la spec #3
+(`de_la_spec_3`), con lo que piden las pruebas de sus migraciones (`como_antes`,
+`autorizada_a_mano`)."""
 
+import contextlib
 import datetime
 from decimal import Decimal
 
 import pytest
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
 from django.urls import reverse
+from django.utils import timezone
 
 from cuentas.models import Contratista, Rol
 from obras.asignaciones import asignar_rol
@@ -22,7 +28,7 @@ from presupuesto.tests.utiles import (
     renglon_de_opus,
 )
 from subcontratos import contratos, estimaciones, pagos
-from subcontratos.models import PagoDelContrato
+from subcontratos.models import EstadoDeEstimacion, EstimacionDeSubcontrato, PagoDelContrato
 
 BLOCK = "Block y Acabados del Norte"
 HERRERIA = "Herrería Hermanos Soto"
@@ -61,6 +67,91 @@ def solo_la_retencion(porcentaje, retenido=0) -> list[contratos.RetencionDelAlta
     if not (porcentaje or retenido):
         return []
     return [contratos.RetencionDelAlta(contratos.RETENCION, Decimal(porcentaje), Decimal(retenido))]
+
+
+# Los datos comunes de la spec #3 (retenciones al contratista): un subcontrato con IVA de 16 % y
+# «Fondo de garantía» de 5 % y «Vicios ocultos» de 2 %; su periodo, «Muro PB» del Edificio 1 a
+# $12,345.67 a 100 %, con una amortización de $1,234.57 (subtotal $11,111.10, IVA $1,777.78) y una
+# deducción de $150.00. Fondo retiene $617.28, Vicios $246.91 y el líquido es $11,874.69.
+FONDO, VICIOS = "Fondo de garantía", "Vicios ocultos"
+FONDO_Y_VICIOS = (
+    contratos.RetencionDelAlta(FONDO, Decimal("5")),
+    contratos.RetencionDelAlta(VICIOS, Decimal("2")),
+)
+# Las mismas, en un contrato que ya iba: con $3,000.00 de Fondo retenidos a la fecha de alta.
+FONDO_DE_ANTES_Y_VICIOS = (
+    contratos.RetencionDelAlta(FONDO, Decimal("5"), Decimal("3000")),
+    contratos.RetencionDelAlta(VICIOS, Decimal("2")),
+)
+
+
+def a_mediodia(time_machine, dia: int) -> None:
+    """El reloj, quieto, en el `dia` de octubre de 2026 a mediodía (las 18:00 en UTC)."""
+    time_machine.move_to(datetime.datetime(2026, 10, dia, 18, tzinfo=datetime.UTC), tick=False)
+
+
+def de_la_spec_3(
+    obra,
+    control,
+    direccion,
+    muros,
+    retenciones=FONDO_Y_VICIOS,
+    *edificios: int,
+    precio: str = "12345.67",
+    anticipo_del: int | None = None,
+):
+    """El subcontrato de los datos comunes de la spec #3, autorizado: IVA de 16 %, sus
+    `retenciones`, «Muro PB» a `precio` en los `edificios` (el 1, si no se dicen) y, con
+    `anticipo_del` (un día de octubre de 2026), el anticipo de $1,234.57 de ese día que da su
+    amortización. De un contrato que ya iba solo cuenta el anticipo posterior al día de su alta."""
+    elegido = contrato(obra, control, retenciones=list(retenciones))
+    con_alcance(elegido, muros["Muro PB"], Decimal(precio), *(edificios or (1,)))
+    if anticipo_del is not None:
+        fecha = datetime.date(2026, 10, anticipo_del)
+        contratos.editar(elegido, contratos.Anticipo(Decimal("1234.57"), fecha))
+    return autorizado(elegido, control, direccion)
+
+
+@contextlib.contextmanager
+def como_antes(antes: tuple[str, str]):
+    """La base en la migración `antes` de `subcontratos`, y sus modelos de entonces para ponerle
+    lo que había; al salir, migrada otra vez hasta la última de `subcontratos`, aunque la prueba
+    falle. Para las pruebas de las migraciones, que son transaccionales."""
+    ejecutor = MigrationExecutor(connection)
+    (ultima,) = [nodo for nodo in ejecutor.loader.graph.leaf_nodes() if nodo[0] == antes[0]]
+    ejecutor.migrate([antes])
+    try:
+        yield MigrationExecutor(connection).loader.project_state([antes]).apps
+    finally:
+        MigrationExecutor(connection).migrate([ultima])
+
+
+def autorizada_a_mano(
+    elegido, quien, numero: int, liquido: str, *, por_amortizar_inicial: str = "0"
+) -> EstimacionDeSubcontrato:
+    """La estimación `numero` del contrato, autorizada, hecha directo en la base con los montos
+    de los datos comunes de la spec #3 congelados (importe $12,345.67, amortización $1,234.57, IVA
+    $1,777.78), su `liquido` y sin retenciones: las pruebas de las migraciones le ponen las suyas
+    como las había."""
+    return EstimacionDeSubcontrato.objects.create(
+        contrato=elegido,
+        numero=numero,
+        estado=EstadoDeEstimacion.AUTORIZADA,
+        inicio=datetime.date(2026, 10, numero),
+        fin=datetime.date(2026, 10, numero),
+        importe=Decimal("12345.67"),
+        por_descontar=Decimal("0"),
+        amortizacion_calculada=Decimal("1234.57"),
+        tasa_de_iva=Decimal("16"),
+        iva=Decimal("1777.78"),
+        liquido=Decimal(liquido),
+        monto_del_contrato=Decimal("100000"),
+        por_amortizar_inicial=Decimal(por_amortizar_inicial),
+        enviada_por=quien,
+        enviada_en=timezone.now(),
+        autorizada_por=quien,
+        autorizada_en=timezone.now(),
+    )
 
 
 def en_lotes(posicion, *numeros: int) -> list:

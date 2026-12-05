@@ -24,7 +24,10 @@ from subcontratos.contratos import RetencionDelAlta
 from subcontratos.models import DevolucionDeRetencion, EstadoDeEstimacion
 from subcontratos.tests.utiles import (
     BLOCK,
+    FONDO,
     HERRERIA,
+    VICIOS,
+    a_mediodia,
     autorizado,
     con_alcance,
     con_rol,
@@ -37,12 +40,6 @@ from tests.elementos import elemento, elementos, texto
 from tests.fotos_de_avance import capturar_con_foto
 
 pytestmark = pytest.mark.django_db
-
-FONDO, VICIOS = "Fondo de garantía", "Vicios ocultos"
-
-
-def _hoy(time_machine, dia: int):
-    time_machine.move_to(datetime.datetime(2026, 10, dia, 18, tzinfo=datetime.UTC), tick=False)
 
 
 def _dia(dia: int) -> datetime.date:
@@ -71,7 +68,7 @@ def con_autorizadas(obra, control, direccion, muros, capturar, time_machine):
     """El C-1 y el C-2 de los datos, con sus estimaciones autorizadas: el C-1 con las dos y el C-2
     con la 1. El C-2 trae «Muro PB» a $8,000.00, «Muro N1» a $6,000.00 y «Muro N2» a $10,000.00
     en el Edificio 2; su Estimación 1 es la de «Muro PB»."""
-    _hoy(time_machine, 6)
+    a_mediodia(time_machine, 6)
     retenciones = [RetencionDelAlta(FONDO, D("5"), D("3000")), RetencionDelAlta(VICIOS, D("2"))]
     c1 = contrato(obra, control, BLOCK, retenciones=retenciones)
     autorizado(con_alcance(c1, muros["Muro PB"], D("12345.67"), 1), control, direccion)
@@ -92,7 +89,7 @@ def con_autorizadas(obra, control, direccion, muros, capturar, time_machine):
     estimaciones.cambiar_periodo(c2, inicio=_dia(6), fin=_dia(6))
     estimacion_autorizada(c2, control, direccion)
 
-    _hoy(time_machine, 8)
+    a_mediodia(time_machine, 8)
     estimaciones.agregar_devolucion(c1, c1.retenciones.get(nombre=FONDO), monto=D("1000"))
     estimacion_autorizada(c1, control, direccion)
     return c1, c2

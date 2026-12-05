@@ -8,27 +8,26 @@ ocultos» 2 %; importe del periodo $12,345.67, amortización $1,234.57 (subtotal
 $1,777.78) y una deducción de $150.00. Fondo retiene $617.28, Vicios $246.91 y el líquido es
 $11,874.69."""
 
-import datetime
 from decimal import Decimal as D
 
 import pytest
 
 from avance.tests.utiles import el_maistro
 from subcontratos import contratos, estimaciones, pagos
-from subcontratos.models import RetencionDelContrato
 from subcontratos.tests.utiles import (
+    FONDO,
+    FONDO_Y_VICIOS,
     HERRERIA,
-    autorizado,
-    con_alcance,
+    VICIOS,
+    a_mediodia,
     contrato,
+    de_la_spec_3,
     del_caso_base,
     en_lotes,
 )
 from tests.fotos_de_avance import capturar_con_foto
 
 pytestmark = pytest.mark.django_db
-
-FONDO, VICIOS = "Fondo de garantía", "Vicios ocultos"
 
 
 def _retenciones(elegido) -> list[tuple[str, D, D]]:
@@ -37,17 +36,11 @@ def _retenciones(elegido) -> list[tuple[str, D, D]]:
 
 @pytest.fixture
 def con_dos(obra, control, residente, direccion, muros, time_machine, archivos_en_memoria):
-    """El subcontrato de los datos comunes, autorizado el 6 oct, con «Muro PB» del Edificio 1 a
-    $12,345.67 capturado a 100 % (el importe del periodo) y un anticipo de $1,234.57 (su
-    amortización). Las dos retenciones se le ponen directo en la lista: el alta con varias es de
-    otro ticket."""
-    time_machine.move_to(datetime.datetime(2026, 10, 6, 18, tzinfo=datetime.UTC), tick=False)
-    elegido = contrato(obra, control, retencion=D("0"))
-    for nombre, porcentaje in ((FONDO, "5"), (VICIOS, "2")):
-        RetencionDelContrato.objects.create(contrato=elegido, nombre=nombre, porcentaje=porcentaje)
-    con_alcance(elegido, muros["Muro PB"], D("12345.67"), 1)
-    contratos.editar(elegido, contratos.Anticipo(D("1234.57"), datetime.date(2026, 10, 5)))
-    autorizado(elegido, control, direccion)
+    """El subcontrato de los datos comunes (`de_la_spec_3`), con Fondo y Vicios, autorizado el 6
+    oct con el anticipo del 5, con «Muro PB» del Edificio 1 capturado a 100 % (el importe del
+    periodo) y la deducción de $150.00."""
+    a_mediodia(time_machine, 6)
+    elegido = de_la_spec_3(obra, control, direccion, muros, FONDO_Y_VICIOS, anticipo_del=5)
     capturar_con_foto(
         archivos_en_memoria,
         residente,
@@ -144,7 +137,7 @@ def test_no_se_sobrescribe_la_retencion_de_otro_contrato(obra, control, con_dos)
 def test_con_solo_lo_retenido_a_la_fecha_de_alta_ya_iba_y_su_anticipo_del_alta_esta_pagado(
     obra, control, direccion, muros, time_machine
 ):
-    time_machine.move_to(datetime.datetime(2026, 10, 6, 18, tzinfo=datetime.UTC), tick=False)
+    a_mediodia(time_machine, 6)
     # Los dos con un anticipo de 30 000 del día de su alta, el 6 oct.
     del_alta = {"anticipos": ((30000, 6),), "retencion": D("0")}
     ya_iba = del_caso_base(

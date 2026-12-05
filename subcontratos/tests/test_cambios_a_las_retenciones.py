@@ -10,7 +10,6 @@ ocultos» 2 %; importe del periodo $12,345.67, amortización $1,234.57 (subtotal
 $1,777.78) y una deducción de $150.00. Fondo retiene $617.28, Vicios $246.91 y el líquido es
 $11,874.69."""
 
-import datetime
 from decimal import Decimal as D
 
 import pytest
@@ -25,34 +24,25 @@ from subcontratos.models import (
     QueCambia,
     RetencionDelContrato,
 )
-from subcontratos.tests.utiles import autorizado, con_alcance, contrato, en_lotes
+from subcontratos.tests.utiles import FONDO, VICIOS, a_mediodia, contrato, de_la_spec_3, en_lotes
 from tests.elementos import elemento, elementos, texto
 from tests.envio import como_datos, lo_que_manda
 from tests.fotos_de_avance import capturar_con_foto
 
 pytestmark = pytest.mark.django_db
 
-FONDO, VICIOS = "Fondo de garantía", "Vicios ocultos"
-
 
 @pytest.fixture
 def subcontrato(obra, control, residente, direccion, muros, time_machine, archivos_en_memoria):
-    """El subcontrato de los datos comunes, autorizado el 6 oct, con las `retenciones` que se le
-    pidan ((nombre, %, retenido a la fecha de alta)), «Muro PB» del Edificio 1 a $12,345.67
-    capturado a 100 % (el importe del periodo), un anticipo de $1,234.57 (su amortización) y la
-    deducción de $150.00. Las retenciones se le ponen directo en la lista: el alta con varias es de
-    otro ticket."""
+    """El subcontrato de los datos comunes (`de_la_spec_3`), dado de alta con las `retenciones`
+    que se le pidan ((nombre, %, retenido a la fecha de alta)) y autorizado el 6 oct con el
+    anticipo del 5, con «Muro PB» del Edificio 1 capturado a 100 % (el importe del periodo) y la
+    deducción de $150.00."""
 
     def hacer(*retenciones):
-        time_machine.move_to(datetime.datetime(2026, 10, 6, 18, tzinfo=datetime.UTC), tick=False)
-        elegido = contrato(obra, control, retencion=D("0"))
-        for nombre, porcentaje, al_alta in retenciones:
-            RetencionDelContrato.objects.create(
-                contrato=elegido, nombre=nombre, porcentaje=porcentaje, retenido_al_alta=al_alta
-            )
-        con_alcance(elegido, muros["Muro PB"], D("12345.67"), 1)
-        contratos.editar(elegido, contratos.Anticipo(D("1234.57"), datetime.date(2026, 10, 5)))
-        autorizado(elegido, control, direccion)
+        a_mediodia(time_machine, 6)
+        del_alta = [contratos.RetencionDelAlta(n, D(p), D(a)) for n, p, a in retenciones]
+        elegido = de_la_spec_3(obra, control, direccion, muros, del_alta, anticipo_del=5)
         capturar_con_foto(
             archivos_en_memoria,
             residente,
