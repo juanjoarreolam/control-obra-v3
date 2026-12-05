@@ -10,8 +10,8 @@ salvo la que envió (dirección sí) (ADR 0002 y 0004).
                      periodo, deducciones y sobrescrituras; enviar
     estimacion    -> una enviada como pantalla imprimible (carátula y renglones), con autorizar
                      y rechazar para quien le toca y, autorizada, sus pagos
-    periodo, amortizacion, retencion, deducciones, quitar_deduccion, enviar, autorizar,
-    rechazar      -> solo POST
+    periodo, amortizacion, retencion, deducciones, quitar_deduccion, devoluciones,
+    quitar_devolucion, enviar, autorizar, rechazar      -> solo POST
 """
 
 from django.contrib import messages
@@ -22,11 +22,18 @@ from cuentas.acciones import Accion
 from cuentas.permisos import exigir
 from subcontratos import estimaciones, pagos, pantallas, vista_de_la_estimacion
 from subcontratos.forms import (
+    NEGATIVO,
     FormularioDeDeduccion,
+    FormularioDeDevolucion,
     FormularioDePeriodo,
     FormularioDeSobrescritura,
 )
-from subcontratos.models import DeduccionDeLaEstimacion, EstadoDeContrato, EstadoDeEstimacion
+from subcontratos.models import (
+    DeduccionDeLaEstimacion,
+    DevolucionDeRetencion,
+    EstadoDeContrato,
+    EstadoDeEstimacion,
+)
 
 
 def lista(request, pk):
@@ -70,11 +77,8 @@ def borrador(request, pk):
             },
             auto_id="amortizacion_%s",
         ),
-        "form_de_retencion": FormularioDeSobrescritura(
-            initial={"monto": fila.retencion.sobrescrita, "motivo": fila.retencion.motivo},
-            negativo=True,
-            auto_id="retencion_%s",
-        ),
+        "formularios_de_retencion": _formularios_de_retencion(fila),
+        "form_de_devolucion": _form_de_devolucion(elegido, contenido.caratula),
     }
     return render(request, "subcontratos/borrador.html", contexto)
 
@@ -99,7 +103,7 @@ def amortizacion(request, pk):
     elegido = _del_borrador(request, pk)
     form = FormularioDeSobrescritura(request.POST)
     if not form.is_valid():
-        messages.error(request, "La amortización es un monto de cero o más.")
+        messages.error(request, _por_que_no(form, "La amortización es un monto de cero o más."))
     else:
         _capturar(
             request,
@@ -109,19 +113,52 @@ def amortizacion(request, pk):
     return redirect("subcontratos:borrador", elegido.pk)
 
 
+def _formularios_de_retencion(fila) -> list[tuple]:
+    """La sobrescritura de cada retención del contrato, con lo que ya lleva el borrador: pares
+    (`caratula.RetencionDeLaFila`, formulario), en el orden de las del contrato."""
+    return [
+        (
+            retenida,
+            FormularioDeSobrescritura(
+                initial={"monto": retenida.sobrescrita, "motivo": retenida.motivo},
+                auto_id=f"retencion_{retenida.retencion.pk}_%s",
+            ),
+        )
+        for retenida in fila.retenciones
+    ]
+
+
 @require_POST
 def retencion(request, pk):
+    """La sobrescritura de la retención del contrato que dice `retencion` (su pk); la de otro
+    contrato la rechaza el dominio."""
     elegido = _del_borrador(request, pk)
-    form = FormularioDeSobrescritura(request.POST, negativo=True)
+    form = FormularioDeSobrescritura(request.POST)
     if not form.is_valid():
-        messages.error(request, "Escribe la retención como un monto.")
-    else:
-        _capturar(
-            request,
-            lambda: estimaciones.sobrescribir_retencion(elegido, **form.cleaned_data),
-            "Retención guardada.",
+        messages.error(request, _por_que_no(form, estimaciones.RETENCION_DE_CERO_O_MAS))
+        return redirect("subcontratos:borrador", elegido.pk)
+    elegida = request.POST.get("retencion", "")
+    try:
+        suya = estimaciones.sobrescribir_retencion(
+            elegido, int(elegida) if elegida.isdigit() else None, **form.cleaned_data
         )
+    except estimaciones.EstimacionRechazada as rechazo:
+        messages.error(request, str(rechazo))
+    else:
+        messages.success(request, f"Se guardó «{suya.nombre}».")
     return redirect("subcontratos:borrador", elegido.pk)
+
+
+def _por_que_no(form: FormularioDeSobrescritura, negativo: str) -> str:
+    """Por qué no se guarda la sobrescritura: `negativo` si el monto es menor que cero; si no,
+    cada error con el nombre de su campo («Monto: Introduzca un número.»)."""
+    if form.has_error("monto", NEGATIVO):
+        return negativo
+    return " ".join(
+        f"{form[campo].label}: {error}"
+        for campo, errores in form.errors.items()
+        for error in errores
+    )
 
 
 @require_POST
@@ -147,6 +184,47 @@ def quitar_deduccion(request, pk):
     elegido = deduccion.estimacion.contrato
     pantallas.exigir_que_lo_edite(request.user, elegido.obra)
     _capturar(request, lambda: estimaciones.quitar_deduccion(deduccion), "Deducción quitada.")
+    return redirect("subcontratos:borrador", elegido.pk)
+
+
+def _form_de_devolucion(contrato, hoja) -> FormularioDeDevolucion | None:
+    """La devolución de una de sus retenciones, cada una con lo que tiene por devolver
+    (`caratula.Caratula.para_devolver`); None si el contrato no lleva retenciones."""
+    if not hoja.retenciones:
+        return None
+    return FormularioDeDevolucion(
+        contrato=contrato,
+        por_devolver={s.retencion.pk: s.por_devolver for s in hoja.para_devolver},
+        auto_id="devolucion_%s",
+    )
+
+
+@require_POST
+def devoluciones(request, pk):
+    elegido = _del_borrador(request, pk)
+    form = FormularioDeDevolucion(request.POST, contrato=elegido)
+    if not form.is_valid():
+        messages.error(request, "Elige la retención y escribe un monto mayor que cero.")
+    else:
+        datos = form.cleaned_data
+        _capturar(
+            request,
+            lambda: estimaciones.agregar_devolucion(
+                elegido, datos["retencion"], monto=datos["monto"]
+            ),
+            "Devolución agregada.",
+        )
+    return redirect("subcontratos:borrador", elegido.pk)
+
+
+@require_POST
+def quitar_devolucion(request, pk):
+    devolucion = get_object_or_404(
+        DevolucionDeRetencion.objects.select_related("estimacion__contrato__obra"), pk=pk
+    )
+    elegido = devolucion.estimacion.contrato
+    pantallas.exigir_que_lo_edite(request.user, elegido.obra)
+    _capturar(request, lambda: estimaciones.quitar_devolucion(devolucion), "Devolución quitada.")
     return redirect("subcontratos:borrador", elegido.pk)
 
 

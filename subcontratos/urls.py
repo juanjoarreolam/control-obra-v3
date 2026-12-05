@@ -6,6 +6,7 @@ app_name = "subcontratos"
 
 urlpatterns = [
     path("obra/<int:obra_pk>/", views.contratos_de_la_obra, name="contratos"),
+    path("obra/<int:obra_pk>/retenido/", views.lo_retenido, name="retenido"),
     path("<int:pk>/", views.contrato, name="contrato"),
     path("<int:pk>/datos/", views.datos, name="datos"),
     path("<int:pk>/alcance/", views.alcance, name="alcance"),
@@ -45,12 +46,22 @@ urlpatterns = [
         name="deducciones_del_borrador",
     ),
     path(
+        "<int:pk>/estimaciones/borrador/devoluciones/",
+        views_estimaciones.devoluciones,
+        name="devoluciones_del_borrador",
+    ),
+    path(
         "<int:pk>/estimaciones/borrador/enviar/",
         views_estimaciones.enviar,
         name="enviar_estimacion",
     ),
     path(
         "deduccion/<int:pk>/quitar/", views_estimaciones.quitar_deduccion, name="quitar_deduccion"
+    ),
+    path(
+        "devolucion/<int:pk>/quitar/",
+        views_estimaciones.quitar_devolucion,
+        name="quitar_devolucion",
     ),
     path("estimacion/<int:pk>/", views_estimaciones.estimacion, name="estimacion"),
     path(

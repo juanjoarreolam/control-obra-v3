@@ -805,11 +805,13 @@ capturar cada insumo queda como un ajuste «aplicado sin autorización».
 
 En **Contratistas → Subcontratos y destajos** de la obra (`subcontratos:contratos`), control de
 obra o el residente (`subcontratos.editar`, viendo costos) dan de alta el **contrato con
-contratista**: subcontrato o destajo, contratista, % de IVA, % de retención, anticipos (monto sin
-IVA y fecha) y, si ya iba antes de la app, tres saldos a la fecha de alta (importe ya estimado,
-saldo del anticipo por amortizar y retención acumulada); con ellos, los anticipos con fecha hasta
-el alta se dan por pagados y Pagos no los cobra, como dice la ayuda del alta. Folio `C-n` por obra. Dominio en
-`subcontratos.contratos`.
+contratista**: subcontrato o destajo, contratista, % de IVA, sus **retenciones al contratista**
+(ninguna o varias, cada una con nombre, que no se repite en el contrato sin distinguir
+mayúsculas, y su % sobre el importe sin IVA; «Otra retención» agrega una fila más, sin tope),
+anticipos (monto sin IVA y fecha) y, si ya iba antes de la app, sus saldos a la fecha de alta
+(importe ya estimado, saldo del anticipo por amortizar y lo retenido de cada retención); con
+ellos, los anticipos con fecha hasta el alta se dan por pagados y Pagos no los cobra, como dice la
+ayuda del alta. Folio `C-n` por obra. Dominio en `subcontratos.contratos`.
 
 - **Alcance por posición**: cada renglón es una posición de cualquier presupuesto de la obra
   (`vigente.Posicion`: la partida de la rama modelo con sus réplicas; en urbanización, la
@@ -823,14 +825,20 @@ el alta se dan por pagados y Pagos no los cobra, como dice la ayuda del alta. Fo
   borrador y les llega un aviso con el motivo a quien lo capturó y a quien lo envió esa vez.
   Al autorizarse, cada partida × lote guarda su **paso base** (el validado ese día) y su fecha.
 - Autorizado ya no se edita: las modificaciones (lotes o posiciones que entran o salen, precio,
-  IVA, retención, anticipos) son **cambios al contrato** con descripción, que dirección autoriza
+  IVA, retenciones, anticipos) son **cambios al contrato** con descripción, que dirección autoriza
   o rechaza (nadie autoriza el que propuso, salvo dirección; el rechazo le avisa, con su motivo,
   a quien lo propuso). Autorizar no avisa. Lo que sale queda quitado con fecha y el paso validado ese día (lo que se le sigue
   estimando a ese contrato) y queda libre para otro desde ese mismo día.
-- Las modificaciones son valores (`Entra`, `Sale`, `Precio`, `Iva`, `Retencion`, `Anticipo`,
-  `SinAnticipo`): `contratos.editar` las aplica a un borrador y `contratos.proponer_cambio` las
-  guarda en un cambio que se revisa otra vez al autorizarlo. El candado es el contrato
-  (`contratos.bloquear`), primero y único (ADR 0010).
+- **Cambiar IVA o retenciones** (`subcontratos:datos` de un contrato autorizado) nombra cada
+  retención del contrato con su % de hoy: el cambio le propone otro % (también cero), la quita o
+  agrega una nueva con nombre y %, y de cada una dice una sola cosa. Solo se quita la que no tiene
+  nada retenido a la fecha de alta, no salió en ninguna estimación enviada (aunque ahí retuviera
+  cero: lo emitido no se reescribe) ni tiene devoluciones; a las demás se les baja el % a cero.
+  El cambio dice, por su nombre, de qué % a qué % pasa cada una, que se agrega o que se quita.
+- Las modificaciones son valores (`Entra`, `Sale`, `Precio`, `Iva`, `Retencion`,
+  `RetencionNueva`, `SinRetencion`, `Anticipo`, `SinAnticipo`): `contratos.editar` las aplica
+  a un borrador y `contratos.proponer_cambio` las guarda en un cambio que se revisa otra vez al
+  autorizarlo. El candado es el contrato (`contratos.bloquear`), primero y único (ADR 0010).
 - **Fuente de alcance**: `avance` no conoce los contratos; `subcontratos` registra al arrancar
   la fuente de `avance.alcance` (`registrar_fuente_de_alcance`), que responde de qué contratista
   es cada partida × lote (`contratistas`): con ella la captura sabe qué pide maistro mayor y el
@@ -870,17 +878,35 @@ un destajo. Dominio en `subcontratos.estimaciones` y `subcontratos.caratula`.
   termine hoy o antes y empiece después del fin de la anterior autorizada. Si hoy no cabe ninguno
   (la anterior llega a hoy o, en un destajo, después de la última semana terminada), el borrador
   queda sin periodo ni renglones, dice desde cuándo se estima la siguiente y no se envía.
-- **Carátula** (ADR 0012): importe; amortización = anticipos / monto del contrato × importe hasta
-  agotar el saldo por amortizar; subtotal; IVA = % del contrato × subtotal; retención = % del
-  contrato × importe sin IVA; deducciones (texto y monto); líquido = subtotal + IVA − retención −
-  deducciones. Amortización y retención se sobrescriben con motivo; una retención negativa es una
-  liberación. Los saldos arrancan en los tres saldos a la fecha de alta. Con todo en cero (un
-  destajo) el líquido es el importe.
+- **Carátula** (ADR 0012 y su enmienda de la spec #3): importe; amortización = anticipos / monto
+  del contrato × importe hasta agotar el saldo por amortizar; subtotal; IVA = % del contrato ×
+  subtotal; una fila por retención del contrato = su % × importe sin IVA (solo con importe
+  positivo); una por **devolución de retención** (sin IVA); deducciones (texto y monto); líquido =
+  subtotal + IVA − Σ retenciones + Σ devoluciones − deducciones. Amortización y cada retención se
+  sobrescriben con motivo y un monto de cero o más: lo retenido se le regresa al contratista con
+  una devolución, no con una retención negativa («liberación de retención» es solo la del
+  cliente). Los saldos arrancan en los de la fecha de alta y se leen por retención: retenido,
+  devuelto y por devolver. Con todo en cero (un destajo) el líquido es el importe.
+- **Devoluciones de retención**: en el borrador, de una de las retenciones del contrato y por un
+  monto mayor que cero, sin rebasar lo que tiene por devolver (lo de la fecha de alta, más lo
+  retenido en las autorizadas, menos lo devuelto en ellas y en las demás devoluciones del
+  borrador; lo que retiene el propio borrador no cuenta), que se ve junto a cada retención. Se
+  quita mientras es borrador. Las deducciones son descuentos que no se devuelven, y el borrador y
+  la estimación lo dicen.
 - El borrador **no guarda lo calculado**: se arma al abrirlo. Uno por contrato y ninguno mientras
-  otra está por autorizar. Con importe cero o negativo no se envía: lo que bajó queda **por
-  descontar** y se resta del importe de la siguiente.
-- **Enviar** congela renglones y carátula. Dirección (`subcontratos.autorizar`; nadie autoriza lo
-  que envió, salvo dirección) la **autoriza** o la **rechaza** con motivo desde la pantalla
+  otra está por autorizar. Con importe negativo no se envía, aunque devuelva: lo que bajó queda
+  **por descontar** y se resta del importe de la siguiente. Con importe cero solo se envía si
+  devuelve algo (la que regresa el fondo de garantía al terminar).
+- **Lo retenido** (**Contratistas → Lo retenido**, `subcontratos:retenido`, con «Ver costos»): de
+  los contratos autorizados de la obra, por contrato y por retención, lo retenido (a la fecha de
+  alta y en las estimaciones autorizadas, no en las por autorizar ni en el borrador), lo devuelto
+  y lo por devolver, con el total por contratista y el de la obra (`subcontratos.retenido`, con
+  la aritmética de la carátula). Una retención devuelta de más (una liberación que la migración
+  pasó a devolución, de un contrato sin lo retenido a la fecha de alta) queda en $0.00 por
+  devolver, no resta de los totales y avisa que falta capturar lo retenido a la fecha de alta.
+- **Enviar** congela renglones y carátula, con cada retención y sus devoluciones: un cambio
+  posterior al % de una retención no la toca. Dirección (`subcontratos.autorizar`; nadie
+  autoriza lo que envió, salvo dirección) la **autoriza** o la **rechaza** con motivo desde la pantalla
   imprimible (`subcontratos:estimacion`) o la bandeja de pendientes; rechazada vuelve a borrador,
   se recalcula y quien la envió recibe un aviso con el motivo y la liga al borrador de la
   siguiente (sin liga si ya no ve o no edita los contratos). Autorizada no se edita ni se cancela y va al historial de cambios. Quién ve una
@@ -919,8 +945,9 @@ el del contrato.
 - **Por pagar a contratistas** (**General → Por pagar a contratistas**) es el PDF de una semana de
   lunes a domingo, la misma para todas las obras, que se le manda a recursos humanos: por obra, las
   estimaciones autorizadas en la semana (hora de Ciudad de México) que siguen con saldo y, aparte,
-  «Pendiente de semanas anteriores», con el subtotal de cada obra y el total. El saldo es el de
-  aquí, a hoy, aunque la semana sea pasada (`pagos.estimaciones_por_pagar`, la misma consulta de
+  «Pendiente de semanas anteriores», con el subtotal de cada obra y el total. Cada renglón lleva
+  la retención (la suma de las aplicadas) y, aparte, las devoluciones de retención. El saldo es
+  el de aquí, a hoy, aunque la semana sea pasada (`pagos.estimaciones_por_pagar`, la misma consulta de
   «Lo por pagar»). Lo abre quien abre los pagos de un contrato y además ve costos, en alguna obra,
   y lleva solo esas obras (`reportes.acceso.POR_PAGAR_A_CONTRATISTAS`).
 - Un pago no va al historial de cambios: él mismo dice quién lo registró.
@@ -1004,7 +1031,7 @@ avisos.avisar(
 | `almacen/` (cont.) | Las unidades de compra son de la clave, compartidas entre obras (ADR 0019): el catálogo de unidades (`NombreDeUnidad`, su página `almacen:catalogo` en General), la corrección de factor que propone compras y autoriza el administrador, y la unidad por omisión con que arranca cada captura (`UnidadPorOmision`). La ventana «Otra unidad…» es un componente del almacén (`almacen/_selector_de_unidad.html`, `almacen/_ventana_de_unidad.html`, sus rutas JSON en `almacen/views_unidades.py` y el enlace sin JavaScript en `almacen/otra_unidad.py`). |
 | `avance/` | Capturas de avance por partida de control y lote (con el maistro mayor en lo que no es de un contratista), porcentajes y saldo inicial de avance. |
 | `cobro/` | Cobro al cliente: contratos con sus lotes, anticipos, apoyo complementario, convenios modificatorios, firmantes y planos de conjunto; el catálogo del contrato con sus conceptos ligados a posiciones y sus unidades de conteo terminadas; el borrador de estimación al cliente (unidades estimables, conceptos a mano, fotos) y su carátula; emitir (PDF definitivo guardado), cancelar y el historial del contrato. Apagado de momento, con el programa de entregas: lo enciende `COBRO_AL_CLIENTE` (ver «Variables de entorno»). |
-| `subcontratos/` | Contratos con contratistas (subcontratos y destajos): alcance por posición, anticipos, saldos a la fecha de alta, autorización y cambios al contrato (`subcontratos/contratos.py`); qué partida × lote es de qué contratista (`subcontratos/alcance.py`, la fuente de alcance de `avance`); la estimación de subcontrato con su borrador calculado, envío y autorización (`subcontratos/estimaciones.py`) y su carátula con IVA (`subcontratos/caratula.py`). |
+| `subcontratos/` | Contratos con contratistas (subcontratos y destajos): alcance por posición, anticipos, saldos a la fecha de alta, autorización y cambios al contrato (`subcontratos/contratos.py`); qué partida × lote es de qué contratista (`subcontratos/alcance.py`, la fuente de alcance de `avance`); la estimación de subcontrato con su borrador calculado, envío y autorización (`subcontratos/estimaciones.py`) y su carátula con IVA, retenciones al contratista y devoluciones de retención (`subcontratos/caratula.py`); lo retenido a los contratistas de la obra (`subcontratos/retenido.py`). |
 | `programa/` | El programa (corte 5): la aritmética de la semana de la obra (`programa/semanas.py`: la semana de una fecha, las 5 visibles y cuál está congelada); las actividades programadas (`programa/actividades.py`) con sus reglas en un solo lugar (`programa/reglas.py`), la hoja por lote y «Programar en varios lotes» (`programa/varios_lotes.py`: varias partidas, cada una a su paso, en la misma semana y en los lotes marcados, con un solo guardado); y el aviso diario de obra sin programa (`programa/avisos.py`, comando `avisar_sin_programa`). |
 | `programa/` (cont.) | El cumplimiento semanal, calculado al vuelo desde las capturas de avance (`programa/cumplimiento.py`: cumplidas / programadas por lote, presupuesto y obra en una semana congelada), y la reprogramación sugerida de lo no cumplido en la hoja del lote (`programa/sugerencia.py`), que se acepta de golpe o se descarta. Con el saldo inicial de avance de la obra abierto (`programa/reglas.py`, `avance_conocido`), el programa lee el avance en 0 y lo avisa, la requisición propuesta no se genera y ninguna semana tiene cumplimiento ni sugerencia hasta el cierre. |
 | `programa/` (cont.) | El programa de entregas por contrato (`programa/entregas.py`): la fecha comprometida de cada lote con su historial, la entrega con la fecha del acta, el semáforo y la leyenda de entregas para imprimir. Un lote con fecha o entrega ya no sale del contrato (lo registra `programa` en `cobro/contratos.py`). |

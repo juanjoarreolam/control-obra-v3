@@ -38,7 +38,7 @@ MARGEN = 1.2 * cm
 ANCHO_UTIL = PAGINA[0] - 2 * MARGEN
 
 _NORMAL = ParagraphStyle("normal", fontName="Helvetica", fontSize=9, leading=11)
-_CHICO = ParagraphStyle("chico", parent=_NORMAL, fontSize=7.5, leading=9)
+_CHICO = ParagraphStyle("chico", parent=_NORMAL, fontSize=7, leading=8.5)
 _CHICO_DERECHA = ParagraphStyle("chico_derecha", parent=_CHICO, alignment=TA_RIGHT)
 _NEGRITA = ParagraphStyle("negrita", parent=_CHICO, fontName="Helvetica-Bold")
 _NEGRITA_DERECHA = ParagraphStyle("negrita_derecha", parent=_NEGRITA, alignment=TA_RIGHT)
@@ -68,15 +68,18 @@ def _texto(valor: str) -> str:
     return escape(valor or "")
 
 
-_ANCHO_DEL_MONTO = 54
+# A 7 puntos, para que quepan las doce columnas: un monto de siete cifras, «Devoluciones» y
+# «Amortización» en negritas en una línea; el periodo, «Subcontrato» y el folio, también.
+_ANCHO_DEL_MONTO = 52
 _COLUMNAS = (
     _Columna("Contratista", None, lambda r: _texto(r.contratista)),
-    _Columna("Tipo", 52, lambda r: _texto(r.tipo)),
-    _Columna("Folio", 56, lambda r: _texto(r.folio)),
-    _Columna("Periodo", 92, lambda r: f"{fecha(r.inicio)} al {fecha(r.fin)}"),
+    _Columna("Tipo", 46, lambda r: _texto(r.tipo)),
+    _Columna("Folio", 46, lambda r: _texto(r.folio)),
+    _Columna("Periodo", 88, lambda r: f"{fecha(r.inicio)} al {fecha(r.fin)}"),
     _Columna("Importe", _ANCHO_DEL_MONTO, lambda r: pesos(r.importe), monto=True),
     _Columna("Amortización", _ANCHO_DEL_MONTO, lambda r: pesos(r.amortizacion), monto=True),
     _Columna("Retención", _ANCHO_DEL_MONTO, lambda r: pesos(r.retencion), monto=True),
+    _Columna("Devoluciones", _ANCHO_DEL_MONTO, lambda r: pesos(r.devoluciones), monto=True),
     _Columna("IVA", _ANCHO_DEL_MONTO, lambda r: pesos(r.iva), monto=True),
     _Columna("Deducciones", _ANCHO_DEL_MONTO, lambda r: pesos(r.deducciones), monto=True),
     _Columna("Líquido", _ANCHO_DEL_MONTO, lambda r: pesos(r.liquido), monto=True),

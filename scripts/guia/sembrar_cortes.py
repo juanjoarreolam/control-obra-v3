@@ -293,7 +293,7 @@ def contratos_con_contratistas(d: Demo):
             tipo=TipoDeContrato.DESTAJO,
             contratista=d.reyes,
             iva=D("16"),
-            retencion=D("5"),
+            retenciones=[contratos.RetencionDelAlta(contratos.RETENCION, D("5"))],
         )
         contratos.editar(
             d.destajo,
@@ -380,7 +380,7 @@ def contratos_con_contratistas(d: Demo):
             tipo=TipoDeContrato.SUBCONTRATO,
             contratista=d.rocha,
             iva=D("16"),
-            retencion=D("5"),
+            retenciones=[contratos.RetencionDelAlta(contratos.RETENCION, D("5"))],
         )
         contratos.editar(
             d.subcontrato,

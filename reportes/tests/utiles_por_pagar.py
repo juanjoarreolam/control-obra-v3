@@ -19,6 +19,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from cuentas.models import Contratista
+from subcontratos.contratos import RETENCION
 from subcontratos.models import (
     ContratoConContratista,
     DeduccionDeLaEstimacion,
@@ -26,6 +27,8 @@ from subcontratos.models import (
     EstadoDeEstimacion,
     EstimacionDeSubcontrato,
     PagoDelContrato,
+    RetencionDeLaEstimacion,
+    RetencionDelContrato,
 )
 from tests.elementos import elemento
 
@@ -40,20 +43,21 @@ def momento(dia: int, mes: int, hora: int = 0, minuto: int = 0) -> datetime.date
 
 def contrato(obra, de: str, quien, *, tipo: str = "destajo") -> ContratoConContratista:
     """Un contrato autorizado del contratista `de` (se crea si no existe) en la obra, con el
-    siguiente número de la obra."""
+    siguiente número de la obra y su «Retención» de 5 %."""
     numero = ContratoConContratista.objects.filter(obra=obra).count() + 1
-    return ContratoConContratista.objects.create(
+    elegido = ContratoConContratista.objects.create(
         obra=obra,
         numero=numero,
         tipo=tipo,
         contratista=Contratista.objects.get_or_create(nombre=de)[0],
         estado=EstadoDeContrato.AUTORIZADO,
         iva=D("16"),
-        retencion=D("5"),
         creado_por=quien,
         autorizado_por=quien,
         autorizado_en=momento(1, 11),
     )
+    RetencionDelContrato.objects.create(contrato=elegido, nombre=RETENCION, porcentaje=D("5"))
+    return elegido
 
 
 def autorizada(
@@ -136,7 +140,7 @@ def _enviada(
     liquido, amortizacion, retencion, iva = D(liquido), D(amortizacion), D(retencion), D(iva)
     if importe is None:
         importe = liquido + amortizacion + retencion - iva
-    return EstimacionDeSubcontrato.objects.create(
+    enviada = EstimacionDeSubcontrato.objects.create(
         contrato=elegido,
         numero=numero,
         estado=estado,
@@ -145,7 +149,6 @@ def _enviada(
         importe=D(importe),
         por_descontar=D("0"),
         amortizacion_calculada=amortizacion,
-        retencion_calculada=retencion,
         tasa_de_iva=D("16"),
         iva=iva,
         liquido=liquido,
@@ -155,6 +158,10 @@ def _enviada(
         enviada_en=enviada_en,
         **autorizacion,
     )
+    RetencionDeLaEstimacion.objects.create(
+        estimacion=enviada, retencion=elegido.retenciones.get(nombre=RETENCION), calculada=retencion
+    )
+    return enviada
 
 
 def pagar(elegida: EstimacionDeSubcontrato, quien, *montos: str) -> None:

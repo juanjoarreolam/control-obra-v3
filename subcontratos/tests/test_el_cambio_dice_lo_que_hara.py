@@ -314,6 +314,11 @@ def test_preguntar_el_plan_no_toma_el_candado_del_contrato(direccion, cambio_1, 
     assert any(del_contrato in sql for sql in _candados(al_autorizar))  # control: autorizar sí
 
 
+def _retenciones_del(plan) -> list[tuple[str, D, D]]:
+    """De cada retención que el plan mueve: (nombre, % de hoy, % nuevo)."""
+    return [(r.nombre, r.anterior, r.porcentaje) for r in plan.retenciones]
+
+
 def test_el_plan_dice_los_precios_el_iva_la_retencion_y_los_anticipos_que_cambian(
     control, direccion, c1, muros
 ):
@@ -330,26 +335,29 @@ def test_el_plan_dice_los_precios_el_iva_la_retencion_y_los_anticipos_que_cambia
         "Otras condiciones",
         contratos.Precio(de_muros.clave, D("2500")),
         contratos.Iva(D("8")),
-        contratos.Retencion(D("10")),
+        contratos.Retencion(D("10"), c1.retenciones.get()),
         contratos.Anticipo(D("12000"), del_20),
         contratos.SinAnticipo(del_5),
     )
-    otro = contratos.proponer_cambio(control, c1, "Retiene menos", contratos.Retencion(D("3")))
+    otro = contratos.proponer_cambio(
+        control, c1, "Retiene menos", contratos.Retencion(D("3"), c1.retenciones.get())
+    )
 
     plan = contratos.plan_del_cambio(cambio)
     del_otro = contratos.plan_del_cambio(otro)
 
     assert [(r.posicion_id, precio) for r, precio in plan.precios] == [(de_muros.clave, D("2500"))]
-    assert (plan.iva, plan.retencion) == (D("8"), D("10"))
+    assert (plan.iva, _retenciones_del(plan)) == (D("8"), [("Retención", D("5.00"), D("10.00"))])
     assert (plan.anticipos, plan.sin_anticipos) == ([(D("12000"), del_20)], [del_5])
     assert (plan.entran, plan.salen, plan.rechazo) == ([], [], "")
     # Control: el que solo cambia la retención no dice nada de lo demás.
-    assert (del_otro.precios, del_otro.iva, del_otro.retencion) == ([], None, D("3"))
+    assert (del_otro.precios, del_otro.iva) == ([], None)
+    assert _retenciones_del(del_otro) == [("Retención", D("5.00"), D("3.00"))]
     assert (del_otro.anticipos, del_otro.sin_anticipos) == ([], [])
     # Y lo que el plan dice es lo que queda al autorizarlo.
     contratos.autorizar_cambio(direccion, cambio)
     c1.refresh_from_db()
-    assert (c1.iva, c1.retencion) == (D("8"), D("10"))
+    assert (c1.iva, c1.retenciones.get().porcentaje) == (D("8"), D("10"))
     assert [(a.monto, a.fecha) for a in c1.anticipos.all()] == [(D("12000"), del_20)]
     assert [(r.nombre, r.precio) for r in contratos.alcance(c1)] == [("Muros", D("2500"))]
 

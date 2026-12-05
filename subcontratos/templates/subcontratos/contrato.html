@@ -16,7 +16,7 @@
       <div class="cabecera__acciones">
         {% if ve_estimaciones %}<a class="boton boton--secundario" href="{% url 'subcontratos:estimaciones' contrato.pk %}">Estimaciones del {{ contrato.folio }}</a>{% endif %}
         {% if autorizado %}<a class="boton boton--secundario" href="{% url 'subcontratos:pagos' contrato.pk %}" title="Del anticipo y de las estimaciones autorizadas">Pagos del {{ contrato.folio }}</a>{% endif %}
-        {% if envia or edita %}<a class="boton boton--secundario" href="{% url 'subcontratos:datos' contrato.pk %}">{% if en_borrador %}Editar datos{% else %}Cambiar IVA o retención{% endif %}</a>{% endif %}
+        {% if envia or edita %}<a class="boton boton--secundario" href="{% url 'subcontratos:datos' contrato.pk %}">{% if en_borrador %}Editar datos{% else %}Cambiar IVA o retenciones{% endif %}</a>{% endif %}
         {% if envia %}
           <form method="post" action="{% url 'subcontratos:enviar' contrato.pk %}">
             {% csrf_token %}
@@ -300,11 +300,17 @@
       <dl class="propiedades propiedades--contrato">
         {% if ve_montos %}<dt>Monto sin IVA</dt><dd data-monto-en-el-resumen><strong>{{ monto|pesos }}</strong></dd>{% endif %}
         <dt>IVA</dt><dd>{{ contrato.iva|floatformat:"-2" }} %</dd>
-        <dt>Retención</dt><dd>{{ contrato.retencion|floatformat:"-2" }} % <span class="tenue">sobre el importe sin IVA</span></dd>
+        {% for r in retenciones %}
+          <dt>{{ r.nombre }}</dt><dd data-retencion-del-contrato="{{ r.nombre }}">{{ r.porcentaje|floatformat:"-2" }} % <span class="tenue">sobre el importe sin IVA</span></dd>
+        {% empty %}
+          <dt>Retenciones</dt><dd data-sin-retenciones>Ninguna</dd>
+        {% endfor %}
         {% if ve_montos %}
           <dt>Ya estimado a la fecha de alta</dt><dd data-saldo-ya-estimado>${{ contrato.ya_estimado|floatformat:"2g" }}</dd>
           <dt>Anticipo por amortizar a la fecha de alta</dt><dd data-saldo-anticipo-por-amortizar>${{ contrato.anticipo_por_amortizar|floatformat:"2g" }}</dd>
-          <dt>Retención acumulada a la fecha de alta</dt><dd data-saldo-retencion-acumulada>${{ contrato.retencion_acumulada|floatformat:"2g" }}</dd>
+          {% for r in retenciones %}
+            <dt>{{ r.nombre }} retenido a la fecha de alta</dt><dd data-saldo-retencion-acumulada="{{ r.nombre }}">{{ r.retenido_al_alta|pesos }}</dd>
+          {% endfor %}
         {% endif %}
       </dl>
       <section class="lado__bloque" aria-labelledby="vida">

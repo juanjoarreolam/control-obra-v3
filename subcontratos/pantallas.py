@@ -6,6 +6,8 @@
                          # contrato
     PAGOS_DEL_CONTRATO   # la abre quien abre los pagos de la obra (le pregunta a compras) o los
                          # contratos; la edita quien registra pagos
+    LO_RETENIDO          # lo retenido a los contratistas de la obra: la abre quien abre los
+                         # contratos y ve costos; es de consulta, nadie la edita
 
     contrato(pk) -> ContratoConContratista   # el de la ruta, con su obra y contratista (404 si no)
     ve_los_contratos(usuario, obra) -> bool  # «ver» o «autorizar contratos con contratistas»
@@ -15,7 +17,8 @@
                                              # al rechazar una estimación
     edita(usuario, obra) -> bool
     ve_montos(usuario, obra) -> bool         # «ver costos»: precios, montos, anticipos, saldos
-    quitar_saldos(contrato)                  # sin sus saldos a la fecha de alta, para pintarlo a
+    quitar_saldos(contrato, retenciones=())  # sin sus saldos a la fecha de alta ni lo retenido
+                                             # a esa fecha de sus `retenciones`, para pintarlo a
                                              # quien no ve costos
     modificaciones(cambio, con_montos, plan=None) -> [str]   # qué cambia, en palabras
 
@@ -78,6 +81,12 @@ PAGOS_DEL_CONTRATO = Familia(
 )
 
 
+LO_RETENIDO = Familia(
+    "Lo retenido a contratistas",
+    abre=CONTRATOS.quien_abre & Con(Accion.VER_COSTOS),
+)
+
+
 def contrato(pk) -> ContratoConContratista:
     return get_object_or_404(
         ContratoConContratista.objects.select_related(
@@ -114,11 +123,14 @@ def ve_montos(usuario, obra) -> bool:
     return puede(usuario, Accion.VER_COSTOS, obra)
 
 
-def quitar_saldos(contrato: ContratoConContratista) -> None:
-    """Lo deja sin sus saldos a la fecha de alta: lo que no se debe ver no se pasa a la plantilla
-    (README, Convenciones). A esa misma instancia llegan sus cambios (`cambio.contrato`), por eso
-    no es una copia. Solo es para pintarlo: sin saldos, la base no deja guardarlo."""
-    contrato.ya_estimado = contrato.anticipo_por_amortizar = contrato.retencion_acumulada = None
+def quitar_saldos(contrato: ContratoConContratista, retenciones=()) -> None:
+    """Lo deja sin sus saldos a la fecha de alta, y a sus `retenciones` (las que se pintan) sin lo
+    retenido a esa fecha: lo que no se debe ver no se pasa a la plantilla (README, Convenciones).
+    A esa misma instancia llegan sus cambios (`cambio.contrato`), por eso no es una copia. Solo es
+    para pintarlo: sin saldos, la base no deja guardarlo."""
+    contrato.ya_estimado = contrato.anticipo_por_amortizar = None
+    for retencion in retenciones:
+        retencion.retenido_al_alta = None
 
 
 def estimacion(pk) -> EstimacionDeSubcontrato:
@@ -178,7 +190,9 @@ def modificaciones(
 
     Si autorizarlo hoy le cambiaría el IVA al contrato, su línea del IVA dice además qué le pasa
     al anticipo (spec #846, `_el_iva_pasa`): lo ya pagado conserva su IVA y, `con_montos`, de
-    cuánto a cuánto pasa lo que falta por pagar; o que ya está pagado y no cambia."""
+    cuánto a cuánto pasa lo que falta por pagar; o que ya está pagado y no cambia. Cada retención
+    al contratista dice, por su nombre, de qué % a qué % pasa, que se agrega o que se quita
+    (`_lo_que_hace_con_la_retencion`)."""
     textos, entran, salen = [], defaultdict(list), defaultdict(list)
     plan = _lo_que_haria(cambio, plan)
     cambiaria_el_iva = plan is not None and plan.iva is not None
@@ -209,8 +223,8 @@ def modificaciones(
                     con_montos=con_montos,
                 )
             )
-        elif fila.que == QueCambia.RETENCION:
-            textos.append(f"La retención pasa a {_por_ciento(fila.porcentaje)}")
+        elif fila.que in (QueCambia.RETENCION, QueCambia.RETENCION_NUEVA, QueCambia.SIN_RETENCION):
+            textos.append(_lo_que_hace_con_la_retencion(fila, plan))
         else:
             que = "Anticipo nuevo" if fila.que == QueCambia.ANTICIPO else "Se quita el anticipo"
             texto = f"{que} del {fechas.fecha(fila.fecha)}"
@@ -233,6 +247,30 @@ def _lo_que_haria(
     if plan is None:
         plan = contratos.plan_del_cambio(cambio)
     return None if plan.rechazo else plan
+
+
+def _lo_que_hace_con_la_retencion(fila, plan: contratos.PlanDelCambio | None) -> str:
+    """Lo que el cambio hace con una retención al contratista, por su nombre: «Fondo de garantía:
+    de 5 % a 3 %», «Vicios ocultos: retención nueva de 2 %» o «…: se quita». El % del que pasa es
+    el de hoy si está por autorizar y hoy se autorizaría (`plan`; si ya está en ese %, lo dice),
+    y si no, el que se guardó; sin él, solo a cuál pasa."""
+    if fila.que == QueCambia.RETENCION_NUEVA:
+        return f"{fila.nombre}: retención nueva de {_por_ciento(fila.porcentaje)}"
+    if fila.que == QueCambia.SIN_RETENCION:
+        return f"{fila.nombre}: se quita"
+    nuevo, anterior = _por_ciento(fila.porcentaje), fila.porcentaje_anterior
+    if plan is not None:
+        hoy = [
+            r.anterior
+            for r in plan.retenciones
+            if r.que == QueCambia.RETENCION and r.retencion.pk == fila.retencion_id
+        ]
+        if not hoy:
+            return f"{fila.nombre}: ya está en {nuevo}"
+        anterior = hoy[0]
+    if anterior is None:
+        return f"{fila.nombre}: pasa a {nuevo}"
+    return f"{fila.nombre}: de {_por_ciento(anterior)} a {nuevo}"
 
 
 def _el_iva_pasa(

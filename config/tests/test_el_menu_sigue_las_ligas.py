@@ -223,10 +223,17 @@ def _compras_y_almacen(g, con_todo, almacenista, alameda, memoria):
 def _subcontratos(g, con_todo, memoria):
     """Un contrato con contratista en cada estado: el borrador de quien recorre (con anticipo),
     uno por autorizar, uno con un cambio por autorizar, uno con su estimación por autorizar y
-    uno con su estimación autorizada y el borrador de la siguiente, con avance y una deducción."""
+    uno con su estimación autorizada y el borrador de la siguiente, con avance, una deducción y
+    una devolución de lo que retuvo la autorizada. Los dos estimados llevan retención: sin ella,
+    el borrador no ofrece sobrescribirla ni devolverla."""
     control = control_de_obra(g)
     borrador = subcontratos.dar_de_alta(
-        con_todo, g.obra, tipo="destajo", contratista=contratista(), iva=D("16"), retencion=D("5")
+        con_todo,
+        g.obra,
+        tipo="destajo",
+        contratista=contratista(),
+        iva=D("16"),
+        retenciones=[subcontratos.RetencionDelAlta(subcontratos.RETENCION, D("5"))],
     )
     muros = next(p for p in vigente.posiciones(g.presupuesto) if p.nombre == "Muros")
     subcontratos.editar(
@@ -238,7 +245,10 @@ def _subcontratos(g, con_todo, memoria):
     con_cambio = contrato_por_autorizar(g, control, edificios=(2,))
     subcontratos.autorizar(g.direccion, con_cambio)
     subcontratos.proponer_cambio(
-        control, con_cambio, "Sube la retención", subcontratos.Retencion(D("5"))
+        control,
+        con_cambio,
+        "Sube la retención",
+        subcontratos.RetencionNueva("Fondo de garantía", D("5")),
     )
     # Un destajo se estima por semana terminada: lo estimado se autorizó y capturó antes, y el
     # borrador siguiente es el de la semana del 12/10, con lo capturado el 14.
@@ -246,7 +256,7 @@ def _subcontratos(g, con_todo, memoria):
     for edificios, dia in (((1,), martes_13), ((2, 3), martes_6)):
         with _el_dia(dia):
             elegido = contrato_por_autorizar(
-                g, control, posicion="Cimentación", edificios=edificios
+                g, control, posicion="Cimentación", edificios=edificios, retencion=D("5")
             )
             subcontratos.autorizar(g.direccion, elegido)
             capturar_con_foto(memoria, g.residente, g.obra, [g.cimentacion(edificios[0])], 100)
@@ -257,6 +267,9 @@ def _subcontratos(g, con_todo, memoria):
             with _el_dia(miercoles_14):
                 capturar_con_foto(memoria, g.residente, g.obra, [g.cimentacion(edificios[1])], 100)
             estimaciones_de_subcontrato.agregar_deduccion(elegido, texto="Limpieza", monto=D("100"))
+            estimaciones_de_subcontrato.agregar_devolucion(
+                elegido, elegido.retenciones.get(), monto=D("10")
+            )
 
 
 def _cobro(g):
