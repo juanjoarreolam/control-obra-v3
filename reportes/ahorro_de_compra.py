@@ -1,7 +1,8 @@
 """El reporte de ahorro de compra de una obra: lo que sus compras cuestan por debajo del costo de
-Opus. Sale de lo que `compras` ya guarda en cada renglón de pedido (su costo de Opus del día en
-que se creó el pedido, `RenglonDePedido.ahorro_de_compra`) y se calcula al consultar; nada se
-guarda. Quién lo abre lo decide la pantalla (`reportes.acceso`).
+Opus. Sale de lo que `compras` ya guarda en cada renglón de pedido (el costo de Opus de la versión
+vigente de su presupuesto el día en que se creó el pedido, `RenglonDePedido.ahorro_de_compra`) y se
+calcula al consultar; nada se guarda. Quién lo abre lo decide la pantalla (`reportes.acceso`); sus
+notas, `reportes.notas`.
 
     reporte(obra) -> AhorroDeCompra
 
@@ -10,10 +11,10 @@ guarda. Quién lo abre lo decide la pantalla (`reportes.acceso`).
     reporte.insumos -> [DelInsumo]    # .insumo, .cantidad (en su unidad de Opus), .costo_de_opus,
                                       # .precio_promedio (por unidad de Opus), .ahorro
 
-Cuentan los pedidos emitidos o recibidos (cerrados), no los por autorizar, rechazados ni
-cancelados. Lo recibido no cambia el ahorro: cuenta lo que sigue pedido, así que de un pedido
-cerrado con faltante cuenta solo lo que llegó. Los renglones de la bolsa no tienen costo de Opus:
-no cuentan, y un pedido solo de la bolsa no sale.
+Cuentan los pedidos emitidos o cerrados (recibido todo, o cerrados con faltante), no los por
+autorizar, rechazados ni cancelados. Lo recibido no cambia el ahorro: cuenta lo que sigue pedido,
+así que de un pedido cerrado con faltante cuenta solo lo que llegó. Los renglones de la bolsa no
+tienen costo de Opus: no cuentan, y un pedido solo de la bolsa no sale.
 """
 
 import datetime
@@ -27,15 +28,6 @@ from obras.models import Obra
 from presupuesto.models import Insumo
 
 CERO = Decimal(0)
-
-# Una sola fuente para la pantalla y el Excel.
-NOTA = (
-    "Cuentan los pedidos emitidos o recibidos, por lo que sigue pedido (de uno cerrado con "
-    "faltante, lo que llegó) y sin IVA, contra el costo de Opus del día en que se creó cada "
-    "pedido. Negativo es sobrecosto. Los artículos de la bolsa no tienen costo de Opus: no "
-    "cuentan."
-)
-SIN_PEDIDOS = "Aún no hay pedidos emitidos o recibidos de insumos con costo de Opus."
 
 # Los que se compraron: ni por autorizar, ni rechazados ni cancelados.
 CUENTAN = (EstadoDePedido.EMITIDO, EstadoDePedido.CERRADO)

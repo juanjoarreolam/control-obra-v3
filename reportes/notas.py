@@ -1,13 +1,15 @@
-"""Las notas y los rótulos del reporte de costo y del de la bolsa: una sola fuente para la pantalla
-y el Excel, que los escriben con las mismas palabras. Los de un renglón (su nombre y su nota) van en
-el renglón: los pone `reportes.costo`, de aquí salvo el nombre de cada tipo de insumo, que es la
-etiqueta de su `costo.TipoDeInsumo`. Los de cada vista, en lo que devuelven estas funciones, que la
-pantalla recibe como `notas` y el Excel escribe en su tabla o al pie.
+"""Las notas y los rótulos del reporte de costo, del de la bolsa y del de ahorro de compra: una sola
+fuente para la pantalla y el Excel, que los escriben con las mismas palabras. Los de un renglón (su
+nombre y su nota) van en el renglón: los pone `reportes.costo`, de aquí salvo el nombre de cada
+tipo de insumo, que es la etiqueta de su `costo.TipoDeInsumo`. Los de cada vista, en lo que
+devuelven estas funciones, que la pantalla recibe como `notas` y el Excel escribe en su tabla o al
+pie.
 
     de_la_obra(reporte: costo.DeLaObra) -> DeLaObra
     por_partida(reporte: costo.PorPartida) -> PorPartida
     por_semana(reporte: costo.PorSemana) -> PorSemana
     de_la_bolsa(reporte: de_la_bolsa.DeLaBolsa) -> DeLaBolsa
+    de_ahorro_de_compra(reporte: ahorro_de_compra.AhorroDeCompra) -> DeAhorroDeCompra
 
     de_la_obra.cuadre / .bolsa -> Bloque   # .titulo y .cifras: [Cifra], en su orden; `.bolsa` es
                                            # None a quien no la ve
@@ -260,6 +262,30 @@ def de_la_bolsa(reporte) -> DeLaBolsa:
             f"fecha. Lo recibido es al {al}, sin IVA y sin lo devuelto."
             if reporte.articulos
             else None
+        ),
+    )
+
+
+@dataclass(frozen=True)
+class DeAhorroDeCompra:
+    contra: str  # con qué se compara: bajo el título de la pantalla y en los datos del Excel
+    sin_pedidos: str | None  # si ningún pedido cuenta
+    nota: str  # al pie
+
+
+def de_ahorro_de_compra(reporte) -> DeAhorroDeCompra:
+    """Nombra los pedidos que cuentan con las palabras de sus estados («Emitido», «Cerrado»)."""
+    return DeAhorroDeCompra(
+        contra="Contra el costo de Opus de cada pedido",
+        sin_pedidos=None
+        if reporte.pedidos
+        else "Aún no hay pedidos emitidos o cerrados de insumos con costo de Opus.",
+        nota=(
+            "Cuentan los pedidos emitidos o cerrados, por lo que sigue pedido (de uno cerrado con "
+            "faltante, lo que llegó) y sin IVA, contra el costo de Opus que tomó cada renglón al "
+            "crearse su pedido: el de la versión vigente de su presupuesto. Negativo es "
+            "sobrecosto. Los artículos de la bolsa no tienen costo de Opus: el importe de su "
+            "pedido los lleva y su ahorro no, y un pedido solo de la bolsa no sale."
         ),
     )
 

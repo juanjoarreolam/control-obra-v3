@@ -1,6 +1,6 @@
 """El reporte de ahorro de compra de una obra (spec #2, ticket #9): suma el ahorro de compra de
-sus pedidos emitidos o recibidos (`Pedido.ahorro_de_compra`), por pedido y por insumo, y lo
-exporta a Excel. Lo abre quien abre los pedidos y además ve costos.
+sus pedidos emitidos o cerrados (`Pedido.ahorro_de_compra`), por pedido y por insumo, y lo
+exporta a Excel. Lo abre quien ve los montos de la bolsa, como el reporte de la bolsa.
 
 En este archivo el sintético trae la arena (MAT-ARE) como **varilla** en TON a 18,000.00 de Opus,
 y el cemento (MAT-CEM) en SACO a 250.00. La varilla se pide en PZA (1 PZA = 0.00672 TON): 100 PZA a
@@ -27,7 +27,7 @@ from presupuesto.tests.utiles import archivo_sintetico, recursos_con
 from reportes import ahorro_de_compra
 from reportes.tests import accesos
 from reportes.tests.test_excel import _bloque, _filas, _libro, _liga_al_excel
-from tests.elementos import elemento, elementos, texto
+from tests.elementos import elemento, elementos, etiqueta, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -134,7 +134,7 @@ def con_otros(g, robledo, time_machine):
     return a
 
 
-def test_solo_cuentan_los_pedidos_emitidos_o_recibidos_de_la_obra(g, con_otros):
+def test_solo_cuentan_los_pedidos_emitidos_o_cerrados_de_la_obra(g, con_otros):
     reporte = ahorro_de_compra.reporte(g.obra)
 
     assert reporte.total == D("496.00")
@@ -281,14 +281,14 @@ def test_la_pantalla_dice_el_total_cada_pedido_y_cada_insumo(client, g, con_otro
 
     assert texto(elemento(html, "[data-ahorro-total]")) == "$496.00"
     (del_pedido,) = elementos(html, "[data-ahorro-del-pedido]")
-    assert texto(elemento(del_pedido, "[data-etiqueta=Folio]")) == "CA-1"
+    assert texto(elemento(del_pedido, "[data-folio]")) == "CA-1"
     assert reverse("compras:pedido", args=[con_otros.pk]) in del_pedido
     assert texto(elemento(del_pedido, "[data-etiqueta=Proveedor]")) == "Aceros del Norte"
     assert texto(elemento(del_pedido, "[data-etiqueta=Fecha]")) == "03/12/2026"
     assert texto(elemento(del_pedido, "[data-etiqueta=Importe]")) == "$21,600.00"
     assert texto(elemento(del_pedido, "[data-etiqueta=Ahorro]")) == "$496.00"
     varilla, cemento = elementos(html, "[data-ahorro-del-insumo]")
-    assert "Varilla corrugada" in texto(elemento(varilla, "[data-etiqueta=Insumo]"))
+    assert "Varilla corrugada" in texto(elemento(varilla, "[data-insumo]"))
     assert texto(elemento(varilla, "[data-etiqueta=Cantidad]")) == "0.672 TON"
     assert texto(elemento(varilla, "[data-etiqueta='Costo de Opus']")) == "$18,000.00"
     assert texto(elemento(varilla, "[data-etiqueta='Precio promedio']")) == "$16,369.05"
@@ -298,10 +298,42 @@ def test_la_pantalla_dice_el_total_cada_pedido_y_cada_insumo(client, g, con_otro
     # El pie de cada tabla repite el total del lado.
     assert texto(elemento(html, "[data-total-por-pedido]")) == "$496.00"
     assert texto(elemento(html, "[data-total-por-insumo]")) == "$496.00"
+    # La nota nombra los que cuentan con las palabras de sus estados, no «recibidos».
+    nota = texto(elemento(html, "[data-nota-del-ahorro]"))
+    assert all(e.label.lower() in nota for e in (EstadoDePedido.EMITIDO, EstadoDePedido.CERRADO))
+    assert "recibidos" not in nota
     # Lo que no cuenta no sale: ni el cancelado, ni el por autorizar ni el rechazado.
     assert "Materiales Laguna" not in html
     assert "Cementera del Valle" not in html
     assert "Concretos del Bajío" not in html
+
+
+def test_en_el_celular_el_folio_y_el_insumo_titulan_su_renglon(client, g, con_otros):
+    """Como en el reporte de la bolsa: la celda de lo que es (`costo__que`) no lleva rótulo, así
+    que en el celular va arriba, a lo ancho, y no en chico con «Folio» encima; las cifras sí."""
+    client.force_login(g.direccion)
+
+    html = client.get(_url(g.obra)).text
+
+    (del_pedido,) = elementos(html, "[data-ahorro-del-pedido]")
+    assert "data-etiqueta" not in etiqueta(del_pedido, "[data-folio]")
+    assert "data-etiqueta" not in etiqueta(
+        elementos(html, "[data-ahorro-del-insumo]")[0], "[data-insumo]"
+    )
+    assert 'data-etiqueta="Ahorro"' in etiqueta(del_pedido, "[data-etiqueta=Ahorro]")  # control
+
+
+def test_el_renglon_completo_de_cada_pedido_abre_el_pedido(client, g, con_otros):
+    """DESIGN.md, «La regla de la tabla primero»: la tabla por pedido es ligada (`tabla--ligada`),
+    y su liga es la del folio, que cubre el renglón."""
+    client.force_login(g.direccion)
+
+    html = client.get(_url(g.obra)).text
+
+    assert "tabla--ligada" in etiqueta(html, "[data-por-pedido]")
+    (del_pedido,) = elementos(html, "[data-ahorro-del-pedido]")
+    liga = reverse("compras:pedido", args=[con_otros.pk])
+    assert f'<a class="folio" href="{liga}">' in elemento(del_pedido, "[data-folio]")
 
 
 def test_sin_pedidos_lo_dice_en_lugar_de_las_tablas(client, g):
@@ -314,16 +346,16 @@ def test_sin_pedidos_lo_dice_en_lugar_de_las_tablas(client, g):
     assert texto(elemento(html, "[data-ahorro-total]")) == "$0.00"  # control: sí se pinta
 
 
-def test_lo_abre_quien_abre_los_pedidos_y_ve_costos(client, g):
-    """Una sola obra para toda la matriz rol × pantalla: los 200 y los 403 son control uno del
-    otro."""
+def test_lo_abre_quien_ve_los_montos_de_la_bolsa(client, g):
+    """Como el reporte de la bolsa. Una sola obra para toda la matriz rol × pantalla: los 200 y
+    los 403 son control uno del otro."""
     codigos = {
         "direccion": 200,
-        "control-de-obra": 200,
         "compras": 200,
-        "contabilidad": 200,
-        "residente": 200,
-        "almacenista": 403,  # abre los pedidos, pero no ve costos
+        "control-de-obra": 403,  # ve costos, pero no la bolsa
+        "contabilidad": 403,  # abre los pedidos y ve costos, pero no la bolsa
+        "residente": 403,  # abre la pantalla de la bolsa, pero no sus montos
+        "almacenista": 403,
         "recursos-humanos": 403,
         None: 403,
     }
@@ -341,28 +373,28 @@ def _reportes_del_menu(client, usuario, obra) -> list[str]:
 
 
 @pytest.mark.parametrize("url", [_url, _url_del_excel], ids=["pantalla", "excel"])
-def test_solo_entra_quien_ve_costos(client, g, url):
+def test_abrirlo_pide_ver_la_bolsa_y_no_los_pedidos_ni_los_costos(client, g, url):
     admin = crear_administrador("admin-de-roles")
-    sin_costos = con_rol(admin, crear_usuario("sin-costos"), g.obra, Accion.VER_PEDIDOS)
-    con_costos = con_rol(
-        admin, crear_usuario("con-costos"), g.obra, Accion.VER_PEDIDOS, Accion.VER_COSTOS
+    solo_la_bolsa = con_rol(admin, crear_usuario("solo-la-bolsa"), g.obra, Accion.VER_BOLSA)
+    sin_la_bolsa = con_rol(
+        admin, crear_usuario("sin-la-bolsa"), g.obra, Accion.VER_PEDIDOS, Accion.VER_COSTOS
     )
 
-    assert "reportes:ahorro" not in _reportes_del_menu(client, sin_costos, g.obra)
+    assert "reportes:ahorro" not in _reportes_del_menu(client, sin_la_bolsa, g.obra)
     assert client.get(url(g.obra)).status_code == 403
-    assert _reportes_del_menu(client, con_costos, g.obra) == ["reportes:ahorro"]
+    assert "reportes:ahorro" in _reportes_del_menu(client, solo_la_bolsa, g.obra)
     assert client.get(url(g.obra)).status_code == 200
 
 
 # ADR 0004: quien no lo abre no ve ningún monto, y nadie edita el reporte.
 
 
-def test_sin_ver_costos_no_sale_ningun_monto(client, g, con_otros):
+def test_sin_ver_la_bolsa_no_sale_ningun_monto(client, g, con_otros):
     client.force_login(g.direccion)
     con_permiso = client.get(_url(g.obra))
     assert muestra_monto(con_permiso, D("496.00"))
 
-    client.force_login(accesos.con_el_rol("almacenista", g.obra))
+    client.force_login(accesos.con_el_rol("control-de-obra", g.obra))  # ve costos, no la bolsa
     sin_permiso = client.get(_url(g.obra))
     assert sin_permiso.status_code == 403
     assert not muestra_monto(sin_permiso, D("496.00"))
@@ -431,6 +463,9 @@ def test_el_excel_trae_lo_mismo_que_la_pantalla(client, g, con_otros):
     assert muestra_monto(elemento(del_pedido, "[data-etiqueta=Ahorro]"), D("496.00"))
     assert len(elementos(html, "[data-ahorro-del-insumo]")) == 2
     datos = {fila[0]: fila[1] for fila in _bloque(filas, "Reporte de ahorro de compra")}
+    # El subtítulo de la pantalla es el que el Excel pone junto al nombre del reporte.
+    ((_, contra, *_),) = [fila for fila in filas if fila[0] == "Reporte de ahorro de compra"]
+    assert texto(elemento(html, "[data-contra]")) == f"{contra}, sin IVA"
     assert datos["Obra"] == "Bosques Arboleda"
     assert datos["Importes"] == "Sin IVA"
     assert datos["Nota"] in html
