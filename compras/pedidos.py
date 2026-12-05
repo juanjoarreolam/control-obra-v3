@@ -20,6 +20,7 @@
             cotizacion=None)  # fila: RenglonDeRequisicion o ArticuloDeLaBolsa
     renglon.origen_del_pedido -> comprometido.OrigenDelPedido   # el adapter de su fila
     renglon.origen, .descripcion, .su_unidad   # como en `RenglonDePedido`
+    renglon.costo_de_opus                      # el de su insumo hoy (None en la bolsa)
 
 Lo pedido se lleva por **cantidades**: cada renglón de pedido viene de un renglón de requisición o
 de un artículo de la bolsa (su **origen del pedido**), y al crearlo su cantidad (convertida a la
@@ -30,6 +31,10 @@ pregunta de qué tipo es.
 
 Si el total con IVA rebasa el umbral de la obra, el pedido queda por autorizar, sin folio. Si
 no, se emite al crearlo con el siguiente folio de la empresa.
+
+Cada renglón de un insumo guarda al crearlo el costo de Opus por unidad de Opus de su insumo, el
+de la versión vigente (`RenglonDePedido.costo_de_opus`): publicar otra versión no cambia el
+ahorro de compra de los pedidos ya creados (`Pedido.ahorro_de_compra`).
 
 El uso del CFDI (una clave de `UsoDelCfdi`, o vacío: sin uso) se fija al crearlo y ya no
 cambia: no hay operación para cambiarlo después.
@@ -132,6 +137,12 @@ class Renglon:
         return self.origen_del_pedido.unidad_de_opus
 
     @property
+    def costo_de_opus(self) -> Decimal | None:
+        """El costo de Opus por unidad de Opus de su insumo, el de la versión vigente: el que
+        guarda su renglón de pedido para el ahorro de compra. None en la bolsa."""
+        return comprometido.item(self.origen_del_pedido.item).costo
+
+    @property
     def factor_a_opus(self) -> Decimal | None:
         factor = self.factor if self.factor is not None else Unidad.de(self.unidad_de_compra).factor
         return self.origen_del_pedido.factor_en_el_pedido(factor)
@@ -229,6 +240,7 @@ def crear(
             precio=renglon.precio,
             tasa_de_iva=renglon.tasa_de_iva,
             cotizacion=renglon.cotizacion,
+            costo_de_opus=renglon.costo_de_opus,
         )
         for renglon in renglones
     ]
