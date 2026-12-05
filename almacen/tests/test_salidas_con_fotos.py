@@ -1,5 +1,6 @@
 """Salidas con fotos opcionales (spec #1, ticket #5): de cero a cinco, de la obra de la salida,
-las mismas en cada salida de un envío y confirmadas en la misma transacción.
+las mismas en cada salida de un envío y confirmadas en la misma transacción, antes de bloquear
+el insumo.
 
 Caso base: Bosques Arboleda (`obra_con_almacen`), con cemento gris en existencia.
 """
@@ -7,11 +8,15 @@ Caso base: Bosques Arboleda (`obra_con_almacen`), con cemento gris en existencia
 from decimal import Decimal as D
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
+import archivos
 from almacen import libro, salidas
 from almacen.models import FotoDeSalida, Movimiento
 from almacen.tests.fotos_de_salidas import foto_de_salida
 from almacen.tests.test_salidas import obra_con_almacen
+from presupuesto.models import Insumo
 
 pytestmark = pytest.mark.django_db
 
@@ -53,6 +58,19 @@ def test_con_cinco_fotos_se_registra_con_las_cinco(g, archivos_en_memoria):
 
     salida = salidas.registrar(
         g.almacenista, cemento, g.muros(1), D("3"), recibe=RECIBE, fotos=fichas
+    )
+
+    assert _claves(salida) == list(archivos_en_memoria.objetos)
+    assert len(_claves(salida)) == 5
+
+
+def test_las_fichas_vacias_no_cuentan_para_el_tope_ni_se_confirman(g, archivos_en_memoria):
+    """Un campo «foto» que llega vacío no es una foto: con cinco de verdad, la salida va."""
+    cemento = g.entra("MAT-CEM", "10")
+    fichas = _fichas(archivos_en_memoria, g.obra, 5)
+
+    salida = salidas.registrar(
+        g.almacenista, cemento, g.muros(1), D("3"), recibe=RECIBE, fotos=["", *fichas, ""]
     )
 
     assert _claves(salida) == list(archivos_en_memoria.objetos)
@@ -181,3 +199,56 @@ def test_si_el_almacenamiento_no_responde_no_se_registra(g, archivos_en_memoria)
 
     assert not salidas.de_la_obra(g.obra).exists()
     assert libro.existencia(cemento) == D("10")
+
+
+# Con el insumo bloqueado no se llama a la red (ADR 0010): cada foto se confirma con el
+# almacenamiento antes de tomar la unidad de trabajo, y bajo ella solo se revisa su reúso.
+
+
+@pytest.mark.parametrize("como", ["salida", "envio"])
+def test_las_fotos_se_confirman_antes_de_bloquear_el_insumo_y_su_reuso_se_revisa_despues(
+    g, archivos_en_memoria, monkeypatch, como
+):
+    cemento = g.entra("MAT-CEM", "10")
+    fichas = _fichas(archivos_en_memoria, g.obra, 3)
+    confirmar = archivos.confirmar
+    confirmaciones = []  # cuántas consultas a la base iban hechas al confirmar cada ficha
+
+    with CaptureQueriesContext(connection) as consultas:
+
+        def anotada(*args, **kwargs):
+            confirmaciones.append(len(consultas))
+            return confirmar(*args, **kwargs)
+
+        monkeypatch.setattr(archivos, "confirmar", anotada)
+        if como == "salida":
+            registradas = [
+                salidas.registrar(
+                    g.almacenista, cemento, g.muros(1), D("3"), recibe=RECIBE, fotos=fichas
+                )
+            ]
+        else:
+            registradas = salidas.registrar_envio(
+                g.almacenista,
+                cemento,
+                {g.muros(1): D("3"), g.muros(2): D("2")},
+                recibe=RECIBE,
+                fotos=fichas,
+            )
+
+    sql = [consulta["sql"] for consulta in consultas]
+    (candado,) = [i for i, texto in enumerate(sql) if "FOR NO KEY UPDATE" in texto]
+    assert f'"{Insumo._meta.db_table}"' in sql[candado]  # es el del insumo
+    assert len(confirmaciones) == 3
+    assert all(hechas <= candado for hechas in confirmaciones)
+    tabla = FotoDeSalida._meta.db_table
+    de_reuso = [
+        i
+        for i, texto in enumerate(sql)
+        if texto.startswith("SELECT") and f'"{tabla}"."clave"' in texto
+    ]
+    assert len(de_reuso) == 1 and de_reuso[0] > candado
+    # Control: cada salida guarda las 3.
+    claves = list(archivos_en_memoria.objetos)
+    assert [_claves(salida) for salida in registradas] == [claves] * len(registradas)
+    assert len(claves) == 3
