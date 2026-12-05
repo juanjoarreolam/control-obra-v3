@@ -28,6 +28,21 @@
 
   <div class="hoja">
     <div class="hoja__principal">
+      <section class="seccion" aria-labelledby="fotos" data-fotos-de-la-salida>
+        <div class="seccion__cab">
+          <h2 id="fotos">Fotos{% if fotos %} <span class="seccion__cuenta">{{ fotos|length }}</span>{% endif %}</h2>
+        </div>
+        {% if fotos %}
+          <ul class="fotos-de-avance__lista">
+            {% for url in fotos %}<li><a href="{{ url }}"><img loading="lazy" decoding="async" src="{{ url }}" alt="Foto {{ forloop.counter }} de la salida"></a></li>{% endfor %}
+          </ul>
+        {% elif sin_foto %}
+          <p class="tenue">{{ sin_foto }}</p>
+        {% else %}
+          <p class="vacio">Sin fotos.</p>
+        {% endif %}
+      </section>
+
       <section class="seccion" aria-labelledby="devoluciones">
         <div class="seccion__cab">
           <h2 id="devoluciones">Devoluciones al almacén{% if devoluciones %} <span class="seccion__cuenta">{{ devoluciones|length }}</span>{% endif %}</h2>

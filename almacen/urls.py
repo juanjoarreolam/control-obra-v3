@@ -56,6 +56,7 @@ urlpatterns = [
     path("traspasos/<int:pk>/recibir/", views_traspasos.recibir, name="recibir_traspaso"),
     path("obra/<int:obra_pk>/salidas/", views_salidas.lista, name="salidas"),
     path("obra/<int:obra_pk>/salidas/nueva/", views_salidas.nueva, name="nueva_salida"),
+    path("obra/<int:obra_pk>/salidas/foto/", views_salidas.subida_de_foto, name="subida_de_foto"),
     path("salidas/<int:pk>/", views_salidas.salida, name="salida"),
     path("salidas/<int:pk>/devolver/", views_salidas.devolver, name="devolver"),
     # Ajustes de inventario y conteos físicos.

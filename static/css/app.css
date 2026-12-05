@@ -2401,7 +2401,9 @@ details.desglose[open] > .tabla { margin-top: 0.25rem; }
 }
 
 /* ───────────── Salidas: lista ─────────────
-   En el celular: insumo y cantidad arriba; partida y fecha abajo; «fuera de explosión» al final. */
+   En el celular: insumo y cantidad arriba; partida y fecha abajo; «fuera de explosión» y «con
+   fotos» al final, tras la partida. «Con fotos» no es un estado: lleva el punto neutro de la
+   etiqueta, no el azul de «en curso». */
 .etiqueta--fuera-de-explosion { --punto: var(--warning-dot); color: var(--warning-text); }
 /* En el escritorio partida y personas se acomodan en dos líneas si hace falta: la fecha y la
    cantidad no se salen de la tabla. */

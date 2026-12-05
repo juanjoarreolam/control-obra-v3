@@ -1,14 +1,19 @@
 // Fotos de una captura de avance (avance/partida.html y la captura en masa de avance/hoja.html,
 // en avance/_fotos.html) o las que se suben aparte para un concepto del borrador de estimación
-// al cliente (cobro/fotos.html): hasta data-maximo, cada una se sube directo al bucket con una URL firmada, como la foto de la remisión (subir-foto.js,
-// que va antes).
+// al cliente (cobro/fotos.html), y las de una salida del almacén o de un envío a varios conceptos
+// (almacen/_fotos.html, opcionales): hasta data-maximo del formulario (o data-tope-de-fotos de la
+// entrada, en el almacén, donde data-maximo es el botón «Máx» de capturas.js), cada una se sube
+// directo al bucket con una URL firmada, como la foto de la remisión (subir-foto.js, que va antes).
 //
-// 1. El residente toma o elige una o varias fotos en <input type="file" multiple data-fotos>.
-// 2. Cada una se reduce, se pide su subida a data-subida y se sube al bucket (subirFoto).
-// 3. La ficha firmada de cada una va en un campo oculto «foto» junto a su vista previa; al
-//    guardar, la app confirma que llegó. Subir el paso del avance pide al menos una: sin
-//    JavaScript solo se puede bajar. Las fichas solo sirven para esta obra y para una sola
-//    llamada de captura (en la hoja, quedan en cada partida marcada).
+// 1. Quien captura toma o elige una o varias fotos en <input type="file" multiple data-fotos>.
+// 2. Las que no caben se quedan fuera, y el aviso (data-aviso-de-tope de la entrada; si no,
+//    «Una captura lleva a lo más N fotos.») sigue a la vista mientras suben las demás y después.
+// 3. Cada una se reduce, se pide su subida a data-subida y se sube al bucket (subirFoto).
+// 4. La ficha firmada de cada una va en un campo oculto «foto» junto a su vista previa; al
+//    guardar, la app confirma que llegó. Las fichas solo sirven para esta obra. Subir el paso del
+//    avance pide al menos una (sin JavaScript solo se puede bajar) y cada ficha sirve para una
+//    sola llamada de captura (en la hoja, quedan en cada partida marcada); en la salida son
+//    opcionales.
 //
 // Archivo estático y sin nada en línea: lo exige la CSP (config/settings.py).
 (function () {
@@ -19,7 +24,7 @@
     return;
   }
   var formulario = entrada.form;
-  var maximo = parseInt(formulario.dataset.maximo, 10) || 5;
+  var maximo = parseInt(entrada.dataset.topeDeFotos || formulario.dataset.maximo, 10) || 5;
   var estado = formulario.querySelector("[data-estado-fotos]");
   var vistas = formulario.querySelector("[data-vistas]");
   // En la hoja el formulario también tiene los botones de cada paso: se usa el de data-guardar.
@@ -47,19 +52,27 @@
   entrada.addEventListener("change", function () {
     var archivos = Array.prototype.slice.call(entrada.files || []);
     var lugar = maximo - listas();
+    var aviso = "";
     if (!archivos.length) {
       return;
     }
     if (archivos.length > lugar) {
       archivos = archivos.slice(0, Math.max(lugar, 0));
-      estado.textContent = "Una captura lleva a lo más " + maximo + " fotos.";
+      aviso = entrada.dataset.avisoDeTope || "Una captura lleva a lo más " + maximo + " fotos.";
+      estado.textContent = aviso;
     }
     if (!archivos.length) {
       entrada.value = "";
       return;
     }
+
+    // Lo que dice la pantalla, tras el aviso si algunas no cupieron.
+    function decir(texto) {
+      estado.textContent = aviso ? aviso + " " + texto : texto;
+    }
+
     boton.disabled = true;
-    estado.textContent = "Subiendo " + archivos.length + " foto(s)…";
+    decir("Subiendo " + archivos.length + " foto(s)…");
     var cadena = Promise.resolve();
     var fallo = null;
     archivos.forEach(function (archivo) {
@@ -72,9 +85,7 @@
     cadena.then(function () {
       entrada.value = "";
       boton.disabled = false;
-      estado.textContent = fallo
-        ? fallo.message
-        : listas() + " de " + maximo + " fotos listas.";
+      decir(fallo ? fallo.message : listas() + " de " + maximo + " fotos listas.");
     });
   });
 })();

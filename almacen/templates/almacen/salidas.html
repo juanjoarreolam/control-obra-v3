@@ -39,9 +39,9 @@
         </thead>
         <tbody>
           {% for s in salidas %}
-            <tr>
+            <tr data-salida="{{ s.pk }}">
               <td class="celda--titulo"><a class="folio" href="{% url 'almacen:salida' s.pk %}">{{ s.insumo.descripcion }}</a></td>
-              <td class="celda--folio">{{ s.cargado_a }}{% if s.fuera_de_explosion %} <span class="etiqueta etiqueta--fuera-de-explosion">Fuera de explosión</span>{% endif %}</td>
+              <td class="celda--folio">{{ s.cargado_a }}{% if s.fuera_de_explosion %} <span class="etiqueta etiqueta--fuera-de-explosion">Fuera de explosión</span>{% endif %}{% if s.con_fotos %} <span class="etiqueta" data-con-fotos>Con fotos</span>{% endif %}</td>
               <td class="salidas__persona">{{ s.registrada_por }}</td>
               <td class="salidas__persona">{{ s.recibe }}</td>
               <td class="celda--fecha"><time datetime="{{ s.registrada_en|date:'c' }}">{{ s.registrada_en|date:"j M Y, H:i" }}</time></td>

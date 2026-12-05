@@ -7,7 +7,9 @@ La captura va por pasos con GET (como la de requisiciones): sin `insumo` → qu�
 hay en existencia, `q=` para buscar); `insumo=` → si llegó con requisiciones (`salidas.propuestas`),
 cuánto va a cada uno de sus conceptos en su lote y quién recibe, en un solo envío; si no, o con
 `otro=1` («Agregar otra partida»), a qué partida; `posicion=<partida>` → en qué lote;
-`p=<partida>` → cuánto y quién recibe.
+`p=<partida>` → cuánto y quién recibe. La captura y el envío llevan, opcionales, de cero a cinco
+fotos (`salidas.FOTOS`), que el navegador sube directo al bucket (`subida_de_foto`, como las del
+avance); el detalle de la salida las muestra y la lista marca las salidas que llevan.
 """
 
 import json
@@ -21,6 +23,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
+import archivos.pantallas
 from almacen import libro, otra_unidad, salidas, topes, unidades
 from almacen.acceso import ALMACEN, exigir_ver_almacen
 from almacen.cifras import cifra
@@ -45,7 +48,7 @@ CONCEPTOS_EN_LA_CAPTURA = 900
 
 
 def lista(request, obra_pk):
-    """Las últimas salidas de la obra, con su partida y lote y quién recibió."""
+    """Las últimas salidas de la obra, con su partida y lote, quién recibió y si llevan fotos."""
     obra = get_object_or_404(Obra, pk=obra_pk)
     edita = exigir_ver_almacen(request.user, obra)
     contexto = {
@@ -81,9 +84,12 @@ def salida(request, pk):
     obra = elegida.insumo.obra
     edita = exigir_ver_almacen(request.user, obra)
     por_devolver = salidas.por_devolver(elegida)
+    fotos, sin_foto = archivos.pantallas.para_ver([foto.clave for foto in elegida.fotos.all()])
     contexto = {
         "obra": obra,
         "salida": elegida,
+        "fotos": fotos,
+        "sin_foto": sin_foto,
         "devoluciones": elegida.devoluciones.select_related("registrada_por"),
         "por_devolver": por_devolver,
         # El tope de la devolución es lo por devolver, en la unidad de la salida.
@@ -93,6 +99,16 @@ def salida(request, pk):
         else None,
     }
     return render(request, "almacen/salida.html", contexto)
+
+
+@require_POST
+def subida_de_foto(request, obra_pk):
+    """Para static/js/fotos-de-avance.js: la URL firmada para subir una foto de una salida de la
+    obra directo al bucket. La ficha solo sirve para esta obra. Si el bucket falla, 503 con el
+    mensaje. La pide quien da salida (`EDITAR_ALMACEN`)."""
+    obra = get_object_or_404(Obra, pk=obra_pk)
+    ALMACEN.exigir(request.user, obra, envia=True)
+    return archivos.pantallas.subida(request, salidas.prefijo_de_fotos(obra))
 
 
 @require_POST
@@ -157,6 +173,7 @@ def _paso_por_concepto(request, obra, insumo, propuestas):
     (`salidas.registrar_envio`). La existencia y cada referencia van también en cada unidad del
     selector, para que la pantalla las lea en la elegida al cambiarla."""
     sus_unidades = unidades.de(insumo)
+    fichas = request.POST.getlist("foto")
     en_la_captura = propuestas[:CONCEPTOS_EN_LA_CAPTURA]
     partidas = _en_el_orden_del_arbol(obra, en_la_captura)
     form = FormularioDeSalidaPorConcepto(
@@ -177,9 +194,10 @@ def _paso_por_concepto(request, obra, insumo, propuestas):
                 unidad=form.cleaned_data["unidad"],
                 recibe=form.quien_recibe(),
                 nota=form.cleaned_data["nota"],
+                fotos=fichas,
             )
         except (salidas.SalidaRechazada, libro.MovimientoRechazado) as error:
-            form.add_error(None, str(error))
+            fichas = _rechazada(form, error, fichas)
         else:
             _avisar_lo_registrado(request, registradas)
             return redirect("almacen:salidas", obra_pk=obra.pk)
@@ -208,6 +226,7 @@ def _paso_por_concepto(request, obra, insumo, propuestas):
         "decimales": decimales,
         "otro_concepto": _a_otro_concepto(obra, insumo),
         "otra_unidad": otra_unidad.enlaces(request, [insumo])[insumo.pk],
+        **_fotos_del_formulario(obra, fichas),
     }
     return render(request, "almacen/salida_por_concepto.html", contexto)
 
@@ -263,6 +282,7 @@ def _paso_lote(request, obra, insumo, partida):
 
 def _paso_captura(request, obra, insumo, partida):
     sus_unidades = unidades.de(insumo)
+    fichas = request.POST.getlist("foto")
     form = FormularioDeSalida(
         request.POST or None,
         insumo=insumo,
@@ -281,9 +301,10 @@ def _paso_captura(request, obra, insumo, partida):
                 unidad=form.cleaned_data["unidad"],
                 recibe=form.quien_recibe(),
                 nota=form.cleaned_data["nota"],
+                fotos=fichas,
             )
         except (salidas.SalidaRechazada, libro.MovimientoRechazado) as error:
-            form.add_error(None, str(error))
+            fichas = _rechazada(form, error, fichas)
         else:
             messages.success(request, f"Salida registrada a «{partida}».")
             if registrada.fuera_de_explosion:
@@ -312,11 +333,29 @@ def _paso_captura(request, obra, insumo, partida):
         "cargado": libro.cargado([partida], [insumo]).get((partida.pk, insumo.pk), Decimal(0)),
         "otra_partida": _a_otro_concepto(obra, insumo),
         "otra_unidad": otra_unidad.enlaces(request, [insumo])[insumo.pk],
+        **_fotos_del_formulario(obra, fichas),
     }
     return render(request, "almacen/salida_captura.html", contexto)
 
 
 # Ayudantes.
+
+
+def _rechazada(form, error, fichas) -> list[str]:
+    """Anota en el formulario por qué no se registró la salida (o el envío) y devuelve las fichas
+    de las fotos que vuelven a pintarse: ninguna si el almacenamiento no respondió, porque la
+    salida ya le preguntó y no se le vuelve a preguntar."""
+    form.add_error(None, str(error))
+    return [] if isinstance(error, salidas.SinAlmacenamiento) else fichas
+
+
+def _fotos_del_formulario(obra, fichas) -> dict:
+    """Lo que la plantilla de las fotos (`almacen/_fotos.html`) lee del contexto: las ya subidas de
+    un formulario que vuelve con errores (`archivos.pantallas.ya_subidas`) y el tope."""
+    return {
+        "fotos": archivos.pantallas.ya_subidas(fichas, salidas.prefijo_de_fotos(obra)),
+        "maximo_de_fotos": salidas.FOTOS,
+    }
 
 
 def _a_la_salida(obra, insumo) -> str:

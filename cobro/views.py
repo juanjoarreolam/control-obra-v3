@@ -16,11 +16,10 @@ firma, nunca la imagen de su firma.
 """
 
 from django.contrib import messages
-from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
-import archivos
+import archivos.pantallas
 from cobro import contratos, firmantes, pantallas
 from cobro.forms import FormularioDeAnticipo, FormularioDeContrato, FormularioDeConvenio
 from cobro.models import Anticipo, Contrato, PlanoDeConjunto
@@ -221,7 +220,9 @@ def subida_de_plano(request, pk):
     solo sirve para los planos de este contrato."""
     elegido = pantallas.contrato(pk)
     pantallas.exigir_que_lo_prepare(request.user, elegido.obra)
-    return subida(request, contratos.prefijo_de_planos(elegido), archivos.PLANOS)
+    return archivos.pantallas.subida(
+        request, contratos.prefijo_de_planos(elegido), formato=archivos.PLANOS, con_vista=False
+    )
 
 
 @require_POST
@@ -253,24 +254,6 @@ def reemplazar_plano(request, pk):
     else:
         messages.success(request, f"Plano «{plano}» reemplazado.")
     return redirect("cobro:contrato", plano.contrato_id)
-
-
-def subida(request, prefijo: str, formato: archivos.Formato, *, con_vista: bool = False):
-    """La URL firmada para subir un archivo de `formato` bajo `prefijo` (JSON). Si el bucket
-    falla, 503 con el mensaje."""
-    try:
-        tamano = int(request.POST.get("tamano", ""))
-    except ValueError:
-        tamano = 0
-    try:
-        hecha = archivos.subida(prefijo, request.POST.get("tipo", ""), tamano, formato=formato)
-        vista = archivos.url(hecha.clave) if con_vista else ""
-    except archivos.ArchivoRechazado as error:
-        estado = 503 if isinstance(error, archivos.AlmacenamientoNoDisponible) else 400
-        return JsonResponse({"error": str(error)}, status=estado)
-    return JsonResponse(
-        {"url": hecha.url, "cabeceras": hecha.cabeceras, "ficha": hecha.ficha, "ver": vista}
-    )
 
 
 def _planos(contrato: Contrato) -> list[tuple[PlanoDeConjunto, str]]:
