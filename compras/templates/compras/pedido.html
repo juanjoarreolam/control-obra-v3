@@ -233,6 +233,7 @@
             <dt>Subtotal</dt><dd>${{ importes.subtotal|floatformat:"2g" }}</dd>
             <dt>IVA</dt><dd>${{ importes.iva|floatformat:"2g" }}{% if importes.ajuste_de_iva %}, con ajuste de {% if importes.ajuste_de_iva > 0 %}+{% else %}−{% endif %}${{ importes.ajuste_de_iva|floatformat:"2g"|cut:"-" }}{% endif %}</dd>
             <dt>Total</dt><dd><strong>${{ importes.total|floatformat:"2g" }}</strong></dd>
+            {% if ahorro_de_compra is not None %}<dt>Ahorro de compra</dt><dd data-ahorro-de-compra>{% if ahorro_de_compra < 0 %}−{% endif %}${{ ahorro_de_compra|floatformat:"2g"|cut:"-" }}</dd>{% endif %}
           {% endif %}
           {% if ve_pagos and saldo_por_pagar is not None %}
             <dt>Pagos</dt><dd>{% if saldo_por_pagar < 0 %}a favor ${{ saldo_por_pagar|floatformat:"2g"|cut:"-" }}{% else %}por pagar ${{ saldo_por_pagar|floatformat:"2g" }}{% endif %}</dd>
