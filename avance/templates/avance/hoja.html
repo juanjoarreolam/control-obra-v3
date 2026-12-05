@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static del_avance %}
 
 {% block titulo %}Avance de {% if hoja.lote %}{{ hoja.lote.nombre }}{% else %}{{ presupuesto.nombre }}{% endif %} · {{ obra.nombre }} · Control de Obra{% endblock %}
 
@@ -68,7 +68,7 @@
         {% if tocada %}<p class="mensaje mensaje--info" data-tocada>Sube las fotos y manda: hasta entonces no se registra nada.</p>{% endif %}
         <div class="avance__pasos" role="radiogroup" aria-label="Paso">
           {% for paso in pasos %}
-            <label class="avance__paso"><input type="radio" name="paso" value="{{ paso }}"{% if paso == paso_elegido %} checked{% endif %}><span>{{ paso }} %</span></label>
+            <label class="avance__paso"><input type="radio" name="paso" value="{{ paso }}"{% if paso == paso_elegido %} checked{% endif %}><span>{{ paso|porciento }}</span></label>
           {% endfor %}
         </div>
         <div class="campos">

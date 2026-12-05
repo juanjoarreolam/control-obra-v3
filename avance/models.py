@@ -1,15 +1,19 @@
-"""Avance: el paso de una partida de control en un lote (en urbanización, en el presupuesto),
-capturado por pasos (ADR 0001 y 0011). Las capturas no se editan ni se borran: el paso de hoy es
-el de la última."""
+"""Avance: el paso de una partida de control en un lote (en urbanización, en el presupuesto), un %
+entero de 0 a 100 (ADR 0001 y 0011; los atajos son los pasos de `Paso`). Las capturas no se editan
+ni se borran: el paso de hoy es el de la última."""
 
 from django.conf import settings
 from django.db import models
 
+from avance.porciento import porciento
 from obras.models import Maistro, Obra
 from presupuesto.models import Lote, PartidaDeControl
 
 
 class Paso(models.IntegerChoices):
+    """Los pasos: los atajos de la captura de avance y los del programa (la actividad programada
+    sigue en pasos)."""
+
     CERO = 0, "0 %"
     CUARTO = 25, "25 %"
     MITAD = 50, "50 %"
@@ -32,7 +36,7 @@ class CapturaDeAvance(models.Model):
     obra = models.ForeignKey(Obra, on_delete=models.PROTECT, related_name="+")
     partida = models.ForeignKey(PartidaDeControl, on_delete=models.PROTECT, related_name="+")
     lote = models.ForeignKey(Lote, on_delete=models.PROTECT, null=True, related_name="+")
-    paso = models.PositiveSmallIntegerField(choices=Paso.choices)
+    paso = models.PositiveSmallIntegerField(help_text="El % de avance, un entero de 0 a 100.")
     fecha = models.DateField(help_text="La de hoy al capturar; no se edita.")
     capturada_por = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
@@ -52,9 +56,14 @@ class CapturaDeAvance(models.Model):
         verbose_name = "captura de avance"
         verbose_name_plural = "capturas de avance"
         indexes = [models.Index(fields=["partida", "lote", "-id"], name="avance_por_pareja")]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(paso__gte=0, paso__lte=100), name="captura_de_0_a_100"
+            )
+        ]
 
     def __str__(self) -> str:
-        return f"{self.partida.en(self.lote)}: {self.get_paso_display()}"
+        return f"{self.partida.en(self.lote)}: {porciento(self.paso)}"
 
 
 class FotoDeAvance(models.Model):
@@ -110,7 +119,7 @@ class PasoDelSaldoInicial(models.Model):
     saldo = models.ForeignKey(SaldoInicialDeAvance, on_delete=models.CASCADE, related_name="pasos")
     partida = models.ForeignKey(PartidaDeControl, on_delete=models.CASCADE, related_name="+")
     lote = models.ForeignKey(Lote, on_delete=models.CASCADE, null=True, related_name="+")
-    paso = models.PositiveSmallIntegerField(choices=Paso.choices)
+    paso = models.PositiveSmallIntegerField(help_text="El % de avance, un entero de 0 a 100.")
 
     class Meta:
         verbose_name = "paso del saldo inicial"
@@ -120,8 +129,11 @@ class PasoDelSaldoInicial(models.Model):
                 fields=["saldo", "partida", "lote"],
                 nulls_distinct=False,
                 name="un_paso_por_pareja_en_el_saldo",
-            )
+            ),
+            models.CheckConstraint(
+                condition=models.Q(paso__gte=0, paso__lte=100), name="saldo_de_0_a_100"
+            ),
         ]
 
     def __str__(self) -> str:
-        return f"{self.partida.en(self.lote)}: {self.get_paso_display()}"
+        return f"{self.partida.en(self.lote)}: {porciento(self.paso)}"

@@ -361,3 +361,34 @@ def test_las_viviendas_propuestas_son_las_que_tienen_alguna_unidad(
 
     # Edificio 1: las 2 de PB; Edificio 2: sus 8 (la azotea es del edificio completo).
     assert estimaciones.de(borrador).viviendas_propuestas == 10
+
+
+# Con el % libre (#22), solo el 100 exacto hace estimable una unidad: el 99 no la completa.
+
+
+def test_por_edificio_con_una_partida_al_99_no_se_propone_y_al_100_si(
+    obra, control, del_valle, lotes, muros, archivos_en_memoria
+):
+    pb, n1 = muros["Muro PB"], muros["Muro N1"]
+    ligado(del_valle, control, "edificio", [pb, n1])
+    capturar(archivos_en_memoria, obra, control, lotes[0], [pb], 100)
+    capturar(archivos_en_memoria, obra, control, lotes[0], [n1], 99)
+    borrador = borradores.crear(control, del_valle)
+
+    assert _unidades(borrador) == {}
+
+    capturar(archivos_en_memoria, obra, control, lotes[0], [n1], 100)
+    assert _unidades(borrador) == {"4.2.1": [("Entrega de Edificio 1", "", "")]}
+
+
+def test_por_nivel_el_nivel_al_99_no_cuenta_y_el_del_100_si(
+    obra, control, del_valle, lotes, muros, archivos_en_memoria
+):
+    n1, n2 = muros["Muro N1"], muros["Muro N2"]
+    ligado(del_valle, control, "nivel", [n1, n2])
+    capturar(archivos_en_memoria, obra, control, lotes[0], [n1], 99)
+    capturar(archivos_en_memoria, obra, control, lotes[0], [n2], 100)
+
+    borrador = borradores.crear(control, del_valle)
+
+    assert _unidades(borrador) == {"4.2.1": [("Entrega de Edificio 1", "N2", "")]}

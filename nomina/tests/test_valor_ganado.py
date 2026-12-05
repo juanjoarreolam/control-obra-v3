@@ -389,3 +389,26 @@ def test_dos_maistros_que_suben_la_misma_partida_el_mismo_dia_ganan_cada_uno_su_
 
     # El 50 % de 5,891.07 (2,945.535) y el 25 % (1,472.7675), cada uno en centavos.
     assert de_la_semana == {"Chuy Ibarra": D("2945.54"), "Pedro Soto": D("1472.77")}
+
+
+def test_el_valor_ganado_gana_el_porcentaje_libre_tal_cual(time_machine, archivos_en_memoria):
+    """El % libre (#22): Muros del Edificio 1 de 32.5 m2, propia (1,914.59775 a salario base y
+    2,600.00 a salario real), sube de 0 a 40 % en S y de 40 a 67 % en la siguiente: Chuy gana el 40
+    y luego el 27 % (no el 50 ni el 25, ni los pasos de 50 a 75). Su réplica del Edificio 2, de un
+    contratista, sube de 0 a 40 % en S y no le gana nada a nadie."""
+    g = arboleda(contenido=muros_del_edificio_1_de("32.5"))
+    chuy = crear_maistro(g.obra, nombre="Chuy Ibarra")
+    with alcance_falso() as alcance:
+        dar_a_un_contratista(alcance, g.muros(2))
+        el_dia(time_machine, MARTES)
+        capturar_con_foto(archivos_en_memoria, g.residente, g.obra, [g.muros(1)], 40, maistro=chuy)
+        capturar_con_foto(archivos_en_memoria, g.residente, g.obra, [g.muros(2)], 40)
+        el_dia(time_machine, MARTES_SIGUIENTE)
+        capturar_con_foto(archivos_en_memoria, g.residente, g.obra, [g.muros(1)], 67, maistro=chuy)
+
+        ganado = valor_ganado.de_la_obra(g.obra)
+
+    assert _las_dos(ganado, g.obra, S) == {"Chuy Ibarra": (D("765.84"), D("1040.00"))}
+    assert _las_dos(ganado, g.obra, MARTES_SIGUIENTE - datetime.timedelta(days=1)) == {
+        "Chuy Ibarra": (D("516.94"), D("702.00"))
+    }

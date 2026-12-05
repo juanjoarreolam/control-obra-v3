@@ -304,7 +304,7 @@ def _captura(cliente, bucket, lote_pk: int) -> "_Peticion":
     lote = _lote(Lote, lote_pk)
     presupuesto = lote.renglon.presupuesto
     la_hoja = hoja.de(presupuesto, lote)
-    fila = next((f for f in la_hoja.capturables if f.paso < max(reglas.PASOS)), None)
+    fila = next((f for f in la_hoja.capturables if f.paso < max(reglas.ATAJOS)), None)
     if fila is None:
         raise SinConQue
     ruta = reverse("avance:lote", args=[presupuesto.pk, lote.pk])
@@ -316,7 +316,7 @@ def _captura(cliente, bucket, lote_pk: int) -> "_Peticion":
     bucket.subir(subida.url, foto, subida.cabeceras)
     datos = {
         "partida": [fila.partida.pk],
-        "paso": str(next(p for p in reglas.PASOS if p > fila.paso)),
+        "paso": str(next(p for p in reglas.ATAJOS if p > fila.paso)),
         "foto": [subida.ficha],
         "mandar": "1",
     }

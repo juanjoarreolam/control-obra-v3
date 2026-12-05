@@ -94,10 +94,11 @@ EDIFICIO_DEL_SINTETICO = D("17896.80")
 EDIFICIO_SIN_LA_BOLSA = D("17772.4444")
 
 
-def importes_redondos() -> bytes:
+def importes_redondos(muros=100, cimentacion=300, limpieza=500) -> bytes:
     """El sintético con el Edificio 1 a importes redondos, con un concepto nuevo de 100 el m2:
     «Muros» (21) de 100, «Cimentación» (23) de 300 y un agrupador más, «Limpieza» (25, con su
-    concepto 26), de 500. Los edificios 2 y 3 quedan como estaban."""
+    concepto 26), de 500 (o los importes que se le den, múltiplos de 100). Los edificios 2 y 3
+    quedan como estaban."""
     muro = next(r for r in opus_sintetico.recursos() if r["RecursoId"] == 701)
     cien = {**muro, "RecursoId": 703, "Clave": "C-CIEN", "CostoUnitario": D("100")}
     medio_bulto = {
@@ -107,11 +108,13 @@ def importes_redondos() -> bytes:
         "Cantidad": D("0.5"),
         "Total": D("100"),
     }
-    total = 2 * EDIFICIO_DEL_SINTETICO + 900
+    edificio_1 = muros + cimentacion + limpieza
+    total = 2 * EDIFICIO_DEL_SINTETICO + edificio_1
     renglones = []
     for renglon in opus_sintetico.renglones():
         rid = renglon["RenglonDePresupuestoId"]
-        importe = {1: total, 2: total, 3: total, 20: 900, 21: 100, 22: 100, 23: 300, 24: 300}
+        importe = {1: total, 2: total, 3: total, 20: edificio_1, 21: muros, 22: muros}
+        importe |= {23: cimentacion, 24: cimentacion}
         if rid in importe:
             renglon["Total"] = D(importe[rid])
         if rid in (22, 24):
@@ -125,8 +128,8 @@ def importes_redondos() -> bytes:
                 {**muros, "RenglonDePresupuestoId": 25, "Indice": 3, "Descripcion": "Limpieza"},
                 {**concepto, "RenglonDePresupuestoId": 26, "RenglonPadreId": 25},
             ]
-            renglones[-2]["Total"] = renglones[-1]["Total"] = D("500")
-            renglones[-1]["Cantidad"] = D("5")
+            renglones[-2]["Total"] = renglones[-1]["Total"] = D(limpieza)
+            renglones[-1]["Cantidad"] = D(limpieza) / 100
     return archivo_sintetico(
         renglones=renglones,
         recursos=[*opus_sintetico.recursos(), cien],
