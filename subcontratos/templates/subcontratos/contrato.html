@@ -16,7 +16,7 @@
       <div class="cabecera__acciones">
         {% if ve_estimaciones %}<a class="boton boton--secundario" href="{% url 'subcontratos:estimaciones' contrato.pk %}">Estimaciones del {{ contrato.folio }}</a>{% endif %}
         {% if autorizado %}<a class="boton boton--secundario" href="{% url 'subcontratos:pagos' contrato.pk %}" title="Del anticipo y de las estimaciones autorizadas">Pagos del {{ contrato.folio }}</a>{% endif %}
-        {% if envia or edita %}<a class="boton boton--secundario" href="{% url 'subcontratos:datos' contrato.pk %}">{% if en_borrador %}Editar datos{% else %}Cambiar IVA o retención{% endif %}</a>{% endif %}
+        {% if envia or edita %}<a class="boton boton--secundario" href="{% url 'subcontratos:datos' contrato.pk %}">{% if en_borrador %}Editar datos{% else %}Cambiar IVA o retenciones{% endif %}</a>{% endif %}
         {% if envia %}
           <form method="post" action="{% url 'subcontratos:enviar' contrato.pk %}">
             {% csrf_token %}

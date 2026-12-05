@@ -73,14 +73,29 @@ def test_el_borrador_calcula_cada_retencion_y_el_liquido_resta_su_suma(con_dos):
     assert fila.liquido == D("11874.69")
 
 
-def test_enviar_congela_cada_retencion_aunque_despues_cambie_su_porcentaje(con_dos, control):
+def test_enviar_congela_cada_retencion_aunque_un_cambio_autorizado_les_mueva_el_porcentaje(
+    con_dos, control, direccion
+):
     enviada = estimaciones.enviar(control, con_dos)
-    # Directo en la lista: el cambio al contrato que mueve el % de una es de otro ticket.
-    RetencionDelContrato.objects.filter(contrato=con_dos).update(porcentaje=D("3"))
+    cambio = contratos.proponer_cambio(
+        control,
+        con_dos,
+        "Convenio",
+        contratos.Retencion(D("3"), FONDO),
+        contratos.Retencion(D("1"), VICIOS),
+    )
+    contratos.autorizar_cambio(direccion, cambio)
 
     fila = estimaciones.de(enviada).caratula.actual
     assert _por_retencion(fila) == [(FONDO, D("617.28")), (VICIOS, D("246.91"))]
+    enviada.refresh_from_db()
     assert (fila.liquido, enviada.liquido) == (D("11874.69"), D("11874.69"))
+    # Control: rechazada, vuelve a borrador y retiene con los % de hoy.
+    estimaciones.rechazar(direccion, enviada, "Revisa el periodo")
+    assert _por_retencion(estimaciones.borrador(con_dos).caratula.actual) == [
+        (FONDO, D("370.37")),
+        (VICIOS, D("123.46")),
+    ]
 
 
 def _sobrescritas(fila) -> list[tuple[str, D, D, str]]:
@@ -118,7 +133,7 @@ def test_no_se_sobrescribe_la_retencion_de_otro_contrato(obra, control, con_dos)
 
     with pytest.raises(estimaciones.EstimacionRechazada, match="no es de este contrato"):
         estimaciones.sobrescribir_retencion(
-            con_dos, contratos.la_retencion(otro), monto=D("10"), motivo="Por error"
+            con_dos, otro.retenciones.get(), monto=D("10"), motivo="Por error"
         )
     assert _por_retencion(estimaciones.borrador(con_dos).caratula.actual) == [
         (FONDO, D("617.28")),
@@ -145,17 +160,3 @@ def test_con_solo_lo_retenido_a_la_fecha_de_alta_ya_iba_y_su_anticipo_del_alta_e
     assert _retenciones(nuevo) == []
     assert not pagos.tiene_anticipos_de_antes_del_alta(nuevo)
     assert pagos.saldo_por_pagar(nuevo) == D("34800.00")
-
-
-def test_un_cambio_autorizado_le_da_la_retencion_al_contrato_que_no_la_llevaba(
-    obra, control, direccion, muros
-):
-    elegido = del_caso_base(obra, control, direccion, muros, retencion=D("0"))
-    with pytest.raises(contratos.ContratoRechazado, match="no modifica nada"):
-        contratos.proponer_cambio(control, elegido, "Sin retención", contratos.Retencion(D("0")))
-
-    cambio = contratos.proponer_cambio(control, elegido, "Retiene 5 %", contratos.Retencion(D("5")))
-    assert (contratos.plan_del_cambio(cambio).retencion, _retenciones(elegido)) == (D("5"), [])
-
-    contratos.autorizar_cambio(direccion, cambio)
-    assert _retenciones(elegido) == [("Retención", D("5.00"), D("0.00"))]

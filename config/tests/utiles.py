@@ -126,7 +126,10 @@ def por_autorizar_en_otra_obra(archivos_en_memoria, nombre: str, sufijo: str):
     con_cambio = contrato_por_autorizar(otra, control, edificios=(2,))
     subcontratos.autorizar(otra.direccion, con_cambio)
     subcontratos.proponer_cambio(
-        control, con_cambio, "Sube la retención", subcontratos.Retencion(D("5"))
+        control,
+        con_cambio,
+        "Sube la retención",
+        subcontratos.RetencionNueva("Fondo de garantía", D("5")),
     )
     con_estimacion = contrato_por_autorizar(otra, control, posicion="Cimentación", edificios=(1,))
     subcontratos.autorizar(otra.direccion, con_estimacion)

@@ -244,7 +244,10 @@ def _subcontratos(g, con_todo, memoria):
     con_cambio = contrato_por_autorizar(g, control, edificios=(2,))
     subcontratos.autorizar(g.direccion, con_cambio)
     subcontratos.proponer_cambio(
-        control, con_cambio, "Sube la retención", subcontratos.Retencion(D("5"))
+        control,
+        con_cambio,
+        "Sube la retención",
+        subcontratos.RetencionNueva("Fondo de garantía", D("5")),
     )
     # Un destajo se estima por semana terminada: lo estimado se autorizó y capturó antes, y el
     # borrador siguiente es el de la semana del 12/10, con lo capturado el 14.

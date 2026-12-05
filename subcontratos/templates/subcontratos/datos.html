@@ -29,11 +29,36 @@
     </div>
   {% else %}
     <div class="titulo">
-      <h1>Cambiar IVA o retención</h1>
+      <h1>Cambiar IVA o retenciones</h1>
       <p class="tenue">El {{ contrato.folio }} está autorizado: el cambio surte efecto cuando dirección lo autorice.</p>
     </div>
     <div class="en-columnas">
-      {% include "_formulario.html" with boton="Enviar el cambio a autorización" %}
+      <form method="post" class="formulario" data-cambio-de-condiciones>
+        {% csrf_token %}
+        {{ form.non_field_errors }}
+        <div>{{ form.iva.as_field_group }}</div>
+        <fieldset data-retenciones-del-cambio>
+          <legend>Retenciones al contratista</legend>
+          <p class="tenue">Cada una retiene su % del importe sin IVA de cada estimación. Solo se quita la que no tiene nada retenido a la fecha de alta ni ha salido en una estimación enviada; a las demás, bájales el % a cero.</p>
+          {% for una in form.de_cada_retencion %}
+            <fieldset data-retencion-del-cambio="{{ una.retencion.nombre }}">
+              <legend data-nombre-de-la-retencion>{{ una.retencion.nombre }}</legend>
+              <div>{{ una.porcentaje.as_field_group }}</div>
+              <div>
+                {{ una.quitar.errors }}
+                <label><input type="checkbox" name="{{ una.quitar.html_name }}" id="{{ una.quitar.id_for_label }}"{% if una.quitar.value %} checked{% endif %}> <span>{{ una.quitar.label }}</span></label>
+              </div>
+            </fieldset>
+          {% endfor %}
+          <fieldset data-retencion-nueva>
+            <legend>Retención nueva</legend>
+            <div>{{ form.nombre_de_la_nueva.as_field_group }}</div>
+            <div>{{ form.porcentaje_de_la_nueva.as_field_group }}</div>
+          </fieldset>
+        </fieldset>
+        <div>{{ form.descripcion.as_field_group }}</div>
+        <button type="submit" class="boton">Enviar el cambio a autorización</button>
+      </form>
     </div>
   {% endif %}
 {% endblock %}

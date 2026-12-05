@@ -205,8 +205,10 @@ def test_un_cambio_de_iva_y_un_anticipo_de_un_autorizado_van_por_autorizar(
     autorizado(de_block, control, direccion)
     client.force_login(control)
 
+    suya = de_block.retenciones.get()
     client.post(
-        _url("datos", de_block.pk), {"iva": "8", "retencion": "5", "descripcion": "Baja el IVA"}
+        _url("datos", de_block.pk),
+        {"iva": "8", f"porcentaje_{suya.pk}": "5", "descripcion": "Baja el IVA"},
     )
     client.post(
         _url("anticipos", de_block.pk),
@@ -566,7 +568,9 @@ def test_las_vistas_del_cambio_preguntan_por_quien_lo_propuso_y_no_por_quien_env
         control, c1, "Sube el precio", contratos.Precio(pb.clave, D("1200"))
     )
     dos = contratos.proponer_cambio(gerente, c1, "Baja el IVA", contratos.Iva(D("8")))
-    tres = contratos.proponer_cambio(control, c1, "Baja la retención", contratos.Retencion(D("3")))
+    tres = contratos.proponer_cambio(
+        control, c1, "Baja la retención", contratos.Retencion(D("3"), contratos.RETENCION)
+    )
     client.force_login(gerente)
 
     detalle = client.get(_url("contrato", c1.pk)).text
