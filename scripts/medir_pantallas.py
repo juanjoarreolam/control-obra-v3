@@ -384,7 +384,7 @@ def _varios_lotes(presupuesto_pk: int) -> "_Peticion":
     editables = semanas.editables(presupuesto.obra)
     if not (lotes and posiciones and editables):
         raise SinConQue
-    datos: dict = {varios_lotes.campo(p): str(max(reglas.ATAJOS)) for p in posiciones}
+    datos: dict = {varios_lotes.campo(p): str(max(reglas.PASOS)) for p in posiciones}
     datos["lote"] = [str(lote.pk) for lote in lotes]
     datos["semana"] = editables[-1].inicio.isoformat()
     return _Peticion(reverse("programa:en_masa", args=[presupuesto.pk]), datos)
