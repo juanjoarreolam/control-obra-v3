@@ -468,7 +468,7 @@ def test_deducciones_y_sobrescrituras_piden_texto_motivo_y_montos_validos(
         estimaciones.sobrescribir_amortizacion(del_block, monto=D("-1"), motivo="Así")
     with pytest.raises(estimaciones.EstimacionRechazada, match="motivo"):
         estimaciones.sobrescribir_retencion(
-            del_block, contratos.la_retencion(del_block), monto=D("-10"), motivo=""
+            del_block, contratos.la_retencion(del_block), monto=D("10"), motivo=""
         )
 
 

@@ -16,8 +16,10 @@ El saldo es el de los pagos del contrato (`subcontratos.pagos.estimaciones_por_p
 consulta que lee la bandeja de pendientes): el líquido congelado al enviarla menos todos sus
 pagos registrados a hoy. La amortización es la que vale en la carátula
 (`caratula.Sobrescribible`): la sobrescrita si la hay; la retención, la suma de las retenciones
-al contratista aplicadas (`caratula.retenido_en_cada_estimacion`), y las deducciones, la suma de
-las de la estimación, como en la carátula (líquido = subtotal + IVA - retenciones - deducciones).
+al contratista aplicadas (`caratula.retenido_en_cada_estimacion`); las devoluciones, la suma de
+sus devoluciones de retención (`caratula.devuelto_en_cada_estimacion`), y las deducciones, la
+suma de las de la estimación, como en la carátula (líquido = subtotal + IVA - retenciones +
+devoluciones - deducciones).
 Un número fijo de consultas, sin una por obra ni por estimación.
 """
 
@@ -33,7 +35,11 @@ from django.utils import timezone
 from obras.models import Obra
 from reportes import acceso
 from subcontratos import pagos
-from subcontratos.caratula import Sobrescribible, retenido_en_cada_estimacion
+from subcontratos.caratula import (
+    Sobrescribible,
+    devuelto_en_cada_estimacion,
+    retenido_en_cada_estimacion,
+)
 from subcontratos.models import DeduccionDeLaEstimacion, EstimacionDeSubcontrato
 
 CERO = Decimal("0.00")
@@ -67,7 +73,8 @@ class Renglon:
     fin: datetime.date
     importe: Decimal
     amortizacion: Decimal
-    retencion: Decimal  # Σ retenciones aplicadas; negativa: liberación
+    retencion: Decimal  # Σ retenciones aplicadas
+    devoluciones: Decimal  # Σ devoluciones de retención, sin IVA
     iva: Decimal
     deducciones: Decimal  # la suma de las de la estimación, como en la carátula
     liquido: Decimal
@@ -109,7 +116,11 @@ def reporte(usuario, dia: datetime.date | None = None) -> PorPagar:
             contrato__obra__in=acceso.POR_PAGAR_A_CONTRATISTAS.obras_donde_abre(usuario),
             autorizada_en__lt=hasta,
         )
-        .annotate(deducido=_deducido(), retenido=retenido_en_cada_estimacion())
+        .annotate(
+            deducido=_deducido(),
+            retenido=retenido_en_cada_estimacion(),
+            devuelto=devuelto_en_cada_estimacion(),
+        )
         .select_related("contrato__obra", "contrato__contratista")
         # El nombre de la obra es único: junta sus estimaciones para `groupby`.
         .order_by(
@@ -169,6 +180,7 @@ def _renglon(estimacion: EstimacionDeSubcontrato) -> Renglon:
         importe=estimacion.importe,
         amortizacion=amortizacion.aplicada,
         retencion=estimacion.retenido,
+        devoluciones=estimacion.devuelto,
         iva=estimacion.iva,
         deducciones=estimacion.deducido,
         liquido=estimacion.liquido,

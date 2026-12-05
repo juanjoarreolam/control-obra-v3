@@ -1148,7 +1148,8 @@ def test_el_borrador_con_importe_negativo_lleva_el_signo_antes_del_peso(
 def test_los_saldos_negativos_de_la_caratula_llevan_el_signo_antes_del_peso(
     client, obra, control, direccion, muros, capturar, time_machine
 ):
-    """Una liberación mayor que lo retenido y una amortización sin anticipo que amortizar."""
+    """Una amortización sin anticipo que amortizar. (Lo retenido ya no baja de cero: se devuelve
+    con devoluciones de retención, sin rebasarlo; spec #3.)"""
     pb, n1 = muros["Muro PB"], muros["Muro N1"]
     _hoy(time_machine, 5)
     elegido = contrato(obra, control)
@@ -1156,18 +1157,13 @@ def test_los_saldos_negativos_de_la_caratula_llevan_el_signo_antes_del_peso(
     autorizado(con_alcance(elegido, n1, D("700"), 1), control, direccion)
     _hoy(time_machine, 6)
     capturar(en_lotes(pb, 1), 100)
-    estimacion_autorizada(elegido, control, direccion)  # retiene 50
+    estimacion_autorizada(elegido, control, direccion)
     _hoy(time_machine, 7)
     capturar(en_lotes(n1, 1), 100)
-    estimaciones.sobrescribir_retencion(
-        elegido, contratos.la_retencion(elegido), monto=D("-200"), motivo="Se libera"
-    )
     estimaciones.sobrescribir_amortizacion(elegido, monto=D("100"), motivo="Se acordó")
     client.force_login(control)
 
     html = client.get(_url("borrador", elegido.pk)).text
 
     assert _cifra(html, "saldo-por-amortizar") == f"{MENOS}$100.00"
-    assert _cifra(html, "retencion-acumulada") == f"{MENOS}$150.00"
-    assert f"{MENOS}$200.00" in _texto(elemento(html, "[data-estimaciones-del-contrato]"))
     assert "$-" not in html

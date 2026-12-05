@@ -2,7 +2,8 @@ from django import forms
 
 from compras.forms_pagos import FormularioDePago
 from cuentas.models import Contratista
-from subcontratos.models import TipoDeContrato
+from cuentas.pesos import pesos
+from subcontratos.models import RetencionDelContrato, TipoDeContrato
 
 
 def _monto(etiqueta: str, *, requerido: bool = True, **opciones) -> forms.DecimalField:
@@ -169,21 +170,47 @@ class FormularioDeDeduccion(forms.Form):
 
 
 class FormularioDeSobrescritura(forms.Form):
-    """La amortización o la retención del borrador: un monto con motivo, o vacío para volver a
-    la calculada."""
+    """La amortización o la retención del borrador: un monto de cero o más con motivo, o vacío
+    para volver a la calculada."""
 
     monto = _monto("Monto", requerido=False, help_text="Vacío: vuelve a la calculada.")
     motivo = forms.CharField(label="Motivo", required=False, max_length=500)
 
-    def __init__(self, *args, negativo: bool = False, **kwargs):
+    def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        if negativo:
-            self.fields[
-                "monto"
-            ].help_text = "Negativa para liberar retención. Vacío: vuelve a la calculada."
-            self.fields["motivo"].label = "Motivo (nota al pie)"
-        else:
-            self.fields["monto"].validators.append(_cero_o_mas)
+        self.fields["monto"].validators.append(_cero_o_mas)
+
+
+class _ConLoPorDevolver(forms.Select):
+    """Cada opción, una retención con lo que tiene por devolver, marcada para las pruebas."""
+
+    def create_option(self, *args, **kwargs):
+        opcion = super().create_option(*args, **kwargs)
+        opcion["attrs"]["data-retencion-por-devolver"] = True
+        return opcion
+
+
+class FormularioDeDevolucion(forms.Form):
+    """Una devolución de retención en el borrador: una de las retenciones del contrato y el monto
+    sin IVA. Con `por_devolver` (pk de la retención -> monto), cada retención dice lo que tiene
+    por devolver."""
+
+    retencion = forms.ModelChoiceField(
+        RetencionDelContrato.objects.none(),
+        label="Retención",
+        empty_label=None,
+        widget=_ConLoPorDevolver,
+    )
+    monto = _monto("Monto sin IVA", min_value=0.01)
+
+    def __init__(self, *args, contrato, por_devolver: dict | None = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        campo = self.fields["retencion"]
+        campo.queryset = RetencionDelContrato.objects.filter(contrato=contrato)
+        if por_devolver is not None:
+            campo.label_from_instance = lambda r: (
+                f"{r.nombre} · {pesos(por_devolver[r.pk])} por devolver"
+            )
 
 
 def _cero_o_mas(valor) -> None:

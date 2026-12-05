@@ -9,8 +9,9 @@ retención de 5 % y $3,000.00 retenidos a la fecha de alta, «Muro PB» del Edif
 y un anticipo de $2,469.14 del día siguiente a su alta. Su Estimación 1 (autorizada) lleva el
 avance a 50 %: importe $12,345.67, amortización $1,234.57, IVA $1,777.78, retención $617.28 y una
 deducción de $150.00; líquido $12,121.60. Su Estimación 2 (por autorizar) lo lleva a 100 %, con la
-retención sobrescrita en -$2,000.00 (una liberación): líquido $14,888.88. Las cifras son las que
-daba la carátula con la retención única."""
+retención sobrescrita en $0.00 y una devolución de $2,000.00: líquido $14,888.88. Las cifras son
+las que daba la carátula con la retención única, donde esa devolución era una liberación (la
+retención sobrescrita en -$2,000.00; la migración `0012` de #12 la pasa a devolución)."""
 
 import contextlib
 import datetime
@@ -89,16 +90,16 @@ def el_mismo(obra, control, residente, direccion, muros, time_machine, archivos_
     estimaciones.autorizar(direccion, primera)
     _hoy(time_machine, 8)
     a(100)
-    estimaciones.sobrescribir_retencion(
-        elegido, contratos.la_retencion(elegido), monto=D("-2000"), motivo="Se libera el fondo"
-    )
+    suya = contratos.la_retencion(elegido)
+    estimaciones.sobrescribir_retencion(elegido, suya, monto=D("0"), motivo="Se libera el fondo")
+    estimaciones.agregar_devolucion(elegido, suya, monto=D("2000"))
     segunda = estimaciones.enviar(control, elegido)
     return elegido, primera, segunda
 
 
 def _cifras(estimacion) -> dict:
     """La carátula de la estimación: cada fila (número, importe, amortización, IVA, retención,
-    deducciones y líquido) y los saldos del contrato."""
+    devoluciones, deducciones y líquido) y los saldos del contrato."""
     hoja = estimaciones.de(estimacion).caratula
     return {
         "filas": [
@@ -108,6 +109,7 @@ def _cifras(estimacion) -> dict:
                 f.amortizacion.aplicada,
                 f.iva,
                 f.retenido,
+                f.devuelto,
                 f.deducciones,
                 f.liquido,
             )
@@ -115,6 +117,9 @@ def _cifras(estimacion) -> dict:
         ],
         "retenido a la fecha de alta": hoja.alta.retenido,
         "retenido acumulado": hoja.retenido,
+        "por retención": [
+            (s.retencion.nombre, s.retenido, s.devuelto, s.por_devolver) for s in hoja.por_retencion
+        ],
         "líquido acumulado": hoja.liquido_acumulado,
         "por amortizar": hoja.saldo_por_amortizar,
     }
@@ -122,11 +127,30 @@ def _cifras(estimacion) -> dict:
 
 CARATULA_DE_LA_2 = {
     "filas": [
-        (1, D("12345.67"), D("1234.57"), D("1777.78"), D("617.28"), D("150.00"), D("12121.60")),
-        (2, D("12345.67"), D("1234.57"), D("1777.78"), D("-2000.00"), D("0.00"), D("14888.88")),
+        (
+            1,
+            D("12345.67"),
+            D("1234.57"),
+            D("1777.78"),
+            D("617.28"),
+            D("0.00"),
+            D("150.00"),
+            D("12121.60"),
+        ),
+        (
+            2,
+            D("12345.67"),
+            D("1234.57"),
+            D("1777.78"),
+            D("0.00"),
+            D("2000.00"),
+            D("0.00"),
+            D("14888.88"),
+        ),
     ],
     "retenido a la fecha de alta": D("3000.00"),
-    "retenido acumulado": D("1617.28"),
+    "retenido acumulado": D("3617.28"),
+    "por retención": [("Retención", D("3617.28"), D("2000.00"), D("1617.28"))],
     "líquido acumulado": D("27010.48"),
     "por amortizar": D("0.00"),
 }
@@ -231,8 +255,9 @@ def test_cada_estimacion_conserva_su_retencion_como_la_de_retencion_y_su_liquido
             )
 
     assert _de_la_estimacion(calculada) == [("Retención", D("617.28"), None, "")]
+    # La liberación queda en cero más una devolución (`0012`, #12), con el mismo líquido.
     assert _de_la_estimacion(liberacion) == [
-        ("Retención", D("617.28"), D("-2000.00"), "Se libera el fondo")
+        ("Retención", D("617.28"), D("0.00"), "Se libera el fondo")
     ]
     assert [
         EstimacionDeSubcontrato.objects.get(pk=e.pk).liquido for e in (calculada, liberacion)

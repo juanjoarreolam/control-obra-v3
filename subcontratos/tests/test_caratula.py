@@ -190,7 +190,7 @@ def test_los_saldos_se_acumulan_con_las_autorizadas(
     assert segunda.liquido_acumulado == D("15240.00")
 
 
-def test_las_sobrescrituras_mandan_y_la_liberacion_es_retencion_negativa(
+def test_las_sobrescrituras_mandan_y_la_devolucion_suma_al_liquido(
     obra, control, residente, direccion, muros, time_machine, archivos_en_memoria
 ):
     _hoy(time_machine, 6)
@@ -204,9 +204,9 @@ def test_las_sobrescrituras_mandan_y_la_liberacion_es_retencion_negativa(
     )
     _a(archivos_en_memoria, obra, residente, muros, 25)
     estimaciones.sobrescribir_amortizacion(elegido, monto=D("1000"), motivo="Acuerdo de obra")
-    estimaciones.sobrescribir_retencion(
-        elegido, contratos.la_retencion(elegido), monto=D("-2000"), motivo="Se libera el fondo"
-    )
+    suya = contratos.la_retencion(elegido)
+    estimaciones.sobrescribir_retencion(elegido, suya, monto=D("0"), motivo="Se libera el fondo")
+    estimaciones.agregar_devolucion(elegido, suya, monto=D("2000"))
     estimaciones.agregar_deduccion(elegido, texto="Préstamo", monto=D("440"))
 
     fila = estimaciones.borrador(elegido).caratula.actual
@@ -215,10 +215,16 @@ def test_las_sobrescrituras_mandan_y_la_liberacion_es_retencion_negativa(
     assert fila.subtotal == D("9000.00")
     assert fila.iva == D("1440.00")
     (retencion,) = fila.retenciones
-    assert (retencion.calculada, retencion.aplicada) == (D("500.00"), D("-2000"))
+    assert (retencion.calculada, retencion.aplicada) == (D("500.00"), D("0"))
+    assert fila.devuelto == D("2000.00")
     assert fila.deducciones == D("440")
     assert fila.liquido == D("12000.00")
-    assert estimaciones.borrador(elegido).caratula.retenido == D("0.00")
+    (saldo,) = estimaciones.borrador(elegido).caratula.por_retencion
+    assert (saldo.retenido, saldo.devuelto, saldo.por_devolver) == (
+        D("2000.00"),
+        D("2000.00"),
+        D("0.00"),
+    )
 
     estimaciones.sobrescribir_amortizacion(elegido, monto=None, motivo="")
     assert estimaciones.borrador(elegido).caratula.actual.amortizacion.aplicada == D("3000.00")

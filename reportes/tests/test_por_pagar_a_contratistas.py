@@ -149,7 +149,7 @@ def test_el_renglon_lleva_contratista_tipo_folio_periodo_y_sus_montos(bosques, a
 
 
 def test_la_amortizacion_y_la_retencion_son_las_sobrescritas_si_las_hay(bosques, admin, director):
-    """Como en la carátula: una liberación es una retención sobrescrita negativa."""
+    """Como en la carátula: la retención es la sobrescrita, si la hay."""
     elegida = autorizada(
         contrato(bosques, "Ramírez", admin, tipo="subcontrato"),
         admin,
@@ -162,14 +162,14 @@ def test_la_amortizacion_y_la_retencion_son_las_sobrescritas_si_las_hay(bosques,
     )
     elegida.amortizacion_sobrescrita, elegida.motivo_de_la_amortizacion = D("1000"), "Acuerdo"
     elegida.save()
-    elegida.retenciones.update(sobrescrita=D("-200"), motivo="Liberación")
+    elegida.retenciones.update(sobrescrita=D("200"), motivo="Acuerdo")
 
     [renglon] = por_pagar.reporte(director).obras[0].renglones
 
     assert (renglon.tipo, renglon.amortizacion, renglon.retencion) == (
         "Subcontrato",
         D("1000.00"),
-        D("-200.00"),
+        D("200.00"),
     )
 
 

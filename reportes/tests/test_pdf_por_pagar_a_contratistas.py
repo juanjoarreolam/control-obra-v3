@@ -21,8 +21,8 @@ pytestmark = pytest.mark.django_db
 URL = reverse("reportes:por_pagar_pdf")
 PANTALLA = reverse("reportes:por_pagar")
 ROTULOS = (
-    "Contratista Tipo Folio Periodo Importe Amortización Retención IVA Deducciones Líquido "
-    "Pagado Por pagar"
+    "Contratista Tipo Folio Periodo Importe Amortización Retención Devoluciones IVA Deducciones "
+    "Líquido Pagado Por pagar"
 )
 NADA_POR_PAGAR = (
     "No hay nada por pagar a contratistas en esta semana ni pendiente de semanas anteriores."
@@ -67,7 +67,7 @@ def test_cada_obra_lleva_sus_renglones_su_subtotal_y_al_final_el_total(
     zuniga = renglon(lineas, "Zúñiga")
     assert lineas[ramirez] == (
         "Ramírez Destajo C-1 · E-2 23/11/2026 al 29/11/2026 $10,000.00 $1,500.00 $500.00 "
-        "$1,280.00 $0.00 $9,280.00 $3,000.00 $6,280.00"
+        "$0.00 $1,280.00 $0.00 $9,280.00 $3,000.00 $6,280.00"
     )
     assert lineas[alvarado].endswith("$4,640.00 $0.00 $4,640.00")
     assert lineas[zuniga].endswith("$2,320.00 $0.00 $2,320.00")
@@ -87,7 +87,7 @@ def test_cada_dato_del_renglon_va_bajo_su_rotulo(client, director, de_la_semana)
     assert lineas[lineas.index("Bosques") + 1] == ROTULOS
     assert lineas[ramirez] == (
         "Ramírez Destajo C-1 · E-2 23/11/2026 al 29/11/2026 $10,000.00 $1,500.00 $500.00 "
-        "$1,280.00 $0.00 $9,280.00 $3,000.00 $6,280.00"
+        "$0.00 $1,280.00 $0.00 $9,280.00 $3,000.00 $6,280.00"
     )
 
 

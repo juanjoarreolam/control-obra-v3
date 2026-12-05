@@ -128,7 +128,9 @@ def test_el_renglon_es_el_mismo_antes_y_despues_de_migrar(bosques, admin, direct
             motivo_de_la_retencion="Liberación",
         )
 
-    # Lo que el reporte decía con la retención única: la calculada, o la sobrescrita si la hay.
+    # Lo que el reporte decía con la retención única: la calculada, o la sobrescrita si la hay. La
+    # liberación (la sobrescrita en negativo) queda en cero más una devolución (`0012`, #12): el
+    # líquido es el mismo.
     assert _renglones(director) == [
         (
             "C-1 · E-1",
@@ -143,9 +145,11 @@ def test_el_renglon_es_el_mismo_antes_y_despues_de_migrar(bosques, admin, direct
             "C-1 · E-2",
             D("10000.00"),
             D("1500.00"),
-            D("-200.00"),
+            D("0.00"),
             D("1280.00"),
             D("0.00"),
             D("9980.00"),
         ),
     ]
+    (obra,) = por_pagar.reporte(director).obras
+    assert [r.devoluciones for r in obra.renglones] == [D("0.00"), D("200.00")]
