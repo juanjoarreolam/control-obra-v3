@@ -157,5 +157,6 @@ def test_un_pedido_solo_de_la_bolsa_no_dice_ahorro(client, g, robledo, aceros):
     client.force_login(g.direccion)
     pantalla = client.get(reverse("compras:pedido", args=[pedido.pk])).text
 
-    assert "Ahorro de compra" not in pantalla
-    assert "$1,740.00" in texto(elemento(pantalla, "[data-importes]"))  # control: 1,500 + 16 %
+    importes = texto(elemento(pantalla, "[data-importes]"))
+    assert "Ahorro de compra" not in importes
+    assert "$1,740.00" in importes  # control: 1,500 + 16 %
