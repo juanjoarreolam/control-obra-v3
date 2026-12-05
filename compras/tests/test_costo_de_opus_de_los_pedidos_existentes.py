@@ -210,16 +210,67 @@ def test_no_toca_lo_ya_congelado(g, aceros, robledo):
     assert (_costo(congelado, VARILLA), _costo(sin_costo, VARILLA)) == (D("19500"), D("18000"))
 
 
+def _cambiar_el_archivo_de_la_version_1(g, cambiar) -> None:
+    """Le aplica `cambiar` a los datos del archivo del importador con que se publicó la versión
+    1, como quedó guardado."""
+    archivo = Version.objects.get(presupuesto=g.presupuesto, numero=1).archivo
+    datos = json.loads(gzip.decompress(bytes(archivo.contenido)))
+    cambiar(datos)
+    archivo.contenido = gzip.compress(json.dumps(datos).encode())
+    archivo.save()
+
+
+def _recurso_del_archivo(datos: dict, clave: str) -> dict:
+    (recurso,) = [r for r in datos["recursos"] if r["clave"] == clave]
+    return recurso
+
+
 def test_lee_el_archivo_publicado_con_el_formato_anterior(g, aceros, robledo):
     # Las versiones publicadas antes de que el importador leyera salarios traen el formato 1,
     # sin salario base ni FSR, que el lector de hoy ya no acepta.
-    archivo = Version.objects.get(presupuesto=g.presupuesto, numero=1).archivo
-    datos = json.loads(gzip.decompress(bytes(archivo.contenido)))
-    datos["version"] = 1
-    for recurso in datos["recursos"]:
-        del recurso["salario_base"], recurso["fsr"]
-    archivo.contenido = gzip.compress(json.dumps(datos).encode())
-    archivo.save()
+    def al_formato_1(datos):
+        datos["version"] = 1
+        for recurso in datos["recursos"]:
+            del recurso["salario_base"], recurso["fsr"]
+
+    _cambiar_el_archivo_de_la_version_1(g, al_formato_1)
+    pedido = _pedido(g, aceros, robledo, _el(1, 11))
+
+    _migrar()
+
+    assert _costo(pedido, VARILLA) == D("18000")
+
+
+def test_el_recurso_que_no_llega_a_la_explosion_no_es_insumo_de_la_version(g, aceros, robledo):
+    # El archivo de la versión 1 trae la grava entre sus recursos, a 350.00, pero ninguna línea
+    # de su explosión la lleva: no es recurso hoja, así que en esa versión no venía.
+    def con_la_grava_sin_explosion(datos):
+        varilla = _recurso_del_archivo(datos, VARILLA)
+        datos["recursos"].append({**varilla, "id": 9001, "clave": GRAVA, "costo": "350.000000"})
+
+    _cambiar_el_archivo_de_la_version_1(g, con_la_grava_sin_explosion)
+    pedido = _pedido(g, aceros, robledo, _el(1, 11), grava=True)
+
+    _migrar()
+
+    assert (_costo(pedido, VARILLA), _costo(pedido, GRAVA)) == (D("18000"), None)
+
+
+def test_de_dos_recursos_hoja_con_la_misma_clave_toma_el_primero_por_id(g, aceros, robledo):
+    # Como al publicar (`PresupuestoOpus.hojas_por_clave`): la varilla viene dos veces en la
+    # explosión de la versión 1, y el recurso de id mayor, a 19,000.00, no cuenta.
+    def con_otra_varilla(datos):
+        varilla = _recurso_del_archivo(datos, VARILLA)
+        otra = {**varilla, "id": int(varilla["id"]) + 9000, "costo": "19000.000000"}
+        datos["recursos"].append(otra)
+        (con_varilla, *_) = [
+            fila
+            for fila in datos["explosion_por_unidad"]
+            if any(int(linea[0]) == int(varilla["id"]) for linea in fila["insumos"])
+        ]
+        con_varilla["insumos"].append([otra["id"], "1", "1"])
+
+    _cambiar_el_archivo_de_la_version_1(g, con_otra_varilla)
     pedido = _pedido(g, aceros, robledo, _el(1, 11))
 
     _migrar()

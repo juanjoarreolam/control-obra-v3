@@ -67,9 +67,12 @@ def robledo():
     )
 
 
-def _pedir(g, proveedor: str, empresa, *, cemento=None, varilla=False) -> Pedido:
+def _pedir(
+    g, proveedor: str, empresa, *, cemento=None, varilla=False, estado=EstadoDePedido.EMITIDO
+) -> Pedido:
     """Requisita y le pide a `proveedor` el cemento en `cemento` (cantidad, precio) y, con
-    `varilla`, 100 PZA de varilla a 110.00. Sale emitido."""
+    `varilla`, 100 PZA de varilla a 110.00. Sale emitido (`estado`): el motivo solo cuenta si
+    rebasa el umbral de la obra (`_por_autorizar`)."""
     a_quien = proveedores.obtener_o_dar_de_alta(g.compras, proveedor)
     renglones, precios = [], []
     if varilla:
@@ -87,8 +90,27 @@ def _pedir(g, proveedor: str, empresa, *, cemento=None, varilla=False) -> Pedido
             requisicion.renglones.order_by("pk"), renglones, precios, strict=True
         )
     ]
-    pedido = pedidos.crear(g.compras, g.obra, a_quien, empresa, del_pedido)
-    assert pedido.estado == EstadoDePedido.EMITIDO
+    pedido = pedidos.crear(
+        g.compras,
+        g.obra,
+        a_quien,
+        empresa,
+        del_pedido,
+        motivo_de_autorizacion="No hay otro proveedor en la región",
+    )
+    assert pedido.estado == estado
+    return pedido
+
+
+def _por_autorizar(g, proveedor: str, empresa, **que) -> Pedido:
+    """Como `_pedir`, con el umbral de la obra en 1,000.00 mientras se crea: queda por
+    autorizar, sin folio ni fecha de emisión."""
+    umbral = g.obra.umbral_de_autorizacion
+    g.obra.umbral_de_autorizacion = D("1000")
+    g.obra.save()
+    pedido = _pedir(g, proveedor, empresa, estado=EstadoDePedido.POR_AUTORIZAR, **que)
+    g.obra.umbral_de_autorizacion = umbral
+    g.obra.save()
     return pedido
 
 
@@ -99,14 +121,14 @@ NOCHE = datetime.datetime(2026, 12, 4, 5, 30, tzinfo=datetime.UTC)
 @pytest.fixture
 def con_otros(g, robledo, time_machine):
     """El pedido A emitido (496.00) la noche del 3/12 y los que no cuentan: B cancelado (300.00),
-    C por autorizar (200.00) y uno de otra obra (700.00). Devuelve A."""
+    C por autorizar (200.00), D rechazado (500.00) y uno de otra obra (700.00). Devuelve A."""
     time_machine.move_to(NOCHE, tick=False)
     a = _pedir(g, "Aceros del Norte", robledo, cemento=("40", "265"), varilla=True)
     b = _pedir(g, "Materiales Laguna", robledo, cemento=("40", "242.50"))
     pedidos.cancelar(g.compras, b, "Se pidió dos veces")
-    c = _pedir(g, "Cementera del Valle", robledo, cemento=("40", "245"))
-    # Por autorizar sin pasar por el umbral: su motivo es de otro ticket (#6).
-    Pedido.objects.filter(pk=c.pk).update(estado=EstadoDePedido.POR_AUTORIZAR)
+    _por_autorizar(g, "Cementera del Valle", robledo, cemento=("40", "245"))
+    d = _por_autorizar(g, "Concretos del Bajío", robledo, cemento=("40", "237.50"))
+    pedidos.rechazar(g.direccion, d, "Pide otra cotización")
     otra = _obra(obra="Bosques Cedros", sufijo="-cedros")
     _pedir(otra, "Aceros del Norte", robledo, cemento=("40", "232.50"))
     return a
@@ -167,6 +189,42 @@ def test_la_tabla_por_insumo_va_en_unidad_de_opus(g, con_otros):
         (VARILLA, D("0.672"), D("18000.00"), D("16369.05"), D("1096.00")),
         (CEMENTO, D("40"), D("250.00"), D("265.00"), D("-600.00")),
     ]
+
+
+@pytest.fixture
+def autorizado_otro_dia(g, robledo, time_machine):
+    """El pedido de varilla se crea el jueves 3/12 a las 23:30 y queda por autorizar; diez
+    minutos después se crea y se emite el de cemento; dirección autoriza el de varilla el viernes
+    4/12 a las 23:40 (en UTC ya es sábado 5). Devuelve (el de cemento, el de varilla)."""
+    time_machine.move_to(NOCHE, tick=False)
+    de_varilla = _por_autorizar(g, "Aceros del Norte", robledo, varilla=True)
+    time_machine.move_to(NOCHE + datetime.timedelta(minutes=10), tick=False)
+    de_cemento = _pedir(g, "Materiales Laguna", robledo, cemento=("40", "265"))
+    time_machine.move_to(NOCHE + datetime.timedelta(days=1, minutes=10), tick=False)
+    pedidos.autorizar(g.direccion, de_varilla)
+    return de_cemento, de_varilla
+
+
+def test_la_fecha_es_la_de_emision_y_van_del_emitido_antes_al_emitido_despues(
+    g, autorizado_otro_dia
+):
+    de_cemento, de_varilla = autorizado_otro_dia
+
+    reporte = ahorro_de_compra.reporte(g.obra)
+
+    # El de varilla se creó primero, pero se emitió al autorizarlo: va después y con esa fecha.
+    assert [(fila.pedido, fila.fecha) for fila in reporte.pedidos] == [
+        (de_cemento, datetime.date(2026, 12, 3)),
+        (de_varilla, datetime.date(2026, 12, 4)),
+    ]
+
+
+def test_la_tabla_por_insumo_va_en_el_orden_de_la_clave(g, autorizado_otro_dia):
+    reporte = ahorro_de_compra.reporte(g.obra)
+
+    # El primer pedido del reporte es el de cemento (MAT-CEM); la varilla es MAT-ARE.
+    assert reporte.pedidos[0].pedido.proveedor.nombre == "Materiales Laguna"
+    assert [fila.insumo.clave for fila in reporte.insumos] == [VARILLA, CEMENTO]
 
 
 def test_los_articulos_de_la_bolsa_no_cuentan(g, robledo):
@@ -237,9 +295,13 @@ def test_la_pantalla_dice_el_total_cada_pedido_y_cada_insumo(client, g, con_otro
     assert texto(elemento(varilla, "[data-etiqueta=Ahorro]")) == "$1,096.00"
     assert texto(elemento(cemento, "[data-etiqueta=Cantidad]")) == "40 SACO"
     assert texto(elemento(cemento, "[data-etiqueta=Ahorro]")) == "\N{MINUS SIGN}$600.00"
-    # Lo que no cuenta no sale: ni el cancelado ni el por autorizar.
+    # El pie de cada tabla repite el total del lado.
+    assert texto(elemento(html, "[data-total-por-pedido]")) == "$496.00"
+    assert texto(elemento(html, "[data-total-por-insumo]")) == "$496.00"
+    # Lo que no cuenta no sale: ni el cancelado, ni el por autorizar ni el rechazado.
     assert "Materiales Laguna" not in html
     assert "Cementera del Valle" not in html
+    assert "Concretos del Bajío" not in html
 
 
 def test_sin_pedidos_lo_dice_en_lugar_de_las_tablas(client, g):

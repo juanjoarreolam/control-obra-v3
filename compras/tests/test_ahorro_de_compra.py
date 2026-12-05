@@ -132,14 +132,18 @@ def test_el_ahorro_es_un_monto_que_solo_ve_quien_ve_costos(client, g, pza, roble
     asignar(almacenista, "almacenista", g.obra)
 
     client.force_login(almacenista)
-    pantalla = client.get(url).text
+    respuesta = client.get(url)
+    pantalla = respuesta.text
     assert "Ahorro de compra" not in pantalla
     assert "496.00" not in pantalla
     assert "Varilla corrugada" in texto(elemento(pantalla, "[data-insumos]"))  # control
+    # README «Convenciones»: el monto que no debe ver tampoco se pasa a la plantilla.
+    assert respuesta.context["ahorro_de_compra"] is None
 
     client.force_login(g.direccion)
-    pantalla = client.get(url).text
-    assert texto(elemento(pantalla, "[data-ahorro-de-compra]")) == "$496.00"
+    respuesta = client.get(url)
+    assert texto(elemento(respuesta.text, "[data-ahorro-de-compra]")) == "$496.00"
+    assert respuesta.context["ahorro_de_compra"] == D("496.00")
 
 
 def test_el_sobrecosto_sale_como_ahorro_negativo(client, g, robledo, aceros):
