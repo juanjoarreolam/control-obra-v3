@@ -201,7 +201,7 @@ def test_un_cambio_que_solo_mueve_la_retencion_no_dice_nada_del_anticipo(
     )
     iva = cambio_de_iva(c1, control, "16")
 
-    assert _lineas(client, direccion, retencion) == ["La retención pasa a 3 %"]
+    assert _lineas(client, direccion, retencion) == ["Retención: de 5 % a 3 %"]
     # Control: el de IVA del mismo contrato sí dice qué pasa con el anticipo.
     assert _lineas(client, direccion, iva) == [PARTE_PAGADA]
 
@@ -359,5 +359,5 @@ def test_el_iva_y_la_retencion_con_decimales_los_dicen_a_centesimos(client, cont
     assert _lineas(client, direccion, cambio) == [
         "El IVA pasa a 10.50 %. Lo que falta por pagar del anticipo pasa de $108,000.00 a "
         "$110,500.00.",
-        "La retención pasa a 2.50 %",
+        "Retención: de 5 % a 2.50 %",
     ]
