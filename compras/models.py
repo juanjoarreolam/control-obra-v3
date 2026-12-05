@@ -815,6 +815,13 @@ class Pedido(models.Model):
     autorizado_en = models.DateTimeField(null=True)
     emitido_en = models.DateTimeField(null=True)
     motivo = models.TextField(blank=True, help_text="Del rechazo o de la cancelación.")
+    motivo_de_autorizacion = models.TextField(
+        "motivo de autorización",
+        blank=True,
+        editable=False,
+        help_text="Por qué rebasa el umbral de la obra: lo escribe quien lo crea sobre el umbral "
+        "y no se edita. Vacío bajo el umbral.",
+    )
     resuelto_por = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
     )

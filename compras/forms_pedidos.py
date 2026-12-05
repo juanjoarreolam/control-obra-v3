@@ -352,6 +352,14 @@ class FormularioDePedido(forms.Form):
         help_text="Lugar y tiempo de entrega, forma de pago… Salen en el PDF.",
         widget=forms.Textarea(attrs={"rows": 2}),
     )
+    # Lo exige `pedidos.crear` solo si el total rebasa el umbral (`pedidos.SinMotivo`).
+    motivo_de_autorizacion = forms.CharField(
+        required=False,
+        label="Por qué rebasa el umbral",
+        help_text="Solo si el total con IVA rebasa el umbral de la obra: dirección lo lee al "
+        "autorizar.",
+        widget=forms.Textarea(attrs={"rows": 2}),
+    )
 
     def __init__(
         self, data=None, *args, propuesta: list[pedidos.Renglon], ve_costos: bool, **kwargs

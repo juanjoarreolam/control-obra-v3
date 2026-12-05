@@ -214,7 +214,12 @@ def _por_autorizar(g, cemex, robledo):
     g.obra.umbral_de_autorizacion = D("500")
     g.obra.save()
     pedido = pedidos.crear(
-        g.compras, g.obra, cemex, robledo, _propuesta(g, cemex, solo_cemento=True)
+        g.compras,
+        g.obra,
+        cemex,
+        robledo,
+        _propuesta(g, cemex, solo_cemento=True),
+        motivo_de_autorizacion="Urgente para el colado",
     )
     assert pedido.estado == EstadoDePedido.POR_AUTORIZAR
     return pedido

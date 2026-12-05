@@ -587,7 +587,9 @@ def _otro_pedido_toma(g, cemex, robledo, renglon, cantidad: D | None = None) -> 
     [suyo] = [r for r in pedidos.propuesta(g.obra, cemex) if r.fila == renglon]
     if cantidad is not None:
         suyo = dataclasses.replace(suyo, cantidad=cantidad)
-    return pedidos.crear(g.compras, g.obra, cemex, robledo, [suyo])
+    return pedidos.crear(
+        g.compras, g.obra, cemex, robledo, [suyo], motivo_de_autorizacion="Urgente para el colado"
+    )
 
 
 def _errores(html: str) -> str:
@@ -634,6 +636,8 @@ def test_lo_escrito_cae_en_su_lugar_cuando_vuelve_a_quedar_por_pedir_un_renglon_
         pedidos.cancelar(caso.compras, otro, "Otro proveedor")
     else:
         pedidos.rechazar(caso.direccion, otro, "Muy caro")
+        # El umbral sigue en $500: el nuevo también lo rebasa y lleva su motivo.
+        abierta["motivo_de_autorizacion"] = "Urgente para el colado"
 
     respuesta = client.post(url, abierta)
 

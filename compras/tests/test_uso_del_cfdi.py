@@ -181,7 +181,13 @@ def _listo_para_pedir(g, proveedor, clave="MAT-CEM"):
 def _pedido(g, proveedor, empresa, clave="MAT-CEM", **opciones):
     _listo_para_pedir(g, proveedor, clave)
     return pedidos.crear(
-        g.compras, g.obra, proveedor, empresa, pedidos.propuesta(g.obra, proveedor), **opciones
+        g.compras,
+        g.obra,
+        proveedor,
+        empresa,
+        pedidos.propuesta(g.obra, proveedor),
+        **opciones,
+        motivo_de_autorizacion="Urgente para el colado",
     )
 
 

@@ -72,7 +72,12 @@ def _pedido(g, proveedor, empresa, bultos: str):
     requisiciones.enviar(g.residente, requisicion)
     cotizaciones.capturar(g.compras, g.obra, proveedor, [Precio(g.insumo("MAT-CEM"), D("195"))])
     return pedidos.crear(
-        g.compras, g.obra, proveedor, empresa, pedidos.propuesta(g.obra, proveedor)
+        g.compras,
+        g.obra,
+        proveedor,
+        empresa,
+        pedidos.propuesta(g.obra, proveedor),
+        motivo_de_autorizacion="Urgente para el colado",
     )
 
 

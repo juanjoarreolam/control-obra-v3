@@ -51,15 +51,18 @@
     </p>
   </div>
 
-  {% if autoriza %}
-    <section class="espera" aria-labelledby="autorizacion">
+  {% if autorizacion %}
+    {% comment %}Lo que se lee al autorizar (spec #2): el motivo de quien lo creó, lo que rebasa el umbral y las señales, que solo informan. Sin ver costos, sin cifras. Los botones, solo a quien autoriza.{% endcomment %}
+    <section class="espera" aria-labelledby="autorizacion" data-autorizacion>
       <div class="espera__texto">
         {% include "_icono.html" with nombre="pendientes" %}
         <div>
           <strong id="autorizacion">Autorización</strong>
-          <span>Rebasa el umbral de la obra: espera tu autorización.</span>
+          <span>{% if autoriza %}Rebasa el umbral de la obra: espera tu autorización.{% else %}Rebasa el umbral de la obra: espera la autorización de dirección.{% endif %}</span>
+          {% include "compras/_autorizacion_del_pedido.html" with a=autorizacion %}
         </div>
       </div>
+      {% if autoriza %}
       <div class="acciones">
         <form method="post" action="{% url 'compras:autorizar_pedido' pedido.pk %}">
           {% csrf_token %}
@@ -75,9 +78,8 @@
           </form>
         </details>
       </div>
+      {% endif %}
     </section>
-  {% elif pedido.estado == "por_autorizar" %}
-    <p class="espera"><span class="espera__texto">{% include "_icono.html" with nombre="pendientes" %}<span>Rebasa el umbral de la obra: espera la autorización de dirección.</span></span></p>
   {% endif %}
 
   <div class="hoja">
@@ -240,9 +242,11 @@
         </dl>
       {% endif %}
       {% include "compras/_cuadre_del_pedido.html" %}
-      {% if pedido.motivo or pedido.condiciones %}
-        <dl class="propiedades propiedades--texto">
-          {% if pedido.motivo %}<dt>Motivo</dt><dd>{{ pedido.motivo }}</dd>{% endif %}
+      {% comment %}El motivo de autorización se lee en su sección mientras está por autorizar; después, aquí, junto al del rechazo, la cancelación o el cierre.{% endcomment %}
+      {% if pedido.motivo or pedido.condiciones or pedido.motivo_de_autorizacion and not autorizacion %}
+        <dl class="propiedades propiedades--texto" data-motivos-del-pedido>
+          {% if pedido.motivo_de_autorizacion and not autorizacion %}<dt>Por qué rebasa el umbral</dt><dd data-motivo-de-autorizacion>{{ pedido.motivo_de_autorizacion|linebreaksbr }}</dd>{% endif %}
+          {% if pedido.motivo %}<dt>{% if pedido.estado == "rechazado" %}Motivo del rechazo{% elif pedido.estado == "cancelado" %}Motivo de la cancelación{% else %}Motivo del cierre{% endif %}</dt><dd data-motivo-de-resolucion>{{ pedido.motivo }}</dd>{% endif %}
           {% if pedido.condiciones %}<dt>Condiciones</dt><dd>{{ pedido.condiciones|linebreaksbr }}</dd>{% endif %}
         </dl>
       {% endif %}

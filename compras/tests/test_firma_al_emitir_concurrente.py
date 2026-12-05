@@ -55,7 +55,14 @@ def por_autorizar(g, robledo):
     requisiciones.agregar(requisicion, [g.muros(1)], g.insumo("MAT-CEM"), D("3"), motivo="P")
     requisiciones.enviar(g.residente, requisicion)
     cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(g.insumo("MAT-CEM"), D("195"))])
-    return pedidos.crear(g.compras, g.obra, cemex, robledo, pedidos.propuesta(g.obra, cemex))
+    return pedidos.crear(
+        g.compras,
+        g.obra,
+        cemex,
+        robledo,
+        pedidos.propuesta(g.obra, cemex),
+        motivo_de_autorizacion="Urgente para el colado",
+    )
 
 
 def _firma_del(pedido) -> tuple[str, str, str]:
