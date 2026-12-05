@@ -258,8 +258,9 @@ GRUPOS_DE_PERMISOS = (
         ("pedidos.ver", "pedidos.editar", "pedidos.autorizar"),
         # Ligar facturas no tiene casilla propia (`compras.acceso.LIGAN_FACTURAS`): lo dice la
         # nota, no la etiqueta del permiso, que cambiarla altera el catálogo de `Accion`.
-        "Capturar compras previas y cotizaciones, ligar facturas a los pedidos y ver el cuadre de "
-        f"facturas de un pedido exigen además {_el('costos.ver')}.",
+        "Capturar compras previas y cotizaciones, ligar facturas a los pedidos, ver el cuadre de "
+        "facturas de un pedido y abrir el reporte de ahorro de compra exigen además "
+        f"{_el('costos.ver')}.",
     ),
     GrupoDePermisos("Pagos", "pagos", ("pagos.ver", "pagos.registrar"), _POR_PAGAR_EXIGE_COSTOS),
     GrupoDePermisos("Almacén", "almacen", ("almacen.ver", "almacen.editar")),
