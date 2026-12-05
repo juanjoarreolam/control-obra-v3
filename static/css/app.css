@@ -2403,6 +2403,7 @@ details.desglose[open] > .tabla { margin-top: 0.25rem; }
 /* ───────────── Salidas: lista ─────────────
    En el celular: insumo y cantidad arriba; partida y fecha abajo; «fuera de explosión» al final. */
 .etiqueta--fuera-de-explosion { --punto: var(--warning-dot); color: var(--warning-text); }
+.etiqueta--con-fotos { --punto: var(--azul-600); }
 /* En el escritorio partida y personas se acomodan en dos líneas si hace falta: la fecha y la
    cantidad no se salen de la tabla. */
 @media (min-width: 40rem) {

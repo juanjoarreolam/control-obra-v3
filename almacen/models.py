@@ -523,6 +523,26 @@ class Salida(models.Model):
         return self.recibe_usuario or self.recibe_contratista or self.recibe_nombre
 
 
+class FotoDeSalida(models.Model):
+    """Una de las fotos (hasta cinco) de una salida, en el bucket: se guarda la clave, no la
+    imagen. Las fotos de un envío a varios conceptos quedan en cada salida del envío: una fila por
+    salida con la misma `clave`."""
+
+    salida = models.ForeignKey(Salida, on_delete=models.PROTECT, related_name="fotos")
+    clave = models.CharField(max_length=300)
+
+    class Meta:
+        verbose_name = "foto de salida"
+        verbose_name_plural = "fotos de salida"
+        ordering = ["pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["salida", "clave"], name="foto_de_salida_unica")
+        ]
+
+    def __str__(self) -> str:
+        return self.clave
+
+
 class DevolucionAlAlmacen(models.Model):
     """Lo que regresa del frente de una salida, en la unidad de la salida: vuelve a la
     existencia y resta de la partida de control (y el lote) de la salida, a su mismo costo."""

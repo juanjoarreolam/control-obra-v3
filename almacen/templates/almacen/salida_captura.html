@@ -38,7 +38,7 @@
       </aside>
 
       <div class="hoja__principal">
-        <form method="post" class="formulario formulario--angosto">
+        <form method="post" class="formulario formulario--angosto" data-subida="{% url 'almacen:subida_de_foto' obra.pk %}">
           {% csrf_token %}
           {{ form.non_field_errors }}
           <div>
@@ -48,6 +48,7 @@
           {{ form.recibe.as_field_group }}
           {{ form.otro.as_field_group }}
           {{ form.nota.as_field_group }}
+          {% include "almacen/_fotos.html" %}
           <p class="tenue">Si lo cargado a la partida rebasa su explosión, la salida se registra igual y queda marcada «fuera de explosión».</p>
           <button type="submit" class="boton boton--fijo">Registrar salida</button>
         </form>
@@ -56,4 +57,6 @@
   </div>
   {% if otra_unidad %}{% include "almacen/_ventana_de_unidad.html" %}{% endif %}
   <script src="{% static 'js/capturas.js' %}" defer></script>
+  <script src="{% static 'js/subir-foto.js' %}" defer></script>
+  <script src="{% static 'js/fotos-de-avance.js' %}" defer></script>
 {% endblock %}
