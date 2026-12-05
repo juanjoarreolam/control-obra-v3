@@ -70,7 +70,7 @@ def test_con_anticipo_retencion_e_iva(
     assert fila.amortizacion.aplicada == D("3000.00")
     assert fila.subtotal == D("7000.00")
     assert fila.iva == D("1120.00")
-    assert fila.retencion.aplicada == D("500.00")
+    assert fila.retenido == D("500.00")
     assert fila.liquido == D("7620.00")
 
     enviada = estimaciones.enviar(control, elegido)
@@ -79,7 +79,11 @@ def test_con_anticipo_retencion_e_iva(
         D("3000.00"),
         D("1120.00"),
     )
-    assert (enviada.retencion_calculada, enviada.liquido) == (D("500.00"), D("7620.00"))
+    congelada = estimaciones.de(enviada).caratula.actual
+    assert [(r.retencion.nombre, r.calculada) for r in congelada.retenciones] == [
+        ("Retención", D("500.00"))
+    ]
+    assert enviada.liquido == D("7620.00")
 
 
 def test_sin_iva_anticipo_ni_retencion_el_liquido_es_el_importe(
@@ -92,7 +96,7 @@ def test_sin_iva_anticipo_ni_retencion_el_liquido_es_el_importe(
     _a(archivos_en_memoria, obra, residente, muros, 25)
 
     fila = estimaciones.borrador(elegido).caratula.actual
-    assert (fila.amortizacion.aplicada, fila.iva, fila.retencion.aplicada) == (0, 0, 0)
+    assert (fila.amortizacion.aplicada, fila.iva, fila.retenido) == (0, 0, 0)
     assert fila.liquido == fila.importe == D("10000.00")
 
 
@@ -200,7 +204,9 @@ def test_las_sobrescrituras_mandan_y_la_liberacion_es_retencion_negativa(
     )
     _a(archivos_en_memoria, obra, residente, muros, 25)
     estimaciones.sobrescribir_amortizacion(elegido, monto=D("1000"), motivo="Acuerdo de obra")
-    estimaciones.sobrescribir_retencion(elegido, monto=D("-2000"), motivo="Se libera el fondo")
+    estimaciones.sobrescribir_retencion(
+        elegido, contratos.la_retencion(elegido), monto=D("-2000"), motivo="Se libera el fondo"
+    )
     estimaciones.agregar_deduccion(elegido, texto="Préstamo", monto=D("440"))
 
     fila = estimaciones.borrador(elegido).caratula.actual
@@ -208,7 +214,8 @@ def test_las_sobrescrituras_mandan_y_la_liberacion_es_retencion_negativa(
     assert fila.amortizacion.motivo == "Acuerdo de obra"
     assert fila.subtotal == D("9000.00")
     assert fila.iva == D("1440.00")
-    assert (fila.retencion.calculada, fila.retencion.aplicada) == (D("500.00"), D("-2000"))
+    (retencion,) = fila.retenciones
+    assert (retencion.calculada, retencion.aplicada) == (D("500.00"), D("-2000"))
     assert fila.deducciones == D("440")
     assert fila.liquido == D("12000.00")
     assert estimaciones.borrador(elegido).caratula.retenido == D("0.00")

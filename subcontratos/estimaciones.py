@@ -15,7 +15,8 @@ salvo dirección).
 
     cambiar_periodo(contrato, *, inicio, fin)       # hasta hoy, después de la anterior
     sobrescribir_amortizacion(contrato, *, monto, motivo)   # monto None: la calculada
-    sobrescribir_retencion(contrato, *, monto, motivo)      # negativa: liberación de retención
+    sobrescribir_retencion(contrato, retencion, *, monto, motivo)   # una de las del contrato;
+                                                     # negativa: liberación de retención
     agregar_deduccion(contrato, *, texto, monto) -> DeduccionDeLaEstimacion
     quitar_deduccion(deduccion)
 
@@ -40,8 +41,9 @@ programa), recortada para empezar después de la anterior; en un subcontrato, de
 fin de la anterior (o la fecha de alta) a hoy. Si hoy no cabe ninguno (la anterior llega a hoy),
 el borrador dice desde cuándo se estima la siguiente y no se envía.
 
-**Enviar** congela renglones y carátula. No se envía con importe cero o negativo (lo que bajó
-queda **por descontar** y se resta en la siguiente con importe positivo) ni con líquido negativo.
+**Enviar** congela renglones y carátula, con cada retención del contrato. No se envía con
+importe cero o negativo (lo que bajó queda **por descontar** y se resta en la siguiente con
+importe positivo) ni con líquido negativo.
 **Rechazar** (con motivo) la devuelve a borrador: se recalcula al abrirla, con el periodo
 propuesto otra vez; deducciones y sobrescrituras se quedan. Quien la envió recibe un aviso con el
 motivo y la liga al borrador. **Autorizar** la deja así para
@@ -77,6 +79,8 @@ from subcontratos.models import (
     EstimacionDeSubcontrato,
     PartidaDelAlcance,
     RenglonEstimado,
+    RetencionDeLaEstimacion,
+    RetencionDelContrato,
     TipoDeContrato,
 )
 
@@ -270,16 +274,25 @@ def sobrescribir_amortizacion(
 
 @transaction.atomic
 def sobrescribir_retencion(
-    contrato: ContratoConContratista, *, monto: Decimal | None, motivo: str
+    contrato: ContratoConContratista, retencion, *, monto: Decimal | None, motivo: str
 ) -> None:
-    """La retención del borrador pasa a ser `monto` (negativa: liberación de retención), con su
-    motivo, que es su nota; la calculada se conserva. `monto` None vuelve a la calculada."""
+    """Una retención del contrato (`RetencionDelContrato` o su pk) pasa a retener `monto` en el
+    borrador (negativa: liberación de retención), con su motivo, que es su nota; la calculada se
+    conserva. `monto` None vuelve a la calculada."""
     if monto is not None:
         monto, motivo = centavos(monto), _motivo(motivo, "sobrescribir la retención")
     estimacion = _para_capturar(contrato)
-    estimacion.retencion_sobrescrita = monto
-    estimacion.motivo_de_la_retencion = motivo if monto is not None else ""
-    estimacion.save(update_fields=["retencion_sobrescrita", "motivo_de_la_retencion"])
+    suya = RetencionDelContrato.objects.filter(
+        contrato=estimacion.contrato, pk=getattr(retencion, "pk", retencion)
+    ).first()
+    if suya is None:
+        raise EstimacionRechazada("Esa retención no es de este contrato.")
+    if monto is None:
+        RetencionDeLaEstimacion.objects.filter(estimacion=estimacion, retencion=suya).delete()
+    else:
+        RetencionDeLaEstimacion.objects.update_or_create(
+            estimacion=estimacion, retencion=suya, defaults={"sobrescrita": monto, "motivo": motivo}
+        )
 
 
 @transaction.atomic
@@ -325,7 +338,6 @@ def enviar(quien, contrato: ContratoConContratista) -> EstimacionDeSubcontrato:
     estimacion.importe = fila.importe
     estimacion.por_descontar = fila.por_descontar
     estimacion.amortizacion_calculada = fila.amortizacion.calculada
-    estimacion.retencion_calculada = fila.retencion.calculada
     estimacion.tasa_de_iva = fila.tasa_de_iva
     estimacion.iva = fila.iva
     estimacion.liquido = fila.liquido
@@ -351,6 +363,7 @@ def enviar(quien, contrato: ContratoConContratista) -> EstimacionDeSubcontrato:
         )
         for r in contenido.renglones
     )
+    _congelar_las_retenciones(estimacion, fila.retenciones)
     return estimacion
 
 
@@ -378,6 +391,9 @@ def rechazar(quien, estimacion: EstimacionDeSubcontrato, motivo: str) -> None:
     estimacion = _por_autorizar(quien, contrato, estimacion)
     enviada_por = estimacion.enviada_por  # se borra con lo congelado
     RenglonEstimado.objects.filter(estimacion=estimacion).delete()
+    retenciones = RetencionDeLaEstimacion.objects.filter(estimacion=estimacion)
+    retenciones.filter(sobrescrita__isnull=True).delete()
+    retenciones.update(calculada=None)
     estimacion.estado = EstadoDeEstimacion.BORRADOR
     for campo in _CONGELADOS:
         setattr(estimacion, campo, None)
@@ -418,7 +434,6 @@ _CONGELADOS = (
     "importe",
     "por_descontar",
     "amortizacion_calculada",
-    "retencion_calculada",
     "tasa_de_iva",
     "iva",
     "liquido",
@@ -474,6 +489,32 @@ def _para_capturar(contrato: ContratoConContratista) -> EstimacionDeSubcontrato:
     if estimacion.pk is None:
         estimacion.save()
     return estimacion
+
+
+def _congelar_las_retenciones(
+    estimacion: EstimacionDeSubcontrato, retenciones: tuple[caratula.RetencionDeLaFila, ...]
+) -> None:
+    """Cada retención del contrato guarda en la estimación su calculada, junto a la sobrescrita
+    que ya tuviera."""
+    suyas = {
+        r.retencion_id: r for r in RetencionDeLaEstimacion.objects.filter(estimacion=estimacion)
+    }
+    nuevas, sobrescritas = [], []
+    for retenida in retenciones:
+        suya = suyas.get(retenida.retencion.pk)
+        if suya is None:
+            nuevas.append(
+                RetencionDeLaEstimacion(
+                    estimacion=estimacion,
+                    retencion=retenida.retencion,
+                    calculada=retenida.calculada,
+                )
+            )
+        else:
+            suya.calculada = retenida.calculada
+            sobrescritas.append(suya)
+    RetencionDeLaEstimacion.objects.bulk_create(nuevas)
+    RetencionDeLaEstimacion.objects.bulk_update(sobrescritas, ["calculada"])
 
 
 def _por_autorizar(quien, contrato, estimacion) -> EstimacionDeSubcontrato:

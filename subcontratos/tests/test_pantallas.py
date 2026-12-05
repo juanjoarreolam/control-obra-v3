@@ -318,7 +318,7 @@ def test_en_borrador_el_anticipo_y_los_datos_se_cambian_directo(client, obra, co
     assert (
         de_block.ya_estimado,
         de_block.anticipo_por_amortizar,
-        de_block.retencion_acumulada,
+        contratos.datos_de(de_block)["retencion_acumulada"],
     ) == (
         D("40000"),
         D("12000"),

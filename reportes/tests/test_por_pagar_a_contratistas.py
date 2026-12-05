@@ -161,8 +161,8 @@ def test_la_amortizacion_y_la_retencion_son_las_sobrescritas_si_las_hay(bosques,
         liquido="10280",
     )
     elegida.amortizacion_sobrescrita, elegida.motivo_de_la_amortizacion = D("1000"), "Acuerdo"
-    elegida.retencion_sobrescrita, elegida.motivo_de_la_retencion = D("-200"), "Liberación"
     elegida.save()
+    elegida.retenciones.update(sobrescrita=D("-200"), motivo="Liberación")
 
     [renglon] = por_pagar.reporte(director).obras[0].renglones
 

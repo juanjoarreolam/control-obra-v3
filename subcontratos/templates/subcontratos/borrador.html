@@ -106,14 +106,16 @@
               <button type="submit" class="boton">Guardar amortización</button>
             </form>
           </details>
-          <details class="accion accion--angosta">
-            <summary class="boton boton--secundario">Retención o liberación</summary>
-            <form method="post" action="{% url 'subcontratos:retencion_del_borrador' contrato.pk %}" class="formulario">
-              {% csrf_token %}
-              {{ form_de_retencion }}
-              <button type="submit" class="boton">Guardar retención</button>
-            </form>
-          </details>
+          {% if form_de_retencion %}
+            <details class="accion accion--angosta">
+              <summary class="boton boton--secundario">Retención o liberación</summary>
+              <form method="post" action="{% url 'subcontratos:retencion_del_borrador' contrato.pk %}" class="formulario">
+                {% csrf_token %}
+                {{ form_de_retencion }}
+                <button type="submit" class="boton">Guardar retención</button>
+              </form>
+            </details>
+          {% endif %}
         </div>
       </section>
 

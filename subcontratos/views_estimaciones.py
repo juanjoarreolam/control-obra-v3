@@ -20,7 +20,7 @@ from django.views.decorators.http import require_POST
 
 from cuentas.acciones import Accion
 from cuentas.permisos import exigir
-from subcontratos import estimaciones, pagos, pantallas, vista_de_la_estimacion
+from subcontratos import contratos, estimaciones, pagos, pantallas, vista_de_la_estimacion
 from subcontratos.forms import (
     FormularioDeDeduccion,
     FormularioDePeriodo,
@@ -70,11 +70,7 @@ def borrador(request, pk):
             },
             auto_id="amortizacion_%s",
         ),
-        "form_de_retencion": FormularioDeSobrescritura(
-            initial={"monto": fila.retencion.sobrescrita, "motivo": fila.retencion.motivo},
-            negativo=True,
-            auto_id="retencion_%s",
-        ),
+        "form_de_retencion": _form_de_retencion(elegido, fila),
     }
     return render(request, "subcontratos/borrador.html", contexto)
 
@@ -109,16 +105,33 @@ def amortizacion(request, pk):
     return redirect("subcontratos:borrador", elegido.pk)
 
 
+def _form_de_retencion(contrato, fila) -> FormularioDeSobrescritura | None:
+    """La sobrescritura de su «Retención» (`contratos.la_retencion`), la que la pantalla captura,
+    con lo que ya lleva el borrador; None si el contrato no la lleva."""
+    suya = contratos.la_retencion(contrato)
+    if suya is None:
+        return None
+    retenida = next(r for r in fila.retenciones if r.retencion.pk == suya.pk)
+    return FormularioDeSobrescritura(
+        initial={"monto": retenida.sobrescrita, "motivo": retenida.motivo},
+        negativo=True,
+        auto_id="retencion_%s",
+    )
+
+
 @require_POST
 def retencion(request, pk):
     elegido = _del_borrador(request, pk)
     form = FormularioDeSobrescritura(request.POST, negativo=True)
-    if not form.is_valid():
+    suya = contratos.la_retencion(elegido)
+    if suya is None:
+        messages.error(request, f"El {elegido.folio} no lleva retención.")
+    elif not form.is_valid():
         messages.error(request, "Escribe la retención como un monto.")
     else:
         _capturar(
             request,
-            lambda: estimaciones.sobrescribir_retencion(elegido, **form.cleaned_data),
+            lambda: estimaciones.sobrescribir_retencion(elegido, suya, **form.cleaned_data),
             "Retención guardada.",
         )
     return redirect("subcontratos:borrador", elegido.pk)

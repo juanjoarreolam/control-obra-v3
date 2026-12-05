@@ -7,6 +7,7 @@ Sus estimaciones (#227), en `subcontratos.estimaciones` y `subcontratos.caratula
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
+from django.db.models.functions import Lower
 
 from cuentas import fechas
 from cuentas.models import Contratista
@@ -36,8 +37,10 @@ class ContratoConContratista(models.Model):
     borrador se edita libre y autorizado solo cambia con cambios al contrato autorizados.
 
     Su monto no se guarda: es lo ya estimado a su fecha de alta, más lo que sigue en su alcance de
-    su paso base a 100 %, más lo devengado por lo que salió (`contratos.monto`). Los tres saldos a
-    la fecha de alta son de un contrato que ya iba antes de la app (en cero para uno nuevo)."""
+    su paso base a 100 %, más lo devengado por lo que salió (`contratos.monto`). Los saldos a la
+    fecha de alta (lo ya estimado, el anticipo por amortizar y lo retenido de cada una de sus
+    retenciones al contratista, `RetencionDelContrato`) son de un contrato que ya iba antes de la
+    app (en cero para uno nuevo)."""
 
     obra = models.ForeignKey(Obra, on_delete=models.PROTECT, related_name="+")
     numero = models.PositiveIntegerField("número", help_text="Consecutivo por obra: C-1, C-2…")
@@ -47,13 +50,9 @@ class ContratoConContratista(models.Model):
         max_length=14, choices=EstadoDeContrato.choices, default=EstadoDeContrato.BORRADOR
     )
     iva = models.DecimalField("% de IVA", **_PORCENTAJE, default=0)
-    retencion = models.DecimalField("% de retención", **_PORCENTAJE, default=0)
     ya_estimado = models.DecimalField("importe ya estimado a la fecha de alta", **_MONTO, default=0)
     anticipo_por_amortizar = models.DecimalField(
         "saldo del anticipo por amortizar a la fecha de alta", **_MONTO, default=0
-    )
-    retencion_acumulada = models.DecimalField(
-        "retención acumulada a la fecha de alta", **_MONTO, default=0
     )
     creado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
@@ -82,12 +81,11 @@ class ContratoConContratista(models.Model):
                 fields=["obra", "numero"], name="contrato_con_contratista_unico"
             ),
             models.CheckConstraint(
-                condition=Q(iva__gte=0, iva__lte=100, retencion__gte=0, retencion__lte=100),
+                condition=Q(iva__gte=0, iva__lte=100),
                 name="porcentajes_del_contrato_con_contratista",
             ),
             models.CheckConstraint(
-                condition=Q(ya_estimado__gte=0, anticipo_por_amortizar__gte=0)
-                & Q(retencion_acumulada__gte=0),
+                condition=Q(ya_estimado__gte=0, anticipo_por_amortizar__gte=0),
                 name="saldos_a_la_fecha_de_alta_no_negativos",
             ),
             models.CheckConstraint(
@@ -129,6 +127,40 @@ class AnticipoDelContrato(models.Model):
 
     def __str__(self) -> str:
         return f"Anticipo del {fechas.fecha(self.fecha)}"
+
+
+class RetencionDelContrato(models.Model):
+    """Una retención al contratista: lo que la constructora le retiene de cada estimación, con
+    nombre (único en su contrato, sin distinguir mayúsculas), un % sobre el importe sin IVA de la
+    estimación y lo retenido a la fecha de alta (cero en un contrato nuevo), que arranca su
+    acumulado. Un contrato tiene cero o varias, en el orden en que se dieron de alta."""
+
+    contrato = models.ForeignKey(
+        ContratoConContratista, on_delete=models.CASCADE, related_name="retenciones"
+    )
+    nombre = models.CharField(max_length=80)
+    porcentaje = models.DecimalField("% de retención", **_PORCENTAJE)
+    retenido_al_alta = models.DecimalField("retenido a la fecha de alta", **_MONTO, default=0)
+
+    class Meta:
+        verbose_name = "retención del contrato"
+        verbose_name_plural = "retenciones del contrato"
+        ordering = ["contrato", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                "contrato", Lower("nombre"), name="un_nombre_por_retencion_del_contrato"
+            ),
+            models.CheckConstraint(
+                condition=~Q(nombre="") & Q(porcentaje__gte=0, porcentaje__lte=100),
+                name="retencion_del_contrato_con_nombre_y_porcentaje",
+            ),
+            models.CheckConstraint(
+                condition=Q(retenido_al_alta__gte=0), name="retenido_al_alta_no_negativo"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.nombre} del {self.contrato.folio}"
 
 
 class RenglonDelAlcance(models.Model):
@@ -260,8 +292,8 @@ class QueCambia(models.TextChoices):
 class ModificacionDelCambio(models.Model):
     """Una de las modificaciones de un cambio al contrato. Según `que`: una partida × lote que
     entra (con su posición y el precio del renglón nuevo) o sale; el precio nuevo de una posición;
-    el % de IVA o de retención; un anticipo nuevo (monto y fecha) o uno que se quita (copia su
-    monto y fecha)."""
+    el % de IVA o el de la «Retención» del contrato; un anticipo nuevo (monto y fecha) o uno que se
+    quita (copia su monto y fecha)."""
 
     cambio = models.ForeignKey(
         CambioAlContrato, on_delete=models.CASCADE, related_name="modificaciones"
@@ -306,9 +338,9 @@ class EstimacionDeSubcontrato(models.Model):
 
     El borrador no guarda lo calculado: su fila existe desde que control de obra le captura algo
     (periodo, deducciones, sobrescrituras) y solo guarda eso; sus renglones y su carátula se
-    arman al abrirlo. Al enviarla se congelan (`RenglonEstimado` y los montos de aquí); al
-    rechazarla vuelve a borrador sin ellos. Autorizada no se cancela ni se edita. Un contrato
-    tiene a lo más una abierta (en borrador o por autorizar)."""
+    arman al abrirlo. Al enviarla se congelan (`RenglonEstimado`, `RetencionDeLaEstimacion` y los
+    montos de aquí); al rechazarla vuelve a borrador sin ellos. Autorizada no se cancela ni se
+    edita. Un contrato tiene a lo más una abierta (en borrador o por autorizar)."""
 
     contrato = models.ForeignKey(
         ContratoConContratista, on_delete=models.PROTECT, related_name="estimaciones"
@@ -321,10 +353,6 @@ class EstimacionDeSubcontrato(models.Model):
     fin = models.DateField(null=True)
     amortizacion_sobrescrita = models.DecimalField(**_MONTO, null=True)
     motivo_de_la_amortizacion = models.TextField(blank=True)
-    retencion_sobrescrita = models.DecimalField(
-        **_MONTO, null=True, help_text="Negativa: liberación de retención."
-    )
-    motivo_de_la_retencion = models.TextField(blank=True)
 
     # Lo congelado al enviarla (vacío en el borrador).
     importe = models.DecimalField(
@@ -334,7 +362,6 @@ class EstimacionDeSubcontrato(models.Model):
         **_MONTO, null=True, help_text="Σ renglones negativos (avance que bajó), en positivo."
     )
     amortizacion_calculada = models.DecimalField(**_MONTO, null=True)
-    retencion_calculada = models.DecimalField(**_MONTO, null=True)
     tasa_de_iva = models.DecimalField(**_PORCENTAJE, null=True)
     iva = models.DecimalField(**_MONTO, null=True)
     liquido = models.DecimalField("líquido", **_MONTO, null=True)
@@ -380,7 +407,6 @@ class EstimacionDeSubcontrato(models.Model):
                     importe__gt=0,
                     por_descontar__gte=0,
                     amortizacion_calculada__isnull=False,
-                    retencion_calculada__isnull=False,
                     tasa_de_iva__isnull=False,
                     iva__isnull=False,
                     liquido__gte=0,
@@ -406,10 +432,6 @@ class EstimacionDeSubcontrato(models.Model):
                 | Q(amortizacion_sobrescrita__gte=0) & ~Q(motivo_de_la_amortizacion=""),
                 name="amortizacion_de_subcontrato_sobrescrita_con_motivo",
             ),
-            models.CheckConstraint(
-                condition=Q(retencion_sobrescrita__isnull=True) | ~Q(motivo_de_la_retencion=""),
-                name="retencion_de_subcontrato_sobrescrita_con_motivo",
-            ),
         ]
 
     def __str__(self) -> str:
@@ -422,6 +444,40 @@ class EstimacionDeSubcontrato(models.Model):
     @property
     def es_borrador(self) -> bool:
         return self.estado == EstadoDeEstimacion.BORRADOR
+
+
+class RetencionDeLaEstimacion(models.Model):
+    """Una retención del contrato en una estimación de subcontrato. En el borrador existe solo si
+    se sobrescribió: guarda la sobrescrita y su motivo (la calculada se arma al abrirlo). Al
+    enviarla, cada retención del contrato congela aquí su calculada; al rechazarla se borra lo
+    congelado y la sobrescritura se queda."""
+
+    estimacion = models.ForeignKey(
+        EstimacionDeSubcontrato, on_delete=models.CASCADE, related_name="retenciones"
+    )
+    retencion = models.ForeignKey(RetencionDelContrato, on_delete=models.PROTECT, related_name="+")
+    calculada = models.DecimalField(**_MONTO, null=True, help_text="Vacía en el borrador.")
+    sobrescrita = models.DecimalField(
+        **_MONTO, null=True, help_text="Negativa: liberación de retención."
+    )
+    motivo = models.TextField(blank=True)
+
+    class Meta:
+        verbose_name = "retención de la estimación"
+        verbose_name_plural = "retenciones de la estimación"
+        ordering = ["estimacion", "retencion"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["estimacion", "retencion"], name="una_vez_cada_retencion_por_estimacion"
+            ),
+            models.CheckConstraint(
+                condition=Q(sobrescrita__isnull=True) | ~Q(motivo=""),
+                name="retencion_de_la_estimacion_sobrescrita_con_motivo",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.retencion.nombre} de la {self.estimacion}"
 
 
 class RenglonEstimado(models.Model):
@@ -459,8 +515,8 @@ class RenglonEstimado(models.Model):
 
 
 class DeduccionDeLaEstimacion(models.Model):
-    """Lo que se le descuenta al contratista en una estimación, ajeno al anticipo y a la
-    retención (material que surtió la constructora, préstamos, multas): texto libre y monto."""
+    """Lo que se le descuenta al contratista en una estimación, ajeno al anticipo y a las
+    retenciones (material que surtió la constructora, préstamos, multas): texto libre y monto."""
 
     estimacion = models.ForeignKey(
         EstimacionDeSubcontrato, on_delete=models.CASCADE, related_name="deducciones"
