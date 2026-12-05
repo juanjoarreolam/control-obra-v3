@@ -28,8 +28,21 @@ def g():
     return obra_con_almacen()
 
 
-def _fichas(archivos_en_memoria, obra, cuantas: int) -> list[str]:
+def _subir(archivos_en_memoria, obra, cuantas: int) -> list[str]:
+    """Las fichas de `cuantas` fotos distintas subidas para las salidas de la obra."""
     return [foto_de_salida(archivos_en_memoria, obra, f"foto {i}".encode()) for i in range(cuantas)]
+
+
+def _claves_de(salida) -> list[str]:
+    """Las claves de las fotos que guardó la salida, en su orden."""
+    return [foto.clave for foto in salida.fotos.all()]
+
+
+def _sin_rastro(g, cemento, movimientos_antes: int) -> None:
+    """Ni salida, ni movimiento del almacén, ni foto."""
+    assert not salidas.de_la_obra(g.obra).exists()
+    assert Movimiento.objects.filter(insumo=cemento).count() == movimientos_antes
+    assert not FotoDeSalida.objects.exists()
 
 
 def test_sin_fotos_se_registra_sin_fotos(g, archivos_en_memoria):
@@ -41,46 +54,35 @@ def test_sin_fotos_se_registra_sin_fotos(g, archivos_en_memoria):
     assert salidas.de_la_obra(g.obra).count() == 1
 
 
-def _claves(salida) -> list[str]:
-    return [foto.clave for foto in salida.fotos.all()]
-
-
-def _sin_rastro(g, cemento, movimientos_antes: int) -> None:
-    """Ni salida, ni movimiento del almacén, ni foto."""
-    assert not salidas.de_la_obra(g.obra).exists()
-    assert Movimiento.objects.filter(insumo=cemento).count() == movimientos_antes
-    assert not FotoDeSalida.objects.exists()
-
-
 def test_con_cinco_fotos_se_registra_con_las_cinco(g, archivos_en_memoria):
     cemento = g.entra("MAT-CEM", "10")
-    fichas = _fichas(archivos_en_memoria, g.obra, 5)
+    fichas = _subir(archivos_en_memoria, g.obra, 5)
 
     salida = salidas.registrar(
         g.almacenista, cemento, g.muros(1), D("3"), recibe=RECIBE, fotos=fichas
     )
 
-    assert _claves(salida) == list(archivos_en_memoria.objetos)
-    assert len(_claves(salida)) == 5
+    assert _claves_de(salida) == list(archivos_en_memoria.objetos)
+    assert len(_claves_de(salida)) == 5
 
 
 def test_las_fichas_vacias_no_cuentan_para_el_tope_ni_se_confirman(g, archivos_en_memoria):
     """Un campo «foto» que llega vacío no es una foto: con cinco de verdad, la salida va."""
     cemento = g.entra("MAT-CEM", "10")
-    fichas = _fichas(archivos_en_memoria, g.obra, 5)
+    fichas = _subir(archivos_en_memoria, g.obra, 5)
 
     salida = salidas.registrar(
         g.almacenista, cemento, g.muros(1), D("3"), recibe=RECIBE, fotos=["", *fichas, ""]
     )
 
-    assert _claves(salida) == list(archivos_en_memoria.objetos)
-    assert len(_claves(salida)) == 5
+    assert _claves_de(salida) == list(archivos_en_memoria.objetos)
+    assert len(_claves_de(salida)) == 5
 
 
 def test_con_seis_fotos_se_rechaza_y_no_queda_salida_ni_movimiento(g, archivos_en_memoria):
     cemento = g.entra("MAT-CEM", "10")
     movimientos = Movimiento.objects.filter(insumo=cemento).count()
-    fichas = _fichas(archivos_en_memoria, g.obra, 6)
+    fichas = _subir(archivos_en_memoria, g.obra, 6)
 
     with pytest.raises(salidas.SalidaRechazada, match="a lo más 5 fotos"):
         salidas.registrar(g.almacenista, cemento, g.muros(1), D("3"), recibe=RECIBE, fotos=fichas)
@@ -112,12 +114,12 @@ def test_una_foto_subida_para_otra_obra_no_se_usa(g, archivos_en_memoria):
     en_b = salidas.registrar(
         b.almacenista, cemento_de_b, b.muros(1), D("3"), recibe=RECIBE, fotos=[de_b]
     )
-    assert _claves(en_b) == list(archivos_en_memoria.objetos)
+    assert _claves_de(en_b) == list(archivos_en_memoria.objetos)
 
 
 def test_un_envio_lleva_las_mismas_fotos_en_todas_sus_salidas(g, archivos_en_memoria):
     cemento = g.entra("MAT-CEM", "10")
-    fichas = _fichas(archivos_en_memoria, g.obra, 2)
+    fichas = _subir(archivos_en_memoria, g.obra, 2)
 
     envio = salidas.registrar_envio(
         g.almacenista,
@@ -128,7 +130,7 @@ def test_un_envio_lleva_las_mismas_fotos_en_todas_sus_salidas(g, archivos_en_mem
     )
 
     claves = list(archivos_en_memoria.objetos)
-    assert [(s.partida, _claves(s)) for s in envio] == [
+    assert [(s.partida, _claves_de(s)) for s in envio] == [
         (g.muros(1), claves),
         (g.cimentacion(2), claves),
     ]
@@ -140,7 +142,7 @@ def test_un_envio_rechazado_no_deja_salidas_ni_fotos_y_la_ficha_sirve_en_el_sigu
 ):
     cemento = g.entra("MAT-CEM", "10")
     movimientos = Movimiento.objects.filter(insumo=cemento).count()
-    (ficha,) = _fichas(archivos_en_memoria, g.obra, 1)
+    (ficha,) = _subir(archivos_en_memoria, g.obra, 1)
 
     with pytest.raises(salidas.SalidaRechazada, match="no se registró ninguna"):
         salidas.registrar_envio(
@@ -161,37 +163,77 @@ def test_un_envio_rechazado_no_deja_salidas_ni_fotos_y_la_ficha_sirve_en_el_sigu
     )
 
     claves = list(archivos_en_memoria.objetos)
-    assert [(s.cantidad, _claves(s)) for s in envio] == [(D("6"), claves), (D("4"), claves)]
+    assert [(s.cantidad, _claves_de(s)) for s in envio] == [(D("6"), claves), (D("4"), claves)]
     assert libro.existencia(cemento) == D("0")
 
 
-def test_una_foto_que_ya_uso_otra_salida_o_que_va_dos_veces_se_rechaza(g, archivos_en_memoria):
+def test_una_foto_que_ya_uso_otra_salida_sirve_en_la_siguiente(g, archivos_en_memoria):
+    """Las fotos nunca impiden sacar material (spec #1): la misma foto en otra salida, como el
+    formulario que se manda dos veces, se registra igual."""
     cemento = g.entra("MAT-CEM", "10")
-    usada, nueva = _fichas(archivos_en_memoria, g.obra, 2)
+    (ficha,) = _subir(archivos_en_memoria, g.obra, 1)
     primera = salidas.registrar(
-        g.almacenista, cemento, g.muros(1), D("1"), recibe=RECIBE, fotos=[usada]
+        g.almacenista, cemento, g.muros(1), D("1"), recibe=RECIBE, fotos=[ficha]
     )
 
-    with pytest.raises(salidas.SalidaRechazada, match="ya se usó en otra salida"):
-        salidas.registrar(
-            g.almacenista, cemento, g.muros(2), D("1"), recibe=RECIBE, fotos=[nueva, usada]
-        )
-    with pytest.raises(salidas.SalidaRechazada, match="va dos veces"):
-        salidas.registrar(
-            g.almacenista, cemento, g.muros(2), D("1"), recibe=RECIBE, fotos=[nueva, nueva]
-        )
-
-    assert list(salidas.de_la_obra(g.obra)) == [primera]
-    # Control positivo: la nueva, sola, sí sirve.
     segunda = salidas.registrar(
-        g.almacenista, cemento, g.muros(2), D("1"), recibe=RECIBE, fotos=[nueva]
+        g.almacenista, cemento, g.muros(2), D("2"), recibe=RECIBE, fotos=[ficha]
     )
-    assert len(_claves(segunda)) == 1
+    envio = salidas.registrar_envio(
+        g.almacenista,
+        cemento,
+        {g.muros(1): D("3"), g.cimentacion(2): D("4")},
+        recibe=RECIBE,
+        fotos=[ficha],
+    )
+
+    (clave,) = archivos_en_memoria.objetos
+    registradas = [primera, segunda, *envio]
+    assert [(s.cantidad, _claves_de(s)) for s in registradas] == [
+        (D("1"), [clave]),
+        (D("2"), [clave]),
+        (D("3"), [clave]),
+        (D("4"), [clave]),
+    ]
+    assert libro.existencia(cemento) == D("0")
+
+
+def test_una_foto_que_va_dos_veces_se_guarda_una_vez(g, archivos_en_memoria):
+    cemento = g.entra("MAT-CEM", "10")
+    una, otra = _subir(archivos_en_memoria, g.obra, 2)
+
+    salida = salidas.registrar(
+        g.almacenista, cemento, g.muros(1), D("3"), recibe=RECIBE, fotos=[una, otra, una]
+    )
+    envio = salidas.registrar_envio(
+        g.almacenista,
+        cemento,
+        {g.muros(1): D("2"), g.muros(2): D("1")},
+        recibe=RECIBE,
+        fotos=[otra, otra],
+    )
+
+    clave_de_una, clave_de_otra = archivos_en_memoria.objetos
+    assert _claves_de(salida) == [clave_de_una, clave_de_otra]
+    assert [_claves_de(s) for s in envio] == [[clave_de_otra], [clave_de_otra]]
+
+
+def test_cinco_fotos_y_una_repetida_caben(g, archivos_en_memoria):
+    """El tope es de fotos, no de campos: la repetida es la misma foto."""
+    cemento = g.entra("MAT-CEM", "10")
+    fichas = _subir(archivos_en_memoria, g.obra, 5)
+
+    salida = salidas.registrar(
+        g.almacenista, cemento, g.muros(1), D("3"), recibe=RECIBE, fotos=[*fichas, fichas[2]]
+    )
+
+    assert _claves_de(salida) == list(archivos_en_memoria.objetos)
+    assert len(_claves_de(salida)) == 5
 
 
 def test_si_el_almacenamiento_no_responde_no_se_registra(g, archivos_en_memoria):
     cemento = g.entra("MAT-CEM", "10")
-    (ficha,) = _fichas(archivos_en_memoria, g.obra, 1)
+    (ficha,) = _subir(archivos_en_memoria, g.obra, 1)
     archivos_en_memoria.caido = True
 
     with pytest.raises(salidas.SinAlmacenamiento, match="intenta de nuevo"):
@@ -202,15 +244,15 @@ def test_si_el_almacenamiento_no_responde_no_se_registra(g, archivos_en_memoria)
 
 
 # Con el insumo bloqueado no se llama a la red (ADR 0010): cada foto se confirma con el
-# almacenamiento antes de tomar la unidad de trabajo, y bajo ella solo se revisa su reúso.
+# almacenamiento antes de tomar la unidad de trabajo.
 
 
 @pytest.mark.parametrize("como", ["salida", "envio"])
-def test_las_fotos_se_confirman_antes_de_bloquear_el_insumo_y_su_reuso_se_revisa_despues(
+def test_las_fotos_se_confirman_antes_de_bloquear_el_insumo(
     g, archivos_en_memoria, monkeypatch, como
 ):
     cemento = g.entra("MAT-CEM", "10")
-    fichas = _fichas(archivos_en_memoria, g.obra, 3)
+    fichas = _subir(archivos_en_memoria, g.obra, 3)
     confirmar = archivos.confirmar
     confirmaciones = []  # cuántas consultas a la base iban hechas al confirmar cada ficha
 
@@ -241,14 +283,7 @@ def test_las_fotos_se_confirman_antes_de_bloquear_el_insumo_y_su_reuso_se_revisa
     assert f'"{Insumo._meta.db_table}"' in sql[candado]  # es el del insumo
     assert len(confirmaciones) == 3
     assert all(hechas <= candado for hechas in confirmaciones)
-    tabla = FotoDeSalida._meta.db_table
-    de_reuso = [
-        i
-        for i, texto in enumerate(sql)
-        if texto.startswith("SELECT") and f'"{tabla}"."clave"' in texto
-    ]
-    assert len(de_reuso) == 1 and de_reuso[0] > candado
     # Control: cada salida guarda las 3.
     claves = list(archivos_en_memoria.objetos)
-    assert [_claves(salida) for salida in registradas] == [claves] * len(registradas)
+    assert [_claves_de(salida) for salida in registradas] == [claves] * len(registradas)
     assert len(claves) == 3

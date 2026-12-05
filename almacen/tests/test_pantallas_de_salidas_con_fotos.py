@@ -18,6 +18,7 @@ from almacen.tests.fotos_de_salidas import foto_de_salida
 from almacen.tests.test_salidas import obra_con_almacen
 from obras.tests.utiles import asignar, crear_usuario
 from tests.elementos import elemento, elementos, etiqueta, texto
+from tests.fotos import subida_por_la_pantalla
 
 pytestmark = pytest.mark.django_db
 
@@ -45,15 +46,8 @@ def de_requisiciones(g):
 def _subir_foto(client, obra, archivos_en_memoria) -> str:
     """Lo que hace static/js/fotos-de-avance.js: pide la subida a la URL del formulario
     (`data-subida`), sube al bucket y devuelve la ficha."""
-    respuesta = client.post(
-        reverse("almacen:subida_de_foto", args=[obra.pk]),
-        {"tipo": "image/jpeg", "tamano": len(FOTO)},
-    )
-    assert respuesta.status_code == 200
-    subida = json.loads(respuesta.content)
-    archivos_en_memoria.subir(subida["url"], FOTO, subida["cabeceras"])
-    assert subida["ver"].startswith("https://bucket.prueba/")
-    return subida["ficha"]
+    url = reverse("almacen:subida_de_foto", args=[obra.pk])
+    return subida_por_la_pantalla(client, url, archivos_en_memoria, FOTO)
 
 
 def _captura(g, insumo, partida) -> str:
@@ -173,15 +167,18 @@ def test_la_salida_nueva_sube_fotos_y_las_registra(client, g, archivos_en_memori
     fichas = [_subir_foto(client, g.obra, archivos_en_memoria) for _ in range(2)]
     respuesta = client.post(url, {"cantidad": "3", **RECIBE, "foto": fichas})
 
-    fotos = elemento(formulario, "[data-fotos-de-la-captura]")
+    fotos = elemento(formulario, "[data-selector-de-fotos]")
     assert 'type="file"' in fotos and "multiple" in fotos
     assert _donde_subir(formulario) == reverse("almacen:subida_de_foto", args=[g.obra.pk])
     assert 'data-tope-de-fotos="5"' in fotos
+    assert 'data-aviso-de-tope="Una salida lleva a lo más 5 fotos."' in fotos
     assert _guiones_de_fotos(formulario) == GUIONES_DE_FOTOS
     (salida,) = salidas.de_la_obra(g.obra)
     assert respuesta.status_code == 302
     assert respuesta.url == reverse("almacen:salida", args=[salida.pk])
-    assert salida.fotos.count() == 2
+    claves = list(archivos_en_memoria.objetos)
+    assert [foto.clave for foto in salida.fotos.all()] == claves
+    assert len(claves) == 2
 
 
 def test_la_salida_que_vuelve_con_errores_conserva_sus_fotos(client, g, archivos_en_memoria):
@@ -193,7 +190,8 @@ def test_la_salida_que_vuelve_con_errores_conserva_sus_fotos(client, g, archivos
     respuesta = client.post(url, {"cantidad": "3", **RECIBE, "foto": [ficha]})
 
     html = respuesta.content.decode()
-    assert respuesta.status_code == 200 and "Sale más de la existencia" in html
+    assert respuesta.status_code == 200
+    assert "Sale más de la existencia" in texto(elemento(html, "[data-subida]"))
     subidas = elemento(html, "[data-vistas]")
     assert f'value="{ficha}"' in subidas and 'src="https://bucket.prueba/' in subidas
     assert not salidas.de_la_obra(g.obra).exists()
@@ -215,7 +213,8 @@ def test_la_salida_con_seis_fotos_se_rechaza_en_la_pantalla(client, g, archivos_
     )
 
     assert respuesta.status_code == 200
-    assert "Una salida lleva a lo más 5 fotos." in respuesta.content.decode()
+    formulario = texto(elemento(respuesta.content.decode(), "[data-subida]"))
+    assert "Una salida lleva a lo más 5 fotos." in formulario
     assert not salidas.de_la_obra(g.obra).exists()
 
 
@@ -238,7 +237,7 @@ def test_el_envio_por_concepto_sube_fotos_que_quedan_en_cada_salida(
         },
     )
 
-    assert 'type="file"' in elemento(formulario, "[data-fotos-de-la-captura]")
+    assert 'type="file"' in elemento(formulario, "[data-selector-de-fotos]")
     # El almacenista sí puede subirlas desde esta pantalla: el formulario dice a dónde y la
     # página carga el componente.
     assert _donde_subir(formulario) == reverse("almacen:subida_de_foto", args=[g.obra.pk])
@@ -278,6 +277,32 @@ def test_el_envio_que_vuelve_con_errores_conserva_su_foto_y_sirve_al_corregirlo(
         (D("4"), [clave]),
         (D("6"), [clave]),
     ]
+
+
+@pytest.mark.parametrize("pantalla", ["captura", "envio"])
+def test_el_formulario_que_se_manda_dos_veces_con_la_misma_foto_se_registra_dos_veces(
+    client, g, de_requisiciones, archivos_en_memoria, pantalla
+):
+    """Las fotos nunca impiden sacar material (spec #1): atrás del navegador o el doble toque
+    mandan la misma ficha otra vez, y la salida va con ella."""
+    cemento = g.entra("MAT-CEM", "10")
+    client.force_login(g.almacenista)
+    url, cantidades = _pantalla(g, pantalla, cemento)
+    ficha = _subir_foto(client, g.obra, archivos_en_memoria)
+    datos = {**cantidades, **RECIBE, "foto": [ficha]}
+
+    primera = client.post(url, datos)
+    segunda = client.post(url, datos)
+
+    assert (primera.status_code, segunda.status_code) == (302, 302)
+    (clave,) = archivos_en_memoria.objetos
+    registradas = sorted(
+        (s.cantidad, [f.clave for f in s.fotos.all()]) for s in salidas.de_la_obra(g.obra)
+    )
+    if pantalla == "captura":
+        assert registradas == [(D("3"), [clave])] * 2
+    else:
+        assert registradas == [(D("2"), [clave])] * 2 + [(D("3"), [clave])] * 2
 
 
 # Con el almacenamiento caído (cada consulta que no contesta son unos 30 s): tras su rechazo, la
