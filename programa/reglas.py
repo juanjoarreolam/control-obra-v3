@@ -30,7 +30,8 @@ aplica bajo él sin leer el presupuesto.
 
 - Solo se editan las 4 semanas siguientes a la en curso (`semanas.editables`); la en curso está
   congelada y nadie la desbloquea.
-- El paso esperado es acumulado y va por los pasos del avance, sin el 0 (sin actividad se borra).
+- El paso esperado es acumulado y va por los pasos del avance (sus atajos), sin el 0 (sin
+  actividad se borra).
 - Qué partida se programa en qué lote lo dice `avance.reglas.por_que_no`: la retirada (o su
   lote, o movida a otro lote o fuera de los lotes por una versión nueva) y la pendiente para
   control de obra no se programan. Su actividad ya guardada se conserva marcada (`marcadas`), no
@@ -75,7 +76,7 @@ from presupuesto.models import Lote, PartidaDeControl
 from programa import semanas
 from programa.models import ActividadProgramada
 
-PASOS = tuple(paso for paso in del_avance.PASOS if paso)
+PASOS = tuple(paso for paso in del_avance.ATAJOS if paso)
 POR_PASOS = "El programa va por pasos: 25, 50, 75 o 100 %."
 SALDO_ABIERTO = (
     "Control de obra está capturando el saldo inicial de avance: el avance se lee en 0 hasta "

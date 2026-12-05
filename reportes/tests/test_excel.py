@@ -227,7 +227,7 @@ def test_el_excel_por_partida_trae_las_filas_y_el_total_del_lote_filtrado(client
         "Partida de control",
         "Del presupuesto",
         "Presupuesto",
-        "Paso %",
+        "Avance %",
         "Ganado",
         "Real",
         "Diferencia",

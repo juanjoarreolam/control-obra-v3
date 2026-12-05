@@ -236,7 +236,7 @@ def test_el_excel_trae_lote_etiqueta_manzana_y_etapa_tras_sus_columnas(client, g
         "Partida de control",
         "Del presupuesto",
         "Presupuesto",
-        "Paso %",
+        "Avance %",
         "Ganado",
         "Real",
         "Diferencia",

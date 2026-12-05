@@ -1,10 +1,14 @@
-"""Las reglas de la captura de avance, en un solo lugar (ADR 0001 y 0011): los pasos y qué
-partida de control se captura hoy en qué lote. Las aplican la captura (`capturas`), la hoja
-(`hoja`) y el saldo inicial (`saldo_inicial`); cada uno dice el porqué con sus palabras.
+"""Las reglas de la captura de avance, en un solo lugar (ADR 0001 y 0011): el % que se captura
+y qué partida de control se captura hoy en qué lote. Las aplican la captura (`capturas`), la hoja
+(`hoja`), el saldo inicial (`saldo_inicial`) y sus pantallas; cada uno dice el porqué con sus
+palabras.
 
-    PASOS                       -> (0, 25, 50, 75, 100)
-    POR_PASOS                   -> el porqué, cuando un paso no es uno de ellos
-    es_paso(valor) -> bool
+    ATAJOS                      -> (0, 25, 50, 75, 100): los que ofrece la captura a un toque
+    POR_PORCENTAJE              -> el porqué, cuando el avance no es un % entero de 0 a 100
+    es_porcentaje(valor) -> bool
+    porcentaje_escrito(texto) -> int       # PorcentajeInvalido si no es uno
+    porcentaje_elegido(eleccion, otro) -> int | None
+                                -> el de un atajo o, con `OTRA`, el escrito; None sin elegir
     por_que_no(obra, pares, pendientes=None)
                                 -> {(partida, pk del lote): NoSeCaptura | None}
     motivo_en_un_lote_ajeno(partida)
@@ -13,6 +17,10 @@ partida de control se captura hoy en qué lote. Las aplican la captura (`captura
     donde_esta_hoy(motivo, partida)
                                 -> «ahora en {su lote}», «ahora fuera de los lotes» o None
 
+El avance es un % entero de 0 a 100, no solo un paso: los atajos son los pasos (`Paso`), que la
+actividad programada del programa sigue usando. Lo escrito en un campo se lee con la regla común
+de la app (`almacen.cifras.sin_coma_de_miles`); las pantallas no lo convierten por su cuenta.
+
 Una partida se captura en un lote (None sin lotes) si es de la obra y está vigente, si el lote
 es vigente y es el de hoy de la partida (si una versión la movió, lo nuevo va al de hoy) y si no
 está pendiente para control de obra (`vigente.pendientes`). Las demás conservan su avance, que se
@@ -20,18 +28,53 @@ ve y no cambia. De la vigente que no es del lote, las reglas distinguen la que h
 (`partida.lote`) de la que una versión dejó fuera de los lotes: es el único lugar donde se decide.
 """
 
+from decimal import Decimal, InvalidOperation
 from enum import Enum
 
+from almacen.cifras import sin_coma_de_miles
 from avance.models import Paso
 from presupuesto import ficha_del_lote, vigente
 from presupuesto.vigente import Cargo
 
-PASOS = tuple(Paso.values)
-POR_PASOS = "El avance va por pasos: 0, 25, 50, 75 o 100 %."
+ATAJOS = tuple(Paso.values)
+POR_PORCENTAJE = "El avance es un % entero de 0 a 100."
+OTRA = "otra"  # la opción de un formulario que trae el % escrito en su campo, no un atajo
 
 
-def es_paso(valor) -> bool:
-    return valor in PASOS
+class PorcentajeInvalido(ValueError):
+    """Lo escrito no es un % entero de 0 a 100; el mensaje es `POR_PORCENTAJE`."""
+
+    def __init__(self):
+        super().__init__(POR_PORCENTAJE)
+
+
+def es_porcentaje(valor) -> bool:
+    """¿Es un % de avance? Un entero de 0 a 100 (no un texto ni un número con decimales)."""
+    return isinstance(valor, int) and not isinstance(valor, bool) and 0 <= valor <= 100
+
+
+def porcentaje_escrito(texto) -> int:
+    """El % escrito en un campo («40»), leído con la regla común de la app; `PorcentajeInvalido`
+    si no es un entero de 0 a 100 (vacío, texto, negativo, más de 100 o con decimales)."""
+    try:
+        leido = Decimal(sin_coma_de_miles(str(texto)))
+    except InvalidOperation:
+        raise PorcentajeInvalido() from None
+    if not leido.is_finite() or leido != leido.to_integral_value():
+        raise PorcentajeInvalido()
+    if not es_porcentaje(valor := int(leido)):
+        raise PorcentajeInvalido()
+    return valor
+
+
+def porcentaje_elegido(eleccion, otro="") -> int | None:
+    """El % de un formulario con atajos y «Otra»: el del atajo elegido o, si se eligió `OTRA`, el
+    escrito en su campo (`otro`). None si no se eligió nada; `PorcentajeInvalido` si lo elegido
+    no es un % entero de 0 a 100. Lo escrito en «Otra» sin elegirla no cuenta."""
+    eleccion = (eleccion or "").strip()
+    if not eleccion:
+        return None
+    return porcentaje_escrito(otro if eleccion == OTRA else eleccion)
 
 
 class NoSeCaptura(Enum):

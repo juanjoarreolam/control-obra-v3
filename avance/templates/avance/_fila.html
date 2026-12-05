@@ -1,11 +1,11 @@
-{% comment %}Una partida en la hoja de avance: {% include "avance/_fila.html" %} con `fila`, `captura` y `pasos`.{% endcomment %}
+{% load del_avance %}{% comment %}Una partida en la hoja de avance: {% include "avance/_fila.html" %} con `fila`, `captura` y `pasos`.{% endcomment %}
 <li class="avance__renglon{% if not fila.capturable %} avance__renglon--solo{% endif %}" id="partida-{{ fila.partida.pk }}" data-renglon="{{ fila.partida.pk }}">
   <div class="avance__partida">
     {% if captura and fila.capturable %}
       <input type="checkbox" name="partida" value="{{ fila.partida.pk }}" id="marcar-{{ fila.partida.pk }}"{% if fila.partida.pk in marcadas %} checked{% endif %} aria-label="Marcar {{ fila.partida.nombre }}">
     {% endif %}
     <a href="{% url 'avance:partida' fila.partida.pk %}{% if fila.lote %}?lote={{ fila.lote.pk }}{% endif %}" data-nombre>{{ fila.partida.nombre }}</a>
-    <span class="avance__actual" data-paso>{{ fila.paso }} %</span>
+    <span class="avance__actual" data-paso>{{ fila.paso|porciento }}</span>
   </div>
   {% if captura and fila.capturable %}
     <div class="avance__pasos" role="group" aria-label="Paso de {{ fila.partida.nombre }}">

@@ -10,7 +10,7 @@ import pytest
 from django.urls import reverse
 
 import archivos
-from avance import capturas, porcentajes
+from avance import capturas, porcentajes, saldo_inicial
 from avance.tests.utiles import alcance_falso, edificio_1_con_diez, el_maistro
 from compras.tests.utiles import arboleda
 from cuentas.tests.montos import muestra_monto
@@ -34,7 +34,7 @@ from presupuesto.tests.utiles import (
     publicar_sintetico,
     renglon_de_opus,
 )
-from tests.elementos import elemento, elementos
+from tests.elementos import elemento, elementos, texto
 from tests.fotos import subida_por_la_pantalla
 from tests.fotos_de_avance import capturar_con_foto, foto_de_avance
 
@@ -919,3 +919,376 @@ def test_en_urbanizacion_lo_que_no_tiene_area_sale_bajo_sin_area_y_lo_demas_bajo
     assert titulos[0] == con_area[0].etiqueta
     assert titulos.index("Sin área") > titulos.index(con_area[-1].etiqueta)
     assert "Todo el edificio" not in titulos
+
+
+# % libre en la partida (#22, spec #20): los atajos y «Otra», con un % entero escrito, con las
+# reglas de hoy. Losa PB es propia y lleva su maistro mayor.
+
+
+def _por_la_partida(client, partida, **datos):
+    """Lo que manda el formulario de la partida, con el maistro de la obra, siguiendo la
+    redirección."""
+    obra = partida.presupuesto.obra
+    return client.post(
+        reverse("avance:partida", args=[partida.pk]),
+        {"maistro": el_maistro(obra).pk, **datos},
+        follow=True,
+    )
+
+
+def _losa_en(paso, obra, residente, diez, archivos_en_memoria):
+    losa = diez[3]
+    capturar_con_foto(archivos_en_memoria, residente, obra, [losa], paso, maistro=el_maistro(obra))
+    return losa
+
+
+def _paso_de(partida) -> int:
+    return capturas.pasos([partida])[(partida.pk, partida.lote_id)]
+
+
+def test_la_partida_ofrece_los_atajos_y_otra_con_su_campo(
+    client, obra, residente, diez, archivos_en_memoria
+):
+    losa = _losa_en(50, obra, residente, diez, archivos_en_memoria)
+    client.force_login(residente)
+
+    html = client.get(reverse("avance:partida", args=[losa.pk])).content.decode()
+
+    formulario = elemento(html, "[data-captura-de-avance]")
+    atajos = elemento(formulario, "[data-atajos]")
+    assert re.findall(r'name="paso" value="(\w+)"', atajos) == [
+        "0",
+        "25",
+        "50",
+        "75",
+        "100",
+        "otra",
+    ]
+    assert re.findall(r"<span>(\d+ %)</span>", atajos) == ["0 %", "25 %", "50 %", "75 %", "100 %"]
+    assert "Otra" in elemento(formulario, "[data-otra]")
+    assert re.search(r'<input[^>]*name="otro"', formulario)
+
+
+def test_otra_al_60_con_foto_registra_60_y_la_cifra_lo_dice(
+    client, obra, residente, diez, archivos_en_memoria
+):
+    losa = _losa_en(50, obra, residente, diez, archivos_en_memoria)
+    client.force_login(residente)
+
+    respuesta = _por_la_partida(
+        client, losa, paso="otra", otro="60", foto=[_subir_foto(client, losa, archivos_en_memoria)]
+    )
+
+    assert _mensajes(respuesta) == ["Avance registrado: 1 partida al 60 %."]
+    assert _paso_de(losa) == 60
+    assert texto(elemento(respuesta.content.decode(), "[data-paso-de-hoy]")) == "60 % paso de hoy"
+
+
+def test_otra_al_60_sin_foto_se_rechaza_y_sigue_al_50(
+    client, obra, residente, diez, archivos_en_memoria
+):
+    losa = _losa_en(50, obra, residente, diez, archivos_en_memoria)
+    client.force_login(residente)
+
+    respuesta = _por_la_partida(client, losa, paso="otra", otro="60")
+
+    assert texto(elemento(respuesta.content.decode(), "[data-rechazo]")) == (
+        "Subir el paso pide al menos una foto (hasta 5) de cómo quedó."
+    )
+    assert _paso_de(losa) == 50
+
+
+def test_otra_al_40_sin_motivo_se_rechaza_y_sigue_al_50(
+    client, obra, residente, diez, archivos_en_memoria
+):
+    losa = _losa_en(50, obra, residente, diez, archivos_en_memoria)
+    client.force_login(residente)
+
+    respuesta = _por_la_partida(client, losa, paso="otra", otro="40")
+
+    assert texto(elemento(respuesta.content.decode(), "[data-rechazo]")) == (
+        f"Para bajar «{losa}» de 50 a 40 % escribe el motivo."
+    )
+    assert _paso_de(losa) == 50
+
+
+def test_otra_al_40_con_motivo_registra_40_con_ese_motivo(
+    client, obra, residente, diez, archivos_en_memoria
+):
+    losa = _losa_en(50, obra, residente, diez, archivos_en_memoria)
+    client.force_login(residente)
+
+    _por_la_partida(client, losa, paso="otra", otro="40", motivo="se demolió la cimbra")
+
+    ultima = capturas.historial(losa, losa.lote)[0]
+    assert (ultima.paso, ultima.motivo) == (40, "se demolió la cimbra")
+
+
+def test_otra_al_mismo_40_no_registra_nada_y_lo_dice(
+    client, obra, residente, diez, archivos_en_memoria
+):
+    losa = _losa_en(40, obra, residente, diez, archivos_en_memoria)
+    client.force_login(residente)
+
+    respuesta = _por_la_partida(client, losa, paso="otra", otro="40")
+
+    assert _mensajes(respuesta) == ["Ya estaba en 40 %: no se registró nada."]
+    assert len(capturas.historial(losa, losa.lote)) == 1
+
+
+@pytest.mark.parametrize(
+    ("otro", "con", "queda"),
+    [
+        ("99", {"foto": True}, 99),
+        ("100", {"foto": True}, 100),
+        ("0", {"motivo": "Se demolió"}, 0),
+    ],
+    ids=["99_no_100", "100", "0"],
+)
+def test_otra_en_los_bordes_registra_tal_cual(
+    client, obra, residente, diez, archivos_en_memoria, otro, con, queda
+):
+    losa = _losa_en(50, obra, residente, diez, archivos_en_memoria)
+    client.force_login(residente)
+    datos = {"motivo": con.get("motivo", "")}
+    if con.get("foto"):
+        datos["foto"] = [_subir_foto(client, losa, archivos_en_memoria)]
+
+    _por_la_partida(client, losa, paso="otra", otro=otro, **datos)
+
+    assert _paso_de(losa) == queda
+
+
+@pytest.mark.parametrize("otro", ["101", "-1", "40.5", "abc", ""])
+def test_otra_con_lo_que_no_es_un_porcentaje_entero_se_rechaza_y_vuelve_con_el_error(
+    client, obra, residente, diez, archivos_en_memoria, otro
+):
+    losa = _losa_en(50, obra, residente, diez, archivos_en_memoria)
+    client.force_login(residente)
+
+    respuesta = _por_la_partida(
+        client,
+        losa,
+        paso="otra",
+        otro=otro,
+        motivo="Por si baja",
+        foto=[_subir_foto(client, losa, archivos_en_memoria)],
+    )
+
+    html = respuesta.content.decode()
+    assert texto(elemento(html, "[data-rechazo]")) == "El avance es un % entero de 0 a 100."
+    formulario = elemento(html, "[data-captura-de-avance]")
+    assert re.search(r'name="paso" value="otra" checked', formulario)
+    assert re.search(rf'name="otro"[^>]*value="{re.escape(otro)}"', formulario)
+    assert _paso_de(losa) == 50
+
+
+def test_sin_elegir_atajo_ni_otra_se_rechaza_y_no_registra_nada(
+    client, obra, residente, diez, archivos_en_memoria
+):
+    losa = _losa_en(50, obra, residente, diez, archivos_en_memoria)
+    client.force_login(residente)
+
+    respuesta = _por_la_partida(
+        client, losa, otro="60", foto=[_subir_foto(client, losa, archivos_en_memoria)]
+    )
+
+    assert texto(elemento(respuesta.content.decode(), "[data-rechazo]")) == "Elige el paso."
+    assert _paso_de(losa) == 50
+
+
+def test_manda_la_opcion_elegida_el_atajo_aunque_otra_tenga_un_numero_escrito(
+    client, obra, residente, diez, archivos_en_memoria
+):
+    losa = _losa_en(50, obra, residente, diez, archivos_en_memoria)
+    client.force_login(residente)
+
+    _por_la_partida(
+        client, losa, paso="75", otro="40", foto=[_subir_foto(client, losa, archivos_en_memoria)]
+    )
+    assert _paso_de(losa) == 75
+
+    _por_la_partida(client, losa, paso="otra", otro="40", motivo="Se demolió")
+    assert _paso_de(losa) == 40
+
+
+def test_quien_solo_consulta_ve_la_cifra_sin_atajos_ni_otra_y_el_residente_si(
+    client, obra, residente, diez, archivos_en_memoria
+):
+    losa = _losa_en(40, obra, residente, diez, archivos_en_memoria)
+    almacenista = crear_usuario("almacenista")  # consulta los presupuestos, no captura avance
+    asignar(almacenista, "almacenista", obra)
+    url = reverse("avance:partida", args=[losa.pk])
+    client.force_login(almacenista)
+
+    html = client.get(url).content.decode()
+
+    assert texto(elemento(html, "[data-paso-de-hoy]")) == "40 % paso de hoy"
+    assert "data-captura-de-avance" not in html and 'name="paso"' not in html
+    assert 'value="otra"' not in html and 'name="otro"' not in html
+    client.force_login(residente)
+    del_residente = elemento(client.get(url).content.decode(), "[data-captura-de-avance]")
+    assert 'name="paso" value="25"' in del_residente and 'value="otra"' in del_residente
+
+
+def test_sin_capturar_avance_otra_armada_a_mano_da_403_y_no_registra(
+    client, obra, residente, diez, archivos_en_memoria
+):
+    losa = _losa_en(40, obra, residente, diez, archivos_en_memoria)
+    almacenista = crear_usuario("almacenista")
+    asignar(almacenista, "almacenista", obra)
+    client.force_login(almacenista)
+
+    respuesta = client.post(
+        reverse("avance:partida", args=[losa.pk]),
+        {"paso": "otra", "otro": "60", "maistro": el_maistro(obra).pk},
+    )
+
+    assert respuesta.status_code == 403
+    assert _paso_de(losa) == 40
+
+
+def test_con_el_saldo_abierto_la_partida_no_ofrece_atajos_ni_otra_y_al_cerrarlo_si(
+    client, obra, control, residente, diez
+):
+    losa = diez[3]
+    url = reverse("avance:partida", args=[losa.pk])
+    saldo_inicial.abrir(control, obra)
+    client.force_login(residente)
+
+    abierto = client.get(url).content.decode()
+
+    assert 'name="paso"' not in abierto and 'value="otra"' not in abierto
+    saldo_inicial.cerrar(control, obra)
+    cerrado = elemento(client.get(url).content.decode(), "[data-captura-de-avance]")
+    assert 'name="paso" value="0"' in cerrado and 'value="otra"' in cerrado
+
+
+# La hoja sigue con sus pasos y ya pinta cualquier % (#22): su envío pasa por la validación de las
+# reglas y deja de convertir a entero por su cuenta. Muro PB (A) al 40 % y Losa PB (B) al 50 %.
+
+
+@pytest.fixture
+def a_en_40_y_b_en_50(obra, residente, diez, archivos_en_memoria):
+    a, b = diez[2], diez[3]
+    chuy = el_maistro(obra)
+    capturar_con_foto(archivos_en_memoria, residente, obra, [a], 40, maistro=chuy)
+    capturar_con_foto(archivos_en_memoria, residente, obra, [b], 50, maistro=chuy)
+    return a, b
+
+
+def test_la_hoja_pinta_el_40_sin_paso_marcado_y_el_50_con_el_suyo(
+    client, residente, a_en_40_y_b_en_50
+):
+    a, b = a_en_40_y_b_en_50
+    client.force_login(residente)
+
+    html = client.get(_url_del_lote(a)).content.decode()
+
+    renglon_a, renglon_b = elemento(html, f"#partida-{a.pk}"), elemento(html, f"#partida-{b.pk}")
+    assert texto(elemento(renglon_a, "[data-paso]")) == "40 %"
+    assert 'aria-pressed="true"' not in renglon_a
+    assert texto(elemento(renglon_b, "[data-paso]")) == "50 %"
+    assert re.findall(r'value="\d+:(\d+)"[^>]*aria-pressed="true"', renglon_b) == ["50"]
+
+
+def test_un_envio_a_mano_al_60_lleva_las_dos_marcadas_al_60(
+    client, obra, residente, a_en_40_y_b_en_50, archivos_en_memoria
+):
+    a, b = a_en_40_y_b_en_50
+    client.force_login(residente)
+
+    respuesta = client.post(
+        _url_del_lote(a),
+        {
+            "partida": [a.pk, b.pk],
+            "paso": "60",
+            "foto": [foto_de_avance(archivos_en_memoria, obra)],
+            "maistro": el_maistro(obra).pk,
+            "mandar": "1",
+        },
+        follow=True,
+    )
+
+    assert _mensajes(respuesta) == ["Avance registrado: 2 partidas al 60 %."]
+    assert set(capturas.pasos([a, b]).values()) == {60}
+
+
+@pytest.mark.parametrize("paso", ["101", "-1", "abc"])
+def test_un_envio_con_lo_que_no_es_un_porcentaje_dice_su_porque_y_no_registra(
+    client, obra, residente, a_en_40_y_b_en_50, archivos_en_memoria, paso
+):
+    a, _ = a_en_40_y_b_en_50
+    client.force_login(residente)
+
+    respuesta = client.post(
+        _url_del_lote(a),
+        {
+            "partida": [a.pk],
+            "paso": paso,
+            "motivo": "Por si baja",
+            "foto": [foto_de_avance(archivos_en_memoria, obra)],
+            "maistro": el_maistro(obra).pk,
+            "mandar": "1",
+        },
+    )
+
+    assert texto(elemento(respuesta.content.decode(), "[data-rechazo]")) == (
+        "El avance es un % entero de 0 a 100."
+    )
+    assert _paso_de(a) == 40
+
+
+def test_sin_marcar_ninguna_o_sin_elegir_paso_sigue_pidiendo_marcar_y_elegir(
+    client, obra, residente, a_en_40_y_b_en_50, archivos_en_memoria
+):
+    a, _ = a_en_40_y_b_en_50
+    client.force_login(residente)
+    url = _url_del_lote(a)
+    datos = {
+        "foto": [foto_de_avance(archivos_en_memoria, obra)],
+        "maistro": el_maistro(obra).pk,
+        "mandar": "1",
+    }
+
+    sin_marcar = client.post(url, {**datos, "paso": "60"})
+    sin_paso = client.post(url, {**datos, "partida": [a.pk]})
+
+    marca_y_elige = "Marca al menos una partida y elige el paso."
+    assert texto(elemento(sin_marcar.content.decode(), "[data-rechazo]")) == marca_y_elige
+    assert texto(elemento(sin_paso.content.decode(), "[data-rechazo]")) == marca_y_elige
+    assert _paso_de(a) == 40
+
+
+# Un solo formato para el % de una captura (#22): la partida, su historial y la partida en todos
+# los lotes pintan cualquier entero.
+
+
+def test_la_partida_al_40_muestra_40_en_su_cifra_y_en_su_historial(
+    client, obra, residente, diez, archivos_en_memoria
+):
+    losa = _losa_en(40, obra, residente, diez, archivos_en_memoria)
+    client.force_login(residente)
+
+    html = client.get(reverse("avance:partida", args=[losa.pk])).content.decode()
+
+    assert texto(elemento(html, "[data-paso-de-hoy]")) == "40 % paso de hoy"
+    (captura,) = elementos(elemento(html, "[data-historial]"), "[data-paso-de-la-captura]")
+    assert texto(captura) == "40 %"
+
+
+def test_la_partida_en_todos_los_lotes_pinta_el_40_y_el_75_en_su_renglon(
+    client, archivos_en_memoria
+):
+    g = arboleda()
+    chuy = el_maistro(g.obra)
+    capturar_con_foto(archivos_en_memoria, g.residente, g.obra, [g.muros(1)], 40, maistro=chuy)
+    capturar_con_foto(archivos_en_memoria, g.residente, g.obra, [g.muros(2)], 75, maistro=chuy)
+    client.force_login(g.residente)
+
+    html = client.get(reverse("avance:posicion", args=[g.muros(1).pk])).content.decode()
+
+    del_1 = elemento(html, f"[data-lote={g.muros(1).lote_id}]")
+    del_2 = elemento(html, f"[data-lote={g.muros(2).lote_id}]")
+    assert texto(elemento(del_1, "[data-paso]")) == "40 %"
+    assert texto(elemento(del_2, "[data-paso]")) == "75 %"

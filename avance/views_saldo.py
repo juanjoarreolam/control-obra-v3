@@ -7,7 +7,8 @@ obra); lo consultan quienes consultan el avance. Ninguna muestra importes (ADR 0
                               «Agrupar por»), qué está pendiente, y cerrarlo
     abrir_saldo            -> abre el saldo (o lleva al que se captura)
     cerrar_saldo           -> lo cierra: sus pasos quedan como capturas a la fecha de corte
-    saldo_del_lote         -> un lote, en el orden del presupuesto, con sus dos atajos
+    saldo_del_lote         -> un lote, en el orden del presupuesto, con sus dos atajos; cada
+                              partida con los atajos y «Otra», para un % entero libre
     saldo_del_presupuesto  -> lo mismo en un presupuesto sin lotes
 """
 
@@ -157,8 +158,6 @@ def _captura(request, presupuesto: Presupuesto, lote: Lote | None):
             saldo_inicial.guardar(presupuesto, lote, pasos)
         except saldo_inicial.SaldoRechazado as rechazo:
             error = str(rechazo)
-            for fila in filas:
-                fila.paso = _paso(request, fila)
         else:
             messages.success(request, f"Guardado: {lote.nombre if lote else presupuesto.nombre}.")
             if request.POST.get("siguiente") and siguiente:
@@ -172,7 +171,9 @@ def _captura(request, presupuesto: Presupuesto, lote: Lote | None):
         "saldo": el_saldo,
         "captura": edita and el_saldo.abierto,
         "filas": filas,
-        "pasos": reglas.PASOS,
+        "renglones": _renglones(request, filas, devuelto=bool(error)),
+        "pasos": reglas.ATAJOS,
+        "otra": reglas.OTRA,
         "anterior": anterior,
         "siguiente": siguiente,
         "error": error,
@@ -199,8 +200,30 @@ def _pasos_enviados(request, presupuesto, lote, filas) -> dict:
 
 
 def _paso(request, fila) -> int | None:
-    """El paso mandado de la fila; el guardado si no vino; None si no es un número."""
-    enviado = request.POST.get(f"paso-{fila.partida.pk}", "")
-    if not enviado:
-        return fila.paso
-    return int(enviado) if enviado.isdigit() else None
+    """El % mandado de la fila: el de su atajo o el escrito en «Otra»
+    (`reglas.porcentaje_elegido`); el guardado si no vino; None si no es un % entero de 0 a 100."""
+    pk = fila.partida.pk
+    try:
+        enviado = reglas.porcentaje_elegido(
+            request.POST.get(f"paso-{pk}", ""), request.POST.get(f"otro-{pk}", "")
+        )
+    except reglas.PorcentajeInvalido:
+        return None
+    return fila.paso if enviado is None else enviado
+
+
+def _renglones(request, filas, *, devuelto: bool) -> list[tuple]:
+    """Cada fila con lo que pinta su control: lo elegido (el atajo, `reglas.OTRA` o vacío) y lo
+    escrito en «Otra». Al entrar, lo guardado: un atajo si lo es y, si no, «Otra» con su %. Si el
+    envío vuelve con un error, lo que se mandó, para corregirlo sin escribirlo otra vez."""
+    renglones = []
+    for fila in filas:
+        pk = fila.partida.pk
+        if devuelto and f"paso-{pk}" in request.POST:
+            elegido, escrito = request.POST[f"paso-{pk}"], request.POST.get(f"otro-{pk}", "")
+        elif fila.paso in reglas.ATAJOS:
+            elegido, escrito = str(fila.paso), ""
+        else:
+            elegido, escrito = reglas.OTRA, str(fila.paso)
+        renglones.append((fila, elegido, escrito))
+    return renglones

@@ -128,8 +128,8 @@ def guardar(presupuesto: Presupuesto, lote: Lote | None, pasos: dict) -> None:
                 f"«{fila.partida.nombre}» está pendiente para control de obra: no entra en el "
                 "saldo inicial."
             )
-        if not reglas.es_paso(paso):
-            raise SaldoRechazado(reglas.POR_PASOS)
+        if not reglas.es_porcentaje(paso):
+            raise SaldoRechazado(reglas.POR_PORCENTAJE)
         guardar[fila.partida.pk] = paso
     lote_pk = lote.pk if lote else None
     PasoDelSaldoInicial.objects.filter(saldo=saldo, lote=lote_pk, partida__in=guardar).delete()

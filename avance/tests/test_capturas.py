@@ -6,10 +6,11 @@ con «Muros» y «Cimentación» como partidas de control."""
 import datetime
 
 import pytest
-from django.db import connection
+from django.db import IntegrityError, connection, transaction
 from django.test.utils import CaptureQueriesContext
 
 from avance import capturas, reglas, saldo_inicial
+from avance.models import CapturaDeAvance
 from avance.tests.utiles import alcance_falso, edificio_1_con_diez, el_maistro, muro_partido
 from compras.tests.utiles import arboleda
 from obras.models import Obra
@@ -633,9 +634,9 @@ def test_una_foto_ya_usada_en_otra_captura_se_rechaza(g, archivos_en_memoria):
     assert capturas.pasos([g.muros(2)]) == {(g.muros(2).pk, g.muros(2).lote_id): 0}
 
 
-def test_solo_pasos_de_25_y_partidas_de_la_obra(g):
-    with pytest.raises(capturas.CapturaRechazada, match="0, 25, 50, 75 o 100"):
-        capturas.capturar(g.residente, g.obra, [g.muros(1)], 30, maistro=el_maistro(g.obra))
+def test_solo_un_porcentaje_de_0_a_100_y_partidas_de_la_obra(g):
+    with pytest.raises(capturas.CapturaRechazada, match="entero de 0 a 100"):
+        capturas.capturar(g.residente, g.obra, [g.muros(1)], 130, maistro=el_maistro(g.obra))
     valle = crear_obra("Real del Valle")
     with pytest.raises(capturas.CapturaRechazada, match="no es de esta obra"):
         capturas.capturar(g.residente, valle, [g.muros(1)], 25, maistro=el_maistro(valle))
@@ -894,3 +895,164 @@ def test_una_captura_que_sube_unas_y_baja_otras_pide_motivo_y_foto(g, chuy, arch
         (muros, "Se cayó un muro", 2),
         (cimentacion, "", 2),
     }
+
+
+# % libre de 0 a 100 (#22, spec #20): las reglas dan los atajos y validan el %; la base no guarda
+# nada fuera de 0 a 100; la captura de hoy acepta cualquier % válido con sus mismas reglas.
+
+
+def test_las_reglas_dan_los_atajos_en_orden():
+    assert reglas.ATAJOS == (0, 25, 50, 75, 100)
+
+
+@pytest.mark.parametrize("valor", [0, 40, 99, 100])
+def test_un_porcentaje_entero_de_0_a_100_es_valido(valor):
+    assert reglas.es_porcentaje(valor)
+    assert reglas.porcentaje_escrito(str(valor)) == valor
+
+
+@pytest.mark.parametrize("escrito", ["-1", "101", "40.5", "abc", ""])
+def test_lo_que_no_es_un_porcentaje_entero_de_0_a_100_se_rechaza_con_su_porque(escrito):
+    with pytest.raises(reglas.PorcentajeInvalido) as rechazo:
+        reglas.porcentaje_escrito(escrito)
+
+    assert str(rechazo.value) == reglas.POR_PORCENTAJE == "El avance es un % entero de 0 a 100."
+
+
+@pytest.mark.parametrize("valor", [-1, 101, 40.5, "40", None])
+def test_solo_un_entero_de_0_a_100_es_un_porcentaje(valor):
+    assert not reglas.es_porcentaje(valor)
+
+
+def _captura_directa(g, paso):
+    muros = g.muros(1)
+    return CapturaDeAvance.objects.create(
+        obra=g.obra,
+        partida=muros,
+        lote=muros.lote,
+        paso=paso,
+        fecha=datetime.date(2026, 10, 1),
+        capturada_por=g.residente,
+    )
+
+
+@pytest.mark.parametrize("paso", [0, 100])
+def test_la_base_guarda_una_captura_de_0_y_de_100(g, paso):
+    _captura_directa(g, paso)
+
+    assert list(CapturaDeAvance.objects.values_list("paso", flat=True)) == [paso]
+
+
+@pytest.mark.parametrize("paso", [101, -1])
+def test_la_base_rechaza_una_captura_fuera_de_0_a_100_y_no_queda_nada(g, paso):
+    with pytest.raises(IntegrityError), transaction.atomic():
+        _captura_directa(g, paso)
+
+    assert not CapturaDeAvance.objects.exists()
+
+
+def test_capturas_al_40_y_al_33_quedan_en_40_y_33(g, archivos_en_memoria):
+    muros, cimentacion = g.muros(1), g.cimentacion(1)
+    chuy = el_maistro(g.obra)
+
+    capturar_con_foto(archivos_en_memoria, g.residente, g.obra, [muros], 40, maistro=chuy)
+    capturar_con_foto(archivos_en_memoria, g.residente, g.obra, [cimentacion], 33, maistro=chuy)
+
+    assert capturas.pasos([muros, cimentacion]) == {
+        (muros.pk, muros.lote_id): 40,
+        (cimentacion.pk, cimentacion.lote_id): 33,
+    }
+
+
+def test_la_representacion_de_texto_de_una_captura_al_40_dice_40_por_ciento(g, archivos_en_memoria):
+    (captura,) = capturar_con_foto(
+        archivos_en_memoria, g.residente, g.obra, [g.muros(1)], 40, maistro=el_maistro(g.obra)
+    )
+
+    assert str(captura).endswith(": 40 %")
+
+
+def test_dos_partidas_en_0_y_en_25_capturadas_al_40_quedan_en_40(g, archivos_en_memoria):
+    a, b = g.muros(1), g.cimentacion(1)
+    chuy = el_maistro(g.obra)
+    capturar_con_foto(archivos_en_memoria, g.residente, g.obra, [b], 25, maistro=chuy)
+
+    creadas = capturar_con_foto(archivos_en_memoria, g.residente, g.obra, [a, b], 40, maistro=chuy)
+
+    assert sorted((c.partida_id, c.paso) for c in creadas) == sorted([(a.pk, 40), (b.pk, 40)])
+    assert set(capturas.pasos([a, b]).values()) == {40}
+
+
+@pytest.fixture
+def a_en_50_y_b_en_25(g, archivos_en_memoria):
+    a, b = g.muros(1), g.cimentacion(1)
+    chuy = el_maistro(g.obra)
+    capturar_con_foto(archivos_en_memoria, g.residente, g.obra, [a], 50, maistro=chuy)
+    capturar_con_foto(archivos_en_memoria, g.residente, g.obra, [b], 25, maistro=chuy)
+    return a, b
+
+
+def test_al_40_una_que_baja_de_50_sin_motivo_rechaza_el_envio_aunque_la_otra_suba(
+    g, a_en_50_y_b_en_25, archivos_en_memoria
+):
+    a, b = a_en_50_y_b_en_25
+    antes = CapturaDeAvance.objects.count()
+
+    with pytest.raises(capturas.CapturaRechazada) as rechazo:
+        capturar_con_foto(
+            archivos_en_memoria, g.residente, g.obra, [a, b], 40, maistro=el_maistro(g.obra)
+        )
+
+    assert str(rechazo.value) == f"Para bajar «{a}» de 50 a 40 % escribe el motivo."
+    assert CapturaDeAvance.objects.count() == antes
+
+
+def test_al_40_con_motivo_y_sin_foto_se_rechaza_porque_la_otra_sube(g, a_en_50_y_b_en_25):
+    a, b = a_en_50_y_b_en_25
+    antes = CapturaDeAvance.objects.count()
+
+    with pytest.raises(capturas.CapturaRechazada) as rechazo:
+        capturas.capturar(
+            g.residente, g.obra, [a, b], 40, motivo="Se demolió", maistro=el_maistro(g.obra)
+        )
+
+    assert str(rechazo.value) == "Subir el paso pide al menos una foto (hasta 5) de cómo quedó."
+    assert CapturaDeAvance.objects.count() == antes
+
+
+def test_al_40_con_motivo_y_una_foto_quedan_las_dos_y_solo_la_que_baja_lleva_el_motivo(
+    g, a_en_50_y_b_en_25, archivos_en_memoria
+):
+    a, b = a_en_50_y_b_en_25
+
+    creadas = capturar_con_foto(
+        archivos_en_memoria,
+        g.residente,
+        g.obra,
+        [a, b],
+        40,
+        motivo="Se demolió",
+        maistro=el_maistro(g.obra),
+    )
+
+    assert sorted((c.partida_id, c.paso, c.motivo) for c in creadas) == sorted(
+        [(a.pk, 40, "Se demolió"), (b.pk, 40, "")]
+    )
+
+
+def test_capturar_al_101_se_rechaza_con_el_porque_del_porcentaje_y_no_crea_nada(
+    g, archivos_en_memoria
+):
+    with pytest.raises(capturas.CapturaRechazada) as rechazo:
+        capturar_con_foto(
+            archivos_en_memoria,
+            g.residente,
+            g.obra,
+            [g.muros(1), g.cimentacion(1)],
+            101,
+            maistro=el_maistro(g.obra),
+        )
+
+    assert str(rechazo.value) == reglas.POR_PORCENTAJE
+    assert "por pasos" not in str(rechazo.value)
+    assert not CapturaDeAvance.objects.exists()

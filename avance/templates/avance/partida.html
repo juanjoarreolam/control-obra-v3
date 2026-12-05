@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static del_avance %}
 
 {% block titulo %}{{ partida.nombre }} · Avance · {{ obra.nombre }} · Control de Obra{% endblock %}
 
@@ -30,7 +30,7 @@
       {# Bajo su nombre: su etiqueta o rótulo si tiene etiqueta o la hoja es de un lote (en urbanización, lo sin etiqueta no dice «Sin área») y no está vacío (la que quedó fuera de los lotes, sin etiqueta, no lleva rótulo: el estilo separa con « · »), su lote y el presupuesto. #}
       <p class="titulo__meta" data-bajo-su-nombre>{% if partida.etiqueta or fila.lote %}{% if partida.etiqueta_o_rotulo %}<span>{{ partida.etiqueta_o_rotulo }}</span>{% endif %}{% endif %}{% if fila.lote %}<span>{{ fila.lote.nombre }}</span>{% endif %}<span>{{ partida.presupuesto.nombre }}</span></p>
     </div>
-    <p class="cifra" data-paso-de-hoy>{{ fila.paso }} %<small>paso de hoy</small></p>
+    <p class="cifra" data-paso-de-hoy>{{ fila.paso|porciento }}<small>paso de hoy</small></p>
   </div>
 
   {% if not fila.capturable %}
@@ -50,12 +50,8 @@
             {% include "avance/_maistro.html" with ayuda="También al bajar el paso: el valor ganado se le atribuye o se le descuenta." %}
           {% endif %}
           <fieldset>
-            <legend>Paso</legend>
-            <div class="avance__pasos" role="radiogroup" aria-label="Paso">
-              {% for paso in pasos %}
-                <label class="avance__paso"><input type="radio" name="paso" value="{{ paso }}"{% if paso|stringformat:"d" == paso_elegido %} checked{% endif %}><span>{{ paso }} %</span></label>
-              {% endfor %}
-            </div>
+            <legend>Avance</legend>
+            {% include "avance/_atajos_y_otra.html" with nombre="paso" campo="otro" elegido=paso_elegido escrito=otro etiqueta=partida.nombre %}
           </fieldset>
 
           {% include "avance/_fotos.html" with ayuda="Tómalas con la cámara o elígelas de la galería. Subir el paso pide al menos una." %}
@@ -88,7 +84,7 @@
                   <p class="captura-pasada__fecha">{{ c.fecha|date:"d/m/Y" }}{% if c.saldo_inicial %} · saldo inicial{% endif %}</p>
                   <p class="tenue">{{ c.capturada_por.get_full_name|default:c.capturada_por.username }}{% if c.maistro %} · maistro {{ c.maistro.nombre }}{% endif %}</p>
                 </div>
-                <p class="captura-pasada__paso">{{ c.paso }} %</p>
+                <p class="captura-pasada__paso" data-paso-de-la-captura>{{ c.paso|porciento }}</p>
               </div>
               {% if c.motivo %}<p><strong>Motivo:</strong> {{ c.motivo|linebreaksbr }}</p>{% endif %}
               {% if c.comentario %}<p>{{ c.comentario|linebreaksbr }}</p>{% endif %}

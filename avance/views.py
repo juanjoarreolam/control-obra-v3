@@ -15,7 +15,8 @@ la partida y las posiciones no los muestran a nadie (ADR 0004).
     lote        -> la hoja del lote, por etiqueta con su %: varias a la vez, al mismo paso y con
                    fotos que quedan en cada una; tocar un paso abre ese formulario con la
                    partida marcada y el paso elegido, sin guardar nada
-    partida     -> una partida en un lote: captura con fotos y su historial
+    partida     -> una partida en un lote: captura con fotos (un atajo u «Otra», un % entero
+                   escrito) y su historial
     subida      -> la URL firmada para subir una foto de avance de la obra (la hoja y la partida)
     posiciones  -> cada partida en todos los lotes con su %, solo de consulta
     posicion    -> una partida en todos los lotes, solo de consulta, agrupados como en el
@@ -42,6 +43,7 @@ from django.views.decorators.http import require_POST
 
 from avance import acceso, capturas, hoja, pantallas, porcentajes, reglas, saldo_inicial
 from avance.porcentajes import Montos
+from avance.porciento import porciento
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
 from obras import maistros
@@ -110,7 +112,7 @@ def _hoja(request, presupuesto: Presupuesto, lote: Lote | None):
         "hoja": la_hoja,
         "saldo_abierto": saldo_abierto,
         "captura": captura and bool(la_hoja.capturables) and not saldo_abierto,
-        "pasos": reglas.PASOS,
+        "pasos": reglas.ATAJOS,
         "error": "",
         "tocada": None,
         "marcadas": set(),
@@ -152,28 +154,31 @@ def partida(request, pk):
     if lote and lote.pk != elegida.lote_id:
         aqui += f"?lote={lote.pk}"
     error, fotos = "", []
+    eleccion, otro = request.POST.get("paso", ""), request.POST.get("otro", "")
     if request.method == "POST":
         fichas = [f for f in request.POST.getlist("foto") if f]
-        paso = request.POST.get("paso", "")
         try:
+            paso = reglas.porcentaje_elegido(eleccion, otro)
+            if paso is None:
+                raise capturas.CapturaRechazada("Elige el paso.")
             creadas = capturas.capturar(
                 request.user,
                 obra,
                 [(elegida, lote)],
-                int(paso),
+                paso,
                 motivo=request.POST.get("motivo", ""),
                 comentario=request.POST.get("comentario", ""),
                 fotos=fichas,
                 maistro=maistros.del_formulario(request.POST.get("maistro")),
             )
-        except ValueError:
-            error = "Elige el paso."
+        except reglas.PorcentajeInvalido as rechazo:
+            error = str(rechazo)
         except capturas.SinAlmacenamiento as rechazo:
             error, fichas = str(rechazo), []  # no se le vuelve a preguntar por las fotos
         except capturas.CapturaRechazada as rechazo:
             error = str(rechazo)
         else:
-            _avisar(request, creadas, int(paso))
+            _avisar(request, creadas, paso)
             return redirect(aqui)
         fotos = pantallas.fotos_subidas(obra, fichas)
     saldo_abierto = saldo_inicial.abierto(obra)
@@ -183,9 +188,11 @@ def partida(request, pk):
         "fila": fila,
         "saldo_abierto": saldo_abierto,
         "captura": captura and fila.capturable and not saldo_abierto,
-        "pasos": reglas.PASOS,
+        "pasos": reglas.ATAJOS,
+        "otra": reglas.OTRA,
         "error": error,
-        "paso_elegido": request.POST.get("paso", ""),
+        "paso_elegido": eleccion,
+        "otro": otro,
         "motivo": request.POST.get("motivo", ""),
         "comentario": request.POST.get("comentario", ""),
         "fotos": fotos,
@@ -304,7 +311,7 @@ def _capturar_en_la_hoja(request, la_hoja: hoja.Hoja, aqui: str, contexto: dict)
     boton_tocado = request.POST.get("tocar", "")  # «pk de la partida:paso»
     if boton_tocado:
         partida, _, paso = boton_tocado.partition(":")
-        if partida.isdigit() and _capturable(por_pk.get(int(partida))) and paso.isdigit():
+        if partida.isdigit() and _capturable(por_pk.get(int(partida))) and _leido(paso) is not None:
             pk_tocada = int(partida)
             marcadas.add(pk_tocada)
         else:
@@ -313,18 +320,20 @@ def _capturar_en_la_hoja(request, la_hoja: hoja.Hoja, aqui: str, contexto: dict)
         paso = request.POST.get("paso", "")
         try:
             filas = [por_pk[int(pk)] for pk in request.POST.getlist("partida")]
-            if not filas:
+            if not filas or not paso.strip():
                 raise capturas.CapturaRechazada(MARCA_Y_ELIGE)
             creadas = capturas.capturar(
                 request.user,
                 la_hoja.presupuesto.obra,
                 [(fila.partida, fila.lote) for fila in filas],
-                int(paso),
+                reglas.porcentaje_escrito(paso),
                 motivo=motivo,
                 comentario=comentario,
                 fotos=fichas,
                 maistro=maistros.del_formulario(maistro),
             )
+        except reglas.PorcentajeInvalido as rechazo:
+            error = str(rechazo)
         except (KeyError, ValueError):
             error = MARCA_Y_ELIGE
         except capturas.SinAlmacenamiento as rechazo:
@@ -332,19 +341,27 @@ def _capturar_en_la_hoja(request, la_hoja: hoja.Hoja, aqui: str, contexto: dict)
         except capturas.CapturaRechazada as rechazo:
             error = str(rechazo)
         else:
-            _avisar(request, creadas, int(paso))
+            _avisar(request, creadas, reglas.porcentaje_escrito(paso))
             return redirect(aqui)
     contexto.update(
         error=error,
         tocada=pk_tocada,
         marcadas=marcadas,
-        paso_elegido=int(paso) if str(paso).isdigit() else None,
+        paso_elegido=_leido(paso),
         motivo=motivo,
         comentario=comentario,
         fotos=pantallas.fotos_subidas(la_hoja.presupuesto.obra, fichas),
         maistro_elegido=maistros.pk_del_formulario(maistro),
     )
     return None
+
+
+def _leido(paso: str) -> int | None:
+    """El % mandado (`reglas.porcentaje_escrito`), o None si no es uno."""
+    try:
+        return reglas.porcentaje_escrito(paso)
+    except reglas.PorcentajeInvalido:
+        return None
 
 
 def _capturable(fila: hoja.PartidaEnLaHoja | None) -> bool:
@@ -371,10 +388,10 @@ def _selector_de_maistro(obra, pares, donde, *, elegido=None) -> dict:
 
 def _avisar(request, creadas, paso):
     if not creadas:
-        messages.info(request, f"Ya estaba en {paso} %: no se registró nada.")
+        messages.info(request, f"Ya estaba en {porciento(paso)}: no se registró nada.")
         return
     cuantas = "1 partida" if len(creadas) == 1 else f"{len(creadas)} partidas"
-    messages.success(request, f"Avance registrado: {cuantas} al {paso} %.")
+    messages.success(request, f"Avance registrado: {cuantas} al {porciento(paso)}.")
 
 
 def _montos(usuario, obra) -> Montos:

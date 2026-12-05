@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load del_avance %}
 
 {% block titulo %}Saldo inicial de {% if lote %}{{ lote.nombre }}{% else %}{{ presupuesto.nombre }}{% endif %} · {{ obra.nombre }} · Control de Obra{% endblock %}
 
@@ -26,23 +27,21 @@
 
   <form method="post" class="avance hoja-de-avance saldo-del-lote">
     {% csrf_token %}
-    {% if error %}<div class="errores" role="alert"><p>{{ error }}</p></div>{% endif %}
+    {% if error %}<div class="errores" role="alert" data-rechazo><p>{{ error }}</p></div>{% endif %}
     {% if captura and filas %}<p class="tenue">En el orden del presupuesto. Cada partida arranca en 0; guarda las veces que haga falta y retoma después.</p>{% endif %}
     <ul class="avance__lista">
-      {% for fila in filas %}
+      {% for fila, elegido, escrito in renglones %}
         <li class="avance__renglon{% if fila.pendiente %} avance__renglon--solo{% endif %}" id="partida-{{ fila.partida.pk }}">
           <div class="avance__partida">
             <span class="avance__nombre">{{ fila.partida.nombre }}{% if fila.partida.etiqueta %} <span class="tenue">· {{ fila.partida.etiqueta }}</span>{% endif %}</span>
-            <span class="avance__actual">{% if fila.paso is not None %}{{ fila.paso }} %{% endif %}</span>
+            <span class="avance__actual" data-paso>{{ fila.paso|porciento }}</span>
           </div>
           {% if fila.pendiente %}
             <p>Pendiente para control de obra: no entra en el saldo inicial.</p>
           {% elif captura %}
-            <div class="avance__pasos" role="radiogroup" aria-label="Paso de {{ fila.partida.nombre }}">
-              {% for paso in pasos %}
-                <label class="avance__paso"><input type="radio" name="paso-{{ fila.partida.pk }}" value="{{ paso }}"{% if paso == fila.paso %} checked{% endif %}><span>{{ paso }}</span></label>
-              {% endfor %}
-            </div>
+            {% with pk=fila.partida.pk|stringformat:"d" %}
+              {% include "avance/_atajos_y_otra.html" with nombre="paso-"|add:pk campo="otro-"|add:pk etiqueta=fila.partida.nombre %}
+            {% endwith %}
             <button type="submit" name="hasta" value="{{ fila.partida.pk }}" class="boton boton--secundario saldo__hasta">Todo al 100 hasta esta partida</button>
           {% endif %}
         </li>

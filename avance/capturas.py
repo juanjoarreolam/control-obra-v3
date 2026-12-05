@@ -1,4 +1,4 @@
-"""Captura de avance por pasos (ADR 0001 y 0011).
+"""Captura de avance: un % entero de 0 a 100 (ADR 0001 y 0011).
 
     capturar(quien, obra, cargos, paso, motivo=, comentario=, fotos=, maistro=)
                                             -> [CapturaDeAvance]; CapturaRechazada, o
@@ -26,7 +26,7 @@ hoy) o un par `(partida, lote)` (lote o su pk; None sin lotes), como en
 `vigente.admite_cargos`. Cada captura guarda su lote: si una versión nueva mueve la partida a
 otro lote, lo ya capturado se queda en el suyo y lo nuevo va al de hoy, que arranca en 0.
 
-Qué se captura y en qué pasos lo dice `avance.reglas`. La captura no se edita ni se borra: se
+Qué se captura y qué % lo dice `avance.reglas`. La captura no se edita ni se borra: se
 corrige con otra, y capturar el paso que ya tiene no crea nada. Bajar pide motivo; subir, de
 una a cinco fotos, también en lo de un contratista (si unas suben y otras bajan, las dos
 cosas). El saldo inicial no lleva fotos. Las fotos son de la obra y quedan en cada captura
@@ -122,8 +122,8 @@ def capturar(
     cargos = list(cargos)
     if not cargos:
         raise CapturaRechazada("Elige al menos una partida de control.")
-    if not reglas.es_paso(paso):
-        raise CapturaRechazada(reglas.POR_PASOS)
+    if not reglas.es_porcentaje(paso):
+        raise CapturaRechazada(reglas.POR_PORCENTAJE)
     fotos = [ficha for ficha in fotos if ficha]
     if len(fotos) > FOTOS:
         raise CapturaRechazada(f"Una captura lleva a lo más {FOTOS} fotos.")

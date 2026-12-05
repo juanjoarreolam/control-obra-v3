@@ -681,3 +681,158 @@ def test_sin_saldo_inicial_la_revision_no_lo_dice(client, g):
 
     assert _parrafo(elemento(revision, DE_LA_RAMA)) == ES_LA_DE_LA_RAMA
     assert "saldo inicial" not in texto(revision)
+
+
+# % libre en el saldo inicial (#22, spec #20): cada partida con los atajos y «Otra»; copiar, «todo
+# al 100 hasta esta partida» y el cierre conservan el % libre. En L1 (el Edificio 1), A es su
+# Cimentación y B sus Muros.
+
+
+def _otra(partida, escrito) -> dict:
+    return {f"paso-{partida.pk}": "otra", f"otro-{partida.pk}": escrito}
+
+
+def _guardados(g, edificio: int) -> list[int]:
+    return [f.paso for f in saldo_inicial.filas(g.presupuesto, g.muros(edificio).lote)]
+
+
+def test_guardar_a_con_otra_en_33_y_b_con_el_atajo_100(client, g, abierto, control):
+    a, b = g.cimentacion(1), g.muros(1)
+    client.force_login(control)
+
+    client.post(_url_del_lote(g, 1), {**_otra(a, "33"), **_pasos((b, "100")), "guardar": "1"})
+
+    assert _guardados(g, 1) == [33, 100]
+    html = client.get(_url_del_lote(g, 1)).content.decode()
+    assert texto(elemento(elemento(html, f"#partida-{a.pk}"), "[data-paso]")) == "33 %"
+    assert texto(elemento(elemento(html, f"#partida-{b.pk}"), "[data-paso]")) == "100 %"
+
+
+def test_al_volver_a_abrir_a_sale_en_otra_con_33_y_b_en_el_atajo_100(client, g, abierto, control):
+    a, b = g.cimentacion(1), g.muros(1)
+    saldo_inicial.guardar(g.presupuesto, a.lote, {a: 33, b: 100})
+    client.force_login(control)
+
+    html = client.get(_url_del_lote(g, 1)).content.decode()
+
+    renglon_a, renglon_b = elemento(html, f"#partida-{a.pk}"), elemento(html, f"#partida-{b.pk}")
+    assert re.findall(rf'name="paso-{a.pk}" value="(\w+)" checked', renglon_a) == ["otra"]
+    assert re.search(rf'name="otro-{a.pk}" value="33"', renglon_a)
+    assert re.findall(rf'name="paso-{b.pk}" value="(\w+)" checked', renglon_b) == ["100"]
+    assert re.search(rf'name="otro-{b.pk}" value=""', renglon_b)
+
+
+@pytest.mark.parametrize("escrito", ["101", "-1", "33.5", "abc", ""])
+def test_otra_con_lo_que_no_es_un_porcentaje_no_guarda_nada(client, g, abierto, control, escrito):
+    a, b = g.cimentacion(1), g.muros(1)
+    saldo_inicial.guardar(g.presupuesto, a.lote, {a: 25, b: 50})
+    client.force_login(control)
+
+    respuesta = client.post(
+        _url_del_lote(g, 1), {**_otra(a, escrito), **_pasos((b, "75")), "guardar": "1"}
+    )
+
+    html = respuesta.content.decode()
+    assert texto(elemento(html, "[data-rechazo]")) == "El avance es un % entero de 0 a 100."
+    assert _guardados(g, 1) == [25, 50]
+    # Vuelve con lo que se mandó, para corregirlo sin escribir todo otra vez.
+    renglon_a = elemento(html, f"#partida-{a.pk}")
+    assert re.search(rf'name="paso-{a.pk}" value="otra" checked', renglon_a)
+    assert re.search(rf'name="otro-{a.pk}" value="{re.escape(escrito)}"', renglon_a)
+
+
+@pytest.mark.parametrize("escrito", ["0", "100"])
+def test_otra_en_los_bordes_se_guarda_tal_cual(client, g, abierto, control, escrito):
+    a, b = g.cimentacion(1), g.muros(1)
+    saldo_inicial.guardar(g.presupuesto, a.lote, {a: 50})
+    client.force_login(control)
+
+    client.post(_url_del_lote(g, 1), {**_otra(a, escrito), **_pasos((b, "25")), "guardar": "1"})
+
+    assert _guardados(g, 1) == [int(escrito), 25]
+
+
+def test_copiar_del_lote_anterior_copia_el_33_y_el_67(client, g, abierto, control):
+    saldo_inicial.guardar(g.presupuesto, g.muros(1).lote, {g.cimentacion(1): 33, g.muros(1): 67})
+    client.force_login(control)
+
+    client.post(
+        _url_del_lote(g, 2),
+        {**_pasos((g.cimentacion(2), "0"), (g.muros(2), "0")), "copiar": "1"},
+    )
+
+    assert _guardados(g, 2) == [33, 67]
+
+
+@pytest.fixture
+def tres(client):
+    """Cimentación (A), Muros (B) y Muro PB (C), las tres primeras del Edificio 1 con diez, con el
+    saldo abierto y control de obra en la pantalla."""
+    obra = crear_obra()
+    control = crear_usuario("control")
+    asignar(control, "control-de-obra", obra)
+    diez = edificio_1_con_diez(obra, control)
+    saldo_inicial.abrir(control, obra)
+    client.force_login(control)
+    return obra, control, diez
+
+
+def test_todo_al_100_hasta_b_sube_a_y_b_y_deja_c_en_40(client, tres):
+    _, _, diez = tres
+    a, b, c = diez[:3]
+    url = reverse("avance:saldo_del_lote", args=[a.presupuesto.pk, a.lote_id])
+
+    client.post(
+        url,
+        {**_otra(a, "33"), **_otra(b, "67"), **_otra(c, "40"), "hasta": str(b.pk)},
+    )
+
+    filas = saldo_inicial.filas(a.presupuesto, a.lote)
+    assert [f.paso for f in filas[:3]] == [100, 100, 40]
+
+
+def test_el_cierre_vuelve_capturas_el_33_y_el_100_y_nada_del_0(client, tres, time_machine):
+    time_machine.move_to(datetime.datetime(2026, 10, 20, 15, tzinfo=datetime.UTC), tick=False)
+    obra, _, diez = tres
+    a, b, c = diez[:3]
+    saldo_inicial.guardar(a.presupuesto, a.lote, {a: 33, b: 100, c: 0})
+
+    client.post(reverse("avance:cerrar_saldo", args=[obra.pk]))
+
+    assert sorted(
+        CapturaDeAvance.objects.values_list("partida", "paso", "fecha", "saldo_inicial")
+    ) == sorted(
+        [
+            (a.pk, 33, datetime.date(2026, 10, 1), True),
+            (b.pk, 100, datetime.date(2026, 10, 1), True),
+        ]
+    )
+
+
+def test_el_residente_sin_editar_lotes_ve_el_33_sin_atajos_ni_otra_y_control_si(
+    client, g, abierto, control
+):
+    a = g.cimentacion(1)
+    saldo_inicial.guardar(g.presupuesto, a.lote, {a: 33})
+    client.force_login(g.residente)
+
+    html = client.get(_url_del_lote(g, 1)).content.decode()
+
+    renglon = elemento(html, f"#partida-{a.pk}")
+    assert texto(elemento(renglon, "[data-paso]")) == "33 %"
+    assert f'name="paso-{a.pk}"' not in html and f'name="otro-{a.pk}"' not in html
+    client.force_login(control)
+    de_control = elemento(client.get(_url_del_lote(g, 1)).content.decode(), f"#partida-{a.pk}")
+    assert f'name="paso-{a.pk}" value="25"' in de_control
+    assert f'name="paso-{a.pk}" value="otra"' in de_control
+
+
+def test_sin_editar_lotes_otra_armada_a_mano_da_403_y_no_guarda(client, g, abierto):
+    a = g.cimentacion(1)
+    saldo_inicial.guardar(g.presupuesto, a.lote, {a: 33})
+    client.force_login(g.residente)
+
+    respuesta = client.post(_url_del_lote(g, 1), {**_otra(a, "50"), "guardar": "1"})
+
+    assert respuesta.status_code == 403
+    assert _guardados(g, 1) == [33, 0]

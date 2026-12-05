@@ -9,8 +9,10 @@ import datetime
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.db import IntegrityError, transaction
 
 from avance import capturas, saldo_inicial
+from avance.models import PasoDelSaldoInicial, SaldoInicialDeAvance
 from avance.saldo_inicial import SaldoRechazado
 from avance.tests.utiles import el_maistro
 from compras.tests.utiles import arboleda
@@ -299,11 +301,11 @@ def test_sin_abrir_no_se_guarda_ni_se_cierra(g, control):
         saldo_inicial.cerrar(control, g.obra)
 
 
-def test_solo_se_guardan_pasos_de_25_y_partidas_de_ese_lote(g, control):
+def test_solo_se_guardan_porcentajes_de_0_a_100_y_partidas_de_ese_lote(g, control):
     saldo_inicial.abrir(control, g.obra)
 
-    with pytest.raises(SaldoRechazado, match="por pasos"):
-        saldo_inicial.guardar(g.presupuesto, g.muros(1).lote, {g.muros(1): 60})
+    with pytest.raises(SaldoRechazado, match="entero de 0 a 100"):
+        saldo_inicial.guardar(g.presupuesto, g.muros(1).lote, {g.muros(1): 160})
     with pytest.raises(SaldoRechazado, match="no es de"):
         saldo_inicial.guardar(g.presupuesto, g.muros(1).lote, {g.muros(2): 50})
 
@@ -326,3 +328,51 @@ def test_no_se_cierra_antes_de_la_fecha_de_corte_y_si_el_dia_de_corte(g, control
         [(g.cimentacion(1).pk, 50), (g.muros(1).pk, 50)]
     )
     assert not saldo_inicial.abierto(g.obra)
+
+
+# % libre de 0 a 100 (#22, spec #20): el saldo guarda cualquier % entero; la base, nada fuera.
+
+
+def _paso_directo(g, control, paso):
+    saldo = SaldoInicialDeAvance.objects.create(obra=g.obra, abierto_por=control)
+    muros = g.muros(1)
+    return PasoDelSaldoInicial.objects.create(
+        saldo=saldo, partida=muros, lote=muros.lote, paso=paso
+    )
+
+
+@pytest.mark.parametrize("paso", [0, 100])
+def test_la_base_guarda_un_paso_del_saldo_de_0_y_de_100(g, control, paso):
+    _paso_directo(g, control, paso)
+
+    assert list(PasoDelSaldoInicial.objects.values_list("paso", flat=True)) == [paso]
+
+
+@pytest.mark.parametrize("paso", [101, -1])
+def test_la_base_rechaza_un_paso_del_saldo_fuera_de_0_a_100(g, control, paso):
+    with pytest.raises(IntegrityError), transaction.atomic():
+        _paso_directo(g, control, paso)
+
+    assert not PasoDelSaldoInicial.objects.exists()
+
+
+def test_el_saldo_guarda_33_tal_cual_y_su_texto_dice_33_por_ciento(g, control):
+    muros = g.muros(1)
+    saldo_inicial.abrir(control, g.obra)
+
+    saldo_inicial.guardar(g.presupuesto, muros.lote, {muros.pk: 33})
+
+    (guardado,) = PasoDelSaldoInicial.objects.all()
+    assert guardado.paso == 33
+    assert str(guardado).endswith(": 33 %")
+
+
+def test_el_saldo_rechaza_101_con_el_porque_del_porcentaje(g, control):
+    muros = g.muros(1)
+    saldo_inicial.abrir(control, g.obra)
+
+    with pytest.raises(SaldoRechazado) as rechazo:
+        saldo_inicial.guardar(g.presupuesto, muros.lote, {muros.pk: 101})
+
+    assert str(rechazo.value) == "El avance es un % entero de 0 a 100."
+    assert not PasoDelSaldoInicial.objects.exists()
