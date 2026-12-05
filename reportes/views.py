@@ -217,7 +217,7 @@ def _de_la_bolsa(request, obra_pk) -> Obra:
 
 
 def _del_ahorro(request, obra_pk) -> Obra:
-    """La obra, si el usuario ve los montos de su bolsa, como en el reporte de la bolsa; 403 si
+    """La obra, si el usuario ve costos y además los reportes o los montos de la bolsa; 403 si
     no, o si envía algo."""
     obra = get_object_or_404(Obra, pk=obra_pk)
     acceso.AHORRO_DE_COMPRA.exigir(request.user, obra, envia=request.method == "POST")

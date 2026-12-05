@@ -4,9 +4,10 @@ REPORTE_DE_COSTO  # sin montos el reporte no es nada: lo abre quien ve los repor
                   # ve costos, en la misma obra; nadie lo edita
 REPORTE_DE_LA_BOLSA  # lo abre quien ve los montos de la bolsa, aunque no vea los reportes ni los
                      # costos; nadie lo edita
-AHORRO_DE_COMPRA  # como el de la bolsa: lo abre quien ve los montos de la bolsa, aunque no vea
-                  # los reportes, los costos ni los pedidos (decisión del dueño, spec #2); nadie
-                  # lo edita
+AHORRO_DE_COMPRA  # todo en él son montos: lo abre quien ve costos y además ve los reportes o los
+                  # montos de la bolsa, en la misma obra, aunque no vea los pedidos. De serie,
+                  # dirección, control de obra, contabilidad y compras; residente no (decisión
+                  # del dueño, spec #2). No cambia quién abre la bolsa; nadie lo edita
 POR_PAGAR_A_CONTRATISTAS  # todo en él son montos: lo abre, en una obra, quien abre ahí los pagos
                           # de un contrato con contratista (los pagos de la obra o los contratos)
                           # y además ve costos; nadie lo edita. Es de General: el reporte lleva
@@ -31,7 +32,10 @@ REPORTE_DE_COSTO = Familia(
 
 REPORTE_DE_LA_BOLSA = Familia("Reporte de la bolsa", abre=Con(Accion.VER_BOLSA))
 
-AHORRO_DE_COMPRA = Familia("Ahorro de compra", abre=REPORTE_DE_LA_BOLSA.quien_abre)
+AHORRO_DE_COMPRA = Familia(
+    "Ahorro de compra",
+    abre=(Con(Accion.VER_REPORTES) | Con(Accion.VER_BOLSA)) & Con(Accion.VER_COSTOS),
+)
 
 POR_PAGAR_A_CONTRATISTAS = Familia(
     "Por pagar a contratistas",

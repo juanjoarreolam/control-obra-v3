@@ -1,6 +1,8 @@
 """El reporte de ahorro de compra de una obra (spec #2, ticket #9): suma el ahorro de compra de
 sus pedidos emitidos o cerrados (`Pedido.ahorro_de_compra`), por pedido y por insumo, y lo
-exporta a Excel. Lo abre quien ve los montos de la bolsa, como el reporte de la bolsa.
+exporta a Excel. Exige ver costos: lo abre quien además ve los reportes (dirección, control de
+obra y contabilidad) o los montos de la bolsa (compras); residente, que ve costos sin ninguno de
+los dos, no.
 
 En este archivo el sintético trae la arena (MAT-ARE) como **varilla** en TON a 18,000.00 de Opus,
 y el cemento (MAT-CEM) en SACO a 250.00. La varilla se pide en PZA (1 PZA = 0.00672 TON): 100 PZA a
@@ -346,15 +348,15 @@ def test_sin_pedidos_lo_dice_en_lugar_de_las_tablas(client, g):
     assert texto(elemento(html, "[data-ahorro-total]")) == "$0.00"  # control: sí se pinta
 
 
-def test_lo_abre_quien_ve_los_montos_de_la_bolsa(client, g):
-    """Como el reporte de la bolsa. Una sola obra para toda la matriz rol × pantalla: los 200 y
-    los 403 son control uno del otro."""
+def test_lo_abren_direccion_control_de_obra_contabilidad_y_compras(client, g):
+    """Decisión del dueño (5/12/2026). Una sola obra para toda la matriz rol × pantalla: los 200
+    y los 403 son control uno del otro, y el menú de Reportes lo ofrece a los mismos."""
     codigos = {
         "direccion": 200,
-        "compras": 200,
-        "control-de-obra": 403,  # ve costos, pero no la bolsa
-        "contabilidad": 403,  # abre los pedidos y ve costos, pero no la bolsa
-        "residente": 403,  # abre la pantalla de la bolsa, pero no sus montos
+        "control-de-obra": 200,  # ve los reportes y costos, no la bolsa
+        "contabilidad": 200,  # ve los reportes y costos, no la bolsa
+        "compras": 200,  # ve la bolsa y costos, no los reportes
+        "residente": 403,  # ve costos, pero ni los reportes ni la bolsa
         "almacenista": 403,
         "recursos-humanos": 403,
         None: 403,
@@ -364,6 +366,29 @@ def test_lo_abre_quien_ve_los_montos_de_la_bolsa(client, g):
     pantallas = {"pantalla": _url(g.obra), "excel": _url_del_excel(g.obra)}
     fallas = accesos.fallas(client, quienes, pantallas)
     assert not fallas, "\n".join(fallas)
+    con_rol_en_la_obra = {c: u for c, (u, _) in quienes.items() if c}
+    en_el_menu = {
+        c
+        for c, usuario in con_rol_en_la_obra.items()
+        if "reportes:ahorro" in _reportes_del_menu(client, usuario, g.obra)
+    }
+    assert en_el_menu == {"direccion", "control-de-obra", "contabilidad", "compras"}
+
+
+def test_abrirlo_no_abre_el_reporte_de_la_bolsa(client, g):
+    """Control de obra y contabilidad lo abren sin ver la bolsa: el reporte de la bolsa sigue
+    siendo de quien ve sus montos, como compras (el control)."""
+    bolsa = reverse("reportes:bolsa", args=[g.obra.pk])
+    codigos = {}
+    for clave in ("control-de-obra", "contabilidad", "compras"):
+        client.force_login(accesos.con_el_rol(clave, g.obra))
+        codigos[clave] = (client.get(_url(g.obra)).status_code, client.get(bolsa).status_code)
+
+    assert codigos == {
+        "control-de-obra": (200, 403),
+        "contabilidad": (200, 403),
+        "compras": (200, 200),
+    }
 
 
 def _reportes_del_menu(client, usuario, obra) -> list[str]:
@@ -373,28 +398,48 @@ def _reportes_del_menu(client, usuario, obra) -> list[str]:
 
 
 @pytest.mark.parametrize("url", [_url, _url_del_excel], ids=["pantalla", "excel"])
-def test_abrirlo_pide_ver_la_bolsa_y_no_los_pedidos_ni_los_costos(client, g, url):
+@pytest.mark.parametrize("ver", [Accion.VER_REPORTES, Accion.VER_BOLSA], ids=["reportes", "bolsa"])
+def test_ver_los_reportes_o_la_bolsa_lo_abre_solo_con_ver_costos(client, g, url, ver):
     admin = crear_administrador("admin-de-roles")
-    solo_la_bolsa = con_rol(admin, crear_usuario("solo-la-bolsa"), g.obra, Accion.VER_BOLSA)
-    sin_la_bolsa = con_rol(
-        admin, crear_usuario("sin-la-bolsa"), g.obra, Accion.VER_PEDIDOS, Accion.VER_COSTOS
+    sin_costos = con_rol(admin, crear_usuario("sin-costos"), g.obra, ver)
+    con_costos = con_rol(admin, crear_usuario("con-costos"), g.obra, ver, Accion.VER_COSTOS)
+
+    assert "reportes:ahorro" not in _reportes_del_menu(client, sin_costos, g.obra)
+    assert client.get(url(g.obra)).status_code == 403
+    assert "reportes:ahorro" in _reportes_del_menu(client, con_costos, g.obra)
+    assert client.get(url(g.obra)).status_code == 200
+
+
+@pytest.mark.parametrize("url", [_url, _url_del_excel], ids=["pantalla", "excel"])
+def test_ver_costos_y_los_pedidos_sin_los_reportes_ni_la_bolsa_no_lo_abre(client, g, url):
+    admin = crear_administrador("admin-de-roles")
+    sin_ellos = con_rol(
+        admin, crear_usuario("sin-ellos"), g.obra, Accion.VER_PEDIDOS, Accion.VER_COSTOS
+    )
+    con_los_reportes = con_rol(
+        admin,
+        crear_usuario("con-los-reportes"),
+        g.obra,
+        Accion.VER_PEDIDOS,
+        Accion.VER_COSTOS,
+        Accion.VER_REPORTES,
     )
 
-    assert "reportes:ahorro" not in _reportes_del_menu(client, sin_la_bolsa, g.obra)
+    assert "reportes:ahorro" not in _reportes_del_menu(client, sin_ellos, g.obra)
     assert client.get(url(g.obra)).status_code == 403
-    assert "reportes:ahorro" in _reportes_del_menu(client, solo_la_bolsa, g.obra)
+    assert "reportes:ahorro" in _reportes_del_menu(client, con_los_reportes, g.obra)
     assert client.get(url(g.obra)).status_code == 200
 
 
 # ADR 0004: quien no lo abre no ve ningún monto, y nadie edita el reporte.
 
 
-def test_sin_ver_la_bolsa_no_sale_ningun_monto(client, g, con_otros):
+def test_quien_no_lo_abre_no_ve_ningun_monto(client, g, con_otros):
     client.force_login(g.direccion)
     con_permiso = client.get(_url(g.obra))
     assert muestra_monto(con_permiso, D("496.00"))
 
-    client.force_login(accesos.con_el_rol("control-de-obra", g.obra))  # ve costos, no la bolsa
+    client.force_login(accesos.con_el_rol("residente", g.obra))  # ve costos, no los reportes
     sin_permiso = client.get(_url(g.obra))
     assert sin_permiso.status_code == 403
     assert not muestra_monto(sin_permiso, D("496.00"))
