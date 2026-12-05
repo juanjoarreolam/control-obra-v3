@@ -1,7 +1,7 @@
 """Las retenciones al contratista de un contrato son una lista (spec #3, ticket #10): cada una con
 nombre, % sobre el importe sin IVA y lo retenido a la fecha de alta; la estimación guarda, por
-retención, la calculada, la sobrescrita y su motivo. Las pantallas siguen capturando una sola,
-«Retención»: el alta se la da al contrato que lleva % o acumulado.
+retención, la calculada, la sobrescrita y su motivo. El alta con varias es del ticket #11
+(`test_alta_con_varias_retenciones`).
 
 Datos comunes de la spec: subcontrato con IVA 16 %, retenciones «Fondo de garantía» 5 % y «Vicios
 ocultos» 2 %; importe del periodo $12,345.67, amortización $1,234.57 (subtotal $11,111.10, IVA
@@ -33,23 +33,6 @@ FONDO, VICIOS = "Fondo de garantía", "Vicios ocultos"
 
 def _retenciones(elegido) -> list[tuple[str, D, D]]:
     return [(r.nombre, r.porcentaje, r.retenido_al_alta) for r in elegido.retenciones.all()]
-
-
-@pytest.mark.parametrize(
-    ("porcentaje", "acumulado", "retenciones"),
-    [
-        ("5", "3000.00", [("Retención", D("5.00"), D("3000.00"))]),
-        ("0", "0.00", []),
-        ("0", "500.00", [("Retención", D("0.00"), D("500.00"))]),
-    ],
-    ids=["5-y-3000", "0-y-0", "0-y-500"],
-)
-def test_el_alta_le_da_la_retencion_al_contrato_con_porcentaje_o_acumulado(
-    obra, control, porcentaje, acumulado, retenciones
-):
-    elegido = contrato(obra, control, retencion=D(porcentaje), retencion_acumulada=D(acumulado))
-
-    assert _retenciones(elegido) == retenciones
 
 
 @pytest.fixture
@@ -162,19 +145,6 @@ def test_con_solo_lo_retenido_a_la_fecha_de_alta_ya_iba_y_su_anticipo_del_alta_e
     assert _retenciones(nuevo) == []
     assert not pagos.tiene_anticipos_de_antes_del_alta(nuevo)
     assert pagos.saldo_por_pagar(nuevo) == D("34800.00")
-
-
-def test_en_borrador_los_datos_le_ponen_cambian_o_quitan_la_retencion(obra, control):
-    elegido = contrato(obra, control, retencion=D("0"))
-    datos = contratos.datos_de(elegido)
-
-    contratos.cambiar_datos(elegido, retencion=D("5"), retencion_acumulada=D("200"))
-    assert _retenciones(elegido) == [("Retención", D("5.00"), D("200.00"))]
-    contratos.cambiar_datos(elegido, retencion=D("3"))
-    assert _retenciones(elegido) == [("Retención", D("3.00"), D("200.00"))]
-    assert (contratos.datos_de(elegido)["retencion"], datos["retencion"]) == (D("3"), D("0"))
-    contratos.cambiar_datos(elegido, retencion=D("0"), retencion_acumulada=D("0"))
-    assert _retenciones(elegido) == []
 
 
 def test_un_cambio_autorizado_le_da_la_retencion_al_contrato_que_no_la_llevaba(

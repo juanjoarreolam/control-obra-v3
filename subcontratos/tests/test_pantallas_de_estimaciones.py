@@ -83,7 +83,7 @@ def test_control_de_obra_arma_el_borrador_y_lo_envia(client, control, del_block)
         {"texto": "Cemento que surtimos", "monto": "728.39"},
     )
     # Sin retención (0 % y nada retenido a la fecha de alta), no hay qué sobrescribir ni devolver.
-    ajuste = {"monto": "0", "motivo": "Sin fondo de garantía"}
+    ajuste = {"monto": "0", "motivo": "Sin fondo de garantía", "retencion": "0"}
     assert _url("retencion_del_borrador", del_block.pk) not in texto
     assert _url("devoluciones_del_borrador", del_block.pk) not in texto
     sin_retencion = client.post(_url("retencion_del_borrador", del_block.pk), ajuste, follow=True)

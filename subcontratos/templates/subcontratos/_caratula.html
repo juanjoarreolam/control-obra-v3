@@ -13,7 +13,7 @@
       <dt>IVA ({{ fila.tasa_de_iva|floatformat:"-2" }} %)</dt><dd class="numero">{{ fila.iva|pesos }}</dd>
       {% for r in fila.retenciones %}
         <dt>{{ r.retencion.nombre }} <span class="tenue">(sobre el importe sin IVA)</span></dt>
-        <dd class="numero">−${{ r.aplicada|floatformat:"2g" }}{% if r.sobrescrita is not None %}<span class="tenue">en lugar de ${{ r.calculada|floatformat:"2g" }} calculados: {{ r.motivo }}</span>{% endif %}</dd>
+        <dd class="numero" data-retencion="{{ r.retencion.nombre }}">−${{ r.aplicada|floatformat:"2g" }}{% if r.sobrescrita is not None %}<span class="tenue">en lugar de ${{ r.calculada|floatformat:"2g" }} calculados: {{ r.motivo }}</span>{% endif %}</dd>
       {% endfor %}
       {% for d in fila.devoluciones %}
         <dt>Devolución de {{ d.retencion.nombre }} <span class="tenue">(sin IVA)</span></dt><dd class="numero">{{ d.monto|pesos }}</dd>
@@ -36,36 +36,13 @@
       <dt>Saldo por ejercer</dt><dd class="numero" data-saldo-por-ejercer>{{ caratula.saldo_por_ejercer|pesos }}{% if caratula.saldo_por_ejercer < 0 %}<span class="tenue">se le estimó más que el monto</span>{% endif %}</dd>
       <dt>Saldo por amortizar del anticipo</dt><dd class="numero" data-saldo-por-amortizar>{{ caratula.saldo_por_amortizar|pesos }}</dd>
       <dt>Retención acumulada</dt><dd class="numero" data-retencion-acumulada>{{ caratula.retenido|pesos }}</dd>
+      {% for s in caratula.por_retencion %}
+        <dt>{{ s.retencion.nombre }} retenido</dt><dd class="numero" data-retenido-de-la-retencion="{{ s.retencion.nombre }}">{{ s.retenido|pesos }}</dd>
+        <dt>{{ s.retencion.nombre }} devuelto</dt><dd class="numero" data-devuelto-de-la-retencion="{{ s.retencion.nombre }}">{{ s.devuelto|pesos }}</dd>
+        <dt>{{ s.retencion.nombre }} por devolver</dt><dd class="numero" data-por-devolver-de-la-retencion="{{ s.retencion.nombre }}">{{ s.por_devolver|pesos }}</dd>
+      {% endfor %}
     </dl>
   </div>
-
-  {% if caratula.retenciones %}
-    <div class="caratula__contrato">
-      <h3>Retenciones al contratista</h3>
-      <div class="tabla tabla--apilada tabla--caratula" data-saldos-de-las-retenciones>
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Retención</th>
-              <th scope="col" class="numero">Retenido</th>
-              <th scope="col" class="numero">Devuelto</th>
-              <th scope="col" class="numero">Por devolver</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for s in caratula.por_retencion %}
-              <tr data-saldo-de-retencion>
-                <td><strong>{{ s.retencion.nombre }}</strong></td>
-                <td data-etiqueta="Retenido" class="numero">{{ s.retenido|pesos }}</td>
-                <td data-etiqueta="Devuelto" class="numero">{{ s.devuelto|pesos }}</td>
-                <td data-etiqueta="Por devolver" class="numero">{{ s.por_devolver|pesos }}</td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  {% endif %}
 
   {% if caratula.filas|length > 1 %}
     <div class="caratula__contrato">

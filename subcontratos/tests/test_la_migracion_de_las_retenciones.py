@@ -11,7 +11,7 @@ avance a 50 %: importe $12,345.67, amortización $1,234.57, IVA $1,777.78, reten
 deducción de $150.00; líquido $12,121.60. Su Estimación 2 (por autorizar) lo lleva a 100 %, con la
 retención sobrescrita en $0.00 y una devolución de $2,000.00: líquido $14,888.88. Las cifras son
 las que daba la carátula con la retención única, donde esa devolución era una liberación (la
-retención sobrescrita en -$2,000.00; la migración `0010` de #12 la pasa a devolución)."""
+retención sobrescrita en -$2,000.00; la migración `0012` de #12 la pasa a devolución)."""
 
 import contextlib
 import datetime
@@ -255,7 +255,7 @@ def test_cada_estimacion_conserva_su_retencion_como_la_de_retencion_y_su_liquido
             )
 
     assert _de_la_estimacion(calculada) == [("Retención", D("617.28"), None, "")]
-    # La liberación queda en cero más una devolución (`0010`, #12), con el mismo líquido.
+    # La liberación queda en cero más una devolución (`0012`, #12), con el mismo líquido.
     assert _de_la_estimacion(liberacion) == [
         ("Retención", D("617.28"), D("0.00"), "Se libera el fondo")
     ]

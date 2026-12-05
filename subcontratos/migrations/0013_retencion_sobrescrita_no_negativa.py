@@ -1,5 +1,5 @@
 """La retención de una estimación se sobrescribe con cero o más (spec #3, ticket #12): lo retenido
-se devuelve con una devolución de retención. Va aparte de `0010`, que deja las negativas en cero,
+se devuelve con una devolución de retención. Va aparte de `0012`, que deja las negativas en cero,
 para no cambiar la tabla en la misma transacción que sus datos."""
 
 from django.db import migrations, models
@@ -8,7 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('subcontratos', '0010_liberaciones_a_devoluciones'),
+        ('subcontratos', '0012_liberaciones_a_devoluciones'),
     ]
 
     operations = [

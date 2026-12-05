@@ -1,6 +1,6 @@
 """Las devoluciones de retención de la estimación de subcontrato (spec #3, ticket #12), y una
 estimación enviada puede llevar importe cero (la que solo devuelve). Lo retenido que ya se
-devolvió como retención sobrescrita en negativo pasa a devoluciones en `0010`."""
+devolvió como retención sobrescrita en negativo pasa a devoluciones en `0012`."""
 
 import django.db.models.deletion
 from django.conf import settings
@@ -10,7 +10,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('subcontratos', '0008_sin_la_retencion_unica'),
+        ('subcontratos', '0010_los_cambios_de_retencion_que_ya_habia'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

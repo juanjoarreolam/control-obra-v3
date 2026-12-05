@@ -10,6 +10,9 @@ destajo con todo en cero (entonces el líquido es el importe).
     retenido_en_cada_estimacion() -> expresión   # Σ retenciones aplicadas de cada enviada de una
                                                  # consulta (la lee el reporte por pagar)
     devuelto_en_cada_estimacion() -> expresión   # Σ devoluciones de retención de cada una
+    Caratula.por_retencion -> [SaldoDeRetencion]   # lo retenido, lo devuelto y lo por devolver
+                                                   # de cada una del contrato
+    Caratula.para_devolver -> [SaldoDeRetencion]   # el tope de una devolución más en la estimación
 
 - **Importe** del periodo: Σ renglones (cada uno, la diferencia de dos acumulados desde el paso
   base, en `estimaciones`). Los negativos (avance
@@ -29,7 +32,8 @@ cero o negativo (un borrador que no se envía) no hay amortización ni retencion
 
 Una estimación enviada usa solo lo que congeló (`estimaciones.enviar`, también cada retención):
 ni un anticipo nuevo, ni otro monto, ni otro % de retención del contrato cambian su fila ni sus
-saldos. Lo retenido arranca en lo retenido a la fecha de alta de sus retenciones.
+saldos. Lo retenido arranca en lo retenido a la fecha de alta de sus retenciones, y se lee también
+por retención: lo de su fecha de alta más lo que retuvo en cada fila.
 """
 
 from dataclasses import dataclass, field, replace
@@ -115,6 +119,10 @@ class Fila:
         """Σ retenciones aplicadas: lo que se le retiene al contratista en la estimación."""
         return sum((r.aplicada for r in self.retenciones), CERO)
 
+    def retenido_de(self, retencion: RetencionDelContrato) -> Decimal:
+        """Lo que `retencion` le retiene a la estimación; cero si no la lleva."""
+        return sum((r.aplicada for r in self.retenciones if r.retencion.pk == retencion.pk), CERO)
+
     @property
     def devuelto(self) -> Decimal:
         """Σ devoluciones de retención: lo que se le regresa al contratista, sin IVA."""
@@ -145,10 +153,7 @@ def _saldos(retenciones, filas) -> list[SaldoDeRetencion]:
     return [
         SaldoDeRetencion(
             r,
-            r.retenido_al_alta
-            + sum(
-                (x.aplicada for f in filas for x in f.retenciones if x.retencion.pk == r.pk), CERO
-            ),
+            r.retenido_al_alta + sum((f.retenido_de(r) for f in filas), CERO),
             sum((d.monto for f in filas for d in f.devoluciones if d.retencion_id == r.pk), CERO),
         )
         for r in retenciones
@@ -202,9 +207,14 @@ class Caratula:
     def retenido(self) -> Decimal:
         return self.alta.retenido + self._suma(lambda f: f.retenido)
 
+    def retenido_de(self, retencion: RetencionDelContrato) -> Decimal:
+        """Lo retenido de `retencion`: lo de su fecha de alta más lo de cada fila."""
+        return retencion.retenido_al_alta + self._suma(lambda f: f.retenido_de(retencion))
+
     @property
     def por_retencion(self) -> list[SaldoDeRetencion]:
-        """Cada retención del contrato con lo de su fecha de alta y lo de todas las filas."""
+        """Cada retención del contrato, en su orden, con lo de su fecha de alta y lo de todas las
+        filas: lo retenido de todas suma `retenido`."""
         return _saldos(self.retenciones, self.filas)
 
     @property

@@ -7,8 +7,7 @@ retenido, lo devuelto y lo por devolver.
 Datos comunes de la spec: subcontrato con IVA 16 %, retenciones «Fondo de garantía» 5 % y «Vicios
 ocultos» 2 %; importe del periodo $12,345.67, amortización $1,234.57 (subtotal $11,111.10, IVA
 $1,777.78) y una deducción de $150.00. Fondo retiene $617.28, Vicios $246.91 y el líquido es
-$11,874.69. Las dos retenciones se le ponen directo en la lista: el alta con varias es de otro
-ticket."""
+$11,874.69."""
 
 import datetime
 import re
@@ -54,11 +53,11 @@ def _subcontrato(obra, control, direccion, muros, precio, *edificios, anticipo=N
     5 % con $3,000.00 retenidos a la fecha de alta y «Vicios ocultos» 2 %, autorizado; con
     `anticipo`, uno del 7 oct, posterior al día de su alta (el 6): cuenta aunque el contrato ya
     iba."""
-    elegido = contrato(obra, control, retencion=D("0"))
-    RetencionDelContrato.objects.create(
-        contrato=elegido, nombre=FONDO, porcentaje=D("5"), retenido_al_alta=D("3000")
-    )
-    RetencionDelContrato.objects.create(contrato=elegido, nombre=VICIOS, porcentaje=D("2"))
+    retenciones = [
+        contratos.RetencionDelAlta(FONDO, D("5"), D("3000")),
+        contratos.RetencionDelAlta(VICIOS, D("2")),
+    ]
+    elegido = contrato(obra, control, retenciones=retenciones)
     con_alcance(elegido, muros["Muro PB"], D(precio), *edificios)
     if anticipo:
         contratos.editar(elegido, contratos.Anticipo(D(anticipo), datetime.date(2026, 10, 7)))

@@ -285,6 +285,8 @@ class QueCambia(models.TextChoices):
     PRECIO = "precio", "Precio"
     IVA = "iva", "% de IVA"
     RETENCION = "retencion", "% de retención"
+    RETENCION_NUEVA = "retencion_nueva", "Retención nueva"
+    SIN_RETENCION = "sin_retencion", "Retención que se quita"
     ANTICIPO = "anticipo", "Anticipo nuevo"
     SIN_ANTICIPO = "sin_anticipo", "Anticipo que se quita"
 
@@ -292,13 +294,16 @@ class QueCambia(models.TextChoices):
 class ModificacionDelCambio(models.Model):
     """Una de las modificaciones de un cambio al contrato. Según `que`: una partida × lote que
     entra (con su posición y el precio del renglón nuevo) o sale; el precio nuevo de una posición;
-    el % de IVA o el de la «Retención» del contrato; un anticipo nuevo (monto y fecha) o uno que se
-    quita (copia su monto y fecha)."""
+    el % de IVA; el % nuevo de una retención al contratista (`retencion`, con su `nombre` y el %
+    del que pasa, `porcentaje_anterior`: el de hoy al proponerlo y el que reemplazó al
+    autorizarlo; vacío si no se sabe), una retención nueva (`nombre` y `porcentaje`) o una que se
+    quita (`retencion`, copia su `nombre`); un anticipo nuevo (monto y fecha) o uno que se quita
+    (copia su monto y fecha)."""
 
     cambio = models.ForeignKey(
         CambioAlContrato, on_delete=models.CASCADE, related_name="modificaciones"
     )
-    que = models.CharField(max_length=14, choices=QueCambia.choices)
+    que = models.CharField(max_length=20, choices=QueCambia.choices)
     posicion = models.ForeignKey(
         PartidaDeControl, on_delete=models.PROTECT, null=True, related_name="+"
     )
@@ -313,6 +318,11 @@ class ModificacionDelCambio(models.Model):
     anticipo = models.ForeignKey(
         AnticipoDelContrato, on_delete=models.SET_NULL, null=True, related_name="+"
     )
+    retencion = models.ForeignKey(
+        RetencionDelContrato, on_delete=models.SET_NULL, null=True, related_name="+"
+    )
+    nombre = models.CharField(max_length=80, blank=True)
+    porcentaje_anterior = models.DecimalField(**_PORCENTAJE, null=True)
 
     class Meta:
         verbose_name = "modificación del cambio"

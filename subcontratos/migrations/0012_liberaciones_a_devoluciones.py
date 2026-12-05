@@ -52,7 +52,7 @@ def regresar(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("subcontratos", "0009_devoluciones_de_retencion"),
+        ("subcontratos", "0011_devoluciones_de_retencion"),
     ]
 
     operations = [

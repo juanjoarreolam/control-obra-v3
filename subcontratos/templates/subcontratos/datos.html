@@ -20,7 +20,12 @@
       <p class="tenue">En borrador se cambian directo.</p>
     </div>
     <div class="en-columnas">
-      {% include "_formulario.html" with boton="Guardar" %}
+      <form method="post" class="formulario">
+        {% csrf_token %}
+        {{ form }}
+        {% include "subcontratos/_retenciones_del_alta.html" %}
+        <button type="submit" class="boton">Guardar</button>
+      </form>
     </div>
   {% else %}
     <div class="titulo">

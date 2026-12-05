@@ -129,7 +129,7 @@ def test_el_renglon_es_el_mismo_antes_y_despues_de_migrar(bosques, admin, direct
         )
 
     # Lo que el reporte decía con la retención única: la calculada, o la sobrescrita si la hay. La
-    # liberación (la sobrescrita en negativo) queda en cero más una devolución (`0010`, #12): el
+    # liberación (la sobrescrita en negativo) queda en cero más una devolución (`0012`, #12): el
     # líquido es el mismo.
     assert _renglones(director) == [
         (

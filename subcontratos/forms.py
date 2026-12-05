@@ -45,7 +45,6 @@ class FormularioDeContrato(forms.Form):
         Contratista.objects.order_by("nombre"), label="Contratista"
     )
     iva = _porcentaje("% de IVA", help_text="El que lleva el contrato; 0 si no lleva.")
-    retencion = _porcentaje("% de retención", help_text="Sobre el importe sin IVA; 0 si no lleva.")
     ya_estimado = _monto(
         "Importe ya estimado a la fecha de alta",
         min_value=0,
@@ -61,7 +60,60 @@ class FormularioDeContrato(forms.Form):
             "dan por pagados."
         ),
     )
-    retencion_acumulada = _monto("Retención acumulada a la fecha de alta", min_value=0, initial=0)
+
+
+# Las filas de retenciones al contratista que ofrecen el alta y los datos en borrador: las del
+# contrato y, hasta tres, vacías; al menos una vacía.
+FILAS_DE_RETENCIONES = 3
+
+
+class FormularioDeRetencion(forms.Form):
+    """Una retención al contratista del alta o de los datos en borrador. La fila vacía no cuenta:
+    así se quita una del borrador."""
+
+    nombre = forms.CharField(
+        label="Nombre",
+        required=False,
+        max_length=80,
+        help_text="Fondo de garantía, vicios ocultos…",
+    )
+    porcentaje = _porcentaje("% sobre el importe sin IVA", required=False)
+    retenido = _monto(
+        "Retenido a la fecha de alta",
+        requerido=False,
+        min_value=0,
+        initial=0,
+        help_text="Solo si el contrato ya iba antes de la app; si no, 0.",
+    )
+
+    def clean(self):
+        datos = super().clean()
+        nombre, porcentaje = (datos.get("nombre") or "").strip(), datos.get("porcentaje")
+        if not nombre and porcentaje is None and not datos.get("retenido"):
+            return {}
+        if not nombre:
+            self.add_error("nombre", "Escribe su nombre.")
+        if porcentaje is None and "porcentaje" not in self.errors:
+            self.add_error("porcentaje", "Escribe su %; 0 si ya no retiene.")
+        return datos
+
+
+class _FilasDeRetenciones(forms.BaseFormSet):
+    @property
+    def capturadas(self) -> list[dict]:
+        """Las filas con algo, en su orden: `nombre`, `porcentaje` y `retenido`."""
+        return [f.cleaned_data for f in self.forms if f.cleaned_data]
+
+
+def formulario_de_retenciones(datos=None, *, iniciales=()) -> _FilasDeRetenciones:
+    """Las filas de retenciones (`FILAS_DE_RETENCIONES`), con las `iniciales` (cada una con
+    `nombre`, `porcentaje` y `retenido`) primero."""
+    filas = forms.formset_factory(
+        FormularioDeRetencion,
+        formset=_FilasDeRetenciones,
+        extra=max(1, FILAS_DE_RETENCIONES - len(iniciales)),
+    )
+    return filas(datos, initial=list(iniciales) or None, prefix="retenciones")
 
 
 class FormularioDeCondiciones(forms.Form):

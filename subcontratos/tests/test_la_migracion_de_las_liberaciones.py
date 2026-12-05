@@ -1,8 +1,8 @@
-"""La migración de las liberaciones a devoluciones de retención (spec #3, ticket #12: `0010` y
-`0011`): cada retención de una estimación sobrescrita en negativo (el truco con que se le devolvía
+"""La migración de las liberaciones a devoluciones de retención (spec #3, ticket #12: `0012` y
+`0013`): cada retención de una estimación sobrescrita en negativo (el truco con que se le devolvía
 al contratista lo retenido) pasa a sobrescrita en $0.00 con el mismo motivo, más una devolución de
 esa retención por el valor absoluto; el líquido congelado no cambia. La prueba regresa la base a
-`0009` (la tabla de devoluciones ya está y la retención aún acepta negativos), le pone la
+`0011` (la tabla de devoluciones ya está y la retención aún acepta negativos), le pone la
 liberación con los modelos de entonces y migra otra vez hasta hoy. Mueve la estructura de la base:
 es transaccional, como las de navegador, y al terminar la base queda migrada aunque falle."""
 
@@ -26,7 +26,7 @@ from subcontratos.models import (
 )
 from subcontratos.tests.utiles import contratista
 
-ANTES = ("subcontratos", "0009_devoluciones_de_retencion")
+ANTES = ("subcontratos", "0011_devoluciones_de_retencion")
 
 
 @contextlib.contextmanager

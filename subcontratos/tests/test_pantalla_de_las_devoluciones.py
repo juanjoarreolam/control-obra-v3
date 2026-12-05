@@ -8,8 +8,7 @@ dicen que son descuentos que no se devuelven.
 Datos comunes de la spec: subcontrato con IVA 16 %, retenciones «Fondo de garantía» 5 % y «Vicios
 ocultos» 2 %; importe del periodo $12,345.67, amortización $1,234.57 (subtotal $11,111.10, IVA
 $1,777.78) y una deducción de $150.00. Fondo retiene $617.28, Vicios $246.91 y el líquido es
-$11,874.69. Las dos retenciones se le ponen directo en la lista: el alta con varias es de otro
-ticket."""
+$11,874.69."""
 
 import datetime
 import re
@@ -20,7 +19,6 @@ from django.urls import reverse
 
 from avance.tests.utiles import el_maistro
 from subcontratos import contratos, estimaciones
-from subcontratos.models import RetencionDelContrato
 from subcontratos.tests.utiles import autorizado, con_alcance, contrato, en_lotes
 from tests.elementos import elemento, elementos
 from tests.fotos_de_avance import capturar_con_foto
@@ -69,11 +67,11 @@ def _subcontrato(obra, control, direccion, muros, *edificios, anticipo=None):
     """Un subcontrato con IVA 16 %, «Muro PB» a $12,345.67 en los `edificios`, «Fondo de
     garantía» 5 % con $3,000.00 retenidos a la fecha de alta y «Vicios ocultos» 2 %, autorizado;
     con `anticipo`, uno del 7 oct, posterior al día de su alta (el 6)."""
-    elegido = contrato(obra, control, retencion=D("0"))
-    RetencionDelContrato.objects.create(
-        contrato=elegido, nombre=FONDO, porcentaje=D("5"), retenido_al_alta=D("3000")
-    )
-    RetencionDelContrato.objects.create(contrato=elegido, nombre=VICIOS, porcentaje=D("2"))
+    retenciones = [
+        contratos.RetencionDelAlta(FONDO, D("5"), D("3000")),
+        contratos.RetencionDelAlta(VICIOS, D("2")),
+    ]
+    elegido = contrato(obra, control, retenciones=retenciones)
     con_alcance(elegido, muros["Muro PB"], D("12345.67"), *edificios)
     if anticipo:
         contratos.editar(elegido, contratos.Anticipo(D(anticipo), datetime.date(2026, 10, 7)))
@@ -173,11 +171,14 @@ def test_direccion_ve_la_devolucion_al_autorizar_y_la_caratula_da_lo_devuelto_y_
     client.post(_url("autorizar_estimacion", enviada.pk))
     autorizada = client.get(_url("estimacion", enviada.pk)).text
 
-    saldos = [_texto(s) for s in elementos(autorizada, "[data-saldo-de-retencion]")]
-    assert saldos == [
-        f"{FONDO} $3,617.28 $1,000.00 $2,617.28",
-        f"{VICIOS} $246.91 $0.00 $246.91",
-    ]
+    def saldos(nombre: str) -> tuple[str, ...]:
+        return tuple(
+            _texto(elemento(autorizada, f'[data-{que}-de-la-retencion="{nombre}"]'))
+            for que in ("retenido", "devuelto", "por-devolver")
+        )
+
+    assert saldos(FONDO) == ("$3,617.28", "$1,000.00", "$2,617.28")
+    assert saldos(VICIOS) == ("$246.91", "$0.00", "$246.91")
 
 
 @pytest.fixture
@@ -198,15 +199,20 @@ def test_la_retencion_en_negativo_se_rechaza_y_dice_que_se_use_una_devolucion(
     client, control, con_retencion
 ):
     url = _url("retencion_del_borrador", con_retencion.pk)
+    suya = contratos.la_retencion(con_retencion).pk
     sobrescribir = elemento(_borrador(client, control, con_retencion), "[data-sobrescribir]")
     assert url in sobrescribir  # control: la pantalla sí ofrece sobrescribirla
     assert "libera" not in sobrescribir.lower() and "negativ" not in sobrescribir.lower()
 
-    negativa = client.post(url, {"monto": "-100", "motivo": "Se libera el fondo"}, follow=True)
+    negativa = client.post(
+        url, {"retencion": suya, "monto": "-100", "motivo": "Se libera el fondo"}, follow=True
+    )
 
     assert estimaciones.RETENCION_DE_CERO_O_MAS in _mensajes(negativa)
     assert not con_retencion.estimaciones.filter(retenciones__isnull=False).exists()
-    en_cero = client.post(url, {"monto": "0", "motivo": "Sin fondo"}, follow=True)
+    en_cero = client.post(
+        url, {"retencion": suya, "monto": "0", "motivo": "Sin fondo"}, follow=True
+    )
     assert "Retención guardada." in _mensajes(en_cero)
     periodo = _texto(elemento(en_cero.text, "[data-caratula-del-periodo]"))
     assert f"{MENOS}$0.00 en lugar de $617.28 calculados: Sin fondo" in periodo
