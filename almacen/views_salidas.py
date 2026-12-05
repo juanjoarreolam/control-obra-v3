@@ -193,7 +193,7 @@ def _paso_por_concepto(request, obra, insumo, propuestas):
     (`salidas.registrar_envio`). La existencia y cada referencia van también en cada unidad del
     selector, para que la pantalla las lea en la elegida al cambiarla."""
     sus_unidades = unidades.de(insumo)
-    fichas = _fichas(request)
+    fichas = request.POST.getlist("foto")
     en_la_captura = propuestas[:CONCEPTOS_EN_LA_CAPTURA]
     partidas = _en_el_orden_del_arbol(obra, en_la_captura)
     form = FormularioDeSalidaPorConcepto(
@@ -306,7 +306,7 @@ def _paso_lote(request, obra, insumo, partida):
 
 def _paso_captura(request, obra, insumo, partida):
     sus_unidades = unidades.de(insumo)
-    fichas = _fichas(request)
+    fichas = request.POST.getlist("foto")
     form = FormularioDeSalida(
         request.POST or None,
         insumo=insumo,
@@ -369,15 +369,11 @@ def _paso_captura(request, obra, insumo, partida):
 # Ayudantes.
 
 
-def _fichas(request) -> list[str]:
-    """Las fichas de las fotos ya subidas que manda el formulario (vacío en un GET)."""
-    return [ficha for ficha in request.POST.getlist("foto") if ficha]
-
-
 def _fotos_subidas(obra, fichas) -> list[tuple[str, str]]:
     """Las fotos ya subidas de un formulario que vuelve con errores: (ficha, URL para verla).
-    Las que no sirven se quedan fuera: la salida dirá qué falta. Cada ficha es una consulta al
-    almacenamiento; si no responde, para ahí y las que siguen se quedan fuera también."""
+    Las que no sirven (también un campo «foto» vacío) se quedan fuera: la salida dirá qué falta.
+    Cada ficha es una consulta al almacenamiento; si no responde, para ahí y las que siguen se
+    quedan fuera también."""
     subidas = []
     for ficha in fichas:
         try:
