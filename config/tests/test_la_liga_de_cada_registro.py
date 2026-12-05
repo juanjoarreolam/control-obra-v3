@@ -455,7 +455,7 @@ def test_la_nomina_previa_marca_nomina_semanal(client, mundo):
     assert "Pagado contra ganado" in _textos(_modulo(menu, "Mano de obra"))  # sin marca
 
 
-def test_el_contrato_con_contratista_y_sus_pantallas_marcan_contratistas(client, mundo):
+def test_el_contrato_con_contratista_y_sus_pantallas_marcan_subcontratos_y_destajos(client, mundo):
     contrato = mundo.con_contratista.pk
     cimentacion = next(
         p for p in vigente.posiciones(mundo.g.presupuesto) if p.nombre == "Cimentación"
@@ -472,7 +472,8 @@ def test_el_contrato_con_contratista_y_sus_pantallas_marcan_contratistas(client,
     for url in pantallas:
         menu = _menu(_pantalla(client, mundo.control, url))
 
-        assert marcadas(menu) == ["Contratistas"], url
+        assert marcadas(menu) == ["Subcontratos y destajos"], url
+        assert "Lo retenido" in _textos(_modulo(menu, "Contratistas")), url  # sin marca
 
 
 # Con el cobro al cliente.
