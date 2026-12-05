@@ -6,6 +6,7 @@ app_name = "subcontratos"
 
 urlpatterns = [
     path("obra/<int:obra_pk>/", views.contratos_de_la_obra, name="contratos"),
+    path("obra/<int:obra_pk>/retenido/", views.retenido, name="retenido"),
     path("<int:pk>/", views.contrato, name="contrato"),
     path("<int:pk>/datos/", views.datos, name="datos"),
     path("<int:pk>/alcance/", views.alcance, name="alcance"),

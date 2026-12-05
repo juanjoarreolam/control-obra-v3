@@ -13,6 +13,8 @@ destajo con todo en cero (entonces el líquido es el importe).
     Caratula.por_retencion -> [SaldoDeRetencion]   # lo retenido, lo devuelto y lo por devolver
                                                    # de cada una del contrato
     Caratula.para_devolver -> [SaldoDeRetencion]   # el tope de una devolución más en la estimación
+    saldos_autorizados(contratos) -> {pk: [SaldoDeRetencion]}   # los de `por_retencion` hasta la
+                                                   # última autorizada, de muchos a la vez
 
 - **Importe** del periodo: Σ renglones (cada uno, la diferencia de dos acumulados desde el paso
   base, en `estimaciones`). Los negativos (avance
@@ -36,6 +38,7 @@ saldos. Lo retenido arranca en lo retenido a la fecha de alta de sus retenciones
 por retención: lo de su fecha de alta más lo que retuvo en cada fila.
 """
 
+from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 
@@ -367,6 +370,38 @@ def _congeladas(retenciones: list[RetencionDeLaEstimacion]) -> tuple[RetencionDe
         RetencionDeLaFila(r.calculada, r.sobrescrita, r.motivo, r.retencion)
         for r in sorted(retenciones, key=lambda r: r.retencion_id)
     )
+
+
+def saldos_autorizados(contratos) -> dict[int, list[SaldoDeRetencion]]:
+    """Por el pk de cada uno de `contratos`, lo que lleva cada una de sus retenciones con lo de su
+    fecha de alta y lo de sus estimaciones autorizadas, sin las por autorizar ni el borrador: el
+    `por_retencion` de la carátula de su última autorizada (o, sin ninguna, lo de la fecha de
+    alta), con las mismas filas congeladas y en cuatro consultas para todos."""
+    pks = [c.pk for c in contratos]
+    autorizadas = list(
+        EstimacionDeSubcontrato.objects.filter(
+            contrato__in=pks, estado=EstadoDeEstimacion.AUTORIZADA
+        ).order_by("contrato", "numero")
+    )
+    suyas, devoluciones = defaultdict(list), defaultdict(list)
+    for suya in RetencionDeLaEstimacion.objects.filter(estimacion__in=autorizadas).select_related(
+        "retencion"
+    ):
+        suyas[suya.estimacion_id].append(suya)
+    for devolucion in DevolucionDeRetencion.objects.filter(estimacion__in=autorizadas):
+        devoluciones[devolucion.estimacion_id].append(devolucion)
+    filas = defaultdict(list)
+    for una in autorizadas:
+        fila = replace(
+            _congelada(una),
+            retenciones=_congeladas(suyas[una.pk]),
+            devoluciones=tuple(devoluciones[una.pk]),
+        )
+        filas[una.contrato_id].append(fila)
+    retenciones = defaultdict(list)
+    for retencion in RetencionDelContrato.objects.filter(contrato__in=pks):
+        retenciones[retencion.contrato_id].append(retencion)
+    return {pk: _saldos(retenciones[pk], filas[pk]) for pk in pks}
 
 
 def devuelto_en_cada_estimacion() -> Coalesce:
