@@ -6,10 +6,13 @@ el comparativo con Opus, solo quien además ve costos. Captura quien tiene «edi
 0002 y 0004).
 
     contratos        -> los contratos de la obra con su estado y monto, y el alta
+    retenido         -> lo retenido a los contratistas de la obra, por contrato y por retención,
+                        con sus totales (`retenido`); exige ver costos
     contrato         -> datos, alcance (con Opus), anticipos, saldos a la fecha de alta, cambios,
                         la liga a sus estimaciones (`views_estimaciones`) y las acciones que le
                         tocan al usuario
-    datos            -> en borrador, los datos; autorizado, un cambio de IVA o retención
+    datos            -> en borrador, los datos; autorizado, un cambio de IVA o de retenciones:
+                        de cada una, otro % o quitarla, y una nueva
     alcance          -> elegir la posición (de cualquier presupuesto de la obra) por agregar o
                         cambiar; si los presupuestos con posiciones son de los dos tipos, bajo
                         «Vivienda» y «Urbanización» (`vigente.lista_de_presupuestos`)
@@ -33,11 +36,13 @@ from obras.models import Obra
 from presupuesto import vigente
 from presupuesto.agrupar import por_etiqueta
 from subcontratos import contratos, pantallas, vista_del_alcance
+from subcontratos import retenido as lo_retenido
 from subcontratos.forms import (
     FormularioDeAnticipo,
     FormularioDeCondiciones,
     FormularioDeContrato,
     FormularioDelRenglon,
+    formulario_de_retenciones,
 )
 from subcontratos.models import (
     AnticipoDelContrato,
@@ -47,26 +52,17 @@ from subcontratos.models import (
     RenglonDelAlcance,
 )
 
-_DATOS = (
-    "tipo",
-    "contratista",
-    "iva",
-    "retencion",
-    "ya_estimado",
-    "anticipo_por_amortizar",
-    "retencion_acumulada",
-)
+_DATOS = ("tipo", "contratista", "iva", "ya_estimado", "anticipo_por_amortizar")
 
 
 def contratos_de_la_obra(request, obra_pk):
     obra = get_object_or_404(Obra, pk=obra_pk)
     edita = pantallas.CONTRATOS.exigir(request.user, obra, envia=request.method == "POST")
     form = FormularioDeContrato(request.POST or None) if edita else None
-    if request.method == "POST" and form.is_valid():
+    retenciones = formulario_de_retenciones(request.POST or None) if edita else None
+    if request.method == "POST" and _validos(form, retenciones):
         try:
-            nuevo = contratos.dar_de_alta(
-                request.user, obra, **{c: form.cleaned_data[c] for c in _DATOS}
-            )
+            nuevo = contratos.dar_de_alta(request.user, obra, **_datos(form, retenciones))
         except contratos.ContratoRechazado as rechazo:
             form.add_error(None, str(rechazo))
         else:
@@ -76,8 +72,36 @@ def contratos_de_la_obra(request, obra_pk):
     de_la_obra = contratos.de_la_obra(obra)
     montos = contratos.montos(de_la_obra) if ve_montos else {}
     filas = [(c, montos.get(c.pk)) for c in de_la_obra]
-    contexto = {"obra": obra, "filas": filas, "ve_montos": ve_montos, "form": form}
+    contexto = {
+        "obra": obra,
+        "filas": filas,
+        "ve_montos": ve_montos,
+        "form": form,
+        "retenciones": retenciones,
+    }
     return render(request, "subcontratos/contratos.html", contexto)
+
+
+def retenido(request, obra_pk):
+    obra = get_object_or_404(Obra, pk=obra_pk)
+    pantallas.LO_RETENIDO.exigir(request.user, obra, envia=request.method == "POST")
+    contexto = {"obra": obra, "retenido": lo_retenido.de_la_obra(obra)}
+    return render(request, "subcontratos/retenido.html", contexto)
+
+
+def _validos(form, retenciones) -> bool:
+    """El formulario y sus filas de retenciones; los dos, para que cada uno diga sus errores."""
+    return all([form.is_valid(), retenciones.is_valid()])
+
+
+def _datos(form, retenciones) -> dict:
+    """Lo que `contratos.dar_de_alta` y `contratos.cambiar_datos` reciben de la pantalla."""
+    return {c: form.cleaned_data[c] for c in _DATOS} | {
+        "retenciones": [
+            contratos.RetencionDelAlta(f["nombre"], f["porcentaje"], f["retenido"] or 0)
+            for f in retenciones.capturadas
+        ]
+    }
 
 
 def contrato(request, pk):
@@ -95,12 +119,18 @@ def contrato(request, pk):
         )
     else:
         pantallas.quitar_saldos(elegido)
+    # Sus retenciones; lo retenido a la fecha de alta, con costos.
+    retenciones = contratos.datos_de(elegido)["retenciones"]
     autorizado = elegido.estado == EstadoDeContrato.AUTORIZADO
     autoriza = contratos.autorizable(request.user, elegido)
     cambios = _cambios(request.user, elegido, ve_montos)
     contexto = {
         "obra": obra,
         "contrato": elegido,
+        "retenciones": [
+            r if ve_montos else contratos.RetencionDelAlta(r.nombre, r.porcentaje, None)
+            for r in retenciones
+        ],
         "cuenta_de_renglones": len(renglones),
         "grupos": vista_del_alcance.agrupado(
             elegido, renglones, opus, con_montos=ve_montos, con_bolsa=ve_bolsa
@@ -173,17 +203,29 @@ def datos(request, pk):
     if elegido.estado == EstadoDeContrato.POR_AUTORIZAR:
         messages.error(request, f"El {elegido.folio} está por autorizar: no se edita.")
         return redirect("subcontratos:contrato", elegido.pk)
+    retenciones = None
     if elegido.editable:
-        inicial = {campo: getattr(elegido, campo) for campo in _DATOS}
-        form = FormularioDeContrato(request.POST or None, initial=inicial)
+        datos_de_hoy = contratos.datos_de(elegido)
+        form = FormularioDeContrato(request.POST or None, initial=datos_de_hoy)
+        retenciones = formulario_de_retenciones(
+            request.POST or None,
+            iniciales=[
+                {"nombre": r.nombre, "porcentaje": r.porcentaje, "retenido": r.retenido}
+                for r in datos_de_hoy["retenciones"]
+            ],
+        )
     else:
-        inicial = {"iva": elegido.iva, "retencion": elegido.retencion}
-        form = FormularioDeCondiciones(request.POST or None, initial=inicial)
-    if request.method == "POST" and form.is_valid():
+        form = FormularioDeCondiciones(
+            request.POST or None,
+            initial={"iva": elegido.iva},
+            retenciones=elegido.retenciones.all(),
+        )
+    validos = _validos(form, retenciones) if retenciones is not None else form.is_valid()
+    if request.method == "POST" and validos:
         datos = form.cleaned_data
         try:
             if elegido.editable:
-                contratos.cambiar_datos(elegido, **{c: datos[c] for c in _DATOS})
+                contratos.cambiar_datos(elegido, **_datos(form, retenciones))
                 messages.success(request, f"Datos del {elegido.folio} guardados.")
             else:
                 cambio = contratos.proponer_cambio(
@@ -191,15 +233,30 @@ def datos(request, pk):
                     elegido,
                     datos["descripcion"],
                     contratos.Iva(datos["iva"]),
-                    contratos.Retencion(datos["retencion"]),
+                    *_de_las_retenciones(form),
                 )
                 messages.success(request, f"{cambio} enviado a autorización.")
         except contratos.ContratoRechazado as rechazo:
             form.add_error(None, str(rechazo))
         else:
             return redirect("subcontratos:contrato", elegido.pk)
-    contexto = {"obra": elegido.obra, "contrato": elegido, "form": form}
+    contexto = {
+        "obra": elegido.obra,
+        "contrato": elegido,
+        "form": form,
+        "retenciones": retenciones,
+    }
     return render(request, "subcontratos/datos.html", contexto)
+
+
+def _de_las_retenciones(form: FormularioDeCondiciones) -> list:
+    """Lo que la pantalla del cambio pide de las retenciones, como modificaciones: el % de cada
+    una que se queda, las que se quitan y la nueva."""
+    modificaciones = [contratos.Retencion(porcentaje, r) for r, porcentaje in form.porcentajes]
+    modificaciones += [contratos.SinRetencion(r) for r in form.se_quitan]
+    if form.nueva:
+        modificaciones.append(contratos.RetencionNueva(*form.nueva))
+    return modificaciones
 
 
 @dataclass(frozen=True)

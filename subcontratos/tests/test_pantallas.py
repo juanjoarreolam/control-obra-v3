@@ -71,10 +71,13 @@ def test_control_de_obra_da_de_alta_elige_el_alcance_y_lo_envia(client, obra, co
             "tipo": "destajo",
             "contratista": contratista(BLOCK).pk,
             "iva": "0",
-            "retencion": "0",
             "ya_estimado": "0",
             "anticipo_por_amortizar": "0",
-            "retencion_acumulada": "0",
+            "retenciones-TOTAL_FORMS": "1",
+            "retenciones-INITIAL_FORMS": "0",
+            "retenciones-0-nombre": "",
+            "retenciones-0-porcentaje": "",
+            "retenciones-0-retenido": "0",
         },
     )
     nuevo = ContratoConContratista.objects.get()
@@ -202,8 +205,10 @@ def test_un_cambio_de_iva_y_un_anticipo_de_un_autorizado_van_por_autorizar(
     autorizado(de_block, control, direccion)
     client.force_login(control)
 
+    suya = de_block.retenciones.get()
     client.post(
-        _url("datos", de_block.pk), {"iva": "8", "retencion": "5", "descripcion": "Baja el IVA"}
+        _url("datos", de_block.pk),
+        {"iva": "8", f"porcentaje_{suya.pk}": "5", "descripcion": "Baja el IVA"},
     )
     client.post(
         _url("anticipos", de_block.pk),
@@ -305,10 +310,13 @@ def test_en_borrador_el_anticipo_y_los_datos_se_cambian_directo(client, obra, co
             "tipo": "subcontrato",
             "contratista": contratista(BLOCK).pk,
             "iva": "16",
-            "retencion": "5",
             "ya_estimado": "40000",
             "anticipo_por_amortizar": "12000",
-            "retencion_acumulada": "2000",
+            "retenciones-TOTAL_FORMS": "1",
+            "retenciones-INITIAL_FORMS": "1",
+            "retenciones-0-nombre": contratos.RETENCION,
+            "retenciones-0-porcentaje": "5",
+            "retenciones-0-retenido": "2000",
         },
     )
 
@@ -318,11 +326,11 @@ def test_en_borrador_el_anticipo_y_los_datos_se_cambian_directo(client, obra, co
     assert (
         de_block.ya_estimado,
         de_block.anticipo_por_amortizar,
-        de_block.retencion_acumulada,
+        contratos.datos_de(de_block)["retenciones"],
     ) == (
         D("40000"),
         D("12000"),
-        D("2000"),
+        [contratos.RetencionDelAlta(contratos.RETENCION, D("5"), D("2000"))],
     )
 
 
@@ -560,7 +568,9 @@ def test_las_vistas_del_cambio_preguntan_por_quien_lo_propuso_y_no_por_quien_env
         control, c1, "Sube el precio", contratos.Precio(pb.clave, D("1200"))
     )
     dos = contratos.proponer_cambio(gerente, c1, "Baja el IVA", contratos.Iva(D("8")))
-    tres = contratos.proponer_cambio(control, c1, "Baja la retención", contratos.Retencion(D("3")))
+    tres = contratos.proponer_cambio(
+        control, c1, "Baja la retención", contratos.Retencion(D("3"), contratos.RETENCION)
+    )
     client.force_login(gerente)
 
     detalle = client.get(_url("contrato", c1.pk)).text

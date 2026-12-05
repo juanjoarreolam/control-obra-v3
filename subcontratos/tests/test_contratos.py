@@ -70,7 +70,11 @@ def test_el_alta_lleva_el_siguiente_numero_de_la_obra_y_queda_en_borrador(obra, 
     assert primero.estado == EstadoDeContrato.BORRADOR
     assert primero.get_tipo_display() == "Destajo"
     assert str(segundo) == f"C-2 de {HERRERIA}"
-    assert (segundo.iva, segundo.retencion, segundo.ya_estimado) == (D("16"), D("5"), D("40000"))
+    assert (segundo.iva, segundo.retenciones.get().porcentaje, segundo.ya_estimado) == (
+        D("16"),
+        D("5"),
+        D("40000"),
+    )
     assert primero.creado_por == control
 
 
@@ -326,7 +330,7 @@ def test_un_cambio_no_cambia_nada_hasta_que_dirección_lo_autoriza(obra, control
         contratos.Entra(n1.clave, en_lotes(n1, 2), D("2000")),
         contratos.Precio(pb.clave, D("1100")),
         contratos.Iva(D("8")),
-        contratos.Retencion(D("0")),
+        contratos.Retencion(D("0"), contratos.RETENCION),
         contratos.Anticipo(D("30000"), datetime.date(2026, 10, 15)),
     )
 
@@ -334,13 +338,13 @@ def test_un_cambio_no_cambia_nada_hasta_que_dirección_lo_autoriza(obra, control
     assert contratos.monto(elegido) == D("1000")
     assert not elegido.anticipos.exists()
     elegido.refresh_from_db()
-    assert (elegido.iva, elegido.retencion) == (D("16"), D("5"))
+    assert (elegido.iva, elegido.retenciones.get().porcentaje) == (D("16"), D("5"))
 
     contratos.autorizar_cambio(direccion, cambio)
 
     elegido.refresh_from_db()
     assert contratos.monto(elegido) == D("3100")
-    assert (elegido.iva, elegido.retencion) == (D("8"), D("0"))
+    assert (elegido.iva, elegido.retenciones.get().porcentaje) == (D("8"), D("0"))
     assert [(a.monto, a.fecha) for a in elegido.anticipos.all()] == [
         (D("30000"), datetime.date(2026, 10, 15))
     ]

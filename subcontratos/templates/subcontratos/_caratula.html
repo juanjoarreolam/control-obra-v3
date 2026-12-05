@@ -11,12 +11,13 @@
       <dd class="numero" data-amortizacion>−${{ fila.amortizacion.aplicada|floatformat:"2g" }}{% if fila.amortizacion.sobrescrita is not None %}<span class="tenue">en lugar de ${{ fila.amortizacion.calculada|floatformat:"2g" }} calculados: {{ fila.amortizacion.motivo }}</span>{% endif %}</dd>
       <dt>Subtotal</dt><dd class="numero">{{ fila.subtotal|pesos }}</dd>
       <dt>IVA ({{ fila.tasa_de_iva|floatformat:"-2" }} %)</dt><dd class="numero">{{ fila.iva|pesos }}</dd>
-      {% if fila.retencion.aplicada < 0 %}
-        <dt>Liberación de retención</dt><dd class="numero">${{ fila.retencion.aplicada|floatformat:"2g"|cut:"-" }}<span class="tenue">{{ fila.retencion.motivo }}</span></dd>
-      {% else %}
-        <dt>Retención <span class="tenue">(sobre el importe sin IVA)</span></dt>
-        <dd class="numero">−${{ fila.retencion.aplicada|floatformat:"2g" }}{% if fila.retencion.sobrescrita is not None %}<span class="tenue">en lugar de ${{ fila.retencion.calculada|floatformat:"2g" }} calculados: {{ fila.retencion.motivo }}</span>{% endif %}</dd>
-      {% endif %}
+      {% for r in fila.retenciones %}
+        <dt>{{ r.retencion.nombre }} <span class="tenue">(sobre el importe sin IVA)</span></dt>
+        <dd class="numero" data-retencion="{{ r.retencion.nombre }}">−${{ r.aplicada|floatformat:"2g" }}{% if r.sobrescrita is not None %}<span class="tenue">en lugar de ${{ r.calculada|floatformat:"2g" }} calculados: {{ r.motivo }}</span>{% endif %}</dd>
+      {% endfor %}
+      {% for d in fila.devoluciones %}
+        <dt>Devolución de {{ d.retencion.nombre }} <span class="tenue">(sin IVA)</span></dt><dd class="numero">{{ d.monto|pesos }}</dd>
+      {% endfor %}
       {% for d in fila.lista_de_deducciones %}
         <dt>Deducción: {{ d.texto }}</dt><dd class="numero">−${{ d.monto|floatformat:"2g" }}</dd>
       {% endfor %}
@@ -35,6 +36,11 @@
       <dt>Saldo por ejercer</dt><dd class="numero" data-saldo-por-ejercer>{{ caratula.saldo_por_ejercer|pesos }}{% if caratula.saldo_por_ejercer < 0 %}<span class="tenue">se le estimó más que el monto</span>{% endif %}</dd>
       <dt>Saldo por amortizar del anticipo</dt><dd class="numero" data-saldo-por-amortizar>{{ caratula.saldo_por_amortizar|pesos }}</dd>
       <dt>Retención acumulada</dt><dd class="numero" data-retencion-acumulada>{{ caratula.retenido|pesos }}</dd>
+      {% for s in caratula.por_retencion %}
+        <dt>{{ s.retencion.nombre }} retenido</dt><dd class="numero" data-retenido-de-la-retencion="{{ s.retencion.nombre }}">{{ s.retenido|pesos }}</dd>
+        <dt>{{ s.retencion.nombre }} devuelto</dt><dd class="numero" data-devuelto-de-la-retencion="{{ s.retencion.nombre }}">{{ s.devuelto|pesos }}</dd>
+        <dt>{{ s.retencion.nombre }} por devolver</dt><dd class="numero" data-por-devolver-de-la-retencion="{{ s.retencion.nombre }}">{{ s.por_devolver|pesos }}</dd>
+      {% endfor %}
     </dl>
   </div>
 
@@ -50,6 +56,7 @@
               <th scope="col" class="numero">Amortización</th>
               <th scope="col" class="numero">IVA</th>
               <th scope="col" class="numero">Retención</th>
+              <th scope="col" class="numero">Devoluciones</th>
               <th scope="col" class="numero">Deducciones</th>
               <th scope="col" class="numero">Líquido</th>
             </tr>
@@ -61,7 +68,8 @@
                 <td data-etiqueta="Importe" class="numero">{{ f.importe|pesos }}</td>
                 <td data-etiqueta="Amortización" class="numero">${{ f.amortizacion.aplicada|floatformat:"2g" }}</td>
                 <td data-etiqueta="IVA" class="numero">{{ f.iva|pesos }}</td>
-                <td data-etiqueta="Retención" class="numero">{{ f.retencion.aplicada|pesos }}</td>
+                <td data-etiqueta="Retención" class="numero">{{ f.retenido|pesos }}</td>
+                <td data-etiqueta="Devoluciones" class="numero">{{ f.devuelto|pesos }}</td>
                 <td data-etiqueta="Deducciones" class="numero">${{ f.deducciones|floatformat:"2g" }}</td>
                 <td data-etiqueta="Líquido" class="numero caratula__liquido">{{ f.liquido|pesos }}</td>
               </tr>
@@ -69,7 +77,7 @@
           </tbody>
           <tfoot>
             <tr>
-              <th scope="row" colspan="6">Líquido acumulado</th>
+              <th scope="row" colspan="7">Líquido acumulado</th>
               <td class="numero" data-etiqueta="Líquido acumulado"><strong>{{ caratula.liquido_acumulado|pesos }}</strong></td>
             </tr>
           </tfoot>

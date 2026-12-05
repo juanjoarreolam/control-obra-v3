@@ -19,8 +19,8 @@ pytestmark = pytest.mark.django_db
 
 ANTERIORES = "Pendiente de semanas anteriores"
 ROTULOS = (
-    "Contratista Tipo Folio Periodo Importe Amortización Retención IVA Deducciones Líquido "
-    "Pagado Por pagar"
+    "Contratista Tipo Folio Periodo Importe Amortización Retención Devoluciones IVA Deducciones "
+    "Líquido Pagado Por pagar"
 )
 
 
@@ -64,7 +64,7 @@ def test_cada_obra_lleva_sus_anteriores_debajo_de_la_semana_y_los_suma(
     assert lineas[ramirez].endswith("$9,280.00 $3,000.00 $6,280.00")
     assert lineas[alvarado] == (
         "Alvarado Subcontrato C-2 · E-1 23/11/2026 al 29/11/2026 $1,000.00 $0.00 $50.00 "
-        "$210.00 $0.00 $1,160.00 $0.00 $1,160.00"
+        "$0.00 $210.00 $0.00 $1,160.00 $0.00 $1,160.00"
     )
     assert lineas[zuniga].endswith("$2,320.00 $0.00 $2,320.00")
     assert bosques < ramirez < de_bosques < alvarado < subtotal_de_bosques < cerro
