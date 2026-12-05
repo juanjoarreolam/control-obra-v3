@@ -1,4 +1,4 @@
-"""Captura de avance: un % entero de 0 a 100 (ADR 0001 y 0011).
+"""Captura de avance: un % entero de 0 a 100 (ADR 0001, 0011 y 0031).
 
     capturar(quien, obra, cargos, paso, motivo=, comentario=, fotos=, maistro=)
                                             -> [CapturaDeAvance]; CapturaRechazada, o

@@ -1,4 +1,4 @@
-"""Las reglas de la captura de avance, en un solo lugar (ADR 0001 y 0011): el % que se captura
+"""Las reglas de la captura de avance, en un solo lugar (ADR 0001, 0011 y 0031): el % que se captura
 y qué partida de control se captura hoy en qué lote. Las aplican la captura (`capturas`), la hoja
 (`hoja`), el saldo inicial (`saldo_inicial`) y sus pantallas; cada uno dice el porqué con sus
 palabras.
