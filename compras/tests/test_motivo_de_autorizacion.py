@@ -27,6 +27,8 @@ from compras.tests.utiles import (
 from cuentas.acciones import Accion
 from obras import avisos
 from obras.tests.utiles import con_rol, crear_administrador, crear_usuario
+from presupuesto.publicacion import publicar, subir
+from presupuesto.tests.utiles import archivo_sintetico, recursos_con
 from tests.elementos import elemento
 
 pytestmark = pytest.mark.django_db
@@ -249,6 +251,19 @@ def test_un_precio_igual_al_de_opus_no_lleva_senal(client, g, cemex, robledo):
 
     assert "Cemento gris" in senales  # control: la del cemento sí sale
     assert "Arena" not in senales
+
+
+def test_la_senal_usa_el_costo_de_opus_de_cuando_se_creo_el_pedido(client, g, cemex, robledo):
+    """Con el pedido creado, una versión sube el cemento a $220.00: la señal sigue en +5 % sobre
+    los $200.00 que guardó el renglón, como su ahorro de compra."""
+    pedido = _de_58_mil(g, cemex, robledo)
+    admin = crear_administrador("admin-de-la-version-2")
+    v2 = archivo_sintetico(recursos=recursos_con("MAT-CEM", CostoUnitario=D("220")))
+    publicar(admin, subir(admin, g.obra, "v2.json.gz", v2))
+
+    senales = elemento(_autorizacion(client, g.direccion, pedido), "[data-senales]")
+
+    assert "Cemento gris" in senales and "+5 %" in senales and "$200.00" in senales
 
 
 def test_la_cotizacion_vencida_lleva_senal_y_la_vigente_hasta_hoy_no(client, g, cemex, robledo):

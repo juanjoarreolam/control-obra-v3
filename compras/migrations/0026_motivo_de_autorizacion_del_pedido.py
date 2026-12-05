@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('compras', '0023_sin_minimo_en_la_compra_previa'),
+        ('compras', '0025_costo_de_opus_de_los_pedidos_existentes'),
     ]
 
     operations = [

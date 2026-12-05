@@ -5,9 +5,9 @@ a autorizar ni bloquean.
     de_la_pantalla(pedido, insumos, *, ve_costos) -> Autorizacion
 
 Las señales van por insumo del pedido (`compras.insumo_del_pedido`: sus renglones comparten
-precio y unidad): el precio sobre su costo de Opus (el del comparativo, convertido a la unidad
-en que se pidió; los artículos de la bolsa no lo tienen) y la cotización vencida (la de alguno
-de sus renglones). Un precio igual o bajo el costo de Opus, o una cotización vigente hasta hoy,
+precio y unidad): el precio sobre su costo de Opus (el que guardó su renglón al crear el pedido,
+`RenglonDePedido.costo_de_opus`, convertido a la unidad en que se pidió; los artículos de la
+bolsa no lo tienen) y la cotización vencida (la de alguno de sus renglones). Un precio igual o bajo el costo de Opus, o una cotización vigente hasta hoy,
 no lleva señal.
 
 Lo que rebasa, el porcentaje, el precio y el costo de Opus son montos: sin `ve_costos` quedan en
@@ -18,7 +18,6 @@ import datetime
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
-from compras import comprometido
 from compras.insumo_del_pedido import InsumoDelPedido
 from compras.models import Pedido
 
@@ -89,11 +88,12 @@ def de_la_pantalla(
 
 def _sobre_opus(insumo: InsumoDelPedido) -> tuple[Decimal, Decimal] | None:
     """(precio, costo de Opus), los dos en la unidad del pedido, si el precio rebasa el costo;
-    None si no, o si no tiene costo (la bolsa, o un costo en cero)."""
-    if insumo.es_de_la_bolsa:
+    None si no, o si no tiene costo (la bolsa, el que no se supo, o un costo en cero)."""
+    guardado = next((r.costo_de_opus for r in insumo.renglones if r.costo_de_opus), None)
+    if guardado is None:
         return None
-    costo = comprometido.item(insumo.item).costo_en(insumo.su_unidad)
-    if not costo or insumo.precio <= costo:
+    costo = insumo.su_unidad.costo_desde_opus(guardado)
+    if insumo.precio <= costo:
         return None
     return insumo.precio, costo
 
