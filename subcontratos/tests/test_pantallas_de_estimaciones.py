@@ -13,8 +13,8 @@ from avance.tests.utiles import el_maistro
 from cuentas.models import Rol
 from obras.asignaciones import asignar_rol
 from obras.tests.utiles import crear_usuario
-from subcontratos import estimaciones
-from subcontratos.models import EstadoDeEstimacion, EstimacionDeSubcontrato
+from subcontratos import contratos, estimaciones
+from subcontratos.models import EstadoDeEstimacion, EstimacionDeSubcontrato, RetencionDelContrato
 from subcontratos.tests.utiles import (
     HERRERIA,
     autorizado,
@@ -82,13 +82,29 @@ def test_control_de_obra_arma_el_borrador_y_lo_envia(client, control, del_block)
         _url("deducciones_del_borrador", del_block.pk),
         {"texto": "Cemento que surtimos", "monto": "728.39"},
     )
+    # Sin retención (0 % y nada retenido a la fecha de alta), no hay qué sobrescribir ni devolver.
+    ajuste = {"monto": "0", "motivo": "Sin fondo de garantía", "retencion": "0"}
+    assert _url("retencion_del_borrador", del_block.pk) not in texto
+    assert _url("devoluciones_del_borrador", del_block.pk) not in texto
+    sin_retencion = client.post(_url("retencion_del_borrador", del_block.pk), ajuste, follow=True)
+    assert "Esa retención no es de este contrato." in _mensajes(sin_retencion)
+    # Una devolución regresa lo retenido: con $1,000.00 retenidos a la fecha de alta, el contrato
+    # lleva su «Retención», sin % (no retiene más). Directo en la lista: es un contrato autorizado.
+    suya = RetencionDelContrato.objects.create(
+        contrato=del_block,
+        nombre=contratos.RETENCION,
+        porcentaje=D("0"),
+        retenido_al_alta=D("1000"),
+    )
+    con_retencion = client.get(_url("borrador", del_block.pk)).text
+    assert _url("retencion_del_borrador", del_block.pk) in con_retencion
+    assert _url("devoluciones_del_borrador", del_block.pk) in con_retencion
     client.post(
-        _url("retencion_del_borrador", del_block.pk),
-        {"monto": "-1000", "motivo": "Se libera el fondo de garantía"},
+        _url("devoluciones_del_borrador", del_block.pk), {"retencion": suya.pk, "monto": "1000"}
     )
     con_todo = client.get(_url("borrador", del_block.pk)).text
     assert "Cemento que surtimos" in con_todo
-    assert "Liberación de retención" in con_todo and "Se libera el fondo" in con_todo
+    assert "Devolución de Retención" in elemento(con_todo, "[data-caratula-del-periodo]")
 
     enviada = client.post(_url("enviar_estimacion", del_block.pk))
     estimacion = EstimacionDeSubcontrato.objects.get()
@@ -126,7 +142,7 @@ def test_el_periodo_y_la_amortizacion_se_capturan_y_los_errores_se_dicen(
         D("1234.56"),
         "Acuerdo con Block",
     )
-    assert estimacion.retencion_sobrescrita is None
+    assert not estimacion.retenciones.exists()  # la retención sigue en la calculada
 
 
 def test_direccion_la_autoriza_desde_la_pantalla_imprimible(client, control, direccion, del_block):

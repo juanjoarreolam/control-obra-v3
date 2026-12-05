@@ -102,7 +102,9 @@ def contrato_por_autorizar(
         tipo="destajo",
         contratista=Contratista.objects.get_or_create(nombre=de)[0],
         iva=iva,
-        retencion=retencion,
+        retenciones=(
+            [subcontratos.RetencionDelAlta(subcontratos.RETENCION, retencion)] if retencion else []
+        ),
         ya_estimado=ya_estimado,
         anticipo_por_amortizar=anticipo_por_amortizar,
     )
@@ -134,7 +136,10 @@ def por_autorizar_en_otra_obra(archivos_en_memoria, nombre: str, sufijo: str):
     con_cambio = contrato_por_autorizar(otra, control, edificios=(2,))
     subcontratos.autorizar(otra.direccion, con_cambio)
     subcontratos.proponer_cambio(
-        control, con_cambio, "Sube la retención", subcontratos.Retencion(D("5"))
+        control,
+        con_cambio,
+        "Sube la retención",
+        subcontratos.RetencionNueva("Fondo de garantía", D("5")),
     )
     con_estimacion = contrato_por_autorizar(otra, control, posicion="Cimentación", edificios=(1,))
     subcontratos.autorizar(otra.direccion, con_estimacion)

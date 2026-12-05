@@ -61,6 +61,7 @@ from subcontratos.models import (
     CambioAlContrato,
     ContratoConContratista,
     DeduccionDeLaEstimacion,
+    DevolucionDeRetencion,
     EstimacionDeSubcontrato,
 )
 
@@ -147,6 +148,7 @@ _REGISTROS = {
             "subcontratos:amortizacion_del_borrador",
             "subcontratos:retencion_del_borrador",
             "subcontratos:deducciones_del_borrador",
+            "subcontratos:devoluciones_del_borrador",
             "subcontratos:enviar_estimacion",
             "subcontratos:pagos",
         ],
@@ -165,6 +167,7 @@ _REGISTROS = {
         (EstimacionDeSubcontrato, ["contrato__obra"]),
     ),
     "subcontratos:quitar_deduccion": (DeduccionDeLaEstimacion, ["estimacion__contrato__obra"]),
+    "subcontratos:quitar_devolucion": (DevolucionDeRetencion, ["estimacion__contrato__obra"]),
     **dict.fromkeys(
         [
             "cobro:estimacion",
@@ -516,6 +519,14 @@ MENU_DE_LA_OBRA = (
             "subcontratos:estimacion",
             "subcontratos:pagos",
         ),
+    ),
+    Fila(
+        "Contratistas",
+        "Lo retenido",
+        "contrato",
+        "subcontratos:retenido",
+        de_subcontratos.LO_RETENIDO.abre,
+        corto="Retenido",
     ),
     Fila(
         "Mano de obra",

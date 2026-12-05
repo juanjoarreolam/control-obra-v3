@@ -260,7 +260,7 @@ def _contrato_por_autorizar(g, quien, posicion: str, edificio: int):
         tipo="destajo",
         contratista=Contratista.objects.get_or_create(nombre="Block y Acabados del Norte")[0],
         iva=D("16"),
-        retencion=D("5"),
+        retenciones=[subcontratos.RetencionDelAlta(subcontratos.RETENCION, D("5"))],
     )
     subcontratos.editar(
         elegido, subcontratos.Entra(elegida.clave, en_lotes(elegida, edificio), D("1500"))

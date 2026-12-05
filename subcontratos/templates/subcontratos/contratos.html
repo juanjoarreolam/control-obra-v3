@@ -63,7 +63,15 @@
       <div class="seccion__cab"><h2 id="nuevo-contrato">Nuevo contrato</h2></div>
       <p class="tenue">Queda en borrador: después eliges su alcance y lo envías a autorización.</p>
       <div class="en-columnas">
-        {% include "_formulario.html" with boton="Dar de alta" %}
+        <form method="post" class="formulario">
+          {% csrf_token %}
+          {{ form }}
+          {% include "subcontratos/_retenciones_del_alta.html" %}
+          <div class="acciones">
+            <button type="submit" class="boton">Dar de alta</button>
+            {% include "subcontratos/_otra_retencion.html" %}
+          </div>
+        </form>
       </div>
     </section>
   {% endif %}
