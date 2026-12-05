@@ -75,7 +75,14 @@ def recibir(almacenista, archivos_en_memoria):
 def _por_autorizar(g, cemex, robledo, renglones):
     g.obra.umbral_de_autorizacion = D("100")
     g.obra.save()
-    pedido = pedidos.crear(g.compras, g.obra, cemex, robledo, renglones)
+    pedido = pedidos.crear(
+        g.compras,
+        g.obra,
+        cemex,
+        robledo,
+        renglones,
+        motivo_de_autorizacion="Urgente para el colado",
+    )
     assert pedido.estado == EstadoDePedido.POR_AUTORIZAR
     return pedido
 

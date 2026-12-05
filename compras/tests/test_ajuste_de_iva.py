@@ -97,7 +97,13 @@ def _a_pedir(g, cemex, *, cemento=16, arena=0, solo=None):
 def _pedir(g, cemex, robledo, ajuste=None, *, quien=None, **opciones):
     extra = {} if ajuste is None else {"ajuste_de_iva": D(ajuste)}
     return pedidos.crear(
-        quien or g.compras, g.obra, cemex, robledo, _a_pedir(g, cemex, **opciones), **extra
+        quien or g.compras,
+        g.obra,
+        cemex,
+        robledo,
+        _a_pedir(g, cemex, **opciones),
+        **extra,
+        motivo_de_autorizacion="Urgente para el colado",
     )
 
 

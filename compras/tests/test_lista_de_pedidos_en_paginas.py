@@ -75,7 +75,14 @@ def _pedir(g, cemex, robledo, que, dia, *, por_autorizar=False):
     )
     g.obra.umbral_de_autorizacion = D("100") if por_autorizar else D("1000000")
     g.obra.save()
-    pedido = pedidos.crear(g.compras, g.obra, cemex, robledo, pedidos.propuesta(g.obra, cemex))
+    pedido = pedidos.crear(
+        g.compras,
+        g.obra,
+        cemex,
+        robledo,
+        pedidos.propuesta(g.obra, cemex),
+        motivo_de_autorizacion="Urgente para el colado",
+    )
     assert (pedido.estado == EstadoDePedido.POR_AUTORIZAR) == por_autorizar
     creado_en = timezone.make_aware(datetime.datetime(2026, 11, dia, 23, 50))
     Pedido.objects.filter(pk=pedido.pk).update(creado_en=creado_en)

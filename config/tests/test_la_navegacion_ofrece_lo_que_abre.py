@@ -249,7 +249,14 @@ class Emision:
         return self.pedir_renglones(renglones)
 
     def pedir_renglones(self, renglones):
-        return pedidos.crear(self.g.compras, self.g.obra, self.cemex, self.robledo, renglones)
+        return pedidos.crear(
+            self.g.compras,
+            self.g.obra,
+            self.cemex,
+            self.robledo,
+            renglones,
+            motivo_de_autorizacion="Urgente para el colado",
+        )
 
     @property
     def cemex(self):

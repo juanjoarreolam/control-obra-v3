@@ -1,0 +1,353 @@
+"""El motivo de quien crea un pedido que rebasa el umbral de la obra (spec #2, ticket #6): sin él
+no se crea; dirección lo lee al autorizar, con cuánto rebasa el umbral y las señales que solo
+informan (precio sobre el costo de Opus, cotización vencida); el aviso dice que rebasa, sin montos.
+
+El umbral de la obra es de $50,000.00. En el sintético el cemento gris (MAT-CEM) cuesta 200 por
+bulto en Opus y la arena (MAT-ARE) 300 por m3. Un bulto de cemento a $43,103.45 con IVA de 16 %
+da $50,000.00 justos; a $43,103.46, $50,000.01.
+"""
+
+import datetime
+import uuid
+from decimal import Decimal as D
+
+import pytest
+from django.urls import reverse
+from django.utils import timezone
+
+from compras import cotizaciones, empresas, pedidos, proveedores
+from compras.cotizaciones import Condiciones, Precio
+from compras.models import EstadoDePedido, EstadoDeRenglon, Pedido, RenglonDeRequisicion
+from compras.tests.utiles import (
+    arboleda,
+    cantidad_en_el_pedido_nuevo,
+    clave_en_el_pedido_nuevo,
+    requisitar,
+)
+from cuentas.acciones import Accion
+from obras import avisos
+from obras.tests.utiles import con_rol, crear_administrador, crear_usuario
+from presupuesto.publicacion import publicar, subir
+from presupuesto.tests.utiles import archivo_sintetico, recursos_con
+from tests.elementos import elemento
+
+pytestmark = pytest.mark.django_db
+
+URGENTE = "Urgente: colado del lunes"
+
+
+@pytest.fixture
+def g():
+    g = arboleda()
+    g.obra.umbral_de_autorizacion = D("50000.00")
+    g.obra.save()
+    return g
+
+
+@pytest.fixture
+def admin():
+    return crear_administrador()
+
+
+@pytest.fixture
+def robledo(admin):
+    return empresas.dar_de_alta(
+        admin, "Constructora Robledo SA de CV", clave="CA", rfc="CAA010101AB1"
+    )
+
+
+@pytest.fixture
+def cemex(g):
+    return proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
+
+
+def _cotizar(g, cemex, *precios, vigencia=None):
+    """Cemex cotiza cada (clave, precio) en una sola cotización de hace 20 días, con esa
+    vigencia."""
+    cotizaciones.capturar(
+        g.compras,
+        g.obra,
+        cemex,
+        [Precio(g.insumo(clave), D(precio)) for clave, precio in precios],
+        fecha=timezone.localdate() - datetime.timedelta(days=20),
+        condiciones=Condiciones(vigencia=vigencia),
+    )
+
+
+def _cemento(g, cemex, precio, bultos="1"):
+    """Requisita `bultos` de cemento y Cemex los cotiza a `precio`."""
+    requisitar(g, (g.muros(1), "MAT-CEM", bultos))
+    _cotizar(g, cemex, ("MAT-CEM", precio))
+
+
+def _crear(g, cemex, robledo, **opciones):
+    return pedidos.crear(
+        g.compras, g.obra, cemex, robledo, pedidos.propuesta(g.obra, cemex), **opciones
+    )
+
+
+def _nada_pedido(g):
+    """No quedó pedido ni nada apartado: lo requisitado sigue todo por pedir."""
+    assert not Pedido.objects.exists()
+    assert [(r.estado, r.por_pedir) for r in RenglonDeRequisicion.objects.all()] == [
+        (EstadoDeRenglon.POR_PEDIR, D("1"))
+    ]
+
+
+# Sobre el umbral, el motivo es obligatorio; bajo el umbral no se pide.
+
+
+def test_en_el_umbral_justo_y_sin_motivo_se_emite_con_folio(g, cemex, robledo):
+    _cemento(g, cemex, "43103.45")
+
+    pedido = _crear(g, cemex, robledo)
+
+    assert pedido.total == D("50000.00")
+    assert (pedido.estado, pedido.folio) == (EstadoDePedido.EMITIDO, "CA-1")
+
+
+def test_un_centavo_sobre_el_umbral_y_sin_motivo_se_rechaza_sin_dejar_nada(g, cemex, robledo):
+    _cemento(g, cemex, "43103.46")
+
+    with pytest.raises(pedidos.PedidoRechazado, match="rebasa el umbral"):
+        _crear(g, cemex, robledo)
+
+    _nada_pedido(g)
+
+
+def test_un_motivo_de_solo_espacios_se_rechaza(g, cemex, robledo):
+    _cemento(g, cemex, "43103.46")
+
+    with pytest.raises(pedidos.PedidoRechazado, match="rebasa el umbral"):
+        _crear(g, cemex, robledo, motivo_de_autorizacion="   \n  ")
+
+    _nada_pedido(g)
+
+
+def test_con_motivo_queda_por_autorizar_con_ese_motivo(g, cemex, robledo):
+    _cemento(g, cemex, "43103.46")
+
+    pedido = _crear(g, cemex, robledo, motivo_de_autorizacion=f"  {URGENTE} ")
+
+    pedido.refresh_from_db()
+    assert pedido.total == D("50000.01")
+    assert (pedido.estado, pedido.numero) == (EstadoDePedido.POR_AUTORIZAR, None)
+    assert pedido.motivo_de_autorizacion == URGENTE
+
+
+def test_bajo_el_umbral_el_motivo_no_se_guarda(g, cemex, robledo):
+    _cemento(g, cemex, "43103.45")
+
+    pedido = _crear(g, cemex, robledo, motivo_de_autorizacion=URGENTE)
+
+    pedido.refresh_from_db()
+    assert (pedido.estado, pedido.motivo_de_autorizacion) == (EstadoDePedido.EMITIDO, "")
+
+
+# El ajuste de IVA cuenta para el umbral.
+
+
+def test_sin_ajuste_de_iva_se_emite_sin_motivo(g, cemex, robledo):
+    _cemento(g, cemex, "43103.45")
+
+    pedido = _crear(g, cemex, robledo)
+
+    assert (pedido.subtotal, pedido.iva, pedido.total) == (
+        D("43103.45"),
+        D("6896.55"),
+        D("50000.00"),
+    )
+    assert pedido.estado == EstadoDePedido.EMITIDO
+
+
+def test_con_un_centavo_de_ajuste_de_iva_pide_motivo(g, cemex, robledo):
+    _cemento(g, cemex, "43103.45")
+
+    with pytest.raises(pedidos.PedidoRechazado, match="rebasa el umbral"):
+        _crear(g, cemex, robledo, ajuste_de_iva=D("0.01"))
+    _nada_pedido(g)
+
+    pedido = _crear(g, cemex, robledo, ajuste_de_iva=D("0.01"), motivo_de_autorizacion=URGENTE)
+    assert (pedido.total, pedido.estado) == (D("50000.01"), EstadoDePedido.POR_AUTORIZAR)
+
+
+# En la pantalla del pedido nuevo: sin motivo regresa con el aviso en su campo y lo capturado.
+
+
+def test_el_pedido_nuevo_sin_motivo_regresa_con_lo_capturado_y_con_el_motivo_se_crea(
+    client, g, cemex, robledo
+):
+    _cemento(g, cemex, "43103.46")
+    (renglon,) = RenglonDeRequisicion.objects.all()
+
+    url = reverse("compras:nuevo_pedido", args=[g.obra.pk]) + f"?proveedor={cemex.pk}"
+    datos = {
+        "token": uuid.uuid4(),
+        "empresa": robledo.pk,
+        "condiciones": "Entrega en obra",
+        cantidad_en_el_pedido_nuevo(renglon): "1",
+        f"iva-{clave_en_el_pedido_nuevo(renglon.insumo)}": "16",
+    }
+    client.force_login(g.compras)
+
+    respuesta = client.post(url, datos)
+
+    assert respuesta.status_code == 200
+    campo = elemento(respuesta.text, "[data-motivo-de-autorizacion]")
+    assert "rebasa el umbral" in campo
+    assert respuesta.context["form"]["condiciones"].value() == "Entrega en obra"
+    assert not Pedido.objects.exists()
+
+    respuesta = client.post(url, {**datos, "motivo_de_autorizacion": URGENTE})
+
+    pedido = Pedido.objects.get()
+    assert respuesta.status_code == 302
+    assert (pedido.estado, pedido.motivo_de_autorizacion) == (
+        EstadoDePedido.POR_AUTORIZAR,
+        URGENTE,
+    )
+
+
+# Dirección ve el motivo y cuánto rebasa, y las señales solo informan.
+#
+# El pedido de $58,000.00: 100 bultos de cemento a $210.00 (5 % sobre los $200.00 de Opus) y
+# 100 m3 de arena a $290.00 (bajo los $300.00 de Opus): $50,000.00 más $8,000.00 de IVA.
+
+
+def _de_58_mil(g, cemex, robledo, motivo=URGENTE):
+    requisitar(g, (g.muros(1), "MAT-CEM", "100"), (g.muros(1), "MAT-ARE", "100"))
+    _cotizar(g, cemex, ("MAT-CEM", "210"), ("MAT-ARE", "290"))
+    return _crear(g, cemex, robledo, motivo_de_autorizacion=motivo)
+
+
+def _autorizacion(client, usuario, pedido):
+    client.force_login(usuario)
+    pantalla = client.get(reverse("compras:pedido", args=[pedido.pk]))
+    assert pantalla.status_code == 200
+    return elemento(pantalla.text, "[data-autorizacion]")
+
+
+def test_direccion_ve_el_motivo_cuanto_rebasa_y_el_precio_sobre_opus(client, g, cemex, robledo):
+    pedido = _de_58_mil(g, cemex, robledo)
+    assert pedido.total == D("58000.00")
+
+    seccion = _autorizacion(client, g.direccion, pedido)
+
+    assert URGENTE in elemento(seccion, "[data-motivo]")
+    assert "rebasa por $8,000.00" in elemento(seccion, "[data-rebasa]")
+    senales = elemento(seccion, "[data-senales]")
+    assert "Cemento gris" in senales and "+5 %" in senales
+    assert "$210.00" in senales and "$200.00" in senales
+    assert "Arena" not in senales  # bajo el costo de Opus, sin señal
+    assert reverse("compras:autorizar_pedido", args=[pedido.pk]) in seccion
+
+
+def test_un_precio_igual_al_de_opus_no_lleva_senal(client, g, cemex, robledo):
+    requisitar(g, (g.muros(1), "MAT-CEM", "300"), (g.muros(1), "MAT-ARE", "1"))
+    _cotizar(g, cemex, ("MAT-CEM", "210"), ("MAT-ARE", "300"))
+    pedido = _crear(g, cemex, robledo, motivo_de_autorizacion=URGENTE)
+
+    senales = elemento(_autorizacion(client, g.direccion, pedido), "[data-senales]")
+
+    assert "Cemento gris" in senales  # control: la del cemento sí sale
+    assert "Arena" not in senales
+
+
+def test_la_senal_usa_el_costo_de_opus_de_cuando_se_creo_el_pedido(client, g, cemex, robledo):
+    """Con el pedido creado, una versión sube el cemento a $220.00: la señal sigue en +5 % sobre
+    los $200.00 que guardó el renglón, como su ahorro de compra."""
+    pedido = _de_58_mil(g, cemex, robledo)
+    admin = crear_administrador("admin-de-la-version-2")
+    v2 = archivo_sintetico(recursos=recursos_con("MAT-CEM", CostoUnitario=D("220")))
+    publicar(admin, subir(admin, g.obra, "v2.json.gz", v2))
+
+    senales = elemento(_autorizacion(client, g.direccion, pedido), "[data-senales]")
+
+    assert "Cemento gris" in senales and "+5 %" in senales and "$200.00" in senales
+
+
+def test_la_cotizacion_vencida_lleva_senal_y_la_vigente_hasta_hoy_no(client, g, cemex, robledo):
+    hoy = timezone.localdate()
+    requisitar(g, (g.muros(1), "MAT-CEM", "300"), (g.muros(1), "MAT-ARE", "1"))
+    _cotizar(g, cemex, ("MAT-CEM", "190"), vigencia=hoy - datetime.timedelta(days=1))
+    _cotizar(g, cemex, ("MAT-ARE", "290"), vigencia=hoy)
+    pedido = _crear(g, cemex, robledo, motivo_de_autorizacion=URGENTE)
+
+    senales = elemento(_autorizacion(client, g.direccion, pedido), "[data-senales]")
+
+    assert "Cemento gris" in senales and "vencida" in senales
+    assert "Arena" not in senales
+
+
+def test_bajo_el_umbral_un_precio_20_por_ciento_sobre_opus_se_emite(g, cemex, robledo):
+    _cemento(g, cemex, "240", bultos="10")
+
+    pedido = _crear(g, cemex, robledo)
+
+    assert (pedido.estado, pedido.folio) == (EstadoDePedido.EMITIDO, "CA-1")
+
+
+# Sin ver costos, el motivo sí y las cifras no.
+
+
+def test_sin_ver_costos_se_ve_el_motivo_sin_cifras(client, g, admin, cemex, robledo):
+    pedido = _de_58_mil(g, cemex, robledo)
+    ve_pedidos = con_rol(admin, crear_usuario("ve-pedidos"), g.obra, Accion.VER_PEDIDOS)
+
+    seccion = _autorizacion(client, ve_pedidos, pedido)
+
+    assert URGENTE in seccion
+    assert "Cemento gris" in elemento(seccion, "[data-senales]")
+    assert "$8,000.00" not in seccion
+    assert "+5 %" not in seccion
+    assert "$" not in seccion
+    # Control: quien ve costos ve los tres.
+    seccion = _autorizacion(client, g.direccion, pedido)
+    assert URGENTE in seccion and "$8,000.00" in seccion and "+5 %" in seccion
+
+
+# El aviso dice que rebasa el umbral, sin el motivo ni montos.
+
+
+def test_el_aviso_dice_que_rebasa_el_umbral_sin_el_motivo_ni_montos(g, cemex, robledo):
+    _cemento(g, cemex, "43103.46")
+
+    _crear(g, cemex, robledo, motivo_de_autorizacion="Urgente $9,999")
+
+    (texto,) = [
+        r.aviso.texto for r in avisos.bandeja(g.direccion) if "por autorizar" in r.aviso.texto
+    ]
+    assert "rebasa el umbral de la obra" in texto
+    assert "Urgente" not in texto
+    assert "$" not in texto
+
+
+# El motivo se conserva.
+
+
+def test_autorizado_el_pedido_emitido_sigue_mostrando_el_motivo(client, g, cemex, robledo):
+    pedido = _de_58_mil(g, cemex, robledo)
+    pedidos.autorizar(g.direccion, pedido)
+    client.force_login(g.compras)
+
+    pantalla = client.get(reverse("compras:pedido", args=[pedido.pk])).text
+
+    assert "data-autorizacion" not in pantalla  # ya no está por autorizar
+    motivos = elemento(pantalla, "[data-motivos-del-pedido]")
+    assert "Por qué rebasa el umbral" in motivos and URGENTE in motivos
+
+
+def test_rechazado_muestra_los_dos_motivos_cada_uno_con_su_etiqueta(client, g, cemex, robledo):
+    pedido = _de_58_mil(g, cemex, robledo)
+    pedidos.rechazar(g.direccion, pedido, "Pide otra cotización")
+    client.force_login(g.compras)
+
+    motivos = elemento(
+        client.get(reverse("compras:pedido", args=[pedido.pk])).text, "[data-motivos-del-pedido]"
+    )
+
+    assert URGENTE in elemento(motivos, "[data-motivo-de-autorizacion]")
+    assert "Por qué rebasa el umbral" in motivos
+    rechazo = elemento(motivos, "[data-motivo-de-resolucion]")
+    assert "Pide otra cotización" in rechazo
+    assert "Motivo del rechazo" in motivos
