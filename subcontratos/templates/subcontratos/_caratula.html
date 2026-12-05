@@ -16,7 +16,7 @@
           <dt>Liberación de retención</dt><dd class="numero">${{ r.aplicada|floatformat:"2g"|cut:"-" }}<span class="tenue">{{ r.motivo }}</span></dd>
         {% else %}
           <dt>{{ r.retencion.nombre }} <span class="tenue">(sobre el importe sin IVA)</span></dt>
-          <dd class="numero">−${{ r.aplicada|floatformat:"2g" }}{% if r.sobrescrita is not None %}<span class="tenue">en lugar de ${{ r.calculada|floatformat:"2g" }} calculados: {{ r.motivo }}</span>{% endif %}</dd>
+          <dd class="numero" data-retencion="{{ r.retencion.nombre }}">−${{ r.aplicada|floatformat:"2g" }}{% if r.sobrescrita is not None %}<span class="tenue">en lugar de ${{ r.calculada|floatformat:"2g" }} calculados: {{ r.motivo }}</span>{% endif %}</dd>
         {% endif %}
       {% endfor %}
       {% for d in fila.lista_de_deducciones %}
@@ -37,6 +37,9 @@
       <dt>Saldo por ejercer</dt><dd class="numero" data-saldo-por-ejercer>{{ caratula.saldo_por_ejercer|pesos }}{% if caratula.saldo_por_ejercer < 0 %}<span class="tenue">se le estimó más que el monto</span>{% endif %}</dd>
       <dt>Saldo por amortizar del anticipo</dt><dd class="numero" data-saldo-por-amortizar>{{ caratula.saldo_por_amortizar|pesos }}</dd>
       <dt>Retención acumulada</dt><dd class="numero" data-retencion-acumulada>{{ caratula.retenido|pesos }}</dd>
+      {% for s in caratula.por_retencion %}
+        <dt>{{ s.retencion.nombre }} retenido</dt><dd class="numero" data-retenido-de-la-retencion="{{ s.retencion.nombre }}">{{ s.retenido|pesos }}</dd>
+      {% endfor %}
     </dl>
   </div>
 

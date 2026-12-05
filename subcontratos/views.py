@@ -38,6 +38,7 @@ from subcontratos.forms import (
     FormularioDeCondiciones,
     FormularioDeContrato,
     FormularioDelRenglon,
+    formulario_de_retenciones,
 )
 from subcontratos.models import (
     AnticipoDelContrato,
@@ -47,26 +48,17 @@ from subcontratos.models import (
     RenglonDelAlcance,
 )
 
-_DATOS = (
-    "tipo",
-    "contratista",
-    "iva",
-    "retencion",
-    "ya_estimado",
-    "anticipo_por_amortizar",
-    "retencion_acumulada",
-)
+_DATOS = ("tipo", "contratista", "iva", "ya_estimado", "anticipo_por_amortizar")
 
 
 def contratos_de_la_obra(request, obra_pk):
     obra = get_object_or_404(Obra, pk=obra_pk)
     edita = pantallas.CONTRATOS.exigir(request.user, obra, envia=request.method == "POST")
     form = FormularioDeContrato(request.POST or None) if edita else None
-    if request.method == "POST" and form.is_valid():
+    retenciones = formulario_de_retenciones(request.POST or None) if edita else None
+    if request.method == "POST" and _validos(form, retenciones):
         try:
-            nuevo = contratos.dar_de_alta(
-                request.user, obra, **{c: form.cleaned_data[c] for c in _DATOS}
-            )
+            nuevo = contratos.dar_de_alta(request.user, obra, **_datos(form, retenciones))
         except contratos.ContratoRechazado as rechazo:
             form.add_error(None, str(rechazo))
         else:
@@ -76,8 +68,29 @@ def contratos_de_la_obra(request, obra_pk):
     de_la_obra = contratos.de_la_obra(obra)
     montos = contratos.montos(de_la_obra) if ve_montos else {}
     filas = [(c, montos.get(c.pk)) for c in de_la_obra]
-    contexto = {"obra": obra, "filas": filas, "ve_montos": ve_montos, "form": form}
+    contexto = {
+        "obra": obra,
+        "filas": filas,
+        "ve_montos": ve_montos,
+        "form": form,
+        "retenciones": retenciones,
+    }
     return render(request, "subcontratos/contratos.html", contexto)
+
+
+def _validos(form, retenciones) -> bool:
+    """El formulario y sus filas de retenciones; los dos, para que cada uno diga sus errores."""
+    return all([form.is_valid(), retenciones.is_valid()])
+
+
+def _datos(form, retenciones) -> dict:
+    """Lo que `contratos.dar_de_alta` y `contratos.cambiar_datos` reciben de la pantalla."""
+    return {c: form.cleaned_data[c] for c in _DATOS} | {
+        "retenciones": [
+            contratos.RetencionDelAlta(f["nombre"], f["porcentaje"], f["retenido"] or 0)
+            for f in retenciones.capturadas
+        ]
+    }
 
 
 def contrato(request, pk):
@@ -95,16 +108,18 @@ def contrato(request, pk):
         )
     else:
         pantallas.quitar_saldos(elegido)
-    # Su «Retención», la que la pantalla muestra; lo retenido a la fecha de alta, con costos.
-    capturados = contratos.datos_de(elegido)
+    # Sus retenciones; lo retenido a la fecha de alta, con costos.
+    retenciones = contratos.datos_de(elegido)["retenciones"]
     autorizado = elegido.estado == EstadoDeContrato.AUTORIZADO
     autoriza = contratos.autorizable(request.user, elegido)
     cambios = _cambios(request.user, elegido, ve_montos)
     contexto = {
         "obra": obra,
         "contrato": elegido,
-        "retencion": capturados["retencion"],
-        "retencion_acumulada": capturados["retencion_acumulada"] if ve_montos else None,
+        "retenciones": [
+            r if ve_montos else contratos.RetencionDelAlta(r.nombre, r.porcentaje, None)
+            for r in retenciones
+        ],
         "cuenta_de_renglones": len(renglones),
         "grupos": vista_del_alcance.agrupado(
             elegido, renglones, opus, con_montos=ve_montos, con_bolsa=ve_bolsa
@@ -177,17 +192,27 @@ def datos(request, pk):
     if elegido.estado == EstadoDeContrato.POR_AUTORIZAR:
         messages.error(request, f"El {elegido.folio} está por autorizar: no se edita.")
         return redirect("subcontratos:contrato", elegido.pk)
-    datos_de_hoy = contratos.datos_de(elegido)
+    retenciones = None
     if elegido.editable:
+        datos_de_hoy = contratos.datos_de(elegido)
         form = FormularioDeContrato(request.POST or None, initial=datos_de_hoy)
+        retenciones = formulario_de_retenciones(
+            request.POST or None,
+            iniciales=[
+                {"nombre": r.nombre, "porcentaje": r.porcentaje, "retenido": r.retenido}
+                for r in datos_de_hoy["retenciones"]
+            ],
+        )
     else:
-        inicial = {"iva": elegido.iva, "retencion": datos_de_hoy["retencion"]}
+        suya = contratos.la_retencion(elegido)
+        inicial = {"iva": elegido.iva, "retencion": suya.porcentaje if suya else contratos.CERO}
         form = FormularioDeCondiciones(request.POST or None, initial=inicial)
-    if request.method == "POST" and form.is_valid():
+    validos = _validos(form, retenciones) if retenciones is not None else form.is_valid()
+    if request.method == "POST" and validos:
         datos = form.cleaned_data
         try:
             if elegido.editable:
-                contratos.cambiar_datos(elegido, **{c: datos[c] for c in _DATOS})
+                contratos.cambiar_datos(elegido, **_datos(form, retenciones))
                 messages.success(request, f"Datos del {elegido.folio} guardados.")
             else:
                 cambio = contratos.proponer_cambio(
@@ -202,7 +227,12 @@ def datos(request, pk):
             form.add_error(None, str(rechazo))
         else:
             return redirect("subcontratos:contrato", elegido.pk)
-    contexto = {"obra": elegido.obra, "contrato": elegido, "form": form}
+    contexto = {
+        "obra": elegido.obra,
+        "contrato": elegido,
+        "form": form,
+        "retenciones": retenciones,
+    }
     return render(request, "subcontratos/datos.html", contexto)
 
 

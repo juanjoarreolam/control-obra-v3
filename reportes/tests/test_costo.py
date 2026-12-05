@@ -124,7 +124,6 @@ def _destajo_de_muros_del_edificio_2(g, *, ya_estimado="1000"):
         tipo="destajo",
         contratista=Contratista.objects.get_or_create(nombre="Block y Acabados del Norte")[0],
         iva=D("0"),
-        retencion=D("0"),
         ya_estimado=D(ya_estimado),
     )
     contratos.editar(elegido, contratos.Entra(muros.clave, [g.muros(2)], D("1500")))

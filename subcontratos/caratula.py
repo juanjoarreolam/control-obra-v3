@@ -9,6 +9,7 @@ destajo con todo en cero (entonces el líquido es el importe).
     ANTICIPOS_QUE_CUENTAN: Q   # sobre AnticipoDelContrato; la leen también los pagos
     retenido_en_cada_estimacion() -> expresión   # Σ retenciones aplicadas de cada enviada de una
                                                  # consulta (la lee el reporte por pagar)
+    Caratula.por_retencion -> [RetenidoDeLaRetencion]   # lo retenido de cada una del contrato
 
 - **Importe** del periodo: Σ renglones (cada uno, la diferencia de dos acumulados desde el paso
   base, en `estimaciones`). Los negativos (avance
@@ -26,7 +27,8 @@ cero o negativo (un borrador que no se envía) no hay amortización ni retencion
 
 Una estimación enviada usa solo lo que congeló (`estimaciones.enviar`, también cada retención):
 ni un anticipo nuevo, ni otro monto, ni otro % de retención del contrato cambian su fila ni sus
-saldos. Lo retenido arranca en lo retenido a la fecha de alta de sus retenciones.
+saldos. Lo retenido arranca en lo retenido a la fecha de alta de sus retenciones, y se lee también
+por retención: lo de su fecha de alta más lo que retuvo en cada fila.
 """
 
 from dataclasses import dataclass, field, replace
@@ -110,6 +112,10 @@ class Fila:
         """Σ retenciones aplicadas: lo que se le retiene al contratista en la estimación."""
         return sum((r.aplicada for r in self.retenciones), CERO)
 
+    def retenido_de(self, retencion: RetencionDelContrato) -> Decimal:
+        """Lo que `retencion` le retiene a la estimación; cero si no la lleva."""
+        return sum((r.aplicada for r in self.retenciones if r.retencion.pk == retencion.pk), CERO)
+
     @property
     def liquido(self) -> Decimal:
         return self.subtotal + self.iva - self.retenido - self.deducciones
@@ -126,12 +132,21 @@ class Alta:
 
 
 @dataclass(frozen=True)
+class RetenidoDeLaRetencion:
+    """Lo retenido de una retención del contrato: lo de su fecha de alta más lo de cada fila."""
+
+    retencion: RetencionDelContrato
+    retenido: Decimal
+
+
+@dataclass(frozen=True)
 class Caratula:
     contrato: ContratoConContratista
     monto: Decimal  # el del contrato (el que tenía al enviarla, si ya se envió)
     anticipos: Decimal  # Σ anticipos: su parte del monto es la que amortiza
     alta: Alta
     filas: list[Fila]  # las autorizadas anteriores y la estimación, por número
+    retenciones: tuple[RetencionDelContrato, ...] = ()  # las del contrato, en su orden
 
     @property
     def actual(self) -> Fila:
@@ -160,6 +175,15 @@ class Caratula:
     @property
     def retenido(self) -> Decimal:
         return self.alta.retenido + self._suma(lambda f: f.retenido)
+
+    def retenido_de(self, retencion: RetencionDelContrato) -> Decimal:
+        """Lo retenido de `retencion`: lo de su fecha de alta más lo de cada fila."""
+        return retencion.retenido_al_alta + self._suma(lambda f: f.retenido_de(retencion))
+
+    @property
+    def por_retencion(self) -> list[RetenidoDeLaRetencion]:
+        """Lo retenido de cada retención del contrato, en su orden: suman `retenido`."""
+        return [RetenidoDeLaRetencion(r, self.retenido_de(r)) for r in self.retenciones]
 
 
 # Qué anticipos cuentan (spec #805): de un contrato nuevo (sus saldos a la fecha de alta en cero:
@@ -233,7 +257,7 @@ def de(estimacion: EstimacionDeSubcontrato, renglones=()) -> Caratula:
         fila = replace(fila, retenciones=suyas, lista_de_deducciones=deducciones[una.pk])
         saldo -= fila.amortizacion.aplicada
         filas.append(fila)
-    return Caratula(contrato, monto, anticipos, alta, filas)
+    return Caratula(contrato, monto, anticipos, alta, filas, tuple(del_contrato))
 
 
 def _calculada(estimacion, renglones, contrato, monto, anticipos, saldo) -> Fila:

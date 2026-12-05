@@ -92,7 +92,9 @@ def contrato_por_autorizar(
         tipo="destajo",
         contratista=Contratista.objects.get_or_create(nombre=de)[0],
         iva=iva,
-        retencion=retencion,
+        retenciones=(
+            [subcontratos.RetencionDelAlta(subcontratos.RETENCION, retencion)] if retencion else []
+        ),
         ya_estimado=ya_estimado,
         anticipo_por_amortizar=anticipo_por_amortizar,
     )

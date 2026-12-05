@@ -20,7 +20,7 @@ from django.views.decorators.http import require_POST
 
 from cuentas.acciones import Accion
 from cuentas.permisos import exigir
-from subcontratos import contratos, estimaciones, pagos, pantallas, vista_de_la_estimacion
+from subcontratos import estimaciones, pagos, pantallas, vista_de_la_estimacion
 from subcontratos.forms import (
     FormularioDeDeduccion,
     FormularioDePeriodo,
@@ -70,7 +70,7 @@ def borrador(request, pk):
             },
             auto_id="amortizacion_%s",
         ),
-        "form_de_retencion": _form_de_retencion(elegido, fila),
+        "formularios_de_retencion": _formularios_de_retencion(fila),
     }
     return render(request, "subcontratos/borrador.html", contexto)
 
@@ -105,34 +105,40 @@ def amortizacion(request, pk):
     return redirect("subcontratos:borrador", elegido.pk)
 
 
-def _form_de_retencion(contrato, fila) -> FormularioDeSobrescritura | None:
-    """La sobrescritura de su «Retención» (`contratos.la_retencion`), la que la pantalla captura,
-    con lo que ya lleva el borrador; None si el contrato no la lleva."""
-    suya = contratos.la_retencion(contrato)
-    if suya is None:
-        return None
-    retenida = next(r for r in fila.retenciones if r.retencion.pk == suya.pk)
-    return FormularioDeSobrescritura(
-        initial={"monto": retenida.sobrescrita, "motivo": retenida.motivo},
-        negativo=True,
-        auto_id="retencion_%s",
-    )
+def _formularios_de_retencion(fila) -> list[tuple]:
+    """La sobrescritura de cada retención del contrato, con lo que ya lleva el borrador: pares
+    (`caratula.RetencionDeLaFila`, formulario), en el orden de las del contrato."""
+    return [
+        (
+            retenida,
+            FormularioDeSobrescritura(
+                initial={"monto": retenida.sobrescrita, "motivo": retenida.motivo},
+                negativo=True,
+                auto_id=f"retencion_{retenida.retencion.pk}_%s",
+            ),
+        )
+        for retenida in fila.retenciones
+    ]
 
 
 @require_POST
 def retencion(request, pk):
+    """La sobrescritura de la retención del contrato que dice `retencion` (su pk)."""
     elegido = _del_borrador(request, pk)
     form = FormularioDeSobrescritura(request.POST, negativo=True)
-    suya = contratos.la_retencion(elegido)
-    if suya is None:
+    elegida = request.POST.get("retencion", "")
+    suya = elegido.retenciones.filter(pk=elegida).first() if elegida.isdigit() else None
+    if not elegido.retenciones.exists():
         messages.error(request, f"El {elegido.folio} no lleva retención.")
+    elif suya is None:
+        messages.error(request, "Elige una retención del contrato.")
     elif not form.is_valid():
         messages.error(request, "Escribe la retención como un monto.")
     else:
         _capturar(
             request,
             lambda: estimaciones.sobrescribir_retencion(elegido, suya, **form.cleaned_data),
-            "Retención guardada.",
+            f"{suya.nombre} guardada.",
         )
     return redirect("subcontratos:borrador", elegido.pk)
 
