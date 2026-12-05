@@ -139,6 +139,8 @@ def nuevo_pedido(request, obra_pk):
         "proveedor": proveedor,
         "form": form,
         "ve_costos": ve_costos,
+        # El aviso del motivo antes de enviar, con el total que abre la pantalla: un monto.
+        "rebasa_el_umbral": ve_costos and form.total_con_iva() > obra.umbral_de_autorizacion,
         "sin_empresas": not Empresa.objects.exists(),
     }
     return render(request, "compras/nuevo_pedido.html", contexto)

@@ -21,6 +21,7 @@ from compras.cotizaciones import Condiciones, Precio
 from compras.models import EstadoDePedido, EstadoDeRenglon, Pedido, RenglonDeRequisicion
 from compras.tests import test_recepciones as de_recepciones
 from compras.tests.utiles import (
+    ahora_solo_con,
     arboleda,
     cantidad_en_el_pedido_nuevo,
     clave_en_el_pedido_nuevo,
@@ -36,7 +37,7 @@ from obras import avisos
 from obras.tests.utiles import con_rol, crear_administrador, crear_usuario
 from presupuesto.publicacion import publicar, subir
 from presupuesto.tests.utiles import archivo_sintetico, recursos_con
-from tests.elementos import elemento, elementos, texto
+from tests.elementos import elemento, elementos, etiqueta, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -230,6 +231,47 @@ def test_el_pedido_nuevo_sin_motivo_regresa_con_lo_capturado_y_con_el_motivo_se_
         URGENTE,
         D("69600.00"),
     )
+
+
+def _nuevo_pedido(client, usuario, g, cemex) -> str:
+    client.force_login(usuario)
+    url = reverse("compras:nuevo_pedido", args=[g.obra.pk]) + f"?proveedor={cemex.pk}"
+    respuesta = client.get(url)
+    assert respuesta.status_code == 200
+    return respuesta.text
+
+
+@pytest.mark.parametrize(
+    ("precio", "avisa"),
+    [("20000", True), ("200", False)],
+    ids=["5-bultos-a-20-mil-rebasan", "5-bultos-a-200-no"],
+)
+def test_el_pedido_nuevo_avisa_antes_de_enviar_si_rebasa_el_umbral(
+    client, g, cemex, robledo, precio, avisa
+):
+    """Historia 4 de la spec: con el total con que abre (5 bultos: $116,000.00 o $1,160.00 con
+    IVA), el aviso junto al motivo sale o va escondido; static/js/total-del-pedido.js lo sigue con
+    el umbral de la obra, que va en el total."""
+    _cemento(g, cemex, precio, bultos="5")
+
+    pantalla = _nuevo_pedido(client, g.compras, g, cemex)
+
+    aviso = etiqueta(elemento(pantalla, "[data-motivo-de-autorizacion]"), "[data-rebasa-el-umbral]")
+    assert ("hidden" not in aviso) is avisa
+    assert 'data-umbral="50000.00"' in etiqueta(pantalla, "[data-total-del-pedido]")
+
+
+def test_sin_ver_costos_el_pedido_nuevo_no_trae_el_umbral(client, g, cemex, robledo):
+    """El umbral es un monto, y el total no se ve: el motivo se pide al enviar."""
+    _cemento(g, cemex, "20000", bultos="5")
+    sin_costos = ahora_solo_con(g.compras, g.obra, Accion.VER_PEDIDOS, Accion.EDITAR_PEDIDOS)
+
+    pantalla = _nuevo_pedido(client, sin_costos, g, cemex)
+
+    assert "Por qué rebasa el umbral" in elemento(pantalla, "[data-motivo-de-autorizacion]")
+    assert "data-rebasa-el-umbral" not in pantalla
+    assert "data-umbral" not in pantalla
+    assert not muestra_monto(pantalla, D("50000.00"))
 
 
 # Dirección ve el motivo y cuánto rebasa, y las señales solo informan.
