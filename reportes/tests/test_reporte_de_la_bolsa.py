@@ -212,14 +212,18 @@ def _reportes_del_menu(client, usuario, obra) -> list[str]:
 
 
 def test_el_menu_lo_ofrece_en_reportes_a_quien_lo_abre(client, g):
-    # El de ahorro de compra (spec #2) lo abre, como este, quien ve los montos de la bolsa.
+    # El de ahorro de compra (spec #2) lo abren además, sin ver la bolsa, quienes ven los reportes
+    # y costos: control de obra no abre este.
     assert _reportes_del_menu(client, g.direccion, g.obra) == [
         "reportes:obra",
         "reportes:bolsa",
         "reportes:ahorro",
     ]
     assert _reportes_del_menu(client, g.compras, g.obra) == ["reportes:bolsa", "reportes:ahorro"]
-    assert _reportes_del_menu(client, base._control(g), g.obra) == ["reportes:obra"]
+    assert _reportes_del_menu(client, base._control(g), g.obra) == [
+        "reportes:obra",
+        "reportes:ahorro",
+    ]
 
 
 @pytest.mark.parametrize("quien", ["direccion", "compras"])
