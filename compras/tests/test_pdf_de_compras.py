@@ -1,7 +1,8 @@
 """Los PDF del pedido y de la solicitud de cotización en el acomodo B (#653): una banda con el
-logo (o la razón social) y el folio, «Facturar a» junto a «Proveedor» y, en el pedido, las firmas
-centradas sobre su raya. El acomodo se revisa a la vista contra el prototipo; aquí se afirma lo
-que el PDF dice y qué imágenes trae.
+logo (o la razón social) y el folio, «Facturar a» junto a «Proveedor» y, en el pedido, la firma
+de «Autorizó» centrada sobre su raya. Las cajas «Entregar en» y «Contacto» del pedido (spec #28)
+se prueban en `test_pdf_del_pedido_entregar_en_y_contacto.py`. El acomodo se revisa a la vista
+contra el prototipo; aquí se afirma lo que el PDF dice y qué imágenes trae.
 
 Karla Ibarra arma los pedidos y Daniel Reyes (dirección) autoriza los que rebasan el umbral de
 500: 3 bultos a 195 son 678.60 con IVA; 2 bultos, 452.40."""
@@ -136,7 +137,6 @@ def test_el_pedido_lleva_su_folio_en_la_banda_y_facturar_a_junto_al_proveedor(
         "PEDIDO",
         "CA-1",
         "Fecha: 19/11/2026",
-        "Obra: Bosques Arboleda",
         "FACTURAR A",
         "RFC CAA010101AB1",
         DOMICILIO,
@@ -149,19 +149,19 @@ def test_el_pedido_lleva_su_folio_en_la_banda_y_facturar_a_junto_al_proveedor(
     assert renglones.count(ROBLEDO) == 2
 
 
-def test_bajo_el_umbral_firma_solo_quien_lo_elaboro(g, robledo, cemex):
+def test_bajo_el_umbral_y_sin_firma_no_salen_firmas(g, robledo, cemex):
     texto = _texto(pedidos.pdf(_bajo_el_umbral(g, cemex, robledo)))
 
-    assert "Elaboró" in texto and "Karla Ibarra Soto" in texto
-    assert "Autorizó" not in texto
+    assert "Elaboró" not in texto and "Autorizó" not in texto
     assert "Daniel Reyes Luna" not in texto
+    assert "Karla Ibarra Soto" in texto  # control: quien lo creó va en «Contacto»
 
 
 def test_el_que_autoriza_direccion_dice_quien_lo_autorizo_bajo_su_raya(g, robledo, cemex):
     texto = _texto(pedidos.pdf(_autorizado(g, cemex, robledo)))
 
-    assert "Elaboró" in texto and "Karla Ibarra Soto" in texto
     assert "Autorizó" in texto and "Daniel Reyes Luna" in texto
+    assert "Elaboró" not in texto
 
 
 # La solicitud de cotización.

@@ -201,7 +201,7 @@ El paso de cada partida de control en cada ubicación al empezar el día de cort
 ### Personas y acceso
 
 **Usuario**:
-Una persona de la constructora con inicio de sesión propio (usuario y contraseña) en la app. Los contratistas no tienen usuario.
+Una persona de la constructora con inicio de sesión propio (usuario y contraseña) en la app; puede tener un teléfono, que sale como contacto en los pedidos que crea. Los contratistas no tienen usuario.
 _Avoid_: Usuario interno, usuario externo
 
 **Rol**:
