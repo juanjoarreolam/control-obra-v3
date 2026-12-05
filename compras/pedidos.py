@@ -34,7 +34,9 @@ no, se emite al crearlo con el siguiente folio de la empresa.
 
 Cada renglón de un insumo guarda al crearlo el costo de Opus por unidad de Opus de su insumo, el
 de la versión vigente (`RenglonDePedido.costo_de_opus`): publicar otra versión no cambia el
-ahorro de compra de los pedidos ya creados (`Pedido.ahorro_de_compra`).
+ahorro de compra de los pedidos ya creados (`Pedido.ahorro_de_compra`). Los renglones que ya
+existían cuando empezó a guardarse lo tomaron de la versión de su presupuesto vigente al crearse
+su pedido (la migración `costo_de_opus_de_los_pedidos_existentes`).
 
 El uso del CFDI (una clave de `UsoDelCfdi`, o vacío: sin uso) se fija al crearlo y ya no
 cambia: no hay operación para cambiarlo después.
