@@ -20,7 +20,7 @@ import archivos
 from compras import cotizaciones, devoluciones, empresas, pedidos, proveedores, recepciones
 from compras.cotizaciones import Precio
 from compras.models import EstadoDePedido, Pedido, RenglonDeRequisicion
-from compras.tests.utiles import arboleda, requisitar
+from compras.tests.utiles import MOTIVO_DE_AUTORIZACION, arboleda, requisitar
 from obras.tests.utiles import asignar, crear_administrador, crear_usuario
 
 pytestmark = pytest.mark.django_db
@@ -103,7 +103,7 @@ def _pedir(g, cemex, robledo, ajuste=None, *, quien=None, **opciones):
         robledo,
         _a_pedir(g, cemex, **opciones),
         **extra,
-        motivo_de_autorizacion="Urgente para el colado",
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
     )
 
 

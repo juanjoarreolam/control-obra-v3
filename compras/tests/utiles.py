@@ -52,6 +52,10 @@ EDIFICIOS = ("Entrega de Edificio 1", "Entrega de Edificio 2", "Entrega de Edifi
 # En las pruebas del costo de Opus y del ahorro de compra, la arena del sintético es varilla.
 VARILLA = "MAT-ARE"
 
+# El de los pedidos de prueba que rebasan el umbral de la obra (spec #2), cuando no es lo que se
+# prueba.
+MOTIVO_DE_AUTORIZACION = "Urgente para el colado"
+
 
 def _partida(presupuesto: Presupuesto, nombre: str, lote: str | None) -> PartidaDeControl:
     """La partida de control vigente `nombre` del presupuesto en el lote de ese nombre (None, sin
@@ -144,7 +148,7 @@ def pedido_de_cemento_en_kilos(
         proveedor,
         empresa,
         pedidos.propuesta(g.obra, proveedor),
-        motivo_de_autorizacion="Urgente para el colado",
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
     )
 
 

@@ -21,6 +21,7 @@ from compras.models import (
     Pedido,
 )
 from compras.tests.utiles import (
+    MOTIVO_DE_AUTORIZACION,
     arboleda,
     cantidad_en_el_pedido_nuevo,
     clave_en_el_pedido_nuevo,
@@ -78,7 +79,7 @@ def _pedido(g, proveedor, empresa, **opciones):
         proveedor,
         empresa,
         pedidos.propuesta(g.obra, proveedor),
-        motivo_de_autorizacion="Urgente para el colado",
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
     )
 
 
@@ -397,7 +398,7 @@ def _sobre_el_umbral(g, proveedor, empresa, quien=None):
         proveedor,
         empresa,
         pedidos.propuesta(g.obra, proveedor),
-        motivo_de_autorizacion="Urgente para el colado",
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
     )
 
 
@@ -451,7 +452,7 @@ def test_direccion_ve_las_condiciones_y_el_aviso_de_vencida_al_autorizar(client,
         cemex,
         robledo,
         pedidos.propuesta(g.obra, cemex),
-        motivo_de_autorizacion="Urgente para el colado",
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
     )
     client.force_login(g.direccion)
 

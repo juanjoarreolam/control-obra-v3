@@ -16,7 +16,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from compras import cotizaciones, empresas, pedidos, proveedores, recepciones
+from compras import cotizaciones, pedidos, proveedores, recepciones
 from compras.cotizaciones import Condiciones, Precio
 from compras.models import EstadoDePedido, EstadoDeRenglon, Pedido, RenglonDeRequisicion
 from compras.tests import test_recepciones as de_recepciones
@@ -60,10 +60,8 @@ def admin():
 
 
 @pytest.fixture
-def robledo(admin):
-    return empresas.dar_de_alta(
-        admin, "Constructora Robledo SA de CV", clave="CA", rfc="CAA010101AB1"
-    )
+def robledo():
+    return constructora_robledo()
 
 
 @pytest.fixture

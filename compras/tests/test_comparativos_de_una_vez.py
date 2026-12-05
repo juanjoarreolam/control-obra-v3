@@ -20,7 +20,12 @@ from django.urls import reverse
 from compras import bolsa, comparativo, cotizaciones, empresas, pedidos, proveedores
 from compras.cotizaciones import Precio
 from compras.models import ArticuloDeLaBolsa, EstadoDePedido
-from compras.tests.utiles import arboleda, con_el_cemento_de_e3_en_kilos, requisitar
+from compras.tests.utiles import (
+    MOTIVO_DE_AUTORIZACION,
+    arboleda,
+    con_el_cemento_de_e3_en_kilos,
+    requisitar,
+)
 from obras.tests.utiles import crear_administrador
 from tests.elementos import elemento, elementos, texto
 
@@ -92,7 +97,7 @@ def _por_autorizar(g, cemex, robledo, cual, cambiar=lambda propuesta: propuesta)
         cemex,
         robledo,
         propuesta,
-        motivo_de_autorizacion="Urgente para el colado",
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
     )
     assert pedido.estado == EstadoDePedido.POR_AUTORIZAR
     return pedido

@@ -20,7 +20,7 @@ from django.utils import timezone
 from compras import cotizaciones, empresas, pedidos, proveedores, views_pedidos
 from compras.cotizaciones import Precio
 from compras.models import EstadoDePedido, Pedido
-from compras.tests.utiles import arboleda, requisitar
+from compras.tests.utiles import MOTIVO_DE_AUTORIZACION, arboleda, requisitar
 from cuentas.tests.montos import muestra_monto
 from obras.tests.utiles import asignar, crear_administrador, crear_usuario
 from tests.elementos import elemento, elementos, texto
@@ -81,7 +81,7 @@ def _pedir(g, cemex, robledo, que, dia, *, por_autorizar=False):
         cemex,
         robledo,
         pedidos.propuesta(g.obra, cemex),
-        motivo_de_autorizacion="Urgente para el colado",
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
     )
     assert (pedido.estado == EstadoDePedido.POR_AUTORIZAR) == por_autorizar
     creado_en = timezone.make_aware(datetime.datetime(2026, 11, dia, 23, 50))
