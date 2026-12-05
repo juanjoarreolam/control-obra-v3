@@ -924,13 +924,12 @@ class Pedido(models.Model):
         return "Motivo del cierre"
 
     @property
-    def ahorro_de_compra(self) -> Decimal:
+    def ahorro_de_compra(self) -> Decimal | None:
         """La suma, con signo, del ahorro de compra de sus renglones con costo de Opus (los de la
-        bolsa no cuentan); negativo es sobrecosto. Es un monto: solo para quien ve costos."""
-        return sum(
-            (r.ahorro_de_compra for r in self.renglones.all() if r.costo_de_opus is not None),
-            Decimal(0),
-        )
+        bolsa no cuentan); negativo es sobrecosto. None si ninguno lo tiene (uno solo de la
+        bolsa): no tiene ahorro, ni en cero. Es un monto: solo para quien ve costos."""
+        ahorros = [a for r in self.renglones.all() if (a := r.ahorro_de_compra) is not None]
+        return sum(ahorros, Decimal(0)) if ahorros else None
 
     def con_iva_de(self, cantidades: Mapping[int, Decimal]) -> Decimal:
         """`cantidades` de sus renglones (por pk, en su unidad) a su precio, con su IVA y el
@@ -986,8 +985,9 @@ class RenglonDePedido(models.Model):
         decimal_places=6,
         null=True,
         editable=False,
-        help_text="Por unidad de Opus, el de su insumo al crear el pedido; vacío en la bolsa (o si "
-        "no se supo): no cuenta en el ahorro de compra.",
+        help_text="Por unidad de Opus, el de su insumo en la versión vigente del presupuesto de su "
+        "partida al crear el pedido; vacío en la bolsa (o si no se supo): no cuenta en el ahorro "
+        "de compra.",
     )
 
     class Meta:
@@ -1049,12 +1049,19 @@ class RenglonDePedido(models.Model):
         return self.subtotal + self.iva
 
     @property
-    def ahorro_de_compra(self) -> Decimal | None:
-        """Lo que sigue pedido, en unidad de Opus, a su costo de Opus, menos su importe sin IVA,
-        cada uno al centavo: negativo es sobrecosto. None si no tiene costo de Opus (la bolsa)."""
+    def a_costo_de_opus(self) -> Decimal | None:
+        """Lo que sigue pedido, en unidad de Opus, a su costo de Opus, sin IVA y al centavo. None
+        si no tiene costo de Opus (la bolsa)."""
         if self.costo_de_opus is None:
             return None
-        return importe_al_centavo(self.cantidad_en_opus, self.costo_de_opus) - self.subtotal
+        return importe_al_centavo(self.cantidad_en_opus, self.costo_de_opus)
+
+    @property
+    def ahorro_de_compra(self) -> Decimal | None:
+        """Lo que sigue pedido a su costo de Opus menos su importe sin IVA, cada uno al centavo:
+        negativo es sobrecosto. None si no tiene costo de Opus (la bolsa)."""
+        opus = self.a_costo_de_opus
+        return None if opus is None else opus - self.subtotal
 
     def importe_de(self, cantidad: Decimal) -> Decimal:
         """`cantidad` (en su unidad) a su precio, sin IVA, al centavo."""

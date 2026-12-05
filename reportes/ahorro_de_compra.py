@@ -75,10 +75,10 @@ def reporte(obra: Obra) -> AhorroDeCompra:
             pedido,
             timezone.localdate(pedido.emitido_en or pedido.creado_en),
             pedido.subtotal,
-            pedido.ahorro_de_compra,
+            ahorro,
         )
         for pedido in cuentan
-        if any(r.costo_de_opus is not None for r in pedido.renglones.all())
+        if (ahorro := pedido.ahorro_de_compra) is not None
     ]
     return AhorroDeCompra(
         obra=obra,
@@ -89,8 +89,8 @@ def reporte(obra: Obra) -> AhorroDeCompra:
 
 
 def _por_insumo(cuentan: list[Pedido]) -> list[DelInsumo]:
-    """Sus renglones con costo de Opus, juntos por insumo y en el orden de su clave. Lo de Opus de
-    cada renglón es su ahorro más lo pedido: la regla del ahorro es la del renglón."""
+    """Sus renglones con costo de Opus, juntos por insumo y en el orden de su clave, con lo de
+    Opus y el ahorro de cada renglón (`RenglonDePedido.a_costo_de_opus`, `.ahorro_de_compra`)."""
     renglones: dict[Insumo, list] = {}
     for pedido in cuentan:
         for renglon in pedido.renglones.all():
@@ -100,13 +100,14 @@ def _por_insumo(cuentan: list[Pedido]) -> list[DelInsumo]:
     for insumo in sorted(renglones, key=lambda insumo: insumo.clave):
         suyos = renglones[insumo]
         cantidad = sum((r.cantidad_en_opus for r in suyos), CERO)
+        opus = sum((r.a_costo_de_opus for r in suyos), CERO)
         pedido = sum((r.subtotal for r in suyos), CERO)
         ahorro = sum((r.ahorro_de_compra for r in suyos), CERO)
         filas.append(
             DelInsumo(
                 insumo=insumo,
                 cantidad=cantidad,
-                costo_de_opus=_por_unidad(ahorro + pedido, cantidad),
+                costo_de_opus=_por_unidad(opus, cantidad),
                 precio_promedio=_por_unidad(pedido, cantidad),
                 ahorro=ahorro,
             )

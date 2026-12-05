@@ -24,8 +24,11 @@ from compras.tests.utiles import (
     arboleda,
     cantidad_en_el_pedido_nuevo,
     clave_en_el_pedido_nuevo,
+    constructora_robledo,
+    los_encinos,
     pedido_de_cemento_en_kilos,
     requisitar,
+    varilla_en_los_dos,
 )
 from cuentas.acciones import Accion
 from cuentas.tests.montos import muestra_monto
@@ -285,6 +288,24 @@ def test_la_senal_compara_en_la_unidad_en_que_se_pidio(client, g, cemex, robledo
     senales = texto(elemento(_autorizacion(client, g.direccion, pedido), "[data-senales]"))
 
     assert senales == "Cemento gris: +2.5 % sobre el costo de Opus ($4.10 contra $4.00 / kilo)"
+
+
+def test_con_dos_presupuestos_la_senal_compara_con_el_promedio_de_sus_costos(client):
+    """La varilla a $21,500.00 la TON, media para la vivienda (su costo de Opus, 20,000.00) y media
+    para la urbanización (22,000.00): un solo insumo del pedido, cuyo costo es 21,000.00, el
+    promedio por lo pedido en cada uno. Contra el primer renglón sería +7.5 %; contra el último, no
+    habría señal."""
+    e = los_encinos()
+    e.obra.umbral_de_autorizacion = D("1000")
+    e.obra.save()
+    pedido = varilla_en_los_dos(e, constructora_robledo(), "21500", motivo_de_autorizacion=URGENTE)
+    assert pedido.estado == EstadoDePedido.POR_AUTORIZAR
+
+    senales = texto(elemento(_autorizacion(client, e.direccion, pedido), "[data-senales]"))
+
+    assert senales == (
+        "Varilla corrugada: +2.4 % sobre el costo de Opus ($21,500.00 contra $21,000.00 / TON)"
+    )
 
 
 def test_un_precio_igual_al_de_opus_no_lleva_senal(client, g, cemex, robledo):

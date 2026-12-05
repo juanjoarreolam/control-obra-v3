@@ -196,11 +196,9 @@ def pedido(request, pk):
         # recepciones y lo devuelto si tiene devoluciones. Para la banda de cada lote.
         "columnas_del_detalle": 2 + bool(sus_recepciones) + bool(devuelto),
         "importes": _importes(elegido) if ve_costos else None,
-        # Un monto: solo para quien ve costos, y solo si algún renglón tiene costo de Opus (los de
-        # la bolsa no tienen).
-        "ahorro_de_compra": elegido.ahorro_de_compra
-        if ve_costos and any(r.costo_de_opus is not None for r in renglones)
-        else None,
+        # Un monto: solo para quien ve costos. None también si ningún renglón tiene costo de Opus
+        # (los de la bolsa no tienen).
+        "ahorro_de_compra": elegido.ahorro_de_compra if ve_costos else None,
         "autoriza": autoriza,
         # Lo que se lee al autorizarlo: el motivo, lo que rebasa y las señales (spec #2).
         "autorizacion": autorizacion_del_pedido.de_la_pantalla(

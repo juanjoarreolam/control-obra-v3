@@ -21,7 +21,6 @@
             cotizacion=None)  # fila: RenglonDeRequisicion o ArticuloDeLaBolsa
     renglon.origen_del_pedido -> comprometido.OrigenDelPedido   # el adapter de su fila
     renglon.origen, .descripcion, .su_unidad   # como en `RenglonDePedido`
-    renglon.costo_de_opus                      # el de su insumo hoy (None en la bolsa)
 
 Lo pedido se lleva por **cantidades**: cada renglón de pedido viene de un renglón de requisición o
 de un artículo de la bolsa (su **origen del pedido**), y al crearlo su cantidad (convertida a la
@@ -35,11 +34,13 @@ quien lo crea escribe por qué (`motivo_de_autorizacion`, spec #2): sin motivo n
 no, se emite al crearlo con el siguiente folio de la empresa, y el motivo no se guarda. El aviso
 a quienes autorizan dice que rebasa el umbral, sin montos ni el motivo.
 
-Cada renglón de un insumo guarda al crearlo el costo de Opus por unidad de Opus de su insumo, el
-de la versión vigente (`RenglonDePedido.costo_de_opus`): publicar otra versión no cambia el
-ahorro de compra de los pedidos ya creados (`Pedido.ahorro_de_compra`). Los renglones que ya
-existían cuando empezó a guardarse lo tomaron de la versión de su presupuesto vigente al crearse
-su pedido (la migración `costo_de_opus_de_los_pedidos_existentes`).
+Cada renglón de un insumo guarda al crearlo el costo de Opus por unidad de Opus de su insumo en
+la versión vigente del presupuesto de su partida (`RenglonDePedido.costo_de_opus`,
+`presupuesto.costos_de_opus`), no `Insumo.costo`, que es de la obra: con dos presupuestos, cada
+renglón el del suyo. Si el insumo no viene en esa versión, queda vacío. Publicar otra versión no
+cambia el ahorro de compra de los pedidos ya creados (`Pedido.ahorro_de_compra`). Los renglones
+que ya existían cuando empezó a guardarse lo tomaron con la misma regla, de la versión de su
+presupuesto vigente al crearse su pedido (la migración `costo_de_opus_de_los_pedidos_existentes`).
 
 El uso del CFDI (una clave de `UsoDelCfdi`, o vacío: sin uso) se fija al crearlo y ya no
 cambia: no hay operación para cambiarlo después.
@@ -94,6 +95,7 @@ from cuentas import historial
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
 from obras import avisos
+from presupuesto import costos_de_opus
 
 _CANCELABLES = (EstadoDePedido.POR_AUTORIZAR, EstadoDePedido.EMITIDO)
 
@@ -145,12 +147,6 @@ class Renglon:
         if self.unidad_de_compra is not None:
             return self.unidad_de_compra.nombre
         return self.origen_del_pedido.unidad_de_opus
-
-    @property
-    def costo_de_opus(self) -> Decimal | None:
-        """El costo de Opus por unidad de Opus de su insumo, el de la versión vigente: el que
-        guarda su renglón de pedido para el ahorro de compra. None en la bolsa."""
-        return comprometido.item(self.origen_del_pedido.item).costo
 
     @property
     def factor_a_opus(self) -> Decimal | None:
@@ -252,9 +248,9 @@ def crear(
             precio=renglon.precio,
             tasa_de_iva=renglon.tasa_de_iva,
             cotizacion=renglon.cotizacion,
-            costo_de_opus=renglon.costo_de_opus,
+            costo_de_opus=costo_de_opus,
         )
-        for renglon in renglones
+        for renglon, costo_de_opus in zip(renglones, _costos_de_opus(renglones), strict=True)
     ]
     _validar_el_ajuste_de_iva(pedido)
     _apartar(creados)
@@ -450,6 +446,15 @@ def correo(pedido: Pedido) -> EmailMessage | None:
     )
     mensaje.attach(f"pedido-{pedido.folio}.pdf", pdf(pedido), "application/pdf")
     return mensaje
+
+
+def _costos_de_opus(renglones: list[Renglon]) -> list[Decimal | None]:
+    """El costo de Opus por unidad de Opus que guarda cada renglón al crearse: el de su insumo en la
+    versión vigente del presupuesto de su partida (None en la bolsa, o si el insumo no viene en
+    ella), cada archivo leído una vez."""
+    claves = [renglon.origen_del_pedido.clave_en_su_presupuesto for renglon in renglones]
+    vigentes = costos_de_opus.de_las_vigentes(c[0] for c in claves if c is not None)
+    return [None if c is None else vigentes.get(c[0], {}).get(c[1]) for c in claves]
 
 
 def _validar(obra, renglones: list[Renglon]) -> None:

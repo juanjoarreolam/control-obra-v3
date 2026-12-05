@@ -5,10 +5,12 @@ a autorizar ni bloquean.
     de_la_pantalla(pedido, insumos, *, ve_costos) -> Autorizacion
 
 Las señales van por insumo del pedido (`compras.insumo_del_pedido`: sus renglones comparten
-precio y unidad): el precio sobre su costo de Opus (el que guardó su renglón al crear el pedido,
-`RenglonDePedido.costo_de_opus`, convertido a la unidad en que se pidió; los artículos de la
-bolsa no lo tienen) y la cotización vencida (la de alguno de sus renglones). Un precio igual o
-bajo el costo de Opus, o una cotización vigente hasta hoy, no lleva señal.
+precio y unidad): el precio sobre su costo de Opus (el que guardaron sus renglones al crear el
+pedido, `RenglonDePedido.costo_de_opus`, convertido a la unidad en que se pidió; los artículos de
+la bolsa no lo tienen) y la cotización vencida (la de alguno de sus renglones). Sus renglones
+pueden traer costos distintos (el de la versión vigente del presupuesto de cada partida): el del
+insumo es su promedio por lo que sigue pedido en cada uno, lo de Opus de todos entre su cantidad.
+Un precio igual o bajo el costo de Opus, o una cotización vigente hasta hoy, no lleva señal.
 
 Lo que rebasa, el porcentaje, el precio y el costo de Opus son montos: sin `ve_costos` quedan en
 None y la señal dice solo su nombre.
@@ -88,11 +90,14 @@ def de_la_pantalla(
 
 def _sobre_opus(insumo: InsumoDelPedido) -> tuple[Decimal, Decimal] | None:
     """(precio, costo de Opus), los dos en la unidad del pedido, si el precio rebasa el costo;
-    None si no, o si no tiene costo (la bolsa, el que no se supo, o un costo en cero)."""
-    guardado = next((r.costo_de_opus for r in insumo.renglones if r.costo_de_opus), None)
-    if guardado is None:
+    None si no, o si no tiene costo (la bolsa, el que no se supo, o un costo en cero). El costo,
+    el promedio de los de sus renglones por lo que sigue pedido en cada uno."""
+    con_costo = [r for r in insumo.renglones if r.costo_de_opus]
+    cantidad = sum((r.cantidad_en_opus for r in con_costo), Decimal(0))
+    if not cantidad:
         return None
-    costo = insumo.su_unidad.costo_desde_opus(guardado)
+    de_opus = sum((r.cantidad_en_opus * r.costo_de_opus for r in con_costo), Decimal(0))
+    costo = insumo.su_unidad.costo_desde_opus(de_opus / cantidad)
     if insumo.precio <= costo:
         return None
     return insumo.precio, costo

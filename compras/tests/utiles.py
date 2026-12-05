@@ -37,6 +37,7 @@ from presupuesto.publicacion import TOMAR_LA_DEL_ARCHIVO, publicar, revisar, sub
 from presupuesto.tests.utiles import (
     archivo_sintetico,
     de_los_cuatro_presupuestos,
+    de_otro_archivo,
     edificio_2_antes_que_el_1,
     elegir_las_de_su_tipo,
     publicar_sintetico,
@@ -47,6 +48,9 @@ from tests.elementos import elemento, elementos, texto
 from tests.envio import lo_que_manda
 
 EDIFICIOS = ("Entrega de Edificio 1", "Entrega de Edificio 2", "Entrega de Edificio 3")
+
+# En las pruebas del costo de Opus y del ahorro de compra, la arena del sintético es varilla.
+VARILLA = "MAT-ARE"
 
 
 def _partida(presupuesto: Presupuesto, nombre: str, lote: str | None) -> PartidaDeControl:
@@ -515,6 +519,101 @@ def tres_presupuestos() -> TresPresupuestos:
         usuarios[rol] = crear_usuario(rol)
         asignar(usuarios[rol], rol, obra)
     return TresPresupuestos(obra, publicados, control=control, **usuarios)
+
+
+def recursos_con_varilla(costo: str) -> list[dict]:
+    """Los recursos del sintético con la arena (`VARILLA`) como varilla corrugada, en TON, a
+    `costo`."""
+    return recursos_con(
+        VARILLA, Descripcion="Varilla corrugada", UnidadMedida="TON", CostoUnitario=D(costo)
+    )
+
+
+def constructora_robledo():
+    """La empresa del grupo «Constructora Robledo SA de CV», clave CA."""
+    return empresas.dar_de_alta(
+        crear_administrador("admin-de-robledo"),
+        "Constructora Robledo SA de CV",
+        clave="CA",
+        rfc="CAA010101AB1",
+    )
+
+
+@dataclass
+class LosEncinos(_ConInsumos):
+    """Una obra con dos presupuestos que traen la varilla a costos distintos: «Edificios»
+    (vivienda: 18,000.00 en su versión 1 y 20,000.00 en la 2) y «Urbanización sintética»
+    (15,000.00 en su versión 1 y 22,000.00 en la 2), publicados en ese orden, con sus partidas de
+    control, y un residente, compras y dirección asignados. La varilla de la obra
+    (`Insumo.costo`) queda en 22,000.00, el de la última versión publicada. Umbral de
+    $1,000,000.00."""
+
+    obra: object
+    vivienda: Presupuesto
+    urbanizacion: Presupuesto
+    residente: object
+    compras: object
+    direccion: object
+
+    def muros(self, edificio: int) -> PartidaDeControl:
+        """«Muros» del lote «Entrega de Edificio n» de la vivienda."""
+        return _partida(self.vivienda, "Muros", EDIFICIOS[edificio - 1])
+
+    def entrega(self, edificio: int) -> PartidaDeControl:
+        """«Entrega de Edificio n» de la urbanización, sin lote."""
+        return _partida(self.urbanizacion, EDIFICIOS[edificio - 1], None)
+
+
+def los_encinos() -> LosEncinos:
+    obra = crear_obra("Los Encinos")
+    obra.umbral_de_autorizacion = D("1000000")
+    obra.save()
+    control = crear_usuario("control")
+    asignar(control, "control-de-obra", obra)
+    vivienda = publicar_sintetico(
+        obra,
+        archivo_sintetico(recursos=recursos_con_varilla("18000")),
+        nivel_de_lotificacion=2,
+        nombre="Edificios",
+    ).presupuesto
+    urbanizacion = publicar_sintetico(
+        obra, de_otro_archivo(recursos=recursos_con_varilla("15000"))
+    ).presupuesto
+    for presupuesto in (vivienda, urbanizacion):
+        elegir_las_de_su_tipo(control, presupuesto)
+    publicar_sintetico(obra, archivo_sintetico(recursos=recursos_con_varilla("20000")))
+    publicar_sintetico(obra, de_otro_archivo(recursos=recursos_con_varilla("22000")))
+    usuarios = {}
+    for rol in ("residente", "compras", "direccion"):
+        usuarios[rol] = crear_usuario(rol)
+        asignar(usuarios[rol], rol, obra)
+    return LosEncinos(obra, vivienda, urbanizacion, **usuarios)
+
+
+def varilla_en_los_dos(e: LosEncinos, empresa, precio: str = "17000", **opciones):
+    """Requisita media TON de varilla para los muros del Edificio 1 de la vivienda y media para
+    la entrega del Edificio 1 de la urbanización, y se la pide toda a Aceros del Norte a `precio`
+    la TON: un solo insumo del pedido con dos renglones, uno de cada presupuesto. `opciones` van
+    a `pedidos.crear`."""
+    varilla = e.insumo(VARILLA)
+    requisicion = requisiciones.crear(e.residente, e.obra)
+    for partida in (e.muros(1), e.entrega(1)):
+        requisiciones.agregar(requisicion, [partida], varilla, D("0.5"), motivo="Prueba")
+    requisiciones.enviar(e.residente, requisicion)
+    aceros = proveedores.obtener_o_dar_de_alta(e.compras, "Aceros del Norte")
+    cotizaciones.capturar(e.compras, e.obra, aceros, [Precio(varilla, D(precio))])
+    return pedidos.crear(
+        e.compras, e.obra, aceros, empresa, pedidos.propuesta(e.obra, aceros), **opciones
+    )
+
+
+def costo_de_opus_por_presupuesto(pedido) -> dict[str, D | None]:
+    """El costo de Opus que guardó cada renglón del pedido, por el nombre del presupuesto de su
+    partida."""
+    return {
+        r.renglon_de_requisicion.partida.presupuesto.nombre: r.costo_de_opus
+        for r in pedido.renglones.select_related("renglon_de_requisicion__partida__presupuesto")
+    }
 
 
 def formulario_de_devolver(client, recepcion) -> tuple[str, str]:

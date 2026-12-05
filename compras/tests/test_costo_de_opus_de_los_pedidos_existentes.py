@@ -21,21 +21,25 @@ from zoneinfo import ZoneInfo
 import pytest
 from django.db.migrations.loader import MigrationLoader
 
-from compras import bolsa, cotizaciones, empresas, pedidos, proveedores, requisiciones
+from compras import bolsa, cotizaciones, pedidos, proveedores
 from compras.cotizaciones import Precio
 from compras.models import Pedido, RenglonDePedido
-from compras.tests.utiles import arboleda, requisitar
-from obras.tests.utiles import asignar, crear_administrador, crear_obra, crear_usuario
-from presupuesto import vigente
-from presupuesto.models import Insumo, Version
+from compras.tests.utiles import (
+    VARILLA,
+    arboleda,
+    constructora_robledo,
+    costo_de_opus_por_presupuesto,
+    los_encinos,
+    recursos_con_varilla,
+    requisitar,
+    varilla_en_los_dos,
+)
+from obras.tests.utiles import crear_administrador
+from presupuesto.models import Version
 from presupuesto.publicacion import publicar, subir
 from presupuesto.tests import opus_sintetico
 from presupuesto.tests.utiles import (
     archivo_sintetico,
-    de_otro_archivo,
-    elegir_las_de_su_tipo,
-    publicar_sintetico,
-    recursos_con,
 )
 
 pytestmark = pytest.mark.django_db
@@ -44,7 +48,6 @@ migracion = importlib.import_module(
     "compras.migrations.0025_costo_de_opus_de_los_pedidos_existentes"
 )
 
-VARILLA = "MAT-ARE"
 GRAVA = "MAT-GRA"
 _HORA_DE_LA_OBRA = ZoneInfo("America/Mexico_City")
 
@@ -59,12 +62,7 @@ VERSION_2 = _el(10, 11, 18)
 
 
 def _recursos(costo_de_la_varilla: str, *, con_grava: bool = False) -> list[dict]:
-    recursos = recursos_con(
-        VARILLA,
-        Descripcion="Varilla corrugada",
-        UnidadMedida="TON",
-        CostoUnitario=D(costo_de_la_varilla),
-    )
+    recursos = recursos_con_varilla(costo_de_la_varilla)
     if con_grava:
         recursos.append(opus_sintetico.recurso(103, GRAVA, "Grava", "m3", 1, "350"))
     return recursos
@@ -134,9 +132,7 @@ def g():
 
 @pytest.fixture
 def robledo():
-    return empresas.dar_de_alta(
-        crear_administrador(), "Constructora Robledo SA de CV", clave="CA", rfc="CAA010101AB1"
-    )
+    return constructora_robledo()
 
 
 @pytest.fixture
@@ -291,65 +287,42 @@ def test_de_dos_recursos_hoja_con_la_misma_clave_toma_el_primero_por_id(g, acero
     assert _costo(pedido, VARILLA) == D("18000")
 
 
-def _partida(presupuesto, nombre: str, lote: str | None = None):
-    """La partida vigente `nombre` del presupuesto en ese lote (sin lote, en la urbanización)."""
-    return next(
-        p
-        for p in vigente.partidas(presupuesto)
-        if p.renglon.descripcion == nombre and (p.lote.nombre if p.lote else None) == lote
-    )
-
-
 @pytest.fixture
 def encinos():
-    """Una obra con «Edificios» (vivienda: varilla a 18,000.00 el 15 de octubre, a 20,000.00 el
-    10 de noviembre a las 18:00) y «Urbanización sintética» (15,000.00 el 1 de octubre, 22,000.00
-    el 20 de noviembre), con sus partidas de control, un residente y compras."""
-    obra = crear_obra("Los Encinos")
-    obra.umbral_de_autorizacion = D("1000000")
-    obra.save()
-    control = crear_usuario("control")
-    asignar(control, "control-de-obra", obra)
-    vivienda = publicar_sintetico(
-        obra, _sintetico("18000"), nivel_de_lotificacion=2, nombre="Edificios"
-    ).presupuesto
-    urbanizacion = publicar_sintetico(
-        obra, de_otro_archivo(recursos=_recursos("15000"))
-    ).presupuesto
-    for presupuesto in (vivienda, urbanizacion):
-        elegir_las_de_su_tipo(control, presupuesto)
-    publicar_sintetico(obra, _sintetico("20000"))
-    publicar_sintetico(obra, de_otro_archivo(recursos=_recursos("22000")))
-    _publicada_el(vivienda, 1, VERSION_1)
-    _publicada_el(vivienda, 2, VERSION_2)
-    _publicada_el(urbanizacion, 1, _el(1, 10))
-    _publicada_el(urbanizacion, 2, _el(20, 11))
-    usuarios = {}
-    for rol in ("residente", "compras"):
-        usuarios[rol] = crear_usuario(rol)
-        asignar(usuarios[rol], rol, obra)
-    return obra, vivienda, urbanizacion, usuarios["residente"], usuarios["compras"]
+    """Los Encinos (`compras.tests.utiles.los_encinos`), con sus versiones publicadas en estas
+    fechas: la vivienda, la 1 el 15 de octubre (18,000.00) y la 2 el 10 de noviembre a las 18:00
+    (20,000.00); la urbanización, la 1 el 1 de octubre (15,000.00) y la 2 el 20 de noviembre
+    (22,000.00)."""
+    e = los_encinos()
+    _publicada_el(e.vivienda, 1, VERSION_1)
+    _publicada_el(e.vivienda, 2, VERSION_2)
+    _publicada_el(e.urbanizacion, 1, _el(1, 10))
+    _publicada_el(e.urbanizacion, 2, _el(20, 11))
+    return e
 
 
 def test_cada_renglon_usa_la_version_de_su_presupuesto(encinos, robledo):
-    obra, vivienda, urbanizacion, residente, compras = encinos
-    varilla = Insumo.objects.get(obra=obra, clave=VARILLA)
-    requisicion = requisiciones.crear(residente, obra)
-    for partida, cantidad in (
-        (_partida(vivienda, "Muros", "Entrega de Edificio 1"), "0.5"),
-        (_partida(urbanizacion, "Entrega de Edificio 1"), "0.25"),
-    ):
-        requisiciones.agregar(requisicion, [partida], varilla, D(cantidad), motivo="Prueba")
-    requisiciones.enviar(residente, requisicion)
-    aceros = proveedores.obtener_o_dar_de_alta(compras, "Aceros del Norte")
-    cotizaciones.capturar(compras, obra, aceros, [Precio(varilla, D("17000"))])
-    pedido = pedidos.crear(compras, obra, aceros, robledo, pedidos.propuesta(obra, aceros))
+    pedido = varilla_en_los_dos(encinos, robledo)
     _como_los_de_antes(pedido, _el(12, 11))
 
     _migrar()
 
     # El 12 de noviembre la vivienda ya tenía su versión 2; la urbanización, aún su 1.
-    assert {
-        r.renglon_de_requisicion.partida.presupuesto.nombre: r.costo_de_opus
-        for r in RenglonDePedido.objects.filter(pedido=pedido)
-    } == {"Edificios": D("20000"), "Urbanización sintética": D("15000")}
+    assert costo_de_opus_por_presupuesto(pedido) == {
+        "Edificios": D("20000"),
+        "Urbanización sintética": D("15000"),
+    }
+
+
+def test_el_pedido_nuevo_congela_lo_mismo_que_la_migracion(encinos, robledo):
+    """El pedido de hoy, con las dos versiones 2 vigentes: lo que congela al crearse (ticket #7)
+    es lo que la migración le daría (ticket #8), cada renglón el de su presupuesto, no los
+    22,000.00 de la varilla de la obra."""
+    pedido = varilla_en_los_dos(encinos, robledo)
+    al_crearse = costo_de_opus_por_presupuesto(pedido)
+    _como_los_de_antes(pedido, pedido.creado_en)
+
+    _migrar()
+
+    assert al_crearse == {"Edificios": D("20000"), "Urbanización sintética": D("22000")}
+    assert costo_de_opus_por_presupuesto(pedido) == al_crearse
