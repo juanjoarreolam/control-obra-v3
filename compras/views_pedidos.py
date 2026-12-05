@@ -201,7 +201,7 @@ def pedido(request, pk):
         "ahorro_de_compra": elegido.ahorro_de_compra if ve_costos else None,
         "autoriza": autoriza,
         # Lo que se lee al autorizarlo: el motivo, lo que rebasa y las señales (spec #2).
-        "autorizacion": autorizacion_del_pedido.de_la_pantalla(
+        "para_autorizar": autorizacion_del_pedido.para_autorizar(
             elegido, insumos, ve_costos=ve_costos
         )
         if elegido.estado == EstadoDePedido.POR_AUTORIZAR

@@ -36,7 +36,7 @@ from obras import avisos
 from obras.tests.utiles import con_rol, crear_administrador, crear_usuario
 from presupuesto.publicacion import publicar, subir
 from presupuesto.tests.utiles import archivo_sintetico, recursos_con
-from tests.elementos import elemento, texto
+from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -265,6 +265,7 @@ def test_direccion_ve_el_motivo_cuanto_rebasa_y_el_precio_sobre_opus(client, g, 
     assert "rebasa por $8,000.00" in elemento(seccion, "[data-rebasa]")
     senales = elemento(seccion, "[data-senales]")
     assert "Cemento gris" in senales and "+5 %" in senales
+    assert "$10.00 más por bulto" in senales  # la diferencia
     assert "$210.00" in senales and "$200.00" in senales
     assert "Arena" not in senales  # bajo el costo de Opus, sin señal
     assert reverse("compras:autorizar_pedido", args=[pedido.pk]) in seccion
@@ -279,6 +280,20 @@ def test_lo_que_rebasa_cuenta_el_ajuste_de_iva(client, g, cemex, robledo):
     assert "rebasa por $7,987.66" in elemento(seccion, "[data-rebasa]")
 
 
+def test_si_el_umbral_sube_despues_ya_no_lo_rebasa(client, g, cemex, robledo):
+    """El pedido de $58,000.00 sigue por autorizar, y la obra sube su umbral a $60,000.00: no
+    rebasa por -$2,000.00."""
+    pedido = _de_58_mil(g, cemex, robledo)
+    g.obra.umbral_de_autorizacion = D("60000.00")
+    g.obra.save()
+
+    seccion = _autorizacion(client, g.direccion, pedido)
+
+    rebasa = texto(elemento(seccion, "[data-rebasa]"))
+    assert rebasa == "ya no lo rebasa: el umbral cambió después de crearlo"
+    assert URGENTE in elemento(seccion, "[data-motivo]")  # control: la sección sí se pinta
+
+
 def test_la_senal_compara_en_la_unidad_en_que_se_pidio(client, g, cemex, robledo):
     """El cemento pedido en kilos (1 kilo = 0.02 bulto) a $4.10: los $200.00 por bulto de Opus
     son $4.00 por kilo, y el precio va 2.5 % arriba, con su decimal."""
@@ -287,7 +302,23 @@ def test_la_senal_compara_en_la_unidad_en_que_se_pidio(client, g, cemex, robledo
 
     senales = texto(elemento(_autorizacion(client, g.direccion, pedido), "[data-senales]"))
 
-    assert senales == "Cemento gris: +2.5 % sobre el costo de Opus ($4.10 contra $4.00 / kilo)"
+    assert senales == (
+        "Cemento gris: +2.5 % sobre el costo de Opus, $0.10 más por kilo ($4.10 contra $4.00)"
+    )
+
+
+def test_lo_que_no_llega_a_la_decima_no_se_lee_cero_por_ciento(client, g, cemex, robledo):
+    """El cemento a $200.01 contra los $200.00 de Opus: 0.005 % más caro, que a un decimal se
+    leería «+0 %»."""
+    _cemento(g, cemex, "200.01", bultos="300")
+    pedido = _crear(g, cemex, robledo, motivo_de_autorizacion=URGENTE)
+
+    senales = texto(elemento(_autorizacion(client, g.direccion, pedido), "[data-senales]"))
+
+    assert senales == (
+        "Cemento gris: +0.005 % sobre el costo de Opus, $0.01 más por bulto ($200.01 contra "
+        "$200.00)"
+    )
 
 
 def test_con_dos_presupuestos_la_senal_compara_con_el_promedio_de_sus_costos(client):
@@ -304,7 +335,8 @@ def test_con_dos_presupuestos_la_senal_compara_con_el_promedio_de_sus_costos(cli
     senales = texto(elemento(_autorizacion(client, e.direccion, pedido), "[data-senales]"))
 
     assert senales == (
-        "Varilla corrugada: +2.4 % sobre el costo de Opus ($21,500.00 contra $21,000.00 / TON)"
+        "Varilla corrugada: +2.4 % sobre el costo de Opus, $500.00 más por TON ($21,500.00 contra "
+        "$21,000.00)"
     )
 
 
@@ -327,9 +359,15 @@ def test_la_senal_usa_el_costo_de_opus_de_cuando_se_creo_el_pedido(client, g, ce
     v2 = archivo_sintetico(recursos=recursos_con("MAT-CEM", CostoUnitario=D("220")))
     publicar(admin, subir(admin, g.obra, "v2.json.gz", v2))
 
-    senales = elemento(_autorizacion(client, g.direccion, pedido), "[data-senales]")
+    pantalla = _pantalla(client, g.direccion, pedido).text
 
+    senales = elemento(elemento(pantalla, "[data-autorizacion]"), "[data-senales]")
     assert "Cemento gris" in senales and "+5 %" in senales and "$200.00" in senales
+    # Las cotizaciones del insumo comparan con el costo de hoy, y lo dicen: 210 contra 220.
+    (del_cemento,) = [
+        d for d in elementos(pantalla, "[data-detalle-del-insumo]") if "Cemento gris" in d
+    ]
+    assert "Opus vigente -4.5 %" in texto(elemento(del_cemento, "[data-ofertas]"))
 
 
 def test_la_cotizacion_vencida_lleva_senal_y_la_vigente_hasta_hoy_no(client, g, cemex, robledo):
@@ -414,14 +452,14 @@ def test_sin_ver_costos_las_cifras_no_llegan_a_la_plantilla(client, g, admin, ce
     ve_pedidos = con_rol(admin, crear_usuario("ve-pedidos"), g.obra, Accion.VER_PEDIDOS)
 
     def cifras(usuario) -> tuple:
-        autorizacion = _pantalla(client, usuario, pedido).context["autorizacion"]
-        (senal,) = autorizacion.sobre_opus
+        para_autorizar = _pantalla(client, usuario, pedido).context["para_autorizar"]
+        (senal,) = para_autorizar.sobre_opus
         assert senal.descripcion == "Cemento gris"
-        return autorizacion.rebasa, senal.porcentaje, senal.precio, senal.costo_de_opus
+        return para_autorizar.rebasa, senal.fraccion, senal.precio, senal.costo_de_opus
 
     assert cifras(ve_pedidos) == (None, None, None, None)
     # Control: a quien ve costos sí le llegan.
-    assert cifras(g.direccion) == (D("8000.00"), "+5 %", D("210.00"), D("200.00"))
+    assert cifras(g.direccion) == (D("8000.00"), D("0.05"), D("210.00"), D("200.00"))
 
 
 # El aviso dice que rebasa el umbral, sin el motivo ni montos.

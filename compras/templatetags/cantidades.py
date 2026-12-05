@@ -1,4 +1,4 @@
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from django import template
 
@@ -80,7 +80,17 @@ def en_pesos(moneda: str) -> bool:
 
 @register.filter
 def porcentaje(fraccion) -> str:
-    """0.025 → «+2.5 %»: cuánto más caro (o más barato) que la referencia."""
+    """Cuánto más caro (o más barato) que la referencia, con su signo, a un decimal y sin el «.0»:
+    0.05 → «+5 %», 0.025 → «+2.5 %», -0.045 → «-4.5 %». Lo que no llega a la décima va con su
+    primera cifra, nunca «+0 %»: 0.00005 → «+0.005 %» (como `rebasa_por`). Es el de la señal de la
+    autorización del pedido y el de las cotizaciones contra Opus."""
     if fraccion is None or fraccion == "":
         return ""
-    return f"{Decimal(fraccion) * 100:+.1f} %"
+    valor = Decimal(fraccion) * 100
+    if valor and abs(valor) < Decimal("0.05"):
+        valor = valor.quantize(Decimal(1).scaleb(valor.adjusted()), ROUND_HALF_UP)
+    else:
+        valor = valor.quantize(Decimal("0.1"), ROUND_HALF_UP)
+        if valor == valor.to_integral_value():
+            valor = valor.quantize(Decimal(1))
+    return f"{valor:+f} %"
