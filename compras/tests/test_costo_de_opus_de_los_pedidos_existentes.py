@@ -10,6 +10,7 @@ con los servicios y se dejan como los de antes: sin costo de Opus y con la fecha
 dice cada prueba. Media TON de varilla a 17,000.00 son 8,500.00 pedidos.
 """
 
+import functools
 import gzip
 import importlib
 import json
@@ -18,7 +19,7 @@ from decimal import Decimal as D
 from zoneinfo import ZoneInfo
 
 import pytest
-from django.apps import apps
+from django.db.migrations.loader import MigrationLoader
 
 from compras import bolsa, cotizaciones, empresas, pedidos, proveedores, requisiciones
 from compras.cotizaciones import Precio
@@ -86,9 +87,21 @@ def _publicada_el(presupuesto, numero: int, cuando: datetime) -> None:
     Version.objects.filter(presupuesto=presupuesto, numero=numero).update(publicada_en=cuando)
 
 
+@functools.cache
+def _modelos_de_la_migracion():
+    """Los modelos como los ve la migración al correr: los de las apps justo antes de ella, sin
+    los métodos ni las propiedades de los de hoy ni los campos que llegaron después."""
+    return (
+        MigrationLoader(None)
+        .project_state(("compras", "0025_costo_de_opus_de_los_pedidos_existentes"), at_end=False)
+        .apps
+    )
+
+
 def _migrar() -> None:
-    """La migración, sobre la base de la prueba: los modelos de hoy son los de la migración."""
-    migracion.llenar(apps, None)
+    """La migración, sobre la base de la prueba y con sus modelos, no con los de hoy: la base de
+    pruebas la corre vacía, así que lo que solo truena con datos se vería hasta producción."""
+    migracion.llenar(_modelos_de_la_migracion(), None)
 
 
 def _como_los_de_antes(pedido, creado_en: datetime):
