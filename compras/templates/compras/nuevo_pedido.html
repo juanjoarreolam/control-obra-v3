@@ -32,6 +32,8 @@
       <div data-empresa>{{ form.empresa.as_field_group }}</div>
       <div>{{ form.uso_del_cfdi.as_field_group }}</div>
       <div>{{ form.condiciones.as_field_group }}</div>
+      {% comment %}A quien ve costos, el aviso de que el total rebasa el umbral de la obra (spec #2): lo pinta el servidor con el total que abre la pantalla y static/js/total-del-pedido.js lo sigue en vivo, y entonces pide el motivo.{% endcomment %}
+      <div data-motivo-de-autorizacion>{{ form.motivo_de_autorizacion.as_field_group }}{% if ve_costos %}<p class="mensaje mensaje--warning" data-rebasa-el-umbral aria-live="polite"{% if not rebasa_el_umbral %} hidden{% endif %}>El total con IVA rebasa el umbral de la obra: el pedido quedará por autorizar y necesita el motivo.</p>{% endif %}</div>
     </div>
     {% comment %}Por insumo, como la requisición (spec #667): a la izquierda los insumos del pedido (`compras.insumo_del_pedido`), cada uno con lo que suman sus renglones, su precio y su importe; a la derecha, cada insumo con su IVA (uno para todos sus renglones), «Quitar del pedido», su total, su tabla de lotes y su tabla de partidas, con un campo por partida de control en un lote (spec #745). Todo va en un solo envío: sin JavaScript se ven todos los insumos, uno tras otro, y la lista lleva a cada uno; con él, static/js/pedido-por-insumo.js muestra uno a la vez y sigue lo escrito en la lista, y static/js/total-del-pedido.js, los importes y el total. En cada insumo, static/js/lote-del-insumo.js elige el lote de la tabla de partidas.{% endcomment %}
     {% with insumos=form.insumos %}
@@ -144,7 +146,7 @@
     {% endwith %}
     {% comment %}Al pie, el total con IVA de lo escrito, para quien ve costos: lo pinta el servidor y static/js/total-del-pedido.js lo sigue en vivo. Va en la barra de envío para que se vea también en el celular, con el detalle de un insumo abierto. Junto a él, el ajuste de IVA de todo el pedido (spec #681), que el total ya suma: el campo solo existe para quien ve costos.{% endcomment %}
     <div class="envio" data-envio>
-      {% if ve_costos %}<p class="envio__total" data-total-del-pedido aria-live="polite"><span class="envio__rotulo">Total con IVA</span> <strong data-total>${{ form.total_con_iva|floatformat:"2g" }}</strong></p>
+      {% if ve_costos %}<p class="envio__total" data-total-del-pedido data-umbral="{{ obra.umbral_de_autorizacion|stringformat:"s" }}" aria-live="polite"><span class="envio__rotulo">Total con IVA</span> <strong data-total>${{ form.total_con_iva|floatformat:"2g" }}</strong></p>
       <div class="envio__ajuste-de-iva" data-ajuste-de-iva>
         <label class="envio__rotulo" for="{{ form.ajuste_de_iva.id_for_label }}">{{ form.ajuste_de_iva.label }}</label>
         {{ form.ajuste_de_iva }}

@@ -95,6 +95,9 @@ class OrigenDelPedido:
     insumo_id             # el de Opus (None en la bolsa)
     unidad_de_opus        # la del insumo (en la bolsa, la del artículo)
     item                  # lo que se cotiza: el insumo, o el propio artículo de la bolsa
+    clave_en_su_presupuesto   # (pk del presupuesto de su partida, clave de su insumo): dónde
+                              # está su costo de Opus (`presupuesto.costos_de_opus`); None en
+                              # la bolsa
     compromete_la_bolsa   # pedirlo cuenta contra la bolsa de la obra
     entra_al_almacen      # lo que llega de él entra al libro (no en la bolsa: no es de Opus)
     referencia            # de dónde viene, para quien pide: «R-1 · <cargado a> · faltan 3
@@ -277,6 +280,10 @@ class _DeRequisicion(OrigenDelPedido):
         return self.fila.insumo
 
     @property
+    def clave_en_su_presupuesto(self) -> tuple[int, str]:
+        return self.fila.partida.presupuesto_id, self.fila.insumo.clave
+
+    @property
     def referencia(self) -> str:
         return (
             f"{self.fila.requisicion.folio} · {self.fila.cargado_a} · "
@@ -440,6 +447,7 @@ class _DeLaBolsa(OrigenDelPedido):
     unidad_de_compra_id = None
     unidad_de_compra = None
     insumo_id = None
+    clave_en_su_presupuesto = None
     _requisiciones = ()
 
     @property

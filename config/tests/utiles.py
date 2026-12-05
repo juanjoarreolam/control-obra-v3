@@ -24,6 +24,8 @@ from subcontratos.tests.utiles import en_lotes
 from tests.fotos_de_avance import capturar_con_foto
 
 HOY = datetime.date(2026, 10, 15)
+# El de los pedidos que rebasan el umbral de la obra (spec #2): aquí no es lo que se prueba.
+MOTIVO_DE_AUTORIZACION = "Urgente para el colado"
 _FOTO_DE_REMISION = b"\xff\xd8\xff remision"
 
 
@@ -37,12 +39,20 @@ def requisitar(g, bultos="3"):
 
 
 def pedido(g, empresa, quien=None, bultos="3"):
-    """Requisita `bultos` de cemento y `quien` (compras) se los pide a Cemex a 195."""
+    """Requisita `bultos` de cemento y `quien` (compras) se los pide a Cemex a 195, con motivo
+    por si rebasa el umbral (`por_autorizar`)."""
     quien = quien or g.compras
     cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
     requisitar(g, bultos)
     cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(g.insumo("MAT-CEM"), D("195"))])
-    return pedidos.crear(quien, g.obra, cemex, empresa, pedidos.propuesta(g.obra, cemex))
+    return pedidos.crear(
+        quien,
+        g.obra,
+        cemex,
+        empresa,
+        pedidos.propuesta(g.obra, cemex),
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
+    )
 
 
 def por_autorizar(g):

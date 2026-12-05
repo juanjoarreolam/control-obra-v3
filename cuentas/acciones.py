@@ -157,7 +157,8 @@ class Accion(models.TextChoices):
         "Dar de alta y de baja maistros mayores y decir en qué obras están",
     )
 
-    # De rol: reportes (ADR 0016). El reporte de costo exige además «ver costos».
+    # De rol: reportes (ADR 0016). El reporte de costo exige además «ver costos»; con los dos se
+    # abre también el de ahorro de compra (spec #2).
     VER_REPORTES = "reportes.ver", "Ver el reporte de costo de la obra"
 
 
@@ -222,7 +223,10 @@ def _el(permiso: str) -> str:
 
 
 # La primera oración de la nota de «Obra y montos», con el cobro al cliente encendido o apagado.
-_EL_REPORTE_EXIGE_COSTOS = f"{_el('reportes.ver')} exige además {_el('costos.ver')}."
+_EL_REPORTE_EXIGE_COSTOS = (
+    f"{_el('reportes.ver')} exige además {_el('costos.ver')}, y con él abre también el reporte "
+    "de ahorro de compra."
+)
 # «Por pagar a contratistas» (`reportes.acceso`) lo abre quien abre los pagos de la obra o los
 # contratos con contratistas, y además ve costos: lo dicen las notas de esos dos grupos.
 _POR_PAGAR_EXIGE_COSTOS = (
@@ -250,7 +254,8 @@ GRUPOS_DE_PERMISOS = (
         "requisiciones",
         ("requisiciones.ver", "bolsa.ver", "requisiciones.editar", "requisiciones.rechazar"),
         f"{_el('requisiciones.rechazar')} exige además {_el('requisiciones.ver')} o "
-        f"{_el('requisiciones.editar')}.",
+        f"{_el('requisiciones.editar')}. {_el('bolsa.ver')} abre también el reporte de la bolsa y, "
+        f"con {_el('costos.ver')}, el de ahorro de compra.",
     ),
     GrupoDePermisos(
         "Pedidos, proveedores y cotizaciones",

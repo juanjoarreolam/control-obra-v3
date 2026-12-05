@@ -300,7 +300,7 @@ _Avoid_: Cotización (es lo que contesta el proveedor), requisición
 La confrontación de las cotizaciones de los insumos requisitados para elegir proveedor por insumo. No es obligatorio: basta una cotización, pero dirección lo ve al autorizar un pedido sobre el umbral. Cada precio se muestra con las condiciones de su cotización y contra el costo de Opus solo como referencia, y los precios quedan registrados para ajustar costos.
 
 **Ahorro de compra**:
-Lo que una compra cuesta por debajo del costo de Opus: el costo de Opus del día en que se crea el pedido menos el precio pedido, por la cantidad pedida, sin IVA, de cada renglón de pedido (los de la bolsa no tienen); se suma por pedido y por obra, y negativo es sobrecosto. Es una lectura, no un monto que se gaste; lo ve quien ve costos.
+Lo que una compra cuesta por debajo del costo de Opus: el costo de Opus del día en que se crea el pedido (el de la versión vigente del presupuesto de cada renglón) menos el precio pedido, por la cantidad pedida, sin IVA, de cada renglón de pedido (los de la bolsa no tienen); se suma por pedido y por obra, y negativo es sobrecosto. Es una lectura, no un monto que se gaste; el del pedido lo ve quien ve costos, y el reporte por obra, quien ve costos y además los reportes o los montos de la bolsa.
 _Avoid_: Bolsa de ahorro (no se gasta: la bolsa es la de la obra), descuento
 
 **Empresa**:

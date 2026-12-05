@@ -22,7 +22,7 @@ from compras import (
 )
 from compras.cotizaciones import Precio
 from compras.models import EstadoDePedido, Pago, Pedido
-from compras.tests.utiles import arboleda
+from compras.tests.utiles import MOTIVO_DE_AUTORIZACION, arboleda
 from cuentas.acciones import Accion
 from cuentas.models import Rol
 from obras.asignaciones import asignar_rol
@@ -143,6 +143,7 @@ def test_solo_se_pagan_pedidos_emitidos(g, contabilidad, pedido):
         pedido.proveedor,
         pedido.empresa,
         pedidos.propuesta(g.obra, pedido.proveedor),
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
     )
 
     for sin_pagar in (pedido, por_autorizar):
@@ -204,6 +205,7 @@ def test_la_cuenta_de_la_obra_trae_lo_pagado_y_el_saldo_de_cada_pedido_emitido(
         pedido.proveedor,
         pedido.empresa,
         pedidos.propuesta(g.obra, pedido.proveedor),
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
     )
 
     assert [(c.pedido, c.total, c.pagado, c.saldo) for c in pagos.cuenta(g.obra)] == [

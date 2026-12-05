@@ -16,7 +16,7 @@ from almacen import unidades
 from compras import bolsa, comprometido, cotizaciones, empresas, pedidos, proveedores, requisiciones
 from compras.cotizaciones import Precio
 from compras.models import EstadoDePedido, EstadoDeRenglon, EstadoDeRequisicion, Pedido
-from compras.tests.utiles import arboleda
+from compras.tests.utiles import MOTIVO_DE_AUTORIZACION, arboleda
 from cuentas.acciones import Accion
 from cuentas.models import Cambio, Rol
 from obras import avisos
@@ -143,6 +143,7 @@ def _sobre_el_umbral(g, quien, proveedor, empresa, ajuste_de_iva=D(0)):
         empresa,
         pedidos.propuesta(g.obra, proveedor),
         ajuste_de_iva=ajuste_de_iva,
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
     )
 
 
@@ -728,7 +729,12 @@ def test_el_pedido_por_autorizar_llega_a_direccion_con_la_liga_al_pedido(client,
         for r in avisos.bandeja(g.direccion)
         if "por autorizar" in r.aviso.texto
     ]
-    assert por_autorizar == [("Hay un pedido a Cemex por autorizar (de compras).", liga)]
+    assert por_autorizar == [
+        (
+            "Hay un pedido a Cemex por autorizar (de compras): rebasa el umbral de la obra.",
+            liga,
+        )
+    ]
     client.force_login(g.direccion)
     assert client.get(liga).status_code == 200
 
@@ -748,7 +754,12 @@ def test_el_pedido_por_autorizar_liga_a_quien_solo_autoriza_pedidos(
         for r in avisos.bandeja(autoriza)
         if "por autorizar" in r.aviso.texto
     ]
-    assert por_autorizar == [("Hay un pedido a Cemex por autorizar (de compras).", liga)]
+    assert por_autorizar == [
+        (
+            "Hay un pedido a Cemex por autorizar (de compras): rebasa el umbral de la obra.",
+            liga,
+        )
+    ]
     client.force_login(autoriza)
     assert client.get(liga).status_code == 200
     assert client.get(reverse("compras:bolsa", args=[g.obra.pk])).status_code == 403

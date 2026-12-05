@@ -1,12 +1,14 @@
-"""El Excel de las vistas del reporte de costo y del reporte de la bolsa: un libro de una hoja con
-las mismas columnas, filas, totales y filtros que la pantalla, armado desde lo que devuelve
-`reportes.costo` o `reportes.de_la_bolsa` (nunca desde la plantilla HTML) y con las notas de
-`reportes.notas`, para que pantalla y Excel no se separen.
+"""El Excel de las vistas del reporte de costo, del reporte de la bolsa y del de ahorro de compra:
+un libro de una hoja con las mismas columnas, filas, totales y filtros que la pantalla, armado
+desde lo que devuelve `reportes.costo`, `reportes.de_la_bolsa` o `reportes.ahorro_de_compra`
+(nunca desde la plantilla HTML) y con las notas de `reportes.notas`, para que pantalla y Excel no
+se separen.
 
     de_la_obra(reporte: costo.DeLaObra) -> bytes
     por_partida(reporte: costo.PorPartida) -> bytes
     por_semana(reporte: costo.PorSemana) -> bytes
     de_la_bolsa(reporte: reportes.de_la_bolsa.DeLaBolsa) -> bytes
+    de_ahorro_de_compra(reporte: reportes.ahorro_de_compra.AhorroDeCompra) -> bytes
 
 Sin formato especial: el encabezado de la tabla principal en la primera fila, las otras tablas
 debajo, cada una tras una fila vacía con su encabezado, y al final los datos del reporte (obra,
@@ -20,7 +22,7 @@ from almacen import cifras
 from presupuesto import partidas as de_partidas
 from presupuesto import vigente
 from presupuesto.hoja_de_excel import Hoja, PorCiento
-from reportes import costo, notas
+from reportes import ahorro_de_compra, costo, notas
 from reportes.de_la_bolsa import DeLaBolsa
 
 
@@ -276,6 +278,42 @@ def de_la_bolsa(reporte: DeLaBolsa) -> bytes:
     for nota in (de_la_vista.semanas, de_la_vista.articulos):
         if nota:
             hoja.fila("Nota", nota)
+    return hoja.bytes()
+
+
+def de_ahorro_de_compra(reporte: ahorro_de_compra.AhorroDeCompra) -> bytes:
+    textos = notas.de_ahorro_de_compra(reporte)
+    hoja = Hoja("Ahorro de compra")
+    hoja.fila("Folio", "Proveedor", "Fecha", "Importe", "Ahorro")
+    for fila in reporte.pedidos:
+        hoja.fila(
+            fila.pedido.folio, fila.pedido.proveedor.nombre, fila.fecha, fila.importe, fila.ahorro
+        )
+    if reporte.pedidos:
+        hoja.fila(notas.TOTAL, None, None, None, reporte.total)
+    else:
+        hoja.fila(textos.sin_pedidos)
+
+    if reporte.insumos:
+        hoja.vacia()
+        hoja.fila("Insumo", "Unidad", "Cantidad", "Costo de Opus", "Precio promedio", "Ahorro")
+        for fila in reporte.insumos:
+            hoja.fila(
+                str(fila.insumo),
+                fila.insumo.unidad,
+                # Como en la pantalla; un `Decimal` sería un importe, a centavos.
+                float(cifras.cifra(fila.cantidad, miles=False)),
+                fila.costo_de_opus,
+                fila.precio_promedio,
+                fila.ahorro,
+            )
+        hoja.fila(notas.TOTAL, None, None, None, None, reporte.total)
+
+    hoja.vacia()
+    hoja.fila("Reporte de ahorro de compra", textos.contra)
+    hoja.fila("Obra", reporte.obra.nombre)
+    hoja.fila("Importes", "Sin IVA")
+    hoja.fila("Nota", textos.nota)
     return hoja.bytes()
 
 

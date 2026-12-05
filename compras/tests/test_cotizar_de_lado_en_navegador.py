@@ -22,7 +22,7 @@ from almacen import unidades
 from compras import bolsa, cotizaciones, empresas, pedidos, proveedores, requisiciones
 from compras.cotizaciones import Precio
 from compras.models import EstadoDePedido, Proveedor, RenglonDeCotizacion
-from compras.tests.utiles import arboleda
+from compras.tests.utiles import MOTIVO_DE_AUTORIZACION, arboleda
 from obras.tests.utiles import crear_administrador
 from presupuesto.models import Insumo
 from tests.navegador import (
@@ -484,7 +484,14 @@ def test_cancelar_un_pedido_sigue_en_32rem_y_corregir_toma_el_ancho_de_la_column
         crear_administrador(), "Constructora Robledo SA", clave="CA", rfc="CAA010101AB1"
     )
     aceros = cotizado.proveedores[0]
-    pedido = pedidos.crear(g.compras, g.obra, aceros, robledo, pedidos.propuesta(g.obra, aceros))
+    pedido = pedidos.crear(
+        g.compras,
+        g.obra,
+        aceros,
+        robledo,
+        pedidos.propuesta(g.obra, aceros),
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
+    )
     # Rebasa el umbral de la obra: dirección lo autoriza y queda emitido, como pide el caso.
     pedidos.autorizar(g.direccion, pedido)
     pedido.refresh_from_db()

@@ -59,7 +59,7 @@ from archivos.memoria import EnMemoria
 from compras import bolsa, empresas, pedidos, proveedores, recepciones, requisiciones
 from compras.tests.utiles import arboleda
 from config import navegacion, pendientes
-from config.tests.utiles import de_todo, por_autorizar, requisitar
+from config.tests.utiles import MOTIVO_DE_AUTORIZACION, de_todo, por_autorizar, requisitar
 from cuentas.acciones import ACCIONES_DE_ROL, DEL_COBRO_AL_CLIENTE, Accion
 from cuentas.models import Rol
 from obras import avisos
@@ -249,7 +249,14 @@ class Emision:
         return self.pedir_renglones(renglones)
 
     def pedir_renglones(self, renglones):
-        return pedidos.crear(self.g.compras, self.g.obra, self.cemex, self.robledo, renglones)
+        return pedidos.crear(
+            self.g.compras,
+            self.g.obra,
+            self.cemex,
+            self.robledo,
+            renglones,
+            motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
+        )
 
     @property
     def cemex(self):

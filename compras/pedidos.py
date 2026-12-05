@@ -3,7 +3,8 @@
     propuesta(obra, proveedor) -> [Renglon]   # lo listo para pedirle, al precio de su oferta
     empresa_propuesta(proveedor) -> Empresa | None   # la última usada con ese proveedor
     crear(quien, obra, proveedor, empresa, renglones, *, condiciones="", token=None,
-          uso_del_cfdi="") -> Pedido
+          uso_del_cfdi="", ajuste_de_iva=0, motivo_de_autorizacion="") -> Pedido
+    SinMotivo                                 # el PedidoRechazado del que rebasa sin motivo
     ya_creado(obra, token) -> Pedido | None   # el que ya creó ese formulario (doble clic)
     token_leido(token) -> UUID | None         # el token de un solo uso de un envío
     CADUCO                                    # el aviso del formulario sin token o con otro
@@ -28,8 +29,18 @@ menos de lo que falta; más, no. Lo que se necesita del origen del pedido (obra,
 unidad, factor, lo por pedir) lo da su adapter (`comprometido.OrigenDelPedido`): aquí no se
 pregunta de qué tipo es.
 
-Si el total con IVA rebasa el umbral de la obra, el pedido queda por autorizar, sin folio. Si
-no, se emite al crearlo con el siguiente folio de la empresa.
+Si el total con IVA rebasa el umbral de la obra, el pedido queda por autorizar, sin folio, y
+quien lo crea escribe por qué (`motivo_de_autorizacion`, spec #2): sin motivo no se crea. Si
+no, se emite al crearlo con el siguiente folio de la empresa, y el motivo no se guarda. El aviso
+a quienes autorizan dice que rebasa el umbral, sin montos ni el motivo.
+
+Cada renglón de un insumo guarda al crearlo el costo de Opus por unidad de Opus de su insumo en
+la versión vigente del presupuesto de su partida (`RenglonDePedido.costo_de_opus`,
+`presupuesto.costos_de_opus`), no `Insumo.costo`, que es de la obra: con dos presupuestos, cada
+renglón el del suyo. Si el insumo no viene en esa versión, queda vacío. Publicar otra versión no
+cambia el ahorro de compra de los pedidos ya creados (`Pedido.ahorro_de_compra`). Los renglones
+que ya existían cuando empezó a guardarse lo tomaron con la misma regla, de la versión de su
+presupuesto vigente al crearse su pedido (la migración `costo_de_opus_de_los_pedidos_existentes`).
 
 El uso del CFDI (una clave de `UsoDelCfdi`, o vacío: sin uso) se fija al crearlo y ya no
 cambia: no hay operación para cambiarlo después.
@@ -84,12 +95,18 @@ from cuentas import historial
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
 from obras import avisos
+from presupuesto import costos_de_opus
 
 _CANCELABLES = (EstadoDePedido.POR_AUTORIZAR, EstadoDePedido.EMITIDO)
 
 
 class PedidoRechazado(Exception):
     """Lo que se intentó no se puede hacer; el mensaje es para quien lo intentó."""
+
+
+class SinMotivo(PedidoRechazado):
+    """El pedido rebasa el umbral de la obra y no trae el motivo: el formulario lo dice en su
+    campo."""
 
 
 @dataclass(frozen=True)
@@ -182,13 +199,15 @@ def crear(
     token: uuid.UUID | None = None,
     uso_del_cfdi: str = "",
     ajuste_de_iva: Decimal = Decimal(0),
+    motivo_de_autorizacion: str = "",
 ) -> Pedido:
     """Arma el pedido y aparta lo pedido de sus orígenes. Bajo el umbral de la obra (con el total
     que lleva el ajuste de IVA) se emite de una vez; sobre él queda por autorizar. Si `token` ya
     creó un pedido, lo devuelve sin crear otro. `ajuste_de_iva`: en pesos y con signo, con dos
     decimales a lo más (los cuida el formulario), lo que se suma al IVA calculado de todo el
     pedido; queda fijo. Si `token` es de un pedido de otra obra, el formulario caducó
-    (`CADUCO`)."""
+    (`CADUCO`). `motivo_de_autorizacion`: por qué rebasa el umbral; sobre él, sin motivo (o
+    de solo espacios) se rechaza (`SinMotivo`) y no queda nada; bajo él, no se guarda."""
     if token is not None and (ya := ya_creado(obra, token)) is not None:
         return ya
     _validar(obra, renglones)
@@ -229,17 +248,22 @@ def crear(
             precio=renglon.precio,
             tasa_de_iva=renglon.tasa_de_iva,
             cotizacion=renglon.cotizacion,
+            costo_de_opus=costo_de_opus,
         )
-        for renglon in renglones
+        for renglon, costo_de_opus in zip(renglones, _costos_de_opus(renglones), strict=True)
     ]
     _validar_el_ajuste_de_iva(pedido)
     _apartar(creados)
     if pedido.total <= obra.umbral_de_autorizacion:
         _emitir(pedido)
     else:
+        pedido.motivo_de_autorizacion = (motivo_de_autorizacion or "").strip()
+        if not pedido.motivo_de_autorizacion:
+            raise SinMotivo("El pedido rebasa el umbral de la obra: escribe por qué.")
+        pedido.save(update_fields=["motivo_de_autorizacion"])
         avisos.avisar(
             obra,
-            f"Hay un pedido a {proveedor} por autorizar (de {quien}).",
+            f"Hay un pedido a {proveedor} por autorizar (de {quien}): rebasa el umbral de la obra.",
             a_quienes_puedan=[Accion.AUTORIZAR_PEDIDOS],
             de=quien,
             enlace=_enlace(pedido),
@@ -422,6 +446,15 @@ def correo(pedido: Pedido) -> EmailMessage | None:
     )
     mensaje.attach(f"pedido-{pedido.folio}.pdf", pdf(pedido), "application/pdf")
     return mensaje
+
+
+def _costos_de_opus(renglones: list[Renglon]) -> list[Decimal | None]:
+    """El costo de Opus por unidad de Opus que guarda cada renglón al crearse: el de su insumo en la
+    versión vigente del presupuesto de su partida (None en la bolsa, o si el insumo no viene en
+    ella), cada archivo leído una vez."""
+    claves = [renglon.origen_del_pedido.clave_en_su_presupuesto for renglon in renglones]
+    vigentes = costos_de_opus.de_las_vigentes(c[0] for c in claves if c is not None)
+    return [None if c is None else vigentes.get(c[0], {}).get(c[1]) for c in claves]
 
 
 def _validar(obra, renglones: list[Renglon]) -> None:

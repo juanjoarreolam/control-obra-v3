@@ -21,6 +21,7 @@ from compras.models import (
     Pedido,
 )
 from compras.tests.utiles import (
+    MOTIVO_DE_AUTORIZACION,
     arboleda,
     cantidad_en_el_pedido_nuevo,
     clave_en_el_pedido_nuevo,
@@ -73,7 +74,12 @@ def _listo_para_pedir(g, proveedor, cantidad="3", precio="195"):
 def _pedido(g, proveedor, empresa, **opciones):
     _listo_para_pedir(g, proveedor, **opciones)
     return pedidos.crear(
-        g.compras, g.obra, proveedor, empresa, pedidos.propuesta(g.obra, proveedor)
+        g.compras,
+        g.obra,
+        proveedor,
+        empresa,
+        pedidos.propuesta(g.obra, proveedor),
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
     )
 
 
@@ -387,7 +393,12 @@ def _sobre_el_umbral(g, proveedor, empresa, quien=None):
     g.obra.save()
     _listo_para_pedir(g, proveedor)
     return pedidos.crear(
-        quien or g.compras, g.obra, proveedor, empresa, pedidos.propuesta(g.obra, proveedor)
+        quien or g.compras,
+        g.obra,
+        proveedor,
+        empresa,
+        pedidos.propuesta(g.obra, proveedor),
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
     )
 
 
@@ -435,7 +446,14 @@ def test_direccion_ve_las_condiciones_y_el_aviso_de_vencida_al_autorizar(client,
             dias_de_credito=15,
         ),
     )
-    pedido = pedidos.crear(g.compras, g.obra, cemex, robledo, pedidos.propuesta(g.obra, cemex))
+    pedido = pedidos.crear(
+        g.compras,
+        g.obra,
+        cemex,
+        robledo,
+        pedidos.propuesta(g.obra, cemex),
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
+    )
     client.force_login(g.direccion)
 
     pantalla = client.get(reverse("compras:pedido", args=[pedido.pk])).text

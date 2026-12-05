@@ -27,7 +27,7 @@ from compras import (
 )
 from compras.cotizaciones import Precio
 from compras.models import EstadoDePedido, Pedido
-from compras.tests.utiles import arboleda
+from compras.tests.utiles import MOTIVO_DE_AUTORIZACION, arboleda
 from obras.models import Obra
 from obras.tests.utiles import asignar, crear_administrador, crear_usuario
 from tests import hilos
@@ -71,7 +71,12 @@ def _pedido_de_cemento(g, proveedor, empresa, *, umbral="100000") -> Pedido:
     requisiciones.enviar(g.residente, requisicion)
     cotizaciones.capturar(g.compras, g.obra, proveedor, [Precio(g.insumo("MAT-CEM"), D("195"))])
     return pedidos.crear(
-        g.compras, g.obra, proveedor, empresa, pedidos.propuesta(g.obra, proveedor)
+        g.compras,
+        g.obra,
+        proveedor,
+        empresa,
+        pedidos.propuesta(g.obra, proveedor),
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
     )
 
 

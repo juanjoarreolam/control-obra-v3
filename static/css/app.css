@@ -1189,6 +1189,9 @@ p.espera { justify-content: flex-start; color: var(--warning-text); font-size: v
 .espera__texto .icono { color: var(--warning); margin-top: 0.0625rem; }
 .espera__texto strong { display: block; color: var(--text); }
 .espera__texto span { color: var(--warning-text); font-size: var(--t-chico); }
+/* La sección de autorización del pedido: el motivo y las señales, cada uno separado de lo de arriba
+   como dentro de una sección. */
+.espera__texto :is(.propiedades, .historial) { margin-top: 0.625rem; }
 .espera .acciones { flex: 0 1 auto; }
 .espera .accion[open] { flex-basis: 100%; background: var(--surface); }
 

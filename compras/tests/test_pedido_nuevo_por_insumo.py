@@ -426,12 +426,12 @@ def test_al_regresar_con_error_el_total_lleva_el_iva_de_cada_insumo_y_no_los_qui
 def test_con_mas_campos_de_los_que_caben_en_un_envio_lo_avisa(client, caso, cemex, settings):
     client.force_login(caso.compras)
     url = _url(caso, cemex)
-    # El campo del CSRF, 4 del pedido y su ajuste de IVA (quien ve costos), el IVA y el «Total» de
-    # cada insumo y 1 por partida de control en un lote (aquí, uno por renglón): 14. «Quitar del
+    # El campo del CSRF, 5 del pedido y su ajuste de IVA (quien ve costos), el IVA y el «Total» de
+    # cada insumo y 1 por partida de control en un lote (aquí, uno por renglón): 15. «Quitar del
     # pedido» sin marcar no viaja.
-    settings.DATA_UPLOAD_MAX_NUMBER_FIELDS = 13
-    aviso = elemento(client.get(url).text, "[data-demasiados-campos]")
-    assert "lleva 14 campos y en un envío caben 13" in texto(aviso)
-
     settings.DATA_UPLOAD_MAX_NUMBER_FIELDS = 14
+    aviso = elemento(client.get(url).text, "[data-demasiados-campos]")
+    assert "lleva 15 campos y en un envío caben 14" in texto(aviso)
+
+    settings.DATA_UPLOAD_MAX_NUMBER_FIELDS = 15
     assert "data-demasiados-campos" not in client.get(url).text

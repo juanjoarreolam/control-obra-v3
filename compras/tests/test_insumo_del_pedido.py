@@ -19,6 +19,7 @@ from compras.insumo_del_pedido import (
     insumos_para_contar,
 )
 from compras.tests.utiles import (
+    MOTIVO_DE_AUTORIZACION,
     VERSIONES_CON_EL_1_DESPUES_DEL_2,
     arboleda,
     cemento_en_dos_lotes,
@@ -81,7 +82,14 @@ def _leidos(g, insumos):
 
 
 def _pedido(g, cemex, robledo, renglones):
-    return pedidos.crear(g.compras, g.obra, cemex, robledo, renglones).renglones.all()
+    return pedidos.crear(
+        g.compras,
+        g.obra,
+        cemex,
+        robledo,
+        renglones,
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
+    ).renglones.all()
 
 
 def _con_el_cemento_de_e2_al_8(g, propuesta) -> list:
@@ -238,7 +246,14 @@ def test_para_contar_da_los_mismos_insumos_en_el_mismo_orden_sin_leer_el_arbol(
         g.compras, g.obra, cemex, [Precio(guantes, D("40")), Precio(casco, D("90"))]
     )
     propuesta = con_el_cemento_de_e3_en_kilos(g, pedidos.propuesta(g.obra, cemex))
-    pedido = pedidos.crear(g.compras, g.obra, cemex, robledo, propuesta)
+    pedido = pedidos.crear(
+        g.compras,
+        g.obra,
+        cemex,
+        robledo,
+        propuesta,
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
+    )
     renglones = list(pedido.renglones.select_related(*CARGADO_PARA_CONTAR))
     de_la_bolsa = sorted(
         (r for r in renglones if r.articulo_id), key=lambda r: r.origen.numero, reverse=True

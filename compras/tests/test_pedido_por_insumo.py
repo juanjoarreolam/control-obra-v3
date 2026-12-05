@@ -25,6 +25,7 @@ from compras.models import EstadoDePedido, RenglonDeRecepcion, TasaDeIva
 from compras.tests import test_ajuste_de_iva as base_del_ajuste
 from compras.tests import test_ajuste_de_iva_en_el_pdf_y_la_pantalla as base_de_la_pantalla
 from compras.tests.utiles import (
+    MOTIVO_DE_AUTORIZACION,
     arboleda,
     cemento_en_tres_lotes,
     pedido_de_cemento_en_kilos,
@@ -214,7 +215,12 @@ def _por_autorizar(g, cemex, robledo):
     g.obra.umbral_de_autorizacion = D("500")
     g.obra.save()
     pedido = pedidos.crear(
-        g.compras, g.obra, cemex, robledo, _propuesta(g, cemex, solo_cemento=True)
+        g.compras,
+        g.obra,
+        cemex,
+        robledo,
+        _propuesta(g, cemex, solo_cemento=True),
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
     )
     assert pedido.estado == EstadoDePedido.POR_AUTORIZAR
     return pedido

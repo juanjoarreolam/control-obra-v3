@@ -1,4 +1,4 @@
-"""Pantallas del reporte de costo (ADR 0016) y del reporte de la bolsa.
+"""Pantallas del reporte de costo (ADR 0016), del reporte de la bolsa y del de ahorro de compra.
 
     obra     -> la vista de la obra: por tipo de insumo, el cuadre del almacén, la bolsa, los
                 contratistas y la nómina, acumulados al día que se pide (`?al=`, hoy por omisión)
@@ -10,6 +10,8 @@
     semanas  -> por semana de la obra, con «Antes de la app» primero y los acumulados
     bolsa    -> el reporte de la bolsa (`reportes.de_la_bolsa`), con lo recibido al día que se
                 pide; `bolsa_excel` es lo mismo en un libro, para quien abre la pantalla
+    ahorro   -> el reporte de ahorro de compra (`reportes.ahorro_de_compra`), de hoy: no se elige
+                fecha; `ahorro_excel` es lo mismo en un libro, para quien abre la pantalla
 
 Las tres primeras son vistas hermanas del mismo reporte: comparten ese día y se navegan con las
 pestañas de arriba.
@@ -40,7 +42,7 @@ from obras.models import Obra
 from presupuesto import vigente
 from presupuesto.acceso import PARTIDAS
 from presupuesto.hoja_de_excel import descarga
-from reportes import acceso, costo, de_la_bolsa, excel, notas
+from reportes import acceso, ahorro_de_compra, costo, de_la_bolsa, excel, notas
 
 
 def obra(request, obra_pk):
@@ -170,6 +172,24 @@ def bolsa_excel(request, obra_pk):
     return descarga(excel.de_la_bolsa(reporte), nombre)
 
 
+def ahorro(request, obra_pk):
+    obra = _del_ahorro(request, obra_pk)
+    reporte = ahorro_de_compra.reporte(obra)
+    contexto = {
+        "obra": obra,
+        "reporte": reporte,
+        "notas": notas.de_ahorro_de_compra(reporte),
+        "excel": reverse("reportes:ahorro_excel", args=[obra.pk]),
+    }
+    return render(request, "reportes/ahorro.html", contexto)
+
+
+def ahorro_excel(request, obra_pk):
+    obra = _del_ahorro(request, obra_pk)
+    libro = excel.de_ahorro_de_compra(ahorro_de_compra.reporte(obra))
+    return descarga(libro, f"ahorro-de-compra-{slugify(obra.nombre)}.xlsx")
+
+
 def _liga(nombre: str, obra, **filtros) -> str:
     """La ruta de la obra con el día del acumulado y los filtros que la vista tiene en pantalla."""
     parametros = {clave: valor for clave, valor in filtros.items() if valor is not None}
@@ -193,6 +213,14 @@ def _de_la_bolsa(request, obra_pk) -> Obra:
     """La obra, si el usuario ve los montos de su bolsa; 403 si no, o si envía algo."""
     obra = get_object_or_404(Obra, pk=obra_pk)
     acceso.REPORTE_DE_LA_BOLSA.exigir(request.user, obra, envia=request.method == "POST")
+    return obra
+
+
+def _del_ahorro(request, obra_pk) -> Obra:
+    """La obra, si el usuario ve costos y además los reportes o los montos de la bolsa; 403 si
+    no, o si envía algo."""
+    obra = get_object_or_404(Obra, pk=obra_pk)
+    acceso.AHORRO_DE_COMPRA.exigir(request.user, obra, envia=request.method == "POST")
     return obra
 
 

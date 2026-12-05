@@ -426,6 +426,7 @@ def insumo(obra, clave):
 
 
 def nuevo_pedido(quien, obra, proveedor, empresa, condiciones=""):
+    """Con motivo de autorización por si rebasa el umbral (bajo él no se guarda)."""
     return pedidos.crear(
         quien,
         obra,
@@ -433,6 +434,7 @@ def nuevo_pedido(quien, obra, proveedor, empresa, condiciones=""):
         empresa,
         pedidos.propuesta(obra, proveedor),
         condiciones=condiciones,
+        motivo_de_autorizacion="Se pide completo para no detener el frente.",
     )
 
 

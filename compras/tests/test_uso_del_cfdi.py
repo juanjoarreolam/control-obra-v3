@@ -17,7 +17,12 @@ from pypdf import PdfReader
 from compras import bolsa, cotizaciones, empresas, pedidos, proveedores, requisiciones
 from compras.cotizaciones import Precio
 from compras.models import Empresa, EstadoDePedido, Pedido
-from compras.tests.utiles import arboleda, cantidad_en_el_pedido_nuevo, clave_en_el_pedido_nuevo
+from compras.tests.utiles import (
+    MOTIVO_DE_AUTORIZACION,
+    arboleda,
+    cantidad_en_el_pedido_nuevo,
+    clave_en_el_pedido_nuevo,
+)
 from cuentas.models import Cambio
 from obras.tests.utiles import crear_administrador
 from tests.elementos import elemento, opciones
@@ -181,7 +186,13 @@ def _listo_para_pedir(g, proveedor, clave="MAT-CEM"):
 def _pedido(g, proveedor, empresa, clave="MAT-CEM", **opciones):
     _listo_para_pedir(g, proveedor, clave)
     return pedidos.crear(
-        g.compras, g.obra, proveedor, empresa, pedidos.propuesta(g.obra, proveedor), **opciones
+        g.compras,
+        g.obra,
+        proveedor,
+        empresa,
+        pedidos.propuesta(g.obra, proveedor),
+        **opciones,
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
     )
 
 

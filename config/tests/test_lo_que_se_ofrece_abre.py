@@ -30,6 +30,7 @@ from compras.cotizaciones import Precio
 from compras.models import EstadoDePedido
 from compras.tests.utiles import arboleda
 from config import pendientes
+from config.tests.utiles import MOTIVO_DE_AUTORIZACION
 from cuentas.models import Contratista, Rol
 from cuentas.tests.montos import muestra_monto
 from obras.asignaciones import asignar_rol
@@ -164,7 +165,14 @@ def _pedido(g, empresa, quien):
     requisiciones.agregar(requisicion, [g.muros(1)], g.insumo("MAT-CEM"), D("3"), motivo="Prueba")
     requisiciones.enviar(g.residente, requisicion)
     cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(g.insumo("MAT-CEM"), D("195"))])
-    return pedidos.crear(quien, g.obra, cemex, empresa, pedidos.propuesta(g.obra, cemex))
+    return pedidos.crear(
+        quien,
+        g.obra,
+        cemex,
+        empresa,
+        pedidos.propuesta(g.obra, cemex),
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
+    )
 
 
 def _navegacion_inferior(respuesta) -> str:

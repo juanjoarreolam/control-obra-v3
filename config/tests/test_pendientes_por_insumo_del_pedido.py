@@ -25,6 +25,7 @@ from compras.tests.utiles import del_cemento as _del_cemento
 from compras.tests.utiles import emitido as _emitido
 from compras.tests.utiles import propuesta_del_caso_base as _propuesta
 from config import pendientes
+from config.tests.utiles import MOTIVO_DE_AUTORIZACION
 from obras.tests.utiles import asignar, con_rol, crear_administrador, crear_usuario
 
 pytestmark = pytest.mark.django_db
@@ -75,7 +76,14 @@ def recibir(almacenista, archivos_en_memoria):
 def _por_autorizar(g, cemex, robledo, renglones):
     g.obra.umbral_de_autorizacion = D("100")
     g.obra.save()
-    pedido = pedidos.crear(g.compras, g.obra, cemex, robledo, renglones)
+    pedido = pedidos.crear(
+        g.compras,
+        g.obra,
+        cemex,
+        robledo,
+        renglones,
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
+    )
     assert pedido.estado == EstadoDePedido.POR_AUTORIZAR
     return pedido
 
