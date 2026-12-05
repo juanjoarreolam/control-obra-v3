@@ -1,13 +1,16 @@
-"""El logo y la firma de autorización de una empresa, subidos como los subiría el navegador al
-bucket en memoria (fixture `archivos_en_memoria`) para las pruebas de compras.
+"""El logo de una empresa y la firma de autorización de una obra, subidos como los subiría el
+navegador al bucket en memoria (fixture `archivos_en_memoria`) para las pruebas de compras.
 
     subir(archivos_en_memoria, prefijo, datos, tipo="image/png", formato=...) -> ficha
-    con_logo(archivos_en_memoria, quien, empresa, datos)          # `empresas.poner_logo`
-    con_firma(archivos_en_memoria, quien, empresa, datos, *, cargo, nombre="", tipo="image/png")
+    con_logo(archivos_en_memoria, quien, empresa, datos)      # `empresas.poner_logo`
+    con_firma(archivos_en_memoria, quien, obra, datos, *, cargo, nombre="", tipo="image/png")
+                                                              # `firmas_de_autorizacion.guardar`
+    firma_de(obra) -> (imagen, cargo, nombre)                 # la guardada; vacía si no tiene
 """
 
 import archivos
-from compras import empresas
+from compras import empresas, firmas_de_autorizacion
+from compras.models import FirmaDeAutorizacion
 
 
 def subir(archivos_en_memoria, prefijo, datos: bytes, tipo="image/png", formato=None) -> str:
@@ -27,9 +30,17 @@ def con_logo(archivos_en_memoria, quien, empresa, datos: bytes, tipo="image/png"
 
 
 def con_firma(
-    archivos_en_memoria, quien, empresa, datos: bytes, *, cargo: str, nombre="", tipo="image/png"
-):
-    ficha = subir(archivos_en_memoria, empresas.prefijo_de_la_firma(empresa), datos, tipo)
-    empresas.guardar_firma(quien, empresa, cargo=cargo, nombre=nombre, ficha=ficha)
-    empresa.refresh_from_db()
-    return empresa
+    archivos_en_memoria, quien, obra, datos: bytes, *, cargo: str, nombre="", tipo="image/png"
+) -> tuple[str, str, str]:
+    """Le guarda a la obra esa firma; devuelve la que quedó (`firma_de`)."""
+    ficha = subir(archivos_en_memoria, firmas_de_autorizacion.prefijo(obra), datos, tipo)
+    firmas_de_autorizacion.guardar(quien, obra, cargo=cargo, nombre=nombre, ficha=ficha)
+    return firma_de(obra)
+
+
+def firma_de(obra) -> tuple[str, str, str]:
+    """La imagen, el cargo y el nombre de la firma guardada de la obra; vacíos si no tiene fila."""
+    fila = FirmaDeAutorizacion.objects.filter(obra=obra).first()
+    if fila is None:
+        return ("", "", "")
+    return (fila.firma, fila.cargo_de_la_firma, fila.nombre_de_la_firma)

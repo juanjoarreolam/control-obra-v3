@@ -689,8 +689,8 @@ def _uso_del_cfdi(nombre: str, help_text: str):
     )
 
 
-# La firma de autorización, en la empresa y en cada pedido que se emite con ella: la imagen (la
-# clave de su copia reducida en el bucket), el cargo de quien firma y, si se quiere, su nombre.
+# La firma de autorización, en la obra y en cada pedido que se emite con ella: la imagen (la clave
+# de su copia reducida en el bucket), el cargo de quien firma y, si se quiere, su nombre.
 def _imagen_de_la_firma():
     return models.CharField(
         "imagen de la firma de autorización",
@@ -737,10 +737,6 @@ class Empresa(models.Model):
         blank=True,
         help_text="Clave en el bucket de la copia reducida que imprimen sus PDF; vacía: sin logo.",
     )
-    # La firma de autorización: la toma cada pedido al emitirse (`Pedido.firma`).
-    firma = _imagen_de_la_firma()
-    cargo_de_la_firma = _cargo_de_la_firma()
-    nombre_de_la_firma = _nombre_de_la_firma()
 
     class Meta:
         ordering = ["nombre"]
@@ -751,11 +747,33 @@ class Empresa(models.Model):
             models.UniqueConstraint(Lower("clave"), name="empresa_unica_por_clave"),
             models.UniqueConstraint(fields=["rfc"], name="empresa_unica_por_rfc"),
             models.CheckConstraint(condition=~models.Q(rfc=""), name="empresa_con_rfc"),
-            _firma_con_su_cargo("firma_de_la_empresa_con_su_cargo"),
         ]
 
     def __str__(self) -> str:
         return self.nombre
+
+
+class FirmaDeAutorizacion(models.Model):
+    """La firma de autorización de una obra: la imagen con que respalda sus pedidos, sea cual sea
+    la empresa a cuyo nombre se emiten, con el cargo de quien firma y, si se quiere, su nombre.
+    A lo más una por obra; la fila vacía (quitada) es una obra sin firma, igual que no tener fila.
+    La toma cada pedido al emitirse (`Pedido.firma`). Se maneja con
+    `compras.firmas_de_autorizacion`."""
+
+    obra = models.OneToOneField(
+        Obra, on_delete=models.CASCADE, related_name="firma_de_autorizacion"
+    )
+    firma = _imagen_de_la_firma()
+    cargo_de_la_firma = _cargo_de_la_firma()
+    nombre_de_la_firma = _nombre_de_la_firma()
+
+    class Meta:
+        verbose_name = "firma de autorización"
+        verbose_name_plural = "firmas de autorización"
+        constraints = [_firma_con_su_cargo("firma_de_la_obra_con_su_cargo")]
+
+    def __str__(self) -> str:
+        return f"firma de autorización de {self.obra}"
 
 
 class EstadoDePedido(models.TextChoices):
@@ -795,7 +813,7 @@ class Pedido(models.Model):
     """Compromiso de compra a un proveedor, a nombre de una empresa, con renglones de
     requisiciones o de la bolsa de una obra. Si su total con IVA rebasa el umbral de la obra, no
     se emite (ni tiene folio) hasta que dirección lo autoriza. Al emitirse toma la firma de
-    autorización de su empresa. Se arma con `compras.pedidos`."""
+    autorización de su obra. Se arma con `compras.pedidos`."""
 
     obra = models.ForeignKey(Obra, on_delete=models.PROTECT, related_name="pedidos")
     proveedor = models.ForeignKey(Proveedor, on_delete=models.PROTECT, related_name="pedidos")
@@ -845,8 +863,9 @@ class Pedido(models.Model):
         help_text="En pesos y con signo, lo que se suma al IVA calculado de todo el pedido; fijo "
         "al crearlo. Baja en proporción al IVA calculado de lo que sigue pedido.",
     )
-    # La firma de autorización de su empresa al emitirse (al darle folio): la conserva aunque la
-    # empresa la cambie o la quite. Vacía si se emitió sin firma (o antes de que la hubiera).
+    # La firma de autorización de su obra al emitirse (al darle folio): la conserva aunque la obra
+    # la cambie o la quite. Vacía si se emitió sin firma (o antes de que la hubiera). Los emitidos
+    # cuando la firma era de la empresa conservan la de su empresa.
     firma = _imagen_de_la_firma()
     cargo_de_la_firma = _cargo_de_la_firma()
     nombre_de_la_firma = _nombre_de_la_firma()

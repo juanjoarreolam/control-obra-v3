@@ -1,8 +1,9 @@
-"""Las imágenes de la empresa que imprimen los PDF de compras: el logo y la firma de
-autorización. Las cajas son las del prototipo (#653): el PDF dibuja cada imagen completa dentro
-de la suya, y al guardarla se reduce a lo que su caja necesita a 300 dpi.
+"""Las imágenes que imprimen los PDF de compras: el logo de la empresa y la firma de autorización
+de la obra. Las cajas son las del prototipo (#653): el PDF dibuja cada imagen completa dentro de
+la suya, y al guardarla se reduce a lo que su caja necesita a 300 dpi.
 
     CAJA_DEL_LOGO, CAJA_DE_LA_FIRMA      # (ancho, alto) en puntos de PDF
+    guardar_reducida(ficha, prefijo, formato, caja) -> clave   # ImagenRechazada con el mensaje
     reducida(datos, caja) -> (bytes, tipo)  # ImagenIlegible si no es un PNG o JPEG legible
     abrir(datos) -> PIL.Image.Image         # leída entera; ImagenIlegible igual
 
@@ -19,6 +20,8 @@ import warnings
 from PIL import Image, ImageOps
 from reportlab.lib.units import cm, inch
 
+import archivos
+
 CAJA_DEL_LOGO = (6.5 * cm, 2.2 * cm)
 CAJA_DE_LA_FIRMA = (4.5 * cm, 1.4 * cm)
 _DPI = 300
@@ -29,6 +32,26 @@ _FORMATO_DE_LA_COPIA = {"PNG": "PNG", "JPEG": "JPEG", "MPO": "JPEG"}
 
 class ImagenIlegible(Exception):
     """No es un PNG ni un JPEG que se pueda abrir."""
+
+
+class ImagenRechazada(Exception):
+    """La imagen subida no se guarda; el mensaje es para quien la subió."""
+
+
+def guardar_reducida(ficha: str, prefijo: str, formato: archivos.Formato, caja) -> str:
+    """Confirma la subida de esa ficha (solo la de `prefijo` sirve), abre la imagen y guarda su
+    copia reducida a `caja`; devuelve la clave de la copia. Lo que no sea un PNG o un JPEG
+    legible, o una ficha que no sirve, `ImagenRechazada` con el mensaje de `formato`."""
+    try:
+        subida = archivos.confirmar(ficha, prefijo, formato=formato)
+        copia, tipo = reducida(archivos.leer(subida), caja)
+        return archivos.guardar(prefijo, copia, tipo)
+    except archivos.ArchivoRechazado as rechazo:
+        raise ImagenRechazada(str(rechazo)) from rechazo
+    except ImagenIlegible:
+        raise ImagenRechazada(
+            f"{formato.sujeto} no se puede leer: {formato.de_nuevo} como imagen PNG o JPEG."
+        ) from None
 
 
 def reducida(datos: bytes, caja: tuple[float, float]) -> tuple[bytes, str]:

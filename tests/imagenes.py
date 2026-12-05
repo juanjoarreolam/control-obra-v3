@@ -1,5 +1,6 @@
 """Imágenes inventadas y lo que un PDF dibuja de ellas, para las pruebas de cualquier app: las
-firmas y fotos de la estimación al cliente (cobro) y el logo y la firma de la empresa (compras).
+firmas y fotos de la estimación al cliente (cobro) y el logo de la empresa y la firma de
+autorización de la obra (compras).
 Viven en la raíz de las pruebas porque compras no puede importar las de cobro (capas).
 
     png(ancho, alto, color=..., transparente=False) -> bytes
