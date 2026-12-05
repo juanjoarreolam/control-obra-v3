@@ -493,9 +493,12 @@ partidas, agrupada por lote, sin separar por requisición (spec #745).
   fila de la firma de la obra, sin bloquear la obra (ADR 0010).
 - El **PDF** (ReportLab, sin bibliotecas del sistema; `compras/pdf.py`) se arma en cada descarga
   del pedido emitido, solo para quien puede ver costos: el logo actual de la empresa (sin él, su
-  razón social), «Facturar a» con el uso del CFDI junto al proveedor, y las firmas («Autorizó»
-  con la firma del pedido; el cancelado sale sin ella). La solicitud de cotización lleva el mismo
-  encabezado, sin firma. Si el almacenamiento no responde o una imagen no se puede leer, no hay
+  razón social), «Facturar a» con el uso del CFDI junto al proveedor y, debajo, «Entregar en»
+  (la obra y el domicilio de su ficha) junto a «Contacto» (quien creó el pedido y el teléfono que
+  el administrador le captura en **Usuarios**), estos dos siempre los actuales; al final solo
+  firma «Autorizó» (con la firma del pedido o quien lo autorizó en la app; el cancelado sale sin
+  la imagen), y sin «Autorizó» no hay firmas. La solicitud de cotización lleva el mismo
+  encabezado, sin firma ni esas dos cajas. Si el almacenamiento no responde o una imagen no se puede leer, no hay
   PDF: la descarga lo dice para reintentar. `pedidos.correo(pedido)` arma el correo al proveedor
   con el PDF, sin mandarlo: falta configurar el servidor de correo.
 

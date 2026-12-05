@@ -56,6 +56,12 @@ class Usuario(AbstractUser):
     debe_cambiar_contrasena = models.BooleanField(
         default=False, help_text="Tiene una contraseña temporal que debe cambiar al entrar."
     )
+    telefono = models.CharField(
+        "teléfono",
+        max_length=30,
+        blank=True,
+        help_text="Sale como contacto en los pedidos que crea.",
+    )
 
     objects = UsuarioManager()
 

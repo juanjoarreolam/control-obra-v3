@@ -37,7 +37,7 @@ class FormularioDeAlta(forms.ModelForm):
 
     class Meta:
         model = Usuario
-        fields = ["username", "first_name", "last_name", "email", "es_administrador"]
+        fields = ["username", "first_name", "last_name", "email", "telefono", "es_administrador"]
 
     def clean_contrasena(self):
         contrasena = self.cleaned_data["contrasena"]
@@ -48,7 +48,7 @@ class FormularioDeAlta(forms.ModelForm):
 class FormularioDeUsuario(forms.ModelForm):
     class Meta:
         model = Usuario
-        fields = ["first_name", "last_name", "email", "is_active", "es_administrador"]
+        fields = ["first_name", "last_name", "email", "telefono", "is_active", "es_administrador"]
         labels = {"is_active": "Activo"}
 
 
