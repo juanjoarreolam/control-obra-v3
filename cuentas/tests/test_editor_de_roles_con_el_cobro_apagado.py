@@ -150,12 +150,13 @@ PRECIO = "precio_de_venta.ver"
 
 NOTA_APAGADO = (
     "«Ver el reporte de costo de la obra» exige además «Ver costos e importes», y con él abre "
-    "también el reporte de ahorro de compra. «Ver costos e importes» no abre nada solo: muestra los montos de lo que abren los demás permisos."
+    "también el reporte de ahorro de compra. «Ver costos e importes» no abre nada solo: muestra "
+    "los montos de lo que abren los demás permisos."
 )
 NOTA_ENCENDIDO = (
     "«Ver el reporte de costo de la obra» exige además «Ver costos e importes», y con él abre "
-    "también el reporte de ahorro de compra. «Ver costos e importes» y «Ver precio de venta» no abren nada solos: muestran los montos de lo que abren "
-    "los demás permisos."
+    "también el reporte de ahorro de compra. «Ver costos e importes» y «Ver precio de venta» no "
+    "abren nada solos: muestran los montos de lo que abren los demás permisos."
 )
 
 
