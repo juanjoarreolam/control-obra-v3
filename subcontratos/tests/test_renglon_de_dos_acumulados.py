@@ -175,3 +175,94 @@ def test_control_en_pesos_cerrados_y_en_un_solo_paso_el_renglon_es_precio_por_in
         capturar(pb, paso)
         renglones.append(estimar(elegido)["Muro PB"])
     assert renglones == [D("250.00"), D("250.00"), D("250.00")]
+
+
+@pytest.mark.parametrize(
+    ("dia", "paso", "renglon", "iva", "retencion", "liquido"),
+    [
+        (6, 33, "412.67", "66.03", "20.63", "458.07"),
+        (7, 67, "425.17", "68.03", "21.26", "471.94"),
+        (8, 100, "412.66", "66.03", "20.63", "458.06"),
+    ],
+    ids=["al_33", "al_67", "al_100"],
+)
+def test_a_1250_50_en_pasos_libres_cada_estimacion_cuadra_con_iva_y_retencion(
+    obra,
+    control,
+    direccion,
+    muros,
+    capturar,
+    estimar,
+    time_machine,
+    dia,
+    paso,
+    renglon,
+    iva,
+    retencion,
+    liquido,
+):
+    """El % libre (#22): al 33, al 67 y al 100 %, cada renglón es la diferencia de dos acumulados
+    (al 33 % no son los 312.63 del 25 %), con su IVA de 16 % y su retención de 5 %."""
+    renglon, iva, retencion, liquido = (D(c) for c in (renglon, iva, retencion, liquido))
+    pb = muros["Muro PB"]
+    _hoy(time_machine, 5)
+    elegido = _de(obra, control, direccion, pb, D("1250.50"))
+    for anterior_dia, anterior in ((6, 33), (7, 67), (8, 100)):
+        if anterior_dia == dia:
+            break
+        _hoy(time_machine, anterior_dia)
+        capturar(pb, anterior)
+        estimar(elegido)
+
+    _hoy(time_machine, dia)
+    capturar(pb, paso)
+    borrador = estimaciones.borrador(elegido)
+
+    assert {r.partida.nombre: r.importe for r in borrador.renglones} == {"Muro PB": renglon}
+    actual = borrador.caratula.actual
+    assert (actual.importe, actual.iva, actual.retenido, actual.liquido) == (
+        renglon,
+        iva,
+        retencion,
+        liquido,
+    )
+
+
+def test_a_1250_50_al_33_67_y_100_los_renglones_suman_el_monto_y_el_saldo_cierra_en_cero(
+    obra, control, direccion, muros, capturar, estimar, time_machine
+):
+    pb = muros["Muro PB"]
+    _hoy(time_machine, 5)
+    elegido = _de(obra, control, direccion, pb, D("1250.50"))
+    assert contratos.monto(elegido) == D("1250.50")
+
+    renglones = []
+    for dia, paso in zip((6, 7, 8), (33, 67, 100), strict=True):
+        _hoy(time_machine, dia)
+        capturar(pb, paso)
+        renglones.append(estimar(elegido)["Muro PB"])
+
+    # Redondeado cada incremento (412.67, 412.67 y 425.17) darían 1,250.51 y un saldo de -0.01.
+    assert renglones == [D("412.67"), D("425.17"), D("412.66")]
+    assert sum(renglones) == D("1250.50")
+    la_caratula = estimaciones.de(estimaciones.del_contrato(elegido)[0]).caratula
+    assert (la_caratula.importe_acumulado, la_caratula.saldo_por_ejercer) == (
+        D("1250.50"),
+        D("0.00"),
+    )
+
+
+def test_a_1250_50_lo_que_sale_del_alcance_al_33_deja_el_monto_en_lo_devengado(
+    obra, control, direccion, muros, capturar, time_machine
+):
+    pb = muros["Muro PB"]
+    _hoy(time_machine, 5)
+    elegido = _de(obra, control, direccion, pb, D("1250.50"))
+    _hoy(time_machine, 6)
+    capturar(pb, 33)
+
+    _hoy(time_machine, 7)
+    cambio = contratos.proponer_cambio(control, elegido, "Sale", contratos.Sale(en_lotes(pb, 1)))
+    contratos.autorizar_cambio(direccion, cambio)
+
+    assert contratos.monto(elegido) == D("412.67")

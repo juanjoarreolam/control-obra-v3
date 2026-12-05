@@ -19,7 +19,7 @@ from openpyxl import load_workbook
 from almacen import salidas
 from compras.tests.utiles import arboleda
 from nomina import previa
-from obras.tests.utiles import crear_usuario
+from obras.tests.utiles import crear_maistro, crear_usuario
 from presupuesto import partidas
 from presupuesto.tests.utiles import (
     modificado_en_opus,
@@ -30,6 +30,7 @@ from presupuesto.tests.utiles import (
 from reportes import costo
 from reportes.tests import accesos
 from reportes.tests import test_costo as base
+from tests.fotos_de_avance import capturar_con_foto
 
 pytestmark = pytest.mark.django_db
 
@@ -496,3 +497,31 @@ def test_un_lote_de_otra_obra_no_se_descarga(client, g):
 
     url = _url("reportes:partidas_excel", g.obra, lote=otra.muros(1).lote.pk)
     assert client.get(url).status_code == 404
+
+
+def test_el_excel_por_partida_lleva_el_avance_libre_en_su_columna_avance(
+    client, g, archivos_en_memoria
+):
+    """Cimentación del Edificio 1 capturada al 40 % (#22): su «Avance %» dice 40 y su ganado es el
+    40 % de su presupuesto, no el 25 ni el 50. La columna ya no se llama «Paso %»."""
+    cimentacion = g.cimentacion(1)
+    capturar_con_foto(
+        archivos_en_memoria,
+        g.residente,
+        g.obra,
+        [cimentacion],
+        40,
+        maistro=crear_maistro(g.obra, nombre="Chuy Ibarra"),
+    )
+    client.force_login(g.direccion)
+
+    filas = _filas(_libro(client.get(_url("reportes:partidas_excel", g.obra))))
+
+    encabezado = filas[0]
+    assert encabezado[3:5] == ("Avance %", "Ganado")
+    assert "Paso %" not in encabezado
+    (fila,) = [f for f in filas if f[0] == "Cimentación · Entrega de Edificio 1"]
+    presupuesto, avance, ganado = (_numero(c) for c in fila[2:5])
+    assert avance == 40
+    assert presupuesto == D("13332.44")  # sin la bolsa: 13,332.4444
+    assert ganado == D("5332.98")  # el 40 %: el 25 daría 3,333.11 y el 50, 6,666.22

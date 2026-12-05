@@ -1510,6 +1510,11 @@ a.avance__paso:not([aria-current]):hover { color: var(--text); }
 a.avance__paso:focus-visible { z-index: 2; }
 .avance__paso input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
 .avance__paso:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* El % de una captura (avance/_atajos_y_otra.html): los atajos y «Otra», y el campo de «Otra». */
+.avance__valor { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+.avance__valor .avance__pasos { flex: 1 1 18rem; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.avance__campo-otra { display: inline-flex; align-items: center; gap: 0.5rem; }
+.avance__campo-otra input { width: 4.5rem; min-height: var(--control); }
 .avance__en-masa { display: flex; flex-direction: column; gap: 1rem; padding: 0.875rem; margin: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radio); }
 .avance__en-masa legend { padding: 0 0.25rem; font-weight: 650; }
 .avance__en-masa label { display: block; font-weight: 550; }
@@ -2797,6 +2802,7 @@ div.texto-corrido { display: flex; flex-direction: column; gap: 0.375rem; }
   }
   .hoja-de-avance .avance__partida { min-height: var(--tactil); }
   .hoja-de-avance .avance__renglon .avance__pasos { grid-template-columns: repeat(5, 3.25rem); }
+  .hoja-de-avance .avance__renglon .avance__valor .avance__pasos { flex: none; grid-template-columns: repeat(6, 3.25rem); }
   .hoja-de-avance .avance__renglon .avance__paso { min-height: var(--control); }
   .hoja-de-avance .avance__renglon > p { grid-column: 2 / -1; text-align: right; }
   .hoja-de-avance .avance__renglon > .boton { align-self: center; }
