@@ -16,8 +16,8 @@
 
   <div class="titulo">
     <h1>Lo retenido a contratistas</h1>
-    <p class="tenue texto-corrido">Por contrato y por retención, lo que se le ha retenido a cada contratista en {{ obra.nombre }}, lo que ya se le devolvió y lo que falta por devolverle. Cuenta lo retenido a la fecha de alta de cada contrato y sus estimaciones autorizadas, no las por autorizar ni los borradores.</p>
-    <p class="tenue texto-corrido" data-deducciones>Las deducciones al contratista no están aquí: son descuentos que no se le devuelven.</p>
+    <p class="tenue texto-corrido">Por contrato y por retención, lo que se le ha retenido a cada contratista en {{ obra.nombre }}, lo que ya se le devolvió y lo que falta por devolverle. Entran los contratos autorizados: de cada uno cuenta lo retenido a la fecha de alta y sus estimaciones autorizadas, no las por autorizar ni el borrador.</p>
+    <p class="tenue texto-corrido" data-deducciones-no-se-devuelven>Las deducciones al contratista no están aquí: son descuentos que no se le devuelven.</p>
   </div>
 
   {% if retenido.contratistas %}
@@ -39,13 +39,13 @@
             </thead>
             <tbody>
               {% for del_contrato in del_contratista.contratos %}
-                {% for saldo in del_contrato.saldos %}
-                  <tr data-renglon="{{ del_contrato.contrato.folio }} · {{ saldo.retencion.nombre }}">
+                {% for renglon in del_contrato.renglones %}
+                  <tr data-renglon="{{ del_contrato.contrato.folio }} · {{ renglon.saldo.retencion.nombre }}">
                     <td class="celda--folio"><a class="folio" href="{% url 'subcontratos:contrato' del_contrato.contrato.pk %}">{{ del_contrato.contrato.folio }}</a></td>
-                    <td class="celda--titulo">{{ saldo.retencion.nombre }}</td>
-                    <td class="numero" data-retenido>{{ saldo.retenido|pesos }}</td>
-                    <td class="numero" data-devuelto>{{ saldo.devuelto|pesos }}</td>
-                    <td class="numero" data-por-devolver>{{ saldo.por_devolver|pesos }}</td>
+                    <td class="celda--titulo">{{ renglon.saldo.retencion.nombre }}{% if renglon.falta_lo_retenido_al_alta %}<br><span class="tenue" data-falta-lo-retenido-al-alta>Se le devolvió más de lo retenido: falta capturar lo retenido a la fecha de alta.</span>{% endif %}</td>
+                    <td class="numero" data-retenido>{{ renglon.saldo.retenido|pesos }}</td>
+                    <td class="numero" data-devuelto>{{ renglon.saldo.devuelto|pesos }}</td>
+                    <td class="numero" data-por-devolver>{{ renglon.por_devolver|pesos }}</td>
                   </tr>
                 {% endfor %}
               {% endfor %}
@@ -71,7 +71,7 @@
         <table>
           <thead>
             <tr>
-              <th scope="col"></th>
+              <th scope="col"><span class="solo-lector">Obra</span></th>
               <th scope="col" class="numero">Retenido</th>
               <th scope="col" class="numero">Devuelto</th>
               <th scope="col" class="numero">Por devolver</th>

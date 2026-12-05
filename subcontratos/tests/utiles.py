@@ -48,13 +48,14 @@ def contrato(
 ):
     """Un contrato en borrador del contratista `de` (se crea si no existe), con IVA de 16 % salvo
     que `datos` diga otra cosa. Sin `retenciones` en `datos`, lleva solo su «Retención»
-    (`la_retencion`): de `retencion` % (5 %) y `retencion_acumulada` retenido a la fecha de alta."""
+    (`solo_la_retencion`): de `retencion` % (5 %) y `retencion_acumulada` retenido a la fecha de
+    alta."""
     datos = {"iva": Decimal("16"), **datos}
-    datos.setdefault("retenciones", la_retencion(retencion, retencion_acumulada))
+    datos.setdefault("retenciones", solo_la_retencion(retencion, retencion_acumulada))
     return contratos.dar_de_alta(quien, obra, tipo=tipo, contratista=contratista(de), **datos)
 
 
-def la_retencion(porcentaje, retenido=0) -> list[contratos.RetencionDelAlta]:
+def solo_la_retencion(porcentaje, retenido=0) -> list[contratos.RetencionDelAlta]:
     """La «Retención» (`contratos.RETENCION`) de ese % y lo retenido a la fecha de alta, como la
     recibe el alta; ninguna con los dos en cero."""
     if not (porcentaje or retenido):

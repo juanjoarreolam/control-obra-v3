@@ -210,10 +210,6 @@ class Caratula:
     def retenido(self) -> Decimal:
         return self.alta.retenido + self._suma(lambda f: f.retenido)
 
-    def retenido_de(self, retencion: RetencionDelContrato) -> Decimal:
-        """Lo retenido de `retencion`: lo de su fecha de alta más lo de cada fila."""
-        return retencion.retenido_al_alta + self._suma(lambda f: f.retenido_de(retencion))
-
     @property
     def por_retencion(self) -> list[SaldoDeRetencion]:
         """Cada retención del contrato, en su orden, con lo de su fecha de alta y lo de todas las
@@ -408,25 +404,24 @@ def devuelto_en_cada_estimacion() -> Coalesce:
     """Σ devoluciones de retención de cada estimación de una consulta de
     `EstimacionDeSubcontrato`, en la misma consulta; cero si no lleva ninguna. La aritmética de
     `Fila.devuelto`, para quien lee muchas a la vez."""
-    suma = (
-        DevolucionDeRetencion.objects.filter(estimacion=OuterRef("pk"))
-        .values("estimacion")
-        .annotate(suma=Sum("monto"))
-        .values("suma")
-    )
-    return Coalesce(
-        Subquery(suma), Value(CERO), output_field=DecimalField(max_digits=16, decimal_places=2)
-    )
+    return _suma_en_cada_estimacion(DevolucionDeRetencion, "monto")
 
 
 def retenido_en_cada_estimacion() -> Coalesce:
-    """Σ retenciones aplicadas (la sobrescrita si la hay; si no, la calculada que congeló) de cada
-    estimación enviada de una consulta de `EstimacionDeSubcontrato`, en la misma consulta; cero
-    si no lleva ninguna. La aritmética de `Fila.retenido`, para quien lee muchas a la vez."""
+    """Σ retenciones aplicadas de cada estimación enviada de una consulta de
+    `EstimacionDeSubcontrato`, en la misma consulta; cero si no lleva ninguna. La aritmética de
+    `Fila.retenido`, para quien lee muchas a la vez: la regla de `Sobrescribible.aplicada` (la
+    sobrescrita si la hay; si no, la calculada que congeló), en la base."""
+    return _suma_en_cada_estimacion(RetencionDeLaEstimacion, Coalesce("sobrescrita", "calculada"))
+
+
+def _suma_en_cada_estimacion(modelo, que) -> Coalesce:
+    """Σ `que` de las filas de `modelo` (con su `estimacion`) de cada estimación de la
+    consulta, como subconsulta; cero si no lleva ninguna."""
     suma = (
-        RetencionDeLaEstimacion.objects.filter(estimacion=OuterRef("pk"))
+        modelo.objects.filter(estimacion=OuterRef("pk"))
         .values("estimacion")
-        .annotate(suma=Sum(Coalesce("sobrescrita", "calculada")))
+        .annotate(suma=Sum(que))
         .values("suma")
     )
     return Coalesce(

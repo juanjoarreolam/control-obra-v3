@@ -330,7 +330,7 @@ def test_un_cambio_no_cambia_nada_hasta_que_dirección_lo_autoriza(obra, control
         contratos.Entra(n1.clave, en_lotes(n1, 2), D("2000")),
         contratos.Precio(pb.clave, D("1100")),
         contratos.Iva(D("8")),
-        contratos.Retencion(D("0"), contratos.RETENCION),
+        contratos.Retencion(D("0"), elegido.retenciones.get()),
         contratos.Anticipo(D("30000"), datetime.date(2026, 10, 15)),
     )
 

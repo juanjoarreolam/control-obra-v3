@@ -3,7 +3,6 @@ estimación enviada puede llevar importe cero (la que solo devuelve). Lo retenid
 devolvió como retención sobrescrita en negativo pasa a devoluciones en `0012`."""
 
 import django.db.models.deletion
-from django.conf import settings
 from django.db import migrations, models
 
 
@@ -11,7 +10,6 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('subcontratos', '0010_los_cambios_de_retencion_que_ya_habia'),
-        migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
     operations = [

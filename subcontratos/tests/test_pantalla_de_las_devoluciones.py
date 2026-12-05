@@ -21,7 +21,7 @@ from avance.tests.utiles import el_maistro
 from subcontratos import contratos, estimaciones
 from subcontratos.models import EstadoDeEstimacion
 from subcontratos.tests.utiles import autorizado, con_alcance, con_rol, contrato, en_lotes
-from tests.elementos import elemento, elementos
+from tests.elementos import elemento, elementos, mensajes, texto
 from tests.fotos_de_avance import capturar_con_foto
 
 pytestmark = pytest.mark.django_db
@@ -33,14 +33,6 @@ NO_SE_DEVUELVEN = "Las deducciones son descuentos que no se le devuelven al cont
 
 def _url(nombre, *args):
     return reverse(f"subcontratos:{nombre}", args=args)
-
-
-def _texto(html: str) -> str:
-    return " ".join(re.sub(r"<[^>]+>", " ", html).split())
-
-
-def _mensajes(respuesta) -> list[str]:
-    return [str(m) for m in respuesta.context["messages"]] if respuesta.context else []
 
 
 def _hoy(time_machine, dia: int):
@@ -116,10 +108,17 @@ def test_junto_a_cada_retencion_se_ve_lo_que_tiene_por_devolver(
 ):
     html = _borrador(client, control, con_una_autorizada)
 
-    opciones = [_texto(o) for o in elementos(html, "[data-retencion-por-devolver]")]
+    opciones = [texto(o) for o in elementos(html, "[data-retencion-por-devolver]")]
     assert opciones == [f"{FONDO} · $3,617.28 por devolver", f"{VICIOS} · $246.91 por devolver"]
     # La retención que el borrador sí lleva, a la vista en su carátula: no cuenta para el tope.
     assert "$617.28" in elemento(html, "[data-caratula-del-periodo]")
+    # Los saldos del contrato en la carátula sí la cuentan ($3,617.28 + $617.28): la devolución
+    # dice por qué su cifra es otra.
+    por_devolver = elemento(html, f'[data-por-devolver-de-la-retencion="{FONDO}"]')
+    assert texto(por_devolver) == "$4,234.56"
+    assert "no cuenta lo que este borrador le retiene" in texto(
+        elemento(html, "[data-agregar-devolucion]")
+    )
 
 
 def test_control_agrega_la_devolucion_que_suma_al_liquido_sin_iva_y_la_quita(
@@ -134,11 +133,11 @@ def test_control_agrega_la_devolucion_que_suma_al_liquido_sin_iva_y_la_quita(
         follow=True,
     )
 
-    assert "Devolución agregada." in _mensajes(agregada)
+    assert "Devolución agregada." in mensajes(agregada.text)
     html = agregada.text
     (renglon,) = elementos(html, "[data-devolucion]")
-    assert _texto(renglon).startswith(f"{FONDO} $1,000.00")
-    periodo = _texto(elemento(html, "[data-caratula-del-periodo]"))
+    assert texto(renglon).startswith(f"{FONDO} $1,000.00")
+    periodo = texto(elemento(html, "[data-caratula-del-periodo]"))
     assert f"Devolución de {FONDO} (sin IVA) $1,000.00" in periodo
     assert "IVA (16 %) $1,777.78" in periodo
     assert "Líquido a pagar $12,874.69" in periodo
@@ -146,9 +145,9 @@ def test_control_agrega_la_devolucion_que_suma_al_liquido_sin_iva_y_la_quita(
     quitar = re.search(r'action="([^"]+/quitar/)"', renglon)[1]
     quitada = client.post(quitar, follow=True)
 
-    assert "Devolución quitada." in _mensajes(quitada)
+    assert "Devolución quitada." in mensajes(quitada.text)
     assert not elementos(quitada.text, "[data-devolucion]")
-    periodo = _texto(elemento(quitada.text, "[data-caratula-del-periodo]"))
+    periodo = texto(elemento(quitada.text, "[data-caratula-del-periodo]"))
     assert "Devolución de" not in periodo
     assert "Líquido a pagar $11,874.69" in periodo  # control: la carátula sí está
 
@@ -161,12 +160,12 @@ def test_la_pantalla_no_agrega_una_devolucion_de_cero_o_menos(client, control, c
 
     respuesta = client.post(url, {"retencion": fondo.pk, "monto": monto}, follow=True)
 
-    assert "Elige la retención y escribe un monto mayor que cero." in _mensajes(respuesta)
+    assert "Elige la retención y escribe un monto mayor que cero." in mensajes(respuesta.text)
     assert not elementos(respuesta.text, "[data-devolucion]")
     # Control: de un centavo sí la agrega.
-    de_un_centavo = client.post(url, {"retencion": fondo.pk, "monto": "0.02"}, follow=True)
+    de_un_centavo = client.post(url, {"retencion": fondo.pk, "monto": "0.01"}, follow=True)
     (renglon,) = elementos(de_un_centavo.text, "[data-devolucion]")
-    assert _texto(renglon).startswith(f"{FONDO} $0.02")
+    assert texto(renglon).startswith(f"{FONDO} $0.01")
 
 
 def test_quien_ve_sin_editar_no_agrega_ni_quita_devoluciones(
@@ -203,7 +202,7 @@ def test_direccion_ve_la_devolucion_al_autorizar_y_la_caratula_da_lo_devuelto_y_
     por_autorizar = client.get(_url("estimacion", enviada.pk)).text
 
     assert "Autorizar estimación" in elemento(por_autorizar, "[data-autorizacion]")
-    periodo = _texto(elemento(por_autorizar, "[data-caratula-del-periodo]"))
+    periodo = texto(elemento(por_autorizar, "[data-caratula-del-periodo]"))
     assert f"{FONDO} (sobre el importe sin IVA) {MENOS}$617.28" in periodo
     assert f"Devolución de {FONDO} (sin IVA) $1,000.00" in periodo
     assert "Líquido a pagar $12,874.69" in periodo
@@ -213,7 +212,7 @@ def test_direccion_ve_la_devolucion_al_autorizar_y_la_caratula_da_lo_devuelto_y_
 
     def saldos(nombre: str) -> tuple[str, ...]:
         return tuple(
-            _texto(elemento(autorizada, f'[data-{que}-de-la-retencion="{nombre}"]'))
+            texto(elemento(autorizada, f'[data-{que}-de-la-retencion="{nombre}"]'))
             for que in ("retenido", "devuelto", "por-devolver")
         )
 
@@ -248,31 +247,59 @@ def test_la_retencion_en_negativo_se_rechaza_y_dice_que_se_use_una_devolucion(
         url, {"retencion": suya, "monto": "-100", "motivo": "Se libera el fondo"}, follow=True
     )
 
-    assert estimaciones.RETENCION_DE_CERO_O_MAS in _mensajes(negativa)
+    assert estimaciones.RETENCION_DE_CERO_O_MAS in mensajes(negativa.text)
     assert not con_retencion.estimaciones.filter(retenciones__isnull=False).exists()
     en_cero = client.post(
         url, {"retencion": suya, "monto": "0", "motivo": "Sin fondo"}, follow=True
     )
-    assert "Retención guardada." in _mensajes(en_cero)
-    periodo = _texto(elemento(en_cero.text, "[data-caratula-del-periodo]"))
-    assert f"{MENOS}$0.00 en lugar de $617.28 calculados: Sin fondo" in periodo
+    assert mensajes(en_cero.text) == ["Se guardó «Retención»."]
+    periodo = texto(elemento(en_cero.text, "[data-caratula-del-periodo]"))
+    assert "Retención (sobre el importe sin IVA) $0.00 en lugar de $617.28 calculados" in periodo
+
+
+@pytest.mark.parametrize(
+    ("monto", "motivo", "dice"),
+    [
+        ("abc", "Lo pactado", "Monto: Introduzca un número."),
+        (
+            "100",
+            "x" * 501,
+            "Motivo: Asegúrese de que este valor tenga como máximo 500 caracteres (tiene 501).",
+        ),
+    ],
+    ids=["monto-que-no-es-numero", "motivo-de-501"],
+)
+def test_sobrescribir_una_retencion_con_otro_error_lo_dice_y_no_pide_una_devolucion(
+    client, control, con_fondo, monto, motivo, dice
+):
+    url = _url("retencion_del_borrador", con_fondo.pk)
+    fondo = con_fondo.retenciones.get(nombre=FONDO).pk
+    client.force_login(control)
+
+    rechazada = client.post(
+        url, {"retencion": fondo, "monto": monto, "motivo": motivo}, follow=True
+    )
+
+    assert mensajes(rechazada.text) == [dice]
+    assert not con_fondo.estimaciones.filter(retenciones__isnull=False).exists()
+    # Control: con monto y motivo válidos se guarda, y el mensaje la nombra.
+    guardada = client.post(url, {"retencion": fondo, "monto": "100", "motivo": "Lo pactado"})
+    assert mensajes(client.get(guardada.url).text) == [f"Se guardó «{FONDO}»."]
 
 
 def test_el_borrador_y_la_estimacion_dicen_que_las_deducciones_no_se_devuelven(
     client, control, direccion, con_fondo
 ):
     borrador = _borrador(client, control, con_fondo)
-    assert NO_SE_DEVUELVEN in _texto(elemento(borrador, "[data-deducciones-no-se-devuelven]"))
+    assert NO_SE_DEVUELVEN in texto(elemento(borrador, "[data-deducciones-no-se-devuelven]"))
     assert "Material surtido" in elemento(borrador, "[data-deducciones]")
 
     enviada = estimaciones.enviar(control, con_fondo)
     client.force_login(direccion)
     pantalla = client.get(_url("estimacion", enviada.pk)).text
 
-    assert NO_SE_DEVUELVEN in _texto(elemento(pantalla, "[data-deducciones-no-se-devuelven]"))
-    assert "Deducción: Material surtido" in _texto(
-        elemento(pantalla, "[data-caratula-del-periodo]")
-    )
+    assert NO_SE_DEVUELVEN in texto(elemento(pantalla, "[data-deducciones-no-se-devuelven]"))
+    assert "Deducción: Material surtido" in texto(elemento(pantalla, "[data-caratula-del-periodo]"))
 
 
 def test_la_estimacion_sin_deducciones_tambien_dice_que_no_se_devuelven(
@@ -284,4 +311,4 @@ def test_la_estimacion_sin_deducciones_tambien_dice_que_no_se_devuelven(
 
     pantalla = client.get(_url("estimacion", autorizada.pk)).text
 
-    assert NO_SE_DEVUELVEN in _texto(elemento(pantalla, "[data-deducciones-no-se-devuelven]"))
+    assert NO_SE_DEVUELVEN in texto(elemento(pantalla, "[data-deducciones-no-se-devuelven]"))

@@ -309,7 +309,7 @@
           <dt>Ya estimado a la fecha de alta</dt><dd data-saldo-ya-estimado>${{ contrato.ya_estimado|floatformat:"2g" }}</dd>
           <dt>Anticipo por amortizar a la fecha de alta</dt><dd data-saldo-anticipo-por-amortizar>${{ contrato.anticipo_por_amortizar|floatformat:"2g" }}</dd>
           {% for r in retenciones %}
-            <dt>{{ r.nombre }} retenido a la fecha de alta</dt><dd data-saldo-retencion-acumulada="{{ r.nombre }}">${{ r.retenido|floatformat:"2g" }}</dd>
+            <dt>{{ r.nombre }} retenido a la fecha de alta</dt><dd data-saldo-retencion-acumulada="{{ r.nombre }}">{{ r.retenido_al_alta|pesos }}</dd>
           {% endfor %}
         {% endif %}
       </dl>

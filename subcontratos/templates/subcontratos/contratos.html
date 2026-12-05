@@ -67,7 +67,10 @@
           {% csrf_token %}
           {{ form }}
           {% include "subcontratos/_retenciones_del_alta.html" %}
-          <button type="submit" class="boton">Dar de alta</button>
+          <div class="acciones">
+            <button type="submit" class="boton">Dar de alta</button>
+            {% include "subcontratos/_otra_retencion.html" %}
+          </div>
         </form>
       </div>
     </section>

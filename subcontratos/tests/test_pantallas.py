@@ -14,6 +14,7 @@ from cuentas.tests.montos import muestra_monto
 from obras.asignaciones import asignar_rol
 from obras.tests.utiles import asignar, crear_usuario
 from subcontratos import contratos
+from subcontratos.forms import FormularioDeAnticipo, FormularioDeDeduccion, FormularioDelRenglon
 from subcontratos.models import (
     CambioAlContrato,
     ContratoConContratista,
@@ -569,7 +570,7 @@ def test_las_vistas_del_cambio_preguntan_por_quien_lo_propuso_y_no_por_quien_env
     )
     dos = contratos.proponer_cambio(gerente, c1, "Baja el IVA", contratos.Iva(D("8")))
     tres = contratos.proponer_cambio(
-        control, c1, "Baja la retención", contratos.Retencion(D("3"), contratos.RETENCION)
+        control, c1, "Baja la retención", contratos.Retencion(D("3"), c1.retenciones.get())
     )
     client.force_login(gerente)
 
@@ -596,3 +597,18 @@ def test_las_vistas_del_cambio_preguntan_por_quien_lo_propuso_y_no_por_quien_env
     client.post(_url("autorizar_cambio", dos.pk))
     dos.refresh_from_db()
     assert dos.estado == EstadoDeCambio.AUTORIZADO
+
+
+@pytest.mark.parametrize(
+    ("formulario", "datos", "campo"),
+    [
+        (FormularioDeAnticipo, {"fecha": "2026-10-05"}, "monto"),
+        (FormularioDelRenglon, {}, "precio"),
+        (FormularioDeDeduccion, {"texto": "Préstamo"}, "monto"),
+    ],
+    ids=["anticipo", "precio-del-renglon", "deduccion"],
+)
+def test_un_centavo_es_el_monto_mas_chico_que_aceptan_los_formularios(formulario, datos, campo):
+    assert formulario(datos | {campo: "0.01"}).is_valid()
+    # Control: cero no.
+    assert not formulario(datos | {campo: "0"}).is_valid()

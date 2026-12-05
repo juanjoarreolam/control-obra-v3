@@ -22,6 +22,7 @@ from subcontratos import contratos, estimaciones
 from subcontratos.models import ContratoConContratista, RetencionDelContrato
 from subcontratos.tests.utiles import autorizado, con_alcance, contratista, en_lotes
 from tests.elementos import elemento, elementos, mensajes, texto
+from tests.envio import como_datos, lo_que_manda
 from tests.fotos_de_avance import capturar_con_foto
 
 pytestmark = pytest.mark.django_db
@@ -336,7 +337,10 @@ def test_la_enviada_sigue_en_617_28_aunque_un_cambio_autorizado_baje_fondo_a_3_p
 ):
     enviada = estimaciones.enviar(control, con_dos)
     cambio = contratos.proponer_cambio(
-        control, con_dos, "Convenio del fondo", contratos.Retencion(D("3"), FONDO)
+        control,
+        con_dos,
+        "Convenio del fondo",
+        contratos.Retencion(D("3"), con_dos.retenciones.get(nombre=FONDO)),
     )
     contratos.autorizar_cambio(direccion, cambio)
 
@@ -434,9 +438,7 @@ def test_el_alta_en_pantalla_con_el_nombre_repetido_dice_por_que_y_no_da_de_alta
 
     assert respuesta.status_code == 200
     assert not ContratoConContratista.objects.exists()
-    assert "otra retención que se llama «fondo de garantía»" in texto(
-        elemento(respuesta.text, "#nuevo")
-    )
+    assert "ya lleva una retención «fondo de garantía»" in texto(elemento(respuesta.text, "#nuevo"))
 
 
 def test_el_alta_en_pantalla_con_una_fila_sin_nombre_la_senala(client, obra, control):
@@ -460,6 +462,38 @@ def test_el_alta_en_pantalla_rechaza_el_100_01_por_ciento(client, obra, control)
     # Control: con 100 % se da de alta.
     client.post(_url("contratos", obra.pk), _alta_en_pantalla((FONDO, "100", "0")))
     assert _lista(ContratoConContratista.objects.get()) == [(FONDO, D("100.00"), D("0.00"))]
+
+
+def test_el_alta_en_pantalla_pide_otra_fila_de_retenciones_sin_guardar_ni_tope(
+    client, obra, control
+):
+    client.force_login(control)
+    tres = [(FONDO, "5", "3000"), (VICIOS, "2", "0"), ("Limpieza", "1", "0")]
+
+    otra = client.post(
+        _url("contratos", obra.pk), _alta_en_pantalla(*tres) | {"otra_retencion": ""}
+    )
+
+    assert otra.status_code == 200
+    assert not ContratoConContratista.objects.exists()
+    nuevo = elemento(otra.text, "#nuevo")
+    filas = elementos(nuevo, "[data-retencion-del-alta]")
+    assert len(filas) == 4  # las tres escritas y una vacía más
+    assert f'value="{FONDO}"' in filas[0] and 'value="3000"' in filas[0]
+    assert 'value="Limpieza"' in filas[2]
+    assert "errorlist" not in nuevo  # lo escrito se revisa al dar de alta, no al pedir otra
+    # La cuarta entra al dar de alta, con lo que la pantalla manda.
+    datos = como_datos(lo_que_manda(otra.text, "#nuevo"))
+    datos |= {"retenciones-3-nombre": ["Calidad"], "retenciones-3-porcentaje": ["0.5"]}
+    alta = client.post(_url("contratos", obra.pk), datos)
+    elegido = ContratoConContratista.objects.get()
+    assert alta.url == _url("contrato", elegido.pk)
+    assert _lista(elegido) == [
+        (FONDO, D("5.00"), D("3000.00")),
+        (VICIOS, D("2.00"), D("0.00")),
+        ("Limpieza", D("1.00"), D("0.00")),
+        ("Calidad", D("0.50"), D("0.00")),
+    ]
 
 
 def test_los_datos_del_borrador_traen_sus_retenciones_y_las_cambian(client, obra, control):
@@ -539,7 +573,7 @@ def test_el_borrador_pinta_cada_retencion_y_sobrescribe_la_elegida(client, contr
     html = client.get(_url("borrador", con_dos.pk)).text
     assert _retenciones_del_periodo(html) == [
         (FONDO, f"{MENOS}$617.28"),
-        (VICIOS, f"{MENOS}$0.00 en lugar de $246.91 calculados: Sin vicios"),
+        (VICIOS, "$0.00 en lugar de $246.91 calculados: Sin vicios"),
     ]
 
 

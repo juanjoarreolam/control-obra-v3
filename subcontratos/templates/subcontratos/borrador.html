@@ -55,9 +55,9 @@
         <div class="seccion__cab">
           <h2 id="deducciones">Deducciones{% if contenido.deducciones %} <span class="seccion__cuenta">{{ contenido.deducciones|length }}</span>{% endif %}</h2>
         </div>
-        <p class="tenue texto-corrido" data-deducciones-no-se-devuelven>Las deducciones son descuentos que no se le devuelven al contratista: lo que se le retiene para devolvérselo después va en las retenciones del contrato.</p>
+        {% include "subcontratos/_las_deducciones_no_se_devuelven.html" %}
         {% if contenido.deducciones %}
-          <div class="tabla tabla--apilada tabla--deducciones">
+          <div class="tabla tabla--apilada tabla--quitables">
             <table>
               <thead>
                 <tr>
@@ -71,7 +71,7 @@
                   <tr>
                     <td>{{ d.texto }}</td>
                     <td class="numero" data-etiqueta="Monto"><strong>${{ d.monto|floatformat:"2g" }}</strong></td>
-                    <td class="deducciones__accion">
+                    <td class="celda--accion">
                       <form method="post" action="{% url 'subcontratos:quitar_deduccion' d.pk %}">
                         {% csrf_token %}
                         <button type="submit" class="boton boton--secundario">Quitar</button>
@@ -102,7 +102,7 @@
           </div>
           <p class="tenue texto-corrido">Le regresan al contratista lo que una retención tiene por devolver, sin rebasarlo: suman al líquido, sin IVA.</p>
           {% if contenido.devoluciones %}
-            <div class="tabla tabla--apilada tabla--deducciones">
+            <div class="tabla tabla--apilada tabla--quitables">
               <table>
                 <thead>
                   <tr>
@@ -116,7 +116,7 @@
                     <tr data-devolucion>
                       <td>{{ d.retencion.nombre }}</td>
                       <td class="numero" data-etiqueta="Monto"><strong>{{ d.monto|pesos }}</strong></td>
-                      <td class="deducciones__accion">
+                      <td class="celda--accion">
                         <form method="post" action="{% url 'subcontratos:quitar_devolucion' d.pk %}">
                           {% csrf_token %}
                           <button type="submit" class="boton boton--secundario">Quitar</button>
@@ -142,7 +142,7 @@
       {% endif %}
 
       <section class="seccion" aria-labelledby="sobrescribir" data-sobrescribir>
-        <div class="seccion__cab"><h2 id="sobrescribir">Sobrescribir amortización o retención</h2></div>
+        <div class="seccion__cab"><h2 id="sobrescribir">Sobrescribir la amortización o una retención</h2></div>
         <p class="tenue texto-corrido">Para lo que el contrato no prevé, con un monto de cero o más: la calculada se conserva y el motivo sale en la carátula.</p>
         <div class="acciones">
           <details class="accion accion--angosta">

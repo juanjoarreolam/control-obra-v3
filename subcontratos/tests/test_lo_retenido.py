@@ -21,7 +21,7 @@ from cuentas.models import Rol
 from obras.asignaciones import asignar_rol
 from subcontratos import caratula, estimaciones, retenido
 from subcontratos.contratos import RetencionDelAlta
-from subcontratos.models import EstadoDeEstimacion
+from subcontratos.models import DevolucionDeRetencion, EstadoDeEstimacion
 from subcontratos.tests.utiles import (
     BLOCK,
     HERRERIA,
@@ -114,14 +114,14 @@ def _filas(lo_retenido) -> list[tuple[str, str, str, D, D, D]]:
         (
             del_contratista.contratista.nombre,
             del_contrato.contrato.folio,
-            saldo.retencion.nombre,
-            saldo.retenido,
-            saldo.devuelto,
-            saldo.por_devolver,
+            renglon.saldo.retencion.nombre,
+            renglon.saldo.retenido,
+            renglon.saldo.devuelto,
+            renglon.por_devolver,
         )
         for del_contratista in lo_retenido.contratistas
         for del_contrato in del_contratista.contratos
-        for saldo in del_contrato.saldos
+        for renglon in del_contrato.renglones
     ]
 
 
@@ -259,6 +259,45 @@ def test_los_contratistas_van_por_nombre_y_sus_contratos_por_numero(
     ]
 
 
+PINTORES = "Pintores del Centro"
+
+
+@pytest.fixture
+def devuelto_de_mas(obra, control, direccion, muros, capturar, los_datos):
+    """Además de los datos, el C-3 de Pintores del Centro, autorizado, con «Fondo de garantía» de
+    0 % y nada retenido a la fecha de alta, y su Estimación 1, autorizada, con una devolución de
+    $2,000.00 de Fondo: retenido $0.00 y devuelto $2,000.00. Así deja la migración `0012` a un
+    contrato que liberó retención y al que no se le capturó lo retenido a la fecha de alta; la app
+    no deja devolver más de lo retenido, por eso la devolución se pone directo en la base."""
+    c3 = contrato(obra, control, PINTORES, retenciones=[RetencionDelAlta(FONDO, D("0"))])
+    autorizado(con_alcance(c3, muros["Muro N3"], D("1000"), 3), control, direccion)
+    capturar("Muro N3", 3, 100)
+    autorizada = estimacion_autorizada(c3, control, direccion)
+    DevolucionDeRetencion.objects.create(
+        estimacion=autorizada, retencion=c3.retenciones.get(), monto=D("2000")
+    )
+    return c3
+
+
+def test_lo_devuelto_de_mas_no_queda_por_devolver_en_negativo_ni_resta_de_los_totales(
+    obra, devuelto_de_mas
+):
+    lo_retenido = retenido.de_la_obra(obra)
+
+    assert _filas(lo_retenido)[-1] == (PINTORES, "C-3", FONDO, D("0.00"), D("2000.00"), D("0"))
+    assert _totales(lo_retenido) == {BLOCK: D("2864.19"), HERRERIA: D("400.00"), PINTORES: D("0")}
+    total = lo_retenido.total
+    assert (total.retenido, total.devuelto, total.por_devolver) == (
+        D("4264.19"),
+        D("3000.00"),
+        D("3264.19"),
+    )
+    (renglon,) = lo_retenido.contratistas[-1].contratos[0].renglones
+    assert renglon.falta_lo_retenido_al_alta
+    # Control: el C-1, que devolvió menos de lo retenido, no.
+    assert not any(r.falta_lo_retenido_al_alta for r in lo_retenido.contratistas[0].renglones)
+
+
 def test_sin_contratos_con_retenciones_no_hay_filas(obra):
     lo_retenido = retenido.de_la_obra(obra)
 
@@ -310,6 +349,30 @@ def test_la_pantalla_da_cada_fila_y_los_totales(client, direccion, obra, los_dat
     )
 
 
+def test_la_pantalla_da_en_cero_lo_devuelto_de_mas_y_avisa_que_falta_lo_retenido_al_alta(
+    client, direccion, obra, devuelto_de_mas
+):
+    html = _pantalla(client, direccion, obra)
+
+    de_mas = elemento(html, f'[data-renglon="C-3 · {FONDO}"]')
+    assert _celdas(de_mas) == ("$0.00", "$2,000.00", "$0.00")
+    assert texto(elemento(de_mas, "[data-falta-lo-retenido-al-alta]")) == (
+        "Se le devolvió más de lo retenido: falta capturar lo retenido a la fecha de alta."
+    )
+    assert _celdas(elemento(html, f'[data-total-del-contratista="{PINTORES}"]')) == (
+        "$0.00",
+        "$2,000.00",
+        "$0.00",
+    )
+    assert _celdas(elemento(html, "[data-total-de-la-obra]")) == (
+        "$4,264.19",
+        "$3,000.00",
+        "$3,264.19",
+    )
+    # Control: la fila que no se devolvió de más no lleva el aviso.
+    assert "data-falta-lo-retenido-al-alta" not in elemento(html, f'[data-renglon="C-1 · {FONDO}"]')
+
+
 def test_la_pantalla_no_da_los_contratos_de_otra_obra(
     client, direccion, obra, los_datos, c1_de_otra_obra
 ):
@@ -329,7 +392,9 @@ def test_la_pantalla_no_da_los_contratos_de_otra_obra(
 def test_la_pantalla_dice_que_las_deducciones_no_se_devuelven(client, direccion, obra, los_datos):
     html = _pantalla(client, direccion, obra)
 
-    assert "descuentos que no se le devuelven" in texto(elemento(html, "[data-deducciones]"))
+    assert "descuentos que no se le devuelven" in texto(
+        elemento(html, "[data-deducciones-no-se-devuelven]")
+    )
 
 
 def test_sin_retenciones_lo_dice(client, direccion, obra):

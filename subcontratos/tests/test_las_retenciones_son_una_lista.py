@@ -81,8 +81,8 @@ def test_enviar_congela_cada_retencion_aunque_un_cambio_autorizado_les_mueva_el_
         control,
         con_dos,
         "Convenio",
-        contratos.Retencion(D("3"), FONDO),
-        contratos.Retencion(D("1"), VICIOS),
+        contratos.Retencion(D("3"), con_dos.retenciones.get(nombre=FONDO)),
+        contratos.Retencion(D("1"), con_dos.retenciones.get(nombre=VICIOS)),
     )
     contratos.autorizar_cambio(direccion, cambio)
 
