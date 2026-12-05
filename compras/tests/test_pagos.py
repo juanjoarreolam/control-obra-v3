@@ -143,6 +143,7 @@ def test_solo_se_pagan_pedidos_emitidos(g, contabilidad, pedido):
         pedido.proveedor,
         pedido.empresa,
         pedidos.propuesta(g.obra, pedido.proveedor),
+        motivo_de_autorizacion="Urgente para el colado",
     )
 
     for sin_pagar in (pedido, por_autorizar):
@@ -204,6 +205,7 @@ def test_la_cuenta_de_la_obra_trae_lo_pagado_y_el_saldo_de_cada_pedido_emitido(
         pedido.proveedor,
         pedido.empresa,
         pedidos.propuesta(g.obra, pedido.proveedor),
+        motivo_de_autorizacion="Urgente para el colado",
     )
 
     assert [(c.pedido, c.total, c.pagado, c.saldo) for c in pagos.cuenta(g.obra)] == [

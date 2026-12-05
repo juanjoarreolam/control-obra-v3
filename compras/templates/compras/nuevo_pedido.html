@@ -32,6 +32,7 @@
       <div data-empresa>{{ form.empresa.as_field_group }}</div>
       <div>{{ form.uso_del_cfdi.as_field_group }}</div>
       <div>{{ form.condiciones.as_field_group }}</div>
+      <div data-motivo-de-autorizacion>{{ form.motivo_de_autorizacion.as_field_group }}</div>
     </div>
     {% comment %}Por insumo, como la requisición (spec #667): a la izquierda los insumos del pedido (`compras.insumo_del_pedido`), cada uno con lo que suman sus renglones, su precio y su importe; a la derecha, cada insumo con su IVA (uno para todos sus renglones), «Quitar del pedido», su total, su tabla de lotes y su tabla de partidas, con un campo por partida de control en un lote (spec #745). Todo va en un solo envío: sin JavaScript se ven todos los insumos, uno tras otro, y la lista lleva a cada uno; con él, static/js/pedido-por-insumo.js muestra uno a la vez y sigue lo escrito en la lista, y static/js/total-del-pedido.js, los importes y el total. En cada insumo, static/js/lote-del-insumo.js elige el lote de la tabla de partidas.{% endcomment %}
     {% with insumos=form.insumos %}

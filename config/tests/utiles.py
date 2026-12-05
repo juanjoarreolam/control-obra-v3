@@ -37,12 +37,20 @@ def requisitar(g, bultos="3"):
 
 
 def pedido(g, empresa, quien=None, bultos="3"):
-    """Requisita `bultos` de cemento y `quien` (compras) se los pide a Cemex a 195."""
+    """Requisita `bultos` de cemento y `quien` (compras) se los pide a Cemex a 195, con motivo
+    por si rebasa el umbral (`por_autorizar`)."""
     quien = quien or g.compras
     cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
     requisitar(g, bultos)
     cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(g.insumo("MAT-CEM"), D("195"))])
-    return pedidos.crear(quien, g.obra, cemex, empresa, pedidos.propuesta(g.obra, cemex))
+    return pedidos.crear(
+        quien,
+        g.obra,
+        cemex,
+        empresa,
+        pedidos.propuesta(g.obra, cemex),
+        motivo_de_autorizacion="Urgente para el colado",
+    )
 
 
 def por_autorizar(g):

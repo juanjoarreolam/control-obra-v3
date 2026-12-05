@@ -815,6 +815,13 @@ class Pedido(models.Model):
     autorizado_en = models.DateTimeField(null=True)
     emitido_en = models.DateTimeField(null=True)
     motivo = models.TextField(blank=True, help_text="Del rechazo o de la cancelación.")
+    motivo_de_autorizacion = models.TextField(
+        "motivo de autorización",
+        blank=True,
+        editable=False,
+        help_text="Por qué rebasa el umbral de la obra: lo escribe quien lo crea sobre el umbral "
+        "y no se edita. Vacío bajo el umbral.",
+    )
     resuelto_por = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
     )
@@ -904,6 +911,15 @@ class Pedido(models.Model):
         pagar» de `config/tests/test_pendientes.py` comparan las dos (ver `compras.pagos`)."""
         return self.subtotal + self.iva
 
+    @property
+    def ahorro_de_compra(self) -> Decimal:
+        """La suma, con signo, del ahorro de compra de sus renglones con costo de Opus (los de la
+        bolsa no cuentan); negativo es sobrecosto. Es un monto: solo para quien ve costos."""
+        return sum(
+            (r.ahorro_de_compra for r in self.renglones.all() if r.costo_de_opus is not None),
+            Decimal(0),
+        )
+
     def con_iva_de(self, cantidades: Mapping[int, Decimal]) -> Decimal:
         """`cantidades` de sus renglones (por pk, en su unidad) a su precio, con su IVA y el
         ajuste de IVA que le toca a ese IVA calculado, cada parte al centavo: lo recibido neto,
@@ -952,6 +968,14 @@ class RenglonDePedido(models.Model):
     )
     cotizacion = models.ForeignKey(
         Cotizacion, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    costo_de_opus = models.DecimalField(
+        max_digits=24,
+        decimal_places=6,
+        null=True,
+        editable=False,
+        help_text="Por unidad de Opus, el de su insumo al crear el pedido; vacío en la bolsa (o si "
+        "no se supo): no cuenta en el ahorro de compra.",
     )
 
     class Meta:
@@ -1011,6 +1035,14 @@ class RenglonDePedido(models.Model):
     @property
     def total(self) -> Decimal:
         return self.subtotal + self.iva
+
+    @property
+    def ahorro_de_compra(self) -> Decimal | None:
+        """Lo que sigue pedido, en unidad de Opus, a su costo de Opus, menos su importe sin IVA,
+        cada uno al centavo: negativo es sobrecosto. None si no tiene costo de Opus (la bolsa)."""
+        if self.costo_de_opus is None:
+            return None
+        return importe_al_centavo(self.cantidad_en_opus, self.costo_de_opus) - self.subtotal
 
     def importe_de(self, cantidad: Decimal) -> Decimal:
         """`cantidad` (en su unidad) a su precio, sin IVA, al centavo."""

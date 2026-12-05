@@ -86,7 +86,14 @@ def _cotizar(g, cemex, holcim, *otros):
 def _por_autorizar(g, cemex, robledo, cual, cambiar=lambda propuesta: propuesta):
     """El pedido por autorizar a Cemex de lo propuesto que `cual` escoge."""
     propuesta = cambiar([r for r in pedidos.propuesta(g.obra, cemex) if cual(r.fila)])
-    pedido = pedidos.crear(g.compras, g.obra, cemex, robledo, propuesta)
+    pedido = pedidos.crear(
+        g.compras,
+        g.obra,
+        cemex,
+        robledo,
+        propuesta,
+        motivo_de_autorizacion="Urgente para el colado",
+    )
     assert pedido.estado == EstadoDePedido.POR_AUTORIZAR
     return pedido
 

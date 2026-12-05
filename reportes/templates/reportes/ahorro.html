@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% load cantidades reporte %}
+
+{% block titulo %}Ahorro de compra · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li>Reportes</li>
+        <li><span aria-current="page">Ahorro de compra</span></li>
+      </ol>
+    </nav>
+    <div class="cabecera__acciones">
+      <a class="boton boton--secundario" href="{{ excel }}">{% include "_icono.html" with nombre="descargar" %}Excel</a>
+    </div>
+  </header>
+
+  <div class="titulo">
+    <h1>Ahorro de compra</h1>
+    <p class="titulo__meta"><span>{{ obra.nombre }}</span><span>contra el costo de Opus de cada pedido, sin IVA</span></p>
+  </div>
+
+  <div class="hoja hoja--suelta">
+    <div class="hoja__principal">
+      <section class="seccion" aria-labelledby="por-pedido">
+        <div class="seccion__cab">
+          <h2 id="por-pedido">Por pedido{% if reporte.pedidos %} <span class="seccion__cuenta">{{ reporte.pedidos|length }}</span>{% endif %}</h2>
+        </div>
+        {% if reporte.pedidos %}
+          <div class="tabla tabla--costo">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Folio</th>
+                  <th scope="col">Proveedor</th>
+                  <th scope="col">Fecha</th>
+                  <th scope="col" class="numero">Importe</th>
+                  <th scope="col" class="numero">Ahorro</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for fila in reporte.pedidos %}
+                  <tr data-ahorro-del-pedido>
+                    <td class="costo__que" data-etiqueta="Folio"><a class="folio" href="{% url 'compras:pedido' fila.pedido.pk %}">{{ fila.pedido.folio }}</a></td>
+                    <td data-etiqueta="Proveedor">{{ fila.pedido.proveedor.nombre }}</td>
+                    <td data-etiqueta="Fecha">{{ fila.fecha|date:"d/m/Y" }}</td>
+                    <td class="numero" data-etiqueta="Importe">{{ fila.importe|pesos }}</td>
+                    <td class="numero" data-etiqueta="Ahorro">{{ fila.ahorro|pesos }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td class="costo__que" colspan="4">Total</td>
+                  <td class="numero" data-etiqueta="Ahorro" data-total-por-pedido>{{ reporte.total|pesos }}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        {% else %}
+          <p class="vacio" data-sin-pedidos>{{ sin_pedidos }}</p>
+        {% endif %}
+      </section>
+
+      {% if reporte.insumos %}
+        <section class="seccion" aria-labelledby="por-insumo">
+          <div class="seccion__cab">
+            <h2 id="por-insumo">Por insumo <span class="seccion__cuenta">{{ reporte.insumos|length }}</span></h2>
+          </div>
+          <div class="tabla tabla--costo">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Insumo</th>
+                  <th scope="col" class="numero">Cantidad</th>
+                  <th scope="col" class="numero">Costo de Opus</th>
+                  <th scope="col" class="numero">Precio promedio</th>
+                  <th scope="col" class="numero">Ahorro</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for fila in reporte.insumos %}
+                  <tr data-ahorro-del-insumo>
+                    <td class="costo__que" data-etiqueta="Insumo">{{ fila.insumo.clave }} {{ fila.insumo.descripcion }}</td>
+                    <td class="numero" data-etiqueta="Cantidad">{{ fila.cantidad|cifra }} {{ fila.insumo.unidad }}</td>
+                    <td class="numero" data-etiqueta="Costo de Opus">{{ fila.costo_de_opus|pesos }}</td>
+                    <td class="numero" data-etiqueta="Precio promedio">{{ fila.precio_promedio|pesos }}</td>
+                    <td class="numero" data-etiqueta="Ahorro">{{ fila.ahorro|pesos }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td class="costo__que" colspan="4">Total</td>
+                  <td class="numero" data-etiqueta="Ahorro" data-total-por-insumo>{{ reporte.total|pesos }}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <p class="tenue texto-corrido">Costo de Opus y precio promedio por unidad de Opus.</p>
+        </section>
+      {% endif %}
+      <p class="tenue texto-corrido" data-nota-del-ahorro>{{ nota }}</p>
+    </div>
+
+    <aside class="hoja__lado" aria-label="Ahorro de compra de la obra">
+      <section class="lado__bloque" aria-labelledby="total-del-ahorro">
+        <h2 id="total-del-ahorro">Ahorro de compra</h2>
+        <dl class="propiedades">
+          <dt>Total, sin IVA</dt><dd data-ahorro-total><strong>{{ reporte.total|pesos }}</strong></dd>
+        </dl>
+      </section>
+    </aside>
+  </div>
+{% endblock %}
