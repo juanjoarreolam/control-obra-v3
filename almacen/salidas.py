@@ -1,8 +1,9 @@
 """Salidas del almacén a la obra y devoluciones al almacén.
 
-    registrar(quien, insumo, partida, cantidad, *, recibe, unidad=None, nota="") -> Salida
-    registrar_envio(quien, insumo, {partida: cantidad}, *, recibe, unidad=None, nota="")
-        -> [Salida]                                 # una por partida, todo o nada
+    registrar(quien, insumo, partida, cantidad, *, recibe, unidad=None, nota="", fotos=())
+        -> Salida
+    registrar_envio(quien, insumo, {partida: cantidad}, *, recibe, unidad=None, nota="",
+                    fotos=()) -> [Salida]           # una por partida, todo o nada
     de_la_obra(obra) -> QuerySet[Salida]            # la más reciente primero
     devolver(quien, salida, cantidad, *, nota="") -> DevolucionAlAlmacen  # en su unidad
     por_devolver(salida) -> Decimal                 # lo que salió menos lo devuelto, en su unidad
@@ -10,7 +11,9 @@
     propuestas(insumo, maximo=10) -> [PartidaDeControl]  # de dónde vino: la más reciente primero
     referencias(insumo, partidas) -> {partida_pk: Decimal}  # lo recibido ahí menos lo salido neto
     registrar_propuestas(nombre, fuente, *, recibido=None)  # otra app dice de dónde vino
+    prefijo_de_fotos(obra) -> str                   # dónde van las fotos de sus salidas
     SalidaRechazada                                 # el mensaje es para quien la intentó
+    SinAlmacenamiento                               # una SalidaRechazada: el bucket no respondió
 
 La salida se carga a una partida de control y al lote que tiene hoy, que la salida guarda (en
 urbanización, solo a la partida): si una versión nueva mueve la partida a otro lote, lo que ya
@@ -39,6 +42,17 @@ salida, entra al costo de esa salida (así no mueve el costo promedio de lo dem�
 partida y su lote. Devolver todo lo que queda de una salida regresa lo que salió menos lo ya
 devuelto. Lo cargado a cada partida es `almacen.libro.cargado`.
 
+**Fotos** (spec #1): la salida y el envío llevan, si el almacenista quiere, de cero a cinco
+fotos (`fotos`: las fichas de las subidas al bucket, `archivos`), como la captura de avance.
+Más de cinco se rechaza antes de todo. Cada ficha se confirma con el almacenamiento antes de
+tomar la unidad de trabajo (con el insumo bloqueado no se llama a la red), y solo sirve la de una
+subida con el prefijo de la obra del insumo (`prefijo_de_fotos`): la de otra obra se rechaza.
+Bajo la unidad de trabajo se rechaza la foto que va dos veces o que ya usó otra salida, y las
+claves se guardan en la misma transacción: si la salida o el envío se rechazan, no queda ninguna
+foto y las fichas sirven para intentarlo de nuevo. En un envío, cada salida lleva las mismas
+fotos. Si el almacenamiento no respondió, el rechazo es `SinAlmacenamiento`: la pantalla que
+vuelve a pintar el formulario no le pregunta otra vez por las fotos.
+
 **Propuestas**: si el material vino de una requisición, la salida propone su partida y su
 lote. `almacen` no conoce las requisiciones (están arriba, en `compras`): compras registra
 en `ComprasConfig.ready` una fuente `fuente(insumo) -> [PartidaDeControl]`.
@@ -57,15 +71,18 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import QuerySet, Sum
 
+import archivos
 from almacen import libro, unidades
 from almacen.cifras import exacta
-from almacen.models import DevolucionAlAlmacen, Salida, TipoDeDocumento
+from almacen.models import DevolucionAlAlmacen, FotoDeSalida, Salida, TipoDeDocumento
 from cuentas.models import Contratista
 from presupuesto import vigente
 from presupuesto.models import Insumo, PartidaDeControl
 from presupuesto.vigente import Cargo
 
 CERO = Decimal(0)
+
+FOTOS = 5  # cuántas lleva a lo más una salida (o un envío)
 
 _MAXIMO_DE_PROPUESTAS = 10
 
@@ -79,15 +96,26 @@ class SalidaRechazada(Exception):
     """La salida o la devolución no se pueden registrar; el mensaje es para quien lo intentó."""
 
 
+class SinAlmacenamiento(SalidaRechazada):
+    """El almacenamiento de fotos no respondió al confirmar una foto: no es culpa de la salida y
+    vale la pena intentar de nuevo. Quien lo atrapa no vuelve a preguntarle por las fotos."""
+
+
 @transaction.atomic
-def registrar(quien, insumo, partida, cantidad: Decimal, *, recibe, unidad=None, nota="") -> Salida:
+def registrar(
+    quien, insumo, partida, cantidad: Decimal, *, recibe, unidad=None, nota="", fotos=()
+) -> Salida:
     """Saca `cantidad` (en `unidad`, o en la de Opus si es None) del insumo y la carga a
-    `partida`. Si con ella lo cargado a la partida rebasa su explosión (o el insumo no está en
-    ella) se registra igual, marcada «fuera de explosión»."""
+    `partida`, con sus `fotos` (fichas de subidas de la obra, a lo más `FOTOS`). Si con ella lo
+    cargado a la partida rebasa su explosión (o el insumo no está en ella) se registra igual,
+    marcada «fuera de explosión»."""
+    fichas = _fichas(fotos)
     _validar_partidas(insumo, [partida])
     _validar_unidad(insumo, unidad)
     _validar_cantidad(cantidad)
+    confirmadas = _confirmar(insumo.obra_id, fichas)
     with libro.unidad_de_trabajo([insumo]) as trabajo:
+        claves = _claves(confirmadas)
         salida = _sacar(
             trabajo.en_fila(insumo),
             quien,
@@ -100,30 +128,33 @@ def registrar(quien, insumo, partida, cantidad: Decimal, *, recibe, unidad=None,
             nota=nota,
             quien_recibe=_quien_recibe(recibe),
         )
+        _guardar_fotos([salida], claves)
         unidades.anotar(insumo, TipoDeDocumento.SALIDA, unidad)
     return salida
 
 
 @transaction.atomic
 def registrar_envio(
-    quien, insumo, cantidades: dict, *, recibe, unidad=None, nota=""
+    quien, insumo, cantidades: dict, *, recibe, unidad=None, nota="", fotos=()
 ) -> list[Salida]:
     """Un envío a varios conceptos en sus lotes: una salida por cada partida de `cantidades`
     ({partida: cantidad}, en `unidad`), como las de `registrar` y en ese orden, todas con el
-    mismo `recibe` y la misma `nota`. Todo o nada: si una se rechaza, no queda ninguna. Entre
-    todas no rebasan la existencia, según el libro (`trabajo.en_fila`, con el insumo ya
-    bloqueado, así que nadie la cambia mientras tanto): si la cubren salvo el residuo de convertir,
-    la última se lleva lo que queda.
+    mismo `recibe`, la misma `nota` y las mismas `fotos`. Todo o nada: si una se rechaza, no
+    queda ninguna (ni sus fotos). Entre todas no rebasan la existencia, según el libro
+    (`trabajo.en_fila`, con el insumo ya bloqueado, así que nadie la cambia mientras tanto): si
+    la cubren salvo el residuo de convertir, la última se lleva lo que queda.
 
     Lo que `registrar` lee por salida (si la partida admite cargos, su explosión, lo cargado y el
     saldo) se lee una vez para todas, y la unidad se anota una vez: por partida quedan la salida
     y su movimiento. Cada una decide «fuera de explosión» con lo cargado antes del envío (las
     partidas no se repiten) y con lo que de verdad sale."""
+    fichas = _fichas(fotos)
     if not cantidades:
         raise SalidaRechazada("Anota cuánto sale a al menos una partida.")
     for cantidad in cantidades.values():
         _validar_cantidad(cantidad)
     _validar_unidad(insumo, unidad)
+    confirmadas = _confirmar(insumo.obra_id, fichas)
     with libro.unidad_de_trabajo([insumo]) as trabajo:
         fila = trabajo.en_fila(insumo)
         # Le pregunta al libro por todas juntas: la última partida se lleva lo que queda.
@@ -150,6 +181,7 @@ def registrar_envio(
         explosion = vigente.explosion_por_partida(partidas)
         cargado = trabajo.cargado_a(partidas, insumo)
         quien_recibe = _quien_recibe(recibe)
+        claves = _claves(confirmadas)
         registradas = [
             _sacar(
                 fila,
@@ -165,6 +197,7 @@ def registrar_envio(
             )
             for partida, cantidad in cantidades.items()
         ]
+        _guardar_fotos(registradas, claves)
         unidades.anotar(insumo, TipoDeDocumento.SALIDA, unidad)
     return registradas
 
@@ -381,6 +414,77 @@ def _quien_recibe(recibe) -> dict:
     if not nombre:
         raise SalidaRechazada("Anota quién recibe el material.")
     return {"recibe_nombre": nombre[:120]}
+
+
+def prefijo_de_fotos(obra) -> str:
+    """Dónde van en el bucket las fotos de las salidas de la obra: la ficha de una subida con este
+    prefijo no sirve en otra obra."""
+    return _prefijo(obra.pk)
+
+
+def _prefijo(obra_pk: int) -> str:
+    return f"fotos/salidas/obra-{obra_pk}/"
+
+
+def _fichas(fotos) -> list[str]:
+    """Las fichas que traen algo, si no son más de `FOTOS`."""
+    fichas = [ficha for ficha in fotos if ficha]
+    if len(fichas) > FOTOS:
+        raise SalidaRechazada(f"Una salida lleva a lo más {FOTOS} fotos.")
+    return fichas
+
+
+@dataclass(frozen=True)
+class _Confirmadas:
+    """Lo que respondió el almacenamiento por las fotos, en orden: las claves de las que sirven
+    y, si una no sirvió, su rechazo, que va después de ellas (ahí paró)."""
+
+    claves: list[str]
+    rechazo: archivos.ArchivoRechazado | None = None
+
+
+def _confirmar(obra_pk: int, fichas: list[str]) -> _Confirmadas:
+    """La clave de cada ficha, en orden, si es de una subida para la obra que llegó al bucket:
+    una consulta al almacenamiento por ficha, antes de tomar la unidad de trabajo. Para en la
+    primera que no sirve, con su rechazo, y las que siguen no se consultan."""
+    claves = []
+    for ficha in fichas:
+        try:
+            claves.append(archivos.confirmar(ficha, _prefijo(obra_pk)))
+        except archivos.ArchivoRechazado as rechazo:
+            return _Confirmadas(claves, rechazo)
+    return _Confirmadas(claves)
+
+
+def _claves(confirmadas: _Confirmadas) -> list[str]:
+    """Las claves de las fotos ya confirmadas (`_confirmar`), si ninguna se rechazó, ninguna va
+    dos veces y ninguna salida anterior la ha usado. Foto por foto, en orden: el rechazo es el de
+    la primera que no sirve. Va bajo la unidad de trabajo; sin fotos, no consulta nada."""
+    if not confirmadas.claves and confirmadas.rechazo is None:
+        return []
+    usadas = set(
+        FotoDeSalida.objects.filter(clave__in=confirmadas.claves).values_list("clave", flat=True)
+    )
+    claves = []
+    for clave in confirmadas.claves:
+        if clave in claves:
+            raise SalidaRechazada("Esa foto va dos veces: quita una.")
+        if clave in usadas:
+            raise SalidaRechazada("Esa foto ya se usó en otra salida: toma una nueva.")
+        claves.append(clave)
+    if isinstance(confirmadas.rechazo, archivos.AlmacenamientoNoDisponible):
+        raise SinAlmacenamiento(str(confirmadas.rechazo))
+    if confirmadas.rechazo is not None:
+        raise SalidaRechazada(str(confirmadas.rechazo))
+    return claves
+
+
+def _guardar_fotos(registradas: list[Salida], claves: list[str]) -> None:
+    """Las mismas fotos en cada salida registrada; sin fotos, no consulta nada."""
+    if claves:
+        FotoDeSalida.objects.bulk_create(
+            FotoDeSalida(salida=salida, clave=clave) for salida in registradas for clave in claves
+        )
 
 
 def de_la_obra(obra) -> QuerySet[Salida]:

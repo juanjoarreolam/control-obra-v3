@@ -1,7 +1,9 @@
 // Fotos de una captura de avance (avance/partida.html y la captura en masa de avance/hoja.html,
 // en avance/_fotos.html) o las que se suben aparte para un concepto del borrador de estimación
-// al cliente (cobro/fotos.html): hasta data-maximo, cada una se sube directo al bucket con una URL firmada, como la foto de la remisión (subir-foto.js,
-// que va antes).
+// al cliente (cobro/fotos.html), y las de una salida del almacén o de un envío a varios conceptos
+// (almacen/_fotos.html, opcionales): hasta data-maximo del formulario (o data-tope-de-fotos de la
+// entrada, en el almacén, donde data-maximo es el botón «Máx» de capturas.js), cada una se sube
+// directo al bucket con una URL firmada, como la foto de la remisión (subir-foto.js, que va antes).
 //
 // 1. El residente toma o elige una o varias fotos en <input type="file" multiple data-fotos>.
 // 2. Cada una se reduce, se pide su subida a data-subida y se sube al bucket (subirFoto).
@@ -19,7 +21,7 @@
     return;
   }
   var formulario = entrada.form;
-  var maximo = parseInt(formulario.dataset.maximo, 10) || 5;
+  var maximo = parseInt(entrada.dataset.topeDeFotos || formulario.dataset.maximo, 10) || 5;
   var estado = formulario.querySelector("[data-estado-fotos]");
   var vistas = formulario.querySelector("[data-vistas]");
   // En la hoja el formulario también tiene los botones de cada paso: se usa el de data-guardar.
