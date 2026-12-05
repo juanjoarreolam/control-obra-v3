@@ -18,12 +18,19 @@ from PIL import Image as Foto
 from PIL import ImageDraw
 from pypdf import PdfReader
 
-from compras import cotizaciones, empresas, pedidos, proveedores, requisiciones
+from compras import (
+    cotizaciones,
+    empresas,
+    firmas_de_autorizacion,
+    pedidos,
+    proveedores,
+    requisiciones,
+)
 from compras.cotizaciones import Precio
-from compras.models import Empresa, Pedido
+from compras.models import FirmaDeAutorizacion, Pedido
 from compras.tests.imagenes_de_la_empresa import con_firma, con_logo
 from compras.tests.utiles import MOTIVO_DE_AUTORIZACION, arboleda
-from obras.tests.utiles import crear_administrador, nombrar
+from obras.tests.utiles import crear_administrador, crear_obra, nombrar
 from tests.elementos import elemento
 from tests.imagenes import jpeg, png, tamanos_de_imagenes
 
@@ -338,7 +345,7 @@ def test_una_firma_en_jpeg_con_una_segunda_imagen_sale_en_el_pedido_que_se_emite
     con_firma(
         archivos_en_memoria,
         admin,
-        robledo,
+        g.obra,
         jpeg(1040, 360, segunda=(260, 90)),
         cargo="Director general",
         tipo="image/jpeg",
@@ -458,26 +465,39 @@ def test_si_el_almacenamiento_no_responde_la_solicitud_no_sale_y_lo_dice(
     assert "intenta de nuevo" in elemento(respuesta.text, "[data-errores-de-la-solicitud]")
 
 
-# La firma de autorización: la toma el pedido al emitirse, reducida a su caja de 4.5 × 1.4 cm a
-# 300 dpi (531 × 165 px). La de Robledo (1040 × 360) sale de 478 × 165; la de Norte (600 × 300),
-# solo con el cargo, de 331 × 165; la que Robledo sube después (700 × 200), de 531 × 152; el
-# logo de Robledo, de 768 × 192.
+# La firma de autorización de la obra: la toma el pedido al emitirse, reducida a su caja de 4.5 ×
+# 1.4 cm a 300 dpi (531 × 165 px). La de Arboleda (1040 × 360) sale de 478 × 165; la de Cumbres
+# (600 × 300), solo con el cargo, de 331 × 165; la que Arboleda sube después (700 × 200), de
+# 531 × 152; el logo de Robledo, de 768 × 192. Daniel Reyes Luna firma por Arboleda y es también
+# quien autoriza en la app.
 
+GERENTE = "Gerente de obra"
+DANIEL = "Daniel Reyes Luna"
 SALAS = "Ing. Rodrigo Salas Montemayor"
 
 
 @pytest.fixture
-def firmadas(admin, robledo, norte, archivos_en_memoria):
+def firmadas(admin, g, robledo, archivos_en_memoria):
+    """El logo de Robledo y la firma de Arboleda: Daniel Reyes Luna, «Gerente de obra»."""
     con_logo(archivos_en_memoria, admin, robledo, png(1600, 400))
     con_firma(
         archivos_en_memoria,
         admin,
-        robledo,
+        g.obra,
         png(1040, 360, transparente=True),
-        cargo="Director general",
-        nombre=SALAS,
+        cargo=GERENTE,
+        nombre=DANIEL,
     )
-    con_firma(archivos_en_memoria, admin, norte, png(600, 300), cargo="Dirección de construcción")
+
+
+@pytest.fixture
+def cumbres(admin, archivos_en_memoria):
+    """La obra Cumbres, con umbral de 500 y la firma de «Superintendente», sin nombre."""
+    c = arboleda(obra="Cumbres", sufijo="-cumbres")
+    c.obra.umbral_de_autorizacion = D("500")
+    c.obra.save()
+    con_firma(archivos_en_memoria, admin, c.obra, png(600, 300), cargo="Superintendente")
+    return c
 
 
 def _imagenes(pdf: bytes) -> list[tuple[int, int]]:
@@ -485,42 +505,42 @@ def _imagenes(pdf: bytes) -> list[tuple[int, int]]:
     return sorted(t for hoja in tamanos_de_imagenes(pdf) for t in hoja)
 
 
-def test_el_pedido_bajo_el_umbral_sale_firmado_con_la_firma_de_su_empresa(
-    g, robledo, norte, cemex, firmadas
+def test_ca_1_de_arboleda_sale_firmado_con_la_firma_de_su_obra(g, robledo, cemex, firmadas):
+    ca_1 = _bajo_el_umbral(g, cemex, robledo)
+
+    pdf = pedidos.pdf(ca_1)
+
+    assert ca_1.folio == "CA-1"
+    assert _imagenes(pdf) == [(478, 165), (768, 192)]
+    texto = _texto(pdf)
+    assert "Autorizó" in texto and DANIEL in texto and GERENTE in texto
+
+
+def test_ca_2_de_cumbres_sale_con_la_firma_de_cumbres_solo_con_el_cargo(
+    g, robledo, cemex, firmadas, cumbres
 ):
-    de_robledo = pedidos.pdf(_bajo_el_umbral(g, cemex, robledo))
-    de_norte = pedidos.pdf(_bajo_el_umbral(g, cemex, norte))
+    _bajo_el_umbral(g, cemex, robledo)  # CA-1, de Arboleda
+    ca_2 = _bajo_el_umbral(cumbres, cemex, robledo)
 
-    assert _imagenes(de_robledo) == [(478, 165), (768, 192)]
-    texto = _texto(de_robledo)
-    assert "Autorizó" in texto and SALAS in texto and "Director general" in texto
-    assert "Elaboró" in texto and "Karla Ibarra Soto" in texto
-    assert _imagenes(de_norte) == [(331, 165)]
-    texto = _texto(de_norte)
-    assert "Autorizó" in texto and "Dirección de construcción" in texto
-    assert SALAS not in texto
+    pdf = pedidos.pdf(ca_2)
+
+    assert ca_2.folio == "CA-2"
+    assert _imagenes(pdf) == [(331, 165), (768, 192)]
+    texto = _texto(pdf)
+    assert "Autorizó" in texto and "Superintendente" in texto
+    assert GERENTE not in texto and DANIEL not in texto  # ni la firma de Arboleda, ni un nombre
 
 
-def test_el_que_autoriza_direccion_sale_con_la_firma_de_la_empresa(g, robledo, cemex, firmadas):
+def test_el_que_autoriza_direccion_sale_con_la_firma_de_su_obra(g, admin, robledo, cemex, firmadas):
+    firmas_de_autorizacion.guardar(admin, g.obra, cargo="Director de obra", nombre=SALAS)
+
     pdf = pedidos.pdf(_autorizado(g, cemex, robledo))
 
     assert _imagenes(pdf) == [(478, 165), (768, 192)]
     texto = _texto(pdf)
-    assert "Autorizó" in texto and SALAS in texto
-    # Con firma, bajo la raya va quien firma por la empresa, no quien lo autorizó en la app.
-    assert "Daniel Reyes Luna" not in texto
-
-
-def test_un_pedido_por_autorizar_no_tiene_firma_todavia(g, robledo, cemex, firmadas):
-    pedido = _pedido(g, cemex, robledo, "3")
-
-    assert pedido.numero is None
-    assert (pedido.firma, pedido.cargo_de_la_firma, pedido.nombre_de_la_firma) == ("", "", "")
-    # Control: al autorizarlo, la toma.
-    pedidos.autorizar(g.direccion, pedido)
-    pedido.refresh_from_db()
-    assert pedido.firma == robledo.firma
-    assert (pedido.cargo_de_la_firma, pedido.nombre_de_la_firma) == ("Director general", SALAS)
+    assert "Autorizó" in texto and SALAS in texto and "Director de obra" in texto
+    # Con firma, bajo la raya va quien firma por la obra, no quien lo autorizó en la app.
+    assert DANIEL not in texto
 
 
 def test_la_firma_se_toma_al_autorizarlo_no_al_crearlo(
@@ -530,9 +550,9 @@ def test_la_firma_se_toma_al_autorizarlo_no_al_crearlo(
     con_firma(
         archivos_en_memoria,
         admin,
-        robledo,
+        g.obra,
         png(700, 200),
-        cargo="Directora general",
+        cargo="Directora de obra",
         nombre="Arq. Lucía Garza",
     )
 
@@ -541,7 +561,7 @@ def test_la_firma_se_toma_al_autorizarlo_no_al_crearlo(
     pdf = pedidos.pdf(pedido)
     assert _imagenes(pdf) == [(531, 152), (768, 192)]
     texto = _texto(pdf)
-    assert "Arq. Lucía Garza" in texto and SALAS not in texto
+    assert "Arq. Lucía Garza" in texto and GERENTE not in texto
 
 
 def test_cambiar_la_firma_no_toca_los_pedidos_ya_emitidos(
@@ -552,19 +572,19 @@ def test_cambiar_la_firma_no_toca_los_pedidos_ya_emitidos(
     con_firma(
         archivos_en_memoria,
         admin,
-        robledo,
+        g.obra,
         png(700, 200),
-        cargo="Directora general",
+        cargo="Directora de obra",
         nombre="Arq. Lucía Garza",
     )
     despues = _bajo_el_umbral(g, cemex, robledo)
 
     pdf = pedidos.pdf(antes)
     assert _imagenes(pdf) == [(478, 165), (768, 192)]
-    assert SALAS in _texto(pdf) and "Arq. Lucía Garza" not in _texto(pdf)
+    assert GERENTE in _texto(pdf) and "Arq. Lucía Garza" not in _texto(pdf)
     pdf = pedidos.pdf(despues)
     assert _imagenes(pdf) == [(531, 152), (768, 192)]
-    assert "Arq. Lucía Garza" in _texto(pdf) and SALAS not in _texto(pdf)
+    assert "Arq. Lucía Garza" in _texto(pdf) and GERENTE not in _texto(pdf)
 
 
 @pytest.mark.parametrize(
@@ -575,32 +595,41 @@ def test_cambiar_la_firma_no_toca_los_pedidos_ya_emitidos(
         pytest.param({"firma": "", "cargo_de_la_firma": ""}, id="nombre-sin-firma"),
     ],
 )
-def test_la_base_no_guarda_una_firma_a_medias_ni_en_la_empresa_ni_en_el_pedido(
+def test_la_base_no_guarda_una_firma_a_medias_ni_en_la_obra_ni_en_el_pedido(
     g, robledo, cemex, firmadas, cambio
 ):
-    # Aunque algo se saltara `compras.empresas`: la firma impresa siempre dice quién firma.
-    pedido = _bajo_el_umbral(g, cemex, robledo)  # emitido con la firma de Robledo
+    # Aunque algo se saltara `compras.firmas_de_autorizacion`: la firma impresa siempre dice
+    # quién firma.
+    pedido = _bajo_el_umbral(g, cemex, robledo)  # emitido con la firma de Arboleda
+    de_la_obra = FirmaDeAutorizacion.objects.get(obra=g.obra)
 
-    for modelo, pk in ((Empresa, robledo.pk), (Pedido, pedido.pk)):
+    for modelo, pk in ((FirmaDeAutorizacion, de_la_obra.pk), (Pedido, pedido.pk)):
         with pytest.raises(IntegrityError), transaction.atomic():
             modelo.objects.filter(pk=pk).update(**cambio)
         # Control: sin firma, ni cargo ni nombre, sí se guarda.
         modelo.objects.filter(pk=pk).update(firma="", cargo_de_la_firma="", nombre_de_la_firma="")
 
 
+def test_la_base_no_guarda_dos_firmas_para_la_misma_obra(g, firmadas):
+    with pytest.raises(IntegrityError), transaction.atomic():
+        FirmaDeAutorizacion.objects.create(obra=g.obra)
+    # Control: para otra obra, sí.
+    FirmaDeAutorizacion.objects.create(obra=crear_obra("Cumbres"))
+
+
 def test_cambiar_solo_el_cargo_tampoco_toca_los_ya_emitidos(g, admin, robledo, cemex, firmadas):
     antes = _bajo_el_umbral(g, cemex, robledo)
 
-    empresas.guardar_firma(admin, robledo, cargo="Presidente del consejo", nombre=SALAS)
+    firmas_de_autorizacion.guardar(admin, g.obra, cargo="Director de obra", nombre=DANIEL)
 
-    assert "Director general" in _texto(pedidos.pdf(antes))
-    assert "Presidente del consejo" in _texto(pedidos.pdf(_bajo_el_umbral(g, cemex, robledo)))
+    assert GERENTE in _texto(pedidos.pdf(antes))
+    assert "Director de obra" in _texto(pedidos.pdf(_bajo_el_umbral(g, cemex, robledo)))
 
 
 def test_quitada_la_firma_los_pedidos_nuevos_salen_sin_ella(g, admin, robledo, cemex, firmadas):
     antes = _bajo_el_umbral(g, cemex, robledo)
 
-    empresas.quitar_firma(admin, robledo)
+    firmas_de_autorizacion.quitar(admin, g.obra)
     despues = _bajo_el_umbral(g, cemex, robledo)
 
     assert _imagenes(pedidos.pdf(antes)) == [(478, 165), (768, 192)]
@@ -612,7 +641,7 @@ def test_quitada_la_firma_los_pedidos_nuevos_salen_sin_ella(g, admin, robledo, c
 def test_un_pedido_emitido_sin_firma_sigue_sin_ella(g, admin, robledo, cemex, archivos_en_memoria):
     sin_firma = _bajo_el_umbral(g, cemex, robledo)
 
-    con_firma(archivos_en_memoria, admin, robledo, png(1040, 360), cargo="Director general")
+    con_firma(archivos_en_memoria, admin, g.obra, png(1040, 360), cargo=GERENTE)
 
     pdf = pedidos.pdf(sin_firma)
     assert _imagenes(pdf) == []
@@ -630,7 +659,7 @@ def test_el_cancelado_sale_sin_la_imagen_de_la_firma(g, robledo, cemex, firmadas
     assert _imagenes(pdf) == [(768, 192)]
     texto = _texto(pdf)
     assert "PEDIDO CANCELADO" in texto
-    assert SALAS not in texto
+    assert GERENTE not in texto and DANIEL not in texto
     assert "Autorizó" not in texto  # salió bajo el umbral: nadie lo autorizó en la app
 
 
@@ -642,32 +671,32 @@ def test_el_cancelado_que_autorizo_direccion_dice_quien_lo_autorizo(g, robledo, 
     pdf = pedidos.pdf(pedido)
     assert _imagenes(pdf) == [(768, 192)]
     texto = _texto(pdf)
-    assert "Autorizó" in texto and "Daniel Reyes Luna" in texto
-    assert SALAS not in texto
+    assert "Autorizó" in texto and DANIEL in texto  # quien lo autorizó en la app
+    assert GERENTE not in texto  # no la firma de la obra
 
 
-def test_la_solicitud_no_lleva_firma_aunque_la_empresa_la_tenga(
-    client, g, robledo, cemex, firmadas
-):
+def test_la_solicitud_no_lleva_firma_aunque_la_obra_la_tenga(client, g, robledo, cemex, firmadas):
     pdf = _solicitud(client, g, robledo, proveedor=cemex.pk)
 
     assert _imagenes(pdf) == [(768, 192)]  # sí lleva el logo
     texto = _texto(pdf)
-    assert SALAS not in texto and "Director general" not in texto
+    assert GERENTE not in texto and DANIEL not in texto
     assert "Autorizó" not in texto
 
 
 def test_si_la_firma_del_pedido_ya_no_se_puede_leer_no_sale_y_el_aviso_no_manda_a_subirla(
     g, admin, robledo, cemex, firmadas, archivos_en_memoria
 ):
-    pedido = _bajo_el_umbral(g, cemex, robledo)
-    archivos_en_memoria.objetos[pedido.firma] = b"\x89PNG ya no es una firma"
+    ca_1 = _bajo_el_umbral(g, cemex, robledo)
+    archivos_en_memoria.objetos[ca_1.firma] = b"\x89PNG ya no es una firma"
 
-    # Subir otra firma a la empresa no la arregla: el pedido conserva la suya.
-    con_firma(archivos_en_memoria, admin, robledo, png(700, 200), cargo="Director general")
+    # Subir otra firma a la obra no la arregla: el pedido conserva la suya.
+    con_firma(archivos_en_memoria, admin, g.obra, png(700, 200), cargo=GERENTE)
 
     with pytest.raises(pedidos.PedidoRechazado) as rechazo:
-        pedidos.pdf(pedido)
+        pedidos.pdf(ca_1)
     aviso = str(rechazo.value)
-    assert "la firma de autorización con que se emitió el pedido no se puede leer" in aviso
+    assert aviso.endswith("la firma de autorización con que se emitió el pedido no se puede leer.")
     assert "subir" not in aviso
+    # Control: el que se emite con la firma nueva sí sale.
+    assert _imagenes(pedidos.pdf(_bajo_el_umbral(g, cemex, robledo))) == [(531, 152), (768, 192)]

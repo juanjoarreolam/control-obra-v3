@@ -109,7 +109,7 @@ _ANULADOS = (EstadoDePedido.CANCELADO, EstadoDePedido.RECHAZADO)
 _LOGO_ILEGIBLE = (
     "el logo de la empresa no se puede leer. Hay que subirlo de nuevo en la pantalla de la empresa."
 )
-# Subir otra firma a la empresa no la arregla: el pedido conserva la suya.
+# Subir otra firma a la obra no la arregla: el pedido conserva la suya.
 _FIRMA_ILEGIBLE = "la firma de autorización con que se emitió el pedido no se puede leer."
 
 

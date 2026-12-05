@@ -669,6 +669,10 @@ def contexto(request, obra_de_la_vista=None) -> dict:
         administracion.ligas.append(Ir("Obras", reverse("obras:lista"), exacta=True))
     if puede(usuario, Accion.ADMINISTRAR_EMPRESAS):
         administracion.ligas.append(Ir("Empresas", reverse("compras:empresas")))
+    if puede(usuario, Accion.ADMINISTRAR_OBRAS):
+        administracion.ligas.append(
+            Ir("Firmas de autorización", reverse("compras:firmas_de_autorizacion"))
+        )
     if puede(usuario, Accion.ADMINISTRAR_FIRMANTES) and not interruptores.apagada(
         "cobro:todos_los_firmantes"
     ):

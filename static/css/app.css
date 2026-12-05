@@ -1453,7 +1453,7 @@ input[type="file"]::file-selector-button {
 .foto-de-remision__vista, .adjunto__vista { display: block; max-width: 100%; max-height: 24rem; object-fit: contain; border: 1px solid var(--border); border-radius: var(--radio); }
 .foto-de-remision__vista[hidden], .adjunto__vista[hidden] { display: none; }
 
-/* Logo y firma de la empresa: la imagen que se imprime a la izquierda, su formulario a la derecha. */
+/* Logo de la empresa y firma de la obra: la imagen que se imprime a la izquierda, su formulario a la derecha. */
 .empresa-imagen { padding-top: 1rem; border-top: 1px solid var(--border); }
 .empresa-imagen__cuerpo { display: grid; gap: 1rem; max-width: 64rem; }
 /* Sobre el papel blanco del PDF también en el tema oscuro: una firma de tinta oscura con fondo
