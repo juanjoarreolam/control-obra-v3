@@ -225,6 +225,40 @@ def test_un_contrato_sin_autorizar_no_entra(obra, control, los_datos):
     assert [f[1] for f in filas] == ["C-1", "C-1", "C-2"]  # el C-3, en borrador, no
 
 
+def test_un_contrato_autorizado_sin_retenciones_no_entra_ni_su_contratista(
+    obra, control, direccion, muros, los_datos
+):
+    sin_retenciones = contrato(obra, control, "Pintores del Centro", retenciones=[])
+    autorizado(con_alcance(sin_retenciones, muros["Muro N3"], D("1000"), 3), control, direccion)
+
+    lo_retenido = retenido.de_la_obra(obra)
+
+    assert [c.contratista.nombre for c in lo_retenido.contratistas] == [BLOCK, HERRERIA]
+    assert [f[1] for f in _filas(lo_retenido)] == ["C-1", "C-1", "C-2"]
+
+
+def test_los_contratistas_van_por_nombre_y_sus_contratos_por_numero(
+    obra, control, direccion, muros, los_datos
+):
+    # El C-3 es de un contratista que va antes por nombre; el C-4, otro del primero.
+    c3 = contrato(
+        obra, control, "Acabados Ruiz", retenciones=[RetencionDelAlta(FONDO, D("5"), D("777"))]
+    )
+    autorizado(con_alcance(c3, muros["Muro N3"], D("1000"), 1), control, direccion)
+    c4 = contrato(obra, control, BLOCK, retenciones=[RetencionDelAlta(VICIOS, D("2"), D("55"))])
+    autorizado(con_alcance(c4, muros["Muro N3"], D("1000"), 3), control, direccion)
+
+    filas = _filas(retenido.de_la_obra(obra))
+
+    assert [f[:3] for f in filas] == [
+        ("Acabados Ruiz", "C-3", FONDO),
+        (BLOCK, "C-1", FONDO),
+        (BLOCK, "C-1", VICIOS),
+        (BLOCK, "C-4", VICIOS),
+        (HERRERIA, "C-2", FONDO),
+    ]
+
+
 def test_sin_contratos_con_retenciones_no_hay_filas(obra):
     lo_retenido = retenido.de_la_obra(obra)
 

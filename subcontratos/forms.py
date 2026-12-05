@@ -1,3 +1,6 @@
+from dataclasses import dataclass
+from decimal import Decimal
+
 from django import forms
 
 from compras.forms_pagos import FormularioDePago
@@ -116,12 +119,83 @@ def formulario_de_retenciones(datos=None, *, iniciales=()) -> _FilasDeRetencione
     return filas(datos, initial=list(iniciales) or None, prefix="retenciones")
 
 
+@dataclass(frozen=True)
+class RetencionEnElCambio:
+    """Los dos campos de una retención del contrato en `FormularioDeCondiciones`: su % y la casilla
+    de quitarla."""
+
+    retencion: RetencionDelContrato
+    porcentaje: forms.BoundField
+    quitar: forms.BoundField
+
+
 class FormularioDeCondiciones(forms.Form):
-    """El IVA y la retención de un contrato autorizado: se cambian con un cambio al contrato."""
+    """El IVA y las retenciones al contratista de un contrato autorizado: se cambian con un cambio
+    al contrato. De cada retención del contrato (`retenciones`), su % (con el de hoy) o quitarla;
+    y una nueva, con nombre y %, o vacía."""
 
     iva = _porcentaje("% de IVA")
-    retencion = _porcentaje("% de retención")
+    nombre_de_la_nueva = forms.CharField(
+        label="Nombre",
+        required=False,
+        max_length=80,
+        help_text="Fondo de garantía, vicios ocultos… Vacío si no agregas ninguna.",
+    )
+    porcentaje_de_la_nueva = _porcentaje("% sobre el importe sin IVA", required=False)
     descripcion = _descripcion()
+
+    def __init__(self, *args, retenciones, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._retenciones = list(retenciones)
+        for r in self._retenciones:
+            self.fields[f"porcentaje_{r.pk}"] = _porcentaje(
+                "% sobre el importe sin IVA", required=False, initial=r.porcentaje
+            )
+            self.fields[f"quitar_{r.pk}"] = forms.BooleanField(
+                label="Quitarla del contrato", required=False
+            )
+
+    @property
+    def de_cada_retencion(self) -> list[RetencionEnElCambio]:
+        """Los campos de cada retención del contrato, en su orden, para pintarlos juntos."""
+        return [
+            RetencionEnElCambio(r, self[f"porcentaje_{r.pk}"], self[f"quitar_{r.pk}"])
+            for r in self._retenciones
+        ]
+
+    def clean(self):
+        datos = super().clean()
+        for r in self._retenciones:
+            campo = f"porcentaje_{r.pk}"
+            sin_porcentaje = datos.get(campo) is None and campo not in self.errors
+            if sin_porcentaje and not datos.get(f"quitar_{r.pk}"):
+                self.add_error(campo, "Escribe su %; 0 si ya no retiene.")
+        nombre = (datos.get("nombre_de_la_nueva") or "").strip()
+        porcentaje = datos.get("porcentaje_de_la_nueva")
+        if nombre and porcentaje is None and "porcentaje_de_la_nueva" not in self.errors:
+            self.add_error("porcentaje_de_la_nueva", "Escribe su %.")
+        if porcentaje is not None and not nombre:
+            self.add_error("nombre_de_la_nueva", "Escribe su nombre.")
+        return datos
+
+    @property
+    def porcentajes(self) -> list[tuple[RetencionDelContrato, Decimal]]:
+        """El % que se pide para cada retención que se queda."""
+        return [
+            (r, self.cleaned_data[f"porcentaje_{r.pk}"])
+            for r in self._retenciones
+            if not self.cleaned_data[f"quitar_{r.pk}"]
+        ]
+
+    @property
+    def se_quitan(self) -> list[RetencionDelContrato]:
+        return [r for r in self._retenciones if self.cleaned_data[f"quitar_{r.pk}"]]
+
+    @property
+    def nueva(self) -> tuple[str, Decimal] | None:
+        """El nombre y el % de la retención nueva; None si no se agrega ninguna."""
+        nombre = self.cleaned_data["nombre_de_la_nueva"].strip()
+        return (nombre, self.cleaned_data["porcentaje_de_la_nueva"]) if nombre else None
 
 
 class FormularioDeAnticipo(forms.Form):

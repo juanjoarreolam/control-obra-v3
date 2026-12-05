@@ -813,7 +813,7 @@ def test_el_cambio_al_contrato_sigue_con_quien_lo_propuso(g, admin):
     c1 = utiles.contrato_por_autorizar(g, g.residente, envia=gerente)
     subcontratos.autorizar(g.direccion, c1)
     uno = subcontratos.proponer_cambio(
-        control, c1, "Sube la retención", subcontratos.Retencion(D("5"))
+        control, c1, "Sube la retención", subcontratos.RetencionNueva("Fondo de garantía", D("5"))
     )
 
     subcontratos.autorizar_cambio(gerente, uno)  # envió el C-1, pero el cambio no es suyo
@@ -852,7 +852,11 @@ def test_el_cambio_por_autorizar_le_espera_a_direccion_y_no_a_quien_lo_propuso(g
     elegido = utiles.contrato_por_autorizar(g, utiles.control_de_obra(g))
     subcontratos.autorizar(g.direccion, elegido)
     cambio = subcontratos.proponer_cambio(
-        gerente, elegido, "Baja el IVA", subcontratos.Iva(D("8")), subcontratos.Retencion(D("5"))
+        gerente,
+        elegido,
+        "Baja el IVA",
+        subcontratos.Iva(D("8")),
+        subcontratos.RetencionNueva("Fondo de garantía", D("5")),
     )
 
     que = "Cambio al contrato por autorizar"
@@ -867,7 +871,10 @@ def test_el_cambio_por_autorizar_le_espera_a_direccion_y_no_a_quien_lo_propuso(g
     subcontratos.rechazar_cambio(g.direccion, cambio, "No")
     assert que not in {p.que for p in pendientes.de(g.direccion)}
     otro = subcontratos.proponer_cambio(
-        utiles.control_de_obra(g), elegido, "Sube la retención", subcontratos.Retencion(D("5"))
+        utiles.control_de_obra(g),
+        elegido,
+        "Sube la retención",
+        subcontratos.RetencionNueva("Fondo de garantía", D("5")),
     )
     assert _uno(gerente, que).url.endswith(f"#cambio-{otro.pk}")  # el de otro sí le espera
 

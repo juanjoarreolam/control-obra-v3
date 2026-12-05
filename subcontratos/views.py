@@ -11,7 +11,8 @@ el comparativo con Opus, solo quien además ve costos. Captura quien tiene «edi
     contrato         -> datos, alcance (con Opus), anticipos, saldos a la fecha de alta, cambios,
                         la liga a sus estimaciones (`views_estimaciones`) y las acciones que le
                         tocan al usuario
-    datos            -> en borrador, los datos; autorizado, un cambio de IVA o retención
+    datos            -> en borrador, los datos; autorizado, un cambio de IVA o de retenciones:
+                        de cada una, otro % o quitarla, y una nueva
     alcance          -> elegir la posición (de cualquier presupuesto de la obra) por agregar o
                         cambiar; si los presupuestos con posiciones son de los dos tipos, bajo
                         «Vivienda» y «Urbanización» (`vigente.lista_de_presupuestos`)
@@ -214,9 +215,11 @@ def datos(request, pk):
             ],
         )
     else:
-        suya = contratos.la_retencion(elegido)
-        inicial = {"iva": elegido.iva, "retencion": suya.porcentaje if suya else contratos.CERO}
-        form = FormularioDeCondiciones(request.POST or None, initial=inicial)
+        form = FormularioDeCondiciones(
+            request.POST or None,
+            initial={"iva": elegido.iva},
+            retenciones=elegido.retenciones.all(),
+        )
     validos = _validos(form, retenciones) if retenciones is not None else form.is_valid()
     if request.method == "POST" and validos:
         datos = form.cleaned_data
@@ -230,7 +233,7 @@ def datos(request, pk):
                     elegido,
                     datos["descripcion"],
                     contratos.Iva(datos["iva"]),
-                    contratos.Retencion(datos["retencion"]),
+                    *_de_las_retenciones(form),
                 )
                 messages.success(request, f"{cambio} enviado a autorización.")
         except contratos.ContratoRechazado as rechazo:
@@ -244,6 +247,16 @@ def datos(request, pk):
         "retenciones": retenciones,
     }
     return render(request, "subcontratos/datos.html", contexto)
+
+
+def _de_las_retenciones(form: FormularioDeCondiciones) -> list:
+    """Lo que la pantalla del cambio pide de las retenciones, como modificaciones: el % de cada
+    una que se queda, las que se quitan y la nueva."""
+    modificaciones = [contratos.Retencion(porcentaje, r) for r, porcentaje in form.porcentajes]
+    modificaciones += [contratos.SinRetencion(r) for r in form.se_quitan]
+    if form.nueva:
+        modificaciones.append(contratos.RetencionNueva(*form.nueva))
+    return modificaciones
 
 
 @dataclass(frozen=True)

@@ -85,7 +85,7 @@ def test_el_cambio_autorizado_de_5_a_7_dice_retencion_de_5_a_7(
     # El que espera dice de qué % pasa hoy, y autorizado mueve la «Retención».
     assert _dice(a_3) == ["Retención: de 7 % a 3 %"]
     contratos.autorizar_cambio(direccion, CambioAlContrato.objects.get(pk=a_3))
-    assert contratos.la_retencion(elegido).porcentaje == D("3.00")
+    assert elegido.retenciones.get().porcentaje == D("3.00")
     assert _dice(a_3) == ["Retención: de 7 % a 3 %"]
 
 
@@ -105,4 +105,4 @@ def test_el_que_espera_en_un_contrato_sin_retencion_se_la_agrega(
     assert _dice(a_5) == ["Retención: retención nueva de 5 %"]
     assert _dice(a_2) == ["Retención: de 5 % a 2 %"]
     contratos.autorizar_cambio(direccion, CambioAlContrato.objects.get(pk=a_5))
-    assert contratos.la_retencion(sin).porcentaje == D("5.00")
+    assert sin.retenciones.get().porcentaje == D("5.00")

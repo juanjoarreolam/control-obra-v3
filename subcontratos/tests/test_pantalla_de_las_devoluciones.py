@@ -19,7 +19,8 @@ from django.urls import reverse
 
 from avance.tests.utiles import el_maistro
 from subcontratos import contratos, estimaciones
-from subcontratos.tests.utiles import autorizado, con_alcance, contrato, en_lotes
+from subcontratos.models import EstadoDeEstimacion
+from subcontratos.tests.utiles import autorizado, con_alcance, con_rol, contrato, en_lotes
 from tests.elementos import elemento, elementos
 from tests.fotos_de_avance import capturar_con_foto
 
@@ -152,6 +153,45 @@ def test_control_agrega_la_devolucion_que_suma_al_liquido_sin_iva_y_la_quita(
     assert "Líquido a pagar $11,874.69" in periodo  # control: la carátula sí está
 
 
+@pytest.mark.parametrize("monto", ["0", "-10"])
+def test_la_pantalla_no_agrega_una_devolucion_de_cero_o_menos(client, control, con_fondo, monto):
+    fondo = con_fondo.retenciones.get(nombre=FONDO)
+    client.force_login(control)
+    url = _url("devoluciones_del_borrador", con_fondo.pk)
+
+    respuesta = client.post(url, {"retencion": fondo.pk, "monto": monto}, follow=True)
+
+    assert "Elige la retención y escribe un monto mayor que cero." in _mensajes(respuesta)
+    assert not elementos(respuesta.text, "[data-devolucion]")
+    # Control: de un centavo sí la agrega.
+    de_un_centavo = client.post(url, {"retencion": fondo.pk, "monto": "0.02"}, follow=True)
+    (renglon,) = elementos(de_un_centavo.text, "[data-devolucion]")
+    assert _texto(renglon).startswith(f"{FONDO} $0.02")
+
+
+def test_quien_ve_sin_editar_no_agrega_ni_quita_devoluciones(
+    client, obra, control, direccion, con_fondo
+):
+    fondo = con_fondo.retenciones.get(nombre=FONDO)
+    devolucion = estimaciones.agregar_devolucion(con_fondo, fondo, monto=D("1000"))
+    solo_ve = con_rol(obra, direccion, "Supervisor", "subcontratos.ver", "costos.ver")
+    client.force_login(solo_ve)
+    # Control: sí ve las estimaciones del contrato.
+    assert client.get(_url("estimaciones", con_fondo.pk)).status_code == 200
+
+    quitar = client.post(_url("quitar_devolucion", devolucion.pk))
+    agregar = client.post(
+        _url("devoluciones_del_borrador", con_fondo.pk), {"retencion": fondo.pk, "monto": "10"}
+    )
+
+    assert (quitar.status_code, agregar.status_code) == (403, 403)
+    assert [d.monto for d in estimaciones.borrador(con_fondo).devoluciones] == [D("1000.00")]
+    # Control: quien edita sí la quita.
+    client.force_login(control)
+    assert client.post(_url("quitar_devolucion", devolucion.pk)).status_code == 302
+    assert estimaciones.borrador(con_fondo).devoluciones == ()
+
+
 def test_direccion_ve_la_devolucion_al_autorizar_y_la_caratula_da_lo_devuelto_y_lo_por_devolver(
     client, control, direccion, con_fondo
 ):
@@ -199,7 +239,7 @@ def test_la_retencion_en_negativo_se_rechaza_y_dice_que_se_use_una_devolucion(
     client, control, con_retencion
 ):
     url = _url("retencion_del_borrador", con_retencion.pk)
-    suya = contratos.la_retencion(con_retencion).pk
+    suya = con_retencion.retenciones.get().pk
     sobrescribir = elemento(_borrador(client, control, con_retencion), "[data-sobrescribir]")
     assert url in sobrescribir  # control: la pantalla sí ofrece sobrescribirla
     assert "libera" not in sobrescribir.lower() and "negativ" not in sobrescribir.lower()
@@ -233,3 +273,15 @@ def test_el_borrador_y_la_estimacion_dicen_que_las_deducciones_no_se_devuelven(
     assert "Deducción: Material surtido" in _texto(
         elemento(pantalla, "[data-caratula-del-periodo]")
     )
+
+
+def test_la_estimacion_sin_deducciones_tambien_dice_que_no_se_devuelven(
+    client, direccion, con_una_autorizada
+):
+    autorizada = con_una_autorizada.estimaciones.get(estado=EstadoDeEstimacion.AUTORIZADA)
+    assert estimaciones.de(autorizada).deducciones == []
+    client.force_login(direccion)
+
+    pantalla = client.get(_url("estimacion", autorizada.pk)).text
+
+    assert NO_SE_DEVUELVEN in _texto(elemento(pantalla, "[data-deducciones-no-se-devuelven]"))

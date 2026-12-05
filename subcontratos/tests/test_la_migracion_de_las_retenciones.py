@@ -90,7 +90,7 @@ def el_mismo(obra, control, residente, direccion, muros, time_machine, archivos_
     estimaciones.autorizar(direccion, primera)
     _hoy(time_machine, 8)
     a(100)
-    suya = contratos.la_retencion(elegido)
+    suya = elegido.retenciones.get()
     estimaciones.sobrescribir_retencion(elegido, suya, monto=D("0"), motivo="Se libera el fondo")
     estimaciones.agregar_devolucion(elegido, suya, monto=D("2000"))
     segunda = estimaciones.enviar(control, elegido)

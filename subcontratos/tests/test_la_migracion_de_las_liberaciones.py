@@ -90,7 +90,7 @@ def _autorizada(elegido, quien, numero: int, liquido: str) -> EstimacionDeSubcon
     )
     RetencionDeLaEstimacion.objects.create(
         estimacion=autorizada,
-        retencion=contratos.la_retencion(elegido),
+        retencion=elegido.retenciones.get(),
         calculada=D("617.28"),
     )
     return autorizada

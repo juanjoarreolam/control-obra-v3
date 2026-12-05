@@ -197,7 +197,7 @@ def test_un_cambio_que_solo_mueve_la_retencion_no_dice_nada_del_anticipo(
 ):
     pago_del_anticipo(contabilidad_de_serie, c1, "54000")
     retencion = contratos.proponer_cambio(
-        control, c1, "Corrige la retención", contratos.Retencion(D("3"))
+        control, c1, "Corrige la retención", contratos.Retencion(D("3"), contratos.RETENCION)
     )
     iva = cambio_de_iva(c1, control, "16")
 
@@ -352,7 +352,7 @@ def test_el_iva_y_la_retencion_con_decimales_los_dicen_a_centesimos(client, cont
         c1,
         "Corrige el IVA y la retención",
         contratos.Iva(D("10.5")),
-        contratos.Retencion(D("2.5")),
+        contratos.Retencion(D("2.5"), contratos.RETENCION),
     )
 
     # El anticipo de $100,000.00, sin pagar: a 8 %, $108,000.00; a 10.50 %, $110,500.00.

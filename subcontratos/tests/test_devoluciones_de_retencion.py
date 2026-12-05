@@ -89,6 +89,20 @@ def test_la_devolucion_suma_al_liquido_y_no_lleva_iva(con_fondo):
     assert (fila.devuelto, fila.liquido) == (D("1000.00"), D("12874.69"))
 
 
+@pytest.mark.parametrize("monto", [None, D("0"), D("-10")])
+def test_la_devolucion_es_de_un_monto_mayor_que_cero(con_fondo, monto):
+    fondo = _retencion(con_fondo, FONDO)
+
+    with pytest.raises(
+        estimaciones.EstimacionRechazada, match="El monto de la devolución es mayor que cero"
+    ):
+        estimaciones.agregar_devolucion(con_fondo, fondo, monto=monto)
+    assert estimaciones.borrador(con_fondo).devoluciones == ()
+    # Control: de un centavo sí.
+    estimaciones.agregar_devolucion(con_fondo, fondo, monto=D("0.01"))
+    assert [d.monto for d in estimaciones.borrador(con_fondo).devoluciones] == [D("0.01")]
+
+
 def test_quitar_la_devolucion_del_borrador_la_saca_del_liquido(con_fondo):
     devolucion = estimaciones.agregar_devolucion(
         con_fondo, _retencion(con_fondo, FONDO), monto=D("1000")

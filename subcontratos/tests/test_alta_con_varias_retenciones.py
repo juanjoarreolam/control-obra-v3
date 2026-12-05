@@ -244,6 +244,31 @@ def test_con_importe_cero_ninguna_retencion_se_calcula(obra, control, direccion,
     assert fila.retenido == D("0")
 
 
+def test_con_importe_negativo_ninguna_retencion_se_calcula(
+    con_dos, obra, control, residente, direccion, muros, archivos_en_memoria, time_machine
+):
+    estimaciones.autorizar(direccion, estimaciones.enviar(control, con_dos))
+    time_machine.move_to(datetime.datetime(2026, 10, 8, 18, tzinfo=datetime.UTC), tick=False)
+    capturar_con_foto(
+        archivos_en_memoria,
+        residente,
+        obra,
+        en_lotes(muros["Muro PB"], 1),
+        50,
+        maistro=el_maistro(obra),
+        motivo="Se demolió",
+    )
+
+    fila = estimaciones.borrador(con_dos).caratula.actual
+    # El 5 % y el 2 % de lo que bajó serían -$308.64 y -$123.46.
+    assert fila.importe == D("-6172.83")
+    assert [(r.retencion.nombre, r.calculada) for r in fila.retenciones] == [
+        (FONDO, D("0.00")),
+        (VICIOS, D("0.00")),
+    ]
+    assert fila.retenido == D("0.00")
+
+
 # Cada retención se sobrescribe con motivo, con un monto de cero o más; la calculada se conserva.
 
 
@@ -306,17 +331,25 @@ def test_la_caratula_da_lo_retenido_de_cada_retencion_con_lo_de_la_fecha_de_alta
 # Lo enviado no cambia aunque después cambie el % del contrato.
 
 
-def test_la_enviada_sigue_en_617_28_aunque_fondo_baje_a_3_por_ciento(con_dos, control):
+def test_la_enviada_sigue_en_617_28_aunque_un_cambio_autorizado_baje_fondo_a_3_por_ciento(
+    con_dos, control, direccion
+):
     enviada = estimaciones.enviar(control, con_dos)
-    # El cambio al contrato que mueve el % de una retención con nombre es del ticket #13: aquí,
-    # directo en la lista.
-    RetencionDelContrato.objects.filter(contrato=con_dos, nombre=FONDO).update(porcentaje=D("3"))
+    cambio = contratos.proponer_cambio(
+        control, con_dos, "Convenio del fondo", contratos.Retencion(D("3"), FONDO)
+    )
+    contratos.autorizar_cambio(direccion, cambio)
 
     fila = estimaciones.de(enviada).caratula.actual
     assert _por_retencion(fila) == [(FONDO, D("617.28")), (VICIOS, D("246.91"))]
+    enviada.refresh_from_db()
     assert (fila.liquido, enviada.liquido) == (D("11874.69"), D("11874.69"))
-    # Control: el borrador siguiente ya usa el 3 %.
-    assert con_dos.retenciones.get(nombre=FONDO).porcentaje == D("3")
+    # Control: rechazada, vuelve a borrador y Fondo ya retiene el 3 %.
+    estimaciones.rechazar(direccion, enviada, "Revisa el periodo")
+    assert _por_retencion(estimaciones.borrador(con_dos).caratula.actual) == [
+        (FONDO, D("370.37")),
+        (VICIOS, D("246.91")),
+    ]
 
 
 # Pantallas: el alta, el contrato, sus datos en borrador, el borrador de la estimación y la

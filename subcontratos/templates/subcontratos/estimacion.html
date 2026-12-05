@@ -111,9 +111,7 @@
       <section class="lado__bloque" aria-labelledby="periodo">
         <h2 id="periodo">Carátula del periodo</h2>
         {% include "subcontratos/_caratula.html" with caratula=contenido.caratula parte="periodo" %}
-        {% if contenido.deducciones %}
-          <p class="tenue texto-corrido" data-deducciones-no-se-devuelven>Las deducciones son descuentos que no se le devuelven al contratista: lo que se le retiene para devolvérselo después va en las retenciones del contrato.</p>
-        {% endif %}
+        <p class="tenue texto-corrido" data-deducciones-no-se-devuelven>Las deducciones son descuentos que no se le devuelven al contratista: lo que se le retiene para devolvérselo después va en las retenciones del contrato.</p>
       </section>
       <section class="lado__bloque" aria-labelledby="vida">
         <h2 id="vida">Seguimiento</h2>

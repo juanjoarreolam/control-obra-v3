@@ -204,7 +204,7 @@ def test_las_sobrescrituras_mandan_y_la_devolucion_suma_al_liquido(
     )
     _a(archivos_en_memoria, obra, residente, muros, 25)
     estimaciones.sobrescribir_amortizacion(elegido, monto=D("1000"), motivo="Acuerdo de obra")
-    suya = contratos.la_retencion(elegido)
+    suya = elegido.retenciones.get()
     estimaciones.sobrescribir_retencion(elegido, suya, monto=D("0"), motivo="Se libera el fondo")
     estimaciones.agregar_devolucion(elegido, suya, monto=D("2000"))
     estimaciones.agregar_deduccion(elegido, texto="Préstamo", monto=D("440"))
