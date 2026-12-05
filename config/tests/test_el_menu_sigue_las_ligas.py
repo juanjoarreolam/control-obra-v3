@@ -227,7 +227,12 @@ def _subcontratos(g, con_todo, memoria):
     Los dos estimados llevan retención: sin ella, el borrador no ofrece sobrescribirla."""
     control = control_de_obra(g)
     borrador = subcontratos.dar_de_alta(
-        con_todo, g.obra, tipo="destajo", contratista=contratista(), iva=D("16"), retencion=D("5")
+        con_todo,
+        g.obra,
+        tipo="destajo",
+        contratista=contratista(),
+        iva=D("16"),
+        retenciones=[subcontratos.RetencionDelAlta(subcontratos.RETENCION, D("5"))],
     )
     muros = next(p for p in vigente.posiciones(g.presupuesto) if p.nombre == "Muros")
     subcontratos.editar(

@@ -349,7 +349,7 @@ def test_el_plan_dice_los_precios_el_iva_la_retencion_y_los_anticipos_que_cambia
     # Y lo que el plan dice es lo que queda al autorizarlo.
     contratos.autorizar_cambio(direccion, cambio)
     c1.refresh_from_db()
-    assert (c1.iva, contratos.datos_de(c1)["retencion"]) == (D("8"), D("10"))
+    assert (c1.iva, contratos.la_retencion(c1).porcentaje) == (D("8"), D("10"))
     assert [(a.monto, a.fecha) for a in c1.anticipos.all()] == [(D("12000"), del_20)]
     assert [(r.nombre, r.precio) for r in contratos.alcance(c1)] == [("Muros", D("2500"))]
 

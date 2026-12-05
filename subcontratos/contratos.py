@@ -4,9 +4,11 @@ pregunta la pantalla; autorizar los pregunta este módulo: ni quien capturó el 
 lo envió lo autoriza, ni quien propuso el cambio, salvo dirección. Rechazar avisa, con el motivo,
 a quien lo capturó y a quien lo envió, o a quien propuso el cambio; autorizar no avisa.
 
-    dar_de_alta(quien, obra, *, tipo, contratista, iva, retencion, ya_estimado=0,
-                anticipo_por_amortizar=0, retencion_acumulada=0) -> ContratoConContratista
-    cambiar_datos(contrato, **los mismos datos)       # solo en borrador
+    dar_de_alta(quien, obra, *, tipo, contratista, iva, retenciones=(), ya_estimado=0,
+                anticipo_por_amortizar=0) -> ContratoConContratista
+    RetencionDelAlta(nombre, porcentaje, retenido=0)  # cada una de `retenciones`
+    cambiar_datos(contrato, **los mismos datos)       # solo en borrador; `retenciones`, la lista
+                                                      # entera
     datos_de(contrato) -> {dato: valor}               # los mismos datos, como los capturó
     la_retencion(contrato) -> RetencionDelContrato | None   # su «Retención» (`RETENCION`)
     de_la_obra(obra) -> [ContratoConContratista]
@@ -70,13 +72,12 @@ a quien lo capturó y a quien lo envió, o a quien propuso el cambio; autorizar 
     bloquear(contrato) -> ContratoConContratista      # el candado del contrato, para todo
                                                       # `subcontratos`
 
-**Retenciones al contratista** (spec #3). El contrato guarda una lista (`RetencionDelContrato`:
-nombre, % y lo retenido a la fecha de alta), pero las pantallas aún capturan una sola: su
-«Retención» (`RETENCION`), la que la migración les dio a los contratos que ya había. El alta y los
-datos en borrador reciben su % (`retencion`) y lo retenido a la fecha de alta
-(`retencion_acumulada`): con alguno distinto de cero el contrato la lleva; con los dos en cero, no
-lleva ninguna. Un cambio al contrato (`Retencion`) le cambia el %, y se la da en cero retenido si
-no la llevaba.
+**Retenciones al contratista** (spec #3). El contrato guarda una lista (`RetencionDelContrato`),
+cero o más, en el orden en que se dieron de alta. El alta y los datos en borrador la reciben
+entera (`retenciones`): cada una con nombre (único en su contrato, sin distinguir mayúsculas), %
+de 0 a 100 sobre el importe sin IVA y lo retenido a la fecha de alta, cero o más. Un cambio al
+contrato (`Retencion`) le cambia el % a su «Retención» (`RETENCION`), la que la migración les dio
+a los contratos que ya había, y se la da en cero retenido si no la llevaba.
 
 **Alcance por posición.** Un renglón es una posición (`vigente.Posicion.clave`: la partida de la
 rama modelo, o la partida misma sin lotes) a un precio sin IVA, con las partidas × lote de esa
@@ -160,8 +161,10 @@ SALDO_ABIERTO = (
 )
 # Quiénes no autorizan el contrato, salvo dirección, y a quiénes avisa su rechazo (spec #805).
 AUTORES_DEL_CONTRATO = ("creado_por", "enviado_por")
-# La retención al contratista que capturan las pantallas, una sola por contrato.
+# La retención al contratista que la migración les dio a los contratos que ya había y cuyo % mueve
+# un cambio al contrato (`Retencion`).
 RETENCION = "Retención"
+_LARGO_DEL_NOMBRE = RetencionDelContrato._meta.get_field("nombre").max_length
 
 
 class ContratoRechazado(Exception):
@@ -237,44 +240,56 @@ class SinAnticipo:
 # Alta y datos.
 
 
+@dataclass(frozen=True)
+class RetencionDelAlta:
+    """Una retención al contratista como la reciben el alta y los datos en borrador: su nombre,
+    su % sobre el importe sin IVA y lo retenido a la fecha de alta (cero en un contrato nuevo)."""
+
+    nombre: str
+    porcentaje: Decimal | None
+    retenido: Decimal | None = CERO
+
+
 @transaction.atomic
 def dar_de_alta(quien, obra: Obra, **datos) -> ContratoConContratista:
-    """Un contrato en borrador con el siguiente número de la obra (C-1, C-2…) y, si `datos` le
-    dan % o retenido, su «Retención»."""
+    """Un contrato en borrador con el siguiente número de la obra (C-1, C-2…) y sus
+    `retenciones`, en ese orden."""
     validados = _validar_datos(**datos)
     Obra.objects.select_for_update(of=("self",)).get(pk=obra.pk)  # para el folio (ADR 0010)
     ultimo = ContratoConContratista.objects.filter(obra=obra).aggregate(n=Max("numero"))["n"]
     nuevo = ContratoConContratista.objects.create(
         obra=obra, numero=(ultimo or 0) + 1, creado_por=quien, **validados.del_contrato
     )
-    _poner_la_retencion(nuevo, validados)
+    _poner_las_retenciones(nuevo, validados.retenciones)
     return nuevo
 
 
 @transaction.atomic
 def cambiar_datos(contrato: ContratoConContratista, **datos) -> None:
-    """Tipo, contratista, IVA, retención y saldos a la fecha de alta; solo en borrador."""
+    """Tipo, contratista, IVA, retenciones y saldos a la fecha de alta; solo en borrador. Con
+    `retenciones`, la lista entera queda en su lugar: en borrador aún no ha retenido nada."""
     contrato = _editable(contrato)
     validados = _validar_datos(**(datos_de(contrato) | datos))
     for campo, valor in validados.del_contrato.items():
         setattr(contrato, campo, valor)
     contrato.save(update_fields=list(validados.del_contrato))
-    _poner_la_retencion(contrato, validados)
+    if "retenciones" in datos:
+        _poner_las_retenciones(contrato, validados.retenciones)
 
 
 def datos_de(contrato: ContratoConContratista) -> dict:
-    """Los datos del contrato como los reciben `dar_de_alta` y `cambiar_datos`: de su
-    «Retención», el % (`retencion`) y lo retenido a la fecha de alta (`retencion_acumulada`),
-    en cero si no la lleva."""
-    suya = la_retencion(contrato)
+    """Los datos del contrato como los reciben `dar_de_alta` y `cambiar_datos`, con sus
+    `retenciones` en orden."""
     return {
         "tipo": contrato.tipo,
         "contratista": contrato.contratista,
         "iva": contrato.iva,
-        "retencion": suya.porcentaje if suya else CERO,
+        "retenciones": [
+            RetencionDelAlta(r.nombre, r.porcentaje, r.retenido_al_alta)
+            for r in RetencionDelContrato.objects.filter(contrato=contrato)
+        ],
         "ya_estimado": contrato.ya_estimado,
         "anticipo_por_amortizar": contrato.anticipo_por_amortizar,
-        "retencion_acumulada": suya.retenido_al_alta if suya else CERO,
     }
 
 
@@ -294,11 +309,10 @@ def de_la_obra(obra) -> list[ContratoConContratista]:
 
 @dataclass(frozen=True)
 class _Datos:
-    """Los datos del alta, revisados: los del contrato y los de su «Retención»."""
+    """Los datos del alta, revisados: los del contrato y sus retenciones."""
 
     del_contrato: dict
-    retencion: Decimal
-    retenido: Decimal
+    retenciones: tuple[RetencionDelAlta, ...]
 
 
 def _validar_datos(
@@ -306,16 +320,15 @@ def _validar_datos(
     tipo: str,
     contratista: Contratista,
     iva: Decimal | None,
-    retencion: Decimal | None,
+    retenciones: Iterable[RetencionDelAlta] = (),
     ya_estimado: Decimal | None = CERO,
     anticipo_por_amortizar: Decimal | None = CERO,
-    retencion_acumulada: Decimal | None = CERO,
 ) -> _Datos:
     if tipo not in TipoDeContrato.values:
         raise ContratoRechazado("El contrato es un subcontrato o un destajo.")
     if contratista is None:
         raise ContratoRechazado("Elige el contratista.")
-    for valor in (ya_estimado, anticipo_por_amortizar, retencion_acumulada):
+    for valor in (ya_estimado, anticipo_por_amortizar):
         if valor is None or valor < 0:
             raise ContratoRechazado("Los saldos a la fecha de alta son cero o más.")
     return _Datos(
@@ -326,22 +339,47 @@ def _validar_datos(
             "ya_estimado": centavos(ya_estimado),
             "anticipo_por_amortizar": centavos(anticipo_por_amortizar),
         },
-        retencion=_porcentaje(retencion, "de retención"),
-        retenido=centavos(retencion_acumulada),
+        retenciones=_validar_retenciones(retenciones),
     )
 
 
-def _poner_la_retencion(contrato: ContratoConContratista, datos: _Datos) -> None:
-    """La «Retención» del contrato en borrador, con el % y lo retenido de `datos`; con los dos en
-    cero, sin ella: en borrador aún no ha retenido nada."""
-    if datos.retencion or datos.retenido:
-        RetencionDelContrato.objects.update_or_create(
-            contrato=contrato,
-            nombre=RETENCION,
-            defaults={"porcentaje": datos.retencion, "retenido_al_alta": datos.retenido},
+def _validar_retenciones(retenciones: Iterable[RetencionDelAlta]) -> tuple[RetencionDelAlta, ...]:
+    """Cada una con nombre (sin espacios a los lados), que no repite el de otra sin distinguir
+    mayúsculas, % de 0 a 100 y lo retenido a la fecha de alta, cero o más."""
+    validadas, nombres = [], set()
+    for una in retenciones:
+        nombre = (una.nombre or "").strip()
+        if not nombre:
+            raise ContratoRechazado("Escribe el nombre de cada retención.")
+        if len(nombre) > _LARGO_DEL_NOMBRE:
+            raise ContratoRechazado(
+                f"El nombre de una retención es de hasta {_LARGO_DEL_NOMBRE} caracteres."
+            )
+        if nombre.lower() in nombres:
+            raise ContratoRechazado(
+                f"El contrato ya lleva otra retención que se llama «{nombre}»: dos no se llaman "
+                "igual, ni con otras mayúsculas."
+            )
+        if una.retenido is None or una.retenido < 0:
+            raise ContratoRechazado("Los saldos a la fecha de alta son cero o más.")
+        nombres.add(nombre.lower())
+        porcentaje = _porcentaje(una.porcentaje, f"de «{nombre}»")
+        validadas.append(RetencionDelAlta(nombre, porcentaje, centavos(una.retenido)))
+    return tuple(validadas)
+
+
+def _poner_las_retenciones(
+    contrato: ContratoConContratista, retenciones: tuple[RetencionDelAlta, ...]
+) -> None:
+    """Las retenciones del contrato en borrador, en el orden de `retenciones`: las que tenía se
+    van, porque en borrador aún no ha retenido nada."""
+    RetencionDelContrato.objects.filter(contrato=contrato).delete()
+    RetencionDelContrato.objects.bulk_create(
+        RetencionDelContrato(
+            contrato=contrato, nombre=r.nombre, porcentaje=r.porcentaje, retenido_al_alta=r.retenido
         )
-    else:
-        RetencionDelContrato.objects.filter(contrato=contrato, nombre=RETENCION).delete()
+        for r in retenciones
+    )
 
 
 def _porcentaje(valor, de_que: str) -> Decimal:

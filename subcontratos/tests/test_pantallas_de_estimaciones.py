@@ -83,18 +83,19 @@ def test_control_de_obra_arma_el_borrador_y_lo_envia(client, control, del_block)
         {"texto": "Cemento que surtimos", "monto": "728.39"},
     )
     # Sin retención (0 % y nada retenido a la fecha de alta), no hay qué sobrescribir ni liberar.
-    liberar = {"monto": "-1000", "motivo": "Se libera el fondo de garantía"}
+    liberar = {"monto": "-1000", "motivo": "Se libera el fondo de garantía", "retencion": "0"}
     assert _url("retencion_del_borrador", del_block.pk) not in texto
     sin_retencion = client.post(_url("retencion_del_borrador", del_block.pk), liberar, follow=True)
     assert f"El {del_block.folio} no lleva retención." in _mensajes(sin_retencion)
     # Una liberación devuelve lo retenido: con $1,000.00 retenidos a la fecha de alta, el contrato
     # lleva su «Retención», sin % (no retiene más). Directo en la lista: es un contrato autorizado.
-    RetencionDelContrato.objects.create(
+    suya = RetencionDelContrato.objects.create(
         contrato=del_block,
         nombre=contratos.RETENCION,
         porcentaje=D("0"),
         retenido_al_alta=D("1000"),
     )
+    liberar["retencion"] = suya.pk
     assert (
         _url("retencion_del_borrador", del_block.pk)
         in client.get(_url("borrador", del_block.pk)).text

@@ -106,16 +106,17 @@
               <button type="submit" class="boton">Guardar amortización</button>
             </form>
           </details>
-          {% if form_de_retencion %}
+          {% for retenida, form_de_retencion in formularios_de_retencion %}
             <details class="accion accion--angosta">
-              <summary class="boton boton--secundario">Retención o liberación</summary>
-              <form method="post" action="{% url 'subcontratos:retencion_del_borrador' contrato.pk %}" class="formulario">
+              <summary class="boton boton--secundario">{{ retenida.retencion.nombre }}</summary>
+              <form method="post" action="{% url 'subcontratos:retencion_del_borrador' contrato.pk %}" class="formulario" data-sobrescribir-retencion="{{ retenida.retencion.nombre }}">
                 {% csrf_token %}
+                <input type="hidden" name="retencion" value="{{ retenida.retencion.pk }}">
                 {{ form_de_retencion }}
-                <button type="submit" class="boton">Guardar retención</button>
+                <button type="submit" class="boton">Guardar {{ retenida.retencion.nombre }}</button>
               </form>
             </details>
-          {% endif %}
+          {% endfor %}
         </div>
       </section>
 

@@ -229,7 +229,7 @@ def test_sin_ver_costos_el_contexto_solo_trae_los_porcentajes_del_contrato(
     assert {
         ruta: cifra
         for ruta, cifra in cifras.items()
-        if ruta.rsplit(".", 1)[-1] not in ("iva", "retencion", "umbral_de_autorizacion")
+        if ruta.rsplit(".", 1)[-1] not in ("iva", "porcentaje", "umbral_de_autorizacion")
     } == {}
     # Control: sí llegó hasta el contrato.
     assert {D("16"), D("5")} <= set(cifras.values())

@@ -71,10 +71,13 @@ def test_control_de_obra_da_de_alta_elige_el_alcance_y_lo_envia(client, obra, co
             "tipo": "destajo",
             "contratista": contratista(BLOCK).pk,
             "iva": "0",
-            "retencion": "0",
             "ya_estimado": "0",
             "anticipo_por_amortizar": "0",
-            "retencion_acumulada": "0",
+            "retenciones-TOTAL_FORMS": "1",
+            "retenciones-INITIAL_FORMS": "0",
+            "retenciones-0-nombre": "",
+            "retenciones-0-porcentaje": "",
+            "retenciones-0-retenido": "0",
         },
     )
     nuevo = ContratoConContratista.objects.get()
@@ -305,10 +308,13 @@ def test_en_borrador_el_anticipo_y_los_datos_se_cambian_directo(client, obra, co
             "tipo": "subcontrato",
             "contratista": contratista(BLOCK).pk,
             "iva": "16",
-            "retencion": "5",
             "ya_estimado": "40000",
             "anticipo_por_amortizar": "12000",
-            "retencion_acumulada": "2000",
+            "retenciones-TOTAL_FORMS": "1",
+            "retenciones-INITIAL_FORMS": "1",
+            "retenciones-0-nombre": contratos.RETENCION,
+            "retenciones-0-porcentaje": "5",
+            "retenciones-0-retenido": "2000",
         },
     )
 
@@ -318,11 +324,11 @@ def test_en_borrador_el_anticipo_y_los_datos_se_cambian_directo(client, obra, co
     assert (
         de_block.ya_estimado,
         de_block.anticipo_por_amortizar,
-        contratos.datos_de(de_block)["retencion_acumulada"],
+        contratos.datos_de(de_block)["retenciones"],
     ) == (
         D("40000"),
         D("12000"),
-        D("2000"),
+        [contratos.RetencionDelAlta(contratos.RETENCION, D("5"), D("2000"))],
     )
 
 
