@@ -167,10 +167,11 @@ def test_la_salida_nueva_sube_fotos_y_las_registra(client, g, archivos_en_memori
     fichas = [_subir_foto(client, g.obra, archivos_en_memoria) for _ in range(2)]
     respuesta = client.post(url, {"cantidad": "3", **RECIBE, "foto": fichas})
 
-    fotos = elemento(formulario, "[data-fotos-de-la-captura]")
+    fotos = elemento(formulario, "[data-selector-de-fotos]")
     assert 'type="file"' in fotos and "multiple" in fotos
     assert _donde_subir(formulario) == reverse("almacen:subida_de_foto", args=[g.obra.pk])
     assert 'data-tope-de-fotos="5"' in fotos
+    assert 'data-aviso-de-tope="Una salida lleva a lo más 5 fotos."' in fotos
     assert _guiones_de_fotos(formulario) == GUIONES_DE_FOTOS
     (salida,) = salidas.de_la_obra(g.obra)
     assert respuesta.status_code == 302
@@ -236,7 +237,7 @@ def test_el_envio_por_concepto_sube_fotos_que_quedan_en_cada_salida(
         },
     )
 
-    assert 'type="file"' in elemento(formulario, "[data-fotos-de-la-captura]")
+    assert 'type="file"' in elemento(formulario, "[data-selector-de-fotos]")
     # El almacenista sí puede subirlas desde esta pantalla: el formulario dice a dónde y la
     # página carga el componente.
     assert _donde_subir(formulario) == reverse("almacen:subida_de_foto", args=[g.obra.pk])
