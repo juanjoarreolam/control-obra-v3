@@ -8,16 +8,14 @@ el navegador (URL firmada con el prefijo de fotos de la obra) al bucket en memor
         -> [CapturaDeAvance]   # `avance.capturas.capturar` con `cuantas_fotos` fotos nuevas
 """
 
-import archivos
 from avance import capturas
+from tests.fotos import foto_subida
 
 
 def foto_de_avance(archivos_en_memoria, obra, contenido: bytes = b"\xff\xd8\xff avance") -> str:
     """Lo que hace el navegador: pide la subida de una foto de avance de la obra, la sube al
     bucket y se queda con la ficha. Cada llamada es una foto distinta."""
-    subida = archivos.subida(capturas.prefijo_de_fotos(obra), "image/jpeg", len(contenido))
-    archivos_en_memoria.subir(subida.url, contenido, subida.cabeceras)
-    return subida.ficha
+    return foto_subida(archivos_en_memoria, capturas.prefijo_de_fotos(obra), contenido)
 
 
 def capturar_con_foto(

@@ -3,7 +3,6 @@ agrupadas por etiqueta de ubicación; tocar un paso marca la partida, y las marc
 juntas con sus fotos."""
 
 import datetime
-import json
 import re
 from decimal import Decimal as D
 
@@ -36,6 +35,7 @@ from presupuesto.tests.utiles import (
     renglon_de_opus,
 )
 from tests.elementos import elemento, elementos
+from tests.fotos import subida_por_la_pantalla
 from tests.fotos_de_avance import capturar_con_foto, foto_de_avance
 
 pytestmark = pytest.mark.django_db
@@ -327,12 +327,7 @@ def _subir_foto(client, partida, archivos_en_memoria, url=None) -> str:
     """Lo que hace static/js/fotos-de-avance.js: pide la subida a la URL del formulario
     (`data-subida`; si no, la de la obra de la partida), sube al bucket y devuelve la ficha."""
     url = url or reverse("avance:subida", args=[partida.presupuesto.obra_id])
-    respuesta = client.post(url, {"tipo": "image/jpeg", "tamano": len(FOTO)})
-    assert respuesta.status_code == 200
-    subida = json.loads(respuesta.content)
-    archivos_en_memoria.subir(subida["url"], FOTO, subida["cabeceras"])
-    assert subida["ver"].startswith("https://bucket.prueba/")
-    return subida["ficha"]
+    return subida_por_la_pantalla(client, url, archivos_en_memoria, FOTO)
 
 
 def test_solo_quien_captura_avance_en_la_obra_pide_la_url_para_subir_una_foto(

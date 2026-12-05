@@ -34,7 +34,7 @@ from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
-import archivos
+import archivos.pantallas
 from cobro import borradores, caratula, emision, estimaciones, firmantes, pantallas, pdf
 from cobro.forms import (
     FormularioDeCancelacion,
@@ -49,7 +49,6 @@ from cobro.models import (
     FotoDeLaEstimacion,
     RenglonDeLaCaratula,
 )
-from cobro.views import subida
 
 RENGLONES_EN_BLANCO = 3  # renglones vacíos del generador a mano para capturar más
 APOYO = "apoyo"  # en el formulario de amortización, el apoyo complementario
@@ -317,7 +316,7 @@ def subida_de_foto(request, pk):
     """Para static/js/fotos-de-avance.js: la URL firmada para subir una foto del borrador. La
     ficha solo sirve para las estimaciones de este contrato."""
     elegida = _borrador(request, pk)
-    return subida(request, borradores.prefijo_de_fotos(elegida), archivos.FOTOS, con_vista=True)
+    return archivos.pantallas.subida(request, borradores.prefijo_de_fotos(elegida))
 
 
 @require_POST
