@@ -8,6 +8,7 @@ da $50,000.00 justos; a $43,103.46, $50,000.01.
 """
 
 import datetime
+import re
 import uuid
 from decimal import Decimal as D
 
@@ -15,9 +16,10 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from compras import cotizaciones, empresas, pedidos, proveedores
+from compras import cotizaciones, empresas, pedidos, proveedores, recepciones
 from compras.cotizaciones import Condiciones, Precio
 from compras.models import EstadoDePedido, EstadoDeRenglon, Pedido, RenglonDeRequisicion
+from compras.tests import test_recepciones as de_recepciones
 from compras.tests.utiles import (
     arboleda,
     cantidad_en_el_pedido_nuevo,
@@ -26,6 +28,7 @@ from compras.tests.utiles import (
     requisitar,
 )
 from cuentas.acciones import Accion
+from cuentas.tests.montos import muestra_monto
 from obras import avisos
 from obras.tests.utiles import con_rol, crear_administrador, crear_usuario
 from presupuesto.publicacion import publicar, subir
@@ -35,6 +38,8 @@ from tests.elementos import elemento, texto
 pytestmark = pytest.mark.django_db
 
 URGENTE = "Urgente: colado del lunes"
+
+almacenista, foto = de_recepciones.almacenista, de_recepciones.foto
 
 
 @pytest.fixture
@@ -175,18 +180,28 @@ def test_con_un_centavo_de_ajuste_de_iva_pide_motivo(g, cemex, robledo):
 # En la pantalla del pedido nuevo: sin motivo regresa con el aviso en su campo y lo capturado.
 
 
+def _valor_del_campo(html: str, nombre: str) -> str:
+    """El `value` con que la pantalla pinta el campo `nombre`."""
+    campo = re.search(rf'<input[^>]*name="{re.escape(nombre)}"[^>]*>', html)
+    assert campo is not None, f"No hay campo {nombre}."
+    return re.search(r'value="([^"]*)"', campo.group(0)).group(1)
+
+
 def test_el_pedido_nuevo_sin_motivo_regresa_con_lo_capturado_y_con_el_motivo_se_crea(
     client, g, cemex, robledo
 ):
-    _cemento(g, cemex, "43103.46")
+    """Se piden 3 de los 5 bultos por pedir, a $20,000.00: $69,600.00 con IVA. El formulario
+    abre con los 5; al regresar trae los 3 que se escribieron."""
+    _cemento(g, cemex, "20000", bultos="5")
     (renglon,) = RenglonDeRequisicion.objects.all()
+    campo = cantidad_en_el_pedido_nuevo(renglon)
 
     url = reverse("compras:nuevo_pedido", args=[g.obra.pk]) + f"?proveedor={cemex.pk}"
     datos = {
         "token": uuid.uuid4(),
         "empresa": robledo.pk,
         "condiciones": "Entrega en obra",
-        cantidad_en_el_pedido_nuevo(renglon): "1",
+        campo: "3",
         f"iva-{clave_en_el_pedido_nuevo(renglon.insumo)}": "16",
     }
     client.force_login(g.compras)
@@ -199,15 +214,18 @@ def test_el_pedido_nuevo_sin_motivo_regresa_con_lo_capturado_y_con_el_motivo_se_
     assert "escribe por qué" in elemento(respuesta.text, "[data-motivo-de-autorizacion]")
     assert "escribe por qué" not in elemento(respuesta.text, "[data-errores-del-pedido]")
     assert respuesta.context["form"]["condiciones"].value() == "Entrega en obra"
+    assert _valor_del_campo(respuesta.text, campo) == "3"
+    assert _valor_del_campo(client.get(url).text, campo) == "5"  # control: abre con lo por pedir
     assert not Pedido.objects.exists()
 
     respuesta = client.post(url, {**datos, "motivo_de_autorizacion": URGENTE})
 
     pedido = Pedido.objects.get()
     assert respuesta.status_code == 302
-    assert (pedido.estado, pedido.motivo_de_autorizacion) == (
+    assert (pedido.estado, pedido.motivo_de_autorizacion, pedido.total) == (
         EstadoDePedido.POR_AUTORIZAR,
         URGENTE,
+        D("69600.00"),
     )
 
 
@@ -336,6 +354,18 @@ def test_por_autorizar_y_sin_condiciones_no_sale_el_bloque_del_lado(client, g, c
     assert "data-motivos-del-pedido" not in pantalla
 
 
+def test_el_por_autorizar_de_antes_del_motivo_dice_que_no_lo_trae(client, g, cemex, robledo):
+    """Los pedidos que ya estaban por autorizar cuando el motivo se volvió obligatorio no lo
+    traen: la sección lo dice en lugar de dejar el renglón vacío."""
+    pedido = _de_58_mil(g, cemex, robledo)
+    Pedido.objects.filter(pk=pedido.pk).update(motivo_de_autorizacion="")
+
+    seccion = _autorizacion(client, g.direccion, pedido)
+
+    assert texto(elemento(seccion, "[data-motivo]")) == "Sin motivo: se creó antes de pedirlo."
+    assert "rebasa por $8,000.00" in elemento(seccion, "[data-rebasa]")  # control
+
+
 # Sin ver costos, el motivo sí y las cifras no.
 
 
@@ -345,14 +375,16 @@ def test_sin_ver_costos_se_ve_el_motivo_sin_cifras(client, g, admin, cemex, robl
 
     seccion = _autorizacion(client, ve_pedidos, pedido)
 
+    montos = (D("8000.00"), D("210.00"), D("200.00"))
     assert URGENTE in seccion
     assert "Cemento gris" in elemento(seccion, "[data-senales]")
-    assert "$8,000.00" not in seccion
+    assert not any(muestra_monto(seccion, monto) for monto in montos)
     assert "+5 %" not in seccion
     assert "$" not in seccion
     # Control: quien ve costos ve los tres.
     seccion = _autorizacion(client, g.direccion, pedido)
-    assert URGENTE in seccion and "$8,000.00" in seccion and "+5 %" in seccion
+    assert URGENTE in seccion and "+5 %" in seccion
+    assert all(muestra_monto(seccion, monto) for monto in montos)
 
 
 def test_sin_ver_costos_las_cifras_no_llegan_a_la_plantilla(client, g, admin, cemex, robledo):
@@ -416,3 +448,34 @@ def test_rechazado_muestra_los_dos_motivos_cada_uno_con_su_etiqueta(client, g, c
     rechazo = elemento(motivos, "[data-motivo-de-resolucion]")
     assert "Pide otra cotización" in rechazo
     assert "Motivo del rechazo" in motivos
+
+
+def _motivos_del_pedido(client, usuario, pedido) -> str:
+    return elemento(_pantalla(client, usuario, pedido).text, "[data-motivos-del-pedido]")
+
+
+def test_cancelado_rotula_el_motivo_de_la_cancelacion(client, g, cemex, robledo):
+    pedido = _de_58_mil(g, cemex, robledo)
+    pedidos.cancelar(g.compras, pedido, "Se pidió dos veces")
+
+    motivos = _motivos_del_pedido(client, g.compras, pedido)
+
+    assert "Se pidió dos veces" in elemento(motivos, "[data-motivo-de-resolucion]")
+    assert "Motivo de la cancelación" in motivos
+    assert "Motivo del rechazo" not in motivos and "Motivo del cierre" not in motivos
+
+
+def test_cerrado_con_faltante_rotula_el_motivo_del_cierre(
+    client, g, cemex, robledo, almacenista, foto
+):
+    _cemento(g, cemex, "200", bultos="10")
+    pedido = _crear(g, cemex, robledo)
+    (renglon,) = pedido.renglones.all()
+    recepciones.recibir(almacenista, pedido, {renglon: D("4")}, ficha_de_la_foto=foto(pedido))
+    recepciones.cerrar_con_faltante(g.compras, pedido, "Ya no hay en la región")
+
+    motivos = _motivos_del_pedido(client, g.compras, pedido)
+
+    assert "Ya no hay en la región" in elemento(motivos, "[data-motivo-de-resolucion]")
+    assert "Motivo del cierre" in motivos
+    assert "Motivo de la cancelación" not in motivos and "Motivo del rechazo" not in motivos

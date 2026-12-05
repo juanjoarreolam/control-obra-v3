@@ -18,6 +18,7 @@ from compras import bolsa, cotizaciones, empresas, pedidos, proveedores
 from compras.cotizaciones import Precio
 from compras.models import EstadoDePedido
 from compras.tests.utiles import arboleda, requisitar
+from cuentas.tests.montos import muestra_monto
 from obras.tests.utiles import asignar, crear_administrador, crear_usuario
 from presupuesto.publicacion import publicar, subir
 from presupuesto.tests.utiles import archivo_sintetico, recursos_con
@@ -135,7 +136,7 @@ def test_el_ahorro_es_un_monto_que_solo_ve_quien_ve_costos(client, g, pza, roble
     respuesta = client.get(url)
     pantalla = respuesta.text
     assert "Ahorro de compra" not in pantalla
-    assert "496.00" not in pantalla
+    assert not muestra_monto(respuesta, D("496.00"))
     assert "Varilla corrugada" in texto(elemento(pantalla, "[data-insumos]"))  # control
     # README «Convenciones»: el monto que no debe ver tampoco se pasa a la plantilla.
     assert respuesta.context["ahorro_de_compra"] is None
@@ -143,6 +144,7 @@ def test_el_ahorro_es_un_monto_que_solo_ve_quien_ve_costos(client, g, pza, roble
     client.force_login(g.direccion)
     respuesta = client.get(url)
     assert texto(elemento(respuesta.text, "[data-ahorro-de-compra]")) == "$496.00"
+    assert muestra_monto(respuesta, D("496.00"))  # control de la negativa
     assert respuesta.context["ahorro_de_compra"] == D("496.00")
 
 

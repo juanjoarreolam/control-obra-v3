@@ -814,7 +814,9 @@ class Pedido(models.Model):
     )
     autorizado_en = models.DateTimeField(null=True)
     emitido_en = models.DateTimeField(null=True)
-    motivo = models.TextField(blank=True, help_text="Del rechazo o de la cancelación.")
+    motivo = models.TextField(
+        blank=True, help_text="Del rechazo, de la cancelación o del cierre con faltante."
+    )
     motivo_de_autorizacion = models.TextField(
         "motivo de autorización",
         blank=True,
@@ -910,6 +912,16 @@ class Pedido(models.Model):
         pedir). `config.pendientes` lo repite en la base para lo por pagar; las pruebas de «Lo por
         pagar» de `config/tests/test_pendientes.py` comparan las dos (ver `compras.pagos`)."""
         return self.subtotal + self.iva
+
+    @property
+    def rotulo_del_motivo(self) -> str:
+        """Cómo se rotula `motivo` en su pantalla: del rechazo, de la cancelación o, en uno
+        cerrado con faltante, del cierre."""
+        if self.estado == EstadoDePedido.RECHAZADO:
+            return "Motivo del rechazo"
+        if self.estado == EstadoDePedido.CANCELADO:
+            return "Motivo de la cancelación"
+        return "Motivo del cierre"
 
     @property
     def ahorro_de_compra(self) -> Decimal:

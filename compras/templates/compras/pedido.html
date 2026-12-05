@@ -235,7 +235,7 @@
             <dt>Subtotal</dt><dd>${{ importes.subtotal|floatformat:"2g" }}</dd>
             <dt>IVA</dt><dd>${{ importes.iva|floatformat:"2g" }}{% if importes.ajuste_de_iva %}, con ajuste de {% if importes.ajuste_de_iva > 0 %}+{% else %}−{% endif %}${{ importes.ajuste_de_iva|floatformat:"2g"|cut:"-" }}{% endif %}</dd>
             <dt>Total</dt><dd><strong>${{ importes.total|floatformat:"2g" }}</strong></dd>
-            {% if ahorro_de_compra is not None %}<dt>Ahorro de compra</dt><dd data-ahorro-de-compra>{% if ahorro_de_compra < 0 %}−{% endif %}${{ ahorro_de_compra|floatformat:"2g"|cut:"-" }}</dd>{% endif %}
+            {% if ahorro_de_compra is not None %}<dt>Ahorro de compra</dt><dd data-ahorro-de-compra>{{ ahorro_de_compra|pesos }}</dd>{% endif %}
           {% endif %}
           {% if ve_pagos and saldo_por_pagar is not None %}
             <dt>Pagos</dt><dd>{% if saldo_por_pagar < 0 %}a favor ${{ saldo_por_pagar|floatformat:"2g"|cut:"-" }}{% else %}por pagar ${{ saldo_por_pagar|floatformat:"2g" }}{% endif %}</dd>
@@ -247,7 +247,7 @@
       {% if pedido.motivo or pedido.condiciones or pedido.motivo_de_autorizacion and not autorizacion %}
         <dl class="propiedades propiedades--texto" data-motivos-del-pedido>
           {% if pedido.motivo_de_autorizacion and not autorizacion %}<dt>Por qué rebasa el umbral</dt><dd data-motivo-de-autorizacion>{{ pedido.motivo_de_autorizacion|linebreaksbr }}</dd>{% endif %}
-          {% if pedido.motivo %}<dt>{% if pedido.estado == "rechazado" %}Motivo del rechazo{% elif pedido.estado == "cancelado" %}Motivo de la cancelación{% else %}Motivo del cierre{% endif %}</dt><dd data-motivo-de-resolucion>{{ pedido.motivo }}</dd>{% endif %}
+          {% if pedido.motivo %}<dt>{{ pedido.rotulo_del_motivo }}</dt><dd data-motivo-de-resolucion>{{ pedido.motivo }}</dd>{% endif %}
           {% if pedido.condiciones %}<dt>Condiciones</dt><dd>{{ pedido.condiciones|linebreaksbr }}</dd>{% endif %}
         </dl>
       {% endif %}
