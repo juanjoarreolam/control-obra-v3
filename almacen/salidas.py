@@ -44,14 +44,16 @@ devuelto. Lo cargado a cada partida es `almacen.libro.cargado`.
 
 **Fotos** (spec #1): la salida y el envío llevan, si el almacenista quiere, de cero a cinco
 fotos (`fotos`: las fichas de las subidas al bucket, `archivos`), como la captura de avance.
-Más de cinco se rechaza antes de todo. Cada ficha se confirma con el almacenamiento antes de
-tomar la unidad de trabajo (con el insumo bloqueado no se llama a la red), y solo sirve la de una
-subida con el prefijo de la obra del insumo (`prefijo_de_fotos`): la de otra obra se rechaza.
-Bajo la unidad de trabajo se rechaza la foto que va dos veces o que ya usó otra salida, y las
-claves se guardan en la misma transacción: si la salida o el envío se rechazan, no queda ninguna
-foto y las fichas sirven para intentarlo de nuevo. En un envío, cada salida lleva las mismas
-fotos. Si el almacenamiento no respondió, el rechazo es `SinAlmacenamiento`: la pantalla que
-vuelve a pintar el formulario no le pregunta otra vez por las fotos.
+Más de cinco se rechaza antes de todo; la ficha que va dos veces es la misma foto y se guarda una
+vez. Cada ficha se confirma con el almacenamiento antes de tomar la unidad de trabajo (con el
+insumo bloqueado no se llama a la red), y solo sirve la de una subida con el prefijo de la obra
+del insumo (`prefijo_de_fotos`): la de otra obra se rechaza. Las fotos nunca impiden sacar
+material: la que ya lleva otra salida sirve igual (el formulario que se manda dos veces se
+registra dos veces). Las claves se guardan en la misma transacción: si la salida o el envío se
+rechazan, no queda ninguna foto y las fichas sirven para intentarlo de nuevo. En un envío, cada
+salida lleva las mismas fotos. Si el almacenamiento no respondió, el rechazo es
+`SinAlmacenamiento`: la pantalla que vuelve a pintar el formulario no le pregunta otra vez por
+las fotos.
 
 **Propuestas**: si el material vino de una requisición, la salida propone su partida y su
 lote. `almacen` no conoce las requisiciones (están arriba, en `compras`): compras registra
@@ -109,13 +111,12 @@ def registrar(
     `partida`, con sus `fotos` (fichas de subidas de la obra, a lo más `FOTOS`). Si con ella lo
     cargado a la partida rebasa su explosión (o el insumo no está en ella) se registra igual,
     marcada «fuera de explosión»."""
-    fichas = _fichas(fotos)
+    fichas = _hasta_el_tope(fotos)
     _validar_partidas(insumo, [partida])
     _validar_unidad(insumo, unidad)
     _validar_cantidad(cantidad)
-    confirmadas = _confirmar(insumo.obra_id, fichas)
+    claves = _confirmar(insumo.obra_id, fichas)
     with libro.unidad_de_trabajo([insumo]) as trabajo:
-        claves = _claves(confirmadas)
         salida = _sacar(
             trabajo.en_fila(insumo),
             quien,
@@ -148,13 +149,13 @@ def registrar_envio(
     saldo) se lee una vez para todas, y la unidad se anota una vez: por partida quedan la salida
     y su movimiento. Cada una decide «fuera de explosión» con lo cargado antes del envío (las
     partidas no se repiten) y con lo que de verdad sale."""
-    fichas = _fichas(fotos)
+    fichas = _hasta_el_tope(fotos)
     if not cantidades:
         raise SalidaRechazada("Anota cuánto sale a al menos una partida.")
     for cantidad in cantidades.values():
         _validar_cantidad(cantidad)
     _validar_unidad(insumo, unidad)
-    confirmadas = _confirmar(insumo.obra_id, fichas)
+    claves = _confirmar(insumo.obra_id, fichas)
     with libro.unidad_de_trabajo([insumo]) as trabajo:
         fila = trabajo.en_fila(insumo)
         # Le pregunta al libro por todas juntas: la última partida se lleva lo que queda.
@@ -181,7 +182,6 @@ def registrar_envio(
         explosion = vigente.explosion_por_partida(partidas)
         cargado = trabajo.cargado_a(partidas, insumo)
         quien_recibe = _quien_recibe(recibe)
-        claves = _claves(confirmadas)
         registradas = [
             _sacar(
                 fila,
@@ -426,56 +426,28 @@ def _prefijo(obra_pk: int) -> str:
     return f"fotos/salidas/obra-{obra_pk}/"
 
 
-def _fichas(fotos) -> list[str]:
-    """Las fichas que traen algo, si no son más de `FOTOS`."""
-    fichas = [ficha for ficha in fotos if ficha]
+def _hasta_el_tope(fotos) -> list[str]:
+    """Las fichas distintas que traen algo, en su orden, si no son más de `FOTOS`: la que va dos
+    veces es la misma foto y cuenta una vez."""
+    fichas = list(dict.fromkeys(ficha for ficha in fotos if ficha))
     if len(fichas) > FOTOS:
         raise SalidaRechazada(f"Una salida lleva a lo más {FOTOS} fotos.")
     return fichas
 
 
-@dataclass(frozen=True)
-class _Confirmadas:
-    """Lo que respondió el almacenamiento por las fotos, en orden: las claves de las que sirven
-    y, si una no sirvió, su rechazo, que va después de ellas (ahí paró)."""
-
-    claves: list[str]
-    rechazo: archivos.ArchivoRechazado | None = None
-
-
-def _confirmar(obra_pk: int, fichas: list[str]) -> _Confirmadas:
+def _confirmar(obra_pk: int, fichas: list[str]) -> list[str]:
     """La clave de cada ficha, en orden, si es de una subida para la obra que llegó al bucket:
     una consulta al almacenamiento por ficha, antes de tomar la unidad de trabajo. Para en la
-    primera que no sirve, con su rechazo, y las que siguen no se consultan."""
+    primera que no sirve, con su rechazo, y las que siguen no se consultan. Cada subida firma una
+    sola ficha (`archivos.subida`): fichas distintas son claves distintas."""
     claves = []
     for ficha in fichas:
         try:
             claves.append(archivos.confirmar(ficha, _prefijo(obra_pk)))
+        except archivos.AlmacenamientoNoDisponible as rechazo:
+            raise SinAlmacenamiento(str(rechazo)) from None
         except archivos.ArchivoRechazado as rechazo:
-            return _Confirmadas(claves, rechazo)
-    return _Confirmadas(claves)
-
-
-def _claves(confirmadas: _Confirmadas) -> list[str]:
-    """Las claves de las fotos ya confirmadas (`_confirmar`), si ninguna se rechazó, ninguna va
-    dos veces y ninguna salida anterior la ha usado. Foto por foto, en orden: el rechazo es el de
-    la primera que no sirve. Va bajo la unidad de trabajo; sin fotos, no consulta nada."""
-    if not confirmadas.claves and confirmadas.rechazo is None:
-        return []
-    usadas = set(
-        FotoDeSalida.objects.filter(clave__in=confirmadas.claves).values_list("clave", flat=True)
-    )
-    claves = []
-    for clave in confirmadas.claves:
-        if clave in claves:
-            raise SalidaRechazada("Esa foto va dos veces: quita una.")
-        if clave in usadas:
-            raise SalidaRechazada("Esa foto ya se usó en otra salida: toma una nueva.")
-        claves.append(clave)
-    if isinstance(confirmadas.rechazo, archivos.AlmacenamientoNoDisponible):
-        raise SinAlmacenamiento(str(confirmadas.rechazo))
-    if confirmadas.rechazo is not None:
-        raise SalidaRechazada(str(confirmadas.rechazo))
+            raise SalidaRechazada(str(rechazo)) from None
     return claves
 
 
