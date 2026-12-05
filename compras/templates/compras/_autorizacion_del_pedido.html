@@ -1,13 +1,13 @@
-{% comment %}La sección de autorización del pedido (`compras.autorizacion_del_pedido`): `a`, su Autorizacion. Sin ver costos, lo que rebasa y las cifras de las señales llegan en None.{% endcomment %}{% load de_la_pantalla %}
+{% comment %}La sección de autorización del pedido (`compras.autorizacion_del_pedido`): `a`, su ParaAutorizar. Sin ver costos, lo que rebasa y las cifras de las señales llegan en None. Lo que rebasa no es positivo si el umbral de la obra subió después de crearlo: ya no lo rebasa.{% endcomment %}{% load cantidades de_la_pantalla %}
 <dl class="propiedades propiedades--texto">
   <dt>Por qué rebasa el umbral</dt>
   <dd data-motivo>{% if a.motivo %}{{ a.motivo|linebreaksbr }}{% else %}<span class="tenue">Sin motivo: se creó antes de pedirlo.</span>{% endif %}</dd>
-  {% if a.rebasa is not None %}<dt>Umbral de la obra</dt><dd data-rebasa>rebasa por {{ a.rebasa|pesos }}</dd>{% endif %}
+  {% if a.rebasa is not None %}<dt>Umbral de la obra</dt><dd data-rebasa>{% if a.rebasa > 0 %}rebasa por {{ a.rebasa|pesos }}{% else %}ya no lo rebasa: el umbral cambió después de crearlo{% endif %}</dd>{% endif %}
 </dl>
-{% if a.senales %}
+{% if a.hay_senales %}
   <ul class="historial" aria-label="Señales" data-senales>
     {% for s in a.sobre_opus %}
-      <li>{{ s.descripcion }}: {% if s.porcentaje %}{{ s.porcentaje }} sobre el costo de Opus ({{ s.precio|pesos }} contra {{ s.costo_de_opus|pesos }} / {{ s.unidad }}){% else %}precio sobre el costo de Opus{% endif %}</li>
+      <li>{{ s.descripcion }}: {% if s.precio is not None %}{{ s.fraccion|porcentaje }} sobre el costo de Opus, {{ s.diferencia|pesos }} más por {{ s.unidad }} ({{ s.precio|pesos }} contra {{ s.costo_de_opus|pesos }}){% else %}precio sobre el costo de Opus{% endif %}</li>
     {% endfor %}
     {% for v in a.vencidas %}
       <li>{{ v.descripcion }}: cotización vencida, valía hasta el {{ v.vigencia|date:"j M Y" }}</li>

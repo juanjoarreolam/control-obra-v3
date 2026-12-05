@@ -16,7 +16,7 @@ from almacen import unidades
 from compras import bolsa, comprometido, cotizaciones, empresas, pedidos, proveedores, requisiciones
 from compras.cotizaciones import Precio
 from compras.models import EstadoDePedido, EstadoDeRenglon, EstadoDeRequisicion, Pedido
-from compras.tests.utiles import arboleda
+from compras.tests.utiles import MOTIVO_DE_AUTORIZACION, arboleda
 from cuentas.acciones import Accion
 from cuentas.models import Cambio, Rol
 from obras import avisos
@@ -143,7 +143,7 @@ def _sobre_el_umbral(g, quien, proveedor, empresa, ajuste_de_iva=D(0)):
         empresa,
         pedidos.propuesta(g.obra, proveedor),
         ajuste_de_iva=ajuste_de_iva,
-        motivo_de_autorizacion="Urgente para el colado",
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
     )
 
 

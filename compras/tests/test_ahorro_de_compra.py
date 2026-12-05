@@ -14,29 +14,33 @@ import pytest
 from django.urls import reverse
 
 from almacen import unidades
-from compras import bolsa, cotizaciones, empresas, pedidos, proveedores
+from compras import bolsa, cotizaciones, pedidos, proveedores
 from compras.cotizaciones import Precio
 from compras.models import EstadoDePedido
-from compras.tests.utiles import arboleda, requisitar
+from compras.tests.utiles import (
+    VARILLA,
+    arboleda,
+    constructora_robledo,
+    costo_de_opus_por_presupuesto,
+    los_encinos,
+    recursos_con_varilla,
+    requisitar,
+    varilla_en_los_dos,
+)
+from cuentas.tests.montos import muestra_monto
 from obras.tests.utiles import asignar, crear_administrador, crear_usuario
 from presupuesto.publicacion import publicar, subir
-from presupuesto.tests.utiles import archivo_sintetico, recursos_con
+from presupuesto.tests.utiles import archivo_sintetico
 from tests.elementos import elemento, texto
 
 pytestmark = pytest.mark.django_db
 
-VARILLA = "MAT-ARE"
 CEMENTO = "MAT-CEM"
 
 
 def _sintetico(costo_de_la_varilla: str) -> bytes:
     """El sintético con la varilla en TON a `costo_de_la_varilla` y el cemento en SACO a 250."""
-    recursos = recursos_con(
-        VARILLA,
-        Descripcion="Varilla corrugada",
-        UnidadMedida="TON",
-        CostoUnitario=D(costo_de_la_varilla),
-    )
+    recursos = recursos_con_varilla(costo_de_la_varilla)
     next(r for r in recursos if r["Clave"] == CEMENTO).update(
         UnidadMedida="SACO", CostoUnitario=D("250")
     )
@@ -58,9 +62,7 @@ def pza(g):
 
 @pytest.fixture
 def robledo():
-    return empresas.dar_de_alta(
-        crear_administrador(), "Constructora Robledo SA de CV", clave="CA", rfc="CAA010101AB1"
-    )
+    return constructora_robledo()
 
 
 @pytest.fixture
@@ -125,6 +127,23 @@ def test_el_costo_de_opus_queda_congelado_al_crear_el_pedido(g, pza, robledo, ac
     assert despues.ahorro_de_compra == D("2440.00")  # 13,440.00 - 11,000.00
 
 
+def test_cada_renglon_congela_el_costo_de_la_vigente_de_su_presupuesto(robledo):
+    """Con dos presupuestos, la varilla de la obra (`Insumo.costo`) cuesta 22,000.00, el de la
+    urbanización, publicada al último; el renglón de la vivienda congela los 20,000.00 de su
+    versión vigente."""
+    e = los_encinos()
+
+    pedido = varilla_en_los_dos(e, robledo)
+
+    assert e.insumo(VARILLA).costo == D("22000")
+    assert costo_de_opus_por_presupuesto(pedido) == {
+        "Edificios": D("20000"),
+        "Urbanización sintética": D("22000"),
+    }
+    # Media TON a cada costo: 21,000.00 de Opus contra 17,000.00 pedidos.
+    assert pedido.ahorro_de_compra == D("4000.00")
+
+
 def test_el_ahorro_es_un_monto_que_solo_ve_quien_ve_costos(client, g, pza, robledo, aceros):
     pedido = _pedido(g, aceros, robledo, varilla=pza, cemento=True)
     url = reverse("compras:pedido", args=[pedido.pk])
@@ -135,7 +154,7 @@ def test_el_ahorro_es_un_monto_que_solo_ve_quien_ve_costos(client, g, pza, roble
     respuesta = client.get(url)
     pantalla = respuesta.text
     assert "Ahorro de compra" not in pantalla
-    assert "496.00" not in pantalla
+    assert not muestra_monto(respuesta, D("496.00"))
     assert "Varilla corrugada" in texto(elemento(pantalla, "[data-insumos]"))  # control
     # README «Convenciones»: el monto que no debe ver tampoco se pasa a la plantilla.
     assert respuesta.context["ahorro_de_compra"] is None
@@ -143,6 +162,7 @@ def test_el_ahorro_es_un_monto_que_solo_ve_quien_ve_costos(client, g, pza, roble
     client.force_login(g.direccion)
     respuesta = client.get(url)
     assert texto(elemento(respuesta.text, "[data-ahorro-de-compra]")) == "$496.00"
+    assert muestra_monto(respuesta, D("496.00"))  # control de la negativa
     assert respuesta.context["ahorro_de_compra"] == D("496.00")
 
 
@@ -157,6 +177,7 @@ def test_el_sobrecosto_sale_como_ahorro_negativo(client, g, robledo, aceros):
 
 def test_un_pedido_solo_de_la_bolsa_no_dice_ahorro(client, g, robledo, aceros):
     pedido = _pedido(g, aceros, robledo, guantes=True)
+    assert pedido.ahorro_de_compra is None  # sin renglones con costo de Opus: no es cero
 
     client.force_login(g.direccion)
     pantalla = client.get(reverse("compras:pedido", args=[pedido.pk])).text

@@ -25,6 +25,11 @@
 // Es una ayuda: el total que manda, y el que decide si el pedido rebasa el umbral, es el del
 // servidor.
 //
+// Con el total, el aviso del motivo (spec #2): si rebasa el umbral de la obra (el data-umbral del
+// párrafo del total, en pesos), sale el aviso [data-rebasa-el-umbral] junto al motivo y el motivo
+// se vuelve obligatorio, como lo exige el servidor (`pedidos.crear`); si no, se esconde y deja de
+// serlo. El servidor pinta el aviso con el total con que abre la pantalla.
+//
 // Archivo estático y sin nada en línea: lo exige la CSP (config/settings.py).
 (function () {
   "use strict";
@@ -134,6 +139,22 @@
       suma += alCentavo(leido.entero, leido.decimales);
     }
     cifra.textContent = enPesos(suma);
+    avisarSiRebasa(suma);
+  }
+
+  var umbral = window.cantidadEscrita(total.dataset.umbral || "");
+  var aviso = formulario.querySelector("[data-rebasa-el-umbral]");
+  var motivo = formulario.querySelector("[name=motivo_de_autorizacion]");
+
+  function avisarSiRebasa(suma) {
+    if (!umbral || !aviso) {
+      return;
+    }
+    var rebasa = suma > alCentavo(umbral.entero, umbral.decimales);
+    aviso.hidden = !rebasa;
+    if (motivo) {
+      motivo.required = rebasa;
+    }
   }
 
   // Una vez por turno: los input de las partidas que rellena el «Total» llegan juntos.

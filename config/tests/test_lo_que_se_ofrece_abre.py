@@ -30,6 +30,7 @@ from compras.cotizaciones import Precio
 from compras.models import EstadoDePedido
 from compras.tests.utiles import arboleda
 from config import pendientes
+from config.tests.utiles import MOTIVO_DE_AUTORIZACION
 from cuentas.models import Contratista, Rol
 from cuentas.tests.montos import muestra_monto
 from obras.asignaciones import asignar_rol
@@ -170,7 +171,7 @@ def _pedido(g, empresa, quien):
         cemex,
         empresa,
         pedidos.propuesta(g.obra, cemex),
-        motivo_de_autorizacion="Urgente para el colado",
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
     )
 
 

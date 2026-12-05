@@ -1,8 +1,8 @@
 """El Excel de las vistas del reporte de costo, del reporte de la bolsa y del de ahorro de compra:
 un libro de una hoja con las mismas columnas, filas, totales y filtros que la pantalla, armado
 desde lo que devuelve `reportes.costo`, `reportes.de_la_bolsa` o `reportes.ahorro_de_compra`
-(nunca desde la plantilla HTML) y con las notas de `reportes.notas` (las del ahorro, de su
-module), para que pantalla y Excel no se separen.
+(nunca desde la plantilla HTML) y con las notas de `reportes.notas`, para que pantalla y Excel no
+se separen.
 
     de_la_obra(reporte: costo.DeLaObra) -> bytes
     por_partida(reporte: costo.PorPartida) -> bytes
@@ -282,6 +282,7 @@ def de_la_bolsa(reporte: DeLaBolsa) -> bytes:
 
 
 def de_ahorro_de_compra(reporte: ahorro_de_compra.AhorroDeCompra) -> bytes:
+    textos = notas.de_ahorro_de_compra(reporte)
     hoja = Hoja("Ahorro de compra")
     hoja.fila("Folio", "Proveedor", "Fecha", "Importe", "Ahorro")
     for fila in reporte.pedidos:
@@ -291,7 +292,7 @@ def de_ahorro_de_compra(reporte: ahorro_de_compra.AhorroDeCompra) -> bytes:
     if reporte.pedidos:
         hoja.fila(notas.TOTAL, None, None, None, reporte.total)
     else:
-        hoja.fila(ahorro_de_compra.SIN_PEDIDOS)
+        hoja.fila(textos.sin_pedidos)
 
     if reporte.insumos:
         hoja.vacia()
@@ -309,10 +310,10 @@ def de_ahorro_de_compra(reporte: ahorro_de_compra.AhorroDeCompra) -> bytes:
         hoja.fila(notas.TOTAL, None, None, None, None, reporte.total)
 
     hoja.vacia()
-    hoja.fila("Reporte de ahorro de compra", "Contra el costo de Opus de cada pedido")
+    hoja.fila("Reporte de ahorro de compra", textos.contra)
     hoja.fila("Obra", reporte.obra.nombre)
     hoja.fila("Importes", "Sin IVA")
-    hoja.fila("Nota", ahorro_de_compra.NOTA)
+    hoja.fila("Nota", textos.nota)
     return hoja.bytes()
 
 

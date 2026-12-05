@@ -139,6 +139,8 @@ def nuevo_pedido(request, obra_pk):
         "proveedor": proveedor,
         "form": form,
         "ve_costos": ve_costos,
+        # El aviso del motivo antes de enviar, con el total que abre la pantalla: un monto.
+        "rebasa_el_umbral": ve_costos and form.total_con_iva() > obra.umbral_de_autorizacion,
         "sin_empresas": not Empresa.objects.exists(),
     }
     return render(request, "compras/nuevo_pedido.html", contexto)
@@ -196,14 +198,12 @@ def pedido(request, pk):
         # recepciones y lo devuelto si tiene devoluciones. Para la banda de cada lote.
         "columnas_del_detalle": 2 + bool(sus_recepciones) + bool(devuelto),
         "importes": _importes(elegido) if ve_costos else None,
-        # Un monto: solo para quien ve costos, y solo si algún renglón tiene costo de Opus (los de
-        # la bolsa no tienen).
-        "ahorro_de_compra": elegido.ahorro_de_compra
-        if ve_costos and any(r.costo_de_opus is not None for r in renglones)
-        else None,
+        # Un monto: solo para quien ve costos. None también si ningún renglón tiene costo de Opus
+        # (los de la bolsa no tienen).
+        "ahorro_de_compra": elegido.ahorro_de_compra if ve_costos else None,
         "autoriza": autoriza,
         # Lo que se lee al autorizarlo: el motivo, lo que rebasa y las señales (spec #2).
-        "autorizacion": autorizacion_del_pedido.de_la_pantalla(
+        "para_autorizar": autorizacion_del_pedido.para_autorizar(
             elegido, insumos, ve_costos=ve_costos
         )
         if elegido.estado == EstadoDePedido.POR_AUTORIZAR

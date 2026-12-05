@@ -51,7 +51,7 @@
     </p>
   </div>
 
-  {% if autorizacion %}
+  {% if para_autorizar %}
     {% comment %}Lo que se lee al autorizar (spec #2): el motivo de quien lo creó, lo que rebasa el umbral y las señales, que solo informan. Sin ver costos, sin cifras. Los botones, solo a quien autoriza.{% endcomment %}
     <section class="espera" aria-labelledby="autorizacion" data-autorizacion>
       <div class="espera__texto">
@@ -59,7 +59,7 @@
         <div>
           <strong id="autorizacion">Autorización</strong>
           <span>{% if autoriza %}Rebasa el umbral de la obra: espera tu autorización.{% else %}Rebasa el umbral de la obra: espera la autorización de dirección.{% endif %}</span>
-          {% include "compras/_autorizacion_del_pedido.html" with a=autorizacion %}
+          {% include "compras/_autorizacion_del_pedido.html" with a=para_autorizar %}
         </div>
       </div>
       {% if autoriza %}
@@ -131,7 +131,7 @@
                       <summary>Cotizaciones de este insumo ({{ d.comparativo.ofertas|length }})</summary>
                       <ul class="historial">
                         {% for o in d.comparativo.ofertas %}
-                          <li>{% if o.elegida %}<strong>{{ o.proveedor }}</strong>{% else %}{{ o.proveedor }}{% endif %}{% if o.precio is not None %} · ${{ o.precio|floatformat:"2g" }} / {{ o.unidad }}{% if o.diferencia is not None %} · Opus {{ o.diferencia|porcentaje }}{% endif %}{% endif %} · {{ o.fecha|date:"j M Y" }}{% if o.cotizacion.vigencia or o.cotizacion.condiciones_en_palabras %}<br><span class="tenue">{% include "compras/_condiciones_de_cotizacion.html" with cot=o.cotizacion %}</span>{% endif %}</li>
+                          <li>{% if o.elegida %}<strong>{{ o.proveedor }}</strong>{% else %}{{ o.proveedor }}{% endif %}{% if o.precio is not None %} · ${{ o.precio|floatformat:"2g" }} / {{ o.unidad }}{% if o.diferencia is not None %} · Opus vigente {{ o.diferencia|porcentaje }}{% endif %}{% endif %} · {{ o.fecha|date:"j M Y" }}{% if o.cotizacion.vigencia or o.cotizacion.condiciones_en_palabras %}<br><span class="tenue">{% include "compras/_condiciones_de_cotizacion.html" with cot=o.cotizacion %}</span>{% endif %}</li>
                         {% endfor %}
                       </ul>
                     </details>
@@ -235,7 +235,7 @@
             <dt>Subtotal</dt><dd>${{ importes.subtotal|floatformat:"2g" }}</dd>
             <dt>IVA</dt><dd>${{ importes.iva|floatformat:"2g" }}{% if importes.ajuste_de_iva %}, con ajuste de {% if importes.ajuste_de_iva > 0 %}+{% else %}−{% endif %}${{ importes.ajuste_de_iva|floatformat:"2g"|cut:"-" }}{% endif %}</dd>
             <dt>Total</dt><dd><strong>${{ importes.total|floatformat:"2g" }}</strong></dd>
-            {% if ahorro_de_compra is not None %}<dt>Ahorro de compra</dt><dd data-ahorro-de-compra>{% if ahorro_de_compra < 0 %}−{% endif %}${{ ahorro_de_compra|floatformat:"2g"|cut:"-" }}</dd>{% endif %}
+            {% if ahorro_de_compra is not None %}<dt>Ahorro de compra</dt><dd data-ahorro-de-compra>{{ ahorro_de_compra|pesos }}</dd>{% endif %}
           {% endif %}
           {% if ve_pagos and saldo_por_pagar is not None %}
             <dt>Pagos</dt><dd>{% if saldo_por_pagar < 0 %}a favor ${{ saldo_por_pagar|floatformat:"2g"|cut:"-" }}{% else %}por pagar ${{ saldo_por_pagar|floatformat:"2g" }}{% endif %}</dd>
@@ -244,10 +244,10 @@
       {% endif %}
       {% include "compras/_cuadre_del_pedido.html" %}
       {% comment %}El motivo de autorización se lee en su sección mientras está por autorizar; después, aquí, junto al del rechazo, la cancelación o el cierre.{% endcomment %}
-      {% if pedido.motivo or pedido.condiciones or pedido.motivo_de_autorizacion and not autorizacion %}
+      {% if pedido.motivo or pedido.condiciones or pedido.motivo_de_autorizacion and not para_autorizar %}
         <dl class="propiedades propiedades--texto" data-motivos-del-pedido>
-          {% if pedido.motivo_de_autorizacion and not autorizacion %}<dt>Por qué rebasa el umbral</dt><dd data-motivo-de-autorizacion>{{ pedido.motivo_de_autorizacion|linebreaksbr }}</dd>{% endif %}
-          {% if pedido.motivo %}<dt>{% if pedido.estado == "rechazado" %}Motivo del rechazo{% elif pedido.estado == "cancelado" %}Motivo de la cancelación{% else %}Motivo del cierre{% endif %}</dt><dd data-motivo-de-resolucion>{{ pedido.motivo }}</dd>{% endif %}
+          {% if pedido.motivo_de_autorizacion and not para_autorizar %}<dt>Por qué rebasa el umbral</dt><dd data-motivo-de-autorizacion>{{ pedido.motivo_de_autorizacion|linebreaksbr }}</dd>{% endif %}
+          {% if pedido.motivo %}<dt>{{ pedido.rotulo_del_motivo }}</dt><dd data-motivo-de-resolucion>{{ pedido.motivo }}</dd>{% endif %}
           {% if pedido.condiciones %}<dt>Condiciones</dt><dd>{{ pedido.condiciones|linebreaksbr }}</dd>{% endif %}
         </dl>
       {% endif %}

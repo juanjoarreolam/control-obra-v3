@@ -22,7 +22,7 @@ from compras import cotizaciones, empresas, pedidos, proveedores, requisiciones
 from compras.cotizaciones import Precio
 from compras.models import Empresa, Pedido
 from compras.tests.imagenes_de_la_empresa import con_firma, con_logo
-from compras.tests.utiles import arboleda
+from compras.tests.utiles import MOTIVO_DE_AUTORIZACION, arboleda
 from obras.tests.utiles import crear_administrador, nombrar
 from tests.elementos import elemento
 from tests.imagenes import jpeg, png, tamanos_de_imagenes
@@ -77,7 +77,7 @@ def _pedido(g, proveedor, empresa, bultos: str):
         proveedor,
         empresa,
         pedidos.propuesta(g.obra, proveedor),
-        motivo_de_autorizacion="Urgente para el colado",
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
     )
 
 

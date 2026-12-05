@@ -174,11 +174,11 @@ def bolsa_excel(request, obra_pk):
 
 def ahorro(request, obra_pk):
     obra = _del_ahorro(request, obra_pk)
+    reporte = ahorro_de_compra.reporte(obra)
     contexto = {
         "obra": obra,
-        "reporte": ahorro_de_compra.reporte(obra),
-        "nota": ahorro_de_compra.NOTA,
-        "sin_pedidos": ahorro_de_compra.SIN_PEDIDOS,
+        "reporte": reporte,
+        "notas": notas.de_ahorro_de_compra(reporte),
         "excel": reverse("reportes:ahorro_excel", args=[obra.pk]),
     }
     return render(request, "reportes/ahorro.html", contexto)
@@ -217,7 +217,8 @@ def _de_la_bolsa(request, obra_pk) -> Obra:
 
 
 def _del_ahorro(request, obra_pk) -> Obra:
-    """La obra, si el usuario abre sus pedidos y ve costos; 403 si no, o si envía algo."""
+    """La obra, si el usuario ve los montos de su bolsa, como en el reporte de la bolsa; 403 si
+    no, o si envía algo."""
     obra = get_object_or_404(Obra, pk=obra_pk)
     acceso.AHORRO_DE_COMPRA.exigir(request.user, obra, envia=request.method == "POST")
     return obra

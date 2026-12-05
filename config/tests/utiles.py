@@ -24,6 +24,8 @@ from subcontratos.tests.utiles import en_lotes
 from tests.fotos_de_avance import capturar_con_foto
 
 HOY = datetime.date(2026, 10, 15)
+# El de los pedidos que rebasan el umbral de la obra (spec #2): aquí no es lo que se prueba.
+MOTIVO_DE_AUTORIZACION = "Urgente para el colado"
 _FOTO_DE_REMISION = b"\xff\xd8\xff remision"
 
 
@@ -49,7 +51,7 @@ def pedido(g, empresa, quien=None, bultos="3"):
         cemex,
         empresa,
         pedidos.propuesta(g.obra, cemex),
-        motivo_de_autorizacion="Urgente para el colado",
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
     )
 
 
