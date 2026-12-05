@@ -22,6 +22,7 @@ from compras.tests.utiles import (
     arboleda,
     cantidad_en_el_pedido_nuevo,
     clave_en_el_pedido_nuevo,
+    pedido_de_cemento_en_kilos,
     requisitar,
 )
 from cuentas.acciones import Accion
@@ -29,7 +30,7 @@ from obras import avisos
 from obras.tests.utiles import con_rol, crear_administrador, crear_usuario
 from presupuesto.publicacion import publicar, subir
 from presupuesto.tests.utiles import archivo_sintetico, recursos_con
-from tests.elementos import elemento
+from tests.elementos import elemento, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -193,8 +194,10 @@ def test_el_pedido_nuevo_sin_motivo_regresa_con_lo_capturado_y_con_el_motivo_se_
     respuesta = client.post(url, datos)
 
     assert respuesta.status_code == 200
-    campo = elemento(respuesta.text, "[data-motivo-de-autorizacion]")
-    assert "rebasa el umbral" in campo
+    # El aviso va en su campo, no arriba con los del pedido: la etiqueta y la ayuda del campo
+    # también dicen «rebasa el umbral», así que se busca lo que solo dice el aviso.
+    assert "escribe por qué" in elemento(respuesta.text, "[data-motivo-de-autorizacion]")
+    assert "escribe por qué" not in elemento(respuesta.text, "[data-errores-del-pedido]")
     assert respuesta.context["form"]["condiciones"].value() == "Entrega en obra"
     assert not Pedido.objects.exists()
 
@@ -214,17 +217,21 @@ def test_el_pedido_nuevo_sin_motivo_regresa_con_lo_capturado_y_con_el_motivo_se_
 # 100 m3 de arena a $290.00 (bajo los $300.00 de Opus): $50,000.00 más $8,000.00 de IVA.
 
 
-def _de_58_mil(g, cemex, robledo, motivo=URGENTE):
+def _de_58_mil(g, cemex, robledo, **opciones):
     requisitar(g, (g.muros(1), "MAT-CEM", "100"), (g.muros(1), "MAT-ARE", "100"))
     _cotizar(g, cemex, ("MAT-CEM", "210"), ("MAT-ARE", "290"))
-    return _crear(g, cemex, robledo, motivo_de_autorizacion=motivo)
+    return _crear(g, cemex, robledo, motivo_de_autorizacion=URGENTE, **opciones)
 
 
-def _autorizacion(client, usuario, pedido):
+def _pantalla(client, usuario, pedido):
     client.force_login(usuario)
     pantalla = client.get(reverse("compras:pedido", args=[pedido.pk]))
     assert pantalla.status_code == 200
-    return elemento(pantalla.text, "[data-autorizacion]")
+    return pantalla
+
+
+def _autorizacion(client, usuario, pedido):
+    return elemento(_pantalla(client, usuario, pedido).text, "[data-autorizacion]")
 
 
 def test_direccion_ve_el_motivo_cuanto_rebasa_y_el_precio_sobre_opus(client, g, cemex, robledo):
@@ -240,6 +247,26 @@ def test_direccion_ve_el_motivo_cuanto_rebasa_y_el_precio_sobre_opus(client, g, 
     assert "$210.00" in senales and "$200.00" in senales
     assert "Arena" not in senales  # bajo el costo de Opus, sin señal
     assert reverse("compras:autorizar_pedido", args=[pedido.pk]) in seccion
+
+
+def test_lo_que_rebasa_cuenta_el_ajuste_de_iva(client, g, cemex, robledo):
+    pedido = _de_58_mil(g, cemex, robledo, ajuste_de_iva=D("-12.34"))
+    assert pedido.total == D("57987.66")
+
+    seccion = _autorizacion(client, g.direccion, pedido)
+
+    assert "rebasa por $7,987.66" in elemento(seccion, "[data-rebasa]")
+
+
+def test_la_senal_compara_en_la_unidad_en_que_se_pidio(client, g, cemex, robledo):
+    """El cemento pedido en kilos (1 kilo = 0.02 bulto) a $4.10: los $200.00 por bulto de Opus
+    son $4.00 por kilo, y el precio va 2.5 % arriba, con su decimal."""
+    pedido = pedido_de_cemento_en_kilos(g, cemex, robledo, bultos="300")
+    assert (pedido.subtotal, pedido.estado) == (D("61500.00"), EstadoDePedido.POR_AUTORIZAR)
+
+    senales = texto(elemento(_autorizacion(client, g.direccion, pedido), "[data-senales]"))
+
+    assert senales == "Cemento gris: +2.5 % sobre el costo de Opus ($4.10 contra $4.00 / kilo)"
 
 
 def test_un_precio_igual_al_de_opus_no_lleva_senal(client, g, cemex, robledo):
@@ -287,6 +314,28 @@ def test_bajo_el_umbral_un_precio_20_por_ciento_sobre_opus_se_emite(g, cemex, ro
     assert (pedido.estado, pedido.folio) == (EstadoDePedido.EMITIDO, "CA-1")
 
 
+def test_por_autorizar_el_motivo_se_lee_una_sola_vez(client, g, cemex, robledo):
+    """Mientras está por autorizar se lee en su sección; al lado, con las condiciones, no."""
+    pedido = _de_58_mil(g, cemex, robledo, condiciones="Entrega en obra")
+
+    pantalla = _pantalla(client, g.direccion, pedido).text
+
+    assert URGENTE in elemento(pantalla, "[data-autorizacion]")
+    al_lado = elemento(pantalla, "[data-motivos-del-pedido]")
+    assert "Entrega en obra" in al_lado  # control: el bloque del lado sí sale
+    assert "Por qué rebasa el umbral" not in al_lado
+    assert pantalla.count(URGENTE) == 1
+
+
+def test_por_autorizar_y_sin_condiciones_no_sale_el_bloque_del_lado(client, g, cemex, robledo):
+    pedido = _de_58_mil(g, cemex, robledo)
+
+    pantalla = _pantalla(client, g.direccion, pedido).text
+
+    assert URGENTE in elemento(pantalla, "[data-autorizacion]")  # control
+    assert "data-motivos-del-pedido" not in pantalla
+
+
 # Sin ver costos, el motivo sí y las cifras no.
 
 
@@ -304,6 +353,22 @@ def test_sin_ver_costos_se_ve_el_motivo_sin_cifras(client, g, admin, cemex, robl
     # Control: quien ve costos ve los tres.
     seccion = _autorizacion(client, g.direccion, pedido)
     assert URGENTE in seccion and "$8,000.00" in seccion and "+5 %" in seccion
+
+
+def test_sin_ver_costos_las_cifras_no_llegan_a_la_plantilla(client, g, admin, cemex, robledo):
+    """README «Convenciones»: los montos que el usuario no debe ver no se pasan a la plantilla."""
+    pedido = _de_58_mil(g, cemex, robledo)
+    ve_pedidos = con_rol(admin, crear_usuario("ve-pedidos"), g.obra, Accion.VER_PEDIDOS)
+
+    def cifras(usuario) -> tuple:
+        autorizacion = _pantalla(client, usuario, pedido).context["autorizacion"]
+        (senal,) = autorizacion.sobre_opus
+        assert senal.descripcion == "Cemento gris"
+        return autorizacion.rebasa, senal.porcentaje, senal.precio, senal.costo_de_opus
+
+    assert cifras(ve_pedidos) == (None, None, None, None)
+    # Control: a quien ve costos sí le llegan.
+    assert cifras(g.direccion) == (D("8000.00"), "+5 %", D("210.00"), D("200.00"))
 
 
 # El aviso dice que rebasa el umbral, sin el motivo ni montos.
