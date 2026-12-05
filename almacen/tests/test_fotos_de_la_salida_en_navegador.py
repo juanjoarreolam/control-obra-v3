@@ -20,7 +20,9 @@ pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 # Distinto de las 5 de siempre: la pantalla toma el tope de la salida, no uno propio.
 TOPE = 2
 # Lo que el doble del bucket devuelve al pedirle una foto para verla: un GIF de 1 × 1.
-GIF = bytes.fromhex("47494638396101000100800000ffffff00000021f90401000000002c00000000010001000002024401003b")
+GIF = bytes.fromhex(
+    "47494638396101000100800000ffffff00000021f90401000000002c00000000010001000002024401003b"
+)
 _CORS = {"Access-Control-Allow-Origin": "*"}
 
 

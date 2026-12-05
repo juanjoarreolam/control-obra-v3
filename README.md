@@ -716,6 +716,12 @@ escrito (`almacen.salidas`).
   partida y el lote de su requisición (si alguno ya no está en el presupuesto vigente, se
   rechaza), así que no cambia existencias ni costo promedio. El
   **reporte** (`compras:entregas_directas`, desde Recepciones) las agrupa por partida y lote.
+- **Fotos** (spec #1): la salida y el envío llevan, si el almacenista quiere, de cero a cinco
+  fotos que el celular sube directo al bucket (`almacen:subida_de_foto`, con el componente de las
+  fotos de avance); más de cinco se rechaza. Nunca impiden sacar material: la foto que ya lleva
+  otra salida sirve igual, y la que va dos veces se guarda una vez. En un envío cada salida lleva
+  las mismas; si se rechaza, no queda ninguna y las fichas sirven para intentarlo de nuevo. El
+  detalle de la salida las muestra a quien la abre y la lista marca «Con fotos».
 - Una partida o un lote con movimientos del almacén ya no se quita (fuente de usos «almacén»).
 - `almacen` no conoce las requisiciones: `compras` le registra en `ComprasConfig.ready` de dónde
   vino cada insumo (`salidas.registrar_propuestas`), y la entrega directa la marca
@@ -929,7 +935,10 @@ una URL temporal para verla. La CSP permite el origen de `R2_ENDPOINT_URL` en `i
 `connect-src`, y el bucket necesita CORS para el dominio de la app (`PUT` y `GET` con
 `Content-Type`; lo configura el asistente de despliegue). Las fotos de remisión van con prefijo
 `fotos/remisiones/obra-<pk>/pedido-<pk>/` (`recepciones.prefijo_de_fotos`): la ficha solo sirve
-para recibir ese pedido, y una sola vez. Las que se suben aparte para un concepto del borrador de
+para recibir ese pedido, y una sola vez. Las de una salida del almacén van con
+`fotos/salidas/obra-<pk>/` (`almacen.salidas.prefijo_de_fotos`): la ficha sirve en cualquier
+salida de esa obra, y cada salida de un envío guarda la misma clave. Las que se suben aparte para
+un concepto del borrador de
 estimación al cliente van con `fotos/estimaciones/obra-<pk>/contrato-<pk>/`
 (`cobro.borradores.prefijo_de_fotos`). El logo y la firma de autorización de una empresa van con
 `empresas/empresa-<pk>/logo/` y `empresas/empresa-<pk>/firma/` (`compras.empresas`), y ahí mismo
@@ -944,7 +953,9 @@ bucket espera a lo más 5 s para conectar y 10 s por respuesta, con dos intentos
 (`archivos/s3.py`): una petición que no contesta se corta antes que gunicorn (60 s). La captura de
 avance confirma sus fotos antes de bloquear la obra (ADR 0010) y para en la primera que no sirve:
 con el bucket caído hace una sola consulta, y la hoja vuelve con el aviso y sin las fotos ya
-subidas, sin volver a preguntar por ellas.
+subidas, sin volver a preguntar por ellas. La salida del almacén hace lo mismo antes de bloquear
+el insumo. Lo que comparten esas pantallas (la subida firmada en JSON para `subir-foto.js`, las
+fotos de un formulario que vuelve con errores y las URL para verlas) está en `archivos.pantallas`.
 
 **En local**, un S3 en Docker en lugar de R2 (nunca credenciales reales):
 
