@@ -550,6 +550,14 @@ MENU_DE_LA_OBRA = (
         de_reportes.REPORTE_DE_LA_BOLSA.abre,
         corto="Rep. bolsa",
     ),
+    Fila(
+        "Reportes",
+        "Ahorro de compra",
+        "reporte",
+        "reportes:ahorro",
+        de_reportes.AHORRO_DE_COMPRA.abre,
+        corto="Ahorro",
+    ),
 )
 
 # Los firmantes de un contrato: sus migas llevan a «Firmantes» de Administración, no a «Contratos».
