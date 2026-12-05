@@ -339,8 +339,10 @@ class EstimacionDeSubcontrato(models.Model):
     El borrador no guarda lo calculado: su fila existe desde que control de obra le captura algo
     (periodo, deducciones, sobrescrituras) y solo guarda eso; sus renglones y su carátula se
     arman al abrirlo. Al enviarla se congelan (`RenglonEstimado`, `RetencionDeLaEstimacion` y los
-    montos de aquí); al rechazarla vuelve a borrador sin ellos. Autorizada no se cancela ni se
-    edita. Un contrato tiene a lo más una abierta (en borrador o por autorizar)."""
+    montos de aquí); al rechazarla vuelve a borrador sin ellos. Sus deducciones y sus devoluciones
+    de retención (`DevolucionDeRetencion`) son suyas desde el borrador. Con importe cero se envía
+    solo si devuelve algo (`estimaciones`). Autorizada no se cancela ni se edita. Un contrato
+    tiene a lo más una abierta (en borrador o por autorizar)."""
 
     contrato = models.ForeignKey(
         ContratoConContratista, on_delete=models.PROTECT, related_name="estimaciones"
@@ -404,7 +406,7 @@ class EstimacionDeSubcontrato(models.Model):
                 | Q(
                     inicio__isnull=False,
                     fin__isnull=False,
-                    importe__gt=0,
+                    importe__gte=0,
                     por_descontar__gte=0,
                     amortizacion_calculada__isnull=False,
                     tasa_de_iva__isnull=False,
@@ -458,7 +460,9 @@ class RetencionDeLaEstimacion(models.Model):
     retencion = models.ForeignKey(RetencionDelContrato, on_delete=models.PROTECT, related_name="+")
     calculada = models.DecimalField(**_MONTO, null=True, help_text="Vacía en el borrador.")
     sobrescrita = models.DecimalField(
-        **_MONTO, null=True, help_text="Negativa: liberación de retención."
+        **_MONTO,
+        null=True,
+        help_text="De cero o más: lo retenido se regresa con una devolución de retención.",
     )
     motivo = models.TextField(blank=True)
 
@@ -474,10 +478,40 @@ class RetencionDeLaEstimacion(models.Model):
                 condition=Q(sobrescrita__isnull=True) | ~Q(motivo=""),
                 name="retencion_de_la_estimacion_sobrescrita_con_motivo",
             ),
+            models.CheckConstraint(
+                condition=Q(sobrescrita__isnull=True) | Q(sobrescrita__gte=0),
+                name="retencion_de_la_estimacion_sobrescrita_no_negativa",
+            ),
         ]
 
     def __str__(self) -> str:
         return f"{self.retencion.nombre} de la {self.estimacion}"
+
+
+class DevolucionDeRetencion(models.Model):
+    """Lo que una estimación de subcontrato le regresa al contratista de una de las retenciones de
+    su contrato: un monto mayor que cero, sin IVA, que suma al líquido. Se agrega y se quita en el
+    borrador, sin rebasar lo que esa retención tiene por devolver (`estimaciones`), y se queda
+    con la estimación al enviarla, como sus deducciones."""
+
+    estimacion = models.ForeignKey(
+        EstimacionDeSubcontrato, on_delete=models.CASCADE, related_name="devoluciones"
+    )
+    retencion = models.ForeignKey(RetencionDelContrato, on_delete=models.PROTECT, related_name="+")
+    monto = models.DecimalField("monto sin IVA", **_MONTO)
+
+    class Meta:
+        verbose_name = "devolución de retención"
+        verbose_name_plural = "devoluciones de retención"
+        ordering = ["estimacion", "pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(monto__gt=0), name="devolucion_de_retencion_positiva"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"Devolución de {self.retencion.nombre} de la {self.estimacion}"
 
 
 class RenglonEstimado(models.Model):

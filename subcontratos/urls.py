@@ -45,12 +45,22 @@ urlpatterns = [
         name="deducciones_del_borrador",
     ),
     path(
+        "<int:pk>/estimaciones/borrador/devoluciones/",
+        views_estimaciones.devoluciones,
+        name="devoluciones_del_borrador",
+    ),
+    path(
         "<int:pk>/estimaciones/borrador/enviar/",
         views_estimaciones.enviar,
         name="enviar_estimacion",
     ),
     path(
         "deduccion/<int:pk>/quitar/", views_estimaciones.quitar_deduccion, name="quitar_deduccion"
+    ),
+    path(
+        "devolucion/<int:pk>/quitar/",
+        views_estimaciones.quitar_devolucion,
+        name="quitar_devolucion",
     ),
     path("estimacion/<int:pk>/", views_estimaciones.estimacion, name="estimacion"),
     path(
