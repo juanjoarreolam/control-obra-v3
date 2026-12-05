@@ -18,13 +18,12 @@ from decimal import Decimal
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
-from django.db.models import Exists, OuterRef, Q
-from django.http import JsonResponse
+from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
-import archivos
+import archivos.pantallas
 from almacen import libro, otra_unidad, salidas, topes, unidades
 from almacen.acceso import ALMACEN, exigir_ver_almacen
 from almacen.cifras import cifra
@@ -33,7 +32,7 @@ from almacen.forms import (
     FormularioDeSalida,
     FormularioDeSalidaPorConcepto,
 )
-from almacen.models import FotoDeSalida, Salida, TipoDeDocumento
+from almacen.models import Salida, TipoDeDocumento
 from cuentas.models import Contratista
 from obras.models import Obra
 from presupuesto import ficha_del_lote, vigente
@@ -52,11 +51,10 @@ def lista(request, obra_pk):
     """Las últimas salidas de la obra, con su partida y lote, quién recibió y si llevan fotos."""
     obra = get_object_or_404(Obra, pk=obra_pk)
     edita = exigir_ver_almacen(request.user, obra)
-    con_fotos = Exists(FotoDeSalida.objects.filter(salida=OuterRef("pk")))
     contexto = {
         "obra": obra,
         "edita": edita,
-        "salidas": _con_todo(salidas.de_la_obra(obra)).annotate(con_fotos=con_fotos)[:_ULTIMAS],
+        "salidas": _con_todo(salidas.de_la_obra(obra))[:_ULTIMAS],
     }
     return render(request, "almacen/salidas.html", contexto)
 
@@ -86,11 +84,7 @@ def salida(request, pk):
     obra = elegida.insumo.obra
     edita = exigir_ver_almacen(request.user, obra)
     por_devolver = salidas.por_devolver(elegida)
-    fotos, sin_foto = [], ""
-    try:
-        fotos = [archivos.url(foto.clave) for foto in elegida.fotos.all()]
-    except archivos.ArchivoRechazado as error:
-        sin_foto = str(error)
+    fotos, sin_foto = archivos.pantallas.para_ver([foto.clave for foto in elegida.fotos.all()])
     contexto = {
         "obra": obra,
         "salida": elegida,
@@ -114,21 +108,7 @@ def subida_de_foto(request, obra_pk):
     mensaje. La pide quien da salida (`EDITAR_ALMACEN`)."""
     obra = get_object_or_404(Obra, pk=obra_pk)
     ALMACEN.exigir(request.user, obra, envia=True)
-    try:
-        tamano = int(request.POST.get("tamano", ""))
-    except ValueError:
-        tamano = 0
-    try:
-        hecha = archivos.subida(
-            salidas.prefijo_de_fotos(obra), request.POST.get("tipo", ""), tamano
-        )
-        ver = archivos.url(hecha.clave)
-    except archivos.ArchivoRechazado as error:
-        estado = 503 if isinstance(error, archivos.AlmacenamientoNoDisponible) else 400
-        return JsonResponse({"error": str(error)}, status=estado)
-    return JsonResponse(
-        {"url": hecha.url, "cabeceras": hecha.cabeceras, "ficha": hecha.ficha, "ver": ver}
-    )
+    return archivos.pantallas.subida(request, salidas.prefijo_de_fotos(obra))
 
 
 @require_POST
@@ -216,11 +196,8 @@ def _paso_por_concepto(request, obra, insumo, propuestas):
                 nota=form.cleaned_data["nota"],
                 fotos=fichas,
             )
-        except salidas.SinAlmacenamiento as error:
-            form.add_error(None, str(error))
-            fichas = []  # no se le vuelve a preguntar por las fotos
         except (salidas.SalidaRechazada, libro.MovimientoRechazado) as error:
-            form.add_error(None, str(error))
+            fichas = _rechazada(form, error, fichas)
         else:
             _avisar_lo_registrado(request, registradas)
             return redirect("almacen:salidas", obra_pk=obra.pk)
@@ -249,8 +226,7 @@ def _paso_por_concepto(request, obra, insumo, propuestas):
         "decimales": decimales,
         "otro_concepto": _a_otro_concepto(obra, insumo),
         "otra_unidad": otra_unidad.enlaces(request, [insumo])[insumo.pk],
-        "fotos": _fotos_subidas(obra, fichas),
-        "maximo_de_fotos": salidas.FOTOS,
+        **_fotos_del_formulario(obra, fichas),
     }
     return render(request, "almacen/salida_por_concepto.html", contexto)
 
@@ -327,11 +303,8 @@ def _paso_captura(request, obra, insumo, partida):
                 nota=form.cleaned_data["nota"],
                 fotos=fichas,
             )
-        except salidas.SinAlmacenamiento as error:
-            form.add_error(None, str(error))
-            fichas = []  # no se le vuelve a preguntar por las fotos
         except (salidas.SalidaRechazada, libro.MovimientoRechazado) as error:
-            form.add_error(None, str(error))
+            fichas = _rechazada(form, error, fichas)
         else:
             messages.success(request, f"Salida registrada a «{partida}».")
             if registrada.fuera_de_explosion:
@@ -360,8 +333,7 @@ def _paso_captura(request, obra, insumo, partida):
         "cargado": libro.cargado([partida], [insumo]).get((partida.pk, insumo.pk), Decimal(0)),
         "otra_partida": _a_otro_concepto(obra, insumo),
         "otra_unidad": otra_unidad.enlaces(request, [insumo])[insumo.pk],
-        "fotos": _fotos_subidas(obra, fichas),
-        "maximo_de_fotos": salidas.FOTOS,
+        **_fotos_del_formulario(obra, fichas),
     }
     return render(request, "almacen/salida_captura.html", contexto)
 
@@ -369,21 +341,21 @@ def _paso_captura(request, obra, insumo, partida):
 # Ayudantes.
 
 
-def _fotos_subidas(obra, fichas) -> list[tuple[str, str]]:
-    """Las fotos ya subidas de un formulario que vuelve con errores: (ficha, URL para verla).
-    Las que no sirven (también un campo «foto» vacío) se quedan fuera: la salida dirá qué falta.
-    Cada ficha es una consulta al almacenamiento; si no responde, para ahí y las que siguen se
-    quedan fuera también."""
-    subidas = []
-    for ficha in fichas:
-        try:
-            clave = archivos.confirmar(ficha, salidas.prefijo_de_fotos(obra))
-            subidas.append((ficha, archivos.url(clave)))
-        except archivos.AlmacenamientoNoDisponible:
-            break
-        except archivos.ArchivoRechazado:
-            continue
-    return subidas
+def _rechazada(form, error, fichas) -> list[str]:
+    """Anota en el formulario por qué no se registró la salida (o el envío) y devuelve las fichas
+    de las fotos que vuelven a pintarse: ninguna si el almacenamiento no respondió, porque la
+    salida ya le preguntó y no se le vuelve a preguntar."""
+    form.add_error(None, str(error))
+    return [] if isinstance(error, salidas.SinAlmacenamiento) else fichas
+
+
+def _fotos_del_formulario(obra, fichas) -> dict:
+    """Lo que la plantilla de las fotos (`almacen/_fotos.html`) lee del contexto: las ya subidas de
+    un formulario que vuelve con errores (`archivos.pantallas.ya_subidas`) y el tope."""
+    return {
+        "fotos": archivos.pantallas.ya_subidas(fichas, salidas.prefijo_de_fotos(obra)),
+        "maximo_de_fotos": salidas.FOTOS,
+    }
 
 
 def _a_la_salida(obra, insumo) -> str:

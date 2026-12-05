@@ -18,6 +18,7 @@ from almacen.tests.fotos_de_salidas import foto_de_salida
 from almacen.tests.test_salidas import obra_con_almacen
 from obras.tests.utiles import asignar, crear_usuario
 from tests.elementos import elemento, elementos, etiqueta, texto
+from tests.fotos import subida_por_la_pantalla
 
 pytestmark = pytest.mark.django_db
 
@@ -45,15 +46,8 @@ def de_requisiciones(g):
 def _subir_foto(client, obra, archivos_en_memoria) -> str:
     """Lo que hace static/js/fotos-de-avance.js: pide la subida a la URL del formulario
     (`data-subida`), sube al bucket y devuelve la ficha."""
-    respuesta = client.post(
-        reverse("almacen:subida_de_foto", args=[obra.pk]),
-        {"tipo": "image/jpeg", "tamano": len(FOTO)},
-    )
-    assert respuesta.status_code == 200
-    subida = json.loads(respuesta.content)
-    archivos_en_memoria.subir(subida["url"], FOTO, subida["cabeceras"])
-    assert subida["ver"].startswith("https://bucket.prueba/")
-    return subida["ficha"]
+    url = reverse("almacen:subida_de_foto", args=[obra.pk])
+    return subida_por_la_pantalla(client, url, archivos_en_memoria, FOTO)
 
 
 def _captura(g, insumo, partida) -> str:

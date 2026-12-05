@@ -13,11 +13,10 @@ from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
-import archivos
+import archivos.pantallas
 from cobro import firmantes, pantallas
 from cobro.forms import FormularioDeFirmante
 from cobro.models import Contrato
-from cobro.views import subida
 from cuentas.acciones import Accion
 from cuentas.permisos import exigir
 
@@ -71,4 +70,6 @@ def subida_de_firma(request, pk):
     """Para static/js/adjunto.js. La ficha solo sirve para las firmas de este contrato."""
     exigir(request.user, Accion.ADMINISTRAR_FIRMANTES)
     elegido = get_object_or_404(Contrato, pk=pk)
-    return subida(request, firmantes.prefijo_de_firmas(elegido), archivos.FIRMAS, con_vista=True)
+    return archivos.pantallas.subida(
+        request, firmantes.prefijo_de_firmas(elegido), formato=archivos.FIRMAS
+    )

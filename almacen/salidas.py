@@ -4,7 +4,7 @@
         -> Salida
     registrar_envio(quien, insumo, {partida: cantidad}, *, recibe, unidad=None, nota="",
                     fotos=()) -> [Salida]           # una por partida, todo o nada
-    de_la_obra(obra) -> QuerySet[Salida]            # la más reciente primero
+    de_la_obra(obra) -> QuerySet[Salida]            # la más reciente primero; `con_fotos`
     devolver(quien, salida, cantidad, *, nota="") -> DevolucionAlAlmacen  # en su unidad
     por_devolver(salida) -> Decimal                 # lo que salió menos lo devuelto, en su unidad
     explotado(partida, insumo) -> Decimal | None    # su explosión en la partida, sin anidadas
@@ -71,7 +71,7 @@ from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import QuerySet, Sum
+from django.db.models import Exists, OuterRef, QuerySet, Sum
 
 import archivos
 from almacen import libro, unidades
@@ -460,4 +460,6 @@ def _guardar_fotos(registradas: list[Salida], claves: list[str]) -> None:
 
 
 def de_la_obra(obra) -> QuerySet[Salida]:
-    return Salida.objects.filter(insumo__obra=obra)
+    """Las salidas de la obra, cada una con `con_fotos`: si lleva fotos."""
+    con_fotos = Exists(FotoDeSalida.objects.filter(salida=OuterRef("pk")))
+    return Salida.objects.filter(insumo__obra=obra).annotate(con_fotos=con_fotos)
