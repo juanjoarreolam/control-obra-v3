@@ -2,8 +2,9 @@
 campos por envío, y el pedido abre con todo lo por pedir escrito: con o sin JavaScript viaja casi
 todo. La pantalla cuyo envío, tal como abre sin JavaScript, pasa del tope lo avisa arriba del
 formulario, a la vista con y sin JavaScript: cuenta el campo del CSRF, el token, la empresa, el uso
-del CFDI, las condiciones, el motivo de autorización y, para quien ve costos, el ajuste de IVA; de cada insumo del pedido, su
-IVA y su «Total»; y cada campo de cantidad. «Quitar del pedido» sin marcar no viaja.
+del CFDI, las condiciones, el motivo de autorización y, para quien ve costos, el ajuste de IVA; de
+cada insumo del pedido, su IVA y su «Total»; y cada campo de cantidad. «Quitar del pedido» sin
+marcar no viaja.
 
 El caso base es `cemento_en_dos_requisiciones`: el cemento en 4 lugares (Cimentación E1 2, Muros E1
 5, Muros E2 8 y Muros E3 3), la arena 0.8 m3 en Muros E1 y los guantes de la bolsa, 2 par; Cemex

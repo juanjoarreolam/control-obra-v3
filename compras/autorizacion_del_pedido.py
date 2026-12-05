@@ -7,8 +7,8 @@ a autorizar ni bloquean.
 Las señales van por insumo del pedido (`compras.insumo_del_pedido`: sus renglones comparten
 precio y unidad): el precio sobre su costo de Opus (el que guardó su renglón al crear el pedido,
 `RenglonDePedido.costo_de_opus`, convertido a la unidad en que se pidió; los artículos de la
-bolsa no lo tienen) y la cotización vencida (la de alguno de sus renglones). Un precio igual o bajo el costo de Opus, o una cotización vigente hasta hoy,
-no lleva señal.
+bolsa no lo tienen) y la cotización vencida (la de alguno de sus renglones). Un precio igual o
+bajo el costo de Opus, o una cotización vigente hasta hoy, no lleva señal.
 
 Lo que rebasa, el porcentaje, el precio y el costo de Opus son montos: sin `ve_costos` quedan en
 None y la señal dice solo su nombre.
