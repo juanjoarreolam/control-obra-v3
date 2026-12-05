@@ -5,9 +5,14 @@ ni el borrador; la aritmética es la de la carátula (`caratula.saldos_autorizad
 
     de_la_obra(obra) -> LoRetenido
 
-Entran los contratos autorizados de la obra que llevan retenciones: el alta de uno en borrador o
-por autorizar aún puede cambiar, y sin autorizar no se estima. Los contratistas van por nombre y
-sus contratos, por número.
+Entran solo los contratos autorizados de la obra que llevan retenciones: el alta de uno en
+borrador o por autorizar aún puede cambiar, y sin autorizar no se estima. Los contratistas van por
+nombre y sus contratos, por número.
+
+Lo por devolver de una retención no baja de cero: si se le devolvió más de lo retenido (una
+liberación que la migración `0012` pasó a devolución, de un contrato al que no se le capturó lo
+retenido a la fecha de alta), aquí es cero, no resta del total del contratista ni del de la obra,
+y su renglón avisa que falta capturar lo retenido a la fecha de alta.
 """
 
 from dataclasses import dataclass
@@ -22,24 +27,49 @@ CERO = Decimal("0.00")
 
 
 @dataclass(frozen=True)
-class Totales:
-    retenido: Decimal
-    devuelto: Decimal
+class Renglon:
+    """Una retención de un contrato: su saldo (el de la carátula) y lo que tiene por devolver,
+    que aquí no baja de cero."""
+
+    saldo: SaldoDeRetencion
 
     @property
     def por_devolver(self) -> Decimal:
-        return self.retenido - self.devuelto
+        return max(self.saldo.por_devolver, CERO)
+
+    @property
+    def falta_lo_retenido_al_alta(self) -> bool:
+        """Se le devolvió más de lo retenido: le falta lo retenido a la fecha de alta."""
+        return self.saldo.por_devolver < 0
 
 
-def _suma(saldos) -> Totales:
-    saldos = list(saldos)
-    return Totales(sum((s.retenido for s in saldos), CERO), sum((s.devuelto for s in saldos), CERO))
+@dataclass(frozen=True)
+class Totales:
+    """Lo de unos renglones: la suma de lo retenido, de lo devuelto y de lo por devolver de cada
+    uno (el devuelto de más suma cero)."""
+
+    retenido: Decimal
+    devuelto: Decimal
+    por_devolver: Decimal
+
+
+def _suma(renglones) -> Totales:
+    renglones = list(renglones)
+    return Totales(
+        sum((r.saldo.retenido for r in renglones), CERO),
+        sum((r.saldo.devuelto for r in renglones), CERO),
+        sum((r.por_devolver for r in renglones), CERO),
+    )
 
 
 @dataclass(frozen=True)
 class DelContrato:
     contrato: ContratoConContratista
     saldos: list[SaldoDeRetencion]  # uno por retención, en el orden de las del contrato
+
+    @property
+    def renglones(self) -> list[Renglon]:
+        return [Renglon(s) for s in self.saldos]
 
 
 @dataclass(frozen=True)
@@ -48,12 +78,12 @@ class DelContratista:
     contratos: list[DelContrato]
 
     @property
-    def saldos(self) -> list[SaldoDeRetencion]:
-        return [s for c in self.contratos for s in c.saldos]
+    def renglones(self) -> list[Renglon]:
+        return [r for c in self.contratos for r in c.renglones]
 
     @property
     def total(self) -> Totales:
-        return _suma(self.saldos)
+        return _suma(self.renglones)
 
 
 @dataclass(frozen=True)
@@ -62,7 +92,7 @@ class LoRetenido:
 
     @property
     def total(self) -> Totales:
-        return _suma(s for c in self.contratistas for s in c.saldos)
+        return _suma(r for c in self.contratistas for r in c.renglones)
 
 
 def de_la_obra(obra) -> LoRetenido:

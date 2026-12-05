@@ -25,7 +25,9 @@ a quien lo capturó y a quien lo envió, o a quien propuso el cambio; autorizar 
     Iva(porcentaje) / Retencion(porcentaje, retencion) / RetencionNueva(nombre, porcentaje) /
     SinRetencion(retencion) / Anticipo(monto, fecha) / SinAnticipo(anticipo)
                                                       # Retencion: el % de una retención del
-                                                      # contrato (ella, su pk o su nombre)
+                                                      # contrato (ella o su pk)
+    retencion_del_contrato(contrato, retencion) -> RetencionDelContrato | None
+                                                      # ella o su pk, si es del contrato
     modificaciones_del_renglon(contrato, posicion, *, precio, cargos) -> [modificación]
                                                       # lo que lleva el renglón a ese precio y lotes
 
@@ -150,6 +152,7 @@ from obras.models import Obra
 from presupuesto import vigente
 from presupuesto.models import Lote, PartidaDeControl, Presupuesto
 from subcontratos.models import (
+    LARGO_DEL_NOMBRE_DE_RETENCION,
     AnticipoDelContrato,
     CambioAlContrato,
     ContratoConContratista,
@@ -176,7 +179,6 @@ SALDO_ABIERTO = (
 AUTORES_DEL_CONTRATO = ("creado_por", "enviado_por")
 # El nombre de la retención al contratista que la migración les dio a los contratos que ya había.
 RETENCION = "Retención"
-_LARGO_DEL_NOMBRE = RetencionDelContrato._meta.get_field("nombre").max_length
 
 
 class ContratoRechazado(Exception):
@@ -233,11 +235,10 @@ class Iva:
 
 @dataclass
 class Retencion:
-    """El % nuevo de una retención del contrato: ella, su pk o su nombre (sin distinguir
-    mayúsculas)."""
+    """El % nuevo de una retención del contrato."""
 
     porcentaje: Decimal
-    retencion: object  # la RetencionDelContrato, su pk o su nombre
+    retencion: RetencionDelContrato | int  # ella o su pk
 
 
 @dataclass
@@ -252,7 +253,7 @@ class RetencionNueva:
 class SinRetencion:
     """Una retención del contrato que se quita (`_exigir_que_se_pueda_quitar`)."""
 
-    retencion: object  # la RetencionDelContrato, su pk o su nombre
+    retencion: RetencionDelContrato | int  # ella o su pk
 
 
 @dataclass
@@ -275,8 +276,8 @@ class RetencionDelAlta:
     su % sobre el importe sin IVA y lo retenido a la fecha de alta (cero en un contrato nuevo)."""
 
     nombre: str
-    porcentaje: Decimal | None
-    retenido: Decimal | None = CERO
+    porcentaje: Decimal
+    retenido: Decimal = CERO
 
 
 @transaction.atomic
@@ -367,28 +368,36 @@ def _validar_datos(
 
 
 def _validar_retenciones(retenciones: Iterable[RetencionDelAlta]) -> tuple[RetencionDelAlta, ...]:
-    """Cada una con nombre (sin espacios a los lados), que no repite el de otra sin distinguir
-    mayúsculas, % de 0 a 100 y lo retenido a la fecha de alta, cero o más."""
-    validadas, nombres = [], set()
+    """Cada una con nombre (`_nombre_de_la_retencion`: no repite el de otra), % de 0 a 100 y lo
+    retenido a la fecha de alta, cero o más."""
+    validadas = []
     for una in retenciones:
-        nombre = (una.nombre or "").strip()
-        if not nombre:
-            raise ContratoRechazado("Escribe el nombre de cada retención.")
-        if len(nombre) > _LARGO_DEL_NOMBRE:
-            raise ContratoRechazado(
-                f"El nombre de una retención es de hasta {_LARGO_DEL_NOMBRE} caracteres."
-            )
-        if nombre.lower() in nombres:
-            raise ContratoRechazado(
-                f"El contrato ya lleva otra retención que se llama «{nombre}»: dos no se llaman "
-                "igual, ni con otras mayúsculas."
-            )
+        nombre = _nombre_de_la_retencion(una.nombre, [v.nombre for v in validadas])
         if una.retenido is None or una.retenido < 0:
             raise ContratoRechazado("Los saldos a la fecha de alta son cero o más.")
-        nombres.add(nombre.lower())
         porcentaje = _porcentaje(una.porcentaje, f"de «{nombre}»")
         validadas.append(RetencionDelAlta(nombre, porcentaje, centavos(una.retenido)))
     return tuple(validadas)
+
+
+def _nombre_de_la_retencion(nombre: str, otros: Iterable[str]) -> str:
+    """El nombre de una retención sin espacios a los lados: no vacío, de hasta
+    `LARGO_DEL_NOMBRE_DE_RETENCION` caracteres y sin repetir ninguno de `otros` sin distinguir
+    mayúsculas (`lower`, como la restricción de la base). Lo revisan el alta, los datos en
+    borrador y la retención nueva de un cambio."""
+    nombre = (nombre or "").strip()
+    if not nombre:
+        raise ContratoRechazado("Escribe el nombre de cada retención.")
+    if len(nombre) > LARGO_DEL_NOMBRE_DE_RETENCION:
+        raise ContratoRechazado(
+            f"El nombre de una retención es de hasta {LARGO_DEL_NOMBRE_DE_RETENCION} caracteres."
+        )
+    if nombre.lower() in {otro.lower() for otro in otros}:
+        raise ContratoRechazado(
+            f"El contrato ya lleva una retención «{nombre}»: dos no se llaman igual, ni con otras "
+            "mayúsculas."
+        )
+    return nombre
 
 
 def _poner_las_retenciones(
@@ -1301,7 +1310,7 @@ def _planear_la_retencion(
         porcentaje = _porcentaje(m.porcentaje, f"de «{nombre}»")
         plan.retenciones.append(CambioDeRetencion(QueCambia.RETENCION_NUEVA, nombre, porcentaje))
         return
-    suya = _retencion_del_contrato(contrato, m.retencion)
+    suya = retencion_del_contrato(contrato, m.retencion)
     if suya is None:
         raise ContratoRechazado("Esa retención no es de este contrato.")
     if suya.pk in vistas:
@@ -1322,32 +1331,22 @@ def _planear_la_retencion(
         )
 
 
-def _retencion_del_contrato(contrato, retencion) -> RetencionDelContrato | None:
-    """La retención del contrato: ella, su pk o su nombre (sin distinguir mayúsculas); None si el
-    contrato no la lleva."""
-    suyas = RetencionDelContrato.objects.filter(contrato=contrato)
-    if isinstance(retencion, str):
-        return suyas.filter(nombre__iexact=retencion.strip()).first()
-    return suyas.filter(pk=vigente.pk_de(retencion)).first()
+def retencion_del_contrato(contrato, retencion) -> RetencionDelContrato | None:
+    """La retención del contrato (`RetencionDelContrato` o su pk); None si el contrato no la
+    lleva. La buscan los cambios y las estimaciones."""
+    return RetencionDelContrato.objects.filter(
+        contrato=contrato, pk=vigente.pk_de(retencion)
+    ).first()
 
 
 def _nombre_nuevo(contrato, plan: _Plan, nombre: str) -> str:
-    """El nombre de una retención nueva, sin espacios de más: no vacío ni repetido, sin distinguir
-    mayúsculas, con otro del contrato o de otra nueva del mismo cambio."""
-    nombre = (nombre or "").strip()
-    if not nombre:
-        raise ContratoRechazado("Escribe el nombre de la retención.")
-    if len(nombre) > RetencionDelContrato._meta.get_field("nombre").max_length:
-        raise ContratoRechazado(f"El nombre de la retención «{nombre}» es muy largo.")
+    """El nombre de una retención nueva (`_nombre_de_la_retencion`): no repite el de otra del
+    contrato ni el de otra nueva del mismo cambio."""
+    del_contrato = RetencionDelContrato.objects.filter(contrato=contrato).values_list(
+        "nombre", flat=True
+    )
     nuevas = [r.nombre for r in plan.retenciones if r.que == QueCambia.RETENCION_NUEVA]
-    if RetencionDelContrato.objects.filter(contrato=contrato, nombre__iexact=nombre).exists() or (
-        nombre.casefold() in {n.casefold() for n in nuevas}
-    ):
-        raise ContratoRechazado(
-            f"El contrato ya lleva una retención «{nombre}»: el nombre de cada una es otro, sin "
-            "distinguir mayúsculas."
-        )
-    return nombre
+    return _nombre_de_la_retencion(nombre, [*del_contrato, *nuevas])
 
 
 def _exigir_que_se_pueda_quitar(retencion: RetencionDelContrato) -> None:

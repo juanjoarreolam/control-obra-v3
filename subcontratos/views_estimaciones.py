@@ -22,6 +22,7 @@ from cuentas.acciones import Accion
 from cuentas.permisos import exigir
 from subcontratos import estimaciones, pagos, pantallas, vista_de_la_estimacion
 from subcontratos.forms import (
+    NEGATIVO,
     FormularioDeDeduccion,
     FormularioDeDevolucion,
     FormularioDePeriodo,
@@ -102,7 +103,7 @@ def amortizacion(request, pk):
     elegido = _del_borrador(request, pk)
     form = FormularioDeSobrescritura(request.POST)
     if not form.is_valid():
-        messages.error(request, "La amortización es un monto de cero o más.")
+        messages.error(request, _por_que_no(form, "La amortización es un monto de cero o más."))
     else:
         _capturar(
             request,
@@ -129,24 +130,35 @@ def _formularios_de_retencion(fila) -> list[tuple]:
 
 @require_POST
 def retencion(request, pk):
-    """La sobrescritura de la retención del contrato que dice `retencion` (su pk)."""
+    """La sobrescritura de la retención del contrato que dice `retencion` (su pk); la de otro
+    contrato la rechaza el dominio."""
     elegido = _del_borrador(request, pk)
     form = FormularioDeSobrescritura(request.POST)
+    if not form.is_valid():
+        messages.error(request, _por_que_no(form, estimaciones.RETENCION_DE_CERO_O_MAS))
+        return redirect("subcontratos:borrador", elegido.pk)
     elegida = request.POST.get("retencion", "")
-    suya = elegido.retenciones.filter(pk=elegida).first() if elegida.isdigit() else None
-    if not elegido.retenciones.exists():
-        messages.error(request, f"El {elegido.folio} no lleva retención.")
-    elif suya is None:
-        messages.error(request, "Elige una retención del contrato.")
-    elif not form.is_valid():
-        messages.error(request, estimaciones.RETENCION_DE_CERO_O_MAS)
-    else:
-        _capturar(
-            request,
-            lambda: estimaciones.sobrescribir_retencion(elegido, suya, **form.cleaned_data),
-            f"{suya.nombre} guardada.",
+    try:
+        suya = estimaciones.sobrescribir_retencion(
+            elegido, int(elegida) if elegida.isdigit() else None, **form.cleaned_data
         )
+    except estimaciones.EstimacionRechazada as rechazo:
+        messages.error(request, str(rechazo))
+    else:
+        messages.success(request, f"Se guardó «{suya.nombre}».")
     return redirect("subcontratos:borrador", elegido.pk)
+
+
+def _por_que_no(form: FormularioDeSobrescritura, negativo: str) -> str:
+    """Por qué no se guarda la sobrescritura: `negativo` si el monto es menor que cero; si no,
+    cada error con el nombre de su campo («Monto: Introduzca un número.»)."""
+    if form.has_error("monto", NEGATIVO):
+        return negativo
+    return " ".join(
+        f"{form[campo].label}: {error}"
+        for campo, errores in form.errors.items()
+        for error in errores
+    )
 
 
 @require_POST

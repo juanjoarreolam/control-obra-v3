@@ -15,8 +15,8 @@ salvo dirección).
 
     cambiar_periodo(contrato, *, inicio, fin)       # hasta hoy, después de la anterior
     sobrescribir_amortizacion(contrato, *, monto, motivo)   # monto None: la calculada
-    sobrescribir_retencion(contrato, retencion, *, monto, motivo)   # una de las del contrato,
-                                                     # de cero o más
+    sobrescribir_retencion(contrato, retencion, *, monto, motivo) -> RetencionDelContrato
+                                                     # una de las del contrato, de cero o más
     agregar_deduccion(contrato, *, texto, monto) -> DeduccionDeLaEstimacion
     quitar_deduccion(deduccion)
     agregar_devolucion(contrato, retencion, *, monto) -> DevolucionDeRetencion   # una de las del
@@ -183,7 +183,7 @@ class Contenido:
                 "retención."
             )
         if self.caratula.actual.liquido < 0:
-            return "El líquido sale negativo: revisa las deducciones y la retención."
+            return "El líquido sale negativo: revisa las deducciones y las retenciones."
         return ""
 
     @property
@@ -294,11 +294,11 @@ def sobrescribir_amortizacion(
 @transaction.atomic
 def sobrescribir_retencion(
     contrato: ContratoConContratista, retencion, *, monto: Decimal | None, motivo: str
-) -> None:
+) -> RetencionDelContrato:
     """Una retención del contrato (`RetencionDelContrato` o su pk) pasa a retener `monto` en el
     borrador, de cero o más, con su motivo, que es su nota; la calculada se conserva. Lo retenido
     se le regresa al contratista con una devolución (`agregar_devolucion`), no con una retención
-    negativa. `monto` None vuelve a la calculada."""
+    negativa. `monto` None vuelve a la calculada. Devuelve la retención."""
     if monto is not None:
         if monto < 0:
             raise EstimacionRechazada(RETENCION_DE_CERO_O_MAS)
@@ -311,6 +311,7 @@ def sobrescribir_retencion(
         RetencionDeLaEstimacion.objects.update_or_create(
             estimacion=estimacion, retencion=suya, defaults={"sobrescrita": monto, "motivo": motivo}
         )
+    return suya
 
 
 @transaction.atomic
@@ -541,10 +542,8 @@ def _solo_en_el_borrador(estimacion: EstimacionDeSubcontrato) -> None:
 
 
 def _retencion_del_contrato(contrato: ContratoConContratista, retencion) -> RetencionDelContrato:
-    """La retención del contrato (`RetencionDelContrato` o su pk); si es de otro, se rechaza."""
-    suya = RetencionDelContrato.objects.filter(
-        contrato=contrato, pk=getattr(retencion, "pk", retencion)
-    ).first()
+    """`contratos.retencion_del_contrato`; si es de otro contrato, se rechaza."""
+    suya = contratos.retencion_del_contrato(contrato, retencion)
     if suya is None:
         raise EstimacionRechazada("Esa retención no es de este contrato.")
     return suya

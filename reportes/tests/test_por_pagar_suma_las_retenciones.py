@@ -5,7 +5,7 @@ que las pasa a la lista (`subcontratos` `0006` a `0008`).
 
 Los datos, hechos directo en la base como en las demás pruebas del reporte (`utiles_por_pagar`):
 la «Retención» de 5 % del contrato hace de «Fondo de garantía», y «Vicios ocultos» se le pone
-directo en la lista (el alta con varias es de otro ticket)."""
+directo en la lista, como lo demás del contrato."""
 
 import contextlib
 from decimal import Decimal as D

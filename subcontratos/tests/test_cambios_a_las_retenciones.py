@@ -10,7 +10,6 @@ ocultos» 2 %; importe del periodo $12,345.67, amortización $1,234.57 (subtotal
 $1,777.78) y una deducción de $150.00. Fondo retiene $617.28, Vicios $246.91 y el líquido es
 $11,874.69."""
 
-import datetime
 from decimal import Decimal as D
 
 import pytest
@@ -25,34 +24,25 @@ from subcontratos.models import (
     QueCambia,
     RetencionDelContrato,
 )
-from subcontratos.tests.utiles import autorizado, con_alcance, contrato, en_lotes
+from subcontratos.tests.utiles import FONDO, VICIOS, a_mediodia, contrato, de_la_spec_3, en_lotes
 from tests.elementos import elemento, elementos, texto
 from tests.envio import como_datos, lo_que_manda
 from tests.fotos_de_avance import capturar_con_foto
 
 pytestmark = pytest.mark.django_db
 
-FONDO, VICIOS = "Fondo de garantía", "Vicios ocultos"
-
 
 @pytest.fixture
 def subcontrato(obra, control, residente, direccion, muros, time_machine, archivos_en_memoria):
-    """El subcontrato de los datos comunes, autorizado el 6 oct, con las `retenciones` que se le
-    pidan ((nombre, %, retenido a la fecha de alta)), «Muro PB» del Edificio 1 a $12,345.67
-    capturado a 100 % (el importe del periodo), un anticipo de $1,234.57 (su amortización) y la
-    deducción de $150.00. Las retenciones se le ponen directo en la lista: el alta con varias es de
-    otro ticket."""
+    """El subcontrato de los datos comunes (`de_la_spec_3`), dado de alta con las `retenciones`
+    que se le pidan ((nombre, %, retenido a la fecha de alta)) y autorizado el 6 oct con el
+    anticipo del 5, con «Muro PB» del Edificio 1 capturado a 100 % (el importe del periodo) y la
+    deducción de $150.00."""
 
     def hacer(*retenciones):
-        time_machine.move_to(datetime.datetime(2026, 10, 6, 18, tzinfo=datetime.UTC), tick=False)
-        elegido = contrato(obra, control, retencion=D("0"))
-        for nombre, porcentaje, al_alta in retenciones:
-            RetencionDelContrato.objects.create(
-                contrato=elegido, nombre=nombre, porcentaje=porcentaje, retenido_al_alta=al_alta
-            )
-        con_alcance(elegido, muros["Muro PB"], D("12345.67"), 1)
-        contratos.editar(elegido, contratos.Anticipo(D("1234.57"), datetime.date(2026, 10, 5)))
-        autorizado(elegido, control, direccion)
+        a_mediodia(time_machine, 6)
+        del_alta = [contratos.RetencionDelAlta(n, D(p), D(a)) for n, p, a in retenciones]
+        elegido = de_la_spec_3(obra, control, direccion, muros, del_alta, anticipo_del=5)
         capturar_con_foto(
             archivos_en_memoria,
             residente,
@@ -85,6 +75,11 @@ def _de_la(enviada) -> list[tuple[str, D]]:
     """Lo que retuvo cada retención en una estimación enviada, como lo congeló."""
     fila = estimaciones.de(enviada).caratula.actual
     return [(r.retencion.nombre, r.aplicada) for r in fila.retenciones]
+
+
+def _la(elegido, nombre: str) -> RetencionDelContrato:
+    """La retención del contrato que se llama `nombre`."""
+    return elegido.retenciones.get(nombre=nombre)
 
 
 def _retenciones(elegido) -> list[tuple[str, D, D]]:
@@ -134,7 +129,7 @@ def test_un_cambio_mueve_el_porcentaje_de_una_y_dice_de_cual_a_cual(
     elegido = subcontrato((FONDO, "5", "0"), (VICIOS, "2", "0"))
 
     cambio = contratos.proponer_cambio(
-        control, elegido, "Convenio del fondo", contratos.Retencion(D("3"), FONDO)
+        control, elegido, "Convenio del fondo", contratos.Retencion(D("3"), _la(elegido, FONDO))
     )
 
     assert _lineas(client, direccion, cambio) == ["Fondo de garantía: de 5 % a 3 %"]
@@ -149,9 +144,11 @@ def test_el_cambio_dice_el_porcentaje_de_hoy_aunque_otro_lo_haya_movido_despues(
 ):
     elegido = subcontrato((FONDO, "5", "0"))
     cambio = contratos.proponer_cambio(
-        control, elegido, "Convenio del fondo", contratos.Retencion(D("3"), FONDO)
+        control, elegido, "Convenio del fondo", contratos.Retencion(D("3"), _la(elegido, FONDO))
     )
-    otro = contratos.proponer_cambio(control, elegido, "Sube", contratos.Retencion(D("4"), FONDO))
+    otro = contratos.proponer_cambio(
+        control, elegido, "Sube", contratos.Retencion(D("4"), _la(elegido, FONDO))
+    )
     contratos.autorizar_cambio(direccion, otro)
 
     assert _lineas(client, direccion, cambio) == ["Fondo de garantía: de 4 % a 3 %"]
@@ -165,7 +162,9 @@ def test_si_otro_cambio_ya_lo_dejo_en_ese_porcentaje_lo_dice(
 ):
     elegido = subcontrato((FONDO, "5", "0"))
     cambio, otro = (
-        contratos.proponer_cambio(control, elegido, "Convenio", contratos.Retencion(D("3"), FONDO))
+        contratos.proponer_cambio(
+            control, elegido, "Convenio", contratos.Retencion(D("3"), _la(elegido, FONDO))
+        )
         for _ in range(2)
     )
     contratos.autorizar_cambio(direccion, otro)
@@ -238,16 +237,20 @@ def test_dos_retenciones_nuevas_de_un_mismo_cambio_no_se_llaman_igual(subcontrat
     ]
 
 
-def test_el_porcentaje_de_una_que_el_contrato_no_lleva_no_la_agrega(subcontrato, control):
+def test_el_porcentaje_de_una_de_otro_contrato_no_se_cambia_ni_se_agrega(
+    obra, subcontrato, control
+):
     elegido = subcontrato((FONDO, "5", "0"))
+    ajena = contrato(obra, control, retencion=D("2")).retenciones.get()
 
     with pytest.raises(contratos.ContratoRechazado, match="no es de este contrato"):
-        contratos.proponer_cambio(
-            control, elegido, "Retiene vicios", contratos.Retencion(D("2"), VICIOS)
-        )
+        contratos.proponer_cambio(control, elegido, "Retiene", contratos.Retencion(D("3"), ajena))
     assert not CambioAlContrato.objects.filter(contrato=elegido).exists()
-    # Control: la que sí lleva, por su nombre.
-    contratos.proponer_cambio(control, elegido, "Convenio", contratos.Retencion(D("3"), FONDO))
+    assert ajena.porcentaje == D("2.00")
+    # Control: la que sí lleva.
+    contratos.proponer_cambio(
+        control, elegido, "Convenio", contratos.Retencion(D("3"), _la(elegido, FONDO))
+    )
     assert CambioAlContrato.objects.filter(contrato=elegido).count() == 1
 
 
@@ -263,13 +266,13 @@ def test_el_porcentaje_de_una_que_el_contrato_no_lleva_no_la_agrega(subcontrato,
         ),
         lambda fondo, vicios: (contratos.Retencion(D("1"), vicios), contratos.SinRetencion(vicios)),
         lambda fondo, vicios: (
-            contratos.Retencion(D("3"), FONDO),
+            contratos.Retencion(D("3"), fondo.pk),
             contratos.Retencion(D("4"), fondo),
         ),
         # Aunque la primera no la cambie: el 5 % que ya tiene.
         lambda fondo, vicios: (contratos.Retencion(D("5"), fondo), contratos.SinRetencion(fondo)),
     ],
-    ids=["dos-porcentajes", "otro-porcentaje-y-quitarla", "por-nombre-y-por-ella", "el-de-hoy"],
+    ids=["dos-porcentajes", "otro-porcentaje-y-quitarla", "por-su-pk-y-por-ella", "el-de-hoy"],
 )
 def test_un_cambio_no_modifica_dos_veces_la_misma_retencion(subcontrato, control, dos):
     elegido = subcontrato((FONDO, "5", "0"), (VICIOS, "2", "0"))
@@ -412,7 +415,7 @@ def test_bajar_a_cero_la_que_tiene_acumulado_se_acepta(subcontrato, control, dir
     elegido = subcontrato((FONDO, "5", "3000"))
 
     cambio = contratos.proponer_cambio(
-        control, elegido, "Ya no retiene", contratos.Retencion(D("0"), FONDO)
+        control, elegido, "Ya no retiene", contratos.Retencion(D("0"), _la(elegido, FONDO))
     )
     contratos.autorizar_cambio(direccion, cambio)
 
@@ -477,7 +480,9 @@ def test_no_se_quita_la_retencion_de_otro_contrato(obra, subcontrato, control):
 def test_por_autorizar_el_borrador_sigue_en_5(subcontrato, control):
     elegido = subcontrato((FONDO, "5", "0"))
 
-    contratos.proponer_cambio(control, elegido, "Convenio", contratos.Retencion(D("3"), FONDO))
+    contratos.proponer_cambio(
+        control, elegido, "Convenio", contratos.Retencion(D("3"), _la(elegido, FONDO))
+    )
 
     assert _del_borrador(elegido) == [(FONDO, D("617.28"))]
 
@@ -485,7 +490,7 @@ def test_por_autorizar_el_borrador_sigue_en_5(subcontrato, control):
 def test_autorizado_por_direccion_el_borrador_pasa_a_3(subcontrato, control, direccion):
     elegido = subcontrato((FONDO, "5", "0"))
     cambio = contratos.proponer_cambio(
-        control, elegido, "Convenio", contratos.Retencion(D("3"), FONDO)
+        control, elegido, "Convenio", contratos.Retencion(D("3"), _la(elegido, FONDO))
     )
 
     contratos.autorizar_cambio(direccion, cambio)
@@ -496,7 +501,7 @@ def test_autorizado_por_direccion_el_borrador_pasa_a_3(subcontrato, control, dir
 def test_quien_lo_propuso_sin_ser_direccion_no_lo_autoriza(subcontrato, gerente, direccion):
     elegido = subcontrato((FONDO, "5", "0"))
     cambio = contratos.proponer_cambio(
-        gerente, elegido, "Convenio", contratos.Retencion(D("3"), FONDO)
+        gerente, elegido, "Convenio", contratos.Retencion(D("3"), _la(elegido, FONDO))
     )
 
     with pytest.raises(contratos.ContratoRechazado, match="No puedes autorizar"):

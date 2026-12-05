@@ -5,34 +5,18 @@ pone lo que había con los modelos de entonces y migra otra vez hasta hoy. Mueve
 base: son transaccionales, como las de navegador, y al terminar la base queda migrada aunque
 fallen."""
 
-import contextlib
 import datetime
 from decimal import Decimal as D
 
 import pytest
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 
 from subcontratos import contratos, pantallas
 from subcontratos.models import CambioAlContrato
-from subcontratos.tests.utiles import del_caso_base
+from subcontratos.tests.utiles import HERRERIA, a_mediodia, como_antes, del_caso_base
 
 ANTES = ("subcontratos", "0008_sin_la_retencion_unica")
 
 transaccional = pytest.mark.django_db(transaction=True, serialized_rollback=True)
-
-
-@contextlib.contextmanager
-def _como_antes():
-    """La base en `ANTES`, y sus modelos de entonces para ponerle lo que había; al salir, migrada
-    otra vez hasta la última de `subcontratos`, aunque la prueba falle."""
-    ejecutor = MigrationExecutor(connection)
-    (ultima,) = [nodo for nodo in ejecutor.loader.graph.leaf_nodes() if nodo[0] == ANTES[0]]
-    ejecutor.migrate([ANTES])
-    try:
-        yield MigrationExecutor(connection).loader.project_state([ANTES]).apps
-    finally:
-        MigrationExecutor(connection).migrate([ultima])
 
 
 def _cambio_de_entonces(entonces, elegido, quien, numero, estado, porcentaje, dia=None):
@@ -62,24 +46,29 @@ def _dice(pk) -> list[str]:
 
 
 @transaccional
-def test_el_cambio_autorizado_de_5_a_7_dice_retencion_de_5_a_7(
+def test_el_cambio_autorizado_a_7_dice_de_cual_pasa_si_lo_sabe(
     obra, control, direccion, muros, time_machine
 ):
-    time_machine.move_to(datetime.datetime(2026, 10, 6, 18, tzinfo=datetime.UTC), tick=False)
+    a_mediodia(time_machine, 6)
     elegido = del_caso_base(obra, control, direccion, muros)  # su «Retención», a 5 %
+    # El caso del ticket: el C-2 tuvo un solo cambio, autorizado, de 5 % a 7 %.
+    con_uno = del_caso_base(obra, control, direccion, muros, HERRERIA, 2)
 
-    with _como_antes() as entonces:
+    with como_antes(ANTES) as entonces:
         # Un primer cambio la pasó de lo que traía al alta a 5 %; el segundo, de 5 % a 7 %; uno
         # rechazado la quería en 9 % y otro, por autorizar, en 3 %.
         a_5 = _cambio_de_entonces(entonces, elegido, control, 1, "autorizado", "5", dia=7)
         a_7 = _cambio_de_entonces(entonces, elegido, control, 2, "autorizado", "7", dia=8)
         a_9 = _cambio_de_entonces(entonces, elegido, control, 3, "rechazado", "9", dia=9)
         a_3 = _cambio_de_entonces(entonces, elegido, control, 4, "por_autorizar", "3")
+        solo_a_7 = _cambio_de_entonces(entonces, con_uno, control, 1, "autorizado", "7", dia=8)
         Retencion = entonces.get_model("subcontratos", "RetencionDelContrato")
-        Retencion.objects.filter(contrato_id=elegido.pk).update(porcentaje=D("7"))
+        Retencion.objects.filter(contrato_id__in=[elegido.pk, con_uno.pk]).update(porcentaje=D("7"))
 
     assert _dice(a_7) == ["Retención: de 5 % a 7 %"]
-    # El primero no sabe lo que traía al alta: lo que se capturó entonces no se guardó.
+    # Sin un cambio antes, no sabe lo que traía al alta: lo que se capturó entonces no se guardó
+    # (decisión del dueño, 2026-12-05: se acepta «pasa a»).
+    assert _dice(solo_a_7) == ["Retención: pasa a 7 %"]
     assert _dice(a_5) == ["Retención: pasa a 5 %"]
     assert _dice(a_9) == ["Retención: pasa a 9 %"]
     # El que espera dice de qué % pasa hoy, y autorizado mueve la «Retención».
@@ -93,11 +82,11 @@ def test_el_cambio_autorizado_de_5_a_7_dice_retencion_de_5_a_7(
 def test_el_que_espera_en_un_contrato_sin_retencion_se_la_agrega(
     obra, control, direccion, muros, time_machine
 ):
-    time_machine.move_to(datetime.datetime(2026, 10, 6, 18, tzinfo=datetime.UTC), tick=False)
+    a_mediodia(time_machine, 6)
     sin = del_caso_base(obra, control, direccion, muros, retencion=D("0"))
-    con = del_caso_base(obra, control, direccion, muros, "Herrería Hermanos Soto", 2)
+    con = del_caso_base(obra, control, direccion, muros, HERRERIA, 2)
 
-    with _como_antes() as entonces:
+    with como_antes(ANTES) as entonces:
         a_5 = _cambio_de_entonces(entonces, sin, control, 1, "por_autorizar", "5")
         # Control: el del contrato que sí la lleva cambia su %.
         a_2 = _cambio_de_entonces(entonces, con, control, 1, "por_autorizar", "2")

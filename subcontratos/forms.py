@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -6,7 +7,12 @@ from django import forms
 from compras.forms_pagos import FormularioDePago
 from cuentas.models import Contratista
 from cuentas.pesos import pesos
-from subcontratos.models import RetencionDelContrato, TipoDeContrato
+from subcontratos.contratos import RetencionDelAlta
+from subcontratos.models import LARGO_DEL_NOMBRE_DE_RETENCION, RetencionDelContrato, TipoDeContrato
+
+# El mínimo de un monto mayor que cero. Un `Decimal`: con el flotante 0.01, Decimal("0.01") < 0.01
+# y el formulario rechazaría el centavo.
+UN_CENTAVO = Decimal("0.01")
 
 
 def _monto(etiqueta: str, *, requerido: bool = True, **opciones) -> forms.DecimalField:
@@ -66,8 +72,10 @@ class FormularioDeContrato(forms.Form):
 
 
 # Las filas de retenciones al contratista que ofrecen el alta y los datos en borrador: las del
-# contrato y, hasta tres, vacías; al menos una vacía.
+# contrato y, hasta tres, vacías; al menos una vacía. El botón «Otra retención» (su nombre,
+# `OTRA_RETENCION`) agrega una vacía más cada vez, sin tope: la pantalla vuelve con lo escrito.
 FILAS_DE_RETENCIONES = 3
+OTRA_RETENCION = "otra_retencion"
 
 
 class FormularioDeRetencion(forms.Form):
@@ -77,7 +85,7 @@ class FormularioDeRetencion(forms.Form):
     nombre = forms.CharField(
         label="Nombre",
         required=False,
-        max_length=80,
+        max_length=LARGO_DEL_NOMBRE_DE_RETENCION,
         help_text="Fondo de garantía, vicios ocultos…",
     )
     porcentaje = _porcentaje("% sobre el importe sin IVA", required=False)
@@ -103,19 +111,42 @@ class FormularioDeRetencion(forms.Form):
 
 class _FilasDeRetenciones(forms.BaseFormSet):
     @property
-    def capturadas(self) -> list[dict]:
-        """Las filas con algo, en su orden: `nombre`, `porcentaje` y `retenido`."""
-        return [f.cleaned_data for f in self.forms if f.cleaned_data]
+    def capturadas(self) -> list[RetencionDelAlta]:
+        """Las filas con algo, en su orden, como las reciben el alta y los datos en borrador (lo
+        retenido vacío es cero)."""
+        return [_del_alta(**f.cleaned_data) for f in self.forms if f.cleaned_data]
+
+    @property
+    def escritas(self) -> list[dict]:
+        """Lo escrito en cada fila, tal cual: sin revisarlo."""
+        return [{campo: fila[campo].value() for campo in fila.fields} for fila in self.forms]
 
 
-def formulario_de_retenciones(datos=None, *, iniciales=()) -> _FilasDeRetenciones:
-    """Las filas de retenciones (`FILAS_DE_RETENCIONES`), con las `iniciales` (cada una con
-    `nombre`, `porcentaje` y `retenido`) primero."""
-    filas = forms.formset_factory(
-        FormularioDeRetencion,
-        formset=_FilasDeRetenciones,
-        extra=max(1, FILAS_DE_RETENCIONES - len(iniciales)),
-    )
+def _del_alta(*, nombre, porcentaje, retenido) -> RetencionDelAlta:
+    return RetencionDelAlta(nombre, porcentaje, retenido or Decimal(0))
+
+
+def pide_otra_retencion(datos) -> bool:
+    """Lo enviado es el botón «Otra retención»: ni se revisa ni se guarda."""
+    return datos is not None and OTRA_RETENCION in datos
+
+
+def formulario_de_retenciones(
+    datos=None, *, de_hoy: Iterable[RetencionDelAlta] = ()
+) -> _FilasDeRetenciones:
+    """Las filas de retenciones (`FILAS_DE_RETENCIONES`), con las `de_hoy` primero. Si `datos`
+    pide otra retención (`pide_otra_retencion`), las filas no se revisan: traen lo escrito en
+    cada una y una vacía más."""
+    if pide_otra_retencion(datos):
+        return _filas(None, iniciales=_filas(datos).escritas, extra=1)
+    iniciales = [
+        {"nombre": r.nombre, "porcentaje": r.porcentaje, "retenido": r.retenido} for r in de_hoy
+    ]
+    return _filas(datos, iniciales=iniciales, extra=max(1, FILAS_DE_RETENCIONES - len(iniciales)))
+
+
+def _filas(datos, *, iniciales=(), extra: int = 1) -> _FilasDeRetenciones:
+    filas = forms.formset_factory(FormularioDeRetencion, formset=_FilasDeRetenciones, extra=extra)
     return filas(datos, initial=list(iniciales) or None, prefix="retenciones")
 
 
@@ -138,7 +169,7 @@ class FormularioDeCondiciones(forms.Form):
     nombre_de_la_nueva = forms.CharField(
         label="Nombre",
         required=False,
-        max_length=80,
+        max_length=LARGO_DEL_NOMBRE_DE_RETENCION,
         help_text="Fondo de garantía, vicios ocultos… Vacío si no agregas ninguna.",
     )
     porcentaje_de_la_nueva = _porcentaje("% sobre el importe sin IVA", required=False)
@@ -199,7 +230,7 @@ class FormularioDeCondiciones(forms.Form):
 
 
 class FormularioDeAnticipo(forms.Form):
-    monto = _monto("Monto sin IVA", min_value=0.01)
+    monto = _monto("Monto sin IVA", min_value=UN_CENTAVO)
     fecha = forms.DateField(
         label="Fecha", widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
     )
@@ -213,7 +244,7 @@ class FormularioDeAnticipo(forms.Form):
 class FormularioDelRenglon(forms.Form):
     """El precio de la posición en el contrato; los lotes van como casillas aparte."""
 
-    precio = _monto("Precio sin IVA por lote", min_value=0.01)
+    precio = _monto("Precio sin IVA por lote", min_value=UN_CENTAVO)
 
     def __init__(self, *args, con_descripcion: bool = False, **kwargs):
         super().__init__(*args, **kwargs)
@@ -240,11 +271,16 @@ class FormularioDeDeduccion(forms.Form):
         max_length=200,
         help_text="Material que surtió la constructora, préstamo, multa… Lo verá el contratista.",
     )
-    monto = _monto("Monto", min_value=0.01)
+    monto = _monto("Monto", min_value=UN_CENTAVO)
+
+
+# El código del error de un monto negativo en `FormularioDeSobrescritura`: la pantalla lo dice
+# con sus palabras.
+NEGATIVO = "negativo"
 
 
 class FormularioDeSobrescritura(forms.Form):
-    """La amortización o la retención del borrador: un monto de cero o más con motivo, o vacío
+    """La amortización o una retención del borrador: un monto de cero o más con motivo, o vacío
     para volver a la calculada."""
 
     monto = _monto("Monto", requerido=False, help_text="Vacío: vuelve a la calculada.")
@@ -274,8 +310,12 @@ class FormularioDeDevolucion(forms.Form):
         label="Retención",
         empty_label=None,
         widget=_ConLoPorDevolver,
+        help_text=(
+            "Lo por devolver de cada una no cuenta lo que este borrador le retiene: eso se "
+            "devuelve ya autorizado."
+        ),
     )
-    monto = _monto("Monto sin IVA", min_value=0.01)
+    monto = _monto("Monto sin IVA", min_value=UN_CENTAVO)
 
     def __init__(self, *args, contrato, por_devolver: dict | None = None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -289,7 +329,7 @@ class FormularioDeDevolucion(forms.Form):
 
 def _cero_o_mas(valor) -> None:
     if valor is not None and valor < 0:
-        raise forms.ValidationError("Es de cero o más.")
+        raise forms.ValidationError("Es de cero o más.", code=NEGATIVO)
 
 
 ANTICIPO = "anticipo"

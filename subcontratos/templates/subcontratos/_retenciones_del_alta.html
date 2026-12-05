@@ -1,7 +1,7 @@
 {% comment %}Las filas de retenciones al contratista del alta y de los datos en borrador, dentro de su formulario: {% include "subcontratos/_retenciones_del_alta.html" %} con `retenciones` (`forms.formulario_de_retenciones`).{% endcomment %}
 <fieldset data-retenciones-del-alta>
   <legend>Retenciones al contratista</legend>
-  <p class="tenue">Cada una retiene su % del importe sin IVA de cada estimación. Deja vacías las que no uses; sin ninguna, el contrato no retiene.</p>
+  <p class="tenue">Cada una retiene su % del importe sin IVA de cada estimación. Deja vacías las que no uses; sin ninguna, el contrato no retiene. Para otra fila, «Otra retención».</p>
   {{ retenciones.management_form }}
   {{ retenciones.non_form_errors }}
   {% for fila in retenciones %}

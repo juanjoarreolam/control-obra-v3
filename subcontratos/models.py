@@ -129,6 +129,11 @@ class AnticipoDelContrato(models.Model):
         return f"Anticipo del {fechas.fecha(self.fecha)}"
 
 
+# El largo del nombre de una retención al contratista: el de la lista del contrato y el del cambio
+# que la agrega o la nombra.
+LARGO_DEL_NOMBRE_DE_RETENCION = 80
+
+
 class RetencionDelContrato(models.Model):
     """Una retención al contratista: lo que la constructora le retiene de cada estimación, con
     nombre (único en su contrato, sin distinguir mayúsculas), un % sobre el importe sin IVA de la
@@ -138,7 +143,7 @@ class RetencionDelContrato(models.Model):
     contrato = models.ForeignKey(
         ContratoConContratista, on_delete=models.CASCADE, related_name="retenciones"
     )
-    nombre = models.CharField(max_length=80)
+    nombre = models.CharField(max_length=LARGO_DEL_NOMBRE_DE_RETENCION)
     porcentaje = models.DecimalField("% de retención", **_PORCENTAJE)
     retenido_al_alta = models.DecimalField("retenido a la fecha de alta", **_MONTO, default=0)
 
@@ -321,7 +326,7 @@ class ModificacionDelCambio(models.Model):
     retencion = models.ForeignKey(
         RetencionDelContrato, on_delete=models.SET_NULL, null=True, related_name="+"
     )
-    nombre = models.CharField(max_length=80, blank=True)
+    nombre = models.CharField(max_length=LARGO_DEL_NOMBRE_DE_RETENCION, blank=True)
     porcentaje_anterior = models.DecimalField(**_PORCENTAJE, null=True)
 
     class Meta:

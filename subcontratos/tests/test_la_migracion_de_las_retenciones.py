@@ -13,42 +13,30 @@ retención sobrescrita en $0.00 y una devolución de $2,000.00: líquido $14,888
 las que daba la carátula con la retención única, donde esa devolución era una liberación (la
 retención sobrescrita en -$2,000.00; la migración `0012` de #12 la pasa a devolución)."""
 
-import contextlib
 import datetime
 from decimal import Decimal as D
 
 import pytest
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 from django.utils import timezone
 
 from avance.tests.utiles import el_maistro
 from subcontratos import contratos, estimaciones
-from subcontratos.models import (
-    ContratoConContratista,
-    EstadoDeContrato,
-    EstadoDeEstimacion,
-    EstimacionDeSubcontrato,
+from subcontratos.models import ContratoConContratista, EstadoDeContrato, EstimacionDeSubcontrato
+from subcontratos.tests.utiles import (
+    a_mediodia,
+    autorizada_a_mano,
+    autorizado,
+    como_antes,
+    con_alcance,
+    contratista,
+    contrato,
+    en_lotes,
 )
-from subcontratos.tests.utiles import autorizado, con_alcance, contratista, contrato, en_lotes
 from tests.fotos_de_avance import capturar_con_foto
 
 ANTES = ("subcontratos", "0006_retenciones_del_contrato")
 
 transaccional = pytest.mark.django_db(transaction=True, serialized_rollback=True)
-
-
-@contextlib.contextmanager
-def _como_antes():
-    """La base en `ANTES`, y sus modelos de entonces para ponerle lo que había; al salir, migrada
-    otra vez hasta la última de `subcontratos`, aunque la prueba falle."""
-    ejecutor = MigrationExecutor(connection)
-    (ultima,) = [nodo for nodo in ejecutor.loader.graph.leaf_nodes() if nodo[0] == ANTES[0]]
-    ejecutor.migrate([ANTES])
-    try:
-        yield MigrationExecutor(connection).loader.project_state([ANTES]).apps
-    finally:
-        MigrationExecutor(connection).migrate([ultima])
 
 
 def _retenciones(elegido) -> list[tuple[str, D, D]]:
@@ -59,10 +47,6 @@ def _de_la_estimacion(estimacion) -> list[tuple[str, D | None, D | None, str]]:
     """Sus retenciones, como las lee su carátula: (nombre, calculada, sobrescrita, motivo)."""
     fila = estimaciones.de(estimacion).caratula.actual
     return [(r.retencion.nombre, r.calculada, r.sobrescrita, r.motivo) for r in fila.retenciones]
-
-
-def _hoy(time_machine, dia: int):
-    time_machine.move_to(datetime.datetime(2026, 10, dia, 18, tzinfo=datetime.UTC), tick=False)
 
 
 @pytest.fixture
@@ -79,7 +63,7 @@ def el_mismo(obra, control, residente, direccion, muros, time_machine, archivos_
             maistro=el_maistro(obra),
         )
 
-    _hoy(time_machine, 6)
+    a_mediodia(time_machine, 6)
     elegido = contrato(obra, control, retencion=D("5"), retencion_acumulada=D("3000"))
     con_alcance(elegido, muros["Muro PB"], D("24691.34"), 1)
     contratos.editar(elegido, contratos.Anticipo(D("2469.14"), datetime.date(2026, 10, 7)))
@@ -88,7 +72,7 @@ def el_mismo(obra, control, residente, direccion, muros, time_machine, archivos_
     estimaciones.agregar_deduccion(elegido, texto="Material surtido", monto=D("150"))
     primera = estimaciones.enviar(control, elegido)
     estimaciones.autorizar(direccion, primera)
-    _hoy(time_machine, 8)
+    a_mediodia(time_machine, 8)
     a(100)
     suya = elegido.retenciones.get()
     estimaciones.sobrescribir_retencion(elegido, suya, monto=D("0"), motivo="Se libera el fondo")
@@ -171,7 +155,7 @@ def test_cada_contrato_con_porcentaje_o_acumulado_recibe_la_retencion_retencion(
         contrato(obra, control): ("0", "500"),
     }
 
-    with _como_antes() as entonces:
+    with como_antes(ANTES) as entonces:
         de_entonces = entonces.get_model("subcontratos", "ContratoConContratista")
         for elegido, (porcentaje, acumulado) in casos.items():
             de_entonces.objects.filter(pk=elegido.pk).update(
@@ -200,43 +184,19 @@ def _autorizado(obra, quien, numero: int) -> ContratoConContratista:
     )
 
 
-def _autorizada(elegido, quien, numero: int, liquido: str) -> EstimacionDeSubcontrato:
-    """La estimación `numero` del contrato, autorizada, con su líquido congelado; su retención
-    se le pone con los modelos de antes."""
-    return EstimacionDeSubcontrato.objects.create(
-        contrato=elegido,
-        numero=numero,
-        estado=EstadoDeEstimacion.AUTORIZADA,
-        inicio=datetime.date(2026, 10, numero),
-        fin=datetime.date(2026, 10, numero),
-        importe=D("12345.67"),
-        por_descontar=D("0"),
-        amortizacion_calculada=D("1234.57"),
-        tasa_de_iva=D("16"),
-        iva=D("1777.78"),
-        liquido=D(liquido),
-        monto_del_contrato=D("100000"),
-        por_amortizar_inicial=D("0"),
-        enviada_por=quien,
-        enviada_en=timezone.now(),
-        autorizada_por=quien,
-        autorizada_en=timezone.now(),
-    )
-
-
 @transaccional
 def test_cada_estimacion_conserva_su_retencion_como_la_de_retencion_y_su_liquido(
     obra, control, time_machine
 ):
-    _hoy(time_machine, 20)
+    a_mediodia(time_machine, 20)
     con_5, bajo_a_0, sin_retener = (_autorizado(obra, control, n) for n in (1, 2, 3))
-    calculada = _autorizada(con_5, control, 1, "11874.69")
-    liberacion = _autorizada(con_5, control, 2, "14888.88")
+    calculada = autorizada_a_mano(con_5, control, 1, "11874.69")
+    liberacion = autorizada_a_mano(con_5, control, 2, "14888.88")
     borrador = EstimacionDeSubcontrato.objects.create(contrato=con_5, numero=3)
-    retuvo = _autorizada(bajo_a_0, control, 1, "12000.00")
-    en_cero = _autorizada(sin_retener, control, 1, "12888.88")
+    retuvo = autorizada_a_mano(bajo_a_0, control, 1, "12000.00")
+    en_cero = autorizada_a_mano(sin_retener, control, 1, "12888.88")
 
-    with _como_antes() as entonces:
+    with como_antes(ANTES) as entonces:
         contratos_de_entonces = entonces.get_model("subcontratos", "ContratoConContratista")
         de_entonces = entonces.get_model("subcontratos", "EstimacionDeSubcontrato")
         contratos_de_entonces.objects.filter(pk=con_5.pk).update(retencion=D("5"))
@@ -276,7 +236,7 @@ def test_el_mismo_contrato_da_la_misma_caratula_antes_y_despues_de_migrar(el_mis
     elegido, primera, segunda = el_mismo
     assert _cifras(segunda) == CARATULA_DE_LA_2
 
-    with _como_antes() as entonces:
+    with como_antes(ANTES) as entonces:
         # Lo que dejó la migración de regreso es lo de antes: la retención única.
         de_entonces = entonces.get_model("subcontratos", "ContratoConContratista")
         estimaciones_de_entonces = entonces.get_model("subcontratos", "EstimacionDeSubcontrato")

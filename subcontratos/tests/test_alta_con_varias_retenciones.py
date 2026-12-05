@@ -20,15 +20,25 @@ from django.urls import reverse
 from avance.tests.utiles import el_maistro
 from subcontratos import contratos, estimaciones
 from subcontratos.models import ContratoConContratista, RetencionDelContrato
-from subcontratos.tests.utiles import autorizado, con_alcance, contratista, en_lotes
+from subcontratos.tests.utiles import (
+    FONDO,
+    FONDO_Y_VICIOS,
+    VICIOS,
+    a_mediodia,
+    autorizado,
+    con_alcance,
+    contratista,
+    de_la_spec_3,
+    en_lotes,
+)
 from tests.elementos import elemento, elementos, mensajes, texto
+from tests.envio import como_datos, lo_que_manda
 from tests.fotos_de_avance import capturar_con_foto
 
 pytestmark = pytest.mark.django_db
 
-FONDO, VICIOS = "Fondo de garantía", "Vicios ocultos"
 MENOS = "\N{MINUS SIGN}"  # con el que la carátula pinta lo que se resta
-LAS_DOS = [contratos.RetencionDelAlta(FONDO, D("5")), contratos.RetencionDelAlta(VICIOS, D("2"))]
+LAS_DOS = list(FONDO_Y_VICIOS)
 
 
 def _alta(obra, quien, *, tipo="subcontrato", iva="16", retenciones=(), **datos):
@@ -52,14 +62,11 @@ def _por_retencion(fila) -> list[tuple[str, D]]:
 
 
 def _del_ticket(obra, control, residente, direccion, muros, archivos, time_machine, retenciones):
-    """El subcontrato de los datos comunes, dado de alta con `retenciones` y autorizado el 6 oct,
-    con «Muro PB» del Edificio 1 a $12,345.67 capturado a 100 % (el importe del periodo), un
-    anticipo de $1,234.57 (su amortización) y la deducción de $150.00."""
-    time_machine.move_to(datetime.datetime(2026, 10, 6, 18, tzinfo=datetime.UTC), tick=False)
-    elegido = _alta(obra, control, retenciones=retenciones)
-    con_alcance(elegido, muros["Muro PB"], D("12345.67"), 1)
-    contratos.editar(elegido, contratos.Anticipo(D("1234.57"), datetime.date(2026, 10, 5)))
-    autorizado(elegido, control, direccion)
+    """El subcontrato de los datos comunes (`de_la_spec_3`), dado de alta con `retenciones` y
+    autorizado el 6 oct con el anticipo del 5, con «Muro PB» del Edificio 1 capturado a 100 % (el
+    importe del periodo) y la deducción de $150.00."""
+    a_mediodia(time_machine, 6)
+    elegido = de_la_spec_3(obra, control, direccion, muros, retenciones, anticipo_del=5)
     capturar_con_foto(
         archivos, residente, obra, en_lotes(muros["Muro PB"], 1), 100, maistro=el_maistro(obra)
     )
@@ -202,7 +209,7 @@ def test_en_borrador_los_datos_cambian_la_lista_de_retenciones(obra, control):
 def test_el_destajo_sin_iva_retiene_el_5_por_ciento_del_importe(
     obra, control, residente, direccion, muros, time_machine, archivos_en_memoria
 ):
-    time_machine.move_to(datetime.datetime(2026, 10, 5, 18, tzinfo=datetime.UTC), tick=False)
+    a_mediodia(time_machine, 5)
     destajo = _alta(
         obra,
         control,
@@ -248,7 +255,7 @@ def test_con_importe_negativo_ninguna_retencion_se_calcula(
     con_dos, obra, control, residente, direccion, muros, archivos_en_memoria, time_machine
 ):
     estimaciones.autorizar(direccion, estimaciones.enviar(control, con_dos))
-    time_machine.move_to(datetime.datetime(2026, 10, 8, 18, tzinfo=datetime.UTC), tick=False)
+    a_mediodia(time_machine, 8)
     capturar_con_foto(
         archivos_en_memoria,
         residente,
@@ -336,7 +343,10 @@ def test_la_enviada_sigue_en_617_28_aunque_un_cambio_autorizado_baje_fondo_a_3_p
 ):
     enviada = estimaciones.enviar(control, con_dos)
     cambio = contratos.proponer_cambio(
-        control, con_dos, "Convenio del fondo", contratos.Retencion(D("3"), FONDO)
+        control,
+        con_dos,
+        "Convenio del fondo",
+        contratos.Retencion(D("3"), con_dos.retenciones.get(nombre=FONDO)),
     )
     contratos.autorizar_cambio(direccion, cambio)
 
@@ -434,9 +444,7 @@ def test_el_alta_en_pantalla_con_el_nombre_repetido_dice_por_que_y_no_da_de_alta
 
     assert respuesta.status_code == 200
     assert not ContratoConContratista.objects.exists()
-    assert "otra retención que se llama «fondo de garantía»" in texto(
-        elemento(respuesta.text, "#nuevo")
-    )
+    assert "ya lleva una retención «fondo de garantía»" in texto(elemento(respuesta.text, "#nuevo"))
 
 
 def test_el_alta_en_pantalla_con_una_fila_sin_nombre_la_senala(client, obra, control):
@@ -460,6 +468,38 @@ def test_el_alta_en_pantalla_rechaza_el_100_01_por_ciento(client, obra, control)
     # Control: con 100 % se da de alta.
     client.post(_url("contratos", obra.pk), _alta_en_pantalla((FONDO, "100", "0")))
     assert _lista(ContratoConContratista.objects.get()) == [(FONDO, D("100.00"), D("0.00"))]
+
+
+def test_el_alta_en_pantalla_pide_otra_fila_de_retenciones_sin_guardar_ni_tope(
+    client, obra, control
+):
+    client.force_login(control)
+    tres = [(FONDO, "5", "3000"), (VICIOS, "2", "0"), ("Limpieza", "1", "0")]
+
+    otra = client.post(
+        _url("contratos", obra.pk), _alta_en_pantalla(*tres) | {"otra_retencion": ""}
+    )
+
+    assert otra.status_code == 200
+    assert not ContratoConContratista.objects.exists()
+    nuevo = elemento(otra.text, "#nuevo")
+    filas = elementos(nuevo, "[data-retencion-del-alta]")
+    assert len(filas) == 4  # las tres escritas y una vacía más
+    assert f'value="{FONDO}"' in filas[0] and 'value="3000"' in filas[0]
+    assert 'value="Limpieza"' in filas[2]
+    assert "errorlist" not in nuevo  # lo escrito se revisa al dar de alta, no al pedir otra
+    # La cuarta entra al dar de alta, con lo que la pantalla manda.
+    datos = como_datos(lo_que_manda(otra.text, "#nuevo"))
+    datos |= {"retenciones-3-nombre": ["Calidad"], "retenciones-3-porcentaje": ["0.5"]}
+    alta = client.post(_url("contratos", obra.pk), datos)
+    elegido = ContratoConContratista.objects.get()
+    assert alta.url == _url("contrato", elegido.pk)
+    assert _lista(elegido) == [
+        (FONDO, D("5.00"), D("3000.00")),
+        (VICIOS, D("2.00"), D("0.00")),
+        ("Limpieza", D("1.00"), D("0.00")),
+        ("Calidad", D("0.50"), D("0.00")),
+    ]
 
 
 def test_los_datos_del_borrador_traen_sus_retenciones_y_las_cambian(client, obra, control):
@@ -539,7 +579,7 @@ def test_el_borrador_pinta_cada_retencion_y_sobrescribe_la_elegida(client, contr
     html = client.get(_url("borrador", con_dos.pk)).text
     assert _retenciones_del_periodo(html) == [
         (FONDO, f"{MENOS}$617.28"),
-        (VICIOS, f"{MENOS}$0.00 en lugar de $246.91 calculados: Sin vicios"),
+        (VICIOS, "$0.00 en lugar de $246.91 calculados: Sin vicios"),
     ]
 
 

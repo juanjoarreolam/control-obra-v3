@@ -3573,12 +3573,13 @@ details.cobro-ligadas > summary { width: fit-content; }
   .tabla--estimados .estimados__dato::before { content: attr(data-etiqueta); display: block; font-weight: 500; color: var(--text-muted); }
 }
 
-/* El borrador: la deducción y quitarla; el periodo en el panel lateral. */
-@media (min-width: 64rem) { .tabla--deducciones { max-width: 40rem; } }
-.tabla--deducciones td { vertical-align: middle; }
-.tabla--deducciones .deducciones__accion { width: 1%; text-align: right; }
-.tabla--deducciones .deducciones__accion form { margin: 0; }
-@media (max-width: 39.99rem) { .tabla--deducciones .deducciones__accion { width: auto; } }
+/* El borrador: las deducciones y las devoluciones, cada una con su «Quitar»; el periodo en el
+   panel lateral. */
+@media (min-width: 64rem) { .tabla--quitables { max-width: 40rem; } }
+.tabla--quitables td { vertical-align: middle; }
+.tabla--quitables .celda--accion { width: 1%; text-align: right; }
+.tabla--quitables .celda--accion form { margin: 0; }
+@media (max-width: 39.99rem) { .tabla--quitables .celda--accion { width: auto; } }
 .periodo-del-borrador { gap: 0.75rem; }
 .saldo-de-pagos { font-weight: 500; }
 

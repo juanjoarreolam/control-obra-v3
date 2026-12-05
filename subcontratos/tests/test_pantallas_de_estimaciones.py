@@ -87,7 +87,7 @@ def test_control_de_obra_arma_el_borrador_y_lo_envia(client, control, del_block)
     assert _url("retencion_del_borrador", del_block.pk) not in texto
     assert _url("devoluciones_del_borrador", del_block.pk) not in texto
     sin_retencion = client.post(_url("retencion_del_borrador", del_block.pk), ajuste, follow=True)
-    assert f"El {del_block.folio} no lleva retención." in _mensajes(sin_retencion)
+    assert "Esa retención no es de este contrato." in _mensajes(sin_retencion)
     # Una devolución regresa lo retenido: con $1,000.00 retenidos a la fecha de alta, el contrato
     # lleva su «Retención», sin % (no retiene más). Directo en la lista: es un contrato autorizado.
     suya = RetencionDelContrato.objects.create(

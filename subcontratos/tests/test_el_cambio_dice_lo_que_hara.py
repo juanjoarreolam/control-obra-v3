@@ -335,12 +335,12 @@ def test_el_plan_dice_los_precios_el_iva_la_retencion_y_los_anticipos_que_cambia
         "Otras condiciones",
         contratos.Precio(de_muros.clave, D("2500")),
         contratos.Iva(D("8")),
-        contratos.Retencion(D("10"), contratos.RETENCION),
+        contratos.Retencion(D("10"), c1.retenciones.get()),
         contratos.Anticipo(D("12000"), del_20),
         contratos.SinAnticipo(del_5),
     )
     otro = contratos.proponer_cambio(
-        control, c1, "Retiene menos", contratos.Retencion(D("3"), contratos.RETENCION)
+        control, c1, "Retiene menos", contratos.Retencion(D("3"), c1.retenciones.get())
     )
 
     plan = contratos.plan_del_cambio(cambio)
