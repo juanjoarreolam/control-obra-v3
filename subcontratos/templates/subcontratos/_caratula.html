@@ -11,12 +11,14 @@
       <dd class="numero" data-amortizacion>−${{ fila.amortizacion.aplicada|floatformat:"2g" }}{% if fila.amortizacion.sobrescrita is not None %}<span class="tenue">en lugar de ${{ fila.amortizacion.calculada|floatformat:"2g" }} calculados: {{ fila.amortizacion.motivo }}</span>{% endif %}</dd>
       <dt>Subtotal</dt><dd class="numero">{{ fila.subtotal|pesos }}</dd>
       <dt>IVA ({{ fila.tasa_de_iva|floatformat:"-2" }} %)</dt><dd class="numero">{{ fila.iva|pesos }}</dd>
-      {% if fila.retencion.aplicada < 0 %}
-        <dt>Liberación de retención</dt><dd class="numero">${{ fila.retencion.aplicada|floatformat:"2g"|cut:"-" }}<span class="tenue">{{ fila.retencion.motivo }}</span></dd>
-      {% else %}
-        <dt>Retención <span class="tenue">(sobre el importe sin IVA)</span></dt>
-        <dd class="numero">−${{ fila.retencion.aplicada|floatformat:"2g" }}{% if fila.retencion.sobrescrita is not None %}<span class="tenue">en lugar de ${{ fila.retencion.calculada|floatformat:"2g" }} calculados: {{ fila.retencion.motivo }}</span>{% endif %}</dd>
-      {% endif %}
+      {% for r in fila.retenciones %}
+        {% if r.aplicada < 0 %}
+          <dt>Liberación de retención</dt><dd class="numero">${{ r.aplicada|floatformat:"2g"|cut:"-" }}<span class="tenue">{{ r.motivo }}</span></dd>
+        {% else %}
+          <dt>{{ r.retencion.nombre }} <span class="tenue">(sobre el importe sin IVA)</span></dt>
+          <dd class="numero">−${{ r.aplicada|floatformat:"2g" }}{% if r.sobrescrita is not None %}<span class="tenue">en lugar de ${{ r.calculada|floatformat:"2g" }} calculados: {{ r.motivo }}</span>{% endif %}</dd>
+        {% endif %}
+      {% endfor %}
       {% for d in fila.lista_de_deducciones %}
         <dt>Deducción: {{ d.texto }}</dt><dd class="numero">−${{ d.monto|floatformat:"2g" }}</dd>
       {% endfor %}
@@ -61,7 +63,7 @@
                 <td data-etiqueta="Importe" class="numero">{{ f.importe|pesos }}</td>
                 <td data-etiqueta="Amortización" class="numero">${{ f.amortizacion.aplicada|floatformat:"2g" }}</td>
                 <td data-etiqueta="IVA" class="numero">{{ f.iva|pesos }}</td>
-                <td data-etiqueta="Retención" class="numero">{{ f.retencion.aplicada|pesos }}</td>
+                <td data-etiqueta="Retención" class="numero">{{ f.retenido|pesos }}</td>
                 <td data-etiqueta="Deducciones" class="numero">${{ f.deducciones|floatformat:"2g" }}</td>
                 <td data-etiqueta="Líquido" class="numero caratula__liquido">{{ f.liquido|pesos }}</td>
               </tr>

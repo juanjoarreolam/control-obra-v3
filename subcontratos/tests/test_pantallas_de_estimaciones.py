@@ -13,8 +13,8 @@ from avance.tests.utiles import el_maistro
 from cuentas.models import Rol
 from obras.asignaciones import asignar_rol
 from obras.tests.utiles import crear_usuario
-from subcontratos import estimaciones
-from subcontratos.models import EstadoDeEstimacion, EstimacionDeSubcontrato
+from subcontratos import contratos, estimaciones
+from subcontratos.models import EstadoDeEstimacion, EstimacionDeSubcontrato, RetencionDelContrato
 from subcontratos.tests.utiles import (
     HERRERIA,
     autorizado,
@@ -82,10 +82,24 @@ def test_control_de_obra_arma_el_borrador_y_lo_envia(client, control, del_block)
         _url("deducciones_del_borrador", del_block.pk),
         {"texto": "Cemento que surtimos", "monto": "728.39"},
     )
-    client.post(
-        _url("retencion_del_borrador", del_block.pk),
-        {"monto": "-1000", "motivo": "Se libera el fondo de garantía"},
+    # Sin retención (0 % y nada retenido a la fecha de alta), no hay qué sobrescribir ni liberar.
+    liberar = {"monto": "-1000", "motivo": "Se libera el fondo de garantía"}
+    assert _url("retencion_del_borrador", del_block.pk) not in texto
+    sin_retencion = client.post(_url("retencion_del_borrador", del_block.pk), liberar, follow=True)
+    assert f"El {del_block.folio} no lleva retención." in _mensajes(sin_retencion)
+    # Una liberación devuelve lo retenido: con $1,000.00 retenidos a la fecha de alta, el contrato
+    # lleva su «Retención», sin % (no retiene más). Directo en la lista: es un contrato autorizado.
+    RetencionDelContrato.objects.create(
+        contrato=del_block,
+        nombre=contratos.RETENCION,
+        porcentaje=D("0"),
+        retenido_al_alta=D("1000"),
     )
+    assert (
+        _url("retencion_del_borrador", del_block.pk)
+        in client.get(_url("borrador", del_block.pk)).text
+    )
+    client.post(_url("retencion_del_borrador", del_block.pk), liberar)
     con_todo = client.get(_url("borrador", del_block.pk)).text
     assert "Cemento que surtimos" in con_todo
     assert "Liberación de retención" in con_todo and "Se libera el fondo" in con_todo
@@ -126,7 +140,7 @@ def test_el_periodo_y_la_amortizacion_se_capturan_y_los_errores_se_dicen(
         D("1234.56"),
         "Acuerdo con Block",
     )
-    assert estimacion.retencion_sobrescrita is None
+    assert not estimacion.retenciones.exists()  # la retención sigue en la calculada
 
 
 def test_direccion_la_autoriza_desde_la_pantalla_imprimible(client, control, direccion, del_block):

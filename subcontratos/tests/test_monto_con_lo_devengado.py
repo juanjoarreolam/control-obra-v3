@@ -1159,7 +1159,9 @@ def test_los_saldos_negativos_de_la_caratula_llevan_el_signo_antes_del_peso(
     estimacion_autorizada(elegido, control, direccion)  # retiene 50
     _hoy(time_machine, 7)
     capturar(en_lotes(n1, 1), 100)
-    estimaciones.sobrescribir_retencion(elegido, monto=D("-200"), motivo="Se libera")
+    estimaciones.sobrescribir_retencion(
+        elegido, contratos.la_retencion(elegido), monto=D("-200"), motivo="Se libera"
+    )
     estimaciones.sobrescribir_amortizacion(elegido, monto=D("100"), motivo="Se acordó")
     client.force_login(control)
 

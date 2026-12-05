@@ -7,6 +7,8 @@ destajo con todo en cero (entonces el líquido es el importe).
     amortizar(importe, anticipos, monto, *, saldo) / retener(importe, %) / iva(subtotal, %)
     por_amortizar_inicial(contrato) -> Decimal
     ANTICIPOS_QUE_CUENTAN: Q   # sobre AnticipoDelContrato; la leen también los pagos
+    retenido_en_cada_estimacion() -> expresión   # Σ retenciones aplicadas de cada enviada de una
+                                                 # consulta (la lee el reporte por pagar)
 
 - **Importe** del periodo: Σ renglones (cada uno, la diferencia de dos acumulados desde el paso
   base, en `estimaciones`). Los negativos (avance
@@ -15,22 +17,23 @@ destajo con todo en cero (entonces el líquido es el importe).
   importe, hasta agotar el saldo por amortizar (`cobro.caratula.amortizar`). Un solo saldo para
   todos los anticipos: arranca en `por_amortizar_inicial`.
 - **Subtotal** = importe - amortización; **IVA** = % del contrato × subtotal.
-- **Retención** = % del contrato × importe (sin IVA). Una **liberación** es una retención
-  sobrescrita negativa, con su motivo como nota.
-- **Líquido** = subtotal + IVA - retención - deducciones.
+- **Retenciones** (spec #3): cada retención al contratista del contrato retiene su % × importe
+  (sin IVA). Una **liberación** es una retención sobrescrita negativa, con su motivo como nota.
+- **Líquido** = subtotal + IVA - Σ retenciones aplicadas - deducciones.
 
-Amortización y retención se sobrescriben con motivo; la calculada se conserva. Con importe cero
-o negativo (un borrador que no se envía) no hay amortización ni retención.
+Amortización y cada retención se sobrescriben con motivo; la calculada se conserva. Con importe
+cero o negativo (un borrador que no se envía) no hay amortización ni retenciones.
 
-Una estimación enviada usa solo lo que congeló (`estimaciones.enviar`): ni un anticipo nuevo ni
-otro monto del contrato cambian su fila ni sus saldos.
+Una estimación enviada usa solo lo que congeló (`estimaciones.enviar`, también cada retención):
+ni un anticipo nuevo, ni otro monto, ni otro % de retención del contrato cambian su fila ni sus
+saldos. Lo retenido arranca en lo retenido a la fecha de alta de sus retenciones.
 """
 
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 
-from django.db.models import Q
-from django.db.models.functions import TruncDate
+from django.db.models import DecimalField, Exists, OuterRef, Q, Subquery, Sum, Value
+from django.db.models.functions import Coalesce, TruncDate
 
 from cobro import caratula as del_cliente
 from cobro.contratos import centavos
@@ -41,6 +44,8 @@ from subcontratos.models import (
     DeduccionDeLaEstimacion,
     EstadoDeEstimacion,
     EstimacionDeSubcontrato,
+    RetencionDeLaEstimacion,
+    RetencionDelContrato,
 )
 
 CERO = Decimal("0.00")
@@ -67,13 +72,20 @@ class Sobrescribible:
 
 
 @dataclass(frozen=True)
+class RetencionDeLaFila(Sobrescribible):
+    """Lo que una retención al contratista le retiene a la estimación."""
+
+    retencion: RetencionDelContrato
+
+
+@dataclass(frozen=True)
 class Fila:
     estimacion: EstimacionDeSubcontrato
     importe: Decimal  # neto: ya sin lo por descontar
     por_descontar: Decimal  # lo que bajó (renglones negativos), en positivo
     amortizacion: Sobrescribible
     tasa_de_iva: Decimal
-    retencion: Sobrescribible
+    retenciones: tuple[RetencionDeLaFila, ...] = ()  # en el orden de las del contrato
     lista_de_deducciones: list[DeduccionDeLaEstimacion] = field(default_factory=list)
 
     @property
@@ -94,8 +106,13 @@ class Fila:
         return sum((d.monto for d in self.lista_de_deducciones), CERO)
 
     @property
+    def retenido(self) -> Decimal:
+        """Σ retenciones aplicadas: lo que se le retiene al contratista en la estimación."""
+        return sum((r.aplicada for r in self.retenciones), CERO)
+
+    @property
     def liquido(self) -> Decimal:
-        return self.subtotal + self.iva - self.retencion.aplicada - self.deducciones
+        return self.subtotal + self.iva - self.retenido - self.deducciones
 
 
 @dataclass(frozen=True)
@@ -105,7 +122,7 @@ class Alta:
     ya_estimado: Decimal
     por_ejercer: Decimal
     por_amortizar: Decimal
-    retenido: Decimal
+    retenido: Decimal  # Σ lo retenido a la fecha de alta de sus retenciones
 
 
 @dataclass(frozen=True)
@@ -142,17 +159,21 @@ class Caratula:
 
     @property
     def retenido(self) -> Decimal:
-        return self.alta.retenido + self._suma(lambda f: f.retencion.aplicada)
+        return self.alta.retenido + self._suma(lambda f: f.retenido)
 
 
-# Qué anticipos cuentan (spec #805): de un contrato nuevo (sus tres saldos a la fecha de alta en
-# cero), todos; de uno que ya iba antes de la app, solo los de fecha posterior al día de su alta en
-# la zona horaria de la app (`TruncDate` toma la actual, como `timezone.localdate`): los de hasta
-# ese día ya van en su saldo del anticipo por amortizar y se dan por pagados. Es una condición que
-# evalúa la base, sobre `AnticipoDelContrato`, porque `subcontratos.pagos` suma con ella en la
-# base el anticipo que se paga. El % de la amortización sí sale de todos (`de`).
-ANTICIPOS_QUE_CUENTAN = Q(
-    contrato__ya_estimado=0, contrato__anticipo_por_amortizar=0, contrato__retencion_acumulada=0
+# Qué anticipos cuentan (spec #805): de un contrato nuevo (sus saldos a la fecha de alta en cero:
+# ya estimado, anticipo por amortizar y lo retenido a la fecha de alta de cada una de sus
+# retenciones), todos; de uno que ya iba antes de la app, solo los de fecha posterior al día de su
+# alta en la zona horaria de la app (`TruncDate` toma la actual, como `timezone.localdate`): los
+# de hasta ese día ya van en su saldo del anticipo por amortizar y se dan por pagados. Es una
+# condición que evalúa la base, sobre `AnticipoDelContrato`, porque `subcontratos.pagos` suma con
+# ella en la base el anticipo que se paga. El % de la amortización sí sale de todos (`de`).
+_RETUVO_ANTES_DEL_ALTA = Exists(
+    RetencionDelContrato.objects.filter(contrato=OuterRef("contrato"), retenido_al_alta__gt=0)
+)
+ANTICIPOS_QUE_CUENTAN = (
+    Q(contrato__ya_estimado=0, contrato__anticipo_por_amortizar=0) & ~_RETUVO_ANTES_DEL_ALTA
 ) | Q(fecha__gt=TruncDate("contrato__creado_en"))
 
 
@@ -179,9 +200,15 @@ def de(estimacion: EstimacionDeSubcontrato, renglones=()) -> Caratula:
     )
     todas = [*anteriores, estimacion]
     deducciones = {e.pk: [] for e in todas}
+    retenciones = {e.pk: [] for e in todas}  # las guardadas: congeladas o sobrescritas
     guardadas = [e.pk for e in todas if e.pk is not None]
     for deduccion in DeduccionDeLaEstimacion.objects.filter(estimacion__in=guardadas):
         deducciones[deduccion.estimacion_id].append(deduccion)
+    for suya in RetencionDeLaEstimacion.objects.filter(estimacion__in=guardadas).select_related(
+        "retencion"
+    ):
+        retenciones[suya.estimacion_id].append(suya)
+    del_contrato = list(RetencionDelContrato.objects.filter(contrato=contrato))
 
     if estimacion.es_borrador:
         monto, inicial = contratos.monto(contrato), por_amortizar_inicial(contrato)
@@ -192,16 +219,18 @@ def de(estimacion: EstimacionDeSubcontrato, renglones=()) -> Caratula:
         ya_estimado=contrato.ya_estimado,
         por_ejercer=monto - contrato.ya_estimado,
         por_amortizar=inicial,
-        retenido=contrato.retencion_acumulada,
+        retenido=sum((r.retenido_al_alta for r in del_contrato), CERO),
     )
 
     saldo, filas = inicial, []
     for una in todas:
         if una.es_borrador:
             fila = _calculada(una, renglones, contrato, monto, anticipos, saldo)
+            suyas = _retiene(fila.importe, del_contrato, retenciones[una.pk])
         else:
             fila = _congelada(una)
-        fila = replace(fila, lista_de_deducciones=deducciones[una.pk])
+            suyas = _congeladas(retenciones[una.pk])
+        fila = replace(fila, retenciones=suyas, lista_de_deducciones=deducciones[una.pk])
         saldo -= fila.amortizacion.aplicada
         filas.append(fila)
     return Caratula(contrato, monto, anticipos, alta, filas)
@@ -221,11 +250,25 @@ def _calculada(estimacion, renglones, contrato, monto, anticipos, saldo) -> Fila
             estimacion.motivo_de_la_amortizacion,
         ),
         contrato.iva,
-        Sobrescribible(
-            retener(importe, contrato.retencion) if positivo else CERO,
-            estimacion.retencion_sobrescrita,
-            estimacion.motivo_de_la_retencion,
-        ),
+    )
+
+
+def _retiene(
+    importe: Decimal,
+    del_contrato: list[RetencionDelContrato],
+    sobrescritas: list[RetencionDeLaEstimacion],
+) -> tuple[RetencionDeLaFila, ...]:
+    """Las retenciones del borrador: cada una del contrato hoy, su % × el importe (nada sin
+    importe positivo), con la sobrescrita y su motivo si el borrador la guarda."""
+    suyas = {s.retencion_id: s for s in sobrescritas}
+    return tuple(
+        RetencionDeLaFila(
+            retener(importe, r.porcentaje) if importe > 0 else CERO,
+            suya.sobrescrita if (suya := suyas.get(r.pk)) else None,
+            suya.motivo if suya else "",
+            r,
+        )
+        for r in del_contrato
     )
 
 
@@ -240,9 +283,27 @@ def _congelada(estimacion) -> Fila:
             estimacion.motivo_de_la_amortizacion,
         ),
         estimacion.tasa_de_iva,
-        Sobrescribible(
-            estimacion.retencion_calculada,
-            estimacion.retencion_sobrescrita,
-            estimacion.motivo_de_la_retencion,
-        ),
+    )
+
+
+def _congeladas(retenciones: list[RetencionDeLaEstimacion]) -> tuple[RetencionDeLaFila, ...]:
+    """Las retenciones de una enviada, como las congeló al enviarse."""
+    return tuple(
+        RetencionDeLaFila(r.calculada, r.sobrescrita, r.motivo, r.retencion)
+        for r in sorted(retenciones, key=lambda r: r.retencion_id)
+    )
+
+
+def retenido_en_cada_estimacion() -> Coalesce:
+    """Σ retenciones aplicadas (la sobrescrita si la hay; si no, la calculada que congeló) de cada
+    estimación enviada de una consulta de `EstimacionDeSubcontrato`, en la misma consulta; cero
+    si no lleva ninguna. La aritmética de `Fila.retenido`, para quien lee muchas a la vez."""
+    suma = (
+        RetencionDeLaEstimacion.objects.filter(estimacion=OuterRef("pk"))
+        .values("estimacion")
+        .annotate(suma=Sum(Coalesce("sobrescrita", "calculada")))
+        .values("suma")
+    )
+    return Coalesce(
+        Subquery(suma), Value(CERO), output_field=DecimalField(max_digits=16, decimal_places=2)
     )

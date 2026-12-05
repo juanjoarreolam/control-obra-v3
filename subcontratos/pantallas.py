@@ -16,7 +16,8 @@
     edita(usuario, obra) -> bool
     ve_montos(usuario, obra) -> bool         # «ver costos»: precios, montos, anticipos, saldos
     quitar_saldos(contrato)                  # sin sus saldos a la fecha de alta, para pintarlo a
-                                             # quien no ve costos
+                                             # quien no ve costos (lo retenido de sus
+                                             # retenciones no viaja en él)
     modificaciones(cambio, con_montos, plan=None) -> [str]   # qué cambia, en palabras
 
     estimacion(pk) -> EstimacionDeSubcontrato       # la de la ruta, con su contrato (404 si no)
@@ -118,7 +119,7 @@ def quitar_saldos(contrato: ContratoConContratista) -> None:
     """Lo deja sin sus saldos a la fecha de alta: lo que no se debe ver no se pasa a la plantilla
     (README, Convenciones). A esa misma instancia llegan sus cambios (`cambio.contrato`), por eso
     no es una copia. Solo es para pintarlo: sin saldos, la base no deja guardarlo."""
-    contrato.ya_estimado = contrato.anticipo_por_amortizar = contrato.retencion_acumulada = None
+    contrato.ya_estimado = contrato.anticipo_por_amortizar = None
 
 
 def estimacion(pk) -> EstimacionDeSubcontrato:

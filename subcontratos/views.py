@@ -95,12 +95,16 @@ def contrato(request, pk):
         )
     else:
         pantallas.quitar_saldos(elegido)
+    # Su «Retención», la que la pantalla muestra; lo retenido a la fecha de alta, con costos.
+    capturados = contratos.datos_de(elegido)
     autorizado = elegido.estado == EstadoDeContrato.AUTORIZADO
     autoriza = contratos.autorizable(request.user, elegido)
     cambios = _cambios(request.user, elegido, ve_montos)
     contexto = {
         "obra": obra,
         "contrato": elegido,
+        "retencion": capturados["retencion"],
+        "retencion_acumulada": capturados["retencion_acumulada"] if ve_montos else None,
         "cuenta_de_renglones": len(renglones),
         "grupos": vista_del_alcance.agrupado(
             elegido, renglones, opus, con_montos=ve_montos, con_bolsa=ve_bolsa
@@ -173,11 +177,11 @@ def datos(request, pk):
     if elegido.estado == EstadoDeContrato.POR_AUTORIZAR:
         messages.error(request, f"El {elegido.folio} está por autorizar: no se edita.")
         return redirect("subcontratos:contrato", elegido.pk)
+    datos_de_hoy = contratos.datos_de(elegido)
     if elegido.editable:
-        inicial = {campo: getattr(elegido, campo) for campo in _DATOS}
-        form = FormularioDeContrato(request.POST or None, initial=inicial)
+        form = FormularioDeContrato(request.POST or None, initial=datos_de_hoy)
     else:
-        inicial = {"iva": elegido.iva, "retencion": elegido.retencion}
+        inicial = {"iva": elegido.iva, "retencion": datos_de_hoy["retencion"]}
         form = FormularioDeCondiciones(request.POST or None, initial=inicial)
     if request.method == "POST" and form.is_valid():
         datos = form.cleaned_data

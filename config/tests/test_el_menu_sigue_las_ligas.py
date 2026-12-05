@@ -223,7 +223,8 @@ def _compras_y_almacen(g, con_todo, almacenista, alameda, memoria):
 def _subcontratos(g, con_todo, memoria):
     """Un contrato con contratista en cada estado: el borrador de quien recorre (con anticipo),
     uno por autorizar, uno con un cambio por autorizar, uno con su estimación por autorizar y
-    uno con su estimación autorizada y el borrador de la siguiente, con avance y una deducción."""
+    uno con su estimación autorizada y el borrador de la siguiente, con avance y una deducción.
+    Los dos estimados llevan retención: sin ella, el borrador no ofrece sobrescribirla."""
     control = control_de_obra(g)
     borrador = subcontratos.dar_de_alta(
         con_todo, g.obra, tipo="destajo", contratista=contratista(), iva=D("16"), retencion=D("5")
@@ -246,7 +247,7 @@ def _subcontratos(g, con_todo, memoria):
     for edificios, dia in (((1,), martes_13), ((2, 3), martes_6)):
         with _el_dia(dia):
             elegido = contrato_por_autorizar(
-                g, control, posicion="Cimentación", edificios=edificios
+                g, control, posicion="Cimentación", edificios=edificios, retencion=D("5")
             )
             subcontratos.autorizar(g.direccion, elegido)
             capturar_con_foto(memoria, g.residente, g.obra, [g.cimentacion(edificios[0])], 100)
