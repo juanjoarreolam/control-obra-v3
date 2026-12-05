@@ -21,8 +21,10 @@ a quien lo capturó y a quien lo envió, o a quien propuso el cambio; autorizar 
     proponer_cambio(quien, contrato, descripcion, *modificaciones) -> CambioAlContrato
                                                       # autorizado: surten efecto al autorizarse
     Entra(posicion, cargos, precio=None) / Sale(cargos) / Precio(posicion, precio) /
-    Iva(porcentaje) / Retencion(porcentaje) / Anticipo(monto, fecha) / SinAnticipo(anticipo)
-                                                      # Retencion: el % de su «Retención»
+    Iva(porcentaje) / Retencion(porcentaje, retencion=RETENCION) / RetencionNueva(nombre,
+    porcentaje) / SinRetencion(retencion) / Anticipo(monto, fecha) / SinAnticipo(anticipo)
+                                                      # Retencion: el % de una retención del
+                                                      # contrato (su nombre, ella o su pk)
     modificaciones_del_renglon(contrato, posicion, *, precio, cargos) -> [modificación]
                                                       # lo que lleva el renglón a ese precio y lotes
 
@@ -75,8 +77,17 @@ nombre, % y lo retenido a la fecha de alta), pero las pantallas aún capturan un
 «Retención» (`RETENCION`), la que la migración les dio a los contratos que ya había. El alta y los
 datos en borrador reciben su % (`retencion`) y lo retenido a la fecha de alta
 (`retencion_acumulada`): con alguno distinto de cero el contrato la lleva; con los dos en cero, no
-lleva ninguna. Un cambio al contrato (`Retencion`) le cambia el %, y se la da en cero retenido si
-no la llevaba.
+lleva ninguna.
+
+**Cambios a las retenciones** (spec #3, ticket #13). Un cambio al contrato le cambia el % a una de
+sus retenciones (`Retencion`; por nombre, si no la lleva y el % no es cero, la agrega), agrega una
+(`RetencionNueva`: nombre que no repite otro del contrato sin distinguir mayúsculas, % y nada
+retenido) o quita una (`SinRetencion`). Solo se quita una que nunca retuvo: sin nada retenido a la
+fecha de alta ni retenido en una estimación enviada (por autorizar o autorizada); si no, se le baja
+el % a cero. Al quitarla se van con ella lo que el borrador le sobrescribió y lo que congelaron en
+cero las enviadas. El cambio dice lo que hará con cada una (`PlanDelCambio.retenciones`) y la
+autorización lo revisa otra vez: la retención pudo retener, o su nombre ocuparse, mientras
+esperaba.
 
 **Alcance por posición.** Un renglón es una posición (`vigente.Posicion.clave`: la partida de la
 rama modelo, o la partida misma sin lotes) a un precio sin IVA, con las partidas × lote de esa
@@ -124,6 +135,7 @@ from enum import Enum
 
 from django.db import IntegrityError, transaction
 from django.db.models import Max
+from django.db.models.functions import Coalesce
 from django.urls import reverse
 from django.utils import timezone
 
@@ -144,10 +156,12 @@ from subcontratos.models import (
     ContratoConContratista,
     EstadoDeCambio,
     EstadoDeContrato,
+    EstadoDeEstimacion,
     ModificacionDelCambio,
     PartidaDelAlcance,
     QueCambia,
     RenglonDelAlcance,
+    RetencionDeLaEstimacion,
     RetencionDelContrato,
     TipoDeContrato,
 )
@@ -218,9 +232,27 @@ class Iva:
 
 @dataclass
 class Retencion:
-    """El % de la «Retención» del contrato (`RETENCION`)."""
+    """El % de una retención del contrato: por su nombre (sin distinguir mayúsculas; si el contrato
+    no la lleva y el % no es cero, la agrega) o por ella o su pk. Sin decir cuál, su «Retención»
+    (`RETENCION`)."""
 
     porcentaje: Decimal
+    retencion: object = RETENCION  # su nombre, la RetencionDelContrato o su pk
+
+
+@dataclass
+class RetencionNueva:
+    """Una retención al contratista que el contrato no lleva, sin nada retenido."""
+
+    nombre: str
+    porcentaje: Decimal
+
+
+@dataclass
+class SinRetencion:
+    """Una retención del contrato que nunca retuvo y se quita."""
+
+    retencion: object  # RetencionDelContrato o su pk
 
 
 @dataclass
@@ -541,6 +573,11 @@ def autorizar_cambio(quien, cambio: CambioAlContrato) -> None:
     hoy = timezone.localdate()
     plan = _revisar(contrato, cambio, hoy, saldo_inicial.abierto)
     _aplicar(contrato, plan, hoy=hoy)
+    for r in plan.retenciones:  # el % que reemplazó, aunque no sea el de cuando se propuso
+        if r.que == QueCambia.RETENCION:
+            cambio.modificaciones.filter(que=r.que, retencion=r.retencion).update(
+                porcentaje_anterior=r.anterior
+            )
     _resolver(quien, cambio, EstadoDeCambio.AUTORIZADO)
     historial.registrar(
         quien,
@@ -742,6 +779,20 @@ def monto(
 
 
 @dataclass(frozen=True)
+class CambioDeRetencion:
+    """Lo que un cambio hace con una retención al contratista (`que`): le cambia el % a
+    `retencion` de `anterior` a `porcentaje` (`QueCambia.RETENCION`), agrega una con `nombre` y
+    `porcentaje` (`RETENCION_NUEVA`; sin `retencion` ni `anterior`) o quita `retencion`
+    (`SIN_RETENCION`; con su % de hoy en `anterior`)."""
+
+    que: QueCambia
+    nombre: str
+    porcentaje: Decimal | None
+    anterior: Decimal | None = None
+    retencion: RetencionDelContrato | None = None
+
+
+@dataclass(frozen=True)
 class QueEntra:
     """Una partida × lote que un cambio por autorizar mete, como la metería su autorización hoy: al
     lote de hoy de la partida (`lote`; None sin lotes), con `paso`, el validado hoy en él, que
@@ -785,7 +836,8 @@ class QueSale:
 class PlanDelCambio:
     """Lo que la autorización de un cambio por autorizar aplicaría si se diera hoy
     (`plan_del_cambio`): lo que entra y lo que sale; los precios que cambian, (renglón, precio);
-    el IVA y la retención nuevos (None si no cambian), y los anticipos que agrega, (monto,
+    el IVA nuevo (None si no cambia); lo que hace con cada retención (`retenciones`; `retencion`:
+    el % nuevo de la «Retención», si lo cambia o la agrega), y los anticipos que agrega, (monto,
     fecha), y los que quita. O, si hoy la revisión lo rechazaría, `rechazo`: el mensaje con que
     se rechaza al autorizarlo, y nada más; `lo_detiene_el_saldo` si ese rechazo es el del saldo
     inicial de avance abierto: entonces no se ofrece autorizarlo. Con otra razón sí, y
@@ -795,11 +847,18 @@ class PlanDelCambio:
     salen: list[QueSale] = field(default_factory=list)
     precios: list[tuple[RenglonDelAlcance, Decimal]] = field(default_factory=list)
     iva: Decimal | None = None
-    retencion: Decimal | None = None
+    retenciones: list[CambioDeRetencion] = field(default_factory=list)
     anticipos: list[tuple[Decimal, datetime.date]] = field(default_factory=list)
     sin_anticipos: list[AnticipoDelContrato] = field(default_factory=list)
     rechazo: str = ""
     lo_detiene_el_saldo: bool = False
+
+    @property
+    def retencion(self) -> Decimal | None:
+        for r in self.retenciones:
+            if r.nombre == RETENCION and r.que != QueCambia.SIN_RETENCION:
+                return r.porcentaje
+        return None
 
 
 def plan_del_cambio(cambio: CambioAlContrato) -> PlanDelCambio:
@@ -854,7 +913,7 @@ def _plan_del_cambio(
         ],
         precios=plan.precios,
         iva=plan.iva,
-        retencion=plan.retencion,
+        retenciones=plan.retenciones,
         anticipos=plan.anticipos,
         sin_anticipos=plan.sin_anticipos,
     )
@@ -1098,7 +1157,7 @@ class _Plan:
     salen: list[PartidaDelAlcance] = field(default_factory=list)
     precios: list = field(default_factory=list)  # (renglón, precio nuevo)
     iva: Decimal | None = None
-    retencion: Decimal | None = None
+    retenciones: list[CambioDeRetencion] = field(default_factory=list)
     anticipos: list = field(default_factory=list)  # (monto, fecha)
     sin_anticipos: list[AnticipoDelContrato] = field(default_factory=list)
     # El paso validado hoy de lo que entra y lo que sale, por (pk de la partida, pk del lote): lo
@@ -1112,7 +1171,7 @@ class _Plan:
             or self.salen
             or self.precios
             or self.iva is not None
-            or self.retencion is not None
+            or self.retenciones
             or self.anticipos
             or self.sin_anticipos
         )
@@ -1144,9 +1203,14 @@ class _Plan:
             ),
             *([fila(QueCambia.IVA, porcentaje=self.iva)] if self.iva is not None else []),
             *(
-                [fila(QueCambia.RETENCION, porcentaje=self.retencion)]
-                if self.retencion is not None
-                else []
+                fila(
+                    r.que,
+                    retencion=r.retencion,
+                    nombre=r.nombre,
+                    porcentaje=r.porcentaje,
+                    porcentaje_anterior=r.anterior,
+                )
+                for r in self.retenciones
             ),
             *(fila(QueCambia.ANTICIPO, monto=m, fecha=f) for m, f in self.anticipos),
             *(
@@ -1179,10 +1243,8 @@ def _planear(contrato: ContratoConContratista, modificaciones) -> _Plan:
         elif isinstance(m, Iva):
             if (porcentaje := _porcentaje(m.porcentaje, "de IVA")) != contrato.iva:
                 plan.iva = porcentaje
-        elif isinstance(m, Retencion):
-            porcentaje, suya = _porcentaje(m.porcentaje, "de retención"), la_retencion(contrato)
-            if porcentaje != (suya.porcentaje if suya else CERO):
-                plan.retencion = porcentaje
+        elif isinstance(m, Retencion | RetencionNueva | SinRetencion):
+            _planear_la_retencion(contrato, plan, m)
         elif isinstance(m, Anticipo):
             if m.monto is None or m.monto <= 0:
                 raise ContratoRechazado("El anticipo debe ser mayor que cero.")
@@ -1201,6 +1263,82 @@ def _planear(contrato: ContratoConContratista, modificaciones) -> _Plan:
         contrato, [m for m in modificaciones if isinstance(m, Entra)], renglones, nuevos_precios
     )
     return plan
+
+
+def _planear_la_retencion(
+    contrato: ContratoConContratista, plan: _Plan, m: Retencion | RetencionNueva | SinRetencion
+) -> None:
+    """Lo que la modificación hace con una retención del contrato, al plan; nada si el % es el
+    de hoy (o cero, de una que no lleva). La regla de `_planear`."""
+    if isinstance(m, RetencionNueva):
+        nombre = _nombre_nuevo(contrato, plan, m.nombre)
+        porcentaje = _porcentaje(m.porcentaje, f"de «{nombre}»")
+        plan.retenciones.append(CambioDeRetencion(QueCambia.RETENCION_NUEVA, nombre, porcentaje))
+        return
+    suya = _retencion_del_contrato(contrato, m.retencion)
+    if isinstance(m, SinRetencion):
+        if suya is None:
+            raise ContratoRechazado("Esa retención no es de este contrato.")
+        _exigir_que_nunca_retuvo(suya)
+        plan.retenciones.append(
+            CambioDeRetencion(QueCambia.SIN_RETENCION, suya.nombre, None, suya.porcentaje, suya)
+        )
+        return
+    if suya is None:
+        if not isinstance(m.retencion, str):
+            raise ContratoRechazado("Esa retención no es de este contrato.")
+        if _porcentaje(m.porcentaje, f"de «{m.retencion}»"):
+            _planear_la_retencion(contrato, plan, RetencionNueva(m.retencion, m.porcentaje))
+        return
+    porcentaje = _porcentaje(m.porcentaje, f"de «{suya.nombre}»")
+    if porcentaje != suya.porcentaje:
+        plan.retenciones.append(
+            CambioDeRetencion(QueCambia.RETENCION, suya.nombre, porcentaje, suya.porcentaje, suya)
+        )
+
+
+def _retencion_del_contrato(contrato, retencion) -> RetencionDelContrato | None:
+    """La retención del contrato por su nombre (sin distinguir mayúsculas), ella o su pk; None si
+    el contrato no la lleva."""
+    suyas = RetencionDelContrato.objects.filter(contrato=contrato)
+    if isinstance(retencion, str):
+        return suyas.filter(nombre__iexact=retencion.strip()).first()
+    return suyas.filter(pk=vigente.pk_de(retencion)).first()
+
+
+def _nombre_nuevo(contrato, plan: _Plan, nombre: str) -> str:
+    """El nombre de una retención nueva, sin espacios de más: no vacío ni repetido, sin distinguir
+    mayúsculas, con otro del contrato o de otra nueva del mismo cambio."""
+    nombre = (nombre or "").strip()
+    if not nombre:
+        raise ContratoRechazado("Escribe el nombre de la retención.")
+    if len(nombre) > RetencionDelContrato._meta.get_field("nombre").max_length:
+        raise ContratoRechazado(f"El nombre de la retención «{nombre}» es muy largo.")
+    nuevas = [r.nombre for r in plan.retenciones if r.que == QueCambia.RETENCION_NUEVA]
+    if RetencionDelContrato.objects.filter(contrato=contrato, nombre__iexact=nombre).exists() or (
+        nombre.casefold() in {n.casefold() for n in nuevas}
+    ):
+        raise ContratoRechazado(
+            f"El contrato ya lleva una retención «{nombre}»: el nombre de cada una es otro, sin "
+            "distinguir mayúsculas."
+        )
+    return nombre
+
+
+def _exigir_que_nunca_retuvo(retencion: RetencionDelContrato) -> None:
+    """Solo se quita una retención sin nada retenido a la fecha de alta ni en una estimación
+    enviada (por autorizar o autorizada): la sobrescrita si la hay, si no la calculada."""
+    retuvo = (
+        RetencionDeLaEstimacion.objects.filter(retencion=retencion)
+        .exclude(estimacion__estado=EstadoDeEstimacion.BORRADOR)
+        .alias(aplicada=Coalesce("sobrescrita", "calculada"))
+        .exclude(aplicada=0)
+    )
+    if retencion.retenido_al_alta or retuvo.exists():
+        raise ContratoRechazado(
+            f"«{retencion.nombre}» ya retuvo: no se quita, para no perder su acumulado. "
+            "Bájale el % a cero."
+        )
 
 
 def _que_sale(contrato, salidas: list[Sale]) -> list[PartidaDelAlcance]:
@@ -1307,14 +1445,26 @@ def _aplicar(contrato, plan: _Plan, *, hoy: datetime.date | None) -> None:
     if plan.iva is not None:
         contrato.iva = plan.iva
         contrato.save(update_fields=["iva"])
-    if plan.retencion is not None:
-        RetencionDelContrato.objects.update_or_create(
-            contrato=contrato, nombre=RETENCION, defaults={"porcentaje": plan.retencion}
-        )
+    _aplicar_las_retenciones(contrato, plan.retenciones)
     AnticipoDelContrato.objects.bulk_create(
         AnticipoDelContrato(contrato=contrato, monto=m, fecha=f) for m, f in plan.anticipos
     )
     AnticipoDelContrato.objects.filter(pk__in=[a.pk for a in plan.sin_anticipos]).delete()
+
+
+def _aplicar_las_retenciones(contrato, retenciones: list[CambioDeRetencion]) -> None:
+    """El % nuevo, la retención nueva (sin nada retenido) o la que se quita, con lo que de ella
+    guardaron sus estimaciones: la sobrescritura del borrador y lo congelado en cero."""
+    for r in retenciones:
+        if r.que == QueCambia.RETENCION:
+            RetencionDelContrato.objects.filter(pk=r.retencion.pk).update(porcentaje=r.porcentaje)
+        elif r.que == QueCambia.RETENCION_NUEVA:
+            RetencionDelContrato.objects.create(
+                contrato=contrato, nombre=r.nombre, porcentaje=r.porcentaje
+            )
+        else:
+            RetencionDeLaEstimacion.objects.filter(retencion=r.retencion).delete()
+            RetencionDelContrato.objects.filter(pk=r.retencion.pk).delete()
 
 
 def _hacer_vigentes(contrato, filas: list[PartidaDelAlcance], *, crear: bool = False) -> None:
@@ -1396,7 +1546,17 @@ def _de_las_filas(cambio: CambioAlContrato) -> list:
         elif fila.que == QueCambia.IVA:
             modificaciones.append(Iva(fila.porcentaje))
         elif fila.que == QueCambia.RETENCION:
-            modificaciones.append(Retencion(fila.porcentaje))
+            if fila.retencion_id is None:
+                raise ContratoRechazado(
+                    f"«{fila.nombre}», cuyo % cambia el cambio, ya no está en el contrato."
+                )
+            modificaciones.append(Retencion(fila.porcentaje, fila.retencion_id))
+        elif fila.que == QueCambia.RETENCION_NUEVA:
+            modificaciones.append(RetencionNueva(fila.nombre, fila.porcentaje))
+        elif fila.que == QueCambia.SIN_RETENCION:
+            if fila.retencion_id is None:
+                raise ContratoRechazado(f"«{fila.nombre}», que el cambio quita, ya no está.")
+            modificaciones.append(SinRetencion(fila.retencion_id))
         elif fila.que == QueCambia.ANTICIPO:
             modificaciones.append(Anticipo(fila.monto, fila.fecha))
         elif fila.que == QueCambia.SIN_ANTICIPO:
