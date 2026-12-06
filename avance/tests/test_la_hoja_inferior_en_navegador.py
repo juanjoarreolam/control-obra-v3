@@ -184,6 +184,27 @@ def test_cerrar_tocando_el_fondo_conserva_lo_capturado(navegador, h):
     assert campo(pagina).input_value() == "18.4"
 
 
+def test_con_el_panel_abierto_el_tabulador_da_la_vuelta_sin_salir_del_panel(navegador, h):
+    """El panel se anuncia modal (`aria-modal`): Tab y Mayús+Tab recorren sus controles y dan la
+    vuelta en sus orillas, sin llegar a la página de atrás."""
+    pagina = _abrir_en(navegador, h, "a")
+    adentro = "() => document.querySelector('[data-hoja-panel]').contains(document.activeElement)"
+    cual = "() => document.activeElement.outerHTML"
+
+    recorridos = []
+    for _ in range(15):
+        pagina.keyboard.press("Tab")
+        recorridos.append((pagina.evaluate(adentro), pagina.evaluate(cual)))
+
+    assert all(dentro for dentro, _ in recorridos)
+    assert len({que for _, que in recorridos}) >= 5  # control: el foco sí se mueve
+    cerrar(pagina).focus()
+    pagina.keyboard.press("Shift+Tab")
+    assert siguiente(pagina).evaluate("boton => boton === document.activeElement")
+    pagina.keyboard.press("Tab")
+    assert cerrar(pagina).evaluate("boton => boton === document.activeElement")
+
+
 # Vacío quiere decir sin cambio
 
 

@@ -15,7 +15,7 @@
 //   «Listo». «‹» regresa. La partida que se abre queda a la vista arriba del panel.
 // - Con el teclado abierto (window.visualViewport), el panel sube al área que este deja.
 // - Cerrar (×, el fondo o Escape) conserva lo capturado y regresa el foco a su renglón, que dice
-//   su % nuevo y lo capturado.
+//   su % nuevo y lo capturado. Abierto es modal: el tabulador da la vuelta dentro del panel.
 // - «Seleccionar varias» enseña las casillas: tocar un renglón lo marca. «Listo» quita la selección.
 // - «Motivo y fotos» guarda el motivo y las fotos del panel de envío hasta que se abren o hacen falta.
 //
@@ -404,9 +404,33 @@
   hoja.querySelectorAll("[data-cerrar-hoja]").forEach(function (boton) {
     boton.addEventListener("click", cerrar);
   });
+  // Los controles del panel que el tabulador alcanza ahora: sin los escondidos ni los de un
+  // plegable cerrado.
+  function enfocables() {
+    var todos = panel.querySelectorAll("button, input, summary, a[href]");
+    return Array.prototype.filter.call(todos, function (uno) {
+      return !uno.disabled && uno.getClientRects().length > 0;
+    });
+  }
+
   hoja.addEventListener("keydown", function (evento) {
     if (evento.key === "Escape") {
       cerrar();
+      return;
+    }
+    // Modal (aria-modal): Tab y Mayús+Tab dan la vuelta en las orillas del panel.
+    var todos = evento.key === "Tab" ? enfocables() : [];
+    if (!todos.length) {
+      return;
+    }
+    var primero = todos[0];
+    var ultimo = todos[todos.length - 1];
+    if (evento.shiftKey && document.activeElement === primero) {
+      ultimo.focus();
+      evento.preventDefault();
+    } else if (!evento.shiftKey && document.activeElement === ultimo) {
+      primero.focus();
+      evento.preventDefault();
     }
   });
 
