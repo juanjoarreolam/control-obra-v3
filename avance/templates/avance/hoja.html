@@ -51,8 +51,29 @@
     {% if captura and pide_maistro %}
       {% include "avance/_maistro.html" with ayuda="Uno para toda la hoja: va en cada partida propia que cambie. Lo de un contratista no lo lleva." %}
     {% endif %}
+    {% if captura and rejilla.grupos %}
+      {# Lo enciende static/js/rejilla-de-avance.js; sin JavaScript no hace falta. #}
+      <div class="rejilla__barra" data-barra-de-captura hidden>
+        <fieldset class="rejilla__modo">
+          <legend>Capturar en:</legend>
+          <div class="avance__pasos" data-capturar-en>
+            <label class="avance__paso" data-modo="cantidad"><input type="radio" name="capturar-en" value="cantidad" checked><span>Cantidad</span></label>
+            <label class="avance__paso" data-modo="porcentaje"><input type="radio" name="capturar-en" value="porcentaje"><span>%</span></label>
+          </div>
+        </fieldset>
+        <div class="rejilla__en-bloque" data-en-bloque>
+          <span class="tenue" data-marcadas aria-live="polite">Ninguna marcada</span>
+          <button type="button" class="boton boton--secundario" data-completas>Completas</button>
+          <span class="rejilla__a-porcentaje"><label for="a-porcentaje">a</label> <input type="text" id="a-porcentaje" inputmode="numeric" size="3" autocomplete="off" aria-label="A qué % van las marcadas" data-a-porcentaje> % <button type="button" class="boton boton--secundario" data-aplicar>Aplicar</button></span>
+        </div>
+        <div class="rejilla__aviso-en-bloque" role="status" data-aviso-en-bloque hidden>
+          <p data-pregunta></p>
+          <div class="acciones" hidden><button type="button" class="boton" data-confirmar>Aplicar</button><button type="button" class="boton boton--secundario" data-cancelar>Cancelar</button></div>
+        </div>
+      </div>
+    {% endif %}
     {% if rejilla.grupos %}
-      <div class="tabla tabla--apilada" data-rejilla>
+      <div class="tabla tabla--apilada tabla--rejilla" data-rejilla>
         <table>
           <thead>
             <tr>
@@ -80,28 +101,40 @@
     {% endif %}
 
     {% if captura %}
-      <fieldset class="avance__en-masa" data-envio>
-        <legend>Registrar lo que escribiste en «Hoy»</legend>
-        <p class="tenue">Escribe solo lo que cambió: en las partidas con medida, la cantidad acumulada hecha; en las demás, el % entero. Vacío quiere decir sin cambio.</p>
-        <div class="campos">
-          <div>
-            <label for="motivo">Motivo, si alguna baja</label>
-            <textarea id="motivo" name="motivo" rows="2">{{ motivo }}</textarea>
-            <p class="helptext">Bajar el avance pide motivo; queda en el historial de cada partida que baja.</p>
-          </div>
-          <div>
-            <label for="comentario">Comentario (opcional)</label>
-            <textarea id="comentario" name="comentario" rows="2">{{ comentario }}</textarea>
-          </div>
+      {# El panel de envío: con JavaScript, el resumen en vivo y el motivo y las fotos plegados hasta que hacen falta. #}
+      <div class="panel-de-avance" data-envio>
+        <div class="panel-de-avance__fila">
+          <p class="panel-de-avance__resumen" data-resumen aria-live="polite">Escribe solo lo que cambió: en las partidas con medida, la cantidad acumulada hecha; en las demás, el % entero. Vacío quiere decir sin cambio.</p>
+          <button type="submit" name="registrar" value="1" class="boton" data-registrar>Registrar avance</button>
         </div>
-        {% include "avance/_fotos.html" with ayuda="Quedan en cada partida que sube. Tómalas con la cámara o elígelas de la galería." %}
-        <button type="submit" name="registrar" value="1" class="boton" data-registrar>Registrar avance</button>
-      </fieldset>
+        <p class="errores" role="alert" data-error-envio hidden></p>
+        <details class="panel-de-avance__plegable" data-plegable="motivo" open>
+          <summary>Motivo y comentario</summary>
+          <div class="campos">
+            <div>
+              <label for="motivo">Motivo, si alguna baja</label>
+              <textarea id="motivo" name="motivo" rows="2">{{ motivo }}</textarea>
+              <p class="helptext">Bajar el avance pide motivo; queda en el historial de cada partida que baja.</p>
+            </div>
+            <div>
+              <label for="comentario">Comentario (opcional)</label>
+              <textarea id="comentario" name="comentario" rows="2">{{ comentario }}</textarea>
+            </div>
+          </div>
+        </details>
+        <details class="panel-de-avance__plegable" data-plegable="fotos" open>
+          <summary>Fotos</summary>
+          {% include "avance/_fotos.html" with ayuda="Quedan en cada partida que sube. Tómalas con la cámara o elígelas de la galería." %}
+        </details>
+      </div>
     {% endif %}
   </form>
   {% if captura %}
     <script src="{% static 'js/subir-foto.js' %}" defer></script>
     <script src="{% static 'js/fotos-de-avance.js' %}" defer></script>
+    <script src="{% static 'js/cantidad-escrita.js' %}" defer></script>
+    <script src="{% static 'js/avance-en-vivo.js' %}" defer></script>
+    <script src="{% static 'js/rejilla-de-avance.js' %}" defer></script>
   {% endif %}
 
   {% if rejilla.otras %}

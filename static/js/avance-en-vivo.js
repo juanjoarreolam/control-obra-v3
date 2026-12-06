@@ -9,6 +9,14 @@
 // La cantidad y el % no van juntos (`reglas.valor_elegido`): escribir la cantidad desmarca el % y
 // borra «Otra»; elegir un % o escribir en «Otra» borra la cantidad.
 //
+// La rejilla de la hoja de avance (static/js/rejilla-de-avance.js) lee con las mismas reglas:
+//
+//   avanceEscrito.cantidad(escrita, total) -> null si no se lee (texto, negativa, más de seis
+//                                            decimales); si no, {porcentaje, excede}: el % al
+//                                            que la convierte el servidor y si pasa del total
+//   avanceEscrito.porcentaje(escrito) -> el % entero de 0 a 100 escrito, o null si no es uno
+//                                       (`reglas.porcentaje_escrito`: «40.0» sí, «40.5» no)
+//
 // Lee la cantidad con `cantidadEscrita` (static/js/cantidad-escrita.js, que la página carga antes):
 // la misma regla de la coma de miles que el servidor. Archivo estático y sin nada en línea: lo
 // exige la CSP (config/settings.py).
@@ -34,23 +42,44 @@
     return entero * DIEZ ** BigInt(DECIMALES - decimales);
   }
 
-  // El % entero de la cantidad escrita contra el total, o null si no se lee.
-  function porcentaje(escrita, total) {
+  // El % entero de la cantidad escrita contra el total y si lo pasa, o null si no se lee.
+  function cantidad(escrita, total) {
     var hecha = window.cantidadEscrita(escrita);
     var de = window.cantidadEscrita(total);
     if (!hecha || !de) {
       return null;
     }
-    var cantidad = enMillonesimas(hecha);
+    var millonesimas = enMillonesimas(hecha);
     var medida = enMillonesimas(de);
-    if (cantidad === null || medida === null || cantidad < CERO || medida <= CERO) {
+    if (millonesimas === null || medida === null || millonesimas < CERO || medida <= CERO) {
       return null;
     }
-    if (cantidad >= medida) {
-      return 100;
+    if (millonesimas >= medida) {
+      return { porcentaje: 100, excede: millonesimas > medida };
     }
-    return Number((cantidad * CIEN) / medida);
+    return { porcentaje: Number((millonesimas * CIEN) / medida), excede: false };
   }
+
+  function porcentaje(escrita, total) {
+    var leida = cantidad(escrita, total);
+    return leida === null ? null : leida.porcentaje;
+  }
+
+  // El % entero de 0 a 100 escrito («40», «40.0»), o null si no es uno.
+  function porcentajeEscrito(escrito) {
+    var cifra = window.cantidadEscrita(escrito);
+    if (!cifra) {
+      return null;
+    }
+    var unidad = DIEZ ** BigInt(cifra.decimales);
+    if (cifra.entero % unidad !== CERO) {
+      return null;
+    }
+    var entero = cifra.entero / unidad;
+    return entero >= CERO && entero <= CIEN ? Number(entero) : null;
+  }
+
+  window.avanceEscrito = { cantidad: cantidad, porcentaje: porcentajeEscrito };
 
   function pintar(campo) {
     var control = campo.closest("[data-valor]");

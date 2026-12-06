@@ -18,6 +18,7 @@ from tests.navegador import (
     en_la_ventana,
     en_un_renglon,
     girar_la_rueda,
+    se_alcanza_con_el_dedo,
     se_desborda,
     se_desplaza_por_dentro,
     se_lee_entero,
@@ -201,3 +202,24 @@ def test_mide_si_un_campo_deja_leer_entero_lo_que_lleva(pagina):
     assert not se_lee_entero(pagina.locator("#no-cabe"))
     assert se_lee_entero(pagina.locator("#se-lee"))
     assert not se_lee_entero(pagina.locator("#cortado"))
+
+
+# Controles de 44 × 44, 44 × 43 y 43 × 44 px, y uno oculto, sin caja.
+CONTROLES = """<body style="margin: 0">
+<button id="cumple" style="width: 44px; height: 44px; padding: 0; border: 0"></button>
+<button id="bajito" style="width: 44px; height: 43px; padding: 0; border: 0"></button>
+<button id="angosto" style="width: 43px; height: 44px; padding: 0; border: 0"></button>
+<button id="oculto" style="display: none; width: 60px; height: 60px"></button>
+</body>"""
+
+
+@pytest.mark.parametrize(
+    ("control", "cumple"),
+    [("#cumple", True), ("#bajito", False), ("#angosto", False), ("#oculto", False)],
+    ids=["44x44", "44x43", "43x44", "oculto"],
+)
+def test_se_alcanza_con_el_dedo_si_mide_al_menos_44_de_alto_y_de_ancho(navegador, control, cumple):
+    pagina = navegador(crear_usuario("quien-mide"))
+    pagina.set_content(CONTROLES)
+
+    assert se_alcanza_con_el_dedo(pagina.locator(control)) is cumple
