@@ -144,8 +144,9 @@ def _guardar(client, s, edificio: int = 1, **cambios):
 
 
 def _cantidad(partida, escrita: str) -> dict:
-    """Escribe la cantidad y desmarca el % (como lo haría la persona)."""
-    return {f"cantidad-{partida.pk}": escrita, f"paso-{partida.pk}": None}
+    """Escribe la cantidad y nada más: lo que la pantalla traiga marcado en % viaja con ella, como
+    sin JavaScript, donde una opción marcada no se desmarca."""
+    return {f"cantidad-{partida.pk}": escrita}
 
 
 def _porcentaje(partida, escrito: str) -> dict:
@@ -371,6 +372,44 @@ def test_sin_javascript_18_en_muros_guarda_45_con_18_de_40(client, s):
     assert _se_lee(_pantalla(client, s), s.muros[1]) == "18 de 40 M2 · 45 %"
 
 
+def test_sin_javascript_tras_el_primer_guardar_18_en_muros_guarda_45(client, s):
+    """El primer «Guardar» del lote guarda también lo que no se tocó (Muros queda en 0 %). Al
+    volver, Muros no trae ningún % marcado: escribir solo su cantidad no choca con él."""
+    _guardar(client, s, **_cantidad(s.firme[1], "25.90"))
+    assert _guardado(s.muros[1]) == (0, None, None, "")
+    datos = _formulario(_pantalla(client, s))
+    assert f"paso-{s.muros[1].pk}" not in datos
+    # Control: la que no tiene medida sí vuelve con su % marcado.
+    assert datos[f"paso-{s.cimentacion[1].pk}"] == "0"
+
+    respuesta = client.post(_url(s), {**datos, f"cantidad-{s.muros[1].pk}": "18", "guardar": "1"})
+
+    assert respuesta.status_code == 302
+    assert _guardado(s.muros[1]) == (45, D("18"), D("40"), "M2")
+    assert _guardado(s.firme[1]) == (50, D("25.90"), D("51.80"), "M3")
+
+
+@pytest.mark.parametrize("en_porcentaje", [25, 33], ids=["un_atajo", "otra"])
+def test_sin_javascript_muros_guardado_en_porcentaje_se_captura_en_cantidad(
+    client, s, en_porcentaje
+):
+    _guardar_en(s, 1, {s.muros[1]: en_porcentaje, s.cimentacion[1]: 50})
+    html = _pantalla(client, s)
+    datos = _formulario(html)
+    # Muros, con medida, vuelve sin % marcado ni escrito: lo guardado se lee en su renglón.
+    assert f"paso-{s.muros[1].pk}" not in datos
+    assert datos[f"otro-{s.muros[1].pk}"] == ""
+    assert _se_lee(html, s.muros[1]) == f"{en_porcentaje} %"
+    # Control: la Cimentación, sin medida, vuelve con su atajo marcado.
+    assert datos[f"paso-{s.cimentacion[1].pk}"] == "50"
+
+    respuesta = client.post(_url(s), {**datos, f"cantidad-{s.muros[1].pk}": "18", "guardar": "1"})
+
+    assert respuesta.status_code == 302
+    assert _guardado(s.muros[1]) == (45, D("18"), D("40"), "M2")
+    assert _guardado(s.cimentacion[1]) == (50, None, None, "")
+
+
 def test_tras_guardar_0_29_de_1_pza_se_lee_29(client, s):
     medir(s.presupuesto, MUROS[1], "1", "PZA")
 
@@ -401,7 +440,9 @@ def test_un_envio_mezcla_cantidad_porcentaje_y_un_renglon_sin_tocar(client, s):
     # Lo guardado en cantidad se lee en el renglón; su campo va vacío, sin cambio, y sin % marcado.
     assert re.search(rf'name="cantidad-{s.muros[1].pk}"[^>]*value=""', html)
     assert f"paso-{s.muros[1].pk}" not in _formulario(html)
-    assert _formulario(html)[f"paso-{s.firme[1].pk}"] == "75"
+    # Control: la que no tiene medida sí vuelve con su % marcado, en «Otra» con su 40.
+    assert _formulario(html)[f"paso-{s.cimentacion[1].pk}"] == "otra"
+    assert _formulario(html)[f"otro-{s.cimentacion[1].pk}"] == "40"
 
 
 def test_muros_guardado_en_cantidad_y_capturado_despues_en_porcentaje_queda_sin_cantidad(client, s):
