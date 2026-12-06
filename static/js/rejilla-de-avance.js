@@ -35,6 +35,10 @@
 //   rejillaDeAvance.resumir()             -> el panel de envío, otra vez
 //   rejillaDeAvance.contarMarcadas()      -> tras marcar o desmarcar casillas
 //   rejillaDeAvance.maximoDeFotos
+//   rejillaDeAvance.plural(n, una, varias), .crear(etiqueta, atributos, texto)
+//                                         -> las ayudas de los dos scripts
+//   rejillaDeAvance.sigueIgual(tenia)     -> «sigue en 75 %: no hay cambio que registrar»
+//   rejillaDeAvance.deMas(cuanto)         -> la etiqueta «más de lo presupuestado (cuanto)»
 //
 // La página la carga solo a quien captura (con «Capturar avance», en un lote vigente y sin el saldo
 // inicial abierto), después de cantidad-escrita.js y avance-en-vivo.js. Archivo estático y sin nada
@@ -73,6 +77,17 @@
       nuevo.textContent = texto;
     }
     return nuevo;
+  }
+
+  // Lo que dice un renglón cuyo valor deja el % que ya tenía.
+  function sigueIgual(tenia) {
+    return "sigue en " + tenia + " %: no hay cambio que registrar";
+  }
+
+  // La etiqueta de la cantidad que pasa del total; con `cuanto`, lo escrito entre paréntesis.
+  function deMas(cuanto) {
+    var texto = "más de lo presupuestado" + (cuanto ? " (" + cuanto + ")" : "");
+    return crear("span", { class: "etiqueta etiqueta--de-mas", "data-de-mas": "" }, texto);
   }
 
   function casilla(etiqueta, marca) {
@@ -230,15 +245,9 @@
     if (estado.invalido) {
       fila.aviso.textContent = estado.invalido;
     } else if (!estado.vacio && !cambia) {
-      fila.aviso.textContent = "sigue en " + fila.tenia + " %: no hay cambio que registrar";
+      fila.aviso.textContent = sigueIgual(fila.tenia);
     } else if (cambia && estado.excede) {
-      fila.aviso.appendChild(
-        crear(
-          "span",
-          { class: "etiqueta etiqueta--de-mas", "data-de-mas": "" },
-          "más de lo presupuestado"
-        )
-      );
+      fila.aviso.appendChild(deMas());
     }
     fila.aviso.hidden = !fila.aviso.firstChild;
     oyentes.forEach(function (oyente) {
@@ -697,5 +706,9 @@
     resumir: resumir,
     contarMarcadas: contarMarcadas,
     maximoDeFotos: maximoDeFotos,
+    plural: plural,
+    crear: crear,
+    sigueIgual: sigueIgual,
+    deMas: deMas,
   };
 })();

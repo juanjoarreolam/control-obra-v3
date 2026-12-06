@@ -62,20 +62,8 @@
   var actual = null;
   var seleccionando = false;
 
-  function plural(n, una, varias) {
-    return n === 1 ? una : varias;
-  }
-
-  function crear(etiqueta, atributos, texto) {
-    var nuevo = document.createElement(etiqueta);
-    Object.keys(atributos || {}).forEach(function (nombre) {
-      nuevo.setAttribute(nombre, atributos[nombre]);
-    });
-    if (texto) {
-      nuevo.textContent = texto;
-    }
-    return nuevo;
-  }
+  var plural = rejilla.plural;
+  var crear = rejilla.crear;
 
   // ── Lo que se lee de un renglón ──
 
@@ -198,7 +186,7 @@
       return;
     }
     if (!estado.cambia) {
-      el.aviso.textContent = "sigue en " + fila.tenia + " %: no hay cambio que registrar";
+      el.aviso.textContent = rejilla.sigueIgual(fila.tenia);
       return;
     }
     if (estado.baja) {
@@ -215,13 +203,7 @@
     el.aviso.classList.add("hoja-inferior__aviso--sube");
     if (estado.excede) {
       el.aviso.appendChild(document.createTextNode(" "));
-      el.aviso.appendChild(
-        crear(
-          "span",
-          { class: "etiqueta etiqueta--de-mas", "data-de-mas": "" },
-          "más de lo presupuestado (" + fila.vista + " " + fila.unidad + ")"
-        )
-      );
+      el.aviso.appendChild(rejilla.deMas(fila.vista + " " + fila.unidad));
     }
   }
 
