@@ -2,7 +2,7 @@
 `abrir(navegador, usuario, ruta, ancho=CELULAR, alto=None)` la abre con la sesión de `usuario` (el
 fixture `navegador` del `conftest.py` de la raíz) a 390 px, o a otro de los anchos y altos de
 aquí, uno a cada lado de cada corte del diseño que una prueba vigila; si se pide, con las barras
-de desplazamiento a la vista o con el dedo por puntero.
+de desplazamiento a la vista, con el dedo por puntero o sin JavaScript.
 
 Y lo que esas pruebas miden en ella: el ancho de la página (`ancho_de_la_pagina`), si un elemento
 recorta lo que lleva (`se_desborda`), si un campo deja leer entero lo que lleva (`se_lee_entero`),
@@ -44,12 +44,13 @@ def abrir(
     *,
     barras: bool = False,
     dedo: bool = False,
+    javascript: bool = True,
 ):
     """La página de `ruta` abierta por `usuario` con la ventana de `ancho` × `alto` px. Sin
     `alto`, el de un celular o el de una laptop, del lado de arriba de la ventana baja. Con
-    `barras`, las barras de desplazamiento a la vista; con `dedo`, el puntero grueso (el fixture
-    `navegador`)."""
-    pagina = navegador(usuario, barras=barras, dedo=dedo)
+    `barras`, las barras de desplazamiento a la vista; con `dedo`, el puntero grueso; sin
+    `javascript`, sin correr los scripts de la página (el fixture `navegador`)."""
+    pagina = navegador(usuario, barras=barras, dedo=dedo, javascript=javascript)
     if alto is None:
         alto = _ALTO_DE_CELULAR if ancho <= CELULAR else _ALTO_DE_ESCRITORIO
     pagina.set_viewport_size({"width": ancho, "height": alto})

@@ -4,13 +4,17 @@ La partida, con su nombre abreviado (`PartidaDeControl.nombre_abreviado`: el agr
 
 Con lo que lee static/js/rejilla-de-avance.js en «Hoy»: la medida (`data-medida-total`, exacto; `data-medida-vista`, como se lee en Total; `data-medida-unidad`) y si cambiarla pide maistro (`data-con-maistro`, de `con_maistro`: no es de un contratista).
 
-Marcas para las pruebas: `data-renglon` (el renglón), `data-partida`, `data-subtitulo`, `data-nombre` (con el nombre completo en `title`), `data-unidad`, `data-total`, `data-llevaba`, `data-cantidad` y `data-derivada`, `data-paso` (su %), `data-hoy`, `data-nuevo`, `data-delta`, `data-solo-lectura` y `data-cambio` (cambió mientras se capturaba).{% endcomment %}{% with fila=renglon.fila medida=renglon.medida llevaba=renglon.llevaba nombre=renglon.fila.partida.nombre_abreviado %}
+En el celular (por debajo de 64rem) el renglón es una línea de la lista (`data-corto`): el nombre abreviado, «Llevaba X de Y» en su medida (derivada, marcada; sin medida no va) y su % a la derecha (`data-corto-paso`, al final de la celda: lo de escritorio se lee antes); static/js/hoja-de-avance-en-el-celular.js la vuelve el botón que abre el panel inferior.
+
+Marcas para las pruebas: `data-renglon` (el renglón), `data-partida`, `data-corto`, `data-corto-nombre`, `data-corto-llevaba`, `data-corto-derivada`, `data-corto-paso`, `data-subtitulo`, `data-nombre` (con el nombre completo en `title`), `data-unidad`, `data-total`, `data-llevaba`, `data-cantidad` y `data-derivada`, `data-paso` (su %), `data-hoy`, `data-nuevo`, `data-delta`, `data-solo-lectura` y `data-cambio` (cambió mientras se capturaba).{% endcomment %}{% with fila=renglon.fila medida=renglon.medida llevaba=renglon.llevaba nombre=renglon.fila.partida.nombre_abreviado %}
 <tr class="{% if not fila.capturable %}renglon--apagado{% endif %}" id="partida-{{ fila.partida.pk }}" data-renglon="{{ fila.partida.pk }}">
   <th scope="row" class="celda--titulo" data-partida>
+    <span class="renglon-corto" data-corto><span class="renglon-corto__nombre" data-corto-nombre>{{ nombre.nombre }}</span>{% if llevaba.cantidad is not None %}<span class="renglon-corto__llevaba"><span data-corto-llevaba>Llevaba {{ llevaba.cantidad|con_sus_decimales }} de {{ medida.total|con_sus_decimales }} {{ medida.unidad }}</span>{% if llevaba.derivada %} <abbr title="Sale del % por el total de hoy: la última captura no se hizo contra este total" data-corto-derivada>≈</abbr>{% endif %}</span>{% endif %}</span>
     {% if nombre.subtitulo %}<span class="tenue" data-subtitulo>{{ nombre.subtitulo }}</span><br>{% endif %}
     <a href="{% url 'avance:partida' fila.partida.pk %}{% if fila.lote %}?lote={{ fila.lote.pk }}{% endif %}" title="{{ nombre.completo }}" data-nombre>{{ nombre.nombre }}</a>
     {% if not fila.capturable %}<span class="tenue" data-solo-lectura>{{ fila.solo_lectura|capfirst }}: su avance se ve, pero no se captura.</span>{% endif %}
     {% if renglon.cambio %}<span class="errores" data-cambio>Cambió mientras capturabas: vuelve a revisarlo.</span>{% endif %}
+    <span class="renglon-corto__paso" data-corto-paso>{{ fila.paso|porciento }}</span>
   </th>
   <td data-etiqueta="Unidad" data-unidad>{% if medida %}{{ medida.unidad }}{% else %}—{% endif %}</td>
   <td class="numero" data-etiqueta="Total" data-total>{% if medida %}{{ medida.total|con_sus_decimales }}{% else %}—{% endif %}</td>

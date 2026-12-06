@@ -16,6 +16,16 @@
 //                                            que la convierte el servidor y si pasa del total
 //   avanceEscrito.porcentaje(escrito) -> el % entero de 0 a 100 escrito, o null si no es uno
 //                                       (`reglas.porcentaje_escrito`: «40.0» sí, «40.5» no)
+//   avanceEscrito.porQue(escrito, en) -> por qué no se lee, en "cantidad" o en "porcentaje":
+//                                       "numero" (no es un número), "negativa", "decimales" (más
+//                                       de seis), "entero" (un % con decimales) o "fuera" (de 0 a
+//                                       100); null si se lee
+//   avanceEscrito.cantidadDe(porcentaje, total) -> la menor cantidad, con seis decimales a lo
+//                                       más, que el servidor convierte justo a ese % («25» de
+//                                       51.80 es «12.95»), escrita como la app («1,250.5»)
+//   avanceEscrito.vista(escrita) -> la cantidad escrita como la escribe la app, con coma de miles
+//                                   y sin ceros de relleno («1250.50» es «1,250.5»); null si no
+//                                   se lee
 //
 // Lee la cantidad con `cantidadEscrita` (static/js/cantidad-escrita.js, que la página carga antes):
 // la misma regla de la coma de miles que el servidor. Archivo estático y sin nada en línea: lo
@@ -79,7 +89,56 @@
     return entero >= CERO && entero <= CIEN ? Number(entero) : null;
   }
 
-  window.avanceEscrito = { cantidad: cantidad, porcentaje: porcentajeEscrito };
+  function porQue(escrito, en) {
+    var cifra = window.cantidadEscrita(escrito);
+    if (!cifra) {
+      return "numero";
+    }
+    if (en === "porcentaje") {
+      if (cifra.entero % DIEZ ** BigInt(cifra.decimales) !== CERO) {
+        return "entero";
+      }
+      return porcentajeEscrito(escrito) === null ? "fuera" : null;
+    }
+    if (cifra.entero < CERO) {
+      return "negativa";
+    }
+    return enMillonesimas(cifra) === null ? "decimales" : null;
+  }
+
+  // Millonésimas escritas como la app: coma de miles y sin ceros de relleno.
+  function comoLaApp(millonesimas) {
+    var texto = millonesimas.toString().padStart(DECIMALES + 1, "0");
+    var entero = texto.slice(0, -DECIMALES).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    var decimales = texto.slice(-DECIMALES).replace(/0+$/, "");
+    return decimales ? entero + "." + decimales : entero;
+  }
+
+  function cantidadDe(porcentajeEntero, total) {
+    var de = window.cantidadEscrita(total);
+    var medida = de && enMillonesimas(de);
+    if (!medida) {
+      return null;
+    }
+    var producto = BigInt(porcentajeEntero) * medida;
+    return comoLaApp((producto + CIEN - BigInt(1)) / CIEN); // hacia arriba: nunca se queda corta
+  }
+
+  function vista(escrita) {
+    var cifra = window.cantidadEscrita(escrita);
+    var millonesimas = cifra && enMillonesimas(cifra);
+    return millonesimas === null || millonesimas === undefined || millonesimas < CERO
+      ? null
+      : comoLaApp(millonesimas);
+  }
+
+  window.avanceEscrito = {
+    cantidad: cantidad,
+    porcentaje: porcentajeEscrito,
+    porQue: porQue,
+    cantidadDe: cantidadDe,
+    vista: vista,
+  };
 
   function pintar(campo) {
     var control = campo.closest("[data-valor]");

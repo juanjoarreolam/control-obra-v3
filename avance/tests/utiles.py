@@ -414,6 +414,7 @@ def de_la_rejilla(
     con_lotes=True,
     juntas=None,
     residente="residente",
+    edificio="Edificio A",
 ):
     """Publica `opus_de_la_rejilla(agrupadores)` en la obra (con lotes en el nivel 2, o sin
     lotes) y control de obra elige los renglones `elegidos` (IDs de Opus), con sus `etiquetas`
@@ -422,8 +423,8 @@ def de_la_rejilla(
     mayor «Maistro A», activo en la obra. Devuelve todo eso, con las partidas como las lee la hoja
     (`vigente.partidas`) en `partidas`: las de `elegidos` en su orden y luego las de
     `juntas`; y el lote de la primera (None sin lotes). `residente`: el usuario del residente,
-    distinto en cada obra si una prueba arma dos."""
-    contenido = opus_de_la_rejilla(agrupadores)
+    distinto en cada obra si una prueba arma dos; `edificio`, el nombre del lote."""
+    contenido = opus_de_la_rejilla(agrupadores, edificio=edificio)
     nivel = 2 if con_lotes else None
     presupuesto = publicar_sintetico(obra, contenido, nivel_de_lotificacion=nivel).presupuesto
     if elegidos:
