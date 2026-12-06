@@ -15,12 +15,17 @@ import pytest
 from django.urls import reverse
 from pypdf import PdfReader
 
-from compras import cotizaciones, empresas, pedidos, proveedores, requisiciones
-from compras.cotizaciones import Precio
-from compras.tests.imagenes_de_la_empresa import con_firma
-from compras.tests.utiles import MOTIVO_DE_AUTORIZACION, arboleda
+from compras import empresas, pedidos, requisiciones
+from compras.tests.logos_y_firmas import con_firma
+from compras.tests.utiles import (
+    arboleda,
+    autorizado,
+    bajo_el_umbral,
+    imagenes_del_pdf,
+    texto_del_pdf,
+)
 from obras.tests.utiles import crear_administrador, nombrar
-from tests.imagenes import png, tamanos_de_imagenes
+from tests.imagenes import png
 
 pytestmark = pytest.mark.django_db
 
@@ -57,7 +62,7 @@ def g():
 
 
 @pytest.fixture
-def c():
+def cumbres():
     """Cumbres, sin domicilio, con sus propios usuarios."""
     return _con_karla_y_daniel(arboleda(obra="Cumbres", sufijo="-cumbres"))
 
@@ -75,33 +80,6 @@ def de_arboleda(admin, g, archivos_en_memoria):
     return con_firma(
         archivos_en_memoria, admin, g.obra, png(1040, 360), cargo=GERENTE, nombre=DANIEL
     )
-
-
-def _pedido(g, empresa, bultos: str):
-    cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
-    requisicion = requisiciones.crear(g.residente, g.obra)
-    requisiciones.agregar(requisicion, [g.muros(1)], g.insumo("MAT-CEM"), D(bultos), motivo="P")
-    requisiciones.enviar(g.residente, requisicion)
-    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(g.insumo("MAT-CEM"), D("195"))])
-    return pedidos.crear(
-        g.compras,
-        g.obra,
-        cemex,
-        empresa,
-        pedidos.propuesta(g.obra, cemex),
-        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
-    )
-
-
-def _bajo_el_umbral(g, empresa):
-    return _pedido(g, empresa, "2")  # 452.40
-
-
-def _autorizado(g, empresa):
-    pedido = _pedido(g, empresa, "3")  # 678.60
-    pedidos.autorizar(g.direccion, pedido)
-    pedido.refresh_from_db()
-    return pedido
 
 
 # Lo que dice el PDF, con dónde lo dice.
@@ -166,19 +144,11 @@ def _con_fondo(pdf: bytes, etiqueta: str) -> bool:
     return any(x0 <= x <= x1 and y0 <= y <= y1 for x0, x1, y0, y1 in recuadros)
 
 
-def _texto(pdf: bytes) -> str:
-    return "\n".join(pagina.extract_text() for pagina in PdfReader(io.BytesIO(pdf)).pages)
-
-
-def _imagenes(pdf: bytes) -> list[tuple[int, int]]:
-    return sorted(t for hoja in tamanos_de_imagenes(pdf) for t in hoja)
-
-
 # «Entregar en».
 
 
 def test_el_pedido_de_arboleda_se_entrega_en_la_obra_con_su_domicilio(g, robledo):
-    pdf = pedidos.pdf(_bajo_el_umbral(g, robledo))
+    pdf = pedidos.pdf(bajo_el_umbral(g, robledo))
 
     assert _caja(pdf, "ENTREGAR EN") == [
         "ENTREGAR EN",
@@ -188,14 +158,14 @@ def test_el_pedido_de_arboleda_se_entrega_en_la_obra_con_su_domicilio(g, robledo
     ]
 
 
-def test_el_pedido_de_cumbres_sin_domicilio_se_entrega_solo_con_el_nombre(c, robledo):
-    pdf = pedidos.pdf(_bajo_el_umbral(c, robledo))
+def test_el_pedido_de_cumbres_sin_domicilio_se_entrega_solo_con_el_nombre(cumbres, robledo):
+    pdf = pedidos.pdf(bajo_el_umbral(cumbres, robledo))
 
     assert _caja(pdf, "ENTREGAR EN") == ["ENTREGAR EN", "Cumbres"]
 
 
 def test_la_obra_ya_no_va_en_el_encabezado(g, robledo):
-    texto = _texto(pedidos.pdf(_bajo_el_umbral(g, robledo)))
+    texto = texto_del_pdf(pedidos.pdf(bajo_el_umbral(g, robledo)))
 
     assert "Obra: Bosques Arboleda" not in texto
     assert "Obra:" not in texto
@@ -206,7 +176,7 @@ def test_un_domicilio_con_ampersand_y_picos_se_imprime_tal_cual(g, robledo):
     g.obra.domicilio = "Calle 5 & 6 <norte>"
     g.obra.save()
 
-    pdf = pedidos.pdf(_bajo_el_umbral(g, robledo))
+    pdf = pedidos.pdf(bajo_el_umbral(g, robledo))
 
     assert _caja(pdf, "ENTREGAR EN") == ["ENTREGAR EN", "Bosques Arboleda", "Calle 5 & 6 <norte>"]
 
@@ -215,7 +185,7 @@ def test_el_nombre_de_la_obra_con_ampersand_y_picos_se_imprime_tal_cual(g, roble
     g.obra.nombre = "Arboleda & <Etapa 2>"
     g.obra.save()
 
-    pdf = pedidos.pdf(_bajo_el_umbral(g, robledo))
+    pdf = pedidos.pdf(bajo_el_umbral(g, robledo))
 
     assert _caja(pdf, "ENTREGAR EN")[:2] == ["ENTREGAR EN", "Arboleda & <Etapa 2>"]
 
@@ -224,7 +194,7 @@ def test_el_nombre_de_la_obra_con_ampersand_y_picos_se_imprime_tal_cual(g, roble
 
 
 def test_el_contacto_es_quien_creo_el_pedido_con_su_telefono(g, robledo):
-    pdf = pedidos.pdf(_bajo_el_umbral(g, robledo))
+    pdf = pedidos.pdf(bajo_el_umbral(g, robledo))
 
     assert _caja(pdf, "CONTACTO") == ["CONTACTO", KARLA, "Tel. 618 123 4567"]
 
@@ -233,24 +203,24 @@ def test_sin_telefono_el_contacto_lleva_solo_el_nombre(g, robledo):
     g.compras.telefono = ""
     g.compras.save()
 
-    pdf = pedidos.pdf(_bajo_el_umbral(g, robledo))
+    pdf = pedidos.pdf(bajo_el_umbral(g, robledo))
 
-    assert "Tel." not in _texto(pdf)
+    assert "Tel." not in texto_del_pdf(pdf)
     assert _caja(pdf, "CONTACTO") == ["CONTACTO", KARLA]  # control: el nombre sí
 
 
 def test_el_contacto_del_autorizado_es_quien_lo_creo_no_quien_lo_autorizo(g, robledo):
-    pdf = pedidos.pdf(_autorizado(g, robledo))
+    pdf = pedidos.pdf(autorizado(g, robledo))
 
     assert _caja(pdf, "CONTACTO") == ["CONTACTO", KARLA, "Tel. 618 123 4567"]
-    assert "618 999 0000" not in _texto(pdf)
+    assert "618 999 0000" not in texto_del_pdf(pdf)
 
 
 def test_un_telefono_con_ampersand_y_picos_se_imprime_tal_cual(g, robledo):
     g.compras.telefono = "618 123 4567 & <ext 12>"
     g.compras.save()
 
-    pdf = pedidos.pdf(_bajo_el_umbral(g, robledo))
+    pdf = pedidos.pdf(bajo_el_umbral(g, robledo))
 
     assert _caja(pdf, "CONTACTO") == ["CONTACTO", KARLA, "Tel. 618 123 4567 & <ext 12>"]
 
@@ -259,14 +229,14 @@ def test_un_telefono_con_ampersand_y_picos_se_imprime_tal_cual(g, robledo):
 
 
 def test_entregar_en_va_a_la_izquierda_y_contacto_a_la_derecha(g, robledo):
-    pdf = pedidos.pdf(_bajo_el_umbral(g, robledo))
+    pdf = pedidos.pdf(bajo_el_umbral(g, robledo))
 
     assert not _a_la_derecha(pdf, "ENTREGAR EN")
     assert _a_la_derecha(pdf, "CONTACTO")
 
 
 def test_la_caja_sombreada_de_la_segunda_fila_es_la_de_contacto(g, robledo):
-    pdf = pedidos.pdf(_bajo_el_umbral(g, robledo))
+    pdf = pedidos.pdf(bajo_el_umbral(g, robledo))
 
     assert _con_fondo(pdf, "CONTACTO")
     assert not _con_fondo(pdf, "ENTREGAR EN")
@@ -278,7 +248,7 @@ def test_la_caja_sombreada_de_la_segunda_fila_es_la_de_contacto(g, robledo):
 def test_el_telefono_y_el_domicilio_son_los_de_hoy_tambien_en_un_pedido_ya_emitido(
     client, g, robledo
 ):
-    ca_1 = _bajo_el_umbral(g, robledo)
+    ca_1 = bajo_el_umbral(g, robledo)
     assert ca_1.folio == "CA-1"
 
     g.compras.telefono = "618 765 4321"
@@ -294,7 +264,7 @@ def test_el_telefono_y_el_domicilio_son_los_de_hoy_tambien_en_un_pedido_ya_emiti
         "Bosques Arboleda",
         "Av. Encino 12, Durango",
     ]
-    texto = _texto(pdf)
+    texto = texto_del_pdf(pdf)
     assert "618 123 4567" not in texto
     assert "Calle Pino 45" not in texto
 
@@ -305,63 +275,63 @@ def test_el_telefono_y_el_domicilio_son_los_de_hoy_tambien_en_un_pedido_ya_emiti
 @pytest.mark.parametrize(
     "caso", ["bajo-el-umbral", "sobre-el-umbral", "con-firma", "sin-firma", "cancelado"]
 )
-def test_ningun_pdf_de_pedido_dice_elaboro(g, c, robledo, de_arboleda, caso):
+def test_ningun_pdf_de_pedido_dice_elaboro(g, cumbres, robledo, de_arboleda, caso):
     if caso == "bajo-el-umbral":
-        pedido = _bajo_el_umbral(g, robledo)
+        pedido = bajo_el_umbral(g, robledo)
     elif caso == "sobre-el-umbral":
-        pedido = _autorizado(c, robledo)
+        pedido = autorizado(cumbres, robledo)
     elif caso == "con-firma":
-        pedido = _autorizado(g, robledo)
+        pedido = autorizado(g, robledo)
     elif caso == "sin-firma":
-        pedido = _bajo_el_umbral(c, robledo)
+        pedido = bajo_el_umbral(cumbres, robledo)
     else:
-        pedido = _autorizado(g, robledo)
+        pedido = autorizado(g, robledo)
         pedidos.cancelar(g.compras, pedido, "Ya no se necesita")
 
-    texto = _texto(pedidos.pdf(pedido))
+    texto = texto_del_pdf(pedidos.pdf(pedido))
 
     assert "Elaboró" not in texto
     assert "CONTACTO" in texto  # control: el PDF sí salió con sus cajas
 
 
-def test_bajo_el_umbral_en_una_obra_sin_firma_no_salen_firmas(c, robledo):
-    texto = _texto(pedidos.pdf(_bajo_el_umbral(c, robledo)))
+def test_bajo_el_umbral_en_una_obra_sin_firma_no_salen_firmas(cumbres, robledo):
+    texto = texto_del_pdf(pedidos.pdf(bajo_el_umbral(cumbres, robledo)))
 
     assert "Autorizó" not in texto
     assert "Elaboró" not in texto
     assert "CONTACTO" in texto
 
 
-def test_el_autorizado_por_daniel_en_una_obra_sin_firma_dice_quien_lo_autorizo(c, robledo):
-    pdf = pedidos.pdf(_autorizado(c, robledo))
+def test_el_autorizado_por_daniel_en_una_obra_sin_firma_dice_quien_lo_autorizo(cumbres, robledo):
+    pdf = pedidos.pdf(autorizado(cumbres, robledo))
 
-    texto = _texto(pdf)
+    texto = texto_del_pdf(pdf)
     assert "Autorizó" in texto and DANIEL in texto
     assert _a_la_derecha(pdf, "Autorizó") and _a_la_derecha(pdf, DANIEL)
-    assert _imagenes(pdf) == []
+    assert imagenes_del_pdf(pdf) == []
 
 
 def test_bajo_el_umbral_en_arboleda_con_firma_autoriza_con_la_firma_de_la_obra(
     g, robledo, de_arboleda
 ):
-    pdf = pedidos.pdf(_bajo_el_umbral(g, robledo))
+    pdf = pedidos.pdf(bajo_el_umbral(g, robledo))
 
-    assert _imagenes(pdf) == [FIRMA_DE_ARBOLEDA]
-    texto = _texto(pdf)
+    assert imagenes_del_pdf(pdf) == [FIRMA_DE_ARBOLEDA]
+    texto = texto_del_pdf(pdf)
     assert "Autorizó" in texto and DANIEL in texto and GERENTE in texto
     for firmado in ("Autorizó", DANIEL, GERENTE):
         assert _a_la_derecha(pdf, firmado), firmado
 
 
 def test_el_cancelado_de_arboleda_sale_sin_la_firma_ni_autorizo(g, robledo, de_arboleda):
-    pedido = _bajo_el_umbral(g, robledo)
-    assert _imagenes(pedidos.pdf(pedido)) == [FIRMA_DE_ARBOLEDA]
+    pedido = bajo_el_umbral(g, robledo)
+    assert imagenes_del_pdf(pedidos.pdf(pedido)) == [FIRMA_DE_ARBOLEDA]
 
     pedidos.cancelar(g.compras, pedido, "El proveedor no surte")
 
     pdf = pedidos.pdf(pedido)
-    assert _imagenes(pdf) == []
-    texto = _texto(pdf)
+    assert imagenes_del_pdf(pdf) == []
+    texto = texto_del_pdf(pdf)
     assert "Autorizó" not in texto  # nadie lo autorizó en la app
     assert "PEDIDO CANCELADO" in texto  # control: el aviso sí sale
 
@@ -389,7 +359,7 @@ def test_la_solicitud_de_cotizacion_de_arboleda_no_lleva_las_cajas_nuevas(client
     )
 
     assert respuesta["Content-Type"] == "application/pdf"
-    texto = _texto(respuesta.content)
+    texto = texto_del_pdf(respuesta.content)
     assert "ENTREGAR EN" not in texto
     assert "Tel. 618 123 4567" not in texto
     assert "Lugar de entrega" in texto and "Calle Pino 12, Durango" in texto

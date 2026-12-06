@@ -5,32 +5,17 @@ obra); los pedidos ya emitidos conservan la firma con que se emitieron.
 Robledo tenía su firma («Gerente general») y CA-1, de Bosques Arboleda, se emitió con ella. Los
 datos se hacen directo en la base, como estaban antes de la migración."""
 
-import contextlib
-
 import pytest
 from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 
 from compras import empresas, firmas_de_autorizacion, proveedores
 from compras.models import EstadoDePedido, FirmaDeAutorizacion, Pedido
 from obras.tests.utiles import crear_administrador, crear_obra
+from tests.migraciones import como_antes
 
 ANTES = ("compras", "0027_ayudas_del_motivo_y_del_costo_de_opus")
 DE_LA_FIRMA = {"firma", "cargo_de_la_firma", "nombre_de_la_firma"}
 IMAGEN = "empresas/empresa-1/firma/2026/11/firma-de-robledo.png"
-
-
-@contextlib.contextmanager
-def _como_antes():
-    """La base en `ANTES` (con la firma en la empresa), y sus modelos de entonces; al salir,
-    migrada otra vez hasta la última de `compras`, aunque la prueba falle."""
-    ejecutor = MigrationExecutor(connection)
-    (ultima,) = [nodo for nodo in ejecutor.loader.graph.leaf_nodes() if nodo[0] == ANTES[0]]
-    ejecutor.migrate([ANTES])
-    try:
-        yield MigrationExecutor(connection).loader.project_state([ANTES]).apps
-    finally:
-        MigrationExecutor(connection).migrate([ultima])
 
 
 def _columnas(tabla: str) -> set[str]:
@@ -57,7 +42,7 @@ def test_la_empresa_pierde_su_firma_ninguna_obra_recibe_una_y_ca_1_conserva_la_s
         cargo_de_la_firma="Gerente general",
     )
 
-    with _como_antes() as entonces:
+    with como_antes(ANTES) as entonces:  # la firma en la empresa
         assert _columnas("compras_empresa") >= DE_LA_FIRMA  # control: antes, sí la tenía
         entonces.get_model("compras", "Empresa").objects.filter(pk=robledo.pk).update(
             firma=IMAGEN, cargo_de_la_firma="Gerente general"

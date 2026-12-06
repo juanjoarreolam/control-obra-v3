@@ -2,11 +2,14 @@
 al cambiarlo, y el cambio queda en el historial. Sale en la caja «Contacto» de los pedidos que el
 usuario crea (`compras/tests/test_pdf_del_pedido_entregar_en_y_contacto.py`)."""
 
+import re
+
 import pytest
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 
 from cuentas.models import Cambio
+from tests.elementos import elemento
 
 pytestmark = pytest.mark.django_db
 
@@ -20,8 +23,8 @@ def como_admin(client):
 
 
 def test_el_administrador_da_de_alta_a_karla_con_su_telefono(como_admin):
-    formulario = como_admin.get(reverse("cuentas:usuario_nuevo")).text
-    assert 'name="telefono"' in formulario
+    pantalla = como_admin.get(reverse("cuentas:usuario_nuevo")).text
+    assert 'name="telefono"' in elemento(pantalla, "[data-datos-del-usuario]")
 
     como_admin.post(
         reverse("cuentas:usuario_nuevo"),
@@ -37,6 +40,18 @@ def test_el_administrador_da_de_alta_a_karla_con_su_telefono(como_admin):
 
     assert Usuario.objects.get(username="kibarra").telefono == "618 123 4567"
     assert Cambio.objects.first().detalle["telefono"] == "618 123 4567"
+
+
+def test_la_pantalla_del_usuario_trae_su_telefono_para_cambiarlo(como_admin):
+    karla = Usuario.objects.create_user("kibarra", first_name="Karla", telefono="618 123 4567")
+
+    pantalla = como_admin.get(reverse("cuentas:usuario", args=[karla.pk])).text
+
+    formulario = elemento(pantalla, "[data-datos-del-usuario]")
+    (telefono,) = re.findall(r'<input[^>]*name="telefono"[^>]*>', formulario)
+    assert 'value="618 123 4567"' in telefono
+    (nombre,) = re.findall(r'<input[^>]*name="first_name"[^>]*>', formulario)
+    assert 'value="Karla"' in nombre  # control: el formulario trae los datos de Karla
 
 
 def test_el_cambio_de_telefono_queda_en_el_historial(como_admin):

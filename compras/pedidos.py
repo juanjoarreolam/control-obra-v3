@@ -48,8 +48,8 @@ cambia: no hay operación para cambiarlo después.
 Al emitirse (al darle folio: al crearlo bajo el umbral, o al autorizarlo dirección) toma la firma
 de autorización que su obra tiene en ese momento (imagen, cargo y nombre), sea cual sea su
 empresa, y la conserva: cambiarla o quitarla en la obra no toca los pedidos ya emitidos, y uno
-emitido sin firma sigue sin ella. Una obra sin firma emite sin ella. Toma la empresa al último
-para el folio (`empresas.bloquear`) y después la fila de la firma de la obra
+emitido sin firma sigue sin ella. Una obra sin firma emite sin ella. Toma la empresa para el folio
+(`empresas.bloquear`) después de sus demás candados, y al final la fila de la firma de la obra
 (`firmas_de_autorizacion.bloquear`), la misma que toma quien la cambia: no se cruzan (ADR 0010).
 La obra no se bloquea.
 
@@ -81,6 +81,7 @@ from compras import bolsa, comparativo, comprometido, empresas, firmas_de_autori
 from compras import pdf as pdf_de_pedido
 from compras.acceso import PEDIDOS
 from compras.models import (
+    CAMPOS_DE_LA_FIRMA,
     ArticuloDeLaBolsa,
     Comprobante,
     Cotizacion,
@@ -514,20 +515,10 @@ def _emitir(pedido: Pedido) -> None:
     pedido.numero = (ultimo or 0) + 1
     pedido.estado = EstadoDePedido.EMITIDO
     pedido.emitido_en = timezone.now()
-    firma = firmas_de_autorizacion.bloquear(pedido.obra_id)
-    pedido.firma = firma.firma if firma else ""
-    pedido.cargo_de_la_firma = firma.cargo_de_la_firma if firma else ""
-    pedido.nombre_de_la_firma = firma.nombre_de_la_firma if firma else ""
-    pedido.save(
-        update_fields=[
-            "numero",
-            "estado",
-            "emitido_en",
-            "firma",
-            "cargo_de_la_firma",
-            "nombre_de_la_firma",
-        ]
-    )
+    de_la_obra = firmas_de_autorizacion.bloquear(pedido.obra_id)
+    for campo in CAMPOS_DE_LA_FIRMA:  # vacíos si la obra no tiene firma
+        setattr(pedido, campo, getattr(de_la_obra, campo) if de_la_obra else "")
+    pedido.save(update_fields=["numero", "estado", "emitido_en", *CAMPOS_DE_LA_FIRMA])
 
 
 def _enlace(pedido: Pedido) -> str:

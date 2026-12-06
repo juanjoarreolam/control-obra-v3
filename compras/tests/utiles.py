@@ -7,11 +7,13 @@ herramienta en `(%)mo` (no requisitables).
 """
 
 import html
+import io
 import re
 from dataclasses import dataclass, replace
 from decimal import Decimal as D
 
 from django.urls import reverse
+from pypdf import PdfReader
 
 import archivos
 from almacen import unidades
@@ -46,6 +48,7 @@ from presupuesto.tests.utiles import (
 )
 from tests.elementos import elemento, elementos, texto
 from tests.envio import lo_que_manda
+from tests.imagenes import tamanos_de_imagenes
 
 EDIFICIOS = ("Entrega de Edificio 1", "Entrega de Edificio 2", "Entrega de Edificio 3")
 
@@ -725,3 +728,51 @@ def recibir_el_caso_base(
         foto,
         directo_al_frente=arena if arena_directo_al_frente else (),
     )
+
+
+# Los pedidos de cemento a 195 el bulto de la firma de la obra y del PDF del pedido (spec #28), con
+# el umbral de 500 que les pone cada prueba: 2 bultos son 452.40 con IVA, bajo el umbral; 3 son
+# 678.60 y los autoriza dirección. Y lo que dice su PDF.
+
+
+def pedido_de_cemento(g: Arboleda, empresa, bultos: str, proveedor=None):
+    """El pedido de `bultos` de cemento a 195 de la obra de `g` a `proveedor` (Cemex si no se
+    dice), a nombre de `empresa`: emitido si no rebasa el umbral de la obra, si no por autorizar."""
+    proveedor = proveedor or proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
+    requisicion = requisiciones.crear(g.residente, g.obra)
+    requisiciones.agregar(
+        requisicion, [g.muros(1)], g.insumo("MAT-CEM"), D(bultos), motivo="Prueba"
+    )
+    requisiciones.enviar(g.residente, requisicion)
+    cotizaciones.capturar(g.compras, g.obra, proveedor, [Precio(g.insumo("MAT-CEM"), D("195"))])
+    return pedidos.crear(
+        g.compras,
+        g.obra,
+        proveedor,
+        empresa,
+        pedidos.propuesta(g.obra, proveedor),
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
+    )
+
+
+def bajo_el_umbral(g: Arboleda, empresa, proveedor=None):
+    """2 bultos (452.40 con IVA): se emite al crearlo."""
+    return pedido_de_cemento(g, empresa, "2", proveedor)
+
+
+def autorizado(g: Arboleda, empresa, proveedor=None):
+    """3 bultos (678.60 con IVA), autorizado por dirección y releído."""
+    pedido = pedido_de_cemento(g, empresa, "3", proveedor)
+    pedidos.autorizar(g.direccion, pedido)
+    pedido.refresh_from_db()
+    return pedido
+
+
+def texto_del_pdf(pdf: bytes) -> str:
+    """El texto de todas sus hojas."""
+    return "\n".join(pagina.extract_text() for pagina in PdfReader(io.BytesIO(pdf)).pages)
+
+
+def imagenes_del_pdf(pdf: bytes) -> list[tuple[int, int]]:
+    """El tamaño en píxeles de las imágenes de todas sus hojas, ordenadas."""
+    return sorted(t for hoja in tamanos_de_imagenes(pdf) for t in hoja)

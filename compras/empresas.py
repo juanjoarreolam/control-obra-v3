@@ -113,12 +113,9 @@ def prefijo_del_logo(empresa: Empresa) -> str:
 @transaction.atomic
 def poner_logo(quien, empresa: Empresa, ficha: str) -> None:
     que = "Cambió" if empresa.logo else "Puso"
-    try:
-        empresa.logo = imagenes.guardar_reducida(
-            ficha, prefijo_del_logo(empresa), LOGOS, imagenes.CAJA_DEL_LOGO
-        )
-    except imagenes.ImagenRechazada as rechazo:
-        raise EmpresaRechazada(str(rechazo)) from rechazo
+    empresa.logo = imagenes.guardar_reducida(
+        ficha, prefijo_del_logo(empresa), LOGOS, imagenes.CAJA_DEL_LOGO, rechazo=EmpresaRechazada
+    )
     empresa.save(update_fields=["logo"])
     historial.registrar(quien, f"{que} el logo de la empresa «{empresa}».")
 

@@ -20,17 +20,22 @@ from PIL import ImageDraw
 from pypdf import PdfReader
 
 from compras import (
-    cotizaciones,
     empresas,
     firmas_de_autorizacion,
     pedidos,
     proveedores,
     requisiciones,
 )
-from compras.cotizaciones import Precio
 from compras.models import FirmaDeAutorizacion, Pedido
-from compras.tests.imagenes_de_la_empresa import con_firma, con_logo
-from compras.tests.utiles import MOTIVO_DE_AUTORIZACION, arboleda
+from compras.tests.logos_y_firmas import con_firma, con_logo
+from compras.tests.utiles import (
+    arboleda,
+    autorizado,
+    bajo_el_umbral,
+    imagenes_del_pdf,
+    pedido_de_cemento,
+    texto_del_pdf,
+)
 from obras.tests.utiles import crear_administrador, crear_obra, nombrar
 from tests.elementos import elemento
 from tests.imagenes import jpeg, png, tamanos_de_imagenes
@@ -72,41 +77,9 @@ def cemex(g):
     return cemex
 
 
-def _pedido(g, proveedor, empresa, bultos: str):
-    requisicion = requisiciones.crear(g.residente, g.obra)
-    requisiciones.agregar(
-        requisicion, [g.muros(1)], g.insumo("MAT-CEM"), D(bultos), motivo="Prueba"
-    )
-    requisiciones.enviar(g.residente, requisicion)
-    cotizaciones.capturar(g.compras, g.obra, proveedor, [Precio(g.insumo("MAT-CEM"), D("195"))])
-    return pedidos.crear(
-        g.compras,
-        g.obra,
-        proveedor,
-        empresa,
-        pedidos.propuesta(g.obra, proveedor),
-        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
-    )
-
-
-def _bajo_el_umbral(g, proveedor, empresa):
-    return _pedido(g, proveedor, empresa, "2")
-
-
-def _autorizado(g, proveedor, empresa):
-    pedido = _pedido(g, proveedor, empresa, "3")
-    pedidos.autorizar(g.direccion, pedido)
-    pedido.refresh_from_db()
-    return pedido
-
-
-def _texto(pdf: bytes) -> str:
-    return "\n".join(pagina.extract_text() for pagina in PdfReader(io.BytesIO(pdf)).pages)
-
-
 def _renglones(pdf: bytes) -> list[str]:
     """Los renglones de texto de todas las hojas, sin espacios de más."""
-    return [" ".join(r.split()) for r in _texto(pdf).splitlines() if r.strip()]
+    return [" ".join(r.split()) for r in texto_del_pdf(pdf).splitlines() if r.strip()]
 
 
 # El pedido.
@@ -114,7 +87,7 @@ def _renglones(pdf: bytes) -> list[str]:
 
 def test_el_pedido_dice_su_subtotal_su_iva_y_su_total_en_pesos(g, robledo, cemex):
     # El mismo total que «Lo por pagar» en Pendientes: los dos con `cuentas.pesos`.
-    pedido = _autorizado(g, cemex, robledo)
+    pedido = autorizado(g, robledo, cemex)
 
     renglones = _renglones(pedidos.pdf(pedido))
 
@@ -127,7 +100,7 @@ def test_el_pedido_lleva_su_folio_en_la_banda_y_facturar_a_junto_al_proveedor(
     g, robledo, cemex, time_machine
 ):
     time_machine.move_to(ANTES_DE_MEDIANOCHE, tick=False)
-    pedido = _bajo_el_umbral(g, cemex, robledo)
+    pedido = bajo_el_umbral(g, robledo, cemex)
 
     pdf = pedidos.pdf(pedido)
 
@@ -150,7 +123,7 @@ def test_el_pedido_lleva_su_folio_en_la_banda_y_facturar_a_junto_al_proveedor(
 
 
 def test_bajo_el_umbral_y_sin_firma_no_salen_firmas(g, robledo, cemex):
-    texto = _texto(pedidos.pdf(_bajo_el_umbral(g, cemex, robledo)))
+    texto = texto_del_pdf(pedidos.pdf(bajo_el_umbral(g, robledo, cemex)))
 
     assert "Elaboró" not in texto and "Autorizó" not in texto
     assert "Daniel Reyes Luna" not in texto
@@ -158,7 +131,7 @@ def test_bajo_el_umbral_y_sin_firma_no_salen_firmas(g, robledo, cemex):
 
 
 def test_el_que_autoriza_direccion_dice_quien_lo_autorizo_bajo_su_raya(g, robledo, cemex):
-    texto = _texto(pedidos.pdf(_autorizado(g, cemex, robledo)))
+    texto = texto_del_pdf(pedidos.pdf(autorizado(g, robledo, cemex)))
 
     assert "Autorizó" in texto and "Daniel Reyes Luna" in texto
     assert "Elaboró" not in texto
@@ -211,7 +184,7 @@ def test_la_solicitud_lleva_su_banda_facturar_a_y_al_proveedor_con_la_fecha_limi
     ):
         assert esperado in renglones, esperado
     assert renglones.count(ROBLEDO) == 2
-    texto = _texto(pdf)
+    texto = texto_del_pdf(pdf)
     assert "Le pedimos" not in texto
     assert "A quien corresponda" not in texto
     assert "Elaboró" not in texto and "Autorizó" not in texto
@@ -247,8 +220,8 @@ def test_el_pedido_lleva_el_logo_de_su_empresa_en_lugar_de_la_razon_social(
 ):
     con_logo(archivos_en_memoria, admin, robledo, png(1600, 400))
     con_logo(archivos_en_memoria, admin, norte, png(300, 120))  # cabe: no se agranda
-    de_robledo = pedidos.pdf(_bajo_el_umbral(g, cemex, robledo))
-    de_norte = pedidos.pdf(_bajo_el_umbral(g, cemex, norte))
+    de_robledo = pedidos.pdf(bajo_el_umbral(g, robledo, cemex))
+    de_norte = pedidos.pdf(bajo_el_umbral(g, norte, cemex))
 
     assert tamanos_de_imagenes(de_robledo) == [[(768, 192)]]
     assert tamanos_de_imagenes(de_norte) == [[(300, 120)]]
@@ -260,7 +233,7 @@ def test_el_logo_es_siempre_el_actual_tambien_en_un_pedido_ya_emitido(
     g, admin, robledo, cemex, archivos_en_memoria
 ):
     con_logo(archivos_en_memoria, admin, robledo, png(1600, 400))
-    pedido = _bajo_el_umbral(g, cemex, robledo)
+    pedido = bajo_el_umbral(g, robledo, cemex)
     assert tamanos_de_imagenes(pedidos.pdf(pedido)) == [[(768, 192)]]
 
     con_logo(archivos_en_memoria, admin, robledo, png(900, 900))
@@ -272,8 +245,8 @@ def test_el_logo_conserva_su_transparencia(g, admin, robledo, norte, cemex, arch
     con_logo(archivos_en_memoria, admin, robledo, png(1200, 300, transparente=True))
     con_logo(archivos_en_memoria, admin, norte, png(1200, 300))
 
-    assert _con_transparencia(pedidos.pdf(_bajo_el_umbral(g, cemex, robledo))) == [True]
-    assert _con_transparencia(pedidos.pdf(_bajo_el_umbral(g, cemex, norte))) == [False]
+    assert _con_transparencia(pedidos.pdf(bajo_el_umbral(g, robledo, cemex))) == [True]
+    assert _con_transparencia(pedidos.pdf(bajo_el_umbral(g, norte, cemex))) == [False]
 
 
 def _jpeg_cmyk(ancho: int, alto: int) -> bytes:
@@ -290,7 +263,7 @@ def _jpeg_cmyk(ancho: int, alto: int) -> bytes:
 def test_un_logo_en_jpeg_sale_reducido(g, admin, robledo, cemex, archivos_en_memoria, datos):
     con_logo(archivos_en_memoria, admin, robledo, datos, tipo="image/jpeg")
 
-    assert tamanos_de_imagenes(pedidos.pdf(_bajo_el_umbral(g, cemex, robledo))) == [[(520, 260)]]
+    assert tamanos_de_imagenes(pedidos.pdf(bajo_el_umbral(g, robledo, cemex))) == [[(520, 260)]]
 
 
 def test_un_jpeg_que_la_camara_guardo_de_lado_sale_derecho(
@@ -300,9 +273,9 @@ def test_un_jpeg_que_la_camara_guardo_de_lado_sale_derecho(
     con_logo(archivos_en_memoria, admin, robledo, jpeg(400, 200, de_lado=True), tipo="image/jpeg")
     con_logo(archivos_en_memoria, admin, norte, jpeg(400, 200), tipo="image/jpeg")
 
-    assert tamanos_de_imagenes(pedidos.pdf(_bajo_el_umbral(g, cemex, robledo))) == [[(130, 260)]]
+    assert tamanos_de_imagenes(pedidos.pdf(bajo_el_umbral(g, robledo, cemex))) == [[(130, 260)]]
     # Control: el que se guardó derecho no se gira.
-    assert tamanos_de_imagenes(pedidos.pdf(_bajo_el_umbral(g, cemex, norte))) == [[(400, 200)]]
+    assert tamanos_de_imagenes(pedidos.pdf(bajo_el_umbral(g, norte, cemex))) == [[(400, 200)]]
 
 
 # La foto JPEG que trae una segunda imagen dentro (la de profundidad del modo retrato de algunos
@@ -317,9 +290,9 @@ def test_un_logo_en_jpeg_con_una_segunda_imagen_imprime_la_primera(
     )
     con_logo(archivos_en_memoria, admin, norte, jpeg(2000, 1000), "image/jpeg")
 
-    assert tamanos_de_imagenes(pedidos.pdf(_bajo_el_umbral(g, cemex, robledo))) == [[(520, 260)]]
+    assert tamanos_de_imagenes(pedidos.pdf(bajo_el_umbral(g, robledo, cemex))) == [[(520, 260)]]
     # Control: el mismo JPEG sin la segunda imagen sale igual.
-    assert tamanos_de_imagenes(pedidos.pdf(_bajo_el_umbral(g, cemex, norte))) == [[(520, 260)]]
+    assert tamanos_de_imagenes(pedidos.pdf(bajo_el_umbral(g, norte, cemex))) == [[(520, 260)]]
 
 
 def test_un_jpeg_con_una_segunda_imagen_que_el_celular_guardo_de_lado_sale_derecho(
@@ -334,9 +307,9 @@ def test_un_jpeg_con_una_segunda_imagen_que_el_celular_guardo_de_lado_sale_derec
     )
     con_logo(archivos_en_memoria, admin, norte, jpeg(400, 200, segunda=(100, 50)), "image/jpeg")
 
-    assert tamanos_de_imagenes(pedidos.pdf(_bajo_el_umbral(g, cemex, robledo))) == [[(130, 260)]]
+    assert tamanos_de_imagenes(pedidos.pdf(bajo_el_umbral(g, robledo, cemex))) == [[(130, 260)]]
     # Control: el mismo sin orientación no se gira.
-    assert tamanos_de_imagenes(pedidos.pdf(_bajo_el_umbral(g, cemex, norte))) == [[(400, 200)]]
+    assert tamanos_de_imagenes(pedidos.pdf(bajo_el_umbral(g, norte, cemex))) == [[(400, 200)]]
 
 
 def test_una_firma_en_jpeg_con_una_segunda_imagen_sale_en_el_pedido_que_se_emite_despues(
@@ -351,10 +324,10 @@ def test_una_firma_en_jpeg_con_una_segunda_imagen_sale_en_el_pedido_que_se_emite
         tipo="image/jpeg",
     )
 
-    pdf = pedidos.pdf(_bajo_el_umbral(g, cemex, robledo))
+    pdf = pedidos.pdf(bajo_el_umbral(g, robledo, cemex))
 
-    assert _imagenes(pdf) == [(478, 165)]
-    assert "Director general" in _texto(pdf)
+    assert imagenes_del_pdf(pdf) == [(478, 165)]
+    assert "Director general" in texto_del_pdf(pdf)
 
 
 def _rayas_en_paleta() -> bytes:
@@ -374,7 +347,7 @@ def test_un_logo_en_paleta_se_reduce_suave_sin_dientes(
 ):
     con_logo(archivos_en_memoria, admin, robledo, _rayas_en_paleta())
 
-    pdf = pedidos.pdf(_bajo_el_umbral(g, cemex, robledo))
+    pdf = pedidos.pdf(bajo_el_umbral(g, robledo, cemex))
 
     (logo,) = PdfReader(io.BytesIO(pdf)).pages[0].images
     assert logo.image.size == (768, 192)
@@ -386,7 +359,7 @@ def test_un_logo_en_paleta_se_reduce_suave_sin_dientes(
 
 def test_quitado_el_logo_vuelve_la_razon_social(g, admin, robledo, cemex, archivos_en_memoria):
     con_logo(archivos_en_memoria, admin, robledo, png(1600, 400))
-    pedido = _bajo_el_umbral(g, cemex, robledo)
+    pedido = bajo_el_umbral(g, robledo, cemex)
 
     empresas.quitar_logo(admin, robledo)
 
@@ -413,7 +386,7 @@ def test_si_el_almacenamiento_no_responde_el_pedido_no_sale_y_la_descarga_avisa(
     client, g, admin, robledo, cemex, archivos_en_memoria
 ):
     con_logo(archivos_en_memoria, admin, robledo, png(1600, 400))
-    pedido = _bajo_el_umbral(g, cemex, robledo)
+    pedido = bajo_el_umbral(g, robledo, cemex)
     client.force_login(g.compras)
     url = reverse("compras:pdf_del_pedido", args=[pedido.pk])
     assert client.get(url)["Content-Type"] == "application/pdf"
@@ -431,7 +404,7 @@ def test_si_el_logo_ya_no_se_puede_leer_el_pedido_no_sale_hasta_que_se_sube_de_n
     g, admin, robledo, cemex, archivos_en_memoria
 ):
     con_logo(archivos_en_memoria, admin, robledo, png(1600, 400))
-    pedido = _bajo_el_umbral(g, cemex, robledo)
+    pedido = bajo_el_umbral(g, robledo, cemex)
 
     archivos_en_memoria.objetos[robledo.logo] = b"\x89PNG ya no es una imagen"
 
@@ -500,33 +473,28 @@ def cumbres(admin, archivos_en_memoria):
     return c
 
 
-def _imagenes(pdf: bytes) -> list[tuple[int, int]]:
-    """Las de todas sus hojas, ordenadas."""
-    return sorted(t for hoja in tamanos_de_imagenes(pdf) for t in hoja)
-
-
 def test_ca_1_de_arboleda_sale_firmado_con_la_firma_de_su_obra(g, robledo, cemex, firmadas):
-    ca_1 = _bajo_el_umbral(g, cemex, robledo)
+    ca_1 = bajo_el_umbral(g, robledo, cemex)
 
     pdf = pedidos.pdf(ca_1)
 
     assert ca_1.folio == "CA-1"
-    assert _imagenes(pdf) == [(478, 165), (768, 192)]
-    texto = _texto(pdf)
+    assert imagenes_del_pdf(pdf) == [(478, 165), (768, 192)]
+    texto = texto_del_pdf(pdf)
     assert "Autorizó" in texto and DANIEL in texto and GERENTE in texto
 
 
 def test_ca_2_de_cumbres_sale_con_la_firma_de_cumbres_solo_con_el_cargo(
     g, robledo, cemex, firmadas, cumbres
 ):
-    _bajo_el_umbral(g, cemex, robledo)  # CA-1, de Arboleda
-    ca_2 = _bajo_el_umbral(cumbres, cemex, robledo)
+    bajo_el_umbral(g, robledo, cemex)  # CA-1, de Arboleda
+    ca_2 = bajo_el_umbral(cumbres, robledo, cemex)
 
     pdf = pedidos.pdf(ca_2)
 
     assert ca_2.folio == "CA-2"
-    assert _imagenes(pdf) == [(331, 165), (768, 192)]
-    texto = _texto(pdf)
+    assert imagenes_del_pdf(pdf) == [(331, 165), (768, 192)]
+    texto = texto_del_pdf(pdf)
     assert "Autorizó" in texto and "Superintendente" in texto
     assert GERENTE not in texto and DANIEL not in texto  # ni la firma de Arboleda, ni un nombre
 
@@ -534,10 +502,10 @@ def test_ca_2_de_cumbres_sale_con_la_firma_de_cumbres_solo_con_el_cargo(
 def test_el_que_autoriza_direccion_sale_con_la_firma_de_su_obra(g, admin, robledo, cemex, firmadas):
     firmas_de_autorizacion.guardar(admin, g.obra, cargo="Director de obra", nombre=SALAS)
 
-    pdf = pedidos.pdf(_autorizado(g, cemex, robledo))
+    pdf = pedidos.pdf(autorizado(g, robledo, cemex))
 
-    assert _imagenes(pdf) == [(478, 165), (768, 192)]
-    texto = _texto(pdf)
+    assert imagenes_del_pdf(pdf) == [(478, 165), (768, 192)]
+    texto = texto_del_pdf(pdf)
     assert "Autorizó" in texto and SALAS in texto and "Director de obra" in texto
     # Con firma, bajo la raya va quien firma por la obra, no quien lo autorizó en la app.
     assert DANIEL not in texto
@@ -546,7 +514,7 @@ def test_el_que_autoriza_direccion_sale_con_la_firma_de_su_obra(g, admin, robled
 def test_la_firma_se_toma_al_autorizarlo_no_al_crearlo(
     g, admin, robledo, cemex, firmadas, archivos_en_memoria
 ):
-    pedido = _pedido(g, cemex, robledo, "3")  # por autorizar: aún sin firma
+    pedido = pedido_de_cemento(g, robledo, "3", cemex)  # por autorizar: aún sin firma
     con_firma(
         archivos_en_memoria,
         admin,
@@ -559,15 +527,15 @@ def test_la_firma_se_toma_al_autorizarlo_no_al_crearlo(
     pedidos.autorizar(g.direccion, pedido)
 
     pdf = pedidos.pdf(pedido)
-    assert _imagenes(pdf) == [(531, 152), (768, 192)]
-    texto = _texto(pdf)
+    assert imagenes_del_pdf(pdf) == [(531, 152), (768, 192)]
+    texto = texto_del_pdf(pdf)
     assert "Arq. Lucía Garza" in texto and GERENTE not in texto
 
 
 def test_cambiar_la_firma_no_toca_los_pedidos_ya_emitidos(
     g, admin, robledo, cemex, firmadas, archivos_en_memoria
 ):
-    antes = _bajo_el_umbral(g, cemex, robledo)
+    antes = bajo_el_umbral(g, robledo, cemex)
 
     con_firma(
         archivos_en_memoria,
@@ -577,14 +545,14 @@ def test_cambiar_la_firma_no_toca_los_pedidos_ya_emitidos(
         cargo="Directora de obra",
         nombre="Arq. Lucía Garza",
     )
-    despues = _bajo_el_umbral(g, cemex, robledo)
+    despues = bajo_el_umbral(g, robledo, cemex)
 
     pdf = pedidos.pdf(antes)
-    assert _imagenes(pdf) == [(478, 165), (768, 192)]
-    assert GERENTE in _texto(pdf) and "Arq. Lucía Garza" not in _texto(pdf)
+    assert imagenes_del_pdf(pdf) == [(478, 165), (768, 192)]
+    assert GERENTE in texto_del_pdf(pdf) and "Arq. Lucía Garza" not in texto_del_pdf(pdf)
     pdf = pedidos.pdf(despues)
-    assert _imagenes(pdf) == [(531, 152), (768, 192)]
-    assert "Arq. Lucía Garza" in _texto(pdf) and GERENTE not in _texto(pdf)
+    assert imagenes_del_pdf(pdf) == [(531, 152), (768, 192)]
+    assert "Arq. Lucía Garza" in texto_del_pdf(pdf) and GERENTE not in texto_del_pdf(pdf)
 
 
 @pytest.mark.parametrize(
@@ -600,7 +568,7 @@ def test_la_base_no_guarda_una_firma_a_medias_ni_en_la_obra_ni_en_el_pedido(
 ):
     # Aunque algo se saltara `compras.firmas_de_autorizacion`: la firma impresa siempre dice
     # quién firma.
-    pedido = _bajo_el_umbral(g, cemex, robledo)  # emitido con la firma de Arboleda
+    pedido = bajo_el_umbral(g, robledo, cemex)  # emitido con la firma de Arboleda
     de_la_obra = FirmaDeAutorizacion.objects.get(obra=g.obra)
 
     for modelo, pk in ((FirmaDeAutorizacion, de_la_obra.pk), (Pedido, pedido.pk)):
@@ -618,59 +586,59 @@ def test_la_base_no_guarda_dos_firmas_para_la_misma_obra(g, firmadas):
 
 
 def test_cambiar_solo_el_cargo_tampoco_toca_los_ya_emitidos(g, admin, robledo, cemex, firmadas):
-    antes = _bajo_el_umbral(g, cemex, robledo)
+    antes = bajo_el_umbral(g, robledo, cemex)
 
     firmas_de_autorizacion.guardar(admin, g.obra, cargo="Director de obra", nombre=DANIEL)
 
-    assert GERENTE in _texto(pedidos.pdf(antes))
-    assert "Director de obra" in _texto(pedidos.pdf(_bajo_el_umbral(g, cemex, robledo)))
+    assert GERENTE in texto_del_pdf(pedidos.pdf(antes))
+    assert "Director de obra" in texto_del_pdf(pedidos.pdf(bajo_el_umbral(g, robledo, cemex)))
 
 
 def test_quitada_la_firma_los_pedidos_nuevos_salen_sin_ella(g, admin, robledo, cemex, firmadas):
-    antes = _bajo_el_umbral(g, cemex, robledo)
+    antes = bajo_el_umbral(g, robledo, cemex)
 
     firmas_de_autorizacion.quitar(admin, g.obra)
-    despues = _bajo_el_umbral(g, cemex, robledo)
+    despues = bajo_el_umbral(g, robledo, cemex)
 
-    assert _imagenes(pedidos.pdf(antes)) == [(478, 165), (768, 192)]
+    assert imagenes_del_pdf(pedidos.pdf(antes)) == [(478, 165), (768, 192)]
     pdf = pedidos.pdf(despues)
-    assert _imagenes(pdf) == [(768, 192)]
-    assert "Autorizó" not in _texto(pdf)  # salió bajo el umbral: nadie lo autorizó en la app
+    assert imagenes_del_pdf(pdf) == [(768, 192)]
+    assert "Autorizó" not in texto_del_pdf(pdf)  # salió bajo el umbral: nadie lo autorizó en la app
 
 
 def test_un_pedido_emitido_sin_firma_sigue_sin_ella(g, admin, robledo, cemex, archivos_en_memoria):
-    sin_firma = _bajo_el_umbral(g, cemex, robledo)
+    sin_firma = bajo_el_umbral(g, robledo, cemex)
 
     con_firma(archivos_en_memoria, admin, g.obra, png(1040, 360), cargo=GERENTE)
 
     pdf = pedidos.pdf(sin_firma)
-    assert _imagenes(pdf) == []
-    assert "Autorizó" not in _texto(pdf)
-    assert _imagenes(pedidos.pdf(_bajo_el_umbral(g, cemex, robledo))) == [(478, 165)]
+    assert imagenes_del_pdf(pdf) == []
+    assert "Autorizó" not in texto_del_pdf(pdf)
+    assert imagenes_del_pdf(pedidos.pdf(bajo_el_umbral(g, robledo, cemex))) == [(478, 165)]
 
 
 def test_el_cancelado_sale_sin_la_imagen_de_la_firma(g, robledo, cemex, firmadas):
-    pedido = _bajo_el_umbral(g, cemex, robledo)
-    assert _imagenes(pedidos.pdf(pedido)) == [(478, 165), (768, 192)]
+    pedido = bajo_el_umbral(g, robledo, cemex)
+    assert imagenes_del_pdf(pedidos.pdf(pedido)) == [(478, 165), (768, 192)]
 
     pedidos.cancelar(g.compras, pedido, "El proveedor no surte")
 
     pdf = pedidos.pdf(pedido)
-    assert _imagenes(pdf) == [(768, 192)]
-    texto = _texto(pdf)
+    assert imagenes_del_pdf(pdf) == [(768, 192)]
+    texto = texto_del_pdf(pdf)
     assert "PEDIDO CANCELADO" in texto
     assert GERENTE not in texto and DANIEL not in texto
     assert "Autorizó" not in texto  # salió bajo el umbral: nadie lo autorizó en la app
 
 
 def test_el_cancelado_que_autorizo_direccion_dice_quien_lo_autorizo(g, robledo, cemex, firmadas):
-    pedido = _autorizado(g, cemex, robledo)
+    pedido = autorizado(g, robledo, cemex)
 
     pedidos.cancelar(g.compras, pedido, "Ya no se necesita")
 
     pdf = pedidos.pdf(pedido)
-    assert _imagenes(pdf) == [(768, 192)]
-    texto = _texto(pdf)
+    assert imagenes_del_pdf(pdf) == [(768, 192)]
+    texto = texto_del_pdf(pdf)
     assert "Autorizó" in texto and DANIEL in texto  # quien lo autorizó en la app
     assert GERENTE not in texto  # no la firma de la obra
 
@@ -678,8 +646,8 @@ def test_el_cancelado_que_autorizo_direccion_dice_quien_lo_autorizo(g, robledo, 
 def test_la_solicitud_no_lleva_firma_aunque_la_obra_la_tenga(client, g, robledo, cemex, firmadas):
     pdf = _solicitud(client, g, robledo, proveedor=cemex.pk)
 
-    assert _imagenes(pdf) == [(768, 192)]  # sí lleva el logo
-    texto = _texto(pdf)
+    assert imagenes_del_pdf(pdf) == [(768, 192)]  # sí lleva el logo
+    texto = texto_del_pdf(pdf)
     assert GERENTE not in texto and DANIEL not in texto
     assert "Autorizó" not in texto
 
@@ -687,7 +655,7 @@ def test_la_solicitud_no_lleva_firma_aunque_la_obra_la_tenga(client, g, robledo,
 def test_si_la_firma_del_pedido_ya_no_se_puede_leer_no_sale_y_el_aviso_no_manda_a_subirla(
     g, admin, robledo, cemex, firmadas, archivos_en_memoria
 ):
-    ca_1 = _bajo_el_umbral(g, cemex, robledo)
+    ca_1 = bajo_el_umbral(g, robledo, cemex)
     archivos_en_memoria.objetos[ca_1.firma] = b"\x89PNG ya no es una firma"
 
     # Subir otra firma a la obra no la arregla: el pedido conserva la suya.
@@ -699,4 +667,7 @@ def test_si_la_firma_del_pedido_ya_no_se_puede_leer_no_sale_y_el_aviso_no_manda_
     assert aviso.endswith("la firma de autorización con que se emitió el pedido no se puede leer.")
     assert "subir" not in aviso
     # Control: el que se emite con la firma nueva sí sale.
-    assert _imagenes(pedidos.pdf(_bajo_el_umbral(g, cemex, robledo))) == [(531, 152), (768, 192)]
+    assert imagenes_del_pdf(pedidos.pdf(bajo_el_umbral(g, robledo, cemex))) == [
+        (531, 152),
+        (768, 192),
+    ]

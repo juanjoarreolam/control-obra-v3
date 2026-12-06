@@ -17,7 +17,7 @@ from PIL import Image
 import archivos
 from compras import empresas, firmas_de_autorizacion
 from compras.models import FirmaDeAutorizacion
-from compras.tests.imagenes_de_la_empresa import con_firma, firma_de, subir
+from compras.tests.logos_y_firmas import con_firma, firma_de, subir
 from cuentas.models import Cambio
 from obras.tests.utiles import asignar, crear_administrador, crear_obra, crear_usuario
 from tests.elementos import elemento
@@ -313,6 +313,29 @@ def test_la_firma_en_una_foto_jpeg_con_una_segunda_imagen_se_guarda_de_una_sola(
     assert imagen.endswith(".jpg")
     copia = Image.open(io.BytesIO(archivos_en_memoria.objetos[imagen]))
     assert (copia.format, getattr(copia, "n_frames", 1), copia.size) == ("JPEG", 1, (478, 165))
+
+
+def test_la_firma_en_una_foto_jpeg_con_una_segunda_imagen_que_ya_cabe_se_guarda_de_una_sola(
+    client, admin, arboleda, archivos_en_memoria
+):
+    # 300 × 100 cabe en la caja de la firma (531 × 165): sin reducirla, la copia tampoco lleva la
+    # segunda imagen.
+    client.force_login(admin)
+
+    respuesta = _firmar(
+        client,
+        archivos_en_memoria,
+        arboleda,
+        jpeg(300, 100, segunda=(60, 20)),
+        "image/jpeg",
+        cargo=GERENTE,
+    )
+
+    assert respuesta.status_code == 302
+    imagen = firma_de(arboleda)[0]
+    assert imagen.endswith(".jpg")
+    copia = Image.open(io.BytesIO(archivos_en_memoria.objetos[imagen]))
+    assert (copia.format, getattr(copia, "n_frames", 1), copia.size) == ("JPEG", 1, (300, 100))
 
 
 def test_ni_la_ficha_de_cumbres_ni_la_del_logo_de_robledo_sirven_para_arboleda(

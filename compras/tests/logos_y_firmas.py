@@ -1,16 +1,18 @@
 """El logo de una empresa y la firma de autorización de una obra, subidos como los subiría el
-navegador al bucket en memoria (fixture `archivos_en_memoria`) para las pruebas de compras.
+navegador al bucket en memoria (fixture `archivos_en_memoria`) para las pruebas de compras, y la
+firma que guardan la obra y el pedido.
 
     subir(archivos_en_memoria, prefijo, datos, tipo="image/png", formato=...) -> ficha
     con_logo(archivos_en_memoria, quien, empresa, datos)      # `empresas.poner_logo`
     con_firma(archivos_en_memoria, quien, obra, datos, *, cargo, nombre="", tipo="image/png")
                                                               # `firmas_de_autorizacion.guardar`
     firma_de(obra) -> (imagen, cargo, nombre)                 # la guardada; vacía si no tiene
+    firma_del(pedido) -> (imagen, cargo, nombre)              # la que tomó al emitirse, releída
 """
 
 import archivos
 from compras import empresas, firmas_de_autorizacion
-from compras.models import FirmaDeAutorizacion
+from compras.models import CAMPOS_DE_LA_FIRMA, FirmaDeAutorizacion
 
 
 def subir(archivos_en_memoria, prefijo, datos: bytes, tipo="image/png", formato=None) -> str:
@@ -41,6 +43,14 @@ def con_firma(
 def firma_de(obra) -> tuple[str, str, str]:
     """La imagen, el cargo y el nombre de la firma guardada de la obra; vacíos si no tiene fila."""
     fila = FirmaDeAutorizacion.objects.filter(obra=obra).first()
-    if fila is None:
-        return ("", "", "")
-    return (fila.firma, fila.cargo_de_la_firma, fila.nombre_de_la_firma)
+    return _la_firma(fila) if fila else ("", "", "")
+
+
+def firma_del(pedido) -> tuple[str, str, str]:
+    """La imagen, el cargo y el nombre de la firma que el pedido tomó al emitirse."""
+    pedido.refresh_from_db()
+    return _la_firma(pedido)
+
+
+def _la_firma(registro) -> tuple[str, str, str]:
+    return tuple(getattr(registro, campo) for campo in CAMPOS_DE_LA_FIRMA)

@@ -1,7 +1,7 @@
 """Una emisión y un cambio de la firma de autorización de la misma obra no se cruzan (spec #28,
-ticket #29): la emisión toma la empresa al último, para el folio, y después la fila de la firma
-de su obra para copiarla; guardar o quitar la firma toma esa fila como único candado
-(`firmas_de_autorizacion.bloquear`, ADR 0010). La que llega segunda espera a la primera: el
+ticket #29): la emisión toma la empresa para el folio, después de sus demás candados, y al final
+la fila de la firma de su obra para copiarla; guardar o quitar la firma toma esa fila como único
+candado (`firmas_de_autorizacion.bloquear`, ADR 0010). La que llega segunda espera a la primera: el
 pedido sale con la firma completa de antes o con la de después, nunca con una mezcla. Dos
 cambios de firma tampoco se cruzan, y dos altas a la vez de la primera firma de una obra dejan
 una sola. La obra no se bloquea.
@@ -16,18 +16,10 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from compras import (
-    cotizaciones,
-    empresas,
-    firmas_de_autorizacion,
-    pedidos,
-    proveedores,
-    requisiciones,
-)
-from compras.cotizaciones import Precio
+from compras import empresas, firmas_de_autorizacion, pedidos
 from compras.models import FirmaDeAutorizacion
-from compras.tests.imagenes_de_la_empresa import con_firma, firma_de, subir
-from compras.tests.utiles import MOTIVO_DE_AUTORIZACION, arboleda
+from compras.tests.logos_y_firmas import con_firma, firma_de, firma_del, subir
+from compras.tests.utiles import arboleda, pedido_de_cemento
 from cuentas.models import Cambio
 from obras.tests.utiles import crear_administrador, crear_obra
 from tests import hilos
@@ -67,30 +59,13 @@ def _por_autorizar(g, robledo):
     """3 bultos a 195 (678.60 con IVA) en la obra de `g`, con umbral de 500."""
     g.obra.umbral_de_autorizacion = D("500")
     g.obra.save()
-    cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
-    requisicion = requisiciones.crear(g.residente, g.obra)
-    requisiciones.agregar(requisicion, [g.muros(1)], g.insumo("MAT-CEM"), D("3"), motivo="P")
-    requisiciones.enviar(g.residente, requisicion)
-    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(g.insumo("MAT-CEM"), D("195"))])
-    return pedidos.crear(
-        g.compras,
-        g.obra,
-        cemex,
-        robledo,
-        pedidos.propuesta(g.obra, cemex),
-        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
-    )
+    return pedido_de_cemento(g, robledo, "3")
 
 
 @pytest.fixture
 def por_autorizar(g, robledo, imagen_1):
     """El pedido de 678.60 de Arboleda, ya con su firma de «Gerente de obra»."""
     return _por_autorizar(g, robledo)
-
-
-def _firma_del(pedido) -> tuple[str, str, str]:
-    pedido.refresh_from_db()
-    return pedido.firma, pedido.cargo_de_la_firma, pedido.nombre_de_la_firma
 
 
 def _a_director_con_la_imagen_2(admin, g, archivos_en_memoria):
@@ -114,7 +89,7 @@ def test_la_firma_que_cambia_mientras_se_emite_espera_y_el_pedido_sale_con_la_de
 
     autorizar.resultado()
     guardar.resultado()
-    assert _firma_del(por_autorizar) == (imagen_1, GERENTE, DANIEL)
+    assert firma_del(por_autorizar) == (imagen_1, GERENTE, DANIEL)
     imagen_2, cargo, nombre = firma_de(g.obra)
     assert (cargo, nombre) == (DIRECTOR, DANIEL) and imagen_2 not in ("", imagen_1)
 
@@ -134,7 +109,7 @@ def test_el_pedido_que_se_emite_mientras_cambia_la_firma_espera_y_sale_con_la_de
     autorizar.resultado()
     imagen_2 = firma_de(g.obra)[0]
     assert imagen_2 not in ("", imagen_1)
-    assert _firma_del(por_autorizar) == (imagen_2, DIRECTOR, DANIEL)
+    assert firma_del(por_autorizar) == (imagen_2, DIRECTOR, DANIEL)
 
 
 def test_el_pedido_que_se_emite_mientras_se_quita_la_firma_espera_y_sale_sin_ella(
@@ -150,7 +125,7 @@ def test_el_pedido_que_se_emite_mientras_se_quita_la_firma_espera_y_sale_sin_ell
 
     quitar.resultado()
     autorizar.resultado()
-    assert _firma_del(por_autorizar) == ("", "", "")
+    assert firma_del(por_autorizar) == ("", "", "")
 
 
 def test_el_cargo_que_se_guarda_mientras_se_quita_la_firma_espera_y_no_la_revive(
@@ -232,7 +207,7 @@ def test_la_emision_bloquea_la_empresa_y_despues_la_firma_y_no_la_obra(g, por_au
     assert candados[-2:] == ["compras_empresa", "compras_firmadeautorizacion"]
     assert candados.count("compras_firmadeautorizacion") == 1
     assert "obras_obra" not in candados
-    assert _firma_del(por_autorizar)[1] == GERENTE  # control: la copió
+    assert firma_del(por_autorizar)[1] == GERENTE  # control: la copió
 
 
 def test_guardar_o_quitar_la_firma_bloquea_solo_su_fila(g, admin, imagen_1, archivos_en_memoria):
@@ -282,6 +257,6 @@ def test_con_la_fila_de_arboleda_tomada_cumbres_cambia_su_firma_emite_y_la_quita
     cumbres.resultado()
     assert sin_esperar, "lo de Cumbres esperó a que Arboleda soltara la fila de su firma"
     assert arboleda_seguia_detenida  # control: Arboleda tuvo su fila tomada todo ese tiempo
-    assert _firma_del(de_cumbres)[1:] == ("Residente general", "")
+    assert firma_del(de_cumbres)[1:] == ("Residente general", "")
     assert firma_de(c.obra) == ("", "", "")
     assert firma_de(g.obra)[1] == DIRECTOR
