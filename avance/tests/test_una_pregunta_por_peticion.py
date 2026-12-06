@@ -14,8 +14,8 @@ from django.urls import reverse
 
 from avance import capturas, saldo_inicial
 from avance.saldo_inicial import SaldoRechazado
+from avance.tests.rejilla import en_porcentaje, se_captura
 from avance.tests.utiles import el_maistro
-from avance.views import MARCA_Y_ELIGE
 from compras.tests.utiles import arboleda
 from obras.tests.utiles import asignar, crear_usuario
 from presupuesto import partidas
@@ -63,19 +63,18 @@ def _renglon(html, partida) -> str:
 
 
 def _captura(g, archivos_en_memoria, partida, paso) -> dict:
-    return {
-        "partida": [partida.pk],
-        "paso": str(paso),
-        "foto": [foto_de_avance(archivos_en_memoria, g.obra)],
-        "maistro": el_maistro(g.obra).pk,
-        "mandar": "1",
-    }
+    return en_porcentaje(
+        [partida],
+        paso,
+        foto=[foto_de_avance(archivos_en_memoria, g.obra)],
+        maistro=el_maistro(g.obra).pk,
+    )
 
 
 # La hoja de avance
 
 
-def test_la_hoja_dice_pendiente_sin_casilla_y_rechaza_el_envio_armado_a_mano(
+def test_la_hoja_dice_pendiente_sin_hoy_y_rechaza_el_envio_armado_a_mano(
     client, g, archivos_en_memoria
 ):
     muros = g.muros(1)
@@ -92,15 +91,15 @@ def test_la_hoja_dice_pendiente_sin_casilla_y_rechaza_el_envio_armado_a_mano(
 
     for pendiente in (muros, g.cimentacion(1)):
         assert PENDIENTE_EN_LA_HOJA in texto(_renglon(html, pendiente))
-        assert 'name="partida"' not in _renglon(html, pendiente)
+        assert not se_captura(_renglon(html, pendiente))
     assert texto(elemento(_renglon(html, muros), "[data-paso]")) == "25 %"
     assert rechazo.status_code == 200
     assert "pendiente para control de obra tras la versión nueva del presupuesto" in texto(
         elemento(rechazo.text, "[data-rechazo]")
     )
     assert capturas.pasos([muros])[(muros.pk, muros.lote_id)] == 25
-    # Control: en la hoja de otro lote, la misma partida se captura, con casilla y desde la hoja.
-    assert 'name="partida"' in _renglon(otra, g.muros(2))
+    # Control: en la hoja de otro lote, la misma partida se captura, con su «Hoy».
+    assert se_captura(_renglon(otra, g.muros(2)))
     assert PENDIENTE_EN_LA_HOJA not in texto(_renglon(otra, g.muros(2)))
     guardada = client.post(
         _hoja(g, g.muros(2).lote_id), _captura(g, archivos_en_memoria, g.muros(2), 50)
@@ -126,9 +125,9 @@ def test_la_movida_a_otro_lote_sale_aparte_con_su_lote_de_hoy(client, g, archivo
     fila = _renglon(elemento(html, "[data-otras]"), muros)
     assert "Ahora en Entrega de Edificio 4" in texto(fila)
     assert texto(elemento(fila, "[data-paso]")) == "25 %"
-    assert 'name="partida"' not in fila
+    assert not se_captura(fila)
     # Control: en la hoja de su lote de hoy se captura, desde 0.
-    assert 'name="partida"' in _renglon(de_hoy, muros)
+    assert se_captura(_renglon(de_hoy, muros))
     assert texto(elemento(_renglon(de_hoy, muros), "[data-paso]")) == "0 %"
 
 
@@ -145,9 +144,9 @@ def test_la_retirada_sale_aparte_y_la_otra_del_lote_se_captura(client, g, archiv
     fila = _renglon(elemento(html, "[data-otras]"), muros)
     assert "Retirada" in texto(fila)
     assert texto(elemento(fila, "[data-paso]")) == "50 %"
-    assert 'name="partida"' not in fila
+    assert not se_captura(fila)
     # Control: la Cimentación del mismo lote sigue en la hoja y se captura.
-    assert 'name="partida"' in _renglon(html, cimentacion)
+    assert se_captura(_renglon(html, cimentacion))
     assert f'data-renglon="{cimentacion.pk}"' not in elemento(html, "[data-otras]")
 
 
@@ -175,26 +174,6 @@ def test_la_retirada_con_avance_aqui_y_lote_en_otra_parte_sale_aparte(
     assert texto(elemento(fila, "[data-paso]")) == "25 %"
     # Control: en la hoja del lote que tiene guardado no tiene avance: sale retirada, en 0.
     assert texto(elemento(_renglon(de_hoy, muros), "[data-paso]")) == "0 %"
-
-
-def test_tocar_un_paso_de_una_pendiente_no_abre_la_captura(client, g):
-    publicar_sintetico(g.obra, muros_dentro_de_la_cimentacion())  # Muros y su Cimentación, del 1
-    pendiente, otra = g.muros(1), g.muros(2)
-    client.force_login(g.residente)
-
-    rechazo = client.post(_hoja(g, pendiente.lote_id), {"tocar": f"{pendiente.pk}:50"})
-    tocada = client.post(_hoja(g, otra.lote_id), {"tocar": f"{otra.pk}:50"})
-
-    assert rechazo.status_code == 200
-    assert texto(elemento(rechazo.text, "[data-rechazo]")) == MARCA_Y_ELIGE
-    assert "data-tocada" not in rechazo.text
-    # Control: tocar el paso de una que se captura abre el formulario con ella marcada.
-    assert tocada.status_code == 200
-    assert "data-rechazo" not in tocada.text
-    assert "Sube las fotos y manda" in texto(elemento(tocada.text, "[data-tocada]"))
-    assert f'name="partida" value="{otra.pk}" id="marcar-{otra.pk}" checked' in _renglon(
-        tocada.text, otra
-    )
 
 
 def test_el_lote_sin_partidas_lo_dice_con_su_nombre_si_el_presupuesto_si_tiene(client, g, control):

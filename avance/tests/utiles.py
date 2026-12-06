@@ -294,6 +294,174 @@ def version_nueva_con(presupuesto, medidas: dict) -> None:
         medir(presupuesto, opus_id, cantidad, unidad)
 
 
+# La rejilla de la hoja de avance (#24, spec #20): un edificio con sus agrupadores y conceptos a la
+# medida (`opus_de_la_rejilla`). Cada concepto: (descripción, unidad, cantidad, importe, bolsa);
+# cada agrupador: (clave, descripción, [conceptos]). El agrupador i (desde 1) es el renglón
+# 1000 + 100·i y su concepto j, 1000 + 100·i + j.
+CONCRETO_EN_ZAPATAS = 'CONCRETO F\u00b4C=250 KG/CM2 TMA 3/4" EN ZAPATAS'  # con el acento suelto
+FIRME_DE_CONCRETO = "FIRME DE CONCRETO"
+BARRENANCLA = "BARRENANCLA CON ADHESIVO HIT-RE 500"
+# A, B, C y D de los casos de #24: A, concepto de «CIMENTACION EDIFICIO», 51.80 M3; B, de «LOSA
+# N1», 498.80 M2; C, el agrupador «M-02 MURO N2» (un muro de 10 M2 adentro); D, concepto de un
+# agrupador sin descripción, 5 PZA. Todos a 200 la unidad.
+CUATRO = [
+    ("", "CIMENTACION EDIFICIO", [(CONCRETO_EN_ZAPATAS, "M3", "51.80", "10360", "0")]),
+    ("", "LOSA N1", [(FIRME_DE_CONCRETO, "M2", "498.80", "99760", "0")]),
+    ("M-02", "MURO N2", [("MURO DE BLOCK", "M2", "10", "2000", "0")]),
+    ("", "", [(BARRENANCLA, "PZA", "5", "1000", "0")]),
+]
+OPUS_A, OPUS_B, OPUS_C, OPUS_D = 1101, 1201, 1300, 1401
+
+
+def renglon_de_la_rejilla(agrupador: int, concepto: int = 0) -> int:
+    """El ID de Opus del agrupador (desde 1) de `opus_de_la_rejilla` o de su concepto (desde 1)."""
+    return 1000 + 100 * agrupador + concepto
+
+
+def opus_de_la_rejilla(agrupadores, *, edificio: str = "Edificio A", movidos=None) -> bytes:
+    """Un sintético con un solo edificio (`edificio`, en el nivel 2) y en él `agrupadores`, cada
+    uno con su clave, su descripción y sus conceptos (`CUATRO`). Cada concepto, con su propio
+    recurso en su unidad: el importe sin la bolsa en cemento y, con `bolsa`, la mano de obra que
+    la lleva y la herramienta en `(%)mo` (la bolsa de la obra) al 100 % de ella. `movidos`:
+    {ID de Opus de un concepto: el del agrupador al que pasa}, como si se hubiera movido en Opus:
+    conserva su ID y queda al final del agrupador."""
+    raiz, catalogo, vertical, *_ = opus_sintetico.renglones()
+    plantilla = next(r for r in opus_sintetico.renglones() if r["RenglonDePresupuestoId"] == 22)
+    recursos, componentes, renglones = [], [], []
+    total = D(0)
+    for i, (clave, descripcion, conceptos) in enumerate(agrupadores, start=1):
+        del_agrupador = D(0)
+        filas = []
+        for j, (nombre, unidad, cantidad, importe, bolsa) in enumerate(conceptos, start=1):
+            rid = renglon_de_la_rejilla(i, j)
+            recurso = 800 + 10 * i + j
+            cantidad, importe, bolsa = D(cantidad), D(importe), D(bolsa)
+            pu = importe / cantidad
+            con_bolsa = bolsa / cantidad
+            cemento = pu - 2 * con_bolsa
+            recursos.append(opus_sintetico.recurso(recurso, f"C-{rid}", nombre, unidad, 7, pu, 2))
+            componentes.append(opus_sintetico.linea(recurso, 101, cemento / 200, cemento))
+            if bolsa:
+                componentes += [
+                    opus_sintetico.linea(recurso, 210, con_bolsa / 800, con_bolsa),
+                    opus_sintetico.linea(recurso, 301, "1", con_bolsa),
+                ]
+            filas.append(
+                {
+                    **plantilla,
+                    "RenglonDePresupuestoId": rid,
+                    "RenglonPadreId": renglon_de_la_rejilla(i),
+                    "Indice": j,
+                    "Nivel": 4,
+                    "RecursoConceptoId": recurso,
+                    "Cantidad": cantidad,
+                    "PrecioUnitario": pu,
+                    "Total": importe,
+                }
+            )
+            del_agrupador += importe
+        renglones += [
+            {
+                **vertical,
+                "RenglonDePresupuestoId": renglon_de_la_rejilla(i),
+                "RenglonPadreId": 1000,
+                "Indice": i,
+                "Nivel": 3,
+                "ClaveDeRenglon": clave or None,
+                "Descripcion": descripcion,
+                "Total": del_agrupador,
+            },
+            *filas,
+        ]
+        total += del_agrupador
+    for renglon in renglones:
+        if (destino := (movidos or {}).get(renglon["RenglonDePresupuestoId"])) is not None:
+            renglon.update(RenglonPadreId=destino, Indice=renglon["Indice"] + 10)
+    for agrupador in (r for r in renglones if r["Nivel"] == 3):
+        agrupador["Total"] = sum(
+            (
+                r["Total"]
+                for r in renglones
+                if r["RenglonPadreId"] == agrupador["RenglonDePresupuestoId"]
+            ),
+            D(0),
+        )
+    del_edificio = {
+        **vertical,
+        "RenglonDePresupuestoId": 1000,
+        "RenglonPadreId": vertical["RenglonDePresupuestoId"],
+        "Indice": 1,
+        "Nivel": 2,
+        "Descripcion": edificio,
+        "Total": total,
+    }
+    arriba = [{**r, "Total": total} for r in (raiz, catalogo, vertical)]
+    return archivo_sintetico(
+        renglones=[*arriba, del_edificio, *renglones],
+        recursos=[*opus_sintetico.recursos(), *recursos],
+        componentes=[*opus_sintetico.componentes(), *componentes],
+        proyecto={**opus_sintetico.tablas().proyecto, "ImporteTotal": total},
+    )
+
+
+def de_la_rejilla(
+    obra,
+    control,
+    agrupadores,
+    elegidos,
+    etiquetas=(),
+    *,
+    con_lotes=True,
+    juntas=None,
+    residente="residente",
+):
+    """Publica `opus_de_la_rejilla(agrupadores)` en la obra (con lotes en el nivel 2, o sin
+    lotes) y control de obra elige los renglones `elegidos` (IDs de Opus), con sus `etiquetas`
+    (una por elegido; vacía, la propuesta), y junta en una partida de varios conceptos los de cada
+    nombre de `juntas` (`{nombre: [IDs de Opus]}`). Con un residente que captura y el maistro
+    mayor «Maistro A», activo en la obra. Devuelve todo eso, con las partidas como las lee la hoja
+    (`vigente.partidas`) en `partidas`: las de `elegidos` en su orden y luego las de
+    `juntas`; y el lote de la primera (None sin lotes). `residente`: el usuario del residente,
+    distinto en cada obra si una prueba arma dos."""
+    contenido = opus_de_la_rejilla(agrupadores)
+    nivel = 2 if con_lotes else None
+    presupuesto = publicar_sintetico(obra, contenido, nivel_de_lotificacion=nivel).presupuesto
+    if elegidos:
+        partidas.elegir(control, presupuesto, [renglon_de_opus(presupuesto, i) for i in elegidos])
+    for nombre, conceptos in (juntas or {}).items():
+        partidas.juntar(
+            control, presupuesto, [renglon_de_opus(presupuesto, i) for i in conceptos], nombre
+        )
+    for opus_id, etiqueta in zip(elegidos, etiquetas, strict=False):
+        if etiqueta:
+            PartidaDeControl.objects.filter(
+                renglon__opus_id=opus_id, presupuesto=presupuesto
+            ).update(etiqueta=etiqueta)
+    residente = crear_usuario(residente)
+    asignar(residente, "residente", obra)
+    vigentes = vigente.partidas(presupuesto)
+    por_su_renglon = {p.renglon.opus_id: p for p in vigentes if p.renglon_id}
+    por_su_nombre = {p.nombre_corto: p for p in vigentes if not p.renglon_id}
+    elegidas = [por_su_renglon[i] for i in elegidos] + [por_su_nombre[n] for n in juntas or {}]
+    return SimpleNamespace(
+        obra=obra,
+        presupuesto=presupuesto,
+        lote=elegidas[0].lote,
+        residente=residente,
+        maistro=crear_maistro(obra, nombre="Maistro A"),
+        partidas=elegidas,
+    )
+
+
+def cuatro(obra, control) -> SimpleNamespace:
+    """A, B, C y D (`CUATRO`) en el lote «Edificio A», con las etiquetas PB, N1, N2 y N2, como
+    `de_la_rejilla`: `a`, `b`, `c` y `d`."""
+    elegidos = (OPUS_A, OPUS_B, OPUS_C, OPUS_D)
+    datos = de_la_rejilla(obra, control, CUATRO, elegidos, ("PB", "N1", "N2", "N2"))
+    datos.a, datos.b, datos.c, datos.d = datos.partidas
+    return datos
+
+
 def ya_en(datos, partida, paso: int, medida: tuple[str, str, str] | None = None, **campos):
     """La partida de `datos` (`con_medidas`) ya está en `paso` en su lote: una captura de antes,
     del residente, con la instantánea `medida` (cantidad, total y unidad) si se capturó en

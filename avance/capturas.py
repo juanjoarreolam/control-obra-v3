@@ -7,8 +7,17 @@
                                                el almacenamiento de fotos no respondió
     capturar(quien, obra, cargos, paso, motivo=, comentario=, fotos=, maistro=)
                                             -> lo mismo, con el mismo % para todos los cargos
+    registrar(quien, obra, {cargo: valor}, vistos=, motivo=, comentario=, fotos=, maistro=)
+                                            -> Registro: lo de `capturar_valores`, con el % que
+                                               se vio de cada cargo al abrir la hoja (`vistos`):
+                                               el que cambió mientras se capturaba no se
+                                               registra, y lo demás sí; y cuántas subieron,
+                                               bajaron y siguieron igual
     pasos(cargos, al=None)                  -> {(partida, lote): paso}: el de cada pareja (con
                                                `al`, el de esa fecha)
+    ultimas(cargos)                         -> {(partida, lote): (paso, Instantanea | None)}: el
+                                               paso de hoy y, si su última captura se hizo en
+                                               cantidad, con qué medida
     cambios_de_paso(cargos, al=None)        -> {(partida, lote): [CambioDePaso]}: cada captura,
                                                con su incremento, quién la hizo (maistro o
                                                contratista) y origen (`Origen`), hasta `al`
@@ -43,6 +52,11 @@ una a cinco fotos, también en lo de un contratista (si unas suben y otras bajan
 cosas). El saldo inicial no lleva fotos. Las fotos son de la obra y quedan en cada captura
 que crea la llamada, también en la de varias partidas; una foto no se reusa en una captura
 posterior. Toda captura es de la constructora y cuenta desde que se guarda (ADR 0017).
+
+**Lo que se vio al abrir la hoja** (`registrar`). Cada renglón de la hoja manda el % que tenía
+cuando se abrió. Si bajo el candado su % de hoy ya es otro (alguien capturó mientras), ese cargo
+no se registra ni pide nada (motivo, fotos, maistro): cambió mientras se capturaba, y se dice. Los
+demás se registran con las reglas de siempre.
 
 **Maistro mayor** (#233, ADR 0015). Lo que se captura de una partida × lote que no es de un
 contratista (según la fuente de alcance, `avance.alcance`) lleva el maistro que hizo el trabajo,
@@ -161,6 +175,48 @@ def capturar_valores(
     una cantidad es para una partida sin medida, si alguno baja y no hay motivo, si lo que no es de
     un contratista no trae un `maistro` activo de la obra, si alguno sube y no hay foto, o si una
     foto no sirve (`SinAlmacenamiento`, si lo que falló al confirmarla fue el almacenamiento)."""
+    return registrar(
+        quien,
+        obra,
+        valores,
+        motivo=motivo,
+        comentario=comentario,
+        fotos=fotos,
+        maistro=maistro,
+    ).creadas
+
+
+@dataclass(frozen=True)
+class Registro:
+    """Lo que hizo un envío (`registrar`): las capturas `creadas`, de ellas cuántas `subieron`
+    y cuántas `bajaron`; cuántos cargos `siguieron_igual` (su valor dejaba el % que ya tenían,
+    también una cantidad que da el mismo %) y los que `cambiaron` mientras se capturaba (su %
+    de hoy no es el que se vio al abrir la hoja), que no se registraron: sus pares de pk."""
+
+    creadas: list[CapturaDeAvance]
+    subieron: int = 0
+    bajaron: int = 0
+    siguieron_igual: int = 0
+    cambiaron: frozenset[tuple[int, int | None]] = frozenset()
+
+
+@transaction.atomic
+def registrar(
+    quien,
+    obra,
+    valores: Mapping,
+    *,
+    vistos: Mapping | None = None,
+    motivo: str = "",
+    comentario: str = "",
+    fotos=(),
+    maistro: Maistro | None = None,
+) -> Registro:
+    """`capturar_valores` con lo que se vio al abrir la hoja: `vistos` (`{cargo: %}`, de
+    algunos o de todos los cargos de `valores`) es el % que tenía cada renglón. Bajo el candado,
+    el cargo cuyo % de hoy ya es otro no se registra ni cuenta para el motivo, las fotos o el
+    maistro (`Registro.cambiaron`); los demás, con las reglas y los rechazos de
+    `capturar_valores`, todo o nada."""
     if not valores:
         raise CapturaRechazada("Elige al menos una partida de control.")
     if not all(isinstance(v, reglas.Cantidad) or reglas.es_porcentaje(v) for v in valores.values()):
@@ -176,6 +232,11 @@ def capturar_valores(
     _bloquear(obra)
 
     actuales = pasos(pares)
+    vistos = {vigente.par_de_pk(cargo): paso for cargo, paso in (vistos or {}).items()}
+    cambiaron = frozenset(
+        par for par in con_su_valor if par in vistos and vistos[par] != actuales[par]
+    )
+    pares = [(p, lote) for p, lote in pares if (p.pk, lote) not in cambiaron]
     cambian = [
         (p, lote) for p, lote in pares if actuales[(p.pk, lote)] != nuevos[(p.pk, lote)].paso
     ]
@@ -190,8 +251,9 @@ def capturar_valores(
             if (p.pk, lote) in bajan
         ]
         raise CapturaRechazada(f"Para bajar {', '.join(cuales)} escribe el motivo.")
+    iguales = len(pares) - len(cambian)
     if not cambian:
-        return []
+        return Registro([], siguieron_igual=iguales, cambiaron=cambiaron)
     con_maistro = piden_maistro(cambian)
     if con_maistro:
         _exigir_maistro(obra, maistro)
@@ -220,7 +282,7 @@ def capturar_valores(
     FotoDeAvance.objects.bulk_create(
         FotoDeAvance(captura=captura, clave=c) for captura in creadas for c in claves
     )
-    return creadas
+    return Registro(creadas, len(cambian) - len(bajan), len(bajan), iguales, cambiaron)
 
 
 def pasos(cargos, *, al: datetime.date | None = None) -> dict[tuple[int, int | None], int]:
@@ -242,6 +304,27 @@ def pasos(cargos, *, al: datetime.date | None = None) -> dict[tuple[int, int | N
     )
     hechos = {(partida, lote): paso for partida, lote, paso in ultimas}
     return {par: hechos.get(par, 0) for par in pares}
+
+
+def ultimas(cargos) -> dict[tuple[int, int | None], tuple[int, reglas.Instantanea | None]]:
+    """El paso de hoy de cada cargo, como `pasos`, y, si su última captura se hizo en cantidad,
+    su instantánea (`reglas.Instantanea`): con qué medida se capturó. (0, None) sin ninguna.
+    Una consulta: la de `pasos`, con la instantánea."""
+    pares = {vigente.par_de_pk(cargo) for cargo in cargos}
+    ultimas = (
+        CapturaDeAvance.objects.filter(partida__in={partida for partida, _ in pares})
+        .order_by("partida", "lote", "-id")
+        .distinct("partida", "lote")
+        .values_list("partida", "lote", "paso", "medida_cantidad", "medida_total", "medida_unidad")
+    )
+    hechas = {
+        (partida, lote): (
+            paso,
+            None if total is None else reglas.Instantanea(cantidad, total, unidad),
+        )
+        for partida, lote, paso, cantidad, total, unidad in ultimas
+    }
+    return {par: hechas.get(par, (0, None)) for par in pares}
 
 
 class Origen(enum.Enum):

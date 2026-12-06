@@ -10,6 +10,7 @@ from django.contrib.auth import get_user_model
 from django.urls import reverse
 
 from avance import capturas, reglas
+from avance.tests.rejilla import en_porcentaje, se_captura
 from avance.tests.utiles import (
     barda_y_losa_en_el_edificio_1,
     el_maistro,
@@ -78,13 +79,11 @@ def test_la_hoja_del_lote_rotula_en_solo_lectura_la_que_quedo_fuera_con_su_paso(
     fila = elemento(html, f"[data-renglon={g.fuera.pk}]")
     assert "Ahora fuera de los lotes" in fila
     assert ">50 %<" in elemento(fila, "[data-paso]")
-    assert 'name="partida"' not in fila
-    assert 'name="tocar"' not in fila
+    assert not se_captura(fila)
     # Control: la otra del lote, con su paso, se captura.
     otra = elemento(html, f"[data-renglon={g.otra.pk}]")
     assert ">25 %<" in elemento(otra, "[data-paso]")
-    assert 'name="partida"' in otra
-    assert 'name="tocar"' in otra
+    assert se_captura(otra)
     assert "fuera de los lotes" not in otra
 
 
@@ -96,19 +95,18 @@ def test_las_demas_del_lote_se_capturan_desde_la_hoja_y_la_que_quedo_fuera_no(
     def mandar(partida):
         return client.post(
             _hoja_de_antes(g),
-            {
-                "partida": [partida.pk],
-                "paso": 75,
-                "foto": [foto_de_avance(archivos_en_memoria, g.obra)],
-                "maistro": el_maistro(g.obra).pk,
-                "mandar": 1,
-            },
+            en_porcentaje(
+                [partida],
+                75,
+                foto=[foto_de_avance(archivos_en_memoria, g.obra)],
+                maistro=el_maistro(g.obra).pk,
+            ),
         )
 
-    rechazo = elemento(_html(mandar(g.fuera)), "[data-rechazo]")
+    rechazo = texto(elemento(_html(mandar(g.fuera)), "[data-rechazo]"))
     capturada = mandar(g.otra)
 
-    assert "Marca al menos una partida" in rechazo
+    assert "ahora está fuera de los lotes: su avance se ve, pero no se captura" in rechazo
     assert capturada.status_code == 302
     pasos = capturas.pasos([(g.otra, g.de_antes), (g.fuera, g.de_antes)])
     assert pasos[(g.otra.pk, g.de_antes.pk)] == 75
@@ -292,10 +290,10 @@ def test_lo_capturado_en_su_lote_de_antes_se_conserva_y_se_ve(client, replica_fu
     fila = elemento(html, f"[data-renglon={g.fuera.pk}]")
     assert "Ahora fuera de los lotes" in fila
     assert ">50 %<" in elemento(fila, "[data-paso]")
-    assert 'name="tocar"' not in fila
+    assert not se_captura(fila)
     assert capturas.pasos([(g.fuera, g.de_antes)])[(g.fuera.pk, g.de_antes.pk)] == 50
     # Control: los Muros del mismo lote sí se capturan desde la hoja.
-    assert 'name="tocar"' in elemento(html, f"[data-renglon={g.muros(2).pk}]")
+    assert se_captura(elemento(html, f"[data-renglon={g.muros(2).pk}]"))
 
 
 def test_la_version_que_la_regresa_a_su_lote_la_vuelve_a_capturar(
@@ -335,7 +333,7 @@ def test_la_hoja_del_lote_retirado_rotula_la_que_quedo_fuera(client, archivos_en
     fila = elemento(html, f"[data-renglon={antes.pk}]")
     assert "Ahora fuera de los lotes" in fila
     assert ">50 %<" in elemento(fila, "[data-paso]")
-    assert 'name="tocar"' not in fila
+    assert not se_captura(fila)
 
 
 @pytest.fixture
@@ -707,7 +705,7 @@ def test_la_hoja_de_avance_dice_donde_esta_hoy_cada_una(client, barda_y_losa, ar
     assert "Ahora fuera de los lotes: su avance se ve, pero no se captura." in fila(cimentacion)
     assert "Retirada: su avance se ve, pero no se captura." in fila(barda)
     # Control: la que se queda se captura y no lleva rótulo.
-    assert 'name="tocar"' in elemento(html, f"[data-renglon={losa.pk}]")
+    assert se_captura(elemento(html, f"[data-renglon={losa.pk}]"))
     assert "Ahora" not in fila(losa)
 
 

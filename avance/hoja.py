@@ -6,7 +6,8 @@ captura.
 
 Las partidas vigentes del lote van en el orden del presupuesto, agrupadas por etiqueta de
 ubicación (cada grupo donde sale la primera vez; sin etiqueta, todo el edificio), con su paso
-de hoy y si se captura (`avance.reglas`). Aparte, en solo lectura, las que tienen avance en este
+de hoy, la instantánea de su última captura si se hizo en cantidad, y si se captura
+(`avance.reglas`). Aparte, en solo lectura, las que tienen avance en este
 lote y ya no son de él: retiradas, o movidas a otro lote o fuera de los lotes por una versión
 nueva. En un lote retirado nada se captura.
 """
@@ -24,12 +25,14 @@ from presupuesto.models import Lote, PartidaDeControl, Presupuesto
 
 @dataclass
 class PartidaEnLaHoja:
-    """Una partida de la hoja con su paso de hoy en el lote y, si no se captura, por qué."""
+    """Una partida de la hoja con su paso de hoy en el lote, con qué medida se capturó la última
+    vez (`instantanea`, None si no fue en cantidad) y, si no se captura, por qué."""
 
     partida: PartidaDeControl
     lote: Lote | None  # el de la captura (el de la hoja)
     paso: int
     solo_lectura: str = ""  # por qué no se captura; vacío si se captura
+    instantanea: reglas.Instantanea | None = None
 
     @property
     def capturable(self) -> bool:
@@ -82,10 +85,11 @@ def de(presupuesto: Presupuesto, lote: Lote | None = None) -> Hoja:
     movidas = [p for p in vigentes if p.pk in con_avance and p.lote_id != lote_pk]
     ya_no += [p for p in retiradas if p.pk in con_avance and p.lote_id != lote_pk]
     por_que_no = reglas.por_que_no(presupuesto.obra, [(p, lote_pk) for p in suyas])
-    pasos = capturas.pasos([(p, lote_pk) for p in suyas + movidas + ya_no])
+    ultimas = capturas.ultimas([(p, lote_pk) for p in suyas + movidas + ya_no])
 
     def fila(partida, solo_lectura="") -> PartidaEnLaHoja:
-        return PartidaEnLaHoja(partida, lote, pasos[(partida.pk, lote_pk)], solo_lectura)
+        paso, instantanea = ultimas[(partida.pk, lote_pk)]
+        return PartidaEnLaHoja(partida, lote, paso, solo_lectura, instantanea)
 
     def capturable(partida) -> PartidaEnLaHoja:
         motivo = por_que_no[(partida, lote_pk)]

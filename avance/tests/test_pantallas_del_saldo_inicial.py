@@ -11,6 +11,7 @@ from django.urls import reverse
 
 from avance import saldo_inicial
 from avance.models import CapturaDeAvance
+from avance.tests.rejilla import en_porcentaje, se_captura
 from avance.tests.utiles import edificio_1_con_diez, el_maistro
 from compras.tests.utiles import arboleda
 from cuentas.tests.montos import muestra_monto
@@ -116,17 +117,16 @@ def test_con_el_saldo_abierto_la_hoja_lo_dice_y_no_captura(client, g, abierto, a
     # Con el maistro y la foto, el saldo abierto es la única razón para rechazarla.
     mandar = client.post(
         url,
-        {
-            "partida": [g.muros(1).pk],
-            "paso": "50",
-            "foto": [foto_de_avance(archivos_en_memoria, g.obra)],
-            "maistro": el_maistro(g.obra).pk,
-            "mandar": "1",
-        },
+        en_porcentaje(
+            [g.muros(1)],
+            50,
+            foto=[foto_de_avance(archivos_en_memoria, g.obra)],
+            maistro=el_maistro(g.obra).pk,
+        ),
     )
 
     assert "saldo inicial de avance" in html
-    assert 'name="tocar"' not in html and 'name="paso"' not in html
+    assert not se_captura(html) and 'name="paso"' not in html
     assert "saldo inicial de avance" in partida and 'name="paso"' not in partida
     error = elemento(mandar.content.decode(), "[data-rechazo]")
     assert "nadie captura avance hasta que lo cierre" in error
