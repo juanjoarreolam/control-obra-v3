@@ -2,27 +2,38 @@
 arriba)."""
 
 import contextlib
+import datetime
 from decimal import Decimal as D
+from types import SimpleNamespace
 
 from django.contrib.auth import get_user_model
 
 from avance import alcance
+from avance.models import CapturaDeAvance
 from compras.tests.utiles import arboleda
 from cuentas.models import Contratista
 from obras.models import Maistro
-from obras.tests.utiles import crear_maistro
+from obras.tests.utiles import asignar, crear_maistro, crear_usuario
 from presupuesto import partidas, vigente
-from presupuesto.models import PartidaDeControl, Renglon
+from presupuesto.models import PartidaDeControl, Presupuesto, Renglon, RenglonDeVersion
 from presupuesto.tests import opus_sintetico
 from presupuesto.tests.utiles import (
     BARDA,
+    CIMBRA_DE_LOSA,
     LOSA,
+    MALLA_DE_LOSA,
+    TRABES,
     archivo_sintetico,
     barda_y_losa_tras_la_version,
+    cimentacion,
     con_barda_y_losa_en_el_edificio_1,
+    con_cimentacion_y_losas,
+    concepto_de_la_losa,
     elegir_barda_y_losa,
     partida_de_opus,
+    prototipo_de_cimentacion_y_losas,
     publicar_sintetico,
+    renglon_de_opus,
 )
 
 # El muro partido vive en la raíz (almacén y compras no dependen de avance); se reexporta para
@@ -213,3 +224,90 @@ def publicar_la_version_de_barda_y_losa(g) -> None:
     for nombre in ("muros_1", "cimentacion_1", "barda", "losa"):
         partida = PartidaDeControl.objects.select_related("lote").get(pk=getattr(g, nombre).pk)
         setattr(g, nombre, partida)
+
+
+# Las partidas con medida del avance (#23, spec #20) en el Edificio 1 de `con_cimentacion_y_losas`:
+# «Cimbra de losa» (la cimbra de «LOSA N1»), «Losa de azotea» (la malla de «LOSA N2», con ese
+# nombre corto) y «Muro de block» (las trabes de «LOSA N1», con ese nombre corto), conceptos; y el
+# agrupador «CIMENTACION» («CIMENTACION EDIFICIO», con ese nombre corto), sin medida.
+CIMBRA_1 = concepto_de_la_losa(1, 1, CIMBRA_DE_LOSA)
+LOSA_DE_AZOTEA_1 = concepto_de_la_losa(1, 2, MALLA_DE_LOSA)
+MURO_DE_BLOCK_1 = concepto_de_la_losa(1, 1, TRABES)
+CIMENTACION_1 = cimentacion(1)
+MEDIDAS_DEL_EDIFICIO_1 = {
+    CIMBRA_1: ("40", "M2"),
+    LOSA_DE_AZOTEA_1: ("51.80", "M3"),
+    MURO_DE_BLOCK_1: ("120", "M2"),
+}
+
+
+def medir(presupuesto, opus_id: int, cantidad: str, unidad: str) -> None:
+    """La cantidad y la unidad del concepto con ese ID de Opus en la versión vigente, como si Opus
+    las trajera: su medida del avance."""
+    la_vigente = Presupuesto.objects.get(pk=presupuesto.pk).vigente_id
+    RenglonDeVersion.objects.filter(
+        version=la_vigente, renglon=renglon_de_opus(presupuesto, opus_id)
+    ).update(cantidad=D(cantidad), unidad=unidad)
+
+
+def con_medidas(obra, control) -> SimpleNamespace:
+    """Publica `con_cimentacion_y_losas` (dos edificios) en la obra y control de obra elige
+    «Cimbra de losa» (40 M2), «Losa de azotea» (51.80 M3), «Muro de block» (120 M2) y el agrupador
+    «CIMENTACION», del Edificio 1 (con sus réplicas en el 2). Con un residente que captura y el
+    maistro mayor «Maistro A», activo en la obra. Devuelve todo eso, las partidas como las lee la
+    hoja (`vigente.partidas`)."""
+    presupuesto = prototipo_de_cimentacion_y_losas(obra, edificios=2)
+    nombres = {
+        LOSA_DE_AZOTEA_1: "Losa de azotea",
+        MURO_DE_BLOCK_1: "Muro de block",
+        CIMENTACION_1: "CIMENTACION",
+    }
+    partidas.elegir(
+        control,
+        presupuesto,
+        [renglon_de_opus(presupuesto, i) for i in (CIMBRA_1, *nombres)],
+        nombres={renglon_de_opus(presupuesto, i): nombre for i, nombre in nombres.items()},
+    )
+    for opus_id, (cantidad, unidad) in MEDIDAS_DEL_EDIFICIO_1.items():
+        medir(presupuesto, opus_id, cantidad, unidad)
+    residente = crear_usuario("residente")
+    asignar(residente, "residente", obra)
+    por_su_renglon = {p.renglon.opus_id: p for p in vigente.partidas(presupuesto)}
+    return SimpleNamespace(
+        obra=obra,
+        presupuesto=presupuesto,
+        residente=residente,
+        maistro=crear_maistro(obra, nombre="Maistro A"),
+        cimbra=por_su_renglon[CIMBRA_1],
+        losa=por_su_renglon[LOSA_DE_AZOTEA_1],
+        muro=por_su_renglon[MURO_DE_BLOCK_1],
+        cimentacion=por_su_renglon[CIMENTACION_1],
+    )
+
+
+def version_nueva_con(presupuesto, medidas: dict) -> None:
+    """Publica una versión nueva del presupuesto de `con_medidas` con las mismas medidas, salvo
+    las que se le den por ID de Opus (`{CIMBRA_1: ("36", "M2")}`)."""
+    publicar_sintetico(presupuesto.obra, con_cimentacion_y_losas(2))
+    nuevas = {**MEDIDAS_DEL_EDIFICIO_1, **medidas}
+    for opus_id, (cantidad, unidad) in nuevas.items():
+        medir(presupuesto, opus_id, cantidad, unidad)
+
+
+def ya_en(datos, partida, paso: int, medida: tuple[str, str, str] | None = None, **campos):
+    """La partida de `datos` (`con_medidas`) ya está en `paso` en su lote: una captura de antes,
+    del residente, con la instantánea `medida` (cantidad, total y unidad) si se capturó en
+    cantidad. Escrita directo en la base: es el punto de partida de una prueba."""
+    cantidad, total, unidad = medida or (None, None, "")
+    return CapturaDeAvance.objects.create(
+        obra=datos.obra,
+        partida=partida,
+        lote_id=partida.lote_id,
+        paso=paso,
+        fecha=datetime.date(2026, 10, 1),
+        capturada_por=datos.residente,
+        medida_cantidad=cantidad and D(cantidad),
+        medida_total=total and D(total),
+        medida_unidad=unidad,
+        **campos,
+    )

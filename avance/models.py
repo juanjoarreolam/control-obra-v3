@@ -21,7 +21,40 @@ class Paso(models.IntegerChoices):
     COMPLETO = 100, "100 %"
 
 
-class CapturaDeAvance(models.Model):
+class _ConSuMedida(models.Model):
+    """La instantánea de la medida del avance con que se capturó (ADR 0031): la cantidad
+    acumulada hecha, el total y la unidad de la medida en ese momento. Vacía si se capturó en %.
+    No manda dinero: el avance guardado es el paso, un % entero.
+
+    La base exige que vayan los tres juntos o ninguno, con total mayor que cero y cantidad mayor o
+    igual a cero (`_medida_completa_o_ninguna`); no topa la cantidad en el total: lo de más que lo
+    presupuestado se guarda tal cual."""
+
+    # Con la precisión y el largo de la cantidad y la unidad de la versión (`RenglonDeVersion`).
+    medida_cantidad = models.DecimalField(
+        max_digits=24, decimal_places=6, null=True, blank=True, help_text="La cantidad hecha."
+    )
+    medida_total = models.DecimalField(
+        max_digits=24, decimal_places=6, null=True, blank=True, help_text="El total de la medida."
+    )
+    medida_unidad = models.CharField(max_length=40, blank=True, default="")
+
+    class Meta:
+        abstract = True
+
+
+def _medida_completa_o_ninguna(nombre: str) -> models.CheckConstraint:
+    ninguna = models.Q(medida_cantidad__isnull=True, medida_total__isnull=True, medida_unidad="")
+    completa = models.Q(
+        medida_cantidad__isnull=False,
+        medida_cantidad__gte=0,
+        medida_total__isnull=False,
+        medida_total__gt=0,
+    ) & ~models.Q(medida_unidad="")
+    return models.CheckConstraint(condition=ninguna | completa, name=nombre)
+
+
+class CapturaDeAvance(_ConSuMedida):
     """Registro del paso de una partida de control en un lote (vacío en un presupuesto sin
     lotes), con la fecha de hoy y quien lo capturó. Inmutable: se corrige con otra captura.
 
@@ -59,11 +92,18 @@ class CapturaDeAvance(models.Model):
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(paso__gte=0, paso__lte=100), name="captura_de_0_a_100"
-            )
+            ),
+            _medida_completa_o_ninguna("captura_con_su_medida_completa_o_sin_ella"),
         ]
 
     def __str__(self) -> str:
         return f"{self.partida.en(self.lote)}: {porciento(self.paso)}"
+
+    @property
+    def mas_de_lo_presupuestado(self) -> bool:
+        """Si se capturó en cantidad y la cantidad pasó del total de su medida: se guardó al 100 %
+        con la cantidad real (ADR 0031)."""
+        return self.medida_total is not None and self.medida_cantidad > self.medida_total
 
 
 class FotoDeAvance(models.Model):
@@ -112,7 +152,7 @@ class SaldoInicialDeAvance(models.Model):
         return self.cerrado_en is None
 
 
-class PasoDelSaldoInicial(models.Model):
+class PasoDelSaldoInicial(_ConSuMedida):
     """El paso de una partida de control en un lote (vacío sin lotes) mientras se captura el
     saldo inicial. Se guarda lote por lote y se cambia hasta cerrar; no es avance todavía."""
 
@@ -133,6 +173,7 @@ class PasoDelSaldoInicial(models.Model):
             models.CheckConstraint(
                 condition=models.Q(paso__gte=0, paso__lte=100), name="saldo_de_0_a_100"
             ),
+            _medida_completa_o_ninguna("saldo_con_su_medida_completa_o_sin_ella"),
         ]
 
     def __str__(self) -> str:

@@ -4,6 +4,7 @@
 
     cifra(valor, *, decimales=4, miles=True) -> str   # 1234.50000 → «1,234.5»
     exacta(valor) -> str                                # sin redondear ni separar miles
+    con_sus_decimales(valor) -> str                     # 12.345678 → «12.345678»; con miles
     sin_coma_de_miles(texto) -> str                     # «1,234.5 » → «1234.5»; «1,5» se queda
 
 Sin ceros de relleno. `exacta` es para lo que se vuelve a capturar o se compara (un campo de un
@@ -33,6 +34,13 @@ def cifra(valor, *, decimales: int | None = 4, miles: bool = True) -> str:
 
 def exacta(valor) -> str:
     return cifra(valor, decimales=None, miles=False)
+
+
+def con_sus_decimales(valor) -> str:
+    """Con todos los decimales que trae y con separador de miles: lo que se lee junto a un campo
+    para escribirlo tal cual (`sin_coma_de_miles` lo lee de vuelta), como el total de la medida
+    del avance («de 1,234.5 M2», «de 12.345678 M3»)."""
+    return cifra(valor, decimales=None)
 
 
 def sin_coma_de_miles(texto: str) -> str:

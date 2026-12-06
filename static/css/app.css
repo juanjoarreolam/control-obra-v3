@@ -1515,6 +1515,10 @@ a.avance__paso:focus-visible { z-index: 2; }
 .avance__valor .avance__pasos { flex: 1 1 18rem; grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .avance__campo-otra { display: inline-flex; align-items: center; gap: 0.5rem; }
 .avance__campo-otra input { width: 4.5rem; min-height: var(--control); }
+.avance__cantidad { display: flex; flex-direction: column; gap: 0.25rem; }
+.avance__cantidad label { font-weight: 550; }
+.avance__campo-cantidad { display: inline-flex; align-items: center; gap: 0.5rem; }
+.avance__campo-cantidad input { width: 9rem; min-height: var(--control); font-variant-numeric: tabular-nums; }
 .avance__en-masa { display: flex; flex-direction: column; gap: 1rem; padding: 0.875rem; margin: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radio); }
 .avance__en-masa legend { padding: 0 0.25rem; font-weight: 650; }
 .avance__en-masa label { display: block; font-weight: 550; }
@@ -2413,6 +2417,7 @@ details.desglose[open] > .tabla { margin-top: 0.25rem; }
    fotos» al final, tras la partida. «Con fotos» no es un estado: lleva el punto neutro de la
    etiqueta, no el azul de «en curso». */
 .etiqueta--fuera-de-explosion { --punto: var(--warning-dot); color: var(--warning-text); }
+.etiqueta--de-mas { --punto: var(--warning-dot); color: var(--warning-text); }
 /* En el escritorio partida y personas se acomodan en dos líneas si hace falta: la fecha y la
    cantidad no se salen de la tabla. */
 @media (min-width: 40rem) {

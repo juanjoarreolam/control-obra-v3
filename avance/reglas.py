@@ -9,6 +9,15 @@ palabras.
     porcentaje_escrito(texto) -> int       # PorcentajeInvalido si no es uno
     porcentaje_elegido(eleccion, otro) -> int | None
                                 -> el de un atajo o, con `OTRA`, el escrito; None sin elegir
+    cantidad_escrita(texto) -> Decimal      # CantidadInvalida si no es una
+    porcentaje_de(cantidad, total) -> int
+                                -> el % de la cantidad acumulada hecha contra el total de su
+                                   medida: 100 solo si lo completa; si no, truncado
+    Cantidad(hecha)             -> un avance escrito en cantidad, que la captura convierte con la
+                                   medida que pone el servidor (`vigente.medidas`)
+    valor_elegido(eleccion, otro, cantidad) -> int | Cantidad | None
+                                -> el de un formulario con atajos, «Otra» y, si la partida tiene
+                                   medida, el campo de la cantidad; None sin ninguno
     por_que_no(obra, pares, pendientes=None)
                                 -> {(partida, pk del lote): NoSeCaptura | None}
     motivo_en_un_lote_ajeno(partida)
@@ -28,6 +37,7 @@ ve y no cambia. De la vigente que no es del lote, las reglas distinguen la que h
 (`partida.lote`) de la que una versión dejó fuera de los lotes: es el único lugar donde se decide.
 """
 
+from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from enum import Enum
 
@@ -39,13 +49,27 @@ from presupuesto.vigente import Cargo
 ATAJOS = tuple(Paso.values)
 POR_PORCENTAJE = "El avance es un % entero de 0 a 100."
 OTRA = "otra"  # la opción de un formulario que trae el % escrito en su campo, no un atajo
+# Los de una cantidad de la versión (`RenglonDeVersion.cantidad`, decimal(24,6)), que son los de
+# la instantánea de la medida de una captura.
+DECIMALES_DE_LA_CANTIDAD = 6
+_CIFRAS_ENTERAS_DE_LA_CANTIDAD = 18
 
 
-class PorcentajeInvalido(ValueError):
+class ValorInvalido(ValueError):
+    """Lo escrito o elegido no es un avance: ni un % (`PorcentajeInvalido`) ni una cantidad
+    (`CantidadInvalida`). El mensaje dice por qué, para quien lo escribió."""
+
+
+class PorcentajeInvalido(ValorInvalido):
     """Lo escrito no es un % entero de 0 a 100; el mensaje es `POR_PORCENTAJE`."""
 
     def __init__(self):
         super().__init__(POR_PORCENTAJE)
+
+
+class CantidadInvalida(ValorInvalido):
+    """Lo escrito no es una cantidad acumulada hecha: no se lee como cifra, es negativa, no cabe o
+    trae más decimales de los que se guardan."""
 
 
 def es_porcentaje(valor) -> bool:
@@ -75,6 +99,63 @@ def porcentaje_elegido(eleccion, otro="") -> int | None:
     if not eleccion:
         return None
     return porcentaje_escrito(otro if eleccion == OTRA else eleccion)
+
+
+@dataclass(frozen=True)
+class Cantidad:
+    """Un avance escrito en la cantidad acumulada hecha (`cantidad_escrita`), no en %: la captura
+    la convierte a % (`porcentaje_de`) contra la medida del avance de la partida en el lote, que
+    lee el servidor y no manda el formulario."""
+
+    hecha: Decimal
+
+
+def valor_elegido(eleccion, otro="", cantidad="") -> "int | Cantidad | None":
+    """El valor de un formulario de captura: la cantidad escrita en su campo (`Cantidad`) o el %
+    de los atajos y «Otra» (`porcentaje_elegido`). None si no trae ninguno. `ValorInvalido` si
+    lo escrito no se lee (`CantidadInvalida`, `PorcentajeInvalido`) o si trae una cantidad y
+    un % a la vez: no se adivina cuál manda."""
+    if not str(cantidad or "").strip():
+        return porcentaje_elegido(eleccion, otro)
+    if (eleccion or "").strip():
+        raise ValorInvalido("Escribe la cantidad o elige el %, no los dos.")
+    return Cantidad(cantidad_escrita(cantidad))
+
+
+def cantidad_escrita(texto) -> Decimal:
+    """La cantidad acumulada hecha escrita en un campo («1,234.5»), leída con la regla común de la
+    app (`almacen.cifras.sin_coma_de_miles`): «1,5» no es una cifra. `CantidadInvalida`, con su
+    porqué, si no se lee como cifra (vacío, texto, «Infinity»), si es negativa, si no cabe o si
+    trae más de `DECIMALES_DE_LA_CANTIDAD` decimales. El cero sí es una cantidad."""
+    escrito = str(texto or "").strip()
+    try:
+        leida = Decimal(sin_coma_de_miles(escrito))
+    except InvalidOperation:
+        leida = None
+    if leida is None or not leida.is_finite():
+        raise CantidadInvalida(
+            f"«{escrito}» no se lee como cifra: escribe la cantidad como 18 o 1,234.5."
+        )
+    if leida < 0:
+        raise CantidadInvalida("La cantidad hecha no puede ser negativa.")
+    if leida.adjusted() >= _CIFRAS_ENTERAS_DE_LA_CANTIDAD:
+        raise CantidadInvalida(
+            f"La cantidad no cabe: lleva a lo más {_CIFRAS_ENTERAS_DE_LA_CANTIDAD} cifras enteras."
+        )
+    if leida != leida.quantize(Decimal(1).scaleb(-DECIMALES_DE_LA_CANTIDAD)):
+        raise CantidadInvalida(f"La cantidad lleva a lo más {DECIMALES_DE_LA_CANTIDAD} decimales.")
+    return leida
+
+
+def porcentaje_de(cantidad: Decimal, total: Decimal) -> int:
+    """El % de avance de la cantidad acumulada hecha contra el total de la medida de la partida
+    (ADR 0031): 100 si la cantidad llega al total o lo pasa; si no, cantidad × 100 ÷ total
+    truncado, que da a lo más 99 (99.9 de 100 es 99). Con decimales exactos, sin punto flotante:
+    0.29 de 1 es 29, no 28. El único lugar de la app que convierte una cantidad a % (lo vigila
+    `tests/test_una_sola_conversion_a_porcentaje.py`). El total es mayor que cero."""
+    if cantidad >= total:
+        return 100
+    return int((cantidad * 100) // total)
 
 
 class NoSeCaptura(Enum):
