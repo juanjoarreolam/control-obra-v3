@@ -687,6 +687,26 @@ def test_copiar_sigue_casando_por_posicion(client):
     ]
 
 
+def test_copiar_deja_fuera_a_la_pendiente_para_control_de_obra_y_copia_las_demas(client, s):
+    _en_el_1(s)
+    # Una versión mete al Firme del Edificio 2 en su Cimentación, que es partida: las dos quedan
+    # pendientes y no entran en el saldo, aunque sus posiciones del Edificio 1 tengan qué copiar.
+    publicar_sintetico(s.obra, con_cimentacion_y_losas(2, movidos={FIRME[2]: CIMENTACION[2]}))
+    _medir(s.presupuesto, MEDIDAS)
+    copiables = saldo_inicial.del_lote_anterior(s.presupuesto, s.muros[2].lote)
+    assert copiables[s.cimentacion[2].pk] == 40
+
+    respuesta = _guardar(client, s, 2, copiar="1")
+
+    assert respuesta.status_code == 302
+    assert _guardado(s.cimentacion[2]) is None and _guardado(s.firme[2]) is None
+    # Control: Muros, que sí entra, se copió.
+    assert _guardado(s.muros[2]) == (45, None, None, "")
+    assert "no entra en el saldo inicial" in texto(
+        _renglon(_pantalla(client, s, 2), s.cimentacion[2])
+    )
+
+
 def test_el_primer_lote_sigue_sin_copiar(client, s):
     assert 'name="copiar"' not in _pantalla(client, s, 1)
     assert 'name="copiar"' in _pantalla(client, s, 2)  # control: el segundo sí

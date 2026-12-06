@@ -314,6 +314,25 @@ def test_si_el_total_cambio_la_cantidad_sale_del_porcentaje_y_se_marca(client, h
     assert llevaba(html, h.a) == ("16.56", "46 %", True)
 
 
+@pytest.mark.parametrize(
+    ("unidad_de_hoy", "esperado"),
+    [("ML", ("18.4", "46 %", True)), ("m2", ("18.5", "46 %", False))],
+    ids=["otra_unidad", "la_misma_escrita_distinto"],
+)
+def test_si_la_unidad_cambio_con_el_mismo_total_la_cantidad_sale_del_porcentaje_y_se_marca(
+    client, h, unidad_de_hoy, esperado
+):
+    """18.5 M2 no son 18.5 ML: la cantidad de la última captura solo se lleva si se hizo contra
+    el total y la unidad de hoy. «m2» sí es la misma unidad que «M2»."""
+    medir(h.presupuesto, OPUS_A, "40", unidad_de_hoy)
+    ya_en(h, h.a, 46, ("18.5", "40", "M2"))
+
+    html = _hoja(client, h.residente, h)
+
+    assert llevaba(html, h.a) == esperado
+    assert _medida(html, h.a)[1] == "40"
+
+
 def test_tras_una_captura_en_porcentaje_la_cantidad_sale_del_porcentaje(client, h):
     medir(h.presupuesto, OPUS_A, "40", "M2")
     ya_en(h, h.a, 46, ("18.5", "40", "M2"))
