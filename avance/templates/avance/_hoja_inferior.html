@@ -1,0 +1,37 @@
+{% load del_avance %}{% comment %}El panel inferior de la hoja de avance en el celular (#27 de la spec #20): lo abre y lo llena static/js/hoja-de-avance-en-el-celular.js al tocar una partida de la lista; sin JavaScript no sale. Con el nombre abreviado de la partida y cuál es de su grupo, lo que llevaba, el nombre completo y la liga a su historial plegados, los atajos (`pasos`), el campo con su unidad, el interruptor «Cantidad | %» (solo con medida), el % en vivo con su aviso, y «‹» y «Siguiente partida ›». Al abrir no enfoca el campo: los atajos se tocan sin teclado. Sus campos no llevan nombre: lo que se captura va al «Hoy» del renglón, que es lo que se manda.
+
+Los atajos y el interruptor llevan su `aria-pressed` del script, que es el que abre el panel.
+
+Marcas: `data-hoja-inferior`, `data-hoja-panel`, `data-cerrar-hoja` (el fondo y ×), `data-hoja-grupo`, `data-hoja-posicion`, `data-hoja-nombre`, `data-hoja-llevaba`, `data-hoja-derivada`, `data-hoja-completo` (el plegable), `data-hoja-nombre-completo`, `data-hoja-historial`, `data-atajo`, `data-hoja-valor` (el campo), `data-hoja-sufijo`, `data-hoja-modo` y `data-hoja-en` (el interruptor), `data-hoja-en-vivo`, `data-hoja-aviso`, `data-hoja-anterior` y `data-hoja-siguiente`.{% endcomment %}
+<div class="hoja-inferior" data-hoja-inferior hidden>
+  <div class="hoja-inferior__fondo" data-cerrar-hoja></div>
+  <section class="hoja-inferior__panel" role="dialog" aria-modal="true" aria-labelledby="hoja-inferior-nombre" data-hoja-panel>
+    <div class="hoja-inferior__cab">
+      <p class="hoja-inferior__ruta"><span data-hoja-grupo></span> · <span data-hoja-posicion></span></p>
+      <button type="button" class="hoja-inferior__cerrar" aria-label="Cerrar" data-cerrar-hoja>×</button>
+    </div>
+    <h2 id="hoja-inferior-nombre" class="hoja-inferior__nombre" tabindex="-1" data-hoja-nombre></h2>
+    <p class="hoja-inferior__llevaba"><span data-hoja-llevaba></span> <abbr title="Sale del % por el total de hoy: la última captura no se hizo contra este total" data-hoja-derivada hidden>≈</abbr></p>
+    <details class="hoja-inferior__completo" data-hoja-completo>
+      <summary>Nombre completo e historial</summary>
+      <p data-hoja-nombre-completo></p>
+      <a href="#" data-hoja-historial>Historial de la partida ›</a>
+    </details>
+    <div class="avance__pasos hoja-inferior__atajos" role="group" aria-label="Atajos">
+      {% for paso in pasos %}<button type="button" class="avance__paso" data-atajo="{{ paso }}">{{ paso|porciento }}</button>{% endfor %}
+    </div>
+    <div class="hoja-inferior__captura">
+      <label class="hoja-inferior__campo"><span class="solo-lector" data-hoja-rotulo>Cantidad acumulada hecha</span><input type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next" data-hoja-valor><span class="hoja-inferior__sufijo" data-hoja-sufijo></span></label>
+      <div class="avance__pasos hoja-inferior__modo" role="group" aria-label="Capturar en" data-hoja-modo>
+        <button type="button" class="avance__paso" data-hoja-en="cantidad">Cantidad</button>
+        <button type="button" class="avance__paso" data-hoja-en="porcentaje">%</button>
+      </div>
+    </div>
+    <p class="hoja-inferior__en-vivo" aria-live="polite" data-hoja-en-vivo></p>
+    <p class="hoja-inferior__aviso" aria-live="polite" data-hoja-aviso></p>
+    <div class="hoja-inferior__nav">
+      <button type="button" class="boton boton--secundario" aria-label="Partida anterior" data-hoja-anterior>‹</button>
+      <button type="button" class="boton" data-hoja-siguiente>Siguiente partida ›</button>
+    </div>
+  </section>
+</div>

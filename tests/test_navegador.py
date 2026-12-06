@@ -204,6 +204,22 @@ def test_mide_si_un_campo_deja_leer_entero_lo_que_lleva(pagina):
     assert not se_lee_entero(pagina.locator("#cortado"))
 
 
+_SIN_SCRIPTS = '<noscript><p id="sin">Sin JavaScript</p></noscript>'
+
+
+def test_abrir_sin_javascript_abre_la_pagina_como_sin_scripts(navegador):
+    quien = crear_usuario("quien-mide")
+
+    sin = abrir(navegador, quien, "/", CELULAR, javascript=False)
+    sin.set_content(_SIN_SCRIPTS)
+    con = abrir(navegador, quien, "/", CELULAR)
+    con.set_content(_SIN_SCRIPTS)
+
+    assert sin.locator("#sin").is_visible()
+    # Control: con JavaScript, lo de `noscript` no se pinta.
+    assert con.locator("#sin").count() == 0
+
+
 # Controles de 44 × 44, 44 × 43 y 43 × 44 px, y uno oculto, sin caja.
 CONTROLES = """<body style="margin: 0">
 <button id="cumple" style="width: 44px; height: 44px; padding: 0; border: 0"></button>

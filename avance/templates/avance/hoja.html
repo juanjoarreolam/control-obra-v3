@@ -61,6 +61,8 @@
             <label class="avance__paso" data-modo="porcentaje"><input type="radio" name="capturar-en" value="porcentaje"><span>%</span></label>
           </div>
         </fieldset>
+        {# En el celular: la lista marca en lugar de abrir el panel (static/js/hoja-de-avance-en-el-celular.js). #}
+        <button type="button" class="boton boton--secundario rejilla__seleccionar" data-seleccionar-varias>Seleccionar varias</button>
         <div class="rejilla__en-bloque" data-en-bloque>
           <span class="tenue" data-marcadas aria-live="polite">Ninguna marcada</span>
           <button type="button" class="boton boton--secundario" data-completas>Completas</button>
@@ -105,9 +107,12 @@
       <div class="panel-de-avance" data-envio>
         <div class="panel-de-avance__fila">
           <p class="panel-de-avance__resumen" data-resumen aria-live="polite">Escribe solo lo que cambió: en las partidas con medida, la cantidad acumulada hecha; en las demás, el % entero. Vacío quiere decir sin cambio.</p>
+          {# En el celular, con JavaScript, el motivo y las fotos van guardados tras este botón hasta que hacen falta. #}
+          <button type="button" class="boton boton--secundario panel-de-avance__motivo-y-fotos" aria-expanded="false" data-motivo-y-fotos hidden>Motivo y fotos</button>
           <button type="submit" name="registrar" value="1" class="boton" data-registrar>Registrar avance</button>
         </div>
         <p class="errores" role="alert" data-error-envio hidden></p>
+        <div class="panel-de-avance__plegables" data-plegables>
         <details class="panel-de-avance__plegable" data-plegable="motivo" open>
           <summary>Motivo y comentario</summary>
           <div class="campos">
@@ -126,7 +131,9 @@
           <summary>Fotos</summary>
           {% include "avance/_fotos.html" with ayuda="Quedan en cada partida que sube. Tómalas con la cámara o elígelas de la galería." %}
         </details>
+        </div>
       </div>
+      {% include "avance/_hoja_inferior.html" %}
     {% endif %}
   </form>
   {% if captura %}
@@ -135,6 +142,7 @@
     <script src="{% static 'js/cantidad-escrita.js' %}" defer></script>
     <script src="{% static 'js/avance-en-vivo.js' %}" defer></script>
     <script src="{% static 'js/rejilla-de-avance.js' %}" defer></script>
+    <script src="{% static 'js/hoja-de-avance-en-el-celular.js' %}" defer></script>
   {% endif %}
 
   {% if rejilla.otras %}
@@ -143,7 +151,7 @@
         <h2 id="otras">Ya no son de {% if hoja.lote %}este lote{% else %}este presupuesto{% endif %}</h2>
       </div>
       <p class="tenue">Conservan su avance aquí, que se ve y ya no se captura.</p>
-      <div class="tabla tabla--apilada">
+      <div class="tabla tabla--apilada tabla--rejilla">
         <table>
           <thead>
             <tr>

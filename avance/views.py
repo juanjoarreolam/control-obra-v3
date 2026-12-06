@@ -133,6 +133,7 @@ def _hoja(request, presupuesto: Presupuesto, lote: Lote | None):
         "comentario": vuelta.comentario,
         "fotos": vuelta.fotos,
         "maximo_de_fotos": capturas.FOTOS,
+        "pasos": reglas.ATAJOS,
         **_selector_de_maistro(
             presupuesto.obra,
             [(fila.partida, fila.lote) for fila in la_hoja.capturables],

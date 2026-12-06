@@ -19,6 +19,23 @@
 // - Al mandar viajan solo los renglones que cambian, cada uno con el % que tenía al abrir la hoja
 //   (tenia-<pk>): el servidor rechaza solo el que otra persona capturó mientras tanto.
 //
+// En el celular (por debajo de 64rem), la misma rejilla es la lista con su panel inferior
+// (static/js/hoja-de-avance-en-el-celular.js, que la página carga después): ese script la captura
+// con lo que este le da en window.rejillaDeAvance, y mientras está encendido (data-con-panel en el
+// formulario) el panel de envío habla como el celular («Registrar avance» sin número, «Sin cambios
+// todavía») y la acción en bloque se aplica sin preguntar a las que suben y dice cuántas se quedan
+// como iban.
+//
+//   rejillaDeAvance.filas                 -> los renglones capturables, en el orden de la hoja:
+//                                            {tr, pk, tenia, total, vista, unidad, nombre, grupo,
+//                                             en, campos, marca, estado: {vacio | invalido |
+//                                             porcentaje, excede, cambia, baja}}
+//   rejillaDeAvance.poner(fila, en, texto) -> escribe en su «Hoy» (cantidad o %) y vuelve a contar
+//   rejillaDeAvance.oir(funcion)          -> funcion(fila) cada vez que un renglón se vuelve a leer
+//   rejillaDeAvance.resumir()             -> el panel de envío, otra vez
+//   rejillaDeAvance.contarMarcadas()      -> tras marcar o desmarcar casillas
+//   rejillaDeAvance.maximoDeFotos
+//
 // La página la carga solo a quien captura (con «Capturar avance», en un lote vigente y sin el saldo
 // inicial abierto), después de cantidad-escrita.js y avance-en-vivo.js. Archivo estático y sin nada
 // en línea: lo exige la CSP (config/settings.py).
@@ -35,6 +52,13 @@
   var PORCENTAJE = "porcentaje";
   var MENOS = "−";
   var maximoDeFotos = parseInt(formulario.dataset.maximo, 10) || 5;
+  var anchoDeCelular = window.matchMedia("(max-width: 63.99rem)");
+  var oyentes = [];
+
+  // ¿Se captura con la lista del celular? Con su panel encendido y por debajo de 64rem.
+  function celular() {
+    return anchoDeCelular.matches && formulario.hasAttribute("data-con-panel");
+  }
 
   function plural(n, una, varias) {
     return n === 1 ? una : varias;
@@ -217,6 +241,9 @@
       );
     }
     fila.aviso.hidden = !fila.aviso.firstChild;
+    oyentes.forEach(function (oyente) {
+      oyente(fila);
+    });
   }
 
   // ── El panel ──
@@ -251,9 +278,12 @@
   function resumir() {
     var c = cuenta();
     var n = c.cambian.length;
-    registrar.textContent = "Registrar avance (" + n + ")";
+    var enElCelular = celular();
+    registrar.textContent = n || !enElCelular ? "Registrar avance (" + n + ")" : "Registrar avance";
     if (!n && !c.invalidas) {
-      resumen.textContent = "Sin cambios: escribe en «Hoy» lo que avanzó.";
+      resumen.textContent = enElCelular
+        ? "Sin cambios todavía"
+        : "Sin cambios: escribe en «Hoy» lo que avanzó.";
       return;
     }
     var partes = [n + " " + plural(n, "cambia", "cambian")];
@@ -288,11 +318,13 @@
     }
   }
 
-  // Con el panel pegado al pie, lo que toma el foco con Tab o un clic se acomoda sobre él.
+  // Con el panel pegado al pie, lo que toma el foco con Tab o un clic se acomoda sobre él (y sobre
+  // la navegación de abajo del celular, que es lo que lo separa del pie).
   function margenDeFoco() {
-    var pegado = getComputedStyle(panel).position === "sticky";
+    var estilo = getComputedStyle(panel);
+    var pegado = estilo.position === "sticky";
     document.documentElement.style.scrollPaddingBottom = pegado
-      ? panel.offsetHeight + 24 + "px"
+      ? panel.offsetHeight + (parseFloat(estilo.bottom) || 0) + 8 + "px"
       : "";
   }
   if (window.ResizeObserver) {
@@ -468,6 +500,21 @@
       aplicar();
       return;
     }
+    if (celular()) {
+      // En el celular se aplica sin preguntar a las que suben; las demás se quedan como iban.
+      aplicar();
+      var quedan = iguales + bajarian;
+      var cuantas =
+        quedan === marcas.length && quedan > 1
+          ? "las " + quedan + " se quedan como iban"
+          : quedan + " " + plural(quedan, "se queda como iba", "se quedan como iban");
+      decir(
+        "De " + plural(marcas.length, "la marcada", "las " + marcas.length + " marcadas") + ", " +
+          cuantas + ": la acción en bloque solo sube.",
+        false
+      );
+      return;
+    }
     var partes = [];
     if (iguales) {
       partes.push(iguales + " " + plural(iguales, "quedaría igual", "quedarían igual"));
@@ -546,11 +593,20 @@
     var suben = c.cambian.length - c.bajan;
     var faltan = [];
     var foco = null;
+    var enElCelular = celular();
     if (c.invalidas) {
       evento.preventDefault();
       var invalida = filas.find(function (fila) {
         return fila.estado.invalido;
       });
+      if (enElCelular) {
+        falla(
+          c.invalidas + " " + plural(c.invalidas, "partida tiene", "partidas tienen") +
+            " algo que no es un número válido: ábrela y corrígelo o bórralo.",
+          null
+        );
+        return;
+      }
       falla(
         c.invalidas + " " + plural(c.invalidas, "partida tiene", "partidas tienen") +
           " una cifra que no es válida: corrígela o bórrala.",
@@ -560,7 +616,12 @@
     }
     if (!c.cambian.length) {
       evento.preventDefault();
-      falla("No hay cambios que registrar: no se registró nada.", null);
+      falla(
+        enElCelular
+          ? "No has cambiado ninguna partida."
+          : "No hay cambios que registrar: no se registró nada.",
+        null
+      );
       return;
     }
     var propias = c.cambian.some(function (fila) {
@@ -622,4 +683,19 @@
   contarMarcadas();
   todo();
   margenDeFoco();
+
+  window.rejillaDeAvance = {
+    filas: filas,
+    poner: function (fila, en, texto) {
+      escribir(fila, en, texto);
+      pintar(fila);
+      resumir();
+    },
+    oir: function (oyente) {
+      oyentes.push(oyente);
+    },
+    resumir: resumir,
+    contarMarcadas: contarMarcadas,
+    maximoDeFotos: maximoDeFotos,
+  };
 })();
