@@ -85,6 +85,28 @@ def test_la_cantidad_que_no_es_una_cifra_negativa_o_con_mas_decimales_se_rechaza
     assert isinstance(rechazo.value, reglas.ValorInvalido)  # lo atrapa la pantalla con el %
 
 
+# La cantidad que lleva a un %: la inversa, hacia arriba, para que escrita de vuelta dé el mismo %.
+
+
+@pytest.mark.parametrize(
+    ("paso", "total", "cantidad"),
+    [
+        (33, "51.80", "17.094"),  # exacta
+        (33, "2.123456", "0.700741"),  # 0.70074048: hacia abajo, 0.700740 daría 32 %
+        (25, "2.123457", "0.530865"),  # 0.53086425: hacia abajo, 0.530864 daría 24 %
+        (0, "2.123456", "0"),
+        (100, "2.123456", "2.123456"),
+    ],
+)
+def test_la_cantidad_que_lleva_a_un_porcentaje_va_hacia_arriba_y_de_vuelta_da_el_mismo(
+    paso, total, cantidad
+):
+    derivada = reglas.cantidad_al(paso, D(total))
+
+    assert derivada == D(cantidad)
+    assert reglas.porcentaje_de(derivada, D(total)) == paso
+
+
 # La lectura de un valor de formulario: la cantidad escrita o el % elegido (un atajo u «Otra»).
 
 
@@ -115,6 +137,17 @@ def test_la_cantidad_y_un_porcentaje_a_la_vez_se_rechazan_sin_adivinar_cual_mand
     # Control positivo: cada uno solo sí es un valor.
     assert reglas.valor_elegido("50", "", "") == 50
     assert reglas.valor_elegido("", "", "18") == reglas.Cantidad(D("18"))
+
+
+def test_la_cantidad_y_el_porcentaje_escritos_en_un_renglon_de_la_hoja_se_rechazan():
+    with pytest.raises(reglas.ValorInvalido) as rechazo:
+        reglas.valor_escrito(porcentaje="40", cantidad="18")
+
+    assert str(rechazo.value) == "Escribe la cantidad o el %, no los dos."
+    # Control positivo: cada uno solo sí es un valor, y el otro con solo espacios no cuenta.
+    assert reglas.valor_escrito(porcentaje="40", cantidad="  ") == 40
+    assert reglas.valor_escrito(porcentaje="", cantidad="18") == reglas.Cantidad(D("18"))
+    assert reglas.valor_escrito(porcentaje=" ", cantidad=" ") is None
 
 
 @pytest.mark.parametrize(

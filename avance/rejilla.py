@@ -80,12 +80,12 @@ class Rejilla:
 
 @dataclass(frozen=True)
 class Envio:
-    """Lo que mandó el formulario, leído sin validar: lo escrito en cada «Hoy» (`{pk: (en,
-    texto)}`, solo lo que no va vacío) y el % que tenía cada renglón al abrir (`{pk: %}`)."""
+    """Lo que mandó el formulario, leído sin validar: lo escrito en cada «Hoy» (`{pk: {en:
+    texto}}`, solo lo que no va vacío; con `CANTIDAD` y `PORCENTAJE` si el renglón trajo los
+    dos) y el % que tenía cada renglón al abrir (`{pk: %}`)."""
 
-    escritos: dict[int, tuple[str, str]] = field(default_factory=dict)
+    escritos: dict[int, dict[str, str]] = field(default_factory=dict)
     tenia: dict[int, int] = field(default_factory=dict)
-    en_los_dos: frozenset[int] = frozenset()  # los que trajeron su cantidad y su %
 
     def solo(self, pks) -> "Envio":
         """Lo escrito en esos renglones, nada más."""
@@ -94,21 +94,20 @@ class Envio:
     def para_capturar(self, la_hoja: hoja.Hoja) -> tuple[dict, dict]:
         """Lo que se registra: `{(partida, pk del lote): valor}` de cada renglón con algo
         escrito (`reglas.valor_escrito`) y `{(partida, pk del lote): %}` de lo que se vio al
-        abrir. `EnvioRechazado` si un valor no se lee, con la partida en su porqué, o si un
-        renglón no es de la hoja."""
+        abrir. `EnvioRechazado` si un valor no se lee o el renglón trae su cantidad y su % (lo
+        dice `reglas.valor_escrito`), con la partida en su porqué, o si un renglón no es de la
+        hoja."""
         lote = la_hoja.lote.pk if la_hoja.lote else None
         por_pk = {fila.partida.pk: fila.partida for fila in la_hoja.filas + la_hoja.otras}
         valores, vistos = {}, {}
-        for pk, (en, texto) in self.escritos.items():
+        for pk, escrito in self.escritos.items():
             partida = por_pk.get(pk)
             if partida is None:
                 raise EnvioRechazado(
                     "Una de las partidas que mandaste no está en esta hoja: vuelve a abrirla."
                 )
             try:
-                if pk in self.en_los_dos:
-                    raise reglas.ValorInvalido("Escribe la cantidad o el %, no los dos.")
-                valor = reglas.valor_escrito(**{en: texto})
+                valor = reglas.valor_escrito(**escrito)
             except reglas.ValorInvalido as rechazo:
                 raise EnvioRechazado(f"«{partida.nombre}»: {rechazo}") from None
             if valor is None:
@@ -122,21 +121,16 @@ class Envio:
 def leer(post) -> Envio:
     """Lo que manda el formulario de la hoja: lo escrito en «Hoy» de cada renglón, sin lo que va
     vacío o con solo espacios, y el % que tenía al abrir. Si un renglón trae su cantidad y su %,
-    va como escrito en los dos: `para_capturar` lo rechaza."""
-    escritos: dict[int, tuple[str, str]] = {}
+    van los dos: `para_capturar` lo rechaza."""
+    escritos: dict[int, dict[str, str]] = {}
     tenia: dict[int, int] = {}
-    en_los_dos = set()
     for nombre, texto in post.items():
         if hoy := _HOY.fullmatch(nombre):
-            if not texto.strip():
-                continue
-            pk = int(hoy[2])
-            if pk in escritos:
-                en_los_dos.add(pk)
-            escritos.setdefault(pk, (hoy[1], texto))
+            if texto.strip():
+                escritos.setdefault(int(hoy[2]), {})[hoy[1]] = texto
         elif (visto := _TENIA.fullmatch(nombre)) and texto.strip().isdigit():
             tenia[int(visto[1])] = int(texto)
-    return Envio(escritos, tenia, frozenset(en_los_dos))
+    return Envio(escritos, tenia)
 
 
 def de(
@@ -151,7 +145,9 @@ def de(
 
     def renglon(fila: hoja.PartidaEnLaHoja, medida: vigente.Medida | None) -> Renglon:
         pk = fila.partida.pk
-        en, escrito = envio.escritos.get(pk, (CANTIDAD if medida else PORCENTAJE, ""))
+        # Lo escrito al volver, en el campo en que vino (el primero, si trajo los dos).
+        vacio = (CANTIDAD if medida else PORCENTAJE, "")
+        en, escrito = next(iter(envio.escritos.get(pk, {}).items()), vacio)
         if medida is None:
             en = PORCENTAJE  # sin medida, «Hoy» va en %, aunque se haya mandado una cantidad
         return Renglon(

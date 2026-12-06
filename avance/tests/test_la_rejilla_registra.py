@@ -15,7 +15,17 @@ import pytest
 
 from avance import capturas, reglas, saldo_inicial
 from avance.models import CapturaDeAvance
-from avance.tests.rejilla import abrir, enviar, hoy, llevaba, rechazo, registrar, renglon, url
+from avance.tests.rejilla import (
+    abrir,
+    enviar,
+    formulario,
+    hoy,
+    llevaba,
+    rechazo,
+    registrar,
+    renglon,
+    url,
+)
 from avance.tests.utiles import (
     CUATRO,
     OPUS_A,
@@ -86,6 +96,11 @@ def _ultima(partida) -> CapturaDeAvance:
 
 def _html(respuesta) -> str:
     return respuesta.content.decode()
+
+
+def _tenia(html: str, partida) -> str:
+    """El % que el renglón de la hoja manda como visto al abrirla (`tenia-<pk>`)."""
+    return formulario(html)[f"tenia-{partida.pk}"]
 
 
 def _sube(client, h, valores: dict, foto, **opciones):
@@ -360,6 +375,24 @@ def test_un_valor_invalido_rechaza_el_envio_entero_con_su_porque(
     assert CapturaDeAvance.objects.count() == antes  # ni la A, que era válida
 
 
+def test_la_cantidad_y_el_porcentaje_en_el_mismo_renglon_rechazan_el_envio_entero(
+    client, h, foto
+):
+    """El renglón con medida tiene dos campos, el de la cantidad y, con el interruptor, el del %;
+    si llegan los dos escritos no se adivina cuál manda."""
+    antes = CapturaDeAvance.objects.count()
+    los_dos = {f"porcentaje-{h.a.pk}": "40"}
+
+    respuesta = _sube(client, h, {h.a: "25.90", h.d: "3"}, foto, **los_dos)
+
+    assert respuesta.status_code == 200
+    assert rechazo(_html(respuesta)) == f"«{h.a.nombre}»: Escribe la cantidad o el %, no los dos."
+    assert CapturaDeAvance.objects.count() == antes  # ni la D, que era válida
+    # Control: con solo la cantidad en A, el mismo envío se registra.
+    assert _sube(client, h, {h.a: "25.90", h.d: "3"}, foto).status_code == 302
+    assert (_paso(h.a), _paso(h.d)) == (50, 60)
+
+
 @pytest.mark.parametrize(
     ("cual", "escrito", "paso", "cantidad"),
     [
@@ -400,6 +433,30 @@ def test_tras_un_rechazo_la_hoja_vuelve_con_todo_lo_escrito(client, h, foto):
     assert re.search(rf'<option value="{h.maistro.pk}" selected', html)
 
 
+def test_tras_un_rechazo_cada_renglon_sigue_mandando_el_porcentaje_que_se_vio_al_abrir(
+    client, h, foto
+):
+    ya_en(h, h.a, 25)
+    ya_en(h, h.d, 40)
+    abierta = abrir(client, h.residente, h)
+    ya_en(h, h.a, 75)  # otra persona, mientras capturo
+    mando = {h.a: ("porcentaje", "40"), h.d: ("porcentaje", "60")}
+
+    sin_foto = _html(enviar(client, h, mando, abierta=abierta, maistro=h.maistro.pk))
+
+    assert rechazo(sin_foto) == SUBIR_PIDE_FOTO
+    # La hoja vuelve con el % de hoy en «Llevaba», pero cada renglón manda el que se vio al abrir.
+    assert llevaba(sin_foto, h.a)[1] == "75 %"
+    assert (_tenia(sin_foto, h.a), _tenia(sin_foto, h.d)) == ("25", "40")
+    # Reenviada como volvió, ya con la foto y un motivo: lo que otra persona capturó en A no se
+    # pisa con una baja a 40 %, y D sí se registra.
+    reenvio = enviar(
+        client, h, {}, abierta=sin_foto, fotos=[foto], motivo=MOTIVO, maistro=h.maistro.pk
+    )
+    assert (_paso(h.a), _paso(h.d)) == (75, 60)
+    assert "data-cambio" in renglon(_html(reenvio), h.a)
+
+
 # Lo que cambió mientras se capturaba
 
 
@@ -425,6 +482,32 @@ def test_la_que_cambio_mientras_capturabas_se_rechaza_sola_y_b_se_registra(clien
     assert llevaba(html, h.a)[1] == "75 %"
     assert "data-cambio" not in renglon(html, h.b)
     assert mensajes(html)[0] == "Avance registrado: 1 subió; ninguna bajó ni siguió igual."
+
+
+def test_tras_lo_que_cambio_la_hoja_vuelve_con_lo_registrado_limpio_y_lo_rechazado_al_dia(
+    client, h, foto
+):
+    ya_en(h, h.a, 25)
+    abierta = abrir(client, h.residente, h)
+    ya_en(h, h.a, 75)  # otra persona
+    mando = {h.a: ("porcentaje", "40"), h.b: ("porcentaje", "50")}
+
+    respuesta = enviar(client, h, mando, abierta=abierta, fotos=[foto], maistro=h.maistro.pk)
+
+    html = _html(respuesta)
+    assert (_paso(h.a), _paso(h.b)) == (75, 50)
+    # B, recién registrada: su «Hoy» vuelve vacío, y lleva y manda como visto su 50 % de ahora.
+    assert f'name="cantidad-{h.b.pk}" value=""' in hoy(html, h.b)
+    assert llevaba(html, h.b) == ("249.4", "50 %", True)
+    assert _tenia(html, h.b) == "50"
+    # A, la que cambió: conserva lo que escribí y ya manda como visto el 75 % de hoy.
+    assert f'name="porcentaje-{h.a.pk}" value="40"' in hoy(html, h.a)
+    assert _tenia(html, h.a) == "75"
+    # Reenviada como volvió, con el motivo de la baja: A se registra y B no se vuelve a capturar.
+    reenvio = enviar(client, h, {}, abierta=html, motivo=MOTIVO, maistro=h.maistro.pk)
+    assert reenvio.status_code == 302
+    assert (_paso(h.a), _paso(h.b)) == (40, 50)
+    assert CapturaDeAvance.objects.filter(partida=h.b).count() == 1
 
 
 def test_lo_rechazado_por_cambiar_no_pide_foto_ni_maistro(client, h):

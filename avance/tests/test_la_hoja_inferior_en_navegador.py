@@ -42,6 +42,7 @@ from avance.tests.lista_en_el_celular import (
     teclado,
     tocar,
 )
+from avance.tests.utiles import medir, renglon_de_la_rejilla
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from tests.bucket_en_el_navegador import admitir_el_bucket
 
@@ -489,6 +490,25 @@ def test_b_en_porcentaje_con_33_pasa_a_cantidad_y_sigue_en_33(navegador, h):
     assert campo(pagina).input_value() == "17.094"
     assert en_vivo(pagina) == "17.094 M3 · 33 %"  # no 32
     assert aviso(pagina) == f"sigue en 33 %: {SIN_CAMBIO}"
+
+
+def test_la_cantidad_de_un_porcentaje_va_hacia_arriba_para_no_perder_un_punto(navegador, h):
+    """Con un total que no da cantidades exactas a seis decimales (C, de 2.123457 LOTE): el 25 %
+    son 0.53086425 y el 33 %, 0.70074081. Hacia abajo, 0.530864 y 0.70074 serían 24 y 32 %."""
+    medir(h.presupuesto, renglon_de_la_rejilla(3, 1), "2.123457", "LOTE")
+    pagina = _abrir_en(navegador, h, "c")
+
+    atajo(pagina, 25).click()
+    con_el_atajo = (campo(pagina).input_value(), en_vivo(pagina))
+    modo(pagina, "porcentaje").click()
+    escribir(pagina, "33")
+    en_porcentaje = en_vivo(pagina)
+    modo(pagina, "cantidad").click()
+
+    assert con_el_atajo == ("0.530865", "0.530865 LOTE · 25 %")
+    assert en_porcentaje == "0.700741 LOTE · 33 %"
+    assert campo(pagina).input_value() == "0.700741"
+    assert en_vivo(pagina) == "0.700741 LOTE · 33 %"
 
 
 # «Siguiente partida ›»
