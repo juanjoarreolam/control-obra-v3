@@ -497,6 +497,26 @@ def test_muros_en_18_de_40_reenviado_tras_una_version_de_36_no_se_mueve(client, 
     assert _guardado(s.muros[1]) == (55, D("20"), D("36"), "M2")
 
 
+def test_lo_que_otro_guardo_antes_del_candado_no_se_pisa_con_lo_que_se_leyo(s, monkeypatch):
+    """Dos personas guardan el mismo lote a la vez. Lo que la otra guardó en Muros (20 de 40 M2,
+    50 %) entre que este guardado leyó el lote y tomó el candado se queda: Muros no viene en este
+    envío y conserva lo de bajo el candado, no los 18 de 40 que se leyeron antes."""
+    _guardar_en(s, 1, {s.muros[1]: reglas.Cantidad(D("18"))})
+    bloquear = saldo_inicial._bloquear
+
+    def la_otra_guarda_antes(obra):
+        PasoDelSaldoInicial.objects.filter(partida=s.muros[1]).update(
+            paso=50, medida_cantidad=D("20")
+        )
+        return bloquear(obra)
+
+    monkeypatch.setattr(saldo_inicial, "_bloquear", la_otra_guarda_antes)
+    _guardar_en(s, 1, {s.firme[1]: 33, s.muros[1]: None})
+
+    assert _guardado(s.muros[1]) == (50, D("20"), D("40"), "M2")
+    assert _guardado(s.firme[1]) == (33, None, None, "")  # control: lo que este mandó
+
+
 # Un valor inválido rechaza el envío entero
 
 

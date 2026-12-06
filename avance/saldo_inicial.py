@@ -52,7 +52,12 @@ from django.db import transaction
 from django.utils import timezone
 
 from avance import reglas
-from avance.models import CapturaDeAvance, PasoDelSaldoInicial, SaldoInicialDeAvance
+from avance.models import (
+    CapturaDeAvance,
+    PasoDelSaldoInicial,
+    SaldoInicialDeAvance,
+    campos_de_la_medida,
+)
 from cuentas import historial
 from cuentas.fechas import fecha
 from obras.models import Obra
@@ -145,13 +150,19 @@ def guardar(presupuesto: Presupuesto, lote: Lote | None, valores: dict) -> None:
     instantánea aunque una versión nueva haya cambiado el total. Un % no lleva instantánea.
 
     Valida con las filas del lote (`filas`, con sus medidas), que arma antes de tomar el candado de
-    la obra: bajo él no se lee el presupuesto. Todo o nada: `SaldoRechazado` si una partida no
-    es del lote o está pendiente, si un valor no es un % o si una cantidad es para una partida
-    sin medida."""
+    la obra: bajo él no se lee el presupuesto. Lo guardado que se conserva se vuelve a leer bajo
+    el candado: lo que otra persona guardó en el lote mientras tanto no se pisa con lo que se leyó
+    antes. Todo o nada: `SaldoRechazado` si una partida no es del lote o está pendiente, si un
+    valor no es un % o si una cantidad es para una partida sin medida."""
     del_lote = filas(presupuesto, lote)
     obra = _bloquear(presupuesto.obra)
     saldo = _abierto(obra)
+    lote_pk = lote.pk if lote else None
     por_pk = {fila.partida.pk: fila for fila in del_lote}
+    guardados = {
+        g.partida_id: g
+        for g in PasoDelSaldoInicial.objects.filter(saldo=saldo, lote=lote_pk, partida__in=por_pk)
+    }
     nombre = lote.nombre if lote else presupuesto.nombre
     guardar = {}
     for partida, valor in valores.items():
@@ -163,8 +174,7 @@ def guardar(presupuesto: Presupuesto, lote: Lote | None, valores: dict) -> None:
                 f"«{fila.partida.nombre}» está pendiente para control de obra: no entra en el "
                 "saldo inicial."
             )
-        guardar[fila.partida.pk] = _lo_que_se_guarda(fila, valor)
-    lote_pk = lote.pk if lote else None
+        guardar[fila.partida.pk] = _lo_que_se_guarda(fila, valor, guardados.get(fila.partida.pk))
     PasoDelSaldoInicial.objects.filter(saldo=saldo, lote=lote_pk, partida__in=guardar).delete()
     PasoDelSaldoInicial.objects.bulk_create(
         PasoDelSaldoInicial(saldo=saldo, partida_id=partida, lote_id=lote_pk, **campos)
@@ -172,10 +182,11 @@ def guardar(presupuesto: Presupuesto, lote: Lote | None, valores: dict) -> None:
     )
 
 
-def _lo_que_se_guarda(fila: PartidaEnElSaldo, valor) -> dict:
-    """El paso y la instantánea que guarda la fila con ese valor (ver `guardar`)."""
+def _lo_que_se_guarda(fila: PartidaEnElSaldo, valor, guardado) -> dict:
+    """El paso y la instantánea que guarda la fila con ese valor (ver `guardar`); sin valor, lo
+    `guardado` bajo el candado, tal cual."""
     if valor is None:
-        return _instantanea(fila.guardado) if fila.guardado else {"paso": 0}
+        return _tal_cual(guardado) if guardado else {"paso": 0}
     if isinstance(valor, reglas.Cantidad):
         if fila.medida is None:
             raise SaldoRechazado(
@@ -184,23 +195,16 @@ def _lo_que_se_guarda(fila: PartidaEnElSaldo, valor) -> dict:
             )
         return {
             "paso": reglas.porcentaje_de(valor.hecha, fila.medida.total),
-            "medida_cantidad": valor.hecha,
-            "medida_total": fila.medida.total,
-            "medida_unidad": fila.medida.unidad,
+            **campos_de_la_medida(valor.hecha, fila.medida.total, fila.medida.unidad),
         }
     if not reglas.es_porcentaje(valor):
         raise SaldoRechazado(reglas.POR_PORCENTAJE)
     return {"paso": valor}
 
 
-def _instantanea(guardado) -> dict:
-    """El paso de lo guardado (un paso del saldo) con su instantánea, para llevarlo tal cual."""
-    return {
-        "paso": guardado.paso,
-        "medida_cantidad": guardado.medida_cantidad,
-        "medida_total": guardado.medida_total,
-        "medida_unidad": guardado.medida_unidad,
-    }
+def _tal_cual(guardado: PasoDelSaldoInicial) -> dict:
+    """Lo guardado (un paso del saldo) tal cual: su paso y su instantánea."""
+    return {"paso": guardado.paso, **guardado.campos_de_su_medida}
 
 
 def vecinos(presupuesto: Presupuesto, lote: Lote) -> tuple[Lote | None, Lote | None]:
@@ -346,7 +350,7 @@ def cerrar(quien, obra) -> Cierre:
             obra=obra,
             partida=g.partida,
             lote_id=g.lote_id,
-            **_instantanea(g),
+            **_tal_cual(g),
             fecha=obra.fecha_de_corte,
             capturada_por=quien,
             saldo_inicial=True,
