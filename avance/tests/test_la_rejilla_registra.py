@@ -558,6 +558,19 @@ def test_si_la_que_mande_sigue_como_la_vi_se_registra(client, h, foto):
     assert _paso(h.a) == 40
 
 
+@pytest.mark.parametrize("visto", ["²", "abc"], ids=["superindice", "texto"])
+def test_un_tenia_armado_que_no_es_un_entero_se_lee_como_sin_el_que_tenia(client, h, foto, visto):
+    """«²» es un dígito para `isdigit` pero `int` no lo lee: un envío armado a mano con él no
+    truena (500); el renglón se lee como el que no manda el % que tenía al abrir, igual que
+    «abc», y se registra."""
+    ya_en(h, h.a, 25)
+
+    respuesta = _sube(client, h, {h.a: ("porcentaje", "40")}, foto, **{f"tenia-{h.a.pk}": visto})
+
+    assert respuesta.status_code == 302
+    assert _paso(h.a) == 40
+
+
 def test_si_todas_las_que_mande_cambiaron_no_se_registra_nada_y_cada_una_lo_dice(client, h, foto):
     ya_en(h, h.a, 25)
     ya_en(h, h.d, 40)
