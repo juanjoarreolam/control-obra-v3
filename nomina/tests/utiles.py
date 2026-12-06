@@ -21,7 +21,7 @@ from decimal import Decimal as D
 
 from avance.models import CapturaDeAvance
 from presupuesto.tests import opus_sintetico
-from presupuesto.tests.utiles import con_jornales_distintos
+from presupuesto.tests.utiles import archivo_sintetico, con_jornales_distintos
 
 MURO_POR_M2 = D("113.40")
 
@@ -45,6 +45,53 @@ def muros_del_edificio_1_de(m2) -> bytes:
     proyecto = opus_sintetico.tablas().proyecto
     proyecto = {**proyecto, "ImporteTotal": proyecto["ImporteTotal"] + extra}
     return con_jornales_distintos(renglones=renglones, proyecto=proyecto)
+
+
+def muros_del_edificio_1_de_2345_60_y_2600() -> bytes:
+    """El sintético con «Muros» del Edificio 1 (renglón 21, con su concepto 22, 40 m2) de
+    $2,345.60 de mano de obra a salario base y $2,600.00 a salario real, los del #22 de la spec
+    #20. Su muro (703) lleva su propia cuadrilla (211: 1 albañil a $500 y 0.5 peones a $300, $650
+    la jornada), 0.1 jornada por m2: 65 por m2 a salario real y, con el peón a $434.52 de salario
+    base, 0.1 × (369.14 + 0.5 × 434.52) = 58.64 por m2 a salario base. Los muros de los otros
+    edificios siguen con la cuadrilla de siempre."""
+    recursos = [
+        *opus_sintetico.recursos(),
+        opus_sintetico.recurso(211, "CU-ALB-B", "Cuadrilla albañil + ½ peón", "jor", 2, "650", 2),
+        opus_sintetico.recurso(703, "C-MURO-B", "Muro de block", "m2", 7, "97.95", 2),
+    ]
+    componentes = [
+        *opus_sintetico.componentes(),
+        opus_sintetico.linea(211, 201, "1", "500"),
+        opus_sintetico.linea(211, 202, "0.5", "150"),
+        opus_sintetico.linea(703, 601, "0.02", "26"),
+        opus_sintetico.linea(703, 211, "0.1", "65"),
+        opus_sintetico.linea(703, 301, "0.03", "1.95"),
+        opus_sintetico.linea(703, 501, "0.05", "5"),
+    ]
+    mano_de_obra = [
+        {**m, "SalarioBase": D("434.52")} if m["RecursoId"] == 202 else m
+        for m in opus_sintetico.mano_de_obra()
+    ] + [{"RecursoId": 211, "SalarioBase": D("650"), "FactorDeSalarioReal": D("1")}]
+    menos = MURO_POR_M2 * 40 - D("3918.00")  # 4,536 del muro de siempre contra 40 × 97.95
+    renglones = []
+    for renglon in opus_sintetico.renglones():
+        rid = renglon["RenglonDePresupuestoId"]
+        if rid == 22:
+            renglon.update(RecursoConceptoId=703, PrecioUnitario=D("97.95"), Total=D("3918.00"))
+        elif rid == 21:
+            renglon["Total"] = D("3918.00")
+        elif rid in (1, 2, 3, 20):
+            renglon["Total"] -= menos
+        renglones.append(renglon)
+    proyecto = opus_sintetico.tablas().proyecto
+    proyecto = {**proyecto, "ImporteTotal": proyecto["ImporteTotal"] - menos}
+    return archivo_sintetico(
+        recursos=recursos,
+        componentes=componentes,
+        mano_de_obra=mano_de_obra,
+        renglones=renglones,
+        proyecto=proyecto,
+    )
 
 
 def dar_a_un_contratista(alcance, *cargos) -> None:
