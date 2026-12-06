@@ -17,7 +17,7 @@
           {% for r in grupo.filas %}
             <tr data-renglon>
               <td class="estimados__partida"><strong data-nombre-de-la-partida>{{ r.partida.nombre }}</strong> <span class="tenue">{{ r.partida.presupuesto.nombre }}</span></td>
-              <td data-etiqueta="Paso estimado" class="numero estimados__dato">{{ r.anterior }} %</td>
+              <td data-etiqueta="Paso estimado" class="numero estimados__dato">{{ r.anterior|porciento }}</td>
               <td data-etiqueta="Paso al fin del periodo" class="numero estimados__dato">{{ r.paso|porciento }}{% if r.incremento < 0 %} <span class="etiqueta etiqueta--falta">bajó</span>{% endif %}</td>
               <td data-etiqueta="Precio" class="numero estimados__dato">${{ r.precio|floatformat:"2g" }}</td>
               <td class="numero estimados__importe">{{ r.importe|pesos }}</td>

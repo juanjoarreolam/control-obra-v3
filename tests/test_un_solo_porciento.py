@@ -1,8 +1,11 @@
 """El % de una captura de avance se pinta con un solo formato (`avance.porciento`, en las
 plantillas el filtro `porciento` de `{% load del_avance %}`), para cualquier entero de 0 a 100
 (#22, spec #20). La etiqueta de los pasos (`get_paso_display`) ya no sirve para una captura: sin la
-lista de opciones, la plantilla la pinta vacía sin avisar. Tampoco el paso escrito a mano seguido de
-« %» (`{{ c.paso }} %`), que cada pantalla escribiría a su manera.
+lista de opciones, la plantilla la pinta vacía sin avisar. Tampoco un % escrito a mano, una variable
+sin filtro seguida de « %» (`{{ c.paso }} %`, `{{ r.anterior }} %`), que cada pantalla
+escribiría a su manera: se vigila cualquiera, no solo la que se llama `paso`, porque el paso
+estimado, el base o el de cuando salió del alcance de un contrato también son un % de avance. Los
+demás % de la app (IVA, retenciones, el % físico) pasan por `floatformat` y no la ponen roja.
 
 La actividad programada del programa sigue en pasos (su cambio va en la spec del programa): su
 etiqueta y sus pasos escritos a mano no ponen roja la guarda."""
@@ -17,7 +20,7 @@ DEL_PROGRAMA = "programa/"
 _FUERA = {".venv", "node_modules", "migrations", "tests", "scripts", ".git", ".claude", "docs"}
 
 ETIQUETA_DE_LOS_PASOS = re.compile(r"get_paso_display")
-PASO_A_MANO = re.compile(r"\{\{\s*[\w.]*\bpaso\s*\}\}\s*%")
+A_MANO = re.compile(r"\{\{\s*[\w.]+\s*\}\}\s*%")
 _COMENTARIOS = re.compile(r"\{%\s*comment\s*%\}.*?\{%\s*endcomment\s*%\}|\{#.*?#\}", re.S)
 
 
@@ -35,7 +38,7 @@ def a_mano_en_plantilla(relativo: str, html: str) -> list[str]:
         return []
     sin_comentarios = _COMENTARIOS.sub("", html)
     hallados = ETIQUETA_DE_LOS_PASOS.findall(sin_comentarios)
-    hallados += PASO_A_MANO.findall(sin_comentarios)
+    hallados += A_MANO.findall(sin_comentarios)
     return [f"{relativo}: {hallado}" for hallado in hallados]
 
 
@@ -73,6 +76,10 @@ def test_la_guarda_ve_la_etiqueta_de_los_pasos_y_el_paso_a_mano_en_una_plantilla
         f"{nueva}: {{{{ c.paso }}}} %"
     ]
     assert a_mano_en_plantilla(nueva, "<span>{{paso}}%</span>") == [f"{nueva}: {{{{paso}}}}%"]
+    # Cualquier % de avance escrito a mano, no solo el que se llama `paso`.
+    assert a_mano_en_plantilla(nueva, "<td>{{ r.anterior }} %</td>") == [
+        f"{nueva}: {{{{ r.anterior }}}} %"
+    ]
     # En un comentario no pinta nada.
     assert a_mano_en_plantilla(nueva, "{# {{ c.paso }} % #}<span></span>") == []
 
@@ -93,6 +100,10 @@ def test_control_las_pantallas_del_porcentaje_de_una_captura_usan_el_formato_com
         "avance/templates/avance/partida.html",
         "avance/templates/avance/_partida_en_el_lote.html",
         "avance/templates/avance/saldo_lote.html",
+        "subcontratos/templates/subcontratos/_renglones.html",
+        "subcontratos/templates/subcontratos/_lote_del_alcance.html",
+        "subcontratos/templates/subcontratos/contrato.html",
+        "reportes/templates/reportes/_filas_por_partida.html",
     ]
     for relativo in con_el_filtro:
         html = (RAIZ / relativo).read_text(encoding="utf-8")
@@ -109,6 +120,6 @@ def test_la_actividad_programada_sigue_en_pasos_sin_poner_roja_la_guarda():
     assert "get_paso_display" in modelo
     assert a_mano_en_codigo("programa/models.py", modelo) == []
     plantilla = (RAIZ / "programa/templates/programa/_sugerencia.html").read_text(encoding="utf-8")
-    assert PASO_A_MANO.search(plantilla)
+    assert A_MANO.search(plantilla)
     assert a_mano_en_plantilla("programa/templates/programa/_sugerencia.html", plantilla) == []
     assert a_mano_en_plantilla("avance/templates/avance/_sugerencia.html", plantilla) != []
