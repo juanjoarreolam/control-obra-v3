@@ -375,9 +375,7 @@ def test_un_valor_invalido_rechaza_el_envio_entero_con_su_porque(
     assert CapturaDeAvance.objects.count() == antes  # ni la A, que era válida
 
 
-def test_la_cantidad_y_el_porcentaje_en_el_mismo_renglon_rechazan_el_envio_entero(
-    client, h, foto
-):
+def test_la_cantidad_y_el_porcentaje_en_el_mismo_renglon_rechazan_el_envio_entero(client, h, foto):
     """El renglón con medida tiene dos campos, el de la cantidad y, con el interruptor, el del %;
     si llegan los dos escritos no se adivina cuál manda."""
     antes = CapturaDeAvance.objects.count()
