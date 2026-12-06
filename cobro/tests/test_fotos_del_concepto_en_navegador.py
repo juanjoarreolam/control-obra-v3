@@ -3,7 +3,8 @@ Chromium (spec #20, #26): el JavaScript de fotos de avance (static/js/fotos-de-a
 también usa la rejilla de captura, les sigue sirviendo sin cambio, con su tope de 8.
 
 El bucket es el doble en memoria (`archivos_en_memoria`, del conftest de cobro): el navegador lo
-alcanza por `pagina.route` y la CSP de la prueba admite su origen (`tests.bucket_en_el_navegador`)."""
+alcanza por `pagina.route` y la CSP de la prueba admite su origen
+(`tests.bucket_en_el_navegador`)."""
 
 import pytest
 from django.urls import reverse
