@@ -20,6 +20,7 @@ from nomina.tests.utiles import (
     dar_a_un_contratista,
     el_dia,
     muros_del_edificio_1_de,
+    muros_del_edificio_1_de_2345_60_y_2600,
 )
 from obras.tests.utiles import asignar, crear_maistro, crear_obra, crear_usuario
 from presupuesto import vigente
@@ -392,23 +393,27 @@ def test_dos_maistros_que_suben_la_misma_partida_el_mismo_dia_ganan_cada_uno_su_
 
 
 def test_el_valor_ganado_gana_el_porcentaje_libre_tal_cual(time_machine, archivos_en_memoria):
-    """El % libre (#22): Muros del Edificio 1 de 32.5 m2, propia (1,914.59775 a salario base y
-    2,600.00 a salario real), sube de 0 a 40 % en S y de 40 a 67 % en la siguiente: Chuy gana el 40
-    y luego el 27 % (no el 50 ni el 25, ni los pasos de 50 a 75). Su réplica del Edificio 2, de un
-    contratista, sube de 0 a 40 % en S y no le gana nada a nadie."""
-    g = arboleda(contenido=muros_del_edificio_1_de("32.5"))
+    """El % libre (#22): Muros del Edificio 1, propia, de $2,345.60 de mano de obra a salario base
+    y $2,600.00 a salario real, sube de 0 a 40 % en S y de 40 a 67 % en la siguiente: Chuy gana el
+    40 y luego el 27 % (no el 50 ni el 25, ni los pasos de 50 a 75). Su réplica del Edificio 2, de
+    un contratista, sube de 0 a 40 % en S y no le gana nada a nadie."""
+    g = arboleda(contenido=muros_del_edificio_1_de_2345_60_y_2600())
+    muros = g.muros(1)
+    assert vigente.mano_de_obra([muros])[muros.pk] == vigente.ManoDeObra(D("2345.60"), D("2600.00"))
     chuy = crear_maistro(g.obra, nombre="Chuy Ibarra")
     with alcance_falso() as alcance:
         dar_a_un_contratista(alcance, g.muros(2))
         el_dia(time_machine, MARTES)
-        capturar_con_foto(archivos_en_memoria, g.residente, g.obra, [g.muros(1)], 40, maistro=chuy)
+        capturar_con_foto(archivos_en_memoria, g.residente, g.obra, [muros], 40, maistro=chuy)
         capturar_con_foto(archivos_en_memoria, g.residente, g.obra, [g.muros(2)], 40)
         el_dia(time_machine, MARTES_SIGUIENTE)
-        capturar_con_foto(archivos_en_memoria, g.residente, g.obra, [g.muros(1)], 67, maistro=chuy)
+        capturar_con_foto(archivos_en_memoria, g.residente, g.obra, [muros], 67, maistro=chuy)
 
         ganado = valor_ganado.de_la_obra(g.obra)
 
-    assert _las_dos(ganado, g.obra, S) == {"Chuy Ibarra": (D("765.84"), D("1040.00"))}
+    # No $1,172.80 y $1,300.00 (el 50 %) ni $586.40 y $650.00 (el 25 %); la réplica, nada.
+    assert _las_dos(ganado, g.obra, S) == {"Chuy Ibarra": (D("938.24"), D("1040.00"))}
+    # No $586.40 y $650.00, que darían los pasos de 50 a 75.
     assert _las_dos(ganado, g.obra, MARTES_SIGUIENTE - datetime.timedelta(days=1)) == {
-        "Chuy Ibarra": (D("516.94"), D("702.00"))
+        "Chuy Ibarra": (D("633.31"), D("702.00"))
     }

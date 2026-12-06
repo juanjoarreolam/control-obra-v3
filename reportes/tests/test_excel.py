@@ -21,7 +21,9 @@ from compras.tests.utiles import arboleda
 from nomina import previa
 from obras.tests.utiles import crear_maistro, crear_usuario
 from presupuesto import partidas
+from presupuesto.tests import opus_sintetico
 from presupuesto.tests.utiles import (
+    archivo_sintetico,
     modificado_en_opus,
     muros_del_edificio_1_al_2,
     publicar_sintetico,
@@ -499,17 +501,53 @@ def test_un_lote_de_otra_obra_no_se_descarga(client, g):
     assert client.get(url).status_code == 404
 
 
+def _muros_del_edificio_1_de_2345_60() -> bytes:
+    """El sintético con «Muros» del Edificio 1 (renglón 21, con su concepto 22, 40 m2) de $2,345.60
+    de presupuesto en el reporte, el del #22 de la spec #20: su muro (703) lleva por m2 26 de
+    mortero, 0.0375 jornada de la cuadrilla (30), 2.64 de revolvedora y 0.90 de herramienta en
+    `(%)mo`, que el reporte no cuenta: 58.64 × 40. Su precio unitario, 59.54, baja el total de
+    Opus en 40 × (113.40 - 59.54)."""
+    menos = D("40") * (D("113.40") - D("59.54"))
+    renglones = []
+    for renglon in opus_sintetico.renglones():
+        rid = renglon["RenglonDePresupuestoId"]
+        if rid == 22:
+            renglon.update(RecursoConceptoId=703, PrecioUnitario=D("59.54"), Total=D("2381.60"))
+        elif rid == 21:
+            renglon["Total"] = D("2381.60")
+        elif rid in (1, 2, 3, 20):
+            renglon["Total"] -= menos
+        renglones.append(renglon)
+    proyecto = opus_sintetico.tablas().proyecto
+    return archivo_sintetico(
+        recursos=[
+            *opus_sintetico.recursos(),
+            opus_sintetico.recurso(703, "C-MURO-B", "Muro de block", "m2", 7, "59.54", 2),
+        ],
+        componentes=[
+            *opus_sintetico.componentes(),
+            opus_sintetico.linea(703, 601, "0.02", "26"),
+            opus_sintetico.linea(703, 210, "0.0375", "30"),
+            opus_sintetico.linea(703, 301, "0.03", "0.90"),
+            opus_sintetico.linea(703, 501, "0.0264", "2.64"),
+        ],
+        renglones=renglones,
+        proyecto={**proyecto, "ImporteTotal": proyecto["ImporteTotal"] - menos},
+    )
+
+
 def test_el_excel_por_partida_lleva_el_avance_libre_en_su_columna_avance(
-    client, g, archivos_en_memoria
+    client, archivos_en_memoria
 ):
-    """Cimentación del Edificio 1 capturada al 40 % (#22): su «Avance %» dice 40 y su ganado es el
-    40 % de su presupuesto, no el 25 ni el 50. La columna ya no se llama «Paso %»."""
-    cimentacion = g.cimentacion(1)
+    """Muros del Edificio 1, de $2,345.60, capturada al 40 % (#22): su «Avance %» dice 40 y su
+    ganado es $938.24, el 40 % de su presupuesto, no el 25 ni el 50. La columna ya no se llama
+    «Paso %»."""
+    g = arboleda(contenido=_muros_del_edificio_1_de_2345_60())
     capturar_con_foto(
         archivos_en_memoria,
         g.residente,
         g.obra,
-        [cimentacion],
+        [g.muros(1)],
         40,
         maistro=crear_maistro(g.obra, nombre="Chuy Ibarra"),
     )
@@ -520,8 +558,8 @@ def test_el_excel_por_partida_lleva_el_avance_libre_en_su_columna_avance(
     encabezado = filas[0]
     assert encabezado[3:5] == ("Avance %", "Ganado")
     assert "Paso %" not in encabezado
-    (fila,) = [f for f in filas if f[0] == "Cimentación · Entrega de Edificio 1"]
+    (fila,) = [f for f in filas if f[0] == "Muros · Entrega de Edificio 1"]
     presupuesto, avance, ganado = (_numero(c) for c in fila[2:5])
     assert avance == 40
-    assert presupuesto == D("13332.44")  # sin la bolsa: 13,332.4444
-    assert ganado == D("5332.98")  # el 40 %: el 25 daría 3,333.11 y el 50, 6,666.22
+    assert presupuesto == D("2345.60")
+    assert ganado == D("938.24")  # el 25 % daría 586.40 y el 50, 1,172.80

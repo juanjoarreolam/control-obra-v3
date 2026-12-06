@@ -18,7 +18,7 @@ from django.test.utils import CaptureQueriesContext
 
 from obras.tests.utiles import crear_obra, crear_usuario
 from presupuesto import partidas, unidad_de_opus, vigente
-from presupuesto.models import PartidaDeControl, Presupuesto, RenglonDeVersion
+from presupuesto.models import PartidaDeControl, RenglonDeVersion
 from presupuesto.tests.utiles import (
     ANCLAJE,
     CIMBRA_DE_LOSA,
@@ -34,6 +34,7 @@ from presupuesto.tests.utiles import (
     concepto_de_la_cimentacion,
     concepto_de_la_losa,
     losa,
+    medir,
     prototipo_de_cimentacion_y_losas,
     publicar_sintetico,
     renglon_de_opus,
@@ -46,14 +47,6 @@ CIMBRA = concepto_de_la_losa(1, 1, CIMBRA_DE_LOSA)
 CIMBRA_DEL_2 = concepto_de_la_losa(2, 1, CIMBRA_DE_LOSA)
 CONTRALIGAS = (concepto_de_la_cimentacion(1, CT0_25X40), concepto_de_la_cimentacion(1, CT0_25X35))
 ANCLAS = (concepto_de_la_losa(1, 1, ANCLAJE), concepto_de_la_losa(1, 1, TRABES))
-
-
-def _medir(presupuesto, opus_id: int, cantidad: str, unidad: str) -> None:
-    """La cantidad y la unidad del renglón en la versión vigente, como si Opus las trajera."""
-    la_vigente = Presupuesto.objects.get(pk=presupuesto.pk).vigente_id
-    RenglonDeVersion.objects.filter(
-        version=la_vigente, renglon=renglon_de_opus(presupuesto, opus_id)
-    ).update(cantidad=D(cantidad), unidad=unidad)
 
 
 def _de(opus_id: int) -> PartidaDeControl:
@@ -94,8 +87,8 @@ def p():
         partidas.juntar(
             control, presupuesto, [renglon_de_opus(presupuesto, c) for c in conceptos], nombre
         )
-    _medir(presupuesto, CIMBRA, "40", "M2")
-    _medir(presupuesto, CIMBRA_DEL_2, "36", "M2")
+    medir(presupuesto, CIMBRA, "40", "M2")
+    medir(presupuesto, CIMBRA_DEL_2, "36", "M2")
     return SimpleNamespace(
         presupuesto=presupuesto,
         cimbra=_de(CIMBRA),
@@ -127,7 +120,7 @@ def test_en_un_lote_que_no_es_el_suyo_la_partida_no_tiene_medida(p):
 
 def test_la_medida_es_la_de_la_version_vigente_no_la_de_la_primera(p):
     publicar_sintetico(p.presupuesto.obra, con_cimentacion_y_losas(3))
-    _medir(p.presupuesto, CIMBRA, "36", "M2")
+    medir(p.presupuesto, CIMBRA, "36", "M2")
 
     assert vigente.medidas([p.cimbra]) == {_par(p.cimbra): Medida(D("36"), "M2")}
     # La versión 1 sigue con sus 40 M2.
@@ -146,7 +139,7 @@ def test_un_concepto_en_un_presupuesto_sin_lotes_se_mide_sin_lote():
         [renglon_de_opus(presupuesto, 22)],
         nombres={renglon_de_opus(presupuesto, 22): "Guarnición"},
     )
-    _medir(presupuesto, 22, "250.50", "ML")
+    medir(presupuesto, 22, "250.50", "ML")
     guarnicion = PartidaDeControl.objects.get(presupuesto=presupuesto)
 
     assert vigente.medidas([(guarnicion, None)]) == {
@@ -169,9 +162,9 @@ def test_la_de_varios_conceptos_tiene_medida_solo_si_todos_van_en_la_misma_unida
     p, primero, segundo, medida
 ):
     for opus_id, (cantidad, unidad) in zip(CONTRALIGAS, (primero, segundo), strict=True):
-        _medir(p.presupuesto, opus_id, cantidad, unidad)
+        medir(p.presupuesto, opus_id, cantidad, unidad)
     for opus_id, (cantidad, unidad) in zip(ANCLAS, (("12.50", "M2"), ("27.50", "m2")), strict=True):
-        _medir(p.presupuesto, opus_id, cantidad, unidad)
+        medir(p.presupuesto, opus_id, cantidad, unidad)
 
     medidas = vigente.medidas([p.contraligas, p.anclas])
 
@@ -181,8 +174,8 @@ def test_la_de_varios_conceptos_tiene_medida_solo_si_todos_van_en_la_misma_unida
 
 
 def test_las_piezas_escritas_distinto_son_la_misma_unidad_y_se_suman(p):
-    _medir(p.presupuesto, ANCLAS[0], "12", "Pza.")
-    _medir(p.presupuesto, ANCLAS[1], "3", "PZA")
+    medir(p.presupuesto, ANCLAS[0], "12", "Pza.")
+    medir(p.presupuesto, ANCLAS[1], "3", "PZA")
 
     medida = vigente.medidas([p.anclas])[_par(p.anclas)]
 
@@ -194,14 +187,14 @@ def test_la_de_varios_conceptos_se_mide_solo_con_los_vigentes(p):
     publicar_sintetico(
         p.presupuesto.obra, con_cimentacion_y_losas(3, sin_conceptos=[CONTRALIGAS[1]])
     )
-    _medir(p.presupuesto, CONTRALIGAS[0], "12.50", "M2")
+    medir(p.presupuesto, CONTRALIGAS[0], "12.50", "M2")
 
     assert vigente.medidas([p.contraligas]) == {_par(p.contraligas): Medida(D("12.50"), "M2")}
 
 
 def test_un_agrupador_no_tiene_medida(p):
     for cual in (MALLA_DE_LOSA, CIMBRA_DE_LOSA, ANCLAJE, TRABES):
-        _medir(p.presupuesto, concepto_de_la_losa(1, 2, cual), "10", "M2")  # 40 M2 entre todos
+        medir(p.presupuesto, concepto_de_la_losa(1, 2, cual), "10", "M2")  # 40 M2 entre todos
 
     medidas = vigente.medidas([p.agrupador, p.cimbra])
 
@@ -223,7 +216,7 @@ def test_un_concepto_sin_total_sin_unidad_o_en_porcentaje_no_tiene_medida(
     p, cual, cantidad, unidad, medida
 ):
     opus_id = concepto_de_la_cimentacion(1, cual)
-    _medir(p.presupuesto, opus_id, cantidad, unidad)
+    medir(p.presupuesto, opus_id, cantidad, unidad)
 
     medidas = vigente.medidas([_de(opus_id), p.cimbra])
 
@@ -232,9 +225,9 @@ def test_un_concepto_sin_total_sin_unidad_o_en_porcentaje_no_tiene_medida(
 
 def test_un_concepto_que_la_version_vigente_ya_no_trae_no_tiene_medida(p):
     retirado = concepto_de_la_cimentacion(1, CT3_25X40)
-    _medir(p.presupuesto, retirado, "40", "M2")
+    medir(p.presupuesto, retirado, "40", "M2")
     publicar_sintetico(p.presupuesto.obra, con_cimentacion_y_losas(3, sin_conceptos=[retirado]))
-    _medir(p.presupuesto, CIMBRA, "40", "M2")
+    medir(p.presupuesto, CIMBRA, "40", "M2")
 
     medidas = vigente.medidas([_de(retirado), p.cimbra])
 

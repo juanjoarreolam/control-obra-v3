@@ -56,7 +56,7 @@ from tests.fotos_de_avance import foto_de_avance
 pytestmark = pytest.mark.django_db
 
 MOTIVO = "Se demolió un tramo"
-SUBIR_PIDE_FOTO = "Subir el paso pide al menos una foto (hasta 5) de cómo quedó."
+SUBIR_PIDE_FOTO = "Subir el avance pide al menos una foto (hasta 5) de cómo quedó."
 NADA_ESCRITO = "No escribiste ningún avance: no se registró nada."
 
 
@@ -285,6 +285,16 @@ def test_el_envio_mezclado_registra_solo_las_que_cambian_cada_una_con_lo_suyo(
     assert (a.maistro, a.de_contratista) == (h.maistro, False)
     assert (b.maistro, b.de_contratista) == (None, True)
     assert mensajes(_html(respuesta)) == ["Avance registrado: 1 subió, 1 bajó y 1 siguió igual."]
+
+
+def test_la_ayuda_de_las_fotos_dice_que_quedan_tambien_en_la_que_baja(client, h):
+    """Como arriba, la foto del envío queda en A, que sube, y en B, que baja."""
+    html = abrir(client, h.residente, h)
+
+    assert texto(elemento(html, "[data-estado-fotos]")) == (
+        "Quedan en cada partida que se registra, suba o baje. Tómalas con la cámara o elígelas"
+        " de la galería."
+    )
 
 
 def test_b_al_cero_con_40_en_cantidad_va_al_8_con_su_cantidad(client, h, foto):
@@ -553,6 +563,19 @@ def test_si_la_que_mande_sigue_como_la_vi_se_registra(client, h, foto):
         fotos=[foto],
         maistro=h.maistro.pk,
     )
+
+    assert respuesta.status_code == 302
+    assert _paso(h.a) == 40
+
+
+@pytest.mark.parametrize("visto", ["²", "abc"], ids=["superindice", "texto"])
+def test_un_tenia_armado_que_no_es_un_entero_se_lee_como_sin_el_que_tenia(client, h, foto, visto):
+    """«²» es un dígito para `isdigit` pero `int` no lo lee: un envío armado a mano con él no
+    truena (500); el renglón se lee como el que no manda el % que tenía al abrir, igual que
+    «abc», y se registra."""
+    ya_en(h, h.a, 25)
+
+    respuesta = _sube(client, h, {h.a: ("porcentaje", "40")}, foto, **{f"tenia-{h.a.pk}": visto})
 
     assert respuesta.status_code == 302
     assert _paso(h.a) == 40

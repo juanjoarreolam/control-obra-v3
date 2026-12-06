@@ -13,6 +13,8 @@ obra); lo consultan quienes consultan el avance. Ninguna muestra importes (ADR 0
     saldo_del_presupuesto  -> lo mismo en un presupuesto sin lotes
 """
 
+from dataclasses import dataclass
+
 from django.contrib import messages
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
@@ -171,7 +173,6 @@ def _captura(request, presupuesto: Presupuesto, lote: Lote | None):
         "lote": lote,
         "saldo": el_saldo,
         "captura": edita and el_saldo.abierto,
-        "filas": filas,
         "renglones": _renglones(request, filas, devuelto=bool(error)),
         "pasos": reglas.ATAJOS,
         "otra": reglas.OTRA,
@@ -190,7 +191,7 @@ def _valores_enviados(request, presupuesto, lote, filas) -> dict:
     lee: no se guarda nada."""
     entran = [fila for fila in filas if not fila.pendiente]
     try:
-        valores = {fila.partida.pk: _valor(request, fila.partida.pk) for fila in entran}
+        valores = {fila.partida.pk: _valor(request, fila) for fila in entran}
     except reglas.ValorInvalido as rechazo:
         raise saldo_inicial.SaldoRechazado(str(rechazo)) from None
     hasta = request.POST.get("hasta", "")
@@ -208,18 +209,41 @@ def _valores_enviados(request, presupuesto, lote, filas) -> dict:
     return valores
 
 
-def _valor(request, pk: int):
-    """El valor mandado de la partida: la cantidad, el atajo o «Otra» (`reglas.valor_elegido`)."""
-    return reglas.valor_elegido(
-        request.POST.get(f"paso-{pk}", ""),
-        request.POST.get(f"otro-{pk}", ""),
-        request.POST.get(f"cantidad-{pk}", ""),
-    )
+@dataclass(frozen=True)
+class _Renglon:
+    """Una fila del lote con lo que trae su control del valor (`avance/_valor_de_avance.html`):
+    lo elegido (el atajo, `reglas.OTRA` o vacío), lo escrito en «Otra» y la cantidad escrita."""
+
+    fila: saldo_inicial.PartidaEnElSaldo
+    elegido: str = ""
+    escrito: str = ""
+    cantidad: str = ""
+
+    @classmethod
+    def mandado(cls, post, fila) -> "_Renglon":
+        """Lo que se mandó en el control de la fila: `paso-<pk>`, `otro-<pk>` y
+        `cantidad-<pk>`, el único lugar que lee esos nombres."""
+        pk = fila.partida.pk
+        return cls(
+            fila,
+            post.get(f"paso-{pk}", ""),
+            post.get(f"otro-{pk}", ""),
+            post.get(f"cantidad-{pk}", ""),
+        )
+
+    @property
+    def valor(self):
+        """La cantidad, el atajo o «Otra» (`reglas.valor_elegido`)."""
+        return reglas.valor_elegido(self.elegido, self.escrito, self.cantidad)
 
 
-def _renglones(request, filas, *, devuelto: bool) -> list[tuple]:
-    """Cada fila con lo que pinta su control: lo elegido (el atajo, `reglas.OTRA` o vacío), lo
-    escrito en «Otra» y la cantidad escrita. Al entrar, la partida sin medida trae lo guardado en
+def _valor(request, fila):
+    """El valor mandado de la fila (`_Renglon.valor`)."""
+    return _Renglon.mandado(request.POST, fila).valor
+
+
+def _renglones(request, filas, *, devuelto: bool) -> list[_Renglon]:
+    """Cada fila con lo que pinta su control. Al entrar, la partida sin medida trae lo guardado en
     %: un atajo si lo es y, si no, «Otra» con su %. La que tiene medida, y lo guardado en cantidad,
     van sin nada: vacío es sin cambio (lo guardado se lee en el renglón), así que reenviar el lote
     sin tocarlo no recalcula la cantidad con el total de hoy, y sin JavaScript, donde una opción
@@ -227,16 +251,12 @@ def _renglones(request, filas, *, devuelto: bool) -> list[tuple]:
     envío vuelve con un error, lo que se mandó, para corregirlo sin escribirlo otra vez."""
     renglones = []
     for fila in filas:
-        pk = fila.partida.pk
         if devuelto:
-            elegido = request.POST.get(f"paso-{pk}", "")
-            escrito = request.POST.get(f"otro-{pk}", "")
-            cantidad = request.POST.get(f"cantidad-{pk}", "")
+            renglones.append(_Renglon.mandado(request.POST, fila))
         elif fila.medida or fila.en_cantidad:
-            elegido, escrito, cantidad = "", "", ""
+            renglones.append(_Renglon(fila))
         elif fila.paso in reglas.ATAJOS:
-            elegido, escrito, cantidad = str(fila.paso), "", ""
+            renglones.append(_Renglon(fila, elegido=str(fila.paso)))
         else:
-            elegido, escrito, cantidad = reglas.OTRA, str(fila.paso), ""
-        renglones.append((fila, elegido, escrito, cantidad))
+            renglones.append(_Renglon(fila, elegido=reglas.OTRA, escrito=str(fila.paso)))
     return renglones

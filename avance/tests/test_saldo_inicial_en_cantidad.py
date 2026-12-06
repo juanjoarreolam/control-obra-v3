@@ -16,7 +16,6 @@ relleno: 51.80 se lee «51.8» y 498.80, «498.8», como en la partida en un lot
 
 import re
 from decimal import Decimal as D
-from html import unescape
 from types import SimpleNamespace
 
 import pytest
@@ -50,6 +49,7 @@ from presupuesto.tests.utiles import (
     renglon_de_opus,
 )
 from tests.elementos import elemento, texto
+from tests.envio import lo_que_manda
 
 pytestmark = pytest.mark.django_db
 
@@ -118,17 +118,9 @@ def _pantalla(client, s, edificio: int = 1) -> str:
 
 
 def _formulario(html: str) -> dict:
-    """Lo que manda el formulario del lote tal como se pinta, sin tocar nada: cada campo de texto
-    con su valor y cada opción marcada."""
-    datos = {}
-    for etiqueta in re.findall(r"<input\b[^>]*>", elemento(html, "[data-saldo-del-lote]")):
-        atributos = dict(re.findall(r'([\w-]+)="([^"]*)"', etiqueta))
-        if "name" not in atributos or atributos["name"] == "csrfmiddlewaretoken":
-            continue
-        if atributos.get("type") == "radio" and not re.search(r"\schecked\b", etiqueta):
-            continue
-        datos[atributos["name"]] = unescape(atributos.get("value", ""))
-    return datos
+    """Lo que manda el formulario del lote tal como se pinta, sin tocar nada (`tests.envio`):
+    cada campo de texto con su valor y cada opción marcada."""
+    return dict(lo_que_manda(html, "[data-saldo-del-lote]"))
 
 
 def _guardar(client, s, edificio: int = 1, **cambios):
@@ -495,6 +487,26 @@ def test_muros_en_18_de_40_reenviado_tras_una_version_de_36_no_se_mueve(client, 
     # Control, en la misma pantalla: escribir 20 sí lo mueve, contra los 36 de hoy.
     _guardar(client, s, **_cantidad(s.muros[1], "20"))
     assert _guardado(s.muros[1]) == (55, D("20"), D("36"), "M2")
+
+
+def test_lo_que_otro_guardo_antes_del_candado_no_se_pisa_con_lo_que_se_leyo(s, monkeypatch):
+    """Dos personas guardan el mismo lote a la vez. Lo que la otra guardó en Muros (20 de 40 M2,
+    50 %) entre que este guardado leyó el lote y tomó el candado se queda: Muros no viene en este
+    envío y conserva lo de bajo el candado, no los 18 de 40 que se leyeron antes."""
+    _guardar_en(s, 1, {s.muros[1]: reglas.Cantidad(D("18"))})
+    bloquear = saldo_inicial._bloquear
+
+    def la_otra_guarda_antes(obra):
+        PasoDelSaldoInicial.objects.filter(partida=s.muros[1]).update(
+            paso=50, medida_cantidad=D("20")
+        )
+        return bloquear(obra)
+
+    monkeypatch.setattr(saldo_inicial, "_bloquear", la_otra_guarda_antes)
+    _guardar_en(s, 1, {s.firme[1]: 33, s.muros[1]: None})
+
+    assert _guardado(s.muros[1]) == (50, D("20"), D("40"), "M2")
+    assert _guardado(s.firme[1]) == (33, None, None, "")  # control: lo que este mandó
 
 
 # Un valor inválido rechaza el envío entero

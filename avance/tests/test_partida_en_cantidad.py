@@ -164,9 +164,9 @@ def test_enviar_18_lleva_la_cifra_de_0_a_45_y_el_aviso_dice_que_quedo_en_45(clie
 
     respuesta = _mandar(client, m, m.cimbra, cantidad="18")
 
-    assert texto(elemento(antes, "[data-paso-de-hoy]")) == "0 % paso de hoy"
+    assert texto(elemento(antes, "[data-paso-de-hoy]")) == "0 % avance de hoy"
     assert _mensajes(respuesta) == ["Avance registrado: 1 partida al 45 %."]
-    assert texto(elemento(respuesta.content.decode(), "[data-paso-de-hoy]")) == "45 % paso de hoy"
+    assert texto(elemento(respuesta.content.decode(), "[data-paso-de-hoy]")) == "45 % avance de hoy"
     captura = capturas.historial(m.cimbra, m.cimbra.lote)[0]
     assert (captura.medida_cantidad, captura.medida_total, captura.medida_unidad) == (
         D("18"),
@@ -265,7 +265,7 @@ def test_subir_por_cantidad_sin_fotos_se_rechaza_sin_captura(client, m, resident
     respuesta = _mandar(client, m, m.cimbra, fotos=0, cantidad="18")
 
     rechazo = texto(elemento(elemento(respuesta.content.decode(), CAPTURA), "[data-rechazo]"))
-    assert rechazo == "Subir el paso pide al menos una foto (hasta 5) de cómo quedó."
+    assert rechazo == "Subir el avance pide al menos una foto (hasta 5) de cómo quedó."
     assert capturas.historial(m.cimbra, m.cimbra.lote) == []
     # Control: con una foto sí registra.
     _mandar(client, m, m.cimbra, cantidad="18")

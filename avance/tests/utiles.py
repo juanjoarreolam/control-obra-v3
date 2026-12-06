@@ -15,7 +15,7 @@ from cuentas.models import Contratista
 from obras.models import Maistro
 from obras.tests.utiles import asignar, crear_maistro, crear_usuario
 from presupuesto import partidas, vigente
-from presupuesto.models import PartidaDeControl, Presupuesto, Renglon, RenglonDeVersion
+from presupuesto.models import PartidaDeControl, Renglon
 from presupuesto.tests import opus_sintetico
 from presupuesto.tests.utiles import (
     BARDA,
@@ -30,6 +30,7 @@ from presupuesto.tests.utiles import (
     con_cimentacion_y_losas,
     concepto_de_la_losa,
     elegir_barda_y_losa,
+    medir,
     partida_de_opus,
     prototipo_de_cimentacion_y_losas,
     publicar_sintetico,
@@ -239,15 +240,6 @@ MEDIDAS_DEL_EDIFICIO_1 = {
     LOSA_DE_AZOTEA_1: ("51.80", "M3"),
     MURO_DE_BLOCK_1: ("120", "M2"),
 }
-
-
-def medir(presupuesto, opus_id: int, cantidad: str, unidad: str) -> None:
-    """La cantidad y la unidad del concepto con ese ID de Opus en la versión vigente, como si Opus
-    las trajera: su medida del avance."""
-    la_vigente = Presupuesto.objects.get(pk=presupuesto.pk).vigente_id
-    RenglonDeVersion.objects.filter(
-        version=la_vigente, renglon=renglon_de_opus(presupuesto, opus_id)
-    ).update(cantidad=D(cantidad), unidad=unidad)
 
 
 def con_medidas(obra, control) -> SimpleNamespace:

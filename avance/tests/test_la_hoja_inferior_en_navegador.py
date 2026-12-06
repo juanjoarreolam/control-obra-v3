@@ -184,6 +184,27 @@ def test_cerrar_tocando_el_fondo_conserva_lo_capturado(navegador, h):
     assert campo(pagina).input_value() == "18.4"
 
 
+def test_con_el_panel_abierto_el_tabulador_da_la_vuelta_sin_salir_del_panel(navegador, h):
+    """El panel se anuncia modal (`aria-modal`): Tab y Mayús+Tab recorren sus controles y dan la
+    vuelta en sus orillas, sin llegar a la página de atrás."""
+    pagina = _abrir_en(navegador, h, "a")
+    adentro = "() => document.querySelector('[data-hoja-panel]').contains(document.activeElement)"
+    cual = "() => document.activeElement.outerHTML"
+
+    recorridos = []
+    for _ in range(15):
+        pagina.keyboard.press("Tab")
+        recorridos.append((pagina.evaluate(adentro), pagina.evaluate(cual)))
+
+    assert all(dentro for dentro, _ in recorridos)
+    assert len({que for _, que in recorridos}) >= 5  # control: el foco sí se mueve
+    cerrar(pagina).focus()
+    pagina.keyboard.press("Shift+Tab")
+    assert siguiente(pagina).evaluate("boton => boton === document.activeElement")
+    pagina.keyboard.press("Tab")
+    assert cerrar(pagina).evaluate("boton => boton === document.activeElement")
+
+
 # Vacío quiere decir sin cambio
 
 
@@ -353,10 +374,11 @@ def test_seis_decimales_se_leen_y_siete_se_rechazan(navegador, h):
     [
         ("a", "18,5", "No es un número: escríbelo como 18 o 1,234.5."),
         ("a", "-2", "La cantidad no puede ser negativa."),
+        ("a", "1000000000000000000", "La cantidad no cabe: lleva a lo más 18 cifras enteras."),
         ("d", "101", "El % va de 0 a 100."),
         ("d", "40.5", "El % es entero: sin decimales."),
     ],
-    ids=["18,5_en_A", "-2_en_A", "101_en_D", "40.5_en_D"],
+    ids=["18,5_en_A", "-2_en_A", "19_cifras_enteras_en_A", "101_en_D", "40.5_en_D"],
 )
 def test_lo_que_no_se_lee_dice_por_que_y_no_cuenta(navegador, h, letra, escrito, porque):
     pagina = _con(navegador, h, letra, escrito)

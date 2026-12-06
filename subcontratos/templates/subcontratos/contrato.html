@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load de_la_pantalla del_subcontrato %}
+{% load de_la_pantalla del_avance del_subcontrato %}
 
 {% block titulo %}{{ contrato.folio }} · {{ obra.nombre }} · Control de Obra{% endblock %}
 
@@ -127,7 +127,7 @@
                         {% if fila.quitadas %}
                           <details class="alcance__plegado" data-quitadas>
                             <summary>Salieron {{ fila.quitadas|length }}</summary>
-                            <ul class="alcance__lista">{% for q in fila.quitadas %}<li class="tenue" data-quitada>Salió {% if q.lote %}{{ q.lote.nombre }}{% endif %} el {{ q.quitada_el|date:"j M Y" }} en {{ q.paso_al_quitar }} %{% if q.devengado %} · {{ q.devengado|pesos }} devengados{% endif %}</li>{% endfor %}</ul>
+                            <ul class="alcance__lista">{% for q in fila.quitadas %}<li class="tenue" data-quitada>Salió {% if q.lote %}{{ q.lote.nombre }}{% endif %} el {{ q.quitada_el|date:"j M Y" }} en {{ q.paso_al_quitar|porciento }}{% if q.devengado %} · {{ q.devengado|pesos }} devengados{% endif %}</li>{% endfor %}</ul>
                           </details>
                         {% endif %}
                       </td>

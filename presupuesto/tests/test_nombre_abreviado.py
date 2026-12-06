@@ -155,7 +155,26 @@ def test_la_de_varios_conceptos_lleva_su_agrupador_y_su_nombre_corto():
         ("EN ZAPATAS", "En zapatas"),
         ("Malla electrosoldada 6-6/6-6", "Malla electrosoldada 6-6/6-6"),
         ("M-02", "M-02"),
+        # Unida con «-» o «/», es sigla si lo es alguna de sus partes: «HIT», de tres letras.
+        ("ANCLAJE HIT-RE 500", "Anclaje HIT-RE 500"),
     ],
 )
 def test_el_tipo_oracion_conserva_siglas_y_especificaciones(texto, en_tipo_oracion):
+    assert nombre_abreviado.en_tipo_oracion(texto) == en_tipo_oracion
+
+
+@pytest.mark.parametrize(
+    ("texto", "en_tipo_oracion"),
+    [
+        ("RED DE GAS", "Red de gas"),
+        ("CAL HIDRATADA EN MURO", "Cal hidratada en muro"),
+        ("LUZ DE EMERGENCIA", "Luz de emergencia"),
+        ("CIMBRADO/DESCIMBRADO DE LOSA", "Cimbrado/descimbrado de losa"),
+        ("SUB-BASE COMPACTADA AL 95%", "Sub-base compactada al 95%"),
+    ],
+)
+def test_las_palabras_comunes_cortas_o_unidas_no_son_siglas(texto, en_tipo_oracion):
+    """Una palabra común de tres letras («RED», «GAS», «CAL», «LUZ», «SUB») no es sigla, ni
+    una unida con «/» o «-» cuyas partes son palabras («CIMBRADO/DESCIMBRADO», «SUB-BASE»).
+    Control: «TMA» y «HIT-RE» siguen siendo siglas (el caso de arriba)."""
     assert nombre_abreviado.en_tipo_oracion(texto) == en_tipo_oracion

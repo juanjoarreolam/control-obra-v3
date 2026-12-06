@@ -43,10 +43,22 @@ class _ConSuMedida(models.Model):
         abstract = True
 
     @property
+    def campos_de_su_medida(self) -> dict:
+        """Su instantánea como la recibe otro modelo que la lleva (`campos_de_la_medida`): el
+        cierre del saldo la pasa tal cual a su captura."""
+        return campos_de_la_medida(self.medida_cantidad, self.medida_total, self.medida_unidad)
+
+    @property
     def mas_de_lo_presupuestado(self) -> bool:
         """Si se capturó en cantidad y la cantidad pasó del total de su medida: se guardó al 100 %
         con la cantidad real (ADR 0031)."""
         return self.medida_total is not None and self.medida_cantidad > self.medida_total
+
+
+def campos_de_la_medida(cantidad, total, unidad) -> dict:
+    """Los campos de la instantánea de la medida (`_ConSuMedida`) con que se capturó en cantidad,
+    para crear la captura o el paso del saldo que la lleva: el único lugar que los nombra."""
+    return {"medida_cantidad": cantidad, "medida_total": total, "medida_unidad": unidad}
 
 
 def _medida_completa_o_ninguna(nombre: str) -> models.CheckConstraint:

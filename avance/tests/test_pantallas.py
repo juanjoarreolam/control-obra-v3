@@ -149,7 +149,7 @@ def test_la_partida_rechaza_subir_sin_foto_y_al_100_con_foto_no_advierte_nada(
 
     sin_foto = client.post(url, datos)
 
-    assert "Subir el paso pide al menos una foto" in elemento(
+    assert "Subir el avance pide al menos una foto" in elemento(
         sin_foto.content.decode(), "[data-rechazo]"
     )
     assert capturas.pasos([losa]) == {(losa.pk, losa.lote_id): 0}
@@ -904,7 +904,7 @@ def test_otra_al_60_con_foto_registra_60_y_la_cifra_lo_dice(
 
     assert _mensajes(respuesta) == ["Avance registrado: 1 partida al 60 %."]
     assert _paso_de(losa) == 60
-    assert texto(elemento(respuesta.content.decode(), "[data-paso-de-hoy]")) == "60 % paso de hoy"
+    assert texto(elemento(respuesta.content.decode(), "[data-paso-de-hoy]")) == "60 % avance de hoy"
 
 
 def test_otra_al_60_sin_foto_se_rechaza_y_sigue_al_50(
@@ -916,7 +916,7 @@ def test_otra_al_60_sin_foto_se_rechaza_y_sigue_al_50(
     respuesta = _por_la_partida(client, losa, paso="otra", otro="60")
 
     assert texto(elemento(respuesta.content.decode(), "[data-rechazo]")) == (
-        "Subir el paso pide al menos una foto (hasta 5) de cómo quedó."
+        "Subir el avance pide al menos una foto (hasta 5) de cómo quedó."
     )
     assert _paso_de(losa) == 50
 
@@ -1016,7 +1016,7 @@ def test_sin_elegir_atajo_ni_otra_se_rechaza_y_no_registra_nada(
         client, losa, otro="60", foto=[_subir_foto(client, losa, archivos_en_memoria)]
     )
 
-    assert texto(elemento(respuesta.content.decode(), "[data-rechazo]")) == "Elige el paso."
+    assert texto(elemento(respuesta.content.decode(), "[data-rechazo]")) == "Elige el %."
     assert _paso_de(losa) == 50
 
 
@@ -1046,7 +1046,7 @@ def test_quien_solo_consulta_ve_la_cifra_sin_atajos_ni_otra_y_el_residente_si(
 
     html = client.get(url).content.decode()
 
-    assert texto(elemento(html, "[data-paso-de-hoy]")) == "40 % paso de hoy"
+    assert texto(elemento(html, "[data-paso-de-hoy]")) == "40 % avance de hoy"
     assert "data-captura-de-avance" not in html and 'name="paso"' not in html
     assert 'value="otra"' not in html and 'name="otro"' not in html
     client.force_login(residente)
@@ -1191,7 +1191,7 @@ def test_la_partida_al_40_muestra_40_en_su_cifra_y_en_su_historial(
 
     html = client.get(reverse("avance:partida", args=[losa.pk])).content.decode()
 
-    assert texto(elemento(html, "[data-paso-de-hoy]")) == "40 % paso de hoy"
+    assert texto(elemento(html, "[data-paso-de-hoy]")) == "40 % avance de hoy"
     (captura,) = elementos(elemento(html, "[data-historial]"), "[data-paso-de-la-captura]")
     assert texto(captura) == "40 %"
 

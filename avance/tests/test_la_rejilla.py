@@ -12,6 +12,7 @@ agrupador en su nombre, 5 PZA, N2. Lo que cambia la medida la pone en el rengló
 vigente, como si Opus la trajera (`medir`)."""
 
 import re
+from decimal import Decimal as D
 
 import pytest
 from django.db import connection
@@ -31,6 +32,7 @@ from avance.tests.utiles import (
     ya_en,
 )
 from cuentas.acciones import Accion
+from cuentas.tests.montos import muestra_monto
 from obras.tests.utiles import asignar, con_rol, crear_administrador, crear_obra, crear_usuario
 from presupuesto.models import TipoDeRenglon
 from tests.elementos import columnas, elemento, elementos, texto
@@ -257,15 +259,41 @@ def test_a_quien_ve_costos_sin_la_bolsa_el_importe_va_sin_ella(client, pb):
     assert _del_grupo(html, "PB") == ("PB", "3 partidas", "30 %", "de $50,000.00")
 
 
-def test_sin_ver_costos_el_encabezado_no_lleva_ningun_monto(client, obra, pb):
+@pytest.fixture
+def con_centavos(obra, control):
+    """El grupo PB con dos partidas de $12,345.67 y $23,456.78 ($35,802.45), la primera al 50 %."""
+    datos = de_la_rejilla(
+        obra,
+        control,
+        [
+            (
+                "",
+                "CIMENTACION EDIFICIO",
+                [
+                    ("CONCRETO UNO", "M3", "1", "12345.67", "0"),
+                    ("CONCRETO DOS", "M3", "1", "23456.78", "0"),
+                ],
+            )
+        ],
+        [renglon_de_la_rejilla(1, j) for j in (1, 2)],
+        ("PB", "PB"),
+    )
+    ya_en(datos, datos.partidas[0], 50)
+    return datos
+
+
+def test_sin_ver_costos_la_hoja_no_lleva_ningun_monto(client, obra, con_centavos):
     consulta = con_rol(
         crear_administrador(), crear_usuario("consulta"), obra, Accion.VER_PRESUPUESTOS
     )
+    montos = (D("35802.45"), D("12345.67"), D("23456.78"))
 
-    html = _hoja(client, consulta, pb)
+    html = _hoja(client, consulta, con_centavos)
 
-    assert _del_grupo(html, "PB") == ("PB", "3 partidas", "30 %", None)
-    assert "$" not in html
+    assert _del_grupo(html, "PB")[3] is None
+    assert not any(muestra_monto(html, monto) for monto in montos)
+    # Control: a quien ve costos, la misma hoja le da el importe del grupo.
+    assert muestra_monto(_hoja(client, con_centavos.residente, con_centavos), D("35802.45"))
 
 
 def test_el_grupo_cuenta_sus_partidas_en_singular_y_plural(client, h):
@@ -312,6 +340,15 @@ def test_si_el_total_cambio_la_cantidad_sale_del_porcentaje_y_se_marca(client, h
     html = _hoja(client, h.residente, h)
 
     assert llevaba(html, h.a) == ("16.56", "46 %", True)
+    # La marca dice por qué en el renglón, en su línea del celular y en el panel inferior.
+    por_que = (
+        'title="Sale del % por el total de hoy: la última captura no se hizo contra este total"'
+    )
+    fila = renglon(html, h.a)
+    assert por_que in elemento(fila, "[data-derivada]")
+    assert por_que in elemento(fila, "[data-corto-derivada]")
+    assert por_que in elemento(html, "[data-hoja-derivada]")
+    assert "hidden" in elemento(html, "[data-hoja-derivada]")  # hasta que el script la muestre
 
 
 @pytest.mark.parametrize(

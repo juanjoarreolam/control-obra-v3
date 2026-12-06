@@ -15,7 +15,7 @@
 //   «Listo». «‹» regresa. La partida que se abre queda a la vista arriba del panel.
 // - Con el teclado abierto (window.visualViewport), el panel sube al área que este deja.
 // - Cerrar (×, el fondo o Escape) conserva lo capturado y regresa el foco a su renglón, que dice
-//   su % nuevo y lo capturado.
+//   su % nuevo y lo capturado. Abierto es modal: el tabulador da la vuelta dentro del panel.
 // - «Seleccionar varias» enseña las casillas: tocar un renglón lo marca. «Listo» quita la selección.
 // - «Motivo y fotos» guarda el motivo y las fotos del panel de envío hasta que se abren o hacen falta.
 //
@@ -62,20 +62,8 @@
   var actual = null;
   var seleccionando = false;
 
-  function plural(n, una, varias) {
-    return n === 1 ? una : varias;
-  }
-
-  function crear(etiqueta, atributos, texto) {
-    var nuevo = document.createElement(etiqueta);
-    Object.keys(atributos || {}).forEach(function (nombre) {
-      nuevo.setAttribute(nombre, atributos[nombre]);
-    });
-    if (texto) {
-      nuevo.textContent = texto;
-    }
-    return nuevo;
-  }
+  var plural = rejilla.plural;
+  var crear = rejilla.crear;
 
   // ── Lo que se lee de un renglón ──
 
@@ -84,6 +72,9 @@
     var por = escrito.porQue(texto, fila.en);
     if (por === "negativa") {
       return "La cantidad no puede ser negativa.";
+    }
+    if (por === "cifras") {
+      return "La cantidad no cabe: lleva a lo más 18 cifras enteras.";
     }
     if (por === "decimales") {
       return "Lleva más de 6 decimales: es lo más que se guarda.";
@@ -195,7 +186,7 @@
       return;
     }
     if (!estado.cambia) {
-      el.aviso.textContent = "sigue en " + fila.tenia + " %: no hay cambio que registrar";
+      el.aviso.textContent = rejilla.sigueIgual(fila.tenia);
       return;
     }
     if (estado.baja) {
@@ -212,13 +203,7 @@
     el.aviso.classList.add("hoja-inferior__aviso--sube");
     if (estado.excede) {
       el.aviso.appendChild(document.createTextNode(" "));
-      el.aviso.appendChild(
-        crear(
-          "span",
-          { class: "etiqueta etiqueta--de-mas", "data-de-mas": "" },
-          "más de lo presupuestado (" + fila.vista + " " + fila.unidad + ")"
-        )
-      );
+      el.aviso.appendChild(rejilla.deMas(fila.vista + " " + fila.unidad));
     }
   }
 
@@ -401,9 +386,33 @@
   hoja.querySelectorAll("[data-cerrar-hoja]").forEach(function (boton) {
     boton.addEventListener("click", cerrar);
   });
+  // Los controles del panel que el tabulador alcanza ahora: sin los escondidos ni los de un
+  // plegable cerrado.
+  function enfocables() {
+    var todos = panel.querySelectorAll("button, input, summary, a[href]");
+    return Array.prototype.filter.call(todos, function (uno) {
+      return !uno.disabled && uno.getClientRects().length > 0;
+    });
+  }
+
   hoja.addEventListener("keydown", function (evento) {
     if (evento.key === "Escape") {
       cerrar();
+      return;
+    }
+    // Modal (aria-modal): Tab y Mayús+Tab dan la vuelta en las orillas del panel.
+    var todos = evento.key === "Tab" ? enfocables() : [];
+    if (!todos.length) {
+      return;
+    }
+    var primero = todos[0];
+    var ultimo = todos[todos.length - 1];
+    if (evento.shiftKey && document.activeElement === primero) {
+      ultimo.focus();
+      evento.preventDefault();
+    } else if (!evento.shiftKey && document.activeElement === ultimo) {
+      primero.focus();
+      evento.preventDefault();
     }
   });
 

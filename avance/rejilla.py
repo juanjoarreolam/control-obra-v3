@@ -107,7 +107,9 @@ class Envio:
                     "Una de las partidas que mandaste no está en esta hoja: vuelve a abrirla."
                 )
             try:
-                valor = reglas.valor_escrito(**escrito)
+                valor = reglas.valor_escrito(
+                    porcentaje=escrito.get(PORCENTAJE, ""), cantidad=escrito.get(CANTIDAD, "")
+                )
             except reglas.ValorInvalido as rechazo:
                 raise EnvioRechazado(f"«{partida.nombre}»: {rechazo}") from None
             if valor is None:
@@ -128,8 +130,8 @@ def leer(post) -> Envio:
         if hoy := _HOY.fullmatch(nombre):
             if texto.strip():
                 escritos.setdefault(int(hoy[2]), {})[hoy[1]] = texto
-        elif (visto := _TENIA.fullmatch(nombre)) and texto.strip().isdigit():
-            tenia[int(visto[1])] = int(texto)
+        elif (visto := _TENIA.fullmatch(nombre)) and texto.strip().isdecimal():
+            tenia[int(visto[1])] = int(texto)  # `isdigit` deja pasar «²», que `int` no lee
     return Envio(escritos, tenia)
 
 

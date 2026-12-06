@@ -101,7 +101,7 @@ from django.utils import timezone
 
 import archivos
 from avance import alcance, reglas, saldo_inicial
-from avance.models import CapturaDeAvance, FotoDeAvance
+from avance.models import CapturaDeAvance, FotoDeAvance, campos_de_la_medida
 from avance.reglas import NoSeCaptura
 from obras.models import Maistro, Obra
 from presupuesto import vigente
@@ -128,7 +128,6 @@ _NO_SE_CAPTURA = {
 }
 
 
-@transaction.atomic
 def capturar(
     quien,
     obra,
@@ -154,7 +153,6 @@ def capturar(
     )
 
 
-@transaction.atomic
 def capturar_valores(
     quien,
     obra,
@@ -174,7 +172,8 @@ def capturar_valores(
     Todo o nada: `CapturaRechazada` si alguno no se puede capturar, si un valor no es un % o si
     una cantidad es para una partida sin medida, si alguno baja y no hay motivo, si lo que no es de
     un contratista no trae un `maistro` activo de la obra, si alguno sube y no hay foto, o si una
-    foto no sirve (`SinAlmacenamiento`, si lo que falló al confirmarla fue el almacenamiento)."""
+    foto no sirve (`SinAlmacenamiento`, si lo que falló al confirmarla fue el almacenamiento).
+    La transacción es la de `registrar`."""
     return registrar(
         quien,
         obra,
@@ -259,7 +258,7 @@ def registrar(
         _exigir_maistro(obra, maistro)
     if not fotos and any(actuales[(p.pk, lote)] < nuevos[(p.pk, lote)].paso for p, lote in cambian):
         raise CapturaRechazada(
-            f"Subir el paso pide al menos una foto (hasta {FOTOS}) de cómo quedó."
+            f"Subir el avance pide al menos una foto (hasta {FOTOS}) de cómo quedó."
         )
     claves = _fotos(confirmadas)
     hoy = timezone.localdate()
@@ -501,7 +500,8 @@ def _pares(valores: Mapping) -> dict[tuple[int, int | None], tuple]:
 
 @dataclass(frozen=True)
 class _Nuevo:
-    """El % al que va un par y, si se capturó en cantidad, la instantánea de su medida."""
+    """El % al que va un par y, si se capturó en cantidad, los campos de la instantánea de su
+    medida (`campos_de_la_medida`; vacío en %)."""
 
     paso: int
     instantanea: dict
@@ -527,11 +527,7 @@ def _nuevos(con_su_valor: dict) -> dict[tuple[int, int | None], _Nuevo]:
             medida: vigente.Medida = medidas[par]
             nuevos[par] = _Nuevo(
                 reglas.porcentaje_de(valor.hecha, medida.total),
-                {
-                    "medida_cantidad": valor.hecha,
-                    "medida_total": medida.total,
-                    "medida_unidad": medida.unidad,
-                },
+                campos_de_la_medida(valor.hecha, medida.total, medida.unidad),
             )
         else:
             nuevos[par] = _Nuevo(valor, {})

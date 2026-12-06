@@ -30,7 +30,7 @@
       {# Bajo su nombre: su etiqueta o rótulo si tiene etiqueta o la hoja es de un lote (en urbanización, lo sin etiqueta no dice «Sin área») y no está vacío (la que quedó fuera de los lotes, sin etiqueta, no lleva rótulo: el estilo separa con « · »), su lote y el presupuesto. #}
       <p class="titulo__meta" data-bajo-su-nombre>{% if partida.etiqueta or fila.lote %}{% if partida.etiqueta_o_rotulo %}<span>{{ partida.etiqueta_o_rotulo }}</span>{% endif %}{% endif %}{% if fila.lote %}<span>{{ fila.lote.nombre }}</span>{% endif %}<span>{{ partida.presupuesto.nombre }}</span></p>
     </div>
-    <p class="cifra" data-paso-de-hoy>{{ fila.paso|porciento }}<small>paso de hoy</small></p>
+    <p class="cifra" data-paso-de-hoy>{{ fila.paso|porciento }}<small>avance de hoy</small></p>
   </div>
 
   {% if not fila.capturable %}
@@ -47,7 +47,7 @@
           {% csrf_token %}
           {% if error %}<div class="errores" role="alert" data-rechazo><p>{{ error }}</p></div>{% endif %}
           {% if pide_maistro %}
-            {% include "avance/_maistro.html" with ayuda="También al bajar el paso: el valor ganado se le atribuye o se le descuenta." %}
+            {% include "avance/_maistro.html" with ayuda="También al bajar el avance: el valor ganado se le atribuye o se le descuenta." %}
           {% endif %}
           <fieldset>
             <legend>Avance</legend>
@@ -55,7 +55,7 @@
             {% include "avance/_valor_de_avance.html" with id="cantidad" cantidad_nombre="cantidad" nombre="paso" campo="otro" elegido=paso_elegido escrito=otro etiqueta=partida.nombre %}
           </fieldset>
 
-          {% include "avance/_fotos.html" with ayuda="Tómalas con la cámara o elígelas de la galería. Subir el paso pide al menos una." %}
+          {% include "avance/_fotos.html" with ayuda="Tómalas con la cámara o elígelas de la galería. Subir el avance pide al menos una." %}
 
           <div class="campos">
             <div>

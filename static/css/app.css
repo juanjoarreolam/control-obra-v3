@@ -1504,7 +1504,6 @@ input[type="file"]::file-selector-button {
 .avance__paso:last-child { border-radius: 0 var(--radio) var(--radio) 0; }
 .avance__paso:only-child { border-radius: var(--radio); }
 .avance__paso:has(input:checked), .avance__paso[aria-pressed="true"], .avance__paso[aria-current="page"] { z-index: 1; }
-.avance__en-masa .avance__pasos { max-width: 24rem; }
 .avance__paso[aria-pressed="true"], .avance__paso[aria-current="page"], .avance__paso:has(input:checked) { color: var(--primary); background: var(--primary-subtle); border-color: var(--primary); font-weight: 650; }
 /* Con ligas (las vistas hermanas de un reporte), la elegida es la pantalla actual. */
 a.avance__paso { text-decoration: none; }
@@ -1525,16 +1524,9 @@ a.avance__paso:focus-visible { z-index: 2; }
    acomodan como si fueran hijos de quien lo lleva. El % en vivo, junto al total. */
 .avance__control { display: contents; }
 .avance__en-vivo { font-weight: 650; font-variant-numeric: tabular-nums; }
-.avance__en-masa { display: flex; flex-direction: column; gap: 1rem; padding: 0.875rem; margin: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radio); }
-.avance__en-masa legend { padding: 0 0.25rem; font-weight: 650; }
-.avance__en-masa label { display: block; font-weight: 550; }
-.avance__en-masa .avance__paso { display: flex; }
-.avance__en-masa textarea { width: 100%; }
-.avance__en-masa p { margin: 0; }
 .avance__maistro { display: flex; flex-direction: column; gap: 0.375rem; margin-bottom: 1rem; }
 .avance__maistro label { font-weight: 550; }
 .avance__maistro select { width: 100%; }
-.avance__grupo { display: flex; justify-content: space-between; gap: 0.75rem; }
 .avance__historial { display: flex; flex-direction: column; gap: 0.75rem; padding: 0; margin: 0; list-style: none; }
 .avance__historial p { margin: 0; }
 /* El programa semanal: en cada partida, la semana en curso en azul y una fila por semana siguiente. */
@@ -2793,9 +2785,6 @@ div.texto-corrido { display: flex; flex-direction: column; gap: 0.375rem; }
 /* En el celular: renglones de orilla a orilla con los pasos al pulgar. En el escritorio: un renglón
    por partida, el nombre a la izquierda y los cinco pasos compactos a la derecha. Acotado a estas
    pantallas: programa usa las mismas piezas de avance. */
-.hoja-de-avance__grupo { display: flex; flex-direction: column; gap: 0.5rem; }
-.hoja-de-avance .avance__grupo { display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; }
-.hoja-de-avance .avance__grupo .avance__actual { font-size: var(--t-base); }
 .hoja-de-avance .avance__partida a { font-weight: 550; }
 .hoja-de-avance .avance__renglon--solo .tenue { margin: 0; }
 @media (max-width: 39.99rem) {
@@ -2926,7 +2915,7 @@ div.texto-corrido { display: flex; flex-direction: column; gap: 0.375rem; }
      que este deja). Con el teclado abierto, lo que solo se lee se esconde para que los atajos, el
      campo y «Siguiente partida ›» quepan arriba de él. */
   .hoja-inferior:not([hidden]) { display: block; position: fixed; inset: 0; z-index: 40; }
-  .hoja-inferior__fondo { position: absolute; inset: 0; background: rgb(23 27 32 / 0.4); }
+  .hoja-inferior__fondo { position: absolute; inset: 0; background: rgb(10 14 18 / 0.4); } /* el del menú */
   .hoja-inferior__panel { position: absolute; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; gap: 0.5rem; max-height: 88vh; overflow-y: auto; overscroll-behavior: contain; padding: 0.375rem var(--espacio) calc(0.75rem + env(safe-area-inset-bottom)); background: var(--surface); border-radius: 14px 14px 0 0; box-shadow: var(--sombra-flota); }
   .hoja-inferior__cab { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
   .hoja-inferior__ruta { min-width: 0; margin: 0; overflow: hidden; font-size: var(--t-chico); color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
