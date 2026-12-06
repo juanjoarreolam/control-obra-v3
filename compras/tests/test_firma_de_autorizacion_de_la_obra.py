@@ -8,6 +8,7 @@ Lo que el pedido toma al emitirse está en `test_pedido_toma_la_firma_de_su_obra
 imprime, en `test_pdf_de_compras`; la concurrencia, en `test_firma_al_emitir_concurrente`."""
 
 import io
+import re
 
 import pytest
 from django.urls import NoReverseMatch, reverse
@@ -91,6 +92,12 @@ def _tamano(archivos_en_memoria, clave: str) -> tuple[int, int]:
 
 def _seccion(client, obra) -> str:
     return elemento(client.get(_url("firma_de_autorizacion", obra)).text, "[data-firma]")
+
+
+def _campo(seccion: str, nombre: str) -> str:
+    """La etiqueta del campo `nombre` del formulario de la firma, con su valor si lo trae."""
+    (campo,) = re.findall(rf'<input[^>]*name="{nombre}"[^>]*>', seccion)
+    return campo
 
 
 # Guardar la firma de una obra.
@@ -338,6 +345,21 @@ def test_ni_la_ficha_de_cumbres_ni_la_del_logo_de_robledo_sirven_para_arboleda(
     assert imagen not in ("", antes[0]) and cargo == "Director de obra"
 
 
+def test_el_formulario_de_arboleda_llega_con_el_cargo_y_el_nombre_guardados(
+    client, admin, firmada, cumbres
+):
+    client.force_login(admin)
+
+    de_arboleda = _seccion(client, firmada)
+
+    assert f'value="{GERENTE}"' in _campo(de_arboleda, "cargo")
+    assert f'value="{DANIEL}"' in _campo(de_arboleda, "nombre")
+    # Cumbres, sin firma, llega con los dos en blanco.
+    de_cumbres = _seccion(client, cumbres)
+    assert "value=" not in _campo(de_cumbres, "cargo")
+    assert "value=" not in _campo(de_cumbres, "nombre")
+
+
 # Quitar la firma.
 
 
@@ -371,6 +393,22 @@ def test_quitar_la_firma_que_cumbres_no_tiene_no_hace_nada(admin, firmada, cumbr
     # Y quitada, quitarla de nuevo tampoco escribe.
     firmas_de_autorizacion.quitar(admin, firmada)
     assert len(_historial()) == len(antes) + 1
+
+
+def test_quitar_la_firma_y_pedir_su_subida_solo_van_por_post(client, admin, firmada):
+    client.force_login(admin)
+    antes = firma_de(firmada)
+    quitar = _url("quitar_la_firma_de_autorizacion", firmada)
+    subida = _url("subida_de_la_firma_de_autorizacion", firmada)
+    de_la_subida = {"tipo": "image/png", "tamano": 10}
+
+    assert client.get(quitar).status_code == 405
+    assert client.get(subida, de_la_subida).status_code == 405
+    assert firma_de(firmada) == antes
+    # Control: por POST, la subida da su ficha y la firma se quita.
+    assert client.post(subida, de_la_subida).json()["ficha"]
+    assert client.post(quitar).status_code == 302
+    assert firma_de(firmada) == ("", "", "")
 
 
 # La pantalla.
@@ -429,6 +467,10 @@ def test_el_menu_de_administracion_del_administrador_lleva_a_firmas_de_autorizac
     assert "Firmas de autorización" in administracion
     assert f'href="{_url("firmas_de_autorizacion")}"' in administracion
     assert "Empresas" in administracion
+    # Junto a «Empresas»: una liga va pegada a la otra.
+    ligas = re.findall(r'href="([^"]*)"', administracion)
+    lugar = ligas.index(_url("firmas_de_autorizacion")) - ligas.index(reverse("compras:empresas"))
+    assert abs(lugar) == 1, ligas
 
 
 def test_quien_no_es_administrador_no_entra_ni_ve_la_liga(
@@ -455,11 +497,16 @@ def test_quien_no_es_administrador_no_entra_ni_ve_la_liga(
 
     assert {que: r.status_code for que, r in respuestas.items()} == dict.fromkeys(respuestas, 403)
     assert firma_de(firmada) == antes
-    assert "Firmas de autorización" not in _menu(client)
+    # Por su URL, no por su texto: un grupo de una sola liga se pinta con el título del grupo.
+    suyo = _menu(client)
+    assert _url("firmas_de_autorizacion") not in suyo
+    assert "Firmas de autorización" not in suyo
+    # Control, en su mismo menú: los pedidos de Arboleda sí están.
+    assert f'href="{reverse("compras:pedidos", args=[firmada.pk])}"' in suyo
     # Control: el administrador sí entra, sí ve la liga y sí guarda con la misma ficha.
     client.force_login(admin)
     assert client.get(_url("firmas_de_autorizacion")).status_code == 200
-    assert "Firmas de autorización" in _menu(client)
+    assert f'href="{_url("firmas_de_autorizacion")}"' in _menu(client)
     guardar = client.post(_url("firma_de_autorizacion", firmada), {"firma": ficha, "cargo": "Otro"})
     assert guardar.status_code == 302
     assert firma_de(firmada)[1] == "Otro"
