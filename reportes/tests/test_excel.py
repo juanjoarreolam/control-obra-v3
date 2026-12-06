@@ -506,7 +506,7 @@ def _muros_del_edificio_1_de_2345_60() -> bytes:
     de presupuesto en el reporte, el del #22 de la spec #20: su muro (703) lleva por m2 26 de
     mortero, 0.0375 jornada de la cuadrilla (30), 2.64 de revolvedora y 0.90 de herramienta en
     `(%)mo`, que el reporte no cuenta: 58.64 × 40. Su precio unitario, 59.54, baja el total de
-    Opus en 40 × (113.40 − 59.54)."""
+    Opus en 40 × (113.40 - 59.54)."""
     menos = D("40") * (D("113.40") - D("59.54"))
     renglones = []
     for renglon in opus_sintetico.renglones():

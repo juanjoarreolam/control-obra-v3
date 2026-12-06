@@ -399,9 +399,7 @@ def test_el_valor_ganado_gana_el_porcentaje_libre_tal_cual(time_machine, archivo
     un contratista, sube de 0 a 40 % en S y no le gana nada a nadie."""
     g = arboleda(contenido=muros_del_edificio_1_de_2345_60_y_2600())
     muros = g.muros(1)
-    assert vigente.mano_de_obra([muros])[muros.pk] == vigente.ManoDeObra(
-        D("2345.60"), D("2600.00")
-    )
+    assert vigente.mano_de_obra([muros])[muros.pk] == vigente.ManoDeObra(D("2345.60"), D("2600.00"))
     chuy = crear_maistro(g.obra, nombre="Chuy Ibarra")
     with alcance_falso() as alcance:
         dar_a_un_contratista(alcance, g.muros(2))
