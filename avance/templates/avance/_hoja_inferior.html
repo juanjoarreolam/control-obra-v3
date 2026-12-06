@@ -11,7 +11,7 @@ Marcas: `data-hoja-inferior`, `data-hoja-panel`, `data-cerrar-hoja` (el fondo y 
       <button type="button" class="hoja-inferior__cerrar" aria-label="Cerrar" data-cerrar-hoja>×</button>
     </div>
     <h2 id="hoja-inferior-nombre" class="hoja-inferior__nombre" tabindex="-1" data-hoja-nombre></h2>
-    <p class="hoja-inferior__llevaba"><span data-hoja-llevaba></span> <abbr title="Sale del % por el total de hoy: la última captura no se hizo contra este total" data-hoja-derivada hidden>≈</abbr></p>
+    <p class="hoja-inferior__llevaba"><span data-hoja-llevaba></span> {% include "avance/_derivada.html" with marca="data-hoja-derivada" oculta=True %}</p>
     <details class="hoja-inferior__completo" data-hoja-completo>
       <summary>Nombre completo e historial</summary>
       <p data-hoja-nombre-completo></p>

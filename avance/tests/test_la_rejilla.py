@@ -312,6 +312,13 @@ def test_si_el_total_cambio_la_cantidad_sale_del_porcentaje_y_se_marca(client, h
     html = _hoja(client, h.residente, h)
 
     assert llevaba(html, h.a) == ("16.56", "46 %", True)
+    # La marca dice por qué en el renglón, en su línea del celular y en el panel inferior.
+    por_que = 'title="Sale del % por el total de hoy: la última captura no se hizo contra este total"'
+    fila = renglon(html, h.a)
+    assert por_que in elemento(fila, "[data-derivada]")
+    assert por_que in elemento(fila, "[data-corto-derivada]")
+    assert por_que in elemento(html, "[data-hoja-derivada]")
+    assert "hidden" in elemento(html, "[data-hoja-derivada]")  # hasta que el script la muestre
 
 
 @pytest.mark.parametrize(
