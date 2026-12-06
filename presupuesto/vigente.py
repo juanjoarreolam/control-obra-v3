@@ -76,6 +76,10 @@ vigila `tests/test_el_presupuesto_visto_desde_fuera.py`):
                                        categorías le falta) y a salario real; las que no están en
                                        su versión vigente no salen. La leen el valor ganado de
                                        mano de obra y el importe de Opus de un destajo
+    medidas(pares)                  -> {(pk de la partida, pk del lote): Medida | None}: la
+                                       medida del avance de cada par (total y unidad), en dos
+                                       consultas sin importar cuántos; None si no tiene. La lee
+                                       la captura de avance (ADR 0031)
     sin_salario_base(obra)          -> {Presupuesto: SinSalarioBase}: de cada presupuesto vigente,
                                        las categorías de mano de obra sin salario base
                                        (`.categorias`), si no guardó ninguno (`.ningun_salario`)
@@ -151,7 +155,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from django.db.models import Count, Exists, F, OuterRef, Q, QuerySet, Subquery
 from django.db.models.functions import Coalesce
 
-from presupuesto import tipo_de_presupuesto, versiones
+from presupuesto import tipo_de_presupuesto, unidad_de_opus, versiones
 from presupuesto.agrupar import Grupo, por_etiqueta
 from presupuesto.models import (
     ConceptoDeLaPartida,
@@ -166,6 +170,7 @@ from presupuesto.models import (
     Version,
     ViviendaDelLote,
 )
+from presupuesto.opus import archivo as formato_opus
 from presupuesto.versiones import InsumoExplotado, Nodo, SinSalarioBase
 
 if TYPE_CHECKING:
@@ -180,6 +185,7 @@ __all__ = [
     "InsumoExplotado",
     "ListaDePresupuestos",
     "ManoDeObra",
+    "Medida",
     "Nodo",
     "Posicion",
     "RamaModelo",
@@ -206,6 +212,7 @@ __all__ = [
     "lotes_retirados",
     "lugares_de_los_lotes",
     "mano_de_obra",
+    "medidas",
     "para_nombrar",
     "partidas",
     "partidas_de_la_obra",
@@ -1622,6 +1629,71 @@ def mano_de_obra(partidas) -> dict[int, ManoDeObra]:
             sum((i.importe for i in suya), Decimal(0)),
         )
     return de_cada_una
+
+
+@dataclass(frozen=True)
+class Medida:
+    """La medida del avance de una partida de control en un lote (ADR 0031): la cantidad total
+    contra la que se mide su avance y su unidad, en la versión vigente."""
+
+    total: Decimal
+    unidad: str
+
+
+def medidas(pares) -> dict[tuple[int, int | None], Medida | None]:
+    """La medida del avance de cada par `(partida, lote)` (filas o pk; lote None sin lotes; o la
+    partida, en su lote de hoy), por par de pk; None si no tiene. Dos consultas, una por cada forma
+    de guardarse la partida (como `_sus_filas`), sin importar cuántos pares ni de cuántos
+    presupuestos.
+
+    En la versión vigente y en el lote de la captura, que es el de hoy de la partida (en otro no
+    tiene). Una partida que es concepto se mide con su renglón; una de varios conceptos (ADR
+    0020), con la suma de sus conceptos vigentes, en la unidad del primero, si todos van en la
+    misma según la regla de unidades de Opus (`unidad_de_opus.misma`). No tienen medida el
+    agrupador, la de unidades distintas, la de total cero, la de unidad vacía, el concepto en
+    porcentaje (`formato_opus.es_porcentaje`) ni el concepto fuera de la vigente."""
+    pares = {par_de_pk(par) for par in pares}
+    if not pares:
+        return {}
+    pks = {partida for partida, _ in pares}
+    conceptos = RenglonDeVersion.objects.filter(
+        version=F("version__presupuesto__vigente"), tipo=TipoDeRenglon.CONCEPTO
+    ).order_by("orden")
+    propios = conceptos.filter(renglon__partida__in=pks).values_list(
+        "renglon__partida", "renglon__partida__lote", "unidad", "cantidad"
+    )
+    de_varios = conceptos.filter(renglon__en_la_partida__partida__in=pks).values_list(
+        "renglon__en_la_partida__partida",
+        "renglon__en_la_partida__partida__lote",
+        "unidad",
+        "cantidad",
+    )
+    de_cada_una: dict[int, list[tuple[str, Decimal]]] = {}
+    lote_de_hoy: dict[int, int | None] = {}
+    for partida, lote, unidad, cantidad in [*propios, *de_varios]:
+        de_cada_una.setdefault(partida, []).append((unidad, cantidad))
+        lote_de_hoy[partida] = lote
+    return {
+        (partida, lote): (
+            _medida(de_cada_una[partida])
+            if partida in de_cada_una and lote_de_hoy[partida] == lote
+            else None
+        )
+        for partida, lote in pares
+    }
+
+
+def _medida(conceptos: list[tuple[str, Decimal]]) -> Medida | None:
+    """La medida de los conceptos vigentes de una partida, (unidad, cantidad) en el orden del
+    árbol: su suma en la unidad del primero, si todos van en ella y no es vacía ni porcentaje, y
+    si la suma es mayor que cero."""
+    unidad = conceptos[0][0]
+    if not unidad_de_opus.normalizada(unidad) or formato_opus.es_porcentaje(unidad):
+        return None
+    if not all(unidad_de_opus.misma(otra, unidad) for otra, _ in conceptos):
+        return None
+    total = sum((cantidad for _, cantidad in conceptos), Decimal(0))
+    return Medida(total, unidad) if total > 0 else None
 
 
 def explosion_de_las_leidas(
