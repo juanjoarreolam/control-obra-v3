@@ -150,6 +150,8 @@ def test_la_de_varios_conceptos_lleva_su_agrupador_y_su_nombre_corto():
         (CONCRETO, 'Concreto F\u00b4C=250 KG/CM2 TMA 3/4" en zapatas'),
         ("FIRME DE CONCRETO", "Firme de concreto"),
         ("TUBO DE PVC (HIDRAULICO)", "Tubo de PVC (hidraulico)"),
+        # Sin vocales es sigla aunque pase de tres letras; «TUBO», con vocales, no lo es.
+        ("TUBO DE CPVC HIDRAULICO", "Tubo de CPVC hidraulico"),
         ("EN ZAPATAS", "En zapatas"),
         ("Malla electrosoldada 6-6/6-6", "Malla electrosoldada 6-6/6-6"),
         ("M-02", "M-02"),

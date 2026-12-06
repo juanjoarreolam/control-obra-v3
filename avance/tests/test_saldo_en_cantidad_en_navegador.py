@@ -64,11 +64,12 @@ def test_0_29_de_1_pza_dice_29_en_vivo_y_lo_mismo_al_guardar(navegador):
 
 def test_escribir_la_cantidad_desmarca_el_porcentaje_y_elegir_uno_la_borra(navegador):
     m = _muros("40", "M2")
-    saldo_inicial.guardar(m.presupuesto, m.muros.lote, {m.muros: 40})  # en «Otra», sin cantidad
     pagina = abrir(navegador, m.control, m.url, LAPTOP)
     renglon = pagina.locator(f"#partida-{m.muros.pk}")
     otra = renglon.locator(f"[name='paso-{m.muros.pk}'][value='otra']")
     cantidad = renglon.locator(f"[name='cantidad-{m.muros.pk}']")
+    # Con medida, el renglón abre sin % marcado: la persona elige «Otra».
+    otra.check(force=True)
     assert otra.is_checked()
 
     cantidad.fill("18")

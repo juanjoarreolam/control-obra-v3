@@ -219,11 +219,12 @@ def _valor(request, pk: int):
 
 def _renglones(request, filas, *, devuelto: bool) -> list[tuple]:
     """Cada fila con lo que pinta su control: lo elegido (el atajo, `reglas.OTRA` o vacío), lo
-    escrito en «Otra» y la cantidad escrita. Al entrar, lo guardado en %: un atajo si lo es y, si
-    no, «Otra» con su %. Lo guardado en cantidad, y la partida con medida aún sin guardar, van sin
-    nada: vacío es sin cambio, y reenviar el lote sin tocarlo no recalcula la cantidad con el total
-    de hoy (lo guardado se lee en el renglón). Si el envío vuelve con un error, lo que se mandó,
-    para corregirlo sin escribirlo otra vez."""
+    escrito en «Otra» y la cantidad escrita. Al entrar, la partida sin medida trae lo guardado en
+    %: un atajo si lo es y, si no, «Otra» con su %. La que tiene medida, y lo guardado en cantidad,
+    van sin nada: vacío es sin cambio (lo guardado se lee en el renglón), así que reenviar el lote
+    sin tocarlo no recalcula la cantidad con el total de hoy, y sin JavaScript, donde una opción
+    marcada no se desmarca, escribir la cantidad no choca con un % (`reglas.valor_elegido`). Si el
+    envío vuelve con un error, lo que se mandó, para corregirlo sin escribirlo otra vez."""
     renglones = []
     for fila in filas:
         pk = fila.partida.pk
@@ -231,7 +232,7 @@ def _renglones(request, filas, *, devuelto: bool) -> list[tuple]:
             elegido = request.POST.get(f"paso-{pk}", "")
             escrito = request.POST.get(f"otro-{pk}", "")
             cantidad = request.POST.get(f"cantidad-{pk}", "")
-        elif fila.en_cantidad or (fila.medida and fila.guardado is None):
+        elif fila.medida or fila.en_cantidad:
             elegido, escrito, cantidad = "", "", ""
         elif fila.paso in reglas.ATAJOS:
             elegido, escrito, cantidad = str(fila.paso), "", ""

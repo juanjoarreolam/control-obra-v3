@@ -9,7 +9,7 @@ solo lo pinta.
 Lo propio pasa a tipo oración solo si es texto de Opus (la partida no tiene nombre corto) y va
 todo en mayúsculas: «Malla electrosoldada 6-6/6-6» se queda como está. Las siglas y las
 especificaciones se conservan: una palabra con cifras o signos («KG/CM2», «HIT-RE», «M-02»,
-«N2», «3/4"»), sin vocales («PVC») o de hasta tres letras que no es una palabra
+«N2», «3/4"»), sin vocales («CPVC») o de hasta tres letras que no es una palabra
 gramatical («TMA», pero no «EN» ni «DE»). El nombre corto que puso control de obra va tal cual,
 aunque vaya en mayúsculas («MALLA»), y el agrupador del subtítulo también."""
 
