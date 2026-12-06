@@ -353,10 +353,11 @@ def test_seis_decimales_se_leen_y_siete_se_rechazan(navegador, h):
     [
         ("a", "18,5", "No es un número: escríbelo como 18 o 1,234.5."),
         ("a", "-2", "La cantidad no puede ser negativa."),
+        ("a", "1000000000000000000", "La cantidad no cabe: lleva a lo más 18 cifras enteras."),
         ("d", "101", "El % va de 0 a 100."),
         ("d", "40.5", "El % es entero: sin decimales."),
     ],
-    ids=["18,5_en_A", "-2_en_A", "101_en_D", "40.5_en_D"],
+    ids=["18,5_en_A", "-2_en_A", "19_cifras_enteras_en_A", "101_en_D", "40.5_en_D"],
 )
 def test_lo_que_no_se_lee_dice_por_que_y_no_cuenta(navegador, h, letra, escrito, porque):
     pagina = _con(navegador, h, letra, escrito)

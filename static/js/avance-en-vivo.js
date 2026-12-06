@@ -4,22 +4,25 @@
 // regla de `avance.reglas.porcentaje_de`: 100 solo si la cantidad llega al total; si no,
 // cantidad × 100 ÷ total truncado. En aritmética entera escalada (BigInt, en millonésimas, los
 // decimales que se guardan), no en punto flotante: 0.29 de 1 es 29 %, no 28. Si hay duda, manda el
-// servidor: lo que no se lee (texto, negativa, más de seis decimales) deja el % en blanco.
+// servidor: lo que no se lee (texto, negativa, más de 18 cifras enteras, más de seis decimales)
+// deja el % en blanco.
 //
 // La cantidad y el % no van juntos (`reglas.valor_elegido`): escribir la cantidad desmarca el % y
 // borra «Otra»; elegir un % o escribir en «Otra» borra la cantidad.
 //
 // La rejilla de la hoja de avance (static/js/rejilla-de-avance.js) lee con las mismas reglas:
 //
-//   avanceEscrito.cantidad(escrita, total) -> null si no se lee (texto, negativa, más de seis
-//                                            decimales); si no, {porcentaje, excede}: el % al
-//                                            que la convierte el servidor y si pasa del total
+//   avanceEscrito.cantidad(escrita, total) -> null si no se lee (texto, negativa, más de 18
+//                                            cifras enteras o de seis decimales); si no,
+//                                            {porcentaje, excede}: el % al que la convierte el
+//                                            servidor y si pasa del total
 //   avanceEscrito.porcentaje(escrito) -> el % entero de 0 a 100 escrito, o null si no es uno
 //                                       (`reglas.porcentaje_escrito`: «40.0» sí, «40.5» no)
 //   avanceEscrito.porQue(escrito, en) -> por qué no se lee, en "cantidad" o en "porcentaje":
-//                                       "numero" (no es un número), "negativa", "decimales" (más
-//                                       de seis), "entero" (un % con decimales) o "fuera" (de 0 a
-//                                       100); null si se lee
+//                                       "numero" (no es un número), "negativa", "cifras" (más de
+//                                       18 enteras: no cabe), "decimales" (más de seis), "entero"
+//                                       (un % con decimales) o "fuera" (de 0 a 100); null si se
+//                                       lee. En el orden del servidor (`reglas.cantidad_escrita`)
 //   avanceEscrito.cantidadDe(porcentaje, total) -> la menor cantidad, con seis decimales a lo
 //                                       más, que el servidor convierte justo a ese % («25» de
 //                                       51.80 es «12.95»), escrita como la app («1,250.5»)
@@ -34,6 +37,7 @@
   "use strict";
 
   var DECIMALES = 6;
+  var CIFRAS_ENTERAS = 18; // `reglas._CIFRAS_ENTERAS_DE_LA_CANTIDAD`
   var DIEZ = BigInt(10);
   var CERO = BigInt(0);
   var CIEN = BigInt(100);
@@ -52,6 +56,12 @@
     return entero * DIEZ ** BigInt(DECIMALES - decimales);
   }
 
+  // Si la cifra no cabe: lleva más de CIFRAS_ENTERAS cifras enteras.
+  function noCabe(cifra) {
+    var tope = DIEZ ** BigInt(CIFRAS_ENTERAS + cifra.decimales);
+    return cifra.entero >= tope || -cifra.entero >= tope;
+  }
+
   // El % entero de la cantidad escrita contra el total y si lo pasa, o null si no se lee.
   function cantidad(escrita, total) {
     var hecha = window.cantidadEscrita(escrita);
@@ -61,7 +71,13 @@
     }
     var millonesimas = enMillonesimas(hecha);
     var medida = enMillonesimas(de);
-    if (millonesimas === null || medida === null || millonesimas < CERO || medida <= CERO) {
+    if (
+      noCabe(hecha) ||
+      millonesimas === null ||
+      medida === null ||
+      millonesimas < CERO ||
+      medida <= CERO
+    ) {
       return null;
     }
     if (millonesimas >= medida) {
@@ -103,6 +119,9 @@
     if (cifra.entero < CERO) {
       return "negativa";
     }
+    if (noCabe(cifra)) {
+      return "cifras";
+    }
     return enMillonesimas(cifra) === null ? "decimales" : null;
   }
 
@@ -126,10 +145,11 @@
 
   function vista(escrita) {
     var cifra = window.cantidadEscrita(escrita);
-    var millonesimas = cifra && enMillonesimas(cifra);
-    return millonesimas === null || millonesimas === undefined || millonesimas < CERO
-      ? null
-      : comoLaApp(millonesimas);
+    if (!cifra || noCabe(cifra)) {
+      return null;
+    }
+    var millonesimas = enMillonesimas(cifra);
+    return millonesimas === null || millonesimas < CERO ? null : comoLaApp(millonesimas);
   }
 
   window.avanceEscrito = {

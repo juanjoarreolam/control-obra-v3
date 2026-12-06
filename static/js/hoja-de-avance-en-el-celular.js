@@ -85,6 +85,9 @@
     if (por === "negativa") {
       return "La cantidad no puede ser negativa.";
     }
+    if (por === "cifras") {
+      return "La cantidad no cabe: lleva a lo más 18 cifras enteras.";
+    }
     if (por === "decimales") {
       return "Lleva más de 6 decimales: es lo más que se guarda.";
     }

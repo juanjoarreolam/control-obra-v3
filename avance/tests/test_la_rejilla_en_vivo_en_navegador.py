@@ -134,8 +134,14 @@ def test_cero_en_una_que_llevaba_25_da_cero_y_baja_25(navegador, h):
 
 @pytest.mark.parametrize(
     ("letra", "escrito", "se_lee"),
-    [("l", "1,2", "1,247"), ("a", "18.1234567", "18"), ("a", "-1", "18"), ("a", "abc", "18")],
-    ids=["1,2", "siete_decimales", "negativa", "texto"],
+    [
+        ("l", "1,2", "1,247"),
+        ("a", "18.1234567", "18"),
+        ("a", "-1", "18"),
+        ("a", "abc", "18"),
+        ("a", "1000000000000000000", "18"),
+    ],
+    ids=["1,2", "siete_decimales", "negativa", "texto", "19_cifras_enteras"],
 )
 def test_lo_que_no_es_cantidad_no_da_nuevo_ni_delta_y_no_cuenta(
     navegador, h, letra, escrito, se_lee
@@ -151,6 +157,17 @@ def test_lo_que_no_es_cantidad_no_da_nuevo_ni_delta_y_no_cuenta(
     # Control: la misma partida con una cantidad que sí se lee.
     escribir(pagina, partida, se_lee)
     assert nuevo(pagina, partida) != "" and aviso(pagina, partida) == ""
+
+
+def test_18_cifras_enteras_si_se_leen_y_pasan_del_total(navegador, h):
+    """El tope del servidor (`reglas.cantidad_escrita`) es de 18 cifras enteras: con 19 la
+    rejilla dice que no es válida (arriba); con 18, la lee, al 100 % y de más."""
+    pagina = abrir(navegador, h.residente, h)
+
+    escribir(pagina, h.a, "999999999999999999")
+
+    assert nuevo(pagina, h.a) == "100 %"
+    assert DE_MAS in aviso(pagina, h.a)
 
 
 def test_en_la_hoja_del_presupuesto_sin_lotes_18_de_40_es_45(navegador):
