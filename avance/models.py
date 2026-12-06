@@ -42,6 +42,12 @@ class _ConSuMedida(models.Model):
     class Meta:
         abstract = True
 
+    @property
+    def mas_de_lo_presupuestado(self) -> bool:
+        """Si se capturó en cantidad y la cantidad pasó del total de su medida: se guardó al 100 %
+        con la cantidad real (ADR 0031)."""
+        return self.medida_total is not None and self.medida_cantidad > self.medida_total
+
 
 def _medida_completa_o_ninguna(nombre: str) -> models.CheckConstraint:
     ninguna = models.Q(medida_cantidad__isnull=True, medida_total__isnull=True, medida_unidad="")
@@ -98,12 +104,6 @@ class CapturaDeAvance(_ConSuMedida):
 
     def __str__(self) -> str:
         return f"{self.partida.en(self.lote)}: {porciento(self.paso)}"
-
-    @property
-    def mas_de_lo_presupuestado(self) -> bool:
-        """Si se capturó en cantidad y la cantidad pasó del total de su medida: se guardó al 100 %
-        con la cantidad real (ADR 0031)."""
-        return self.medida_total is not None and self.medida_cantidad > self.medida_total
 
 
 class FotoDeAvance(models.Model):

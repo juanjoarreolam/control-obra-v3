@@ -7,7 +7,8 @@ y no lo necesitan. Como el inventario inicial: opcional y uno por obra.
     de(obra) -> SaldoInicialDeAvance | None   # el abierto o el cerrado
     abierto(obra) -> bool                     # ¿se está capturando? Nadie captura avance
     filas(presupuesto, lote=None) -> [PartidaEnElSaldo]  # el lote en el orden del presupuesto
-    guardar(presupuesto, lote, {partida: paso})   # valida con sus `filas`
+    guardar(presupuesto, lote, {partida: valor})  # un %, una cantidad o None; valida con sus
+                                                  # `filas`
     del_lote_anterior(presupuesto, lote) -> {partida: paso}  # casadas por posición
     vecinos(presupuesto, lote) -> (anterior, siguiente)       # en el orden del presupuesto
     panorama(obra) -> Panorama                # sus ubicaciones (cada lote, o el presupuesto sin
@@ -19,7 +20,11 @@ y no lo necesitan. Como el inventario inicial: opcional y uno por obra.
 Control de obra lo abre, a lo más uno por obra y solo si la obra no tiene capturas de avance;
 mientras está abierto nadie captura avance en la obra (`avance.capturas` lo pregunta con la obra
 bloqueada). Se captura lote por lote (sin lotes, el presupuesto), se guarda las veces que haga
-falta y se retoma: cada partida arranca en 0. Las pendientes para control de obra no se
+falta y se retoma: cada partida arranca en 0. Cada partida se guarda en % o, si tiene medida del
+avance en el lote (`vigente.medidas`), en la cantidad acumulada hecha, que las reglas convierten
+al % (`reglas.porcentaje_de`, ADR 0031): el paso guarda ese % y la instantánea de la cantidad, el
+total y la unidad. Lo que no se toca conserva lo guardado, también su instantánea aunque una
+versión nueva haya cambiado el total. Las pendientes para control de obra no se
 guardan, y mientras la obra tenga alguna no se cierra: su avance acabaría capturado con la fecha
 de hoy, contando en un periodo. Por revisar, en las partidas de control, dice cómo se resuelve
 cada una: algunas las resuelve control de obra ahí y otras, otra versión del presupuesto. Tampoco
@@ -27,7 +32,8 @@ se cierra antes de la fecha de corte de la obra: así el saldo siempre queda ant
 cualquier captura posterior al corte.
 
 Al cerrarlo, una sola vez, cada partida × lote con paso mayor que 0 queda como una captura de
-avance con la fecha de corte de la obra, la marca de saldo inicial, sin foto ni motivo;
+avance con la fecha de corte de la obra, la marca de saldo inicial y la instantánea que se guardó
+en el saldo (no una recalculada con el total vigente), sin foto ni motivo;
 lo que una versión nueva haya retirado o movido mientras tanto se omite y se dice
 cuánto (`avance.reglas`); lo que dejó fuera de los lotes queda pendiente, y no deja cerrar.
 Cerrado no se reabre: lo que falte se corrige con capturas, con la
@@ -86,40 +92,69 @@ def abierto(obra) -> bool:
 
 @dataclass
 class PartidaEnElSaldo:
-    """Una partida del lote con el paso guardado en el saldo y si está pendiente."""
+    """Una partida del lote con lo guardado en el saldo, su medida del avance y si está
+    pendiente."""
 
     partida: PartidaDeControl
     paso: int  # el guardado; 0 si aún no se guarda
     pendiente: bool = False  # pendiente para control de obra: no entra en el saldo
+    # La de hoy en el lote (`vigente.medidas`), contra la que se captura en cantidad; None: en %.
+    medida: vigente.Medida | None = None
+    # Lo guardado, con la instantánea si se guardó en cantidad; None si aún no se guarda.
+    guardado: PasoDelSaldoInicial | None = None
+
+    @property
+    def en_cantidad(self) -> bool:
+        """¿Lo guardado se capturó en cantidad? Trae su instantánea."""
+        return self.guardado is not None and self.guardado.medida_total is not None
 
 
 def filas(presupuesto: Presupuesto, lote: Lote | None = None) -> list[PartidaEnElSaldo]:
-    """Las partidas vigentes del lote (None sin lotes) en el orden del presupuesto, con el paso
-    guardado en el saldo inicial de la obra."""
+    """Las partidas vigentes del lote (None sin lotes) en el orden del presupuesto, con lo
+    guardado en el saldo inicial de la obra y su medida del avance en el lote."""
     lote_pk = lote.pk if lote else None
     del_lote = PartidaDeControl.objects.filter(presupuesto=presupuesto, lote=lote_pk)
     suyas = vigente.partidas(presupuesto, solo=del_lote.values_list("pk", flat=True))
     no_entran = vigente.pendientes(suyas)
-    guardados = dict(
-        PasoDelSaldoInicial.objects.filter(
+    medidas = vigente.medidas((p, lote_pk) for p in suyas)
+    guardados = {
+        g.partida_id: g
+        for g in PasoDelSaldoInicial.objects.filter(
             saldo__obra=presupuesto.obra_id, lote=lote_pk, partida__in=[p.pk for p in suyas]
-        ).values_list("partida", "paso")
-    )
-    return [PartidaEnElSaldo(p, guardados.get(p.pk, 0), p.pk in no_entran) for p in suyas]
+        )
+    }
+    return [
+        PartidaEnElSaldo(
+            p,
+            guardados[p.pk].paso if p.pk in guardados else 0,
+            p.pk in no_entran,
+            medidas.get((p.pk, lote_pk)),
+            guardados.get(p.pk),
+        )
+        for p in suyas
+    ]
 
 
 @transaction.atomic
-def guardar(presupuesto: Presupuesto, lote: Lote | None, pasos: dict) -> None:
-    """Guarda el paso de cada partida (o su pk) del lote; las que no vienen conservan el suyo.
-    Valida con las filas del lote (`filas`), que arma antes de tomar el candado de la obra: bajo
-    él no se lee el presupuesto."""
+def guardar(presupuesto: Presupuesto, lote: Lote | None, valores: dict) -> None:
+    """Guarda el valor de cada partida (o su pk) del lote; las que no vienen conservan el suyo.
+
+    El valor es un % entero de 0 a 100, la cantidad acumulada hecha (`reglas.Cantidad`), que se
+    convierte al % de la medida del avance de la partida en el lote (`reglas.porcentaje_de`) y
+    queda con su instantánea, o None: conserva lo guardado (0 si aún no se guarda), con su
+    instantánea aunque una versión nueva haya cambiado el total. Un % no lleva instantánea.
+
+    Valida con las filas del lote (`filas`, con sus medidas), que arma antes de tomar el candado de
+    la obra: bajo él no se lee el presupuesto. Todo o nada: `SaldoRechazado` si una partida no
+    es del lote o está pendiente, si un valor no es un % o si una cantidad es para una partida
+    sin medida."""
     del_lote = filas(presupuesto, lote)
     obra = _bloquear(presupuesto.obra)
     saldo = _abierto(obra)
     por_pk = {fila.partida.pk: fila for fila in del_lote}
     nombre = lote.nombre if lote else presupuesto.nombre
     guardar = {}
-    for partida, paso in pasos.items():
+    for partida, valor in valores.items():
         fila = por_pk.get(vigente.pk_de(partida))
         if fila is None:
             raise SaldoRechazado(f"«{partida}» no es de {nombre}.")
@@ -128,15 +163,44 @@ def guardar(presupuesto: Presupuesto, lote: Lote | None, pasos: dict) -> None:
                 f"«{fila.partida.nombre}» está pendiente para control de obra: no entra en el "
                 "saldo inicial."
             )
-        if not reglas.es_porcentaje(paso):
-            raise SaldoRechazado(reglas.POR_PORCENTAJE)
-        guardar[fila.partida.pk] = paso
+        guardar[fila.partida.pk] = _lo_que_se_guarda(fila, valor)
     lote_pk = lote.pk if lote else None
     PasoDelSaldoInicial.objects.filter(saldo=saldo, lote=lote_pk, partida__in=guardar).delete()
     PasoDelSaldoInicial.objects.bulk_create(
-        PasoDelSaldoInicial(saldo=saldo, partida_id=partida, lote_id=lote_pk, paso=paso)
-        for partida, paso in guardar.items()
+        PasoDelSaldoInicial(saldo=saldo, partida_id=partida, lote_id=lote_pk, **campos)
+        for partida, campos in guardar.items()
     )
+
+
+def _lo_que_se_guarda(fila: PartidaEnElSaldo, valor) -> dict:
+    """El paso y la instantánea que guarda la fila con ese valor (ver `guardar`)."""
+    if valor is None:
+        return _instantanea(fila.guardado) if fila.guardado else {"paso": 0}
+    if isinstance(valor, reglas.Cantidad):
+        if fila.medida is None:
+            raise SaldoRechazado(
+                f"«{fila.partida.nombre}» no tiene medida del avance: su avance se captura en %, "
+                "no en cantidad."
+            )
+        return {
+            "paso": reglas.porcentaje_de(valor.hecha, fila.medida.total),
+            "medida_cantidad": valor.hecha,
+            "medida_total": fila.medida.total,
+            "medida_unidad": fila.medida.unidad,
+        }
+    if not reglas.es_porcentaje(valor):
+        raise SaldoRechazado(reglas.POR_PORCENTAJE)
+    return {"paso": valor}
+
+
+def _instantanea(guardado) -> dict:
+    """El paso de lo guardado (un paso del saldo) con su instantánea, para llevarlo tal cual."""
+    return {
+        "paso": guardado.paso,
+        "medida_cantidad": guardado.medida_cantidad,
+        "medida_total": guardado.medida_total,
+        "medida_unidad": guardado.medida_unidad,
+    }
 
 
 def vecinos(presupuesto: Presupuesto, lote: Lote) -> tuple[Lote | None, Lote | None]:
@@ -282,7 +346,7 @@ def cerrar(quien, obra) -> Cierre:
             obra=obra,
             partida=g.partida,
             lote_id=g.lote_id,
-            paso=g.paso,
+            **_instantanea(g),
             fecha=obra.fecha_de_corte,
             capturada_por=quien,
             saldo_inicial=True,

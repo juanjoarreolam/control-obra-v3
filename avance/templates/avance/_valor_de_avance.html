@@ -1,0 +1,12 @@
+{% load del_almacen %}{% comment %}El control del valor de una captura de avance, el mismo en la partida en un lote y en el saldo inicial (ADR 0031): si la partida tiene medida del avance (`medida`), el campo de la cantidad acumulada hecha, con su total y su unidad junto a él y el % en vivo (static/js/avance-en-vivo.js); y los atajos y «Otra» para un % entero (`avance/_atajos_y_otra.html`). Sin medida, solo el %. Lo lee `avance.reglas.valor_elegido`: la cantidad o el %, no los dos.
+{% include "avance/_valor_de_avance.html" with medida=… id=… cantidad_nombre=… cantidad=… nombre=… campo=… elegido=… escrito=… etiqueta=… %}: `medida`, una `vigente.Medida` o None; `id` y `cantidad_nombre`, los del campo de la cantidad; `cantidad`, lo que trae; los demás, los de `_atajos_y_otra.html`.{% endcomment %}
+<div class="avance__control" data-valor>
+  {% if medida %}
+    <div class="avance__cantidad" data-cantidad>
+      <label for="{{ id }}">Cantidad hecha hasta hoy</label>
+      <span class="avance__campo-cantidad"><input type="text" id="{{ id }}" name="{{ cantidad_nombre }}" value="{{ cantidad }}" inputmode="decimal" autocomplete="off" size="10" data-total="{{ medida.total|exacta }}"> <span data-medida>de {{ medida.total|con_sus_decimales }} {{ medida.unidad }}</span> <output class="avance__en-vivo" for="{{ id }}" aria-live="polite" data-en-vivo></output></span>
+    </div>
+    <p class="tenue">O elige el %:</p>
+  {% endif %}
+  {% include "avance/_atajos_y_otra.html" %}
+</div>
