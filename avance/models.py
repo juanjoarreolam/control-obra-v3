@@ -1,15 +1,19 @@
-"""Avance: el paso de una partida de control en un lote (en urbanización, en el presupuesto),
-capturado por pasos (ADR 0001 y 0011). Las capturas no se editan ni se borran: el paso de hoy es
-el de la última."""
+"""Avance: el paso de una partida de control en un lote (en urbanización, en el presupuesto), un %
+entero de 0 a 100 (ADR 0001 y 0011; los atajos son los pasos de `Paso`). Las capturas no se editan
+ni se borran: el paso de hoy es el de la última."""
 
 from django.conf import settings
 from django.db import models
 
+from avance.porciento import porciento
 from obras.models import Maistro, Obra
 from presupuesto.models import Lote, PartidaDeControl
 
 
 class Paso(models.IntegerChoices):
+    """Los pasos: los atajos de la captura de avance y los del programa (la actividad programada
+    sigue en pasos)."""
+
     CERO = 0, "0 %"
     CUARTO = 25, "25 %"
     MITAD = 50, "50 %"
@@ -17,7 +21,58 @@ class Paso(models.IntegerChoices):
     COMPLETO = 100, "100 %"
 
 
-class CapturaDeAvance(models.Model):
+class _ConSuMedida(models.Model):
+    """La instantánea de la medida del avance con que se capturó (ADR 0031): la cantidad
+    acumulada hecha, el total y la unidad de la medida en ese momento. Vacía si se capturó en %.
+    No manda dinero: el avance guardado es el paso, un % entero.
+
+    La base exige que vayan los tres juntos o ninguno, con total mayor que cero y cantidad mayor o
+    igual a cero (`_medida_completa_o_ninguna`); no topa la cantidad en el total: lo de más que lo
+    presupuestado se guarda tal cual."""
+
+    # Con la precisión y el largo de la cantidad y la unidad de la versión (`RenglonDeVersion`).
+    medida_cantidad = models.DecimalField(
+        max_digits=24, decimal_places=6, null=True, blank=True, help_text="La cantidad hecha."
+    )
+    medida_total = models.DecimalField(
+        max_digits=24, decimal_places=6, null=True, blank=True, help_text="El total de la medida."
+    )
+    medida_unidad = models.CharField(max_length=40, blank=True, default="")
+
+    class Meta:
+        abstract = True
+
+    @property
+    def campos_de_su_medida(self) -> dict:
+        """Su instantánea como la recibe otro modelo que la lleva (`campos_de_la_medida`): el
+        cierre del saldo la pasa tal cual a su captura."""
+        return campos_de_la_medida(self.medida_cantidad, self.medida_total, self.medida_unidad)
+
+    @property
+    def mas_de_lo_presupuestado(self) -> bool:
+        """Si se capturó en cantidad y la cantidad pasó del total de su medida: se guardó al 100 %
+        con la cantidad real (ADR 0031)."""
+        return self.medida_total is not None and self.medida_cantidad > self.medida_total
+
+
+def campos_de_la_medida(cantidad, total, unidad) -> dict:
+    """Los campos de la instantánea de la medida (`_ConSuMedida`) con que se capturó en cantidad,
+    para crear la captura o el paso del saldo que la lleva: el único lugar que los nombra."""
+    return {"medida_cantidad": cantidad, "medida_total": total, "medida_unidad": unidad}
+
+
+def _medida_completa_o_ninguna(nombre: str) -> models.CheckConstraint:
+    ninguna = models.Q(medida_cantidad__isnull=True, medida_total__isnull=True, medida_unidad="")
+    completa = models.Q(
+        medida_cantidad__isnull=False,
+        medida_cantidad__gte=0,
+        medida_total__isnull=False,
+        medida_total__gt=0,
+    ) & ~models.Q(medida_unidad="")
+    return models.CheckConstraint(condition=ninguna | completa, name=nombre)
+
+
+class CapturaDeAvance(_ConSuMedida):
     """Registro del paso de una partida de control en un lote (vacío en un presupuesto sin
     lotes), con la fecha de hoy y quien lo capturó. Inmutable: se corrige con otra captura.
 
@@ -32,7 +87,7 @@ class CapturaDeAvance(models.Model):
     obra = models.ForeignKey(Obra, on_delete=models.PROTECT, related_name="+")
     partida = models.ForeignKey(PartidaDeControl, on_delete=models.PROTECT, related_name="+")
     lote = models.ForeignKey(Lote, on_delete=models.PROTECT, null=True, related_name="+")
-    paso = models.PositiveSmallIntegerField(choices=Paso.choices)
+    paso = models.PositiveSmallIntegerField(help_text="El % de avance, un entero de 0 a 100.")
     fecha = models.DateField(help_text="La de hoy al capturar; no se edita.")
     capturada_por = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
@@ -52,9 +107,15 @@ class CapturaDeAvance(models.Model):
         verbose_name = "captura de avance"
         verbose_name_plural = "capturas de avance"
         indexes = [models.Index(fields=["partida", "lote", "-id"], name="avance_por_pareja")]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(paso__gte=0, paso__lte=100), name="captura_de_0_a_100"
+            ),
+            _medida_completa_o_ninguna("captura_con_su_medida_completa_o_sin_ella"),
+        ]
 
     def __str__(self) -> str:
-        return f"{self.partida.en(self.lote)}: {self.get_paso_display()}"
+        return f"{self.partida.en(self.lote)}: {porciento(self.paso)}"
 
 
 class FotoDeAvance(models.Model):
@@ -103,14 +164,14 @@ class SaldoInicialDeAvance(models.Model):
         return self.cerrado_en is None
 
 
-class PasoDelSaldoInicial(models.Model):
+class PasoDelSaldoInicial(_ConSuMedida):
     """El paso de una partida de control en un lote (vacío sin lotes) mientras se captura el
     saldo inicial. Se guarda lote por lote y se cambia hasta cerrar; no es avance todavía."""
 
     saldo = models.ForeignKey(SaldoInicialDeAvance, on_delete=models.CASCADE, related_name="pasos")
     partida = models.ForeignKey(PartidaDeControl, on_delete=models.CASCADE, related_name="+")
     lote = models.ForeignKey(Lote, on_delete=models.CASCADE, null=True, related_name="+")
-    paso = models.PositiveSmallIntegerField(choices=Paso.choices)
+    paso = models.PositiveSmallIntegerField(help_text="El % de avance, un entero de 0 a 100.")
 
     class Meta:
         verbose_name = "paso del saldo inicial"
@@ -120,8 +181,12 @@ class PasoDelSaldoInicial(models.Model):
                 fields=["saldo", "partida", "lote"],
                 nulls_distinct=False,
                 name="un_paso_por_pareja_en_el_saldo",
-            )
+            ),
+            models.CheckConstraint(
+                condition=models.Q(paso__gte=0, paso__lte=100), name="saldo_de_0_a_100"
+            ),
+            _medida_completa_o_ninguna("saldo_con_su_medida_completa_o_sin_ella"),
         ]
 
     def __str__(self) -> str:
-        return f"{self.partida.en(self.lote)}: {self.get_paso_display()}"
+        return f"{self.partida.en(self.lote)}: {porciento(self.paso)}"

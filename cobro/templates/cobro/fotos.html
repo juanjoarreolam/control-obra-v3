@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static del_avance %}
 
 {% block titulo %}Fotos de {{ concepto.clave }} · {{ estimacion }} · Control de Obra{% endblock %}
 
@@ -37,7 +37,7 @@
             <li data-propuesta="{{ foto.pk }}">
               <label>
                 {% if ver %}<img loading="lazy" decoding="async" src="{{ ver }}" alt="Foto del avance del {{ foto.captura.fecha|date:'j M Y' }}">{% else %}<span class="tenue">El almacenamiento no responde.</span>{% endif %}
-                <span class="cobro-fotos__pie"><input type="checkbox" name="foto" value="{{ foto.pk }}"{% if elegida %} checked{% endif %}> {{ foto.captura.fecha|date:"j M Y" }} · {{ foto.captura.get_paso_display }}</span>
+                <span class="cobro-fotos__pie" data-pie><input type="checkbox" name="foto" value="{{ foto.pk }}"{% if elegida %} checked{% endif %}> {{ foto.captura.fecha|date:"j M Y" }} · {{ foto.captura.paso|porciento }}</span>
               </label>
             </li>
           {% endfor %}

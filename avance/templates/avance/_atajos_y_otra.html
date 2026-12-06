@@ -1,0 +1,10 @@
+{% load del_avance %}{% comment %}El % de una captura: los atajos (`pasos`) y «Otra» (`otra`), con su campo para un % entero de 0 a 100 (`avance.reglas.porcentaje_elegido`). {% include "avance/_atajos_y_otra.html" with nombre=… campo=… elegido=… escrito=… etiqueta=… %}: `nombre`, el del radio; `campo`, el del campo de «Otra»; `elegido`, lo elegido como texto (el atajo, `otra` o vacío); `escrito`, lo que trae el campo; `etiqueta`, de qué partida es, para un lector de pantalla.{% endcomment %}
+<div class="avance__valor">
+  <div class="avance__pasos" role="radiogroup" aria-label="Avance de {{ etiqueta }}" data-atajos>
+    {% for paso in pasos %}
+      <label class="avance__paso"><input type="radio" name="{{ nombre }}" value="{{ paso }}"{% if paso|stringformat:"d" == elegido %} checked{% endif %}><span>{{ paso|porciento }}</span></label>
+    {% endfor %}
+    <label class="avance__paso avance__otra" data-otra><input type="radio" name="{{ nombre }}" value="{{ otra }}"{% if elegido == otra %} checked{% endif %}><span>Otra</span></label>
+  </div>
+  <label class="avance__campo-otra"><span class="tenue">Otra, en % entero de 0 a 100:</span> <input type="text" name="{{ campo }}" value="{{ escrito }}" inputmode="numeric" size="4" autocomplete="off" aria-label="% de «Otra» de {{ etiqueta }}"></label>
+</div>

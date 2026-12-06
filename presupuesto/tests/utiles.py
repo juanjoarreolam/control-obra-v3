@@ -11,7 +11,7 @@ from django.urls import reverse
 
 from obras.tests.utiles import asignar, crear_administrador, crear_obra, crear_usuario
 from presupuesto import ficha_del_lote, lotificacion, partidas, vigente
-from presupuesto.models import PartidaDeControl, Presupuesto, Renglon, Version
+from presupuesto.models import PartidaDeControl, Presupuesto, Renglon, RenglonDeVersion, Version
 from presupuesto.opus.archivo import escribir
 from presupuesto.opus.armado import armar
 from presupuesto.publicacion import (
@@ -41,6 +41,15 @@ def renglon_de_opus(presupuesto, opus_id: int) -> Renglon:
     """El renglón (identidad estable) con ese ID de Opus, para elegir partidas en las pruebas de
     cualquier app (`Renglon.DoesNotExist` si nunca se publicó)."""
     return Renglon.objects.get(presupuesto=presupuesto, opus_id=opus_id)
+
+
+def medir(presupuesto, opus_id: int, cantidad: str, unidad: str) -> None:
+    """La cantidad y la unidad del concepto con ese ID de Opus en la versión vigente, como si Opus
+    las trajera: su medida del avance (ADR 0031)."""
+    la_vigente = Presupuesto.objects.get(pk=presupuesto.pk).vigente_id
+    RenglonDeVersion.objects.filter(
+        version=la_vigente, renglon=renglon_de_opus(presupuesto, opus_id)
+    ).update(cantidad=D(cantidad), unidad=unidad)
 
 
 def partida_de_opus(opus_id: int) -> PartidaDeControl:

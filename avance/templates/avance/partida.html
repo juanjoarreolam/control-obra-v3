@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% load static del_avance del_almacen %}
 
 {% block titulo %}{{ partida.nombre }} · Avance · {{ obra.nombre }} · Control de Obra{% endblock %}
 
@@ -30,7 +30,7 @@
       {# Bajo su nombre: su etiqueta o rótulo si tiene etiqueta o la hoja es de un lote (en urbanización, lo sin etiqueta no dice «Sin área») y no está vacío (la que quedó fuera de los lotes, sin etiqueta, no lleva rótulo: el estilo separa con « · »), su lote y el presupuesto. #}
       <p class="titulo__meta" data-bajo-su-nombre>{% if partida.etiqueta or fila.lote %}{% if partida.etiqueta_o_rotulo %}<span>{{ partida.etiqueta_o_rotulo }}</span>{% endif %}{% endif %}{% if fila.lote %}<span>{{ fila.lote.nombre }}</span>{% endif %}<span>{{ partida.presupuesto.nombre }}</span></p>
     </div>
-    <p class="cifra" data-paso-de-hoy>{{ fila.paso }} %<small>paso de hoy</small></p>
+    <p class="cifra" data-paso-de-hoy>{{ fila.paso|porciento }}<small>avance de hoy</small></p>
   </div>
 
   {% if not fila.capturable %}
@@ -47,18 +47,15 @@
           {% csrf_token %}
           {% if error %}<div class="errores" role="alert" data-rechazo><p>{{ error }}</p></div>{% endif %}
           {% if pide_maistro %}
-            {% include "avance/_maistro.html" with ayuda="También al bajar el paso: el valor ganado se le atribuye o se le descuenta." %}
+            {% include "avance/_maistro.html" with ayuda="También al bajar el avance: el valor ganado se le atribuye o se le descuenta." %}
           {% endif %}
           <fieldset>
-            <legend>Paso</legend>
-            <div class="avance__pasos" role="radiogroup" aria-label="Paso">
-              {% for paso in pasos %}
-                <label class="avance__paso"><input type="radio" name="paso" value="{{ paso }}"{% if paso|stringformat:"d" == paso_elegido %} checked{% endif %}><span>{{ paso }} %</span></label>
-              {% endfor %}
-            </div>
+            <legend>Avance</legend>
+            {# Con medida del avance, la cantidad acumulada hecha contra el total y la unidad de la versión vigente, o el % de los atajos. #}
+            {% include "avance/_valor_de_avance.html" with id="cantidad" cantidad_nombre="cantidad" nombre="paso" campo="otro" elegido=paso_elegido escrito=otro etiqueta=partida.nombre %}
           </fieldset>
 
-          {% include "avance/_fotos.html" with ayuda="Tómalas con la cámara o elígelas de la galería. Subir el paso pide al menos una." %}
+          {% include "avance/_fotos.html" with ayuda="Tómalas con la cámara o elígelas de la galería. Subir el avance pide al menos una." %}
 
           <div class="campos">
             <div>
@@ -74,6 +71,8 @@
         </form>
         <script src="{% static 'js/subir-foto.js' %}" defer></script>
         <script src="{% static 'js/fotos-de-avance.js' %}" defer></script>
+        <script src="{% static 'js/cantidad-escrita.js' %}" defer></script>
+        <script src="{% static 'js/avance-en-vivo.js' %}" defer></script>
       </div>
     {% endif %}
 
@@ -82,14 +81,15 @@
       {% if historial %}
         <ol class="avance__historial">
           {% for c, urls, sin_foto in historial %}
-            <li class="captura-pasada{% if forloop.counter > 1 %} captura-pasada--anterior{% endif %}">
+            <li class="captura-pasada{% if forloop.counter > 1 %} captura-pasada--anterior{% endif %}" data-captura-pasada>
               <div class="captura-pasada__cab">
                 <div>
                   <p class="captura-pasada__fecha">{{ c.fecha|date:"d/m/Y" }}{% if c.saldo_inicial %} · saldo inicial{% endif %}</p>
                   <p class="tenue">{{ c.capturada_por.get_full_name|default:c.capturada_por.username }}{% if c.maistro %} · maistro {{ c.maistro.nombre }}{% endif %}</p>
                 </div>
-                <p class="captura-pasada__paso">{{ c.paso }} %</p>
+                <p class="captura-pasada__paso" data-paso-de-la-captura>{% include "avance/_avance_de_la_captura.html" with captura=c %}</p>
               </div>
+              {% if c.mas_de_lo_presupuestado %}<p><span class="etiqueta etiqueta--de-mas">más de lo presupuestado</span></p>{% endif %}
               {% if c.motivo %}<p><strong>Motivo:</strong> {{ c.motivo|linebreaksbr }}</p>{% endif %}
               {% if c.comentario %}<p>{{ c.comentario|linebreaksbr }}</p>{% endif %}
               {% if urls %}

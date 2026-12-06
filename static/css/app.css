@@ -1504,7 +1504,6 @@ input[type="file"]::file-selector-button {
 .avance__paso:last-child { border-radius: 0 var(--radio) var(--radio) 0; }
 .avance__paso:only-child { border-radius: var(--radio); }
 .avance__paso:has(input:checked), .avance__paso[aria-pressed="true"], .avance__paso[aria-current="page"] { z-index: 1; }
-.avance__en-masa .avance__pasos { max-width: 24rem; }
 .avance__paso[aria-pressed="true"], .avance__paso[aria-current="page"], .avance__paso:has(input:checked) { color: var(--primary); background: var(--primary-subtle); border-color: var(--primary); font-weight: 650; }
 /* Con ligas (las vistas hermanas de un reporte), la elegida es la pantalla actual. */
 a.avance__paso { text-decoration: none; }
@@ -1512,16 +1511,22 @@ a.avance__paso:not([aria-current]):hover { color: var(--text); }
 a.avance__paso:focus-visible { z-index: 2; }
 .avance__paso input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
 .avance__paso:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.avance__en-masa { display: flex; flex-direction: column; gap: 1rem; padding: 0.875rem; margin: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radio); }
-.avance__en-masa legend { padding: 0 0.25rem; font-weight: 650; }
-.avance__en-masa label { display: block; font-weight: 550; }
-.avance__en-masa .avance__paso { display: flex; }
-.avance__en-masa textarea { width: 100%; }
-.avance__en-masa p { margin: 0; }
+/* El % de una captura (avance/_atajos_y_otra.html): los atajos y «Otra», y el campo de «Otra». */
+.avance__valor { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+.avance__valor .avance__pasos { flex: 1 1 18rem; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.avance__campo-otra { display: inline-flex; align-items: center; gap: 0.5rem; }
+.avance__campo-otra input { width: 4.5rem; min-height: var(--control); }
+.avance__cantidad { display: flex; flex-direction: column; gap: 0.25rem; }
+.avance__cantidad label { font-weight: 550; }
+.avance__campo-cantidad { display: inline-flex; align-items: center; gap: 0.5rem; }
+.avance__campo-cantidad input { width: 9rem; min-height: var(--control); font-variant-numeric: tabular-nums; }
+/* El control del valor (avance/_valor_de_avance.html) no es una caja: la cantidad y los atajos se
+   acomodan como si fueran hijos de quien lo lleva. El % en vivo, junto al total. */
+.avance__control { display: contents; }
+.avance__en-vivo { font-weight: 650; font-variant-numeric: tabular-nums; }
 .avance__maistro { display: flex; flex-direction: column; gap: 0.375rem; margin-bottom: 1rem; }
 .avance__maistro label { font-weight: 550; }
 .avance__maistro select { width: 100%; }
-.avance__grupo { display: flex; justify-content: space-between; gap: 0.75rem; }
 .avance__historial { display: flex; flex-direction: column; gap: 0.75rem; padding: 0; margin: 0; list-style: none; }
 .avance__historial p { margin: 0; }
 /* El programa semanal: en cada partida, la semana en curso en azul y una fila por semana siguiente. */
@@ -2410,6 +2415,7 @@ details.desglose[open] > .tabla { margin-top: 0.25rem; }
    fotos» al final, tras la partida. «Con fotos» no es un estado: lleva el punto neutro de la
    etiqueta, no el azul de «en curso». */
 .etiqueta--fuera-de-explosion { --punto: var(--warning-dot); color: var(--warning-text); }
+.etiqueta--de-mas { --punto: var(--warning-dot); color: var(--warning-text); }
 /* En el escritorio partida y personas se acomodan en dos líneas si hace falta: la fecha y la
    cantidad no se salen de la tabla. */
 @media (min-width: 40rem) {
@@ -2779,9 +2785,6 @@ div.texto-corrido { display: flex; flex-direction: column; gap: 0.375rem; }
 /* En el celular: renglones de orilla a orilla con los pasos al pulgar. En el escritorio: un renglón
    por partida, el nombre a la izquierda y los cinco pasos compactos a la derecha. Acotado a estas
    pantallas: programa usa las mismas piezas de avance. */
-.hoja-de-avance__grupo { display: flex; flex-direction: column; gap: 0.5rem; }
-.hoja-de-avance .avance__grupo { display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; }
-.hoja-de-avance .avance__grupo .avance__actual { font-size: var(--t-base); }
 .hoja-de-avance .avance__partida a { font-weight: 550; }
 .hoja-de-avance .avance__renglon--solo .tenue { margin: 0; }
 @media (max-width: 39.99rem) {
@@ -2799,6 +2802,7 @@ div.texto-corrido { display: flex; flex-direction: column; gap: 0.375rem; }
   }
   .hoja-de-avance .avance__partida { min-height: var(--tactil); }
   .hoja-de-avance .avance__renglon .avance__pasos { grid-template-columns: repeat(5, 3.25rem); }
+  .hoja-de-avance .avance__renglon .avance__valor .avance__pasos { flex: none; grid-template-columns: repeat(6, 3.25rem); }
   .hoja-de-avance .avance__renglon .avance__paso { min-height: var(--control); }
   .hoja-de-avance .avance__renglon > p { grid-column: 2 / -1; text-align: right; }
   .hoja-de-avance .avance__renglon > .boton { align-self: center; }
@@ -2808,14 +2812,139 @@ div.texto-corrido { display: flex; flex-direction: column; gap: 0.375rem; }
   .hoja-de-avance .avance__maistro { max-width: 28rem; }
 }
 
-/* Las que se marcan, al mismo paso: una sección al pie, sin caja. */
-.hoja-de-avance .avance__en-masa { gap: 0.875rem; padding: 1.25rem 0 0; background: none; border: 0; border-top: 1px solid var(--border); border-radius: 0; }
-.hoja-de-avance .avance__en-masa legend { float: left; width: 100%; padding: 0; font-size: var(--t-seccion); }
-.hoja-de-avance .avance__en-masa .campos label { font-weight: 550; }
-@media (max-width: 63.99rem) { .hoja-de-avance .avance__en-masa > .boton { width: 100%; min-height: 3rem; } }
+/* La rejilla de captura (avance/hoja.html, static/js/rejilla-de-avance.js; `DESIGN.md`,
+   «Rejilla de captura»). Arriba, el interruptor «Capturar en» y la acción en bloque; cada renglón
+   capturable con su casilla y «Hoy»; al pie, el panel de envío. La tabla no lleva tope de alto: se
+   recorre con la página, para que el panel pegado al pie no tape renglones de una caja que se
+   desplaza aparte. Lo que se toca (casillas, opciones del interruptor, el botón) mide
+   `--tactil`: 44 px con el dedo. */
+.rejilla__barra { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.5rem; margin-bottom: 0.75rem; }
+.rejilla__modo { display: flex; align-items: center; gap: 0.5rem; margin: 0; padding: 0; border: 0; }
+.rejilla__modo legend { float: left; padding: 0; font-weight: 550; }
+.rejilla__modo .avance__pasos { display: inline-flex; }
+.rejilla__modo .avance__paso { min-width: var(--tactil); min-height: var(--tactil); padding: 0 0.875rem; }
+.rejilla__en-bloque { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+.rejilla__en-bloque .boton { min-height: var(--tactil); }
+.rejilla__a-porcentaje { display: inline-flex; align-items: center; gap: 0.375rem; }
+.rejilla__a-porcentaje input { width: 4rem; min-height: var(--control); }
+.rejilla__aviso-en-bloque { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; flex-basis: 100%; }
+.rejilla__aviso-en-bloque p { font-weight: 550; }
+.rejilla__marca { display: inline-flex; align-items: center; justify-content: center; min-width: var(--tactil); min-height: var(--tactil); margin: -0.5rem 0.25rem -0.5rem -0.625rem; vertical-align: middle; cursor: pointer; }
+.rejilla__marca input { width: 1.125rem; height: 1.125rem; margin: 0; }
+.rejilla__hoy { display: inline-flex; align-items: center; gap: 0.375rem; white-space: nowrap; }
+.rejilla__hoy input { width: 6.5rem; min-height: var(--control); font-variant-numeric: tabular-nums; text-align: right; }
+.rejilla__aviso { display: block; max-width: 16rem; margin-top: 0.25rem; font-size: var(--t-chico); color: var(--text-muted); white-space: normal; }
+.renglon--invalido .rejilla__aviso { color: var(--danger-text); }
+.renglon--invalido .rejilla__hoy input { border-color: var(--danger); }
+.renglon--sube [data-delta] { color: var(--success-text); font-weight: 650; }
+.renglon--baja [data-delta] { color: var(--warning-text); font-weight: 650; }
+.tabla.tabla--rejilla { max-height: none; }
+
+.panel-de-avance { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 1rem; padding: 0.625rem 0.625rem 0.625rem 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radio-panel); }
+.panel-de-avance__fila { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
+.panel-de-avance__resumen { flex: 1 1 16rem; font-weight: 550; }
+.panel-de-avance .boton { min-height: var(--tactil); margin: 0; }
+.panel-de-avance .campos label { font-weight: 550; }
+.panel-de-avance textarea { width: 100%; }
+@media (min-width: 48rem) { .panel-de-avance .campos { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 63.99rem) { .panel-de-avance .boton { width: 100%; } }
 @media (min-width: 64rem) {
-  .hoja-de-avance .avance__en-masa { max-width: 48rem; }
-  .hoja-de-avance .avance__en-masa > .boton { align-self: flex-start; min-width: 14rem; }
+  .panel-de-avance { position: sticky; bottom: 1rem; z-index: 5; box-shadow: var(--sombra-flota); }
+  .panel-de-avance .boton { min-width: 14rem; }
+  html:has(.panel-de-avance) { scroll-padding-bottom: 5.5rem; }
+}
+/* En la ventana baja el panel no se pega: queda al final del formulario, sin sombra de flota, como
+   la barra de envío. */
+@media screen and (min-width: 64rem) and (height < 43.75rem) and (not (pointer: coarse)) {
+  .panel-de-avance { position: static; box-shadow: none; }
+}
+
+/* La lista del celular (#27 de la spec #20; `DESIGN.md`, «Rejilla de captura»): por debajo de 64rem
+   la rejilla es una lista de una línea por partida, con su nombre abreviado, «Llevaba X de Y» y su %
+   a la derecha (avance/_fila.html). Sin JavaScript cada capturable trae su campo «Hoy» a la vista;
+   con él (static/js/hoja-de-avance-en-el-celular.js, que pone `data-con-panel`), el renglón es el
+   botón que abre el panel inferior, y el panel de envío se pega al pie, arriba de la navegación de
+   abajo. Lo que se toca mide `--tactil` (44 px) o más. */
+.renglon-corto, .renglon-corto__paso, .renglon-corto__abrir, .rejilla__seleccionar, .panel-de-avance__motivo-y-fotos, .hoja-inferior { display: none; }
+@media (max-width: 63.99rem) {
+  .tabla.tabla--rejilla { overflow: visible; margin: 0 calc(-1 * var(--espacio)); border-width: 1px 0; border-radius: 0; }
+  .tabla--rejilla table, .tabla--rejilla tbody { display: block; }
+  .tabla--rejilla thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .tabla--rejilla tbody tr.banda { display: flex; align-items: center; padding: 0.375rem var(--espacio); background: var(--surface-alt); }
+  .tabla--rejilla tbody tr.banda > th { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.5rem; padding: 0; border: 0; background: none; }
+  .tabla--rejilla tbody tr.banda [data-avance-del-grupo] { margin-left: auto; }
+  .tabla--rejilla tbody tr[data-renglon] { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; min-height: 3.5rem; padding: 0.5rem var(--espacio); border-bottom: 1px solid var(--border); }
+  .tabla--rejilla tbody tr[data-renglon] > * { padding: 0; border: 0; background: none; }
+  .tabla--rejilla tbody tr[data-renglon] > td { display: none; }
+  .tabla--rejilla tbody tr[data-renglon] > th { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; flex: 1 1 100%; min-width: 0; font-weight: 400; }
+  .tabla--rejilla th > :is([data-subtitulo], br, [data-nombre]) { display: none; }
+  .tabla--rejilla .renglon-corto { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; text-align: left; }
+  .tabla--rejilla .renglon-corto__nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+  .tabla--rejilla :is(.renglon-corto__llevaba, .renglon-corto__hoy) { font-size: var(--t-chico); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .tabla--rejilla .renglon-corto__paso { display: block; flex: none; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .tabla--rejilla th > :is([data-solo-lectura], [data-cambio]) { flex: 1 1 100%; font-size: var(--t-chico); }
+  .tabla--rejilla .renglon--apagado { background: var(--surface-alt); }
+  /* Sin JavaScript, el campo «Hoy» a lo ancho, debajo de la partida. */
+  .hoja-de-avance:not([data-con-panel]) .tabla--rejilla tbody tr[data-renglon] > td[data-hoy] { display: block; flex: 1 1 100%; }
+  /* Con JavaScript, el renglón es el botón que abre el panel; al seleccionar varias, lo marca. */
+  [data-con-panel] .tabla--rejilla .renglon-corto__abrir { display: flex; align-items: center; gap: 0.75rem; flex: 1 1 0; min-width: 0; min-height: 3rem; margin: -0.25rem 0; padding: 0.25rem 0; font: inherit; color: inherit; text-align: left; background: none; border: 0; cursor: pointer; }
+  .renglon-corto__abrir:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  [data-con-panel] .tabla--rejilla .rejilla__marca { display: none; }
+  .hoja-de-avance--seleccionando .tabla--rejilla .rejilla__marca { display: inline-flex; margin: -0.5rem 0; }
+  .tabla--rejilla .renglon--sube .renglon-corto__paso { color: var(--success-text); }
+  .tabla--rejilla .renglon--baja .renglon-corto__paso { color: var(--warning-text); }
+  .tabla--rejilla :is(.renglon--sube, .renglon--baja) .renglon-corto__hoy { color: var(--text); font-weight: 550; }
+  .tabla--rejilla .renglon--invalido .renglon-corto__hoy { color: var(--danger-text); }
+
+  /* Arriba: «Seleccionar varias» en lugar de «Capturar en» (que va en el panel inferior); al
+     seleccionar, la acción en bloque se queda a la vista bajo la barra de la app. */
+  [data-con-panel] .rejilla__modo { display: none; }
+  [data-con-panel] .rejilla__seleccionar { display: inline-flex; min-height: var(--tactil); }
+  [data-con-panel]:not(.hoja-de-avance--seleccionando) :is(.rejilla__en-bloque, .rejilla__aviso-en-bloque) { display: none; }
+  .hoja-de-avance--seleccionando .rejilla__barra { position: sticky; top: var(--alto-barra); z-index: 6; margin: 0 calc(-1 * var(--espacio)) 0.75rem; padding: 0.5rem var(--espacio); background: var(--surface); border-bottom: 1px solid var(--border); }
+
+  /* El pie: el resumen y «Registrar avance (N)» siempre a la vista; el motivo y las fotos, tras su
+     botón hasta que se abren o hacen falta. */
+  [data-con-panel] .panel-de-avance { position: sticky; bottom: calc(var(--alto-navinf) + 0.5rem + env(safe-area-inset-bottom)); z-index: 5; max-height: calc(100dvh - var(--alto-navinf) - var(--alto-barra) - 1.5rem); overflow-y: auto; box-shadow: var(--sombra-flota); }
+  [data-con-panel] .panel-de-avance__resumen { flex-basis: 100%; }
+  [data-con-panel] .panel-de-avance .boton { width: auto; flex: 1 1 auto; }
+  [data-con-panel] .panel-de-avance__motivo-y-fotos { display: inline-flex; flex: 0 1 auto; }
+  [data-con-panel] .panel-de-avance:not(:has(.panel-de-avance__plegable[open])) .panel-de-avance__plegables { display: none; }
+
+  /* El panel inferior: lo sube el script sobre el teclado (`bottom` y `max-height` con el área
+     que este deja). Con el teclado abierto, lo que solo se lee se esconde para que los atajos, el
+     campo y «Siguiente partida ›» quepan arriba de él. */
+  .hoja-inferior:not([hidden]) { display: block; position: fixed; inset: 0; z-index: 40; }
+  .hoja-inferior__fondo { position: absolute; inset: 0; background: rgb(10 14 18 / 0.4); } /* el del menú */
+  .hoja-inferior__panel { position: absolute; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; gap: 0.5rem; max-height: 88vh; overflow-y: auto; overscroll-behavior: contain; padding: 0.375rem var(--espacio) calc(0.75rem + env(safe-area-inset-bottom)); background: var(--surface); border-radius: 14px 14px 0 0; box-shadow: var(--sombra-flota); }
+  .hoja-inferior__cab { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+  .hoja-inferior__ruta { min-width: 0; margin: 0; overflow: hidden; font-size: var(--t-chico); color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .hoja-inferior__cerrar { flex: none; width: var(--tactil); height: var(--tactil); margin-right: -0.5rem; font: inherit; font-size: 1.5rem; color: var(--text-muted); background: none; border: 0; border-radius: var(--radio); cursor: pointer; }
+  .hoja-inferior__nombre { margin: -0.25rem 0 0; font-size: 1.0625rem; font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; outline: none; }
+  .hoja-inferior__llevaba { margin: 0; font-size: var(--t-chico); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .hoja-inferior__completo { font-size: var(--t-chico); }
+  .hoja-inferior__completo p { margin: 0; color: var(--text-muted); overflow-wrap: anywhere; }
+  .hoja-inferior__completo a { display: inline-flex; align-items: center; min-width: var(--tactil); min-height: var(--tactil); }
+  .hoja-inferior__atajos { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .hoja-inferior__atajos .avance__paso { min-height: 3rem; }
+  .hoja-inferior__captura { display: flex; align-items: center; gap: 0.5rem; }
+  .hoja-inferior__campo { display: flex; flex: 1 1 auto; align-items: center; gap: 0.375rem; min-width: 0; }
+  .hoja-inferior__campo input { flex: 1 1 auto; width: 100%; min-width: 0; height: 3rem; font-size: 1.25rem; font-weight: 650; text-align: right; font-variant-numeric: tabular-nums; }
+  .hoja-inferior__sufijo { min-width: 2rem; font-weight: 600; color: var(--text-muted); }
+  .hoja-inferior__modo { display: inline-flex; flex: none; }
+  .hoja-inferior__modo .avance__paso { min-width: var(--tactil); min-height: 3rem; padding: 0 0.75rem; }
+  .hoja-inferior__en-vivo { margin: 0; font-weight: 650; color: var(--primary); font-variant-numeric: tabular-nums; }
+  .hoja-inferior__en-vivo:empty { display: none; }
+  .hoja-inferior__aviso { margin: 0; min-height: 1.25rem; font-size: var(--t-chico); font-weight: 550; }
+  .hoja-inferior__aviso--sube { color: var(--success-text); }
+  .hoja-inferior__aviso--baja { color: var(--warning-text); }
+  .hoja-inferior__aviso--invalido { color: var(--danger-text); }
+  .hoja-inferior__nav { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr); gap: 0.5rem; }
+  .hoja-inferior__nav .boton { min-height: 3rem; margin: 0; }
+  .hoja-inferior--teclado .hoja-inferior__panel { border-radius: 0; }
+  .hoja-inferior--teclado :is(.hoja-inferior__completo, .hoja-inferior__llevaba) { display: none; }
+  /* Con el panel abierto la página crece lo que él mide: la última partida sube arriba de él. */
+  .con-hoja-inferior .contenido { padding-bottom: calc(var(--alto-de-la-hoja, 60vh) + 1rem); }
 }
 
 /* Saldo inicial de un lote: «todo al 100 hasta aquí» por renglón y los botones de guardar al pie. */

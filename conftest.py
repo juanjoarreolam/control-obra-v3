@@ -85,8 +85,9 @@ def navegador(live_server, monkeypatch):
     Chromium abre como lo lanza Playwright: sin barras de desplazamiento y con ratón.
     `navegador(usuario, barras=True)` las enseña, como una ventana de Windows (la de la página se
     lleva 15 px de ancho); `navegador(usuario, dedo=True)` hace del dedo el puntero principal
-    (`pointer: coarse`, sin `hover`), como una tablet. Cada combinación abre su propio Chromium,
-    la primera vez que se pide."""
+    (`pointer: coarse`, sin `hover`), como una tablet; `navegador(usuario, javascript=False)`
+    abre la página sin JavaScript, como un navegador que lo tiene apagado. Cada combinación abre
+    su propio Chromium, la primera vez que se pide."""
     from django.conf import settings
     from django.db import connections
     from django.test import Client
@@ -96,20 +97,24 @@ def navegador(live_server, monkeypatch):
     # el ORM de Django lo toma por código asíncrono y se niega a consultar la base.
     monkeypatch.setenv("DJANGO_ALLOW_ASYNC_UNSAFE", "true")
     with sync_playwright() as playwright:
-        abiertos = {}  # (barras, dedo): (chromium, contexto)
+        abiertos = {}  # (barras, dedo, javascript): (chromium, contexto)
 
-        def contexto_para(barras: bool, dedo: bool):
-            if (barras, dedo) not in abiertos:
+        def contexto_para(barras: bool, dedo: bool, javascript: bool):
+            if (barras, dedo, javascript) not in abiertos:
                 chromium = playwright.chromium.launch(
                     ignore_default_args=["--hide-scrollbars"] if barras else None,
                     args=[_CON_EL_DEDO] if dedo else None,
                 )
-                contexto = chromium.new_context(base_url=live_server.url, locale="es-MX")
-                abiertos[barras, dedo] = chromium, contexto
-            return abiertos[barras, dedo][1]
+                contexto = chromium.new_context(
+                    base_url=live_server.url, locale="es-MX", java_script_enabled=javascript
+                )
+                abiertos[barras, dedo, javascript] = chromium, contexto
+            return abiertos[barras, dedo, javascript][1]
 
-        def con_sesion(usuario, *, barras: bool = False, dedo: bool = False):
-            contexto = contexto_para(barras, dedo)
+        def con_sesion(
+            usuario, *, barras: bool = False, dedo: bool = False, javascript: bool = True
+        ):
+            contexto = contexto_para(barras, dedo, javascript)
             cliente = Client()
             cliente.force_login(usuario)
             sesion = cliente.cookies[settings.SESSION_COOKIE_NAME].value

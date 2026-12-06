@@ -18,7 +18,7 @@ from cobro.tests.utiles import a_mano, capturar, emitir, en_la_estimacion, ligad
 from cuentas.models import Rol
 from cuentas.tests.montos import muestra_monto
 from obras.tests.utiles import asignar, crear_usuario
-from tests.elementos import elemento, elementos
+from tests.elementos import elemento, elementos, texto
 from tests.fotos_de_avance import capturar_con_foto
 
 pytestmark = pytest.mark.django_db
@@ -337,3 +337,30 @@ def test_las_fotos_se_eligen_y_se_suben_desde_el_borrador(
     assert [f.de_avance_id for f in del_concepto.fotos] == [foto.pk, None]
     assert not del_concepto.sin_foto
     assert "sin foto" not in client.get(reverse("cobro:borrador", args=[elegido.pk])).text
+
+
+def test_el_pie_de_la_foto_dice_el_porcentaje_de_su_captura_con_cualquier_entero(
+    client, obra, control, del_valle, lotes, muros, archivos_en_memoria
+):
+    """El Muro PB del Edificio 1 se captura al 40 % y después al 100 %, cada vez con su foto: la
+    unidad cuenta y las dos fotos se proponen, cada una con el % de su captura (#22)."""
+    concepto = ligado(del_valle, control, "edificio", [muros["Muro PB"]])
+    (partida,) = [p for p in muros["Muro PB"].partidas if p.lote_id == lotes[0].pk]
+    (al_40,) = capturar_con_foto(
+        archivos_en_memoria, control, obra, [partida], 40, maistro=el_maistro(obra)
+    )
+    (al_100,) = capturar_con_foto(
+        archivos_en_memoria, control, obra, [partida], 100, maistro=el_maistro(obra)
+    )
+    borrador = borradores.crear(control, del_valle)
+    client.force_login(control)
+
+    html = client.get(reverse("cobro:fotos", args=[borrador.pk, concepto.pk])).text
+
+    def pie(captura) -> str:
+        return texto(
+            elemento(elemento(html, f"[data-propuesta={captura.fotos.get().pk}]"), "[data-pie]")
+        )
+
+    assert pie(al_40).endswith("· 40 %")
+    assert pie(al_100).endswith("· 100 %")

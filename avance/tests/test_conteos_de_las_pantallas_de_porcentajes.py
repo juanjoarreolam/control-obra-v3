@@ -10,6 +10,7 @@ partidas para pintarse y los pesos no las vuelven a leer."""
 import pytest
 from django.urls import reverse
 
+from avance.tests.rejilla import se_captura
 from avance.tests.utiles import con_importes_redondos, el_maistro
 from compras.tests.utiles import arboleda
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
@@ -203,9 +204,9 @@ def test_la_hoja_de_un_presupuesto_sin_lotes_no_vuelve_a_leer_sus_partidas_para_
     assert contar(consultas) == Conteo(arboles=0, lecturas=3)
     # El mismo %: el Edificio 2 al 100 y los Muros del Edificio 1 en 0.
     assert texto(elemento(respuesta.text, "[data-avance-fisico]")) == "80.0 % avance físico"
-    # Lo mismo de cada partida, en el orden del árbol: su paso y que se captura (su casilla).
+    # Lo mismo de cada partida, en el orden del árbol: su paso y que se captura (su «Hoy»).
     filas = [
-        (texto(elemento(r, "[data-nombre]")), texto(elemento(r, "[data-paso]")), "checkbox" in r)
+        (texto(elemento(r, "[data-nombre]")), texto(elemento(r, "[data-paso]")), se_captura(r))
         for r in elementos(respuesta.text, "[data-renglon]")
     ]
     assert filas == [("Muros", "0 %", True), ("Entrega de Edificio 2", "100 %", True)]

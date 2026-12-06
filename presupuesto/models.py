@@ -26,6 +26,7 @@ from django.db.models import Count, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce, Lower
 
 from obras.models import Obra
+from presupuesto import nombre_abreviado
 from presupuesto.agrupar import sin_etiqueta
 from presupuesto.opus import archivo as formato_opus
 from presupuesto.tipo_de_presupuesto import URBANIZACION, VIVIENDA, TipoDePresupuesto
@@ -547,6 +548,13 @@ class PartidaDeControl(models.Model):
         de_un_concepto = renglon.tipo == TipoDeRenglon.CONCEPTO and renglon.padre_id is not None
         agrupador = renglon.padre.descripcion if de_un_concepto else None
         return partes_del_nombre(self.nombre_corto, renglon, agrupador)
+
+    @property
+    def nombre_abreviado(self) -> "nombre_abreviado.NombreAbreviado":
+        """Su nombre como lo pinta la hoja de avance: el agrupador como subtítulo y lo propio en
+        tipo oración si es texto de Opus en mayúsculas (`presupuesto.nombre_abreviado`), con el
+        nombre completo a la mano. Con lo mismo que `nombre` (`vigente.para_nombrar`)."""
+        return nombre_abreviado.de(self)
 
     @property
     def por_que_retirada(self) -> str:

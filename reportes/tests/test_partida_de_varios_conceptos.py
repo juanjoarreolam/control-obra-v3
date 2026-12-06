@@ -104,7 +104,7 @@ def test_la_pantalla_la_muestra_en_un_renglon_por_lote_con_el_ganado_de_sus_conc
         fila = filas[nombre]
         return tuple(
             _texto(elemento(fila, f"[data-etiqueta={columna}]"))
-            for columna in ("Presupuesto", "Paso", "Ganado")
+            for columna in ("Presupuesto", "Avance", "Ganado")
         )
 
     # Lo de sus cuatro conceptos, sin la losa plana que va entre ellos, por su paso; en el

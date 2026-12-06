@@ -3,7 +3,7 @@
     de_la_obra(obra, etapa=, manzana=, montos=)       -> DeLaObra: sus presupuestos con su %, y la
                                                          cifra de vivienda y la de urbanización
     del_presupuesto(presupuesto, etapa=, manzana=, montos=) -> DelPresupuesto: sus lotes con su %
-    de_la_hoja(hoja)                                  -> DeLaHoja: el lote y cada etiqueta
+    de_la_hoja(hoja, montos=)                         -> DeLaHoja: el lote y cada etiqueta
     por_posicion(presupuesto)                         -> [(Posicion, Avance)]: en todos los lotes
     de_la_posicion(posicion)                          -> DeLaPosicion: en todos sus lotes y en
                                                          cada uno
@@ -32,10 +32,10 @@ sin réplicas en los lotes) no tiene %: dice «Fuera de los lotes» (`Avance.sol
 tienen; o esa. Son solo de lotes (ADR 0024): con un filtro puesto, un presupuesto sin lotes no
 cuenta.
 
-Quién ve importes en la obra y en el presupuesto lo decide la vista (`Montos`): el % es el mismo
-para todos, ponderado sin la bolsa, y los importes que se muestran son ninguno, sin lo que va en
-porcentaje (la bolsa de la obra) o completos. La hoja de captura y las posiciones no traen
-importes para nadie (ADR 0004): solo porcentajes.
+Quién ve importes en la obra, en el presupuesto y en los grupos de la hoja de captura lo decide la
+vista (`Montos`): el % es el mismo para todos, ponderado sin la bolsa, y los importes que se
+muestran son ninguno, sin lo que va en porcentaje (la bolsa de la obra) o completos. Las
+posiciones no traen importes para nadie: solo porcentajes.
 """
 
 from dataclasses import dataclass, replace
@@ -211,13 +211,21 @@ def _de_todo(presupuesto: Presupuesto, montos: Montos) -> _DeTodo:
     )
 
 
-def _de_unas(presupuesto: Presupuesto, partidas, pasos=None) -> _Pesos:
+def _de_unas(
+    presupuesto: Presupuesto, partidas, pasos=None, montos: Montos = Montos.NINGUNO
+) -> _Pesos:
     """Lo que pondera unas partidas vigentes del presupuesto, leídas con su lugar, leyendo solo lo
-    que cuelga de ellas (`vigente.importes_del_fisico` con `solo`), sin importes. `pasos`: los que
-    quien pregunta ya leyó; sin ellos, se leen aquí."""
+    que cuelga de ellas (`vigente.importes_del_fisico` y `vigente.importes` con `solo`), con
+    los importes que se muestran según `montos`, como en `_de_todo`. `pasos`: los que quien
+    pregunta ya leyó; sin ellos, se leen aquí."""
     partidas = list(partidas)
     pesos = vigente.importes_del_fisico(presupuesto, solo=partidas).entran
-    return _Pesos(pesos, capturas.pasos(partidas) if pasos is None else pasos)
+    mostrados = None
+    if montos is Montos.COMPLETOS:
+        mostrados = vigente.importes(presupuesto, solo=partidas).partidas
+    elif montos is Montos.SIN_BOLSA:
+        mostrados = pesos
+    return _Pesos(pesos, capturas.pasos(partidas) if pasos is None else pasos, mostrados)
 
 
 def de_la_obra(obra, *, etapa=None, manzana=None, montos: Montos = Montos.NINGUNO) -> DeLaObra:
@@ -281,26 +289,30 @@ def del_presupuesto(
 
 @dataclass(frozen=True)
 class DeLaHoja:
-    """Sin importes: la hoja de captura solo muestra porcentajes."""
+    """El importe de cada grupo, solo a quien ve costos (`Montos`), como en el presupuesto; el
+    del lote, sin monto para nadie."""
 
-    avance: Avance  # el del lote (sin lotes, el del presupuesto)
+    avance: Avance  # el del lote (sin lotes, el del presupuesto), sin monto
     grupos: list[tuple[hoja.Grupo, Avance]]  # cada etiqueta de la hoja, en su orden
 
 
-def de_la_hoja(la_hoja: hoja.Hoja) -> DeLaHoja:
-    """El % del lote de la hoja y el de cada etiqueta de ubicación (cada grupo de la hoja), sin
-    importes. Lo que la hoja trae aparte (`otras`: ya no es de este lote) no cuenta. Pondera con
-    los importes del % físico de las partidas de la hoja, solo de ellas, y el paso que la hoja ya
-    trae de cada una."""
+def de_la_hoja(la_hoja: hoja.Hoja, *, montos: Montos = Montos.NINGUNO) -> DeLaHoja:
+    """El % del lote de la hoja y el de cada etiqueta de ubicación (cada grupo de la hoja) y, a
+    quien ve costos, el importe de cada grupo (`montos`), con la regla del presupuesto: sin la
+    bolsa para quien no la ve. Lo que la hoja trae aparte (`otras`: ya no es de este lote) no
+    cuenta. Pondera con los importes del % físico de las partidas de la hoja, solo de ellas, y el
+    paso que la hoja ya trae de cada una."""
     pesos = _de_unas(
         la_hoja.presupuesto,
         [fila.partida for fila in la_hoja.filas],
         pasos={(fila.partida.pk, fila.partida.lote_id): fila.paso for fila in la_hoja.filas},
+        montos=montos,
     )
     grupos = [
         (grupo, pesos.avance(fila.partida for fila in grupo.filas)) for grupo in la_hoja.grupos
     ]
-    return DeLaHoja(_suma(avance for _, avance in grupos), grupos)
+    # El del lote, sin monto: el importe va solo en los grupos.
+    return DeLaHoja(replace(_suma(avance for _, avance in grupos), importe=None), grupos)
 
 
 def por_posicion(presupuesto: Presupuesto) -> list[tuple[vigente.Posicion, Avance]]:
