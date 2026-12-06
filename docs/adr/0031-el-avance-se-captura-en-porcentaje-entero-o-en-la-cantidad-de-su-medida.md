@@ -11,7 +11,7 @@ Se eligió así porque en obra no se piensa en pasos de 25 %: se sabe que van 18
 
 ## La regla de conversión
 
-Vive en un solo lugar, las reglas del avance, y se calcula con decimales exactos, sin punto flotante:
+En el servidor vive en un solo lugar, las reglas del avance (`avance.reglas.porcentaje_de`; lo vigila `tests/test_una_sola_conversion_a_porcentaje.py`), y se calcula con decimales exactos, sin punto flotante:
 
 - **100** si la cantidad llega al total (cantidad ≥ total);
 - si no, **cantidad × 100 / total, truncada**, que da a lo más 99.
@@ -31,6 +31,8 @@ Vive en un solo lugar, las reglas del avance, y se calcula con decimales exactos
 | 498.80 | 498.80 M2 | 100 |
 | 0 | 40 | 0 (cantidad válida) |
 | −0.01 | 40 | se rechaza (cantidad negativa) |
+
+El navegador la repite para el % en vivo (`static/js/avance-en-vivo.js`, en enteros escalados, no en punto flotante), y la inversa, la menor cantidad que da un % (la de los atajos), vive en `avance.reglas.cantidad_al` y en `avanceEscrito.cantidadDe`. No hay una tabla de casos que lean los dos: las pruebas del navegador comparan, caso por caso, el % en vivo con el que guarda el servidor. Si difieren, lo que se guarda lo decide el servidor.
 
 Truncar no acumula error porque el avance es acumulado: cada captura dice cuánto va hecho en total, no cuánto se hizo desde la anterior, así que el truncado de una no se suma al de la siguiente.
 
