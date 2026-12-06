@@ -8,7 +8,8 @@ obra); lo consultan quienes consultan el avance. Ninguna muestra importes (ADR 0
     abrir_saldo            -> abre el saldo (o lleva al que se captura)
     cerrar_saldo           -> lo cierra: sus pasos quedan como capturas a la fecha de corte
     saldo_del_lote         -> un lote, en el orden del presupuesto, con sus dos atajos; cada
-                              partida con los atajos y «Otra», para un % entero libre
+                              partida con los atajos y «Otra», para un % entero libre, y si
+                              tiene medida del avance, la cantidad hecha contra ella
     saldo_del_presupuesto  -> lo mismo en un presupuesto sin lotes
 """
 
@@ -154,8 +155,8 @@ def _captura(request, presupuesto: Presupuesto, lote: Lote | None):
     error = ""
     if request.method == "POST":
         try:
-            pasos = _pasos_enviados(request, presupuesto, lote, filas)
-            saldo_inicial.guardar(presupuesto, lote, pasos)
+            valores = _valores_enviados(request, presupuesto, lote, filas)
+            saldo_inicial.guardar(presupuesto, lote, valores)
         except saldo_inicial.SaldoRechazado as rechazo:
             error = str(rechazo)
         else:
@@ -181,49 +182,60 @@ def _captura(request, presupuesto: Presupuesto, lote: Lote | None):
     return render(request, "avance/saldo_lote.html", contexto)
 
 
-def _pasos_enviados(request, presupuesto, lote, filas) -> dict:
-    """Lo que se mandó de cada partida que entra en el saldo, con el atajo aplicado:
-    «todo al 100 hasta esta partida» (`hasta`) o «copiar del lote anterior» (`copiar`). Si un
-    paso no es número va como None: `saldo_inicial.guardar` lo rechaza."""
+def _valores_enviados(request, presupuesto, lote, filas) -> dict:
+    """Lo que se mandó de cada partida que entra en el saldo (`reglas.valor_elegido`: un %, una
+    cantidad o None, sin cambio), con el atajo aplicado: «todo al 100 hasta esta partida»
+    (`hasta`: la cantidad igual al total donde hay medida, 100 % donde no) o «copiar del lote
+    anterior» (`copiar`: el % de cada una). `SaldoRechazado` con su porqué si un valor no se
+    lee: no se guarda nada."""
     entran = [fila for fila in filas if not fila.pendiente]
-    pasos = {fila.partida.pk: _paso(request, fila) for fila in entran}
+    try:
+        valores = {fila.partida.pk: _valor(request, fila.partida.pk) for fila in entran}
+    except reglas.ValorInvalido as rechazo:
+        raise saldo_inicial.SaldoRechazado(str(rechazo)) from None
     hasta = request.POST.get("hasta", "")
     if hasta.isdigit():
         pks = [fila.partida.pk for fila in entran]
         if int(hasta) not in pks:
             raise saldo_inicial.SaldoRechazado("Esa partida no es de este lote.")
-        pasos |= dict.fromkeys(pks[: pks.index(int(hasta)) + 1], 100)
+        valores |= {
+            fila.partida.pk: reglas.Cantidad(fila.medida.total) if fila.medida else 100
+            for fila in entran[: pks.index(int(hasta)) + 1]
+        }
     if request.POST.get("copiar") and lote is not None:
         copiados = saldo_inicial.del_lote_anterior(presupuesto, lote)
-        pasos |= {pk: paso for pk, paso in copiados.items() if pk in pasos}
-    return pasos
+        valores |= {pk: paso for pk, paso in copiados.items() if pk in valores}
+    return valores
 
 
-def _paso(request, fila) -> int | None:
-    """El % mandado de la fila: el de su atajo o el escrito en «Otra»
-    (`reglas.porcentaje_elegido`); el guardado si no vino; None si no es un % entero de 0 a 100."""
-    pk = fila.partida.pk
-    try:
-        enviado = reglas.porcentaje_elegido(
-            request.POST.get(f"paso-{pk}", ""), request.POST.get(f"otro-{pk}", "")
-        )
-    except reglas.PorcentajeInvalido:
-        return None
-    return fila.paso if enviado is None else enviado
+def _valor(request, pk: int):
+    """El valor mandado de la partida: la cantidad, el atajo o «Otra» (`reglas.valor_elegido`)."""
+    return reglas.valor_elegido(
+        request.POST.get(f"paso-{pk}", ""),
+        request.POST.get(f"otro-{pk}", ""),
+        request.POST.get(f"cantidad-{pk}", ""),
+    )
 
 
 def _renglones(request, filas, *, devuelto: bool) -> list[tuple]:
-    """Cada fila con lo que pinta su control: lo elegido (el atajo, `reglas.OTRA` o vacío) y lo
-    escrito en «Otra». Al entrar, lo guardado: un atajo si lo es y, si no, «Otra» con su %. Si el
-    envío vuelve con un error, lo que se mandó, para corregirlo sin escribirlo otra vez."""
+    """Cada fila con lo que pinta su control: lo elegido (el atajo, `reglas.OTRA` o vacío), lo
+    escrito en «Otra» y la cantidad escrita. Al entrar, lo guardado en %: un atajo si lo es y, si
+    no, «Otra» con su %. Lo guardado en cantidad, y la partida con medida aún sin guardar, van sin
+    nada: vacío es sin cambio, y reenviar el lote sin tocarlo no recalcula la cantidad con el total
+    de hoy (lo guardado se lee en el renglón). Si el envío vuelve con un error, lo que se mandó,
+    para corregirlo sin escribirlo otra vez."""
     renglones = []
     for fila in filas:
         pk = fila.partida.pk
-        if devuelto and f"paso-{pk}" in request.POST:
-            elegido, escrito = request.POST[f"paso-{pk}"], request.POST.get(f"otro-{pk}", "")
+        if devuelto:
+            elegido = request.POST.get(f"paso-{pk}", "")
+            escrito = request.POST.get(f"otro-{pk}", "")
+            cantidad = request.POST.get(f"cantidad-{pk}", "")
+        elif fila.en_cantidad or (fila.medida and fila.guardado is None):
+            elegido, escrito, cantidad = "", "", ""
         elif fila.paso in reglas.ATAJOS:
-            elegido, escrito = str(fila.paso), ""
+            elegido, escrito, cantidad = str(fila.paso), "", ""
         else:
-            elegido, escrito = reglas.OTRA, str(fila.paso)
-        renglones.append((fila, elegido, escrito))
+            elegido, escrito, cantidad = reglas.OTRA, str(fila.paso), ""
+        renglones.append((fila, elegido, escrito, cantidad))
     return renglones
