@@ -1,7 +1,7 @@
 // Un archivo adjunto que se sube tal cual, sin reducirlo, directo al bucket con una URL firmada:
-// los planos de conjunto y las imágenes de firma del contrato (cobro), y el logo y la firma de
-// autorización de la empresa (compras; la copia reducida la guarda el servidor). Va después de
-// subir-foto.js (subirArchivo).
+// los planos de conjunto y las imágenes de firma del contrato (cobro), y el logo de la empresa y
+// la firma de autorización de la obra (compras; la copia reducida la guarda el servidor). Va
+// después de subir-foto.js (subirArchivo).
 //
 // <input type="file" data-adjunto="campo"> dentro de un formulario con data-subida:
 // 1. Al elegir el archivo se pide la subida (subirArchivo) y se sube al bucket.

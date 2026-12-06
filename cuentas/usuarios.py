@@ -12,7 +12,14 @@ from django.db.models import Q
 
 from cuentas import historial
 
-CAMPOS_EDITABLES = ("first_name", "last_name", "email", "is_active", "es_administrador")
+CAMPOS_EDITABLES = (
+    "first_name",
+    "last_name",
+    "email",
+    "telefono",
+    "is_active",
+    "es_administrador",
+)
 
 SIN_ADMINISTRADOR = "Debe quedar al menos un administrador activo."
 SOLO_SUPERUSUARIOS = "A los superusuarios y a los usuarios staff solo los cambia un superusuario."

@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block titulo %}Firma de autorización · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>Administración</li>
+        <li><a href="{% url 'compras:firmas_de_autorizacion' %}">Firmas de autorización</a></li>
+        <li><span aria-current="page">{{ obra.nombre }}</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1 id="firma">Firma de autorización de {{ obra.nombre }}</h1>
+    <p class="tenue">Va en todo pedido que se emite de la obra, sea cual sea su empresa. Cada pedido conserva la firma con que se emitió: cambiarla o quitarla no toca los ya emitidos. Cada cambio queda en el historial de cambios.</p>
+  </div>
+
+  <section class="seccion imagen-del-pdf" aria-labelledby="firma" data-firma>
+    <div class="imagen-del-pdf__cuerpo">
+      <div class="imagen-del-pdf__vista">
+        {% if ver %}
+          <img class="adjunto__vista" src="{{ ver }}" alt="Firma de {{ firma.nombre_de_la_firma|default:firma.cargo_de_la_firma }}">
+        {% elif firma %}
+          <p class="tenue">No se puede mostrar la firma ahora: el almacenamiento no responde.</p>
+        {% else %}
+          <p class="vacio">Sin firma: sus pedidos salen sin firma de autorización.</p>
+        {% endif %}
+        {% if firma %}
+          <p class="imagen-del-pdf__quien">{% if firma.nombre_de_la_firma %}<strong>{{ firma.nombre_de_la_firma }}</strong><br>{% endif %}{{ firma.cargo_de_la_firma }}</p>
+        {% endif %}
+      </div>
+      <div>
+        <form method="post" action="{% url 'compras:firma_de_autorizacion' obra.pk %}" class="formulario" data-subida="{% url 'compras:subida_de_la_firma_de_autorizacion' obra.pk %}">
+          {% csrf_token %}
+          {{ form }}
+          <label for="imagen-de-la-firma">{% if firma %}Otra imagen de firma (opcional){% else %}Imagen de la firma{% endif %}</label>
+          <input type="file" id="imagen-de-la-firma" accept="image/png,image/jpeg" data-adjunto="firma"{% if not firma %} required{% endif %}>
+          <p class="tenue" data-estado aria-live="polite">PNG (de preferencia con fondo transparente) o JPEG, hasta 2 MB.</p>
+          <noscript><p class="errores">Para subir la firma hace falta tener JavaScript activado.</p></noscript>
+          <button type="submit" class="boton boton--secundario">Guardar firma</button>
+        </form>
+        {% if firma %}
+          <form method="post" action="{% url 'compras:quitar_la_firma_de_autorizacion' obra.pk %}" class="formulario">
+            {% csrf_token %}
+            <button type="submit" class="boton boton--peligro">Quitar firma</button>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+  </section>
+  <script src="{% static 'js/subir-foto.js' %}" defer></script>
+  <script src="{% static 'js/adjunto.js' %}" defer></script>
+{% endblock %}

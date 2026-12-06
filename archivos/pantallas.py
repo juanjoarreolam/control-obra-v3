@@ -5,6 +5,7 @@ vuelven a mostrar. Cada app pone el prefijo y decide quién puede.
         # la URL firmada para subir un archivo; si no se admite, 400; si el bucket falla, 503
     ya_subidas(fichas, prefijo) -> [(ficha, URL)]   # las de un formulario que vuelve con errores
     para_ver(claves) -> ([URL], sin_foto)          # sin_foto: por qué no, si el bucket no responde
+    url_para_ver(clave) -> URL                     # vacía si no hay clave o el bucket no responde
 """
 
 from django.http import JsonResponse
@@ -50,6 +51,17 @@ def ya_subidas(fichas, prefijo: str) -> list[tuple[str, str]]:
         except archivos.ArchivoRechazado:
             continue
     return subidas
+
+
+def url_para_ver(clave: str) -> str:
+    """La URL para ver un archivo; vacía si no hay clave o si el bucket no responde (la pantalla
+    dice que no se puede mostrar)."""
+    if not clave:
+        return ""
+    try:
+        return archivos.url(clave)
+    except archivos.ArchivoRechazado:
+        return ""
 
 
 def para_ver(claves) -> tuple[list[str], str]:

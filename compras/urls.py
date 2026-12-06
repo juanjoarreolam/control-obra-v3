@@ -6,6 +6,7 @@ from compras import (
     views_devoluciones,
     views_empresas,
     views_facturas,
+    views_firmas_de_autorizacion,
     views_pagos,
     views_pedidos,
     views_previas,
@@ -122,13 +123,24 @@ urlpatterns = [
     path("empresas/<int:pk>/logo/quitar/", views_empresas.quitar_el_logo, name="quitar_el_logo"),
     path("empresas/<int:pk>/logo/subida/", views_empresas.subida_del_logo, name="subida_del_logo"),
     path(
-        "empresas/<int:pk>/firma/", views_empresas.firma_de_la_empresa, name="firma_de_la_empresa"
+        "firmas-de-autorizacion/",
+        views_firmas_de_autorizacion.firmas_de_autorizacion_de_las_obras,
+        name="firmas_de_autorizacion",
     ),
-    path("empresas/<int:pk>/firma/quitar/", views_empresas.quitar_la_firma, name="quitar_la_firma"),
     path(
-        "empresas/<int:pk>/firma/subida/",
-        views_empresas.subida_de_la_firma,
-        name="subida_de_la_firma",
+        "firmas-de-autorizacion/<int:obra_pk>/",
+        views_firmas_de_autorizacion.firma_de_autorizacion_de_la_obra,
+        name="firma_de_autorizacion",
+    ),
+    path(
+        "firmas-de-autorizacion/<int:obra_pk>/quitar/",
+        views_firmas_de_autorizacion.quitar_la_firma_de_autorizacion,
+        name="quitar_la_firma_de_autorizacion",
+    ),
+    path(
+        "firmas-de-autorizacion/<int:obra_pk>/subida/",
+        views_firmas_de_autorizacion.subida_de_la_firma_de_autorizacion,
+        name="subida_de_la_firma_de_autorizacion",
     ),
     path("obra/<int:obra_pk>/pedidos/", views_pedidos.lista_de_pedidos, name="pedidos"),
     path("obra/<int:obra_pk>/pedidos/nuevo/", views_pedidos.nuevo_pedido, name="nuevo_pedido"),

@@ -1,15 +1,12 @@
 """Contratos con contratistas inventados para las pruebas (nunca datos reales), el caso base de la
 spec #824 (`muro_n1_y_escaleras`) y el subcontrato de los datos comunes de la spec #3
-(`de_la_spec_3`), con lo que piden las pruebas de sus migraciones (`como_antes`,
-`autorizada_a_mano`)."""
+(`de_la_spec_3`), con lo que piden las pruebas de sus migraciones (`autorizada_a_mano`; la base
+como estaba antes, con `tests.migraciones.como_antes`)."""
 
-import contextlib
 import datetime
 from decimal import Decimal
 
 import pytest
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 from django.urls import reverse
 from django.utils import timezone
 
@@ -110,20 +107,6 @@ def de_la_spec_3(
         fecha = datetime.date(2026, 10, anticipo_del)
         contratos.editar(elegido, contratos.Anticipo(Decimal("1234.57"), fecha))
     return autorizado(elegido, control, direccion)
-
-
-@contextlib.contextmanager
-def como_antes(antes: tuple[str, str]):
-    """La base en la migración `antes` de `subcontratos`, y sus modelos de entonces para ponerle
-    lo que había; al salir, migrada otra vez hasta la última de `subcontratos`, aunque la prueba
-    falle. Para las pruebas de las migraciones, que son transaccionales."""
-    ejecutor = MigrationExecutor(connection)
-    (ultima,) = [nodo for nodo in ejecutor.loader.graph.leaf_nodes() if nodo[0] == antes[0]]
-    ejecutor.migrate([antes])
-    try:
-        yield MigrationExecutor(connection).loader.project_state([antes]).apps
-    finally:
-        MigrationExecutor(connection).migrate([ultima])
 
 
 def autorizada_a_mano(

@@ -26,13 +26,13 @@ from subcontratos.tests.utiles import (
     a_mediodia,
     autorizada_a_mano,
     autorizado,
-    como_antes,
     con_alcance,
     contratista,
     contrato,
     en_lotes,
 )
 from tests.fotos_de_avance import capturar_con_foto
+from tests.migraciones import como_antes
 
 ANTES = ("subcontratos", "0006_retenciones_del_contrato")
 

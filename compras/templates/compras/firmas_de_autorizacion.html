@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+
+{% block titulo %}Firmas de autorización · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>Administración</li>
+        <li><span aria-current="page">Firmas de autorización</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Firmas de autorización</h1>
+    <p class="tenue">La firma con que cada obra respalda sus pedidos, sea cual sea la empresa a cuyo nombre se emiten. Cada pedido conserva la firma con que se emitió.</p>
+  </div>
+
+  {% if filas %}
+    <section class="seccion" aria-labelledby="obras" data-firmas-de-autorizacion>
+      <div class="seccion__cab">
+        <h2 id="obras">Obras <span class="seccion__cuenta">{{ filas|length }}</span></h2>
+      </div>
+      <div class="tabla tabla--ligada tabla--apilada">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Obra</th>
+              <th scope="col">Firma de autorización</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for obra, firma in filas %}
+              <tr data-obra="{{ obra.nombre }}">
+                <td><a href="{% url 'compras:firma_de_autorizacion' obra.pk %}">{{ obra.nombre }}</a></td>
+                <td data-etiqueta="Firma de autorización">{% if firma %}{% if firma.nombre_de_la_firma %}{{ firma.nombre_de_la_firma }}<br>{% endif %}<span class="tenue">{{ firma.cargo_de_la_firma }}</span>{% else %}<span class="aviso-exceso">Sin firma</span>{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% else %}
+    <p class="vacio">Aún no hay obras.</p>
+  {% endif %}
+{% endblock %}

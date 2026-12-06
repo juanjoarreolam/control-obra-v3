@@ -12,7 +12,8 @@ import pytest
 
 from subcontratos import contratos, pantallas
 from subcontratos.models import CambioAlContrato
-from subcontratos.tests.utiles import HERRERIA, a_mediodia, como_antes, del_caso_base
+from subcontratos.tests.utiles import HERRERIA, a_mediodia, del_caso_base
+from tests.migraciones import como_antes
 
 ANTES = ("subcontratos", "0008_sin_la_retencion_unica")
 
