@@ -16,7 +16,6 @@ relleno: 51.80 se lee «51.8» y 498.80, «498.8», como en la partida en un lot
 
 import re
 from decimal import Decimal as D
-from html import unescape
 from types import SimpleNamespace
 
 import pytest
@@ -50,6 +49,7 @@ from presupuesto.tests.utiles import (
     renglon_de_opus,
 )
 from tests.elementos import elemento, texto
+from tests.envio import lo_que_manda
 
 pytestmark = pytest.mark.django_db
 
@@ -118,17 +118,9 @@ def _pantalla(client, s, edificio: int = 1) -> str:
 
 
 def _formulario(html: str) -> dict:
-    """Lo que manda el formulario del lote tal como se pinta, sin tocar nada: cada campo de texto
-    con su valor y cada opción marcada."""
-    datos = {}
-    for etiqueta in re.findall(r"<input\b[^>]*>", elemento(html, "[data-saldo-del-lote]")):
-        atributos = dict(re.findall(r'([\w-]+)="([^"]*)"', etiqueta))
-        if "name" not in atributos or atributos["name"] == "csrfmiddlewaretoken":
-            continue
-        if atributos.get("type") == "radio" and not re.search(r"\schecked\b", etiqueta):
-            continue
-        datos[atributos["name"]] = unescape(atributos.get("value", ""))
-    return datos
+    """Lo que manda el formulario del lote tal como se pinta, sin tocar nada (`tests.envio`):
+    cada campo de texto con su valor y cada opción marcada."""
+    return dict(lo_que_manda(html, "[data-saldo-del-lote]"))
 
 
 def _guardar(client, s, edificio: int = 1, **cambios):

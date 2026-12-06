@@ -14,11 +14,11 @@
 """
 
 import re
-from html import unescape
 
 from django.urls import reverse
 
 from tests.elementos import elemento, texto
+from tests.envio import lo_que_manda
 
 
 def url(datos) -> str:
@@ -35,19 +35,10 @@ def abrir(client, quien, datos) -> str:
 
 
 def formulario(html: str) -> dict:
-    """Lo que manda el navegador sin tocar nada: cada campo de la hoja con su valor (los «Hoy»,
-    vacíos al abrir; el % que tenía cada renglón) y el maistro que el selector trae elegido."""
-    hoja = elemento(html, "[data-rejilla-de-avance]")
-    datos = {}
-    for campo in re.findall(r"<input[^>]*>", hoja):
-        nombre = re.search(r'name="([^"]*)"', campo)
-        if nombre and 'type="file"' not in campo and nombre[1] != "foto":
-            valor = re.search(r'value="([^"]*)"', campo)
-            datos[nombre[1]] = unescape(valor[1]) if valor else ""
-    if 'name="maistro"' in hoja:
-        elegido = re.search(r'<option value="(\d+)" selected', hoja)
-        datos["maistro"] = elegido[1] if elegido else ""
-    return datos
+    """Lo que manda el navegador sin tocar nada (`tests.envio`): cada campo de la hoja con su
+    valor (los «Hoy», vacíos al abrir; el % que tenía cada renglón), el maistro que el selector
+    trae elegido y el motivo y el comentario como vienen. La hoja no repite nombres."""
+    return dict(lo_que_manda(html, "[data-rejilla-de-avance]"))
 
 
 def enviar(client, datos, hoy: dict, *, abierta: str, fotos=(), follow=False, **campos):
