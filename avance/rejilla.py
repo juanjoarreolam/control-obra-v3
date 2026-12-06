@@ -107,7 +107,9 @@ class Envio:
                     "Una de las partidas que mandaste no está en esta hoja: vuelve a abrirla."
                 )
             try:
-                valor = reglas.valor_escrito(**escrito)
+                valor = reglas.valor_escrito(
+                    porcentaje=escrito.get(PORCENTAJE, ""), cantidad=escrito.get(CANTIDAD, "")
+                )
             except reglas.ValorInvalido as rechazo:
                 raise EnvioRechazado(f"«{partida.nombre}»: {rechazo}") from None
             if valor is None:

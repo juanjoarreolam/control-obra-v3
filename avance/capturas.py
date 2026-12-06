@@ -128,7 +128,6 @@ _NO_SE_CAPTURA = {
 }
 
 
-@transaction.atomic
 def capturar(
     quien,
     obra,
@@ -154,7 +153,6 @@ def capturar(
     )
 
 
-@transaction.atomic
 def capturar_valores(
     quien,
     obra,
@@ -174,7 +172,8 @@ def capturar_valores(
     Todo o nada: `CapturaRechazada` si alguno no se puede capturar, si un valor no es un % o si
     una cantidad es para una partida sin medida, si alguno baja y no hay motivo, si lo que no es de
     un contratista no trae un `maistro` activo de la obra, si alguno sube y no hay foto, o si una
-    foto no sirve (`SinAlmacenamiento`, si lo que falló al confirmarla fue el almacenamiento)."""
+    foto no sirve (`SinAlmacenamiento`, si lo que falló al confirmarla fue el almacenamiento).
+    La transacción es la de `registrar`."""
     return registrar(
         quien,
         obra,
