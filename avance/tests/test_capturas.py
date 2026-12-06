@@ -825,14 +825,14 @@ def test_en_urbanizacion_el_ultimo_maistro_es_el_de_una_partida_vigente(archivos
     assert capturas.ultimo_maistro(g.presupuesto) == chuy
 
 
-# Subir el paso pide foto (#314): de una a cinco, en lo propio y en lo de un contratista; bajar
+# Subir el avance pide foto (#314): de una a cinco, en lo propio y en lo de un contratista; bajar
 # pide motivo y no foto, y una captura que sube unas y baja otras pide las dos cosas.
 
 
 def test_subir_el_paso_sin_foto_se_rechaza_y_con_una_se_guarda(g, chuy, archivos_en_memoria):
     muros = g.muros(1)
 
-    with pytest.raises(capturas.CapturaRechazada, match="Subir el paso pide al menos una foto"):
+    with pytest.raises(capturas.CapturaRechazada, match="Subir el avance pide al menos una foto"):
         capturas.capturar(g.residente, g.obra, [muros], 50, maistro=chuy)
     assert capturas.pasos([muros]) == {(muros.pk, muros.lote_id): 0}
     (captura,) = capturar_con_foto(
@@ -1016,7 +1016,7 @@ def test_al_40_con_motivo_y_sin_foto_se_rechaza_porque_la_otra_sube(g, a_en_50_y
             g.residente, g.obra, [a, b], 40, motivo="Se demolió", maistro=el_maistro(g.obra)
         )
 
-    assert str(rechazo.value) == "Subir el paso pide al menos una foto (hasta 5) de cómo quedó."
+    assert str(rechazo.value) == "Subir el avance pide al menos una foto (hasta 5) de cómo quedó."
     assert CapturaDeAvance.objects.count() == antes
 
 

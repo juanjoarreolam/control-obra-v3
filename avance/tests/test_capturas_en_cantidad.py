@@ -176,7 +176,7 @@ def test_subir_por_cantidad_pide_una_foto_y_va_sin_motivo(m, fotos):
     with pytest.raises(capturas.CapturaRechazada) as sin_foto:
         _capturar(m, {m.cimbra: Cantidad(D("22"))}, maistro=m.maistro)
 
-    assert str(sin_foto.value) == "Subir el paso pide al menos una foto (hasta 5) de cómo quedó."
+    assert str(sin_foto.value) == "Subir el avance pide al menos una foto (hasta 5) de cómo quedó."
     assert _pasos(m, m.cimbra) == [45]
     _capturar(m, {m.cimbra: Cantidad(D("22"))}, fotos=fotos(1), maistro=m.maistro)
     captura = _ultima(m, m.cimbra)

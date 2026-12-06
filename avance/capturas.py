@@ -259,7 +259,7 @@ def registrar(
         _exigir_maistro(obra, maistro)
     if not fotos and any(actuales[(p.pk, lote)] < nuevos[(p.pk, lote)].paso for p, lote in cambian):
         raise CapturaRechazada(
-            f"Subir el paso pide al menos una foto (hasta {FOTOS}) de cómo quedó."
+            f"Subir el avance pide al menos una foto (hasta {FOTOS}) de cómo quedó."
         )
     claves = _fotos(confirmadas)
     hoy = timezone.localdate()

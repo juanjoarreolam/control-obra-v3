@@ -26,7 +26,7 @@ muestran a nadie (ADR 0004).
                    presupuesto y cada grupo con su %; la que una versión dejó sin lote, en su
                    propio grupo, sin %
 
-Subir el paso pide de una a cinco fotos; bajarlo, motivo (`avance.capturas.capturar`).
+Subir el avance pide de una a cinco fotos; bajarlo, motivo (`avance.capturas.capturar`).
 
 Lo que no es de un contratista se captura con el maistro mayor que hizo el trabajo (#233): uno
 para toda la hoja, de los activos de la obra, con el de la última captura con maistro en el lote
@@ -171,7 +171,7 @@ def partida(request, pk):
             valor = reglas.valor_elegido(eleccion, otro, cantidad)
             if valor is None:
                 raise capturas.CapturaRechazada(
-                    "Escribe la cantidad o elige el %." if medida else "Elige el paso."
+                    "Escribe la cantidad o elige el %." if medida else "Elige el %."
                 )
             creadas = capturas.capturar_valores(
                 request.user,

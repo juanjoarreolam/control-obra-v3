@@ -636,7 +636,9 @@ def test_con_el_saldo_cerrado_la_pendiente_no_trae_el_aviso(client, g, abierto, 
 
     assert "data-pendientes" not in html
     # Control: la pantalla es la del saldo cerrado, y la partida sí quedó pendiente.
-    assert texto(elemento(html, "[data-saldo-cerrado]")).startswith("Se cerró el")
+    cerrado = texto(elemento(html, "[data-saldo-cerrado]"))
+    assert cerrado.startswith("Se cerró el")
+    assert "el avance de cada partida quedó como captura al" in cerrado  # no «sus pasos»
     cimentacion = partida_de_opus(23)
     assert cimentacion.lote is None
     assert vigente.pendientes([cimentacion]) == {cimentacion.pk}

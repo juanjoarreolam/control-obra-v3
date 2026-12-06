@@ -109,7 +109,7 @@ def test_la_captura_rechazada_por_falta_de_foto_no_arma_el_arbol_ni_lee_todas_la
     assert respuesta.status_code == 200
     assert contar(consultas) == Conteo(arboles=0, lecturas=0)
     assert texto(elemento(respuesta.text, "[data-rechazo]")) == (
-        "Subir el paso pide al menos una foto (hasta 5) de cómo quedó."
+        "Subir el avance pide al menos una foto (hasta 5) de cómo quedó."
     )
     assert capturas.pasos([muros])[(muros.pk, muros.lote_id)] == 0
 
@@ -133,7 +133,7 @@ def test_abrir_la_partida_no_arma_el_arbol_ni_lee_todas_las_partidas(
     assert respuesta.status_code == 200
     assert contar(consultas) == Conteo(arboles=0, lecturas=0)
     # Lo mismo que antes: su paso de hoy y la captura, que se puede.
-    assert texto(elemento(respuesta.text, "[data-paso-de-hoy]")) == "75 % paso de hoy"
+    assert texto(elemento(respuesta.text, "[data-paso-de-hoy]")) == "75 % avance de hoy"
     assert elemento(respuesta.text, "[data-captura-de-avance]")
 
 

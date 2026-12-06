@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static del_avance %}
+{% load static %}
 
 {% block titulo %}Avance de {% if hoja.lote %}{{ hoja.lote.nombre }}{% else %}{{ presupuesto.nombre }}{% endif %} · {{ obra.nombre }} · Control de Obra{% endblock %}
 
@@ -129,7 +129,7 @@
         </details>
         <details class="panel-de-avance__plegable" data-plegable="fotos" open>
           <summary>Fotos</summary>
-          {% include "avance/_fotos.html" with ayuda="Quedan en cada partida que sube. Tómalas con la cámara o elígelas de la galería." %}
+          {% include "avance/_fotos.html" with ayuda="Quedan en cada partida que se registra, suba o baje. Tómalas con la cámara o elígelas de la galería." %}
         </details>
         </div>
       </div>
