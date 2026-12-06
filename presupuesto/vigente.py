@@ -31,9 +31,11 @@ vigila `tests/test_el_presupuesto_visto_desde_fuera.py`):
                                        varios presupuestos en una consulta, para ponerlos en el
                                        orden común de los presupuestos y, en cada uno, en el
                                        del árbol; los retirados no salen
-    importes(presupuesto, sin_porcentaje=False, vigentes=None) -> Importes: el de Opus de cada
-                                       partida y el de lo que no tiene partida (no cubierto);
-                                       `vigentes`, todas las de `partidas`, si ya se leyeron
+    importes(presupuesto, sin_porcentaje=False, vigentes=None, solo=None) -> Importes: el de Opus
+                                       de cada partida y el de lo que no tiene partida (no
+                                       cubierto); `vigentes`, todas las de `partidas`, si ya
+                                       se leyeron; con `solo`, de esas partidas, leyendo lo que
+                                       cuelga de ellas (sin lo no cubierto)
     importes_del_fisico(presupuesto, solo=None, vigentes=None) -> ImportesDelFisico: con qué se
                                        mide el % físico, sin la bolsa de la obra, y lo que no entra
                                        en él; con `solo`, de esas partidas, leyendo lo que cuelga
@@ -517,11 +519,13 @@ class Importes:
     """Los importes de Opus de un presupuesto vigente: el costo directo (el `total` de Opus, con
     lo que va en porcentaje salvo con `sin_porcentaje`)."""
 
-    partidas: dict[int, Decimal]  # por pk de cada partida vigente
-    no_cubierto: Decimal  # el de los conceptos sin partida de control
+    partidas: dict[int, Decimal]  # por pk de cada partida vigente (o de las pedidas, con `solo`)
+    no_cubierto: Decimal | None  # el de los conceptos sin partida de control; None con `solo`
 
 
-def importes(presupuesto: Presupuesto, *, sin_porcentaje: bool = False, vigentes=None) -> Importes:
+def importes(
+    presupuesto: Presupuesto, *, sin_porcentaje: bool = False, vigentes=None, solo=None
+) -> Importes:
     """El importe de cada partida de control vigente y el que no cubre ninguna. El de una
     partida es el de los conceptos que cuelgan de ella: cada concepto cuenta en una sola
     partida, así que el de una que contiene a otra (anidada) no cuenta lo de la de adentro.
@@ -530,7 +534,18 @@ def importes(presupuesto: Presupuesto, *, sin_porcentaje: bool = False, vigentes
     visor del presupuesto a quien ve costos y no la bolsa: restando, no se deduce la bolsa.
 
     `vigentes`: todas las partidas vigentes del presupuesto (`partidas`), si quien pregunta ya
-    las leyó; sin él, se leen aquí."""
+    las leyó; sin él, se leen aquí.
+
+    `solo`: unas partidas vigentes leídas con su lugar en el árbol (las de `partidas`), como en
+    `importes_del_fisico`: responde solo por ellas, con las mismas cifras, leyendo solo lo que
+    cuelga de ellas; lo que ninguna cubre no se sabe (`no_cubierto` va en None). Con
+    `vigentes`, un `TypeError`."""
+    if solo is not None:
+        if vigentes is not None:
+            raise TypeError("`vigentes` es para la respuesta de todo el presupuesto, sin `solo`.")
+        return Importes(
+            _importes_de_unas(presupuesto, list(solo), sin_porcentaje=sin_porcentaje), None
+        )
     if vigentes is None:
         vigentes = partidas(presupuesto)
     return _importes_de(presupuesto, vigentes, sin_porcentaje=sin_porcentaje)
@@ -548,11 +563,14 @@ def _importes_de(presupuesto: Presupuesto, vigentes, *, sin_porcentaje: bool) ->
     return Importes(de_cada_una, no_cubierto)
 
 
-def _importes_de_unas(presupuesto: Presupuesto, pedidas) -> dict[int, Decimal]:
-    """El importe sin la bolsa de cada una de las `pedidas` (vigentes, con su lugar: `partidas`),
-    como en `_importes_de`, leyendo solo lo que cuelga de ellas: su tramo del árbol (el de una de
-    varios conceptos va de su primer concepto al último) y las demás partidas que ocupan algo de
-    él, que pueden tomarles conceptos. Lo que ninguna cubre no se sabe."""
+def _importes_de_unas(
+    presupuesto: Presupuesto, pedidas, *, sin_porcentaje: bool = True
+) -> dict[int, Decimal]:
+    """El importe de cada una de las `pedidas` (vigentes, con su lugar: `partidas`), sin la
+    bolsa salvo sin `sin_porcentaje`, como en `_importes_de`, leyendo solo lo que cuelga de
+    ellas: su tramo del árbol (el de una de varios conceptos va de su primer concepto al último) y
+    las demás partidas que ocupan algo de él, que pueden tomarles conceptos. Lo que ninguna cubre
+    no se sabe."""
     version = versiones.vigente_de(presupuesto)
     if version is None or not pedidas:
         return {}
@@ -562,7 +580,7 @@ def _importes_de_unas(presupuesto: Presupuesto, pedidas) -> dict[int, Decimal]:
         version, presupuesto, renglon__in=versiones.renglones_en(version, tramos)
     ).exclude(pk__in=[p.pk for p in pedidas])
     de_cada_una, _ = _de_cada_una(
-        version, arbol, [*pedidas, *demas], pedidas, sin_porcentaje=True, de_todo=False
+        version, arbol, [*pedidas, *demas], pedidas, sin_porcentaje=sin_porcentaje, de_todo=False
     )
     return de_cada_una
 

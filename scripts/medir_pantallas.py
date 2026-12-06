@@ -8,9 +8,9 @@ partidas vigentes (`tests/consultas.py`) y qué consultas se repiten (spec #581,
         --captura 7 --programa 7 --rama 3 --varios-lotes 3 [--corridas 5] [--sin-jit]
 
     --ruta R      un GET de esa ruta (se repite para medir varias)
-    --captura L   guarda una captura desde la hoja de avance del lote L (pk): la primera partida
-                  que se captura y no está al 100 %, un paso arriba, con una foto y el maistro
-                  que la hoja propone
+    --captura L   registra avance desde la rejilla de la hoja de avance del lote L (pk): la
+                  primera partida que se captura y no está al 100 %, en el «Hoy» el paso de
+                  arriba de lo que lleva, con una foto y el maistro que la hoja propone
     --programa L  guarda la hoja del programa del lote L (pk): lo que manda el formulario, con
                   la última semana editable de la primera partida que se programa al paso más
                   alto
@@ -314,17 +314,14 @@ def _captura(cliente, bucket, lote_pk: int) -> "_Peticion":
     foto = b"\xff\xd8\xff medir_pantallas"
     subida = archivos.subida(capturas.prefijo_de_fotos(presupuesto.obra), "image/jpeg", len(foto))
     bucket.subir(subida.url, foto, subida.cabeceras)
-    datos = {
-        "partida": [fila.partida.pk],
-        "paso": str(next(p for p in reglas.ATAJOS if p > fila.paso)),
-        "foto": [subida.ficha],
-        "mandar": "1",
-    }
-    formulario = Formulario.de(pagina.content.decode(), "data-subida")
-    if "maistro" in formulario.opciones:
-        datos["maistro"] = formulario.valores.get("maistro") or next(
-            (v for v in formulario.opciones["maistro"] if v), ""
-        )
+    # Lo que manda la rejilla (el paso que tenía cada renglón al abrirla, sus «Hoy» vacíos, el
+    # maistro que propone), con el «Hoy» de esa partida en el paso de arriba y una foto.
+    formulario = Formulario.de(pagina.content.decode(), "data-rejilla-de-avance")
+    datos: dict[str, str | list[str]] = dict(formulario.valores)
+    datos[f"porcentaje-{fila.partida.pk}"] = str(next(p for p in reglas.ATAJOS if p > fila.paso))
+    datos["foto"] = [subida.ficha]
+    if "maistro" in formulario.opciones and not datos.get("maistro"):
+        datos["maistro"] = next((v for v in formulario.opciones["maistro"] if v), "")
     return _Peticion(ruta, datos)
 
 

@@ -17,16 +17,19 @@ import pytest
 from django.test import Client
 from django.urls import reverse
 
+from avance import capturas
 from avance.models import CapturaDeAvance
 from avance.tests.utiles import el_maistro
 from compras.tests.utiles import arboleda
 from cuentas.models import Usuario
+from obras.tests.utiles import crear_maistro
 from presupuesto.models import Lote, PartidaDeControl
 from presupuesto.tests.utiles import unica_cimentacion_fuera_de_los_lotes
 from programa import actividades
 from programa.models import ActividadProgramada
 from programa.tests.en_el_tiempo import DEL_12, HOY, el_dia, programada_antes
 from tests.elementos import elemento
+from tests.fotos_de_avance import capturar_con_foto
 
 pytestmark = pytest.mark.django_db
 
@@ -168,6 +171,95 @@ def test_un_lote_sin_partidas_que_se_capturen_no_se_mide(capsys, archivos_en_mem
     assert filas[captura] == ["sin datos: no se midió", "", "", "", "", "", ""]
     # Control: la hoja de ese lote abre y se mide; lo que falta es qué capturar.
     assert filas[hoja][0] == str(_script().CORRIDAS)
+
+
+def _captura(lote) -> str:
+    return f"Guardar una captura desde la hoja de avance del lote {lote}"
+
+
+def _con_los_datos_anotados(monkeypatch, script) -> list[dict]:
+    """Lo que manda cada captura que arma el script, en su orden."""
+    armados = []
+    original = script._captura
+
+    def anotada(*argumentos):
+        peticion = original(*argumentos)
+        armados.append(peticion.datos)
+        return peticion
+
+    monkeypatch.setattr(script, "_captura", anotada)
+    return armados
+
+
+@pytest.mark.parametrize(("llevaba", "sube_a"), [(75, "100"), (63, "75")])
+def test_la_captura_sube_la_primera_partida_con_una_foto_y_el_maistro_que_propone_la_hoja(
+    capsys, monkeypatch, archivos_en_memoria, llevaba, sube_a
+):
+    """63 no es un paso: sube al de arriba, 75, sin error."""
+    g = arboleda()
+    crear_maistro(g.obra, nombre="Abel Ruiz")  # la primera opción, que la hoja no propone
+    pedro = crear_maistro(g.obra, nombre="Pedro Soto")
+    cimentacion, muros = g.cimentacion(1), g.muros(1)  # la primera de la hoja de su lote y la otra
+    capturar_con_foto(
+        archivos_en_memoria, g.residente, g.obra, [cimentacion], llevaba, maistro=pedro
+    )
+    lote = cimentacion.lote_id
+    script = _script()
+    armados = _con_los_datos_anotados(monkeypatch, script)
+
+    assert script.main(["--usuario", "residente", "--corridas", "2", "--captura", str(lote)]) == 0
+
+    assert _filas_de_la_tabla(capsys.readouterr().out)[_captura(lote)][0] == "2"
+    (datos,) = armados
+    escritos = {
+        campo: valor
+        for campo, valor in datos.items()
+        if campo.startswith(("porcentaje-", "cantidad-")) and valor
+    }
+    assert escritos == {f"porcentaje-{cimentacion.pk}": sube_a}
+    assert len(datos["foto"]) == 1
+    assert datos["maistro"] == str(pedro.pk)
+    # El paso que tenía cada renglón al abrir la hoja, para que no se rechace por cambiar.
+    assert (datos[f"tenia-{cimentacion.pk}"], datos[f"tenia-{muros.pk}"]) == (str(llevaba), "0")
+    # Nada queda escrito.
+    assert capturas.pasos([cimentacion])[(cimentacion.pk, lote)] == llevaba
+
+
+def test_un_lote_con_todo_al_100_no_mide_su_captura_y_las_demas_se_miden(
+    capsys, archivos_en_memoria
+):
+    g = arboleda()
+    capturar_con_foto(
+        archivos_en_memoria,
+        g.residente,
+        g.obra,
+        [g.cimentacion(1), g.muros(1)],
+        100,
+        maistro=el_maistro(g.obra),
+    )
+    al_100, otro = g.muros(1).lote_id, g.muros(2).lote_id
+    hoja = reverse("avance:lote", args=[g.presupuesto.pk, al_100])
+
+    filas = _filas_de_la_tabla(
+        _correr(
+            capsys,
+            "--usuario",
+            "residente",
+            "--corridas",
+            "2",
+            "--captura",
+            str(al_100),
+            "--captura",
+            str(otro),
+            "--ruta",
+            hoja,
+        )
+    )
+
+    assert filas[_captura(al_100)] == ["sin datos: no se midió", "", "", "", "", "", ""]
+    # Control: la captura del otro lote y la hoja del que está al 100 sí se miden.
+    assert filas[_captura(otro)][0] == "2"
+    assert filas[hoja][0] == "2"
 
 
 def _varios_lotes(presupuesto) -> str:

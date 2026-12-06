@@ -12,7 +12,7 @@
 // 4. La ficha firmada de cada una va en un campo oculto «foto» junto a su vista previa; al
 //    guardar, la app confirma que llegó. Las fichas solo sirven para esta obra. Subir el paso del
 //    avance pide al menos una (sin JavaScript solo se puede bajar) y cada ficha sirve para una
-//    sola llamada de captura (en la hoja, quedan en cada partida marcada); en la salida son
+//    sola llamada de captura (en la hoja, quedan en cada partida registrada); en la salida son
 //    opcionales.
 //
 // Archivo estático y sin nada en línea: lo exige la CSP (config/settings.py).

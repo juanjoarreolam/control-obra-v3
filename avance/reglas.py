@@ -18,6 +18,16 @@ palabras.
     valor_elegido(eleccion, otro, cantidad) -> int | Cantidad | None
                                 -> el de un formulario con atajos, «Otra» y, si la partida tiene
                                    medida, el campo de la cantidad; None sin ninguno
+    valor_escrito(porcentaje, cantidad) -> int | Cantidad | None
+                                -> el de un renglón de la hoja: lo escrito en «Hoy», en % o en
+                                   cantidad; None si va vacío (sin cambio)
+    Instantanea(cantidad, total, unidad)
+                                -> con qué se capturó en cantidad: la de una captura
+    llevaba(paso, medida, instantanea) -> Llevaba
+                                -> lo que llevaba una partida, como lo dice la hoja: su % y, con
+                                   medida, la cantidad de su última captura o la derivada
+    cantidad_al(paso, total) -> Decimal
+                                -> la cantidad que lleva al paso contra el total de su medida
     por_que_no(obra, pares, pendientes=None)
                                 -> {(partida, pk del lote): NoSeCaptura | None}
     motivo_en_un_lote_ajeno(partida)
@@ -38,13 +48,13 @@ ve y no cambia. De la vigente que no es del lote, las reglas distinguen la que h
 """
 
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_CEILING, Decimal, InvalidOperation
 from enum import Enum
 
 from almacen.cifras import sin_coma_de_miles
 from avance.models import Paso
-from presupuesto import ficha_del_lote, vigente
-from presupuesto.vigente import Cargo
+from presupuesto import ficha_del_lote, unidad_de_opus, vigente
+from presupuesto.vigente import Cargo, Medida
 
 ATAJOS = tuple(Paso.values)
 POR_PORCENTAJE = "El avance es un % entero de 0 a 100."
@@ -122,6 +132,21 @@ def valor_elegido(eleccion, otro="", cantidad="") -> "int | Cantidad | None":
     return Cantidad(cantidad_escrita(cantidad))
 
 
+def valor_escrito(porcentaje="", cantidad="") -> "int | Cantidad | None":
+    """El valor de un renglón de la hoja de avance: lo escrito en «Hoy», en cantidad (`Cantidad`,
+    contra la medida que pone el servidor) o en % (`porcentaje_escrito`). None si los dos van
+    vacíos o con solo espacios: sin cambio. `ValorInvalido` si lo escrito no se lee o si trae
+    los dos a la vez."""
+    porcentaje, cantidad = str(porcentaje or "").strip(), str(cantidad or "").strip()
+    if porcentaje and cantidad:
+        raise ValorInvalido("Escribe la cantidad o el %, no los dos.")
+    if cantidad:
+        return Cantidad(cantidad_escrita(cantidad))
+    if porcentaje:
+        return porcentaje_escrito(porcentaje)
+    return None
+
+
 def cantidad_escrita(texto) -> Decimal:
     """La cantidad acumulada hecha escrita en un campo («1,234.5»), leída con la regla común de la
     app (`almacen.cifras.sin_coma_de_miles`): «1,5» no es una cifra. `CantidadInvalida`, con su
@@ -156,6 +181,52 @@ def porcentaje_de(cantidad: Decimal, total: Decimal) -> int:
     if cantidad >= total:
         return 100
     return int((cantidad * 100) // total)
+
+
+def cantidad_al(paso: int, total: Decimal) -> Decimal:
+    """La cantidad que lleva una partida al `paso` contra el total de su medida: paso × total ÷
+    100, con los decimales que se guardan (`DECIMALES_DE_LA_CANTIDAD`), hacia arriba: escrita de
+    vuelta da el mismo % (`porcentaje_de`). 33 % de 51.80 es 17.094."""
+    exacta = Decimal(paso) * total / 100
+    return exacta.quantize(Decimal(1).scaleb(-DECIMALES_DE_LA_CANTIDAD), rounding=ROUND_CEILING)
+
+
+@dataclass(frozen=True)
+class Instantanea:
+    """Con qué se capturó en cantidad: la cantidad acumulada hecha, el total y la unidad de la
+    medida de entonces (los `medida_*` de `CapturaDeAvance`)."""
+
+    cantidad: Decimal
+    total: Decimal
+    unidad: str
+
+
+@dataclass(frozen=True)
+class Llevaba:
+    """Lo que llevaba una partida, como lo dice la hoja: su % (`paso`) y, si tiene medida, la
+    cantidad (None sin medida). `derivada`: la cantidad sale del % por el total de la medida, no
+    de su última captura."""
+
+    paso: int
+    cantidad: Decimal | None = None
+    derivada: bool = False
+
+
+def llevaba(paso: int, medida: Medida | None, instantanea: Instantanea | None = None) -> Llevaba:
+    """Lo que llevaba una partida en su `paso` contra su `medida`: sin medida, solo el %; si su
+    última captura se hizo en cantidad contra ese mismo total y unidad (`instantanea`), esa
+    cantidad, la que se escribió (130 de 120 M2 al 100 %); si no, la derivada del % por el total
+    (`cantidad_al`): la captura fue en %, de antes de la medida, o una versión cambió el total.
+    Sin avance es 0, y no se marca derivada."""
+    if medida is None:
+        return Llevaba(paso)
+    if (
+        instantanea is not None
+        and instantanea.total == medida.total
+        and unidad_de_opus.misma(instantanea.unidad, medida.unidad)
+    ):
+        return Llevaba(paso, instantanea.cantidad)
+    return Llevaba(paso, cantidad_al(paso, medida.total), derivada=paso != 0)
 
 
 class NoSeCaptura(Enum):

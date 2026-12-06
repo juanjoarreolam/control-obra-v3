@@ -126,8 +126,12 @@ def test_dentro_del_lote_cada_etiqueta_muestra_su_porcentaje(
         client.get(reverse("avance:lote", args=[diez[0].presupuesto.pk, diez[0].lote_id]))
     )
 
-    assert re.search(r"<h2[^>]*><span>PB</span>[^<]*<span[^>]*>66.7 %</span>", html)
-    assert re.search(r"<h2[^>]*><span>N1</span>[^<]*<span[^>]*>0 %</span>", html)
+    def del_grupo(etiqueta: str) -> str:
+        banda = elemento(elemento(html, f"[data-grupo={etiqueta}]"), "[data-banda]")
+        return texto(elemento(banda, "[data-avance-del-grupo]"))
+
+    assert del_grupo("PB") == "66.7 %"
+    assert del_grupo("N1") == "0 %"
 
 
 def test_por_posicion_cada_partida_muestra_su_porcentaje_en_todos_los_lotes(

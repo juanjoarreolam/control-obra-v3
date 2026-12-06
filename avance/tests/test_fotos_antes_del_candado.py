@@ -13,6 +13,7 @@ from django.urls import reverse
 import archivos
 from avance import capturas, saldo_inicial
 from avance.models import CapturaDeAvance, FotoDeAvance
+from avance.tests.rejilla import en_porcentaje
 from avance.tests.utiles import el_maistro
 from compras.tests.utiles import arboleda
 from obras.tests.utiles import asignar, crear_usuario
@@ -85,7 +86,8 @@ def _mandar(client, g, pantalla: str, partida, datos: dict):
     client.force_login(g.residente)
     if pantalla == "hoja":
         url = reverse("avance:lote", args=[g.presupuesto.pk, partida.lote_id])
-        return client.post(url, {"partida": [partida.pk], "mandar": "1", **datos})
+        demas = {campo: valor for campo, valor in datos.items() if campo != "paso"}
+        return client.post(url, en_porcentaje([partida], datos["paso"], **demas))
     return client.post(reverse("avance:partida", args=[partida.pk]), datos)
 
 
@@ -234,28 +236,6 @@ def test_control_con_el_almacenamiento_sano_el_rechazo_vuelve_con_las_fotos_subi
     )
     vistas = elemento(respuesta.text, "[data-vistas]")
     assert [f'name="foto" value="{ficha}"' in vistas for ficha in fichas] == [True] * 3
-
-
-def test_con_el_almacenamiento_caido_tocar_un_paso_con_3_fotos_lo_consulta_una_vez(
-    client, g, archivos_en_memoria, monkeypatch
-):
-    """Tocar un paso no captura: solo vuelve a pintar la hoja con las fotos ya subidas, y para en
-    la primera que el almacenamiento no contesta."""
-    muros = g.muros(1)
-    fichas = [foto_de_avance(archivos_en_memoria, g.obra) for _ in range(3)]
-    consultadas = _consultas_al_almacenamiento(archivos_en_memoria, monkeypatch)
-    archivos_en_memoria.caido = True
-    client.force_login(g.residente)
-
-    respuesta = client.post(
-        reverse("avance:lote", args=[g.presupuesto.pk, muros.lote_id]),
-        {"tocar": f"{muros.pk}:50", "foto": fichas},
-    )
-
-    assert respuesta.status_code == 200
-    assert len(consultadas) == 1
-    assert respuesta.context["tocada"] == muros.pk  # control: sí abrió el formulario
-    assert 'name="foto"' not in elemento(respuesta.text, "[data-vistas]")
 
 
 def test_la_primera_ya_usada_y_la_segunda_vieja_rechaza_por_la_usada(

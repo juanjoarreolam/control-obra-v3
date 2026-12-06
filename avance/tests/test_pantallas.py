@@ -5,12 +5,14 @@ juntas con sus fotos."""
 import datetime
 import re
 from decimal import Decimal as D
+from html import unescape
 
 import pytest
 from django.urls import reverse
 
 import archivos
 from avance import capturas, porcentajes, saldo_inicial
+from avance.tests.rejilla import en_porcentaje, hoy, se_captura
 from avance.tests.utiles import alcance_falso, edificio_1_con_diez, el_maistro
 from compras.tests.utiles import arboleda
 from cuentas.tests.montos import muestra_monto
@@ -94,96 +96,44 @@ def test_el_lote_muestra_sus_partidas_agrupadas_por_etiqueta_con_su_paso(
     assert respuesta.status_code == 200
     html = respuesta.content.decode()
     assert "Entrega de Edificio 1" in html
-    titulos = re.findall(r"<h2[^>]*><span>(.*?)</span>", html)
+    grupos = re.findall(r'<tbody data-grupo="([^"]*)"', html)
     # Lo sin etiqueta va al final, aunque en el árbol del lote salga primero (Cimentación).
-    assert titulos[:4] == ["PB", "N1", "N2", "Todo el edificio"]
+    assert grupos[:4] == ["PB", "N1", "N2", "Todo el edificio"]
     assert _en_orden(html, "Muro PB", "Losa PB", "Muro N1", "Cimentación", "Muros", "Pintura")
-    # Losa PB está en 75: su botón de 75 es el actual.
-    assert re.search(rf'value="{diez[3].pk}:75"[^>]*aria-pressed="true"', html)
+    # Losa PB está en 75.
+    assert texto(elemento(elemento(html, f"#partida-{diez[3].pk}"), "[data-paso]")) == "75 %"
     assert "<script>" not in html  # CSP: nada en línea
-
-
-def test_tocar_un_paso_abre_el_formulario_con_esa_partida_marcada_y_no_guarda(
-    client, obra, residente, diez
-):
-    client.force_login(residente)
-    url = _url_del_lote(diez[0])
-
-    respuesta = client.post(
-        url,
-        {"tocar": f"{diez[1].pk}:50", "partida": [diez[4].pk], "maistro": el_maistro(obra).pk},
-    )
-
-    assert respuesta.status_code == 200
-    formulario = elemento(respuesta.content.decode(), "[data-captura-en-masa]")
-    assert re.search(r'name="paso" value="50" checked', formulario)
-    assert not re.search(r'name="paso" value="(25|75|100)" checked', formulario)
-    assert "Sube las fotos y manda" in formulario
-    assert re.search(r"data-fotos[^>]*autofocus", formulario)
-    renglones = {p.pk: elemento(respuesta.content.decode(), f"#partida-{p.pk}") for p in diez[:5]}
-    marcadas = [pk for pk, html in renglones.items() if re.search(r"\bchecked\b", html)]
-    assert marcadas == [diez[1].pk, diez[4].pk]  # la tocada y la que ya estaba marcada
-    assert set(capturas.pasos(diez).values()) == {0}
-
-
-def test_tocar_un_paso_con_fotos_ya_subidas_tampoco_guarda(
-    client, obra, residente, diez, archivos_en_memoria
-):
-    client.force_login(residente)
-    url = _url_del_lote(diez[0])
-    ficha = foto_de_avance(archivos_en_memoria, obra)
-
-    respuesta = client.post(
-        url, {"tocar": f"{diez[1].pk}:50", "foto": [ficha], "maistro": el_maistro(obra).pk}
-    )
-
-    assert respuesta.status_code == 200
-    assert set(capturas.pasos(diez).values()) == {0}
-    formulario = elemento(respuesta.content.decode(), "[data-captura-en-masa]")
-    assert f'name="foto" value="{ficha}"' in elemento(formulario, "[data-vistas]")
-    # Control positivo: la misma foto, mandada con la partida marcada, sí captura.
-    client.post(
-        url,
-        {"partida": [diez[1].pk], "paso": "50", "foto": [ficha], "maistro": el_maistro(obra).pk},
-    )
-    assert capturas.pasos(diez[:2]) == {
-        (diez[0].pk, diez[0].lote_id): 0,
-        (diez[1].pk, diez[1].lote_id): 50,
-    }
 
 
 def _mensajes(respuesta) -> list[str]:
     return [str(m) for m in respuesta.context["messages"]]
 
 
-def test_las_marcadas_van_al_mismo_paso_y_el_motivo_se_pide_una_vez_para_las_que_bajan(
+def test_varias_al_mismo_porcentaje_piden_el_motivo_una_vez_para_las_que_bajan(
     client, obra, residente, diez, archivos_en_memoria
 ):
     capturar_con_foto(archivos_en_memoria, residente, obra, diez[:2], 75, maistro=el_maistro(obra))
     client.force_login(residente)
     url = _url_del_lote(diez[0])
-    marcadas = {
-        "partida": [p.pk for p in diez[:4]],
-        "paso": "50",
-        "maistro": el_maistro(obra).pk,
-        "mandar": "1",
-    }
+    al_50 = en_porcentaje(diez[:4], 50, maistro=el_maistro(obra).pk)
 
-    sin_motivo = client.post(url, marcadas)
+    sin_motivo = client.post(url, al_50)
 
-    # Vuelve con lo marcado, para escribir el motivo sin marcar todo otra vez.
+    # Vuelve con lo escrito, para escribir el motivo sin escribir todo otra vez.
     html = sin_motivo.content.decode()
-    assert "escribe el motivo" in html
-    assert re.search(rf'value="{diez[3].pk}"[^>]* checked', html)
-    assert not re.search(rf'value="{diez[4].pk}"[^>]* checked', html)
-    assert re.search(r'name="paso" value="50" checked', html)
+    rechazo = texto(elemento(html, "[data-rechazo]"))
+    assert rechazo.count("escribe el motivo") == 1 and rechazo.count("de 75 a 50 %") == 2
+    assert 'value="50"' in hoy(html, diez[3])
+    assert 'value=""' in hoy(html, diez[4])
     assert set(capturas.pasos(diez[:4]).values()) == {75, 0}
-    sin_foto = client.post(url, {**marcadas, "motivo": "Se demolió"})  # dos suben: piden foto
+    sin_foto = client.post(url, {**al_50, "motivo": "Se demolió"})  # dos suben: piden foto
     assert "foto" in elemento(sin_foto.content.decode(), "[data-rechazo]")
     assert set(capturas.pasos(diez[:4]).values()) == {75, 0}
     foto = foto_de_avance(archivos_en_memoria, obra)
-    con_motivo = client.post(url, {**marcadas, "motivo": "Se demolió", "foto": [foto]}, follow=True)
-    assert "Avance registrado: 4 partidas al 50 %." in _mensajes(con_motivo)
+    con_motivo = client.post(url, {**al_50, "motivo": "Se demolió", "foto": [foto]}, follow=True)
+    assert _mensajes(con_motivo) == [
+        "Avance registrado: 2 subieron y 2 bajaron; ninguna siguió igual."
+    ]
     assert set(capturas.pasos(diez[:4]).values()) == {50}
     assert [c.motivo for c in capturas.historial(diez[0], diez[0].lote)] == ["Se demolió", ""]
     assert capturas.historial(diez[2], diez[2].lote)[0].motivo == ""  # subió: sin motivo
@@ -209,7 +159,7 @@ def test_la_partida_rechaza_subir_sin_foto_y_al_100_con_foto_no_advierte_nada(
     assert capturas.pasos([losa]) == {(losa.pk, losa.lote_id): 100}
 
 
-def test_quien_no_captura_consulta_sin_botones(client, obra, control, diez, archivos_en_memoria):
+def test_quien_no_captura_consulta_sin_hoy(client, obra, control, diez, archivos_en_memoria):
     losa_pb = diez[3]
     capturar_con_foto(archivos_en_memoria, control, obra, [losa_pb], 75, maistro=el_maistro(obra))
     almacenista = crear_usuario("almacenista")
@@ -221,14 +171,12 @@ def test_quien_no_captura_consulta_sin_botones(client, obra, control, diez, arch
 
     renglon = elemento(html, f"#partida-{losa_pb.pk}")
     assert "Losa PB" in renglon and "75 %" in renglon
-    assert 'name="tocar"' not in html and 'name="partida"' not in html
-    assert client.post(url, {"tocar": f"{diez[0].pk}:50"}).status_code == 403
+    assert not se_captura(html) and "Registrar avance" not in html
+    assert client.post(url, en_porcentaje([diez[0]], 50)).status_code == 403
     assert capturas.pasos([diez[0]]) == {(diez[0].pk, diez[0].lote_id): 0}
 
 
-def test_una_partida_retirada_sigue_visible_con_su_avance_y_sin_botones(
-    client, archivos_en_memoria
-):
+def test_una_partida_retirada_sigue_visible_con_su_avance_y_sin_hoy(client, archivos_en_memoria):
     g = arboleda()
     muros = g.muros(3)
     capturar_con_foto(
@@ -240,9 +188,9 @@ def test_una_partida_retirada_sigue_visible_con_su_avance_y_sin_botones(
     html = client.get(_url_del_lote(muros)).content.decode()
 
     _, _, ya_no = html.partition("Ya no son de este lote")
-    assert _en_orden(ya_no, "Muros", "50 %", "Retirada")
-    assert f'value="{muros.pk}:' not in html
-    assert f'value="{g.cimentacion(3).pk}:75"' in html  # la otra sí se captura
+    assert _en_orden(ya_no, "Muros", "Retirada", "50 %")
+    assert not se_captura(elemento(html, f"#partida-{muros.pk}"))
+    assert se_captura(elemento(html, f"#partida-{g.cimentacion(3).pk}"))  # la otra sí se captura
 
 
 def test_un_lote_retirado_se_ve_en_solo_lectura(client, archivos_en_memoria):
@@ -257,11 +205,15 @@ def test_un_lote_retirado_se_ve_en_solo_lectura(client, archivos_en_memoria):
     html = client.get(_url_del_lote(muros)).content.decode()
 
     assert "Lote retirado" in html
-    assert _en_orden(html, "Muros", "25 %", "Ahora en Entrega de Edificio 4")
-    assert 'name="tocar"' not in html
+    assert (
+        "Este lote ya no está en la versión vigente: su avance se ve, pero ya no se captura."
+        in (texto(html))
+    )
+    assert _en_orden(html, "Muros", "Ahora en Entrega de Edificio 4", "25 %")
+    assert not se_captura(html) and "Registrar avance" not in html
 
 
-def test_las_pendientes_tras_una_version_nueva_se_ven_sin_botones(client, archivos_en_memoria):
+def test_las_pendientes_tras_una_version_nueva_se_ven_sin_hoy(client, archivos_en_memoria):
     g = arboleda()
     capturar_con_foto(
         archivos_en_memoria, g.residente, g.obra, [g.muros(1)], 25, maistro=el_maistro(g.obra)
@@ -272,7 +224,7 @@ def test_las_pendientes_tras_una_version_nueva_se_ven_sin_botones(client, archiv
     html = client.get(_url_del_lote(g.muros(1))).content.decode()
 
     assert html.count("Pendiente para control de obra") == 2  # Muros y la Cimentación que la tiene
-    assert 'name="tocar"' not in html
+    assert not se_captura(html)
     assert "25 %" in html
 
 
@@ -289,7 +241,7 @@ def test_un_lote_sin_partidas_dice_que_se_hable_con_control_de_obra(client):
     )
 
 
-def test_la_hoja_no_muestra_importes_ni_a_quien_ve_costos(client):
+def test_la_hoja_lleva_el_importe_en_sus_grupos_y_no_en_el_resumen_del_lote(client):
     g = arboleda()  # «Cimentación» de cada edificio: 13,360.80 en Opus; cada edificio, 17,896.80
     client.force_login(g.direccion)
     assert muestra_monto(
@@ -303,12 +255,13 @@ def test_la_hoja_no_muestra_importes_ni_a_quien_ve_costos(client):
 
     html = respuesta.content.decode()
     assert respuesta.status_code == 200 and "Avance físico del lote" in html
-    assert not muestra_monto(respuesta, D("13360.80"))
-    assert not muestra_monto(respuesta, D("17896.80"))
-    assert "$" not in html
+    assert "$" not in elemento(html, "[data-resumen-de-avance]")
+    assert not muestra_monto(respuesta, D("13360.80"))  # ni el de cada partida
+    (banda,) = elementos(html, "[data-banda]")  # «Todo el edificio», con las dos partidas
+    assert texto(elemento(banda, "[data-importe-del-grupo]")) == "de $17,896.80"
 
 
-def test_la_hoja_de_urbanizacion_no_muestra_importes_ni_a_quien_ve_costos(client):
+def test_la_hoja_de_urbanizacion_lleva_el_importe_en_sus_grupos_y_no_en_el_resumen(client):
     g = arboleda(nivel_de_lotificacion=None)  # cada edificio es una partida de 17,896.80
     client.force_login(g.direccion)
 
@@ -316,8 +269,10 @@ def test_la_hoja_de_urbanizacion_no_muestra_importes_ni_a_quien_ve_costos(client
 
     html = respuesta.content.decode()
     assert respuesta.status_code == 200 and "Avance físico del presupuesto" in html
-    assert not muestra_monto(respuesta, D("17896.80"))
-    assert "$" not in html  # ni cuánto importe no cubren las partidas
+    assert "$" not in elemento(html, "[data-resumen-de-avance]")  # ni lo que no cubren
+    assert not muestra_monto(respuesta, D("17896.80"))  # ni el de cada partida
+    importes = [texto(i) for i in elementos(html, "[data-importe-del-grupo]")]
+    assert importes == ["de $53,690.40"]  # los tres edificios, en su área
 
 
 FOTO = b"\xff\xd8\xff losa terminada"
@@ -398,39 +353,31 @@ def _historial(client, partida) -> str:
     return elemento(html, "[data-historial]")
 
 
-def test_la_hoja_del_lote_captura_en_masa_con_fotos_que_quedan_en_cada_partida_marcada(
+def test_la_hoja_registra_varias_con_fotos_que_quedan_en_cada_una(
     client, obra, residente, diez, archivos_en_memoria
 ):
-    marcadas, sin_marcar = diez[2:5], diez[5]
+    escritas, sin_escribir = diez[2:5], diez[5]
     capturar_con_foto(
-        archivos_en_memoria, residente, obra, [sin_marcar], 25, maistro=el_maistro(obra)
+        archivos_en_memoria, residente, obra, [sin_escribir], 25, maistro=el_maistro(obra)
     )
     client.force_login(residente)
     url = _url_del_lote(diez[0])
     hoja = client.get(url).content.decode()
-    formulario = elemento(hoja, "[data-captura-en-masa]")
+    formulario = elemento(hoja, "[data-rejilla-de-avance]")
     assert 'type="file"' in formulario and "multiple" in formulario
     assert _en_orden(hoja, "js/subir-foto.js", "js/fotos-de-avance.js")
     subida = re.search(r'data-subida="([^"]+)"', hoja).group(1)
     fichas = [_subir_foto(client, diez[0], archivos_en_memoria, subida) for _ in range(2)]
 
     respuesta = client.post(
-        url,
-        {
-            "partida": [p.pk for p in marcadas],
-            "paso": "75",
-            "foto": fichas,
-            "maistro": el_maistro(obra).pk,
-            "mandar": "1",
-        },
-        follow=True,
+        url, en_porcentaje(escritas, 75, foto=fichas, maistro=el_maistro(obra).pk), follow=True
     )
 
-    assert "Avance registrado: 3 partidas al 75 %." in _mensajes(respuesta)
-    for partida in marcadas:
+    assert _mensajes(respuesta) == ["Avance registrado: 3 subieron; ninguna bajó ni siguió igual."]
+    for partida in escritas:
         assert _historial(client, partida).count('src="https://bucket.prueba/') == 2
-    # La no marcada solo tiene la foto de su propia captura.
-    assert _historial(client, sin_marcar).count('src="https://bucket.prueba/') == 1
+    # La que no se escribió solo tiene la foto de su propia captura.
+    assert _historial(client, sin_escribir).count('src="https://bucket.prueba/') == 1
 
 
 def test_la_hoja_confirma_una_ficha_vieja_por_partida_y_rechaza_una_de_otra_obra(
@@ -444,7 +391,7 @@ def test_la_hoja_confirma_una_ficha_vieja_por_partida_y_rechaza_una_de_otra_obra
     de_otra_obra = foto_de_avance(archivos_en_memoria, crear_obra("Otra obra"))
     client.force_login(residente)
     url = _url_del_lote(diez[0])
-    datos = {"partida": [losa.pk], "paso": "50", "maistro": el_maistro(obra).pk, "mandar": "1"}
+    datos = en_porcentaje([losa], 50, maistro=el_maistro(obra).pk)
 
     rechazo = client.post(url, {**datos, "foto": [de_otra_obra]})
     assert "no es válida" in elemento(rechazo.content.decode(), "[data-rechazo]")
@@ -468,9 +415,9 @@ def test_la_hoja_calcula_sus_porcentajes_solo_cuando_los_va_a_pintar(
     calculos = []
     original = porcentajes.de_la_hoja
 
-    def contado(la_hoja):
+    def contado(la_hoja, **opciones):
         calculos.append(la_hoja)
-        return original(la_hoja)
+        return original(la_hoja, **opciones)
 
     monkeypatch.setattr(porcentajes, "de_la_hoja", contado)
     client.force_login(residente)
@@ -492,22 +439,16 @@ def test_la_hoja_calcula_sus_porcentajes_solo_cuando_los_va_a_pintar(
     calculos.clear()
     valido = client.post(
         url,
-        {
-            "partida": [escalera_pb.pk],
-            "paso": "100",
-            "foto": [foto_de_avance(archivos_en_memoria, obra)],
-            "maistro": chuy.pk,
-            "mandar": "1",
-        },
+        en_porcentaje(
+            [escalera_pb], 100, foto=[foto_de_avance(archivos_en_memoria, obra)], maistro=chuy.pk
+        ),
     )
     assert valido.status_code == 302
     assert calculos == []
     assert capturas.pasos([escalera_pb]) == {(escalera_pb.pk, escalera_pb.lote_id): 100}
 
     # Un POST con error vuelve a pintar la hoja, con las cifras de hoy.
-    con_error = client.post(
-        url, {"partida": [losa_n1.pk], "paso": "50", "maistro": chuy.pk, "mandar": "1"}
-    )
+    con_error = client.post(url, en_porcentaje([losa_n1], 50, maistro=chuy.pk))
     assert con_error.status_code == 200
     assert "pide al menos una foto" in elemento(con_error.text, "[data-rechazo]")
     assert cifras(con_error.text) == ("2.1 %", "100 %", "25 %")
@@ -521,9 +462,10 @@ def test_las_fotos_de_una_hoja_que_vuelve_con_errores_se_vuelven_a_pintar(
     url = _url_del_lote(diez[0])
     ficha = _subir_foto(client, diez[0], archivos_en_memoria)
 
-    respuesta = client.post(url, {"paso": "50", "foto": [ficha], "mandar": "1"})  # sin marcar
+    respuesta = client.post(url, en_porcentaje([diez[1]], 50, foto=[ficha], maistro=""))
 
-    formulario = elemento(respuesta.content.decode(), "[data-captura-en-masa]")
+    assert "Elige el maistro mayor" in elemento(respuesta.content.decode(), "[data-rechazo]")
+    formulario = elemento(respuesta.content.decode(), "[data-rejilla-de-avance]")
     assert f'value="{ficha}"' in formulario and 'src="https://bucket.prueba/' in formulario
 
 
@@ -621,19 +563,16 @@ def test_en_urbanizacion_la_hoja_es_la_del_presupuesto(client, archivos_en_memor
     subida = re.search(r'data-subida="([^"]+)"', html).group(1)
     client.post(
         url,
-        {
-            "partida": [edificio.pk],
-            "paso": "25",
-            "foto": [_subir_foto(client, edificio, archivos_en_memoria, subida)],
-            "maistro": el_maistro(g.obra).pk,
-            "mandar": "1",
-        },
+        en_porcentaje(
+            [edificio],
+            25,
+            foto=[_subir_foto(client, edificio, archivos_en_memoria, subida)],
+            maistro=el_maistro(g.obra).pk,
+        ),
     )
 
-    assert (
-        re.search(r"<h2[^>]*><span>Vivienda vertical</span>", html)
-        and f'value="{edificio.pk}:25"' in html
-    )
+    assert '<tbody data-grupo="Vivienda vertical"' in html
+    assert se_captura(elemento(html, f"#partida-{edificio.pk}"))
     assert capturas.pasos([(edificio, None)]) == {(edificio.pk, None): 25}
 
 
@@ -672,15 +611,12 @@ def test_la_hoja_de_32_propone_el_ultimo_maistro_del_lote_y_captura_las_32_con_e
     html = client.get(url).text
     assert _propuesto(html) == pedro.pk
     assert "Chuy Ibarra" in html  # los activos de la obra, para elegir otro
-    marcadas = [p.pk for p in treinta_y_dos]
     foto = foto_de_avance(archivos_en_memoria, obra)
     respuesta = client.post(
-        url,
-        {"partida": marcadas, "paso": "50", "foto": [foto], "maistro": pedro.pk, "mandar": "1"},
-        follow=True,
+        url, en_porcentaje(treinta_y_dos, 50, foto=[foto], maistro=pedro.pk), follow=True
     )
 
-    assert "Avance registrado: 32 partidas al 50 %." in _mensajes(respuesta)
+    assert _mensajes(respuesta) == ["Avance registrado: 32 subieron; ninguna bajó ni siguió igual."]
     ultimas = [capturas.historial(p, p.lote)[0] for p in treinta_y_dos]
     assert {(c.paso, c.maistro) for c in ultimas} == {(50, pedro)}
 
@@ -695,37 +631,25 @@ def test_en_un_lote_sin_capturas_no_propone_maistro_y_sin_elegir_no_captura(
 
     assert _propuesto(client.get(url).text) is None
     foto = foto_de_avance(archivos_en_memoria, g.obra)
-    datos = {"partida": [g.muros(2).pk], "paso": "50", "foto": [foto], "maistro": ""}
-    respuesta = client.post(url, {**datos, "mandar": "1"})
+    respuesta = client.post(url, en_porcentaje([g.muros(2)], 50, foto=[foto], maistro=""))
 
     assert respuesta.status_code == 200
     assert "Elige el maistro mayor" in respuesta.text
     assert capturas.pasos([g.muros(2)]) == {(g.muros(2).pk, g.muros(2).lote_id): 0}
 
 
-def test_tocar_un_paso_conserva_el_maistro_de_la_hoja_y_al_mandar_lo_lleva(
-    client, archivos_en_memoria
-):
+def test_un_rechazo_conserva_el_maistro_elegido_y_al_mandar_lo_lleva(client, archivos_en_memoria):
     g = arboleda()
     chuy = crear_maistro(g.obra, nombre="Chuy Ibarra")
     crear_maistro(g.obra, nombre="Pedro Soto")
     client.force_login(g.residente)
     url = _url_del_lote(g.muros(1))
 
-    tocado = client.post(url, {"tocar": f"{g.muros(1).pk}:25", "maistro": chuy.pk})
-    assert _propuesto(tocado.text) == chuy.pk
+    sin_foto = client.post(url, en_porcentaje([g.muros(1)], 25, maistro=chuy.pk))
+    assert _propuesto(sin_foto.text) == chuy.pk
     assert not capturas.historial(g.muros(1), g.muros(1).lote)
     foto = foto_de_avance(archivos_en_memoria, g.obra)
-    client.post(
-        url,
-        {
-            "partida": [g.muros(1).pk],
-            "paso": "25",
-            "foto": [foto],
-            "maistro": chuy.pk,
-            "mandar": "1",
-        },
-    )
+    client.post(url, en_porcentaje([g.muros(1)], 25, foto=[foto], maistro=chuy.pk))
 
     (captura,) = capturas.historial(g.muros(1), g.muros(1).lote)
     assert (captura.paso, captura.maistro) == (25, chuy)
@@ -799,10 +723,10 @@ def test_la_validacion_y_el_detalle_de_un_reporte_ya_no_existen(
 
 
 def _renglones_de_la_hoja(html: str) -> list[tuple[str, str]]:
-    """(nombre, paso) de cada renglón de la hoja, en su orden."""
+    """(nombre completo, paso) de cada renglón de la hoja, en su orden."""
     return [
         (
-            re.sub(r"<[^>]+>", "", elemento(renglon, "[data-nombre]")),
+            unescape(re.search(r'title="([^"]*)"', elemento(renglon, "[data-nombre]")).group(1)),
             re.sub(r"<[^>]+>", "", elemento(renglon, "[data-paso]")),
         )
         for renglon in elementos(html, "[data-renglon]")
@@ -833,17 +757,16 @@ def test_la_hoja_muestra_el_muro_partido_en_tres_renglones_y_capturar_uno_no_mue
 
     respuesta = client.post(
         url,
-        {
-            "partida": [del_lote(1, CIMBRA).pk],
-            "paso": "75",
-            "foto": [foto_de_avance(archivos_en_memoria, obra)],
-            "maistro": maistro.pk,
-            "mandar": "1",
-        },
+        en_porcentaje(
+            [del_lote(1, CIMBRA)],
+            75,
+            foto=[foto_de_avance(archivos_en_memoria, obra)],
+            maistro=maistro.pk,
+        ),
         follow=True,
     )
 
-    assert "Avance registrado: 1 partida al 75 %." in _mensajes(respuesta)
+    assert _mensajes(respuesta) == ["Avance registrado: 1 subió; ninguna bajó ni siguió igual."]
     assert _renglones_de_la_hoja(client.get(url).content.decode()) == [
         ("MURO N1 › Cimbra de muro", "75 %"),
         ("MURO N1 › Malla electrosoldada en muro", "25 %"),
@@ -881,7 +804,7 @@ def test_la_hoja_muestra_las_contraligas_en_un_renglon_y_al_100_suben_lo_que_sum
     maistro = el_maistro(obra)
     client.force_login(residente)
     url = _url_del_lote(contraligas)
-    al_100 = {"partida": [contraligas.pk], "paso": "100", "maistro": maistro.pk, "mandar": "1"}
+    al_100 = en_porcentaje([contraligas], 100, maistro=maistro.pk)
 
     antes = client.get(url).content.decode()
     sin_foto = client.post(url, al_100)
@@ -898,7 +821,7 @@ def test_la_hoja_muestra_las_contraligas_en_un_renglon_y_al_100_suben_lo_que_sum
     ]
     # Subir pide foto, como en cualquier partida.
     assert "foto" in elemento(sin_foto.content.decode(), "[data-rechazo]")
-    assert "Avance registrado: 1 partida al 100 %." in _mensajes(con_foto)
+    assert _mensajes(con_foto) == ["Avance registrado: 1 subió; ninguna bajó ni siguió igual."]
     # $176,759 de las cuatro contraligas al 100 %, de $458,782 del lote: la excavación ($38,000)
     # y la losa plana ($244,023) siguen en 0.
     html = con_foto.content.decode()
@@ -914,7 +837,7 @@ def test_en_urbanizacion_lo_que_no_tiene_area_sale_bajo_sin_area_y_lo_demas_bajo
 
     html = client.get(reverse("avance:presupuesto", args=[g.presupuesto.pk])).content.decode()
 
-    titulos = re.findall(r"<h2[^>]*><span>(.*?)</span>", html)
+    titulos = re.findall(r'<tbody data-grupo="([^"]*)"', html)
     # Lo sin área va al final, aunque en el árbol salga primero.
     assert titulos[0] == con_area[0].etiqueta
     assert titulos.index("Sin área") > titulos.index(con_area[-1].etiqueta)
@@ -1164,8 +1087,8 @@ def test_con_el_saldo_abierto_la_partida_no_ofrece_atajos_ni_otra_y_al_cerrarlo_
     assert 'name="paso" value="0"' in cerrado and 'value="otra"' in cerrado
 
 
-# La hoja sigue con sus pasos y ya pinta cualquier % (#22): su envío pasa por la validación de las
-# reglas y deja de convertir a entero por su cuenta. Muro PB (A) al 40 % y Losa PB (B) al 50 %.
+# La hoja pinta cualquier % (#22) y su envío pasa por la validación de las reglas (desde #24, con
+# lo escrito en «Hoy» de cada renglón). Muro PB (A) al 40 % y Losa PB (B) al 50 %.
 
 
 @pytest.fixture
@@ -1177,7 +1100,7 @@ def a_en_40_y_b_en_50(obra, residente, diez, archivos_en_memoria):
     return a, b
 
 
-def test_la_hoja_pinta_el_40_sin_paso_marcado_y_el_50_con_el_suyo(
+def test_la_hoja_pinta_el_40_y_el_50_en_lo_que_llevaban_sin_botones_de_paso(
     client, residente, a_en_40_y_b_en_50
 ):
     a, b = a_en_40_y_b_en_50
@@ -1187,12 +1110,11 @@ def test_la_hoja_pinta_el_40_sin_paso_marcado_y_el_50_con_el_suyo(
 
     renglon_a, renglon_b = elemento(html, f"#partida-{a.pk}"), elemento(html, f"#partida-{b.pk}")
     assert texto(elemento(renglon_a, "[data-paso]")) == "40 %"
-    assert 'aria-pressed="true"' not in renglon_a
     assert texto(elemento(renglon_b, "[data-paso]")) == "50 %"
-    assert re.findall(r'value="\d+:(\d+)"[^>]*aria-pressed="true"', renglon_b) == ["50"]
+    assert "aria-pressed" not in html
 
 
-def test_un_envio_a_mano_al_60_lleva_las_dos_marcadas_al_60(
+def test_un_envio_con_las_dos_al_60_las_lleva_al_60(
     client, obra, residente, a_en_40_y_b_en_50, archivos_en_memoria
 ):
     a, b = a_en_40_y_b_en_50
@@ -1200,17 +1122,16 @@ def test_un_envio_a_mano_al_60_lleva_las_dos_marcadas_al_60(
 
     respuesta = client.post(
         _url_del_lote(a),
-        {
-            "partida": [a.pk, b.pk],
-            "paso": "60",
-            "foto": [foto_de_avance(archivos_en_memoria, obra)],
-            "maistro": el_maistro(obra).pk,
-            "mandar": "1",
-        },
+        en_porcentaje(
+            [a, b],
+            60,
+            foto=[foto_de_avance(archivos_en_memoria, obra)],
+            maistro=el_maistro(obra).pk,
+        ),
         follow=True,
     )
 
-    assert _mensajes(respuesta) == ["Avance registrado: 2 partidas al 60 %."]
+    assert _mensajes(respuesta) == ["Avance registrado: 2 subieron; ninguna bajó ni siguió igual."]
     assert set(capturas.pasos([a, b]).values()) == {60}
 
 
@@ -1223,40 +1144,38 @@ def test_un_envio_con_lo_que_no_es_un_porcentaje_dice_su_porque_y_no_registra(
 
     respuesta = client.post(
         _url_del_lote(a),
-        {
-            "partida": [a.pk],
-            "paso": paso,
-            "motivo": "Por si baja",
-            "foto": [foto_de_avance(archivos_en_memoria, obra)],
-            "maistro": el_maistro(obra).pk,
-            "mandar": "1",
-        },
+        en_porcentaje(
+            [a],
+            paso,
+            motivo="Por si baja",
+            foto=[foto_de_avance(archivos_en_memoria, obra)],
+            maistro=el_maistro(obra).pk,
+        ),
     )
 
     assert texto(elemento(respuesta.content.decode(), "[data-rechazo]")) == (
-        "El avance es un % entero de 0 a 100."
+        f"«{a.nombre}»: El avance es un % entero de 0 a 100."
     )
     assert _paso_de(a) == 40
 
 
-def test_sin_marcar_ninguna_o_sin_elegir_paso_sigue_pidiendo_marcar_y_elegir(
+def test_sin_escribir_nada_no_se_registra_nada_y_lo_dice(
     client, obra, residente, a_en_40_y_b_en_50, archivos_en_memoria
 ):
     a, _ = a_en_40_y_b_en_50
     client.force_login(residente)
-    url = _url_del_lote(a)
-    datos = {
-        "foto": [foto_de_avance(archivos_en_memoria, obra)],
-        "maistro": el_maistro(obra).pk,
-        "mandar": "1",
-    }
 
-    sin_marcar = client.post(url, {**datos, "paso": "60"})
-    sin_paso = client.post(url, {**datos, "partida": [a.pk]})
+    respuesta = client.post(
+        _url_del_lote(a),
+        {
+            "foto": [foto_de_avance(archivos_en_memoria, obra)],
+            "maistro": el_maistro(obra).pk,
+            f"porcentaje-{a.pk}": "  ",
+        },
+        follow=True,
+    )
 
-    marca_y_elige = "Marca al menos una partida y elige el paso."
-    assert texto(elemento(sin_marcar.content.decode(), "[data-rechazo]")) == marca_y_elige
-    assert texto(elemento(sin_paso.content.decode(), "[data-rechazo]")) == marca_y_elige
+    assert _mensajes(respuesta) == ["No escribiste ningún avance: no se registró nada."]
     assert _paso_de(a) == 40
 
 
