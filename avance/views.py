@@ -112,10 +112,9 @@ def _hoja(request, presupuesto: Presupuesto, lote: Lote | None):
             if lote
             else reverse("avance:presupuesto", args=[presupuesto.pk])
         )
-        hecho = _registrar_la_hoja(request, la_hoja, aqui)
-        if not isinstance(hecho, _Vuelta):
-            return hecho
-        vuelta = hecho
+        vuelta = _registrar_la_hoja(request, la_hoja)
+        if vuelta is None:
+            return redirect(aqui)
         if vuelta.cambiaron:
             la_hoja = hoja.de(presupuesto, lote)  # con lo que se registró y lo que cambió
     saldo_abierto = saldo_inicial.abierto(presupuesto.obra)
@@ -321,10 +320,11 @@ class _Vuelta:
     maistro: str | None = None  # el que se mandó; None al entrar
 
 
-def _registrar_la_hoja(request, la_hoja: hoja.Hoja, aqui: str):
+def _registrar_la_hoja(request, la_hoja: hoja.Hoja) -> _Vuelta | None:
     """Registra lo escrito en la hoja (`capturas.registrar`): cada renglón con su valor, en
     cantidad o en %, y el % que tenía al abrir. Vacío no cambia nada. Si se registra todo lo que
-    traía, redirige con el aviso. Si no, devuelve la `_Vuelta` para volver a pintar la hoja: con
+    traía, o no traía nada, deja el aviso y devuelve None: la hoja vuelve a sí misma, limpia. Si
+    no, devuelve la `_Vuelta` para volver a pintar la hoja: con
     el rechazo y todo lo mandado (lo escrito en cada «Hoy», el motivo, el comentario, las fotos y
     el maistro; sin las fotos si el almacenamiento no respondió), o, si algo cambió mientras se
     capturaba, con el aviso de lo registrado y lo escrito solo en lo que cambió. Un renglón que no
@@ -338,7 +338,7 @@ def _registrar_la_hoja(request, la_hoja: hoja.Hoja, aqui: str):
         valores, vistos = envio.para_capturar(la_hoja)
         if not valores:
             messages.info(request, "No escribiste ningún avance: no se registró nada.")
-            return redirect(aqui)
+            return None
         registro = capturas.registrar(
             request.user,
             obra,
@@ -358,7 +358,7 @@ def _registrar_la_hoja(request, la_hoja: hoja.Hoja, aqui: str):
     else:
         _avisar_del_registro(request, registro)
         if not registro.cambiaron:
-            return redirect(aqui)
+            return None
         cambiaron = frozenset(partida for partida, _ in registro.cambiaron)
         return _Vuelta(envio=envio.solo(cambiaron), cambiaron=cambiaron, maistro=maistro)
     return _Vuelta(
