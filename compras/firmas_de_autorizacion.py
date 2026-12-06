@@ -28,7 +28,7 @@ from django.db import transaction
 
 import archivos
 from compras import imagenes
-from compras.models import FirmaDeAutorizacion
+from compras.models import CAMPOS_DE_LA_FIRMA, FirmaDeAutorizacion
 from cuentas import historial
 from obras.models import Obra
 
@@ -48,7 +48,11 @@ def guardar(quien, obra: Obra, *, cargo: str, nombre: str = "", ficha: str = "")
     cargo, nombre = " ".join((cargo or "").split()), " ".join((nombre or "").split())
     if not cargo:
         raise FirmaRechazada("Escribe el cargo de quien firma.")
-    imagen = _copia_reducida(obra, ficha) if ficha else ""
+    imagen = ""
+    if ficha:
+        imagen = imagenes.guardar_reducida(
+            ficha, prefijo(obra), archivos.FIRMAS, imagenes.CAJA_DE_LA_FIRMA, rechazo=FirmaRechazada
+        )
     actual = bloquear(obra)
     if actual is None:
         # Si otra alta de la misma obra se adelanta, esta espera a que termine y no inserta.
@@ -64,7 +68,7 @@ def guardar(quien, obra: Obra, *, cargo: str, nombre: str = "", ficha: str = "")
         que = "Cambió la firma de autorización" + (" con otra imagen" if imagen else "")
     actual.firma = imagen or actual.firma
     actual.cargo_de_la_firma, actual.nombre_de_la_firma = cargo, nombre
-    actual.save(update_fields=["firma", "cargo_de_la_firma", "nombre_de_la_firma"])
+    actual.save(update_fields=CAMPOS_DE_LA_FIRMA)
     quien_firma = f"{cargo}, {nombre}" if nombre else cargo
     historial.registrar(quien, f"{que} de la obra «{obra}»: {quien_firma}.")
 
@@ -76,7 +80,7 @@ def quitar(quien, obra: Obra) -> None:
     if actual is None or not actual.firma:
         return
     actual.firma = actual.cargo_de_la_firma = actual.nombre_de_la_firma = ""
-    actual.save(update_fields=["firma", "cargo_de_la_firma", "nombre_de_la_firma"])
+    actual.save(update_fields=CAMPOS_DE_LA_FIRMA)
     historial.registrar(quien, f"Quitó la firma de autorización de la obra «{obra}».")
 
 
@@ -90,16 +94,7 @@ def de_las_obras() -> list[tuple[Obra, FirmaDeAutorizacion | None]]:
     return [(obra, suyas.get(obra.pk)) for obra in Obra.objects.order_by("nombre", "pk")]
 
 
-def bloquear(obra) -> FirmaDeAutorizacion | None:
+def bloquear(obra: Obra | int) -> FirmaDeAutorizacion | None:
     """Toma el candado de la fila de la firma de la obra (`obra` o su pk), solo esa fila, dentro
     de la transacción de quien la opera, y la devuelve releída; None si la obra no tiene fila."""
     return FirmaDeAutorizacion.objects.select_for_update(of=("self",)).filter(obra=obra).first()
-
-
-def _copia_reducida(obra: Obra, ficha: str) -> str:
-    try:
-        return imagenes.guardar_reducida(
-            ficha, prefijo(obra), archivos.FIRMAS, imagenes.CAJA_DE_LA_FIRMA
-        )
-    except imagenes.ImagenRechazada as rechazo:
-        raise FirmaRechazada(str(rechazo)) from rechazo

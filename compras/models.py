@@ -708,6 +708,11 @@ def _nombre_de_la_firma():
     return models.CharField(max_length=200, blank=True, help_text="Vacío: solo el cargo.")
 
 
+# Los campos de la firma de autorización, los mismos en la obra (`FirmaDeAutorizacion`) y en el
+# pedido, que los copia al emitirse.
+CAMPOS_DE_LA_FIRMA = ("firma", "cargo_de_la_firma", "nombre_de_la_firma")
+
+
 def _firma_con_su_cargo(nombre: str) -> models.CheckConstraint:
     """Sin firma, ni cargo ni nombre; con ella, su cargo."""
     return models.CheckConstraint(

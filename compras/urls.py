@@ -129,7 +129,7 @@ urlpatterns = [
     ),
     path(
         "firmas-de-autorizacion/<int:obra_pk>/",
-        views_firmas_de_autorizacion.firma_de_autorizacion,
+        views_firmas_de_autorizacion.firma_de_autorizacion_de_la_obra,
         name="firma_de_autorizacion",
     ),
     path(

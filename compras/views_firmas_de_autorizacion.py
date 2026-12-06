@@ -3,7 +3,7 @@ administrador (`ADMINISTRAR_OBRAS`). Sigue el patrón de «Firmantes» de cobro:
 obras y, por obra, su firma.
 
     firmas_de_autorizacion_de_las_obras -> todas las obras con su firma o «Sin firma»
-    firma_de_autorizacion               -> la firma de una obra: verla, guardarla
+    firma_de_autorizacion_de_la_obra    -> la firma de una obra: verla, guardarla
     quitar_la_firma_de_autorizacion
     subida_de_la_firma_de_autorizacion  -> la URL firmada para subir la imagen (adjunto.js)
 
@@ -30,7 +30,7 @@ def firmas_de_autorizacion_de_las_obras(request):
     return render(request, "compras/firmas_de_autorizacion.html", {"filas": filas})
 
 
-def firma_de_autorizacion(request, obra_pk):
+def firma_de_autorizacion_de_la_obra(request, obra_pk):
     elegida = _elegida(request, obra_pk)
     if request.method != "POST":
         return _pantalla(request, elegida)
@@ -77,24 +77,16 @@ def _elegida(request, obra_pk) -> Obra:
 
 def _pantalla(request, elegida: Obra, form: FormularioDeFirma | None = None):
     """La pantalla con su formulario; el que llega es el que se envió, con sus errores."""
-    firma = firmas_de_autorizacion.de(elegida)
+    vigente = firmas_de_autorizacion.de(elegida)
     if form is None:
         inicial = {}
-        if firma:
-            inicial = {"cargo": firma.cargo_de_la_firma, "nombre": firma.nombre_de_la_firma}
+        if vigente:
+            inicial = {"cargo": vigente.cargo_de_la_firma, "nombre": vigente.nombre_de_la_firma}
         form = FormularioDeFirma(initial=inicial)
     contexto = {
         "obra": elegida,
-        "firma": firma,
+        "firma": vigente,
         "form": form,
-        "ver": _url_para_verla(firma.firma) if firma else "",
+        "ver": archivos.pantallas.url_para_ver(vigente.firma) if vigente else "",
     }
     return render(request, "compras/firma_de_autorizacion.html", contexto)
-
-
-def _url_para_verla(clave: str) -> str:
-    """La URL para ver la imagen; vacía si el bucket no responde (la pantalla lo dice)."""
-    try:
-        return archivos.url(clave)
-    except archivos.ArchivoRechazado:
-        return ""

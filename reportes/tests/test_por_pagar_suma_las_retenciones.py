@@ -7,16 +7,14 @@ Los datos, hechos directo en la base como en las demás pruebas del reporte (`ut
 la «Retención» de 5 % del contrato hace de «Fondo de garantía», y «Vicios ocultos» se le pone
 directo en la lista, como lo demás del contrato."""
 
-import contextlib
 from decimal import Decimal as D
 
 import pytest
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 
 from reportes import por_pagar
 from reportes.tests.utiles_por_pagar import autorizada, contrato, deducir
 from subcontratos.models import RetencionDeLaEstimacion, RetencionDelContrato
+from tests.migraciones import como_antes
 
 ANTES = ("subcontratos", "0006_retenciones_del_contrato")
 
@@ -78,20 +76,6 @@ def test_la_retencion_del_renglon_es_la_suma_de_las_aplicadas(bosques, admin, di
     ]
 
 
-@contextlib.contextmanager
-def _como_antes():
-    """La base en `ANTES` (con la retención única de la estimación y la lista vacía), y sus
-    modelos de entonces; al salir, migrada otra vez hasta la última de `subcontratos`, aunque la
-    prueba falle."""
-    ejecutor = MigrationExecutor(connection)
-    (ultima,) = [nodo for nodo in ejecutor.loader.graph.leaf_nodes() if nodo[0] == ANTES[0]]
-    ejecutor.migrate([ANTES])
-    try:
-        yield MigrationExecutor(connection).loader.project_state([ANTES]).apps
-    finally:
-        MigrationExecutor(connection).migrate([ultima])
-
-
 @pytest.mark.django_db(transaction=True, serialized_rollback=True)
 def test_el_renglon_es_el_mismo_antes_y_despues_de_migrar(bosques, admin, director):
     elegido = contrato(bosques, "Ramírez", admin, tipo="subcontrato")
@@ -117,7 +101,7 @@ def test_el_renglon_es_el_mismo_antes_y_despues_de_migrar(bosques, admin, direct
     )
     deducir(calculada, "150")
 
-    with _como_antes() as entonces:
+    with como_antes(ANTES) as entonces:  # la retención única de la estimación, la lista vacía
         de_entonces = entonces.get_model("subcontratos", "EstimacionDeSubcontrato")
         de_entonces.objects.filter(pk=calculada.pk).update(
             retencion_calculada=D("500"), retencion_sobrescrita=None

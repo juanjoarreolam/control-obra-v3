@@ -548,6 +548,15 @@ def test_los_firmantes_de_un_contrato_marcan_firmantes_de_administracion(client,
     assert abierto(_modulo(menu, "Administración"))
 
 
+def test_la_firma_de_autorizacion_de_una_obra_marca_firmas_de_autorizacion(client, mundo):
+    url = reverse("compras:firma_de_autorizacion", args=[mundo.g.obra.pk])
+
+    menu = _menu(_pantalla(client, mundo.admin, url))
+
+    assert marcadas(menu) == ["Firmas de autorización"]
+    assert abierto(_modulo(menu, "Administración"))
+
+
 def test_con_el_cobro_apagado_sus_pantallas_no_abren_y_el_menu_no_las_trae(client, mundo, settings):
     settings.COBRO_AL_CLIENTE = False
     casa = reverse("obras:obra", args=[mundo.g.obra.pk])

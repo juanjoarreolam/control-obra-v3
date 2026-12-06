@@ -17,6 +17,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 import archivos
+import archivos.pantallas
 from compras import empresas
 from compras.forms_pedidos import FormularioDeEmpresa, FormularioDeLogo
 from compras.models import Empresa
@@ -103,20 +104,9 @@ def _pantalla(request, elegida: Empresa, *, form=None, form_del_logo=None):
         "empresa": elegida,
         "form": _formulario_de_datos(elegida) if form is None else form,
         "form_del_logo": FormularioDeLogo() if form_del_logo is None else form_del_logo,
-        "logo": _url_para_verla(elegida.logo),
+        "logo": archivos.pantallas.url_para_ver(elegida.logo),
     }
     return render(request, "compras/empresa.html", contexto)
-
-
-def _url_para_verla(clave: str) -> str:
-    """La URL para ver la imagen; vacía si no la hay o si el bucket no responde (la pantalla lo
-    dice)."""
-    if not clave:
-        return ""
-    try:
-        return archivos.url(clave)
-    except archivos.ArchivoRechazado:
-        return ""
 
 
 def _subida(request, prefijo: str, formato: archivos.Formato) -> JsonResponse:

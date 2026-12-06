@@ -19,7 +19,8 @@ from subcontratos.models import (
     RetencionDeLaEstimacion,
     RetencionDelContrato,
 )
-from subcontratos.tests.utiles import autorizada_a_mano, como_antes, contratista
+from subcontratos.tests.utiles import autorizada_a_mano, contratista
+from tests.migraciones import como_antes
 
 ANTES = ("subcontratos", "0011_devoluciones_de_retencion")
 

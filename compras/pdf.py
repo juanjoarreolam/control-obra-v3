@@ -53,6 +53,7 @@ import datetime
 import io
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Literal
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
@@ -160,7 +161,7 @@ def del_pedido(pedido: Pedido) -> bytes:
         Spacer(0, 0.35 * cm),
         _dos_cajas(_facturar_a(empresa, pedido.uso_del_cfdi), _proveedor(pedido)),
         Spacer(0, 0.25 * cm),
-        _dos_cajas(_entregar_en(pedido.obra), _contacto(pedido.creado_por), sombreada=_DERECHA_),
+        _dos_cajas(_entregar_en(pedido.obra), _contacto(pedido.creado_por), sombreada="derecha"),
         Spacer(0, 0.4 * cm),
         _tabla(insumos_del_pedido(renglones)),
         Spacer(0, 0.2 * cm),
@@ -286,20 +287,20 @@ def _contacto(usuario) -> list:
     return datos
 
 
-_IZQUIERDA_, _DERECHA_ = 0, 2  # las columnas de las cajas en `_dos_cajas`
-
-
-def _dos_cajas(izquierda: list, derecha: list, sombreada: int = _IZQUIERDA_) -> Table:
-    """Dos recuadros lado a lado; `sombreada` dice cuál lleva fondo (de omisión, el izquierdo)."""
+def _dos_cajas(
+    izquierda: list, derecha: list, sombreada: Literal["izquierda", "derecha"] = "izquierda"
+) -> Table:
+    """Dos recuadros lado a lado; `sombreada` dice cuál lleva fondo."""
     lado = (_ANCHO - 0.4 * cm) / 2
     tabla = Table([[izquierda, "", derecha]], colWidths=[lado, 0.4 * cm, lado])
+    columna = 2 if sombreada == "derecha" else 0  # la de en medio es el espacio entre las dos
     tabla.setStyle(
         TableStyle(
             [
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
                 ("BOX", (0, 0), (0, 0), 0.5, colors.grey),
                 ("BOX", (2, 0), (2, 0), 0.5, colors.grey),
-                ("BACKGROUND", (sombreada, 0), (sombreada, 0), colors.whitesmoke),
+                ("BACKGROUND", (columna, 0), (columna, 0), colors.whitesmoke),
                 ("TOPPADDING", (0, 0), (-1, -1), 5),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
             ]

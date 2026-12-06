@@ -3,7 +3,8 @@ la firma de un firmante), lo cambia o lo quita, y cada cambio queda en el histor
 guardarlo, el servidor abre la imagen: rechaza lo que no sea un PNG o un JPEG legible y guarda
 una copia reducida, que es la que imprime el PDF (lo que el PDF trae se prueba en
 `test_pdf_de_compras`). La firma de autorización ya no es de la empresa, sino de la obra
-(spec #28): se prueba en `test_firma_de_autorizacion_de_la_obra`."""
+(spec #28): se prueba en `test_firma_de_autorizacion_de_la_obra`; aquí, que la ficha de su subida no
+sirve para un logo."""
 
 import io
 
@@ -12,11 +13,11 @@ from django.urls import reverse
 from PIL import Image
 
 import archivos
-from compras import empresas
+from compras import empresas, firmas_de_autorizacion
 from compras.models import Empresa
-from compras.tests.imagenes_de_la_empresa import con_logo, subir
+from compras.tests.logos_y_firmas import con_logo, firma_de, subir
 from cuentas.models import Cambio
-from obras.tests.utiles import crear_administrador, crear_usuario
+from obras.tests.utiles import crear_administrador, crear_obra, crear_usuario
 from tests.elementos import elemento
 from tests.imagenes import jpeg, png
 
@@ -200,6 +201,29 @@ def test_el_logo_subido_para_otra_empresa_no_sirve(
     assert "El logo no es válido" in elemento(respuesta.text, "[data-logo]")
     robledo.refresh_from_db()
     assert robledo.logo == ""
+
+
+def test_la_ficha_de_la_firma_de_una_obra_no_sirve_para_un_logo(
+    client, admin, robledo, archivos_en_memoria
+):
+    arboleda = crear_obra("Bosques Arboleda")
+    client.force_login(admin)
+    de_la_firma = _subir_por_la_pantalla(
+        client,
+        archivos_en_memoria,
+        reverse("compras:subida_de_la_firma_de_autorizacion", args=[arboleda.pk]),
+        png(1600, 400),
+    )
+
+    respuesta = client.post(_url("logo_de_la_empresa", robledo), {"logo": de_la_firma})
+
+    assert respuesta.status_code == 200
+    assert "El logo no es válido" in elemento(respuesta.text, "[data-logo]")
+    robledo.refresh_from_db()
+    assert robledo.logo == ""
+    # Control: la misma ficha sí sirve para la firma de su obra.
+    firmas_de_autorizacion.guardar(admin, arboleda, cargo="Gerente de obra", ficha=de_la_firma)
+    assert firma_de(arboleda)[0].startswith(firmas_de_autorizacion.prefijo(arboleda))
 
 
 def test_el_administrador_cambia_el_logo_y_lo_quita(client, admin, robledo, archivos_en_memoria):

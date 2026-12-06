@@ -15,14 +15,13 @@
   </header>
 
   <div class="titulo">
-    <h1>Firma de autorización de {{ obra.nombre }}</h1>
+    <h1 id="firma">Firma de autorización de {{ obra.nombre }}</h1>
     <p class="tenue">Va en todo pedido que se emite de la obra, sea cual sea su empresa. Cada pedido conserva la firma con que se emitió: cambiarla o quitarla no toca los ya emitidos. Cada cambio queda en el historial de cambios.</p>
   </div>
 
-  <section class="seccion empresa-imagen" aria-labelledby="firma" data-firma>
-    <div class="seccion__cab"><h2 id="firma">Firma de autorización</h2></div>
-    <div class="empresa-imagen__cuerpo">
-      <div class="empresa-imagen__vista">
+  <section class="seccion imagen-del-pdf" aria-labelledby="firma" data-firma>
+    <div class="imagen-del-pdf__cuerpo">
+      <div class="imagen-del-pdf__vista">
         {% if ver %}
           <img class="adjunto__vista" src="{{ ver }}" alt="Firma de {{ firma.nombre_de_la_firma|default:firma.cargo_de_la_firma }}">
         {% elif firma %}
@@ -31,7 +30,7 @@
           <p class="vacio">Sin firma: sus pedidos salen sin firma de autorización.</p>
         {% endif %}
         {% if firma %}
-          <p class="empresa-imagen__quien">{% if firma.nombre_de_la_firma %}<strong>{{ firma.nombre_de_la_firma }}</strong><br>{% endif %}{{ firma.cargo_de_la_firma }}</p>
+          <p class="imagen-del-pdf__quien">{% if firma.nombre_de_la_firma %}<strong>{{ firma.nombre_de_la_firma }}</strong><br>{% endif %}{{ firma.cargo_de_la_firma }}</p>
         {% endif %}
       </div>
       <div>

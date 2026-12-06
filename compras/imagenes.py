@@ -3,7 +3,7 @@ de la obra. Las cajas son las del prototipo (#653): el PDF dibuja cada imagen co
 la suya, y al guardarla se reduce a lo que su caja necesita a 300 dpi.
 
     CAJA_DEL_LOGO, CAJA_DE_LA_FIRMA      # (ancho, alto) en puntos de PDF
-    guardar_reducida(ficha, prefijo, formato, caja) -> clave   # ImagenRechazada con el mensaje
+    guardar_reducida(ficha, prefijo, formato, caja, *, rechazo) -> clave   # si no: rechazo(mensaje)
     reducida(datos, caja) -> (bytes, tipo)  # ImagenIlegible si no es un PNG o JPEG legible
     abrir(datos) -> PIL.Image.Image         # leída entera; ImagenIlegible igual
 
@@ -34,22 +34,21 @@ class ImagenIlegible(Exception):
     """No es un PNG ni un JPEG que se pueda abrir."""
 
 
-class ImagenRechazada(Exception):
-    """La imagen subida no se guarda; el mensaje es para quien la subió."""
-
-
-def guardar_reducida(ficha: str, prefijo: str, formato: archivos.Formato, caja) -> str:
+def guardar_reducida(
+    ficha: str, prefijo: str, formato: archivos.Formato, caja, *, rechazo: type[Exception]
+) -> str:
     """Confirma la subida de esa ficha (solo la de `prefijo` sirve), abre la imagen y guarda su
     copia reducida a `caja`; devuelve la clave de la copia. Lo que no sea un PNG o un JPEG
-    legible, o una ficha que no sirve, `ImagenRechazada` con el mensaje de `formato`."""
+    legible, o una ficha que no sirve, lo rechaza con `rechazo` (la excepción de quien la guarda:
+    la de la empresa o la de la firma), con el mensaje de `formato` para quien la subió."""
     try:
         subida = archivos.confirmar(ficha, prefijo, formato=formato)
         copia, tipo = reducida(archivos.leer(subida), caja)
         return archivos.guardar(prefijo, copia, tipo)
-    except archivos.ArchivoRechazado as rechazo:
-        raise ImagenRechazada(str(rechazo)) from rechazo
+    except archivos.ArchivoRechazado as error:
+        raise rechazo(str(error)) from error
     except ImagenIlegible:
-        raise ImagenRechazada(
+        raise rechazo(
             f"{formato.sujeto} no se puede leer: {formato.de_nuevo} como imagen PNG o JPEG."
         ) from None
 
