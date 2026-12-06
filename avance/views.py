@@ -374,9 +374,16 @@ def _selector_de_maistro(obra, pares, donde, *, elegido=None) -> dict:
     """Lo que pinta el selector de maistro de una captura: si se pide (algo de los `pares` no
     es de un contratista), los activos de la obra y el elegido: el que se mandó (`elegido`) o,
     al entrar, el de la última captura con maistro en `donde` (el lote, o el presupuesto sin
-    lotes) si sigue entre ellos."""
-    if not capturas.piden_maistro(pares):
-        return {"pide_maistro": False, "maistros": [], "maistro_elegido": None}
+    lotes) si sigue entre ellos. Y `con_maistro`, los pk de las partidas que lo llevan al
+    cambiar, para que la rejilla lo pida solo si cambia una de ellas."""
+    con_maistro = capturas.piden_maistro(pares)
+    if not con_maistro:
+        return {
+            "pide_maistro": False,
+            "maistros": [],
+            "maistro_elegido": None,
+            "con_maistro": set(),
+        }
     activos = list(maistros.de_la_obra(obra))
     if elegido is None:
         ultimo = capturas.ultimo_maistro(donde)
@@ -385,6 +392,7 @@ def _selector_de_maistro(obra, pares, donde, *, elegido=None) -> dict:
         "pide_maistro": True,
         "maistros": activos,
         "maistro_elegido": maistros.pk_del_formulario(elegido),
+        "con_maistro": {partida for partida, _ in con_maistro},
     }
 
 

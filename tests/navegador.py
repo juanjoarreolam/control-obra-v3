@@ -9,7 +9,8 @@ recorta lo que lleva (`se_desborda`), si un campo deja leer entero lo que lleva 
 si los elementos visibles de un localizador caen en un mismo renglón (`en_un_renglon`), si un
 elemento queda dentro de otro (`dentro_de`), dónde queda en la ventana (`en_la_ventana`), si una
 caja se desplaza por dentro (`se_desplaza_por_dentro`), qué mueve la rueda del ratón sobre ella
-(`girar_la_rueda`) y si su cabecera sigue a la vista (`cabecera_a_la_vista`). Las prueba
+(`girar_la_rueda`), si su cabecera sigue a la vista (`cabecera_a_la_vista`) y si un control se
+alcanza con el dedo (`se_alcanza_con_el_dedo`: 44 px de alto y de ancho). Las prueba
 `tests/test_navegador.py`."""
 
 from typing import NamedTuple
@@ -26,6 +27,9 @@ ESCRITORIO = 1440
 ALTO_DEL_PISO = 600
 # Por debajo de este alto (43.75rem) una ventana de escritorio es baja: 699 lo es, 700 no.
 UMBRAL_DE_LA_VENTANA_BAJA = 700
+
+# El objetivo táctil mínimo (`DESIGN.md`): en el celular y donde el puntero es el dedo.
+TACTIL = 44
 
 _ALTO_DE_CELULAR = 844
 _ALTO_DE_ESCRITORIO = 900
@@ -168,3 +172,9 @@ def se_lee_entero(campo) -> bool:
           return texto + relleno <= e.clientWidth + 0.5;
         }"""
     )
+
+
+def se_alcanza_con_el_dedo(control) -> bool:
+    """¿El control mide al menos `TACTIL` (44 px) de alto y de ancho? Uno oculto, sin caja, no."""
+    caja = control.bounding_box()
+    return caja is not None and caja["width"] >= TACTIL and caja["height"] >= TACTIL
