@@ -9,9 +9,6 @@
     poner_logo(quien, empresa, ficha)          # pone o cambia el logo
     quitar_logo(quien, empresa)
 
-    prefijo_de_la_firma(empresa) -> str        # para `archivos.subida(..., formato=FIRMAS)`
-    guardar_firma(quien, empresa, *, cargo, nombre="", ficha="")
-    quitar_firma(quien, empresa)
     bloquear(empresa) -> Empresa               # su candado, releída
 
 Las da de alta y cambia el administrador (la vista pide `ADMINISTRAR_EMPRESAS`); cada cambio
@@ -27,12 +24,8 @@ sirve para otra) y, al guardarlo, el servidor lo abre: rechaza lo que no sea un 
 legible y guarda una copia reducida a su caja (`compras.imagenes`), que es la que imprimen los
 PDF. No hay historial de imágenes aparte: en el bucket nada se sobrescribe.
 
-La firma de autorización es igual: su imagen (reducida a su caja), el cargo de quien firma
-(obligatorio) y su nombre (opcional: puede ir solo el cargo). Guardarla sin imagen nueva
-conserva la que tenía; una firma nueva la necesita. Cada pedido la toma al emitirse
-(`pedidos`), bajo el candado de la empresa que la emisión toma para el folio (ADR 0010):
-guardarla o quitarla toma el mismo candado, así que una emisión y un cambio de firma no se
-cruzan, y cambiarla no toca los pedidos ya emitidos.
+La empresa no tiene firma de autorización: es de la obra (`compras.firmas_de_autorizacion`).
+Su candado (`bloquear`) es el de sus folios: lo toma la emisión de un pedido (ADR 0010).
 """
 
 from django.db import transaction
@@ -120,8 +113,8 @@ def prefijo_del_logo(empresa: Empresa) -> str:
 @transaction.atomic
 def poner_logo(quien, empresa: Empresa, ficha: str) -> None:
     que = "Cambió" if empresa.logo else "Puso"
-    empresa.logo = _guardar_copia_reducida(
-        ficha, prefijo_del_logo(empresa), LOGOS, imagenes.CAJA_DEL_LOGO
+    empresa.logo = imagenes.guardar_reducida(
+        ficha, prefijo_del_logo(empresa), LOGOS, imagenes.CAJA_DEL_LOGO, rechazo=EmpresaRechazada
     )
     empresa.save(update_fields=["logo"])
     historial.registrar(quien, f"{que} el logo de la empresa «{empresa}».")
@@ -136,51 +129,9 @@ def quitar_logo(quien, empresa: Empresa) -> None:
     historial.registrar(quien, f"Quitó el logo de la empresa «{empresa}».")
 
 
-def prefijo_de_la_firma(empresa: Empresa) -> str:
-    """La ficha de la subida solo sirve para la firma de esta empresa (no la del logo)."""
-    return f"empresas/empresa-{empresa.pk}/firma/"
-
-
-@transaction.atomic
-def guardar_firma(
-    quien, empresa: Empresa, *, cargo: str, nombre: str = "", ficha: str = ""
-) -> None:
-    cargo, nombre = " ".join((cargo or "").split()), " ".join((nombre or "").split())
-    if not cargo:
-        raise EmpresaRechazada("Escribe el cargo de quien firma.")
-    imagen = (
-        _guardar_copia_reducida(
-            ficha, prefijo_de_la_firma(empresa), archivos.FIRMAS, imagenes.CAJA_DE_LA_FIRMA
-        )
-        if ficha
-        else ""
-    )
-    actual = bloquear(empresa)
-    if not imagen and not actual.firma:
-        raise EmpresaRechazada("Sube la imagen de la firma.")
-    if not actual.firma:
-        que = "Puso la firma de autorización"
-    else:
-        que = "Cambió la firma de autorización" + (" con otra imagen" if imagen else "")
-    empresa.firma = imagen or actual.firma
-    empresa.cargo_de_la_firma, empresa.nombre_de_la_firma = cargo, nombre
-    empresa.save(update_fields=["firma", "cargo_de_la_firma", "nombre_de_la_firma"])
-    quien_firma = f"{cargo}, {nombre}" if nombre else cargo
-    historial.registrar(quien, f"{que} de la empresa «{empresa}»: {quien_firma}.")
-
-
-@transaction.atomic
-def quitar_firma(quien, empresa: Empresa) -> None:
-    if not bloquear(empresa).firma:
-        return
-    empresa.firma = empresa.cargo_de_la_firma = empresa.nombre_de_la_firma = ""
-    empresa.save(update_fields=["firma", "cargo_de_la_firma", "nombre_de_la_firma"])
-    historial.registrar(quien, f"Quitó la firma de autorización de la empresa «{empresa}».")
-
-
 def bloquear(empresa: Empresa) -> Empresa:
     """Toma el candado de la empresa (dentro de la transacción de quien la opera) y la devuelve
-    releída: el de sus folios y su firma de autorización."""
+    releída: el de sus folios."""
     return Empresa.objects.select_for_update(of=("self",)).get(pk=empresa.pk)
 
 
@@ -196,21 +147,6 @@ def _rechazar_con_comprobantes(empresa: Empresa) -> None:
             "Da de alta otra empresa para el RFC nuevo.",
             campo="rfc",
         )
-
-
-def _guardar_copia_reducida(ficha: str, prefijo: str, formato: archivos.Formato, caja) -> str:
-    """Confirma la subida de esa ficha, abre la imagen y guarda su copia reducida a `caja`;
-    devuelve la clave de la copia."""
-    try:
-        subida = archivos.confirmar(ficha, prefijo, formato=formato)
-        copia, tipo = imagenes.reducida(archivos.leer(subida), caja)
-        return archivos.guardar(prefijo, copia, tipo)
-    except archivos.ArchivoRechazado as rechazo:
-        raise EmpresaRechazada(str(rechazo)) from rechazo
-    except imagenes.ImagenIlegible:
-        raise EmpresaRechazada(
-            f"{formato.sujeto} no se puede leer: {formato.de_nuevo} como imagen PNG o JPEG."
-        ) from None
 
 
 def _validar(nombre, clave, rfc, domicilio, uso_del_cfdi, *, salvo: Empresa | None = None) -> dict:

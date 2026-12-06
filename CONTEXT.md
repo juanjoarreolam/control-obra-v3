@@ -201,7 +201,7 @@ El avance (% entero de 0 a 100) de cada partida de control en cada ubicación al
 ### Personas y acceso
 
 **Usuario**:
-Una persona de la constructora con inicio de sesión propio (usuario y contraseña) en la app. Los contratistas no tienen usuario.
+Una persona de la constructora con inicio de sesión propio (usuario y contraseña) en la app; puede tener un teléfono, que sale como contacto en los pedidos que crea. Los contratistas no tienen usuario.
 _Avoid_: Usuario interno, usuario externo
 
 **Rol**:
@@ -304,14 +304,14 @@ Lo que una compra cuesta por debajo del costo de Opus: el costo de Opus del día
 _Avoid_: Bolsa de ahorro (no se gasta: la bolsa es la de la obra), descuento
 
 **Empresa**:
-Razón social del grupo a la que el proveedor factura un pedido y que le paga a un contratista; la da de alta el administrador y se elige en cada pedido, proponiendo la última usada con ese proveedor. Los folios de pedido son consecutivos por empresa. Su RFC es obligatorio: es el que la reconoce como receptora de una factura. Puede llevar un logo, que encabeza sus pedidos y sus solicitudes de cotización (siempre el actual, también en los ya emitidos), una firma de autorización y un uso habitual del CFDI. Mientras tenga comprobantes, su RFC no se cambia.
+Razón social del grupo a la que el proveedor factura un pedido y que le paga a un contratista; la da de alta el administrador y se elige en cada pedido, proponiendo la última usada con ese proveedor. Los folios de pedido son consecutivos por empresa. Su RFC es obligatorio: es el que la reconoce como receptora de una factura. Puede llevar un logo, que encabeza sus pedidos y sus solicitudes de cotización (siempre el actual, también en los ya emitidos), y un uso habitual del CFDI. La firma de autorización no es suya: es de la obra. Mientras tenga comprobantes, su RFC no se cambia.
 
 **Firma de autorización**:
-La imagen de la firma con que una empresa respalda sus pedidos, con el cargo de quien firma y, si se quiere, su nombre; el administrador la sube, la cambia o la quita en la empresa. Va en todo pedido emitido, haya pasado o no por la autorización de dirección, y cada pedido conserva la firma con que se emitió: cambiarla o quitarla no toca los anteriores, y uno emitido sin firma sigue sin ella. El PDF de un pedido cancelado sale sin firma. La solicitud de cotización no la lleva: nadie la autoriza.
-_Avoid_: Firmante (es quien firma las estimaciones al cliente de un contrato)
+La imagen de la firma con que una obra respalda sus pedidos, sea cual sea la empresa a cuyo nombre se emiten, con el cargo de quien firma y, si se quiere, su nombre; hay a lo más una por obra, y solo el administrador la sube, la cambia o la quita. Va en todo pedido emitido de la obra, haya pasado o no por la autorización de dirección, y cada pedido conserva la firma con que se emitió: cambiarla o quitarla no toca los anteriores, y uno emitido sin firma sigue sin ella. El PDF de un pedido cancelado sale sin firma. La solicitud de cotización no la lleva: nadie la autoriza.
+_Avoid_: Firmante (es quien firma las estimaciones al cliente de un contrato); firma de la empresa
 
 **Pedido**:
-Compromiso de compra emitido a un proveedor, a nombre de una empresa, con renglones de una o varias requisiciones de la misma obra; si supera el umbral de la obra requiere autorización de dirección. Quien lo crea por encima del umbral escribe por qué, y dirección lo lee junto con cuánto rebasa y, como información, los precios sobre el costo de Opus y las cotizaciones vencidas. Sale como PDF, con el logo y la firma de autorización de la empresa y el uso del CFDI.
+Compromiso de compra emitido a un proveedor, a nombre de una empresa, con renglones de una o varias requisiciones de la misma obra; si supera el umbral de la obra requiere autorización de dirección. Quien lo crea por encima del umbral escribe por qué, y dirección lo lee junto con cuánto rebasa y, como información, los precios sobre el costo de Opus y las cotizaciones vencidas. Sale como PDF, con el logo de la empresa, la firma de autorización de la obra, el uso del CFDI, la obra con su domicilio y el contacto de quien lo creó (su nombre y su teléfono, si lo tiene), estos dos siempre los actuales; quien lo creó no firma el PDF: solo firma «Autorizó».
 _Avoid_: Orden de compra, OC
 
 **Renglón de pedido**:

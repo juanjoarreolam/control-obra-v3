@@ -1,5 +1,5 @@
 """Formularios de empresas y pedidos (aparte de `compras.forms` para no chocar con otros
-tickets que lo editan): la empresa, su logo y su firma de autorización, y el pedido. El
+tickets que lo editan): la empresa y su logo, la firma de autorización de la obra, y el pedido. El
 campo del uso del CFDI y las empresas con su uso habitual los comparte el formulario de la
 solicitud de cotización (`compras.forms_solicitudes_de_cotizacion`); el del token de un solo
 uso, el de Devolver al proveedor (`compras.forms_devoluciones`)."""
@@ -105,12 +105,6 @@ class FormularioDeFirma(forms.Form):
         help_text="Sin nombre, la firma lleva solo el cargo.",
     )
     firma = forms.CharField(widget=forms.HiddenInput, required=False)
-
-    def __init__(self, *args, **kwargs):
-        # Va en la pantalla de la empresa, junto a sus datos, que también tienen `nombre`: sus
-        # ids van aparte para que cada etiqueta lleve a su campo.
-        kwargs.setdefault("auto_id", "firma_%s")
-        super().__init__(*args, **kwargs)
 
 
 class FormularioDeLogo(forms.Form):

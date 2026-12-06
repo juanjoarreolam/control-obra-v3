@@ -1453,16 +1453,18 @@ input[type="file"]::file-selector-button {
 .foto-de-remision__vista, .adjunto__vista { display: block; max-width: 100%; max-height: 24rem; object-fit: contain; border: 1px solid var(--border); border-radius: var(--radio); }
 .foto-de-remision__vista[hidden], .adjunto__vista[hidden] { display: none; }
 
-/* Logo y firma de la empresa: la imagen que se imprime a la izquierda, su formulario a la derecha. */
-.empresa-imagen { padding-top: 1rem; border-top: 1px solid var(--border); }
-.empresa-imagen__cuerpo { display: grid; gap: 1rem; max-width: 64rem; }
+/* La sección de la imagen que imprime el PDF (el logo de la empresa, la firma de autorización de
+   la obra): la imagen a la izquierda y su formulario a la derecha. En la pantalla de la empresa va
+   después de sus datos, separada por una regla (--aparte); la de la firma es la pantalla entera. */
+.imagen-del-pdf--aparte { padding-top: 1rem; border-top: 1px solid var(--border); }
+.imagen-del-pdf__cuerpo { display: grid; gap: 1rem; max-width: 64rem; }
 /* Sobre el papel blanco del PDF también en el tema oscuro: una firma de tinta oscura con fondo
    transparente no se vería sobre la superficie oscura. */
-.empresa-imagen__vista img { max-height: 8rem; background: var(--neutro-0); }
-.empresa-imagen__quien { margin-top: 0.5rem; }
-.empresa-imagen__cuerpo .formulario + .formulario { margin-top: 0.75rem; }
+.imagen-del-pdf__vista img { max-height: 8rem; background: var(--neutro-0); }
+.imagen-del-pdf__quien { margin-top: 0.5rem; }
+.imagen-del-pdf__cuerpo .formulario + .formulario { margin-top: 0.75rem; }
 @media (min-width: 64rem) {
-  .empresa-imagen__cuerpo { grid-template-columns: 16rem minmax(0, 36rem); align-items: start; }
+  .imagen-del-pdf__cuerpo { grid-template-columns: 16rem minmax(0, 36rem); align-items: start; }
 }
 
 /* Avance: la hoja del lote (pasos que se tocan) y las fotos de una captura. */

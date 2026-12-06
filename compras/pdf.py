@@ -1,7 +1,9 @@
 """Los PDF de compras, en carta vertical, con ReportLab (sin dependencias del sistema: funciona
 igual en Render y en Windows), en el acomodo «Dos bloques» (#653, la variante B del prototipo):
 una banda con la empresa a la izquierda y el folio a la derecha, cerrada por una raya; «Facturar
-a» junto a «Proveedor», y en el pedido las firmas centradas, cada una sobre su raya.
+a» junto a «Proveedor». El pedido toma el acomodo «cuatro cajas» (spec #28, la variante A de su
+prototipo): debajo, «Entregar en» junto a «Contacto», y al final la firma de «Autorizó» centrada
+sobre su raya, en la mitad derecha.
 
     del_pedido(pedido) -> bytes
     de_la_solicitud_de_cotizacion(datos: SolicitudDeCotizacion) -> bytes
@@ -28,11 +30,16 @@ algo vuelve a quedar por pedir (cierre con faltante, devolución), el PDF sigue 
 se pidió al emitirlo. Un pedido cancelado o rechazado lo dice bien visible (un aviso bajo el
 encabezado y una marca de agua en cada hoja), para que no se mande como si siguiera vigente.
 
-Firma «Elaboró» quien lo creó. «Autorizó» lleva la firma de autorización con que se emitió (su
-imagen sobre la raya y, debajo, el nombre y el cargo de quien firma, o el cargo solo); sin ella,
-quien lo autorizó en la app, y si nadie lo autorizó (salió bajo el umbral), esa columna no sale.
-Un pedido cancelado sale sin la imagen de la firma, aunque se haya emitido con ella, y su
-«Autorizó» sigue la regla del pedido sin firma.
+«Entregar en» lleva el nombre de la obra y el domicilio de su ficha; «Contacto», el nombre de
+quien creó el pedido y su teléfono. Los dos son siempre los actuales, también en los pedidos ya
+emitidos (no se copian al emitirlo), y sin domicilio o sin teléfono la caja sale sin ese renglón.
+La obra ya no va en la banda.
+
+Quien creó el pedido no lo firma: solo firma «Autorizó», con la firma de autorización de la obra
+con que se emitió (su imagen sobre la raya y, debajo, el nombre y el cargo de quien firma, o el
+cargo solo); sin ella, quien lo autorizó en la app. Si nadie lo autorizó (salió bajo el umbral,
+sin firma), la sección de firmas no sale. Un pedido cancelado sale sin la imagen de la firma,
+aunque se haya emitido con ella, y su «Autorizó» sigue la regla del pedido sin firma.
 
 ## Las imágenes
 
@@ -46,6 +53,7 @@ import datetime
 import io
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Literal
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
@@ -109,7 +117,7 @@ _ANULADOS = (EstadoDePedido.CANCELADO, EstadoDePedido.RECHAZADO)
 _LOGO_ILEGIBLE = (
     "el logo de la empresa no se puede leer. Hay que subirlo de nuevo en la pantalla de la empresa."
 )
-# Subir otra firma a la empresa no la arregla: el pedido conserva la suya.
+# Subir otra firma a la obra no la arregla: el pedido conserva la suya.
 _FIRMA_ILEGIBLE = "la firma de autorización con que se emitió el pedido no se puede leer."
 
 
@@ -146,14 +154,14 @@ def del_pedido(pedido: Pedido) -> bytes:
     empresa = Membrete.de(pedido.empresa)
     anulado = pedido.estado in _ANULADOS
     lineas = [f"Fecha: {fecha(pedido.emitido_en)}"] if pedido.emitido_en else []
-    contenido = _encabezado(
-        empresa, "PEDIDO", pedido.folio, [*lineas, f"Obra: {pedido.obra.nombre}"]
-    )
+    contenido = _encabezado(empresa, "PEDIDO", pedido.folio, lineas)
     if anulado:
         contenido += [Spacer(0, 0.4 * cm), _aviso_de_anulado(pedido)]
     contenido += [
         Spacer(0, 0.35 * cm),
         _dos_cajas(_facturar_a(empresa, pedido.uso_del_cfdi), _proveedor(pedido)),
+        Spacer(0, 0.25 * cm),
+        _dos_cajas(_entregar_en(pedido.obra), _contacto(pedido.creado_por), sombreada="derecha"),
         Spacer(0, 0.4 * cm),
         _tabla(insumos_del_pedido(renglones)),
         Spacer(0, 0.2 * cm),
@@ -165,7 +173,9 @@ def del_pedido(pedido: Pedido) -> bytes:
             Paragraph("<b>Condiciones</b>", _NORMAL),
             Paragraph(_texto(pedido.condiciones), _NORMAL),
         ]
-    contenido += [Spacer(0, 0.7 * cm), _firmas(pedido)]
+    firmas = _firmas(pedido)
+    if firmas:
+        contenido += [Spacer(0, 0.7 * cm), firmas]
     marca = _marca_de_agua(pedido.get_estado_display().upper()) if anulado else None
     return _construir(contenido, f"Pedido {pedido.folio}", empresa.nombre, marca)
 
@@ -261,17 +271,36 @@ def _proveedor(pedido: Pedido) -> list:
     return datos
 
 
-def _dos_cajas(izquierda: list, derecha: list) -> Table:
-    """Dos recuadros lado a lado, el izquierdo sombreado."""
+def _entregar_en(obra) -> list:
+    """El nombre de la obra y el domicilio de su ficha, con sus saltos de línea."""
+    datos = [Paragraph("ENTREGAR EN", _ETIQUETA), Paragraph(_texto(obra.nombre), _NEGRITA)]
+    if obra.domicilio:
+        datos.append(Paragraph(_texto(obra.domicilio), _NORMAL))
+    return datos
+
+
+def _contacto(usuario) -> list:
+    """El nombre de quien creó el pedido y, si lo tiene, su teléfono."""
+    datos = [Paragraph("CONTACTO", _ETIQUETA), Paragraph(_texto(_nombre(usuario)), _NEGRITA)]
+    if usuario.telefono:
+        datos.append(Paragraph(f"Tel. {_texto(usuario.telefono)}", _NORMAL))
+    return datos
+
+
+def _dos_cajas(
+    izquierda: list, derecha: list, sombreada: Literal["izquierda", "derecha"] = "izquierda"
+) -> Table:
+    """Dos recuadros lado a lado; `sombreada` dice cuál lleva fondo."""
     lado = (_ANCHO - 0.4 * cm) / 2
     tabla = Table([[izquierda, "", derecha]], colWidths=[lado, 0.4 * cm, lado])
+    columna = 2 if sombreada == "derecha" else 0  # la de en medio es el espacio entre las dos
     tabla.setStyle(
         TableStyle(
             [
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
                 ("BOX", (0, 0), (0, 0), 0.5, colors.grey),
                 ("BOX", (2, 0), (2, 0), 0.5, colors.grey),
-                ("BACKGROUND", (0, 0), (0, 0), colors.whitesmoke),
+                ("BACKGROUND", (columna, 0), (columna, 0), colors.whitesmoke),
                 ("TOPPADDING", (0, 0), (-1, -1), 5),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
             ]
@@ -347,18 +376,16 @@ def _totales(renglones: list[RenglonDePedido], ajuste_de_iva: Decimal) -> Table:
     return tabla
 
 
-def _firmas(pedido: Pedido) -> Table:
-    """«Elaboró» y «Autorizó» (con la firma del pedido, o quien lo autorizó en la app), en dos
-    columnas centradas."""
-    autorizo = ""
+def _firmas(pedido: Pedido) -> Table | None:
+    """«Autorizó» (con la firma del pedido, o quien lo autorizó en la app), centrada en la mitad
+    derecha; None si no hay «Autorizó»."""
     if pedido.firma and pedido.estado not in _ANULADOS:
         autorizo = _firmado("Autorizó", pedido)
     elif pedido.autorizado_por:
         autorizo = _con_raya("Autorizó", _nombre(pedido.autorizado_por))
-    firmas = Table(
-        [[_con_raya("Elaboró", _nombre(pedido.creado_por)), autorizo]],
-        colWidths=[_ANCHO / 2] * 2,
-    )
+    else:
+        return None
+    firmas = Table([["", autorizo]], colWidths=[_ANCHO / 2] * 2)
     firmas.setStyle(
         TableStyle([("ALIGN", (0, 0), (-1, -1), "CENTER"), ("VALIGN", (0, 0), (-1, -1), "TOP")])
     )
