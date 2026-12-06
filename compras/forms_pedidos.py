@@ -106,12 +106,6 @@ class FormularioDeFirma(forms.Form):
     )
     firma = forms.CharField(widget=forms.HiddenInput, required=False)
 
-    def __init__(self, *args, **kwargs):
-        # Sus ids van aparte de los de otro formulario con `nombre` en la misma pantalla, para que
-        # cada etiqueta lleve a su campo.
-        kwargs.setdefault("auto_id", "firma_%s")
-        super().__init__(*args, **kwargs)
-
 
 class FormularioDeLogo(forms.Form):
     """La ficha de la imagen que static/js/adjunto.js ya subió al bucket."""

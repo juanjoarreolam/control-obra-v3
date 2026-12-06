@@ -141,6 +141,31 @@ def _a_la_derecha(pdf: bytes, texto: str) -> bool:
     return x > ancho / 2
 
 
+def _con_fondo(pdf: bytes, etiqueta: str) -> bool:
+    """Si `etiqueta` cae dentro de un recuadro relleno de la primera hoja: su caja va sombreada."""
+    recuadros, trazados, relleno = [], [], (0.0, 0.0, 0.0)
+
+    def visitar(operador, operandos, cm, _tm):
+        nonlocal relleno
+        if operador == b"rg":
+            relleno = tuple(float(valor) for valor in operandos)
+        elif operador == b"re":
+            x, y, ancho, alto = (float(valor) for valor in operandos)
+            de_x = sorted((x * cm[0] + cm[4], (x + ancho) * cm[0] + cm[4]))
+            de_y = sorted((y * cm[3] + cm[5], (y + alto) * cm[3] + cm[5]))
+            trazados.append((*de_x, *de_y))
+        elif operador in (b"f", b"f*"):
+            if relleno != (1.0, 1.0, 1.0):
+                recuadros.extend(trazados)
+            trazados.clear()
+        elif operador in (b"n", b"S"):
+            trazados.clear()
+
+    PdfReader(io.BytesIO(pdf)).pages[0].extract_text(visitor_operand_before=visitar)
+    ((x, y),) = [(x, y) for x, y, t in _trozos(pdf) if t == etiqueta]
+    return any(x0 <= x <= x1 and y0 <= y <= y1 for x0, x1, y0, y1 in recuadros)
+
+
 def _texto(pdf: bytes) -> str:
     return "\n".join(pagina.extract_text() for pagina in PdfReader(io.BytesIO(pdf)).pages)
 
@@ -186,6 +211,15 @@ def test_un_domicilio_con_ampersand_y_picos_se_imprime_tal_cual(g, robledo):
     assert _caja(pdf, "ENTREGAR EN") == ["ENTREGAR EN", "Bosques Arboleda", "Calle 5 & 6 <norte>"]
 
 
+def test_el_nombre_de_la_obra_con_ampersand_y_picos_se_imprime_tal_cual(g, robledo):
+    g.obra.nombre = "Arboleda & <Etapa 2>"
+    g.obra.save()
+
+    pdf = pedidos.pdf(_bajo_el_umbral(g, robledo))
+
+    assert _caja(pdf, "ENTREGAR EN")[:2] == ["ENTREGAR EN", "Arboleda & <Etapa 2>"]
+
+
 # «Contacto».
 
 
@@ -210,6 +244,32 @@ def test_el_contacto_del_autorizado_es_quien_lo_creo_no_quien_lo_autorizo(g, rob
 
     assert _caja(pdf, "CONTACTO") == ["CONTACTO", KARLA, "Tel. 618 123 4567"]
     assert "618 999 0000" not in _texto(pdf)
+
+
+def test_un_telefono_con_ampersand_y_picos_se_imprime_tal_cual(g, robledo):
+    g.compras.telefono = "618 123 4567 & <ext 12>"
+    g.compras.save()
+
+    pdf = pedidos.pdf(_bajo_el_umbral(g, robledo))
+
+    assert _caja(pdf, "CONTACTO") == ["CONTACTO", KARLA, "Tel. 618 123 4567 & <ext 12>"]
+
+
+# El acomodo de la segunda fila: «Entregar en» | «Contacto», sombreada.
+
+
+def test_entregar_en_va_a_la_izquierda_y_contacto_a_la_derecha(g, robledo):
+    pdf = pedidos.pdf(_bajo_el_umbral(g, robledo))
+
+    assert not _a_la_derecha(pdf, "ENTREGAR EN")
+    assert _a_la_derecha(pdf, "CONTACTO")
+
+
+def test_la_caja_sombreada_de_la_segunda_fila_es_la_de_contacto(g, robledo):
+    pdf = pedidos.pdf(_bajo_el_umbral(g, robledo))
+
+    assert _con_fondo(pdf, "CONTACTO")
+    assert not _con_fondo(pdf, "ENTREGAR EN")
 
 
 # Siempre los datos actuales.

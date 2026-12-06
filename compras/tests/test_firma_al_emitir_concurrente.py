@@ -63,9 +63,8 @@ def robledo(admin):
     return empresas.dar_de_alta(admin, "Constructora Robledo SA", clave="CA", rfc="CAA010101AB1")
 
 
-@pytest.fixture
-def por_autorizar(g, robledo, imagen_1):
-    """3 bultos a 195 (678.60 con IVA) en Arboleda, con umbral de 500."""
+def _por_autorizar(g, robledo):
+    """3 bultos a 195 (678.60 con IVA) en la obra de `g`, con umbral de 500."""
     g.obra.umbral_de_autorizacion = D("500")
     g.obra.save()
     cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
@@ -81,6 +80,12 @@ def por_autorizar(g, robledo, imagen_1):
         pedidos.propuesta(g.obra, cemex),
         motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
     )
+
+
+@pytest.fixture
+def por_autorizar(g, robledo, imagen_1):
+    """El pedido de 678.60 de Arboleda, ya con su firma de «Gerente de obra»."""
+    return _por_autorizar(g, robledo)
 
 
 def _firma_del(pedido) -> tuple[str, str, str]:
@@ -248,3 +253,35 @@ def test_guardar_o_quitar_la_firma_bloquea_solo_su_fila(g, admin, imagen_1, arch
     # Control: sí la dio de alta, la cambió y la quitó.
     assert firma_de(cumbres)[1] == "Superintendente"
     assert firma_de(g.obra) == ("", "", "")
+
+
+def test_con_la_fila_de_arboleda_tomada_cumbres_cambia_su_firma_emite_y_la_quita_sin_esperar(
+    g, admin, imagen_1, robledo, archivos_en_memoria, monkeypatch
+):
+    c = arboleda(obra="Cumbres", sufijo="-cumbres")
+    con_firma(archivos_en_memoria, admin, c.obra, png(600, 300), cargo="Superintendente")
+    de_cumbres = _por_autorizar(c, robledo)
+
+    def lo_de_cumbres():
+        firmas_de_autorizacion.guardar(admin, c.obra, cargo="Residente general")
+        pedidos.autorizar(c.direccion, de_cumbres)
+        firmas_de_autorizacion.quitar(admin, c.obra)
+
+    detenida = hilos.detener(monkeypatch, firmas_de_autorizacion, "bloquear")
+    de_arboleda = hilos.en_otro_hilo(_a_director_con_la_imagen_2(admin, g, archivos_en_memoria))
+    detenida.esperar()  # Arboleda ya tiene tomada la fila de su firma
+    try:
+        cumbres = hilos.en_otro_hilo(lo_de_cumbres)
+        # Se pregunta antes de que Arboleda se suelte sola (a los `hilos.PAUSA` s): después,
+        # Cumbres terminaría aunque la hubiera esperado.
+        sin_esperar = cumbres.termina_en(hilos.PAUSA / 2)
+        arboleda_seguia_detenida = not de_arboleda.termina_en(0)
+    finally:
+        detenida.soltar()
+    de_arboleda.resultado()
+    cumbres.resultado()
+    assert sin_esperar, "lo de Cumbres esperó a que Arboleda soltara la fila de su firma"
+    assert arboleda_seguia_detenida  # control: Arboleda tuvo su fila tomada todo ese tiempo
+    assert _firma_del(de_cumbres)[1:] == ("Residente general", "")
+    assert firma_de(c.obra) == ("", "", "")
+    assert firma_de(g.obra)[1] == DIRECTOR
