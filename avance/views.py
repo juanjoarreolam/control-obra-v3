@@ -16,7 +16,8 @@ la partida y las posiciones no los muestran a nadie (ADR 0004).
                    fotos que quedan en cada una; tocar un paso abre ese formulario con la
                    partida marcada y el paso elegido, sin guardar nada
     partida     -> una partida en un lote: captura con fotos (un atajo u «Otra», un % entero
-                   escrito) y su historial
+                   escrito o, si tiene medida del avance, la cantidad hecha contra ella) y su
+                   historial, con la cantidad de cada captura que la trae
     subida      -> la URL firmada para subir una foto de avance de la obra (la hoja y la partida)
     posiciones  -> cada partida en todos los lotes con su %, solo de consulta
     posicion    -> una partida en todos los lotes, solo de consulta, agrupados como en el
@@ -142,7 +143,8 @@ def _hoja(request, presupuesto: Presupuesto, lote: Lote | None):
 
 def partida(request, pk):
     """La partida en un lote (`?lote=`; si no, el de hoy): su paso, la captura con fotos si se
-    puede y su historial."""
+    puede y su historial. Si tiene medida del avance (`vigente.medidas`), se captura en cantidad
+    contra ella o en %; la medida con que se registra la pone la captura, no el formulario."""
     elegida = get_object_or_404(_partidas(), pk=pk)
     obra = elegida.presupuesto.obra
     captura = acceso.AVANCE.exigir(request.user, obra, envia=request.method == "POST")
@@ -153,41 +155,48 @@ def partida(request, pk):
     aqui = reverse("avance:partida", args=[elegida.pk])
     if lote and lote.pk != elegida.lote_id:
         aqui += f"?lote={lote.pk}"
+    saldo_abierto = saldo_inicial.abierto(obra)
+    se_captura = captura and fila.capturable and not saldo_abierto
+    par = vigente.par_de_pk((elegida, lote))
+    medida = vigente.medidas([par])[par] if se_captura else None
     error, fotos = "", []
     eleccion, otro = request.POST.get("paso", ""), request.POST.get("otro", "")
+    cantidad = request.POST.get("cantidad", "")
     if request.method == "POST":
         fichas = [f for f in request.POST.getlist("foto") if f]
         try:
-            paso = reglas.porcentaje_elegido(eleccion, otro)
-            if paso is None:
-                raise capturas.CapturaRechazada("Elige el paso.")
-            creadas = capturas.capturar(
+            valor = reglas.valor_elegido(eleccion, otro, cantidad)
+            if valor is None:
+                raise capturas.CapturaRechazada(
+                    "Escribe la cantidad o elige el %." if medida else "Elige el paso."
+                )
+            creadas = capturas.capturar_valores(
                 request.user,
                 obra,
-                [(elegida, lote)],
-                paso,
+                {(elegida, lote): valor},
                 motivo=request.POST.get("motivo", ""),
                 comentario=request.POST.get("comentario", ""),
                 fotos=fichas,
                 maistro=maistros.del_formulario(request.POST.get("maistro")),
             )
-        except reglas.PorcentajeInvalido as rechazo:
+        except reglas.ValorInvalido as rechazo:
             error = str(rechazo)
         except capturas.SinAlmacenamiento as rechazo:
             error, fichas = str(rechazo), []  # no se le vuelve a preguntar por las fotos
         except capturas.CapturaRechazada as rechazo:
             error = str(rechazo)
         else:
-            _avisar(request, creadas, paso)
+            _avisar_de_la_partida(request, creadas, valor, elegida, par)
             return redirect(aqui)
         fotos = pantallas.fotos_subidas(obra, fichas)
-    saldo_abierto = saldo_inicial.abierto(obra)
     contexto = {
         "obra": obra,
         "partida": elegida,
         "fila": fila,
         "saldo_abierto": saldo_abierto,
-        "captura": captura and fila.capturable and not saldo_abierto,
+        "captura": se_captura,
+        "medida": medida,
+        "cantidad": cantidad,
         "pasos": reglas.ATAJOS,
         "otra": reglas.OTRA,
         "error": error,
@@ -392,6 +401,18 @@ def _avisar(request, creadas, paso):
         return
     cuantas = "1 partida" if len(creadas) == 1 else f"{len(creadas)} partidas"
     messages.success(request, f"Avance registrado: {cuantas} al {porciento(paso)}.")
+
+
+def _avisar_de_la_partida(request, creadas, valor, partida, par):
+    """El aviso tras registrar en la partida: el % en que quedó o, si su cantidad la dejó en el %
+    que ya tenía, que sigue en él (el de hoy, que no cambió)."""
+    if creadas or not isinstance(valor, reglas.Cantidad):
+        _avisar(request, creadas, creadas[0].paso if creadas else valor)
+        return
+    sigue = capturas.pasos([par])[par]
+    messages.info(
+        request, f"«{partida.nombre}» sigue en {porciento(sigue)}: no hay cambio que registrar."
+    )
 
 
 def _montos(usuario, obra) -> Montos:

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static del_avance %}
+{% load static del_avance del_almacen %}
 
 {% block titulo %}{{ partida.nombre }} · Avance · {{ obra.nombre }} · Control de Obra{% endblock %}
 
@@ -51,6 +51,14 @@
           {% endif %}
           <fieldset>
             <legend>Avance</legend>
+            {% if medida %}
+              {# Con medida del avance: la cantidad acumulada hecha, contra el total y la unidad de la versión vigente, o el % de los atajos (`avance.reglas.valor_elegido`). #}
+              <div class="avance__cantidad" data-cantidad>
+                <label for="cantidad">Cantidad hecha hasta hoy</label>
+                <span class="avance__campo-cantidad"><input type="text" id="cantidad" name="cantidad" value="{{ cantidad }}" inputmode="decimal" autocomplete="off" size="10"> <span data-medida>de {{ medida.total|con_sus_decimales }} {{ medida.unidad }}</span></span>
+              </div>
+              <p class="tenue">O elige el %:</p>
+            {% endif %}
             {% include "avance/_atajos_y_otra.html" with nombre="paso" campo="otro" elegido=paso_elegido escrito=otro etiqueta=partida.nombre %}
           </fieldset>
 
@@ -78,14 +86,15 @@
       {% if historial %}
         <ol class="avance__historial">
           {% for c, urls, sin_foto in historial %}
-            <li class="captura-pasada{% if forloop.counter > 1 %} captura-pasada--anterior{% endif %}">
+            <li class="captura-pasada{% if forloop.counter > 1 %} captura-pasada--anterior{% endif %}" data-captura-pasada>
               <div class="captura-pasada__cab">
                 <div>
                   <p class="captura-pasada__fecha">{{ c.fecha|date:"d/m/Y" }}{% if c.saldo_inicial %} · saldo inicial{% endif %}</p>
                   <p class="tenue">{{ c.capturada_por.get_full_name|default:c.capturada_por.username }}{% if c.maistro %} · maistro {{ c.maistro.nombre }}{% endif %}</p>
                 </div>
-                <p class="captura-pasada__paso" data-paso-de-la-captura>{{ c.paso|porciento }}</p>
+                <p class="captura-pasada__paso" data-paso-de-la-captura>{% include "avance/_avance_de_la_captura.html" with captura=c %}</p>
               </div>
+              {% if c.mas_de_lo_presupuestado %}<p><span class="etiqueta etiqueta--de-mas">más de lo presupuestado</span></p>{% endif %}
               {% if c.motivo %}<p><strong>Motivo:</strong> {{ c.motivo|linebreaksbr }}</p>{% endif %}
               {% if c.comentario %}<p>{{ c.comentario|linebreaksbr }}</p>{% endif %}
               {% if urls %}
