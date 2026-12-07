@@ -45,65 +45,129 @@
     {% include "_sin_partidas.html" %}
   {% endif %}
 
-  <form method="post" class="avance hoja-de-avance{% if captura %} hoja-de-avance--captura{% endif %}"{% if captura %} data-subida="{% url 'avance:subida' obra.pk %}" data-maximo="{{ maximo_de_fotos }}"{% endif %}>
+  <form method="post" class="avance hoja-de-avance{% if captura %} hoja-de-avance--captura{% endif %}" data-rejilla-de-avance{% if captura %} data-subida="{% url 'avance:subida' obra.pk %}" data-maximo="{{ maximo_de_fotos }}"{% endif %}>
     {% csrf_token %}
     {% if error %}<div class="errores" role="alert" data-rechazo><p>{{ error }}</p></div>{% endif %}
     {% if captura and pide_maistro %}
-      {% include "avance/_maistro.html" with ayuda="Uno para toda la hoja: va en cada paso que toques y en las que marques. Lo de un contratista no lo lleva." %}
+      {% include "avance/_maistro.html" with ayuda="Uno para toda la hoja: va en cada partida propia que cambie. Lo de un contratista no lo lleva." %}
     {% endif %}
-    {% for grupo, avance in de_la_hoja.grupos %}
-      <section class="hoja-de-avance__grupo" data-grupo="{{ grupo.etiqueta }}">
-        <h2 class="avance__grupo"><span>{{ grupo.etiqueta }}</span> <span class="avance__actual" data-avance-del-grupo>{% include "avance/_porcentaje.html" %}</span></h2>
-        <ul class="avance__lista">
-          {% for fila in grupo.filas %}
-            {% include "avance/_fila.html" %}
+    {% if captura and rejilla.grupos %}
+      {# Lo enciende static/js/rejilla-de-avance.js; sin JavaScript no hace falta. #}
+      <div class="rejilla__barra" data-barra-de-captura hidden>
+        <fieldset class="rejilla__modo">
+          <legend>Capturar en:</legend>
+          <div class="avance__pasos" data-capturar-en>
+            <label class="avance__paso" data-modo="cantidad"><input type="radio" name="capturar-en" value="cantidad" checked><span>Cantidad</span></label>
+            <label class="avance__paso" data-modo="porcentaje"><input type="radio" name="capturar-en" value="porcentaje"><span>%</span></label>
+          </div>
+        </fieldset>
+        {# En el celular: la lista marca en lugar de abrir el panel (static/js/hoja-de-avance-en-el-celular.js). #}
+        <button type="button" class="boton boton--secundario rejilla__seleccionar" data-seleccionar-varias>Seleccionar varias</button>
+        <div class="rejilla__en-bloque" data-en-bloque>
+          <span class="tenue" data-marcadas aria-live="polite">Ninguna marcada</span>
+          <button type="button" class="boton boton--secundario" data-completas>Completas</button>
+          <span class="rejilla__a-porcentaje"><label for="a-porcentaje">a</label> <input type="text" id="a-porcentaje" inputmode="numeric" size="3" autocomplete="off" aria-label="A qué % van las marcadas" data-a-porcentaje> % <button type="button" class="boton boton--secundario" data-aplicar>Aplicar</button></span>
+        </div>
+        <div class="rejilla__aviso-en-bloque" role="status" data-aviso-en-bloque hidden>
+          <p data-pregunta></p>
+          <div class="acciones" hidden><button type="button" class="boton" data-confirmar>Aplicar</button><button type="button" class="boton boton--secundario" data-cancelar>Cancelar</button></div>
+        </div>
+      </div>
+    {% endif %}
+    {% if rejilla.grupos %}
+      <div class="tabla tabla--apilada tabla--rejilla" data-rejilla>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Partida</th>
+              <th scope="col">Unidad</th>
+              <th scope="col" class="numero">Total</th>
+              <th scope="col" class="numero">Llevaba</th>
+              {% if captura %}
+                <th scope="col">Hoy</th>
+                <th scope="col" class="numero">Nuevo %</th>
+                <th scope="col" class="numero">Δ</th>
+              {% endif %}
+            </tr>
+          </thead>
+          {% for del_grupo in rejilla.grupos %}
+            <tbody data-grupo="{{ del_grupo.grupo.etiqueta }}">
+              {% include "avance/_banda_de_la_hoja.html" with columnas=captura|yesno:"7,4" %}
+              {% for renglon in del_grupo.renglones %}
+                {% include "avance/_fila.html" %}
+              {% endfor %}
+            </tbody>
           {% endfor %}
-        </ul>
-      </section>
-    {% endfor %}
+        </table>
+      </div>
+    {% endif %}
 
     {% if captura %}
-      <fieldset class="avance__en-masa" id="captura-en-masa" data-captura-en-masa>
-        <legend>Las que marcaste, al mismo paso</legend>
-        {% if tocada %}<p class="mensaje mensaje--info" data-tocada>Sube las fotos y manda: hasta entonces no se registra nada.</p>{% endif %}
-        <div class="avance__pasos" role="radiogroup" aria-label="Paso">
-          {% for paso in pasos %}
-            <label class="avance__paso"><input type="radio" name="paso" value="{{ paso }}"{% if paso == paso_elegido %} checked{% endif %}><span>{{ paso }} %</span></label>
-          {% endfor %}
+      {# El panel de envío: con JavaScript, el resumen en vivo y el motivo y las fotos plegados hasta que hacen falta. #}
+      <div class="panel-de-avance" data-envio>
+        <div class="panel-de-avance__fila">
+          <p class="panel-de-avance__resumen" data-resumen aria-live="polite">Escribe solo lo que cambió: en las partidas con medida, la cantidad acumulada hecha; en las demás, el % entero. Vacío quiere decir sin cambio.</p>
+          {# En el celular, con JavaScript, el motivo y las fotos van guardados tras este botón hasta que hacen falta. #}
+          <button type="button" class="boton boton--secundario panel-de-avance__motivo-y-fotos" aria-expanded="false" data-motivo-y-fotos hidden>Motivo y fotos</button>
+          <button type="submit" name="registrar" value="1" class="boton" data-registrar>Registrar avance</button>
         </div>
-        <div class="campos">
-          <div>
-            <label for="motivo">Motivo, si alguna baja</label>
-            <textarea id="motivo" name="motivo" rows="2">{{ motivo }}</textarea>
-            <p class="helptext">Bajar el avance pide motivo; queda en el historial de cada partida.</p>
+        <p class="errores" role="alert" data-error-envio hidden></p>
+        <div class="panel-de-avance__plegables" data-plegables>
+        <details class="panel-de-avance__plegable" data-plegable="motivo" open>
+          <summary>Motivo y comentario</summary>
+          <div class="campos">
+            <div>
+              <label for="motivo">Motivo, si alguna baja</label>
+              <textarea id="motivo" name="motivo" rows="2">{{ motivo }}</textarea>
+              <p class="helptext">Bajar el avance pide motivo; queda en el historial de cada partida que baja.</p>
+            </div>
+            <div>
+              <label for="comentario">Comentario (opcional)</label>
+              <textarea id="comentario" name="comentario" rows="2">{{ comentario }}</textarea>
+            </div>
           </div>
-          <div>
-            <label for="comentario">Comentario (opcional)</label>
-            <textarea id="comentario" name="comentario" rows="2">{{ comentario }}</textarea>
-          </div>
+        </details>
+        <details class="panel-de-avance__plegable" data-plegable="fotos" open>
+          <summary>Fotos</summary>
+          {% include "avance/_fotos.html" with ayuda="Quedan en cada partida que se registra, suba o baje. Tómalas con la cámara o elígelas de la galería." %}
+        </details>
         </div>
-        {% include "avance/_fotos.html" with ayuda="Quedan en cada partida que marcaste. Tómalas con la cámara o elígelas de la galería." enfocar=tocada %}
-        <button type="submit" name="mandar" value="1" class="boton" data-guardar>Mandar las que marcaste</button>
-        <p class="tenue">Tocar un paso en una partida la marca aquí con ese paso, para subir las fotos.</p>
-      </fieldset>
+      </div>
+      {% include "avance/_hoja_inferior.html" %}
     {% endif %}
   </form>
   {% if captura %}
     <script src="{% static 'js/subir-foto.js' %}" defer></script>
     <script src="{% static 'js/fotos-de-avance.js' %}" defer></script>
+    <script src="{% static 'js/cantidad-escrita.js' %}" defer></script>
+    <script src="{% static 'js/avance-en-vivo.js' %}" defer></script>
+    <script src="{% static 'js/rejilla-de-avance.js' %}" defer></script>
+    <script src="{% static 'js/hoja-de-avance-en-el-celular.js' %}" defer></script>
   {% endif %}
 
-  {% if hoja.otras %}
+  {% if rejilla.otras %}
     <section class="seccion hoja-de-avance" aria-labelledby="otras" data-otras>
       <div class="seccion__cab">
         <h2 id="otras">Ya no son de {% if hoja.lote %}este lote{% else %}este presupuesto{% endif %}</h2>
       </div>
       <p class="tenue">Conservan su avance aquí, que se ve y ya no se captura.</p>
-      <ul class="avance__lista">
-        {% for fila in hoja.otras %}
-          {% include "avance/_fila.html" %}
-        {% endfor %}
-      </ul>
+      <div class="tabla tabla--apilada tabla--rejilla">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Partida</th>
+              <th scope="col">Unidad</th>
+              <th scope="col" class="numero">Total</th>
+              <th scope="col" class="numero">Llevaba</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for renglon in rejilla.otras %}
+              {% include "avance/_fila.html" with captura=False %}
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
     </section>
   {% endif %}
 {% endblock %}

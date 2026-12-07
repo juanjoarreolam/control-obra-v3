@@ -29,7 +29,7 @@
     {% if saldo.abierto %}
       <p class="mensaje mensaje--warning">Mientras se captura el saldo inicial, nadie captura avance en la obra.</p>
     {% else %}
-      <p class="mensaje mensaje--info" data-saldo-cerrado>Se cerró el {{ saldo.cerrado_en|date:"d/m/Y" }}: sus pasos quedaron como capturas al {{ obra.fecha_de_corte|date:"d/m/Y" }}. Cerrado no se reabre; lo que falte se corrige con capturas.</p>
+      <p class="mensaje mensaje--info" data-saldo-cerrado>Se cerró el {{ saldo.cerrado_en|date:"d/m/Y" }}: el avance de cada partida quedó como captura al {{ obra.fecha_de_corte|date:"d/m/Y" }}. Cerrado no se reabre; lo que falte se corrige con capturas.</p>
     {% endif %}
 
     {% if no_dejan_cerrar %}
@@ -89,7 +89,7 @@
         {% elif not no_dejan_cerrar %}
           <form method="post" action="{% url 'avance:cerrar_saldo' obra.pk %}" class="seccion zona saldo__cierre">
             {% csrf_token %}
-            <p>Al cerrar, cada partida con paso mayor que 0 queda como una captura al {{ obra.fecha_de_corte|date:"d/m/Y" }}, marcada como saldo inicial. Se cierra una sola vez: después, lo que falte se corrige con capturas.</p>
+            <p>Al cerrar, cada partida con avance mayor que 0 queda como una captura al {{ obra.fecha_de_corte|date:"d/m/Y" }}, marcada como saldo inicial. Se cierra una sola vez: después, lo que falte se corrige con capturas.</p>
             <div class="acciones">
               <button type="submit" class="boton">Cerrar el saldo inicial</button>
             </div>

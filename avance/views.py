@@ -4,7 +4,8 @@ Las abre y las edita la familia «Avance» (`avance.acceso.AVANCE`): consultan q
 los presupuestos o capturan avance; capturan solo los segundos. Todas muestran el % físico
 ponderado por el importe de Opus (`avance.porcentajes`). Los importes, solo la obra y el
 presupuesto, a quien ve costos y, sin la bolsa, sin lo que va en porcentaje; la hoja de captura,
-la partida y las posiciones no los muestran a nadie (ADR 0004).
+solo en el encabezado de cada grupo, con la misma regla; la partida y las posiciones no los
+muestran a nadie (ADR 0004).
 
     obra        -> arriba, la cifra de vivienda y aparte la de urbanización (ADR 0024); los
                    presupuestos vigentes de la obra con su %, filtrados por etapa y manzana (con
@@ -12,17 +13,20 @@ la partida y las posiciones no los muestran a nadie (ADR 0004).
                    por etapa o por manzana («Agrupar por»)
     presupuesto -> sus lotes con su %, con los mismos filtros y agrupados igual, cada grupo con
                    su % (o, sin lotes, su hoja de avance)
-    lote        -> la hoja del lote, por etiqueta con su %: varias a la vez, al mismo paso y con
-                   fotos que quedan en cada una; tocar un paso abre ese formulario con la
-                   partida marcada y el paso elegido, sin guardar nada
-    partida     -> una partida en un lote: captura con fotos y su historial
+    lote        -> la hoja del lote: la rejilla de captura (`avance.rejilla`), por etiqueta con
+                   su %; en «Hoy» de cada renglón, lo que cambió (cantidad contra su medida o
+                   %), y un solo envío que registra solo lo que cambia, con fotos que quedan en
+                   cada una
+    partida     -> una partida en un lote: captura con fotos (un atajo u «Otra», un % entero
+                   escrito o, si tiene medida del avance, la cantidad hecha contra ella) y su
+                   historial, con la cantidad de cada captura que la trae
     subida      -> la URL firmada para subir una foto de avance de la obra (la hoja y la partida)
     posiciones  -> cada partida en todos los lotes con su %, solo de consulta
     posicion    -> una partida en todos los lotes, solo de consulta, agrupados como en el
                    presupuesto y cada grupo con su %; la que una versión dejó sin lote, en su
                    propio grupo, sin %
 
-Subir el paso pide de una a cinco fotos; bajarlo, motivo (`avance.capturas.capturar`).
+Subir el avance pide de una a cinco fotos; bajarlo, motivo (`avance.capturas.capturar`).
 
 Lo que no es de un contratista se captura con el maistro mayor que hizo el trabajo (#233): uno
 para toda la hoja, de los activos de la obra, con el de la última captura con maistro en el lote
@@ -32,7 +36,7 @@ Mientras el saldo inicial de avance de la obra está abierto, nadie captura y la
 dicen; el saldo tiene sus propias pantallas (`avance.views_saldo`).
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from django.contrib import messages
 from django.http import Http404
@@ -40,8 +44,9 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
-from avance import acceso, capturas, hoja, pantallas, porcentajes, reglas, saldo_inicial
+from avance import acceso, capturas, hoja, pantallas, porcentajes, reglas, rejilla, saldo_inicial
 from avance.porcentajes import Montos
+from avance.porciento import porciento
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
 from obras import maistros
@@ -49,9 +54,6 @@ from obras.models import Obra
 from presupuesto import ficha_del_lote, vigente
 from presupuesto.agrupar import por_etiqueta
 from presupuesto.models import Lote, PartidaDeControl, Presupuesto
-
-# El rechazo de la hoja sin partida marcada o sin paso elegido.
-MARCA_Y_ELIGE = "Marca al menos una partida y elige el paso."
 
 
 def obra(request, obra_pk):
@@ -103,44 +105,48 @@ def lote(request, pk, lote_pk):
 def _hoja(request, presupuesto: Presupuesto, lote: Lote | None):
     captura = acceso.AVANCE.exigir(request.user, presupuesto.obra, envia=request.method == "POST")
     la_hoja = hoja.de(presupuesto, lote)
-    saldo_abierto = saldo_inicial.abierto(presupuesto.obra)
-    contexto = {
-        "obra": presupuesto.obra,
-        "presupuesto": presupuesto,
-        "hoja": la_hoja,
-        "saldo_abierto": saldo_abierto,
-        "captura": captura and bool(la_hoja.capturables) and not saldo_abierto,
-        "pasos": reglas.PASOS,
-        "error": "",
-        "tocada": None,
-        "marcadas": set(),
-        "paso_elegido": None,
-        "motivo": "",
-        "comentario": "",
-        "fotos": [],
-        "maximo_de_fotos": capturas.FOTOS,
-        **_selector_de_maistro(
-            presupuesto.obra,
-            [(fila.partida, fila.lote) for fila in la_hoja.capturables],
-            lote or presupuesto,
-        ),
-    }
+    vuelta = _Vuelta()
     if request.method == "POST":
         aqui = (
             reverse("avance:lote", args=[presupuesto.pk, lote.pk])
             if lote
             else reverse("avance:presupuesto", args=[presupuesto.pk])
         )
-        hecho = _capturar_en_la_hoja(request, la_hoja, aqui, contexto)
-        if hecho:
-            return hecho
-    contexto["de_la_hoja"] = porcentajes.de_la_hoja(la_hoja)
+        vuelta = _registrar_la_hoja(request, la_hoja)
+        if vuelta is None:
+            return redirect(aqui)
+        if vuelta.cambiaron:
+            la_hoja = hoja.de(presupuesto, lote)  # con lo que se registró y lo que cambió
+    saldo_abierto = saldo_inicial.abierto(presupuesto.obra)
+    de_la_hoja = porcentajes.de_la_hoja(la_hoja, montos=_montos(request.user, presupuesto.obra))
+    contexto = {
+        "obra": presupuesto.obra,
+        "presupuesto": presupuesto,
+        "hoja": la_hoja,
+        "de_la_hoja": de_la_hoja,
+        "rejilla": rejilla.de(la_hoja, de_la_hoja, vuelta.envio, vuelta.cambiaron),
+        "saldo_abierto": saldo_abierto,
+        "captura": captura and bool(la_hoja.capturables) and not saldo_abierto,
+        "error": vuelta.error,
+        "motivo": vuelta.motivo,
+        "comentario": vuelta.comentario,
+        "fotos": vuelta.fotos,
+        "maximo_de_fotos": capturas.FOTOS,
+        "pasos": reglas.ATAJOS,
+        **_selector_de_maistro(
+            presupuesto.obra,
+            [(fila.partida, fila.lote) for fila in la_hoja.capturables],
+            lote or presupuesto,
+            elegido=vuelta.maistro,
+        ),
+    }
     return render(request, "avance/hoja.html", contexto)
 
 
 def partida(request, pk):
     """La partida en un lote (`?lote=`; si no, el de hoy): su paso, la captura con fotos si se
-    puede y su historial."""
+    puede y su historial. Si tiene medida del avance (`vigente.medidas`), se captura en cantidad
+    contra ella o en %; la medida con que se registra la pone la captura, no el formulario."""
     elegida = get_object_or_404(_partidas(), pk=pk)
     obra = elegida.presupuesto.obra
     captura = acceso.AVANCE.exigir(request.user, obra, envia=request.method == "POST")
@@ -151,41 +157,53 @@ def partida(request, pk):
     aqui = reverse("avance:partida", args=[elegida.pk])
     if lote and lote.pk != elegida.lote_id:
         aqui += f"?lote={lote.pk}"
+    saldo_abierto = saldo_inicial.abierto(obra)
+    se_captura = captura and fila.capturable and not saldo_abierto
+    par = vigente.par_de_pk((elegida, lote))
+    medida = vigente.medidas([par])[par] if se_captura else None
     error, fotos = "", []
+    eleccion, otro = request.POST.get("paso", ""), request.POST.get("otro", "")
+    cantidad = request.POST.get("cantidad", "")
     if request.method == "POST":
         fichas = [f for f in request.POST.getlist("foto") if f]
-        paso = request.POST.get("paso", "")
         try:
-            creadas = capturas.capturar(
+            valor = reglas.valor_elegido(eleccion, otro, cantidad)
+            if valor is None:
+                raise capturas.CapturaRechazada(
+                    "Escribe la cantidad o elige el %." if medida else "Elige el %."
+                )
+            creadas = capturas.capturar_valores(
                 request.user,
                 obra,
-                [(elegida, lote)],
-                int(paso),
+                {(elegida, lote): valor},
                 motivo=request.POST.get("motivo", ""),
                 comentario=request.POST.get("comentario", ""),
                 fotos=fichas,
                 maistro=maistros.del_formulario(request.POST.get("maistro")),
             )
-        except ValueError:
-            error = "Elige el paso."
+        except reglas.ValorInvalido as rechazo:
+            error = str(rechazo)
         except capturas.SinAlmacenamiento as rechazo:
             error, fichas = str(rechazo), []  # no se le vuelve a preguntar por las fotos
         except capturas.CapturaRechazada as rechazo:
             error = str(rechazo)
         else:
-            _avisar(request, creadas, int(paso))
+            _avisar_de_la_partida(request, creadas, valor, elegida, par)
             return redirect(aqui)
         fotos = pantallas.fotos_subidas(obra, fichas)
-    saldo_abierto = saldo_inicial.abierto(obra)
     contexto = {
         "obra": obra,
         "partida": elegida,
         "fila": fila,
         "saldo_abierto": saldo_abierto,
-        "captura": captura and fila.capturable and not saldo_abierto,
-        "pasos": reglas.PASOS,
+        "captura": se_captura,
+        "medida": medida,
+        "cantidad": cantidad,
+        "pasos": reglas.ATAJOS,
+        "otra": reglas.OTRA,
         "error": error,
-        "paso_elegido": request.POST.get("paso", ""),
+        "paso_elegido": eleccion,
+        "otro": otro,
         "motivo": request.POST.get("motivo", ""),
         "comentario": request.POST.get("comentario", ""),
         "fotos": fotos,
@@ -287,77 +305,86 @@ def _lote_del_presupuesto(presupuesto: Presupuesto, pk: int) -> Lote:
     raise Http404
 
 
-def _capturar_en_la_hoja(request, la_hoja: hoja.Hoja, aqui: str, contexto: dict):
-    """Captura lo marcado (con las fotos, que quedan en cada captura) y redirige. Tocar un paso
-    en un renglón no captura: abre el formulario en masa con esa partida marcada y ese paso,
-    para subir las fotos. Si se toca un paso o se rechaza, deja en el contexto lo que se mandó
-    (y el error, si lo hay), para volver a pintar la hoja con lo marcado y sus fotos, y devuelve
-    None. Si el rechazo es que el almacenamiento no respondió, la hoja vuelve sin las fotos: no
-    se le pregunta otra vez por ellas. Lo marcado puede ser cualquier partida del lote: la que no
-    se captura (un envío armado a mano) la rechaza `capturas.capturar` con su porqué."""
-    por_pk = {fila.partida.pk: fila for fila in la_hoja.filas}
-    marcadas = {int(pk) for pk in request.POST.getlist("partida") if pk.isdigit()}
+@dataclass(frozen=True)
+class _Vuelta:
+    """Con qué vuelve a pintarse la hoja tras un envío que no termina en su misma hoja limpia: el
+    rechazo (`error`) con todo lo que se mandó, o los renglones que cambiaron mientras se
+    capturaba (pk de sus partidas), con lo escrito en ellos."""
+
+    error: str = ""
+    envio: rejilla.Envio | None = None
+    cambiaron: frozenset[int] = frozenset()
+    motivo: str = ""
+    comentario: str = ""
+    fotos: list = field(default_factory=list)
+    maistro: str | None = None  # el que se mandó; None al entrar
+
+
+def _registrar_la_hoja(request, la_hoja: hoja.Hoja) -> _Vuelta | None:
+    """Registra lo escrito en la hoja (`capturas.registrar`): cada renglón con su valor, en
+    cantidad o en %, y el % que tenía al abrir. Vacío no cambia nada. Si se registra todo lo que
+    traía, o no traía nada, deja el aviso y devuelve None: la hoja vuelve a sí misma, limpia. Si
+    no, devuelve la `_Vuelta` para volver a pintar la hoja: con
+    el rechazo y todo lo mandado (lo escrito en cada «Hoy», el motivo, el comentario, las fotos y
+    el maistro; sin las fotos si el almacenamiento no respondió), o, si algo cambió mientras se
+    capturaba, con el aviso de lo registrado y lo escrito solo en lo que cambió. Un renglón que no
+    se captura (un envío armado a mano) lo rechaza la captura con su porqué."""
+    obra = la_hoja.presupuesto.obra
+    envio = rejilla.leer(request.POST)
     motivo, comentario = request.POST.get("motivo", ""), request.POST.get("comentario", "")
     maistro = request.POST.get("maistro")
     fichas = [f for f in request.POST.getlist("foto") if f]
-    error, pk_tocada = "", None
-    boton_tocado = request.POST.get("tocar", "")  # «pk de la partida:paso»
-    if boton_tocado:
-        partida, _, paso = boton_tocado.partition(":")
-        if partida.isdigit() and _capturable(por_pk.get(int(partida))) and paso.isdigit():
-            pk_tocada = int(partida)
-            marcadas.add(pk_tocada)
-        else:
-            error = MARCA_Y_ELIGE
+    try:
+        valores, vistos = envio.para_capturar(la_hoja)
+        if not valores:
+            messages.info(request, "No escribiste ningún avance: no se registró nada.")
+            return None
+        registro = capturas.registrar(
+            request.user,
+            obra,
+            valores,
+            vistos=vistos,
+            motivo=motivo,
+            comentario=comentario,
+            fotos=fichas,
+            maistro=maistros.del_formulario(maistro),
+        )
+    except rejilla.EnvioRechazado as rechazo:
+        error = str(rechazo)
+    except capturas.SinAlmacenamiento as rechazo:
+        error, fichas = str(rechazo), []  # no se le vuelve a preguntar por las fotos
+    except capturas.CapturaRechazada as rechazo:
+        error = str(rechazo)
     else:
-        paso = request.POST.get("paso", "")
-        try:
-            filas = [por_pk[int(pk)] for pk in request.POST.getlist("partida")]
-            if not filas:
-                raise capturas.CapturaRechazada(MARCA_Y_ELIGE)
-            creadas = capturas.capturar(
-                request.user,
-                la_hoja.presupuesto.obra,
-                [(fila.partida, fila.lote) for fila in filas],
-                int(paso),
-                motivo=motivo,
-                comentario=comentario,
-                fotos=fichas,
-                maistro=maistros.del_formulario(maistro),
-            )
-        except (KeyError, ValueError):
-            error = MARCA_Y_ELIGE
-        except capturas.SinAlmacenamiento as rechazo:
-            error, fichas = str(rechazo), []
-        except capturas.CapturaRechazada as rechazo:
-            error = str(rechazo)
-        else:
-            _avisar(request, creadas, int(paso))
-            return redirect(aqui)
-    contexto.update(
-        error=error,
-        tocada=pk_tocada,
-        marcadas=marcadas,
-        paso_elegido=int(paso) if str(paso).isdigit() else None,
+        _avisar_del_registro(request, registro)
+        if not registro.cambiaron:
+            return None
+        cambiaron = frozenset(partida for partida, _ in registro.cambiaron)
+        return _Vuelta(envio=envio.solo(cambiaron), cambiaron=cambiaron, maistro=maistro)
+    return _Vuelta(
+        error,
+        envio,
         motivo=motivo,
         comentario=comentario,
-        fotos=pantallas.fotos_subidas(la_hoja.presupuesto.obra, fichas),
-        maistro_elegido=maistros.pk_del_formulario(maistro),
+        fotos=pantallas.fotos_subidas(obra, fichas),
+        maistro=maistro,
     )
-    return None
-
-
-def _capturable(fila: hoja.PartidaEnLaHoja | None) -> bool:
-    return fila is not None and fila.capturable
 
 
 def _selector_de_maistro(obra, pares, donde, *, elegido=None) -> dict:
     """Lo que pinta el selector de maistro de una captura: si se pide (algo de los `pares` no
     es de un contratista), los activos de la obra y el elegido: el que se mandó (`elegido`) o,
     al entrar, el de la última captura con maistro en `donde` (el lote, o el presupuesto sin
-    lotes) si sigue entre ellos."""
-    if not capturas.piden_maistro(pares):
-        return {"pide_maistro": False, "maistros": [], "maistro_elegido": None}
+    lotes) si sigue entre ellos. Y `con_maistro`, los pk de las partidas que lo llevan al
+    cambiar, para que la rejilla lo pida solo si cambia una de ellas."""
+    con_maistro = capturas.piden_maistro(pares)
+    if not con_maistro:
+        return {
+            "pide_maistro": False,
+            "maistros": [],
+            "maistro_elegido": None,
+            "con_maistro": set(),
+        }
     activos = list(maistros.de_la_obra(obra))
     if elegido is None:
         ultimo = capturas.ultimo_maistro(donde)
@@ -366,15 +393,63 @@ def _selector_de_maistro(obra, pares, donde, *, elegido=None) -> dict:
         "pide_maistro": True,
         "maistros": activos,
         "maistro_elegido": maistros.pk_del_formulario(elegido),
+        "con_maistro": {partida for partida, _ in con_maistro},
     }
 
 
 def _avisar(request, creadas, paso):
     if not creadas:
-        messages.info(request, f"Ya estaba en {paso} %: no se registró nada.")
+        messages.info(request, f"Ya estaba en {porciento(paso)}: no se registró nada.")
         return
     cuantas = "1 partida" if len(creadas) == 1 else f"{len(creadas)} partidas"
-    messages.success(request, f"Avance registrado: {cuantas} al {paso} %.")
+    messages.success(request, f"Avance registrado: {cuantas} al {porciento(paso)}.")
+
+
+def _avisar_del_registro(request, registro: capturas.Registro) -> None:
+    """El aviso tras registrar la hoja: cuántas partidas subieron, cuántas bajaron y cuántas
+    siguieron igual («Avance registrado: 1 subió, 1 bajó y 1 siguió igual.»); si no se registró
+    nada, cuántas siguieron igual. Aparte, cuántas cambiaron mientras se capturaba."""
+    if registro.creadas:
+        messages.success(request, f"Avance registrado: {_cuentas(registro)}.")
+    elif registro.siguieron_igual:
+        cuantas = _cuantas(registro.siguieron_igual, "siguió igual", "siguieron igual")
+        messages.info(request, f"{cuantas}: no se registró nada.")
+    if cambiaron := len(registro.cambiaron):
+        cuales = "1 partida cambió" if cambiaron == 1 else f"{cambiaron} partidas cambiaron"
+        messages.warning(
+            request,
+            f"{cuales} mientras capturabas: no se registr{'ó' if cambiaron == 1 else 'aron'}. "
+            f"Vuelve a revisarla{'' if cambiaron == 1 else 's'}.",
+        )
+
+
+def _cuentas(registro: capturas.Registro) -> str:
+    """«1 subió, 1 bajó y 1 siguió igual», «3 subieron; ninguna bajó ni siguió igual»."""
+    cuentas = [
+        (registro.subieron, "subió", "subieron"),
+        (registro.bajaron, "bajó", "bajaron"),
+        (registro.siguieron_igual, "siguió igual", "siguieron igual"),
+    ]
+    hechas = [_cuantas(n, una, varias) for n, una, varias in cuentas if n]
+    ninguna = [una for n, una, _ in cuentas if not n]
+    texto = hechas[0] if len(hechas) == 1 else f"{', '.join(hechas[:-1])} y {hechas[-1]}"
+    return f"{texto}; ninguna {' ni '.join(ninguna)}" if ninguna else texto
+
+
+def _cuantas(n: int, una: str, varias: str) -> str:
+    return f"{n} {una if n == 1 else varias}"
+
+
+def _avisar_de_la_partida(request, creadas, valor, partida, par):
+    """El aviso tras registrar en la partida: el % en que quedó o, si su cantidad la dejó en el %
+    que ya tenía, que sigue en él (el de hoy, que no cambió)."""
+    if creadas or not isinstance(valor, reglas.Cantidad):
+        _avisar(request, creadas, creadas[0].paso if creadas else valor)
+        return
+    sigue = capturas.pasos([par])[par]
+    messages.info(
+        request, f"«{partida.nombre}» sigue en {porciento(sigue)}: no hay cambio que registrar."
+    )
 
 
 def _montos(usuario, obra) -> Montos:

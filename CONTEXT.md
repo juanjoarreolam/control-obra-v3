@@ -196,7 +196,7 @@ Los acumulados de una obra en curso a su fecha de corte (avance, lo ya estimado,
 _Avoid_: Migración de historial
 
 **Saldo inicial de avance**:
-El paso de cada partida de control en cada ubicación al empezar el día de corte de una obra en curso. Control de obra lo abre (a lo más uno por obra, y solo si no hay capturas de avance), lo captura lote por lote y lo cierra una vez, no antes de la fecha de corte; mientras está abierto nadie captura avance en la obra, dirección no autoriza un contrato con contratista ni un cambio que le mete partidas, porque su paso base sale del saldo, el programa semanal lee el avance en 0 y lo avisa, la requisición propuesta no se genera y ninguna semana tiene cumplimiento; y cerrado no se reabre: lo que falte se corrige con capturas, que cuentan en su periodo contra él aunque sean del mismo día de corte. No cuenta en ningún periodo ni exige foto.
+El avance (% entero de 0 a 100) de cada partida de control en cada ubicación al empezar el día de corte de una obra en curso, capturado en % o en la cantidad de su medida, con el mismo valor que la captura de avance. Control de obra lo abre (a lo más uno por obra, y solo si no hay capturas de avance), lo captura lote por lote y lo cierra una vez, no antes de la fecha de corte; mientras está abierto nadie captura avance en la obra, dirección no autoriza un contrato con contratista ni un cambio que le mete partidas, porque el avance base de sus partidas sale del saldo, el programa semanal lee el avance en 0 y lo avisa, la requisición propuesta no se genera y ninguna semana tiene cumplimiento; y cerrado no se reabre: lo que falte se corrige con capturas, que cuentan en su periodo contra él aunque sean del mismo día de corte. «Copiar del lote anterior» copia el %, no la cantidad: 45 % de un lote con total 40 queda en 45 % en un lote con total 36, no en 18 de 36 (que sería 50 %). «Todo al 100 hasta aquí» deja 100 %, con la cantidad igual al total donde hay medida (40 de 40 M2). Al cerrarlo, sus capturas llevan la cantidad, el total y la unidad del saldo. No cuenta en ningún periodo ni exige foto.
 
 ### Personas y acceso
 
@@ -462,15 +462,19 @@ Monto sin IVA que la constructora adelanta a un contratista sobre su subcontrato
 _Avoid_: Anticipo (a secas: es el que adelanta el cliente)
 
 **Avance**:
-Porcentaje ejecutado, por pasos (0, 25, 50, 75 o 100 %), de una partida de control en una ubicación. De él sale el % físico de un lote, un presupuesto o una obra.
+% entero de 0 a 100, capturado en % o en la cantidad de su medida, de lo ejecutado de una partida de control en una ubicación. Se guarda el %, no la cantidad: una cantidad se convierte al % truncando, y el 100 solo llega con la partida completa (ADR 0031). De él sale el % físico de un lote, un presupuesto o una obra.
 
 **% físico**:
-Cuánto se ha ejecutado de lo que tiene partida de control: el importe de Opus de cada partida en la versión vigente, sin la bolsa de la obra, por su paso, entre ese mismo importe; es la misma cuenta en todas las pantallas. Avance lee aparte los presupuestos de vivienda y los de urbanización; solo el reporte de costo los junta, como el de la obra. Lo que ninguna partida cubre y las partidas que una versión dejó fuera de los lotes no entran, y se avisa que no entran: con su importe a quien ve costos, sin monto a los demás.
+Cuánto se ha ejecutado de lo que tiene partida de control: el importe de Opus de cada partida en la versión vigente, sin la bolsa de la obra, por su avance, entre ese mismo importe; es la misma cuenta en todas las pantallas. Avance lee aparte los presupuestos de vivienda y los de urbanización; solo el reporte de costo los junta, como el de la obra. Lo que ninguna partida cubre y las partidas que una versión dejó fuera de los lotes no entran, y se avisa que no entran: con su importe a quien ve costos, sin monto a los demás.
 _Avoid_: «Físico» de la carátula (es el importe de la estimación entre el monto vigente del contrato), ganado entre el total (ese total incluye lo que ninguna captura puede subir)
 
 **Captura de avance**:
-Registro, con la fecha de hoy y quien lo hizo, del paso de una partida de control en una ubicación, con comentario opcional; subir el paso exige de una a cinco fotos, y bajarlo, motivo. La captura en masa de la hoja de un lote lleva las mismas fotos para todas las partidas que marca. No se edita ni se borra: se corrige con otra captura, y el historial las conserva todas. Cuenta desde que se captura, sin revisión aparte, también en las partidas de un contratista; si la partida en esa ubicación no pertenece a un contratista, lleva el maistro mayor que hizo el trabajo, y si pertenece, la marca de que era de un contratista. Quién hizo cada cambio de paso queda así escrito al capturar, aunque el alcance cambie después.
+Registro, con la fecha de hoy y quien lo hizo, del avance de una partida de control en una ubicación, capturado en % o en la cantidad de su medida, con comentario opcional. Una captura en cantidad guarda además la instantánea de la cantidad, el total y la unidad con que se capturó, pero lo que cuenta es el %. Capturar el % que ya tiene, o una cantidad que da el mismo % (30 de 40 sobre una partida al 75 %), no crea nada, aunque sea de más sobre una partida al 100 %. Subir el avance exige de una a cinco fotos, y bajarlo, motivo. Las fotos de un envío de la hoja de un lote quedan en cada captura que el envío crea. No se edita ni se borra: se corrige con otra captura, y el historial las conserva todas. Cuenta desde que se captura, sin revisión aparte, también en las partidas de un contratista; si la partida en esa ubicación no pertenece a un contratista, lleva el maistro mayor que hizo el trabajo, y si pertenece, la marca de que era de un contratista. Quién hizo cada cambio de avance queda así escrito al capturar, aunque el alcance cambie después.
 _Avoid_: Edición de avance, actualización, avance reportado (los contratistas no capturan)
+
+**Medida del avance**:
+La cantidad y la unidad, en el lote de la captura y en la versión vigente, contra la que se mide el avance de una partida de control: «18 de 40 M2». Tiene medida una partida que es concepto (su renglón) y una de varios conceptos cuyos conceptos vigentes tienen todos la misma unidad, según la regla de unidades de Opus que compara sin mayúsculas, acentos, espacios ni puntos: con «M2» y «m2» se suman (120.50 + 378.30 = 498.80); con «M2» y «ML» no tiene medida. No tienen medida un agrupador (hasta que se decida cómo se mide), ni la partida con total en cero, unidad vacía, concepto en porcentaje o concepto fuera de la vigente; esas se capturan solo en %.
+_Avoid_: Unidad (a secas: también están la vivienda, la unidad de conteo, la unidad de compra y la unidad de Opus)
 
 **Mano de obra**:
 Personal propio de la constructora, organizado en cuadrillas que encabeza un maistro mayor; ejecuta las partidas de control que no pertenecen a un contratista y se paga fuera de la app, que solo registra su nómina semanal y sus cuotas de mano de obra.
@@ -497,7 +501,7 @@ El salario base por el factor de salario real (FSR) de su categoría: lo que le 
 _Avoid_: Salario integrado, costo de nómina
 
 **Valor ganado de mano de obra**:
-Lo que valía, a salario base, el trabajo de mano de obra propia que avanzó: por cada captura de avance con maistro mayor, el importe de mano de obra a salario base de la partida de control en su ubicación por el incremento de paso; se calcula con la versión vigente, en la semana de la obra de la captura, y se compara contra la nómina semanal por maistro y para la obra. A su lado va, como dato, el mismo importe a salario real; mientras la versión vigente no traiga el salario base, se calcula a salario real y se avisa. El del saldo inicial de avance no tiene maistro y se compara con la nómina previa. Se redondea a centavos, la mitad hacia arriba, una sola vez por semana y maistro mayor (y lo sin maistro) y una vez el del saldo inicial, no por captura; las diferencias, los totales y los acumulados se calculan sobre esas cifras.
+Lo que valía, a salario base, el trabajo de mano de obra propia que avanzó: por cada captura de avance con maistro mayor, el importe de mano de obra a salario base de la partida de control en su ubicación por el incremento de su avance; se calcula con la versión vigente, en la semana de la obra de la captura, y se compara contra la nómina semanal por maistro y para la obra. A su lado va, como dato, el mismo importe a salario real; mientras la versión vigente no traiga el salario base, se calcula a salario real y se avisa. El del saldo inicial de avance no tiene maistro y se compara con la nómina previa. Se redondea a centavos, la mitad hacia arriba, una sola vez por semana y maistro mayor (y lo sin maistro) y una vez el del saldo inicial, no por captura; las diferencias, los totales y los acumulados se calculan sobre esas cifras.
 _Avoid_: Valor ganado (a secas), producción
 
 **Estimación al cliente**:
@@ -531,7 +535,7 @@ Cobro periódico de un contrato con contratista (subcontrato o destajo) por su a
 _Avoid_: Estimación (a secas)
 
 **Monto del contrato con contratista**:
-Lo que un subcontrato o destajo ya traía estimado a su fecha de alta, más lo que sigue en su alcance de su paso base a 100 %, más lo devengado por lo que salió de él, con el paso con que salió (en negativo si salió por debajo de su paso base); sacar algo ya ejecutado no lo baja en lo que ya se ganó.
+Lo que un subcontrato o destajo ya traía estimado a su fecha de alta, más lo que sigue en su alcance de su avance base a 100 %, más lo devengado por lo que salió de él, con el avance con que salió (en negativo si salió por debajo de su avance base); sacar algo ya ejecutado no lo baja en lo que ya se ganó.
 
 **Importe de Opus del alcance**:
 Lo que valen en Opus al 100 %, con la versión vigente, las partidas × lote del alcance de un contrato con contratista, solo como referencia para pactar su precio: en un subcontrato, su importe completo (sin la bolsa de la obra para quien no la ve); en un destajo, solo su mano de obra a salario base o, si a algún presupuesto vigente de la obra le falta el salario base, la de todos los destajos de la obra a salario real, con aviso. Al registrar el precio de una posición se lee por lote; no lo tienen un lote retirado ni el lote viejo de una partida que ya es de otro.
@@ -551,7 +555,7 @@ Lo que se planea ejecutar en una obra desde la semana en curso hasta 4 semanas a
 _Avoid_: Programa de obra (a secas), programa de Opus
 
 **Actividad programada**:
-Renglón del programa semanal: una partida de control en una ubicación en una semana de la obra, con el paso de avance acumulado (0, 25, 50, 75 o 100) que se espera alcanzar al terminarla; el trabajo de la semana es la diferencia contra el mayor entre la semana anterior programada y el avance (sin semana anterior, contra el avance). No se programa una partida al 100 %, el paso esperado supera el avance al capturar y las semanas sucesivas no decrecen. Guarda quién la capturó por última vez. Su responsable no se captura: es el contratista que tiene esa partida en esa ubicación en su alcance, o mano de obra propia.
+Renglón del programa semanal: una partida de control en una ubicación en una semana de la obra, con el paso de avance acumulado (0, 25, 50, 75 o 100) que se espera alcanzar al terminarla; el trabajo de la semana es la diferencia contra el mayor entre la semana anterior programada y el avance (sin semana anterior, contra el avance). No se programa una partida al 100 %, el paso esperado supera el avance al capturar y las semanas sucesivas no decrecen. Guarda quién la capturó por última vez. Su responsable no se captura: es el contratista que tiene esa partida en esa ubicación en su alcance, o mano de obra propia. El programa sigue en pasos aunque la captura admita cualquier entero de 0 a 100, hasta la spec del programa: una partida al 99 % (99.9 de 100) se puede programar a 100, una al 100 % no, y una al 40 % se programa a 50, no a 25.
 
 **Cumplimiento semanal**:
 Qué parte de las actividades programadas de una semana congelada alcanzó el paso esperado, según las capturas de fecha dentro de la semana o anteriores; se calcula, no se guarda. Lo no cumplido se sugiere para la semana siguiente y el residente lo acepta con un clic.
@@ -599,7 +603,7 @@ Lo que de verdad ha costado una obra, sin IVA: el consumo del almacén, el deven
 _Avoid_: Costo ejercido, gasto, costo contable
 
 **Presupuesto ganado**:
-Lo que vale en Opus lo que ya avanzó: el importe de cada partida de control en su lote, con la versión vigente, por su paso. Para la obra es el numerador del % físico; por tipo de insumo, la parte de ese importe de cada tipo. Su parte de mano de obra va a salario real; el valor ganado de mano de obra es esa misma parte a salario base.
+Lo que vale en Opus lo que ya avanzó: el importe de cada partida de control en su lote, con la versión vigente, por su avance. Para la obra es el numerador del % físico; por tipo de insumo, la parte de ese importe de cada tipo. Su parte de mano de obra va a salario real; el valor ganado de mano de obra es esa misma parte a salario base.
 _Avoid_: Presupuesto devengado, avance financiero, valor ganado (a secas: se reserva para la mano de obra)
 
 **Tipo de insumo**:
@@ -611,5 +615,5 @@ El material que salió del almacén a una partida de control en un lote, valuado
 _Avoid_: Salidas (es el registro), gasto de material
 
 **Devengado de contratista**:
-Lo que un contratista ya ganó por su avance, estimado o no: el precio de cada posición de su alcance por el incremento de paso desde su paso base, sin IVA; es lo mismo que la app propone en su estimación de subcontrato. Es el costo real de los subcontratos y destajos; lo estimado y lo pagado se muestran a su lado.
+Lo que un contratista ya ganó por su avance, estimado o no: el precio de cada posición de su alcance por el incremento de su avance desde su avance base, sin IVA; es lo mismo que la app propone en su estimación de subcontrato. Es el costo real de los subcontratos y destajos; lo estimado y lo pagado se muestran a su lado.
 _Avoid_: Ejecutado, estimado (es lo que ya está en una estimación)

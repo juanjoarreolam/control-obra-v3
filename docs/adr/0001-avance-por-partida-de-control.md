@@ -1,5 +1,7 @@
 # El avance se captura por partida de control, no por concepto
 
+> **Enmienda del 2026-12-05** ([ADR 0031](0031-el-avance-se-captura-en-porcentaje-entero-o-en-la-cantidad-de-su-medida.md)). El avance ya no va «en % por pasos (0/25/50/75/100)»: es un % entero de 0 a 100, capturado en % o en la cantidad de su medida, y se guarda el %. Los pasos 0, 25, 50, 75 y 100 se quedan como atajos. Un agrupador como partida no tiene medida del avance y se sigue capturando en %, ahora libre. La cantidad es un dato de captura: no es otra forma de pagar ni de estimar. El texto original y las notas anteriores se conservan abajo.
+
 _Sustituido en parte por el [ADR 0011](0011-avance-por-partida-de-control-y-lote.md): la ubicación en vertical es el lote (edificio), y el nivel es una etiqueta de la partida de control._
 
 _Enmendado por el [ADR 0018](0018-un-concepto-tambien-puede-ser-partida-de-control.md): una partida de control puede ser también un concepto, y control de obra decide en cada rama hasta dónde bajar; la consecuencia «salvo que alguien elija ese concepto como partida de control» la app no la permitía hasta entonces._

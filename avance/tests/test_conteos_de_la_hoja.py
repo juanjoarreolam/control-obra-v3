@@ -14,6 +14,7 @@ import pytest
 from django.urls import reverse
 
 from avance import capturas
+from avance.tests.rejilla import en_porcentaje
 from avance.tests.utiles import el_maistro
 from compras.tests.utiles import arboleda
 from tests.consultas import Conteo, anotar_consultas, contar
@@ -54,14 +55,23 @@ def test_abrir_la_hoja_de_un_lote_no_arma_el_arbol_ni_lee_todas_las_partidas(
 
 
 def _captura_de_muros(g, archivos_en_memoria, **cambios) -> dict:
-    datos = {
-        "partida": [g.muros(1).pk],
+    """Muros del Edificio 1 al 50 % desde la hoja de su lote, con foto y maistro."""
+    datos = en_porcentaje(
+        [g.muros(1)],
+        50,
+        foto=[foto_de_avance(archivos_en_memoria, g.obra)],
+        maistro=el_maistro(g.obra).pk,
+    )
+    return datos | cambios
+
+
+def _captura_en_la_partida(g, archivos_en_memoria) -> dict:
+    """Al 50 % desde Avance › partida, con foto y maistro."""
+    return {
         "paso": "50",
         "foto": [foto_de_avance(archivos_en_memoria, g.obra)],
         "maistro": el_maistro(g.obra).pk,
-        "mandar": "1",
     }
-    return datos | cambios
 
 
 def test_guardar_una_captura_desde_la_hoja_no_arma_el_arbol_ni_lee_todas_las_partidas(
@@ -99,7 +109,7 @@ def test_la_captura_rechazada_por_falta_de_foto_no_arma_el_arbol_ni_lee_todas_la
     assert respuesta.status_code == 200
     assert contar(consultas) == Conteo(arboles=0, lecturas=0)
     assert texto(elemento(respuesta.text, "[data-rechazo]")) == (
-        "Subir el paso pide al menos una foto (hasta 5) de cómo quedó."
+        "Subir el avance pide al menos una foto (hasta 5) de cómo quedó."
     )
     assert capturas.pasos([muros])[(muros.pk, muros.lote_id)] == 0
 
@@ -123,7 +133,7 @@ def test_abrir_la_partida_no_arma_el_arbol_ni_lee_todas_las_partidas(
     assert respuesta.status_code == 200
     assert contar(consultas) == Conteo(arboles=0, lecturas=0)
     # Lo mismo que antes: su paso de hoy y la captura, que se puede.
-    assert texto(elemento(respuesta.text, "[data-paso-de-hoy]")) == "75 % paso de hoy"
+    assert texto(elemento(respuesta.text, "[data-paso-de-hoy]")) == "75 % avance de hoy"
     assert elemento(respuesta.text, "[data-captura-de-avance]")
 
 
@@ -134,7 +144,7 @@ def test_guardar_desde_la_partida_no_arma_el_arbol_ni_lee_todas_las_partidas(
     muros = g.muros(3)
     client.force_login(g.residente)
     url = reverse("avance:partida", args=[muros.pk])
-    datos = _captura_de_muros(g, archivos_en_memoria, partida=[])
+    datos = _captura_en_la_partida(g, archivos_en_memoria)
 
     with anotar_consultas() as consultas:
         respuesta = client.post(url, datos)

@@ -13,6 +13,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
+from avance import capturas
 from avance.tests.utiles import el_maistro, publicar_la_version_de_barda_y_losa
 from compras.tests.utiles import arboleda
 from obras.tests.utiles import asignar, crear_administrador, crear_obra, crear_usuario
@@ -201,6 +202,30 @@ def test_una_fecha_que_no_es_el_inicio_de_una_semana_se_rechaza(g):
 def test_solo_pasos_de_25(g, paso):
     with pytest.raises(ProgramaRechazado, match="25, 50, 75 o 100"):
         programar(g.residente, g.obra, g.muros(1), 1, paso)
+
+
+def test_programar_al_40_se_rechaza_y_capturar_el_avance_al_40_si_se_registra(
+    g, archivos_en_memoria
+):
+    """El programa sigue en pasos aunque el avance ya sea un % libre (#22): en la misma obra y la
+    misma partida, programar al 40 % se rechaza y capturar su avance al 40 % se registra."""
+    muros = g.muros(1)
+
+    with pytest.raises(ProgramaRechazado) as rechazo:
+        programar(g.residente, g.obra, muros, 1, 40)
+    capturar_con_foto(
+        archivos_en_memoria, g.residente, g.obra, [muros], 40, maistro=el_maistro(g.obra)
+    )
+
+    assert "El programa va por pasos: 25, 50, 75 o 100 %." in str(rechazo.value)
+    assert programado(muros) == {}
+    assert capturas.pasos([muros]) == {(muros.pk, muros.lote_id): 40}
+
+
+def test_la_actividad_programada_al_50_se_nombra_con_su_paso(g):
+    (actividad,) = programar(g.residente, g.obra, g.muros(1), 1, 50).guardadas
+
+    assert str(actividad).endswith(": 50 %")
 
 
 def test_todo_o_nada_salvo_en_parcial(g, archivos_en_memoria):

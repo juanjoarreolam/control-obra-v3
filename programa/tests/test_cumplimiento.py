@@ -318,3 +318,29 @@ def test_la_hoja_de_un_lote_ordena_sus_actividades_como_el_presupuesto(
         "Muro N2",
         "Muro N3",
     ]
+
+
+@pytest.mark.parametrize(
+    ("de_a", "cumplidas", "porcentaje"),
+    [(40, 1, 50), (49, 1, 50), (50, 2, 100)],
+    ids=["a_al_40", "a_al_49", "a_al_50"],
+)
+def test_el_porcentaje_libre_se_compara_contra_el_paso_programado(
+    time_machine, g, del_19, archivos_en_memoria, de_a, cumplidas, porcentaje
+):
+    """A (Muros) programada al 50 % y B (Cimentación) al 25 %, las dos capturadas dentro de la
+    semana: B al 40 % se cumple; A, solo si llega al 50 (#22)."""
+    a, b = g.muros(1), g.cimentacion(1)
+    programada_antes(time_machine, g.residente, g.obra, a, DEL_19, 50)
+    programada_antes(time_machine, g.residente, g.obra, b, DEL_19, 25)
+    capturado_el(time_machine, archivos_en_memoria, _dia(22), g.residente, g.obra, [a], de_a)
+    capturado_el(time_machine, archivos_en_memoria, _dia(22), g.residente, g.obra, [b], 40)
+
+    lote = cumplimiento.del_lote(g.presupuesto, a.lote, del_19)
+
+    assert {e.partida.nombre: e.cumplida for e in lote.actividades} == {
+        "Muros": de_a >= 50,
+        "Cimentación": True,
+    }
+    assert lote.cumplimiento == cumplimiento.Cumplimiento(cumplidas, 2)
+    assert lote.cumplimiento.porcentaje == porcentaje

@@ -1,9 +1,9 @@
-{% load reporte %}{% comment %}Las filas de un grupo del reporte por partida: `filas` (`reportes.costo.DeLaPartida`).{% endcomment %}
+{% load del_avance reporte %}{% comment %}Las filas de un grupo del reporte por partida: `filas` (`reportes.costo.DeLaPartida`).{% endcomment %}
 {% for fila in filas %}
   <tr data-fila-de-partida>
     <td class="costo__que" data-nombre-de-la-partida>{{ fila.nombre }}{% if fila.nota %}<br><span class="tenue">{{ fila.nota }}</span>{% endif %}</td>
     <td class="numero" data-etiqueta="Presupuesto">{{ fila.presupuesto|pesos }}</td>
-    <td class="numero" data-etiqueta="Paso">{% if not fila.fuera_de_la_vigente %}{{ fila.paso }} %{% endif %}</td>
+    <td class="numero" data-etiqueta="Avance">{% if not fila.fuera_de_la_vigente %}{{ fila.paso|porciento }}{% endif %}</td>
     <td class="numero" data-etiqueta="Ganado">{{ fila.ganado|pesos }}</td>
     <td class="numero" data-etiqueta="Real">{{ fila.real|pesos }}</td>
     <td class="numero" data-etiqueta="Diferencia">{{ fila.diferencia|pesos }}</td>

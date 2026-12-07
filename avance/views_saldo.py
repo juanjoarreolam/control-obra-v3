@@ -7,9 +7,13 @@ obra); lo consultan quienes consultan el avance. Ninguna muestra importes (ADR 0
                               «Agrupar por»), qué está pendiente, y cerrarlo
     abrir_saldo            -> abre el saldo (o lleva al que se captura)
     cerrar_saldo           -> lo cierra: sus pasos quedan como capturas a la fecha de corte
-    saldo_del_lote         -> un lote, en el orden del presupuesto, con sus dos atajos
+    saldo_del_lote         -> un lote, en el orden del presupuesto, con sus dos atajos; cada
+                              partida con los atajos y «Otra», para un % entero libre, y si
+                              tiene medida del avance, la cantidad hecha contra ella
     saldo_del_presupuesto  -> lo mismo en un presupuesto sin lotes
 """
+
+from dataclasses import dataclass
 
 from django.contrib import messages
 from django.http import Http404
@@ -153,12 +157,10 @@ def _captura(request, presupuesto: Presupuesto, lote: Lote | None):
     error = ""
     if request.method == "POST":
         try:
-            pasos = _pasos_enviados(request, presupuesto, lote, filas)
-            saldo_inicial.guardar(presupuesto, lote, pasos)
+            valores = _valores_enviados(request, presupuesto, lote, filas)
+            saldo_inicial.guardar(presupuesto, lote, valores)
         except saldo_inicial.SaldoRechazado as rechazo:
             error = str(rechazo)
-            for fila in filas:
-                fila.paso = _paso(request, fila)
         else:
             messages.success(request, f"Guardado: {lote.nombre if lote else presupuesto.nombre}.")
             if request.POST.get("siguiente") and siguiente:
@@ -171,8 +173,9 @@ def _captura(request, presupuesto: Presupuesto, lote: Lote | None):
         "lote": lote,
         "saldo": el_saldo,
         "captura": edita and el_saldo.abierto,
-        "filas": filas,
-        "pasos": reglas.PASOS,
+        "renglones": _renglones(request, filas, devuelto=bool(error)),
+        "pasos": reglas.ATAJOS,
+        "otra": reglas.OTRA,
         "anterior": anterior,
         "siguiente": siguiente,
         "error": error,
@@ -180,27 +183,80 @@ def _captura(request, presupuesto: Presupuesto, lote: Lote | None):
     return render(request, "avance/saldo_lote.html", contexto)
 
 
-def _pasos_enviados(request, presupuesto, lote, filas) -> dict:
-    """Lo que se mandó de cada partida que entra en el saldo, con el atajo aplicado:
-    «todo al 100 hasta esta partida» (`hasta`) o «copiar del lote anterior» (`copiar`). Si un
-    paso no es número va como None: `saldo_inicial.guardar` lo rechaza."""
+def _valores_enviados(request, presupuesto, lote, filas) -> dict:
+    """Lo que se mandó de cada partida que entra en el saldo (`reglas.valor_elegido`: un %, una
+    cantidad o None, sin cambio), con el atajo aplicado: «todo al 100 hasta esta partida»
+    (`hasta`: la cantidad igual al total donde hay medida, 100 % donde no) o «copiar del lote
+    anterior» (`copiar`: el % de cada una). `SaldoRechazado` con su porqué si un valor no se
+    lee: no se guarda nada."""
     entran = [fila for fila in filas if not fila.pendiente]
-    pasos = {fila.partida.pk: _paso(request, fila) for fila in entran}
+    try:
+        valores = {fila.partida.pk: _valor(request, fila) for fila in entran}
+    except reglas.ValorInvalido as rechazo:
+        raise saldo_inicial.SaldoRechazado(str(rechazo)) from None
     hasta = request.POST.get("hasta", "")
     if hasta.isdigit():
         pks = [fila.partida.pk for fila in entran]
         if int(hasta) not in pks:
             raise saldo_inicial.SaldoRechazado("Esa partida no es de este lote.")
-        pasos |= dict.fromkeys(pks[: pks.index(int(hasta)) + 1], 100)
+        valores |= {
+            fila.partida.pk: reglas.Cantidad(fila.medida.total) if fila.medida else 100
+            for fila in entran[: pks.index(int(hasta)) + 1]
+        }
     if request.POST.get("copiar") and lote is not None:
         copiados = saldo_inicial.del_lote_anterior(presupuesto, lote)
-        pasos |= {pk: paso for pk, paso in copiados.items() if pk in pasos}
-    return pasos
+        valores |= {pk: paso for pk, paso in copiados.items() if pk in valores}
+    return valores
 
 
-def _paso(request, fila) -> int | None:
-    """El paso mandado de la fila; el guardado si no vino; None si no es un número."""
-    enviado = request.POST.get(f"paso-{fila.partida.pk}", "")
-    if not enviado:
-        return fila.paso
-    return int(enviado) if enviado.isdigit() else None
+@dataclass(frozen=True)
+class _Renglon:
+    """Una fila del lote con lo que trae su control del valor (`avance/_valor_de_avance.html`):
+    lo elegido (el atajo, `reglas.OTRA` o vacío), lo escrito en «Otra» y la cantidad escrita."""
+
+    fila: saldo_inicial.PartidaEnElSaldo
+    elegido: str = ""
+    escrito: str = ""
+    cantidad: str = ""
+
+    @classmethod
+    def mandado(cls, post, fila) -> "_Renglon":
+        """Lo que se mandó en el control de la fila: `paso-<pk>`, `otro-<pk>` y
+        `cantidad-<pk>`, el único lugar que lee esos nombres."""
+        pk = fila.partida.pk
+        return cls(
+            fila,
+            post.get(f"paso-{pk}", ""),
+            post.get(f"otro-{pk}", ""),
+            post.get(f"cantidad-{pk}", ""),
+        )
+
+    @property
+    def valor(self):
+        """La cantidad, el atajo o «Otra» (`reglas.valor_elegido`)."""
+        return reglas.valor_elegido(self.elegido, self.escrito, self.cantidad)
+
+
+def _valor(request, fila):
+    """El valor mandado de la fila (`_Renglon.valor`)."""
+    return _Renglon.mandado(request.POST, fila).valor
+
+
+def _renglones(request, filas, *, devuelto: bool) -> list[_Renglon]:
+    """Cada fila con lo que pinta su control. Al entrar, la partida sin medida trae lo guardado en
+    %: un atajo si lo es y, si no, «Otra» con su %. La que tiene medida, y lo guardado en cantidad,
+    van sin nada: vacío es sin cambio (lo guardado se lee en el renglón), así que reenviar el lote
+    sin tocarlo no recalcula la cantidad con el total de hoy, y sin JavaScript, donde una opción
+    marcada no se desmarca, escribir la cantidad no choca con un % (`reglas.valor_elegido`). Si el
+    envío vuelve con un error, lo que se mandó, para corregirlo sin escribirlo otra vez."""
+    renglones = []
+    for fila in filas:
+        if devuelto:
+            renglones.append(_Renglon.mandado(request.POST, fila))
+        elif fila.medida or fila.en_cantidad:
+            renglones.append(_Renglon(fila))
+        elif fila.paso in reglas.ATAJOS:
+            renglones.append(_Renglon(fila, elegido=str(fila.paso)))
+        else:
+            renglones.append(_Renglon(fila, elegido=reglas.OTRA, escrito=str(fila.paso)))
+    return renglones

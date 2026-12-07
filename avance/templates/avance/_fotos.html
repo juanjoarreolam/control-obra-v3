@@ -1,12 +1,12 @@
-{% comment %}La subida de fotos de una captura de avance (static/js/fotos-de-avance.js): {% include "avance/_fotos.html" with ayuda="…" %} con `fotos` (las ya subidas de un formulario que vuelve con errores) y `maximo_de_fotos`; con `enfocar`, la subida toma el foco (la hoja, al tocar un paso). El formulario lleva data-subida y data-maximo.{% endcomment %}
+{% comment %}La subida de fotos de una captura de avance (static/js/fotos-de-avance.js): {% include "avance/_fotos.html" with ayuda="…" %} con `fotos` (las ya subidas de un formulario que vuelve con errores) y `maximo_de_fotos`. El formulario lleva data-subida y data-maximo.{% endcomment %}
 <div class="fotos-de-avance">
-  <label for="fotos-de-avance"><strong>Fotos (al subir el paso, de 1 a {{ maximo_de_fotos }})</strong></label>
-  <input type="file" id="fotos-de-avance" accept="image/*" multiple data-fotos{% if enfocar %} autofocus{% endif %}>
+  <label for="fotos-de-avance"><strong>Fotos (al subir el avance, de 1 a {{ maximo_de_fotos }})</strong></label>
+  <input type="file" id="fotos-de-avance" accept="image/*" multiple data-fotos>
   <p class="tenue" data-estado-fotos aria-live="polite">{% if fotos %}{{ fotos|length }} foto{{ fotos|length|pluralize }} lista{{ fotos|length|pluralize }}.{% else %}{{ ayuda }}{% endif %}</p>
   <ul class="fotos-de-avance__lista" data-vistas>
     {% for ficha, ver in fotos %}
       <li><input type="hidden" name="foto" value="{{ ficha }}"><img loading="lazy" decoding="async" src="{{ ver }}" alt="Foto {{ forloop.counter }}"></li>
     {% endfor %}
   </ul>
-  <noscript><p class="errores">Para subir fotos hace falta tener JavaScript activado; sin fotos solo se puede bajar el paso.</p></noscript>
+  <noscript><p class="errores">Para subir fotos hace falta tener JavaScript activado; sin fotos solo se puede bajar el avance.</p></noscript>
 </div>

@@ -1,19 +1,27 @@
-{% comment %}Una partida en la hoja de avance: {% include "avance/_fila.html" %} con `fila`, `captura` y `pasos`.{% endcomment %}
-<li class="avance__renglon{% if not fila.capturable %} avance__renglon--solo{% endif %}" id="partida-{{ fila.partida.pk }}" data-renglon="{{ fila.partida.pk }}">
-  <div class="avance__partida">
-    {% if captura and fila.capturable %}
-      <input type="checkbox" name="partida" value="{{ fila.partida.pk }}" id="marcar-{{ fila.partida.pk }}"{% if fila.partida.pk in marcadas %} checked{% endif %} aria-label="Marcar {{ fila.partida.nombre }}">
-    {% endif %}
-    <a href="{% url 'avance:partida' fila.partida.pk %}{% if fila.lote %}?lote={{ fila.lote.pk }}{% endif %}" data-nombre>{{ fila.partida.nombre }}</a>
-    <span class="avance__actual" data-paso>{{ fila.paso }} %</span>
-  </div>
-  {% if captura and fila.capturable %}
-    <div class="avance__pasos" role="group" aria-label="Paso de {{ fila.partida.nombre }}">
-      {% for paso in pasos %}
-        <button type="submit" name="tocar" value="{{ fila.partida.pk }}:{{ paso }}" class="avance__paso" aria-pressed="{% if paso == fila.paso %}true{% else %}false{% endif %}">{{ paso }}</button>
-      {% endfor %}
-    </div>
-  {% elif not fila.capturable %}
-    <p class="tenue">{{ fila.solo_lectura|capfirst }}: su avance se ve, pero no se captura.</p>
+{% load del_avance del_almacen %}{% comment %}Un renglón de la rejilla de la hoja de avance: {% include "avance/_fila.html" %} con `renglon` (`avance.rejilla.Renglon`) y `captura` (si la hoja captura: con «Hoy», «Nuevo %» y «Δ»).
+
+La partida, con su nombre abreviado (`PartidaDeControl.nombre_abreviado`: el agrupador como subtítulo y el completo a la mano); su medida del avance (Unidad y Total, con todos sus decimales; «—» sin medida); lo que llevaba: la cantidad de su última captura o la derivada del %, marcada (`reglas.llevaba`), y su %; y el campo «Hoy», vacío al abrir, en la cantidad acumulada contra su medida o, sin ella, en %, con el % que tenía al abrir (`tenia-<pk>`). «Nuevo %» y «Δ» no traen cifra.
+
+Con lo que lee static/js/rejilla-de-avance.js en «Hoy»: la medida (`data-medida-total`, exacto; `data-medida-vista`, como se lee en Total; `data-medida-unidad`) y si cambiarla pide maistro (`data-con-maistro`, de `con_maistro`: no es de un contratista).
+
+En el celular (por debajo de 64rem) el renglón es una línea de la lista (`data-corto`): el nombre abreviado, «Llevaba X de Y» en su medida (derivada, marcada; sin medida no va) y su % a la derecha (`data-corto-paso`, al final de la celda: lo de escritorio se lee antes); static/js/hoja-de-avance-en-el-celular.js la vuelve el botón que abre el panel inferior.
+
+Marcas para las pruebas: `data-renglon` (el renglón), `data-partida`, `data-corto`, `data-corto-nombre`, `data-corto-llevaba`, `data-corto-derivada`, `data-corto-paso`, `data-subtitulo`, `data-nombre` (con el nombre completo en `title`), `data-unidad`, `data-total`, `data-llevaba`, `data-cantidad` y `data-derivada`, `data-paso` (su %), `data-hoy`, `data-nuevo`, `data-delta`, `data-solo-lectura` y `data-cambio` (cambió mientras se capturaba).{% endcomment %}{% with fila=renglon.fila medida=renglon.medida llevaba=renglon.llevaba nombre=renglon.fila.partida.nombre_abreviado %}
+<tr class="{% if not fila.capturable %}renglon--apagado{% endif %}" id="partida-{{ fila.partida.pk }}" data-renglon="{{ fila.partida.pk }}">
+  <th scope="row" class="celda--titulo" data-partida>
+    <span class="renglon-corto" data-corto><span class="renglon-corto__nombre" data-corto-nombre>{{ nombre.nombre }}</span>{% if llevaba.cantidad is not None %}<span class="renglon-corto__llevaba"><span data-corto-llevaba>Llevaba {{ llevaba.cantidad|con_sus_decimales }} de {{ medida.total|con_sus_decimales }} {{ medida.unidad }}</span>{% if llevaba.derivada %} {% include "avance/_derivada.html" with marca="data-corto-derivada" %}{% endif %}</span>{% endif %}</span>
+    {% if nombre.subtitulo %}<span class="tenue" data-subtitulo>{{ nombre.subtitulo }}</span><br>{% endif %}
+    <a href="{% url 'avance:partida' fila.partida.pk %}{% if fila.lote %}?lote={{ fila.lote.pk }}{% endif %}" title="{{ nombre.completo }}" data-nombre>{{ nombre.nombre }}</a>
+    {% if not fila.capturable %}<span class="tenue" data-solo-lectura>{{ fila.solo_lectura|capfirst }}: su avance se ve, pero no se captura.</span>{% endif %}
+    {% if renglon.cambio %}<span class="errores" data-cambio>Cambió mientras capturabas: vuelve a revisarlo.</span>{% endif %}
+    <span class="renglon-corto__paso" data-corto-paso>{{ fila.paso|porciento }}</span>
+  </th>
+  <td data-etiqueta="Unidad" data-unidad>{% if medida %}{{ medida.unidad }}{% else %}—{% endif %}</td>
+  <td class="numero" data-etiqueta="Total" data-total>{% if medida %}{{ medida.total|con_sus_decimales }}{% else %}—{% endif %}</td>
+  <td class="numero" data-etiqueta="Llevaba" data-llevaba>{% if llevaba.cantidad is not None %}{% if llevaba.derivada %}{% include "avance/_derivada.html" with marca="data-derivada" %} {% endif %}<span data-cantidad>{{ llevaba.cantidad|con_sus_decimales }}</span> · {% endif %}<span data-paso>{{ fila.paso|porciento }}</span></td>
+  {% if captura %}
+    <td data-etiqueta="Hoy" data-hoy{% if fila.capturable %}{% if medida %} data-medida-total="{{ medida.total|exacta }}" data-medida-vista="{{ medida.total|con_sus_decimales }}" data-medida-unidad="{{ medida.unidad }}"{% endif %}{% if fila.partida.pk in con_maistro %} data-con-maistro{% endif %}{% endif %}>{% if fila.capturable %}<input type="hidden" name="tenia-{{ fila.partida.pk }}" value="{{ renglon.tenia }}"><input type="text" name="{{ renglon.campo }}" value="{{ renglon.escrito }}" {% if renglon.en_cantidad %}inputmode="decimal"{% else %}inputmode="numeric"{% endif %} size="8" autocomplete="off" aria-label="Hoy, {% if renglon.en_cantidad %}cantidad acumulada hecha{% else %}en %{% endif %}: {{ nombre.completo }}"> <span class="tenue">{% if renglon.en_cantidad %}de {{ medida.total|con_sus_decimales }} {{ medida.unidad }}{% else %}%{% endif %}</span>{% endif %}</td>
+    <td class="numero" data-etiqueta="Nuevo %" data-nuevo></td>
+    <td class="numero" data-etiqueta="Δ" data-delta></td>
   {% endif %}
-</li>
+</tr>{% endwith %}

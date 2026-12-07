@@ -8,7 +8,12 @@ from decimal import Decimal as D
 import pytest
 from django.urls import reverse
 
-from avance.tests.utiles import con_importes_redondos, edificio_1_con_diez, el_maistro
+from avance.tests.utiles import (
+    con_importes_redondos,
+    edificio_1_con_diez,
+    el_maistro,
+    importes_redondos,
+)
 from cuentas.acciones import Accion
 from cuentas.models import Rol
 from cuentas.tests.montos import muestra_monto
@@ -121,8 +126,12 @@ def test_dentro_del_lote_cada_etiqueta_muestra_su_porcentaje(
         client.get(reverse("avance:lote", args=[diez[0].presupuesto.pk, diez[0].lote_id]))
     )
 
-    assert re.search(r"<h2[^>]*><span>PB</span>[^<]*<span[^>]*>66.7 %</span>", html)
-    assert re.search(r"<h2[^>]*><span>N1</span>[^<]*<span[^>]*>0 %</span>", html)
+    def del_grupo(etiqueta: str) -> str:
+        banda = elemento(elemento(html, f"[data-grupo={etiqueta}]"), "[data-banda]")
+        return texto(elemento(banda, "[data-avance-del-grupo]"))
+
+    assert del_grupo("PB") == "66.7 %"
+    assert del_grupo("N1") == "0 %"
 
 
 def test_por_posicion_cada_partida_muestra_su_porcentaje_en_todos_los_lotes(
@@ -552,3 +561,30 @@ def test_el_aviso_dice_el_mismo_importe_sin_la_bolsa_a_todo_el_que_ve_costos(
             aviso = elemento(_texto(client.get(url)), "[data-no-entra]")
             assert "$39,997.33" in aviso, (quien, url)
             assert not muestra_monto(aviso, D("40082.40")), (quien, url)
+
+
+def test_el_lote_pondera_el_porcentaje_libre_y_solo_cuenta_al_100_la_completa(
+    client, obra, control, direccion, residente_sin_costos, archivos_en_memoria
+):
+    """El % libre (#22): en el Edificio 1, Muros (A, $1,000.00) al 40 %, Cimentación (B,
+    $3,000.00) al 100 % y Limpieza (C, $2,000.00) al 99 %: 5,380 de 6,000, el 89.7 %. A redondeada
+    a 50 daría 91.3 % y a 25, 87.2 %. C, al 99 %, no cuenta entre las del 100 %."""
+    contenido = importes_redondos(muros=1000, cimentacion=3000, limpieza=2000)
+    presupuesto = publicar_sintetico(obra, contenido, nivel_de_lotificacion=2).presupuesto
+    partidas.elegir(control, presupuesto, [renglon_de_opus(presupuesto, i) for i in (21, 23, 25)])
+    del_1 = {p.nombre: p for p in vigente.partidas(presupuesto) if p.lote.nombre == EDIFICIO_1}
+    chuy = el_maistro(obra)
+    for nombre, paso in (("Muros", 40), ("Cimentación", 100), ("Limpieza", 99)):
+        capturar_con_foto(archivos_en_memoria, control, obra, [del_1[nombre]], paso, maistro=chuy)
+    url = reverse("avance:presupuesto", args=[presupuesto.pk])
+    lote = del_1["Muros"].lote_id
+
+    client.force_login(direccion)
+    con_costos = texto(elemento(client.get(url).content.decode(), f"[data-lote={lote}]"))
+    client.force_login(residente_sin_costos)
+    sin_costos = texto(elemento(client.get(url).content.decode(), f"[data-lote={lote}]"))
+
+    assert "1 de 3 al 100 %" in con_costos and "89.7 %" in con_costos
+    assert "de $6,000.00" in con_costos
+    assert "1 de 3 al 100 %" in sin_costos and "89.7 %" in sin_costos
+    assert "$" not in sin_costos

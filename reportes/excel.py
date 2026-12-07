@@ -77,7 +77,7 @@ def por_partida(reporte: costo.PorPartida) -> bytes:
         "Partida de control",
         "Del presupuesto",
         "Presupuesto",
-        "Paso %",
+        "Avance %",
         "Ganado",
         "Real",
         "Diferencia",
