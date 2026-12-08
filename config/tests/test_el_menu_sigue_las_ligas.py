@@ -80,7 +80,7 @@ from programa import actividades
 from programa.reglas import Cambio
 from subcontratos import contratos as subcontratos
 from subcontratos import estimaciones as estimaciones_de_subcontrato
-from subcontratos.tests.utiles import contratista, en_lotes
+from subcontratos.tests.utiles import contratista, empresa, en_lotes
 from tests.elementos import elemento, elementos
 from tests.fotos_de_avance import capturar_con_foto
 
@@ -232,6 +232,8 @@ def _subcontratos(g, con_todo, memoria):
         g.obra,
         tipo="destajo",
         contratista=contratista(),
+        empresa=empresa(),
+        dias_de_credito=0,
         iva=D("16"),
         retenciones=[subcontratos.RetencionDelAlta(subcontratos.RETENCION, D("5"))],
     )

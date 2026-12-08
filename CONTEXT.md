@@ -439,10 +439,10 @@ _Avoid_: Conteo físico (ese se autoriza)
 ### Ejecución y cobro
 
 **Subcontrato**:
-Contrato con un contratista, a nombre de una empresa, con anticipo, retenciones al contratista y días de crédito, cuyo alcance son partidas de control en ciertas ubicaciones y que se paga mediante estimaciones de subcontrato.
+Contrato con un contratista, a nombre de la empresa que le paga, con anticipo, retenciones al contratista y días de crédito (cero: de contado), cuyo alcance son partidas de control en ciertas ubicaciones y que se paga mediante estimaciones de subcontrato. La empresa y los días los pide el alta, que propone la última empresa usada con ese contratista; quien edita contratos con contratista en la obra los cambia en cualquier estado, sin cambio al contrato, y la empresa no se vacía una vez puesta. Cada estimación congela al autorizarse los días de su contrato: los días nuevos valen para las que se autoricen después. Un contrato de antes de Pagos que aún no tiene empresa sale como «Sin empresa».
 
 **Destajo**:
-Trabajo encargado a un contratista que encabeza una cuadrilla, cuyo alcance son partidas de control en ciertas ubicaciones, y que se paga por su avance, normalmente cada semana.
+Trabajo encargado a un contratista que encabeza una cuadrilla, cuyo alcance son partidas de control en ciertas ubicaciones, y que se paga por su avance, normalmente cada semana. Como el subcontrato, lleva la empresa que le paga y sus días de crédito, con las mismas reglas.
 _Avoid_: Subcontrato
 
 **Retención al contratista**:

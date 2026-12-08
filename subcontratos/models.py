@@ -9,6 +9,7 @@ from django.db import models
 from django.db.models import Q
 from django.db.models.functions import Lower
 
+from compras.models import Empresa
 from cuentas import fechas
 from cuentas.models import Contratista
 from obras.models import Obra
@@ -40,12 +41,29 @@ class ContratoConContratista(models.Model):
     su paso base a 100 %, más lo devengado por lo que salió (`contratos.monto`). Los saldos a la
     fecha de alta (lo ya estimado, el anticipo por amortizar y lo retenido de cada una de sus
     retenciones al contratista, `RetencionDelContrato`) son de un contrato que ya iba antes de la
-    app (en cero para uno nuevo)."""
+    app (en cero para uno nuevo).
+
+    Lleva la empresa que le paga al contratista y sus días de crédito (cero: de contado; spec
+    #35): los pide el alta y, en cualquier estado, los cambia quien edita contratos en la obra sin
+    un cambio al contrato (`contratos.cambiar_empresa_y_dias`); la empresa no se vacía una vez
+    puesta. Los contratos de antes de la spec quedaron sin empresa y de contado."""
 
     obra = models.ForeignKey(Obra, on_delete=models.PROTECT, related_name="+")
     numero = models.PositiveIntegerField("número", help_text="Consecutivo por obra: C-1, C-2…")
     tipo = models.CharField(max_length=12, choices=TipoDeContrato.choices)
     contratista = models.ForeignKey(Contratista, on_delete=models.PROTECT, related_name="+")
+    empresa = models.ForeignKey(
+        Empresa,
+        on_delete=models.PROTECT,
+        null=True,
+        related_name="+",
+        help_text="La que le paga al contratista. Vacía solo en los contratos de antes de Pagos.",
+    )
+    dias_de_credito = models.PositiveIntegerField(
+        "días de crédito",
+        default=0,
+        help_text="Cero: de contado. Valen para las estimaciones que se autoricen después.",
+    )
     estado = models.CharField(
         max_length=14, choices=EstadoDeContrato.choices, default=EstadoDeContrato.BORRADOR
     )
@@ -349,7 +367,8 @@ class EstadoDeEstimacion(models.TextChoices):
 class EstimacionDeSubcontrato(models.Model):
     """Lo que se le paga a un contratista (subcontrato o destajo) por los incrementos de paso
     validados de su alcance, con su carátula (#227). Las reglas viven en
-    `subcontratos.estimaciones` y la carátula en `subcontratos.caratula`.
+    `subcontratos.estimaciones` y la carátula en `subcontratos.caratula`. Al autorizarse congela
+    los días de crédito de su contrato (spec #35): Pagos la vence a esos días de su autorización.
 
     El borrador no guarda lo calculado: su fila existe desde que control de obra le captura algo
     (periodo, deducciones, sobrescrituras) y solo guarda eso; sus renglones y su carátula se
@@ -397,6 +416,11 @@ class EstimacionDeSubcontrato(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
     )
     autorizada_en = models.DateTimeField(null=True)
+    dias_de_credito = models.PositiveIntegerField(
+        "días de crédito",
+        default=0,
+        help_text="Los de su contrato al autorizarla; cero en las autorizadas antes de Pagos.",
+    )
     rechazada_por = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
     )

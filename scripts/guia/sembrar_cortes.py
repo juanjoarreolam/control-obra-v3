@@ -292,6 +292,8 @@ def contratos_con_contratistas(d: Demo):
             obra,
             tipo=TipoDeContrato.DESTAJO,
             contratista=d.reyes,
+            empresa=Empresa.objects.get(clave="CIMA"),
+            dias_de_credito=0,
             iva=D("16"),
             retenciones=[contratos.RetencionDelAlta(contratos.RETENCION, D("5"))],
         )
@@ -379,6 +381,8 @@ def contratos_con_contratistas(d: Demo):
             obra,
             tipo=TipoDeContrato.SUBCONTRATO,
             contratista=d.rocha,
+            empresa=Empresa.objects.get(clave="CIMA"),
+            dias_de_credito=0,
             iva=D("16"),
             retenciones=[contratos.RetencionDelAlta(contratos.RETENCION, D("5"))],
         )

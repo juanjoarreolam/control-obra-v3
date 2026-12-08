@@ -1,12 +1,15 @@
+import json
 from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 
 from django import forms
 
+from compras import empresas
 from compras.forms_pagos import FormularioDePago
 from cuentas.models import Contratista
 from cuentas.pesos import pesos
+from subcontratos import contratos
 from subcontratos.contratos import RetencionDelAlta
 from subcontratos.models import LARGO_DEL_NOMBRE_DE_RETENCION, RetencionDelContrato, TipoDeContrato
 
@@ -46,6 +49,24 @@ def _descripcion() -> forms.CharField:
     )
 
 
+def _empresa() -> forms.ModelChoiceField:
+    return forms.ModelChoiceField(
+        empresas.todas(),
+        label="Empresa que le paga",
+        empty_label="Elige la empresa",
+        help_text="Desde la que contabilidad le paga al contratista.",
+    )
+
+
+def _dias_de_credito() -> forms.IntegerField:
+    return forms.IntegerField(
+        label="Días de crédito",
+        min_value=0,
+        help_text="0: de contado. Valen para las estimaciones que se autoricen después.",
+        widget=forms.NumberInput(attrs={"inputmode": "numeric", "step": "1"}),
+    )
+
+
 class FormularioDeContrato(forms.Form):
     """El alta y los datos del contrato en borrador."""
 
@@ -53,6 +74,8 @@ class FormularioDeContrato(forms.Form):
     contratista = forms.ModelChoiceField(
         Contratista.objects.order_by("nombre"), label="Contratista"
     )
+    empresa = _empresa()
+    dias_de_credito = _dias_de_credito()
     iva = _porcentaje("% de IVA", help_text="El que lleva el contrato; 0 si no lleva.")
     ya_estimado = _monto(
         "Importe ya estimado a la fecha de alta",
@@ -69,6 +92,20 @@ class FormularioDeContrato(forms.Form):
             "dan por pagados."
         ),
     )
+
+
+def proponer_la_empresa(form: FormularioDeContrato) -> None:
+    """En el campo de la empresa, la que el alta propone a cada contratista
+    (`contratos.empresas_propuestas`): static/js/empresa-del-contratista.js la pone al elegirlo."""
+    propuestas = {str(c): e for c, e in contratos.empresas_propuestas().items()}
+    form.fields["empresa"].widget.attrs["data-empresas-propuestas"] = json.dumps(propuestas)
+
+
+class FormularioDeEmpresaYDias(forms.Form):
+    """La empresa que le paga al contratista y los días de crédito, en cualquier estado."""
+
+    empresa = _empresa()
+    dias_de_credito = _dias_de_credito()
 
 
 # Las filas de retenciones al contratista que ofrecen el alta y los datos en borrador: las del

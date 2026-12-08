@@ -408,12 +408,14 @@ def enviar(quien, contrato: ContratoConContratista) -> EstimacionDeSubcontrato:
 
 @transaction.atomic
 def autorizar(quien, estimacion: EstimacionDeSubcontrato) -> None:
-    """Dirección la autoriza: ya no cambia. Queda en el historial de cambios."""
+    """Dirección la autoriza: ya no cambia, y congela los días de crédito que su contrato tiene
+    ahora (spec #35). Queda en el historial de cambios."""
     contrato = contratos.bloquear(estimacion.contrato)
     estimacion = _por_autorizar(quien, contrato, estimacion)
     estimacion.estado = EstadoDeEstimacion.AUTORIZADA
     estimacion.autorizada_por, estimacion.autorizada_en = quien, timezone.now()
-    estimacion.save(update_fields=["estado", "autorizada_por", "autorizada_en"])
+    estimacion.dias_de_credito = contrato.dias_de_credito
+    estimacion.save(update_fields=["estado", "autorizada_por", "autorizada_en", "dias_de_credito"])
     historial.registrar(
         quien,
         f"Autorizó la estimación {estimacion.numero} del contrato {contrato} en {contrato.obra}.",
