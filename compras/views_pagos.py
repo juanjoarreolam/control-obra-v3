@@ -65,15 +65,21 @@ def lista_de_pagos(request, obra_pk):
 
 
 def pagos_del_pedido(request, pk):
-    """Lo pagado y el saldo por pagar del pedido, y el registro de un pago nuevo."""
+    """Lo pagado y el saldo por pagar del pedido, y el registro de un pago nuevo, que propone su
+    por pagar (`pagos.monto_propuesto`) a quien ve costos."""
     elegido = get_object_or_404(
         Pedido.objects.select_related("obra", "proveedor", "empresa"), pk=pk
     )
     obra = elegido.obra
     registra = PAGOS.exigir(request.user, obra, envia=request.method == "POST")
+    ve_costos = puede(request.user, Accion.VER_COSTOS, obra)
+    cuenta = pagos.cuenta_del(elegido) if ve_costos else None
     form = None
     if registra and pagos.admite_pagos(elegido):
-        form = FormularioDePago(request.POST or None, initial={"fecha": timezone.localdate()})
+        propuesto = pagos.monto_propuesto(cuenta.saldo, ve_costos=True) if cuenta else None
+        form = FormularioDePago(
+            request.POST or None, initial={"fecha": timezone.localdate(), "monto": propuesto}
+        )
     if request.method == "POST":
         if form is None:
             messages.error(request, f"El {elegido} no se puede pagar.")
@@ -86,7 +92,6 @@ def pagos_del_pedido(request, pk):
             else:
                 messages.success(request, "Pago registrado.")
                 return redirect("compras:pagos_del_pedido", pk=elegido.pk)
-    ve_costos = puede(request.user, Accion.VER_COSTOS, obra)
     registrados = pagos.de(elegido)
     contexto = {
         "pedido": elegido,
@@ -94,7 +99,7 @@ def pagos_del_pedido(request, pk):
         "form": form,
         "pagos": [{"pago": p, "monto": p.monto if ve_costos else None} for p in registrados],
         # Los montos ni siquiera llegan a la plantilla de quien no debe verlos.
-        "cuenta": pagos.cuenta_del(elegido) if ve_costos else None,
+        "cuenta": cuenta,
         **bloque_del_cuadre(elegido, ve_costos),
     }
     return render(request, "compras/pagos_del_pedido.html", contexto)
