@@ -12,13 +12,14 @@ from django.http import HttpResponse
 from django.shortcuts import render
 from django.utils import timezone
 
+from cuentas import periodos
 from reportes import acceso, pdf_por_pagar, por_pagar
 from reportes.views import fecha_pedida
 
 
 def pantalla(request):
     acceso.POR_PAGAR_A_CONTRATISTAS.exigir_en_alguna(request.user, envia=request.method == "POST")
-    semana = por_pagar.SemanaDeLunesADomingo.de(timezone.localdate())
+    semana = periodos.semana(timezone.localdate())
     return render(request, "reportes/por_pagar.html", {"semana": semana})
 
 

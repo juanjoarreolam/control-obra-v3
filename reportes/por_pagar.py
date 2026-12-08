@@ -1,5 +1,6 @@
 """Por pagar a contratistas (spec #909): lo que hay que pagarles a los contratistas en una semana de
-lunes a domingo, la misma para todas las obras (no la semana de la obra, que elige cada una).
+lunes a domingo, la misma para todas las obras (`cuentas.periodos.semana`; no la semana de la obra,
+que elige cada una).
 
     reporte(usuario, dia=None) -> PorPagar   # la semana que contiene `dia` (hoy, si no se da; un
                                              # día futuro se toma como hoy: la semana en curso)
@@ -32,6 +33,7 @@ from django.db.models import DecimalField, OuterRef, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
+from cuentas import periodos
 from obras.models import Obra
 from reportes import acceso
 from subcontratos import pagos
@@ -43,25 +45,6 @@ from subcontratos.caratula import (
 from subcontratos.models import DeduccionDeLaEstimacion, EstimacionDeSubcontrato
 
 CERO = Decimal("0.00")
-
-
-@dataclass(frozen=True)
-class SemanaDeLunesADomingo:
-    inicio: datetime.date  # el lunes
-
-    @property
-    def fin(self) -> datetime.date:
-        """El domingo."""
-        return self.inicio + datetime.timedelta(days=6)
-
-    @classmethod
-    def de(cls, dia: datetime.date) -> "SemanaDeLunesADomingo":
-        return cls(dia - datetime.timedelta(days=dia.weekday()))
-
-    def limites(self) -> tuple[datetime.datetime, datetime.datetime]:
-        """El lunes a las 0:00 y el lunes siguiente a las 0:00, en la hora de la app."""
-        lunes = datetime.datetime.combine(self.inicio, datetime.time())
-        return timezone.make_aware(lunes), timezone.make_aware(lunes + datetime.timedelta(days=7))
 
 
 @dataclass(frozen=True)
@@ -98,7 +81,7 @@ class DeLaObra:
 
 @dataclass(frozen=True)
 class PorPagar:
-    semana: SemanaDeLunesADomingo
+    semana: periodos.Periodo  # de lunes a domingo
     obras: list[DeLaObra]
 
     @property
@@ -108,7 +91,7 @@ class PorPagar:
 
 def reporte(usuario, dia: datetime.date | None = None) -> PorPagar:
     hoy = timezone.localdate()
-    semana = SemanaDeLunesADomingo.de(min(dia or hoy, hoy))
+    semana = periodos.semana(min(dia or hoy, hoy))
     desde, hasta = semana.limites()
     estimaciones = (
         pagos.estimaciones_por_pagar()
