@@ -119,20 +119,7 @@ class Fechas(Casos):
         """C-1 de Eléctricos Sur en Arboleda, con Robledo e IVA de 16 %, autorizado y nuevo (sin
         saldos a la fecha de alta, así que cuentan sus dos anticipos), a 15 días de crédito."""
         self.control = crear_usuario("control-de-obra")
-        self.c1 = ContratoConContratista.objects.create(
-            obra=self.arboleda,
-            numero=1,
-            tipo="subcontrato",
-            contratista=Contratista.objects.get_or_create(nombre="Eléctricos Sur")[0],
-            empresa=self.robledo,
-            dias_de_credito=15,
-            estado=EstadoDeContrato.AUTORIZADO,
-            iva=D("16"),
-            ya_estimado=D("0"),
-            creado_por=self.control,
-            autorizado_por=self.direccion,
-            autorizado_en=timezone.now(),
-        )
+        self.c1 = self.otro_contrato(self.arboleda, 1)
         self.e1 = self._estimacion(
             1, liquido="8120", autorizada=(dia(10, 20), 23, 30), dias_de_credito=15
         )
@@ -147,6 +134,26 @@ class Fechas(Casos):
         self._nombres[("estimacion", self.e2.pk)] = "Estimación 2"
         self._nombres[("anticipo", self.a1.pk)] = "A1"
         self._nombres[("anticipo", self.a2.pk)] = "A2"
+
+    def otro_contrato(
+        self, obra, numero: int, *, autorizado: bool = True
+    ) -> ContratoConContratista:
+        """Otro subcontrato de Eléctricos Sur, con Robledo, IVA de 16 % y 15 días de crédito, nuevo
+        y sin anticipos ni estimaciones: autorizado o, sin `autorizado`, por autorizar."""
+        firmado = {"autorizado_por": self.direccion, "autorizado_en": timezone.now()}
+        return ContratoConContratista.objects.create(
+            obra=obra,
+            numero=numero,
+            tipo="subcontrato",
+            contratista=Contratista.objects.get_or_create(nombre="Eléctricos Sur")[0],
+            empresa=self.robledo,
+            dias_de_credito=15,
+            estado=EstadoDeContrato.AUTORIZADO if autorizado else EstadoDeContrato.POR_AUTORIZAR,
+            iva=D("16"),
+            ya_estimado=D("0"),
+            creado_por=self.control,
+            **(firmado if autorizado else {}),
+        )
 
     def _estimacion(
         self, numero: int, *, liquido: str, autorizada: tuple, dias_de_credito: int = 0

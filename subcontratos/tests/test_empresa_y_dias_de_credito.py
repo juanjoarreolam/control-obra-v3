@@ -17,7 +17,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from cuentas.models import Rol
+from cuentas.models import Cambio, Rol
 from obras.asignaciones import asignar_rol
 from obras.tests.utiles import asignar, crear_obra
 from subcontratos import contratos, estimaciones
@@ -183,6 +183,50 @@ def test_control_de_obra_cambia_empresa_y_dias_en_cualquier_estado_sin_cambio_al
         (EstadoDeContrato.AUTORIZADO, empresa(CIMA), 15),
     ]
     assert not CambioAlContrato.objects.exists()
+
+
+def test_el_cambio_de_empresa_y_dias_queda_en_el_historial_de_cambios(
+    obra, control, direccion, muros
+):
+    elegido = autorizado(_con_robledo_a_30(obra, control, muros, 1), control, direccion)
+    de_antes = _de_antes(obra, control, numero=2)
+
+    contratos.cambiar_empresa_y_dias(control, elegido, empresa=empresa(CIMA), dias_de_credito=15)
+    contratos.cambiar_empresa_y_dias(control, de_antes, empresa=empresa(ROBLEDO), dias_de_credito=0)
+
+    del_cambio = Cambio.objects.filter(descripcion__startswith="Cambió la empresa").order_by("pk")
+    assert [(c.quien, c.descripcion, c.detalle) for c in del_cambio] == [
+        (
+            control,
+            f"Cambió la empresa y los días de crédito del contrato {elegido} en Arboleda: de "
+            f"{empresa(ROBLEDO)}, 30 días de crédito a {empresa(CIMA)}, 15 días de crédito.",
+            {"contrato_con_contratista": elegido.pk},
+        ),
+        (
+            control,
+            f"Cambió la empresa y los días de crédito del contrato {de_antes} en Arboleda: de sin "
+            f"empresa, de contado a {empresa(ROBLEDO)}, de contado.",
+            {"contrato_con_contratista": de_antes.pk},
+        ),
+    ]
+
+
+def test_un_cambio_de_empresa_rechazado_no_deja_nada_en_el_historial_de_cambios(
+    obra, control, direccion, muros
+):
+    elegido = autorizado(_con_robledo_a_30(obra, control, muros, 1), control, direccion)
+
+    with pytest.raises(contratos.ContratoRechazado):
+        contratos.cambiar_empresa_y_dias(
+            direccion, elegido, empresa=empresa(CIMA), dias_de_credito=30
+        )
+    with pytest.raises(contratos.ContratoRechazado):
+        contratos.cambiar_empresa_y_dias(control, elegido, empresa=None, dias_de_credito=15)
+
+    assert not Cambio.objects.filter(descripcion__startswith="Cambió la empresa").exists()
+    # Control: el que sí pasa queda.
+    contratos.cambiar_empresa_y_dias(control, elegido, empresa=empresa(CIMA), dias_de_credito=30)
+    assert Cambio.objects.filter(descripcion__startswith="Cambió la empresa").count() == 1
 
 
 def test_al_contrato_autorizado_de_antes_sin_empresa_control_de_obra_le_pone_la_suya(

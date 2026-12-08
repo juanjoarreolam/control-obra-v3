@@ -18,6 +18,8 @@ y CA-1 tiene 30 días de crédito.
 | Lo por facturar de CI-1     | Cumbres  | —                           |
 """
 
+from decimal import Decimal as D
+
 import pytest
 from django.utils import timezone
 
@@ -26,10 +28,16 @@ from compras import facturas, pedidos
 from compras.models import Comprobante, SituacionDeLaFactura
 from compras.tests.cfdis import factura_por
 from cuentas.acciones import Accion
+from cuentas.models import Cambio
 from obras.tests.utiles import con_rol, crear_usuario
 from pagos import fechas, lo_por_pagar
 from pagos.lo_por_pagar import Color
 from pagos.tests.casos_de_las_fechas import HOY, Fechas, dia
+from subcontratos.models import (
+    AnticipoDelContrato,
+    EstadoDeEstimacion,
+    EstimacionDeSubcontrato,
+)
 from tests.a_la_hora import a_las
 
 pytestmark = pytest.mark.django_db
@@ -255,6 +263,62 @@ def test_queda_guardado_quien_movio_la_programada_y_cuando_aparte_del_vencimient
     assert de_fd.calculado == dia(11, 19)
 
 
+def _movio(quien) -> list[tuple[str, dict]]:
+    """Lo que el historial de cambios dice que movió `quien`, en orden."""
+    suyos = Cambio.objects.filter(quien=quien, descripcion__startswith="Movió").order_by("pk")
+    return [(cambio.descripcion, cambio.detalle) for cambio in suyos]
+
+
+def test_cada_fecha_movida_queda_en_el_historial_de_cambios_con_su_documento(c):
+    fechas.mover_vencimiento(c.contabilidad, c.fa, dia(11, 20))
+    fechas.mover_programada(c.contabilidad, c.ca1, dia(11, 12))
+    fechas.mover_programada(c.contabilidad, c.e2, dia(11, 6))
+    fechas.mover_vencimiento(c.contabilidad, c.a2, dia(11, 13))
+
+    assert _movio(c.contabilidad) == [
+        (
+            "Movió la fecha de vencimiento de la factura F1 del pedido CA-1 de Arboleda al "
+            "20/11/2026.",
+            {"documento": "Comprobante", "pk": c.fa.pk, "vencimiento_puesto": "2026-11-20"},
+        ),
+        (
+            "Movió la fecha programada de lo por facturar del pedido CA-1 de Arboleda al "
+            "12/11/2026.",
+            {"documento": "Pedido", "pk": c.ca1.pk, "por_facturar_programada": "2026-11-12"},
+        ),
+        (
+            "Movió la fecha programada de la estimación 2 del contrato C-1 de Arboleda al "
+            "06/11/2026.",
+            {
+                "documento": "EstimacionDeSubcontrato",
+                "pk": c.e2.pk,
+                "programada_puesta": "2026-11-06",
+            },
+        ),
+        (
+            "Movió la fecha de vencimiento de el anticipo del 10/11/2026 del contrato C-1 de "
+            "Arboleda al 13/11/2026.",
+            {
+                "documento": "AnticipoDelContrato",
+                "pk": c.a2.pk,
+                "vencimiento_puesto": "2026-11-13",
+            },
+        ),
+    ]
+
+
+def test_una_fecha_rechazada_no_deja_nada_en_el_historial_de_cambios(c):
+    with pytest.raises(fechas.FechaRechazada):
+        fechas.mover_vencimiento(c.direccion, c.fa, dia(11, 20))
+    with pytest.raises(fechas.FechaRechazada):
+        fechas.mover_vencimiento(c.contabilidad, c.ca1, dia(11, 20))
+
+    assert not Cambio.objects.filter(descripcion__startswith="Movió").exists()
+    # Control: la que sí se mueve queda.
+    fechas.mover_vencimiento(c.contabilidad, c.fa, dia(11, 20))
+    assert len(_movio(c.contabilidad)) == 1
+
+
 # Solo quien tiene «Registrar pagos» en la obra del documento mueve sus fechas, también llamando
 # directo a la función.
 
@@ -269,6 +333,25 @@ def test_direccion_con_ver_pagos_no_mueve_fa_y_fa_sigue_vencida(c):
     # Control: contabilidad sí la mueve.
     fechas.mover_vencimiento(c.contabilidad, c.fa, dia(11, 20))
     assert _de(c, "Fa")[2] == DESPUES
+
+
+@pytest.mark.parametrize(
+    ("cual", "nombre"), [("e2", "Estimación 2"), ("a2", "A2")], ids=["la-estimacion", "el-anticipo"]
+)
+def test_direccion_con_ver_pagos_no_mueve_las_fechas_de_la_estimacion_2_ni_las_de_a2(
+    c, cual, nombre
+):
+    documento, antes = getattr(c, cual), _de(c, nombre)
+
+    with pytest.raises(fechas.FechaRechazada, match="No puedes mover las fechas"):
+        fechas.mover_vencimiento(c.direccion, documento, dia(11, 20))
+    with pytest.raises(fechas.FechaRechazada, match="No puedes mover las fechas"):
+        fechas.mover_programada(c.direccion, documento, dia(11, 20))
+
+    assert _de(c, nombre) == antes
+    # Control: contabilidad sí las mueve.
+    fechas.mover_vencimiento(c.contabilidad, documento, dia(11, 20))
+    assert _de(c, nombre)[:2] == (dia(11, 20), dia(11, 20))
 
 
 @pytest.fixture
@@ -309,3 +392,41 @@ def test_las_fechas_de_un_documento_que_no_esta_por_pagar_no_se_mueven(c):
         fechas.mover_programada(c.contabilidad, c.ca2, dia(11, 25))
     # Control: el de CA-1, emitido, sí.
     fechas.mover_programada(c.contabilidad, c.ca1, dia(11, 25))
+
+
+def _puestas(documento) -> tuple:
+    """Las fechas que le pusieron al documento, como quedaron en la base."""
+    guardado = type(documento).objects.get(pk=documento.pk)
+    return guardado.vencimiento_puesto, guardado.programada_puesta
+
+
+def test_las_fechas_de_una_estimacion_sin_autorizar_no_se_mueven(c):
+    por_autorizar = c._estimacion(3, liquido="2030", autorizada=(dia(11, 3), 12, 0))
+    EstimacionDeSubcontrato.objects.filter(pk=por_autorizar.pk).update(
+        estado=EstadoDeEstimacion.POR_AUTORIZAR, autorizada_por=None, autorizada_en=None
+    )
+
+    with pytest.raises(fechas.FechaRechazada, match="no está autorizada: no está por pagar"):
+        fechas.mover_vencimiento(c.contabilidad, por_autorizar, dia(11, 25))
+    with pytest.raises(fechas.FechaRechazada, match="no está autorizada: no está por pagar"):
+        fechas.mover_programada(c.contabilidad, por_autorizar, dia(11, 25))
+
+    assert _puestas(por_autorizar) == (None, None)
+    # Control: las de la estimación 2 del mismo contrato, autorizada, sí.
+    fechas.mover_vencimiento(c.contabilidad, c.e2, dia(11, 25))
+    assert _puestas(c.e2) == (dia(11, 25), None)
+
+
+def test_las_fechas_del_anticipo_de_un_contrato_sin_autorizar_no_se_mueven(c):
+    c2 = c.otro_contrato(c.arboleda, 2, autorizado=False)
+    anticipo = AnticipoDelContrato.objects.create(contrato=c2, monto=D("20000"), fecha=dia(11, 10))
+
+    with pytest.raises(fechas.FechaRechazada, match="no está autorizado: su anticipo no está"):
+        fechas.mover_vencimiento(c.contabilidad, anticipo, dia(11, 25))
+    with pytest.raises(fechas.FechaRechazada, match="no está autorizado: su anticipo no está"):
+        fechas.mover_programada(c.contabilidad, anticipo, dia(11, 25))
+
+    assert _puestas(anticipo) == (None, None)
+    # Control: las de A2, del C-1 autorizado, sí.
+    fechas.mover_programada(c.contabilidad, c.a2, dia(11, 25))
+    assert _puestas(c.a2) == (None, dia(11, 25))
