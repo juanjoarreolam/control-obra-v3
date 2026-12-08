@@ -266,7 +266,19 @@ GRUPOS_DE_PERMISOS = (
         "Capturar compras previas y cotizaciones, ligar facturas a los pedidos y ver el cuadre de "
         f"facturas de un pedido exigen además {_el('costos.ver')}.",
     ),
-    GrupoDePermisos("Pagos", "pagos", ("pagos.ver", "pagos.registrar"), _POR_PAGAR_EXIGE_COSTOS),
+    GrupoDePermisos(
+        "Pagos",
+        "pagos",
+        ("pagos.ver", "pagos.registrar"),
+        # Pagos (`pagos.acceso.PAGOS`), de General desde la spec #35, exige además ver costos en
+        # la obra (y el cuadre de los pedidos, también): «Ver pagos» solo ya no abre nada del menú,
+        # y la nota lo nombra (`tests/test_el_permiso_suelto_dice_con_cual_va.py`). Con «Registrar
+        # pagos» se mueven las fechas de lo por pagar.
+        f"Pagos, en General, exige además {_el('costos.ver')} en la obra: {_el('pagos.ver')} va "
+        "con él. "
+        f"{_el('pagos.registrar')} también mueve las fechas de vencimiento y programada. "
+        f"{_POR_PAGAR_EXIGE_COSTOS}",
+    ),
     GrupoDePermisos("Almacén", "almacen", ("almacen.ver", "almacen.editar")),
     GrupoDePermisos(
         "Ajustes de inventario",

@@ -264,12 +264,14 @@ def test_la_compra_previa_marca_compras_previas(client, mundo):
 
 
 def test_los_pagos_del_pedido_marcan_pagos(client, mundo):
+    """Sus migas vuelven a Pagos, de General (spec #35): marcan esa liga, no la de Compras."""
     url = reverse("compras:pagos_del_pedido", args=[mundo.emitido.pk])
 
     menu = _menu(_pantalla(client, mundo.contabilidad, url))
 
     assert marcadas(menu) == ["Pagos"]
-    assert abierto(_modulo(menu, "Compras"))
+    assert abierto(_modulo(menu, "General"))
+    assert "Cuadre de los pedidos" in _textos(_modulo(menu, "Compras"))
 
 
 @pytest.mark.parametrize("ruta", ["requisicion", "agregar", "agregar_por_insumo"])

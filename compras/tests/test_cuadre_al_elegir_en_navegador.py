@@ -1,7 +1,7 @@
-"""El filtro «Cuadre» de Pagos en Chromium (fixture `navegador`, spec #654, ticket #656): elegir
-en el selector cambia la lista sin pulsar «Ver», que no se ve; tras «Atrás», el selector dice lo
-que la página muestra. Sin JavaScript, «Ver» se ve y filtra como hoy. Los botones que guardan no
-cambian: el Comparativo sigue mostrando «Elegir a Cemex».
+"""El filtro «Cuadre» del cuadre de los pedidos en Chromium (fixture `navegador`, spec #654,
+ticket #656): elegir en el selector cambia la lista sin pulsar «Ver», que no se ve; tras «Atrás»,
+el selector dice lo que la página muestra. Sin JavaScript, «Ver» se ve y filtra como hoy. Los
+botones que guardan no cambian: el Comparativo sigue mostrando «Elegir a Cemex».
 
 Los pedidos, A con diferencia, B sin factura y C cuadrado, son los de `test_cuadre_al_elegir.py`."""
 
@@ -35,7 +35,7 @@ CUADRE = "#cuadre"
 
 
 def _abrir(navegador, g, quien):
-    return abrir(navegador, quien, reverse("compras:pagos", args=[g.obra.pk]), ESCRITORIO)
+    return abrir(navegador, quien, reverse("compras:cuadre", args=[g.obra.pk]), ESCRITORIO)
 
 
 def _que_salen(pagina, pedidos) -> list[str]:

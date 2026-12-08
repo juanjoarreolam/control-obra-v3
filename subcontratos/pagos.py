@@ -8,8 +8,6 @@ estimación autorizada y del anticipo, en parcialidades, como los pagos de pedid
     cuentas(obra) -> [Cuenta]                              # las de sus contratos autorizados
     de(contrato) -> [PagoDelContrato]
     de_la_estimacion(estimacion) -> [PagoDelContrato]
-    para_la_obra(obra) -> [compras.pagos.OtraCuenta]       # la fila de cada contrato en la
-                                                           # pantalla de pagos de la obra
     estimaciones_por_pagar() -> QuerySet                   # autorizadas con saldo (`pagado`)
     anticipos_por_pagar() -> QuerySet                      # contratos autorizados con saldo del
                                                            # anticipo (`anticipo`, `pagado`)
@@ -290,23 +288,6 @@ def de_la_estimacion(estimacion: EstimacionDeSubcontrato) -> list[PagoDelContrat
         .select_related("estimacion", "registrado_por")
         .order_by("fecha", "pk")
     )
-
-
-def para_la_obra(obra) -> list[de_compras.OtraCuenta]:
-    """Lo que `compras` muestra de cada contrato autorizado en la pantalla de pagos de la obra
-    (se registra en `compras.pagos.OTRAS_CUENTAS` al arrancar)."""
-    return [
-        de_compras.OtraCuenta(
-            folio=c.contrato.folio,
-            url=reverse("subcontratos:pagos", args=[c.contrato.pk]),
-            de_quien=c.contrato.contratista.nombre,
-            que=c.contrato.get_tipo_display(),
-            total=c.total,
-            pagado=c.pagado,
-            por_pagar=c.por_pagar,
-        )
-        for c in cuentas(obra)
-    ]
 
 
 def estimaciones_por_pagar() -> QuerySet[EstimacionDeSubcontrato]:

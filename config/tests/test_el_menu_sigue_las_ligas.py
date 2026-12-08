@@ -505,7 +505,7 @@ def listas(client, settings) -> list[tuple[str, str, tuple[str, ...]]]:
     respuesta = client.get(reverse("compras:empresas"))
     de_las_tablas = [
         (fila.texto, fila.ruta, fila.tambien) for fila in navegacion.MENU_DE_LA_OBRA
-    ] + [(liga.texto, liga.ruta, ()) for liga in navegacion.MENU_GENERAL]
+    ] + [(liga.texto, liga.ruta, liga.tambien) for liga in navegacion.MENU_GENERAL]
     a_mano = [
         (ir.texto, resolve(ir.url).view_name, ir.tambien)
         for grupo in respuesta.context["nav_grupos"]
@@ -581,8 +581,7 @@ def test_una_ruta_mal_escrita_de_otra_liga_o_en_dos_ligas_sale_en_las_fallas(lis
     assert _mal_listadas(con("Traspasos", "almacen:salidas")) == [
         "«Traspasos» lista almacen:salidas, que es la liga «Salidas»"
     ]
-    # «Pedidos», del menú de la obra, con la de una liga de General (no «Pagos»: hay dos, la de
-    # Compras y la de General).
+    # «Pedidos», del menú de la obra, con la de una liga de General.
     assert _mal_listadas(con("Pedidos", "compras:proveedores")) == [
         "«Pedidos» lista compras:proveedores, que es la liga «Proveedores»"
     ]

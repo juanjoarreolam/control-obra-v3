@@ -17,11 +17,12 @@ Qué espera a quién (la acción que lo pide, en la obra del registro):
 - Su requisición en borrador: `EDITAR_REQUISICIONES`.
 - El conteo físico (o inventario inicial) que abrió y sigue en captura, si aún edita la familia
   de su clase (`almacen.acceso.conteos_que_captura`).
-- Lo por pagar de la obra, uno por obra: `REGISTRAR_PAGOS`. Los pedidos emitidos o cerrados con
-  algo por pagar (`compras.por_pagar`: lo que cobran sus facturas más lo por facturar, menos lo
-  pagado; lo que otro tiene a favor no lo baja), las estimaciones de subcontrato autorizadas con
-  saldo y los anticipos con saldo de los contratos con contratistas autorizados
-  (`subcontratos.pagos`); sin «ver costos», cuántos documentos.
+- Lo por pagar de la obra, uno por obra: `REGISTRAR_PAGOS` y además `VER_COSTOS`, como Pagos
+  (spec #35). Los pedidos emitidos o cerrados con algo por pagar (`compras.por_pagar`: lo que
+  cobran sus facturas más lo por facturar, menos lo pagado; lo que otro tiene a favor no lo baja),
+  las estimaciones de subcontrato autorizadas con saldo y los anticipos con saldo de los contratos
+  con contratistas autorizados (`subcontratos.pagos`). Liga a Pagos con la obra elegida
+  (`pagos.acceso.de_la_obra`).
 - Contrato con contratista por autorizar: `AUTORIZAR_SUBCONTRATOS`, salvo el que capturó o
   envió (dirección sí).
 - Cambio al contrato por autorizar: `AUTORIZAR_SUBCONTRATOS`, salvo el que propuso (dirección sí).
@@ -102,6 +103,7 @@ from cuentas.permisos import filtrar, puede
 from cuentas.pesos import pesos
 from obras.familias import Familia, Regla
 from obras.models import Obra
+from pagos import acceso as de_pagos
 from presupuesto.models import Insumo
 from subcontratos import contratos as contratos_con_contratista
 from subcontratos import pagos as pagos_de_contratos
@@ -629,9 +631,9 @@ def _armar_conteos_en_captura(consulta, quien: _Quien) -> list[Pendiente]:
 
 
 def _obras_con_saldo(quien: _Quien, obra) -> QuerySet[Obra]:
-    """Las obras donde `quien` registra pagos con algún documento con saldo: un pedido con algo
-    por pagar (`compras.por_pagar.con_saldo`, que lo decide en la base salvo los pedidos con un
-    egreso, y ahí lee), una estimación o un anticipo con saldo."""
+    """Las obras donde `quien` registra pagos y ve costos con algún documento con saldo: un pedido
+    con algo por pagar (`compras.por_pagar.con_saldo`, que lo decide en la base salvo los pedidos
+    con un egreso, y ahí lee), una estimación o un anticipo con saldo."""
     en_la_obra = OuterRef("pk")
     sus_pedidos = _en(quien.donde_puede(Accion.REGISTRAR_PAGOS, Pedido.objects.all()), obra)
     con_saldo = Obra.objects.filter(
@@ -639,7 +641,8 @@ def _obras_con_saldo(quien: _Quien, obra) -> QuerySet[Obra]:
         | Exists(pagos_de_contratos.estimaciones_por_pagar().filter(contrato__obra=en_la_obra))
         | Exists(pagos_de_contratos.anticipos_por_pagar().filter(obra=en_la_obra))
     )
-    return _en(quien.donde_puede(Accion.REGISTRAR_PAGOS, con_saldo, "pk"), obra, "pk")
+    donde_registra = quien.donde_puede(Accion.REGISTRAR_PAGOS, con_saldo, "pk")
+    return _en(quien.donde_puede(Accion.VER_COSTOS, donde_registra, "pk"), obra, "pk")
 
 
 @dataclass(frozen=True)
@@ -705,7 +708,6 @@ def _armar_por_pagar(consulta, quien: _Quien) -> list[Pendiente]:
             ("anticipo", "anticipos"): anticipos[obra.pk],
         }
         documentos = [d for de_un_tipo in cuantos.values() for d in de_un_tipo]
-        ve_costos = quien.ve_costos(obra.pk)
         saldo = sum((d.saldo for d in documentos), CERO)
         detalle = _lista([f"{len(de)} {_de(len(de), *tipo)}" for tipo, de in cuantos.items() if de])
         pendientes.append(
@@ -715,9 +717,10 @@ def _armar_por_pagar(consulta, quien: _Quien) -> list[Pendiente]:
                 que="Lo por pagar",
                 titulo=_lista(list(dict.fromkeys(d.de_quien for d in documentos))),
                 detalle=f"{detalle} con saldo por pagar",
-                cifra=pesos(saldo) if ve_costos else str(len(documentos)),
-                unidad="" if ve_costos else _de(len(documentos), "documento", "documentos"),
-                url=reverse("compras:pagos", args=[obra.pk]),
+                # Solo le sale a quien ve costos en la obra (`_obras_con_saldo`).
+                cifra=pesos(saldo),
+                unidad="",
+                url=de_pagos.de_la_obra(obra),
                 accion="Registrar pagos",
                 firmas=(_falta("Paga"),),
                 hecho=None,

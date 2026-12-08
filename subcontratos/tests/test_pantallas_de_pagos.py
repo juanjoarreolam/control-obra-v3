@@ -1,6 +1,7 @@
-"""Pantallas de los pagos de los contratos con contratistas (#228), por `client`: lo de los
-contratos en la pantalla de pagos de la obra, la de pagos del contrato con el alta en
-parcialidades y los pagos en la estimación imprimible; y sus permisos (ADR 0002, 0004 y 0017).
+"""Pantallas de los pagos de los contratos con contratistas (#228), por `client`: la de pagos del
+contrato con el alta en parcialidades y los pagos en la estimación imprimible; y sus permisos (ADR
+0002, 0004 y 0017). Lo de los contratos en lo por pagar de todas las obras está en Pagos (spec
+#35), con sus pruebas.
 
 El contrato es de 100 000 con anticipo de 30 000 (34 800 con IVA), IVA de 16 % y retención de
 5 %; su estimación 1 tiene 7 620 de líquido.
@@ -88,18 +89,10 @@ def _pago(documento, monto, referencia="SPEI 1", fecha="2026-10-09"):
     return {"documento": documento, "fecha": fecha, "monto": monto, "referencia": referencia}
 
 
-def test_contabilidad_ve_el_contrato_en_los_pagos_de_la_obra_y_paga_en_parcialidades(
-    client, obra, contabilidad, del_block, estimacion
+def test_contabilidad_paga_el_contrato_en_parcialidades(
+    client, contabilidad, del_block, estimacion
 ):
     client.force_login(contabilidad)
-
-    de_la_obra = client.get(reverse("compras:pagos", args=[obra.pk])).text
-    assert "Contratos con contratistas" in de_la_obra
-    assert _url("pagos", del_block.pk) in de_la_obra
-    # 34 800 del anticipo + 7 620 de la estimación, en el renglón del contrato: sin pedidos ni
-    # pagos, «Por pagar en la obra» también es $42,420.00.
-    renglon = elemento(de_la_obra, f"[data-otra-cuenta={del_block.folio}]")
-    assert "total $42,420.00 · pagado $0.00" in renglon
 
     pantalla = client.get(_url("pagos", del_block.pk)).text
     assert "Registrar pago" in pantalla
@@ -174,8 +167,6 @@ def test_sin_ver_costos_registra_pero_no_ve_montos(
     pantalla = client.get(_url("pagos", del_block.pk)).text
     assert "Registrar pago" in pantalla and "Estimación 1" in pantalla
     assert not muestra_monto(pantalla, D("34800")) and not muestra_monto(pantalla, D("7620"))
-    de_la_obra = client.get(reverse("compras:pagos", args=[obra.pk])).text
-    assert "C-1" in de_la_obra and not muestra_monto(de_la_obra, D("42420"))
 
     client.post(_url("pagos", del_block.pk), _pago("anticipo", "123.45"))
     con_pago = client.get(_url("pagos", del_block.pk)).text
@@ -186,7 +177,6 @@ def test_sin_ver_costos_registra_pero_no_ve_montos(
     client.force_login(contabilidad)
     ve = client.get(_url("pagos", del_block.pk)).text
     assert all(muestra_monto(ve, monto) for monto in (D("34800"), D("7620"), D("123.45")))
-    assert muestra_monto(client.get(reverse("compras:pagos", args=[obra.pk])).text, D("42420"))
 
 
 def test_el_contratista_ya_no_tiene_pantallas_y_la_imprimible_es_de_control_de_obra(
@@ -319,20 +309,6 @@ def test_el_dia_del_alta_en_pagos_del_contrato_es_el_de_la_app(
     assert _documentos(pantalla) == ["Anticipo con IVA $5,800.00 pagado $0.00 $5,800.00"]
 
 
-def test_pagos_de_la_obra_cuenta_el_anticipo_como_pagos_del_contrato(
-    client, obra, contabilidad, el_c1, el_c2
-):
-    client.force_login(contabilidad)
-
-    de_la_obra = client.get(reverse("compras:pagos", args=[obra.pk])).text
-
-    assert "total $34,800.00 · pagado $0.00" in elemento(de_la_obra, "[data-otra-cuenta=C-1]")
-    assert "total $0.00 · pagado $0.00" in elemento(de_la_obra, "[data-otra-cuenta=C-2]")
-    assert texto(elemento(de_la_obra, "[data-por-pagar-en-la-obra]")) == (
-        "Por pagar en la obra $34,800.00"
-    )
-
-
 def test_el_c2_sin_estimaciones_no_ofrece_registrar_pago(client, contabilidad, el_c1, el_c2):
     pantalla = _pagos_del_contrato(client, contabilidad, el_c2)
     assert "Registrar pago" not in pantalla
@@ -374,9 +350,6 @@ def test_el_pago_ya_registrado_del_anticipo_de_antes_del_alta_sigue_a_la_vista_a
     assert NOTA in texto(_que_se_le_debe(pantalla))
     assert "Saldo por pagar $0.00" in _saldo_por_pagar(pantalla)
     assert "SPEI viejo" in elemento(pantalla, "[data-pagos-registrados]")
-
-    de_la_obra = client.get(reverse("compras:pagos", args=[obra.pk])).text
-    assert "total $0.00 · pagado $34,800.00" in elemento(de_la_obra, "[data-otra-cuenta=C-2]")
 
 
 def test_pagos_del_contrato_dice_por_que_no_esta_el_anticipo_de_antes_del_alta(
@@ -563,19 +536,15 @@ def test_el_anticipo_quitado_despues_del_cambio_queda_a_favor_por_lo_que_se_pago
     ]
 
 
-def test_pagos_de_la_obra_cuenta_lo_que_falta_del_anticipo_con_el_iva_de_hoy(
+def test_pagos_del_contrato_cuenta_lo_que_falta_del_anticipo_con_el_iva_de_hoy(
     client, obra, control, direccion, contabilidad, muros
 ):
     elegido = con_anticipo(obra, control, direccion, muros)
     con_los_pasos(
         elegido, control, direccion, contabilidad, [(PAGA, "54000"), (CAMBIA_EL_IVA, "16")]
     )
-    client.force_login(contabilidad)
 
-    de_la_obra = client.get(reverse("compras:pagos", args=[obra.pk])).text
+    pantalla = _pagos_del_contrato(client, contabilidad, elegido)
 
-    renglon = elemento(de_la_obra, f"[data-otra-cuenta={elegido.folio}]")
-    assert "total $112,000.00 · pagado $54,000.00" in renglon
-    assert texto(elemento(de_la_obra, "[data-por-pagar-en-la-obra]")) == (
-        "Por pagar en la obra $58,000.00"
-    )
+    assert _documentos(pantalla) == ["Anticipo con IVA $112,000.00 pagado $54,000.00 $58,000.00"]
+    assert "Saldo por pagar $58,000.00" in _saldo_por_pagar(pantalla)

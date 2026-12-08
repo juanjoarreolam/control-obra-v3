@@ -505,17 +505,22 @@ partidas, agrupada por lote, sin separar por requisición (spec #745).
 ### Pagos de pedidos
 
 Contabilidad (o quien tenga «Registrar pagos» en la obra) registra los **pagos** de un pedido
-emitido desde el pedido o desde **Inicio → Pagos** de la obra (`compras.pagos`): fecha (hoy o
-antes), monto con IVA, referencia y, opcional, el folio de la factura. Se paga en parcialidades
-y antes de recibir, sin pasarse del saldo; sin validación de CFDI.
+emitido en su página de pagos (`compras:pagos_del_pedido`, ligada desde el pedido y desde
+**Pagos**, de General; `compras.pagos`): fecha (hoy o antes), monto con IVA, referencia y,
+opcional, el folio de la factura. Se paga en parcialidades y antes de recibir, sin pasarse del
+saldo; sin validación de CFDI.
 
-- El **saldo por pagar** no se guarda: es `pedido.total` (con IVA y su ajuste de IVA, de lo que
-  sigue pedido) menos los pagos. Baja solo cuando algo del pedido vuelve a quedar por pedir
-  (`comprometido.regresar`: cierre con faltante, devolución a proveedor). Si ya se había
-  pagado más, el saldo queda **a favor**.
-- La cuenta de la obra lista cada pedido emitido con su importe, lo pagado y el saldo (también
-  los cancelados con pagos). Ven pagos quienes tienen «Ver pagos»; los montos, solo quien puede
-  ver costos.
+- El **saldo por pagar** no se guarda: es lo por pagar del pedido (`compras.por_pagar`): lo que
+  cobran sus facturas más lo por facturar, menos lo pagado. Si ya se había pagado más, el saldo
+  queda **a favor**.
+- Los pagos de un pedido los ven quienes tienen «Ver pagos» o «Registrar pagos» en la obra; los
+  montos, solo quien puede ver costos. Su miga vuelve a **Pagos** con la obra elegida, solo a quien
+  abre Pagos ahí: `compras` no conoce esa app, así que la vista le pide la liga a
+  `compras.pagos.LIGA_A_PAGOS`, donde `pagos` la registra al arrancar.
+- **Pagos salió de Compras** (spec #35): lo por pagar de todas las obras está en **Pagos**, de
+  General. De serie lo ven contabilidad, que registra, y dirección; compras, control de obra y
+  residente ya no tienen «Ver pagos» (migración `cuentas/0019`). Compras conserva el **cuadre de
+  los pedidos** de la obra (abajo).
 
 ### Facturas de los proveedores
 
@@ -628,10 +633,15 @@ IVA calculado de lo recibido neto, sin tope (`Pedido.con_iva_de`): un pedido rec
 cuadra contra lo pedido. Quien abre el pedido sin ver costos ve sus facturas sin importes. Solo
 informa: no bloquea recibir ni pagar, ni avisa.
 
-**Lista de pagos.** La cuenta de la obra suma a cada pedido las columnas **Recibido**,
-**Facturado** y **Diferencias** de su cuadre, y se filtra (`?cuadre=`) por los que tienen alguna
-diferencia, por tipo de diferencia o por los que están sin factura; el cuadre de todos sale en un
-número fijo de consultas (`cuadre.de_varios`). Quien no ve costos no ve esas columnas ni el filtro.
+**Cuadre de los pedidos** (**Compras → Cuadre de los pedidos**, `compras:cuadre`). Lista cada
+pedido emitido de la obra (también los cancelados con pagos) con su importe con IVA y lo pagado, las
+columnas **Recibido**, **Facturado** y **Diferencias** de su cuadre y su saldo, y se filtra
+(`?cuadre=`) por los que tienen alguna diferencia, por tipo de diferencia o por los que están sin
+factura; el cuadre de todos sale en un número fijo de consultas (`cuadre.de_varios`). Todo en ella
+son montos: la abre quien abre los pedidos o sus pagos y además ve costos
+(`compras.acceso.CUADRE`). El folio de cada pedido lleva a sus pagos a quien los abre y, a los
+demás, al pedido. Ya no lleva los contratos con contratistas ni el total por pagar de la obra:
+están en Pagos.
 
 ### Recepciones y existencias
 
@@ -946,8 +956,8 @@ un destajo. Dominio en `subcontratos.estimaciones` y `subcontratos.caratula`.
 ### Pagos de contratos con contratistas
 
 Contabilidad (`pagos.registrar`) registra los pagos de un contrato autorizado desde **Pagos del
-contrato** (`subcontratos:pagos`, ligada desde el contrato, desde la estimación y desde la cuenta
-de la obra), en parcialidades y con los mismos datos que un pago de pedido: a qué se paga (el
+contrato** (`subcontratos:pagos`, ligada desde el contrato, desde la estimación y desde Pagos), en
+parcialidades y con los mismos datos que un pago de pedido: a qué se paga (el
 **anticipo**, sin estimación, o una **estimación autorizada**), fecha, monto con IVA si el
 contrato lo lleva, referencia y factura opcional. Dominio en `subcontratos.pagos`; el candado es
 el del contrato.
@@ -963,15 +973,16 @@ el del contrato.
   anticipos con fecha posterior a su alta: los de hasta ese día se dan por pagados y ya van en su
   saldo del anticipo por amortizar, así que Pagos del contrato no los cobra y lo dice en «Qué se
   le debe»; un pago de ellos ya registrado queda a favor. La regla es la de la carátula
-  (`caratula.ANTICIPOS_QUE_CUENTAN`) y la leen también la cuenta de la obra, «Lo por pagar» y el
-  tope del pago. No se paga de más, ni una estimación que no está autorizada, ni un contrato que
+  (`caratula.ANTICIPOS_QUE_CUENTAN`) y la leen también Pagos, «Lo por pagar» y el tope del
+  pago. No se paga de más, ni una estimación que no está autorizada, ni un contrato que
   no lo está. La carátula amortiza desde el anticipo capturado, pagado o no.
-- La **cuenta de la obra** (`compras:pagos`) lista también cada contrato autorizado con su total,
-  lo pagado y lo por pagar: `compras` no conoce los contratos; `subcontratos` registra su fuente
-  en `compras.pagos.OTRAS_CUENTAS` al arrancar. Ven los pagos de un contrato quienes tienen «Ver
-  pagos», «Registrar pagos» o «Ver contratos con contratistas»; los montos, solo con «Ver costos».
+- Ven los pagos de un contrato quienes tienen «Ver pagos», «Registrar pagos» o «Ver contratos con
+  contratistas»; los montos, solo con «Ver costos». Así control de obra y residente los siguen
+  viendo desde el contrato, aunque ya no tengan Pagos. La liga a **Pagos** (con la obra elegida)
+  sale solo a quien lo abre en la obra (`compras.pagos.liga_a_pagos`).
 - **Lo por pagar** de la bandeja es uno por obra con pedidos, estimaciones y anticipos con saldo,
-  y su suma; sin «Ver costos», cuántos documentos.
+  y su suma, para quien registra pagos y además ve costos en la obra; lleva a Pagos con esa obra
+  elegida.
 - **Por pagar a contratistas** (**General → Por pagar a contratistas**) es el PDF de una semana de
   lunes a domingo, la misma para todas las obras, que se le manda a recursos humanos: por obra, las
   estimaciones autorizadas en la semana (hora de Ciudad de México) que siguen con saldo y, aparte,

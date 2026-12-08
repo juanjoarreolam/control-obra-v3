@@ -12,13 +12,6 @@ class SubcontratosConfig(AppConfig):
 
         alcance.registrar()
 
-        # `compras` tampoco: su pantalla de pagos de la obra lista lo de los contratos junto a
-        # los pedidos.
-        from compras.pagos import OTRAS_CUENTAS
-        from subcontratos import pagos
-
-        OTRAS_CUENTAS["Contratos con contratistas"] = pagos.para_la_obra
-
         # `presupuesto` no conoce los contratos: una partida de control (o un lote) en el
         # alcance de alguno, o en un cambio propuesto, ya no se quita.
         from presupuesto.lotificacion import registrar_usos_de_lotes

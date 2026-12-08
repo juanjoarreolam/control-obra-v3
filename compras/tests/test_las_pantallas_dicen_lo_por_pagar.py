@@ -1,5 +1,6 @@
-"""El pedido, su página de pagos y la cuenta de la obra dicen el mismo por pagar (#40): el de
-`compras.por_pagar`, no lo pedido con IVA menos lo pagado; y lo pagado de más, a favor, aparte.
+"""El pedido, su página de pagos y el cuadre de los pedidos de la obra dicen el mismo por pagar
+(#40): el de `compras.por_pagar`, no lo pedido con IVA menos lo pagado; y lo pagado de más, a
+favor, aparte. El total por pagar de la obra ya no está en Compras: está en Pagos (spec #35).
 
 Los datos comunes y lo que dan están en `compras.tests.lo_por_pagar`.
 """
@@ -61,11 +62,11 @@ def _ca5(a):
 
 
 def _lo_que_dicen(client, pedido) -> tuple[str, str, str]:
-    """Lo que dicen de `pedido` su pantalla (en «Pagos»), sus pagos (al pie de su cuenta) y la
-    cuenta de la obra (su saldo)."""
+    """Lo que dicen de `pedido` su pantalla (en «Pagos»), sus pagos (al pie de su cuenta) y el
+    cuadre de los pedidos de la obra (su saldo)."""
     del_pedido = client.get(reverse("compras:pedido", args=[pedido.pk])).text
     sus_pagos = client.get(reverse("compras:pagos_del_pedido", args=[pedido.pk])).text
-    de_la_obra = client.get(reverse("compras:pagos", args=[pedido.obra_id])).text
+    de_la_obra = client.get(reverse("compras:cuadre", args=[pedido.obra_id])).text
     renglon = elemento(de_la_obra, f'[data-pedido="{pedido.folio}"]')
     return (
         texto(elemento(del_pedido, "[data-pagos-del-pedido]")),
@@ -74,7 +75,7 @@ def _lo_que_dicen(client, pedido) -> tuple[str, str, str]:
     )
 
 
-def test_el_pedido_sus_pagos_y_la_cuenta_de_la_obra_dicen_el_mismo_por_pagar(client, a):
+def test_el_pedido_sus_pagos_y_el_cuadre_de_los_pedidos_dicen_el_mismo_por_pagar(client, a):
     ca1 = _ca1(a)
     client.force_login(a.contabilidad)
 
@@ -96,27 +97,15 @@ def test_lo_pagado_de_mas_lo_dicen_a_favor(client, a):
     assert en_la_obra == "a favor $1,160.00"
 
 
-def test_el_por_pagar_de_la_obra_suma_lo_por_pagar_sin_restar_lo_a_favor(client, a):
-    _ca1(a)
-    _ca3(a)
-    _ca5(a)
-    client.force_login(a.contabilidad)
-
-    de_la_obra = client.get(reverse("compras:pagos", args=[a.obra.pk])).text
-
-    # $5,512.50 más $1,320.00: lo a favor de CA-5 no lo baja.
-    assert texto(elemento(de_la_obra, "[data-por-pagar-en-la-obra]")) == (
-        "Por pagar en la obra $6,832.50"
-    )
-
-
 def test_quien_no_ve_costos_no_ve_ninguna_de_esas_cifras(client, a, auditor):
     ca1, ca5 = _ca1(a), _ca5(a)
+    # El cuadre de los pedidos no lo abre (todo en él son montos): lo vigila
+    # `test_cuadre_en_la_lista_de_pagos.py`.
     pantallas = [
         reverse(nombre, args=[pedido.pk])
         for nombre in ("compras:pedido", "compras:pagos_del_pedido")
         for pedido in (ca1, ca5)
-    ] + [reverse("compras:pagos", args=[a.obra.pk])]
+    ]
 
     for url in pantallas:
         client.force_login(a.contabilidad)  # control: quien ve costos sí las ve

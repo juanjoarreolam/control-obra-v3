@@ -3,8 +3,9 @@ pedido: lo que se debe de su anticipo y de cada estimación autorizada, lo pagad
 pagos registrados y el registro de uno nuevo en parcialidades.
 
 La ve quien ve pagos o contratos con contratistas en la obra; registra quien tiene «registrar
-pagos» (ADR 0004). Los montos solo llegan a la plantilla de quien puede «ver costos». La cuenta
-de la obra, con los pedidos, es `compras:pagos`.
+pagos» (ADR 0004). Los montos solo llegan a la plantilla de quien puede «ver costos». Lo por
+pagar de todas las obras está en Pagos, de General: su liga sale solo a quien lo abre en la obra
+(`compras.pagos.liga_a_pagos`).
 
 El documento que se paga lo dice la dirección (`?documento=`, `pagos.para_registrar`): el
 formulario viene con él elegido y, a quien ve costos, con su saldo propuesto como monto. Elegir
@@ -15,6 +16,7 @@ from django.contrib import messages
 from django.shortcuts import redirect, render
 from django.utils import timezone
 
+from compras.pagos import liga_a_pagos
 from subcontratos import pagos, pantallas
 from subcontratos.forms import FormularioDePagoDelContrato
 from subcontratos.models import EstadoDeContrato
@@ -63,6 +65,8 @@ def pagos_del_contrato(request, pk):
         "nota_del_anticipo": elegido.estado == EstadoDeContrato.AUTORIZADO
         and pagos.tiene_anticipos_de_antes_del_alta(elegido),
         "ve_contrato": pantallas.CONTRATOS.abre(request.user, obra),
+        # Pagos, de General, con la obra elegida: solo a quien lo abre en la obra.
+        "liga_a_pagos": liga_a_pagos(request.user, obra),
         # Una estimación autorizada: la ve quien ve las del contrato (`ve_la_estimacion`).
         "ve_estimaciones": pantallas.ve_las_estimaciones(request.user, elegido),
     }

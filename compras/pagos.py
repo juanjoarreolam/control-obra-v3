@@ -13,17 +13,20 @@
                                          # pasa del saldo (también el de contratos)
     monto_propuesto(saldo, *, ve_costos) -> Decimal | None  # con qué monto se abre el registro
                                          # (también el de contratos)
-    OTRAS_CUENTAS["…"] = fuente          # fuente(obra) -> [OtraCuenta]: lo que otras apps
-                                         # pagan en la obra (los contratos con contratistas)
+    LIGA_A_PAGOS["Pagos"] = fuente       # fuente(usuario, obra) -> url | None: Pagos, de
+                                         # General (la app `pagos`, que la registra al arrancar)
+    liga_a_pagos(usuario, obra) -> url | None   # la liga de regreso de las páginas para
+                                         # registrar un pago (también la de un contrato)
 
 El saldo por pagar no se guarda: es lo por pagar del pedido (`compras.por_pagar`), lo que cobran
 sus facturas más lo por facturar, menos lo pagado, y es el tope de un pago (ADR 0029). Lo pagado
 de más queda a favor. Un pedido cancelado regresa todo y desliga sus facturas: ya no se debe, y lo
 pagado queda a favor. Sin validación de CFDI.
 
-La pantalla de pagos de la obra muestra también lo que otras apps pagan ahí: `compras` no las
-conoce, así que cada una registra su fuente en `OTRAS_CUENTAS` al arrancar (`subcontratos`, sus
-contratos con contratistas).
+Lo por pagar de todas las obras está en Pagos, de General (spec #35), una app de más arriba que
+`compras` no conoce: por eso la liga de regreso a Pagos de la página de pagos de un pedido (y de la
+de un contrato con contratista) la pide la vista a `LIGA_A_PAGOS`, donde `pagos` la registra al
+arrancar; solo sale a quien abre Pagos en la obra.
 """
 
 from collections.abc import Callable
@@ -65,27 +68,15 @@ class Cuenta:
         return self.lo_por_pagar.saldo
 
 
-@dataclass(frozen=True)
-class OtraCuenta:
-    """Lo que otra app paga en la obra (un contrato con contratista): su total con IVA, lo
-    pagado y su saldo por pagar (lo que de cada uno de sus documentos falta por pagar)."""
-
-    folio: str
-    url: str  # sus pagos
-    de_quien: str
-    que: str
-    total: Decimal
-    pagado: Decimal
-    por_pagar: Decimal
+# Por título de la liga: `fuente(usuario, obra) -> url`, o `None` si ese usuario no abre Pagos
+# en la obra. `compras` no conoce a las apps de arriba: `pagos` registra aquí la suya.
+LIGA_A_PAGOS: dict[str, Callable[[object, object], str | None]] = {}
 
 
-# Por título de la sección: `fuente(obra) -> [OtraCuenta]`. `subcontratos` registra aquí, como
-# «Contratos con contratistas» (#228), sus contratos autorizados.
-OTRAS_CUENTAS: dict[str, Callable[[object], list[OtraCuenta]]] = {}
-
-
-def otras_cuentas(obra) -> list[tuple[str, list[OtraCuenta]]]:
-    return [(titulo, fuente(obra)) for titulo, fuente in OTRAS_CUENTAS.items()]
+def liga_a_pagos(usuario, obra) -> str | None:
+    """A dónde vuelve, desde la página de pagos de un pedido o de un contrato, quien abre Pagos en
+    la obra; None a quien no lo abre ahí."""
+    return next((url for fuente in LIGA_A_PAGOS.values() if (url := fuente(usuario, obra))), None)
 
 
 def monto_propuesto(saldo: Decimal, *, ve_costos: bool) -> Decimal | None:
