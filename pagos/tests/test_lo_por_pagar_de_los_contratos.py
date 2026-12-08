@@ -12,7 +12,7 @@ from decimal import Decimal as D
 
 import pytest
 
-from pagos import lo_por_pagar
+from pagos import filtro, lo_por_pagar
 from pagos.tests.casos import Casos
 from pagos.tests.casos_de_contratos import AHORA, HOY, Base, Contratos
 from subcontratos import contratos, pagos
@@ -235,7 +235,7 @@ def test_los_renglones_de_c1_dicen_robledo_y_el_de_d1_no_tiene_empresa(c):
 
 
 def test_el_filtro_sin_empresa_trae_solo_la_estimacion_de_d1(c):
-    lectura = lo_por_pagar.de(c.contabilidad, HOY, empresa=lo_por_pagar.SIN_EMPRESA)
+    lectura = lo_por_pagar.de(c.contabilidad, HOY, empresa=filtro.SIN_EMPRESA)
 
     assert _de_los_contratos(c, lectura) == [("D-1, estimación 1", D("1500.00"))]
     assert lectura.renglones[0].contrato == c.d1
@@ -243,7 +243,7 @@ def test_el_filtro_sin_empresa_trae_solo_la_estimacion_de_d1(c):
 
 
 def test_el_filtro_ofrece_robledo_y_sin_empresa(c):
-    assert lo_por_pagar.empresas(c.contabilidad) == [c.robledo, lo_por_pagar.SIN_EMPRESA]
+    assert lo_por_pagar.empresas(c.contabilidad) == [c.robledo, filtro.SIN_EMPRESA]
 
 
 def test_con_robledo_salen_los_renglones_de_c1_junto_con_los_de_sus_pedidos(
@@ -282,21 +282,21 @@ def test_con_cima_en_d1_su_renglon_dice_cima_y_ya_no_se_ofrece_sin_empresa(c):
 
     assert [r.empresa for r in lectura.renglones if r.contrato == c.d1] == [c.cima]
     assert lo_por_pagar.empresas(c.contabilidad) == [c.robledo, c.cima]
-    assert lo_por_pagar.de(c.contabilidad, HOY, empresa=lo_por_pagar.SIN_EMPRESA).renglones == []
+    assert lo_por_pagar.de(c.contabilidad, HOY, empresa=filtro.SIN_EMPRESA).renglones == []
 
 
 def test_sin_empresa_se_ofrece_aunque_d1_ya_no_tiene_nada_por_pagar_porque_tiene_pagado(c):
     c.pagar(c.d1_e1, "1500.00")
 
-    assert lo_por_pagar.SIN_EMPRESA in lo_por_pagar.empresas(c.contabilidad)
-    assert lo_por_pagar.de(c.contabilidad, HOY, empresa=lo_por_pagar.SIN_EMPRESA).renglones == []
+    assert filtro.SIN_EMPRESA in lo_por_pagar.empresas(c.contabilidad)
+    assert lo_por_pagar.de(c.contabilidad, HOY, empresa=filtro.SIN_EMPRESA).renglones == []
 
 
 def test_sin_ver_costos_en_cumbres_no_se_le_ofrece_sin_empresa(c):
-    assert lo_por_pagar.SIN_EMPRESA not in lo_por_pagar.empresas(c.repartido)
+    assert filtro.SIN_EMPRESA not in lo_por_pagar.empresas(c.repartido)
     assert lo_por_pagar.empresas(c.repartido) == [c.robledo]  # D-1 está en Cumbres
     # Control: a contabilidad sí se le ofrece.
-    assert lo_por_pagar.SIN_EMPRESA in lo_por_pagar.empresas(c.contabilidad)
+    assert filtro.SIN_EMPRESA in lo_por_pagar.empresas(c.contabilidad)
 
 
 # El acceso por obra es el de los pedidos.

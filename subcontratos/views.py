@@ -6,8 +6,6 @@ el comparativo con Opus, solo quien además ve costos. Captura quien tiene «edi
 0002 y 0004).
 
     contratos        -> los contratos de la obra con su estado y monto, y el alta
-    lo_retenido      -> lo retenido a los contratistas de la obra, por contrato y por retención,
-                        con sus totales (`retenido`); exige ver costos
     contrato         -> datos, alcance (con Opus), anticipos, saldos a la fecha de alta, cambios,
                         la liga a sus estimaciones (`views_estimaciones`) y las acciones que le
                         tocan al usuario
@@ -37,7 +35,7 @@ from cuentas.permisos import exigir, puede
 from obras.models import Obra
 from presupuesto import vigente
 from presupuesto.agrupar import por_etiqueta
-from subcontratos import contratos, pantallas, retenido, vista_del_alcance
+from subcontratos import contratos, pantallas, vista_del_alcance
 from subcontratos.forms import (
     FormularioDeAnticipo,
     FormularioDeCondiciones,
@@ -83,13 +81,6 @@ def contratos_de_la_obra(request, obra_pk):
         "retenciones": retenciones,
     }
     return render(request, "subcontratos/contratos.html", contexto)
-
-
-def lo_retenido(request, obra_pk):
-    obra = get_object_or_404(Obra, pk=obra_pk)
-    pantallas.LO_RETENIDO.exigir(request.user, obra, envia=request.method == "POST")
-    contexto = {"obra": obra, "retenido": retenido.de_la_obra(obra)}
-    return render(request, "subcontratos/retenido.html", contexto)
 
 
 def _formularios(request, de_hoy: dict | None = None):

@@ -71,12 +71,10 @@ def test_el_filtro_ofrece_sin_empresa_y_con_ella_sale_solo_d1(client, c):
     html = _abrir(client, c.contabilidad)
     assert _opciones(html) == ["Todas", "Constructora Robledo", "Sin empresa"]
 
-    html = _abrir(client, c.contabilidad, empresa="sin-empresa")
+    html = _abrir(client, c.contabilidad, empresa="sin")
 
     assert _renglones(html) == [f"Estimación 1 {D1} $1,500.00"]
-    assert "selected" in elemento(
-        elemento(html, "[data-filtro-de-empresa]"), "[data-opcion=sin-empresa]"
-    )
+    assert "selected" in elemento(elemento(html, "[data-filtro-de-empresa]"), "[data-opcion=sin]")
 
 
 def test_sin_ver_costos_en_cumbres_el_filtro_no_ofrece_sin_empresa(client, c):

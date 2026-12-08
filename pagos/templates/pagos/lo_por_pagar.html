@@ -11,6 +11,9 @@
         <li><span aria-current="page">Pagos</span></li>
       </ol>
     </nav>
+    <div class="cabecera__acciones" data-pantallas-de-pagos>
+      <a class="boton boton--secundario" href="{% url 'pagos:lo_retenido' %}">Lo retenido a contratistas</a>
+    </div>
   </header>
 
   <div class="titulo">
@@ -18,20 +21,7 @@
     <p class="tenue texto-corrido" data-que-lleva>Lo por pagar de tus obras, con IVA: de cada pedido, cada factura con saldo y lo que falta por facturar; de cada contrato con contratista, cada estimación autorizada con saldo y cada anticipo. Lo pagado a un pedido se aplica a sus facturas de la más antigua a la más nueva y después a lo por facturar; lo pagado del anticipo de un contrato, a sus anticipos del más antiguo al más nuevo. Lo pagado de más sale aparte, a favor.</p>
   </div>
 
-  {% comment %}Con JavaScript, cada selector se envía solo y «Ver» no se ve (`data-recargar-al-elegir`, `static/js/recargar-al-elegir.js`).{% endcomment %}
-  <form method="get" class="en-linea filtros" data-filtros data-recargar-al-elegir>
-    <label for="empresa">Empresa</label>
-    <select name="empresa" id="empresa" data-filtro-de-empresa>
-      <option value="" data-opcion>Todas</option>
-      {% for empresa in empresas %}<option value="{{ empresa.pk }}" data-opcion="{{ empresa.pk }}"{% if empresa == empresa_elegida %} selected{% endif %}>{{ empresa.nombre }}</option>{% endfor %}
-    </select>
-    <label for="obra">Obra</label>
-    <select name="obra" id="obra" data-filtro-de-obra>
-      <option value="" data-opcion>Todas</option>
-      {% for obra in obras %}<option value="{{ obra.pk }}" data-opcion="{{ obra.pk }}"{% if obra == obra_elegida %} selected{% endif %}>{{ obra.nombre }}</option>{% endfor %}
-    </select>
-    <button type="submit" class="boton boton--secundario">Ver</button>
-  </form>
+  {% include "pagos/_filtros.html" %}
 
   <section class="seccion" aria-labelledby="por-pagar">
     <div class="seccion__cab">

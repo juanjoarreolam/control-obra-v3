@@ -3,10 +3,8 @@ sus pedidos y a cada contratista por sus contratos, documento por documento, con
 empresa y de obra.
 
     de(usuario, dia=None, *, empresa=None, obra=None) -> LoPorPagar
-                                            # `empresa`: una Empresa o SIN_EMPRESA
     empresas(usuario) -> [Empresa | SIN_EMPRESA]  # las que ofrece el filtro de empresa
-    obras(usuario) -> QuerySet[Obra]        # las que ofrece el filtro de obra
-    SIN_EMPRESA                             # la opción de los contratos que aún no la tienen
+    obras(usuario) -> QuerySet[Obra]              # las que ofrece el filtro de obra
 
 Entran las obras donde el usuario abre Pagos (`acceso.PAGOS`: «Ver pagos» o «Registrar pagos», y
 además ver costos). Cada pedido con folio que no está cancelado (emitido o cerrado) da un renglón
@@ -23,9 +21,12 @@ del anticipo se aplica a sus anticipos del más antiguo al más nuevo
 
 Cada renglón lleva la empresa de su pedido o de su contrato; un contrato de antes de Pagos que
 aún no la tiene no lleva ninguna y sale como «Sin empresa». El filtro de empresa ofrece las
-empresas con algo por pagar o pagado en esas obras (de un pedido o de un contrato) y, al final,
-«Sin empresa» (`SIN_EMPRESA`) si hay contratos sin ella con algo por pagar o pagado: con ella
-elegida salen solo esos. `dia` es el de hoy de quien consulta (hoy, si no se da).
+empresas con algo por pagar, pagado o retenido en esas obras (de un pedido o de un contrato con
+contratista; lo retenido, `lo_retenido.empresas`), por nombre, y al final «Sin empresa»
+(`filtro.SIN_EMPRESA`) si algún contrato con contratista de esas obras con algo por pagar, pagado o
+retenido aún no la tiene: con ella elegida salen solo esos, porque los pedidos siempre la llevan.
+`empresa` es una `Empresa` o `filtro.SIN_EMPRESA`; sin ella, todas. `dia` es el de hoy de quien
+consulta (hoy, si no se da).
 """
 
 import datetime
@@ -39,7 +40,7 @@ from compras import por_pagar
 from compras.models import PEDIDOS_VIGENTES, Comprobante, Empresa, Pago, Pedido, Proveedor
 from cuentas.models import Contratista
 from obras.models import Obra
-from pagos import acceso
+from pagos import acceso, filtro, lo_retenido
 from subcontratos import pagos as del_contrato
 from subcontratos.models import (
     AnticipoDelContrato,
@@ -50,22 +51,6 @@ from subcontratos.models import (
 )
 
 CERO = Decimal(0)
-
-
-@dataclass(frozen=True)
-class _SinEmpresa:
-    """La opción del filtro de empresa que junta los contratos con contratista que aún no tienen
-    empresa (los de antes de Pagos). Se escribe como una empresa: `pk` (el de la dirección) y
-    `nombre`."""
-
-    pk: str = "sin-empresa"
-    nombre: str = "Sin empresa"
-
-    def __str__(self) -> str:
-        return self.nombre
-
-
-SIN_EMPRESA = _SinEmpresa()
 
 
 @dataclass(frozen=True)
@@ -155,7 +140,7 @@ def de(
     usuario,
     dia: datetime.date | None = None,
     *,
-    empresa: Empresa | _SinEmpresa | None = None,
+    empresa: Empresa | filtro.SinEmpresa | None = None,
     obra: Obra | None = None,
 ) -> LoPorPagar:
     sus_obras = obras(usuario)
@@ -171,16 +156,13 @@ def de(
 
 
 def _de_los_pedidos(sus_obras: QuerySet[Obra], empresa) -> tuple[list[Renglon], list[AFavor]]:
-    if empresa == SIN_EMPRESA:
-        return [], []  # todo pedido tiene empresa
     pedidos = (
         Pedido.objects.filter(obra__in=sus_obras, numero__isnull=False)
         .filter(Q(estado__in=PEDIDOS_VIGENTES) | Exists(Pago.objects.filter(pedido=OuterRef("pk"))))
         .select_related("obra", "empresa", "proveedor")
         .order_by("obra__nombre", "empresa__clave", "numero")
     )
-    if empresa is not None:
-        pedidos = pedidos.filter(empresa=empresa)
+    pedidos = filtro.de_la_empresa(pedidos, empresa)
     lecturas = por_pagar.de_varios(pedidos)
     renglones, a_favor = [], []
     for pedido in pedidos:
@@ -200,13 +182,12 @@ def _de_los_contratos(sus_obras: QuerySet[Obra], empresa) -> tuple[list[Renglon]
     """De los contratos con contratista de esas obras, por obra y número: de cada uno, sus
     anticipos con saldo, del más antiguo al más nuevo, y después sus estimaciones autorizadas con
     saldo, por número; y aparte, lo pagado de más a su anticipo."""
-    contratos = ContratoConContratista.objects.filter(obra__in=sus_obras).select_related(
-        "obra", "empresa", "contratista"
+    contratos = filtro.de_la_empresa(
+        ContratoConContratista.objects.filter(obra__in=sus_obras).select_related(
+            "obra", "empresa", "contratista"
+        ),
+        empresa,
     )
-    if empresa == SIN_EMPRESA:
-        contratos = contratos.filter(empresa__isnull=True)
-    elif empresa is not None:
-        contratos = contratos.filter(empresa=empresa)
     renglones, a_favor = [], []
     autorizados = contratos.filter(estado=EstadoDeContrato.AUTORIZADO)
     for los in del_contrato.los_anticipos(autorizados.order_by("obra__nombre", "obra", "numero")):
@@ -235,22 +216,26 @@ def obras(usuario) -> QuerySet[Obra]:
     return acceso.PAGOS.obras_donde_abre(usuario).order_by("nombre")
 
 
-def empresas(usuario) -> list[Empresa | _SinEmpresa]:
-    """Las empresas con algo por pagar o pagado en las obras donde el usuario abre Pagos, de un
-    pedido o de un contrato con contratista, por nombre; y al final «Sin empresa» si hay ahí
-    contratos sin ella con algo por pagar o pagado."""
+def empresas(usuario) -> list[Empresa | filtro.SinEmpresa]:
+    """Las empresas con algo por pagar, pagado o retenido en las obras donde el usuario abre
+    Pagos, de un pedido o de un contrato con contratista, por nombre; y al final «Sin empresa» si
+    algún contrato de ahí con algo por pagar, pagado o retenido aún no la tiene."""
     sus_obras = obras(usuario)
     de_sus_obras = Pedido.objects.filter(obra__in=sus_obras)
     con_saldo = por_pagar.con_saldo(de_sus_obras).values("empresa")
     con_pagos = Pago.objects.filter(pedido__in=de_sus_obras).values("pedido__empresa")
     contratos = _contratos_con_algo(sus_obras)
-    ofrecidas: list[Empresa | _SinEmpresa] = list(
+    con_retenido = lo_retenido.empresas(usuario).values("pk")
+    ofrecidas: list[Empresa | filtro.SinEmpresa] = list(
         Empresa.objects.filter(
-            Q(pk__in=con_saldo) | Q(pk__in=con_pagos) | Q(pk__in=contratos.values("empresa"))
+            Q(pk__in=con_saldo)
+            | Q(pk__in=con_pagos)
+            | Q(pk__in=contratos.values("empresa"))
+            | Q(pk__in=con_retenido)
         ).order_by("nombre")
     )
-    if contratos.filter(empresa__isnull=True).exists():
-        ofrecidas.append(SIN_EMPRESA)
+    if contratos.filter(empresa__isnull=True).exists() or lo_retenido.hay_sin_empresa(usuario):
+        ofrecidas.append(filtro.SIN_EMPRESA)
     return ofrecidas
 
 
