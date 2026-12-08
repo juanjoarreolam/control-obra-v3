@@ -34,6 +34,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from django.db.models import Exists, OuterRef, Q, QuerySet
+from django.urls import reverse
 from django.utils import timezone
 
 from compras import por_pagar
@@ -98,6 +99,15 @@ class Renglon:
         if self.factura:
             return timezone.localdate(self.factura.fecha_emision)
         return self.anticipo.fecha if self.anticipo else None
+
+    @property
+    def para_registrar(self) -> str:
+        """Dónde se registra su pago: la página de pagos del pedido, que propone lo por pagar de
+        todo el pedido, desde cualquiera de sus documentos; o la de pagos del contrato con la
+        estimación o el anticipo ya elegido, con su saldo propuesto."""
+        if self.pedido:
+            return reverse("compras:pagos_del_pedido", args=[self.pedido.pk])
+        return del_contrato.para_registrar(self.contrato, self.estimacion)
 
 
 @dataclass(frozen=True)

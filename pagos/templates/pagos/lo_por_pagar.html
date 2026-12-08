@@ -46,7 +46,7 @@
           <tbody>
             {% for renglon in lectura.renglones %}
               <tr data-renglon>
-                <td class="celda--titulo" data-documento>{% if renglon.factura %}Factura {{ renglon.folio }} <span class="tenue">del {{ renglon.fecha|date:"j M Y" }}</span>{% elif renglon.estimacion %}Estimación {{ renglon.estimacion.numero }}{% elif renglon.anticipo %}Anticipo <span class="tenue">del {{ renglon.fecha|date:"j M Y" }}</span>{% else %}Por facturar{% endif %}</td>
+                <td class="celda--titulo" data-documento>{% comment %}Donde el usuario registra pagos, el documento liga a registrar su pago (`Renglon.para_registrar`).{% endcomment %}{% if renglon.obra.pk in registra_en %}<a href="{{ renglon.para_registrar }}" data-registrar-pago>{% endif %}{% if renglon.factura %}Factura {{ renglon.folio }} <span class="tenue">del {{ renglon.fecha|date:"j M Y" }}</span>{% elif renglon.estimacion %}Estimación {{ renglon.estimacion.numero }}{% elif renglon.anticipo %}Anticipo <span class="tenue">del {{ renglon.fecha|date:"j M Y" }}</span>{% else %}Por facturar{% endif %}{% if renglon.obra.pk in registra_en %}</a>{% endif %}</td>
                 {% include "pagos/_de_quien.html" with de=renglon %}
                 <td data-obra>{{ renglon.obra.nombre }}</td>
                 <td class="numero celda--monto" data-saldo><strong>{{ renglon.saldo|pesos }}</strong></td>
