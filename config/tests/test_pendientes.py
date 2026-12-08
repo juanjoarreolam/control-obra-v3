@@ -429,8 +429,9 @@ def test_quien_registra_pagos_sin_ver_costos_ve_cuantos_documentos(g, robledo, a
 def test_lo_por_pagar_no_cuenta_el_pedido_por_autorizar_y_lo_cuenta_al_autorizarlo(
     g, robledo, contabilidad, admin
 ):
-    """El pedido por autorizar es vigente pero no tiene folio: `_con_saldo` lo deja fuera solo por
-    eso. Sin ese filtro, contabilidad vería $1,809.60 y 2 pedidos desde antes de autorizarlo."""
+    """El pedido por autorizar es vigente pero no tiene folio: `por_pagar.con_saldo` lo deja fuera
+    solo por eso. Sin ese filtro, contabilidad vería $1,809.60 y 2 pedidos desde antes de
+    autorizarlo."""
     paga = con_rol(admin, crear_usuario("paga"), g.obra, "pagos.registrar")
     utiles.por_autorizar(g)
     por_autorizar = utiles.pedido(g, robledo, bultos="5")  # 975.00 + 156.00 de IVA = 1,131.00
@@ -1336,7 +1337,9 @@ def test_contar_es_una_consulta_mas_una_pregunta_de_permisos_por_accion(
     # solo espera donde se abre (`obras_donde_abre`: ver o autorizar contratos con contratistas, y
     # ver costos), que pregunta por sus tres permisos. Y 2 de las familias de los conteos en
     # captura (`almacen.acceso.conteos_que_captura`, #298): solicitar ajustes y editar el almacén,
-    # que vuelve a preguntar aunque los pedidos por recibir ya lo hayan hecho.
+    # que vuelve a preguntar aunque los pedidos por recibir ya lo hayan hecho. Y 1 de lo por pagar
+    # (#40): los pedidos con un egreso que acredita alguna de sus facturas, que decide la lectura
+    # (`compras.por_pagar.con_saldo`).
     assert _consultas(pendientes.contar, todos) <= 20
     assert _consultas(pendientes.contar, g.residente) <= 20
 

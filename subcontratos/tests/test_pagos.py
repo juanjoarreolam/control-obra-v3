@@ -118,6 +118,24 @@ def test_una_estimacion_se_paga_en_parcialidades_hasta_su_liquido(
     assert pagos.saldo_por_pagar(del_block) == D("34800.00")
 
 
+def test_el_tope_de_una_estimacion_sigue_siendo_su_saldo(
+    contabilidad, del_block, estimacion, time_machine
+):
+    """Lo por pagar de un pedido (#40) cambió el tope de los pagos a proveedores; el de una
+    estimación sigue siendo su saldo, con el mismo rechazo."""
+    _pagar(contabilidad, del_block, "3560", estimacion=estimacion)
+    assert pagos.saldo_por_pagar(del_block, estimacion) == D("4060.00")
+
+    with pytest.raises(pagos.PagoRechazado) as rechazo:
+        _pagar(contabilidad, del_block, "4060.01", estimacion=estimacion, referencia="SPEI 2")
+    assert str(rechazo.value) == (
+        "El pago rebasa el saldo por pagar de la Estimación 1 del C-1: $4,060.00."
+    )
+
+    _pagar(contabilidad, del_block, "4060", estimacion=estimacion, referencia="SPEI 3")
+    assert pagos.saldo_por_pagar(del_block, estimacion) == D("0.00")
+
+
 def test_no_se_paga_una_estimacion_por_autorizar(
     obra, control, residente, contabilidad, muros, del_block, time_machine, archivos_en_memoria
 ):

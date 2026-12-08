@@ -350,7 +350,7 @@ Cuándo piensa pagar contabilidad algo por pagar; parte de la fecha de vencimien
 _Avoid_: Fecha de vencimiento, fecha de pago (es la del pago registrado)
 
 **Por pagar**:
-Lo que contabilidad debe pagar: cada factura ligada a un pedido, por su saldo, con la fecha de vencimiento de su fecha más los días de crédito del pedido, congelados al crearse desde sus cotizaciones (de contado, su propia fecha); lo pedido aún sin factura, como por facturar; cada estimación de subcontrato autorizada, que vence a los días de crédito de su contrato desde que se autoriza; y cada anticipo al contratista, que vence en su fecha. Un pago a un pedido se aplica a sus facturas de la más antigua a la más nueva.
+Lo que contabilidad debe pagar: cada factura ligada a un pedido, por su saldo, con la fecha de vencimiento de su fecha más los días de crédito del pedido, congelados al crearse desde sus cotizaciones (de contado, su propia fecha); lo pedido aún sin factura, como por facturar; cada estimación de subcontrato autorizada, que vence a los días de crédito de su contrato desde que se autoriza; y cada anticipo al contratista, que vence en su fecha. Un pago a un pedido se aplica a sus facturas de la más antigua a la más nueva, cada una hasta lo que cobra (su total menos los egresos que la restan), y después a lo por facturar; lo que aún sobra queda a favor del pedido. Lo que cobran sus facturas, más lo por facturar, es el tope de su pago.
 _Avoid_: Cuentas por pagar (en pantalla), saldo (a secas)
 
 **Pasivo**:
@@ -361,7 +361,7 @@ _Avoid_: Deuda, adeudo
 Consulta, por semana o quincena y por empresa y obra, de lo pagado en el periodo, lo programado en él y el pasivo a su último día; se exporta a Excel.
 
 **Factura**:
-Comprobante fiscal de ingreso que un proveedor emite a una empresa del grupo. Llega a la app al subirla la descarga del SAT o, a mano, el administrador; compras la liga a un solo pedido de ese proveedor y esa empresa; un pedido puede tener varias. Si su pedido se cancela, vuelve a quedar por ligar. Es informativa: nunca impide recibir ni pagar. Su importe con IVA se compara con el pedido y con lo recibido; su total, que ya descuenta lo retenido, con los pagos. Cancelada o sustituida por otra, deja de contar y ya no se liga.
+Comprobante fiscal de ingreso que un proveedor emite a una empresa del grupo. Llega a la app al subirla la descarga del SAT o, a mano, el administrador; compras la liga a un solo pedido de ese proveedor y esa empresa; un pedido puede tener varias. Si su pedido se cancela, vuelve a quedar por ligar. No impide recibir; lo que cobran las facturas de un pedido, más lo por facturar, es el tope de su pago. Su importe con IVA se compara con el pedido y con lo recibido; su total, que ya descuenta lo retenido, con los pagos. Cancelada o sustituida por otra, deja de contar y ya no se liga.
 _Avoid_: CFDI (en pantalla), comprobante (es el genérico de factura, egreso y complemento de pago)
 
 **Egreso**:
