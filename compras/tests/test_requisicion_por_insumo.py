@@ -405,7 +405,8 @@ def test_la_enviada_no_lee_el_saldo(client, g):
     """Sus marcas salen del exceso que registró al enviarse: no lee la explosión y hace las mismas
     consultas que antes de #759 (21, contadas en main, 3624b96, con estos renglones), más la de la
     liga «Por pagar a contratistas» de General (#909), que cuenta toda página con menú, y la de
-    «Pagos» de General (#41): 23."""
+    «Pagos» de General (#41), que dejó de preguntar a la base cuando el residente perdió «Ver
+    pagos» (#46): 22."""
     requisicion = _borrador(g)
     cemento, arena = g.insumo("MAT-CEM"), g.insumo("MAT-ARE")
     requisiciones.agregar(requisicion, [g.muros(3)], arena, D("0.9"), motivo="Merma")
@@ -414,7 +415,7 @@ def test_la_enviada_no_lee_el_saldo(client, g):
 
     html, consultas, lecturas = _al_pintarla(client, requisicion)
 
-    assert (lecturas, consultas) == (0, 23)
+    assert (lecturas, consultas) == (0, 22)
     assert _rebasa(html, arena) and not _rebasa(html, cemento)  # control: con su marca
 
 
