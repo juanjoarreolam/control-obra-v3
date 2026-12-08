@@ -8,13 +8,13 @@ estimación autorizada y del anticipo, en parcialidades, como los pagos de pedid
     cuentas(obra) -> [Cuenta]                              # las de sus contratos autorizados
     de(contrato) -> [PagoDelContrato]
     de_la_estimacion(estimacion) -> [PagoDelContrato]
-    estimaciones_por_pagar() -> QuerySet                   # autorizadas con saldo (`pagado`)
+    estimaciones_por_pagar(al=None) -> QuerySet            # autorizadas con saldo (`pagado`)
     anticipos_por_pagar() -> QuerySet                      # contratos autorizados con saldo del
                                                            # anticipo (`anticipo`, `pagado`)
     lo_que_falta_del_anticipo(contrato, iva) -> LoQueFaltaDelAnticipo | None
                                                            # con el IVA de hoy y con `iva` (None
                                                            # sin anticipos que cuenten)
-    los_anticipos(contratos) -> [LosAnticipos]             # de cada contrato, lo que falta de
+    los_anticipos(contratos, al=None) -> [LosAnticipos]    # de cada contrato, lo que falta de
                                                            # cada anticipo y lo pagado de más
     tiene_anticipos_de_antes_del_alta(contrato) -> bool    # los que Pagos deja fuera
     para_registrar(contrato, estimacion=None) -> str       # su página de pagos con ese
@@ -42,11 +42,18 @@ de pendientes) y aquí con las mismas expresiones, así que nunca discrepan. No 
 una estimación que no está autorizada, ni un contrato que no lo está. La carátula amortiza desde
 el monto capturado del anticipo, esté pagado o no: el pago no la toca.
 
+**Al cierre de un día** (`al`, el pasivo del reporte de pagos de Pagos), con lo que la app sabe
+hoy: cuentan las estimaciones autorizadas hasta ese día y los anticipos que habían entrado al
+contrato autorizado hasta ese día (por la autorización de su contrato o del cambio que los agregó,
+`AnticipoDelContrato.cambio`), cada día en la hora de la app, y los pagos con fecha hasta ese día.
+Un anticipo que un cambio quitó después ya no está: no cuenta.
+
 Los datos de un pago (monto a centavos, referencia, fecha que ya pasó) y su error son los de
 `compras.pagos`. Registrar toma primero el candado del contrato (`contratos.bloquear`, ADR 0010)
 y no va al historial de cambios: el pago ya dice quién lo registró.
 """
 
+import datetime
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -58,6 +65,7 @@ from django.db.models import (
     ExpressionWrapper,
     F,
     OuterRef,
+    Q,
     QuerySet,
     Subquery,
     Sum,
@@ -290,11 +298,13 @@ def de_la_estimacion(estimacion: EstimacionDeSubcontrato) -> list[PagoDelContrat
     )
 
 
-def estimaciones_por_pagar() -> QuerySet[EstimacionDeSubcontrato]:
-    """Las estimaciones autorizadas con saldo por pagar, anotadas con `pagado`."""
-    return _con_lo_pagado(
-        EstimacionDeSubcontrato.objects.filter(estado=EstadoDeEstimacion.AUTORIZADA)
-    ).filter(liquido__gt=F("pagado"))
+def estimaciones_por_pagar(al: datetime.date | None = None) -> QuerySet[EstimacionDeSubcontrato]:
+    """Las estimaciones autorizadas con saldo por pagar, anotadas con `pagado`; con `al`, al
+    cierre de ese día (ver arriba)."""
+    autorizadas = EstimacionDeSubcontrato.objects.filter(estado=EstadoDeEstimacion.AUTORIZADA)
+    if al is not None:
+        autorizadas = autorizadas.filter(autorizada_en__date__lte=al)
+    return _con_lo_pagado(autorizadas, al).filter(liquido__gt=F("pagado"))
 
 
 def anticipos_por_pagar() -> QuerySet[ContratoConContratista]:
@@ -331,21 +341,27 @@ def lo_que_falta_del_anticipo(
     )
 
 
-def los_anticipos(contratos: QuerySet[ContratoConContratista]) -> list[LosAnticipos]:
+def los_anticipos(
+    contratos: QuerySet[ContratoConContratista], al: datetime.date | None = None
+) -> list[LosAnticipos]:
     """De cada contrato de `contratos`, en su orden, lo pagado del anticipo aplicado a sus
     anticipos que cuentan del más antiguo al más nuevo, y lo pagado de más. Lo que falta de cada
     uno es lo que falta del anticipo hasta él (lo acumulado con el IVA de hoy menos lo que cubren
     los pagos, `_el_anticipo`) menos lo que faltaba hasta el anterior, cada uno a centavos: los de
-    un contrato suman lo que falta de su anticipo (`saldo_por_pagar`). Dos consultas."""
-    anticipo = _el_anticipo()
+    un contrato suman lo que falta de su anticipo (`saldo_por_pagar`). Con `al`, al cierre de ese
+    día (ver arriba). Dos consultas."""
+    anticipo = _el_anticipo(al=al)
     elegidos = list(
         contratos.annotate(
             pagado=anticipo.pagado, anticipo=anticipo.total, cubierto=anticipo.cubierto
         )
     )
     de_cada_uno: dict[int, list[AnticipoDelContrato]] = {}
-    que_cuentan = AnticipoDelContrato.objects.filter(
-        ANTICIPOS_QUE_CUENTAN, contrato__in=[c.pk for c in elegidos]
+    que_cuentan = _anticipos_al(
+        AnticipoDelContrato.objects.filter(
+            ANTICIPOS_QUE_CUENTAN, contrato__in=[c.pk for c in elegidos]
+        ),
+        al,
     ).order_by("fecha", "pk")
     for uno in que_cuentan:
         de_cada_uno.setdefault(uno.contrato_id, []).append(uno)
@@ -380,9 +396,26 @@ def _suma(consulta: QuerySet, campo: str, agrupar: str) -> Coalesce:
     return Coalesce(Subquery(suma), Value(CERO), output_field=_DINERO)
 
 
-def _con_lo_pagado(estimaciones: QuerySet) -> QuerySet:
-    pagos = PagoDelContrato.objects.filter(estimacion=OuterRef("pk"))
+def _con_lo_pagado(estimaciones: QuerySet, al: datetime.date | None = None) -> QuerySet:
+    pagos = _pagos_al(PagoDelContrato.objects.filter(estimacion=OuterRef("pk")), al)
     return estimaciones.annotate(pagado=_suma(pagos, "monto", "estimacion"))
+
+
+def _pagos_al(pagos: QuerySet, al: datetime.date | None) -> QuerySet:
+    """De una consulta de pagos del contrato, los de fecha hasta `al`; sin `al`, todos."""
+    return pagos if al is None else pagos.filter(fecha__lte=al)
+
+
+def _anticipos_al(anticipos: QuerySet, al: datetime.date | None) -> QuerySet:
+    """De una consulta de anticipos del contrato, los que habían entrado al contrato autorizado
+    hasta `al`, en la hora de la app: por la autorización de su contrato o la del cambio que los
+    agregó. Sin `al`, todos."""
+    if al is None:
+        return anticipos
+    return anticipos.filter(
+        Q(cambio__isnull=True, contrato__autorizado_en__date__lte=al)
+        | Q(cambio__resuelto_en__date__lte=al)
+    )
 
 
 @dataclass(frozen=True)
@@ -395,7 +428,7 @@ class _Anticipo:
     total: Case  # el total con IVA: lo pagado más lo que falta
 
 
-def _el_anticipo(iva: Decimal | None = None) -> _Anticipo:
+def _el_anticipo(iva: Decimal | None = None, al: datetime.date | None = None) -> _Anticipo:
     """El anticipo de cada contrato de una consulta (ADR 0028). Con `iva`, como si el contrato
     tuviera ese en lugar del de hoy.
 
@@ -407,11 +440,14 @@ def _el_anticipo(iva: Decimal | None = None) -> _Anticipo:
     los anticipos con el IVA con que se pagó, en proporción a lo pagado: anticipos × pagado /
     cubierto, y lo demás queda a favor. Se multiplica antes de dividir: un pago a la tasa de hoy
     cubre su monto exacto, así que sin cambio de IVA el total son los anticipos con IVA a
-    centavos y lo que falta, ese total menos lo pagado."""
-    del_contrato = AnticipoDelContrato.objects.filter(
-        ANTICIPOS_QUE_CUENTAN, contrato=OuterRef("pk")
+    centavos y lo que falta, ese total menos lo pagado. Con `al`, al cierre de ese día
+    (`_anticipos_al`, `_pagos_al`)."""
+    del_contrato = _anticipos_al(
+        AnticipoDelContrato.objects.filter(ANTICIPOS_QUE_CUENTAN, contrato=OuterRef("pk")), al
     )
-    pagos = PagoDelContrato.objects.filter(contrato=OuterRef("pk"), estimacion__isnull=True)
+    pagos = _pagos_al(
+        PagoDelContrato.objects.filter(contrato=OuterRef("pk"), estimacion__isnull=True), al
+    )
     con_iva = ExpressionWrapper(
         _suma(del_contrato, "monto", "contrato") * (_CIEN + _el_iva(iva, "iva")) / _CIEN,
         output_field=_DINERO,

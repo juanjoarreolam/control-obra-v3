@@ -3,6 +3,9 @@ sus pedidos y a cada contratista por sus contratos, documento por documento, con
 empresa y de obra.
 
     de(usuario, dia=None, *, empresa=None, obra=None) -> LoPorPagar
+    al_cierre(usuario, dia, *, empresa=None, obra=None) -> LoPorPagar
+                                                  # como quedó al cierre de `dia`: el pasivo
+                                                  # del reporte de pagos
     empresas(usuario) -> [Empresa | SIN_EMPRESA]  # las que ofrece el filtro de empresa
     obras(usuario) -> QuerySet[Obra]              # las que ofrece el filtro de obra
 
@@ -45,6 +48,15 @@ contratista; lo retenido, `lo_retenido.empresas`), por nombre, y al final «Sin 
 retenido aún no la tiene: con ella elegida salen solo esos, porque los pedidos siempre la llevan.
 `empresa` es una `Empresa` o `filtro.SIN_EMPRESA`; sin ella, todas. `dia` es el de hoy de quien
 consulta (hoy, si no se da).
+
+**Al cierre de un día** (`al_cierre`, el pasivo del reporte de pagos): lo por pagar como quedó al
+terminar `dia`, en la hora de la app, recalculado con lo que la app sabe hoy (no se guarda una
+foto de cada cierre). Cada documento entra por su fecha: la factura, por la suya (el día, en la
+hora de la app); lo por facturar, por la emisión de su pedido; la estimación, por su autorización;
+el anticipo, por la autorización de su contrato o del cambio que lo agregó. Y cuentan los pagos con
+fecha hasta ese día, aplicados como siempre (`compras.por_pagar`, `subcontratos.pagos`). Las
+fechas de vencimiento y programadas son las de hoy, y el color, contra `dia`: vencido es lo que
+venció antes de él.
 """
 
 import dataclasses
@@ -60,6 +72,7 @@ from django.utils import timezone
 from compras import por_pagar
 from compras.models import PEDIDOS_VIGENTES, Comprobante, Empresa, Pago, Pedido, Proveedor
 from cuentas import periodos
+from cuentas.fechas import fecha as con_letra
 from cuentas.models import Contratista
 from obras.models import Obra
 from pagos import acceso, fechas, filtro, lo_retenido
@@ -158,6 +171,27 @@ class Renglon:
         return self.factura.folio_mostrado if self.factura else ""
 
     @property
+    def nombre(self) -> str:
+        """Qué documento es, como lo nombran el reporte de pagos y su Excel: «Factura G1»,
+        «Estimación 1», «Anticipo del 16/11/2026» o «Por facturar»."""
+        if self.factura is not None:
+            return f"Factura {self.folio}"
+        if self.estimacion is not None:
+            return f"Estimación {self.estimacion.numero}"
+        if self.anticipo is not None:
+            return f"Anticipo del {con_letra(self.anticipo.fecha)}"
+        return "Por facturar"
+
+    @property
+    def folio_del_pedido_o_contrato(self) -> str:
+        return (self.pedido or self.contrato).folio
+
+    @property
+    def proveedor_o_contratista(self) -> str:
+        """El nombre de su proveedor o de su contratista."""
+        return (self.proveedor or self.contratista).nombre
+
+    @property
     def fecha(self) -> datetime.date | None:
         """El día de la factura, en la hora de la app, o el del anticipo; ninguno en lo por
         facturar ni en una estimación."""
@@ -218,12 +252,25 @@ def de(
     empresa: Empresa | filtro.SinEmpresa | None = None,
     obra: Obra | None = None,
 ) -> LoPorPagar:
+    return _de(usuario, dia or timezone.localdate(), empresa, obra, al=None)
+
+
+def al_cierre(
+    usuario,
+    dia: datetime.date,
+    *,
+    empresa: Empresa | filtro.SinEmpresa | None = None,
+    obra: Obra | None = None,
+) -> LoPorPagar:
+    return _de(usuario, dia, empresa, obra, al=dia)
+
+
+def _de(usuario, dia: datetime.date, empresa, obra, *, al: datetime.date | None) -> LoPorPagar:
     sus_obras = obras(usuario)
     if obra is not None:
         sus_obras = sus_obras.filter(pk=obra.pk)
-    dia = dia or timezone.localdate()
-    renglones, a_favor = _de_los_pedidos(sus_obras, empresa)
-    de_los_contratos, a_favor_de_los_contratos = _de_los_contratos(sus_obras, empresa)
+    renglones, a_favor = _de_los_pedidos(sus_obras, empresa, al)
+    de_los_contratos, a_favor_de_los_contratos = _de_los_contratos(sus_obras, empresa, al)
     # Por fecha programada; en un empate, por obra y documento, como los arman los de abajo.
     renglones = sorted(
         renglones + de_los_contratos,
@@ -251,15 +298,22 @@ def color(renglon: Renglon, dia: datetime.date) -> Color:
     return Color.DESPUES
 
 
-def _de_los_pedidos(sus_obras: QuerySet[Obra], empresa) -> tuple[list[Renglon], list[AFavor]]:
+def _de_los_pedidos(
+    sus_obras: QuerySet[Obra], empresa, al: datetime.date | None
+) -> tuple[list[Renglon], list[AFavor]]:
+    """Con `al`, los pedidos emitidos hasta ese día, como quedaron al cierre de él."""
     pedidos = (
         Pedido.objects.filter(obra__in=sus_obras, numero__isnull=False)
         .filter(Q(estado__in=PEDIDOS_VIGENTES) | Exists(Pago.objects.filter(pedido=OuterRef("pk"))))
         .select_related("obra", "empresa", "proveedor")
         .order_by("obra__nombre", "empresa__clave", "numero")
     )
+    if al is not None:
+        pedidos = pedidos.filter(
+            Q(emitido_en__date__lte=al) | Q(emitido_en__isnull=True, creado_en__date__lte=al)
+        )
     pedidos = filtro.de_la_empresa(pedidos, empresa)
-    lecturas = por_pagar.de_varios(pedidos)
+    lecturas = por_pagar.de_varios(pedidos, al=al)
     renglones, a_favor = [], []
     for pedido in pedidos:
         lectura = lecturas[pedido.pk]
@@ -277,10 +331,13 @@ def _de_los_pedidos(sus_obras: QuerySet[Obra], empresa) -> tuple[list[Renglon], 
     return renglones, a_favor
 
 
-def _de_los_contratos(sus_obras: QuerySet[Obra], empresa) -> tuple[list[Renglon], list[AFavor]]:
+def _de_los_contratos(
+    sus_obras: QuerySet[Obra], empresa, al: datetime.date | None
+) -> tuple[list[Renglon], list[AFavor]]:
     """De los contratos con contratista de esas obras, por obra y número: de cada uno, sus
     anticipos con saldo, del más antiguo al más nuevo, y después sus estimaciones autorizadas con
-    saldo, por número; y aparte, lo pagado de más a su anticipo."""
+    saldo, por número; y aparte, lo pagado de más a su anticipo. Con `al`, como quedaron al
+    cierre de ese día (`subcontratos.pagos`)."""
     contratos = filtro.de_la_empresa(
         ContratoConContratista.objects.filter(obra__in=sus_obras).select_related(
             "obra", "empresa", "contratista"
@@ -289,7 +346,11 @@ def _de_los_contratos(sus_obras: QuerySet[Obra], empresa) -> tuple[list[Renglon]
     )
     renglones, a_favor = [], []
     autorizados = contratos.filter(estado=EstadoDeContrato.AUTORIZADO)
-    for los in del_contrato.los_anticipos(autorizados.order_by("obra__nombre", "obra", "numero")):
+    if al is not None:
+        autorizados = autorizados.filter(autorizado_en__date__lte=al)
+    for los in del_contrato.los_anticipos(
+        autorizados.order_by("obra__nombre", "obra", "numero"), al
+    ):
         renglones += [
             Renglon(a.saldo, contrato=los.contrato, anticipo=a.anticipo)
             for a in los.anticipos
@@ -298,7 +359,7 @@ def _de_los_contratos(sus_obras: QuerySet[Obra], empresa) -> tuple[list[Renglon]
         if los.a_favor > 0:
             a_favor.append(AFavor(los.a_favor, contrato=los.contrato))
     estimaciones = (
-        del_contrato.estimaciones_por_pagar()
+        del_contrato.estimaciones_por_pagar(al)
         .filter(contrato__in=contratos)
         .select_related("contrato__obra", "contrato__empresa", "contrato__contratista")
         .order_by("numero")

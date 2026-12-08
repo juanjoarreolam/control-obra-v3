@@ -68,6 +68,7 @@ Se calcula al leer; no se guarda. Solo informa: no bloquea nada, no avisa ni cre
 Quién lo ve lo decide la vista: quien ve costos en la obra del pedido.
 """
 
+import datetime
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -275,14 +276,14 @@ def que_cuentan(pedidos) -> dict[int, list[Comprobante]]:
     }
 
 
-def pagado_de_varios(pedidos) -> dict[int, Decimal]:
-    """Lo pagado (`Pago`) de cada uno de `pedidos` (o sus pk) que tenga pagos, en una consulta."""
+def pagado_de_varios(pedidos, al: datetime.date | None = None) -> dict[int, Decimal]:
+    """Lo pagado (`Pago`) de cada uno de `pedidos` (o sus pk) que tenga pagos, en una consulta;
+    con `al`, solo los pagos con fecha hasta ese día."""
+    pagos = Pago.objects.filter(pedido__in=pedidos)
+    if al is not None:
+        pagos = pagos.filter(fecha__lte=al)
     return dict(
-        Pago.objects.filter(pedido__in=pedidos)
-        .values("pedido")
-        .annotate(suma=Sum("monto"))
-        .order_by()
-        .values_list("pedido", "suma")
+        pagos.values("pedido").annotate(suma=Sum("monto")).order_by().values_list("pedido", "suma")
     )
 
 

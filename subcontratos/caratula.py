@@ -13,8 +13,10 @@ destajo con todo en cero (entonces el líquido es el importe).
     Caratula.por_retencion -> [SaldoDeRetencion]   # lo retenido, lo devuelto y lo por devolver
                                                    # de cada una del contrato
     Caratula.para_devolver -> [SaldoDeRetencion]   # el tope de una devolución más en la estimación
-    saldos_autorizados(contratos) -> {pk: [SaldoDeRetencion]}   # los de `por_retencion` hasta la
-                                                   # última autorizada, de muchos a la vez
+    saldos_autorizados(contratos, al=None) -> {pk: [SaldoDeRetencion]}
+                                                   # los de `por_retencion` hasta la última
+                                                   # autorizada (con `al`, hasta ese día), de
+                                                   # muchos a la vez
 
 - **Importe** del periodo: Σ renglones (cada uno, la diferencia de dos acumulados desde el paso
   base, en `estimaciones`). Los negativos (avance
@@ -38,6 +40,7 @@ saldos. Lo retenido arranca en lo retenido a la fecha de alta de sus retenciones
 por retención: lo de su fecha de alta más lo que retuvo en cada fila.
 """
 
+import datetime
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
@@ -368,17 +371,21 @@ def _congeladas(retenciones: list[RetencionDeLaEstimacion]) -> tuple[RetencionDe
     )
 
 
-def saldos_autorizados(contratos) -> dict[int, list[SaldoDeRetencion]]:
+def saldos_autorizados(
+    contratos, al: datetime.date | None = None
+) -> dict[int, list[SaldoDeRetencion]]:
     """Por el pk de cada uno de `contratos`, lo que lleva cada una de sus retenciones con lo de su
     fecha de alta y lo de sus estimaciones autorizadas, sin las por autorizar ni el borrador: el
     `por_retencion` de la carátula de su última autorizada (o, sin ninguna, lo de la fecha de
-    alta), con las mismas filas congeladas y en cuatro consultas para todos."""
+    alta), con las mismas filas congeladas y en cuatro consultas para todos. Con `al`, solo las
+    autorizadas hasta ese día, en la hora de la app."""
     pks = [c.pk for c in contratos]
-    autorizadas = list(
-        EstimacionDeSubcontrato.objects.filter(
-            contrato__in=pks, estado=EstadoDeEstimacion.AUTORIZADA
-        ).order_by("contrato", "numero")
+    autorizadas = EstimacionDeSubcontrato.objects.filter(
+        contrato__in=pks, estado=EstadoDeEstimacion.AUTORIZADA
     )
+    if al is not None:
+        autorizadas = autorizadas.filter(autorizada_en__date__lte=al)
+    autorizadas = list(autorizadas.order_by("contrato", "numero"))
     suyas, devoluciones = defaultdict(list), defaultdict(list)
     for suya in RetencionDeLaEstimacion.objects.filter(estimacion__in=autorizadas).select_related(
         "retencion"
