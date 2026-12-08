@@ -9,7 +9,7 @@ from django.db import models
 from django.db.models import Q
 from django.db.models.functions import Lower
 
-from compras.models import Empresa
+from compras.models import ConFechasPuestas, Empresa
 from cuentas import fechas
 from cuentas.models import Contratista
 from obras.models import Obra
@@ -126,7 +126,7 @@ class ContratoConContratista(models.Model):
         return self.estado == EstadoDeContrato.BORRADOR
 
 
-class AnticipoDelContrato(models.Model):
+class AnticipoDelContrato(ConFechasPuestas):
     """Un anticipo al contratista: monto sin IVA y fecha; un contrato tiene cero o varios."""
 
     contrato = models.ForeignKey(
@@ -364,7 +364,7 @@ class EstadoDeEstimacion(models.TextChoices):
     AUTORIZADA = "autorizada", "Autorizada"
 
 
-class EstimacionDeSubcontrato(models.Model):
+class EstimacionDeSubcontrato(ConFechasPuestas):
     """Lo que se le paga a un contratista (subcontrato o destajo) por los incrementos de paso
     validados de su alcance, con su carátula (#227). Las reglas viven en
     `subcontratos.estimaciones` y la carátula en `subcontratos.caratula`. Al autorizarse congela

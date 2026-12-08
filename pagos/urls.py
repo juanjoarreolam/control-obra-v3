@@ -7,4 +7,5 @@ app_name = "pagos"
 urlpatterns = [
     path("", views.lo_por_pagar, name="lo_por_pagar"),
     path("retenido/", views.lo_retenido, name="lo_retenido"),
+    path("fechas/<str:tipo>/<int:pk>/", views.fechas, name="fechas"),
 ]

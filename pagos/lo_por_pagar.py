@@ -19,15 +19,18 @@ saldo, también los que entraron por un cambio al contrato, con el IVA de hoy (A
 del anticipo se aplica a sus anticipos del más antiguo al más nuevo
 (`subcontratos.pagos.los_anticipos`), y lo pagado de más queda a favor del contrato, aparte.
 
-Cada renglón lleva su fecha de vencimiento, su fecha programada y su color (#44). Vence:
+Cada renglón lleva su fecha de vencimiento, su fecha programada y su color (#44), las de
+`pagos.fechas`. Vence:
 
 - una factura, en su fecha (el día, en la hora de la app) más los días de crédito de su pedido;
 - una estimación, el día de su autorización, en la hora de la app, más los días de crédito que
   congeló al autorizarse;
 - un anticipo, en su fecha;
-- lo por facturar no vence.
+- lo por facturar no vence;
 
-La fecha programada es, por ahora, la de vencimiento: lo por facturar no tiene. El color dice su
+salvo que contabilidad le haya puesto otra fecha de vencimiento (#47). La fecha programada es la
+que contabilidad le puso o, si no puso ninguna, la de vencimiento vigente; lo por facturar solo
+tiene la que le pusieron. El color dice su
 proximidad contra `dia`, con las semanas de lunes a domingo (`cuentas.periodos.semana`), las
 mismas para todas las obras: vencido si vence antes de `dia`; si no, lo da la programada: esta
 semana si cae en la de `dia` o antes, la próxima si cae en la siguiente, y después si cae más
@@ -58,7 +61,7 @@ from compras.models import PEDIDOS_VIGENTES, Comprobante, Empresa, Pago, Pedido,
 from cuentas import periodos
 from cuentas.models import Contratista
 from obras.models import Obra
-from pagos import acceso, filtro, lo_retenido
+from pagos import acceso, fechas, filtro, lo_retenido
 from subcontratos import pagos as del_contrato
 from subcontratos.models import (
     AnticipoDelContrato,
@@ -104,22 +107,29 @@ class Renglon:
     color: Color | None = None  # contra el día de la consulta; lo pone `de`
 
     @property
-    def vence(self) -> datetime.date | None:
-        """Su fecha de vencimiento; ninguna en lo por facturar."""
+    def documento(self) -> fechas.Documento:
+        """La factura, la estimación o el anticipo; en lo por facturar, su pedido."""
+        return self.factura or self.estimacion or self.anticipo or self.pedido
+
+    @property
+    def tipo(self) -> str:
+        """Qué documento es, como lo nombra la dirección de sus fechas (`pagos:fechas`)."""
         if self.factura is not None:
-            return timezone.localdate(self.factura.fecha_emision) + datetime.timedelta(
-                days=self.pedido.dias_de_credito
-            )
+            return "factura"
         if self.estimacion is not None:
-            return timezone.localdate(self.estimacion.autorizada_en) + datetime.timedelta(
-                days=self.estimacion.dias_de_credito
-            )
-        return self.anticipo.fecha if self.anticipo else None
+            return "estimacion"
+        return "anticipo" if self.anticipo is not None else "por-facturar"
+
+    @property
+    def vence(self) -> datetime.date | None:
+        """Su fecha de vencimiento vigente (`pagos.fechas`); ninguna en lo por facturar."""
+        return fechas.vence(self.documento)
 
     @property
     def programada(self) -> datetime.date | None:
-        """Cuándo piensa pagarlo contabilidad: por ahora, su vencimiento."""
-        return self.vence
+        """Cuándo piensa pagarlo contabilidad: la que puso o, si no puso ninguna, su vencimiento
+        vigente; en lo por facturar, solo la que puso."""
+        return fechas.programada(self.documento)
 
     @property
     def obra(self) -> Obra:
@@ -244,6 +254,9 @@ def _de_los_pedidos(sus_obras: QuerySet[Obra], empresa) -> tuple[list[Renglon], 
     for pedido in pedidos:
         lectura = lecturas[pedido.pk]
         if pedido.estado in PEDIDOS_VIGENTES:
+            for d in lectura.documentos:
+                if d.factura is not None:
+                    d.factura.pedido = pedido  # para su vencimiento, sin volver a leerlo
             renglones += [
                 Renglon(d.saldo, pedido=pedido, factura=d.factura)
                 for d in lectura.documentos

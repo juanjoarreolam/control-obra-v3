@@ -814,6 +814,38 @@ def iva_al_centavo(sin_iva: Decimal, tasa_de_iva: int) -> Decimal:
     return (sin_iva * tasa_de_iva / 100).quantize(CENTAVO, ROUND_HALF_UP)
 
 
+class ConFechasPuestas(models.Model):
+    """Las fechas de un documento por pagar que contabilidad le puso en Pagos (spec #35), cada una
+    con quién y cuándo: su fecha de vencimiento y su fecha programada. Vacías, valen las de
+    `pagos.fechas`: el vencimiento calculado y, como programada, el vencimiento vigente. Son del
+    documento: desligar una factura las borra (`compras.facturas`)."""
+
+    vencimiento_puesto = models.DateField(
+        "vencimiento puesto",
+        null=True,
+        blank=True,
+        help_text="La fecha de vencimiento que le puso contabilidad; vacía, vale la calculada.",
+    )
+    vencimiento_puesto_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
+    )
+    vencimiento_puesto_en = models.DateTimeField(null=True)
+    programada_puesta = models.DateField(
+        "programada puesta",
+        null=True,
+        blank=True,
+        help_text="La fecha programada que le puso contabilidad; vacía, es la de vencimiento "
+        "vigente.",
+    )
+    programada_puesta_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
+    )
+    programada_puesta_en = models.DateTimeField(null=True)
+
+    class Meta:
+        abstract = True
+
+
 class Pedido(models.Model):
     """Compromiso de compra a un proveedor, a nombre de una empresa, con renglones de
     requisiciones o de la bolsa de una obra. Si su total con IVA rebasa el umbral de la obra, no
@@ -876,6 +908,18 @@ class Pedido(models.Model):
         "cotizaciones de sus renglones. Cero (de contado) si un renglón es de contado, no tiene "
         "cotización o la suya no dice los días. Corregir después una cotización no los cambia.",
     )
+    # La fecha programada que contabilidad le puso en Pagos a lo por facturar del pedido, con
+    # quién y cuándo (`pagos.fechas`); lo por facturar no tiene fecha de vencimiento.
+    por_facturar_programada = models.DateField(
+        "programada de lo por facturar",
+        null=True,
+        blank=True,
+        help_text="La que le puso contabilidad a lo por facturar; vacía, no tiene.",
+    )
+    por_facturar_programada_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
+    )
+    por_facturar_programada_en = models.DateTimeField(null=True)
     # La firma de autorización de su obra al emitirse (al darle folio): la conserva aunque la obra
     # la cambie o la quite. Vacía si se emitió sin firma (o antes de que la hubiera). Los emitidos
     # cuando la firma era de la empresa conservan la de su empresa.
@@ -1284,7 +1328,7 @@ def _del_cfdi(**opciones):
     return models.DecimalField(max_digits=24, decimal_places=6, **opciones)
 
 
-class Comprobante(models.Model):
+class Comprobante(ConFechasPuestas):
     """Un CFDI que un proveedor emitió a una empresa del grupo: una factura, un egreso o un
     complemento de pago, con todo lo que trae y su XML original (en el bucket, `archivos`). Se
     sube con `compras.facturas`; lo que trae no se edita.

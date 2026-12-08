@@ -18,7 +18,7 @@
 
   <div class="titulo">
     <h1>Pagos</h1>
-    <p class="tenue texto-corrido" data-que-lleva>Lo por pagar de tus obras, con IVA: de cada pedido, cada factura con saldo y lo que falta por facturar; de cada contrato con contratista, cada estimación autorizada con saldo y cada anticipo. Lo pagado a un pedido se aplica a sus facturas de la más antigua a la más nueva y después a lo por facturar; lo pagado del anticipo de un contrato, a sus anticipos del más antiguo al más nuevo. Lo pagado de más sale aparte, a favor. La lista va por fecha programada, que por ahora es la de vencimiento, y el color dice qué urge: vencido en rojo, lo programado para esta semana en ámbar, lo de la próxima en amarillo y lo demás sin color, en semanas de lunes a domingo. Lo por facturar no vence.</p>
+    <p class="tenue texto-corrido" data-que-lleva>Lo por pagar de tus obras, con IVA: de cada pedido, cada factura con saldo y lo que falta por facturar; de cada contrato con contratista, cada estimación autorizada con saldo y cada anticipo. Lo pagado a un pedido se aplica a sus facturas de la más antigua a la más nueva y después a lo por facturar; lo pagado del anticipo de un contrato, a sus anticipos del más antiguo al más nuevo. Lo pagado de más sale aparte, a favor. La lista va por fecha programada, que es la de vencimiento mientras contabilidad no la mueva, y el color dice qué urge: vencido en rojo, lo programado para esta semana en ámbar, lo de la próxima en amarillo y lo demás sin color, en semanas de lunes a domingo. Lo por facturar no vence.</p>
   </div>
 
   {% include "pagos/_filtros.html" %}
@@ -44,6 +44,7 @@
               <th scope="col">Programada</th>
               <th scope="col">Proximidad</th>
               <th scope="col" class="numero">Saldo con IVA</th>
+              {% if mueve_fechas_en %}<th scope="col">Fechas</th>{% endif %}
             </tr>
           </thead>
           <tbody>
@@ -56,6 +57,7 @@
                 <td class="pagos__fecha" data-programada>{% if renglon.programada %}{{ renglon.programada|date:"j M Y" }}{% else %}<span class="tenue">—</span>{% endif %}</td>
                 <td class="celda--estado" data-proximidad><span class="etiqueta proximidad--{{ renglon.color }}">{{ renglon.color.etiqueta }}</span></td>
                 <td class="numero celda--monto" data-saldo><strong>{{ renglon.saldo|pesos }}</strong></td>
+                {% if mueve_fechas_en %}<td>{% if renglon.obra.pk in mueve_fechas_en %}<span data-mover-fechas><a href="{% url 'pagos:fechas' renglon.tipo renglon.documento.pk %}">Mover fechas</a></span>{% endif %}</td>{% endif %}
               </tr>
             {% endfor %}
           </tbody>
