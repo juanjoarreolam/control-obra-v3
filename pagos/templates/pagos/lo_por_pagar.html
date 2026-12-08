@@ -15,7 +15,7 @@
 
   <div class="titulo">
     <h1>Pagos</h1>
-    <p class="tenue texto-corrido" data-que-lleva>Lo por pagar de los pedidos de tus obras: cada factura con saldo y lo que falta por facturar de cada pedido, con IVA. Lo pagado se aplica a las facturas de la más antigua a la más nueva y después a lo por facturar; lo pagado de más sale aparte, a favor.</p>
+    <p class="tenue texto-corrido" data-que-lleva>Lo por pagar de tus obras, con IVA: de cada pedido, cada factura con saldo y lo que falta por facturar; de cada contrato con contratista, cada estimación autorizada con saldo y cada anticipo. Lo pagado a un pedido se aplica a sus facturas de la más antigua a la más nueva y después a lo por facturar; lo pagado del anticipo de un contrato, a sus anticipos del más antiguo al más nuevo. Lo pagado de más sale aparte, a favor.</p>
   </div>
 
   {% comment %}Con JavaScript, cada selector se envía solo y «Ver» no se ve (`data-recargar-al-elegir`, `static/js/recargar-al-elegir.js`).{% endcomment %}
@@ -46,8 +46,8 @@
           <thead>
             <tr>
               <th scope="col">Documento</th>
-              <th scope="col">Pedido</th>
-              <th scope="col">Proveedor</th>
+              <th scope="col">Pedido o contrato</th>
+              <th scope="col">Proveedor o contratista</th>
               <th scope="col">Empresa</th>
               <th scope="col">Obra</th>
               <th scope="col" class="numero">Saldo con IVA</th>
@@ -56,10 +56,8 @@
           <tbody>
             {% for renglon in lectura.renglones %}
               <tr data-renglon>
-                <td class="celda--titulo" data-documento>{% if renglon.factura %}Factura {{ renglon.folio }} <span class="tenue">del {{ renglon.fecha|date:"j M Y" }}</span>{% else %}Por facturar{% endif %}</td>
-                <td class="celda--folio" data-pedido>{{ renglon.pedido.folio }}</td>
-                <td data-proveedor>{{ renglon.proveedor.nombre }}</td>
-                <td data-empresa>{{ renglon.empresa.nombre }}</td>
+                <td class="celda--titulo" data-documento>{% if renglon.factura %}Factura {{ renglon.folio }} <span class="tenue">del {{ renglon.fecha|date:"j M Y" }}</span>{% elif renglon.estimacion %}Estimación {{ renglon.estimacion.numero }}{% elif renglon.anticipo %}Anticipo <span class="tenue">del {{ renglon.fecha|date:"j M Y" }}</span>{% else %}Por facturar{% endif %}</td>
+                {% include "pagos/_de_quien.html" with de=renglon %}
                 <td data-obra>{{ renglon.obra.nombre }}</td>
                 <td class="numero celda--monto" data-saldo><strong>{{ renglon.saldo|pesos }}</strong></td>
               </tr>
@@ -77,13 +75,13 @@
       <div class="seccion__cab">
         <h2 id="a-favor">A favor <span class="seccion__cuenta">{{ lectura.a_favor|length }}</span></h2>
       </div>
-      <p class="tenue texto-corrido">Lo pagado de más a un pedido: no se descuenta de lo por pagar.</p>
+      <p class="tenue texto-corrido">Lo pagado de más a un pedido o al anticipo de un contrato: no se descuenta de lo por pagar.</p>
       <div class="tabla tabla--lista">
         <table>
           <thead>
             <tr>
-              <th scope="col">Pedido</th>
-              <th scope="col">Proveedor</th>
+              <th scope="col">Pedido o contrato</th>
+              <th scope="col">Proveedor o contratista</th>
               <th scope="col">Empresa</th>
               <th scope="col">Obra</th>
               <th scope="col" class="numero">A favor</th>
@@ -92,10 +90,8 @@
           <tbody>
             {% for de_mas in lectura.a_favor %}
               <tr data-renglon-a-favor>
-                <td class="celda--folio" data-pedido>{{ de_mas.pedido.folio }}{% if de_mas.pedido.estado == "cancelado" %} <span class="etiqueta etiqueta--cancelado">Cancelado</span>{% endif %}</td>
-                <td data-proveedor>{{ de_mas.pedido.proveedor.nombre }}</td>
-                <td data-empresa>{{ de_mas.pedido.empresa.nombre }}</td>
-                <td data-obra>{{ de_mas.pedido.obra.nombre }}</td>
+                {% include "pagos/_de_quien.html" with de=de_mas %}
+                <td data-obra>{{ de_mas.obra.nombre }}</td>
                 <td class="numero celda--monto" data-monto>{{ de_mas.monto|pesos }}</td>
               </tr>
             {% endfor %}

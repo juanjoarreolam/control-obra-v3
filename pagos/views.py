@@ -2,8 +2,9 @@
 (`acceso.PAGOS`); 403 si en ninguna, o si envía algo.
 
     lo_por_pagar -> lo por pagar de sus obras (`pagos.lo_por_pagar`), con los filtros
-                    `?empresa=<pk>&obra=<pk>`: vacío es todas; uno que no existe da 404, y una
-                    obra que no ve no trae nada
+                    `?empresa=<pk>&obra=<pk>`: vacío es todas; `empresa=sin-empresa`, los
+                    contratos que aún no la tienen; uno que no existe da 404, y una obra que no
+                    ve no trae nada
 """
 
 from django.http import Http404
@@ -17,7 +18,11 @@ from pagos import lo_por_pagar as consulta
 
 def lo_por_pagar(request):
     acceso.PAGOS.exigir_en_alguna(request.user, envia=request.method == "POST")
-    empresa = _elegido(request, "empresa", Empresa)
+    empresa = (
+        consulta.SIN_EMPRESA
+        if request.GET.get("empresa") == consulta.SIN_EMPRESA.pk
+        else _elegido(request, "empresa", Empresa)
+    )
     obra = _elegido(request, "obra", Obra)
     return render(
         request,

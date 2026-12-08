@@ -1,0 +1,97 @@
+"""La pantalla de Pagos con los contratos con contratista (#42): lo que la consulta no ve. Cada
+renglón de un contrato como se lee, «Sin empresa» en el de un contrato que aún no la tiene, la
+opción «Sin empresa» del filtro y lo a favor del anticipo, aparte.
+
+Los datos están en `pagos.tests.casos_de_contratos`.
+"""
+
+import pytest
+from django.urls import reverse
+
+from pagos.tests.casos_de_contratos import AHORA, Base, Contratos
+from tests.elementos import elemento, elementos, texto
+
+pytestmark = pytest.mark.django_db
+
+URL = reverse("pagos:lo_por_pagar")
+
+C1 = "C-1 Subcontrato Eléctricos Sur Constructora Robledo Arboleda"
+D1 = "C-1 Destajo Albañilería Centro Sin empresa Cumbres"
+
+
+@pytest.fixture
+def reloj(time_machine):
+    time_machine.move_to(AHORA, tick=False)
+
+
+@pytest.fixture
+def c(reloj):
+    return Contratos(Base())
+
+
+def _abrir(client, usuario, **filtros) -> str:
+    client.force_login(usuario)
+    respuesta = client.get(URL, filtros)
+    assert respuesta.status_code == 200
+    return respuesta.text
+
+
+def _renglones(html: str) -> list[str]:
+    return [texto(r) for r in elementos(html, "[data-renglon]")]
+
+
+def _opciones(html: str) -> list[str]:
+    return [
+        texto(o) for o in elementos(elemento(html, "[data-filtro-de-empresa]"), "[data-opcion]")
+    ]
+
+
+def test_cada_renglon_de_un_contrato_dice_su_documento_contrato_contratista_empresa_y_obra(
+    client, c
+):
+    assert sorted(_renglones(_abrir(client, c.contabilidad))) == sorted(
+        [
+            f"Anticipo del 1 Sep 2026 {C1} $3,600.00",
+            f"Anticipo del 15 Oct 2026 {C1} $5,800.00",
+            f"Estimación 1 {C1} $5,120.00",
+            f"Estimación 2 {C1} $4,060.00",
+            f"Estimación 1 {D1} $1,500.00",
+        ]
+    )
+
+
+def test_el_renglon_de_d1_dice_sin_empresa_y_los_de_c1_robledo(client, c):
+    html = _abrir(client, c.contabilidad)
+
+    empresas = [texto(elemento(r, "[data-empresa]")) for r in elementos(html, "[data-renglon]")]
+    assert sorted(empresas) == ["Constructora Robledo"] * 4 + ["Sin empresa"]
+
+
+def test_el_filtro_ofrece_sin_empresa_y_con_ella_sale_solo_d1(client, c):
+    html = _abrir(client, c.contabilidad)
+    assert _opciones(html) == ["Todas", "Constructora Robledo", "Sin empresa"]
+
+    html = _abrir(client, c.contabilidad, empresa="sin-empresa")
+
+    assert _renglones(html) == [f"Estimación 1 {D1} $1,500.00"]
+    assert "selected" in elemento(
+        elemento(html, "[data-filtro-de-empresa]"), "[data-opcion=sin-empresa]"
+    )
+
+
+def test_sin_ver_costos_en_cumbres_el_filtro_no_ofrece_sin_empresa(client, c):
+    assert _opciones(_abrir(client, c.repartido)) == ["Todas", "Constructora Robledo"]
+    # Control: a contabilidad sí.
+    assert "Sin empresa" in _opciones(_abrir(client, c.contabilidad))
+
+
+def test_lo_pagado_de_mas_al_anticipo_sale_aparte_a_favor_del_contrato(client, reloj):
+    c = Contratos(Base(), pago_del_anticipo="17400.00")
+    c.quitar(c.a2)
+
+    html = _abrir(client, c.contabilidad)
+
+    assert [
+        texto(r) for r in elementos(elemento(html, "[data-a-favor]"), "[data-renglon-a-favor]")
+    ] == [f"{C1} $5,800.00"]
+    assert not any(r.startswith("Anticipo") for r in _renglones(html))
