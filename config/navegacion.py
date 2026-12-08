@@ -51,6 +51,7 @@ from cuentas.permisos import filtrar, puede, tiene
 from nomina import acceso as de_nomina
 from obras import avisos
 from obras.models import Obra
+from pagos import acceso as de_pagos
 from presupuesto import acceso as del_presupuesto
 from presupuesto import tipo_de_presupuesto, vigente
 from presupuesto.models import Lote, PartidaDeControl, Presupuesto
@@ -593,6 +594,7 @@ MENU_GENERAL = (
         del_almacen.CATALOGO_DE_UNIDADES.abre_en_alguna,
     ),
     LigaGeneral("Maistros mayores", "nomina:maistros", de_nomina.MAISTROS.abre_en_alguna),
+    LigaGeneral("Pagos", "pagos:lo_por_pagar", de_pagos.PAGOS.abre_en_alguna),
     LigaGeneral(
         "Por pagar a contratistas",
         "reportes:por_pagar",

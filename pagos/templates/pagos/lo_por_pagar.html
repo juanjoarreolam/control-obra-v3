@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% load de_la_pantalla %}
+
+{% block titulo %}Pagos · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>General</li>
+        <li><span aria-current="page">Pagos</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Pagos</h1>
+    <p class="tenue texto-corrido" data-que-lleva>Lo por pagar de los pedidos de tus obras: cada factura con saldo y lo que falta por facturar de cada pedido, con IVA. Lo pagado se aplica a las facturas de la más antigua a la más nueva y después a lo por facturar; lo pagado de más sale aparte, a favor.</p>
+  </div>
+
+  {% comment %}Con JavaScript, cada selector se envía solo y «Ver» no se ve (`data-recargar-al-elegir`, `static/js/recargar-al-elegir.js`).{% endcomment %}
+  <form method="get" class="en-linea filtros" data-filtros data-recargar-al-elegir>
+    <label for="empresa">Empresa</label>
+    <select name="empresa" id="empresa" data-filtro-de-empresa>
+      <option value="" data-opcion>Todas</option>
+      {% for empresa in empresas %}<option value="{{ empresa.pk }}" data-opcion="{{ empresa.pk }}"{% if empresa == empresa_elegida %} selected{% endif %}>{{ empresa.nombre }}</option>{% endfor %}
+    </select>
+    <label for="obra">Obra</label>
+    <select name="obra" id="obra" data-filtro-de-obra>
+      <option value="" data-opcion>Todas</option>
+      {% for obra in obras %}<option value="{{ obra.pk }}" data-opcion="{{ obra.pk }}"{% if obra == obra_elegida %} selected{% endif %}>{{ obra.nombre }}</option>{% endfor %}
+    </select>
+    <button type="submit" class="boton boton--secundario">Ver</button>
+  </form>
+
+  <section class="seccion" aria-labelledby="por-pagar">
+    <div class="seccion__cab">
+      <h2 id="por-pagar">Por pagar{% if lectura.renglones %} <span class="seccion__cuenta">{{ lectura.renglones|length }}</span>{% endif %}</h2>
+    </div>
+    {% if lectura.renglones %}
+      <dl class="propiedades pagos__total" data-total>
+        <dt>Total por pagar</dt><dd><strong>{{ lectura.total|pesos }}</strong></dd>
+      </dl>
+      <div class="tabla tabla--lista">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Documento</th>
+              <th scope="col">Pedido</th>
+              <th scope="col">Proveedor</th>
+              <th scope="col">Empresa</th>
+              <th scope="col">Obra</th>
+              <th scope="col" class="numero">Saldo con IVA</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for renglon in lectura.renglones %}
+              <tr data-renglon>
+                <td class="celda--titulo" data-documento>{% if renglon.factura %}Factura {{ renglon.folio }} <span class="tenue">del {{ renglon.fecha|date:"j M Y" }}</span>{% else %}Por facturar{% endif %}</td>
+                <td class="celda--folio" data-pedido>{{ renglon.pedido.folio }}</td>
+                <td data-proveedor>{{ renglon.proveedor.nombre }}</td>
+                <td data-empresa>{{ renglon.empresa.nombre }}</td>
+                <td data-obra>{{ renglon.obra.nombre }}</td>
+                <td class="numero celda--monto" data-saldo><strong>{{ renglon.saldo|pesos }}</strong></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="vacio" data-vacio>Nada por pagar{% if empresa_elegida or obra_elegida %} con ese filtro{% endif %}.</p>
+    {% endif %}
+  </section>
+
+  {% if lectura.a_favor %}
+    <section class="seccion" aria-labelledby="a-favor" data-a-favor>
+      <div class="seccion__cab">
+        <h2 id="a-favor">A favor <span class="seccion__cuenta">{{ lectura.a_favor|length }}</span></h2>
+      </div>
+      <p class="tenue texto-corrido">Lo pagado de más a un pedido: no se descuenta de lo por pagar.</p>
+      <div class="tabla tabla--lista">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Pedido</th>
+              <th scope="col">Proveedor</th>
+              <th scope="col">Empresa</th>
+              <th scope="col">Obra</th>
+              <th scope="col" class="numero">A favor</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for de_mas in lectura.a_favor %}
+              <tr data-renglon-a-favor>
+                <td class="celda--folio" data-pedido>{{ de_mas.pedido.folio }}{% if de_mas.pedido.estado == "cancelado" %} <span class="etiqueta etiqueta--cancelado">Cancelado</span>{% endif %}</td>
+                <td data-proveedor>{{ de_mas.pedido.proveedor.nombre }}</td>
+                <td data-empresa>{{ de_mas.pedido.empresa.nombre }}</td>
+                <td data-obra>{{ de_mas.pedido.obra.nombre }}</td>
+                <td class="numero celda--monto" data-monto>{{ de_mas.monto|pesos }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
+{% endblock %}

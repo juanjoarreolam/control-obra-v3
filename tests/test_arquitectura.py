@@ -1,7 +1,7 @@
 """Prueba de arquitectura: dependencias en un solo sentido entre las apps del dominio.
 
 cuentas → obras → presupuesto → almacen → compras → avance → cobro → subcontratos → programa →
-nomina → reportes: cada app solo depende de las anteriores.
+nomina → pagos → reportes: cada app solo depende de las anteriores.
 `almacen` va antes que `compras`: la recepción (compras) registra entradas en el almacén, que no
 conoce a compras (#40).
 

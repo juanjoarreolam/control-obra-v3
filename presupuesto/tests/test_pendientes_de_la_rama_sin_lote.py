@@ -319,9 +319,10 @@ def test_el_residente_lee_las_dos_listas_sin_quitar_y_control_de_obra_quita_solo
     assert 'name="quitar"' not in elemento(control, DE_LA_RAMA)
 
 
-# Abrir «Por revisar» con la «Cimentación» del 1 fuera, antes del cambio (#729): 42 consultas, y 43
-# desde la liga «Por pagar a contratistas» de General (#909), que cuenta toda página con menú.
-CONSULTAS_ANTES = 43
+# Abrir «Por revisar» con la «Cimentación» del 1 fuera, antes del cambio (#729): 42 consultas, 43
+# desde la liga «Por pagar a contratistas» de General (#909), que cuenta toda página con menú, y 44
+# desde la de «Pagos» (#41).
+CONSULTAS_ANTES = 44
 
 
 def test_abrir_pendientes_con_la_de_la_rama_fuera_no_lee_mas(client):

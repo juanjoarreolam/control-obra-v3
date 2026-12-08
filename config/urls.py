@@ -20,6 +20,7 @@ urlpatterns = [
     path("programa/", include("programa.urls")),
     path("subcontratos/", include("subcontratos.urls")),
     path("nomina/", include("nomina.urls")),
+    path("pagos/", include("pagos.urls")),
     path("reportes/", include("reportes.urls")),
     # El admin de Django es solo para emergencias técnicas (ADR 0004).
     path("admin-emergencia/", admin.site.urls),

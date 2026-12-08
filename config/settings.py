@@ -66,6 +66,7 @@ INSTALLED_APPS = [
     "subcontratos",
     "programa",
     "nomina",
+    "pagos",
     "reportes",
 ]
 
