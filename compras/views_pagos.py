@@ -94,9 +94,7 @@ def pagos_del_pedido(request, pk):
         "form": form,
         "pagos": [{"pago": p, "monto": p.monto if ve_costos else None} for p in registrados],
         # Los montos ni siquiera llegan a la plantilla de quien no debe verlos.
-        "cuenta": pagos.Cuenta(elegido, elegido.total, pagos.pagado(elegido))
-        if ve_costos
-        else None,
+        "cuenta": pagos.cuenta_del(elegido) if ve_costos else None,
         **bloque_del_cuadre(elegido, ve_costos),
     }
     return render(request, "compras/pagos_del_pedido.html", contexto)
