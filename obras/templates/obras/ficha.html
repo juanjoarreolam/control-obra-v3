@@ -25,6 +25,8 @@
     <dl class="propiedades ficha-de-la-obra" data-ficha-de-la-obra>
       <dt>Domicilio</dt>
       <dd>{% if obra.domicilio %}{{ obra.domicilio|linebreaksbr }}{% else %}<span class="tenue">Sin domicilio</span>{% endif %}</dd>
+      <dt>Residente</dt>
+      <dd>{% with residente=obra.residente %}{% if residente %}{{ residente.get_full_name|default:residente.username }}{% if residente.telefono %} · Tel. {{ residente.telefono }}{% endif %}{% else %}<span class="tenue">Sin residente</span>{% endif %}{% endwith %}</dd>
       <dt>Inicio de semana</dt>
       <dd>{{ obra.get_inicio_de_semana_display }}</dd>
     </dl>

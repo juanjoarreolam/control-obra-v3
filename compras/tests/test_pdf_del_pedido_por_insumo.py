@@ -110,6 +110,23 @@ def test_el_importe_del_insumo_suma_los_de_sus_renglones_cada_uno_al_centavo(g, 
     assert (pedido.subtotal, pedido.iva, pedido.total) == (D("100.02"), D("15.99"), D("116.01"))
 
 
+def test_un_total_de_mas_de_diez_millones_cabe_en_un_renglon(g, cemex, robledo):
+    # 500 toneladas a 21,286 son 10,643,000.00; con el 16 %, 12,345,880.00: ocho cifras enteras,
+    # en la letra grande del total.
+    g.obra.umbral_de_autorizacion = D("20000000")
+    g.obra.save()
+    acero = bolsa.pedir(g.residente, g.obra, "Acero de refuerzo", "ton", D("500"))
+    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(acero, D("21286"))])
+
+    pdf = pedidos.pdf(_pedir(g, cemex, robledo))
+
+    assert _totales(pdf) == [
+        ("Subtotal", "$10,643,000.00"),
+        ("IVA", "$1,702,880.00"),
+        ("Total", "$12,345,880.00"),
+    ]
+
+
 def test_la_bolsa_sale_como_hoy_un_renglon_por_articulo_al_final(g, cemex, robledo):
     cemento_en_tres_lotes(g, cemex)
     guantes = bolsa.pedir(g.residente, g.obra, "Guantes de carnaza", "par", D("2"))

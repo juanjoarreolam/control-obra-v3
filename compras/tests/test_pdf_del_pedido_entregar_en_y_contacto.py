@@ -1,7 +1,9 @@
 """El PDF del pedido dice a dónde entregar y a quién llamar (spec #28, ticket #30), en el acomodo
-de cuatro cajas: «Facturar a» | «Proveedor» arriba y, debajo, «Entregar en» (la obra y su
-domicilio) | «Contacto» (quien creó el pedido y su teléfono), siempre los actuales. Solo firma
-«Autorizó», en la mitad derecha; sin «Autorizó», no hay sección de firmas.
+de la «franja de entrega» (la variante E de su prototipo): arriba, una franja gris con «Entregar
+en» (la obra y su domicilio) | «Contacto en obra» (su residente) | «Compras» (quien creó el
+pedido), siempre los actuales; debajo, «Facturar a» | «Proveedor» en dos recuadros; al pie, las
+condiciones y la firma a la izquierda de los totales. Solo firma «Autorizó»; sin «Autorizó», no
+hay firma.
 
 Los datos son los de #29: Bosques Arboleda emite con Robledo; Cumbres también, y no tiene
 domicilio. La firma de Arboleda es la de Daniel Reyes Luna, «Gerente de obra». Karla Ibarra Soto
@@ -99,16 +101,22 @@ def _trozos(pdf: bytes) -> list[tuple[float, float, str]]:
     return trozos
 
 
+def _donde(pdf: bytes, texto: str) -> tuple[float, float]:
+    ((x, y),) = [(x, y) for x, y, t in _trozos(pdf) if t == texto]
+    return x, y
+
+
 def _caja(pdf: bytes, etiqueta: str) -> list[str]:
-    """Los renglones de la caja que encabeza `etiqueta`, de arriba abajo: lo que queda en su
-    columna, desde la etiqueta hasta la tabla de renglones del pedido."""
+    """Los renglones de la columna de la franja que encabeza `etiqueta`, de arriba abajo: desde
+    ella hasta la columna que sigue a su derecha y hasta «Facturar a», que va debajo."""
     trozos = _trozos(pdf)
-    ((x0, y0),) = [(x, y) for x, y, t in trozos if t == etiqueta]
-    (tabla,) = [y for _, y, t in trozos if t == "Descripción"]
+    x0, y0 = _donde(pdf, etiqueta)
+    _, piso = _donde(pdf, "FACTURAR A")
+    siguiente = min((x for x, y, _ in trozos if abs(y - y0) < 1 and x > x0 + 1), default=1000)
     return [
         t
         for x, y, t in sorted(trozos, key=lambda trozo: -trozo[1])
-        if x0 - 2 <= x < x0 + 240 and tabla < y <= y0
+        if x0 - 2 <= x < siguiente - 2 and piso < y <= y0
     ]
 
 
@@ -190,13 +198,13 @@ def test_el_nombre_de_la_obra_con_ampersand_y_picos_se_imprime_tal_cual(g, roble
     assert _caja(pdf, "ENTREGAR EN")[:2] == ["ENTREGAR EN", "Arboleda & <Etapa 2>"]
 
 
-# «Contacto».
+# «Compras»: quien creó el pedido.
 
 
 def test_el_contacto_es_quien_creo_el_pedido_con_su_telefono(g, robledo):
     pdf = pedidos.pdf(bajo_el_umbral(g, robledo))
 
-    assert _caja(pdf, "CONTACTO") == ["CONTACTO", KARLA, "Tel. 618 123 4567"]
+    assert _caja(pdf, "COMPRAS") == ["COMPRAS", KARLA, "618 123 4567"]
 
 
 def test_sin_telefono_el_contacto_lleva_solo_el_nombre(g, robledo):
@@ -205,14 +213,14 @@ def test_sin_telefono_el_contacto_lleva_solo_el_nombre(g, robledo):
 
     pdf = pedidos.pdf(bajo_el_umbral(g, robledo))
 
-    assert "Tel." not in texto_del_pdf(pdf)
-    assert _caja(pdf, "CONTACTO") == ["CONTACTO", KARLA]  # control: el nombre sí
+    assert "618 123 4567" not in texto_del_pdf(pdf)
+    assert _caja(pdf, "COMPRAS") == ["COMPRAS", KARLA]  # control: el nombre sí
 
 
 def test_el_contacto_del_autorizado_es_quien_lo_creo_no_quien_lo_autorizo(g, robledo):
     pdf = pedidos.pdf(autorizado(g, robledo))
 
-    assert _caja(pdf, "CONTACTO") == ["CONTACTO", KARLA, "Tel. 618 123 4567"]
+    assert _caja(pdf, "COMPRAS") == ["COMPRAS", KARLA, "618 123 4567"]
     assert "618 999 0000" not in texto_del_pdf(pdf)
 
 
@@ -222,24 +230,83 @@ def test_un_telefono_con_ampersand_y_picos_se_imprime_tal_cual(g, robledo):
 
     pdf = pedidos.pdf(bajo_el_umbral(g, robledo))
 
-    assert _caja(pdf, "CONTACTO") == ["CONTACTO", KARLA, "Tel. 618 123 4567 & <ext 12>"]
+    assert _caja(pdf, "COMPRAS") == ["COMPRAS", KARLA, "618 123 4567 & <ext 12>"]
 
 
-# El acomodo de la segunda fila: «Entregar en» | «Contacto», sombreada.
+# «Contacto en obra»: el residente.
 
 
-def test_entregar_en_va_a_la_izquierda_y_contacto_a_la_derecha(g, robledo):
+def _con_residente(g):
+    nombrar(g.residente, "Luis", "Mora Paz")
+    g.residente.telefono = "618 555 1212"
+    g.residente.save()
+    g.obra.residente = g.residente
+    g.obra.save()
+
+
+def test_el_contacto_en_obra_es_el_residente_y_no_se_mezcla_con_las_otras_columnas(g, robledo):
+    _con_residente(g)
+
     pdf = pedidos.pdf(bajo_el_umbral(g, robledo))
 
+    assert _caja(pdf, "CONTACTO EN OBRA") == [
+        "CONTACTO EN OBRA",
+        "Luis Mora Paz",
+        "618 555 1212",
+    ]
+    assert _caja(pdf, "ENTREGAR EN") == [
+        "ENTREGAR EN",
+        "Bosques Arboleda",
+        "Calle Pino 45, Fracc. Bosques Arboleda",
+        "Victoria de Durango, Dgo.",
+    ]
+    assert _caja(pdf, "COMPRAS") == ["COMPRAS", KARLA, "618 123 4567"]
+
+
+def test_el_residente_sin_telefono_sale_solo_con_su_nombre(cumbres, robledo):
+    _con_residente(cumbres)
+    cumbres.residente.telefono = ""
+    cumbres.residente.save()
+
+    pdf = pedidos.pdf(bajo_el_umbral(cumbres, robledo))
+
+    assert _caja(pdf, "CONTACTO EN OBRA") == ["CONTACTO EN OBRA", "Luis Mora Paz"]
+
+
+def test_un_residente_dado_de_baja_no_sale(cumbres, robledo):
+    _con_residente(cumbres)
+    pedido = bajo_el_umbral(cumbres, robledo)
+    assert "CONTACTO EN OBRA" in texto_del_pdf(pedidos.pdf(pedido))  # control: de alta sí
+    cumbres.residente.is_active = False
+    cumbres.residente.save()
+
+    texto = texto_del_pdf(pedidos.pdf(pedido))
+
+    assert "CONTACTO EN OBRA" not in texto
+    assert "618 555 1212" not in texto
+    assert "COMPRAS" in texto  # control: la franja sigue
+
+
+# El acomodo: la franja gris arriba y, debajo, los dos recuadros.
+
+
+def test_la_franja_va_arriba_de_facturar_a_con_entregar_en_a_la_izquierda(g, robledo):
+    pdf = pedidos.pdf(bajo_el_umbral(g, robledo))
+
+    assert _donde(pdf, "ENTREGAR EN")[1] > _donde(pdf, "FACTURAR A")[1]
     assert not _a_la_derecha(pdf, "ENTREGAR EN")
-    assert _a_la_derecha(pdf, "CONTACTO")
+    assert _a_la_derecha(pdf, "COMPRAS")
+    assert not _a_la_derecha(pdf, "FACTURAR A")
+    assert _a_la_derecha(pdf, "PROVEEDOR")
 
 
-def test_la_caja_sombreada_de_la_segunda_fila_es_la_de_contacto(g, robledo):
+def test_solo_la_franja_va_sombreada_y_en_gris(g, robledo):
     pdf = pedidos.pdf(bajo_el_umbral(g, robledo))
 
-    assert _con_fondo(pdf, "CONTACTO")
-    assert not _con_fondo(pdf, "ENTREGAR EN")
+    assert _con_fondo(pdf, "ENTREGAR EN")
+    assert _con_fondo(pdf, "COMPRAS")
+    assert not _con_fondo(pdf, "FACTURAR A")
+    assert not _con_fondo(pdf, "PROVEEDOR")
 
 
 # Siempre los datos actuales.
@@ -258,7 +325,7 @@ def test_el_telefono_y_el_domicilio_son_los_de_hoy_tambien_en_un_pedido_ya_emiti
 
     client.force_login(g.compras)
     pdf = client.get(reverse("compras:pdf_del_pedido", args=[ca_1.pk])).content
-    assert _caja(pdf, "CONTACTO") == ["CONTACTO", KARLA, "Tel. 618 765 4321"]
+    assert _caja(pdf, "COMPRAS") == ["COMPRAS", KARLA, "618 765 4321"]
     assert _caja(pdf, "ENTREGAR EN") == [
         "ENTREGAR EN",
         "Bosques Arboleda",
@@ -269,7 +336,7 @@ def test_el_telefono_y_el_domicilio_son_los_de_hoy_tambien_en_un_pedido_ya_emiti
     assert "Calle Pino 45" not in texto
 
 
-# Sin «Elaboró»: solo firma «Autorizó», en la mitad derecha.
+# Sin «Elaboró»: solo firma «Autorizó», a la izquierda de los totales.
 
 
 @pytest.mark.parametrize(
@@ -291,7 +358,7 @@ def test_ningun_pdf_de_pedido_dice_elaboro(g, cumbres, robledo, de_arboleda, cas
     texto = texto_del_pdf(pedidos.pdf(pedido))
 
     assert "Elaboró" not in texto
-    assert "CONTACTO" in texto  # control: el PDF sí salió con sus cajas
+    assert "COMPRAS" in texto  # control: el PDF sí salió con su franja
 
 
 def test_bajo_el_umbral_en_una_obra_sin_firma_no_salen_firmas(cumbres, robledo):
@@ -299,7 +366,7 @@ def test_bajo_el_umbral_en_una_obra_sin_firma_no_salen_firmas(cumbres, robledo):
 
     assert "Autorizó" not in texto
     assert "Elaboró" not in texto
-    assert "CONTACTO" in texto
+    assert "COMPRAS" in texto
 
 
 def test_el_autorizado_por_daniel_en_una_obra_sin_firma_dice_quien_lo_autorizo(cumbres, robledo):
@@ -307,7 +374,8 @@ def test_el_autorizado_por_daniel_en_una_obra_sin_firma_dice_quien_lo_autorizo(c
 
     texto = texto_del_pdf(pdf)
     assert "Autorizó" in texto and DANIEL in texto
-    assert _a_la_derecha(pdf, "Autorizó") and _a_la_derecha(pdf, DANIEL)
+    assert not _a_la_derecha(pdf, "Autorizó") and not _a_la_derecha(pdf, DANIEL)
+    assert _a_la_derecha(pdf, "Subtotal")
     assert imagenes_del_pdf(pdf) == []
 
 
@@ -320,7 +388,8 @@ def test_bajo_el_umbral_en_arboleda_con_firma_autoriza_con_la_firma_de_la_obra(
     texto = texto_del_pdf(pdf)
     assert "Autorizó" in texto and DANIEL in texto and GERENTE in texto
     for firmado in ("Autorizó", DANIEL, GERENTE):
-        assert _a_la_derecha(pdf, firmado), firmado
+        assert not _a_la_derecha(pdf, firmado), firmado
+    assert _a_la_derecha(pdf, "Subtotal")
 
 
 def test_el_cancelado_de_arboleda_sale_sin_la_firma_ni_autorizo(g, robledo, de_arboleda):
@@ -339,7 +408,7 @@ def test_el_cancelado_de_arboleda_sale_sin_la_firma_ni_autorizo(g, robledo, de_a
 # La solicitud de cotización no cambia.
 
 
-def test_la_solicitud_de_cotizacion_de_arboleda_no_lleva_las_cajas_nuevas(client, g, robledo):
+def test_la_solicitud_de_cotizacion_de_arboleda_no_lleva_la_franja(client, g, robledo):
     requisicion = requisiciones.crear(g.residente, g.obra)
     requisiciones.agregar(requisicion, [g.muros(1)], g.insumo("MAT-CEM"), D("10"), motivo="P")
     requisiciones.enviar(g.residente, requisicion)
@@ -361,6 +430,6 @@ def test_la_solicitud_de_cotizacion_de_arboleda_no_lleva_las_cajas_nuevas(client
     assert respuesta["Content-Type"] == "application/pdf"
     texto = texto_del_pdf(respuesta.content)
     assert "ENTREGAR EN" not in texto
-    assert "Tel. 618 123 4567" not in texto
+    assert "618 123 4567" not in texto
     assert "Lugar de entrega" in texto and "Calle Pino 12, Durango" in texto
     assert "Contacto" in texto and "Karla Ibarra · compras@robledo.mx" in texto
