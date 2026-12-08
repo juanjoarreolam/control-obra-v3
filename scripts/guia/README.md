@@ -57,8 +57,9 @@ una firma vencida.
 
 Usuarios demo, todos con la contraseña `demo-obra-2026`: `administrador`, `direccion`,
 `control`, `residente`, `residente2`, `compras`, `almacen`, `contabilidad` y `recursoshumanos`.
-Los contratistas (Albañilería Hermanos Reyes, con el destajo de muros, e Instalaciones
-Eléctricas Rocha, con el subcontrato eléctrico por autorizar) no tienen usuario.
+Los contratistas (Albañilería Hermanos Reyes, con el destajo de muros, Instalaciones
+Eléctricas Rocha, con el subcontrato eléctrico por autorizar, e Hidráulica y Gas Cumbres, con el
+subcontrato hidrosanitario de Villas del Mezquital) no tienen usuario.
 
 ## Los scripts
 
@@ -73,8 +74,13 @@ Eléctricas Rocha, con el subcontrato eléctrico por autorizar) no tienen usuari
 - `sembrar_cortes.py`: lo que entró después, con el mismo criterio. El programa semanal (cada
   actividad se programa en la semana en que era editable, así que el cumplimiento y la
   reprogramación sugerida salen de lo que pasó) y la requisición propuesta. El destajo de
-  Hermanos Reyes con sus cambios, avance reportado, estimaciones y pagos, y el subcontrato
-  eléctrico por autorizar. El contrato con el cliente con su catálogo, una estimación emitida y
+  Hermanos Reyes con sus cambios, avance reportado, estimaciones y pagos, el subcontrato
+  eléctrico por autorizar y, en Villas del Mezquital, un subcontrato autorizado con la segunda
+  exhibición de su anticipo y su estimación 1 por pagar. Cada contrato lleva empresa y días de
+  crédito, y las cotizaciones de los pedidos por pagar, los suyos: al día de la guía, Pagos tiene
+  facturas pagadas, vencidas y por vencer, lo por facturar de un pedido emitido, un anticipo y
+  estimaciones vencidas y por vencer, de cada color. Sus fechas son fijas, como las de toda la
+  demo: no dependen del día en que se siembra. El contrato con el cliente con su catálogo, una estimación emitida y
   un borrador, y el programa de entregas: siguen sembrados aunque el cobro al cliente esté
   apagado (#487), porque protegen partidas que la guía muestra, pero sus pantallas ya no se
   capturan. La nómina de dos maistros. Las unidades de compra compartidas por clave (una dada de
