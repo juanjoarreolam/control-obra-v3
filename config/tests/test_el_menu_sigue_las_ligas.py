@@ -581,8 +581,10 @@ def test_una_ruta_mal_escrita_de_otra_liga_o_en_dos_ligas_sale_en_las_fallas(lis
     assert _mal_listadas(con("Traspasos", "almacen:salidas")) == [
         "«Traspasos» lista almacen:salidas, que es la liga «Salidas»"
     ]
-    assert _mal_listadas(con("Pagos", "compras:proveedores")) == [
-        "«Pagos» lista compras:proveedores, que es la liga «Proveedores»"
+    # «Pedidos», del menú de la obra, con la de una liga de General (no «Pagos»: hay dos, la de
+    # Compras y la de General).
+    assert _mal_listadas(con("Pedidos", "compras:proveedores")) == [
+        "«Pedidos» lista compras:proveedores, que es la liga «Proveedores»"
     ]
     # También la de una liga que `contexto` arma a mano, en Administración.
     assert _mal_listadas(con("Firmantes", "cuentas:usuarios")) == [

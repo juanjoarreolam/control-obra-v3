@@ -453,8 +453,9 @@ def test_con_las_dos_fuera_el_paso_de_partida_hace_las_consultas_de_antes(client
 
     assert len(_filas(html, uno.pk)) == 2
     # Contadas antes del cambio, con estos mismos datos: 21, con una lectura de las partidas; 22
-    # desde la liga «Por pagar a contratistas» de General (#909), que cuenta toda página con menú.
-    assert (len(consultas), contar(consultas)) == (22, Conteo(arboles=0, lecturas=1))
+    # desde la liga «Por pagar a contratistas» de General (#909), que cuenta toda página con menú,
+    # y 23 desde la de «Pagos» (#41).
+    assert (len(consultas), contar(consultas)) == (23, Conteo(arboles=0, lecturas=1))
 
 
 def test_con_una_en_su_lote_y_otra_fuera_la_fila_dice_1_lote_sin_aviso_y_su_paso_avisa(client):

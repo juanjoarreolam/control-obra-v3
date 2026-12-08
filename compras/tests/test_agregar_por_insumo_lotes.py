@@ -424,9 +424,10 @@ def test_agrupado_por_etapa_fuera_de_los_lotes_va_en_su_banda_despues_de_los_gru
 
 
 # Lo que lee el paso 2 antes del cambio (#732), medido en la segunda petición, con la obra sin nada
-# fuera de los lotes: 30 consultas, y 31 desde la liga «Por pagar a contratistas» de General
-# (#909), que cuenta toda página con menú. La pregunta nueva suma a lo más una.
-CONSULTAS_ANTES = 31
+# fuera de los lotes: 30 consultas, 31 desde la liga «Por pagar a contratistas» de General
+# (#909), que cuenta toda página con menú, y 32 desde la de «Pagos» (#41). La pregunta nueva suma a
+# lo más una.
+CONSULTAS_ANTES = 32
 
 
 def _anotadas(client, borrador, cemento):

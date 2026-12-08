@@ -119,10 +119,10 @@ def test_abrir_arma_el_arbol_una_vez_y_dice_lo_mismo(client):
     # Una lectura (hasta #705, dos: `vigente.partidas` para quién manda y los pendientes, y la
     # de `partidas._Contexto`, vigentes y retiradas): las vigentes con su lugar salen de ella y del
     # árbol. Ninguna consulta de más: antes del cambio eran 100, 3 de ellas con partidas; con #705 y
-    # la memoria de permisos de #703, 44, y 45 desde la liga «Por pagar a contratistas» de General
-    # (#909), que cuenta toda página con menú.
+    # la memoria de permisos de #703, 44, 45 desde la liga «Por pagar a contratistas» de General
+    # (#909), que cuenta toda página con menú, y 46 desde la de «Pagos» (#41).
     assert contar(consultas) == Conteo(arboles=1, lecturas=1)
-    assert len(consultas) <= 45
+    assert len(consultas) <= 46
     assert len(_con_partidas(consultas)) == 2
 
 
