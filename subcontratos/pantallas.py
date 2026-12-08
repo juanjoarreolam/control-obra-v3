@@ -90,7 +90,13 @@ LO_RETENIDO = Familia(
 def contrato(pk) -> ContratoConContratista:
     return get_object_or_404(
         ContratoConContratista.objects.select_related(
-            "obra", "contratista", "creado_por", "enviado_por", "autorizado_por", "rechazado_por"
+            "obra",
+            "contratista",
+            "empresa",
+            "creado_por",
+            "enviado_por",
+            "autorizado_por",
+            "rechazado_por",
         ),
         pk=pk,
     )
