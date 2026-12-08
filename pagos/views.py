@@ -3,7 +3,9 @@
 `?empresa=<pk>&obra=<pk>`: vacío es todas, `empresa=sin` es «Sin empresa» (`filtro.SIN_EMPRESA`);
 uno que no existe da 404, y una obra que no ve no trae nada.
 
-    lo_por_pagar -> lo por pagar de sus obras (`pagos.lo_por_pagar`)
+    lo_por_pagar -> lo por pagar de sus obras (`pagos.lo_por_pagar`); cada renglón liga a
+                    registrar su pago (`Renglon.para_registrar`) en las obras donde el usuario
+                    registra pagos (`acceso.REGISTRA`)
     lo_retenido  -> lo retenido a los contratistas de sus obras (`pagos.lo_retenido`); el folio
                     de cada contrato liga a él donde el usuario ve los contratos
 
@@ -67,10 +69,7 @@ def lo_por_pagar(request):
         "pagos/lo_por_pagar.html",
         {
             "lectura": consulta.de(request.user, empresa=empresa, obra=obra),
-            # Las obras donde mueve las fechas: ahí cada renglón liga a ellas.
-            "mueve_fechas_en": set(
-                acceso.FECHAS.quien_edita.obras(request.user).values_list("pk", flat=True)
-            ),
+            "registra_en": set(acceso.REGISTRA.obras(request.user).values_list("pk", flat=True)),
             **_opciones(request, empresa, obra),
         },
     )

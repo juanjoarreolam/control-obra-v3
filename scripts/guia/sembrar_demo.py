@@ -781,6 +781,8 @@ def sembrar():
             fresnos,
             cementos,
             [Precio(F("MAT-CEM"), D("238"))],
+            # Los días de crédito con que vencen las facturas de su pedido (spec #35).
+            condiciones=Condiciones(forma_de_pago=FormaDePago.CREDITO, dias_de_credito=30),
         )
         cotizaciones.capturar(
             compras_,
@@ -790,6 +792,7 @@ def sembrar():
                 Precio(F("MAT-CAB"), D("965"), unidad=rollo),
                 Precio(F("MAT-PVC"), D("392"), unidad=tramo),
             ],
+            condiciones=Condiciones(forma_de_pago=FormaDePago.CREDITO, dias_de_credito=15),
         )
         cotizaciones.capturar(
             compras_,

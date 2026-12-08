@@ -7,6 +7,7 @@ from django import forms
 
 from compras import empresas
 from compras.forms_pagos import FormularioDePago
+from compras.pagos import monto_propuesto
 from cuentas.models import Contratista
 from cuentas.pesos import pesos
 from subcontratos import contratos
@@ -369,26 +370,30 @@ def _cero_o_mas(valor) -> None:
         raise forms.ValidationError("Es de cero o más.", code=NEGATIVO)
 
 
-ANTICIPO = "anticipo"
-
-
 class FormularioDePagoDelContrato(FormularioDePago):
     """Un pago del anticipo o de una estimación autorizada: los datos de un pago de pedido más a
-    qué se paga (`documentos`: los de `subcontratos.pagos.cuenta`), con el primero que tiene
-    saldo ya elegido."""
+    qué se paga (`documentos`: los de `subcontratos.pagos.cuenta`), escondido: la pantalla lo
+    elige aparte, con `opciones`, y lo pone en la dirección (`?documento=`). Viene elegido
+    `elegido` (`Documento.valor`) si es uno de ellos; si no, el primero que tiene saldo. Con
+    `propone` (quien ve costos), el monto se abre con el saldo del elegido
+    (`compras.pagos.monto_propuesto`)."""
 
-    documento = forms.ChoiceField(label="Qué se paga")
+    documento = forms.ChoiceField(label="Qué se paga", widget=forms.HiddenInput)
     field_order = ["documento"]
 
-    def __init__(self, *args, documentos, **kwargs):
+    def __init__(self, *args, documentos, elegido: str | None = None, propone: bool, **kwargs):
         super().__init__(*args, **kwargs)
-        valores = [str(d.estimacion.pk) if d.estimacion else ANTICIPO for d in documentos]
-        self._estimaciones = {v: d.estimacion for v, d in zip(valores, documentos, strict=True)}
-        campo = self.fields["documento"]
-        campo.choices = [(v, d.concepto) for v, d in zip(valores, documentos, strict=True)]
-        con_saldo = [v for v, d in zip(valores, documentos, strict=True) if d.saldo > 0]
-        if con_saldo:
-            campo.initial = con_saldo[0]
+        por_valor = {d.valor: d for d in documentos}
+        self._estimaciones = {v: d.estimacion for v, d in por_valor.items()}
+        self.opciones = [(v, d.concepto) for v, d in por_valor.items()]
+        self.fields["documento"].choices = self.opciones
+        if elegido not in por_valor:
+            elegido = next((d.valor for d in documentos if d.saldo > 0), None)
+        if elegido is not None:
+            self.fields["documento"].initial = elegido
+            self.fields["monto"].initial = monto_propuesto(
+                por_valor[elegido].saldo, ve_costos=propone
+            )
 
     @property
     def datos_del_pago(self) -> dict:

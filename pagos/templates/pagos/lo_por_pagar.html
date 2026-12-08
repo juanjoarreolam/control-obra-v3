@@ -44,20 +44,20 @@
               <th scope="col">Programada</th>
               <th scope="col">Proximidad</th>
               <th scope="col" class="numero">Saldo con IVA</th>
-              {% if mueve_fechas_en %}<th scope="col">Fechas</th>{% endif %}
+              {% if registra_en %}<th scope="col">Fechas</th>{% endif %}
             </tr>
           </thead>
           <tbody>
             {% for renglon in lectura.renglones %}
               <tr data-renglon data-color="{{ renglon.color }}">
-                <td class="celda--titulo" data-documento>{% if renglon.factura %}Factura {{ renglon.folio }} <span class="tenue">del {{ renglon.fecha|date:"j M Y" }}</span>{% elif renglon.estimacion %}Estimación {{ renglon.estimacion.numero }}{% elif renglon.anticipo %}Anticipo <span class="tenue">del {{ renglon.fecha|date:"j M Y" }}</span>{% else %}Por facturar{% endif %}</td>
+                <td class="celda--titulo" data-documento>{% comment %}Donde el usuario registra pagos, el documento liga a registrar su pago (`Renglon.para_registrar`).{% endcomment %}{% if renglon.obra.pk in registra_en %}<a href="{{ renglon.para_registrar }}" data-registrar-pago>{% endif %}{% if renglon.factura %}Factura {{ renglon.folio }} <span class="tenue">del {{ renglon.fecha|date:"j M Y" }}</span>{% elif renglon.estimacion %}Estimación {{ renglon.estimacion.numero }}{% elif renglon.anticipo %}Anticipo <span class="tenue">del {{ renglon.fecha|date:"j M Y" }}</span>{% else %}Por facturar{% endif %}{% if renglon.obra.pk in registra_en %}</a>{% endif %}</td>
                 {% include "pagos/_de_quien.html" with de=renglon %}
                 <td data-obra>{{ renglon.obra.nombre }}</td>
                 <td class="pagos__fecha" data-vence>{% if renglon.vence %}{{ renglon.vence|date:"j M Y" }}{% else %}<span class="tenue">—</span>{% endif %}</td>
                 <td class="pagos__fecha" data-programada>{% if renglon.programada %}{{ renglon.programada|date:"j M Y" }}{% else %}<span class="tenue">—</span>{% endif %}</td>
                 <td class="celda--estado" data-proximidad><span class="etiqueta proximidad--{{ renglon.color }}">{{ renglon.color.etiqueta }}</span></td>
                 <td class="numero celda--monto" data-saldo><strong>{{ renglon.saldo|pesos }}</strong></td>
-                {% if mueve_fechas_en %}<td>{% if renglon.obra.pk in mueve_fechas_en %}<span data-mover-fechas><a href="{% url 'pagos:fechas' renglon.tipo renglon.documento.pk %}">Mover fechas</a></span>{% endif %}</td>{% endif %}
+                {% if registra_en %}<td>{% if renglon.obra.pk in registra_en %}<span data-mover-fechas><a href="{% url 'pagos:fechas' renglon.tipo renglon.documento.pk %}">Mover fechas</a></span>{% endif %}</td>{% endif %}
               </tr>
             {% endfor %}
           </tbody>
