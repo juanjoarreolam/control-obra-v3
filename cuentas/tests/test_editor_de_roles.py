@@ -195,7 +195,7 @@ def test_la_nota_de_pagos_dice_que_pagos_exige_costos_y_que_registrar_mueve_las_
 
     pagos = elemento(pantalla, "[data-grupo-de-permisos=pagos]")
     nota = texto(elemento(pagos, "[data-nota-de-grupo]"))
-    assert f"Pagos, en General, exige además {costos} en la obra." in nota
+    assert f"Pagos, en General, exige además {costos} en la obra: «Ver pagos» va con él." in nota
     assert "«Registrar pagos» también mueve las fechas de vencimiento y programada." in nota
     assert f"«Por pagar a contratistas», en General, exige además {costos}." in nota
     casillas = texto(pagos).replace(nota, "")
