@@ -1,5 +1,5 @@
 """Las pantallas de Pagos, de General. Las abre quien abre Pagos en alguna obra
-(`acceso.PAGOS`); 403 si en ninguna, o si envía algo. Las dos llevan los filtros
+(`acceso.PAGOS`); 403 si en ninguna, o si envía algo. Las cuatro llevan los filtros
 `?empresa=<pk>&obra=<pk>`: vacío es todas, `empresa=sin` es «Sin empresa» (`filtro.SIN_EMPRESA`);
 uno que no existe da 404, y una obra que no ve no trae nada.
 
@@ -8,6 +8,11 @@ uno que no existe da 404, y una obra que no ve no trae nada.
                     registra pagos (`acceso.REGISTRA`)
     lo_retenido  -> lo retenido a los contratistas de sus obras (`pagos.lo_retenido`); el folio
                     de cada contrato liga a él donde el usuario ve los contratos
+    reporte      -> el reporte de pagos (`pagos.reporte`) de la semana o la quincena que pide
+                    `?periodo=semana|quincena&dia=AAAA-MM-DD` (vacíos: la semana de hoy; otro
+                    periodo o algo que no es fecha, 404), con los mismos filtros, y la liga a su
+                    Excel
+    reporte_excel -> el mismo, en Excel (`pagos.excel`), como descarga con su periodo en el nombre
 
 Y la de las fechas de un documento de lo por pagar, a la que liga su renglón:
 
@@ -17,9 +22,13 @@ Y la de las fechas de un documento de lo por pagar, a la que liga su renglón:
               poder moverlas; 404 si el documento no es de lo por pagar
 """
 
+import datetime
+
 from django.contrib import messages
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
 
 from compras.models import (
     Comprobante,
@@ -31,11 +40,13 @@ from compras.models import (
 )
 from cuentas.fechas import fecha as con_letra
 from obras.models import Obra
-from pagos import acceso, filtro
+from pagos import acceso, excel, filtro
 from pagos import fechas as de_las_fechas
 from pagos import lo_por_pagar as consulta
 from pagos import lo_retenido as de_lo_retenido
+from pagos import reporte as del_reporte
 from pagos.forms import FormularioDeFecha
+from presupuesto.hoja_de_excel import descarga
 from subcontratos import pantallas as de_subcontratos
 from subcontratos.models import (
     AnticipoDelContrato,
@@ -88,6 +99,36 @@ def lo_retenido(request):
             **_opciones(request, empresa, obra),
         },
     )
+
+
+def reporte(request):
+    acceso.PAGOS.exigir_en_alguna(request.user, envia=request.method == "POST")
+    empresa, obra = _filtros(request)
+    tipo, dia = _periodo(request)
+    liga_al_excel = reverse("pagos:reporte_excel")
+    if request.GET:
+        liga_al_excel += f"?{request.GET.urlencode()}"
+    return render(
+        request,
+        "pagos/reporte.html",
+        {
+            "reporte": del_reporte.de(request.user, tipo, dia, empresa=empresa, obra=obra),
+            "tipos_de_periodo": list(del_reporte.Tipo),
+            "tipo_elegido": tipo,
+            "dia_elegido": dia,
+            "liga_al_excel": liga_al_excel,
+            **_opciones(request, empresa, obra),
+        },
+    )
+
+
+def reporte_excel(request):
+    acceso.PAGOS.exigir_en_alguna(request.user, envia=request.method == "POST")
+    empresa, obra = _filtros(request)
+    tipo, dia = _periodo(request)
+    lectura = del_reporte.de(request.user, tipo, dia, empresa=empresa, obra=obra)
+    nombre = f"reporte-de-pagos-{tipo}-{lectura.periodo.inicio.isoformat()}.xlsx"
+    return descarga(excel.del_reporte(lectura, empresa=empresa, obra=obra), nombre)
 
 
 def fechas(request, tipo: str, pk: int):
@@ -153,6 +194,20 @@ def _filtros(request) -> tuple:
     else:
         empresa = _elegido(request, "empresa", Empresa)
     return empresa, _elegido(request, "obra", Obra)
+
+
+def _periodo(request) -> tuple[del_reporte.Tipo, datetime.date]:
+    """El tipo de periodo y el día que pide la dirección: sin ellos, la semana y hoy."""
+    pedido = request.GET.get("periodo") or del_reporte.SEMANA
+    if pedido not in list(del_reporte.Tipo):
+        raise Http404
+    dia = request.GET.get("dia")
+    if not dia:
+        return del_reporte.Tipo(pedido), timezone.localdate()
+    try:
+        return del_reporte.Tipo(pedido), datetime.date.fromisoformat(dia)
+    except ValueError:
+        raise Http404 from None
 
 
 def _opciones(request, empresa, obra) -> dict:
