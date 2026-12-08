@@ -868,6 +868,14 @@ class Pedido(models.Model):
         help_text="En pesos y con signo, lo que se suma al IVA calculado de todo el pedido; fijo "
         "al crearlo. Baja en proporción al IVA calculado de lo que sigue pedido.",
     )
+    dias_de_credito = models.PositiveSmallIntegerField(
+        "días de crédito",
+        default=0,
+        editable=False,
+        help_text="Con los que vencen sus facturas, fijos al crearlo: los menores de las "
+        "cotizaciones de sus renglones. Cero (de contado) si un renglón es de contado, no tiene "
+        "cotización o la suya no dice los días. Corregir después una cotización no los cambia.",
+    )
     # La firma de autorización de su obra al emitirse (al darle folio): la conserva aunque la obra
     # la cambie o la quite. Vacía si se emitió sin firma (o antes de que la hubiera). Los emitidos
     # cuando la firma era de la empresa conservan la de su empresa.

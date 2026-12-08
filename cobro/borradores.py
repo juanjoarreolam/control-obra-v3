@@ -36,7 +36,6 @@ Todo cambio es del borrador (`EstimacionRechazada` si ya se emitió) y bloquea p
 contrato: es el documento de la operación (ADR 0010).
 """
 
-import calendar
 import datetime
 from decimal import Decimal
 
@@ -62,6 +61,7 @@ from cobro.models import (
     UnidadExcluida,
     VolumenAMano,
 )
+from cuentas import periodos
 from presupuesto import vigente
 
 _CUATRO = Decimal("0.0001")
@@ -114,20 +114,15 @@ def crear(quien, contrato: Contrato) -> EstimacionAlCliente:
 def periodo_propuesto(
     contrato: Contrato, hoy: datetime.date | None = None
 ) -> tuple[datetime.date, datetime.date]:
-    """La quincena (1 al 15, 16 al fin de mes) siguiente al fin de la última emitida; sin
+    """La quincena (`cuentas.periodos.quincena`) siguiente al fin de la última emitida; sin
     emitidas, la quincena en curso."""
     anterior = estimaciones.emitidas(contrato).order_by("-numero").first()
     if anterior is None:
         dia = hoy or timezone.localdate()
-        return (dia.replace(day=1 if dia.day <= 15 else 16), _fin_de_quincena(dia))
+        en_curso = periodos.quincena(dia)
+        return en_curso.inicio, en_curso.fin
     inicio = anterior.fin + datetime.timedelta(days=1)
-    return inicio, _fin_de_quincena(inicio)
-
-
-def _fin_de_quincena(dia: datetime.date) -> datetime.date:
-    if dia.day <= 15:
-        return dia.replace(day=15)
-    return dia.replace(day=calendar.monthrange(dia.year, dia.month)[1])
+    return inicio, periodos.quincena(inicio).fin
 
 
 def _siguiente(contrato: Contrato) -> int:
