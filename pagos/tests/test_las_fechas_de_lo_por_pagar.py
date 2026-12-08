@@ -5,11 +5,14 @@ las semanas de lunes a domingo; la lista se ordena por fecha programada.
 Los datos están en `pagos.tests.casos_de_las_fechas`.
 """
 
+from decimal import Decimal as D
+
 import pytest
 
 from pagos import lo_por_pagar
 from pagos.lo_por_pagar import Color
 from pagos.tests.casos_de_las_fechas import HOY, Fechas, dia
+from subcontratos.models import AnticipoDelContrato
 from tests.a_la_hora import a_las
 
 pytestmark = pytest.mark.django_db
@@ -61,6 +64,13 @@ def test_fa_fc_y_fd_vencen_a_los_30_dias_de_ca1(c):
 
 def test_fb_de_las_23_30_vence_el_4_nov_no_el_5_que_daria_su_hora_en_utc(c):
     assert _vencen(c, "Fb") == {"Fb": dia(11, 4)}
+
+
+def test_la_fecha_de_fb_de_las_23_30_es_el_5_oct_no_el_6_que_daria_su_hora_en_utc(c):
+    renglones = _el_dia(c)
+
+    assert renglones["Fb"].fecha == dia(10, 5)
+    assert renglones["Fa"].fecha == dia(10, 1)  # control: la de mediodía, su día
 
 
 def test_ga_y_gb_vencen_en_su_fecha_porque_ca2_es_de_contado(c):
@@ -226,3 +236,28 @@ def test_toda_la_lista_va_por_fecha_programada_con_lo_que_no_tiene_al_final(c):
     con_fecha = [p for p in programadas if p is not None]
     assert programadas == [*sorted(con_fecha), None, None]
     assert len(con_fecha) == 16  # control: 12 facturas, 2 estimaciones y 2 anticipos
+
+
+def test_en_un_empate_de_programada_los_contratos_van_por_obra_contrato_y_documento(c):
+    """El 4 nov vence la estimación 1 del C-1 de Arboleda; ese día se ponen un anticipo del C-2
+    de Arboleda, otro del C-1 de Cumbres y, vencida ese día, la estimación 2 del C-1 de
+    Arboleda."""
+    for obra, numero in ((c.cumbres, 1), (c.arboleda, 2)):
+        AnticipoDelContrato.objects.create(
+            contrato=c.otro_contrato(obra, numero), monto=D("1000"), fecha=dia(11, 4)
+        )
+    c.e2.vencimiento_puesto = dia(11, 4)
+    c.e2.save(update_fields=["vencimiento_puesto"])
+
+    renglones = lo_por_pagar.de(c.contabilidad, HOY).renglones
+
+    assert [
+        (r.obra.nombre, r.contrato.folio, r.tipo, getattr(r.estimacion, "numero", None))
+        for r in renglones
+        if r.contrato is not None and r.programada == dia(11, 4)
+    ] == [
+        ("Arboleda", "C-1", "estimacion", 1),
+        ("Arboleda", "C-1", "estimacion", 2),
+        ("Arboleda", "C-2", "anticipo", None),
+        ("Cumbres", "C-1", "anticipo", None),
+    ]
