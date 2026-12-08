@@ -8,7 +8,13 @@ from cuentas.roles import crear_rol
 from obras import ficha
 from obras.asignaciones import asignar_rol
 from obras.models import DiaDeLaSemana
-from obras.tests.utiles import asignar, crear_administrador, crear_obra, crear_usuario
+from obras.tests.utiles import (
+    asignar,
+    crear_administrador,
+    crear_obra,
+    crear_usuario,
+    nombrar,
+)
 from tests.elementos import elemento
 
 pytestmark = pytest.mark.django_db
@@ -283,3 +289,63 @@ def test_con_los_tres_usos_el_rechazo_los_nombra_todos(
     )
     arboleda.refresh_from_db()
     assert arboleda.inicio_de_semana == DiaDeLaSemana.LUNES
+
+
+# El residente de la obra.
+
+
+def _en_arboleda(clave, usuario, obra):
+    nuevo = crear_usuario(usuario)
+    asignar(nuevo, clave, obra)
+    return nuevo
+
+
+def test_control_de_obra_elige_al_residente_y_quien_consulta_ve_su_nombre_y_telefono(client):
+    arboleda = crear_obra()
+    control = _en_arboleda("control-de-obra", "control", arboleda)
+    residente = _en_arboleda("residente", "lmora", arboleda)
+    nombrar(residente, "Luis", "Mora Paz")
+    residente.telefono = "618 555 1212"
+    residente.save()
+    almacenista = _en_arboleda("almacenista", "almacenista", arboleda)
+    url = reverse("obras:ficha", args=[arboleda.pk])
+
+    respuesta = como(client, control).post(url, datos() | {"residente": residente.pk})
+
+    assert respuesta.status_code == 302
+    ficha_leida = elemento(como(client, almacenista).get(url).text, "[data-ficha-de-la-obra]")
+    assert "Luis Mora Paz" in ficha_leida
+    assert "618 555 1212" in ficha_leida
+
+
+def test_solo_se_elige_a_quien_captura_el_programa_en_la_obra(client):
+    arboleda = crear_obra()
+    otra = crear_obra("Real del Valle")
+    residente = _en_arboleda("residente", "residente", arboleda)
+    de_compras = _en_arboleda("compras", "de-compras", arboleda)
+    de_otra = _en_arboleda("residente", "de-otra", otra)
+    url = reverse("obras:ficha", args=[arboleda.pk])
+    como(client, crear_administrador())
+
+    opciones = elemento(client.get(url).text, "#id_residente")
+
+    assert f'value="{residente.pk}"' in opciones
+    assert f'value="{de_compras.pk}"' not in opciones
+    assert f'value="{de_otra.pk}"' not in opciones
+    assert client.post(url, datos() | {"residente": de_otra.pk}).status_code == 200
+    arboleda.refresh_from_db()
+    assert arboleda.residente is None
+
+
+def test_el_residente_que_ya_no_tiene_el_rol_no_estorba_al_guardar_la_ficha(client):
+    anterior = crear_usuario("anterior")
+    arboleda = crear_obra(residente=anterior)
+    url = reverse("obras:ficha", args=[arboleda.pk])
+
+    respuesta = como(client, crear_administrador()).post(
+        url, datos(DOMICILIO) | {"residente": anterior.pk}
+    )
+
+    assert respuesta.status_code == 302
+    arboleda.refresh_from_db()
+    assert (arboleda.domicilio, arboleda.residente) == (DOMICILIO, anterior)

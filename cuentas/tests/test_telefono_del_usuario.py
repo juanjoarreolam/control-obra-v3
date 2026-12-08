@@ -1,6 +1,7 @@
 """El teléfono del usuario (spec #28, ticket #30): el administrador lo captura al darlo de alta o
-al cambiarlo, y el cambio queda en el historial. Sale en la caja «Contacto» de los pedidos que el
-usuario crea (`compras/tests/test_pdf_del_pedido_entregar_en_y_contacto.py`)."""
+al cambiarlo, y el cambio queda en el historial. Sale en la columna «Compras» del PDF de los pedidos
+que el usuario crea y, si es el residente de la ficha de la obra, en su «Contacto en obra»
+(`compras/tests/test_pdf_del_pedido_entregar_en_y_contacto.py`)."""
 
 import re
 

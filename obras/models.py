@@ -36,6 +36,14 @@ class Obra(models.Model):
     domicilio = models.TextField(
         blank=True, help_text="Dónde está la obra; se propone como lugar de entrega."
     )
+    residente = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="Sale con su teléfono en el PDF de los pedidos de la obra.",
+    )
     # La semana de la obra: la aritmética vive en `programa.semanas`; qué impide cambiar su día
     # de inicio, en `obras.ficha`.
     inicio_de_semana = models.PositiveSmallIntegerField(
