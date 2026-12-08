@@ -2,8 +2,8 @@
 sus pedidos, documento por documento, con los filtros de empresa y de obra.
 
     de(usuario, dia=None, *, empresa=None, obra=None) -> LoPorPagar
-    empresas(usuario) -> QuerySet[Empresa]  # las que ofrece el filtro de empresa
-    obras(usuario) -> QuerySet[Obra]        # las que ofrece el filtro de obra
+    empresas(usuario) -> [Empresa | SIN_EMPRESA]  # las que ofrece el filtro de empresa
+    obras(usuario) -> QuerySet[Obra]              # las que ofrece el filtro de obra
 
 Entran las obras donde el usuario abre Pagos (`acceso.PAGOS`: «Ver pagos» o «Registrar pagos», y
 además ver costos). Cada pedido con folio que no está cancelado (emitido o cerrado) da un renglón
@@ -12,8 +12,11 @@ por cada factura con saldo y uno por lo por facturar, si queda algo: la lectura 
 después a lo por facturar. Lo pagado de más queda **a favor** del pedido, aparte, también el de
 un pedido cancelado con pagos: no se descuenta de ningún renglón.
 
-El filtro de empresa ofrece las empresas con algo por pagar o pagado en esas obras. `dia` es el
-de hoy de quien consulta (hoy, si no se da).
+El filtro de empresa ofrece las empresas con algo por pagar, pagado o retenido en esas obras
+(`lo_retenido.empresas`), por nombre, y al final «Sin empresa» (`filtro.SIN_EMPRESA`) si algún
+contrato con contratista de esas obras con algo retenido aún no la tiene; los pedidos siempre la
+llevan, así que con «Sin empresa» no sale ninguno. `dia` es el de hoy de quien consulta (hoy, si
+no se da).
 """
 
 import datetime
@@ -26,7 +29,7 @@ from django.utils import timezone
 from compras import por_pagar
 from compras.models import PEDIDOS_VIGENTES, Comprobante, Empresa, Pago, Pedido, Proveedor
 from obras.models import Obra
-from pagos import acceso
+from pagos import acceso, filtro, lo_retenido
 
 CERO = Decimal(0)
 
@@ -86,7 +89,7 @@ def de(
     usuario,
     dia: datetime.date | None = None,
     *,
-    empresa: Empresa | None = None,
+    empresa: Empresa | filtro.SinEmpresa | None = None,
     obra: Obra | None = None,
 ) -> LoPorPagar:
     pedidos = (
@@ -95,8 +98,7 @@ def de(
         .select_related("obra", "empresa", "proveedor")
         .order_by("obra__nombre", "empresa__clave", "numero")
     )
-    if empresa is not None:
-        pedidos = pedidos.filter(empresa=empresa)
+    pedidos = filtro.de_la_empresa(pedidos, empresa)
     if obra is not None:
         pedidos = pedidos.filter(obra=obra)
     lecturas = por_pagar.de_varios(pedidos)
@@ -116,9 +118,18 @@ def obras(usuario) -> QuerySet[Obra]:
     return acceso.PAGOS.obras_donde_abre(usuario).order_by("nombre")
 
 
-def empresas(usuario) -> QuerySet[Empresa]:
-    """Las empresas con algo por pagar o pagado en las obras donde el usuario abre Pagos."""
+def empresas(usuario) -> list:
+    """Las empresas con algo por pagar, pagado o retenido en las obras donde el usuario abre
+    Pagos, y «Sin empresa» si algún contrato con algo retenido aún no la tiene."""
     de_sus_obras = Pedido.objects.filter(obra__in=obras(usuario))
     con_saldo = por_pagar.con_saldo(de_sus_obras).values("empresa")
     con_pagos = Pago.objects.filter(pedido__in=de_sus_obras).values("pedido__empresa")
-    return Empresa.objects.filter(Q(pk__in=con_saldo) | Q(pk__in=con_pagos)).order_by("nombre")
+    con_retenido = lo_retenido.empresas(usuario).values("pk")
+    ofrecidas = list(
+        Empresa.objects.filter(
+            Q(pk__in=con_saldo) | Q(pk__in=con_pagos) | Q(pk__in=con_retenido)
+        ).order_by("nombre")
+    )
+    if lo_retenido.hay_sin_empresa(usuario):
+        ofrecidas.append(filtro.SIN_EMPRESA)
+    return ofrecidas

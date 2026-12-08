@@ -1,27 +1,34 @@
-"""Lo retenido a los contratistas de una obra (spec #3): por contrato con contratista y por
-retención, lo retenido, lo devuelto y lo por devolver, con el total por contratista y el de la
-obra. Cuentan lo retenido a la fecha de alta y las estimaciones autorizadas, no las por autorizar
-ni el borrador; la aritmética es la de la carátula (`caratula.saldos_autorizados`).
+"""Lo retenido a los contratistas (spec #3; varias obras desde la spec #35): por obra, por
+contrato con contratista y por retención, lo retenido, lo devuelto y lo por devolver, con el total
+por contratista dentro de cada obra, el de cada obra y el de todas. Cuentan lo retenido a la fecha
+de alta y las estimaciones autorizadas, no las por autorizar ni el borrador; la aritmética es la
+de la carátula (`caratula.saldos_autorizados`). La pantalla está en Pagos, que elige los contratos
+(las obras que ve el usuario y sus filtros).
 
-    de_la_obra(obra) -> LoRetenido
+    de_los_contratos(contratos) -> LoRetenido   # de una consulta de contratos con contratista
+    que_entran(contratos) -> QuerySet           # los de esa consulta que entran
 
-Entran solo los contratos autorizados de la obra que llevan retenciones: el alta de uno en
-borrador o por autorizar aún puede cambiar, y sin autorizar no se estima. Los contratistas van por
-nombre y sus contratos, por número.
+Entran solo los contratos autorizados que llevan retenciones: el alta de uno en borrador o por
+autorizar aún puede cambiar, y sin autorizar no se estima. Las obras van por nombre; dentro de
+cada una, los contratistas por nombre y sus contratos, por número. Un contratista con contratos en
+dos obras sale en cada una, con su propio total.
 
 Lo por devolver de una retención no baja de cero: si se le devolvió más de lo retenido (una
 liberación que la migración `0012` pasó a devolución, de un contrato al que no se le capturó lo
-retenido a la fecha de alta), aquí es cero, no resta del total del contratista ni del de la obra,
-y su renglón avisa que falta capturar lo retenido a la fecha de alta.
+retenido a la fecha de alta), aquí es cero, no resta del total del contratista, ni del de la obra
+ni del general, y su renglón avisa que falta capturar lo retenido a la fecha de alta.
 """
 
 from dataclasses import dataclass
 from decimal import Decimal
 
+from django.db.models import Exists, OuterRef, QuerySet
+
 from cuentas.models import Contratista
+from obras.models import Obra
 from subcontratos import caratula
 from subcontratos.caratula import SaldoDeRetencion
-from subcontratos.models import ContratoConContratista, EstadoDeContrato
+from subcontratos.models import ContratoConContratista, EstadoDeContrato, RetencionDelContrato
 
 CERO = Decimal("0.00")
 
@@ -74,6 +81,8 @@ class DelContrato:
 
 @dataclass(frozen=True)
 class DelContratista:
+    """Los contratos de un contratista en una obra."""
+
     contratista: Contratista
     contratos: list[DelContrato]
 
@@ -87,27 +96,48 @@ class DelContratista:
 
 
 @dataclass(frozen=True)
-class LoRetenido:
+class DeLaObra:
+    obra: Obra
     contratistas: list[DelContratista]
 
     @property
+    def renglones(self) -> list[Renglon]:
+        return [r for c in self.contratistas for r in c.renglones]
+
+    @property
     def total(self) -> Totales:
-        return _suma(r for c in self.contratistas for r in c.renglones)
+        return _suma(self.renglones)
 
 
-def de_la_obra(obra) -> LoRetenido:
-    contratos = list(
-        ContratoConContratista.objects.filter(obra=obra, estado=EstadoDeContrato.AUTORIZADO)
-        .select_related("contratista")
-        .order_by("contratista__nombre", "numero")
+@dataclass(frozen=True)
+class LoRetenido:
+    obras: list[DeLaObra]
+
+    @property
+    def total(self) -> Totales:
+        return _suma(r for o in self.obras for r in o.renglones)
+
+
+def que_entran(contratos: QuerySet[ContratoConContratista]) -> QuerySet[ContratoConContratista]:
+    """Los de `contratos` que entran a lo retenido: autorizados y con alguna retención."""
+    con_retenciones = Exists(RetencionDelContrato.objects.filter(contrato=OuterRef("pk")))
+    return contratos.filter(con_retenciones, estado=EstadoDeContrato.AUTORIZADO)
+
+
+def de_los_contratos(contratos: QuerySet[ContratoConContratista]) -> LoRetenido:
+    elegidos = list(
+        que_entran(contratos)
+        .select_related("obra", "contratista")
+        .order_by("obra__nombre", "obra_id", "contratista__nombre", "numero")
     )
-    saldos = caratula.saldos_autorizados(contratos)
-    por_contratista: dict[int, DelContratista] = {}
-    for contrato in contratos:
-        if not saldos[contrato.pk]:
-            continue
-        del_contratista = por_contratista.setdefault(
-            contrato.contratista_id, DelContratista(contrato.contratista, [])
-        )
-        del_contratista.contratos.append(DelContrato(contrato, saldos[contrato.pk]))
-    return LoRetenido(list(por_contratista.values()))
+    saldos = caratula.saldos_autorizados(elegidos)
+    por_obra: dict[int, DeLaObra] = {}
+    por_contratista: dict[tuple[int, int], DelContratista] = {}
+    for contrato in elegidos:
+        de_la_obra = por_obra.setdefault(contrato.obra_id, DeLaObra(contrato.obra, []))
+        clave = (contrato.obra_id, contrato.contratista_id)
+        if clave not in por_contratista:
+            por_contratista[clave] = DelContratista(contrato.contratista, [])
+            de_la_obra.contratistas.append(por_contratista[clave])
+        por_contratista[clave].contratos.append(DelContrato(contrato, saldos[contrato.pk]))
+    return LoRetenido(list(por_obra.values()))

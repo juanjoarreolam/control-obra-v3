@@ -1,0 +1,14 @@
+{% comment %}Los filtros de empresa y de obra de las pantallas de Pagos: `empresas` (con «Sin empresa», `filtro.SIN_EMPRESA`, si se ofrece), `obras`, `empresa_elegida` y `obra_elegida`. Con JavaScript, cada selector se envía solo y «Ver» no se ve (`data-recargar-al-elegir`, `static/js/recargar-al-elegir.js`).{% endcomment %}
+<form method="get" class="en-linea filtros" data-filtros data-recargar-al-elegir>
+  <label for="empresa">Empresa</label>
+  <select name="empresa" id="empresa" data-filtro-de-empresa>
+    <option value="" data-opcion>Todas</option>
+    {% for empresa in empresas %}<option value="{{ empresa.pk }}" data-opcion="{{ empresa.pk }}"{% if empresa == empresa_elegida %} selected{% endif %}>{{ empresa.nombre }}</option>{% endfor %}
+  </select>
+  <label for="obra">Obra</label>
+  <select name="obra" id="obra" data-filtro-de-obra>
+    <option value="" data-opcion>Todas</option>
+    {% for obra in obras %}<option value="{{ obra.pk }}" data-opcion="{{ obra.pk }}"{% if obra == obra_elegida %} selected{% endif %}>{{ obra.nombre }}</option>{% endfor %}
+  </select>
+  <button type="submit" class="boton boton--secundario">Ver</button>
+</form>

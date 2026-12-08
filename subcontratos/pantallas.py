@@ -6,8 +6,6 @@
                          # contrato
     PAGOS_DEL_CONTRATO   # la abre quien abre los pagos de la obra (le pregunta a compras) o los
                          # contratos; la edita quien registra pagos
-    LO_RETENIDO          # lo retenido a los contratistas de la obra: la abre quien abre los
-                         # contratos y ve costos; es de consulta, nadie la edita
 
     contrato(pk) -> ContratoConContratista   # el de la ruta, con su obra y contratista (404 si no)
     ve_los_contratos(usuario, obra) -> bool  # «ver» o «autorizar contratos con contratistas»
@@ -78,12 +76,6 @@ PAGOS_DEL_CONTRATO = Familia(
     "Pagos de un contrato con contratista",
     abre=de_compras.PAGOS.quien_abre | CONTRATOS.quien_abre,
     edita=Con(Accion.REGISTRAR_PAGOS),
-)
-
-
-LO_RETENIDO = Familia(
-    "Lo retenido a contratistas",
-    abre=CONTRATOS.quien_abre & Con(Accion.VER_COSTOS),
 )
 
 
