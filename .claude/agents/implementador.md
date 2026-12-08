@@ -14,7 +14,9 @@ El brief te da el ticket, la rama de integración (`<rama>`), la carpeta de nota
 
 1. `git fetch origin` y `git switch -c i<ticket> origin/<rama>`; `git log --oneline -1` muestra la punta que dice el brief o una posterior.
 2. Copia el `.env` del checkout principal a la raíz de tu worktree (está en `.gitignore`).
-3. Cada corrida de pytest o de `manage.py` lleva tu base: `POSTGRES_DB=co_t<ticket>`, con `--create-db` la primera vez. pytest va como módulo, `uv run python -m pytest`: Windows bloquea el `pytest.exe` del `.venv`.
+3. Cada corrida de pytest o de `manage.py` lleva tu base: `POSTGRES_DB=co_t<ticket>`. pytest va como módulo, `uv run python -m pytest`: Windows bloquea el `pytest.exe` del `.venv`.
+   - Cada corrida de pytest lleva `--reuse-db`: conserva la base de pruebas entre corridas. Sin él, pytest la crea y la migra cada vez, ~11 s de cada ciclo. Las migraciones nuevas se aplican solas sobre la base conservada.
+   - `--create-db` la rehace: la primera vez, si cambias una migración que ya aplicaste o si la corrida se detiene porque la base llegó sin roles.
 4. Tus scripts, salidas y mensajes de commit van en `<carpeta>/i<ticket>/`.
 
 ## Leer

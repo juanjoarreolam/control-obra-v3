@@ -50,12 +50,12 @@ como en el CI, las pruebas van a `POSTGRES_PORT`.
 ## Pruebas, lint y arquitectura
 
 ```bash
-uv run pytest                            # todas; --fail-on-template-vars ya va en la configuración
-uv run pytest --reuse-db                 # más rápido: conserva la base de pruebas entre corridas
-uv run pytest -n 8 --dist loadfile --reuse-db   # la suite completa en local: 8 procesos
+uv run pytest                            # todas; --fail-on-template-vars y --reuse-db ya van en la configuración
+uv run pytest --create-db                # rehace la base de pruebas, que --reuse-db conserva entre corridas
+uv run pytest -n 8 --dist loadfile       # la suite completa en local: 8 procesos
 uv run pytest tests/test_arquitectura.py # solo la prueba de arquitectura
 uv run playwright install chromium       # una vez: el Chromium de las pruebas en navegador
-uv run pytest -m navegador -n 8 --dist loadfile --reuse-db   # solo las de navegador (Playwright); sin ellas: -m "not navegador"
+uv run pytest -m navegador -n 8 --dist loadfile   # solo las de navegador (Playwright); sin ellas: -m "not navegador"
 uv run ruff check . && uv run ruff format --check .   # lint (ruff format . para arreglar)
 uv run python manage.py makemigrations --check --dry-run   # migraciones al día
 ```
