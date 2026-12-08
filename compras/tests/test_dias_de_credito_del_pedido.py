@@ -148,9 +148,7 @@ def test_un_renglon_sin_cotizacion_deja_al_pedido_en_cero(g, cemex, robledo):
     [A_45, QC],
     ids=["a-45-dias", "a-contado"],
 )
-def test_corregir_la_cotizacion_despues_no_mueve_los_dias_del_pedido(
-    g, cemex, robledo, corregida
-):
+def test_corregir_la_cotizacion_despues_no_mueve_los_dias_del_pedido(g, cemex, robledo, corregida):
     q30 = _cotizar(g, cemex, Q30, CEMENTO)
     pedido = _pedir(g, cemex, robledo)
 

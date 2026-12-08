@@ -1,6 +1,6 @@
-"""Los días de crédito de los pedidos que ya existían (spec #35, ticket #38): una migración se los da
-con las cotizaciones de sus renglones tal como están: los menores de ellas, o cero si un renglón es
-de contado, no tiene cotización o la suya no dice los días. El estado del pedido no importa.
+"""Los días de crédito de los pedidos que ya existían (spec #35, ticket #38): una migración se los
+da con las cotizaciones de sus renglones tal como están: los menores de ellas, o cero si un renglón
+es de contado, no tiene cotización o la suya no dice los días. El estado del pedido no importa.
 
 Las cotizaciones son de Cemex en Bosques Arboleda: Q30 (crédito a 30 días) y Q15 (crédito a 15),
 con el cemento (MAT-CEM) o la arena (MAT-ARE) requisitados para los muros del Edificio 1. Los
