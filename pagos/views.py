@@ -8,17 +8,57 @@ uno que no existe da 404, y una obra que no ve no trae nada.
                     registra pagos (`acceso.REGISTRA`)
     lo_retenido  -> lo retenido a los contratistas de sus obras (`pagos.lo_retenido`); el folio
                     de cada contrato liga a él donde el usuario ve los contratos
+
+Y la de las fechas de un documento de lo por pagar, a la que liga su renglón:
+
+    fechas -> su vencimiento y su programada, con quién puso cada una y cuándo, y, a quien tiene
+              «Registrar pagos» en su obra, cómo moverlas (`pagos.fechas`); la abre quien abre
+              Pagos en la obra del documento (`acceso.FECHAS`): 403 si no, o si envía sin
+              poder moverlas; 404 si el documento no es de lo por pagar
 """
 
+from django.contrib import messages
 from django.http import Http404
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
 
-from compras.models import Empresa
+from compras.models import (
+    Comprobante,
+    Empresa,
+    EstadoDePedido,
+    Pedido,
+    SituacionDeLaFactura,
+    TipoDeComprobante,
+)
+from cuentas.fechas import fecha as con_letra
 from obras.models import Obra
 from pagos import acceso, filtro
+from pagos import fechas as de_las_fechas
 from pagos import lo_por_pagar as consulta
 from pagos import lo_retenido as de_lo_retenido
+from pagos.forms import FormularioDeFecha
 from subcontratos import pantallas as de_subcontratos
+from subcontratos.models import (
+    AnticipoDelContrato,
+    EstadoDeContrato,
+    EstadoDeEstimacion,
+    EstimacionDeSubcontrato,
+)
+
+# Los documentos de lo por pagar, como los nombra la dirección de sus fechas.
+_DOCUMENTOS = {
+    "factura": lambda: Comprobante.objects.filter(
+        tipo=TipoDeComprobante.FACTURA, situacion=SituacionDeLaFactura.LIGADA
+    ).select_related("pedido__obra", "pedido__empresa", "pedido__proveedor"),
+    "por-facturar": lambda: Pedido.objects.filter(
+        numero__isnull=False, estado__in=[EstadoDePedido.EMITIDO, EstadoDePedido.CERRADO]
+    ).select_related("obra", "empresa", "proveedor"),
+    "estimacion": lambda: EstimacionDeSubcontrato.objects.filter(
+        estado=EstadoDeEstimacion.AUTORIZADA
+    ).select_related("contrato__obra", "contrato__contratista"),
+    "anticipo": lambda: AnticipoDelContrato.objects.filter(
+        contrato__estado=EstadoDeContrato.AUTORIZADO
+    ).select_related("contrato__obra", "contrato__contratista"),
+}
 
 
 def lo_por_pagar(request):
@@ -48,6 +88,62 @@ def lo_retenido(request):
             **_opciones(request, empresa, obra),
         },
     )
+
+
+def fechas(request, tipo: str, pk: int):
+    if tipo not in _DOCUMENTOS:
+        raise Http404
+    documento = get_object_or_404(_DOCUMENTOS[tipo](), pk=pk)
+    obra = de_las_fechas.obra(documento)
+    mueve = acceso.FECHAS.exigir(request.user, obra, envia=request.method == "POST")
+    if request.method == "POST":
+        return _mover(request, documento)
+    ques = [FormularioDeFecha.PROGRAMADA]
+    if tipo != "por-facturar":
+        ques.insert(0, FormularioDeFecha.VENCIMIENTO)
+    las_fechas = de_las_fechas.de(documento)
+    actuales = {
+        FormularioDeFecha.VENCIMIENTO: las_fechas.vence,
+        FormularioDeFecha.PROGRAMADA: las_fechas.programada,
+    }
+    return render(
+        request,
+        "pagos/fechas.html",
+        {
+            "tipo": tipo,
+            "documento": documento,
+            # No va como `obra`: la pantalla es de General, como lo por pagar, y el menú no
+            # cambia de obra.
+            "obra_del_documento": obra,
+            "fechas": las_fechas,
+            "formularios": {
+                que: FormularioDeFecha(que=que, initial={"fecha": actuales[que]}) for que in ques
+            }
+            if mueve
+            else {},
+        },
+    )
+
+
+def _mover(request, documento):
+    """Mueve la fecha que pide el formulario y regresa a la pantalla de sus fechas, con lo que
+    pasó: el rechazo de `pagos.fechas`, si lo hubo."""
+    form = FormularioDeFecha(request.POST)
+    if not form.is_valid():
+        messages.error(request, "Escribe la fecha, con día, mes y año.")
+        return redirect(request.path)
+    que, fecha = form.cleaned_data["que"], form.cleaned_data["fecha"]
+    if que == FormularioDeFecha.VENCIMIENTO:
+        mover, cual = de_las_fechas.mover_vencimiento, "Fecha de vencimiento movida"
+    else:
+        mover, cual = de_las_fechas.mover_programada, "Fecha programada movida"
+    try:
+        mover(request.user, documento, fecha)
+    except de_las_fechas.FechaRechazada as error:
+        messages.error(request, str(error))
+    else:
+        messages.success(request, f"{cual} al {con_letra(fecha)}.")
+    return redirect(request.path)
 
 
 def _filtros(request) -> tuple:

@@ -46,13 +46,15 @@ def test_contabilidad_ve_la_liga_en_el_menu_y_los_cinco_renglones(client, c):
     assert sorted(_renglones(html)) == sorted(
         [
             "Factura F2 del 20 Oct 2026 CA-1 Materiales del Bosque Constructora Robledo "
-            "Arboleda 20 Oct 2026 20 Oct 2026 Vencido $2,032.50",
+            "Arboleda 20 Oct 2026 20 Oct 2026 Vencido $2,032.50 Mover fechas",
             "Por facturar CA-1 Materiales del Bosque Constructora Robledo Arboleda — — Después "
-            "$3,480.00",
+            "$3,480.00 Mover fechas",
             "Factura G1 del 15 Oct 2026 CI-2 Materiales del Bosque Grupo CIMA Arboleda "
-            "15 Oct 2026 15 Oct 2026 Vencido $1,740.00",
-            "Por facturar CI-1 Materiales del Bosque Grupo CIMA Cumbres — — Después $2,320.00",
-            "Por facturar CN-1 Materiales del Bosque Desarrollos Norte Cumbres — — Después $580.00",
+            "15 Oct 2026 15 Oct 2026 Vencido $1,740.00 Mover fechas",
+            "Por facturar CI-1 Materiales del Bosque Grupo CIMA Cumbres — — Después $2,320.00 "
+            "Mover fechas",
+            "Por facturar CN-1 Materiales del Bosque Desarrollos Norte Cumbres — — Después $580.00 "
+            "Mover fechas",
         ]
     )
 
@@ -86,7 +88,7 @@ def test_con_la_obra_arboleda_y_la_empresa_cima_sale_solo_g1(client, c):
 
     assert _renglones(html) == [
         "Factura G1 del 15 Oct 2026 CI-2 Materiales del Bosque Grupo CIMA Arboleda "
-        "15 Oct 2026 15 Oct 2026 Vencido $1,740.00"
+        "15 Oct 2026 15 Oct 2026 Vencido $1,740.00 Mover fechas"
     ]
     assert "selected" in elemento(
         elemento(html, "[data-filtro-de-empresa]"), f"[data-opcion={c.cima.pk}]"
