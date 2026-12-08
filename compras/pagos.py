@@ -11,6 +11,8 @@
     validar(fecha, monto, referencia)    # lo que todo pago lleva (también los de contratos)
     rebasa_el_saldo(que, saldo, *, ve_costos, femenino=False) -> str  # el rechazo del pago que
                                          # pasa del saldo (también el de contratos)
+    monto_propuesto(saldo, *, ve_costos) -> Decimal | None  # con qué monto se abre el registro
+                                         # (también el de contratos)
     LIGA_A_PAGOS["Pagos"] = fuente       # fuente(usuario, obra) -> url | None: Pagos, de
                                          # General (la app `pagos`, que la registra al arrancar)
     liga_a_pagos(usuario, obra) -> url | None   # la liga de regreso de las páginas para
@@ -75,6 +77,16 @@ def liga_a_pagos(usuario, obra) -> str | None:
     """A dónde vuelve, desde la página de pagos de un pedido o de un contrato, quien abre Pagos en
     la obra; None a quien no lo abre ahí."""
     return next((url for fuente in LIGA_A_PAGOS.values() if (url := fuente(usuario, obra))), None)
+
+
+def monto_propuesto(saldo: Decimal, *, ve_costos: bool) -> Decimal | None:
+    """El monto con que el formulario de registro propone pagar un documento: su saldo por pagar
+    con IVA, a centavos, para confirmarlo o bajarlo en una parcialidad. Ninguno con saldo cero o a
+    favor, ni a quien no ve costos: sería un monto que no ve. Lo usan también los pagos de
+    subcontratos."""
+    if not ve_costos or saldo <= 0:
+        return None
+    return saldo.quantize(CENTAVO)
 
 
 def rebasa_el_saldo(que: str, saldo: Decimal, *, ve_costos: bool, femenino: bool = False) -> str:

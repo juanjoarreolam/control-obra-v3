@@ -123,6 +123,16 @@
         <section class="seccion formulario--angosto" aria-labelledby="registrar" data-registrar-pago>
           <div class="seccion__cab"><h2 id="registrar">Registrar pago</h2></div>
           <p class="tenue">En parcialidades: el anticipo o una estimación autorizada, hasta su saldo.</p>
+          {% comment %}Qué se paga: elegirlo vuelve a pedir la página con él en la dirección (`?documento=`), que trae el formulario con su saldo propuesto. Con JavaScript, el selector se envía solo y «Ver» no se ve (`data-recargar-al-elegir`, `static/js/recargar-al-elegir.js`), y lo capturado abajo vuelve tras la recarga; sin él, «Ver». El registro paga el que trae escondido, el que la página eligió.{% endcomment %}
+          <form method="get" class="formulario" data-elegir-documento data-recargar-al-elegir>
+            <div>
+              <label for="documento-elegido">Qué se paga</label>
+              <select name="documento" id="documento-elegido">
+                {% for valor, concepto in form.opciones %}<option value="{{ valor }}"{% if valor == form.documento.value %} selected{% endif %}>{{ concepto }}</option>{% endfor %}
+              </select>
+            </div>
+            <button type="submit" class="boton boton--secundario">Ver</button>
+          </form>
           <div class="en-columnas">
             {% include "_formulario.html" with boton="Registrar pago" %}
           </div>

@@ -3,8 +3,9 @@
 // Pagos (pagos/_filtros.html), el Cumplimiento semanal
 // (programa/_semana_del_cumplimiento.html), el filtro de lotes (templates/_filtro_de_lotes.html, en
 // las 16 pantallas que lo incluyen), Existencias (almacen/existencias.html), Programa de suministros
-// (programa/suministros.html), el Reporte de costo por partida (reportes/_encabezado.html) y
-// Publicar presupuesto (presupuesto/revisar.html). Un selector que solo cambia lo que la pantalla
+// (programa/suministros.html), el Reporte de costo por partida (reportes/_encabezado.html),
+// Publicar presupuesto (presupuesto/revisar.html) y «Qué se paga» en los pagos de un contrato
+// (subcontratos/pagos.html). Un selector que solo cambia lo que la pantalla
 // muestra (un filtro, una semana, un lote, «Agrupar por») envía su formulario al cambiar, como si se
 // pulsara su botón: viaja lo mismo que hoy manda el botón, con los campos ocultos, a la dirección
 // del formulario o a la del botón. Solo un <select> envía; una fecha, un texto, una casilla o un

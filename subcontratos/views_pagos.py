@@ -6,6 +6,10 @@ La ve quien ve pagos o contratos con contratistas en la obra; registra quien tie
 pagos» (ADR 0004). Los montos solo llegan a la plantilla de quien puede «ver costos». Lo por
 pagar de todas las obras está en Pagos, de General: su liga sale solo a quien lo abre en la obra
 (`compras.pagos.liga_a_pagos`).
+
+El documento que se paga lo dice la dirección (`?documento=`, `pagos.para_registrar`): el
+formulario viene con él elegido y, a quien ve costos, con su saldo propuesto como monto. Elegir
+otro vuelve a pedir la página con él.
 """
 
 from django.contrib import messages
@@ -25,11 +29,14 @@ def pagos_del_contrato(request, pk):
         request.user, obra, envia=request.method == "POST"
     )
     cuenta = pagos.cuenta(elegido)
+    ve_montos = pantallas.ve_montos(request.user, obra)
     form = None
     if registra and elegido.estado == EstadoDeContrato.AUTORIZADO and cuenta.documentos:
         form = FormularioDePagoDelContrato(
             request.POST or None,
             documentos=cuenta.documentos,
+            elegido=request.GET.get("documento"),
+            propone=ve_montos,
             initial={"fecha": timezone.localdate()},
         )
     if request.method == "POST":
@@ -44,7 +51,6 @@ def pagos_del_contrato(request, pk):
             else:
                 messages.success(request, "Pago registrado.")
                 return redirect("subcontratos:pagos", elegido.pk)
-    ve_montos = pantallas.ve_montos(request.user, obra)
     contexto = {
         "obra": obra,
         "contrato": elegido,

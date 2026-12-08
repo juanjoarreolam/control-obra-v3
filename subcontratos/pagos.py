@@ -17,6 +17,9 @@ estimación autorizada y del anticipo, en parcialidades, como los pagos de pedid
     los_anticipos(contratos) -> [LosAnticipos]             # de cada contrato, lo que falta de
                                                            # cada anticipo y lo pagado de más
     tiene_anticipos_de_antes_del_alta(contrato) -> bool    # los que Pagos deja fuera
+    para_registrar(contrato, estimacion=None) -> str       # su página de pagos con ese
+                                                           # documento elegido (sin estimación:
+                                                           # el anticipo)
 
 **Saldos derivados, no guardados.** De una estimación autorizada: su líquido (congelado al
 enviarla) menos sus pagos. Del anticipo: lo que sus pagos no han cubierto de los anticipos que
@@ -63,6 +66,7 @@ from django.db.models import (
 )
 from django.db.models.functions import Coalesce, Round
 from django.db.models.lookups import LessThanOrEqual
+from django.urls import reverse
 
 from cobro.contratos import centavos
 from compras import pagos as de_compras
@@ -83,6 +87,9 @@ from subcontratos.models import (
 __all__ = ["PagoRechazado"]
 
 CERO = Decimal("0.00")
+# Cómo nombran al anticipo el formulario de registro y la dirección de la página de pagos del
+# contrato (`?documento=`); una estimación va por su pk.
+ANTICIPO = "anticipo"
 _CIEN_POR_CIENTO = Decimal(100)
 _DINERO = DecimalField(max_digits=24, decimal_places=4)
 _CIEN = Value(Decimal(100))
@@ -100,6 +107,11 @@ class Documento:
     @property
     def concepto(self) -> str:
         return "Anticipo" if self.estimacion is None else f"Estimación {self.estimacion.numero}"
+
+    @property
+    def valor(self) -> str:
+        """Cómo lo nombran el formulario de registro y la dirección (`?documento=`)."""
+        return ANTICIPO if self.estimacion is None else str(self.estimacion.pk)
 
     @property
     def saldo(self) -> Decimal:
@@ -338,6 +350,15 @@ def los_anticipos(contratos: QuerySet[ContratoConContratista]) -> list[LosAntici
     for uno in que_cuentan:
         de_cada_uno.setdefault(uno.contrato_id, []).append(uno)
     return [_aplicados(c, de_cada_uno.get(c.pk, [])) for c in elegidos]
+
+
+def para_registrar(
+    contrato: ContratoConContratista, estimacion: EstimacionDeSubcontrato | None = None
+) -> str:
+    """La página de pagos del contrato con la estimación (o, sin ella, el anticipo) ya elegida
+    para registrar su pago, con su saldo propuesto."""
+    documento = ANTICIPO if estimacion is None else estimacion.pk
+    return f"{reverse('subcontratos:pagos', args=[contrato.pk])}?documento={documento}"
 
 
 def tiene_anticipos_de_antes_del_alta(contrato: ContratoConContratista) -> bool:

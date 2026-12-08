@@ -2197,6 +2197,15 @@ details.desglose[open] > .tabla { margin-top: 0.25rem; }
 /* ───────────── Pagos de la obra: el total por pagar, compacto bajo el título ───────────── */
 .pagos__total { width: fit-content; max-width: 100%; }
 .pagos__total dd { padding-left: 1.5rem; }
+.pagos__fecha { white-space: nowrap; }
+/* La proximidad de lo por pagar: vencido en rojo, esta semana en ámbar, la próxima en amarillo y
+   después sin color. El renglón vencido se retiñe. */
+.proximidad--vencido { --punto: var(--danger); color: var(--danger-text); }
+.proximidad--esta-semana { --punto: var(--warning-dot); color: var(--warning-text); }
+.proximidad--la-proxima { --punto: #D9B400; }
+.proximidad--despues { color: var(--text-muted); }
+.proximidad--despues::before { display: none; }
+.tabla tbody tr:has(.proximidad--vencido) > * { background: color-mix(in srgb, var(--danger-bg) 70%, var(--surface)); }
 
 /* ───────────── Entregas directas: el total por insumo de cada partida ─────────────
    La descripción del insumo se acomoda en varias líneas: la columna de la etiqueta no es

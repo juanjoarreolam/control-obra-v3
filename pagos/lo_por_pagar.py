@@ -19,6 +19,21 @@ saldo, también los que entraron por un cambio al contrato, con el IVA de hoy (A
 del anticipo se aplica a sus anticipos del más antiguo al más nuevo
 (`subcontratos.pagos.los_anticipos`), y lo pagado de más queda a favor del contrato, aparte.
 
+Cada renglón lleva su fecha de vencimiento, su fecha programada y su color (#44). Vence:
+
+- una factura, en su fecha (el día, en la hora de la app) más los días de crédito de su pedido;
+- una estimación, el día de su autorización, en la hora de la app, más los días de crédito que
+  congeló al autorizarse;
+- un anticipo, en su fecha;
+- lo por facturar no vence.
+
+La fecha programada es, por ahora, la de vencimiento: lo por facturar no tiene. El color dice su
+proximidad contra `dia`, con las semanas de lunes a domingo (`cuentas.periodos.semana`), las
+mismas para todas las obras: vencido si vence antes de `dia`; si no, lo da la programada: esta
+semana si cae en la de `dia` o antes, la próxima si cae en la siguiente, y después si cae más
+tarde o no tiene. Lo a favor no lleva color. Los renglones van por fecha programada, y al final
+los que no tienen.
+
 Cada renglón lleva la empresa de su pedido o de su contrato; un contrato de antes de Pagos que
 aún no la tiene no lleva ninguna y sale como «Sin empresa». El filtro de empresa ofrece las
 empresas con algo por pagar, pagado o retenido en esas obras (de un pedido o de un contrato con
@@ -29,15 +44,19 @@ retenido aún no la tiene: con ella elegida salen solo esos, porque los pedidos 
 consulta (hoy, si no se da).
 """
 
+import dataclasses
 import datetime
+import enum
 from dataclasses import dataclass
 from decimal import Decimal
 
 from django.db.models import Exists, OuterRef, Q, QuerySet
+from django.urls import reverse
 from django.utils import timezone
 
 from compras import por_pagar
 from compras.models import PEDIDOS_VIGENTES, Comprobante, Empresa, Pago, Pedido, Proveedor
+from cuentas import periodos
 from cuentas.models import Contratista
 from obras.models import Obra
 from pagos import acceso, filtro, lo_retenido
@@ -53,6 +72,24 @@ from subcontratos.models import (
 CERO = Decimal(0)
 
 
+class Color(enum.StrEnum):
+    """La proximidad de un renglón de lo por pagar."""
+
+    VENCIDO = "vencido"  # rojo
+    ESTA_SEMANA = "esta-semana"  # ámbar
+    LA_PROXIMA = "la-proxima"  # amarillo
+    DESPUES = "despues"  # sin color
+
+    @property
+    def etiqueta(self) -> str:
+        return {
+            Color.VENCIDO: "Vencido",
+            Color.ESTA_SEMANA: "Esta semana",
+            Color.LA_PROXIMA: "La próxima",
+            Color.DESPUES: "Después",
+        }[self]
+
+
 @dataclass(frozen=True)
 class Renglon:
     """Lo que se debe de un documento: de un pedido (`pedido`), una de sus facturas o, sin
@@ -65,6 +102,25 @@ class Renglon:
     contrato: ContratoConContratista | None = None
     estimacion: EstimacionDeSubcontrato | None = None  # de un contrato; None: un anticipo
     anticipo: AnticipoDelContrato | None = None
+    color: Color | None = None  # contra el día de la consulta; lo pone `de`
+
+    @property
+    def vence(self) -> datetime.date | None:
+        """Su fecha de vencimiento; ninguna en lo por facturar."""
+        if self.factura is not None:
+            return timezone.localdate(self.factura.fecha_emision) + datetime.timedelta(
+                days=self.pedido.dias_de_credito
+            )
+        if self.estimacion is not None:
+            return timezone.localdate(self.estimacion.autorizada_en) + datetime.timedelta(
+                days=self.estimacion.dias_de_credito
+            )
+        return self.anticipo.fecha if self.anticipo else None
+
+    @property
+    def programada(self) -> datetime.date | None:
+        """Cuándo piensa pagarlo contabilidad: por ahora, su vencimiento."""
+        return self.vence
 
     @property
     def obra(self) -> Obra:
@@ -99,6 +155,15 @@ class Renglon:
             return timezone.localdate(self.factura.fecha_emision)
         return self.anticipo.fecha if self.anticipo else None
 
+    @property
+    def para_registrar(self) -> str:
+        """Dónde se registra su pago: la página de pagos del pedido, que propone lo por pagar de
+        todo el pedido, desde cualquiera de sus documentos; o la de pagos del contrato con la
+        estimación o el anticipo ya elegido, con su saldo propuesto."""
+        if self.pedido:
+            return reverse("compras:pagos_del_pedido", args=[self.pedido.pk])
+        return del_contrato.para_registrar(self.contrato, self.estimacion)
+
 
 @dataclass(frozen=True)
 class AFavor:
@@ -128,8 +193,8 @@ class AFavor:
 @dataclass(frozen=True)
 class LoPorPagar:
     dia: datetime.date
-    renglones: list[Renglon]  # por obra, empresa y folio del pedido; sus documentos en orden
-    a_favor: list[AFavor]  # en el mismo orden
+    renglones: list[Renglon]  # por fecha programada; al final, los que no tienen
+    a_favor: list[AFavor]  # por obra, empresa y folio del pedido; después, los contratos
 
     @property
     def total(self) -> Decimal:
@@ -146,13 +211,34 @@ def de(
     sus_obras = obras(usuario)
     if obra is not None:
         sus_obras = sus_obras.filter(pk=obra.pk)
+    dia = dia or timezone.localdate()
     renglones, a_favor = _de_los_pedidos(sus_obras, empresa)
     de_los_contratos, a_favor_de_los_contratos = _de_los_contratos(sus_obras, empresa)
-    return LoPorPagar(
-        dia or timezone.localdate(),
+    # Por fecha programada; en un empate, por obra y documento, como los arman los de abajo.
+    renglones = sorted(
         renglones + de_los_contratos,
+        key=lambda r: (r.programada is None, r.programada or datetime.date.min),
+    )
+    return LoPorPagar(
+        dia,
+        [dataclasses.replace(r, color=color(r, dia)) for r in renglones],
         a_favor + a_favor_de_los_contratos,
     )
+
+
+def color(renglon: Renglon, dia: datetime.date) -> Color:
+    """La proximidad del renglón contra `dia`, con las semanas de lunes a domingo."""
+    if renglon.vence is not None and renglon.vence < dia:
+        return Color.VENCIDO
+    programada = renglon.programada
+    esta_semana = periodos.semana(dia)
+    if programada is None:
+        return Color.DESPUES
+    if programada <= esta_semana.fin:
+        return Color.ESTA_SEMANA
+    if programada in periodos.semana(esta_semana.fin + datetime.timedelta(days=1)):
+        return Color.LA_PROXIMA
+    return Color.DESPUES
 
 
 def _de_los_pedidos(sus_obras: QuerySet[Obra], empresa) -> tuple[list[Renglon], list[AFavor]]:
