@@ -700,7 +700,7 @@ def autorizar_cambio(quien, cambio: CambioAlContrato) -> None:
     _exigir_que_autorice(quien, cambio)
     hoy = timezone.localdate()
     plan = _revisar(contrato, cambio, hoy, saldo_inicial.abierto)
-    _aplicar(contrato, plan, hoy=hoy)
+    _aplicar(contrato, plan, hoy=hoy, cambio=cambio)
     for r in plan.retenciones:  # el % que reemplazó, aunque no sea el de cuando se propuso
         if r.que == QueCambia.RETENCION:
             cambio.modificaciones.filter(que=r.que, retencion=r.retencion).update(
@@ -1520,10 +1520,13 @@ def _precio_con_que_entra(clave, renglones, nuevos_precios) -> Decimal | None:
     return None
 
 
-def _aplicar(contrato, plan: _Plan, *, hoy: datetime.date | None) -> None:
+def _aplicar(
+    contrato, plan: _Plan, *, hoy: datetime.date | None, cambio: CambioAlContrato | None = None
+) -> None:
     """Escribe el plan. `hoy` None: el contrato está en borrador (lo que sale se borra, lo que
-    entra no aparta nada); con fecha: se aplica un cambio a un contrato autorizado, revisado ese
-    día (`_revisar`), con los pasos que la revisión leyó."""
+    entra no aparta nada); con fecha: se aplica `cambio` a un contrato autorizado, revisado ese
+    día (`_revisar`), con los pasos que la revisión leyó, y cada anticipo que agrega guarda que
+    lo agregó él."""
     autorizado = hoy is not None
     for fila in plan.salen:
         if autorizado:
@@ -1560,7 +1563,8 @@ def _aplicar(contrato, plan: _Plan, *, hoy: datetime.date | None) -> None:
         contrato.save(update_fields=["iva"])
     _aplicar_las_retenciones(contrato, plan.retenciones)
     AnticipoDelContrato.objects.bulk_create(
-        AnticipoDelContrato(contrato=contrato, monto=m, fecha=f) for m, f in plan.anticipos
+        AnticipoDelContrato(contrato=contrato, monto=m, fecha=f, cambio=cambio)
+        for m, f in plan.anticipos
     )
     AnticipoDelContrato.objects.filter(pk__in=[a.pk for a in plan.sin_anticipos]).delete()
 

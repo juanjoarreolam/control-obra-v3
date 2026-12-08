@@ -127,13 +127,24 @@ class ContratoConContratista(models.Model):
 
 
 class AnticipoDelContrato(ConFechasPuestas):
-    """Un anticipo al contratista: monto sin IVA y fecha; un contrato tiene cero o varios."""
+    """Un anticipo al contratista: monto sin IVA y fecha; un contrato tiene cero o varios. Entra
+    con el alta del contrato o por un cambio al contrato autorizado (`cambio`): lo por pagar al
+    cierre de un día (el pasivo del reporte de pagos, spec #35) lo cuenta desde la autorización
+    del contrato o desde la de ese cambio."""
 
     contrato = models.ForeignKey(
         ContratoConContratista, on_delete=models.CASCADE, related_name="anticipos"
     )
     monto = models.DecimalField(**_MONTO)
     fecha = models.DateField()
+    cambio = models.ForeignKey(
+        "CambioAlContrato",
+        on_delete=models.RESTRICT,
+        null=True,
+        blank=True,
+        related_name="anticipos_que_agrego",
+        help_text="El cambio al contrato que lo agregó; vacío, entró con el alta.",
+    )
 
     class Meta:
         verbose_name = "anticipo del contrato"

@@ -5,13 +5,19 @@ de alta y las estimaciones autorizadas, no las por autorizar ni el borrador; la 
 de la carátula (`caratula.saldos_autorizados`). La pantalla está en Pagos, que elige los contratos
 (las obras que ve el usuario y sus filtros).
 
-    de_los_contratos(contratos) -> LoRetenido   # de una consulta de contratos con contratista
-    que_entran(contratos) -> QuerySet           # los de esa consulta que entran
+    de_los_contratos(contratos, al=None) -> LoRetenido   # de una consulta de contratos con
+                                                         # contratista; con `al`, al cierre de
+                                                         # ese día
+    que_entran(contratos, al=None) -> QuerySet           # los de esa consulta que entran
 
 Entran solo los contratos autorizados que llevan retenciones: el alta de uno en borrador o por
 autorizar aún puede cambiar, y sin autorizar no se estima. Las obras van por nombre; dentro de
 cada una, los contratistas por nombre y sus contratos, por número. Un contratista con contratos en
 dos obras sale en cada una, con su propio total.
+
+Al cierre de un día (`al`, el pasivo del reporte de pagos), con lo que la app sabe hoy: entran los
+contratos autorizados hasta ese día, con lo retenido a su fecha de alta, y de sus estimaciones, las
+autorizadas hasta ese día, cada día en la hora de la app.
 
 Lo por devolver de una retención no baja de cero: si se le devolvió más de lo retenido (una
 liberación que la migración `0012` pasó a devolución, de un contrato al que no se le capturó lo
@@ -19,6 +25,7 @@ retenido a la fecha de alta), aquí es cero, no resta del total del contratista,
 ni del general, y su renglón avisa que falta capturar lo retenido a la fecha de alta.
 """
 
+import datetime
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -118,19 +125,25 @@ class LoRetenido:
         return _suma(r for o in self.obras for r in o.renglones)
 
 
-def que_entran(contratos: QuerySet[ContratoConContratista]) -> QuerySet[ContratoConContratista]:
-    """Los de `contratos` que entran a lo retenido: autorizados y con alguna retención."""
+def que_entran(
+    contratos: QuerySet[ContratoConContratista], al: datetime.date | None = None
+) -> QuerySet[ContratoConContratista]:
+    """Los de `contratos` que entran a lo retenido: autorizados (con `al`, hasta ese día) y con
+    alguna retención."""
     con_retenciones = Exists(RetencionDelContrato.objects.filter(contrato=OuterRef("pk")))
-    return contratos.filter(con_retenciones, estado=EstadoDeContrato.AUTORIZADO)
+    entran = contratos.filter(con_retenciones, estado=EstadoDeContrato.AUTORIZADO)
+    return entran if al is None else entran.filter(autorizado_en__date__lte=al)
 
 
-def de_los_contratos(contratos: QuerySet[ContratoConContratista]) -> LoRetenido:
+def de_los_contratos(
+    contratos: QuerySet[ContratoConContratista], al: datetime.date | None = None
+) -> LoRetenido:
     elegidos = list(
-        que_entran(contratos)
-        .select_related("obra", "contratista")
+        que_entran(contratos, al)
+        .select_related("obra", "contratista", "empresa")
         .order_by("obra__nombre", "obra_id", "contratista__nombre", "numero")
     )
-    saldos = caratula.saldos_autorizados(elegidos)
+    saldos = caratula.saldos_autorizados(elegidos, al)
     por_obra: dict[int, DeLaObra] = {}
     por_contratista: dict[tuple[int, int], DelContratista] = {}
     for contrato in elegidos:

@@ -4,8 +4,10 @@
 pendiente «Lo por pagar».
 
     de(pedido) -> PorPagar
-    de_varios(pedidos) -> {pedido_pk: PorPagar}  # en un número fijo de consultas, sean cuantos
-                                                 # sean
+    de_varios(pedidos, *, al=None) -> {pedido_pk: PorPagar}
+                                                 # en un número fijo de consultas, sean cuantos
+                                                 # sean; con `al`, como quedó al cierre de ese
+                                                 # día (el pasivo del reporte de pagos)
     con_saldo(pedidos) -> QuerySet[Pedido]       # de `pedidos`, los que admiten pagos y tienen
                                                  # algo por pagar, para filtrar en la base
 
@@ -28,6 +30,12 @@ que aún sobra queda **a favor** del pedido: se muestra aparte y no compensa otr
 de esto se guarda: se lee, así que ligar, desligar, cancelar o sustituir una factura, o que llegue
 después del pago, vuelve a aplicar lo pagado.
 
+**Al cierre de un día** (`al`, el pasivo del reporte de pagos de Pagos): con lo que la app sabe
+hoy, solo cuentan las facturas y los egresos de fecha hasta ese día (el día, en la hora de la app) y
+los pagos con fecha hasta ese día. Qué factura cuenta y qué egreso resta es lo de hoy (una
+sustituta de después deja fuera a la que sustituye también antes); lo pedido es lo de hoy. Si el
+pedido ya estaba emitido ese día lo decide quien lo pide.
+
 `con_saldo` es la misma cuenta en la base, para la bandeja de pendientes, que cuenta los suyos en
 una sola consulta. Los egresos solo bajan lo que cobran las facturas, así que, con lo que cobran
 sin egresos, la base descarta a los pedidos sin nada por pagar y decide sola los que no tienen un
@@ -35,6 +43,7 @@ egreso que acredite alguna de sus facturas; los que sí lo tienen los decide la 
 egreso resta (sus cadenas de sustituciones) solo lo sabe el cuadre al leer.
 """
 
+import datetime
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -51,6 +60,7 @@ from django.db.models import (
     Value,
 )
 from django.db.models.functions import Coalesce, Greatest, NullIf, Round
+from django.utils import timezone
 
 from compras import cuadre
 from compras.models import (
@@ -123,22 +133,28 @@ def de(pedido: Pedido) -> PorPagar:
     return _de_varios([pedido])[pedido.pk]
 
 
-def de_varios(pedidos) -> dict[int, PorPagar]:
+def de_varios(pedidos, *, al: datetime.date | None = None) -> dict[int, PorPagar]:
     """Lo por pagar de cada uno de `pedidos`, por su pk: lo pagado, y sus facturas y sus egresos
     (`cuadre.que_cuentan`), en un número fijo de consultas sean cuantos sean, más una por cada
     eslabón de más de una cadena de egresos que se sustituyen (`cuadre.de_varios`). De una
-    consulta precarga los renglones; una lista los trae precargados o los lee uno por uno."""
+    consulta precarga los renglones; una lista los trae precargados o los lee uno por uno. Con
+    `al`, como quedó al cierre de ese día (ver arriba)."""
     if isinstance(pedidos, QuerySet):
         pedidos = pedidos.prefetch_related("renglones")
-    return _de_varios(list(pedidos))
+    return _de_varios(list(pedidos), al)
 
 
-def _de_varios(pedidos: list[Pedido]) -> dict[int, PorPagar]:
+def _de_varios(pedidos: list[Pedido], al: datetime.date | None = None) -> dict[int, PorPagar]:
     if not pedidos:
         return {}
     pks = [p.pk for p in pedidos]
-    pagado = cuadre.pagado_de_varios(pks)
+    pagado = cuadre.pagado_de_varios(pks, al)
     que_cuentan = cuadre.que_cuentan(pks)
+    if al is not None:
+        que_cuentan = {
+            pk: [c for c in suyos if timezone.localdate(c.fecha_emision) <= al]
+            for pk, suyos in que_cuentan.items()
+        }
     return {p.pk: _de(p, que_cuentan.get(p.pk, []), pagado.get(p.pk, CERO)) for p in pedidos}
 
 
