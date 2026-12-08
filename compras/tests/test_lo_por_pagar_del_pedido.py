@@ -4,6 +4,7 @@ aplica a las facturas de la más antigua a la más nueva y después a lo por fac
 Los datos comunes y lo que dan están en `compras.tests.lo_por_pagar`.
 """
 
+import datetime
 from decimal import Decimal as D
 
 import pytest
@@ -87,6 +88,23 @@ def test_en_un_empate_de_fecha_va_primero_la_que_se_subio_primero(a, primero):
         assert _saldos(ca1)[0][:2] == [(f1, D("0.00")), (f2, D("2032.50"))]
     else:
         assert _saldos(ca1)[0][:2] == [(f2, D("0.00")), (f1, D("2032.50"))]
+
+
+def test_en_un_empate_de_fecha_manda_cuando_se_subio_cada_una_no_su_orden_en_la_base(
+    a, time_machine
+):
+    """F1 entra antes a la base, pero con el reloj un día después que F2: F2 se subió primero."""
+    ca1 = a.pedido(1, "11600.00")
+    time_machine.move_to(datetime.datetime(2026, 10, 29, 18, tzinfo=datetime.UTC), tick=False)
+    f1 = a.factura(ca1, 1, "4640.00", retenido="50.00", fecha=DE_F1)
+    time_machine.move_to(datetime.datetime(2026, 10, 28, 18, tzinfo=datetime.UTC), tick=False)
+    f2 = a.factura(ca1, 2, "3480.00", retenido="37.50", fecha=DE_F1)
+    time_machine.move_to(datetime.datetime(2026, 11, 4, 18, tzinfo=datetime.UTC), tick=False)
+    a.pagar(ca1, "6000.00")
+    assert f1.pk < f2.pk
+    assert f2.subido_en < f1.subido_en
+
+    assert _saldos(ca1)[0][:2] == [(f2, D("0.00")), (f1, D("2032.50"))]
 
 
 def test_el_mismo_dia_va_primero_la_de_menor_hora_aunque_se_haya_subido_despues(a):
