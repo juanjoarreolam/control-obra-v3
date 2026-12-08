@@ -135,6 +135,7 @@ _REGISTROS = {
         [
             "subcontratos:contrato",
             "subcontratos:datos",
+            "subcontratos:empresa",
             "subcontratos:alcance",
             "subcontratos:renglon",
             "subcontratos:anticipos",
@@ -512,6 +513,7 @@ MENU_DE_LA_OBRA = (
         tambien=(
             "subcontratos:contrato",
             "subcontratos:datos",
+            "subcontratos:empresa",
             "subcontratos:alcance",
             "subcontratos:renglon",
             "subcontratos:estimaciones",

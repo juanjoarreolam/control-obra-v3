@@ -34,6 +34,7 @@ from presupuesto.tests.utiles import archivo_sintetico, recursos_con, renglon_de
 from programa import semanas
 from reportes import costo
 from subcontratos import contratos
+from subcontratos.tests.utiles import empresa
 from tests.fotos_de_avance import capturar_con_foto
 
 pytestmark = pytest.mark.django_db
@@ -123,6 +124,8 @@ def _destajo_de_muros_del_edificio_2(g, *, ya_estimado="1000"):
         g.obra,
         tipo="destajo",
         contratista=Contratista.objects.get_or_create(nombre="Block y Acabados del Norte")[0],
+        empresa=empresa(),
+        dias_de_credito=0,
         iva=D("0"),
         ya_estimado=D(ya_estimado),
     )

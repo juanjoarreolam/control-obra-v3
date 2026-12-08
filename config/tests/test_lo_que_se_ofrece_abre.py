@@ -38,7 +38,7 @@ from obras.tests.utiles import asignar, crear_administrador, crear_usuario
 from presupuesto import vigente
 from subcontratos import contratos as subcontratos
 from subcontratos.models import EstadoDeCambio, EstadoDeContrato
-from subcontratos.tests.utiles import en_lotes
+from subcontratos.tests.utiles import empresa, en_lotes
 from tests.elementos import elemento
 
 pytestmark = pytest.mark.django_db
@@ -259,6 +259,8 @@ def _contrato_por_autorizar(g, quien, posicion: str, edificio: int):
         g.obra,
         tipo="destajo",
         contratista=Contratista.objects.get_or_create(nombre="Block y Acabados del Norte")[0],
+        empresa=empresa(),
+        dias_de_credito=0,
         iva=D("16"),
         retenciones=[subcontratos.RetencionDelAlta(subcontratos.RETENCION, D("5"))],
     )

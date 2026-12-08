@@ -290,7 +290,7 @@ Cambio del factor de una unidad de compra, que compras propone con motivo y surt
 _Avoid_: Cambio de unidad (es elegir otra unidad al capturar)
 
 **Cotización**:
-Precio y condiciones que un proveedor ofrece para uno o varios insumos requisitados: su vigencia, tiempo de entrega, si incluye el flete y su forma de pago. Sus días de crédito dan la fecha de vencimiento de las facturas del pedido. Pasada su vigencia queda vencida: se puede elegir igual, con aviso.
+Precio y condiciones que un proveedor ofrece para uno o varios insumos requisitados: su vigencia, tiempo de entrega, si incluye el flete y su forma de pago. El pedido toma al crearse los menores días de crédito de las cotizaciones de sus renglones, y con ellos vencen sus facturas: basta un renglón de contado, sin cotización o con una cotización que no diga los días para que sea de contado, y corregir después la cotización no los cambia. Pasada su vigencia queda vencida: se puede elegir igual, con aviso.
 
 **Solicitud de cotización**:
 PDF que compras arma para pedirle precio a uno o varios proveedores: a nombre de una empresa, con su logo, con los insumos y artículos de la bolsa por cotizar que elige y sus cantidades, el lugar de entrega, la fecha límite para cotizar, las condiciones que se piden, el uso del CFDI y su contacto, sin precios ni costos de Opus ni datos internos (partidas, lotes, requisiciones, equivalencias de unidades). Cada insumo va en la unidad que compras escoge, la de Opus o una de sus unidades de compra, y arranca en la unidad en que más se requisitó (en un empate, la de la requisición más antigua); un artículo de la bolsa va siempre en la suya. No se guarda ni lleva folio, así que la unidad escogida vale solo para ese PDF; se descarga y se comparte fuera de la app.
@@ -350,7 +350,7 @@ Cuándo piensa pagar contabilidad algo por pagar; parte de la fecha de vencimien
 _Avoid_: Fecha de vencimiento, fecha de pago (es la del pago registrado)
 
 **Por pagar**:
-Lo que contabilidad debe pagar: cada factura ligada a un pedido, por su saldo, con la fecha de vencimiento de su fecha más los días de crédito de la cotización (de contado, su propia fecha); lo pedido aún sin factura, como por facturar; cada estimación de subcontrato autorizada, que vence a los días de crédito de su contrato desde que se autoriza; y cada anticipo al contratista, que vence en su fecha. Un pago a un pedido se aplica a sus facturas de la más antigua a la más nueva, cada una hasta lo que cobra (su total menos los egresos que la restan), y después a lo por facturar; lo que aún sobra queda a favor del pedido. Lo que cobran sus facturas, más lo por facturar, es el tope de su pago.
+Lo que contabilidad debe pagar: cada factura ligada a un pedido, por su saldo, con la fecha de vencimiento de su fecha más los días de crédito del pedido, congelados al crearse desde sus cotizaciones (de contado, su propia fecha); lo pedido aún sin factura, como por facturar; cada estimación de subcontrato autorizada, que vence a los días de crédito de su contrato desde que se autoriza; y cada anticipo al contratista, que vence en su fecha. Un pago a un pedido se aplica a sus facturas de la más antigua a la más nueva, cada una hasta lo que cobra (su total menos los egresos que la restan), y después a lo por facturar; lo que aún sobra queda a favor del pedido. Lo que cobran sus facturas, más lo por facturar, es el tope de su pago.
 _Avoid_: Cuentas por pagar (en pantalla), saldo (a secas)
 
 **Pasivo**:
@@ -439,10 +439,10 @@ _Avoid_: Conteo físico (ese se autoriza)
 ### Ejecución y cobro
 
 **Subcontrato**:
-Contrato con un contratista, a nombre de una empresa, con anticipo, retenciones al contratista y días de crédito, cuyo alcance son partidas de control en ciertas ubicaciones y que se paga mediante estimaciones de subcontrato.
+Contrato con un contratista, a nombre de la empresa que le paga, con anticipo, retenciones al contratista y días de crédito (cero: de contado), cuyo alcance son partidas de control en ciertas ubicaciones y que se paga mediante estimaciones de subcontrato. La empresa y los días los pide el alta, que propone la última empresa usada con ese contratista; quien edita contratos con contratista en la obra los cambia en cualquier estado, sin cambio al contrato, y la empresa no se vacía una vez puesta. Cada estimación congela al autorizarse los días de su contrato: los días nuevos valen para las que se autoricen después. Un contrato de antes de Pagos que aún no tiene empresa sale como «Sin empresa».
 
 **Destajo**:
-Trabajo encargado a un contratista que encabeza una cuadrilla, cuyo alcance son partidas de control en ciertas ubicaciones, y que se paga por su avance, normalmente cada semana.
+Trabajo encargado a un contratista que encabeza una cuadrilla, cuyo alcance son partidas de control en ciertas ubicaciones, y que se paga por su avance, normalmente cada semana. Como el subcontrato, lleva la empresa que le paga y sus días de crédito, con las mismas reglas.
 _Avoid_: Subcontrato
 
 **Retención al contratista**:
