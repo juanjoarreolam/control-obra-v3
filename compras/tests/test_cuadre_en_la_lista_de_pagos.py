@@ -1,5 +1,6 @@
-"""El cuadre en la lista de pagos de la obra (#458): lo recibido y lo facturado de cada pedido, la
-marca de sus diferencias y los filtros «con diferencia» (por tipo) y «sin factura».
+"""El cuadre de los pedidos de la obra (#458; era la lista de pagos hasta que Pagos salió de
+Compras, spec #35): lo recibido y lo facturado de cada pedido, la marca de sus diferencias y los
+filtros «con diferencia» (por tipo) y «sin factura».
 
 Los pedidos son los de `test_cuadre` (cemento a 215.37 el bulto con IVA de 16 %, arena a 433.335
 el m3 con IVA de 0 % y guantes de la bolsa a 18.57 el par con IVA de 16 %), a María Rosales y a
@@ -88,7 +89,7 @@ def _texto(html: str) -> str:
 
 def _lista(client, quien, g, **filtros) -> str:
     client.force_login(quien)
-    return client.get(reverse("compras:pagos", args=[g.obra.pk]), filtros).text
+    return client.get(reverse("compras:cuadre", args=[g.obra.pk]), filtros).text
 
 
 def _renglon(html: str, pedido) -> str:
@@ -192,7 +193,7 @@ def test_el_cuadre_de_todos_los_pedidos_sale_en_un_numero_fijo_de_consultas(
 
     def consultas(cuantos: int) -> int:
         with CaptureQueriesContext(connection) as hechas:
-            html = client.get(reverse("compras:pagos", args=[g.obra.pk])).text
+            html = client.get(reverse("compras:cuadre", args=[g.obra.pk])).text
         # Control: salen todos, cada uno con su cuadre.
         renglones = elementos(html, "[data-pedido]")
         assert len(renglones) == cuantos
@@ -238,22 +239,15 @@ MONTOS_DEL_CUADRE = [
 ]
 
 
-def test_quien_no_ve_costos_no_ve_el_cuadre_de_la_lista_ni_lo_filtra(
+def test_quien_no_ve_costos_no_abre_el_cuadre_de_los_pedidos(
     client, g, contabilidad, auditor, pedidos
 ):
+    """Todo en él son montos (spec #35): sin ver costos, aunque abra los pedidos y los pagos, la
+    pantalla le responde 403."""
     client.force_login(auditor)
-    url = reverse("compras:pagos", args=[g.obra.pk])
-    respuesta = client.get(url, {"cuadre": "pagado_sobre_facturado"})
+    url = reverse("compras:cuadre", args=[g.obra.pk])
 
-    assert respuesta.status_code == 200
-    # Que un pedido tenga una diferencia dice algo de sus montos: el filtro no le aplica.
-    assert _que_salen(respuesta.text, pedidos) == ["D", "C", "B", "A"]
-    assert not elementos(respuesta.text, "[data-cifra]")
-    assert not elementos(respuesta.text, "[data-diferencia]")
-    assert not elementos(respuesta.text, "#filtro-del-cuadre")
-    assert "sin factura" not in respuesta.text
-    for monto in MONTOS_DEL_CUADRE:
-        assert not muestra_monto(respuesta, monto), monto
+    assert client.get(url, {"cuadre": "pagado_sobre_facturado"}).status_code == 403
 
     # Control: en la misma pantalla y con el mismo filtro, quien ve costos sí lee el cuadre.
     client.force_login(contabilidad)

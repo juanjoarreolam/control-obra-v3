@@ -7,7 +7,8 @@
     <nav aria-label="Ruta">
       <ol class="migas" data-migas>
         <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
-        <li><a href="{% url 'compras:pagos' obra.pk %}">Pagos</a></li>
+        {% comment %}Pagos, de General, con la obra elegida: solo a quien lo abre en la obra (`pagos.liga_a_pagos`).{% endcomment %}
+        <li>{% if liga_a_pagos %}<a href="{{ liga_a_pagos }}">Pagos</a>{% else %}Pagos{% endif %}</li>
         <li><span aria-current="page">{{ pedido.folio }}</span></li>
       </ol>
     </nav>

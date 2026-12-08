@@ -136,7 +136,8 @@ MATRIZ_DE_5 = {
     "Pedidos": "A V V E V V",
     "Almacén": "V V V V E V",
     "Ajustes": "A V V — E V",
-    "Pagos": "V V V V — E",
+    # Pagos salió de Compras (spec #35): control de obra, residente y compras ya no ven pagos.
+    "Pagos": "V — — — — E",
 }
 ACCIONES_POR_LETRA = {
     "Presupuestos": {"V": [Accion.VER_PRESUPUESTOS], "E": [Accion.EDITAR_PRESUPUESTOS]},

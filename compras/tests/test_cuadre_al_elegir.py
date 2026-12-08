@@ -64,7 +64,7 @@ def que_salen(html: str, pedidos) -> list[str]:
 
 def _lista(client, quien, g, **filtros) -> str:
     client.force_login(quien)
-    return client.get(reverse("compras:pagos", args=[g.obra.pk]), filtros).text
+    return client.get(reverse("compras:cuadre", args=[g.obra.pk]), filtros).text
 
 
 def test_el_cuadre_trae_ver_dentro_de_su_formulario_sin_ocultar(

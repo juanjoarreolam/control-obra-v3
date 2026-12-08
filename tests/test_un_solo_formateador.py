@@ -95,7 +95,6 @@ CON_PESOS_A_MANO = frozenset(
         "compras/templates/compras/cotizaciones.html",
         "compras/templates/compras/facturas.html",
         "compras/templates/compras/nuevo_pedido.html",
-        "compras/templates/compras/pagos.html",
         "compras/templates/compras/pagos_del_pedido.html",
         "compras/templates/compras/pedido.html",
         "compras/templates/compras/pedidos.html",

@@ -135,7 +135,7 @@ def test_quien_no_ve_costos_en_ninguna_obra_no_tiene_la_liga_y_recibe_403(
     con_rol(admin, usuario, cerro, "pagos.ver")
 
     de_bosques = menu(client, usuario, bosques)
-    assert reverse("compras:pagos", args=[bosques.pk]) in de_bosques  # el control: no va vacío
+    assert bosques.nombre in elemento(de_bosques, "[data-obra-del-menu]")  # el control: es el suyo
     assert PANTALLA not in de_bosques
     assert client.get(PANTALLA).status_code == 403
     assert client.get(URL).status_code == 403

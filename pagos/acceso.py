@@ -6,10 +6,27 @@
 
 Cada escritura (registrar un pago, mover una fecha) vuelve a preguntar «Registrar pagos» en la
 obra del documento, en el dominio.
+
+    de_la_obra(obra) -> url              # Pagos con esa obra elegida en el filtro
+    liga(usuario, obra) -> url | None    # la misma, a quien abre Pagos en la obra
 """
+
+from django.urls import reverse
 
 from compras import acceso as de_compras
 from cuentas.acciones import Accion
 from obras.familias import Con, Familia
 
 PAGOS = Familia("Pagos", abre=de_compras.PAGOS.quien_abre & Con(Accion.VER_COSTOS))
+
+
+def de_la_obra(obra) -> str:
+    """Pagos con `obra` elegida en su filtro: a donde lleva el pendiente «Lo por pagar»."""
+    return f"{reverse('pagos:lo_por_pagar')}?obra={obra.pk}"
+
+
+def liga(usuario, obra) -> str | None:
+    """Pagos con `obra` elegida, a quien lo abre en ella; None a quien no. Es la liga de regreso
+    de las páginas para registrar un pago, que están en las apps de abajo: se registra en
+    `compras.pagos.LIGA_A_PAGOS` al arrancar."""
+    return de_la_obra(obra) if PAGOS.abre(usuario, obra) else None

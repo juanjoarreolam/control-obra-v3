@@ -1,8 +1,11 @@
-"""Pantallas de pagos: la cuenta de la obra (con el cuadre de cada pedido y lo de los contratos
-con contratistas) y los pagos de cada pedido, con su cuadre.
+"""Pantallas de pagos de compras: el cuadre de los pedidos de la obra y los pagos de cada pedido,
+con su cuadre.
 
-Quién las abre y quién registra: `compras.acceso.PAGOS`. Los montos solo llegan a la plantilla
-de quien puede `VER_COSTOS`: el cuadre también. «Revisar estatus», en el cuadre del pedido y en
+«Cuadre de los pedidos» la abre quien ve el cuadre (`compras.acceso.CUADRE`): abre los pedidos o
+sus pagos y ve costos. Lo por pagar de todas las obras ya no está aquí: está en Pagos, de General
+(spec #35). Los pagos de un pedido los abre y los registra `compras.acceso.PAGOS`; sus montos
+solo llegan a la plantilla de quien puede `VER_COSTOS`, el cuadre también, y la miga a Pagos, a
+quien lo abre en la obra (`pagos.liga_a_pagos`). «Revisar estatus», en el cuadre del pedido y en
 el de sus pagos, lo pulsa quien ve ese cuadre.
 """
 
@@ -13,55 +16,45 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from compras import cuadre, facturas, pagos
-from compras.acceso import PAGOS, PEDIDOS, VEN_EL_CUADRE
+from compras.acceso import CUADRE, PAGOS, PEDIDOS, VEN_EL_CUADRE
 from compras.forms_pagos import FormularioDePago
 from compras.models import Pedido
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
 from obras.models import Obra
 
-# Los filtros del cuadre en la lista de pagos (`?cuadre=`), además del valor de cada
+# Los filtros del cuadre de los pedidos (`?cuadre=`), además del valor de cada
 # `cuadre.TipoDeDiferencia`: el de los pedidos con alguna diferencia y el de los que no tienen
 # facturas que cuenten.
 CON_DIFERENCIA, SIN_FACTURA = "con_diferencia", "sin_factura"
 
 
-def lista_de_pagos(request, obra_pk):
-    """La cuenta de la obra: por pedido emitido, su importe con IVA, lo pagado y el saldo, y lo
-    recibido, lo facturado y las diferencias de su cuadre, con los filtros del cuadre; y lo
-    mismo (sin cuadre) de lo que otras apps pagan ahí (`pagos.OTRAS_CUENTAS`: los contratos con
-    contratistas)."""
+def cuadre_de_los_pedidos(request, obra_pk):
+    """El cuadre de los pedidos de la obra: por pedido emitido, su importe con IVA, lo pagado y su
+    saldo por pagar, y lo recibido, lo facturado y las diferencias de su cuadre, con los filtros
+    del cuadre. Todo son montos: la abre solo quien ve costos (`CUADRE`). El folio de cada pedido
+    lleva a sus pagos a quien los abre y, a los demás, al pedido."""
     obra = get_object_or_404(Obra, pk=obra_pk)
-    PAGOS.exigir(request.user, obra)
-    ve_costos = puede(request.user, Accion.VER_COSTOS, obra)
+    CUADRE.exigir(request.user, obra)
     cuentas = pagos.cuenta(obra)
-    otras = pagos.otras_cuentas(obra)
-    por_pagar = sum((c.saldo for c in cuentas if c.saldo > 0), pagos.CERO) + sum(
-        (c.por_pagar for _, de_otra in otras for c in de_otra), pagos.CERO
-    )
-    # El cuadre y sus filtros, solo para quien ve costos: que un pedido tenga una diferencia ya
-    # dice algo de sus montos.
-    filtro = request.GET.get("cuadre", "") if ve_costos else None
-    cuadres = cuadre.de_varios(c.pedido for c in cuentas) if ve_costos else {}
+    filtro = request.GET.get("cuadre", "")
+    cuadres = cuadre.de_varios(c.pedido for c in cuentas)
     contexto = {
         "obra": obra,
-        # Los montos ni siquiera llegan a la plantilla de quien no debe verlos.
+        # Por pedido: su cuenta, su cuadre y lo que tiene a favor (None si no tiene).
         "cuentas": [
-            (c.pedido, c if ve_costos else None, cuadres.get(c.pedido.pk))
+            (c.pedido, c, cuadres[c.pedido.pk], -c.saldo if c.saldo < 0 else None)
             for c in cuentas
-            if not ve_costos or _pasa(cuadres[c.pedido.pk], filtro)
+            if _pasa(cuadres[c.pedido.pk], filtro)
         ],
         "hay_pedidos": bool(cuentas),
         "filtro_del_cuadre": filtro,
         "tipos_de_diferencia": cuadre.TipoDeDiferencia.choices,
-        "otras": [
-            (titulo, [_sin_montos(c) | {"cuenta": c if ve_costos else None} for c in de_otra])
-            for titulo, de_otra in otras
-            if de_otra
-        ],
-        "por_pagar": por_pagar if ve_costos else None,
+        "folio_a": "compras:pagos_del_pedido"
+        if PAGOS.abre(request.user, obra)
+        else "compras:pedido",
     }
-    return render(request, "compras/pagos.html", contexto)
+    return render(request, "compras/cuadre_de_los_pedidos.html", contexto)
 
 
 def pagos_del_pedido(request, pk):
@@ -95,6 +88,8 @@ def pagos_del_pedido(request, pk):
         "pagos": [{"pago": p, "monto": p.monto if ve_costos else None} for p in registrados],
         # Los montos ni siquiera llegan a la plantilla de quien no debe verlos.
         "cuenta": pagos.cuenta_del(elegido) if ve_costos else None,
+        # La miga de regreso a Pagos, de General: solo a quien lo abre en la obra.
+        "liga_a_pagos": pagos.liga_a_pagos(request.user, obra),
         **bloque_del_cuadre(elegido, ve_costos),
     }
     return render(request, "compras/pagos_del_pedido.html", contexto)
@@ -172,12 +167,3 @@ def _pasa(del_pedido: cuadre.Cuadre, filtro: str) -> bool:
     if filtro in cuadre.TipoDeDiferencia.values:
         return filtro in tipos
     return True
-
-
-def _sin_montos(cuenta: pagos.OtraCuenta) -> dict:
-    return {
-        "folio": cuenta.folio,
-        "url": cuenta.url,
-        "de_quien": cuenta.de_quien,
-        "que": cuenta.que,
-    }

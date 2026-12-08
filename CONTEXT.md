@@ -235,13 +235,13 @@ Rol de quien dirige la ejecución en sitio; origina las requisiciones, captura e
 _Avoid_: Superintendente, jefe de obra
 
 **Compras**:
-Rol que cotiza con proveedores y emite los pedidos.
+Rol que cotiza con proveedores y emite los pedidos. Conserva el cuadre de los pedidos de la obra, con lo pagado de cada uno, pero Pagos ya no es suyo: salió de Compras y es de contabilidad.
 
 **Almacenista**:
 Rol que recibe el material de los proveedores y lo distribuye.
 
 **Contabilidad**:
-Rol que registra los pagos, programa lo por pagar y captura los gastos indirectos.
+Rol que registra los pagos, programa lo por pagar y captura los gastos indirectos, en Pagos, que salió de Compras: lo ve también dirección, sin registrar ni mover fechas.
 _Avoid_: Contadora, administración
 
 **Recursos humanos**:

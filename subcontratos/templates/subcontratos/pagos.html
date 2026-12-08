@@ -12,9 +12,11 @@
         <li><span aria-current="page">Pagos</span></li>
       </ol>
     </nav>
-    <div class="cabecera__acciones">
-      <a class="boton boton--secundario" href="{% url 'compras:pagos' obra.pk %}">Pagos de {{ obra.nombre }}</a>
-    </div>
+    {% if liga_a_pagos %}
+      <div class="cabecera__acciones">
+        <a class="boton boton--secundario" href="{{ liga_a_pagos }}">Pagos de {{ obra.nombre }}</a>
+      </div>
+    {% endif %}
   </header>
 
   <div class="titulo">

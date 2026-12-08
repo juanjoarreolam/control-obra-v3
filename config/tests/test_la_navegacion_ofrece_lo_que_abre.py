@@ -543,7 +543,6 @@ ATAJOS_ESPERADOS = {
     Accion.EDITAR_ALMACEN: ["compras:recepciones", "almacen:salidas"],
     Accion.EDITAR_REQUISICIONES: ["compras:requisiciones", "compras:bolsa"],
     Accion.EDITAR_PEDIDOS: ["compras:cotizaciones", "compras:pedidos"],
-    Accion.REGISTRAR_PAGOS: ["compras:pagos", "compras:requisiciones"],
     Accion.AUTORIZAR_PEDIDOS: ["compras:pedidos", "compras:requisiciones"],
     Accion.AUTORIZAR_AJUSTES: ["almacen:ajustes", "compras:requisiciones"],
     Accion.CAPTURAR_AVANCE: ["avance:obra", "compras:requisiciones"],

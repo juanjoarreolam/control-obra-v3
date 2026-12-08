@@ -857,7 +857,7 @@ a.marca:hover { color: var(--text); }
 .tabla tr.renglon--apagado td { color: var(--text-muted); }
 .tabla .celda--oculta, .tabla .celda--fecha, .tabla .celda--estado, .tabla .celda--folio { white-space: nowrap; }
 .tabla .renglon__descripcion { min-width: 14rem; }
-/* Las diferencias del cuadre de un pedido en la lista de pagos (`compras/pagos.html`): una por línea. */
+/* Las diferencias del cuadre de un pedido en el cuadre de los pedidos (`compras/cuadre_de_los_pedidos.html`): una por línea. */
 .tabla .celda--diferencias > * { display: block; }
 .tabla .tenue { display: inline-block; margin-top: 0.0625rem; }
 .tabla td > strong:first-child { font-weight: 550; }
