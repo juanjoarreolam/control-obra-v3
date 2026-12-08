@@ -556,11 +556,12 @@ def test_cada_ruta_que_una_liga_lista_existe_y_esta_en_una_sola(listas):
     # Control: se leyó Administración, con el `tambien` de «Firmantes».
     firmantes = ("Firmantes", "cobro:todos_los_firmantes", navegacion.TAMBIEN_DE_FIRMANTES)
     assert firmantes in listas
-    # Control: las 59 rutas de la tabla de la spec y la firma de autorización de una obra (spec
-    # #28). Una ruta que entra o sale cambia la cuenta; la que entra lleva su prueba por pantalla
+    # Control: las 59 rutas de la tabla de la spec, la firma de autorización de una obra (spec
+    # #28) y la empresa y los días de crédito de un contrato con contratista (spec #35). Una ruta
+    # que entra o sale cambia la cuenta; la que entra lleva su prueba por pantalla
     # (`test_la_liga_de_cada_registro.py`) si sus migas no nombran la liga y la guarda del
     # recorrido no la alcanza.
-    assert sum(len(rutas) for _, _, rutas in listas) == 60
+    assert sum(len(rutas) for _, _, rutas in listas) == 61
 
 
 def test_una_ruta_mal_escrita_de_otra_liga_o_en_dos_ligas_sale_en_las_fallas(listas):
