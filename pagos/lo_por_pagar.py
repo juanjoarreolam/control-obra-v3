@@ -316,16 +316,17 @@ def _de_los_pedidos(
     lecturas = por_pagar.de_varios(pedidos, al=al)
     renglones, a_favor = [], []
     for pedido in pedidos:
+        # El cancelado no trae documentos: cancelarlo deja su total en cero y sus facturas por
+        # ligar (`compras.pedidos.cancelar`), y a uno cancelado no se le liga ninguna.
         lectura = lecturas[pedido.pk]
-        if pedido.estado in PEDIDOS_VIGENTES:
-            for d in lectura.documentos:
-                if d.factura is not None:
-                    d.factura.pedido = pedido  # para su vencimiento, sin volver a leerlo
-            renglones += [
-                Renglon(d.saldo, pedido=pedido, factura=d.factura)
-                for d in lectura.documentos
-                if d.saldo > 0
-            ]
+        for d in lectura.documentos:
+            if d.factura is not None:
+                d.factura.pedido = pedido  # para su vencimiento, sin volver a leerlo
+        renglones += [
+            Renglon(d.saldo, pedido=pedido, factura=d.factura)
+            for d in lectura.documentos
+            if d.saldo > 0
+        ]
         if lectura.a_favor > 0:
             a_favor.append(AFavor(lectura.a_favor, pedido=pedido))
     return renglones, a_favor
