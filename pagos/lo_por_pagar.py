@@ -346,8 +346,6 @@ def _de_los_contratos(
     )
     renglones, a_favor = [], []
     autorizados = contratos.filter(estado=EstadoDeContrato.AUTORIZADO)
-    if al is not None:
-        autorizados = autorizados.filter(autorizado_en__date__lte=al)
     for los in del_contrato.los_anticipos(
         autorizados.order_by("obra__nombre", "obra", "numero"), al
     ):

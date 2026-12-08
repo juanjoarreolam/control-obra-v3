@@ -16,7 +16,7 @@ from pagos import fechas, reporte
 from pagos.filtro import SIN_EMPRESA
 from pagos.reporte import QUINCENA, SEMANA
 from pagos.tests.casos_del_reporte import Reporte, dia
-from subcontratos.models import ContratoConContratista
+from subcontratos.models import AnticipoDelContrato, ContratoConContratista
 
 pytestmark = pytest.mark.django_db
 
@@ -327,6 +327,72 @@ def test_al_25_oct_la_estimacion_1_y_su_retencion_aun_no_entran(c):
     assert "A1" in _todos(c, lectura)
     siguiente = reporte.de(c.contabilidad, SEMANA, dia(10, 26))
     assert _del_grupo(c, siguiente, "Arboleda-Robledo").retenido == D("406.00")
+
+
+def test_los_pagos_del_domingo_8_nov_a_la_estimacion_1_y_al_anticipo_cuentan_al_cierre_del_8(c):
+    c.pagar_al_contrato("1000.00", dia(11, 8), estimacion=c.e1)
+    c.pagar_al_contrato("800.00", dia(11, 8))
+    # Los del lunes 9 no cuentan hasta el cierre siguiente.
+    c.pagar_al_contrato("500.00", dia(11, 9), estimacion=c.e1)
+    c.pagar_al_contrato("300.00", dia(11, 9))
+
+    al_8 = _del_grupo(c, reporte.de(c.contabilidad, SEMANA, dia(11, 2)), "Arboleda-Robledo")
+    al_15 = _del_grupo(c, reporte.de(c.contabilidad, SEMANA, dia(11, 9)), "Arboleda-Robledo")
+
+    def del_c1(del_grupo) -> dict:
+        del_pasivo = (*del_grupo.de_lo_vencido, *del_grupo.de_lo_por_vencer)
+        return {c.nombre(r): r.saldo for r in del_pasivo if r.contrato == c.c1}
+
+    # La estimación 1: $8,120.00 menos $2,000.00 del 5 nov y $1,000.00 del 8. A1: $5,800.00 menos
+    # $2,000.00 del 3 nov y $800.00 del 8.
+    assert del_c1(al_8) == {"Estimación 1": D("5120.00"), "A1": D("3000.00")}
+    assert del_c1(al_15) == {
+        "Estimación 1": D("4620.00"),
+        "A1": D("2700.00"),
+        "A2": D("1160.00"),
+    }
+
+
+# El anticipo del alta entra por la autorización de su contrato, y lo retenido a la fecha de alta,
+# también.
+
+
+def test_el_anticipo_del_alta_de_un_contrato_autorizado_el_9_nov_no_entra_al_cierre_del_8(c):
+    c2 = c.otro_contrato(c.arboleda, dia(11, 9))
+    AnticipoDelContrato.objects.create(contrato=c2, monto=D("2000"), fecha=dia(11, 1))
+
+    al_8 = _del_grupo(c, reporte.de(c.contabilidad, SEMANA, dia(11, 2)), "Arboleda-Robledo")
+    al_15 = _del_grupo(c, reporte.de(c.contabilidad, SEMANA, dia(11, 9)), "Arboleda-Robledo")
+
+    def del_c2(del_grupo) -> list[tuple]:
+        del_pasivo = (*del_grupo.de_lo_vencido, *del_grupo.de_lo_por_vencer)
+        return [(r.anticipo.fecha, r.saldo) for r in del_pasivo if r.contrato == c2]
+
+    # Su anticipo es del 1 nov, antes del cierre del 8, pero el contrato aún no estaba autorizado.
+    assert del_c2(al_8) == []
+    assert del_c2(al_15) == [(dia(11, 1), D("2320.00"))]
+    # Control: al 8 sí está A1, del C-1, autorizado el 20 oct.
+    assert ("A1", D("3800.00")) in _documentos(c, al_8.de_lo_vencido)
+
+
+def test_lo_retenido_al_alta_de_un_contrato_autorizado_el_9_nov_no_entra_al_cierre_del_8(c):
+    """El de Cumbres con Robledo no tiene pagos, anticipos ni estimaciones: su grupo solo lleva lo
+    retenido a su fecha de alta."""
+    c.otro_contrato(c.cumbres, dia(11, 9), retenido_al_alta="1500")
+
+    al_8 = reporte.de(c.contabilidad, SEMANA, dia(11, 2))
+    al_15 = reporte.de(c.contabilidad, SEMANA, dia(11, 9))
+
+    assert "Cumbres-Robledo" not in [c.grupo(g) for g in al_8.grupos]
+    assert al_8.retenido == D("406.00")  # control: el de la estimación 1 del C-1 de Arboleda
+    solo_retenido = _del_grupo(c, al_15, "Cumbres-Robledo")
+    assert (
+        solo_retenido.pagado,
+        solo_retenido.vencido,
+        solo_retenido.por_vencer,
+        solo_retenido.retenido,
+    ) == (D("0.00"), D("0.00"), D("0.00"), D("1500.00"))
+    assert al_15.retenido == D("1906.00")
 
 
 def test_un_pago_de_hoy_con_fecha_7_nov_cambia_la_semana_del_2_al_8_nov(c):

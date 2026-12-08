@@ -149,8 +149,8 @@ class Reporte(Casos):
             (self.ci1, "500.00", dia(11, 2)),
         ):
             self.pagar(pedido, monto, el_dia)
-        self._pagar_al_contrato("2000.00", dia(11, 3))
-        self._pagar_al_contrato("2000.00", dia(11, 5), estimacion=self.e1)
+        self.pagar_al_contrato("2000.00", dia(11, 3))
+        self.pagar_al_contrato("2000.00", dia(11, 5), estimacion=self.e1)
         fechas.mover_programada(self.contabilidad, self.g1, dia(11, 8))
 
     # Lo que les pasa a los casos.
@@ -160,6 +160,48 @@ class Reporte(Casos):
         de_compras.registrar(
             self.contabilidad, pedido, fecha=el_dia, monto=D(monto), referencia="SPEI"
         )
+
+    def pagar_al_contrato(self, monto: str, el_dia: datetime.date, *, estimacion=None) -> None:
+        """Contabilidad registra hoy un pago al C-1, de `estimacion` o, sin ella, del anticipo,
+        con fecha `el_dia`."""
+        del_contrato.registrar(
+            self.contabilidad,
+            self.c1,
+            estimacion=estimacion,
+            fecha=el_dia,
+            monto=D(monto),
+            referencia="SPEI",
+        )
+
+    def otro_contrato(
+        self, obra, autorizado_el: datetime.date, *, retenido_al_alta: str | None = None
+    ) -> ContratoConContratista:
+        """Otro subcontrato de Eléctricos Sur, con Robledo e IVA de 16 %, hecho directo en la
+        base y autorizado el día `autorizado_el`, a media mañana. Nuevo y sin retenciones o, con
+        `retenido_al_alta`, uno que ya iba antes de la app ($30,000.00 ya estimados) con eso
+        retenido de «Fondo de garantía» a su fecha de alta."""
+        ya_iba = retenido_al_alta is not None
+        otro = ContratoConContratista.objects.create(
+            obra=obra,
+            numero=ContratoConContratista.objects.filter(obra=obra).count() + 1,
+            tipo="subcontrato",
+            contratista=self.c1.contratista,
+            empresa=self.robledo,
+            dias_de_credito=15,
+            estado=EstadoDeContrato.AUTORIZADO,
+            iva=D("16"),
+            ya_estimado=D("30000") if ya_iba else D("0"),
+            creado_por=self.control,
+            autorizado_por=self.direccion,
+            autorizado_en=timezone.make_aware(
+                datetime.datetime.combine(autorizado_el, datetime.time(10))
+            ),
+        )
+        if ya_iba:
+            RetencionDelContrato.objects.create(
+                contrato=otro, nombre=FONDO, porcentaje=D("5"), retenido_al_alta=D(retenido_al_alta)
+            )
+        return otro
 
     # Cómo los nombran las pruebas.
 
@@ -237,15 +279,4 @@ class Reporte(Casos):
         )
         RetencionDeLaEstimacion.objects.create(
             estimacion=self.e1, retencion=self.fondo, calculada=D("406")
-        )
-
-    def _pagar_al_contrato(self, monto: str, el_dia: datetime.date, *, estimacion=None) -> None:
-        """Contabilidad registra hoy un pago al C-1, de `estimacion` o, sin ella, del anticipo."""
-        del_contrato.registrar(
-            self.contabilidad,
-            self.c1,
-            estimacion=estimacion,
-            fecha=el_dia,
-            monto=D(monto),
-            referencia="SPEI",
         )
