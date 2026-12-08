@@ -25,15 +25,18 @@ from compras import (
     bolsa,
     cotizaciones,
     empresas,
+    facturas,
     pagos,
     pedidos,
+    por_pagar,
     proveedores,
     recepciones,
     requisiciones,
 )
 from compras.cotizaciones import Precio
-from compras.models import EstadoDePedido
+from compras.models import Comprobante, EstadoDePedido, Pedido, Proveedor, SituacionDeLaFactura
 from compras.tests import test_ajuste_de_iva as ajuste_de_iva
+from compras.tests.cfdis import EMISOR, RECEPTOR, egreso_por, factura_por
 from compras.tests.utiles import arboleda, pedido_de_cemento_en_kilos
 from config import pendientes
 from config.pendientes import Firma
@@ -1339,10 +1342,33 @@ def test_las_consultas_del_administrador_no_crecen_con_sus_pendientes(
     assert _consultas(funcion, admin) == con_pocos
 
 
+def _con_una_factura_y_un_egreso(admin, compras, pedido) -> None:
+    """Al `pedido` (3 bultos a 195 más IVA: 678.60) `compras` le liga la factura de dos de sus
+    bultos (452.40), y `admin` sube un egreso de 100 que la acredita: debe 578.60."""
+    Proveedor.objects.filter(pk=pedido.proveedor_id).update(rfc=EMISOR)
+    pedido.proveedor.refresh_from_db()
+
+    def subir(nombre: str, xml: bytes) -> Comprobante:
+        receptor = f'Rfc="{RECEPTOR}"'.encode()
+        assert receptor in xml
+        xml = xml.replace(receptor, f'Rfc="{pedido.empresa.rfc}"'.encode())
+        (subida,) = facturas.subir(admin, [(nombre, xml)])
+        assert subida.que_paso == facturas.QuePaso.NUEVA, subida
+        return Comprobante.objects.get(pk=subida.comprobante.pk)
+
+    factura = subir("F1.xml", factura_por(1, "390.00", "62.40"))
+    if factura.situacion != SituacionDeLaFactura.LIGADA:
+        facturas.ligar(compras, factura, pedido)
+    subir("E88.xml", egreso_por(88, "100.00", "0.00", (("01", factura.uuid),)))
+    assert por_pagar.de(pedido).por_pagar == D("578.60")
+
+
 def test_contar_es_una_consulta_mas_una_pregunta_de_permisos_por_accion(
-    g, robledo, almacenista, contabilidad, archivos_en_memoria
+    admin, g, robledo, almacenista, contabilidad, archivos_en_memoria
 ):
     utiles.de_todo(g, robledo, almacenista, contabilidad, archivos_en_memoria)
+    emitido = Pedido.objects.get(obra=g.obra, estado=EstadoDePedido.EMITIDO)
+    _con_una_factura_y_un_egreso(admin, g.compras, emitido)
     todos = crear_usuario("todo-en-todas")
     for rol in ("direccion", "compras", "almacenista", "contabilidad"):
         asignar(todos, rol)
@@ -1354,10 +1380,13 @@ def test_contar_es_una_consulta_mas_una_pregunta_de_permisos_por_accion(
     # ver costos), que pregunta por sus tres permisos. Y 2 de las familias de los conteos en
     # captura (`almacen.acceso.conteos_que_captura`, #298): solicitar ajustes y editar el almacén,
     # que vuelve a preguntar aunque los pedidos por recibir ya lo hayan hecho. Y 1 de lo por pagar
-    # (#40): los pedidos con un egreso que acredita alguna de sus facturas, que decide la lectura
-    # (`compras.por_pagar.con_saldo`).
+    # (#40): la de los pedidos cuyo saldo depende de sus egresos, que decide la lectura
+    # (`compras.por_pagar.con_saldo`). El pedido emitido tiene un egreso que acredita su factura,
+    # y lo decide la base: debe más de lo que esa factura cobra.
     assert _consultas(pendientes.contar, todos) <= 21
     assert _consultas(pendientes.contar, g.residente) <= 21
+    # Control: el pedido con el egreso sí está en lo por pagar, con lo que el egreso le dejó.
+    assert _uno(contabilidad, "Lo por pagar").cifra == "$578.60"
 
 
 # El anticipo de un contrato que ya iba (spec #805, F1): «Lo por pagar» lo cuenta como Pagos del

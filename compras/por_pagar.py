@@ -10,6 +10,8 @@ pendiente «Lo por pagar».
                                                  # día (el pasivo del reporte de pagos)
     con_saldo(pedidos) -> QuerySet[Pedido]       # de `pedidos`, los que admiten pagos y tienen
                                                  # algo por pagar, para filtrar en la base
+    de_los_que_deben(pedidos) -> {pedido_pk: PorPagar}  # la lectura de esos mismos, leídos una
+                                                 # sola vez
 
 Sus documentos, en el orden en que se les aplica lo pagado:
 
@@ -37,10 +39,12 @@ sustituta de después deja fuera a la que sustituye también antes); lo pedido e
 pedido ya estaba emitido ese día lo decide quien lo pide.
 
 `con_saldo` es la misma cuenta en la base, para la bandeja de pendientes, que cuenta los suyos en
-una sola consulta. Los egresos solo bajan lo que cobran las facturas, así que, con lo que cobran
-sin egresos, la base descarta a los pedidos sin nada por pagar y decide sola los que no tienen un
-egreso que acredite alguna de sus facturas; los que sí lo tienen los decide la lectura, porque qué
-egreso resta (sus cadenas de sustituciones) solo lo sabe el cuadre al leer.
+una sola consulta. Los egresos solo bajan lo que cobran las facturas que acreditan, y ninguna baja
+de cero. Así que la base decide sola a casi todos: con lo que cobran sin egresos descarta a los
+pedidos sin nada por pagar, y a los que les queda algo aun sin contar sus facturas acreditadas
+(las que algún egreso relaciona) los da por deudores, resten lo que resten sus egresos. Solo al
+pedido cuyo saldo depende de sus egresos (lo pagado ya cubre lo demás) lo decide la lectura,
+porque qué egreso resta (sus cadenas de sustituciones) y cuánto solo lo sabe el cuadre al leer.
 """
 
 import datetime
@@ -161,29 +165,27 @@ def _de_varios(pedidos: list[Pedido], al: datetime.date | None = None) -> dict[i
 def con_saldo(pedidos: QuerySet[Pedido]) -> QuerySet[Pedido]:
     """De `pedidos`, los que admiten pagos (con folio y vigentes, como `pagos.admite_pagos`) y
     tienen algo por pagar (`PorPagar.por_pagar` > 0), como consulta para filtrar: los que decide
-    la base, sin egresos, y los que decide la lectura (ver arriba). Una consulta, la de los que
-    tienen un egreso que acredita alguna de sus facturas; si los hay, también las de su lectura
-    (`de_varios`)."""
-    con_algo = (
-        pedidos.filter(numero__isnull=False, estado__in=PEDIDOS_VIGENTES)
-        .annotate(sin_egresos=_sin_egresos())
-        .filter(sin_egresos__gt=0)
+    la base y los que decide la lectura (ver arriba). Una consulta, la de los pedidos cuyo saldo
+    depende de sus egresos; si los hay, también las de su lectura (`de_varios`), las mismas sean
+    cuantos sean."""
+    con_algo = _con_algo_sin_egresos(pedidos).annotate(
+        acreditado=_de_sus_facturas(F("total"), _ACREDITADA)
     )
-    acreditada = Exists(
-        Comprobante.objects.filter(
-            pedido=OuterRef("pk"), situacion=SituacionDeLaFactura.LIGADA
-        ).filter(
-            Exists(
-                CfdiRelacionado.objects.filter(
-                    comprobante__tipo=TipoDeComprobante.EGRESO, uuid=OuterRef("uuid")
-                )
-            )
-        )
-    )
+    # Lo que cobra una factura acreditada no baja de cero: con algo por pagar sin contarlas, debe.
+    debe_sin_ellas = Q(sin_egresos__gt=F("acreditado"))
     deben = [
-        pk for pk, suyo in de_varios(con_algo.filter(acreditada)).items() if suyo.por_pagar > 0
+        pk for pk, suyo in de_varios(con_algo.exclude(debe_sin_ellas)).items() if suyo.por_pagar > 0
     ]
-    return con_algo.filter(~acreditada | Q(pk__in=deben))
+    return con_algo.filter(debe_sin_ellas | Q(pk__in=deben))
+
+
+def de_los_que_deben(pedidos: QuerySet[Pedido]) -> dict[int, PorPagar]:
+    """La lectura de los de `pedidos` que admiten pagos y tienen algo por pagar (los de
+    `con_saldo`), por su pk y en el orden de `pedidos`, leídos una sola vez: la base descarta a
+    los que no deben nada ni sin egresos, y de los demás quedan los que la lectura dice que deben.
+    Las consultas de `de_varios`."""
+    lecturas = de_varios(_con_algo_sin_egresos(pedidos))
+    return {pk: suyo for pk, suyo in lecturas.items() if suyo.por_pagar > 0}
 
 
 def _de(pedido: Pedido, que_cuentan: list[Comprobante], pagado: Decimal) -> PorPagar:
@@ -215,6 +217,25 @@ def _de(pedido: Pedido, que_cuentan: list[Comprobante], pagado: Decimal) -> PorP
 
 # La misma cuenta en la base, sin egresos.
 
+# Sobre `Comprobante`: la factura que algún egreso guardado relaciona, con cualquier relación. Solo
+# de esas puede bajar un egreso lo que cobran: lo que acredita, o lo que hereda del egreso al que
+# sustituye, sale de lo que relaciona un egreso guardado (`cuadre`).
+_ACREDITADA = Exists(
+    CfdiRelacionado.objects.filter(
+        comprobante__tipo=TipoDeComprobante.EGRESO, uuid=OuterRef("uuid")
+    )
+)
+
+
+def _con_algo_sin_egresos(pedidos: QuerySet[Pedido]) -> QuerySet[Pedido]:
+    """De `pedidos`, los que admiten pagos y tendrían algo por pagar si ningún egreso restara,
+    anotados con eso (`sin_egresos`): fuera de ellos ninguno debe."""
+    return (
+        pedidos.filter(numero__isnull=False, estado__in=PEDIDOS_VIGENTES)
+        .annotate(sin_egresos=_sin_egresos())
+        .filter(sin_egresos__gt=0)
+    )
+
 
 def _sin_egresos():
     """Lo por pagar de cada pedido de una consulta como si ningún egreso restara: lo que cobran
@@ -236,12 +257,14 @@ def _sin_egresos():
     )
 
 
-def _de_sus_facturas(campo) -> Coalesce:
+def _de_sus_facturas(campo, solo: Exists | None = None) -> Coalesce:
     """La suma de `campo` de las facturas que cuentan del pedido (`cuadre`: ligadas a él, en
-    pesos, ni canceladas ni sustituidas), o cero."""
+    pesos, ni canceladas ni sustituidas), o cero; con `solo`, de las que lo cumplen."""
     que_cuentan = Comprobante.objects.filter(
         pedido=OuterRef("pk"), situacion=SituacionDeLaFactura.LIGADA, moneda=cuadre.PESOS
     ).exclude(cuadre.ya_no_cuentan())
+    if solo is not None:
+        que_cuentan = que_cuentan.filter(solo)
     suma = que_cuentan.values("pedido").annotate(suma=Sum(campo)).values("suma")
     return Coalesce(Subquery(suma), Value(CERO), output_field=_DINERO)
 

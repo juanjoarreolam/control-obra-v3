@@ -632,8 +632,8 @@ def _armar_conteos_en_captura(consulta, quien: _Quien) -> list[Pendiente]:
 
 def _obras_con_saldo(quien: _Quien, obra) -> QuerySet[Obra]:
     """Las obras donde `quien` registra pagos y ve costos con algún documento con saldo: un pedido
-    con algo por pagar (`compras.por_pagar.con_saldo`, que lo decide en la base salvo los pedidos
-    con un egreso, y ahí lee), una estimación o un anticipo con saldo."""
+    con algo por pagar (`compras.por_pagar.con_saldo`, que lo decide en la base salvo al pedido
+    cuyo saldo depende de sus egresos, y a ese lo lee), una estimación o un anticipo con saldo."""
     en_la_obra = OuterRef("pk")
     sus_pedidos = _en(quien.donde_puede(Accion.REGISTRAR_PAGOS, Pedido.objects.all()), obra)
     con_saldo = Obra.objects.filter(
@@ -656,16 +656,15 @@ class _PorPagar:
 
 
 def _armar_por_pagar(consulta, quien: _Quien) -> list[Pendiente]:
-    """Uno por obra, con un número fijo de consultas: los pedidos con algo por pagar y su lectura
-    (`compras.por_pagar`), y las estimaciones y los anticipos con saldo."""
+    """Uno por obra, con un número fijo de consultas: la lectura de los pedidos con algo por
+    pagar, leídos una sola vez (`compras.por_pagar.de_los_que_deben`), y las estimaciones y los
+    anticipos con saldo."""
     obras = list(consulta)
     pedidos, estimaciones, anticipos = defaultdict(list), defaultdict(list), defaultdict(list)
-    con_saldo = (
-        por_pagar.con_saldo(Pedido.objects.filter(obra__in=obras))
-        .select_related("proveedor")
-        .order_by("emitido_en")
+    de_las_obras = (
+        Pedido.objects.filter(obra__in=obras).select_related("proveedor").order_by("emitido_en")
     )
-    for lectura in por_pagar.de_varios(con_saldo).values():
+    for lectura in por_pagar.de_los_que_deben(de_las_obras).values():
         pedido = lectura.pedido
         pedidos[pedido.obra_id].append(
             _PorPagar(

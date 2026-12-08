@@ -8,6 +8,8 @@ import datetime
 from decimal import Decimal as D
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from compras import facturas, por_pagar
 from compras.models import Pedido
@@ -332,3 +334,60 @@ def test_con_saldo_son_los_pedidos_con_algo_por_pagar_tambien_con_egresos(a):
         "CA-7": D("0.00"),
     }
     assert set(por_pagar.con_saldo(Pedido.objects.all())) == {ca1, ca3}
+
+
+def _con_saldo_y_sus_consultas() -> tuple[set, int]:
+    with CaptureQueriesContext(connection) as hechas:
+        con_saldo = set(por_pagar.con_saldo(Pedido.objects.all()))
+    return con_saldo, len(hechas)
+
+
+def test_al_pedido_que_debe_mas_de_lo_que_cobran_sus_facturas_acreditadas_lo_decide_la_base(a):
+    ca1, f1, _ = _comunes(a)
+    sin_egreso = _con_saldo_y_sus_consultas()
+
+    # El egreso acredita F1 ($4,590.00); sin ella, F2 y lo por facturar ($6,922.50) ya rebasan lo
+    # pagado ($6,000.00): CA-1 debe, reste lo que reste el egreso.
+    a.egreso(88, "1160.00", f1)
+
+    # Dos consultas: la de los que habría que leer, que no trae ninguno, y la de los que deben.
+    assert _con_saldo_y_sus_consultas() == sin_egreso == ({ca1}, 2)
+    assert por_pagar.de(ca1).por_pagar == D("4352.50")  # control: el egreso sí resta
+
+
+def test_al_pedido_cuyo_saldo_depende_de_sus_egresos_lo_decide_la_lectura_sean_cuantos_sean(a):
+    ca1 = a.pedido(1, "1160.00")  # su factura, acreditada a medias: debe $660.00
+    a.egreso(81, "500.00", a.factura(ca1, 1, "1160.00", fecha=DE_F2))
+    ca2 = a.pedido(2, "1160.00")  # su factura, acreditada completa: ya no debe
+    a.egreso(82, "1160.00", a.factura(ca2, 2, "1160.00", fecha=DE_F2))
+    con_dos = _con_saldo_y_sus_consultas()
+
+    ca3 = a.pedido(3, "2320.00")  # pagada a medias y acreditada por lo demás: ya no debe
+    a.egreso(83, "1160.00", a.factura(ca3, 3, "2320.00", fecha=DE_F2))
+    a.pagar(ca3, "1160.00")
+    ca4 = a.pedido(4, "2320.00")  # el pago y el egreso no la cubren: debe $160.00
+    a.egreso(84, "1160.00", a.factura(ca4, 4, "2320.00", fecha=DE_F2))
+    a.pagar(ca4, "1000.00")
+    ca5 = a.pedido(5, "2320.00")  # la factura, acreditada completa, y lo por facturar, pagado
+    a.egreso(85, "1160.00", a.factura(ca5, 5, "1160.00", fecha=DE_F2))
+    a.pagar(ca5, "1160.00")
+    ca6 = a.pedido(6, "2320.00")  # la factura, acreditada completa; debe lo por facturar
+    a.egreso(86, "1160.00", a.factura(ca6, 6, "1160.00", fecha=DE_F2))
+
+    lecturas = por_pagar.de_varios(Pedido.objects.all())
+    assert {
+        lecturas[p.pk].pedido.folio: lecturas[p.pk].por_pagar
+        for p in (ca1, ca2, ca3, ca4, ca5, ca6)
+    } == {
+        "CA-1": D("660.00"),
+        "CA-2": D("0.00"),
+        "CA-3": D("0.00"),
+        "CA-4": D("160.00"),
+        "CA-5": D("0.00"),
+        "CA-6": D("1160.00"),
+    }
+    con_saldo, consultas = _con_saldo_y_sus_consultas()
+    assert con_saldo == {ca1, ca4, ca6}
+    # A los que lee los lee juntos: con cinco hace las mismas consultas que con dos.
+    assert (con_dos[0], consultas) == ({ca1}, con_dos[1])
+    assert consultas > 2  # control: sí leyó
