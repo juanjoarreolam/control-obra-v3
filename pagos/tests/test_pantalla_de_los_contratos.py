@@ -17,6 +17,8 @@ URL = reverse("pagos:lo_por_pagar")
 
 C1 = "C-1 Subcontrato Eléctricos Sur Constructora Robledo Arboleda"
 D1 = "C-1 Destajo Albañilería Centro Sin empresa Cumbres"
+# Su vencimiento, su programada y su color: autorizadas el 20 oct sin días de crédito.
+EL_20_OCT = "20 Oct 2026 20 Oct 2026 Vencido"
 
 
 @pytest.fixture
@@ -51,11 +53,11 @@ def test_cada_renglon_de_un_contrato_dice_su_documento_contrato_contratista_empr
 ):
     assert sorted(_renglones(_abrir(client, c.contabilidad))) == sorted(
         [
-            f"Anticipo del 1 Sep 2026 {C1} $3,600.00",
-            f"Anticipo del 15 Oct 2026 {C1} $5,800.00",
-            f"Estimación 1 {C1} $5,120.00",
-            f"Estimación 2 {C1} $4,060.00",
-            f"Estimación 1 {D1} $1,500.00",
+            f"Anticipo del 1 Sep 2026 {C1} 1 Sep 2026 1 Sep 2026 Vencido $3,600.00",
+            f"Anticipo del 15 Oct 2026 {C1} 15 Oct 2026 15 Oct 2026 Vencido $5,800.00",
+            f"Estimación 1 {C1} {EL_20_OCT} $5,120.00",
+            f"Estimación 2 {C1} {EL_20_OCT} $4,060.00",
+            f"Estimación 1 {D1} {EL_20_OCT} $1,500.00",
         ]
     )
 
@@ -73,7 +75,7 @@ def test_el_filtro_ofrece_sin_empresa_y_con_ella_sale_solo_d1(client, c):
 
     html = _abrir(client, c.contabilidad, empresa="sin")
 
-    assert _renglones(html) == [f"Estimación 1 {D1} $1,500.00"]
+    assert _renglones(html) == [f"Estimación 1 {D1} {EL_20_OCT} $1,500.00"]
     assert "selected" in elemento(elemento(html, "[data-filtro-de-empresa]"), "[data-opcion=sin]")
 
 
