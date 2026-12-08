@@ -524,14 +524,6 @@ MENU_DE_LA_OBRA = (
         ),
     ),
     Fila(
-        "Contratistas",
-        "Lo retenido",
-        "contrato",
-        "subcontratos:retenido",
-        de_subcontratos.LO_RETENIDO.abre,
-        corto="Retenido",
-    ),
-    Fila(
         "Mano de obra",
         "Nómina semanal",
         "pago",

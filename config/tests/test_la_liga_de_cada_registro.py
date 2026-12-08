@@ -472,8 +472,9 @@ def test_el_contrato_con_contratista_y_sus_pantallas_marcan_subcontratos_y_desta
     for url in pantallas:
         menu = _menu(_pantalla(client, mundo.control, url))
 
-        assert marcadas(menu) == ["Subcontratos y destajos"], url
-        assert "Lo retenido" in _textos(_modulo(menu, "Contratistas")), url  # sin marca
+        # Sin «Lo retenido», que pasó a Pagos (#43), la liga es la única del módulo y se llama
+        # como él.
+        assert marcadas(menu) == ["Contratistas"], url
 
 
 # Con el cobro al cliente.
