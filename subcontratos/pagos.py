@@ -16,6 +16,8 @@ estimación autorizada y del anticipo, en parcialidades, como los pagos de pedid
     lo_que_falta_del_anticipo(contrato, iva) -> LoQueFaltaDelAnticipo | None
                                                            # con el IVA de hoy y con `iva` (None
                                                            # sin anticipos que cuenten)
+    los_anticipos(contratos) -> [LosAnticipos]             # de cada contrato, lo que falta de
+                                                           # cada anticipo y lo pagado de más
     tiene_anticipos_de_antes_del_alta(contrato) -> bool    # los que Pagos deja fuera
 
 **Saldos derivados, no guardados.** De una estimación autorizada: su líquido (congelado al
@@ -25,7 +27,11 @@ con que se pagó, que guarda al registrarse (ADR 0028): un cambio al contrato qu
 mueve lo ya pagado. El total con IVA del anticipo es lo pagado más lo que falta; si los pagos
 cubren más que los anticipos que cuentan, lo de más queda a favor con el IVA con que se pagó, en
 proporción a lo pagado. Sin cambio de IVA, el total son los anticipos por (1 + IVA del contrato),
-a centavos, y el saldo, ese total menos los pagos sin estimación. Cuentan los de la carátula
+a centavos, y el saldo, ese total menos los pagos sin estimación. Lo pagado se aplica a los
+anticipos que cuentan del más antiguo al más nuevo (por fecha y, en empate, el que se capturó
+primero): lo que falta de cada uno, con el IVA de hoy, es lo que falta del anticipo hasta él menos
+lo que faltaba hasta el anterior, cada uno a centavos, así que los de un contrato suman lo que
+falta de su anticipo (`los_anticipos`). Cuentan los de la carátula
 (`caratula.ANTICIPOS_QUE_CUENTAN`, spec #805): en un contrato nuevo, todos; en uno que ya iba
 antes de la app, solo los de fecha posterior a su alta, porque los de hasta ese día se dan por
 pagados y ya van en su saldo del anticipo por amortizar a la fecha de alta. Un pago de uno de
@@ -61,6 +67,7 @@ from django.db.models.functions import Coalesce, Round
 from django.db.models.lookups import LessThanOrEqual
 from django.urls import reverse
 
+from cobro.contratos import centavos
 from compras import pagos as de_compras
 from compras.pagos import PagoRechazado
 from cuentas.acciones import Accion
@@ -79,6 +86,7 @@ from subcontratos.models import (
 __all__ = ["PagoRechazado"]
 
 CERO = Decimal("0.00")
+_CIEN_POR_CIENTO = Decimal(100)
 _DINERO = DecimalField(max_digits=24, decimal_places=4)
 _CIEN = Value(Decimal(100))
 
@@ -117,6 +125,26 @@ class LoQueFaltaDelAnticipo:
     def esta_pagado(self) -> bool:
         """Si con el IVA de hoy ya no falta nada, o los pagos cubren de más."""
         return self.hoy <= 0
+
+
+@dataclass(frozen=True)
+class SaldoDeUnAnticipo:
+    """Lo que falta por pagar de un anticipo que cuenta, con el IVA de hoy de su contrato, con lo
+    pagado del anticipo aplicado del más antiguo al más nuevo (`los_anticipos`)."""
+
+    anticipo: AnticipoDelContrato
+    total: Decimal  # su monto con el IVA de hoy, a centavos
+    saldo: Decimal  # lo que falta; cero si lo pagado ya lo cubre
+
+
+@dataclass(frozen=True)
+class LosAnticipos:
+    """Los anticipos de un contrato: lo que falta de cada uno que cuenta, del más antiguo al más
+    nuevo, y lo pagado de más (de un anticipo que un cambio quitó ya pagado, por ejemplo)."""
+
+    contrato: ContratoConContratista
+    anticipos: list[SaldoDeUnAnticipo]
+    a_favor: Decimal  # con el IVA con que se pagó, como en `_el_anticipo`; cero sin pagar de más
 
 
 @dataclass(frozen=True)
@@ -311,6 +339,27 @@ def lo_que_falta_del_anticipo(
     )
 
 
+def los_anticipos(contratos: QuerySet[ContratoConContratista]) -> list[LosAnticipos]:
+    """De cada contrato de `contratos`, en su orden, lo pagado del anticipo aplicado a sus
+    anticipos que cuentan del más antiguo al más nuevo, y lo pagado de más. Lo que falta de cada
+    uno es lo que falta del anticipo hasta él (lo acumulado con el IVA de hoy menos lo que cubren
+    los pagos, `_el_anticipo`) menos lo que faltaba hasta el anterior, cada uno a centavos: los de
+    un contrato suman lo que falta de su anticipo (`saldo_por_pagar`). Dos consultas."""
+    anticipo = _el_anticipo()
+    elegidos = list(
+        contratos.annotate(
+            pagado=anticipo.pagado, anticipo=anticipo.total, cubierto=anticipo.cubierto
+        )
+    )
+    de_cada_uno: dict[int, list[AnticipoDelContrato]] = {}
+    que_cuentan = AnticipoDelContrato.objects.filter(
+        ANTICIPOS_QUE_CUENTAN, contrato__in=[c.pk for c in elegidos]
+    ).order_by("fecha", "pk")
+    for uno in que_cuentan:
+        de_cada_uno.setdefault(uno.contrato_id, []).append(uno)
+    return [_aplicados(c, de_cada_uno.get(c.pk, [])) for c in elegidos]
+
+
 def tiene_anticipos_de_antes_del_alta(contrato: ContratoConContratista) -> bool:
     """Si el contrato ya iba antes de la app y tiene anticipos con fecha hasta su alta: los que
     Pagos no cuenta."""
@@ -341,6 +390,7 @@ class _Anticipo:
 
     cuentan: Exists  # si tiene anticipos que cuentan
     pagado: Coalesce  # Σ pagos sin estimación
+    cubierto: Coalesce  # lo que cubren, llevado al IVA de hoy
     total: Case  # el total con IVA: lo pagado más lo que falta
 
 
@@ -376,7 +426,28 @@ def _el_anticipo(iva: Decimal | None = None) -> _Anticipo:
         default=Round(con_iva * pagado / cubierto, 2),
         output_field=_DINERO,
     )
-    return _Anticipo(cuentan=Exists(del_contrato), pagado=pagado, total=total)
+    return _Anticipo(cuentan=Exists(del_contrato), pagado=pagado, cubierto=cubierto, total=total)
+
+
+def _aplicados(contrato, anticipos: list[AnticipoDelContrato]) -> LosAnticipos:
+    """Lo pagado del anticipo del contrato (anotado por `los_anticipos`) aplicado a sus
+    `anticipos`, ya en orden: lo que falta hasta cada uno, a centavos, menos lo que faltaba hasta
+    el anterior. La misma cuenta que `_el_anticipo`, que la base hace a centavos con ROUND (la
+    mitad hacia arriba, como `centavos`)."""
+    saldos, hasta_el_anterior = [], CERO
+    for uno in anticipos:
+        uno.contrato = contrato
+        con_iva = uno.monto * (_CIEN_POR_CIENTO + contrato.iva) / _CIEN_POR_CIENTO
+        hasta_este = hasta_el_anterior + con_iva
+        saldo = _falta(hasta_este, contrato.cubierto) - _falta(hasta_el_anterior, contrato.cubierto)
+        saldos.append(SaldoDeUnAnticipo(uno, centavos(con_iva), saldo))
+        hasta_el_anterior = hasta_este
+    return LosAnticipos(contrato, saldos, max(contrato.pagado - contrato.anticipo, CERO))
+
+
+def _falta(con_iva: Decimal, cubierto: Decimal) -> Decimal:
+    """Lo que falta de `con_iva` si los pagos cubren `cubierto`, a centavos; cero si lo cubren."""
+    return centavos(max(con_iva - cubierto, CERO))
 
 
 def _con_el_anticipo(consulta: QuerySet) -> QuerySet:

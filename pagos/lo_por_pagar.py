@@ -1,5 +1,6 @@
 """Lo por pagar de todas las obras del usuario (spec #35): lo que se le debe a cada proveedor por
-sus pedidos, documento por documento, con los filtros de empresa y de obra.
+sus pedidos y a cada contratista por sus contratos, documento por documento, con los filtros de
+empresa y de obra.
 
     de(usuario, dia=None, *, empresa=None, obra=None) -> LoPorPagar
     empresas(usuario) -> [Empresa | SIN_EMPRESA]  # las que ofrece el filtro de empresa
@@ -12,11 +13,20 @@ por cada factura con saldo y uno por lo por facturar, si queda algo: la lectura 
 después a lo por facturar. Lo pagado de más queda **a favor** del pedido, aparte, también el de
 un pedido cancelado con pagos: no se descuenta de ningún renglón.
 
-El filtro de empresa ofrece las empresas con algo por pagar, pagado o retenido en esas obras
-(`lo_retenido.empresas`), por nombre, y al final «Sin empresa» (`filtro.SIN_EMPRESA`) si algún
-contrato con contratista de esas obras con algo retenido aún no la tiene; los pedidos siempre la
-llevan, así que con «Sin empresa» no sale ninguno. `dia` es el de hoy de quien consulta (hoy, si
-no se da).
+Cada contrato con contratista (subcontrato o destajo) da un renglón por cada estimación autorizada
+con saldo (su líquido menos lo pagado) y, si está autorizado, uno por cada anticipo que cuenta con
+saldo, también los que entraron por un cambio al contrato, con el IVA de hoy (ADR 0028): lo pagado
+del anticipo se aplica a sus anticipos del más antiguo al más nuevo
+(`subcontratos.pagos.los_anticipos`), y lo pagado de más queda a favor del contrato, aparte.
+
+Cada renglón lleva la empresa de su pedido o de su contrato; un contrato de antes de Pagos que
+aún no la tiene no lleva ninguna y sale como «Sin empresa». El filtro de empresa ofrece las
+empresas con algo por pagar, pagado o retenido en esas obras (de un pedido o de un contrato con
+contratista; lo retenido, `lo_retenido.empresas`), por nombre, y al final «Sin empresa»
+(`filtro.SIN_EMPRESA`) si algún contrato con contratista de esas obras con algo por pagar, pagado o
+retenido aún no la tiene: con ella elegida salen solo esos, porque los pedidos siempre la llevan.
+`empresa` es una `Empresa` o `filtro.SIN_EMPRESA`; sin ella, todas. `dia` es el de hoy de quien
+consulta (hoy, si no se da).
 """
 
 import datetime
@@ -28,50 +38,91 @@ from django.utils import timezone
 
 from compras import por_pagar
 from compras.models import PEDIDOS_VIGENTES, Comprobante, Empresa, Pago, Pedido, Proveedor
+from cuentas.models import Contratista
 from obras.models import Obra
 from pagos import acceso, filtro, lo_retenido
+from subcontratos import pagos as del_contrato
+from subcontratos.models import (
+    AnticipoDelContrato,
+    ContratoConContratista,
+    EstadoDeContrato,
+    EstimacionDeSubcontrato,
+    PagoDelContrato,
+)
 
 CERO = Decimal(0)
 
 
 @dataclass(frozen=True)
 class Renglon:
-    """Lo que se debe de un documento de un pedido: una de sus facturas o, sin factura, lo por
-    facturar."""
+    """Lo que se debe de un documento: de un pedido (`pedido`), una de sus facturas o, sin
+    factura, lo por facturar; de un contrato con contratista (`contrato`), una estimación
+    autorizada o un anticipo."""
 
-    pedido: Pedido
-    factura: Comprobante | None  # None: lo por facturar
     saldo: Decimal  # con IVA
+    pedido: Pedido | None = None
+    factura: Comprobante | None = None  # de un pedido; None: lo por facturar
+    contrato: ContratoConContratista | None = None
+    estimacion: EstimacionDeSubcontrato | None = None  # de un contrato; None: un anticipo
+    anticipo: AnticipoDelContrato | None = None
 
     @property
     def obra(self) -> Obra:
-        return self.pedido.obra
+        return (self.pedido or self.contrato).obra
 
     @property
-    def empresa(self) -> Empresa:
-        return self.pedido.empresa
+    def empresa(self) -> Empresa | None:
+        """La del pedido o la del contrato; ninguna en un contrato de antes de Pagos que aún no
+        la tiene («Sin empresa»)."""
+        return (self.pedido or self.contrato).empresa
 
     @property
-    def proveedor(self) -> Proveedor:
-        return self.pedido.proveedor
+    def proveedor(self) -> Proveedor | None:
+        """El del pedido; ninguno en un contrato."""
+        return self.pedido.proveedor if self.pedido else None
+
+    @property
+    def contratista(self) -> Contratista | None:
+        """El del contrato; ninguno en un pedido."""
+        return self.contrato.contratista if self.contrato else None
 
     @property
     def folio(self) -> str:
-        """El de la factura; vacío en lo por facturar."""
+        """El de la factura; vacío en lo por facturar y en un contrato."""
         return self.factura.folio_mostrado if self.factura else ""
 
     @property
     def fecha(self) -> datetime.date | None:
-        """El día de la factura, en la hora de la app; ninguno en lo por facturar."""
-        return timezone.localdate(self.factura.fecha_emision) if self.factura else None
+        """El día de la factura, en la hora de la app, o el del anticipo; ninguno en lo por
+        facturar ni en una estimación."""
+        if self.factura:
+            return timezone.localdate(self.factura.fecha_emision)
+        return self.anticipo.fecha if self.anticipo else None
 
 
 @dataclass(frozen=True)
 class AFavor:
-    """Lo pagado de más a un pedido."""
+    """Lo pagado de más a un pedido o al anticipo de un contrato con contratista."""
 
-    pedido: Pedido
     monto: Decimal
+    pedido: Pedido | None = None
+    contrato: ContratoConContratista | None = None
+
+    @property
+    def obra(self) -> Obra:
+        return (self.pedido or self.contrato).obra
+
+    @property
+    def empresa(self) -> Empresa | None:
+        return (self.pedido or self.contrato).empresa
+
+    @property
+    def proveedor(self) -> Proveedor | None:
+        return self.pedido.proveedor if self.pedido else None
+
+    @property
+    def contratista(self) -> Contratista | None:
+        return self.contrato.contratista if self.contrato else None
 
 
 @dataclass(frozen=True)
@@ -92,44 +143,107 @@ def de(
     empresa: Empresa | filtro.SinEmpresa | None = None,
     obra: Obra | None = None,
 ) -> LoPorPagar:
+    sus_obras = obras(usuario)
+    if obra is not None:
+        sus_obras = sus_obras.filter(pk=obra.pk)
+    renglones, a_favor = _de_los_pedidos(sus_obras, empresa)
+    de_los_contratos, a_favor_de_los_contratos = _de_los_contratos(sus_obras, empresa)
+    return LoPorPagar(
+        dia or timezone.localdate(),
+        renglones + de_los_contratos,
+        a_favor + a_favor_de_los_contratos,
+    )
+
+
+def _de_los_pedidos(sus_obras: QuerySet[Obra], empresa) -> tuple[list[Renglon], list[AFavor]]:
     pedidos = (
-        Pedido.objects.filter(obra__in=obras(usuario), numero__isnull=False)
+        Pedido.objects.filter(obra__in=sus_obras, numero__isnull=False)
         .filter(Q(estado__in=PEDIDOS_VIGENTES) | Exists(Pago.objects.filter(pedido=OuterRef("pk"))))
         .select_related("obra", "empresa", "proveedor")
         .order_by("obra__nombre", "empresa__clave", "numero")
     )
     pedidos = filtro.de_la_empresa(pedidos, empresa)
-    if obra is not None:
-        pedidos = pedidos.filter(obra=obra)
     lecturas = por_pagar.de_varios(pedidos)
     renglones, a_favor = [], []
     for pedido in pedidos:
         lectura = lecturas[pedido.pk]
         if pedido.estado in PEDIDOS_VIGENTES:
             renglones += [
-                Renglon(pedido, d.factura, d.saldo) for d in lectura.documentos if d.saldo > 0
+                Renglon(d.saldo, pedido=pedido, factura=d.factura)
+                for d in lectura.documentos
+                if d.saldo > 0
             ]
         if lectura.a_favor > 0:
-            a_favor.append(AFavor(pedido, lectura.a_favor))
-    return LoPorPagar(dia or timezone.localdate(), renglones, a_favor)
+            a_favor.append(AFavor(lectura.a_favor, pedido=pedido))
+    return renglones, a_favor
+
+
+def _de_los_contratos(sus_obras: QuerySet[Obra], empresa) -> tuple[list[Renglon], list[AFavor]]:
+    """De los contratos con contratista de esas obras, por obra y número: de cada uno, sus
+    anticipos con saldo, del más antiguo al más nuevo, y después sus estimaciones autorizadas con
+    saldo, por número; y aparte, lo pagado de más a su anticipo."""
+    contratos = filtro.de_la_empresa(
+        ContratoConContratista.objects.filter(obra__in=sus_obras).select_related(
+            "obra", "empresa", "contratista"
+        ),
+        empresa,
+    )
+    renglones, a_favor = [], []
+    autorizados = contratos.filter(estado=EstadoDeContrato.AUTORIZADO)
+    for los in del_contrato.los_anticipos(autorizados.order_by("obra__nombre", "obra", "numero")):
+        renglones += [
+            Renglon(a.saldo, contrato=los.contrato, anticipo=a.anticipo)
+            for a in los.anticipos
+            if a.saldo > 0
+        ]
+        if los.a_favor > 0:
+            a_favor.append(AFavor(los.a_favor, contrato=los.contrato))
+    estimaciones = (
+        del_contrato.estimaciones_por_pagar()
+        .filter(contrato__in=contratos)
+        .select_related("contrato__obra", "contrato__empresa", "contrato__contratista")
+        .order_by("numero")
+    )
+    renglones += [
+        Renglon(e.liquido - e.pagado, contrato=e.contrato, estimacion=e) for e in estimaciones
+    ]
+    # Por obra y contrato; dentro, los anticipos antes que las estimaciones, cada uno en su orden.
+    renglones.sort(key=lambda r: (r.obra.nombre, r.obra.pk, r.contrato.numero, r.anticipo is None))
+    return renglones, a_favor
 
 
 def obras(usuario) -> QuerySet[Obra]:
     return acceso.PAGOS.obras_donde_abre(usuario).order_by("nombre")
 
 
-def empresas(usuario) -> list:
+def empresas(usuario) -> list[Empresa | filtro.SinEmpresa]:
     """Las empresas con algo por pagar, pagado o retenido en las obras donde el usuario abre
-    Pagos, y «Sin empresa» si algún contrato con algo retenido aún no la tiene."""
-    de_sus_obras = Pedido.objects.filter(obra__in=obras(usuario))
+    Pagos, de un pedido o de un contrato con contratista, por nombre; y al final «Sin empresa» si
+    algún contrato de ahí con algo por pagar, pagado o retenido aún no la tiene."""
+    sus_obras = obras(usuario)
+    de_sus_obras = Pedido.objects.filter(obra__in=sus_obras)
     con_saldo = por_pagar.con_saldo(de_sus_obras).values("empresa")
     con_pagos = Pago.objects.filter(pedido__in=de_sus_obras).values("pedido__empresa")
+    contratos = _contratos_con_algo(sus_obras)
     con_retenido = lo_retenido.empresas(usuario).values("pk")
-    ofrecidas = list(
+    ofrecidas: list[Empresa | filtro.SinEmpresa] = list(
         Empresa.objects.filter(
-            Q(pk__in=con_saldo) | Q(pk__in=con_pagos) | Q(pk__in=con_retenido)
+            Q(pk__in=con_saldo)
+            | Q(pk__in=con_pagos)
+            | Q(pk__in=contratos.values("empresa"))
+            | Q(pk__in=con_retenido)
         ).order_by("nombre")
     )
-    if lo_retenido.hay_sin_empresa(usuario):
+    if contratos.filter(empresa__isnull=True).exists() or lo_retenido.hay_sin_empresa(usuario):
         ofrecidas.append(filtro.SIN_EMPRESA)
     return ofrecidas
+
+
+def _contratos_con_algo(sus_obras: QuerySet[Obra]) -> QuerySet[ContratoConContratista]:
+    """Los contratos con contratista de esas obras con algo por pagar (una estimación o su
+    anticipo) o pagado."""
+    return ContratoConContratista.objects.filter(obra__in=sus_obras).filter(
+        Q(pk__in=del_contrato.estimaciones_por_pagar().values("contrato"))
+        | Q(pk__in=del_contrato.anticipos_por_pagar().values("pk"))
+        | Exists(PagoDelContrato.objects.filter(contrato=OuterRef("pk")))
+    )

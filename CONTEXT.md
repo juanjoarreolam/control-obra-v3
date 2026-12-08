@@ -458,7 +458,7 @@ Descuento a una estimación de subcontrato que no se devuelve (material que surt
 _Avoid_: Retención al contratista (esa se devuelve)
 
 **Anticipo al contratista**:
-Monto sin IVA que la constructora adelanta a un contratista sobre su subcontrato o destajo, con fecha; un contrato puede tener varios. Contabilidad lo paga en una o varias parcialidades y se recupera por amortización en sus estimaciones. Lo ya pagado conserva el IVA con que se pagó: si un cambio al contrato cambia el IVA, el nuevo aplica solo a lo que falta por pagar.
+Monto sin IVA que la constructora adelanta a un contratista sobre su subcontrato o destajo, con fecha; un contrato puede tener varios. Contabilidad lo paga en una o varias parcialidades y se recupera por amortización en sus estimaciones. Lo ya pagado conserva el IVA con que se pagó: si un cambio al contrato cambia el IVA, el nuevo aplica solo a lo que falta por pagar. Lo pagado se aplica a los anticipos del contrato del más antiguo al más nuevo; lo que sobra (de uno que un cambio quitó ya pagado, por ejemplo) queda a favor del contrato.
 _Avoid_: Anticipo (a secas: es el que adelanta el cliente)
 
 **Avance**:

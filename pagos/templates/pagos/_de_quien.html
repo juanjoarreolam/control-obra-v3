@@ -1,0 +1,9 @@
+{% comment %}Las celdas de un renglón de Pagos (`de`: un renglón de lo por pagar o uno a favor) que dicen de quién es: el pedido o el contrato, su proveedor o su contratista, y su empresa, o «Sin empresa» en un contrato que aún no la tiene.{% endcomment %}
+{% if de.pedido %}
+<td class="celda--folio" data-pedido-o-contrato>{{ de.pedido.folio }}{% if de.pedido.estado == "cancelado" %} <span class="etiqueta etiqueta--cancelado">Cancelado</span>{% endif %}</td>
+<td data-proveedor-o-contratista>{{ de.proveedor.nombre }}</td>
+{% else %}
+<td class="celda--folio" data-pedido-o-contrato>{{ de.contrato.folio }} <span class="tenue">{{ de.contrato.get_tipo_display }}</span></td>
+<td data-proveedor-o-contratista>{{ de.contratista.nombre }}</td>
+{% endif %}
+<td data-empresa>{% if de.empresa %}{{ de.empresa.nombre }}{% else %}<span class="etiqueta etiqueta--falta">Sin empresa</span>{% endif %}</td>
