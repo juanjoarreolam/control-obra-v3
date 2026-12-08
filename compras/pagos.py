@@ -11,6 +11,8 @@
     validar(fecha, monto, referencia)    # lo que todo pago lleva (también los de contratos)
     rebasa_el_saldo(que, saldo, *, ve_costos, femenino=False) -> str  # el rechazo del pago que
                                          # pasa del saldo (también el de contratos)
+    monto_propuesto(saldo, *, ve_costos) -> Decimal | None  # con qué monto se abre el registro
+                                         # (también el de contratos)
     OTRAS_CUENTAS["…"] = fuente          # fuente(obra) -> [OtraCuenta]: lo que otras apps
                                          # pagan en la obra (los contratos con contratistas)
 
@@ -84,6 +86,16 @@ OTRAS_CUENTAS: dict[str, Callable[[object], list[OtraCuenta]]] = {}
 
 def otras_cuentas(obra) -> list[tuple[str, list[OtraCuenta]]]:
     return [(titulo, fuente(obra)) for titulo, fuente in OTRAS_CUENTAS.items()]
+
+
+def monto_propuesto(saldo: Decimal, *, ve_costos: bool) -> Decimal | None:
+    """El monto con que el formulario de registro propone pagar un documento: su saldo por pagar
+    con IVA, a centavos, para confirmarlo o bajarlo en una parcialidad. Ninguno con saldo cero o a
+    favor, ni a quien no ve costos: sería un monto que no ve. Lo usan también los pagos de
+    subcontratos."""
+    if not ve_costos or saldo <= 0:
+        return None
+    return saldo.quantize(CENTAVO)
 
 
 def rebasa_el_saldo(que: str, saldo: Decimal, *, ve_costos: bool, femenino: bool = False) -> str:
