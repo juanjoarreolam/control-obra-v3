@@ -36,6 +36,7 @@ from almacen.models import (
     RenglonDeConteo,
     TipoDeDocumento,
 )
+from cuentas import enviados
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
 from obras.models import Obra
@@ -271,7 +272,9 @@ def agregar_al_conteo(request, pk):
     conteo = get_object_or_404(Conteo.objects.select_related("obra"), pk=pk)
     acceso.del_conteo(conteo).exigir(request.user, conteo.obra, envia=True)
     if request.method == "POST":
-        insumo = get_object_or_404(Insumo, pk=request.POST.get("insumo"), obra=conteo.obra)
+        insumo = get_object_or_404(
+            Insumo, pk=enviados.entero(request.POST.get("insumo")), obra=conteo.obra
+        )
         _exigir_que_pase_por_el_almacen(insumo)
         try:
             conteos.agregar(conteo, insumo)
@@ -346,7 +349,11 @@ def _capturar(request, conteo: Conteo):
     lo que no se pudo guardar se avisa con los mensajes de «Guardar»."""
     destino = conteos.enlace(conteo)
     quitar = request.POST.get("quitar")
-    por_quitar = get_object_or_404(RenglonDeConteo, pk=quitar, conteo=conteo) if quitar else None
+    por_quitar = (
+        get_object_or_404(RenglonDeConteo, pk=enviados.entero(quitar), conteo=conteo)
+        if quitar
+        else None
+    )
     renglones = [
         r for r in conteo.renglones.select_related("insumo", "unidad_de_compra") if r != por_quitar
     ]

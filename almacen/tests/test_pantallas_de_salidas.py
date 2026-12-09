@@ -1,6 +1,7 @@
 """Pantallas de salidas y devoluciones al almacén, pensadas para el celular del almacenista:
 insumo → partida (y lote) → cantidad y quién recibe."""
 
+import re
 from decimal import Decimal as D
 
 import pytest
@@ -70,6 +71,39 @@ def test_el_lote_de_una_posicion_retirada_regresa_a_elegir_la_partida(client, g)
 
     assert respuesta.redirect_chain == [(_nueva(g, insumo=cemento.pk), 302)]
     assert "ya no está en el presupuesto vigente" in respuesta.content.decode()
+
+
+# El pk que manda el navegador (tarjeta 10 de la revisión del 9 dic 2026): lo que no es un pk
+# contesta lo mismo que un pk que no existe, nunca un error 500.
+NO_SE_LEEN = ["²", "abc", "1" * 4301]  # 4,301 cifras: más de las que `int` lee
+IDS = ["superindice", "texto", "4301-cifras"]
+NO_EXISTE = "999999999"
+
+
+def _sin_ficha(respuesta) -> str:
+    """La página sin su ficha CSRF (en el formulario y en `hx-headers`), que cambia en cada
+    respuesta: 64 letras y cifras."""
+    return re.sub(r"\b[A-Za-z0-9]{64}\b", "", respuesta.content.decode())
+
+
+@pytest.mark.parametrize("malo", NO_SE_LEEN, ids=IDS)
+@pytest.mark.parametrize("nombre", ["insumo", "p", "posicion"])
+def test_cada_paso_de_la_salida_con_un_pk_que_no_se_lee_es_como_uno_que_no_existe(
+    client, g, nombre, malo
+):
+    cemento = g.entra("MAT-CEM", "10")
+    client.force_login(g.almacenista)
+    url = reverse("almacen:nueva_salida", args=[g.obra.pk])
+    antes = {} if nombre == "insumo" else {"insumo": cemento.pk}
+
+    respuesta = client.get(url, {**antes, nombre: malo})
+    no_existe = client.get(url, {**antes, nombre: NO_EXISTE})
+
+    assert respuesta.status_code == no_existe.status_code == 200
+    assert _sin_ficha(respuesta) == _sin_ficha(no_existe)
+    # Control: con el pk bueno la página es otra.
+    bueno = {"insumo": cemento.pk, "p": g.muros(1).pk, "posicion": g.muros(1).pk}[nombre]
+    assert _sin_ficha(client.get(url, {**antes, nombre: bueno})) != _sin_ficha(no_existe)
 
 
 def test_recibe_un_contratista_o_alguien_por_su_nombre(client, g):

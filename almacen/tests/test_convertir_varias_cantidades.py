@@ -375,6 +375,24 @@ def test_los_decimales_del_campo_van_de_0_a_10(client, g):
     assert _pide(client, g.cemento, entradas, decimales="10").status_code == 200
 
 
+@pytest.mark.parametrize("decimales", ["²", "abc", "1" * 4301], ids=["²", "abc", "4301-cifras"])
+def test_la_ruta_de_una_cantidad_con_decimales_que_no_son_un_entero_es_400(client, g, decimales):
+    """Antes, «²» y 4,301 cifras daban error 500 (`isdigit` y luego `int`)."""
+    client.force_login(g.residente)
+    url = reverse("almacen:convertir_unidad", args=[g.cemento.pk])
+    pedido = {"de": BULTO, "a": g.kilo, "cantidad": "1.5"}
+
+    respuesta = client.get(url, {**pedido, "decimales": decimales})
+
+    assert respuesta.status_code == 400
+    assert respuesta.json() == {"error": "Los decimales del campo van de 0 a 10."}
+    # Control: con 4, convierte.
+    assert client.get(url, {**pedido, "decimales": "4"}).json() == {
+        "nombre": "kilo",
+        "cantidad": "75",
+    }
+
+
 @pytest.mark.parametrize(
     "cuerpo",
     [
