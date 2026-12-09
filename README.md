@@ -935,8 +935,10 @@ un destajo. Dominio en `subcontratos.estimaciones` y `subcontratos.caratula`.
   monto mayor que cero, sin rebasar lo que tiene por devolver (lo de la fecha de alta, más lo
   retenido en las autorizadas, menos lo devuelto en ellas y en las demás devoluciones del
   borrador; lo que retiene el propio borrador no cuenta, y nunca es menos de cero), que se ve
-  junto a cada retención; la devuelta de más dice $0.00 y avisa «Se le devolvió más de lo
-  retenido.», y su devolución se rechaza con $0.00 por devolver. Se quita mientras es borrador.
+  junto a cada retención, en su opción del selector; la devuelta de más dice $0.00 y, fuera del
+  selector y junto a él, una nota con su nombre dice «Se le devolvió más de lo retenido.» (dentro
+  de la opción no cabe en el selector cerrado), y su devolución se rechaza con $0.00 por
+  devolver. Se quita mientras es borrador.
   Las deducciones son descuentos que no se devuelven, y el borrador y la estimación lo dicen.
 - El borrador **no guarda lo calculado**: se arma al abrirlo. Uno por contrato y ninguno mientras
   otra está por autorizar. Con importe negativo no se envía, aunque devuelva: lo que bajó queda

@@ -107,9 +107,10 @@ def test_junto_a_cada_retencion_se_ve_lo_que_tiene_por_devolver(
     # dice por qué su cifra es otra.
     por_devolver = elemento(html, f'[data-por-devolver-de-la-retencion="{FONDO}"]')
     assert texto(por_devolver) == "$4,234.56"
-    assert "no cuenta lo que este borrador le retiene" in texto(
-        elemento(html, "[data-agregar-devolucion]")
-    )
+    formulario = elemento(html, "[data-agregar-devolucion]")
+    assert "no cuenta lo que este borrador le retiene" in texto(formulario)
+    # Sin nada devuelto de más, junto al selector no hay nota.
+    assert "data-devuelto-de-mas" not in formulario
 
 
 def test_control_agrega_la_devolucion_que_suma_al_liquido_sin_iva_y_la_quita(
@@ -305,8 +306,9 @@ def test_la_estimacion_sin_deducciones_tambien_dice_que_no_se_devuelven(
     assert NO_SE_DEVUELVEN in texto(elemento(pantalla, "[data-deducciones-no-se-devuelven]"))
 
 
-# Lo devuelto de más: lo por devolver dice $0.00 y avisa, en la carátula, en el selector de la
-# devolución y en el tope; cada pantalla le pregunta al saldo que ella lee.
+# Lo devuelto de más: lo por devolver dice $0.00, en la carátula, en el selector de la devolución
+# y en el tope, y lo dicen la carátula, junto a su $0.00, y una nota junto al selector; cada
+# pantalla le pregunta al saldo que ella lee.
 
 DE_MAS = "Se le devolvió más de lo retenido."
 
@@ -336,6 +338,13 @@ def _por_devolver(html: str, nombre: str) -> str:
 
 def _opciones(html: str) -> list[str]:
     return [texto(o) for o in elementos(html, "[data-retencion-por-devolver]")]
+
+
+def _notas_del_selector(html: str) -> list[str]:
+    """Las notas de las retenciones devueltas de más en el formulario de agregar devolución,
+    fuera del selector: se leen sin abrirlo."""
+    formulario = elemento(html, "[data-agregar-devolucion]")
+    return [texto(nota) for nota in elementos(formulario, "[data-devuelto-de-mas]")]
 
 
 def test_la_caratula_de_la_autorizada_dice_cero_por_devolver_y_avisa_lo_devuelto_de_mas(
@@ -375,11 +384,14 @@ def test_el_borrador_cuenta_lo_que_retiene_en_su_caratula_y_su_selector_si_avisa
 
     # 3,000.00 + 617.28 de la 1 + 617.28 del borrador, menos 4,000.00: sin aviso.
     assert _saldos(html, FONDO) == ("$4,234.56", "$4,000.00", "$234.56")
-    # El selector no cuenta lo que retiene el borrador: 3,617.28 - 4,000.00 es de más.
+    # El selector no cuenta lo que retiene el borrador: 3,617.28 - 4,000.00 es de más. La opción
+    # dice solo la cifra, que cabe en el selector cerrado; la nota va junto a él, una sola, la de
+    # Fondo: Vicios ocultos no se devolvió de más.
     assert _opciones(html) == [
-        f"{FONDO} · $0.00 por devolver · {DE_MAS}",
+        f"{FONDO} · $0.00 por devolver",
         f"{VICIOS} · $246.91 por devolver",
     ]
+    assert _notas_del_selector(html) == [f"{FONDO} · {DE_MAS}"]
 
 
 def test_la_caratula_del_borrador_devuelta_de_mas_dice_cero_y_avisa(
@@ -403,10 +415,12 @@ def test_el_selector_devuelto_justo_lo_retenido_dice_cero_sin_aviso(
 
     html = _borrador(client, control, con_una_autorizada)
 
+    # La cifra en cero sí está: la nota no falta porque el selector saliera vacío.
     assert _opciones(html) == [
         f"{FONDO} · $0.00 por devolver",
         f"{VICIOS} · $246.91 por devolver",
     ]
+    assert _notas_del_selector(html) == []
 
 
 def test_el_borrador_rechaza_la_devolucion_de_la_devuelta_de_mas_con_cero_por_devolver(
