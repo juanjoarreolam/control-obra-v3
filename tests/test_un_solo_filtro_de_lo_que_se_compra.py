@@ -7,13 +7,15 @@ es una copia de la regla que puede separarse de ella, como la tuvieron `compras/
 
 La guarda recorre el código de producción: salta las pruebas, las migraciones y las carpetas
 ocultas (`.claude` guarda los worktrees de los agentes, copias del repo en otras ramas; `.venv`),
-sin entrar a ellas."""
+sin entrar a ellas: recorre con `tests.recorrido.archivos`."""
 
 import ast
 import functools
 import os
 import re
 from pathlib import Path
+
+from tests.recorrido import archivos
 
 RAIZ = Path(__file__).resolve().parent.parent
 DONDE_VIVE = "presupuesto"
@@ -29,14 +31,9 @@ ENUMERA_TIPOS = "enumera tipos de recurso (usa presupuesto.models.se_compra)"
 @functools.cache
 def _archivos() -> tuple[Path, ...]:
     """El Python de producción fuera de `presupuesto`. Las carpetas que no se revisan se podan
-    al bajar: `.venv` y los worktrees de `.claude` tienen miles de archivos."""
-    rutas = []
-    for carpeta, subcarpetas, archivos in os.walk(RAIZ):
-        subcarpetas[:] = sorted(c for c in subcarpetas if not c.startswith(".") and c not in _FUERA)
-        if Path(carpeta) == RAIZ:
-            subcarpetas.remove(DONDE_VIVE)
-        rutas += [Path(carpeta) / nombre for nombre in sorted(archivos) if nombre.endswith(".py")]
-    return tuple(rutas)
+    al bajar: `.venv` y los worktrees de `.claude` tienen miles de archivos. Solo se salta la
+    app; una carpeta que se llama igual en otro lado sí se recorre."""
+    return tuple(archivos("*.py", _FUERA | {f"/{DONDE_VIVE}"}))
 
 
 def _nombra_el_filtro(nombre) -> bool:
@@ -104,9 +101,9 @@ def test_la_guarda_no_entra_a_las_carpetas_que_no_revisa(monkeypatch):
     caminar = os.walk
 
     def espia(raiz):
-        for carpeta, subcarpetas, archivos in caminar(raiz):
+        for carpeta, subcarpetas, nombres in caminar(raiz):
             visitadas.append(Path(carpeta).relative_to(RAIZ).as_posix())
-            yield carpeta, subcarpetas, archivos
+            yield carpeta, subcarpetas, nombres
 
     monkeypatch.setattr(os, "walk", espia)
     _archivos.cache_clear()

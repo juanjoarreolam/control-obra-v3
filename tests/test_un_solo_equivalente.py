@@ -10,6 +10,8 @@ con 1."""
 import re
 from pathlib import Path
 
+from tests.recorrido import archivos
+
 RAIZ = Path(__file__).resolve().parent.parent
 
 # `.claude` guarda los worktrees de los agentes (copias del repo en otras ramas) y `docs`, la
@@ -33,10 +35,8 @@ _CONTRA_1 = re.compile(
 )
 
 
-def _archivos(patron: str):
-    for ruta in RAIZ.rglob(patron):
-        if not _FUERA.intersection(ruta.relative_to(RAIZ).parts):
-            yield ruta
+def _archivos(patron: str) -> list[Path]:
+    return archivos(patron, _FUERA)
 
 
 def por_el_factor(nombre: str, texto: str) -> list[str]:

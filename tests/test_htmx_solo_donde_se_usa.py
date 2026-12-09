@@ -10,6 +10,8 @@ cuando ninguna usa un atributo de petición."""
 import re
 from pathlib import Path
 
+from tests.recorrido import archivos
+
 RAIZ = Path(__file__).resolve().parent.parent
 
 _FUERA = {".venv", "node_modules", ".git", ".claude", "docs", "staticfiles", ".impeccable"}
@@ -29,8 +31,8 @@ def usa_htmx(plantilla: str) -> bool:
 def _plantillas() -> dict[str, str]:
     return {
         ruta.relative_to(RAIZ).as_posix(): ruta.read_text(encoding="utf-8")
-        for ruta in RAIZ.rglob("*.html")
-        if "templates" in ruta.parts and not _FUERA.intersection(ruta.relative_to(RAIZ).parts)
+        for ruta in archivos("*.html", _FUERA)
+        if "templates" in ruta.parts
     }
 
 

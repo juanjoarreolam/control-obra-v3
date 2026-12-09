@@ -43,10 +43,11 @@ Lo permitido, con su porqué:
 
 import ast
 import itertools
-import os
 import re
 from collections.abc import Iterable
 from pathlib import Path
+
+from tests.recorrido import archivos
 
 RAIZ = Path(__file__).resolve().parent.parent
 # Lo que no se revisa: las pruebas, las migraciones, lo que se genera y las carpetas ocultas
@@ -256,15 +257,13 @@ def como_no_borrador(relativo: str, texto: str) -> list[str]:
 
 def _revisados():
     """El Python y las plantillas del repo, salvo migraciones, pruebas y el modelo de compras."""
-    for carpeta, subcarpetas, archivos in os.walk(RAIZ):
-        subcarpetas[:] = sorted(c for c in subcarpetas if not c.startswith(".") and c not in FUERA)
-        for nombre in sorted(archivos):
-            ruta = Path(carpeta) / nombre
-            relativo = ruta.relative_to(RAIZ).as_posix()
-            es_python = nombre.endswith(".py") and nombre != "conftest.py" and relativo != EL_MODELO
-            es_plantilla = nombre.endswith(".html") and "templates" in relativo.split("/")
-            if es_python or es_plantilla:
-                yield relativo, ruta.read_text(encoding="utf-8")
+    for ruta in archivos("*.py", FUERA) + archivos("*.html", FUERA):
+        relativo = ruta.relative_to(RAIZ).as_posix()
+        nombre = ruta.name
+        es_python = nombre.endswith(".py") and nombre != "conftest.py" and relativo != EL_MODELO
+        es_plantilla = nombre.endswith(".html") and "templates" in relativo.split("/")
+        if es_python or es_plantilla:
+            yield relativo, ruta.read_text(encoding="utf-8")
 
 
 def test_fuera_del_modelo_de_compras_nadie_dice_enviada_como_no_es_borrador():

@@ -13,6 +13,8 @@ etiqueta y sus pasos escritos a mano no ponen roja la guarda."""
 import re
 from pathlib import Path
 
+from tests.recorrido import archivos
+
 RAIZ = Path(__file__).resolve().parent.parent
 
 # Las pantallas del programa pintan los pasos de la actividad programada, que siguen en pasos.
@@ -25,10 +27,8 @@ _COMENTARIOS = re.compile(r"\{%\s*comment\s*%\}.*?\{%\s*endcomment\s*%\}|\{#.*?#
 
 
 def _archivos(patron: str):
-    for ruta in sorted(RAIZ.rglob(patron)):
-        relativo = ruta.relative_to(RAIZ)
-        if not _FUERA.intersection(relativo.parts):
-            yield relativo.as_posix(), ruta.read_text(encoding="utf-8")
+    for ruta in archivos(patron, _FUERA):
+        yield ruta.relative_to(RAIZ).as_posix(), ruta.read_text(encoding="utf-8")
 
 
 def a_mano_en_plantilla(relativo: str, html: str) -> list[str]:
