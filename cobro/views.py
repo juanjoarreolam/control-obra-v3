@@ -23,6 +23,7 @@ import archivos.pantallas
 from cobro import contratos, firmantes, pantallas
 from cobro.forms import FormularioDeAnticipo, FormularioDeContrato, FormularioDeConvenio
 from cobro.models import Anticipo, Contrato, PlanoDeConjunto
+from cuentas import enviados
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
 from obras.models import Obra
@@ -119,8 +120,7 @@ def lotes(request, pk):
     pantallas.exigir_que_lo_prepare(request.user, elegido.obra)
     error = ""
     if request.method == "POST":
-        pks = [p for p in request.POST.getlist("lote") if p.isdigit()]
-        elegidos = list(Lote.objects.filter(pk__in=pks))
+        elegidos = list(Lote.objects.filter(pk__in=enviados.enteros(request.POST.getlist("lote"))))
         if not elegidos:
             error = "Marca los lotes que cubre el contrato."
         else:
@@ -157,7 +157,7 @@ def _lotes_agrupados(request, obra, filas) -> dict:
 def quitar_lote(request, pk):
     elegido = pantallas.contrato(pk)
     pantallas.exigir_que_lo_prepare(request.user, elegido.obra)
-    lote = get_object_or_404(Lote, pk=request.POST.get("lote") or 0)
+    lote = get_object_or_404(Lote, pk=enviados.entero(request.POST.get("lote")))
     try:
         contratos.quitar_lote(elegido, lote)
     except contratos.ContratoRechazado as rechazo:

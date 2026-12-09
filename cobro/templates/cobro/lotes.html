@@ -20,7 +20,7 @@
     <p class="tenue">Los lotes vigentes de {{ obra.nombre }} que no están en ningún contrato, de cualquier presupuesto.</p>
   </div>
 
-  {% if error %}<p class="mensaje mensaje--error" role="alert">{{ error }}</p>{% endif %}
+  {% if error %}<p class="mensaje mensaje--error" role="alert" data-error>{{ error }}</p>{% endif %}
 
   {% if por_agregar %}
     <section class="seccion cobro-angosto" aria-labelledby="por-agregar" data-por-agregar>
