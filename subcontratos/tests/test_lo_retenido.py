@@ -116,14 +116,14 @@ def _filas(lo_retenido) -> list[tuple[str, str, str, D, D, D]]:
         (
             del_contratista.contratista.nombre,
             del_contrato.contrato.folio,
-            renglon.saldo.retencion.nombre,
-            renglon.saldo.retenido,
-            renglon.saldo.devuelto,
-            renglon.saldo.por_devolver,
+            saldo.retencion.nombre,
+            saldo.retenido,
+            saldo.devuelto,
+            saldo.por_devolver,
         )
         for del_contratista in lo_retenido.contratistas
         for del_contrato in del_contratista.contratos
-        for renglon in del_contrato.renglones
+        for saldo in del_contrato.saldos
     ]
 
 
@@ -320,11 +320,11 @@ def test_lo_devuelto_de_mas_no_queda_por_devolver_en_negativo_ni_resta_de_los_to
         D("3000.00"),
         D("3634.19"),
     )
-    de_fondo, de_vicios = del_c3.renglones
-    assert de_fondo.saldo.devuelto_de_mas
+    de_fondo, de_vicios = del_c3.saldos
+    assert de_fondo.devuelto_de_mas
     # Control: ni Vicios ocultos del mismo contrato ni el C-1, que devolvió menos de lo retenido.
-    assert not de_vicios.saldo.devuelto_de_mas
-    assert not any(r.saldo.devuelto_de_mas for r in lo_retenido.contratistas[0].renglones)
+    assert not de_vicios.devuelto_de_mas
+    assert not any(s.devuelto_de_mas for s in lo_retenido.contratistas[0].saldos)
 
 
 def test_sin_contratos_con_retenciones_no_hay_filas(obra):

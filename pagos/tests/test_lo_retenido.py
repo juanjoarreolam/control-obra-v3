@@ -32,15 +32,15 @@ def _filas(lectura) -> list[tuple]:
             de_la_obra.obra.nombre,
             del_contratista.contratista.nombre,
             del_contrato.contrato.folio,
-            renglon.saldo.retencion.nombre,
-            renglon.saldo.retenido,
-            renglon.saldo.devuelto,
-            renglon.saldo.por_devolver,
+            saldo.retencion.nombre,
+            saldo.retenido,
+            saldo.devuelto,
+            saldo.por_devolver,
         )
         for de_la_obra in lectura.obras
         for del_contratista in de_la_obra.contratistas
         for del_contrato in del_contratista.contratos
-        for renglon in del_contrato.renglones
+        for saldo in del_contrato.saldos
     ]
 
 
@@ -209,12 +209,12 @@ def test_lo_devuelto_de_mas_queda_en_cero_avisa_y_no_resta_del_total_de_arboleda
     assert _tres(pintores.total) == (D("350.00"), D("300.00"), D("350.00"))
     assert _tres(arboleda.total) == (D("3350.00"), D("1300.00"), D("2350.00"))
     assert _tres(lectura.total) == (D("5450.00"), D("1300.00"), D("4450.00"))
-    de_fondo, de_vicios = del_contrato.renglones
-    assert de_fondo.saldo.devuelto_de_mas
+    de_fondo, de_vicios = del_contrato.saldos
+    assert de_fondo.devuelto_de_mas
     # Control: ni Vicios ocultos del mismo contrato ni el C-1, que devolvió menos de lo retenido.
-    assert not de_vicios.saldo.devuelto_de_mas
+    assert not de_vicios.devuelto_de_mas
     assert not any(
-        r.saldo.devuelto_de_mas for r in _del_contratista(arboleda, ELECTRICOS).renglones
+        s.devuelto_de_mas for s in _del_contratista(arboleda, ELECTRICOS).saldos
     )
 
 
