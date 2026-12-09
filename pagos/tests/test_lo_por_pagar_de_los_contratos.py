@@ -17,6 +17,7 @@ from pagos.tests.casos import Casos
 from pagos.tests.casos_de_contratos import AHORA, HOY, Base, Contratos
 from subcontratos import contratos, pagos
 from subcontratos.models import ContratoConContratista
+from subcontratos.tests.utiles import contrato
 
 pytestmark = pytest.mark.django_db
 
@@ -282,6 +283,17 @@ def test_con_cima_en_d1_su_renglon_dice_cima_y_ya_no_se_ofrece_sin_empresa(c):
 
     assert [r.empresa for r in lectura.renglones if r.contrato == c.d1] == [c.cima]
     assert lo_por_pagar.empresas(c.contabilidad) == [c.robledo, c.cima]
+    assert lo_por_pagar.de(c.contabilidad, HOY, empresa=filtro.SIN_EMPRESA).renglones == []
+
+
+def test_un_contrato_en_borrador_sin_empresa_y_sin_nada_tambien_ofrece_sin_empresa(c):
+    contratos.cambiar_empresa_y_dias(c.control, c.d1, empresa=c.cima, dias_de_credito=0)
+    assert lo_por_pagar.empresas(c.contabilidad) == [c.robledo, c.cima]  # ya ninguno sin ella
+    # Uno de antes de Pagos, en borrador: la migración lo dejó sin empresa.
+    borrador = contrato(c.arboleda, c.control, "Pintores del Centro", empresa=c.robledo)
+    ContratoConContratista.objects.filter(pk=borrador.pk).update(empresa=None)
+
+    assert lo_por_pagar.empresas(c.contabilidad) == [c.robledo, c.cima, filtro.SIN_EMPRESA]
     assert lo_por_pagar.de(c.contabilidad, HOY, empresa=filtro.SIN_EMPRESA).renglones == []
 
 

@@ -92,6 +92,20 @@ class Casos:
         self._devolver(de_mas, FONDO, "300")
         return de_mas
 
+    def con_el_fondo(
+        self, a_nombre_de, retenido_al_alta: str, *, muro: str
+    ) -> ContratoConContratista:
+        """Un subcontrato de Pintores del Centro en Arboleda a nombre de `a_nombre_de`,
+        autorizado y sin estimaciones, con «Fondo de garantía» de 5 % y `retenido_al_alta`
+        retenido a su fecha de alta, y «`muro`» del Edificio 1 en su alcance."""
+        return self._autorizado(
+            self.arboleda,
+            PINTORES,
+            a_nombre_de,
+            [RetencionDelAlta(FONDO, D("5"), D(retenido_al_alta))],
+            muro=muro,
+        )
+
     def _usuarios(self) -> None:
         self.control = crear_usuario("control")
         self.direccion = crear_usuario("direccion")

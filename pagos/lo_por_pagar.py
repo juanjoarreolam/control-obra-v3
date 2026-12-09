@@ -44,8 +44,8 @@ Cada renglón lleva la empresa de su pedido o de su contrato; un contrato de ant
 aún no la tiene no lleva ninguna y sale como «Sin empresa». El filtro de empresa ofrece las
 empresas con algo por pagar, pagado o retenido en esas obras (de un pedido o de un contrato con
 contratista; lo retenido, `lo_retenido.empresas`), por nombre, y al final «Sin empresa»
-(`filtro.SIN_EMPRESA`) si algún contrato con contratista de esas obras con algo por pagar, pagado o
-retenido aún no la tiene: con ella elegida salen solo esos, porque los pedidos siempre la llevan.
+(`filtro.SIN_EMPRESA`) si algún contrato con contratista de esas obras aún no la tiene, en
+cualquier estado: con ella elegida salen solo esos, porque los pedidos siempre la llevan.
 `empresa` es una `Empresa` o `filtro.SIN_EMPRESA`; sin ella, todas. `dia` es el de hoy de quien
 consulta (hoy, si no se da).
 
@@ -378,7 +378,7 @@ def obras(usuario) -> QuerySet[Obra]:
 def empresas(usuario) -> list[Empresa | filtro.SinEmpresa]:
     """Las empresas con algo por pagar, pagado o retenido en las obras donde el usuario abre
     Pagos, de un pedido o de un contrato con contratista, por nombre; y al final «Sin empresa» si
-    algún contrato de ahí con algo por pagar, pagado o retenido aún no la tiene."""
+    algún contrato con contratista de ahí aún no la tiene, en cualquier estado."""
     sus_obras = obras(usuario)
     de_sus_obras = Pedido.objects.filter(obra__in=sus_obras)
     con_saldo = por_pagar.con_saldo(de_sus_obras).values("empresa")
@@ -393,7 +393,8 @@ def empresas(usuario) -> list[Empresa | filtro.SinEmpresa]:
             | Q(pk__in=con_retenido)
         ).order_by("nombre")
     )
-    if contratos.filter(empresa__isnull=True).exists() or lo_retenido.hay_sin_empresa(usuario):
+    sin_ella = ContratoConContratista.objects.filter(obra__in=sus_obras, empresa__isnull=True)
+    if sin_ella.exists():
         ofrecidas.append(filtro.SIN_EMPRESA)
     return ofrecidas
 

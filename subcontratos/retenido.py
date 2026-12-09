@@ -9,6 +9,9 @@ de la carátula (`caratula.saldos_autorizados`). La pantalla está en Pagos, que
                                                          # contratista; con `al`, al cierre de
                                                          # ese día
     que_entran(contratos, al=None) -> QuerySet           # los de esa consulta que entran
+    con_algo_retenido(contratos) -> QuerySet             # los que entran y ya retuvieron algo:
+                                                         # a su fecha de alta o en una
+                                                         # estimación autorizada
 
 Entran solo los contratos autorizados que llevan retenciones: el alta de uno en borrador o por
 autorizar aún puede cambiar, y sin autorizar no se estima. Las obras van por nombre; dentro de
@@ -35,7 +38,13 @@ from cuentas.models import Contratista
 from obras.models import Obra
 from subcontratos import caratula
 from subcontratos.caratula import SaldoDeRetencion
-from subcontratos.models import ContratoConContratista, EstadoDeContrato, RetencionDelContrato
+from subcontratos.models import (
+    ContratoConContratista,
+    EstadoDeContrato,
+    EstadoDeEstimacion,
+    EstimacionDeSubcontrato,
+    RetencionDelContrato,
+)
 
 CERO = Decimal("0.00")
 
@@ -133,6 +142,23 @@ def que_entran(
     con_retenciones = Exists(RetencionDelContrato.objects.filter(contrato=OuterRef("pk")))
     entran = contratos.filter(con_retenciones, estado=EstadoDeContrato.AUTORIZADO)
     return entran if al is None else entran.filter(autorizado_en__date__lte=al)
+
+
+def con_algo_retenido(
+    contratos: QuerySet[ContratoConContratista],
+) -> QuerySet[ContratoConContratista]:
+    """Los de `contratos` que entran a lo retenido y ya retuvieron algo: a su fecha de alta o en
+    una estimación autorizada, con la aritmética de la carátula. Uno con sus retenciones en cero
+    entra a lo retenido, pero no retuvo nada."""
+    al_alta = RetencionDelContrato.objects.filter(contrato=OuterRef("pk"), retenido_al_alta__gt=0)
+    en_una_estimacion = (
+        EstimacionDeSubcontrato.objects.filter(
+            contrato=OuterRef("pk"), estado=EstadoDeEstimacion.AUTORIZADA
+        )
+        .annotate(retenido=caratula.retenido_en_cada_estimacion())
+        .filter(retenido__gt=0)
+    )
+    return que_entran(contratos).filter(Exists(al_alta) | Exists(en_una_estimacion))
 
 
 def de_los_contratos(
