@@ -20,8 +20,9 @@ from subcontratos.models import (
     AnticipoDelContrato,
     ContratoConContratista,
     DevolucionDeRetencion,
+    RetencionDelContrato,
 )
-from subcontratos.tests.utiles import autorizada_a_mano
+from subcontratos.tests.utiles import FONDO, VICIOS, autorizada_a_mano
 
 pytestmark = pytest.mark.django_db
 
@@ -401,28 +402,36 @@ def test_lo_retenido_al_alta_de_un_contrato_autorizado_el_9_nov_no_entra_al_cier
 
 
 def test_lo_devuelto_de_mas_de_otro_contrato_no_resta_de_lo_retenido_del_grupo(c):
-    """Otro contrato de Arboleda con Robledo, autorizado el 20 oct, con «Fondo de garantía» sin
-    nada retenido y una estimación autorizada hoy que devuelve $300.00 de él, directo en la base:
-    la app no deja devolver más de lo retenido, pero así deja la migración `0012` a un contrato
-    que liberó retención."""
+    """Otro contrato de Arboleda con Robledo, de Eléctricos Sur como el C-1 y autorizado el 20
+    oct, con «Fondo de garantía» sin nada retenido y una estimación autorizada hoy que devuelve
+    $300.00 de él, directo en la base: la app no deja devolver más de lo retenido, pero así deja
+    la migración `0012` a un contrato que liberó retención. Lleva además «Vicios ocultos» con
+    $200.00 retenidos a la fecha de alta: al contrato le quedan $200.00 por devolver. Otro, de
+    Cumbres con Robledo, lleva $1,500.00 de Fondo: lo retenido del grupo no es el del reporte."""
+    c.otro_contrato(c.cumbres, dia(10, 20), retenido_al_alta="1500")
     antes = reporte.de(c.contabilidad, SEMANA, dia(11, 16))
     assert (_del_grupo(c, antes, "Arboleda-Robledo").retenido, antes.retenido) == (
         D("406.00"),
-        D("406.00"),
+        D("1906.00"),
     )
     de_mas = c.otro_contrato(c.arboleda, dia(10, 20), retenido_al_alta="0")
+    RetencionDelContrato.objects.create(
+        contrato=de_mas, nombre=VICIOS, porcentaje=D("2"), retenido_al_alta=D("200")
+    )
     DevolucionDeRetencion.objects.create(
         estimacion=autorizada_a_mano(de_mas, c.control, 1, "300"),
-        retencion=de_mas.retenciones.get(),
+        retencion=de_mas.retenciones.get(nombre=FONDO),
         monto=D("300"),
     )
 
     lectura = reporte.de(c.contabilidad, SEMANA, dia(11, 16))
 
-    # Una suma sin piso daría $106.00.
+    # Al grupo entran los $200.00 de Vicios ocultos y no salen los $300.00 de Fondo: restándolos
+    # daría $306.00 (y el reporte, $1,806.00); con lo retenido menos lo devuelto del contrato sin
+    # bajar de cero, un piso que no es el de cada retención, $406.00 (y $1,906.00).
     assert (_del_grupo(c, lectura, "Arboleda-Robledo").retenido, lectura.retenido) == (
-        D("406.00"),
-        D("406.00"),
+        D("606.00"),
+        D("2106.00"),
     )
     # Control: la estimación que devuelve sí entra al reporte, en el pasivo del grupo.
     del_grupo = _del_grupo(c, lectura, "Arboleda-Robledo")

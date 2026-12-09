@@ -189,16 +189,30 @@ def test_sin_ver_costos_en_cumbres_el_filtro_ofrece_solo_robledo(c):
 
 
 def test_lo_devuelto_de_mas_queda_en_cero_avisa_y_no_resta_del_total_de_arboleda(c):
-    c.devuelto_de_mas()
+    de_mas = c.devuelto_de_mas()
 
-    arboleda = _de(lo_retenido.de(c.contabilidad), "Arboleda")
+    lectura = lo_retenido.de(c.contabilidad)
 
+    arboleda = _de(lectura, "Arboleda")
     pintores = _del_contratista(arboleda, PINTORES)
-    (renglon,) = pintores.renglones
-    assert (renglon.saldo.devuelto, renglon.saldo.por_devolver) == (D("300.00"), D("0"))
-    assert renglon.saldo.devuelto_de_mas
-    assert arboleda.total.por_devolver == D("2000.00")
-    # Control: el C-1, que devolvió menos de lo retenido, no avisa.
+    assert [f[2:] for f in _filas(lectura) if f[1] == PINTORES] == [
+        ("C-2", FONDO, D("0.00"), D("300.00"), D("0.00")),
+        ("C-2", VICIOS, D("200.00"), D("0.00"), D("200.00")),
+        ("C-3", FONDO, D("150.00"), D("0.00"), D("150.00")),
+    ]
+    # Cada total suma lo por devolver de sus retenciones, una por una: lo devuelto de más de
+    # Fondo no resta de lo de Vicios ocultos, ni de lo del otro contrato, ni de lo de Eléctricos
+    # Sur, ni de lo de Cumbres.
+    del_contrato, _ = pintores.contratos
+    assert del_contrato.contrato == de_mas
+    assert _tres(del_contrato.total) == (D("200.00"), D("300.00"), D("200.00"))
+    assert _tres(pintores.total) == (D("350.00"), D("300.00"), D("350.00"))
+    assert _tres(arboleda.total) == (D("3350.00"), D("1300.00"), D("2350.00"))
+    assert _tres(lectura.total) == (D("5450.00"), D("1300.00"), D("4450.00"))
+    de_fondo, de_vicios = del_contrato.renglones
+    assert de_fondo.saldo.devuelto_de_mas
+    # Control: ni Vicios ocultos del mismo contrato ni el C-1, que devolvió menos de lo retenido.
+    assert not de_vicios.saldo.devuelto_de_mas
     assert not any(
         r.saldo.devuelto_de_mas for r in _del_contratista(arboleda, ELECTRICOS).renglones
     )

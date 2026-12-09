@@ -81,15 +81,22 @@ class Casos:
         """Un contrato de Arboleda, de Pintores del Centro con Robledo, al que se le devolvieron
         $300.00 de «Fondo de garantía» sin tener nada retenido: como deja la migración `0012` a
         uno que liberó retención y al que no se le capturó lo retenido a la fecha de alta. La app
-        no deja devolver más de lo retenido, por eso la devolución va directo en la base."""
+        no deja devolver más de lo retenido, por eso la devolución va directo en la base.
+
+        Lleva además «Vicios ocultos» con $200.00 retenidos a la fecha de alta, y Pintores del
+        Centro tiene en Arboleda otro contrato con $150.00 de «Fondo de garantía»: al contrato le
+        quedan $200.00 por devolver y al contratista, $350.00. Con lo retenido menos lo devuelto
+        sin bajar de cero (un piso que no es el de cada retención) saldrían $0.00 en el contrato,
+        $50.00 en el contratista, $2,050.00 en Arboleda y $4,150.00 en el general."""
         de_mas = self._autorizado(
             self.arboleda,
             PINTORES,
             self.robledo,
-            [RetencionDelAlta(FONDO, D("0"))],
+            [RetencionDelAlta(FONDO, D("0")), RetencionDelAlta(VICIOS, D("2"), D("200"))],
             muro="Muro N1",
         )
         self._devolver(de_mas, FONDO, "300")
+        self.con_el_fondo(self.robledo, "150", muro="Muro N2")
         return de_mas
 
     def con_el_fondo(

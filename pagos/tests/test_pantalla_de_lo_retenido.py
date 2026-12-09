@@ -202,18 +202,26 @@ def test_dice_que_las_deducciones_no_se_devuelven(client, c):
 def test_lo_devuelto_de_mas_dice_cero_avisa_y_no_resta_del_total_de_arboleda(client, c):
     c.devuelto_de_mas()
 
-    arboleda = _obra(_pantalla(client, c.contabilidad), "Arboleda")
+    html = _pantalla(client, c.contabilidad)
 
+    arboleda = _obra(html, "Arboleda")
     de_mas = elemento(arboleda, f'[data-renglon="C-2 · {FONDO}"]')
     assert _celdas(de_mas) == ("$0.00", "$300.00", "$0.00")
     assert texto(elemento(de_mas, "[data-devuelto-de-mas]")) == "Se le devolvió más de lo retenido."
-    assert _del_contratista(arboleda, PINTORES) == ("$0.00", "$300.00", "$0.00")
+    # Lo devuelto de más de Fondo no resta de lo de Vicios ocultos, del mismo contrato, ni de lo
+    # del C-3, del mismo contratista: restando saldrían $50.00 de Pintores del Centro, $2,050.00
+    # de Arboleda y $4,150.00 en el general.
+    assert _renglon(arboleda, f"C-2 · {VICIOS}") == ("$200.00", "$0.00", "$200.00")
+    assert _renglon(arboleda, f"C-3 · {FONDO}") == ("$150.00", "$0.00", "$150.00")
+    assert _del_contratista(arboleda, PINTORES) == ("$350.00", "$300.00", "$350.00")
     assert _celdas(elemento(arboleda, "[data-total-de-la-obra]")) == (
-        "$3,000.00",
+        "$3,350.00",
         "$1,300.00",
-        "$2,000.00",
+        "$2,350.00",
     )
-    # Control: el renglón que no se devolvió de más no lleva el aviso.
+    assert _general(html) == ("$5,450.00", "$1,300.00", "$4,450.00")
+    # Control: los renglones que no se devolvieron de más no llevan el aviso.
+    assert "data-devuelto-de-mas" not in elemento(arboleda, f'[data-renglon="C-2 · {VICIOS}"]')
     assert "data-devuelto-de-mas" not in elemento(arboleda, f'[data-renglon="C-1 · {FONDO}"]')
 
 
