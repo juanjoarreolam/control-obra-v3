@@ -24,10 +24,11 @@ Al cierre de un día (`al`, el pasivo del reporte de pagos), con lo que la app s
 contratos autorizados hasta ese día, con lo retenido a su fecha de alta, y de sus estimaciones, las
 autorizadas hasta ese día, cada día en la hora de la app.
 
-Lo por devolver de una retención no baja de cero: si se le devolvió más de lo retenido (una
-liberación que la migración `0012` pasó a devolución, de un contrato al que no se le capturó lo
-retenido a la fecha de alta), aquí es cero, no resta del total del contratista, ni del de la obra
-ni del general, y su renglón avisa que falta capturar lo retenido a la fecha de alta.
+Lo por devolver de una retención no baja de cero, y el piso no se pone aquí: lo pone el saldo de
+la carátula (`caratula.SaldoDeRetencion`). Si se le devolvió más de lo retenido (una liberación
+que la migración `0012` pasó a devolución, de un contrato al que no se le capturó lo retenido a la
+fecha de alta), su saldo tiene cero por devolver y lo dice (`devuelto_de_mas`): no resta del
+total del contratista, ni del de la obra ni del general, y la pantalla avisa en su renglón.
 """
 
 import datetime
@@ -53,25 +54,17 @@ CERO = Decimal("0.00")
 
 @dataclass(frozen=True)
 class Renglon:
-    """Una retención de un contrato: su saldo (el de la carátula) y lo que tiene por devolver,
-    que aquí no baja de cero."""
+    """Una retención de un contrato: su saldo, el de la carátula, que pone el piso de lo por
+    devolver y dice si se le devolvió de más."""
 
     saldo: SaldoDeRetencion
-
-    @property
-    def por_devolver(self) -> Decimal:
-        return max(self.saldo.por_devolver, CERO)
-
-    @property
-    def falta_lo_retenido_al_alta(self) -> bool:
-        """Se le devolvió más de lo retenido: le falta lo retenido a la fecha de alta."""
-        return self.saldo.por_devolver < 0
 
 
 @dataclass(frozen=True)
 class Totales:
     """Lo de unos renglones: la suma de lo retenido, de lo devuelto y de lo por devolver de cada
-    uno (el devuelto de más suma cero)."""
+    uno. Lo por devolver suma el de cada saldo, que ya trae su piso (el devuelto de más suma
+    cero), así que aquí no es lo retenido menos lo devuelto."""
 
     retenido: Decimal
     devuelto: Decimal
@@ -83,7 +76,7 @@ def _suma(renglones) -> Totales:
     return Totales(
         sum((r.saldo.retenido for r in renglones), CERO),
         sum((r.saldo.devuelto for r in renglones), CERO),
-        sum((r.por_devolver for r in renglones), CERO),
+        sum((r.saldo.por_devolver for r in renglones), CERO),
     )
 
 

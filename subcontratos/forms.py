@@ -340,8 +340,8 @@ class _ConLoPorDevolver(forms.Select):
 
 class FormularioDeDevolucion(forms.Form):
     """Una devolución de retención en el borrador: una de las retenciones del contrato y el monto
-    sin IVA. Con `por_devolver` (pk de la retención -> monto), cada retención dice lo que tiene
-    por devolver."""
+    sin IVA. Con `saldos` (pk de la retención -> `caratula.SaldoDeRetencion`), cada retención
+    dice lo que tiene por devolver y, si se le devolvió de más, lo avisa."""
 
     retencion = forms.ModelChoiceField(
         RetencionDelContrato.objects.none(),
@@ -355,14 +355,19 @@ class FormularioDeDevolucion(forms.Form):
     )
     monto = _monto("Monto sin IVA", min_value=UN_CENTAVO)
 
-    def __init__(self, *args, contrato, por_devolver: dict | None = None, **kwargs):
+    def __init__(self, *args, contrato, saldos: dict | None = None, **kwargs):
         super().__init__(*args, **kwargs)
         campo = self.fields["retencion"]
         campo.queryset = RetencionDelContrato.objects.filter(contrato=contrato)
-        if por_devolver is not None:
-            campo.label_from_instance = lambda r: (
-                f"{r.nombre} · {pesos(por_devolver[r.pk])} por devolver"
-            )
+        if saldos is not None:
+            campo.label_from_instance = lambda r: _con_lo_por_devolver(r, saldos[r.pk])
+
+
+def _con_lo_por_devolver(retencion: RetencionDelContrato, saldo) -> str:
+    """La opción de una retención: lo que tiene por devolver y, si se le devolvió de más, el aviso
+    (una `<option>` no admite marcado: va en su texto)."""
+    aviso = " · Se le devolvió más de lo retenido." if saldo.devuelto_de_mas else ""
+    return f"{retencion.nombre} · {pesos(saldo.por_devolver)} por devolver{aviso}"
 
 
 def _cero_o_mas(valor) -> None:

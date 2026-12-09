@@ -5,11 +5,14 @@ obra sin «Lo retenido» y las retenciones que el contrato sigue mostrando.
 Los datos están en `pagos.tests.casos_de_lo_retenido`.
 """
 
+from decimal import Decimal as D
+
 import pytest
 from django.urls import NoReverseMatch, reverse
 
 from pagos.tests.casos_de_lo_retenido import ALBANILERIA, ELECTRICOS, PINTORES, Casos
-from subcontratos.tests.utiles import FONDO, VICIOS
+from subcontratos.models import DevolucionDeRetencion
+from subcontratos.tests.utiles import FONDO, VICIOS, autorizada_a_mano
 from tests.elementos import columnas, elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
@@ -203,9 +206,7 @@ def test_lo_devuelto_de_mas_dice_cero_avisa_y_no_resta_del_total_de_arboleda(cli
 
     de_mas = elemento(arboleda, f'[data-renglon="C-2 · {FONDO}"]')
     assert _celdas(de_mas) == ("$0.00", "$300.00", "$0.00")
-    assert texto(elemento(de_mas, "[data-falta-lo-retenido-al-alta]")) == (
-        "Se le devolvió más de lo retenido: falta capturar lo retenido a la fecha de alta."
-    )
+    assert texto(elemento(de_mas, "[data-devuelto-de-mas]")) == "Se le devolvió más de lo retenido."
     assert _del_contratista(arboleda, PINTORES) == ("$0.00", "$300.00", "$0.00")
     assert _celdas(elemento(arboleda, "[data-total-de-la-obra]")) == (
         "$3,000.00",
@@ -213,9 +214,23 @@ def test_lo_devuelto_de_mas_dice_cero_avisa_y_no_resta_del_total_de_arboleda(cli
         "$2,000.00",
     )
     # Control: el renglón que no se devolvió de más no lleva el aviso.
-    assert "data-falta-lo-retenido-al-alta" not in elemento(
-        arboleda, f'[data-renglon="C-1 · {FONDO}"]'
+    assert "data-devuelto-de-mas" not in elemento(arboleda, f'[data-renglon="C-1 · {FONDO}"]')
+
+
+def test_lo_devuelto_justo_lo_retenido_dice_cero_sin_aviso(client, c):
+    justo = c.con_el_fondo(c.robledo, "250", muro="Muro N1")
+    DevolucionDeRetencion.objects.create(
+        estimacion=autorizada_a_mano(justo, c.control, 1, "250"),
+        retencion=justo.retenciones.get(),
+        monto=D("250"),
     )
+
+    arboleda = _obra(_pantalla(client, c.contabilidad), "Arboleda")
+
+    # La cifra en cero sí está: el aviso no falta porque el renglón saliera vacío.
+    justo_en_cero = elemento(arboleda, f'[data-renglon="{justo.folio} · {FONDO}"]')
+    assert _celdas(justo_en_cero) == ("$250.00", "$250.00", "$0.00")
+    assert "data-devuelto-de-mas" not in justo_en_cero
 
 
 # Lo abre quien entra a Pagos en esa obra.

@@ -119,7 +119,7 @@ def _filas(lo_retenido) -> list[tuple[str, str, str, D, D, D]]:
             renglon.saldo.retencion.nombre,
             renglon.saldo.retenido,
             renglon.saldo.devuelto,
-            renglon.por_devolver,
+            renglon.saldo.por_devolver,
         )
         for del_contratista in lo_retenido.contratistas
         for del_contrato in del_contratista.contratos
@@ -295,9 +295,9 @@ def test_lo_devuelto_de_mas_no_queda_por_devolver_en_negativo_ni_resta_de_los_to
         D("3264.19"),
     )
     (renglon,) = lo_retenido.contratistas[-1].contratos[0].renglones
-    assert renglon.falta_lo_retenido_al_alta
+    assert renglon.saldo.devuelto_de_mas
     # Control: el C-1, que devolvió menos de lo retenido, no.
-    assert not any(r.falta_lo_retenido_al_alta for r in lo_retenido.contratistas[0].renglones)
+    assert not any(r.saldo.devuelto_de_mas for r in lo_retenido.contratistas[0].renglones)
 
 
 def test_sin_contratos_con_retenciones_no_hay_filas(obra):

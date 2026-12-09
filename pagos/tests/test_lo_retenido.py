@@ -35,7 +35,7 @@ def _filas(lectura) -> list[tuple]:
             renglon.saldo.retencion.nombre,
             renglon.saldo.retenido,
             renglon.saldo.devuelto,
-            renglon.por_devolver,
+            renglon.saldo.por_devolver,
         )
         for de_la_obra in lectura.obras
         for del_contratista in de_la_obra.contratistas
@@ -195,12 +195,12 @@ def test_lo_devuelto_de_mas_queda_en_cero_avisa_y_no_resta_del_total_de_arboleda
 
     pintores = _del_contratista(arboleda, PINTORES)
     (renglon,) = pintores.renglones
-    assert (renglon.saldo.devuelto, renglon.por_devolver) == (D("300.00"), D("0"))
-    assert renglon.falta_lo_retenido_al_alta
+    assert (renglon.saldo.devuelto, renglon.saldo.por_devolver) == (D("300.00"), D("0"))
+    assert renglon.saldo.devuelto_de_mas
     assert arboleda.total.por_devolver == D("2000.00")
     # Control: el C-1, que devolvió menos de lo retenido, no avisa.
     assert not any(
-        r.falta_lo_retenido_al_alta for r in _del_contratista(arboleda, ELECTRICOS).renglones
+        r.saldo.devuelto_de_mas for r in _del_contratista(arboleda, ELECTRICOS).renglones
     )
 
 

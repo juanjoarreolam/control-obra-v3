@@ -925,13 +925,19 @@ un destajo. Dominio en `subcontratos.estimaciones` y `subcontratos.caratula`.
   sobrescriben con motivo y un monto de cero o más: lo retenido se le regresa al contratista con
   una devolución, no con una retención negativa («liberación de retención» es solo la del
   cliente). Los saldos arrancan en los de la fecha de alta y se leen por retención: retenido,
-  devuelto y por devolver. Con todo en cero (un destajo) el líquido es el importe.
+  devuelto y por devolver. Lo por devolver no baja de cero en ningún lado: a una retención que se
+  devolvió de más (una liberación que la migración pasó a devolución, de un contrato sin lo
+  retenido a la fecha de alta) le queda $0.00, y la carátula avisa junto a él «Se le devolvió más
+  de lo retenido.»; lo pone el saldo de la retención (`caratula.SaldoDeRetencion`) y lo heredan
+  la devolución, Lo retenido y el reporte de pagos. Con todo en cero (un destajo) el líquido es el
+  importe.
 - **Devoluciones de retención**: en el borrador, de una de las retenciones del contrato y por un
   monto mayor que cero, sin rebasar lo que tiene por devolver (lo de la fecha de alta, más lo
   retenido en las autorizadas, menos lo devuelto en ellas y en las demás devoluciones del
-  borrador; lo que retiene el propio borrador no cuenta), que se ve junto a cada retención. Se
-  quita mientras es borrador. Las deducciones son descuentos que no se devuelven, y el borrador y
-  la estimación lo dicen.
+  borrador; lo que retiene el propio borrador no cuenta, y nunca es menos de cero), que se ve
+  junto a cada retención; la devuelta de más dice $0.00 y avisa «Se le devolvió más de lo
+  retenido.», y su devolución se rechaza con $0.00 por devolver. Se quita mientras es borrador.
+  Las deducciones son descuentos que no se devuelven, y el borrador y la estimación lo dicen.
 - El borrador **no guarda lo calculado**: se arma al abrirlo. Uno por contrato y ninguno mientras
   otra está por autorizar. Con importe negativo no se envía, aunque devuelva: lo que bajó queda
   **por descontar** y se resta del importe de la siguiente. Con importe cero solo se envía si
@@ -944,7 +950,8 @@ un destajo. Dominio en `subcontratos.estimaciones` y `subcontratos.caratula`.
   aritmética de la carátula; `pagos.lo_retenido` elige los contratos con los filtros de empresa,
   «Sin empresa» incluida, y de obra). Una retención devuelta de más (una liberación que la
   migración pasó a devolución, de un contrato sin lo retenido a la fecha de alta) queda en $0.00
-  por devolver, no resta de los totales y avisa que falta capturar lo retenido a la fecha de alta.
+  por devolver, como en la carátula y en la devolución, no resta de los totales ni del pasivo del
+  reporte de pagos y avisa con el mismo texto: «Se le devolvió más de lo retenido.».
   El contrato sigue mostrando sus retenciones y lo retenido a la fecha de alta, y la carátula de
   cada estimación, lo retenido, lo devuelto y lo por devolver de cada una.
 - **Enviar** congela renglones y carátula, con cada retención y sus devoluciones: un cambio

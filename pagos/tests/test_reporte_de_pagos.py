@@ -16,7 +16,12 @@ from pagos import fechas, reporte
 from pagos.filtro import SIN_EMPRESA
 from pagos.reporte import QUINCENA, SEMANA
 from pagos.tests.casos_del_reporte import Reporte, dia
-from subcontratos.models import AnticipoDelContrato, ContratoConContratista
+from subcontratos.models import (
+    AnticipoDelContrato,
+    ContratoConContratista,
+    DevolucionDeRetencion,
+)
+from subcontratos.tests.utiles import autorizada_a_mano
 
 pytestmark = pytest.mark.django_db
 
@@ -393,6 +398,35 @@ def test_lo_retenido_al_alta_de_un_contrato_autorizado_el_9_nov_no_entra_al_cier
         solo_retenido.retenido,
     ) == (D("0.00"), D("0.00"), D("0.00"), D("1500.00"))
     assert al_15.retenido == D("1906.00")
+
+
+def test_lo_devuelto_de_mas_de_otro_contrato_no_resta_de_lo_retenido_del_grupo(c):
+    """Otro contrato de Arboleda con Robledo, autorizado el 20 oct, con «Fondo de garantía» sin
+    nada retenido y una estimación autorizada hoy que devuelve $300.00 de él, directo en la base:
+    la app no deja devolver más de lo retenido, pero así deja la migración `0012` a un contrato
+    que liberó retención."""
+    antes = reporte.de(c.contabilidad, SEMANA, dia(11, 16))
+    assert (_del_grupo(c, antes, "Arboleda-Robledo").retenido, antes.retenido) == (
+        D("406.00"),
+        D("406.00"),
+    )
+    de_mas = c.otro_contrato(c.arboleda, dia(10, 20), retenido_al_alta="0")
+    DevolucionDeRetencion.objects.create(
+        estimacion=autorizada_a_mano(de_mas, c.control, 1, "300"),
+        retencion=de_mas.retenciones.get(),
+        monto=D("300"),
+    )
+
+    lectura = reporte.de(c.contabilidad, SEMANA, dia(11, 16))
+
+    # Una suma sin piso daría $106.00.
+    assert (_del_grupo(c, lectura, "Arboleda-Robledo").retenido, lectura.retenido) == (
+        D("406.00"),
+        D("406.00"),
+    )
+    # Control: la estimación que devuelve sí entra al reporte, en el pasivo del grupo.
+    del_grupo = _del_grupo(c, lectura, "Arboleda-Robledo")
+    assert de_mas in [r.contrato for r in (*del_grupo.de_lo_vencido, *del_grupo.de_lo_por_vencer)]
 
 
 def test_un_pago_de_hoy_con_fecha_7_nov_cambia_la_semana_del_2_al_8_nov(c):

@@ -16,7 +16,11 @@ import pytest
 
 from avance.tests.utiles import el_maistro
 from subcontratos import estimaciones
-from subcontratos.models import RetencionDelContrato
+from subcontratos.models import (
+    DevolucionDeRetencion,
+    EstadoDeEstimacion,
+    RetencionDelContrato,
+)
 from subcontratos.tests.utiles import (
     FONDO,
     FONDO_DE_ANTES_Y_VICIOS,
@@ -124,6 +128,33 @@ def test_la_devolucion_no_rebasa_lo_que_la_retencion_tiene_por_devolver(con_una_
     ):
         estimaciones.agregar_devolucion(con_una_autorizada, fondo, monto=D("3617.29"))
     assert estimaciones.borrador(con_una_autorizada).caratula.actual.devoluciones == ()
+
+
+def test_a_la_devuelta_de_mas_la_rechaza_con_cero_por_devolver_y_el_tope_es_por_retencion(
+    con_una_autorizada,
+):
+    # $4,000.00 devueltos de Fondo en la Estimación 1, directo en la base: la app no deja devolver
+    # más de lo retenido, pero así deja la migración `0012` a un contrato que liberó retención.
+    fondo, vicios = (_retencion(con_una_autorizada, n) for n in (FONDO, VICIOS))
+    DevolucionDeRetencion.objects.create(
+        estimacion=con_una_autorizada.estimaciones.get(estado=EstadoDeEstimacion.AUTORIZADA),
+        retencion=fondo,
+        monto=D("4000"),
+    )
+
+    with pytest.raises(estimaciones.EstimacionRechazada) as rechazo:
+        estimaciones.agregar_devolucion(con_una_autorizada, fondo, monto=D("0.01"))
+    assert str(rechazo.value) == f"{FONDO} tiene $0.00 por devolver: la devolución no lo rebasa."
+    assert estimaciones.borrador(con_una_autorizada).caratula.actual.devoluciones == ()
+    # Control: Vicios ocultos tiene su propio tope.
+    with pytest.raises(estimaciones.EstimacionRechazada) as rechazo:
+        estimaciones.agregar_devolucion(con_una_autorizada, vicios, monto=D("246.92"))
+    assert str(rechazo.value) == (
+        f"{VICIOS} tiene $246.91 por devolver: la devolución no lo rebasa."
+    )
+    estimaciones.agregar_devolucion(con_una_autorizada, vicios, monto=D("246.91"))
+    fila = estimaciones.borrador(con_una_autorizada).caratula.actual
+    assert [(d.retencion.nombre, d.monto) for d in fila.devoluciones] == [(VICIOS, D("246.91"))]
 
 
 def _por_devolver(contenido) -> dict[str, D]:

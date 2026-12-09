@@ -47,10 +47,10 @@
                     <tr data-renglon="{{ del_contrato.contrato.folio }} · {{ renglon.saldo.retencion.nombre }}">
                       <td>{{ del_contratista.contratista }}</td>
                       <td class="celda--folio">{% if de_la_obra.obra.pk in con_contratos %}<a class="folio" href="{% url 'subcontratos:contrato' del_contrato.contrato.pk %}">{{ del_contrato.contrato.folio }}</a>{% else %}{{ del_contrato.contrato.folio }}{% endif %}</td>
-                      <td class="celda--titulo">{{ renglon.saldo.retencion.nombre }}{% if renglon.falta_lo_retenido_al_alta %}<br><span class="tenue" data-falta-lo-retenido-al-alta>Se le devolvió más de lo retenido: falta capturar lo retenido a la fecha de alta.</span>{% endif %}</td>
+                      <td class="celda--titulo">{{ renglon.saldo.retencion.nombre }}{% if renglon.saldo.devuelto_de_mas %}<br><span class="tenue" data-devuelto-de-mas>Se le devolvió más de lo retenido.</span>{% endif %}</td>
                       <td class="numero" data-retenido>{{ renglon.saldo.retenido|pesos }}</td>
                       <td class="numero" data-devuelto>{{ renglon.saldo.devuelto|pesos }}</td>
-                      <td class="numero" data-por-devolver>{{ renglon.por_devolver|pesos }}</td>
+                      <td class="numero" data-por-devolver>{{ renglon.saldo.por_devolver|pesos }}</td>
                     </tr>
                   {% endfor %}
                 {% endfor %}

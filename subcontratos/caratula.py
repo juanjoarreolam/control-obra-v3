@@ -11,7 +11,9 @@ destajo con todo en cero (entonces el líquido es el importe).
                                                  # consulta (la lee el reporte por pagar)
     devuelto_en_cada_estimacion() -> expresión   # Σ devoluciones de retención de cada una
     Caratula.por_retencion -> [SaldoDeRetencion]   # lo retenido, lo devuelto y lo por devolver
-                                                   # de cada una del contrato
+                                                   # (nunca menos de cero; `devuelto_de_mas`
+                                                   # si se le devolvió más de lo retenido) de
+                                                   # cada una del contrato
     Caratula.para_devolver -> [SaldoDeRetencion]   # el tope de una devolución más en la estimación
     saldos_autorizados(contratos, al=None) -> {pk: [SaldoDeRetencion]}
                                                    # los de `por_retencion` hasta la última
@@ -142,7 +144,13 @@ class Fila:
 @dataclass(frozen=True)
 class SaldoDeRetencion:
     """Lo que lleva una retención del contrato: lo retenido (con lo de la fecha de alta), lo
-    devuelto y lo que le queda por devolver."""
+    devuelto y lo que le queda por devolver, que nunca es menos de cero.
+
+    Si se le devolvió más de lo retenido (`devuelto_de_mas`: una liberación que la migración
+    `0012` pasó a devolución, de un contrato al que no se le capturó lo retenido a la fecha de
+    alta), lo por devolver es cero. Este es el único piso y el único predicado: la carátula, la
+    devolución del borrador (su selector y su tope), Lo retenido y el pasivo del reporte de pagos
+    los leen de aquí."""
 
     retencion: RetencionDelContrato
     retenido: Decimal
@@ -150,7 +158,12 @@ class SaldoDeRetencion:
 
     @property
     def por_devolver(self) -> Decimal:
-        return self.retenido - self.devuelto
+        return max(self.retenido - self.devuelto, CERO)
+
+    @property
+    def devuelto_de_mas(self) -> bool:
+        """Se le devolvió más de lo retenido."""
+        return self.devuelto > self.retenido
 
 
 def _saldos(retenciones, filas) -> list[SaldoDeRetencion]:
