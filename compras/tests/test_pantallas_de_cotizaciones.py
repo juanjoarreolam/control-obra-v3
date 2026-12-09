@@ -24,7 +24,7 @@ from cuentas.acciones import Accion
 from cuentas.tests.montos import muestra_monto
 from obras.tests.utiles import asignar, con_rol, crear_administrador, crear_usuario
 from tests.consultas import anotar_consultas, roles_leidos
-from tests.elementos import elemento, elementos, texto
+from tests.elementos import elemento, elementos, mensajes, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -402,6 +402,29 @@ def test_compras_elige_el_proveedor_en_el_comparativo(client, g, cemento):
     assert comparativo.de(cemento).elegida.proveedor == cemex
     client.force_login(g.residente)
     assert client.post(url, {"proveedor": cemex.pk}).status_code == 403
+
+
+@pytest.mark.parametrize(
+    "proveedor",
+    ["²", "abc", "1" * 4301, "999999999"],
+    ids=["superindice", "texto", "4301-cifras", "no-existe"],
+)
+def test_elegir_un_proveedor_que_no_es_un_pk_pide_elegirlo(client, g, cemento, proveedor):
+    """«abc», «²» y 4,301 cifras (más de las que `int` lee) daban error 500; como un proveedor que
+    no existe, piden elegir uno."""
+    _requisitar(g, cemento, "3")
+    _cotizar(g, "Cemex", Precio(cemento, D("195")))
+    _cotizar(g, "Holcim", Precio(cemento, D("190")))
+    cemex = proveedores.buscar("Cemex")
+    client.force_login(g.compras)
+    url = reverse("compras:comparativo_de_insumo", args=[cemento.pk])
+
+    respuesta = client.post(url, {"proveedor": proveedor}, follow=True)
+
+    assert mensajes(respuesta.text) == ["Elige un proveedor."]
+    # Control: el proveedor que cotizó se elige.
+    client.post(url, {"proveedor": cemex.pk})
+    assert comparativo.de(cemento).elegida.proveedor == cemex
 
 
 def test_con_una_sola_cotizacion_el_insumo_queda_listo_para_pedir(client, g, cemento):

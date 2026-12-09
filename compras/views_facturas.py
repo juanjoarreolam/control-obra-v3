@@ -30,6 +30,7 @@ from compras import acceso, cuadre, facturas, proveedores, token_del_script
 from compras import bandeja as bandeja_de_facturas
 from compras.forms import FormularioDeProveedor
 from compras.models import Comprobante, Empresa, Pedido, SituacionDeLaFactura, TipoDeComprobante
+from cuentas import enviados
 
 
 def bandeja(request):
@@ -91,9 +92,8 @@ def ligar_factura(request, pk):
     acceso.FACTURAS.exigir_en_alguna(request.user, envia=True)
     factura = get_object_or_404(bandeja_de_facturas.mostrados(), pk=pk)
     a_la_factura = _en_la_bandeja(factura, elegida=factura)
-    try:
-        pedido = Pedido.objects.get(pk=int(request.POST.get("pedido", "")))
-    except (ValueError, Pedido.DoesNotExist):
+    pedido = Pedido.objects.filter(pk=enviados.entero(request.POST.get("pedido"))).first()
+    if pedido is None:
         messages.error(request, "Elige el pedido al que se liga la factura.")
         return redirect(a_la_factura)
     try:

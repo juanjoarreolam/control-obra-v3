@@ -142,6 +142,21 @@ def test_una_clave_repetida_no_se_da_de_alta(client, admin, robledo):
 # Armar y emitir.
 
 
+@pytest.mark.parametrize(
+    "proveedor", ["²", "abc", "1" * 4301, "0"], ids=["superindice", "texto", "4301-cifras", "cero"]
+)
+def test_el_pedido_nuevo_de_un_proveedor_que_no_es_un_pk_da_404(client, g, cemex, proveedor):
+    """«abc», «²» y 4,301 cifras (más de las que `int` lee) daban error 500; como `?proveedor=0`,
+    ningún proveedor: 404."""
+    _listo_para_pedir(g, cemex)
+    client.force_login(g.compras)
+    url = reverse("compras:nuevo_pedido", args=[g.obra.pk])
+
+    assert client.get(url, {"proveedor": proveedor}).status_code == 404
+    # Control: con el proveedor de lo listo para pedir, la pantalla sale.
+    assert client.get(url, {"proveedor": cemex.pk}).status_code == 200
+
+
 def test_compras_arma_el_pedido_de_lo_listo_para_pedir_con_la_empresa_propuesta(
     client, g, cemex, robledo
 ):
