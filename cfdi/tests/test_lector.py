@@ -247,6 +247,20 @@ def test_rechaza_lo_que_no_es_un_cfdi_40_timbrado_con_su_motivo(contenido, motiv
         ),
         ("ingreso", (b'TasaOCuota="0.160000" Importe="1310.24"/>', b'TasaOCuota="NaN"/>'), "Tasa"),
         ("pago", (b'NumParcialidad="2"', b'NumParcialidad="segunda"'), "NumParcialidad"),
+        # Solo dígitos ASCII y no más de 18: «²» y «٣» son dígitos para `str`, e `int` no lee
+        # más de 4,300 cifras (lanzaba ValueError, no el rechazo).
+        ("pago", (b'NumParcialidad="2"', 'NumParcialidad="²"'.encode()), "NumParcialidad"),
+        ("pago", (b'NumParcialidad="2"', 'NumParcialidad="٣"'.encode()), "NumParcialidad"),
+        (
+            "pago",
+            (b'NumParcialidad="2"', b'NumParcialidad="%s"' % (b"1" * 4301)),
+            "NumParcialidad en DoctoRelacionado no es un número: «1{4301}».",
+        ),
+        (
+            "pago",
+            (b'NumParcialidad="2"', b'NumParcialidad="1000000000000000000"'),
+            "NumParcialidad en DoctoRelacionado no es un número: «1000000000000000000».",
+        ),
     ],
     ids=[
         "monto con letra",
@@ -257,6 +271,10 @@ def test_rechaza_lo_que_no_es_un_cfdi_40_timbrado_con_su_motivo(contenido, motiv
         "timbrado con zona",
         "tasa NaN",
         "parcialidad",
+        "parcialidad con superindice",
+        "parcialidad con digito arabigo",
+        "parcialidad de 4301 cifras",
+        "parcialidad de 19 cifras",
     ],
 )
 def test_un_cfdi_incompleto_o_con_un_dato_ilegible_se_rechaza_con_su_motivo(xml, cambio, motivo):
@@ -267,6 +285,19 @@ def test_un_cfdi_incompleto_o_con_un_dato_ilegible_se_rechaza_con_su_motivo(xml,
 
     with pytest.raises(CfdiRechazado, match=motivo):
         leer(contenido)
+
+
+def test_la_parcialidad_se_lee_con_ceros_a_la_izquierda_y_hasta_18_cifras():
+    """Control del rechazo de arriba: lo que sí es un número se sigue leyendo."""
+    pago = _xml("pago")
+    assert pago.count(b'NumParcialidad="1"') == 1
+
+    def parcialidad(escrita: bytes) -> int:
+        leido = leer(pago.replace(b'NumParcialidad="1"', b'NumParcialidad="%s"' % escrita))
+        return leido.documentos_pagados[0].parcialidad
+
+    assert parcialidad(b"007") == 7
+    assert parcialidad(b"999999999999999999") == 999_999_999_999_999_999
 
 
 def test_un_xml_de_justo_2_mb_si_se_lee():

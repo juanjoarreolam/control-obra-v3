@@ -31,9 +31,11 @@ parámetro de la función del mismo archivo que lo recibe. No ve:
 
 La guarda recorre el código de producción con el recorrido común de las guardas
 (`tests/recorrido.py`), que poda al bajar: no entra a las carpetas ocultas (`.claude` guarda los
-worktrees de los agentes; `.venv`, `.git`), a las pruebas ni a las migraciones. Salta los paquetes
-sin Django (`cfdi`, `sat`, `SIN_DJANGO` de `tests/arquitectura.py`): no pueden importar `cuentas`
-y no leen lo que manda el navegador."""
+worktrees de los agentes; `.venv`, `.git`), a las pruebas ni a las migraciones. En los paquetes sin
+Django (`cfdi`, `sat`, `SIN_DJANGO` de `tests/arquitectura.py`), que no leen lo que manda el
+navegador ni pueden importar `cuentas`, solo busca la pregunta de dígitos seguida de `int` (el
+`NumParcialidad` de un XML tiraba la subida de facturas con 4,301 cifras), y su mensaje no manda
+al lector."""
 
 import ast
 import functools
@@ -45,9 +47,13 @@ from tests.arquitectura import SIN_DJANGO
 from tests.recorrido import archivos
 
 RAIZ = Path(__file__).resolve().parent.parent
-_FUERA = {"tests", "migrations", "node_modules", "staticfiles", *SIN_DJANGO}
+_FUERA = {"tests", "migrations", "node_modules", "staticfiles"}
 
 PREGUNTA_SI_ES_DIGITO = "pregunta si son dígitos y luego int (usa cuentas.enviados.entero)"
+PREGUNTA_SIN_CUENTAS = (
+    "pregunta si son dígitos y luego int: «²» pasa la pregunta e int no lee más de 4,300 cifras "
+    "(pide dígitos ASCII con un tope de largo, como cfdi/lector.py)"
+)
 INT_DE_LO_CRUDO = "lee con int lo que mandó el navegador (usa cuentas.enviados.entero)"
 INT_DEL_GRUPO = "lee con int el grupo de una expresión regular (usa cuentas.enviados.entero)"
 PK_CRUDO = "filtra por pk con lo que mandó el navegador sin leerlo (usa cuentas.enviados.entero)"
@@ -332,6 +338,11 @@ def _a_un_pk(alcance, crudos: _SinLeer) -> set[int]:
 def recetas(relativo: str, codigo: str) -> list[str]:
     """Las líneas de `relativo` que leen a mano el entero que mandó el navegador."""
     arbol = ast.parse(codigo)
+    if relativo.split("/")[0] in SIN_DJANGO:
+        # No leen lo que manda el navegador ni pueden importar `cuentas`: de las recetas, solo
+        # la pregunta de dígitos (un dato de un XML), con un mensaje que no manda al lector.
+        preguntas = sorted(_preguntas_y_luego_int(arbol))
+        return [f"{relativo}:{linea}: {PREGUNTA_SIN_CUENTAS}" for linea in preguntas]
     encontradas = {(linea, PREGUNTA_SI_ES_DIGITO) for linea in _preguntas_y_luego_int(arbol)}
     try:
         for alcance, crudos in _crudos(arbol).items():
@@ -624,6 +635,42 @@ class Formulario:
     assert recetas("compras/ejemplo.py", codigo) == []
 
 
+def test_en_los_paquetes_sin_django_solo_busca_la_pregunta_de_digitos_y_no_manda_a_cuentas():
+    codigo = """
+def _documento_pagado(nodo):
+    parcialidad = _texto(nodo, "NumParcialidad")
+    if not parcialidad.isdecimal():
+        raise CfdiRechazado("no es un número")
+    return int(parcialidad)
+"""
+    assert recetas("cfdi/ejemplo.py", codigo) == [f"cfdi/ejemplo.py:4: {PREGUNTA_SIN_CUENTAS}"]
+    assert recetas("sat/ejemplo.py", codigo) == [f"sat/ejemplo.py:4: {PREGUNTA_SIN_CUENTAS}"]
+    assert "cuentas" not in PREGUNTA_SIN_CUENTAS
+    # En una app, la misma receta manda al lector de `cuentas`.
+    assert recetas("compras/ejemplo.py", codigo) == [
+        f"compras/ejemplo.py:4: {PREGUNTA_SI_ES_DIGITO}"
+    ]
+
+    legitimo = """
+_ENTERO = re.compile(r"[0-9]{1,18}")
+_ESPERA = re.compile(r"en (\\d+) minutos")
+
+def _documento_pagado(nodo):
+    parcialidad = _texto(nodo, "NumParcialidad")
+    if not _ENTERO.fullmatch(parcialidad):
+        raise CfdiRechazado("no es un número")
+    return int(parcialidad)
+
+def _espera(respuesta_del_sat):
+    # No es lo que mandó el navegador: aquí el grupo de una expresión regular no se marca.
+    m = _ESPERA.search(respuesta_del_sat)
+    return int(m[1]) if m else 0
+"""
+    assert recetas("cfdi/ejemplo.py", legitimo) == []
+    # Control: en una app, ese grupo leído con int sí se marca.
+    assert recetas("compras/ejemplo.py", legitimo) == [f"compras/ejemplo.py:14: {INT_DEL_GRUPO}"]
+
+
 def test_el_lector_de_cuentas_y_el_arbol_no_la_ponen_roja():
     revisados = {archivo.relative_to(RAIZ).as_posix() for archivo in _archivos()}
     lector = RAIZ / "cuentas" / "enviados.py"
@@ -633,7 +680,8 @@ def test_el_lector_de_cuentas_y_el_arbol_no_la_ponen_roja():
     # Control: la guarda sí revisa las vistas que tuvieron la receta.
     assert {"avance/views.py", "compras/views_pedidos.py", "almacen/views_ajustes.py"} <= revisados
     assert not any("/tests/" in r or "/migrations/" in r for r in revisados)
-    assert not any(r.split("/")[0] in SIN_DJANGO for r in revisados)
+    # También los paquetes sin Django, por la pregunta de dígitos.
+    assert {"cfdi/lector.py", "sat/descarga.py"} <= revisados
 
 
 def test_la_guarda_no_entra_a_las_carpetas_que_no_revisa(monkeypatch):
