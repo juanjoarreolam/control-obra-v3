@@ -18,6 +18,7 @@ from django.urls import reverse
 
 from avance.tests.utiles import el_maistro
 from subcontratos import estimaciones
+from subcontratos.caratula import SE_LE_DEVOLVIO_DE_MAS
 from subcontratos.models import DevolucionDeRetencion, EstadoDeEstimacion
 from subcontratos.tests.utiles import (
     FONDO,
@@ -310,8 +311,6 @@ def test_la_estimacion_sin_deducciones_tambien_dice_que_no_se_devuelven(
 # y en el tope, y lo dicen la carátula, junto a su $0.00, y una nota junto al selector; cada
 # pantalla le pregunta al saldo que ella lee.
 
-DE_MAS = "Se le devolvió más de lo retenido."
-
 
 def _devuelto_en_la_1(elegido, monto: str):
     """La Estimación 1, autorizada, con una devolución de `monto` de Fondo puesta directo en la
@@ -355,8 +354,11 @@ def test_la_caratula_de_la_autorizada_dice_cero_por_devolver_y_avisa_lo_devuelto
 
     html = client.get(_url("estimacion", autorizada.pk)).text
 
-    assert _saldos(html, FONDO) == ("$3,617.28", "$4,000.00", f"$0.00 {DE_MAS}")
-    assert texto(elemento(_por_devolver(html, FONDO), "[data-devuelto-de-mas]")) == DE_MAS
+    assert _saldos(html, FONDO) == ("$3,617.28", "$4,000.00", f"$0.00 {SE_LE_DEVOLVIO_DE_MAS}")
+    assert (
+        texto(elemento(_por_devolver(html, FONDO), "[data-devuelto-de-mas]"))
+        == SE_LE_DEVOLVIO_DE_MAS
+    )
     # Control: Vicios ocultos no se devolvió de más y no avisa.
     assert _saldos(html, VICIOS) == ("$246.91", "$0.00", "$246.91")
     assert "data-devuelto-de-mas" not in _por_devolver(html, VICIOS)
@@ -391,7 +393,7 @@ def test_el_borrador_cuenta_lo_que_retiene_en_su_caratula_y_su_selector_si_avisa
         f"{FONDO} · $0.00 por devolver",
         f"{VICIOS} · $246.91 por devolver",
     ]
-    assert _notas_del_selector(html) == [f"{FONDO} · {DE_MAS}"]
+    assert _notas_del_selector(html) == [f"{FONDO} · {SE_LE_DEVOLVIO_DE_MAS}"]
 
 
 def test_la_caratula_del_borrador_devuelta_de_mas_dice_cero_y_avisa(
@@ -401,8 +403,11 @@ def test_la_caratula_del_borrador_devuelta_de_mas_dice_cero_y_avisa(
 
     html = _borrador(client, control, con_una_autorizada)
 
-    assert _saldos(html, FONDO) == ("$4,234.56", "$4,380.03", f"$0.00 {DE_MAS}")
-    assert texto(elemento(_por_devolver(html, FONDO), "[data-devuelto-de-mas]")) == DE_MAS
+    assert _saldos(html, FONDO) == ("$4,234.56", "$4,380.03", f"$0.00 {SE_LE_DEVOLVIO_DE_MAS}")
+    assert (
+        texto(elemento(_por_devolver(html, FONDO), "[data-devuelto-de-mas]"))
+        == SE_LE_DEVOLVIO_DE_MAS
+    )
     # Control: Vicios ocultos, en la misma carátula, no avisa.
     assert "data-devuelto-de-mas" not in _por_devolver(html, VICIOS)
     assert texto(_por_devolver(html, VICIOS)) == "$493.82"

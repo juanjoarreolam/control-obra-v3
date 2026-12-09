@@ -15,6 +15,7 @@ destajo con todo en cero (entonces el líquido es el importe).
                                                    # si se le devolvió más de lo retenido) de
                                                    # cada una del contrato
     Caratula.para_devolver -> [SaldoDeRetencion]   # el tope de una devolución más en la estimación
+    SE_LE_DEVOLVIO_DE_MAS                          # la nota de un saldo devuelto de más
     saldos_autorizados(contratos, al=None) -> {pk: [SaldoDeRetencion]}
                                                    # los de `por_retencion` hasta la última
                                                    # autorizada (con `al`, hasta ese día), de
@@ -162,8 +163,14 @@ class SaldoDeRetencion:
 
     @property
     def devuelto_de_mas(self) -> bool:
-        """Se le devolvió más de lo retenido."""
+        """Lo devuelto rebasa lo retenido."""
         return self.devuelto > self.retenido
+
+
+# La nota que acompaña al $0.00 de un saldo devuelto de más (`SaldoDeRetencion.devuelto_de_mas`),
+# escrita solo aquí: las plantillas la piden con `{% nota_de_lo_devuelto_de_mas %}`
+# (`templatetags/del_subcontrato.py`).
+SE_LE_DEVOLVIO_DE_MAS = "Se le devolvió más de lo retenido."
 
 
 def _saldos(retenciones, filas) -> list[SaldoDeRetencion]:

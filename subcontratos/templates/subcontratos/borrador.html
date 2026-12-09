@@ -137,7 +137,7 @@
               <div>
                 {{ form_de_devolucion.retencion.as_field_group }}
                 {% for retencion in form_de_devolucion.devueltas_de_mas %}
-                  <p class="helptext" data-devuelto-de-mas>{{ retencion.nombre }} · Se le devolvió más de lo retenido.</p>
+                  <p class="helptext" data-devuelto-de-mas>{{ retencion.nombre }} · {% nota_de_lo_devuelto_de_mas %}</p>
                 {% endfor %}
               </div>
               <div>{{ form_de_devolucion.monto.as_field_group }}</div>

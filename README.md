@@ -929,8 +929,9 @@ un destajo. Dominio en `subcontratos.estimaciones` y `subcontratos.caratula`.
   devolvió de más (una liberación que la migración pasó a devolución, de un contrato sin lo
   retenido a la fecha de alta) le queda $0.00, y la carátula avisa junto a él «Se le devolvió más
   de lo retenido.»; lo pone el saldo de la retención (`caratula.SaldoDeRetencion`) y lo heredan
-  la devolución, Lo retenido y el reporte de pagos. Con todo en cero (un destajo) el líquido es el
-  importe.
+  la devolución, Lo retenido y el reporte de pagos. Esa nota está escrita una vez
+  (`caratula.SE_LE_DEVOLVIO_DE_MAS`) y las plantillas la piden con
+  `{% nota_de_lo_devuelto_de_mas %}`. Con todo en cero (un destajo) el líquido es el importe.
 - **Devoluciones de retención**: en el borrador, de una de las retenciones del contrato y por un
   monto mayor que cero, sin rebasar lo que tiene por devolver (lo de la fecha de alta, más lo
   retenido en las autorizadas, menos lo devuelto en ellas y en las demás devoluciones del

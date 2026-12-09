@@ -6,6 +6,7 @@ import datetime
 from decimal import Decimal as D
 
 import pytest
+from django.template import Context, Template
 
 from avance.tests.utiles import el_maistro
 from subcontratos import caratula, contratos, estimaciones
@@ -292,3 +293,11 @@ def test_lo_por_devolver_no_baja_de_cero_y_el_saldo_dice_si_se_devolvio_de_mas(
     saldo = caratula.SaldoDeRetencion(RetencionDelContrato(nombre=FONDO), D(retenido), D(devuelto))
 
     assert (saldo.por_devolver, saldo.devuelto_de_mas) == (D(por_devolver), de_mas)
+
+
+def test_la_nota_de_lo_devuelto_de_mas_dice_que_se_le_devolvio_mas_de_lo_retenido():
+    """El texto exacto, escrito una vez: las pruebas de cada pantalla lo leen de su fuente."""
+    plantilla = Template("{% load del_subcontrato %}{% nota_de_lo_devuelto_de_mas %}")
+
+    assert plantilla.render(Context()) == "Se le devolvió más de lo retenido."
+    assert caratula.SE_LE_DEVOLVIO_DE_MAS == "Se le devolvió más de lo retenido."

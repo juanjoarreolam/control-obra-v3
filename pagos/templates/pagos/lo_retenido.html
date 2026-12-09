@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% load de_la_pantalla %}
+{% load nota_de_lo_devuelto_de_mas from del_subcontrato %}
 
 {% block titulo %}Lo retenido · Pagos · Control de Obra{% endblock %}
 
@@ -47,7 +48,7 @@
                     <tr data-renglon="{{ del_contrato.contrato.folio }} · {{ saldo.retencion.nombre }}">
                       <td>{{ del_contratista.contratista }}</td>
                       <td class="celda--folio">{% if de_la_obra.obra.pk in con_contratos %}<a class="folio" href="{% url 'subcontratos:contrato' del_contrato.contrato.pk %}">{{ del_contrato.contrato.folio }}</a>{% else %}{{ del_contrato.contrato.folio }}{% endif %}</td>
-                      <td class="celda--titulo">{{ saldo.retencion.nombre }}{% if saldo.devuelto_de_mas %}<br><span class="tenue" data-devuelto-de-mas>Se le devolvió más de lo retenido.</span>{% endif %}</td>
+                      <td class="celda--titulo">{{ saldo.retencion.nombre }}{% if saldo.devuelto_de_mas %}<br><span class="tenue" data-devuelto-de-mas>{% nota_de_lo_devuelto_de_mas %}</span>{% endif %}</td>
                       <td class="numero" data-retenido>{{ saldo.retenido|pesos }}</td>
                       <td class="numero" data-devuelto>{{ saldo.devuelto|pesos }}</td>
                       <td class="numero" data-por-devolver>{{ saldo.por_devolver|pesos }}</td>

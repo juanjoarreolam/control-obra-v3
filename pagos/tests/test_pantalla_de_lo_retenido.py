@@ -11,6 +11,7 @@ import pytest
 from django.urls import NoReverseMatch, reverse
 
 from pagos.tests.casos_de_lo_retenido import ALBANILERIA, ELECTRICOS, PINTORES, Casos
+from subcontratos.caratula import SE_LE_DEVOLVIO_DE_MAS
 from subcontratos.models import DevolucionDeRetencion
 from subcontratos.tests.utiles import FONDO, VICIOS, autorizada_a_mano
 from tests.elementos import columnas, elemento, elementos, texto
@@ -207,7 +208,7 @@ def test_lo_devuelto_de_mas_dice_cero_avisa_y_no_resta_del_total_de_arboleda(cli
     arboleda = _obra(html, "Arboleda")
     de_mas = elemento(arboleda, f'[data-renglon="C-2 · {FONDO}"]')
     assert _celdas(de_mas) == ("$0.00", "$300.00", "$0.00")
-    assert texto(elemento(de_mas, "[data-devuelto-de-mas]")) == "Se le devolvió más de lo retenido."
+    assert texto(elemento(de_mas, "[data-devuelto-de-mas]")) == SE_LE_DEVOLVIO_DE_MAS
     # Lo devuelto de más de Fondo no resta de lo de Vicios ocultos, del mismo contrato, ni de lo
     # del C-3, del mismo contratista: restando saldrían $50.00 de Pintores del Centro, $2,050.00
     # de Arboleda y $4,150.00 en el general.
