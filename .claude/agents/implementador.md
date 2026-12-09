@@ -14,7 +14,9 @@ El brief te da el ticket, la rama de integración (`<rama>`), la carpeta de nota
 
 1. `git fetch origin` y `git switch -c i<ticket> origin/<rama>`; `git log --oneline -1` muestra la punta que dice el brief o una posterior.
 2. Copia el `.env` del checkout principal a la raíz de tu worktree (está en `.gitignore`).
-3. Cada corrida de pytest o de `manage.py` lleva tu base: `POSTGRES_DB=co_t<ticket>`, con `--create-db` la primera vez. pytest va como módulo, `uv run python -m pytest`: Windows bloquea el `pytest.exe` del `.venv`.
+3. Cada corrida de pytest o de `manage.py` lleva tu base: `POSTGRES_DB=co_t<ticket>`. pytest va como módulo, `uv run python -m pytest`: Windows bloquea el `pytest.exe` del `.venv`.
+   - Cada corrida de pytest lleva `--reuse-db`: conserva la base de pruebas entre corridas. Sin él, pytest la crea y la migra cada vez, ~11 s de cada ciclo. Las migraciones nuevas se aplican solas sobre la base conservada.
+   - `--create-db` la rehace: la primera vez, si cambias una migración que ya aplicaste o si la corrida se detiene porque la base llegó sin roles.
 4. Tus scripts, salidas y mensajes de commit van en `<carpeta>/i<ticket>/`.
 
 ## Leer
@@ -36,11 +38,12 @@ La skill `tdd` pide confirmar con el usuario las costuras donde van las pruebas.
 
 Si el ticket trae casos debajo de sus criterios, cada caso es al menos una prueba, un ciclo rojo → verde a la vez, con sus datos y su resultado esperado copiados tal cual. Los casos son el piso: agrega las pruebas que el código pida además. Si un caso contradice la spec, prueba lo que dice la spec y repórtalo con la evidencia.
 
-Corren varios implementadores a la vez en una máquina de 16 GB:
+Corren varios implementadores a la vez en la misma máquina (16 núcleos, 32 GB):
 
 - En cada ciclo rojo → verde, corre solo el archivo de prueba del ciclo, con `-m "not navegador"` salvo que el ciclo sea de una prueba de navegador.
 - La corrida completa va una sola vez, tras fusionar la punta (paso 2 de «Al terminar»): las apps que tocas, más `tests/` para las guardas, con las de navegador. Una prueba de navegador es 8 veces más lenta que las otras: no las corras en los ciclos.
-- Todas van con `-q` y `| tail`. El brief dice si corres solo o con otros implementadores: solo, añade `-n 8 --dist loadfile`; con otros, sin `-n`. Si el brief no lo dice, sin `-n`. Si una base `-n 8` llega sin roles, repite con `--create-db`.
+- Todas van con `-q` y `| tail`. Una corrida de un solo archivo va sin `-n`: arrancar los procesos tarda más que la prueba. Una de más de un archivo va con `-n 4 --dist loadfile`, corran o no otros implementadores.
+- Corre un pytest a la vez en tu worktree: dos a la vez comparten sus archivos y se rompen entre sí.
 - La suite completa la corre el CI del PR, al marcarla lista y con la etiqueta `suite-completa`.
 - Para esperar una corrida larga, usa una sola espera (`until grep -q … ; do sleep 20; done`), nunca llamadas repetidas para preguntar si ya terminó.
 - Lo que lances en segundo plano termina antes de tu informe; `runserver` no se arranca.

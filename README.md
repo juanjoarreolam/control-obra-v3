@@ -50,12 +50,12 @@ como en el CI, las pruebas van a `POSTGRES_PORT`.
 ## Pruebas, lint y arquitectura
 
 ```bash
-uv run pytest                            # todas; --fail-on-template-vars ya va en la configuración
-uv run pytest --reuse-db                 # más rápido: conserva la base de pruebas entre corridas
-uv run pytest -n 8 --dist loadfile --reuse-db   # la suite completa en local: 8 procesos
+uv run pytest                            # todas; --fail-on-template-vars y --reuse-db ya van en la configuración
+uv run pytest --create-db                # rehace la base de pruebas, que --reuse-db conserva entre corridas
+uv run pytest -n 8 --dist loadfile       # la suite completa en local: 8 procesos
 uv run pytest tests/test_arquitectura.py # solo la prueba de arquitectura
 uv run playwright install chromium       # una vez: el Chromium de las pruebas en navegador
-uv run pytest -m navegador -n 8 --dist loadfile --reuse-db   # solo las de navegador (Playwright); sin ellas: -m "not navegador"
+uv run pytest -m navegador -n 8 --dist loadfile   # solo las de navegador (Playwright); sin ellas: -m "not navegador"
 uv run ruff check . && uv run ruff format --check .   # lint (ruff format . para arreglar)
 uv run python manage.py makemigrations --check --dry-run   # migraciones al día
 ```
@@ -94,9 +94,9 @@ un Opus. Para un archivo o un `-k`, sin `-n`. El CI sigue con `-n auto`.
 CI (`.github/workflows/ci.yml`) corre lint, arquitectura y migraciones en cada PR y en cada push
 a `main`. La suite completa, contra un Postgres 16, solo en una PR que no es borrador: al abrirla
 lista o marcarla lista, y al ponerle la etiqueta `suite-completa` y en cada push mientras la
-tenga. Antes de fusionar, trae `main` a la rama si cambió y ponle la etiqueta; en `main` no se
-repite (a mano: `gh workflow run CI --ref main`). Corre en las máquinas de GitHub: el lint, la arquitectura y las migraciones van en un job; después, cada uno en su máquina y
-a la vez, las pruebas en 3 partes (`-n auto --dist loadfile`) y las de navegador en 4 (en serie).
+tenga. `/implement-spec` le pone la etiqueta al marcarla lista; antes de fusionar, trae `main` a la rama
+si cambió. En `main` no se repite (a mano: `gh workflow run CI --ref main`). Corre en las máquinas de GitHub: el lint, la arquitectura y las migraciones van en un job; después, cada uno en su máquina y
+a la vez, las pruebas en 6 partes (`-n auto --dist loadfile`) y las de navegador en 5 (`-n 3 --dist loadfile`).
 `--parte K/N` (`tests/partes.py`, plugin que registra `conftest.py`) deja la parte K de N de lo que eligió `-m`, por
 archivos completos repartidos por número de pruebas; sin ella corre todo, como en local. Para validar el workflow en local:
 `MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/repo" -w /repo rhysd/actionlint:latest`.

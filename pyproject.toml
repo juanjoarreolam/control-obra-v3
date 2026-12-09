@@ -44,7 +44,9 @@ sat = [
 
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "config.settings"
-addopts = "--fail-on-template-vars --strict-markers"
+# --reuse-db conserva la base de pruebas entre corridas: crearla y migrarla son ~11 s de cada una.
+# --create-db la rehace. En el CI la base llega vacía y se crea igual.
+addopts = "--fail-on-template-vars --strict-markers --reuse-db"
 # Una prueba que pasa de 5 minutos vuelca la pila de todos sus hilos (no la mata): un atorón dice dónde.
 faulthandler_timeout = 300
 markers = [

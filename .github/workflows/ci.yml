@@ -33,23 +33,18 @@ concurrency:
   cancel-in-progress: true
 
 # `lint` (el lint, la prueba de arquitectura y las migraciones) corre siempre. La suite completa
-# (`pruebas` y `navegador`, ~65 min facturados) solo en una PR que no es borrador, cuando:
+# (`pruebas` y `navegador`) solo en una PR que no es borrador, cuando:
 #   - se abre ya lista o se marca lista (`gh pr ready`), o
 #   - lleva la etiqueta suite-completa: al ponérsela y en cada push mientras la tenga.
-# Antes de fusionar: trae main a la rama si cambió desde su última suite y ponle la etiqueta
-# (`gh pr edit N --add-label suite-completa`); se fusiona con ese verde. En main no corre: la PR ya
-# la pasó con main adentro (a mano: workflow_dispatch).
-# Antes corría en cada push de una PR lista y en main. Con varias specs a la vez, cada spec que
-# entraba a main obligaba a fusionar main en las demás, y cada fusión repetía la suite: el 3 y 4 dic
-# 2026, 35 suites completas (~2,370 min) en día y medio, 70% de los minutos del mes. Antes aún,
-# cada fusión de un ticket a la PR borrador la corría, unas 5 veces por spec.
+# `/implement-spec` le pone la etiqueta al marcarla lista (CLAUDE.md, «Code review»): desde ahí
+# corre en cada push, el de las pasadas y el de traer main. En main no corre: la PR ya la pasó con
+# main adentro (a mano: workflow_dispatch). El repo es público: los minutos no se cobran, pero la
+# cuenta corre hasta 20 jobs a la vez; una suite son 12, y los de una segunda esperan turno.
 #
-# La suite ya no cabe en una máquina de GitHub (2 núcleos) dentro de un tope razonable: hasta el
-# 24 nov 2026 las pruebas sin navegador tardaban de 11 a 26 min con `-n auto`, con cortes
-# ocasionales en el tope sin fallos, y las de navegador, en serie, ~2.6 s cada una (406 en 17:25
-# de pytest). Por eso cada job corre en partes, una por máquina: `--parte K/N` (tests/partes.py,
-# plugin de conftest.py) deja la parte K de N de lo que eligió `-m`, por archivos completos y
-# repartidos por número de pruebas. N es el largo de la lista `parte` de la matriz
+# Para que la suite tarde ~5 min, cada job corre en partes, una por máquina (4 núcleos y 16 GB):
+# `--parte K/N` (tests/partes.py, plugin de conftest.py) deja la parte K de N de lo que eligió
+# `-m`, por archivos completos y repartidos por número de pruebas. N es el largo de la lista
+# `parte` de la matriz
 # (`strategy.job-total`): para repartir en más partes, se alarga la lista, sin pasar del número de
 # archivos (una parte vacía sale en rojo con «no tests collected»). Con `fail-fast: false`, una
 # parte roja no cancela las demás y la corrida muestra todas las pruebas que fallan. Actions añade
@@ -125,7 +120,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        parte: [1, 2, 3]
+        parte: [1, 2, 3, 4, 5, 6]
     services: *servicios
     env: *entorno
 
@@ -155,13 +150,13 @@ jobs:
     needs: lint
     if: needs.lint.outputs.suite-completa == 'true'
     runs-on: ubuntu-latest
-    # En serie, sin -n: cada proceso levantaría su servidor y su Chromium en una máquina de 2
-    # núcleos.
+    # Tres procesos: cada uno levanta su servidor y su Chromium, y el cuarto núcleo queda para
+    # Postgres.
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        parte: [1, 2, 3, 4]
+        parte: [1, 2, 3, 4, 5]
     services: *servicios
     env: *entorno
 
@@ -180,5 +175,7 @@ jobs:
 
       # Chromium (Playwright) sobre el servidor de pruebas: las que usan el fixture `navegador`.
       - name: Pruebas en navegador
-        run: uv run pytest -m navegador --parte ${{ matrix.parte }}/${{ strategy.job-total }}
+        run: >-
+          uv run pytest -m navegador -n 3 --dist loadfile
+          --parte ${{ matrix.parte }}/${{ strategy.job-total }}
 
