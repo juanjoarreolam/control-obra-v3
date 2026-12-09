@@ -18,7 +18,7 @@ from obras.tests.utiles import (
     crear_usuario,
     nombrar,
 )
-from tests.elementos import elemento
+from tests.elementos import elegida, elemento, opciones
 
 pytestmark = pytest.mark.django_db
 
@@ -444,16 +444,28 @@ def _elegida(selector: str) -> str:
     return opcion
 
 
+def _con_beto(arboleda):
+    """Beto Solís (bsolis), residente en la obra: de alta, alguien a quien elegir."""
+    beto = _en_arboleda("residente", "bsolis", arboleda)
+    nombrar(beto, "Beto", "Solís")
+    return beto
+
+
 def test_al_editar_el_residente_de_baja_sale_elegido_y_marcado_con_el_aviso_del_pdf(client):
     arboleda = crear_obra()
     ana = _con_ana(arboleda)
     _de_baja(ana)
+    beto = _con_beto(arboleda)
 
     selector, ayuda = _editada(client, arboleda)
 
-    elegida = _elegida(selector)
-    assert f'value="{ana.pk}"' in elegida
-    assert "Ana Ruiz (aruiz) · de baja" in elegida
+    assert f'value="{ana.pk}"' in _elegida(selector)
+    # La marca es solo de quien está de baja: Beto, de alta, se ofrece sin ella.
+    assert dict(opciones(selector)) == {
+        "": "Sin residente",
+        str(ana.pk): "Ana Ruiz (aruiz) · de baja",
+        str(beto.pk): "Beto Solís (bsolis)",
+    }
     assert PDF_SIN_CONTACTO in ayuda
 
 
@@ -466,6 +478,19 @@ def test_al_editar_el_residente_de_alta_sale_elegido_sin_marca_ni_aviso(client):
     elegida = _elegida(selector)
     assert f'value="{ana.pk}"' in elegida
     assert "Ana Ruiz (aruiz)" in elegida
+    assert "de baja" not in selector
+    assert "de baja" not in ayuda and "Contacto en obra" not in ayuda
+    assert "Sale con su teléfono en el PDF" in ayuda  # control: la ayuda de siempre
+
+
+def test_al_editar_la_obra_sin_residente_no_hay_marca_ni_aviso_del_pdf(client):
+    arboleda = crear_obra()
+    beto = _con_beto(arboleda)
+
+    selector, ayuda = _editada(client, arboleda)
+
+    assert elegida(selector) == ""
+    assert dict(opciones(selector)) == {"": "Sin residente", str(beto.pk): "Beto Solís (bsolis)"}
     assert "de baja" not in selector
     assert "de baja" not in ayuda and "Contacto en obra" not in ayuda
     assert "Sale con su teléfono en el PDF" in ayuda  # control: la ayuda de siempre
@@ -510,3 +535,15 @@ def test_el_residente_de_alta_es_el_de_la_ficha_y_ninguno_si_esta_de_baja():
     arboleda.refresh_from_db()
     assert arboleda.residente_de_alta is None
     assert arboleda.residente == ana  # la ficha lo conserva hasta que alguien elija otro
+
+
+def test_el_residente_esta_de_baja_solo_si_la_ficha_tiene_uno_que_ya_no_esta_de_alta():
+    arboleda = crear_obra()
+    assert arboleda.residente_de_baja is False  # sin residente no hay a quién cambiar
+    ana = _con_ana(arboleda)
+    assert arboleda.residente_de_baja is False
+
+    _de_baja(ana)
+
+    arboleda.refresh_from_db()
+    assert arboleda.residente_de_baja is True
