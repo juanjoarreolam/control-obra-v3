@@ -254,6 +254,31 @@ def test_las_versiones_anteriores_se_siguen_consultando(client, obra):
     assert "1 pendiente · 2 retirados" in texto(elemento(versiones, "[data-version='2']"))
 
 
+def _version_mostrada(client, presupuesto, version: str):
+    url = reverse("presupuesto:presupuesto", args=[presupuesto.pk])
+    respuesta = client.get(url, {"version": version})
+    assert respuesta.status_code == 200
+    return texto(elemento(respuesta.text, "[data-version-mostrada]"))
+
+
+# El número de `?version=` lo lee `cuentas.enviados` (tarjeta 10 de la revisión del 9 dic 2026):
+# lo que no son dígitos ASCII, o no cabe, muestra la vigente, como «abc». Antes, con `int`, «-1» y
+# uno de 25 cifras daban 404 y «+1» mostraba la versión 1. Decidido: se queda así.
+@pytest.mark.parametrize(
+    "version", ["-1", "+1", "1" * 25, "abc"], ids=["negativo", "con-signo", "25-cifras", "texto"]
+)
+def test_una_version_que_no_se_lee_muestra_la_vigente(client, obra, version):
+    presupuesto = publicar_sintetico(obra).presupuesto
+    publicar_sintetico(obra, modificado_en_opus())
+    _ver(client, "control-de-obra", obra)
+
+    assert _version_mostrada(client, presupuesto, version) == "versión vigente (2)"
+    # Controles: la que existe se muestra; la que no existe da 404.
+    assert _version_mostrada(client, presupuesto, "1") == "versión 1, no vigente"
+    url = reverse("presupuesto:presupuesto", args=[presupuesto.pk])
+    assert client.get(url, {"version": "99"}).status_code == 404
+
+
 def _cambios(html, numero):
     """Lo que dice la columna «Cambios» (la última) del renglón de esa versión."""
     return texto(elemento(html, f"[data-version='{numero}']")).rsplit(" · ", 1)
