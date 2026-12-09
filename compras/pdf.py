@@ -34,7 +34,8 @@ encabezado y una marca de agua en cada hoja), para que no se mande como si sigui
 La franja lleva «Entregar en» (el nombre de la obra y el domicilio de su ficha), «Contacto en
 obra» (el residente de la ficha y su teléfono) y «Compras» (quien creó el pedido y el suyo). Es
 siempre la actual, también en los pedidos ya emitidos (no se copia al emitirlo); sin domicilio o
-sin teléfono sale sin ese renglón, y sin residente (o dado de baja) su columna queda en blanco.
+sin teléfono sale sin ese renglón, y sin residente de alta (`Obra.residente_de_alta`: la ficha
+dice si el suyo está de baja) su columna queda en blanco.
 
 En varias hojas, cada una lleva al pie «Página n de N» y repite el encabezado de la tabla; de la
 segunda en adelante, un renglón arriba dice de qué pedido es. Ni los totales ni la firma pasan
@@ -411,7 +412,7 @@ def _franja_de_entrega(obra, quien_compra) -> Table:
     if obra.domicilio:
         entrega.append(Paragraph(_texto(obra.domicilio), _NORMAL))
     en_obra = []
-    if residente := _residente(obra):
+    if residente := obra.residente_de_alta:
         en_obra = _persona("CONTACTO EN OBRA", residente, _GRANDE)
     franja = Table(
         [[entrega, en_obra, _persona("COMPRAS", quien_compra, _NORMAL)]],
@@ -438,16 +439,10 @@ def _persona(etiqueta: str, usuario, estilo_del_telefono: ParagraphStyle) -> lis
     return datos
 
 
-def _residente(obra):
-    """El residente de la obra que se imprime: el de su ficha, si sigue de alta."""
-    residente = obra.residente
-    return residente if residente and residente.is_active else None
-
-
 def _resumen(pedido: Pedido) -> str:
     """Lo que identifica al pedido en una hoja suelta, además de su folio."""
     partes = [pedido.proveedor.nombre, f"entregar en {pedido.obra.nombre}"]
-    if residente := _residente(pedido.obra):
+    if residente := pedido.obra.residente_de_alta:
         contacto = f"contacto en obra {_nombre(residente)}"
         if residente.telefono:
             contacto += f", {residente.telefono}"
