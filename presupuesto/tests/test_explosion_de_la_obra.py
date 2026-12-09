@@ -380,6 +380,25 @@ def test_el_filtro_de_tipos_vale_en_el_total_y_en_cada_presupuesto(client, obra)
         assert "MO-ALB" not in _claves(suyo)
 
 
+@pytest.mark.parametrize("campo", ["tipos", "presupuestos"])
+def test_un_tipo_o_un_presupuesto_que_no_es_un_entero_se_ignora(client, obra, campo):
+    """4,301 cifras (más de las que `int` lee) daban error 500; como «²» o «abc», se ignoran."""
+    vivienda, _ = obra_de_dos_presupuestos(obra)
+    _quien(client, "compras", obra)
+    bueno = "1" if campo == "tipos" else str(vivienda.pk)
+    consulta = f"?division=partida-de-opus&{campo}={bueno}"
+
+    con_malos = _explosion(client, obra, consulta + f"&{campo}={'1' * 4301}&{campo}=%C2%B2")
+
+    assert _claves(elemento(con_malos, "[data-total]")) == _claves(
+        elemento(_explosion(client, obra, consulta), "[data-total]")
+    )
+    # Control: el filtro bueno sí filtra (sin él, la obra trae más insumos).
+    assert _claves(elemento(con_malos, "[data-total]")) != _claves(
+        elemento(_explosion(client, obra, "?division=partida-de-opus"), "[data-total]")
+    )
+
+
 def test_dividida_un_presupuesto_que_el_filtro_deja_vacio_no_sale(client, obra):
     """La urbanización trae, en lugar de la grava, una bomba de concreto de tipo 4 (Equipo): el
     único insumo de ese tipo en la obra."""
