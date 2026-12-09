@@ -78,6 +78,7 @@ from subcontratos.models import (
     RetencionDeLaEstimacion,
     RetencionDelContrato,
 )
+from subcontratos.tests.utiles import VICIOS, autorizada_a_mano, devolucion_en_la_base
 from tests.a_la_hora import a_las
 
 # El viernes 20 de noviembre de 2026: el día en que se consulta el reporte.
@@ -202,6 +203,18 @@ class Reporte(Casos):
                 contrato=otro, nombre=FONDO, porcentaje=D("5"), retenido_al_alta=D(retenido_al_alta)
             )
         return otro
+
+    def devuelto_de_mas(self) -> ContratoConContratista:
+        """Otro contrato de Arboleda con Robledo (`otro_contrato`, autorizado el 20 oct) con
+        «Fondo de garantía» sin nada retenido y «Vicios ocultos» de 2 % con $200.00 retenidos a su
+        fecha de alta, y su estimación 1, autorizada hoy, que devuelve $300.00 de Fondo
+        (`devolucion_en_la_base`): al contrato le quedan $200.00 por devolver."""
+        de_mas = self.otro_contrato(self.arboleda, dia(10, 20), retenido_al_alta="0")
+        RetencionDelContrato.objects.create(
+            contrato=de_mas, nombre=VICIOS, porcentaje=D("2"), retenido_al_alta=D("200")
+        )
+        devolucion_en_la_base(autorizada_a_mano(de_mas, self.control, 1, "300"), FONDO, "300")
+        return de_mas
 
     # Cómo los nombran las pruebas.
 

@@ -1,7 +1,8 @@
 """Contratos con contratistas inventados para las pruebas (nunca datos reales), el caso base de la
 spec #824 (`muro_n1_y_escaleras`) y el subcontrato de los datos comunes de la spec #3
 (`de_la_spec_3`), con lo que piden las pruebas de sus migraciones (`autorizada_a_mano`; la base
-como estaba antes, con `tests.migraciones.como_antes`)."""
+como estaba antes, con `tests.migraciones.como_antes`) y las de lo devuelto de más
+(`devolucion_en_la_base`)."""
 
 import datetime
 from decimal import Decimal
@@ -27,7 +28,12 @@ from presupuesto.tests.utiles import (
     renglon_de_opus,
 )
 from subcontratos import contratos, estimaciones, pagos
-from subcontratos.models import EstadoDeEstimacion, EstimacionDeSubcontrato, PagoDelContrato
+from subcontratos.models import (
+    DevolucionDeRetencion,
+    EstadoDeEstimacion,
+    EstimacionDeSubcontrato,
+    PagoDelContrato,
+)
 
 BLOCK = "Block y Acabados del Norte"
 HERRERIA = "Herrería Hermanos Soto"
@@ -153,6 +159,19 @@ def autorizada_a_mano(
         enviada_en=timezone.now(),
         autorizada_por=quien,
         autorizada_en=timezone.now(),
+    )
+
+
+def devolucion_en_la_base(estimacion, nombre: str, monto: str) -> DevolucionDeRetencion:
+    """Una devolución de `monto` de la retención `nombre` de su contrato en `estimacion`, puesta
+    directo en la base, sin el tope de la app: así se arma lo devuelto de más. La app no deja
+    devolver más de lo retenido (`estimaciones.agregar_devolucion`), pero así quedó un contrato al
+    que la migración `0012` le pasó una liberación a devolución sin tener capturado lo retenido a la
+    fecha de alta."""
+    return DevolucionDeRetencion.objects.create(
+        estimacion=estimacion,
+        retencion=estimacion.contrato.retenciones.get(nombre=nombre),
+        monto=Decimal(monto),
     )
 
 

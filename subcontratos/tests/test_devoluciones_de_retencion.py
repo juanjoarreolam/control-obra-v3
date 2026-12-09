@@ -16,17 +16,14 @@ import pytest
 
 from avance.tests.utiles import el_maistro
 from subcontratos import estimaciones
-from subcontratos.models import (
-    DevolucionDeRetencion,
-    EstadoDeEstimacion,
-    RetencionDelContrato,
-)
+from subcontratos.models import EstadoDeEstimacion, RetencionDelContrato
 from subcontratos.tests.utiles import (
     FONDO,
     FONDO_DE_ANTES_Y_VICIOS,
     VICIOS,
     a_mediodia,
     de_la_spec_3,
+    devolucion_en_la_base,
     en_lotes,
 )
 from tests.fotos_de_avance import capturar_con_foto
@@ -131,16 +128,9 @@ def test_la_devolucion_no_rebasa_lo_que_la_retencion_tiene_por_devolver(con_una_
 
 
 def _con_4000_devueltos_de_fondo(elegido) -> RetencionDelContrato:
-    """Fondo, con $4,000.00 devueltos en la Estimación 1, directo en la base: la app no deja
-    devolver más de lo retenido, pero así deja la migración `0012` a un contrato que liberó
-    retención."""
-    fondo = _retencion(elegido, FONDO)
-    DevolucionDeRetencion.objects.create(
-        estimacion=elegido.estimaciones.get(estado=EstadoDeEstimacion.AUTORIZADA),
-        retencion=fondo,
-        monto=D("4000"),
-    )
-    return fondo
+    """Fondo, con $4,000.00 devueltos en la Estimación 1 (`devolucion_en_la_base`)."""
+    autorizada = elegido.estimaciones.get(estado=EstadoDeEstimacion.AUTORIZADA)
+    return devolucion_en_la_base(autorizada, FONDO, "4000").retencion
 
 
 def test_a_la_devuelta_de_mas_la_rechaza_con_cero_por_devolver_y_el_tope_es_por_retencion(

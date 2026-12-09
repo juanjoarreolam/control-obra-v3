@@ -20,7 +20,7 @@ import pytest
 from avance.tests.utiles import el_maistro
 from subcontratos import caratula, estimaciones, retenido
 from subcontratos.contratos import RetencionDelAlta
-from subcontratos.models import ContratoConContratista, DevolucionDeRetencion, EstadoDeEstimacion
+from subcontratos.models import ContratoConContratista, EstadoDeEstimacion
 from subcontratos.tests.utiles import (
     BLOCK,
     FONDO,
@@ -30,6 +30,7 @@ from subcontratos.tests.utiles import (
     autorizado,
     con_alcance,
     contrato,
+    devolucion_en_la_base,
     en_lotes,
     estimacion_autorizada,
 )
@@ -268,9 +269,7 @@ PINTORES = "Pintores del Centro"
 def devuelto_de_mas(obra, control, direccion, muros, capturar, los_datos):
     """Además de los datos, el C-3 de Pintores del Centro, autorizado, con «Fondo de garantía» de
     0 % y nada retenido a la fecha de alta, y su Estimación 1, autorizada, con una devolución de
-    $2,000.00 de Fondo: retenido $0.00 y devuelto $2,000.00. Así deja la migración `0012` a un
-    contrato que liberó retención y al que no se le capturó lo retenido a la fecha de alta; la app
-    no deja devolver más de lo retenido, por eso la devolución se pone directo en la base.
+    $2,000.00 de Fondo (`devolucion_en_la_base`): retenido $0.00 y devuelto $2,000.00.
 
     El C-3 lleva además «Vicios ocultos» de 2 % con $200.00 retenidos a la fecha de alta, y su
     Estimación 1, de $1,000.00, le retiene $20.00; y Pintores del Centro tiene otro contrato, el
@@ -281,10 +280,7 @@ def devuelto_de_mas(obra, control, direccion, muros, capturar, los_datos):
     c3 = contrato(obra, control, PINTORES, retenciones=retenciones)
     autorizado(con_alcance(c3, muros["Muro N3"], D("1000"), 3), control, direccion)
     capturar("Muro N3", 3, 100)
-    autorizada = estimacion_autorizada(c3, control, direccion)
-    DevolucionDeRetencion.objects.create(
-        estimacion=autorizada, retencion=c3.retenciones.get(nombre=FONDO), monto=D("2000")
-    )
+    devolucion_en_la_base(estimacion_autorizada(c3, control, direccion), FONDO, "2000")
     c4 = contrato(obra, control, PINTORES, retenciones=[RetencionDelAlta(FONDO, D("5"), D("150"))])
     autorizado(con_alcance(c4, muros["Muro N3"], D("1000"), 1), control, direccion)
     return c3

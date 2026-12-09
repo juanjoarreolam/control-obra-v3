@@ -19,7 +19,7 @@ from django.urls import reverse
 from avance.tests.utiles import el_maistro
 from subcontratos import estimaciones
 from subcontratos.caratula import SE_LE_DEVOLVIO_DE_MAS
-from subcontratos.models import DevolucionDeRetencion, EstadoDeEstimacion
+from subcontratos.models import EstadoDeEstimacion
 from subcontratos.tests.utiles import (
     FONDO,
     FONDO_DE_ANTES_Y_VICIOS,
@@ -30,6 +30,7 @@ from subcontratos.tests.utiles import (
     con_rol,
     contrato,
     de_la_spec_3,
+    devolucion_en_la_base,
     en_lotes,
 )
 from tests.elementos import elemento, elementos, mensajes, texto
@@ -313,13 +314,10 @@ def test_la_estimacion_sin_deducciones_tambien_dice_que_no_se_devuelven(
 
 
 def _devuelto_en_la_1(elegido, monto: str):
-    """La Estimación 1, autorizada, con una devolución de `monto` de Fondo puesta directo en la
-    base: la app no deja devolver más de lo retenido, pero así deja la migración `0012` a un
-    contrato que liberó retención."""
+    """La Estimación 1, autorizada, con una devolución de `monto` de Fondo
+    (`devolucion_en_la_base`)."""
     autorizada = elegido.estimaciones.get(estado=EstadoDeEstimacion.AUTORIZADA)
-    DevolucionDeRetencion.objects.create(
-        estimacion=autorizada, retencion=elegido.retenciones.get(nombre=FONDO), monto=D(monto)
-    )
+    devolucion_en_la_base(autorizada, FONDO, monto)
     return autorizada
 
 

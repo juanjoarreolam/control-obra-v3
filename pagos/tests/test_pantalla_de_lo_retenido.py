@@ -5,15 +5,12 @@ obra sin «Lo retenido» y las retenciones que el contrato sigue mostrando.
 Los datos están en `pagos.tests.casos_de_lo_retenido`.
 """
 
-from decimal import Decimal as D
-
 import pytest
 from django.urls import NoReverseMatch, reverse
 
 from pagos.tests.casos_de_lo_retenido import ALBANILERIA, ELECTRICOS, PINTORES, Casos
 from subcontratos.caratula import SE_LE_DEVOLVIO_DE_MAS
-from subcontratos.models import DevolucionDeRetencion
-from subcontratos.tests.utiles import FONDO, VICIOS, autorizada_a_mano
+from subcontratos.tests.utiles import FONDO, VICIOS
 from tests.elementos import columnas, elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
@@ -227,12 +224,7 @@ def test_lo_devuelto_de_mas_dice_cero_avisa_y_no_resta_del_total_de_arboleda(cli
 
 
 def test_lo_devuelto_justo_lo_retenido_dice_cero_sin_aviso(client, c):
-    justo = c.con_el_fondo(c.robledo, "250", muro="Muro N1")
-    DevolucionDeRetencion.objects.create(
-        estimacion=autorizada_a_mano(justo, c.control, 1, "250"),
-        retencion=justo.retenciones.get(),
-        monto=D("250"),
-    )
+    justo = c.devuelto_justo()
 
     arboleda = _obra(_pantalla(client, c.contabilidad), "Arboleda")
 
