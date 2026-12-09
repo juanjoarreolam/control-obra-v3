@@ -85,3 +85,20 @@ def test_la_guarda_ve_cada_rotulo_donde_vive():
     escrito en otro."""
     for rotulo, dueno in ROTULOS.items():
         assert rotulo in (RAIZ / dueno).read_text(encoding="utf-8"), rotulo
+
+
+def test_la_guarda_lee_el_codigo_y_las_plantillas_que_piden_los_rotulos():
+    """El otro control positivo: el recorrido sí da el código de cada rótulo y las plantillas que
+    los piden; si no diera ningún archivo, la guarda pasaría sin haber leído nada."""
+    codigo = {ruta.relative_to(RAIZ).as_posix() for ruta in _archivos("*.py")}
+    plantillas = {ruta.relative_to(RAIZ).as_posix() for ruta in _archivos("*.html")}
+    con_rotulo = {
+        "avance/templates/avance/obra.html",
+        "compras/templates/compras/_lotes.html",
+        "presupuesto/templates/presupuesto/_etiqueta_de_ubicacion.html",
+    }
+
+    assert set(ROTULOS.values()) <= codigo
+    assert con_rotulo <= plantillas
+    for relativo in con_rotulo:
+        assert "{% rotulo " in (RAIZ / relativo).read_text(encoding="utf-8"), relativo

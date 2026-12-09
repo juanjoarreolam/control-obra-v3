@@ -6,6 +6,7 @@ entidades que expandir. Busca por espacio de nombres, no por prefijo: cada emiso
 No valida contra el XSD ni el sello: lo que el sello protege lo cubre la consulta de estatus.
 """
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -25,6 +26,9 @@ _ESPACIOS = {
 }
 # El timbre trae la hora del centro del país, sin zona.
 _CENTRO = ZoneInfo("America/Mexico_City")
+# Un entero es de dígitos ASCII y de no más de 18: `str.isdecimal` deja pasar «٣», e `int` lanza
+# ValueError, no el rechazo, con más de 4,300 cifras. Con 18 cabe en cualquier entero que se guarde.
+_ENTERO = re.compile(r"[0-9]{1,18}")
 
 
 class CfdiRechazado(Exception):
@@ -214,7 +218,7 @@ def _impuestos(concepto: Element, ruta: str) -> tuple[Impuesto, ...]:
 
 def _documento_pagado(nodo: Element) -> DocumentoPagado:
     parcialidad = _texto(nodo, "NumParcialidad")
-    if not parcialidad.isdecimal():
+    if not _ENTERO.fullmatch(parcialidad):
         raise CfdiRechazado(f"NumParcialidad en {_nombre(nodo)} no es un número: «{parcialidad}».")
     return DocumentoPagado(
         uuid_factura=_texto(nodo, "IdDocumento").upper(),

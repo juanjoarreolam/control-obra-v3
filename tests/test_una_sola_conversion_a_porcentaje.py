@@ -61,6 +61,22 @@ def test_nadie_convierte_una_cantidad_a_porcentaje_fuera_de_las_reglas_del_avanc
     assert hallados == [], "Usa avance.reglas.porcentaje_de:\n" + "\n".join(hallados)
 
 
+def test_la_guarda_lee_el_codigo_y_las_plantillas_del_avance():
+    """El control positivo: el recorrido sí da las reglas del avance, el código que hace otras
+    cuentas con 100 y las plantillas; si no diera ningún archivo, la guarda pasaría sin haber
+    leído nada."""
+    leidos = {relativo for relativo, _ in _archivos()}
+
+    assert {
+        DONDE_VIVE,
+        "avance/porcentajes.py",
+        "subcontratos/contratos.py",
+        "reportes/costo.py",
+        "avance/templates/avance/partida.html",
+        "avance/templates/avance/hoja.html",
+    } <= leidos
+
+
 def test_la_guarda_ve_una_conversion_sembrada_en_una_vista_y_la_nombra():
     vista = "avance/views.py"
 

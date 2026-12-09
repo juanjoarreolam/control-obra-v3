@@ -44,8 +44,16 @@ def test_ninguna_plantilla_compone_a_mano_la_ubicacion_fuera_de_los_lotes():
 
 def test_la_guarda_ve_la_ubicacion_en_su_plantilla():
     """El control positivo: la plantilla dueña sí la compone, así que la guarda la reconocería
-    escrita en otra."""
+    escrita en otra. Y el recorrido sí la da, con las que la piden con un include: si no diera
+    ninguna plantilla, la guarda pasaría sin haber leído nada."""
     assert A_MANO.search(_sin_comentarios(RAIZ / DUENA))
+    la_piden = {
+        "almacen/templates/almacen/salida_partida.html",
+        "compras/templates/compras/agregar_partida.html",
+    }
+    for relativo in la_piden:
+        assert "_ubicacion_de_la_partida.html" in (RAIZ / relativo).read_text(encoding="utf-8")
+    assert {DUENA} | la_piden <= {r.relative_to(RAIZ).as_posix() for r in _archivos("*.html")}
 
 
 _ROTULO = '{% rotulo "fuera_de_los_lotes" %}'

@@ -33,6 +33,7 @@ from compras.models import (
     iva_al_centavo,
 )
 from compras.por_insumo import lugar_en_el_arbol
+from cuentas import enviados
 from presupuesto import vigente
 from presupuesto.models import con_su_agrupador
 from presupuesto.por_partida import RETIRADA
@@ -171,18 +172,24 @@ class _Lugar:
 
     @classmethod
     def del_campo(cls, nombre: str) -> "_Lugar | None":
-        """El lugar del nombre de un campo; None si no es el de un lugar."""
+        """El lugar del nombre de un campo; None si no es el de un lugar, o si alguno de sus pk
+        no se lee (`cuentas.enviados`)."""
         hallado = _LUGAR.fullmatch(nombre)
         if hallado is None:
             return None
         if hallado["articulo"]:
-            return cls(articulo=int(hallado["articulo"]))
-        de_lote = int(hallado["de_lote"])
+            articulo = enviados.entero(hallado["articulo"])
+            return None if articulo is None else cls(articulo=articulo)
+        insumo, de_lote, de_partida = (
+            enviados.entero(hallado[grupo]) for grupo in ("insumo", "de_lote", "de_partida")
+        )
+        if None in (insumo, de_lote, de_partida):
+            return None
         return cls(
-            insumo=int(hallado["insumo"]),
+            insumo=insumo,
             lote=de_lote if hallado["lote"] == "l" else None,
             presupuesto=de_lote if hallado["lote"] == "s" else None,
-            partida=int(hallado["de_partida"]),
+            partida=de_partida,
             retirada=hallado["partida"] == "x",
         )
 

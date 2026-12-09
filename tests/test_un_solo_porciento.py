@@ -93,7 +93,8 @@ def test_la_guarda_ve_la_representacion_de_texto_con_la_etiqueta_de_los_pasos():
 
 def test_control_las_pantallas_del_porcentaje_de_una_captura_usan_el_formato_comun():
     """El control positivo: cada lugar que pinta el % de una captura lo hace con el filtro, y la
-    representación de texto con el formato común; así la guarda vigila algo que existe."""
+    representación de texto con el formato común; así la guarda vigila algo que existe. Y su
+    recorrido sí da esos archivos: si no diera ninguno, pasaría sin haber leído nada."""
     con_el_filtro = [
         "cobro/templates/cobro/fotos.html",
         "avance/templates/avance/_fila.html",
@@ -111,6 +112,8 @@ def test_control_las_pantallas_del_porcentaje_de_una_captura_usan_el_formato_com
         assert a_mano_en_plantilla(relativo, html) == [], relativo
     modelos = (RAIZ / "avance/models.py").read_text(encoding="utf-8")
     assert modelos.count("porciento(self.paso)") == 2  # la captura y el paso del saldo
+    assert set(con_el_filtro) <= {relativo for relativo, _ in _archivos("*.html")}
+    assert "avance/models.py" in {relativo for relativo, _ in _archivos("*.py")}
 
 
 def test_la_actividad_programada_sigue_en_pasos_sin_poner_roja_la_guarda():

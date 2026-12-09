@@ -12,7 +12,7 @@ from django.urls import reverse
 from cobro import borradores, caratula, catalogo, contratos
 from cobro.models import PlanoDeConjunto
 from cobro.tests.utiles import contrato, ligado
-from tests.elementos import elemento, mensajes, texto
+from tests.elementos import elemento, elementos, mensajes, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -79,8 +79,10 @@ def test_desligar_una_posicion_que_no_es_un_pk_no_desliga_nada(
     respuesta = client.post(url, {"posicion": malo}, follow=True)
 
     assert respuesta.redirect_chain[-1][0] == reverse("cobro:concepto", args=[concepto.pk])
+    # Se ignora: la pantalla no dice «Posición desligada.» ni un rechazo, y no desliga nada.
+    assert elementos(respuesta.text, "[data-mensaje]") == []
     assert _ligadas(concepto) == ["Muro PB", "Muro N1"]
-    # Control: la posición que sí es un pk se desliga.
+    # Control: la posición que sí es un pk se desliga, y la pantalla lo dice.
     aceptado = client.post(url, {"posicion": muros["Muro PB"].clave}, follow=True)
     assert mensajes(aceptado.text) == ["Posición desligada."]
     assert _ligadas(concepto) == ["Muro N1"]
