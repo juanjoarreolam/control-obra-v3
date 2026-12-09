@@ -423,6 +423,11 @@ def _mostrados(datos):
         f"avance/ejemplo.py:12: {pregunta_y_luego_int('isdecimal', 'texto')}",
         f"avance/ejemplo.py:19: {pregunta_y_luego_int('isnumeric', 'nombre')}",
     ]
+    # El mensaje dice qué pregunta vio y sobre qué nombre.
+    assert recetas("avance/ejemplo.py", codigo)[2] == (
+        "avance/ejemplo.py:8: pregunta t.isdecimal() y luego lee t con int: «²» pasa la "
+        "pregunta e int no lo lee, ni más de 4,300 cifras (usa cuentas.enviados.entero)"
+    )
 
     legitimo = """
 def es_codigo_postal(valor):
@@ -615,6 +620,11 @@ def planos(request, obra):
         f"compras/ejemplo.py:7: {pk_crudo('in_bulk')}",
         f"compras/ejemplo.py:8: {pk_crudo('get_object_or_404')}",
     ]
+    # El mensaje dice a qué le pasa lo crudo.
+    assert recetas("compras/ejemplo.py", codigo)[0] == (
+        "compras/ejemplo.py:3: pasa a in_bulk lo que mandó el navegador sin leerlo: con «abc» el "
+        "ORM lanza ValueError (usa cuentas.enviados.entero)"
+    )
 
     legitimo = """
 def _insumos_elegidos(request, obra):
