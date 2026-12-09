@@ -1,0 +1,28 @@
+# El doble envío se reconoce con un registro común de formularios ya enviados
+
+Un doble clic, el reintento del celular con mala señal o volver con «Atrás» y mandar otra vez no deben registrar dos veces la misma salida, el mismo pago ni la misma recepción. Cada formulario protegido lleva un token que nace al abrirlo, y la app anota en **un solo registro común**, en `cuentas`, cada token ya enviado con el lugar a donde llevó su primer envío; la operación lo anota dentro de su misma transacción. El segundo envío de ese token no registra nada y no se ve como error: lleva a ese lugar con un aviso informativo («Ese formulario ya se había enviado: no se registró otra salida. Para registrar otra, abre el formulario de nuevo.»), aunque sus datos sean otros.
+
+Hasta el 9 dic 2026 el token vivía en un campo de cada modelo (el pedido nuevo y la devolución a proveedor), decidido el 26 nov 2026 como «un campo por registro, sin lista común». Se cambió porque el alcance creció de dos registros a diez y dos cosas dejaron de caber. La salida a varios conceptos registra varias salidas sin un registro que las junte, así que no hay modelo donde poner un token único. Y almacén va antes que compras en las capas, así que no puede usar lo que vivía en compras. El pedido nuevo y la devolución a proveedor pasan al registro común y pierden su campo; los tokens que ya tenían se copian al registro.
+
+## Qué formularios se protegen
+
+Los que registraban dos veces existencia o dinero: la salida del almacén (a una partida y a varios conceptos), la devolución al almacén, enviar un traspaso, el pago de un pedido, el pago a un contratista, el pago de un anticipo al contratista y la compra previa capturada en pantalla. Además, los dos que ya lo estaban (el pedido nuevo y la devolución a proveedor) y la recepción. La recepción no duplicaba, porque la foto de la remisión sirve una sola vez, pero su segundo envío pedía «toma una nueva» después de un envío que sí entró, y quien obedecía podía registrar otra recepción: ahí se pregunta por el formulario ya enviado antes que por la foto.
+
+No se protegen, a propósito:
+
+- lo que fija un valor y por eso no duplica: la captura de avance, el saldo inicial de avance, la nómina semanal y lo contado en un conteo físico;
+- lo que otra regla ya frena: el ajuste de inventario por autorizar, el conteo abierto, la requisición en borrador, recibir un traspaso y enviar una estimación;
+- lo que duplica algo visible en un borrador o que aún pasa por una autorización: agregar a la requisición, la cotización, pedir a la bolsa, la deducción al contratista, la devolución de retención y el alta de un anticipo al contratista.
+
+## Considered Options
+
+- **Un campo token en cada modelo**, como estaba. Son ocho migraciones más, y cada operación repite la pregunta «¿ya se registró con este token?» y el manejo de dos envíos a la vez. En la salida a varios conceptos las salidas compartirían el token, sin índice único que resuelva dos envíos a la vez.
+
+## Consequences
+
+- El token es obligatorio en todo formulario protegido: sin él, o ilegible, «El formulario caducó: vuelve a abrirlo.». No caduca por tiempo, así que el registro no se limpia.
+- Un token que ya usó otro formulario u otra obra se rechaza como caducado: nunca lleva al registro de alguien más.
+- Quien vuelve con «Atrás», cambia algo y manda otra vez ve el aviso y no registra nada: para registrar otra, abre el formulario de nuevo. El servidor no distingue ese caso del reenvío sin querer.
+- El registro común no liga con llaves a los modelos de otras apps: guarda a dónde llevó el primer envío. Las capas no cambian.
+- La foto de un solo uso sigue siendo otra regla: la ficha de la foto no hace de token.
+- El botón que se deshabilita al enviar es solo una ayuda contra el doble clic: va únicamente en los formularios que el servidor protege y no se deshabilita si otro script canceló el envío.
