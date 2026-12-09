@@ -1,8 +1,11 @@
 """Formularios de obras."""
 
 from django import forms
+from django.contrib.auth import get_user_model
 
+from cuentas.acciones import Accion
 from cuentas.models import Rol
+from cuentas.permisos import quienes_tienen
 from obras import ficha
 from obras.models import Obra
 
@@ -38,12 +41,22 @@ class FormularioDeObra(forms.ModelForm):
 class FormularioDeLaFicha(forms.ModelForm):
     """Los datos generales de la obra; los parámetros de control van en `FormularioDeObra`.
 
-    El día de inicio de semana no se cambia si la obra ya usa su semana (`obras.ficha`)."""
+    El día de inicio de semana no se cambia si la obra ya usa su semana (`obras.ficha`). Como
+    residente se elige a quien captura el programa semanal en la obra (se pregunta el permiso, no
+    el nombre del rol: ADR 0002); el ya elegido se queda aunque haya dejado de tenerlo."""
 
     class Meta:
         model = Obra
-        fields = ["domicilio", "inicio_de_semana"]
+        fields = ["domicilio", "residente", "inicio_de_semana"]
         widgets = {"domicilio": forms.Textarea(attrs={"rows": 3})}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        elegibles = quienes_tienen([Accion.CAPTURAR_PROGRAMA], self.instance)
+        pks = [usuario.pk for usuario in elegibles] + [self.instance.residente_id]
+        campo = self.fields["residente"]
+        campo.queryset = get_user_model().objects.filter(pk__in=[pk for pk in pks if pk])
+        campo.empty_label = "Sin residente"
 
     def clean(self):
         datos = super().clean()

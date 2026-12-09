@@ -1,9 +1,10 @@
 """Los PDF de compras, en carta vertical, con ReportLab (sin dependencias del sistema: funciona
 igual en Render y en Windows), en el acomodo «Dos bloques» (#653, la variante B del prototipo):
-una banda con la empresa a la izquierda y el folio a la derecha, cerrada por una raya; «Facturar
-a» junto a «Proveedor». El pedido toma el acomodo «cuatro cajas» (spec #28, la variante A de su
-prototipo): debajo, «Entregar en» junto a «Contacto», y al final la firma de «Autorizó» centrada
-sobre su raya, en la mitad derecha.
+una banda con la empresa a la izquierda y el folio a la derecha, cerrada por una raya. El pedido
+toma la «franja de entrega» (la variante E de su prototipo): debajo, una franja gris con la
+entrega, luego «Facturar a» | «Proveedor» en dos recuadros, la tabla y, al pie, las
+condiciones y la firma de «Autorizó» a la izquierda de los totales. La solicitud de cotización
+lleva la banda y los recuadros, sin franja.
 
     del_pedido(pedido) -> bytes
     de_la_solicitud_de_cotizacion(datos: SolicitudDeCotizacion) -> bytes
@@ -30,16 +31,20 @@ algo vuelve a quedar por pedir (cierre con faltante, devolución), el PDF sigue 
 se pidió al emitirlo. Un pedido cancelado o rechazado lo dice bien visible (un aviso bajo el
 encabezado y una marca de agua en cada hoja), para que no se mande como si siguiera vigente.
 
-«Entregar en» lleva el nombre de la obra y el domicilio de su ficha; «Contacto», el nombre de
-quien creó el pedido y su teléfono. Los dos son siempre los actuales, también en los pedidos ya
-emitidos (no se copian al emitirlo), y sin domicilio o sin teléfono la caja sale sin ese renglón.
-La obra ya no va en la banda.
+La franja lleva «Entregar en» (el nombre de la obra y el domicilio de su ficha), «Contacto en
+obra» (el residente de la ficha y su teléfono) y «Compras» (quien creó el pedido y el suyo). Es
+siempre la actual, también en los pedidos ya emitidos (no se copia al emitirlo); sin domicilio o
+sin teléfono sale sin ese renglón, y sin residente (o dado de baja) su columna queda en blanco.
+
+En varias hojas, cada una lleva al pie «Página n de N» y repite el encabezado de la tabla; de la
+segunda en adelante, un renglón arriba dice de qué pedido es. Ni los totales ni la firma pasan
+solos a otra hoja: se llevan por lo menos el último insumo (`_ConSuCierre`).
 
 Quien creó el pedido no lo firma: solo firma «Autorizó», con la firma de autorización de la obra
 con que se emitió (su imagen sobre la raya y, debajo, el nombre y el cargo de quien firma, o el
 cargo solo); sin ella, quien lo autorizó en la app. Si nadie lo autorizó (salió bajo el umbral,
-sin firma), la sección de firmas no sale. Un pedido cancelado sale sin la imagen de la firma,
-aunque se haya emitido con ella, y su «Autorizó» sigue la regla del pedido sin firma.
+sin firma), la firma no sale. Un pedido cancelado sale sin la imagen de la firma, aunque se haya
+emitido con ella, y su «Autorizó» sigue la regla del pedido sin firma.
 
 ## Las imágenes
 
@@ -53,6 +58,7 @@ import datetime
 import io
 from dataclasses import dataclass
 from decimal import Decimal
+from functools import partial
 from typing import Literal
 from xml.sax.saxutils import escape
 
@@ -61,7 +67,10 @@ from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import cm
+from reportlab.pdfbase.pdfmetrics import stringWidth
+from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import (
+    Flowable,
     HRFlowable,
     Image,
     Paragraph,
@@ -89,6 +98,7 @@ from presupuesto import vigente
 # Lo que queda entre márgenes, menos los 6 puntos de relleno que el marco de la hoja deja a cada
 # lado: una tabla de este ancho cae donde caen la tabla de renglones y los totales.
 _ANCHO = letter[0] - 3 * cm - 12
+_ALTO = letter[1] - 3 * cm - 12  # y lo que mide de alto, igual
 
 _ESTILOS = getSampleStyleSheet()
 _NORMAL = ParagraphStyle("normal", parent=_ESTILOS["Normal"], fontSize=9, leading=11)
@@ -113,6 +123,14 @@ _ETIQUETA_DER = ParagraphStyle("etiqueta-der", parent=_ETIQUETA, alignment=TA_RI
 _GRANDE_DER = ParagraphStyle(
     "grande-der", parent=_TITULO, fontSize=16, leading=20, alignment=TA_RIGHT
 )
+_GRANDE = ParagraphStyle("grande", parent=_NEGRITA, fontSize=12, leading=15)
+_TOTAL = ParagraphStyle(
+    "total", parent=_DERECHA, fontName="Helvetica-Bold", fontSize=13, leading=17
+)
+_GRIS_DE_LA_FRANJA = colors.HexColor("#EBEBEB")  # claro: no gasta tinta
+# La cifra, a 4 cm: el total en su letra grande cabe hasta en nueve cifras enteras.
+_ANCHO_DE_LOS_TOTALES = 6 * cm
+_ANCHOS_DE_LOS_TOTALES = [2 * cm, _ANCHO_DE_LOS_TOTALES - 2 * cm]
 _ANULADOS = (EstadoDePedido.CANCELADO, EstadoDePedido.RECHAZADO)
 _LOGO_ILEGIBLE = (
     "el logo de la empresa no se puede leer. Hay que subirlo de nuevo en la pantalla de la empresa."
@@ -159,28 +177,144 @@ def del_pedido(pedido: Pedido) -> bytes:
         contenido += [Spacer(0, 0.4 * cm), _aviso_de_anulado(pedido)]
     contenido += [
         Spacer(0, 0.35 * cm),
-        _dos_cajas(_facturar_a(empresa, pedido.uso_del_cfdi), _proveedor(pedido)),
+        _franja_de_entrega(pedido.obra, pedido.creado_por),
         Spacer(0, 0.25 * cm),
-        _dos_cajas(_entregar_en(pedido.obra), _contacto(pedido.creado_por), sombreada="derecha"),
+        _dos_cajas(_facturar_a(empresa, pedido.uso_del_cfdi), _proveedor(pedido), sombreada=None),
         Spacer(0, 0.4 * cm),
-        _tabla(insumos_del_pedido(renglones)),
-        Spacer(0, 0.2 * cm),
-        _totales(renglones, pedido.ajuste_de_iva),
     ]
+    totales = _totales(renglones, pedido.ajuste_de_iva)
+    condiciones = []
     if pedido.condiciones:
-        contenido += [
-            Spacer(0, 0.4 * cm),
-            Paragraph("<b>Condiciones</b>", _NORMAL),
+        condiciones = [
+            Paragraph("CONDICIONES", _ETIQUETA),
             Paragraph(_texto(pedido.condiciones), _NORMAL),
         ]
-    firmas = _firmas(pedido)
-    if firmas:
-        contenido += [Spacer(0, 0.7 * cm), firmas]
+    firma = _firma(pedido)
+    if condiciones and firma:
+        firma = [Spacer(0, 0.7 * cm), *firma]
+    contenido += _sin_cierre_suelto(
+        _tabla(insumos_del_pedido(renglones)), totales, condiciones + firma
+    )
     marca = _marca_de_agua(pedido.get_estado_display().upper()) if anulado else None
-    return _construir(contenido, f"Pedido {pedido.folio}", empresa.nombre, marca)
+    return _construir(
+        contenido,
+        f"Pedido {pedido.folio}",
+        empresa.nombre,
+        marca,
+        lienzo=partial(_ConPaginas, pedido=f"Pedido {pedido.folio}", resumen=_resumen(pedido)),
+    )
 
 
-def _construir(contenido: list, titulo: str, autor: str, marca=None) -> bytes:
+def _sin_cierre_suelto(tabla: Table, totales: Table, a_la_izquierda: list) -> list:
+    """La tabla y su cierre (las condiciones y la firma junto a los totales), de modo que no pase
+    solo a otra hoja. Si con el último renglón no cabe ni en una hoja entera (unas condiciones
+    larguísimas), solo los totales van juntos con él, y las condiciones y la firma corren debajo."""
+    tabla.wrap(_ANCHO, _ALTO)
+    encabezado_y_ultimo = tabla._rowHeights[0] + tabla._rowHeights[-1]
+    aire = Spacer(0, 0.35 * cm)
+    for junto, despues in (
+        ([aire, _lado_a_lado(a_la_izquierda, totales)], []),
+        ([aire, totales], a_la_izquierda),
+    ):
+        if encabezado_y_ultimo + sum(f.wrap(_ANCHO, _ALTO)[1] for f in junto) <= _ALTO:
+            return [_ConSuCierre(tabla, junto), *despues]
+    return [tabla, aire, totales, *a_la_izquierda]
+
+
+def _lado_a_lado(izquierda: list, totales: Table) -> Table:
+    tabla = Table(
+        [[izquierda or "", totales]],
+        colWidths=[_ANCHO - _ANCHO_DE_LOS_TOTALES, _ANCHO_DE_LOS_TOTALES],
+    )
+    tabla.setStyle(
+        TableStyle(
+            [
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                ("RIGHTPADDING", (0, 0), (0, 0), 24),
+            ]
+        )
+    )
+    return tabla
+
+
+class _ConSuCierre(Flowable):
+    """La tabla de renglones seguida de su cierre. Si no caben juntos en lo que queda de la hoja,
+    parte la tabla dejando por lo menos su último renglón para la hoja del cierre."""
+
+    def __init__(self, tabla: Table, cierre: list):
+        super().__init__()
+        self.tabla, self.cierre = tabla, cierre
+
+    def wrap(self, ancho, alto):
+        self.medidas = [f.wrap(ancho, alto) for f in (self.tabla, *self.cierre)]
+        self.width, self.height = ancho, sum(a for _, a in self.medidas)
+        return self.width, self.height
+
+    def split(self, ancho, alto):
+        self.wrap(ancho, alto)
+        partes = self.tabla.split(ancho, min(alto, sum(self.tabla._rowHeights[:-1])))
+        if len(partes) < 2:
+            return []  # no hay dónde partirla: todo pasa a la hoja siguiente
+        return [partes[0], _ConSuCierre(partes[1], self.cierre)]
+
+    def draw(self):
+        y = self.height
+        for flowable, (ancho, alto) in zip((self.tabla, *self.cierre), self.medidas, strict=True):
+            y -= alto
+            # `_sW`, lo que le sobra de ancho: con él, cada uno se alinea como en la hoja.
+            flowable.drawOn(self.canv, 0, y, _sW=self.width - ancho)
+
+
+class _ConPaginas(Canvas):
+    """Cuando son varias hojas, pone «Página n de N» al pie de cada una y, de la segunda en
+    adelante, arriba de qué pedido es: guarda las hojas y las escribe al final, cuando ya se sabe
+    cuántas son."""
+
+    def __init__(self, *args, pedido: str, resumen: str, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._pedido, self._resumen = pedido, resumen
+        self._hojas = []
+
+    def showPage(self):
+        self._hojas.append(dict(self.__dict__))
+        self._startPage()
+
+    def save(self):
+        for hoja in self._hojas:
+            self.__dict__.update(hoja)
+            if len(self._hojas) > 1:
+                self.setFont("Helvetica", 7.5)
+                self.setFillColor(colors.grey)
+                self.drawRightString(
+                    letter[0] - 1.5 * cm,
+                    0.8 * cm,
+                    f"Página {self._pageNumber} de {len(self._hojas)}",
+                )
+            if self._pageNumber > 1:
+                self._identificar()
+            super().showPage()
+        super().save()
+
+    def _identificar(self):
+        """En el margen de arriba: el pedido y, a su derecha, el resumen, cortado si no cabe."""
+        izquierda, derecha = 1.5 * cm + 6, letter[0] - 1.5 * cm - 6
+        y = letter[1] - 1 * cm
+        self.setFillColor(colors.black)
+        self.setFont("Helvetica-Bold", 10)
+        self.drawString(izquierda, y, self._pedido)
+        x = izquierda + stringWidth(self._pedido, "Helvetica-Bold", 10) + 12
+        resumen = self._resumen
+        while stringWidth(resumen, "Helvetica", 8.5) > derecha - x:
+            resumen = resumen[:-2] + "…"
+        self.setFont("Helvetica", 8.5)
+        self.drawString(x, y, resumen)
+        self.setLineWidth(0.8)
+        self.line(izquierda, y - 6, derecha, y - 6)
+
+
+def _construir(contenido: list, titulo: str, autor: str, marca=None, lienzo=Canvas) -> bytes:
     salida = io.BytesIO()
     documento = SimpleDocTemplate(
         salida,
@@ -193,9 +327,9 @@ def _construir(contenido: list, titulo: str, autor: str, marca=None) -> bytes:
         author=autor,
     )
     if marca:
-        documento.build(contenido, onFirstPage=marca, onLaterPages=marca)
+        documento.build(contenido, onFirstPage=marca, onLaterPages=marca, canvasmaker=lienzo)
     else:
-        documento.build(contenido)
+        documento.build(contenido, canvasmaker=lienzo)
     return salida.getvalue()
 
 
@@ -271,36 +405,70 @@ def _proveedor(pedido: Pedido) -> list:
     return datos
 
 
-def _entregar_en(obra) -> list:
-    """El nombre de la obra y el domicilio de su ficha, con sus saltos de línea."""
-    datos = [Paragraph("ENTREGAR EN", _ETIQUETA), Paragraph(_texto(obra.nombre), _NEGRITA)]
+def _franja_de_entrega(obra, quien_compra) -> Table:
+    """A dónde se entrega, a quién buscar en la obra y quién compra, en una franja gris."""
+    entrega = [Paragraph("ENTREGAR EN", _ETIQUETA), Paragraph(_texto(obra.nombre), _GRANDE)]
     if obra.domicilio:
-        datos.append(Paragraph(_texto(obra.domicilio), _NORMAL))
-    return datos
+        entrega.append(Paragraph(_texto(obra.domicilio), _NORMAL))
+    en_obra = []
+    if residente := _residente(obra):
+        en_obra = _persona("CONTACTO EN OBRA", residente, _GRANDE)
+    franja = Table(
+        [[entrega, en_obra, _persona("COMPRAS", quien_compra, _NORMAL)]],
+        colWidths=[_ANCHO * 0.46, _ANCHO * 0.29, _ANCHO * 0.25],
+    )
+    franja.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, -1), _GRIS_DE_LA_FRANJA),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("TOPPADDING", (0, 0), (-1, -1), 8),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 10),
+            ]
+        )
+    )
+    return franja
 
 
-def _contacto(usuario) -> list:
-    """El nombre de quien creó el pedido y, si lo tiene, su teléfono."""
-    datos = [Paragraph("CONTACTO", _ETIQUETA), Paragraph(_texto(_nombre(usuario)), _NEGRITA)]
+def _persona(etiqueta: str, usuario, estilo_del_telefono: ParagraphStyle) -> list:
+    """El nombre y, si lo tiene, el teléfono."""
+    datos = [Paragraph(etiqueta, _ETIQUETA), Paragraph(_texto(_nombre(usuario)), _NORMAL)]
     if usuario.telefono:
-        datos.append(Paragraph(f"Tel. {_texto(usuario.telefono)}", _NORMAL))
+        datos.append(Paragraph(_texto(usuario.telefono), estilo_del_telefono))
     return datos
+
+
+def _residente(obra):
+    """El residente de la obra que se imprime: el de su ficha, si sigue de alta."""
+    residente = obra.residente
+    return residente if residente and residente.is_active else None
+
+
+def _resumen(pedido: Pedido) -> str:
+    """Lo que identifica al pedido en una hoja suelta, además de su folio."""
+    partes = [pedido.proveedor.nombre, f"entregar en {pedido.obra.nombre}"]
+    if residente := _residente(pedido.obra):
+        contacto = f"contacto en obra {_nombre(residente)}"
+        if residente.telefono:
+            contacto += f", {residente.telefono}"
+        partes.append(contacto)
+    return " · ".join(partes)
 
 
 def _dos_cajas(
-    izquierda: list, derecha: list, sombreada: Literal["izquierda", "derecha"] = "izquierda"
+    izquierda: list, derecha: list, sombreada: Literal["izquierda"] | None = "izquierda"
 ) -> Table:
-    """Dos recuadros lado a lado; `sombreada` dice cuál lleva fondo."""
+    """Dos recuadros lado a lado; `sombreada` dice cuál lleva fondo (`None`, ninguno)."""
     lado = (_ANCHO - 0.4 * cm) / 2
     tabla = Table([[izquierda, "", derecha]], colWidths=[lado, 0.4 * cm, lado])
-    columna = 2 if sombreada == "derecha" else 0  # la de en medio es el espacio entre las dos
+    fondo = [("BACKGROUND", (0, 0), (0, 0), colors.whitesmoke)] if sombreada else []
     tabla.setStyle(
         TableStyle(
             [
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
                 ("BOX", (0, 0), (0, 0), 0.5, colors.grey),
                 ("BOX", (2, 0), (2, 0), 0.5, colors.grey),
-                ("BACKGROUND", (columna, 0), (columna, 0), colors.whitesmoke),
+                *fondo,
                 ("TOPPADDING", (0, 0), (-1, -1), 5),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
             ]
@@ -367,29 +535,37 @@ def _totales(renglones: list[RenglonDePedido], ajuste_de_iva: Decimal) -> Table:
         ["IVA", pesos(iva)],
         ["Total", pesos(subtotal + iva)],
     ]
+    estilos = [_DERECHA, _DERECHA, _TOTAL]
     tabla = Table(
-        [[Paragraph(a, _DERECHA), Paragraph(b, _DERECHA)] for a, b in filas],
-        colWidths=[3 * cm, 2.8 * cm],
+        [[Paragraph(a, e), Paragraph(b, e)] for (a, b), e in zip(filas, estilos, strict=True)],
+        colWidths=_ANCHOS_DE_LOS_TOTALES,
         hAlign="RIGHT",
     )
-    tabla.setStyle(TableStyle([("LINEABOVE", (0, 2), (-1, 2), 0.8, colors.black)]))
+    tabla.setStyle(
+        TableStyle(
+            [
+                ("LINEABOVE", (0, 2), (-1, 2), 1.2, colors.black),
+                ("RIGHTPADDING", (1, 0), (1, -1), 0),
+            ]
+        )
+    )
     return tabla
 
 
-def _firmas(pedido: Pedido) -> Table | None:
-    """«Autorizó» (con la firma del pedido, o quien lo autorizó en la app), centrada en la mitad
-    derecha; None si no hay «Autorizó»."""
+def _firma(pedido: Pedido) -> list:
+    """«Autorizó» (con la firma del pedido, o quien lo autorizó en la app), centrada sobre su raya
+    y pegada a la izquierda de la hoja; vacía si no hay «Autorizó»."""
     if pedido.firma and pedido.estado not in _ANULADOS:
         autorizo = _firmado("Autorizó", pedido)
     elif pedido.autorizado_por:
         autorizo = _con_raya("Autorizó", _nombre(pedido.autorizado_por))
     else:
-        return None
-    firmas = Table([["", autorizo]], colWidths=[_ANCHO / 2] * 2)
-    firmas.setStyle(
+        return []
+    firma = Table([[autorizo]], colWidths=[7.5 * cm], hAlign="LEFT")
+    firma.setStyle(
         TableStyle([("ALIGN", (0, 0), (-1, -1), "CENTER"), ("VALIGN", (0, 0), (-1, -1), "TOP")])
     )
-    return firmas
+    return [firma]
 
 
 def _con_raya(rotulo: str, nombre: str) -> list:
