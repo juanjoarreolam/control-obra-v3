@@ -96,19 +96,46 @@ def _borrador(client, quien, elegido) -> str:
     return respuesta.text
 
 
+def _saldos(html: str, nombre: str) -> tuple[str, ...]:
+    """Lo retenido, lo devuelto y lo por devolver de la retención en la carátula, como se leen."""
+    return tuple(
+        texto(elemento(html, f'[data-{que}-de-la-retencion="{nombre}"]'))
+        for que in ("retenido", "devuelto", "por-devolver")
+    )
+
+
+def _elemento_por_devolver(html: str, nombre: str) -> str:
+    """El HTML de lo por devolver de la retención en la carátula: su cifra y, si la lleva, su
+    nota."""
+    return elemento(html, f'[data-por-devolver-de-la-retencion="{nombre}"]')
+
+
+def _opciones(html: str) -> list[str]:
+    """El texto de cada opción del selector de la retención a devolver, en su orden."""
+    return [texto(o) for o in elementos(html, "[data-retencion-por-devolver]")]
+
+
+def _notas_del_selector(html: str) -> list[str]:
+    """Las notas de las retenciones devueltas de más en el formulario de agregar devolución,
+    fuera del selector: se leen sin abrirlo."""
+    formulario = elemento(html, "[data-agregar-devolucion]")
+    return [texto(nota) for nota in elementos(formulario, "[data-devuelto-de-mas]")]
+
+
 def test_junto_a_cada_retencion_se_ve_lo_que_tiene_por_devolver(
     client, control, con_una_autorizada
 ):
     html = _borrador(client, control, con_una_autorizada)
 
-    opciones = [texto(o) for o in elementos(html, "[data-retencion-por-devolver]")]
-    assert opciones == [f"{FONDO} · $3,617.28 por devolver", f"{VICIOS} · $246.91 por devolver"]
+    assert _opciones(html) == [
+        f"{FONDO} · $3,617.28 por devolver",
+        f"{VICIOS} · $246.91 por devolver",
+    ]
     # La retención que el borrador sí lleva, a la vista en su carátula: no cuenta para el tope.
     assert "$617.28" in elemento(html, "[data-caratula-del-periodo]")
     # Los saldos del contrato en la carátula sí la cuentan ($3,617.28 + $617.28): la devolución
     # dice por qué su cifra es otra.
-    por_devolver = elemento(html, f'[data-por-devolver-de-la-retencion="{FONDO}"]')
-    assert texto(por_devolver) == "$4,234.56"
+    assert texto(_elemento_por_devolver(html, FONDO)) == "$4,234.56"
     formulario = elemento(html, "[data-agregar-devolucion]")
     assert "no cuenta lo que este borrador le retiene" in texto(formulario)
     # Sin nada devuelto de más, junto al selector no hay nota.
@@ -204,14 +231,8 @@ def test_direccion_ve_la_devolucion_al_autorizar_y_la_caratula_da_lo_devuelto_y_
     client.post(_url("autorizar_estimacion", enviada.pk))
     autorizada = client.get(_url("estimacion", enviada.pk)).text
 
-    def saldos(nombre: str) -> tuple[str, ...]:
-        return tuple(
-            texto(elemento(autorizada, f'[data-{que}-de-la-retencion="{nombre}"]'))
-            for que in ("retenido", "devuelto", "por-devolver")
-        )
-
-    assert saldos(FONDO) == ("$3,617.28", "$1,000.00", "$2,617.28")
-    assert saldos(VICIOS) == ("$246.91", "$0.00", "$246.91")
+    assert _saldos(autorizada, FONDO) == ("$3,617.28", "$1,000.00", "$2,617.28")
+    assert _saldos(autorizada, VICIOS) == ("$246.91", "$0.00", "$246.91")
 
 
 @pytest.fixture
@@ -321,29 +342,6 @@ def _devuelto_en_la_1(elegido, monto: str):
     return autorizada
 
 
-def _saldos(html: str, nombre: str) -> tuple[str, ...]:
-    """Lo retenido, lo devuelto y lo por devolver de la retención en la carátula, como se leen."""
-    return tuple(
-        texto(elemento(html, f'[data-{que}-de-la-retencion="{nombre}"]'))
-        for que in ("retenido", "devuelto", "por-devolver")
-    )
-
-
-def _por_devolver(html: str, nombre: str) -> str:
-    return elemento(html, f'[data-por-devolver-de-la-retencion="{nombre}"]')
-
-
-def _opciones(html: str) -> list[str]:
-    return [texto(o) for o in elementos(html, "[data-retencion-por-devolver]")]
-
-
-def _notas_del_selector(html: str) -> list[str]:
-    """Las notas de las retenciones devueltas de más en el formulario de agregar devolución,
-    fuera del selector: se leen sin abrirlo."""
-    formulario = elemento(html, "[data-agregar-devolucion]")
-    return [texto(nota) for nota in elementos(formulario, "[data-devuelto-de-mas]")]
-
-
 def test_la_caratula_de_la_autorizada_dice_cero_por_devolver_y_avisa_lo_devuelto_de_mas(
     client, direccion, con_una_autorizada
 ):
@@ -354,12 +352,12 @@ def test_la_caratula_de_la_autorizada_dice_cero_por_devolver_y_avisa_lo_devuelto
 
     assert _saldos(html, FONDO) == ("$3,617.28", "$4,000.00", f"$0.00 {SE_LE_DEVOLVIO_DE_MAS}")
     assert (
-        texto(elemento(_por_devolver(html, FONDO), "[data-devuelto-de-mas]"))
+        texto(elemento(_elemento_por_devolver(html, FONDO), "[data-devuelto-de-mas]"))
         == SE_LE_DEVOLVIO_DE_MAS
     )
     # Control: Vicios ocultos no se devolvió de más y no avisa.
     assert _saldos(html, VICIOS) == ("$246.91", "$0.00", "$246.91")
-    assert "data-devuelto-de-mas" not in _por_devolver(html, VICIOS)
+    assert "data-devuelto-de-mas" not in _elemento_por_devolver(html, VICIOS)
 
 
 def test_la_caratula_devuelta_justo_lo_retenido_dice_cero_sin_aviso(
@@ -403,12 +401,12 @@ def test_la_caratula_del_borrador_devuelta_de_mas_dice_cero_y_avisa(
 
     assert _saldos(html, FONDO) == ("$4,234.56", "$4,380.03", f"$0.00 {SE_LE_DEVOLVIO_DE_MAS}")
     assert (
-        texto(elemento(_por_devolver(html, FONDO), "[data-devuelto-de-mas]"))
+        texto(elemento(_elemento_por_devolver(html, FONDO), "[data-devuelto-de-mas]"))
         == SE_LE_DEVOLVIO_DE_MAS
     )
     # Control: Vicios ocultos, en la misma carátula, no avisa.
-    assert "data-devuelto-de-mas" not in _por_devolver(html, VICIOS)
-    assert texto(_por_devolver(html, VICIOS)) == "$493.82"
+    assert "data-devuelto-de-mas" not in _elemento_por_devolver(html, VICIOS)
+    assert texto(_elemento_por_devolver(html, VICIOS)) == "$493.82"
 
 
 def test_el_selector_devuelto_justo_lo_retenido_dice_cero_sin_aviso(
