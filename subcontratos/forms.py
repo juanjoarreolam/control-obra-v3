@@ -11,6 +11,7 @@ from compras.pagos import monto_propuesto
 from cuentas.models import Contratista
 from cuentas.pesos import pesos
 from subcontratos import contratos
+from subcontratos.caratula import SaldoDeRetencion
 from subcontratos.contratos import RetencionDelAlta
 from subcontratos.models import LARGO_DEL_NOMBRE_DE_RETENCION, RetencionDelContrato, TipoDeContrato
 
@@ -357,7 +358,9 @@ class FormularioDeDevolucion(forms.Form):
     )
     monto = _monto("Monto sin IVA", min_value=UN_CENTAVO)
 
-    def __init__(self, *args, contrato, saldos: dict | None = None, **kwargs):
+    def __init__(
+        self, *args, contrato, saldos: dict[int, SaldoDeRetencion] | None = None, **kwargs
+    ):
         super().__init__(*args, **kwargs)
         campo = self.fields["retencion"]
         campo.queryset = RetencionDelContrato.objects.filter(contrato=contrato)
