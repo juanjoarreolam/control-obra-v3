@@ -695,6 +695,49 @@ def test_la_partida_pide_maistro_propone_el_del_lote_y_el_historial_lo_muestra(
     assert capturas.pasos([g.muros(1)]) == {(g.muros(1).pk, g.muros(1).lote_id): 50}
 
 
+# El pk que manda el navegador (tarjeta 10 de la revisión del 9 dic 2026): lo que no es un entero
+# que quepa en un pk contesta lo mismo que un pk que no existe, nunca un error 500.
+
+NO_EXISTE = "999999999"
+MUY_LARGO = "1" * 4301  # más cifras de las que `int` lee
+_IDS = ["superindice", "texto", "4301-cifras", "no-existe"]
+
+
+@pytest.mark.parametrize("pedido", ["²", "abc", MUY_LARGO, NO_EXISTE], ids=_IDS)
+def test_la_partida_con_un_lote_que_no_es_un_pk_de_su_presupuesto_da_404(
+    client, residente, diez, pedido
+):
+    client.force_login(residente)
+    url = reverse("avance:partida", args=[diez[1].pk])
+
+    assert client.get(url, {"lote": pedido}).status_code == 404
+    # Control: con el lote de la partida, la pantalla sale.
+    assert client.get(url, {"lote": diez[1].lote_id}).status_code == 200
+
+
+@pytest.mark.parametrize("maistro", ["²", "abc", MUY_LARGO, NO_EXISTE], ids=_IDS)
+def test_la_partida_con_un_maistro_que_no_es_un_pk_pide_elegirlo(
+    client, archivos_en_memoria, maistro
+):
+    g = arboleda()
+    chuy = crear_maistro(g.obra, nombre="Chuy Ibarra")
+    client.force_login(g.residente)
+    url = reverse("avance:partida", args=[g.muros(1).pk])
+    foto = foto_de_avance(archivos_en_memoria, g.obra)
+    antes = capturas.pasos([g.muros(1)])
+
+    respuesta = client.post(url, {"paso": "50", "foto": [foto], "maistro": maistro})
+
+    assert respuesta.status_code == 200
+    assert texto(elemento(respuesta.text, "[data-rechazo]")) == (
+        "Elige el maistro mayor que hizo el trabajo."
+    )
+    assert capturas.pasos([g.muros(1)]) == antes
+    # Control: con un maistro activo de la obra, registra.
+    client.post(url, {"paso": "50", "foto": [foto], "maistro": chuy.pk})
+    assert capturas.pasos([g.muros(1)]) == {(g.muros(1).pk, g.muros(1).lote_id): 50}
+
+
 def test_sin_maistros_en_la_obra_la_hoja_dice_a_quien_pedirlos(client):
     g = arboleda()
     crear_maistro(crear_obra("Real del Valle"), nombre="Pedro Soto")
@@ -965,8 +1008,9 @@ def test_otra_al_mismo_40_no_registra_nada_y_lo_dice(
         ("99", {"foto": True}, 99),
         ("100", {"foto": True}, 100),
         ("0", {"motivo": "Se demolió"}, 0),
+        ("1e2", {"foto": True}, 100),
     ],
-    ids=["99_no_100", "100", "0"],
+    ids=["99_no_100", "100", "0", "1e2"],
 )
 def test_otra_en_los_bordes_registra_tal_cual(
     client, obra, residente, diez, archivos_en_memoria, otro, con, queda
@@ -982,7 +1026,7 @@ def test_otra_en_los_bordes_registra_tal_cual(
     assert _paso_de(losa) == queda
 
 
-@pytest.mark.parametrize("otro", ["101", "-1", "40.5", "abc", ""])
+@pytest.mark.parametrize("otro", ["101", "-1", "40.5", "abc", "", "1e3", "1e1000000"])
 def test_otra_con_lo_que_no_es_un_porcentaje_entero_se_rechaza_y_vuelve_con_el_error(
     client, obra, residente, diez, archivos_en_memoria, otro
 ):

@@ -49,6 +49,7 @@ from cobro.models import (
     FotoDeLaEstimacion,
     RenglonDeLaCaratula,
 )
+from cuentas import enviados
 
 RENGLONES_EN_BLANCO = 3  # renglones vacíos del generador a mano para capturar más
 APOYO = "apoyo"  # en el formulario de amortización, el apoyo complementario
@@ -285,7 +286,7 @@ def fotos(request, pk, concepto_pk):
     elegida = _borrador(request, pk)
     concepto = _concepto(elegida, concepto_pk)
     if request.method == "POST":
-        marcadas = [int(p) for p in request.POST.getlist("foto") if p.isdigit()]
+        marcadas = enviados.enteros(request.POST.getlist("foto"))
         try:
             borradores.elegir_fotos(elegida, concepto, marcadas)
         except borradores.EstimacionRechazada as rechazo:
@@ -378,8 +379,8 @@ def amortizacion(request, pk):
     adelanto = request.POST.get("adelanto", "")
     if adelanto == APOYO:
         anticipo = None
-    elif adelanto.isdigit():
-        anticipo = get_object_or_404(Anticipo, pk=adelanto, contrato=elegida.contrato_id)
+    elif (pk := enviados.entero(adelanto)) is not None:
+        anticipo = get_object_or_404(Anticipo, pk=pk, contrato=elegida.contrato_id)
     else:
         raise Http404
     form = FormularioDeSobrescritura(request.POST)
@@ -467,9 +468,9 @@ def _unidad(clave: str) -> tuple[int, str, str]:
     """«lote|nivel|orientación» de una casilla."""
     lote, _, resto = clave.partition("|")
     etiqueta, _, orientacion = resto.partition("|")
-    if not lote.isdigit():
+    if (pk := enviados.entero(lote)) is None:
         raise Http404
-    return (int(lote), etiqueta, orientacion)
+    return (pk, etiqueta, orientacion)
 
 
 def _decimal(texto) -> Decimal | None:

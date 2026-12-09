@@ -583,6 +583,33 @@ def test_el_borrador_pinta_cada_retencion_y_sobrescribe_la_elegida(client, contr
     ]
 
 
+@pytest.mark.parametrize(
+    "retencion",
+    ["²", "abc", "1" * 4301, "999999999"],
+    ids=["superindice", "texto", "4301-cifras", "no-existe"],
+)
+def test_sobrescribir_una_retencion_que_no_es_un_pk_se_rechaza_como_una_de_otro_contrato(
+    client, control, con_dos, retencion
+):
+    """«²» y un número de 4,301 cifras (más de los que `int` lee) no son un pk: lo mismo que una
+    retención que no es del contrato, no un error 500."""
+    client.force_login(control)
+    url = _url("retencion_del_borrador", con_dos.pk)
+    datos = {"monto": "0", "motivo": "Sin vicios"}
+
+    respuesta = client.post(url, {"retencion": retencion, **datos}, follow=True)
+
+    assert mensajes(respuesta.text) == ["Esa retención no es de este contrato."]
+    assert _retenciones_del_periodo(respuesta.text) == [
+        (FONDO, f"{MENOS}$617.28"),
+        (VICIOS, f"{MENOS}$246.91"),
+    ]
+    # Control: la retención del contrato se sobrescribe.
+    vicios = con_dos.retenciones.get(nombre=VICIOS)
+    guardada = client.post(url, {"retencion": vicios.pk, **datos}, follow=True)
+    assert mensajes(guardada.text) == [f"Se guardó «{VICIOS}»."]
+
+
 def test_el_borrador_sin_retenciones_no_pinta_fila_de_retencion(
     client, obra, control, residente, direccion, muros, time_machine, archivos_en_memoria
 ):

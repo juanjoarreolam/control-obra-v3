@@ -27,6 +27,7 @@ from compras.insumo_del_pedido import InsumoDelPedido, insumos_del_pedido
 from compras.models import Empresa, EstadoDePedido, Pedido, Proveedor, RenglonDePedido
 from compras.views_cotizaciones import _vista, las_que_abre, url_del_comparativo
 from compras.views_pagos import bloque_del_cuadre
+from cuentas import enviados
 from cuentas.acciones import Accion
 from cuentas.permisos import exigir, puede
 from obras.models import Obra
@@ -86,7 +87,7 @@ def lista_de_pedidos(request, obra_pk):
 def nuevo_pedido(request, obra_pk):
     obra = get_object_or_404(Obra, pk=obra_pk)
     PEDIDOS.exigir(request.user, obra, envia=True)
-    proveedor = get_object_or_404(Proveedor, pk=request.GET.get("proveedor") or 0)
+    proveedor = get_object_or_404(Proveedor, pk=enviados.entero(request.GET.get("proveedor")))
     if request.method == "POST":
         # Doble clic o recarga: el formulario ya creó su pedido (aunque ya no quede qué pedir).
         ya = pedidos.ya_creado(obra, request.POST.get("token"))

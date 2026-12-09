@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 
 from avance import hoja, reglas
 from avance.porcentajes import Avance, DeLaHoja
+from cuentas import enviados
 from presupuesto import vigente
 from presupuesto.agrupar import Grupo
 
@@ -82,9 +83,9 @@ class Rejilla:
 class Envio:
     """Lo que mandó el formulario, leído sin validar: lo escrito en cada «Hoy» (`{pk: {en:
     texto}}`, solo lo que no va vacío; con `CANTIDAD` y `PORCENTAJE` si el renglón trajo los
-    dos) y el % que tenía cada renglón al abrir (`{pk: %}`)."""
+    dos; None si el pk no se lee) y el % que tenía cada renglón al abrir (`{pk: %}`)."""
 
-    escritos: dict[int, dict[str, str]] = field(default_factory=dict)
+    escritos: dict[int | None, dict[str, str]] = field(default_factory=dict)
     tenia: dict[int, int] = field(default_factory=dict)
 
     def solo(self, pks) -> "Envio":
@@ -124,14 +125,18 @@ def leer(post) -> Envio:
     """Lo que manda el formulario de la hoja: lo escrito en «Hoy» de cada renglón, sin lo que va
     vacío o con solo espacios, y el % que tenía al abrir. Si un renglón trae su cantidad y su %,
     van los dos: `para_capturar` lo rechaza."""
-    escritos: dict[int, dict[str, str]] = {}
+    escritos: dict[int | None, dict[str, str]] = {}
     tenia: dict[int, int] = {}
     for nombre, texto in post.items():
         if hoy := _HOY.fullmatch(nombre):
             if texto.strip():
-                escritos.setdefault(int(hoy[2]), {})[hoy[1]] = texto
-        elif (visto := _TENIA.fullmatch(nombre)) and texto.strip().isdecimal():
-            tenia[int(visto[1])] = int(texto)  # `isdigit` deja pasar «²», que `int` no lee
+                # Un pk que no se lee queda en None, que ninguna partida tiene: `para_capturar`
+                # lo rechaza como el de una partida que no es de la hoja.
+                escritos.setdefault(enviados.entero(hoy[2]), {})[hoy[1]] = texto
+        elif visto := _TENIA.fullmatch(nombre):
+            pk, paso = enviados.entero(visto[1]), enviados.entero(texto)
+            if pk is not None and paso is not None:
+                tenia[pk] = paso
     return Envio(escritos, tenia)
 
 

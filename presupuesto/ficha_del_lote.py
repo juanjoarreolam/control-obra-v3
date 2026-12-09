@@ -42,6 +42,7 @@ from urllib.parse import urlencode
 
 from django.db import IntegrityError, transaction
 
+from cuentas import enviados
 from obras.models import Obra
 from presupuesto import vigente
 from presupuesto.agrupar import Grupo, agrupar, orden_natural
@@ -259,10 +260,9 @@ def _filtro(valor, modelo, obra: Obra):
 
 
 def _de(modelo, obra: Obra, pk):
-    try:
-        return modelo.objects.filter(obra=obra, pk=int(pk)).first()
-    except (TypeError, ValueError):
+    if (leido := enviados.entero(pk)) is None:
         return None
+    return modelo.objects.filter(obra=obra, pk=leido).first()
 
 
 def _nueva(modelo, obra: Obra, nombre: str):

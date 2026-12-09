@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect, render
 
+from cuentas import enviados
 from obras.models import Obra
 from presupuesto import ficha_del_lote, vigente, viviendas
 from presupuesto.acceso import LOTES, PARTIDAS
@@ -97,11 +98,7 @@ def _ajustar_viviendas(request, elegido: Lote) -> None:
 
 
 def _vivienda(elegido: Lote, pk) -> ViviendaDelLote:
-    try:
-        pk = int(pk)
-    except (TypeError, ValueError):
-        pk = None
-    return get_object_or_404(ViviendaDelLote, lote=elegido, pk=pk)
+    return get_object_or_404(ViviendaDelLote, lote=elegido, pk=enviados.entero(pk))
 
 
 @dataclass(frozen=True)

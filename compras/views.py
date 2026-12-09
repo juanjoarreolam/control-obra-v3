@@ -41,7 +41,6 @@ directo.
 """
 
 import json
-import re
 from collections import defaultdict
 from dataclasses import dataclass, replace
 from decimal import Decimal
@@ -104,7 +103,7 @@ from compras.models import (
     requisitables,
     se_puede_pedir,
 )
-from cuentas import enlaces
+from cuentas import enlaces, enviados
 from cuentas.acciones import Accion
 from cuentas.permisos import exigir, puede
 from obras.models import Obra
@@ -282,7 +281,9 @@ def _guardar_el_insumo(request, elegida) -> tuple[HttpResponse | None, tuple[str
     lo que no se escribió o, si fue una cantidad mal escrita, None (el formulario ya lo dice)."""
     if not elegida.sin_enviar:
         raise Http404
-    insumo = get_object_or_404(Insumo, obra=elegida.obra_id, pk=_pk(request.GET.get("insumo")))
+    insumo = get_object_or_404(
+        Insumo, obra=elegida.obra_id, pk=enviados.entero(request.GET.get("insumo"))
+    )
     suyos = elegida.renglones.filter(insumo=insumo).select_related("unidad_de_compra")
     edicion = _edicion(request.POST, insumo, suyos)
     # Lo que otro quitó mientras tanto no se guarda, aunque algo venga mal escrito: se ve lo que
@@ -375,7 +376,7 @@ def agregar_por_insumo(request, pk):
     elegida = _sin_enviar(request, pk)
     if not (request.GET.get("lotes") or request.GET.get("cantidades")):
         return _paso_insumos(request, elegida)
-    pks = set(_pks(request.GET.getlist("insumo")))
+    pks = set(enviados.enteros(request.GET.getlist("insumo")))
     con_su_saldo = [(insumo, s) for insumo, s in _para_elegir(elegida) if insumo.pk in pks]
     insumos = [insumo for insumo, _ in con_su_saldo]
     # Su saldo en la obra, que el paso de las cantidades no vuelve a leer.
@@ -389,9 +390,9 @@ def agregar_por_insumo(request, pk):
         return _paso_cantidades_por_insumo(request, elegida, insumos, todos, saldos)
     if not request.GET.get("cantidades"):
         return _paso_lotes_por_insumo(request, elegida, insumos, presupuestos)
-    marcados = set(_pks(request.GET.getlist("lote")))
-    de_presupuesto = set(_pks(request.GET.getlist("presupuesto")))
-    fuera = set(_pks(request.GET.getlist("fuera")))
+    marcados = set(enviados.enteros(request.GET.getlist("lote")))
+    de_presupuesto = set(enviados.enteros(request.GET.getlist("presupuesto")))
+    fuera = set(enviados.enteros(request.GET.getlist("fuera")))
     # (presupuesto, sus lotes marcados, si «Fuera de los lotes» va marcado); la lista vacía y sin
     # «Fuera de los lotes» en el sin lotes. El paso 3 no vuelve a preguntar si el presupuesto tiene
     # algo fuera: sin eso, «Fuera de los lotes» no trae celdas.
@@ -861,7 +862,7 @@ def _paso_insumos(request, elegida):
     (`_ParaMarcar`). Se lee con un solo saldo, el de la obra (`saldo.lectura`): ya no tiene si le
     queda menos de 0.0001 (#689); lo que queda a menos de 0.0001 de cero se lee «0», también el
     rebase (-0.00004, -0.00009); desde -0.0001, lo rebasado se lee negativo, con su cifra (#740)."""
-    marcados = set(_pks(request.GET.getlist("insumo")))
+    marcados = set(enviados.enteros(request.GET.getlist("insumo")))
     insumos = []
     for insumo, del_insumo in _para_elegir(elegida):
         leido = del_insumo.leido
@@ -1113,7 +1114,12 @@ class _SaldoDeLaObra:
         return json.dumps(self.avisos)
 
 
-_OTRA = re.compile(r"(\d+)-(\d+)")
+def _par_de_otra(valor: str) -> tuple[int, int] | None:
+    """(pk del insumo, pk de la partida) de un valor de «Agregar otra partida»
+    (`<insumo>-<partida>`); None si no es eso."""
+    insumo, _, partida = valor.partition("-")
+    pks = (enviados.entero(insumo), enviados.entero(partida))
+    return None if None in pks else pks
 
 
 def _otras_partidas(request, elegida, insumos) -> tuple[dict[int, list], str]:
@@ -1126,9 +1132,9 @@ def _otras_partidas(request, elegida, insumos) -> tuple[dict[int, list], str]:
     de_los_insumos = {insumo.pk for insumo in insumos}
     pares = list(
         dict.fromkeys(
-            (int(m[1]), int(m[2]))
+            par
             for valor in valores
-            if (m := _OTRA.fullmatch(valor)) and int(m[1]) in de_los_insumos
+            if (par := _par_de_otra(valor)) is not None and par[0] in de_los_insumos
         )
     )
     if not pares:
@@ -1504,17 +1510,6 @@ def _de_vuelta(elegida: Requisicion, lugar: str = ""):
     return redirect(f"{url}?{lugar}" if lugar else url)
 
 
-def _pks(valores) -> list[int]:
-    """Los números de una lista de la dirección (`request.GET.getlist`), en su orden; lo que no
-    es un número se ignora. Solo dígitos ASCII: «²» es un dígito para `str.isdigit`, pero `int` no
-    lo lee."""
-    return [int(valor) for valor in valores if valor.isascii() and valor.isdigit()]
-
-
-def _pk(texto: str | None) -> int | None:
-    return next(iter(_pks([texto or ""])), None)
-
-
 def _renglon_visible(request, pk) -> RenglonDeRequisicion:
     renglon = get_object_or_404(
         RenglonDeRequisicion.objects.select_related("requisicion__obra", "insumo", "partida"),
@@ -1525,7 +1520,7 @@ def _renglon_visible(request, pk) -> RenglonDeRequisicion:
 
 
 def _partidas_elegidas(request, elegida) -> list[PartidaDeControl]:
-    pks = _pks(request.GET.getlist("p"))
+    pks = enviados.enteros(request.GET.getlist("p"))
     if not pks:
         return []
     elegidas = vigente.partidas_de_la_obra(elegida.obra).filter(pk__in=pks)
@@ -1536,7 +1531,7 @@ def _partidas_elegidas(request, elegida) -> list[PartidaDeControl]:
 def _insumos_elegidos(request, elegida) -> list[Insumo]:
     """Los insumos de la obra marcados en la URL (`insumo=…&insumo=…`), en ese orden y una
     vez cada uno."""
-    pks = _pks(request.GET.getlist("insumo"))
+    pks = enviados.enteros(request.GET.getlist("insumo"))
     if not pks:
         return []
     por_pk = Insumo.objects.filter(obra=elegida.obra).in_bulk(pks)

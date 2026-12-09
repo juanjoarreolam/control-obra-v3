@@ -33,6 +33,7 @@ from almacen.forms import (
     FormularioDeSalidaPorConcepto,
 )
 from almacen.models import Salida, TipoDeDocumento
+from cuentas import enviados
 from cuentas.models import Contratista
 from obras.models import Obra
 from presupuesto import ficha_del_lote, vigente
@@ -383,8 +384,8 @@ def _en_el_orden_del_arbol(obra, partidas) -> list:
 
 
 def _elegido(request, nombre, consulta):
-    pk = request.GET.get(nombre, "")
-    return consulta.filter(pk=pk).first() if pk.isdigit() else None
+    pk = enviados.entero(request.GET.get(nombre))
+    return consulta.filter(pk=pk).first() if pk is not None else None
 
 
 def _usuarios_de(obra) -> list:
