@@ -1,9 +1,12 @@
 """La ficha de la obra: sus datos generales (el domicilio y la semana de la obra)."""
 
+import re
+
 import pytest
 from django.urls import reverse
 
 from cuentas.acciones import Accion
+from cuentas import usuarios
 from cuentas.roles import crear_rol
 from obras import ficha
 from obras.asignaciones import asignar_rol
@@ -349,3 +352,160 @@ def test_el_residente_que_ya_no_tiene_el_rol_no_estorba_al_guardar_la_ficha(clie
     assert respuesta.status_code == 302
     arboleda.refresh_from_db()
     assert (arboleda.domicilio, arboleda.residente) == (DOMICILIO, anterior)
+
+
+# El residente de baja (revisión de arquitectura del 9 dic, tarjeta 7): la ficha lo dice, para que
+# alguien elija otro; el PDF del pedido lo deja fuera con la misma pregunta (`Obra.residente_de_alta`).
+
+PDF_SIN_CONTACTO = (
+    "Está de baja: el PDF de los pedidos de la obra sale sin «Contacto en obra» hasta que se "
+    "elija otro residente."
+)
+
+
+def _con_ana(arboleda, telefono="618 555 1234"):
+    """Ana Ruiz (aruiz), residente en la obra y de su ficha."""
+    ana = _en_arboleda("residente", "aruiz", arboleda)
+    nombrar(ana, "Ana", "Ruiz")
+    ana.telefono = telefono
+    ana.save()
+    arboleda.residente = ana
+    arboleda.save()
+    return ana
+
+
+def _de_baja(usuario):
+    """El administrador le quita «activo»."""
+    usuarios.cambiar(crear_administrador("otro-admin"), usuario, is_active=False)
+
+
+def _consultada(client, arboleda):
+    """El renglón del residente en la ficha que lee quien no la edita, y la pantalla entera."""
+    almacenista = _en_arboleda("almacenista", "almacenista", arboleda)
+    pantalla = como(client, almacenista).get(reverse("obras:ficha", args=[arboleda.pk])).text
+    return elemento(pantalla, "[data-residente]"), pantalla
+
+
+def test_el_residente_de_alta_sale_con_su_telefono_y_sin_marca(client):
+    arboleda = crear_obra()
+    _con_ana(arboleda)
+
+    residente, _ = _consultada(client, arboleda)
+
+    assert "Ana Ruiz · Tel. 618 555 1234" in residente
+    assert "de baja" not in residente
+
+
+def test_el_residente_de_baja_sale_marcado_y_sin_su_telefono(client):
+    arboleda = crear_obra(domicilio=DOMICILIO)
+    _de_baja(_con_ana(arboleda))
+
+    residente, pantalla = _consultada(client, arboleda)
+
+    assert "Ana Ruiz" in residente
+    assert "de baja" in elemento(residente, "[data-de-baja]")
+    assert "618 555 1234" not in pantalla
+    assert "Tel." not in residente
+    assert DOMICILIO in elemento(pantalla, "[data-ficha-de-la-obra]")  # control: la ficha salió
+
+
+def test_la_obra_sin_residente_dice_sin_residente(client):
+    arboleda = crear_obra()
+
+    residente, _ = _consultada(client, arboleda)
+
+    assert "Sin residente" in residente
+    assert "de baja" not in residente
+
+
+def test_el_residente_de_alta_sin_telefono_sale_solo_con_su_nombre(client):
+    arboleda = crear_obra()
+    _con_ana(arboleda, telefono="")
+
+    residente, _ = _consultada(client, arboleda)
+
+    assert "Ana Ruiz" in residente
+    assert "Tel." not in residente
+    assert "de baja" not in residente
+
+
+def _editada(client, arboleda):
+    """El selector del residente y su ayuda, como los ve el administrador al editar la ficha."""
+    pantalla = como(client, crear_administrador()).get(reverse("obras:ficha", args=[arboleda.pk]))
+    return elemento(pantalla.text, "#id_residente"), elemento(
+        pantalla.text, "#id_residente_helptext"
+    )
+
+
+def _elegida(selector: str) -> str:
+    """La opción elegida del selector, con su etiqueta de apertura."""
+    (opcion,) = re.findall(r"<option[^>]*\bselected\b[^>]*>[^<]*</option>", selector)
+    return opcion
+
+
+def test_al_editar_el_residente_de_baja_sale_elegido_y_marcado_con_el_aviso_del_pdf(client):
+    arboleda = crear_obra()
+    ana = _con_ana(arboleda)
+    _de_baja(ana)
+
+    selector, ayuda = _editada(client, arboleda)
+
+    elegida = _elegida(selector)
+    assert f'value="{ana.pk}"' in elegida
+    assert "Ana Ruiz (aruiz) · de baja" in elegida
+    assert PDF_SIN_CONTACTO in ayuda
+
+
+def test_al_editar_el_residente_de_alta_sale_elegido_sin_marca_ni_aviso(client):
+    arboleda = crear_obra()
+    ana = _con_ana(arboleda)
+
+    selector, ayuda = _editada(client, arboleda)
+
+    elegida = _elegida(selector)
+    assert f'value="{ana.pk}"' in elegida
+    assert "Ana Ruiz (aruiz)" in elegida
+    assert "de baja" not in selector
+    assert "de baja" not in ayuda and "Contacto en obra" not in ayuda
+    assert "Sale con su teléfono en el PDF" in ayuda  # control: la ayuda de siempre
+
+
+def test_con_el_residente_de_baja_la_ficha_se_guarda_sin_tocarlo(client):
+    arboleda = crear_obra()
+    ana = _con_ana(arboleda)
+    _de_baja(ana)
+    url = reverse("obras:ficha", args=[arboleda.pk])
+
+    respuesta = como(client, crear_administrador()).post(
+        url, datos(DOMICILIO) | {"residente": ana.pk}
+    )
+
+    assert respuesta.status_code == 302
+    arboleda.refresh_from_db()
+    assert (arboleda.domicilio, arboleda.residente) == (DOMICILIO, ana)
+
+
+def test_quien_esta_de_baja_y_no_es_el_residente_no_se_ofrece(client):
+    arboleda = crear_obra()
+    de_baja = _en_arboleda("residente", "de-baja", arboleda)
+    _de_baja(de_baja)
+    de_alta = _en_arboleda("residente", "de-alta", arboleda)
+
+    selector, _ = _editada(client, arboleda)
+
+    assert f'value="{de_baja.pk}"' not in selector
+    assert f'value="{de_alta.pk}"' in selector
+    assert "de baja" not in selector
+
+
+def test_el_residente_de_alta_es_el_de_la_ficha_y_ninguno_si_esta_de_baja():
+    arboleda = crear_obra()
+    assert arboleda.residente_de_alta is None
+    ana = _con_ana(arboleda)
+    assert arboleda.residente_de_alta == ana
+
+    _de_baja(ana)
+
+    arboleda.refresh_from_db()
+    assert arboleda.residente_de_alta is None
+    assert arboleda.residente == ana  # la ficha lo conserva hasta que alguien elija otro
