@@ -11,7 +11,7 @@ Un desarrollo físico contratado, con un único almacén en sitio, que agrupa un
 _Avoid_: Proyecto, contrato (una obra puede tener varios **contratos**)
 
 **Ficha de la obra**:
-Los datos generales de una obra, que llenan el administrador y control de obra: su domicilio, que la solicitud de cotización propone como lugar de entrega; el residente al que se busca al entregar, que sale con su teléfono en el PDF de sus pedidos; y su semana de la obra.
+Los datos generales de una obra, que llenan el administrador y control de obra: su domicilio, que la solicitud de cotización propone como lugar de entrega; el residente al que se busca al entregar, que sale con su teléfono en el PDF de sus pedidos mientras siga de alta (de baja, el PDF sale sin él hasta que se elija otro); y su semana de la obra.
 _Avoid_: Ficha del proyecto, dirección (se reserva para el rol)
 
 **Etapa**:
