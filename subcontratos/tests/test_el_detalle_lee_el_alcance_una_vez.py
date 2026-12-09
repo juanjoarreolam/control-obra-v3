@@ -9,20 +9,17 @@ from decimal import Decimal as D
 import pytest
 from django.urls import reverse
 
+from avance.models import CapturaDeAvance
 from subcontratos import contratos
 from subcontratos.models import PartidaDelAlcance, RenglonDelAlcance
 from subcontratos.tests.utiles import autorizado, con_alcance, con_rol, contrato
 from tests.consultas import anotar_consultas, lecturas_de, superficie
-from tests.elementos import elemento, elementos
+from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
 
 # Dos posiciones en dos lotes cada una, a precios distintos entre sí.
 ALCANCE = (("Muro PB", D("1000"), (1, 2)), ("Muro N1", D("30"), (1, 2)))
-
-
-def _texto(html: str) -> str:
-    return " ".join(re.sub(r"<[^>]+>", " ", html).split())
 
 
 def _pesos(cifra: D) -> str:
@@ -42,8 +39,6 @@ def _lugares_de_los_lotes(consultas, lotes) -> int:
 
 def _lecturas_del_alcance(client, quien, elegido) -> tuple[dict[str, int], str]:
     """Cuántas veces la pantalla del contrato lee cada parte de su alcance, y su HTML."""
-    from avance.models import CapturaDeAvance
-
     lotes = set(
         PartidaDelAlcance.objects.filter(renglon__contrato=elegido).values_list("lote", flat=True)
     )
@@ -91,8 +86,13 @@ def test_autorizado_quien_ve_costos_lee_el_alcance_una_vez(client, control, dire
 
     lecturas, html = _lecturas_del_alcance(client, direccion, elegido)
 
-    del lecturas["pasos de las capturas"]  # con paso base no hace falta el de hoy
-    assert lecturas == {"partidas × lote": 1, "renglones": 1, "lugares de los lotes": 1}
+    # Con paso base no hace falta el de hoy: los pasos de las capturas no se leen.
+    assert lecturas == {
+        "partidas × lote": 1,
+        "renglones": 1,
+        "lugares de los lotes": 1,
+        "pasos de las capturas": 0,
+    }
     assert len(elementos(html, "[data-opus-del-renglon]")) == 2
 
 
@@ -104,12 +104,12 @@ def test_sin_ver_costos_lee_lo_mismo_una_vez_y_no_ve_importes(
 
     lecturas, html = _lecturas_del_alcance(client, sin_costos, elegido)
 
-    esperadas = {"partidas × lote": 1, "renglones": 1, "lugares de los lotes": 1}
-    if not autorizar:
-        esperadas["pasos de las capturas"] = 1
-    else:
-        del lecturas["pasos de las capturas"]
-    assert lecturas == esperadas
+    assert lecturas == {
+        "partidas × lote": 1,
+        "renglones": 1,
+        "lugares de los lotes": 1,
+        "pasos de las capturas": 0 if autorizar else 1,
+    }
     assert "data-opus-del-renglon" not in html and "data-opus-del-total" not in html
     # Control: ve los renglones del alcance.
     assert len(elementos(html, "[data-renglon]")) == 2
@@ -129,12 +129,12 @@ def test_quien_ve_costos_lee_los_mismos_importes_de_opus_por_renglon_y_el_mismo_
     _, html = _lecturas_del_alcance(client, direccion, elegido)
 
     en_pantalla = {
-        _texto(elemento(r, "[data-posicion]")): _texto(elemento(r, "[data-opus-del-renglon]"))
+        texto(elemento(r, "[data-posicion]")): texto(elemento(r, "[data-opus-del-renglon]"))
         for r in elementos(html, "[data-renglon]")
     }
     assert en_pantalla == {nombre: _pesos(cifra) for nombre, cifra in por_nombre.items()}
     total = elemento(html, "[data-total-del-alcance]")
-    assert _texto(elemento(total, "[data-opus-del-total]")) == _pesos(sum(opus.values()))
+    assert texto(elemento(total, "[data-opus-del-total]")) == _pesos(sum(opus.values()))
 
 
 @pytest.mark.parametrize("sin_porcentaje", [False, True])
