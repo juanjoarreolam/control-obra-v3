@@ -188,7 +188,7 @@ def test_sin_ver_costos_en_cumbres_el_filtro_ofrece_solo_robledo(c):
 # Lo por devolver no baja de cero.
 
 
-def test_lo_devuelto_de_mas_queda_en_cero_avisa_y_no_resta_del_total_de_arboleda(c):
+def test_lo_devuelto_de_mas_queda_en_cero_lo_dice_y_no_resta_del_total_de_arboleda(c):
     de_mas = c.devuelto_de_mas()
 
     lectura = lo_retenido.de(c.contabilidad)

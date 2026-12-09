@@ -927,9 +927,9 @@ un destajo. Dominio en `subcontratos.estimaciones` y `subcontratos.caratula`.
   cliente). Los saldos arrancan en los de la fecha de alta y se leen por retención: retenido,
   devuelto y por devolver. Lo por devolver no baja de cero en ningún lado: a una retención que se
   devolvió de más (una liberación que la migración pasó a devolución, de un contrato sin lo
-  retenido a la fecha de alta) le queda $0.00, y la carátula avisa junto a él «Se le devolvió más
-  de lo retenido.»; lo pone el saldo de la retención (`caratula.SaldoDeRetencion`) y lo heredan
-  la devolución, Lo retenido y el reporte de pagos. Esa nota está escrita una vez
+  retenido a la fecha de alta) le queda $0.00, y en la carátula una nota junto a él dice «Se le
+  devolvió más de lo retenido.»; lo pone el saldo de la retención (`caratula.SaldoDeRetencion`) y
+  lo heredan la devolución, Lo retenido y el reporte de pagos. Esa nota está escrita una vez
   (`caratula.SE_LE_DEVOLVIO_DE_MAS`) y las plantillas la piden con
   `{% nota_de_lo_devuelto_de_mas %}`. Con todo en cero (un destajo) el líquido es el importe.
 - **Devoluciones de retención**: en el borrador, de una de las retenciones del contrato y por un
@@ -954,7 +954,7 @@ un destajo. Dominio en `subcontratos.estimaciones` y `subcontratos.caratula`.
   «Sin empresa» incluida, y de obra). Una retención devuelta de más (una liberación que la
   migración pasó a devolución, de un contrato sin lo retenido a la fecha de alta) queda en $0.00
   por devolver, como en la carátula y en la devolución, no resta de los totales ni del pasivo del
-  reporte de pagos y avisa con el mismo texto: «Se le devolvió más de lo retenido.».
+  reporte de pagos y su renglón lo dice con la misma nota: «Se le devolvió más de lo retenido.».
   El contrato sigue mostrando sus retenciones y lo retenido a la fecha de alta, y la carátula de
   cada estimación, lo retenido, lo devuelto y lo por devolver de cada una.
 - **Enviar** congela renglones y carátula, con cada retención y sus devoluciones: un cambio

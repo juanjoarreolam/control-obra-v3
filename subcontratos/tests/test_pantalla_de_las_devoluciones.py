@@ -342,7 +342,7 @@ def _devuelto_en_la_1(elegido, monto: str):
     return autorizada
 
 
-def test_la_caratula_de_la_autorizada_dice_cero_por_devolver_y_avisa_lo_devuelto_de_mas(
+def test_la_caratula_de_la_autorizada_dice_cero_por_devolver_y_la_nota_de_lo_devuelto_de_mas(
     client, direccion, con_una_autorizada
 ):
     autorizada = _devuelto_en_la_1(con_una_autorizada, "4000")
@@ -355,12 +355,12 @@ def test_la_caratula_de_la_autorizada_dice_cero_por_devolver_y_avisa_lo_devuelto
         texto(elemento(_elemento_por_devolver(html, FONDO), "[data-devuelto-de-mas]"))
         == SE_LE_DEVOLVIO_DE_MAS
     )
-    # Control: Vicios ocultos no se devolvió de más y no avisa.
+    # Control: Vicios ocultos no se devolvió de más y no lleva la nota.
     assert _saldos(html, VICIOS) == ("$246.91", "$0.00", "$246.91")
     assert "data-devuelto-de-mas" not in _elemento_por_devolver(html, VICIOS)
 
 
-def test_la_caratula_devuelta_justo_lo_retenido_dice_cero_sin_aviso(
+def test_la_caratula_devuelta_justo_lo_retenido_dice_cero_sin_nota(
     client, direccion, con_una_autorizada
 ):
     autorizada = _devuelto_en_la_1(con_una_autorizada, "3617.28")
@@ -368,19 +368,19 @@ def test_la_caratula_devuelta_justo_lo_retenido_dice_cero_sin_aviso(
 
     html = client.get(_url("estimacion", autorizada.pk)).text
 
-    # La cifra en cero sí está: el aviso no falta porque la carátula saliera vacía.
+    # La cifra en cero sí está: la nota no falta porque la carátula saliera vacía.
     assert _saldos(html, FONDO) == ("$3,617.28", "$3,617.28", "$0.00")
     assert "data-devuelto-de-mas" not in html
 
 
-def test_el_borrador_cuenta_lo_que_retiene_en_su_caratula_y_su_selector_si_avisa(
+def test_el_borrador_cuenta_lo_que_retiene_en_su_caratula_y_su_selector_lleva_la_nota(
     client, control, con_una_autorizada
 ):
     _devuelto_en_la_1(con_una_autorizada, "4000")
 
     html = _borrador(client, control, con_una_autorizada)
 
-    # 3,000.00 + 617.28 de la 1 + 617.28 del borrador, menos 4,000.00: sin aviso.
+    # 3,000.00 + 617.28 de la 1 + 617.28 del borrador, menos 4,000.00: sin nota.
     assert _saldos(html, FONDO) == ("$4,234.56", "$4,000.00", "$234.56")
     # El selector no cuenta lo que retiene el borrador: 3,617.28 - 4,000.00 es de más. La opción
     # dice solo la cifra, que cabe en el selector cerrado; la nota va junto a él, una sola, la de
@@ -392,7 +392,7 @@ def test_el_borrador_cuenta_lo_que_retiene_en_su_caratula_y_su_selector_si_avisa
     assert _notas_del_selector(html) == [f"{FONDO} · {SE_LE_DEVOLVIO_DE_MAS}"]
 
 
-def test_la_caratula_del_borrador_devuelta_de_mas_dice_cero_y_avisa(
+def test_la_caratula_del_borrador_devuelta_de_mas_dice_cero_con_su_nota(
     client, control, con_una_autorizada
 ):
     _devuelto_en_la_1(con_una_autorizada, "4380.03")
@@ -404,12 +404,12 @@ def test_la_caratula_del_borrador_devuelta_de_mas_dice_cero_y_avisa(
         texto(elemento(_elemento_por_devolver(html, FONDO), "[data-devuelto-de-mas]"))
         == SE_LE_DEVOLVIO_DE_MAS
     )
-    # Control: Vicios ocultos, en la misma carátula, no avisa.
+    # Control: Vicios ocultos, en la misma carátula, no lleva la nota.
     assert "data-devuelto-de-mas" not in _elemento_por_devolver(html, VICIOS)
     assert texto(_elemento_por_devolver(html, VICIOS)) == "$493.82"
 
 
-def test_el_selector_devuelto_justo_lo_retenido_dice_cero_sin_aviso(
+def test_el_selector_devuelto_justo_lo_retenido_dice_cero_sin_nota(
     client, control, con_una_autorizada
 ):
     _devuelto_en_la_1(con_una_autorizada, "3617.28")

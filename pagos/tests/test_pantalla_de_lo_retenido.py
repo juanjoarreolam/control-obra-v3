@@ -197,7 +197,7 @@ def test_dice_que_las_deducciones_no_se_devuelven(client, c):
 # Lo por devolver no baja de cero.
 
 
-def test_lo_devuelto_de_mas_dice_cero_avisa_y_no_resta_del_total_de_arboleda(client, c):
+def test_lo_devuelto_de_mas_dice_cero_con_su_nota_y_no_resta_del_total_de_arboleda(client, c):
     c.devuelto_de_mas()
 
     html = _pantalla(client, c.contabilidad)
@@ -218,17 +218,17 @@ def test_lo_devuelto_de_mas_dice_cero_avisa_y_no_resta_del_total_de_arboleda(cli
         "$2,350.00",
     )
     assert _general(html) == ("$5,450.00", "$1,300.00", "$4,450.00")
-    # Control: los renglones que no se devolvieron de más no llevan el aviso.
+    # Control: los renglones que no se devolvieron de más no llevan la nota.
     assert "data-devuelto-de-mas" not in elemento(arboleda, f'[data-renglon="C-2 · {VICIOS}"]')
     assert "data-devuelto-de-mas" not in elemento(arboleda, f'[data-renglon="C-1 · {FONDO}"]')
 
 
-def test_lo_devuelto_justo_lo_retenido_dice_cero_sin_aviso(client, c):
+def test_lo_devuelto_justo_lo_retenido_dice_cero_sin_nota(client, c):
     justo = c.devuelto_justo()
 
     arboleda = _obra(_pantalla(client, c.contabilidad), "Arboleda")
 
-    # La cifra en cero sí está: el aviso no falta porque el renglón saliera vacío.
+    # La cifra en cero sí está: la nota no falta porque el renglón saliera vacío.
     justo_en_cero = elemento(arboleda, f'[data-renglon="{justo.folio} · {FONDO}"]')
     assert _celdas(justo_en_cero) == ("$250.00", "$250.00", "$0.00")
     assert "data-devuelto-de-mas" not in justo_en_cero

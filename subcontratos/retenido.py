@@ -28,7 +28,7 @@ Lo por devolver de una retención no baja de cero, y el piso no se pone aquí: l
 la carátula (`caratula.SaldoDeRetencion`). Si se le devolvió más de lo retenido (una liberación
 que la migración `0012` pasó a devolución, de un contrato al que no se le capturó lo retenido a la
 fecha de alta), su saldo tiene cero por devolver y lo dice (`devuelto_de_mas`): no resta del
-total del contratista, ni del de la obra ni del general, y la pantalla avisa en su renglón.
+total del contratista, ni del de la obra ni del general, y la pantalla lo dice en su renglón.
 """
 
 import datetime
