@@ -33,6 +33,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from tests.recorrido import archivos
+
 RAIZ = Path(__file__).resolve().parent.parent
 
 LA_LECTURA = ("presupuesto/vigente.py", "lista_de_presupuestos")
@@ -298,10 +300,8 @@ def en_plantilla(html: str) -> list[int]:
 
 
 def _archivos(patron: str):
-    for ruta in sorted(RAIZ.rglob(patron)):
-        relativo = ruta.relative_to(RAIZ)
-        if not _FUERA.intersection(relativo.parts):
-            yield relativo.as_posix(), ruta.read_text(encoding="utf-8")
+    for ruta in archivos(patron, _FUERA):
+        yield ruta.relative_to(RAIZ).as_posix(), ruta.read_text(encoding="utf-8")
 
 
 def _del_repo() -> list[Uso]:

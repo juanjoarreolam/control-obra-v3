@@ -13,6 +13,8 @@ scripts) y fuera de los comentarios en las plantillas."""
 import re
 from pathlib import Path
 
+from tests.recorrido import archivos
+
 RAIZ = Path(__file__).resolve().parent.parent
 
 # Cada rótulo y el único archivo que lo escribe.
@@ -53,10 +55,8 @@ _FUERA = {
 _COMENTARIOS = re.compile(r"\{%\s*comment\s*%\}.*?\{%\s*endcomment\s*%\}|\{#.*?#\}", re.S)
 
 
-def _archivos(patron: str):
-    for ruta in RAIZ.rglob(patron):
-        if not _FUERA.intersection(ruta.relative_to(RAIZ).parts):
-            yield ruta
+def _archivos(patron: str) -> list[Path]:
+    return archivos(patron, _FUERA)
 
 
 def escritos_a_mano(raiz: Path = RAIZ) -> list[str]:

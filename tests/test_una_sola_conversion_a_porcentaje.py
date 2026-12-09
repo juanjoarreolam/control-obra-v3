@@ -14,6 +14,8 @@ copia, que la spec pide con aritmética entera escalada y vigilan sus pruebas en
 import re
 from pathlib import Path
 
+from tests.recorrido import archivos
+
 RAIZ = Path(__file__).resolve().parent.parent
 DONDE_VIVE = "avance/reglas.py"
 _FUERA = {".venv", "node_modules", "migrations", "tests", "scripts", ".git", ".claude", "docs"}
@@ -35,10 +37,8 @@ CONVERSIONES = [
 
 def _archivos():
     for patron in ("*.py", "*.html"):
-        for ruta in sorted(RAIZ.rglob(patron)):
-            relativo = ruta.relative_to(RAIZ)
-            if not _FUERA.intersection(relativo.parts):
-                yield relativo.as_posix(), ruta.read_text(encoding="utf-8")
+        for ruta in archivos(patron, _FUERA):
+            yield ruta.relative_to(RAIZ).as_posix(), ruta.read_text(encoding="utf-8")
 
 
 def conversiones(relativo: str, texto: str) -> list[str]:
