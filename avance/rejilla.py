@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 
 from avance import hoja, reglas
 from avance.porcentajes import Avance, DeLaHoja
+from cuentas import enviados
 from presupuesto import vigente
 from presupuesto.agrupar import Grupo
 
@@ -39,6 +40,9 @@ _TENIA = re.compile(r"tenia-(\d+)")
 
 class EnvioRechazado(ValueError):
     """Lo que mandó el formulario no se registra; el mensaje dice por qué y de qué partida."""
+
+
+_NO_ES_DE_LA_HOJA = "Una de las partidas que mandaste no está en esta hoja: vuelve a abrirla."
 
 
 @dataclass(frozen=True)
@@ -82,10 +86,12 @@ class Rejilla:
 class Envio:
     """Lo que mandó el formulario, leído sin validar: lo escrito en cada «Hoy» (`{pk: {en:
     texto}}`, solo lo que no va vacío; con `CANTIDAD` y `PORCENTAJE` si el renglón trajo los
-    dos) y el % que tenía cada renglón al abrir (`{pk: %}`)."""
+    dos) y el % que tenía cada renglón al abrir (`{pk: %}`). `pk_que_no_se_lee`: algún «Hoy»
+    con algo escrito trae uno; `para_capturar` lo rechaza como el de una partida de otra hoja."""
 
     escritos: dict[int, dict[str, str]] = field(default_factory=dict)
     tenia: dict[int, int] = field(default_factory=dict)
+    pk_que_no_se_lee: bool = False
 
     def solo(self, pks) -> "Envio":
         """Lo escrito en esos renglones, nada más."""
@@ -97,15 +103,15 @@ class Envio:
         abrir. `EnvioRechazado` si un valor no se lee o el renglón trae su cantidad y su % (lo
         dice `reglas.valor_escrito`), con la partida en su porqué, o si un renglón no es de la
         hoja."""
+        if self.pk_que_no_se_lee:
+            raise EnvioRechazado(_NO_ES_DE_LA_HOJA)
         lote = la_hoja.lote.pk if la_hoja.lote else None
         por_pk = {fila.partida.pk: fila.partida for fila in la_hoja.filas + la_hoja.otras}
         valores, vistos = {}, {}
         for pk, escrito in self.escritos.items():
             partida = por_pk.get(pk)
             if partida is None:
-                raise EnvioRechazado(
-                    "Una de las partidas que mandaste no está en esta hoja: vuelve a abrirla."
-                )
+                raise EnvioRechazado(_NO_ES_DE_LA_HOJA)
             try:
                 valor = reglas.valor_escrito(
                     porcentaje=escrito.get(PORCENTAJE, ""), cantidad=escrito.get(CANTIDAD, "")
@@ -126,13 +132,20 @@ def leer(post) -> Envio:
     van los dos: `para_capturar` lo rechaza."""
     escritos: dict[int, dict[str, str]] = {}
     tenia: dict[int, int] = {}
+    pk_que_no_se_lee = False
     for nombre, texto in post.items():
         if hoy := _HOY.fullmatch(nombre):
-            if texto.strip():
-                escritos.setdefault(int(hoy[2]), {})[hoy[1]] = texto
-        elif (visto := _TENIA.fullmatch(nombre)) and texto.strip().isdecimal():
-            tenia[int(visto[1])] = int(texto)  # `isdigit` deja pasar «²», que `int` no lee
-    return Envio(escritos, tenia)
+            if not texto.strip():
+                continue
+            if (pk := enviados.entero(hoy[2])) is None:
+                pk_que_no_se_lee = True
+            else:
+                escritos.setdefault(pk, {})[hoy[1]] = texto
+        elif visto := _TENIA.fullmatch(nombre):
+            pk, paso = enviados.entero(visto[1]), enviados.entero(texto)
+            if pk is not None and paso is not None:
+                tenia[pk] = paso
+    return Envio(escritos, tenia, pk_que_no_se_lee)
 
 
 def de(

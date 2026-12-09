@@ -41,6 +41,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 
 from avance import alcance
+from cuentas import enviados
 from obras.models import Obra
 from presupuesto import ficha_del_lote, vigente
 from presupuesto.models import Lote, Presupuesto
@@ -219,12 +220,15 @@ def _cambios(request, la_hoja: hoja.Hoja) -> list[Cambio]:
         if not campo.startswith("paso-"):
             continue
         partida, _, inicio = campo.removeprefix("paso-").partition("-")
-        fila = la_hoja.fila(int(partida)) if partida.isdigit() else None
+        pk = enviados.entero(partida)
+        fila = la_hoja.fila(pk) if pk is not None else None
         try:
             semana = datetime.date.fromisoformat(inicio)
-            paso = int(valor) if valor else None
         except ValueError:
-            raise ProgramaRechazado(["Elige el paso de cada semana: 25, 50, 75 o 100 %."]) from None
+            semana = None
+        paso = enviados.entero(valor)  # vacío: None, sin actividad
+        if semana is None or (valor and paso is None):
+            raise ProgramaRechazado(["Elige el paso de cada semana: 25, 50, 75 o 100 %."])
         if fila is None:
             raise ProgramaRechazado(["Esa partida no es de esta hoja."])
         cambios.append(Cambio(fila.partida, la_hoja.lote, semana, paso))
@@ -236,8 +240,7 @@ def _como_se_mando(request, la_hoja: hoja.Hoja) -> None:
     for fila in la_hoja.filas:
         for celda in fila.siguientes:
             if celda.editable and celda.campo in request.POST:
-                enviado = request.POST[celda.campo]
-                celda.paso = int(enviado) if enviado.isdigit() else None
+                celda.paso = enviados.entero(request.POST[celda.campo])
 
 
 def _avisar(request, guardado: actividades.Guardado) -> None:

@@ -138,6 +138,33 @@ def test_lo_que_se_rechaza_dice_por_que_y_no_se_guarda_sin_tirar_el_resto_del_lo
     assert list(archivos_en_memoria.objetos.values()) == [INGRESO]
 
 
+@pytest.mark.parametrize("parcialidad", ["1" * 4301, "٣"], ids=["4301 cifras", "digito arabigo"])
+def test_un_pago_con_una_parcialidad_que_no_se_lee_se_rechaza_sin_tirar_el_resto_del_lote(
+    client, admin, demo, archivos_en_memoria, parcialidad
+):
+    """`NumParcialidad` con más cifras de las que `int` lee tiraba la subida entera con un error
+    500, y «٣» (un dígito que no es ASCII) se leía como 3 (hallazgo P4 de la revisión de los
+    arreglos del 9 dic 2026). Ninguno es un número para el lector: rechaza el archivo con su
+    motivo."""
+    pago = xml("pago", cambios={'NumParcialidad="1"': f'NumParcialidad="{parcialidad}"'})
+    client.force_login(admin)
+
+    respuesta = client.post(
+        reverse(URL), {"xml": [_xml("P41.xml", pago), _xml("A1532.xml", INGRESO)]}
+    )
+
+    rechazado, valida = (_texto(r) for r in elementos(respuesta.text, "[data-resultado]"))
+    assert rechazado == (
+        f"P41.xml Rechazada NumParcialidad en DoctoRelacionado no es un número: «{parcialidad}»."
+    )
+    # La válida del mismo lote sí entra (control).
+    assert valida.startswith("A1532.xml Nueva Factura A1532")
+    assert list(Comprobante.objects.values_list("uuid", flat=True)) == [
+        "5F3C9A1E-7B2D-4C8E-9A41-0D6E2B7C3F18"
+    ]
+    assert list(archivos_en_memoria.objetos.values()) == [INGRESO]
+
+
 def test_con_el_almacenamiento_caido_cada_factura_dice_por_que_no_se_guardo(
     client, admin, demo, archivos_en_memoria
 ):

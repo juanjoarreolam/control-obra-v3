@@ -17,6 +17,7 @@ from almacen.acceso import ALMACEN, ve_almacen
 from almacen.cifras import cifra
 from almacen.forms import FormularioDeEnvio, FormularioDeRecepcionDeTraspaso
 from almacen.models import RenglonDeTraspaso, TipoDeDocumento, Traspaso
+from cuentas import enviados
 from cuentas.acciones import Accion
 from cuentas.permisos import exigir, puede
 from obras.models import Obra
@@ -116,11 +117,7 @@ def _mostrados(datos) -> set[int]:
     """Los insumos (pk) cuyos campos `cantidad-<pk>` trae el envío: los que el formulario
     mostró."""
     prefijo = "cantidad-"
-    return {
-        int(nombre.removeprefix(prefijo))
-        for nombre in datos
-        if nombre.startswith(prefijo) and nombre.removeprefix(prefijo).isdigit()
-    }
+    return set(enviados.enteros(n.removeprefix(prefijo) for n in datos if n.startswith(prefijo)))
 
 
 @dataclass

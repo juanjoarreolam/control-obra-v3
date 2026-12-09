@@ -13,11 +13,14 @@ etiqueta y sus pasos escritos a mano no ponen roja la guarda."""
 import re
 from pathlib import Path
 
+from tests.recorrido import archivos
+
 RAIZ = Path(__file__).resolve().parent.parent
 
 # Las pantallas del programa pintan los pasos de la actividad programada, que siguen en pasos.
 DEL_PROGRAMA = "programa/"
-_FUERA = {".venv", "node_modules", "migrations", "tests", "scripts", ".git", ".claude", "docs"}
+# Lo oculto (`.claude`, `.venv`, `.git`) y `node_modules` los poda el recorrido común.
+_FUERA = {"migrations", "tests", "scripts", "docs"}
 
 ETIQUETA_DE_LOS_PASOS = re.compile(r"get_paso_display")
 A_MANO = re.compile(r"\{\{\s*[\w.]+\s*\}\}\s*%")
@@ -25,10 +28,8 @@ _COMENTARIOS = re.compile(r"\{%\s*comment\s*%\}.*?\{%\s*endcomment\s*%\}|\{#.*?#
 
 
 def _archivos(patron: str):
-    for ruta in sorted(RAIZ.rglob(patron)):
-        relativo = ruta.relative_to(RAIZ)
-        if not _FUERA.intersection(relativo.parts):
-            yield relativo.as_posix(), ruta.read_text(encoding="utf-8")
+    for ruta in archivos(patron, _FUERA):
+        yield ruta.relative_to(RAIZ).as_posix(), ruta.read_text(encoding="utf-8")
 
 
 def a_mano_en_plantilla(relativo: str, html: str) -> list[str]:
@@ -93,7 +94,8 @@ def test_la_guarda_ve_la_representacion_de_texto_con_la_etiqueta_de_los_pasos():
 
 def test_control_las_pantallas_del_porcentaje_de_una_captura_usan_el_formato_comun():
     """El control positivo: cada lugar que pinta el % de una captura lo hace con el filtro, y la
-    representación de texto con el formato común; así la guarda vigila algo que existe."""
+    representación de texto con el formato común; así la guarda vigila algo que existe. Y su
+    recorrido sí da esos archivos: si no diera ninguno, pasaría sin haber leído nada."""
     con_el_filtro = [
         "cobro/templates/cobro/fotos.html",
         "avance/templates/avance/_fila.html",
@@ -111,6 +113,8 @@ def test_control_las_pantallas_del_porcentaje_de_una_captura_usan_el_formato_com
         assert a_mano_en_plantilla(relativo, html) == [], relativo
     modelos = (RAIZ / "avance/models.py").read_text(encoding="utf-8")
     assert modelos.count("porciento(self.paso)") == 2  # la captura y el paso del saldo
+    assert set(con_el_filtro) <= {relativo for relativo, _ in _archivos("*.html")}
+    assert "avance/models.py" in {relativo for relativo, _ in _archivos("*.py")}
 
 
 def test_la_actividad_programada_sigue_en_pasos_sin_poner_roja_la_guarda():

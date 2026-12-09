@@ -398,6 +398,28 @@ def test_una_partida_retirada_o_de_otra_obra_no_se_acepta_y_lo_dice(client, g, c
     assert _renglones(borrador) == {("MAT-CEM", "Cimentación", "Entrega de Edificio 1", D("2"), "")}
 
 
+@pytest.mark.parametrize("cual", ["insumo", "partida"])
+@pytest.mark.parametrize("donde", ["dirección", "envío"])
+def test_otra_partida_con_un_pk_de_4301_cifras_se_ignora(client, g, cual, donde):
+    """Un pk de 4,301 cifras (más de las que `int` lee) daba error 500; como el valor que no es
+    `<insumo>-<partida>`, se ignora, y lo demás se agrega."""
+    cemento = g.insumo("MAT-CEM")
+    borrador = requisiciones.crear(g.residente, g.obra)
+    client.force_login(g.residente)
+    lotes = [g.muros(n).lote for n in (1, 2)]
+    bien = {_campo(cemento, g.cimentacion(1)): "2"}
+    largo = "1" * 4301
+    mala = f"{largo}-{g.cimentacion(1).pk}" if cual == "insumo" else f"{cemento.pk}-{largo}"
+
+    if donde == "dirección":
+        respuesta = _mandar(client, _url(borrador, [cemento], lotes, otra=mala), bien)
+    else:
+        respuesta = _mandar(client, _url(borrador, [cemento], lotes), bien, otra=mala)
+
+    assert mensajes(respuesta.text) == ["Cemento gris agregado."]
+    assert _renglones(borrador) == {("MAT-CEM", "Cimentación", "Entrega de Edificio 1", D("2"), "")}
+
+
 def test_al_abrir_el_paso_con_una_partida_que_no_se_acepta_dice_por_que_sin_hablar_de_agregar(
     client, g
 ):

@@ -10,7 +10,7 @@ import datetime
 import html
 import re
 from decimal import Decimal as D
-from urllib.parse import urljoin
+from urllib.parse import urlencode, urljoin
 
 import pytest
 from django.urls import reverse
@@ -779,3 +779,29 @@ def test_si_otro_quito_un_renglon_no_se_guarda_ninguno_y_se_ve_lo_que_queda(
         ("Entrega de Edificio 1", "4 bulto"),
     ]
     assert _partidas(respuesta.text) == [("Muros · 1 lote", "4 bulto")]
+
+
+def test_la_cantidad_de_un_renglon_de_4301_cifras_se_ignora_como_el_campo_que_no_es_de_uno(
+    client, g
+):
+    """`cantidad-<4,301 cifras>` (más cifras de las que `int` lee) daba error 500 al leerle el pk
+    (tarjeta 10 de la revisión de arquitectura del 9 dic 2026): no se lee, así que no es la
+    cantidad de un renglón; se ignora, como cualquier campo que no es de la edición, y lo demás
+    se guarda. Va como lo manda el formulario, sin `enctype`."""
+    borrador = _borrador(g)
+    cemento = g.insumo("MAT-CEM")
+    muros_1 = borrador.renglones.get(insumo=cemento, partida=g.muros(1))
+    client.force_login(g.residente)
+    url, edicion = _editar(client, borrador, cemento)
+    datos = _campos(edicion) | {_cantidad(muros_1): "1.5", f"cantidad-{'1' * 4301}": "7"}
+
+    respuesta = client.post(
+        _a_donde(url, edicion),
+        urlencode(datos),
+        content_type="application/x-www-form-urlencoded",
+        follow=True,
+    )
+
+    assert mensajes(respuesta.text) == ["Cemento gris: 1 cantidad cambiada."]
+    muros_1.refresh_from_db()
+    assert muros_1.cantidad == D("1.5")

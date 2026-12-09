@@ -26,6 +26,17 @@ def nombrar(usuario, nombre: str, apellidos: str):
     return usuario
 
 
+def con_ana_de_residente(obra: Obra, usuario, telefono: str = "618 555 1234"):
+    """`usuario` pasa a ser Ana Ruiz, con ese teléfono, y el residente de la ficha de `obra`. Lo
+    devuelve."""
+    nombrar(usuario, "Ana", "Ruiz")
+    usuario.telefono = telefono
+    usuario.save()
+    obra.residente = usuario
+    obra.save()
+    return usuario
+
+
 def crear_administrador(username: str = "admin"):
     return crear_usuario(username, es_administrador=True)
 

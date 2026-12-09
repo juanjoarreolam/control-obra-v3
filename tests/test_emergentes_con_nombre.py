@@ -10,9 +10,13 @@ llevan la misma expresión (`cambiar-{{ renglon.pk }}-titulo`), y así cada reng
 import re
 from pathlib import Path
 
+from tests.recorrido import archivos
+
 RAIZ = Path(__file__).resolve().parent.parent
 
-_FUERA = {".venv", "node_modules", ".git", ".claude", "docs", "staticfiles", ".impeccable"}
+# Lo oculto (`.claude`, `.venv`, `.git`, `.impeccable`) y `node_modules` los poda el recorrido
+# común.
+_FUERA = {"docs", "staticfiles"}
 _COMENTARIOS = re.compile(r"\{%\s*comment\s*%\}.*?\{%\s*endcomment\s*%\}|\{#.*?#\}", re.S)
 _ETIQUETA = re.compile(
     r"<(?P<etiqueta>[a-z][a-z0-9]*)\b(?P<atributos>(?:[^<>\"']|\"[^\"]*\"|'[^']*')*)>"
@@ -61,8 +65,8 @@ def _lo_que_falta(etiqueta: str, atributos: dict[str, str], suyo: str) -> str | 
 def _plantillas() -> dict[str, str]:
     return {
         ruta.relative_to(RAIZ).as_posix(): ruta.read_text(encoding="utf-8")
-        for ruta in RAIZ.rglob("*.html")
-        if "templates" in ruta.parts and not _FUERA.intersection(ruta.relative_to(RAIZ).parts)
+        for ruta in archivos("*.html", _FUERA)
+        if "templates" in ruta.parts
     }
 
 

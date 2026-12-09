@@ -119,7 +119,7 @@ def contrato(request, pk):
     if ve_montos:
         lectura_de_opus = contratos.lectura_de_opus(elegido)
         opus = contratos.importes_de_opus(
-            elegido, sin_porcentaje=not ve_bolsa, lectura=lectura_de_opus
+            elegido, sin_porcentaje=not ve_bolsa, lectura=lectura_de_opus, renglones=renglones
         )
     else:
         pantallas.quitar_saldos(elegido, retenciones)

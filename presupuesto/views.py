@@ -16,6 +16,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
 
+from cuentas import enviados
 from cuentas.acciones import Accion
 from cuentas.permisos import exigir, puede
 from obras.models import Obra
@@ -44,9 +45,9 @@ def revisar(request, pk):
     archivo = get_object_or_404(ArchivoSubido.objects.select_related("obra"), pk=pk)
     PUBLICACION.exigir(request.user, archivo.obra, envia=request.method == "POST")
     datos = request.POST if request.method == "POST" else request.GET
-    elegido = Presupuesto.objects.filter(
-        obra=archivo.obra, vigente__isnull=False, pk=_entero(datos.get("destino"))
-    ).first()
+    elegido = enviados.elegido(
+        Presupuesto.objects.filter(obra=archivo.obra, vigente__isnull=False), datos.get("destino")
+    )
     # Con un POST, sin los avisos de las partidas: el formulario de publicación no los usa, y si la
     # publicación sale bien no se pintan. `publicar` usa esta misma revisión.
     publica = request.method == "POST"
@@ -211,9 +212,9 @@ def partidas_de_control(request, pk):
         Presupuesto.objects.select_related("obra"), pk=pk, vigente__isnull=False
     )
     edita = PARTIDAS.exigir(request.user, elegido.obra)
-    lote = Lote.objects.filter(
-        renglon__presupuesto=elegido, pk=_entero(request.GET.get("lote"))
-    ).first()
+    lote = enviados.elegido(
+        Lote.objects.filter(renglon__presupuesto=elegido), request.GET.get("lote")
+    )
     if request.method == "POST":
         PARTIDAS.exigir(request.user, elegido.obra, envia=True)
         if "quitar" in request.POST:
@@ -275,7 +276,7 @@ def _guardar_partidas(request, elegido: Presupuesto) -> None:
     puso, cambió o borró (`nombre-partida-<pk>`) y los agrupadores y conceptos que marcó
     (`renglon`), con la etiqueta que confirmó para cada uno (`etiqueta-renglon-<pk>`). Todo o
     nada."""
-    ids = [i for i in map(_entero, request.POST.getlist("renglon")) if i is not None]
+    ids = enviados.enteros(request.POST.getlist("renglon"))
     renglones = list(Renglon.objects.filter(presupuesto=elegido, pk__in=ids))
     confirmadas = {
         r.pk: request.POST[f"etiqueta-renglon-{r.pk}"]
@@ -414,7 +415,8 @@ def _por_partida(datos, prefijo: str) -> dict[int, str]:
     return {
         pk: valor
         for nombre, valor in datos.items()
-        if nombre.startswith(prefijo) and (pk := _entero(nombre.removeprefix(prefijo))) is not None
+        if nombre.startswith(prefijo)
+        and (pk := enviados.entero(nombre.removeprefix(prefijo))) is not None
     }
 
 
@@ -458,7 +460,7 @@ def _juntar(request, elegido: Presupuesto) -> None:
     juntar se envió (`juntar`) en una partida de varios conceptos, con lo que se escribió en
     ella: su nombre corto (`nombre-juntar-<pk>`) y su etiqueta (`etiqueta-juntar-<pk>`). Lo
     marcado en otro agrupador, para elegirlo, no va."""
-    agrupador = _entero(request.POST.get("juntar"))
+    agrupador = enviados.entero(request.POST.get("juntar"))
     conceptos = _del_agrupador(elegido, agrupador, _marcados(request, elegido, "renglon"))
     try:
         eleccion = partidas.juntar(
@@ -483,7 +485,9 @@ def _cambiar_conceptos(request, elegido: Presupuesto) -> None:
     """Los conceptos de una partida de varios conceptos (`cambiar_conceptos`, su pk): los que
     quedaron marcados en su renglón (`conceptos-partida-<pk>`), suyos o de su agrupador."""
     partida = get_object_or_404(
-        PartidaDeControl, presupuesto=elegido, pk=_entero(request.POST.get("cambiar_conceptos"))
+        PartidaDeControl,
+        presupuesto=elegido,
+        pk=enviados.entero(request.POST.get("cambiar_conceptos")),
     )
     conceptos = _marcados(request, elegido, f"conceptos-partida-{partida.pk}")
     try:
@@ -517,14 +521,14 @@ def _del_agrupador(
 def _marcados(request, elegido: Presupuesto, campo: str) -> list[Renglon]:
     """Los renglones del presupuesto marcados en las casillas `campo`, en el orden de la rama y
     sin repetir."""
-    ids = [i for i in map(_entero, request.POST.getlist(campo)) if i is not None]
+    ids = enviados.enteros(request.POST.getlist(campo))
     por_pk = Renglon.objects.filter(presupuesto=elegido).in_bulk(ids)
     return [por_pk[i] for i in dict.fromkeys(ids) if i in por_pk]
 
 
 def _quitar_partida(request, elegido: Presupuesto) -> None:
     partida = get_object_or_404(
-        PartidaDeControl, presupuesto=elegido, pk=_entero(request.POST.get("quitar"))
+        PartidaDeControl, presupuesto=elegido, pk=enviados.entero(request.POST.get("quitar"))
     )
     try:
         quitadas = partidas.quitar(request.user, partida)
@@ -686,7 +690,7 @@ def _renglon_visible(request, pk, renglon_pk) -> tuple[Presupuesto, Version, Ren
 
 
 def _version(request, elegido: Presupuesto) -> Version:
-    numero = _entero(request.GET.get("version"))
+    numero = enviados.entero(request.GET.get("version"))
     if numero is None:
         if elegido.vigente is None:
             raise Http404
@@ -734,13 +738,6 @@ def _fila(nodo, costos: bool, marca: partidas.Marca | None = None) -> dict:
         "nuevo": nodo.nuevo,
         "marca": marca,
     }
-
-
-def _entero(valor) -> int | None:
-    try:
-        return int(valor)
-    except (TypeError, ValueError):
-        return None
 
 
 def _contar(n: int, palabra: str) -> str:

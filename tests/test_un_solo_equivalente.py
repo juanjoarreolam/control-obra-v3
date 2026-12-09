@@ -10,21 +10,13 @@ con 1."""
 import re
 from pathlib import Path
 
+from tests.recorrido import archivos
+
 RAIZ = Path(__file__).resolve().parent.parent
 
-# `.claude` guarda los worktrees de los agentes (copias del repo en otras ramas) y `docs`, la
-# guía visual.
-_FUERA = {
-    ".venv",
-    "node_modules",
-    "migrations",
-    "tests",
-    "scripts",
-    ".git",
-    ".claude",
-    "docs",
-    "staticfiles",
-}
+# `docs` es la guía visual. Lo oculto (`.claude` con los worktrees de los agentes, `.venv`, `.git`)
+# y `node_modules` los poda el recorrido común.
+_FUERA = {"migrations", "tests", "scripts", "docs", "staticfiles"}
 _COMENTARIOS = re.compile(r"\{%\s*comment\s*%\}.*?\{%\s*endcomment\s*%\}|\{#.*?#\}", re.S)
 _UNO = r"1(?:\.0*)?(?![\d.])"
 _FACTOR = r"[\w.]*factor\b"
@@ -33,10 +25,8 @@ _CONTRA_1 = re.compile(
 )
 
 
-def _archivos(patron: str):
-    for ruta in RAIZ.rglob(patron):
-        if not _FUERA.intersection(ruta.relative_to(RAIZ).parts):
-            yield ruta
+def _archivos(patron: str) -> list[Path]:
+    return archivos(patron, _FUERA)
 
 
 def por_el_factor(nombre: str, texto: str) -> list[str]:
@@ -53,6 +43,21 @@ def test_ninguna_plantilla_decide_el_equivalente_por_el_factor():
         nombre = ruta.relative_to(RAIZ).as_posix()
         hallados += por_el_factor(nombre, ruta.read_text(encoding="utf-8"))
     assert not hallados, "Pregunta por unidad_de_compra_id:\n" + "\n".join(hallados)
+
+
+def test_la_guarda_lee_las_plantillas_que_dicen_el_equivalente():
+    """El control positivo: el recorrido sí da las plantillas que deciden el equivalente por la
+    unidad de compra; si no diera ninguna, la guarda pasaría sin haber leído nada."""
+    leidas = {ruta.relative_to(RAIZ).as_posix() for ruta in _archivos("*.html")}
+    del_equivalente = {
+        "almacen/templates/almacen/salida.html",
+        "compras/templates/compras/recepcion.html",
+        "compras/templates/compras/requisicion.html",
+    }
+
+    assert del_equivalente <= leidas
+    for relativo in del_equivalente:
+        assert "unidad_de_compra_id" in (RAIZ / relativo).read_text(encoding="utf-8"), relativo
 
 
 def test_la_guarda_falla_con_la_comparacion_y_pasa_sin_ella():

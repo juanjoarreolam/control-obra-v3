@@ -68,7 +68,8 @@ a quien lo capturó y a quien lo envió, o a quien propuso el cambio; autorizar 
     lectura_de_opus(contrato) -> LecturaDeOpus       # cómo se lee su importe de Opus: completo
                                                       # (subcontrato) o su mano de obra (destajo),
                                                       # a salario base o real
-    importes_de_opus(contrato, sin_porcentaje=, lectura=None) -> {pk del renglón: Decimal}
+    importes_de_opus(contrato, sin_porcentaje=, lectura=None, renglones=None)
+                                    -> {pk del renglón: Decimal}
     opus_de_la_posicion(contrato, opciones, sin_porcentaje=) -> OpusDeLaPosicion
                                                       # el de cada lote de la posición, para
                                                       # compararlo con el precio
@@ -1075,14 +1076,19 @@ def lectura_de_opus(contrato: ContratoConContratista) -> LecturaDeOpus:
 
 
 def importes_de_opus(
-    contrato: ContratoConContratista, *, sin_porcentaje: bool, lectura: LecturaDeOpus | None = None
+    contrato: ContratoConContratista,
+    *,
+    sin_porcentaje: bool,
+    lectura: LecturaDeOpus | None = None,
+    renglones: list[RenglonEnElAlcance] | None = None,
 ) -> dict:
     """El importe de Opus de las partidas × lote en el alcance de cada renglón, al 100 % y leído
     como dice `lectura` (sin ella, `lectura_de_opus`; el detalle ya la tiene para su nota);
     `sin_porcentaje`, sin la bolsa de la obra: solo informativo, para compararlo con su monto.
     Las que se retiraron del presupuesto y el lote viejo de una partida que ya es de otro van en
-    cero (`_en_su_lote`)."""
-    renglones = alcance(contrato)
+    cero (`_en_su_lote`). `renglones`: su `alcance`, si ya se leyó."""
+    if renglones is None:
+        renglones = alcance(contrato)
     por_partida = _opus_por_partida(
         lectura or lectura_de_opus(contrato),
         {r.presupuesto for r in renglones},

@@ -7,17 +7,18 @@ es una copia de la regla que puede separarse de ella, como la tuvieron `compras/
 
 La guarda recorre el código de producción: salta las pruebas, las migraciones y las carpetas
 ocultas (`.claude` guarda los worktrees de los agentes, copias del repo en otras ramas; `.venv`),
-sin entrar a ellas."""
+sin entrar a ellas: recorre con `tests.recorrido.archivos`."""
 
 import ast
 import functools
-import os
 import re
 from pathlib import Path
 
+from tests.recorrido import archivos
+
 RAIZ = Path(__file__).resolve().parent.parent
 DONDE_VIVE = "presupuesto"
-_FUERA = {"tests", "migrations", "node_modules", "staticfiles"}
+_FUERA = {"tests", "migrations", "staticfiles"}
 
 
 # «Va en porcentaje» escrito en consulta: `unidad__contains` y sus parientes.
@@ -29,14 +30,9 @@ ENUMERA_TIPOS = "enumera tipos de recurso (usa presupuesto.models.se_compra)"
 @functools.cache
 def _archivos() -> tuple[Path, ...]:
     """El Python de producción fuera de `presupuesto`. Las carpetas que no se revisan se podan
-    al bajar: `.venv` y los worktrees de `.claude` tienen miles de archivos."""
-    rutas = []
-    for carpeta, subcarpetas, archivos in os.walk(RAIZ):
-        subcarpetas[:] = sorted(c for c in subcarpetas if not c.startswith(".") and c not in _FUERA)
-        if Path(carpeta) == RAIZ:
-            subcarpetas.remove(DONDE_VIVE)
-        rutas += [Path(carpeta) / nombre for nombre in sorted(archivos) if nombre.endswith(".py")]
-    return tuple(rutas)
+    al bajar: `.venv` y los worktrees de `.claude` tienen miles de archivos. Solo se salta la
+    app; una carpeta que se llama igual en otro lado sí se recorre."""
+    return tuple(archivos("*.py", _FUERA | {f"/{DONDE_VIVE}"}))
 
 
 def _nombra_el_filtro(nombre) -> bool:
@@ -95,35 +91,6 @@ def test_la_guarda_revisa_el_almacen_y_compras():
     assert {"almacen/views_ajustes.py", "compras/models.py"} <= revisados
     assert "presupuesto/models.py" not in revisados
     assert not any("/tests/" in r or "/migrations/" in r for r in revisados)
-
-
-def test_la_guarda_no_entra_a_las_carpetas_que_no_revisa(monkeypatch):
-    """`.venv` y los worktrees de `.claude` traen miles de archivos: se podan al bajar, no se
-    enumeran para descartarlos después."""
-    visitadas = []
-    caminar = os.walk
-
-    def espia(raiz):
-        for carpeta, subcarpetas, archivos in caminar(raiz):
-            visitadas.append(Path(carpeta).relative_to(RAIZ).as_posix())
-            yield carpeta, subcarpetas, archivos
-
-    monkeypatch.setattr(os, "walk", espia)
-    _archivos.cache_clear()
-    try:
-        revisados = _archivos()
-    finally:
-        _archivos.cache_clear()
-
-    partes = {parte for carpeta in visitadas for parte in carpeta.split("/")} - {"."}
-    assert not {parte for parte in partes if parte.startswith(".")}
-    assert not partes & _FUERA
-    # Solo la app se salta: una carpeta que se llama igual en otro lado (las capturas de la guía,
-    # `docs/guia/capturas/presupuesto`, que git no sigue) sí se recorre.
-    assert not [c for c in visitadas if c.split("/")[0] == DONDE_VIVE]
-    # Control: sí bajó a las apps y encontró su código.
-    assert {"almacen", "compras", "almacen/templatetags"} <= set(visitadas)
-    assert RAIZ / "almacen" / "views_ajustes.py" in revisados
 
 
 def test_la_guarda_ve_la_copia_y_deja_pasar_la_pregunta():

@@ -2,6 +2,7 @@
 las dos obras y recibir en el destino con lo que llegó."""
 
 from decimal import Decimal as D
+from urllib.parse import urlencode
 
 import pytest
 from django.contrib.contenttypes.models import ContentType
@@ -16,6 +17,7 @@ from cuentas.tests.montos import muestra_monto
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from tests.capturas import botones_de_maximo, capturas, topes
 from tests.elementos import elemento
+from tests.enviados import IDS, NO_SE_LEEN
 
 pytestmark = pytest.mark.django_db
 
@@ -205,6 +207,32 @@ def test_con_un_factor_minimo_enviar_a_otra_obra_abre(client, obras, de_arboleda
         ("TON", "10", "10"),
         ("mg", "10000000000", "10000000000.0000499999"),
     ]
+
+
+# El pk que manda el navegador (tarjeta 10 de la revisión del 9 dic 2026).
+
+
+@pytest.mark.parametrize("malo", NO_SE_LEEN, ids=IDS)
+def test_el_campo_de_un_insumo_que_no_es_un_pk_se_ignora_al_enviar(
+    client, obras, de_arboleda, malo
+):
+    """`cantidad-<pk>` con un pk que no se lee no es un insumo que el formulario mostró: se
+    ignora, como el de un insumo de otra obra (antes, error 500 con «²»)."""
+    arboleda, alameda = obras
+    cemento = _cemento(arboleda, de_arboleda)
+    client.force_login(de_arboleda)
+    datos = {"destino": alameda.pk, f"cantidad-{cemento.pk}": "2", f"cantidad-{malo}": "5"}
+
+    # Codificado como lo manda el formulario (sin `enctype`): el multipart del cliente de pruebas
+    # no deja pasar un nombre de campo de 4,301 cifras.
+    respuesta = client.post(
+        reverse("almacen:enviar_traspaso", args=[arboleda.pk]),
+        urlencode(datos),
+        content_type="application/x-www-form-urlencoded",
+    )
+
+    assert respuesta.status_code == 302
+    assert libro.existencia(cemento) == D("1")
 
 
 def test_enviar_el_maximo_no_se_rechaza(client, obras, de_arboleda):

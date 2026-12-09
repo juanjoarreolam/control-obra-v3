@@ -59,6 +59,7 @@ from decimal import Decimal
 from django.db import models
 from django.http import QueryDict
 
+from cuentas import enviados
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
 from obras.models import Obra
@@ -99,7 +100,7 @@ class Opciones:
     def de_la_consulta(cls, consulta: QueryDict) -> "Opciones":
         """Las opciones de la cadena de consulta. Lo que no es un número de tipo se ignora; un
         salario desconocido es ambos y una división desconocida, sin dividir."""
-        tipos = frozenset(int(t) for t in consulta.getlist("tipos") if t.isdecimal())
+        tipos = frozenset(enviados.enteros(consulta.getlist("tipos")))
         salario = consulta.get("salario")
         division = consulta.get("division")
         return cls(
@@ -158,7 +159,7 @@ class DeLaObra:
 
     @classmethod
     def de_la_consulta(cls, obra: Obra, consulta: QueryDict) -> "DeLaObra":
-        marcados = frozenset(int(p) for p in consulta.getlist("presupuestos") if p.isdecimal())
+        marcados = frozenset(enviados.enteros(consulta.getlist("presupuestos")))
         return cls(obra, marcados)
 
 

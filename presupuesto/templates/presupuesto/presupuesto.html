@@ -21,7 +21,7 @@
     <h1 data-nombre-del-presupuesto>{{ presupuesto.nombre_con_tipo }}</h1>
     <p class="titulo__meta">
       <span>{{ presupuesto.obra.nombre }}</span>
-      {% if es_vigente %}<span>versión vigente ({{ version.numero }})</span>{% else %}<span>versión {{ version.numero }}, no vigente</span><a href="{% url 'presupuesto:presupuesto' presupuesto.pk %}">ir a la vigente</a>{% endif %}
+      {% if es_vigente %}<span data-version-mostrada>versión vigente ({{ version.numero }})</span>{% else %}<span data-version-mostrada>versión {{ version.numero }}, no vigente</span><a href="{% url 'presupuesto:presupuesto' presupuesto.pk %}">ir a la vigente</a>{% endif %}
     </p>
   </div>
 

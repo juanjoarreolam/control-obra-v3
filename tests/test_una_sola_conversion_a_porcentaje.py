@@ -14,9 +14,12 @@ copia, que la spec pide con aritmética entera escalada y vigilan sus pruebas en
 import re
 from pathlib import Path
 
+from tests.recorrido import archivos
+
 RAIZ = Path(__file__).resolve().parent.parent
 DONDE_VIVE = "avance/reglas.py"
-_FUERA = {".venv", "node_modules", "migrations", "tests", "scripts", ".git", ".claude", "docs"}
+# Lo oculto (`.claude`, `.venv`, `.git`) y `node_modules` los poda el recorrido común.
+_FUERA = {"migrations", "tests", "scripts", "docs"}
 
 _CANTIDAD = r"[\w.]*(?:cant\w*|hecha)\b"
 CONVERSIONES = [
@@ -35,10 +38,8 @@ CONVERSIONES = [
 
 def _archivos():
     for patron in ("*.py", "*.html"):
-        for ruta in sorted(RAIZ.rglob(patron)):
-            relativo = ruta.relative_to(RAIZ)
-            if not _FUERA.intersection(relativo.parts):
-                yield relativo.as_posix(), ruta.read_text(encoding="utf-8")
+        for ruta in archivos(patron, _FUERA):
+            yield ruta.relative_to(RAIZ).as_posix(), ruta.read_text(encoding="utf-8")
 
 
 def conversiones(relativo: str, texto: str) -> list[str]:
@@ -59,6 +60,22 @@ def test_nadie_convierte_una_cantidad_a_porcentaje_fuera_de_las_reglas_del_avanc
     hallados = [h for relativo, texto in _archivos() for h in conversiones(relativo, texto)]
 
     assert hallados == [], "Usa avance.reglas.porcentaje_de:\n" + "\n".join(hallados)
+
+
+def test_la_guarda_lee_el_codigo_y_las_plantillas_del_avance():
+    """El control positivo: el recorrido sí da las reglas del avance, el código que hace otras
+    cuentas con 100 y las plantillas; si no diera ningún archivo, la guarda pasaría sin haber
+    leído nada."""
+    leidos = {relativo for relativo, _ in _archivos()}
+
+    assert {
+        DONDE_VIVE,
+        "avance/porcentajes.py",
+        "subcontratos/contratos.py",
+        "reportes/costo.py",
+        "avance/templates/avance/partida.html",
+        "avance/templates/avance/hoja.html",
+    } <= leidos
 
 
 def test_la_guarda_ve_una_conversion_sembrada_en_una_vista_y_la_nombra():
