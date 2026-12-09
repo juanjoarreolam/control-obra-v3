@@ -5,6 +5,7 @@ posición. Hoy es el martes 20/10/2026 (`conftest`)."""
 import datetime
 import re
 from decimal import Decimal as D
+from urllib.parse import urlencode
 
 import pytest
 from django.urls import reverse
@@ -312,6 +313,51 @@ def test_al_100_un_paso_nuevo_se_sigue_rechazando(client, g, archivos_en_memoria
         "«Muros · Entrega de Edificio 1» ya está al 100 %: no se programa."
     )
     assert programado(muros) == {1: 50, 2: 100}
+
+
+# El pk y el paso que manda el navegador (tarjeta 10 de la revisión del 9 dic 2026): lo que no es
+# un entero contesta lo mismo que lo que no es de la hoja, nunca un error 500.
+NO_SE_LEEN = ["²", "abc", "1" * 4301]  # 4,301 cifras: más de las que `int` lee
+IDS = ["superindice", "texto", "4301-cifras"]
+
+
+@pytest.mark.parametrize("partida", [*NO_SE_LEEN, "999999999"], ids=[*IDS, "no-existe"])
+def test_una_celda_de_una_partida_que_no_es_un_pk_se_rechaza_como_una_de_otra_hoja(
+    client, g, partida
+):
+    muros = g.muros(1)
+    client.force_login(g.residente)
+
+    # Codificado como lo manda la hoja (sin `enctype`): el multipart del cliente de pruebas no
+    # deja pasar un nombre de campo de 4,301 cifras.
+    respuesta = client.post(
+        _url_del_lote(muros),
+        urlencode({_campo(muros, 1): "50", f"paso-{partida}-{semana(2)}": "75"}),
+        content_type="application/x-www-form-urlencoded",
+    )
+
+    assert respuesta.status_code == 200
+    assert texto(elemento(respuesta.text, "[data-rechazo]")) == "Esa partida no es de esta hoja."
+    assert programado(muros) == {}
+    # Control: sin la celda armada, la de la hoja se guarda.
+    client.post(_url_del_lote(muros), {_campo(muros, 1): "50"})
+    assert programado(muros) == {1: 50}
+
+
+@pytest.mark.parametrize("paso", NO_SE_LEEN, ids=IDS)
+def test_un_paso_que_no_es_un_entero_se_rechaza_y_vuelve_sin_marcar(client, g, paso):
+    muros = g.muros(1)
+    client.force_login(g.residente)
+
+    respuesta = client.post(_url_del_lote(muros), {_campo(muros, 1): paso})
+
+    assert respuesta.status_code == 200
+    assert texto(elemento(respuesta.text, "[data-rechazo]")) == (
+        "Elige el paso de cada semana: 25, 50, 75 o 100 %."
+    )
+    assert f'name="{_campo(muros, 1)}" value="50"' in respuesta.text
+    assert not re.search(rf'name="{_campo(muros, 1)}" value="\d+" checked', respuesta.text)
+    assert programado(muros) == {}
 
 
 def test_solo_se_ofrecen_los_pasos_que_superan_el_avance(client, g, archivos_en_memoria):
