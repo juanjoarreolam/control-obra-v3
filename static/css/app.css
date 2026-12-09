@@ -3740,8 +3740,19 @@ details.cobro-ligadas > summary { width: fit-content; }
 .tabla--adeudos .adeudos__concepto { min-width: 12rem; }
 .tabla--adeudos .adeudos__saldo { font-weight: 550; }
 .tabla--adeudos thead th[colspan] { text-align: right; }
+/* Con el registro, cada documento liga a pagarlo («Pagar», del alto táctil); el elegido, el que se
+   paga, va en velo azul con la raya azul de 2 px a la izquierda (`aria-current`), como el elegido
+   de una lista con detalle. */
+.tabla--adeudos .adeudos__accion { width: 1%; text-align: right; white-space: nowrap; }
+.tabla--adeudos .adeudos__pagar { display: inline-flex; align-items: center; justify-content: center; min-width: var(--tactil); min-height: var(--tactil); font-weight: 500; }
+@media (min-width: 40rem) {
+  .tabla--adeudos tbody tr[aria-current="true"] > * { background: var(--primary-subtle); }
+  .tabla--adeudos tbody tr[aria-current="true"] > :first-child { box-shadow: inset 2px 0 0 var(--primary); }
+}
 @media (max-width: 39.99rem) {
   .tabla--adeudos .adeudos__prefijo { display: none; }
+  .tabla--adeudos .adeudos__accion { width: auto; text-align: left; }
+  .tabla--adeudos tbody tr[aria-current="true"] { background: var(--primary-subtle); box-shadow: inset 2px 0 0 var(--primary); }
 }
 
 /* Imprimir la estimación: una columna, la carátula al final. */

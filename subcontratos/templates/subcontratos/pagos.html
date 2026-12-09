@@ -49,17 +49,22 @@
                     <th scope="colgroup" colspan="2" class="numero">Total y pagado</th>
                     <th scope="col" class="numero">Saldo</th>
                   {% endif %}
+                  {% if form %}<th scope="col"><span class="solo-lector">Pagar</span></th>{% endif %}
                 </tr>
               </thead>
               <tbody>
                 {% for fila in documentos %}
                   {% with d=fila.documento c=fila.cuenta %}
-                    <tr data-documento>
+                    {% comment %}Con el registro, cada documento liga a pagarlo: la página con él en la dirección, que trae el formulario con él elegido y su propuesta. El elegido no liga: se marca (`aria-current`) y lo nombra el encabezado del registro.{% endcomment %}
+                    <tr data-documento="{{ d.valor }}"{% if form and d.valor == form.elegido.valor %} aria-current="true"{% endif %}>
                       <td class="adeudos__concepto">{% if d.estimacion and ve_estimaciones %}<a class="folio" href="{% url 'subcontratos:estimacion' d.estimacion.pk %}">{{ d.concepto }}</a>{% else %}<strong>{{ d.concepto }}</strong>{% endif %}{% if d.estimacion %} <span class="tenue">· del {{ d.estimacion.inicio|date:"j M" }} al {{ d.estimacion.fin|date:"j M Y" }}</span>{% endif %}</td>
                       {% if cuenta %}
                         <td class="numero" data-etiqueta="{% if d.estimacion %}Líquido{% else %}Con IVA{% endif %}"><span class="tenue adeudos__prefijo">{% if d.estimacion %}líquido{% else %}con IVA{% endif %}</span> ${{ c.total|floatformat:"2g" }}</td>
                         <td class="numero" data-etiqueta="Pagado"><span class="tenue adeudos__prefijo">pagado</span> ${{ c.pagado|floatformat:"2g" }}</td>
                         <td class="numero adeudos__saldo" data-etiqueta="Saldo">{% if c.saldo < 0 %}a favor ${{ c.saldo|floatformat:"2g"|cut:"-" }}{% else %}<strong>${{ c.saldo|floatformat:"2g" }}</strong>{% endif %}</td>
+                      {% endif %}
+                      {% if form %}
+                        <td class="adeudos__accion" data-pagar>{% if d.valor == form.elegido.valor %}<span class="tenue">Se paga</span>{% else %}<a class="adeudos__pagar" href="?documento={{ d.valor|urlencode }}#registrar">Pagar<span class="solo-lector"> {{ d.concepto }}</span></a>{% endif %}</td>
                       {% endif %}
                     </tr>
                   {% endwith %}
@@ -121,18 +126,9 @@
 
       {% if form %}
         <section class="seccion formulario--angosto" aria-labelledby="registrar" data-registrar-pago>
-          <div class="seccion__cab"><h2 id="registrar">Registrar pago</h2></div>
+          <div class="seccion__cab"><h2 id="registrar">Registrar pago{% if form.elegido %} · {{ form.elegido.concepto }}{% endif %}</h2></div>
           <p class="tenue">En parcialidades: el anticipo o una estimación autorizada, hasta su saldo.</p>
-          {% comment %}Qué se paga: elegirlo vuelve a pedir la página con él en la dirección (`?documento=`), que trae el formulario con su saldo propuesto. Con JavaScript, el selector se envía solo y «Ver» no se ve (`data-recargar-al-elegir`, `static/js/recargar-al-elegir.js`), y lo capturado abajo vuelve tras la recarga; sin él, «Ver». El registro paga el que trae escondido, el que la página eligió.{% endcomment %}
-          <form method="get" class="formulario" data-elegir-documento data-recargar-al-elegir>
-            <div>
-              <label for="documento-elegido">Qué se paga</label>
-              <select name="documento" id="documento-elegido">
-                {% for valor, concepto in form.opciones %}<option value="{{ valor }}"{% if valor == form.documento.value %} selected{% endif %}>{{ concepto }}</option>{% endfor %}
-              </select>
-            </div>
-            <button type="submit" class="boton boton--secundario">Ver</button>
-          </form>
+          {% comment %}Qué se paga lo elige la liga «Pagar» de la tabla de arriba (`?documento=`) y lo nombra el encabezado: el registro paga el que trae escondido, el mismo.{% endcomment %}
           <div class="en-columnas">
             {% include "_formulario.html" with boton="Registrar pago" %}
           </div>

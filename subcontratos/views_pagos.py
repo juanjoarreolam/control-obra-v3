@@ -8,8 +8,10 @@ pagar de todas las obras está en Pagos, de General: su liga sale solo a quien l
 (`compras.pagos.liga_a_pagos`).
 
 El documento que se paga lo dice la dirección (`?documento=`, `pagos.para_registrar`): el
-formulario viene con él elegido y, a quien ve costos, con su saldo propuesto como monto. Elegir
-otro vuelve a pedir la página con él.
+formulario viene con él elegido y, a quien ve costos, con su saldo propuesto como monto. Cada
+documento de la tabla lleva su liga «Pagar» a la página con él; el elegido no, se marca, y el
+encabezado del registro lo nombra. Elegir otro es una carga normal: lo capturado se olvida y el
+monto vuelve a la propuesta del documento nuevo.
 """
 
 from django.contrib import messages

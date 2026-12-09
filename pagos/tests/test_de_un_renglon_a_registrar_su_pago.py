@@ -15,7 +15,7 @@ from django.urls import reverse
 
 from pagos.tests.casos import Casos
 from pagos.tests.casos_de_contratos import AHORA, Base, Contratos
-from tests.elementos import elegida, elemento, elementos, etiqueta, texto
+from tests.elementos import elemento, elementos, etiqueta, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -59,7 +59,18 @@ def _monto(html: str) -> str:
 
 
 def _elegido(html: str) -> str:
-    return elegida(elemento(elemento(html, "[data-registrar-pago]"), "[data-elegir-documento]"))
+    """El documento que la tabla de lo que se le debe marca como el que se paga."""
+    (valor,) = [
+        re.search(r'data-documento="([^"]*)"', renglon)[1]
+        for renglon in elementos(elemento(html, "[data-que-se-le-debe]"), "[data-documento]")
+        if 'aria-current="true"' in renglon.split(">", 1)[0]
+    ]
+    return valor
+
+
+def _encabezado(html: str) -> str:
+    """Lo que dice el encabezado del registro: qué se paga."""
+    return texto(elemento(html, "#registrar"))
 
 
 def test_desde_la_factura_f2_de_ca1_llega_a_los_pagos_de_ca1_con_5512_50(client, pedidos):
@@ -87,6 +98,7 @@ def test_desde_la_estimacion_2_llega_a_los_pagos_de_c1_con_ella_elegida_y_4060(c
 
     assert liga.startswith(reverse("subcontratos:pagos", args=[contratos.c1.pk]) + "?")
     assert _elegido(html) == str(contratos.e2.pk)
+    assert _encabezado(html) == "Registrar pago · Estimación 2"
     assert _monto(html) == "4060.00"
 
 
@@ -99,6 +111,7 @@ def test_desde_el_anticipo_a2_llega_a_los_pagos_de_c1_con_lo_que_falta_de_todo_e
 
     assert liga.startswith(reverse("subcontratos:pagos", args=[contratos.c1.pk]) + "?")
     assert _elegido(html) == "anticipo"
+    assert _encabezado(html) == "Registrar pago · Anticipo"
     assert _monto(html) == "9400.00"
 
 
