@@ -445,12 +445,23 @@ Contrato con un contratista, a nombre de una empresa, con anticipo, retenciones 
 Trabajo encargado a un contratista que encabeza una cuadrilla, cuyo alcance son partidas de control en ciertas ubicaciones, y que se paga por su avance, normalmente cada semana.
 _Avoid_: Subcontrato
 
+**Fecha de alta**:
+El día en que un subcontrato o destajo se dio de alta en la app, cuando se creó su borrador; no el día en que se autorizó.
+
 **Retención al contratista**:
-Lo que la constructora retiene de cada estimación de subcontrato, con nombre y un % sobre su importe (un fondo de garantía, por ejemplo), y que después le devuelve; un contrato con contratista puede llevar varias, cada una con su acumulado.
+Lo que la constructora retiene de cada estimación de subcontrato, con nombre y un % sobre su importe (un fondo de garantía, por ejemplo), y que después le devuelve; un contrato con contratista puede llevar varias, cada una con lo suyo por devolver.
 _Avoid_: Retención (a secas: es la que el cliente retiene), deducción (no se devuelve)
 
+**Lo retenido a la fecha de alta**:
+Lo que la constructora ya le había retenido al contratista por una de sus retenciones antes de la fecha de alta del contrato. Se captura con el contrato en borrador y no se corrige una vez autorizado; en un contrato nuevo es cero.
+_Avoid_: Acumulado
+
+**Por devolver**:
+Lo que falta regresarle al contratista de una de sus retenciones: lo retenido a la fecha de alta, más lo retenido en sus estimaciones, menos lo devuelto. Nunca es menos de cero.
+_Avoid_: Acumulado
+
 **Devolución de retención**:
-Renglón de una estimación de subcontrato que le regresa al contratista lo acumulado de una de sus retenciones, sin rebasarlo.
+Renglón de una estimación de subcontrato que le regresa al contratista lo por devolver de una de sus retenciones, o una parte, sin rebasarlo.
 _Avoid_: Liberación de retención (es la del cliente), retención negativa
 
 **Deducción al contratista**:
