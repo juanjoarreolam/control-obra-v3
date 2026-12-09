@@ -37,6 +37,7 @@ from presupuesto.tests.utiles import (
     renglon_de_opus,
 )
 from tests.elementos import elemento, elementos, texto
+from tests.enviados import IDS_CON_NO_EXISTE, NO_SON_PK
 from tests.fotos import subida_por_la_pantalla
 from tests.fotos_de_avance import capturar_con_foto, foto_de_avance
 
@@ -698,12 +699,8 @@ def test_la_partida_pide_maistro_propone_el_del_lote_y_el_historial_lo_muestra(
 # El pk que manda el navegador (tarjeta 10 de la revisión del 9 dic 2026): lo que no es un entero
 # que quepa en un pk contesta lo mismo que un pk que no existe, nunca un error 500.
 
-NO_EXISTE = "999999999"
-MUY_LARGO = "1" * 4301  # más cifras de las que `int` lee
-_IDS = ["superindice", "texto", "4301-cifras", "no-existe"]
 
-
-@pytest.mark.parametrize("pedido", ["²", "abc", MUY_LARGO, NO_EXISTE], ids=_IDS)
+@pytest.mark.parametrize("pedido", NO_SON_PK, ids=IDS_CON_NO_EXISTE)
 def test_la_partida_con_un_lote_que_no_es_un_pk_de_su_presupuesto_da_404(
     client, residente, diez, pedido
 ):
@@ -715,7 +712,7 @@ def test_la_partida_con_un_lote_que_no_es_un_pk_de_su_presupuesto_da_404(
     assert client.get(url, {"lote": diez[1].lote_id}).status_code == 200
 
 
-@pytest.mark.parametrize("maistro", ["²", "abc", MUY_LARGO, NO_EXISTE], ids=_IDS)
+@pytest.mark.parametrize("maistro", NO_SON_PK, ids=IDS_CON_NO_EXISTE)
 def test_la_partida_con_un_maistro_que_no_es_un_pk_pide_elegirlo(
     client, archivos_en_memoria, maistro
 ):

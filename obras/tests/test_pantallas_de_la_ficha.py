@@ -1,7 +1,5 @@
 """La ficha de la obra: sus datos generales (el domicilio y la semana de la obra)."""
 
-import re
-
 import pytest
 from django.urls import reverse
 
@@ -13,6 +11,7 @@ from obras.asignaciones import asignar_rol
 from obras.models import DiaDeLaSemana
 from obras.tests.utiles import (
     asignar,
+    con_ana_de_residente,
     crear_administrador,
     crear_obra,
     crear_usuario,
@@ -366,13 +365,7 @@ PDF_SIN_CONTACTO = (
 
 def _con_ana(arboleda, telefono="618 555 1234"):
     """Ana Ruiz (aruiz), residente en la obra y de su ficha."""
-    ana = _en_arboleda("residente", "aruiz", arboleda)
-    nombrar(ana, "Ana", "Ruiz")
-    ana.telefono = telefono
-    ana.save()
-    arboleda.residente = ana
-    arboleda.save()
-    return ana
+    return con_ana_de_residente(arboleda, _en_arboleda("residente", "aruiz", arboleda), telefono)
 
 
 def _de_baja(usuario):
@@ -438,12 +431,6 @@ def _editada(client, arboleda):
     )
 
 
-def _elegida(selector: str) -> str:
-    """La opción elegida del selector, con su etiqueta de apertura."""
-    (opcion,) = re.findall(r"<option[^>]*\bselected\b[^>]*>[^<]*</option>", selector)
-    return opcion
-
-
 def _con_beto(arboleda):
     """Beto Solís (bsolis), residente en la obra: de alta, alguien a quien elegir."""
     beto = _en_arboleda("residente", "bsolis", arboleda)
@@ -459,7 +446,7 @@ def test_al_editar_el_residente_de_baja_sale_elegido_y_marcado_con_el_aviso_del_
 
     selector, ayuda = _editada(client, arboleda)
 
-    assert f'value="{ana.pk}"' in _elegida(selector)
+    assert elegida(selector) == str(ana.pk)
     # La marca es solo de quien está de baja: Beto, de alta, se ofrece sin ella.
     assert dict(opciones(selector)) == {
         "": "Sin residente",
@@ -475,9 +462,8 @@ def test_al_editar_el_residente_de_alta_sale_elegido_sin_marca_ni_aviso(client):
 
     selector, ayuda = _editada(client, arboleda)
 
-    elegida = _elegida(selector)
-    assert f'value="{ana.pk}"' in elegida
-    assert "Ana Ruiz (aruiz)" in elegida
+    assert elegida(selector) == str(ana.pk)
+    assert dict(opciones(selector))[str(ana.pk)] == "Ana Ruiz (aruiz)"
     assert "de baja" not in selector
     assert "de baja" not in ayuda and "Contacto en obra" not in ayuda
     assert "Sale con su teléfono en el PDF" in ayuda  # control: la ayuda de siempre

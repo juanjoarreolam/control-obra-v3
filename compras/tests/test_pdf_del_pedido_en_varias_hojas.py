@@ -9,13 +9,12 @@ import io
 from decimal import Decimal as D
 
 import pytest
-from django.contrib.auth import get_user_model
 from pypdf import PdfReader
 
 from compras import bolsa, cotizaciones, empresas, pedidos, proveedores
 from compras.cotizaciones import Precio
 from compras.tests.utiles import arboleda
-from obras.tests.utiles import crear_administrador, nombrar
+from obras.tests.utiles import con_ana_de_residente, crear_administrador, crear_usuario, nombrar
 
 pytestmark = pytest.mark.django_db
 
@@ -123,18 +122,9 @@ def test_con_unas_condiciones_de_mas_de_una_hoja_el_pdf_sale_completo():
 # El residente de la ficha, si sigue de alta, va también en el renglón de arriba de cada hoja.
 
 
-def _con_ana_de_residente(pedido):
-    ana = get_user_model().objects.create_user(
-        username="aruiz", first_name="Ana", last_name="Ruiz", telefono="618 555 1234"
-    )
-    pedido.obra.residente = ana
-    pedido.obra.save()
-    return ana
-
-
 def test_con_el_residente_de_alta_la_segunda_hoja_dice_el_contacto_en_obra():
     pedido = _pedido_de(60)
-    _con_ana_de_residente(pedido)
+    con_ana_de_residente(pedido.obra, crear_usuario("aruiz"))
 
     primera, segunda, _ = _hojas(pedido)
 
@@ -147,7 +137,7 @@ def test_con_el_residente_de_alta_la_segunda_hoja_dice_el_contacto_en_obra():
 
 def test_con_el_residente_de_baja_la_segunda_hoja_no_lleva_el_contacto_en_obra():
     pedido = _pedido_de(60)
-    ana = _con_ana_de_residente(pedido)
+    ana = con_ana_de_residente(pedido.obra, crear_usuario("aruiz"))
     ana.is_active = False
     ana.save()
 

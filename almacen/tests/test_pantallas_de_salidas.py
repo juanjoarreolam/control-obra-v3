@@ -20,6 +20,8 @@ from presupuesto.tests.utiles import (
     publicar_sintetico,
 )
 from tests.capturas import botones_de_maximo, capturas, topes
+from tests.elementos import elemento
+from tests.enviados import IDS, NO_EXISTE, NO_SE_LEEN
 
 pytestmark = pytest.mark.django_db
 
@@ -75,15 +77,13 @@ def test_el_lote_de_una_posicion_retirada_regresa_a_elegir_la_partida(client, g)
 
 # El pk que manda el navegador (tarjeta 10 de la revisión del 9 dic 2026): lo que no es un pk
 # contesta lo mismo que un pk que no existe, nunca un error 500.
-NO_SE_LEEN = ["²", "abc", "1" * 4301]  # 4,301 cifras: más de las que `int` lee
-IDS = ["superindice", "texto", "4301-cifras"]
-NO_EXISTE = "999999999"
 
 
-def _sin_ficha(respuesta) -> str:
-    """La página sin su ficha CSRF (en el formulario y en `hx-headers`), que cambia en cada
-    respuesta: 64 letras y cifras."""
-    return re.sub(r"\b[A-Za-z0-9]{64}\b", "", respuesta.content.decode())
+def _paso(respuesta) -> str:
+    """El paso que pinta la pantalla (`#contenido`, sin el menú ni el encabezado), sin la ficha
+    CSRF de su formulario, que cambia en cada respuesta."""
+    contenido = elemento(respuesta.content.decode(), "#contenido")
+    return re.sub(r'<input type="hidden" name="csrfmiddlewaretoken" value="[^"]*">', "", contenido)
 
 
 @pytest.mark.parametrize("malo", NO_SE_LEEN, ids=IDS)
@@ -100,10 +100,10 @@ def test_cada_paso_de_la_salida_con_un_pk_que_no_se_lee_es_como_uno_que_no_exist
     no_existe = client.get(url, {**antes, nombre: NO_EXISTE})
 
     assert respuesta.status_code == no_existe.status_code == 200
-    assert _sin_ficha(respuesta) == _sin_ficha(no_existe)
+    assert _paso(respuesta) == _paso(no_existe)
     # Control: con el pk bueno la página es otra.
     bueno = {"insumo": cemento.pk, "p": g.muros(1).pk, "posicion": g.muros(1).pk}[nombre]
-    assert _sin_ficha(client.get(url, {**antes, nombre: bueno})) != _sin_ficha(no_existe)
+    assert _paso(client.get(url, {**antes, nombre: bueno})) != _paso(no_existe)
 
 
 def test_recibe_un_contratista_o_alguien_por_su_nombre(client, g):

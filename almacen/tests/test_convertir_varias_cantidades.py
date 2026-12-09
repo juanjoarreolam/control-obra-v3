@@ -21,6 +21,7 @@ from almacen.tests.test_libro import _insumo
 from cuentas.acciones import Accion
 from obras.tests.utiles import asignar, con_rol, crear_administrador, crear_obra, crear_usuario
 from tests.elementos import etiqueta
+from tests.enviados import IDS, NO_SE_LEEN
 
 pytestmark = pytest.mark.django_db
 
@@ -375,7 +376,7 @@ def test_los_decimales_del_campo_van_de_0_a_10(client, g):
     assert _pide(client, g.cemento, entradas, decimales="10").status_code == 200
 
 
-@pytest.mark.parametrize("decimales", ["²", "abc", "1" * 4301], ids=["²", "abc", "4301-cifras"])
+@pytest.mark.parametrize("decimales", NO_SE_LEEN, ids=IDS)
 def test_la_ruta_de_una_cantidad_con_decimales_que_no_son_un_entero_es_400(client, g, decimales):
     """Antes, «²» y 4,301 cifras daban error 500 (`isdigit` y luego `int`)."""
     client.force_login(g.residente)

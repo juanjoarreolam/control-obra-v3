@@ -27,6 +27,7 @@ from presupuesto.tests.utiles import (
 from programa.tests.utiles import de_un_contratista, programado, programar, semana
 from subcontratos.tests.utiles import BLOCK
 from tests.elementos import elemento, elementos, texto
+from tests.enviados import IDS, IDS_CON_NO_EXISTE, NO_SE_LEEN, NO_SON_PK
 from tests.fotos_de_avance import capturar_con_foto
 
 pytestmark = pytest.mark.django_db
@@ -317,11 +318,9 @@ def test_al_100_un_paso_nuevo_se_sigue_rechazando(client, g, archivos_en_memoria
 
 # El pk y el paso que manda el navegador (tarjeta 10 de la revisión del 9 dic 2026): lo que no es
 # un entero contesta lo mismo que lo que no es de la hoja, nunca un error 500.
-NO_SE_LEEN = ["²", "abc", "1" * 4301]  # 4,301 cifras: más de las que `int` lee
-IDS = ["superindice", "texto", "4301-cifras"]
 
 
-@pytest.mark.parametrize("partida", [*NO_SE_LEEN, "999999999"], ids=[*IDS, "no-existe"])
+@pytest.mark.parametrize("partida", NO_SON_PK, ids=IDS_CON_NO_EXISTE)
 def test_una_celda_de_una_partida_que_no_es_un_pk_se_rechaza_como_una_de_otra_hoja(
     client, g, partida
 ):

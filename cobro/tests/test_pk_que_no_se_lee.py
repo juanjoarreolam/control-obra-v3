@@ -13,12 +13,9 @@ from cobro import borradores, caratula, catalogo, contratos
 from cobro.models import PlanoDeConjunto
 from cobro.tests.utiles import contrato, ligado
 from tests.elementos import elemento, elementos, mensajes, texto
+from tests.enviados import IDS, IDS_CON_NO_EXISTE, NO_EXISTE, NO_SE_LEEN, NO_SON_PK
 
 pytestmark = pytest.mark.django_db
-
-NO_SE_LEEN = ["²", "abc", "1" * 4301]  # 4,301 cifras: más de las que `int` lee
-IDS = ["superindice", "texto", "4301-cifras"]
-NO_EXISTE = "999999999"
 
 
 def _ligadas(concepto) -> list[str]:
@@ -41,7 +38,7 @@ def test_agregar_lotes_ignora_el_que_no_es_un_pk(client, obra, control, lotes, m
     assert [f.lote for f in contratos.lotes(elegido)] == [lotes[0]]
 
 
-@pytest.mark.parametrize("malo", [*NO_SE_LEEN, NO_EXISTE], ids=[*IDS, "no-existe"])
+@pytest.mark.parametrize("malo", NO_SON_PK, ids=IDS_CON_NO_EXISTE)
 def test_quitar_un_lote_que_no_es_un_pk_da_404(client, control, lotes, del_valle, malo):
     client.force_login(control)
     url = reverse("cobro:quitar_lote", args=[del_valle.pk])
@@ -132,7 +129,7 @@ def test_las_fotos_del_concepto_ignoran_la_que_no_es_un_pk(client, control, del_
     ]
 
 
-@pytest.mark.parametrize("malo", [*NO_SE_LEEN, NO_EXISTE], ids=[*IDS, "no-existe"])
+@pytest.mark.parametrize("malo", NO_SON_PK, ids=IDS_CON_NO_EXISTE)
 def test_la_amortizacion_de_un_anticipo_que_no_es_un_pk_da_404(
     client, control, del_valle, muros, malo
 ):

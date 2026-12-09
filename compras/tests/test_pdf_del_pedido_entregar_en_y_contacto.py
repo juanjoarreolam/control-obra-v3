@@ -27,7 +27,7 @@ from compras.tests.utiles import (
     texto_del_pdf,
 )
 from obras.models import Obra
-from obras.tests.utiles import crear_administrador, nombrar
+from obras.tests.utiles import con_ana_de_residente, crear_administrador, nombrar
 from tests.imagenes import png
 
 pytestmark = pytest.mark.django_db
@@ -288,16 +288,8 @@ def test_un_residente_dado_de_baja_no_sale(cumbres, robledo):
     assert "COMPRAS" in texto  # control: la franja sigue
 
 
-def _con_ana(g):
-    nombrar(g.residente, "Ana", "Ruiz")
-    g.residente.telefono = "618 555 1234"
-    g.residente.save()
-    g.obra.residente = g.residente
-    g.obra.save()
-
-
 def test_el_residente_de_alta_sale_como_contacto_en_obra_con_su_telefono(g, robledo):
-    _con_ana(g)
+    con_ana_de_residente(g.obra, g.residente)
 
     pdf = pedidos.pdf(bajo_el_umbral(g, robledo))
 
@@ -306,7 +298,7 @@ def test_el_residente_de_alta_sale_como_contacto_en_obra_con_su_telefono(g, robl
 
 def test_quien_sale_de_contacto_en_obra_lo_dice_obras_y_no_el_pdf(g, robledo, monkeypatch):
     """El PDF no decide por su cuenta quién está de alta: lee `Obra.residente_de_alta`."""
-    _con_ana(g)
+    con_ana_de_residente(g.obra, g.residente)
     pedido = bajo_el_umbral(g, robledo)
     g.residente.is_active = False
     g.residente.save()

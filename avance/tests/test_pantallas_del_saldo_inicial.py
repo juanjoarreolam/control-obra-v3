@@ -36,6 +36,7 @@ from presupuesto.tests.utiles import (
     renglon_de_opus,
 )
 from tests.elementos import elemento, mensajes, texto
+from tests.enviados import IDS_CON_NO_EXISTE, NO_SON_PK
 from tests.fotos_de_avance import capturar_con_foto, foto_de_avance
 
 pytestmark = pytest.mark.django_db
@@ -793,9 +794,7 @@ def test_todo_al_100_hasta_b_sube_a_y_b_y_deja_c_en_40(client, tres):
     assert [f.paso for f in filas[:3]] == [100, 100, 40]
 
 
-@pytest.mark.parametrize(
-    "hasta", ["²", "abc", "1" * 4301, "999999999"], ids=["²", "abc", "4301-cifras", "no-existe"]
-)
+@pytest.mark.parametrize("hasta", NO_SON_PK, ids=IDS_CON_NO_EXISTE)
 def test_todo_al_100_hasta_una_partida_que_no_es_del_lote_lo_rechaza_sin_guardar(
     client, tres, hasta
 ):
