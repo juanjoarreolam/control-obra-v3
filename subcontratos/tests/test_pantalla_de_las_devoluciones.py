@@ -437,6 +437,9 @@ def test_el_borrador_rechaza_la_devolucion_de_la_devuelta_de_mas_con_cero_por_de
         f"{FONDO} tiene $0.00 por devolver: la devolución no lo rebasa."
     ]
     assert not elementos(rechazada.text, "[data-devolucion]")
-    # Control: el tope es por retención; Vicios ocultos sí se devuelve.
+    # Control: el tope es por retención; Vicios ocultos sí se devuelve, y su renglón lleva la
+    # marca que arriba no estaba.
     agregada = client.post(url, {"retencion": vicios.pk, "monto": "246.91"}, follow=True)
     assert mensajes(agregada.text) == ["Devolución agregada."]
+    (renglon,) = elementos(agregada.text, "[data-devolucion]")
+    assert texto(renglon).startswith(f"{VICIOS} $246.91")
