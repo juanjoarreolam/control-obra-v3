@@ -88,8 +88,27 @@ def test_cada_renglon_liga_a_mover_sus_fechas(client, c):
 
     assert f'href="{_fechas("factura", c.fa)}"' in liga("Factura F1")
     assert f'href="{_fechas("por-facturar", c.ca1)}"' in liga("Por facturar")
-    assert f'href="{_fechas("estimacion", c.e2)}"' in liga("Estimación 2", "C-1")
-    assert f'href="{_fechas("anticipo", c.a2)}"' in liga("Anticipo del 10 Nov 2026", "C-1")
+    assert f'href="{_fechas("estimacion", c.e2)}"' in liga("Estimación de subcontrato 2", "C-1")
+    assert f'href="{_fechas("anticipo", c.a2)}"' in liga(
+        "Anticipo al contratista del 10 Nov 2026", "C-1"
+    )
+
+
+@pytest.mark.parametrize(
+    ("tipo", "cual", "titulo"),
+    [
+        ("estimacion", "e2", "Estimación de subcontrato 2 del contrato C-1"),
+        ("anticipo", "a2", "Anticipo al contratista del 10 Nov 2026 del contrato C-1"),
+        ("factura", "fa", "Factura F1 del pedido CA-1"),
+    ],
+    ids=["la-estimacion", "el-anticipo", "la-factura"],
+)
+def test_la_pantalla_nombra_el_documento_como_el_glosario(client, c, tipo, cual, titulo):
+    client.force_login(c.contabilidad)
+    respuesta = client.get(_fechas(tipo, getattr(c, cual)))
+
+    assert respuesta.status_code == 200
+    assert texto(elemento(respuesta.text, "[data-documento]")) == titulo
 
 
 def test_contabilidad_mueve_el_vencimiento_de_fa_y_deja_de_estar_vencida(client, c):

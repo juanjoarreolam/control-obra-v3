@@ -181,13 +181,14 @@ class Renglon:
     @property
     def nombre(self) -> str:
         """Qué documento es, como lo nombran el reporte de pagos y su Excel: «Factura G1»,
-        «Estimación 1», «Anticipo del 16/11/2026» o «Por facturar»."""
+        «Estimación de subcontrato 1», «Anticipo al contratista del 16/11/2026» o «Por facturar»
+        (`CONTEXT.md`: ni «Estimación» ni «Anticipo» a secas)."""
         if self.factura is not None:
             return f"Factura {self.folio}"
         if self.estimacion is not None:
-            return f"Estimación {self.estimacion.numero}"
+            return f"Estimación de subcontrato {self.estimacion.numero}"
         if self.anticipo is not None:
-            return f"Anticipo del {con_letra(self.anticipo.fecha)}"
+            return f"Anticipo al contratista del {con_letra(self.anticipo.fecha)}"
         return "Por facturar"
 
     @property

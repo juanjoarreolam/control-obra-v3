@@ -81,7 +81,7 @@ def test_desde_lo_por_facturar_de_ca1_llega_a_lo_mismo(client, pedidos):
 
 
 def test_desde_la_estimacion_2_llega_a_los_pagos_de_c1_con_ella_elegida_y_4060(client, contratos):
-    renglon = _renglon(client, contratos.contabilidad, "Estimación 2")
+    renglon = _renglon(client, contratos.contabilidad, "Estimación de subcontrato 2")
 
     liga, html = _seguir(client, renglon)
 
@@ -93,7 +93,7 @@ def test_desde_la_estimacion_2_llega_a_los_pagos_de_c1_con_ella_elegida_y_4060(c
 def test_desde_el_anticipo_a2_llega_a_los_pagos_de_c1_con_lo_que_falta_de_todo_el_anticipo(
     client, contratos
 ):
-    renglon = _renglon(client, contratos.contabilidad, "Anticipo del 15 Oct 2026")
+    renglon = _renglon(client, contratos.contabilidad, "Anticipo al contratista del 15 Oct 2026")
 
     liga, html = _seguir(client, renglon)
 
