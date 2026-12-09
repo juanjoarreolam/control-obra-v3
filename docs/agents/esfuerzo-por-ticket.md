@@ -13,7 +13,6 @@ Cada ticket de una spec lleva el esfuerzo que necesita. La decisión es del 14 d
 
 - Al partir la spec, propón la etiqueta junto con los criterios de cada ticket. El usuario la aprueba.
 - Al lanzar el `implementador`, pásale `model` y `effort` en la llamada. El frontmatter solo vale para un ticket sin etiqueta.
-- En el brief, di si ese implementador corre solo o con otros en marcha: solo, sus pruebas van con `-n 8 --dist loadfile`; con otros, sin `-n` (`.claude/agents/implementador.md`). Sin el dato, va sin `-n`.
 - Los demás subagentes de `/implement-spec` no llevan etiqueta: el que explora (paso 2) y el que fusiona cada ticket en la rama de integración (paso 5) van con `model: sonnet`.
 
 ## La escalera
@@ -30,6 +29,20 @@ Escalones: Opus medium → Opus high → Opus xhigh → Fable high.
 La tabla está en `%LOCALAPPDATA%\Temp\medicion-de-esfuerzo.md`, fuera del repo.
 
 - Al arrancar `/implement-spec` y al terminar, pide al usuario el % del límite semanal que muestra `/usage`. Anótalo en «Por spec».
+- Anota en «Por spec» la hora (UTC) de cada fase: el primer implementador, la última fusión de ticket, la PR lista, los revisores, las pasadas A y B, el verde de la última suite, el aviso al usuario y la fusión a `main`.
 - Cuando termina cada agente de la spec (implementador, revisor o corrector), anota un renglón en «Por agente» con el `<usage>` de su aviso: los tokens y los minutos (`duration_ms` ÷ 60 000).
 - Al terminar la revisión, anota en el renglón de cada ticket cuántos hallazgos graves y cuántas mutaciones vivas le tocaron; los revisores citan el ticket de cada mutación viva.
+- Al terminar, reporta al usuario el reloj de la spec sin sus esperas, su espera aparte, y la ruta crítica real contra la estimada al partirla (`ruta-critica.md`). Compara el reloj con la línea base.
 - Después de 10 a 15 tickets, revisa la tabla con el usuario. Las preguntas: si cada etiqueta vale lo que cuesta, cuánto límite gasta Fable por token contra Opus, y si los casos por criterio bajaron las mutaciones vivas (ver `casos-por-criterio.md`).
+
+### Línea base
+
+Medida en 5 specs antes del 9 dic 2026, con las pasadas en serie, la revisión después del primer verde y corridas largas locales sin `-n` cuando había otros implementadores. Minutos de reloj sin las esperas del usuario ni de la laptop; el total incluye armar los briefs y el cierre.
+
+| Spec | Implementadores y fusiones | Primera suite | Revisores | Pasada A | Pasada B | Total |
+|---|---|---|---|---|---|---|
+| #1 | 13 | 12 | 21 | 21 | 81 | 158 |
+| #2 | 44 | 8 | 27 | 63 | 110 | 304 |
+| #3 | 165 | 9 | 30 | 52 | 60 | 325 |
+| #20 | 210 | 11 | 35 | 22 | 56 | 358 |
+| #28 | 31 | 9 | 28 | 53 | 48 | 179 |
