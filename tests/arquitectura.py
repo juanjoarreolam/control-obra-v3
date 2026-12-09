@@ -40,6 +40,7 @@ CAPAS = [
     "subcontratos",
     "programa",
     "nomina",
+    "pagos",
     "reportes",
 ]
 

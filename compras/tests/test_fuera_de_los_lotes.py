@@ -453,7 +453,10 @@ def test_con_las_dos_fuera_el_paso_de_partida_hace_las_consultas_de_antes(client
 
     assert len(_filas(html, uno.pk)) == 2
     # Contadas antes del cambio, con estos mismos datos: 21, con una lectura de las partidas; 22
-    # desde la liga «Por pagar a contratistas» de General (#909), que cuenta toda página con menú.
+    # desde la liga «Por pagar a contratistas» de General (#909), que cuenta toda página con menú,
+    # 23 desde la de «Pagos» (#41), y otra vez 22 desde que el residente perdió «Ver pagos» (#46):
+    # sin «Ver pagos» ni «Registrar pagos» en ninguna obra, la liga «Pagos» ya no pregunta a la
+    # base.
     assert (len(consultas), contar(consultas)) == (22, Conteo(arboles=0, lecturas=1))
 
 

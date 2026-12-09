@@ -1,4 +1,5 @@
-"""Pantallas de pagos: la cuenta de la obra y los pagos de cada pedido.
+"""Pantallas de pagos de compras: el cuadre de los pedidos de la obra (era la cuenta de la obra
+hasta que Pagos salió de Compras, spec #35) y los pagos de cada pedido.
 
 El pedido de las pruebas: 3 bultos de cemento a 195 sin IVA = 678.60 con IVA.
 """
@@ -89,9 +90,11 @@ def test_contabilidad_registra_un_pago_desde_el_pedido_y_ve_el_saldo(client, con
     assert "378.60" in pantalla
 
 
-def test_compras_ve_los_pagos_pero_no_los_registra(client, g, contabilidad, pedido):
+def test_direccion_ve_los_pagos_pero_no_los_registra(client, g, contabilidad, pedido):
+    """Con «Ver pagos» y sin «Registrar pagos»: dirección, de serie. Compras ya no los ve (spec
+    #35)."""
     pagos.registrar(contabilidad, pedido, fecha=HOY, monto=D("300"), referencia="SPEI 123")
-    client.force_login(g.compras)
+    client.force_login(g.direccion)
     url = reverse("compras:pagos_del_pedido", args=[pedido.pk])
 
     pantalla = client.get(url).text
@@ -168,12 +171,14 @@ def test_un_pedido_cancelado_con_anticipo_muestra_total_cero_y_el_anticipo_a_fav
     sus_pagos = client.get(reverse("compras:pagos_del_pedido", args=[pedido.pk])).text
     assert "<dt>Importe con IVA</dt><dd>$0.00</dd>" in sus_pagos
     assert "<dt>Saldo a favor</dt><dd><strong>$200.00</strong></dd>" in sus_pagos
-    de_la_obra = client.get(reverse("compras:pagos", args=[g.obra.pk])).text
+    de_la_obra = client.get(reverse("compras:cuadre", args=[g.obra.pk])).text
     assert "a favor $200.00" in de_la_obra
     assert "importe $0.00" in de_la_obra
 
 
-def test_el_por_pagar_de_la_obra_no_cuenta_los_pedidos_cancelados(client, g, contabilidad, pedido):
+def test_el_cuadre_deja_lo_pagado_del_cancelado_a_favor_y_no_en_el_otro(
+    client, g, contabilidad, pedido
+):
     pagos.registrar(contabilidad, pedido, fecha=HOY, monto=D("200"), referencia="Anticipo")
     pedidos.cancelar(g.compras, pedido, "Se consiguió más barato")
     # Lo cancelado volvió a quedar por pedir: se pide de nuevo (678.60, sin pagos).
@@ -186,31 +191,33 @@ def test_el_por_pagar_de_la_obra_no_cuenta_los_pedidos_cancelados(client, g, con
     )
     client.force_login(contabilidad)
 
-    pantalla = client.get(reverse("compras:pagos", args=[g.obra.pk])).text
+    pantalla = client.get(reverse("compras:cuadre", args=[g.obra.pk])).text
 
-    assert otro.folio in pantalla and pedido.folio in pantalla
-    assert "<dt>Por pagar en la obra</dt><dd><strong>$678.60</strong></dd>" in pantalla
+    del_otro = elemento(elemento(pantalla, f"[data-pedido={otro.folio}]"), "[data-saldo]")
+    del_cancelado = elemento(elemento(pantalla, f"[data-pedido={pedido.folio}]"), "[data-saldo]")
+    assert texto(del_otro) == "$678.60"
+    assert texto(del_cancelado) == "a favor $200.00"
 
 
-def test_contabilidad_llega_desde_inicio_a_la_cuenta_de_la_obra(client, g, contabilidad, pedido):
+def test_contabilidad_llega_desde_inicio_al_cuadre_de_los_pedidos(client, g, contabilidad, pedido):
     pagos.registrar(contabilidad, pedido, fecha=HOY, monto=D("300"), referencia="SPEI 123")
     client.force_login(contabilidad)
-    url = reverse("compras:pagos", args=[g.obra.pk])
+    url = reverse("compras:cuadre", args=[g.obra.pk])
     assert url in client.get(reverse("inicio")).text
 
     pantalla = client.get(url).text
 
     assert pedido.folio in pantalla
     assert reverse("compras:pagos_del_pedido", args=[pedido.pk]) in pantalla
-    # El saldo del pedido, en su renglón: el total de la obra también es $378.60.
+    # El saldo del pedido, en su renglón.
     assert "$378.60" in elemento(pantalla, "[data-saldo]")
 
 
-def test_el_almacenista_no_llega_a_la_cuenta_de_la_obra(client, g, almacenista):
+def test_el_almacenista_no_llega_al_cuadre_de_los_pedidos(client, g, almacenista):
     client.force_login(almacenista)
 
-    assert reverse("compras:pagos", args=[g.obra.pk]) not in client.get(reverse("inicio")).text
-    assert client.get(reverse("compras:pagos", args=[g.obra.pk])).status_code == 403
+    assert reverse("compras:cuadre", args=[g.obra.pk]) not in client.get(reverse("inicio")).text
+    assert client.get(reverse("compras:cuadre", args=[g.obra.pk])).status_code == 403
 
 
 PAGO = D("123456.78")
@@ -228,9 +235,10 @@ def test_quien_no_debe_ver_montos_no_los_ve_en_los_pagos(client, g, contabilidad
     )
     auditor = crear_usuario("auditor")
     asignar_rol(crear_administrador("admin2"), auditor, auditoria, g.obra)
+    # El cuadre de los pedidos no lo abre (todo en él son montos): lo vigila
+    # `test_cuadre_en_la_lista_de_pagos.py`.
     pantallas = [
         reverse("compras:pagos_del_pedido", args=[pedido.pk]),
-        reverse("compras:pagos", args=[g.obra.pk]),
         reverse("compras:pedido", args=[pedido.pk]),
     ]
 

@@ -53,7 +53,7 @@ markers = [
     "navegador: en Chromium (Playwright) sobre el servidor de pruebas; la lleva sola toda prueba que usa el fixture `navegador` (conftest.py). Solas: -m navegador; sin ellas: -m 'not navegador'.",
 ]
 python_files = ["test_*.py"]
-testpaths = ["tests", "config", "respaldos", "archivos", "cfdi", "cuentas", "obras", "presupuesto", "compras", "almacen", "avance", "cobro", "subcontratos", "programa", "nomina", "reportes", "sat"]
+testpaths = ["tests", "config", "respaldos", "archivos", "cfdi", "cuentas", "obras", "presupuesto", "compras", "almacen", "avance", "cobro", "subcontratos", "programa", "nomina", "pagos", "reportes", "sat"]
 
 [tool.ruff]
 line-length = 100
@@ -69,4 +69,4 @@ ignore = ["RUF012"]
 allowed-confusables = ["×", "›"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["config", "respaldos", "archivos", "cfdi", "cuentas", "obras", "presupuesto", "compras", "almacen", "avance", "cobro", "subcontratos", "programa", "nomina", "reportes", "sat"]
+known-first-party = ["config", "respaldos", "archivos", "cfdi", "cuentas", "obras", "presupuesto", "compras", "almacen", "avance", "cobro", "subcontratos", "programa", "nomina", "pagos", "reportes", "sat"]

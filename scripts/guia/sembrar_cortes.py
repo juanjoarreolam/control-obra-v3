@@ -281,7 +281,10 @@ def foto_de_avance(partida, titulo, paso):
 
 def contratos_con_contratistas(d: Demo):
     """El destajo de muros con Hermanos Reyes (con cambios, avance, estimaciones y pagos) y un
-    subcontrato eléctrico que aún espera autorización."""
+    subcontrato eléctrico que aún espera autorización.
+
+    El destajo se paga a 7 días de autorizada cada estimación: su estimación 2, autorizada el 13 de
+    octubre, vence el 20 y sale vencida en Pagos el día de la guía (`servidor.HOY`)."""
     obra = d.fresnos
     muros = posicion(d.p_fresnos, "Muros")
     electrica = posicion(d.p_fresnos, "Instalación eléctrica")
@@ -292,6 +295,8 @@ def contratos_con_contratistas(d: Demo):
             obra,
             tipo=TipoDeContrato.DESTAJO,
             contratista=d.reyes,
+            empresa=Empresa.objects.get(clave="CIMA"),
+            dias_de_credito=7,
             iva=D("16"),
             retenciones=[contratos.RetencionDelAlta(contratos.RETENCION, D("5"))],
         )
@@ -379,6 +384,8 @@ def contratos_con_contratistas(d: Demo):
             obra,
             tipo=TipoDeContrato.SUBCONTRATO,
             contratista=d.rocha,
+            empresa=Empresa.objects.get(clave="CIMA"),
+            dias_de_credito=15,
             iva=D("16"),
             retenciones=[contratos.RetencionDelAlta(contratos.RETENCION, D("5"))],
         )
@@ -390,6 +397,72 @@ def contratos_con_contratistas(d: Demo):
             contratos.Anticipo(D("20000"), lunes(10, 26)),
         )
         contratos.enviar(d.residente, d.subcontrato)
+
+
+def subcontrato_del_mezquital(d: Demo):
+    """El subcontrato hidrosanitario de Villas del Mezquital con Hidráulica Cumbres, autorizado,
+    para que Pagos enseñe lo que se debe de otra obra: su anticipo va en dos exhibiciones y solo
+    la primera está pagada, y su estimación 1 está autorizada y sin pagar.
+
+    Al día de la guía (miércoles 4 de noviembre, `servidor.HOY`, semana del 2 al 8) la estimación
+    vence el 5, a 15 días de autorizada: esta semana; la segunda exhibición, el 20 de noviembre:
+    después. Fechas fijas, como el resto de la demo: no dependen del día en que se siembra. Va en
+    otra obra para no mover los números ni los estados de los contratos de Los Fresnos, que
+    `capturas.py` busca."""
+    obra = d.mezquital
+    hidro = posicion(d.p_mezquital, "Instalación hidrosanitaria")
+
+    with el_dia(10, 12, 10):
+        cumbres = Contratista.objects.create(
+            nombre="Hidráulica y Gas Cumbres",
+            contacto="Esteban Cumbres Villa",
+            telefono="618 301 4417",
+        )
+        d.subcontrato_del_mezquital = contratos.dar_de_alta(
+            d.residente2,
+            obra,
+            tipo=TipoDeContrato.SUBCONTRATO,
+            contratista=cumbres,
+            empresa=Empresa.objects.get(clave="CIMA"),
+            dias_de_credito=15,
+            iva=D("16"),
+            retenciones=[contratos.RetencionDelAlta(contratos.RETENCION, D("5"))],
+        )
+        contratos.editar(
+            d.subcontrato_del_mezquital,
+            contratos.Entra(hidro.clave, en_lotes(hidro, 1, 2, 3, 4), D("9800")),
+            contratos.Anticipo(D("8000"), lunes(10, 14)),
+            contratos.Anticipo(D("8000"), lunes(11, 20)),
+        )
+        contratos.enviar(d.residente2, d.subcontrato_del_mezquital)
+    with el_dia(10, 13, 9, 30):
+        contratos.autorizar(d.direccion, d.subcontrato_del_mezquital)
+
+    # Contabilidad paga la primera exhibición del anticipo; la segunda queda por pagar.
+    with el_dia(10, 14, 12):
+        pagos.registrar(
+            d.contabilidad,
+            d.subcontrato_del_mezquital,
+            fecha=lunes(10, 14),
+            monto=D("9280.00"),  # los 8,000 con IVA
+            referencia="SPEI 1014-2206",
+            folio_de_factura="HC-118",
+        )
+
+    l1, l2 = (d.partida("Instalación hidrosanitaria", n, mezquital=True) for n in (1, 2))
+    with el_dia(10, 16, 17):
+        capturas.capturar(
+            d.residente2,
+            obra,
+            [l1, l2],
+            50,
+            fotos=[foto_de_avance(l1, "Lote 01 · Instalación hidrosanitaria", 50)],
+            comentario="Ramaleo de agua fría y caliente en planta baja.",
+        )
+    with el_dia(10, 20, 10):
+        d.estimacion_del_mezquital = estimaciones.enviar(d.residente2, d.subcontrato_del_mezquital)
+    with el_dia(10, 21, 9):
+        estimaciones.autorizar(d.direccion, d.estimacion_del_mezquital)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -718,6 +791,7 @@ def sembrar():
     usuarios_nuevos(d)
     programa(d)
     contratos_con_contratistas(d)
+    subcontrato_del_mezquital(d)
     colado_del_lote_3(d)
     cobro_al_cliente(d)
     programa_de_entregas(d)

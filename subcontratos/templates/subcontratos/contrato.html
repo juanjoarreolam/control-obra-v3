@@ -12,11 +12,12 @@
         <li><span aria-current="page">{{ contrato.folio }}</span></li>
       </ol>
     </nav>
-    {% if ve_estimaciones or autorizado or envia or edita %}
-      <div class="cabecera__acciones">
+    {% if ve_estimaciones or autorizado or envia or edita or cambia_la_empresa %}
+      <div class="cabecera__acciones" data-acciones-del-contrato>
         {% if ve_estimaciones %}<a class="boton boton--secundario" href="{% url 'subcontratos:estimaciones' contrato.pk %}">Estimaciones del {{ contrato.folio }}</a>{% endif %}
         {% if autorizado %}<a class="boton boton--secundario" href="{% url 'subcontratos:pagos' contrato.pk %}" title="Del anticipo y de las estimaciones autorizadas">Pagos del {{ contrato.folio }}</a>{% endif %}
         {% if envia or edita %}<a class="boton boton--secundario" href="{% url 'subcontratos:datos' contrato.pk %}">{% if en_borrador %}Editar datos{% else %}Cambiar IVA o retenciones{% endif %}</a>{% endif %}
+        {% if cambia_la_empresa %}<a class="boton boton--secundario" href="{% url 'subcontratos:empresa' contrato.pk %}">Cambiar empresa o días de crédito</a>{% endif %}
         {% if envia %}
           <form method="post" action="{% url 'subcontratos:enviar' contrato.pk %}">
             {% csrf_token %}
@@ -299,6 +300,8 @@
     <aside class="hoja__lado" aria-label="Datos del contrato">
       <dl class="propiedades propiedades--contrato">
         {% if ve_montos %}<dt>Monto sin IVA</dt><dd data-monto-en-el-resumen><strong>{{ monto|pesos }}</strong></dd>{% endif %}
+        <dt>Empresa que le paga</dt><dd data-empresa-del-contrato>{% if contrato.empresa %}{{ contrato.empresa }}{% else %}<span class="etiqueta etiqueta--falta">Sin empresa</span>{% endif %}</dd>
+        <dt>Crédito</dt><dd data-credito-del-contrato>{% if contrato.dias_de_credito %}{{ contrato.dias_de_credito }} día{{ contrato.dias_de_credito|pluralize }}{% else %}De contado{% endif %}</dd>
         <dt>IVA</dt><dd>{{ contrato.iva|floatformat:"-2" }} %</dd>
         {% for r in retenciones %}
           <dt>{{ r.nombre }}</dt><dd data-retencion-del-contrato="{{ r.nombre }}">{{ r.porcentaje|floatformat:"-2" }} % <span class="tenue">sobre el importe sin IVA</span></dd>

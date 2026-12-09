@@ -235,13 +235,13 @@ Rol de quien dirige la ejecución en sitio; origina las requisiciones, captura e
 _Avoid_: Superintendente, jefe de obra
 
 **Compras**:
-Rol que cotiza con proveedores y emite los pedidos.
+Rol que cotiza con proveedores y emite los pedidos. Conserva el cuadre de los pedidos de la obra, con lo pagado de cada uno, pero Pagos ya no es suyo: salió de Compras y es de contabilidad.
 
 **Almacenista**:
 Rol que recibe el material de los proveedores y lo distribuye.
 
 **Contabilidad**:
-Rol que registra los pagos, programa lo por pagar y captura los gastos indirectos.
+Rol que registra los pagos, programa lo por pagar y captura los gastos indirectos, en Pagos, que salió de Compras: lo ve también dirección, sin registrar ni mover fechas.
 _Avoid_: Contadora, administración
 
 **Recursos humanos**:
@@ -290,7 +290,7 @@ Cambio del factor de una unidad de compra, que compras propone con motivo y surt
 _Avoid_: Cambio de unidad (es elegir otra unidad al capturar)
 
 **Cotización**:
-Precio y condiciones que un proveedor ofrece para uno o varios insumos requisitados: su vigencia, tiempo de entrega, si incluye el flete y su forma de pago. Sus días de crédito dan la fecha de vencimiento de las facturas del pedido. Pasada su vigencia queda vencida: se puede elegir igual, con aviso.
+Precio y condiciones que un proveedor ofrece para uno o varios insumos requisitados: su vigencia, tiempo de entrega, si incluye el flete y su forma de pago. El pedido toma al crearse los menores días de crédito de las cotizaciones de sus renglones, y con ellos vencen sus facturas: basta un renglón de contado, sin cotización o con una cotización que no diga los días para que sea de contado, y corregir después la cotización no los cambia. Pasada su vigencia queda vencida: se puede elegir igual, con aviso.
 
 **Solicitud de cotización**:
 PDF que compras arma para pedirle precio a uno o varios proveedores: a nombre de una empresa, con su logo, con los insumos y artículos de la bolsa por cotizar que elige y sus cantidades, el lugar de entrega, la fecha límite para cotizar, las condiciones que se piden, el uso del CFDI y su contacto, sin precios ni costos de Opus ni datos internos (partidas, lotes, requisiciones, equivalencias de unidades). Cada insumo va en la unidad que compras escoge, la de Opus o una de sus unidades de compra, y arranca en la unidad en que más se requisitó (en un empate, la de la requisición más antigua); un artículo de la bolsa va siempre en la suya. No se guarda ni lleva folio, así que la unidad escogida vale solo para ese PDF; se descarga y se comparte fuera de la app.
@@ -339,7 +339,7 @@ Lo que falta de un origen del pedido para quedar en pedidos vigentes. Vuelve a q
 Registro que hace el almacenista, con foto de la remisión, de lo que llegó de un pedido; puede ser parcial o distinta de lo pedido (con aviso). Compras puede cerrar un pedido con faltante, que vuelve a quedar por pedir; un pedido con recepciones ya no se cancela. El almacenista recibe por insumo del pedido, y lo recibido se acredita a sus renglones en orden: primero la requisición más antigua y, en ella, el orden del árbol, con lo que está fuera de los lotes al final de su presupuesto. Cada insumo de una recepción llega al almacén o directo al frente, no a los dos. Lo que llega directo al frente entra y sale a la vez, cargado a la partida de control y el lote de su requisición; solo se recibe así cuando no hay duda de a qué lote va (le queda uno por recibir, o llega justo lo que falta). Si no, entra al almacén y el almacenista le da salida a su lote.
 
 **Pago**:
-Registro de que contabilidad pagó (fecha, monto, referencia) un pedido, subcontrato o destajo, en una o varias parcialidades; el pago en sí ocurre fuera de la app. La app propone como monto el saldo por pagar con IVA del documento, que contabilidad confirma o baja. La nómina de la mano de obra propia no se paga en la app: se registra como nómina semanal. En un subcontrato o destajo que ya iba antes de la app (con algún saldo a la fecha de alta), los anticipos con fecha hasta su alta no se pagan en la app: se dan por pagados y ya van en su saldo del anticipo por amortizar a la fecha de alta.
+Registro de que contabilidad pagó (fecha, monto, referencia) un pedido, subcontrato o destajo, en una o varias parcialidades; el pago en sí ocurre fuera de la app. La app propone como monto el saldo por pagar con IVA del documento, que contabilidad confirma o baja; solo a quien ve costos, y nada con saldo cero o a favor. La nómina de la mano de obra propia no se paga en la app: se registra como nómina semanal. En un subcontrato o destajo que ya iba antes de la app (con algún saldo a la fecha de alta), los anticipos con fecha hasta su alta no se pagan en la app: se dan por pagados y ya van en su saldo del anticipo por amortizar a la fecha de alta.
 
 **Fecha de vencimiento**:
 Cuándo se debe pagar algo por pagar según su crédito; la app la propone desde los días de crédito y contabilidad la puede mover. Pasada sin pagarse, lo por pagar está vencido.
@@ -350,7 +350,7 @@ Cuándo piensa pagar contabilidad algo por pagar; parte de la fecha de vencimien
 _Avoid_: Fecha de vencimiento, fecha de pago (es la del pago registrado)
 
 **Por pagar**:
-Lo que contabilidad debe pagar: cada factura ligada a un pedido, por su saldo, con la fecha de vencimiento de su fecha más los días de crédito de la cotización (de contado, su propia fecha); lo pedido aún sin factura, como por facturar; cada estimación de subcontrato autorizada, que vence a los días de crédito de su contrato desde que se autoriza; y cada anticipo al contratista, que vence en su fecha. Un pago a un pedido se aplica a sus facturas de la más antigua a la más nueva.
+Lo que contabilidad debe pagar: cada factura ligada a un pedido, por su saldo, con la fecha de vencimiento de su fecha más los días de crédito del pedido, congelados al crearse desde sus cotizaciones (de contado, su propia fecha); lo pedido aún sin factura, como por facturar, que no tiene fecha de vencimiento y nunca está vencido; cada estimación de subcontrato autorizada, que vence a los días de crédito de su contrato desde que se autoriza; y cada anticipo al contratista, que vence en su fecha. Un pago a un pedido se aplica a sus facturas de la más antigua a la más nueva, cada una hasta lo que cobra (su total menos los egresos que la restan), y después a lo por facturar; lo que aún sobra queda a favor del pedido. Lo que cobran sus facturas, más lo por facturar, es el tope de su pago.
 _Avoid_: Cuentas por pagar (en pantalla), saldo (a secas)
 
 **Pasivo**:
@@ -361,7 +361,7 @@ _Avoid_: Deuda, adeudo
 Consulta, por semana o quincena y por empresa y obra, de lo pagado en el periodo, lo programado en él y el pasivo a su último día; se exporta a Excel.
 
 **Factura**:
-Comprobante fiscal de ingreso que un proveedor emite a una empresa del grupo. Llega a la app al subirla la descarga del SAT o, a mano, el administrador; compras la liga a un solo pedido de ese proveedor y esa empresa; un pedido puede tener varias. Si su pedido se cancela, vuelve a quedar por ligar. Es informativa: nunca impide recibir ni pagar. Su importe con IVA se compara con el pedido y con lo recibido; su total, que ya descuenta lo retenido, con los pagos. Cancelada o sustituida por otra, deja de contar y ya no se liga.
+Comprobante fiscal de ingreso que un proveedor emite a una empresa del grupo. Llega a la app al subirla la descarga del SAT o, a mano, el administrador; compras la liga a un solo pedido de ese proveedor y esa empresa; un pedido puede tener varias. Si su pedido se cancela, vuelve a quedar por ligar. No impide recibir; lo que cobran las facturas de un pedido, más lo por facturar, es el tope de su pago. Su importe con IVA se compara con el pedido y con lo recibido; su total, que ya descuenta lo retenido, con los pagos. Cancelada o sustituida por otra, deja de contar y ya no se liga.
 _Avoid_: CFDI (en pantalla), comprobante (es el genérico de factura, egreso y complemento de pago)
 
 **Egreso**:
@@ -439,10 +439,10 @@ _Avoid_: Conteo físico (ese se autoriza)
 ### Ejecución y cobro
 
 **Subcontrato**:
-Contrato con un contratista, a nombre de una empresa, con anticipo, retenciones al contratista y días de crédito, cuyo alcance son partidas de control en ciertas ubicaciones y que se paga mediante estimaciones de subcontrato.
+Contrato con un contratista, a nombre de la empresa que le paga, con anticipo, retenciones al contratista y días de crédito (cero: de contado), cuyo alcance son partidas de control en ciertas ubicaciones y que se paga mediante estimaciones de subcontrato. La empresa y los días los pide el alta, que propone la última empresa usada con ese contratista; quien edita contratos con contratista en la obra los cambia en cualquier estado, sin cambio al contrato, y la empresa no se vacía una vez puesta. Cada estimación congela al autorizarse los días de su contrato: los días nuevos valen para las que se autoricen después. Un contrato de antes de Pagos que aún no tiene empresa sale como «Sin empresa».
 
 **Destajo**:
-Trabajo encargado a un contratista que encabeza una cuadrilla, cuyo alcance son partidas de control en ciertas ubicaciones, y que se paga por su avance, normalmente cada semana.
+Trabajo encargado a un contratista que encabeza una cuadrilla, cuyo alcance son partidas de control en ciertas ubicaciones, y que se paga por su avance, normalmente cada semana. Como el subcontrato, lleva la empresa que le paga y sus días de crédito, con las mismas reglas.
 _Avoid_: Subcontrato
 
 **Retención al contratista**:
@@ -458,7 +458,7 @@ Descuento a una estimación de subcontrato que no se devuelve (material que surt
 _Avoid_: Retención al contratista (esa se devuelve)
 
 **Anticipo al contratista**:
-Monto sin IVA que la constructora adelanta a un contratista sobre su subcontrato o destajo, con fecha; un contrato puede tener varios. Contabilidad lo paga en una o varias parcialidades y se recupera por amortización en sus estimaciones. Lo ya pagado conserva el IVA con que se pagó: si un cambio al contrato cambia el IVA, el nuevo aplica solo a lo que falta por pagar.
+Monto sin IVA que la constructora adelanta a un contratista sobre su subcontrato o destajo, con fecha; un contrato puede tener varios. Contabilidad lo paga en una o varias parcialidades y se recupera por amortización en sus estimaciones. Lo ya pagado conserva el IVA con que se pagó: si un cambio al contrato cambia el IVA, el nuevo aplica solo a lo que falta por pagar. Lo pagado se aplica a los anticipos del contrato del más antiguo al más nuevo; lo que sobra (de uno que un cambio quitó ya pagado, por ejemplo) queda a favor del contrato.
 _Avoid_: Anticipo (a secas: es el que adelanta el cliente)
 
 **Avance**:

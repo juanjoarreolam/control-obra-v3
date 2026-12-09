@@ -512,13 +512,14 @@ def test_abrir_la_pantalla_con_las_dos_que_comparten_lote_no_lee_de_mas(client):
     """Antes del cambio, abrirla como control de obra hacía 42 consultas, con 1 árbol y 1 lectura de
     todas las partidas: las ligas y el porqué de «Quitar» salen de lo que la pantalla ya leyó. Las
     consultas, a lo más esas, más la de la liga «Por pagar a contratistas» de General (#909), que
-    cuenta toda página con menú: 43. Otro ticket de la spec puede bajarlas."""
+    cuenta toda página con menú, y la de «Pagos» de General (#41): 44. Otro ticket de la spec puede
+    bajarlas."""
     presupuesto, _ = con_control_de_obra(client, _muro_n1_del_2_al(3))
 
     with anotar_consultas() as consultas:
         html = client.get(pantalla_de_partidas(presupuesto)).text
 
-    assert len(consultas) <= 43
+    assert len(consultas) <= 44
     assert contar(consultas) == Conteo(arboles=1, lecturas=1)
     # Control: la lista trae sus dos renglones, con su liga y su «Quitar».
     lista = elemento(html, COMPARTEN)

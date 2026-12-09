@@ -7,9 +7,11 @@ import datetime
 from decimal import Decimal
 
 import pytest
+from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 
+from compras.models import Empresa
 from cuentas.models import Contratista, Rol
 from obras.asignaciones import asignar_rol
 from obras.models import Asignacion
@@ -39,6 +41,22 @@ def contratista(nombre: str = BLOCK) -> Contratista:
     return Contratista.objects.get_or_create(nombre=nombre)[0]
 
 
+# Las empresas de la spec #35 (Pagos), con la clave y el RFC con que las dan de alta las pruebas
+# de compras: si otra prueba ya dio de alta la misma, se toma esa.
+ROBLEDO, CIMA = "Constructora Robledo", "Inmobiliaria CIMA"
+_DE_CADA_EMPRESA = {ROBLEDO: ("CA", "CAA010101AB1"), CIMA: ("CIMA", "IDA150310KA4")}
+
+
+def empresa(nombre: str = ROBLEDO) -> Empresa:
+    """La empresa `nombre` (Robledo o CIMA), hecha directo en la base si aún no existe una con su
+    nombre, su clave o su RFC (la de otra prueba, «Constructora Robledo SA de CV» con clave CA)."""
+    clave, rfc = _DE_CADA_EMPRESA[nombre]
+    misma = Q(nombre__iexact=nombre) | Q(clave__iexact=clave) | Q(rfc=rfc)
+    return Empresa.objects.filter(misma).first() or Empresa.objects.create(
+        nombre=nombre, clave=clave, rfc=rfc
+    )
+
+
 def contrato(
     obra,
     quien,
@@ -49,11 +67,12 @@ def contrato(
     retencion_acumulada=Decimal("0"),
     **datos,
 ):
-    """Un contrato en borrador del contratista `de` (se crea si no existe), con IVA de 16 % salvo
-    que `datos` diga otra cosa. Sin `retenciones` en `datos`, lleva solo su «Retención»
-    (`solo_la_retencion`): de `retencion` % (5 %) y `retencion_acumulada` retenido a la fecha de
-    alta."""
-    datos = {"iva": Decimal("16"), **datos}
+    """Un contrato en borrador del contratista `de` (se crea si no existe), con IVA de 16 %, a
+    nombre de Robledo (`empresa`) y de contado, salvo que `datos` diga otra cosa. Sin
+    `retenciones` en `datos`, lleva solo su «Retención» (`solo_la_retencion`): de `retencion` %
+    (5 %) y `retencion_acumulada` retenido a la fecha de alta."""
+    datos = {"iva": Decimal("16"), "dias_de_credito": 0, **datos}
+    datos.setdefault("empresa", empresa())
     datos.setdefault("retenciones", solo_la_retencion(retencion, retencion_acumulada))
     return contratos.dar_de_alta(quien, obra, tipo=tipo, contratista=contratista(de), **datos)
 

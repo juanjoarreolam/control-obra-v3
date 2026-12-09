@@ -45,6 +45,13 @@ presupuesto vigente al crearse su pedido (la migración `costo_de_opus_de_los_pe
 El uso del CFDI (una clave de `UsoDelCfdi`, o vacío: sin uso) se fija al crearlo y ya no
 cambia: no hay operación para cambiarlo después.
 
+Los días de crédito con que vencen sus facturas (ADR 0029) también se fijan al crearlo, aunque
+quede por autorizar: los menores de las cotizaciones de sus renglones. Un renglón de contado, sin
+cotización o con una cotización que no dice los días (a crédito sin días, o sin forma de pago)
+cuenta como cero, así que basta uno así para que el pedido quede de contado. Corregir después una
+cotización no los cambia. Los pedidos de antes los tomaron con la migración
+`dias_de_credito_de_los_pedidos_existentes`.
+
 Al emitirse (al darle folio: al crearlo bajo el umbral, o al autorizarlo dirección) toma la firma
 de autorización que su obra tiene en ese momento (imagen, cargo y nombre), sea cual sea su
 empresa, y la conserva: cambiarla o quitarla en la obra no toca los pedidos ya emitidos, y uno
@@ -87,6 +94,7 @@ from compras.models import (
     Cotizacion,
     Empresa,
     EstadoDePedido,
+    FormaDePago,
     Pedido,
     Proveedor,
     RenglonDePedido,
@@ -227,6 +235,7 @@ def crear(
                 condiciones=(condiciones or "").strip(),
                 uso_del_cfdi=uso_del_cfdi or "",
                 ajuste_de_iva=ajuste_de_iva,
+                dias_de_credito=_dias_de_credito(renglones),
                 creado_por=quien,
                 token=token,
             )
@@ -275,6 +284,20 @@ def crear(
     if any(r.origen_del_pedido.compromete_la_bolsa for r in renglones):
         bolsa.avisar_si_rebasa(quien, obra, por=f"el {pedido}")
     return pedido
+
+
+def _dias_de_credito(renglones: list[Renglon]) -> int:
+    """Los menores días de crédito de las cotizaciones de `renglones`: el de contado, el que no
+    tiene cotización y el de una que no dice los días cuentan como cero."""
+    return min(
+        (
+            (r.cotizacion.dias_de_credito or 0)
+            if r.cotizacion is not None and r.cotizacion.forma_de_pago == FormaDePago.CREDITO
+            else 0
+            for r in renglones
+        ),
+        default=0,
+    )
 
 
 def ya_creado(obra, token) -> Pedido | None:

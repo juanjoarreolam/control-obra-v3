@@ -1,6 +1,6 @@
 """La matriz por omisión de los reportes (#240, ADR 0016): ven el reporte de costo dirección,
-control de obra y contabilidad. «Por pagar a contratistas» (#909) lo abren, además, residente y
-compras."""
+control de obra y contabilidad. «Por pagar a contratistas» (#909) lo abre, además, residente;
+compras ya no, desde que perdió «Ver pagos» (spec #35)."""
 
 import pytest
 
@@ -43,9 +43,10 @@ def test_quien_ve_los_reportes_de_serie_tambien_ve_costos(clave):
 
 # Lo abre quien abre los pagos de un contrato (los pagos de la obra o los contratos con
 # contratistas) y además ve costos en la obra. La spec nombra a dirección y control de obra; de
-# serie también contabilidad, residente y compras, que ya ven esos montos en las estimaciones de
-# subcontrato y en los pagos. Almacenista y recursos humanos, no.
-ABREN_POR_PAGAR = {"direccion", "control-de-obra", "contabilidad", "residente", "compras"}
+# serie también contabilidad y residente, que ya ven esos montos en las estimaciones de
+# subcontrato. Control de obra y residente lo abren por sus contratos, ya sin «Ver pagos»; compras,
+# sin contratos ni «Ver pagos» (spec #35), ya no. Almacenista y recursos humanos, no.
+ABREN_POR_PAGAR = {"direccion", "control-de-obra", "contabilidad", "residente"}
 
 
 @pytest.mark.parametrize("clave", ROLES)

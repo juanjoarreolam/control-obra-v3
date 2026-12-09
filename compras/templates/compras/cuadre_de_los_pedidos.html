@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% load de_la_pantalla %}
+
+{% block titulo %}Cuadre de los pedidos · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li>Compras</li>
+        <li><span aria-current="page">Cuadre de los pedidos</span></li>
+      </ol>
+    </nav>
+    <div class="cabecera__acciones">
+      <a class="boton boton--secundario" href="{% url 'compras:pedidos' obra.pk %}">Pedidos</a>
+    </div>
+  </header>
+
+  <div class="titulo">
+    <h1>Cuadre de los pedidos</h1>
+  </div>
+
+  <section class="seccion" aria-labelledby="pedidos">
+    <div class="seccion__cab">
+      <h2 id="pedidos">Pedidos{% if cuentas %} <span class="seccion__cuenta">{{ cuentas|length }}</span>{% endif %}</h2>
+      {% comment %}Los filtros del cuadre (`views_pagos.cuadre_de_los_pedidos`). Con JavaScript, el selector se envía solo y «Ver» no se ve (`data-recargar-al-elegir`, `static/js/recargar-al-elegir.js`).{% endcomment %}
+      {% if hay_pedidos %}
+        <form method="get" class="en-linea filtros" id="filtro-del-cuadre" data-recargar-al-elegir>
+          <label for="cuadre">Cuadre</label>
+          <select name="cuadre" id="cuadre">
+            <option value="">Todos</option>
+            <optgroup label="Con diferencia">
+              <option value="con_diferencia"{% if filtro_del_cuadre == "con_diferencia" %} selected{% endif %}>Cualquiera</option>
+              {% for valor, texto in tipos_de_diferencia %}<option value="{{ valor }}"{% if filtro_del_cuadre == valor %} selected{% endif %}>{{ texto }}</option>{% endfor %}
+            </optgroup>
+            <option value="sin_factura"{% if filtro_del_cuadre == "sin_factura" %} selected{% endif %}>Sin factura</option>
+          </select>
+          <button type="submit" class="boton boton--secundario">Ver</button>
+        </form>
+      {% endif %}
+    </div>
+    {% if cuentas %}
+      <div class="tabla tabla--ligada tabla--lista">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Folio</th>
+              <th scope="col">Proveedor</th>
+              <th scope="col">Estado</th>
+              <th scope="col">Empresa</th>
+              <th scope="col" class="numero">Importe con IVA y pagado</th>
+              <th scope="col" class="numero">Recibido</th>
+              <th scope="col" class="numero">Facturado</th>
+              <th scope="col">Diferencias</th>
+              <th scope="col" class="numero">Saldo</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for pedido, cuenta, del_cuadre, a_favor in cuentas %}
+              <tr data-pedido="{{ pedido.folio }}"{% if pedido.estado == 'cancelado' %} class="renglon--apagado"{% endif %}>
+                <td class="celda--folio"><a class="folio" href="{% url folio_a pedido.pk %}">{{ pedido.folio }}</a></td>
+                <td class="celda--titulo">{{ pedido.proveedor }}</td>
+                <td class="celda--estado"><span class="etiqueta etiqueta--{{ pedido.estado }}">{{ pedido.get_estado_display }}</span></td>
+                <td class="celda--oculta">{{ pedido.empresa.nombre }}</td>
+                <td class="numero celda--oculta"><span class="tenue">importe {{ cuenta.total|pesos }} · pagado {{ cuenta.pagado|pesos }}</span></td>
+                <td class="numero celda--oculta"><span data-cifra="recibido">{{ del_cuadre.recibido|pesos }}</span></td>
+                <td class="numero celda--oculta"><span data-cifra="facturado">{% if del_cuadre.sin_factura %}sin factura{% else %}{{ del_cuadre.facturado|pesos }}{% endif %}</span></td>
+                <td class="celda--diferencias">{% for d in del_cuadre.diferencias %}<span class="aviso-exceso" data-diferencia="{{ d.tipo }}">{{ d.tipo.label }} por {{ d.monto|pesos }}</span>{% endfor %}</td>
+                <td class="numero celda--monto" data-saldo>{% if a_favor is not None %}a favor {{ a_favor|pesos }}{% else %}<strong>{{ cuenta.saldo|pesos }}</strong>{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% elif hay_pedidos %}
+      <p class="vacio" data-vacio>Ningún pedido con ese filtro.</p>
+    {% else %}
+      <p class="vacio">No hay pedidos emitidos.</p>
+    {% endif %}
+  </section>
+{% endblock %}

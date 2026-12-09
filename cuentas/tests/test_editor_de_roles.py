@@ -16,7 +16,7 @@ from cuentas.acciones import (
     verificar_grupos,
 )
 from cuentas.models import Cambio, Rol
-from tests.elementos import elemento, elementos
+from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -182,6 +182,35 @@ def test_las_notas_de_pagos_y_de_contratistas_dicen_que_por_pagar_a_contratistas
     ]
     assert len(otras) == len(ESPERADOS) - 2
     assert all("Por pagar a contratistas" not in g for g in otras)
+
+
+def test_la_nota_de_pagos_dice_que_pagos_exige_costos_y_que_registrar_mueve_las_fechas(
+    como_admin,
+):
+    """Pagos sale de Compras (spec #35, #46): la nota del grupo «Pagos» dice que Pagos exige
+    además ver costos en la obra, que «Registrar pagos» también mueve las fechas y, como antes,
+    lo de «Por pagar a contratistas». Sus permisos se siguen llamando igual."""
+    pantalla = como_admin.get(reverse("cuentas:rol_nuevo")).text
+    costos = f"«{Accion('costos.ver').label}»"
+
+    pagos = elemento(pantalla, "[data-grupo-de-permisos=pagos]")
+    nota = texto(elemento(pagos, "[data-nota-de-grupo]"))
+    assert f"Pagos, en General, exige además {costos} en la obra: «Ver pagos» va con él." in nota
+    assert "«Registrar pagos» también mueve las fechas de vencimiento y programada." in nota
+    assert f"«Por pagar a contratistas», en General, exige además {costos}." in nota
+    casillas = texto(pagos).replace(nota, "")
+    assert "Ver pagos" in casillas
+    assert "Registrar pagos" in casillas
+    assert [Accion("pagos.ver").label, Accion("pagos.registrar").label] == [
+        "Ver pagos",
+        "Registrar pagos",
+    ]
+    # La de «Contratistas» no cambia: sigue diciendo lo de «Por pagar a contratistas», y no lo de
+    # Pagos.
+    contratistas = texto(_nota_de_contratistas(pantalla))
+    assert f"«Por pagar a contratistas», en General, exige además {costos}." in contratistas
+    assert "Pagos, en General" not in contratistas
+    assert "mueve las fechas" not in contratistas
 
 
 def test_con_el_cobro_apagado_la_nota_de_contratistas_dice_lo_mismo(como_admin, settings):
