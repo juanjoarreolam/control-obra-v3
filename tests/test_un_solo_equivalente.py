@@ -14,19 +14,9 @@ from tests.recorrido import archivos
 
 RAIZ = Path(__file__).resolve().parent.parent
 
-# `.claude` guarda los worktrees de los agentes (copias del repo en otras ramas) y `docs`, la
-# guía visual.
-_FUERA = {
-    ".venv",
-    "node_modules",
-    "migrations",
-    "tests",
-    "scripts",
-    ".git",
-    ".claude",
-    "docs",
-    "staticfiles",
-}
+# `docs` es la guía visual. Lo oculto (`.claude` con los worktrees de los agentes, `.venv`, `.git`)
+# y `node_modules` los poda el recorrido común.
+_FUERA = {"migrations", "tests", "scripts", "docs", "staticfiles"}
 _COMENTARIOS = re.compile(r"\{%\s*comment\s*%\}.*?\{%\s*endcomment\s*%\}|\{#.*?#\}", re.S)
 _UNO = r"1(?:\.0*)?(?![\d.])"
 _FACTOR = r"[\w.]*factor\b"

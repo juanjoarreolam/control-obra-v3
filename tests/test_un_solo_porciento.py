@@ -19,7 +19,8 @@ RAIZ = Path(__file__).resolve().parent.parent
 
 # Las pantallas del programa pintan los pasos de la actividad programada, que siguen en pasos.
 DEL_PROGRAMA = "programa/"
-_FUERA = {".venv", "node_modules", "migrations", "tests", "scripts", ".git", ".claude", "docs"}
+# Lo oculto (`.claude`, `.venv`, `.git`) y `node_modules` los poda el recorrido común.
+_FUERA = {"migrations", "tests", "scripts", "docs"}
 
 ETIQUETA_DE_LOS_PASOS = re.compile(r"get_paso_display")
 A_MANO = re.compile(r"\{\{\s*[\w.]+\s*\}\}\s*%")
