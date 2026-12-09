@@ -195,7 +195,7 @@ def _valores_enviados(request, presupuesto, lote, filas) -> dict:
         valores = {fila.partida.pk: _valor(request, fila) for fila in entran}
     except reglas.ValorInvalido as rechazo:
         raise saldo_inicial.SaldoRechazado(str(rechazo)) from None
-    if hasta := request.POST.get("hasta", ""):
+    if hasta := request.POST.get("hasta", "").strip():
         pks = [fila.partida.pk for fila in entran]
         if (pk := enviados.entero(hasta)) not in pks:
             raise saldo_inicial.SaldoRechazado("Esa partida no es de este lote.")

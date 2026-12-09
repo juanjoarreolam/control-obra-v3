@@ -14,7 +14,9 @@ from tests.recorrido import archivos
 
 RAIZ = Path(__file__).resolve().parent.parent
 
-_FUERA = {".venv", "node_modules", ".git", ".claude", "docs", "staticfiles", ".impeccable"}
+# Lo oculto (`.claude`, `.venv`, `.git`, `.impeccable`) y `node_modules` los poda el recorrido
+# común.
+_FUERA = {"docs", "staticfiles"}
 _COMENTARIOS = re.compile(r"\{%\s*comment\s*%\}.*?\{%\s*endcomment\s*%\}|\{#.*?#\}", re.S)
 _SCRIPT = re.compile(r"<script\b[^>]*\bhtmx[^>]*>")
 _PETICION = re.compile(r"\shx-(?:get|post|put|patch|delete|boost)\s*=")

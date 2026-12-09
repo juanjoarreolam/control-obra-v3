@@ -52,6 +52,7 @@ from obras.tests.utiles import (
 )
 from presupuesto.tests.utiles import publicar_sintetico
 from tests.elementos import elemento, mensajes, texto
+from tests.enviados import IDS_CON_NO_EXISTE, MUY_LARGO, NO_EXISTE, NO_SON_PK
 from tests.fotos_de_avance import foto_de_avance
 
 pytestmark = pytest.mark.django_db
@@ -582,10 +583,6 @@ def test_un_tenia_armado_que_no_es_un_entero_se_lee_como_sin_el_que_tenia(client
     assert _paso(h.a) == 40
 
 
-NO_EXISTE = "999999999"
-MUY_LARGO = "1" * 4301  # más cifras de las que `int` lee
-
-
 def _sube_como_la_hoja(client, h, foto, **armados):
     """Sube A al 40 % con su foto y su maistro, más los campos `armados` a mano, codificado como
     lo manda la hoja (su formulario no lleva `enctype`): el multipart del cliente de pruebas no
@@ -623,11 +620,7 @@ def test_un_hoy_de_un_pk_que_no_se_lee_se_rechaza_como_el_de_otra_partida(client
     assert CapturaDeAvance.objects.count() == antes
 
 
-@pytest.mark.parametrize(
-    "maistro",
-    ["²", "abc", MUY_LARGO, NO_EXISTE],
-    ids=["superindice", "texto", "4301-cifras", "no-existe"],
-)
+@pytest.mark.parametrize("maistro", NO_SON_PK, ids=IDS_CON_NO_EXISTE)
 def test_un_maistro_que_no_es_un_pk_pide_elegirlo_como_uno_que_no_existe(client, h, foto, maistro):
     antes = CapturaDeAvance.objects.count()
 

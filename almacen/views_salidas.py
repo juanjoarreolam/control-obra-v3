@@ -384,8 +384,7 @@ def _en_el_orden_del_arbol(obra, partidas) -> list:
 
 
 def _elegido(request, nombre, consulta):
-    pk = enviados.entero(request.GET.get(nombre))
-    return consulta.filter(pk=pk).first() if pk is not None else None
+    return enviados.elegido(consulta, request.GET.get(nombre))
 
 
 def _usuarios_de(obra) -> list:

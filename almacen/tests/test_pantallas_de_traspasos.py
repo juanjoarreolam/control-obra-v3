@@ -17,6 +17,7 @@ from cuentas.tests.montos import muestra_monto
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from tests.capturas import botones_de_maximo, capturas, topes
 from tests.elementos import elemento
+from tests.enviados import IDS, NO_SE_LEEN
 
 pytestmark = pytest.mark.django_db
 
@@ -209,8 +210,6 @@ def test_con_un_factor_minimo_enviar_a_otra_obra_abre(client, obras, de_arboleda
 
 
 # El pk que manda el navegador (tarjeta 10 de la revisión del 9 dic 2026).
-NO_SE_LEEN = ["²", "abc", "1" * 4301]  # 4,301 cifras: más de las que `int` lee
-IDS = ["superindice", "texto", "4301-cifras"]
 
 
 @pytest.mark.parametrize("malo", NO_SE_LEEN, ids=IDS)

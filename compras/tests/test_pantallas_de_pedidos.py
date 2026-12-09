@@ -31,6 +31,7 @@ from cuentas.tests.montos import muestra_monto
 from obras.tests.utiles import asignar, crear_administrador, crear_usuario
 from tests.capturas import botones_de_maximo, capturas, topes
 from tests.elementos import elemento, elementos, texto
+from tests.enviados import IDS, MUY_LARGO, NO_SE_LEEN
 
 pytestmark = pytest.mark.django_db
 
@@ -143,9 +144,7 @@ def test_una_clave_repetida_no_se_da_de_alta(client, admin, robledo):
 # Armar y emitir.
 
 
-@pytest.mark.parametrize(
-    "proveedor", ["²", "abc", "1" * 4301, "0"], ids=["superindice", "texto", "4301-cifras", "cero"]
-)
+@pytest.mark.parametrize("proveedor", [*NO_SE_LEEN, "0"], ids=[*IDS, "cero"])
 def test_el_pedido_nuevo_de_un_proveedor_que_no_es_un_pk_da_404(client, g, cemex, proveedor):
     """«abc», «²» y 4,301 cifras (más de las que `int` lee) daban error 500; como `?proveedor=0`,
     ningún proveedor: 404."""
@@ -158,16 +157,13 @@ def test_el_pedido_nuevo_de_un_proveedor_que_no_es_un_pk_da_404(client, g, cemex
     assert client.get(url, {"proveedor": cemex.pk}).status_code == 200
 
 
-_4301_CIFRAS = "1" * 4301  # más de las que `int` lee
-
-
 @pytest.mark.parametrize(
     "campo",
     [
-        f"cantidad-i{_4301_CIFRAS}-l1-p1",
-        f"cantidad-i1-l{_4301_CIFRAS}-p1",
-        f"cantidad-i1-s1-x{_4301_CIFRAS}",
-        f"cantidad-b{_4301_CIFRAS}",
+        f"cantidad-i{MUY_LARGO}-l1-p1",
+        f"cantidad-i1-l{MUY_LARGO}-p1",
+        f"cantidad-i1-s1-x{MUY_LARGO}",
+        f"cantidad-b{MUY_LARGO}",
     ],
     ids=["insumo", "lote", "partida", "articulo"],
 )

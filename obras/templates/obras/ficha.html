@@ -26,7 +26,7 @@
       <dt>Domicilio</dt>
       <dd>{% if obra.domicilio %}{{ obra.domicilio|linebreaksbr }}{% else %}<span class="tenue">Sin domicilio</span>{% endif %}</dd>
       <dt>Residente</dt>
-      <dd data-residente>{% with residente=obra.residente %}{% if residente %}{{ residente.get_full_name|default:residente.username }}{% if obra.residente_de_baja %} <span class="etiqueta etiqueta--falta" data-de-baja>de baja</span>{% elif residente.telefono %} · Tel. {{ residente.telefono }}{% endif %}{% else %}<span class="tenue">Sin residente</span>{% endif %}{% endwith %}</dd>
+      <dd data-residente>{% with residente=obra.residente %}{% if residente %}{{ residente.get_full_name|default:residente.username }}{% if obra.tiene_residente_de_baja %} <span class="etiqueta etiqueta--falta" data-de-baja>de baja</span>{% elif residente.telefono %} · Tel. {{ residente.telefono }}{% endif %}{% else %}<span class="tenue">Sin residente</span>{% endif %}{% endwith %}</dd>
       <dt>Inicio de semana</dt>
       <dd>{{ obra.get_inicio_de_semana_display }}</dd>
     </dl>

@@ -2,7 +2,6 @@
 
     de_la_obra(obra) -> QuerySet[Maistro]   # los activos en la obra, por nombre: los que se eligen
     del_formulario(valor) -> Maistro | None  # el del pk que manda un selector, si existe
-    pk_del_formulario(valor) -> int | None   # ese pk, sin buscarlo
     todos() -> QuerySet[Maistro]            # activos primero, por nombre, con sus obras
     dar_de_alta(quien, nombre, categoria=, obras=) -> Maistro
     cambiar(maistro, nombre=, categoria=, activo=, obras=, entre=)  # `entre`: las obras que
@@ -32,13 +31,7 @@ def de_la_obra(obra: Obra):
 def del_formulario(valor) -> Maistro | None:
     """El maistro del pk que manda un selector (texto); None si viene vacío o no existe. Si
     sirve en la obra lo dice quien lo usa."""
-    pk = pk_del_formulario(valor)
-    return None if pk is None else Maistro.objects.filter(pk=pk).first()
-
-
-def pk_del_formulario(valor) -> int | None:
-    """El pk que manda un selector (texto, o ya un número); None si viene vacío o no es un pk."""
-    return enviados.entero(valor)
+    return enviados.elegido(Maistro.objects, valor)
 
 
 def todos():

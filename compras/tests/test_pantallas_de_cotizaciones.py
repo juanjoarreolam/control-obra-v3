@@ -25,6 +25,7 @@ from cuentas.tests.montos import muestra_monto
 from obras.tests.utiles import asignar, con_rol, crear_administrador, crear_usuario
 from tests.consultas import anotar_consultas, roles_leidos
 from tests.elementos import elemento, elementos, mensajes, texto
+from tests.enviados import IDS_CON_NO_EXISTE, NO_SON_PK
 
 pytestmark = pytest.mark.django_db
 
@@ -404,11 +405,7 @@ def test_compras_elige_el_proveedor_en_el_comparativo(client, g, cemento):
     assert client.post(url, {"proveedor": cemex.pk}).status_code == 403
 
 
-@pytest.mark.parametrize(
-    "proveedor",
-    ["²", "abc", "1" * 4301, "999999999"],
-    ids=["superindice", "texto", "4301-cifras", "no-existe"],
-)
+@pytest.mark.parametrize("proveedor", NO_SON_PK, ids=IDS_CON_NO_EXISTE)
 def test_elegir_un_proveedor_que_no_es_un_pk_pide_elegirlo(client, g, cemento, proveedor):
     """«abc», «²» y 4,301 cifras (más de las que `int` lee) daban error 500; como un proveedor que
     no existe, piden elegir uno."""

@@ -84,7 +84,12 @@ class CantidadInvalida(ValorInvalido):
 
 def es_porcentaje(valor) -> bool:
     """¿Es un % de avance? Un entero de 0 a 100 (no un texto ni un número con decimales)."""
-    return isinstance(valor, int) and not isinstance(valor, bool) and 0 <= valor <= 100
+    return isinstance(valor, int) and not isinstance(valor, bool) and _de_0_a_100(valor)
+
+
+def _de_0_a_100(numero) -> bool:
+    """El rango de un % de avance: lo preguntan el % ya leído y el escrito, antes de convertirlo."""
+    return 0 <= numero <= 100
 
 
 def porcentaje_escrito(texto) -> int:
@@ -96,7 +101,7 @@ def porcentaje_escrito(texto) -> int:
         raise PorcentajeInvalido() from None
     if not leido.is_finite() or leido != leido.to_integral_value():
         raise PorcentajeInvalido()
-    if not 0 <= leido <= 100:  # antes de `int`: «1e1000000» sería un entero de un millón de cifras
+    if not _de_0_a_100(leido):  # antes de `int`: «1e1000000» sería un entero de un millón de cifras
         raise PorcentajeInvalido()
     return int(leido)
 

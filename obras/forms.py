@@ -17,7 +17,7 @@ def _no_se_cambia(usos: list[str]) -> str:
     return f"No se cambia: la obra ya tiene {lista}."
 
 
-RESIDENTE_DE_BAJA = (
+AVISO_DEL_RESIDENTE_DE_BAJA = (
     "Está de baja: el PDF de los pedidos de la obra sale sin «Contacto en obra» hasta que se "
     "elija otro residente."
 )
@@ -50,7 +50,7 @@ class FormularioDeLaFicha(forms.ModelForm):
     El día de inicio de semana no se cambia si la obra ya usa su semana (`obras.ficha`). Como
     residente se elige a quien captura el programa semanal en la obra (se pregunta el permiso, no
     el nombre del rol: ADR 0002); el ya elegido se queda aunque haya dejado de tenerlo. Si está
-    de baja (`Obra.residente_de_baja`), su opción lo dice y el campo avisa que el PDF de los
+    de baja (`Obra.tiene_residente_de_baja`), su opción lo dice y el campo avisa que el PDF de los
     pedidos sale sin «Contacto en obra» hasta que se elija otro."""
 
     class Meta:
@@ -65,12 +65,12 @@ class FormularioDeLaFicha(forms.ModelForm):
         campo = self.fields["residente"]
         campo.queryset = get_user_model().objects.filter(pk__in=[pk for pk in pks if pk])
         campo.empty_label = "Sin residente"
-        if self.instance.residente_de_baja:
+        if self.instance.tiene_residente_de_baja:
             de_baja = self.instance.residente_id
             campo.label_from_instance = lambda usuario: (
                 f"{usuario} · de baja" if usuario.pk == de_baja else str(usuario)
             )
-            campo.help_text = RESIDENTE_DE_BAJA
+            campo.help_text = AVISO_DEL_RESIDENTE_DE_BAJA
 
     def clean(self):
         datos = super().clean()

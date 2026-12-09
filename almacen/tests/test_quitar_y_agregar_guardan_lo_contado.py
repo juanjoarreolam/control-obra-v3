@@ -14,6 +14,7 @@ from almacen import conteos, unidades
 from almacen.tests.test_libro import _insumo
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from tests.elementos import elementos
+from tests.enviados import IDS_CON_NO_EXISTE, NO_SON_PK
 
 pytestmark = pytest.mark.django_db
 
@@ -53,11 +54,9 @@ def _mensajes(respuesta):
 
 # El pk que manda el navegador (tarjeta 10 de la revisión del 9 dic 2026): lo que no es un pk
 # da 404, como un pk que no existe, y no un error 500.
-NO_SON_PK = ["²", "abc", "1" * 4301, "999999999"]
-IDS = ["superindice", "texto", "4301-cifras", "no-existe"]
 
 
-@pytest.mark.parametrize("malo", NO_SON_PK, ids=IDS)
+@pytest.mark.parametrize("malo", NO_SON_PK, ids=IDS_CON_NO_EXISTE)
 def test_quitar_un_renglon_que_no_es_un_pk_da_404(client, conteo, almacenista, malo):
     cemento, _arena, malla = _renglones(conteo)
     client.force_login(almacenista)
@@ -70,7 +69,7 @@ def test_quitar_un_renglon_que_no_es_un_pk_da_404(client, conteo, almacenista, m
     assert not conteo.renglones.filter(pk=malla.pk).exists()
 
 
-@pytest.mark.parametrize("malo", NO_SON_PK, ids=IDS)
+@pytest.mark.parametrize("malo", NO_SON_PK, ids=IDS_CON_NO_EXISTE)
 def test_agregar_un_insumo_que_no_es_un_pk_da_404(client, arboleda, conteo, almacenista, malo):
     varilla = _insumo(arboleda, "MAT-VAR", "kg")
     client.force_login(almacenista)

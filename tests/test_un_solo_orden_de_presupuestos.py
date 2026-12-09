@@ -48,19 +48,9 @@ SOLO_SUMAN = {
     ("reportes/costo.py", "_importe_de_opus"): "suma el importe de Opus de toda la obra",
 }
 
-# `.claude` guarda los worktrees de los agentes (copias del repo en otras ramas) y `docs`, la
-# guía visual.
-_FUERA = {
-    ".venv",
-    "node_modules",
-    "migrations",
-    "tests",
-    "scripts",
-    ".git",
-    ".claude",
-    "docs",
-    "staticfiles",
-}
+# `docs` es la guía visual. Lo oculto (`.claude` con los worktrees de los agentes, `.venv`, `.git`)
+# y `node_modules` los poda el recorrido común.
+_FUERA = {"migrations", "tests", "scripts", "docs", "staticfiles"}
 
 SIN_ENCADENAR = (
     "recorre, guarda o pasa vigente.presupuestos sin resolverla en la base "

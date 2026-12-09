@@ -11,7 +11,6 @@ sin entrar a ellas: recorre con `tests.recorrido.archivos`."""
 
 import ast
 import functools
-import os
 import re
 from pathlib import Path
 
@@ -19,7 +18,7 @@ from tests.recorrido import archivos
 
 RAIZ = Path(__file__).resolve().parent.parent
 DONDE_VIVE = "presupuesto"
-_FUERA = {"tests", "migrations", "node_modules", "staticfiles"}
+_FUERA = {"tests", "migrations", "staticfiles"}
 
 
 # «Va en porcentaje» escrito en consulta: `unidad__contains` y sus parientes.
@@ -92,35 +91,6 @@ def test_la_guarda_revisa_el_almacen_y_compras():
     assert {"almacen/views_ajustes.py", "compras/models.py"} <= revisados
     assert "presupuesto/models.py" not in revisados
     assert not any("/tests/" in r or "/migrations/" in r for r in revisados)
-
-
-def test_la_guarda_no_entra_a_las_carpetas_que_no_revisa(monkeypatch):
-    """`.venv` y los worktrees de `.claude` traen miles de archivos: se podan al bajar, no se
-    enumeran para descartarlos después."""
-    visitadas = []
-    caminar = os.walk
-
-    def espia(raiz):
-        for carpeta, subcarpetas, nombres in caminar(raiz):
-            visitadas.append(Path(carpeta).relative_to(RAIZ).as_posix())
-            yield carpeta, subcarpetas, nombres
-
-    monkeypatch.setattr(os, "walk", espia)
-    _archivos.cache_clear()
-    try:
-        revisados = _archivos()
-    finally:
-        _archivos.cache_clear()
-
-    partes = {parte for carpeta in visitadas for parte in carpeta.split("/")} - {"."}
-    assert not {parte for parte in partes if parte.startswith(".")}
-    assert not partes & _FUERA
-    # Solo la app se salta: una carpeta que se llama igual en otro lado (las capturas de la guía,
-    # `docs/guia/capturas/presupuesto`, que git no sigue) sí se recorre.
-    assert not [c for c in visitadas if c.split("/")[0] == DONDE_VIVE]
-    # Control: sí bajó a las apps y encontró su código.
-    assert {"almacen", "compras", "almacen/templatetags"} <= set(visitadas)
-    assert RAIZ / "almacen" / "views_ajustes.py" in revisados
 
 
 def test_la_guarda_ve_la_copia_y_deja_pasar_la_pregunta():

@@ -18,7 +18,8 @@ from tests.recorrido import archivos
 
 RAIZ = Path(__file__).resolve().parent.parent
 DONDE_VIVE = "avance/reglas.py"
-_FUERA = {".venv", "node_modules", "migrations", "tests", "scripts", ".git", ".claude", "docs"}
+# Lo oculto (`.claude`, `.venv`, `.git`) y `node_modules` los poda el recorrido común.
+_FUERA = {"migrations", "tests", "scripts", "docs"}
 
 _CANTIDAD = r"[\w.]*(?:cant\w*|hecha)\b"
 CONVERSIONES = [

@@ -32,6 +32,7 @@ from subcontratos.tests.utiles import (
     en_lotes,
 )
 from tests.elementos import elemento, elementos, mensajes, texto
+from tests.enviados import IDS_CON_NO_EXISTE, NO_SON_PK
 from tests.envio import como_datos, lo_que_manda
 from tests.fotos_de_avance import capturar_con_foto
 
@@ -583,11 +584,7 @@ def test_el_borrador_pinta_cada_retencion_y_sobrescribe_la_elegida(client, contr
     ]
 
 
-@pytest.mark.parametrize(
-    "retencion",
-    ["²", "abc", "1" * 4301, "999999999"],
-    ids=["superindice", "texto", "4301-cifras", "no-existe"],
-)
+@pytest.mark.parametrize("retencion", NO_SON_PK, ids=IDS_CON_NO_EXISTE)
 def test_sobrescribir_una_retencion_que_no_es_un_pk_se_rechaza_como_una_de_otro_contrato(
     client, control, con_dos, retencion
 ):

@@ -260,9 +260,7 @@ def _filtro(valor, modelo, obra: Obra):
 
 
 def _de(modelo, obra: Obra, pk):
-    if (leido := enviados.entero(pk)) is None:
-        return None
-    return modelo.objects.filter(obra=obra, pk=leido).first()
+    return enviados.elegido(modelo.objects.filter(obra=obra), pk)
 
 
 def _nueva(modelo, obra: Obra, nombre: str):
