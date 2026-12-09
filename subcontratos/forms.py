@@ -373,7 +373,8 @@ def _cero_o_mas(valor) -> None:
 class FormularioDePagoDelContrato(FormularioDePago):
     """Un pago del anticipo o de una estimación autorizada: los datos de un pago de pedido más a
     qué se paga (`documentos`: los de `subcontratos.pagos.cuenta`), escondido: la pantalla lo
-    elige aparte, con `opciones`, y lo pone en la dirección (`?documento=`). Viene elegido
+    elige con la liga «Pagar» de cada documento, que lo pone en la dirección (`?documento=`), y
+    nombra en el encabezado del registro el que lleva escondido (`elegido`). Viene elegido
     `elegido` (`Documento.valor`) si es uno de ellos; si no, el primero que tiene saldo. Con
     `propone` (quien ve costos), el monto se abre con el saldo del elegido
     (`compras.pagos.monto_propuesto`)."""
@@ -384,6 +385,7 @@ class FormularioDePagoDelContrato(FormularioDePago):
     def __init__(self, *args, documentos, elegido: str | None = None, propone: bool, **kwargs):
         super().__init__(*args, **kwargs)
         por_valor = {d.valor: d for d in documentos}
+        self._por_valor = por_valor
         self._estimaciones = {v: d.estimacion for v, d in por_valor.items()}
         self.opciones = [(v, d.concepto) for v, d in por_valor.items()]
         self.fields["documento"].choices = self.opciones
@@ -394,6 +396,12 @@ class FormularioDePagoDelContrato(FormularioDePago):
             self.fields["monto"].initial = monto_propuesto(
                 por_valor[elegido].saldo, ve_costos=propone
             )
+
+    @property
+    def elegido(self):
+        """El documento que el registro paga: el que lleva escondido (el que se mandó, si vuelve
+        con su error). None si no es ninguno de `documentos`."""
+        return self._por_valor.get(str(self["documento"].value()))
 
     @property
     def datos_del_pago(self) -> dict:

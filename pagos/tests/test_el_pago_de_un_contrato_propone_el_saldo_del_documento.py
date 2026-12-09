@@ -1,14 +1,16 @@
 """La página de pagos de un contrato con contratista elige el documento que dice la dirección
-(`?documento=`: una estimación o el anticipo) y propone su saldo con IVA (#45); elegir otro en el
-formulario vuelve a pintarlo con su propuesta (`data-recargar-al-elegir`). Sin documento en la
-dirección, o con uno que no se paga, elige el primero con saldo. Con saldo cero o a favor, y a
-quien no ve costos, el monto va vacío.
+(`?documento=`: una estimación o el anticipo) y propone su saldo con IVA (#45): lo marca en la
+tabla de lo que se le debe y lo nombra el encabezado del registro. Elegir otro con su liga «Pagar»
+vuelve a pintar el formulario con su propuesta. Sin documento en la dirección, o con uno que no se
+paga, elige el primero con saldo. Con saldo cero o a favor, y a quien no ve costos, el monto va
+vacío.
 
 Los datos están en `pagos.tests.casos_de_contratos`: C-1 debe $5,120.00 de su estimación 1,
 $4,060.00 de la 2 y $9,400.00 de su anticipo.
 """
 
 import re
+from html import unescape
 
 import pytest
 from django.urls import reverse
@@ -17,8 +19,7 @@ from cuentas.acciones import Accion
 from obras.tests.utiles import con_rol, crear_usuario
 from pagos.tests.casos_de_contratos import AHORA, Base, Contratos
 from subcontratos.models import PagoDelContrato
-from tests.elementos import elegida, elemento, opciones
-from tests.recargar_al_elegir import MARCA, botones_del_selector
+from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -53,9 +54,29 @@ def _monto(html: str) -> str:
     return hallado[1] if hallado else ""
 
 
+def _renglones(html: str) -> list[str]:
+    return elementos(elemento(html, "[data-que-se-le-debe]"), "[data-documento]")
+
+
 def _elegido(html: str) -> str:
-    """El documento que dice el selector «Qué se paga»."""
-    return elegida(elemento(_registrar(html), "[data-elegir-documento]"))
+    """El documento que la tabla de lo que se le debe marca como el que se paga."""
+    (valor,) = [
+        re.search(r'data-documento="([^"]*)"', renglon)[1]
+        for renglon in _renglones(html)
+        if 'aria-current="true"' in renglon.split(">", 1)[0]
+    ]
+    return valor
+
+
+def _encabezado(html: str) -> str:
+    """Lo que dice el encabezado del registro: qué se paga."""
+    return texto(elemento(html, "#registrar"))
+
+
+def _liga_para_pagar(html: str, documento) -> str:
+    """A dónde lleva la liga «Pagar» del renglón de `documento`."""
+    (renglon,) = [r for r in _renglones(html) if f'data-documento="{documento}"' in r]
+    return unescape(re.search(r'href="([^"]*)"', elemento(renglon, "[data-pagar]"))[1])
 
 
 def _se_paga(html: str) -> str:
@@ -67,6 +88,7 @@ def test_con_la_estimacion_2_en_la_direccion_la_elige_y_propone_4060(client, c):
     html = _abrir(client, c.contabilidad, c.c1, c.e2.pk)
 
     assert _elegido(html) == str(c.e2.pk)
+    assert _encabezado(html) == "Registrar pago · Estimación 2"
     assert _se_paga(html) == str(c.e2.pk)
     assert _monto(html) == "4060.00"
 
@@ -75,6 +97,7 @@ def test_con_el_anticipo_en_la_direccion_propone_9400(client, c):
     html = _abrir(client, c.contabilidad, c.c1, ANTICIPO)
 
     assert _elegido(html) == ANTICIPO
+    assert _encabezado(html) == "Registrar pago · Anticipo"
     assert _se_paga(html) == ANTICIPO
     assert _monto(html) == "9400.00"
 
@@ -89,22 +112,17 @@ def test_con_el_iva_en_8_y_un_pago_de_5800_a_16_el_anticipo_propone_10800(client
     assert _monto(html) == "10800.00"
 
 
-def test_elegir_la_estimacion_1_vuelve_a_pintar_el_formulario_con_5120(client, c):
+def test_pagar_la_estimacion_1_vuelve_a_pintar_el_formulario_con_5120(client, c):
     html = _abrir(client, c.contabilidad, c.c1, c.e2.pk)
-    elegir = elemento(_registrar(html), "[data-elegir-documento]")
-    # El selector recarga la página al elegir, por GET, con su «Ver» para quien no tiene
-    # JavaScript; ofrece los documentos del contrato.
-    assert MARCA in elegir and 'method="get"' in elegir
-    assert [b.texto for b in botones_del_selector(html)][-1:] == ["Ver"]
-    assert opciones(elegir) == [
-        (ANTICIPO, "Anticipo"),
-        (str(c.e1.pk), "Estimación 1"),
-        (str(c.e2.pk), "Estimación 2"),
-    ]
+    liga = _liga_para_pagar(html, c.e1.pk)
+    assert liga == f"?documento={c.e1.pk}#registrar"
 
-    html = _abrir(client, c.contabilidad, c.c1, c.e1.pk)
+    respuesta = client.get(reverse("subcontratos:pagos", args=[c.c1.pk]) + liga)
+    assert respuesta.status_code == 200
+    html = respuesta.text
 
     assert _elegido(html) == str(c.e1.pk)
+    assert _encabezado(html) == "Registrar pago · Estimación 1"
     assert _se_paga(html) == str(c.e1.pk)
     assert _monto(html) == "5120.00"
 

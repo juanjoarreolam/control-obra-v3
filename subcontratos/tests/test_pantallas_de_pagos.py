@@ -8,6 +8,7 @@ El contrato es de 100 000 con anticipo de 30 000 (34 800 con IVA), IVA de 16 % y
 """
 
 import datetime
+import re
 from decimal import Decimal as D
 
 import pytest
@@ -37,7 +38,7 @@ from subcontratos.tests.utiles import (
     por_cada_caso_del_iva_del_anticipo,
     sin_anticipo_por_cambio,
 )
-from tests.elementos import elemento, elementos, mensajes, opciones, texto
+from tests.elementos import elemento, elementos, mensajes, texto
 from tests.fotos_de_avance import capturar_con_foto
 
 pytestmark = pytest.mark.django_db
@@ -258,8 +259,22 @@ def _que_se_le_debe(pantalla) -> str:
 
 
 def _documentos(pantalla) -> list[str]:
-    """Cada documento de «Qué se le debe», como se lee."""
-    return [texto(d) for d in elementos(_que_se_le_debe(pantalla), "[data-documento]")]
+    """Cada documento de «Qué se le debe», como se lee, sin su liga «Pagar» (o su «Se paga»), que
+    vigila `pagos/tests/test_pagar_desde_la_tabla_de_lo_que_se_le_debe.py`."""
+    return [
+        texto(d.replace(elemento(d, "[data-pagar]"), "") if "data-pagar" in d else d)
+        for d in elementos(_que_se_le_debe(pantalla), "[data-documento]")
+    ]
+
+
+def _ofrecidos(pantalla) -> list[str]:
+    """Los documentos que la página ofrece pagar: los de «Qué se le debe» con su liga «Pagar» o
+    marcados como el que se paga (`Documento.valor`)."""
+    return [
+        re.search(r'data-documento="([^"]*)"', d)[1]
+        for d in elementos(_que_se_le_debe(pantalla), "[data-documento]")
+        if "data-pagar" in d
+    ]
 
 
 def _saldo_por_pagar(pantalla) -> str:
@@ -319,7 +334,8 @@ def test_el_c2_sin_estimaciones_no_ofrece_registrar_pago(client, contabilidad, e
 
     # Control: el C-1, nuevo, sí ofrece el anticipo.
     del_c1 = _pagos_del_contrato(client, contabilidad, el_c1)
-    assert opciones(elemento(del_c1, "[data-registrar-pago]")) == [("anticipo", "Anticipo")]
+    assert _ofrecidos(del_c1) == ["anticipo"]
+    assert "data-registrar-pago" in del_c1
 
 
 def test_con_su_estimacion_1_el_c2_solo_ofrece_pagar_la_estimacion(
@@ -329,14 +345,11 @@ def test_con_su_estimacion_1_el_c2_solo_ofrece_pagar_la_estimacion(
     del_c1_1 = estimacion_1(el_c1, 1)
 
     pantalla = _pagos_del_contrato(client, contabilidad, el_c2)
-    assert opciones(elemento(pantalla, "[data-registrar-pago]")) == [
-        (str(del_c2_1.pk), "Estimación 1")
-    ]
-    assert opciones(
-        elemento(_pagos_del_contrato(client, contabilidad, el_c1), "[data-registrar-pago]")
-    ) == [
-        ("anticipo", "Anticipo"),
-        (str(del_c1_1.pk), "Estimación 1"),
+    assert _ofrecidos(pantalla) == [str(del_c2_1.pk)]
+    assert texto(elemento(pantalla, "#registrar")) == "Registrar pago · Estimación 1"
+    assert _ofrecidos(_pagos_del_contrato(client, contabilidad, el_c1)) == [
+        "anticipo",
+        str(del_c1_1.pk),
     ]
 
 
