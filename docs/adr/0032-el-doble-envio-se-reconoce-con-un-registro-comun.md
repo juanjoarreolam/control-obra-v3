@@ -6,12 +6,12 @@ Hasta el 9 dic 2026 el token vivía en un campo de cada modelo (el pedido nuevo 
 
 ## Qué formularios se protegen
 
-Los que registraban dos veces existencia o dinero: la salida del almacén (a una partida y a varios conceptos), la devolución al almacén, enviar un traspaso, el pago de un pedido, el pago a un contratista, el pago de un anticipo al contratista y la compra previa capturada en pantalla. Además, los dos que ya lo estaban (el pedido nuevo y la devolución a proveedor) y la recepción. La recepción no duplicaba, porque la foto de la remisión sirve una sola vez, pero su segundo envío pedía «toma una nueva» después de un envío que sí entró, y quien obedecía podía registrar otra recepción: ahí se pregunta por el formulario ya enviado antes que por la foto.
+Los que registraban dos veces existencia o dinero: la salida del almacén (a una partida y a varios conceptos), la devolución al almacén, enviar un traspaso, el pago de un pedido, el pago a un contratista (de una estimación de subcontrato o de un anticipo al contratista, que comparten pantalla) y la compra previa capturada en pantalla. Además, los dos que ya lo estaban (el pedido nuevo y la devolución a proveedor) y la recepción. La recepción no duplicaba, porque la foto de la remisión sirve una sola vez, pero su segundo envío pedía «toma una nueva» después de un envío que sí entró, y quien obedecía podía registrar otra recepción: ahí se pregunta por el formulario ya enviado antes que por la foto.
 
 No se protegen, a propósito:
 
 - lo que fija un valor y por eso no duplica: la captura de avance, el saldo inicial de avance, la nómina semanal y lo contado en un conteo físico;
-- lo que otra regla ya frena: el ajuste de inventario por autorizar, el conteo abierto, la requisición en borrador, recibir un traspaso y enviar una estimación;
+- lo que otra regla ya frena: el ajuste de inventario por autorizar, el conteo abierto, la requisición en borrador, recibir un traspaso y enviar una estimación de subcontrato;
 - lo que duplica algo visible en un borrador o que aún pasa por una autorización: agregar a la requisición, la cotización, pedir a la bolsa, la deducción al contratista, la devolución de retención y el alta de un anticipo al contratista.
 
 ## Considered Options
@@ -22,7 +22,7 @@ No se protegen, a propósito:
 
 - El token es obligatorio en todo formulario protegido: sin él, o ilegible, «El formulario caducó: vuelve a abrirlo.». No caduca por tiempo, así que el registro no se limpia.
 - Un token que ya usó otro formulario u otra obra se rechaza como caducado: nunca lleva al registro de alguien más.
-- Quien vuelve con «Atrás», cambia algo y manda otra vez ve el mensaje y no registra nada: para registrar otra, abre el formulario de nuevo. El servidor no distingue ese caso del reenvío sin querer.
+- Quien vuelve con «Atrás» a la misma página, cambia algo y manda otra vez ve el mensaje y no registra nada: para registrar otra, abre el formulario de nuevo. El servidor no distingue ese caso del reenvío sin querer. Si el navegador vuelve a pedir la página, es un formulario nuevo.
 - El registro común no liga con llaves a los modelos de otras apps: guarda el formulario que mandó el token y lo que registró su primer envío, y con eso la pantalla arma a dónde lleva; no guarda la dirección armada. Las capas no cambian.
 - La foto de un solo uso sigue siendo otra regla: la ficha de la foto no hace de token.
 - El botón que se deshabilita al enviar es solo una ayuda contra el doble clic: va únicamente en los formularios que el servidor protege y no se deshabilita si otro script canceló el envío.
