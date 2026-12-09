@@ -7,14 +7,14 @@
     <nav aria-label="Ruta">
       <ol class="migas" data-migas>
         <li>General</li>
-        <li><a href="{% url 'pagos:lo_por_pagar' %}?obra={{ obra_del_documento.pk }}">Pagos</a></li>
+        <li><a href="{{ pagos_de_la_obra }}">Pagos</a></li>
         <li><span aria-current="page">Fechas</span></li>
       </ol>
     </nav>
   </header>
 
   <div class="titulo">
-    <h1 data-documento>{% if tipo == "factura" %}Factura {{ documento.folio_mostrado }} del pedido {{ documento.pedido.folio }}{% elif tipo == "por-facturar" %}Lo por facturar del pedido {{ documento.folio }}{% elif tipo == "estimacion" %}Estimación {{ documento.numero }} del contrato {{ documento.contrato.folio }}{% else %}Anticipo del {{ documento.fecha|date:"j M Y" }} del contrato {{ documento.contrato.folio }}{% endif %}</h1>
+    <h1 data-documento>{% if tipo == "factura" %}Factura {{ documento.folio_mostrado }} del pedido {{ documento.pedido.folio }}{% elif tipo == "por-facturar" %}Lo por facturar del pedido {{ documento.folio }}{% elif tipo == "estimacion" %}Estimación de subcontrato {{ documento.numero }} del contrato {{ documento.contrato.folio }}{% else %}Anticipo al contratista del {{ documento.fecha|date:"j M Y" }} del contrato {{ documento.contrato.folio }}{% endif %}</h1>
     <p class="titulo__meta">{% if documento.contrato %}<span>{{ documento.contrato.contratista.nombre }}</span>{% elif tipo == "factura" %}<span>{{ documento.pedido.proveedor.nombre }}</span>{% else %}<span>{{ documento.proveedor.nombre }}</span>{% endif %}<span>{{ obra_del_documento.nombre }}</span></p>
     <p class="tenue texto-corrido">Sin vencimiento puesto vale el calculado{% if tipo != "por-facturar" %} con los días de crédito{% endif %}; sin programada puesta, la programada es la fecha de vencimiento vigente. Mover una fecha no cambia el saldo.{% if tipo == "por-facturar" %} Lo por facturar no vence: sin factura no corre el crédito, así que solo se le pone fecha programada.{% endif %}</p>
   </div>

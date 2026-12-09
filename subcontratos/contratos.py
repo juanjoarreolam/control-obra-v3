@@ -194,7 +194,7 @@ SALDO_ABIERTO = (
 AUTORES_DEL_CONTRATO = ("creado_por", "enviado_por")
 # El nombre de la retención al contratista que la migración les dio a los contratos que ya había.
 RETENCION = "Retención"
-SIN_EMPRESA = "Elige la empresa que le paga al contratista."
+FALTA_LA_EMPRESA = "Elige la empresa que le paga al contratista."
 
 
 class ContratoRechazado(Exception):
@@ -431,7 +431,7 @@ def _validar_datos(
     if contratista is None:
         raise ContratoRechazado("Elige el contratista.")
     if empresa is None:
-        raise ContratoRechazado(SIN_EMPRESA)
+        raise ContratoRechazado(FALTA_LA_EMPRESA)
     for valor in (ya_estimado, anticipo_por_amortizar):
         if valor is None or valor < 0:
             raise ContratoRechazado("Los saldos a la fecha de alta son cero o más.")

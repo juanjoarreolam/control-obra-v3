@@ -80,6 +80,21 @@ class _Entonces:
             )
         return cambio.pk
 
+    def quita(self, contrato: int, numero: int, anticipo: int, *, dia: int) -> int:
+        """El cambio `numero` al contrato, autorizado el `dia` de octubre, que quitó el anticipo
+        `anticipo`: su fila copia el monto y la fecha, y al autorizarse lo borró."""
+        quitado = self.modelo("AnticipoDelContrato").objects.get(pk=anticipo)
+        cambio = self.cambio(contrato, numero, "autorizado", dia=dia)
+        self.modelo("ModificacionDelCambio").objects.create(
+            cambio_id=cambio,
+            que="sin_anticipo",
+            monto=quitado.monto,
+            fecha=quitado.fecha,
+            anticipo=quitado,
+        )
+        quitado.delete()
+        return cambio
+
 
 def _cambio_de(pk: int) -> CambioAlContrato | None:
     return AnticipoDelContrato.objects.get(pk=pk).cambio
@@ -127,3 +142,23 @@ def test_con_el_mismo_monto_y_fecha_que_uno_del_alta_el_cambio_se_queda_con_el_m
     assert _cambio_de(igual_al_del_alta) == CambioAlContrato.objects.get(pk=el_1)
     assert [_cambio_de(pk) for pk in del_2] == [CambioAlContrato.objects.get(pk=el_2)] * 2
     assert _cambio_de(del_alta_del_c2) is None
+
+
+@transaccional
+def test_el_del_alta_igual_a_uno_que_un_cambio_agrego_y_otro_quito_queda_sin_cambio(
+    obra, control, direccion
+):
+    with como_antes(ANTES) as entonces:
+        hubo = _Entonces(entonces, obra, control, direccion)
+        c1 = hubo.contrato()
+        # Al alta, $5,000.00 del 1 oct. El cambio 1, autorizado el 7 oct, agregó otro igual, y el
+        # 2, autorizado el 12, lo quitó: quitar lo borra, así que queda solo el del alta.
+        del_alta = hubo.anticipo(c1, "5000", _el(1))
+        hubo.cambio(c1, 1, "autorizado", ("5000", _el(1)), dia=7)
+        hubo.quita(c1, 2, hubo.anticipo(c1, "5000", _el(1)), dia=12)
+        # Control: el cambio 3, autorizado el 14 oct, agregó uno de $2,000.00 del 15 que sigue.
+        el_3 = hubo.cambio(c1, 3, "autorizado", ("2000", _el(15)), dia=14)
+        del_3 = hubo.anticipo(c1, "2000", _el(15))
+
+    assert _cambio_de(del_alta) is None
+    assert _cambio_de(del_3) == CambioAlContrato.objects.get(pk=el_3)

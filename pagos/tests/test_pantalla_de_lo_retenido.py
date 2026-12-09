@@ -10,7 +10,7 @@ from django.urls import NoReverseMatch, reverse
 
 from pagos.tests.casos_de_lo_retenido import ALBANILERIA, ELECTRICOS, PINTORES, Casos
 from subcontratos.tests.utiles import FONDO, VICIOS
-from tests.elementos import elemento, elementos, texto
+from tests.elementos import columnas, elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -68,6 +68,19 @@ def _opciones(html: str) -> list[str]:
 
 
 # Junta todas las obras, con totales por contratista, por obra y general.
+
+
+def test_las_columnas_nombran_la_retencion_al_contratista(client, c):
+    arboleda = _obra(_pantalla(client, c.contabilidad), "Arboleda")
+
+    assert columnas(arboleda) == [
+        "Contratista",
+        "Contrato",
+        "Retención al contratista",
+        "Retenido",
+        "Devuelto",
+        "Por devolver",
+    ]
 
 
 def test_contabilidad_ve_arboleda_con_el_fondo_del_c1_y_su_total(client, c):

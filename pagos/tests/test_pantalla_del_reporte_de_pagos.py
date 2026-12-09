@@ -38,7 +38,14 @@ LA_QUINCENA = [
 ROBLEDO, BOSQUE = ("Arboleda", "Constructora Robledo"), "Materiales del Bosque"
 LO_PROGRAMADO = [
     (*ROBLEDO, "Factura G1", "CA-2", BOSQUE, datetime.date(2026, 11, 8), "2320.00"),
-    (*ROBLEDO, "Estimación 1", "C-1", "Eléctricos Sur", datetime.date(2026, 11, 14), "6120.00"),
+    (
+        *ROBLEDO,
+        "Estimación de subcontrato 1",
+        "C-1",
+        "Eléctricos Sur",
+        datetime.date(2026, 11, 14),
+        "6120.00",
+    ),
     (*ROBLEDO, "Factura J1", "CA-3", BOSQUE, datetime.date(2026, 11, 15), "1147.50"),
     ("Arboleda", "Grupo CIMA", "Factura H1", "CI-2", BOSQUE, datetime.date(2026, 11, 2), "1160.00"),
 ]
@@ -133,7 +140,12 @@ def test_un_anticipo_programado_se_nombra_por_su_fecha(client, c):
     # A2, programado el 16 nov: lo único programado en la quincena del 16 al 30 nov.
     assert _renglones(html, "[data-renglon-programado]") == [
         _leidos(
-            *ROBLEDO, "Anticipo del 16/11/2026", "C-1", "Eléctricos Sur", "16 Nov 2026", "$1,160.00"
+            *ROBLEDO,
+            "Anticipo al contratista del 16/11/2026",
+            "C-1",
+            "Eléctricos Sur",
+            "16 Nov 2026",
+            "$1,160.00",
         )
     ]
 

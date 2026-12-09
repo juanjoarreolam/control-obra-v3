@@ -9,11 +9,13 @@ from decimal import Decimal as D
 
 import pytest
 
+from compras import empresas
 from pagos import lo_por_pagar, lo_retenido
 from pagos.filtro import SIN_EMPRESA
 from pagos.tests.casos_de_lo_retenido import ALBANILERIA, ELECTRICOS, PINTORES, Casos
 from subcontratos.contratos import RetencionDelAlta
-from subcontratos.tests.utiles import FONDO, VICIOS, contrato
+from subcontratos.models import RetencionDeLaEstimacion
+from subcontratos.tests.utiles import FONDO, VICIOS, autorizada_a_mano, contrato
 
 pytestmark = pytest.mark.django_db
 
@@ -137,6 +139,44 @@ def test_con_la_obra_cumbres_el_total_general_es_el_de_cumbres(c):
 
 def test_el_filtro_de_empresa_ofrece_robledo_cima_y_sin_empresa(c):
     assert lo_por_pagar.empresas(c.contabilidad) == [c.robledo, c.cima, SIN_EMPRESA]
+
+
+# Por lo retenido, el filtro ofrece una empresa solo si alguno de sus contratos ya retuvo algo.
+
+
+def _otra_empresa(c, nombre: str, clave: str, rfc: str):
+    return empresas.dar_de_alta(c.admin, nombre, clave=clave, rfc=rfc)
+
+
+def test_valle_con_su_fondo_en_cero_no_se_ofrece_y_norte_con_250_al_alta_si(c):
+    valle = _otra_empresa(c, "Inmobiliaria Valle", "VA", "IVA010101AB1")
+    norte = _otra_empresa(c, "Desarrollos Norte", "CN", "DNO010101AB1")
+    c.con_el_fondo(valle, "0", muro="Muro N2")
+    c.con_el_fondo(norte, "250", muro="Muro N3")
+
+    assert lo_por_pagar.empresas(c.contabilidad) == [c.robledo, norte, c.cima, SIN_EMPRESA]
+    # Los dos contratos entran a lo retenido: el de Valle, con su fondo en cero.
+    con_valle = lo_retenido.de(c.contabilidad, empresa=valle)
+    assert [f[2:] for f in _filas(con_valle)] == [("C-2", FONDO, D("0.00"), D("0.00"), D("0.00"))]
+
+
+def test_lo_que_retuvo_una_estimacion_autorizada_tambien_ofrece_su_empresa(c):
+    valle = _otra_empresa(c, "Inmobiliaria Valle", "VA", "IVA010101AB1")
+    sin_nada = c.con_el_fondo(valle, "0", muro="Muro N2")
+    assert valle not in lo_retenido.empresas(c.contabilidad)
+
+    estimacion = autorizada_a_mano(sin_nada, c.control, 1, "1000")
+    RetencionDeLaEstimacion.objects.create(
+        estimacion=estimacion, retencion=sin_nada.retenciones.get(), calculada=D("50.00")
+    )
+
+    assert valle in lo_retenido.empresas(c.contabilidad)
+    # Control: lo retenido de su contrato es el de esa estimación.
+    assert _tres(lo_retenido.de(c.contabilidad, empresa=valle).total) == (
+        D("50.00"),
+        D("0.00"),
+        D("50.00"),
+    )
 
 
 def test_sin_ver_costos_en_cumbres_el_filtro_ofrece_solo_robledo(c):

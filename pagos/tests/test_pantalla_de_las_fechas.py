@@ -55,7 +55,11 @@ def test_cada_renglon_muestra_su_vencimiento_su_programada_y_su_proximidad(html)
     assert _fechas(_renglon(html, "Factura F2")) == ("4 Nov 2026", "4 Nov 2026", "Esta semana")
     assert _fechas(_renglon(html, "Factura F3")) == ("11 Nov 2026", "11 Nov 2026", "La próxima")
     assert _fechas(_renglon(html, "Factura F4")) == ("19 Nov 2026", "19 Nov 2026", "Después")
-    assert _fechas(_renglon(html, "Estimación 2")) == ("1 Oct 2026", "1 Oct 2026", "Vencido")
+    assert _fechas(_renglon(html, "Estimación de subcontrato 2")) == (
+        "1 Oct 2026",
+        "1 Oct 2026",
+        "Vencido",
+    )
 
 
 def test_lo_por_facturar_de_ca1_sale_sin_fechas_y_despues(html):

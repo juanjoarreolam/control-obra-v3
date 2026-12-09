@@ -6,7 +6,6 @@ filtros de empresa y de obra. La aritmética es la de Subcontratos (`subcontrato
                                              # con `al`, al cierre de ese día (`retenido`):
                                              # lo retenido del pasivo del reporte de pagos
     empresas(usuario) -> QuerySet[Empresa]   # las de los contratos con algo retenido
-    hay_sin_empresa(usuario) -> bool         # algún contrato con algo retenido sin empresa
 
 Entran las obras donde el usuario abre Pagos (`acceso.PAGOS`: «Ver pagos» o «Registrar pagos», y
 además ver costos). `empresa` es una `Empresa` o `filtro.SIN_EMPRESA`; sin ella, todas.
@@ -35,16 +34,9 @@ def de(
 
 
 def empresas(usuario):
-    return Empresa.objects.filter(pk__in=_que_entran(usuario).values("empresa"))
-
-
-def hay_sin_empresa(usuario) -> bool:
-    return _que_entran(usuario).filter(empresa__isnull=True).exists()
+    con_algo = retenido.con_algo_retenido(_de_sus_obras(usuario))
+    return Empresa.objects.filter(pk__in=con_algo.values("empresa"))
 
 
 def _de_sus_obras(usuario):
     return ContratoConContratista.objects.filter(obra__in=acceso.PAGOS.obras_donde_abre(usuario))
-
-
-def _que_entran(usuario):
-    return retenido.que_entran(_de_sus_obras(usuario))

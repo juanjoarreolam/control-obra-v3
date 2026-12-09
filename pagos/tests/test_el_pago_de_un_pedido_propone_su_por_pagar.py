@@ -141,6 +141,8 @@ def test_un_pago_a_ci1_en_cumbres_se_rechaza_desde_la_pagina(client, c, de_arbol
     # Ve la página, sin el formulario de registro.
     html = _abrir(client, de_arboleda, c.ci1)
     assert "data-registrar-pago" not in html
+    # Control: la misma página sí le muestra la cuenta de CI-1.
+    assert "Saldo por pagar $2,320.00" in texto(elemento(html, "[data-cuenta-del-pedido]"))
 
 
 def test_un_pago_a_ci1_en_cumbres_se_rechaza_tambien_llamando_a_la_funcion(c, de_arboleda):

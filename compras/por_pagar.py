@@ -1,6 +1,6 @@
 """Lo por pagar de un pedido (ADR 0029): los saldos de sus facturas más lo por facturar. Es la
 única lectura de lo que se le debe al proveedor: la leen el tope del pago y su rechazo
-(`compras.pagos`), el «por pagar» del pedido y de sus pagos, la cuenta de la obra y la cifra del
+(`compras.pagos`), el «por pagar» del pedido y de sus pagos, lo por pagar de Pagos y la cifra del
 pendiente «Lo por pagar».
 
     de(pedido) -> PorPagar
