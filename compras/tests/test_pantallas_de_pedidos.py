@@ -3,6 +3,7 @@
 import datetime
 import uuid
 from decimal import Decimal as D
+from urllib.parse import urlencode
 
 import pytest
 from django.urls import reverse
@@ -155,6 +156,46 @@ def test_el_pedido_nuevo_de_un_proveedor_que_no_es_un_pk_da_404(client, g, cemex
     assert client.get(url, {"proveedor": proveedor}).status_code == 404
     # Control: con el proveedor de lo listo para pedir, la pantalla sale.
     assert client.get(url, {"proveedor": cemex.pk}).status_code == 200
+
+
+_4301_CIFRAS = "1" * 4301  # más de las que `int` lee
+
+
+@pytest.mark.parametrize(
+    "campo",
+    [
+        f"cantidad-i{_4301_CIFRAS}-l1-p1",
+        f"cantidad-i1-l{_4301_CIFRAS}-p1",
+        f"cantidad-i1-s1-x{_4301_CIFRAS}",
+        f"cantidad-b{_4301_CIFRAS}",
+    ],
+    ids=["insumo", "lote", "partida", "articulo"],
+)
+def test_el_campo_de_un_lugar_de_4301_cifras_se_ignora_como_el_que_no_es_de_un_lugar(
+    client, g, cemex, robledo, campo
+):
+    """El pk de 4,301 cifras en el nombre de un campo de cantidad daba error 500 al leerlo
+    (tarjeta 10 de la revisión de arquitectura del 9 dic 2026): no se lee, así que no es el campo
+    de un lugar; se ignora, y el pedido se arma con lo demás. Va como lo manda el formulario, sin
+    `enctype`."""
+    renglon = _listo_para_pedir(g, cemex, cantidad="10")
+    client.force_login(g.compras)
+    url = reverse("compras:nuevo_pedido", args=[g.obra.pk]) + f"?proveedor={cemex.pk}"
+    datos = {
+        "token": uuid.uuid4(),
+        "empresa": robledo.pk,
+        "condiciones": "Entrega en obra",
+        cantidad_en_el_pedido_nuevo(renglon): "4",
+        f"iva-{clave_en_el_pedido_nuevo(renglon.insumo)}": "8",
+        campo: "3",
+    }
+
+    respuesta = client.post(url, urlencode(datos), content_type="application/x-www-form-urlencoded")
+
+    assert respuesta.status_code == 302
+    pedido = Pedido.objects.get()
+    assert respuesta.url == reverse("compras:pedido", args=[pedido.pk])
+    assert [(r.cantidad, r.tasa_de_iva) for r in pedido.renglones.all()] == [(D("4"), 8)]
 
 
 def test_compras_arma_el_pedido_de_lo_listo_para_pedir_con_la_empresa_propuesta(
