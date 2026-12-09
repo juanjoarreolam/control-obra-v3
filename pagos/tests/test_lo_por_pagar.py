@@ -52,6 +52,21 @@ def _iguales(renglones: list[tuple], esperados: list[tuple]) -> bool:
 # Un renglón por factura con saldo y uno por lo por facturar de cada pedido.
 
 
+def test_cada_renglon_propone_el_por_pagar_de_todo_su_pedido(c):
+    lectura = lo_por_pagar.de(c.contabilidad, HOY)
+
+    assert _iguales(
+        [(r.pedido.folio, r.folio or "por facturar", r.propuesto) for r in lectura.renglones],
+        [
+            ("CA-1", "F2", D("5512.50")),
+            ("CA-1", "por facturar", D("5512.50")),
+            ("CI-2", "G1", D("1740.00")),
+            ("CI-1", "por facturar", D("2320.00")),
+            ("CN-1", "por facturar", D("580.00")),
+        ],
+    )
+
+
 def test_contabilidad_ve_los_cinco_renglones_de_las_dos_obras(c):
     lectura = lo_por_pagar.de(c.contabilidad, HOY)
 

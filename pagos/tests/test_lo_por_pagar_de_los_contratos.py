@@ -217,6 +217,23 @@ def test_lo_a_favor_del_anticipo_no_baja_las_estimaciones(con_a2_quitado_ya_paga
     ]
 
 
+def test_cada_anticipo_de_c1_propone_lo_que_falta_de_todo_el_anticipo_y_cada_estimacion_su_saldo(
+    c,
+):
+    lectura = lo_por_pagar.de(c.contabilidad, HOY)
+
+    assert _iguales(
+        [(c.nombre(r), r.propuesto) for r in lectura.renglones if r.contrato is not None],
+        [
+            ("C-1, A1", D("9400.00")),
+            ("C-1, A2", D("9400.00")),
+            ("C-1, estimación 1", D("5120.00")),
+            ("C-1, estimación 2", D("4060.00")),
+            ("D-1, estimación 1", D("1500.00")),
+        ],
+    )
+
+
 # Cada renglón de un contrato lleva la empresa del contrato, o «Sin empresa».
 
 

@@ -22,6 +22,11 @@ saldo, también los que entraron por un cambio al contrato, con el IVA de hoy (A
 del anticipo se aplica a sus anticipos del más antiguo al más nuevo
 (`subcontratos.pagos.los_anticipos`), y lo pagado de más queda a favor del contrato, aparte.
 
+Cada renglón lleva el monto que propone la página donde se registra su pago (#45,
+`compras.pagos.monto_propuesto`): el por pagar de todo su pedido, el saldo de la estimación o lo
+que falta de todo el anticipo de su contrato; ninguno con saldo cero. Aquí siempre se propone,
+porque solo entran obras donde el usuario ve costos.
+
 Cada renglón lleva su fecha de vencimiento, su fecha programada y su color (#44), las de
 `pagos.fechas`. Vence:
 
@@ -71,6 +76,7 @@ from django.utils import timezone
 
 from compras import por_pagar
 from compras.models import PEDIDOS_VIGENTES, Comprobante, Empresa, Pago, Pedido, Proveedor
+from compras.pagos import monto_propuesto
 from cuentas import periodos
 from cuentas.fechas import fecha as con_letra
 from cuentas.models import Contratista
@@ -119,6 +125,8 @@ class Renglon:
     estimacion: EstimacionDeSubcontrato | None = None  # de un contrato; None: un anticipo
     anticipo: AnticipoDelContrato | None = None
     color: Color | None = None  # contra el día de la consulta; lo pone `de`
+    # Con el que se abre el registro de su pago (`para_registrar`); ninguno sin saldo.
+    propuesto: Decimal | None = None
 
     @property
     def documento(self) -> fechas.Documento:
@@ -322,8 +330,10 @@ def _de_los_pedidos(
         for d in lectura.documentos:
             if d.factura is not None:
                 d.factura.pedido = pedido  # para su vencimiento, sin volver a leerlo
+        # Desde cualquiera de sus documentos se propone el por pagar de todo el pedido.
+        propuesto = monto_propuesto(lectura.saldo, ve_costos=True)
         renglones += [
-            Renglon(d.saldo, pedido=pedido, factura=d.factura)
+            Renglon(d.saldo, pedido=pedido, factura=d.factura, propuesto=propuesto)
             for d in lectura.documentos
             if d.saldo > 0
         ]
@@ -350,8 +360,10 @@ def _de_los_contratos(
     for los in del_contrato.los_anticipos(
         autorizados.order_by("obra__nombre", "obra", "numero"), al
     ):
+        # Desde cualquiera de sus anticipos se propone lo que falta de todo el anticipo.
+        propuesto = monto_propuesto(los.por_pagar, ve_costos=True)
         renglones += [
-            Renglon(a.saldo, contrato=los.contrato, anticipo=a.anticipo)
+            Renglon(a.saldo, contrato=los.contrato, anticipo=a.anticipo, propuesto=propuesto)
             for a in los.anticipos
             if a.saldo > 0
         ]
@@ -363,9 +375,10 @@ def _de_los_contratos(
         .select_related("contrato__obra", "contrato__empresa", "contrato__contratista")
         .order_by("numero")
     )
-    renglones += [
-        Renglon(e.liquido - e.pagado, contrato=e.contrato, estimacion=e) for e in estimaciones
-    ]
+    for e in estimaciones:
+        saldo = e.liquido - e.pagado
+        propuesto = monto_propuesto(saldo, ve_costos=True)
+        renglones.append(Renglon(saldo, contrato=e.contrato, estimacion=e, propuesto=propuesto))
     # Por obra y contrato; dentro, los anticipos antes que las estimaciones, cada uno en su orden.
     renglones.sort(key=lambda r: (r.obra.nombre, r.obra.pk, r.contrato.numero, r.anticipo is None))
     return renglones, a_favor

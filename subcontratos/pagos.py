@@ -163,6 +163,11 @@ class LosAnticipos:
     anticipos: list[SaldoDeUnAnticipo]
     a_favor: Decimal  # con el IVA con que se pagó, como en `_el_anticipo`; cero sin pagar de más
 
+    @property
+    def por_pagar(self) -> Decimal:
+        """Lo que falta de su anticipo: lo que falta de cada uno (`saldo_por_pagar`)."""
+        return sum((a.saldo for a in self.anticipos), CERO)
+
 
 @dataclass(frozen=True)
 class Cuenta:
