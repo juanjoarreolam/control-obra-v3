@@ -9,6 +9,7 @@ Los datos están en `pagos.tests.casos_de_las_fechas`; el reloj, quieto el miér
 import pytest
 from django.urls import reverse
 
+from compras import facturas
 from cuentas.acciones import Accion
 from obras.tests.utiles import con_rol, crear_usuario
 from pagos.tests.casos_de_las_fechas import HOY, Fechas
@@ -240,8 +241,6 @@ def test_quien_no_abre_pagos_en_la_obra_del_documento_recibe_403(client, c):
 
 @pytest.mark.parametrize("tipo", ["pedido", "factura-sin-ligar"])
 def test_un_documento_que_no_es_de_lo_por_pagar_da_404(client, c, tipo):
-    from compras import facturas
-
     facturas.desligar(c.g.compras, c.fd)
     client.force_login(c.contabilidad)
     url = (

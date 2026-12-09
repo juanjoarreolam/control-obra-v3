@@ -1,13 +1,17 @@
 """La pantalla de Pagos (#41), de General: lo que la consulta no ve. Quién la abre y ve su liga
-en el menú, los renglones y lo a favor como se leen, y los filtros que manda la dirección.
+en el menú, los renglones y lo a favor como se leen, el total por pagar y los filtros que manda la
+dirección.
 
-Los datos están en `pagos.tests.casos`.
+Los datos están en `pagos.tests.casos`, con el reloj quieto el miércoles 4 nov a mediodía: el
+color de cada renglón se lee contra ese día.
 """
 
 import pytest
 from django.urls import reverse
 
+from compras.tests.lo_por_pagar import DE_F1, DE_F2, Arboleda
 from pagos.tests.casos import Casos
+from pagos.tests.casos_de_contratos import AHORA
 from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
@@ -16,7 +20,8 @@ URL = reverse("pagos:lo_por_pagar")
 
 
 @pytest.fixture
-def c(archivos_en_memoria):
+def c(archivos_en_memoria, time_machine):
+    time_machine.move_to(AHORA, tick=False)
     return Casos(archivos_en_memoria)
 
 
@@ -68,6 +73,28 @@ def test_lo_a_favor_sale_aparte_con_el_cancelado(client, c):
         "CA-5 Materiales del Bosque Constructora Robledo Arboleda $1,160.00",
         "CA-7 Cancelado Materiales del Bosque Constructora Robledo Arboleda $500.00",
     ]
+
+
+def test_el_total_por_pagar_de_arboleda_con_ca1_ca3_y_ca5_no_lo_baja_lo_a_favor(
+    client, archivos_en_memoria
+):
+    """El «Por pagar en la obra» de #40, que dejó el cuadre por #46: es el total de Pagos con la
+    obra elegida. Los datos son los comunes de `compras.tests.lo_por_pagar`."""
+    a = Arboleda(archivos_en_memoria)
+    ca1 = a.pedido(1, "11600.00")  # por pagar $5,512.50
+    a.factura(ca1, 1, "4640.00", retenido="50.00", fecha=DE_F1)
+    a.factura(ca1, 2, "3480.00", retenido="37.50", fecha=DE_F2)
+    a.pagar(ca1, "6000.00")
+    ca3 = a.pedido(3, "2320.00")  # sin facturas: por facturar $1,320.00
+    a.pagar(ca3, "1000.00")
+    ca5 = a.pedido(5, "2320.00")  # pagado completo y cerrado con faltante: $1,160.00 a favor
+    a.pagar(ca5, "2320.00")
+    a.cerrar_con_faltante(ca5, "1160.00")
+
+    html = _abrir(client, a.contabilidad, obra=a.obra).text
+
+    assert texto(elemento(html, "[data-total]")) == "Total por pagar $6,832.50"
+    assert texto(elemento(html, "[data-a-favor]")).endswith("$1,160.00")
 
 
 def test_el_filtro_de_empresa_ofrece_las_que_tienen_algo_y_no_valle(client, c):

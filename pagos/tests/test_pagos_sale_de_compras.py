@@ -243,7 +243,7 @@ def retenido():
 
 
 @pytest.mark.parametrize("quien", ["control", "residente"])
-def test_lo_retenido_les_responde_403_y_ven_el_fondo_de_c1_desde_el_contrato(
+def test_lo_retenido_les_responde_403_y_desde_el_contrato_ven_lo_retenido_y_lo_devuelto_del_fondo(
     client, retenido, quien
 ):
     usuario = getattr(retenido, quien)
@@ -251,6 +251,17 @@ def test_lo_retenido_les_responde_403_y_ven_el_fondo_de_c1_desde_el_contrato(
     assert _abrir(client, usuario, reverse("pagos:lo_retenido")).status_code == 403
     contrato = _pantalla(client, usuario, reverse("subcontratos:contrato", args=[retenido.c1.pk]))
     assert "5 %" in texto(elemento(contrato, f'[data-retencion-del-contrato="{FONDO}"]'))
+    # Lo devuelto se ve en la carátula de la estimación que lo devolvió, a la que se llega desde
+    # el contrato por sus estimaciones.
+    estimaciones = reverse("subcontratos:estimaciones", args=[retenido.c1.pk])
+    assert f'href="{estimaciones}"' in elemento(contrato, "[data-acciones-del-contrato]")
+    (estimacion,) = retenido.c1.estimaciones.all()
+    de_la_estimacion = reverse("subcontratos:estimacion", args=[estimacion.pk])
+    lista = _pantalla(client, usuario, estimaciones)
+    assert f'href="{de_la_estimacion}"' in elemento(lista, "#contenido")
+    caratula = _pantalla(client, usuario, de_la_estimacion)
+    assert texto(elemento(caratula, f'[data-retenido-de-la-retencion="{FONDO}"]')) == "$3,000.00"
+    assert texto(elemento(caratula, f'[data-devuelto-de-la-retencion="{FONDO}"]')) == "$1,000.00"
     # Control: contabilidad sí abre lo retenido.
     assert _abrir(client, retenido.contabilidad, reverse("pagos:lo_retenido")).status_code == 200
 
