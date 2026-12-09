@@ -8,10 +8,11 @@ final con lo que no es (404, ignorarlo o rechazar con su mensaje). Las recetas s
 - Un valor de `request.GET` o `request.POST` pasado crudo a `pk=`, a `pk__in=` (o a otro
   filtro por pk o por id) o a `get_object_or_404`: con «abc» el ORM lanza ValueError.
 
-La guarda recorre el código de producción y poda al bajar: no entra a las carpetas ocultas
-(`.claude` guarda los worktrees de los agentes; `.venv`, `.git`), a las pruebas ni a las
-migraciones. Salta los paquetes sin Django (`cfdi`, `sat`, `SIN_DJANGO` de
-`tests/arquitectura.py`): no pueden importar `cuentas` y no leen lo que manda el navegador."""
+La guarda recorre el código de producción con el recorrido común de las guardas
+(`tests/recorrido.py`), que poda al bajar: no entra a las carpetas ocultas (`.claude` guarda los
+worktrees de los agentes; `.venv`, `.git`), a las pruebas ni a las migraciones. Salta los paquetes
+sin Django (`cfdi`, `sat`, `SIN_DJANGO` de `tests/arquitectura.py`): no pueden importar `cuentas`
+y no leen lo que manda el navegador."""
 
 import ast
 import functools
@@ -20,6 +21,7 @@ import re
 from pathlib import Path
 
 from tests.arquitectura import SIN_DJANGO
+from tests.recorrido import archivos
 
 RAIZ = Path(__file__).resolve().parent.parent
 _FUERA = {"tests", "migrations", "node_modules", "staticfiles", *SIN_DJANGO}
@@ -36,13 +38,9 @@ _BUSCAR_O_404 = {"get_object_or_404", "get_list_or_404"}
 
 @functools.cache
 def _archivos() -> tuple[Path, ...]:
-    """El Python de producción. Las carpetas que no se revisan se podan al bajar: `.venv` y
-    los worktrees de `.claude` tienen miles de archivos."""
-    rutas = []
-    for carpeta, subcarpetas, archivos in os.walk(RAIZ):
-        subcarpetas[:] = sorted(c for c in subcarpetas if not c.startswith(".") and c not in _FUERA)
-        rutas += [Path(carpeta) / nombre for nombre in sorted(archivos) if nombre.endswith(".py")]
-    return tuple(rutas)
+    """El Python de producción: lo oculto lo poda el recorrido común; `_FUERA`, lo que esta
+    guarda no revisa."""
+    return tuple(archivos("*.py", _FUERA))
 
 
 def _raiz(nodo) -> str | None:
@@ -298,9 +296,9 @@ def test_la_guarda_no_entra_a_las_carpetas_que_no_revisa(monkeypatch):
     caminar = os.walk
 
     def espia(raiz):
-        for carpeta, subcarpetas, archivos in caminar(raiz):
+        for carpeta, subcarpetas, nombres in caminar(raiz):
             visitadas.append(Path(carpeta).relative_to(RAIZ).as_posix())
-            yield carpeta, subcarpetas, archivos
+            yield carpeta, subcarpetas, nombres
 
     monkeypatch.setattr(os, "walk", espia)
     _archivos.cache_clear()

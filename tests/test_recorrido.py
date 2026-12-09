@@ -1,5 +1,6 @@
 """El recorrido común de las guardas (`tests/recorrido.py`): no baja a las carpetas ocultas, a
-`.venv` ni a `node_modules`, y ninguna guarda vuelve a bajar por todo el repo con `RAIZ.rglob`."""
+`.venv` ni a `node_modules`, y ninguna guarda vuelve a bajar por todo el repo por su cuenta, con
+`RAIZ.rglob` ni con su propio `os.walk(RAIZ)`."""
 
 import ast
 import os
@@ -83,13 +84,25 @@ def test_el_recorrido_del_repo_da_el_codigo_de_las_apps():
 
 
 def bajan_por_todo_el_repo(relativo: str, codigo: str) -> list[str]:
-    """Las líneas de `relativo` que bajan por todo el repo con `RAIZ.rglob(…)` o
-    `RAIZ.glob("**…")`: enumeran lo oculto y `.venv` para descartarlo después."""
+    """Las líneas de `relativo` que bajan por todo el repo por su cuenta: con `RAIZ.rglob(…)` o
+    `RAIZ.glob("**…")`, que enumeran lo oculto y `.venv` para descartarlo después, o con su propio
+    `os.walk(RAIZ)`, que repite la poda del recorrido común."""
     hallados = []
     for nodo in ast.walk(ast.parse(codigo)):
         if not (isinstance(nodo, ast.Call) and isinstance(nodo.func, ast.Attribute)):
             continue
         receptor, metodo = nodo.func.value, nodo.func.attr
+        de_la_raiz = (
+            bool(nodo.args) and isinstance(nodo.args[0], ast.Name) and nodo.args[0].id == "RAIZ"
+        )
+        if (
+            metodo == "walk"
+            and isinstance(receptor, ast.Name)
+            and receptor.id == "os"
+            and de_la_raiz
+        ):
+            hallados.append((nodo.lineno, "os.walk(RAIZ)"))
+            continue
         recursivo = metodo == "rglob" or (
             metodo == "glob"
             and nodo.args
@@ -97,8 +110,8 @@ def bajan_por_todo_el_repo(relativo: str, codigo: str) -> list[str]:
             and str(nodo.args[0].value).startswith("**")
         )
         if recursivo and isinstance(receptor, ast.Name) and receptor.id == "RAIZ":
-            hallados.append(f"{relativo}:{nodo.lineno}: RAIZ.{metodo}")
-    return hallados
+            hallados.append((nodo.lineno, f"RAIZ.{metodo}"))
+    return [f"{relativo}:{linea}: {que}" for linea, que in sorted(hallados)]
 
 
 def test_ninguna_guarda_baja_por_todo_el_repo():
@@ -121,8 +134,13 @@ for archivo in carpeta.rglob("templates/**/*.html"):
     pass
 de_la_raiz = RAIZ.glob("*.py")
 revisados = archivos("*.py", _FUERA)
+for carpeta, subcarpetas, nombres in os.walk(RAIZ):
+    pass
+for carpeta, subcarpetas, nombres in os.walk(RAIZ / app):
+    pass
 """
     assert bajan_por_todo_el_repo("tests/test_nueva.py", codigo) == [
         "tests/test_nueva.py:2: RAIZ.rglob",
         "tests/test_nueva.py:4: RAIZ.glob",
+        "tests/test_nueva.py:11: os.walk(RAIZ)",
     ]
