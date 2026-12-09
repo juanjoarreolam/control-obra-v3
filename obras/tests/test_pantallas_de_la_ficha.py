@@ -5,8 +5,8 @@ import re
 import pytest
 from django.urls import reverse
 
-from cuentas.acciones import Accion
 from cuentas import usuarios
+from cuentas.acciones import Accion
 from cuentas.roles import crear_rol
 from obras import ficha
 from obras.asignaciones import asignar_rol
@@ -355,7 +355,8 @@ def test_el_residente_que_ya_no_tiene_el_rol_no_estorba_al_guardar_la_ficha(clie
 
 
 # El residente de baja (revisión de arquitectura del 9 dic, tarjeta 7): la ficha lo dice, para que
-# alguien elija otro; el PDF del pedido lo deja fuera con la misma pregunta (`Obra.residente_de_alta`).
+# alguien elija otro; el PDF del pedido lo deja fuera con la misma pregunta
+# (`Obra.residente_de_alta`).
 
 PDF_SIN_CONTACTO = (
     "Está de baja: el PDF de los pedidos de la obra sale sin «Contacto en obra» hasta que se "
