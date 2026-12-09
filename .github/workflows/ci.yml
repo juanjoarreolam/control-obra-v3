@@ -170,8 +170,47 @@ jobs:
       - name: Instalar dependencias
         run: uv sync --locked
 
+      # `--with-deps` instala con apt unos 25 paquetes del sistema (fuentes, mesa) antes de bajar
+      # Chromium, y el espejo de Ubuntu a veces los da muy despacio: el 9 dic 2026 la parte 3 tardó
+      # 712 s en este paso (Chromium en sí, 3 s). La caché guarda los .deb y el navegador; con
+      # ella, apt instala sin bajar nada. La llave cambia con la imagen del runner (sus paquetes)
+      # y con la versión de Playwright (su navegador y su lista de paquetes).
+      - name: Llave de la caché de Chromium
+        id: llave-chromium
+        run: >-
+          echo "llave=chromium-$ImageOS-$ImageVersion-$(uv run python -c
+          'import importlib.metadata as m; print(m.version("playwright"))')" >> "$GITHUB_OUTPUT"
+
+      - name: Traer Chromium y sus paquetes de la caché
+        id: cache-chromium
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/paquetes-apt
+          key: ${{ steps.llave-chromium.outputs.llave }}
+
       - name: Instalar Chromium
-        run: uv run playwright install --with-deps chromium
+        run: |
+          if compgen -G ~/paquetes-apt/'*.deb' > /dev/null; then
+            sudo cp ~/paquetes-apt/*.deb /var/cache/apt/archives/
+          fi
+          uv run playwright install --with-deps chromium
+          mkdir -p ~/paquetes-apt
+          if compgen -G '/var/cache/apt/archives/*.deb' > /dev/null; then
+            cp /var/cache/apt/archives/*.deb ~/paquetes-apt/
+          fi
+
+      # Solo sin acierto. Las partes corren a la vez: la primera que llega guarda, y las demás
+      # avisan que la llave ya está tomada, sin fallar.
+      - name: Guardar Chromium y sus paquetes en la caché
+        if: steps.cache-chromium.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/paquetes-apt
+          key: ${{ steps.llave-chromium.outputs.llave }}
 
       # Chromium (Playwright) sobre el servidor de pruebas: las que usan el fixture `navegador`.
       - name: Pruebas en navegador
