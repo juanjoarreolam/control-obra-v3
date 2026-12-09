@@ -3,7 +3,7 @@ que valen la pena.
 
     de(pedido) -> Cuadre
     de_varios(pedidos) -> {pedido_pk: Cuadre}    # en un número fijo de consultas, sean cuantos
-                                                 # sean (la lista de pagos de la obra)
+                                                 # sean (el cuadre de los pedidos de la obra)
     que_cuentan(pedidos) -> {pedido_pk: [Comprobante]}  # sus facturas que cuentan y sus egresos
                                                  # que restan, cada egreso con `acredita` (lo
                                                  # por pagar, `compras.por_pagar`)
@@ -202,8 +202,8 @@ def de_varios(pedidos: Iterable[Pedido]) -> dict[int, Cuadre]:
     """El cuadre de cada uno de `pedidos`, por su pk, en nueve consultas sin importar cuántos
     sean (sus renglones, si no los traen precargados; lo recibido, lo pagado, sus facturas y sus
     egresos, y cinco más, y una por cada eslabón de más, si a una cadena de egresos que se
-    sustituyen le faltan los de después: `_egresos_por_pedido`): el de todos los pedidos de la
-    lista de pagos de la obra."""
+    sustituyen le faltan los de después: `_egresos_por_pedido`): el de todos los pedidos del
+    cuadre de la obra."""
     pedidos = list(pedidos)
     prefetch_related_objects(pedidos, "renglones")
     pks = [p.pk for p in pedidos]
