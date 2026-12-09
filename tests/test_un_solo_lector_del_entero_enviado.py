@@ -18,8 +18,8 @@ parámetro de la función del mismo archivo que lo recibe. No ve:
 - lo crudo que llega de otro archivo (el `data` de un formulario, el `post` que una vista le pasa
   a otro module) o por un método (`self._leer(crudo)`): ahí solo ve la pregunta de dígitos y el
   grupo de la expresión regular;
-- el filtro por una llave foránea sin `_id` (`filter(obra=crudo)`): por su nombre no se distingue
-  del de un campo de texto (`nombre=crudo`);
+- el filtro por una llave foránea sin `_id` (`filter(obra=crudo)`, también en `get_object_or_404`):
+  por su nombre no se distingue del de un campo de texto (`clave=crudo`), que sí puede ir crudo;
 - `int` sobre lo crudo dentro de un `try` que atrapa ValueError, en la vista misma: no da error
   500, y así se lee lo que no es un pk (el tamaño de un archivo). Al lector privado, la función
   que recibe lo crudo y lo lee con `int`, sí lo ve, con `try` o sin él;
@@ -28,6 +28,17 @@ parámetro de la función del mismo archivo que lo recibe. No ve:
   de la que lo leyó;
 - el grupo de la expresión regular pasado a `pk=` o a otra función: solo `int` sobre él, en su
   función.
+
+Lo que marca y no da error 500, y la salida en cada caso:
+
+- un campo de texto que termina en `_id` (`folio_fiscal_id=crudo`): por su nombre es un filtro por
+  id; el mensaje dice qué argumento vio;
+- `int` sobre el grupo de una expresión regular que no busca en lo que mandó el navegador (en las
+  apps; en `cfdi` y `sat` no se busca): `cuentas.enviados.entero` lee también un entero que no es
+  un pk.
+
+La pregunta de dígitos se casa con `int` dentro de la misma función, como lo demás: una función
+que pregunta `isdigit` y otra que lee con `int` un parámetro del mismo nombre no son la receta.
 
 La guarda recorre el código de producción con el recorrido común de las guardas
 (`tests/recorrido.py`), que poda al bajar: no entra a las carpetas ocultas (`.claude` guarda los
@@ -39,7 +50,6 @@ al lector."""
 
 import ast
 import functools
-import os
 import re
 from pathlib import Path
 
@@ -47,16 +57,32 @@ from tests.arquitectura import SIN_DJANGO
 from tests.recorrido import archivos
 
 RAIZ = Path(__file__).resolve().parent.parent
-_FUERA = {"tests", "migrations", "node_modules", "staticfiles"}
+_FUERA = {"tests", "migrations", "staticfiles"}
 
-PREGUNTA_SI_ES_DIGITO = "pregunta si son dígitos y luego int (usa cuentas.enviados.entero)"
-PREGUNTA_SIN_CUENTAS = (
-    "pregunta si son dígitos y luego int: «²» pasa la pregunta e int no lee más de 4,300 cifras "
-    "(pide dígitos ASCII con un tope de largo, como cfdi/lector.py)"
+USA_EL_LECTOR = "usa cuentas.enviados.entero"
+SIN_CUENTAS = "pide dígitos ASCII con un tope de largo, como cfdi/lector.py"
+INT_DE_LO_CRUDO = (
+    f"lee con int lo que mandó el navegador: con «abc» lanza ValueError ({USA_EL_LECTOR})"
 )
-INT_DE_LO_CRUDO = "lee con int lo que mandó el navegador (usa cuentas.enviados.entero)"
-INT_DEL_GRUPO = "lee con int el grupo de una expresión regular (usa cuentas.enviados.entero)"
-PK_CRUDO = "filtra por pk con lo que mandó el navegador sin leerlo (usa cuentas.enviados.entero)"
+INT_DEL_GRUPO = (
+    "lee con int el grupo de una expresión regular: con más de 4,300 cifras lanza ValueError "
+    f"({USA_EL_LECTOR})"
+)
+
+
+def pregunta_y_luego_int(metodo: str, nombre: str, salida: str = USA_EL_LECTOR) -> str:
+    return (
+        f"pregunta {nombre}.{metodo}() y luego lee {nombre} con int: «²» pasa la pregunta e int no "
+        f"lo lee, ni más de 4,300 cifras ({salida})"
+    )
+
+
+def pk_crudo(donde: str) -> str:
+    return (
+        f"pasa a {donde} lo que mandó el navegador sin leerlo: con «abc» el ORM lanza ValueError "
+        f"({USA_EL_LECTOR})"
+    )
+
 
 _PREGUNTAS = {"isdigit", "isdecimal", "isnumeric"}
 # Lo que deja el texto como lo mandó el navegador: leerlo del QueryDict, quitarle espacios o
@@ -118,16 +144,18 @@ def _llamada(nodo, nombre: str) -> bool:
     )
 
 
-def _preguntas_y_luego_int(arbol) -> set[int]:
-    """Las preguntas de dígitos sobre un nombre que el archivo lee con `int`."""
-    leidos = {_raiz(n.args[0]) for n in ast.walk(arbol) if _llamada(n, "int") and len(n.args) == 1}
+def _preguntas_y_luego_int(alcance) -> set[tuple[int, str, str]]:
+    """Las preguntas de dígitos (línea, método y nombre) sobre un nombre que la misma función lee
+    con `int`."""
+    nodos = _de_su_alcance(alcance)
+    leidos = {_raiz(n.args[0]) for n in nodos if _llamada(n, "int") and len(n.args) == 1} - {None}
     return {
-        n.lineno
-        for n in ast.walk(arbol)
+        (n.lineno, n.func.attr, nombre)
+        for n in nodos
         if isinstance(n, ast.Call)
         and isinstance(n.func, ast.Attribute)
         and n.func.attr in _PREGUNTAS
-        and _raiz(n.func.value) in leidos - {None}
+        and (nombre := _raiz(n.func.value)) in leidos
     }
 
 
@@ -308,14 +336,13 @@ def _a_int(alcance, sin_leer: _SinLeer) -> set[int]:
     }
 
 
-def _a_un_pk(alcance, crudos: _SinLeer) -> set[int]:
-    """Las líneas que pasan lo crudo a un filtro por pk o por id, a `get_object_or_404` o a
-    `in_bulk`."""
-    lineas = set()
+def _a_un_pk(alcance, crudos: _SinLeer) -> set[tuple[int, str]]:
+    """Las líneas que pasan lo crudo a un filtro por pk o por id (`pk=`, `obra_id=`,
+    `pk__in=`), en lugar de uno a `get_object_or_404` o a `in_bulk`, con dónde lo pasan."""
+    hallados = set()
     for n in _de_su_alcance(alcance):
         if not isinstance(n, ast.Call):
             continue
-        busca = any(_llamada(n, nombre) for nombre in _BUSCAR_O_404)
         con_nombre = []
         for palabra in n.keywords:
             if palabra.arg is None and isinstance(palabra.value, ast.Dict):  # **{"pk": crudo}
@@ -326,28 +353,30 @@ def _a_un_pk(alcance, crudos: _SinLeer) -> set[int]:
                 ]
             else:
                 con_nombre.append((palabra.arg, palabra.value))
-        candidatos = [v for nombre, v in con_nombre if busca or _POR_PK.search(str(nombre or ""))]
-        if busca:
-            candidatos += n.args[1:]
+        candidatos = [(f"{k}=", v) for k, v in con_nombre if _POR_PK.search(str(k or ""))]
+        candidatos += [(k, v) for k in _BUSCAR_O_404 if _llamada(n, k) for v in n.args[1:]]
         if _llamada(n, "in_bulk"):
-            candidatos += n.args[:1] + [v for nombre, v in con_nombre if nombre == "id_list"]
-        lineas |= {c.lineno for c in candidatos if crudos.es(c)}
-    return lineas
+            lista = n.args[:1] + [v for k, v in con_nombre if k == "id_list"]
+            candidatos += [("in_bulk", v) for v in lista]
+        hallados |= {(c.lineno, donde) for donde, c in candidatos if crudos.es(c)}
+    return hallados
 
 
 def recetas(relativo: str, codigo: str) -> list[str]:
     """Las líneas de `relativo` que leen a mano el entero que mandó el navegador."""
     arbol = ast.parse(codigo)
-    if relativo.split("/")[0] in SIN_DJANGO:
-        # No leen lo que manda el navegador ni pueden importar `cuentas`: de las recetas, solo
-        # la pregunta de dígitos (un dato de un XML), con un mensaje que no manda al lector.
-        preguntas = sorted(_preguntas_y_luego_int(arbol))
-        return [f"{relativo}:{linea}: {PREGUNTA_SIN_CUENTAS}" for linea in preguntas]
-    encontradas = {(linea, PREGUNTA_SI_ES_DIGITO) for linea in _preguntas_y_luego_int(arbol)}
+    # Los paquetes sin Django no leen lo que manda el navegador ni pueden importar `cuentas`: de
+    # las recetas, solo la pregunta de dígitos (un dato de un XML), con una salida sin el lector.
+    sin_django = relativo.split("/")[0] in SIN_DJANGO
+    salida = SIN_CUENTAS if sin_django else USA_EL_LECTOR
+    encontradas = set()
     try:
-        for alcance, crudos in _crudos(arbol).items():
+        for alcance in _alcances(arbol):
+            preguntas = _preguntas_y_luego_int(alcance)
+            encontradas |= {(ln, pregunta_y_luego_int(m, n, salida)) for ln, m, n in preguntas}
+        for alcance, crudos in () if sin_django else _crudos(arbol).items():
             grupos = _SinLeer(alcance, _es_grupo_de(alcance))
-            encontradas |= {(linea, PK_CRUDO) for linea in _a_un_pk(alcance, crudos)}
+            encontradas |= {(linea, pk_crudo(donde)) for linea, donde in _a_un_pk(alcance, crudos)}
             encontradas |= {(linea, INT_DE_LO_CRUDO) for linea in _a_int(alcance, crudos)}
             encontradas |= {(linea, INT_DEL_GRUPO) for linea in _a_int(alcance, grupos)}
     finally:
@@ -387,13 +416,23 @@ def _mostrados(datos):
     }
 """
     assert recetas("avance/ejemplo.py", codigo) == [
-        f"avance/ejemplo.py:4: {PREGUNTA_SI_ES_DIGITO}",
+        f"avance/ejemplo.py:4: {pregunta_y_luego_int('isdigit', 'pedido')}",
         # La misma receta se ve dos veces cuando el texto sale de `request`: la pregunta y el int.
         f"avance/ejemplo.py:6: {INT_DE_LO_CRUDO}",
-        f"avance/ejemplo.py:8: {PREGUNTA_SI_ES_DIGITO}",
-        f"avance/ejemplo.py:12: {PREGUNTA_SI_ES_DIGITO}",
-        f"avance/ejemplo.py:19: {PREGUNTA_SI_ES_DIGITO}",
+        f"avance/ejemplo.py:8: {pregunta_y_luego_int('isdecimal', 't')}",
+        f"avance/ejemplo.py:12: {pregunta_y_luego_int('isdecimal', 'texto')}",
+        f"avance/ejemplo.py:19: {pregunta_y_luego_int('isnumeric', 'nombre')}",
     ]
+
+    legitimo = """
+def es_codigo_postal(valor):
+    return valor.isdigit() and len(valor) == 5
+
+def folio(valor):
+    # Otra función: el mismo nombre no es el mismo texto.
+    return int(valor)
+"""
+    assert recetas("avance/ejemplo.py", legitimo) == []
 
 
 def test_la_guarda_ve_lo_del_navegador_crudo_en_un_filtro_por_pk():
@@ -405,18 +444,25 @@ def nuevo_pedido(request, obra_pk):
     por_quitar = get_object_or_404(RenglonDeConteo, pk=quitar, conteo=conteo) if quitar else None
     pks = [p for p in request.POST.getlist("lote") if p]
     elegidos = list(Lote.objects.filter(pk__in=pks))
-    otro = get_object_or_404(Anticipo, contrato=request.POST["contrato"])
+    otro = get_object_or_404(Anticipo, contrato_id=request.POST["contrato"])
     datos = request.GET
     lote = Lote.objects.filter(obra__pk=datos.get("lote").strip()).first()
 """
     assert recetas("compras/ejemplo.py", codigo) == [
-        f"compras/ejemplo.py:3: {PK_CRUDO}",
-        f"compras/ejemplo.py:4: {PK_CRUDO}",
-        f"compras/ejemplo.py:6: {PK_CRUDO}",
-        f"compras/ejemplo.py:8: {PK_CRUDO}",
-        f"compras/ejemplo.py:9: {PK_CRUDO}",
-        f"compras/ejemplo.py:11: {PK_CRUDO}",
+        f"compras/ejemplo.py:3: {pk_crudo('pk=')}",
+        f"compras/ejemplo.py:4: {pk_crudo('pk=')}",
+        f"compras/ejemplo.py:6: {pk_crudo('pk=')}",
+        f"compras/ejemplo.py:8: {pk_crudo('pk__in=')}",
+        f"compras/ejemplo.py:9: {pk_crudo('contrato_id=')}",
+        f"compras/ejemplo.py:11: {pk_crudo('obra__pk=')}",
     ]
+
+    legitimo = """
+def proveedor(request):
+    # Un campo de texto va crudo, también en get_object_or_404.
+    return get_object_or_404(Proveedor, clave=request.GET.get("clave"), activo=True)
+"""
+    assert recetas("compras/ejemplo.py", legitimo) == []
 
 
 def test_el_uso_del_lector_no_pone_roja_la_guarda():
@@ -565,9 +611,9 @@ def planos(request, obra):
     return get_object_or_404(Lote, request.GET["lote"])
 """
     assert recetas("compras/ejemplo.py", codigo) == [
-        f"compras/ejemplo.py:3: {PK_CRUDO}",
-        f"compras/ejemplo.py:7: {PK_CRUDO}",
-        f"compras/ejemplo.py:8: {PK_CRUDO}",
+        f"compras/ejemplo.py:3: {pk_crudo('in_bulk')}",
+        f"compras/ejemplo.py:7: {pk_crudo('in_bulk')}",
+        f"compras/ejemplo.py:8: {pk_crudo('get_object_or_404')}",
     ]
 
     legitimo = """
@@ -602,8 +648,10 @@ def _de(modelo, pk):
 def _del_envio(*, datos):
     return Lote.objects.filter(pk__in=datos.getlist("lote"))
 """
+    donde = {4: "pk=", 5: "pk=", 7: "pk=", 8: "pk=", 9: "pk=", 11: "obra_id=", 14: "pk="}
+    donde |= {17: "pk=", 20: "pk__in="}
     assert recetas("compras/ejemplo.py", codigo) == [
-        f"compras/ejemplo.py:{linea}: {PK_CRUDO}" for linea in (4, 5, 7, 8, 9, 11, 14, 17, 20)
+        f"compras/ejemplo.py:{linea}: {pk_crudo(arg)}" for linea, arg in donde.items()
     ]
 
     legitimo = """
@@ -626,6 +674,7 @@ def vista(request):
         lote = Lote.objects.filter(pk=int(request.GET.get("lote"))).first()
     except ValueError:
         lote = None
+    anticipo = get_object_or_404(Anticipo, contrato=request.POST["contrato"])
     return Lote.objects.filter(obra=request.GET.get("obra"))
 
 class Formulario:
@@ -643,12 +692,16 @@ def _documento_pagado(nodo):
         raise CfdiRechazado("no es un número")
     return int(parcialidad)
 """
-    assert recetas("cfdi/ejemplo.py", codigo) == [f"cfdi/ejemplo.py:4: {PREGUNTA_SIN_CUENTAS}"]
-    assert recetas("sat/ejemplo.py", codigo) == [f"sat/ejemplo.py:4: {PREGUNTA_SIN_CUENTAS}"]
-    assert "cuentas" not in PREGUNTA_SIN_CUENTAS
-    # En una app, la misma receta manda al lector de `cuentas`.
-    assert recetas("compras/ejemplo.py", codigo) == [
-        f"compras/ejemplo.py:4: {PREGUNTA_SI_ES_DIGITO}"
+    sin_cuentas = pregunta_y_luego_int("isdecimal", "parcialidad", SIN_CUENTAS)
+    assert recetas("cfdi/ejemplo.py", codigo) == [f"cfdi/ejemplo.py:4: {sin_cuentas}"]
+    assert recetas("sat/ejemplo.py", codigo) == [f"sat/ejemplo.py:4: {sin_cuentas}"]
+    assert "cuentas" not in sin_cuentas
+    # En una app, la misma receta manda al lector de `cuentas`; también en una carpeta de la app
+    # que se llama como el paquete: el paquete es el del primer nivel.
+    con_cuentas = pregunta_y_luego_int("isdecimal", "parcialidad")
+    assert recetas("compras/ejemplo.py", codigo) == [f"compras/ejemplo.py:4: {con_cuentas}"]
+    assert recetas("compras/cfdi/ejemplo.py", codigo) == [
+        f"compras/cfdi/ejemplo.py:4: {con_cuentas}"
     ]
 
     legitimo = """
@@ -682,29 +735,3 @@ def test_el_lector_de_cuentas_y_el_arbol_no_la_ponen_roja():
     assert not any("/tests/" in r or "/migrations/" in r for r in revisados)
     # También los paquetes sin Django, por la pregunta de dígitos.
     assert {"cfdi/lector.py", "sat/descarga.py"} <= revisados
-
-
-def test_la_guarda_no_entra_a_las_carpetas_que_no_revisa(monkeypatch):
-    """`.venv` y los worktrees de `.claude` traen miles de archivos: se podan al bajar, no se
-    enumeran para descartarlos después."""
-    visitadas = []
-    caminar = os.walk
-
-    def espia(raiz):
-        for carpeta, subcarpetas, nombres in caminar(raiz):
-            visitadas.append(Path(carpeta).relative_to(RAIZ).as_posix())
-            yield carpeta, subcarpetas, nombres
-
-    monkeypatch.setattr(os, "walk", espia)
-    _archivos.cache_clear()
-    try:
-        revisados = _archivos()
-    finally:
-        _archivos.cache_clear()
-
-    partes = {parte for carpeta in visitadas for parte in carpeta.split("/")} - {"."}
-    assert not {parte for parte in partes if parte.startswith(".")}
-    assert not partes & _FUERA
-    # Control: sí bajó a las apps y encontró su código.
-    assert {"avance", "compras", "cuentas"} <= set(visitadas)
-    assert RAIZ / "avance" / "views.py" in revisados

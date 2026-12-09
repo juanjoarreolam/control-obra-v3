@@ -50,9 +50,10 @@ from pathlib import Path
 from tests.recorrido import archivos
 
 RAIZ = Path(__file__).resolve().parent.parent
-# Lo que no se revisa: las pruebas, las migraciones, lo que se genera y las carpetas ocultas
-# (`.venv`, `.claude` con los worktrees de los agentes, `.git`).
-FUERA = {"tests", "migrations", "__pycache__", "node_modules", "staticfiles", "media"}
+# Lo que no se revisa: las pruebas, las migraciones y lo que se genera. Las carpetas ocultas
+# (`.venv`, `.claude` con los worktrees de los agentes, `.git`) y `node_modules` las poda el
+# recorrido común.
+FUERA = {"tests", "migrations", "__pycache__", "staticfiles", "media"}
 # Define `SIN_ENVIAR`, `es_borrador` y `sin_enviar`.
 EL_MODELO = "compras/models.py"
 EL_ENUM = "EstadoDeRequisicion"
@@ -257,12 +258,13 @@ def como_no_borrador(relativo: str, texto: str) -> list[str]:
 
 def _revisados():
     """El Python y las plantillas del repo, salvo migraciones, pruebas y el modelo de compras."""
-    for ruta in archivos("*.py", FUERA) + archivos("*.html", FUERA):
+    for ruta in archivos("*.py", FUERA):
         relativo = ruta.relative_to(RAIZ).as_posix()
-        nombre = ruta.name
-        es_python = nombre.endswith(".py") and nombre != "conftest.py" and relativo != EL_MODELO
-        es_plantilla = nombre.endswith(".html") and "templates" in relativo.split("/")
-        if es_python or es_plantilla:
+        if ruta.name != "conftest.py" and relativo != EL_MODELO:
+            yield relativo, ruta.read_text(encoding="utf-8")
+    for ruta in archivos("*.html", FUERA):
+        relativo = ruta.relative_to(RAIZ).as_posix()
+        if "templates" in relativo.split("/"):
             yield relativo, ruta.read_text(encoding="utf-8")
 
 
