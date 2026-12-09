@@ -539,11 +539,11 @@ def test_el_residente_de_alta_es_el_de_la_ficha_y_ninguno_si_esta_de_baja():
 
 def test_el_residente_esta_de_baja_solo_si_la_ficha_tiene_uno_que_ya_no_esta_de_alta():
     arboleda = crear_obra()
-    assert arboleda.residente_de_baja is False  # sin residente no hay a quién cambiar
+    assert arboleda.tiene_residente_de_baja is False  # sin residente no hay a quién cambiar
     ana = _con_ana(arboleda)
-    assert arboleda.residente_de_baja is False
+    assert arboleda.tiene_residente_de_baja is False
 
     _de_baja(ana)
 
     arboleda.refresh_from_db()
-    assert arboleda.residente_de_baja is True
+    assert arboleda.tiene_residente_de_baja is True

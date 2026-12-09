@@ -65,12 +65,12 @@ class Obra(models.Model):
     def residente_de_alta(self):
         """El residente de la ficha, si sigue de alta; si no hay o está de baja, `None`. Es el que
         se ofrece como contacto en obra (el PDF de los pedidos). Uno de baja se queda en la ficha
-        hasta que alguien elija otro: `residente_de_baja` lo dice."""
+        hasta que alguien elija otro: `tiene_residente_de_baja` lo dice."""
         residente = self.residente
         return residente if residente is not None and residente.is_active else None
 
     @property
-    def residente_de_baja(self) -> bool:
+    def tiene_residente_de_baja(self) -> bool:
         """Si la ficha tiene un residente que ya no está de alta: hay que elegir otro."""
         return self.residente_id is not None and self.residente_de_alta is None
 
