@@ -12,6 +12,8 @@ de la carátula (`caratula.saldos_autorizados`). La pantalla está en Pagos, que
     con_algo_retenido(contratos) -> QuerySet             # los que entran y ya retuvieron algo:
                                                          # a su fecha de alta o en una
                                                          # estimación autorizada
+    lo_retenido.contratos -> [DelContrato]               # los de todas sus obras, cada uno con
+                                                         # su total (`total`)
 
 Entran solo los contratos autorizados que llevan retenciones: el alta de uno en borrador o por
 autorizar aún puede cambiar, y sin autorizar no se estima. Las obras van por nombre; dentro de
@@ -94,6 +96,10 @@ class DelContrato:
     def renglones(self) -> list[Renglon]:
         return [Renglon(s) for s in self.saldos]
 
+    @property
+    def total(self) -> Totales:
+        return _suma(self.renglones)
+
 
 @dataclass(frozen=True)
 class DelContratista:
@@ -128,6 +134,11 @@ class DeLaObra:
 @dataclass(frozen=True)
 class LoRetenido:
     obras: list[DeLaObra]
+
+    @property
+    def contratos(self) -> list[DelContrato]:
+        """Los de todas sus obras, en su orden: por obra y por contratista."""
+        return [c for o in self.obras for d in o.contratistas for c in d.contratos]
 
     @property
     def total(self) -> Totales:

@@ -42,7 +42,7 @@ from compras import pedidos
 from compras.models import Comprobante, Pedido, SituacionDeLaFactura
 from cuentas import historial
 from cuentas.acciones import Accion
-from cuentas.fechas import fecha as con_letra
+from cuentas.fechas import fecha as escrita
 from cuentas.permisos import puede
 from obras.models import Obra
 from subcontratos import contratos
@@ -173,11 +173,16 @@ def _mover(quien, documento: Documento, campo: str, fecha: datetime.date, cual: 
             que = _en_el_anticipo(quien, documento, puesta)
         case Pedido():
             que = _en_lo_por_facturar(quien, documento, puesta)
+        case _:
+            raise FechaRechazada(
+                "Solo se mueven las fechas de una factura, lo por facturar, una estimación de "
+                "subcontrato o un anticipo al contratista."
+            )
     for nombre, valor in puesta.items():
         setattr(documento, nombre, valor)
     historial.registrar(
         quien,
-        f"Movió {cual} de {que} al {con_letra(fecha)}.",
+        f"Movió {cual} de {que} al {escrita(fecha)}.",
         detalle={"documento": type(documento).__name__, "pk": documento.pk, campo: str(fecha)},
     )
 
@@ -236,7 +241,7 @@ def _en_el_anticipo(quien, anticipo: AnticipoDelContrato, puesta: dict) -> str:
     if not AnticipoDelContrato.objects.filter(pk=anticipo.pk, contrato=contrato).update(**puesta):
         raise FechaRechazada(f"El anticipo ya no está en el contrato {contrato.folio}.")
     del_contrato = f"del contrato {contrato.folio} de {contrato.obra}"
-    return f"el anticipo del {con_letra(anticipo.fecha)} {del_contrato}"
+    return f"el anticipo del {escrita(anticipo.fecha)} {del_contrato}"
 
 
 def _exigir_que_registre(quien, obra: Obra) -> None:

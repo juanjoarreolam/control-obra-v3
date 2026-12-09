@@ -38,7 +38,7 @@ from compras.models import (
     SituacionDeLaFactura,
     TipoDeComprobante,
 )
-from cuentas.fechas import fecha as con_letra
+from cuentas.fechas import fecha as escrita
 from obras.models import Obra
 from pagos import acceso, excel, filtro
 from pagos import fechas as de_las_fechas
@@ -156,6 +156,7 @@ def fechas(request, tipo: str, pk: int):
             # No va como `obra`: la pantalla es de General, como lo por pagar, y el menú no
             # cambia de obra.
             "obra_del_documento": obra,
+            "pagos_de_la_obra": acceso.de_la_obra(obra),
             "fechas": las_fechas,
             "formularios": {
                 que: FormularioDeFecha(que=que, initial={"fecha": actuales[que]}) for que in ques
@@ -183,7 +184,7 @@ def _mover(request, documento):
     except de_las_fechas.FechaRechazada as error:
         messages.error(request, str(error))
     else:
-        messages.success(request, f"{cual} al {con_letra(fecha)}.")
+        messages.success(request, f"{cual} al {escrita(fecha)}.")
     return redirect(request.path)
 
 
@@ -198,14 +199,14 @@ def _filtros(request) -> tuple:
 
 def _periodo(request) -> tuple[del_reporte.Tipo, datetime.date]:
     """El tipo de periodo y el día que pide la dirección: sin ellos, la semana y hoy."""
-    pedido = request.GET.get("periodo") or del_reporte.SEMANA
-    if pedido not in list(del_reporte.Tipo):
+    tipo = request.GET.get("periodo") or del_reporte.SEMANA
+    if tipo not in list(del_reporte.Tipo):
         raise Http404
     dia = request.GET.get("dia")
     if not dia:
-        return del_reporte.Tipo(pedido), timezone.localdate()
+        return del_reporte.Tipo(tipo), timezone.localdate()
     try:
-        return del_reporte.Tipo(pedido), datetime.date.fromisoformat(dia)
+        return del_reporte.Tipo(tipo), datetime.date.fromisoformat(dia)
     except ValueError:
         raise Http404 from None
 

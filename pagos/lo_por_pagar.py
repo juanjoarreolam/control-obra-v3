@@ -7,7 +7,8 @@ empresa y de obra.
                                                   # como quedó al cierre de `dia`: el pasivo
                                                   # del reporte de pagos
     empresas(usuario) -> [Empresa | SIN_EMPRESA]  # las que ofrece el filtro de empresa
-    obras(usuario) -> QuerySet[Obra]              # las que ofrece el filtro de obra
+    obras(usuario, obra=None) -> QuerySet[Obra]   # las que ofrece el filtro de obra; con
+                                                  # `obra`, solo ella si es de ellas
 
 Entran las obras donde el usuario abre Pagos (`acceso.PAGOS`: «Ver pagos» o «Registrar pagos», y
 además ver costos). Cada pedido con folio que no está cancelado (emitido o cerrado) da un renglón
@@ -78,7 +79,7 @@ from compras import por_pagar
 from compras.models import PEDIDOS_VIGENTES, Comprobante, Empresa, Pago, Pedido, Proveedor
 from compras.pagos import monto_propuesto
 from cuentas import periodos
-from cuentas.fechas import fecha as con_letra
+from cuentas.fechas import fecha as escrita
 from cuentas.models import Contratista
 from obras.models import Obra
 from pagos import acceso, fechas, filtro, lo_retenido
@@ -112,8 +113,36 @@ class Color(enum.StrEnum):
         }[self]
 
 
+class _DeUnPedidoOUnContrato:
+    """La obra, la empresa y el proveedor o el contratista de lo que es de un pedido (`pedido`) o
+    de un contrato con contratista (`contrato`): un renglón o lo a favor."""
+
+    pedido: Pedido | None
+    contrato: ContratoConContratista | None
+
+    @property
+    def obra(self) -> Obra:
+        return (self.pedido or self.contrato).obra
+
+    @property
+    def empresa(self) -> Empresa | None:
+        """La del pedido o la del contrato; ninguna en un contrato de antes de Pagos que aún no
+        la tiene («Sin empresa»)."""
+        return (self.pedido or self.contrato).empresa
+
+    @property
+    def proveedor(self) -> Proveedor | None:
+        """El del pedido; ninguno en un contrato."""
+        return self.pedido.proveedor if self.pedido else None
+
+    @property
+    def contratista(self) -> Contratista | None:
+        """El del contrato; ninguno en un pedido."""
+        return self.contrato.contratista if self.contrato else None
+
+
 @dataclass(frozen=True)
-class Renglon:
+class Renglon(_DeUnPedidoOUnContrato):
     """Lo que se debe de un documento: de un pedido (`pedido`), una de sus facturas o, sin
     factura, lo por facturar; de un contrato con contratista (`contrato`), una estimación
     autorizada o un anticipo."""
@@ -154,26 +183,6 @@ class Renglon:
         return fechas.programada(self.documento)
 
     @property
-    def obra(self) -> Obra:
-        return (self.pedido or self.contrato).obra
-
-    @property
-    def empresa(self) -> Empresa | None:
-        """La del pedido o la del contrato; ninguna en un contrato de antes de Pagos que aún no
-        la tiene («Sin empresa»)."""
-        return (self.pedido or self.contrato).empresa
-
-    @property
-    def proveedor(self) -> Proveedor | None:
-        """El del pedido; ninguno en un contrato."""
-        return self.pedido.proveedor if self.pedido else None
-
-    @property
-    def contratista(self) -> Contratista | None:
-        """El del contrato; ninguno en un pedido."""
-        return self.contrato.contratista if self.contrato else None
-
-    @property
     def folio(self) -> str:
         """El de la factura; vacío en lo por facturar y en un contrato."""
         return self.factura.folio_mostrado if self.factura else ""
@@ -188,7 +197,7 @@ class Renglon:
         if self.estimacion is not None:
             return f"Estimación de subcontrato {self.estimacion.numero}"
         if self.anticipo is not None:
-            return f"Anticipo al contratista del {con_letra(self.anticipo.fecha)}"
+            return f"Anticipo al contratista del {escrita(self.anticipo.fecha)}"
         return "Por facturar"
 
     @property
@@ -219,28 +228,12 @@ class Renglon:
 
 
 @dataclass(frozen=True)
-class AFavor:
+class AFavor(_DeUnPedidoOUnContrato):
     """Lo pagado de más a un pedido o al anticipo de un contrato con contratista."""
 
     monto: Decimal
     pedido: Pedido | None = None
     contrato: ContratoConContratista | None = None
-
-    @property
-    def obra(self) -> Obra:
-        return (self.pedido or self.contrato).obra
-
-    @property
-    def empresa(self) -> Empresa | None:
-        return (self.pedido or self.contrato).empresa
-
-    @property
-    def proveedor(self) -> Proveedor | None:
-        return self.pedido.proveedor if self.pedido else None
-
-    @property
-    def contratista(self) -> Contratista | None:
-        return self.contrato.contratista if self.contrato else None
 
 
 @dataclass(frozen=True)
@@ -275,9 +268,7 @@ def al_cierre(
 
 
 def _de(usuario, dia: datetime.date, empresa, obra, *, al: datetime.date | None) -> LoPorPagar:
-    sus_obras = obras(usuario)
-    if obra is not None:
-        sus_obras = sus_obras.filter(pk=obra.pk)
+    sus_obras = obras(usuario, obra)
     renglones, a_favor = _de_los_pedidos(sus_obras, empresa, al)
     de_los_contratos, a_favor_de_los_contratos = _de_los_contratos(sus_obras, empresa, al)
     # Por fecha programada; en un empate, por obra y documento, como los arman los de abajo.
@@ -385,8 +376,9 @@ def _de_los_contratos(
     return renglones, a_favor
 
 
-def obras(usuario) -> QuerySet[Obra]:
-    return acceso.PAGOS.obras_donde_abre(usuario).order_by("nombre")
+def obras(usuario, obra: Obra | None = None) -> QuerySet[Obra]:
+    sus_obras = acceso.PAGOS.obras_donde_abre(usuario).order_by("nombre")
+    return sus_obras if obra is None else sus_obras.filter(pk=obra.pk)
 
 
 def empresas(usuario) -> list[Empresa | filtro.SinEmpresa]:

@@ -88,6 +88,7 @@ from compras.models import (
     CfdiRelacionado,
     Comprobante,
     ConceptoDelComprobante,
+    ConFechasPuestas,
     DocumentoPagado,
     Empresa,
     EstadoDePedido,
@@ -775,16 +776,9 @@ def del_pedido_cancelado(quien, pedido: Pedido) -> list[Comprobante]:
     return ligadas
 
 
-# Las fechas que contabilidad le pone en Pagos (`ConFechasPuestas`): son de la factura en su
-# pedido, así que se van con él.
-_FECHAS_PUESTAS = [
-    "vencimiento_puesto",
-    "vencimiento_puesto_por",
-    "vencimiento_puesto_en",
-    "programada_puesta",
-    "programada_puesta_por",
-    "programada_puesta_en",
-]
+# Las fechas que contabilidad le pone en Pagos (`ConFechasPuestas`, cada una con quién y cuándo):
+# son de la factura en su pedido, así que se van con él.
+_FECHAS_PUESTAS = [campo.name for campo in ConFechasPuestas._meta.fields]
 
 
 def _por_ligar(factura: Comprobante) -> None:

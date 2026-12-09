@@ -7,7 +7,7 @@
     <nav aria-label="Ruta">
       <ol class="migas" data-migas>
         <li>General</li>
-        <li><a href="{% url 'pagos:lo_por_pagar' %}?obra={{ obra_del_documento.pk }}">Pagos</a></li>
+        <li><a href="{{ pagos_de_la_obra }}">Pagos</a></li>
         <li><span aria-current="page">Fechas</span></li>
       </ol>
     </nav>

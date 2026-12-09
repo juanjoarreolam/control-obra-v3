@@ -417,6 +417,17 @@ def test_las_fechas_de_una_estimacion_sin_autorizar_no_se_mueven(c):
     assert _puestas(c.e2) == (dia(11, 25), None)
 
 
+@pytest.mark.parametrize("mover", [fechas.mover_vencimiento, fechas.mover_programada])
+def test_lo_que_no_es_un_documento_de_lo_por_pagar_se_rechaza(c, mover):
+    with pytest.raises(fechas.FechaRechazada, match="Solo se mueven las fechas de una factura"):
+        mover(c.contabilidad, c.arboleda, dia(11, 25))
+
+    assert not Cambio.objects.filter(descripcion__startswith="Movió").exists()
+    # Control: las de Fd, una factura, sí, con su cambio.
+    mover(c.contabilidad, c.fd, dia(11, 25))
+    assert Cambio.objects.filter(descripcion__startswith="Movió").count() == 1
+
+
 def test_las_fechas_del_anticipo_de_un_contrato_sin_autorizar_no_se_mueven(c):
     c2 = c.otro_contrato(c.arboleda, 2, autorizado=False)
     anticipo = AnticipoDelContrato.objects.create(contrato=c2, monto=D("20000"), fecha=dia(11, 10))

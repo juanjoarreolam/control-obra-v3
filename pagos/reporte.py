@@ -41,7 +41,7 @@ from django.db.models import QuerySet, Sum
 
 from compras.models import Empresa, Pago
 from cuentas import periodos
-from cuentas.fechas import fecha
+from cuentas.fechas import fecha as escrita
 from obras.models import Obra
 from pagos import filtro, lo_por_pagar, lo_retenido
 from pagos.lo_por_pagar import Color, Renglon
@@ -111,7 +111,7 @@ class Reporte:
     @property
     def titulo(self) -> str:
         """«Semana del 02/11/2026 al 08/11/2026»."""
-        return f"{self.tipo.etiqueta} del {fecha(self.periodo.inicio)} al {fecha(self.cierre)}"
+        return f"{self.tipo.etiqueta} del {escrita(self.periodo.inicio)} al {escrita(self.cierre)}"
 
     @property
     def de_lo_programado(self) -> list[Renglon]:
@@ -163,15 +163,10 @@ def de(
             suyo.de_lo_por_vencer.append(renglon)
         if renglon.programada is not None and renglon.programada in periodo:
             suyo.de_lo_programado.append(renglon)
-    retenido = lo_retenido.de(usuario, empresa=empresa, obra=obra, al=cierre)
-    for de_la_obra in retenido.obras:
-        for del_contratista in de_la_obra.contratistas:
-            for del_contrato in del_contratista.contratos:
-                contrato = del_contrato.contrato
-                del_grupo(contrato.obra, contrato.empresa).retenido += sum(
-                    (r.por_devolver for r in del_contrato.renglones), CERO
-                )
-    pagado = _pagado(_sus_obras(usuario, obra), periodo, empresa)
+    for del_contrato in lo_retenido.de(usuario, empresa=empresa, obra=obra, al=cierre).contratos:
+        contrato = del_contrato.contrato
+        del_grupo(contrato.obra, contrato.empresa).retenido += del_contrato.total.por_devolver
+    pagado = _pagado(lo_por_pagar.obras(usuario, obra), periodo, empresa)
     obras = Obra.objects.in_bulk({o for o, _ in pagado})
     empresas = Empresa.objects.in_bulk({e for _, e in pagado if e is not None})
     for (obra_pk, empresa_pk), monto in pagado.items():
@@ -203,20 +198,7 @@ class _Armado:
         return bool(self.pagado or self.retenido or self.de_lo_vencido or self.de_lo_por_vencer)
 
     def grupo(self) -> Grupo:
-        return Grupo(
-            self.obra,
-            self.empresa,
-            self.pagado,
-            self.de_lo_programado,
-            self.de_lo_vencido,
-            self.de_lo_por_vencer,
-            self.retenido,
-        )
-
-
-def _sus_obras(usuario, obra: Obra | None) -> QuerySet[Obra]:
-    sus_obras = lo_por_pagar.obras(usuario)
-    return sus_obras if obra is None else sus_obras.filter(pk=obra.pk)
+        return Grupo(**vars(self))
 
 
 def _pagado(

@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from django.utils import timezone
 
 
-@dataclass(frozen=True, order=True)
+@dataclass(frozen=True)
 class Periodo:
     inicio: datetime.date
     fin: datetime.date
