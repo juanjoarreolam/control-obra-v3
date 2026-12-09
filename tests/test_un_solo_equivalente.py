@@ -55,6 +55,21 @@ def test_ninguna_plantilla_decide_el_equivalente_por_el_factor():
     assert not hallados, "Pregunta por unidad_de_compra_id:\n" + "\n".join(hallados)
 
 
+def test_la_guarda_lee_las_plantillas_que_dicen_el_equivalente():
+    """El control positivo: el recorrido sí da las plantillas que deciden el equivalente por la
+    unidad de compra; si no diera ninguna, la guarda pasaría sin haber leído nada."""
+    leidas = {ruta.relative_to(RAIZ).as_posix() for ruta in _archivos("*.html")}
+    del_equivalente = {
+        "almacen/templates/almacen/salida.html",
+        "compras/templates/compras/recepcion.html",
+        "compras/templates/compras/requisicion.html",
+    }
+
+    assert del_equivalente <= leidas
+    for relativo in del_equivalente:
+        assert "unidad_de_compra_id" in (RAIZ / relativo).read_text(encoding="utf-8"), relativo
+
+
 def test_la_guarda_falla_con_la_comparacion_y_pasa_sin_ella():
     por_factor = (
         '{{ a.cantidad|cifra }} {{ a.unidad }}{% if a.factor != 1 %}<span class="tenue">'
