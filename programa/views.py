@@ -224,9 +224,11 @@ def _cambios(request, la_hoja: hoja.Hoja) -> list[Cambio]:
         fila = la_hoja.fila(pk) if pk is not None else None
         try:
             semana = datetime.date.fromisoformat(inicio)
-            paso = int(valor) if valor else None
         except ValueError:
-            raise ProgramaRechazado(["Elige el paso de cada semana: 25, 50, 75 o 100 %."]) from None
+            semana = None
+        paso = enviados.entero(valor)  # vacío: None, sin actividad
+        if semana is None or (valor and paso is None):
+            raise ProgramaRechazado(["Elige el paso de cada semana: 25, 50, 75 o 100 %."])
         if fila is None:
             raise ProgramaRechazado(["Esa partida no es de esta hoja."])
         cambios.append(Cambio(fila.partida, la_hoja.lote, semana, paso))

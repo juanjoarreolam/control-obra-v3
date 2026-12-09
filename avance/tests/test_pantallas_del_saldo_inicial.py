@@ -815,6 +815,22 @@ def test_todo_al_100_hasta_una_partida_que_no_es_del_lote_lo_rechaza_sin_guardar
     assert [f.paso for f in saldo_inicial.filas(a.presupuesto, a.lote)[:3]] == [100, 100, 40]
 
 
+@pytest.mark.parametrize("hasta", ["", " ", " \t "], ids=["vacio", "un-espacio", "espacios"])
+def test_un_hasta_vacio_o_de_solo_espacios_se_ignora(client, tres, hasta):
+    """Sin partida en `hasta` no hay atajo: se guarda lo escrito en cada una. Ningún navegador
+    manda un `hasta` de espacios; si llega, es como no mandarlo."""
+    _, _, diez = tres
+    a, b, c = diez[:3]
+    url = reverse("avance:saldo_del_lote", args=[a.presupuesto.pk, a.lote_id])
+
+    respuesta = client.post(
+        url, {**_otra(a, "33"), **_otra(b, "67"), **_otra(c, "40"), "hasta": hasta}
+    )
+
+    assert respuesta.status_code == 302
+    assert [f.paso for f in saldo_inicial.filas(a.presupuesto, a.lote)[:3]] == [33, 67, 40]
+
+
 def test_el_cierre_vuelve_capturas_el_33_y_el_100_y_nada_del_0(client, tres, time_machine):
     time_machine.move_to(datetime.datetime(2026, 10, 20, 15, tzinfo=datetime.UTC), tick=False)
     obra, _, diez = tres

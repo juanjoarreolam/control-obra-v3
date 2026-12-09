@@ -344,7 +344,11 @@ def test_una_celda_de_una_partida_que_no_es_un_pk_se_rechaza_como_una_de_otra_ho
     assert programado(muros) == {1: 50}
 
 
-@pytest.mark.parametrize("paso", NO_SE_LEEN, ids=IDS)
+# «+50» y el 50 en dígitos arábigos orientales los leía `int` como 50; el paso lo lee
+# `cuentas.enviados`, como el de la hoja devuelta con el error: solo dígitos ASCII.
+@pytest.mark.parametrize(
+    "paso", [*NO_SE_LEEN, "+50", "\u0665\u0660"], ids=[*IDS, "con-signo", "arabigo"]
+)
 def test_un_paso_que_no_es_un_entero_se_rechaza_y_vuelve_sin_marcar(client, g, paso):
     muros = g.muros(1)
     client.force_login(g.residente)
@@ -355,9 +359,21 @@ def test_un_paso_que_no_es_un_entero_se_rechaza_y_vuelve_sin_marcar(client, g, p
     assert texto(elemento(respuesta.text, "[data-rechazo]")) == (
         "Elige el paso de cada semana: 25, 50, 75 o 100 %."
     )
-    assert f'name="{_campo(muros, 1)}" value="50"' in respuesta.text
-    assert not re.search(rf'name="{_campo(muros, 1)}" value="\d+" checked', respuesta.text)
+    renglon = elemento(respuesta.text, f"#partida-{muros.pk}")
+    assert f'name="{_campo(muros, 1)}" value="50"' in renglon
+    assert not re.search(rf'name="{_campo(muros, 1)}" value="\d+" checked', renglon)
     assert programado(muros) == {}
+
+
+def test_un_paso_con_espacios_alrededor_se_lee(client, g):
+    """Control del de arriba: el lector común tolera espacios alrededor, como `int`."""
+    muros = g.muros(1)
+    client.force_login(g.residente)
+
+    respuesta = client.post(_url_del_lote(muros), {_campo(muros, 1): " 50 "})
+
+    assert respuesta.status_code == 302
+    assert programado(muros) == {1: 50}
 
 
 def test_solo_se_ofrecen_los_pasos_que_superan_el_avance(client, g, archivos_en_memoria):
