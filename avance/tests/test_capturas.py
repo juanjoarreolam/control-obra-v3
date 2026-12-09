@@ -3,7 +3,9 @@
 En la obra sintética (`compras.tests.utiles.arboleda`) cada «Entrega de Edificio n» es un lote
 con «Muros» y «Cimentación» como partidas de control."""
 
+import builtins
 import datetime
+from decimal import Decimal as D
 
 import pytest
 from django.db import IntegrityError, connection, transaction
@@ -911,12 +913,41 @@ def test_un_porcentaje_entero_de_0_a_100_es_valido(valor):
     assert reglas.porcentaje_escrito(str(valor)) == valor
 
 
-@pytest.mark.parametrize("escrito", ["-1", "101", "40.5", "abc", ""])
+@pytest.mark.parametrize("escrito", ["-1", "101", "40.5", "abc", "", "1e3", "1e1000000"])
 def test_lo_que_no_es_un_porcentaje_entero_de_0_a_100_se_rechaza_con_su_porque(escrito):
     with pytest.raises(reglas.PorcentajeInvalido) as rechazo:
         reglas.porcentaje_escrito(escrito)
 
     assert str(rechazo.value) == reglas.POR_PORCENTAJE == "El avance es un % entero de 0 a 100."
+
+
+@pytest.mark.parametrize(("escrito", "valor"), [("40", 40), ("100", 100), ("1e2", 100)])
+def test_el_porcentaje_escrito_se_lee_con_su_exponente(escrito, valor):
+    assert reglas.porcentaje_escrito(escrito) == valor
+
+
+def test_un_exponente_absurdo_se_rechaza_antes_de_convertirlo_a_entero(monkeypatch):
+    """«1e1000000» vale un entero de un millón de cifras: convertirlo tarda unos 20 s. El rechazo
+    sale antes de pedirle a `int` el entero (un espía que se comporta como `int`)."""
+    convertidos = []
+
+    class _ComoInt(type):
+        def __instancecheck__(cls, valor):
+            return isinstance(valor, builtins.int)
+
+        def __call__(cls, valor, *demas):
+            convertidos.append(valor)
+            return builtins.int(valor, *demas)
+
+    monkeypatch.setattr(reglas, "int", _ComoInt("int", (), {}), raising=False)
+
+    with pytest.raises(reglas.PorcentajeInvalido):
+        reglas.porcentaje_escrito("1e1000000")
+
+    assert convertidos == []
+    # Control: el espía sí ve la conversión de un % que vale.
+    assert reglas.porcentaje_escrito("1e2") == 100
+    assert convertidos == [D("1e2")]
 
 
 @pytest.mark.parametrize("valor", [-1, 101, 40.5, "40", None])

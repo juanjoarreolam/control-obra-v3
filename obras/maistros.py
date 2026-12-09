@@ -17,6 +17,7 @@ maistro sirve para una captura, `avance.capturas`.
 
 from django.db import transaction
 
+from cuentas import enviados
 from obras.models import Maistro, Obra
 
 
@@ -37,8 +38,7 @@ def del_formulario(valor) -> Maistro | None:
 
 def pk_del_formulario(valor) -> int | None:
     """El pk que manda un selector (texto, o ya un número); None si viene vacío o no es un pk."""
-    valor = str(valor or "").strip()
-    return int(valor) if valor.isdigit() else None
+    return enviados.entero(valor)
 
 
 def todos():

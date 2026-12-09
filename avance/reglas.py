@@ -96,9 +96,9 @@ def porcentaje_escrito(texto) -> int:
         raise PorcentajeInvalido() from None
     if not leido.is_finite() or leido != leido.to_integral_value():
         raise PorcentajeInvalido()
-    if not es_porcentaje(valor := int(leido)):
+    if not 0 <= leido <= 100:  # antes de `int`: «1e1000000» sería un entero de un millón de cifras
         raise PorcentajeInvalido()
-    return valor
+    return int(leido)
 
 
 def porcentaje_elegido(eleccion, otro="") -> int | None:
