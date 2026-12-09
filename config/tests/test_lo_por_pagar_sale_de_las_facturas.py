@@ -77,6 +77,7 @@ def test_contar_hace_las_mismas_consultas_con_egresos_que_acreditan_facturas_que
     ca2 = cumbres.pedido(2, "4640.00")  # $2,320.00 facturados y acreditados a medias
     cumbres.egreso(89, "580.00", cumbres.factura(ca2, 3, "2320.00", fecha=DE_F2))
 
+    # Decisión del dueño (P1, ADR 0029): este pedido lo decide la base, sin consultas de más.
     assert _consultas(pendientes.contar, a.contabilidad) == sin_egresos
     # Control: los egresos sí restan, y las dos obras tienen su pendiente.
     assert _lo_por_pagar(a.contabilidad) == {a.obra: "$4,352.50", cumbres.obra: "$4,060.00"}
@@ -100,6 +101,8 @@ def test_la_obra_cuyo_unico_pedido_quedo_saldado_con_un_egreso_no_tiene_el_pendi
     cumbres.egreso(90, "1160.00", cumbres.factura(ca3, 4, "2320.00", fecha=DE_F2))
     cumbres.pagar(ca3, "1000.00")  # a este le faltan $160.00
 
+    # Decisión del dueño (P1, ADR 0029): leerlos cuesta consultas fijas (de 15 a 22), no por
+    # pedido; copiar el cuadre en SQL o guardar el por pagar irían contra el ADR.
     assert _consultas(pendientes.contar, a.contabilidad) == con_uno
     assert _lo_por_pagar(a.contabilidad) == {a.obra: "$5,512.50", cumbres.obra: "$160.00"}
     # El saldado no se cuenta entre los que deben.

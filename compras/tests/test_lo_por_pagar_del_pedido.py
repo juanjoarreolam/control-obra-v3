@@ -351,6 +351,7 @@ def test_al_pedido_que_debe_mas_de_lo_que_cobran_sus_facturas_acreditadas_lo_dec
     a.egreso(88, "1160.00", f1)
 
     # Dos consultas: la de los que habría que leer, que no trae ninguno, y la de los que deben.
+    # Decisión del dueño (P1, ADR 0029): este pedido lo decide la base, sin consultas de más.
     assert _con_saldo_y_sus_consultas() == sin_egreso == ({ca1}, 2)
     assert por_pagar.de(ca1).por_pagar == D("4352.50")  # control: el egreso sí resta
 
@@ -389,5 +390,7 @@ def test_al_pedido_cuyo_saldo_depende_de_sus_egresos_lo_decide_la_lectura_sean_c
     con_saldo, consultas = _con_saldo_y_sus_consultas()
     assert con_saldo == {ca1, ca4, ca6}
     # A los que lee los lee juntos: con cinco hace las mismas consultas que con dos.
+    # Decisión del dueño (P1, ADR 0029): el costo es fijo, no crece con los pedidos; copiar el
+    # cuadre en SQL o guardar el por pagar irían contra el ADR.
     assert (con_dos[0], consultas) == ({ca1}, con_dos[1])
     assert consultas > 2  # control: sí leyó

@@ -1382,7 +1382,9 @@ def test_contar_es_una_consulta_mas_una_pregunta_de_permisos_por_accion(
     # que vuelve a preguntar aunque los pedidos por recibir ya lo hayan hecho. Y 1 de lo por pagar
     # (#40): la de los pedidos cuyo saldo depende de sus egresos, que decide la lectura
     # (`compras.por_pagar.con_saldo`). El pedido emitido tiene un egreso que acredita su factura,
-    # y lo decide la base: debe más de lo que esa factura cobra.
+    # y lo decide la base: debe más de lo que esa factura cobra. Decisión del dueño (P1, ADR 0029):
+    # un pedido cuyo saldo depende de sus egresos sube la cuenta en consultas fijas, sean cuantos
+    # sean (ver `test_lo_por_pagar_sale_de_las_facturas`); no se copia el cuadre en SQL.
     assert _consultas(pendientes.contar, todos) <= 21
     assert _consultas(pendientes.contar, g.residente) <= 21
     # Control: el pedido con el egreso sí está en lo por pagar, con lo que el egreso le dejó.
