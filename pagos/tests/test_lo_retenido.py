@@ -157,9 +157,7 @@ def test_valle_con_su_fondo_en_cero_no_se_ofrece_y_norte_con_250_al_alta_si(c):
     assert lo_por_pagar.empresas(c.contabilidad) == [c.robledo, norte, c.cima, SIN_EMPRESA]
     # Los dos contratos entran a lo retenido: el de Valle, con su fondo en cero.
     con_valle = lo_retenido.de(c.contabilidad, empresa=valle)
-    assert [f[2:] for f in _filas(con_valle)] == [
-        ("C-2", FONDO, D("0.00"), D("0.00"), D("0.00"))
-    ]
+    assert [f[2:] for f in _filas(con_valle)] == [("C-2", FONDO, D("0.00"), D("0.00"), D("0.00"))]
 
 
 def test_lo_que_retuvo_una_estimacion_autorizada_tambien_ofrece_su_empresa(c):

@@ -40,4 +40,3 @@ def empresas(usuario):
 
 def _de_sus_obras(usuario):
     return ContratoConContratista.objects.filter(obra__in=acceso.PAGOS.obras_donde_abre(usuario))
-

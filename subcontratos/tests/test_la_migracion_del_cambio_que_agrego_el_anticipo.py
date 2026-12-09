@@ -143,6 +143,7 @@ def test_con_el_mismo_monto_y_fecha_que_uno_del_alta_el_cambio_se_queda_con_el_m
     assert [_cambio_de(pk) for pk in del_2] == [CambioAlContrato.objects.get(pk=el_2)] * 2
     assert _cambio_de(del_alta_del_c2) is None
 
+
 @transaccional
 def test_el_del_alta_igual_a_uno_que_un_cambio_agrego_y_otro_quito_queda_sin_cambio(
     obra, control, direccion
