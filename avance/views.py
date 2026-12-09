@@ -393,7 +393,7 @@ def _selector_de_maistro(obra, pares, donde, *, elegido=None) -> dict:
     return {
         "pide_maistro": True,
         "maistros": activos,
-        "maistro_elegido": maistros.pk_del_formulario(elegido),
+        "maistro_elegido": enviados.entero(elegido),
         "con_maistro": {partida for partida, _ in con_maistro},
     }
 

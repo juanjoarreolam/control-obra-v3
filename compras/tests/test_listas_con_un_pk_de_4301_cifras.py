@@ -77,7 +77,9 @@ def test_agregar_por_insumo_ignora_el_insumo_de_4301_cifras_en_los_tres_pasos(cl
 
     paso_1 = _por_insumo(client, borrador, {"insumo": insumos})
     paso_2 = _por_insumo(client, borrador, {"insumo": insumos, "lotes": "1"})
-    paso_3 = _por_insumo(client, borrador, {"insumo": insumos, "lote": [lote.pk], "cantidades": "1"})
+    paso_3 = _por_insumo(
+        client, borrador, {"insumo": insumos, "lote": [lote.pk], "cantidades": "1"}
+    )
 
     assert paso_1.status_code == paso_2.status_code == paso_3.status_code == 200
     # Control: el cemento cuenta en cada paso.

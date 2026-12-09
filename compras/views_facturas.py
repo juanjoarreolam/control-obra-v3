@@ -92,7 +92,7 @@ def ligar_factura(request, pk):
     acceso.FACTURAS.exigir_en_alguna(request.user, envia=True)
     factura = get_object_or_404(bandeja_de_facturas.mostrados(), pk=pk)
     a_la_factura = _en_la_bandeja(factura, elegida=factura)
-    pedido = Pedido.objects.filter(pk=enviados.entero(request.POST.get("pedido"))).first()
+    pedido = enviados.elegido(Pedido.objects, request.POST.get("pedido"))
     if pedido is None:
         messages.error(request, "Elige el pedido al que se liga la factura.")
         return redirect(a_la_factura)

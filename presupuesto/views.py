@@ -45,9 +45,9 @@ def revisar(request, pk):
     archivo = get_object_or_404(ArchivoSubido.objects.select_related("obra"), pk=pk)
     PUBLICACION.exigir(request.user, archivo.obra, envia=request.method == "POST")
     datos = request.POST if request.method == "POST" else request.GET
-    elegido = Presupuesto.objects.filter(
-        obra=archivo.obra, vigente__isnull=False, pk=enviados.entero(datos.get("destino"))
-    ).first()
+    elegido = enviados.elegido(
+        Presupuesto.objects.filter(obra=archivo.obra, vigente__isnull=False), datos.get("destino")
+    )
     # Con un POST, sin los avisos de las partidas: el formulario de publicación no los usa, y si la
     # publicación sale bien no se pintan. `publicar` usa esta misma revisión.
     publica = request.method == "POST"
@@ -212,9 +212,9 @@ def partidas_de_control(request, pk):
         Presupuesto.objects.select_related("obra"), pk=pk, vigente__isnull=False
     )
     edita = PARTIDAS.exigir(request.user, elegido.obra)
-    lote = Lote.objects.filter(
-        renglon__presupuesto=elegido, pk=enviados.entero(request.GET.get("lote"))
-    ).first()
+    lote = enviados.elegido(
+        Lote.objects.filter(renglon__presupuesto=elegido), request.GET.get("lote")
+    )
     if request.method == "POST":
         PARTIDAS.exigir(request.user, elegido.obra, envia=True)
         if "quitar" in request.POST:

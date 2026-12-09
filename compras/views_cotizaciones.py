@@ -261,8 +261,7 @@ def _comparativo(request, item):
     obra = item.obra
     elige = PEDIDOS.exigir(request.user, obra, envia=request.method == "POST")
     if request.method == "POST":
-        pk = enviados.entero(request.POST.get("proveedor"))
-        elegido = Proveedor.objects.filter(pk=pk).first() if pk is not None else None
+        elegido = enviados.elegido(Proveedor.objects, request.POST.get("proveedor"))
         try:
             if elegido is None:
                 raise comparativo.EleccionRechazada("Elige un proveedor.")
