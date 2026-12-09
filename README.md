@@ -951,10 +951,10 @@ un destajo. Dominio en `subcontratos.estimaciones` y `subcontratos.caratula`.
   en las por autorizar ni en el borrador), lo devuelto y lo por devolver, con el total por
   contratista dentro de cada obra, el de cada obra y el general (`subcontratos.retenido`, con la
   aritmética de la carátula; `pagos.lo_retenido` elige los contratos con los filtros de empresa,
-  «Sin empresa» incluida, y de obra). Una retención devuelta de más (una liberación que la
-  migración pasó a devolución, de un contrato sin lo retenido a la fecha de alta) queda en $0.00
-  por devolver, como en la carátula y en la devolución, no resta de los totales ni del pasivo del
-  reporte de pagos y su renglón lo dice con la misma nota: «Se le devolvió más de lo retenido.».
+  «Sin empresa» incluida, y de obra). Una retención devuelta de más (de dónde sale lo dice
+  «Carátula», arriba) queda en $0.00 por devolver, como en la carátula y en la devolución, no resta
+  de los totales ni del pasivo del reporte de pagos y su renglón lo dice con la misma nota: «Se le
+  devolvió más de lo retenido.».
   El contrato sigue mostrando sus retenciones y lo retenido a la fecha de alta, y la carátula de
   cada estimación, lo retenido, lo devuelto y lo por devolver de cada una.
 - **Enviar** congela renglones y carátula, con cada retención y sus devoluciones: un cambio

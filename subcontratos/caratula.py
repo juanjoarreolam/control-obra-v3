@@ -147,11 +147,10 @@ class SaldoDeRetencion:
     """Lo que lleva una retención del contrato: lo retenido (con lo de la fecha de alta), lo
     devuelto y lo que le queda por devolver, que nunca es menos de cero.
 
-    Si se le devolvió más de lo retenido (`devuelto_de_mas`: una liberación que la migración
-    `0012` pasó a devolución, de un contrato al que no se le capturó lo retenido a la fecha de
-    alta), lo por devolver es cero. Este es el único piso y el único predicado: la carátula, la
-    devolución del borrador (su selector y su tope), Lo retenido y el pasivo del reporte de pagos
-    los leen de aquí."""
+    Si se le devolvió más de lo retenido (`devuelto_de_mas`), lo por devolver es cero: este es el
+    único piso y el único predicado, y quien lee el saldo no pone otro. La app no deja devolver más
+    de lo retenido; así quedó un contrato al que la migración `0012` le pasó una liberación a
+    devolución sin tener capturado lo retenido a la fecha de alta."""
 
     retencion: RetencionDelContrato
     retenido: Decimal

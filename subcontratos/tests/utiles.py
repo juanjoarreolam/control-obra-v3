@@ -164,10 +164,9 @@ def autorizada_a_mano(
 
 def devolucion_en_la_base(estimacion, nombre: str, monto: str) -> DevolucionDeRetencion:
     """Una devolución de `monto` de la retención `nombre` de su contrato en `estimacion`, puesta
-    directo en la base, sin el tope de la app: así se arma lo devuelto de más. La app no deja
-    devolver más de lo retenido (`estimaciones.agregar_devolucion`), pero así quedó un contrato al
-    que la migración `0012` le pasó una liberación a devolución sin tener capturado lo retenido a la
-    fecha de alta."""
+    directo en la base, sin el tope de la app: así se arma lo devuelto de más, que la app no deja
+    capturar (`estimaciones.agregar_devolucion`). De dónde sale lo dice
+    `caratula.SaldoDeRetencion`."""
     return DevolucionDeRetencion.objects.create(
         estimacion=estimacion,
         retencion=estimacion.contrato.retenciones.get(nombre=nombre),
