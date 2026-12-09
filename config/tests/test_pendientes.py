@@ -25,15 +25,18 @@ from compras import (
     bolsa,
     cotizaciones,
     empresas,
+    facturas,
     pagos,
     pedidos,
+    por_pagar,
     proveedores,
     recepciones,
     requisiciones,
 )
 from compras.cotizaciones import Precio
-from compras.models import EstadoDePedido
+from compras.models import Comprobante, EstadoDePedido, Pedido, Proveedor, SituacionDeLaFactura
 from compras.tests import test_ajuste_de_iva as ajuste_de_iva
+from compras.tests.cfdis import EMISOR, RECEPTOR, egreso_por, factura_por
 from compras.tests.utiles import arboleda, pedido_de_cemento_en_kilos
 from config import pendientes
 from config.pendientes import Firma
@@ -406,7 +409,7 @@ def test_lo_por_pagar_de_la_obra_le_espera_a_contabilidad_con_el_saldo(g, robled
     pendiente = _uno(contabilidad, "Lo por pagar")
     assert (pendiente.cifra, pendiente.unidad) == ("$678.60", "")
     assert pendiente.titulo == "Cemex"
-    assert pendiente.url == reverse("compras:pagos", args=[g.obra.pk])
+    assert pendiente.url == f"{reverse('pagos:lo_por_pagar')}?obra={g.obra.pk}"
     assert not any(q == "Lo por pagar" for q, _ in _que(g.compras))
 
     pagos.registrar(contabilidad, pedido, fecha=HOY, monto=D("600"), referencia="SPEI 1")
@@ -416,22 +419,43 @@ def test_lo_por_pagar_de_la_obra_le_espera_a_contabilidad_con_el_saldo(g, robled
     assert pendientes.de(contabilidad) == []
 
 
-def test_quien_registra_pagos_sin_ver_costos_ve_cuantos_documentos(g, robledo, admin):
+def test_quien_registra_pagos_sin_ver_costos_no_tiene_lo_por_pagar(g, robledo, admin, contabilidad):
+    """Pagos exige ver costos (spec #35, #46): sin ellos, quien registra pagos en la obra ya no
+    tiene el pendiente; antes lo tenía con el número de documentos."""
     paga = con_rol(admin, crear_usuario("paga"), g.obra, "pagos.registrar")
     utiles.pedido(g, robledo)
 
-    pendiente = _uno(paga, "Lo por pagar")
+    assert "Lo por pagar" not in {p.que for p in pendientes.de(paga)}
+    assert pendientes.contar(paga) == len(pendientes.de(paga))
+    # Control: contabilidad sí lo tiene, en la misma obra.
+    assert _uno(contabilidad, "Lo por pagar").obra == g.obra
 
-    assert (pendiente.cifra, pendiente.unidad) == ("1", "documento")
-    assert pendiente.detalle == "1 pedido con saldo por pagar"
+
+def test_el_pendiente_de_lo_por_pagar_lleva_a_pagos_con_la_obra_elegida(
+    client, g, robledo, contabilidad
+):
+    utiles.pedido(g, robledo)
+    client.force_login(contabilidad)
+
+    pagos_de_la_obra = client.get(_uno(contabilidad, "Lo por pagar").url)
+
+    assert pagos_de_la_obra.status_code == 200
+    filtro = elemento(pagos_de_la_obra.text, "[data-filtro-de-obra]")
+    elegida = elemento(filtro, f"[data-opcion={g.obra.pk}]")
+    assert "selected" in elegida
+    assert g.obra.nombre in elegida
+    # Control: la opción «Todas» no va elegida.
+    todas = elementos(filtro, "[data-opcion]")[0]
+    assert "Todas" in todas
+    assert "selected" not in todas
 
 
 def test_lo_por_pagar_no_cuenta_el_pedido_por_autorizar_y_lo_cuenta_al_autorizarlo(
     g, robledo, contabilidad, admin
 ):
-    """El pedido por autorizar es vigente pero no tiene folio: `_con_saldo` lo deja fuera solo por
-    eso. Sin ese filtro, contabilidad vería $1,809.60 y 2 pedidos desde antes de autorizarlo."""
-    paga = con_rol(admin, crear_usuario("paga"), g.obra, "pagos.registrar")
+    """El pedido por autorizar es vigente pero no tiene folio: `por_pagar.con_saldo` lo deja fuera
+    solo por eso. Sin ese filtro, contabilidad vería $1,809.60 y 2 pedidos desde antes de
+    autorizarlo."""
     utiles.por_autorizar(g)
     por_autorizar = utiles.pedido(g, robledo, bultos="5")  # 975.00 + 156.00 de IVA = 1,131.00
     g.obra.umbral_de_autorizacion = D("50000")
@@ -442,16 +466,12 @@ def test_lo_por_pagar_no_cuenta_el_pedido_por_autorizar_y_lo_cuenta_al_autorizar
     pendiente = _uno(contabilidad, "Lo por pagar")
     assert pendiente.cifra == "$678.60"
     assert pendiente.detalle == "1 pedido con saldo por pagar"
-    sin_costos = _uno(paga, "Lo por pagar")
-    assert (sin_costos.cifra, sin_costos.unidad) == ("1", "documento")
 
     pedidos.autorizar(g.direccion, por_autorizar)
 
     pendiente = _uno(contabilidad, "Lo por pagar")
     assert pendiente.cifra == "$1,809.60"
     assert pendiente.detalle == "2 pedidos con saldo por pagar"
-    sin_costos = _uno(paga, "Lo por pagar")
-    assert (sin_costos.cifra, sin_costos.unidad) == ("2", "documentos")
 
 
 def test_el_saldo_por_pagar_se_redondea_como_el_del_pedido(g, robledo, contabilidad):
@@ -582,7 +602,7 @@ def test_el_anticipo_de_un_contrato_autorizado_queda_por_pagar_con_iva(g, contab
     pendiente = _uno(contabilidad, "Lo por pagar")
     assert (pendiente.cifra, pendiente.titulo) == ("$34,800.00", "Block y Acabados del Norte")
     assert pendiente.detalle == "1 anticipo con saldo por pagar"
-    assert pendiente.url == reverse("compras:pagos", args=[g.obra.pk])
+    assert pendiente.url == f"{reverse('pagos:lo_por_pagar')}?obra={g.obra.pk}"
     assert pendientes.contar(contabilidad) == len(pendientes.de(contabilidad))
 
     pagos_de_contratos.registrar(
@@ -662,11 +682,10 @@ def test_pedidos_y_contratos_con_saldo_son_un_solo_pendiente_por_obra(
     assert pendiente.cifra == "$35,478.60"  # 678.60 + 34 800
     assert pendiente.titulo == "Cemex y Block y Acabados del Norte"
     assert pendiente.detalle == "1 pedido y 1 anticipo con saldo por pagar"
+    assert pendientes.contar(contabilidad) == len(pendientes.de(contabilidad)) == 1
+    # Sin ver costos, quien registra pagos no tiene el pendiente (spec #35, #46).
     paga = con_rol(admin, crear_usuario("paga"), g.obra, "pagos.registrar")
-    sin_costos = _uno(paga, "Lo por pagar")
-    assert (sin_costos.cifra, sin_costos.unidad) == ("2", "documentos")
-    for usuario in (contabilidad, paga):
-        assert pendientes.contar(usuario) == len(pendientes.de(usuario)) == 1
+    assert pendientes.contar(paga) == len(pendientes.de(paga)) == 0
 
 
 # Contratos con contratistas y cambios al contrato por autorizar.
@@ -1323,22 +1342,53 @@ def test_las_consultas_del_administrador_no_crecen_con_sus_pendientes(
     assert _consultas(funcion, admin) == con_pocos
 
 
+def _con_una_factura_y_un_egreso(admin, compras, pedido) -> None:
+    """Al `pedido` (3 bultos a 195 más IVA: 678.60) `compras` le liga la factura de dos de sus
+    bultos (452.40), y `admin` sube un egreso de 100 que la acredita: debe 578.60."""
+    Proveedor.objects.filter(pk=pedido.proveedor_id).update(rfc=EMISOR)
+    pedido.proveedor.refresh_from_db()
+
+    def subir(nombre: str, xml: bytes) -> Comprobante:
+        receptor = f'Rfc="{RECEPTOR}"'.encode()
+        assert receptor in xml
+        xml = xml.replace(receptor, f'Rfc="{pedido.empresa.rfc}"'.encode())
+        (subida,) = facturas.subir(admin, [(nombre, xml)])
+        assert subida.que_paso == facturas.QuePaso.NUEVA, subida
+        return Comprobante.objects.get(pk=subida.comprobante.pk)
+
+    factura = subir("F1.xml", factura_por(1, "390.00", "62.40"))
+    if factura.situacion != SituacionDeLaFactura.LIGADA:
+        facturas.ligar(compras, factura, pedido)
+    subir("E88.xml", egreso_por(88, "100.00", "0.00", (("01", factura.uuid),)))
+    assert por_pagar.de(pedido).por_pagar == D("578.60")
+
+
 def test_contar_es_una_consulta_mas_una_pregunta_de_permisos_por_accion(
-    g, robledo, almacenista, contabilidad, archivos_en_memoria
+    admin, g, robledo, almacenista, contabilidad, archivos_en_memoria
 ):
     utiles.de_todo(g, robledo, almacenista, contabilidad, archivos_en_memoria)
+    emitido = Pedido.objects.get(obra=g.obra, estado=EstadoDePedido.EMITIDO)
+    _con_una_factura_y_un_egreso(admin, g.compras, emitido)
     todos = crear_usuario("todo-en-todas")
     for rol in ("direccion", "compras", "almacenista", "contabilidad"):
         asignar(todos, rol)
 
-    # 8 acciones, 6 autorizaciones (¿hay algo suyo?) y el conteo de todas las fuentes juntas,
+    # 9 acciones (lo por pagar pide además ver costos, spec #35), 6 autorizaciones (¿hay algo
+    # suyo?) y el conteo de todas las fuentes juntas,
     # más 3 de la familia de las estimaciones de subcontrato (#272): la estimación por autorizar
     # solo espera donde se abre (`obras_donde_abre`: ver o autorizar contratos con contratistas, y
     # ver costos), que pregunta por sus tres permisos. Y 2 de las familias de los conteos en
     # captura (`almacen.acceso.conteos_que_captura`, #298): solicitar ajustes y editar el almacén,
-    # que vuelve a preguntar aunque los pedidos por recibir ya lo hayan hecho.
-    assert _consultas(pendientes.contar, todos) <= 20
-    assert _consultas(pendientes.contar, g.residente) <= 20
+    # que vuelve a preguntar aunque los pedidos por recibir ya lo hayan hecho. Y 1 de lo por pagar
+    # (#40): la de los pedidos cuyo saldo depende de sus egresos, que decide la lectura
+    # (`compras.por_pagar.con_saldo`). El pedido emitido tiene un egreso que acredita su factura,
+    # y lo decide la base: debe más de lo que esa factura cobra. Decisión del dueño (P1, ADR 0029):
+    # un pedido cuyo saldo depende de sus egresos sube la cuenta en consultas fijas, sean cuantos
+    # sean (ver `test_lo_por_pagar_sale_de_las_facturas`); no se copia el cuadre en SQL.
+    assert _consultas(pendientes.contar, todos) <= 21
+    assert _consultas(pendientes.contar, g.residente) <= 21
+    # Control: el pedido con el egreso sí está en lo por pagar, con lo que el egreso le dejó.
+    assert _uno(contabilidad, "Lo por pagar").cifra == "$578.60"
 
 
 # El anticipo de un contrato que ya iba (spec #805, F1): «Lo por pagar» lo cuenta como Pagos del
@@ -1389,9 +1439,8 @@ def test_lo_por_pagar_no_cuenta_el_anticipo_de_antes_del_alta_del_que_ya_iba(
     assert (pendiente.cifra, pendiente.detalle) == ("$34,800.00", "1 anticipo con saldo por pagar")
     assert pendiente.titulo == "Block y Acabados del Norte"
     assert "Herrería Hermanos Soto" not in pendiente.titulo
-    paga = con_rol(admin, crear_usuario("paga"), g.obra, "pagos.registrar")
-    sin_costos = _uno(paga, "Lo por pagar")
-    assert (sin_costos.cifra, sin_costos.unidad) == ("1", "documento")
+    paga = con_rol(admin, crear_usuario("paga"), g.obra, "pagos.registrar", "costos.ver")
+    assert _uno(paga, "Lo por pagar").cifra == "$34,800.00"
     for usuario in (contabilidad, paga):
         assert pendientes.contar(usuario) == len(pendientes.de(usuario)) == 1
 

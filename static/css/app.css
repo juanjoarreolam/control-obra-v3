@@ -70,6 +70,8 @@
      hoja y el cromo, para que se vea al sol. El ámbar 400 da 2.6:1 sobre blanco; el 500, 3.8:1. */
   --neutral-dot: var(--neutro-500);
   --warning-dot: var(--ambar-500);
+  /* La próxima semana de lo por pagar (amarillo): 3.8:1 sobre la hoja; en oscuro, 8.6:1. */
+  --upcoming-dot: #9A8100;
   /* El chevrón del select es una imagen y no lee currentColor: lleva la tinta tenue del tema. */
   --flecha-select: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23595E64' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
 
@@ -116,7 +118,7 @@
     --success: var(--verde-400); --success-bg: #11220A; --success-text: var(--verde-300); --success-fill: var(--verde-400);
     --warning: var(--ambar-300); --warning-bg: #2A1A05; --warning-text: var(--ambar-300); --warning-line: var(--ambar-800);
     --info: var(--azul-400); --info-bg: #0B2240; --info-text: var(--azul-300);
-    --warning-dot: var(--ambar-400);
+    --warning-dot: var(--ambar-400); --upcoming-dot: #D9B400;
     --flecha-select: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23A0A5AC' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
     --sombra-panel: 0 0 0 1px rgb(0 0 0 / 0.2);
     --sombra-flota: 0 12px 32px -8px rgb(0 0 0 / 0.6);
@@ -134,7 +136,7 @@
   --success: var(--verde-400); --success-bg: #11220A; --success-text: var(--verde-300); --success-fill: var(--verde-400);
   --warning: var(--ambar-300); --warning-bg: #2A1A05; --warning-text: var(--ambar-300); --warning-line: var(--ambar-800);
   --info: var(--azul-400); --info-bg: #0B2240; --info-text: var(--azul-300);
-  --warning-dot: var(--ambar-400);
+  --warning-dot: var(--ambar-400); --upcoming-dot: #D9B400;
   --flecha-select: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23A0A5AC' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
   --sombra-panel: 0 0 0 1px rgb(0 0 0 / 0.2);
   --sombra-flota: 0 12px 32px -8px rgb(0 0 0 / 0.6);
@@ -857,7 +859,7 @@ a.marca:hover { color: var(--text); }
 .tabla tr.renglon--apagado td { color: var(--text-muted); }
 .tabla .celda--oculta, .tabla .celda--fecha, .tabla .celda--estado, .tabla .celda--folio { white-space: nowrap; }
 .tabla .renglon__descripcion { min-width: 14rem; }
-/* Las diferencias del cuadre de un pedido en la lista de pagos (`compras/pagos.html`): una por línea. */
+/* Las diferencias del cuadre de un pedido en el cuadre de los pedidos (`compras/cuadre_de_los_pedidos.html`): una por línea. */
 .tabla .celda--diferencias > * { display: block; }
 .tabla .tenue { display: inline-block; margin-top: 0.0625rem; }
 .tabla td > strong:first-child { font-weight: 550; }
@@ -2194,9 +2196,24 @@ details.desglose[open] > .tabla { margin-top: 0.25rem; }
 .recepcion__foto .foto-de-remision__vista { width: 100%; background: var(--surface-alt); }
 .hoja__lado .vacio { font-size: var(--t-chico); }
 
-/* ───────────── Pagos de la obra: el total por pagar, compacto bajo el título ───────────── */
+/* ───────────── Pagos: el total por pagar, compacto bajo el título, y la proximidad ───────────── */
 .pagos__total { width: fit-content; max-width: 100%; }
 .pagos__total dd { padding-left: 1.5rem; }
+.pagos__fecha { white-space: nowrap; }
+/* La proximidad de lo por pagar: vencido en rojo, esta semana en ámbar, la próxima en amarillo y
+   después sin color, cada una con su punto y su texto. El renglón vencido se tiñe con el velo
+   ámbar de lo que espera, como el de la etiqueta «vencido»; en el celular, como el renglón por
+   autorizar de la lista, el velo va en el renglón y no en cada celda. */
+.proximidad--vencido { --punto: var(--danger); color: var(--danger-text); }
+.proximidad--esta-semana { --punto: var(--warning-dot); color: var(--warning-text); }
+.proximidad--la-proxima { --punto: var(--upcoming-dot); }
+.proximidad--despues { color: var(--text-muted); }
+.proximidad--despues::before { display: none; }
+.tabla tbody tr:has(.proximidad--vencido) > * { background: color-mix(in srgb, var(--warning-bg) 70%, var(--surface)); }
+@media (max-width: 39.99rem) {
+  .tabla--lista tbody tr:has(.proximidad--vencido) { background: color-mix(in srgb, var(--warning-bg) 70%, var(--surface)); }
+  .tabla--lista tbody tr:has(.proximidad--vencido) > * { background: none; }
+}
 
 /* ───────────── Entregas directas: el total por insumo de cada partida ─────────────
    La descripción del insumo se acomoda en varias líneas: la columna de la etiqueta no es
@@ -3723,8 +3740,19 @@ details.cobro-ligadas > summary { width: fit-content; }
 .tabla--adeudos .adeudos__concepto { min-width: 12rem; }
 .tabla--adeudos .adeudos__saldo { font-weight: 550; }
 .tabla--adeudos thead th[colspan] { text-align: right; }
+/* Con el registro, cada documento liga a pagarlo («Pagar», del alto táctil); el elegido, el que se
+   paga, va en velo azul con la raya azul de 2 px a la izquierda (`aria-current`), como el elegido
+   de una lista con detalle. */
+.tabla--adeudos .adeudos__accion { width: 1%; text-align: right; white-space: nowrap; }
+.tabla--adeudos .adeudos__pagar { display: inline-flex; align-items: center; justify-content: center; min-width: var(--tactil); min-height: var(--tactil); font-weight: 500; }
+@media (min-width: 40rem) {
+  .tabla--adeudos tbody tr[aria-current="true"] > * { background: var(--primary-subtle); }
+  .tabla--adeudos tbody tr[aria-current="true"] > :first-child { box-shadow: inset 2px 0 0 var(--primary); }
+}
 @media (max-width: 39.99rem) {
   .tabla--adeudos .adeudos__prefijo { display: none; }
+  .tabla--adeudos .adeudos__accion { width: auto; text-align: left; }
+  .tabla--adeudos tbody tr[aria-current="true"] { background: var(--primary-subtle); box-shadow: inset 2px 0 0 var(--primary); }
 }
 
 /* Imprimir la estimación: una columna, la carátula al final. */

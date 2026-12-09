@@ -10,6 +10,8 @@
     PAGOS            # la abre quien ve o registra pagos; la edita quien los registra
     VEN_EL_CUADRE    # el cuadre de un pedido y «revisar estatus» desde él: quien abre los
                      # pedidos o sus pagos y ve costos, en la obra del pedido
+    CUADRE           # «Cuadre de los pedidos» de la obra: la abre quien ve el cuadre
+                     # (`VEN_EL_CUADRE`); nadie la edita
     FACTURAS         # la bandeja de facturas (General): la abre quien liga facturas en alguna
                      # obra y quien sube facturas; la edita quien liga
     LIGAN_FACTURAS   # ligar una factura a un pedido: quien edita las compras previas (edita
@@ -97,6 +99,8 @@ PAGOS = Familia(
 )
 
 VEN_EL_CUADRE = (PEDIDOS.quien_abre | PAGOS.quien_abre) & Con(Accion.VER_COSTOS)
+
+CUADRE = Familia("Cuadre de los pedidos", abre=VEN_EL_CUADRE)
 
 SUBEN_FACTURAS = Facultad(Accion.SUBIR_FACTURAS)
 

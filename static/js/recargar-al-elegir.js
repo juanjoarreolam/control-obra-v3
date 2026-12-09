@@ -1,5 +1,6 @@
 // Formularios con data-recargar-al-elegir (spec #654). Lo carga templates/base.html en todas las
-// páginas; lo marcan Pagos (compras/pagos.html), el Cumplimiento semanal
+// páginas; lo marcan el Cuadre de los pedidos (compras/cuadre_de_los_pedidos.html), los filtros de
+// Pagos (pagos/_filtros.html), el Cumplimiento semanal
 // (programa/_semana_del_cumplimiento.html), el filtro de lotes (templates/_filtro_de_lotes.html, en
 // las 16 pantallas que lo incluyen), Existencias (almacen/existencias.html), Programa de suministros
 // (programa/suministros.html), el Reporte de costo por partida (reportes/_encabezado.html) y

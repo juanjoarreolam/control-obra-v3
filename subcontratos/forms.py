@@ -1,12 +1,16 @@
+import json
 from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 
 from django import forms
 
+from compras import empresas
 from compras.forms_pagos import FormularioDePago
+from compras.pagos import monto_propuesto
 from cuentas.models import Contratista
 from cuentas.pesos import pesos
+from subcontratos import contratos
 from subcontratos.contratos import RetencionDelAlta
 from subcontratos.models import LARGO_DEL_NOMBRE_DE_RETENCION, RetencionDelContrato, TipoDeContrato
 
@@ -46,6 +50,24 @@ def _descripcion() -> forms.CharField:
     )
 
 
+def _empresa() -> forms.ModelChoiceField:
+    return forms.ModelChoiceField(
+        empresas.todas(),
+        label="Empresa que le paga",
+        empty_label="Elige la empresa",
+        help_text="Desde la que contabilidad le paga al contratista.",
+    )
+
+
+def _dias_de_credito() -> forms.IntegerField:
+    return forms.IntegerField(
+        label="Días de crédito",
+        min_value=0,
+        help_text="0: de contado. Valen para las estimaciones que se autoricen después.",
+        widget=forms.NumberInput(attrs={"inputmode": "numeric", "step": "1"}),
+    )
+
+
 class FormularioDeContrato(forms.Form):
     """El alta y los datos del contrato en borrador."""
 
@@ -53,6 +75,8 @@ class FormularioDeContrato(forms.Form):
     contratista = forms.ModelChoiceField(
         Contratista.objects.order_by("nombre"), label="Contratista"
     )
+    empresa = _empresa()
+    dias_de_credito = _dias_de_credito()
     iva = _porcentaje("% de IVA", help_text="El que lleva el contrato; 0 si no lleva.")
     ya_estimado = _monto(
         "Importe ya estimado a la fecha de alta",
@@ -69,6 +93,20 @@ class FormularioDeContrato(forms.Form):
             "dan por pagados."
         ),
     )
+
+
+def proponer_la_empresa(form: FormularioDeContrato) -> None:
+    """En el campo de la empresa, la que el alta propone a cada contratista
+    (`contratos.empresas_propuestas`): static/js/empresa-del-contratista.js la pone al elegirlo."""
+    propuestas = {str(c): e for c, e in contratos.empresas_propuestas().items()}
+    form.fields["empresa"].widget.attrs["data-empresas-propuestas"] = json.dumps(propuestas)
+
+
+class FormularioDeEmpresaYDias(forms.Form):
+    """La empresa que le paga al contratista y los días de crédito, en cualquier estado."""
+
+    empresa = _empresa()
+    dias_de_credito = _dias_de_credito()
 
 
 # Las filas de retenciones al contratista que ofrecen el alta y los datos en borrador: las del
@@ -332,26 +370,38 @@ def _cero_o_mas(valor) -> None:
         raise forms.ValidationError("Es de cero o más.", code=NEGATIVO)
 
 
-ANTICIPO = "anticipo"
-
-
 class FormularioDePagoDelContrato(FormularioDePago):
     """Un pago del anticipo o de una estimación autorizada: los datos de un pago de pedido más a
-    qué se paga (`documentos`: los de `subcontratos.pagos.cuenta`), con el primero que tiene
-    saldo ya elegido."""
+    qué se paga (`documentos`: los de `subcontratos.pagos.cuenta`), escondido: la pantalla lo
+    elige con la liga «Pagar» de cada documento, que lo pone en la dirección (`?documento=`), y
+    nombra en el encabezado del registro el que lleva escondido (`elegido`). Viene elegido
+    `elegido` (`Documento.valor`) si es uno de ellos; si no, el primero que tiene saldo. Con
+    `propone` (quien ve costos), el monto se abre con el saldo del elegido
+    (`compras.pagos.monto_propuesto`)."""
 
-    documento = forms.ChoiceField(label="Qué se paga")
+    documento = forms.ChoiceField(label="Qué se paga", widget=forms.HiddenInput)
     field_order = ["documento"]
 
-    def __init__(self, *args, documentos, **kwargs):
+    def __init__(self, *args, documentos, elegido: str | None = None, propone: bool, **kwargs):
         super().__init__(*args, **kwargs)
-        valores = [str(d.estimacion.pk) if d.estimacion else ANTICIPO for d in documentos]
-        self._estimaciones = {v: d.estimacion for v, d in zip(valores, documentos, strict=True)}
-        campo = self.fields["documento"]
-        campo.choices = [(v, d.concepto) for v, d in zip(valores, documentos, strict=True)]
-        con_saldo = [v for v, d in zip(valores, documentos, strict=True) if d.saldo > 0]
-        if con_saldo:
-            campo.initial = con_saldo[0]
+        por_valor = {d.valor: d for d in documentos}
+        self._por_valor = por_valor
+        self._estimaciones = {v: d.estimacion for v, d in por_valor.items()}
+        self.opciones = [(v, d.concepto) for v, d in por_valor.items()]
+        self.fields["documento"].choices = self.opciones
+        if elegido not in por_valor:
+            elegido = next((d.valor for d in documentos if d.saldo > 0), None)
+        if elegido is not None:
+            self.fields["documento"].initial = elegido
+            self.fields["monto"].initial = monto_propuesto(
+                por_valor[elegido].saldo, ve_costos=propone
+            )
+
+    @property
+    def elegido(self):
+        """El documento que el registro paga: el que lleva escondido (el que se mandó, si vuelve
+        con su error). None si no es ninguno de `documentos`."""
+        return self._por_valor.get(str(self["documento"].value()))
 
     @property
     def datos_del_pago(self) -> dict:

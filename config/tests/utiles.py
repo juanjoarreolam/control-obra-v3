@@ -20,7 +20,7 @@ from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from presupuesto import vigente
 from subcontratos import contratos as subcontratos
 from subcontratos import estimaciones as estimaciones_de_subcontrato
-from subcontratos.tests.utiles import en_lotes
+from subcontratos.tests.utiles import empresa, en_lotes
 from tests.fotos_de_avance import capturar_con_foto
 
 HOY = datetime.date(2026, 10, 15)
@@ -101,6 +101,8 @@ def contrato_por_autorizar(
         g.obra,
         tipo="destajo",
         contratista=Contratista.objects.get_or_create(nombre=de)[0],
+        empresa=empresa(),
+        dias_de_credito=0,
         iva=iva,
         retenciones=(
             [subcontratos.RetencionDelAlta(subcontratos.RETENCION, retencion)] if retencion else []

@@ -31,6 +31,7 @@ from subcontratos.tests.utiles import (
     con_alcance,
     contratista,
     contrato,
+    empresa,
     en_lotes,
 )
 from tests.elementos import elemento, texto
@@ -71,6 +72,8 @@ def test_control_de_obra_da_de_alta_elige_el_alcance_y_lo_envia(client, obra, co
         {
             "tipo": "destajo",
             "contratista": contratista(BLOCK).pk,
+            "empresa": empresa().pk,
+            "dias_de_credito": "0",
             "iva": "0",
             "ya_estimado": "0",
             "anticipo_por_amortizar": "0",
@@ -310,6 +313,8 @@ def test_en_borrador_el_anticipo_y_los_datos_se_cambian_directo(client, obra, co
         {
             "tipo": "subcontrato",
             "contratista": contratista(BLOCK).pk,
+            "empresa": empresa().pk,
+            "dias_de_credito": "0",
             "iva": "16",
             "ya_estimado": "40000",
             "anticipo_por_amortizar": "12000",

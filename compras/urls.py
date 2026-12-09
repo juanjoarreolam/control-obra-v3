@@ -149,7 +149,7 @@ urlpatterns = [
     path("pedidos/<int:pk>/rechazar/", views_pedidos.rechazar_pedido, name="rechazar_pedido"),
     path("pedidos/<int:pk>/cancelar/", views_pedidos.cancelar_pedido, name="cancelar_pedido"),
     path("pedidos/<int:pk>/pdf/", views_pedidos.pdf_del_pedido, name="pdf_del_pedido"),
-    path("obra/<int:obra_pk>/pagos/", views_pagos.lista_de_pagos, name="pagos"),
+    path("obra/<int:obra_pk>/cuadre/", views_pagos.cuadre_de_los_pedidos, name="cuadre"),
     path("pedidos/<int:pk>/pagos/", views_pagos.pagos_del_pedido, name="pagos_del_pedido"),
     path(
         "pedidos/<int:pk>/estatus/",

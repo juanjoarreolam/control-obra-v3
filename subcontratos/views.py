@@ -6,13 +6,13 @@ el comparativo con Opus, solo quien además ve costos. Captura quien tiene «edi
 0002 y 0004).
 
     contratos        -> los contratos de la obra con su estado y monto, y el alta
-    lo_retenido      -> lo retenido a los contratistas de la obra, por contrato y por retención,
-                        con sus totales (`retenido`); exige ver costos
     contrato         -> datos, alcance (con Opus), anticipos, saldos a la fecha de alta, cambios,
                         la liga a sus estimaciones (`views_estimaciones`) y las acciones que le
                         tocan al usuario
     datos            -> en borrador, los datos; autorizado, un cambio de IVA o de retenciones:
                         de cada una, otro % o quitarla, y una nueva
+    empresa          -> la empresa que le paga y los días de crédito, en cualquier estado y sin
+                        cambio al contrato (spec #35)
     alcance          -> elegir la posición (de cualquier presupuesto de la obra) por agregar o
                         cambiar; si los presupuestos con posiciones son de los dos tipos, bajo
                         «Vivienda» y «Urbanización» (`vigente.lista_de_presupuestos`)
@@ -35,14 +35,16 @@ from cuentas.permisos import exigir, puede
 from obras.models import Obra
 from presupuesto import vigente
 from presupuesto.agrupar import por_etiqueta
-from subcontratos import contratos, pantallas, retenido, vista_del_alcance
+from subcontratos import contratos, pantallas, vista_del_alcance
 from subcontratos.forms import (
     FormularioDeAnticipo,
     FormularioDeCondiciones,
     FormularioDeContrato,
+    FormularioDeEmpresaYDias,
     FormularioDelRenglon,
     formulario_de_retenciones,
     pide_otra_retencion,
+    proponer_la_empresa,
 )
 from subcontratos.models import (
     AnticipoDelContrato,
@@ -57,6 +59,8 @@ def contratos_de_la_obra(request, obra_pk):
     obra = get_object_or_404(Obra, pk=obra_pk)
     edita = pantallas.CONTRATOS.exigir(request.user, obra, envia=request.method == "POST")
     form, retenciones = _formularios(request) if edita else (None, None)
+    if form is not None:
+        proponer_la_empresa(form)
     if request.method == "POST" and _validos(form, retenciones):
         try:
             nuevo = contratos.dar_de_alta(request.user, obra, **_datos(form, retenciones))
@@ -77,13 +81,6 @@ def contratos_de_la_obra(request, obra_pk):
         "retenciones": retenciones,
     }
     return render(request, "subcontratos/contratos.html", contexto)
-
-
-def lo_retenido(request, obra_pk):
-    obra = get_object_or_404(Obra, pk=obra_pk)
-    pantallas.LO_RETENIDO.exigir(request.user, obra, envia=request.method == "POST")
-    contexto = {"obra": obra, "retenido": retenido.de_la_obra(obra)}
-    return render(request, "subcontratos/retenido.html", contexto)
 
 
 def _formularios(request, de_hoy: dict | None = None):
@@ -148,6 +145,7 @@ def contrato(request, pk):
         ),
         "cambios": cambios,
         "edita": edita and elegido.estado != EstadoDeContrato.POR_AUTORIZAR,
+        "cambia_la_empresa": edita and not elegido.editable,
         "en_borrador": elegido.editable,
         "autorizado": autorizado,
         "envia": edita and elegido.editable,
@@ -241,6 +239,25 @@ def datos(request, pk):
         "retenciones": retenciones,
     }
     return render(request, "subcontratos/datos.html", contexto)
+
+
+def empresa(request, pk):
+    elegido = pantallas.contrato(pk)
+    pantallas.exigir_que_lo_edite(request.user, elegido.obra)
+    form = FormularioDeEmpresaYDias(
+        request.POST or None,
+        initial={"empresa": elegido.empresa, "dias_de_credito": elegido.dias_de_credito},
+    )
+    if request.method == "POST" and form.is_valid():
+        try:
+            contratos.cambiar_empresa_y_dias(request.user, elegido, **form.cleaned_data)
+        except contratos.ContratoRechazado as rechazo:
+            form.add_error(None, str(rechazo))
+        else:
+            messages.success(request, f"Empresa y días de crédito del {elegido.folio} guardados.")
+            return redirect("subcontratos:contrato", elegido.pk)
+    contexto = {"obra": elegido.obra, "contrato": elegido, "form": form}
+    return render(request, "subcontratos/empresa.html", contexto)
 
 
 def _de_las_retenciones(form: FormularioDeCondiciones) -> list:

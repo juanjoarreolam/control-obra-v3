@@ -88,6 +88,7 @@ from compras.models import (
     CfdiRelacionado,
     Comprobante,
     ConceptoDelComprobante,
+    ConFechasPuestas,
     DocumentoPagado,
     Empresa,
     EstadoDePedido,
@@ -775,11 +776,21 @@ def del_pedido_cancelado(quien, pedido: Pedido) -> list[Comprobante]:
     return ligadas
 
 
+# Las fechas que contabilidad le pone en Pagos (`ConFechasPuestas`, cada una con quién y cuándo):
+# son de la factura en su pedido, así que se van con él.
+_FECHAS_PUESTAS = [campo.name for campo in ConFechasPuestas._meta.fields]
+
+
 def _por_ligar(factura: Comprobante) -> None:
-    """La deja por ligar, sin pedido ni decisión."""
+    """La deja por ligar, sin pedido ni decisión, y sin las fechas que contabilidad le puso en
+    Pagos: desligada (a mano o al cancelar su pedido), vuelve a vencer en su fecha calculada."""
     factura.situacion = SituacionDeLaFactura.POR_LIGAR
     factura.pedido = factura.decidida_por = factura.decidida_en = None
-    factura.save(update_fields=["situacion", "pedido", "decidida_por", "decidida_en"])
+    for campo in _FECHAS_PUESTAS:
+        setattr(factura, campo, None)
+    factura.save(
+        update_fields=["situacion", "pedido", "decidida_por", "decidida_en", *_FECHAS_PUESTAS]
+    )
 
 
 def _exigir_que_este(factura: Comprobante, situacion: SituacionDeLaFactura) -> None:

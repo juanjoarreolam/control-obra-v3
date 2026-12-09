@@ -4,12 +4,18 @@ pregunta la pantalla; autorizar los pregunta este módulo: ni quien capturó el 
 lo envió lo autoriza, ni quien propuso el cambio, salvo dirección. Rechazar avisa, con el motivo,
 a quien lo capturó y a quien lo envió, o a quien propuso el cambio; autorizar no avisa.
 
-    dar_de_alta(quien, obra, *, tipo, contratista, iva, retenciones=(), ya_estimado=0,
-                anticipo_por_amortizar=0) -> ContratoConContratista
+    dar_de_alta(quien, obra, *, tipo, contratista, empresa, dias_de_credito, iva,
+                retenciones=(), ya_estimado=0, anticipo_por_amortizar=0) -> ContratoConContratista
     RetencionDelAlta(nombre, porcentaje, retenido=0)  # cada una de `retenciones`
     cambiar_datos(contrato, **los mismos datos)       # solo en borrador; `retenciones`, la lista
                                                       # entera
     datos_de(contrato) -> {dato: valor}               # los mismos datos, como los capturó
+    cambiar_empresa_y_dias(quien, contrato, *, empresa, dias_de_credito)
+                                                      # en cualquier estado, sin cambio al
+                                                      # contrato; solo quien lo edita en su obra
+    empresa_propuesta(contratista) -> Empresa | None  # la que el alta le propone: la de su último
+                                                      # contrato con empresa, en cualquier obra
+    empresas_propuestas() -> {pk del contratista: pk de la empresa}
     de_la_obra(obra) -> [ContratoConContratista]
 
     como_se_modifica(contrato) -> ComoSeModifica      # su ModoDeModificar: DIRECTO (borrador),
@@ -74,6 +80,14 @@ a quien lo capturó y a quien lo envió, o a quien propuso el cambio; autorizar 
     por_que_no_entra(motivo, nombre) -> str           # con qué el envío rechaza lo que no entra
     bloquear(contrato) -> ContratoConContratista      # el candado del contrato, para todo
                                                       # `subcontratos`
+
+**Empresa y días de crédito** (spec #35). El contrato lleva la empresa que le paga al contratista y
+sus días de crédito, un entero de cero o más (cero: de contado). Los dos son obligatorios en el
+alta y en los datos en borrador. Después, en cualquier estado, los cambia quien edita contratos con
+contratistas en su obra (`cambiar_empresa_y_dias`, que lo pregunta aquí y no solo en la pantalla),
+sin proponer un cambio al contrato; la empresa no se vacía una vez puesta. Cada estimación congela
+al autorizarse los días que su contrato tiene entonces (`estimaciones.autorizar`). Los contratos de
+antes de la spec quedaron sin empresa y de contado.
 
 **Retenciones al contratista** (spec #3). El contrato guarda una lista (`RetencionDelContrato`),
 cero o más, en el orden en que se dieron de alta. El alta y los datos en borrador la reciben
@@ -143,6 +157,7 @@ from django.utils import timezone
 from avance import capturas, reglas, saldo_inicial
 from avance.reglas import NoSeCaptura
 from cobro.contratos import centavos
+from compras.models import Empresa
 from cuentas import historial
 from cuentas.acciones import Accion
 from cuentas.models import Contratista
@@ -179,6 +194,7 @@ SALDO_ABIERTO = (
 AUTORES_DEL_CONTRATO = ("creado_por", "enviado_por")
 # El nombre de la retención al contratista que la migración les dio a los contratos que ya había.
 RETENCION = "Retención"
+FALTA_LA_EMPRESA = "Elige la empresa que le paga al contratista."
 
 
 class ContratoRechazado(Exception):
@@ -313,6 +329,8 @@ def datos_de(contrato: ContratoConContratista) -> dict:
     return {
         "tipo": contrato.tipo,
         "contratista": contrato.contratista,
+        "empresa": contrato.empresa,
+        "dias_de_credito": contrato.dias_de_credito,
         "iva": contrato.iva,
         "retenciones": [
             RetencionDelAlta(r.nombre, r.porcentaje, r.retenido_al_alta)
@@ -321,6 +339,64 @@ def datos_de(contrato: ContratoConContratista) -> dict:
         "ya_estimado": contrato.ya_estimado,
         "anticipo_por_amortizar": contrato.anticipo_por_amortizar,
     }
+
+
+@transaction.atomic
+def cambiar_empresa_y_dias(
+    quien, contrato: ContratoConContratista, *, empresa: Empresa | None, dias_de_credito: int
+) -> None:
+    """La empresa que le paga al contratista y los días de crédito, en cualquier estado y sin un
+    cambio al contrato: los cambia quien edita contratos con contratistas en su obra. La empresa no
+    se vacía una vez puesta (sin ella, el de antes de la spec sigue sin empresa). Los días nuevos
+    valen para las estimaciones que se autoricen después: las autorizadas ya congelaron los suyos.
+    Queda en el historial de cambios."""
+    contrato = bloquear(contrato)
+    if not _edita_los_contratos(quien, contrato.obra):
+        raise ContratoRechazado(
+            f"No puedes cambiar la empresa ni los días de crédito del {contrato.folio}: no editas "
+            f"contratos con contratistas en {contrato.obra}."
+        )
+    if empresa is None and contrato.empresa_id is not None:
+        raise ContratoRechazado(
+            f"La empresa del {contrato.folio} no se vacía: elige la que le paga al contratista."
+        )
+    dias = _dias_de_credito(dias_de_credito)
+    antes = (contrato.empresa, contrato.dias_de_credito)
+    contrato.empresa, contrato.dias_de_credito = empresa, dias
+    contrato.save(update_fields=["empresa", "dias_de_credito"])
+    historial.registrar(
+        quien,
+        f"Cambió la empresa y los días de crédito del contrato {contrato} en {contrato.obra}: de "
+        f"{_empresa_y_dias(*antes)} a {_empresa_y_dias(empresa, dias)}.",
+        detalle={"contrato_con_contratista": contrato.pk},
+    )
+
+
+def _empresa_y_dias(empresa: Empresa | None, dias: int) -> str:
+    return f"{empresa or 'sin empresa'}, {f'{dias} días de crédito' if dias else 'de contado'}"
+
+
+def empresa_propuesta(contratista: Contratista) -> Empresa | None:
+    """La que el alta le propone al contratista: la del último contrato suyo que tiene empresa,
+    en cualquier obra, por su fecha de alta; sin uno así, ninguna."""
+    ultimo = (
+        ContratoConContratista.objects.filter(contratista=contratista, empresa__isnull=False)
+        .select_related("empresa")
+        .order_by("-creado_en", "-pk")
+        .first()
+    )
+    return ultimo.empresa if ultimo else None
+
+
+def empresas_propuestas() -> dict[int, int]:
+    """`empresa_propuesta` de cada contratista que tiene una, como {pk del contratista: pk de la
+    empresa}, en una consulta: la que el formulario del alta pone al elegir el contratista."""
+    return dict(
+        ContratoConContratista.objects.filter(empresa__isnull=False)
+        .order_by("contratista", "-creado_en", "-pk")
+        .distinct("contratista")
+        .values_list("contratista", "empresa")
+    )
 
 
 def de_la_obra(obra) -> list[ContratoConContratista]:
@@ -343,6 +419,8 @@ def _validar_datos(
     *,
     tipo: str,
     contratista: Contratista,
+    empresa: Empresa | None,
+    dias_de_credito: int | None,
     iva: Decimal | None,
     retenciones: Iterable[RetencionDelAlta] = (),
     ya_estimado: Decimal | None = CERO,
@@ -352,6 +430,8 @@ def _validar_datos(
         raise ContratoRechazado("El contrato es un subcontrato o un destajo.")
     if contratista is None:
         raise ContratoRechazado("Elige el contratista.")
+    if empresa is None:
+        raise ContratoRechazado(FALTA_LA_EMPRESA)
     for valor in (ya_estimado, anticipo_por_amortizar):
         if valor is None or valor < 0:
             raise ContratoRechazado("Los saldos a la fecha de alta son cero o más.")
@@ -359,6 +439,8 @@ def _validar_datos(
         del_contrato={
             "tipo": tipo,
             "contratista": contratista,
+            "empresa": empresa,
+            "dias_de_credito": _dias_de_credito(dias_de_credito),
             "iva": _porcentaje(iva, "de IVA"),
             "ya_estimado": centavos(ya_estimado),
             "anticipo_por_amortizar": centavos(anticipo_por_amortizar),
@@ -412,6 +494,14 @@ def _poner_las_retenciones(
         )
         for r in retenciones
     )
+
+
+def _dias_de_credito(dias) -> int:
+    """Un entero de cero o más (cero: de contado); `7.5` o `Decimal("7.5")` no lo son."""
+    entero = isinstance(dias, int | Decimal) and not isinstance(dias, bool) and dias == int(dias)
+    if not entero or dias < 0:
+        raise ContratoRechazado("Los días de crédito son un entero de cero o más (0: de contado).")
+    return int(dias)
 
 
 def _porcentaje(valor, de_que: str) -> Decimal:
@@ -610,7 +700,7 @@ def autorizar_cambio(quien, cambio: CambioAlContrato) -> None:
     _exigir_que_autorice(quien, cambio)
     hoy = timezone.localdate()
     plan = _revisar(contrato, cambio, hoy, saldo_inicial.abierto)
-    _aplicar(contrato, plan, hoy=hoy)
+    _aplicar(contrato, plan, hoy=hoy, cambio=cambio)
     for r in plan.retenciones:  # el % que reemplazó, aunque no sea el de cuando se propuso
         if r.que == QueCambia.RETENCION:
             cambio.modificaciones.filter(que=r.que, retencion=r.retencion).update(
@@ -1430,10 +1520,13 @@ def _precio_con_que_entra(clave, renglones, nuevos_precios) -> Decimal | None:
     return None
 
 
-def _aplicar(contrato, plan: _Plan, *, hoy: datetime.date | None) -> None:
+def _aplicar(
+    contrato, plan: _Plan, *, hoy: datetime.date | None, cambio: CambioAlContrato | None = None
+) -> None:
     """Escribe el plan. `hoy` None: el contrato está en borrador (lo que sale se borra, lo que
-    entra no aparta nada); con fecha: se aplica un cambio a un contrato autorizado, revisado ese
-    día (`_revisar`), con los pasos que la revisión leyó."""
+    entra no aparta nada); con fecha: se aplica `cambio` a un contrato autorizado, revisado ese
+    día (`_revisar`), con los pasos que la revisión leyó, y cada anticipo que agrega guarda que
+    lo agregó él."""
     autorizado = hoy is not None
     for fila in plan.salen:
         if autorizado:
@@ -1470,7 +1563,8 @@ def _aplicar(contrato, plan: _Plan, *, hoy: datetime.date | None) -> None:
         contrato.save(update_fields=["iva"])
     _aplicar_las_retenciones(contrato, plan.retenciones)
     AnticipoDelContrato.objects.bulk_create(
-        AnticipoDelContrato(contrato=contrato, monto=m, fecha=f) for m, f in plan.anticipos
+        AnticipoDelContrato(contrato=contrato, monto=m, fecha=f, cambio=cambio)
+        for m, f in plan.anticipos
     )
     AnticipoDelContrato.objects.filter(pk__in=[a.pk for a in plan.sin_anticipos]).delete()
 
@@ -1648,6 +1742,14 @@ def _abre_los_contratos(usuario, obra) -> bool:
     from subcontratos import pantallas
 
     return pantallas.CONTRATOS.abre(usuario, obra)
+
+
+def _edita_los_contratos(usuario, obra) -> bool:
+    """`pantallas.CONTRATOS.edita`: «editar contratos con contratistas» y «ver costos» en la obra.
+    Se importa aquí por lo mismo que en `_abre_los_contratos`."""
+    from subcontratos import pantallas
+
+    return pantallas.CONTRATOS.edita(usuario, obra)
 
 
 def _editable(contrato: ContratoConContratista) -> ContratoConContratista:
