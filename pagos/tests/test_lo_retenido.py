@@ -213,9 +213,7 @@ def test_lo_devuelto_de_mas_queda_en_cero_avisa_y_no_resta_del_total_de_arboleda
     assert de_fondo.devuelto_de_mas
     # Control: ni Vicios ocultos del mismo contrato ni el C-1, que devolvió menos de lo retenido.
     assert not de_vicios.devuelto_de_mas
-    assert not any(
-        s.devuelto_de_mas for s in _del_contratista(arboleda, ELECTRICOS).saldos
-    )
+    assert not any(s.devuelto_de_mas for s in _del_contratista(arboleda, ELECTRICOS).saldos)
 
 
 # Lo abre quien entra a Pagos en esa obra.
