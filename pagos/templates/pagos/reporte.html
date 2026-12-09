@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% load de_la_pantalla %}
+
+{% block titulo %}Reporte de pagos · Pagos · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>General</li>
+        <li><a href="{% url 'pagos:lo_por_pagar' %}">Pagos</a></li>
+        <li><span aria-current="page">Reporte de pagos</span></li>
+      </ol>
+    </nav>
+    <div class="cabecera__acciones">
+      <a class="boton boton--secundario" href="{{ liga_al_excel }}" data-descargar-excel>{% include "_icono.html" with nombre="descargar" %}Descargar Excel</a>
+    </div>
+  </header>
+
+  <div class="titulo">
+    <h1>Reporte de pagos</h1>
+    <p class="tenue texto-corrido" data-que-lleva>De una semana, de lunes a domingo e igual para todas las obras, o de una quincena, del 1 al 15 o del 16 al fin de mes, por empresa y obra: lo pagado en el periodo; lo programado para él, con el saldo que tenía al cierre; y el pasivo al cierre, el último día del periodo, dividido en vencido y por vencer contra ese día. Lo que vence ese mismo día va en por vencer, y lo por facturar también. Lo retenido a contratistas por devolver va aparte. Un periodo pasado se recalcula con lo que la app sabe hoy: cada documento entra por su fecha, y cuentan los pagos con fecha hasta el cierre, así que un pago registrado hoy con fecha atrasada lo cambia. Los importes van con IVA; lo retenido, como se retuvo.</p>
+  </div>
+
+  {% include "pagos/_filtros.html" %}
+
+  <section class="seccion" aria-labelledby="por-grupo" data-por-grupo>
+    <div class="seccion__cab">
+      <h2 id="por-grupo" data-periodo>{{ reporte.titulo }}</h2>
+    </div>
+    {% if reporte.grupos %}
+      <div class="tabla tabla--lista">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Obra</th>
+              <th scope="col">Empresa</th>
+              <th scope="col" class="numero">Pagado</th>
+              <th scope="col" class="numero">Programado</th>
+              <th scope="col" class="numero">Vencido</th>
+              <th scope="col" class="numero">Por vencer</th>
+              <th scope="col" class="numero">Retenido por devolver</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for grupo in reporte.grupos %}
+              <tr data-grupo>
+                <td>{{ grupo.obra.nombre }}</td>
+                <td>{% if grupo.empresa %}{{ grupo.empresa.nombre }}{% else %}<span class="etiqueta etiqueta--falta">Sin empresa</span>{% endif %}</td>
+                <td class="numero" data-pagado>{{ grupo.pagado|pesos }}</td>
+                <td class="numero" data-programado>{{ grupo.programado|pesos }}</td>
+                <td class="numero" data-vencido>{{ grupo.vencido|pesos }}</td>
+                <td class="numero" data-por-vencer>{{ grupo.por_vencer|pesos }}</td>
+                <td class="numero" data-retenido>{{ grupo.retenido|pesos }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+          <tfoot>
+            <tr data-total>
+              <th scope="row" colspan="2">Total</th>
+              <td class="numero"><strong>{{ reporte.pagado|pesos }}</strong></td>
+              <td class="numero"><strong>{{ reporte.programado|pesos }}</strong></td>
+              <td class="numero"><strong>{{ reporte.vencido|pesos }}</strong></td>
+              <td class="numero"><strong>{{ reporte.por_vencer|pesos }}</strong></td>
+              <td class="numero"><strong>{{ reporte.retenido|pesos }}</strong></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    {% else %}
+      <p class="vacio" data-vacio>Nada pagado, programado, por pagar ni retenido en el periodo{% if empresa_elegida or obra_elegida %} con ese filtro{% endif %}.</p>
+    {% endif %}
+  </section>
+
+  <section class="seccion" aria-labelledby="programado" data-lo-programado>
+    <div class="seccion__cab">
+      <h2 id="programado">Lo programado{% if reporte.de_lo_programado %} <span class="seccion__cuenta">{{ reporte.de_lo_programado|length }}</span>{% endif %}</h2>
+    </div>
+    {% if reporte.de_lo_programado %}
+      <div class="tabla tabla--lista">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Obra</th>
+              <th scope="col">Empresa</th>
+              <th scope="col">Documento</th>
+              <th scope="col">Pedido o contrato</th>
+              <th scope="col">Proveedor o contratista</th>
+              <th scope="col">Programada</th>
+              <th scope="col" class="numero">Saldo al cierre</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for renglon in reporte.de_lo_programado %}
+              <tr data-renglon-programado>
+                <td>{{ renglon.obra.nombre }}</td>
+                <td>{% if renglon.empresa %}{{ renglon.empresa.nombre }}{% else %}<span class="etiqueta etiqueta--falta">Sin empresa</span>{% endif %}</td>
+                <td class="celda--titulo">{{ renglon.nombre }}</td>
+                <td class="celda--folio">{{ renglon.folio_del_pedido_o_contrato }}</td>
+                <td>{{ renglon.proveedor_o_contratista }}</td>
+                <td class="pagos__fecha">{{ renglon.programada|date:"j M Y" }}</td>
+                <td class="numero celda--monto"><strong>{{ renglon.saldo|pesos }}</strong></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="vacio" data-nada-programado>Nada programado para el periodo{% if empresa_elegida or obra_elegida %} con ese filtro{% endif %}.</p>
+    {% endif %}
+  </section>
+{% endblock %}

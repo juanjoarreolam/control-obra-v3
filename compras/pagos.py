@@ -3,31 +3,30 @@
     registrar(quien, pedido, *, fecha, monto, referencia, folio_de_factura="") -> Pago
     de(pedido) -> [Pago]
     pagado(pedido) -> Decimal
-    pagado_de_varios(pedidos) -> {pedido_pk: Decimal}   # los que tienen pagos, en una consulta
     pagado_en_la_obra(obra, al) -> Decimal   # de todos sus pedidos, con fecha hasta `al`
-    saldo_por_pagar(pedido) -> Decimal   # pedido.total - pagado; negativo: a favor
+    saldo_por_pagar(pedido) -> Decimal   # su por pagar (`compras.por_pagar`); negativo: a favor
     admite_pagos(pedido) -> bool         # emitido (con folio) y vigente
     cuenta(obra) -> [Cuenta]             # por pedido emitido: total, pagado y saldo
+    cuenta_del(pedido) -> Cuenta         # la suya
     validar(fecha, monto, referencia)    # lo que todo pago lleva (también los de contratos)
     rebasa_el_saldo(que, saldo, *, ve_costos, femenino=False) -> str  # el rechazo del pago que
                                          # pasa del saldo (también el de contratos)
-    OTRAS_CUENTAS["…"] = fuente          # fuente(obra) -> [OtraCuenta]: lo que otras apps
-                                         # pagan en la obra (los contratos con contratistas)
+    monto_propuesto(saldo, *, ve_costos) -> Decimal | None  # con qué monto se abre el registro
+                                         # (también el de contratos)
+    LIGA_A_PAGOS["Pagos"] = fuente       # fuente(usuario, obra) -> url | None: Pagos, de
+                                         # General (la app `pagos`, que la registra al arrancar)
+    liga_a_pagos(usuario, obra) -> url | None   # la liga de regreso de las páginas para
+                                         # registrar un pago (también la de un contrato)
 
-El saldo por pagar no se guarda: sale de `pedido.total` (con IVA, de lo que sigue pedido), así
-que baja solo cuando algo del pedido vuelve a quedar por pedir (`comprometido.regresar`:
-cierre con faltante, devolución a proveedor). Un pedido cancelado regresa todo: su total es
-cero, ya no se debe y lo pagado queda a favor. Sin validación de CFDI.
+El saldo por pagar no se guarda: es lo por pagar del pedido (`compras.por_pagar`), lo que cobran
+sus facturas más lo por facturar, menos lo pagado, y es el tope de un pago (ADR 0029). Lo pagado
+de más queda a favor. Un pedido cancelado regresa todo y desliga sus facturas: ya no se debe, y lo
+pagado queda a favor. Sin validación de CFDI.
 
-`config.pendientes` no lo lee de aquí: para «Lo por pagar» lo recalcula en la base
-(`_con_saldo`), con una copia de la regla del total y de qué pedido admite pagos. Son dos
-fórmulas: las pruebas de «Lo por pagar» de `config/tests/test_pendientes.py` que llaman a
-`saldo_por_pagar` (el redondeo y el ajuste de IVA) comparan las dos, y quien cambie el total o
-`admite_pagos` cambia también la copia.
-
-La pantalla de pagos de la obra muestra también lo que otras apps pagan ahí: `compras` no las
-conoce, así que cada una registra su fuente en `OTRAS_CUENTAS` al arrancar (`subcontratos`, sus
-contratos con contratistas).
+Lo por pagar de todas las obras está en Pagos, de General (spec #35), una app de más arriba que
+`compras` no conoce: por eso la liga de regreso a Pagos de la página de pagos de un pedido (y de la
+de un contrato con contratista) la pide la vista a `LIGA_A_PAGOS`, donde `pagos` la registra al
+arrancar; solo sale a quien abre Pagos en la obra.
 """
 
 from collections.abc import Callable
@@ -38,7 +37,7 @@ from django.db import transaction
 from django.db.models import Q, Sum
 from django.utils import timezone
 
-from compras import pedidos
+from compras import pedidos, por_pagar
 from compras.models import PEDIDOS_VIGENTES, Pago, Pedido
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
@@ -55,36 +54,39 @@ class PagoRechazado(Exception):
 @dataclass(frozen=True)
 class Cuenta:
     pedido: Pedido
-    total: Decimal
-    pagado: Decimal
+    total: Decimal  # lo que sigue pedido con IVA
+    lo_por_pagar: por_pagar.PorPagar
+
+    @property
+    def pagado(self) -> Decimal:
+        return self.lo_por_pagar.pagado
 
     @property
     def saldo(self) -> Decimal:
-        """Por pagar; negativo si se pagó más de lo que quedó pedido (a favor)."""
-        return self.total - self.pagado
+        """Su por pagar; negativo si se pagó más de lo que cobran sus facturas y lo por facturar
+        (a favor)."""
+        return self.lo_por_pagar.saldo
 
 
-@dataclass(frozen=True)
-class OtraCuenta:
-    """Lo que otra app paga en la obra (un contrato con contratista): su total con IVA, lo
-    pagado y su saldo por pagar (lo que de cada uno de sus documentos falta por pagar)."""
-
-    folio: str
-    url: str  # sus pagos
-    de_quien: str
-    que: str
-    total: Decimal
-    pagado: Decimal
-    por_pagar: Decimal
+# Por título de la liga: `fuente(usuario, obra) -> url`, o `None` si ese usuario no abre Pagos
+# en la obra. `compras` no conoce a las apps de arriba: `pagos` registra aquí la suya.
+LIGA_A_PAGOS: dict[str, Callable[[object, object], str | None]] = {}
 
 
-# Por título de la sección: `fuente(obra) -> [OtraCuenta]`. `subcontratos` registra aquí, como
-# «Contratos con contratistas» (#228), sus contratos autorizados.
-OTRAS_CUENTAS: dict[str, Callable[[object], list[OtraCuenta]]] = {}
+def liga_a_pagos(usuario, obra) -> str | None:
+    """A dónde vuelve, desde la página de pagos de un pedido o de un contrato, quien abre Pagos en
+    la obra; None a quien no lo abre ahí."""
+    return next((url for fuente in LIGA_A_PAGOS.values() if (url := fuente(usuario, obra))), None)
 
 
-def otras_cuentas(obra) -> list[tuple[str, list[OtraCuenta]]]:
-    return [(titulo, fuente(obra)) for titulo, fuente in OTRAS_CUENTAS.items()]
+def monto_propuesto(saldo: Decimal, *, ve_costos: bool) -> Decimal | None:
+    """El monto con que el formulario de registro propone pagar un documento: su saldo por pagar
+    con IVA, a centavos, para confirmarlo o bajarlo en una parcialidad. Ninguno con saldo cero o a
+    favor, ni a quien no ve costos: sería un monto que no ve. Lo usan también los pagos de
+    subcontratos."""
+    if not ve_costos or saldo <= 0:
+        return None
+    return saldo.quantize(CENTAVO)
 
 
 def rebasa_el_saldo(que: str, saldo: Decimal, *, ve_costos: bool, femenino: bool = False) -> str:
@@ -115,7 +117,8 @@ def registrar(
     folio_de_factura: str = "",
 ) -> Pago:
     """Contabilidad (o quien tenga `REGISTRAR_PAGOS` en la obra) registra un pago (con IVA) del
-    pedido, sin pasarse de su saldo por pagar. La fecha es la del pago: hoy o antes.
+    pedido, sin pasarse de su saldo por pagar (`saldo_por_pagar`). La fecha es la del pago: hoy o
+    antes.
 
     Bloquea solo el pedido (`pedidos.bloquear`), no la obra: dos pagos del mismo pedido se
     forman en fila y el segundo relee el saldo, mientras se siguen creando pedidos de la obra."""
@@ -159,17 +162,6 @@ def pagado(pedido: Pedido) -> Decimal:
     return pedido.pagos.aggregate(suma=Sum("monto"))["suma"] or CERO
 
 
-def pagado_de_varios(pedidos) -> dict[int, Decimal]:
-    """`pagado` de cada uno de `pedidos` (o sus pk) que tenga pagos, en una consulta."""
-    return dict(
-        Pago.objects.filter(pedido__in=pedidos)
-        .values("pedido")
-        .annotate(suma=Sum("monto"))
-        .order_by()
-        .values_list("pedido", "suma")
-    )
-
-
 def pagado_en_la_obra(obra, al) -> Decimal:
     """Lo pagado (con IVA) de los pedidos de la obra con fecha de pago a más tardar `al`."""
     return (
@@ -179,23 +171,27 @@ def pagado_en_la_obra(obra, al) -> Decimal:
 
 
 def saldo_por_pagar(pedido: Pedido) -> Decimal:
-    return pedido.total - pagado(pedido)
+    """Su por pagar (`compras.por_pagar`); negativo, lo que tiene a favor."""
+    return por_pagar.de(pedido).saldo
 
 
 def cuenta(obra) -> list[Cuenta]:
     """Lo pagado y el saldo de cada pedido emitido de la obra (también de los cancelados que
     tengan pagos: su saldo queda a favor), del más reciente al más antiguo."""
-    elegidos = (
+    elegidos = list(
         Pedido.objects.filter(obra=obra, numero__isnull=False)
         .filter(Q(estado__in=PEDIDOS_VIGENTES) | Q(pagos__isnull=False))
         .distinct()
         .select_related("proveedor", "empresa")
         .prefetch_related("renglones")
-        .annotate(suma_de_pagos=Sum("pagos__monto"))
-        # Con GROUP BY, Django no aplica `Meta.ordering`: el orden va explícito.
         .order_by("-creado_en", "-pk")
     )
-    return [Cuenta(p, p.total, p.suma_de_pagos or CERO) for p in elegidos]
+    lecturas = por_pagar.de_varios(elegidos)
+    return [Cuenta(p, p.total, lecturas[p.pk]) for p in elegidos]
+
+
+def cuenta_del(pedido: Pedido) -> Cuenta:
+    return Cuenta(pedido, pedido.total, por_pagar.de(pedido))
 
 
 def validar(fecha, monto: Decimal, referencia: str) -> None:

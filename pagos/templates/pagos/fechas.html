@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+
+{% block titulo %}Fechas · Pagos · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>General</li>
+        <li><a href="{{ pagos_de_la_obra }}">Pagos</a></li>
+        <li><span aria-current="page">Fechas</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1 data-documento>{% if tipo == "factura" %}Factura {{ documento.folio_mostrado }} del pedido {{ documento.pedido.folio }}{% elif tipo == "por-facturar" %}Lo por facturar del pedido {{ documento.folio }}{% elif tipo == "estimacion" %}Estimación de subcontrato {{ documento.numero }} del contrato {{ documento.contrato.folio }}{% else %}Anticipo al contratista del {{ documento.fecha|date:"j M Y" }} del contrato {{ documento.contrato.folio }}{% endif %}</h1>
+    <p class="titulo__meta">{% if documento.contrato %}<span>{{ documento.contrato.contratista.nombre }}</span>{% elif tipo == "factura" %}<span>{{ documento.pedido.proveedor.nombre }}</span>{% else %}<span>{{ documento.proveedor.nombre }}</span>{% endif %}<span>{{ obra_del_documento.nombre }}</span></p>
+    <p class="tenue texto-corrido">Sin vencimiento puesto vale el calculado{% if tipo != "por-facturar" %} con los días de crédito{% endif %}; sin programada puesta, la programada es la fecha de vencimiento vigente. Mover una fecha no cambia el saldo.{% if tipo == "por-facturar" %} Lo por facturar no vence: sin factura no corre el crédito, así que solo se le pone fecha programada.{% endif %}</p>
+  </div>
+
+  <section class="seccion" aria-labelledby="sus-fechas">
+    <div class="seccion__cab"><h2 id="sus-fechas">Sus fechas</h2></div>
+    <dl class="propiedades">
+      <dt>Vence</dt>
+      <dd data-vencimiento>{% if fechas.vence %}<strong>{{ fechas.vence|date:"j M Y" }}</strong>{% if fechas.vencimiento_puesto %} <span class="tenue">(calculada: {{ fechas.calculado|date:"j M Y" }})</span><br><span class="tenue">Puesta por {{ fechas.vencimiento_puesto.por }} el {{ fechas.vencimiento_puesto.en|date:"j M Y" }}</span>{% endif %}{% else %}<span class="tenue">—</span>{% endif %}</dd>
+      <dt>Programada</dt>
+      <dd data-programada>{% if fechas.programada %}<strong>{{ fechas.programada|date:"j M Y" }}</strong>{% if fechas.programada_puesta %}<br><span class="tenue">Puesta por {{ fechas.programada_puesta.por }} el {{ fechas.programada_puesta.en|date:"j M Y" }}</span>{% elif fechas.vence %} <span class="tenue">(la de vencimiento)</span>{% endif %}{% else %}<span class="tenue">—</span>{% endif %}</dd>
+    </dl>
+  </section>
+
+  {% for que, form in formularios.items %}
+    <section class="seccion formulario--angosto" aria-labelledby="mover-{{ que }}" data-mover-{{ que }}>
+      <div class="seccion__cab"><h2 id="mover-{{ que }}">{% if que == "vencimiento" %}Mover el vencimiento{% else %}Mover la programada{% endif %}</h2></div>
+      {% include "_formulario.html" with form=form boton="Mover" secundario=forloop.first|yesno:",1" %}
+    </section>
+  {% endfor %}
+{% endblock %}

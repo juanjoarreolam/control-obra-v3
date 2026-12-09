@@ -29,6 +29,7 @@ from subcontratos.tests.utiles import (
     con_alcance,
     contratista,
     de_la_spec_3,
+    empresa,
     en_lotes,
 )
 from tests.elementos import elemento, elementos, mensajes, texto
@@ -48,6 +49,8 @@ def _alta(obra, quien, *, tipo="subcontrato", iva="16", retenciones=(), **datos)
         obra,
         tipo=tipo,
         contratista=contratista(),
+        empresa=empresa(),
+        dias_de_credito=0,
         iva=D(iva),
         retenciones=list(retenciones),
         **datos,
@@ -393,6 +396,8 @@ def _alta_en_pantalla(*filas) -> dict:
         {
             "tipo": "subcontrato",
             "contratista": contratista().pk,
+            "empresa": empresa().pk,
+            "dias_de_credito": "0",
             "iva": "16",
             "ya_estimado": "0",
             "anticipo_por_amortizar": "0",
@@ -525,6 +530,8 @@ def test_los_datos_del_borrador_traen_sus_retenciones_y_las_cambian(client, obra
     datos = {
         "tipo": "subcontrato",
         "contratista": contratista().pk,
+        "empresa": empresa().pk,
+        "dias_de_credito": "0",
         "iva": "16",
         "ya_estimado": "0",
         "anticipo_por_amortizar": "0",

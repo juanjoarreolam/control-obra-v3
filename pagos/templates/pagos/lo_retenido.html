@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% load de_la_pantalla %}
+
+{% block titulo %}Lo retenido · Pagos · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>General</li>
+        <li><a href="{% url 'pagos:lo_por_pagar' %}">Pagos</a></li>
+        <li><span aria-current="page">Lo retenido</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Lo retenido a contratistas</h1>
+    <p class="tenue texto-corrido">Por obra, por contrato y por retención, lo que se le ha retenido a cada contratista en tus obras, lo que ya se le devolvió y lo que falta por devolverle. Entran los contratos autorizados: de cada uno cuenta lo retenido a la fecha de alta y sus estimaciones autorizadas, no las por autorizar ni el borrador.</p>
+    <p class="tenue texto-corrido" data-deducciones-no-se-devuelven>Las deducciones al contratista no están aquí: son descuentos que no se le devuelven.</p>
+  </div>
+
+  {% include "pagos/_filtros.html" %}
+
+  {% if retenido.obras %}
+    {% for de_la_obra in retenido.obras %}
+      <section class="seccion" aria-labelledby="obra-{{ forloop.counter }}" data-obra="{{ de_la_obra.obra.nombre }}">
+        <div class="seccion__cab">
+          <h2 id="obra-{{ forloop.counter }}">{{ de_la_obra.obra.nombre }}</h2>
+        </div>
+        <div class="tabla tabla--lista">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Contratista</th>
+                <th scope="col">Contrato</th>
+                <th scope="col">Retención al contratista</th>
+                <th scope="col" class="numero">Retenido</th>
+                <th scope="col" class="numero">Devuelto</th>
+                <th scope="col" class="numero">Por devolver</th>
+              </tr>
+            </thead>
+            {% for del_contratista in de_la_obra.contratistas %}
+              <tbody>
+                {% for del_contrato in del_contratista.contratos %}
+                  {% for renglon in del_contrato.renglones %}
+                    <tr data-renglon="{{ del_contrato.contrato.folio }} · {{ renglon.saldo.retencion.nombre }}">
+                      <td>{{ del_contratista.contratista }}</td>
+                      <td class="celda--folio">{% if de_la_obra.obra.pk in con_contratos %}<a class="folio" href="{% url 'subcontratos:contrato' del_contrato.contrato.pk %}">{{ del_contrato.contrato.folio }}</a>{% else %}{{ del_contrato.contrato.folio }}{% endif %}</td>
+                      <td class="celda--titulo">{{ renglon.saldo.retencion.nombre }}{% if renglon.falta_lo_retenido_al_alta %}<br><span class="tenue" data-falta-lo-retenido-al-alta>Se le devolvió más de lo retenido: falta capturar lo retenido a la fecha de alta.</span>{% endif %}</td>
+                      <td class="numero" data-retenido>{{ renglon.saldo.retenido|pesos }}</td>
+                      <td class="numero" data-devuelto>{{ renglon.saldo.devuelto|pesos }}</td>
+                      <td class="numero" data-por-devolver>{{ renglon.por_devolver|pesos }}</td>
+                    </tr>
+                  {% endfor %}
+                {% endfor %}
+                {% with total=del_contratista.total %}
+                  <tr data-total-del-contratista="{{ del_contratista.contratista.nombre }}">
+                    <th scope="row" colspan="3">Total de {{ del_contratista.contratista }}</th>
+                    <td class="numero" data-retenido>{{ total.retenido|pesos }}</td>
+                    <td class="numero" data-devuelto>{{ total.devuelto|pesos }}</td>
+                    <td class="numero" data-por-devolver><strong>{{ total.por_devolver|pesos }}</strong></td>
+                  </tr>
+                {% endwith %}
+              </tbody>
+            {% endfor %}
+            <tfoot>
+              {% with total=de_la_obra.total %}
+                <tr data-total-de-la-obra>
+                  <th scope="row" colspan="3">Total de {{ de_la_obra.obra.nombre }}</th>
+                  <td class="numero" data-retenido>{{ total.retenido|pesos }}</td>
+                  <td class="numero" data-devuelto>{{ total.devuelto|pesos }}</td>
+                  <td class="numero" data-por-devolver><strong>{{ total.por_devolver|pesos }}</strong></td>
+                </tr>
+              {% endwith %}
+            </tfoot>
+          </table>
+        </div>
+      </section>
+    {% endfor %}
+
+    <section class="seccion" aria-labelledby="general">
+      <div class="seccion__cab"><h2 id="general">Total general</h2></div>
+      <div class="tabla tabla--lista">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col"><span class="solo-lector">Obras</span></th>
+              <th scope="col" class="numero">Retenido</th>
+              <th scope="col" class="numero">Devuelto</th>
+              <th scope="col" class="numero">Por devolver</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% with total=retenido.total %}
+              <tr data-total-general>
+                <th scope="row">{% if retenido.obras|length == 1 %}{{ retenido.obras.0.obra.nombre }}{% else %}{{ retenido.obras|length }} obras{% endif %}</th>
+                <td class="numero" data-retenido>{{ total.retenido|pesos }}</td>
+                <td class="numero" data-devuelto>{{ total.devuelto|pesos }}</td>
+                <td class="numero" data-por-devolver><strong>{{ total.por_devolver|pesos }}</strong></td>
+              </tr>
+            {% endwith %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% else %}
+    <p class="vacio" data-sin-retenciones>Sin retenciones a contratistas en los contratos autorizados{% if empresa_elegida or obra_elegida %} con ese filtro{% endif %}.</p>
+  {% endif %}
+{% endblock %}

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+
+{% block titulo %}Empresa y crédito · {{ contrato.folio }} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li><a href="{% url 'subcontratos:contratos' obra.pk %}">Contratistas</a></li>
+        <li><a href="{% url 'subcontratos:contrato' contrato.pk %}" title="{{ contrato }}">{{ contrato.folio }}</a></li>
+        <li><span aria-current="page">Empresa y crédito</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Empresa y días de crédito del {{ contrato.folio }}</h1>
+    <p class="tenue texto-corrido">Se cambian sin proponer un cambio al contrato. Los días nuevos valen para las estimaciones que se autoricen después; las ya autorizadas conservan los suyos. La empresa, una vez puesta, no se vacía.</p>
+  </div>
+  <div class="en-columnas">
+    <form method="post" class="formulario" data-empresa-y-dias>
+      {% csrf_token %}
+      {{ form }}
+      <div class="acciones">
+        <button type="submit" class="boton">Guardar</button>
+      </div>
+    </form>
+  </div>
+{% endblock %}

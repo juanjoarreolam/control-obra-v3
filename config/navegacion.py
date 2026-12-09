@@ -51,6 +51,7 @@ from cuentas.permisos import filtrar, puede, tiene
 from nomina import acceso as de_nomina
 from obras import avisos
 from obras.models import Obra
+from pagos import acceso as de_pagos
 from presupuesto import acceso as del_presupuesto
 from presupuesto import tipo_de_presupuesto, vigente
 from presupuesto.models import Lote, PartidaDeControl, Presupuesto
@@ -135,6 +136,7 @@ _REGISTROS = {
         [
             "subcontratos:contrato",
             "subcontratos:datos",
+            "subcontratos:empresa",
             "subcontratos:alcance",
             "subcontratos:renglon",
             "subcontratos:anticipos",
@@ -273,6 +275,9 @@ class LigaGeneral:
     abre_en_alguna: Callable[[object], bool]
     cuenta: Callable[[], int] | None = field(default=None, kw_only=True)
     cuenta_de: str = field(default="", kw_only=True)  # qué cuenta, para los lectores de pantalla
+    # Como en `Fila`: las pantallas de registros cuyas migas la nombran (los pagos de un pedido,
+    # que vuelven a Pagos).
+    tambien: tuple[str, ...] = field(default=(), kw_only=True)
 
 
 def _presupuestos_vigentes(obra) -> list[tuple[str, int]]:
@@ -380,11 +385,11 @@ MENU_DE_LA_OBRA = (
     ),
     Fila(
         "Compras",
-        "Pagos",
+        "Cuadre de los pedidos",
         "pago",
-        "compras:pagos",
-        de_compras.PAGOS.abre,
-        tambien=("compras:pagos_del_pedido",),
+        "compras:cuadre",
+        de_compras.CUADRE.abre,
+        corto="Cuadre",
     ),
     Fila(
         "Almacén",
@@ -512,6 +517,7 @@ MENU_DE_LA_OBRA = (
         tambien=(
             "subcontratos:contrato",
             "subcontratos:datos",
+            "subcontratos:empresa",
             "subcontratos:alcance",
             "subcontratos:renglon",
             "subcontratos:estimaciones",
@@ -519,14 +525,6 @@ MENU_DE_LA_OBRA = (
             "subcontratos:estimacion",
             "subcontratos:pagos",
         ),
-    ),
-    Fila(
-        "Contratistas",
-        "Lo retenido",
-        "contrato",
-        "subcontratos:retenido",
-        de_subcontratos.LO_RETENIDO.abre,
-        corto="Retenido",
     ),
     Fila(
         "Mano de obra",
@@ -592,6 +590,12 @@ MENU_GENERAL = (
     ),
     LigaGeneral("Maistros mayores", "nomina:maistros", de_nomina.MAISTROS.abre_en_alguna),
     LigaGeneral(
+        "Pagos",
+        "pagos:lo_por_pagar",
+        de_pagos.PAGOS.abre_en_alguna,
+        tambien=("compras:pagos_del_pedido",),
+    ),
+    LigaGeneral(
         "Por pagar a contratistas",
         "reportes:por_pagar",
         de_reportes.POR_PAGAR_A_CONTRATISTAS.abre_en_alguna,
@@ -605,7 +609,6 @@ ATAJOS = (
     (Accion.EDITAR_ALMACEN, ("compras:recepciones", "almacen:salidas")),
     (Accion.EDITAR_REQUISICIONES, ("compras:requisiciones", "compras:bolsa")),
     (Accion.EDITAR_PEDIDOS, ("compras:cotizaciones", "compras:pedidos")),
-    (Accion.REGISTRAR_PAGOS, ("compras:pagos",)),
     (Accion.AUTORIZAR_PEDIDOS, ("compras:pedidos",)),
     (Accion.AUTORIZAR_AJUSTES, ("almacen:ajustes",)),
     (Accion.CAPTURAR_AVANCE, ("avance:obra",)),
@@ -661,6 +664,7 @@ def contexto(request, obra_de_la_vista=None) -> dict:
                     ruta=liga.ruta,
                     cuenta=liga.cuenta() if liga.cuenta else 0,
                     cuenta_de=liga.cuenta_de,
+                    tambien=liga.tambien,
                 )
             )
     if otros.ligas:

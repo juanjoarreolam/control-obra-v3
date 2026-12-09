@@ -238,7 +238,7 @@
             {% if ahorro_de_compra is not None %}<dt>Ahorro de compra</dt><dd data-ahorro-de-compra>{{ ahorro_de_compra|pesos }}</dd>{% endif %}
           {% endif %}
           {% if ve_pagos and saldo_por_pagar is not None %}
-            <dt>Pagos</dt><dd>{% if saldo_por_pagar < 0 %}a favor ${{ saldo_por_pagar|floatformat:"2g"|cut:"-" }}{% else %}por pagar ${{ saldo_por_pagar|floatformat:"2g" }}{% endif %}</dd>
+            <dt>Pagos</dt><dd data-pagos-del-pedido>{% if saldo_por_pagar < 0 %}a favor ${{ saldo_por_pagar|floatformat:"2g"|cut:"-" }}{% else %}por pagar ${{ saldo_por_pagar|floatformat:"2g" }}{% endif %}</dd>
           {% endif %}
         </dl>
       {% endif %}

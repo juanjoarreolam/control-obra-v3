@@ -3,7 +3,11 @@ que valen la pena.
 
     de(pedido) -> Cuadre
     de_varios(pedidos) -> {pedido_pk: Cuadre}    # en un número fijo de consultas, sean cuantos
-                                                 # sean (la lista de pagos de la obra)
+                                                 # sean (el cuadre de los pedidos de la obra)
+    que_cuentan(pedidos) -> {pedido_pk: [Comprobante]}  # sus facturas que cuentan y sus egresos
+                                                 # que restan, cada egreso con `acredita` (lo
+                                                 # por pagar, `compras.por_pagar`)
+    pagado_de_varios(pedidos) -> {pedido_pk: Decimal}   # los que tienen pagos, en una consulta
     ligadas(pedido) -> [Comprobante]             # sus facturas, sin cifras, cada una con
                                                  # `sustituida`
     de_los_que_depende(pedido) -> [Comprobante]  # los comprobantes de los que dependen sus
@@ -64,23 +68,27 @@ Se calcula al leer; no se guarda. Solo informa: no bloquea nada, no avisa ni cre
 Quién lo ve lo decide la vista: quien ve costos en la obra del pedido.
 """
 
+import datetime
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 
 from django.db import models
-from django.db.models import Exists, OuterRef, Q, prefetch_related_objects
+from django.db.models import Exists, OuterRef, Q, Sum, prefetch_related_objects
 
 from cfdi import estatus
-from compras import pagos, recepciones
+from compras import recepciones
 from compras.models import (
     CfdiRelacionado,
     Comprobante,
+    Pago,
     Pedido,
     SituacionDeLaFactura,
     TipoDeComprobante,
 )
+
+CERO = Decimal(0)
 
 # Hasta un peso, dos cifras se dan por iguales: no se marca la diferencia.
 UN_PESO = Decimal("1.00")
@@ -171,7 +179,7 @@ class Cuadre:
     @property
     def total_de_las_facturas(self) -> Decimal:
         """Lo mismo con el total de sus CFDI, que ya resta lo retenido: va contra los pagos."""
-        return sum((_con_signo(c, c.total) for c in self.que_cuentan), pagos.CERO)
+        return sum((_con_signo(c, c.total) for c in self.que_cuentan), CERO)
 
     @property
     def diferencias(self) -> list[Diferencia]:
@@ -194,20 +202,20 @@ def de_varios(pedidos: Iterable[Pedido]) -> dict[int, Cuadre]:
     """El cuadre de cada uno de `pedidos`, por su pk, en nueve consultas sin importar cuántos
     sean (sus renglones, si no los traen precargados; lo recibido, lo pagado, sus facturas y sus
     egresos, y cinco más, y una por cada eslabón de más, si a una cadena de egresos que se
-    sustituyen le faltan los de después: `_egresos_por_pedido`): el de todos los pedidos de la
-    lista de pagos de la obra."""
+    sustituyen le faltan los de después: `_egresos_por_pedido`): el de todos los pedidos del
+    cuadre de la obra."""
     pedidos = list(pedidos)
     prefetch_related_objects(pedidos, "renglones")
     pks = [p.pk for p in pedidos]
     neto = recepciones.recibido_de_varios(pks)
-    pagado = pagos.pagado_de_varios(pks)
+    pagado = pagado_de_varios(pks)
     facturas = _ligadas_por_pedido(pks)
     egresos = _egresos_por_pedido(pks)
     return {
         p.pk: Cuadre(
             pedido=p.total,
             recibido=p.con_iva_de(neto),
-            pagado=pagado.get(p.pk, pagos.CERO),
+            pagado=pagado.get(p.pk, CERO),
             facturas=facturas[p.pk],
             egresos=egresos[p.pk],
         )
@@ -254,11 +262,29 @@ def de_los_que_depende(pedido: Pedido) -> list[Comprobante]:
 
 def facturado(pedidos) -> dict[int, Decimal]:
     """Lo facturado de cada uno de `pedidos` (o sus pk) que tenga facturas ligadas."""
+    return {pk: _importe_con_iva(suyos) for pk, suyos in que_cuentan(pedidos).items()}
+
+
+def que_cuentan(pedidos) -> dict[int, list[Comprobante]]:
+    """De cada uno de `pedidos` (o sus pk) que tenga facturas ligadas, las que cuentan y los
+    egresos que restan de él (`Cuadre.que_cuentan`), cada uno de los dos de los más antiguos a los
+    más recientes, y cada egreso con `acredita`: los UUID de lo que acredita (`_que_acredita`).
+    Las consultas de `_ligadas_por_pedido` y `_egresos_por_pedido`."""
     egresos = _egresos_por_pedido(pedidos)
     return {
-        pk: _importe_con_iva(_que_cuentan(suyas + egresos[pk]))
-        for pk, suyas in _ligadas_por_pedido(pedidos).items()
+        pk: _que_cuentan(suyas + egresos[pk]) for pk, suyas in _ligadas_por_pedido(pedidos).items()
     }
+
+
+def pagado_de_varios(pedidos, al: datetime.date | None = None) -> dict[int, Decimal]:
+    """Lo pagado (`Pago`) de cada uno de `pedidos` (o sus pk) que tenga pagos, en una consulta;
+    con `al`, solo los pagos con fecha hasta ese día."""
+    pagos = Pago.objects.filter(pedido__in=pedidos)
+    if al is not None:
+        pagos = pagos.filter(fecha__lte=al)
+    return dict(
+        pagos.values("pedido").annotate(suma=Sum("monto")).order_by().values_list("pedido", "suma")
+    )
 
 
 def de_su_pedido(egresos) -> dict[int, DeSuPedido]:
@@ -403,13 +429,14 @@ Relaciones = dict[str, list[tuple[str, str]]]
 def _con_el_pedido_del_que_restan(egresos: list[Comprobante]) -> list[Comprobante]:
     """Les pone a `egresos` su `resta_de`: el pedido al que están ligadas todas las facturas que
     acredita cada uno (`_que_acredita`), con cualquier relación; None si alguna está sin ligar o
-    sin subir, si son de dos pedidos o si no acredita ninguna. Su `ninguna_cuenta`: si todas las
-    que acredita están ligadas y ya no cuentan (`ya_no_cuenta`). Su `lo_siguen`: los pk de los
-    egresos que van después de él en su cadena de sustituciones (`_los_de_despues`), aunque el SAT
-    los reporte cancelados. Y su `lo_sustituyen`: los de esos que el SAT no reporta cancelados;
-    con alguno, está sustituido. Tres consultas, para todos, dos más por cada eslabón de una
-    cadena de herencias que no venga en `egresos` (el 92, que solo sustituye al 90, que solo
-    sustituye al 88, sin el 88) y una más por cada eslabón de los de después que no venga."""
+    sin subir, si son de dos pedidos o si no acredita ninguna. Su `acredita`: los UUID de lo que
+    acredita. Su `ninguna_cuenta`: si todas las que acredita están ligadas y ya no cuentan
+    (`ya_no_cuenta`). Su `lo_siguen`: los pk de los egresos que van después de él en su cadena de
+    sustituciones (`_los_de_despues`), aunque el SAT los reporte cancelados. Y su
+    `lo_sustituyen`: los de esos que el SAT no reporta cancelados; con alguno, está sustituido.
+    Tres consultas, para todos, dos más por cada eslabón de una cadena de herencias que no venga
+    en `egresos` (el 92, que solo sustituye al 90, que solo sustituye al 88, sin el 88) y una más
+    por cada eslabón de los de después que no venga."""
     relaciona: Relaciones = {}
     guardadas: dict[str, Comprobante] = {}
     acredita: dict[str, set[str]] = {}
@@ -426,6 +453,7 @@ def _con_el_pedido_del_que_restan(egresos: list[Comprobante]) -> list[Comprobant
         ]
         pedidos = {f.pedido if f else None for f in relacionadas}
         egreso.resta_de = pedidos.pop() if len(pedidos) == 1 else None
+        egreso.acredita = acredita[egreso.uuid]
         egreso.ninguna_cuenta = all(f is not None and ya_no_cuenta(f) for f in relacionadas)
         egreso.lo_siguen = set(despues[egreso.uuid])
         egreso.lo_sustituyen = {pk for pk, vigente in despues[egreso.uuid].items() if vigente}
@@ -562,7 +590,7 @@ def _por_que_no_resta(egreso: Comprobante) -> NoResta | None:
 
 
 def _importe_con_iva(comprobantes: list[Comprobante]) -> Decimal:
-    return sum((_con_signo(c, c.importe_con_iva) for c in comprobantes), pagos.CERO)
+    return sum((_con_signo(c, c.importe_con_iva) for c in comprobantes), CERO)
 
 
 def _con_signo(comprobante: Comprobante, monto: Decimal) -> Decimal:

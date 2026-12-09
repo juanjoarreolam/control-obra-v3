@@ -508,17 +508,22 @@ partidas, agrupada por lote, sin separar por requisición (spec #745).
 ### Pagos de pedidos
 
 Contabilidad (o quien tenga «Registrar pagos» en la obra) registra los **pagos** de un pedido
-emitido desde el pedido o desde **Inicio → Pagos** de la obra (`compras.pagos`): fecha (hoy o
-antes), monto con IVA, referencia y, opcional, el folio de la factura. Se paga en parcialidades
-y antes de recibir, sin pasarse del saldo; sin validación de CFDI.
+emitido en su página de pagos (`compras:pagos_del_pedido`, ligada desde el pedido y desde
+**Pagos**, de General; `compras.pagos`): fecha (hoy o antes), monto con IVA, referencia y,
+opcional, el folio de la factura. Se paga en parcialidades y antes de recibir, sin pasarse del
+saldo; sin validación de CFDI.
 
-- El **saldo por pagar** no se guarda: es `pedido.total` (con IVA y su ajuste de IVA, de lo que
-  sigue pedido) menos los pagos. Baja solo cuando algo del pedido vuelve a quedar por pedir
-  (`comprometido.regresar`: cierre con faltante, devolución a proveedor). Si ya se había
-  pagado más, el saldo queda **a favor**.
-- La cuenta de la obra lista cada pedido emitido con su importe, lo pagado y el saldo (también
-  los cancelados con pagos). Ven pagos quienes tienen «Ver pagos»; los montos, solo quien puede
-  ver costos.
+- El **saldo por pagar** no se guarda: es lo por pagar del pedido (`compras.por_pagar`): lo que
+  cobran sus facturas más lo por facturar, menos lo pagado. Si ya se había pagado más, el saldo
+  queda **a favor**.
+- Los pagos de un pedido los ven quienes tienen «Ver pagos» o «Registrar pagos» en la obra; los
+  montos, solo quien puede ver costos. Su miga vuelve a **Pagos** con la obra elegida, solo a quien
+  abre Pagos ahí: `compras` no conoce esa app, así que la vista le pide la liga a
+  `compras.pagos.LIGA_A_PAGOS`, donde `pagos` la registra al arrancar.
+- **Pagos salió de Compras** (spec #35): lo por pagar de todas las obras está en **Pagos**, de
+  General. De serie lo ven contabilidad, que registra, y dirección; compras, control de obra y
+  residente ya no tienen «Ver pagos» (migración `cuentas/0019`). Compras conserva el **cuadre de
+  los pedidos** de la obra (abajo).
 
 ### Facturas de los proveedores
 
@@ -631,10 +636,15 @@ IVA calculado de lo recibido neto, sin tope (`Pedido.con_iva_de`): un pedido rec
 cuadra contra lo pedido. Quien abre el pedido sin ver costos ve sus facturas sin importes. Solo
 informa: no bloquea recibir ni pagar, ni avisa.
 
-**Lista de pagos.** La cuenta de la obra suma a cada pedido las columnas **Recibido**,
-**Facturado** y **Diferencias** de su cuadre, y se filtra (`?cuadre=`) por los que tienen alguna
-diferencia, por tipo de diferencia o por los que están sin factura; el cuadre de todos sale en un
-número fijo de consultas (`cuadre.de_varios`). Quien no ve costos no ve esas columnas ni el filtro.
+**Cuadre de los pedidos** (**Compras → Cuadre de los pedidos**, `compras:cuadre`). Lista cada
+pedido emitido de la obra (también los cancelados con pagos) con su importe con IVA y lo pagado, las
+columnas **Recibido**, **Facturado** y **Diferencias** de su cuadre y su saldo, y se filtra
+(`?cuadre=`) por los que tienen alguna diferencia, por tipo de diferencia o por los que están sin
+factura; el cuadre de todos sale en un número fijo de consultas (`cuadre.de_varios`). Todo en ella
+son montos: la abre quien abre los pedidos o sus pagos y además ve costos
+(`compras.acceso.CUADRE`). El folio de cada pedido lleva a sus pagos a quien los abre y, a los
+demás, al pedido. Ya no lleva los contratos con contratistas ni el total por pagar de la obra:
+están en Pagos.
 
 ### Recepciones y existencias
 
@@ -926,13 +936,17 @@ un destajo. Dominio en `subcontratos.estimaciones` y `subcontratos.caratula`.
   otra está por autorizar. Con importe negativo no se envía, aunque devuelva: lo que bajó queda
   **por descontar** y se resta del importe de la siguiente. Con importe cero solo se envía si
   devuelve algo (la que regresa el fondo de garantía al terminar).
-- **Lo retenido** (**Contratistas → Lo retenido**, `subcontratos:retenido`, con «Ver costos»): de
-  los contratos autorizados de la obra, por contrato y por retención, lo retenido (a la fecha de
-  alta y en las estimaciones autorizadas, no en las por autorizar ni en el borrador), lo devuelto
-  y lo por devolver, con el total por contratista y el de la obra (`subcontratos.retenido`, con
-  la aritmética de la carátula). Una retención devuelta de más (una liberación que la migración
-  pasó a devolución, de un contrato sin lo retenido a la fecha de alta) queda en $0.00 por
-  devolver, no resta de los totales y avisa que falta capturar lo retenido a la fecha de alta.
+- **Lo retenido** (en **Pagos**, de General, desde la spec #35: `pagos:lo_retenido`): de los
+  contratos autorizados de las obras donde el usuario abre Pagos, por obra, por contratista, por
+  contrato y por retención, lo retenido (a la fecha de alta y en las estimaciones autorizadas, no
+  en las por autorizar ni en el borrador), lo devuelto y lo por devolver, con el total por
+  contratista dentro de cada obra, el de cada obra y el general (`subcontratos.retenido`, con la
+  aritmética de la carátula; `pagos.lo_retenido` elige los contratos con los filtros de empresa,
+  «Sin empresa» incluida, y de obra). Una retención devuelta de más (una liberación que la
+  migración pasó a devolución, de un contrato sin lo retenido a la fecha de alta) queda en $0.00
+  por devolver, no resta de los totales y avisa que falta capturar lo retenido a la fecha de alta.
+  El contrato sigue mostrando sus retenciones y lo retenido a la fecha de alta, y la carátula de
+  cada estimación, lo retenido, lo devuelto y lo por devolver de cada una.
 - **Enviar** congela renglones y carátula, con cada retención y sus devoluciones: un cambio
   posterior al % de una retención no la toca. Dirección (`subcontratos.autorizar`; nadie
   autoriza lo que envió, salvo dirección) la **autoriza** o la **rechaza** con motivo desde la pantalla
@@ -945,8 +959,8 @@ un destajo. Dominio en `subcontratos.estimaciones` y `subcontratos.caratula`.
 ### Pagos de contratos con contratistas
 
 Contabilidad (`pagos.registrar`) registra los pagos de un contrato autorizado desde **Pagos del
-contrato** (`subcontratos:pagos`, ligada desde el contrato, desde la estimación y desde la cuenta
-de la obra), en parcialidades y con los mismos datos que un pago de pedido: a qué se paga (el
+contrato** (`subcontratos:pagos`, ligada desde el contrato, desde la estimación y desde Pagos), en
+parcialidades y con los mismos datos que un pago de pedido: a qué se paga (el
 **anticipo**, sin estimación, o una **estimación autorizada**), fecha, monto con IVA si el
 contrato lo lleva, referencia y factura opcional. Dominio en `subcontratos.pagos`; el candado es
 el del contrato.
@@ -962,15 +976,16 @@ el del contrato.
   anticipos con fecha posterior a su alta: los de hasta ese día se dan por pagados y ya van en su
   saldo del anticipo por amortizar, así que Pagos del contrato no los cobra y lo dice en «Qué se
   le debe»; un pago de ellos ya registrado queda a favor. La regla es la de la carátula
-  (`caratula.ANTICIPOS_QUE_CUENTAN`) y la leen también la cuenta de la obra, «Lo por pagar» y el
-  tope del pago. No se paga de más, ni una estimación que no está autorizada, ni un contrato que
+  (`caratula.ANTICIPOS_QUE_CUENTAN`) y la leen también Pagos, «Lo por pagar» y el tope del
+  pago. No se paga de más, ni una estimación que no está autorizada, ni un contrato que
   no lo está. La carátula amortiza desde el anticipo capturado, pagado o no.
-- La **cuenta de la obra** (`compras:pagos`) lista también cada contrato autorizado con su total,
-  lo pagado y lo por pagar: `compras` no conoce los contratos; `subcontratos` registra su fuente
-  en `compras.pagos.OTRAS_CUENTAS` al arrancar. Ven los pagos de un contrato quienes tienen «Ver
-  pagos», «Registrar pagos» o «Ver contratos con contratistas»; los montos, solo con «Ver costos».
+- Ven los pagos de un contrato quienes tienen «Ver pagos», «Registrar pagos» o «Ver contratos con
+  contratistas»; los montos, solo con «Ver costos». Así control de obra y residente los siguen
+  viendo desde el contrato, aunque ya no tengan Pagos. La liga a **Pagos** (con la obra elegida)
+  sale solo a quien lo abre en la obra (`compras.pagos.liga_a_pagos`).
 - **Lo por pagar** de la bandeja es uno por obra con pedidos, estimaciones y anticipos con saldo,
-  y su suma; sin «Ver costos», cuántos documentos.
+  y su suma, para quien registra pagos y además ve costos en la obra; lleva a Pagos con esa obra
+  elegida.
 - **Por pagar a contratistas** (**General → Por pagar a contratistas**) es el PDF de una semana de
   lunes a domingo, la misma para todas las obras, que se le manda a recursos humanos: por obra, las
   estimaciones autorizadas en la semana (hora de Ciudad de México) que siguen con saldo y, aparte,
@@ -980,6 +995,33 @@ el del contrato.
   «Lo por pagar»). Lo abre quien abre los pagos de un contrato y además ve costos, en alguna obra,
   y lleva solo esas obras (`reportes.acceso.POR_PAGAR_A_CONTRATISTAS`).
 - Un pago no va al historial de cambios: él mismo dice quién lo registró.
+
+### Pagos (lo por pagar de todas las obras)
+
+**Pagos**, de General (`pagos:lo_por_pagar`, spec #35), junta lo por pagar de las obras donde el
+usuario tiene «Ver pagos» o «Registrar pagos» y además ve costos, con los filtros de empresa y de
+obra: cada factura con saldo y lo por facturar de cada pedido, cada estimación de subcontrato
+autorizada con saldo y cada anticipo al contratista que cuenta con saldo, y aparte lo a favor.
+
+- **Días de crédito.** Los de un pedido se fijan al crearlo: los menores de las cotizaciones de
+  sus renglones, o cero (de contado) si un renglón es de contado, no tiene cotización o la suya no
+  los dice. Los de un contrato con contratista se capturan en él, y cada estimación congela los de
+  su contrato al autorizarse (las autorizadas antes de Pagos, cero).
+- **Fecha de vencimiento.** Una factura vence en su fecha más los días de crédito de su pedido;
+  una estimación, el día de su autorización más los suyos; un anticipo, en su fecha; lo por
+  facturar no vence. La **fecha programada** es cuándo piensa pagar contabilidad: la que puso o,
+  sin ella, la de vencimiento vigente. Con ellas, cada renglón dice su **proximidad**, con las
+  semanas de lunes a domingo (`cuentas.periodos`): vencido, esta semana, la próxima o después.
+- **Mover fechas** (`pagos:fechas`, desde el renglón): quien tiene «Registrar pagos» en la obra
+  del documento le pone otra fecha de vencimiento o programada, con quién y cuándo, y va al
+  historial de cambios; a lo por facturar, solo la programada. Las fechas son del documento:
+  desligar una factura las borra (`pagos.fechas`).
+- Donde registra pagos, el documento de cada renglón liga a la página para registrar su pago, con
+  el monto que esa página propone.
+- El **reporte de pagos** (`pagos:reporte`): de una semana o una quincena, por empresa y obra, lo
+  pagado en el periodo, lo programado para él y el pasivo al cierre (vencido, por vencer y lo
+  retenido por devolver), recalculado con lo que la app sabe hoy, y su Excel (`pagos.reporte`,
+  `pagos.excel`).
 
 ### Fotos (`archivos`)
 
@@ -1051,7 +1093,7 @@ avisos.avisar(
 | Carpeta | Qué hay |
 |---|---|
 | `config/` | Settings, rutas raíz y la pantalla de inicio. Compone todo: puede importar de cualquier app. El interruptor «Cobro al cliente» (`config/interruptores.py`) cierra con 404 las pantallas de `cobro` y del programa de entregas. |
-| `cuentas/` | `Usuario` (`AUTH_USER_MODEL`), contratistas, roles, historial de cambios, entrada y salida, bloqueo por intentos fallidos, **la pregunta de permisos** (`cuentas/permisos.py`, catálogo en `cuentas/acciones.py`) y el lector del entero que manda el navegador (`cuentas/enviados.py`, ver «Convenciones»). |
+| `cuentas/` | `Usuario` (`AUTH_USER_MODEL`), contratistas, roles, historial de cambios, entrada y salida, bloqueo por intentos fallidos, **la pregunta de permisos** (`cuentas/permisos.py`, catálogo en `cuentas/acciones.py`) y el lector del entero que manda el navegador (`cuentas/enviados.py`, ver «Convenciones»). La semana de lunes a domingo y la quincena, las mismas para todas las obras, que usan Cobro, Pagos y Reportes (`cuentas/periodos.py`). |
 | `obras/` | Obras y asignación de roles por obra: las dos fuentes que lee `cuentas.permisos`, los roles de un usuario (`asignaciones_de`) y los de los candidatos de una obra para un aviso (`candidatos_en`), en `obras/asignaciones.py` y registradas en `obras/apps.py`. |
 | `obras/` (cont.) | El catálogo de maistros mayores de la constructora con sus obras (`obras/maistros.py`): `avance` guarda el de cada captura y `nomina` mantiene el catálogo. |
 | `obras/` (cont.) | La bandeja de avisos (`obras/avisos.py`) y la ficha de la obra con su residente (el «Contacto en obra» del PDF del pedido) y su semana de la obra (su día de inicio); qué impide cambiar ese día lo registran `programa`, `nomina` y `compras` en `obras/ficha.py`. |
@@ -1061,11 +1103,12 @@ avisos.avisar(
 | `almacen/` (cont.) | Las unidades de compra son de la clave, compartidas entre obras (ADR 0019): el catálogo de unidades (`NombreDeUnidad`, su página `almacen:catalogo` en General), la corrección de factor que propone compras y autoriza el administrador, y la unidad por omisión con que arranca cada captura (`UnidadPorOmision`). La ventana «Otra unidad…» es un componente del almacén (`almacen/_selector_de_unidad.html`, `almacen/_ventana_de_unidad.html`, sus rutas JSON en `almacen/views_unidades.py` y el enlace sin JavaScript en `almacen/otra_unidad.py`). |
 | `avance/` | Capturas de avance por partida de control y lote (con el maistro mayor en lo que no es de un contratista), porcentajes y saldo inicial de avance. El avance es un % entero que se captura en % o en la cantidad de la medida del avance de la partida (ADR 0031): la conversión vive en `avance/reglas.py`, y el navegador la repite para el % en vivo (`static/js/avance-en-vivo.js`). La hoja de avance de un lote (`avance/hoja.py`) se captura en una rejilla que registra todo en un solo envío (`avance/rejilla.py`). |
 | `cobro/` | Cobro al cliente: contratos con sus lotes, anticipos, apoyo complementario, convenios modificatorios, firmantes y planos de conjunto; el catálogo del contrato con sus conceptos ligados a posiciones y sus unidades de conteo terminadas; el borrador de estimación al cliente (unidades estimables, conceptos a mano, fotos) y su carátula; emitir (PDF definitivo guardado), cancelar y el historial del contrato. Apagado de momento, con el programa de entregas: lo enciende `COBRO_AL_CLIENTE` (ver «Variables de entorno»). |
-| `subcontratos/` | Contratos con contratistas (subcontratos y destajos): alcance por posición, anticipos, saldos a la fecha de alta, autorización y cambios al contrato (`subcontratos/contratos.py`); qué partida × lote es de qué contratista (`subcontratos/alcance.py`, la fuente de alcance de `avance`); la estimación de subcontrato con su borrador calculado, envío y autorización (`subcontratos/estimaciones.py`) y su carátula con IVA, retenciones al contratista y devoluciones de retención (`subcontratos/caratula.py`); lo retenido a los contratistas de la obra (`subcontratos/retenido.py`). |
+| `subcontratos/` | Contratos con contratistas (subcontratos y destajos): alcance por posición, anticipos, saldos a la fecha de alta, autorización y cambios al contrato (`subcontratos/contratos.py`); qué partida × lote es de qué contratista (`subcontratos/alcance.py`, la fuente de alcance de `avance`); la estimación de subcontrato con su borrador calculado, envío y autorización (`subcontratos/estimaciones.py`) y su carátula con IVA, retenciones al contratista y devoluciones de retención (`subcontratos/caratula.py`); la aritmética de lo retenido a los contratistas de varias obras (`subcontratos/retenido.py`), cuya pantalla está en Pagos. |
 | `programa/` | El programa (corte 5): la aritmética de la semana de la obra (`programa/semanas.py`: la semana de una fecha, las 5 visibles y cuál está congelada); las actividades programadas (`programa/actividades.py`) con sus reglas en un solo lugar (`programa/reglas.py`), la hoja por lote y «Programar en varios lotes» (`programa/varios_lotes.py`: varias partidas, cada una a su paso, en la misma semana y en los lotes marcados, con un solo guardado); y el aviso diario de obra sin programa (`programa/avisos.py`, comando `avisar_sin_programa`). |
 | `programa/` (cont.) | El cumplimiento semanal, calculado al vuelo desde las capturas de avance (`programa/cumplimiento.py`: cumplidas / programadas por lote, presupuesto y obra en una semana congelada), y la reprogramación sugerida de lo no cumplido en la hoja del lote (`programa/sugerencia.py`), que se acepta de golpe o se descarta. Con el saldo inicial de avance de la obra abierto (`programa/reglas.py`, `avance_conocido`), el programa lee el avance en 0 y lo avisa, la requisición propuesta no se genera y ninguna semana tiene cumplimiento ni sugerencia hasta el cierre. |
 | `programa/` (cont.) | El programa de entregas por contrato (`programa/entregas.py`): la fecha comprometida de cada lote con su historial, la entrega con la fecha del acta, el semáforo y la leyenda de entregas para imprimir. Un lote con fecha o entrega ya no sale del contrato (lo registra `programa` en `cobro/contratos.py`). |
 | `nomina/` | La mano de obra propia (corte 7, ADR 0015): la pantalla de maistros mayores (alta, edición, baja lógica y obras) con «mantener los maistros»; la nómina semanal, un monto por obra, maistro y semana de la obra guardado en masa (`nomina/semanal.py`), y la nómina previa de la obra (`nomina/previa.py`), sin estados ni autorización. El valor ganado de mano de obra se calcula al consultar, por semana y maistro, con la versión vigente (`nomina/valor_ganado.py`: importe de mano de obra de Opus sin `(%)mo` a salario base, y al lado a salario real, × incremento de paso, redondeado a centavos una vez por semana y maistro, no por captura; si a alguna versión vigente de la obra le falta el salario base de alguna categoría (`vigente.les_falta_el_salario_base`), toda la obra va a salario real; lo capturado sin maistro cuenta «sin maistro» si no lleva la marca de un contratista (`de_contratista`, que la captura guarda si la partida × lote era de uno al capturar); el saldo inicial, que no la lleva, cuenta si la partida × lote no es hoy de un contratista), y la pantalla de pagado contra ganado lo compara con lo pagado (`nomina/comparacion.py`: semanas, acumulados por maistro, total de la obra y nómina previa contra el saldo inicial, la diferencia contra el ganado a salario base, o a salario real con un aviso que dice de cada presupuesto al que le falta el salario base su causa: se publicó antes de que el importador leyera salarios, o a tal categoría le falta el salario en Opus; el ganado y la diferencia piden «ver costos»). Una obra con nóminas semanales ya no cambia los días de su semana (lo registra `nomina` en `obras/ficha.py`). |
+| `pagos/` | Pagos, de General (spec #35), sin modelos: lo por pagar de todas las obras donde el usuario tiene «Ver pagos» o «Registrar pagos» y además ve costos (`pagos/acceso.py`). `pagos/lo_por_pagar.py` lo junta con los filtros de empresa y de obra: un renglón por cada factura con saldo y uno por lo por facturar de cada pedido con folio y vigente, leídos de `compras.por_pagar`, y uno por cada estimación de subcontrato autorizada con saldo y cada anticipo al contratista que cuenta con saldo, de `subcontratos.pagos`; cada renglón con su fecha de vencimiento, su fecha programada, su proximidad (vencido, esta semana, la próxima o después) y el monto que propone la página donde se registra su pago; aparte, lo a favor de cada pedido y de cada contrato, también el de un pedido cancelado con pagos. Las fechas de cada documento y moverlas, en `pagos/fechas.py`. `pagos/lo_retenido.py` lee lo retenido a los contratistas de esas obras (`subcontratos.retenido`) con los mismos filtros; el filtro de empresa (`pagos/filtro.py`) ofrece las empresas con algo por pagar, pagado o retenido, y «Sin empresa» si algún contrato con contratista de esas obras aún no la tiene. El reporte de pagos de una semana o una quincena (`pagos/reporte.py`) y su Excel (`pagos/excel.py`). |
 | `reportes/` | El reporte de costo de cada obra (corte 8, ADR 0016), sin modelos: todo se calcula al consultar con la versión vigente, sin IVA y acumulado a la fecha que elige quien consulta («Acumulado al»; `reportes/costo.py`), con las notas de pantalla y Excel en `reportes/notas.py`. La vista de la obra compara por tipo de insumo (materiales y equipo, mano de obra, subcontrato) el presupuesto de las partidas de control, el presupuesto ganado (importe de Opus × paso validado) y el costo real (el consumo del almacén; las compras previas, sin lo que de ellas seguía en el almacén al hacer el inventario inicial, que cuenta cuando sale; la nómina previa y las semanales; el devengado de contratistas con lo ya estimado), con la bolsa, lo que no cubre ninguna partida y el cuadre del almacén (comprado + compras previas + traspasos + ajustes − en almacén = consumido, con lo consumido calculado aparte: el consumo y las compras previas; el sobrante que se les descuenta sale de los ajustes). Cada app dueña da su parte a una fecha: `almacen.libro.consumo` (por imputación) y `almacen.libro.consumo_por_dia` (el de la vista por semana, por día, en una lectura), `almacen.libro.cuadre` (las demás cifras del cuadre), `compras.recepciones.valuado`, `compras.previas.importes`, `subcontratos.devengado`, `nomina.semanal.por_semana`, `nomina.previa.monto_al`. Lo ve quien tiene «ver reportes» y «ver costos». El reporte de la bolsa (`reportes/de_la_bolsa.py`) dice su total por presupuesto e insumo, lo comprometido y lo disponible de hoy, y lo recibido a una fecha y por semana de la obra; lo ve quien tiene «ver la bolsa». El de ahorro de compra (`reportes/ahorro_de_compra.py`, spec #2) suma por pedido y por insumo el ahorro de compra de los pedidos emitidos o cerrados de la obra, con su Excel; lo ve quien tiene «ver costos» y además «ver reportes» o «ver la bolsa» (de serie, dirección, control de obra, contabilidad y compras; residente no). «Por pagar a contratistas», de General (`reportes/por_pagar.py`, su PDF con ReportLab en `reportes/pdf_por_pagar.py` y sus pantallas en `reportes/views_por_pagar.py`), lleva por obra lo que hay que pagarles a los contratistas en una semana de lunes a domingo, desde los saldos de `subcontratos.pagos`; lo ve quien abre los pagos de un contrato y ve costos en la obra. |
 | `archivos/` | Fotos, planos y firmas en el bucket (R2) con subida directa firmada; cada quien pide su formato (`FOTOS`, `PLANOS`, `FIRMAS`; el del logo de la empresa, `LOGOS`, vive en `compras.empresas`). El servidor guarda además los PDF emitidos y los XML de las facturas. No es app de Django ni capa: no conoce a ninguna. |
 | `cfdi/` | El CFDI 4.0 de los proveedores: el lector (`cfdi/lector.py`) da, de los bytes de un XML, el comprobante con sus conceptos, sus relacionados y los documentos que paga, o el motivo del rechazo; la consulta de su estatus en el SAT (`cfdi/estatus.py`), con el cliente SOAP de verdad (`cfdi/soap.py`) y su doble para las pruebas (`cfdi/memoria.py`). No importa Django ni otro paquete del repo: lo usa también el script local de descarga (lo vigila `tests/test_arquitectura.py`). |
@@ -1079,7 +1122,7 @@ avisos.avisar(
 ### Dependencias en un solo sentido
 
 `cuentas` → `obras` → `presupuesto` → `almacen` → `compras` → `avance` → `cobro` → `subcontratos` →
-`programa` → `nomina` → `reportes`: cada app solo depende de las anteriores. `almacen` va antes que `compras` (#40): lleva el libro de movimientos y no conoce a
+`programa` → `nomina` → `pagos` → `reportes`: cada app solo depende de las anteriores. `almacen` va antes que `compras` (#40): lleva el libro de movimientos y no conoce a
 compras; la recepción, que vive en compras, le registra las entradas con una referencia a su
 origen. Las **unidades de compra** también viven en `almacen` (#44): las usan compras y las
 pantallas del almacén (existencias, salidas, conteos), y el almacén no puede preguntarle a
