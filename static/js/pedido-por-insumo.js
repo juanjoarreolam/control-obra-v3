@@ -10,13 +10,16 @@
 //     el primero; tocar otro en la lista lo muestra sin recargar ni cambiar la dirección (el
 //     envío lleva a la pantalla del pedido), y lo escrito en los demás se queda. Por debajo de 64rem, como en la requisición, la lista y el detalle se apilan: tocar
 //     un insumo abre su detalle, con «Insumos» de vuelta.
-//   - la lista sigue lo escrito: lo que suman los campos de cada insumo ([data-cantidad-del-
-//     insumo]) y si se quitó del pedido ([data-fuera-del-pedido]). Los importes y el total, para
-//     quien ve costos, los sigue static/js/total-del-pedido.js.
+//   - la lista sigue lo escrito: lo que se pediría de cada insumo ([data-cantidad-del-insumo]) y
+//     si se quitó del pedido ([data-fuera-del-pedido]). Los importes y el total, para quien ve
+//     costos, los sigue static/js/total-del-pedido.js.
 //   - la tabla de lotes de cada insumo ([data-lotes], spec #745) también: la cantidad de cada lote
-//     (tr[data-lote] [data-suma]) es lo que suman los campos de sus partidas (las de su
-//     tbody[data-del-lote] en [data-partidas]), y la de «todos», los de todas. Elegir un lote lo
+//     (tr[data-lote] [data-suma]) es lo que se pediría de sus partidas (las de su
+//     tbody[data-del-lote] en [data-partidas]), y la de «todos», la del insumo. Elegir un lote lo
 //     hace static/js/lote-del-insumo.js.
+//   - lo que se pediría es lo que dicen los campos de las partidas o, si el total del insumo
+//     difiere de lo que suman (un total por encima del «Máx»: el excedente del pedido, spec #78),
+//     lo que les toca de él: la cuenta del servidor, que hace static/js/lo-que-se-pide.js.
 //   - al enviar, los campos vacíos o que valen cero («0», «0e0») no viajan: no se piden igual, y
 //     lo vacío no viaja (spec #745).
 //   - si al enviar un campo no vale en un insumo oculto, se muestra ese insumo para que el
@@ -47,13 +50,6 @@
   var secciones = todos("[data-de-insumo]");
   var ligas = todos("[data-insumos] [data-insumo]");
 
-  // Lo escrito en un campo, como número; lo que no es una cantidad (lo negativo tampoco) cuenta
-  // como nada.
-  function numero(texto) {
-    var cantidad = window.cantidadNoNegativa(texto);
-    return cantidad ? cantidad.numero : 0;
-  }
-
   // A 4 decimales a lo más, con separador de miles, como las cifras de la pantalla.
   function escribir(n) {
     return n.toLocaleString("en-US", { maximumFractionDigits: 4 });
@@ -80,14 +76,10 @@
     });
   }
 
-  function sumarDe(campos) {
-    return campos.reduce(function (suma, campo) {
-      return suma + numero(campo.value);
-    }, 0);
-  }
-
-  // La tabla de lotes: cada lote, lo que suman los campos de sus partidas; «todos», `delInsumo`.
-  function sumarLotes(seccion, delInsumo) {
+  // La tabla de lotes: cada lote, lo que se pediría de sus partidas; «todos», lo del insumo.
+  // `pedido`, lo que se pide del insumo (static/js/lo-que-se-pide.js).
+  function sumarLotes(seccion, pedido) {
+    var enNumero = window.loQueSePide.enNumero;
     var partidas = seccion.querySelector("[data-partidas]");
     todos("[data-lotes] tr[data-lote]", seccion).forEach(function (lote) {
       var cifra = lote.querySelector("[data-suma]");
@@ -95,12 +87,18 @@
         return;
       }
       if (lote.dataset.lote === "todos") {
-        cifra.textContent = escribir(delInsumo);
+        cifra.textContent = escribir(enNumero(pedido.total));
         return;
       }
       var suyas = partidas.querySelector('tbody[data-del-lote="' + lote.dataset.lote + '"]');
       if (suyas) {
-        cifra.textContent = escribir(sumarDe(todos("input[name^=cantidad]", suyas)));
+        var suma = BigInt(0);
+        todos("input[name^=cantidad]", suyas).forEach(function (campo) {
+          pedido.partesDe(campo).forEach(function (parte) {
+            suma += parte;
+          });
+        });
+        cifra.textContent = escribir(enNumero(suma));
       }
     });
   }
@@ -111,9 +109,10 @@
       if (!liga) {
         return;
       }
-      var suma = sumarDe(todos("input[name^=cantidad]", seccion));
-      liga.querySelector("[data-cantidad-del-insumo]").textContent = escribir(suma);
-      sumarLotes(seccion, suma);
+      var pedido = window.loQueSePide(seccion);
+      var delInsumo = window.loQueSePide.enNumero(pedido.total);
+      liga.querySelector("[data-cantidad-del-insumo]").textContent = escribir(delInsumo);
+      sumarLotes(seccion, pedido);
       var quitar = seccion.querySelector("input[name^=quitar]");
       var fuera = Boolean(quitar && quitar.checked);
       liga.querySelector("[data-fuera-del-pedido]").hidden = !fuera;

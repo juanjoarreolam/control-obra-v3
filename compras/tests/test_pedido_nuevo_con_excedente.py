@@ -67,6 +67,29 @@ def test_total_5_sin_motivo_no_crea_el_pedido_y_el_error_sale_en_el_insumo(
     assert SIN_MOTIVO_DEL_EXCEDENTE not in texto(_seccion(respuesta.text, g, "MAT-ARE"))
 
 
+def test_al_regresar_la_lista_la_tabla_de_lotes_y_el_total_cuentan_el_excedente(
+    client, g, cemex, robledo
+):
+    """El total 5 sin motivo regresa con su error: la pantalla pinta lo que se pediría, 5 TON
+    ($975.00, $1,131.00 con IVA), y cada lote con su parte del excedente. Con solo lo que dicen
+    los campos serían 4, 3 y 1."""
+    excedente._caso(g, cemex)
+
+    respuesta = excedente._pedir(client, g, cemex, robledo, total="5")
+
+    assert respuesta.status_code == 200
+    html = respuesta.text
+    assert por_lote._lotes(html, "Cemento gris") == [
+        ("Todos los lotes 2", "5 TON", "4 TON"),
+        ("Entrega de Edificio 1", "3.75 TON", "3 TON"),
+        ("Entrega de Edificio 2", "1.25 TON", "1 TON"),
+    ]
+    en_la_lista = elemento(elemento(html, "[data-insumos]"), "[data-insumo]")
+    assert texto(elemento(en_la_lista, "[data-total-del-insumo]")) == "5 TON"
+    assert texto(elemento(en_la_lista, "[data-importe]")) == "$975.00"
+    assert texto(elemento(elemento(html, "[data-total-del-pedido]"), "[data-total]")) == "$1,131.00"
+
+
 # Los campos de partida y lote siguen topados en lo suyo.
 
 
@@ -171,6 +194,43 @@ def test_el_detalle_muestra_el_excedente_y_el_motivo_solo_del_insumo_que_lo_llev
     assert MOTIVO not in texto(arena)
     # La arena sí sale en el detalle, con lo pedido.
     assert "Pedido 0.8 m3" in texto(elemento(arena, "[data-linea-del-pedido]"))
+
+
+def test_dos_insumos_con_excedente_llevan_cada_uno_su_motivo(client, g, cemex, robledo):
+    """El cemento, 5 de 4 TON, y la arena, 1 de 0.8 m3, cada uno con su motivo: el de uno no se
+    guarda ni se muestra en el otro."""
+    a, _ = _con_arena(g, cemex)
+    de_la_arena = "El camión trae el metro entero"
+    arena = clave_en_el_pedido_nuevo(g.insumo("MAT-ARE"))
+
+    respuesta = excedente._pedir(
+        client,
+        g,
+        cemex,
+        robledo,
+        total="5",
+        motivo=MOTIVO,
+        **{f"total-{arena}": "1", f"motivo-{arena}": de_la_arena},
+    )
+
+    assert respuesta.status_code == 302
+    pedido = Pedido.objects.get()
+    assert sorted(
+        (r.renglon_de_requisicion.insumo.clave, r.excedente, r.motivo_del_excedente)
+        for r in pedido.renglones.all()
+    ) == [
+        ("MAT-ARE", D("0.2"), de_la_arena),
+        ("MAT-CEM", D("0.25"), MOTIVO),
+        ("MAT-CEM", D("0.75"), MOTIVO),
+    ]
+    html = _detalle(client, g, pedido)
+    en_la_arena = _del_insumo(html, RenglonDeRequisicion.objects.get(insumo=g.insumo("MAT-ARE")))
+    assert texto(elemento(_del_insumo(html, a), "[data-excedente-del-insumo]")) == (
+        f"Excedente del pedido 1 TON: {MOTIVO}"
+    )
+    assert texto(elemento(en_la_arena, "[data-excedente-del-insumo]")) == (
+        f"Excedente del pedido 0.2 m3: {de_la_arena}"
+    )
 
 
 def test_un_articulo_de_la_bolsa_se_pide_de_mas_y_el_detalle_lo_muestra(client, g, cemex, robledo):

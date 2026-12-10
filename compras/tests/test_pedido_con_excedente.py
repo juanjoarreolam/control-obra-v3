@@ -14,7 +14,7 @@ from decimal import Decimal as D
 import pytest
 
 from compras import pedidos, saldo
-from compras.models import EstadoDeRenglon, Pedido
+from compras.models import EstadoDeRenglon, Pedido, RenglonDeRequisicion
 from compras.tests import test_pedido_nuevo_por_insumo as nuevo
 from compras.tests import test_requisicion_enviada_por_insumo as requisicion
 from compras.tests.utiles import (
@@ -23,6 +23,7 @@ from compras.tests.utiles import (
     cantidad_en_el_pedido_nuevo,
     cemento_en_a_y_b,
     clave_en_el_pedido_nuevo,
+    requisitar,
 )
 from tests.elementos import elemento, texto
 
@@ -156,6 +157,26 @@ def test_con_las_dos_partidas_el_mismo_total_de_menos_se_reparte_en_orden(
     assert _pedido(a, b) == [(D("3"), D("0"), ""), (D("0.4"), D("0"), "")]
 
 
+def test_un_total_bajo_el_maximo_de_una_partida_en_dos_requisiciones_no_es_excedente(
+    client, g, cemex, robledo
+):
+    """R-1 con 3 y R-2 con 1 en la misma partida y lote: un solo campo, con «Máx» 4. Sin
+    JavaScript, el campo en 3 y el total en 3.4: R-1 3 y R-2 0.4, sin excedente ni motivo. Lo que
+    va en el pedido lo dice el campo, no la parte de cada requisición: si R-2 quedara fuera porque
+    de los 3 del campo no le toca nada, los 3.4 serían excedente de R-1 y pedirían motivo."""
+    _caso(g, cemex, "3", None)
+    requisitar(g, (g.muros(1), "MAT-CEM", "1"))  # R-2, en la misma partida y lote que R-1
+    r1, r2 = RenglonDeRequisicion.objects.filter(insumo=g.insumo("MAT-CEM")).order_by("pk")
+    assert cantidad_en_el_pedido_nuevo(r1) == cantidad_en_el_pedido_nuevo(r2)
+
+    respuesta = _pedir(
+        client, g, cemex, robledo, total="3.4", **{cantidad_en_el_pedido_nuevo(r1): "3"}
+    )
+
+    assert respuesta.status_code == 302
+    assert _pedido(r1, r2) == [(D("3"), D("0"), ""), (D("0.4"), D("0"), "")]
+
+
 def test_con_todas_las_partidas_en_cero_el_total_va_sobre_todos(client, g, cemex, robledo):
     a, b = _caso(g, cemex)
 
@@ -197,6 +218,19 @@ def test_sin_motivo_el_motivo_sale_con_su_error(client, g, cemex, robledo):
     assert "Pides más de lo por pedir: escribe por qué." in texto(
         elemento(respuesta.text, "[data-motivo-del-excedente]")
     )
+
+
+def test_con_otro_error_el_motivo_ya_escrito_sigue_a_la_vista(client, g, cemex, robledo):
+    """Sin JavaScript, el pedido regresa por otro error (un uso del CFDI que no existe): el motivo
+    del excedente no tiene error, pero lo escrito no se esconde."""
+    _caso(g, cemex)
+
+    respuesta = _pedir(client, g, cemex, robledo, total="5", motivo=MOTIVO, uso_del_cfdi="X99")
+
+    assert respuesta.status_code == 200
+    assert list(_errores(respuesta)) == ["uso_del_cfdi"]
+    assert "hidden" not in _motivo_en_la_pantalla(respuesta.text)
+    assert MOTIVO in texto(elemento(respuesta.text, "[data-motivo-del-excedente]"))
 
 
 # Pedir con excedente exige motivo.
@@ -478,6 +512,48 @@ def test_crear_con_excedente_sin_motivo_se_rechaza(g, cemex, robledo):
         )
 
     assert not Pedido.objects.exists()
+
+
+def test_crear_con_excedente_y_un_motivo_de_solo_espacios_se_rechaza(g, cemex, robledo):
+    """Sin pasar por el formulario, que ya recorta el motivo."""
+    _caso(g, cemex)
+    en_a, _ = _propuesta(g, cemex)
+
+    with pytest.raises(pedidos.PedidoRechazado, match="por qué"):
+        _crear(
+            g,
+            cemex,
+            robledo,
+            [
+                dataclasses.replace(
+                    en_a, cantidad=D("3.75"), excedente=D("0.75"), motivo_del_excedente="   "
+                )
+            ],
+        )
+
+    assert not Pedido.objects.exists()
+
+
+def test_crear_guarda_el_motivo_del_excedente_sin_los_espacios_de_las_orillas(g, cemex, robledo):
+    """El control del de arriba: con algo escrito entre los espacios, se crea y se guarda eso."""
+    a, _ = _caso(g, cemex)
+    en_a, _ = _propuesta(g, cemex)
+
+    _crear(
+        g,
+        cemex,
+        robledo,
+        [
+            dataclasses.replace(
+                en_a,
+                cantidad=D("3.75"),
+                excedente=D("0.75"),
+                motivo_del_excedente=f"  {MOTIVO}\n",
+            )
+        ],
+    )
+
+    assert _pedido(a) == [(D("3.75"), D("0.75"), MOTIVO)]
 
 
 @pytest.mark.parametrize("excedente", ["-0.1", "3.75"])

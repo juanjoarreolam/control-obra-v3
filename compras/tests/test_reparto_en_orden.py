@@ -221,3 +221,14 @@ def test_en_proporcion_ni_negativo_ni_sin_renglones():
     assert reparto.en_proporcion(D("0"), []) == []
     with pytest.raises(ValueError):
         reparto.con_excedente(D("-1"), [("a", D("2"))])
+
+
+def test_en_proporcion_el_redondeo_no_deja_al_ultimo_bajo_cero():
+    """Una diezmilmillonésima entre dos que pesan igual: a cada uno le toca media, que al más
+    cercano es una entera. La primera se la lleva «a» y a «b» ya no le queda nada; sin ese tope, «b»
+    recibiría otra y el último quedaría en -0.0000000001."""
+    repartido = reparto.en_proporcion(
+        D("0.0000000001"), [("a", D("1")), ("b", D("1")), ("c", D("0"))]
+    )
+
+    assert repartido == [("a", D("0.0000000001")), ("b", D("0")), ("c", D("0"))]

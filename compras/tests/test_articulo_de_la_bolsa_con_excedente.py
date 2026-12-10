@@ -7,6 +7,7 @@ cuenta todo lo pedido.
 El caso: el residente pide 10 PZA de «Conectores de cobre», que Cemex cotiza a $100.00; compras
 pide 12."""
 
+import dataclasses
 from decimal import Decimal as D
 
 import pytest
@@ -95,6 +96,31 @@ def test_se_piden_exactamente_10_sin_motivo_se_crea(client, g, cemex, robledo):
         D("0"),
         "",
     )
+
+
+@BOLSAS
+def test_crear_con_un_excedente_sin_completar_el_articulo_se_rechaza(g, cemex, robledo, de):
+    """El excedente solo va sobre todo lo que falta: 9 PZA con 2 de excedente apartan 7 de las 10
+    y el artículo se quedaría corto. El control es el de arriba: 12 con 2 de excedente se crea."""
+    articulo = _articulo(g, cemex, de)
+    [propuesto] = pedidos.propuesta(g.obra, cemex)
+    de_menos = dataclasses.replace(
+        propuesto, cantidad=D("9"), excedente=D("2"), motivo_del_excedente=MOTIVO
+    )
+
+    with pytest.raises(pedidos.PedidoRechazado, match="excedente sin completar lo por pedir"):
+        pedidos.crear(
+            g.compras,
+            g.obra,
+            cemex,
+            robledo,
+            [de_menos],
+            motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
+        )
+
+    assert not Pedido.objects.exists()
+    articulo.refresh_from_db()
+    assert (articulo.estado, articulo.por_pedir) == (EstadoDeRenglon.POR_PEDIR, D("10"))
 
 
 @BOLSAS

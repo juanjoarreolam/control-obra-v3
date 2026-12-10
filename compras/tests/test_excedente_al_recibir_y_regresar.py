@@ -15,7 +15,7 @@ from decimal import Decimal as D
 import pytest
 from django.urls import reverse
 
-from almacen import libro
+from almacen import libro, unidades
 from compras import bolsa, cotizaciones, pedidos, proveedores, recepciones
 from compras.cotizaciones import Precio
 from compras.models import EstadoDePedido, EstadoDeRenglon, RenglonDeRequisicion
@@ -32,7 +32,7 @@ from compras.tests.utiles import (
     requisitar,
 )
 from obras.tests.utiles import asignar, crear_usuario
-from tests.elementos import texto
+from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -380,6 +380,31 @@ def test_en_kilos_al_cerrar_con_faltante_vuelve_lo_que_pasa_del_excedente_en_bul
     assert cemento.estado == EstadoDeRenglon.POR_PEDIR
 
 
+def test_dos_devoluciones_en_otra_unidad_vuelven_por_acumulados_sobre_lo_ya_vuelto(
+    client, g, cemex, robledo, almacenista, archivos_en_memoria
+):
+    """10 bultos requisitados en Muros E1, pedidos en tercios de 0.3333333333 bulto: 30.5 tercios,
+    0.5 de excedente. Se devuelve 1 tercio (medio era el excedente: vuelve medio tercio,
+    0.1666666667 bulto) y luego otro medio: vuelve por acumulados, lo que va de medio tercio a uno
+    entero, 0.3333333333 - 0.1666666667 = 0.1666666666 bulto. Convertido solo, o acumulado sobre
+    lo que dejó de contar en el pedido (1 tercio, con el excedente), serían 0.1666666667 y quedaría
+    por pedir 0.3333333334."""
+    tercio = unidades.definir(g.compras, g.insumo("MAT-CEM"), "tercio", D("0.3333333333"))
+    requisitar(g, (g.muros(1), "MAT-CEM", "10"))
+    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(g.insumo("MAT-CEM"), D("65"), tercio)])
+    cemento = _renglon(g, 1)
+    pedido = _pedido(g, cemex, robledo, {cemento: ("30.5", "0.5")})
+    assert _por_pedir(cemento) == [D("0")]
+    recepcion = _recibir(client, almacenista, pedido, archivos_en_memoria, "30.5")
+    _devolver(client, almacenista, recepcion, "1")
+    assert _por_pedir(cemento) == [D("0.1666666667")]
+
+    _devolver(client, almacenista, recepcion, "0.5")
+
+    assert _por_pedir(cemento) == [D("0.3333333333")]
+    assert _sigue_pedido(pedido, cemento) == [D("29")]
+
+
 def test_un_articulo_de_la_bolsa_al_cerrar_con_faltante_vuelve_lo_que_pasa_del_excedente(
     client, g, cemex, robledo, almacenista, archivos_en_memoria
 ):
@@ -395,3 +420,90 @@ def test_un_articulo_de_la_bolsa_al_cerrar_con_faltante_vuelve_lo_que_pasa_del_e
 
     assert _por_pedir(guantes) == [D("0.5")]
     assert guantes.estado == EstadoDeRenglon.POR_PEDIR
+
+
+# El detalle del pedido dice «volvieron a quedar por pedir» solo de lo que volvió al origen: lo que
+# consumió el excedente dejó de contar en el pedido, pero no volvió.
+
+
+def _detalle(client, g, pedido, origen) -> str:
+    """La sección del insumo del pedido en su detalle, por el renglón de requisición `origen`, el
+    de menor pk entre los suyos."""
+    client.force_login(g.compras)
+    html = client.get(reverse("compras:pedido", args=[pedido.pk])).text
+    return elemento(html, f"[data-detalle-del-insumo=r{origen.pk}]")
+
+
+def _linea(detalle: str) -> str:
+    return texto(elemento(detalle, "[data-linea-del-pedido]"))
+
+
+def _regresados(detalle: str) -> list[str]:
+    return [texto(e) for e in elementos(detalle, "[data-regresado]")]
+
+
+def test_cancelado_el_detalle_dice_que_volvieron_4_de_las_5(client, g, cemex, robledo, caso):
+    """De las 5 emitidas vuelven 3 a A y 1 a B: lo requisitado. Con `regresada` diría 5, y 3.75
+    y 1.25 por lote."""
+    a, b = caso
+    pedido = _emitido_de_5(g, cemex, robledo, caso)
+
+    pedidos.cancelar(g.compras, pedido, "Otro proveedor")
+
+    detalle = _detalle(client, g, pedido, a)
+    assert _linea(detalle).startswith(
+        "Pedido 0 TON (se emitieron 5; 4 volvieron a quedar por pedir) · "
+    )
+    assert _regresados(detalle) == [
+        "3 TON volvieron a quedar por pedir.",
+        "1 TON volvieron a quedar por pedir.",
+    ]
+    assert _por_pedir(a, b) == [D("3"), D("1")]  # lo que dice la pantalla es lo que volvió
+
+
+@pytest.mark.parametrize(
+    ("llegaron", "linea", "por_lote"),
+    [
+        # A B le faltan 0.1, menos que su excedente: deja de contar en el pedido y no vuelve nada.
+        ("4.9", "Pedido 4.9 TON (se emitieron 5) · recibido 4.9 · ", []),
+        # A B le faltan 0.8: 0.25 eran su excedente y vuelven 0.55.
+        (
+            "4.2",
+            "Pedido 4.2 TON (se emitieron 5; 0.55 volvieron a quedar por pedir) · recibido 4.2 · ",
+            ["0.55 TON volvieron a quedar por pedir."],
+        ),
+    ],
+)
+def test_cerrado_con_faltante_el_detalle_dice_solo_lo_que_volvio(
+    client, g, cemex, robledo, caso, almacenista, archivos_en_memoria, llegaron, linea, por_lote
+):
+    a, _ = caso
+    pedido = _emitido_de_5(g, cemex, robledo, caso)
+    _recibir(client, almacenista, pedido, archivos_en_memoria, llegaron)
+
+    recepciones.cerrar_con_faltante(g.compras, pedido, "Ya no llegó")
+
+    detalle = _detalle(client, g, pedido, a)
+    assert _linea(detalle).startswith(linea)
+    assert _regresados(detalle) == por_lote
+
+
+def test_un_articulo_de_la_bolsa_cerrado_con_faltante_dice_solo_lo_que_volvio(
+    client, g, cemex, robledo, almacenista, archivos_en_memoria
+):
+    """Guantes: 3 par pedidos de 2, llegan 1.5 y se cierra: dejan de contar 1.5 y vuelve 0.5."""
+    guantes = bolsa.pedir(g.residente, g.obra, "Guantes de carnaza", "par", D("2"))
+    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(guantes, D("40"))])
+    pedido = _pedido(g, cemex, robledo, {guantes: ("3", "1")})
+    client.force_login(almacenista)
+    directo._recibir(client, pedido, archivos_en_memoria, {"Guantes de carnaza": "1.5"})
+
+    recepciones.cerrar_con_faltante(g.compras, pedido, "Ya no llegó")
+
+    client.force_login(g.compras)
+    html = client.get(reverse("compras:pedido", args=[pedido.pk])).text
+    detalle = elemento(html, f"[data-detalle-del-insumo=a{guantes.pk}]")
+    assert _linea(detalle).startswith(
+        "Pedido 1.5 par (se emitieron 3; 0.5 volvieron a quedar por pedir) · recibido 1.5 · "
+    )
+    assert _regresados(detalle) == ["0.5 par volvieron a quedar por pedir."]

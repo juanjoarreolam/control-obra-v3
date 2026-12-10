@@ -194,7 +194,7 @@ def apartar(renglones: list[RenglonDePedido]) -> None:
 def regresar(lote: list[tuple[RenglonDePedido, Decimal]]) -> None:
     """Cada `cantidad` (en la unidad de su renglón de pedido) deja de contar en el pedido (baja
     su importe, su saldo por pagar y lo comprometido de la bolsa) y vuelve a quedar por pedir en
-    su origen, salvo lo que consume el excedente del renglón (`_vuelto_al_origen`); las
+    su origen, salvo lo que consume el excedente del renglón (`vuelta_al_origen`); las
     requisiciones regresan a enviadas o parcialmente pedidas. Si el lote trae dos veces el mismo
     renglón de pedido, suma. El pedido de los renglones ya está bloqueado por quien lo opera
     (`pedidos.bloquear`); `ValueError` si algo rompe el invariante."""
@@ -210,19 +210,12 @@ def regresar(lote: list[tuple[RenglonDePedido, Decimal]]) -> None:
                 f"De «{renglon.descripcion}» del {renglon.pedido} solo siguen pedidos "
                 f"{renglon.comprometida.normalize():f} {renglon.unidad}: no se regresan {cantidad}."
             )
-        ya_vuelto = _vuelto_al_origen(renglon)
+        ya_vuelto = renglon.vuelta_al_origen
         renglon.regresada += cantidad
         renglon.save(update_fields=["regresada"])
-        if (vuelve := _vuelto_al_origen(renglon) - ya_vuelto) > 0:
+        if (vuelve := renglon.vuelta_al_origen - ya_vuelto) > 0:
             origenes[renglon.pk]._regresar(renglon, vuelve, antes=ya_vuelto)
     _recalcular(origenes.values())
-
-
-def _vuelto_al_origen(renglon: RenglonDePedido) -> Decimal:
-    """De lo que ya dejó de contar en el renglón de pedido (`regresada`, en su unidad), lo que
-    volvió a quedar por pedir en su origen: primero se consume su excedente y después lo que
-    apartó, así que nunca pasa de lo que apartó."""
-    return max(renglon.regresada - renglon.excedente, CERO)
 
 
 def _bloquear_origenes(renglones: list[RenglonDePedido]) -> dict[int, OrigenDelPedido]:
@@ -328,7 +321,7 @@ class _DeRequisicion(OrigenDelPedido):
     def _apartar(self, renglon: RenglonDePedido) -> None:
         _apartar_renglon(
             self.fila,
-            Cantidad(renglon.cantidad - renglon.excedente, renglon.su_unidad),
+            Cantidad(renglon.apartada, renglon.su_unidad),
             con_excedente=renglon.excedente > 0,
         )
 
@@ -415,7 +408,7 @@ def _bloquear_renglones(origenes: list[RenglonDeRequisicion]) -> dict[int, Rengl
 
 
 def _apartar_renglon(
-    origen: RenglonDeRequisicion, pedida: Cantidad, *, con_excedente: bool = False
+    origen: RenglonDeRequisicion, pedida: Cantidad, *, con_excedente: bool
 ) -> None:
     """`pedida` (en la unidad del renglón de pedido, sin su excedente) quedó en un pedido. Lo
     que falta se compara en la unidad del pedido (en la que se redondeó la propuesta): si lo
@@ -535,11 +528,7 @@ class _DeLaBolsa(OrigenDelPedido):
         return None
 
     def _apartar(self, renglon: RenglonDePedido) -> None:
-        _apartar_articulo(
-            self.fila,
-            renglon.cantidad - renglon.excedente,
-            con_excedente=renglon.excedente > 0,
-        )
+        _apartar_articulo(self.fila, renglon.apartada, con_excedente=renglon.excedente > 0)
 
     def _regresar(self, renglon: RenglonDePedido, cantidad: Decimal, *, antes: Decimal) -> None:
         _regresar_articulo(self.fila, cantidad)
@@ -607,7 +596,7 @@ def _bloquear_articulos(articulos: list[ArticuloDeLaBolsa]) -> dict[int, Articul
 
 
 def _apartar_articulo(
-    articulo: ArticuloDeLaBolsa, cantidad: Decimal, *, con_excedente: bool = False
+    articulo: ArticuloDeLaBolsa, cantidad: Decimal, *, con_excedente: bool
 ) -> None:
     """`cantidad` (en la unidad del artículo, sin el excedente) quedó en un pedido. Cuando ya
     no falta nada queda `PEDIDO`; si falta, sigue por pedir, salvo `con_excedente`: se
