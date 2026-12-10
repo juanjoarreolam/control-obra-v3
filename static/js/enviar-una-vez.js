@@ -1,10 +1,13 @@
-// Formularios con data-enviar-una-vez (compras/nuevo_pedido.html y compras/devolver.html): al
-// enviarlos se deshabilita su botón, para que un doble clic no los mande dos veces.
+// Formularios con data-enviar-una-vez: al enviarlos se deshabilita su botón, para que un doble
+// clic no los mande dos veces. Solo si el envío salió: si otro manejador lo canceló (la espera de
+// la conversión de una unidad, por ejemplo), el botón se queda habilitado y se vuelve a tocar.
+// Si el navegador regresa a la página desde su caché («Atrás»), el botón vuelve a quedar
+// habilitado.
 //
-// Es solo una ayuda: la garantía es el token de un solo uso del formulario, que la app revisa
-// (un segundo envío con el mismo token lleva al pedido ya emitido, o a la recepción de la
-// devolución ya registrada). Si el navegador regresa a la página desde su caché, el botón vuelve
-// a quedar habilitado.
+// Es solo una ayuda: la garantía contra el doble envío la da el registro común (ADR 0032), y sin
+// JavaScript decide el servidor. Qué pantallas llevan la marca lo lista la guarda
+// tests/test_un_solo_registro_del_doble_envio.py, que junta las que cada app declara en
+// <app>/tests/pantallas_protegidas.py y las pide con el campo del registro.
 //
 // Archivo estático y sin nada en línea: lo exige la CSP (config/settings.py).
 (function () {
@@ -17,9 +20,14 @@
   }
 
   formularios.forEach(function (formulario) {
-    formulario.addEventListener("submit", function () {
-      // Después del evento, para que el navegador alcance a mandar el botón pulsado.
+    formulario.addEventListener("submit", function (evento) {
+      // Después del evento: para entonces ya lo atendieron todos sus manejadores, los que corren
+      // antes que este y los que corren después (desde el documento), y el navegador alcanzó a
+      // mandar el botón pulsado.
       window.setTimeout(function () {
+        if (evento.defaultPrevented) {
+          return;
+        }
         botones(formulario).forEach(function (boton) {
           boton.disabled = true;
         });

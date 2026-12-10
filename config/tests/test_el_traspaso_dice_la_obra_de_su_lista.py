@@ -24,6 +24,7 @@ from compras.tests.utiles import arboleda
 from config.tests.menu import abierto, destinos_marcados, obra_de_la_barra, obra_del_menu
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from tests.elementos import elemento, mensajes, texto
+from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -170,11 +171,18 @@ def test_despues_de_abrirlo_desde_arboleda_pendientes_dice_arboleda(client, caso
 def test_tras_enviar_el_menu_sigue_en_el_origen(client, caso):
     arena = caso.g.insumo("MAT-ARE")
     client.force_login(caso.dos)
+    url = reverse("almacen:enviar_traspaso", args=[caso.arboleda.pk])
+    envio = envio_al_abrir(client, url)
     _sesion_en(client, caso.real_de_minas)
 
     respuesta = client.post(
-        reverse("almacen:enviar_traspaso", args=[caso.arboleda.pk]),
-        {"destino": caso.real_de_minas.pk, f"cantidad-{arena.pk}": "0.5", f"unidad-{arena.pk}": ""},
+        url,
+        {
+            **envio,
+            "destino": caso.real_de_minas.pk,
+            f"cantidad-{arena.pk}": "0.5",
+            f"unidad-{arena.pk}": "",
+        },
         follow=True,
     )
 

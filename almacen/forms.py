@@ -6,6 +6,7 @@ from almacen import unidades
 from almacen.models import UnidadDeCompra
 from almacen.traspasos import PorEnviar
 from almacen.unidades import arranca_en
+from cuentas import doble_envio
 
 
 def opcion_de_opus(insumo) -> tuple[str, str]:
@@ -136,10 +137,12 @@ class FormularioDeNombre(forms.Form):
     nombre = forms.CharField(max_length=40, label="Nombre", help_text="Por ejemplo, saco.")
 
 
-class FormularioDeEnvio(forms.Form):
+class FormularioDeEnvio(doble_envio.ConToken):
     """Traspaso a otra obra: el destino, cuánto se envía de cada insumo mostrado
     (`cantidad-<pk>`, vacío = nada) en qué unidad (`unidad-<pk>`, vacía = de Opus; arranca en la
-    de `por_omision`) y una nota."""
+    de `por_omision`) y una nota. Lleva el token del registro común
+    (`cuentas.doble_envio.ConToken`), nuevo cada vez que se abre la pantalla: repetir el envío no
+    envía otro traspaso (`traspasos.enviar`)."""
 
     destino = forms.ModelChoiceField(queryset=None, label="Almacén de destino")
     nota = forms.CharField(
@@ -340,9 +343,10 @@ class FormularioDeSalidaPorConcepto(_EnvioDeSalida):
         }
 
 
-class FormularioDeDevolucion(forms.Form):
+class FormularioDeDevolucion(doble_envio.ConToken):
     """Cuánto regresa del frente, en la unidad de la salida (`unidad`, su nombre, para la
-    etiqueta)."""
+    etiqueta). Lleva el token del registro común (`cuentas.doble_envio.ConToken`), nuevo cada vez
+    que se abre la salida: repetir el envío no devuelve otra vez (`salidas.devolver`)."""
 
     cantidad = forms.DecimalField(
         min_value=Decimal("0.0000000001"),

@@ -33,7 +33,7 @@ from almacen.forms import (
     FormularioDeSalidaPorConcepto,
 )
 from almacen.models import Salida, TipoDeDocumento
-from cuentas import enviados
+from cuentas import doble_envio, enviados
 from cuentas.models import Contratista
 from obras.models import Obra
 from presupuesto import ficha_del_lote, vigente
@@ -114,21 +114,60 @@ def subida_de_foto(request, obra_pk):
 
 @require_POST
 def devolver(request, pk):
+    """Registra la devolución al almacén y vuelve a la salida, que abre el formulario con un token
+    nuevo: no se vuelve a pintar, así que todo rechazo es un mensaje de error. Después del permiso
+    pregunta al registro común por el token (ADR 0032), antes que por la cantidad: si el formulario
+    ya se envió, avisa sin validar nada más; sin token, con uno ilegible o con el de otro
+    formulario, «caducó». Un rechazo nunca le gana al mensaje (`_devolucion_rechazada`)."""
     elegida = get_object_or_404(Salida.objects.select_related("insumo__obra"), pk=pk)
     ALMACEN.exigir(request.user, elegida.insumo.obra, envia=True)
+    token = request.POST.get("token")
+    formulario = salidas.formulario_de_la_devolucion(elegida)
+    if _respondido(request, doble_envio.preguntar(token, formulario)):
+        return redirect("almacen:salida", pk=elegida.pk)
     form = FormularioDeDevolucion(request.POST)
     if not form.is_valid():
-        messages.error(request, "Anota cuánto regresa: una cantidad mayor que cero.")
+        caduco = doble_envio.CADUCO in form.non_field_errors()
+        _devolucion_rechazada(request, token, formulario, doble_envio.CADUCO if caduco else _ANOTA)
     else:
         try:
             salidas.devolver(
-                request.user, elegida, form.cleaned_data["cantidad"], nota=form.cleaned_data["nota"]
+                request.user,
+                elegida,
+                form.cleaned_data["cantidad"],
+                nota=form.cleaned_data["nota"],
+                token=form.cleaned_data["token"],
             )
+        except (doble_envio.YaSeEnvio, doble_envio.Caduco) as respuesta:
+            _respondido(request, respuesta)
         except (salidas.SalidaRechazada, libro.MovimientoRechazado) as error:
-            messages.error(request, str(error))
+            _devolucion_rechazada(request, token, formulario, str(error))
         else:
             messages.success(request, "Devolución al almacén registrada.")
     return redirect("almacen:salida", pk=elegida.pk)
+
+
+_ANOTA = "Anota cuánto regresa: una cantidad mayor que cero."
+
+
+def _respondido(request, respuesta) -> bool:
+    """Lo que contestó el registro común por el token de la devolución: si ya se envió, el
+    mensaje informativo; si es de otro formulario, «caducó». False si no contestó nada."""
+    if isinstance(respuesta, doble_envio.YaSeEnvio):
+        doble_envio.avisar(
+            request,
+            "no se registró otra devolución. Para registrar otra, abre el formulario de nuevo.",
+        )
+    elif isinstance(respuesta, doble_envio.Caduco):
+        messages.error(request, doble_envio.CADUCO)
+    return respuesta is not None
+
+
+def _devolucion_rechazada(request, token, formulario, mensaje: str) -> None:
+    """El rechazo de la devolución, salvo que para entonces su formulario ya se haya enviado (otro
+    envío del mismo terminó mientras tanto): se vuelve a preguntar, y el mensaje le gana."""
+    if not _respondido(request, doble_envio.preguntar(token, formulario)):
+        messages.error(request, mensaje)
 
 
 # Pasos de la captura.

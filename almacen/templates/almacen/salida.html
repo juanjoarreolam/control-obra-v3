@@ -81,8 +81,9 @@
             <h2 id="devolver">Devolver al almacén</h2>
           </div>
           <p class="tenue">El sobrante que regresa del frente resta de {{ salida.cargado_a }}. Quedan {{ por_devolver|cifra }} {{ salida.unidad }} por devolver.</p>
-          <form method="post" action="{% url 'almacen:devolver' salida.pk %}" class="formulario formulario--angosto" data-captura>
+          <form method="post" action="{% url 'almacen:devolver' salida.pk %}" class="formulario formulario--angosto" data-captura data-enviar-una-vez>
             {% csrf_token %}
+            {{ form.token }}
             <div {% include "almacen/_en_unidad.html" with u=en_unidad rebasa="Rebasa lo por devolver:" %}>
               {% include "almacen/_cantidad_con_maximo.html" with campo=form.cantidad %}
             </div>
@@ -91,6 +92,7 @@
           </form>
         </section>
         <script src="{% static 'js/capturas.js' %}" defer></script>
+        <script src="{% static 'js/enviar-una-vez.js' %}" defer></script>
       {% endif %}
     </div>
 
