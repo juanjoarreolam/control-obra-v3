@@ -16,9 +16,10 @@
 // es finito. La da su lectura de `cantidadEscrita` o nada (ticket #768).
 //
 // La página la carga antes que los scripts que la usan: static/js/agregar-por-insumo-ayudas.js y
-// static/js/editar-cantidades.js (`cantidadEscrita`), y los tres del pedido nuevo,
-// static/js/pedido-por-insumo.js, static/js/total-del-insumo.js y static/js/total-del-pedido.js
-// (`cantidadNoNegativa`; el último, también `cantidadEscrita`, para el precio y el ajuste de IVA).
+// static/js/editar-cantidades.js (`cantidadEscrita`), y los del pedido nuevo,
+// static/js/lo-que-se-pide.js (la cuenta de lo que se pide de cada renglón, para los otros tres),
+// static/js/pedido-por-insumo.js y static/js/total-del-insumo.js (`cantidadNoNegativa`), y
+// static/js/total-del-pedido.js (`cantidadEscrita`, para el precio y el ajuste de IVA).
 //
 //   cantidadEscrita(texto) -> null si no es cifra (o está vacío); si no, {numero, entero, decimales}:
 //                             el número, y la cifra exacta, entero / 10^decimales (BigInt, para

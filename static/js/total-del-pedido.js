@@ -11,19 +11,19 @@
 // el servidor (FormularioDePedido.total_con_iva).
 //
 // El campo de cada renglón de la pantalla (input[name^=cantidad]) es el de una partida de control
-// en un lote, que puede juntar varias requisiciones (spec #745): lo escrito se reparte entre sus
-// renglones de pedido como lo reparte el servidor (compras/reparto.py, con el data-reparto del
-// campo: [[turno en el reparto, "por pedir"], …]), cada uno hasta lo que tiene por pedir y lo que
-// sobra, al último. Lo escrito se lee como el servidor, con `cantidadNoNegativa`
-// (static/js/cantidad-escrita.js, ticket #768). Por renglón de pedido con cantidad, en enteros
-// (ticket #768): su parte, a 10 decimales, por el precio, a 4, al centavo con la mitad hacia
-// arriba; el IVA, del importe en centavos por la tasa de su insumo (select[name^=iva]), igual;
-// como `importe_al_centavo` e `iva_al_centavo` (compras/models.py, ADR 0027). Al abrir da la
-// cifra que pintó el servidor. Un insumo quitado del pedido (input[name^=quitar]) no suma al
-// total. Se recalcula una vez por turno, no una por campo (static/js/una-vez-por-turno.js):
-// escribir el «Total» de un insumo rellena muchas partidas, y cada una avisa con su input.
-// Es una ayuda: el total que manda, y el que decide si el pedido rebasa el umbral, es el del
-// servidor.
+// en un lote, que puede juntar varias requisiciones (spec #745). Lo que se pediría de cada uno de
+// sus renglones de pedido lo da `loQueSePide` (static/js/lo-que-se-pide.js), con la cuenta del
+// servidor: lo escrito en el campo, repartido en orden entre ellos, o, si el total del insumo
+// difiere de lo que suman sus campos, lo que les toca de él, con su parte del excedente del pedido
+// (spec #78): el total por encima del «Máx» cuenta entero, y con él se compara el umbral. Por
+// renglón de pedido con cantidad, en enteros (ticket #768): su parte, a 10 decimales, por el
+// precio, a 4, al centavo con la mitad hacia arriba; el IVA, del importe en centavos por la tasa
+// de su insumo (select[name^=iva]), igual; como `importe_al_centavo` e `iva_al_centavo`
+// (compras/models.py, ADR 0027). Al abrir da la cifra que pintó el servidor. Un insumo quitado del
+// pedido (input[name^=quitar]) no suma al total. Se recalcula una vez por turno, no una por campo
+// (static/js/una-vez-por-turno.js): escribir el «Total» de un insumo rellena muchas partidas, y
+// cada una avisa con su input. Es una ayuda: el total que manda, y el que decide si el pedido
+// rebasa el umbral, es el del servidor.
 //
 // Con el total, el aviso del motivo (spec #2): si rebasa el umbral de la obra (el data-umbral del
 // párrafo del total, en pesos), sale el aviso [data-rebasa-el-umbral] junto al motivo y el motivo
@@ -56,43 +56,10 @@
     return (signo * (signo * entero + divisor / BigInt(2))) / divisor;
   }
 
-  // Lo escrito en un campo, como número; 0 si no es una cantidad (lo negativo tampoco).
-  function numero(texto) {
-    var cantidad = window.cantidadNoNegativa(texto);
-    return cantidad ? cantidad.numero : 0;
-  }
-
-  // El importe de `cantidad` (la parte de un renglón, a 10 decimales) a `precio`, en centavos.
-  function importe(cantidad, precio) {
-    var parte = window.cantidadEscrita(cantidad.toFixed(10));
-    return alCentavo(parte.entero * precio.entero, parte.decimales + precio.decimales);
-  }
-
-  // Sin el ruido del flotante: a 10 decimales a lo más, como los campos del servidor.
-  function redondear(n) {
-    return Number(n.toFixed(10));
-  }
-
-  // Lo escrito en el campo, repartido en orden entre sus renglones de pedido: lo de cada uno.
-  function enSusRenglones(campo) {
-    var cantidad = numero(campo.value);
-    if (!(cantidad > 0)) {
-      return [];
-    }
-    var renglones = JSON.parse(campo.dataset.reparto || "[]").sort(function (a, b) {
-      return a[0] - b[0];
-    });
-    if (!renglones.length) {
-      return [cantidad];
-    }
-    var queda = cantidad;
-    var partes = renglones.map(function (renglon) {
-      var toca = Math.min(queda, Math.max(Number(renglon[1]) || 0, 0));
-      queda = redondear(queda - toca);
-      return toca;
-    });
-    partes[partes.length - 1] = redondear(partes[partes.length - 1] + queda);
-    return partes;
+  // El importe de `parte` (lo que se pide de un renglón de pedido, en diezmilmillonésimas:
+  // static/js/lo-que-se-pide.js) a `precio`, en centavos.
+  function importe(parte, precio) {
+    return alCentavo(parte * precio.entero, window.loQueSePide.DECIMALES + precio.decimales);
   }
 
   function enPesos(centavos) {
@@ -106,16 +73,17 @@
       var tasa = BigInt(Number(seccion.querySelector("select[name^=iva]").value) || 0);
       var sinIva = CERO;
       var conIva = CERO;
+      var pedido = window.loQueSePide(seccion);
       seccion.querySelectorAll("[data-captura][data-precio]").forEach(function (renglon) {
         var precio = window.cantidadEscrita(renglon.dataset.precio);
         if (!precio) {
           return;
         }
-        enSusRenglones(renglon.querySelector("input[name^=cantidad]")).forEach(function (cantidad) {
-          if (!(cantidad > 0)) {
+        pedido.partesDe(renglon.querySelector("input[name^=cantidad]")).forEach(function (parte) {
+          if (!(parte > CERO)) {
             return;
           }
-          var subtotal = importe(cantidad, precio);
+          var subtotal = importe(parte, precio);
           sinIva += subtotal;
           conIva += subtotal + alCentavo(subtotal * tasa, 4);
         });

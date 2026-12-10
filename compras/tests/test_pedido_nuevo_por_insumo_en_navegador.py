@@ -269,6 +269,10 @@ def test_escribir_5_con_maximo_4_deja_el_5_y_aparece_el_motivo(navegador, a_3_y_
     # Las partidas no pasan de lo suyo: lo de más lo reparte el servidor, en proporción.
     expect(a).to_have_value("3")
     expect(b).to_have_value("1")
+    # El total no tiene tope: «Rebasa lo por pedir» es solo de la partida que pasa de lo suyo.
+    expect(_seccion(pagina, "Cemento gris").locator("[data-total-a-pedir]")).not_to_contain_text(
+        "Rebasa lo por pedir"
+    )
 
 
 def test_escribir_4_con_maximo_4_no_aparece_el_motivo(navegador, a_3_y_1):
@@ -356,3 +360,145 @@ def test_al_regresar_con_el_motivo_escrito_y_sin_excedente_el_motivo_se_oculta(n
     )
     expect(motivo).to_be_hidden()
     assert not Pedido.objects.exists()
+
+
+# Las cifras en vivo cuentan el total escrito con excedente, como las pinta el servidor. 5 bultos a
+# $195 son $975.00 y $1,131.00 con IVA; los 4 que suman las partidas, $780.00 y $904.80.
+
+
+def _cifras(pagina):
+    """Del cemento: su cantidad y su importe en la lista, las cantidades de su tabla de lotes
+    («Todos los lotes», E1 y E2) y, del pedido, el total con IVA y el aviso del umbral."""
+    en_la_lista = _en_la_lista(pagina, "Cemento gris")
+    return (
+        en_la_lista.locator("[data-cantidad-del-insumo]"),
+        en_la_lista.locator("[data-importe]"),
+        _seccion(pagina, "Cemento gris").locator("[data-lotes] tr[data-lote] [data-cantidad]"),
+        pagina.locator("[data-total-del-pedido] [data-total]"),
+        pagina.locator("[data-rebasa-el-umbral]"),
+    )
+
+
+def _con_umbral_de_mil(g) -> None:
+    g.obra.umbral_de_autorizacion = D("1000.00")
+    g.obra.save()
+
+
+def test_con_excedente_las_cifras_en_vivo_cuentan_el_total_y_avisan_del_umbral(navegador, a_3_y_1):
+    g, ruta = a_3_y_1
+    _con_umbral_de_mil(g)
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    total, _, _, _ = _del_cemento(g, pagina)
+    cantidad, importe, lotes, con_iva, aviso = _cifras(pagina)
+    por_que = pagina.locator("[name=motivo_de_autorizacion]")
+    # Control: con lo por pedir, 4 bultos, el pedido no rebasa el umbral de $1,000.00.
+    expect(con_iva).to_have_text("$904.80")
+    expect(aviso).to_be_hidden()
+    assert not por_que.evaluate("campo => campo.required")
+
+    total.fill("5")
+
+    expect(con_iva).to_have_text("$1,131.00")
+    expect(cantidad).to_have_text("5")
+    expect(importe).to_have_text("$975.00")
+    # Cada lote, con su parte del excedente, en proporción a 3 y 1.
+    expect(lotes).to_have_text(["5 bulto", "3.75 bulto", "1.25 bulto"])
+    expect(aviso).to_be_visible()
+    assert por_que.evaluate("campo => campo.required")
+
+
+def test_al_regresar_con_excedente_las_cifras_son_las_que_pinto_el_servidor(navegador, a_3_y_1):
+    """Se envían 5 sin el motivo del excedente: el servidor lo rechaza y pinta 5 bultos, $975.00 y
+    $1,131.00. Al abrir, el script no los pisa con lo que suman las partidas, y el aviso del
+    umbral sigue a la vista."""
+    g, ruta = a_3_y_1
+    _con_umbral_de_mil(g)
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    total, _, _, _ = _del_cemento(g, pagina)
+    total.fill("5")
+    pagina.locator("[name=motivo_de_autorizacion]").fill("Urgente para el colado")
+    pagina.locator("select[name=empresa]").select_option(label="Constructora Robledo SA de CV")
+
+    with pagina.expect_navigation():
+        pagina.get_by_role("button", name="Crear pedido").click()
+
+    total, _, _, motivo = _del_cemento(g, pagina)
+    # Control: es la página que regresó con el error del motivo que falta.
+    expect(motivo).to_contain_text("Pides más de lo por pedir: escribe por qué.")
+    expect(total).to_have_value("5")
+    cantidad, importe, lotes, con_iva, aviso = _cifras(pagina)
+    expect(con_iva).to_have_text("$1,131.00")
+    expect(cantidad).to_have_text("5")
+    expect(importe).to_have_text("$975.00")
+    expect(lotes).to_have_text(["5 bulto", "3.75 bulto", "1.25 bulto"])
+    expect(aviso).to_be_visible()
+    assert not Pedido.objects.exists()
+
+
+# Una partida que se pone en cero a mano queda fuera del pedido: no recibe excedente (ticket #80,
+# criterio 3), con JavaScript igual que sin él.
+
+
+def test_una_partida_en_cero_queda_fuera_y_el_total_de_mas_es_excedente_de_la_otra(
+    navegador, a_3_y_1
+):
+    g, ruta = a_3_y_1
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    total, a, b, motivo = _del_cemento(g, pagina)
+    cantidad, _, lotes, _, _ = _cifras(pagina)
+    # Control: con B en el pedido, 3.4 no completa a los dos: B lleva 0.4 y no hay excedente.
+    total.fill("3.4")
+    expect(b).to_have_value("0.4")
+    expect(motivo).to_be_hidden()
+
+    b.fill("0")
+    expect(total).to_have_value("3")
+    total.fill("3.4")
+
+    expect(a).to_have_value("3")
+    expect(b).to_have_value("0")
+    expect(total).to_have_value("3.4")
+    expect(motivo).to_be_visible()
+    expect(cantidad).to_have_text("3.4")
+    expect(lotes).to_have_text(["3.4 bulto", "3.4 bulto", "0 bulto"])
+
+    # Sin el motivo, el servidor decide igual: regresa con su error y B sigue fuera del pedido,
+    # también para el total que se escriba después.
+    pagina.locator("select[name=empresa]").select_option(label="Constructora Robledo SA de CV")
+    with pagina.expect_navigation():
+        pagina.get_by_role("button", name="Crear pedido").click()
+    total, a, b, motivo = _del_cemento(g, pagina)
+    expect(motivo).to_contain_text("Pides más de lo por pedir: escribe por qué.")
+    assert not Pedido.objects.exists()
+    total.fill("3.5")
+    expect(a).to_have_value("3")
+    expect(b).to_have_value("")
+    motivo.get_by_role("textbox").fill("Se completa la tarima.")
+
+    pagina.get_by_role("button", name="Crear pedido").click()
+
+    pagina.wait_for_url(re.compile(r"/compras/pedidos/\d+/$"))
+    assert [
+        (r.renglon_de_requisicion.requisicion.numero, r.cantidad, r.excedente)
+        for r in Pedido.objects.get().renglones.all()
+    ] == [(1, D("3.5"), D("0.5"))]
+    assert _renglon(g, 2, 2, "MAT-CEM").por_pedir == D("1")
+
+
+def test_la_partida_que_el_total_deja_en_cero_sigue_en_el_pedido(navegador, a_3_y_1):
+    """El control del de arriba: el total 2 deja a B en cero, pero no a mano. Con el siguiente
+    total, 5, B vuelve con lo suyo y el excedente es de los dos."""
+    g, ruta = a_3_y_1
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    total, a, b, motivo = _del_cemento(g, pagina)
+    _, _, lotes, _, _ = _cifras(pagina)
+    total.fill("2")
+    expect(a).to_have_value("2")
+    expect(b).to_have_value("0")
+
+    total.fill("5")
+
+    expect(a).to_have_value("3")
+    expect(b).to_have_value("1")
+    expect(motivo).to_be_visible()
+    expect(lotes).to_have_text(["5 bulto", "3.75 bulto", "1.25 bulto"])
