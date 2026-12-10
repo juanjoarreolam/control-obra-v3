@@ -2,7 +2,8 @@
 la consulta de la bolsa de indirectos.
 
     obra     -> la vista de la obra: por tipo de insumo, el cuadre del almacén, la bolsa, los
-                contratistas y la nómina, acumulados al día que se pide (`?al=`, hoy por omisión)
+                indirectos, los contratistas y la nómina, acumulados al día que se pide (`?al=`,
+                hoy por omisión)
     partidas -> por partida de control, de la obra, de un tipo (`?tipo=vivienda`, si la obra trae
                 los dos), de un presupuesto (`?presupuesto=`) o de un lote (`?lote=`, que pone su
                 presupuesto; si llega con otro presupuesto, se ve ese presupuesto); un

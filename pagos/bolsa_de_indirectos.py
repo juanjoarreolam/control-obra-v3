@@ -4,6 +4,8 @@ le carga.
 
     total(obra) -> Decimal   # el % por ese importe, a centavos
     de(obra) -> Bolsa        # .total, .cargado, .disponible, .rebasada, .gastos y .articulos
+    cargado_al(obra, al) -> Cargado   # lo cargado hasta `al`, por día: .gastos, .recibido
+                                      # y .total (el reporte de costo)
     avisar_si_rebasa(quien, obra, por=…) -> bool   # tras cargarle más; `por` dice con qué
     revisar_la_recepcion(quien, recepcion)        # `compras.recepciones.TRAS_RECIBIR`
     registrar_la_consulta(enlace, abre)           # la de `reportes`, al arrancar
@@ -19,7 +21,9 @@ devuelto al proveedor, más los gastos indirectos de la obra (`pagos.gastos_indi
 sin IVA; lo pedido no carga. Lo disponible es el total menos lo cargado. Cada artículo de
 indirectos de la obra, en cualquier estado, sale con lo pedido (el subtotal en pedidos vigentes) y
 lo recibido. La bolsa está rebasada si lo disponible es negativo,
-también con el % en cero. Es la de hoy, con la versión vigente.
+también con el % en cero. Es la de hoy, con la versión vigente; lo cargado a otra fecha
+(`cargado_al`, el real del renglón «Indirectos» del reporte de costo) cuenta los gastos por su
+fecha y lo recibido por el día local de su recepción (lo devuelto, por el de su devolución).
 
 **Aviso de rebase**: cada vez que una recepción de artículos de indirectos, un gasto indirecto
 nuevo o la corrección de uno hacia arriba la deja rebasada, avisa a quienes autorizan pedidos y a
@@ -28,10 +32,12 @@ diferencia del de la bolsa de la obra, no a compras. Va sin montos, no bloquea y
 de la bolsa (en `reportes`, que la registra aquí) solo a quien la abre. Con el % en cero no avisa;
 cambiar el % o publicar otro presupuesto no la revisan."""
 
+import datetime
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
+from django.db.models import Sum
 from django.utils import timezone
 
 from compras import bolsa as de_compras
@@ -87,6 +93,20 @@ class Bolsa:
         return self.disponible < 0
 
 
+@dataclass(frozen=True)
+class Cargado:
+    """Lo cargado a la bolsa hasta un día, sin IVA, por día y solo los días con algo: los gastos
+    por su fecha y lo recibido de los artículos por el día local de su recepción, menos lo
+    devuelto el de su devolución."""
+
+    gastos: dict[datetime.date, Decimal]
+    recibido: dict[datetime.date, Decimal]
+
+    @property
+    def total(self) -> Decimal:
+        return sum((*self.gastos.values(), *self.recibido.values()), _CERO)
+
+
 def total(obra) -> Decimal:
     porcentaje = obra.porcentaje_de_indirectos
     if not porcentaje:
@@ -102,6 +122,18 @@ def de(obra) -> Bolsa:
         .order_by("fecha", "pk")
     )
     return Bolsa(total(obra), gastos, _articulos(obra))
+
+
+def cargado_al(obra, al: datetime.date) -> Cargado:
+    """Lo cargado hasta `al` inclusive. Dos consultas para lo recibido y una para los gastos."""
+    gastos = (
+        GastoIndirecto.objects.filter(obra=obra, fecha__lte=al)
+        .order_by("fecha")
+        .values("fecha")
+        .annotate(monto=Sum("monto"))
+        .values_list("fecha", "monto")
+    )
+    return Cargado(dict(gastos), recepciones.valuado(obra, al).indirectos_por_dia)
 
 
 def _articulos(obra) -> list[Articulo]:

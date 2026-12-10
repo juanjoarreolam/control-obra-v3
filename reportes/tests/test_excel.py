@@ -414,6 +414,7 @@ def test_el_excel_por_semana_trae_antes_de_la_app_y_cada_semana_con_sus_acumulad
         ("Cuotas de mano de obra", _a_centavos(antes.cuotas)),
         ("Consumo previo del inventario inicial", _a_centavos(antes.inventario_inicial)),
         ("Lo que los contratos ya traían estimado", _a_centavos(antes.ya_estimado)),
+        ("Gastos indirectos", _a_centavos(antes.gastos_indirectos)),
     ]
     datos = {fila[0]: fila[1] for fila in _bloque(filas, "Reporte de costo")}
     assert datos["Vista"] == "Por semana"

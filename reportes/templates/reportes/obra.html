@@ -23,6 +23,9 @@
                 {% if reporte.bolsa %}
                   {% include "reportes/_renglon_del_costo.html" with renglon=reporte.bolsa marca="data-renglon-de-la-bolsa" liga=liga_a_la_bolsa %}
                 {% endif %}
+                {% if reporte.indirectos %}
+                  {% include "reportes/_renglon_del_costo.html" with renglon=reporte.indirectos marca="data-renglon-de-indirectos" %}
+                {% endif %}
                 {% include "reportes/_renglon_del_costo.html" with renglon=reporte.sin_partida marca="data-renglon-sin-partida" %}
               </tbody>
               <tfoot data-total>

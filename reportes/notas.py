@@ -37,6 +37,7 @@ _RAYA = "\N{EM DASH}"
 # Los nombres de los renglones de la vista de la obra que no son un tipo de insumo (y del total
 # de la vista por partida); el de la bolsa titula también su bloque.
 BOLSA_DE_LA_OBRA = "Bolsa de la obra"
+INDIRECTOS = "Indirectos"
 SIN_PARTIDA_DE_CONTROL = de_partidas.SIN_PARTIDA_DE_CONTROL
 TOTAL = "Total"
 
@@ -58,6 +59,16 @@ MANO_DE_OBRA = (
 BOLSA = (
     "Su presupuesto es la herramienta menor y el equipo de seguridad en (%)mo; su real, lo "
     "recibido de ella."
+)
+DE_INDIRECTOS = (
+    "Su presupuesto es el % de indirectos sobre el importe de Opus sin la bolsa de la obra; su "
+    "real, lo recibido de artículos de indirectos y los gastos indirectos, sin IVA."
+)
+# La misma, a quien no ve la bolsa de la obra: no la nombra, y el importe de Opus que ve (en el
+# visor y en Avance) ya va sin ella.
+DE_INDIRECTOS_SIN_LA_BOLSA = (
+    "Su presupuesto es el % de indirectos sobre el importe de Opus; su real, lo recibido de "
+    "artículos de indirectos y los gastos indirectos, sin IVA."
 )
 SIN_PARTIDA = (
     "Lo que Opus no pone en ninguna partida de control, frente al consumo sin partida: el "
@@ -137,6 +148,11 @@ def de_la_obra(reporte) -> DeLaObra:
         redondeo_de_opus=(
             f"El total de Opus de los presupuestos vigentes es {pesos(reporte.importe_de_opus)}: "
             "Opus redondea cada concepto, y el reporte suma su explosión."
+            + (
+                " El total del reporte lleva además los indirectos, que no son de Opus."
+                if reporte.indirectos
+                else ""
+            )
             if reporte.redondeo_de_opus
             else None
         ),
@@ -162,11 +178,11 @@ def por_partida(reporte) -> PorPartida:
     """A quien no ve la bolsa (`reporte.con_bolsa`), su nota del real no la nombra."""
     n = reporte.pendientes
     de_la_obra = (
-        "La nómina, las cuotas de mano de obra, el consumo sin partida, la bolsa y lo que los "
-        "contratos ya traían estimado"
+        "La nómina, las cuotas de mano de obra, el consumo sin partida, la bolsa, los indirectos y "
+        "lo que los contratos ya traían estimado"
         if reporte.con_bolsa
-        else "La nómina, las cuotas de mano de obra, el consumo sin partida y lo que los contratos "
-        "ya traían estimado"
+        else "La nómina, las cuotas de mano de obra, el consumo sin partida, los indirectos y lo "
+        "que los contratos ya traían estimado"
     )
     return PorPartida(
         sin_partidas=None
@@ -212,14 +228,16 @@ class PorSemana:
 
 
 def por_semana(reporte) -> PorSemana:
-    """A quien no ve la bolsa (`reporte.con_bolsa`), sus notas no la nombran."""
+    """A quien no ve la bolsa (`reporte.con_bolsa`), sus notas no la nombran. La de los
+    porcentajes nombra la bolsa de indirectos si la obra la lleva (`reporte.indirectos`)."""
     sin_la_bolsa = "sin la bolsa, " if reporte.con_bolsa else ""
+    la_de_la_obra = ", lo recibido de la bolsa" if reporte.con_bolsa else ""
     y_la_nomina = (
-        ", la nómina de la semana, las cuotas de mano de obra del mes que termina en ella y lo "
-        "recibido de la bolsa"
-        if reporte.con_bolsa
-        else ", la nómina de la semana y las cuotas de mano de obra del mes que termina en ella"
+        ", la nómina de la semana, las cuotas de mano de obra del mes que termina en ella"
+        f"{la_de_la_obra}, lo recibido de indirectos (por fecha de recepción) y los gastos "
+        "indirectos (por su fecha)"
     )
+    mas_los_indirectos = " más la bolsa de indirectos" if reporte.indirectos is not None else ""
     return PorSemana(
         antes_de_la_app=ANTES_DE_LA_APP,
         sin_semanas=None
@@ -241,8 +259,8 @@ def por_semana(reporte) -> PorSemana:
         porcentajes=(
             "El % físico de la obra es el ganado entre el importe de las partidas de control, "
             f"{sin_la_bolsa}{pesos(reporte.importe_de_las_partidas)}: la misma cuenta de Avance. "
-            "El % de costo es el real entre el presupuesto total de la versión vigente, "
-            f"{pesos(reporte.presupuesto)}."
+            "El % de costo es el real entre el presupuesto total de la versión vigente"
+            f"{mas_los_indirectos}, {pesos(reporte.presupuesto)}."
         ),
     )
 

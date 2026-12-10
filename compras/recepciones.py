@@ -12,8 +12,8 @@
     sin_recibir(obra) -> {insumo_pk: Decimal}              # lo pedido que no ha llegado, en
                                                            # unidad de Opus (suministros, #216)
     entregas_directas(obra) -> [(PartidaDeControl, Lote | None, [RenglonDeRecepcion])]
-    valuado(obra, al) -> Recibido(de_requisicion, de_la_bolsa, bolsa_por_dia)   # sin IVA ni
-                                                          # lo de indirectos
+    valuado(obra, al) -> Recibido(de_requisicion, de_la_bolsa, bolsa_por_dia,
+                                  indirectos_por_dia)     # sin IVA
     valuado_por_articulo(obra, al, bolsa=OBRA) -> {articulo_pk: Decimal}   # lo de los
                                                                # artículos de esa bolsa, sin IVA
     partidas_de_lo_recibido(insumo) -> [PartidaDeControl]   # la salida las propone (#45)
@@ -331,23 +331,28 @@ def recibido_de_varios(pedidos) -> dict[int, Decimal]:
 class Recibido:
     """Lo recibido de los pedidos de una obra, al precio del pedido sin IVA, menos lo devuelto
     al proveedor. `bolsa_por_dia`: lo de la bolsa de la obra por día (de recepción o de
-    devolución), solo los días con algo. Lo de indirectos no está en ninguno de los dos."""
+    devolución), solo los días con algo. Lo de indirectos no está en ninguno de los tres: va
+    aparte, por día como el de la bolsa, en `indirectos_por_dia` (lo carga a su bolsa
+    `pagos.bolsa_de_indirectos`)."""
 
     de_requisicion: Decimal
     de_la_bolsa: Decimal
     bolsa_por_dia: dict[datetime.date, Decimal]
+    indirectos_por_dia: dict[datetime.date, Decimal]
 
 
 def valuado(obra, al: datetime.date) -> Recibido:
     """Lo recibido hasta `al` inclusive menos lo devuelto al proveedor hasta ese día, cada renglón
     a la cantidad por el precio de su renglón de pedido (sin IVA, en su unidad), separado en lo
-    de requisición y lo de la bolsa de la obra (que no entra al almacén: es costo al recibirse).
-    Lo de indirectos no cuenta en ninguno (spec #36). Dos consultas."""
+    de requisición, lo de la bolsa de la obra (que no entra al almacén: es costo al recibirse) y
+    lo de indirectos (spec #36), que tampoco entra. El día es el local de la recepción o de la
+    devolución. Dos consultas."""
 
     def por_dia(filas, cantidad: str, renglon: str, fecha: str):
         importe = ExpressionWrapper(F(cantidad) * F(f"{renglon}__precio"), libro.IMPORTE)
         de_requisicion = Q(**{f"{renglon}__articulo__isnull": True})
         de_la_bolsa = Q(**{f"{renglon}__articulo__bolsa": BolsaDelArticulo.OBRA})
+        de_indirectos = Q(**{f"{renglon}__articulo__bolsa": BolsaDelArticulo.INDIRECTOS})
         return (
             filas.annotate(dia=TruncDate(fecha))
             .order_by()
@@ -357,8 +362,11 @@ def valuado(obra, al: datetime.date) -> Recibido:
                     Sum(importe, filter=de_requisicion), CERO, output_field=libro.IMPORTE
                 ),
                 bolsa=Coalesce(Sum(importe, filter=de_la_bolsa), CERO, output_field=libro.IMPORTE),
+                indirectos=Coalesce(
+                    Sum(importe, filter=de_indirectos), CERO, output_field=libro.IMPORTE
+                ),
             )
-            .values_list("dia", "requisicion", "bolsa")
+            .values_list("dia", "requisicion", "bolsa", "indirectos")
         )
 
     llegado = por_dia(_llegado_hasta(obra, al), "cantidad", "renglon", "recepcion__recibida_en")
@@ -367,15 +375,23 @@ def valuado(obra, al: datetime.date) -> Recibido:
     )
     de_requisicion = CERO
     bolsa: dict[datetime.date, Decimal] = defaultdict(lambda: CERO)
+    indirectos: dict[datetime.date, Decimal] = defaultdict(lambda: CERO)
     for signo, filas in ((1, llegado), (-1, devuelto)):
-        for dia, requisicion, de_la_bolsa in filas:
+        for dia, requisicion, de_la_bolsa, de_indirectos in filas:
             de_requisicion += signo * requisicion
             bolsa[dia] += signo * de_la_bolsa
+            indirectos[dia] += signo * de_indirectos
     return Recibido(
         de_requisicion=de_requisicion,
         de_la_bolsa=sum(bolsa.values(), CERO),
-        bolsa_por_dia={dia: importe for dia, importe in sorted(bolsa.items()) if importe},
+        bolsa_por_dia=_con_algo(bolsa),
+        indirectos_por_dia=_con_algo(indirectos),
     )
+
+
+def _con_algo(por_dia: dict[datetime.date, Decimal]) -> dict[datetime.date, Decimal]:
+    """Los días con algo, en orden."""
+    return {dia: importe for dia, importe in sorted(por_dia.items()) if importe}
 
 
 def valuado_por_articulo(
