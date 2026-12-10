@@ -11,8 +11,9 @@
   con `almacen.unidades`. Cada renglón guarda el nombre y el factor con que se capturó, así que
   cambiar el factor después no lo altera.
 - El saldo por requisitar se lleva siempre en unidad de Opus (`compras.saldo`).
-- `ArticuloDeLaBolsa`: lo que el residente pide contra la bolsa de la obra, en texto libre, sin
-  insumo ni partida (`compras.bolsa`). Sigue los estados de un renglón de requisición.
+- `ArticuloDeLaBolsa`: lo que el residente pide a la bolsa de la obra o a la de indirectos
+  (`BolsaDelArticulo`), en texto libre, sin insumo ni partida (`compras.bolsa`). Sigue los
+  estados de un renglón de requisición.
 - Lo pedido se lleva **por cantidades**: cada renglón de requisición y cada artículo de la bolsa
   guarda su `cantidad_pedida` (en su propia unidad) y `por_pedir` es lo que falta. El estado
   `PEDIDO` quiere decir que ya no falta nada; un renglón pedido en parte sigue `POR_PEDIR`.
@@ -325,10 +326,20 @@ class RenglonDeRequisicion(models.Model):
         return self.estado == EstadoDeRenglon.POR_PEDIR and self.cantidad_pedida > 0
 
 
+class BolsaDelArticulo(models.TextChoices):
+    """A qué bolsa va un artículo (spec #36): la de la obra o la de indirectos. Su etiqueta es la
+    marca que lleva el artículo en las pantallas, el pedido y su PDF."""
+
+    OBRA = "obra", "bolsa de la obra"
+    INDIRECTOS = "indirectos", "bolsa de indirectos"
+
+
 class ArticuloDeLaBolsa(models.Model):
-    """Un artículo que el residente pide contra la bolsa de la obra (herramienta menor, equipo de
-    seguridad o lo que no viene en el presupuesto), en texto libre. Se cotiza, se pide y se
-    recibe como un renglón de requisición; lo que se compra con la bolsa no entra al almacén."""
+    """Un artículo que el residente pide en texto libre a la bolsa de la obra (herramienta menor,
+    equipo de seguridad o lo que no viene en el presupuesto) o a la de indirectos (`bolsa`). Los
+    de las dos bolsas comparten la numeración de folio. Se cotiza, se pide y se recibe como un
+    renglón de requisición; lo que se compra con cualquiera de las dos no entra al almacén. Lo de
+    indirectos no cuenta en la bolsa de la obra."""
 
     obra = models.ForeignKey(Obra, on_delete=models.PROTECT, related_name="articulos_de_la_bolsa")
     numero = models.PositiveIntegerField(editable=False)
@@ -339,6 +350,9 @@ class ArticuloDeLaBolsa(models.Model):
     unidad = models.CharField(max_length=40)
     cantidad = _cantidad(validators=[MinValueValidator(Decimal("0.0000000001"))])
     nota = models.TextField(blank=True, help_text="Para qué o dónde se necesita.")
+    bolsa = models.CharField(
+        max_length=20, choices=BolsaDelArticulo.choices, default=BolsaDelArticulo.OBRA
+    )
     creado_en = models.DateTimeField(auto_now_add=True)
     cantidad_pedida = _cantidad(
         default=Decimal(0),
@@ -370,6 +384,21 @@ class ArticuloDeLaBolsa(models.Model):
     @property
     def folio(self) -> str:
         return f"B-{self.numero}"
+
+    @property
+    def de_indirectos(self) -> bool:
+        return self.bolsa == BolsaDelArticulo.INDIRECTOS
+
+    @property
+    def marca(self) -> str:
+        """«bolsa de la obra» o «bolsa de indirectos»."""
+        return BolsaDelArticulo(self.bolsa).label
+
+    @property
+    def con_su_bolsa(self) -> str:
+        """Su folio con la marca de su bolsa, como lo dicen el pedido y su PDF: «B-2 · bolsa de
+        indirectos»."""
+        return f"{self.folio} · {self.marca}"
 
     @property
     def por_pedir(self) -> Decimal:

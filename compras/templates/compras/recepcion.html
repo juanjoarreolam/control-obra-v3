@@ -48,13 +48,13 @@
                 <tr data-insumo-recibido="{{ insumo.clave }}">
                   <td class="renglon__descripcion">
                     <strong data-insumo>{{ insumo.descripcion }}</strong>
-                    <span class="tenue" data-entro-al-almacen>{% if insumo.cantidad_en_opus is None %}Bolsa de la obra: no entra al almacén{% elif insumo.renglon.unidad_de_compra_id %}Entró al almacén: {{ insumo.cantidad_en_opus|cifra }} {{ insumo.renglon.insumo.unidad }}{% else %}Entró al almacén{% endif %}</span>
+                    <span class="tenue" data-entro-al-almacen>{% if insumo.cantidad_en_opus is None %}{{ insumo.insumo.articulo.marca|capfirst }}: no entra al almacén{% elif insumo.renglon.unidad_de_compra_id %}Entró al almacén: {{ insumo.cantidad_en_opus|cifra }} {{ insumo.renglon.insumo.unidad }}{% else %}Entró al almacén{% endif %}</span>
                     {% if insumo.devuelto %}<span class="aviso-exceso" data-devuelto>Devuelto: {{ insumo.devuelto|cifra }} {{ insumo.unidad }}</span>{% endif %}
                     <ul class="recepcion__detalle tenue" data-detalle>
                       {% for r in insumo.recibidos %}
                         {% with origen=r.renglon.renglon_de_requisicion %}
                           <li data-renglon-recibido>
-                            <span data-donde>{% if origen %}{{ origen.requisicion.folio }} · {{ origen.cargado_a }}{% else %}Bolsa de la obra · {{ r.renglon.articulo.folio }}{% endif %}</span>:
+                            <span data-donde>{% if origen %}{{ origen.requisicion.folio }} · {{ origen.cargado_a }}{% else %}{{ r.renglon.articulo.marca|capfirst }} · {{ r.renglon.articulo.folio }}{% endif %}</span>:
                             <span data-cantidad>{{ r.cantidad|cifra }} {{ r.renglon.unidad }}</span>
                             {% if r.directo_al_frente %}<span data-directo>Directo al frente: {{ origen.cargado_a }}</span>{% endif %}
                             {% if r.devuelto %}<span class="aviso-exceso" data-devuelto-del-renglon>Devuelto: {{ r.devuelto|cifra }} {{ r.renglon.unidad }}</span>{% endif %}

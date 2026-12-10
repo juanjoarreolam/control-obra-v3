@@ -506,20 +506,25 @@ def _armar_por_pedir(consulta, quien: _Quien) -> list[Pendiente]:
 
     pendientes = []
     for obra in obras:
-        de_requisiciones, de_la_bolsa = requisiciones[obra.pk], articulos[obra.pk]
+        de_requisiciones, de_las_bolsas = requisiciones[obra.pk], articulos[obra.pk]
+        # Los de indirectos (spec #36) van aparte de los de la bolsa de la obra.
+        de_indirectos = [a for a in de_las_bolsas if a.de_indirectos]
+        de_la_bolsa = [a for a in de_las_bolsas if not a.de_indirectos]
         renglones = sum(r.por_pedir for r in de_requisiciones)
-        n = renglones + len(de_la_bolsa)
+        n = renglones + len(de_las_bolsas)
         partes = []
         if renglones:
             partes.append(f"{renglones} de requisición")
         if de_la_bolsa:
             partes.append(f"{len(de_la_bolsa)} de la bolsa de la obra")
+        if de_indirectos:
+            partes.append(f"{len(de_indirectos)} de la bolsa de indirectos")
         desde = min(
             [r.enviada_en or r.creada_en for r in de_requisiciones]
-            + [a.creado_en for a in de_la_bolsa]
+            + [a.creado_en for a in de_las_bolsas]
         )
         solicitantes = {r.pedida_por for r in de_requisiciones} | {
-            a.pedido_por for a in de_la_bolsa
+            a.pedido_por for a in de_las_bolsas
         }
         pendientes.append(
             Pendiente(
@@ -527,7 +532,9 @@ def _armar_por_pedir(consulta, quien: _Quien) -> list[Pendiente]:
                 folio="Por pedir",
                 que="Renglones por pedir",
                 titulo=_lista(
-                    [r.folio for r in de_requisiciones] + (["Bolsa"] if de_la_bolsa else [])
+                    [r.folio for r in de_requisiciones]
+                    + (["Bolsa"] if de_la_bolsa else [])
+                    + (["Indirectos"] if de_indirectos else [])
                 ),
                 detalle=" · ".join(partes),
                 cifra=str(n),

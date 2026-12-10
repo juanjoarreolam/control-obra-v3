@@ -126,14 +126,15 @@ def test_la_nota_de_obra_y_montos_dice_que_el_porcentaje_de_indirectos_se_fija_e
     assert 'value="indirectos.fijar"' in grupo
     # Control: la misma nota sigue diciendo lo del reporte de costo.
     assert "reporte de costo" in nota
-    # Solo esa nota lo dice.
+    # Solo esa nota lo dice. Otras nombran la bolsa de indirectos (`requisiciones.editar`, #52) o
+    # los gastos indirectos (la nota de Pagos, #53), pero ninguna el % ni dónde se fija.
     otras = [
         g
         for g in elementos(pantalla, "[data-grupo-de-permisos]")
         if _encabezado(g) != "Obra y montos"
     ]
     assert "Pagos" in [_encabezado(g) for g in otras]
-    assert all("% de indirectos" not in g for g in otras)
+    assert all("% de indirectos" not in g and "casa de la obra" not in g for g in otras)
 
 
 def test_las_etiquetas_de_la_nomina_nombran_las_cuotas_de_mano_de_obra(como_admin):
@@ -150,6 +151,22 @@ def test_las_etiquetas_de_la_nomina_nombran_las_cuotas_de_mano_de_obra(como_admi
     assert "Capturar la nómina semanal, la nómina previa y las cuotas de mano de obra" in grupo
     # Control: el tercer permiso del grupo sigue igual.
     assert "Dar de alta y de baja maistros mayores" in grupo
+
+
+def test_la_etiqueta_de_editar_requisiciones_nombra_las_dos_bolsas(como_admin):
+    """Los artículos de indirectos (spec #36, #52) se piden con el permiso de editar
+    requisiciones: su etiqueta nombra la bolsa de la obra y la de indirectos."""
+    pantalla = como_admin.get(reverse("cuentas:rol_nuevo")).text
+
+    grupo = texto(elemento(pantalla, "[data-grupo-de-permisos=requisiciones]"))
+
+    assert (
+        "Crear, enviar y cancelar requisiciones y pedir artículos de la bolsa de la obra y de la "
+        "bolsa de indirectos" in grupo
+    )
+    assert "pedir contra la bolsa de la obra" not in grupo
+    # Control: los otros permisos del grupo siguen igual.
+    assert "Ver los montos de la bolsa de la obra" in grupo
 
 
 def test_la_nota_de_pedidos_dice_que_las_facturas_piden_ver_costos(como_admin):
