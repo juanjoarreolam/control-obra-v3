@@ -2,15 +2,15 @@
 (`cuentas.doble_envio`, ADR 0032; spec #61, ticket #64). Dos mitades:
 
 - **Ningún modelo fuera del registro lleva un token de formulario**: un campo UUID llamado
-  `token`. El token vive en el registro, no en cada modelo. Nació con dos excepciones, el pedido y
-  la devolución a proveedor, que pasaron al registro en el ticket #66: la lista de excepciones
-  (`EXCEPCIONES`) quedó vacía. El token del script de descarga de facturas guarda su huella, no un
-  campo `token`: es otra cosa.
+  `token`. El token vive en el registro, no en cada modelo, sin excepciones: el pedido y la
+  devolución a proveedor, que llevaban el suyo, pasaron al registro en el ticket #66. El token del
+  script de descarga de facturas guarda su huella, no un campo `token`: es otra cosa.
 - **La marca de enviar una vez va con el campo del registro y con el script del botón**: la
   guarda pinta las pantallas protegidas que cada app declara en sus propias pruebas
   (`<app>/tests/pantallas_protegidas.py`, `tests.enviar_una_vez`) y comprueba que traen las tres
   cosas; en las demás plantillas, la marca, su parámetro y el script no se admiten. Proteger otra
-  pantalla no cambia este archivo."""
+  pantalla no cambia este archivo. Una pantalla que no se declara no se pinta: su campo sin la
+  marca no la pone roja (la marca o el script en su plantilla, sí)."""
 
 import importlib
 import sys
@@ -36,16 +36,14 @@ from tests.enviar_una_vez import (
 )
 
 DUENO = "cuentas.FormularioEnviado"
-# Vacía desde el ticket #66: el pedido y la devolución a proveedor pasaron su token al registro.
-EXCEPCIONES: frozenset[str] = frozenset()
 
 
-def tokens_de_formulario(modelos, excepciones=frozenset(EXCEPCIONES)) -> list[str]:
-    """Los campos UUID llamados `token` de `modelos`, salvo los del registro y las excepciones."""
+def tokens_de_formulario(modelos) -> list[str]:
+    """Los campos UUID llamados `token` de `modelos`, salvo el del registro."""
     return sorted(
         f"{modelo._meta.label}.{campo.name}"
         for modelo in modelos
-        if modelo._meta.label != DUENO and modelo._meta.label not in excepciones
+        if modelo._meta.label != DUENO
         for campo in modelo._meta.get_fields()
         if isinstance(campo, models.UUIDField) and campo.name == "token"
     )

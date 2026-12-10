@@ -241,6 +241,15 @@ def test_el_segundo_envio_de_la_directo_al_frente_lleva_a_su_recepcion(g, recibi
     assert _a_donde(segundo) == _la_recepcion(recepcion)
     assert mensajes_con_su_nivel(segundo.content.decode()) == [(YA_ENVIADO, "info")]
     assert YA_NO_TIENE not in segundo.content.decode()
+    # Control: Recibir abierto de nuevo, con un bulto más directo al frente, sí lo rechaza.
+    otra = recibir.mandar(
+        recibir.llenar(
+            recibir.abrir(), {"Cemento gris": "1"}, foto=recibir.foto(), directo=["Cemento gris"]
+        )
+    )
+    cemento = por_insumo._insumos(otra.content.decode())["Cemento gris"]
+    assert YA_NO_TIENE in texto(cemento)
+    assert recibir.pedido.recepciones.count() == 1
 
 
 def test_atras_con_otra_cantidad_no_cambia_nada(g, recibir):
@@ -323,6 +332,12 @@ def test_una_foto_que_no_termino_de_subirse_con_el_mismo_formulario_lleva_a_su_r
     assert mensajes_con_su_nivel(segundo.content.decode()) == [(YA_ENVIADO, "info")]
     assert NO_TERMINO not in segundo.content.decode()
     assert _recibido_del_cemento(g, recibir.pedido) == D("7")
+    # Control: Recibir abierto de nuevo con una foto a medias sí dice que no terminó de subirse.
+    otra = recibir.mandar(
+        recibir.llenar(recibir.abrir(), {"Cemento gris": "7"}, foto=recibir.foto_a_medias())
+    )
+    assert _errores(otra) == NO_TERMINO
+    assert list(recibir.pedido.recepciones.all()) == [de_siete]
 
 
 # La misma foto sigue sirviendo una sola vez.
@@ -511,9 +526,9 @@ def test_el_token_de_otro_pedido_caduca_tambien_si_ademas_falta_la_foto(
     assert _errores(respuesta) == CADUCO
     assert not recibir.pedido.recepciones.exists()
     # Control: con su propio token y sin foto, el rechazo es el de la foto, sin «caducó».
-    con_el_suyo = recibir.mandar(sin_foto)
-    assert _errores(con_el_suyo) == ""
-    assert SIN_FOTO in texto(elemento(con_el_suyo.content.decode(), "[data-foto-de-remision]"))
+    con_el_suyo = recibir.mandar(sin_foto).content.decode()
+    assert CADUCO not in con_el_suyo
+    assert SIN_FOTO in texto(elemento(con_el_suyo, "[data-foto-de-remision]"))
 
 
 def test_sin_token_a_un_pedido_ya_cerrado_dice_que_esta_cerrado(g, recibir):

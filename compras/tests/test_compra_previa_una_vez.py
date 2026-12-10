@@ -19,7 +19,7 @@ from compras.tests.libros import llenar
 from compras.tests.utiles import arboleda
 from cuentas.models import FormularioEnviado
 from obras.tests.utiles import con_rol, crear_administrador, crear_usuario
-from tests.elementos import elemento, mensajes_con_su_nivel
+from tests.elementos import elemento, mensajes_con_su_nivel, texto
 from tests.envio import PROTEGIDO, como_datos, envio_al_abrir, lo_que_manda
 
 pytestmark = pytest.mark.django_db
@@ -33,6 +33,7 @@ YA_SE_HABIA_ENVIADO = (
 )
 CADUCO = "El formulario caducó: vuelve a abrirlo."
 FUERA_DEL_CORTE = "La fecha 2026-10-05 no es anterior a la fecha de corte de la obra (2026-10-01)."
+SIN_CANTIDAD = "Este campo es obligatorio."
 # La compra previa del caso: 3 bultos (en la de Opus) a $215.00, del 1 de agosto de 2026.
 DEL_CASO = {
     "cantidad": "3",
@@ -124,11 +125,11 @@ def test_atras_con_otra_cantidad_no_cambia_nada(client, g, cemento):
 
 
 @pytest.mark.parametrize(
-    "cambio",
-    [{"fecha": ["2026-10-05"]}, {"cantidad": [""]}],
+    ("cambio", "rechazo"),
+    [({"fecha": ["2026-10-05"]}, FUERA_DEL_CORTE), ({"cantidad": [""]}, SIN_CANTIDAD)],
     ids=["fuera-del-corte", "sin-cantidad"],
 )
-def test_un_rechazo_no_le_gana_al_mensaje(client, g, cemento, cambio):
+def test_un_rechazo_no_le_gana_al_mensaje(client, g, cemento, cambio, rechazo):
     client.force_login(g.compras)
     envio = _abierta(client, g.obra)
     _enviada(client, g.obra, envio)
@@ -136,7 +137,11 @@ def test_un_rechazo_no_le_gana_al_mensaje(client, g, cemento, cambio):
     segunda = _enviada(client, g.obra, {**envio, **cambio})
 
     assert _en_la_lista(segunda, g.obra) == [YA_SE_HABIA_ENVIADO]
-    assert FUERA_DEL_CORTE not in segunda.content.decode()
+    assert rechazo not in segunda.content.decode()
+    assert _capturadas(g) == [D("3")]
+    # Control: un formulario nuevo con el mismo cambio sí ve el rechazo, sin capturar.
+    otra = client.post(_nueva(g.obra), {**_abierta(client, g.obra), **cambio})
+    assert rechazo in texto(elemento(otra.content.decode(), "[data-captura]"))
     assert _capturadas(g) == [D("3")]
 
 

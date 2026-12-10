@@ -4,8 +4,8 @@
               token=None) -> Salida                 # token: del registro común
     registrar_envio(quien, insumo, {partida: cantidad}, *, recibe, unidad=None, nota="",
                     fotos=(), token=None) -> [Salida]  # una por partida, todo o nada
-    formulario_de_la_salida_a_una_partida(obra) -> Formulario      # los suyos en el registro
-    formulario_de_la_salida_a_varios_conceptos(obra) -> Formulario  # común
+    formulario_de_la_salida_a_una_partida(obra_pk) -> Formulario      # los suyos en el registro
+    formulario_de_la_salida_a_varios_conceptos(obra_pk) -> Formulario  # común
     de_la_obra(obra) -> QuerySet[Salida]            # la más reciente primero; `con_fotos`
     devolver(quien, salida, cantidad, *, nota="", token=None)
         -> DevolucionAlAlmacen                      # en su unidad; token: del registro común
@@ -151,8 +151,7 @@ def registrar(
     lanza `doble_envio.YaSeEnvio` sin registrar nada, y si lo apartó otro, `doble_envio.Caduco`.
     Anota la salida, a la que lleva el segundo envío. Un rechazo deshace lo apartado. Sin token no
     aparta nada."""
-    formulario = doble_envio.Formulario(_SALIDA_A_UNA_PARTIDA, insumo.obra_id)
-    doble_envio.apartar(token, formulario, quien)
+    doble_envio.apartar(token, formulario_de_la_salida_a_una_partida(insumo.obra_id), quien)
     fichas = _hasta_el_tope(fotos)
     _validar_partidas(insumo, [partida])
     _validar_unidad(insumo, unidad)
@@ -195,8 +194,7 @@ def registrar_envio(
 
     `token`: el de su formulario (`formulario_de_la_salida_a_varios_conceptos`), que se aparta
     como en `registrar`. No anota nada: el segundo envío lleva a la lista de salidas de la obra."""
-    formulario = doble_envio.Formulario(_SALIDA_A_VARIOS_CONCEPTOS, insumo.obra_id)
-    doble_envio.apartar(token, formulario, quien)
+    doble_envio.apartar(token, formulario_de_la_salida_a_varios_conceptos(insumo.obra_id), quien)
     fichas = _hasta_el_tope(fotos)
     if not cantidades:
         raise SalidaRechazada("Anota cuánto sale a al menos una partida.")
@@ -350,14 +348,15 @@ def formulario_de_la_devolucion(salida: Salida) -> doble_envio.Formulario:
     return doble_envio.Formulario(_DEVOLUCION_AL_ALMACEN, salida.pk)
 
 
-def formulario_de_la_salida_a_una_partida(obra) -> doble_envio.Formulario:
-    """El formulario de la salida a una partida de `obra`, en el registro común."""
-    return doble_envio.Formulario(_SALIDA_A_UNA_PARTIDA, obra.pk)
+def formulario_de_la_salida_a_una_partida(obra_pk: int) -> doble_envio.Formulario:
+    """El formulario de la salida a una partida de la obra `obra_pk`, en el registro común."""
+    return doble_envio.Formulario(_SALIDA_A_UNA_PARTIDA, obra_pk)
 
 
-def formulario_de_la_salida_a_varios_conceptos(obra) -> doble_envio.Formulario:
-    """El formulario de la salida a varios conceptos de `obra`, en el registro común."""
-    return doble_envio.Formulario(_SALIDA_A_VARIOS_CONCEPTOS, obra.pk)
+def formulario_de_la_salida_a_varios_conceptos(obra_pk: int) -> doble_envio.Formulario:
+    """El formulario de la salida a varios conceptos de la obra `obra_pk`, en el registro
+    común."""
+    return doble_envio.Formulario(_SALIDA_A_VARIOS_CONCEPTOS, obra_pk)
 
 
 def por_devolver(salida: Salida) -> Decimal:

@@ -16,7 +16,6 @@ R-2 E3 (5).
 from decimal import Decimal as D
 
 import pytest
-from django.test import Client
 from django.urls import reverse
 
 from almacen import libro
@@ -35,9 +34,7 @@ g, almacenista, pedido = por_insumo.g, por_insumo.almacenista, por_insumo.pedido
 def test_la_segunda_recepcion_a_la_vez_reparte_sobre_lo_que_deja_la_primera(
     monkeypatch, g, almacenista, pedido, archivos_en_memoria
 ):
-    clientes = [Client(), Client()]
-    for cliente in clientes:
-        cliente.force_login(almacenista)
+    clientes = hilos.dos_clientes(almacenista)
     insumos = por_insumo._insumos(por_insumo._pantalla(clientes[0], pedido))
     campo = por_insumo._campo(insumos["Cemento gris"])
     url = reverse("compras:recibir", args=[pedido.pk])
@@ -57,4 +54,5 @@ def test_la_segunda_recepcion_a_la_vez_reparte_sobre_lo_que_deja_la_primera(
 
     assert primera.resultado().status_code == 302
     assert segunda.resultado().status_code == 302
+    assert pedido.recepciones.count() == 2
     assert por_insumo._recibido_del_cemento(g, pedido) == {1: D("4"), 2: D("6"), 3: D("4")}

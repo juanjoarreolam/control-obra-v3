@@ -11,6 +11,9 @@ almacén, con sus candados ya tomados), corre otra mientras tanto y luego la sue
 prueba tiene tomada una fila, `esperan_un_candado` le dice cuándo ya llegaron a esperarla;
 `la_segunda_espera` arma lo de siempre: la primera detenida con sus candados y la segunda
 esperándolos.
+
+Para mandar dos envíos de una pantalla a la vez, `dos_clientes` da dos clientes con la misma
+sesión, uno por hilo.
 """
 
 import threading
@@ -21,6 +24,7 @@ from typing import Any
 
 import pytest
 from django.db import connection
+from django.test import Client
 
 ESPERA = 30  # segundos que la prueba espera a un hilo antes de darlo por atorado
 PAUSA = 10  # segundos que espera a que una operación detenida llegue, o a que la suelten
@@ -69,6 +73,15 @@ def en_otro_hilo(operacion: Callable[[], Any]) -> Hilo:
 def a_la_vez(*operaciones: Callable[[], Any]) -> list[Hilo]:
     """Arranca las operaciones al mismo tiempo, cada una en su hilo, en el orden dado."""
     return [Hilo(operacion) for operacion in operaciones]
+
+
+def dos_clientes(usuario) -> list[Client]:
+    """Dos clientes de las pantallas, cada uno con la sesión de `usuario`: como dos pestañas o
+    dos reintentos del celular, uno por hilo."""
+    clientes = [Client(), Client()]
+    for cliente in clientes:
+        cliente.force_login(usuario)
+    return clientes
 
 
 def esperan_un_candado(cuantas: int, espera: float = PAUSA) -> None:

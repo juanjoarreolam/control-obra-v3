@@ -188,7 +188,7 @@ def _captura(request, obra, elegida: CompraPrevia | None):
     return _pintada(request, obra, nueva, contexto)
 
 
-_YA_SE_HABIA_ENVIADO = (
+_OTRA_COMPRA_PREVIA = (
     "no se capturó otra compra previa. Para capturar otra, abre el formulario de nuevo."
 )
 
@@ -200,7 +200,7 @@ def _preguntar(request, obra):
 
 def _ya_enviada(request, obra):
     """El segundo envío de la captura nueva: a la lista de la obra, con el mensaje informativo."""
-    doble_envio.avisar(request, _YA_SE_HABIA_ENVIADO)
+    doble_envio.informar(request, _OTRA_COMPRA_PREVIA)
     return redirect("compras:previas", obra_pk=obra.pk)
 
 

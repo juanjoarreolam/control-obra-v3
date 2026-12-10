@@ -62,6 +62,21 @@ def test_sin_token_vacio_o_ilegible_caduca_entre_los_errores_generales(datos):
     assert con_su_token.cleaned_data["token"] == uuid.UUID(abierto)
 
 
+def test_caduco_dice_si_no_valido_por_el_token_y_no_por_otro_campo():
+    class _ConCantidad(doble_envio.ConToken):
+        cantidad = forms.DecimalField()
+
+    sin_token = _ConCantidad({"cantidad": "3"})
+    sin_cantidad = _ConCantidad({"token": _abierto()})
+    ni_uno_ni_otro = _ConCantidad({"token": "no-es-un-token"})
+
+    assert not sin_token.is_valid() and sin_token.caduco()
+    assert not ni_uno_ni_otro.is_valid() and ni_uno_ni_otro.caduco()
+    # Control: el que no valida por otro campo no caducó, aunque traiga errores.
+    assert not sin_cantidad.is_valid() and not sin_cantidad.caduco()
+    assert "cantidad" in sin_cantidad.errors
+
+
 def _pintado_entero(form) -> str:
     """El formulario pintado por la plantilla común de formularios (`_formulario.html`)."""
     request = RequestFactory().get("/")

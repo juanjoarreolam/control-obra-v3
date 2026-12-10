@@ -2,7 +2,7 @@
 
     registrar(quien, pedido, *, fecha, monto, referencia, folio_de_factura="", token=None) -> Pago
     formulario(pedido) -> doble_envio.Formulario   # los pagos del pedido, para el doble envío
-    OTRO_PAGO                            # el resto del aviso de su segundo envío (también el de
+    OTRO_PAGO                            # el resto del mensaje de su segundo envío (también el de
                                          # los pagos de un contrato)
     de(pedido) -> [Pago]
     pagado(pedido) -> Decimal
@@ -60,8 +60,8 @@ CENTAVO = Decimal("0.01")
 # el pedido, es `formulario(pedido)`.
 PAGOS_DE_UN_PEDIDO = "pagos de un pedido"
 
-# Lo que sigue al inicio común del aviso del segundo envío (`doble_envio.avisar`), en los pagos de
-# un pedido y en los de un contrato con contratista.
+# Lo que sigue al inicio común del mensaje del segundo envío (`doble_envio.informar`), en los pagos
+# de un pedido y en los de un contrato con contratista.
 OTRO_PAGO = "no se registró otro pago. Para registrar otro, abre el formulario de nuevo."
 
 

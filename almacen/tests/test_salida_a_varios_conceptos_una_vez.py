@@ -113,6 +113,15 @@ def test_el_segundo_envio_sin_cantidades_ve_el_mensaje_y_la_lista(almacenista, g
     assert SIN_CANTIDADES not in segundo.content.decode()
     assert len(registradas(g)) == 3
     assert libro.existencia(cemento) == D("6")
+    # Control: un formulario nuevo sin cantidades sí ve el rechazo, sin registrar.
+    otro = manda(
+        almacenista,
+        url,
+        _abierta(almacenista, g, cemento, TRES_DOS_UNO),
+        cantidades(g, {1: "", 2: "", 3: ""}),
+    )
+    assert errores(otro) == [SIN_CANTIDADES]
+    assert len(registradas(g)) == 3
 
 
 def test_el_segundo_envio_tras_quitar_una_partida_ve_el_mensaje_y_no_que_la_lista_cambio(
