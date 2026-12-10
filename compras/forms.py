@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from django import forms
 from django.forms import BoundField
+from django.utils.text import capfirst
 
 from almacen.cifras import cifra, sin_coma_de_miles
 from almacen.forms import (
@@ -21,6 +22,7 @@ from compras.cotizaciones import Condiciones, Precio
 from compras.models import (
     UN_PASO_DE_LA_CAPTURA,
     ArticuloDeLaBolsa,
+    BolsaDelArticulo,
     CompraPrevia,
     Flete,
     FormaDePago,
@@ -561,7 +563,7 @@ class FormularioDePropuesta(FormularioDeFactor):
 
 
 class FormularioDeArticulo(forms.Form):
-    """Lo que el residente pide contra la bolsa de la obra, en texto libre."""
+    """Lo que el residente pide a la bolsa de la obra o a la de indirectos, en texto libre."""
 
     descripcion = forms.CharField(
         max_length=200,
@@ -575,6 +577,14 @@ class FormularioDeArticulo(forms.Form):
         max_digits=14,
         decimal_places=4,
         widget=forms.NumberInput(attrs={"inputmode": "decimal", "step": "any"}),
+    )
+    bolsa = forms.ChoiceField(
+        label="¿A qué bolsa va?",
+        choices=[(b.value, capfirst(b.label)) for b in BolsaDelArticulo],
+        initial=BolsaDelArticulo.OBRA,
+        widget=forms.RadioSelect,
+        help_text="La de indirectos es para los gastos indirectos de la obra, como la oficina de "
+        "campo.",
     )
     nota = forms.CharField(
         required=False,

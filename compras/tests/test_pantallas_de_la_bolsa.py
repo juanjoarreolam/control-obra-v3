@@ -56,12 +56,22 @@ def test_el_residente_pide_un_articulo_desde_el_celular(client, g):
 
     respuesta = client.post(
         reverse("compras:pedir_a_la_bolsa", args=[g.obra.pk]),
-        {"descripcion": "Guantes de carnaza", "unidad": "par", "cantidad": "12", "nota": ""},
+        {
+            "descripcion": "Guantes de carnaza",
+            "unidad": "par",
+            "cantidad": "12",
+            "bolsa": "obra",
+            "nota": "",
+        },
     )
 
     assert respuesta.status_code == 302
     articulo = ArticuloDeLaBolsa.objects.get()
-    assert (articulo.pedido_por, articulo.cantidad) == (g.residente, D("12"))
+    assert (articulo.pedido_por, articulo.cantidad, articulo.bolsa) == (
+        g.residente,
+        D("12"),
+        "obra",
+    )
     pantalla = client.get(respuesta.url).text
     assert "B-1" in pantalla and "Guantes de carnaza" in pantalla
 

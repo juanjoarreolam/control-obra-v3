@@ -37,7 +37,7 @@
           <tbody>
             {% for r in renglones %}
               <tr data-renglon="{{ r.clave }}">
-                <td>{{ r.c.item.descripcion }}{% if r.c.es_de_la_bolsa %} <span class="tenue">· Bolsa de la obra</span>{% endif %}</td>
+                <td>{{ r.c.item.descripcion }}{% if r.c.es_de_la_bolsa %} <span class="tenue">· {{ r.c.item.marca|capfirst }}</span>{% endif %}</td>
                 <td>{{ r.c.cantidad|cifra }} {{ r.c.unidad }}</td>
               </tr>
             {% endfor %}
@@ -71,7 +71,7 @@
                 <tr data-captura data-renglon="{{ clave }}">
                   <td class="captura__que">
                     <label>{{ incluir }} <strong>{{ c.item.descripcion }}</strong></label>
-                    <span class="tenue">{% if c.es_de_la_bolsa %}Bolsa de la obra · {% endif %}por pedir {{ c.cantidad|cifra }} {{ c.unidad }}</span>
+                    <span class="tenue">{% if c.es_de_la_bolsa %}{{ c.item.marca|capfirst }} · {% endif %}por pedir {{ c.cantidad|cifra }} {{ c.unidad }}</span>
                   </td>
                   <td class="captura__cantidad">
                     {{ cantidad.errors }}

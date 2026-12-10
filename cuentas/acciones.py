@@ -116,11 +116,12 @@ class Accion(models.TextChoices):
         "Autorizar o rechazar contratos con contratistas y sus cambios",
     )
 
-    # De rol: requisiciones y bolsa de la obra.
+    # De rol: requisiciones, bolsa de la obra y artículos de indirectos (spec #36).
     VER_REQUISICIONES = "requisiciones.ver", "Ver requisiciones"
     EDITAR_REQUISICIONES = (
         "requisiciones.editar",
-        "Crear, enviar y cancelar requisiciones y pedir contra la bolsa de la obra",
+        "Crear, enviar y cancelar requisiciones y pedir artículos de la bolsa de la obra y de la "
+        "bolsa de indirectos",
     )
     RECHAZAR_REQUISICIONES = "requisiciones.rechazar", "Rechazar renglones de requisiciones"
     VER_BOLSA = "bolsa.ver", "Ver los montos de la bolsa de la obra"

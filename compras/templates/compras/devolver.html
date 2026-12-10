@@ -47,10 +47,10 @@
                     <strong data-insumo>{{ insumo.descripcion }}</strong>
                     {% for recibido, queda_del_renglon in insumo.en_el_almacen %}
                       {% with origen=recibido.renglon.renglon_de_requisicion %}
-                        <span class="tenue"><span data-origen>{% if origen %}Regresa a {{ origen.requisicion.folio }} · {{ origen.partida.nombre }}{% if origen.lote %} · {{ origen.lote.nombre }}{% endif %}{% else %}Regresa a la Bolsa de la obra · {{ recibido.renglon.articulo.folio }}{% endif %}</span>{% if insumo.en_el_almacen|length > 1 %}: llegaron {{ recibido.cantidad|cifra }} {{ recibido.renglon.unidad }}{% endif %}</span>
+                        <span class="tenue"><span data-origen>{% if origen %}Regresa a {{ origen.requisicion.folio }} · {{ origen.partida.nombre }}{% if origen.lote %} · {{ origen.lote.nombre }}{% endif %}{% else %}Regresa a la {{ recibido.renglon.articulo.marca|capfirst }} · {{ recibido.renglon.articulo.folio }}{% endif %}</span>{% if insumo.en_el_almacen|length > 1 %}: llegaron {{ recibido.cantidad|cifra }} {{ recibido.renglon.unidad }}{% endif %}</span>
                       {% endwith %}
                     {% endfor %}
-                    <span class="tenue" {% include "almacen/_en_unidad.html" with u=queda rebasa="Rebasa lo que se puede devolver:" %}>Se pueden devolver {{ queda.cifra|cifra }} {{ insumo.unidad }}{% if queda.opus %} {{ queda.opus }}{% endif %}{% if insumo.insumo.es_de_la_bolsa %} · bolsa de la obra: no sale del almacén{% else %} · sale del almacén{% endif %}</span>
+                    <span class="tenue" {% include "almacen/_en_unidad.html" with u=queda rebasa="Rebasa lo que se puede devolver:" %}>Se pueden devolver {{ queda.cifra|cifra }} {{ insumo.unidad }}{% if queda.opus %} {{ queda.opus }}{% endif %}{% if insumo.insumo.es_de_la_bolsa %} · {{ insumo.insumo.articulo.marca }}: no sale del almacén{% else %} · sale del almacén{% endif %}</span>
                   </td>
                   <td class="numero celda--cifra"><span class="cantidad">{{ insumo.al_almacen|cifra }} {{ insumo.unidad }}</span></td>
                   <td class="celda--captura">

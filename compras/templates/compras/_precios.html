@@ -21,7 +21,7 @@
               <td class="precios__clave">{% if c.es_de_la_bolsa %}<span class="folio">{{ c.item.folio }}</span>{% else %}<span class="folio">{{ c.item.clave }}</span>{% endif %}</td>
               <td class="precios__que">
                 <strong>{{ c.item.descripcion }}</strong>
-                {% if c.es_de_la_bolsa or c.costo_de_opus is not None %}<span class="precios__ref tenue">{% if c.es_de_la_bolsa %}Bolsa de la obra{% endif %}{% if c.costo_de_opus is not None %}Opus ${{ c.costo_de_opus|floatformat:"2g" }} / {{ c.unidad }} (referencia){% endif %}</span>{% endif %}
+                {% if c.es_de_la_bolsa or c.costo_de_opus is not None %}<span class="precios__ref tenue">{% if c.es_de_la_bolsa %}{{ c.item.marca|capfirst }}{% endif %}{% if c.costo_de_opus is not None %}Opus ${{ c.costo_de_opus|floatformat:"2g" }} / {{ c.unidad }} (referencia){% endif %}</span>{% endif %}
               </td>
               <td class="numero" data-etiqueta="Por pedir">{{ c.cantidad|cifra }} {{ c.unidad }}</td>
               <td class="precios__campo">
