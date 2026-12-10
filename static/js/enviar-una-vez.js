@@ -5,8 +5,9 @@
 // habilitado.
 //
 // Es solo una ayuda: la garantía contra el doble envío la da el registro común (ADR 0032), y sin
-// JavaScript decide el servidor. Qué pantallas llevan la marca lo lista la guarda de `tests/` que
-// la pide junto con el campo del registro.
+// JavaScript decide el servidor. Qué pantallas llevan la marca lo lista la guarda
+// tests/test_un_solo_registro_del_doble_envio.py, que junta las que cada app declara en
+// <app>/tests/pantallas_protegidas.py y las pide con el campo del registro.
 //
 // Archivo estático y sin nada en línea: lo exige la CSP (config/settings.py).
 (function () {
