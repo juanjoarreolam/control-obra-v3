@@ -24,6 +24,7 @@ from presupuesto.tests.utiles import (
 )
 from tests.consultas import Conteo, anotar_consultas, contar
 from tests.elementos import elemento, elementos, texto
+from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -162,9 +163,7 @@ def test_con_una_en_lote_y_otra_fuera_la_liga_va_directo_a_la_del_lote_y_avisa_d
     html = _paso_de_partida(client, g, cemento)
     cimentacion = _fila(html, g, "Cimentación")
     captura = f"?insumo={cemento.pk}&p={uno.pk}"
-    client.post(
-        _nueva(g.obra, captura), {"cantidad": "2", "unidad": "", "recibe": "", "otro": "Don Chuy"}
-    )
+    _salir(client, g, captura)
 
     assert f'href="{captura.replace("&", "&amp;")}"' in cimentacion
     assert "&amp;posicion=" not in cimentacion
@@ -193,9 +192,7 @@ def test_la_posicion_cuya_unica_partida_quedo_fuera_se_carga_a_ella_y_lo_dice(cl
     cimentacion = _fila(_paso_de_partida(client, g, cemento), g, "Cimentación")
     captura = f"?insumo={cemento.pk}&p={unica.pk}"
     paso = client.get(_nueva(g.obra, captura)).text
-    client.post(
-        _nueva(g.obra, captura), {"cantidad": "2", "unidad": "", "recibe": "", "otro": "Don Chuy"}
-    )
+    _salir(client, g, captura)
 
     assert f'href="{captura.replace("&", "&amp;")}"' in cimentacion
     assert _celda_de_lotes(cimentacion) == "Fuera de los lotes"
@@ -256,9 +253,10 @@ def _liga(fila) -> str:
 
 
 def _salir(client, g, liga) -> None:
-    client.post(
-        _nueva(g.obra, liga), {"cantidad": "2", "unidad": "", "recibe": "", "otro": "Don Chuy"}
-    )
+    """Saca 2 desde la captura que abre `liga`, con su formulario abierto (spec #61)."""
+    url = _nueva(g.obra, liga)
+    envio = envio_al_abrir(client, url)
+    client.post(url, {**envio, "cantidad": "2", "unidad": "", "recibe": "", "otro": "Don Chuy"})
 
 
 def _aviso(fila) -> str:

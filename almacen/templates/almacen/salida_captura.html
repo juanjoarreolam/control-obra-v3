@@ -38,9 +38,10 @@
       </aside>
 
       <div class="hoja__principal">
-        <form method="post" class="formulario formulario--angosto" data-subida="{% url 'almacen:subida_de_foto' obra.pk %}">
+        <form method="post" class="formulario formulario--angosto" data-subida="{% url 'almacen:subida_de_foto' obra.pk %}" data-enviar-una-vez>
           {% csrf_token %}
-          {{ form.non_field_errors }}
+          {{ form.token }}
+          {% if form.non_field_errors %}<div data-errores-de-la-salida>{{ form.non_field_errors }}</div>{% endif %}
           <div>
             {% include "almacen/_cantidad_con_maximo.html" with campo=form.cantidad %}
           </div>
@@ -59,4 +60,5 @@
   <script src="{% static 'js/capturas.js' %}" defer></script>
   <script src="{% static 'js/subir-foto.js' %}" defer></script>
   <script src="{% static 'js/fotos-de-avance.js' %}" defer></script>
+  <script src="{% static 'js/enviar-una-vez.js' %}" defer></script>
 {% endblock %}

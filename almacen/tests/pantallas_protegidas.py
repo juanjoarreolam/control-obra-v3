@@ -22,6 +22,38 @@ def _salida_con_devolucion(request):
     return client.get(reverse("almacen:salida", args=[salida.pk]))
 
 
+def _salida_a_una_partida(request):
+    """La salida del cemento de Arboleda a Muros de la Entrega de Edificio 1, abierta por el
+    almacenista."""
+    client = request.getfixturevalue("client")
+    g = obra_con_almacen()
+    cemento = g.entra("MAT-CEM", "10")
+    client.force_login(g.almacenista)
+    url = reverse("almacen:nueva_salida", args=[g.obra.pk])
+    return client.get(f"{url}?insumo={cemento.pk}&p={g.muros(1).pk}")
+
+
+def _salida_a_varios_conceptos(request):
+    """La salida del cemento de Arboleda, que llegó con requisiciones a Muros de las tres
+    entregas: la pantalla pinta la salida a varios conceptos."""
+    client = request.getfixturevalue("client")
+    g = obra_con_almacen()
+    cemento = g.entra("MAT-CEM", "12")
+    salidas.registrar_propuestas(
+        "pantallas-protegidas", lambda insumo: [g.muros(1), g.muros(2), g.muros(3)]
+    )
+    request.addfinalizer(lambda: salidas.registrar_propuestas("pantallas-protegidas", None))
+    client.force_login(g.almacenista)
+    url = reverse("almacen:nueva_salida", args=[g.obra.pk])
+    return client.get(f"{url}?insumo={cemento.pk}")
+
+
 PANTALLAS = [
     Pantalla("la devolución al almacén", ("almacen/salida.html",), _salida_con_devolucion),
+    Pantalla("la salida a una partida", ("almacen/salida_captura.html",), _salida_a_una_partida),
+    Pantalla(
+        "la salida a varios conceptos",
+        ("almacen/salida_por_concepto.html",),
+        _salida_a_varios_conceptos,
+    ),
 ]

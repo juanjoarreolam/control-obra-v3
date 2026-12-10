@@ -168,8 +168,9 @@ def test_un_envio_rechazado_no_deja_salidas_ni_fotos_y_la_ficha_sirve_en_el_sigu
 
 
 def test_una_foto_que_ya_uso_otra_salida_sirve_en_la_siguiente(g, archivos_en_memoria):
-    """Las fotos nunca impiden sacar material (spec #1): la misma foto en otra salida, como el
-    formulario que se manda dos veces, se registra igual."""
+    """Las fotos nunca impiden sacar material (spec #1): la misma foto en otra salida se registra
+    igual. La ficha no hace de token: lo que evita registrar dos veces el mismo formulario es su
+    token (spec #61)."""
     cemento = g.entra("MAT-CEM", "10")
     (ficha,) = _subir(archivos_en_memoria, g.obra, 1)
     primera = salidas.registrar(
