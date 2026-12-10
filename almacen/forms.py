@@ -137,10 +137,12 @@ class FormularioDeNombre(forms.Form):
     nombre = forms.CharField(max_length=40, label="Nombre", help_text="Por ejemplo, saco.")
 
 
-class FormularioDeEnvio(forms.Form):
+class FormularioDeEnvio(doble_envio.ConToken):
     """Traspaso a otra obra: el destino, cuánto se envía de cada insumo mostrado
     (`cantidad-<pk>`, vacío = nada) en qué unidad (`unidad-<pk>`, vacía = de Opus; arranca en la
-    de `por_omision`) y una nota."""
+    de `por_omision`) y una nota. Lleva el token del registro común
+    (`cuentas.doble_envio.ConToken`), nuevo cada vez que se abre la pantalla: repetir el envío no
+    envía otro traspaso (`traspasos.enviar`)."""
 
     destino = forms.ModelChoiceField(queryset=None, label="Almacén de destino")
     nota = forms.CharField(

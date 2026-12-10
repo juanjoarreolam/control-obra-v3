@@ -2,9 +2,10 @@
 (`cuentas.doble_envio`, ADR 0032; spec #61, ticket #64). Dos mitades:
 
 - **Ningún modelo fuera del registro lleva un token de formulario**: un campo UUID llamado
-  `token`. El token vive en el registro, no en cada modelo. Nace con dos excepciones, el pedido y
-  la devolución a proveedor, que pasan al registro en el ticket #66 (`EXCEPCIONES`). El token del
-  script de descarga de facturas guarda su huella, no un campo `token`: es otra cosa.
+  `token`. El token vive en el registro, no en cada modelo. Nació con dos excepciones, el pedido y
+  la devolución a proveedor, que pasaron al registro en el ticket #66: la lista de excepciones
+  (`EXCEPCIONES`) quedó vacía. El token del script de descarga de facturas guarda su huella, no un
+  campo `token`: es otra cosa.
 - **La marca de enviar una vez va con el campo del registro y con el script del botón**: la
   guarda pinta las pantallas protegidas que cada app declara en sus propias pruebas
   (`<app>/tests/pantallas_protegidas.py`, `tests.enviar_una_vez`) y comprueba que traen las tres
@@ -35,8 +36,8 @@ from tests.enviar_una_vez import (
 )
 
 DUENO = "cuentas.FormularioEnviado"
-# Su token pasa al registro común en el ticket #66, que deja esta lista vacía.
-EXCEPCIONES = {"compras.Pedido", "compras.DevolucionAProveedor"}
+# Vacía desde el ticket #66: el pedido y la devolución a proveedor pasaron su token al registro.
+EXCEPCIONES: frozenset[str] = frozenset()
 
 
 def tokens_de_formulario(modelos, excepciones=frozenset(EXCEPCIONES)) -> list[str]:
@@ -80,18 +81,13 @@ def test_un_modelo_con_un_campo_uuid_llamado_token_la_pone_roja():
     assert tokens_de_formulario([SalidaConToken]) == ["almacen.SalidaConToken.token"]
 
 
-def test_las_excepciones_el_registro_y_el_token_del_script_no_la_ponen_roja():
+def test_el_registro_y_el_token_del_script_no_la_ponen_roja():
     del_repo = _modelos_del_repo()
-    excepciones = [del_repo[label] for label in sorted(EXCEPCIONES)]
     registro, del_script = del_repo[DUENO], del_repo["compras.TokenDelScript"]
 
-    # Control: las excepciones y el registro sí llevan su token; fuera de la lista, roja.
-    assert tokens_de_formulario(excepciones, excepciones=frozenset()) == [
-        "compras.DevolucionAProveedor.token",
-        "compras.Pedido.token",
-    ]
+    # Control: el registro sí lleva su token.
     assert isinstance(registro._meta.get_field("token"), models.UUIDField)
-    assert tokens_de_formulario([*excepciones, registro, del_script]) == []
+    assert tokens_de_formulario([registro, del_script]) == []
     # El del script guarda su huella, no un campo `token`.
     assert {campo.name for campo in del_script._meta.get_fields()} >= {"huella"}
 
