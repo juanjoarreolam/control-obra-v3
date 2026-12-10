@@ -4,6 +4,9 @@ le carga.
 
     total(obra) -> Decimal   # el % por ese importe, a centavos
     de(obra) -> Bolsa        # .total, .cargado, .disponible, .rebasada, .gastos y .articulos
+    avisar_si_rebasa(quien, obra, por=…) -> bool   # tras cargarle más; `por` dice con qué
+    revisar_la_recepcion(quien, recepcion)        # `compras.recepciones.TRAS_RECIBIR`
+    registrar_la_consulta(enlace, abre)           # la de `reportes`, al arrancar
 
 El importe es el de los presupuestos vigentes, vivienda y urbanización juntos, porque la bolsa es
 de toda la obra (ADR 0024), y el de cada concepto que muestran el visor y Avance, no la explosión
@@ -16,9 +19,16 @@ devuelto al proveedor, más los gastos indirectos de la obra (`pagos.gastos_indi
 sin IVA; lo pedido no carga. Lo disponible es el total menos lo cargado. Cada artículo de
 indirectos de la obra, en cualquier estado, sale con lo pedido (el subtotal en pedidos vigentes) y
 lo recibido. La bolsa está rebasada si lo disponible es negativo,
-también con el % en cero: que entonces no se avise lo decide quien avisa. Es la de hoy, con la
-versión vigente."""
+también con el % en cero. Es la de hoy, con la versión vigente.
 
+**Aviso de rebase**: cada vez que una recepción de artículos de indirectos, un gasto indirecto
+nuevo o la corrección de uno hacia arriba la deja rebasada, avisa a quienes autorizan pedidos y a
+quienes registran pagos en la obra (dirección y contabilidad de serie), salvo a quien lo hizo; a
+diferencia del de la bolsa de la obra, no a compras. Va sin montos, no bloquea y liga a la consulta
+de la bolsa (en `reportes`, que la registra aquí) solo a quien la abre. Con el % en cero no avisa;
+cambiar el % o publicar otro presupuesto no la revisan."""
+
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -26,13 +36,27 @@ from django.utils import timezone
 
 from compras import bolsa as de_compras
 from compras import comprometido, recepciones
-from compras.models import ArticuloDeLaBolsa, BolsaDelArticulo
+from compras.models import ArticuloDeLaBolsa, BolsaDelArticulo, Recepcion
+from cuentas.acciones import Accion
+from obras import avisos
+from obras.models import Obra
 from pagos.models import GastoIndirecto
 from presupuesto import vigente
 
 _CENTAVO = Decimal("0.01")
 _CIEN = Decimal(100)
 _CERO = Decimal("0.00")
+
+
+@dataclass(frozen=True)
+class _Consulta:
+    enlace: Callable[[Obra], str]
+    abre: Callable[[object, Obra], bool]
+
+
+# La consulta de la bolsa vive en `reportes`, arriba de Pagos: la registra al arrancar
+# (`registrar_la_consulta`). Sin ella, el aviso de rebase va sin liga.
+_consulta: list[_Consulta] = []
 
 
 @dataclass(frozen=True)
@@ -88,3 +112,39 @@ def _articulos(obra) -> list[Articulo]:
         Articulo(articulo, pedido.get(articulo.pk, _CERO), recibido.get(articulo.pk, _CERO))
         for articulo in de_compras.articulos(obra, bolsa=indirectos)
     ]
+
+
+def registrar_la_consulta(
+    enlace: Callable[[Obra], str], abre: Callable[[object, Obra], bool]
+) -> None:
+    """La consulta de la bolsa de una obra: `enlace(obra)` es su ruta y `abre(usuario, obra)`, la
+    pregunta de quién la abre. La última que se registra es la que liga el aviso."""
+    _consulta[:] = [_Consulta(enlace, abre)]
+
+
+def avisar_si_rebasa(quien, obra: Obra, *, por: str) -> bool:
+    """Si la bolsa de indirectos de `obra` quedó rebasada y su % no es cero, avisa (sin montos ni
+    bloquear nada) a quienes autorizan pedidos o registran pagos en ella, salvo a `quien`, que le
+    cargó más. `por` dice con qué («el gasto «Fletes»»). Para llamarse después de cargarle más."""
+    if not obra.porcentaje_de_indirectos or not de(obra).rebasada:
+        return False
+    consulta = _consulta[0] if _consulta else None
+    avisos.avisar(
+        obra,
+        f"La bolsa de indirectos quedó rebasada con {por}.",
+        a_quienes_puedan=[Accion.AUTORIZAR_PEDIDOS, Accion.REGISTRAR_PAGOS],
+        de=quien,
+        enlace=consulta.enlace(obra) if consulta else "",
+        abre=consulta.abre if consulta else None,
+    )
+    return True
+
+
+def revisar_la_recepcion(quien, recepcion: Recepcion) -> bool:
+    """Tras cada recepción (`compras.recepciones.TRAS_RECIBIR`): si trajo artículos de indirectos,
+    avisa si la bolsa de la obra quedó rebasada. Lo que llega sin ellos no la revisa."""
+    trajo = recepcion.renglones.filter(renglon__articulo__bolsa=BolsaDelArticulo.INDIRECTOS)
+    if not trajo.exists():
+        return False
+    pedido = recepcion.pedido
+    return avisar_si_rebasa(quien, pedido.obra, por=f"la recepción del {pedido}")

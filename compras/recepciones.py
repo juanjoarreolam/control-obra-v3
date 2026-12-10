@@ -20,6 +20,8 @@
     recibido_al_almacen(insumo) -> {partida_pk: Decimal}    # la referencia de la salida, en
                                                             # unidad de Opus (#677)
     prefijo_de_fotos(pedido) -> str                        # de sus remisiones en el bucket
+    TRAS_RECIBIR["…"] = revisar        # revisar(quien, recepcion): lo que otras apps revisan
+                                       # tras cada recepción (`pagos`, la bolsa de indirectos)
 
 `cantidades` = {RenglonDePedido: cantidad en su unidad}; los renglones sin cantidad (o en 0) no
 llegaron en esta entrega. Se puede recibir **parcial**, y **más** de lo pedido con aviso a quienes
@@ -44,6 +46,7 @@ solo una vez: la recepción que la usa se queda con la foto.
 
 import datetime
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -75,6 +78,11 @@ from presupuesto.models import Lote, PartidaDeControl
 from presupuesto.vigente import Cargo
 
 CERO = Decimal(0)
+
+# Lo que otras apps revisan después de cada recepción, por nombre: `revisar(quien, recepcion)`,
+# dentro de su transacción. `compras` no conoce a las apps de arriba: `pagos` registra aquí la
+# revisión de la bolsa de indirectos, que avisa si lo recibido la deja rebasada (spec #36).
+TRAS_RECIBIR: dict[str, Callable[[object, Recepcion], None]] = {}
 
 
 class RecepcionRechazada(Exception):
@@ -146,6 +154,8 @@ def recibir(
                 de_mas.append(renglon.descripcion)
 
     _avisar_si_difiere(quien, recepcion, de_mas)
+    for revisar in TRAS_RECIBIR.values():
+        revisar(quien, recepcion)
     if all(por_recibir(r, v) == 0 for r, v in _con_recibido(pedido)):
         _cerrar(quien, pedido, "")
     return recepcion

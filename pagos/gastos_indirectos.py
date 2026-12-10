@@ -19,7 +19,8 @@ quitar lo borra, sin historial. Los dos toman primero el renglón del gasto: si 
 mientras tanto, se rechazan.
 
 No es por pagar: ni lo por pagar ni el reporte de pagos lo leen. Carga la bolsa de indirectos de
-su obra (`pagos.bolsa_de_indirectos`).
+su obra (`pagos.bolsa_de_indirectos`): capturarlo, o corregir su monto hacia arriba, avisa si la
+deja rebasada; bajarlo, cambiar solo el concepto o la fecha, o quitarlo, no.
 """
 
 import datetime
@@ -33,7 +34,7 @@ from cuentas.acciones import Accion
 from cuentas.fechas import fecha as escrita
 from cuentas.permisos import puede
 from obras.models import Obra
-from pagos import acceso
+from pagos import acceso, bolsa_de_indirectos
 from pagos.models import GastoIndirecto
 
 _CENTAVO = Decimal("0.01")
@@ -66,9 +67,11 @@ def capturar(
     if not puede(quien, Accion.REGISTRAR_PAGOS, obra):
         raise GastoRechazado([f"No puedes capturar gastos indirectos en {obra}."])
     concepto = _exigir(concepto, fecha, monto)
-    return GastoIndirecto.objects.create(
+    gasto = GastoIndirecto.objects.create(
         obra=obra, concepto=concepto, fecha=fecha, monto=monto, capturado_por=quien
     )
+    _avisar_si_rebasa(quien, gasto)
+    return gasto
 
 
 @transaction.atomic
@@ -76,15 +79,22 @@ def corregir(
     quien, gasto: GastoIndirecto, concepto: str, fecha: datetime.date, monto: Decimal
 ) -> GastoIndirecto:
     gasto = _tomar(quien, gasto)
+    antes = gasto.monto
     gasto.concepto = _exigir(concepto, fecha, monto)
     gasto.fecha, gasto.monto, gasto.capturado_por = fecha, monto, quien
     gasto.save()
+    if monto > antes:
+        _avisar_si_rebasa(quien, gasto)
     return gasto
 
 
 @transaction.atomic
 def quitar(quien, gasto: GastoIndirecto) -> None:
     _tomar(quien, gasto).delete()
+
+
+def _avisar_si_rebasa(quien, gasto: GastoIndirecto) -> None:
+    bolsa_de_indirectos.avisar_si_rebasa(quien, gasto.obra, por=f"el gasto «{gasto.concepto}»")
 
 
 def _tomar(quien, gasto: GastoIndirecto) -> GastoIndirecto:
