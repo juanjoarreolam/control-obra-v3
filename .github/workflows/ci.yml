@@ -170,8 +170,53 @@ jobs:
       - name: Instalar dependencias
         run: uv sync --locked
 
+      # `--with-deps` instala con apt unos 25 paquetes del sistema (fuentes, mesa) antes de bajar
+      # Chromium, y el espejo de Ubuntu a veces los da muy despacio: el 9 dic 2026 la parte 3 tardó
+      # 712 s en este paso, 36 MB a 52 kB/s (Chromium en sí, 8 s). La caché guarda los .deb y el
+      # navegador; con ella, apt instala sin bajar nada. La llave cambia con la versión de
+      # Playwright (su navegador y su lista de paquetes) y con la imagen del runner (sus paquetes).
+      # Una PR solo trae las cachés que guardó ella misma o main: `chromium-en-main` (abajo) deja
+      # la de cada imagen en main.
+      - &llave-chromium
+        name: Llave de la caché de Chromium
+        id: llave-chromium
+        run: |
+          playwright=$(uv run python -c 'import importlib.metadata as m; print(m.version("playwright"))')
+          echo "prefijo=chromium-$playwright-$ImageOS-" >> "$GITHUB_OUTPUT"
+          echo "llave=chromium-$playwright-$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+
+      # Sin la llave exacta (GitHub cambió la imagen y main aún no guarda la nueva), trae la de otra
+      # imagen con el mismo Playwright: apt baja solo los paquetes que cambiaron.
+      - name: Traer Chromium y sus paquetes de la caché
+        id: cache-chromium
+        uses: actions/cache/restore@v6
+        with:
+          path: &rutas-chromium |
+            ~/.cache/ms-playwright
+            ~/paquetes-apt
+          key: ${{ steps.llave-chromium.outputs.llave }}
+          restore-keys: ${{ steps.llave-chromium.outputs.prefijo }}
+
       - name: Instalar Chromium
-        run: uv run playwright install --with-deps chromium
+        run: &instalar-chromium |
+          if compgen -G ~/paquetes-apt/'*.deb' > /dev/null; then
+            sudo cp ~/paquetes-apt/*.deb /var/cache/apt/archives/
+          fi
+          uv run playwright install --with-deps chromium
+          mkdir -p ~/paquetes-apt
+          if compgen -G '/var/cache/apt/archives/*.deb' > /dev/null; then
+            cp /var/cache/apt/archives/*.deb ~/paquetes-apt/
+          fi
+          echo "La caché lleva $(find ~/paquetes-apt -name '*.deb' | wc -l) paquetes .deb ($(du -sh ~/paquetes-apt | cut -f1))."
+
+      # Solo sin acierto exacto. Las partes corren a la vez: la primera que llega guarda, y las
+      # demás avisan que la llave ya está tomada, sin fallar.
+      - name: Guardar Chromium y sus paquetes en la caché
+        if: steps.cache-chromium.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: *rutas-chromium
+          key: ${{ steps.llave-chromium.outputs.llave }}
 
       # Chromium (Playwright) sobre el servidor de pruebas: las que usan el fixture `navegador`.
       - name: Pruebas en navegador
@@ -179,3 +224,42 @@ jobs:
           uv run pytest -m navegador -n 3 --dist loadfile
           --parte ${{ matrix.parte }}/${{ strategy.job-total }}
 
+  # En cada push a main (cada fusión), deja en la caché de main el Chromium y los paquetes de apt
+  # de la imagen del día, para que la primera suite de cada PR ya los encuentre. Si ya están,
+  # termina en segundos sin bajarlos (`lookup-only`). Nadie lo espera: corre después de fusionar.
+  chromium-en-main:
+    name: Caché de Chromium en main
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          enable-cache: true
+
+      - name: Instalar dependencias
+        run: uv sync --locked
+
+      - *llave-chromium
+
+      - name: Buscar la caché de Chromium
+        id: cache-chromium
+        uses: actions/cache/restore@v6
+        with:
+          path: *rutas-chromium
+          key: ${{ steps.llave-chromium.outputs.llave }}
+          lookup-only: true
+
+      - name: Instalar Chromium
+        if: steps.cache-chromium.outputs.cache-hit != 'true'
+        run: *instalar-chromium
+
+      - name: Guardar Chromium y sus paquetes en la caché
+        if: steps.cache-chromium.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: *rutas-chromium
+          key: ${{ steps.llave-chromium.outputs.llave }}
