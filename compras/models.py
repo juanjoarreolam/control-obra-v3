@@ -912,12 +912,6 @@ class Pedido(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
     )
     resuelto_en = models.DateTimeField(null=True)
-    token = models.UUIDField(
-        null=True,
-        unique=True,
-        editable=False,
-        help_text="Del formulario que lo creó: repetir el envío no crea otro pedido.",
-    )
     uso_del_cfdi = _uso_del_cfdi(
         "uso del CFDI", "Con el que el proveedor factura; fijo al crearlo. Vacío: sin uso."
     )
@@ -1283,13 +1277,6 @@ class DevolucionAProveedor(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
     )
     devuelta_en = models.DateTimeField(auto_now_add=True)
-    token = models.UUIDField(
-        null=True,
-        unique=True,
-        editable=False,
-        help_text="Del formulario que la registró: repetir el envío no registra otra. Las de "
-        "antes del token no lo tienen.",
-    )
 
     class Meta:
         ordering = ["recepcion", "devuelta_en", "pk"]

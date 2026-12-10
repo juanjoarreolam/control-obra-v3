@@ -30,7 +30,7 @@ from compras.tests.utiles import (
 from cuentas.tests.montos import muestra_monto
 from obras.tests.utiles import asignar, crear_administrador, crear_usuario
 from tests.capturas import botones_de_maximo, capturas, topes
-from tests.elementos import elemento, elementos, texto
+from tests.elementos import elemento, elementos, mensajes_con_su_nivel, texto
 from tests.enviados import IDS, MUY_LARGO, NO_SE_LEEN
 
 pytestmark = pytest.mark.django_db
@@ -376,13 +376,19 @@ def test_un_doble_clic_emite_un_solo_pedido_y_el_segundo_envio_lleva_a_el(
     url = reverse("compras:nuevo_pedido", args=[g.obra.pk]) + f"?proveedor={cemex.pk}"
     datos = _formulario_de_pedido(client, url, renglon, robledo, "4")
 
-    primera = client.post(url, datos)
+    primera = client.post(url, datos, follow=True)
     segunda = client.post(url, datos, follow=True)
 
     pedido = Pedido.objects.get()
-    assert primera.url == reverse("compras:pedido", args=[pedido.pk])
+    assert primera.redirect_chain == [(reverse("compras:pedido", args=[pedido.pk]), 302)]
     assert segunda.redirect_chain == [(reverse("compras:pedido", args=[pedido.pk]), 302)]
-    assert "no se creó otro pedido" in segunda.text
+    assert mensajes_con_su_nivel(segunda.text) == [
+        (
+            "Ese formulario ya se había enviado: no se creó otro pedido. Para crear otro, abre el "
+            "formulario de nuevo.",
+            "info",
+        )
+    ]
     renglon.refresh_from_db()
     assert renglon.por_pedir == D("6")
 

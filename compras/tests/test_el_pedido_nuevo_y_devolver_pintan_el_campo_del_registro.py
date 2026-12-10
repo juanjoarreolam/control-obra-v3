@@ -1,7 +1,7 @@
 """El pedido nuevo y Devolver al proveedor pintan el campo del registro común de formularios ya
-enviados (`cuentas.doble_envio.ConToken`, spec #61, ticket #64) y siguen como antes: su token
-sigue guardado en el pedido y en la devolución (hasta el ticket #66). El campo conserva su nombre
-y su formato, así que un envío armado como lo armaba la pantalla de antes sirve igual. Y las
+enviados (`cuentas.doble_envio.ConToken`, spec #61, ticket #64), y desde el ticket #66 su token
+queda en ese registro y no en el pedido ni en la devolución. El campo conserva su nombre y su
+formato, así que un envío armado como lo armaba la pantalla de antes sirve igual. Y las
 ayudas comunes de las pruebas: abrir una pantalla y leer lo que manda su formulario protegido
 (`tests.envio.envio_al_abrir`), y leer los mensajes de la página con su nivel
 (`tests.elementos.mensajes_con_su_nivel`).
@@ -24,11 +24,12 @@ from decimal import Decimal as D
 import pytest
 from django.urls import reverse
 
-from compras import cotizaciones, empresas, proveedores, requisiciones
+from compras import cotizaciones, devoluciones, empresas, pedidos, proveedores, requisiciones
 from compras.cotizaciones import Precio
 from compras.models import Pedido
 from compras.tests import test_devolver_solo_lo_que_queda as solo_lo_que_queda
 from compras.tests.utiles import cantidad_en_el_pedido_nuevo, envio_de_devolver
+from cuentas import doble_envio
 from obras.tests.utiles import crear_administrador
 from tests.elementos import elemento, mensajes_con_su_nivel, texto
 from tests.envio import envio_al_abrir
@@ -120,7 +121,8 @@ def test_un_pedido_nuevo_armado_como_la_pantalla_de_antes_mandado_dos_veces_crea
     client.post(url, de_antes)
 
     (pedido,) = Pedido.objects.all()
-    assert pedido.token == uuid.UUID(DE_LA_PANTALLA_DE_ANTES)
+    ya = doble_envio.preguntar(DE_LA_PANTALLA_DE_ANTES, pedidos.formulario_nuevo(g.obra))
+    assert ya.registrado == pedido.pk
     por_pedir.refresh_from_db()
     assert por_pedir.por_pedir == D("6")
 
@@ -166,9 +168,9 @@ def test_devolver_armada_como_la_pantalla_de_antes_mandada_dos_veces_registra_un
     client.post(url, de_antes)
     client.post(url, de_antes)
 
-    assert list(recepcion.devoluciones.values_list("token", flat=True)) == [
-        uuid.UUID(DE_LA_PANTALLA_DE_ANTES)
-    ]
+    assert recepcion.devoluciones.count() == 1
+    ya = doble_envio.preguntar(DE_LA_PANTALLA_DE_ANTES, devoluciones.formulario(recepcion))
+    assert isinstance(ya, doble_envio.YaSeEnvio)
     assert _devuelto_del_cemento(client, recepcion) == "Devuelto: 5 bulto"
 
 
