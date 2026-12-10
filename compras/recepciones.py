@@ -14,8 +14,8 @@
     entregas_directas(obra) -> [(PartidaDeControl, Lote | None, [RenglonDeRecepcion])]
     valuado(obra, al) -> Recibido(de_requisicion, de_la_bolsa, bolsa_por_dia)   # sin IVA ni
                                                           # lo de indirectos
-    valuado_por_articulo(obra, al) -> {articulo_pk: Decimal}   # lo de la bolsa de la obra,
-                                                               # sin IVA
+    valuado_por_articulo(obra, al, bolsa=OBRA) -> {articulo_pk: Decimal}   # lo de los
+                                                               # artículos de esa bolsa, sin IVA
     partidas_de_lo_recibido(insumo) -> [PartidaDeControl]   # la salida las propone (#45)
     recibido_al_almacen(insumo) -> {partida_pk: Decimal}    # la referencia de la salida, en
                                                             # unidad de Opus (#677)
@@ -368,15 +368,18 @@ def valuado(obra, al: datetime.date) -> Recibido:
     )
 
 
-def valuado_por_articulo(obra, al: datetime.date) -> dict[int, Decimal]:
-    """Lo de la bolsa de la obra de `valuado`, por pk del artículo (solo los que tienen algo):
-    suma lo mismo, y un pedido que junta varios artículos lleva a cada uno lo suyo. Dos
-    consultas."""
+def valuado_por_articulo(
+    obra, al: datetime.date, *, bolsa: str = BolsaDelArticulo.OBRA
+) -> dict[int, Decimal]:
+    """Lo recibido de los artículos de `bolsa` hasta `al` inclusive, menos lo devuelto hasta ese
+    día, sin IVA, por pk del artículo (solo los que tienen algo). Con la bolsa de la obra suma lo
+    mismo que `valuado(...).de_la_bolsa`; con la de indirectos, lo que ella carga (spec #36). Un
+    pedido que junta varios artículos lleva a cada uno lo suyo. Dos consultas."""
 
     def por_articulo(filas, cantidad: str, renglon: str):
         importe = ExpressionWrapper(F(cantidad) * F(f"{renglon}__precio"), libro.IMPORTE)
         return (
-            filas.filter(**{f"{renglon}__articulo__bolsa": BolsaDelArticulo.OBRA})
+            filas.filter(**{f"{renglon}__articulo__bolsa": bolsa})
             .order_by()
             .values_list(f"{renglon}__articulo")
             .annotate(importe=Sum(importe))

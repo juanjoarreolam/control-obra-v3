@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load de_la_pantalla %}
+{% load cantidades de_la_pantalla %}
 
 {% block titulo %}Bolsa de indirectos · {{ obra.nombre }} · Control de Obra{% endblock %}
 
@@ -53,6 +53,41 @@
           <p class="tenue texto-corrido">Los captura contabilidad en Pagos, ya pagados y sin IVA.</p>
         {% else %}
           <p class="vacio" data-sin-gastos>La obra aún no tiene gastos indirectos: los captura contabilidad en Pagos.</p>
+        {% endif %}
+      </section>
+
+      <section class="seccion" aria-labelledby="los-articulos">
+        <div class="seccion__cab">
+          <h2 id="los-articulos">Artículos de indirectos{% if bolsa.articulos %} <span class="seccion__cuenta">{{ bolsa.articulos|length }}</span>{% endif %}</h2>
+        </div>
+        {% if bolsa.articulos %}
+          <div class="tabla tabla--costo" data-articulos>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Artículo</th>
+                  <th scope="col">Estado</th>
+                  <th scope="col" class="numero">Cantidad</th>
+                  <th scope="col" class="numero">Pedido</th>
+                  <th scope="col" class="numero">Recibido</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for fila in bolsa.articulos %}
+                  <tr data-articulo>
+                    <td class="costo__que"><span class="folio" data-folio>{{ fila.articulo.folio }}</span> <span data-que>{{ fila.articulo.descripcion }}</span></td>
+                    <td data-etiqueta="Estado"><span class="etiqueta etiqueta--{{ fila.articulo.estado }}">{{ fila.articulo.get_estado_display }}</span></td>
+                    <td class="numero" data-etiqueta="Cantidad">{{ fila.articulo.cantidad|cifra }} {{ fila.articulo.unidad }}</td>
+                    <td class="numero" data-pedido data-etiqueta="Pedido">{{ fila.pedido|pesos }}</td>
+                    <td class="numero" data-recibido data-etiqueta="Recibido">{{ fila.recibido|pesos }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <p class="tenue texto-corrido">Lo pedido, sin IVA, no carga la bolsa; lo recibido, sin IVA y menos lo devuelto al proveedor, sí.</p>
+        {% else %}
+          <p class="vacio" data-sin-articulos>La obra aún no tiene artículos de indirectos: se piden donde se pide contra la bolsa de la obra.</p>
         {% endif %}
       </section>
     </div>

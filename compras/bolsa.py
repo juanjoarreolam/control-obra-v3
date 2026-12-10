@@ -6,7 +6,7 @@
                                             de la de indirectos (`BolsaDelArticulo`)
     por_pedir(obra)                      -> los artículos de las dos bolsas que compras tiene por
                                             cotizar y pedir
-    articulos(obra)                      -> todos los de la bolsa de la obra, con quién los pidió
+    articulos(obra, bolsa=OBRA)          -> todos los de esa bolsa, con quién los pidió
     cancelar(quien, articulo, motivo)    # quien lo pidió, mientras esté por pedir
     rechazar(quien, articulo, motivo)    # compras; avisa a quien lo pidió
     avisar_si_rebasa(quien, obra, por=…) # tras comprometer más
@@ -152,11 +152,11 @@ def por_pedir(obra) -> QuerySet[ArticuloDeLaBolsa]:
     return ArticuloDeLaBolsa.objects.filter(obra=obra, estado=EstadoDeRenglon.POR_PEDIR)
 
 
-def articulos(obra) -> QuerySet[ArticuloDeLaBolsa]:
-    """Todos los artículos de la bolsa de la obra, en cualquier estado, en orden de folio; sin
-    los de indirectos."""
+def articulos(obra, *, bolsa: str = BolsaDelArticulo.OBRA) -> QuerySet[ArticuloDeLaBolsa]:
+    """Todos los artículos de `bolsa` (por omisión, la de la obra, sin los de indirectos), en
+    cualquier estado, en orden de folio."""
     return (
-        ArticuloDeLaBolsa.objects.filter(obra=obra, bolsa=BolsaDelArticulo.OBRA)
+        ArticuloDeLaBolsa.objects.filter(obra=obra, bolsa=bolsa)
         .select_related("pedido_por")
         .order_by("numero")
     )

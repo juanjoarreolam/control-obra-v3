@@ -14,9 +14,9 @@ la consulta de la bolsa de indirectos.
     ahorro   -> el reporte de ahorro de compra (`reportes.ahorro_de_compra`), de hoy: no se elige
                 fecha; `ahorro_excel` es lo mismo en un libro, para quien abre la pantalla
     indirectos -> la bolsa de indirectos de la obra (`pagos.bolsa_de_indirectos`), de hoy: su
-                  total, lo cargado, lo disponible y sus gastos, sin Excel. La abre quien abre el
-                  reporte de costo de la obra (`acceso.REPORTE_DE_COSTO`); 403 si no, o si envía
-                  algo
+                  total, lo cargado, lo disponible, sus gastos y sus artículos, sin Excel. La
+                  abre quien abre el reporte de costo de la obra (`acceso.REPORTE_DE_COSTO`);
+                  403 si no, o si envía algo
 
 Las tres primeras son vistas hermanas del mismo reporte: comparten ese día y se navegan con las
 pestañas de arriba.

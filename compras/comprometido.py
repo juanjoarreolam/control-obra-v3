@@ -591,13 +591,14 @@ def de_la_bolsa(obra) -> Decimal:
     return sum(de_la_bolsa_por_articulo(obra).values(), CERO)
 
 
-def de_la_bolsa_por_articulo(obra) -> dict[int, Decimal]:
+def de_la_bolsa_por_articulo(obra, *, bolsa: str = BolsaDelArticulo.OBRA) -> dict[int, Decimal]:
     """Lo mismo, por pk del artículo (solo los que están en pedidos vigentes). Cada renglón se
-    redondea a centavos como en su pedido, así que suma lo mismo. Una consulta."""
+    redondea a centavos como en su pedido, así que suma lo mismo. Con `bolsa` de indirectos, lo
+    pedido de sus artículos, que no compromete nada. Una consulta."""
     renglones = RenglonDePedido.objects.filter(
         pedido__obra=obra,
         pedido__estado__in=PEDIDOS_VIGENTES,
-        articulo__bolsa=BolsaDelArticulo.OBRA,
+        articulo__bolsa=bolsa,
     )
     por_articulo: dict[int, Decimal] = {}
     for renglon in renglones:
