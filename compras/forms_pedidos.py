@@ -589,25 +589,26 @@ class FormularioDePedido(doble_envio.ConToken):
         return self._a_pedir(self.cleaned_data)
 
     def _a_pedir(self, datos) -> list[pedidos.Renglon]:
-        return [
-            dataclasses.replace(
-                renglon,
-                cantidad=cantidad,
-                tasa_de_iva=datos[f"iva-{clave}"],
-                excedente=excedente,
-                motivo_del_excedente=(
-                    datos.get(_motivo(insumo), "").strip()
-                    if self._con_excedente(insumo, datos)
-                    else ""
-                ),
-            )
-            for insumo in self._insumos
-            if not datos.get(f"quitar-{(clave := _clave(insumo))}") and f"iva-{clave}" in datos
-            for renglon, (cantidad, excedente) in zip(
-                insumo.renglones, self._partes(insumo, datos), strict=True
-            )
-            if cantidad > 0
-        ]
+        a_pedir = []
+        for insumo in self._insumos:
+            clave = _clave(insumo)
+            if datos.get(f"quitar-{clave}") or f"iva-{clave}" not in datos:
+                continue
+            # Una vez por insumo: cada reparto recorre todos sus renglones.
+            partes = self._partes(insumo, datos)
+            motivo = datos.get(_motivo(insumo), "").strip() if _lleva_excedente(partes) else ""
+            a_pedir += [
+                dataclasses.replace(
+                    renglon,
+                    cantidad=cantidad,
+                    tasa_de_iva=datos[f"iva-{clave}"],
+                    excedente=excedente,
+                    motivo_del_excedente=motivo,
+                )
+                for renglon, (cantidad, excedente) in zip(insumo.renglones, partes, strict=True)
+                if cantidad > 0
+            ]
+        return a_pedir
 
     def _partes(self, insumo: InsumoDelPedido, datos) -> list[tuple[Decimal, Decimal]]:
         """De cada renglón del insumo, en el orden del reparto: (lo que se pide, su excedente)."""
@@ -622,7 +623,12 @@ class FormularioDePedido(doble_envio.ConToken):
 
     def _con_excedente(self, insumo: InsumoDelPedido, datos) -> bool:
         """¿Lo que se pide del insumo pasa de lo por pedir de sus renglones?"""
-        return any(excedente > 0 for _, excedente in self._partes(insumo, datos))
+        return _lleva_excedente(self._partes(insumo, datos))
+
+
+def _lleva_excedente(partes: list[tuple[Decimal, Decimal]]) -> bool:
+    """¿Alguna de las partes de un insumo (`FormularioDePedido._partes`) lleva excedente?"""
+    return any(excedente > 0 for _, excedente in partes)
 
 
 def _mayor_que_cero(texto) -> bool:
