@@ -22,13 +22,15 @@ Y los gastos indirectos, a los que liga lo por pagar:
                          gasto de ellas, la liga a corregirlo y el botón para quitarlo. Un envío a
                          una obra donde no registra pagos responde 403 (`acceso.GASTOS_INDIRECTOS`)
     gasto_indirecto   -> un gasto, con quién y cuándo lo capturó o lo corrigió por última vez; a
-                         quien registra pagos en su obra, el formulario para corregirlo y el botón
-                         para quitarlo. 403 si no abre Pagos en su obra, o si envía sin registrar
-                         pagos ahí
+                         quien registra pagos en su obra, el formulario para corregirlo (también
+                         su obra, entre las obras donde registra pagos) y el botón para quitarlo.
+                         403 si no abre Pagos en su obra, o si envía sin registrar pagos ahí o en
+                         la obra a la que lo pasa
     quitar_gasto_indirecto -> lo quita (solo por POST), con la misma regla
 
-Capturar, corregir y quitar regresan a la lista con la obra del gasto elegida, y dicen lo que pasó:
-el rechazo de `pagos.gastos_indirectos`, si lo hubo, va en el formulario.
+Capturar, corregir y quitar regresan a la lista con la obra del gasto elegida (la nueva, si se
+pasó), y dicen lo que pasó: el rechazo de `pagos.gastos_indirectos`, si lo hubo, va en el
+formulario.
 
 Y la de las fechas de un documento de lo por pagar, a la que liga su renglón:
 

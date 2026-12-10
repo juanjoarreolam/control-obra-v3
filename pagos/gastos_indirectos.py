@@ -2,7 +2,7 @@
 indirectos sin pasar por un pedido, ya pagado y sin IVA.
 
     capturar(quien, obra, concepto, fecha, monto) -> GastoIndirecto
-    corregir(quien, gasto, concepto, fecha, monto, obra=None) -> GastoIndirecto  # obra: otra
+    corregir(quien, gasto, concepto, fecha, monto, obra=None) -> GastoIndirecto  # obra: a dónde
     quitar(quien, gasto)
     de(usuario, obra=None) -> QuerySet[GastoIndirecto]   # los de las obras donde abre Pagos
     GastoRechazado                                        # .porques: para quien lo intentó

@@ -1,7 +1,7 @@
 """La pantalla de los gastos indirectos en Pagos (spec #36, #53): quien entra a Pagos ve la lista de
 gastos de las obras que ve ahí, con el filtro por obra de Pagos, y quien tiene ahí «Registrar
-pagos» los captura, los corrige y los quita. La pantalla pregunta lo mismo que el dominio: un envío
-a una obra donde no registra pagos responde 403.
+pagos» los captura, los corrige (también su obra, #74) y los quita. La pantalla pregunta lo mismo
+que el dominio: un envío a una obra donde no registra pagos responde 403.
 
 Los datos están en `pagos.tests.casos_de_los_gastos_indirectos`: el reloj, en el miércoles 21 oct
 a las 10:00, hora de la app.
@@ -216,7 +216,8 @@ def test_la_captura_lleva_la_marca_de_lo_mandado_solo_cuando_vuelve_con_su_error
 
 
 def test_la_correccion_que_vuelve_con_su_error_no_lleva_la_marca_de_lo_mandado(client, c):
-    """Usa el mismo `_formulario.html`, sin pedir la marca: su pantalla no tiene selector."""
+    """Usa el mismo `_formulario.html`, sin pedir la marca: su pantalla no tiene selector que
+    recargue (el de la obra, #74, no recarga)."""
     respuesta = _enviar(client, c.c1, c.arboleda, RENTA, dia(10, 5), "0.00", url=_corregir(c.renta))
 
     assert "mayor que cero" in texto(elemento(respuesta.text, "[data-corregir-gasto]"))
@@ -460,16 +461,34 @@ def test_la_correccion_ofrece_las_obras_donde_registra_pagos_con_la_del_gasto_el
     assert "No cambia de obra" not in de_c1
 
 
-def test_c1_pasa_la_renta_a_cumbres_y_regresa_a_la_lista_de_cumbres(client, c):
+def test_c1_pasa_a_cumbres_la_papeleria_de_c2_y_la_lista_de_cumbres_la_trae_con_c1(
+    client, c, time_machine
+):
+    papeleria = c.capturar(c.c2, c.arboleda, "Papelería", dia(10, 20), "100.00")
+    a_las(time_machine, HOY, 12, 40)
+
     respuesta = _enviar(
-        client, c.c1, c.cumbres, RENTA, dia(10, 5), "1200.00", url=_corregir(c.renta)
+        client, c.c1, c.cumbres, "Papelería", dia(10, 20), "100.00", url=_corregir(papeleria)
     )
 
     assert respuesta.status_code == 302
     assert respuesta.url == f"{URL}?obra={c.cumbres.pk}"
-    assert GastoIndirecto.objects.get(pk=c.renta.pk).obra == c.cumbres
-    assert RENTA in _conceptos(_abrir(client, c.c1, c.cumbres).text)
-    assert RENTA not in _conceptos(_abrir(client, c.c1, c.arboleda).text)
+    assert mensajes(client.get(respuesta.url).text) == [
+        "Gasto indirecto «Papelería» corregido y pasado a Cumbres."
+    ]
+    (renglon,) = [
+        r for r in _renglones(_abrir(client, c.c1, c.cumbres).text) if r["concepto"] == "Papelería"
+    ]
+    assert renglon["capturo"] == "c1 21 Oct 2026, 12:40"
+    assert "Papelería" not in _conceptos(_abrir(client, c.c1, c.arboleda).text)
+
+
+def test_corregir_sin_cambiar_la_obra_dice_solo_corregido(client, c):
+    respuesta = _enviar(
+        client, c.c1, c.arboleda, RENTA, dia(10, 5), "1300.00", url=_corregir(c.renta)
+    )
+
+    assert mensajes(client.get(respuesta.url).text) == [f"Gasto indirecto «{RENTA}» corregido."]
 
 
 def test_c2_pasa_la_renta_a_cumbres_y_responde_403_y_a_arboleda_se_acepta(client, c):
@@ -487,3 +506,19 @@ def test_c2_pasa_la_renta_a_cumbres_y_responde_403_y_a_arboleda_se_acepta(client
     )
     assert respuesta.status_code == 302
     assert GastoIndirecto.objects.get(pk=c.renta.pk).monto == D("1300.00")
+
+
+def test_quien_ve_pagos_en_cumbres_y_registra_en_arboleda_no_le_pasa_la_topografia(client, c):
+    """X abre la corrección de la topografía (ve Pagos en Cumbres) y registra pagos en la obra a
+    la que la pasa, no en la del gasto: 403."""
+    x = con_rol(c.admin, crear_usuario("x"), c.cumbres, Accion.VER_PAGOS, Accion.VER_COSTOS)
+    asignar(x, "contabilidad", c.arboleda)
+    client.force_login(x)
+    assert client.get(_corregir(c.topografia)).status_code == 200  # control: la abre
+
+    respuesta = _enviar(
+        client, x, c.arboleda, TOPOGRAFIA, dia(10, 8), "500.00", url=_corregir(c.topografia)
+    )
+
+    assert respuesta.status_code == 403
+    assert GastoIndirecto.objects.get(pk=c.topografia.pk).obra == c.cumbres
