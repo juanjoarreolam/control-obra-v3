@@ -26,18 +26,18 @@ solo se pasa de regreso.
 si la cantidad no completa a todos los renglones, es `en_orden`, sin excedente; si los completa,
 cada renglón se llena hasta lo que admite y lo que pasa de ahí (el **excedente del pedido**) se
 divide entre todos con `en_proporcion`: en proporción a lo que admite cada uno, cada parte a la
-precisión de las cantidades del renglón de pedido (10 decimales, al más cercano), y el residuo de
-decimales va al último en el orden, así que la suma da exactamente la cantidad. Un renglón que no
-admite nada no recibe excedente; si ninguno admite nada, todo va al último.
+precisión de las cantidades del renglón de pedido (HALF_UP a diez decimales,
+`almacen.unidades.a_diez_decimales`), y el residuo de decimales va al último en el orden, así que
+la suma da exactamente la cantidad. Un renglón que no admite nada no recibe excedente; si ninguno
+admite nada, todo va al último.
 """
 
 from collections.abc import Iterable
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
+
+from almacen.unidades import a_diez_decimales
 
 CERO = Decimal(0)
-
-# La precisión de las cantidades del renglón de pedido (`RenglonDePedido.cantidad`).
-PRECISION = Decimal("1E-10")
 
 
 def en_orden[T](cantidad: Decimal, admiten: Iterable[tuple[T, Decimal]]) -> list[tuple[T, Decimal]]:
@@ -103,7 +103,7 @@ def en_proporcion[T](
     queda = cantidad
     repartido = []
     for (renglon, _), peso in zip(admiten[:-1], pesos, strict=False):
-        toca = (cantidad * peso / suma).quantize(PRECISION, ROUND_HALF_UP) if suma else CERO
+        toca = a_diez_decimales(cantidad * peso / suma) if suma else CERO
         toca = min(toca, queda)  # al más cercano, el residuo del último no baja de cero
         repartido.append((renglon, toca))
         queda -= toca

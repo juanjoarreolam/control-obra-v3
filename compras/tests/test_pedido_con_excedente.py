@@ -24,6 +24,7 @@ from compras.tests.utiles import (
     requisitar,
 )
 from presupuesto.models import Insumo
+from tests.elementos import elemento, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -179,6 +180,32 @@ def test_con_todas_las_partidas_en_cero_el_total_va_sobre_todos(client, g, cemex
 
     assert respuesta.status_code == 302
     assert _pedido(a, b) == [(D("3.75"), D("0.75"), MOTIVO), (D("1.25"), D("0.25"), MOTIVO)]
+
+
+def _motivo_en_la_pantalla(html: str) -> str:
+    """La etiqueta de apertura del lugar del motivo del excedente del cemento."""
+    return elemento(html, "[data-motivo-del-excedente]").split(">", 1)[0]
+
+
+def test_el_motivo_abre_oculto(client, g, cemex):
+    _caso(g, cemex)
+    client.force_login(g.compras)
+
+    html = client.get(nuevo._url(g, cemex)).text
+
+    assert "hidden" in _motivo_en_la_pantalla(html)
+
+
+def test_sin_motivo_el_motivo_sale_con_su_error(client, g, cemex, robledo):
+    """El control del de arriba: sin JavaScript, el envío sin motivo lo enseña con su error."""
+    _caso(g, cemex)
+
+    respuesta = _pedir(client, g, cemex, robledo, total="5")
+
+    assert "hidden" not in _motivo_en_la_pantalla(respuesta.text)
+    assert "Pides más de lo por pedir: escribe por qué." in texto(
+        elemento(respuesta.text, "[data-motivo-del-excedente]")
+    )
 
 
 # Pedir con excedente exige motivo.
