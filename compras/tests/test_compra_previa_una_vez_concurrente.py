@@ -74,3 +74,33 @@ def test_el_mismo_formulario_a_la_vez_captura_una_sola(primera_detenida, cliente
             "info",
         )
     ]
+
+
+def test_el_segundo_envio_que_no_valida_mientras_el_primero_se_captura_ve_el_mensaje(
+    monkeypatch, clientes, g
+):
+    """El segundo envío llega sin cantidad y pregunta por el token cuando el primero aún no se
+    captura; el primero termina antes de que el segundo pinte su rechazo: la pantalla vuelve a
+    preguntar, y el mensaje le gana."""
+    envio = {**envio_al_abrir(clientes[0], _nueva(g)), **DEL_CASO}
+    ya_pregunto = hilos.detener(monkeypatch, doble_envio, "preguntar")
+
+    segunda = hilos.en_otro_hilo(lambda: clientes[1].post(_nueva(g), {**envio, "cantidad": [""]}))
+    ya_pregunto.esperar()  # la segunda preguntó: nadie había mandado ese formulario
+    try:
+        primera = hilos.en_otro_hilo(lambda: clientes[0].post(_nueva(g), envio)).resultado()
+    finally:
+        ya_pregunto.soltar()
+
+    lista = reverse("compras:previas", args=[g.obra.pk])
+    assert primera["Location"] == lista
+    # La segunda no se queda en la captura (200) con su rechazo: va a la lista.
+    assert segunda.resultado().get("Location") == lista
+    assert [c.cantidad for c in previas.de(g.obra)] == [D("3")]
+    assert _mensajes_en_la_lista(clientes[1], g) == [
+        (
+            "Ese formulario ya se había enviado: no se capturó otra compra previa. Para capturar "
+            "otra, abre el formulario de nuevo.",
+            "info",
+        )
+    ]
