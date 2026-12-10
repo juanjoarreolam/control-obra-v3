@@ -133,7 +133,7 @@ def test_la_nota_de_obra_y_montos_dice_que_el_porcentaje_de_indirectos_se_fija_e
         if _encabezado(g) != "Obra y montos"
     ]
     assert "Pagos" in [_encabezado(g) for g in otras]
-    assert all("indirectos" not in g for g in otras)
+    assert all("% de indirectos" not in g for g in otras)
 
 
 def test_la_nota_de_pedidos_dice_que_las_facturas_piden_ver_costos(como_admin):
@@ -216,15 +216,19 @@ def test_la_nota_de_pagos_dice_que_pagos_exige_costos_y_que_registrar_mueve_las_
     como_admin,
 ):
     """Pagos sale de Compras (spec #35, #46): la nota del grupo «Pagos» dice que Pagos exige
-    además ver costos en la obra, que «Registrar pagos» también mueve las fechas y, como antes,
-    lo de «Por pagar a contratistas». Sus permisos se siguen llamando igual."""
+    además ver costos en la obra, que «Registrar pagos» también mueve las fechas y captura los
+    gastos indirectos (spec #36, #53) y, como antes, lo de «Por pagar a contratistas». Sus
+    permisos se siguen llamando igual."""
     pantalla = como_admin.get(reverse("cuentas:rol_nuevo")).text
     costos = f"«{Accion('costos.ver').label}»"
 
     pagos = elemento(pantalla, "[data-grupo-de-permisos=pagos]")
     nota = texto(elemento(pagos, "[data-nota-de-grupo]"))
     assert f"Pagos, en General, exige además {costos} en la obra: «Ver pagos» va con él." in nota
-    assert "«Registrar pagos» también mueve las fechas de vencimiento y programada." in nota
+    assert (
+        "«Registrar pagos» también mueve las fechas de vencimiento y programada, y captura los "
+        "gastos indirectos." in nota
+    )
     assert f"«Por pagar a contratistas», en General, exige además {costos}." in nota
     casillas = texto(pagos).replace(nota, "")
     assert "Ver pagos" in casillas
