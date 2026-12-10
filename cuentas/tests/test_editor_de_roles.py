@@ -22,7 +22,10 @@ pytestmark = pytest.mark.django_db
 
 # Los grupos y sus permisos como los pide la spec #329, en el orden del editor.
 ESPERADOS = [
-    ("Obra y montos", ["costos.ver", "precio_de_venta.ver", "reportes.ver", "ficha.editar"]),
+    (
+        "Obra y montos",
+        ["costos.ver", "precio_de_venta.ver", "reportes.ver", "ficha.editar", "indirectos.fijar"],
+    ),
     (
         "Presupuesto, lotes y avance",
         ["presupuestos.ver", "presupuestos.editar", "lotes.editar", "avance.capturar"],
@@ -68,7 +71,7 @@ def test_el_editor_muestra_los_11_grupos_en_orden_con_sus_permisos(como_admin):
     grupos = elementos(pantalla, "[data-grupo-de-permisos]")
     assert [(_encabezado(g), _valores(g)) for g in grupos] == ESPERADOS
     todos = [v for g in grupos for v in _valores(g)]
-    assert len(todos) == 33 == len(set(todos)) == len(ACCIONES_DE_ROL)
+    assert len(todos) == 34 == len(set(todos)) == len(ACCIONES_DE_ROL)
 
 
 def test_cada_grupo_con_una_dependencia_lleva_su_nota(como_admin):
@@ -106,6 +109,31 @@ def test_cada_grupo_con_una_dependencia_lleva_su_nota(como_admin):
 
     # Sin dependencias, sin nota; las de arriba muestran que la nota sí se pinta.
     assert nota("Almacén") == ""
+
+
+@pytest.mark.parametrize("cobro_al_cliente", [True, False])
+def test_la_nota_de_obra_y_montos_dice_que_el_porcentaje_de_indirectos_se_fija_en_la_casa(
+    como_admin, settings, cobro_al_cliente
+):
+    """«Fijar el % de indirectos» (spec #36, #50) no abre ninguna liga del menú: se fija en la casa
+    de la obra, y la nota de su grupo lo dice, con el cobro al cliente encendido y apagado."""
+    settings.COBRO_AL_CLIENTE = cobro_al_cliente
+    pantalla = como_admin.get(reverse("cuentas:rol_nuevo")).text
+
+    grupo = elemento(pantalla, "[data-grupo-de-permisos=obra-y-montos]")
+    nota = texto(elemento(grupo, "[data-nota-de-grupo]"))
+    assert "«Fijar el % de indirectos» se fija en la casa de la obra" in nota
+    assert 'value="indirectos.fijar"' in grupo
+    # Control: la misma nota sigue diciendo lo del reporte de costo.
+    assert "reporte de costo" in nota
+    # Solo esa nota lo dice.
+    otras = [
+        g
+        for g in elementos(pantalla, "[data-grupo-de-permisos]")
+        if _encabezado(g) != "Obra y montos"
+    ]
+    assert "Pagos" in [_encabezado(g) for g in otras]
+    assert all("indirectos" not in g for g in otras)
 
 
 def test_la_nota_de_pedidos_dice_que_las_facturas_piden_ver_costos(como_admin):

@@ -320,7 +320,7 @@ def de_la_obra(obra: Obra, al: datetime.date, *, con_bolsa: bool) -> DeLaObra:
         sin_partida_desglosada=_sin_partida(
             vigente.lista_de_presupuestos(obra).en_orden, con_importe=True
         ),
-        importe_de_opus=_importe_de_opus(obra) if con_bolsa else None,
+        importe_de_opus=vigente.importe_de_opus(obra, con_bolsa=True) if con_bolsa else None,
         cuadre=Cuadre(
             comprado=del_libro.comprado,
             traspasos=del_libro.traspasos,
@@ -860,15 +860,6 @@ def _explosion(obra, *, con_porcentaje: bool) -> Decimal:
         ),
         CERO,
     )
-
-
-def _importe_de_opus(obra) -> Decimal:
-    """El total de Opus de los presupuestos vigentes: el de sus conceptos, que Opus redondea."""
-    total = CERO
-    for presupuesto in vigente.presupuestos(obra):
-        importes = vigente.importes(presupuesto)
-        total += sum(importes.partidas.values(), importes.no_cubierto)
-    return total
 
 
 def _nomina(obra, al) -> Nomina:

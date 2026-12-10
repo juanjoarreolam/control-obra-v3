@@ -591,7 +591,7 @@ Consulta por obra que compara el costo real contra el presupuesto ganado, en tre
 _Avoid_: Reporte físico-financiero (sin cobro al cliente son las mismas dos curvas), costos (a secas)
 
 **Bolsa de indirectos**:
-Monto para los gastos indirectos de una obra (oficina de campo, sueldos del personal de obra, fianzas): un % que dirección fija sobre el importe de Opus de los presupuestos vigentes. Se carga con artículos de indirectos, que se piden como los de la bolsa de la obra, y con gastos indirectos; cuenta en el costo real como renglón propio y no toca el % físico.
+Monto para los gastos indirectos de una obra (oficina de campo, sueldos del personal de obra, fianzas): un % que dirección fija en la casa de la obra, de 0 a 100 con dos decimales, sobre el importe de Opus de los presupuestos vigentes sin la bolsa de la obra (vivienda y urbanización juntos, el de cada concepto y no la explosión), redondeado a centavos. Sigue a los presupuestos vigentes, y en una obra que no lo ha fijado el % es 0. Se carga con artículos de indirectos, que se piden como los de la bolsa de la obra, y con gastos indirectos; cuenta en el costo real como renglón propio y no toca el % físico.
 _Avoid_: Indirectos de Opus (la app no importa el sobrecosto), bolsa (a secas: es la de la obra)
 
 **Gasto indirecto**:

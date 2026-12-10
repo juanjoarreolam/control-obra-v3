@@ -62,7 +62,7 @@ def test_apagado_el_editor_no_ofrece_los_permisos_del_cobro_ni_su_grupo(
     assert _encabezado(programa) == "Programa"
     assert 'value="programa.ver"' in programa
     assert _marcados(elemento(pantalla, "#permisos-del-rol")) == set(OTROS)
-    assert len(_ofrecidos(pantalla)) == 29 == pantalla.count('type="checkbox"')
+    assert len(_ofrecidos(pantalla)) == 30 == pantalla.count('type="checkbox"')
     assert len(elementos(pantalla, "[data-grupo-de-permisos]")) == 10
 
 
@@ -132,7 +132,7 @@ def test_apagado_un_rol_nuevo_no_trae_los_del_cobro(como_admin, settings):
     assert [p for p in DEL_COBRO if p in nuevo.permisos] == []
     # El control: trae todo lo demás que se ofrece, «ver el programa» incluido.
     assert "programa.ver" in nuevo.permisos
-    assert len(nuevo.permisos) == 29
+    assert len(nuevo.permisos) == 30
 
     # Ni a mano: el permiso que el editor no ofrece no entra.
     a_mano = como_admin.post(url, {"nombre": "A mano", "permisos": ["entregas.editar"]})
@@ -151,12 +151,14 @@ PRECIO = "precio_de_venta.ver"
 NOTA_APAGADO = (
     "«Ver el reporte de costo de la obra» exige además «Ver costos e importes», y con él abre "
     "también el reporte de ahorro de compra. «Ver costos e importes» no abre nada solo: muestra "
-    "los montos de lo que abren los demás permisos."
+    "los montos de lo que abren los demás permisos. «Fijar el % de indirectos» se fija en la casa "
+    "de la obra: no abre ninguna liga del menú."
 )
 NOTA_ENCENDIDO = (
     "«Ver el reporte de costo de la obra» exige además «Ver costos e importes», y con él abre "
     "también el reporte de ahorro de compra. «Ver costos e importes» y «Ver precio de venta» no "
-    "abren nada solos: muestran los montos de lo que abren los demás permisos."
+    "abren nada solos: muestran los montos de lo que abren los demás permisos. «Fijar el % de "
+    "indirectos» se fija en la casa de la obra: no abre ninguna liga del menú."
 )
 
 
@@ -168,11 +170,16 @@ def _nota(grupo: str) -> str:
     return texto(elemento(grupo, "[data-nota-de-grupo]"))
 
 
-def test_apagado_obra_y_montos_ofrece_tres_sin_el_precio_de_venta(como_admin, settings):
+def test_apagado_obra_y_montos_ofrece_cuatro_sin_el_precio_de_venta(como_admin, settings):
     settings.COBRO_AL_CLIENTE = False
     pantalla = como_admin.get(reverse("cuentas:rol_nuevo")).text
 
-    assert _valores(_obra_y_montos(pantalla)) == ["costos.ver", "reportes.ver", "ficha.editar"]
+    assert _valores(_obra_y_montos(pantalla)) == [
+        "costos.ver",
+        "reportes.ver",
+        "ficha.editar",
+        "indirectos.fijar",
+    ]
     assert f'value="{PRECIO}"' not in pantalla
 
 
@@ -184,11 +191,17 @@ def test_apagado_la_nota_de_obra_y_montos_no_nombra_el_precio_de_venta(como_admi
     assert "precio de venta" not in grupo.lower()
 
 
-def test_encendido_obra_y_montos_trae_los_cuatro_y_la_nota_de_siempre(como_admin, settings):
+def test_encendido_obra_y_montos_trae_los_cinco_y_la_nota_de_siempre(como_admin, settings):
     settings.COBRO_AL_CLIENTE = True
     grupo = _obra_y_montos(como_admin.get(reverse("cuentas:rol_nuevo")).text)
 
-    assert _valores(grupo) == ["costos.ver", PRECIO, "reportes.ver", "ficha.editar"]
+    assert _valores(grupo) == [
+        "costos.ver",
+        PRECIO,
+        "reportes.ver",
+        "ficha.editar",
+        "indirectos.fijar",
+    ]
     assert _nota(grupo) == NOTA_ENCENDIDO
 
 

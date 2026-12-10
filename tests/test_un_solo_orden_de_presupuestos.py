@@ -45,7 +45,7 @@ SOLO_SUMAN = {
     ("compras/saldo.py", "de_la_obra"): "suma la explosión de cada presupuesto por insumo",
     ("reportes/costo.py", "por_semana"): "junta los importes del % físico de toda la obra",
     ("reportes/costo.py", "_explosion"): "suma el importe explotado de toda la obra",
-    ("reportes/costo.py", "_importe_de_opus"): "suma el importe de Opus de toda la obra",
+    ("presupuesto/vigente.py", "importe_de_opus"): "suma el importe de Opus de toda la obra",
 }
 
 # `docs` es la guía visual. Lo oculto (`.claude` con los worktrees de los agentes, `.venv`, `.git`)

@@ -103,7 +103,6 @@ CON_PESOS_A_MANO = frozenset(
         "nomina/templates/nomina/_renglon_de_la_semana.html",
         "nomina/templates/nomina/previa.html",
         "nomina/templates/nomina/semanal.html",
-        "obras/templates/obras/obra.html",
         "presupuesto/templates/presupuesto/_importes_de_la_explosion.html",
         "presupuesto/templates/presupuesto/_presupuesto_de_la_explosion.html",
         "presupuesto/templates/presupuesto/_seccion_de_la_explosion.html",

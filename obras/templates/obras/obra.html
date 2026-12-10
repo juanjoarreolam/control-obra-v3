@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load de_la_pantalla %}
 
 {% block titulo %}{{ obra.nombre }} · Control de Obra{% endblock %}
 
@@ -92,16 +93,31 @@
     </div>
 
     <aside class="hoja__lado" aria-label="Datos de la obra">
-      <dl class="propiedades propiedades--texto">
+      <dl class="propiedades propiedades--texto" data-datos-de-la-obra>
         <dt>Fecha de corte</dt>
         <dd>{{ obra.fecha_de_corte|date:"j M Y" }}</dd>
         {% if umbral is not None %}
           <dt>Umbral de autorización de pedidos</dt>
-          <dd class="numero">${{ umbral|floatformat:"2g" }}</dd>
+          <dd class="numero">{{ umbral|pesos }}</dd>
+        {% endif %}
+        {# Le llegan de config/navegacion.py, a quien ve costos: obras no conoce el presupuesto. #}
+        {% if nav_indirectos_obra %}
+          <dt>% de indirectos</dt>
+          <dd class="numero" data-porcentaje-de-indirectos>{{ nav_indirectos_obra.porcentaje|floatformat:"2" }} %</dd>
+          <dt>Bolsa de indirectos</dt>
+          <dd class="numero" data-bolsa-de-indirectos>{{ nav_indirectos_obra.total|pesos }}</dd>
         {% endif %}
         <dt>Domicilio</dt>
         <dd>{% if obra.domicilio %}{{ obra.domicilio|linebreaksbr }}{% else %}<span class="tenue">Sin domicilio</span>{% endif %}</dd>
       </dl>
+      {% if indirectos %}
+        <section class="seccion" aria-labelledby="fijar-indirectos" data-fijar-indirectos>
+          <div class="seccion__cab">
+            <h2 id="fijar-indirectos">% de indirectos</h2>
+          </div>
+          {% include "_formulario.html" with form=indirectos boton="Guardar" secundario=True %}
+        </section>
+      {% endif %}
     </aside>
   </div>
 {% endblock %}

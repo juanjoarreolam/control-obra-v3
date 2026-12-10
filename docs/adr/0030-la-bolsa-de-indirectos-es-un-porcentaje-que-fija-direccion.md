@@ -1,5 +1,7 @@
 # La bolsa de indirectos es un % que fija dirección, no el sobrecosto de Opus
 
+> **Enmienda del 2026-12-09** (spec #36). La base del % es el importe de Opus de los presupuestos vigentes **sin la bolsa de la obra**: la suma del de cada concepto, el que muestran el visor y Avance a quien no ve la bolsa, de vivienda y urbanización juntos porque la bolsa es de la obra (ADR 0024), y no la explosión. Así una bolsa no depende de la otra. El total es ese importe por el %, redondeado a centavos una sola vez, sobre toda la obra. El % va de 0 a 100 con dos decimales y lo fija en la casa de la obra quien tiene «Fijar el % de indirectos» (de serie, dirección). El texto original se conserva abajo.
+
 La bolsa de indirectos de una obra es un % que dirección fija sobre el importe de Opus de los presupuestos vigentes, no los indirectos que Opus calcula. El respaldo de Opus trae la tabla `Sobrecosto` (indirectos de oficina y de campo, financiamiento, utilidad, cargos adicionales), pero en los presupuestos de la constructora el precio unitario es igual al costo directo y esa tabla no aporta nada (docs/research/estructura-respaldos-opus.md). Importarla daría una bolsa en cero; un % propio sigue a la versión vigente igual que la bolsa de la obra y lo puede cambiar dirección sin pasar por el presupuestador.
 
 ## Consequences
