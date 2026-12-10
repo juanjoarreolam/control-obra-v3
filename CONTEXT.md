@@ -337,7 +337,11 @@ Lo que se pide en texto libre, con su unidad, contra una bolsa: la de la obra o 
 _Avoid_: Insumo (es de Opus), artículo de la bolsa (a secas, cuando puede ser de cualquiera de las dos)
 
 **Por pedir**:
-Lo que falta de un origen del pedido para quedar en pedidos vigentes. Vuelve a quedar por pedir lo de un pedido rechazado o cancelado, el faltante de un pedido cerrado con faltante y lo devuelto al proveedor.
+Lo que falta de un origen del pedido para quedar en pedidos vigentes. Vuelve a quedar por pedir lo de un pedido rechazado o cancelado, el faltante de un pedido cerrado con faltante y lo devuelto al proveedor, nunca más de lo requisitado: el excedente del pedido no vuelve a quedar por pedir.
+
+**Excedente del pedido**:
+Lo que un pedido pide de un insumo (o de un artículo) por encima de lo por pedir de sus renglones, porque el proveedor vende por unidad entera, paquete o tramo. Se escribe en el total del insumo, solo cuando ese total completa todos sus renglones del pedido, sin tope y con un motivo; se divide entre esos renglones en proporción a lo por pedir de cada uno. No cambia lo requisitado ni el saldo por requisitar: llega al almacén como existencia, o directo al frente cargado a la partida de control y el lote donde cayó. Su motivo se lee en el pedido y dirección lo ve al autorizar; el proveedor solo ve la cantidad y la requisición solo dice que quedó pedida.
+_Avoid_: Redondeo (es el de residuos de conversión y centavos)
 
 **Recepción**:
 Registro que hace el almacenista, con foto de la remisión, de lo que llegó de un pedido; puede ser parcial o distinta de lo pedido (con aviso). Compras puede cerrar un pedido con faltante, que vuelve a quedar por pedir; un pedido con recepciones ya no se cancela. El almacenista recibe por insumo del pedido, y lo recibido se acredita a sus renglones en orden: primero la requisición más antigua y, en ella, el orden del árbol, con lo que está fuera de los lotes al final de su presupuesto. Cada insumo de una recepción llega al almacén o directo al frente, no a los dos. Lo que llega directo al frente entra y sale a la vez, cargado a la partida de control y el lote de su requisición; solo se recibe así cuando no hay duda de a qué lote va (le queda uno por recibir, o llega justo lo que falta). Si no, entra al almacén y el almacenista le da salida a su lote.
