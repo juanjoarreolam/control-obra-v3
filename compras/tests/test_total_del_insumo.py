@@ -1,6 +1,7 @@
 """El total del insumo en el pedido nuevo (spec #667, ticket #670): si difiere de la suma de sus
 lotes, manda el total y el servidor lo reparte en orden (`compras.reparto`); si coincide, mandan los
-lotes. Tiene su «Máx», la suma de lo por pedir, y no deja pedir más.
+lotes. Tiene su «Máx», la suma de lo por pedir; pasar de él es el excedente del pedido (spec #78),
+que pide un motivo.
 
 El caso base es `cemento_en_tres_lotes`: el cemento se reparte en el orden R-1 E1 (4), R-1 E2 (6),
 R-2 E3 (5), aunque R-1 se capturó con el E2 primero; la arena, 0.8 m3 en R-2 Muros E1. Cemex cotiza
@@ -135,7 +136,7 @@ def test_el_total_tiene_su_maximo_la_suma_de_lo_por_pedir(client, caso, cemex):
     assert "Por pedir 15 bulto" in texto(total)
 
 
-def test_un_total_de_mas_se_rechaza_y_no_crea_ningun_pedido(client, caso, cemex, robledo):
+def test_un_total_de_mas_sin_motivo_no_crea_ningun_pedido(client, caso, cemex, robledo):
     client.force_login(caso.compras)
     url = _url(caso, cemex)
     cemento = _cemento(caso)
@@ -145,7 +146,9 @@ def test_un_total_de_mas_se_rechaza_y_no_crea_ningun_pedido(client, caso, cemex,
     assert respuesta.status_code == 200
     assert not Pedido.objects.exists()
     total = _del_cemento(respuesta.text)
-    assert "Rebasa lo por pedir: 15 bulto" in texto(total)
+    assert "Pides más de lo por pedir: escribe por qué." in texto(
+        elemento(total, "[data-motivo-del-excedente]")
+    )
     assert 'value="16"' in total  # regresa con lo escrito
 
 

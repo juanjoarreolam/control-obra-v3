@@ -17,16 +17,20 @@
                                               # sus imágenes, PedidoRechazado
     correo(pedido) -> EmailMessage | None     # al proveedor con el PDF, sin mandarlo
     Renglon(fila, cantidad, precio, tasa_de_iva=16, unidad_de_compra=None, factor=None,
-            cotizacion=None)  # fila: RenglonDeRequisicion o ArticuloDeLaBolsa
+            cotizacion=None, excedente=0, motivo_del_excedente="")
+                              # fila: RenglonDeRequisicion o ArticuloDeLaBolsa
     renglon.origen_del_pedido -> comprometido.OrigenDelPedido   # el adapter de su fila
     renglon.origen, .descripcion, .su_unidad   # como en `RenglonDePedido`
 
 Lo pedido se lleva por **cantidades**: cada renglón de pedido viene de un renglón de requisición o
 de un artículo de la bolsa (su **origen del pedido**), y al crearlo su cantidad (convertida a la
 unidad de su origen del pedido) deja de estar por pedir (`comprometido.apartar`). Se puede pedir
-menos de lo que falta; más, no. Lo que se necesita del origen del pedido (obra, descripción,
-unidad, factor, lo por pedir) lo da su adapter (`comprometido.OrigenDelPedido`): aquí no se
-pregunta de qué tipo es.
+menos de lo que falta; más, solo como **excedente del pedido** (spec #78): el renglón declara cuánto
+de su cantidad pasa de lo por pedir de su origen (`excedente`) y por qué (`motivo_del_excedente`,
+sin el que no se crea), y aparta solo lo demás, que debe completar lo por pedir; cuánto le toca a
+cada renglón lo reparte quien pide (`reparto.con_excedente`). Lo que se necesita del origen del
+pedido (obra, descripción, unidad, factor, lo por pedir) lo da su adapter
+(`comprometido.OrigenDelPedido`): aquí no se pregunta de qué tipo es.
 
 Si el total con IVA rebasa el umbral de la obra, el pedido queda por autorizar, sin folio, y
 quien lo crea escribe por qué (`motivo_de_autorizacion`, spec #2): sin motivo no se crea. Si
@@ -135,6 +139,10 @@ class Renglon:
     unidad_de_compra: UnidadDeCompra | None = None  # None: la de Opus (o la del artículo)
     factor: Decimal | None = None  # el de la cotización; None: el de `unidad_de_compra` hoy
     cotizacion: Cotizacion | None = None
+    # Su parte del excedente del pedido de su insumo, ya incluida en `cantidad` (en su unidad), y
+    # el motivo, el de su insumo: lo exige `crear` si hay excedente.
+    excedente: Decimal = Decimal(0)
+    motivo_del_excedente: str = ""
 
     @property
     def origen_del_pedido(self) -> comprometido.OrigenDelPedido:
@@ -252,6 +260,8 @@ def crear(
             tasa_de_iva=renglon.tasa_de_iva,
             cotizacion=renglon.cotizacion,
             costo_de_opus=costo_de_opus,
+            excedente=renglon.excedente,
+            motivo_del_excedente=(renglon.motivo_del_excedente or "").strip(),
         )
         for renglon, costo_de_opus in zip(renglones, _costos_de_opus(renglones), strict=True)
     ]
@@ -479,6 +489,14 @@ def _validar(obra, renglones: list[Renglon]) -> None:
             raise PedidoRechazado("La cantidad debe ser mayor que cero.")
         if renglon.precio is None or renglon.precio <= 0:
             raise PedidoRechazado("El precio debe ser mayor que cero.")
+        if not 0 <= renglon.excedente < renglon.cantidad:
+            raise PedidoRechazado(
+                f"El excedente de «{origen.descripcion}» va de cero a menos que lo pedido."
+            )
+        if renglon.excedente and not (renglon.motivo_del_excedente or "").strip():
+            raise PedidoRechazado(
+                f"De «{origen.descripcion}» se pide más de lo por pedir: escribe por qué."
+            )
         if renglon.tasa_de_iva not in TasaDeIva.values:
             raise PedidoRechazado("El IVA es de 16, 8 o 0 %.")
         unidad = renglon.unidad_de_compra

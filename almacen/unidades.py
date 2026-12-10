@@ -106,6 +106,8 @@ propuesta del programa la lee, pero no anota: no la captura nadie.
                                                    # convertir (TOPE_DEL_RESTO) se la lleva
     lo_mas_que_sale(unidad, existencia, *, decimales) -> Decimal   # el tope del aviso
     hacia_abajo(tope, decimales) -> Decimal   # el único redondeo hacia abajo
+    a_diez_decimales(valor) -> Decimal   # HALF_UP, como el valor: una cantidad que se divide
+                                         # sin convertir (el excedente del pedido)
 
 Para la ventana «Otra unidad…» y las capturas con su selector (el navegador nunca hace cuentas:
 se las pide al almacén, `almacen.views_unidades`):
@@ -484,6 +486,13 @@ def _hay_max(tope: Decimal | None) -> bool:
 
 def _redondear(valor: Decimal) -> Decimal:
     return valor.quantize(_DIEZ_DECIMALES, ROUND_HALF_UP)
+
+
+def a_diez_decimales(valor: Decimal) -> Decimal:
+    """`valor` HALF_UP a diez decimales, la precisión de las cantidades, como redondea este
+    valor: para una cantidad que se divide sin convertir de unidad (el excedente del pedido entre
+    sus renglones, `compras.reparto.en_proporcion`)."""
+    return _redondear(valor)
 
 
 def normalizado(nombre: str) -> str:

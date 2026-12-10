@@ -561,9 +561,9 @@ def test_el_total_que_coincide_con_partidas_fuera_del_orden_del_reparto_deja_man
     assert _del_cemento(caso, creado.renglones.all()) == {("R-2", "Muros E3"): D("3")}
 
 
-def test_un_total_de_mas_se_rechaza_con_lo_por_pedir_de_todo_el_insumo(
-    client, caso, cemex, robledo
-):
+def test_un_total_de_mas_sin_motivo_pide_el_motivo_en_el_insumo(client, caso, cemex, robledo):
+    """El total pasa de lo por pedir de todo el insumo (18): es excedente del pedido (spec #78) y
+    sin motivo no se crea."""
     client.force_login(caso.compras)
     url = _url(caso, cemex)
     total = _total(caso)
@@ -573,7 +573,7 @@ def test_un_total_de_mas_se_rechaza_con_lo_por_pedir_de_todo_el_insumo(
     assert respuesta.status_code == 200
     assert not Pedido.objects.exists()
     del_total = elemento(_seccion(respuesta.text, "Cemento gris"), "[data-total-a-pedir]")
-    assert "Rebasa lo por pedir: 18 bulto." in texto(del_total)
+    assert "Pides más de lo por pedir: escribe por qué." in texto(del_total)
 
 
 # Lo escrito con la pantalla abierta es de su lugar (spec #765): el nombre del campo no cambia
