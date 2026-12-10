@@ -184,12 +184,13 @@ def test_el_excel_de_la_obra_trae_el_cuadre_la_bolsa_los_contratistas_y_la_nomin
         )
     ]
     nomina = _bloque(filas, "Nómina")
-    assert [_leido(f[:2], [1]) for f in nomina[:3]] == [
+    assert [_leido(f[:2], [1]) for f in nomina[:4]] == [
         ("Nómina previa", D("3000")),
         ("Semanales", D("7000")),  # la del 12/10 y la del 19/10
+        ("Cuotas de mano de obra", 0),
         ("Total", D("10000")),
     ]
-    assert nomina[3][:2] == ("Hasta la semana del", datetime.datetime(2026, 10, 19))
+    assert nomina[4][:2] == ("Hasta la semana del", datetime.datetime(2026, 10, 19))
 
 
 def test_al_pie_van_la_obra_la_fecha_del_acumulado_como_fecha_y_las_notas(client, g):
@@ -203,7 +204,10 @@ def test_al_pie_van_la_obra_la_fecha_del_acumulado_como_fecha_y_las_notas(client
     assert datos["Acumulado al"] == datetime.datetime(2026, 10, 13)
     assert "Fecha de corte" not in datos  # es la de la obra en curso, no la de la consulta
     (mano_de_obra,) = (f for f in _bloque(filas, "Tipo de insumo") if f[0] == "Mano de obra")
-    assert mano_de_obra[6] == "El importe de Opus trae factor de salario real; la nómina no."
+    assert mano_de_obra[6] == (
+        "El importe de Opus trae factor de salario real; el real es la nómina más las cuotas de "
+        "mano de obra, sin las prestaciones."
+    )
     (sin_contratos,) = _bloque(filas, "Contrato")
     assert sin_contratos[0] == (
         "La obra no tiene contratos autorizados con contratistas: su devengado aparece aquí al "
@@ -407,6 +411,7 @@ def test_el_excel_por_semana_trae_antes_de_la_app_y_cada_semana_con_sus_acumulad
             _a_centavos(antes.descontado),
         ),
         ("Nómina previa", _a_centavos(antes.nomina_previa)),
+        ("Cuotas de mano de obra", _a_centavos(antes.cuotas)),
         ("Consumo previo del inventario inicial", _a_centavos(antes.inventario_inicial)),
         ("Lo que los contratos ya traían estimado", _a_centavos(antes.ya_estimado)),
     ]

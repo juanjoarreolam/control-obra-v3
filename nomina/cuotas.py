@@ -2,8 +2,11 @@
 
     del_mes(obra, mes) -> [RenglonDeLaCuota]   # uno por tipo: IMSS, Infonavit e impuesto
                                                # sobre nómina, en ese orden
+    por_ultimo_dia(obra, al) -> {date: Decimal}   # los meses que ya terminaron al día `al`,
+                                               # los tres tipos juntos, por su último día
     guardar(quien, obra, mes, {tipo: monto | None}, *, hoy=None) -> Guardado
     mes_de(dia) -> date                        # el día 1 de su mes
+    ultimo_dia(mes) -> date                    # el último día del mes
     escrito(mes) -> str                        # «octubre de 2026»
 
 `mes` es el día 1 del mes. Lo pagado en el mes de cada tipo, ya repartido entre obras: recursos
@@ -25,6 +28,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from django.db import transaction
+from django.db.models import Sum
 from django.utils import timezone
 
 from nomina.models import CuotaDeManoDeObra
@@ -85,6 +89,11 @@ def mes_de(dia: datetime.date) -> datetime.date:
     return dia.replace(day=1)
 
 
+def ultimo_dia(mes: datetime.date) -> datetime.date:
+    siguiente = (mes.replace(day=28) + datetime.timedelta(days=4)).replace(day=1)
+    return siguiente - datetime.timedelta(days=1)
+
+
 def escrito(mes: datetime.date) -> str:
     return f"{_MESES[mes.month - 1]} de {mes.year}"
 
@@ -97,6 +106,19 @@ def del_mes(obra: Obra, mes: datetime.date) -> list[RenglonDeLaCuota]:
         )
     }
     return [RenglonDeLaCuota(tipo, guardadas.get(tipo)) for tipo in Tipo]
+
+
+def por_ultimo_dia(obra: Obra, al: datetime.date) -> dict[datetime.date, Decimal]:
+    """Lo capturado de cada mes cuyo último día no pasa de `al`, los tres tipos juntos, por ese
+    último día, en orden: un mes cuenta en el costo real a partir de su último día (spec #36).
+    Una consulta."""
+    por_mes = (
+        CuotaDeManoDeObra.objects.filter(obra=obra, mes__lte=mes_de(al))
+        .values("mes")
+        .annotate(suma=Sum("monto"))
+        .order_by("mes")
+    )
+    return {ultimo: fila["suma"] for fila in por_mes if (ultimo := ultimo_dia(fila["mes"])) <= al}
 
 
 @transaction.atomic
