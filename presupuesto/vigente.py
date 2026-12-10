@@ -36,6 +36,10 @@ vigila `tests/test_el_presupuesto_visto_desde_fuera.py`):
                                        cubierto); `vigentes`, todas las de `partidas`, si ya
                                        se leyeron; con `solo`, de esas partidas, leyendo lo que
                                        cuelga de ellas (sin lo no cubierto)
+    importe_de_opus(obra, con_bolsa) -> Decimal: el de toda la obra, la suma del de cada concepto
+                                       de sus presupuestos vigentes, vivienda y urbanización
+                                       juntos (no la explosión), con la bolsa de la obra o sin
+                                       ella. Lo leen el reporte de costo y la bolsa de indirectos
     importes_del_fisico(presupuesto, solo=None, vigentes=None) -> ImportesDelFisico: con qué se
                                        mide el % físico, sin la bolsa de la obra, y lo que no entra
                                        en él; con `solo`, de esas partidas, leyendo lo que cuelga
@@ -549,6 +553,18 @@ def importes(
     if vigentes is None:
         vigentes = partidas(presupuesto)
     return _importes_de(presupuesto, vigentes, sin_porcentaje=sin_porcentaje)
+
+
+def importe_de_opus(obra, *, con_bolsa: bool) -> Decimal:
+    """El importe de Opus de la obra: el de los conceptos de sus presupuestos vigentes, vivienda y
+    urbanización juntos, que Opus redondea uno por uno (difiere de la explosión por centavos). Con
+    `con_bolsa`, con lo que va en porcentaje (`(%)mo`, la bolsa de la obra); sin él, el que el
+    visor y Avance muestran a quien no ve la bolsa. Sin presupuestos vigentes, 0."""
+    total = Decimal(0)
+    for presupuesto in presupuestos(obra):
+        de_este = importes(presupuesto, sin_porcentaje=not con_bolsa)
+        total += sum(de_este.partidas.values(), de_este.no_cubierto)
+    return total
 
 
 def _importes_de(presupuesto: Presupuesto, vigentes, *, sin_porcentaje: bool) -> Importes:

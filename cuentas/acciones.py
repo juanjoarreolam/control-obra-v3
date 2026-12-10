@@ -55,6 +55,9 @@ class Accion(models.TextChoices):
     # De rol: ficha de la obra.
     EDITAR_FICHA = "ficha.editar", "Editar la ficha de la obra"
 
+    # De rol: el % de indirectos de la obra (spec #36), en la casa de la obra.
+    FIJAR_INDIRECTOS = "indirectos.fijar", "Fijar el % de indirectos"
+
     # De rol: montos.
     VER_COSTOS = "costos.ver", "Ver costos e importes"
     VER_PRECIO_DE_VENTA = "precio_de_venta.ver", "Ver precio de venta"
@@ -233,15 +236,22 @@ _POR_PAGAR_EXIGE_COSTOS = (
     f"«Por pagar a contratistas», en General, exige además {_el('costos.ver')}."
 )
 
+# La última oración de la nota de «Obra y montos»: el permiso solo no abre ninguna liga del menú.
+_EL_PORCENTAJE_SE_FIJA_EN_LA_CASA = (
+    f"{_el('indirectos.fijar')} se fija en la casa de la obra: no abre ninguna liga del menú."
+)
+
 GRUPOS_DE_PERMISOS = (
     GrupoDePermisos(
         "Obra y montos",
         "obra-y-montos",
-        ("costos.ver", "precio_de_venta.ver", "reportes.ver", "ficha.editar"),
+        ("costos.ver", "precio_de_venta.ver", "reportes.ver", "ficha.editar", "indirectos.fijar"),
         f"{_EL_REPORTE_EXIGE_COSTOS} {_el('costos.ver')} y {_el('precio_de_venta.ver')} no abren "
-        "nada solos: muestran los montos de lo que abren los demás permisos.",
+        "nada solos: muestran los montos de lo que abren los demás permisos. "
+        f"{_EL_PORCENTAJE_SE_FIJA_EN_LA_CASA}",
         dependencia_sin_cobro=f"{_EL_REPORTE_EXIGE_COSTOS} {_el('costos.ver')} no abre nada solo: "
-        "muestra los montos de lo que abren los demás permisos.",
+        "muestra los montos de lo que abren los demás permisos. "
+        f"{_EL_PORCENTAJE_SE_FIJA_EN_LA_CASA}",
     ),
     GrupoDePermisos(
         "Presupuesto, lotes y avance",

@@ -1,7 +1,10 @@
 """Modelos de obras: la obra, la asignación de roles a usuarios por obra, los avisos y los
 maistros mayores."""
 
+from decimal import Decimal
+
 from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 from cuentas.models import Rol
@@ -31,6 +34,16 @@ class Obra(models.Model):
         max_digits=14,
         decimal_places=2,
         help_text="Los pedidos por encima de este importe requieren autorización de dirección.",
+    )
+    # El % de la bolsa de indirectos (ADR 0030): no es parámetro de control ni de la ficha. Lo fija
+    # en la casa de la obra quien tiene «Fijar el % de indirectos» (`obras.indirectos`).
+    porcentaje_de_indirectos = models.DecimalField(
+        "% de indirectos",
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        validators=[MinValueValidator(Decimal(0)), MaxValueValidator(Decimal(100))],
+        help_text="De 0 a 100, sobre el importe de Opus de la obra sin la bolsa de la obra.",
     )
     # Ficha de la obra: datos generales, aparte de los parámetros de control de arriba.
     domicilio = models.TextField(

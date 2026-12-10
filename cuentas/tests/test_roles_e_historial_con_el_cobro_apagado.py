@@ -245,7 +245,7 @@ def test_el_editor_la_lista_y_el_historial_muestran_los_mismos_grupos(
     assert (("cobro", "Cobro al cliente") in en_el_editor) == con_cobro
     nombre_del_programa = "Programa y entregas" if con_cobro else "Programa"
     assert ("programa", nombre_del_programa) in en_el_editor
-    # Las cuentas fijas (33 y 29) las llevan las pruebas del editor, que nombra la receta.
+    # Las cuentas fijas (34 y 30) las llevan las pruebas del editor, que nombra la receta.
     escondidos = 0 if con_cobro else len(SIN_EL_COBRO_NO_SE_OFRECEN)
     assert len(_ofrecidos(editor)) == len(todos) - escondidos
 

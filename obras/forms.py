@@ -81,6 +81,13 @@ class FormularioDeLaFicha(forms.ModelForm):
         return datos
 
 
+class FormularioDeIndirectos(forms.Form):
+    """El % de indirectos de la obra, en la casa de la obra (spec #36). Lo valida y lo guarda
+    `obras.indirectos.fijar`: de 0 a 100, con dos decimales; vacío no (para quitarlo, 0)."""
+
+    porcentaje_de_indirectos = Obra._meta.get_field("porcentaje_de_indirectos").formfield()
+
+
 class FormularioDeAsignacion(forms.Form):
     rol = forms.ModelChoiceField(queryset=Rol.objects.all())
     obra = forms.ModelChoiceField(

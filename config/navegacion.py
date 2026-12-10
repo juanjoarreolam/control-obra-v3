@@ -34,6 +34,7 @@ La guarda es `config/tests/test_el_menu_sigue_las_ligas.py`.
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from decimal import Decimal
 
 from django.urls import reverse
 
@@ -52,6 +53,7 @@ from nomina import acceso as de_nomina
 from obras import avisos
 from obras.models import Obra
 from pagos import acceso as de_pagos
+from pagos import bolsa_de_indirectos
 from presupuesto import acceso as del_presupuesto
 from presupuesto import tipo_de_presupuesto, vigente
 from presupuesto.models import Lote, PartidaDeControl, Presupuesto
@@ -727,6 +729,7 @@ def contexto(request, obra_de_la_vista=None) -> dict:
         "nav_comparten_obra": (
             tipo_de_presupuesto.COMPARTEN if en_obra and lista.con_los_dos_tipos else ""
         ),
+        "nav_indirectos_obra": _indirectos(usuario, obra) if en_obra else None,
         "nav_grupos": grupos,
         "nav_por_atender": por_atender,
         "nav_en_inicio": ruta == reverse("inicio"),
@@ -764,6 +767,21 @@ def _presupuestos(usuario, obra, lista: vigente.ListaDePresupuestos) -> list[Gru
         )
         for grupo in lista.agrupados
     ]
+
+
+@dataclass(frozen=True)
+class Indirectos:
+    porcentaje: Decimal
+    total: Decimal
+
+
+def _indirectos(usuario, obra) -> Indirectos | None:
+    """El % de indirectos de la obra y el total de su bolsa (`pagos.bolsa_de_indirectos`), para la
+    casa de la obra: a quien ve costos en ella, como el umbral de autorización; a los demás, None.
+    `obras` no conoce el presupuesto: se los da la navegación, como sus presupuestos."""
+    if not puede(usuario, Accion.VER_COSTOS, obra):
+        return None
+    return Indirectos(obra.porcentaje_de_indirectos, bolsa_de_indirectos.total(obra))
 
 
 def _atajos(usuario, obra, modulos: list[Grupo]) -> list[Ir]:
