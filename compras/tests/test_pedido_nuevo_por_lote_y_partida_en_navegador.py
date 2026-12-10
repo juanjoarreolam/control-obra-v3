@@ -651,12 +651,13 @@ def test_1e1_en_el_total_rellena_las_partidas_como_10(navegador, caso, escrito):
 
 @pytest.mark.parametrize("escrito", ["0e0", ""])
 def test_lo_que_vale_cero_no_viaja(navegador, caso, settings, escrito):
-    """Con Muros E3 vacío (el control) viajan 15 campos: el del CSRF, el token, la empresa, el uso
-    del CFDI, las condiciones, el motivo de autorización y el ajuste de IVA; el IVA de los 3
-    insumos; y las 5 partidas con cantidad (3 del cemento, la arena y los guantes). Los «Total»
-    que dicen lo mismo que sus partidas y el motivo del excedente vacío (spec #78) no viajan. Con
-    el tope en 15, un campo más sería «Bad Request (400)»: hoy «0e0» viaja."""
-    settings.DATA_UPLOAD_MAX_NUMBER_FIELDS = 15
+    """Con Muros E3 vacío (el control) viajan 18 campos: el del CSRF, el token, la empresa, el uso
+    del CFDI, las condiciones, el motivo de autorización y el ajuste de IVA; el IVA y el SKU (spec
+    #86, aunque vaya vacío) de los 3 insumos; y las 5 partidas con cantidad (3 del cemento, la
+    arena y los guantes). Los «Total» que dicen lo mismo que sus partidas y el motivo del excedente
+    vacío (spec #78) no viajan. Con el tope en 18, un campo más sería «Bad Request (400)»: hoy
+    «0e0» viaja."""
+    settings.DATA_UPLOAD_MAX_NUMBER_FIELDS = 18
     g, ruta = caso
     pagina = abrir(navegador, g.compras, ruta, LAPTOP)
     cemento = _al_cemento(pagina)
@@ -668,7 +669,7 @@ def test_lo_que_vale_cero_no_viaja(navegador, caso, settings, escrito):
         pagina.get_by_role("button", name="Crear pedido").click()
 
     enviado = parse_qsl(peticion.value.post_data, keep_blank_values=True)
-    assert len(enviado) == 15, [nombre for nombre, _ in enviado]
+    assert len(enviado) == 18, [nombre for nombre, _ in enviado]
     pagina.wait_for_url(re.compile(r"/compras/pedidos/\d+/$"))
     assert _cemento_pedido(g) == sorted(
         [
