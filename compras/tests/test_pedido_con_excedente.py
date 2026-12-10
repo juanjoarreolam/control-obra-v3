@@ -13,39 +13,30 @@ from decimal import Decimal as D
 
 import pytest
 
-from compras import cotizaciones, pedidos
-from compras.cotizaciones import Precio
-from compras.models import EstadoDeRenglon, Pedido, RenglonDeRequisicion
+from compras import pedidos, saldo
+from compras.models import EstadoDeRenglon, Pedido
 from compras.tests import test_pedido_nuevo_por_insumo as nuevo
+from compras.tests import test_requisicion_enviada_por_insumo as requisicion
 from compras.tests.utiles import (
     MOTIVO_DE_AUTORIZACION,
+    MOTIVO_DEL_EXCEDENTE,
     cantidad_en_el_pedido_nuevo,
+    cemento_en_a_y_b,
     clave_en_el_pedido_nuevo,
-    requisitar,
 )
-from presupuesto.models import Insumo
 from tests.elementos import elemento, texto
 
 pytestmark = pytest.mark.django_db
 
 g, robledo, cemex = nuevo.g, nuevo.robledo, nuevo.cemex
 
-MOTIVO = "Se vende por tonelada entera"
+MOTIVO = MOTIVO_DEL_EXCEDENTE
 
 
 def _caso(g, cemex, a: str = "3", b: str | None = "1") -> tuple:
     """A (R-1, Muros E1) y B (R-2, Muros E2) con `a` y `b` TON por pedir; sin `b`, solo A.
     Da (A, B) como renglones de requisición (B None sin él)."""
-    Insumo.objects.filter(obra=g.obra, clave="MAT-CEM").update(unidad="TON")
-    requisitar(g, (g.muros(1), "MAT-CEM", a))
-    if b is not None:
-        requisitar(g, (g.muros(2), "MAT-CEM", b))
-    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(g.insumo("MAT-CEM"), D("195"))])
-    return _renglon(g, 1), _renglon(g, 2) if b is not None else None
-
-
-def _renglon(g, edificio: int) -> RenglonDeRequisicion:
-    return RenglonDeRequisicion.objects.get(partida=g.muros(edificio), insumo=g.insumo("MAT-CEM"))
+    return cemento_en_a_y_b(g, cemex, a, b)
 
 
 def _pedir(client, g, cemex, robledo, **cambios):
@@ -265,6 +256,56 @@ def test_se_piden_5_y_los_origenes_quedan_pedidos_con_lo_requisitado(client, g, 
     assert (a.estado, b.estado) == (EstadoDeRenglon.PEDIDO, EstadoDeRenglon.PEDIDO)
 
 
+def test_la_requisicion_dice_pedido_con_lo_requisitado_sin_el_excedente(client, g, cemex, robledo):
+    """Historia 24: el renglón de A en R-1 dice «Pedido» con sus 3 TON, como sin excedente."""
+    a, _ = _caso(g, cemex)
+    _pedir(client, g, cemex, robledo, total="5", motivo=MOTIVO)
+    client.force_login(g.residente)
+
+    html = requisicion._pantalla(client, a.requisicion, insumo=a.insumo_id, lote=a.lote_id)
+
+    assert requisicion._renglones(html) == [("Muros", "3 TON", "Pedido")]
+    assert "3.75" not in html
+    assert "xcedente" not in html
+    assert MOTIVO not in html
+
+
+def test_el_excedente_no_cambia_el_saldo_por_requisitar(client, g, cemex, robledo):
+    """Historia 26: Muros E1 explota 4 y A requisitó 3; pedir 3.75 lo deja en 1, no en 0.25."""
+    _caso(g, cemex)
+    assert saldo.de(g.muros(1), g.insumo("MAT-CEM")).por_requisitar == D("1")
+
+    _pedir(client, g, cemex, robledo, total="5", motivo=MOTIVO)
+
+    assert Pedido.objects.count() == 1
+    assert saldo.de(g.muros(1), g.insumo("MAT-CEM")).por_requisitar == D("1")
+
+
+def test_el_mismo_envio_con_excedente_dos_veces_crea_un_solo_pedido(client, g, cemex, robledo):
+    """Historia 34: el segundo envío del mismo formulario (spec #61) lleva al pedido del primero."""
+    a, b = _caso(g, cemex)
+    client.force_login(g.compras)
+    url = nuevo._url(g, cemex)
+    envio = nuevo._envio(
+        client,
+        url,
+        robledo,
+        **{
+            f"total-{clave_en_el_pedido_nuevo(g.insumo('MAT-CEM'))}": "5",
+            _motivo_del_cemento(g): MOTIVO,
+            "motivo_de_autorizacion": MOTIVO_DE_AUTORIZACION,
+        },
+    )
+
+    primero = client.post(url, envio)
+    segundo = client.post(url, envio)
+
+    assert (primero.status_code, segundo.status_code) == (302, 302)
+    assert segundo.url == primero.url
+    assert Pedido.objects.count() == 1
+    assert _pedido(a, b) == [(D("3.75"), D("0.75"), MOTIVO), (D("1.25"), D("0.25"), MOTIVO)]
+
+
 # Un renglón no puede llevar más de lo suyo si otro se queda corto.
 
 
@@ -455,6 +496,53 @@ def test_crear_con_un_excedente_negativo_o_de_toda_la_cantidad_se_rechaza(
                 dataclasses.replace(
                     en_a, cantidad=D("3.75"), excedente=D(excedente), motivo_del_excedente=MOTIVO
                 )
+            ],
+        )
+
+    assert not Pedido.objects.exists()
+
+
+def test_crear_guarda_el_motivo_solo_en_el_renglon_con_excedente(g, cemex, robledo):
+    """«Vacío sin excedente» (`RenglonDePedido.motivo_del_excedente`): A va justo con lo suyo y,
+    aunque traiga el motivo, no lo guarda; B, con excedente, sí."""
+    a, b = _caso(g, cemex)
+    en_a, en_b = _propuesta(g, cemex)
+
+    _crear(
+        g,
+        cemex,
+        robledo,
+        [
+            dataclasses.replace(en_a, motivo_del_excedente=MOTIVO),
+            dataclasses.replace(
+                en_b, cantidad=D("1.25"), excedente=D("0.25"), motivo_del_excedente=MOTIVO
+            ),
+        ],
+    )
+
+    assert _pedido(a, b) == [(D("3"), D("0"), ""), (D("1.25"), D("0.25"), MOTIVO)]
+
+
+def test_crear_con_dos_motivos_en_el_mismo_insumo_se_rechaza(g, cemex, robledo):
+    """El motivo es del insumo: el mismo en todos sus renglones con excedente, porque el detalle
+    del pedido y la sección de autorización leen uno (`InsumoDelPedido.motivo_del_excedente`).
+    El control, con el mismo motivo, se crea:
+    `test_crear_con_el_excedente_declarado_aparta_solo_lo_requisitado`."""
+    _caso(g, cemex)
+    en_a, en_b = _propuesta(g, cemex)
+
+    with pytest.raises(pedidos.PedidoRechazado, match="un solo motivo"):
+        _crear(
+            g,
+            cemex,
+            robledo,
+            [
+                dataclasses.replace(
+                    en_a, cantidad=D("3.75"), excedente=D("0.75"), motivo_del_excedente=MOTIVO
+                ),
+                dataclasses.replace(
+                    en_b, cantidad=D("1.25"), excedente=D("0.25"), motivo_del_excedente="Por tarima"
+                ),
             ],
         )
 

@@ -13,20 +13,20 @@ from decimal import Decimal as D
 import pytest
 from django.urls import reverse
 
-from compras import bolsa, cotizaciones
+from almacen import unidades
+from compras import bolsa, cotizaciones, pedidos
 from compras.cotizaciones import Precio
 from compras.forms_pedidos import SIN_MOTIVO_DEL_EXCEDENTE
-from compras.models import Pedido, RenglonDeRequisicion
+from compras.models import EstadoDeRenglon, Pedido, RenglonDeRequisicion
 from compras.tests import test_pedido_con_excedente as excedente
 from compras.tests import test_pedido_nuevo_por_insumo as nuevo
 from compras.tests import test_pedido_nuevo_por_lote_y_partida as por_lote
 from compras.tests.utiles import (
     MOTIVO_DE_AUTORIZACION,
     cantidad_en_el_pedido_nuevo,
+    cemento_en_a_y_b,
     clave_en_el_pedido_nuevo,
-    requisitar,
 )
-from presupuesto.models import Insumo
 from tests.elementos import elemento, texto
 
 pytestmark = pytest.mark.django_db
@@ -38,16 +38,9 @@ MOTIVO = excedente.MOTIVO
 
 def _con_arena(g, cemex) -> tuple:
     """A y B como en el caso, y la arena 0.8 m3 en R-2. Da (A, B)."""
-    Insumo.objects.filter(obra=g.obra, clave="MAT-CEM").update(unidad="TON")
-    requisitar(g, (g.muros(1), "MAT-CEM", "3"))
-    requisitar(g, (g.muros(2), "MAT-CEM", "1"), (g.muros(1), "MAT-ARE", "0.8"))
-    cotizaciones.capturar(
-        g.compras,
-        g.obra,
-        cemex,
-        [Precio(g.insumo("MAT-CEM"), D("195")), Precio(g.insumo("MAT-ARE"), D("380"))],
+    return cemento_en_a_y_b(
+        g, cemex, con_b=[(g.muros(1), "MAT-ARE", "0.8")], precios={"MAT-ARE": "380"}
     )
-    return excedente._renglon(g, 1), excedente._renglon(g, 2)
 
 
 def _seccion(html: str, g, clave: str) -> str:
@@ -218,3 +211,35 @@ def test_sin_excedente_el_detalle_no_lo_muestra(client, g, cemex, robledo):
     cemento = _del_insumo(_detalle(client, g, Pedido.objects.get()), a)
     assert "data-excedente-del-insumo" not in cemento
     assert "Pedido 4 TON" in texto(elemento(cemento, "[data-linea-del-pedido]"))
+
+
+# El excedente se escribe en cualquier unidad de compra del insumo (historia 14).
+
+
+def test_en_atados_de_3_bultos_el_excedente_se_divide_y_al_cancelar_vuelve_lo_requisitado(
+    client, g, cemex, robledo
+):
+    """A 10 y B 5 bultos, cotizados por atado de 3 bultos: lo por pedir es 3.3333333333 y
+    1.6666666667 atados, y el «Máx», 5. Con el total en 6, el atado de más se divide en proporción,
+    0.6666666667 y 0.3333333333, y se piden 4 y 2 atados. Los orígenes quedan pedidos con sus 10 y
+    5 bultos y, al cancelar, vuelven 10 y 5, no 12 y 6."""
+    atado = unidades.definir(g.compras, g.insumo("MAT-CEM"), "atado", D("3"))
+    a, b = cemento_en_a_y_b(g, cemex, "10", "5", en_ton=False, precio="585", unidad=atado)
+
+    respuesta = excedente._pedir(client, g, cemex, robledo, total="6", motivo=MOTIVO)
+
+    assert respuesta.status_code == 302
+    assert excedente._pedido(a, b) == [
+        (D("4"), D("0.6666666667"), MOTIVO),
+        (D("2"), D("0.3333333333"), MOTIVO),
+    ]
+    a.refresh_from_db()
+    b.refresh_from_db()
+    assert (a.cantidad_pedida, b.cantidad_pedida) == (D("10"), D("5"))
+    assert (a.estado, b.estado) == (EstadoDeRenglon.PEDIDO, EstadoDeRenglon.PEDIDO)
+
+    pedidos.cancelar(g.compras, Pedido.objects.get(), "Otro proveedor")
+
+    a.refresh_from_db()
+    b.refresh_from_db()
+    assert (a.por_pedir, b.por_pedir) == (D("10"), D("5"))

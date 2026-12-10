@@ -14,15 +14,15 @@ import pytest
 from django.urls import reverse
 from playwright.sync_api import expect
 
-from compras import cotizaciones, empresas, proveedores
-from compras.cotizaciones import Precio
+from compras import empresas, proveedores
 from compras.models import Pedido, RenglonDeRequisicion
 from compras.tests.test_por_insumo_en_navegador import _a_la_vista, _filtrar
 from compras.tests.utiles import (
     arboleda,
     cantidad_en_el_pedido_nuevo,
+    cemento_en_a_y_b,
     cemento_en_tres_lotes,
-    requisitar,
+    constructora_robledo,
 )
 from obras.tests.utiles import crear_administrador
 from tests.navegador import CELULAR, LAPTOP, abrir, ancho_de_la_pagina, dentro_de
@@ -233,12 +233,8 @@ def a_3_y_1():
     R-2, 1 bulto en Muros E2. El «Máx» del total es 4. Cemex lo cotiza a $195."""
     g = arboleda()
     cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
-    empresas.dar_de_alta(
-        crear_administrador(), "Constructora Robledo SA de CV", clave="CA", rfc="CAA010101AB1"
-    )
-    requisitar(g, (g.muros(1), "MAT-CEM", "3"))
-    requisitar(g, (g.muros(2), "MAT-CEM", "1"))
-    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(g.insumo("MAT-CEM"), D("195"))])
+    constructora_robledo()
+    cemento_en_a_y_b(g, cemex, en_ton=False)
     return g, reverse("compras:nuevo_pedido", args=[g.obra.pk]) + f"?proveedor={cemex.pk}"
 
 

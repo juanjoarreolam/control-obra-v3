@@ -16,25 +16,27 @@ import pytest
 from django.urls import reverse
 
 from almacen import libro
-from compras import bolsa, cotizaciones, empresas, pedidos, proveedores, recepciones
+from compras import bolsa, cotizaciones, pedidos, proveedores, recepciones
 from compras.cotizaciones import Precio
 from compras.models import EstadoDePedido, EstadoDeRenglon, RenglonDeRequisicion
 from compras.tests import test_directo_al_frente_por_insumo as directo
 from compras.tests import test_recibir_por_insumo as por_insumo
 from compras.tests.utiles import (
     MOTIVO_DE_AUTORIZACION,
+    MOTIVO_DEL_EXCEDENTE,
     arboleda,
+    cemento_en_a_y_b,
+    constructora_robledo,
     envio_de_devolver,
     kilo_del_cemento,
     requisitar,
 )
-from obras.tests.utiles import asignar, crear_administrador, crear_usuario
-from presupuesto.models import Insumo
+from obras.tests.utiles import asignar, crear_usuario
 from tests.elementos import texto
 
 pytestmark = pytest.mark.django_db
 
-MOTIVO = "Se vende por tonelada entera"
+MOTIVO = MOTIVO_DEL_EXCEDENTE
 
 
 @pytest.fixture
@@ -49,9 +51,7 @@ def cemex(g):
 
 @pytest.fixture
 def robledo():
-    return empresas.dar_de_alta(
-        crear_administrador(), "Constructora Robledo SA", clave="CA", rfc="CAA010101AB1"
-    )
+    return constructora_robledo()
 
 
 @pytest.fixture
@@ -64,11 +64,7 @@ def almacenista(g):
 @pytest.fixture
 def caso(g, cemex) -> tuple[RenglonDeRequisicion, RenglonDeRequisicion]:
     """A (R-1, Muros E1) con 3 TON por pedir y B (R-2, Muros E2) con 1; da (A, B)."""
-    Insumo.objects.filter(obra=g.obra, clave="MAT-CEM").update(unidad="TON")
-    requisitar(g, (g.muros(1), "MAT-CEM", "3"))
-    requisitar(g, (g.muros(2), "MAT-CEM", "1"))
-    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(g.insumo("MAT-CEM"), D("195"))])
-    return _renglon(g, 1), _renglon(g, 2)
+    return cemento_en_a_y_b(g, cemex)
 
 
 def _renglon(g, edificio: int) -> RenglonDeRequisicion:
@@ -344,6 +340,21 @@ def test_devolver_0_2_y_luego_0_3_deja_lo_mismo_que_0_5_de_una_vez(
     _devolver(client, almacenista, recepcion, "0.3")
 
     assert _por_pedir(a, b) == [D("0"), D("0.25")]
+
+
+def test_el_ejemplo_de_la_spec_2_5_requisitadas_2_703_pedidas_y_2_6_recibidas_no_vuelve_nada(
+    client, g, cemex, robledo, almacenista, archivos_en_memoria
+):
+    """Spec #78, «Comprometido»: al cerrar deja de contar 0.103, menos que el excedente de 0.203."""
+    a, _ = cemento_en_a_y_b(g, cemex, "2.5", None)
+    pedido = _pedido(g, cemex, robledo, {a: ("2.703", "0.203")})
+    _recibir(client, almacenista, pedido, archivos_en_memoria, "2.6")
+
+    recepciones.cerrar_con_faltante(g.compras, pedido, "Ya no llegó")
+
+    assert _sigue_pedido(pedido, a) == [D("2.6")]  # el pedido sí baja
+    assert _por_pedir(a) == [D("0")]
+    assert a.estado == EstadoDeRenglon.PEDIDO
 
 
 # En otra unidad de compra y en la bolsa, la misma regla.

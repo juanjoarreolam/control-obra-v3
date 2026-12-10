@@ -27,7 +27,8 @@ de un artículo de la bolsa (su **origen del pedido**), y al crearlo su cantidad
 unidad de su origen del pedido) deja de estar por pedir (`comprometido.apartar`). Se puede pedir
 menos de lo que falta; más, solo como **excedente del pedido** (spec #78): el renglón declara cuánto
 de su cantidad pasa de lo por pedir de su origen (`excedente`) y por qué (`motivo_del_excedente`,
-sin el que no se crea), y aparta solo lo demás, que debe completar lo por pedir; cuánto le toca a
+sin el que no se crea: el mismo en los renglones con excedente de su insumo del pedido, y sin
+excedente no se guarda), y aparta solo lo demás, que debe completar lo por pedir; cuánto le toca a
 cada renglón lo reparte quien pide (`reparto.con_excedente`). Lo que se necesita del origen del
 pedido (obra, descripción, unidad, factor, lo por pedir) lo da su adapter
 (`comprometido.OrigenDelPedido`): aquí no se pregunta de qué tipo es.
@@ -94,6 +95,7 @@ from almacen.unidades import Unidad, aplica
 from compras import bolsa, comparativo, comprometido, empresas, firmas_de_autorizacion
 from compras import pdf as pdf_de_pedido
 from compras.acceso import PEDIDOS
+from compras.insumo_del_pedido import insumos_para_contar
 from compras.models import (
     CAMPOS_DE_LA_FIRMA,
     ArticuloDeLaBolsa,
@@ -261,7 +263,10 @@ def crear(
             cotizacion=renglon.cotizacion,
             costo_de_opus=costo_de_opus,
             excedente=renglon.excedente,
-            motivo_del_excedente=(renglon.motivo_del_excedente or "").strip(),
+            # Vacío sin excedente, como el motivo de autorización bajo el umbral.
+            motivo_del_excedente=(renglon.motivo_del_excedente or "").strip()
+            if renglon.excedente
+            else "",
         )
         for renglon, costo_de_opus in zip(renglones, _costos_de_opus(renglones), strict=True)
     ]
@@ -504,6 +509,11 @@ def _validar(obra, renglones: list[Renglon]) -> None:
             origen.insumo_id is not None and aplica(unidad, origen.item)
         ):
             raise PedidoRechazado(f"«{unidad.nombre}» no es una unidad de «{origen.descripcion}».")
+    for insumo in insumos_para_contar(renglones):
+        # El motivo es del insumo del pedido: el detalle y la autorización leen uno.
+        motivos = {(r.motivo_del_excedente or "").strip() for r in insumo.renglones if r.excedente}
+        if len(motivos) > 1:
+            raise PedidoRechazado(f"El excedente de «{insumo.descripcion}» lleva un solo motivo.")
 
 
 def _validar_el_ajuste_de_iva(pedido: Pedido) -> None:

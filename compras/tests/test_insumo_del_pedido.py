@@ -8,6 +8,7 @@ Cemex cotiza el cemento a 195 el bulto y la arena a 380 el m3.
 
 from dataclasses import replace
 from decimal import Decimal as D
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,6 +16,7 @@ from compras import bolsa, cotizaciones, empresas, pedidos, proveedores
 from compras.cotizaciones import Precio
 from compras.insumo_del_pedido import (
     CARGADO_PARA_CONTAR,
+    InsumoDelPedido,
     insumos_del_pedido,
     insumos_para_contar,
 )
@@ -407,3 +409,27 @@ def test_para_contar_da_al_cemento_la_misma_clave(g, cemex, robledo, version, or
     contados = [i.clave for i in insumos_para_contar(llegan) if i.descripcion == "Cemento gris"]
 
     assert contados == [i.clave for i in _del_cemento(pedido)]
+
+
+# El excedente del pedido del insumo (spec #78): lo leen el detalle del pedido y la sección de
+# autorización, con la misma regla.
+
+
+def _con_excedente(*partes: tuple[str, str]) -> InsumoDelPedido:
+    """Un insumo del pedido con un renglón por (su parte del excedente, su motivo), en ese orden."""
+    return InsumoDelPedido(
+        tuple(SimpleNamespace(excedente=D(e), motivo_del_excedente=m) for e, m in partes)
+    )
+
+
+def test_el_excedente_del_insumo_suma_el_de_sus_renglones_con_el_motivo_del_primero_que_lo_lleva():
+    """El primer renglón no lleva excedente: su motivo no cuenta. Ni el del último."""
+    insumo = _con_excedente(("0", "Viejo"), ("0.75", "Por tonelada"), ("0.25", "Por tarima"))
+
+    assert (insumo.excedente, insumo.motivo_del_excedente) == (D("1.00"), "Por tonelada")
+
+
+def test_un_insumo_sin_excedente_no_lleva_motivo():
+    insumo = _con_excedente(("0", ""), ("0", ""))
+
+    assert (insumo.excedente, insumo.motivo_del_excedente) == (D("0"), "")
