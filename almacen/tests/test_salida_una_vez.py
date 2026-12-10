@@ -13,6 +13,7 @@ from almacen import libro, salidas, traspasos, unidades
 from almacen.tests.salida_una_vez import (
     FUERA_DE_EXPLOSION,
     REGISTRADA,
+    TRES_REGISTRADAS,
     YA_ENVIADA,
     YA_ENVIADAS,
     a_la_partida,
@@ -299,6 +300,13 @@ def _pantalla(g, cemento, cual: str) -> tuple[str, dict]:
     return a_varios_conceptos(g, cemento), cantidades(g, {1: "3", 2: "2", 3: "1"})
 
 
+def _lo_que_registra(g, cual: str) -> tuple[tuple[str, str], list[tuple]]:
+    """El mensaje y las salidas (partida, cantidad) que registra lo que manda `_pantalla`."""
+    if cual == "a una partida":
+        return REGISTRADA, [(g.muros(1), 3)]
+    return TRES_REGISTRADAS, [(g.muros(1), 3), (g.muros(2), 2), (g.muros(3), 1)]
+
+
 @pytest.mark.parametrize("token", [None, "no-es-un-token"], ids=["sin-token", "ilegible"])
 @pytest.mark.parametrize("cual", ["a una partida", "a varios conceptos"])
 def test_sin_token_o_con_uno_ilegible_caduco_y_no_se_registra_nada(
@@ -318,9 +326,11 @@ def test_sin_token_o_con_uno_ilegible_caduco_y_no_se_registra_nada(
     assert errores(respuesta) == [CADUCO]
     assert libro.existencia(cemento) == D(_EXISTENCIA[cual])
     assert not salidas.de_la_obra(g.obra).exists()
-    # Control: abierto de nuevo, se registra.
+    # Control: abierto de nuevo, se registra lo que manda.
     abierto = manda(almacenista, url, abierta(almacenista, url, datos))
-    assert abierto.redirect_chain and salidas.de_la_obra(g.obra).exists()
+    mensaje, salen = _lo_que_registra(g, cual)
+    assert mensajes(abierto) == [mensaje]
+    assert registradas(g) == salen
 
 
 def test_el_token_de_una_salida_de_cumbres_en_arboleda_caduca_y_no_lleva_a_ella(client, g, cemento):

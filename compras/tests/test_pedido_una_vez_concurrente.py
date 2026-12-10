@@ -25,7 +25,7 @@ from compras.tests import test_el_pedido_nuevo_una_vez as una_vez
 from compras.tests.utiles import cantidad_en_el_pedido_nuevo
 from cuentas import doble_envio
 from tests import hilos
-from tests.elementos import mensajes_con_su_nivel
+from tests.elementos import elemento, mensajes_con_su_nivel, texto
 from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
@@ -136,7 +136,8 @@ def test_si_el_primero_pide_8_tras_la_pregunta_del_segundo_este_ve_el_mensaje_y_
     otro = _abierto(clientes[0], a, cima, "8")
     rechazado = clientes[0].post(url, otro)
     assert rechazado.status_code == 200
-    assert "Rebasa lo por pedir: 2 bulto." in rechazado.content.decode()
+    error = texto(elemento(rechazado.content.decode(), "[data-error-del-campo]"))
+    assert error == "Rebasa lo por pedir: 2 bulto."
 
 
 def test_otro_formulario_enviado_cuando_ya_no_queda_nada_dice_que_no_hay_nada(a, cima):

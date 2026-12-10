@@ -57,4 +57,5 @@ def test_la_segunda_recepcion_a_la_vez_reparte_sobre_lo_que_deja_la_primera(
 
     assert primera.resultado().status_code == 302
     assert segunda.resultado().status_code == 302
+    assert pedido.recepciones.count() == 2
     assert por_insumo._recibido_del_cemento(g, pedido) == {1: D("4"), 2: D("6"), 3: D("4")}
