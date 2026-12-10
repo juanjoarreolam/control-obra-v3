@@ -24,7 +24,8 @@
   {% if form %}
     <section class="seccion formulario--angosto" aria-labelledby="capturar" data-capturar-gasto>
       <div class="seccion__cab"><h2 id="capturar">Capturar un gasto</h2></div>
-      {% include "_formulario.html" with form=form boton="Capturar el gasto" %}
+      {# Con su error, la captura trae lo mandado: data-trae-lo-mandado hace que cambiar el filtro de obra lo conserve, cambiado o no (static/js/recargar-al-elegir.js). #}
+      {% include "_formulario.html" with form=form boton="Capturar el gasto" trae_lo_mandado=form.errors %}
     </section>
   {% endif %}
 
