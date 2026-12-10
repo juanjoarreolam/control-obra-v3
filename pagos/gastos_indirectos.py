@@ -1,0 +1,135 @@
+"""Los gastos indirectos de una obra (spec #36, ADR 0030): lo que contabilidad carga a la bolsa de
+indirectos sin pasar por un pedido, ya pagado y sin IVA.
+
+    capturar(quien, obra, concepto, fecha, monto) -> GastoIndirecto
+    corregir(quien, gasto, concepto, fecha, monto) -> GastoIndirecto
+    quitar(quien, gasto)
+    de(usuario, obra=None) -> QuerySet[GastoIndirecto]   # los de las obras donde abre Pagos
+    GastoRechazado                                        # .porques: para quien lo intentó
+
+Un gasto lleva concepto (sin espacios alrededor), fecha y monto sin IVA. La fecha no puede ser
+futura, con el día en la hora de la app; sí puede ser de antes de la fecha de corte de la obra. El
+monto es mayor que cero, a centavos. Capturar, corregir y quitar vuelven a preguntar «Registrar
+pagos» en la obra del gasto, aquí y no solo en la pantalla, y solo ese permiso: no piden ver
+costos, que pide Pagos para entrar (`pagos.acceso`). Cada uno es todo o nada: un rechazo dice todos
+sus porqués y no cambia nada.
+
+Corregir cambia el concepto, la fecha y el monto, no la obra, y deja quién y cuándo lo corrigió;
+quitar lo borra, sin historial. Los dos toman primero el renglón del gasto: si alguien lo quitó
+mientras tanto, se rechazan.
+
+No es por pagar: ni lo por pagar ni el reporte de pagos lo leen. Carga la bolsa de indirectos de
+su obra (`pagos.bolsa_de_indirectos`): capturarlo, o corregir su monto hacia arriba, avisa si la
+deja rebasada; bajarlo, cambiar solo el concepto o la fecha, o quitarlo, no.
+"""
+
+import datetime
+from decimal import Decimal
+
+from django.db import transaction
+from django.db.models import QuerySet
+from django.utils import timezone
+
+from cuentas.acciones import Accion
+from cuentas.fechas import fecha as escrita
+from cuentas.permisos import puede
+from cuentas.pesos import CENTAVO
+from obras.models import Obra
+from pagos import acceso, bolsa_de_indirectos
+from pagos.models import GastoIndirecto
+
+_LARGO_DEL_CONCEPTO = GastoIndirecto._meta.get_field("concepto").max_length
+
+
+class GastoRechazado(Exception):
+    """El gasto no se guarda ni se quita; los porqués son para quien lo intentó."""
+
+    def __init__(self, porques: list[str]):
+        super().__init__(" ".join(porques))
+        self.porques = porques
+
+
+def de(usuario, obra: Obra | None = None) -> QuerySet[GastoIndirecto]:
+    """Los gastos de las obras donde `usuario` abre Pagos (`acceso.PAGOS`), o solo los de `obra`
+    si la abre: por obra y, en cada una, por fecha."""
+    gastos = GastoIndirecto.objects.filter(obra__in=acceso.PAGOS.obras_donde_abre(usuario))
+    if obra is not None:
+        gastos = gastos.filter(obra=obra)
+    return gastos.select_related("obra", "capturado_por").order_by(
+        "obra__nombre", "obra", "fecha", "pk"
+    )
+
+
+@transaction.atomic
+def capturar(
+    quien, obra: Obra, concepto: str, fecha: datetime.date, monto: Decimal
+) -> GastoIndirecto:
+    if not puede(quien, Accion.REGISTRAR_PAGOS, obra):
+        raise GastoRechazado([f"No puedes capturar gastos indirectos en {obra}."])
+    concepto = _exigir(concepto, fecha, monto)
+    gasto = GastoIndirecto.objects.create(
+        obra=obra, concepto=concepto, fecha=fecha, monto=monto, capturado_por=quien
+    )
+    _avisar_si_rebasa(quien, gasto)
+    return gasto
+
+
+@transaction.atomic
+def corregir(
+    quien, gasto: GastoIndirecto, concepto: str, fecha: datetime.date, monto: Decimal
+) -> GastoIndirecto:
+    gasto = _tomar(quien, gasto)
+    antes = gasto.monto
+    gasto.concepto = _exigir(concepto, fecha, monto)
+    gasto.fecha, gasto.monto, gasto.capturado_por = fecha, monto, quien
+    gasto.save()
+    if monto > antes:
+        _avisar_si_rebasa(quien, gasto)
+    return gasto
+
+
+@transaction.atomic
+def quitar(quien, gasto: GastoIndirecto) -> None:
+    _tomar(quien, gasto).delete()
+
+
+def _avisar_si_rebasa(quien, gasto: GastoIndirecto) -> None:
+    bolsa_de_indirectos.avisar_si_rebasa(
+        quien, gasto.obra, por=f"el gasto indirecto «{gasto.concepto}»"
+    )
+
+
+def _tomar(quien, gasto: GastoIndirecto) -> GastoIndirecto:
+    """El gasto como está ahora, con su renglón tomado, si `quien` registra pagos en su obra."""
+    tomado = GastoIndirecto.objects.select_for_update(of=("self",)).filter(pk=gasto.pk).first()
+    if tomado is None:
+        raise GastoRechazado(
+            [f"El gasto indirecto «{gasto.concepto}» ya no existe: alguien lo quitó."]
+        )
+    if not puede(quien, Accion.REGISTRAR_PAGOS, tomado.obra):
+        raise GastoRechazado(
+            [f"No puedes corregir ni quitar los gastos indirectos de {tomado.obra}."]
+        )
+    return tomado
+
+
+def _exigir(concepto: str, fecha: datetime.date, monto: Decimal) -> str:
+    """El concepto sin espacios alrededor, si el gasto se puede guardar así; si no,
+    `GastoRechazado` con todos los porqués."""
+    concepto = concepto.strip()
+    porques = []
+    if not concepto:
+        porques.append("Escribe el concepto del gasto indirecto.")
+    elif len(concepto) > _LARGO_DEL_CONCEPTO:
+        porques.append(f"El concepto va en {_LARGO_DEL_CONCEPTO} caracteres a lo más.")
+    if fecha > timezone.localdate():
+        porques.append(
+            f"El {escrita(fecha)} aún no llega: el gasto indirecto se captura ya pagado."
+        )
+    if monto <= 0:
+        porques.append("El monto del gasto indirecto debe ser mayor que cero.")
+    if monto != monto.quantize(CENTAVO):
+        porques.append("El monto del gasto indirecto va a centavos: con dos decimales a lo más.")
+    if porques:
+        raise GastoRechazado(porques)
+    return concepto

@@ -1,11 +1,13 @@
 """La nómina de la mano de obra propia (ADR 0015): lo que salió de la empresa para la cuadrilla
-de cada maistro mayor, por semana de la obra, y lo pagado antes de usar la app. Sin estados,
-sin autorización y sin pago en la app: solo el último valor con quién y cuándo."""
+de cada maistro mayor, por semana de la obra, y lo pagado antes de usar la app; y las cuotas de
+mano de obra de cada mes (spec #36). Sin estados, sin autorización y sin pago en la app: solo el
+último valor con quién y cuándo."""
 
 from django.conf import settings
 from django.db import models
 
 from cuentas.fechas import fecha
+from cuentas.pesos import pesos
 from obras.models import Maistro, Obra
 
 
@@ -69,3 +71,44 @@ class NominaPrevia(models.Model):
 
     def __str__(self) -> str:
         return f"Nómina previa de {self.obra} al {fecha(self.fecha)}: ${self.monto}"
+
+
+class CuotaDeManoDeObra(models.Model):
+    """Lo pagado en un mes de un tipo de cuota (IMSS, Infonavit o impuesto sobre nómina) por la
+    mano de obra de una obra, ya repartido entre obras (spec #36), guardado con la fecha del día
+    1 del mes. Cubre a la mano de obra propia y a las cuadrillas de los destajos.
+
+    A lo más una por obra, mes y tipo, de cero o más, y solo de meses que ya empezaron (los de
+    antes de la app también). Se cambia o se borra sin historial: guarda quién y cuándo la
+    capturó por última vez. Para leerla o guardarla usa `nomina.cuotas`."""
+
+    class Tipo(models.TextChoices):
+        IMSS = "imss", "IMSS"
+        INFONAVIT = "infonavit", "Infonavit"
+        IMPUESTO_SOBRE_NOMINA = "isn", "Impuesto sobre nómina"
+
+    obra = models.ForeignKey(Obra, on_delete=models.PROTECT, related_name="+")
+    mes = models.DateField(help_text="El día 1 del mes.")
+    tipo = models.CharField(max_length=10, choices=Tipo.choices)
+    monto = models.DecimalField(max_digits=16, decimal_places=2)
+    capturada_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    capturada_en = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "cuota de mano de obra"
+        verbose_name_plural = "cuotas de mano de obra"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["obra", "mes", "tipo"], name="una_cuota_por_mes_y_tipo"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(monto__gte=0), name="cuota_sin_monto_negativo"
+            ),
+            models.CheckConstraint(condition=models.Q(mes__day=1), name="cuota_del_dia_1_del_mes"),
+        ]
+
+    def __str__(self) -> str:
+        de_quien = f"{self.get_tipo_display()} de {self.obra}"
+        return f"{de_quien}, mes del {fecha(self.mes)}: {pesos(self.monto)}"

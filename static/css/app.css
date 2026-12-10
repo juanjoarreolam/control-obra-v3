@@ -1914,7 +1914,10 @@ body:has(form[data-edicion]) [data-enviar] { display: none; }
 
 /* Bolsa de la obra: sin montos (quien pide) no hay panel lateral. */
 @media (min-width: 64rem) { .hoja.hoja--sola { grid-template-columns: minmax(0, 1fr); } }
-.campos--bolsa > div:has(textarea), .campos--bolsa > .errorlist { grid-column: 1 / -1; }
+.campos--bolsa > div:has(textarea), .campos--bolsa > .errorlist, .campos--bolsa > .campos__bolsa { grid-column: 1 / -1; }
+/* Las opciones de la bolsa van una junto a otra; cada radio con su texto lo acomoda la regla común
+   de `.formulario label:has(> input[type="radio"])`. */
+.campos__opciones { display: flex; flex-wrap: wrap; gap: 0.375rem 1.25rem; }
 details.desglose > summary { width: fit-content; }
 details.desglose[open] > .tabla { margin-top: 0.25rem; }
 

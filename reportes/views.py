@@ -1,7 +1,9 @@
-"""Pantallas del reporte de costo (ADR 0016), del reporte de la bolsa y del de ahorro de compra.
+"""Pantallas del reporte de costo (ADR 0016), del reporte de la bolsa, del de ahorro de compra y de
+la consulta de la bolsa de indirectos.
 
     obra     -> la vista de la obra: por tipo de insumo, el cuadre del almacén, la bolsa, los
-                contratistas y la nómina, acumulados al día que se pide (`?al=`, hoy por omisión)
+                indirectos, los contratistas y la nómina, acumulados al día que se pide (`?al=`,
+                hoy por omisión)
     partidas -> por partida de control, de la obra, de un tipo (`?tipo=vivienda`, si la obra trae
                 los dos), de un presupuesto (`?presupuesto=`) o de un lote (`?lote=`, que pone su
                 presupuesto; si llega con otro presupuesto, se ve ese presupuesto); un
@@ -12,6 +14,10 @@
                 pide; `bolsa_excel` es lo mismo en un libro, para quien abre la pantalla
     ahorro   -> el reporte de ahorro de compra (`reportes.ahorro_de_compra`), de hoy: no se elige
                 fecha; `ahorro_excel` es lo mismo en un libro, para quien abre la pantalla
+    indirectos -> la bolsa de indirectos de la obra (`pagos.bolsa_de_indirectos`), de hoy: su
+                  total, lo cargado, lo disponible, sus gastos y sus artículos, sin Excel. La
+                  abre quien abre el reporte de costo de la obra (`acceso.REPORTE_DE_COSTO`);
+                  403 si no, o si envía algo
 
 Las tres primeras son vistas hermanas del mismo reporte: comparten ese día y se navegan con las
 pestañas de arriba.
@@ -39,6 +45,7 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 from obras.models import Obra
+from pagos import bolsa_de_indirectos
 from presupuesto import vigente
 from presupuesto.acceso import PARTIDAS
 from presupuesto.hoja_de_excel import descarga
@@ -188,6 +195,20 @@ def ahorro_excel(request, obra_pk):
     obra = _del_ahorro(request, obra_pk)
     libro = excel.de_ahorro_de_compra(ahorro_de_compra.reporte(obra))
     return descarga(libro, f"ahorro-de-compra-{slugify(obra.nombre)}.xlsx")
+
+
+def indirectos(request, obra_pk):
+    obra = get_object_or_404(Obra, pk=obra_pk)
+    acceso.REPORTE_DE_COSTO.exigir(request.user, obra, envia=request.method == "POST")
+    return render(
+        request,
+        "reportes/indirectos.html",
+        {
+            "obra": obra,
+            "bolsa": bolsa_de_indirectos.de(obra),
+            "de_toda_la_obra": notas.BOLSA_DE_INDIRECTOS_DE_TODA_LA_OBRA,
+        },
+    )
 
 
 def _liga(nombre: str, obra, **filtros) -> str:

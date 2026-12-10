@@ -11,7 +11,8 @@ pide al almacén), los bloques se recorren uno a uno con una revisión al final
 lo escrito (`static/js/otra-unidad.js`; sin JavaScript, la página de unidades, que regresa al
 paso). Ninguna pantalla de requisiciones
 muestra montos: solo cantidades. En la bolsa de la obra, los montos
-(total, comprometido, disponible) solo llegan a la plantilla de quien puede `VER_BOLSA`.
+(total, comprometido, disponible) solo llegan a la plantilla de quien puede `VER_BOLSA`. Ahí
+mismo se piden los artículos de indirectos (spec #36), que no cuentan en esos montos.
 
 La requisición propuesta (`compras.propuestas`) usa las mismas pantallas que el borrador: la ve,
 cambia, envía o descarta quien puede `EDITAR_REQUISICIONES` en la obra (no tiene dueño). Sin
@@ -96,6 +97,7 @@ from compras.models import (
     DECIMALES_DE_LA_CAPTURA,
     SIN_ENVIAR,
     ArticuloDeLaBolsa,
+    BolsaDelArticulo,
     EstadoDeRenglon,
     RenglonDeRequisicion,
     Requisicion,
@@ -557,15 +559,21 @@ def _en_el_lote(request) -> str:
 
 
 def bolsa_de_la_obra(request, obra_pk, form=None):
-    """Lo pedido contra la bolsa, el formulario para pedir y, a quien puede, sus montos."""
+    """Lo pedido a la bolsa de la obra y a la de indirectos, el formulario para pedir y, a quien
+    puede, los montos de la bolsa de la obra. Quien ve todas las requisiciones ve todos los
+    artículos; quien ve los montos de la bolsa de la obra, además de los suyos, los de esa bolsa;
+    los demás, los suyos."""
     obra = get_object_or_404(Obra, pk=obra_pk)
     pide = BOLSA.exigir(request.user, obra)
     ve_montos = puede(request.user, Accion.VER_BOLSA, obra)
     articulos = ArticuloDeLaBolsa.objects.filter(obra=obra).select_related(
         "pedido_por", "resuelto_por"
     )
-    if not (ve_montos or ve_todas_las_requisiciones(request.user, obra)):
-        articulos = articulos.filter(pedido_por=request.user)
+    if not ve_todas_las_requisiciones(request.user, obra):
+        los_que_ve = Q(pedido_por=request.user)
+        if ve_montos:
+            los_que_ve |= Q(bolsa=BolsaDelArticulo.OBRA)
+        articulos = articulos.filter(los_que_ve)
     contexto = {
         "obra": obra,
         "articulos": articulos.order_by("-numero")[:200],
@@ -593,6 +601,7 @@ def pedir_a_la_bolsa(request, obra_pk):
                 form.cleaned_data["unidad"],
                 form.cleaned_data["cantidad"],
                 nota=form.cleaned_data["nota"],
+                bolsa=form.cleaned_data["bolsa"],
             )
         except bolsa.BolsaRechazada as error:
             form.add_error(None, str(error))

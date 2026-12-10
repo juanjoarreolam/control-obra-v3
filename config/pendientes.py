@@ -49,6 +49,7 @@ el usuario puede `VER_COSTOS` en la obra; si no, va cuántos. Las firmas son las
 orden, y al final la que falta (de quien ve el pendiente: «Tú»).
 """
 
+import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -506,20 +507,25 @@ def _armar_por_pedir(consulta, quien: _Quien) -> list[Pendiente]:
 
     pendientes = []
     for obra in obras:
-        de_requisiciones, de_la_bolsa = requisiciones[obra.pk], articulos[obra.pk]
+        de_requisiciones, de_las_bolsas = requisiciones[obra.pk], articulos[obra.pk]
+        # Los de indirectos (spec #36) van aparte de los de la bolsa de la obra.
+        de_indirectos = [a for a in de_las_bolsas if a.de_indirectos]
+        de_la_bolsa = [a for a in de_las_bolsas if not a.de_indirectos]
         renglones = sum(r.por_pedir for r in de_requisiciones)
-        n = renglones + len(de_la_bolsa)
+        n = renglones + len(de_las_bolsas)
         partes = []
         if renglones:
             partes.append(f"{renglones} de requisición")
         if de_la_bolsa:
             partes.append(f"{len(de_la_bolsa)} de la bolsa de la obra")
+        if de_indirectos:
+            partes.append(f"{len(de_indirectos)} de la bolsa de indirectos")
         desde = min(
             [r.enviada_en or r.creada_en for r in de_requisiciones]
-            + [a.creado_en for a in de_la_bolsa]
+            + [a.creado_en for a in de_las_bolsas]
         )
         solicitantes = {r.pedida_por for r in de_requisiciones} | {
-            a.pedido_por for a in de_la_bolsa
+            a.pedido_por for a in de_las_bolsas
         }
         pendientes.append(
             Pendiente(
@@ -527,7 +533,9 @@ def _armar_por_pedir(consulta, quien: _Quien) -> list[Pendiente]:
                 folio="Por pedir",
                 que="Renglones por pedir",
                 titulo=_lista(
-                    [r.folio for r in de_requisiciones] + (["Bolsa"] if de_la_bolsa else [])
+                    [r.folio for r in de_requisiciones]
+                    + (["Bolsa"] if de_la_bolsa else [])
+                    + (["Indirectos"] if de_indirectos else [])
                 ),
                 detalle=" · ".join(partes),
                 cifra=str(n),
@@ -1067,9 +1075,18 @@ def _resumen(textos: Iterable[str]) -> str:
 
 
 def _lista(textos: list[str], hasta: int = 3) -> str:
-    """«R-12, R-14 y Bolsa»; con más de `hasta`, «R-12, R-14, R-15 y 2 más»."""
+    """«R-12, R-14 y Bolsa», o «Bolsa e Indirectos»; con más de `hasta`, «R-12, R-14, R-15 y 2
+    más»."""
     if len(textos) <= 1:
         return "".join(textos)
     if len(textos) <= hasta:
-        return f"{', '.join(textos[:-1])} y {textos[-1]}"
+        return f"{', '.join(textos[:-1])} {_y(textos[-1])} {textos[-1]}"
     return f"{', '.join(textos[:hasta])} y {len(textos) - hasta} más"
+
+
+_SONIDO_DE_I = re.compile(r"h?[ií](?![aeiouáéíóú])", re.IGNORECASE)
+
+
+def _y(siguiente: str) -> str:
+    """«e» antes de lo que empieza con el sonido de la «i» («Indirectos», «Hilos», no «Hierro»)."""
+    return "e" if _SONIDO_DE_I.match(siguiente) else "y"

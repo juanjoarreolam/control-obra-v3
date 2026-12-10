@@ -36,7 +36,8 @@
 // persona cambió a mano (sin los ocultos, los archivos, las contraseñas ni el token). La página que
 // llega tras el cambio ya no lleva la marca, y ahí vale la regla de arriba. La pone la pantalla solo
 // cuando pinta el error (programa/en_masa.html, «Programar en varios lotes»; presupuesto/revisar.html,
-// el formulario de publicar tras un rechazo, ticket #701).
+// el formulario de publicar tras un rechazo, ticket #701; pagos/gastos_indirectos.html, la captura
+// del gasto indirecto, que la pide a templates/_formulario.html con `trae_lo_mandado`).
 //
 // Lo conservado sigue tras un rechazo (ticket #741): la carga que trae una captura con la marca y
 // llega por un envío no olvida lo anotado, ni lo pone, porque la página ya trae lo que se mandó. El

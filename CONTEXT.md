@@ -496,7 +496,7 @@ Encargado de una cuadrilla de mano de obra propia, con nombre y categoría en te
 _Avoid_: Maestro de obra, encargado, cabo
 
 **Nómina semanal**:
-El monto que la empresa pagó en una semana de la obra a la cuadrilla de un maistro mayor, sin desglose; lo captura recursos humanos, a lo más uno por obra, maistro y semana, y lo edita cuando quiere, sin autorización ni pago en la app. Es el costo real de la mano de obra propia.
+El monto que la empresa pagó en una semana de la obra a la cuadrilla de un maistro mayor, sin desglose; lo captura recursos humanos, a lo más uno por obra, maistro y semana, y lo edita cuando quiere, sin autorización ni pago en la app. Es costo real de la mano de obra propia, junto con la nómina previa y las cuotas de mano de obra.
 _Avoid_: Lista de raya, raya, nómina (a secas: la fiscal se lleva fuera)
 
 **Nómina previa**:
@@ -591,11 +591,11 @@ Consulta por obra que compara el costo real contra el presupuesto ganado, en tre
 _Avoid_: Reporte físico-financiero (sin cobro al cliente son las mismas dos curvas), costos (a secas)
 
 **Bolsa de indirectos**:
-Monto para los gastos indirectos de una obra (oficina de campo, sueldos del personal de obra, fianzas): un % que dirección fija sobre el importe de Opus de los presupuestos vigentes. Se carga con artículos de indirectos, que se piden como los de la bolsa de la obra, y con gastos indirectos; cuenta en el costo real como renglón propio y no toca el % físico.
+Monto para los gastos indirectos de una obra (oficina de campo, sueldos del personal de obra, fianzas): un % que dirección fija en la casa de la obra, de 0 a 100 con dos decimales, sobre el importe de Opus de los presupuestos vigentes sin la bolsa de la obra (vivienda y urbanización juntos, el de cada concepto y no la explosión), redondeado a centavos. Sigue a los presupuestos vigentes, y en una obra que no lo ha fijado el % es 0. Se carga con artículos de indirectos, que se piden como los de la bolsa de la obra, y con gastos indirectos; cuenta en el costo real como renglón propio y no toca el % físico.
 _Avoid_: Indirectos de Opus (la app no importa el sobrecosto), bolsa (a secas: es la de la obra)
 
 **Gasto indirecto**:
-Gasto de una obra que no pasa por un pedido (la renta de la oficina, un sueldo, una fianza), que contabilidad captura con concepto, fecha y monto y se carga a la bolsa de indirectos.
+Gasto de una obra que no pasa por un pedido (la renta de la oficina, un sueldo, una fianza), que contabilidad captura en Pagos ya pagado, con concepto, fecha y monto sin IVA, y se carga a la bolsa de indirectos. No es por pagar: no sale en lo por pagar ni en el reporte de pagos.
 _Avoid_: Gasto (a secas)
 
 **Cuotas de mano de obra**:

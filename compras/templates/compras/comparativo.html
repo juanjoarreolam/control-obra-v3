@@ -22,7 +22,7 @@
   <div class="titulo">
     <h1>{{ c.item.descripcion }}</h1>
     <p class="titulo__meta">
-      {% if c.es_de_la_bolsa %}<span class="folio">{{ c.item.folio }}</span><span>Bolsa de la obra</span>{% else %}<span class="folio">{{ c.item.clave }}</span>{% endif %}
+      {% if c.es_de_la_bolsa %}<span class="folio">{{ c.item.folio }}</span><span data-bolsa>{{ c.item.marca|capfirst }}</span>{% else %}<span class="folio">{{ c.item.clave }}</span>{% endif %}
       {% if c.elegida %}<span class="listo">Listo para pedir a {{ c.elegida.proveedor }}</span>{% endif %}
       <span class="titulo__cifra" data-por-pedir>{{ c.cantidad|cifra }} {{ c.unidad }} por pedir</span>
       {% if c.costo_de_opus is not None %}<span>Costo de Opus ${{ c.costo_de_opus|floatformat:"2g" }} / {{ c.unidad }} (solo referencia)</span>{% endif %}

@@ -6,6 +6,9 @@
     semanal        -> la nómina semanal de una obra en una semana (`?semana=`, por omisión la en
                       curso; nunca una futura): un renglón por maistro, guardada en masa
     previa         -> la nómina previa de la obra: fecha y monto
+    cuotas         -> las cuotas de mano de obra de una obra en un mes (`?mes=AAAA-MM`, por omisión
+                      el en curso; nunca uno que no ha empezado): IMSS, Infonavit e impuesto sobre
+                      nómina, guardadas en masa
     comparacion    -> pagado contra valor ganado de mano de obra: las semanas en filas con cada
                       maistro, los acumulados y el total de la obra; en el celular, una semana a
                       la vez (`?semana=`, por omisión la en curso)
@@ -13,14 +16,15 @@
 Los maistros los mantiene quien tiene «mantener los maistros» (`nomina.maistros`) en alguna obra
 (recursos humanos y control de obra de serie); solo los pone y los quita en esas obras, y solo
 edita o da de baja un maistro que esté en alguna de ellas o en ninguna obra (403 si no). La
-nómina semanal y la previa las captura quien tiene «capturar la nómina» en la obra (recursos
-humanos de serie) y las ve, sin formulario, quien tiene «ver la nómina»; los montos pagados no
-piden «ver costos» (ADR 0015). La comparación la ve quien tiene «ver la nómina»; el valor ganado
-y la diferencia, solo si además ve costos. Quién abre y quién edita cada familia lo responde
-`nomina.acceso`; qué maistro corrige cada quien, por registro, se decide aquí.
+nómina semanal, la previa y las cuotas las captura quien tiene «capturar la nómina» en la obra
+(recursos humanos de serie) y las ve, sin formulario, quien tiene «ver la nómina»; los montos
+pagados no piden «ver costos» (ADR 0015). La comparación la ve quien tiene «ver la nómina»; el
+valor ganado y la diferencia, solo si además ve costos. Quién abre y quién edita cada familia lo
+responde `nomina.acceso`; qué maistro corrige cada quien, por registro, se decide aquí.
 """
 
 import datetime
+import re
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
@@ -34,9 +38,15 @@ from cuentas.fechas import fecha
 from cuentas.permisos import puede
 from nomina import acceso
 from nomina import comparacion as nomina_comparacion
+from nomina import cuotas as nomina_cuotas
 from nomina import previa as nomina_previa
 from nomina import semanal as nomina_semanal
-from nomina.forms import FormularioDeLaPrevia, FormularioDeLaSemana, FormularioDeMaistro
+from nomina.forms import (
+    FormularioDeLaPrevia,
+    FormularioDeLasCuotas,
+    FormularioDeLaSemana,
+    FormularioDeMaistro,
+)
 from obras import maistros as catalogo
 from obras.models import Maistro, Obra
 from programa import semanas
@@ -118,7 +128,8 @@ def semanal(request, obra_pk):
             except nomina_semanal.NominaRechazada as rechazo:
                 error = str(rechazo)
             else:
-                _avisar_lo_guardado(request, semana, guardado)
+                de_la_semana = f"Nómina de la semana del {fecha(semana.inicio)}"
+                _avisar_lo_guardado(request, de_la_semana, "guardada", guardado)
                 return redirect(_url_de_la_semana(obra, semana))
         else:
             error = "Revisa los montos marcados: no se guardó nada."
@@ -168,6 +179,43 @@ def previa(request, obra_pk):
         "con_saldo_inicial": nomina_previa.fecha_propuesta(obra) is not None,
     }
     return render(request, "nomina/previa.html", contexto)
+
+
+def cuotas(request, obra_pk):
+    obra, captura = _nomina_de_la_obra(request, obra_pk)
+    en_curso = nomina_cuotas.mes_de(timezone.localdate())
+    mes = _mes_pedido(request.GET.get("mes"), en_curso)
+    renglones = nomina_cuotas.del_mes(obra, mes)
+    datos = request.POST if request.method == "POST" else None
+    form = FormularioDeLasCuotas(datos, renglones=renglones) if captura else None
+    error = ""
+    if datos is not None:
+        if form.is_valid():
+            try:
+                guardado = nomina_cuotas.guardar(request.user, obra, mes, form.montos())
+            except nomina_cuotas.CuotasRechazadas as rechazo:
+                error = str(rechazo)
+            else:
+                de_las_cuotas = f"Cuotas de {nomina_cuotas.escrito(mes)}"
+                _avisar_lo_guardado(request, de_las_cuotas, "guardadas", guardado)
+                return redirect(_url_del_mes(obra, mes))
+        else:
+            error = "Revisa los montos marcados: no se guardó nada."
+    contexto = {
+        "obra": obra,
+        "mes": mes,
+        "escrito": nomina_cuotas.escrito(mes),
+        "en_curso": mes == en_curso,
+        "anterior": _url_del_mes(obra, nomina_cuotas.anterior(mes)),
+        "siguiente": _url_del_mes(obra, nomina_cuotas.siguiente(mes)) if mes < en_curso else "",
+        "al_en_curso": _url_del_mes(obra, en_curso) if mes < en_curso else "",
+        "filas": form.con_campos() if form else [(r, None) for r in renglones],
+        "total": sum(r.monto for r in renglones if r.monto is not None),
+        "con_montos": any(r.monto is not None for r in renglones),
+        "captura": captura,
+        "error": error,
+    }
+    return render(request, "nomina/cuotas.html", contexto)
 
 
 def comparacion(request, obra_pk):
@@ -245,18 +293,39 @@ def _pedida(obra: Obra, pedida: str | None, en_curso: Semana) -> Semana:
     return semana
 
 
+def _mes_pedido(pedido: str | None, en_curso: datetime.date) -> datetime.date:
+    """El mes de `?mes=` (AAAA-MM), como su día 1; el en curso si no viene. 404 si no es un mes
+    o si aún no empieza."""
+    if not pedido:
+        return en_curso
+    if not re.fullmatch(r"\d{4}-\d{2}", pedido):
+        raise Http404
+    try:
+        mes = datetime.date.fromisoformat(f"{pedido}-01")
+    except ValueError:
+        raise Http404 from None
+    if mes > en_curso:
+        raise Http404
+    return mes
+
+
+def _url_del_mes(obra: Obra, mes: datetime.date) -> str:
+    return f"{reverse('nomina:cuotas', args=[obra.pk])}?mes={mes:%Y-%m}"
+
+
 def _url_de_la_semana(obra: Obra, semana: Semana) -> str:
     return f"{reverse('nomina:semanal', args=[obra.pk])}?semana={semana.inicio.isoformat()}"
 
 
-def _avisar_lo_guardado(request, semana: Semana, guardado) -> None:
+def _avisar_lo_guardado(request, que: str, participio: str, resultado) -> None:
+    """«<que> <participio>: 2 montos y 1 borrado.», o «<que>: sin cambios.»; `resultado`, lo que
+    devolvió el guardado en masa (`.guardadas` y `.borradas`)."""
     partes = []
-    if n := len(guardado.guardadas):
+    if n := len(resultado.guardadas):
         partes.append("1 monto" if n == 1 else f"{n} montos")
-    if n := guardado.borradas:
+    if n := resultado.borradas:
         partes.append("1 borrado" if n == 1 else f"{n} borrados")
-    de_la_semana = f"Nómina de la semana del {fecha(semana.inicio)}"
     if partes:
-        messages.success(request, f"{de_la_semana} guardada: {' y '.join(partes)}.")
+        messages.success(request, f"{que} {participio}: {' y '.join(partes)}.")
     else:
-        messages.info(request, f"{de_la_semana}: sin cambios.")
+        messages.info(request, f"{que}: sin cambios.")

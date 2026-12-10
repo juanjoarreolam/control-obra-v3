@@ -1,9 +1,12 @@
 """Bolsa de la obra: monto para herramienta menor, equipo de seguridad y lo no presupuestado.
 
     de(obra) -> Bolsa(total, comprometido, disponible, rebasada, herramientas)
-    pedir(quien, obra, descripcion, unidad, cantidad, nota="") -> ArticuloDeLaBolsa («B-n»)
-    por_pedir(obra)                      -> los artículos que compras tiene por cotizar y pedir
-    articulos(obra)                      -> todos los de la obra, con quién los pidió
+    pedir(quien, obra, descripcion, unidad, cantidad, nota="", bolsa=OBRA)
+                                         -> ArticuloDeLaBolsa («B-n»), de la bolsa de la obra o
+                                            de la de indirectos (`BolsaDelArticulo`)
+    por_pedir(obra)                      -> los artículos de las dos bolsas que compras tiene por
+                                            cotizar y pedir
+    articulos(obra, bolsa=OBRA)          -> todos los de esa bolsa, con quién los pidió
     cancelar(quien, articulo, motivo)    # quien lo pidió, mientras esté por pedir
     rechazar(quien, articulo, motivo)    # compras; avisa a quien lo pidió
     avisar_si_rebasa(quien, obra, por=…) # tras comprometer más
@@ -19,6 +22,10 @@ su fila.
 El total es la suma del importe explotado de los insumos en `(%)mo` (que aportan importe y no
 cantidad) de los presupuestos vigentes de la obra: cambia solo al publicar una versión. Una
 bolsa por obra, sin partida ni lote.
+
+Los artículos de indirectos (spec #36) se piden, se cancelan y se rechazan aquí como los de la
+bolsa de la obra, con la misma numeración y la marca de su bolsa, pero no cuentan en ella: ni en
+lo comprometido, ni en su aviso de rebase. La bolsa de indirectos que cargan vive en `pagos`.
 """
 
 from collections.abc import Callable
@@ -31,7 +38,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from compras.acceso import BOLSA
-from compras.models import ArticuloDeLaBolsa, EstadoDeRenglon
+from compras.models import ArticuloDeLaBolsa, BolsaDelArticulo, EstadoDeRenglon
 from cuentas.acciones import Accion
 from obras import avisos
 from obras.models import Obra
@@ -105,11 +112,21 @@ class BolsaRechazada(Exception):
 
 @transaction.atomic
 def pedir(
-    quien, obra, descripcion: str, unidad: str, cantidad: Decimal, *, nota: str = ""
+    quien,
+    obra,
+    descripcion: str,
+    unidad: str,
+    cantidad: Decimal,
+    *,
+    nota: str = "",
+    bolsa: str = BolsaDelArticulo.OBRA,
 ) -> ArticuloDeLaBolsa:
-    """El residente pide un artículo contra la bolsa (folio «B-n» consecutivo por obra). No ve
-    ni se compara con el monto: rebasar la bolsa se sabe al pedirlo al proveedor."""
+    """El residente pide un artículo a `bolsa`, la de la obra o la de indirectos, con un folio
+    «B-n» consecutivo por obra que comparten las dos. No ve ni se compara con el monto: rebasar
+    la bolsa se sabe al pedirlo al proveedor."""
     descripcion, unidad = (descripcion or "").strip(), (unidad or "").strip()
+    if bolsa not in BolsaDelArticulo.values:
+        raise BolsaRechazada("Elige la bolsa: la de la obra o la de indirectos.")
     if not descripcion:
         raise BolsaRechazada("Escribe qué necesitas.")
     if not unidad:
@@ -126,18 +143,22 @@ def pedir(
         unidad=unidad,
         cantidad=cantidad,
         nota=(nota or "").strip(),
+        bolsa=bolsa,
     )
 
 
 def por_pedir(obra) -> QuerySet[ArticuloDeLaBolsa]:
-    """Los artículos de la bolsa que compras tiene por cotizar y pedir, en orden de folio."""
+    """Los artículos de las dos bolsas que compras tiene por cotizar y pedir, en orden de folio."""
     return ArticuloDeLaBolsa.objects.filter(obra=obra, estado=EstadoDeRenglon.POR_PEDIR)
 
 
-def articulos(obra) -> QuerySet[ArticuloDeLaBolsa]:
-    """Todos los artículos de la bolsa de la obra, en cualquier estado, en orden de folio."""
+def articulos(obra, *, bolsa: str = BolsaDelArticulo.OBRA) -> QuerySet[ArticuloDeLaBolsa]:
+    """Todos los artículos de `bolsa` (por omisión, la de la obra, sin los de indirectos), en
+    cualquier estado, en orden de folio."""
     return (
-        ArticuloDeLaBolsa.objects.filter(obra=obra).select_related("pedido_por").order_by("numero")
+        ArticuloDeLaBolsa.objects.filter(obra=obra, bolsa=bolsa)
+        .select_related("pedido_por")
+        .order_by("numero")
     )
 
 
@@ -174,7 +195,7 @@ def rechazar(quien, articulo: ArticuloDeLaBolsa, motivo: str) -> None:
     _resolver(quien, articulo, EstadoDeRenglon.RECHAZADO, motivo)
     avisos.avisar(
         articulo.obra,
-        f"Compras rechazó {articulo} de la bolsa de la obra: {articulo.motivo}",
+        f"Compras rechazó {articulo} de la {articulo.marca}: {articulo.motivo}",
         a=[articulo.pedido_por],
         de=quien,
         enlace=reverse("compras:bolsa", args=[articulo.obra_id]),

@@ -18,10 +18,13 @@
               </thead>
               <tbody>
                 {% for renglon in reporte.por_tipo %}
-                  {% include "reportes/_renglon_del_costo.html" %}
+                  {% include "reportes/_renglon_del_costo.html" with marca="data-tipo-de-insumo" %}
                 {% endfor %}
                 {% if reporte.bolsa %}
                   {% include "reportes/_renglon_del_costo.html" with renglon=reporte.bolsa marca="data-renglon-de-la-bolsa" liga=liga_a_la_bolsa %}
+                {% endif %}
+                {% if reporte.indirectos %}
+                  {% include "reportes/_renglon_del_costo.html" with renglon=reporte.indirectos marca="data-renglon-de-indirectos" %}
                 {% endif %}
                 {% include "reportes/_renglon_del_costo.html" with renglon=reporte.sin_partida marca="data-renglon-sin-partida" %}
               </tbody>
@@ -94,9 +97,10 @@
       {% with nomina=reporte.nomina %}
         <section class="lado__bloque" aria-labelledby="nomina">
           <h2 id="nomina">Nómina</h2>
-          <dl class="propiedades">
+          <dl class="propiedades" data-nomina>
             <dt>Nómina previa</dt><dd>{{ nomina.previa|pesos }}</dd>
             <dt>Semanales hasta la del {{ nomina.hasta_la_semana.inicio|date:"d/m/Y" }}</dt><dd>{{ nomina.semanales|pesos }}</dd>
+            <dt>Cuotas de mano de obra</dt><dd>{{ nomina.cuotas|pesos }}</dd>
             <dt>Total</dt><dd><strong>{{ nomina.total|pesos }}</strong></dd>
           </dl>
         </section>

@@ -16,6 +16,7 @@ from nomina import previa
 from obras.asignaciones import asignar_rol
 from obras.tests.utiles import crear_administrador, crear_usuario
 from reportes.tests import accesos
+from tests.elementos import elementos
 
 pytestmark = pytest.mark.django_db
 
@@ -50,7 +51,8 @@ def test_la_obra_muestra_ganado_y_real_por_tipo_con_la_nota_de_la_mano_de_obra(
     for rotulo in ("Materiales y equipo", "Mano de obra", "Subcontrato", "Bolsa de la obra"):
         assert rotulo in html
     assert "Sin partida de control" in html
-    assert "trae factor de salario real; la nómina no" in html
+    (mano_de_obra,) = [r for r in elementos(html, "[data-tipo-de-insumo]") if "Mano de obra" in r]
+    assert "trae factor de salario real; el real es la nómina más las cuotas" in mano_de_obra
     assert "Cuadre del almacén" in html
     assert "Pagado de pedidos, con IVA" in html
     assert muestra_monto(html, PREVIA)  # en mano de obra y en la nómina

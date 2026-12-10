@@ -36,11 +36,26 @@
   <div class="hoja{% if not bolsa %} hoja--sola{% endif %}">
     <div class="hoja__principal">
       {% if form %}
-        <section class="seccion" aria-labelledby="pedir">
+        <section class="seccion" aria-labelledby="pedir" data-pedir>
           <div class="seccion__cab"><h2 id="pedir">Pedir a la bolsa</h2></div>
           <form method="post" action="{% url 'compras:pedir_a_la_bolsa' obra.pk %}" class="formulario">
             {% csrf_token %}
-            <div class="campos campos--bolsa">{{ form }}</div>
+            {% comment %}Cada artículo va a la bolsa de la obra o a la de indirectos (spec #36): el radio va en su propio renglón, con cada opción marcada para las pruebas.{% endcomment %}
+            <div class="campos campos--bolsa">
+              {{ form.non_field_errors }}
+              <div>{{ form.descripcion.as_field_group }}</div>
+              <div>{{ form.unidad.as_field_group }}</div>
+              <div>{{ form.cantidad.as_field_group }}</div>
+              <fieldset class="campos__bolsa" aria-describedby="{{ form.bolsa.auto_id }}_ayuda">
+                <legend>{{ form.bolsa.label }}</legend>
+                {{ form.bolsa.errors }}
+                <div class="campos__opciones">
+                  {% for opcion in form.bolsa %}<label for="{{ opcion.id_for_label }}" data-bolsa-a-elegir="{{ opcion.data.value }}">{{ opcion.tag }} {{ opcion.choice_label }}</label>{% endfor %}
+                </div>
+                <span class="tenue" id="{{ form.bolsa.auto_id }}_ayuda">{{ form.bolsa.help_text }}</span>
+              </fieldset>
+              <div>{{ form.nota.as_field_group }}</div>
+            </div>
             <button type="submit" class="boton">Pedir a compras</button>
           </form>
         </section>
@@ -65,10 +80,11 @@
               </thead>
               <tbody>
                 {% for articulo in articulos %}
-                  <tr>
-                    <td class="solicitud__clave"><span class="folio">{{ articulo.folio }}</span></td>
+                  <tr data-articulo="{{ articulo.folio }}">
+                    <td class="solicitud__clave"><span class="folio" data-folio>{{ articulo.folio }}</span></td>
                     <td class="solicitud__que">
                       <strong>{{ articulo.descripcion }}</strong>
+                      <span class="solicitud__linea tenue" data-bolsa>{{ articulo.marca }}</span>
                       <span class="solicitud__resumen">{{ articulo.folio }} · {{ articulo.pedido_por }} · {{ articulo.creado_en|date:"j M Y, H:i" }}</span>
                       {% if articulo.nota %}<span class="solicitud__linea tenue">{{ articulo.nota }}</span>{% endif %}
                       {% if articulo.motivo %}<span class="solicitud__linea tenue">{{ articulo.motivo }}</span>{% endif %}
@@ -160,7 +176,7 @@
           <dt>Total</dt>
           <dd data-total-de-la-bolsa>${{ bolsa.total|floatformat:"2g" }}</dd>
           <dt>Comprometido</dt>
-          <dd>${{ bolsa.comprometido|floatformat:"2g" }}</dd>
+          <dd data-comprometido>${{ bolsa.comprometido|floatformat:"2g" }}</dd>
           <dt>Disponible</dt>
           <dd{% if bolsa.rebasada %} class="aviso-exceso"{% endif %} data-disponible-al-lado><strong>{{ bolsa.disponible|pesos }}</strong>{% if bolsa.rebasada %} (rebasada){% endif %}</dd>
         </dl>

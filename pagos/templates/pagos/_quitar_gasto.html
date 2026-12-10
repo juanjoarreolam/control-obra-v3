@@ -1,0 +1,14 @@
+{% comment %}El botón para quitar el gasto indirecto `gasto`, con su confirmación en un emergente.{% endcomment %}
+{% load de_la_pantalla %}
+<button type="button" class="boton boton--secundario" popovertarget="quitar-gasto-{{ gasto.pk }}" data-quitar>Quitar</button>
+<div id="quitar-gasto-{{ gasto.pk }}" class="emergente" popover role="dialog" aria-labelledby="quitar-gasto-{{ gasto.pk }}-titulo" aria-describedby="quitar-gasto-{{ gasto.pk }}-cual">
+  <form method="post" action="{% url 'pagos:quitar_gasto_indirecto' gasto.pk %}" class="formulario">
+    {% csrf_token %}
+    <h2 id="quitar-gasto-{{ gasto.pk }}-titulo">Quitar el gasto indirecto</h2>
+    <p class="tenue" id="quitar-gasto-{{ gasto.pk }}-cual">{{ gasto.concepto }} · {{ gasto.obra.nombre }} · {{ gasto.fecha|date:"j M Y" }} · {{ gasto.monto|pesos }}. Se borra: deja de cargar la bolsa de indirectos.</p>
+    <div class="acciones">
+      <button type="submit" class="boton boton--peligro">Quitar el gasto indirecto</button>
+      <button type="button" class="boton boton--secundario" popovertarget="quitar-gasto-{{ gasto.pk }}" popovertargetaction="hide">Volver</button>
+    </div>
+  </form>
+</div>

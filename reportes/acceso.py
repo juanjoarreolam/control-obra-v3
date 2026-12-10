@@ -1,7 +1,8 @@
 """Quién abre las pantallas de reportes, por familia (`obras.familias`).
 
 REPORTE_DE_COSTO  # sin montos el reporte no es nada: lo abre quien ve los reportes y además
-                  # ve costos, en la misma obra; nadie lo edita
+                  # ve costos, en la misma obra; nadie lo edita. Abre también la consulta de la
+                  # bolsa de indirectos de esa obra (spec #36)
 REPORTE_DE_LA_BOLSA  # lo abre quien ve los montos de la bolsa, aunque no vea los reportes ni los
                      # costos; nadie lo edita
 AHORRO_DE_COMPRA  # todo en él son montos: lo abre quien ve costos y además ve los reportes o los
@@ -17,6 +18,9 @@ ve_la_bolsa(usuario, obra) -> bool  # ¿lee el reporte de costo con la bolsa? Si
                                     # la obra y la de por semana van sin sus montos
 liga_al_reporte_de_la_bolsa(usuario, obra) -> url | None  # a quien lo abre; se registra en
                                                           # `compras.bolsa.OTRAS_LIGAS` al arrancar
+a_la_consulta_de_indirectos(obra) -> url  # la de la bolsa de indirectos; se registra en
+                                          # `pagos.bolsa_de_indirectos` al arrancar, con
+                                          # quién la abre (`REPORTE_DE_COSTO`)
 """
 
 from django.urls import reverse
@@ -51,3 +55,7 @@ def liga_al_reporte_de_la_bolsa(usuario, obra) -> str | None:
     if not REPORTE_DE_LA_BOLSA.abre(usuario, obra):
         return None
     return reverse("reportes:bolsa", args=[obra.pk])
+
+
+def a_la_consulta_de_indirectos(obra) -> str:
+    return reverse("reportes:indirectos", args=[obra.pk])

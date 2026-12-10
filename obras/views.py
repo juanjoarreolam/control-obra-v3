@@ -3,7 +3,7 @@ de la obra, roles por usuario y la bandeja de avisos."""
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
@@ -11,9 +11,14 @@ from django.views.decorators.http import require_POST
 from cuentas import enlaces
 from cuentas.acciones import Accion
 from cuentas.permisos import exigir, filtrar, puede
-from obras import avisos
+from obras import avisos, indirectos
 from obras.asignaciones import asignar_rol, por_obra, quitar_rol
-from obras.forms import FormularioDeAsignacion, FormularioDeLaFicha, FormularioDeObra
+from obras.forms import (
+    FormularioDeAsignacion,
+    FormularioDeIndirectos,
+    FormularioDeLaFicha,
+    FormularioDeObra,
+)
 from obras.models import Asignacion, Obra
 
 AVISOS_POR_PAGINA = 100
@@ -29,13 +34,34 @@ def lista(request):
 
 
 def obra(request, pk):
+    """La casa de la obra. Quien tiene «Fijar el % de indirectos» en ella lo fija aquí, con su
+    formulario, aunque no vea costos; los demás no lo ven y su envío es un 403. El % y el total de
+    la bolsa de indirectos, a quien ve costos, le llegan de `config/navegacion.py`."""
     elegida = get_object_or_404(Obra, pk=pk)
     exigir(request.user, Accion.VER_OBRA, elegida)
+    fija = puede(request.user, Accion.FIJAR_INDIRECTOS, elegida)
+    if request.method == "POST" and not fija:
+        raise PermissionDenied
+    form = None
+    if fija:
+        inicial = {"porcentaje_de_indirectos": elegida.porcentaje_de_indirectos}
+        form = FormularioDeIndirectos(request.POST or None, initial=inicial)
+        if request.method == "POST" and form.is_valid():
+            try:
+                indirectos.fijar(
+                    request.user, elegida, form.cleaned_data["porcentaje_de_indirectos"]
+                )
+            except ValidationError as error:
+                form.add_error("porcentaje_de_indirectos", error)
+            else:
+                messages.success(request, "% de indirectos guardado.")
+                return redirect("obras:obra", pk=elegida.pk)
     # Los montos ni siquiera llegan a la plantilla de quien no debe verlos.
     umbral = None
     if puede(request.user, Accion.VER_COSTOS, elegida):
         umbral = elegida.umbral_de_autorizacion
-    return render(request, "obras/obra.html", {"obra": elegida, "umbral": umbral})
+    contexto = {"obra": elegida, "umbral": umbral, "indirectos": form}
+    return render(request, "obras/obra.html", contexto)
 
 
 def nueva(request):

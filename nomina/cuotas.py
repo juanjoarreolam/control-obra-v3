@@ -1,0 +1,182 @@
+"""Las cuotas de mano de obra de una obra: consultarlas y guardarlas por mes (spec #36).
+
+    del_mes(obra, mes) -> [RenglonDeLaCuota]   # uno por tipo: IMSS, Infonavit e impuesto
+                                               # sobre nómina, en ese orden
+    por_ultimo_dia(obra, al) -> {date: Decimal}   # los meses que ya terminaron al día `al`,
+                                               # los tres tipos juntos, por su último día
+    guardar(quien, obra, mes, {tipo: monto | None}, *, hoy=None) -> Guardado
+    mes_de(dia) -> date                        # el día 1 de su mes
+    ultimo_dia(mes) -> date                    # el último día del mes
+    anterior(mes) / siguiente(mes) -> date     # el día 1 del mes de antes o del de después
+    escrito(mes) -> str                        # «octubre de 2026»
+
+`mes` es el día 1 del mes. Lo pagado en el mes de cada tipo, ya repartido entre obras: recursos
+humanos lo captura por obra y mes, los tres tipos juntos, como la nómina semanal.
+`RenglonDeLaCuota.cuota` es None si ese tipo no tiene monto capturado.
+
+`guardar` es todo o nada (`CuotasRechazadas` con todos los porqués): solo meses que ya empezaron,
+con el día en la hora de la app (los de antes de la app, sí); ningún monto negativo ni con más de
+dos decimales. Un monto vacío (None) borra el tipo; uno igual al guardado no cuenta como cambio y
+conserva quién y cuándo lo capturó.
+
+Sin estados, sin autorización y sin candado (ADR 0010): basta la restricción de una por obra, mes
+y tipo. Sin pendientes, avisos ni historial de cambios. Quién captura lo decide la vista
+(`nomina.capturar`).
+"""
+
+import calendar
+import datetime
+from dataclasses import dataclass, field
+from decimal import Decimal
+
+from django.db import transaction
+from django.db.models import Sum
+from django.utils import timezone
+
+from cuentas.pesos import CENTAVO
+from nomina.models import CuotaDeManoDeObra
+from obras.models import Obra
+
+Tipo = CuotaDeManoDeObra.Tipo
+
+_MESES = [
+    "enero",
+    "febrero",
+    "marzo",
+    "abril",
+    "mayo",
+    "junio",
+    "julio",
+    "agosto",
+    "septiembre",
+    "octubre",
+    "noviembre",
+    "diciembre",
+]
+
+
+class CuotasRechazadas(Exception):
+    """No se guardan las cuotas; el mensaje es para quien las capturó."""
+
+    def __init__(self, porques: list[str]):
+        super().__init__(" ".join(porques))
+        self.porques = porques
+
+
+@dataclass(frozen=True)
+class RenglonDeLaCuota:
+    tipo: Tipo
+    cuota: CuotaDeManoDeObra | None
+
+    @property
+    def monto(self) -> Decimal | None:
+        return self.cuota.monto if self.cuota else None
+
+    @property
+    def capturada_por(self):
+        return self.cuota.capturada_por if self.cuota else None
+
+    @property
+    def capturada_en(self) -> datetime.datetime | None:
+        return self.cuota.capturada_en if self.cuota else None
+
+
+@dataclass
+class Guardado:
+    guardadas: list[CuotaDeManoDeObra] = field(default_factory=list)  # creadas o cambiadas
+    borradas: int = 0
+
+
+def mes_de(dia: datetime.date) -> datetime.date:
+    return dia.replace(day=1)
+
+
+def ultimo_dia(mes: datetime.date) -> datetime.date:
+    return mes.replace(day=calendar.monthrange(mes.year, mes.month)[1])
+
+
+def anterior(mes: datetime.date) -> datetime.date:
+    return (mes.replace(day=1) - datetime.timedelta(days=1)).replace(day=1)
+
+
+def siguiente(mes: datetime.date) -> datetime.date:
+    return ultimo_dia(mes) + datetime.timedelta(days=1)
+
+
+def escrito(mes: datetime.date) -> str:
+    return f"{_MESES[mes.month - 1]} de {mes.year}"
+
+
+def del_mes(obra: Obra, mes: datetime.date) -> list[RenglonDeLaCuota]:
+    guardadas = {
+        c.tipo: c
+        for c in CuotaDeManoDeObra.objects.filter(obra=obra, mes=mes).select_related(
+            "capturada_por"
+        )
+    }
+    return [RenglonDeLaCuota(tipo, guardadas.get(tipo)) for tipo in Tipo]
+
+
+def por_ultimo_dia(obra: Obra, al: datetime.date) -> dict[datetime.date, Decimal]:
+    """Lo capturado de cada mes cuyo último día no pasa de `al`, los tres tipos juntos, por ese
+    último día, en orden: un mes cuenta en el costo real a partir de su último día (spec #36).
+    Una consulta."""
+    por_mes = (
+        CuotaDeManoDeObra.objects.filter(obra=obra, mes__lte=mes_de(al))
+        .values("mes")
+        .annotate(suma=Sum("monto"))
+        .order_by("mes")
+    )
+    return {ultimo: fila["suma"] for fila in por_mes if (ultimo := ultimo_dia(fila["mes"])) <= al}
+
+
+@transaction.atomic
+def guardar(
+    quien, obra: Obra, mes: datetime.date, montos, *, hoy: datetime.date | None = None
+) -> Guardado:
+    """Crea, cambia o borra la cuota de cada tipo de `montos` en el mes."""
+    _exigir_mes(mes, hoy)
+    guardadas = {
+        c.tipo: c
+        for c in CuotaDeManoDeObra.objects.filter(obra=obra, mes=mes, tipo__in=list(montos))
+    }
+    porques = []
+    cambian = []
+    for tipo in Tipo:
+        if tipo not in montos:
+            continue
+        monto, actual = montos[tipo], guardadas.get(tipo)
+        if monto == getattr(actual, "monto", None):
+            continue
+        if monto is not None and monto < 0:
+            porques.append(f"{tipo.label}: el monto no puede ser negativo.")
+        elif monto is not None and monto != monto.quantize(CENTAVO):
+            porques.append(f"{tipo.label}: el monto va a centavos, con dos decimales a lo más.")
+        else:
+            cambian.append((tipo, monto, actual))
+    if porques:
+        raise CuotasRechazadas(porques)
+    resultado = Guardado()
+    for tipo, monto, actual in cambian:
+        if monto is None:
+            actual.delete()
+            resultado.borradas += 1
+            continue
+        cuota = actual or CuotaDeManoDeObra(obra=obra, mes=mes, tipo=tipo)
+        cuota.monto = monto
+        cuota.capturada_por = quien
+        cuota.save()
+        resultado.guardadas.append(cuota)
+    return resultado
+
+
+def _exigir_mes(mes: datetime.date, hoy: datetime.date | None) -> None:
+    if mes.day != 1:
+        raise CuotasRechazadas([f"El {mes.day} no es el día 1 de un mes."])
+    if mes > mes_de(hoy or timezone.localdate()):
+        raise CuotasRechazadas(
+            [
+                f"El mes de {escrito(mes)} aún no empieza: las cuotas se capturan del mes en "
+                "curso o de los pasados."
+            ]
+        )

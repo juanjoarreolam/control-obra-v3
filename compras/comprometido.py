@@ -65,6 +65,7 @@ from compras.models import (
     PEDIDOS_VIGENTES,
     VIVOS,
     ArticuloDeLaBolsa,
+    BolsaDelArticulo,
     EstadoDeRenglon,
     RenglonDeCotizacion,
     RenglonDePedido,
@@ -98,10 +99,11 @@ class OrigenDelPedido:
     clave_en_su_presupuesto   # (pk del presupuesto de su partida, clave de su insumo): dónde
                               # está su costo de Opus (`presupuesto.costos_de_opus`); None en
                               # la bolsa
-    compromete_la_bolsa   # pedirlo cuenta contra la bolsa de la obra
-    entra_al_almacen      # lo que llega de él entra al libro (no en la bolsa: no es de Opus)
+    compromete_la_bolsa   # pedirlo cuenta contra la bolsa de la obra (no el de indirectos)
+    entra_al_almacen      # lo que llega de él entra al libro (no un artículo de cualquiera de
+                          # las dos bolsas: no es de Opus)
     referencia            # de dónde viene, para quien pide: «R-1 · <cargado a> · faltan 3
-                          # bulto» o «B-1 · bolsa de la obra»
+                          # bulto», «B-1 · bolsa de la obra» o «B-2 · bolsa de indirectos»
     en_el_pedido          # cómo lo apunta un renglón de pedido ({campo: fila})
     por_pedir_en(unidad)  # lo por pedir en otra `almacen.unidades.Unidad` (None en la bolsa)
     factor_en_el_pedido(factor)   # el que guarda su renglón de pedido (None en la bolsa)
@@ -439,9 +441,9 @@ def _regresar_renglon(origen: RenglonDeRequisicion, regresa: Cantidad) -> None:
 
 
 class _DeLaBolsa(OrigenDelPedido):
-    """Sin insumo de Opus: su unidad es la del artículo y no tiene factor."""
+    """Sin insumo de Opus: su unidad es la del artículo y no tiene factor. El de indirectos no
+    compromete la bolsa de la obra."""
 
-    compromete_la_bolsa = True
     entra_al_almacen = False
     factor = None
     unidad_de_compra_id = None
@@ -449,6 +451,10 @@ class _DeLaBolsa(OrigenDelPedido):
     insumo_id = None
     clave_en_su_presupuesto = None
     _requisiciones = ()
+
+    @property
+    def compromete_la_bolsa(self) -> bool:
+        return not self.fila.de_indirectos
 
     @property
     def clave(self) -> str:
@@ -480,7 +486,7 @@ class _DeLaBolsa(OrigenDelPedido):
 
     @property
     def referencia(self) -> str:
-        return f"{self.fila.folio} · bolsa de la obra"
+        return self.fila.con_su_bolsa
 
     @property
     def en_el_pedido(self) -> dict:
@@ -579,17 +585,20 @@ def _apartar_articulo(articulo: ArticuloDeLaBolsa, cantidad: Decimal) -> None:
 
 
 def de_la_bolsa(obra) -> Decimal:
-    """Lo comprometido contra la bolsa de la obra: el subtotal sin IVA de los renglones de
-    artículos de la bolsa en pedidos vigentes. Es la fuente «pedidos» de `bolsa.COMPROMETIDO`
-    (la registra `compras.apps`)."""
+    """Lo comprometido contra la bolsa de la obra: el subtotal sin IVA de los renglones de sus
+    artículos en pedidos vigentes; los de indirectos no cuentan. Es la fuente «pedidos» de
+    `bolsa.COMPROMETIDO` (la registra `compras.apps`)."""
     return sum(de_la_bolsa_por_articulo(obra).values(), CERO)
 
 
-def de_la_bolsa_por_articulo(obra) -> dict[int, Decimal]:
+def de_la_bolsa_por_articulo(obra, *, bolsa: str = BolsaDelArticulo.OBRA) -> dict[int, Decimal]:
     """Lo mismo, por pk del artículo (solo los que están en pedidos vigentes). Cada renglón se
-    redondea a centavos como en su pedido, así que suma lo mismo. Una consulta."""
+    redondea a centavos como en su pedido, así que suma lo mismo. Con `bolsa` de indirectos, lo
+    pedido de sus artículos, que no compromete nada. Una consulta."""
     renglones = RenglonDePedido.objects.filter(
-        pedido__obra=obra, pedido__estado__in=PEDIDOS_VIGENTES, articulo__isnull=False
+        pedido__obra=obra,
+        pedido__estado__in=PEDIDOS_VIGENTES,
+        articulo__bolsa=bolsa,
     )
     por_articulo: dict[int, Decimal] = {}
     for renglon in renglones:

@@ -12,12 +12,16 @@
     sin_recibir(obra) -> {insumo_pk: Decimal}              # lo pedido que no ha llegado, en
                                                            # unidad de Opus (suministros, #216)
     entregas_directas(obra) -> [(PartidaDeControl, Lote | None, [RenglonDeRecepcion])]
-    valuado(obra, al) -> Recibido(de_requisicion, de_la_bolsa, bolsa_por_dia)   # sin IVA
-    valuado_por_articulo(obra, al) -> {articulo_pk: Decimal}   # lo de la bolsa, sin IVA
+    valuado(obra, al) -> Recibido(de_requisicion, de_la_bolsa, bolsa_por_dia,
+                                  indirectos_por_dia)     # sin IVA
+    valuado_por_articulo(obra, al, bolsa=OBRA) -> {articulo_pk: Decimal}   # lo de los
+                                                               # artículos de esa bolsa, sin IVA
     partidas_de_lo_recibido(insumo) -> [PartidaDeControl]   # la salida las propone (#45)
     recibido_al_almacen(insumo) -> {partida_pk: Decimal}    # la referencia de la salida, en
                                                             # unidad de Opus (#677)
     prefijo_de_fotos(pedido) -> str                        # de sus remisiones en el bucket
+    TRAS_RECIBIR["…"] = revisar        # revisar(quien, recepcion): lo que otras apps revisan
+                                       # tras cada recepción (`pagos`, la bolsa de indirectos)
 
 `cantidades` = {RenglonDePedido: cantidad en su unidad}; los renglones sin cantidad (o en 0) no
 llegaron en esta entrega. Se puede recibir **parcial**, y **más** de lo pedido con aviso a quienes
@@ -27,13 +31,13 @@ Lo recibido de una requisición entra al almacén de la obra en la unidad de tra
 (`almacen.libro.unidad_de_trabajo`, abierta después de bloquear el pedido, con los insumos de
 todo lo que llegó), en la unidad del renglón de pedido (el libro la convierte a la de Opus con
 el valor `almacen.unidades.Cantidad`) y al precio sin IVA convertido por el mismo valor a la
-unidad de Opus; lo de la bolsa se da por consumido y no entra. Lo que el almacenista marca
-**directo al frente** (`directo_al_frente`, renglones de pedido) entra y sale a la vez al mismo
-costo (`entrega_directa`), cargado a la partida de control y el lote de su requisición: no
-cambia las existencias. Si el almacén rechaza un movimiento, la recepción se rechaza entera con
-el error del almacén (`libro.MovimientoRechazado`, que nombra el insumo y la causa). Cuando
-todo lo comprometido llegó, el pedido queda **cerrado**; compras también puede cerrarlo con
-faltante. Un pedido con recepciones ya no se cancela (`pedidos.cancelar`).
+unidad de Opus; lo de la bolsa de la obra y lo de indirectos se da por consumido y no entra. Lo
+que el almacenista marca **directo al frente** (`directo_al_frente`, renglones de pedido) entra
+y sale a la vez al mismo costo (`entrega_directa`), cargado a la partida de control y el lote de
+su requisición: no cambia las existencias. Si el almacén rechaza un movimiento, la recepción se
+rechaza entera con el error del almacén (`libro.MovimientoRechazado`, que nombra el insumo y la
+causa). Cuando todo lo comprometido llegó, el pedido queda **cerrado**; compras también puede
+cerrarlo con faltante. Un pedido con recepciones ya no se cancela (`pedidos.cancelar`).
 
 **Foto de la remisión**: la subida se pide para un pedido (`archivos.subida` con
 `prefijo_de_fotos(pedido)`), así que su ficha solo sirve para recibir ese pedido, de esa obra, y
@@ -42,6 +46,7 @@ solo una vez: la recepción que la usa se queda con la foto.
 
 import datetime
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -57,6 +62,7 @@ from almacen.models import TipoDeDocumento
 from compras import comprometido, reparto
 from compras.acceso import PEDIDOS
 from compras.models import (
+    BolsaDelArticulo,
     EstadoDePedido,
     Pedido,
     Recepcion,
@@ -72,6 +78,11 @@ from presupuesto.models import Lote, PartidaDeControl
 from presupuesto.vigente import Cargo
 
 CERO = Decimal(0)
+
+# Lo que otras apps revisan después de cada recepción, por nombre: `revisar(quien, recepcion)`,
+# dentro de su transacción. `compras` no conoce a las apps de arriba: `pagos` registra aquí la
+# revisión de la bolsa de indirectos, que avisa si lo recibido la deja rebasada (spec #36).
+TRAS_RECIBIR: dict[str, Callable[[object, Recepcion], None]] = {}
 
 
 class RecepcionRechazada(Exception):
@@ -143,6 +154,8 @@ def recibir(
                 de_mas.append(renglon.descripcion)
 
     _avisar_si_difiere(quien, recepcion, de_mas)
+    for revisar in TRAS_RECIBIR.values():
+        revisar(quien, recepcion)
     if all(por_recibir(r, v) == 0 for r, v in _con_recibido(pedido)):
         _cerrar(quien, pedido, "")
     return recepcion
@@ -317,34 +330,43 @@ def recibido_de_varios(pedidos) -> dict[int, Decimal]:
 @dataclass(frozen=True)
 class Recibido:
     """Lo recibido de los pedidos de una obra, al precio del pedido sin IVA, menos lo devuelto
-    al proveedor. `bolsa_por_dia`: lo de la bolsa por día (de recepción o de devolución), solo
-    los días con algo."""
+    al proveedor. `bolsa_por_dia`: lo de la bolsa de la obra por día (de recepción o de
+    devolución), solo los días con algo. Lo de indirectos no está en ninguno de los tres: va
+    aparte, por día como el de la bolsa, en `indirectos_por_dia` (lo carga a su bolsa
+    `pagos.bolsa_de_indirectos`)."""
 
     de_requisicion: Decimal
     de_la_bolsa: Decimal
     bolsa_por_dia: dict[datetime.date, Decimal]
+    indirectos_por_dia: dict[datetime.date, Decimal]
 
 
 def valuado(obra, al: datetime.date) -> Recibido:
     """Lo recibido hasta `al` inclusive menos lo devuelto al proveedor hasta ese día, cada renglón
     a la cantidad por el precio de su renglón de pedido (sin IVA, en su unidad), separado en lo
-    de requisición y lo de la bolsa (que no entra al almacén: es costo al recibirse). Dos
-    consultas."""
+    de requisición, lo de la bolsa de la obra (que no entra al almacén: es costo al recibirse) y
+    lo de indirectos (spec #36), que tampoco entra. El día es el local de la recepción o de la
+    devolución. Dos consultas."""
 
     def por_dia(filas, cantidad: str, renglon: str, fecha: str):
         importe = ExpressionWrapper(F(cantidad) * F(f"{renglon}__precio"), libro.IMPORTE)
-        de_la_bolsa = Q(**{f"{renglon}__articulo__isnull": False})
+        de_requisicion = Q(**{f"{renglon}__articulo__isnull": True})
+        de_la_bolsa = Q(**{f"{renglon}__articulo__bolsa": BolsaDelArticulo.OBRA})
+        de_indirectos = Q(**{f"{renglon}__articulo__bolsa": BolsaDelArticulo.INDIRECTOS})
         return (
             filas.annotate(dia=TruncDate(fecha))
             .order_by()
             .values("dia")
             .annotate(
                 requisicion=Coalesce(
-                    Sum(importe, filter=~de_la_bolsa), CERO, output_field=libro.IMPORTE
+                    Sum(importe, filter=de_requisicion), CERO, output_field=libro.IMPORTE
                 ),
                 bolsa=Coalesce(Sum(importe, filter=de_la_bolsa), CERO, output_field=libro.IMPORTE),
+                indirectos=Coalesce(
+                    Sum(importe, filter=de_indirectos), CERO, output_field=libro.IMPORTE
+                ),
             )
-            .values_list("dia", "requisicion", "bolsa")
+            .values_list("dia", "requisicion", "bolsa", "indirectos")
         )
 
     llegado = por_dia(_llegado_hasta(obra, al), "cantidad", "renglon", "recepcion__recibida_en")
@@ -353,25 +375,37 @@ def valuado(obra, al: datetime.date) -> Recibido:
     )
     de_requisicion = CERO
     bolsa: dict[datetime.date, Decimal] = defaultdict(lambda: CERO)
+    indirectos: dict[datetime.date, Decimal] = defaultdict(lambda: CERO)
     for signo, filas in ((1, llegado), (-1, devuelto)):
-        for dia, requisicion, de_la_bolsa in filas:
+        for dia, requisicion, de_la_bolsa, de_indirectos in filas:
             de_requisicion += signo * requisicion
             bolsa[dia] += signo * de_la_bolsa
+            indirectos[dia] += signo * de_indirectos
     return Recibido(
         de_requisicion=de_requisicion,
         de_la_bolsa=sum(bolsa.values(), CERO),
-        bolsa_por_dia={dia: importe for dia, importe in sorted(bolsa.items()) if importe},
+        bolsa_por_dia=_con_algo(bolsa),
+        indirectos_por_dia=_con_algo(indirectos),
     )
 
 
-def valuado_por_articulo(obra, al: datetime.date) -> dict[int, Decimal]:
-    """Lo de la bolsa de `valuado`, por pk del artículo (solo los que tienen algo): suma lo mismo,
-    y un pedido que junta varios artículos lleva a cada uno lo suyo. Dos consultas."""
+def _con_algo(por_dia: dict[datetime.date, Decimal]) -> dict[datetime.date, Decimal]:
+    """Los días con algo, en orden."""
+    return {dia: importe for dia, importe in sorted(por_dia.items()) if importe}
+
+
+def valuado_por_articulo(
+    obra, al: datetime.date, *, bolsa: str = BolsaDelArticulo.OBRA
+) -> dict[int, Decimal]:
+    """Lo recibido de los artículos de `bolsa` hasta `al` inclusive, menos lo devuelto hasta ese
+    día, sin IVA, por pk del artículo (solo los que tienen algo). Con la bolsa de la obra suma lo
+    mismo que `valuado(...).de_la_bolsa`; con la de indirectos, lo que ella carga (spec #36). Un
+    pedido que junta varios artículos lleva a cada uno lo suyo. Dos consultas."""
 
     def por_articulo(filas, cantidad: str, renglon: str):
         importe = ExpressionWrapper(F(cantidad) * F(f"{renglon}__precio"), libro.IMPORTE)
         return (
-            filas.filter(**{f"{renglon}__articulo__isnull": False})
+            filas.filter(**{f"{renglon}__articulo__bolsa": bolsa})
             .order_by()
             .values_list(f"{renglon}__articulo")
             .annotate(importe=Sum(importe))
@@ -478,8 +512,8 @@ def _validar_directos(pedido: Pedido, renglones: list[RenglonDePedido]) -> None:
     for renglon in renglones:
         if renglon.renglon_de_requisicion_id is None:
             raise RecepcionRechazada(
-                f"«{renglon.descripcion}» es de la bolsa de la obra: no se marca directo al "
-                "frente (no entra al almacén)."
+                f"«{renglon.descripcion}» es de la {renglon.articulo.marca}: no se marca directo "
+                "al frente (no entra al almacén)."
             )
     origenes = [r.renglon_de_requisicion for r in renglones]
     cargos = vigente.admite_cargos(pedido.obra_id, [(o.partida, o.lote) for o in origenes])

@@ -55,6 +55,9 @@ class Accion(models.TextChoices):
     # De rol: ficha de la obra.
     EDITAR_FICHA = "ficha.editar", "Editar la ficha de la obra"
 
+    # De rol: el % de indirectos de la obra (spec #36), en la casa de la obra.
+    FIJAR_INDIRECTOS = "indirectos.fijar", "Fijar el % de indirectos"
+
     # De rol: montos.
     VER_COSTOS = "costos.ver", "Ver costos e importes"
     VER_PRECIO_DE_VENTA = "precio_de_venta.ver", "Ver precio de venta"
@@ -113,11 +116,12 @@ class Accion(models.TextChoices):
         "Autorizar o rechazar contratos con contratistas y sus cambios",
     )
 
-    # De rol: requisiciones y bolsa de la obra.
+    # De rol: requisiciones, bolsa de la obra y artículos de indirectos (spec #36).
     VER_REQUISICIONES = "requisiciones.ver", "Ver requisiciones"
     EDITAR_REQUISICIONES = (
         "requisiciones.editar",
-        "Crear, enviar y cancelar requisiciones y pedir contra la bolsa de la obra",
+        "Crear, enviar y cancelar requisiciones y pedir artículos de la bolsa de la obra y de la "
+        "bolsa de indirectos",
     )
     RECHAZAR_REQUISICIONES = "requisiciones.rechazar", "Rechazar renglones de requisiciones"
     VER_BOLSA = "bolsa.ver", "Ver los montos de la bolsa de la obra"
@@ -150,8 +154,15 @@ class Accion(models.TextChoices):
 
     # De rol: mano de obra propia (ADR 0015). Quien captura la nómina ve lo pagado sin «ver
     # costos»; el valor ganado sí lo exige.
-    VER_NOMINA = "nomina.ver", "Ver la nómina semanal y la nómina previa contra el valor ganado"
-    CAPTURAR_NOMINA = "nomina.capturar", "Capturar la nómina semanal y la nómina previa"
+    VER_NOMINA = (
+        "nomina.ver",
+        "Ver la nómina semanal y la nómina previa contra el valor ganado, y las cuotas de mano de "
+        "obra",
+    )
+    CAPTURAR_NOMINA = (
+        "nomina.capturar",
+        "Capturar la nómina semanal, la nómina previa y las cuotas de mano de obra",
+    )
     MANTENER_MAISTROS = (
         "nomina.maistros",
         "Dar de alta y de baja maistros mayores y decir en qué obras están",
@@ -233,15 +244,22 @@ _POR_PAGAR_EXIGE_COSTOS = (
     f"«Por pagar a contratistas», en General, exige además {_el('costos.ver')}."
 )
 
+# La última oración de la nota de «Obra y montos»: el permiso solo no abre ninguna liga del menú.
+_EL_PORCENTAJE_SE_FIJA_EN_LA_CASA = (
+    f"{_el('indirectos.fijar')} se fija en la casa de la obra: no abre ninguna liga del menú."
+)
+
 GRUPOS_DE_PERMISOS = (
     GrupoDePermisos(
         "Obra y montos",
         "obra-y-montos",
-        ("costos.ver", "precio_de_venta.ver", "reportes.ver", "ficha.editar"),
+        ("costos.ver", "precio_de_venta.ver", "reportes.ver", "ficha.editar", "indirectos.fijar"),
         f"{_EL_REPORTE_EXIGE_COSTOS} {_el('costos.ver')} y {_el('precio_de_venta.ver')} no abren "
-        "nada solos: muestran los montos de lo que abren los demás permisos.",
+        "nada solos: muestran los montos de lo que abren los demás permisos. "
+        f"{_EL_PORCENTAJE_SE_FIJA_EN_LA_CASA}",
         dependencia_sin_cobro=f"{_EL_REPORTE_EXIGE_COSTOS} {_el('costos.ver')} no abre nada solo: "
-        "muestra los montos de lo que abren los demás permisos.",
+        "muestra los montos de lo que abren los demás permisos. "
+        f"{_EL_PORCENTAJE_SE_FIJA_EN_LA_CASA}",
     ),
     GrupoDePermisos(
         "Presupuesto, lotes y avance",
@@ -273,10 +291,11 @@ GRUPOS_DE_PERMISOS = (
         # Pagos (`pagos.acceso.PAGOS`), de General desde la spec #35, exige además ver costos en
         # la obra (y el cuadre de los pedidos, también): «Ver pagos» solo ya no abre nada del menú,
         # y la nota lo nombra (`tests/test_el_permiso_suelto_dice_con_cual_va.py`). Con «Registrar
-        # pagos» se mueven las fechas de lo por pagar.
+        # pagos» se mueven las fechas de lo por pagar y se capturan los gastos indirectos (#36).
         f"Pagos, en General, exige además {_el('costos.ver')} en la obra: {_el('pagos.ver')} va "
         "con él. "
-        f"{_el('pagos.registrar')} también mueve las fechas de vencimiento y programada. "
+        f"{_el('pagos.registrar')} también mueve las fechas de vencimiento y programada, y "
+        "captura los gastos indirectos. "
         f"{_POR_PAGAR_EXIGE_COSTOS}",
     ),
     GrupoDePermisos("Almacén", "almacen", ("almacen.ver", "almacen.editar")),

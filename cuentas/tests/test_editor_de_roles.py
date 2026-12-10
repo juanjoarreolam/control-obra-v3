@@ -22,7 +22,10 @@ pytestmark = pytest.mark.django_db
 
 # Los grupos y sus permisos como los pide la spec #329, en el orden del editor.
 ESPERADOS = [
-    ("Obra y montos", ["costos.ver", "precio_de_venta.ver", "reportes.ver", "ficha.editar"]),
+    (
+        "Obra y montos",
+        ["costos.ver", "precio_de_venta.ver", "reportes.ver", "ficha.editar", "indirectos.fijar"],
+    ),
     (
         "Presupuesto, lotes y avance",
         ["presupuestos.ver", "presupuestos.editar", "lotes.editar", "avance.capturar"],
@@ -68,7 +71,7 @@ def test_el_editor_muestra_los_11_grupos_en_orden_con_sus_permisos(como_admin):
     grupos = elementos(pantalla, "[data-grupo-de-permisos]")
     assert [(_encabezado(g), _valores(g)) for g in grupos] == ESPERADOS
     todos = [v for g in grupos for v in _valores(g)]
-    assert len(todos) == 33 == len(set(todos)) == len(ACCIONES_DE_ROL)
+    assert len(todos) == 34 == len(set(todos)) == len(ACCIONES_DE_ROL)
 
 
 def test_cada_grupo_con_una_dependencia_lleva_su_nota(como_admin):
@@ -106,6 +109,64 @@ def test_cada_grupo_con_una_dependencia_lleva_su_nota(como_admin):
 
     # Sin dependencias, sin nota; las de arriba muestran que la nota sí se pinta.
     assert nota("Almacén") == ""
+
+
+@pytest.mark.parametrize("cobro_al_cliente", [True, False])
+def test_la_nota_de_obra_y_montos_dice_que_el_porcentaje_de_indirectos_se_fija_en_la_casa(
+    como_admin, settings, cobro_al_cliente
+):
+    """«Fijar el % de indirectos» (spec #36, #50) no abre ninguna liga del menú: se fija en la casa
+    de la obra, y la nota de su grupo lo dice, con el cobro al cliente encendido y apagado."""
+    settings.COBRO_AL_CLIENTE = cobro_al_cliente
+    pantalla = como_admin.get(reverse("cuentas:rol_nuevo")).text
+
+    grupo = elemento(pantalla, "[data-grupo-de-permisos=obra-y-montos]")
+    nota = texto(elemento(grupo, "[data-nota-de-grupo]"))
+    assert "«Fijar el % de indirectos» se fija en la casa de la obra" in nota
+    assert 'value="indirectos.fijar"' in grupo
+    # Control: la misma nota sigue diciendo lo del reporte de costo.
+    assert "reporte de costo" in nota
+    # Solo esa nota lo dice. Otras nombran la bolsa de indirectos (`requisiciones.editar`, #52) o
+    # los gastos indirectos (la nota de Pagos, #53), pero ninguna el % ni dónde se fija.
+    otras = [
+        g
+        for g in elementos(pantalla, "[data-grupo-de-permisos]")
+        if _encabezado(g) != "Obra y montos"
+    ]
+    assert "Pagos" in [_encabezado(g) for g in otras]
+    assert all("% de indirectos" not in g and "casa de la obra" not in g for g in otras)
+
+
+def test_las_etiquetas_de_la_nomina_nombran_las_cuotas_de_mano_de_obra(como_admin):
+    """Las cuotas de mano de obra (spec #36, #51) se ven con «ver la nómina» y se capturan con
+    «capturar la nómina»: sus etiquetas las nombran."""
+    pantalla = como_admin.get(reverse("cuentas:rol_nuevo")).text
+
+    grupo = texto(elemento(pantalla, "[data-grupo-de-permisos=nomina]"))
+
+    assert (
+        "Ver la nómina semanal y la nómina previa contra el valor ganado, y las cuotas de mano de "
+        "obra" in grupo
+    )
+    assert "Capturar la nómina semanal, la nómina previa y las cuotas de mano de obra" in grupo
+    # Control: el tercer permiso del grupo sigue igual.
+    assert "Dar de alta y de baja maistros mayores" in grupo
+
+
+def test_la_etiqueta_de_editar_requisiciones_nombra_las_dos_bolsas(como_admin):
+    """Los artículos de indirectos (spec #36, #52) se piden con el permiso de editar
+    requisiciones: su etiqueta nombra la bolsa de la obra y la de indirectos."""
+    pantalla = como_admin.get(reverse("cuentas:rol_nuevo")).text
+
+    grupo = texto(elemento(pantalla, "[data-grupo-de-permisos=requisiciones]"))
+
+    assert (
+        "Crear, enviar y cancelar requisiciones y pedir artículos de la bolsa de la obra y de la "
+        "bolsa de indirectos" in grupo
+    )
+    assert "pedir contra la bolsa de la obra" not in grupo
+    # Control: los otros permisos del grupo siguen igual.
+    assert "Ver los montos de la bolsa de la obra" in grupo
 
 
 def test_la_nota_de_pedidos_dice_que_las_facturas_piden_ver_costos(como_admin):
@@ -188,15 +249,19 @@ def test_la_nota_de_pagos_dice_que_pagos_exige_costos_y_que_registrar_mueve_las_
     como_admin,
 ):
     """Pagos sale de Compras (spec #35, #46): la nota del grupo «Pagos» dice que Pagos exige
-    además ver costos en la obra, que «Registrar pagos» también mueve las fechas y, como antes,
-    lo de «Por pagar a contratistas». Sus permisos se siguen llamando igual."""
+    además ver costos en la obra, que «Registrar pagos» también mueve las fechas y captura los
+    gastos indirectos (spec #36, #53) y, como antes, lo de «Por pagar a contratistas». Sus
+    permisos se siguen llamando igual."""
     pantalla = como_admin.get(reverse("cuentas:rol_nuevo")).text
     costos = f"«{Accion('costos.ver').label}»"
 
     pagos = elemento(pantalla, "[data-grupo-de-permisos=pagos]")
     nota = texto(elemento(pagos, "[data-nota-de-grupo]"))
     assert f"Pagos, en General, exige además {costos} en la obra: «Ver pagos» va con él." in nota
-    assert "«Registrar pagos» también mueve las fechas de vencimiento y programada." in nota
+    assert (
+        "«Registrar pagos» también mueve las fechas de vencimiento y programada, y captura los "
+        "gastos indirectos." in nota
+    )
     assert f"«Por pagar a contratistas», en General, exige además {costos}." in nota
     casillas = texto(pagos).replace(nota, "")
     assert "Ver pagos" in casillas

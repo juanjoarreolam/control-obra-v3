@@ -15,6 +15,7 @@ urlpatterns = [
     path("obra/<int:obra_pk>/costo/semanas/excel/", views.semanas_excel, name="semanas_excel"),
     path("obra/<int:obra_pk>/bolsa/", views.bolsa, name="bolsa"),
     path("obra/<int:obra_pk>/bolsa/excel/", views.bolsa_excel, name="bolsa_excel"),
+    path("obra/<int:obra_pk>/bolsa-de-indirectos/", views.indirectos, name="indirectos"),
     path("obra/<int:obra_pk>/ahorro-de-compra/", views.ahorro, name="ahorro"),
     path("obra/<int:obra_pk>/ahorro-de-compra/excel/", views.ahorro_excel, name="ahorro_excel"),
     path("por-pagar-a-contratistas/", views_por_pagar.pantalla, name="por_pagar"),

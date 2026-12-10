@@ -105,7 +105,7 @@
                   <span class="por-insumo__nombre" data-nombre>{{ i.descripcion }}</span>
                   <span class="folio por-insumo__clave" data-clave>{% if i.es_de_la_bolsa %}{{ i.articulo.folio }}{% else %}{{ i.insumo.clave }}{% endif %}</span>
                   <span class="por-insumo__total" data-pedido>{{ d.sumas.pedido|cifra }} {{ i.unidad }}</span>
-                  <span class="tenue por-insumo__cuenta" data-cuenta>{% if i.es_de_la_bolsa %}bolsa de la obra{% else %}{{ i.cuantos_lotes }} lote{{ i.cuantos_lotes|pluralize }} · {{ i.cuantas_partidas }} partida{{ i.cuantas_partidas|pluralize }}{% endif %} · <span data-iva>IVA {{ i.renglones.0.get_tasa_de_iva_display }}</span></span>
+                  <span class="tenue por-insumo__cuenta" data-cuenta>{% if i.es_de_la_bolsa %}{{ i.articulo.marca }}{% else %}{{ i.cuantos_lotes }} lote{{ i.cuantos_lotes|pluralize }} · {{ i.cuantas_partidas }} partida{{ i.cuantas_partidas|pluralize }}{% endif %} · <span data-iva>IVA {{ i.renglones.0.get_tasa_de_iva_display }}</span></span>
                   {% if recepciones %}<span class="tenue" data-recibido>Recibido {{ d.sumas.recibido|cifra }} {{ i.unidad }}</span>{% endif %}
                   {% if d.sumas.devuelto %}<span class="tenue" data-devuelto>Devuelto {{ d.sumas.devuelto|cifra }} {{ i.unidad }}</span>{% endif %}
                   {% if ve_costos %}<span class="por-insumo__capturado" data-importe>${{ d.importe|floatformat:"2g" }}</span>{% endif %}
@@ -178,7 +178,7 @@
                         {% for fila in d.renglones %}{% with r=fila.renglon %}
                           <tr data-renglon-del-insumo>
                             <th scope="row" class="solicitud__que" data-donde>
-                              <span class="folio">{{ r.articulo.folio }}</span> <span class="tenue">bolsa de la obra</span>
+                              <span class="folio">{{ r.articulo.folio }}</span> <span class="tenue">· {{ r.articulo.marca }}</span>
                               {% if fila.sumas.regresado %}<br><span class="aviso-exceso" data-regresado>{{ fila.sumas.regresado|cifra }} {{ i.unidad }} volvieron a quedar por pedir.</span>{% endif %}
                             </th>
                             {% include "compras/_lo_pedido_de_la_partida.html" with s=fila.sumas %}

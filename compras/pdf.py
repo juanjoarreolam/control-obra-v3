@@ -620,10 +620,10 @@ def _importe_del_insumo(insumo: InsumoDelPedido) -> Decimal:
 
 
 def _origen(insumo: InsumoDelPedido) -> str:
-    """Los folios de sus requisiciones, de la más antigua a la más nueva; el del artículo en la
+    """Los folios de sus requisiciones, de la más antigua a la más nueva; el del artículo, con su
     bolsa."""
     if insumo.es_de_la_bolsa:
-        return f"{insumo.articulo.folio} · bolsa de la obra"
+        return insumo.articulo.con_su_bolsa
     return ", ".join(insumo.folios)
 
 

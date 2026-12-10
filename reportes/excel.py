@@ -64,6 +64,7 @@ def de_la_obra(reporte: costo.DeLaObra) -> bytes:
     hoja.fila("Nómina", "Importe")
     hoja.fila("Nómina previa", nomina.previa)
     hoja.fila("Semanales", nomina.semanales)
+    hoja.fila("Cuotas de mano de obra", nomina.cuotas)
     hoja.fila("Total", nomina.total)
     hoja.fila("Hasta la semana del", nomina.hasta_la_semana.inicio)
 
@@ -196,8 +197,10 @@ def por_semana(reporte: costo.PorSemana) -> bytes:
     hoja.fila("Compras previas", antes.compras_previas)
     hoja.fila("Menos lo que seguía en el almacén al hacer el inventario inicial", antes.descontado)
     hoja.fila("Nómina previa", antes.nomina_previa)
+    hoja.fila("Cuotas de mano de obra", antes.cuotas)
     hoja.fila("Consumo previo del inventario inicial", antes.inventario_inicial)
     hoja.fila("Lo que los contratos ya traían estimado", antes.ya_estimado)
+    hoja.fila("Gastos indirectos", antes.gastos_indirectos)
 
     filtros = [("Presupuesto total", reporte.presupuesto)]
     al_pie = [

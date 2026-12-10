@@ -225,11 +225,13 @@ def test_sin_ver_costos_el_contexto_solo_trae_los_porcentajes_del_contrato(
     cifras = _cifras_del_contexto(_detalle(client, _sin_costos(obra, direccion), con_todo))
 
     # Por su nombre y no por su valor: una cifra derivada que nadie previó también se pone roja.
-    # El umbral es de la obra (autorizar pedidos), no de este contrato.
+    # El umbral y el % de indirectos son de la obra (autorizar pedidos, la bolsa de indirectos),
+    # no de este contrato, y ninguno es un monto.
     assert {
         ruta: cifra
         for ruta, cifra in cifras.items()
-        if ruta.rsplit(".", 1)[-1] not in ("iva", "porcentaje", "umbral_de_autorizacion")
+        if ruta.rsplit(".", 1)[-1]
+        not in ("iva", "porcentaje", "umbral_de_autorizacion", "porcentaje_de_indirectos")
     } == {}
     # Control: sí llegó hasta el contrato.
     assert {D("16"), D("5")} <= set(cifras.values())

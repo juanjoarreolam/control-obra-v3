@@ -309,7 +309,7 @@ def test_sin_ver_la_bolsa_no_sale_la_nota_del_redondeo_de_opus(client, con_bolsa
     assert "Opus redondea" not in html
     assert not muestra_monto(html, TOTAL_DE_OPUS)
     # Control: la nota de su mano de obra, que también nombra a Opus, sí sale.
-    assert "trae factor de salario real" in elemento(html, "[data-por-tipo]")
+    assert "el real es la nómina más las cuotas" in elemento(html, "[data-por-tipo]")
 
 
 def test_sin_ver_la_bolsa_el_reporte_no_trae_con_que_deducirla(con_bolsa):
@@ -582,4 +582,7 @@ def test_la_nota_del_real_de_por_partida_nombra_la_bolsa_solo_a_quien_la_ve(clie
     ):
         assert "bolsa" not in nota.lower()
         # Control: sigue diciendo lo que es de la vista de la obra.
-        assert "La nómina, el consumo sin partida y lo que los contratos ya traían" in nota
+        assert (
+            "La nómina, las cuotas de mano de obra, el consumo sin partida, los indirectos y lo "
+            "que los contratos ya traían"
+        ) in nota

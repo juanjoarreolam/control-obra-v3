@@ -1,4 +1,4 @@
-{% comment %}Los filtros de empresa y de obra de las pantallas de Pagos: `empresas` (con «Sin empresa», `filtro.SIN_EMPRESA`, si se ofrece), `obras`, `empresa_elegida` y `obra_elegida`. Con `tipos_de_periodo` (el reporte de pagos), antes van el periodo (`tipo_elegido`) y uno de sus días (`dia_elegido`). Con JavaScript, cada selector se envía solo, y «Ver» no se ve si todo son selectores (`data-recargar-al-elegir`, `static/js/recargar-al-elegir.js`): con el día, se queda para enviarlo.{% endcomment %}
+{% comment %}Los filtros de empresa y de obra de las pantallas de Pagos: `empresas` (con «Sin empresa», `filtro.SIN_EMPRESA`, si se ofrece), `obras`, `empresa_elegida` y `obra_elegida`. Con `tipos_de_periodo` (el reporte de pagos), antes van el periodo (`tipo_elegido`) y uno de sus días (`dia_elegido`). Con `solo_la_obra` (los gastos indirectos, que no tienen empresa), sin el de empresa. Con JavaScript, cada selector se envía solo, y «Ver» no se ve si todo son selectores (`data-recargar-al-elegir`, `static/js/recargar-al-elegir.js`): con el día, se queda para enviarlo.{% endcomment %}
 <form method="get" class="en-linea filtros" data-filtros data-recargar-al-elegir>
   {% if tipos_de_periodo %}
   <label for="periodo">Periodo</label>
@@ -8,11 +8,13 @@
   <label for="dia">Del día</label>
   <input type="date" name="dia" id="dia" value="{{ dia_elegido|date:'Y-m-d' }}" required data-filtro-del-dia>
   {% endif %}
+  {% if not solo_la_obra %}
   <label for="empresa">Empresa</label>
   <select name="empresa" id="empresa" data-filtro-de-empresa>
     <option value="" data-opcion>Todas</option>
     {% for empresa in empresas %}<option value="{{ empresa.pk }}" data-opcion="{{ empresa.pk }}"{% if empresa == empresa_elegida %} selected{% endif %}>{{ empresa.nombre }}</option>{% endfor %}
   </select>
+  {% endif %}
   <label for="obra">Obra</label>
   <select name="obra" id="obra" data-filtro-de-obra>
     <option value="" data-opcion>Todas</option>
