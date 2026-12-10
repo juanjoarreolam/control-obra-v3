@@ -165,6 +165,28 @@ def test_con_las_dos_partidas_el_mismo_total_de_menos_se_reparte_en_orden(
     assert _pedido(a, b) == [(D("3"), D("0"), ""), (D("0.4"), D("0"), "")]
 
 
+def test_un_total_bajo_el_maximo_de_una_partida_en_dos_requisiciones_no_es_excedente(
+    client, g, cemex, robledo
+):
+    """R-1 con 3 y R-2 con 1 en la misma partida y lote: un solo campo, con «Máx» 4. Sin
+    JavaScript, el campo en 3 y el total en 3.4: R-1 3 y R-2 0.4, sin excedente ni motivo. Lo que
+    va en el pedido lo dice el campo, no la parte de cada requisición: si R-2 quedara fuera porque
+    de los 3 del campo no le toca nada, los 3.4 serían excedente de R-1 y pedirían motivo."""
+    Insumo.objects.filter(obra=g.obra, clave="MAT-CEM").update(unidad="TON")
+    requisitar(g, (g.muros(1), "MAT-CEM", "3"))
+    requisitar(g, (g.muros(1), "MAT-CEM", "1"))
+    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(g.insumo("MAT-CEM"), D("195"))])
+    r1, r2 = RenglonDeRequisicion.objects.filter(insumo=g.insumo("MAT-CEM")).order_by("pk")
+    assert cantidad_en_el_pedido_nuevo(r1) == cantidad_en_el_pedido_nuevo(r2)
+
+    respuesta = _pedir(
+        client, g, cemex, robledo, total="3.4", **{cantidad_en_el_pedido_nuevo(r1): "3"}
+    )
+
+    assert respuesta.status_code == 302
+    assert _pedido(r1, r2) == [(D("3"), D("0"), ""), (D("0.4"), D("0"), "")]
+
+
 def test_con_todas_las_partidas_en_cero_el_total_va_sobre_todos(client, g, cemex, robledo):
     a, b = _caso(g, cemex)
 

@@ -95,14 +95,14 @@
                 </div>
               </div>
               {% if not i.insumo.es_de_la_bolsa %}
-              {% comment %}La tabla de lotes (spec #745), de solo lectura, como la de la requisición: «Todos los lotes» y cada lote en el orden del árbol, con lo que dicen los campos de sus partidas ([data-suma], que static/js/pedido-por-insumo.js sigue en vivo) y lo que tiene por pedir. Sale aunque el insumo vaya a un solo lote. Sin JavaScript, cada lote lleva a su banda en la tabla de partidas y «Todos los lotes», a la tabla.{% endcomment %}
+              {% comment %}La tabla de lotes (spec #745), de solo lectura, como la de la requisición: «Todos los lotes» y cada lote en el orden del árbol, con lo que se pediría de sus partidas con lo escrito ([data-suma], que static/js/pedido-por-insumo.js sigue en vivo: lo que dicen sus campos o, si manda el total del insumo, lo que les toca de él, con su parte del excedente del pedido) y lo que tiene por pedir. Sale aunque el insumo vaya a un solo lote. Sin JavaScript, cada lote lleva a su banda en la tabla de partidas y «Todos los lotes», a la tabla.{% endcomment %}
               <div class="tabla por-insumo__lotes" data-lotes>
                 <table>
                   <thead><tr><th scope="col">Lote</th><th scope="col" class="numero">Cantidad</th><th scope="col" class="numero">Por pedir</th></tr></thead>
                   <tbody>
                     <tr data-lote="todos">
                       <th scope="row" data-nombre><a href="#insumo-{{ i.clave_en_el_formulario }}-partidas">Todos los lotes</a> <span class="seccion__cuenta">{{ i.lotes|length }}</span></th>
-                      <td class="numero" data-cantidad><strong><span data-suma>{{ i.en_los_campos|cifra }}</span> {{ i.insumo.unidad }}</strong></td>
+                      <td class="numero" data-cantidad><strong><span data-suma>{{ i.cantidad|cifra }}</span> {{ i.insumo.unidad }}</strong></td>
                       <td class="numero" data-por-pedir>{{ i.insumo.cantidad|cifra }} {{ i.insumo.unidad }}</td>
                     </tr>
                     {% for l in i.lotes %}

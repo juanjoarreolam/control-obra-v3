@@ -74,6 +74,29 @@ def test_total_5_sin_motivo_no_crea_el_pedido_y_el_error_sale_en_el_insumo(
     assert SIN_MOTIVO_DEL_EXCEDENTE not in texto(_seccion(respuesta.text, g, "MAT-ARE"))
 
 
+def test_al_regresar_la_lista_la_tabla_de_lotes_y_el_total_cuentan_el_excedente(
+    client, g, cemex, robledo
+):
+    """El total 5 sin motivo regresa con su error: la pantalla pinta lo que se pediría, 5 TON
+    ($975.00, $1,131.00 con IVA), y cada lote con su parte del excedente. Con solo lo que dicen
+    los campos serían 4, 3 y 1."""
+    excedente._caso(g, cemex)
+
+    respuesta = excedente._pedir(client, g, cemex, robledo, total="5")
+
+    assert respuesta.status_code == 200
+    html = respuesta.text
+    assert por_lote._lotes(html, "Cemento gris") == [
+        ("Todos los lotes 2", "5 TON", "4 TON"),
+        ("Entrega de Edificio 1", "3.75 TON", "3 TON"),
+        ("Entrega de Edificio 2", "1.25 TON", "1 TON"),
+    ]
+    en_la_lista = elemento(elemento(html, "[data-insumos]"), "[data-insumo]")
+    assert texto(elemento(en_la_lista, "[data-total-del-insumo]")) == "5 TON"
+    assert texto(elemento(en_la_lista, "[data-importe]")) == "$975.00"
+    assert texto(elemento(elemento(html, "[data-total-del-pedido]"), "[data-total]")) == "$1,131.00"
+
+
 # Los campos de partida y lote siguen topados en lo suyo.
 
 
