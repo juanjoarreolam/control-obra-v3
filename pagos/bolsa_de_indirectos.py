@@ -157,7 +157,8 @@ def registrar_la_consulta(
 def avisar_si_rebasa(quien, obra: Obra, *, por: str) -> bool:
     """Si la bolsa de indirectos de `obra` quedó rebasada y su % no es cero, avisa (sin montos ni
     bloquear nada) a quienes autorizan pedidos o registran pagos en ella, salvo a `quien`, que le
-    cargó más. `por` dice con qué («el gasto «Fletes»»). Para llamarse después de cargarle más."""
+    cargó más. `por` dice con qué («el gasto indirecto «Fletes»»). Para llamarse después de
+    cargarle más."""
     if not obra.porcentaje_de_indirectos or not de(obra).rebasada:
         return False
     consulta = _consulta[0] if _consulta else None

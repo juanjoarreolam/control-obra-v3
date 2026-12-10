@@ -94,14 +94,18 @@ def quitar(quien, gasto: GastoIndirecto) -> None:
 
 
 def _avisar_si_rebasa(quien, gasto: GastoIndirecto) -> None:
-    bolsa_de_indirectos.avisar_si_rebasa(quien, gasto.obra, por=f"el gasto «{gasto.concepto}»")
+    bolsa_de_indirectos.avisar_si_rebasa(
+        quien, gasto.obra, por=f"el gasto indirecto «{gasto.concepto}»"
+    )
 
 
 def _tomar(quien, gasto: GastoIndirecto) -> GastoIndirecto:
     """El gasto como está ahora, con su renglón tomado, si `quien` registra pagos en su obra."""
     tomado = GastoIndirecto.objects.select_for_update(of=("self",)).filter(pk=gasto.pk).first()
     if tomado is None:
-        raise GastoRechazado([f"El gasto «{gasto.concepto}» ya no existe: alguien lo quitó."])
+        raise GastoRechazado(
+            [f"El gasto indirecto «{gasto.concepto}» ya no existe: alguien lo quitó."]
+        )
     if not puede(quien, Accion.REGISTRAR_PAGOS, tomado.obra):
         raise GastoRechazado(
             [f"No puedes corregir ni quitar los gastos indirectos de {tomado.obra}."]
@@ -115,7 +119,7 @@ def _exigir(concepto: str, fecha: datetime.date, monto: Decimal) -> str:
     concepto = concepto.strip()
     porques = []
     if not concepto:
-        porques.append("Escribe el concepto del gasto.")
+        porques.append("Escribe el concepto del gasto indirecto.")
     elif len(concepto) > _LARGO_DEL_CONCEPTO:
         porques.append(f"El concepto va en {_LARGO_DEL_CONCEPTO} caracteres a lo más.")
     if fecha > timezone.localdate():
@@ -123,9 +127,9 @@ def _exigir(concepto: str, fecha: datetime.date, monto: Decimal) -> str:
             f"El {escrita(fecha)} aún no llega: el gasto indirecto se captura ya pagado."
         )
     if monto <= 0:
-        porques.append("El monto del gasto debe ser mayor que cero.")
+        porques.append("El monto del gasto indirecto debe ser mayor que cero.")
     if monto != monto.quantize(_CENTAVO):
-        porques.append("El monto del gasto va a centavos: con dos decimales a lo más.")
+        porques.append("El monto del gasto indirecto va a centavos: con dos decimales a lo más.")
     if porques:
         raise GastoRechazado(porques)
     return concepto

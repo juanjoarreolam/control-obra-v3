@@ -23,14 +23,14 @@
 
   {% if form %}
     <section class="seccion formulario--angosto" aria-labelledby="capturar" data-capturar-gasto>
-      <div class="seccion__cab"><h2 id="capturar">Capturar un gasto</h2></div>
-      {% include "_formulario.html" with form=form boton="Capturar el gasto" %}
+      <div class="seccion__cab"><h2 id="capturar">Capturar un gasto indirecto</h2></div>
+      {% include "_formulario.html" with form=form boton="Capturar el gasto indirecto" %}
     </section>
   {% endif %}
 
   <section class="seccion" aria-labelledby="los-gastos">
     <div class="seccion__cab">
-      <h2 id="los-gastos">Gastos{% if gastos %} <span class="seccion__cuenta">{{ gastos|length }}</span>{% endif %}</h2>
+      <h2 id="los-gastos">Gastos indirectos capturados{% if gastos %} <span class="seccion__cuenta">{{ gastos|length }}</span>{% endif %}</h2>
     </div>
     {% if gastos %}
       <div class="tabla tabla--lista" data-gastos>

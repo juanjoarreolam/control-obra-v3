@@ -21,7 +21,7 @@
   </div>
 
   <section class="seccion" aria-labelledby="el-gasto" data-gasto-indirecto>
-    <div class="seccion__cab"><h2 id="el-gasto">El gasto</h2></div>
+    <div class="seccion__cab"><h2 id="el-gasto">El gasto indirecto</h2></div>
     <dl class="propiedades">
       <dt>Concepto</dt><dd>{{ gasto.concepto }}</dd>
       <dt>Obra</dt><dd>{{ gasto.obra.nombre }}</dd>
@@ -33,12 +33,12 @@
 
   {% if form %}
     <section class="seccion formulario--angosto" aria-labelledby="corregir" data-corregir-gasto>
-      <div class="seccion__cab"><h2 id="corregir">Corregir el gasto</h2></div>
+      <div class="seccion__cab"><h2 id="corregir">Corregir el gasto indirecto</h2></div>
       <p class="tenue texto-corrido">No cambia de obra: si es de otra, quítalo y captúralo en ella.</p>
       {% include "_formulario.html" with form=form boton="Guardar la corrección" %}
     </section>
     <section class="seccion" aria-labelledby="quitar">
-      <div class="seccion__cab"><h2 id="quitar">Quitar el gasto</h2></div>
+      <div class="seccion__cab"><h2 id="quitar">Quitar el gasto indirecto</h2></div>
       {% include "pagos/_quitar_gasto.html" %}
     </section>
   {% endif %}
