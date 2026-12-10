@@ -62,6 +62,7 @@ from compras.models import (
     RenglonDePedido,
     RenglonDeRecepcion,
 )
+from cuentas import doble_envio
 
 CERO = Decimal(0)
 _SE_DEVUELVEN = (EstadoDePedido.EMITIDO, EstadoDePedido.CERRADO)
@@ -90,7 +91,7 @@ def devolver(
             return ya
         # El token es único en la base: sin esto, el de otra recepción chocaría al guardar.
         if DevolucionAProveedor.objects.filter(token=token).exists():
-            raise DevolucionRechazada(pedidos.CADUCO)
+            raise DevolucionRechazada(doble_envio.CADUCO)
     if pedido.estado not in _SE_DEVUELVEN:
         raise DevolucionRechazada(
             f"El {pedido} está {pedido.get_estado_display().lower()}: no se devuelve."
@@ -136,7 +137,7 @@ def ya_registrada(recepcion: Recepcion, token) -> DevolucionAProveedor | None:
     """La devolución de `recepcion` que ya registró el formulario con ese token, si la hay (un
     token que no es UUID no registró ninguna). Para que no se cruce con un segundo envío a la
     vez, se pregunta con el pedido bloqueado (`pedidos.bloquear`)."""
-    if (token := pedidos.token_leido(token)) is None:
+    if (token := doble_envio.leido(token)) is None:
         return None
     return DevolucionAProveedor.objects.filter(recepcion=recepcion, token=token).first()
 

@@ -6,18 +6,17 @@ from decimal import Decimal
 from django import forms
 
 from almacen import topes
-from compras.forms_pedidos import campo_del_token
 from compras.recibido_por_insumo import InsumoRecibido
+from cuentas import doble_envio
 
 
-class FormularioDeDevolucion(forms.Form):
+class FormularioDeDevolucion(doble_envio.ConToken):
     """Cuánto se devuelve de cada insumo de la recepción (`cantidad-<clave del insumo>`, en la
     unidad de su pedido; vacío = nada) y por qué. Solo los insumos con algo que llegó al almacén:
-    lo directo al frente no se devuelve desde aquí. Lleva un token de un solo uso, nuevo cada vez
-    que se abre: repetir el envío (doble toque, reenvío del celular) no registra otra devolución
-    (`devoluciones.devolver`)."""
+    lo directo al frente no se devuelve desde aquí. Lleva el token del registro común
+    (`cuentas.doble_envio.ConToken`), nuevo cada vez que se abre: repetir el envío (doble toque,
+    reenvío del celular) no registra otra devolución (`devoluciones.devolver`)."""
 
-    token = campo_del_token()
     motivo = forms.CharField(
         label="Motivo",
         help_text="Dañado, otra medida, no es lo pedido…",
