@@ -8,6 +8,7 @@ Cemex cotiza el cemento a 195 el bulto y la arena a 380 el m3.
 """
 
 import io
+import re
 from dataclasses import replace
 from decimal import Decimal as D
 
@@ -16,16 +17,22 @@ from pypdf import PdfReader
 
 from compras import bolsa, cotizaciones, empresas, pedidos, proveedores
 from compras.cotizaciones import Precio
-from compras.tests.utiles import arboleda, cemento_en_tres_lotes, requisitar
+from compras.tests.utiles import (
+    arboleda,
+    cemento_en_tres_lotes,
+    con_sku,
+    requisitar,
+    varilla_y_cemento_del_sku,
+)
 from obras.tests.utiles import crear_administrador
 
 pytestmark = pytest.mark.django_db
 
 # pypdf lee cada celda de la tabla en su propia línea: el encabezado, y luego cada renglón con su
-# número, su descripción, lo que va bajo ella (los folios), la cantidad, la unidad, el precio, la
-# tasa de IVA y el importe.
-ENCABEZADO = ["#", "Descripción", "Cantidad", "Unidad", "P. unitario", "IVA", "Importe"]
-CELDAS = 8
+# número, su SKU (spec #86), su descripción, lo que va bajo ella (los folios), la cantidad, la
+# unidad, el precio, la tasa de IVA y el importe. Una celda vacía no da línea: un renglón sin SKU
+# lleva una celda menos.
+ENCABEZADO = ["#", "SKU", "Descripción", "Cantidad", "Unidad", "P. unitario", "IVA", "Importe"]
 
 
 @pytest.fixture
@@ -55,11 +62,19 @@ def _lineas(pdf: bytes) -> list[str]:
 
 
 def _tabla(pdf: bytes) -> list[tuple[str, ...]]:
-    """Los renglones de la tabla, entre su encabezado y el subtotal, cada uno con sus celdas."""
+    """Los renglones de la tabla, entre su encabezado y el subtotal, cada uno con sus celdas: cada
+    renglón termina en su importe, la celda que sigue a la tasa de IVA."""
     lineas = _lineas(pdf)
-    inicio = next(i for i in range(len(lineas)) if lineas[i : i + 7] == ENCABEZADO) + 7
-    celdas = lineas[inicio : lineas.index("Subtotal", inicio)]
-    return [tuple(celdas[i : i + CELDAS]) for i in range(0, len(celdas), CELDAS)]
+    largo = len(ENCABEZADO)
+    inicio = next(i for i in range(len(lineas)) if lineas[i : i + largo] == ENCABEZADO) + largo
+    renglones, renglon = [], []
+    for celda in lineas[inicio : lineas.index("Subtotal", inicio)]:
+        renglon.append(celda)
+        if len(renglon) >= 2 and re.fullmatch(r"\d+ %", renglon[-2]):
+            renglones.append(tuple(renglon))
+            renglon = []
+    assert not renglon, f"celdas sueltas al final de la tabla: {renglon}"
+    return renglones
 
 
 def _totales(pdf: bytes) -> list[tuple[str, str]]:
@@ -162,3 +177,38 @@ def test_un_pedido_viejo_con_dos_iva_para_el_cemento_da_dos_renglones(g, cemex, 
     # El IVA: 48.64 de la arena, 124.80 y 156.00 del cemento de E1 y E3, y 93.60 del de E2.
     assert _totales(pdf) == [("Subtotal", "$3,229.00"), ("IVA", "$423.04"), ("Total", "$3,652.04")]
     assert pedido.total == D("3652.04")
+
+
+def test_la_columna_sku_va_entre_el_numero_y_la_descripcion_y_vacia_sin_sku(g, cemex, robledo):
+    varilla, _ = varilla_y_cemento_del_sku(g)
+    requisitar(g, (g.muros(1), "ACE-038", "0.8"), (g.muros(1), "CEM-50", "4"))
+    cotizaciones.capturar(
+        g.compras,
+        g.obra,
+        cemex,
+        [Precio(varilla, D("380")), Precio(g.insumo("CEM-50"), D("195"))],
+    )
+    pedido = _pedir(g, cemex, robledo)
+    con_sku(pedido, varilla, "VAR-38")
+
+    pdf = pedidos.pdf(pedido)
+
+    assert _tabla(pdf) == [
+        ("1", "VAR-38", "Varilla corrugada", "R-1", "0.8", "m3", "$380.00", "16 %", "$304.00"),
+        ("2", "Cemento gris", "R-1", "4", "bulto", "$195.00", "16 %", "$780.00"),
+    ]
+
+
+def test_la_varilla_de_dos_requisiciones_con_el_mismo_sku_es_una_sola_fila(g, cemex, robledo):
+    varilla, _ = varilla_y_cemento_del_sku(g)
+    requisitar(g, (g.muros(1), "ACE-038", "0.8"))
+    requisitar(g, (g.muros(2), "ACE-038", "0.5"))
+    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(varilla, D("380"))])
+    pedido = _pedir(g, cemex, robledo)
+    con_sku(pedido, varilla, "VAR-38")
+
+    pdf = pedidos.pdf(pedido)
+
+    assert _tabla(pdf) == [
+        ("1", "VAR-38", "Varilla corrugada", "R-1, R-2", "1.3", "m3", "$380.00", "16 %", "$494.00"),
+    ]

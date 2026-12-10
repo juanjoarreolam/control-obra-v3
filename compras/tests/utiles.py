@@ -531,6 +531,23 @@ def cemento_en_ton_con_pza(g: Arboleda) -> UnidadDeCompra:
     return unidades.definir(g.compras, g.insumo("MAT-CEM"), "PZA", D("0.00672"))
 
 
+def varilla_y_cemento_del_sku(g: Arboleda) -> tuple[Insumo, Insumo]:
+    """Los insumos de las pruebas del SKU (spec #86): la arena del sintético pasa a ser «Varilla
+    corrugada», con la clave ACE-038, y el cemento gris toma la clave CEM-50. Da (la varilla, el
+    cemento)."""
+    Insumo.objects.filter(obra=g.obra, clave="MAT-ARE").update(
+        clave="ACE-038", descripcion="Varilla corrugada"
+    )
+    Insumo.objects.filter(obra=g.obra, clave="MAT-CEM").update(clave="CEM-50")
+    return g.insumo("ACE-038"), g.insumo("CEM-50")
+
+
+def con_sku(pedido, insumo: Insumo, sku: str) -> None:
+    """Los renglones de `insumo` en `pedido` llevan `sku`, escrito directo: como si se hubiera
+    capturado al crearlo (spec #86)."""
+    pedido.renglones.filter(renglon_de_requisicion__insumo=insumo).update(sku=sku)
+
+
 def pza_deja_de_aplicar(g: Arboleda, pza: UnidadDeCompra) -> UnidadDeCompra:
     """Toma KG del archivo, así que PZA deja de aplicar; el administrador le corrige el factor a
     0.007, para que «con el factor guardado» dé otra cifra si se reescribe con el de hoy. Devuelve

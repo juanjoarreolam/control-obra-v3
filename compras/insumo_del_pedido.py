@@ -9,8 +9,9 @@ base sigue un renglón de pedido por renglón de requisición.
 
 `renglones` son los `RenglonDePedido` de un pedido o los `pedidos.Renglon` de una propuesta
 (`pedidos.propuesta`): de cada uno se lee `origen` (el renglón de requisición o el artículo de
-la bolsa), `descripcion`, `unidad`, `su_unidad`, `precio`, `tasa_de_iva` y `cantidad` y, para el
-excedente del pedido (spec #78), `excedente` y `motivo_del_excedente`.
+la bolsa), `descripcion`, `unidad`, `su_unidad`, `precio`, `tasa_de_iva` y `cantidad`; para el
+excedente del pedido (spec #78), `excedente` y `motivo_del_excedente` y, para el SKU (spec #86),
+`sku`.
 
 - Se juntan los que comparten insumo, unidad (su nombre y su factor), precio y tasa de IVA. En
   la propuesta todos los de un insumo los comparten, porque salen de la misma cotización; un
@@ -122,6 +123,7 @@ class InsumoDelPedido:
     cantidad      # la suma de `cantidad` de sus renglones, en `unidad`
     excedente     # su excedente del pedido (spec #78): la suma del de sus renglones, en `unidad`
     motivo_del_excedente   # el de su primer renglón con excedente; vacío sin él
+    sku           # el de su primer renglón (el mismo en todos, spec #86); vacío si no lleva
     origenes      # el origen de cada renglón, en el mismo orden
     requisiciones # las de sus renglones, de la más antigua a la más nueva y sin repetir;
                   # vacío en la bolsa
@@ -212,6 +214,12 @@ class InsumoDelPedido:
         """Por qué se pidió de más: el motivo de su primer renglón con excedente (el mismo en
         todos los que lo llevan, `pedidos.crear`); vacío sin excedente."""
         return next((r.motivo_del_excedente for r in self.renglones if r.excedente), "")
+
+    @property
+    def sku(self) -> str:
+        """El SKU del proveedor (spec #86): el de su primer renglón, el mismo en todos los suyos;
+        vacío si no lleva."""
+        return self._primero.sku
 
     @property
     def origenes(self) -> list:

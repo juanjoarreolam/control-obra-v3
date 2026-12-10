@@ -48,6 +48,7 @@
                 <tr data-insumo-recibido="{{ insumo.clave }}">
                   <td class="renglon__descripcion">
                     <strong data-insumo>{{ insumo.descripcion }}</strong>
+                    {% if insumo.insumo.sku %}<span class="folio" data-sku>SKU {{ insumo.insumo.sku }}</span>{% endif %}
                     <span class="tenue" data-entro-al-almacen>{% if insumo.cantidad_en_opus is None %}{{ insumo.insumo.articulo.marca|capfirst }}: no entra al almacén{% elif insumo.renglon.unidad_de_compra_id %}Entró al almacén: {{ insumo.cantidad_en_opus|cifra }} {{ insumo.renglon.insumo.unidad }}{% else %}Entró al almacén{% endif %}</span>
                     {% if insumo.devuelto %}<span class="aviso-exceso" data-devuelto>Devuelto: {{ insumo.devuelto|cifra }} {{ insumo.unidad }}</span>{% endif %}
                     <ul class="recepcion__detalle tenue" data-detalle>
