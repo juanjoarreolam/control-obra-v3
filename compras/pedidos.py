@@ -12,6 +12,9 @@
     cancelar(quien, pedido, motivo) -> [Comprobante]  # sin recepciones; vuelve a por pedir, y
                                               # sus facturas, las que devuelve, a por ligar
     cancelable(pedido) -> bool                # por autorizar o emitido, sin recepciones
+    corregir_sku(quien, pedido, insumo, sku) -> CorreccionDeSku   # el de un insumo del pedido
+                                              # (su clave), por autorizar o emitido
+    sku_corregible(pedido) -> bool            # por autorizar o emitido
     bloquear(pedido)                          # su candado; lo toma quien opera el pedido
     pdf(pedido) -> bytes                      # con folio; si se canceló, lo dice; sin
                                               # sus imágenes, PedidoRechazado
@@ -74,6 +77,13 @@ espera al primero en el token. Si el token lo apartó otro formulario (el pedido
 Devolver al proveedor), lanza `doble_envio.Caduco`. Un pedido rechazado no deja apartado el token.
 Sin token (las siembras y las pruebas de la operación) no aparta nada.
 
+El SKU del proveedor (spec #86) se corrige en un pedido ya creado, por autorizar o emitido (aunque
+tenga recepciones), con `corregir_sku`: cambia el de todos los renglones del insumo del pedido, lo
+recuerda para el siguiente pedido (`compras.skus`; no en la bolsa ni si queda vacío) y queda en el
+historial de cambios. No toca el estado, la autorización, el folio ni los importes, ni avisa a
+nadie; el mismo SKU que ya tiene no registra nada. Quién corrige lo decide la vista
+(`EDITAR_PEDIDOS`).
+
 Rechazar o cancelar un pedido regresa a por pedir toda su cantidad comprometida salvo su
 excedente, en un solo lote (`comprometido.regresar`): su total queda en cero, así que ya no se
 debe y lo pagado como anticipo queda a favor (`pagos`). Cancelarlo, además, deja por ligar las
@@ -92,10 +102,10 @@ from django.utils import timezone
 
 from almacen.models import UnidadDeCompra
 from almacen.unidades import Unidad, aplica
-from compras import bolsa, comparativo, comprometido, empresas, firmas_de_autorizacion
+from compras import bolsa, comparativo, comprometido, empresas, firmas_de_autorizacion, skus
 from compras import pdf as pdf_de_pedido
 from compras.acceso import PEDIDOS
-from compras.insumo_del_pedido import insumos_para_contar
+from compras.insumo_del_pedido import CARGADO_PARA_CONTAR, insumos_para_contar
 from compras.models import (
     CAMPOS_DE_LA_FIRMA,
     ArticuloDeLaBolsa,
@@ -396,6 +406,75 @@ def cancelar(quien, pedido: Pedido, motivo: str) -> list[Comprobante]:
 def cancelable(pedido: Pedido) -> bool:
     """¿Se puede cancelar? Por autorizar o emitido, y sin recepciones."""
     return pedido.estado in _CANCELABLES and not pedido.recepciones.exists()
+
+
+# Los estados en que se corrige el SKU: por autorizar, o emitido (al crearlo o al autorizarlo).
+_CON_SKU_CORREGIBLE = (EstadoDePedido.POR_AUTORIZAR, EstadoDePedido.EMITIDO)
+
+# Como dicen un SKU vacío el historial de cambios y los mensajes.
+SIN_SKU = "(sin SKU)"
+
+
+def sku_corregible(pedido: Pedido) -> bool:
+    """¿Se le puede corregir el SKU? Por autorizar o emitido."""
+    return pedido.estado in _CON_SKU_CORREGIBLE
+
+
+@dataclass(frozen=True)
+class CorreccionDeSku:
+    """Lo que hizo `corregir_sku`: el insumo del pedido (su descripción), su SKU anterior y el
+    nuevo; vacío, sin SKU."""
+
+    descripcion: str
+    anterior: str
+    nuevo: str
+
+    @property
+    def cambio(self) -> bool:
+        return self.anterior != self.nuevo
+
+
+@transaction.atomic
+def corregir_sku(quien, pedido: Pedido, insumo: str, sku: str) -> CorreccionDeSku:
+    """Cambia a `sku` (sin espacios a los lados) el SKU de todos los renglones del insumo del
+    pedido cuya clave es `insumo` (`InsumoDelPedido.clave`), en un pedido por autorizar o
+    emitido. Lo recuerda para el siguiente pedido a su proveedor si no es de la bolsa y no queda
+    vacío, y lo registra en el historial de cambios con el anterior y el nuevo. Si ya tenía ese
+    SKU no hace nada (la corrección devuelta no `cambio`). No toca el estado, el folio ni los
+    importes."""
+    sku = (sku or "").strip()
+    bloquear(pedido)
+    if not sku_corregible(pedido):
+        raise PedidoRechazado(
+            f"El {pedido} ya está {pedido.get_estado_display().lower()}: su SKU no se corrige."
+        )
+    if len(sku) > (tope := RenglonDePedido._meta.get_field("sku").max_length):
+        raise PedidoRechazado(f"El SKU lleva a lo más {tope} caracteres.")
+    renglones = pedido.renglones.select_related(*CARGADO_PARA_CONTAR)
+    elegido = next((i for i in insumos_para_contar(renglones) if i.clave == insumo), None)
+    if elegido is None:
+        raise PedidoRechazado("Ese insumo no es de este pedido.")
+    correccion = CorreccionDeSku(elegido.descripcion, elegido.sku, sku)
+    if not correccion.cambio:
+        return correccion
+    anterior = correccion.anterior
+    RenglonDePedido.objects.filter(pk__in=[r.pk for r in elegido.renglones]).update(sku=sku)
+    if not elegido.es_de_la_bolsa:
+        skus.recordar(pedido.proveedor, elegido.insumo, elegido.unidad, sku)
+    clave = elegido.articulo.folio if elegido.es_de_la_bolsa else elegido.insumo.clave
+    historial.registrar(
+        quien,
+        f"Cambió el SKU de «{elegido.descripcion}» ({clave}) en el {pedido} de {pedido.obra}: "
+        f"{anterior or SIN_SKU} → {sku or SIN_SKU}.",
+        detalle={
+            "pedido": pedido.pk,
+            "obra": pedido.obra_id,
+            "insumo": clave,
+            "anterior": anterior,
+            "nuevo": sku,
+        },
+    )
+    return correccion
 
 
 def bloquear(pedido: Pedido) -> None:
