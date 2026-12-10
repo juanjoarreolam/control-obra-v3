@@ -23,7 +23,8 @@
 //     viaja con excedente; si no, se oculta (viaja igual, y el servidor solo lo exige con
 //     excedente).
 //   - Al enviar, el total que dice lo mismo que sus partidas, a la cifra exacta, no viaja: sin él
-//     mandan las partidas, igual que con él, y no viaja un total sumado en flotante.
+//     mandan las partidas, igual que con él, y no viaja un total sumado en flotante. El motivo del
+//     excedente vacío tampoco viaja: sin él, el servidor lo lee vacío igual.
 //
 // Lo escrito se lee como el servidor, con `cantidadNoNegativa` (static/js/cantidad-escrita.js,
 // ticket #768): «1e1» en el total rellena las partidas como «10».
@@ -185,14 +186,20 @@
       if (total && (total.value.trim() === "" || diceLoMismo(seccion))) {
         total.disabled = true;
       }
+      var motivo = seccion.querySelector("[data-motivo-del-excedente] textarea");
+      if (motivo && motivo.value.trim() === "") {
+        motivo.disabled = true;
+      }
     });
   });
 
-  // De regreso con «Atrás», el total vuelve a poder escribirse.
+  // De regreso con «Atrás», el total y el motivo vuelven a poder escribirse.
   window.addEventListener("pageshow", function () {
-    raiz.querySelectorAll("[data-total-a-pedir] input").forEach(function (total) {
-      total.disabled = false;
-    });
+    raiz
+      .querySelectorAll("[data-total-a-pedir] input, [data-motivo-del-excedente] textarea")
+      .forEach(function (campo) {
+        campo.disabled = false;
+      });
   });
 
   formulario.addEventListener("input", function (evento) {
