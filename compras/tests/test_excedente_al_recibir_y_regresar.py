@@ -342,6 +342,21 @@ def test_devolver_0_2_y_luego_0_3_deja_lo_mismo_que_0_5_de_una_vez(
     assert _por_pedir(a, b) == [D("0"), D("0.25")]
 
 
+def test_el_ejemplo_de_la_spec_2_5_requisitadas_2_703_pedidas_y_2_6_recibidas_no_vuelve_nada(
+    client, g, cemex, robledo, almacenista, archivos_en_memoria
+):
+    """Spec #78, «Comprometido»: al cerrar deja de contar 0.103, menos que el excedente de 0.203."""
+    a, _ = cemento_en_a_y_b(g, cemex, "2.5", None)
+    pedido = _pedido(g, cemex, robledo, {a: ("2.703", "0.203")})
+    _recibir(client, almacenista, pedido, archivos_en_memoria, "2.6")
+
+    recepciones.cerrar_con_faltante(g.compras, pedido, "Ya no llegó")
+
+    assert _sigue_pedido(pedido, a) == [D("2.6")]  # el pedido sí baja
+    assert _por_pedir(a) == [D("0")]
+    assert a.estado == EstadoDeRenglon.PEDIDO
+
+
 # En otra unidad de compra y en la bolsa, la misma regla.
 
 

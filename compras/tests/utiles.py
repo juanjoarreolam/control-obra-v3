@@ -385,6 +385,7 @@ def cemento_en_a_y_b(
     b: str | None = "1",
     *,
     precio: str = "195",
+    unidad: UnidadDeCompra | None = None,
     en_ton: bool = True,
     con_a: tuple = (),
     con_b: tuple = (),
@@ -394,8 +395,8 @@ def cemento_en_a_y_b(
     más antigua) con `a` por pedir en Muros E1 y **B** (R-2) con `b` en Muros E2; sin `b`, solo
     A. Con `en_ton`, el cemento en TON (en el sintético va en bulto). `con_a` y `con_b`: más
     renglones (partida, clave, cantidad) en R-1 y en R-2. `proveedor` cotiza el cemento a
-    `precio` y lo de `precios` ({clave: precio}). Da (A, B) como renglones de requisición (B,
-    None sin él)."""
+    `precio` por `unidad` (sin ella, por la de Opus) y lo de `precios` ({clave: precio}). Da
+    (A, B) como renglones de requisición (B, None sin él)."""
     if en_ton:
         Insumo.objects.filter(obra=g.obra, clave="MAT-CEM").update(unidad="TON")
     requisitar(g, (g.muros(1), "MAT-CEM", a), *con_a)
@@ -406,7 +407,7 @@ def cemento_en_a_y_b(
         g.obra,
         proveedor,
         [
-            Precio(g.insumo("MAT-CEM"), D(precio)),
+            Precio(g.insumo("MAT-CEM"), D(precio), unidad),
             *(Precio(g.insumo(clave), D(p)) for clave, p in (precios or {}).items()),
         ],
     )
