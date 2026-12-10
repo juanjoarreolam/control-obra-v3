@@ -217,7 +217,7 @@ def test_la_captura_lleva_la_marca_de_lo_mandado_solo_cuando_vuelve_con_su_error
 
 def test_la_correccion_que_vuelve_con_su_error_no_lleva_la_marca_de_lo_mandado(client, c):
     """Usa el mismo `_formulario.html`, sin pedir la marca: su pantalla no tiene selector."""
-    respuesta = _enviar(client, c.c1, None, RENTA, dia(10, 5), "0.00", url=_corregir(c.renta))
+    respuesta = _enviar(client, c.c1, c.arboleda, RENTA, dia(10, 5), "0.00", url=_corregir(c.renta))
 
     assert "mayor que cero" in texto(elemento(respuesta.text, "[data-corregir-gasto]"))
     assert TRAE_LO_MANDADO not in respuesta.text
@@ -229,7 +229,9 @@ def test_la_correccion_que_vuelve_con_su_error_no_lleva_la_marca_de_lo_mandado(c
 def test_c2_corrige_la_renta_a_1300_y_la_lista_dice_1300_con_c2_y_la_hora(client, c, time_machine):
     a_las(time_machine, HOY, 12, 40)
 
-    respuesta = _enviar(client, c.c2, None, RENTA, dia(10, 5), "1300.00", url=_corregir(c.renta))
+    respuesta = _enviar(
+        client, c.c2, c.arboleda, RENTA, dia(10, 5), "1300.00", url=_corregir(c.renta)
+    )
 
     assert respuesta.status_code == 302
     (renta,) = [
@@ -249,7 +251,7 @@ def test_la_pantalla_de_la_correccion_trae_el_gasto_como_esta(client, c):
 
 
 def test_una_correccion_invalida_no_cambia_el_gasto(client, c):
-    respuesta = _enviar(client, c.c1, None, RENTA, dia(10, 5), "0.00", url=_corregir(c.renta))
+    respuesta = _enviar(client, c.c1, c.arboleda, RENTA, dia(10, 5), "0.00", url=_corregir(c.renta))
 
     assert respuesta.status_code == 200
     assert "mayor que cero" in texto(elemento(respuesta.text, "[data-corregir-gasto]"))
@@ -285,7 +287,7 @@ def test_c2_captura_en_cumbres_responde_403_y_en_arboleda_se_acepta(client, c):
 
 def test_c2_corrige_o_quita_la_topografia_de_cumbres_y_responde_403_y_c1_si_la_corrige(client, c):
     corregir = _enviar(
-        client, c.c2, None, TOPOGRAFIA, dia(10, 8), "600.00", url=_corregir(c.topografia)
+        client, c.c2, c.cumbres, TOPOGRAFIA, dia(10, 8), "600.00", url=_corregir(c.topografia)
     )
     assert corregir.status_code == 403
     assert client.post(_quitar(c.topografia)).status_code == 403
@@ -293,7 +295,7 @@ def test_c2_corrige_o_quita_la_topografia_de_cumbres_y_responde_403_y_c1_si_la_c
 
     # Control: C1, contabilidad en Cumbres, sí la corrige.
     corregir = _enviar(
-        client, c.c1, None, TOPOGRAFIA, dia(10, 8), "600.00", url=_corregir(c.topografia)
+        client, c.c1, c.cumbres, TOPOGRAFIA, dia(10, 8), "600.00", url=_corregir(c.topografia)
     )
     assert corregir.status_code == 302
     assert GastoIndirecto.objects.get(pk=c.topografia.pk).monto == D("600.00")
@@ -375,7 +377,9 @@ def test_direccion_abre_la_correccion_sin_formulario_y_su_envio_responde_403(cli
     assert RENTA in texto(elemento(respuesta.text, "[data-gasto-indirecto]"))
     assert "data-corregir-gasto" not in respuesta.text
     assert "data-quitar" not in respuesta.text
-    enviado = _enviar(client, c.direccion, None, RENTA, dia(10, 5), "1.00", url=_corregir(c.renta))
+    enviado = _enviar(
+        client, c.direccion, c.arboleda, RENTA, dia(10, 5), "1.00", url=_corregir(c.renta)
+    )
     assert enviado.status_code == 403
     assert GastoIndirecto.objects.get(pk=c.renta.pk).monto == D("1200.00")
 
@@ -439,3 +443,47 @@ def test_pagos_liga_a_los_gastos_indirectos(client, c):
     html = client.get(reverse("pagos:lo_por_pagar")).text
 
     assert f'href="{URL}"' in elemento(html, "[data-pantallas-de-pagos]")
+
+
+# Corregir la obra (#74): la corrección ofrece las obras donde registra pagos, con la del gasto.
+
+
+def test_la_correccion_ofrece_las_obras_donde_registra_pagos_con_la_del_gasto_elegida(client, c):
+    client.force_login(c.c1)
+    de_c1 = client.get(_corregir(c.renta)).text
+    client.force_login(c.c2)
+    de_c2 = client.get(_corregir(c.renta)).text
+
+    assert _opciones(de_c1, "[data-corregir-gasto]") == ["Elige una opción", "Arboleda", "Cumbres"]
+    assert elegida(elemento(de_c1, "[data-corregir-gasto]")) == str(c.arboleda.pk)
+    assert _opciones(de_c2, "[data-corregir-gasto]") == ["Elige una opción", "Arboleda"]
+    assert "No cambia de obra" not in de_c1
+
+
+def test_c1_pasa_la_renta_a_cumbres_y_regresa_a_la_lista_de_cumbres(client, c):
+    respuesta = _enviar(
+        client, c.c1, c.cumbres, RENTA, dia(10, 5), "1200.00", url=_corregir(c.renta)
+    )
+
+    assert respuesta.status_code == 302
+    assert respuesta.url == f"{URL}?obra={c.cumbres.pk}"
+    assert GastoIndirecto.objects.get(pk=c.renta.pk).obra == c.cumbres
+    assert RENTA in _conceptos(_abrir(client, c.c1, c.cumbres).text)
+    assert RENTA not in _conceptos(_abrir(client, c.c1, c.arboleda).text)
+
+
+def test_c2_pasa_la_renta_a_cumbres_y_responde_403_y_a_arboleda_se_acepta(client, c):
+    respuesta = _enviar(
+        client, c.c2, c.cumbres, RENTA, dia(10, 5), "1300.00", url=_corregir(c.renta)
+    )
+
+    assert respuesta.status_code == 403
+    renta = GastoIndirecto.objects.get(pk=c.renta.pk)
+    assert (renta.obra, renta.monto) == (c.arboleda, D("1200.00"))
+
+    # Control: la misma corrección, en Arboleda, sí.
+    respuesta = _enviar(
+        client, c.c2, c.arboleda, RENTA, dia(10, 5), "1300.00", url=_corregir(c.renta)
+    )
+    assert respuesta.status_code == 302
+    assert GastoIndirecto.objects.get(pk=c.renta.pk).monto == D("1300.00")

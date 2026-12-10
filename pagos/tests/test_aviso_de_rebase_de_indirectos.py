@@ -230,3 +230,39 @@ def test_publicar_la_urbanizacion_con_la_bolsa_rebasada_no_avisa(c):
     bolsa = bolsa_de_indirectos.de(c.arboleda)
     assert (bolsa.total, bolsa.rebasada) == (D("1066.35"), True)
     assert avisos == []
+
+
+# Pasar un gasto a otra obra (#74) le carga su monto a la bolsa de la obra a la que llega: avisa
+# como al capturarlo, aunque el monto no suba; la obra de la que sale no avisa.
+
+
+def test_pasar_la_topografia_de_cumbres_a_arboleda_la_deja_rebasada_y_avisa(c):
+    _paso_1(c)
+    _paso_2(c)  # Arboleda queda con $0.00 disponibles
+    topografia = c.capturar(c.c1, c.cumbres, "Topografía", dia(10, 8), "500.00")
+
+    avisos = _avisos_tras(
+        lambda: gastos_indirectos.corregir(
+            c.c2, topografia, "Topografía", dia(10, 8), D("500.00"), obra=c.arboleda
+        )
+    )
+
+    assert _disponible(c.arboleda) == D("-500.00")
+    assert _a_quienes(avisos) == TODOS - {"c2"}
+    assert {a.texto for a in avisos} == {
+        "La bolsa de indirectos quedó rebasada con el gasto indirecto «Topografía»."
+    }
+
+
+def test_sacar_un_gasto_de_arboleda_rebasada_no_avisa(c):
+    for paso in PASOS[:6]:  # hasta «Fletes»: Arboleda queda en -$80.00
+        paso(c)
+
+    avisos = _avisos_tras(
+        lambda: gastos_indirectos.corregir(
+            c.c2, c.fletes, "Fletes", HOY, D("10.00"), obra=c.cumbres
+        )
+    )
+
+    assert _disponible(c.arboleda) == D("-70.00")  # sigue rebasada
+    assert avisos == []

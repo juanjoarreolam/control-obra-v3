@@ -2,7 +2,7 @@
 indirectos sin pasar por un pedido, ya pagado y sin IVA.
 
     capturar(quien, obra, concepto, fecha, monto) -> GastoIndirecto
-    corregir(quien, gasto, concepto, fecha, monto) -> GastoIndirecto
+    corregir(quien, gasto, concepto, fecha, monto, obra=None) -> GastoIndirecto  # obra: otra
     quitar(quien, gasto)
     de(usuario, obra=None) -> QuerySet[GastoIndirecto]   # los de las obras donde abre Pagos
     GastoRechazado                                        # .porques: para quien lo intentó
@@ -14,13 +14,14 @@ pagos» en la obra del gasto, aquí y no solo en la pantalla, y solo ese permiso
 costos, que pide Pagos para entrar (`pagos.acceso`). Cada uno es todo o nada: un rechazo dice todos
 sus porqués y no cambia nada.
 
-Corregir cambia el concepto, la fecha y el monto, no la obra, y deja quién y cuándo lo corrigió;
-quitar lo borra, sin historial. Los dos toman primero el renglón del gasto: si alguien lo quitó
-mientras tanto, se rechazan.
+Corregir cambia el concepto, la fecha, el monto y, si se le da otra, la obra (#74), donde también
+pide «Registrar pagos», y deja quién y cuándo lo corrigió; quitar lo borra, sin historial. Los
+dos toman primero el renglón del gasto: si alguien lo quitó mientras tanto, se rechazan.
 
 No es por pagar: ni lo por pagar ni el reporte de pagos lo leen. Carga la bolsa de indirectos de
-su obra (`pagos.bolsa_de_indirectos`): capturarlo, o corregir su monto hacia arriba, avisa si la
-deja rebasada; bajarlo, cambiar solo el concepto o la fecha, o quitarlo, no.
+su obra (`pagos.bolsa_de_indirectos`): capturarlo, corregir su monto hacia arriba o pasarlo a otra
+obra avisa si deja rebasada la de la obra donde queda; bajarlo, cambiar solo el concepto o la
+fecha, quitarlo o sacarlo de una obra, no.
 """
 
 import datetime
@@ -76,14 +77,26 @@ def capturar(
 
 @transaction.atomic
 def corregir(
-    quien, gasto: GastoIndirecto, concepto: str, fecha: datetime.date, monto: Decimal
+    quien,
+    gasto: GastoIndirecto,
+    concepto: str,
+    fecha: datetime.date,
+    monto: Decimal,
+    obra: Obra | None = None,
 ) -> GastoIndirecto:
+    """Sin `obra`, o con la suya, el gasto se queda en su obra."""
     gasto = _tomar(quien, gasto)
     antes = gasto.monto
-    gasto.concepto = _exigir(concepto, fecha, monto)
+    se_mueve = obra is not None and obra != gasto.obra
+    porques = []
+    if se_mueve and not puede(quien, Accion.REGISTRAR_PAGOS, obra):
+        porques.append(f"No puedes pasar gastos indirectos a {obra}.")
+    gasto.concepto = _exigir(concepto, fecha, monto, porques)
+    if se_mueve:
+        gasto.obra = obra
     gasto.fecha, gasto.monto, gasto.capturado_por = fecha, monto, quien
     gasto.save()
-    if monto > antes:
+    if se_mueve or monto > antes:
         _avisar_si_rebasa(quien, gasto)
     return gasto
 
@@ -113,11 +126,13 @@ def _tomar(quien, gasto: GastoIndirecto) -> GastoIndirecto:
     return tomado
 
 
-def _exigir(concepto: str, fecha: datetime.date, monto: Decimal) -> str:
+def _exigir(
+    concepto: str, fecha: datetime.date, monto: Decimal, porques: list[str] | None = None
+) -> str:
     """El concepto sin espacios alrededor, si el gasto se puede guardar así; si no,
-    `GastoRechazado` con todos los porqués."""
+    `GastoRechazado` con todos los porqués, empezando por los que ya trae `porques`."""
     concepto = concepto.strip()
-    porques = []
+    porques = list(porques or [])
     if not concepto:
         porques.append("Escribe el concepto del gasto indirecto.")
     elif len(concepto) > _LARGO_DEL_CONCEPTO:

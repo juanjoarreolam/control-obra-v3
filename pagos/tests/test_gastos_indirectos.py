@@ -11,7 +11,7 @@ from decimal import Decimal as D
 
 import pytest
 
-from pagos import gastos_indirectos
+from pagos import bolsa_de_indirectos, gastos_indirectos
 from pagos.gastos_indirectos import GastoRechazado
 from pagos.models import GastoIndirecto
 from pagos.tests.casos_de_los_gastos_indirectos import (
@@ -173,7 +173,7 @@ def test_c2_corrige_la_renta_a_1300_y_quedan_c2_y_la_hora_de_la_correccion(c, ti
     assert renta.capturado_en.isoformat() == "2026-10-21T18:40:00+00:00"  # las 12:40 de la app
 
 
-def test_corregir_cambia_el_concepto_y_la_fecha_y_no_la_obra(c):
+def test_corregir_sin_otra_obra_cambia_el_concepto_y_la_fecha_y_deja_la_obra(c):
     gastos_indirectos.corregir(c.c1, c.renta, "Renta de octubre", dia(10, 1), D("1200.00"))
 
     renta = GastoIndirecto.objects.get(pk=c.renta.pk)
@@ -260,3 +260,53 @@ def test_el_servicio_llamado_con_direccion_rechaza_el_gasto_y_con_c1_lo_acepta(c
 
     _capturar(c, quien=c.c1)  # control
     assert len(_de_arboleda(c)) == 3
+
+
+# Corregir la obra (#74): el gasto pasa a la otra obra, con quién y cuándo, como toda corrección.
+
+
+def test_c1_pasa_la_renta_a_cumbres_y_su_monto_sale_de_la_bolsa_de_arboleda_y_entra_a_la_de_cumbres(
+    c, time_machine
+):
+    a_las(time_machine, HOY, 12, 40)
+    antes = {o: bolsa_de_indirectos.de(o).cargado for o in (c.arboleda, c.cumbres)}
+
+    gastos_indirectos.corregir(c.c1, c.renta, RENTA, dia(10, 5), D("1200.00"), obra=c.cumbres)
+
+    renta = GastoIndirecto.objects.get(pk=c.renta.pk)
+    assert (renta.obra, renta.concepto, renta.monto) == (c.cumbres, RENTA, D("1200.00"))
+    assert antes == {c.arboleda: D("2050.50"), c.cumbres: D("500.00")}
+    assert bolsa_de_indirectos.de(c.arboleda).cargado == D("850.50")  # la vigilancia se queda
+    assert bolsa_de_indirectos.de(c.cumbres).cargado == D("1700.00")
+    assert GastoIndirecto.objects.get(pk=c.vigilancia.pk).obra == c.arboleda  # control
+
+
+def test_pasar_un_gasto_a_otra_obra_deja_quien_y_cuando_lo_corrigio(c, time_machine):
+    a_las(time_machine, HOY, 12, 40)
+
+    gastos_indirectos.corregir(
+        c.c1, c.vigilancia, VIGILANCIA, dia(10, 14), D("850.50"), obra=c.cumbres
+    )
+
+    vigilancia = GastoIndirecto.objects.get(pk=c.vigilancia.pk)
+    assert vigilancia.obra == c.cumbres
+    assert vigilancia.capturado_en.isoformat() == "2026-10-21T18:40:00+00:00"  # las 12:40 de la app
+
+
+def test_c2_no_pasa_la_renta_a_cumbres_donde_no_registra_pagos_y_c1_si(c):
+    with pytest.raises(GastoRechazado, match="Cumbres"):
+        gastos_indirectos.corregir(c.c2, c.renta, RENTA, dia(10, 5), D("1300.00"), obra=c.cumbres)
+    renta = GastoIndirecto.objects.get(pk=c.renta.pk)
+    assert (renta.obra, renta.monto, renta.capturado_por) == (c.arboleda, D("1200.00"), c.c1)
+
+    # Control: C1, contabilidad en las dos, sí.
+    gastos_indirectos.corregir(c.c1, c.renta, RENTA, dia(10, 5), D("1200.00"), obra=c.cumbres)
+    assert GastoIndirecto.objects.get(pk=c.renta.pk).obra == c.cumbres
+
+
+def test_pasarlo_a_una_obra_donde_no_registra_pagos_dice_ese_porque_junto_con_los_demas(c):
+    with pytest.raises(GastoRechazado) as rechazo:
+        gastos_indirectos.corregir(c.c2, c.renta, "", dia(10, 5), D("0.00"), obra=c.cumbres)
+
+    assert len(rechazo.value.porques) == 3
+    assert "Cumbres" in rechazo.value.porques[0]
