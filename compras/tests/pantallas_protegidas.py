@@ -8,7 +8,7 @@ from django.urls import reverse
 
 from compras import cotizaciones, proveedores, requisiciones
 from compras.cotizaciones import Precio
-from compras.tests.utiles import arboleda, recibir_el_caso_base
+from compras.tests.utiles import arboleda, pedido_a_cemex, recibir_el_caso_base
 from obras.tests.utiles import asignar, crear_usuario
 from tests.enviar_una_vez import Pantalla
 
@@ -42,7 +42,19 @@ def _devolver(request):
     return client.get(reverse("compras:devolver", args=[recepcion.pk]))
 
 
+def _recibir(request):
+    """Recibir del pedido a Cemex del caso base, emitido, abierto por el almacenista."""
+    client = request.getfixturevalue("client")
+    g = arboleda()
+    almacenista = crear_usuario("almacenista")
+    asignar(almacenista, "almacenista", g.obra)
+    pedido = pedido_a_cemex(g)
+    client.force_login(almacenista)
+    return client.get(reverse("compras:recibir", args=[pedido.pk]))
+
+
 PANTALLAS = [
     Pantalla("el pedido nuevo", ("compras/nuevo_pedido.html",), _pedido_nuevo),
     Pantalla("Devolver al proveedor", ("compras/devolver.html",), _devolver),
+    Pantalla("Recibir", ("compras/recibir.html",), _recibir),
 ]

@@ -12,6 +12,7 @@ from compras.tests import test_pantallas_de_recepciones as base
 from compras.tests.utiles import campos_por_insumo, casillas_de_directo
 from obras.tests.utiles import asignar, crear_usuario
 from presupuesto.tests.utiles import muros_del_edificio_1_al_2, publicar_sintetico
+from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -31,8 +32,10 @@ def test_el_almacenista_marca_lo_que_llego_directo_al_frente(
     ficha = base._subir_foto(client, pedido, archivos_en_memoria)
     respuesta = client.post(
         url,
-        # La cantidad y la casilla, por insumo del pedido, con los nombres que pintó la pantalla.
-        {
+        # La cantidad y la casilla, por insumo del pedido, con los nombres que pintó la pantalla,
+        # en el formulario recién abierto, con su token.
+        envio_al_abrir(client, url)
+        | {
             campos_por_insumo(formulario)[kilos.descripcion]: "200",
             casillas_de_directo(formulario)[kilos.descripcion]: "on",
             "foto": ficha,
