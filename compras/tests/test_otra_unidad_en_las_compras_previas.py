@@ -24,6 +24,7 @@ from almacen.models import TipoDeDocumento
 from compras import previas
 from compras.tests.utiles import arboleda
 from tests.elementos import elegida, elemento, opciones
+from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -160,14 +161,15 @@ def test_capturar_guarda_en_la_unidad_elegida_y_rechaza_una_de_otro_insumo(
 ):
     client.force_login(g.compras)
     nueva = _nueva(g, "MAT-CEM")
+    abierta = envio_al_abrir(client, nueva)
 
     # La cubeta es de la arena: no es una opción del cemento.
-    respuesta = client.post(nueva, _captura(unidad=str(cubeta.pk)))
+    respuesta = client.post(nueva, {**abierta, **_captura(unidad=str(cubeta.pk))})
     assert respuesta.status_code == 200
     assert _selector(respuesta.text, cemento)  # la captura se pinta de nuevo, con su selector
     assert not previas.de(g.obra).exists()
 
-    respuesta = client.post(nueva, _captura(unidad=str(costal.pk)), follow=True)
+    respuesta = client.post(nueva, {**abierta, **_captura(unidad=str(costal.pk))}, follow=True)
 
     mensaje = elemento(respuesta.text, "[data-mensaje]")
     assert "Compra previa de Cemento gris capturada." in mensaje

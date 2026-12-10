@@ -29,7 +29,7 @@ from compras.models import (
 )
 from compras.previas import A_NIVEL_OBRA
 from compras.requisiciones import LA_DE_CADA_RENGLON, EnCeldas, PorAgregar
-from cuentas import enviados
+from cuentas import doble_envio, enviados
 from presupuesto.models import PartidaDeControl
 
 
@@ -853,9 +853,16 @@ class FormularioDeCompraPrevia(forms.Form):
         unidad elegida, como los escribiría la plantilla, y su pk en `unidad_de_compra`, con el
         que se conserva la que la compra ya tenía."""
         datos = dict(self.cleaned_data)
+        datos.pop("token", None)  # el de la captura nueva va aparte: no es de la fila
         elegida = self._unidades.get(datos["unidad"])
         datos["clave"] = self._insumo.clave
         datos["unidad"] = elegida.nombre if elegida else self._insumo.unidad
         datos["unidad_de_compra"] = elegida.pk if elegida else None
         datos["partida"] = self._partidas.get(datos.get("partida") or "")
         return datos
+
+
+class FormularioDeCompraPreviaNueva(doble_envio.ConToken, FormularioDeCompraPrevia):
+    """La captura nueva de una compra previa: la misma, con el token del registro común
+    (`cuentas.doble_envio.ConToken`), nuevo cada vez que se abre. Corregir una compra previa no
+    lo lleva: escribe sobre la misma."""

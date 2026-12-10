@@ -20,6 +20,7 @@ from compras.tests.utiles import (
 )
 from obras.tests.utiles import asignar, crear_usuario
 from tests.enviar_una_vez import Pantalla
+from tests.envio import envio_al_abrir
 
 FOTO = b"\xff\xd8\xff remision de la guarda"
 
@@ -63,6 +64,31 @@ def _pagos_del_pedido(request):
     return client.get(reverse("compras:pagos_del_pedido", args=[pedido.pk]))
 
 
+def _compra_previa_nueva(request):
+    """La captura nueva de una compra previa de cemento en Arboleda, abierta por compras. La marca
+    es condicional (corregir no la lleva), así que se declaran sus dos variantes: abierta y
+    pintada otra vez tras un rechazo, con el mismo token."""
+    client = request.getfixturevalue("client")
+    g = arboleda()
+    client.force_login(g.compras)
+    return client.get(_nueva_compra_previa(g))
+
+
+def _compra_previa_rechazada(request):
+    """La misma captura, mandada con una fecha posterior al corte: se pinta otra vez."""
+    client = request.getfixturevalue("client")
+    g = arboleda()
+    client.force_login(g.compras)
+    url = _nueva_compra_previa(g)
+    envio = envio_al_abrir(client, url)
+    fuera_del_corte = {"cantidad": "3", "precio": "215", "fecha": "2026-10-05"}
+    return client.post(url, {**envio, **fuera_del_corte})
+
+
+def _nueva_compra_previa(g) -> str:
+    return f"{reverse('compras:nueva_compra_previa', args=[g.obra.pk])}?clave=MAT-CEM"
+
+
 PANTALLAS = [
     Pantalla("el pedido nuevo", ("compras/nuevo_pedido.html",), _pedido_nuevo),
     Pantalla("Devolver al proveedor", ("compras/devolver.html",), _devolver),
@@ -70,5 +96,11 @@ PANTALLAS = [
         "los pagos de un pedido",
         ("compras/pagos_del_pedido.html", "_formulario.html"),
         _pagos_del_pedido,
+    ),
+    Pantalla("la compra previa nueva", ("compras/compra_previa.html",), _compra_previa_nueva),
+    Pantalla(
+        "la compra previa nueva rechazada",
+        ("compras/compra_previa.html",),
+        _compra_previa_rechazada,
     ),
 ]
