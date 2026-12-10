@@ -271,7 +271,7 @@ class InsumoEnElFormulario:
     iva: forms.BoundField
     quitar: forms.BoundField
     total: forms.BoundField
-    motivo: forms.BoundField
+    motivo_del_excedente: forms.BoundField
     por_pedir: topes.EnUnidad
     lotes: list[LoteEnElFormulario]
     campos: list[CampoEnElFormulario]
@@ -386,7 +386,7 @@ class FormularioDePedido(doble_envio.ConToken):
                 required=False, label="Quitar del pedido"
             )
             # Lo exige `clean` solo si el total pasa de lo por pedir (el excedente del pedido).
-            self.fields[_motivo(insumo)] = forms.CharField(
+            self.fields[_motivo_del_excedente(insumo)] = forms.CharField(
                 required=False,
                 label=f"Por qué se pide de más {insumo.descripcion}",
                 widget=forms.Textarea(attrs={"rows": 2}),
@@ -473,7 +473,7 @@ class FormularioDePedido(doble_envio.ConToken):
             self[f"iva-{clave}"],
             self[f"quitar-{clave}"],
             self[_total(insumo)],
-            self[_motivo(insumo)],
+            self[_motivo_del_excedente(insumo)],
             _por_pedir(insumo.renglones[0], insumo.cantidad),
             lotes,
             campos,
@@ -535,8 +535,11 @@ class FormularioDePedido(doble_envio.ConToken):
                 escrito, maximo = datos.get(campo), _suma(renglones)
                 if escrito is not None and escrito > maximo:
                     self.add_error(campo, _rebasa(_por_pedir(renglones[0], maximo)))
-            if self._con_excedente(insumo, datos) and not datos.get(_motivo(insumo), "").strip():
-                self.add_error(_motivo(insumo), SIN_MOTIVO_DEL_EXCEDENTE)
+            if (
+                self._con_excedente(insumo, datos)
+                and not datos.get(_motivo_del_excedente(insumo), "").strip()
+            ):
+                self.add_error(_motivo_del_excedente(insumo), SIN_MOTIVO_DEL_EXCEDENTE)
         for aviso in self._ya_no_por_pedir(datos):
             self.add_error(None, aviso)
         # Con una cantidad que no se entiende, o de más, su error basta.
@@ -597,25 +600,30 @@ class FormularioDePedido(doble_envio.ConToken):
         return self._a_pedir(self.cleaned_data)
 
     def _a_pedir(self, datos) -> list[pedidos.Renglon]:
-        return [
-            dataclasses.replace(
-                renglon,
-                cantidad=cantidad,
-                tasa_de_iva=datos[f"iva-{clave}"],
-                excedente=excedente,
-                motivo_del_excedente=(
-                    datos.get(_motivo(insumo), "").strip()
-                    if self._con_excedente(insumo, datos)
-                    else ""
-                ),
+        a_pedir = []
+        for insumo in self._insumos:
+            clave = _clave(insumo)
+            if datos.get(f"quitar-{clave}") or f"iva-{clave}" not in datos:
+                continue
+            # Una vez por insumo: cada reparto recorre todos sus renglones.
+            partes = self._partes(insumo, datos)
+            motivo = (
+                datos.get(_motivo_del_excedente(insumo), "").strip()
+                if _lleva_excedente(partes)
+                else ""
             )
-            for insumo in self._insumos
-            if not datos.get(f"quitar-{(clave := _clave(insumo))}") and f"iva-{clave}" in datos
-            for renglon, (cantidad, excedente) in zip(
-                insumo.renglones, self._partes(insumo, datos), strict=True
-            )
-            if cantidad > 0
-        ]
+            a_pedir += [
+                dataclasses.replace(
+                    renglon,
+                    cantidad=cantidad,
+                    tasa_de_iva=datos[f"iva-{clave}"],
+                    excedente=excedente,
+                    motivo_del_excedente=motivo,
+                )
+                for renglon, (cantidad, excedente) in zip(insumo.renglones, partes, strict=True)
+                if cantidad > 0
+            ]
+        return a_pedir
 
     def _partes(self, insumo: InsumoDelPedido, datos) -> list[tuple[Decimal, Decimal]]:
         """De cada renglón del insumo, en el orden del reparto: (lo que se pide, su excedente)."""
@@ -630,7 +638,12 @@ class FormularioDePedido(doble_envio.ConToken):
 
     def _con_excedente(self, insumo: InsumoDelPedido, datos) -> bool:
         """¿Lo que se pide del insumo pasa de lo por pedir de sus renglones?"""
-        return any(excedente > 0 for _, excedente in self._partes(insumo, datos))
+        return _lleva_excedente(self._partes(insumo, datos))
+
+
+def _lleva_excedente(partes: list[tuple[Decimal, Decimal]]) -> bool:
+    """¿Alguna de las partes de un insumo (`FormularioDePedido._partes`) lleva excedente?"""
+    return any(excedente > 0 for _, excedente in partes)
 
 
 def _mayor_que_cero(texto) -> bool:
@@ -776,7 +789,7 @@ def _total(insumo: InsumoDelPedido) -> str:
     return f"total-{_clave(insumo)}"
 
 
-def _motivo(insumo: InsumoDelPedido) -> str:
+def _motivo_del_excedente(insumo: InsumoDelPedido) -> str:
     """El campo del motivo del excedente del insumo (spec #78)."""
     return f"motivo-{_clave(insumo)}"
 

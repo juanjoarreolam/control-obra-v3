@@ -106,8 +106,8 @@ propuesta del programa la lee, pero no anota: no la captura nadie.
                                                    # convertir (TOPE_DEL_RESTO) se la lleva
     lo_mas_que_sale(unidad, existencia, *, decimales) -> Decimal   # el tope del aviso
     hacia_abajo(tope, decimales) -> Decimal   # el único redondeo hacia abajo
-    a_diez_decimales(valor) -> Decimal   # HALF_UP, como el valor: una cantidad que se divide
-                                         # sin convertir (el excedente del pedido)
+    a_diez_decimales(valor) -> Decimal   # HALF_UP, como el valor: también una cantidad que se
+                                         # divide sin convertir de unidad
 
 Para la ventana «Otra unidad…» y las capturas con su selector (el navegador nunca hace cuentas:
 se las pide al almacén, `almacen.views_unidades`):
@@ -287,7 +287,7 @@ class Unidad:
 
     def a_opus(self, cantidad: Decimal) -> Decimal:
         with localcontext(prec=_PRECISION):
-            return _redondear(Decimal(cantidad) * self.factor)
+            return a_diez_decimales(Decimal(cantidad) * self.factor)
 
     def desde_opus(self, cantidad_en_opus: Decimal, decimales: int = 10) -> Decimal:
         """De regreso, a esta unidad, HALF_UP a `decimales` (a los del campo en que se
@@ -316,7 +316,7 @@ class Unidad:
         """El costo por una de esta unidad, por una de `otra`: pasando por la de Opus; con el
         mismo factor, el mismo."""
         if otra.factor == self.factor:
-            return _redondear(Decimal(costo))
+            return a_diez_decimales(Decimal(costo))
         return otra.costo_desde_opus(self.costo_a_opus(costo))
 
 
@@ -352,7 +352,7 @@ class Cantidad:
 
         def total(cantidad: Decimal) -> Decimal:
             if otra.factor == self.unidad.factor:
-                return _redondear(Decimal(cantidad))
+                return a_diez_decimales(Decimal(cantidad))
             return otra.desde_opus(self.unidad.a_opus(cantidad))
 
         if not self.despues_de:
@@ -447,7 +447,7 @@ def al_reves(valor: Decimal) -> Decimal:
     """La otra lectura de una equivalencia: «1 TON = 148.8 PZA» es «1 PZA = 0.0067204301 TON».
     Uno entre `valor`, HALF_UP a diez decimales: así se guarda la escrita al revés."""
     with localcontext(prec=_PRECISION):
-        return _redondear(UNO / Decimal(valor))
+        return a_diez_decimales(UNO / Decimal(valor))
 
 
 def convertir_lo_escrito(
@@ -484,15 +484,10 @@ def _hay_max(tope: Decimal | None) -> bool:
     return tope is not None and Decimal(tope) > 0
 
 
-def _redondear(valor: Decimal) -> Decimal:
-    return valor.quantize(_DIEZ_DECIMALES, ROUND_HALF_UP)
-
-
 def a_diez_decimales(valor: Decimal) -> Decimal:
-    """`valor` HALF_UP a diez decimales, la precisión de las cantidades, como redondea este
-    valor: para una cantidad que se divide sin convertir de unidad (el excedente del pedido entre
-    sus renglones, `compras.reparto.en_proporcion`)."""
-    return _redondear(valor)
+    """`valor` HALF_UP a diez decimales, la precisión de las cantidades: la de lo que convierte
+    este valor y la de una cantidad que se divide sin convertir de unidad."""
+    return valor.quantize(_DIEZ_DECIMALES, ROUND_HALF_UP)
 
 
 def normalizado(nombre: str) -> str:

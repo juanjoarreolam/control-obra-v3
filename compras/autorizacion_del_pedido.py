@@ -118,13 +118,13 @@ def para_autorizar(
 
 
 def _excedente(insumo: InsumoDelPedido) -> Excedente | None:
-    """La suma de las partes del excedente de sus renglones, con el motivo de su insumo (el mismo
-    en todos); None sin excedente."""
-    cantidad = sum((r.excedente for r in insumo.renglones), Decimal(0))
-    if not cantidad:
+    """El excedente del pedido del insumo con su motivo (`InsumoDelPedido.excedente`); None sin
+    excedente."""
+    if not insumo.excedente:
         return None
-    motivo = next(r.motivo_del_excedente for r in insumo.renglones if r.excedente)
-    return Excedente(insumo.descripcion, cantidad, insumo.unidad, motivo)
+    return Excedente(
+        insumo.descripcion, insumo.excedente, insumo.unidad, insumo.motivo_del_excedente
+    )
 
 
 def _sobre_opus(insumo: InsumoDelPedido) -> tuple[Decimal, Decimal] | None:

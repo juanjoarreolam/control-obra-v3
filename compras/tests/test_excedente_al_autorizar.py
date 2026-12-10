@@ -20,11 +20,16 @@ from decimal import Decimal as D
 import pytest
 from django.urls import reverse
 
-from compras import cotizaciones, pedidos, proveedores
-from compras.cotizaciones import Precio
+from compras import pedidos, proveedores
 from compras.models import EstadoDePedido
 from compras.tests.test_pdf_del_pedido_por_insumo import _tabla, _texto
-from compras.tests.utiles import ahora_solo_con, arboleda, constructora_robledo, requisitar
+from compras.tests.utiles import (
+    MOTIVO_DEL_EXCEDENTE,
+    ahora_solo_con,
+    arboleda,
+    cemento_en_a_y_b,
+    constructora_robledo,
+)
 from cuentas.acciones import Accion
 from cuentas.tests.montos import muestra_monto
 from presupuesto.tests.utiles import archivo_sintetico, recursos_con
@@ -32,7 +37,7 @@ from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
 
-MOTIVO = "Se vende por tonelada entera"
+MOTIVO = MOTIVO_DEL_EXCEDENTE
 DE_LA_ARENA = "El camión trae metro y medio"
 URGENTE = "Urgente: colado del lunes"
 
@@ -61,15 +66,13 @@ def _pedido(g, cemex, robledo, *, arena=False, arena_de_mas=False, motivo_de_aut
     `arena`, 1 m3 de arena sin excedente; con `arena_de_mas`, 1.5 m3 de arena, 0.5 de
     excedente con su propio motivo (`DE_LA_ARENA`)."""
     arena = arena or arena_de_mas
-    if arena:
-        requisitar(g, (g.muros(1), "MAT-CEM", "3"), (g.muros(1), "MAT-ARE", "1"))
-    else:
-        requisitar(g, (g.muros(1), "MAT-CEM", "3"))
-    requisitar(g, (g.muros(2), "MAT-CEM", "1"))
-    precios = [Precio(g.insumo("MAT-CEM"), D("9500"))]
-    if arena:
-        precios.append(Precio(g.insumo("MAT-ARE"), D("290")))
-    cotizaciones.capturar(g.compras, g.obra, cemex, precios)
+    cemento_en_a_y_b(
+        g,
+        cemex,
+        precio="9500",
+        con_a=[(g.muros(1), "MAT-ARE", "1")] if arena else (),
+        precios={"MAT-ARE": "290"} if arena else None,
+    )
     de_mas = {g.muros(1): (D("3.75"), D("0.75")), g.muros(2): (D("1.25"), D("0.25"))}
     renglones = []
     for renglon in pedidos.propuesta(g.obra, cemex):
@@ -129,6 +132,17 @@ def test_quien_autoriza_viendo_costos_ve_el_mismo_excedente(client, g, cemex, ro
 
     assert _excedentes(seccion) == [f"Cemento gris: Excedente: 1 TON. {MOTIVO}"]
     assert "rebasa por $5,436.40" in elemento(seccion, "[data-rebasa]")  # control: ve costos
+
+
+def test_el_motivo_de_la_senal_conserva_sus_saltos_de_linea(client, g, cemex, robledo):
+    """Se escribe en un campo de varios renglones: sale como el motivo de autorización."""
+    pedido = _pedido(g, cemex, robledo)
+    pedido.renglones.filter(excedente__gt=0).update(motivo_del_excedente=f"{MOTIVO}\nNo fracciona.")
+
+    seccion = _autorizacion(client, g.direccion, pedido)
+
+    assert f"{MOTIVO}<br>No fracciona." in elemento(seccion, "[data-excedente]")
+    assert f"{URGENTE}" in elemento(seccion, "[data-motivo]")  # control: la sección salió
 
 
 def test_el_insumo_sin_excedente_no_lleva_la_senal(client, g, cemex, robledo):
