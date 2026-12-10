@@ -787,6 +787,8 @@ def _presupuestos(usuario, obra, lista: vigente.ListaDePresupuestos) -> list[Gru
 
 @dataclass(frozen=True)
 class Indirectos:
+    """Lo que la casa de la obra dice de su bolsa de indirectos: el % y el total."""
+
     porcentaje: Decimal
     total: Decimal
 

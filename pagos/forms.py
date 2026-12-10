@@ -4,8 +4,11 @@ from decimal import Decimal
 
 from django import forms
 
+from cuentas.pesos import CENTAVO
 from obras.models import Obra
 from pagos.models import GastoIndirecto
+
+_MONTO = GastoIndirecto._meta.get_field("monto")
 
 
 class FormularioDeFecha(forms.Form):
@@ -36,7 +39,9 @@ class FormularioDeGasto(forms.Form):
     fecha = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
     # Sin decimales fijos: el medio centavo lo rechaza el dominio; el tope es el de la columna.
     monto = forms.DecimalField(
-        label="Monto sin IVA", max_digits=16, max_value=Decimal("99999999999999.99")
+        label="Monto sin IVA",
+        max_digits=_MONTO.max_digits,
+        max_value=Decimal(10) ** (_MONTO.max_digits - _MONTO.decimal_places) - CENTAVO,
     )
 
     def __init__(self, *args, obras=None, **kwargs):
