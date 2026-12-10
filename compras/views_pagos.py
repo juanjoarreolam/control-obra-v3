@@ -77,7 +77,7 @@ def pagos_del_pedido(request, pk):
     obra = elegido.obra
     envia = request.method == "POST"
     registra = PAGOS.exigir(request.user, obra, envia=envia)
-    enviado = _ya_se_envio(request, elegido) if envia else None
+    enviado = _preguntar(request, elegido) if envia else None
     if isinstance(enviado, doble_envio.YaSeEnvio):
         return _ya_se_habia_enviado(request, elegido)
     ve_costos = puede(request.user, Accion.VER_COSTOS, obra)
@@ -104,7 +104,7 @@ def pagos_del_pedido(request, pk):
                 return redirect("compras:pagos_del_pedido", pk=elegido.pk)
     if envia:
         # No registró: antes del rechazo, o de salir, otra vez la pregunta.
-        if isinstance(_ya_se_envio(request, elegido), doble_envio.YaSeEnvio):
+        if isinstance(_preguntar(request, elegido), doble_envio.YaSeEnvio):
             return _ya_se_habia_enviado(request, elegido)
         if form is None:
             messages.error(request, f"El {elegido} no se puede pagar.")
@@ -124,7 +124,7 @@ def pagos_del_pedido(request, pk):
     return render(request, "compras/pagos_del_pedido.html", contexto)
 
 
-def _ya_se_envio(request, pedido: Pedido):
+def _preguntar(request, pedido: Pedido):
     """Lo que el registro común contesta del token que llegó en el envío a los pagos de `pedido`
     (`doble_envio.preguntar`)."""
     return doble_envio.preguntar(request.POST.get("token"), pagos.formulario(pedido))

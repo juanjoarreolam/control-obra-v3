@@ -40,7 +40,7 @@ def pagos_del_contrato(request, pk):
     obra = elegido.obra
     envia = request.method == "POST"
     registra = pantallas.PAGOS_DEL_CONTRATO.exigir(request.user, obra, envia=envia)
-    enviado = _ya_se_envio(request, elegido) if envia else None
+    enviado = _preguntar(request, elegido) if envia else None
     if isinstance(enviado, doble_envio.YaSeEnvio):
         return _ya_se_habia_enviado(request, elegido)
     cuenta = pagos.cuenta(elegido)
@@ -70,7 +70,7 @@ def pagos_del_contrato(request, pk):
                 return redirect("subcontratos:pagos", elegido.pk)
     if envia:
         # No registró: antes del rechazo, o de salir, otra vez la pregunta.
-        if isinstance(_ya_se_envio(request, elegido), doble_envio.YaSeEnvio):
+        if isinstance(_preguntar(request, elegido), doble_envio.YaSeEnvio):
             return _ya_se_habia_enviado(request, elegido)
         if form is None:
             messages.error(request, f"El {elegido.folio} no tiene qué pagar.")
@@ -97,7 +97,7 @@ def pagos_del_contrato(request, pk):
     return render(request, "subcontratos/pagos.html", contexto)
 
 
-def _ya_se_envio(request, contrato):
+def _preguntar(request, contrato):
     """Lo que el registro común contesta del token que llegó en el envío a los pagos de
     `contrato` (`doble_envio.preguntar`)."""
     return doble_envio.preguntar(request.POST.get("token"), pagos.formulario(contrato))
