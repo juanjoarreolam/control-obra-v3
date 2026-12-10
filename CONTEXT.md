@@ -315,7 +315,7 @@ Compromiso de compra emitido a un proveedor, a nombre de una empresa, con renglo
 _Avoid_: Orden de compra, OC
 
 **Renglón de pedido**:
-Lo pedido de un origen del pedido: un insumo en una partida de control y un lote (o un artículo), con su cantidad, su precio y su IVA. Es lo que se aparta de lo por pedir, se recibe y vuelve a quedar por pedir. Un pedido lleva más de uno del mismo insumo, partida de control y lote cuando vienen de requisiciones distintas; al leerse no se separan: el pedido se lee por insumo, lote y partida de control, y de cada insumo dice una sola vez de qué requisiciones viene.
+Lo pedido de un origen del pedido: un insumo en una partida de control y un lote (o un artículo), con su cantidad, su precio y su IVA. Es lo que se aparta de lo por pedir, se recibe y vuelve a quedar por pedir; su parte del excedente del pedido no se aparta ni vuelve. Un pedido lleva más de uno del mismo insumo, partida de control y lote cuando vienen de requisiciones distintas; al leerse no se separan: el pedido se lee por insumo, lote y partida de control, y de cada insumo dice una sola vez de qué requisiciones viene.
 
 **Insumo del pedido**:
 Lo que un pedido lleva de un insumo: la suma de sus renglones de pedido, en la unidad y al precio de su cotización, con un solo IVA. Es la línea que el proveedor ve en el PDF y la que el almacenista recibe y devuelve.
@@ -344,7 +344,7 @@ Lo que un pedido pide de un insumo (o de un artículo) por encima de lo por pedi
 _Avoid_: Redondeo (es el de residuos de conversión y centavos)
 
 **Recepción**:
-Registro que hace el almacenista, con foto de la remisión, de lo que llegó de un pedido; puede ser parcial o distinta de lo pedido (con aviso). Compras puede cerrar un pedido con faltante, que vuelve a quedar por pedir; un pedido con recepciones ya no se cancela. El almacenista recibe por insumo del pedido, y lo recibido se acredita a sus renglones en orden: primero la requisición más antigua y, en ella, el orden del árbol, con lo que está fuera de los lotes al final de su presupuesto. Cada insumo de una recepción llega al almacén o directo al frente, no a los dos. Lo que llega directo al frente entra y sale a la vez, cargado a la partida de control y el lote de su requisición; solo se recibe así cuando no hay duda de a qué lote va (le queda uno por recibir, o llega justo lo que falta). Si no, entra al almacén y el almacenista le da salida a su lote.
+Registro que hace el almacenista, con foto de la remisión, de lo que llegó de un pedido; puede ser parcial o distinta de lo pedido (con aviso). Compras puede cerrar un pedido con faltante, que vuelve a quedar por pedir salvo lo que consume el excedente del pedido; un pedido con recepciones ya no se cancela. El almacenista recibe por insumo del pedido, y lo recibido se acredita a sus renglones en orden: primero la requisición más antigua y, en ella, el orden del árbol, con lo que está fuera de los lotes al final de su presupuesto. Cada insumo de una recepción llega al almacén o directo al frente, no a los dos. Lo que llega directo al frente entra y sale a la vez, cargado a la partida de control y el lote de su requisición; solo se recibe así cuando no hay duda de a qué lote va (le queda uno por recibir, o llega justo lo que falta). Si no, entra al almacén y el almacenista le da salida a su lote.
 
 **Pago**:
 Registro de que contabilidad pagó (fecha, monto, referencia) un pedido, subcontrato o destajo, en una o varias parcialidades; el pago en sí ocurre fuera de la app. La app propone como monto el saldo por pagar con IVA del documento, que contabilidad confirma o baja; solo a quien ve costos, y nada con saldo cero o a favor. La nómina de la mano de obra propia no se paga en la app: se registra como nómina semanal. En un subcontrato o destajo que ya iba antes de la app (con algún saldo a la fecha de alta), los anticipos con fecha hasta su alta no se pagan en la app: se dan por pagados y ya van en su saldo del anticipo por amortizar a la fecha de alta.
@@ -424,7 +424,7 @@ _Avoid_: Vale, consumo (es el importe valuado, no el registro)
 Regreso del material sobrante del frente al almacén; resta de la partida de control y el lote de su salida.
 
 **Devolución a proveedor**:
-Regreso al proveedor de material ya recibido de un pedido; lo devuelto vuelve a quedar por pedir. Lo devuelto de un insumo del pedido se descuenta de sus renglones en el orden inverso al de la recepción.
+Regreso al proveedor de material ya recibido de un pedido; lo devuelto vuelve a quedar por pedir salvo lo que consume el excedente del pedido. Lo devuelto de un insumo del pedido se descuenta de sus renglones en el orden inverso al de la recepción.
 
 **Traspaso**:
 Envío de material del almacén de una obra al de otra, que el origen envía y el destino recibe con lo que llegó, al costo promedio del origen; no requiere autorización.

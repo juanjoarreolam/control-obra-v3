@@ -10,18 +10,19 @@
 //     orden de compras/reparto.py sobre los renglones de todas, en el orden del reparto (primero
 //     toda la requisición más antigua), no en el de la pantalla: cada renglón hasta lo por pedir
 //     antes de pasar al siguiente; cada campo dice lo que les toca a sus renglones, sin pasar de
-//     lo suyo. Un total por encima del «Máx» no se corta: se queda como se escribió, con las
-//     partidas en todo lo suyo, y lo de más es el excedente del pedido (spec #78), que al enviarse
-//     reparte el servidor en proporción. Así, al enviarse, repartir cada campo entre sus renglones (el servidor) da lo
-//     mismo que repartir el total. Escribe y avisa con su evento input solo los campos que
-//     cambian; los demás scripts (la lista, la tabla de lotes, los importes, el total con IVA,
-//     los avisos de cada partida) lo siguen por ese evento, y la lista, la tabla de lotes y el
-//     total con IVA se recalculan una vez por turno (ticket #768).
+//     lo suyo. Así, hasta el «Máx», al enviarse, repartir cada campo entre sus renglones (el
+//     servidor) da lo mismo que repartir el total. Un total por encima del «Máx» no se corta: se
+//     queda como se escribió, con las partidas en todo lo suyo, y viaja (no dice lo que suman);
+//     lo de más es el excedente del pedido (spec #78), que el servidor divide en proporción.
+//     Escribe y avisa con su evento input solo los campos que cambian; los demás scripts (la
+//     lista, la tabla de lotes, los importes, el total con IVA, los avisos de cada partida) lo
+//     siguen por ese evento, y la lista, la tabla de lotes y el total con IVA se recalculan una
+//     vez por turno (ticket #768).
 //   - Ajustar una partida pone en el total lo que suman.
 //   - El motivo del excedente ([data-motivo-del-excedente], en [data-total-a-pedir]) se ve
 //     mientras el total pasa del «Máx» y no dice lo que suman sus partidas, es decir, mientras
-//     viaja con excedente; si no, se oculta (viaja igual, y el servidor solo lo exige con
-//     excedente).
+//     viaja con excedente; si no, se oculta (lo escrito viaja igual, y el servidor solo lo exige
+//     con excedente).
 //   - Al enviar, el total que dice lo mismo que sus partidas, a la cifra exacta, no viaja: sin él
 //     mandan las partidas, igual que con él, y no viaja un total sumado en flotante. El motivo del
 //     excedente vacío tampoco viaja: sin él, el servidor lo lee vacío igual.

@@ -179,9 +179,11 @@ def item(fila: Insumo | ArticuloDeLaBolsa) -> Item:
 def apartar(renglones: list[RenglonDePedido]) -> None:
     """Lo pedido en esos renglones de pedido deja de estar por pedir en sus orígenes: cada
     renglón de requisición o artículo de la bolsa queda `PEDIDO` cuando ya no le falta nada, y
-    las requisiciones pasan a parcialmente pedidas o atendidas. Se rechaza todo si algún origen
-    no está por pedir o le falta menos de lo pedido. El pedido de los renglones ya está
-    bloqueado por quien lo opera (`pedidos.bloquear`, o porque lo acaba de crear)."""
+    las requisiciones pasan a parcialmente pedidas o atendidas. Un renglón con excedente del
+    pedido (spec #78) aparta solo su cantidad menos su excedente, que debe completar lo que falta.
+    Se rechaza todo si algún origen no está por pedir, le falta menos de lo que se aparta o, con
+    excedente, no queda completo. El pedido de los renglones ya está bloqueado por quien lo opera
+    (`pedidos.bloquear`, o porque lo acaba de crear)."""
     origenes = _bloquear_origenes(renglones)
     for renglon in renglones:
         origenes[renglon.pk]._apartar(renglon)
