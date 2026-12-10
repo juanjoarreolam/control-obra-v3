@@ -44,7 +44,7 @@
           </thead>
           <tbody>
             {% for c in pendientes %}
-              <tr>
+              <tr data-pendiente>
                 <td class="celda--folio">{% if c.es_de_la_bolsa %}<span class="folio">{{ c.item.folio }}</span>{% else %}{{ c.item.clave }}{% endif %}</td>
                 <td class="celda--titulo">
                   <a class="folio" href="{{ c.url }}">{{ c.item.descripcion }}</a>
