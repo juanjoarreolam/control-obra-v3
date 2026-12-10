@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block titulo %}Pagos del pedido {{ pedido.folio }} · {{ obra.nombre }} · Control de Obra{% endblock %}
 
@@ -87,8 +88,9 @@
         <section class="seccion formulario--angosto" aria-labelledby="registrar" data-registrar-pago>
           <div class="seccion__cab"><h2 id="registrar">Registrar pago</h2></div>
           <p class="tenue" data-como-se-aplica>El pago se aplica a las facturas del pedido de la más antigua a la más nueva y, al final, a lo que falta por facturar.</p>
-          {% include "_formulario.html" with boton="Registrar pago" %}
+          {% include "_formulario.html" with boton="Registrar pago" enviar_una_vez=True %}
         </section>
+        <script src="{% static 'js/enviar-una-vez.js' %}" defer></script>
       {% endif %}
     </div>
   </div>

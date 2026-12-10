@@ -2,7 +2,9 @@
 estimación autorizada y del anticipo, en parcialidades, como los pagos de pedidos.
 
     registrar(quien, contrato, *, estimacion=None, fecha, monto, referencia,
-              folio_de_factura="") -> PagoDelContrato     # sin estimación: pago del anticipo
+              folio_de_factura="", token=None) -> PagoDelContrato  # sin estimación: pago del
+                                                           # anticipo
+    formulario(contrato) -> doble_envio.Formulario         # sus pagos, para el doble envío
     saldo_por_pagar(contrato, estimacion=None) -> Decimal  # de la estimación o del anticipo
     cuenta(contrato) -> Cuenta                             # sus documentos: total, pagado, saldo
     cuentas(obra) -> [Cuenta]                              # las de sus contratos autorizados
@@ -51,6 +53,12 @@ Un anticipo que un cambio quitó después ya no está: no cuenta.
 Los datos de un pago (monto a centavos, referencia, fecha que ya pasó) y su error son los de
 `compras.pagos`. Registrar toma primero el candado del contrato (`contratos.bloquear`, ADR 0010)
 y no va al historial de cambios: el pago ya dice quién lo registró.
+
+El formulario de los pagos de un contrato, con cualquier estimación o el anticipo elegido, lleva el
+token del registro común de formularios ya enviados (`cuentas.doble_envio`, ADR 0032): registrar
+lo aparta con el contrato ya bloqueado, y su segundo envío no registra otro pago
+(`doble_envio.YaSeEnvio`), aunque se mande con otro documento. Sin token, como lo llaman las
+siembras y las pruebas de la operación, no aparta nada.
 """
 
 import datetime
@@ -79,6 +87,7 @@ from django.urls import reverse
 from cobro.contratos import centavos
 from compras import pagos as de_compras
 from compras.pagos import PagoRechazado
+from cuentas import doble_envio
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
 from subcontratos import contratos
@@ -95,6 +104,9 @@ from subcontratos.models import (
 __all__ = ["PagoRechazado"]
 
 CERO = Decimal("0.00")
+# La clase de «el formulario» de los pagos de un contrato en el registro común del doble envío: con
+# el contrato, es `formulario(contrato)`.
+PAGOS_DE_UN_CONTRATO = "pagos de un contrato"
 # Cómo nombran al anticipo el formulario de registro y la dirección de la página de pagos del
 # contrato (`?documento=`); una estimación va por su pk.
 ANTICIPO = "anticipo"
@@ -202,13 +214,20 @@ def registrar(
     monto: Decimal,
     referencia: str,
     folio_de_factura: str = "",
+    token=None,
 ) -> PagoDelContrato:
     """Contabilidad (o quien tenga `REGISTRAR_PAGOS` en la obra) registra un pago (con IVA, si
     el contrato lo lleva) de una estimación autorizada del contrato o, sin estimación, de su
-    anticipo, sin pasarse de su saldo."""
+    anticipo, sin pasarse de su saldo.
+
+    Con el `token` de su formulario, lo aparta justo después de bloquear el contrato
+    (`doble_envio.apartar`): si ese formulario ya registró su pago, lanza `doble_envio.YaSeEnvio`
+    sin registrar otro; si el token es de otro formulario, `doble_envio.Caduco`. Un pago
+    rechazado deshace lo apartado."""
     referencia = (referencia or "").strip()
     de_compras.validar(fecha, monto, referencia)
     contrato = contratos.bloquear(contrato)
+    doble_envio.apartar(token, formulario(contrato), quien)
     if not puede(quien, Accion.REGISTRAR_PAGOS, contrato.obra):
         raise PagoRechazado("No puedes registrar pagos en esta obra.")
     if contrato.estado != EstadoDeContrato.AUTORIZADO:
@@ -244,6 +263,12 @@ def registrar(
         registrado_por=quien,
     )
     return pago
+
+
+def formulario(contrato: ContratoConContratista) -> doble_envio.Formulario:
+    """Los pagos de `contrato`, con cualquier documento elegido, como formulario del registro
+    común del doble envío."""
+    return doble_envio.Formulario(PAGOS_DE_UN_CONTRATO, contrato.pk)
 
 
 def saldo_por_pagar(

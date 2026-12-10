@@ -39,6 +39,7 @@ from subcontratos.tests.utiles import (
     sin_anticipo_por_cambio,
 )
 from tests.elementos import elemento, elementos, mensajes, texto
+from tests.envio import envio_al_abrir
 from tests.fotos_de_avance import capturar_con_foto
 
 pytestmark = pytest.mark.django_db
@@ -90,6 +91,14 @@ def _pago(documento, monto, referencia="SPEI 1", fecha="2026-10-09"):
     return {"documento": documento, "fecha": fecha, "monto": monto, "referencia": referencia}
 
 
+def _pagar(client, contrato, documento, monto, referencia="SPEI 1"):
+    """Abre los pagos de `contrato` desde «Pagar» de `documento` y manda su formulario, con su
+    token (`cuentas.doble_envio`), con el pago de `_pago`."""
+    desde_pagar = f"{_url('pagos', contrato.pk)}?documento={documento}"
+    pago = {campo: [valor] for campo, valor in _pago(documento, monto, referencia).items()}
+    return client.post(desde_pagar, envio_al_abrir(client, desde_pagar) | pago)
+
+
 def test_contabilidad_paga_el_contrato_en_parcialidades(
     client, contabilidad, del_block, estimacion
 ):
@@ -100,12 +109,12 @@ def test_contabilidad_paga_el_contrato_en_parcialidades(
     assert "$34,800.00" in pantalla and "$7,620.00" in pantalla
     assert _url("estimacion", estimacion.pk) in pantalla
 
-    respuesta = client.post(_url("pagos", del_block.pk), _pago(str(estimacion.pk), "5000"))
+    respuesta = _pagar(client, del_block, str(estimacion.pk), "5000")
     assert respuesta.status_code == 302
-    client.post(_url("pagos", del_block.pk), _pago(str(estimacion.pk), "2620", "SPEI 2"))
-    rechazo = client.post(_url("pagos", del_block.pk), _pago(str(estimacion.pk), "1", "SPEI 3"))
+    _pagar(client, del_block, str(estimacion.pk), "2620", "SPEI 2")
+    rechazo = _pagar(client, del_block, str(estimacion.pk), "1", "SPEI 3")
     assert "rebasa el saldo por pagar de la Estimación 1" in rechazo.text
-    client.post(_url("pagos", del_block.pk), _pago("anticipo", "34800", "SPEI 4"))
+    _pagar(client, del_block, "anticipo", "34800", "SPEI 4")
 
     assert [(p.concepto, p.monto) for p in pagos.de(del_block)] == [
         ("Estimación 1", D("5000.00")),
@@ -169,7 +178,7 @@ def test_sin_ver_costos_registra_pero_no_ve_montos(
     assert "Registrar pago" in pantalla and "Estimación 1" in pantalla
     assert not muestra_monto(pantalla, D("34800")) and not muestra_monto(pantalla, D("7620"))
 
-    client.post(_url("pagos", del_block.pk), _pago("anticipo", "123.45"))
+    _pagar(client, del_block, "anticipo", "123.45")
     con_pago = client.get(_url("pagos", del_block.pk)).text
     assert "SPEI 1" in con_pago and not muestra_monto(con_pago, D("123.45"))
     assert [p.monto for p in pagos.de(del_block)] == [D("123.45")]

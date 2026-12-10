@@ -1,5 +1,5 @@
-{% comment %}Formulario estándar: {% include "_formulario.html" with boton="Guardar" %}; con `secundario`, su botón no es el principal de la pantalla. Con `trae_lo_mandado` lleva data-trae-lo-mandado: lo pide, con `trae_lo_mandado=form.errors`, la captura que vuelve con su error en una pantalla con un selector que recarga (DESIGN.md, «Selectores que recargan»; static/js/recargar-al-elegir.js).{% endcomment %}
-<form method="post" class="formulario"{% if trae_lo_mandado %} data-trae-lo-mandado{% endif %}>
+{% comment %}Formulario estándar: {% include "_formulario.html" with boton="Guardar" %}; con `secundario`, su botón no es el principal de la pantalla. Con `trae_lo_mandado` lleva data-trae-lo-mandado: lo pide, con `trae_lo_mandado=form.errors`, la captura que vuelve con su error en una pantalla con un selector que recarga (DESIGN.md, «Selectores que recargan»; static/js/recargar-al-elegir.js). Con `enviar_una_vez` lleva data-enviar-una-vez, la marca del formulario protegido contra el doble envío: solo con un `form` que pinta el campo del registro común (`cuentas.doble_envio.ConToken`) y en una página que carga static/js/enviar-una-vez.js (los pagos de un pedido y los de un contrato; la guarda: tests/test_un_solo_registro_del_doble_envio.py).{% endcomment %}
+<form method="post" class="formulario"{% if trae_lo_mandado %} data-trae-lo-mandado{% endif %}{% if enviar_una_vez %} data-enviar-una-vez{% endif %}>
   {% csrf_token %}
   {{ form }}
   <button type="submit" class="boton{% if secundario %} boton--secundario{% endif %}">{{ boton }}</button>

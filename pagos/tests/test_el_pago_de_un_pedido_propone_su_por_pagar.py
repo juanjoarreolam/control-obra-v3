@@ -20,6 +20,7 @@ from cuentas.acciones import Accion
 from obras.tests.utiles import con_rol, crear_usuario
 from pagos.tests.casos import DIA_DE_PAGO, Casos
 from tests.elementos import elemento, texto
+from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -50,6 +51,15 @@ def _monto(html: str) -> str:
 
 
 def _registrar(client, usuario, pedido, monto: str):
+    """`usuario` abre los pagos de `pedido` y manda su formulario, con su token, con `monto`."""
+    client.force_login(usuario)
+    pago = {"fecha": [DIA], "monto": [monto], "referencia": ["SPEI 2"]}
+    return client.post(_url(pedido), envio_al_abrir(client, _url(pedido)) | pago)
+
+
+def _mandar_sin_abrir(client, usuario, pedido, monto: str):
+    """`usuario` manda un pago a los pagos de `pedido` sin abrirlos, sin token: lo que alcanza
+    quien no tiene el formulario."""
     client.force_login(usuario)
     return client.post(_url(pedido), {"fecha": DIA, "monto": monto, "referencia": "SPEI 2"})
 
@@ -134,7 +144,7 @@ def de_arboleda(c):
 
 
 def test_un_pago_a_ci1_en_cumbres_se_rechaza_desde_la_pagina(client, c, de_arboleda):
-    respuesta = _registrar(client, de_arboleda, c.ci1, "100.00")
+    respuesta = _mandar_sin_abrir(client, de_arboleda, c.ci1, "100.00")
 
     assert respuesta.status_code == 403
     assert not Pago.objects.filter(pedido=c.ci1).exists()

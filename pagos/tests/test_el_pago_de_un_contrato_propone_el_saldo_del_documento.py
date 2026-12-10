@@ -20,6 +20,7 @@ from obras.tests.utiles import con_rol, crear_usuario
 from pagos.tests.casos_de_contratos import AHORA, Base, Contratos
 from subcontratos.models import PagoDelContrato
 from tests.elementos import elemento, elementos, texto
+from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -167,10 +168,12 @@ def test_registrar_desde_la_estimacion_2_le_paga_a_la_estimacion_2(client, c):
     client.force_login(c.contabilidad)
     url = reverse("subcontratos:pagos", args=[c.c1.pk])
 
-    respuesta = client.post(
-        f"{url}?documento={c.e2.pk}",
-        {"documento": c.e2.pk, "fecha": "2026-11-04", "monto": "4060.00", "referencia": "SPEI 2"},
-    )
+    desde_pagar = f"{url}?documento={c.e2.pk}"
+    pago = {"fecha": ["2026-11-04"], "monto": ["4060.00"], "referencia": ["SPEI 2"]}
+    envio = envio_al_abrir(client, desde_pagar) | pago
+    assert envio["documento"] == [str(c.e2.pk)]
+
+    respuesta = client.post(desde_pagar, envio)
 
     assert respuesta.status_code == 302
     assert PagoDelContrato.objects.get(estimacion=c.e2).monto == 4060

@@ -27,6 +27,7 @@ from cuentas.tests.montos import muestra_monto
 from obras.asignaciones import asignar_rol
 from obras.tests.utiles import asignar, crear_administrador, crear_usuario
 from tests.elementos import elemento, texto
+from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -70,6 +71,16 @@ def pedido(g):
 
 
 def _pagar(client, pedido, **datos):
+    """Abre los pagos de `pedido` y manda su formulario, con su token (`cuentas.doble_envio`),
+    lleno con el pago de las pruebas y lo que cambien `datos`."""
+    url = reverse("compras:pagos_del_pedido", args=[pedido.pk])
+    datos = {"fecha": "2026-10-15", "monto": "300", "referencia": "SPEI 123"} | datos
+    return client.post(url, envio_al_abrir(client, url) | {c: [v] for c, v in datos.items()})
+
+
+def _mandar_sin_abrir(client, pedido, **datos):
+    """Manda un pago a los pagos de `pedido` sin abrirlos, sin token: lo que alcanza quien no
+    tiene el formulario."""
     datos = {"fecha": "2026-10-15", "monto": "300", "referencia": "SPEI 123"} | datos
     return client.post(reverse("compras:pagos_del_pedido", args=[pedido.pk]), datos)
 
@@ -101,7 +112,7 @@ def test_direccion_ve_los_pagos_pero_no_los_registra(client, g, contabilidad, pe
 
     assert "SPEI 123" in pantalla
     assert "Registrar pago" not in pantalla
-    assert _pagar(client, pedido, referencia="SPEI 124").status_code == 403
+    assert _mandar_sin_abrir(client, pedido, referencia="SPEI 124").status_code == 403
     assert pagos.saldo_por_pagar(pedido) == D("378.60")
 
 
@@ -112,7 +123,7 @@ def test_el_almacenista_no_ve_los_pagos(client, almacenista, pedido):
         client.get(reverse("compras:pedido", args=[pedido.pk])).text
     )
     assert client.get(reverse("compras:pagos_del_pedido", args=[pedido.pk])).status_code == 403
-    assert _pagar(client, pedido).status_code == 403
+    assert _mandar_sin_abrir(client, pedido).status_code == 403
 
 
 def test_un_pago_que_rebasa_el_saldo_se_rechaza_en_la_pantalla(client, contabilidad, pedido):
@@ -152,7 +163,7 @@ def test_un_pedido_cancelado_ya_no_admite_pagos_en_la_pantalla(client, g, contab
         "Registrar pago"
         not in client.get(reverse("compras:pagos_del_pedido", args=[pedido.pk])).text
     )
-    respuesta = _pagar(client, pedido)
+    respuesta = _mandar_sin_abrir(client, pedido)
 
     assert respuesta.status_code == 302
     assert pagos.de(pedido) == []
