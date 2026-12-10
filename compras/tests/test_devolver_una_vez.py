@@ -354,6 +354,28 @@ def test_el_token_que_ya_devolvio_en_la_recepcion_del_cemento_caduca_en_la_de_la
     assert de_la_arena.devoluciones.count() == 1
 
 
+def test_el_token_de_otra_recepcion_caduca_tambien_si_ademas_falta_el_motivo(
+    client, almacenista, en_dos_recepciones
+):
+    del_cemento, de_la_arena = en_dos_recepciones
+    client.force_login(almacenista)
+    url, envio = _abierto(client, del_cemento, {"Cemento gris": "5"})
+    assert client.post(url, envio).status_code == 302
+    url_de_la_arena, sin_motivo = _abierto(client, de_la_arena, {"Arena": "0.1"}, motivo="")
+
+    assert _errores(client.post(url_de_la_arena, {**sin_motivo, "token": envio["token"]})) == (
+        CADUCO
+    )
+
+    assert not de_la_arena.devoluciones.exists()
+    # Control: con el token de su formulario y sin motivo, el rechazo es el del motivo, sin
+    # «caducó».
+    con_el_suyo = client.post(url_de_la_arena, sin_motivo)
+    assert _errores(con_el_suyo) == ""
+    motivo = elemento(con_el_suyo.content.decode(), "[data-motivo-de-la-devolucion]")
+    assert "Anota el motivo de la devolución." in texto(motivo)
+
+
 def test_el_token_de_un_pedido_nuevo_ya_creado_en_la_devolucion_caduca(
     client, g, almacenista, recepcion
 ):

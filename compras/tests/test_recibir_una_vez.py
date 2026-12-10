@@ -496,6 +496,25 @@ def test_el_token_que_ya_recibio_en_otro_pedido_caduca(
     assert mensajes_con_su_nivel(en_su_pedido.content.decode()) == [(YA_ENVIADO, "info")]
 
 
+def test_el_token_de_otro_pedido_caduca_tambien_si_ademas_falta_la_foto(
+    client, g, recibir, ca_2, archivos_en_memoria
+):
+    en_ca_2 = Recibir(client, ca_2, archivos_en_memoria)
+    del_ca_2 = en_ca_2.llenar(en_ca_2.abrir(), {"Arena": "2"}, foto=en_ca_2.foto())
+    en_ca_2.mandar(del_ca_2)
+    sin_foto = recibir.llenar(recibir.abrir(), {"Cemento gris": "7"}, foto="")
+
+    respuesta = recibir.mandar(sin_foto | {"token": del_ca_2["token"]})
+
+    assert respuesta.redirect_chain == []
+    assert _errores(respuesta) == CADUCO
+    assert not recibir.pedido.recepciones.exists()
+    # Control: con su propio token y sin foto, el rechazo es el de la foto, sin «caducó».
+    con_el_suyo = recibir.mandar(sin_foto)
+    assert _errores(con_el_suyo) == ""
+    assert SIN_FOTO in texto(elemento(con_el_suyo.content.decode(), "[data-foto-de-remision]"))
+
+
 def test_sin_token_a_un_pedido_ya_cerrado_dice_que_esta_cerrado(g, recibir):
     llegan = {"Cemento gris": "15", "Arena": "0.8"}
     # Abierto antes de que otro formulario cierre el pedido: ya cerrado, Recibir no se abre.

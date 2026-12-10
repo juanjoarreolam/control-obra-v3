@@ -309,14 +309,16 @@ def test_sin_token_o_con_uno_ilegible_caduca_y_abierto_de_nuevo_crea_el_pedido(
     assert Pedido.objects.get().folio == "CA-1"
 
 
+@pytest.mark.parametrize("cantidad", ["4", "-1"], ids=["del-caso", "cantidad-invalida"])
 def test_el_token_de_un_pedido_de_arboleda_en_el_pedido_nuevo_de_cumbres_caduca(
-    client, a, cumbres, cima
+    client, a, cumbres, cima, cantidad
 ):
+    """También cuando además la cantidad no vale: «caducó» sale entre los errores del formulario."""
     de_arboleda = _abierto(client, a, cima, "4")
     client.post(_url(a, cima), de_arboleda, follow=True)
     del_de_arboleda = Pedido.objects.get()
     a_cumbres = _abierto(
-        client, cumbres, cima, "4", motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION
+        client, cumbres, cima, cantidad, motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION
     ) | {"token": de_arboleda["token"]}
 
     assert _caduco(client.post(_url(cumbres, cima), a_cumbres))

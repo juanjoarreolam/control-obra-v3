@@ -68,10 +68,14 @@ def recibir(request, pk):
     with transaction.atomic():
         bloquear(pedido)
         # Otra vez, con el pedido tomado: el envío que esperó a uno igual lleva a su recepción.
-        if ya := _ya_se_envio(request, formulario):
-            return ya
+        respuesta = _preguntar(request, formulario)
+        if isinstance(respuesta, doble_envio.YaSeEnvio):
+            return _a_su_recepcion(request, respuesta)
         form = FormularioDeRecepcion(request.POST, renglones=_con_lo_recibido(pedido))
-        if form.is_valid():
+        if isinstance(respuesta, doble_envio.Caduco):
+            # El token es de otro formulario: «caducó», valide o no lo demás; no se recibe nada.
+            form.add_error(None, str(respuesta))
+        elif form.is_valid():
             try:
                 recepcion = recepciones.recibir(
                     request.user,
@@ -105,10 +109,16 @@ _YA_SE_HABIA_ENVIADO = (
 )
 
 
+def _preguntar(request, formulario):
+    """Lo que contesta el registro común por el token del envío (`doble_envio.preguntar`)."""
+    return doble_envio.preguntar(request.POST.get("token"), formulario)
+
+
 def _ya_se_envio(request, formulario):
     """Si el formulario del envío ya registró su recepción, la redirección a ella con el mensaje;
-    si no (o si su token es de otro formulario: lo dirá la operación), None."""
-    ya = doble_envio.preguntar(request.POST.get("token"), formulario)
+    si no (o si su token es de otro formulario: «caducó» va entre los errores del formulario),
+    None."""
+    ya = _preguntar(request, formulario)
     if isinstance(ya, doble_envio.YaSeEnvio):
         return _a_su_recepcion(request, ya)
     return None
