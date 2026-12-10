@@ -13,7 +13,7 @@
       <li>{{ v.descripcion }}: cotización vencida, valía hasta el {{ v.vigencia|date:"j M Y" }}</li>
     {% endfor %}
     {% for e in a.excedentes %}
-      <li data-excedente>{{ e.descripcion }}: Excedente: {{ e.cantidad|cifra }} {{ e.unidad }}. {{ e.motivo }}</li>
+      <li data-excedente>{{ e.descripcion }}: Excedente: {{ e.cantidad|cifra }} {{ e.unidad }}. {{ e.motivo|linebreaksbr }}</li>
     {% endfor %}
   </ul>
 {% endif %}

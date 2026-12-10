@@ -121,6 +121,17 @@ def test_quien_autoriza_viendo_costos_ve_el_mismo_excedente(client, g, cemex, ro
     assert "rebasa por $5,436.40" in elemento(seccion, "[data-rebasa]")  # control: ve costos
 
 
+def test_el_motivo_de_la_senal_conserva_sus_saltos_de_linea(client, g, cemex, robledo):
+    """Se escribe en un campo de varios renglones: sale como el motivo de autorización."""
+    pedido = _pedido(g, cemex, robledo)
+    pedido.renglones.filter(excedente__gt=0).update(motivo_del_excedente=f"{MOTIVO}\nNo fracciona.")
+
+    seccion = _autorizacion(client, g.direccion, pedido)
+
+    assert f"{MOTIVO}<br>No fracciona." in elemento(seccion, "[data-excedente]")
+    assert f"{URGENTE}" in elemento(seccion, "[data-motivo]")  # control: la sección salió
+
+
 def test_el_insumo_sin_excedente_no_lleva_la_senal(client, g, cemex, robledo):
     """La arena va en el mismo pedido, sin excedente y bajo su costo de Opus: sin señal."""
     pedido = _pedido(g, cemex, robledo, arena=True)
