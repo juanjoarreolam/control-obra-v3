@@ -86,8 +86,8 @@
                     <span>{{ i.insumo.unidad }}</span>
                     <button type="button" class="boton boton--secundario" data-maximo hidden>Máx</button>
                   </div>
-                  {% comment %}De los datos de una captura (almacen/_en_unidad.html), solo los del «Máx»: el total no tiene tope, así que no lleva el aviso de «Rebasa lo por pedir», que es de la partida que pasa de lo suyo; lo de más es el excedente del pedido y pide su motivo (spec #78).{% endcomment %}
-                  <span class="tenue" data-en-unidad data-opcion="{{ i.por_pedir.opcion }}" data-tope="{{ i.por_pedir.maximo }}">Por pedir {{ i.por_pedir.cifra|cifra }} {{ i.insumo.unidad }}{% if i.por_pedir.opus %} {{ i.por_pedir.opus }}{% endif %}</span>
+                  {% comment %}De los datos de una captura (almacen/_en_unidad.html), sin el aviso: el total no tiene tope, así que no lleva el aviso de «Rebasa lo por pedir», que es de la partida que pasa de lo suyo; lo de más es el excedente del pedido y pide su motivo (spec #78).{% endcomment %}
+                  <span class="tenue" data-en-unidad data-opcion="{{ i.por_pedir.opcion }}" data-nombre="{{ i.por_pedir.nombre }}" data-cifra="{{ i.por_pedir.cifra|cifra }}" data-tope="{{ i.por_pedir.maximo }}" data-opus="{{ i.por_pedir.opus }}">Por pedir {{ i.por_pedir.cifra|cifra }} {{ i.insumo.unidad }}{% if i.por_pedir.opus %} {{ i.por_pedir.opus }}{% endif %}</span>
                   {% comment %}Con más de una requisición, el «Total» que se queda corto deja corta a la más nueva, no a un lote (ADR 0027). Con una sola, el orden es el del árbol y la frase sobra.{% endcomment %}
                   {% if i.insumo.folios|length > 1 %}<span class="tenue" data-orden-del-reparto>Si pides menos, se surte primero la requisición más antigua.</span>{% endif %}
                   {% comment %}El motivo del excedente del pedido (spec #78): lo exige el servidor solo si el total pasa de lo por pedir. Abre oculto (viaja igual); sale con lo escrito o con su error y, con JavaScript, mientras el total pasa del «Máx» (static/js/total-del-insumo.js).{% endcomment %}
