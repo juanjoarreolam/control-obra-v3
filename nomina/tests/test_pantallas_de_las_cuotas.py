@@ -18,6 +18,7 @@ from cuentas.tests.montos import muestra_monto
 from nomina import cuotas
 from nomina.models import CuotaDeManoDeObra
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
+from tests.a_la_hora import a_las
 from tests.elementos import elemento
 
 pytestmark = pytest.mark.django_db
@@ -187,6 +188,36 @@ def test_un_mes_pasado_se_elige_y_se_captura_y_no_hay_siguiente_del_en_curso(cli
         agosto, "[data-meses]"
     )
     assert _montos(arboleda, datetime.date(2026, 8, 1)) == {IMSS: D("777.77")}
+
+
+def test_un_mes_pasado_liga_al_mes_en_curso_y_el_en_curso_no(client, arboleda, rh):
+    client.force_login(rh)
+
+    de_agosto = elemento(client.get(_cuotas(arboleda, "2026-08")).text, "[data-meses]")
+    del_en_curso = elemento(client.get(_cuotas(arboleda)).text, "[data-meses]")
+
+    assert f'href="{_cuotas(arboleda, "2026-10")}">Ir al mes en curso</a>' in de_agosto
+    assert "Ir al mes en curso" not in del_en_curso
+    assert "Mes anterior" in del_en_curso  # control: sus otras ligas sí salen
+
+
+def test_el_sabado_31_oct_a_las_23_30_el_mes_en_curso_es_octubre_y_noviembre_no_existe(
+    client, arboleda, rh, time_machine
+):
+    a_las(time_machine, datetime.date(2026, 10, 31), 23, 30)  # 05:30 del 1 nov en UTC
+    client.force_login(rh)
+
+    html = client.get(_cuotas(arboleda)).text
+
+    assert "Octubre de 2026 (en curso)" in elemento(html, "#mes")
+    assert "Mes siguiente" not in elemento(html, "[data-meses]")
+    assert client.get(_cuotas(arboleda, "2026-11")).status_code == 404
+    assert client.post(_cuotas(arboleda, "2026-11"), ENVIO_DE_OCTUBRE).status_code == 404
+    assert not CuotaDeManoDeObra.objects.exists()
+    # Control: a las 00:30 del 1 nov, hora de la app, noviembre ya es el mes en curso.
+    a_las(time_machine, datetime.date(2026, 11, 1), 0, 30)
+    de_noviembre = client.get(_cuotas(arboleda, "2026-11"))
+    assert "Noviembre de 2026 (en curso)" in elemento(de_noviembre.text, "#mes")
 
 
 @pytest.mark.parametrize(

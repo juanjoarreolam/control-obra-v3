@@ -36,9 +36,9 @@ from decimal import Decimal as D
 import pytest
 from django.urls import reverse
 
-from compras import bolsa, cotizaciones, pedidos, recepciones
+from compras import bolsa, cotizaciones, devoluciones, pedidos, recepciones
 from compras.cotizaciones import Precio
-from compras.models import BolsaDelArticulo
+from compras.models import BolsaDelArticulo, RenglonDeRecepcion
 from obras import indirectos
 from pagos import gastos_indirectos
 from reportes import costo, notas
@@ -65,6 +65,8 @@ almacenista, cemex, robledo, foto, cabo, rh, contabilidad = (
 
 MARTES_6 = datetime.date(2026, 10, 6)
 LUNES_13 = datetime.date(2026, 10, 13)
+MIERCOLES_14 = datetime.date(2026, 10, 14)
+MIERCOLES_21 = datetime.date(2026, 10, 21)
 JUEVES_22 = datetime.date(2026, 10, 22)
 RENTA = ("Renta de la oficina de obra", datetime.date(2026, 9, 30), "1200.00")
 VIGILANCIA = ("Vigilancia nocturna", datetime.date(2026, 10, 14), "850.50")
@@ -107,6 +109,26 @@ def _recibir(almacenista, pedido, foto, llegaron: dict) -> None:
         {pedido.renglones.get(articulo=a): D(cantidad) for a, cantidad in llegaron.items()},
         ficha_de_la_foto=foto(pedido),
     )
+
+
+def _devolver(almacenista, pedido, articulo, cantidad: str) -> None:
+    """El almacenista devuelve al proveedor `cantidad` de lo recibido de `articulo`."""
+    recibido = RenglonDeRecepcion.objects.get(renglon__pedido=pedido, renglon__articulo=articulo)
+    devoluciones.devolver(
+        almacenista, recibido.recepcion, {recibido: D(cantidad)}, motivo="Llegaron rotos"
+    )
+
+
+def _con_garrafones_devueltos(g, almacenista, cemex, robledo, foto, time_machine) -> None:
+    """El % en 6.03; 10 garrafones recibidos el martes 6 oct ($350.00) y 4 de ellos devueltos al
+    proveedor el miércoles 14 oct ($140.00). El reloj queda en `HOY`."""
+    _fijar(g)
+    _el_dia(time_machine, MARTES_6)
+    pedido, garrafones, _, _ = _pedir_ca_9(g, cemex, robledo)
+    _recibir(almacenista, pedido, foto, {garrafones: "10"})
+    _el_dia(time_machine, MIERCOLES_14)
+    _devolver(almacenista, pedido, garrafones, "4")
+    _el_dia(time_machine, HOY)
 
 
 def _capturar(contabilidad, obra, time_machine, *gastos) -> None:
@@ -164,6 +186,27 @@ def test_al_lunes_13_oct_el_real_es_la_renta_y_los_garrafones(cargada):
     reporte = costo.de_la_obra(cargada.obra, LUNES_13, con_bolsa=True)
 
     assert _de(reporte, notas.INDIRECTOS).real == D("1550.00")
+
+
+def test_al_21_oct_el_real_lleva_la_papeleria_de_ese_dia(cargada):
+    reporte = costo.de_la_obra(cargada.obra, MIERCOLES_21, con_bolsa=True)
+
+    # El gasto con la fecha del día del reporte cuenta: sin él serían $2,880.50.
+    assert _de(reporte, notas.INDIRECTOS).real == D("2979.50")
+
+
+def test_lo_devuelto_al_proveedor_resta_del_real_desde_el_dia_de_la_devolucion(
+    armada, almacenista, cemex, robledo, foto, time_machine
+):
+    _con_garrafones_devueltos(armada, almacenista, cemex, robledo, foto, time_machine)
+
+    antes = costo.de_la_obra(armada.obra, LUNES_13, con_bolsa=True)
+    despues = costo.de_la_obra(armada.obra, HOY, con_bolsa=True)
+
+    # Los 4 garrafones devueltos el 14 oct restan $140.00: sumándolos serían $490.00.
+    assert _de(antes, notas.INDIRECTOS).real == D("350.00")
+    assert _de(despues, notas.INDIRECTOS).real == D("210.00")
+    assert despues.total.real == D("15585.00")  # los $15,375.00 que traía más $210.00
 
 
 def test_con_la_bolsa_su_presupuesto_entra_al_total_y_el_ganado_es_el_mismo(cargada):
@@ -308,6 +351,31 @@ def test_al_20_oct_cada_cargo_cae_en_su_semana_y_la_renta_antes_de_la_app(por_se
         (LUNES_5, D("950.00"), D("9055.00")),
         (LUNES_12, D("850.50"), D("9905.50")),
         (LUNES_19, D("6240.00"), D("16145.50")),
+    ]
+
+
+def test_al_21_oct_la_semana_del_19_lleva_la_papeleria_de_ese_dia(por_semanas_cargada):
+    reporte = costo.por_semana(por_semanas_cargada.obra, MIERCOLES_21, con_bolsa=True)
+
+    # Los $6,240.00 del 20 oct más los $99.00 del gasto con la fecha del día del reporte.
+    assert _semana(reporte, LUNES_19).real == D("6339.00")
+    assert reporte.filas[-1].real_acumulado == D("16244.50")
+
+
+def test_lo_devuelto_al_proveedor_resta_en_la_semana_de_la_devolucion(
+    por_semanas, almacenista, cemex, robledo, foto, time_machine
+):
+    _con_garrafones_devueltos(por_semanas, almacenista, cemex, robledo, foto, time_machine)
+
+    reporte = costo.por_semana(por_semanas.obra, HOY, con_bolsa=True)
+
+    # Sin indirectos: 6,905, 600, 0 y 5,670. Los garrafones llegan en la semana del 5 oct y los
+    # 4 devueltos restan en la del 12 oct; sumándolos, esa semana daría $140.00.
+    assert _filas(reporte) == [
+        (None, D("6905.00"), D("6905.00")),
+        (LUNES_5, D("950.00"), D("7855.00")),
+        (LUNES_12, D("-140.00"), D("7715.00")),
+        (LUNES_19, D("5670.00"), D("13385.00")),
     ]
 
 

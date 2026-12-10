@@ -2,6 +2,7 @@
 la bolsa de cada artículo; la bolsa sigue mostrando solo sus montos, y el pedido marca cada
 artículo con su bolsa. Los datos, en `compras.tests.indirectos`."""
 
+import re
 from decimal import Decimal as D
 
 import pytest
@@ -12,6 +13,7 @@ from compras.tests import indirectos as datos
 from compras.tests import test_recibir_por_insumo as por_insumo
 from compras.tests.test_pdf_del_pedido_por_insumo import _tabla
 from compras.tests.test_pedido_por_insumo import _cuenta
+from compras.tests.utiles import clave_en_el_pedido_nuevo
 from cuentas.acciones import Accion
 from cuentas.tests.montos import muestra_monto
 from obras.tests.utiles import con_rol, crear_administrador, crear_usuario
@@ -20,7 +22,7 @@ from tests.elementos import elemento, elementos, texto
 pytestmark = pytest.mark.django_db
 
 g, s, cemex, robledo, caso = datos.g, datos.s, datos.cemex, datos.robledo, datos.caso
-almacenista = datos.almacenista
+almacenista, foto = datos.almacenista, datos.foto
 
 
 def _bolsa(g) -> str:
@@ -170,3 +172,138 @@ def test_recibir_dice_la_bolsa_de_cada_articulo_que_no_entra_al_almacen(client, 
     assert entra("Garrafones de agua") == "Bolsa de indirectos: no entra al almacén"
     assert entra("Guantes de carnaza") == "Bolsa de la obra: no entra al almacén"
     assert entra("Cemento gris") == "entra al almacén"
+
+
+# Las demás pantallas de compras dicen la bolsa de cada artículo: al cotizarlo, al pedirlo al
+# proveedor, en el detalle de su recepción y al devolverlo. B-1, los guantes, es de la bolsa de
+# la obra; B-2, los garrafones, y B-3, el tóner, de la de indirectos.
+
+GUANTES, GARRAFONES, TONER = "Guantes de carnaza", "Garrafones de agua", "Tóner para impresora"
+
+
+def _bolsas(html: str, selector: str) -> dict[str, list[str]]:
+    """Las bolsas que nombra el elemento `selector` de cada artículo (el único que trae su
+    descripción), como las nombra."""
+    leidos = [texto(e) for e in elementos(html, selector)]
+    nombradas = {}
+    for articulo in (GUANTES, GARRAFONES, TONER):
+        [suyo] = [leido for leido in leidos if articulo in leido]
+        nombradas[articulo] = re.findall(r"[Bb]olsa de (?:la obra|indirectos)", suyo)
+    return nombradas
+
+
+def _cada_uno_la_suya(nombre: str = "Bolsa") -> dict[str, list[str]]:
+    return {
+        GUANTES: [f"{nombre} de la obra"],
+        GARRAFONES: [f"{nombre} de indirectos"],
+        TONER: [f"{nombre} de indirectos"],
+    }
+
+
+def _abrir(client, usuario, vista: str, *args, **consulta) -> str:
+    client.force_login(usuario)
+    respuesta = client.get(reverse(vista, args=args), consulta)
+    assert respuesta.status_code == 200
+    return respuesta.text
+
+
+def test_lo_por_pedir_de_cotizaciones_dice_la_bolsa_de_cada_articulo(client, caso):
+    html = _abrir(client, caso.g.compras, "compras:cotizaciones", caso.g.obra.pk)
+
+    assert _bolsas(html, "[data-pendiente]") == _cada_uno_la_suya()
+
+
+def test_la_captura_de_una_cotizacion_dice_la_bolsa_de_cada_articulo(client, caso):
+    html = _abrir(client, caso.g.compras, "compras:nueva_cotizacion", caso.g.obra.pk)
+
+    assert _bolsas(html, "[data-captura]") == _cada_uno_la_suya()
+
+
+def test_el_comparativo_de_un_articulo_dice_su_bolsa(client, caso):
+    caso.cotizar()
+
+    def bolsa_de(articulo) -> str:
+        html = _abrir(client, caso.g.compras, "compras:comparativo_de_articulo", articulo.pk)
+        return texto(elemento(html, "[data-bolsa]"))
+
+    assert bolsa_de(caso.b1) == "Bolsa de la obra"
+    assert bolsa_de(caso.b2) == "Bolsa de indirectos"
+
+
+def test_la_solicitud_de_cotizacion_dice_la_bolsa_de_cada_articulo(client, caso):
+    """A compras, que la arma, en cada renglón de la captura; a dirección, que solo la ve, en la
+    lista de lo por cotizar."""
+    de_compras = _abrir(client, caso.g.compras, "compras:solicitud_de_cotizacion", caso.g.obra.pk)
+    de_direccion = _abrir(
+        client, caso.g.direccion, "compras:solicitud_de_cotizacion", caso.g.obra.pk
+    )
+
+    assert _bolsas(de_compras, "[data-captura]") == _cada_uno_la_suya()
+    por_cotizar = elemento(de_direccion, "[data-por-cotizar]")
+    assert _bolsas(por_cotizar, "[data-renglon]") == _cada_uno_la_suya()
+
+
+def test_el_pedido_nuevo_dice_la_bolsa_de_cada_articulo(client, caso):
+    caso.cotizar()
+
+    html = _abrir(
+        client, caso.g.compras, "compras:nuevo_pedido", caso.g.obra.pk, proveedor=caso.cemex.pk
+    )
+
+    def leido(articulo) -> tuple[str, bool]:
+        """A qué se carga el artículo y si la etiqueta de su cantidad dice esa misma bolsa."""
+        suyo = elemento(html, f"[data-de-insumo={clave_en_el_pedido_nuevo(articulo)}]")
+        cargado_a = texto(elemento(suyo, "[data-cargado-a]"))
+        campo = texto(elemento(suyo, "[data-campo-del-pedido]"))
+        return cargado_a, f"{articulo.unidad} de {cargado_a}" in campo
+
+    assert [leido(a) for a in (caso.b1, caso.b2, caso.b3)] == [
+        ("bolsa de la obra", True),
+        ("bolsa de indirectos", True),
+        ("bolsa de indirectos", True),
+    ]
+
+
+def test_el_detalle_de_la_recepcion_dice_la_bolsa_de_cada_articulo(client, caso, almacenista, foto):
+    caso.cotizar()
+    recepcion = datos.recibir_completo(almacenista, caso.ca_1(), foto)
+
+    html = _abrir(client, almacenista, "compras:recepcion", recepcion.pk)
+
+    leidos = {
+        texto(elemento(insumo, "[data-insumo]")): (
+            texto(elemento(insumo, "[data-entro-al-almacen]")),
+            [texto(donde) for donde in elementos(insumo, "[data-donde]")],
+        )
+        for insumo in elementos(html, "[data-insumo-recibido]")
+    }
+    assert leidos[GARRAFONES] == (
+        "Bolsa de indirectos: no entra al almacén",
+        ["Bolsa de indirectos · B-2"],
+    )
+    assert leidos[GUANTES] == ("Bolsa de la obra: no entra al almacén", ["Bolsa de la obra · B-1"])
+    assert leidos["Cemento gris"][0] == "Entró al almacén"  # control: lo de requisición sí entra
+
+
+def test_devolver_dice_la_bolsa_a_la_que_regresa_cada_articulo(client, caso, almacenista, foto):
+    caso.cotizar()
+    recepcion = datos.recibir_completo(almacenista, caso.ca_1(), foto)
+
+    html = _abrir(client, almacenista, "compras:devolver", recepcion.pk)
+
+    leidos = {
+        texto(elemento(renglon, "[data-insumo]")): (
+            texto(elemento(renglon, "[data-origen]")),
+            re.findall(r"· ([^·]*: no sale del almacén|sale del almacén)", texto(renglon)),
+        )
+        for renglon in elementos(html, "[data-captura]")
+    }
+    assert leidos[GARRAFONES] == (
+        "Regresa a la Bolsa de indirectos · B-2",
+        ["bolsa de indirectos: no sale del almacén"],
+    )
+    assert leidos[GUANTES] == (
+        "Regresa a la Bolsa de la obra · B-1",
+        ["bolsa de la obra: no sale del almacén"],
+    )
+    assert leidos["Cemento gris"][1] == ["sale del almacén"]  # control

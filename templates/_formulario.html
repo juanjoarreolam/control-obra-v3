@@ -1,5 +1,5 @@
-{% comment %}Formulario estándar: {% include "_formulario.html" with boton="Guardar" %}; con `secundario`, su botón no es el principal de la pantalla.{% endcomment %}
-<form method="post" class="formulario">
+{% comment %}Formulario estándar: {% include "_formulario.html" with boton="Guardar" %}; con `secundario`, su botón no es el principal de la pantalla. Con `trae_lo_mandado` lleva data-trae-lo-mandado: lo pide, con `trae_lo_mandado=form.errors`, la captura que vuelve con su error en una pantalla con un selector que recarga (DESIGN.md, «Selectores que recargan»; static/js/recargar-al-elegir.js).{% endcomment %}
+<form method="post" class="formulario"{% if trae_lo_mandado %} data-trae-lo-mandado{% endif %}>
   {% csrf_token %}
   {{ form }}
   <button type="submit" class="boton{% if secundario %} boton--secundario{% endif %}">{{ boton }}</button>

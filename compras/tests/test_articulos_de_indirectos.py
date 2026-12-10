@@ -10,7 +10,12 @@ from django.utils import timezone
 from almacen import libro, unidades
 from compras import bolsa, cotizaciones, devoluciones, pedidos, recepciones
 from compras.cotizaciones import Precio
-from compras.models import EstadoDePedido, EstadoDeRenglon, RenglonDeCotizacion
+from compras.models import (
+    ArticuloDeLaBolsa,
+    EstadoDePedido,
+    EstadoDeRenglon,
+    RenglonDeCotizacion,
+)
 from compras.tests import indirectos as datos
 from compras.tests.indirectos import (
     INDIRECTOS,
@@ -47,6 +52,18 @@ def test_cada_articulo_va_a_su_bolsa_y_las_dos_comparten_la_numeracion(g, s):
     # El siguiente es B-4, aunque va a la bolsa de la obra, y el de S es B-5, aunque va a la de
     # indirectos.
     assert _folios_y_bolsas(botas(g), escobas(g, s)) == [("B-4", OBRA), ("B-5", INDIRECTOS)]
+
+
+def test_una_bolsa_que_no_existe_se_rechaza_y_no_pide_nada(g):
+    with pytest.raises(bolsa.BolsaRechazada, match="Elige la bolsa: la de la obra o la de indir"):
+        bolsa.pedir(g.residente, g.obra, "Guantes de carnaza", "par", D("12"), bolsa="de-nadie")
+
+    assert not ArticuloDeLaBolsa.objects.exists()
+    # Control: lo mismo, a la de indirectos, sí se pide.
+    pedido = bolsa.pedir(
+        g.residente, g.obra, "Guantes de carnaza", "par", D("12"), bolsa=INDIRECTOS
+    )
+    assert (pedido.folio, pedido.bolsa) == ("B-1", INDIRECTOS)
 
 
 # Cotizar y pedir al proveedor.
