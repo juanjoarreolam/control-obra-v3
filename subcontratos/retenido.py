@@ -24,10 +24,10 @@ Al cierre de un día (`al`, el pasivo del reporte de pagos), con lo que la app s
 contratos autorizados hasta ese día, con lo retenido a su fecha de alta, y de sus estimaciones, las
 autorizadas hasta ese día, cada día en la hora de la app.
 
-Lo por devolver de una retención no baja de cero: si se le devolvió más de lo retenido (una
-liberación que la migración `0012` pasó a devolución, de un contrato al que no se le capturó lo
-retenido a la fecha de alta), aquí es cero, no resta del total del contratista, ni del de la obra
-ni del general, y su renglón avisa que falta capturar lo retenido a la fecha de alta.
+Lo por devolver de una retención no baja de cero, y el piso no se pone aquí: lo pone el saldo de
+la carátula (`caratula.SaldoDeRetencion`, que dice también cuándo se le devuelve de más). Una
+retención devuelta de más tiene cero por devolver y lo dice (`devuelto_de_mas`): no resta del
+total del contratista, ni del de la obra ni del general, y la pantalla lo dice en su renglón.
 """
 
 import datetime
@@ -52,38 +52,22 @@ CERO = Decimal("0.00")
 
 
 @dataclass(frozen=True)
-class Renglon:
-    """Una retención de un contrato: su saldo (el de la carátula) y lo que tiene por devolver,
-    que aquí no baja de cero."""
-
-    saldo: SaldoDeRetencion
-
-    @property
-    def por_devolver(self) -> Decimal:
-        return max(self.saldo.por_devolver, CERO)
-
-    @property
-    def falta_lo_retenido_al_alta(self) -> bool:
-        """Se le devolvió más de lo retenido: le falta lo retenido a la fecha de alta."""
-        return self.saldo.por_devolver < 0
-
-
-@dataclass(frozen=True)
 class Totales:
-    """Lo de unos renglones: la suma de lo retenido, de lo devuelto y de lo por devolver de cada
-    uno (el devuelto de más suma cero)."""
+    """Lo de unos saldos: la suma de lo retenido, de lo devuelto y de lo por devolver de cada
+    uno. Lo por devolver suma el de cada saldo, que ya trae su piso (el devuelto de más suma
+    cero), así que aquí no es lo retenido menos lo devuelto."""
 
     retenido: Decimal
     devuelto: Decimal
     por_devolver: Decimal
 
 
-def _suma(renglones) -> Totales:
-    renglones = list(renglones)
+def _suma(saldos) -> Totales:
+    saldos = list(saldos)
     return Totales(
-        sum((r.saldo.retenido for r in renglones), CERO),
-        sum((r.saldo.devuelto for r in renglones), CERO),
-        sum((r.por_devolver for r in renglones), CERO),
+        sum((s.retenido for s in saldos), CERO),
+        sum((s.devuelto for s in saldos), CERO),
+        sum((s.por_devolver for s in saldos), CERO),
     )
 
 
@@ -93,12 +77,8 @@ class DelContrato:
     saldos: list[SaldoDeRetencion]  # uno por retención, en el orden de las del contrato
 
     @property
-    def renglones(self) -> list[Renglon]:
-        return [Renglon(s) for s in self.saldos]
-
-    @property
     def total(self) -> Totales:
-        return _suma(self.renglones)
+        return _suma(self.saldos)
 
 
 @dataclass(frozen=True)
@@ -109,12 +89,12 @@ class DelContratista:
     contratos: list[DelContrato]
 
     @property
-    def renglones(self) -> list[Renglon]:
-        return [r for c in self.contratos for r in c.renglones]
+    def saldos(self) -> list[SaldoDeRetencion]:
+        return [s for c in self.contratos for s in c.saldos]
 
     @property
     def total(self) -> Totales:
-        return _suma(self.renglones)
+        return _suma(self.saldos)
 
 
 @dataclass(frozen=True)
@@ -123,12 +103,12 @@ class DeLaObra:
     contratistas: list[DelContratista]
 
     @property
-    def renglones(self) -> list[Renglon]:
-        return [r for c in self.contratistas for r in c.renglones]
+    def saldos(self) -> list[SaldoDeRetencion]:
+        return [s for c in self.contratistas for s in c.saldos]
 
     @property
     def total(self) -> Totales:
-        return _suma(self.renglones)
+        return _suma(self.saldos)
 
 
 @dataclass(frozen=True)
@@ -142,7 +122,7 @@ class LoRetenido:
 
     @property
     def total(self) -> Totales:
-        return _suma(r for o in self.obras for r in o.renglones)
+        return _suma(s for o in self.obras for s in o.saldos)
 
 
 def que_entran(

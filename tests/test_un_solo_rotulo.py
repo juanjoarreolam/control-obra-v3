@@ -13,6 +13,8 @@ scripts) y fuera de los comentarios en las plantillas."""
 import re
 from pathlib import Path
 
+from tests.recorrido import archivos
+
 RAIZ = Path(__file__).resolve().parent.parent
 
 # Cada rótulo y el único archivo que lo escribe.
@@ -37,26 +39,14 @@ ROTULOS = {
     "Todas las obras": "obras/asignaciones.py",
 }
 
-# `.claude` guarda los worktrees de los agentes (copias del repo en otras ramas) y `docs`, la
-# guía visual, que cita los rótulos de las pantallas.
-_FUERA = {
-    ".venv",
-    "node_modules",
-    "migrations",
-    "tests",
-    "scripts",
-    ".git",
-    ".claude",
-    "docs",
-    "staticfiles",
-}
+# `docs` es la guía visual, que cita los rótulos de las pantallas. Lo oculto (`.claude` con los
+# worktrees de los agentes, `.venv`, `.git`) y `node_modules` los poda el recorrido común.
+_FUERA = {"migrations", "tests", "scripts", "docs", "staticfiles"}
 _COMENTARIOS = re.compile(r"\{%\s*comment\s*%\}.*?\{%\s*endcomment\s*%\}|\{#.*?#\}", re.S)
 
 
-def _archivos(patron: str):
-    for ruta in RAIZ.rglob(patron):
-        if not _FUERA.intersection(ruta.relative_to(RAIZ).parts):
-            yield ruta
+def _archivos(patron: str) -> list[Path]:
+    return archivos(patron, _FUERA)
 
 
 def escritos_a_mano(raiz: Path = RAIZ) -> list[str]:
@@ -85,3 +75,20 @@ def test_la_guarda_ve_cada_rotulo_donde_vive():
     escrito en otro."""
     for rotulo, dueno in ROTULOS.items():
         assert rotulo in (RAIZ / dueno).read_text(encoding="utf-8"), rotulo
+
+
+def test_la_guarda_lee_el_codigo_y_las_plantillas_que_piden_los_rotulos():
+    """El otro control positivo: el recorrido sí da el código de cada rótulo y las plantillas que
+    los piden; si no diera ningún archivo, la guarda pasaría sin haber leído nada."""
+    codigo = {ruta.relative_to(RAIZ).as_posix() for ruta in _archivos("*.py")}
+    plantillas = {ruta.relative_to(RAIZ).as_posix() for ruta in _archivos("*.html")}
+    con_rotulo = {
+        "avance/templates/avance/obra.html",
+        "compras/templates/compras/_lotes.html",
+        "presupuesto/templates/presupuesto/_etiqueta_de_ubicacion.html",
+    }
+
+    assert set(ROTULOS.values()) <= codigo
+    assert con_rotulo <= plantillas
+    for relativo in con_rotulo:
+        assert "{% rotulo " in (RAIZ / relativo).read_text(encoding="utf-8"), relativo

@@ -63,6 +63,7 @@ from django.db.models import Sum
 from almacen.unidades import Unidad
 from compras import campos_por_envio, saldo
 from compras.models import DECIMALES_DE_LA_CAPTURA, VIVOS, RenglonDeRequisicion, se_puede_pedir
+from cuentas import enviados
 from presupuesto import vigente
 from presupuesto.agrupar import Grupo, por_etiqueta
 from presupuesto.ficha_del_lote import FUERA_DE_LOS_LOTES
@@ -119,9 +120,10 @@ _CAMPO_DE_CELDA = re.compile(r"q-(\d+)-\d+")
 
 
 def insumo_del_campo(nombre: str) -> int | None:
-    """El pk del insumo del campo de una celda (`Celda.campo`); None si `nombre` no es uno."""
+    """El pk del insumo del campo de una celda (`Celda.campo`); None si `nombre` no es uno, o
+    si su pk no se lee (`cuentas.enviados`)."""
     m = _CAMPO_DE_CELDA.fullmatch(nombre)
-    return int(m[1]) if m else None
+    return enviados.entero(m[1]) if m else None
 
 
 def _falta(celdas) -> Decimal:

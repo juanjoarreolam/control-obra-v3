@@ -23,6 +23,7 @@ from django.views.decorators.http import require_POST
 
 from avance import reglas, saldo_inicial
 from avance.acceso import SALDO_INICIAL
+from cuentas import enviados
 from cuentas.fechas import fecha
 from obras.models import Obra
 from presupuesto import ficha_del_lote, vigente
@@ -165,8 +166,8 @@ def _captura(request, presupuesto: Presupuesto, lote: Lote | None):
             messages.success(request, f"Guardado: {lote.nombre if lote else presupuesto.nombre}.")
             if request.POST.get("siguiente") and siguiente:
                 return redirect("avance:saldo_del_lote", presupuesto.pk, siguiente.pk)
-            hasta = request.POST.get("hasta", "")
-            return redirect(aqui + (f"#partida-{hasta}" if hasta.isdigit() else ""))
+            hasta = enviados.entero(request.POST.get("hasta"))
+            return redirect(aqui + (f"#partida-{hasta}" if hasta is not None else ""))
     contexto = {
         "obra": obra,
         "presupuesto": presupuesto,
@@ -194,14 +195,13 @@ def _valores_enviados(request, presupuesto, lote, filas) -> dict:
         valores = {fila.partida.pk: _valor(request, fila) for fila in entran}
     except reglas.ValorInvalido as rechazo:
         raise saldo_inicial.SaldoRechazado(str(rechazo)) from None
-    hasta = request.POST.get("hasta", "")
-    if hasta.isdigit():
+    if hasta := request.POST.get("hasta", "").strip():
         pks = [fila.partida.pk for fila in entran]
-        if int(hasta) not in pks:
+        if (pk := enviados.entero(hasta)) not in pks:
             raise saldo_inicial.SaldoRechazado("Esa partida no es de este lote.")
         valores |= {
             fila.partida.pk: reglas.Cantidad(fila.medida.total) if fila.medida else 100
-            for fila in entran[: pks.index(int(hasta)) + 1]
+            for fila in entran[: pks.index(pk) + 1]
         }
     if request.POST.get("copiar") and lote is not None:
         copiados = saldo_inicial.del_lote_anterior(presupuesto, lote)

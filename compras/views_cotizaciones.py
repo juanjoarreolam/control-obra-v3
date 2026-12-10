@@ -34,7 +34,7 @@ from compras import comparativo, comprometido, cotizaciones, proveedores
 from compras.acceso import COTIZACIONES, PEDIDOS, abre_la_requisicion, exigir_proveedores
 from compras.forms import FormularioDeCotizacion, FormularioDeProveedor, clave_del_item
 from compras.models import ArticuloDeLaBolsa, Cotizacion, Proveedor, TipoDeComprobante
-from cuentas import enlaces
+from cuentas import enlaces, enviados
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
 from obras.models import Obra
@@ -261,7 +261,7 @@ def _comparativo(request, item):
     obra = item.obra
     elige = PEDIDOS.exigir(request.user, obra, envia=request.method == "POST")
     if request.method == "POST":
-        elegido = Proveedor.objects.filter(pk=request.POST.get("proveedor") or 0).first()
+        elegido = enviados.elegido(Proveedor.objects, request.POST.get("proveedor"))
         try:
             if elegido is None:
                 raise comparativo.EleccionRechazada("Elige un proveedor.")

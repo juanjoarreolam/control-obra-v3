@@ -14,7 +14,7 @@ from pypdf import PdfReader
 from compras import bolsa, cotizaciones, empresas, pedidos, proveedores
 from compras.cotizaciones import Precio
 from compras.tests.utiles import arboleda
-from obras.tests.utiles import crear_administrador, nombrar
+from obras.tests.utiles import con_ana_de_residente, crear_administrador, crear_usuario, nombrar
 
 pytestmark = pytest.mark.django_db
 
@@ -117,3 +117,33 @@ def test_con_unas_condiciones_de_mas_de_una_hoja_el_pdf_sale_completo():
 
     assert "Condición 0." in texto and "Condición 89." in texto
     assert "Autorizó" in texto
+
+
+# El residente de la ficha, si sigue de alta, va también en el renglón de arriba de cada hoja.
+
+
+def test_con_el_residente_de_alta_la_segunda_hoja_dice_el_contacto_en_obra():
+    pedido = _pedido_de(60)
+    con_ana_de_residente(pedido.obra, crear_usuario("aruiz"))
+
+    primera, segunda, _ = _hojas(pedido)
+
+    assert (
+        f"Pedido {pedido.folio} Cemex · entregar en Bosques Arboleda · "
+        "contacto en obra Ana Ruiz, 618 555 1234"
+    ) in segunda
+    assert "CONTACTO EN OBRA" in primera
+
+
+def test_con_el_residente_de_baja_la_segunda_hoja_no_lleva_el_contacto_en_obra():
+    pedido = _pedido_de(60)
+    ana = con_ana_de_residente(pedido.obra, crear_usuario("aruiz"))
+    ana.is_active = False
+    ana.save()
+
+    primera, segunda, _ = _hojas(pedido)
+
+    assert f"Pedido {pedido.folio} Cemex · entregar en Bosques Arboleda" in segunda  # control
+    assert "contacto en obra" not in segunda
+    assert "Ana Ruiz" not in segunda and "618 555 1234" not in segunda
+    assert "CONTACTO EN OBRA" not in primera and "Ana Ruiz" not in primera

@@ -21,6 +21,7 @@ from django.views.decorators.http import require_POST
 from cobro import catalogo, pantallas, unidades
 from cobro.forms import FormularioDeConcepto
 from cobro.models import ConceptoDelContrato, PlanoDeConjunto
+from cuentas import enviados
 
 _DATOS = (
     "clave",
@@ -130,7 +131,7 @@ def concepto(request, pk):
 def posiciones(request, pk):
     elegido = _concepto(pk)
     pantallas.exigir_que_lo_prepare(request.user, elegido.contrato.obra)
-    marcadas = [int(p) for p in request.POST.getlist("posicion") if p.isdigit()]
+    marcadas = enviados.enteros(request.POST.getlist("posicion"))
     try:
         catalogo.elegir_posiciones(elegido, marcadas)
     except catalogo.CatalogoRechazado as rechazo:
@@ -144,10 +145,9 @@ def posiciones(request, pk):
 def desligar(request, pk):
     elegido = _concepto(pk)
     pantallas.exigir_que_lo_prepare(request.user, elegido.contrato.obra)
-    posicion = request.POST.get("posicion", "")
-    if posicion.isdigit():
+    if (posicion := enviados.entero(request.POST.get("posicion"))) is not None:
         try:
-            catalogo.desligar(elegido, int(posicion))
+            catalogo.desligar(elegido, posicion)
         except catalogo.CatalogoRechazado as rechazo:
             messages.error(request, str(rechazo))
         else:
@@ -159,7 +159,7 @@ def desligar(request, pk):
 def planos_del_concepto(request, pk):
     elegido = _concepto(pk)
     pantallas.exigir_que_lo_prepare(request.user, elegido.contrato.obra)
-    pks = [p for p in request.POST.getlist("plano") if p.isdigit()]
+    pks = enviados.enteros(request.POST.getlist("plano"))
     try:
         catalogo.asignar_planos(elegido, PlanoDeConjunto.objects.filter(pk__in=pks))
     except catalogo.CatalogoRechazado as rechazo:

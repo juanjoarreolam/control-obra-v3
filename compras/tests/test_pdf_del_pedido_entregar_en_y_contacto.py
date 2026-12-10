@@ -26,7 +26,8 @@ from compras.tests.utiles import (
     imagenes_del_pdf,
     texto_del_pdf,
 )
-from obras.tests.utiles import crear_administrador, nombrar
+from obras.models import Obra
+from obras.tests.utiles import con_ana_de_residente, crear_administrador, nombrar
 from tests.imagenes import png
 
 pytestmark = pytest.mark.django_db
@@ -285,6 +286,33 @@ def test_un_residente_dado_de_baja_no_sale(cumbres, robledo):
     assert "CONTACTO EN OBRA" not in texto
     assert "618 555 1212" not in texto
     assert "COMPRAS" in texto  # control: la franja sigue
+
+
+def test_el_residente_de_alta_sale_como_contacto_en_obra_con_su_telefono(g, robledo):
+    con_ana_de_residente(g.obra, g.residente)
+
+    pdf = pedidos.pdf(bajo_el_umbral(g, robledo))
+
+    assert _caja(pdf, "CONTACTO EN OBRA") == ["CONTACTO EN OBRA", "Ana Ruiz", "618 555 1234"]
+
+
+def test_quien_sale_de_contacto_en_obra_lo_dice_obras_y_no_el_pdf(g, robledo, monkeypatch):
+    """El PDF no decide por su cuenta quién está de alta: lee `Obra.residente_de_alta`."""
+    con_ana_de_residente(g.obra, g.residente)
+    pedido = bajo_el_umbral(g, robledo)
+    g.residente.is_active = False
+    g.residente.save()
+    monkeypatch.setattr(Obra, "residente_de_alta", property(lambda obra: obra.residente))
+
+    con_ella = pedidos.pdf(pedido)
+    monkeypatch.setattr(Obra, "residente_de_alta", property(lambda obra: None))
+    g.residente.is_active = True
+    g.residente.save()
+    sin_ella = texto_del_pdf(pedidos.pdf(pedido))
+
+    assert _caja(con_ella, "CONTACTO EN OBRA") == ["CONTACTO EN OBRA", "Ana Ruiz", "618 555 1234"]
+    assert "CONTACTO EN OBRA" not in sin_ella and "618 555 1234" not in sin_ella
+    assert "COMPRAS" in sin_ella  # control: la franja sigue
 
 
 # El acomodo: la franja gris arriba y, debajo, los dos recuadros.

@@ -16,13 +16,14 @@ import pytest
 
 from avance.tests.utiles import el_maistro
 from subcontratos import estimaciones
-from subcontratos.models import RetencionDelContrato
+from subcontratos.models import EstadoDeEstimacion, RetencionDelContrato
 from subcontratos.tests.utiles import (
     FONDO,
     FONDO_DE_ANTES_Y_VICIOS,
     VICIOS,
     a_mediodia,
     de_la_spec_3,
+    devolucion_en_la_base,
     en_lotes,
 )
 from tests.fotos_de_avance import capturar_con_foto
@@ -123,6 +124,56 @@ def test_la_devolucion_no_rebasa_lo_que_la_retencion_tiene_por_devolver(con_una_
         match=re.escape(f"{FONDO} tiene $3,617.28 por devolver: la devolución no lo rebasa."),
     ):
         estimaciones.agregar_devolucion(con_una_autorizada, fondo, monto=D("3617.29"))
+    assert estimaciones.borrador(con_una_autorizada).caratula.actual.devoluciones == ()
+
+
+def _con_4000_devueltos_de_fondo(elegido) -> RetencionDelContrato:
+    """Fondo, con $4,000.00 devueltos en la Estimación 1 (`devolucion_en_la_base`)."""
+    autorizada = elegido.estimaciones.get(estado=EstadoDeEstimacion.AUTORIZADA)
+    return devolucion_en_la_base(autorizada, FONDO, "4000").retencion
+
+
+def test_a_la_devuelta_de_mas_la_rechaza_con_cero_por_devolver_y_el_tope_es_por_retencion(
+    con_una_autorizada,
+):
+    fondo = _con_4000_devueltos_de_fondo(con_una_autorizada)
+    vicios = _retencion(con_una_autorizada, VICIOS)
+
+    with pytest.raises(estimaciones.EstimacionRechazada) as rechazo:
+        estimaciones.agregar_devolucion(con_una_autorizada, fondo, monto=D("0.01"))
+    assert str(rechazo.value) == f"{FONDO} tiene $0.00 por devolver: la devolución no lo rebasa."
+    assert estimaciones.borrador(con_una_autorizada).caratula.actual.devoluciones == ()
+    # Control: Vicios ocultos tiene su propio tope.
+    with pytest.raises(estimaciones.EstimacionRechazada) as rechazo:
+        estimaciones.agregar_devolucion(con_una_autorizada, vicios, monto=D("246.92"))
+    assert str(rechazo.value) == (
+        f"{VICIOS} tiene $246.91 por devolver: la devolución no lo rebasa."
+    )
+    estimaciones.agregar_devolucion(con_una_autorizada, vicios, monto=D("246.91"))
+    fila = estimaciones.borrador(con_una_autorizada).caratula.actual
+    assert [(d.retencion.nombre, d.monto) for d in fila.devoluciones] == [(VICIOS, D("246.91"))]
+
+
+def test_el_tope_de_la_devuelta_de_mas_no_cuenta_lo_que_el_borrador_le_retiene(
+    con_una_autorizada,
+):
+    fondo = _con_4000_devueltos_de_fondo(con_una_autorizada)
+    estimaciones.sobrescribir_retencion(
+        con_una_autorizada, fondo, monto=D("500"), motivo="Lo pactado"
+    )
+    # Control: la carátula del borrador sí cuenta los $500.00 que él retiene, y con ellos a Fondo
+    # le quedan 3,617.28 + 500.00 - 4,000.00 por devolver. El tope no los cuenta.
+    (en_la_caratula,) = (
+        s
+        for s in estimaciones.borrador(con_una_autorizada).caratula.por_retencion
+        if s.retencion == fondo
+    )
+    assert en_la_caratula.por_devolver == D("117.28")
+
+    with pytest.raises(estimaciones.EstimacionRechazada) as rechazo:
+        estimaciones.agregar_devolucion(con_una_autorizada, fondo, monto=D("0.01"))
+
+    assert str(rechazo.value) == f"{FONDO} tiene $0.00 por devolver: la devolución no lo rebasa."
     assert estimaciones.borrador(con_una_autorizada).caratula.actual.devoluciones == ()
 
 

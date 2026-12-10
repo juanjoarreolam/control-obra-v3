@@ -47,6 +47,7 @@ from django.views.decorators.http import require_POST
 from avance import acceso, capturas, hoja, pantallas, porcentajes, reglas, rejilla, saldo_inicial
 from avance.porcentajes import Montos
 from avance.porciento import porciento
+from cuentas import enviados
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
 from obras import maistros
@@ -292,9 +293,9 @@ def _lote(request, partida: PartidaDeControl) -> Lote | None:
     pedido = request.GET.get("lote", "")
     if not pedido:
         return partida.lote
-    if not pedido.isdigit():
+    if (pk := enviados.entero(pedido)) is None:
         raise Http404
-    return _lote_del_presupuesto(partida.presupuesto, int(pedido))
+    return _lote_del_presupuesto(partida.presupuesto, pk)
 
 
 def _lote_del_presupuesto(presupuesto: Presupuesto, pk: int) -> Lote:
@@ -392,7 +393,7 @@ def _selector_de_maistro(obra, pares, donde, *, elegido=None) -> dict:
     return {
         "pide_maistro": True,
         "maistros": activos,
-        "maistro_elegido": maistros.pk_del_formulario(elegido),
+        "maistro_elegido": enviados.entero(elegido),
         "con_maistro": {partida for partida, _ in con_maistro},
     }
 

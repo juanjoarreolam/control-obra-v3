@@ -38,6 +38,7 @@ from compras.models import (
     SituacionDeLaFactura,
     TipoDeComprobante,
 )
+from cuentas import enviados
 from cuentas.fechas import fecha as escrita
 from obras.models import Obra
 from pagos import acceso, excel, filtro
@@ -222,10 +223,12 @@ def _opciones(request, empresa, obra) -> dict:
 
 
 def _elegido(request, nombre: str, modelo):
-    """El registro de `modelo` que pide `?<nombre>=<pk>`; None si no pide ninguno."""
-    pk = request.GET.get(nombre, "")
-    if not pk:
+    """El registro de `modelo` que pide `?<nombre>=<pk>`; None si no pide ninguno, y 404 si el
+    pk no se lee o no existe."""
+    pedido = request.GET.get(nombre, "")
+    if not pedido:
         return None
-    if not pk.isdigit():
+    elegido = enviados.elegido(modelo.objects, pedido)
+    if elegido is None:
         raise Http404
-    return get_object_or_404(modelo, pk=pk)
+    return elegido

@@ -11,6 +11,7 @@ from compras.pagos import monto_propuesto
 from cuentas.models import Contratista
 from cuentas.pesos import pesos
 from subcontratos import contratos
+from subcontratos.caratula import SaldoDeRetencion
 from subcontratos.contratos import RetencionDelAlta
 from subcontratos.models import LARGO_DEL_NOMBRE_DE_RETENCION, RetencionDelContrato, TipoDeContrato
 
@@ -340,8 +341,10 @@ class _ConLoPorDevolver(forms.Select):
 
 class FormularioDeDevolucion(forms.Form):
     """Una devolución de retención en el borrador: una de las retenciones del contrato y el monto
-    sin IVA. Con `por_devolver` (pk de la retención -> monto), cada retención dice lo que tiene
-    por devolver."""
+    sin IVA. Con `saldos` (pk de la retención -> `caratula.SaldoDeRetencion`), la opción de cada
+    retención dice lo que tiene por devolver, y `devueltas_de_mas` trae las que se devolvieron
+    de más, en el orden de `saldos`: la pantalla lo dice de cada una en una nota junto al
+    selector, porque dentro de la opción no cabe en el selector cerrado."""
 
     retencion = forms.ModelChoiceField(
         RetencionDelContrato.objects.none(),
@@ -355,14 +358,18 @@ class FormularioDeDevolucion(forms.Form):
     )
     monto = _monto("Monto sin IVA", min_value=UN_CENTAVO)
 
-    def __init__(self, *args, contrato, por_devolver: dict | None = None, **kwargs):
+    def __init__(
+        self, *args, contrato, saldos: dict[int, SaldoDeRetencion] | None = None, **kwargs
+    ):
         super().__init__(*args, **kwargs)
         campo = self.fields["retencion"]
         campo.queryset = RetencionDelContrato.objects.filter(contrato=contrato)
-        if por_devolver is not None:
+        self.devueltas_de_mas: list[RetencionDelContrato] = []
+        if saldos is not None:
             campo.label_from_instance = lambda r: (
-                f"{r.nombre} · {pesos(por_devolver[r.pk])} por devolver"
+                f"{r.nombre} · {pesos(saldos[r.pk].por_devolver)} por devolver"
             )
+            self.devueltas_de_mas = [s.retencion for s in saldos.values() if s.devuelto_de_mas]
 
 
 def _cero_o_mas(valor) -> None:

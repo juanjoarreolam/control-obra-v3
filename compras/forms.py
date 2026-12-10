@@ -27,6 +27,7 @@ from compras.models import (
 )
 from compras.previas import A_NIVEL_OBRA
 from compras.requisiciones import LA_DE_CADA_RENGLON, EnCeldas, PorAgregar
+from cuentas import enviados
 from presupuesto.models import PartidaDeControl
 
 
@@ -539,7 +540,9 @@ def _campo(pk: int) -> str:
 
 
 def _enviados(data) -> list[int]:
-    return [int(m[1]) for m in map(_CAMPO_DE_CANTIDAD.fullmatch, data) if m]
+    """Los pk de los renglones cuya cantidad llegó en el envío (`cantidad-<pk>`). El campo cuyo
+    pk no se lee (`cuentas.enviados`) no es la cantidad de un renglón: se ignora."""
+    return enviados.enteros(m[1] for m in map(_CAMPO_DE_CANTIDAD.fullmatch, data) if m)
 
 
 class FormularioDeFactor(forms.Form):

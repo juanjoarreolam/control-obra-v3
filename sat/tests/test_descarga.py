@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from cfdi import lector
 from sat.configuracion import Configuracion, Empresa
 from sat.descarga import (
     EfirmaInservible,
@@ -127,6 +128,33 @@ def test_un_xml_que_el_lector_no_lee_se_guarda_con_el_nombre_que_trae(correr, sa
         "CFDI 3.3: solo se leen los CFDI 4.0.); se guardó con ese nombre.\n"
     ) in registro
     assert sat.pedidas(CIMA) == [(datetime(2026, 10, 1), datetime(2026, 11, 10))]
+
+
+def test_un_pago_con_una_parcialidad_de_4301_cifras_se_guarda_como_el_que_no_se_lee(
+    correr, sat, configuracion
+):
+    """`NumParcialidad` con más cifras de las que `int` lee lanzaba ValueError en vez del rechazo
+    del lector: la descarga de la empresa fallaba a medio archivar el paquete y ese XML nunca se
+    guardaba (hallazgo P4 de la revisión de los arreglos del 9 dic 2026)."""
+    de_pago = "f6c1a8e3-5d2b-4c9f-b7e0-9a4d3c2b1f85"
+    original = (Path(lector.__file__).parent / "tests" / "xml" / "pago.xml").read_bytes()
+    pago = original.replace(b'NumParcialidad="1"', b'NumParcialidad="%s"' % (b"1" * 4301))
+    assert pago != original
+    sat.emitir(CIMA, datetime(2026, 10, 14, 9, 30), "5f3c9a1e-7b2d-4c8e-9a41-0d6e2b7c3f18")
+    sat.emitir(CIMA, datetime(2026, 10, 15, 9, 30), de_pago, pago)
+
+    correr(datetime(2026, 11, 10, 2, 17))
+
+    # El que sí se lee del mismo paquete queda con su UUID (control).
+    assert _archivo(configuracion) == {
+        "5F3C9A1E-7B2D-4C8E-9A41-0D6E2B7C3F18.xml": sat.xml("5f3c9a1e-7b2d-4c8e-9a41-0d6e2b7c3f18"),
+        f"{de_pago.upper()}.xml": pago,
+    }
+    registro = (configuracion.carpeta / "registro.txt").read_text(encoding="utf-8")
+    assert (
+        f"02:27 CIMA: {de_pago}.xml no se lee como CFDI 4.0 (NumParcialidad en DoctoRelacionado "
+        f"no es un número: «{'1' * 4301}».); se guardó con ese nombre.\n"
+    ) in registro
 
 
 def test_un_xml_que_llega_en_dos_ventanas_traslapadas_queda_una_sola_vez(

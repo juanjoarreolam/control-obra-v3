@@ -13,6 +13,7 @@ from compras.tests.lo_por_pagar import DE_F1, DE_F2, Arboleda
 from pagos.tests.casos import Casos
 from pagos.tests.casos_de_contratos import AHORA
 from tests.elementos import elemento, elementos, texto
+from tests.enviados import IDS, NO_SE_LEEN
 
 pytestmark = pytest.mark.django_db
 
@@ -168,3 +169,14 @@ def test_un_filtro_que_no_existe_responde_404(client, c, filtro):
     assert client.get(URL, {filtro: "999999"}).status_code == 404
     assert client.get(URL, {filtro: "abc"}).status_code == 404
     assert client.get(URL, {filtro: ""}).status_code == 200  # control: vacío es todas
+
+
+@pytest.mark.parametrize("filtro", ["empresa", "obra"])
+@pytest.mark.parametrize("malo", NO_SE_LEEN, ids=IDS)
+def test_un_filtro_que_no_se_lee_responde_404(client, c, filtro, malo):
+    """«²» pasa `isdigit` y un número de 4,301 cifras no cabe en un pk: 404, no error 500."""
+    elegido = {"empresa": c.cima, "obra": c.arboleda}[filtro]
+    client.force_login(c.contabilidad)
+
+    assert client.get(URL, {filtro: malo}).status_code == 404
+    assert client.get(URL, {filtro: elegido.pk}).status_code == 200  # control: el que sí existe

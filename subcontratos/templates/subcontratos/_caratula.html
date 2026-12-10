@@ -39,7 +39,7 @@
       {% for s in caratula.por_retencion %}
         <dt>{{ s.retencion.nombre }} retenido</dt><dd class="numero" data-retenido-de-la-retencion="{{ s.retencion.nombre }}">{{ s.retenido|pesos }}</dd>
         <dt>{{ s.retencion.nombre }} devuelto</dt><dd class="numero" data-devuelto-de-la-retencion="{{ s.retencion.nombre }}">{{ s.devuelto|pesos }}</dd>
-        <dt>{{ s.retencion.nombre }} por devolver</dt><dd class="numero" data-por-devolver-de-la-retencion="{{ s.retencion.nombre }}">{{ s.por_devolver|pesos }}</dd>
+        <dt>{{ s.retencion.nombre }} por devolver</dt><dd class="numero" data-por-devolver-de-la-retencion="{{ s.retencion.nombre }}">{{ s.por_devolver|pesos }}{% if s.devuelto_de_mas %}<span class="tenue" data-devuelto-de-mas>{% nota_de_lo_devuelto_de_mas %}</span>{% endif %}</dd>
       {% endfor %}
     </dl>
   </div>

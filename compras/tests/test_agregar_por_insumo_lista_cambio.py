@@ -11,6 +11,7 @@ lo que la pantalla abierta traía."""
 
 import re
 from decimal import Decimal as D
+from urllib.parse import urlencode
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -331,6 +332,27 @@ def test_lo_escrito_de_un_insumo_marcado_que_la_captura_ya_no_trae_no_cuenta(cli
     datos = _lo_que_manda(abierto, {_campo(cemento, g.muros(1)): "2"})
 
     respuesta = client.post(url, datos | {_campo(vibrador, g.muros(1)): "5"}, follow=True)
+
+    assert mensajes(respuesta.text) == ["Cemento gris agregado."]
+    assert _renglones(borrador) == {("MAT-CEM", "Muros", "Entrega de Edificio 1", D("2"), "bulto")}
+    assert "La lista de partidas cambió" not in respuesta.text
+
+
+def test_el_campo_de_un_insumo_de_4301_cifras_no_cuenta_como_el_que_no_es_de_una_celda(client, g):
+    """`q-<4,301 cifras>-1` (más cifras de las que `int` lee) daba error 500 al leerle el insumo
+    (tarjeta 10 de la revisión de arquitectura del 9 dic 2026): no se lee, así que no es el campo
+    de una celda; se ignora y el cemento se agrega. Va como lo manda el formulario, sin
+    `enctype`: en multipart un nombre de ese largo no llega a la vista."""
+    cemento = g.insumo("MAT-CEM")
+    borrador = requisiciones.crear(g.residente, g.obra)
+    client.force_login(g.residente)
+    url = _url(borrador, [cemento], _lotes(g))
+    datos = _lo_que_manda(client.get(url).text, {_campo(cemento, g.muros(1)): "2"})
+    datos |= {f"q-{'1' * 4301}-{g.muros(1).pk}": "9"}
+
+    respuesta = client.post(
+        url, urlencode(datos), content_type="application/x-www-form-urlencoded", follow=True
+    )
 
     assert mensajes(respuesta.text) == ["Cemento gris agregado."]
     assert _renglones(borrador) == {("MAT-CEM", "Muros", "Entrega de Edificio 1", D("2"), "bulto")}

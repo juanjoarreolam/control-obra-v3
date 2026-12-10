@@ -36,6 +36,7 @@ from presupuesto.tests.utiles import (
     renglon_de_opus,
 )
 from tests.elementos import elemento, mensajes, texto
+from tests.enviados import IDS_CON_NO_EXISTE, NO_SON_PK
 from tests.fotos_de_avance import capturar_con_foto, foto_de_avance
 
 pytestmark = pytest.mark.django_db
@@ -724,7 +725,7 @@ def test_al_volver_a_abrir_a_sale_en_otra_con_33_y_b_en_el_atajo_100(client, g, 
     assert re.search(rf'name="otro-{b.pk}" value=""', renglon_b)
 
 
-@pytest.mark.parametrize("escrito", ["101", "-1", "33.5", "abc", ""])
+@pytest.mark.parametrize("escrito", ["101", "-1", "33.5", "abc", "", "1e3", "1e1000000"])
 def test_otra_con_lo_que_no_es_un_porcentaje_no_guarda_nada(client, g, abierto, control, escrito):
     a, b = g.cimentacion(1), g.muros(1)
     saldo_inicial.guardar(g.presupuesto, a.lote, {a: 25, b: 50})
@@ -791,6 +792,42 @@ def test_todo_al_100_hasta_b_sube_a_y_b_y_deja_c_en_40(client, tres):
 
     filas = saldo_inicial.filas(a.presupuesto, a.lote)
     assert [f.paso for f in filas[:3]] == [100, 100, 40]
+
+
+@pytest.mark.parametrize("hasta", NO_SON_PK, ids=IDS_CON_NO_EXISTE)
+def test_todo_al_100_hasta_una_partida_que_no_es_del_lote_lo_rechaza_sin_guardar(
+    client, tres, hasta
+):
+    """«²» y un número de 4,301 cifras no son un pk: lo mismo que un `hasta` de otro lote (antes,
+    error 500)."""
+    _, _, diez = tres
+    a, b, c = diez[:3]
+    url = reverse("avance:saldo_del_lote", args=[a.presupuesto.pk, a.lote_id])
+    enviado = {**_otra(a, "33"), **_otra(b, "67"), **_otra(c, "40")}
+
+    respuesta = client.post(url, {**enviado, "hasta": hasta})
+
+    assert texto(elemento(respuesta.text, "[data-rechazo]")) == "Esa partida no es de este lote."
+    assert [f.paso for f in saldo_inicial.filas(a.presupuesto, a.lote)[:3]] == [0, 0, 0]
+    # Control: con la partida del lote, registra hasta ella.
+    client.post(url, {**enviado, "hasta": str(b.pk)})
+    assert [f.paso for f in saldo_inicial.filas(a.presupuesto, a.lote)[:3]] == [100, 100, 40]
+
+
+@pytest.mark.parametrize("hasta", ["", " ", " \t "], ids=["vacio", "un-espacio", "espacios"])
+def test_un_hasta_vacio_o_de_solo_espacios_se_ignora(client, tres, hasta):
+    """Sin partida en `hasta` no hay atajo: se guarda lo escrito en cada una. Ningún navegador
+    manda un `hasta` de espacios; si llega, es como no mandarlo."""
+    _, _, diez = tres
+    a, b, c = diez[:3]
+    url = reverse("avance:saldo_del_lote", args=[a.presupuesto.pk, a.lote_id])
+
+    respuesta = client.post(
+        url, {**_otra(a, "33"), **_otra(b, "67"), **_otra(c, "40"), "hasta": hasta}
+    )
+
+    assert respuesta.status_code == 302
+    assert [f.paso for f in saldo_inicial.filas(a.presupuesto, a.lote)[:3]] == [33, 67, 40]
 
 
 def test_el_cierre_vuelve_capturas_el_33_y_el_100_y_nada_del_0(client, tres, time_machine):

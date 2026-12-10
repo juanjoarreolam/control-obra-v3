@@ -10,6 +10,7 @@ B, 498.80 M2, de un contratista; C, agrupador sin medida; D, 5 PZA."""
 
 import re
 from decimal import Decimal as D
+from urllib.parse import urlencode
 
 import pytest
 
@@ -51,6 +52,7 @@ from obras.tests.utiles import (
 )
 from presupuesto.tests.utiles import publicar_sintetico
 from tests.elementos import elemento, mensajes, texto
+from tests.enviados import IDS_CON_NO_EXISTE, MUY_LARGO, NO_EXISTE, NO_SON_PK
 from tests.fotos_de_avance import foto_de_avance
 
 pytestmark = pytest.mark.django_db
@@ -579,6 +581,57 @@ def test_un_tenia_armado_que_no_es_un_entero_se_lee_como_sin_el_que_tenia(client
 
     assert respuesta.status_code == 302
     assert _paso(h.a) == 40
+
+
+def _sube_como_la_hoja(client, h, foto, **armados):
+    """Sube A al 40 % con su foto y su maistro, más los campos `armados` a mano, codificado como
+    lo manda la hoja (su formulario no lleva `enctype`): el multipart del cliente de pruebas no
+    deja pasar un nombre de campo de 4,301 cifras."""
+    post = formulario(abrir(client, h.residente, h))
+    del post[next(n for n in post if re.fullmatch(rf"(cantidad|porcentaje)-{h.a.pk}", n))]
+    post |= {f"porcentaje-{h.a.pk}": "40", "foto": [foto], "maistro": h.maistro.pk, **armados}
+    return client.post(
+        url(h), urlencode(post, doseq=True), content_type="application/x-www-form-urlencoded"
+    )
+
+
+@pytest.mark.parametrize("pk", [MUY_LARGO, "٣", NO_EXISTE], ids=["4301-cifras", "arabigo", "otro"])
+def test_un_tenia_de_un_pk_que_no_se_lee_se_ignora_como_el_de_otra_partida(client, h, foto, pk):
+    """El pk de `tenia-<pk>` que no se lee (antes, error 500 con 4,301 cifras) es como el de una
+    partida que no es de la hoja: no cuenta, y lo escrito se registra."""
+    ya_en(h, h.a, 25)
+
+    respuesta = _sube_como_la_hoja(client, h, foto, **{f"tenia-{pk}": "25"})
+
+    assert respuesta.status_code == 302
+    assert _paso(h.a) == 40
+
+
+@pytest.mark.parametrize("pk", [MUY_LARGO, "٣", NO_EXISTE], ids=["4301-cifras", "arabigo", "otro"])
+def test_un_hoy_de_un_pk_que_no_se_lee_se_rechaza_como_el_de_otra_partida(client, h, foto, pk):
+    antes = CapturaDeAvance.objects.count()
+
+    respuesta = _sube_como_la_hoja(client, h, foto, **{f"porcentaje-{pk}": "50"})
+
+    assert respuesta.status_code == 200
+    assert rechazo(_html(respuesta)) == (
+        "Una de las partidas que mandaste no está en esta hoja: vuelve a abrirla."
+    )
+    assert CapturaDeAvance.objects.count() == antes
+
+
+@pytest.mark.parametrize("maistro", NO_SON_PK, ids=IDS_CON_NO_EXISTE)
+def test_un_maistro_que_no_es_un_pk_pide_elegirlo_como_uno_que_no_existe(client, h, foto, maistro):
+    antes = CapturaDeAvance.objects.count()
+
+    respuesta = registrar(
+        client, h.residente, h, {h.a: "25.90", h.b: "40"}, fotos=[foto], maistro=maistro
+    )
+
+    assert rechazo(_html(respuesta)) == "Elige el maistro mayor que hizo el trabajo."
+    assert CapturaDeAvance.objects.count() == antes
+    # Control: con su maistro activo, registra.
+    assert _sube(client, h, {h.a: "25.90", h.b: "40"}, foto).status_code == 302
 
 
 def test_si_todas_las_que_mande_cambiaron_no_se_registra_nada_y_cada_una_lo_dice(client, h, foto):

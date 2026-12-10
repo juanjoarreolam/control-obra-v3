@@ -6,10 +6,13 @@ import datetime
 from decimal import Decimal as D
 
 import pytest
+from django.template import Context, Template
 
 from avance.tests.utiles import el_maistro
 from subcontratos import caratula, contratos, estimaciones
+from subcontratos.models import RetencionDelContrato
 from subcontratos.tests.utiles import (
+    FONDO,
     HERRERIA,
     anticipo_por_cambio,
     autorizado,
@@ -268,3 +271,33 @@ def test_el_dia_del_alta_de_la_caratula_es_el_de_la_app(
     elegido = del_c2(obra, control, direccion, muros, anticipos=((30000, 5), (5000, dia)))
 
     assert caratula.por_amortizar_inicial(elegido) == inicial
+
+
+# Lo por devolver de una retención nunca es menos de cero, y el saldo dice si se le devolvió de más.
+
+
+@pytest.mark.parametrize(
+    ("retenido", "devuelto", "por_devolver", "de_mas"),
+    [
+        ("487.65", "1250.40", "0.00", True),
+        ("3617.28", "1000.00", "2617.28", False),
+        ("2000.00", "2000.00", "0.00", False),
+        ("0.00", "0.01", "0.00", True),
+        ("0.00", "0.00", "0.00", False),
+    ],
+    ids=["devuelto-de-mas", "con-saldo", "justo-en-cero", "un-centavo-de-mas", "sin-nada"],
+)
+def test_lo_por_devolver_no_baja_de_cero_y_el_saldo_dice_si_se_devolvio_de_mas(
+    retenido, devuelto, por_devolver, de_mas
+):
+    saldo = caratula.SaldoDeRetencion(RetencionDelContrato(nombre=FONDO), D(retenido), D(devuelto))
+
+    assert (saldo.por_devolver, saldo.devuelto_de_mas) == (D(por_devolver), de_mas)
+
+
+def test_la_nota_de_lo_devuelto_de_mas_dice_que_se_le_devolvio_mas_de_lo_retenido():
+    """El texto exacto, escrito una vez: las pruebas de cada pantalla lo leen de su fuente."""
+    plantilla = Template("{% load del_subcontrato %}{% nota_de_lo_devuelto_de_mas %}")
+
+    assert plantilla.render(Context()) == "Se le devolvió más de lo retenido."
+    assert caratula.SE_LE_DEVOLVIO_DE_MAS == "Se le devolvió más de lo retenido."

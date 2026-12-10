@@ -28,6 +28,7 @@ from almacen.acceso import convierte_unidades, da_de_alta_unidades
 from almacen.cifras import cifra, exacta, sin_coma_de_miles
 from almacen.forms import FormularioDeLaVentana, opcion_de_opus
 from almacen.models import UnidadDeCompra
+from cuentas import enviados
 from presupuesto.models import Insumo
 
 _MAS_DECIMALES = 10  # los de una cantidad guardada
@@ -211,7 +212,7 @@ def convertir_cantidades(request, insumo_pk):
     if not isinstance(entradas, list) or not all(isinstance(e, dict) for e in entradas):
         return _error("La petición no trae la lista de cantidades que convertir.")
     try:
-        decimales = _decimales(_digitos(cuerpo.get("decimales")))
+        decimales = _decimales(cuerpo.get("decimales"))
         suyas = _suyas(insumo)
         convertidas = [_convertida(e, insumo, suyas, decimales) for e in entradas]
     except _NoLlega as error:
@@ -294,16 +295,6 @@ def _escrita(valor) -> str:
     return valor.strip()
 
 
-def _digitos(valor) -> str | None:
-    """Los decimales del cuerpo JSON, como texto (los enteros, también): `_decimales` dice si son
-    dígitos. None si no son texto ASCII ni entero."""
-    if isinstance(valor, int) and not isinstance(valor, bool):
-        valor = str(valor)
-    if isinstance(valor, str) and valor.isascii():
-        return valor
-    return None
-
-
 class _NoSeConvierte(Exception):
     pass
 
@@ -325,9 +316,10 @@ def _suyas(insumo: Insumo) -> dict[str, unidades.Unidad]:
 
 
 def _decimales(valor) -> int:
-    if valor is None or not valor.isdigit() or int(valor) > _MAS_DECIMALES:
+    """Los decimales del campo, de la dirección (texto) o del cuerpo JSON (texto o entero)."""
+    if (decimales := enviados.entero(valor)) is None or decimales > _MAS_DECIMALES:
         raise _NoSeConvierte(f"Los decimales del campo van de 0 a {_MAS_DECIMALES}.")
-    return int(valor)
+    return decimales
 
 
 def _leida(texto: str) -> Decimal:

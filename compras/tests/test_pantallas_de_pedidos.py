@@ -3,6 +3,7 @@
 import datetime
 import uuid
 from decimal import Decimal as D
+from urllib.parse import urlencode
 
 import pytest
 from django.urls import reverse
@@ -30,6 +31,7 @@ from cuentas.tests.montos import muestra_monto
 from obras.tests.utiles import asignar, crear_administrador, crear_usuario
 from tests.capturas import botones_de_maximo, capturas, topes
 from tests.elementos import elemento, elementos, texto
+from tests.enviados import IDS, MUY_LARGO, NO_SE_LEEN
 
 pytestmark = pytest.mark.django_db
 
@@ -140,6 +142,56 @@ def test_una_clave_repetida_no_se_da_de_alta(client, admin, robledo):
 
 
 # Armar y emitir.
+
+
+@pytest.mark.parametrize("proveedor", [*NO_SE_LEEN, "0"], ids=[*IDS, "cero"])
+def test_el_pedido_nuevo_de_un_proveedor_que_no_es_un_pk_da_404(client, g, cemex, proveedor):
+    """«abc», «²» y 4,301 cifras (más de las que `int` lee) daban error 500; como `?proveedor=0`,
+    ningún proveedor: 404."""
+    _listo_para_pedir(g, cemex)
+    client.force_login(g.compras)
+    url = reverse("compras:nuevo_pedido", args=[g.obra.pk])
+
+    assert client.get(url, {"proveedor": proveedor}).status_code == 404
+    # Control: con el proveedor de lo listo para pedir, la pantalla sale.
+    assert client.get(url, {"proveedor": cemex.pk}).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "campo",
+    [
+        f"cantidad-i{MUY_LARGO}-l1-p1",
+        f"cantidad-i1-l{MUY_LARGO}-p1",
+        f"cantidad-i1-s1-x{MUY_LARGO}",
+        f"cantidad-b{MUY_LARGO}",
+    ],
+    ids=["insumo", "lote", "partida", "articulo"],
+)
+def test_el_campo_de_un_lugar_de_4301_cifras_se_ignora_como_el_que_no_es_de_un_lugar(
+    client, g, cemex, robledo, campo
+):
+    """El pk de 4,301 cifras en el nombre de un campo de cantidad daba error 500 al leerlo
+    (tarjeta 10 de la revisión de arquitectura del 9 dic 2026): no se lee, así que no es el campo
+    de un lugar; se ignora, y el pedido se arma con lo demás. Va como lo manda el formulario, sin
+    `enctype`."""
+    renglon = _listo_para_pedir(g, cemex, cantidad="10")
+    client.force_login(g.compras)
+    url = reverse("compras:nuevo_pedido", args=[g.obra.pk]) + f"?proveedor={cemex.pk}"
+    datos = {
+        "token": uuid.uuid4(),
+        "empresa": robledo.pk,
+        "condiciones": "Entrega en obra",
+        cantidad_en_el_pedido_nuevo(renglon): "4",
+        f"iva-{clave_en_el_pedido_nuevo(renglon.insumo)}": "8",
+        campo: "3",
+    }
+
+    respuesta = client.post(url, urlencode(datos), content_type="application/x-www-form-urlencoded")
+
+    assert respuesta.status_code == 302
+    pedido = Pedido.objects.get()
+    assert respuesta.url == reverse("compras:pedido", args=[pedido.pk])
+    assert [(r.cantidad, r.tasa_de_iva) for r in pedido.renglones.all()] == [(D("4"), 8)]
 
 
 def test_compras_arma_el_pedido_de_lo_listo_para_pedir_con_la_empresa_propuesta(

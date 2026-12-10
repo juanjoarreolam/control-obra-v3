@@ -18,6 +18,7 @@ from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
+from cuentas import enviados
 from cuentas.acciones import Accion
 from cuentas.permisos import exigir
 from subcontratos import estimaciones, pagos, pantallas, vista_de_la_estimacion
@@ -137,10 +138,9 @@ def retencion(request, pk):
     if not form.is_valid():
         messages.error(request, _por_que_no(form, estimaciones.RETENCION_DE_CERO_O_MAS))
         return redirect("subcontratos:borrador", elegido.pk)
-    elegida = request.POST.get("retencion", "")
     try:
         suya = estimaciones.sobrescribir_retencion(
-            elegido, int(elegida) if elegida.isdigit() else None, **form.cleaned_data
+            elegido, enviados.entero(request.POST.get("retencion")), **form.cleaned_data
         )
     except estimaciones.EstimacionRechazada as rechazo:
         messages.error(request, str(rechazo))
@@ -188,13 +188,14 @@ def quitar_deduccion(request, pk):
 
 
 def _form_de_devolucion(contrato, hoja) -> FormularioDeDevolucion | None:
-    """La devolución de una de sus retenciones, cada una con lo que tiene por devolver
-    (`caratula.Caratula.para_devolver`); None si el contrato no lleva retenciones."""
+    """La devolución de una de sus retenciones, cada una con lo que tiene por devolver y si se le
+    devolvió de más (`caratula.Caratula.para_devolver`); None si el contrato no lleva
+    retenciones."""
     if not hoja.retenciones:
         return None
     return FormularioDeDevolucion(
         contrato=contrato,
-        por_devolver={s.retencion.pk: s.por_devolver for s in hoja.para_devolver},
+        saldos={s.retencion.pk: s for s in hoja.para_devolver},
         auto_id="devolucion_%s",
     )
 

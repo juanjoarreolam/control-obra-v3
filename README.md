@@ -925,13 +925,22 @@ un destajo. Dominio en `subcontratos.estimaciones` y `subcontratos.caratula`.
   sobrescriben con motivo y un monto de cero o más: lo retenido se le regresa al contratista con
   una devolución, no con una retención negativa («liberación de retención» es solo la del
   cliente). Los saldos arrancan en los de la fecha de alta y se leen por retención: retenido,
-  devuelto y por devolver. Con todo en cero (un destajo) el líquido es el importe.
+  devuelto y por devolver. Lo por devolver no baja de cero en ningún lado: a una retención que se
+  devolvió de más (una liberación que la migración pasó a devolución, de un contrato sin lo
+  retenido a la fecha de alta) le queda $0.00, y en la carátula una nota junto a él dice «Se le
+  devolvió más de lo retenido.»; lo pone el saldo de la retención (`caratula.SaldoDeRetencion`) y
+  lo heredan la devolución, Lo retenido y el reporte de pagos. Esa nota está escrita una vez
+  (`caratula.SE_LE_DEVOLVIO_DE_MAS`) y las plantillas la piden con
+  `{% nota_de_lo_devuelto_de_mas %}`. Con todo en cero (un destajo) el líquido es el importe.
 - **Devoluciones de retención**: en el borrador, de una de las retenciones del contrato y por un
   monto mayor que cero, sin rebasar lo que tiene por devolver (lo de la fecha de alta, más lo
   retenido en las autorizadas, menos lo devuelto en ellas y en las demás devoluciones del
-  borrador; lo que retiene el propio borrador no cuenta), que se ve junto a cada retención. Se
-  quita mientras es borrador. Las deducciones son descuentos que no se devuelven, y el borrador y
-  la estimación lo dicen.
+  borrador; lo que retiene el propio borrador no cuenta, y nunca es menos de cero), que se ve
+  junto a cada retención, en su opción del selector; la devuelta de más dice $0.00 y, fuera del
+  selector y junto a él, una nota con su nombre dice «Se le devolvió más de lo retenido.» (dentro
+  de la opción no cabe en el selector cerrado), y su devolución se rechaza con $0.00 por
+  devolver. Se quita mientras es borrador.
+  Las deducciones son descuentos que no se devuelven, y el borrador y la estimación lo dicen.
 - El borrador **no guarda lo calculado**: se arma al abrirlo. Uno por contrato y ninguno mientras
   otra está por autorizar. Con importe negativo no se envía, aunque devuelva: lo que bajó queda
   **por descontar** y se resta del importe de la siguiente. Con importe cero solo se envía si
@@ -942,9 +951,10 @@ un destajo. Dominio en `subcontratos.estimaciones` y `subcontratos.caratula`.
   en las por autorizar ni en el borrador), lo devuelto y lo por devolver, con el total por
   contratista dentro de cada obra, el de cada obra y el general (`subcontratos.retenido`, con la
   aritmética de la carátula; `pagos.lo_retenido` elige los contratos con los filtros de empresa,
-  «Sin empresa» incluida, y de obra). Una retención devuelta de más (una liberación que la
-  migración pasó a devolución, de un contrato sin lo retenido a la fecha de alta) queda en $0.00
-  por devolver, no resta de los totales y avisa que falta capturar lo retenido a la fecha de alta.
+  «Sin empresa» incluida, y de obra). Una retención devuelta de más (de dónde sale lo dice
+  «Carátula», arriba) queda en $0.00 por devolver, como en la carátula y en la devolución, no resta
+  de los totales ni del pasivo del reporte de pagos y su renglón lo dice con la misma nota: «Se le
+  devolvió más de lo retenido.».
   El contrato sigue mostrando sus retenciones y lo retenido a la fecha de alta, y la carátula de
   cada estimación, lo retenido, lo devuelto y lo por devolver de cada una.
 - **Enviar** congela renglones y carátula, con cada retención y sus devoluciones: un cambio
@@ -1093,7 +1103,7 @@ avisos.avisar(
 | Carpeta | Qué hay |
 |---|---|
 | `config/` | Settings, rutas raíz y la pantalla de inicio. Compone todo: puede importar de cualquier app. El interruptor «Cobro al cliente» (`config/interruptores.py`) cierra con 404 las pantallas de `cobro` y del programa de entregas. |
-| `cuentas/` | `Usuario` (`AUTH_USER_MODEL`), contratistas, roles, historial de cambios, entrada y salida, bloqueo por intentos fallidos y **la pregunta de permisos** (`cuentas/permisos.py`, catálogo en `cuentas/acciones.py`). La semana de lunes a domingo y la quincena, las mismas para todas las obras, que usan Cobro, Pagos y Reportes (`cuentas/periodos.py`). |
+| `cuentas/` | `Usuario` (`AUTH_USER_MODEL`), contratistas, roles, historial de cambios, entrada y salida, bloqueo por intentos fallidos, **la pregunta de permisos** (`cuentas/permisos.py`, catálogo en `cuentas/acciones.py`) y el lector del entero que manda el navegador (`cuentas/enviados.py`, ver «Convenciones»). La semana de lunes a domingo y la quincena, las mismas para todas las obras, que usan Cobro, Pagos y Reportes (`cuentas/periodos.py`). |
 | `obras/` | Obras y asignación de roles por obra: las dos fuentes que lee `cuentas.permisos`, los roles de un usuario (`asignaciones_de`) y los de los candidatos de una obra para un aviso (`candidatos_en`), en `obras/asignaciones.py` y registradas en `obras/apps.py`. |
 | `obras/` (cont.) | El catálogo de maistros mayores de la constructora con sus obras (`obras/maistros.py`): `avance` guarda el de cada captura y `nomina` mantiene el catálogo. |
 | `obras/` (cont.) | La bandeja de avisos (`obras/avisos.py`) y la ficha de la obra con su residente (el «Contacto en obra» del PDF del pedido) y su semana de la obra (su día de inicio); qué impide cambiar ese día lo registran `programa`, `nomina` y `compras` en `obras/ficha.py`. |
@@ -1114,7 +1124,7 @@ avisos.avisar(
 | `cfdi/` | El CFDI 4.0 de los proveedores: el lector (`cfdi/lector.py`) da, de los bytes de un XML, el comprobante con sus conceptos, sus relacionados y los documentos que paga, o el motivo del rechazo; la consulta de su estatus en el SAT (`cfdi/estatus.py`), con el cliente SOAP de verdad (`cfdi/soap.py`) y su doble para las pruebas (`cfdi/memoria.py`). No importa Django ni otro paquete del repo: lo usa también el script local de descarga (lo vigila `tests/test_arquitectura.py`). |
 | `templates/` | `base.html` (mobile-first), `inicio.html` y los parciales que comparten varias apps (`_banda_de_grupo.html`, `_filtro_de_lotes.html`, `_paginas.html`, `_sin_partidas.html`…). Las de cada app van en `<app>/templates/<app>/`. |
 | `static/` | CSS propio, HTMX 2.0.11 servido localmente (sin CDN), el JS de la foto de la remisión y `js/adjunto.js`, que sube tal cual al bucket los planos de conjunto y las imágenes de firma del contrato, el logo de la empresa y la firma de autorización de la obra. `js/uso-del-cfdi.js` pasa el uso del CFDI al habitual de la empresa elegida, en el pedido y en la solicitud de cotización. En el pedido nuevo, `js/pedido-por-insumo.js` muestra un insumo a la vez y sigue lo escrito en la lista y en la tabla de lotes, `js/total-del-insumo.js` reparte el total de cada insumo entre sus partidas en el orden del reparto y `js/total-del-pedido.js` lleva los importes y el total con IVA (cada renglón de pedido redondeado al centavo en enteros, sin el error del flotante, como el pedido), con el ajuste de IVA de todo el pedido; la lista, la tabla de lotes y el total con IVA se recalculan una vez por turno (`js/una-vez-por-turno.js`), no una por cada partida que rellena el total. En el pedido nuevo y en el creado, `js/lote-del-insumo.js` elige el lote de la tabla de partidas de cada insumo sin recargar. `js/otra-unidad.js` abre la ventana «Otra unidad…», y al cambiar de unidad le piden al almacén la conversión de lo escrito (el navegador no hace cuentas) `js/capturas.js` (en las capturas, una cantidad por petición) y, con `js/convertir-cantidades.js` (todos los campos del insumo en una sola petición), `js/unidad-al-editar.js` (en «Editar cantidades» de la requisición), `js/agregar-por-insumo-unidad.js` (en las cantidades de «Agregar por insumo») y `js/salida-por-concepto.js` (en la salida del almacén por partida y lote, donde también la existencia y «Le toca» se leen en la unidad elegida); en todas, mientras convierte, junto al selector se lee «Convirtiendo las cantidades…» y el formulario no se envía. En la revisión antes de publicar, `js/version-base.js` hace que el encabezado «Versión base de «…»» diga el nombre que se escribe (vacío, el del proyecto en Opus). En la requisición, sin enviar o enviada, `js/por-insumo.js` filtra la lista de insumos; sin enviar, `js/editar-cantidades.js` lleva el resumen en vivo de la edición y cambia de lote sin perder lo escrito. En «Agregar por insumo», `js/agregar-por-insumo.js` filtra y cuenta los insumos, `js/agregar-por-insumo-lotes.js` marca los lotes por grupo (con «Fuera de los lotes», que cuenta como un lote) y `js/agregar-por-insumo-ayudas.js` llena las celdas con lo que falta, suma en vivo, muestra el motivo, avisa al rebasar el saldo de la obra (en el insumo con compras previas sin partida) y manda solo las celdas llenas. `js/cantidad-escrita.js` lee una cantidad escrita como el servidor (la coma de miles solo en grupos de tres, la regla de `almacen.cifras.sin_coma_de_miles`, y el signo y el exponente como `Decimal`) para la suma en vivo de esas celdas y el resumen de «Editar cantidades»; los tres scripts del pedido nuevo (la lista, la tabla de lotes, el total del insumo, los importes y lo que viaja al enviar) la leen como su campo decimal, sin la coma de miles ni lo negativo (`cantidadNoNegativa`). `js/imprimir.js` abre el diálogo de imprimir al cargar la hoja de impresión de la explosión de insumos. `js/recargar-al-elegir.js`, que `templates/base.html` carga en todas las páginas, envía el formulario marcado con `data-recargar-al-elegir` al cambiar uno de sus selectores (y oculta su botón si todo lo que muestra son selectores) y guarda en `sessionStorage`, para la página que sigue, lo capturado en los demás formularios; de una captura que volvió con su error y lleva `data-trae-lo-mandado`, guarda todo lo que trae, cambiado o no; con `data-preguntar-al-elegir`, el selector pregunta antes en la emergente de la pantalla si hay cambios sin guardar. |
-| `tests/` | Pruebas que no son de una app, como la de arquitectura. Las de cada app van en `<app>/tests/`. Aquí van también las ayudas que comparten: `tests/elementos.py` recorta el elemento que la prueba vigila y `tests/envio.py` da lo que manda un formulario sin JavaScript, leído de su HTML, para enviar lo que la pantalla pinta y contarlo contra el tope de campos por envío. `tests/bucket_en_el_navegador.py` lleva el bucket de fotos en memoria al navegador, para las pruebas que suben fotos. `tests/partes.py` reparte la suite en las partes del CI (`--parte K/N`). |
+| `tests/` | Pruebas que no son de una app, como la de arquitectura. Las de cada app van en `<app>/tests/`. Aquí van también las ayudas que comparten: `tests/elementos.py` recorta el elemento que la prueba vigila y `tests/envio.py` da lo que manda un formulario sin JavaScript, leído de su HTML, para enviar lo que la pantalla pinta y contarlo contra el tope de campos por envío. `tests/bucket_en_el_navegador.py` lleva el bucket de fotos en memoria al navegador, para las pruebas que suben fotos. `tests/partes.py` reparte la suite en las partes del CI (`--parte K/N`). `tests/recorrido.py` es el recorrido común de las guardas que leen todo el repo: poda al bajar lo oculto (`.claude`, `.venv`, `.git`) y `node_modules` (lo vigila `tests/test_recorrido.py`). `tests/enviados.py` da lo que el navegador manda donde va un pk y no es uno («²», «abc», 4,301 cifras, un pk que no existe), para las pruebas de pantalla. |
 | `respaldos/` | Respaldo nocturno con `pg_dump` a R2 y su imagen de Docker. No depende de Django. |
 | `sat/` | El script de facturas del SAT ([ADR 0025](docs/adr/0025-la-efirma-no-sale-del-equipo-del-administrador.md)): la corrida de madrugada (`sat/corrida.py`: descarga, subida y estado para el aviso), «revisar la instalación» (`sat/revision.py`) y «recordar» (`sat/aviso.py`, solo con la biblioteca estándar: lo vigila `tests/test_recordar_sin_el_nucleo.py`), con el SAT, la e.firma y la app por interfaces y sus implementaciones de verdad en `sat/servicios.py`; lo que deja en su carpeta lo escribe `sat/en_disco.py`, entero o nada. No es app de Django ni importa Django o las apps, solo `cfdi` (lo vigila `tests/test_arquitectura.py`): ver «Script de facturas del SAT». |
 | `scripts/` | `asistente-despliegue.sh`: los pasos manuales del despliegue en Render y Cloudflare. `asistente-sat.sh`, con sus pasos de Windows en `asistente-sat.ps1`: la instalación del script de facturas del SAT. `restaurar-respaldo.sh`: restaurar un respaldo en Render. `medir_pantallas.py`: mide pantallas y guardados contra una copia local de la base (tiempo, consultas, árboles y lecturas de todas las partidas vigentes) y no deja nada escrito; su uso, en su docstring. `postgres-de-pruebas.ps1`: el Postgres nativo de las pruebas (ver «El Postgres de las pruebas»). `ci_local.py`: los pasos del CI en la máquina local, con `-n 8`. `preparar-s3-local.py`: el bucket de fotos en el S3 local (ver «Fotos»). `exportar_diagramas.py`: exporta los diagramas de `docs/diagramas/fuentes/` a SVG, PNG y PDF. `reporte_de_arquitectura.py`: el HTML de una revisión de arquitectura (`docs/agents/revision-de-arquitectura.md`). `guia/`: la guía visual para dirección (la skill `actualizar-guia`; su `README.md`). |
@@ -1155,6 +1165,12 @@ definida abajo), nunca al revés.
   marca `data-recargar-al-elegir` y nada más (DESIGN.md, «Selectores que recargan»). La captura
   de la misma pantalla que vuelve con su error lleva `data-trae-lo-mandado` en su formulario, solo
   cuando la plantilla pinta el error: cambiar el selector conserva lo que se mandó.
+- El entero que manda el navegador (un pk en la dirección, en un campo o en el nombre de un campo,
+  y también el paso del programa o el número de versión) se lee con `cuentas.enviados`:
+  `entero(valor)` da el entero o `None` si no son dígitos ASCII que quepan en un pk, y
+  `elegido(consulta, valor)` el registro de la consulta con ese pk, o `None`. Cada vista decide qué
+  contesta con `None` (404, ignorarlo o su mensaje). `isdigit` seguido de `int` daba error 500 con
+  «²» o con 4,301 cifras (lo vigila `tests/test_un_solo_lector_del_entero_enviado.py`).
 - `--fail-on-template-vars`: una variable inexistente en una plantilla hace fallar la prueba.
 
 ## Despliegue y respaldos

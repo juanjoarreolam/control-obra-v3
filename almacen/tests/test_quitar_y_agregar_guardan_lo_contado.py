@@ -14,6 +14,7 @@ from almacen import conteos, unidades
 from almacen.tests.test_libro import _insumo
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from tests.elementos import elementos
+from tests.enviados import IDS_CON_NO_EXISTE, NO_SON_PK
 
 pytestmark = pytest.mark.django_db
 
@@ -49,6 +50,35 @@ def _renglones(conteo):
 
 def _mensajes(respuesta):
     return elementos(respuesta.content.decode(), "[data-mensaje]")
+
+
+# El pk que manda el navegador (tarjeta 10 de la revisión del 9 dic 2026): lo que no es un pk
+# da 404, como un pk que no existe, y no un error 500.
+
+
+@pytest.mark.parametrize("malo", NO_SON_PK, ids=IDS_CON_NO_EXISTE)
+def test_quitar_un_renglon_que_no_es_un_pk_da_404(client, conteo, almacenista, malo):
+    cemento, _arena, malla = _renglones(conteo)
+    client.force_login(almacenista)
+    url = reverse("almacen:conteo", args=[conteo.pk])
+
+    assert client.post(url, {f"c-{cemento.pk}": "9", "quitar": malo}).status_code == 404
+    assert conteo.renglones.filter(pk=malla.pk).exists()
+    # Control: el renglón del conteo se quita.
+    assert client.post(url, {"quitar": malla.pk}).status_code == 302
+    assert not conteo.renglones.filter(pk=malla.pk).exists()
+
+
+@pytest.mark.parametrize("malo", NO_SON_PK, ids=IDS_CON_NO_EXISTE)
+def test_agregar_un_insumo_que_no_es_un_pk_da_404(client, arboleda, conteo, almacenista, malo):
+    varilla = _insumo(arboleda, "MAT-VAR", "kg")
+    client.force_login(almacenista)
+    url = reverse("almacen:agregar_al_conteo", args=[conteo.pk])
+
+    assert client.post(url, {"insumo": malo}).status_code == 404
+    # Control: el insumo de la obra se agrega.
+    assert client.post(url, {"insumo": varilla.pk}).status_code == 302
+    assert conteo.renglones.filter(insumo=varilla).exists()
 
 
 def test_quitar_no_lee_lo_tecleado_en_el_renglon_que_se_quita(client, conteo, almacenista):

@@ -33,6 +33,7 @@ from subcontratos.tests.utiles import (
     en_lotes,
 )
 from tests.elementos import elemento, elementos, mensajes, texto
+from tests.enviados import IDS_CON_NO_EXISTE, NO_SON_PK
 from tests.envio import como_datos, lo_que_manda
 from tests.fotos_de_avance import capturar_con_foto
 
@@ -588,6 +589,29 @@ def test_el_borrador_pinta_cada_retencion_y_sobrescribe_la_elegida(client, contr
         (FONDO, f"{MENOS}$617.28"),
         (VICIOS, "$0.00 en lugar de $246.91 calculados: Sin vicios"),
     ]
+
+
+@pytest.mark.parametrize("retencion", NO_SON_PK, ids=IDS_CON_NO_EXISTE)
+def test_sobrescribir_una_retencion_que_no_es_un_pk_se_rechaza_como_una_de_otro_contrato(
+    client, control, con_dos, retencion
+):
+    """«²» y un número de 4,301 cifras (más de los que `int` lee) no son un pk: lo mismo que una
+    retención que no es del contrato, no un error 500."""
+    client.force_login(control)
+    url = _url("retencion_del_borrador", con_dos.pk)
+    datos = {"monto": "0", "motivo": "Sin vicios"}
+
+    respuesta = client.post(url, {"retencion": retencion, **datos}, follow=True)
+
+    assert mensajes(respuesta.text) == ["Esa retención no es de este contrato."]
+    assert _retenciones_del_periodo(respuesta.text) == [
+        (FONDO, f"{MENOS}$617.28"),
+        (VICIOS, f"{MENOS}$246.91"),
+    ]
+    # Control: la retención del contrato se sobrescribe.
+    vicios = con_dos.retenciones.get(nombre=VICIOS)
+    guardada = client.post(url, {"retencion": vicios.pk, **datos}, follow=True)
+    assert mensajes(guardada.text) == [f"Se guardó «{VICIOS}»."]
 
 
 def test_el_borrador_sin_retenciones_no_pinta_fila_de_retencion(
