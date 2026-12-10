@@ -7,7 +7,6 @@ también va en bultos; Cumbres tiene 2 bultos en su almacén."""
 from decimal import Decimal as D
 
 import pytest
-from django.test import Client
 from django.urls import reverse
 
 from almacen import libro
@@ -15,7 +14,7 @@ from almacen.models import Traspaso
 from almacen.tests.test_salidas import obra_con_almacen
 from cuentas import doble_envio
 from tests import hilos
-from tests.elementos import mensajes_con_su_nivel
+from tests.elementos import elemento, mensajes_con_su_nivel, texto
 from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
@@ -45,11 +44,8 @@ def cemento(g):
 
 
 @pytest.fixture
-def clientes(g) -> list[Client]:
-    clientes = [Client(), Client()]
-    for cliente in clientes:
-        cliente.force_login(g.almacenista)
-    return clientes
+def clientes(g):
+    return hilos.dos_clientes(g.almacenista)
 
 
 def _url(g) -> str:
@@ -108,7 +104,9 @@ def test_dos_formularios_distintos_a_la_vez_se_juzgan_como_hoy(
     assert primera.resultado().status_code == 302
     rechazo = segunda.resultado()
     assert rechazo.status_code == 200
-    assert "Cemento gris: Sale más de la existencia: hay 1 bulto." in rechazo.content.decode()
+    assert texto(elemento(rechazo.content.decode(), "[data-errores-del-envio]")) == (
+        "Cemento gris: Sale más de la existencia: hay 1 bulto."
+    )
     assert Traspaso.objects.filter(origen=g.obra).count() == 1
     assert libro.existencia(cemento) == D("1")
 

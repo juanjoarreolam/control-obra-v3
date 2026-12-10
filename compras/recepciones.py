@@ -177,10 +177,14 @@ def recibir(
     return recepcion
 
 
+# La clase del formulario de Recibir en el registro común de formularios ya enviados.
+_RECIBIR = "recibir"
+
+
 def formulario_de_recibir(pedido: Pedido) -> doble_envio.Formulario:
     """«El formulario» de Recibir de `pedido` en el registro común de formularios ya enviados:
     su segundo envío lleva a la recepción que anotó el primero."""
-    return doble_envio.Formulario("recibir", pedido.pk)
+    return doble_envio.Formulario(_RECIBIR, pedido.pk)
 
 
 @transaction.atomic

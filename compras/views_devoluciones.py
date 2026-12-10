@@ -20,7 +20,7 @@ from compras.models import Recepcion
 from compras.pedidos import bloquear
 from cuentas import doble_envio
 
-_YA_SE_HABIA_REGISTRADO = (
+_OTRA_DEVOLUCION = (
     "no se registró otra devolución. Para registrar otra, abre el formulario de nuevo."
 )
 
@@ -88,7 +88,7 @@ def devolver(request, pk):
 
 
 def _a_la_recepcion_ya_devuelta(request, recepcion):
-    doble_envio.avisar(request, _YA_SE_HABIA_REGISTRADO)
+    doble_envio.informar(request, _OTRA_DEVOLUCION)
     return redirect("compras:recepcion", pk=recepcion.pk)
 
 

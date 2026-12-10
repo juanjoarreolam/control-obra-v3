@@ -2,7 +2,7 @@
 0032). El primero se detiene dentro de su operación, ya con el pedido bloqueado y su token
 apartado (justo después de leer su saldo por pagar); el segundo, en otro hilo con su propia
 conexión y su propio cliente, espera el candado del pedido. Si son el mismo formulario, el segundo
-encuentra el token del primero y ve el aviso, no el rechazo del saldo; si son dos formularios,
+encuentra el token del primero y ve el mensaje, no el rechazo del saldo; si son dos formularios,
 cada uno se juzga como siempre.
 
 CA-1, de Arboleda: 3 bultos de cemento a $195.00 más IVA del 16 %, $678.60. Los pagos llevan
@@ -14,7 +14,6 @@ import re
 from decimal import Decimal as D
 
 import pytest
-from django.test import Client
 from django.urls import reverse
 
 from compras import pagos
@@ -46,14 +45,11 @@ def ca1():
 
 
 @pytest.fixture
-def clientes(ca1) -> list[Client]:
+def clientes(ca1):
     """Dos clientes de contabilidad, cada uno con su sesión."""
     contabilidad = crear_usuario("contabilidad")
     asignar(contabilidad, "contabilidad", ca1.obra)
-    juntos = [Client(), Client()]
-    for cliente in juntos:
-        cliente.force_login(contabilidad)
-    return juntos
+    return hilos.dos_clientes(contabilidad)
 
 
 def _url(pedido) -> str:

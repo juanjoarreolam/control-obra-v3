@@ -370,6 +370,27 @@ def test_la_foto_de_una_recepcion_no_sirve_para_otra(
     assert libro.existencia(g.insumo("MAT-CEM")) == D("4")
 
 
+def test_sin_errores_generales_recibir_no_pinta_su_caja_de_errores(
+    client, almacenista, pedido, archivos_en_memoria
+):
+    # Vacía, la caja ocupaba su lugar en la columna del formulario: un hueco arriba de la foto.
+    client.force_login(almacenista)
+    url = reverse("compras:recibir", args=[pedido.pk])
+
+    abierto = client.get(url).content.decode()
+
+    assert "data-errores-de-la-recepcion" not in abierto
+    assert "data-foto-de-remision" in abierto  # control: el formulario sí se pinta
+    # Control: con un error general, la caja sí se pinta, con él.
+    sin_cantidades = _abierto(client, pedido) | {
+        "foto": _subir_foto(client, pedido, archivos_en_memoria)
+    }
+    rechazo = client.post(url, sin_cantidades).content.decode()
+    assert texto(elemento(rechazo, "[data-errores-de-la-recepcion]")) == (
+        "Anota cuánto llegó de al menos un insumo."
+    )
+
+
 def test_la_recepcion_trae_lo_por_recibir_de_cada_renglon_como_maximo_y_llego_todo(
     client, g, almacenista, pedido, archivos_en_memoria
 ):

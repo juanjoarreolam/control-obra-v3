@@ -130,7 +130,7 @@ def devolver(request, pk):
     """Registra la devolución al almacén y vuelve a la salida, que abre el formulario con un token
     nuevo: no se vuelve a pintar, así que todo rechazo es un mensaje de error. Después del permiso
     pregunta al registro común por el token (ADR 0032), antes que por la cantidad: si el formulario
-    ya se envió, avisa sin validar nada más; sin token, con uno ilegible o con el de otro
+    ya se envió, lo dice sin validar nada más; sin token, con uno ilegible o con el de otro
     formulario, «caducó». Un rechazo nunca le gana al mensaje (`_devolucion_rechazada`)."""
     elegida = get_object_or_404(Salida.objects.select_related("insumo__obra"), pk=pk)
     ALMACEN.exigir(request.user, elegida.insumo.obra, envia=True)
@@ -140,8 +140,8 @@ def devolver(request, pk):
         return redirect("almacen:salida", pk=elegida.pk)
     form = FormularioDeDevolucion(request.POST)
     if not form.is_valid():
-        caduco = doble_envio.CADUCO in form.non_field_errors()
-        _devolucion_rechazada(request, token, formulario, doble_envio.CADUCO if caduco else _ANOTA)
+        mensaje = doble_envio.CADUCO if form.caduco() else _ANOTA
+        _devolucion_rechazada(request, token, formulario, mensaje)
     else:
         try:
             salidas.devolver(
@@ -167,7 +167,7 @@ def _respondido(request, respuesta) -> bool:
     """Lo que contestó el registro común por el token de la devolución: si ya se envió, el
     mensaje informativo; si es de otro formulario, «caducó». False si no contestó nada."""
     if isinstance(respuesta, doble_envio.YaSeEnvio):
-        doble_envio.avisar(
+        doble_envio.informar(
             request,
             "no se registró otra devolución. Para registrar otra, abre el formulario de nuevo.",
         )
@@ -413,21 +413,21 @@ def _preguntar(request, obra):
     obra es cualquiera de sus dos clases, a una partida o a varios conceptos."""
     return doble_envio.preguntar(
         request.POST.get("token"),
-        salidas.formulario_de_la_salida_a_una_partida(obra),
-        salidas.formulario_de_la_salida_a_varios_conceptos(obra),
+        salidas.formulario_de_la_salida_a_una_partida(obra.pk),
+        salidas.formulario_de_la_salida_a_varios_conceptos(obra.pk),
     )
 
 
 def _ya_enviada(request, obra, ya: doble_envio.YaSeEnvio):
     """El segundo envío: el mensaje informativo y a donde llevó el primero, según la clase que
     apartó el token: la salida registrada (la que anotó) o la lista de salidas de la obra."""
-    if ya.formulario == salidas.formulario_de_la_salida_a_una_partida(obra):
-        doble_envio.avisar(
+    if ya.formulario == salidas.formulario_de_la_salida_a_una_partida(obra.pk):
+        doble_envio.informar(
             request,
             "no se registró otra salida. Para registrar otra, abre el formulario de nuevo.",
         )
         return redirect("almacen:salida", pk=ya.registrado)
-    doble_envio.avisar(
+    doble_envio.informar(
         request,
         "no se registraron otras salidas. Para registrar otras, abre el formulario de nuevo.",
     )

@@ -7,7 +7,6 @@ donde llevó el primero, con el mensaje. Datos y ayudas: `almacen.tests.salida_u
 from decimal import Decimal as D
 
 import pytest
-from django.test import Client
 from django.urls import reverse
 
 from almacen import libro, salidas
@@ -39,11 +38,8 @@ def g():
 
 
 @pytest.fixture
-def clientes(g) -> list[Client]:
-    clientes = [Client(), Client()]
-    for cliente in clientes:
-        cliente.force_login(g.almacenista)
-    return clientes
+def clientes(g):
+    return hilos.dos_clientes(g.almacenista)
 
 
 @pytest.fixture

@@ -167,7 +167,7 @@ def _si_ya_se_creo(request, obra) -> HttpResponse | None:
 
 
 def _al_pedido_ya_creado(request, ya: doble_envio.YaSeEnvio) -> HttpResponse:
-    doble_envio.avisar(
+    doble_envio.informar(
         request, "no se creó otro pedido. Para crear otro, abre el formulario de nuevo."
     )
     return redirect("compras:pedido", pk=ya.registrado)

@@ -22,7 +22,7 @@
   <form method="post" class="formulario recibir" data-subida="{% url 'compras:subida_de_remision' pedido.pk %}" data-enviar-una-vez>
     {% csrf_token %}
     {{ form.token }}
-    <div data-errores-de-la-recepcion>{{ form.non_field_errors }}</div>
+    {% if form.non_field_errors %}<div data-errores-de-la-recepcion>{{ form.non_field_errors }}</div>{% endif %}
 
     <div class="hoja">
       {% comment %}En el celular la foto y la remisión van primero: es lo que se hace al bajar el material.{% endcomment %}

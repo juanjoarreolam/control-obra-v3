@@ -19,7 +19,7 @@
     <p class="tenue">Escribe lo que de verdad llegó. Lo que falte queda a la vista de las dos obras y no vuelve a ningún almacén.</p>
   </div>
 
-  <form method="post" class="formulario">
+  <form method="post" class="formulario" data-recibir-traspaso>
     {% csrf_token %}
     {{ form.non_field_errors }}
     <div class="tabla tabla--insumos tabla--captura">

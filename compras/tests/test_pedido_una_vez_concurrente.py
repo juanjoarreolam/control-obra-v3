@@ -25,7 +25,7 @@ from compras.tests import test_el_pedido_nuevo_una_vez as una_vez
 from compras.tests.utiles import cantidad_en_el_pedido_nuevo
 from cuentas import doble_envio
 from tests import hilos
-from tests.elementos import mensajes_con_su_nivel
+from tests.elementos import elemento, mensajes_con_su_nivel, texto
 from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
@@ -36,14 +36,6 @@ cima, robledo, a = una_vez.cima, una_vez.robledo, una_vez.a
 
 YA_ENVIADO = una_vez.YA_ENVIADO
 NADA_POR_PEDIR = "No hay nada listo para pedir a Materiales CIMA."
-
-
-def _clientes(g) -> list[Client]:
-    """Dos clientes de compras, cada uno con su sesión: como dos pestañas o dos reintentos."""
-    clientes = [Client(), Client()]
-    for cliente in clientes:
-        cliente.force_login(g.compras)
-    return clientes
 
 
 def _abierto(cliente, g, proveedor, cantidad: str) -> dict[str, list[str]]:
@@ -71,7 +63,7 @@ def _el_primero_termina_tras_la_pregunta_del_segundo(monkeypatch, clientes, url,
 
 
 def test_dos_clientes_a_la_vez_con_el_mismo_formulario_crean_solo_ca_1(monkeypatch, a, cima):
-    clientes = _clientes(a)
+    clientes = hilos.dos_clientes(a.compras)
     url = una_vez._url(a, cima)
     envio = _abierto(clientes[0], a, cima, "4")
     detenido = hilos.detener(monkeypatch, comprometido, "apartar")
@@ -97,7 +89,7 @@ def test_dos_clientes_a_la_vez_con_el_mismo_formulario_crean_solo_ca_1(monkeypat
 def test_si_el_primero_pide_los_10_tras_la_pregunta_del_segundo_este_ve_el_mensaje(
     monkeypatch, a, cima
 ):
-    clientes = _clientes(a)
+    clientes = hilos.dos_clientes(a.compras)
     url = una_vez._url(a, cima)
     envio = _abierto(clientes[0], a, cima, "10")
 
@@ -118,7 +110,7 @@ def test_si_el_primero_pide_8_tras_la_pregunta_del_segundo_este_ve_el_mensaje_y_
 ):
     """Al segundo, con 8 en el formulario y ya solo 2 por pedir, el formulario lo rechazaría
     («Rebasa lo por pedir: 2 bulto.»): antes de mostrarlo, la pantalla vuelve a preguntar."""
-    clientes = _clientes(a)
+    clientes = hilos.dos_clientes(a.compras)
     url = una_vez._url(a, cima)
     envio = _abierto(clientes[0], a, cima, "8")
 
@@ -136,7 +128,8 @@ def test_si_el_primero_pide_8_tras_la_pregunta_del_segundo_este_ve_el_mensaje_y_
     otro = _abierto(clientes[0], a, cima, "8")
     rechazado = clientes[0].post(url, otro)
     assert rechazado.status_code == 200
-    assert "Rebasa lo por pedir: 2 bulto." in rechazado.content.decode()
+    error = texto(elemento(rechazado.content.decode(), "[data-error-del-campo]"))
+    assert error == "Rebasa lo por pedir: 2 bulto."
 
 
 def test_otro_formulario_enviado_cuando_ya_no_queda_nada_dice_que_no_hay_nada(a, cima):

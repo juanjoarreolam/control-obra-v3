@@ -1107,7 +1107,7 @@ avisos.avisar(
 | Carpeta | Qué hay |
 |---|---|
 | `config/` | Settings, rutas raíz y la pantalla de inicio. Compone todo: puede importar de cualquier app. El interruptor «Cobro al cliente» (`config/interruptores.py`) cierra con 404 las pantallas de `cobro` y del programa de entregas. |
-| `cuentas/` | `Usuario` (`AUTH_USER_MODEL`), contratistas, roles, historial de cambios, entrada y salida, bloqueo por intentos fallidos, **la pregunta de permisos** (`cuentas/permisos.py`, catálogo en `cuentas/acciones.py`) el lector del entero que manda el navegador (`cuentas/enviados.py`, ver «Convenciones») y **el registro común de formularios ya enviados**, único dueño del doble envío (`cuentas/doble_envio.py`, [ADR 0032](docs/adr/0032-el-doble-envio-se-reconoce-con-un-registro-comun.md), ver «Convenciones»). La semana de lunes a domingo y la quincena, las mismas para todas las obras, que usan Cobro, Pagos y Reportes (`cuentas/periodos.py`). |
+| `cuentas/` | `Usuario` (`AUTH_USER_MODEL`), contratistas, roles, historial de cambios, entrada y salida, bloqueo por intentos fallidos, **la pregunta de permisos** (`cuentas/permisos.py`, catálogo en `cuentas/acciones.py`), el lector del entero que manda el navegador (`cuentas/enviados.py`, ver «Convenciones») y **el registro común de formularios ya enviados**, único dueño del doble envío (`cuentas/doble_envio.py`, [ADR 0032](docs/adr/0032-el-doble-envio-se-reconoce-con-un-registro-comun.md), ver «Convenciones»). La semana de lunes a domingo y la quincena, las mismas para todas las obras, que usan Cobro, Pagos y Reportes (`cuentas/periodos.py`). |
 | `obras/` | Obras y asignación de roles por obra: las dos fuentes que lee `cuentas.permisos`, los roles de un usuario (`asignaciones_de`) y los de los candidatos de una obra para un aviso (`candidatos_en`), en `obras/asignaciones.py` y registradas en `obras/apps.py`. |
 | `obras/` (cont.) | El catálogo de maistros mayores de la constructora con sus obras (`obras/maistros.py`): `avance` guarda el de cada captura y `nomina` mantiene el catálogo. |
 | `obras/` (cont.) | La bandeja de avisos (`obras/avisos.py`) y la ficha de la obra con su residente (el «Contacto en obra» del PDF del pedido) y su semana de la obra (su día de inicio); qué impide cambiar ese día lo registran `programa`, `nomina` y `compras` en `obras/ficha.py`. |
@@ -1180,7 +1180,11 @@ definida abajo), nunca al revés.
 - Un formulario que registra existencia o dinero se protege contra el doble envío con el registro
   común de `cuentas.doble_envio` (ADR 0032): su token nace al abrirlo, la pantalla pregunta si ya
   se envió y la operación lo aparta dentro de su transacción. El segundo envío no registra nada y
-  lleva a donde llevó el primero, con un mensaje informativo. La marca de enviar una vez
+  lleva a donde llevó el primero, con un mensaje informativo. Lo llevan diez formularios: la salida
+  del almacén a una partida y a varios conceptos, la devolución al almacén, el envío de un
+  traspaso, la compra previa nueva, el pedido nuevo, Recibir, la devolución a proveedor y los pagos
+  de un pedido y de un contrato (cada app declara los suyos en
+  `<app>/tests/pantallas_protegidas.py`). La marca de enviar una vez
   (`data-enviar-una-vez`, que deshabilita el botón) va solo con el campo del registro (lo vigila
   `tests/test_un_solo_registro_del_doble_envio.py`). Los pasos, en la receta «Proteger un
   formulario contra el doble envío» de `docs/agents/recetas.md`.

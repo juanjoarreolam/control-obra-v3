@@ -372,7 +372,8 @@ def test_la_pantalla_de_recibir_no_trae_la_marca_ni_el_campo_y_la_de_enviar_si(
     recibir = client.get(reverse("almacen:recibir_traspaso", args=[traspaso.pk]))
 
     pagina = recibir.content.decode()
-    assert recibir.status_code == 200 and "Registrar lo que llegó" in pagina
+    assert recibir.status_code == 200
+    assert "Registrar lo que llegó" in texto(elemento(pagina, "[data-recibir-traspaso]"))
     assert MARCA not in pagina and CAMPO not in pagina and not SCRIPT.search(pagina)
     # Control: la de enviar sí.
     assert MARCA in enviar and CAMPO in enviar and SCRIPT.search(enviar)

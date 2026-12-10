@@ -55,7 +55,7 @@ def recibir(request, pk):
     # ni el estado del pedido (que la primera pudo cerrar), ni la foto, ni las casillas. El
     # estado se leyó antes de preguntar: si la recepción de este formulario cerró el pedido, la
     # pregunta ya la ve.
-    if request.method == "POST" and (ya := _ya_se_envio(request, formulario)):
+    if request.method == "POST" and (ya := _si_ya_se_envio(request, formulario)):
         return ya
     if pedido.estado != EstadoDePedido.EMITIDO:
         messages.info(request, f"El {pedido} está {pedido.get_estado_display().lower()}.")
@@ -68,7 +68,7 @@ def recibir(request, pk):
     with transaction.atomic():
         bloquear(pedido)
         # Otra vez, con el pedido tomado: el envío que esperó a uno igual lleva a su recepción.
-        if ya := _ya_se_envio(request, formulario):
+        if ya := _si_ya_se_envio(request, formulario):
             return ya
         form = FormularioDeRecepcion(request.POST, renglones=_con_lo_recibido(pedido))
         if form.is_valid():
@@ -96,16 +96,14 @@ def recibir(request, pk):
                 return redirect("compras:recepcion", pk=recepcion.pk)
     # Un rechazo nunca le gana al mensaje: si mientras tanto el mismo formulario registró su
     # recepción (un envío igual que esperaba al pedido), se lleva a ella.
-    return _ya_se_envio(request, formulario) or _pantalla_de_recibir(request, pedido, form)
+    return _si_ya_se_envio(request, formulario) or _pantalla_de_recibir(request, pedido, form)
 
 
-# Cómo sigue el mensaje del segundo envío (`doble_envio.avisar` pone el inicio común).
-_YA_SE_HABIA_ENVIADO = (
-    "no se registró otra recepción. Para registrar otra, abre el formulario de nuevo."
-)
+# Cómo sigue el mensaje del segundo envío (`doble_envio.informar` pone el inicio común).
+_OTRA_RECEPCION = "no se registró otra recepción. Para registrar otra, abre el formulario de nuevo."
 
 
-def _ya_se_envio(request, formulario):
+def _si_ya_se_envio(request, formulario):
     """Si el formulario del envío ya registró su recepción, la redirección a ella con el mensaje;
     si no (o si su token es de otro formulario: lo dirá la operación), None."""
     ya = doble_envio.preguntar(request.POST.get("token"), formulario)
@@ -115,7 +113,7 @@ def _ya_se_envio(request, formulario):
 
 
 def _a_su_recepcion(request, enviado: doble_envio.YaSeEnvio):
-    doble_envio.avisar(request, _YA_SE_HABIA_ENVIADO)
+    doble_envio.informar(request, _OTRA_RECEPCION)
     return redirect("compras:recepcion", pk=enviado.registrado)
 
 

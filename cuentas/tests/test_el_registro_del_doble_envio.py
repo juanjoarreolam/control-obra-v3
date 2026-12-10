@@ -257,7 +257,7 @@ def test_el_mensaje_empieza_igual_y_es_informativo(rf):
     request.session = {}
     request._messages = FallbackStorage(request)
 
-    doble_envio.avisar(
+    doble_envio.informar(
         request, "no se registró otro pago. Para registrar otro, abre el formulario de nuevo."
     )
 

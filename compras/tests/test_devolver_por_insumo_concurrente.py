@@ -12,7 +12,6 @@ Caso base: llegan al almacén los 15 bultos de cemento, R-1 E1 (4), R-1 E2 (6) y
 """
 
 import pytest
-from django.test import Client
 from django.urls import reverse
 
 from almacen import libro
@@ -28,13 +27,6 @@ pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 g, almacenista, recepcion = por_insumo.g, por_insumo.almacenista, por_insumo.recepcion
 
 
-def _clientes(almacenista) -> list[Client]:
-    clientes = [Client(), Client()]
-    for cliente in clientes:
-        cliente.force_login(almacenista)
-    return clientes
-
-
 def _abierto(cliente, recepcion) -> dict[str, str]:
     """Lo que manda un Devolver recién abierto con 5 bultos de cemento, con su token."""
     return envio_de_devolver(cliente, recepcion, {"Cemento gris": "5"}, motivo="Bultos rotos")
@@ -43,7 +35,7 @@ def _abierto(cliente, recepcion) -> dict[str, str]:
 def test_la_segunda_devolucion_a_la_vez_reparte_sobre_lo_que_deja_la_primera(
     monkeypatch, g, almacenista, recepcion
 ):
-    clientes = _clientes(almacenista)
+    clientes = hilos.dos_clientes(almacenista)
     url = reverse("compras:devolver", args=[recepcion.pk])
     # Dos formularios abiertos, uno en cada cliente.
     envios = [_abierto(cliente, recepcion) for cliente in clientes]
@@ -65,7 +57,7 @@ def test_la_segunda_devolucion_a_la_vez_reparte_sobre_lo_que_deja_la_primera(
 def test_el_mismo_formulario_desde_dos_clientes_a_la_vez_registra_una_sola_devolucion(
     monkeypatch, g, almacenista, recepcion
 ):
-    clientes = _clientes(almacenista)
+    clientes = hilos.dos_clientes(almacenista)
     url = reverse("compras:devolver", args=[recepcion.pk])
     envio = _abierto(clientes[0], recepcion)
     detenida = hilos.detener_al_entrar(monkeypatch, libro, "unidad_de_trabajo")
