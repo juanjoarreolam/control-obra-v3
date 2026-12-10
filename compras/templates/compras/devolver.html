@@ -26,7 +26,7 @@
     <form method="post" class="formulario" data-enviar-una-vez>
       {% csrf_token %}
       {{ form.token }}
-      <div data-errores-de-la-devolucion>{{ form.token.errors }}{{ form.non_field_errors }}</div>
+      <div data-errores-de-la-devolucion>{{ form.non_field_errors }}</div>
       <section class="seccion" aria-labelledby="insumos">
         <div class="seccion__cab">
           <h2 id="insumos">Insumos <span class="seccion__cuenta">{{ form.insumos|length }}</span></h2>

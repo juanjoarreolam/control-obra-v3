@@ -24,7 +24,7 @@ paquete propio, y no lleva `__init__.py`.
 import ast
 import re
 import tomllib
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -103,20 +103,23 @@ def violaciones_sin_django(raiz: Path) -> list[Dependencia]:
     return encontradas
 
 
-def violaciones_en_modelos() -> list[Dependencia]:
-    """Relaciones de modelo prohibidas, según el registro de apps de Django."""
+def violaciones_en_modelos(modelos: Iterable | None = None) -> list[Dependencia]:
+    """Relaciones de modelo prohibidas en `modelos`; sin ellos, en los de las apps de `CAPAS`,
+    según el registro de apps de Django."""
     from django.apps import apps
 
+    if modelos is None:
+        modelos = [m for app in CAPAS for m in apps.get_app_config(app).get_models()]
     encontradas = []
-    for app in CAPAS:
-        for modelo in apps.get_app_config(app).get_models():
-            for campo in modelo._meta.get_fields():
-                if not campo.is_relation or campo.auto_created or campo.related_model is None:
-                    continue
-                destino = campo.related_model._meta.app_label
-                if prohibida(app, destino):
-                    donde = f"{modelo._meta.label}.{campo.name}"
-                    encontradas.append(Dependencia(app, destino, donde))
+    for modelo in modelos:
+        app = modelo._meta.app_label
+        for campo in modelo._meta.get_fields():
+            if not campo.is_relation or campo.auto_created or campo.related_model is None:
+                continue
+            destino = campo.related_model._meta.app_label
+            if prohibida(app, destino):
+                donde = f"{modelo._meta.label}.{campo.name}"
+                encontradas.append(Dependencia(app, destino, donde))
     return encontradas
 
 

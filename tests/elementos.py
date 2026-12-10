@@ -122,10 +122,12 @@ class _Apertura(HTMLParser):
     def __init__(self):
         super().__init__()
         self.etiqueta: str | None = None
+        self.atributos: dict[str, str | None] = {}
 
     def handle_starttag(self, etiqueta, atributos):
         if self.etiqueta is None:
             self.etiqueta = self.get_starttag_text()
+            self.atributos = dict(atributos)
 
     handle_startendtag = handle_starttag
 
@@ -167,6 +169,23 @@ def mensajes(html: str) -> list[str]:
     lista de mensajes, como `elemento`."""
     lista = elemento(html, "[data-mensajes]")
     return [texto(mensaje) for mensaje in elementos(lista, "[data-mensaje]")]
+
+
+def mensajes_con_su_nivel(html: str) -> list[tuple[str, str]]:
+    """Los mensajes de la página como `mensajes`, cada uno con su nivel (`info`, `success`,
+    `warning`, `error`): `[(texto, nivel)]`. El nivel se lee de la marca propia de cada mensaje
+    (`data-nivel`, que pinta `base.html`), no de su clase; y solo de la lista de mensajes: una
+    nota de la pantalla con la misma clase no es un mensaje. Falla como `mensajes`."""
+    lista = elemento(html, "[data-mensajes]")
+    leidos = []
+    for mensaje in elementos(lista, "[data-mensaje]"):
+        lector = _Apertura()
+        lector.feed(mensaje)
+        lector.close()
+        nivel = lector.atributos.get("data-nivel")
+        assert nivel, f"Un mensaje sin su nivel (data-nivel): {lector.etiqueta}"
+        leidos.append((texto(mensaje), nivel))
+    return leidos
 
 
 def a_la_vista(html: str) -> str:

@@ -1,4 +1,5 @@
-"""Modelos de cuentas: usuarios, contratistas, roles, historial de cambios e intentos de entrada.
+"""Modelos de cuentas: usuarios, contratistas, roles, historial de cambios, intentos de entrada y
+el registro común de formularios ya enviados.
 
 La asignación de roles a usuarios por obra vive en `obras` (que conoce el modelo `Obra`);
 `cuentas.permisos` la lee a través de la fuente que `obras` registra al arrancar.
@@ -9,6 +10,7 @@ from django.contrib.auth.models import AbstractUser, UserManager
 from django.contrib.postgres.fields import ArrayField
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils import timezone
 
 from cuentas.acciones import ACCIONES_DE_ROL, Accion
 from cuentas.fechas import fecha_y_hora
@@ -159,3 +161,35 @@ class IntentoFallido(models.Model):
 
     def __str__(self) -> str:
         return f"{self.usuario} desde {self.ip} el {fecha_y_hora(self.creado)}"
+
+
+class FormularioEnviado(models.Model):
+    """Un formulario ya enviado, en el registro común del doble envío (ADR 0032; lo opera solo
+    `cuentas.doble_envio`): su token, único en toda la base; el formulario que lo apartó, como
+    datos sueltos (su clase y el pk del documento o de la obra de su pantalla); lo que registró su
+    primer envío cuando el destino del segundo depende de ello; quién lo mandó y cuándo. No liga
+    con llaves a modelos de otras apps ni guarda la dirección a la que lleva. No se limpia: un
+    token no caduca por tiempo."""
+
+    token = models.UUIDField(unique=True)
+    clase = models.CharField(
+        max_length=80, help_text="La clase de formulario, como la da su pantalla: «pedido nuevo»."
+    )
+    de = models.PositiveBigIntegerField(
+        help_text="El pk del documento o de la obra de la pantalla del formulario."
+    )
+    registrado = models.PositiveBigIntegerField(
+        null=True,
+        help_text="El pk del documento al que lleva el segundo envío; vacío, a ninguno.",
+    )
+    enviado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    enviado_en = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        verbose_name = "formulario enviado"
+        verbose_name_plural = "formularios enviados"
+
+    def __str__(self) -> str:
+        return f"{self.clase} de {self.de}: {self.token}"

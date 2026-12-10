@@ -45,7 +45,7 @@ Al correr la skill `improve-codebase-architecture`, verifica el efecto real de c
 
 ### Recetas
 
-Antes de dar de alta una app, un permiso o un cron que corre Django en Render: qué archivos tocar y qué guarda vigila cada paso. See `docs/agents/recetas.md`.
+Antes de dar de alta una app, un permiso o un cron que corre Django en Render, o proteger un formulario contra el doble envío: qué archivos tocar y qué guarda vigila cada paso. See `docs/agents/recetas.md`.
 
 ## Diagramas
 
