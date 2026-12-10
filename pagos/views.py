@@ -155,13 +155,14 @@ def gastos_indirectos(request):
     envia = request.method == "POST"
     registra = acceso.GASTOS_INDIRECTOS.exigir_en_alguna(request.user, envia=envia)
     obra = _elegido(request, "obra", Obra)
+    donde = acceso.GASTOS_INDIRECTOS.quien_edita.obras(request.user).order_by("nombre")
+    registra_en = set(donde.values_list("pk", flat=True))
     form = None
     if registra:
-        donde = acceso.GASTOS_INDIRECTOS.quien_edita.obras(request.user).order_by("nombre")
         form = FormularioDeGasto(
             request.POST if envia else None,
             obras=donde,
-            initial={"obra": obra} if obra in donde else None,
+            initial={"obra": obra} if obra is not None and obra.pk in registra_en else None,
         )
     if envia and (capturado := _capturar(request, form)) is not None:
         return redirect(_lista(capturado.obra))
@@ -170,11 +171,7 @@ def gastos_indirectos(request):
         "pagos/gastos_indirectos.html",
         {
             "gastos": de_los_gastos.de(request.user, obra),
-            "registra_en": set(
-                acceso.GASTOS_INDIRECTOS.quien_edita.obras(request.user).values_list(
-                    "pk", flat=True
-                )
-            ),
+            "registra_en": registra_en,
             "form": form,
             "obras": consulta.obras(request.user),
             "obra_elegida": obra,

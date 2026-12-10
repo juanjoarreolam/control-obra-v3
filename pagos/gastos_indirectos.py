@@ -89,7 +89,7 @@ def quitar(quien, gasto: GastoIndirecto) -> None:
 
 def _tomar(quien, gasto: GastoIndirecto) -> GastoIndirecto:
     """El gasto como está ahora, con su renglón tomado, si `quien` registra pagos en su obra."""
-    tomado = GastoIndirecto.objects.select_for_update().filter(pk=gasto.pk).first()
+    tomado = GastoIndirecto.objects.select_for_update(of=("self",)).filter(pk=gasto.pk).first()
     if tomado is None:
         raise GastoRechazado([f"El gasto «{gasto.concepto}» ya no existe: alguien lo quitó."])
     if not puede(quien, Accion.REGISTRAR_PAGOS, tomado.obra):
