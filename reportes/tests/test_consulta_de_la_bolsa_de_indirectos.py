@@ -1,10 +1,13 @@
 """La consulta de la bolsa de indirectos (spec #36, #53): una pantalla de Reportes, por obra, con el
-total, lo cargado y lo disponible de la bolsa (`pagos.bolsa_de_indirectos`) y sus gastos. Dice que
+total, lo cargado y lo disponible de la bolsa (`pagos.bolsa_de_indirectos`), sus gastos y sus
+artículos con lo pedido y lo recibido (#55). Dice que
 la bolsa es de toda la obra. La abre quien abre el reporte de costo de esa obra, y el menú de
 Reportes se la ofrece; compras no la abre. No tiene Excel.
 
 Los datos están en `pagos.tests.casos_de_los_gastos_indirectos`: Arboleda al 6.03 %, con el total
-de su bolsa en $3,215.04, la renta y la vigilancia; Cumbres al 0 %, con la topografía.
+de su bolsa en $3,215.04, la renta y la vigilancia; Cumbres al 0 %, con la topografía. Los de los
+artículos, en `pagos.tests.casos_de_lo_recibido_de_indirectos`: CA-1 lleva B-1 (de la bolsa de la
+obra), B-2 y B-3, y el 20 oct llegaron 10 de los 20 garrafones y los 12 guantes.
 """
 
 import pytest
@@ -12,6 +15,7 @@ from django.urls import reverse
 
 from cuentas.acciones import Accion
 from obras.tests.utiles import con_rol, crear_usuario
+from pagos.tests.casos_de_lo_recibido_de_indirectos import Recibidos
 from pagos.tests.casos_de_los_gastos_indirectos import RENTA, TOPOGRAFIA, VIGILANCIA, Gastos
 from reportes.tests import accesos
 from tests.elementos import elemento, elementos, texto
@@ -45,6 +49,16 @@ def _gastos(html: str) -> list[tuple[str, str, str]]:
     return [
         tuple(texto(elemento(g, f"[data-{celda}]")) for celda in ("fecha", "concepto", "monto"))
         for g in elementos(elemento(html, "[data-gastos]"), "[data-gasto]")
+    ]
+
+
+def _articulos(html: str) -> list[tuple[str, ...]]:
+    return [
+        tuple(
+            texto(elemento(a, f"[data-{celda}]"))
+            for celda in ("folio", "que", "pedido", "recibido")
+        )
+        for a in elementos(elemento(html, "[data-articulos]"), "[data-articulo]")
     ]
 
 
@@ -94,6 +108,38 @@ def test_cumbres_rebasada_lo_dice(client, c):
     assert _cifras(html)["disponible"] == "\N{MINUS SIGN}$500.00"
     assert texto(elemento(html, "[data-rebasada]")) == "Rebasada"
     assert _gastos(html) == [("8 Oct 2026", TOPOGRAFIA, "$500.00")]
+
+
+def test_lista_los_articulos_de_indirectos_con_lo_pedido_y_lo_recibido(
+    client, time_machine, archivos_en_memoria
+):
+    r = Recibidos(time_machine, archivos_en_memoria)
+
+    html = _abrir(client, r.d, r.arboleda).text
+
+    assert _articulos(html) == [
+        ("B-2", "Garrafones de agua", "$700.00", "$350.00"),
+        ("B-3", "Tóner para impresora", "$2,500.00", "$0.00"),
+    ]
+    assert _cifras(html) == {
+        "total": "$3,215.04",
+        "cargado": "$2,400.50",
+        "disponible": "$814.54",
+    }
+    assert "Guantes de carnaza" not in elemento(html, "#contenido")
+
+    # Control: B-1 sigue en el reporte de la bolsa de la obra.
+    bolsa = client.get(reverse("reportes:bolsa", args=[r.arboleda.pk])).text
+    articulos = [texto(a) for a in elementos(bolsa, "[data-articulo-de-la-bolsa]")]
+    assert len(articulos) == 1 and "B-1 Guantes de carnaza" in articulos[0]
+
+
+def test_sin_articulos_de_indirectos_lo_dice_en_lugar_de_la_tabla(client, c):
+    html = _abrir(client, c.direccion, c.arboleda).text
+
+    assert elemento(html, "[data-sin-articulos]")
+    assert elementos(html, "[data-articulo]") == []
+    assert _gastos(html)  # control: la página trae la bolsa
 
 
 def test_no_tiene_excel(client, c):
