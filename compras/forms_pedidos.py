@@ -215,6 +215,9 @@ class _Lugar:
 
 CERO = Decimal(0)
 
+# El error del motivo del excedente que falta, en su campo (`motivo-<clave>`).
+SIN_MOTIVO_DEL_EXCEDENTE = "Pides más de lo por pedir: escribe por qué."
+
 
 @dataclasses.dataclass(frozen=True)
 class CampoEnElFormulario:
@@ -223,12 +226,15 @@ class CampoEnElFormulario:
     renglones propuestos, en el orden del reparto (la misma partida en un lote, en dos
     requisiciones, son dos), y lo por pedir, la suma de lo de sus renglones: su tope y su «Máx»
     (`almacen.topes.EnUnidad`). Lo escrito en él se reparte entre sus renglones
-    (`_lo_que_se_pide`). Su unidad y su precio son los de su insumo del pedido."""
+    (`_lo_que_se_pide`); `se_pide` es lo que se pediría de ellos con lo escrito en todo su
+    insumo: lo suyo o, si manda el total, lo que les toca de él, con su parte del excedente del
+    pedido. Su unidad y su precio son los de su insumo del pedido."""
 
     renglones: tuple
     cantidad: forms.BoundField
     por_pedir: topes.EnUnidad
     partida: PartidaDelPedido | None
+    se_pide: Decimal
 
     @property
     def escrito(self) -> Decimal:
@@ -239,32 +245,37 @@ class CampoEnElFormulario:
 class LoteEnElFormulario:
     """Un lote del insumo del pedido (`compras.insumo_del_pedido.LoteDelPedido`: su clave, su
     nombre, su banda y, en `cantidad`, lo que suma lo por pedir de sus renglones, en la unidad
-    del insumo) con los campos de sus partidas, en el orden del árbol: `cantidad` es lo que dicen
-    sus campos (lo que no es una cantidad cuenta como cero)."""
+    del insumo) con los campos de sus partidas, en el orden del árbol: `cantidad` es lo que se
+    pediría de sus partidas con lo escrito (`CampoEnElFormulario.se_pide`): lo que dicen sus
+    campos, salvo que mande el total del insumo."""
 
     lote: LoteDelPedido
     campos: list[CampoEnElFormulario]
 
     @property
     def cantidad(self) -> Decimal:
-        return sum((campo.escrito for campo in self.campos), CERO)
+        return sum((campo.se_pide for campo in self.campos), CERO)
 
 
 @dataclasses.dataclass(frozen=True)
 class InsumoEnElFormulario:
     """Un insumo del pedido (`compras.insumo_del_pedido`) con su IVA, su «Quitar del pedido», su
-    total (con su «Máx»: `por_pedir`, la suma de lo por pedir de sus renglones), sus lotes (ninguno
-    en la bolsa) y sus campos, lote por lote (en la bolsa, el de su artículo), y lo que suma lo que
-    se pediría con lo escrito (`_lo_que_se_pide`): la cantidad, el importe sin IVA y el IVA (cada
+    total (con su «Máx»: `por_pedir`, la suma de lo por pedir de sus renglones), el motivo de su
+    excedente (spec #78), sus lotes (ninguno en la bolsa) y sus campos, lote por lote (en la bolsa,
+    el de su artículo), y lo que se pediría de cada renglón con lo escrito (`se_pide`, en el orden
+    del reparto: `_lo_que_se_pide`, con el excedente del pedido si el total lo lleva) y lo que
+    suma: la cantidad, la de la lista y la de «Todos los lotes», el importe sin IVA y el IVA (cada
     renglón al centavo, como `RenglonDePedido`). Lo que no es una cantidad cuenta como cero."""
 
     insumo: InsumoDelPedido
     iva: forms.BoundField
     quitar: forms.BoundField
     total: forms.BoundField
+    motivo_del_excedente: forms.BoundField
     por_pedir: topes.EnUnidad
     lotes: list[LoteEnElFormulario]
     campos: list[CampoEnElFormulario]
+    se_pide: tuple[Decimal, ...]
 
     @property
     def clave_en_el_formulario(self) -> str:
@@ -277,28 +288,15 @@ class InsumoEnElFormulario:
     def quitado(self) -> bool:
         return bool(self.quitar.value())
 
-    @property
-    def en_los_campos(self) -> Decimal:
-        """Lo que dicen todos sus campos: la cantidad de «Todos los lotes»."""
-        return sum((campo.escrito for campo in self.campos), CERO)
-
-    def _cantidades(self) -> list[Decimal]:
-        total = _escrito(self.total, si_no=None)
-        if total is not None and total < 0:
-            total = None
-        return _lo_que_se_pide(
-            self.insumo.renglones, [(c.renglones, c.escrito) for c in self.campos], total
-        )
-
     def _importes(self) -> list[Decimal]:
         return [
             importe_al_centavo(cantidad, renglon.precio)
-            for renglon, cantidad in zip(self.insumo.renglones, self._cantidades(), strict=True)
+            for renglon, cantidad in zip(self.insumo.renglones, self.se_pide, strict=True)
         ]
 
     @property
     def cantidad(self) -> Decimal:
-        return sum(self._cantidades(), CERO)
+        return sum(self.se_pide, CERO)
 
     @property
     def importe(self) -> Decimal:
@@ -324,13 +322,15 @@ class FormularioDePedido(doble_envio.ConToken):
     devuelto alguno de sus renglones, y se juzga en su campo contra lo por pedir de hoy. Lo escrito
     para un lugar que ya no está en la propuesta detiene el pedido con un aviso que lo nombra
     (`_ya_no_por_pedir`), y un envío con los nombres de antes, por renglón, caduca (`_DE_ANTES`).
-    Si el total difiere de la suma de sus campos, manda el total y se reparte en orden sobre todos
-    sus renglones (`_lo_que_se_pide`); el total llega vacío (sin JavaScript mandan las partidas;
-    static/js/total-del-insumo.js lo llena) y no pasa de lo por pedir del insumo. A quien ve
-    costos (`ve_costos`) le lleva además `ajuste_de_iva`, el ajuste de IVA de todo el pedido
-    (spec #681), en pesos con su signo y dos decimales a lo más; vacío, None (cero). Lleva además
-    el token del registro común (`cuentas.doble_envio.ConToken`), nuevo cada vez que se abre:
-    repetir el envío (doble clic, recarga) no crea otro pedido (`pedidos.crear`)."""
+    Si el total difiere de la suma de sus campos, manda el total y se reparte sobre los renglones
+    que van en el pedido (`_lo_que_se_pide`); el total llega vacío (sin JavaScript mandan las
+    partidas; static/js/total-del-insumo.js lo llena) y puede pasar de lo por pedir del insumo: lo
+    de más es el excedente del pedido (spec #78), que exige el motivo del insumo (`motivo-<clave>`);
+    los campos de cada lugar no pasan de lo suyo. A quien ve costos (`ve_costos`) le lleva además
+    `ajuste_de_iva`, el ajuste de IVA de todo el pedido (spec #681), en pesos con su signo y dos
+    decimales a lo más; vacío, None (cero). Lleva además el token del registro común
+    (`cuentas.doble_envio.ConToken`), nuevo cada vez que se abre: repetir el envío (doble clic,
+    recarga) no crea otro pedido (`pedidos.crear`)."""
 
     empresa = forms.ModelChoiceField(queryset=None, empty_label="Elige la empresa")
     uso_del_cfdi = campo_del_uso_del_cfdi(help_text="Con el que el proveedor factura el pedido.")
@@ -385,6 +385,12 @@ class FormularioDePedido(doble_envio.ConToken):
             self.fields[f"quitar-{clave}"] = forms.BooleanField(
                 required=False, label="Quitar del pedido"
             )
+            # Lo exige `clean` solo si el total pasa de lo por pedir (el excedente del pedido).
+            self.fields[_motivo_del_excedente(insumo)] = forms.CharField(
+                required=False,
+                label=f"Por qué se pide de más {insumo.descripcion}",
+                widget=forms.Textarea(attrs={"rows": 2}),
+            )
             self.fields[_total(insumo)] = forms.DecimalField(
                 required=False,
                 min_value=0,
@@ -428,12 +434,27 @@ class FormularioDePedido(doble_envio.ConToken):
         return [self._en_el_formulario(insumo) for insumo in self._insumos]
 
     def _en_el_formulario(self, insumo: InsumoDelPedido) -> InsumoEnElFormulario:
+        total = _escrito(self[_total(insumo)], si_no=None)
+        if total is not None and total < 0:
+            total = None
+        partes = _lo_que_se_pide(
+            insumo.renglones,
+            [
+                (renglones, _escrito(self[nombre]))
+                for nombre, renglones, _, _ in _de_cada_campo(insumo)
+            ],
+            total,
+        )
+        se_pide = tuple(cantidad for cantidad, _ in partes)
+        del_renglon = dict(zip(map(_del_origen, insumo.renglones), se_pide, strict=True))
+
         def campo(nombre, renglones, partida=None) -> CampoEnElFormulario:
             return CampoEnElFormulario(
                 renglones,
                 self[nombre],
                 _por_pedir(renglones[0], _suma(renglones)),
                 partida,
+                sum((del_renglon[_del_origen(r)] for r in renglones), CERO),
             )
 
         if insumo.lotes is None:  # un artículo de la bolsa
@@ -452,9 +473,11 @@ class FormularioDePedido(doble_envio.ConToken):
             self[f"iva-{clave}"],
             self[f"quitar-{clave}"],
             self[_total(insumo)],
+            self[_motivo_del_excedente(insumo)],
             _por_pedir(insumo.renglones[0], insumo.cantidad),
             lotes,
             campos,
+            se_pide,
         )
 
     def total_con_iva(self) -> Decimal:
@@ -506,16 +529,20 @@ class FormularioDePedido(doble_envio.ConToken):
         for insumo in self._insumos:
             if datos.get(f"quitar-{_clave(insumo)}"):
                 continue
-            # El total y cada campo, contra lo por pedir de sus renglones.
-            con_tope = [(_total(insumo), insumo.renglones)]
-            con_tope += [(nombre, suyos) for nombre, suyos, _, _ in _de_cada_campo(insumo)]
-            for campo, renglones in con_tope:
+            # Cada campo, contra lo por pedir de sus renglones; el total no tiene tope, pero lo
+            # que pasa de lo por pedir (el excedente del pedido) exige su motivo.
+            for campo, renglones, _, _ in _de_cada_campo(insumo):
                 escrito, maximo = datos.get(campo), _suma(renglones)
                 if escrito is not None and escrito > maximo:
                     self.add_error(campo, _rebasa(_por_pedir(renglones[0], maximo)))
+            if (
+                self._con_excedente(insumo, datos)
+                and not datos.get(_motivo_del_excedente(insumo), "").strip()
+            ):
+                self.add_error(_motivo_del_excedente(insumo), SIN_MOTIVO_DEL_EXCEDENTE)
         for aviso in self._ya_no_por_pedir(datos):
             self.add_error(None, aviso)
-        # Con una cantidad que no se entiende, o un total de más, su error basta.
+        # Con una cantidad que no se entiende, o de más, su error basta.
         if not self._a_pedir(datos) and not any(
             c.startswith(("cantidad-", "total-")) for c in self.errors
         ):
@@ -573,24 +600,50 @@ class FormularioDePedido(doble_envio.ConToken):
         return self._a_pedir(self.cleaned_data)
 
     def _a_pedir(self, datos) -> list[pedidos.Renglon]:
-        return [
-            dataclasses.replace(renglon, cantidad=cantidad, tasa_de_iva=datos[f"iva-{clave}"])
-            for insumo in self._insumos
-            if not datos.get(f"quitar-{(clave := _clave(insumo))}") and f"iva-{clave}" in datos
-            for renglon, cantidad in zip(
-                insumo.renglones,
-                _lo_que_se_pide(
-                    insumo.renglones,
-                    [
-                        (renglones, datos.get(nombre) or CERO)
-                        for nombre, renglones, _, _ in _de_cada_campo(insumo)
-                    ],
-                    datos.get(_total(insumo)),
-                ),
-                strict=True,
+        a_pedir = []
+        for insumo in self._insumos:
+            clave = _clave(insumo)
+            if datos.get(f"quitar-{clave}") or f"iva-{clave}" not in datos:
+                continue
+            # Una vez por insumo: cada reparto recorre todos sus renglones.
+            partes = self._partes(insumo, datos)
+            motivo = (
+                datos.get(_motivo_del_excedente(insumo), "").strip()
+                if _lleva_excedente(partes)
+                else ""
             )
-            if cantidad > 0
-        ]
+            a_pedir += [
+                dataclasses.replace(
+                    renglon,
+                    cantidad=cantidad,
+                    tasa_de_iva=datos[f"iva-{clave}"],
+                    excedente=excedente,
+                    motivo_del_excedente=motivo,
+                )
+                for renglon, (cantidad, excedente) in zip(insumo.renglones, partes, strict=True)
+                if cantidad > 0
+            ]
+        return a_pedir
+
+    def _partes(self, insumo: InsumoDelPedido, datos) -> list[tuple[Decimal, Decimal]]:
+        """De cada renglón del insumo, en el orden del reparto: (lo que se pide, su excedente)."""
+        return _lo_que_se_pide(
+            insumo.renglones,
+            [
+                (renglones, datos.get(nombre) or CERO)
+                for nombre, renglones, _, _ in _de_cada_campo(insumo)
+            ],
+            datos.get(_total(insumo)),
+        )
+
+    def _con_excedente(self, insumo: InsumoDelPedido, datos) -> bool:
+        """¿Lo que se pide del insumo pasa de lo por pedir de sus renglones?"""
+        return _lleva_excedente(self._partes(insumo, datos))
+
+
+def _lleva_excedente(partes: list[tuple[Decimal, Decimal]]) -> bool:
+    """¿Alguna de las partes de un insumo (`FormularioDePedido._partes`) lleva excedente?"""
+    return any(excedente > 0 for _, excedente in partes)
 
 
 def _mayor_que_cero(texto) -> bool:
@@ -667,21 +720,34 @@ def _de_cada_campo(
 
 def _lo_que_se_pide(
     renglones: tuple, escritos: list[tuple[tuple, Decimal]], total: Decimal | None
-) -> list[Decimal]:
-    """Cuánto se pide de cada renglón de un insumo del pedido, en el orden de `renglones` (el del
-    reparto). `escritos`: los renglones de cada campo con lo escrito en él, que se reparte en orden
-    entre ellos sobre lo por pedir de cada uno (`compras.reparto`: primero la requisición más
-    antigua). Si el total (`None`: vacío) difiere de lo que suman los campos, manda el total,
-    repartido igual sobre todos los renglones del insumo. Así se decide igual con JavaScript o sin
-    él."""
+) -> list[tuple[Decimal, Decimal]]:
+    """Cuánto se pide de cada renglón de un insumo del pedido y cuánto de eso es su parte del
+    excedente del pedido, en el orden de `renglones` (el del reparto). `escritos`: los renglones
+    de cada campo con lo escrito en él, que se reparte en orden entre ellos sobre lo por pedir de
+    cada uno (`compras.reparto`: primero la requisición más antigua); los campos no pasan de lo
+    suyo (`clean`), así que no llevan excedente. Si el total (`None`: vacío) difiere de lo que
+    suman los campos, manda el total, repartido sobre los renglones que van en el pedido según
+    los campos (los de cada campo que lleva cantidad, también el renglón al que de lo escrito en
+    su campo no le toca nada; si ningún campo lleva, todos): en orden si no los completa y, si los
+    completa, con lo que pasa de ahí dividido entre ellos en proporción a lo por pedir de cada uno
+    (`reparto.con_excedente`, spec #78). Un renglón que los campos dejan fuera no recibe nada. Así
+    se decide igual con JavaScript o sin él (static/js/lo-que-se-pide.js hace la misma cuenta)."""
+    toca = {
+        _del_origen(renglon): parte
+        for suyos, escrito in escritos
+        for renglon, parte in _en_orden(escrito, suyos)
+    }
     if total is None or total == sum((escrito for _, escrito in escritos), CERO):
-        toca = {
-            _del_origen(renglon): parte
-            for suyos, escrito in escritos
-            for renglon, parte in _en_orden(escrito, suyos)
-        }
-        return [toca[_del_origen(renglon)] for renglon in renglones]
-    return [parte for _, parte in _en_orden(total, renglones)]
+        return [(toca[_del_origen(renglon)], CERO) for renglon in renglones]
+    van = {_del_origen(r) for suyos, escrito in escritos if escrito > 0 for r in suyos}
+    en_el_pedido = [r for r in renglones if _del_origen(r) in van] or list(renglones)
+    partes = {
+        _del_origen(renglon): (parte, excedente)
+        for renglon, parte, excedente in reparto.con_excedente(
+            total, [(renglon, renglon.cantidad) for renglon in en_el_pedido]
+        )
+    }
+    return [partes.get(_del_origen(renglon), (CERO, CERO)) for renglon in renglones]
 
 
 def _en_orden(cantidad: Decimal, renglones) -> list[tuple[pedidos.Renglon, Decimal]]:
@@ -721,6 +787,11 @@ def _cantidad(
 
 def _total(insumo: InsumoDelPedido) -> str:
     return f"total-{_clave(insumo)}"
+
+
+def _motivo_del_excedente(insumo: InsumoDelPedido) -> str:
+    """El campo del motivo del excedente del insumo (spec #78)."""
+    return f"motivo-{_clave(insumo)}"
 
 
 def _escrito(campo: forms.BoundField, si_no: Decimal | None = CERO) -> Decimal | None:

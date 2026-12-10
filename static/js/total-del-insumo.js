@@ -7,17 +7,33 @@
 //
 //   - Al abrir, el total vacío se llena con lo que suman las partidas.
 //   - Escribir el total (o su «Máx», static/js/capturas.js) rellena las partidas con el reparto en
-//     orden de compras/reparto.py sobre los renglones de todas, en el orden del reparto (primero
-//     toda la requisición más antigua), no en el de la pantalla: cada renglón hasta lo por pedir
-//     antes de pasar al siguiente, y lo que sobra al último; cada campo dice lo que les toca a sus
-//     renglones. Así, al enviarse, repartir cada campo entre sus renglones (el servidor) da lo
-//     mismo que repartir el total. Escribe y avisa con su evento input solo los campos que
-//     cambian; los demás scripts (la lista, la tabla de lotes, los importes, el total con IVA,
-//     los avisos de cada partida) lo siguen por ese evento, y la lista, la tabla de lotes y el
-//     total con IVA se recalculan una vez por turno (ticket #768).
+//     orden de compras/reparto.py sobre los renglones de las que van en el pedido (todas, salvo
+//     las que se pusieron en cero a mano), en el orden del reparto (primero toda la requisición
+//     más antigua), no en el de la pantalla: cada renglón hasta lo por pedir
+//     antes de pasar al siguiente; cada campo dice lo que les toca a sus renglones, sin pasar de
+//     lo suyo. Si el total no pasa de lo por pedir, repartir cada campo entre sus renglones (el
+//     servidor, al enviarse) da lo mismo que repartir el total. Un total por encima no se corta:
+//     se queda como se escribió, con las partidas en todo lo suyo, y viaja (no dice lo que
+//     suman); lo de más es el excedente del pedido (spec #78), que el servidor divide en
+//     proporción. Escribe y avisa con su evento input solo los campos que cambian; los demás
+//     scripts (la lista, la tabla de lotes, los importes, el total con IVA, los avisos de cada
+//     partida) lo siguen por ese evento, y la lista, la tabla de lotes y el total con IVA se
+//     recalculan una vez por turno (ticket #768).
 //   - Ajustar una partida pone en el total lo que suman.
+//   - Una partida que se pone en cero (o se vacía) a mano queda fuera del pedido: el total que se
+//     escriba después se reparte entre las demás, y lo que pase de lo por pedir de ellas es su
+//     excedente (ticket #80: un renglón quitado no recibe excedente). Vuelve al pedido al
+//     escribirle una cantidad. La partida que deja en cero este script, al repartir un total que
+//     no le alcanza, no queda fuera: el siguiente total la vuelve a llenar. De regreso con un
+//     excedente, las partidas en cero siguen fuera.
+//   - El motivo del excedente ([data-motivo-del-excedente], en [data-total-a-pedir]) se ve
+//     mientras lo escrito lleva excedente, como lo decide el servidor (`loQueSePide`,
+//     static/js/lo-que-se-pide.js): el total difiere de lo que suman sus partidas y pasa de lo
+//     por pedir de las que van en el pedido; si no, se oculta (lo escrito viaja igual, y el
+//     servidor solo lo exige con excedente).
 //   - Al enviar, el total que dice lo mismo que sus partidas, a la cifra exacta, no viaja: sin él
-//     mandan las partidas, igual que con él, y no viaja un total sumado en flotante.
+//     mandan las partidas, igual que con él, y no viaja un total sumado en flotante. El motivo del
+//     excedente vacío tampoco viaja: sin él, el servidor lo lee vacío igual.
 //
 // Lo escrito se lee como el servidor, con `cantidadNoNegativa` (static/js/cantidad-escrita.js,
 // ticket #768): «1e1» en el total rellena las partidas como «10».
@@ -36,6 +52,7 @@
   }
   var formulario = raiz.closest("form");
   var ocupado = false; // mientras este script escribe: sus propios eventos no se atienden
+  var fuera = new Set(); // los campos de las partidas que se pusieron en cero a mano
 
   // Lo escrito, leído como el servidor; null si no es una cantidad (lo negativo tampoco).
   var leido = window.cantidadNoNegativa;
@@ -125,10 +142,48 @@
     });
   }
 
+  // ¿Lleva excedente lo escrito en el insumo, como lo decide el servidor?
+  function llevaExcedente(seccion) {
+    return window.loQueSePide(seccion).excedente > BigInt(0);
+  }
+
+  // Muestra el motivo del excedente mientras lo escrito lo lleva.
+  function pedirMotivo(seccion) {
+    var motivo = seccion.querySelector("[data-motivo-del-excedente]");
+    if (motivo) {
+      motivo.hidden = !llevaExcedente(seccion);
+    }
+  }
+
+  // ¿Está el campo vacío o en cero?
+  function enCero(campo) {
+    var cantidad = leido(campo.value);
+    return campo.value.trim() === "" || Boolean(cantidad && cantidad.entero === BigInt(0));
+  }
+
+  // Los campos entre los que se reparte el total: los que no se pusieron en cero a mano; si
+  // todos, todos, y dejan de estar fuera.
+  function enElPedido(seccion) {
+    var todos = camposDe(seccion);
+    var quedan = todos.filter(function (campo) {
+      return !fuera.has(campo);
+    });
+    if (quedan.length) {
+      return quedan;
+    }
+    todos.forEach(function (campo) {
+      fuera.delete(campo);
+    });
+    return todos;
+  }
+
   function repartir(seccion, total) {
-    var campos = camposDe(seccion);
+    if (total === suma(seccion)) {
+      return;
+    }
+    var campos = enElPedido(seccion);
     var renglones = renglonesDe(campos);
-    if (!renglones.length || total === suma(seccion)) {
+    if (!renglones.length) {
       return;
     }
     var queda = total;
@@ -140,8 +195,6 @@
       queda = redondear(queda - toca);
       tocan[renglon.de] = redondear(tocan[renglon.de] + toca);
     });
-    var ultimo = renglones[renglones.length - 1].de;
-    tocan[ultimo] = redondear(tocan[ultimo] + queda);
     campos.forEach(function (campo, i) {
       escribir(campo, tocan[i]);
     });
@@ -152,6 +205,13 @@
     if (total && total.value.trim() === "") {
       escribir(total, suma(seccion));
     }
+    // De regreso con un excedente, las partidas en cero son las que quedaron fuera del pedido.
+    if (llevaExcedente(seccion)) {
+      camposDe(seccion).filter(enCero).forEach(function (campo) {
+        fuera.add(campo);
+      });
+    }
+    pedirMotivo(seccion);
   });
 
   formulario.addEventListener("submit", function () {
@@ -160,14 +220,20 @@
       if (total && (total.value.trim() === "" || diceLoMismo(seccion))) {
         total.disabled = true;
       }
+      var motivo = seccion.querySelector("[data-motivo-del-excedente] textarea");
+      if (motivo && motivo.value.trim() === "") {
+        motivo.disabled = true;
+      }
     });
   });
 
-  // De regreso con «Atrás», el total vuelve a poder escribirse.
+  // De regreso con «Atrás», el total y el motivo vuelven a poder escribirse.
   window.addEventListener("pageshow", function () {
-    raiz.querySelectorAll("[data-total-a-pedir] input").forEach(function (total) {
-      total.disabled = false;
-    });
+    raiz
+      .querySelectorAll("[data-total-a-pedir] input, [data-motivo-del-excedente] textarea")
+      .forEach(function (campo) {
+        campo.disabled = false;
+      });
   });
 
   formulario.addEventListener("input", function (evento) {
@@ -185,7 +251,14 @@
         repartir(seccion, escrito);
       }
     } else if (evento.target.matches("input[name^=cantidad]")) {
+      // A mano: en cero queda fuera del pedido; con una cantidad, vuelve.
+      if (enCero(evento.target)) {
+        fuera.add(evento.target);
+      } else {
+        fuera.delete(evento.target);
+      }
       escribir(total, suma(seccion));
     }
+    pedirMotivo(seccion);
   });
 })();

@@ -85,16 +85,16 @@ def test_ajustar_un_lote_cambia_el_total_y_su_maximo_pide_todo(navegador, caso):
     e1.fill("2")
     expect(total).to_have_value("13")
 
+    # Por encima de su «Máx», el total no avisa que rebasa: no tiene tope, y lo de más es el
+    # excedente del pedido, que pide su motivo (spec #78).
     total.fill("16")
-    expect(cemento.locator("[data-total-a-pedir] [data-aviso]:not([data-en-unidad])")).to_have_text(
-        "Rebasa lo por pedir: 15 bulto."
-    )
+    motivo = cemento.locator("[data-motivo-del-excedente]")
+    expect(motivo).to_be_visible()
+    expect(cemento.locator("[data-total-a-pedir]")).not_to_contain_text("Rebasa lo por pedir")
 
     cemento.locator("[data-total-a-pedir]").get_by_role("button", name="Máx").click()
     expect(total).to_have_value("15")
     expect(e1).to_have_value("4")
     expect(e2).to_have_value("6")
     expect(e3).to_have_value("5")
-    expect(
-        cemento.locator("[data-total-a-pedir] [data-aviso]:not([data-en-unidad])")
-    ).to_be_hidden()
+    expect(motivo).to_be_hidden()

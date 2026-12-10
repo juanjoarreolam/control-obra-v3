@@ -12,7 +12,10 @@ pedido, `RenglonDePedido.costo_de_opus`, convertido a la unidad en que se pidió
 la bolsa no lo tienen) y la cotización vencida (la de alguno de sus renglones). Sus renglones
 pueden traer costos distintos (el de la versión vigente del presupuesto de cada partida): el del
 insumo es su promedio por lo que sigue pedido en cada uno, lo de Opus de todos entre su cantidad.
-Un precio igual o bajo el costo de Opus, o una cotización vigente hasta hoy, no lleva señal.
+Un precio igual o bajo el costo de Opus, o una cotización vigente hasta hoy, no lleva señal. El
+excedente del pedido (spec #78) también es una señal por insumo: su cantidad, su unidad y su
+motivo; no es un monto, así que la ve quien no ve costos, y no manda a autorizar (el umbral de la
+obra, contra el total con el excedente, es el único criterio).
 
 Lo que rebasa, el precio y el costo de Opus (y con ellos la diferencia y el porcentaje) son
 montos: sin `ve_costos` quedan en None y la señal dice solo su nombre. Lo que rebasa es el total
@@ -57,15 +60,28 @@ class Vencida:
 
 
 @dataclass(frozen=True)
+class Excedente:
+    """Un insumo del pedido con excedente (spec #78): lo que se pidió por encima de lo por pedir de
+    sus renglones, en la unidad en que se pidió, y su motivo. No es un monto: lo ve quien no ve
+    costos."""
+
+    descripcion: str
+    cantidad: Decimal
+    unidad: str
+    motivo: str
+
+
+@dataclass(frozen=True)
 class ParaAutorizar:
     motivo: str
     rebasa: Decimal | None  # el total menos el umbral de hoy; None sin ver costos
     sobre_opus: list[SobreOpus]
     vencidas: list[Vencida]
+    excedentes: list[Excedente]
 
     @property
     def hay_senales(self) -> bool:
-        return bool(self.sobre_opus or self.vencidas)
+        return bool(self.sobre_opus or self.vencidas or self.excedentes)
 
 
 def para_autorizar(
@@ -97,6 +113,17 @@ def para_autorizar(
         rebasa=pedido.total - pedido.obra.umbral_de_autorizacion if ve_costos else None,
         sobre_opus=sobre_opus,
         vencidas=vencidas,
+        excedentes=[e for insumo in insumos if (e := _excedente(insumo)) is not None],
+    )
+
+
+def _excedente(insumo: InsumoDelPedido) -> Excedente | None:
+    """El excedente del pedido del insumo con su motivo (`InsumoDelPedido.excedente`); None sin
+    excedente."""
+    if not insumo.excedente:
+        return None
+    return Excedente(
+        insumo.descripcion, insumo.excedente, insumo.unidad, insumo.motivo_del_excedente
     )
 
 

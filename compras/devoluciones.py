@@ -35,12 +35,12 @@ que la entrada): la última parte saca exactamente lo que entró menos lo que ya
 Lo devuelto de una requisición sale del almacén al costo promedio (`almacen.libro`, sin
 partida: no se carga a ningún frente); lo de la bolsa no estaba en el almacén. Lo que llegó
 **directo al frente** (#45) no está en el almacén ni se le dio salida: no se devuelve (se
-rechaza el renglón y no se registra nada). Luego vuelve a
-quedar por pedir en su requisición o artículo de la bolsa y deja de contar en el pedido: baja
-su importe y su saldo por pagar (`comprometido.regresar`, todo el lote al final, después de las
-salidas y dentro de la unidad de trabajo del almacén, que se abre de entrada con todos los
-insumos: los candados de los insumos antes que los de los orígenes, ADR 0010), como en el
-cierre con faltante. Lo que ya salió del almacén no se devuelve: el error del almacén
+rechaza el renglón y no se registra nada). Luego vuelve a quedar por pedir en su requisición o
+artículo de la bolsa, salvo lo que consume el excedente del pedido, y deja de contar en el
+pedido: baja su importe y su saldo por pagar (`comprometido.regresar`, todo el lote al final,
+después de las salidas y dentro de la unidad de trabajo del almacén, que se abre de entrada con
+todos los insumos: los candados de los insumos antes que los de los orígenes, ADR 0010), como en
+el cierre con faltante. Lo que ya salió del almacén no se devuelve: el error del almacén
 (`libro.MovimientoRechazado`, con el insumo y la causa) llega tal cual a quien llama.
 Lo que llegó **de más** (más de lo que sigue pedido) nunca se pidió: devolverlo no cambia el
 pedido. Se devuelve de pedidos emitidos o cerrados; un pedido cerrado sigue cerrado (lo devuelto

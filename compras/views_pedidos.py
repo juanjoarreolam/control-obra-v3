@@ -356,13 +356,16 @@ class _Sumas:
 
     pedido      # lo que sigue pedido (`comprometida`), en la unidad del pedido
     en_opus     # lo mismo en la unidad de Opus, si es una unidad de compra; si no, None
-    regresado   # lo que volvió a quedar por pedir
+    dejo_de_contar   # lo que ya no sigue pedido (`regresada`): lo emitido menos `pedido`
+    regresado   # de eso, lo que volvió a quedar por pedir (`vuelta_al_origen`): lo que consumió
+                # el excedente del pedido dejó de contar, pero no volvió
     recibido    # menos lo devuelto al proveedor
     devuelto
     """
 
     pedido: Decimal
     en_opus: Decimal | None
+    dejo_de_contar: Decimal
     regresado: Decimal
     recibido: Decimal
     devuelto: Decimal
@@ -411,8 +414,10 @@ class _InsumoEnPantalla:
     insumos del pedido del mismo item comparten el suyo, leído con los de los demás de una vez.
 
     En `sumas`, `pedido` es lo que sigue pedido (spec #722): la suma de `comprometida` de sus
-    renglones; lo emitido sigue en `insumo.cantidad`, y `regresado` es lo que volvió a quedar
-    por pedir."""
+    renglones; lo emitido sigue en `insumo.cantidad`, `dejo_de_contar` es la diferencia y
+    `regresado`, lo que de ella volvió a quedar por pedir (todo, salvo lo que consumió el
+    excedente del pedido). Su excedente del pedido (spec #78) y su motivo los da `insumo`: no son
+    montos, así que los ve quien abre el pedido."""
 
     insumo: InsumoDelPedido
     renglones: list[_RenglonEnPantalla]
@@ -433,7 +438,8 @@ def _sumas(renglones, llegado: dict, devuelto: dict) -> _Sumas:
     return _Sumas(
         pedido=sum((r.comprometida for r in renglones), recepciones.CERO),
         en_opus=None if None in en_opus else sum(en_opus, recepciones.CERO),
-        regresado=sum((r.regresada for r in renglones), recepciones.CERO),
+        dejo_de_contar=sum((r.regresada for r in renglones), recepciones.CERO),
+        regresado=sum((r.vuelta_al_origen for r in renglones), recepciones.CERO),
         recibido=sum((llegado.get(r.pk, recepciones.CERO) for r in renglones), recepciones.CERO),
         devuelto=sum((devuelto.get(r.pk, recepciones.CERO) for r in renglones), recepciones.CERO),
     )

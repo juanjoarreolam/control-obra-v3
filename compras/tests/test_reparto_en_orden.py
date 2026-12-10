@@ -134,3 +134,101 @@ def test_una_cantidad_negativa_no_se_reparte():
         reparto.en_orden(D("-1"), [("a", D("2"))])
     with pytest.raises(ValueError):
         reparto.en_orden_inverso(D("-1"), [("a", D("2"))])
+
+
+# Con excedente (spec #78, enmienda del 2026-12-10 al ADR 0027): lo que cubre lo que admite cada
+# renglón se reparte en orden; lo que pasa de ahí se divide en proporción a lo que admite cada uno,
+# a 10 decimales, y el residuo va al último. A y B, en el orden del reparto.
+
+
+@pytest.mark.parametrize(
+    ("cantidad", "a", "b", "esperado"),
+    [
+        ("5", "3", "1", [("A", "3.75", "0.75"), ("B", "1.25", "0.25")]),
+        (
+            "4",
+            "2.5",
+            "1.2",
+            [("A", "2.7027027027", "0.2027027027"), ("B", "1.2972972973", "0.0972972973")],
+        ),
+        ("4", "3", "1", [("A", "3", "0"), ("B", "1", "0")]),
+    ],
+)
+def test_el_excedente_se_divide_en_proporcion_a_lo_que_admite_cada_renglon(
+    cantidad, a, b, esperado
+):
+    repartido = reparto.con_excedente(D(cantidad), [("A", D(a)), ("B", D(b))])
+
+    assert repartido == [(r, D(toca), D(excedente)) for r, toca, excedente in esperado]
+    assert sum(toca for _, toca, _ in repartido) == D(cantidad)
+
+
+def test_con_un_solo_renglon_todo_el_excedente_es_suyo():
+    assert reparto.con_excedente(D("3.4"), [("A", D("3"))]) == [("A", D("3.4"), D("0.4"))]
+
+
+def test_sin_excedente_se_reparte_en_orden():
+    """Lo que no completa a todos se reparte como `en_orden`: el último se queda corto."""
+    assert reparto.con_excedente(D("3.5"), [("A", D("3")), ("B", D("1"))]) == [
+        ("A", D("3"), D("0")),
+        ("B", D("0.5"), D("0")),
+    ]
+
+
+def test_el_residuo_de_decimales_va_al_ultimo():
+    assert reparto.en_proporcion(D("1"), [("a", D("1")), ("b", D("1")), ("c", D("1"))]) == [
+        ("a", D("0.3333333333")),
+        ("b", D("0.3333333333")),
+        ("c", D("0.3333333334")),
+    ]
+
+
+def test_en_proporcion_redondea_cada_parte_a_10_decimales_al_mas_cercano():
+    """2/3 de 1 es 0.666…: al más cercano, 0.6666666667, no 0.6666666666."""
+    assert reparto.en_proporcion(D("1"), [("a", D("2")), ("b", D("1"))]) == [
+        ("a", D("0.6666666667")),
+        ("b", D("0.3333333333")),
+    ]
+
+
+def test_en_proporcion_un_renglon_que_no_admite_nada_no_recibe_nada():
+    assert reparto.en_proporcion(D("1"), [("a", D("0")), ("b", D("-1")), ("c", D("4"))]) == [
+        ("a", D("0")),
+        ("b", D("0")),
+        ("c", D("1")),
+    ]
+
+
+def test_en_proporcion_si_ninguno_admite_nada_todo_va_al_ultimo():
+    assert reparto.en_proporcion(D("1"), [("a", D("0")), ("b", D("0"))]) == [
+        ("a", D("0")),
+        ("b", D("1")),
+    ]
+
+
+def test_en_proporcion_cero_no_da_nada_a_nadie():
+    assert reparto.en_proporcion(D("0"), [("a", D("2")), ("b", D("1"))]) == [
+        ("a", D("0")),
+        ("b", D("0")),
+    ]
+
+
+def test_en_proporcion_ni_negativo_ni_sin_renglones():
+    with pytest.raises(ValueError):
+        reparto.en_proporcion(D("-1"), [("a", D("2"))])
+    with pytest.raises(ValueError):
+        reparto.en_proporcion(D("1"), [])
+    assert reparto.en_proporcion(D("0"), []) == []
+    with pytest.raises(ValueError):
+        reparto.con_excedente(D("-1"), [("a", D("2"))])
+
+
+def test_en_proporcion_el_redondeo_no_deja_al_ultimo_bajo_cero():
+    """Una diezmilmillonésima entre dos que pesan igual: a cada uno le toca media, que al más
+    cercano es una entera. La primera se la lleva «a» y a «b» ya no le queda nada; sin ese tope, «b»
+    recibiría otra y el último quedaría en -0.0000000001."""
+    repartido = reparto.en_proporcion(
+        D("0.0000000001"), [("a", D("1")), ("b", D("1")), ("c", D("0"))]
+    )
+
+    assert repartido == [("a", D("0.0000000001")), ("b", D("0")), ("c", D("0"))]

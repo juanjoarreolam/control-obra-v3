@@ -1068,7 +1068,8 @@ class RenglonDePedido(models.Model):
     regresada = _cantidad(
         default=Decimal(0),
         editable=False,
-        help_text="Lo que volvió a quedar por pedir (faltante, devolución, cancelación, rechazo).",
+        help_text="Lo que dejó de contar en el pedido (faltante, devolución, cancelación, "
+        "rechazo). Vuelve a quedar por pedir en su origen, salvo lo que consume su excedente.",
     )
     precio = _monto(
         validators=[MinValueValidator(Decimal("0.0001"))], help_text="Por unidad, sin IVA."
@@ -1087,6 +1088,19 @@ class RenglonDePedido(models.Model):
         help_text="Por unidad de Opus, el de su insumo en la versión vigente del presupuesto de su "
         "partida al crear el pedido; vacío en la bolsa (o si no se supo): no cuenta en el ahorro "
         "de compra.",
+    )
+    excedente = _cantidad(
+        default=Decimal(0),
+        editable=False,
+        help_text="Su parte del excedente del pedido de su insumo: lo pedido por encima de lo por "
+        "pedir de su origen, ya incluido en la cantidad. No aparta nada del origen.",
+    )
+    motivo_del_excedente = models.TextField(
+        "motivo del excedente",
+        blank=True,
+        editable=False,
+        help_text="Por qué se pidió de más su insumo (el mismo en todos sus renglones del pedido). "
+        "Vacío sin excedente.",
     )
 
     class Meta:
@@ -1121,8 +1135,21 @@ class RenglonDePedido(models.Model):
 
     @property
     def comprometida(self) -> Decimal:
-        """Lo que sigue pedido: la cantidad menos lo que volvió a quedar por pedir."""
+        """Lo que sigue pedido: la cantidad menos lo que dejó de contar (`regresada`)."""
         return self.cantidad - self.regresada
+
+    @property
+    def apartada(self) -> Decimal:
+        """Lo que apartó de su origen al crearse: su cantidad sin su parte del excedente del
+        pedido, que no aparta nada."""
+        return self.cantidad - self.excedente
+
+    @property
+    def vuelta_al_origen(self) -> Decimal:
+        """De lo que dejó de contar (`regresada`), lo que volvió a quedar por pedir en su origen:
+        primero se consume su excedente y después lo que apartó, así que nunca pasa de lo que
+        apartó (`apartada`) ni lo por pedir de lo requisitado."""
+        return max(self.regresada - self.excedente, Decimal(0))
 
     @property
     def su_unidad(self) -> Unidad | None:
@@ -1269,7 +1296,9 @@ class RenglonDeRecepcion(models.Model):
 class DevolucionAProveedor(models.Model):
     """Material ya recibido que regresa al proveedor, contra una recepción de su pedido. Se
     registra con `compras.devoluciones`; no se edita ni se borra. Lo devuelto sale del almacén
-    al costo promedio y vuelve a quedar por pedir (`RenglonDePedido.regresada`)."""
+    al costo promedio y deja de contar en el pedido (`RenglonDePedido.regresada`): vuelve a
+    quedar por pedir, salvo lo que consume el excedente del renglón
+    (`RenglonDePedido.vuelta_al_origen`)."""
 
     recepcion = models.ForeignKey(Recepcion, on_delete=models.PROTECT, related_name="devoluciones")
     motivo = models.TextField(help_text="Por qué se devuelve (dañado, otra medida…).")
