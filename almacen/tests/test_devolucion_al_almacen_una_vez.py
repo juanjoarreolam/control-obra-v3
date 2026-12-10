@@ -16,11 +16,13 @@ from django.db import transaction
 from django.urls import reverse
 
 from almacen import libro, salidas
+from almacen.models import Salida
 from almacen.tests.test_salidas import obra_con_almacen
 from cuentas import doble_envio
 from cuentas.doble_envio import CADUCO, Formulario
 from cuentas.models import FormularioEnviado
 from obras.tests.utiles import asignar, crear_usuario
+from tests.consultas import alrededor_del_candado, altas_de, anotar_consultas
 from tests.elementos import elemento, mensajes_con_su_nivel, texto
 from tests.enviar_una_vez import CAMPO, MARCA, SCRIPT, declaradas, revisar
 from tests.envio import PROTEGIDO, como_datos, envio_al_abrir, lo_que_manda
@@ -321,3 +323,14 @@ def test_la_operacion_sin_token_devuelve_cada_vez_y_no_anota_en_el_registro(g, s
 
     assert _estado(salida, cemento) == (2, D("9"), D("1"))
     assert not FormularioEnviado.objects.exists()
+
+
+def test_la_operacion_aparta_el_token_despues_del_candado_de_la_salida(g, salida):
+    """Quien aparta el token ya tiene tomado su documento (ADR 0010): al revés, dos formularios
+    con el mismo token mandado a mano podrían esperarse uno al otro."""
+    with anotar_consultas() as consultas:
+        salidas.devolver(g.almacenista, salida, D("1"), token=uuid.uuid4())
+
+    antes, despues = alrededor_del_candado(consultas, de=Salida)
+    assert altas_de(antes, FormularioEnviado) == 0
+    assert altas_de(despues, FormularioEnviado) == 1

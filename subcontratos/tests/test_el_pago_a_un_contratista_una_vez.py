@@ -24,6 +24,7 @@ from cuentas import doble_envio
 from cuentas.models import FormularioEnviado
 from obras.tests.utiles import asignar, crear_usuario
 from subcontratos import contratos, pagos
+from subcontratos.models import ContratoConContratista
 from subcontratos.tests.utiles import (
     HERRERIA,
     autorizado,
@@ -33,6 +34,7 @@ from subcontratos.tests.utiles import (
     en_lotes,
     estimacion_autorizada,
 )
+from tests.consultas import alrededor_del_candado, altas_de, anotar_consultas
 from tests.elementos import elemento, mensajes_con_su_nivel, texto
 from tests.envio import PROTEGIDO, como_datos, envio_al_abrir, lo_que_manda
 from tests.fotos_de_avance import capturar_con_foto
@@ -474,3 +476,22 @@ def test_registrar_sin_token_registra_cada_vez_y_no_anota_nada(contabilidad, c1,
 
     assert _pagados(c1) == [("Estimación 1", D("3000.00")), ("Estimación 1", D("3000.00"))]
     assert not FormularioEnviado.objects.exists()
+
+
+def test_registrar_aparta_el_token_despues_del_candado_del_contrato(contabilidad, c1, estimacion_1):
+    """Quien aparta el token ya tiene tomado su documento (ADR 0010): al revés, dos formularios
+    con el mismo token mandado a mano podrían esperarse uno al otro."""
+    with anotar_consultas() as consultas:
+        pagos.registrar(
+            contabilidad,
+            c1,
+            estimacion=estimacion_1,
+            fecha=HOY,
+            monto=D("3000.00"),
+            referencia="SPEI 123",
+            token=uuid.uuid4(),
+        )
+
+    antes, despues = alrededor_del_candado(consultas, de=ContratoConContratista)
+    assert altas_de(antes, FormularioEnviado) == 0
+    assert altas_de(despues, FormularioEnviado) == 1

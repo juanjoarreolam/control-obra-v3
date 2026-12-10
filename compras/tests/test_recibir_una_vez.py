@@ -21,7 +21,7 @@ from django.urls import reverse
 
 import archivos
 from compras import empresas, pedidos, proveedores, recepciones
-from compras.models import EstadoDePedido
+from compras.models import EstadoDePedido, Pedido
 from compras.tests import test_pantallas_de_recepciones as base
 from compras.tests import test_recibir_por_insumo as por_insumo
 from compras.tests.utiles import (
@@ -35,6 +35,7 @@ from cuentas import doble_envio
 from cuentas.acciones import Accion
 from cuentas.models import FormularioEnviado
 from obras.tests.utiles import asignar, con_rol, crear_administrador, crear_usuario
+from tests.consultas import alrededor_del_candado, altas_de, anotar_consultas
 from tests.elementos import elemento, mensajes_con_su_nivel, texto
 from tests.envio import PROTEGIDO, como_datos, envio_al_abrir, lo_que_manda
 
@@ -604,3 +605,52 @@ def test_la_operacion_rechazada_no_aparta_su_token(g, almacenista, ca_1, archivo
     )
 
     assert list(ca_1.recepciones.all()) == [recepcion]
+
+
+def test_la_operacion_aparta_el_token_despues_del_candado_del_pedido(
+    g, almacenista, ca_1, archivos_en_memoria
+):
+    """Quien aparta el token ya tiene tomado su documento (ADR 0010): al revés, Recibir y los
+    pagos del mismo pedido, con el mismo token mandado a mano, podrían esperarse uno al otro."""
+    ficha = _ficha(ca_1, archivos_en_memoria, b"remision 1")
+    with anotar_consultas() as consultas:
+        recepciones.recibir(
+            almacenista,
+            ca_1,
+            {_cemento_de_e1(g, ca_1): D("2")},
+            ficha_de_la_foto=ficha,
+            token=uuid.uuid4(),
+        )
+
+    antes, despues = alrededor_del_candado(consultas, de=Pedido)
+    assert altas_de(antes, FormularioEnviado) == 0
+    assert altas_de(despues, FormularioEnviado) == 1
+
+
+def test_la_operacion_con_el_token_de_la_recepcion_que_cerro_el_pedido_dice_que_ya_se_envio(
+    almacenista, ca_1, archivos_en_memoria
+):
+    """El token se aparta justo después del candado del pedido, antes de mirar su estado: el
+    segundo envío de la recepción que lo cerró se entera de que ya se envió, no de que está
+    cerrado."""
+    todo = {r: r.comprometida for r in ca_1.renglones.all()}
+    token = uuid.uuid4()
+    primera = recepciones.recibir(
+        almacenista,
+        ca_1,
+        todo,
+        ficha_de_la_foto=_ficha(ca_1, archivos_en_memoria, b"remision 1"),
+        token=token,
+    )
+    ca_1.refresh_from_db()
+    assert ca_1.estado == EstadoDePedido.CERRADO
+    otra_foto = _ficha(ca_1, archivos_en_memoria, b"remision 2")
+
+    with pytest.raises(doble_envio.YaSeEnvio) as ya:
+        recepciones.recibir(almacenista, ca_1, todo, ficha_de_la_foto=otra_foto, token=token)
+
+    assert ya.value.registrado == primera.pk
+    # Control: con otro token, la operación dice que el pedido está cerrado.
+    with pytest.raises(recepciones.RecepcionRechazada, match="está cerrado: no se recibe"):
+        recepciones.recibir(almacenista, ca_1, todo, ficha_de_la_foto=otra_foto, token=uuid.uuid4())
+    assert list(ca_1.recepciones.all()) == [primera]

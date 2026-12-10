@@ -26,6 +26,7 @@ from presupuesto.tests.utiles import (
 from tests.consultas import (
     Conteo,
     alrededor_del_candado,
+    altas_de,
     anotar_consultas,
     contar,
     partidas_leidas,
@@ -330,6 +331,16 @@ def test_alrededor_del_candado_de_un_modelo_parte_en_el_primero_de_su_tabla(g):
         alrededor_del_candado(consultas)
     with pytest.raises(AssertionError):
         alrededor_del_candado(consultas, de=Obra)
+
+
+def test_las_altas_de_un_modelo_cuentan_sus_insert_y_no_sus_lecturas_ni_los_de_otro():
+    with anotar_consultas() as consultas:
+        crear_usuario("una")
+        crear_usuario("otra")
+        list(get_user_model().objects.all())
+
+    assert altas_de(consultas, get_user_model()) == 2
+    assert altas_de(consultas, Obra) == 0
 
 
 def test_la_superficie_quita_las_subconsultas_y_deja_los_parentesis_de_las_condiciones():
