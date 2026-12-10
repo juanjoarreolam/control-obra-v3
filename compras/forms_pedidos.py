@@ -24,6 +24,7 @@ from compras.insumo_del_pedido import (
 )
 from compras.models import (
     SIN_USO_DEL_CFDI,
+    TOPE_DEL_SKU,
     ArticuloDeLaBolsa,
     RenglonDeRequisicion,
     TasaDeIva,
@@ -261,17 +262,19 @@ class LoteEnElFormulario:
 class InsumoEnElFormulario:
     """Un insumo del pedido (`compras.insumo_del_pedido`) con su IVA, su «Quitar del pedido», su
     total (con su «Máx»: `por_pedir`, la suma de lo por pedir de sus renglones), el motivo de su
-    excedente (spec #78), sus lotes (ninguno en la bolsa) y sus campos, lote por lote (en la bolsa,
-    el de su artículo), y lo que se pediría de cada renglón con lo escrito (`se_pide`, en el orden
-    del reparto: `_lo_que_se_pide`, con el excedente del pedido si el total lo lleva) y lo que
-    suma: la cantidad, la de la lista y la de «Todos los lotes», el importe sin IVA y el IVA (cada
-    renglón al centavo, como `RenglonDePedido`). Lo que no es una cantidad cuenta como cero."""
+    excedente (spec #78), su SKU (spec #86), sus lotes (ninguno en la bolsa) y sus campos, lote
+    por lote (en la bolsa, el de su artículo), y lo que se pediría de cada renglón con lo escrito
+    (`se_pide`, en el orden del reparto: `_lo_que_se_pide`, con el excedente del pedido si el
+    total lo lleva) y lo que suma: la cantidad, la de la lista y la de «Todos los lotes», el
+    importe sin IVA y el IVA (cada renglón al centavo, como `RenglonDePedido`). Lo que no es una
+    cantidad cuenta como cero."""
 
     insumo: InsumoDelPedido
     iva: forms.BoundField
     quitar: forms.BoundField
     total: forms.BoundField
     motivo_del_excedente: forms.BoundField
+    sku: forms.BoundField
     por_pedir: topes.EnUnidad
     lotes: list[LoteEnElFormulario]
     campos: list[CampoEnElFormulario]
@@ -311,10 +314,11 @@ class InsumoEnElFormulario:
 class FormularioDePedido(doble_envio.ConToken):
     """Empresa, uso del CFDI, condiciones y, por cada insumo del pedido (los renglones propuestos
     que comparten insumo, unidad, precio e IVA: `compras.insumo_del_pedido`), su IVA, si se
-    quita del pedido, su total y cuánto se pide en cada partida de control en un lote (spec #745;
-    en la bolsa, de su artículo). Cada campo se nombra por su lugar, que no cambia con lo por
-    pedir (spec #765): `iva-<clave>`, `quitar-<clave>` y `total-<clave>` por su insumo (`_clave`:
-    en la propuesta, cada insumo o artículo es un solo insumo del pedido) y `cantidad-<lugar>` por
+    quita del pedido, su SKU (spec #86: abre con el recordado, `pedidos.propuesta`), su total y
+    cuánto se pide en cada partida de control en un lote (spec #745; en la bolsa, de su
+    artículo). Cada campo se nombra por su lugar, que no cambia con lo por pedir (spec #765):
+    `iva-<clave>`, `quitar-<clave>`, `sku-<clave>` y `total-<clave>` por su insumo (`_clave`: en
+    la propuesta, cada insumo o artículo es un solo insumo del pedido) y `cantidad-<lugar>` por
     el insumo, el lote y la partida (`_cantidad`; en la bolsa, el artículo). Lo escrito en una
     partida se reparte en orden entre sus renglones, sobre lo por pedir de cada uno al enviar; un
     renglón en cero o vacío no se pide; el IVA del insumo vale para todos sus renglones. Así, lo
@@ -390,6 +394,17 @@ class FormularioDePedido(doble_envio.ConToken):
                 required=False,
                 label=f"Por qué se pide de más {insumo.descripcion}",
                 widget=forms.Textarea(attrs={"rows": 2}),
+            )
+            # Con el SKU recordado ya escrito (`pedidos.propuesta`); sin espacios a los lados.
+            self.fields[_sku(insumo)] = forms.CharField(
+                required=False,
+                max_length=TOPE_DEL_SKU,
+                initial=insumo.sku,
+                label=f"SKU de {insumo.descripcion}",
+                error_messages={
+                    "max_length": f"El SKU lleva a lo más {TOPE_DEL_SKU} caracteres.",
+                },
+                widget=forms.TextInput(attrs={"autocomplete": "off"}),
             )
             self.fields[_total(insumo)] = forms.DecimalField(
                 required=False,
@@ -474,6 +489,7 @@ class FormularioDePedido(doble_envio.ConToken):
             self[f"quitar-{clave}"],
             self[_total(insumo)],
             self[_motivo_del_excedente(insumo)],
+            self[_sku(insumo)],
             _por_pedir(insumo.renglones[0], insumo.cantidad),
             lotes,
             campos,
@@ -619,6 +635,7 @@ class FormularioDePedido(doble_envio.ConToken):
                     tasa_de_iva=datos[f"iva-{clave}"],
                     excedente=excedente,
                     motivo_del_excedente=motivo,
+                    sku=datos.get(_sku(insumo), ""),
                 )
                 for renglon, (cantidad, excedente) in zip(insumo.renglones, partes, strict=True)
                 if cantidad > 0
@@ -787,6 +804,11 @@ def _cantidad(
 
 def _total(insumo: InsumoDelPedido) -> str:
     return f"total-{_clave(insumo)}"
+
+
+def _sku(insumo: InsumoDelPedido) -> str:
+    """El campo del SKU del insumo (spec #86)."""
+    return f"sku-{_clave(insumo)}"
 
 
 def _motivo_del_excedente(insumo: InsumoDelPedido) -> str:

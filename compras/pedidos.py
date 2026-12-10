@@ -17,7 +17,7 @@
                                               # sus imágenes, PedidoRechazado
     correo(pedido) -> EmailMessage | None     # al proveedor con el PDF, sin mandarlo
     Renglon(fila, cantidad, precio, tasa_de_iva=16, unidad_de_compra=None, factor=None,
-            cotizacion=None, excedente=0, motivo_del_excedente="")
+            cotizacion=None, excedente=0, motivo_del_excedente="", sku="")
                               # fila: RenglonDeRequisicion o ArticuloDeLaBolsa
     renglon.origen_del_pedido -> comprometido.OrigenDelPedido   # el adapter de su fila
     renglon.origen, .descripcion, .su_unidad   # como en `RenglonDePedido`
@@ -48,6 +48,13 @@ presupuesto vigente al crearse su pedido (la migración `costo_de_opus_de_los_pe
 
 El uso del CFDI (una clave de `UsoDelCfdi`, o vacío: sin uso) se fija al crearlo y ya no
 cambia: no hay operación para cambiarlo después.
+
+El SKU del proveedor (spec #86) va por insumo del pedido: cada renglón lleva el de su insumo del
+pedido (`Renglon.sku`, el mismo en todos los suyos y de `TOPE_DEL_SKU` caracteres a lo más), que
+`crear` copia sin espacios a los lados. La propuesta lo trae con el recordado de ese proveedor
+para el insumo en su unidad (`compras.skus`). Al crear el pedido (también si queda por
+autorizar), el SKU de cada insumo que no es de la bolsa se vuelve el recordado; uno vacío no lo
+borra, y un artículo de la bolsa no se recuerda.
 
 Los días de crédito con que vencen sus facturas (ADR 0029) también se fijan al crearlo, aunque
 quede por autorizar: los menores de las cotizaciones de sus renglones. Un renglón de contado, sin
@@ -81,7 +88,7 @@ facturas ligadas a él, aunque tenga un anticipo pagado: la factura nunca impide
 """
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 
 from django.core.mail import EmailMessage
@@ -92,12 +99,13 @@ from django.utils import timezone
 
 from almacen.models import UnidadDeCompra
 from almacen.unidades import Unidad, aplica
-from compras import bolsa, comparativo, comprometido, empresas, firmas_de_autorizacion
+from compras import bolsa, comparativo, comprometido, empresas, firmas_de_autorizacion, skus
 from compras import pdf as pdf_de_pedido
 from compras.acceso import PEDIDOS
 from compras.insumo_del_pedido import insumos_para_contar
 from compras.models import (
     CAMPOS_DE_LA_FIRMA,
+    TOPE_DEL_SKU,
     ArticuloDeLaBolsa,
     Comprobante,
     Cotizacion,
@@ -145,6 +153,8 @@ class Renglon:
     # el motivo, el de su insumo: lo exige `crear` si hay excedente.
     excedente: Decimal = Decimal(0)
     motivo_del_excedente: str = ""
+    # El SKU del proveedor (spec #86): el de su insumo del pedido; vacío si no lleva.
+    sku: str = ""
 
     @property
     def origen_del_pedido(self) -> comprometido.OrigenDelPedido:
@@ -181,7 +191,8 @@ class Renglon:
 def propuesta(obra, proveedor: Proveedor) -> list[Renglon]:
     """Todo lo por pedir de la obra cuyo proveedor es este (elegido o única cotización), un
     renglón por renglón de requisición o artículo de la bolsa, en la unidad y al precio de su
-    oferta, con IVA de 16 %."""
+    oferta, con IVA de 16 % y, si es de un insumo, el SKU recordado de ese proveedor para su
+    insumo en esa unidad (`compras.skus`; vacío si no hay, y siempre en la bolsa)."""
     renglones = []
     for c in comparativo.listos_para_pedir(obra).get(proveedor, []):
         oferta = c.elegida
@@ -198,7 +209,19 @@ def propuesta(obra, proveedor: Proveedor) -> list[Renglon]:
                     cotizacion=oferta.cotizacion,
                 )
             )
-    return renglones
+    return _con_su_sku_recordado(proveedor, renglones)
+
+
+def _con_su_sku_recordado(proveedor: Proveedor, renglones: list[Renglon]) -> list[Renglon]:
+    """`renglones` con el SKU recordado de `proveedor` en los de un insumo, leídos de una vez."""
+    de_insumos = [r for r in renglones if r.origen_del_pedido.insumo_id is not None]
+    recordados = iter(
+        skus.recordados(proveedor, [(r.origen_del_pedido.item, r.unidad) for r in de_insumos])
+    )
+    return [
+        replace(r, sku=next(recordados)) if r.origen_del_pedido.insumo_id is not None else r
+        for r in renglones
+    ]
 
 
 def empresa_propuesta(proveedor: Proveedor) -> Empresa | None:
@@ -267,6 +290,7 @@ def crear(
             motivo_del_excedente=(renglon.motivo_del_excedente or "").strip()
             if renglon.excedente
             else "",
+            sku=(renglon.sku or "").strip(),
         )
         for renglon, costo_de_opus in zip(renglones, _costos_de_opus(renglones), strict=True)
     ]
@@ -289,8 +313,18 @@ def crear(
         )
     if any(r.origen_del_pedido.compromete_la_bolsa for r in renglones):
         bolsa.avisar_si_rebasa(quien, obra, por=f"el {pedido}")
+    _recordar_los_skus(proveedor, renglones)
     doble_envio.anotar(token, pedido.pk)
     return pedido
+
+
+def _recordar_los_skus(proveedor: Proveedor, renglones: list[Renglon]) -> None:
+    """El SKU de cada insumo del pedido que no es de la bolsa se vuelve el recordado de
+    `proveedor` para su insumo en su unidad; uno vacío no borra el recordado (`skus.recordar`).
+    Lo último de `crear`: un pedido rechazado no cambia nada."""
+    for insumo in insumos_para_contar(renglones):
+        if insumo.insumo is not None:
+            skus.recordar(proveedor, insumo.insumo, insumo.unidad, insumo.sku)
 
 
 def _dias_de_credito(renglones: list[Renglon]) -> int:
@@ -504,6 +538,10 @@ def _validar(obra, renglones: list[Renglon]) -> None:
             )
         if renglon.tasa_de_iva not in TasaDeIva.values:
             raise PedidoRechazado("El IVA es de 16, 8 o 0 %.")
+        if len((renglon.sku or "").strip()) > TOPE_DEL_SKU:
+            raise PedidoRechazado(
+                f"El SKU de «{origen.descripcion}» lleva a lo más {TOPE_DEL_SKU} caracteres."
+            )
         unidad = renglon.unidad_de_compra
         if unidad is not None and not (
             origen.insumo_id is not None and aplica(unidad, origen.item)
@@ -514,6 +552,9 @@ def _validar(obra, renglones: list[Renglon]) -> None:
         motivos = {(r.motivo_del_excedente or "").strip() for r in insumo.renglones if r.excedente}
         if len(motivos) > 1:
             raise PedidoRechazado(f"El excedente de «{insumo.descripcion}» lleva un solo motivo.")
+        # El SKU también: el PDF y las pantallas leen uno por insumo del pedido.
+        if len({(r.sku or "").strip() for r in insumo.renglones}) > 1:
+            raise PedidoRechazado(f"«{insumo.descripcion}» lleva un solo SKU.")
 
 
 def _validar_el_ajuste_de_iva(pedido: Pedido) -> None:

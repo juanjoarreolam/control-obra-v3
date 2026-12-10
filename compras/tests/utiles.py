@@ -542,6 +542,16 @@ def varilla_y_cemento_del_sku(g: Arboleda) -> tuple[Insumo, Insumo]:
     return g.insumo("ACE-038"), g.insumo("CEM-50")
 
 
+def varilla_en_ton_con_pza(g: Arboleda) -> tuple[Insumo, Insumo, UnidadDeCompra]:
+    """Los de `varilla_y_cemento_del_sku`, con la varilla en TON y «1 PZA = 0.00672 TON» dada de
+    alta (spec #86): la ven todas las obras cuya varilla es ACE-038 en TON. Da (la varilla, el
+    cemento, PZA)."""
+    varilla, cemento = varilla_y_cemento_del_sku(g)
+    Insumo.objects.filter(pk=varilla.pk).update(unidad="TON")
+    varilla.refresh_from_db()
+    return varilla, cemento, unidades.definir(g.compras, varilla, "PZA", D("0.00672"))
+
+
 def con_sku(pedido, insumo: Insumo, sku: str) -> None:
     """Los renglones de `insumo` en `pedido` llevan `sku`, escrito directo: como si se hubiera
     capturado al crearlo (spec #86)."""
