@@ -539,6 +539,14 @@ MENU_DE_LA_OBRA = (
     ),
     Fila(
         "Mano de obra",
+        "Cuotas de mano de obra",
+        "pago",
+        "nomina:cuotas",
+        de_nomina.NOMINA.abre,
+        corto="Cuotas",
+    ),
+    Fila(
+        "Mano de obra",
         "Pagado contra ganado",
         "avance",
         "nomina:comparacion",
