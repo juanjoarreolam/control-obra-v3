@@ -39,6 +39,7 @@ from cuentas import doble_envio
 from cuentas.acciones import Accion
 from cuentas.models import FormularioEnviado
 from obras.tests.utiles import con_rol, crear_administrador, crear_usuario
+from tests.consultas import alrededor_del_candado, altas_de, anotar_consultas
 from tests.elementos import elemento, mensajes_con_su_nivel, texto
 from tests.envio import envio_al_abrir
 
@@ -423,3 +424,17 @@ def test_devolver_dos_veces_5_sin_token_registra_dos_devoluciones(g, almacenista
     assert libro.existencia(g.insumo("MAT-CEM")) == D("5")
     assert _por_pedir_del_cemento(g) == {"E1": 0, "E2": 5, "E3": 5}
     assert not FormularioEnviado.objects.exists()
+
+
+def test_devolver_aparta_el_token_despues_del_candado_del_pedido(g, almacenista, recepcion):
+    """Quien aparta el token ya tiene tomado su documento (ADR 0010): al revés, dos formularios
+    del mismo pedido, con el mismo token mandado a mano, podrían esperarse uno al otro."""
+    e3 = recepcion.renglones.get(renglon__renglon_de_requisicion__partida=g.muros(3))
+    with anotar_consultas() as consultas:
+        devoluciones.devolver(
+            almacenista, recepcion, {e3: D("5")}, motivo="Rotos", token=uuid.uuid4()
+        )
+
+    antes, despues = alrededor_del_candado(consultas, de=Pedido)
+    assert altas_de(antes, FormularioEnviado) == 0
+    assert altas_de(despues, FormularioEnviado) == 1
