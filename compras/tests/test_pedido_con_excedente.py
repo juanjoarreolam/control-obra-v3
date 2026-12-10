@@ -208,6 +208,19 @@ def test_sin_motivo_el_motivo_sale_con_su_error(client, g, cemex, robledo):
     )
 
 
+def test_con_otro_error_el_motivo_ya_escrito_sigue_a_la_vista(client, g, cemex, robledo):
+    """Sin JavaScript, el pedido regresa por otro error (un uso del CFDI que no existe): el motivo
+    del excedente no tiene error, pero lo escrito no se esconde."""
+    _caso(g, cemex)
+
+    respuesta = _pedir(client, g, cemex, robledo, total="5", motivo=MOTIVO, uso_del_cfdi="X99")
+
+    assert respuesta.status_code == 200
+    assert list(_errores(respuesta)) == ["uso_del_cfdi"]
+    assert "hidden" not in _motivo_en_la_pantalla(respuesta.text)
+    assert MOTIVO in texto(elemento(respuesta.text, "[data-motivo-del-excedente]"))
+
+
 # Pedir con excedente exige motivo.
 
 
@@ -437,6 +450,48 @@ def test_crear_con_excedente_sin_motivo_se_rechaza(g, cemex, robledo):
         )
 
     assert not Pedido.objects.exists()
+
+
+def test_crear_con_excedente_y_un_motivo_de_solo_espacios_se_rechaza(g, cemex, robledo):
+    """Sin pasar por el formulario, que ya recorta el motivo."""
+    _caso(g, cemex)
+    en_a, _ = _propuesta(g, cemex)
+
+    with pytest.raises(pedidos.PedidoRechazado, match="por qué"):
+        _crear(
+            g,
+            cemex,
+            robledo,
+            [
+                dataclasses.replace(
+                    en_a, cantidad=D("3.75"), excedente=D("0.75"), motivo_del_excedente="   "
+                )
+            ],
+        )
+
+    assert not Pedido.objects.exists()
+
+
+def test_crear_guarda_el_motivo_del_excedente_sin_los_espacios_de_las_orillas(g, cemex, robledo):
+    """El control del de arriba: con algo escrito entre los espacios, se crea y se guarda eso."""
+    a, _ = _caso(g, cemex)
+    en_a, _ = _propuesta(g, cemex)
+
+    _crear(
+        g,
+        cemex,
+        robledo,
+        [
+            dataclasses.replace(
+                en_a,
+                cantidad=D("3.75"),
+                excedente=D("0.75"),
+                motivo_del_excedente=f"  {MOTIVO}\n",
+            )
+        ],
+    )
+
+    assert _pedido(a) == [(D("3.75"), D("0.75"), MOTIVO)]
 
 
 @pytest.mark.parametrize("excedente", ["-0.1", "3.75"])

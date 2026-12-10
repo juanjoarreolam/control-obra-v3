@@ -180,6 +180,43 @@ def test_el_detalle_muestra_el_excedente_y_el_motivo_solo_del_insumo_que_lo_llev
     assert "Pedido 0.8 m3" in texto(elemento(arena, "[data-linea-del-pedido]"))
 
 
+def test_dos_insumos_con_excedente_llevan_cada_uno_su_motivo(client, g, cemex, robledo):
+    """El cemento, 5 de 4 TON, y la arena, 1 de 0.8 m3, cada uno con su motivo: el de uno no se
+    guarda ni se muestra en el otro."""
+    a, _ = _con_arena(g, cemex)
+    de_la_arena = "El camión trae el metro entero"
+    arena = clave_en_el_pedido_nuevo(g.insumo("MAT-ARE"))
+
+    respuesta = excedente._pedir(
+        client,
+        g,
+        cemex,
+        robledo,
+        total="5",
+        motivo=MOTIVO,
+        **{f"total-{arena}": "1", f"motivo-{arena}": de_la_arena},
+    )
+
+    assert respuesta.status_code == 302
+    pedido = Pedido.objects.get()
+    assert sorted(
+        (r.renglon_de_requisicion.insumo.clave, r.excedente, r.motivo_del_excedente)
+        for r in pedido.renglones.all()
+    ) == [
+        ("MAT-ARE", D("0.2"), de_la_arena),
+        ("MAT-CEM", D("0.25"), MOTIVO),
+        ("MAT-CEM", D("0.75"), MOTIVO),
+    ]
+    html = _detalle(client, g, pedido)
+    en_la_arena = _del_insumo(html, RenglonDeRequisicion.objects.get(insumo=g.insumo("MAT-ARE")))
+    assert texto(elemento(_del_insumo(html, a), "[data-excedente-del-insumo]")) == (
+        f"Excedente del pedido 1 TON: {MOTIVO}"
+    )
+    assert texto(elemento(en_la_arena, "[data-excedente-del-insumo]")) == (
+        f"Excedente del pedido 0.2 m3: {de_la_arena}"
+    )
+
+
 def test_un_articulo_de_la_bolsa_se_pide_de_mas_y_el_detalle_lo_muestra(client, g, cemex, robledo):
     """La misma regla en la bolsa: un solo renglón, sin tope en su total, con motivo."""
     guantes = bolsa.pedir(g.residente, g.obra, "Guantes de carnaza", "par", D("2"))

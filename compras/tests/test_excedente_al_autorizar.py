@@ -33,6 +33,7 @@ from tests.elementos import elemento, elementos, texto
 pytestmark = pytest.mark.django_db
 
 MOTIVO = "Se vende por tonelada entera"
+DE_LA_ARENA = "El camión trae metro y medio"
 URGENTE = "Urgente: colado del lunes"
 
 
@@ -55,9 +56,11 @@ def cemex(g):
     return proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
 
 
-def _pedido(g, cemex, robledo, *, arena=False, motivo_de_autorizacion=URGENTE):
+def _pedido(g, cemex, robledo, *, arena=False, arena_de_mas=False, motivo_de_autorizacion=URGENTE):
     """Pide a Cemex 5 TON de cemento (A 3.75 con 0.75 de excedente, B 1.25 con 0.25) y, con
-    `arena`, 1 m3 de arena sin excedente."""
+    `arena`, 1 m3 de arena sin excedente; con `arena_de_mas`, 1.5 m3 de arena, 0.5 de
+    excedente con su propio motivo (`DE_LA_ARENA`)."""
+    arena = arena or arena_de_mas
     if arena:
         requisitar(g, (g.muros(1), "MAT-CEM", "3"), (g.muros(1), "MAT-ARE", "1"))
     else:
@@ -74,6 +77,13 @@ def _pedido(g, cemex, robledo, *, arena=False, motivo_de_autorizacion=URGENTE):
             cantidad, excedente = de_mas[renglon.fila.partida]
             renglon = dataclasses.replace(
                 renglon, cantidad=cantidad, excedente=excedente, motivo_del_excedente=MOTIVO
+            )
+        elif arena_de_mas:
+            renglon = dataclasses.replace(
+                renglon,
+                cantidad=D("1.5"),
+                excedente=D("0.5"),
+                motivo_del_excedente=DE_LA_ARENA,
             )
         renglones.append(renglon)
     return pedidos.crear(
@@ -129,6 +139,25 @@ def test_el_insumo_sin_excedente_no_lleva_la_senal(client, g, cemex, robledo):
 
     assert "Cemento gris" in senales  # control: la del cemento sí sale
     assert "Arena" not in senales
+
+
+def test_dos_insumos_con_excedente_llevan_cada_uno_su_senal_con_su_motivo(
+    client, g, cemex, robledo
+):
+    pedido = _pedido(g, cemex, robledo, arena_de_mas=True)
+    assert pedido.estado == EstadoDePedido.POR_AUTORIZAR
+
+    senales = _excedentes(_autorizacion(client, g.direccion, pedido))
+
+    assert len(senales) == 2
+    [de_la_arena] = [s for s in senales if s.startswith("Arena")]
+    [del_cemento] = [s for s in senales if s.startswith("Cemento gris")]
+    assert "0.5 m3" in de_la_arena
+    assert DE_LA_ARENA in de_la_arena
+    assert MOTIVO not in de_la_arena
+    assert "1 TON" in del_cemento
+    assert MOTIVO in del_cemento
+    assert DE_LA_ARENA not in del_cemento
 
 
 def test_la_senal_no_es_un_monto_y_llega_sin_ver_costos(client, g, cemex, robledo):

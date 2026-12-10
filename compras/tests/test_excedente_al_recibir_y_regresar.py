@@ -15,7 +15,7 @@ from decimal import Decimal as D
 import pytest
 from django.urls import reverse
 
-from almacen import libro
+from almacen import libro, unidades
 from compras import bolsa, cotizaciones, empresas, pedidos, proveedores, recepciones
 from compras.cotizaciones import Precio
 from compras.models import EstadoDePedido, EstadoDeRenglon, RenglonDeRequisicion
@@ -367,6 +367,31 @@ def test_en_kilos_al_cerrar_con_faltante_vuelve_lo_que_pasa_del_excedente_en_bul
 
     assert _por_pedir(cemento) == [D("0.1")]
     assert cemento.estado == EstadoDeRenglon.POR_PEDIR
+
+
+def test_dos_devoluciones_en_otra_unidad_vuelven_por_acumulados_sobre_lo_ya_vuelto(
+    client, g, cemex, robledo, almacenista, archivos_en_memoria
+):
+    """10 bultos requisitados en Muros E1, pedidos en tercios de 0.3333333333 bulto: 30.5 tercios,
+    0.5 de excedente. Se devuelve 1 tercio (medio era el excedente: vuelve medio tercio,
+    0.1666666667 bulto) y luego otro medio: vuelve por acumulados, lo que va de medio tercio a uno
+    entero, 0.3333333333 - 0.1666666667 = 0.1666666666 bulto. Convertido solo, o acumulado sobre
+    lo que dejó de contar en el pedido (1 tercio, con el excedente), serían 0.1666666667 y quedaría
+    por pedir 0.3333333334."""
+    tercio = unidades.definir(g.compras, g.insumo("MAT-CEM"), "tercio", D("0.3333333333"))
+    requisitar(g, (g.muros(1), "MAT-CEM", "10"))
+    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(g.insumo("MAT-CEM"), D("65"), tercio)])
+    cemento = _renglon(g, 1)
+    pedido = _pedido(g, cemex, robledo, {cemento: ("30.5", "0.5")})
+    assert _por_pedir(cemento) == [D("0")]
+    recepcion = _recibir(client, almacenista, pedido, archivos_en_memoria, "30.5")
+    _devolver(client, almacenista, recepcion, "1")
+    assert _por_pedir(cemento) == [D("0.1666666667")]
+
+    _devolver(client, almacenista, recepcion, "0.5")
+
+    assert _por_pedir(cemento) == [D("0.3333333333")]
+    assert _sigue_pedido(pedido, cemento) == [D("29")]
 
 
 def test_un_articulo_de_la_bolsa_al_cerrar_con_faltante_vuelve_lo_que_pasa_del_excedente(

@@ -311,3 +311,48 @@ def test_el_total_de_mas_con_su_motivo_crea_el_pedido_con_el_excedente(navegador
     assert {r.motivo_del_excedente for r in Pedido.objects.get().renglones.all()} == {
         "Se completa la tarima."
     }
+
+
+def test_una_partida_por_encima_de_lo_suyo_no_pide_el_motivo(navegador, a_3_y_1):
+    """A en 4, con 3 por pedir: el total sube a 5, sobre el «Máx», pero dice lo que suman sus
+    partidas. No es excedente: es una partida que rebasa lo suyo, y eso lo rechaza el servidor."""
+    g, ruta = a_3_y_1
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    total, a, _, motivo = _del_cemento(g, pagina)
+
+    a.fill("4")
+
+    expect(total).to_have_value("5")
+    # Control: la partida sí avisa que rebasa lo suyo.
+    expect(a.locator("xpath=ancestor::tr").locator("p[data-aviso]")).to_have_text(
+        "Rebasa lo por pedir: 3 bulto."
+    )
+    expect(motivo).to_be_hidden()
+
+
+def test_al_regresar_con_el_motivo_escrito_y_sin_excedente_el_motivo_se_oculta(navegador, a_3_y_1):
+    """Se escribe 5 con su motivo y después A sube a 4 a mano: el total, 5, ya dice lo que suman
+    sus partidas. El servidor rechaza la partida de A y la página regresa con el motivo escrito, que
+    el servidor deja a la vista: al abrir, el script lo oculta, porque ya no hay excedente."""
+    g, ruta = a_3_y_1
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    total, a, _, motivo = _del_cemento(g, pagina)
+    total.fill("5")
+    motivo.get_by_role("textbox").fill("Se completa la tarima.")
+    a.fill("4")
+    pagina.locator("select[name=empresa]").select_option(label="Constructora Robledo SA de CV")
+
+    with pagina.expect_navigation():
+        pagina.get_by_role("button", name="Crear pedido").click()
+
+    total, a, _, motivo = _del_cemento(g, pagina)
+    # Control: la página es la que regresó con el error de la partida y con lo escrito.
+    expect(a.locator("xpath=ancestor::tr").locator("[data-error-del-campo]")).to_contain_text(
+        "Rebasa lo por pedir: 3 bulto"
+    )
+    expect(total).to_have_value("5")
+    expect(motivo.get_by_role("textbox", include_hidden=True)).to_have_value(
+        "Se completa la tarima."
+    )
+    expect(motivo).to_be_hidden()
+    assert not Pedido.objects.exists()
