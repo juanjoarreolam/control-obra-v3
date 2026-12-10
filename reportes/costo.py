@@ -15,7 +15,7 @@ solo se muestra al lado. Se calcula al consultar; nada se guarda.
                                         # › conceptos, cada uno con su importe sin `(%)mo`
     reporte.cuadre -> Cuadre            # el del almacén, con las compras previas
     reporte.devengados -> [DevengadoDeContratista]   # uno por contrato autorizado
-    reporte.nomina -> Nomina            # .previa, .semanales (hasta_la_semana), .total
+    reporte.nomina -> Nomina            # .previa, .semanales (hasta_la_semana), .cuotas, .total
     renglon.presupuesto / .ganado / .real / .diferencia / .desviacion / .nota
 
     por_partida.partidas -> [DeLaPartida]   # un renglón con partida, lote, paso, mano_de_obra
@@ -26,6 +26,7 @@ solo se muestra al lado. Se calcula al consultar; nada se guarda.
     por_partida.sin_partida -> [SinPartidaDelPresupuesto]   # los pendientes, por lote
     por_semana.filas -> [DeLaSemana]        # «Antes de la app» primero (semana None)
     por_semana.antes_de_la_app -> AntesDeLaApp / .presupuesto / .importe_de_las_partidas
+                                            # (con .cuotas: las de antes de la fecha de corte)
     por_semana.no_entra -> Decimal          # lo que no entra en el % físico
     semana.ganado / .real / .diferencia / .ganado_acumulado / .real_acumulado / .fisico
           / .de_costo
@@ -49,7 +50,9 @@ ninguna partida y las partidas que una versión dejó fuera de los lotes no tien
 **Costo real**: materiales y equipo, el consumo con partida de control: el del almacén por
 imputación (`almacen.libro.consumo`, cualquier partida, retiradas incluidas) más las compras
 previas con partida; mano de obra, la nómina previa y las semanales hasta la semana de `al`
-(`nomina`); subcontrato, lo devengado por los contratistas desde el paso base más lo que ya
+y las cuotas de mano de obra de los meses cuyo último día no pasa de `al` (`nomina`; cubren
+también a las cuadrillas de los destajos y no son todo el factor de salario real: faltan las
+prestaciones); subcontrato, lo devengado por los contratistas desde el paso base más lo que ya
 traían estimado a la fecha de alta (`subcontratos.devengado`); la bolsa, lo recibido de ella
 (`compras.recepciones.valuado`); y, sin partida de control, el consumo sin partida: el faltante
 del inventario inicial (la imputación vacía del libro) y las compras previas que no la llevan.
@@ -68,8 +71,8 @@ resta.
 el ganado (None sin ganado). Quién ve el reporte lo decide la pantalla.
 
 **Por partida de control**: el real atribuible a una partida en su lote es su consumo y sus
-compras previas más lo devengado en ella; la nómina, lo sin partida, la bolsa y lo que un
-contrato ya traía estimado son de la obra y solo están en su vista. Se comparan totales: el
+compras previas más lo devengado en ella; la nómina, las cuotas, lo sin partida, la bolsa y lo
+que un contrato ya traía estimado son de la obra y solo están en su vista. Se comparan totales: el
 precio de un contratista no se reparte por tipo de insumo.
 
 **Por semana**: el ganado y el real de la vista de la obra repartidos en las semanas de la obra
@@ -81,7 +84,8 @@ aunque sea anterior a la de la fecha de corte de la obra. El % físico lleva la 
 (`vigente.importes_del_fisico`): el ganado entre el importe de las partidas, sin la bolsa, y lo que
 no entra se avisa. Es la única cifra que junta la vivienda y la urbanización, y se rotula como de la
 obra (ADR 0024). El % de costo es el real entre el presupuesto total (el de la vista de la obra, con
-la bolsa), porque el real sí la incluye.
+la bolsa), porque el real sí la incluye. Las cuotas de mano de obra de un mes caen en la semana de
+su último día, y las de un mes que terminó antes de la fecha de corte, en lo de antes de la app.
 
 **Quien no ve la bolsa** (`con_bolsa=False`: la pantalla lo pregunta a `reportes.acceso`) lee la
 vista de la obra y la de por semana sin ella: sin su renglón, con el presupuesto total y el real
@@ -99,7 +103,7 @@ from django.db import models
 from almacen import libro
 from avance import capturas
 from compras import bolsa, pagos, previas, recepciones
-from nomina import previa, semanal
+from nomina import cuotas, previa, semanal
 from obras.models import Obra
 from presupuesto import partidas as de_partidas
 from presupuesto import tipo_de_presupuesto, vigente
@@ -177,13 +181,17 @@ class DevengadoDeContratista:
 
 @dataclass(frozen=True)
 class Nomina:
+    """El real de «Mano de obra»: la nómina previa, las semanales y, aparte, las cuotas de mano de
+    obra de los meses que ya terminaron al día `al` (`nomina.cuotas`)."""
+
     previa: Decimal
     semanales: Decimal
     hasta_la_semana: semanas.Semana  # la de `al`: las semanales llegan hasta ella
+    cuotas: Decimal
 
     @property
     def total(self) -> Decimal:
-        return self.previa + self.semanales
+        return self.previa + self.semanales + self.cuotas
 
 
 @dataclass(frozen=True)
@@ -559,13 +567,15 @@ def _por_presupuesto_y_lote(filas, presupuestos, lotes: dict[int, Lote]) -> list
 class AntesDeLaApp:
     """Lo de antes de la app: el ganado del saldo inicial de avance frente a las compras previas
     (lo comprado, menos lo que de ellas seguía en el almacén al hacer el inventario inicial), la
-    nómina previa, el consumo previo del inventario inicial (el faltante al contar) y lo que los
+    nómina previa, las cuotas de mano de obra de los meses que terminaron antes de la fecha de
+    corte, el consumo previo del inventario inicial (el faltante al contar) y lo que los
     contratos ya traían estimado a su fecha de alta."""
 
     ganado: Decimal
     compras_previas: Decimal  # lo comprado
     descontado: Decimal  # lo que de ellas seguía en el almacén al hacer el inventario inicial
     nomina_previa: Decimal
+    cuotas: Decimal
     inventario_inicial: Decimal
     ya_estimado: Decimal
 
@@ -575,6 +585,7 @@ class AntesDeLaApp:
             self.compras_previas
             - self.descontado
             + self.nomina_previa
+            + self.cuotas
             + self.inventario_inicial
             + self.ya_estimado
         )
@@ -613,13 +624,14 @@ class PorSemana:
 
 
 def por_semana(obra: Obra, al: datetime.date, *, con_bolsa: bool) -> PorSemana:
-    """De la primera semana de la obra con dato (consumo, devengado, nómina, bolsa recibida o
-    avance) a la que contiene `al`, sin saltar las que no tienen nada. El ganado de una semana es
-    el de los cambios de paso capturados en ella (por fecha de captura), al importe de cada
-    partida que entra en el % físico; el real, el consumo con partida por fecha de registro, lo
-    devengado por fecha de captura, la nómina de la semana y lo recibido de la bolsa por fecha
-    de recepción. Lo de antes de la app entra a los acumulados y a ninguna semana; la última fila
-    acumula lo mismo que la vista de la obra al mismo día.
+    """De la primera semana de la obra con dato (consumo, devengado, nómina, cuotas, bolsa recibida
+    o avance) a la que contiene `al`, sin saltar las que no tienen nada. El ganado de una semana es
+    el de los cambios de paso capturados en ella (por fecha de captura), al importe de cada partida
+    que entra en el % físico; el real, el consumo con partida por fecha de registro, lo devengado
+    por fecha de captura, la nómina de la semana, las cuotas del mes que termina en ella (las de un
+    mes que terminó antes de la fecha de corte van a lo de antes de la app) y lo recibido de la
+    bolsa por fecha de recepción. Lo de antes de la app entra a los acumulados y a ninguna semana;
+    la última fila acumula lo mismo que la vista de la obra al mismo día.
 
     `con_bolsa=False`, a quien no la ve: el real, sin lo recibido de ella, que tampoco abre
     semana, y el presupuesto total sin ella; el % físico no cambia, porque no la lleva."""
@@ -652,14 +664,21 @@ def por_semana(obra: Obra, al: datetime.date, *, con_bolsa: bool) -> PorSemana:
     ultima = semanas.de(obra, al)
     for semana, monto in semanal.por_semana(obra, ultima).items():
         real[semana] = real.get(semana, CERO) + monto
+    cuotas_de_antes = CERO
+    for dia, monto in cuotas.por_ultimo_dia(obra, al).items():
+        if dia < obra.fecha_de_corte:
+            cuotas_de_antes += monto
+        else:
+            semana = semanas.de(obra, dia)
+            real[semana] = real.get(semana, CERO) + monto
 
-    nomina = _nomina(obra, al)
     compras_previas = previas.importes(obra, al)
     antes = AntesDeLaApp(
         ganado=del_saldo,
         compras_previas=compras_previas.comprado,
         descontado=compras_previas.descontado,
-        nomina_previa=nomina.previa,
+        nomina_previa=previa.monto_al(obra, al),
+        cuotas=cuotas_de_antes,
         inventario_inicial=faltante_inicial,
         ya_estimado=sum((d.ya_estimado for d in devengado.de_la_obra(obra, al)), CERO),
     )
@@ -869,4 +888,5 @@ def _nomina(obra, al) -> Nomina:
         previa=previa.monto_al(obra, al),
         semanales=sum(pagado.values(), CERO),
         hasta_la_semana=ultima,
+        cuotas=sum(cuotas.por_ultimo_dia(obra, al).values(), CERO),
     )

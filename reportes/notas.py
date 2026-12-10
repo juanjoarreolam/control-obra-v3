@@ -44,7 +44,10 @@ TOTAL = "Total"
 ANTES_DE_LA_APP = "Antes de la app"
 
 # Las notas de los renglones de la vista de la obra.
-MANO_DE_OBRA = "El importe de Opus trae factor de salario real; la nómina no."
+MANO_DE_OBRA = (
+    "El importe de Opus trae factor de salario real; el real es la nómina más las cuotas de mano "
+    "de obra, sin las prestaciones."
+)
 BOLSA = (
     "Su presupuesto es la herramienta menor y el equipo de seguridad en (%)mo; su real, lo "
     "recibido de ella."
@@ -152,9 +155,11 @@ def por_partida(reporte) -> PorPartida:
     """A quien no ve la bolsa (`reporte.con_bolsa`), su nota del real no la nombra."""
     n = reporte.pendientes
     de_la_obra = (
-        "La nómina, el consumo sin partida, la bolsa y lo que los contratos ya traían estimado"
+        "La nómina, las cuotas de mano de obra, el consumo sin partida, la bolsa y lo que los "
+        "contratos ya traían estimado"
         if reporte.con_bolsa
-        else "La nómina, el consumo sin partida y lo que los contratos ya traían estimado"
+        else "La nómina, las cuotas de mano de obra, el consumo sin partida y lo que los contratos "
+        "ya traían estimado"
     )
     return PorPartida(
         sin_partidas=None
@@ -181,7 +186,8 @@ def por_partida(reporte) -> PorPartida:
             "Mano de obra ganada: el presupuesto ganado de mano de obra de lo que no hizo un "
             "contratista, cambio de paso por cambio de paso, a salario real, como el importe de "
             "Opus. En Mano de obra › Pagado contra ganado se compara con la columna «A salario "
-            "real», no con «Ganado a salario base»; su costo real está en la nómina de la obra. "
+            "real», no con «Ganado a salario base»; su costo real está en la nómina y las cuotas "
+            "de la obra. "
             "Sin filtros y con «Acumulado al» de hoy, el total coincide con el de allá salvo "
             "centavos: allá se redondea por semana y maistro. Es memo: no se suma al ganado ni al "
             "real."
@@ -202,9 +208,10 @@ def por_semana(reporte) -> PorSemana:
     """A quien no ve la bolsa (`reporte.con_bolsa`), sus notas no la nombran."""
     sin_la_bolsa = "sin la bolsa, " if reporte.con_bolsa else ""
     y_la_nomina = (
-        ", la nómina de la semana y lo recibido de la bolsa"
+        ", la nómina de la semana, las cuotas de mano de obra del mes que termina en ella y lo "
+        "recibido de la bolsa"
         if reporte.con_bolsa
-        else " y la nómina de la semana"
+        else ", la nómina de la semana y las cuotas de mano de obra del mes que termina en ella"
     )
     return PorSemana(
         antes_de_la_app=ANTES_DE_LA_APP,

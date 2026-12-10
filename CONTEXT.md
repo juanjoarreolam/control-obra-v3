@@ -496,7 +496,7 @@ Encargado de una cuadrilla de mano de obra propia, con nombre y categoría en te
 _Avoid_: Maestro de obra, encargado, cabo
 
 **Nómina semanal**:
-El monto que la empresa pagó en una semana de la obra a la cuadrilla de un maistro mayor, sin desglose; lo captura recursos humanos, a lo más uno por obra, maistro y semana, y lo edita cuando quiere, sin autorización ni pago en la app. Es el costo real de la mano de obra propia.
+El monto que la empresa pagó en una semana de la obra a la cuadrilla de un maistro mayor, sin desglose; lo captura recursos humanos, a lo más uno por obra, maistro y semana, y lo edita cuando quiere, sin autorización ni pago en la app. Es costo real de la mano de obra propia, junto con la nómina previa y las cuotas de mano de obra.
 _Avoid_: Lista de raya, raya, nómina (a secas: la fiscal se lleva fuera)
 
 **Nómina previa**:
