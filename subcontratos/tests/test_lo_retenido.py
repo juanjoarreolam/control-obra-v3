@@ -20,7 +20,7 @@ import pytest
 from avance.tests.utiles import el_maistro
 from subcontratos import caratula, estimaciones, retenido
 from subcontratos.contratos import RetencionDelAlta
-from subcontratos.models import ContratoConContratista, DevolucionDeRetencion, EstadoDeEstimacion
+from subcontratos.models import ContratoConContratista, EstadoDeEstimacion
 from subcontratos.tests.utiles import (
     BLOCK,
     FONDO,
@@ -30,6 +30,7 @@ from subcontratos.tests.utiles import (
     autorizado,
     con_alcance,
     contrato,
+    devolucion_en_la_base,
     en_lotes,
     estimacion_autorizada,
 )
@@ -116,14 +117,14 @@ def _filas(lo_retenido) -> list[tuple[str, str, str, D, D, D]]:
         (
             del_contratista.contratista.nombre,
             del_contrato.contrato.folio,
-            renglon.saldo.retencion.nombre,
-            renglon.saldo.retenido,
-            renglon.saldo.devuelto,
-            renglon.por_devolver,
+            saldo.retencion.nombre,
+            saldo.retenido,
+            saldo.devuelto,
+            saldo.por_devolver,
         )
         for del_contratista in lo_retenido.contratistas
         for del_contrato in del_contratista.contratos
-        for renglon in del_contrato.renglones
+        for saldo in del_contrato.saldos
     ]
 
 
@@ -268,16 +269,20 @@ PINTORES = "Pintores del Centro"
 def devuelto_de_mas(obra, control, direccion, muros, capturar, los_datos):
     """Además de los datos, el C-3 de Pintores del Centro, autorizado, con «Fondo de garantía» de
     0 % y nada retenido a la fecha de alta, y su Estimación 1, autorizada, con una devolución de
-    $2,000.00 de Fondo: retenido $0.00 y devuelto $2,000.00. Así deja la migración `0012` a un
-    contrato que liberó retención y al que no se le capturó lo retenido a la fecha de alta; la app
-    no deja devolver más de lo retenido, por eso la devolución se pone directo en la base."""
-    c3 = contrato(obra, control, PINTORES, retenciones=[RetencionDelAlta(FONDO, D("0"))])
+    $2,000.00 de Fondo (`devolucion_en_la_base`): retenido $0.00 y devuelto $2,000.00.
+
+    El C-3 lleva además «Vicios ocultos» de 2 % con $200.00 retenidos a la fecha de alta, y su
+    Estimación 1, de $1,000.00, le retiene $20.00; y Pintores del Centro tiene otro contrato, el
+    C-4, con $150.00 de Fondo a la fecha de alta. Al C-3 le quedan $220.00 por devolver y al
+    contratista, $370.00: con lo retenido menos lo devuelto sin bajar de cero (un piso que no es
+    el de cada retención) saldrían $0.00 en los dos y $1,634.19 en la obra."""
+    retenciones = [RetencionDelAlta(FONDO, D("0")), RetencionDelAlta(VICIOS, D("2"), D("200"))]
+    c3 = contrato(obra, control, PINTORES, retenciones=retenciones)
     autorizado(con_alcance(c3, muros["Muro N3"], D("1000"), 3), control, direccion)
     capturar("Muro N3", 3, 100)
-    autorizada = estimacion_autorizada(c3, control, direccion)
-    DevolucionDeRetencion.objects.create(
-        estimacion=autorizada, retencion=c3.retenciones.get(), monto=D("2000")
-    )
+    devolucion_en_la_base(estimacion_autorizada(c3, control, direccion), FONDO, "2000")
+    c4 = contrato(obra, control, PINTORES, retenciones=[RetencionDelAlta(FONDO, D("5"), D("150"))])
+    autorizado(con_alcance(c4, muros["Muro N3"], D("1000"), 1), control, direccion)
     return c3
 
 
@@ -286,18 +291,36 @@ def test_lo_devuelto_de_mas_no_queda_por_devolver_en_negativo_ni_resta_de_los_to
 ):
     lo_retenido = _de_la_obra(obra)
 
-    assert _filas(lo_retenido)[-1] == (PINTORES, "C-3", FONDO, D("0.00"), D("2000.00"), D("0"))
-    assert _totales(lo_retenido) == {BLOCK: D("2864.19"), HERRERIA: D("400.00"), PINTORES: D("0")}
+    assert _filas(lo_retenido)[-3:] == [
+        (PINTORES, "C-3", FONDO, D("0.00"), D("2000.00"), D("0.00")),
+        (PINTORES, "C-3", VICIOS, D("220.00"), D("0.00"), D("220.00")),
+        (PINTORES, "C-4", FONDO, D("150.00"), D("0.00"), D("150.00")),
+    ]
+    # Cada total suma lo por devolver de sus retenciones, una por una: lo devuelto de más de
+    # Fondo no resta de lo de Vicios ocultos, ni de lo del C-4, ni de lo de los otros contratistas.
+    del_c3, _ = lo_retenido.contratistas[-1].contratos
+    assert del_c3.contrato == devuelto_de_mas
+    assert (del_c3.total.retenido, del_c3.total.devuelto, del_c3.total.por_devolver) == (
+        D("220.00"),
+        D("2000.00"),
+        D("220.00"),
+    )
+    assert _totales(lo_retenido) == {
+        BLOCK: D("2864.19"),
+        HERRERIA: D("400.00"),
+        PINTORES: D("370.00"),
+    }
     total = lo_retenido.total
     assert (total.retenido, total.devuelto, total.por_devolver) == (
-        D("4264.19"),
+        D("4634.19"),
         D("3000.00"),
-        D("3264.19"),
+        D("3634.19"),
     )
-    (renglon,) = lo_retenido.contratistas[-1].contratos[0].renglones
-    assert renglon.falta_lo_retenido_al_alta
-    # Control: el C-1, que devolvió menos de lo retenido, no.
-    assert not any(r.falta_lo_retenido_al_alta for r in lo_retenido.contratistas[0].renglones)
+    de_fondo, de_vicios = del_c3.saldos
+    assert de_fondo.devuelto_de_mas
+    # Control: ni Vicios ocultos del mismo contrato ni el C-1, que devolvió menos de lo retenido.
+    assert not de_vicios.devuelto_de_mas
+    assert not any(s.devuelto_de_mas for s in lo_retenido.contratistas[0].saldos)
 
 
 def test_sin_contratos_con_retenciones_no_hay_filas(obra):

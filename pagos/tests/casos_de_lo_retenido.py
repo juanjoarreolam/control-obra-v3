@@ -29,7 +29,7 @@ from obras.tests.utiles import asignar, con_rol, crear_administrador, crear_obra
 from presupuesto import vigente
 from presupuesto.tests.utiles import prototipo_de_cuatro_niveles
 from subcontratos.contratos import RetencionDelAlta
-from subcontratos.models import ContratoConContratista, DevolucionDeRetencion
+from subcontratos.models import ContratoConContratista
 from subcontratos.tests.utiles import (
     CIMA,
     FONDO,
@@ -39,6 +39,7 @@ from subcontratos.tests.utiles import (
     autorizado,
     con_alcance,
     contrato,
+    devolucion_en_la_base,
     empresa,
 )
 
@@ -79,18 +80,30 @@ class Casos:
 
     def devuelto_de_mas(self) -> ContratoConContratista:
         """Un contrato de Arboleda, de Pintores del Centro con Robledo, al que se le devolvieron
-        $300.00 de «Fondo de garantía» sin tener nada retenido: como deja la migración `0012` a
-        uno que liberó retención y al que no se le capturó lo retenido a la fecha de alta. La app
-        no deja devolver más de lo retenido, por eso la devolución va directo en la base."""
+        $300.00 de «Fondo de garantía» sin tener nada retenido (`devolucion_en_la_base`).
+
+        Lleva además «Vicios ocultos» con $200.00 retenidos a la fecha de alta, y Pintores del
+        Centro tiene en Arboleda otro contrato con $150.00 de «Fondo de garantía»: al contrato le
+        quedan $200.00 por devolver y al contratista, $350.00. Con lo retenido menos lo devuelto
+        sin bajar de cero (un piso que no es el de cada retención) saldrían $0.00 en el contrato,
+        $50.00 en el contratista, $2,050.00 en Arboleda y $4,150.00 en el general."""
         de_mas = self._autorizado(
             self.arboleda,
             PINTORES,
             self.robledo,
-            [RetencionDelAlta(FONDO, D("0"))],
+            [RetencionDelAlta(FONDO, D("0")), RetencionDelAlta(VICIOS, D("2"), D("200"))],
             muro="Muro N1",
         )
         self._devolver(de_mas, FONDO, "300")
+        self.con_el_fondo(self.robledo, "150", muro="Muro N2")
         return de_mas
+
+    def devuelto_justo(self) -> ContratoConContratista:
+        """Un contrato de Arboleda (`con_el_fondo`) con $250.00 de «Fondo de garantía» retenidos a
+        su fecha de alta y una estimación que le devuelve los $250.00: lo retenido, justo."""
+        justo = self.con_el_fondo(self.robledo, "250", muro="Muro N1")
+        self._devolver(justo, FONDO, "250")
+        return justo
 
     def con_el_fondo(
         self, a_nombre_de, retenido_al_alta: str, *, muro: str
@@ -143,6 +156,4 @@ class Casos:
         """Su siguiente estimación, autorizada, devuelve `monto` de su retención `nombre`."""
         numero = elegido.estimaciones.count() + 1
         estimacion = autorizada_a_mano(elegido, self.control, numero, monto)
-        DevolucionDeRetencion.objects.create(
-            estimacion=estimacion, retencion=elegido.retenciones.get(nombre=nombre), monto=D(monto)
-        )
+        devolucion_en_la_base(estimacion, nombre, monto)

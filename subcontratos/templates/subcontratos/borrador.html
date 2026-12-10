@@ -134,7 +134,13 @@
             <summary class="boton boton--secundario">Agregar devolución</summary>
             <form method="post" action="{% url 'subcontratos:devoluciones_del_borrador' contrato.pk %}" class="formulario" data-agregar-devolucion>
               {% csrf_token %}
-              {{ form_de_devolucion }}
+              <div>
+                {{ form_de_devolucion.retencion.as_field_group }}
+                {% for retencion in form_de_devolucion.devueltas_de_mas %}
+                  <p class="helptext" data-devuelto-de-mas>{{ retencion.nombre }} · {% nota_de_lo_devuelto_de_mas %}</p>
+                {% endfor %}
+              </div>
+              <div>{{ form_de_devolucion.monto.as_field_group }}</div>
               <button type="submit" class="boton">Agregar</button>
             </form>
           </details>

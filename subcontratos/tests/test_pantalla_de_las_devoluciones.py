@@ -18,6 +18,7 @@ from django.urls import reverse
 
 from avance.tests.utiles import el_maistro
 from subcontratos import estimaciones
+from subcontratos.caratula import SE_LE_DEVOLVIO_DE_MAS
 from subcontratos.models import EstadoDeEstimacion
 from subcontratos.tests.utiles import (
     FONDO,
@@ -29,6 +30,7 @@ from subcontratos.tests.utiles import (
     con_rol,
     contrato,
     de_la_spec_3,
+    devolucion_en_la_base,
     en_lotes,
 )
 from tests.elementos import elemento, elementos, mensajes, texto
@@ -94,22 +96,50 @@ def _borrador(client, quien, elegido) -> str:
     return respuesta.text
 
 
+def _saldos(html: str, nombre: str) -> tuple[str, ...]:
+    """Lo retenido, lo devuelto y lo por devolver de la retención en la carátula, como se leen."""
+    return tuple(
+        texto(elemento(html, f'[data-{que}-de-la-retencion="{nombre}"]'))
+        for que in ("retenido", "devuelto", "por-devolver")
+    )
+
+
+def _elemento_por_devolver(html: str, nombre: str) -> str:
+    """El HTML de lo por devolver de la retención en la carátula: su cifra y, si la lleva, su
+    nota."""
+    return elemento(html, f'[data-por-devolver-de-la-retencion="{nombre}"]')
+
+
+def _opciones(html: str) -> list[str]:
+    """El texto de cada opción del selector de la retención a devolver, en su orden."""
+    return [texto(o) for o in elementos(html, "[data-retencion-por-devolver]")]
+
+
+def _notas_del_selector(html: str) -> list[str]:
+    """Las notas de las retenciones devueltas de más en el formulario de agregar devolución,
+    fuera del selector: se leen sin abrirlo."""
+    formulario = elemento(html, "[data-agregar-devolucion]")
+    return [texto(nota) for nota in elementos(formulario, "[data-devuelto-de-mas]")]
+
+
 def test_junto_a_cada_retencion_se_ve_lo_que_tiene_por_devolver(
     client, control, con_una_autorizada
 ):
     html = _borrador(client, control, con_una_autorizada)
 
-    opciones = [texto(o) for o in elementos(html, "[data-retencion-por-devolver]")]
-    assert opciones == [f"{FONDO} · $3,617.28 por devolver", f"{VICIOS} · $246.91 por devolver"]
+    assert _opciones(html) == [
+        f"{FONDO} · $3,617.28 por devolver",
+        f"{VICIOS} · $246.91 por devolver",
+    ]
     # La retención que el borrador sí lleva, a la vista en su carátula: no cuenta para el tope.
     assert "$617.28" in elemento(html, "[data-caratula-del-periodo]")
     # Los saldos del contrato en la carátula sí la cuentan ($3,617.28 + $617.28): la devolución
     # dice por qué su cifra es otra.
-    por_devolver = elemento(html, f'[data-por-devolver-de-la-retencion="{FONDO}"]')
-    assert texto(por_devolver) == "$4,234.56"
-    assert "no cuenta lo que este borrador le retiene" in texto(
-        elemento(html, "[data-agregar-devolucion]")
-    )
+    assert texto(_elemento_por_devolver(html, FONDO)) == "$4,234.56"
+    formulario = elemento(html, "[data-agregar-devolucion]")
+    assert "no cuenta lo que este borrador le retiene" in texto(formulario)
+    # Sin nada devuelto de más, junto al selector no hay nota.
+    assert "data-devuelto-de-mas" not in formulario
 
 
 def test_control_agrega_la_devolucion_que_suma_al_liquido_sin_iva_y_la_quita(
@@ -201,14 +231,8 @@ def test_direccion_ve_la_devolucion_al_autorizar_y_la_caratula_da_lo_devuelto_y_
     client.post(_url("autorizar_estimacion", enviada.pk))
     autorizada = client.get(_url("estimacion", enviada.pk)).text
 
-    def saldos(nombre: str) -> tuple[str, ...]:
-        return tuple(
-            texto(elemento(autorizada, f'[data-{que}-de-la-retencion="{nombre}"]'))
-            for que in ("retenido", "devuelto", "por-devolver")
-        )
-
-    assert saldos(FONDO) == ("$3,617.28", "$1,000.00", "$2,617.28")
-    assert saldos(VICIOS) == ("$246.91", "$0.00", "$246.91")
+    assert _saldos(autorizada, FONDO) == ("$3,617.28", "$1,000.00", "$2,617.28")
+    assert _saldos(autorizada, VICIOS) == ("$246.91", "$0.00", "$246.91")
 
 
 @pytest.fixture
@@ -303,3 +327,120 @@ def test_la_estimacion_sin_deducciones_tambien_dice_que_no_se_devuelven(
     pantalla = client.get(_url("estimacion", autorizada.pk)).text
 
     assert NO_SE_DEVUELVEN in texto(elemento(pantalla, "[data-deducciones-no-se-devuelven]"))
+
+
+# Lo devuelto de más: lo por devolver dice $0.00, en la carátula, en el selector de la devolución
+# y en el tope, y lo dicen la carátula, junto a su $0.00, y una nota junto al selector; cada
+# pantalla le pregunta al saldo que ella lee.
+
+
+def _devuelto_en_la_1(elegido, monto: str):
+    """La Estimación 1, autorizada, con una devolución de `monto` de Fondo
+    (`devolucion_en_la_base`)."""
+    autorizada = elegido.estimaciones.get(estado=EstadoDeEstimacion.AUTORIZADA)
+    devolucion_en_la_base(autorizada, FONDO, monto)
+    return autorizada
+
+
+def test_la_caratula_de_la_autorizada_dice_cero_por_devolver_y_la_nota_de_lo_devuelto_de_mas(
+    client, direccion, con_una_autorizada
+):
+    autorizada = _devuelto_en_la_1(con_una_autorizada, "4000")
+    client.force_login(direccion)
+
+    html = client.get(_url("estimacion", autorizada.pk)).text
+
+    assert _saldos(html, FONDO) == ("$3,617.28", "$4,000.00", f"$0.00 {SE_LE_DEVOLVIO_DE_MAS}")
+    assert (
+        texto(elemento(_elemento_por_devolver(html, FONDO), "[data-devuelto-de-mas]"))
+        == SE_LE_DEVOLVIO_DE_MAS
+    )
+    # Control: Vicios ocultos no se devolvió de más y no lleva la nota.
+    assert _saldos(html, VICIOS) == ("$246.91", "$0.00", "$246.91")
+    assert "data-devuelto-de-mas" not in _elemento_por_devolver(html, VICIOS)
+
+
+def test_la_caratula_devuelta_justo_lo_retenido_dice_cero_sin_nota(
+    client, direccion, con_una_autorizada
+):
+    autorizada = _devuelto_en_la_1(con_una_autorizada, "3617.28")
+    client.force_login(direccion)
+
+    html = client.get(_url("estimacion", autorizada.pk)).text
+
+    # La cifra en cero sí está: la nota no falta porque la carátula saliera vacía.
+    assert _saldos(html, FONDO) == ("$3,617.28", "$3,617.28", "$0.00")
+    assert "data-devuelto-de-mas" not in html
+
+
+def test_el_borrador_cuenta_lo_que_retiene_en_su_caratula_y_su_selector_lleva_la_nota(
+    client, control, con_una_autorizada
+):
+    _devuelto_en_la_1(con_una_autorizada, "4000")
+
+    html = _borrador(client, control, con_una_autorizada)
+
+    # 3,000.00 + 617.28 de la 1 + 617.28 del borrador, menos 4,000.00: sin nota.
+    assert _saldos(html, FONDO) == ("$4,234.56", "$4,000.00", "$234.56")
+    # El selector no cuenta lo que retiene el borrador: 3,617.28 - 4,000.00 es de más. La opción
+    # dice solo la cifra, que cabe en el selector cerrado; la nota va junto a él, una sola, la de
+    # Fondo: Vicios ocultos no se devolvió de más.
+    assert _opciones(html) == [
+        f"{FONDO} · $0.00 por devolver",
+        f"{VICIOS} · $246.91 por devolver",
+    ]
+    assert _notas_del_selector(html) == [f"{FONDO} · {SE_LE_DEVOLVIO_DE_MAS}"]
+
+
+def test_la_caratula_del_borrador_devuelta_de_mas_dice_cero_con_su_nota(
+    client, control, con_una_autorizada
+):
+    _devuelto_en_la_1(con_una_autorizada, "4380.03")
+
+    html = _borrador(client, control, con_una_autorizada)
+
+    assert _saldos(html, FONDO) == ("$4,234.56", "$4,380.03", f"$0.00 {SE_LE_DEVOLVIO_DE_MAS}")
+    assert (
+        texto(elemento(_elemento_por_devolver(html, FONDO), "[data-devuelto-de-mas]"))
+        == SE_LE_DEVOLVIO_DE_MAS
+    )
+    # Control: Vicios ocultos, en la misma carátula, no lleva la nota.
+    assert "data-devuelto-de-mas" not in _elemento_por_devolver(html, VICIOS)
+    assert texto(_elemento_por_devolver(html, VICIOS)) == "$493.82"
+
+
+def test_el_selector_devuelto_justo_lo_retenido_dice_cero_sin_nota(
+    client, control, con_una_autorizada
+):
+    _devuelto_en_la_1(con_una_autorizada, "3617.28")
+
+    html = _borrador(client, control, con_una_autorizada)
+
+    # La cifra en cero sí está: la nota no falta porque el selector saliera vacío.
+    assert _opciones(html) == [
+        f"{FONDO} · $0.00 por devolver",
+        f"{VICIOS} · $246.91 por devolver",
+    ]
+    assert _notas_del_selector(html) == []
+
+
+def test_el_borrador_rechaza_la_devolucion_de_la_devuelta_de_mas_con_cero_por_devolver(
+    client, control, con_una_autorizada
+):
+    _devuelto_en_la_1(con_una_autorizada, "4000")
+    fondo, vicios = (con_una_autorizada.retenciones.get(nombre=n) for n in (FONDO, VICIOS))
+    client.force_login(control)
+    url = _url("devoluciones_del_borrador", con_una_autorizada.pk)
+
+    rechazada = client.post(url, {"retencion": fondo.pk, "monto": "0.01"}, follow=True)
+
+    assert mensajes(rechazada.text) == [
+        f"{FONDO} tiene $0.00 por devolver: la devolución no lo rebasa."
+    ]
+    assert not elementos(rechazada.text, "[data-devolucion]")
+    # Control: el tope es por retención; Vicios ocultos sí se devuelve, y su renglón lleva la
+    # marca que arriba no estaba.
+    agregada = client.post(url, {"retencion": vicios.pk, "monto": "246.91"}, follow=True)
+    assert mensajes(agregada.text) == ["Devolución agregada."]
+    (renglon,) = elementos(agregada.text, "[data-devolucion]")
+    assert texto(renglon).startswith(f"{VICIOS} $246.91")

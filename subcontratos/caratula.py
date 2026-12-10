@@ -11,8 +11,11 @@ destajo con todo en cero (entonces el líquido es el importe).
                                                  # consulta (la lee el reporte por pagar)
     devuelto_en_cada_estimacion() -> expresión   # Σ devoluciones de retención de cada una
     Caratula.por_retencion -> [SaldoDeRetencion]   # lo retenido, lo devuelto y lo por devolver
-                                                   # de cada una del contrato
+                                                   # (nunca menos de cero; `devuelto_de_mas`
+                                                   # si se le devolvió más de lo retenido) de
+                                                   # cada una del contrato
     Caratula.para_devolver -> [SaldoDeRetencion]   # el tope de una devolución más en la estimación
+    SE_LE_DEVOLVIO_DE_MAS                          # la nota de un saldo devuelto de más
     saldos_autorizados(contratos, al=None) -> {pk: [SaldoDeRetencion]}
                                                    # los de `por_retencion` hasta la última
                                                    # autorizada (con `al`, hasta ese día), de
@@ -142,7 +145,12 @@ class Fila:
 @dataclass(frozen=True)
 class SaldoDeRetencion:
     """Lo que lleva una retención del contrato: lo retenido (con lo de la fecha de alta), lo
-    devuelto y lo que le queda por devolver."""
+    devuelto y lo que le queda por devolver, que nunca es menos de cero.
+
+    Si se le devolvió más de lo retenido (`devuelto_de_mas`), lo por devolver es cero: este es el
+    único piso y el único predicado, y quien lee el saldo no pone otro. La app no deja devolver más
+    de lo retenido; así quedó un contrato al que la migración `0012` le pasó una liberación a
+    devolución sin tener capturado lo retenido a la fecha de alta."""
 
     retencion: RetencionDelContrato
     retenido: Decimal
@@ -150,7 +158,18 @@ class SaldoDeRetencion:
 
     @property
     def por_devolver(self) -> Decimal:
-        return self.retenido - self.devuelto
+        return max(self.retenido - self.devuelto, CERO)
+
+    @property
+    def devuelto_de_mas(self) -> bool:
+        """Lo devuelto rebasa lo retenido."""
+        return self.devuelto > self.retenido
+
+
+# La nota que acompaña al $0.00 de un saldo devuelto de más (`SaldoDeRetencion.devuelto_de_mas`),
+# escrita solo aquí: las plantillas la piden con `{% nota_de_lo_devuelto_de_mas %}`
+# (`templatetags/del_subcontrato.py`).
+SE_LE_DEVOLVIO_DE_MAS = "Se le devolvió más de lo retenido."
 
 
 def _saldos(retenciones, filas) -> list[SaldoDeRetencion]:

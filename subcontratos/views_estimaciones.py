@@ -188,13 +188,14 @@ def quitar_deduccion(request, pk):
 
 
 def _form_de_devolucion(contrato, hoja) -> FormularioDeDevolucion | None:
-    """La devolución de una de sus retenciones, cada una con lo que tiene por devolver
-    (`caratula.Caratula.para_devolver`); None si el contrato no lleva retenciones."""
+    """La devolución de una de sus retenciones, cada una con lo que tiene por devolver y si se le
+    devolvió de más (`caratula.Caratula.para_devolver`); None si el contrato no lleva
+    retenciones."""
     if not hoja.retenciones:
         return None
     return FormularioDeDevolucion(
         contrato=contrato,
-        por_devolver={s.retencion.pk: s.por_devolver for s in hoja.para_devolver},
+        saldos={s.retencion.pk: s for s in hoja.para_devolver},
         auto_id="devolucion_%s",
     )
 

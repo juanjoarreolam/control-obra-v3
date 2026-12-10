@@ -32,15 +32,15 @@ def _filas(lectura) -> list[tuple]:
             de_la_obra.obra.nombre,
             del_contratista.contratista.nombre,
             del_contrato.contrato.folio,
-            renglon.saldo.retencion.nombre,
-            renglon.saldo.retenido,
-            renglon.saldo.devuelto,
-            renglon.por_devolver,
+            saldo.retencion.nombre,
+            saldo.retenido,
+            saldo.devuelto,
+            saldo.por_devolver,
         )
         for de_la_obra in lectura.obras
         for del_contratista in de_la_obra.contratistas
         for del_contrato in del_contratista.contratos
-        for renglon in del_contrato.renglones
+        for saldo in del_contrato.saldos
     ]
 
 
@@ -188,20 +188,32 @@ def test_sin_ver_costos_en_cumbres_el_filtro_ofrece_solo_robledo(c):
 # Lo por devolver no baja de cero.
 
 
-def test_lo_devuelto_de_mas_queda_en_cero_avisa_y_no_resta_del_total_de_arboleda(c):
-    c.devuelto_de_mas()
+def test_lo_devuelto_de_mas_queda_en_cero_lo_dice_y_no_resta_del_total_de_arboleda(c):
+    de_mas = c.devuelto_de_mas()
 
-    arboleda = _de(lo_retenido.de(c.contabilidad), "Arboleda")
+    lectura = lo_retenido.de(c.contabilidad)
 
+    arboleda = _de(lectura, "Arboleda")
     pintores = _del_contratista(arboleda, PINTORES)
-    (renglon,) = pintores.renglones
-    assert (renglon.saldo.devuelto, renglon.por_devolver) == (D("300.00"), D("0"))
-    assert renglon.falta_lo_retenido_al_alta
-    assert arboleda.total.por_devolver == D("2000.00")
-    # Control: el C-1, que devolvió menos de lo retenido, no avisa.
-    assert not any(
-        r.falta_lo_retenido_al_alta for r in _del_contratista(arboleda, ELECTRICOS).renglones
-    )
+    assert [f[2:] for f in _filas(lectura) if f[1] == PINTORES] == [
+        ("C-2", FONDO, D("0.00"), D("300.00"), D("0.00")),
+        ("C-2", VICIOS, D("200.00"), D("0.00"), D("200.00")),
+        ("C-3", FONDO, D("150.00"), D("0.00"), D("150.00")),
+    ]
+    # Cada total suma lo por devolver de sus retenciones, una por una: lo devuelto de más de
+    # Fondo no resta de lo de Vicios ocultos, ni de lo del otro contrato, ni de lo de Eléctricos
+    # Sur, ni de lo de Cumbres.
+    del_contrato, _ = pintores.contratos
+    assert del_contrato.contrato == de_mas
+    assert _tres(del_contrato.total) == (D("200.00"), D("300.00"), D("200.00"))
+    assert _tres(pintores.total) == (D("350.00"), D("300.00"), D("350.00"))
+    assert _tres(arboleda.total) == (D("3350.00"), D("1300.00"), D("2350.00"))
+    assert _tres(lectura.total) == (D("5450.00"), D("1300.00"), D("4450.00"))
+    de_fondo, de_vicios = del_contrato.saldos
+    assert de_fondo.devuelto_de_mas
+    # Control: ni Vicios ocultos del mismo contrato ni el C-1, que devolvió menos de lo retenido.
+    assert not de_vicios.devuelto_de_mas
+    assert not any(s.devuelto_de_mas for s in _del_contratista(arboleda, ELECTRICOS).saldos)
 
 
 # Lo abre quien entra a Pagos en esa obra.
