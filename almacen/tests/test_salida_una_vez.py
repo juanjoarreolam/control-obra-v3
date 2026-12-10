@@ -9,7 +9,7 @@ from decimal import Decimal as D
 import pytest
 from django.db import transaction
 
-from almacen import libro, salidas, unidades
+from almacen import libro, salidas, traspasos, unidades
 from almacen.tests.salida_una_vez import (
     FUERA_DE_EXPLOSION,
     REGISTRADA,
@@ -351,15 +351,13 @@ def test_el_token_de_una_salida_de_cumbres_en_arboleda_caduca_y_no_lleva_a_ella(
 def test_el_token_apartado_por_el_traspaso_que_envia_arboleda_caduca(
     almacenista, g, de_requisiciones, cual
 ):
-    """El formulario del traspaso que envía Arboleda: su token se aparta directo con la interface
-    del registro."""
+    """El token que el registro tiene apartado por «Enviar a otra obra» de Arboleda (ticket #69),
+    con el formulario que le da `traspasos`."""
     cemento = g.entra("MAT-CEM", _EXISTENCIA[cual])
     url, datos = _pantalla(g, cemento, cual)
     token = uuid.uuid4()
     with transaction.atomic():
-        doble_envio.apartar(
-            token, doble_envio.Formulario("enviar traspaso", g.obra.pk), g.almacenista
-        )
+        doble_envio.apartar(token, traspasos.formulario_del_envio(g.obra), g.almacenista)
 
     respuesta = manda(almacenista, url, abierta(almacenista, url, datos), {"token": str(token)})
 
