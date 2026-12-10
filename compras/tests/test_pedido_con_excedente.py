@@ -459,3 +459,50 @@ def test_crear_con_un_excedente_negativo_o_de_toda_la_cantidad_se_rechaza(
         )
 
     assert not Pedido.objects.exists()
+
+
+def test_crear_guarda_el_motivo_solo_en_el_renglon_con_excedente(g, cemex, robledo):
+    """«Vacío sin excedente» (`RenglonDePedido.motivo_del_excedente`): A va justo con lo suyo y,
+    aunque traiga el motivo, no lo guarda; B, con excedente, sí."""
+    a, b = _caso(g, cemex)
+    en_a, en_b = _propuesta(g, cemex)
+
+    _crear(
+        g,
+        cemex,
+        robledo,
+        [
+            dataclasses.replace(en_a, motivo_del_excedente=MOTIVO),
+            dataclasses.replace(
+                en_b, cantidad=D("1.25"), excedente=D("0.25"), motivo_del_excedente=MOTIVO
+            ),
+        ],
+    )
+
+    assert _pedido(a, b) == [(D("3"), D("0"), ""), (D("1.25"), D("0.25"), MOTIVO)]
+
+
+def test_crear_con_dos_motivos_en_el_mismo_insumo_se_rechaza(g, cemex, robledo):
+    """El motivo es del insumo: el mismo en todos sus renglones con excedente, porque el detalle
+    del pedido y la sección de autorización leen uno (`InsumoDelPedido.motivo_del_excedente`).
+    El control, con el mismo motivo, se crea:
+    `test_crear_con_el_excedente_declarado_aparta_solo_lo_requisitado`."""
+    _caso(g, cemex)
+    en_a, en_b = _propuesta(g, cemex)
+
+    with pytest.raises(pedidos.PedidoRechazado, match="un solo motivo"):
+        _crear(
+            g,
+            cemex,
+            robledo,
+            [
+                dataclasses.replace(
+                    en_a, cantidad=D("3.75"), excedente=D("0.75"), motivo_del_excedente=MOTIVO
+                ),
+                dataclasses.replace(
+                    en_b, cantidad=D("1.25"), excedente=D("0.25"), motivo_del_excedente="Por tarima"
+                ),
+            ],
+        )
+
+    assert not Pedido.objects.exists()
