@@ -14,7 +14,14 @@ import pytest
 from pagos import gastos_indirectos
 from pagos.gastos_indirectos import GastoRechazado
 from pagos.models import GastoIndirecto
-from pagos.tests.casos_de_los_gastos_indirectos import HOY, RENTA, Gastos, dia
+from pagos.tests.casos_de_los_gastos_indirectos import (
+    HOY,
+    RENTA,
+    TOPOGRAFIA,
+    VIGILANCIA,
+    Gastos,
+    dia,
+)
 from tests.a_la_hora import a_las
 
 pytestmark = pytest.mark.django_db
@@ -84,6 +91,18 @@ def test_el_concepto_se_guarda_sin_espacios_alrededor(c):
     assert GastoIndirecto.objects.get(pk=gasto.pk).concepto == "Papelería"
 
 
+def test_un_concepto_de_201_caracteres_se_rechaza_y_uno_de_200_se_acepta(c):
+    with pytest.raises(GastoRechazado, match="El concepto va en 200 caracteres a lo más"):
+        _capturar(c, concepto="x" * 201)
+    with pytest.raises(GastoRechazado, match="200 caracteres"):
+        gastos_indirectos.corregir(c.c1, c.renta, "x" * 201, dia(10, 5), D("1200.00"))
+    assert [concepto for concepto, _, _ in _de_arboleda(c)] == [RENTA, VIGILANCIA]
+
+    # Los espacios de alrededor no cuentan: con ellos son 202.
+    gasto = _capturar(c, concepto=" " + "x" * 200 + " ")
+    assert GastoIndirecto.objects.get(pk=gasto.pk).concepto == "x" * 200
+
+
 def test_una_fecha_del_22_oct_es_futura_y_se_rechaza(c):
     with pytest.raises(GastoRechazado, match="22/10/2026"):
         _capturar(c, fecha=dia(10, 22))
@@ -117,6 +136,27 @@ def test_un_rechazo_dice_todos_sus_porques(c):
         _capturar(c, concepto="", fecha=dia(10, 22), monto="0.00")
 
     assert len(rechazo.value.porques) == 3
+
+
+# La lista: los de las obras donde abre Pagos, por obra y, en cada una, por fecha.
+
+
+def test_los_gastos_salen_por_fecha_aunque_se_capturen_en_otro_orden(c):
+    """La fianza y la papelería se capturan después de la renta y la vigilancia, con fechas de
+    antes de cada una."""
+    _capturar(c, concepto="Papelería", fecha=dia(10, 9))
+    _capturar(c, concepto="Fianza", fecha=dia(10, 2))
+
+    de_arboleda = gastos_indirectos.de(c.c1, c.arboleda)
+    de_todas = gastos_indirectos.de(c.c1)
+
+    assert [(g.concepto, g.fecha) for g in de_arboleda] == [
+        ("Fianza", dia(10, 2)),
+        (RENTA, dia(10, 5)),
+        ("Papelería", dia(10, 9)),
+        (VIGILANCIA, dia(10, 14)),
+    ]
+    assert [g.concepto for g in de_todas] == ["Fianza", RENTA, "Papelería", VIGILANCIA, TOPOGRAFIA]
 
 
 # Corregir deja quién y cuándo; quitar lo borra.

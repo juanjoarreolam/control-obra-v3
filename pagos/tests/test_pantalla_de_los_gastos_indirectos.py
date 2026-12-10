@@ -13,6 +13,8 @@ from decimal import Decimal as D
 import pytest
 from django.urls import reverse
 
+from cuentas.acciones import Accion
+from obras.tests.utiles import asignar, con_rol, crear_usuario
 from pagos.models import GastoIndirecto
 from pagos.tests.casos_de_los_gastos_indirectos import (
     HOY,
@@ -23,8 +25,9 @@ from pagos.tests.casos_de_los_gastos_indirectos import (
     dia,
 )
 from tests.a_la_hora import a_las
-from tests.elementos import elemento, elementos, mensajes, texto
+from tests.elementos import elegida, elemento, elementos, mensajes, texto
 from tests.enviados import IDS, NO_SE_LEEN
+from tests.recargar_al_elegir import MARCA, TRAE_LO_MANDADO
 
 pytestmark = pytest.mark.django_db
 
@@ -70,6 +73,21 @@ def _renglones(html: str) -> list[dict]:
 
 def _conceptos(html: str) -> list[str]:
     return [r["concepto"] for r in _renglones(html)]
+
+
+def _acciones(html: str) -> dict[str, list[str]]:
+    """Lo que la lista ofrece hacer con cada gasto, por su concepto."""
+    return {
+        texto(elemento(renglon, "[data-concepto]")): [
+            accion for accion in ("corregir", "quitar") if f"data-{accion}" in renglon
+        ]
+        for renglon in elementos(elemento(html, "[data-gastos]"), "[data-gasto]")
+    }
+
+
+def _formulario_de_captura(html: str) -> str:
+    """La etiqueta que abre el formulario de la captura, con sus marcas."""
+    return re.search(r"<form[^>]*>", elemento(html, "[data-capturar-gasto]")).group()
 
 
 def _opciones(html: str, selector: str) -> list[str]:
@@ -160,6 +178,51 @@ def test_el_formulario_ofrece_las_obras_donde_registra_pagos(client, c):
     assert _opciones(_abrir(client, c.c2).text, "#id_obra") == [elige, "Arboleda"]
 
 
+def test_la_obra_del_filtro_llega_elegida_a_la_captura_si_registra_pagos_en_ella(client, c):
+    def obra_de_la_captura(usuario, obra=None) -> str:
+        return elegida(elemento(_abrir(client, usuario, obra).text, "#id_obra"))
+
+    assert obra_de_la_captura(c.c1, c.cumbres) == str(c.cumbres.pk)
+    assert obra_de_la_captura(c.c1, c.arboleda) == str(c.arboleda.pk)
+    # Sin filtro no llega ninguna, ni la de Cumbres a C2, que ahí no registra pagos.
+    assert obra_de_la_captura(c.c1) == ""
+    assert obra_de_la_captura(c.c2, c.cumbres) == ""
+
+
+# La captura que vuelve con su error trae lo que se mandó y lleva su marca (DESIGN.md,
+# «Selectores que recargan»): con ella, cambiar el filtro de obra lo conserva. En Chromium lo
+# vigila `test_la_captura_del_gasto_al_filtrar_en_navegador.py`.
+
+
+@pytest.mark.parametrize(
+    ("monto", "por_que"),
+    [("0.00", "mayor que cero"), ("mil", "número")],
+    ids=["lo-rechaza-el-dominio", "lo-rechaza-el-formulario"],
+)
+def test_la_captura_lleva_la_marca_de_lo_mandado_solo_cuando_vuelve_con_su_error(
+    client, c, monto, por_que
+):
+    recien_abierta = _abrir(client, c.c1, c.arboleda).text
+    rechazada = _enviar(client, c.c1, c.arboleda, "Papelería", dia(10, 20), monto).text
+
+    assert TRAE_LO_MANDADO not in recien_abierta
+    assert 'method="post"' in _formulario_de_captura(recien_abierta)  # control: es el formulario
+    assert por_que in texto(elemento(rechazada, "[data-capturar-gasto]"))
+    assert TRAE_LO_MANDADO in _formulario_de_captura(rechazada)
+    assert 'value="Papelería"' in elemento(rechazada, "[data-capturar-gasto]")
+    # El filtro de obra es el que recarga, y no lleva la marca de lo mandado.
+    assert TRAE_LO_MANDADO not in elemento(rechazada, f"[{MARCA}]")
+    assert 'name="obra"' in elemento(rechazada, f"[{MARCA}]")
+
+
+def test_la_correccion_que_vuelve_con_su_error_no_lleva_la_marca_de_lo_mandado(client, c):
+    """Usa el mismo `_formulario.html`, sin pedir la marca: su pantalla no tiene selector."""
+    respuesta = _enviar(client, c.c1, None, RENTA, dia(10, 5), "0.00", url=_corregir(c.renta))
+
+    assert "mayor que cero" in texto(elemento(respuesta.text, "[data-corregir-gasto]"))
+    assert TRAE_LO_MANDADO not in respuesta.text
+
+
 # Corregir deja quién y cuándo lo corrigió; quitarlo lo borra.
 
 
@@ -234,6 +297,41 @@ def test_c2_corrige_o_quita_la_topografia_de_cumbres_y_responde_403_y_c1_si_la_c
     )
     assert corregir.status_code == 302
     assert GastoIndirecto.objects.get(pk=c.topografia.pk).monto == D("600.00")
+
+
+def test_quien_registra_en_arboleda_y_solo_ve_cumbres_no_corrige_ni_quita_la_topografia(client, c):
+    """Y es contabilidad en Arboleda y en Cumbres solo tiene «Ver pagos» y ver costos: la lista
+    le ofrece «Corregir» y «Quitar» en los gastos de Arboleda y no en el de Cumbres."""
+    y = crear_usuario("y")
+    asignar(y, "contabilidad", c.arboleda)
+    con_rol(c.admin, y, c.cumbres, Accion.VER_PAGOS, Accion.VER_COSTOS)
+
+    html = _abrir(client, y).text
+
+    assert _acciones(html) == {
+        RENTA: ["corregir", "quitar"],
+        VIGILANCIA: ["corregir", "quitar"],
+        TOPOGRAFIA: [],
+    }
+
+
+def test_quien_registra_pagos_sin_ver_costos_en_arboleda_y_abre_pagos_en_cumbres_no_captura(
+    client, c
+):
+    """X tiene «Registrar pagos» sin ver costos en Arboleda, donde no entra a Pagos, y «Ver
+    pagos» con ver costos en Cumbres: la pantalla no le ofrece capturar en Arboleda."""
+    x = con_rol(c.admin, crear_usuario("x"), c.arboleda, Accion.REGISTRAR_PAGOS)
+    con_rol(c.admin, x, c.cumbres, Accion.VER_PAGOS, Accion.VER_COSTOS)
+
+    html = _abrir(client, x).text
+
+    assert _conceptos(html) == [TOPOGRAFIA]
+    assert "data-capturar-gasto" not in html
+    assert _acciones(html) == {TOPOGRAFIA: []}
+    assert _enviar(client, x, c.arboleda, "Papelería", dia(10, 20), "99.00").status_code == 403
+    assert not GastoIndirecto.objects.filter(concepto="Papelería").exists()
+    # Control: a C2, que en Arboleda además ve costos, sí se le ofrece.
+    assert _opciones(_abrir(client, c.c2).text, "#id_obra") == ["Elige una opción", "Arboleda"]
 
 
 def test_w_sin_ver_costos_no_entra_a_pagos(client, c):
