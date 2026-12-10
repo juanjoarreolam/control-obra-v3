@@ -102,7 +102,7 @@ def en_proporcion[T](
     suma = sum(pesos, CERO)
     queda = cantidad
     repartido = []
-    for (renglon, _), peso in zip(admiten[:-1], pesos, strict=False):
+    for (renglon, _), peso in zip(admiten[:-1], pesos[:-1], strict=True):
         toca = a_diez_decimales(cantidad * peso / suma) if suma else CERO
         toca = min(toca, queda)  # al más cercano, el residuo del último no baja de cero
         repartido.append((renglon, toca))
