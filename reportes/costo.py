@@ -306,6 +306,7 @@ def de_la_obra(obra: Obra, al: datetime.date, *, con_bolsa: bool) -> DeLaObra:
         for d in devengado.de_la_obra(obra, al)
     ]
     nomina = _nomina(obra, al)
+    recibido = recepciones.valuado(obra, al)
     real = {
         TipoDeInsumo.MATERIALES_Y_EQUIPO: sum(consumo.values(), previas_con_partida),
         TipoDeInsumo.MANO_DE_OBRA: nomina.total,
@@ -329,13 +330,15 @@ def de_la_obra(obra: Obra, al: datetime.date, *, con_bolsa: bool) -> DeLaObra:
                 notas.BOLSA_DE_LA_OBRA,
                 bolsa.de(obra).total,
                 None,
-                recepciones.valuado(obra, al).de_la_bolsa,
+                recibido.de_la_bolsa,
                 notas.BOLSA,
             )
             if con_bolsa
             else None
         ),
-        indirectos=_indirectos(obra, bolsa_de_indirectos.cargado_al(obra, al), con_bolsa=con_bolsa),
+        indirectos=_indirectos(
+            obra, bolsa_de_indirectos.cargado_al(obra, al, recibido=recibido), con_bolsa=con_bolsa
+        ),
         sin_partida=RenglonDelCosto(
             notas.SIN_PARTIDA_DE_CONTROL,
             explotado - sum(presupuesto.values(), CERO),
@@ -698,30 +701,19 @@ def por_semana(obra: Obra, al: datetime.date, *, con_bolsa: bool) -> PorSemana:
                 ganado[semana] = ganado.get(semana, CERO) + monto
 
     real, faltante_inicial = _consumo_por_semana(obra, al)
-    cargado = bolsa_de_indirectos.cargado_al(obra, al)
+    recibido = recepciones.valuado(obra, al)
+    cargado = bolsa_de_indirectos.cargado_al(obra, al, recibido=recibido)
     por_dia = [devengado.por_dia(obra, al), cargado.recibido]
     if con_bolsa:
-        por_dia.append(recepciones.valuado(obra, al).bolsa_por_dia)
+        por_dia.append(recibido.bolsa_por_dia)
     for dia, monto in (fila for de_la_fuente in por_dia for fila in de_la_fuente.items()):
         semana = semanas.de(obra, dia)
         real[semana] = real.get(semana, CERO) + monto
     ultima = semanas.de(obra, al)
     for semana, monto in semanal.por_semana(obra, ultima).items():
         real[semana] = real.get(semana, CERO) + monto
-    cuotas_de_antes = CERO
-    for dia, monto in cuotas.por_ultimo_dia(obra, al).items():
-        if dia < obra.fecha_de_corte:
-            cuotas_de_antes += monto
-        else:
-            semana = semanas.de(obra, dia)
-            real[semana] = real.get(semana, CERO) + monto
-    gastos_de_antes = CERO
-    for dia, monto in cargado.gastos.items():
-        if dia < obra.fecha_de_corte:
-            gastos_de_antes += monto
-        else:
-            semana = semanas.de(obra, dia)
-            real[semana] = real.get(semana, CERO) + monto
+    cuotas_de_antes = _a_su_semana(obra, cuotas.por_ultimo_dia(obra, al), real)
+    gastos_de_antes = _a_su_semana(obra, cargado.gastos, real)
 
     compras_previas = previas.importes(obra, al)
     antes = AntesDeLaApp(
@@ -774,6 +766,22 @@ def por_semana(obra: Obra, al: datetime.date, *, con_bolsa: bool) -> PorSemana:
         filas=filas,
         con_bolsa=con_bolsa,
     )
+
+
+def _a_su_semana(
+    obra, por_dia: dict[datetime.date, Decimal], real: dict[semanas.Semana, Decimal]
+) -> Decimal:
+    """Suma a `real` cada monto de `por_dia` en la semana de su día, salvo los de antes de la fecha
+    de corte de la obra, que no van a ninguna semana: devuelve su suma, que es de antes de la
+    app."""
+    de_antes = CERO
+    for dia, monto in por_dia.items():
+        if dia < obra.fecha_de_corte:
+            de_antes += monto
+        else:
+            semana = semanas.de(obra, dia)
+            real[semana] = real.get(semana, CERO) + monto
+    return de_antes
 
 
 def _consumo(obra, *, al) -> tuple[dict[tuple[int, int | None], Decimal], Decimal]:

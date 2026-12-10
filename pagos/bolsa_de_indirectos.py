@@ -4,8 +4,8 @@ le carga.
 
     total(obra) -> Decimal   # el % por ese importe, a centavos
     de(obra) -> Bolsa        # .total, .cargado, .disponible, .rebasada, .gastos y .articulos
-    cargado_al(obra, al) -> Cargado   # lo cargado hasta `al`, por día: .gastos, .recibido
-                                      # y .total (el reporte de costo)
+    cargado_al(obra, al, recibido=None) -> Cargado   # lo cargado hasta `al`, por día: .gastos,
+                                      # .recibido y .total (el reporte de costo)
     avisar_si_rebasa(quien, obra, por=…) -> bool   # tras cargarle más; `por` dice con qué
     revisar_la_recepcion(quien, recepcion)        # `compras.recepciones.TRAS_RECIBIR`
     registrar_la_consulta(enlace, abre)           # la de `reportes`, al arrancar
@@ -124,8 +124,10 @@ def de(obra) -> Bolsa:
     return Bolsa(total(obra), gastos, _articulos(obra))
 
 
-def cargado_al(obra, al: datetime.date) -> Cargado:
-    """Lo cargado hasta `al` inclusive. Dos consultas para lo recibido y una para los gastos."""
+def cargado_al(obra, al: datetime.date, *, recibido: recepciones.Recibido | None = None) -> Cargado:
+    """Lo cargado hasta `al` inclusive. Una consulta para los gastos y dos para lo recibido, si no
+    se da `recibido`: lo de `compras.recepciones.valuado(obra, al)`, que el reporte de costo ya
+    leyó para la bolsa de la obra."""
     gastos = (
         GastoIndirecto.objects.filter(obra=obra, fecha__lte=al)
         .order_by("fecha")
@@ -133,7 +135,9 @@ def cargado_al(obra, al: datetime.date) -> Cargado:
         .annotate(monto=Sum("monto"))
         .values_list("fecha", "monto")
     )
-    return Cargado(dict(gastos), recepciones.valuado(obra, al).indirectos_por_dia)
+    if recibido is None:
+        recibido = recepciones.valuado(obra, al)
+    return Cargado(dict(gastos), recibido.indirectos_por_dia)
 
 
 def _articulos(obra) -> list[Articulo]:
