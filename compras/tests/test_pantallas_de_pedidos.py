@@ -1,7 +1,6 @@
 """Pantallas de empresas y pedidos."""
 
 import datetime
-import uuid
 from decimal import Decimal as D
 from urllib.parse import urlencode
 
@@ -30,8 +29,9 @@ from compras.tests.utiles import (
 from cuentas.tests.montos import muestra_monto
 from obras.tests.utiles import asignar, crear_administrador, crear_usuario
 from tests.capturas import botones_de_maximo, capturas, topes
-from tests.elementos import elemento, elementos, texto
+from tests.elementos import elemento, elementos, mensajes_con_su_nivel, texto
 from tests.enviados import IDS, MUY_LARGO, NO_SE_LEEN
+from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -178,7 +178,7 @@ def test_el_campo_de_un_lugar_de_4301_cifras_se_ignora_como_el_que_no_es_de_un_l
     client.force_login(g.compras)
     url = reverse("compras:nuevo_pedido", args=[g.obra.pk]) + f"?proveedor={cemex.pk}"
     datos = {
-        "token": uuid.uuid4(),
+        "token": envio_al_abrir(client, url)["token"][0],
         "empresa": robledo.pk,
         "condiciones": "Entrega en obra",
         cantidad_en_el_pedido_nuevo(renglon): "4",
@@ -212,7 +212,7 @@ def test_compras_arma_el_pedido_de_lo_listo_para_pedir_con_la_empresa_propuesta(
     respuesta = client.post(
         url,
         {
-            "token": uuid.uuid4(),
+            "token": envio_al_abrir(client, url)["token"][0],
             "empresa": robledo.pk,
             "condiciones": "Entrega en obra",
             cantidad: "4",
@@ -244,7 +244,7 @@ def test_lo_que_se_quita_del_pedido_no_se_pide(client, g, cemex, robledo):
     client.post(
         url,
         {
-            "token": uuid.uuid4(),
+            "token": envio_al_abrir(client, url)["token"][0],
             "empresa": robledo.pk,
             cantidad_en_el_pedido_nuevo(guantes): "2",
             f"iva-{clave_en_el_pedido_nuevo(guantes)}": "16",
@@ -343,7 +343,7 @@ def test_pedir_mas_de_lo_que_falta_se_rechaza_en_la_pantalla(client, g, cemex, r
     respuesta = client.post(
         url,
         {
-            "token": uuid.uuid4(),
+            "token": envio_al_abrir(client, url)["token"][0],
             "empresa": robledo.pk,
             cantidad_en_el_pedido_nuevo(renglon): "5",
             f"iva-{clave_en_el_pedido_nuevo(renglon.insumo)}": "16",
@@ -376,13 +376,19 @@ def test_un_doble_clic_emite_un_solo_pedido_y_el_segundo_envio_lleva_a_el(
     url = reverse("compras:nuevo_pedido", args=[g.obra.pk]) + f"?proveedor={cemex.pk}"
     datos = _formulario_de_pedido(client, url, renglon, robledo, "4")
 
-    primera = client.post(url, datos)
+    primera = client.post(url, datos, follow=True)
     segunda = client.post(url, datos, follow=True)
 
     pedido = Pedido.objects.get()
-    assert primera.url == reverse("compras:pedido", args=[pedido.pk])
+    assert primera.redirect_chain == [(reverse("compras:pedido", args=[pedido.pk]), 302)]
     assert segunda.redirect_chain == [(reverse("compras:pedido", args=[pedido.pk]), 302)]
-    assert "no se creó otro pedido" in segunda.text
+    assert mensajes_con_su_nivel(segunda.text) == [
+        (
+            "Ese formulario ya se había enviado: no se creó otro pedido. Para crear otro, abre el "
+            "formulario de nuevo.",
+            "info",
+        )
+    ]
     renglon.refresh_from_db()
     assert renglon.por_pedir == D("6")
 

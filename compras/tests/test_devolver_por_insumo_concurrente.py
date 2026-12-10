@@ -1,8 +1,9 @@
 """Dos devoluciones a la vez del mismo insumo de una recepción (spec #667, ticket #675; ADR 0010):
 Devolver reparte lo escrito en orden inverso sobre lo que queda por devolver de cada renglón, así
 que bloquea el pedido antes de leerlo. La segunda espera a la primera y reparte sobre lo que esta
-deja. Si las dos son el mismo formulario (spec #765, ticket #772), la segunda espera y, con el
-pedido bloqueado, encuentra la devolución de su token: no registra otra.
+deja. Si las dos son el mismo formulario (spec #765, ticket #772; spec #61, ticket #66), la
+segunda espera y, con el pedido bloqueado, encuentra su token en el registro común de formularios
+ya enviados: no registra otra y ve el mensaje informativo.
 
 La primera se detiene ya adentro de la unidad de trabajo del almacén (con sus candados tomados y
 sin haber escrito nada) mientras la segunda corre en otro hilo con su propia conexión.
@@ -18,7 +19,7 @@ from almacen import libro
 from compras.tests import test_recepcion_y_devolucion_por_insumo as por_insumo
 from compras.tests.utiles import envio_de_devolver
 from tests import hilos
-from tests.elementos import elemento, texto
+from tests.elementos import mensajes_con_su_nivel
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
@@ -81,7 +82,14 @@ def test_el_mismo_formulario_desde_dos_clientes_a_la_vez_registra_una_sola_devol
         assert envio_a_la_vez["Location"] == detalle
     assert recepcion.devoluciones.count() == 1
     assert por_insumo._por_pedir_del_cemento(g) == {"E1": 0, "E2": 0, "E3": 5}
-    pantalla = clientes[1].get(detalle).content.decode()
-    assert texto(elemento(pantalla, "[data-mensajes]")) == (
-        "Ese formulario ya se había enviado: no se registró otra devolución."
-    )
+    # El que perdió ve el mensaje informativo; el que registró, su mensaje de éxito.
+    assert mensajes_con_su_nivel(clientes[1].get(detalle).content.decode()) == [
+        (
+            "Ese formulario ya se había enviado: no se registró otra devolución. Para registrar "
+            "otra, abre el formulario de nuevo.",
+            "info",
+        )
+    ]
+    assert mensajes_con_su_nivel(clientes[0].get(detalle).content.decode()) == [
+        ("Devolución registrada: lo devuelto volvió a quedar por pedir.", "success")
+    ]

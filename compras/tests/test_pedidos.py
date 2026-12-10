@@ -17,6 +17,7 @@ from compras import bolsa, comprometido, cotizaciones, empresas, pedidos, provee
 from compras.cotizaciones import Precio
 from compras.models import EstadoDePedido, EstadoDeRenglon, EstadoDeRequisicion, Pedido
 from compras.tests.utiles import MOTIVO_DE_AUTORIZACION, arboleda
+from cuentas import doble_envio
 from cuentas.acciones import Accion
 from cuentas.models import Cambio, Rol
 from obras import avisos
@@ -371,20 +372,23 @@ def test_se_puede_pedir_parte_de_un_renglon_y_el_resto_sigue_por_pedir(g, cemex,
 
 def test_el_mismo_token_emite_el_pedido_una_sola_vez(g, cemex, robledo):
     """Un doble clic o una recarga repiten el formulario con el mismo token: con 10 por pedir y 4
-    pedidos, repetirlo no emite un segundo pedido de 4."""
+    pedidos, repetirlo no emite un segundo pedido de 4. El segundo sale con `YaSeEnvio`, con el
+    pedido que creó el primero, y el registro común dice que ese formulario ya se envió."""
     (renglon,) = _requisitar(g, g.muros(1), "MAT-CEM", "10")
     _cotizar(g, cemex, Precio(g.insumo("MAT-CEM"), D("195")))
     token = uuid.uuid4()
     a_pedir = [pedidos.Renglon(renglon, D("4"), D("195"))]
 
     primero = pedidos.crear(g.compras, g.obra, cemex, robledo, a_pedir, token=token)
-    segundo = pedidos.crear(g.compras, g.obra, cemex, robledo, a_pedir, token=token)
+    with pytest.raises(doble_envio.YaSeEnvio) as segundo:
+        pedidos.crear(g.compras, g.obra, cemex, robledo, a_pedir, token=token)
 
-    assert segundo == primero
+    assert segundo.value.registrado == primero.pk
     assert Pedido.objects.count() == 1
     renglon.refresh_from_db()
     assert (renglon.cantidad_pedida, renglon.por_pedir) == (D("4"), D("6"))
-    assert pedidos.ya_creado(g.obra, token) == primero
+    ya = doble_envio.preguntar(token, pedidos.formulario_nuevo(g.obra))
+    assert (ya.formulario, ya.registrado) == (pedidos.formulario_nuevo(g.obra), primero.pk)
 
 
 def test_otro_token_si_crea_otro_pedido(g, cemex, robledo):

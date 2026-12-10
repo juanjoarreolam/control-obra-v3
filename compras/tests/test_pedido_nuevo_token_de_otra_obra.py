@@ -1,13 +1,13 @@
 """El pedido nuevo contesta «El formulario caducó» al token que ya creó un pedido en otra obra
 (spec #845, N3; ticket #858), como Devolver: el token es único en la base y antes el alta chocaba
-con un error 500.
+con un error 500. Desde la spec #61 (ticket #66) el token está en el registro común de formularios
+ya enviados (`cuentas.doble_envio`): el del pedido nuevo de otra obra es de otro formulario.
 
 Solo se alcanza mandando a mano el token a otra dirección: cada apertura trae uno nuevo y el
 formulario envía a su propia obra. La obra A (Bosques Arboleda) y la obra B (Los Fresnos) piden
 cemento a Cemex: 10 bultos en A y 7 en B, en Muros del Edificio 1.
 """
 
-import re
 import uuid
 from decimal import Decimal as D
 
@@ -19,6 +19,7 @@ from compras import cotizaciones, empresas, pedidos, proveedores, requisiciones
 from compras.cotizaciones import Precio
 from compras.models import Pedido
 from compras.tests.utiles import arboleda
+from cuentas import doble_envio
 from obras.tests.utiles import crear_administrador
 from tests.elementos import elemento, texto
 from tests.envio import como_datos, lo_que_manda
@@ -151,30 +152,26 @@ def test_un_envio_sin_token_o_con_uno_que_no_se_entiende_caduca(client, b, cemex
 
 
 def test_crear_con_el_token_de_un_pedido_de_otra_obra_se_rechaza(a, b, cemex, robledo):
-    token = pedidos.crear(
-        a.compras, a.obra, cemex, robledo, pedidos.propuesta(a.obra, cemex), token=uuid.uuid4()
-    ).token
+    token = uuid.uuid4()
+    pedidos.crear(a.compras, a.obra, cemex, robledo, pedidos.propuesta(a.obra, cemex), token=token)
 
-    with pytest.raises(pedidos.PedidoRechazado) as rechazo:
+    with pytest.raises(doble_envio.Caduco) as rechazo:
         pedidos.crear(
             b.compras, b.obra, cemex, robledo, pedidos.propuesta(b.obra, cemex), token=token
         )
 
     assert str(rechazo.value) == CADUCO
-
     assert not Pedido.objects.filter(obra=b.obra).exists()
     b.renglon.refresh_from_db()
     assert b.renglon.por_pedir == D("7")
 
 
-def test_otro_choque_al_guardar_el_pedido_no_se_lee_como_formulario_caducado(
-    monkeypatch, a, b, cemex, robledo
-):
-    """«Caducó» es solo para el token de un pedido de otra obra, como en Devolver: si el alta
-    chocara por otra causa (hoy no hay otra: el folio nace vacío), el error sigue su curso."""
-    de_a = pedidos.crear(
-        a.compras, a.obra, cemex, robledo, pedidos.propuesta(a.obra, cemex), token=uuid.uuid4()
-    )
+def test_un_pedido_que_no_se_pudo_guardar_no_deja_apartado_su_token(monkeypatch, a, cemex, robledo):
+    """Si el alta del pedido choca por otra causa, el error sigue su curso, no se lee como
+    «caducó», y el token apartado se deshace con la operación: el mismo formulario, después, crea
+    su pedido."""
+    token = uuid.uuid4()
+    crear = Pedido.objects.create
 
     def choca(**campos):
         raise IntegrityError("otra restricción del pedido")
@@ -183,10 +180,13 @@ def test_otro_choque_al_guardar_el_pedido_no_se_lee_como_formulario_caducado(
 
     with pytest.raises(IntegrityError, match="otra restricción del pedido"):
         pedidos.crear(
-            b.compras, b.obra, cemex, robledo, pedidos.propuesta(b.obra, cemex), token=uuid.uuid4()
+            a.compras, a.obra, cemex, robledo, pedidos.propuesta(a.obra, cemex), token=token
         )
-    # Control: el mismo choque con el token del pedido de la obra A sí es «caducó».
-    with pytest.raises(pedidos.PedidoRechazado, match=re.escape(CADUCO)):
-        pedidos.crear(
-            b.compras, b.obra, cemex, robledo, pedidos.propuesta(b.obra, cemex), token=de_a.token
-        )
+
+    assert doble_envio.preguntar(token, pedidos.formulario_nuevo(a.obra)) is None
+    # Control: sin el choque, el mismo token crea el pedido y queda apartado con él.
+    monkeypatch.setattr(Pedido.objects, "create", crear)
+    pedido = pedidos.crear(
+        a.compras, a.obra, cemex, robledo, pedidos.propuesta(a.obra, cemex), token=token
+    )
+    assert doble_envio.preguntar(token, pedidos.formulario_nuevo(a.obra)).registrado == pedido.pk
