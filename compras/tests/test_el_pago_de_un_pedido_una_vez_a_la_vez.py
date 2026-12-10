@@ -14,7 +14,6 @@ import re
 from decimal import Decimal as D
 
 import pytest
-from django.test import Client
 from django.urls import reverse
 
 from compras import pagos
@@ -46,14 +45,11 @@ def ca1():
 
 
 @pytest.fixture
-def clientes(ca1) -> list[Client]:
+def clientes(ca1):
     """Dos clientes de contabilidad, cada uno con su sesión."""
     contabilidad = crear_usuario("contabilidad")
     asignar(contabilidad, "contabilidad", ca1.obra)
-    juntos = [Client(), Client()]
-    for cliente in juntos:
-        cliente.force_login(contabilidad)
-    return juntos
+    return hilos.dos_clientes(contabilidad)
 
 
 def _url(pedido) -> str:

@@ -9,7 +9,6 @@ es de 3 bultos a $215.00, del 1 de agosto de 2026."""
 from decimal import Decimal as D
 
 import pytest
-from django.test import Client
 from django.urls import reverse
 
 from compras import previas, saldo
@@ -30,11 +29,8 @@ def g():
 
 
 @pytest.fixture
-def clientes(g) -> list[Client]:
-    clientes = [Client(), Client()]
-    for cliente in clientes:
-        cliente.force_login(g.compras)
-    return clientes
+def clientes(g):
+    return hilos.dos_clientes(g.compras)
 
 
 @pytest.fixture

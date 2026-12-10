@@ -38,14 +38,6 @@ YA_ENVIADO = una_vez.YA_ENVIADO
 NADA_POR_PEDIR = "No hay nada listo para pedir a Materiales CIMA."
 
 
-def _clientes(g) -> list[Client]:
-    """Dos clientes de compras, cada uno con su sesión: como dos pestañas o dos reintentos."""
-    clientes = [Client(), Client()]
-    for cliente in clientes:
-        cliente.force_login(g.compras)
-    return clientes
-
-
 def _abierto(cliente, g, proveedor, cantidad: str) -> dict[str, list[str]]:
     envio = envio_al_abrir(cliente, una_vez._url(g, proveedor))
     return envio | {cantidad_en_el_pedido_nuevo(g.renglon): [cantidad]}
@@ -71,7 +63,7 @@ def _el_primero_termina_tras_la_pregunta_del_segundo(monkeypatch, clientes, url,
 
 
 def test_dos_clientes_a_la_vez_con_el_mismo_formulario_crean_solo_ca_1(monkeypatch, a, cima):
-    clientes = _clientes(a)
+    clientes = hilos.dos_clientes(a.compras)
     url = una_vez._url(a, cima)
     envio = _abierto(clientes[0], a, cima, "4")
     detenido = hilos.detener(monkeypatch, comprometido, "apartar")
@@ -97,7 +89,7 @@ def test_dos_clientes_a_la_vez_con_el_mismo_formulario_crean_solo_ca_1(monkeypat
 def test_si_el_primero_pide_los_10_tras_la_pregunta_del_segundo_este_ve_el_mensaje(
     monkeypatch, a, cima
 ):
-    clientes = _clientes(a)
+    clientes = hilos.dos_clientes(a.compras)
     url = una_vez._url(a, cima)
     envio = _abierto(clientes[0], a, cima, "10")
 
@@ -118,7 +110,7 @@ def test_si_el_primero_pide_8_tras_la_pregunta_del_segundo_este_ve_el_mensaje_y_
 ):
     """Al segundo, con 8 en el formulario y ya solo 2 por pedir, el formulario lo rechazaría
     («Rebasa lo por pedir: 2 bulto.»): antes de mostrarlo, la pantalla vuelve a preguntar."""
-    clientes = _clientes(a)
+    clientes = hilos.dos_clientes(a.compras)
     url = una_vez._url(a, cima)
     envio = _abierto(clientes[0], a, cima, "8")
 

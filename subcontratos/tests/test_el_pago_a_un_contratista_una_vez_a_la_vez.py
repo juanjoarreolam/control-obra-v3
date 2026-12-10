@@ -13,7 +13,6 @@ import datetime
 from decimal import Decimal as D
 
 import pytest
-from django.test import Client
 from django.urls import reverse
 
 from obras.tests.utiles import asignar, crear_usuario
@@ -64,14 +63,11 @@ def estimacion_1(obra, control, residente, direccion, muros, c1, time_machine, a
 
 
 @pytest.fixture
-def clientes(obra) -> list[Client]:
+def clientes(obra):
     """Dos clientes de contabilidad, cada uno con su sesión."""
     contabilidad = crear_usuario("contabilidad")
     asignar(contabilidad, "contabilidad", obra)
-    juntos = [Client(), Client()]
-    for cliente in juntos:
-        cliente.force_login(contabilidad)
-    return juntos
+    return hilos.dos_clientes(contabilidad)
 
 
 def test_el_mismo_formulario_desde_dos_clientes_a_la_vez_registra_un_solo_pago(

@@ -14,7 +14,6 @@ Edificio 2 (6) y Edificio 3 (5), y 0.8 m3 de arena (`cemento_en_tres_lotes`).
 from decimal import Decimal as D
 
 import pytest
-from django.test import Client
 
 from almacen import libro
 from compras.models import EstadoDePedido
@@ -37,11 +36,7 @@ g, almacenista, cemex, robledo, ca_1 = (
 
 @pytest.fixture
 def clientes(almacenista):
-    """Dos clientes con la sesión del almacenista: uno por envío."""
-    dos = [Client(), Client()]
-    for cliente in dos:
-        cliente.force_login(almacenista)
-    return dos
+    return hilos.dos_clientes(almacenista)
 
 
 def _mandar(cliente, url, datos):

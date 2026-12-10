@@ -7,7 +7,6 @@ también va en bultos; Cumbres tiene 2 bultos en su almacén."""
 from decimal import Decimal as D
 
 import pytest
-from django.test import Client
 from django.urls import reverse
 
 from almacen import libro
@@ -45,11 +44,8 @@ def cemento(g):
 
 
 @pytest.fixture
-def clientes(g) -> list[Client]:
-    clientes = [Client(), Client()]
-    for cliente in clientes:
-        cliente.force_login(g.almacenista)
-    return clientes
+def clientes(g):
+    return hilos.dos_clientes(g.almacenista)
 
 
 def _url(g) -> str:

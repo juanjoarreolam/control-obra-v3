@@ -9,7 +9,6 @@ Edificio 1: la existencia queda en 7 y hay 3 por devolver."""
 from decimal import Decimal as D
 
 import pytest
-from django.test import Client
 from django.urls import reverse
 
 from almacen import libro, salidas
@@ -37,11 +36,8 @@ def salida(g, cemento):
 
 
 @pytest.fixture
-def clientes(g) -> list[Client]:
-    clientes = [Client(), Client()]
-    for cliente in clientes:
-        cliente.force_login(g.almacenista)
-    return clientes
+def clientes(g):
+    return hilos.dos_clientes(g.almacenista)
 
 
 @pytest.fixture

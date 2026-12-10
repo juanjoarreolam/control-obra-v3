@@ -16,12 +16,18 @@ from django.urls import reverse
 from pagos.tests.casos_de_las_fechas import HOY, Fechas
 from tests.a_la_hora import a_las
 from tests.elementos import elemento
-from tests.enviar_una_vez import declaradas, fuera_de_las_protegidas, plantillas, revisar
+from tests.enviar_una_vez import (
+    CAMPO,
+    MARCA,
+    SCRIPT,
+    declaradas,
+    fuera_de_las_protegidas,
+    plantillas,
+    revisar,
+)
 from tests.envio import PROTEGIDO
 
 pytestmark = pytest.mark.django_db
-
-MARCA, CAMPO, SCRIPT = "data-enviar-una-vez", "data-token-del-registro", "js/enviar-una-vez"
 
 
 @pytest.fixture
@@ -65,7 +71,7 @@ def test_a_quien_registra_pagos_las_dos_pantallas_traen_la_marca_el_campo_y_el_s
     assert revisar(html) == []
     formulario = elemento(elemento(html, "[data-registrar-pago]"), PROTEGIDO)
     assert CAMPO in formulario
-    assert SCRIPT in html
+    assert SCRIPT.search(html)
 
 
 @pytest.mark.parametrize("cual", ["del pedido", "del contrato"])
@@ -86,10 +92,10 @@ def test_mover_la_fecha_de_vencimiento_usa_la_plantilla_comun_sin_marca_campo_ni
     assert "_formulario.html" in {plantilla.name for plantilla in respuesta.templates}
     html = respuesta.content.decode()
     assert 'name="fecha"' in elemento(html, "[data-mover-vencimiento]")
-    assert MARCA not in html and CAMPO not in html and SCRIPT not in html
+    assert MARCA not in html and CAMPO not in html and not SCRIPT.search(html)
     # Control: los pagos del pedido de esa factura, al mismo usuario, sí los traen.
     del_pedido = _pantalla(client, c.contabilidad, _pagos(c)["del pedido"])
-    assert MARCA in del_pedido and CAMPO in del_pedido and SCRIPT in del_pedido
+    assert MARCA in del_pedido and CAMPO in del_pedido and SCRIPT.search(del_pedido)
 
 
 def test_el_parametro_en_otra_plantilla_pone_roja_la_guarda():
