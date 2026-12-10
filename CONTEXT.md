@@ -315,7 +315,7 @@ Compromiso de compra emitido a un proveedor, a nombre de una empresa, con renglo
 _Avoid_: Orden de compra, OC
 
 **Renglón de pedido**:
-Lo pedido de un origen del pedido: un insumo en una partida de control y un lote (o un artículo de la bolsa de la obra), con su cantidad, su precio y su IVA. Es lo que se aparta de lo por pedir, se recibe y vuelve a quedar por pedir. Un pedido lleva más de uno del mismo insumo, partida de control y lote cuando vienen de requisiciones distintas; al leerse no se separan: el pedido se lee por insumo, lote y partida de control, y de cada insumo dice una sola vez de qué requisiciones viene.
+Lo pedido de un origen del pedido: un insumo en una partida de control y un lote (o un artículo), con su cantidad, su precio y su IVA. Es lo que se aparta de lo por pedir, se recibe y vuelve a quedar por pedir. Un pedido lleva más de uno del mismo insumo, partida de control y lote cuando vienen de requisiciones distintas; al leerse no se separan: el pedido se lee por insumo, lote y partida de control, y de cada insumo dice una sola vez de qué requisiciones viene.
 
 **Insumo del pedido**:
 Lo que un pedido lleva de un insumo: la suma de sus renglones de pedido, en la unidad y al precio de su cotización, con un solo IVA. Es la línea que el proveedor ve en el PDF y la que el almacenista recibe y devuelve.
@@ -329,8 +329,12 @@ _Avoid_: Redondeo de IVA (no es solo de centavos)
 La clave del catálogo del SAT (p. ej. «G01 Adquisición de mercancías») con la que un pedido o una solicitud de cotización le dice al proveedor cómo timbrar su factura; compras la elige en cada uno, con el uso habitual de la empresa como propuesta, y es opcional. En el pedido queda fija al crearlo. Solo se imprime: la app no la compara con la factura que llega.
 
 **Origen del pedido**:
-Lo que pide un renglón de pedido: un renglón de requisición o un artículo de la bolsa de la obra.
+Lo que pide un renglón de pedido: un renglón de requisición o un artículo.
 _Avoid_: Origen (a secas: es el almacén que envía un traspaso)
+
+**Artículo**:
+Lo que se pide en texto libre, con su unidad, contra una bolsa: la de la obra o la de indirectos; no es un insumo de Opus ni pasa por una requisición. Quien ve todas las requisiciones ve todos los artículos; quien ve los montos de la bolsa de la obra ve además todos los de esa bolsa, para saber de qué sale lo comprometido; los demás ven solo los que pidieron.
+_Avoid_: Insumo (es de Opus), artículo de la bolsa (a secas, cuando puede ser de cualquiera de las dos)
 
 **Por pedir**:
 Lo que falta de un origen del pedido para quedar en pedidos vigentes. Vuelve a quedar por pedir lo de un pedido rechazado o cancelado, el faltante de un pedido cerrado con faltante y lo devuelto al proveedor.
