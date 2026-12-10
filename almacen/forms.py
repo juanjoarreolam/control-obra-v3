@@ -6,6 +6,7 @@ from almacen import unidades
 from almacen.models import UnidadDeCompra
 from almacen.traspasos import PorEnviar
 from almacen.unidades import arranca_en
+from cuentas import doble_envio
 
 
 def opcion_de_opus(insumo) -> tuple[str, str]:
@@ -340,9 +341,10 @@ class FormularioDeSalidaPorConcepto(_EnvioDeSalida):
         }
 
 
-class FormularioDeDevolucion(forms.Form):
+class FormularioDeDevolucion(doble_envio.ConToken):
     """Cuánto regresa del frente, en la unidad de la salida (`unidad`, su nombre, para la
-    etiqueta)."""
+    etiqueta). Lleva el token del registro común (`cuentas.doble_envio.ConToken`), nuevo cada vez
+    que se abre la salida: repetir el envío no devuelve otra vez (`salidas.devolver`)."""
 
     cantidad = forms.DecimalField(
         min_value=Decimal("0.0000000001"),

@@ -22,6 +22,7 @@ from presupuesto.tests.utiles import (
 from tests.capturas import botones_de_maximo, capturas, topes
 from tests.elementos import elemento
 from tests.enviados import IDS, NO_EXISTE, NO_SE_LEEN
+from tests.envio import PROTEGIDO, como_datos, envio_al_abrir, lo_que_manda
 
 pytestmark = pytest.mark.django_db
 
@@ -169,9 +170,11 @@ def test_el_almacenista_registra_una_devolucion_al_almacen(client, g):
     client.force_login(g.almacenista)
 
     detalle = client.get(reverse("almacen:salida", args=[salida.pk])).content.decode()
-    client.post(reverse("almacen:devolver", args=[salida.pk]), {"cantidad": "1.5", "nota": ""})
+    # Cada devolución, con la salida abierta de nuevo: un mismo formulario devuelve una vez.
+    devolver = reverse("almacen:devolver", args=[salida.pk])
+    client.post(devolver, {**_devolucion_abierta(client, salida), "cantidad": "1.5"})
     de_mas = client.post(
-        reverse("almacen:devolver", args=[salida.pk]), {"cantidad": "3", "nota": ""}, follow=True
+        devolver, {**_devolucion_abierta(client, salida), "cantidad": "3"}, follow=True
     )
 
     assert "Devolver al almacén" in detalle
@@ -180,6 +183,12 @@ def test_el_almacenista_registra_una_devolucion_al_almacen(client, g):
     # El mensaje del rechazo, no el párrafo del formulario, que siempre dice lo que queda.
     rechazo = "No se devuelve más de lo que salió. Quedan 2.5 bulto por devolver."
     assert rechazo in " ".join(de_mas.content.decode().split())
+
+
+def _devolucion_abierta(client, salida) -> dict[str, list[str]]:
+    """Lo que manda el formulario de la devolución al almacén de una apertura de la salida, con
+    su token."""
+    return envio_al_abrir(client, reverse("almacen:salida", args=[salida.pk]))
 
 
 def test_una_devolucion_que_el_almacen_rechaza_se_explica_en_la_salida(client, g):
@@ -194,7 +203,7 @@ def test_una_devolucion_que_el_almacen_rechaza_se_explica_en_la_salida(client, g
 
     respuesta = client.post(
         reverse("almacen:devolver", args=[salida.pk]),
-        {"cantidad": "0.0000001", "nota": ""},
+        {**_devolucion_abierta(client, salida), "cantidad": "0.0000001"},
         follow=True,
     )
 
@@ -356,7 +365,8 @@ def test_la_devolucion_al_almacen_trae_lo_por_devolver_como_maximo(client, g):
     assert [(u["tope"], u["cifra"], u["opus"]) for u in captura] == [
         ("150", "150", "= 3 bulto de Opus")
     ]
-    client.post(reverse("almacen:devolver", args=[salida.pk]), {"cantidad": "150", "nota": ""})
+    envio = como_datos(lo_que_manda(detalle, PROTEGIDO))
+    client.post(reverse("almacen:devolver", args=[salida.pk]), {**envio, "cantidad": "150"})
 
     assert salidas.por_devolver(salida) == 0
     assert libro.existencia(cemento) == D("10")
