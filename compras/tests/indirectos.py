@@ -135,8 +135,8 @@ class Caso:
         """B-3, lo que queda cotizado a Cemex."""
         return self._pedir(pedidos.propuesta(self.g.obra, self.cemex))
 
-    def ca_3(self, b4: ArticuloDeLaBolsa) -> Pedido:
-        """B-4, cotizado a Cemex a $300.00, solo."""
+    def pedido_de_b4(self, b4: ArticuloDeLaBolsa) -> Pedido:
+        """B-4, cotizado a Cemex a $300.00, solo: CA-3 si va después de CA-1 y CA-2."""
         cotizaciones.capturar(self.g.compras, self.g.obra, self.cemex, [Precio(b4, D("300"))])
         propuesta = pedidos.propuesta(self.g.obra, self.cemex)
         return self._pedir([r for r in propuesta if r.fila == b4])

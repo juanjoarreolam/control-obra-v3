@@ -128,7 +128,7 @@ def test_lo_de_indirectos_no_rebasa_la_bolsa_de_la_obra_y_lo_de_la_bolsa_si(caso
     for quien in (g.direccion, otro_de_compras, g.compras):
         assert _rebasada(quien) == []
     # Control: B-4 lleva lo comprometido a $420.00, sobre los $374.40288 de la bolsa.
-    ca_3 = caso.ca_3(datos.botas(g))
+    ca_3 = caso.pedido_de_b4(datos.botas(g))
     assert bolsa.de(g.obra).comprometido == D("420.00")
     assert _rebasada(g.direccion) == [f"{REBASADA} con el {ca_3}."]
     assert _rebasada(otro_de_compras) == [f"{REBASADA} con el {ca_3}."]
@@ -138,7 +138,7 @@ def test_con_la_bolsa_ya_rebasada_un_pedido_solo_de_indirectos_no_vuelve_a_avisa
     g = caso.g
     caso.cotizar()
     caso.ca_1()
-    ca_2 = caso.ca_3(datos.botas(g))  # B-4 solo, antes que B-3: la rebasa
+    ca_2 = caso.pedido_de_b4(datos.botas(g))  # B-4 solo, antes que B-3: la rebasa
     assert _rebasada(g.direccion) == [f"{REBASADA} con el {ca_2}."]
     escobas = datos.escobas(g, s)
     cotizaciones.capturar(g.compras, g.obra, caso.cemex, [Precio(escobas, D("45"))])
