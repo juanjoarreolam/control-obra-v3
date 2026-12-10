@@ -26,7 +26,6 @@
     {% if form.demasiados_campos %}<p class="mensaje mensaje--warning" role="alert" data-demasiados-campos>Este pedido lleva {{ form.campos_del_envio|cifra }} campos y en un envío caben {{ form.tope_de_campos|cifra }}: pon en 0 el «Total» de algún insumo y pídelo en otro pedido.</p>{% endif %}
     <div data-errores-del-pedido>
       {{ form.non_field_errors }}
-      {{ form.token.errors }}
     </div>
     <div class="campos">
       <div data-empresa>{{ form.empresa.as_field_group }}</div>

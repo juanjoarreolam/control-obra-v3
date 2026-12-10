@@ -1,11 +1,15 @@
 """Salidas del almacén a la obra y devoluciones al almacén.
 
-    registrar(quien, insumo, partida, cantidad, *, recibe, unidad=None, nota="", fotos=())
-        -> Salida
+    registrar(quien, insumo, partida, cantidad, *, recibe, unidad=None, nota="", fotos=(),
+              token=None) -> Salida                 # token: del registro común
     registrar_envio(quien, insumo, {partida: cantidad}, *, recibe, unidad=None, nota="",
-                    fotos=()) -> [Salida]           # una por partida, todo o nada
+                    fotos=(), token=None) -> [Salida]  # una por partida, todo o nada
+    formulario_de_la_salida_a_una_partida(obra_pk) -> Formulario      # los suyos en el registro
+    formulario_de_la_salida_a_varios_conceptos(obra_pk) -> Formulario  # común
     de_la_obra(obra) -> QuerySet[Salida]            # la más reciente primero; `con_fotos`
-    devolver(quien, salida, cantidad, *, nota="") -> DevolucionAlAlmacen  # en su unidad
+    devolver(quien, salida, cantidad, *, nota="", token=None)
+        -> DevolucionAlAlmacen                      # en su unidad; token: del registro común
+    formulario_de_la_devolucion(salida) -> Formulario  # el suyo en el registro común
     por_devolver(salida) -> Decimal                 # lo que salió menos lo devuelto, en su unidad
     explotado(partida, insumo) -> Decimal | None    # su explosión en la partida, sin anidadas
     propuestas(insumo, maximo=10) -> [PartidaDeControl]  # de dónde vino: la más reciente primero
@@ -32,6 +36,16 @@ salvo el residuo de convertir, la última partida se lleva lo que queda. Lo que 
 la partida admite cargos, su explosión, lo cargado y el saldo) el envío lo lee una vez para todas
 (`trabajo.en_fila`): sus consultas no crecen con sus partidas.
 
+Las dos llevan el token del registro común de formularios ya enviados (`cuentas.doble_envio`,
+ADR 0032), y lo apartan como lo primero, antes de confirmar las fotos: no tienen documento que
+bloquear antes. Cada una tiene su formulario, la salida a una partida de la obra y la salida a
+varios conceptos de la obra (`formulario_de_la_salida_a_una_partida`,
+`formulario_de_la_salida_a_varios_conceptos`), que en la pantalla de la salida cuentan como el
+mismo: la pantalla pregunta por los dos. La salida a una partida anota la salida, a la que lleva el
+segundo envío; la de varios conceptos no anota nada, porque lleva a la lista. Un token que su
+formulario ya apartó no registra otra vez (`doble_envio.YaSeEnvio`); el de otro formulario,
+caducó (`doble_envio.Caduco`). Sin token registran como siempre.
+
 Las dos corren en la unidad de trabajo del almacén (`libro.unidad_de_trabajo`) con su insumo:
 dos salidas a la vez se forman en fila y la segunda decide si queda fuera de explosión viendo
 ya a la primera; la devolución bloquea antes su salida (el documento), así dos devoluciones de
@@ -40,7 +54,12 @@ la misma salida no devuelven más de lo que salió.
 La **devolución al almacén** es el sobrante del frente que regresa: se registra contra su
 salida, entra al costo de esa salida (así no mueve el costo promedio de lo demás) y resta de su
 partida y su lote. Devolver todo lo que queda de una salida regresa lo que salió menos lo ya
-devuelto. Lo cargado a cada partida es `almacen.libro.cargado`.
+devuelto. Lo cargado a cada partida es `almacen.libro.cargado`. Su formulario lleva el token del
+registro común de formularios ya enviados (`cuentas.doble_envio`, ADR 0032): es «la devolución
+al almacén de esa salida» (`formulario_de_la_devolucion`), y la devolución lo aparta justo
+después de tomar el candado de la salida. Un token que ese formulario ya apartó no devuelve otra
+vez (`doble_envio.YaSeEnvio`); el de otro formulario, caducó (`doble_envio.Caduco`). Sin token
+devuelve como siempre.
 
 **Fotos** (spec #1): la salida y el envío llevan, si el almacenista quiere, de cero a cinco
 fotos (`fotos`: las fichas de las subidas al bucket, `archivos`), como la captura de avance.
@@ -48,12 +67,12 @@ Más de cinco se rechaza antes de todo; la ficha que va dos veces es la misma fo
 vez. Cada ficha se confirma con el almacenamiento antes de tomar la unidad de trabajo (con el
 insumo bloqueado no se llama a la red), y solo sirve la de una subida con el prefijo de la obra
 del insumo (`prefijo_de_fotos`): la de otra obra se rechaza. Las fotos nunca impiden sacar
-material: la que ya lleva otra salida sirve igual (el formulario que se manda dos veces se
-registra dos veces). Las claves se guardan en la misma transacción: si la salida o el envío se
-rechazan, no queda ninguna foto y las fichas sirven para intentarlo de nuevo. En un envío, cada
-salida lleva las mismas fotos. Si el almacenamiento no respondió, el rechazo es
-`SinAlmacenamiento`: la pantalla que vuelve a pintar el formulario no le pregunta otra vez por
-las fotos.
+material: la que ya lleva otra salida sirve igual. La ficha no hace de token: lo que evita
+registrar dos veces el mismo formulario es su token. Las claves se guardan en la misma
+transacción: si la salida o el envío se rechazan, no queda ninguna foto y las fichas sirven para
+intentarlo de nuevo. En un envío, cada salida lleva las mismas fotos. Si el almacenamiento no
+respondió, el rechazo es `SinAlmacenamiento`: la pantalla que vuelve a pintar el formulario no le
+pregunta otra vez por las fotos.
 
 **Propuestas**: si el material vino de una requisición, la salida propone su partida y su
 lote. `almacen` no conoce las requisiciones (están arriba, en `compras`): compras registra
@@ -77,6 +96,7 @@ import archivos
 from almacen import libro, unidades
 from almacen.cifras import exacta
 from almacen.models import DevolucionAlAlmacen, FotoDeSalida, Salida, TipoDeDocumento
+from cuentas import doble_envio
 from cuentas.models import Contratista
 from presupuesto import vigente
 from presupuesto.models import Insumo, PartidaDeControl
@@ -87,6 +107,11 @@ CERO = Decimal(0)
 FOTOS = 5  # cuántas lleva a lo más una salida (o un envío)
 
 _MAXIMO_DE_PROPUESTAS = 10
+
+# Las clases de sus formularios en el registro común de formularios ya enviados.
+_SALIDA_A_UNA_PARTIDA = "salida a una partida"
+_SALIDA_A_VARIOS_CONCEPTOS = "salida a varios conceptos"
+_DEVOLUCION_AL_ALMACEN = "devolución al almacén"
 
 FuenteDePropuestas = Callable[[Insumo], Iterable[PartidaDeControl]]
 _fuentes_de_propuestas: dict[str, FuenteDePropuestas] = {}
@@ -105,12 +130,28 @@ class SinAlmacenamiento(SalidaRechazada):
 
 @transaction.atomic
 def registrar(
-    quien, insumo, partida, cantidad: Decimal, *, recibe, unidad=None, nota="", fotos=()
+    quien,
+    insumo,
+    partida,
+    cantidad: Decimal,
+    *,
+    recibe,
+    unidad=None,
+    nota="",
+    fotos=(),
+    token=None,
 ) -> Salida:
     """Saca `cantidad` (en `unidad`, o en la de Opus si es None) del insumo y la carga a
     `partida`, con sus `fotos` (fichas de subidas de la obra, a lo más `FOTOS`). Si con ella lo
     cargado a la partida rebasa su explosión (o el insumo no está en ella) se registra igual,
-    marcada «fuera de explosión»."""
+    marcada «fuera de explosión».
+
+    `token`: el de su formulario (`formulario_de_la_salida_a_una_partida`), que se aparta en el
+    registro común como lo primero, antes de confirmar las fotos; si ese formulario ya lo apartó,
+    lanza `doble_envio.YaSeEnvio` sin registrar nada, y si lo apartó otro, `doble_envio.Caduco`.
+    Anota la salida, a la que lleva el segundo envío. Un rechazo deshace lo apartado. Sin token no
+    aparta nada."""
+    doble_envio.apartar(token, formulario_de_la_salida_a_una_partida(insumo.obra_id), quien)
     fichas = _hasta_el_tope(fotos)
     _validar_partidas(insumo, [partida])
     _validar_unidad(insumo, unidad)
@@ -131,12 +172,13 @@ def registrar(
         )
         _guardar_fotos([salida], claves)
         unidades.anotar(insumo, TipoDeDocumento.SALIDA, unidad)
+    doble_envio.anotar(token, salida.pk)
     return salida
 
 
 @transaction.atomic
 def registrar_envio(
-    quien, insumo, cantidades: dict, *, recibe, unidad=None, nota="", fotos=()
+    quien, insumo, cantidades: dict, *, recibe, unidad=None, nota="", fotos=(), token=None
 ) -> list[Salida]:
     """Un envío a varios conceptos en sus lotes: una salida por cada partida de `cantidades`
     ({partida: cantidad}, en `unidad`), como las de `registrar` y en ese orden, todas con el
@@ -148,7 +190,11 @@ def registrar_envio(
     Lo que `registrar` lee por salida (si la partida admite cargos, su explosión, lo cargado y el
     saldo) se lee una vez para todas, y la unidad se anota una vez: por partida quedan la salida
     y su movimiento. Cada una decide «fuera de explosión» con lo cargado antes del envío (las
-    partidas no se repiten) y con lo que de verdad sale."""
+    partidas no se repiten) y con lo que de verdad sale.
+
+    `token`: el de su formulario (`formulario_de_la_salida_a_varios_conceptos`), que se aparta
+    como en `registrar`. No anota nada: el segundo envío lleva a la lista de salidas de la obra."""
+    doble_envio.apartar(token, formulario_de_la_salida_a_varios_conceptos(insumo.obra_id), quien)
     fichas = _hasta_el_tope(fotos)
     if not cantidades:
         raise SalidaRechazada("Anota cuánto sale a al menos una partida.")
@@ -239,14 +285,23 @@ def _sacar(
 
 
 @transaction.atomic
-def devolver(quien, salida: Salida, cantidad: Decimal, *, nota="") -> DevolucionAlAlmacen:
+def devolver(
+    quien, salida: Salida, cantidad: Decimal, *, nota="", token=None
+) -> DevolucionAlAlmacen:
     """Regresa al almacén `cantidad` (en la unidad de la salida) del sobrante del frente: vuelve
     a la existencia al costo de la salida y resta de su partida (y su lote). No se devuelve más
     de lo que salió menos lo ya devuelto. Se convierte por acumulados (lo devuelto hasta hoy
     más esta parte, menos lo devuelto), y devolver todo lo que queda regresa lo que salió (en la
     de Opus) menos lo ya devuelto: devolver toda la salida, de una vez o en partes, deja en cero
-    lo cargado, aunque la salida se haya llevado la existencia salvo el residuo de convertir."""
+    lo cargado, aunque la salida se haya llevado la existencia salvo el residuo de convertir.
+
+    `token`: el de su formulario (`formulario_de_la_devolucion`), que se aparta en el registro
+    común justo después del candado de la salida; si ese formulario ya lo apartó, lanza
+    `doble_envio.YaSeEnvio` sin devolver nada, y si lo apartó otro, `doble_envio.Caduco`. Un
+    rechazo deshace lo apartado. No anota nada: el segundo envío lleva a la salida. Sin token no
+    aparta nada."""
     Salida.objects.select_for_update(of=("self",)).filter(pk=salida.pk).exists()
+    doble_envio.apartar(token, formulario_de_la_devolucion(salida), quien)
     if cantidad is None or cantidad <= 0:
         raise SalidaRechazada("La cantidad que regresa debe ser mayor que cero.")
     with libro.unidad_de_trabajo([salida.insumo]) as trabajo:
@@ -286,6 +341,22 @@ def devolver(quien, salida: Salida, cantidad: Decimal, *, nota="") -> Devolucion
             salida.insumo, TipoDeDocumento.DEVOLUCION_AL_ALMACEN, salida.unidad_de_compra
         )
     return devolucion
+
+
+def formulario_de_la_devolucion(salida: Salida) -> doble_envio.Formulario:
+    """El formulario de la devolución al almacén de `salida`, en el registro común."""
+    return doble_envio.Formulario(_DEVOLUCION_AL_ALMACEN, salida.pk)
+
+
+def formulario_de_la_salida_a_una_partida(obra_pk: int) -> doble_envio.Formulario:
+    """El formulario de la salida a una partida de la obra `obra_pk`, en el registro común."""
+    return doble_envio.Formulario(_SALIDA_A_UNA_PARTIDA, obra_pk)
+
+
+def formulario_de_la_salida_a_varios_conceptos(obra_pk: int) -> doble_envio.Formulario:
+    """El formulario de la salida a varios conceptos de la obra `obra_pk`, en el registro
+    común."""
+    return doble_envio.Formulario(_SALIDA_A_VARIOS_CONCEPTOS, obra_pk)
 
 
 def por_devolver(salida: Salida) -> Decimal:

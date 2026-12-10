@@ -17,10 +17,14 @@ from pathlib import Path
 import pytest
 from django.apps import apps
 from django.conf import settings
+from django.db import models
+from django.test.utils import isolate_apps
 
+from tests import arquitectura
 from tests.arquitectura import (
     CAPAS,
     SIN_DJANGO,
+    Dependencia,
     desajustes_de_paquetes,
     violaciones_en_codigo,
     violaciones_en_modelos,
@@ -38,6 +42,18 @@ def test_el_codigo_respeta_el_sentido_unico():
 def test_los_modelos_respetan_el_sentido_unico():
     violaciones = violaciones_en_modelos()
     assert not violaciones, "\n".join(map(str, violaciones))
+
+
+def test_sin_decir_cuales_revisa_los_modelos_de_las_apps(monkeypatch):
+    # Con las capas al revés, cada liga de hoy hacia una app anterior viola el sentido único: la
+    # guarda de arriba sale vacía porque revisó los modelos de las apps, no porque no revisó
+    # ninguno.
+    monkeypatch.setattr(arquitectura, "CAPAS", CAPAS[::-1])
+
+    violaciones = violaciones_en_modelos()
+
+    assert Dependencia("compras", "obras", "compras.Pedido.obra") in violaciones
+    assert Dependencia("almacen", "presupuesto", "almacen.Salida.insumo") in violaciones
 
 
 def test_las_capas_son_las_apps_instaladas_en_ese_orden():
@@ -136,6 +152,41 @@ def test_permite_depender_de_las_capas_anteriores(tmp_path):
     )
 
     assert violaciones_en_codigo(tmp_path) == []
+
+
+@isolate_apps("cuentas", "obras")
+def test_falla_si_un_modelo_de_cuentas_liga_a_uno_de_otra_app():
+    # Como el registro común de formularios ya enviados (`cuentas.doble_envio`), que guarda el
+    # formulario como datos sueltos: ligar a la obra lo pondría rojo; a quien lo mandó, no.
+    class Persona(models.Model):
+        class Meta:
+            app_label = "cuentas"
+
+        def __str__(self) -> str:
+            return str(self.pk)
+
+    class Obra(models.Model):
+        class Meta:
+            app_label = "obras"
+
+        def __str__(self) -> str:
+            return str(self.pk)
+
+    class Enviado(models.Model):
+        persona = models.ForeignKey(Persona, on_delete=models.PROTECT)
+        obra = models.ForeignKey(Obra, on_delete=models.PROTECT)
+
+        class Meta:
+            app_label = "cuentas"
+
+        def __str__(self) -> str:
+            return str(self.pk)
+
+    violaciones = violaciones_en_modelos([Persona, Obra, Enviado])
+
+    assert [(v.origen, v.destino, v.donde) for v in violaciones] == [
+        ("cuentas", "obras", "cuentas.Enviado.obra")
+    ]
 
 
 # La regla de los paquetes sin Django, sobre un árbol sintético: cfdi no conoce a Django ni a las

@@ -12,24 +12,37 @@ formulario viene con él elegido y, a quien ve costos, con su saldo propuesto co
 documento de la tabla lleva su liga «Pagar» a la página con él; el elegido no, se marca, y el
 encabezado del registro lo nombra. Elegir otro es una carga normal: lo capturado se olvida y el
 monto vuelve a la propuesta del documento nuevo.
+
+El registro lleva el token del registro común de formularios ya enviados (`cuentas.doble_envio`,
+ADR 0032): su segundo envío, con el documento que sea, no registra otro pago y vuelve a los pagos
+del contrato, sin documento elegido, con el mensaje de los pagos (`compras.pagos.OTRO_PAGO`),
+sin validar nada más.
 """
 
 from django.contrib import messages
 from django.shortcuts import redirect, render
 from django.utils import timezone
 
-from compras.pagos import liga_a_pagos
+from compras.pagos import OTRO_PAGO, liga_a_pagos
+from cuentas import doble_envio
 from subcontratos import pagos, pantallas
 from subcontratos.forms import FormularioDePagoDelContrato
 from subcontratos.models import EstadoDeContrato
 
 
 def pagos_del_contrato(request, pk):
+    """Al llegar un envío, después del permiso y antes que nada más (el estado del contrato, el
+    formulario, el saldo del documento), pregunta si su formulario ya se envió; si sí, lo dice y
+    vuelve a los pagos del contrato. Antes de mostrar un rechazo, o de salir sin registrar, vuelve
+    a preguntar: el primer envío pudo terminar mientras tanto, y un rechazo nunca le gana al
+    mensaje."""
     elegido = pantallas.contrato(pk)
     obra = elegido.obra
-    registra = pantallas.PAGOS_DEL_CONTRATO.exigir(
-        request.user, obra, envia=request.method == "POST"
-    )
+    envia = request.method == "POST"
+    registra = pantallas.PAGOS_DEL_CONTRATO.exigir(request.user, obra, envia=envia)
+    enviado = _preguntar(request, elegido) if envia else None
+    if isinstance(enviado, doble_envio.YaSeEnvio):
+        return _ya_se_habia_enviado(request, elegido)
     cuenta = pagos.cuenta(elegido)
     ve_montos = pantallas.ve_montos(request.user, obra)
     form = None
@@ -41,18 +54,27 @@ def pagos_del_contrato(request, pk):
             propone=ve_montos,
             initial={"fecha": timezone.localdate()},
         )
-    if request.method == "POST":
-        if form is None:
-            messages.error(request, f"El {elegido.folio} no tiene qué pagar.")
-            return redirect("subcontratos:pagos", elegido.pk)
-        if form.is_valid():
+    if envia and form is not None:
+        if isinstance(enviado, doble_envio.Caduco):
+            # El token es de otro formulario: no se registra nada.
+            form.add_error(None, str(enviado))
+        elif form.is_valid():
             try:
                 pagos.registrar(request.user, elegido, **form.datos_del_pago)
-            except pagos.PagoRechazado as error:
+            except doble_envio.YaSeEnvio:
+                return _ya_se_habia_enviado(request, elegido)
+            except (doble_envio.Caduco, pagos.PagoRechazado) as error:
                 form.add_error(None, str(error))
             else:
                 messages.success(request, "Pago registrado.")
                 return redirect("subcontratos:pagos", elegido.pk)
+    if envia:
+        # No registró: antes del rechazo, o de salir, otra vez la pregunta.
+        if isinstance(_preguntar(request, elegido), doble_envio.YaSeEnvio):
+            return _ya_se_habia_enviado(request, elegido)
+        if form is None:
+            messages.error(request, f"El {elegido.folio} no tiene qué pagar.")
+            return redirect("subcontratos:pagos", elegido.pk)
     contexto = {
         "obra": obra,
         "contrato": elegido,
@@ -73,3 +95,16 @@ def pagos_del_contrato(request, pk):
         "ve_estimaciones": pantallas.ve_las_estimaciones(request.user, elegido),
     }
     return render(request, "subcontratos/pagos.html", contexto)
+
+
+def _preguntar(request, contrato):
+    """Lo que el registro común contesta del token que llegó en el envío a los pagos de
+    `contrato` (`doble_envio.preguntar`)."""
+    return doble_envio.preguntar(request.POST.get("token"), pagos.formulario(contrato))
+
+
+def _ya_se_habia_enviado(request, contrato):
+    """El segundo envío del formulario: el mensaje, informativo, y los pagos del contrato, sin
+    documento elegido."""
+    doble_envio.informar(request, OTRO_PAGO)
+    return redirect("subcontratos:pagos", contrato.pk)

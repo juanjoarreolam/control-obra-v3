@@ -12,6 +12,11 @@ con la ventana; al cambiar de unidad, el almacén convierte la cantidad y el pre
 pinta con el insumo de la compra (o con otro, con `?clave=`). Arranca en la última unidad con que
 se capturaron compras previas del insumo en la obra (`almacen.unidades.por_omision`); al
 corregir, en la capturada, rotulada si dejó de aplicar (`almacen.forms.selector_al_reabrir`).
+
+La captura nueva se guarda una sola vez (ADR 0032): su formulario lleva el token del registro común
+(`cuentas.doble_envio`), la marca de enviar una vez y el script del botón; el segundo envío del
+mismo formulario lleva a la lista de la obra con un mensaje informativo. Corregir y la carga por
+plantilla no lo llevan: corregir escribe sobre la misma compra y la carga se hace una vez por obra.
 """
 
 from dataclasses import dataclass, replace
@@ -32,9 +37,11 @@ from compras.acceso import COMPRAS_PREVIAS
 from compras.forms import (
     FormularioDeArchivoDePrevias,
     FormularioDeCompraPrevia,
+    FormularioDeCompraPreviaNueva,
     FormularioDeInsumoDePrevia,
 )
 from compras.models import CompraPrevia
+from cuentas import doble_envio
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
 from obras.models import Obra
@@ -111,19 +118,30 @@ def quitar(request, pk):
 
 
 def _captura(request, obra, elegida: CompraPrevia | None):
+    """Captura una compra previa nueva (`elegida` None) o corrige `elegida`. Solo la captura
+    nueva se protege contra el doble envío (ADR 0032): después del permiso y antes de elegir el
+    insumo y de validar, pregunta al registro común por su token; si el formulario ya se envió,
+    lleva a la lista con el mensaje, sin validar nada más. Corregir escribe sobre la misma compra y
+    no lleva token."""
+    nueva = elegida is None
+    envia = request.method == "POST"
+    respuesta = _preguntar(request, obra) if nueva and envia else None
+    if isinstance(respuesta, doble_envio.YaSeEnvio):
+        return _ya_enviada(request, obra)
     catalogo = previas.Catalogo.de(obra)
     eleccion = _eleccion(request, catalogo, elegida)
     contexto = {"obra": obra, "compra": elegida}
     if eleccion.insumo is None:
         contexto["eleccion"] = eleccion.form
-        return render(request, "compras/compra_previa.html", contexto)
+        return _pintada(request, obra, nueva, contexto)
     insumo = eleccion.insumo
     retirada = None
     if elegida and elegida.partida and catalogo.con_nombre(elegida.partida) is None:
         retirada = elegida.partida
     # La que se corrige, si sigue en su insumo.
     capturada = elegida if elegida and elegida.insumo_id == insumo.pk else None
-    form = FormularioDeCompraPrevia(
+    formulario = FormularioDeCompraPreviaNueva if nueva else FormularioDeCompraPrevia
+    form = formulario(
         request.POST or None,
         insumo=insumo,
         unidades=catalogo.unidades.get(insumo.pk, []),
@@ -132,9 +150,22 @@ def _captura(request, obra, elegida: CompraPrevia | None):
         capturada=capturada,
         initial=_inicial(elegida, capturada, insumo),
     )
-    if request.method == "POST" and form.is_valid():
+    if isinstance(respuesta, doble_envio.Caduco):
+        form.add_error(None, str(respuesta))
+    elif envia and form.is_valid():
         try:
-            guardada = previas.guardar(request.user, obra, form.datos(), elegida, catalogo=catalogo)
+            guardada = previas.guardar(
+                request.user,
+                obra,
+                form.datos(),
+                elegida,
+                catalogo=catalogo,
+                token=form.cleaned_data.get("token"),
+            )
+        except doble_envio.YaSeEnvio:
+            return _ya_enviada(request, obra)
+        except doble_envio.Caduco as caduco:
+            form.add_error(None, str(caduco))
         except previas.CompraRechazada as error:
             # La cantidad y el precio, bajo su campo; lo demás, con los generales.
             for e in error.errores:
@@ -146,12 +177,40 @@ def _captura(request, obra, elegida: CompraPrevia | None):
     contexto |= {
         "insumo": insumo,
         "form": form,
+        # La captura nueva: su formulario lleva el token, la marca de enviar una vez y el script.
+        "protegida": nueva,
         "otra_unidad": otra_unidad.enlaces(request, [insumo])[insumo.pk],
         "otro_insumo": f"{request.path}?clave=",
         # A los que el selector convierte al cambiar de unidad: los de la regla de las dos.
         "decimales": previas.DECIMALES_DE_LA_CANTIDAD,
         "decimales_del_precio": previas.DECIMALES_DEL_PRECIO,
     }
+    return _pintada(request, obra, nueva, contexto)
+
+
+_OTRA_COMPRA_PREVIA = (
+    "no se capturó otra compra previa. Para capturar otra, abre el formulario de nuevo."
+)
+
+
+def _preguntar(request, obra):
+    """Lo que contesta el registro común por el token de la captura nueva de `obra`."""
+    return doble_envio.preguntar(request.POST.get("token"), previas.formulario_de_la_nueva(obra))
+
+
+def _ya_enviada(request, obra):
+    """El segundo envío de la captura nueva: a la lista de la obra, con el mensaje informativo."""
+    doble_envio.informar(request, _OTRA_COMPRA_PREVIA)
+    return redirect("compras:previas", obra_pk=obra.pk)
+
+
+def _pintada(request, obra, nueva: bool, contexto: dict):
+    """La pantalla de captura, salvo que la captura nueva que llegó ya se haya enviado (otro envío
+    del mismo formulario terminó mientras tanto): antes de mostrar un rechazo se vuelve a
+    preguntar, y el mensaje le gana."""
+    envia = request.method == "POST"
+    if nueva and envia and isinstance(_preguntar(request, obra), doble_envio.YaSeEnvio):
+        return _ya_enviada(request, obra)
     return render(request, "compras/compra_previa.html", contexto)
 
 

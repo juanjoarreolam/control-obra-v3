@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block titulo %}Pagos del {{ contrato.folio }} · {{ obra.nombre }} · Control de Obra{% endblock %}
 
@@ -130,9 +131,10 @@
           <p class="tenue">En parcialidades: el anticipo o una estimación autorizada, hasta su saldo.</p>
           {% comment %}Qué se paga lo elige la liga «Pagar» de la tabla de arriba (`?documento=`) y lo nombra el encabezado: el registro paga el que trae escondido, el mismo.{% endcomment %}
           <div class="en-columnas">
-            {% include "_formulario.html" with boton="Registrar pago" %}
+            {% include "_formulario.html" with boton="Registrar pago" enviar_una_vez=True %}
           </div>
         </section>
+        <script src="{% static 'js/enviar-una-vez.js' %}" defer></script>
       {% endif %}
     </div>
 

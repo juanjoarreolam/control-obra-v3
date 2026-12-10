@@ -10,6 +10,10 @@ cuánto va a cada uno de sus conceptos en su lote y quién recibe, en un solo en
 `p=<partida>` → cuánto y quién recibe. La captura y el envío llevan, opcionales, de cero a cinco
 fotos (`salidas.FOTOS`), que el navegador sube directo al bucket (`subida_de_foto`, como las del
 avance); el detalle de la salida las muestra y la lista marca las salidas que llevan.
+
+La captura a una partida y la de varios conceptos llevan el token del registro común de
+formularios ya enviados (ADR 0032) y, en esta pantalla, cuentan como el mismo formulario: un envío
+que ya se registró no registra otra vez, en cualquiera de las dos direcciones (`nueva`).
 """
 
 import json
@@ -33,7 +37,7 @@ from almacen.forms import (
     FormularioDeSalidaPorConcepto,
 )
 from almacen.models import Salida, TipoDeDocumento
-from cuentas import enviados
+from cuentas import doble_envio, enviados
 from cuentas.models import Contratista
 from obras.models import Obra
 from presupuesto import ficha_del_lote, vigente
@@ -61,8 +65,17 @@ def lista(request, obra_pk):
 
 
 def nueva(request, obra_pk):
+    """Los pasos de la salida. Al llegar un envío, después del permiso y antes de decidir cuál de
+    los pasos se pinta, pregunta al registro común por su token: la salida a una partida y la de
+    varios conceptos de la obra cuentan como el mismo formulario, y la clase que lo apartó dice a
+    dónde lleva el segundo envío y con qué mensaje (`_ya_enviada`), sin validar nada más. Un
+    token de otro formulario se juzga en la captura: «caducó» (`_contestar`)."""
     obra = get_object_or_404(Obra, pk=obra_pk)
     ALMACEN.exigir(request.user, obra, envia=True)
+    if request.method == "POST":
+        respuesta = _preguntar(request, obra)
+        if isinstance(respuesta, doble_envio.YaSeEnvio):
+            return _ya_enviada(request, obra, respuesta)
     insumo = _elegido(request, "insumo", Insumo.objects.filter(obra=obra))
     if insumo is None:
         return _paso_insumo(request, obra)
@@ -114,21 +127,60 @@ def subida_de_foto(request, obra_pk):
 
 @require_POST
 def devolver(request, pk):
+    """Registra la devolución al almacén y vuelve a la salida, que abre el formulario con un token
+    nuevo: no se vuelve a pintar, así que todo rechazo es un mensaje de error. Después del permiso
+    pregunta al registro común por el token (ADR 0032), antes que por la cantidad: si el formulario
+    ya se envió, lo dice sin validar nada más; sin token, con uno ilegible o con el de otro
+    formulario, «caducó». Un rechazo nunca le gana al mensaje (`_devolucion_rechazada`)."""
     elegida = get_object_or_404(Salida.objects.select_related("insumo__obra"), pk=pk)
     ALMACEN.exigir(request.user, elegida.insumo.obra, envia=True)
+    token = request.POST.get("token")
+    formulario = salidas.formulario_de_la_devolucion(elegida)
+    if _respondido(request, doble_envio.preguntar(token, formulario)):
+        return redirect("almacen:salida", pk=elegida.pk)
     form = FormularioDeDevolucion(request.POST)
     if not form.is_valid():
-        messages.error(request, "Anota cuánto regresa: una cantidad mayor que cero.")
+        mensaje = doble_envio.CADUCO if form.caduco() else _ANOTA
+        _devolucion_rechazada(request, token, formulario, mensaje)
     else:
         try:
             salidas.devolver(
-                request.user, elegida, form.cleaned_data["cantidad"], nota=form.cleaned_data["nota"]
+                request.user,
+                elegida,
+                form.cleaned_data["cantidad"],
+                nota=form.cleaned_data["nota"],
+                token=form.cleaned_data["token"],
             )
+        except (doble_envio.YaSeEnvio, doble_envio.Caduco) as respuesta:
+            _respondido(request, respuesta)
         except (salidas.SalidaRechazada, libro.MovimientoRechazado) as error:
-            messages.error(request, str(error))
+            _devolucion_rechazada(request, token, formulario, str(error))
         else:
             messages.success(request, "Devolución al almacén registrada.")
     return redirect("almacen:salida", pk=elegida.pk)
+
+
+_ANOTA = "Anota cuánto regresa: una cantidad mayor que cero."
+
+
+def _respondido(request, respuesta) -> bool:
+    """Lo que contestó el registro común por el token de la devolución: si ya se envió, el
+    mensaje informativo; si es de otro formulario, «caducó». False si no contestó nada."""
+    if isinstance(respuesta, doble_envio.YaSeEnvio):
+        doble_envio.informar(
+            request,
+            "no se registró otra devolución. Para registrar otra, abre el formulario de nuevo.",
+        )
+    elif isinstance(respuesta, doble_envio.Caduco):
+        messages.error(request, doble_envio.CADUCO)
+    return respuesta is not None
+
+
+def _devolucion_rechazada(request, token, formulario, mensaje: str) -> None:
+    """El rechazo de la devolución, salvo que para entonces su formulario ya se haya enviado (otro
+    envío del mismo terminó mientras tanto): se vuelve a preguntar, y el mensaje le gana."""
+    if not _respondido(request, doble_envio.preguntar(token, formulario)):
+        messages.error(request, mensaje)
 
 
 # Pasos de la captura.
@@ -186,22 +238,29 @@ def _paso_por_concepto(request, obra, insumo, propuestas):
         contratistas=list(Contratista.objects.all()),
         por_omision=unidades.por_omision([insumo], TipoDeDocumento.SALIDA).get(insumo.pk),
     )
-    if request.method == "POST" and form.is_valid():
-        try:
-            registradas = salidas.registrar_envio(
-                request.user,
-                insumo,
-                form.cantidades(),
-                unidad=form.cleaned_data["unidad"],
-                recibe=form.quien_recibe(),
-                nota=form.cleaned_data["nota"],
-                fotos=fichas,
-            )
-        except (salidas.SalidaRechazada, libro.MovimientoRechazado) as error:
-            fichas = _rechazada(form, error, fichas)
-        else:
-            _avisar_lo_registrado(request, registradas)
-            return redirect("almacen:salidas", obra_pk=obra.pk)
+    if request.method == "POST":
+        respuesta = None
+        if form.is_valid():
+            try:
+                registradas = salidas.registrar_envio(
+                    request.user,
+                    insumo,
+                    form.cantidades(),
+                    unidad=form.cleaned_data["unidad"],
+                    recibe=form.quien_recibe(),
+                    nota=form.cleaned_data["nota"],
+                    fotos=fichas,
+                    token=form.cleaned_data["token"],
+                )
+            except (doble_envio.YaSeEnvio, doble_envio.Caduco) as contestada:
+                respuesta = contestada
+            except (salidas.SalidaRechazada, libro.MovimientoRechazado) as error:
+                fichas = _rechazada(form, error, fichas)
+            else:
+                _avisar_lo_registrado(request, registradas)
+                return redirect("almacen:salidas", obra_pk=obra.pk)
+        if (ya := _contestar(request, obra, form, respuesta)) is not None:
+            return ya
     existencia = libro.existencia(insumo)
     decimales = FormularioDeSalida.base_fields["cantidad"].decimal_places
     en_cada = topes.tope_en_cada_unidad(sus_unidades, existencia, decimales=decimales)
@@ -292,29 +351,36 @@ def _paso_captura(request, obra, insumo, partida):
         contratistas=list(Contratista.objects.all()),
         por_omision=unidades.por_omision([insumo], TipoDeDocumento.SALIDA).get(insumo.pk),
     )
-    if request.method == "POST" and form.is_valid():
-        try:
-            registrada = salidas.registrar(
-                request.user,
-                insumo,
-                partida,
-                form.cleaned_data["cantidad"],
-                unidad=form.cleaned_data["unidad"],
-                recibe=form.quien_recibe(),
-                nota=form.cleaned_data["nota"],
-                fotos=fichas,
-            )
-        except (salidas.SalidaRechazada, libro.MovimientoRechazado) as error:
-            fichas = _rechazada(form, error, fichas)
-        else:
-            messages.success(request, f"Salida registrada a «{partida}».")
-            if registrada.fuera_de_explosion:
-                messages.warning(
-                    request,
-                    "Quedó fuera de explosión: con ella, lo cargado a la partida rebasa su "
-                    "explosión (o el insumo no está en ella).",
+    if request.method == "POST":
+        respuesta = None
+        if form.is_valid():
+            try:
+                registrada = salidas.registrar(
+                    request.user,
+                    insumo,
+                    partida,
+                    form.cleaned_data["cantidad"],
+                    unidad=form.cleaned_data["unidad"],
+                    recibe=form.quien_recibe(),
+                    nota=form.cleaned_data["nota"],
+                    fotos=fichas,
+                    token=form.cleaned_data["token"],
                 )
-            return redirect("almacen:salida", pk=registrada.pk)
+            except (doble_envio.YaSeEnvio, doble_envio.Caduco) as contestada:
+                respuesta = contestada
+            except (salidas.SalidaRechazada, libro.MovimientoRechazado) as error:
+                fichas = _rechazada(form, error, fichas)
+            else:
+                messages.success(request, f"Salida registrada a «{partida}».")
+                if registrada.fuera_de_explosion:
+                    messages.warning(
+                        request,
+                        "Quedó fuera de explosión: con ella, lo cargado a la partida rebasa su "
+                        "explosión (o el insumo no está en ella).",
+                    )
+                return redirect("almacen:salida", pk=registrada.pk)
+        if (ya := _contestar(request, obra, form, respuesta)) is not None:
+            return ya
     existencia = libro.existencia(insumo)
     en_unidades, molde = topes.contra_la_existencia(
         insumo,
@@ -340,6 +406,47 @@ def _paso_captura(request, obra, insumo, partida):
 
 
 # Ayudantes.
+
+
+def _preguntar(request, obra):
+    """Lo que contesta el registro común por el token del envío: el formulario de la salida de la
+    obra es cualquiera de sus dos clases, a una partida o a varios conceptos."""
+    return doble_envio.preguntar(
+        request.POST.get("token"),
+        salidas.formulario_de_la_salida_a_una_partida(obra.pk),
+        salidas.formulario_de_la_salida_a_varios_conceptos(obra.pk),
+    )
+
+
+def _ya_enviada(request, obra, ya: doble_envio.YaSeEnvio):
+    """El segundo envío: el mensaje informativo y a donde llevó el primero, según la clase que
+    apartó el token: la salida registrada (la que anotó) o la lista de salidas de la obra."""
+    if ya.formulario == salidas.formulario_de_la_salida_a_una_partida(obra.pk):
+        doble_envio.informar(
+            request,
+            "no se registró otra salida. Para registrar otra, abre el formulario de nuevo.",
+        )
+        return redirect("almacen:salida", pk=ya.registrado)
+    doble_envio.informar(
+        request,
+        "no se registraron otras salidas. Para registrar otras, abre el formulario de nuevo.",
+    )
+    return redirect("almacen:salidas", obra_pk=obra.pk)
+
+
+def _contestar(request, obra, form, respuesta):
+    """Antes de volver a pintar la captura que no registró nada: lo que contestó la operación por
+    el token o, si no contestó (el formulario no validó o la operación lo rechazó), lo que contesta
+    ahora el registro, porque un rechazo nunca le gana al mensaje: otro envío del mismo formulario
+    pudo terminar mientras tanto. Si ya se envió, devuelve la redirección del segundo envío; si el
+    token es de otro formulario, pone «caducó» entre los errores de `form` y devuelve None."""
+    if respuesta is None:
+        respuesta = _preguntar(request, obra)
+    if isinstance(respuesta, doble_envio.YaSeEnvio):
+        return _ya_enviada(request, obra, respuesta)
+    if isinstance(respuesta, doble_envio.Caduco):
+        form.add_error(None, str(respuesta))
+    return None
 
 
 def _rechazada(form, error, fichas) -> list[str]:

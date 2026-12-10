@@ -5,9 +5,8 @@
     crear(quien, obra, proveedor, empresa, renglones, *, condiciones="", token=None,
           uso_del_cfdi="", ajuste_de_iva=0, motivo_de_autorizacion="") -> Pedido
     SinMotivo                                 # el PedidoRechazado del que rebasa sin motivo
-    ya_creado(obra, token) -> Pedido | None   # el que ya creó ese formulario (doble clic)
-    token_leido(token) -> UUID | None         # el token de un solo uso de un envío
-    CADUCO                                    # el aviso del formulario sin token o con otro
+    formulario_nuevo(obra) -> doble_envio.Formulario   # el pedido nuevo de la obra, en el
+                                              # registro común de formularios ya enviados
     autorizar(quien, pedido)                  # nadie autoriza lo suyo, salvo dirección
     rechazar(quien, pedido, motivo)           # quien puede autorizarlo; vuelve a por pedir
     cancelar(quien, pedido, motivo) -> [Comprobante]  # sin recepciones; vuelve a por pedir, y
@@ -60,11 +59,15 @@ emitido sin firma sigue sin ella. Una obra sin firma emite sin ella. Toma la emp
 (`firmas_de_autorizacion.bloquear`), la misma que toma quien la cambia: no se cruzan (ADR 0010).
 La obra no se bloquea.
 
-El formulario de pedido nuevo lleva un token de un solo uso: crear con un token que ya creó un
-pedido (doble clic, recarga) devuelve ese pedido sin crear otro, aunque los dos envíos lleguen a
-la vez (el token es único en la base). Devolver al proveedor lleva el suyo
-(`compras.devoluciones`): los dos leen el token y avisan que el formulario caducó igual
-(`token_leido`, `CADUCO`).
+El formulario del pedido nuevo lleva el token del registro común de formularios ya enviados
+(`cuentas.doble_envio`, ADR 0032). El formulario es el pedido nuevo de la obra, con cualquier
+proveedor (`formulario_nuevo`). Con token, crear lo aparta antes que nada, porque el pedido aún no
+existe y no hay documento que bloquear, y anota el pedido que creó: el segundo envío del mismo
+formulario (doble clic, reenvío, «Atrás») lleva a él. Si ese formulario ya creó su pedido, crear
+lanza `doble_envio.YaSeEnvio` sin crear otro, aunque los dos envíos lleguen a la vez: el segundo
+espera al primero en el token. Si el token lo apartó otro formulario (el pedido nuevo de otra obra,
+Devolver al proveedor), lanza `doble_envio.Caduco`. Un pedido rechazado no deja apartado el token.
+Sin token (las siembras y las pruebas de la operación) no aparta nada.
 
 Rechazar o cancelar un pedido regresa a por pedir toda su cantidad comprometida, en un solo
 lote (`comprometido.regresar`): su total queda en cero, así que ya no se debe y lo pagado como
@@ -77,7 +80,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from django.core.mail import EmailMessage
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.db.models import Max
 from django.urls import reverse
 from django.utils import timezone
@@ -102,7 +105,7 @@ from compras.models import (
     TasaDeIva,
     UsoDelCfdi,
 )
-from cuentas import historial
+from cuentas import doble_envio, historial
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
 from obras import avisos
@@ -213,41 +216,29 @@ def crear(
     motivo_de_autorizacion: str = "",
 ) -> Pedido:
     """Arma el pedido y aparta lo pedido de sus orígenes. Bajo el umbral de la obra (con el total
-    que lleva el ajuste de IVA) se emite de una vez; sobre él queda por autorizar. Si `token` ya
-    creó un pedido, lo devuelve sin crear otro. `ajuste_de_iva`: en pesos y con signo, con dos
-    decimales a lo más (los cuida el formulario), lo que se suma al IVA calculado de todo el
-    pedido; queda fijo. Si `token` es de un pedido de otra obra, el formulario caducó
-    (`CADUCO`). `motivo_de_autorizacion`: por qué rebasa el umbral; sobre él, sin motivo (o
-    de solo espacios) se rechaza (`SinMotivo`) y no queda nada; bajo él, no se guarda."""
-    if token is not None and (ya := ya_creado(obra, token)) is not None:
-        return ya
+    que lleva el ajuste de IVA) se emite de una vez; sobre él queda por autorizar.
+    `ajuste_de_iva`: en pesos y con signo, con dos decimales a lo más (los cuida el formulario),
+    lo que se suma al IVA calculado de todo el pedido; queda fijo. `token`: el del formulario del
+    pedido nuevo de `obra` (ver el docstring del módulo); si ese formulario ya creó su pedido,
+    `doble_envio.YaSeEnvio`, y si el token es de otro formulario, `doble_envio.Caduco`, sin crear
+    nada. `motivo_de_autorizacion`: por qué rebasa el umbral; sobre él, sin motivo (o de solo
+    espacios) se rechaza (`SinMotivo`) y no queda nada; bajo él, no se guarda."""
+    # Lo primero: el pedido aún no existe, así que no hay documento que bloquear antes.
+    doble_envio.apartar(token, formulario_nuevo(obra), quien)
     _validar(obra, renglones)
     if uso_del_cfdi and uso_del_cfdi not in UsoDelCfdi.values:
         raise PedidoRechazado(f"«{uso_del_cfdi}» no es un uso del CFDI del catálogo del SAT.")
-    try:
-        # Si otro envío con el mismo token va a la mitad, el INSERT espera a que termine.
-        with transaction.atomic():
-            pedido = Pedido.objects.create(
-                obra=obra,
-                proveedor=proveedor,
-                empresa=empresa,
-                estado=EstadoDePedido.POR_AUTORIZAR,
-                condiciones=(condiciones or "").strip(),
-                uso_del_cfdi=uso_del_cfdi or "",
-                ajuste_de_iva=ajuste_de_iva,
-                dias_de_credito=_dias_de_credito(renglones),
-                creado_por=quien,
-                token=token,
-            )
-    except IntegrityError:
-        if token is not None:
-            if (ya := ya_creado(obra, token)) is not None:
-                return ya
-            # El token es único en la base: si ya es de un pedido, es de otra obra. Como en
-            # Devolver, se pregunta; un choque por otra causa no es «caducó».
-            if Pedido.objects.filter(token=token).exists():
-                raise PedidoRechazado(CADUCO) from None
-        raise
+    pedido = Pedido.objects.create(
+        obra=obra,
+        proveedor=proveedor,
+        empresa=empresa,
+        estado=EstadoDePedido.POR_AUTORIZAR,
+        condiciones=(condiciones or "").strip(),
+        uso_del_cfdi=uso_del_cfdi or "",
+        ajuste_de_iva=ajuste_de_iva,
+        dias_de_credito=_dias_de_credito(renglones),
+        creado_por=quien,
+    )
     creados = [
         RenglonDePedido.objects.create(
             pedido=pedido,
@@ -283,6 +274,7 @@ def crear(
         )
     if any(r.origen_del_pedido.compromete_la_bolsa for r in renglones):
         bolsa.avisar_si_rebasa(quien, obra, por=f"el {pedido}")
+    doble_envio.anotar(token, pedido.pk)
     return pedido
 
 
@@ -300,26 +292,15 @@ def _dias_de_credito(renglones: list[Renglon]) -> int:
     )
 
 
-def ya_creado(obra, token) -> Pedido | None:
-    """El pedido de `obra` que ya creó el formulario con ese token, si lo hay (un token que no
-    es UUID no creó ninguno)."""
-    if (token := token_leido(token)) is None:
-        return None
-    return Pedido.objects.filter(obra=obra, token=token).first()
+# La clase del formulario del pedido nuevo en el registro común de formularios ya enviados. La
+# migración que copió los tokens de los pedidos al registro escribe la misma.
+PEDIDO_NUEVO = "pedido nuevo"
 
 
-# El aviso del formulario que llega sin su token de un solo uso, con uno que no se entiende o con
-# el de otro (el pedido nuevo y Devolver al proveedor).
-CADUCO = "El formulario caducó: vuelve a abrirlo."
-
-
-def token_leido(token) -> uuid.UUID | None:
-    """El token de un solo uso de un envío (lo que llegó en su campo `token`, o None); None si no
-    es un UUID."""
-    try:
-        return uuid.UUID(str(token))
-    except ValueError:
-        return None
+def formulario_nuevo(obra) -> doble_envio.Formulario:
+    """El formulario del pedido nuevo de `obra`, con cualquier proveedor, en el registro común de
+    formularios ya enviados: su segundo envío lleva al pedido que anotó el primero."""
+    return doble_envio.Formulario(PEDIDO_NUEVO, obra.pk)
 
 
 @transaction.atomic

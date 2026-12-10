@@ -16,6 +16,9 @@ su SQL, para que una prueba cuente cuántas veces una pantalla las hace (spec #5
                                        con `de` (un usuario o su pk), los de él (spec #702)
     lecturas_de(consultas, modelo)  -> cuántas consultas leen de la tabla del modelo (el saldo
                                        inicial de avance, una vez por pantalla: spec #792)
+    altas_de(consultas, modelo)     -> cuántas consultas dan de alta filas en la tabla del modelo
+                                       (el token del doble envío, que se aparta después del
+                                       candado del documento: ADR 0010)
 
 «Anotar» y no «capturar»: capturar es lo que se hace con el avance.
 
@@ -163,6 +166,12 @@ def lecturas_de(consultas: Iterable[Consulta], modelo) -> int:
     en una subconsulta."""
     tabla = modelo._meta.db_table
     return sum(f'FROM "{tabla}"' in c.sql for c in consultas)
+
+
+def altas_de(consultas: Iterable[Consulta], modelo) -> int:
+    """Cuántas consultas dan de alta filas en la tabla de `modelo` (`INSERT INTO`)."""
+    tabla = modelo._meta.db_table
+    return sum(c.sql.startswith(f'INSERT INTO "{tabla}"') for c in consultas)
 
 
 def _lo_que_trajo(consulta: Consulta) -> Trajo:

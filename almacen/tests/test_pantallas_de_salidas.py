@@ -2,6 +2,7 @@
 insumo → partida (y lote) → cantidad y quién recibe."""
 
 import re
+import uuid
 from decimal import Decimal as D
 
 import pytest
@@ -22,6 +23,7 @@ from presupuesto.tests.utiles import (
 from tests.capturas import botones_de_maximo, capturas, topes
 from tests.elementos import elemento
 from tests.enviados import IDS, NO_EXISTE, NO_SE_LEEN
+from tests.envio import PROTEGIDO, como_datos, envio_al_abrir, lo_que_manda
 
 pytestmark = pytest.mark.django_db
 
@@ -49,7 +51,13 @@ def test_el_almacenista_da_salida_eligiendo_insumo_partida_y_lote(client, g):
     captura = client.get(_nueva(g, insumo=cemento.pk, p=g.muros(2).pk))
     respuesta = client.post(
         _nueva(g, insumo=cemento.pk, p=g.muros(2).pk),
-        {"cantidad": "150", "unidad": kilo.pk, "recibe": f"u{cabo.pk}", "otro": ""},
+        {
+            **como_datos(lo_que_manda(captura.content.decode(), PROTEGIDO)),
+            "cantidad": "150",
+            "unidad": kilo.pk,
+            "recibe": f"u{cabo.pk}",
+            "otro": "",
+        },
     )
 
     assert "Cemento gris" in insumos and "10 bulto" in insumos
@@ -113,9 +121,11 @@ def test_recibe_un_contratista_o_alguien_por_su_nombre(client, g):
     url = _nueva(g, insumo=cemento.pk, p=g.muros(1).pk)
 
     assert "Yesos del Norte" in client.get(url).content.decode()
-    client.post(url, {"cantidad": "1", "unidad": "", "recibe": f"c{yesos.pk}", "otro": ""})
-    client.post(url, {"cantidad": "1", "unidad": "", "recibe": "", "otro": "Don Chuy"})
-    sin_nadie = client.post(url, {"cantidad": "1", "unidad": "", "recibe": "", "otro": ""})
+    # Cada salida, desde su formulario abierto: el mismo formulario se registra una vez (spec #61).
+    abierta = {"cantidad": "1", "unidad": "", "recibe": "", "otro": ""}
+    client.post(url, {**envio_al_abrir(client, url), **abierta, "recibe": f"c{yesos.pk}"})
+    client.post(url, {**envio_al_abrir(client, url), **abierta, "otro": "Don Chuy"})
+    sin_nadie = client.post(url, {**envio_al_abrir(client, url), **abierta})
 
     assert [s.recibe for s in salidas.de_la_obra(g.obra)] == ["Don Chuy", yesos]
     # El mensaje, no la etiqueta «O escribe quién recibe» del campo, que siempre se pinta.
@@ -126,9 +136,10 @@ def test_una_salida_mayor_que_la_existencia_se_rechaza_en_la_pantalla(client, g)
     cemento = g.entra("MAT-CEM", "2")
     client.force_login(g.almacenista)
 
+    url = _nueva(g, insumo=cemento.pk, p=g.muros(1).pk)
     respuesta = client.post(
-        _nueva(g, insumo=cemento.pk, p=g.muros(1).pk),
-        {"cantidad": "3", "unidad": "", "recibe": "", "otro": "Don Chuy"},
+        url,
+        {**envio_al_abrir(client, url), "cantidad": "3", "unidad": "", "otro": "Don Chuy"},
     )
 
     assert respuesta.status_code == 200
@@ -169,9 +180,11 @@ def test_el_almacenista_registra_una_devolucion_al_almacen(client, g):
     client.force_login(g.almacenista)
 
     detalle = client.get(reverse("almacen:salida", args=[salida.pk])).content.decode()
-    client.post(reverse("almacen:devolver", args=[salida.pk]), {"cantidad": "1.5", "nota": ""})
+    # Cada devolución, con la salida abierta de nuevo: un mismo formulario devuelve una vez.
+    devolver = reverse("almacen:devolver", args=[salida.pk])
+    client.post(devolver, {**_devolucion_abierta(client, salida), "cantidad": "1.5"})
     de_mas = client.post(
-        reverse("almacen:devolver", args=[salida.pk]), {"cantidad": "3", "nota": ""}, follow=True
+        devolver, {**_devolucion_abierta(client, salida), "cantidad": "3"}, follow=True
     )
 
     assert "Devolver al almacén" in detalle
@@ -180,6 +193,12 @@ def test_el_almacenista_registra_una_devolucion_al_almacen(client, g):
     # El mensaje del rechazo, no el párrafo del formulario, que siempre dice lo que queda.
     rechazo = "No se devuelve más de lo que salió. Quedan 2.5 bulto por devolver."
     assert rechazo in " ".join(de_mas.content.decode().split())
+
+
+def _devolucion_abierta(client, salida) -> dict[str, list[str]]:
+    """Lo que manda el formulario de la devolución al almacén de una apertura de la salida, con
+    su token."""
+    return envio_al_abrir(client, reverse("almacen:salida", args=[salida.pk]))
 
 
 def test_una_devolucion_que_el_almacen_rechaza_se_explica_en_la_salida(client, g):
@@ -194,7 +213,7 @@ def test_una_devolucion_que_el_almacen_rechaza_se_explica_en_la_salida(client, g
 
     respuesta = client.post(
         reverse("almacen:devolver", args=[salida.pk]),
-        {"cantidad": "0.0000001", "nota": ""},
+        {**_devolucion_abierta(client, salida), "cantidad": "0.0000001"},
         follow=True,
     )
 
@@ -207,7 +226,10 @@ def test_una_devolucion_que_el_almacen_rechaza_se_explica_en_la_salida(client, g
 
 def test_quien_solo_ve_el_almacen_no_da_salidas_ni_devoluciones(client, g):
     cemento = g.entra("MAT-CEM", "10")
-    salida = salidas.registrar(g.almacenista, cemento, g.muros(1), D("4"), recibe="Don Chuy")
+    token = uuid.uuid4()  # el del formulario con que el almacenista la registró
+    salida = salidas.registrar(
+        g.almacenista, cemento, g.muros(1), D("4"), recibe="Don Chuy", token=token
+    )
     contabilidad = crear_usuario("contabilidad")
     asignar(contabilidad, "contabilidad", g.obra)
     client.force_login(contabilidad)
@@ -218,8 +240,14 @@ def test_quien_solo_ve_el_almacen_no_da_salidas_ni_devoluciones(client, g):
     assert lista.status_code == 200 and "Nueva salida" not in lista.content.decode()
     assert detalle.status_code == 200 and "Devolver al almacén" not in detalle.content.decode()
     assert client.get(_nueva(g)).status_code == 403
+    # Ni con el token de una salida ya registrada: el permiso va antes que la pregunta por el
+    # token, así que no llega al mensaje de ya enviado (spec #61).
+    nueva = _nueva(g, insumo=cemento.pk, p=g.muros(1).pk)
+    envio = {"token": str(token), "cantidad": "4", "unidad": "", "recibe": "", "otro": "Don Chuy"}
+    assert client.post(nueva, envio).status_code == 403
     devolver = reverse("almacen:devolver", args=[salida.pk])
     assert client.post(devolver, {"cantidad": "1"}).status_code == 403
+    assert list(salidas.de_la_obra(g.obra)) == [salida]
 
 
 def test_la_salida_trae_la_existencia_y_el_maximo_en_cada_unidad(client, g):
@@ -333,9 +361,17 @@ def test_sacar_el_maximo_no_se_rechaza(client, g, factor):
     client.force_login(g.almacenista)
     url = _nueva(g, insumo=cemento.pk, p=g.muros(1).pk)
 
-    (maximos,) = topes(client.get(url).content.decode())
+    pagina = client.get(url).content.decode()
+    (maximos,) = topes(pagina)
     respuesta = client.post(
-        url, {"cantidad": maximos[str(caja.pk)], "unidad": caja.pk, "recibe": "", "otro": "Don"}
+        url,
+        {
+            **como_datos(lo_que_manda(pagina, PROTEGIDO)),
+            "cantidad": maximos[str(caja.pk)],
+            "unidad": caja.pk,
+            "recibe": "",
+            "otro": "Don",
+        },
     )
 
     assert respuesta.status_code == 302
@@ -356,7 +392,8 @@ def test_la_devolucion_al_almacen_trae_lo_por_devolver_como_maximo(client, g):
     assert [(u["tope"], u["cifra"], u["opus"]) for u in captura] == [
         ("150", "150", "= 3 bulto de Opus")
     ]
-    client.post(reverse("almacen:devolver", args=[salida.pk]), {"cantidad": "150", "nota": ""})
+    envio = como_datos(lo_que_manda(detalle, PROTEGIDO))
+    client.post(reverse("almacen:devolver", args=[salida.pk]), {**envio, "cantidad": "150"})
 
     assert salidas.por_devolver(salida) == 0
     assert libro.existencia(cemento) == D("10")

@@ -27,7 +27,7 @@ from compras.insumo_del_pedido import InsumoDelPedido, insumos_del_pedido
 from compras.models import Empresa, EstadoDePedido, Pedido, Proveedor, RenglonDePedido
 from compras.views_cotizaciones import _vista, las_que_abre, url_del_comparativo
 from compras.views_pagos import bloque_del_cuadre
-from cuentas import enviados
+from cuentas import doble_envio, enviados
 from cuentas.acciones import Accion
 from cuentas.permisos import exigir, puede
 from obras.models import Obra
@@ -85,17 +85,23 @@ def lista_de_pedidos(request, obra_pk):
 
 
 def nuevo_pedido(request, obra_pk):
+    """El pedido nuevo de la obra a un proveedor. Su formulario lleva el token del registro común
+    de formularios ya enviados (`cuentas.doble_envio`): después del permiso y antes de validar
+    nada, se pregunta si ya creó su pedido (doble clic, reenvío, «Atrás» con otros datos); si sí,
+    lleva a él con un mensaje informativo. Se vuelve a preguntar antes de cualquier rechazo y de
+    «No hay nada listo para pedir»: un envío a la vez del mismo formulario pudo crearlo mientras
+    tanto."""
     obra = get_object_or_404(Obra, pk=obra_pk)
     PEDIDOS.exigir(request.user, obra, envia=True)
     proveedor = get_object_or_404(Proveedor, pk=enviados.entero(request.GET.get("proveedor")))
-    if request.method == "POST":
-        # Doble clic o recarga: el formulario ya creó su pedido (aunque ya no quede qué pedir).
-        ya = pedidos.ya_creado(obra, request.POST.get("token"))
-        if ya is not None:
-            messages.info(request, "Ese formulario ya se había enviado: no se creó otro pedido.")
-            return redirect("compras:pedido", pk=ya.pk)
+    envia = request.method == "POST"
+    respuesta = _preguntar(request, obra) if envia else None
+    if isinstance(respuesta, doble_envio.YaSeEnvio):
+        return _al_pedido_ya_creado(request, respuesta)
     propuesta = pedidos.propuesta(obra, proveedor)
     if not propuesta:
+        if envia and (ya := _si_ya_se_creo(request, obra)):
+            return ya
         messages.info(request, f"No hay nada listo para pedir a {proveedor}.")
         return redirect("compras:pedidos", obra_pk=obra.pk)
     empresa_propuesta = pedidos.empresa_propuesta(proveedor)
@@ -109,7 +115,10 @@ def nuevo_pedido(request, obra_pk):
             "uso_del_cfdi": empresa_propuesta.uso_del_cfdi if empresa_propuesta else "",
         },
     )
-    if request.method == "POST" and form.is_valid():
+    if isinstance(respuesta, doble_envio.Caduco):
+        # El token es de otro formulario: «caducó», valide o no lo demás; no se crea nada.
+        form.add_error(None, str(respuesta))
+    elif envia and form.is_valid():
         try:
             pedido = pedidos.crear(
                 request.user,
@@ -123,6 +132,10 @@ def nuevo_pedido(request, obra_pk):
                 ajuste_de_iva=form.cleaned_data.get("ajuste_de_iva") or Decimal(0),
                 motivo_de_autorizacion=form.cleaned_data["motivo_de_autorizacion"],
             )
+        except doble_envio.YaSeEnvio as ya:
+            return _al_pedido_ya_creado(request, ya)
+        except doble_envio.Caduco as caduco:
+            form.add_error(None, str(caduco))
         except pedidos.SinMotivo as error:
             form.add_error("motivo_de_autorizacion", str(error))
         except pedidos.PedidoRechazado as error:
@@ -135,6 +148,8 @@ def nuevo_pedido(request, obra_pk):
                     request, "El pedido rebasa el umbral de la obra: quedó por autorizar."
                 )
             return redirect("compras:pedido", pk=pedido.pk)
+    if envia and (ya := _si_ya_se_creo(request, obra)):
+        return ya
     contexto = {
         "obra": obra,
         "proveedor": proveedor,
@@ -145,6 +160,26 @@ def nuevo_pedido(request, obra_pk):
         "sin_empresas": not Empresa.objects.exists(),
     }
     return render(request, "compras/nuevo_pedido.html", contexto)
+
+
+def _preguntar(request, obra):
+    """Lo que contesta el registro común por el token del envío al pedido nuevo de `obra`."""
+    return doble_envio.preguntar(request.POST.get("token"), pedidos.formulario_nuevo(obra))
+
+
+def _si_ya_se_creo(request, obra) -> HttpResponse | None:
+    """Si el formulario del pedido nuevo de `obra` que llegó ya creó su pedido: el mensaje y la
+    redirección a él. Si no, o si su token es de otro formulario («caducó» va entre los errores
+    del formulario), None."""
+    ya = _preguntar(request, obra)
+    return _al_pedido_ya_creado(request, ya) if isinstance(ya, doble_envio.YaSeEnvio) else None
+
+
+def _al_pedido_ya_creado(request, ya: doble_envio.YaSeEnvio) -> HttpResponse:
+    doble_envio.informar(
+        request, "no se creó otro pedido. Para crear otro, abre el formulario de nuevo."
+    )
+    return redirect("compras:pedido", pk=ya.registrado)
 
 
 def pedido(request, pk):

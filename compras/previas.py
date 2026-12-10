@@ -6,10 +6,17 @@ corrige en pantalla. No crean pedidos ni pagos. Descuentan del saldo por requisi
 obra por insumo. Cuentan en el costo real sin lo que de ellas seguía en el almacén al hacer el
 inventario inicial (el sobrante, que cuenta cuando sale: `importes`).
 
+La captura nueva en pantalla se guarda una sola vez: su formulario lleva el token del registro
+común de formularios ya enviados (`cuentas.doble_envio`, ADR 0032) y es «la compra previa nueva
+de esa obra» (`formulario_de_la_nueva`). La carga por plantilla ya se hace una sola vez por obra,
+y corregir escribe sobre la misma compra: ninguna de las dos lleva token.
+
     plantilla(obra) -> bytes                        # .xlsx con las hojas Insumos y Partidas llenas
     cargar(quien, obra, archivo) -> [CompraPrevia]  # ArchivoConErrores: nada se carga
     insumo_por_clave(catalogo, clave) -> Insumo      # el de la captura en pantalla
-    guardar(quien, obra, datos, compra=None)        # capturar o corregir una en pantalla
+    guardar(quien, obra, datos, compra=None, *, token=None)  # capturar o corregir una en
+                                                    # pantalla; token: el de la captura nueva
+    formulario_de_la_nueva(obra) -> Formulario      # el de la captura nueva en el registro común
     quitar(quien, compra)
     de(obra) -> QuerySet[CompraPrevia]
     importes(obra, al) -> Importes                  # sin IVA, con fecha a más tardar `al`, sin
@@ -44,6 +51,7 @@ from almacen.cifras import exacta
 from almacen.models import TipoDeDocumento, UnidadDeCompra
 from compras import libro_de_previas, proveedores
 from compras.models import CompraPrevia, es_requisitable
+from cuentas import doble_envio
 from obras.models import Obra
 from presupuesto import vigente
 from presupuesto.models import Insumo, PartidaDeControl
@@ -63,6 +71,9 @@ _SU_NOMBRE_Y_SUS_DECIMALES = {
 SEPARADOR = f" {chr(0x203A)} "  # entre los agrupadores de la ruta de una partida
 # Una compra previa sin partida: en su selector y en el grupo de la lista.
 A_NIVEL_OBRA = "A nivel obra (sin partida)"
+
+# La clase de la captura nueva en el registro común de formularios ya enviados.
+_COMPRA_PREVIA_NUEVA = "compra previa nueva"
 
 
 @dataclass(frozen=True)
@@ -276,6 +287,7 @@ def guardar(
     compra: CompraPrevia | None = None,
     *,
     catalogo: Catalogo | None = None,
+    token=None,
 ) -> CompraPrevia:
     """Captura una compra previa en pantalla o corrige `compra`, con las reglas del archivo.
     Al corregirla puede conservar su partida de control aunque se haya retirado; cambiarla solo
@@ -287,7 +299,16 @@ def guardar(
     `catalogo` es el de la obra que la pantalla ya armó en la misma petición, para no recorrer
     otra vez la explosión de cada presupuesto vigente; sin él, se arma aquí. Pasarlo de mano en
     mano, lo que #599 quitó de avance y programa, aquí vale: lo leído no sale de esta petición ni
-    de este module."""
+    de este module.
+
+    `token`: el de la captura nueva (`formulario_de_la_nueva`), que se aparta en el registro
+    común como lo primero, porque no hay documento que bloquear. Si ese formulario ya lo apartó,
+    lanza `doble_envio.YaSeEnvio` sin guardar nada, y si lo apartó otro, `doble_envio.Caduco`.
+    Un rechazo deshace lo apartado. No anota nada: el segundo envío lleva a la lista de la obra.
+    Sin token no aparta nada. Corregir escribe sobre la misma compra y no lleva token."""
+    if token is not None and compra is not None:
+        raise ValueError("Corregir una compra previa no lleva token: es el de la captura nueva.")
+    doble_envio.apartar(token, formulario_de_la_nueva(obra), quien)
     conservable = compra.partida if compra else None
     pedida = datos.get("unidad_de_compra")
     con_su_unidad = compra if compra and pedida and pedida == compra.unidad_de_compra_id else None
@@ -297,6 +318,11 @@ def guardar(
     if errores:
         raise CompraRechazada(errores.de_la_fila)
     return _guardar(_Alta(quien), obra, revisada, compra or CompraPrevia())
+
+
+def formulario_de_la_nueva(obra) -> doble_envio.Formulario:
+    """El formulario de la captura nueva de compras previas de `obra`, en el registro común."""
+    return doble_envio.Formulario(_COMPRA_PREVIA_NUEVA, obra.pk)
 
 
 def insumo_por_clave(catalogo: Catalogo, clave: str) -> Insumo:

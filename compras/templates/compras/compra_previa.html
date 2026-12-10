@@ -27,8 +27,9 @@
       </form>
     {% else %}
       <p data-insumo-de-la-compra><span class="folio">{{ insumo.clave }}</span> {{ insumo.descripcion }} · <a href="{{ otro_insumo }}">Otro insumo</a></p>
-      <form method="post" class="formulario" data-captura>
+      <form method="post" class="formulario" data-captura{% if protegida %} data-enviar-una-vez{% endif %}>
         {% csrf_token %}
+        {% if protegida %}{{ form.token }}{% endif %}
         {% if form.non_field_errors %}<div data-errores-de-la-compra>{{ form.non_field_errors }}</div>{% endif %}
         {{ form.cantidad.as_field_group }}
         {% include "almacen/_selector_de_unidad.html" with campo=form.unidad insumo=insumo otra_unidad=otra_unidad decimales=decimales decimales_del_precio=decimales_del_precio %}
@@ -43,4 +44,5 @@
   </section>
   {% if otra_unidad %}{% include "almacen/_ventana_de_unidad.html" %}{% endif %}
   <script src="{% static 'js/capturas.js' %}" defer></script>
+  {% if protegida %}<script src="{% static 'js/enviar-una-vez.js' %}" defer></script>{% endif %}
 {% endblock %}

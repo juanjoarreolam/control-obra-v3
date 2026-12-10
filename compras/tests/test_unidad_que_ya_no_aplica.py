@@ -31,6 +31,7 @@ from compras.tests.utiles import (
 from obras.tests.utiles import asignar, crear_administrador, crear_usuario
 from presupuesto.models import Insumo
 from tests.elementos import elegida, elemento, mensajes, opciones, texto
+from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -453,10 +454,12 @@ def test_al_capturar_una_nueva_no_se_ofrece_la_que_ya_no_aplica_y_si_una_que_apl
     assert opciones(selector) == [("", "KG (de Opus)"), (str(e.costal.pk), "1 COSTAL = 50 KG")]
     assert "data-ya-no-aplica" not in selector
     # Y si se manda, se rechaza; control: en una que aplica, se guarda.
-    respuesta = client.post(f"{url}?clave=MAT-CEM", _captura(unidad=str(e.pza.pk)))
+    abierta = envio_al_abrir(client, f"{url}?clave=MAT-CEM")
+    respuesta = client.post(f"{url}?clave=MAT-CEM", {**abierta, **_captura(unidad=str(e.pza.pk))})
     assert respuesta.status_code == 200
     assert CompraPrevia.objects.filter(obra=e.g.obra).count() == 1
-    client.post(f"{url}?clave=MAT-CEM", _captura(unidad=str(e.costal.pk), cantidad="1"))
+    corregida = {**abierta, **_captura(unidad=str(e.costal.pk), cantidad="1")}
+    client.post(f"{url}?clave=MAT-CEM", corregida)
     assert CompraPrevia.objects.filter(obra=e.g.obra, unidad_de_compra=e.costal).count() == 1
 
 

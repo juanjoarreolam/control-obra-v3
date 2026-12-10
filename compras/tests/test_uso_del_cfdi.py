@@ -7,7 +7,6 @@ otro resultado."""
 
 import io
 import re
-import uuid
 from decimal import Decimal as D
 
 import pytest
@@ -26,6 +25,7 @@ from compras.tests.utiles import (
 from cuentas.models import Cambio
 from obras.tests.utiles import crear_administrador
 from tests.elementos import elemento, opciones
+from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -238,10 +238,11 @@ def test_el_formulario_del_pedido_propone_el_uso_habitual_de_la_empresa_propuest
 def _crear_por_el_formulario(client, g, proveedor, empresa, uso: str):
     renglon = _listo_para_pedir(g, proveedor)
     client.force_login(g.compras)
+    url = _url_del_pedido_nuevo(g, proveedor)
     respuesta = client.post(
-        _url_del_pedido_nuevo(g, proveedor),
+        url,
         {
-            "token": uuid.uuid4(),
+            "token": envio_al_abrir(client, url)["token"][0],
             "empresa": empresa.pk,
             "uso_del_cfdi": uso,
             cantidad_en_el_pedido_nuevo(renglon): "2",

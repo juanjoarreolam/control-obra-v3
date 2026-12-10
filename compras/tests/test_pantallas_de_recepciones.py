@@ -17,6 +17,8 @@ from cuentas.tests.montos import muestra_monto
 from obras import avisos
 from obras.tests.utiles import asignar, crear_administrador, crear_usuario
 from tests.capturas import botones_de_maximo, capturas, topes
+from tests.elementos import elemento, texto
+from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -70,6 +72,12 @@ def campo_de_recibir(client, renglon) -> str:
     return campos_por_insumo(pantalla)[renglon.descripcion]
 
 
+def _abierto(client, pedido) -> dict[str, list[str]]:
+    """Recibir de `pedido` recién abierto como `client`: lo que manda su formulario, con el token
+    del registro común (`tests.envio.envio_al_abrir`)."""
+    return envio_al_abrir(client, reverse("compras:recibir", args=[pedido.pk]))
+
+
 def _subir_foto(client, pedido, archivos_en_memoria) -> str:
     """Lo que hace static/js/remision.js: pide la subida, sube al bucket y devuelve la ficha."""
     respuesta = client.post(
@@ -99,7 +107,9 @@ def test_el_almacenista_recibe_desde_el_celular_con_la_camara(
 
     ficha = _subir_foto(client, pedido, archivos_en_memoria)
     respuesta = client.post(
-        url, {campo_de_recibir(client, kilos): "200", "remision": "4471", "foto": ficha}
+        url,
+        _abierto(client, pedido)
+        | {campo_de_recibir(client, kilos): "200", "remision": "4471", "foto": ficha},
     )
 
     (recepcion,) = pedido.recepciones.all()
@@ -119,7 +129,7 @@ def test_sin_foto_la_pantalla_lo_dice_y_no_recibe(
 
     respuesta = client.post(
         reverse("compras:recibir", args=[pedido.pk]),
-        {campo_de_recibir(client, kilos): "200", "foto": ""},
+        _abierto(client, pedido) | {campo_de_recibir(client, kilos): "200", "foto": ""},
     )
 
     assert respuesta.status_code == 200
@@ -193,7 +203,7 @@ def test_las_pantallas_de_recepcion_no_muestran_montos(
     ficha = _subir_foto(client, pedido, archivos_en_memoria)
     client.post(
         reverse("compras:recibir", args=[pedido.pk]),
-        {campo_de_recibir(client, kilos): "100", "foto": ficha},
+        _abierto(client, pedido) | {campo_de_recibir(client, kilos): "100", "foto": ficha},
     )
     (recepcion,) = pedido.recepciones.all()
     pantalla_de_recibir = client.get(reverse("compras:recibir", args=[pedido.pk]))
@@ -221,7 +231,8 @@ def test_una_recepcion_que_el_almacen_rechaza_muestra_el_motivo_con_lo_capturado
 
     respuesta = client.post(
         reverse("compras:recibir", args=[pedido.pk]),
-        {campo_de_recibir(client, kilos): "0.000000001", "remision": "4471", "foto": ficha},
+        _abierto(client, pedido)
+        | {campo_de_recibir(client, kilos): "0.000000001", "remision": "4471", "foto": ficha},
     )
 
     assert respuesta.status_code == 200
@@ -255,11 +266,13 @@ def test_si_el_bucket_no_responde_al_recibir_se_conserva_lo_capturado(
     (kilos,) = pedido.renglones.all()
     ficha = _subir_foto(client, pedido, archivos_en_memoria)
     archivos_en_memoria.caido = True
+    envio = _abierto(client, pedido) | {
+        campo_de_recibir(client, kilos): "200",
+        "remision": "4471",
+        "foto": ficha,
+    }
 
-    respuesta = client.post(
-        reverse("compras:recibir", args=[pedido.pk]),
-        {campo_de_recibir(client, kilos): "200", "remision": "4471", "foto": ficha},
-    )
+    respuesta = client.post(reverse("compras:recibir", args=[pedido.pk]), envio)
 
     assert respuesta.status_code == 200
     html = respuesta.content.decode()
@@ -267,12 +280,9 @@ def test_si_el_bucket_no_responde_al_recibir_se_conserva_lo_capturado(
     assert 'value="200"' in html and 'value="4471"' in html and f'value="{ficha}"' in html
     assert not pedido.recepciones.exists()
 
-    # Cuando el bucket vuelve, la misma foto sirve.
+    # Cuando el bucket vuelve, el mismo formulario con la misma foto sirve.
     archivos_en_memoria.caido = False
-    client.post(
-        reverse("compras:recibir", args=[pedido.pk]),
-        {campo_de_recibir(client, kilos): "200", "remision": "4471", "foto": ficha},
-    )
+    client.post(reverse("compras:recibir", args=[pedido.pk]), envio)
     assert pedido.recepciones.count() == 1
 
 
@@ -284,7 +294,7 @@ def test_si_el_bucket_no_responde_al_ver_la_foto_se_pide_intentar_de_nuevo(
     ficha = _subir_foto(client, pedido, archivos_en_memoria)
     client.post(
         reverse("compras:recibir", args=[pedido.pk]),
-        {campo_de_recibir(client, kilos): "200", "foto": ficha},
+        _abierto(client, pedido) | {campo_de_recibir(client, kilos): "200", "foto": ficha},
     )
     (recepcion,) = pedido.recepciones.all()
     archivos_en_memoria.caido = True
@@ -304,7 +314,8 @@ def test_la_foto_subida_para_un_pedido_no_sirve_para_otro_de_la_obra(
 
     respuesta = client.post(
         reverse("compras:recibir", args=[otro.pk]),
-        {campo_de_recibir(client, otro.renglones.get()): "200", "foto": ficha},
+        _abierto(client, otro)
+        | {campo_de_recibir(client, otro.renglones.get()): "200", "foto": ficha},
     )
 
     assert respuesta.status_code == 200
@@ -324,7 +335,8 @@ def test_la_foto_subida_en_una_obra_no_sirve_para_un_pedido_de_otra(
 
     respuesta = client.post(
         reverse("compras:recibir", args=[de_alameda.pk]),
-        {campo_de_recibir(client, de_alameda.renglones.get()): "200", "foto": ficha},
+        _abierto(client, de_alameda)
+        | {campo_de_recibir(client, de_alameda.renglones.get()): "200", "foto": ficha},
     )
 
     assert respuesta.status_code == 200
@@ -336,19 +348,47 @@ def test_la_foto_subida_en_una_obra_no_sirve_para_un_pedido_de_otra(
 def test_la_foto_de_una_recepcion_no_sirve_para_otra(
     client, g, almacenista, pedido, archivos_en_memoria
 ):
-    # Un doble clic o volver a mandar el formulario no registra la entrega dos veces.
+    # Recibir abierto de nuevo con la misma foto: otra recepción no se la lleva. El doble envío del
+    # mismo formulario lo reconoce su token, no la foto (`test_recibir_una_vez`).
     client.force_login(almacenista)
     (kilos,) = pedido.renglones.all()
     ficha = _subir_foto(client, pedido, archivos_en_memoria)
     url = reverse("compras:recibir", args=[pedido.pk])
-    client.post(url, {campo_de_recibir(client, kilos): "200", "foto": ficha})
+    client.post(
+        url, _abierto(client, pedido) | {campo_de_recibir(client, kilos): "200", "foto": ficha}
+    )
 
-    respuesta = client.post(url, {campo_de_recibir(client, kilos): "200", "foto": ficha})
+    respuesta = client.post(
+        url, _abierto(client, pedido) | {campo_de_recibir(client, kilos): "200", "foto": ficha}
+    )
 
     assert respuesta.status_code == 200
-    assert "ya se usó" in respuesta.content.decode()
+    assert texto(elemento(respuesta.content.decode(), "[data-errores-de-la-recepcion]")) == (
+        "Esa foto de la remisión ya se usó en otra recepción: toma una nueva."
+    )
     assert pedido.recepciones.count() == 1
     assert libro.existencia(g.insumo("MAT-CEM")) == D("4")
+
+
+def test_sin_errores_generales_recibir_no_pinta_su_caja_de_errores(
+    client, almacenista, pedido, archivos_en_memoria
+):
+    # Vacía, la caja ocupaba su lugar en la columna del formulario: un hueco arriba de la foto.
+    client.force_login(almacenista)
+    url = reverse("compras:recibir", args=[pedido.pk])
+
+    abierto = client.get(url).content.decode()
+
+    assert "data-errores-de-la-recepcion" not in abierto
+    assert "data-foto-de-remision" in abierto  # control: el formulario sí se pinta
+    # Control: con un error general, la caja sí se pinta, con él.
+    sin_cantidades = _abierto(client, pedido) | {
+        "foto": _subir_foto(client, pedido, archivos_en_memoria)
+    }
+    rechazo = client.post(url, sin_cantidades).content.decode()
+    assert texto(elemento(rechazo, "[data-errores-de-la-recepcion]")) == (
+        "Anota cuánto llegó de al menos un insumo."
+    )
 
 
 def test_la_recepcion_trae_lo_por_recibir_de_cada_renglon_como_maximo_y_llego_todo(
@@ -372,7 +412,10 @@ def test_la_recepcion_trae_lo_por_recibir_de_cada_renglon_como_maximo_y_llego_to
 
     (maximos,) = topes(pantalla)
     ficha = _subir_foto(client, pedido, archivos_en_memoria)
-    respuesta = client.post(url, {campo_de_recibir(client, kilos): maximos[""], "foto": ficha})
+    respuesta = client.post(
+        url,
+        _abierto(client, pedido) | {campo_de_recibir(client, kilos): maximos[""], "foto": ficha},
+    )
 
     assert respuesta.status_code == 302
     pedido.refresh_from_db()

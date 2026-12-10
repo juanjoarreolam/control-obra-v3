@@ -20,9 +20,10 @@
   </div>
 
   {% comment %}Mejora progresiva (static/js/capturas.js), en cada renglón (data-captura): con JavaScript, la existencia y el máx siguen a la unidad elegida y lo escrito se convierte al cambiarla, sin pasar de la existencia. Cada renglón lleva el selector aunque el insumo aún no tenga unidades de compra, con «Otra unidad…»: da de alta una en la ventana sin perder el destino, las cantidades ni la nota (static/js/otra-unidad.js, con el molde de la existencia en ella); sin JavaScript, lleva a la página de unidades, que regresa aquí.{% endcomment %}
-  <form method="post" class="formulario">
+  <form method="post" class="formulario" data-enviar-una-vez>
     {% csrf_token %}
-    {{ form.non_field_errors }}
+    {{ form.token }}
+    {% if form.non_field_errors %}<div data-errores-del-envio>{{ form.non_field_errors }}</div>{% endif %}
     <div class="campos">
       <div>{{ form.destino.as_field_group }}</div>
     </div>
@@ -71,4 +72,5 @@
   </form>
   {% if da_de_alta_unidades %}{% include "almacen/_ventana_de_unidad.html" %}{% endif %}
   <script src="{% static 'js/capturas.js' %}" defer></script>
+  <script src="{% static 'js/enviar-una-vez.js' %}" defer></script>
 {% endblock %}

@@ -9,7 +9,6 @@ da $50,000.00 justos; a $43,103.46, $50,000.01.
 
 import datetime
 import re
-import uuid
 from decimal import Decimal as D
 
 import pytest
@@ -38,6 +37,7 @@ from obras.tests.utiles import con_rol, crear_administrador, crear_usuario
 from presupuesto.publicacion import publicar, subir
 from presupuesto.tests.utiles import archivo_sintetico, recursos_con
 from tests.elementos import elemento, elementos, etiqueta, texto
+from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -199,14 +199,14 @@ def test_el_pedido_nuevo_sin_motivo_regresa_con_lo_capturado_y_con_el_motivo_se_
     campo = cantidad_en_el_pedido_nuevo(renglon)
 
     url = reverse("compras:nuevo_pedido", args=[g.obra.pk]) + f"?proveedor={cemex.pk}"
+    client.force_login(g.compras)
     datos = {
-        "token": uuid.uuid4(),
+        "token": envio_al_abrir(client, url)["token"][0],
         "empresa": robledo.pk,
         "condiciones": "Entrega en obra",
         campo: "3",
         f"iva-{clave_en_el_pedido_nuevo(renglon.insumo)}": "16",
     }
-    client.force_login(g.compras)
 
     respuesta = client.post(url, datos)
 

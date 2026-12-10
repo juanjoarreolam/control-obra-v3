@@ -2,8 +2,9 @@
 (`EDITAR_ALMACEN`) o compras (`EDITAR_PEDIDOS`). Va por insumo del pedido: lo escrito para cada
 insumo se reparte en orden inverso entre sus renglones (`devoluciones.repartir`). No ofrece lo que
 llegó directo al frente (no está en el almacén). No muestra precios ni importes. El formulario
-lleva un token de un solo uso (`devoluciones.ya_registrada`): un segundo envío del mismo lleva a
-la recepción con un aviso, sin registrar otra devolución."""
+lleva el token del registro común de formularios ya enviados (`cuentas.doble_envio`,
+`devoluciones.formulario`): un segundo envío del mismo lleva a la recepción con un mensaje
+informativo, sin registrar otra devolución ni validar nada más."""
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
@@ -17,6 +18,11 @@ from compras.acceso import PEDIDOS
 from compras.forms_devoluciones import FormularioDeDevolucion
 from compras.models import Recepcion
 from compras.pedidos import bloquear
+from cuentas import doble_envio
+
+_OTRA_DEVOLUCION = (
+    "no se registró otra devolución. Para registrar otra, abre el formulario de nuevo."
+)
 
 
 def devuelve(usuario, obra) -> bool:
@@ -44,17 +50,21 @@ def devolver(request, pk):
     # bloqueado, otra devolución a la vez espera y reparte sobre lo que esta deje.
     with transaction.atomic():
         bloquear(pedido)
-        # Doble toque o reenvío: el formulario ya registró su devolución. Se pregunta con el
-        # candado tomado y antes de releer, para que el segundo envío, que lo esperó, no se
-        # rechace por lo que el primero ya devolvió.
-        if devoluciones.ya_registrada(recepcion, request.POST.get("token")) is not None:
-            messages.info(
-                request, "Ese formulario ya se había enviado: no se registró otra devolución."
-            )
-            return redirect("compras:recepcion", pk=recepcion.pk)
+        # Doble toque, reenvío o «Atrás»: el formulario ya registró su devolución. Se pregunta
+        # con el candado tomado y antes de releer y de validar el formulario, para que el
+        # segundo envío, que lo esperó, no se rechace por lo que el primero ya devolvió. Con el
+        # pedido tomado la respuesta ya no cambia: otro envío del mismo formulario espera este
+        # candado antes de apartar su token, así que no hace falta volver a preguntar antes de
+        # un rechazo.
+        ya = doble_envio.preguntar(request.POST.get("token"), devoluciones.formulario(recepcion))
+        if isinstance(ya, doble_envio.YaSeEnvio):
+            return _a_la_recepcion_ya_devuelta(request, recepcion)
         insumos = recibido_por_insumo.de_la_recepcion(recepcion)
         form = FormularioDeDevolucion(request.POST, insumos=[i for i in insumos if i.en_el_almacen])
-        if form.is_valid():
+        if isinstance(ya, doble_envio.Caduco):
+            # El token es de otro formulario: «caducó», valide o no lo demás; no se devuelve nada.
+            form.add_error(None, str(ya))
+        elif form.is_valid():
             try:
                 cantidades = {}
                 for insumo, cantidad in form.por_insumo():
@@ -66,6 +76,10 @@ def devolver(request, pk):
                     motivo=form.cleaned_data["motivo"],
                     token=form.cleaned_data["token"],
                 )
+            except doble_envio.YaSeEnvio:
+                return _a_la_recepcion_ya_devuelta(request, recepcion)
+            except doble_envio.Caduco as caduco:
+                form.add_error(None, str(caduco))
             except (devoluciones.DevolucionRechazada, libro.MovimientoRechazado) as error:
                 form.add_error(None, str(error))
             else:
@@ -74,6 +88,11 @@ def devolver(request, pk):
                 )
                 return redirect("compras:recepcion", pk=recepcion.pk)
     return _pantalla(request, recepcion, insumos, form)
+
+
+def _a_la_recepcion_ya_devuelta(request, recepcion):
+    doble_envio.informar(request, _OTRA_DEVOLUCION)
+    return redirect("compras:recepcion", pk=recepcion.pk)
 
 
 def _pantalla(request, recepcion, insumos, form):

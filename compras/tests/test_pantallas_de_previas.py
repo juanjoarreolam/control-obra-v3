@@ -25,6 +25,7 @@ from presupuesto import vigente
 from presupuesto.tests.utiles import edificio_4_en_lugar_del_3, publicar_sintetico
 from tests.capturas import capturas, topes
 from tests.elementos import elemento, elementos, mensajes
+from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -592,12 +593,13 @@ def test_una_compra_previa_en_una_partida_retirada_cambia_a_una_vigente_o_a_nive
 
 
 def _lecturas_al_abrir_y_al_enviar(client, url, datos) -> tuple[int, int, int]:
-    """Cuántas veces lee la explosión la pantalla de captura al abrirse y al recibir `datos`, y el
+    """Cuántas veces lee la explosión la pantalla de captura al abrirse y al recibir `datos`,
+    escritos sobre lo que manda el formulario abierto (en la captura nueva, con su token), y el
     código con que responde el envío."""
     with CaptureQueriesContext(connection) as al_abrir:
-        assert client.get(url).status_code == 200
+        abierto = envio_al_abrir(client, url, "[data-captura]")
     with CaptureQueriesContext(connection) as al_enviar:
-        respuesta = client.post(url, datos)
+        respuesta = client.post(url, {**abierto, **datos})
     return (
         lecturas_de_la_explosion(al_abrir),
         lecturas_de_la_explosion(al_enviar),

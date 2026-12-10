@@ -13,9 +13,10 @@
   {% comment %}Un envío: un campo por cada partida en su lote de las requisiciones con que llegó el insumo (`almacen.forms.FormularioDeSalidaPorConcepto.filas`), una sola unidad y un solo «quién recibe». Registra una salida por cada campo con cantidad, todo o nada; la suma no rebasa la existencia. Cada renglón (data-concepto) tiene su nombre (data-nombre), su referencia (data-referencia: lo recibido al almacén ahí menos lo que ya salió ahí y no regresó por devolución al almacén, en unidad de Opus; `salidas.referencias`, no es un tope) y su campo (data-campo).
 
 Mejora progresiva (static/js/salida-por-concepto.js, con la pieza común static/js/convertir-cantidades.js): al cambiar de unidad, de la lista o con «Otra unidad…» (la ventana, static/js/otra-unidad.js), lo escrito en todos los campos se convierte a la elegida con una sola petición al almacén, sin salir de la página ni pasar de la existencia si no pasaba; la existencia y cada referencia se leen en ella (data-por-unidad: la cifra en cada unidad del selector, que pone el servidor; data-exacta: la de Opus, sin redondear, para la recién dada de alta), el encabezado dice su equivalente en la de Opus (data-existencia-en-opus, junto a la existencia y no aparte: un elemento oculto al final de .titulo__meta dejaría su «·» colgando) y quita las demás (data-equivale). Mientras convierte, el formulario no se envía. Sin JavaScript, «Otra unidad…» lleva a la página de unidades, que regresa aquí, y lo escrito se registra en la unidad elegida tal cual.{% endcomment %}
-  <form method="post" class="formulario" data-salida-por-concepto data-subida="{% url 'almacen:subida_de_foto' obra.pk %}">
+  <form method="post" class="formulario" data-salida-por-concepto data-subida="{% url 'almacen:subida_de_foto' obra.pk %}" data-enviar-una-vez>
     {% csrf_token %}
-    {{ form.non_field_errors }}
+    {{ form.token }}
+    {% if form.non_field_errors %}<div data-errores-de-la-salida>{{ form.non_field_errors }}</div>{% endif %}
     <section class="seccion" aria-labelledby="de-sus-requisiciones">
       <div class="seccion__cab">
         <h2 id="de-sus-requisiciones">De sus requisiciones <span class="seccion__cuenta">{{ filas|length }}</span></h2>
@@ -59,4 +60,5 @@ Mejora progresiva (static/js/salida-por-concepto.js, con la pieza común static/
   <script src="{% static 'js/salida-por-concepto.js' %}" defer></script>
   <script src="{% static 'js/subir-foto.js' %}" defer></script>
   <script src="{% static 'js/fotos-de-avance.js' %}" defer></script>
+  <script src="{% static 'js/enviar-una-vez.js' %}" defer></script>
 {% endblock %}

@@ -1,7 +1,8 @@
 """Devolución a proveedor: material ya recibido de un pedido que regresa al proveedor.
 
     devolver(quien, recepcion, cantidades, *, motivo, token=None) -> DevolucionAProveedor
-    ya_registrada(recepcion, token) -> DevolucionAProveedor | None   # la de ese formulario
+    formulario(recepcion) -> doble_envio.Formulario   # Devolver de la recepción, en el registro
+                                                      # común de formularios ya enviados
     devuelto(recepcion) -> {renglon_de_recepcion_pk: Decimal}   # en la unidad del renglón de pedido
     queda(recibido, ya_devuelto) -> Decimal   # lo que aún se puede devolver: el tope (el máx)
     repartir(quedan, cantidad) -> cantidades  # lo escrito para un insumo, en orden inverso
@@ -17,13 +18,15 @@ inverso (`compras.reparto`): empieza por el último renglón en el orden del rep
 devuelto vuelve a quedar por pedir en un solo lote. El tope es lo que queda del insumo en la
 recepción, con el mismo mensaje que el de un renglón.
 
-El formulario de Devolver lleva un token de un solo uso (spec #765) y cada devolución guarda el
-suyo, único en la base: devolver con un token que ya registró una devolución de la recepción
-(doble toque, reenvío del celular) devuelve esa devolución sin registrar otra, aunque lo escrito
-ya no cupiera. Se revisa con el pedido bloqueado, así que un segundo envío a la vez espera al
-primero y lo encuentra. El token es de la recepción de su formulario: el que ya registró una
-devolución de otra recepción (solo llega mandado a mano a otra dirección) se rechaza como un
-formulario caducado, sin registrar nada. Las devoluciones de antes del token no lo tienen.
+El formulario de Devolver lleva el token del registro común de formularios ya enviados
+(`cuentas.doble_envio`, ADR 0032). El formulario es Devolver de la recepción (`formulario`): su
+segundo envío lleva a la recepción, así que no se anota la devolución. Con token, devolver lo
+aparta justo después del candado del pedido: si ese formulario ya registró su devolución (doble
+toque, reenvío del celular, «Atrás»), lanza `doble_envio.YaSeEnvio` sin registrar otra, aunque lo
+escrito ya no cupiera; un segundo envío a la vez espera al primero en el pedido y se entera. El
+token que apartó otro formulario (Devolver de otra recepción, el pedido nuevo; solo llega mandado
+a mano) lanza `doble_envio.Caduco`, sin registrar nada. Una devolución rechazada no deja apartado
+el token. Sin token no aparta nada.
 
 Lo que sale del almacén en cada parte se convierte a unidad de Opus por acumulados (el valor
 `almacen.unidades.Cantidad`, con lo ya devuelto del renglón de recepción en `despues_de`, igual
@@ -62,6 +65,7 @@ from compras.models import (
     RenglonDePedido,
     RenglonDeRecepcion,
 )
+from cuentas import doble_envio
 
 CERO = Decimal(0)
 _SE_DEVUELVEN = (EstadoDePedido.EMITIDO, EstadoDePedido.CERRADO)
@@ -81,16 +85,12 @@ def devolver(
     token: uuid.UUID | None = None,
 ) -> DevolucionAProveedor:
     """Registra lo que se devuelve al proveedor de una recepción (ver el docstring del módulo).
-    Si `token` ya registró una devolución de la recepción, la devuelve sin registrar otra; si la
-    registró de otra recepción, se rechaza."""
+    `token`: el de Devolver de la recepción; si ese formulario ya registró su devolución,
+    `doble_envio.YaSeEnvio`, y si el token es de otro formulario, `doble_envio.Caduco`, sin
+    registrar nada."""
     pedido = recepcion.pedido
     pedidos.bloquear(pedido)
-    if token is not None:
-        if (ya := ya_registrada(recepcion, token)) is not None:
-            return ya
-        # El token es único en la base: sin esto, el de otra recepción chocaría al guardar.
-        if DevolucionAProveedor.objects.filter(token=token).exists():
-            raise DevolucionRechazada(pedidos.CADUCO)
+    doble_envio.apartar(token, formulario(recepcion), quien)
     if pedido.estado not in _SE_DEVUELVEN:
         raise DevolucionRechazada(
             f"El {pedido} está {pedido.get_estado_display().lower()}: no se devuelve."
@@ -107,7 +107,7 @@ def devolver(
     )
     with libro.unidad_de_trabajo([renglon.insumo for renglon in de_pedido.values()]) as trabajo:
         devolucion = DevolucionAProveedor.objects.create(
-            recepcion=recepcion, motivo=motivo, devuelta_por=quien, token=token
+            recepcion=recepcion, motivo=motivo, devuelta_por=quien
         )
         a_regresar = []
         for recibido, cantidad in salen:
@@ -132,13 +132,15 @@ def devolver(
     return devolucion
 
 
-def ya_registrada(recepcion: Recepcion, token) -> DevolucionAProveedor | None:
-    """La devolución de `recepcion` que ya registró el formulario con ese token, si la hay (un
-    token que no es UUID no registró ninguna). Para que no se cruce con un segundo envío a la
-    vez, se pregunta con el pedido bloqueado (`pedidos.bloquear`)."""
-    if (token := pedidos.token_leido(token)) is None:
-        return None
-    return DevolucionAProveedor.objects.filter(recepcion=recepcion, token=token).first()
+# La clase del formulario de Devolver al proveedor en el registro común de formularios ya
+# enviados. La migración que copió los tokens de las devoluciones al registro escribe la misma.
+DEVOLUCION_A_PROVEEDOR = "devolución a proveedor"
+
+
+def formulario(recepcion: Recepcion) -> doble_envio.Formulario:
+    """El formulario de Devolver al proveedor de `recepcion`, en el registro común de formularios
+    ya enviados: su segundo envío lleva a la recepción."""
+    return doble_envio.Formulario(DEVOLUCION_A_PROVEEDOR, recepcion.pk)
 
 
 def devuelto(recepcion: Recepcion) -> dict[int, Decimal]:
