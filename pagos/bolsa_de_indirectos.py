@@ -27,11 +27,11 @@ también con el % en cero. Es la de hoy, con la versión vigente; lo cargado a o
 fecha y lo recibido por el día local de su recepción (lo devuelto, por el de su devolución).
 
 **Aviso de rebase**: cada vez que una recepción de artículos de indirectos, un gasto indirecto
-nuevo o la corrección de uno hacia arriba la deja rebasada, avisa a quienes autorizan pedidos y a
-quienes registran pagos en la obra (dirección y contabilidad de serie), salvo a quien lo hizo; a
-diferencia del de la bolsa de la obra, no a compras. Va sin montos, no bloquea y liga a la consulta
-de la bolsa (en `reportes`, que la registra aquí) solo a quien la abre. Con el % en cero no avisa;
-cambiar el % o publicar otro presupuesto no la revisan."""
+nuevo, la corrección de uno hacia arriba o uno que pasa de otra obra la deja rebasada, avisa
+a quienes autorizan pedidos y a quienes registran pagos en la obra (dirección y contabilidad de
+serie), salvo a quien lo hizo; a diferencia del de la bolsa de la obra, no a compras. Va sin
+montos, no bloquea y liga a la consulta de la bolsa (en `reportes`, que la registra aquí) solo a
+quien la abre. Con el % en cero no avisa; cambiar el % o publicar otro presupuesto no la revisan."""
 
 import datetime
 from collections.abc import Callable

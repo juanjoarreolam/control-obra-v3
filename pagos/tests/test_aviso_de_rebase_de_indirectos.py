@@ -1,5 +1,6 @@
 """El aviso de rebase de la bolsa de indirectos (spec #36, #55): tras cada recepción de artículos
-de indirectos, gasto indirecto nuevo o corrección de uno hacia arriba que deja la bolsa rebasada,
+de indirectos, gasto indirecto nuevo, corrección de uno hacia arriba o gasto que pasa de otra obra
+(#74) que deja la bolsa rebasada,
 avisa a quienes autorizan pedidos y a quienes registran pagos en la obra, salvo a quien lo hizo; no
 a compras. No lleva montos, no bloquea y liga a la consulta de la bolsa solo a quien la abre. Con
 el % en cero no avisa, y cambiar el % o publicar otro presupuesto tampoco.
@@ -230,3 +231,77 @@ def test_publicar_la_urbanizacion_con_la_bolsa_rebasada_no_avisa(c):
     bolsa = bolsa_de_indirectos.de(c.arboleda)
     assert (bolsa.total, bolsa.rebasada) == (D("1066.35"), True)
     assert avisos == []
+
+
+# Pasar un gasto indirecto a otra obra (#74) le carga su monto a la bolsa de indirectos de la obra
+# a la que llega: avisa como al capturarlo, aunque el monto no suba o baje; la obra de la que sale
+# no avisa, y corregir sin cambiarle la obra sigue la regla de siempre.
+
+
+@pytest.mark.parametrize(
+    ("monto", "disponible"), [("500.00", "-500.00"), ("400.00", "-400.00")], ids=["igual", "menor"]
+)
+def test_pasar_la_topografia_de_cumbres_a_arboleda_la_deja_rebasada_y_avisa(c, monto, disponible):
+    _paso_1(c)
+    _paso_2(c)  # Arboleda queda con $0.00 disponibles
+    topografia = c.capturar(c.c1, c.cumbres, "Topografía", dia(10, 8), "500.00")
+
+    avisos = _avisos_tras(
+        lambda: gastos_indirectos.corregir(
+            c.c2, topografia, "Topografía", dia(10, 8), D(monto), obra=c.arboleda
+        )
+    )
+
+    assert _disponible(c.arboleda) == D(disponible)
+    assert _a_quienes(avisos) == TODOS - {"c2"}
+    assert {a.texto for a in avisos} == {
+        "La bolsa de indirectos quedó rebasada con el gasto indirecto «Topografía»."
+    }
+
+
+def test_pasar_la_topografia_a_arboleda_sin_rebasarla_no_avisa(c):
+    topografia = c.capturar(c.c1, c.cumbres, "Topografía", dia(10, 8), "500.00")
+
+    avisos = _avisos_tras(
+        lambda: gastos_indirectos.corregir(
+            c.c2, topografia, "Topografía", dia(10, 8), D("500.00"), obra=c.arboleda
+        )
+    )
+
+    assert _disponible(c.arboleda) == D("314.54")
+    assert avisos == []
+
+
+def test_sacar_un_gasto_indirecto_de_arboleda_rebasada_no_avisa(c):
+    for paso in PASOS[:6]:  # hasta «Fletes»: Arboleda queda en -$80.00
+        paso(c)
+
+    avisos = _avisos_tras(
+        lambda: gastos_indirectos.corregir(
+            c.c2, c.fletes, "Fletes", HOY, D("10.00"), obra=c.cumbres
+        )
+    )
+
+    assert _disponible(c.arboleda) == D("-70.00")  # sigue rebasada
+    assert avisos == []
+
+
+@pytest.mark.parametrize(
+    ("concepto", "monto", "a_quienes"),
+    [
+        ("Fletes", "5.00", set()),  # baja
+        ("Fletes y maniobras", "10.00", set()),  # solo el concepto
+        ("Fletes", "20.00", TODOS - {"c2"}),  # control: sube
+    ],
+    ids=["baja", "concepto", "sube"],
+)
+def test_corregir_con_la_misma_obra_avisa_solo_si_sube(c, concepto, monto, a_quienes):
+    """Como manda la pantalla: siempre con la obra, aquí la misma."""
+    for paso in PASOS[:6]:  # Arboleda en -$80.00
+        paso(c)
+
+    avisos = _avisos_tras(
+        lambda: gastos_indirectos.corregir(c.c2, c.fletes, concepto, HOY, D(monto), obra=c.arboleda)
+    )
+
+    assert _a_quienes(avisos) == a_quienes

@@ -30,9 +30,9 @@ class FormularioDeFecha(forms.Form):
 
 
 class FormularioDeGasto(forms.Form):
-    """Capturar un gasto indirecto en una de `obras` (las obras donde se puede) o, sin ellas,
-    corregirlo: no cambia de obra. Lo demás (un monto mayor que cero y a centavos, una fecha que
-    no es futura) lo dice el dominio (`pagos.gastos_indirectos`), con sus palabras."""
+    """Capturar o corregir un gasto indirecto en una de `obras` (las obras donde se puede). Lo
+    demás (un monto mayor que cero y a centavos, una fecha que no es futura) lo dice el dominio
+    (`pagos.gastos_indirectos`), con sus palabras."""
 
     obra = forms.ModelChoiceField(queryset=Obra.objects.none())
     concepto = forms.CharField(max_length=GastoIndirecto._meta.get_field("concepto").max_length)
@@ -44,9 +44,6 @@ class FormularioDeGasto(forms.Form):
         max_value=Decimal(10) ** (_MONTO.max_digits - _MONTO.decimal_places) - CENTAVO,
     )
 
-    def __init__(self, *args, obras=None, **kwargs):
+    def __init__(self, *args, obras, **kwargs):
         super().__init__(*args, **kwargs)
-        if obras is None:
-            del self.fields["obra"]
-        else:
-            self.fields["obra"].queryset = obras
+        self.fields["obra"].queryset = obras
