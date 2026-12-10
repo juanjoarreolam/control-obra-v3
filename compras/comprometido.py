@@ -39,7 +39,11 @@ su residuo es una milmillonésima.
 
 Un renglón de pedido con excedente del pedido (spec #78) aparta solo su cantidad menos su
 excedente, y eso debe completar lo que falta (el origen queda `PEDIDO`): lo de más pasa solo si
-es exactamente el excedente que declara el renglón.
+es exactamente el excedente que declara el renglón. Al regresar, lo que deja de contar en el
+renglón consume primero su excedente y después lo que apartó: a su origen solo vuelve lo que pasa
+del excedente (por acumulados), así que lo que vuelve a quedar por pedir nunca pasa de lo
+requisitado. Se pidieron 2.703 de 2.5, llegaron 2.6 y se cerró con faltante: deja de contar 0.103
+y no vuelve nada.
 
 Apartar más de lo que falta es un rechazo (`ComprometidoRechazado`). Regresar más de lo que
 sigue pedido, o a un origen que ya no está vivo, es un invariante roto (quien regresa toma la
@@ -188,9 +192,10 @@ def apartar(renglones: list[RenglonDePedido]) -> None:
 def regresar(lote: list[tuple[RenglonDePedido, Decimal]]) -> None:
     """Cada `cantidad` (en la unidad de su renglón de pedido) deja de contar en el pedido (baja
     su importe, su saldo por pagar y lo comprometido de la bolsa) y vuelve a quedar por pedir en
-    su origen; las requisiciones regresan a enviadas o parcialmente pedidas. Si el lote trae dos
-    veces el mismo renglón de pedido, suma. El pedido de los renglones ya está bloqueado por
-    quien lo opera (`pedidos.bloquear`); `ValueError` si algo rompe el invariante."""
+    su origen, salvo lo que consume el excedente del renglón (`_vuelto_al_origen`); las
+    requisiciones regresan a enviadas o parcialmente pedidas. Si el lote trae dos veces el mismo
+    renglón de pedido, suma. El pedido de los renglones ya está bloqueado por quien lo opera
+    (`pedidos.bloquear`); `ValueError` si algo rompe el invariante."""
     origenes = _bloquear_origenes([renglon for renglon, _ in lote])
     releidos = {}
     for renglon, cantidad in lote:
@@ -203,11 +208,19 @@ def regresar(lote: list[tuple[RenglonDePedido, Decimal]]) -> None:
                 f"De «{renglon.descripcion}» del {renglon.pedido} solo siguen pedidos "
                 f"{renglon.comprometida.normalize():f} {renglon.unidad}: no se regresan {cantidad}."
             )
-        antes = renglon.regresada
+        ya_vuelto = _vuelto_al_origen(renglon)
         renglon.regresada += cantidad
         renglon.save(update_fields=["regresada"])
-        origenes[renglon.pk]._regresar(renglon, cantidad, antes=antes)
+        if (vuelve := _vuelto_al_origen(renglon) - ya_vuelto) > 0:
+            origenes[renglon.pk]._regresar(renglon, vuelve, antes=ya_vuelto)
     _recalcular(origenes.values())
+
+
+def _vuelto_al_origen(renglon: RenglonDePedido) -> Decimal:
+    """De lo que ya dejó de contar en el renglón de pedido (`regresada`, en su unidad), lo que
+    volvió a quedar por pedir en su origen: primero se consume su excedente y después lo que
+    apartó, así que nunca pasa de lo que apartó."""
+    return max(renglon.regresada - renglon.excedente, CERO)
 
 
 def _bloquear_origenes(renglones: list[RenglonDePedido]) -> dict[int, OrigenDelPedido]:

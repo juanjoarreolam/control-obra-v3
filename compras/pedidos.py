@@ -73,10 +73,10 @@ espera al primero en el token. Si el token lo apartó otro formulario (el pedido
 Devolver al proveedor), lanza `doble_envio.Caduco`. Un pedido rechazado no deja apartado el token.
 Sin token (las siembras y las pruebas de la operación) no aparta nada.
 
-Rechazar o cancelar un pedido regresa a por pedir toda su cantidad comprometida, en un solo
-lote (`comprometido.regresar`): su total queda en cero, así que ya no se debe y lo pagado como
-anticipo queda a favor (`pagos`). Cancelarlo, además, deja por ligar las facturas ligadas a él,
-aunque tenga un anticipo pagado: la factura nunca impide cancelar.
+Rechazar o cancelar un pedido regresa a por pedir toda su cantidad comprometida salvo su
+excedente, en un solo lote (`comprometido.regresar`): su total queda en cero, así que ya no se
+debe y lo pagado como anticipo queda a favor (`pagos`). Cancelarlo, además, deja por ligar las
+facturas ligadas a él, aunque tenga un anticipo pagado: la factura nunca impide cancelar.
 """
 
 import uuid

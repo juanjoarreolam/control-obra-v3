@@ -191,8 +191,8 @@ def formulario_de_recibir(pedido: Pedido) -> doble_envio.Formulario:
 def cerrar_con_faltante(quien, pedido: Pedido, motivo: str = "") -> None:
     """Compras da por terminado un pedido emitido que ya tiene recepciones: lo que no llegó
     vuelve a quedar por pedir en su requisición o artículo de la bolsa (`comprometido.regresar`,
-    en un solo lote), y deja de contar en el pedido (baja su importe y su saldo por pagar). Quién
-    puede lo decide la vista (`EDITAR_PEDIDOS`)."""
+    en un solo lote), salvo lo que era excedente del pedido, y deja de contar en el pedido (baja
+    su importe y su saldo por pagar). Quién puede lo decide la vista (`EDITAR_PEDIDOS`)."""
     bloquear(pedido)
     if pedido.estado != EstadoDePedido.EMITIDO:
         raise RecepcionRechazada(
