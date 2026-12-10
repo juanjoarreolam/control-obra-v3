@@ -77,6 +77,14 @@
                   <label class="por-insumo__quitar">{{ i.quitar }} Quitar del pedido</label>
                 </div>
                 {{ i.iva.errors }}
+                {% comment %}El SKU del proveedor (spec #86), uno para todos sus renglones: abre con el recordado de este proveedor para el insumo en su unidad y se corrige aquí; lo escrito, si no está vacío, se vuelve el recordado (en la bolsa no se recuerda).{% endcomment %}
+                <div data-sku-del-insumo>
+                  {{ i.sku.errors }}
+                  <div class="en-linea">
+                    <label for="{{ i.sku.id_for_label }}">SKU</label>
+                    {{ i.sku }}
+                  </div>
+                </div>
                 {% comment %}El total del insumo (ticket #670): llega vacío y, si se escribe uno distinto de lo que suman sus partidas, el servidor lo reparte en orden y, si completa todos los renglones del insumo en el pedido, lo de más es el excedente del pedido (spec #78), que pide el motivo; con JavaScript, static/js/total-del-insumo.js lo llena con la suma y, al escribirlo, rellena las partidas en el orden del reparto. Su «Máx» es la suma de lo por pedir.{% endcomment %}
                 <div class="por-insumo__total-a-pedir" data-captura data-total-a-pedir>
                   {{ i.total.errors }}

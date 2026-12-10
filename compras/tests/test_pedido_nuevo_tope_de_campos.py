@@ -3,8 +3,8 @@ campos por envío, y el pedido abre con todo lo por pedir escrito: con o sin Jav
 todo. La pantalla cuyo envío, tal como abre sin JavaScript, pasa del tope lo avisa arriba del
 formulario, a la vista con y sin JavaScript: cuenta el campo del CSRF, el token, la empresa, el uso
 del CFDI, las condiciones, el motivo de autorización y, para quien ve costos, el ajuste de IVA; de
-cada insumo del pedido, su IVA, su «Total» y el motivo de su excedente (spec #78); y cada campo de
-cantidad. «Quitar del pedido» sin
+cada insumo del pedido, su IVA, su «Total», el motivo de su excedente (spec #78) y su SKU (spec
+#86); y cada campo de cantidad. «Quitar del pedido» sin
 marcar no viaja.
 
 El caso base es `cemento_en_dos_requisiciones`: el cemento en 4 lugares (Cimentación E1 2, Muros E1
@@ -56,15 +56,15 @@ def _aviso(html: str) -> str:
     return texto(elemento(html, "[data-demasiados-campos]"))
 
 
-def test_la_pantalla_del_caso_base_manda_22_campos(client, caso, cemex):
+def test_la_pantalla_del_caso_base_manda_25_campos(client, caso, cemex):
     """El campo del CSRF, el token, la empresa, el uso del CFDI, las condiciones, el motivo de
-    autorización y el ajuste de IVA; el IVA, el «Total» y el motivo del excedente de sus 3
+    autorización y el ajuste de IVA; el IVA, el «Total», el motivo del excedente y el SKU de sus 3
     insumos; y sus 6 partidas. Con la app, sin aviso."""
     client.force_login(caso.compras)
 
     html = client.get(_url(caso, cemex)).text
 
-    assert len(lo_que_manda(html, _FORMULARIO)) == 22
+    assert len(lo_que_manda(html, _FORMULARIO)) == 25
     assert "data-demasiados-campos" not in html
 
 
@@ -96,7 +96,7 @@ def test_el_pedido_del_caso_base_con_relleno_hasta_1_175_campos_se_crea(
     }
 
 
-@pytest.mark.parametrize(("tope", "avisa"), [(21, True), (22, False)])
+@pytest.mark.parametrize(("tope", "avisa"), [(24, True), (25, False)])
 def test_con_mas_campos_de_los_que_caben_en_un_envio_lo_avisa(
     client, settings, caso, cemex, tope, avisa
 ):
@@ -107,7 +107,7 @@ def test_con_mas_campos_de_los_que_caben_en_un_envio_lo_avisa(
 
     if avisa:
         assert _aviso(html) == (
-            "Este pedido lleva 22 campos y en un envío caben 21: pon en 0 el «Total» de algún "
+            "Este pedido lleva 25 campos y en un envío caben 24: pon en 0 el «Total» de algún "
             "insumo y pídelo en otro pedido."
         )
     else:
@@ -118,7 +118,7 @@ def test_con_mas_campos_de_los_que_caben_en_un_envio_lo_avisa(
 
 def test_el_aviso_se_ve_con_javascript_y_no_habla_de_el(client, settings, caso, cemex):
     client.force_login(caso.compras)
-    settings.DATA_UPLOAD_MAX_NUMBER_FIELDS = 21
+    settings.DATA_UPLOAD_MAX_NUMBER_FIELDS = 24
 
     html = client.get(_url(caso, cemex)).text
 
@@ -128,27 +128,27 @@ def test_el_aviso_se_ve_con_javascript_y_no_habla_de_el(client, settings, caso, 
         for noscript in re.findall(r"<noscript.*?</noscript>", html, re.S)
     )
     # Control: el aviso sí sale.
-    assert _aviso(html).startswith("Este pedido lleva 22 campos")
+    assert _aviso(html).startswith("Este pedido lleva 25 campos")
 
 
 def test_quitar_sin_marcar_no_cuenta_y_el_campo_del_csrf_si(client, settings, caso, cemex):
-    """El formulario tiene 24 campos: los 22 que viajan menos el del CSRF, más los 3 «Quitar del
-    pedido». Con el tope en 23, contándolos, avisaría."""
+    """El formulario tiene 27 campos: los 25 que viajan menos el del CSRF, más los 3 «Quitar del
+    pedido». Con el tope en 26, contándolos, avisaría."""
     client.force_login(caso.compras)
-    settings.DATA_UPLOAD_MAX_NUMBER_FIELDS = 23
+    settings.DATA_UPLOAD_MAX_NUMBER_FIELDS = 26
 
     respuesta = client.get(_url(caso, cemex))
 
-    assert len(respuesta.context["form"].fields) == 24
+    assert len(respuesta.context["form"].fields) == 27
     assert "data-demasiados-campos" not in respuesta.text
 
 
-@pytest.mark.parametrize(("tope", "avisa"), [(20, True), (21, False)])
+@pytest.mark.parametrize(("tope", "avisa"), [(23, True), (24, False)])
 def test_quien_no_ve_costos_manda_uno_menos_sin_el_ajuste_de_iva(
     client, settings, caso, cemex, tope, avisa
 ):
     """Un rol a la medida que edita pedidos y no ve costos: su pantalla no lleva el ajuste de
-    IVA y manda 21 campos."""
+    IVA y manda 24 campos."""
     admin = get_user_model().objects.filter(es_administrador=True).first()
     edita = con_rol(admin, crear_usuario("edita-pedidos"), caso.obra, Accion.EDITAR_PEDIDOS)
     client.force_login(edita)
@@ -156,10 +156,10 @@ def test_quien_no_ve_costos_manda_uno_menos_sin_el_ajuste_de_iva(
 
     html = client.get(_url(caso, cemex)).text
 
-    assert len(lo_que_manda(html, _FORMULARIO)) == 21
+    assert len(lo_que_manda(html, _FORMULARIO)) == 24
     if avisa:
         assert _aviso(html) == (
-            "Este pedido lleva 21 campos y en un envío caben 20: pon en 0 el «Total» de algún "
+            "Este pedido lleva 24 campos y en un envío caben 23: pon en 0 el «Total» de algún "
             "insumo y pídelo en otro pedido."
         )
     else:

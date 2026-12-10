@@ -2,6 +2,7 @@
 por proveedor, clave de insumo, unidad de Opus y nombre de la unidad en que se pide.
 
     recordado(proveedor, insumo, unidad) -> str     # "" si no se conoce
+    recordados(proveedor, pedidos) -> [str]          # los de varios (insumo, unidad), de una vez
     recordar(proveedor, insumo, unidad, sku)         # guarda el último; vacío no borra
 
 `insumo` es el de Opus de cualquier obra: cuentan su clave y su unidad de Opus normalizada, como en
@@ -24,6 +25,26 @@ def recordado(proveedor: Proveedor, insumo: Insumo, unidad: str) -> str:
     """El SKU recordado de `proveedor` para `insumo` pedido en `unidad`; "" si no hay."""
     guardado = SkuRecordado.objects.filter(**_llave(proveedor, insumo, unidad)).first()
     return guardado.sku if guardado else ""
+
+
+def recordados(proveedor: Proveedor, pedidos: list[tuple[Insumo, str]]) -> list[str]:
+    """Los de `recordado` para cada (insumo, unidad) de `pedidos`, en su orden, en una sola
+    consulta: para la propuesta del pedido, que los lee todos."""
+    llaves = [_llave(proveedor, insumo, unidad) for insumo, unidad in pedidos]
+    if not llaves:
+        return []
+    guardados = {
+        (s.clave, s.unidad_de_opus_normalizada, s.unidad_normalizada): s.sku
+        for s in SkuRecordado.objects.filter(
+            proveedor=proveedor, clave__in={llave["clave"] for llave in llaves}
+        )
+    }
+    return [
+        guardados.get(
+            (llave["clave"], llave["unidad_de_opus_normalizada"], llave["unidad_normalizada"]), ""
+        )
+        for llave in llaves
+    ]
 
 
 def recordar(proveedor: Proveedor, insumo: Insumo, unidad: str, sku: str) -> None:
