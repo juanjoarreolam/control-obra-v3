@@ -125,6 +125,8 @@
                     <span data-linea-del-pedido>Pedido {{ d.sumas.pedido|cifra }} {{ i.unidad }}{% if d.sumas.en_opus is not None or d.sumas.regresado %} ({% if d.sumas.en_opus is not None %}= {{ d.sumas.en_opus|cifra }} {{ i.insumo.unidad }}{% if d.sumas.regresado %}; {% endif %}{% endif %}{% if d.sumas.regresado %}{% if pedido.numero is None %}se pidieron{% else %}se emitieron{% endif %} {{ i.cantidad|cifra }}; {{ d.sumas.regresado|cifra }} volvieron a quedar por pedir{% endif %}){% endif %}{% if recepciones %} · recibido {{ d.sumas.recibido|cifra }}{% endif %}{% if d.sumas.devuelto %} · devuelto {{ d.sumas.devuelto|cifra }}{% endif %} · IVA {{ i.renglones.0.get_tasa_de_iva_display }}{% if ve_costos %} · ${{ d.precio|floatformat:"2g" }} / {{ i.unidad }} · importe ${{ d.importe|floatformat:"2g" }}{% endif %}</span>
                     · <a href="{{ d.url_del_comparativo }}">Ver comparativo</a>
                   </p>
+                  {% comment %}El excedente del pedido del insumo (spec #78): cuánto se pidió por encima de lo por pedir de sus renglones y por qué. No es un monto: lo ve quien abre el pedido. El PDF no lo lleva.{% endcomment %}
+                  {% if d.excedente %}<p class="tenue" data-excedente-del-insumo>Excedente del pedido {{ d.excedente|cifra }} {{ i.unidad }}: {{ d.motivo_del_excedente|linebreaksbr }}</p>{% endif %}
                   {% if d.comparativo %}
                     {% for o in d.comparativo.ofertas %}{% if o.vencida and o.proveedor == pedido.proveedor %}<p class="aviso-exceso">La cotización de {{ o.proveedor }} está vencida: valía hasta el {{ o.cotizacion.vigencia|date:"j M Y" }}.</p>{% endif %}{% endfor %}
                     <details class="ofertas" data-ofertas>

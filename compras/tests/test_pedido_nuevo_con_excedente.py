@@ -1,0 +1,220 @@
+"""La pantalla «Pedido nuevo» deja pedir de más (spec #78, ticket #80): el total del insumo puede
+pasar de lo por pedir si completa todos sus renglones en el pedido, con un motivo por insumo; los
+campos de partida y lote siguen topados en lo suyo, y el detalle del pedido muestra el excedente y
+el motivo de cada insumo.
+
+El caso es el de `test_pedido_con_excedente` (ticket #79): el cemento en TON con dos renglones en
+el pedido a Cemex, **A** (R-1, la requisición más antigua, Muros E1) con 3 TON por pedir y **B**
+(R-2, Muros E2) con 1. Donde hace falta otro insumo en el mismo pedido, R-2 pide además arena
+0.8 m3 en Muros E1, que Cemex cotiza a $380."""
+
+from decimal import Decimal as D
+
+import pytest
+from django.urls import reverse
+
+from compras import bolsa, cotizaciones
+from compras.cotizaciones import Precio
+from compras.forms_pedidos import SIN_MOTIVO_DEL_EXCEDENTE
+from compras.models import Pedido, RenglonDeRequisicion
+from compras.tests import test_pedido_con_excedente as excedente
+from compras.tests import test_pedido_nuevo_por_insumo as nuevo
+from compras.tests import test_pedido_nuevo_por_lote_y_partida as por_lote
+from compras.tests.utiles import (
+    MOTIVO_DE_AUTORIZACION,
+    cantidad_en_el_pedido_nuevo,
+    clave_en_el_pedido_nuevo,
+    requisitar,
+)
+from presupuesto.models import Insumo
+from tests.elementos import elemento, texto
+
+pytestmark = pytest.mark.django_db
+
+g, robledo, cemex = nuevo.g, nuevo.robledo, nuevo.cemex
+
+MOTIVO = excedente.MOTIVO
+
+
+def _con_arena(g, cemex) -> tuple:
+    """A y B como en el caso, y la arena 0.8 m3 en R-2. Da (A, B)."""
+    Insumo.objects.filter(obra=g.obra, clave="MAT-CEM").update(unidad="TON")
+    requisitar(g, (g.muros(1), "MAT-CEM", "3"))
+    requisitar(g, (g.muros(2), "MAT-CEM", "1"), (g.muros(1), "MAT-ARE", "0.8"))
+    cotizaciones.capturar(
+        g.compras,
+        g.obra,
+        cemex,
+        [Precio(g.insumo("MAT-CEM"), D("195")), Precio(g.insumo("MAT-ARE"), D("380"))],
+    )
+    return excedente._renglon(g, 1), excedente._renglon(g, 2)
+
+
+def _seccion(html: str, g, clave: str) -> str:
+    """La sección de un insumo en la pantalla «Pedido nuevo»."""
+    return elemento(html, f"[data-de-insumo={clave_en_el_pedido_nuevo(g.insumo(clave))}]")
+
+
+# Un total por encima de lo por pedir, con motivo, crea el pedido dividido en proporción. El caso
+# «Total 5 con motivo → A 3.75, B 1.25» lo vigila `test_pedido_con_excedente`
+# (`test_se_piden_5_de_3_y_1`).
+
+
+def test_total_5_sin_motivo_no_crea_el_pedido_y_el_error_sale_en_el_insumo(
+    client, g, cemex, robledo
+):
+    _con_arena(g, cemex)
+
+    respuesta = excedente._pedir(client, g, cemex, robledo, total="5")
+
+    assert respuesta.status_code == 200
+    assert not Pedido.objects.exists()
+    assert SIN_MOTIVO_DEL_EXCEDENTE in texto(_seccion(respuesta.text, g, "MAT-CEM"))
+    # La arena va en el mismo pedido sin excedente: su sección no lleva el error.
+    assert SIN_MOTIVO_DEL_EXCEDENTE not in texto(_seccion(respuesta.text, g, "MAT-ARE"))
+
+
+# Los campos de partida y lote siguen topados en lo suyo.
+
+
+def test_a_3_5_y_b_1_en_los_campos_sin_total_rebasa_lo_por_pedir_en_a(client, g, cemex, robledo):
+    a, b = excedente._caso(g, cemex)
+
+    respuesta = excedente._pedir(
+        client,
+        g,
+        cemex,
+        robledo,
+        total="",
+        **{cantidad_en_el_pedido_nuevo(a): "3.5", cantidad_en_el_pedido_nuevo(b): "1"},
+    )
+
+    assert respuesta.status_code == 200
+    assert not Pedido.objects.exists()
+    errores = excedente._errores(respuesta)
+    [error] = errores[cantidad_en_el_pedido_nuevo(a)]
+    assert error.startswith("Rebasa lo por pedir: 3 TON")
+    # B lleva lo suyo: su campo no tiene error.
+    assert cantidad_en_el_pedido_nuevo(b) not in errores
+
+
+# Un renglón quitado del pedido no recibe excedente. El caso «Se quita B, total 3.4 → A 3.4, B
+# fuera» lo vigila `test_pedido_con_excedente`
+# (`test_un_renglon_que_las_partidas_dejan_fuera_no_recibe_excedente`).
+
+
+def test_sin_quitar_b_un_total_de_4_4_se_divide_entre_los_dos(client, g, cemex, robledo):
+    """El control positivo del renglón quitado: con B en el pedido, el excedente 0.4 se divide
+    3 a 1. Todo a A daría 3.4 y 1."""
+    a, b = excedente._caso(g, cemex)
+
+    respuesta = excedente._pedir(client, g, cemex, robledo, total="4.4", motivo=MOTIVO)
+
+    assert respuesta.status_code == 302
+    assert excedente._pedido(a, b) == [
+        (D("3.3"), D("0.3"), MOTIVO),
+        (D("1.1"), D("0.1"), MOTIVO),
+    ]
+
+
+# Si otro pedido tomó a B mientras la pantalla estaba abierta, el envío se juzga contra lo por
+# pedir de hoy.
+
+
+def test_si_otro_pedido_tomo_a_b_el_total_5_no_crea_el_pedido_y_el_aviso_nombra_a_b(
+    client, g, cemex, robledo
+):
+    """Contra lo por pedir de hoy, A solo tiene 3: el total 5 ya no es el mismo pedido."""
+    _, b = excedente._caso(g, cemex)
+    client.force_login(g.compras)
+    url = nuevo._url(g, cemex)
+    clave = clave_en_el_pedido_nuevo(g.insumo("MAT-CEM"))
+    abierta = nuevo._envio(
+        client,
+        url,
+        robledo,
+        **{f"total-{clave}": "5", f"motivo-{clave}": MOTIVO},
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
+    )
+    otro = por_lote._otro_pedido_toma(g, cemex, robledo, b)
+
+    respuesta = client.post(url, abierta)
+
+    assert respuesta.status_code == 200
+    assert list(Pedido.objects.all()) == [otro]
+    errores = por_lote._errores(respuesta.text)
+    assert por_lote._cambio_en("Muros · Entrega de Edificio 2") in errores
+    assert "Entrega de Edificio 1" not in errores
+
+
+# El detalle del pedido muestra el excedente y el motivo de su insumo, y solo de ese insumo.
+
+
+def _detalle(client, g, pedido) -> str:
+    client.force_login(g.compras)
+    return client.get(reverse("compras:pedido", args=[pedido.pk])).text
+
+
+def _del_insumo(html: str, primero) -> str:
+    """La sección de un insumo en el detalle del pedido, por el renglón de requisición de menor
+    pk entre los suyos (`InsumoDelPedido.clave`)."""
+    return elemento(html, f"[data-detalle-del-insumo=r{primero.pk}]")
+
+
+def test_el_detalle_muestra_el_excedente_y_el_motivo_solo_del_insumo_que_lo_lleva(
+    client, g, cemex, robledo
+):
+    a, _ = _con_arena(g, cemex)
+    excedente._pedir(client, g, cemex, robledo, total="5", motivo=MOTIVO)
+
+    html = _detalle(client, g, Pedido.objects.get())
+
+    cemento = _del_insumo(html, a)
+    arena = _del_insumo(html, RenglonDeRequisicion.objects.get(insumo=g.insumo("MAT-ARE")))
+    assert texto(elemento(cemento, "[data-excedente-del-insumo]")) == (
+        f"Excedente del pedido 1 TON: {MOTIVO}"
+    )
+    assert "data-excedente-del-insumo" not in arena
+    assert MOTIVO not in texto(arena)
+    # La arena sí sale en el detalle, con lo pedido.
+    assert "Pedido 0.8 m3" in texto(elemento(arena, "[data-linea-del-pedido]"))
+
+
+def test_un_articulo_de_la_bolsa_se_pide_de_mas_y_el_detalle_lo_muestra(client, g, cemex, robledo):
+    """La misma regla en la bolsa: un solo renglón, sin tope en su total, con motivo."""
+    guantes = bolsa.pedir(g.residente, g.obra, "Guantes de carnaza", "par", D("2"))
+    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(guantes, D("85"))])
+    client.force_login(g.compras)
+    url = nuevo._url(g, cemex)
+    clave = clave_en_el_pedido_nuevo(guantes)
+    envio = nuevo._envio(
+        client,
+        url,
+        robledo,
+        **{f"total-{clave}": "3", f"motivo-{clave}": MOTIVO},
+        motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
+    )
+
+    respuesta = client.post(url, envio)
+
+    assert respuesta.status_code == 302
+    pedido = Pedido.objects.get()
+    [renglon] = pedido.renglones.all()
+    assert (renglon.cantidad, renglon.excedente, renglon.motivo_del_excedente) == (
+        D("3"),
+        D("1"),
+        MOTIVO,
+    )
+    detalle = elemento(_detalle(client, g, pedido), f"[data-detalle-del-insumo=a{guantes.pk}]")
+    assert texto(elemento(detalle, "[data-excedente-del-insumo]")) == (
+        f"Excedente del pedido 1 par: {MOTIVO}"
+    )
+
+
+def test_sin_excedente_el_detalle_no_lo_muestra(client, g, cemex, robledo):
+    a, _ = excedente._caso(g, cemex)
+    excedente._pedir(client, g, cemex, robledo, total="4")
+
+    cemento = _del_insumo(_detalle(client, g, Pedido.objects.get()), a)
+    assert "data-excedente-del-insumo" not in cemento
+    assert "Pedido 4 TON" in texto(elemento(cemento, "[data-linea-del-pedido]"))
