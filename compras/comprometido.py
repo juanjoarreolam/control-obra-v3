@@ -37,6 +37,10 @@ una vez o en varios pedidos) cubre lo que falta, y regresar esos rollos, juntos 
 deja el renglón como estaba: todo por pedir y nada pedido. El artículo de la bolsa no convierte:
 su residuo es una milmillonésima.
 
+Un renglón de pedido con excedente del pedido (spec #78) aparta solo su cantidad menos su
+excedente, y eso debe completar lo que falta (el origen queda `PEDIDO`): lo de más pasa solo si
+es exactamente el excedente que declara el renglón.
+
 Apartar más de lo que falta es un rechazo (`ComprometidoRechazado`). Regresar más de lo que
 sigue pedido, o a un origen que ya no está vivo, es un invariante roto (quien regresa toma la
 cantidad del propio pedido y un origen con algo pedido no se cancela ni se rechaza): truena con
@@ -307,7 +311,11 @@ class _DeRequisicion(OrigenDelPedido):
         return (self.fila.requisicion,)
 
     def _apartar(self, renglon: RenglonDePedido) -> None:
-        _apartar_renglon(self.fila, Cantidad(renglon.cantidad, renglon.su_unidad))
+        _apartar_renglon(
+            self.fila,
+            Cantidad(renglon.cantidad - renglon.excedente, renglon.su_unidad),
+            con_excedente=renglon.excedente > 0,
+        )
 
     def _regresar(self, renglon: RenglonDePedido, cantidad: Decimal, *, antes: Decimal) -> None:
         regresa = Cantidad(cantidad, renglon.su_unidad, despues_de=antes)  # por acumulados
@@ -391,12 +399,16 @@ def _bloquear_renglones(origenes: list[RenglonDeRequisicion]) -> dict[int, Rengl
     return {o.pk: o for o in origenes}
 
 
-def _apartar_renglon(origen: RenglonDeRequisicion, pedida: Cantidad) -> None:
-    """`pedida` (en la unidad del renglón de pedido) quedó en un pedido. Lo que falta se
-    compara en la unidad del pedido (en la que se redondeó la propuesta): si lo cubre, salvo un
-    residuo de convertir entre las dos unidades, queda `PEDIDO`; si falta, sigue por pedir. Un
-    solo umbral, relativo a la cantidad del renglón: lo pedido de más o de menos y lo que queda
-    por pedir son residuo frente a ella (el último rollo de varios pedidos cubre lo que falta)."""
+def _apartar_renglon(
+    origen: RenglonDeRequisicion, pedida: Cantidad, *, con_excedente: bool = False
+) -> None:
+    """`pedida` (en la unidad del renglón de pedido, sin su excedente) quedó en un pedido. Lo
+    que falta se compara en la unidad del pedido (en la que se redondeó la propuesta): si lo
+    cubre, salvo un residuo de convertir entre las dos unidades, queda `PEDIDO`; si falta, sigue
+    por pedir. Un solo umbral, relativo a la cantidad del renglón: lo pedido de más o de menos y
+    lo que queda por pedir son residuo frente a ella (el último rollo de varios pedidos cubre lo
+    que falta). Un renglón de pedido `con_excedente` debe dejarlo `PEDIDO`: el excedente solo
+    va sobre todo lo que falta."""
     if origen.estado != EstadoDeRenglon.POR_PEDIR or origen.requisicion.sin_enviar:
         raise ComprometidoRechazado(f"«{origen.insumo}» de {origen.requisicion} no está por pedir.")
     suya, del_pedido = origen.su_unidad, pedida.unidad
@@ -416,7 +428,16 @@ def _apartar_renglon(origen: RenglonDeRequisicion, pedida: Cantidad) -> None:
     if cubre or queda.es_residuo_frente_a(del_pedido, magnitud=origen.cantidad):
         origen.cantidad_pedida = origen.cantidad
         origen.estado = EstadoDeRenglon.PEDIDO
+    elif con_excedente:
+        raise _sin_completar(f"«{origen.insumo}» de {origen.requisicion}")
     origen.save(update_fields=["cantidad_pedida", "estado"])
+
+
+def _sin_completar(origen: str) -> ComprometidoRechazado:
+    return ComprometidoRechazado(
+        f"De {origen} se pide un excedente sin completar lo por pedir: el excedente solo va "
+        "sobre todo lo que falta."
+    )
 
 
 def _regresar_renglon(origen: RenglonDeRequisicion, regresa: Cantidad) -> None:
@@ -499,7 +520,11 @@ class _DeLaBolsa(OrigenDelPedido):
         return None
 
     def _apartar(self, renglon: RenglonDePedido) -> None:
-        _apartar_articulo(self.fila, renglon.cantidad)
+        _apartar_articulo(
+            self.fila,
+            renglon.cantidad - renglon.excedente,
+            con_excedente=renglon.excedente > 0,
+        )
 
     def _regresar(self, renglon: RenglonDePedido, cantidad: Decimal, *, antes: Decimal) -> None:
         _regresar_articulo(self.fila, cantidad)
@@ -566,9 +591,12 @@ def _bloquear_articulos(articulos: list[ArticuloDeLaBolsa]) -> dict[int, Articul
     return {a.pk: a for a in articulos}
 
 
-def _apartar_articulo(articulo: ArticuloDeLaBolsa, cantidad: Decimal) -> None:
-    """`cantidad` (en la unidad del artículo) quedó en un pedido. Cuando ya no falta nada queda
-    `PEDIDO`; si falta, sigue por pedir."""
+def _apartar_articulo(
+    articulo: ArticuloDeLaBolsa, cantidad: Decimal, *, con_excedente: bool = False
+) -> None:
+    """`cantidad` (en la unidad del artículo, sin el excedente) quedó en un pedido. Cuando ya
+    no falta nada queda `PEDIDO`; si falta, sigue por pedir, salvo `con_excedente`: se
+    rechaza."""
     if articulo.estado != EstadoDeRenglon.POR_PEDIR:
         raise ComprometidoRechazado(f"{articulo} no está por pedir.")
     de_mas = cantidad - articulo.por_pedir
@@ -581,6 +609,8 @@ def _apartar_articulo(articulo: ArticuloDeLaBolsa, cantidad: Decimal) -> None:
     if es_residuo(articulo.por_pedir):
         articulo.cantidad_pedida = articulo.cantidad
         articulo.estado = EstadoDeRenglon.PEDIDO
+    elif con_excedente:
+        raise _sin_completar(str(articulo))
     articulo.save(update_fields=["cantidad_pedida", "estado"])
 
 

@@ -1088,6 +1088,19 @@ class RenglonDePedido(models.Model):
         "partida al crear el pedido; vacío en la bolsa (o si no se supo): no cuenta en el ahorro "
         "de compra.",
     )
+    excedente = _cantidad(
+        default=Decimal(0),
+        editable=False,
+        help_text="Su parte del excedente del pedido de su insumo: lo pedido por encima de lo por "
+        "pedir de su origen, ya incluido en la cantidad. No aparta nada del origen.",
+    )
+    motivo_del_excedente = models.TextField(
+        "motivo del excedente",
+        blank=True,
+        editable=False,
+        help_text="Por qué se pidió de más su insumo (el mismo en todos sus renglones del pedido). "
+        "Vacío sin excedente.",
+    )
 
     class Meta:
         ordering = ["pedido", "pk"]
