@@ -14,6 +14,22 @@ uno que no existe da 404, y una obra que no ve no trae nada.
                     Excel
     reporte_excel -> el mismo, en Excel (`pagos.excel`), como descarga con su periodo en el nombre
 
+Y los gastos indirectos, a los que liga lo por pagar:
+
+    gastos_indirectos -> los gastos indirectos de sus obras (`pagos.gastos_indirectos`), con el
+                         filtro de obra y sin el de empresa (un gasto no tiene); a quien registra
+                         pagos en alguna, el formulario para capturar uno en ellas, y en cada
+                         gasto de ellas, la liga a corregirlo y el botón para quitarlo. Un envío a
+                         una obra donde no registra pagos responde 403 (`acceso.GASTOS_INDIRECTOS`)
+    gasto_indirecto   -> un gasto, con quién y cuándo lo capturó o lo corrigió por última vez; a
+                         quien registra pagos en su obra, el formulario para corregirlo y el botón
+                         para quitarlo. 403 si no abre Pagos en su obra, o si envía sin registrar
+                         pagos ahí
+    quitar_gasto_indirecto -> lo quita (solo por POST), con la misma regla
+
+Capturar, corregir y quitar regresan a la lista con la obra del gasto elegida, y dicen lo que pasó:
+el rechazo de `pagos.gastos_indirectos`, si lo hubo, va en el formulario.
+
 Y la de las fechas de un documento de lo por pagar, a la que liga su renglón:
 
     fechas -> su vencimiento y su programada, con quién puso cada una y cuándo, y, a quien tiene
@@ -29,6 +45,7 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.http import require_POST
 
 from compras.models import (
     Comprobante,
@@ -43,10 +60,12 @@ from cuentas.fechas import fecha as escrita
 from obras.models import Obra
 from pagos import acceso, excel, filtro
 from pagos import fechas as de_las_fechas
+from pagos import gastos_indirectos as de_los_gastos
 from pagos import lo_por_pagar as consulta
 from pagos import lo_retenido as de_lo_retenido
 from pagos import reporte as del_reporte
-from pagos.forms import FormularioDeFecha
+from pagos.forms import FormularioDeFecha, FormularioDeGasto
+from pagos.models import GastoIndirecto
 from presupuesto.hoja_de_excel import descarga
 from subcontratos import pantallas as de_subcontratos
 from subcontratos.models import (
@@ -130,6 +149,113 @@ def reporte_excel(request):
     lectura = del_reporte.de(request.user, tipo, dia, empresa=empresa, obra=obra)
     nombre = f"reporte-de-pagos-{tipo}-{lectura.periodo.inicio.isoformat()}.xlsx"
     return descarga(excel.del_reporte(lectura, empresa=empresa, obra=obra), nombre)
+
+
+def gastos_indirectos(request):
+    envia = request.method == "POST"
+    registra = acceso.GASTOS_INDIRECTOS.exigir_en_alguna(request.user, envia=envia)
+    obra = _elegido(request, "obra", Obra)
+    donde = acceso.GASTOS_INDIRECTOS.quien_edita.obras(request.user).order_by("nombre")
+    registra_en = set(donde.values_list("pk", flat=True))
+    form = None
+    if registra:
+        form = FormularioDeGasto(
+            request.POST if envia else None,
+            obras=donde,
+            initial={"obra": obra} if obra is not None and obra.pk in registra_en else None,
+        )
+    if envia and (capturado := _capturar(request, form)) is not None:
+        return redirect(_lista(capturado.obra))
+    return render(
+        request,
+        "pagos/gastos_indirectos.html",
+        {
+            "gastos": de_los_gastos.de(request.user, obra),
+            "registra_en": registra_en,
+            "form": form,
+            "obras": consulta.obras(request.user),
+            "obra_elegida": obra,
+        },
+    )
+
+
+def gasto_indirecto(request, pk: int):
+    gasto = get_object_or_404(GastoIndirecto.objects.select_related("obra", "capturado_por"), pk=pk)
+    envia = request.method == "POST"
+    corrige = acceso.GASTOS_INDIRECTOS.exigir(request.user, gasto.obra, envia=envia)
+    form = None
+    if corrige:
+        form = FormularioDeGasto(
+            request.POST if envia else None,
+            initial={"concepto": gasto.concepto, "fecha": gasto.fecha, "monto": gasto.monto},
+        )
+    if envia and _corregir(request, form, gasto):
+        return redirect(_lista(gasto.obra))
+    return render(
+        request,
+        "pagos/gasto_indirecto.html",
+        {"gasto": gasto, "form": form, "lista": _lista(gasto.obra)},
+    )
+
+
+@require_POST
+def quitar_gasto_indirecto(request, pk: int):
+    gasto = get_object_or_404(GastoIndirecto.objects.select_related("obra"), pk=pk)
+    acceso.GASTOS_INDIRECTOS.exigir(request.user, gasto.obra, envia=True)
+    try:
+        de_los_gastos.quitar(request.user, gasto)
+    except de_los_gastos.GastoRechazado as rechazo:
+        messages.error(request, str(rechazo))
+    else:
+        messages.success(request, f"Gasto indirecto «{gasto.concepto}» quitado.")
+    return redirect(_lista(gasto.obra))
+
+
+def _capturar(request, form) -> GastoIndirecto | None:
+    """Captura el gasto que envía el formulario: el capturado, o None si el formulario o el
+    dominio lo rechazan (y entonces el formulario dice por qué). 403 si lo envía a una obra donde
+    no registra pagos, antes de leer lo demás."""
+    if (pedida := enviados.elegido(Obra.objects, request.POST.get("obra"))) is not None:
+        acceso.GASTOS_INDIRECTOS.exigir(request.user, pedida, envia=True)
+    if not form.is_valid():
+        return None
+    datos = form.cleaned_data
+    try:
+        gasto = de_los_gastos.capturar(
+            request.user, datos["obra"], datos["concepto"], datos["fecha"], datos["monto"]
+        )
+    except de_los_gastos.GastoRechazado as rechazo:
+        _rechazado(form, rechazo)
+        return None
+    messages.success(request, f"Gasto indirecto «{gasto.concepto}» capturado en {gasto.obra}.")
+    return gasto
+
+
+def _corregir(request, form, gasto: GastoIndirecto) -> bool:
+    """Corrige `gasto` con lo que envía el formulario; False si el formulario o el dominio lo
+    rechazan (y entonces el formulario dice por qué)."""
+    if not form.is_valid():
+        return False
+    datos = form.cleaned_data
+    try:
+        corregido = de_los_gastos.corregir(
+            request.user, gasto, datos["concepto"], datos["fecha"], datos["monto"]
+        )
+    except de_los_gastos.GastoRechazado as rechazo:
+        _rechazado(form, rechazo)
+        return False
+    messages.success(request, f"Gasto indirecto «{corregido.concepto}» corregido.")
+    return True
+
+
+def _rechazado(form, rechazo: de_los_gastos.GastoRechazado) -> None:
+    for porque in rechazo.porques:
+        form.add_error(None, porque)
+
+
+def _lista(obra) -> str:
+    """Los gastos indirectos con `obra` elegida en el filtro."""
+    return f"{reverse('pagos:gastos_indirectos')}?obra={obra.pk}"
 
 
 def fechas(request, tipo: str, pk: int):

@@ -291,10 +291,11 @@ GRUPOS_DE_PERMISOS = (
         # Pagos (`pagos.acceso.PAGOS`), de General desde la spec #35, exige además ver costos en
         # la obra (y el cuadre de los pedidos, también): «Ver pagos» solo ya no abre nada del menú,
         # y la nota lo nombra (`tests/test_el_permiso_suelto_dice_con_cual_va.py`). Con «Registrar
-        # pagos» se mueven las fechas de lo por pagar.
+        # pagos» se mueven las fechas de lo por pagar y se capturan los gastos indirectos (#36).
         f"Pagos, en General, exige además {_el('costos.ver')} en la obra: {_el('pagos.ver')} va "
         "con él. "
-        f"{_el('pagos.registrar')} también mueve las fechas de vencimiento y programada. "
+        f"{_el('pagos.registrar')} también mueve las fechas de vencimiento y programada, y "
+        "captura los gastos indirectos. "
         f"{_POR_PAGAR_EXIGE_COSTOS}",
     ),
     GrupoDePermisos("Almacén", "almacen", ("almacen.ver", "almacen.editar")),

@@ -50,7 +50,7 @@ def test_la_obra_muestra_ganado_y_real_por_tipo_con_la_nota_de_la_mano_de_obra(
     for rotulo in ("Materiales y equipo", "Mano de obra", "Subcontrato", "Bolsa de la obra"):
         assert rotulo in html
     assert "Sin partida de control" in html
-    assert "trae factor de salario real; la nómina no" in html
+    assert "trae factor de salario real; el real es la nómina más las cuotas" in html
     assert "Cuadre del almacén" in html
     assert "Pagado de pedidos, con IVA" in html
     assert muestra_monto(html, PREVIA)  # en mano de obra y en la nómina

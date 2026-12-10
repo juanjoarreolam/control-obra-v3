@@ -496,7 +496,7 @@ Encargado de una cuadrilla de mano de obra propia, con nombre y categoría en te
 _Avoid_: Maestro de obra, encargado, cabo
 
 **Nómina semanal**:
-El monto que la empresa pagó en una semana de la obra a la cuadrilla de un maistro mayor, sin desglose; lo captura recursos humanos, a lo más uno por obra, maistro y semana, y lo edita cuando quiere, sin autorización ni pago en la app. Es el costo real de la mano de obra propia.
+El monto que la empresa pagó en una semana de la obra a la cuadrilla de un maistro mayor, sin desglose; lo captura recursos humanos, a lo más uno por obra, maistro y semana, y lo edita cuando quiere, sin autorización ni pago en la app. Es costo real de la mano de obra propia, junto con la nómina previa y las cuotas de mano de obra.
 _Avoid_: Lista de raya, raya, nómina (a secas: la fiscal se lleva fuera)
 
 **Nómina previa**:
@@ -595,7 +595,7 @@ Monto para los gastos indirectos de una obra (oficina de campo, sueldos del pers
 _Avoid_: Indirectos de Opus (la app no importa el sobrecosto), bolsa (a secas: es la de la obra)
 
 **Gasto indirecto**:
-Gasto de una obra que no pasa por un pedido (la renta de la oficina, un sueldo, una fianza), que contabilidad captura con concepto, fecha y monto y se carga a la bolsa de indirectos.
+Gasto de una obra que no pasa por un pedido (la renta de la oficina, un sueldo, una fianza), que contabilidad captura en Pagos ya pagado, con concepto, fecha y monto sin IVA, y se carga a la bolsa de indirectos. No es por pagar: no sale en lo por pagar ni en el reporte de pagos.
 _Avoid_: Gasto (a secas)
 
 **Cuotas de mano de obra**:

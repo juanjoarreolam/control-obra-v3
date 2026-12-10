@@ -1,7 +1,8 @@
 """Quién abre las pantallas de reportes, por familia (`obras.familias`).
 
 REPORTE_DE_COSTO  # sin montos el reporte no es nada: lo abre quien ve los reportes y además
-                  # ve costos, en la misma obra; nadie lo edita
+                  # ve costos, en la misma obra; nadie lo edita. Abre también la consulta de la
+                  # bolsa de indirectos de esa obra (spec #36)
 REPORTE_DE_LA_BOLSA  # lo abre quien ve los montos de la bolsa, aunque no vea los reportes ni los
                      # costos; nadie lo edita
 AHORRO_DE_COMPRA  # todo en él son montos: lo abre quien ve costos y además ve los reportes o los

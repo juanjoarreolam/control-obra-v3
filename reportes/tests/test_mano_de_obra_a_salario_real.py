@@ -63,7 +63,7 @@ def test_la_mano_de_obra_del_reporte_sigue_a_salario_real_con_su_nota(client, g)
     assert muros_2.mano_de_obra == D("1600")
     client.force_login(g.direccion)
     html = client.get(reverse("reportes:obra", args=[g.obra.pk])).text
-    assert "trae factor de salario real; la nómina no" in elemento(html, "#contenido")
+    assert "el real es la nómina más las cuotas de mano de obra" in elemento(html, "#contenido")
     # Control: la nómina de la misma obra compara contra el ganado a salario base.
     assert comparacion.de_la_obra(g.obra, HOY).total.ganado == D("1178.21")
 
