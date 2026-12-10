@@ -20,11 +20,16 @@ from decimal import Decimal as D
 import pytest
 from django.urls import reverse
 
-from compras import cotizaciones, pedidos, proveedores
-from compras.cotizaciones import Precio
+from compras import pedidos, proveedores
 from compras.models import EstadoDePedido
 from compras.tests.test_pdf_del_pedido_por_insumo import _tabla, _texto
-from compras.tests.utiles import ahora_solo_con, arboleda, constructora_robledo, requisitar
+from compras.tests.utiles import (
+    MOTIVO_DEL_EXCEDENTE,
+    ahora_solo_con,
+    arboleda,
+    cemento_en_a_y_b,
+    constructora_robledo,
+)
 from cuentas.acciones import Accion
 from cuentas.tests.montos import muestra_monto
 from presupuesto.tests.utiles import archivo_sintetico, recursos_con
@@ -32,7 +37,7 @@ from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
 
-MOTIVO = "Se vende por tonelada entera"
+MOTIVO = MOTIVO_DEL_EXCEDENTE
 URGENTE = "Urgente: colado del lunes"
 
 
@@ -58,15 +63,13 @@ def cemex(g):
 def _pedido(g, cemex, robledo, *, arena=False, motivo_de_autorizacion=URGENTE):
     """Pide a Cemex 5 TON de cemento (A 3.75 con 0.75 de excedente, B 1.25 con 0.25) y, con
     `arena`, 1 m3 de arena sin excedente."""
-    if arena:
-        requisitar(g, (g.muros(1), "MAT-CEM", "3"), (g.muros(1), "MAT-ARE", "1"))
-    else:
-        requisitar(g, (g.muros(1), "MAT-CEM", "3"))
-    requisitar(g, (g.muros(2), "MAT-CEM", "1"))
-    precios = [Precio(g.insumo("MAT-CEM"), D("9500"))]
-    if arena:
-        precios.append(Precio(g.insumo("MAT-ARE"), D("290")))
-    cotizaciones.capturar(g.compras, g.obra, cemex, precios)
+    cemento_en_a_y_b(
+        g,
+        cemex,
+        precio="9500",
+        con_a=[(g.muros(1), "MAT-ARE", "1")] if arena else (),
+        precios={"MAT-ARE": "290"} if arena else None,
+    )
     de_mas = {g.muros(1): (D("3.75"), D("0.75")), g.muros(2): (D("1.25"), D("0.25"))}
     renglones = []
     for renglon in pedidos.propuesta(g.obra, cemex):

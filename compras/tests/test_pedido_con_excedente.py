@@ -13,39 +13,29 @@ from decimal import Decimal as D
 
 import pytest
 
-from compras import cotizaciones, pedidos
-from compras.cotizaciones import Precio
-from compras.models import EstadoDeRenglon, Pedido, RenglonDeRequisicion
+from compras import pedidos
+from compras.models import EstadoDeRenglon, Pedido
 from compras.tests import test_pedido_nuevo_por_insumo as nuevo
 from compras.tests.utiles import (
     MOTIVO_DE_AUTORIZACION,
+    MOTIVO_DEL_EXCEDENTE,
     cantidad_en_el_pedido_nuevo,
+    cemento_en_a_y_b,
     clave_en_el_pedido_nuevo,
-    requisitar,
 )
-from presupuesto.models import Insumo
 from tests.elementos import elemento, texto
 
 pytestmark = pytest.mark.django_db
 
 g, robledo, cemex = nuevo.g, nuevo.robledo, nuevo.cemex
 
-MOTIVO = "Se vende por tonelada entera"
+MOTIVO = MOTIVO_DEL_EXCEDENTE
 
 
 def _caso(g, cemex, a: str = "3", b: str | None = "1") -> tuple:
     """A (R-1, Muros E1) y B (R-2, Muros E2) con `a` y `b` TON por pedir; sin `b`, solo A.
     Da (A, B) como renglones de requisición (B None sin él)."""
-    Insumo.objects.filter(obra=g.obra, clave="MAT-CEM").update(unidad="TON")
-    requisitar(g, (g.muros(1), "MAT-CEM", a))
-    if b is not None:
-        requisitar(g, (g.muros(2), "MAT-CEM", b))
-    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(g.insumo("MAT-CEM"), D("195"))])
-    return _renglon(g, 1), _renglon(g, 2) if b is not None else None
-
-
-def _renglon(g, edificio: int) -> RenglonDeRequisicion:
-    return RenglonDeRequisicion.objects.get(partida=g.muros(edificio), insumo=g.insumo("MAT-CEM"))
+    return cemento_en_a_y_b(g, cemex, a, b)
 
 
 def _pedir(client, g, cemex, robledo, **cambios):
