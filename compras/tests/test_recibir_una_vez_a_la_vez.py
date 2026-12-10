@@ -21,7 +21,7 @@ from compras.models import EstadoDePedido
 from compras.tests import test_recibir_una_vez as una_vez
 from cuentas import doble_envio
 from tests import hilos
-from tests.elementos import mensajes_con_su_nivel
+from tests.elementos import mensajes_con_su_nivel, texto
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
@@ -95,3 +95,36 @@ def test_si_el_primero_cierra_el_pedido_despues_de_la_pregunta_del_segundo_este_
     assert una_vez._a_donde(pierde) == una_vez._la_recepcion(recepcion)
     assert mensajes_con_su_nivel(pierde.content.decode()) == [(una_vez.YA_ENVIADO, "info")]
     assert una_vez.CERRADO not in pierde.content.decode()
+
+
+def test_el_segundo_que_espero_al_pedido_y_ya_no_valida_va_a_su_recepcion(
+    monkeypatch, g, ca_1, clientes, archivos_en_memoria
+):
+    """Los 15 bultos directo al frente: mientras el primero los registra, el segundo espera al
+    pedido; al tomarlo, al cemento ya no le queda nada por recibir y su casilla ya no valida. La
+    pantalla vuelve a preguntar con el pedido tomado, y antes de pintar el rechazo: el mensaje le
+    gana."""
+    recibir = una_vez.Recibir(clientes[0], ca_1, archivos_en_memoria)
+    datos = recibir.llenar(
+        recibir.abrir(), {"Cemento gris": "15"}, foto=recibir.foto(), directo=["Cemento gris"]
+    )
+    detenida = hilos.detener_al_entrar(monkeypatch, libro, "unidad_de_trabajo")
+
+    primero, segundo = hilos.la_segunda_espera(
+        detenida,
+        _mandar(clientes[0], recibir.url, datos),
+        _mandar(clientes[1], recibir.url, datos),
+    )
+
+    gana, pierde = primero.resultado(), segundo.resultado()
+    (recepcion,) = ca_1.recepciones.all()
+    assert una_vez._recibido_del_cemento(g, ca_1) == D("15")
+    assert mensajes_con_su_nivel(gana.content.decode()) == [(una_vez.REGISTRADA, "success")]
+    assert una_vez._a_donde(pierde) == una_vez._la_recepcion(recepcion)
+    assert mensajes_con_su_nivel(pierde.content.decode()) == [(una_vez.YA_ENVIADO, "info")]
+    assert una_vez.YA_NO_TIENE not in pierde.content.decode()
+    # Control: el mismo envío con un formulario abierto de nuevo sí se rechaza por la casilla.
+    otro = datos | {"token": recibir.abrir()["token"], "foto": recibir.foto()}
+    rechazo = clientes[1].post(recibir.url, otro).content.decode()
+    assert una_vez.YA_NO_TIENE in texto(una_vez.por_insumo._insumos(rechazo)["Cemento gris"])
+    assert ca_1.recepciones.count() == 1
