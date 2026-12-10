@@ -22,7 +22,7 @@ def _por_pedir(g) -> tuple[str, str, str, str]:
 
 def test_cuenta_aparte_los_de_indirectos_y_su_titulo_los_nombra(caso):
     assert _por_pedir(caso.g) == (
-        "Bolsa y Indirectos",
+        "Bolsa e Indirectos",
         "1 de la bolsa de la obra · 2 de la bolsa de indirectos",
         "3",
         "renglones",
@@ -42,7 +42,7 @@ def test_con_renglones_de_requisicion_por_pedir_los_cuenta_primero(caso):
     requisitar(g, (g.muros(1), "MAT-CEM", "10"), (g.muros(1), "MAT-ARE", "1"))
 
     assert _por_pedir(g) == (
-        "R-1, Bolsa y Indirectos",
+        "R-1, Bolsa e Indirectos",
         "2 de requisición · 1 de la bolsa de la obra · 2 de la bolsa de indirectos",
         "5",
         "renglones",
@@ -53,7 +53,7 @@ def test_el_cancelado_sale_del_pendiente(caso):
     bolsa.cancelar(caso.g.residente, caso.b3, "Ya hay tóner en la oficina")
 
     assert _por_pedir(caso.g) == (
-        "Bolsa y Indirectos",
+        "Bolsa e Indirectos",
         "1 de la bolsa de la obra · 1 de la bolsa de indirectos",
         "2",
         "renglones",
