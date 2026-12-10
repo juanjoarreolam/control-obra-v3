@@ -40,6 +40,13 @@ BOLSA_DE_LA_OBRA = "Bolsa de la obra"
 SIN_PARTIDA_DE_CONTROL = de_partidas.SIN_PARTIDA_DE_CONTROL
 TOTAL = "Total"
 
+# La de la consulta de la bolsa de indirectos: de quién es la bolsa.
+BOLSA_DE_INDIRECTOS_DE_TODA_LA_OBRA = (
+    "La bolsa de indirectos es de toda la obra: su total es el % de indirectos sobre el importe de "
+    "Opus de los presupuestos vigentes de vivienda y de urbanización juntos, sin la bolsa de la "
+    "obra."
+)
+
 # El nombre de la fila de la vista por semana con lo de antes de la app y de su bloque.
 ANTES_DE_LA_APP = "Antes de la app"
 

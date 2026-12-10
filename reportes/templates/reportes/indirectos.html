@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% load de_la_pantalla %}
+
+{% block titulo %}Bolsa de indirectos · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li><a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a></li>
+        <li>Reportes</li>
+        <li><span aria-current="page">Bolsa de indirectos</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <div class="titulo__fila">
+      <h1>Bolsa de indirectos</h1>
+      {% if bolsa.rebasada %}<span class="etiqueta" data-rebasada>Rebasada</span>{% endif %}
+    </div>
+    <p class="tenue texto-corrido" data-de-toda-la-obra>{{ de_toda_la_obra }}</p>
+    <p class="titulo__meta"><span>{{ obra.nombre }}</span><span>lo cargado hoy, sin IVA, con la versión vigente</span></p>
+  </div>
+
+  <div class="hoja">
+    <div class="hoja__principal">
+      <section class="seccion" aria-labelledby="los-gastos">
+        <div class="seccion__cab">
+          <h2 id="los-gastos">Gastos indirectos{% if bolsa.gastos %} <span class="seccion__cuenta">{{ bolsa.gastos|length }}</span>{% endif %}</h2>
+        </div>
+        {% if bolsa.gastos %}
+          <div class="tabla tabla--costo" data-gastos>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Fecha</th>
+                  <th scope="col">Concepto</th>
+                  <th scope="col" class="numero">Monto sin IVA</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for gasto in bolsa.gastos %}
+                  <tr data-gasto>
+                    <td class="costo__semana" data-fecha data-etiqueta="Fecha">{{ gasto.fecha|date:"j M Y" }}</td>
+                    <td class="costo__que" data-concepto>{{ gasto.concepto }}</td>
+                    <td class="numero" data-monto data-etiqueta="Monto sin IVA">{{ gasto.monto|pesos }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <p class="tenue texto-corrido">Los captura contabilidad en Pagos, ya pagados y sin IVA.</p>
+        {% else %}
+          <p class="vacio" data-sin-gastos>La obra aún no tiene gastos indirectos: los captura contabilidad en Pagos.</p>
+        {% endif %}
+      </section>
+    </div>
+
+    <aside class="hoja__lado" aria-label="Cifras de la bolsa de indirectos">
+      <section class="lado__bloque" aria-labelledby="cifras">
+        <h2 id="cifras">Bolsa de indirectos</h2>
+        <dl class="propiedades" data-cifras-de-la-bolsa-de-indirectos>
+          <dt>% de indirectos</dt><dd data-cifra="porcentaje">{{ obra.porcentaje_de_indirectos|floatformat:"2" }} %</dd>
+          <dt>Total</dt><dd data-cifra="total">{{ bolsa.total|pesos }}</dd>
+          <dt>Cargado, sin IVA</dt><dd data-cifra="cargado">{{ bolsa.cargado|pesos }}</dd>
+          <dt>Disponible</dt><dd data-cifra="disponible"><strong>{{ bolsa.disponible|pesos }}</strong></dd>
+        </dl>
+      </section>
+    </aside>
+  </div>
+{% endblock %}
