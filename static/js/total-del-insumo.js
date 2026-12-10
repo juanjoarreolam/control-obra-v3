@@ -9,13 +9,19 @@
 //   - Escribir el total (o su «Máx», static/js/capturas.js) rellena las partidas con el reparto en
 //     orden de compras/reparto.py sobre los renglones de todas, en el orden del reparto (primero
 //     toda la requisición más antigua), no en el de la pantalla: cada renglón hasta lo por pedir
-//     antes de pasar al siguiente, y lo que sobra al último; cada campo dice lo que les toca a sus
-//     renglones. Así, al enviarse, repartir cada campo entre sus renglones (el servidor) da lo
+//     antes de pasar al siguiente; cada campo dice lo que les toca a sus renglones, sin pasar de
+//     lo suyo. Un total por encima del «Máx» no se corta: se queda como se escribió, con las
+//     partidas en todo lo suyo, y lo de más es el excedente del pedido (spec #78), que al enviarse
+//     reparte el servidor en proporción. Así, al enviarse, repartir cada campo entre sus renglones (el servidor) da lo
 //     mismo que repartir el total. Escribe y avisa con su evento input solo los campos que
 //     cambian; los demás scripts (la lista, la tabla de lotes, los importes, el total con IVA,
 //     los avisos de cada partida) lo siguen por ese evento, y la lista, la tabla de lotes y el
 //     total con IVA se recalculan una vez por turno (ticket #768).
 //   - Ajustar una partida pone en el total lo que suman.
+//   - El motivo del excedente ([data-motivo-del-excedente], en [data-total-a-pedir]) se ve
+//     mientras el total pasa del «Máx» y no dice lo que suman sus partidas, es decir, mientras
+//     viaja con excedente; si no, se oculta (viaja igual, y el servidor solo lo exige con
+//     excedente).
 //   - Al enviar, el total que dice lo mismo que sus partidas, a la cifra exacta, no viaja: sin él
 //     mandan las partidas, igual que con él, y no viaja un total sumado en flotante.
 //
@@ -125,6 +131,26 @@
     });
   }
 
+  // Lo por pedir de todos sus renglones: el «Máx» del total.
+  function maximo(seccion) {
+    return redondear(
+      renglonesDe(camposDe(seccion)).reduce(function (cuenta, renglon) {
+        return cuenta + renglon.admite;
+      }, 0)
+    );
+  }
+
+  // Muestra el motivo del excedente si el total pasa del «Máx» (y no lo dicen sus partidas).
+  function pedirMotivo(seccion) {
+    var motivo = seccion.querySelector("[data-motivo-del-excedente]");
+    var total = totalDe(seccion);
+    if (!motivo || !total) {
+      return;
+    }
+    var escrito = numero(total.value);
+    motivo.hidden = !(escrito !== null && escrito > maximo(seccion) && !diceLoMismo(seccion));
+  }
+
   function repartir(seccion, total) {
     var campos = camposDe(seccion);
     var renglones = renglonesDe(campos);
@@ -140,8 +166,6 @@
       queda = redondear(queda - toca);
       tocan[renglon.de] = redondear(tocan[renglon.de] + toca);
     });
-    var ultimo = renglones[renglones.length - 1].de;
-    tocan[ultimo] = redondear(tocan[ultimo] + queda);
     campos.forEach(function (campo, i) {
       escribir(campo, tocan[i]);
     });
@@ -152,6 +176,7 @@
     if (total && total.value.trim() === "") {
       escribir(total, suma(seccion));
     }
+    pedirMotivo(seccion);
   });
 
   formulario.addEventListener("submit", function () {
@@ -187,5 +212,6 @@
     } else if (evento.target.matches("input[name^=cantidad]")) {
       escribir(total, suma(seccion));
     }
+    pedirMotivo(seccion);
   });
 })();

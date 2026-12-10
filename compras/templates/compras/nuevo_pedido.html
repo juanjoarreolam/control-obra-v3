@@ -90,7 +90,7 @@
                   {% comment %}Con más de una requisición, el «Total» que se queda corto deja corta a la más nueva, no a un lote (ADR 0027). Con una sola, el orden es el del árbol y la frase sobra.{% endcomment %}
                   {% if i.insumo.folios|length > 1 %}<span class="tenue" data-orden-del-reparto>Si pides menos, se surte primero la requisición más antigua.</span>{% endif %}
                   <p class="mensaje mensaje--warning" data-aviso aria-live="polite" hidden></p>
-                  {% comment %}El motivo del excedente del pedido (spec #78): lo exige el servidor solo si el total pasa de lo por pedir. Abre oculto (viaja igual); sale con lo escrito o con su error.{% endcomment %}
+                  {% comment %}El motivo del excedente del pedido (spec #78): lo exige el servidor solo si el total pasa de lo por pedir. Abre oculto (viaja igual); sale con lo escrito o con su error y, con JavaScript, mientras el total pasa del «Máx» (static/js/total-del-insumo.js).{% endcomment %}
                   <div data-motivo-del-excedente{% if not i.motivo.errors and not i.motivo.value %} hidden{% endif %}>{{ i.motivo.as_field_group }}</div>
                 </div>
               </div>
