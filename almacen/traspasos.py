@@ -1,7 +1,8 @@
 """Traspasos de material del almacén de una obra al de otra, en dos pasos y sin autorización.
 
-    enviar(quien, origen, destino, [PorEnviar(insumo, cantidad, unidad=None)], nota="")
-        -> Traspaso                            # sale del origen al costo promedio
+    enviar(quien, origen, destino, [PorEnviar(insumo, cantidad, unidad=None)], nota="",
+           token=None) -> Traspaso             # sale del origen al costo promedio
+    formulario_del_envio(origen) -> Formulario # el suyo en el registro común del doble envío
     recibir(quien, traspaso, {renglon: cantidad}, nota="")   # entra al destino a ese costo
     de_la_obra(obra) -> QuerySet[Traspaso]     # los que envió o le enviaron
     en_transito(obra) -> QuerySet[Traspaso]    # de esos, los que aún no se reciben
@@ -11,10 +12,17 @@
 
 **Enviar** registra una salida del libro por renglón (sin partida: es de la obra) y deja el
 traspaso en tránsito; nunca rebasa la existencia (si la cubre salvo el residuo de convertir, se la
-lleva toda, como una salida). **Recibir** se hace una vez, con lo que llegó de cada renglón en la
-misma unidad en que se envió (nunca más de lo enviado): si llegó todo, entra lo que salió del
-origen; si llegó menos, lo recibido convertido. Lo que no llegó queda como faltante a la vista de
-las dos obras y no vuelve a ningún almacén. Ambos
+lleva toda, como una salida). Su formulario lleva el token del registro común de formularios ya
+enviados (`cuentas.doble_envio`, ADR 0032): es «el traspaso que envía esa obra», con cualquier
+destino (`formulario_del_envio`). Enviar lo aparta como lo primero, porque no tiene documento que
+bloquear, y anota el traspaso: un token que ese formulario ya apartó no envía otro traspaso
+(`doble_envio.YaSeEnvio`, con el traspaso del primer envío); el de otro formulario, caducó
+(`doble_envio.Caduco`). Sin token envía como siempre.
+
+**Recibir** se hace una vez, con lo que llegó de cada renglón en la misma unidad en que se envió
+(nunca más de lo enviado): si llegó todo, entra lo que salió del origen; si llegó menos, lo
+recibido convertido. Lo que no llegó queda como faltante a la vista de las dos obras y no vuelve a
+ningún almacén. Su formulario no lleva token: recibirlo dos veces dice que ya se recibió. Ambos
 movimientos tienen al `Traspaso` como origen en el libro. Lo que el libro rechaza, al enviar o
 al recibir, llega tal cual (`libro.MovimientoRechazado`, con el insumo que se mueve y la causa).
 
@@ -25,11 +33,12 @@ destino un presupuesto con esa clave, la publicación lo toma como suyo. Mientra
 presupuestos vigentes, el renglón se señala (`fuera_de_presupuestos`). Si el destino tiene la
 clave en otra unidad de Opus, el envío se rechaza: no hay cómo convertir lo que llega.
 
-**Candados** (ADR 0010): enviar abre la unidad de trabajo del almacén con los insumos del
-origen y los que ya existen en el destino, todos de entrada y por pk (la unidad de Opus del
-destino se compara con su fila ya bloqueada); las altas en el destino se crean al final, por
-clave, para que dos envíos que dan de alta las mismas claves no se esperen uno al otro. Recibir
-bloquea el traspaso y luego abre la unidad con los insumos del destino que llegaron.
+**Candados** (ADR 0010): enviar aparta su token, que no entra a ese orden, y abre la unidad de
+trabajo del almacén con los insumos del origen y los que ya existen en el destino, todos de
+entrada y por pk (la unidad de Opus del destino se compara con su fila ya bloqueada); las altas en
+el destino se crean al final, por clave, para que dos envíos que dan de alta las mismas claves no
+se esperen uno al otro. Recibir bloquea el traspaso y luego abre la unidad con los insumos del
+destino que llegaron.
 """
 
 from dataclasses import dataclass
@@ -42,8 +51,12 @@ from django.utils import timezone
 from almacen import libro, unidades
 from almacen.cifras import exacta
 from almacen.models import RenglonDeTraspaso, TipoDeDocumento, Traspaso, UnidadDeCompra
+from cuentas import doble_envio
 from presupuesto import unidad_de_opus, vigente
 from presupuesto.models import Insumo
+
+# La clase de su formulario en el registro común de formularios ya enviados.
+_ENVIO_DE_TRASPASO = "enviar un traspaso"
 
 
 class TraspasoRechazado(Exception):
@@ -60,7 +73,16 @@ class PorEnviar:
 
 
 @transaction.atomic
-def enviar(quien, origen, destino, renglones: list[PorEnviar], nota: str = "") -> Traspaso:
+def enviar(
+    quien, origen, destino, renglones: list[PorEnviar], nota: str = "", *, token=None
+) -> Traspaso:
+    """Envía `renglones` de `origen` a `destino` y deja el traspaso en tránsito.
+
+    `token`: el de su formulario (`formulario_del_envio`), que se aparta en el registro común
+    como lo primero y se anota con el traspaso; si ese formulario ya lo apartó, lanza
+    `doble_envio.YaSeEnvio` sin enviar nada, y si lo apartó otro, `doble_envio.Caduco`. Un
+    rechazo deshace lo apartado. Sin token no aparta nada."""
+    doble_envio.apartar(token, formulario_del_envio(origen), quien)
     _validar_envio(origen, destino, renglones)
     claves = [renglon.insumo.clave for renglon in renglones]
     ya_estan = list(Insumo.objects.filter(obra=destino, clave__in=claves))
@@ -96,7 +118,14 @@ def enviar(quien, origen, destino, renglones: list[PorEnviar], nota: str = "") -
     for renglon_de_traspaso in por_guardar:
         renglon_de_traspaso.insumo_destino = en_destino[renglon_de_traspaso.insumo.clave]
         renglon_de_traspaso.save()
+    doble_envio.anotar(token, traspaso.pk)
     return traspaso
+
+
+def formulario_del_envio(origen) -> doble_envio.Formulario:
+    """El formulario del traspaso que envía `origen`, con cualquier destino, en el registro
+    común."""
+    return doble_envio.Formulario(_ENVIO_DE_TRASPASO, origen.pk)
 
 
 @transaction.atomic

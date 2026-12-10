@@ -22,6 +22,16 @@ def _salida_con_devolucion(request):
     return client.get(reverse("almacen:salida", args=[salida.pk]))
 
 
+def _envio_de_traspaso(request):
+    """«Enviar a otra obra» de Arboleda, con 3 bultos de cemento, abierta por el almacenista."""
+    client = request.getfixturevalue("client")
+    g = obra_con_almacen()
+    g.entra("MAT-CEM", "3")
+    client.force_login(g.almacenista)
+    return client.get(reverse("almacen:enviar_traspaso", args=[g.obra.pk]))
+
+
 PANTALLAS = [
     Pantalla("la devolución al almacén", ("almacen/salida.html",), _salida_con_devolucion),
+    Pantalla("enviar un traspaso", ("almacen/enviar_traspaso.html",), _envio_de_traspaso),
 ]
