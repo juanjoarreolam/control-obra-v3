@@ -33,11 +33,11 @@ from django.utils import timezone
 from cuentas.acciones import Accion
 from cuentas.fechas import fecha as escrita
 from cuentas.permisos import puede
+from cuentas.pesos import CENTAVO
 from obras.models import Obra
 from pagos import acceso, bolsa_de_indirectos
 from pagos.models import GastoIndirecto
 
-_CENTAVO = Decimal("0.01")
 _LARGO_DEL_CONCEPTO = GastoIndirecto._meta.get_field("concepto").max_length
 
 
@@ -128,7 +128,7 @@ def _exigir(concepto: str, fecha: datetime.date, monto: Decimal) -> str:
         )
     if monto <= 0:
         porques.append("El monto del gasto indirecto debe ser mayor que cero.")
-    if monto != monto.quantize(_CENTAVO):
+    if monto != monto.quantize(CENTAVO):
         porques.append("El monto del gasto indirecto va a centavos: con dos decimales a lo más.")
     if porques:
         raise GastoRechazado(porques)

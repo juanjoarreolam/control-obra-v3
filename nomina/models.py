@@ -7,6 +7,7 @@ from django.conf import settings
 from django.db import models
 
 from cuentas.fechas import fecha
+from cuentas.pesos import pesos
 from obras.models import Maistro, Obra
 
 
@@ -109,4 +110,5 @@ class CuotaDeManoDeObra(models.Model):
         ]
 
     def __str__(self) -> str:
-        return f"{self.get_tipo_display()} de {self.obra}, mes del {fecha(self.mes)}: ${self.monto}"
+        de_quien = f"{self.get_tipo_display()} de {self.obra}"
+        return f"{de_quien}, mes del {fecha(self.mes)}: {pesos(self.monto)}"

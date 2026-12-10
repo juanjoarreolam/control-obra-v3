@@ -3,6 +3,8 @@ el filtro `pesos` (`{% load de_la_pantalla %}{{ x|pesos }}`), en las pantallas. 
 `cuentas` (la capa de abajo) para que lo usen todas las apps.
 
     pesos(monto, sin_monto="") -> str  # 1234.567 → «$1,234.57»; -250, con el menos antes del «$»
+    CENTAVO                            # Decimal("0.01"): para redondear o exigir un monto a
+                                       # centavos
 
 A centavos, con la mitad hacia arriba (0.125 → «$0.13»), con coma de miles y, si es negativo, el
 signo menos tipográfico (U+2212) antes del peso, nunca después («$-250.00»), como lo fija el ADR
@@ -13,7 +15,7 @@ pida quien lo llama. Presupuesto escribe aparte los decimales de Opus (`presupue
 
 from decimal import ROUND_HALF_UP, Decimal
 
-_CENTAVO = Decimal("0.01")
+CENTAVO = Decimal("0.01")
 _MENOS = "\N{MINUS SIGN}"
 
 
@@ -22,7 +24,7 @@ def pesos(monto, sin_monto: str = "") -> str:
         return sin_monto
     # Un flotante se lee como se escribe (0.125), no por su binario.
     redondeado = Decimal(str(monto) if isinstance(monto, float) else monto).quantize(
-        _CENTAVO, rounding=ROUND_HALF_UP
+        CENTAVO, rounding=ROUND_HALF_UP
     )
     signo = _MENOS if redondeado < 0 else ""
     return f"{signo}${abs(redondeado):,.2f}"

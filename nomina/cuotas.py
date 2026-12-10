@@ -7,6 +7,7 @@
     guardar(quien, obra, mes, {tipo: monto | None}, *, hoy=None) -> Guardado
     mes_de(dia) -> date                        # el día 1 de su mes
     ultimo_dia(mes) -> date                    # el último día del mes
+    anterior(mes) / siguiente(mes) -> date     # el día 1 del mes de antes o del de después
     escrito(mes) -> str                        # «octubre de 2026»
 
 `mes` es el día 1 del mes. Lo pagado en el mes de cada tipo, ya repartido entre obras: recursos
@@ -23,6 +24,7 @@ y tipo. Sin pendientes, avisos ni historial de cambios. Quién captura lo decide
 (`nomina.capturar`).
 """
 
+import calendar
 import datetime
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -31,6 +33,7 @@ from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
 
+from cuentas.pesos import CENTAVO
 from nomina.models import CuotaDeManoDeObra
 from obras.models import Obra
 
@@ -50,7 +53,6 @@ _MESES = [
     "noviembre",
     "diciembre",
 ]
-_CENTAVO = Decimal("0.01")
 
 
 class CuotasRechazadas(Exception):
@@ -90,8 +92,15 @@ def mes_de(dia: datetime.date) -> datetime.date:
 
 
 def ultimo_dia(mes: datetime.date) -> datetime.date:
-    siguiente = (mes.replace(day=28) + datetime.timedelta(days=4)).replace(day=1)
-    return siguiente - datetime.timedelta(days=1)
+    return mes.replace(day=calendar.monthrange(mes.year, mes.month)[1])
+
+
+def anterior(mes: datetime.date) -> datetime.date:
+    return (mes.replace(day=1) - datetime.timedelta(days=1)).replace(day=1)
+
+
+def siguiente(mes: datetime.date) -> datetime.date:
+    return ultimo_dia(mes) + datetime.timedelta(days=1)
 
 
 def escrito(mes: datetime.date) -> str:
@@ -141,7 +150,7 @@ def guardar(
             continue
         if monto is not None and monto < 0:
             porques.append(f"{tipo.label}: el monto no puede ser negativo.")
-        elif monto is not None and monto != monto.quantize(_CENTAVO):
+        elif monto is not None and monto != monto.quantize(CENTAVO):
             porques.append(f"{tipo.label}: el monto va a centavos, con dos decimales a lo más.")
         else:
             cambian.append((tipo, monto, actual))

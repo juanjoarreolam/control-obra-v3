@@ -4,8 +4,9 @@ le carga.
 
     total(obra) -> Decimal   # el % por ese importe, a centavos
     de(obra) -> Bolsa        # .total, .cargado, .disponible, .rebasada, .gastos y .articulos
-    cargado_al(obra, al, recibido=None) -> Cargado   # lo cargado hasta `al`, por día: .gastos,
-                                      # .recibido y .total (el reporte de costo)
+    cargado_al(obra, al, recibido=None) -> Cargado   # lo cargado hasta `al`, por día:
+                                                     # .gastos, .recibido y .total (el
+                                                     # reporte de costo)
     avisar_si_rebasa(quien, obra, por=…) -> bool   # tras cargarle más; `por` dice con qué
     revisar_la_recepcion(quien, recepcion)        # `compras.recepciones.TRAS_RECIBIR`
     registrar_la_consulta(enlace, abre)           # la de `reportes`, al arrancar
@@ -44,12 +45,12 @@ from compras import bolsa as de_compras
 from compras import comprometido, recepciones
 from compras.models import ArticuloDeLaBolsa, BolsaDelArticulo, Recepcion
 from cuentas.acciones import Accion
+from cuentas.pesos import CENTAVO
 from obras import avisos
 from obras.models import Obra
 from pagos.models import GastoIndirecto
 from presupuesto import vigente
 
-_CENTAVO = Decimal("0.01")
 _CIEN = Decimal(100)
 _CERO = Decimal("0.00")
 
@@ -66,7 +67,9 @@ _consulta: list[_Consulta] = []
 
 
 @dataclass(frozen=True)
-class Articulo:
+class DelArticulo:
+    """Lo de un artículo de indirectos en su bolsa: lo pedido y lo recibido."""
+
     articulo: ArticuloDeLaBolsa
     pedido: Decimal  # el subtotal sin IVA en pedidos vigentes; cero si nada lo está
     recibido: Decimal  # sin IVA, menos lo devuelto; cero si nada ha llegado
@@ -76,7 +79,7 @@ class Articulo:
 class Bolsa:
     total: Decimal
     gastos: list[GastoIndirecto]  # por fecha
-    articulos: list[Articulo]  # por folio; su `recibido` suma, con los gastos, lo cargado
+    articulos: list[DelArticulo]  # por folio; su `recibido` suma, con los gastos, lo cargado
 
     @property
     def cargado(self) -> Decimal:
@@ -110,9 +113,9 @@ class Cargado:
 def total(obra) -> Decimal:
     porcentaje = obra.porcentaje_de_indirectos
     if not porcentaje:
-        return Decimal("0.00")
+        return _CERO
     base = vigente.importe_de_opus(obra, con_bolsa=False)
-    return (porcentaje * base / _CIEN).quantize(_CENTAVO, rounding=ROUND_HALF_UP)
+    return (porcentaje * base / _CIEN).quantize(CENTAVO, rounding=ROUND_HALF_UP)
 
 
 def de(obra) -> Bolsa:
@@ -140,12 +143,12 @@ def cargado_al(obra, al: datetime.date, *, recibido: recepciones.Recibido | None
     return Cargado(dict(gastos), recibido.indirectos_por_dia)
 
 
-def _articulos(obra) -> list[Articulo]:
+def _articulos(obra) -> list[DelArticulo]:
     indirectos = BolsaDelArticulo.INDIRECTOS
     pedido = comprometido.de_la_bolsa_por_articulo(obra, bolsa=indirectos)
     recibido = recepciones.valuado_por_articulo(obra, timezone.localdate(), bolsa=indirectos)
     return [
-        Articulo(articulo, pedido.get(articulo.pk, _CERO), recibido.get(articulo.pk, _CERO))
+        DelArticulo(articulo, pedido.get(articulo.pk, _CERO), recibido.get(articulo.pk, _CERO))
         for articulo in de_compras.articulos(obra, bolsa=indirectos)
     ]
 
@@ -177,11 +180,11 @@ def avisar_si_rebasa(quien, obra: Obra, *, por: str) -> bool:
     return True
 
 
-def revisar_la_recepcion(quien, recepcion: Recepcion) -> bool:
+def revisar_la_recepcion(quien, recepcion: Recepcion) -> None:
     """Tras cada recepción (`compras.recepciones.TRAS_RECIBIR`): si trajo artículos de indirectos,
-    avisa si la bolsa de la obra quedó rebasada. Lo que llega sin ellos no la revisa."""
+    avisa si la bolsa de indirectos de su obra quedó rebasada. Lo que llega sin ellos no la
+    revisa."""
     trajo = recepcion.renglones.filter(renglon__articulo__bolsa=BolsaDelArticulo.INDIRECTOS)
-    if not trajo.exists():
-        return False
-    pedido = recepcion.pedido
-    return avisar_si_rebasa(quien, pedido.obra, por=f"la recepción del {pedido}")
+    if trajo.exists():
+        pedido = recepcion.pedido
+        avisar_si_rebasa(quien, pedido.obra, por=f"la recepción del {pedido}")
