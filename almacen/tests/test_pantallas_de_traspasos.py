@@ -18,6 +18,7 @@ from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from tests.capturas import botones_de_maximo, capturas, topes
 from tests.elementos import elemento
 from tests.enviados import IDS, NO_SE_LEEN
+from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -119,6 +120,7 @@ def test_el_almacenista_de_origen_envia_a_una_obra_en_la_que_no_tiene_rol(
     respuesta = client.post(
         url,
         {
+            **envio_al_abrir(client, url),
             "destino": alameda.pk,
             f"cantidad-{cemento.pk}": "20",
             f"unidad-{cemento.pk}": saco.pk,
@@ -175,7 +177,13 @@ def test_el_envio_avisa_contra_lo_que_acepta_el_almacen_y_60_piezas_se_envian(
 
     (en_unidades,) = capturas(client.get(url).content.decode())
     respuesta = client.post(
-        url, {"destino": alameda.pk, f"cantidad-{piso.pk}": "60", f"unidad-{piso.pk}": pza.pk}
+        url,
+        {
+            **envio_al_abrir(client, url),
+            "destino": alameda.pk,
+            f"cantidad-{piso.pk}": "60",
+            f"unidad-{piso.pk}": pza.pk,
+        },
     )
 
     en_m2, en_piezas = en_unidades
@@ -221,13 +229,19 @@ def test_el_campo_de_un_insumo_que_no_es_un_pk_se_ignora_al_enviar(
     arboleda, alameda = obras
     cemento = _cemento(arboleda, de_arboleda)
     client.force_login(de_arboleda)
-    datos = {"destino": alameda.pk, f"cantidad-{cemento.pk}": "2", f"cantidad-{malo}": "5"}
+    url = reverse("almacen:enviar_traspaso", args=[arboleda.pk])
+    datos = {
+        **envio_al_abrir(client, url),
+        "destino": alameda.pk,
+        f"cantidad-{cemento.pk}": "2",
+        f"cantidad-{malo}": "5",
+    }
 
     # Codificado como lo manda el formulario (sin `enctype`): el multipart del cliente de pruebas
     # no deja pasar un nombre de campo de 4,301 cifras.
     respuesta = client.post(
-        reverse("almacen:enviar_traspaso", args=[arboleda.pk]),
-        urlencode(datos),
+        url,
+        urlencode(datos, doseq=True),
         content_type="application/x-www-form-urlencoded",
     )
 
@@ -246,6 +260,7 @@ def test_enviar_el_maximo_no_se_rechaza(client, obras, de_arboleda):
     respuesta = client.post(
         url,
         {
+            **envio_al_abrir(client, url),
             "destino": alameda.pk,
             f"cantidad-{cemento.pk}": maximos[str(bulto.pk)],
             f"unidad-{cemento.pk}": bulto.pk,
@@ -260,10 +275,10 @@ def test_enviar_mas_de_la_existencia_se_rechaza_en_la_pantalla(client, obras, de
     arboleda, alameda = obras
     cemento = _cemento(arboleda, de_arboleda)
     client.force_login(de_arboleda)
+    url = reverse("almacen:enviar_traspaso", args=[arboleda.pk])
 
     respuesta = client.post(
-        reverse("almacen:enviar_traspaso", args=[arboleda.pk]),
-        {"destino": alameda.pk, f"cantidad-{cemento.pk}": "5"},
+        url, {**envio_al_abrir(client, url), "destino": alameda.pk, f"cantidad-{cemento.pk}": "5"}
     )
 
     assert respuesta.status_code == 200
@@ -282,7 +297,7 @@ def test_un_insumo_capturado_que_se_quedo_sin_existencia_rechaza_todo_el_envio(
     )
     client.force_login(de_arboleda)
     url = reverse("almacen:enviar_traspaso", args=[arboleda.pk])
-    formulario = client.get(url).content.decode()
+    formulario = envio_al_abrir(client, url)
     assert f"cantidad-{cemento.pk}" in formulario and f"cantidad-{varilla.pk}" in formulario
     # Entre abrir y enviar el formulario, el cemento se queda sin existencia.
     libro.registrar_salida(cemento, Cantidad(D("3")), origen=arboleda, quien=de_arboleda)
@@ -290,6 +305,7 @@ def test_un_insumo_capturado_que_se_quedo_sin_existencia_rechaza_todo_el_envio(
     respuesta = client.post(
         url,
         {
+            **formulario,
             "destino": alameda.pk,
             f"cantidad-{cemento.pk}": "1",
             f"unidad-{cemento.pk}": "",
@@ -315,10 +331,12 @@ def test_sin_cambios_de_existencia_se_envian_todos_los_insumos_capturados(
         varilla, Cantidad(D("10")), costo_unitario=D("20"), origen=arboleda, quien=de_arboleda
     )
     client.force_login(de_arboleda)
+    url = reverse("almacen:enviar_traspaso", args=[arboleda.pk])
 
     respuesta = client.post(
-        reverse("almacen:enviar_traspaso", args=[arboleda.pk]),
+        url,
         {
+            **envio_al_abrir(client, url),
             "destino": alameda.pk,
             f"cantidad-{cemento.pk}": "1",
             f"unidad-{cemento.pk}": "",
