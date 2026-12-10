@@ -14,10 +14,16 @@ import pytest
 from django.urls import reverse
 from playwright.sync_api import expect
 
-from compras import empresas, proveedores
+from compras import cotizaciones, empresas, proveedores
+from compras.cotizaciones import Precio
 from compras.models import Pedido, RenglonDeRequisicion
 from compras.tests.test_por_insumo_en_navegador import _a_la_vista, _filtrar
-from compras.tests.utiles import arboleda, cantidad_en_el_pedido_nuevo, cemento_en_tres_lotes
+from compras.tests.utiles import (
+    arboleda,
+    cantidad_en_el_pedido_nuevo,
+    cemento_en_tres_lotes,
+    requisitar,
+)
 from obras.tests.utiles import crear_administrador
 from tests.navegador import CELULAR, LAPTOP, abrir, ancho_de_la_pagina, dentro_de
 
@@ -216,3 +222,92 @@ def test_si_ninguno_casa_queda_el_que_esta_a_la_vista_y_lo_dice(navegador, con_a
     ninguno = pagina.locator("[data-insumos] [data-ninguno-casa]")
     expect(ninguno).to_be_visible()
     expect(ninguno).to_have_text("Ningún insumo casa con «gruesa».")
+
+
+# ───── El total por encima del «Máx»: el excedente del pedido (spec #78, ticket #84) ─────
+
+
+@pytest.fixture
+def a_3_y_1():
+    """Cemento en dos requisiciones: **A**, R-1 (la más antigua), 3 bultos en Muros E1, y **B**,
+    R-2, 1 bulto en Muros E2. El «Máx» del total es 4. Cemex lo cotiza a $195."""
+    g = arboleda()
+    cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
+    empresas.dar_de_alta(
+        crear_administrador(), "Constructora Robledo SA de CV", clave="CA", rfc="CAA010101AB1"
+    )
+    requisitar(g, (g.muros(1), "MAT-CEM", "3"))
+    requisitar(g, (g.muros(2), "MAT-CEM", "1"))
+    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(g.insumo("MAT-CEM"), D("195"))])
+    return g, reverse("compras:nuevo_pedido", args=[g.obra.pk]) + f"?proveedor={cemex.pk}"
+
+
+def _del_cemento(g, pagina):
+    """El detalle del cemento, su «Total», el campo de A, el de B y su motivo del excedente."""
+    cemento = _seccion(pagina, "Cemento gris")
+    expect(cemento).to_be_visible()
+    a, b = _renglon(g, 1, 1, "MAT-CEM"), _renglon(g, 2, 2, "MAT-CEM")
+    return (
+        cemento.locator("[data-total-a-pedir] input"),
+        cemento.locator(f"input[name={cantidad_en_el_pedido_nuevo(a)}]"),
+        cemento.locator(f"input[name={cantidad_en_el_pedido_nuevo(b)}]"),
+        cemento.locator("[data-motivo-del-excedente]"),
+    )
+
+
+def test_escribir_5_con_maximo_4_deja_el_5_y_aparece_el_motivo(navegador, a_3_y_1):
+    g, ruta = a_3_y_1
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    total, a, b, motivo = _del_cemento(g, pagina)
+    expect(total).to_have_value("4")
+    expect(motivo).to_be_hidden()
+
+    total.fill("5")
+
+    expect(motivo).to_be_visible()
+    expect(total).to_have_value("5")
+    # Las partidas no pasan de lo suyo: lo de más lo reparte el servidor, en proporción.
+    expect(a).to_have_value("3")
+    expect(b).to_have_value("1")
+
+
+def test_escribir_4_con_maximo_4_no_aparece_el_motivo(navegador, a_3_y_1):
+    g, ruta = a_3_y_1
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    total, a, b, motivo = _del_cemento(g, pagina)
+    total.fill("5")
+    # Control: con 5 sí aparece.
+    expect(motivo).to_be_visible()
+
+    total.fill("4")
+
+    expect(motivo).to_be_hidden()
+    expect(total).to_have_value("4")
+    expect(a).to_have_value("3")
+    expect(b).to_have_value("1")
+
+
+def test_el_total_de_mas_con_su_motivo_crea_el_pedido_con_el_excedente(navegador, a_3_y_1):
+    g, ruta = a_3_y_1
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    total, _, _, motivo = _del_cemento(g, pagina)
+    total.fill("5")
+    motivo.get_by_role("textbox").fill("Se completa la tarima.")
+    pagina.locator("select[name=empresa]").select_option(label="Constructora Robledo SA de CV")
+
+    with pagina.expect_request(lambda r: r.method == "POST") as peticion:
+        pagina.get_by_role("button", name="Crear pedido").click()
+
+    # El total difiere de lo que suman sus partidas (4): viaja y manda.
+    enviado = parse_qs(peticion.value.post_data)
+    assert [v for c, v in enviado.items() if c.startswith("total-")] == [["5"]]
+    pagina.wait_for_url(re.compile(r"/compras/pedidos/\d+/$"))
+    renglones = sorted(
+        (r.renglon_de_requisicion.requisicion.numero, r.cantidad, r.excedente)
+        for r in Pedido.objects.get().renglones.all()
+    )
+    # 1 de más, en proporción a 3 y 1.
+    assert renglones == [(1, D("3.75"), D("0.75")), (2, D("1.25"), D("0.25"))]
+    assert {r.motivo_del_excedente for r in Pedido.objects.get().renglones.all()} == {
+        "Se completa la tarima."
+    }

@@ -459,20 +459,26 @@ def test_el_importe_y_el_total_en_vivo_redondean_cada_requisicion_como_el_pedido
 # Lo que la revisión halló sin vigilar.
 
 
-def test_lo_que_el_total_pide_de_mas_va_al_ultimo_renglon_del_reparto(navegador, caso):
+def test_lo_que_el_total_pide_de_mas_no_carga_ninguna_partida(navegador, caso):
+    """Spec #78: el total por encima del «Máx» se queda como se escribió y cada partida en lo suyo;
+    lo de más, el excedente, lo reparte el servidor en proporción."""
     g, ruta = caso
     pagina = abrir(navegador, g.compras, ruta, LAPTOP)
     cemento = _al_cemento(pagina)
+    _total(cemento).fill("9")
+    expect(_campo(g, cemento, g.muros(2))).to_have_value("5")
 
     _total(cemento).fill("20")
 
-    # 18 por pedir: lo que sobra, 2, va a la R-2 en Muros E3, el último renglón del reparto.
-    expect(_campo(g, cemento, g.muros(3))).to_have_value("5")
+    # 18 por pedir: cada partida en todo lo suyo, y Muros E3 no recibe los 2 de más.
+    expect(_campo(g, cemento, g.muros(3))).to_have_value("3")
+    expect(_total(cemento)).to_have_value("20")
+    expect(cemento.locator("[data-motivo-del-excedente]")).to_be_visible()
     assert _valores(g, cemento) == {
         "Cimentación E1": "2",
         "Muros E1": "5",
         "Muros E2": "8",
-        "Muros E3": "5",
+        "Muros E3": "3",
     }
 
 
