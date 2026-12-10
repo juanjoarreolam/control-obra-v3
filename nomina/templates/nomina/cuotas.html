@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load rotulos %}
+{% load de_la_pantalla rotulos %}
 
 {% block titulo %}Cuotas de mano de obra · {{ obra.nombre }} · Control de Obra{% endblock %}
 
@@ -24,7 +24,7 @@
     <div class="semanas">
       <div class="semanas__cual">
         <h2 id="mes">{{ escrito|capfirst }}{% if en_curso %} (en curso){% endif %}</h2>
-        {% if con_montos %}<p class="tenue">Pagado en el mes: <strong class="semanas__total">${{ total|floatformat:"2g" }}</strong>.</p>{% endif %}
+        {% if con_montos %}<p class="tenue">Pagado en el mes: <strong class="semanas__total">{{ total|pesos }}</strong>.</p>{% endif %}
       </div>
       <nav class="semanas__ir" aria-label="Meses" data-meses>
         <a class="boton boton--secundario" href="{{ anterior }}">Mes anterior</a>

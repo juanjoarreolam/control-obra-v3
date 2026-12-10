@@ -107,9 +107,7 @@ def guardar(
     _exigir_mes(mes, hoy)
     guardadas = {
         c.tipo: c
-        for c in CuotaDeManoDeObra.objects.select_for_update().filter(
-            obra=obra, mes=mes, tipo__in=list(montos)
-        )
+        for c in CuotaDeManoDeObra.objects.filter(obra=obra, mes=mes, tipo__in=list(montos))
     }
     porques = []
     cambian = []

@@ -1,4 +1,4 @@
-{% comment %}Un tipo de cuota en las cuotas de un mes, como renglón de su tabla: `renglon` (`nomina.cuotas.RenglonDeLaCuota`) y, si se captura, `campo` (su monto).{% endcomment %}
+{% load de_la_pantalla %}{% comment %}Un tipo de cuota en las cuotas de un mes, como renglón de su tabla: `renglon` (`nomina.cuotas.RenglonDeLaCuota`) y, si se captura, `campo` (su monto).{% endcomment %}
 <tr data-cuota="{{ renglon.tipo.value }}">
   <td class="nomina__maistro">
     <strong>{% if campo %}<label for="{{ campo.id_for_label }}">{{ renglon.tipo.label }}</label>{% else %}{{ renglon.tipo.label }}{% endif %}</strong>
@@ -11,6 +11,6 @@
       {{ campo.errors }}
     </td>
   {% else %}
-    <td class="numero nomina__monto">{% if renglon.cuota %}${{ renglon.monto|floatformat:"2g" }}{% else %}<span class="tenue">Sin capturar</span>{% endif %}</td>
+    <td class="numero nomina__monto">{% if renglon.cuota %}{{ renglon.monto|pesos }}{% else %}<span class="tenue">Sin capturar</span>{% endif %}</td>
   {% endif %}
 </tr>
