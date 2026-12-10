@@ -119,6 +119,19 @@
                 <div class="por-insumo__cab" data-encabezado-del-insumo>
                   <h3 id="insumo-{{ i.clave }}-titulo">{{ i.descripcion }} <span class="folio">{% if i.es_de_la_bolsa %}{{ i.articulo.folio }}{% else %}{{ i.insumo.clave }}{% endif %}</span></h3>
                   {% if i.sku %}<span class="folio" data-sku>SKU {{ i.sku }}</span>{% endif %}
+                  {% comment %}Corregir el SKU del insumo del pedido (spec #86): quien edita pedidos, por autorizar o emitido. Vale para todos sus renglones y no pide otra autorización.{% endcomment %}
+                  {% if corrige_sku %}
+                    <details class="accion" data-corregir-sku="{{ i.clave }}">
+                      <summary class="boton">{% if i.sku %}Corregir SKU{% else %}Agregar SKU{% endif %}</summary>
+                      <form method="post" action="{% url 'compras:corregir_sku' pedido.pk %}" class="formulario">
+                        {% csrf_token %}
+                        <input type="hidden" name="insumo" value="{{ i.clave }}">
+                        <label for="sku-{{ i.clave }}">SKU del proveedor</label>
+                        <input type="text" name="sku" id="sku-{{ i.clave }}" value="{{ i.sku }}" maxlength="60">
+                        <button type="submit" class="boton">Guardar SKU</button>
+                      </form>
+                    </details>
+                  {% endif %}
                   {% comment %}Los folios de sus requisiciones, una sola vez, de la más antigua a la más nueva (spec #745): los renglones de las partidas ya no los dicen. Cada uno liga a la suya solo para quien abre esa requisición; a los demás, como a contabilidad, les sale como texto (spec #753). Un artículo de la bolsa no lleva: su folio va junto a su descripción.{% endcomment %}
                   {% if i.requisiciones %}<span class="tenue por-insumo__folios" data-folios-del-insumo>{% for q in i.requisiciones %}{% if q.pk in abiertas %}<a class="folio" href="{% url 'compras:requisicion' q.pk %}">{{ q.folio }}</a>{% else %}<span class="folio">{{ q.folio }}</span>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</span>{% endif %}
                   <p class="tenue">
