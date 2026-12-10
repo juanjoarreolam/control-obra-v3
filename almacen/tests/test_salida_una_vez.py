@@ -367,6 +367,30 @@ def test_el_token_apartado_por_el_traspaso_que_envia_arboleda_caduca(
     assert not salidas.de_la_obra(g.obra).exists()
 
 
+@pytest.mark.parametrize("cual", ["a una partida", "a varios conceptos"])
+def test_el_token_de_otro_formulario_caduca_tambien_si_ademas_falta_la_cantidad(
+    almacenista, g, de_requisiciones, cual
+):
+    cemento = g.entra("MAT-CEM", _EXISTENCIA[cual])
+    url, datos = _pantalla(g, cemento, cual)
+    sin_cantidad = dict.fromkeys(datos, "")
+    token = uuid.uuid4()
+    with transaction.atomic():
+        doble_envio.apartar(token, traspasos.formulario_del_envio(g.obra), g.almacenista)
+
+    respuesta = manda(
+        almacenista, url, abierta(almacenista, url, datos), {**sin_cantidad, "token": str(token)}
+    )
+
+    assert respuesta.redirect_chain == []
+    assert CADUCO in errores(respuesta)
+    assert not salidas.de_la_obra(g.obra).exists()
+    # Control: con su propio token y sin cantidad, se rechaza sin decir que caducó.
+    con_el_suyo = manda(almacenista, url, abierta(almacenista, url, datos), sin_cantidad)
+    assert con_el_suyo.status_code == 200 and con_el_suyo.redirect_chain == []
+    assert CADUCO not in con_el_suyo.content.decode()
+
+
 # Los dos formularios llevan la marca con el campo y el script.
 
 
