@@ -330,15 +330,15 @@ class FormularioDePedido(doble_envio.ConToken):
     devuelto alguno de sus renglones, y se juzga en su campo contra lo por pedir de hoy. Lo escrito
     para un lugar que ya no está en la propuesta detiene el pedido con un aviso que lo nombra
     (`_ya_no_por_pedir`), y un envío con los nombres de antes, por renglón, caduca (`_DE_ANTES`).
-    Si el total difiere de la suma de sus campos, manda el total y se reparte en orden sobre todos
-    sus renglones (`_lo_que_se_pide`); el total llega vacío (sin JavaScript mandan las partidas;
-    static/js/total-del-insumo.js lo llena) y puede pasar de lo por pedir del insumo: lo de más es
-    el excedente del pedido (spec #78), que exige el motivo del insumo (`motivo-<clave>`); los
-    campos de cada lugar no pasan de lo suyo. A quien ve costos (`ve_costos`) le lleva además
+    Si el total difiere de la suma de sus campos, manda el total y se reparte sobre los renglones
+    que van en el pedido (`_lo_que_se_pide`); el total llega vacío (sin JavaScript mandan las
+    partidas; static/js/total-del-insumo.js lo llena) y puede pasar de lo por pedir del insumo: lo
+    de más es el excedente del pedido (spec #78), que exige el motivo del insumo (`motivo-<clave>`);
+    los campos de cada lugar no pasan de lo suyo. A quien ve costos (`ve_costos`) le lleva además
     `ajuste_de_iva`, el ajuste de IVA de todo el pedido (spec #681), en pesos con su signo y dos
-    decimales a lo más; vacío, None (cero). Lleva además
-    el token del registro común (`cuentas.doble_envio.ConToken`), nuevo cada vez que se abre:
-    repetir el envío (doble clic, recarga) no crea otro pedido (`pedidos.crear`)."""
+    decimales a lo más; vacío, None (cero). Lleva además el token del registro común
+    (`cuentas.doble_envio.ConToken`), nuevo cada vez que se abre: repetir el envío (doble clic,
+    recarga) no crea otro pedido (`pedidos.crear`)."""
 
     empresa = forms.ModelChoiceField(queryset=None, empty_label="Elige la empresa")
     uso_del_cfdi = campo_del_uso_del_cfdi(help_text="Con el que el proveedor factura el pedido.")

@@ -412,7 +412,11 @@ class _InsumoEnPantalla:
 
     En `sumas`, `pedido` es lo que sigue pedido (spec #722): la suma de `comprometida` de sus
     renglones; lo emitido sigue en `insumo.cantidad`, y `regresado` es lo que volvió a quedar
-    por pedir."""
+    por pedir.
+
+    `excedente` es el excedente del pedido del insumo (spec #78): la suma de lo que sus renglones
+    pidieron por encima de lo por pedir, en su unidad (cero si no lleva), con el motivo, el mismo
+    en todos sus renglones. No es un monto: lo ve quien abre el pedido."""
 
     insumo: InsumoDelPedido
     renglones: list[_RenglonEnPantalla]
@@ -422,6 +426,8 @@ class _InsumoEnPantalla:
     importe: Decimal | None
     comparativo: object
     url_del_comparativo: str
+    excedente: Decimal
+    motivo_del_excedente: str
 
 
 def _sumas(renglones, llegado: dict, devuelto: dict) -> _Sumas:
@@ -475,4 +481,8 @@ def _insumo_en_pantalla(
         if comparativo_del_item is not None
         else None,
         url_del_comparativo=url_del_comparativo(insumo.item),
+        excedente=sum((r.excedente for r in insumo.renglones), recepciones.CERO),
+        motivo_del_excedente=next(
+            (r.motivo_del_excedente for r in insumo.renglones if r.motivo_del_excedente), ""
+        ),
     )
