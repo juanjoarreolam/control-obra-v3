@@ -2,8 +2,8 @@
 el reporte de la bolsa ni en el renglón «Bolsa de la obra» del reporte de costo, ni en su vista
 por semana. Los datos, en `compras.tests.indirectos`: CA-1 (el cemento, B-1 con $120.00 de la
 bolsa de la obra y B-2 con $700.00 de indirectos) y CA-2 (B-3, $2,500.00 de indirectos) se emiten,
-y CA-1 se recibe completo el martes 20 de octubre. Lo de indirectos empieza a cargar su propia
-bolsa con #55."""
+y CA-1 se recibe completo el martes 20 de octubre. Lo de indirectos carga su propia bolsa (#55) y
+el reporte de costo lo cuenta en su renglón «Indirectos» (#56)."""
 
 import datetime
 from decimal import Decimal as D
@@ -12,7 +12,7 @@ import pytest
 
 from compras.tests import indirectos as datos
 from compras.tests.indirectos import recibir_completo
-from reportes import costo, de_la_bolsa
+from reportes import costo, de_la_bolsa, notas
 
 pytestmark = pytest.mark.django_db
 
@@ -52,12 +52,16 @@ def test_el_costo_de_la_bolsa_de_la_obra_no_lleva_los_garrafones(recibido):
 
     # Con los garrafones serían $820.00. El cemento está en el almacén: aún no es costo.
     assert reporte.bolsa.real == D("120.00")
-    assert reporte.total.real == D("120.00")
+    # Control: los garrafones van a su renglón, una sola vez.
+    assert reporte.indirectos.real == D("700.00")
+    assert reporte.total.real == D("820.00")
+    assert notas.INDIRECTOS in [r.nombre for r in reporte.renglones]
 
 
-def test_la_semana_de_la_recepcion_no_sube_los_garrafones(recibido):
+def test_la_semana_de_la_recepcion_lleva_los_garrafones_una_sola_vez(recibido):
     reporte = costo.por_semana(recibido.obra, HOY, con_bolsa=True)
 
     antes, semana = reporte.filas
     assert antes.real == 0
-    assert (semana.real, semana.real_acumulado) == (D("120.00"), D("120.00"))
+    # Los guantes de la bolsa y los garrafones de indirectos; dos veces serían $1,520.00.
+    assert (semana.real, semana.real_acumulado) == (D("820.00"), D("820.00"))

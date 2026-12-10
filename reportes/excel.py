@@ -200,6 +200,7 @@ def por_semana(reporte: costo.PorSemana) -> bytes:
     hoja.fila("Cuotas de mano de obra", antes.cuotas)
     hoja.fila("Consumo previo del inventario inicial", antes.inventario_inicial)
     hoja.fila("Lo que los contratos ya traían estimado", antes.ya_estimado)
+    hoja.fila("Gastos indirectos", antes.gastos_indirectos)
 
     filtros = [("Presupuesto total", reporte.presupuesto)]
     al_pie = [

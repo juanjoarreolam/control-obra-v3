@@ -583,6 +583,6 @@ def test_la_nota_del_real_de_por_partida_nombra_la_bolsa_solo_a_quien_la_ve(clie
         assert "bolsa" not in nota.lower()
         # Control: sigue diciendo lo que es de la vista de la obra.
         assert (
-            "La nómina, las cuotas de mano de obra, el consumo sin partida y lo que los contratos "
-            "ya traían"
+            "La nómina, las cuotas de mano de obra, el consumo sin partida, los indirectos y lo "
+            "que los contratos ya traían"
         ) in nota
