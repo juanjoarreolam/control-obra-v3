@@ -107,6 +107,11 @@ def test_cumbres_rebasada_lo_dice(client, c):
 
     assert _cifras(html)["disponible"] == "\N{MINUS SIGN}$500.00"
     assert texto(elemento(html, "[data-rebasada]")) == "Rebasada"
+    # Lo disponible lleva la marca de exceso, como el de la bolsa de la obra rebasada.
+    assert "data-exceso" in elemento(html, "[data-cifra=disponible]")
+    # Control: el de Arboleda, sin rebasar, no la lleva.
+    arboleda = _abrir(client, c.direccion, c.arboleda).text
+    assert "data-exceso" not in elemento(arboleda, "[data-cifra=disponible]")
     assert _gastos(html) == [("8 Oct 2026", TOPOGRAFIA, "$500.00")]
 
 
