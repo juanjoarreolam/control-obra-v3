@@ -18,6 +18,7 @@ from almacen.tests.fotos_de_salidas import foto_de_salida
 from almacen.tests.test_salidas import obra_con_almacen
 from obras.tests.utiles import asignar, crear_usuario
 from tests.elementos import elemento, elementos, etiqueta, texto
+from tests.envio import PROTEGIDO, como_datos, envio_al_abrir, lo_que_manda
 from tests.fotos import subida_por_la_pantalla
 
 pytestmark = pytest.mark.django_db
@@ -65,6 +66,19 @@ def _pantalla(g, cual: str, insumo) -> tuple[str, dict]:
     if cual == "captura":
         return _captura(g, insumo, g.muros(1)), {"cantidad": "3"}
     return _envio(g, insumo), {f"cantidad-{g.muros(1).pk}": "3", f"cantidad-{g.muros(2).pk}": "2"}
+
+
+def _lo_que_manda(pagina: str) -> dict[str, list[str]]:
+    """Lo que manda el formulario de la pantalla abierta `pagina`, con su token (spec #61): un
+    formulario se registra una vez."""
+    return como_datos(lo_que_manda(pagina, PROTEGIDO))
+
+
+def _con_sus_fotos(g) -> list[tuple[D, list[str]]]:
+    """Las salidas de la obra, cada una con las claves de sus fotos, ordenadas."""
+    return sorted(
+        (s.cantidad, [f.clave for f in s.fotos.all()]) for s in salidas.de_la_obra(g.obra)
+    )
 
 
 def _donde_subir(pagina: str) -> str:
@@ -165,7 +179,9 @@ def test_la_salida_nueva_sube_fotos_y_las_registra(client, g, archivos_en_memori
 
     formulario = client.get(url).content.decode()
     fichas = [_subir_foto(client, g.obra, archivos_en_memoria) for _ in range(2)]
-    respuesta = client.post(url, {"cantidad": "3", **RECIBE, "foto": fichas})
+    respuesta = client.post(
+        url, {**_lo_que_manda(formulario), "cantidad": "3", **RECIBE, "foto": fichas}
+    )
 
     fotos = elemento(formulario, "[data-selector-de-fotos]")
     assert 'type="file"' in fotos and "multiple" in fotos
@@ -186,8 +202,9 @@ def test_la_salida_que_vuelve_con_errores_conserva_sus_fotos(client, g, archivos
     client.force_login(g.almacenista)
     ficha = _subir_foto(client, g.obra, archivos_en_memoria)
     url = _captura(g, cemento, g.muros(1))
+    abierta = envio_al_abrir(client, url)
 
-    respuesta = client.post(url, {"cantidad": "3", **RECIBE, "foto": [ficha]})
+    respuesta = client.post(url, {**abierta, "cantidad": "3", **RECIBE, "foto": [ficha]})
 
     html = respuesta.content.decode()
     assert respuesta.status_code == 200
@@ -197,7 +214,7 @@ def test_la_salida_que_vuelve_con_errores_conserva_sus_fotos(client, g, archivos
     assert not salidas.de_la_obra(g.obra).exists()
     # La ficha vuelve en el campo que la pantalla manda: al corregir la cantidad, viaja otra vez.
     assert _fotos_listas(html) == {"foto": [ficha]}
-    corregida = client.post(url, {"cantidad": "2", **RECIBE, **_fotos_listas(html)})
+    corregida = client.post(url, {**abierta, "cantidad": "2", **RECIBE, **_fotos_listas(html)})
     (salida,) = salidas.de_la_obra(g.obra)
     assert corregida.status_code == 302
     assert [foto.clave for foto in salida.fotos.all()] == list(archivos_en_memoria.objetos)
@@ -208,8 +225,9 @@ def test_la_salida_con_seis_fotos_se_rechaza_en_la_pantalla(client, g, archivos_
     client.force_login(g.almacenista)
     fichas = [_subir_foto(client, g.obra, archivos_en_memoria) for _ in range(6)]
 
+    url = _captura(g, cemento, g.muros(1))
     respuesta = client.post(
-        _captura(g, cemento, g.muros(1)), {"cantidad": "3", **RECIBE, "foto": fichas}
+        url, {**envio_al_abrir(client, url), "cantidad": "3", **RECIBE, "foto": fichas}
     )
 
     assert respuesta.status_code == 200
@@ -230,6 +248,7 @@ def test_el_envio_por_concepto_sube_fotos_que_quedan_en_cada_salida(
     respuesta = client.post(
         url,
         {
+            **_lo_que_manda(formulario),
             f"cantidad-{g.muros(1).pk}": "3",
             f"cantidad-{g.muros(2).pk}": "2",
             **RECIBE,
@@ -257,8 +276,9 @@ def test_el_envio_que_vuelve_con_errores_conserva_su_foto_y_sirve_al_corregirlo(
     url = _envio(g, cemento)
     ficha = _subir_foto(client, g.obra, archivos_en_memoria)
     uno, dos = f"cantidad-{g.muros(1).pk}", f"cantidad-{g.muros(2).pk}"
+    abierto = envio_al_abrir(client, url)
 
-    rechazado = client.post(url, {uno: "6", dos: "5", **RECIBE, "foto": [ficha]})
+    rechazado = client.post(url, {**abierto, uno: "6", dos: "5", **RECIBE, "foto": [ficha]})
 
     html = rechazado.content.decode()
     assert rechazado.status_code == 200
@@ -267,7 +287,7 @@ def test_el_envio_que_vuelve_con_errores_conserva_su_foto_y_sirve_al_corregirlo(
     assert _fotos_listas(html) == {"foto": [ficha]}
     assert 'src="https://bucket.prueba/' in elemento(html, "[data-vistas]")
 
-    corregido = client.post(url, {uno: "6", dos: "4", **RECIBE, **_fotos_listas(html)})
+    corregido = client.post(url, {**abierto, uno: "6", dos: "4", **RECIBE, **_fotos_listas(html)})
 
     assert corregido.status_code == 302
     (clave,) = archivos_en_memoria.objetos
@@ -280,29 +300,34 @@ def test_el_envio_que_vuelve_con_errores_conserva_su_foto_y_sirve_al_corregirlo(
 
 
 @pytest.mark.parametrize("pantalla", ["captura", "envio"])
-def test_el_formulario_que_se_manda_dos_veces_con_la_misma_foto_se_registra_dos_veces(
+def test_el_formulario_que_se_manda_dos_veces_con_la_misma_foto_se_registra_una_vez(
     client, g, de_requisiciones, archivos_en_memoria, pantalla
 ):
-    """Las fotos nunca impiden sacar material (spec #1): atrás del navegador o el doble toque
-    mandan la misma ficha otra vez, y la salida va con ella."""
+    """Atrás del navegador o el doble toque mandan el mismo formulario, con la misma ficha, otra
+    vez: se registra una vez, por su token (spec #61). La ficha no hace de token: las fotos nunca
+    impiden sacar material (spec #1), así que otro formulario con la misma foto registra otra."""
     cemento = g.entra("MAT-CEM", "10")
     client.force_login(g.almacenista)
     url, cantidades = _pantalla(g, pantalla, cemento)
     ficha = _subir_foto(client, g.obra, archivos_en_memoria)
     datos = {**cantidades, **RECIBE, "foto": [ficha]}
+    abierta = envio_al_abrir(client, url)
 
-    primera = client.post(url, datos)
-    segunda = client.post(url, datos)
+    primera = client.post(url, {**abierta, **datos})
+    segunda = client.post(url, {**abierta, **datos})
 
     assert (primera.status_code, segunda.status_code) == (302, 302)
+    assert segunda.url == primera.url
     (clave,) = archivos_en_memoria.objetos
-    registradas = sorted(
-        (s.cantidad, [f.clave for f in s.fotos.all()]) for s in salidas.de_la_obra(g.obra)
-    )
     if pantalla == "captura":
-        assert registradas == [(D("3"), [clave])] * 2
+        una_vez = [(D("3"), [clave])]
     else:
-        assert registradas == [(D("2"), [clave])] * 2 + [(D("3"), [clave])] * 2
+        una_vez = [(D("2"), [clave]), (D("3"), [clave])]
+    assert _con_sus_fotos(g) == una_vez
+    # Control: el formulario abierto de nuevo, con la misma foto, sí registra otra vez.
+    otra = client.post(url, {**envio_al_abrir(client, url), **datos})
+    assert otra.status_code == 302
+    assert _con_sus_fotos(g) == sorted(una_vez * 2)
 
 
 # Con el almacenamiento caído (cada consulta que no contesta son unos 30 s): tras su rechazo, la
@@ -316,11 +341,12 @@ def test_con_el_almacenamiento_caido_la_salida_lo_consulta_una_vez_y_vuelve_sin_
     cemento = g.entra("MAT-CEM", "10")
     client.force_login(g.almacenista)
     url, cantidades = _pantalla(g, pantalla, cemento)
+    abierta = envio_al_abrir(client, url)
     fichas = [_subir_foto(client, g.obra, archivos_en_memoria) for _ in range(3)]
     consultadas = _consultas_al_almacenamiento(archivos_en_memoria, monkeypatch)
     archivos_en_memoria.caido = True
 
-    respuesta = client.post(url, {**cantidades, **RECIBE, "foto": fichas})
+    respuesta = client.post(url, {**abierta, **cantidades, **RECIBE, "foto": fichas})
 
     html = respuesta.content.decode()
     assert respuesta.status_code == 200
@@ -340,16 +366,17 @@ def test_con_el_almacenamiento_caido_el_formulario_incompleto_lo_consulta_una_ve
     cemento = g.entra("MAT-CEM", "10")
     client.force_login(g.almacenista)
     url, _ = _pantalla(g, pantalla, cemento)
+    abierta = envio_al_abrir(client, url)
     fichas = [_subir_foto(client, g.obra, archivos_en_memoria) for _ in range(3)]
 
     # Control: con el almacenamiento sano, el formulario incompleto vuelve con las 3.
-    sano = client.post(url, {**RECIBE, "foto": fichas})
+    sano = client.post(url, {**abierta, **RECIBE, "foto": fichas})
     assert not sano.context["form"].is_valid()
     assert _fotos_listas(sano.content.decode()) == {"foto": fichas}
 
     consultadas = _consultas_al_almacenamiento(archivos_en_memoria, monkeypatch)
     archivos_en_memoria.caido = True
-    respuesta = client.post(url, {**RECIBE, "foto": fichas})
+    respuesta = client.post(url, {**abierta, **RECIBE, "foto": fichas})
 
     assert respuesta.status_code == 200
     assert len(consultadas) == 1

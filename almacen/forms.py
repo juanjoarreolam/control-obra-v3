@@ -245,10 +245,12 @@ def _campo_de_lo_que_sale(**opciones) -> forms.DecimalField:
     )
 
 
-class _EnvioDeSalida(forms.Form):
+class _EnvioDeSalida(doble_envio.ConToken):
     """Lo de un envío del almacén al frente, sin la cantidad: en qué unidad (la de Opus o una de
     compra) y quién lo recibe, un usuario de la obra o un contratista (`recibe` = «u<pk>» o
-    «c<pk>») o, si no, el nombre en `otro`."""
+    «c<pk>») o, si no, el nombre en `otro`. Lleva el token del registro común
+    (`cuentas.doble_envio.ConToken`), nuevo cada vez que se abre la pantalla: repetir el envío no
+    registra otra salida (`salidas.registrar`, `salidas.registrar_envio`)."""
 
     unidad = forms.ChoiceField(required=False)
     recibe = forms.ChoiceField(required=False, label="Recibe")

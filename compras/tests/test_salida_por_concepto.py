@@ -22,6 +22,7 @@ from compras.tests import test_recepciones as base
 from compras.tests.utiles import cemento_en_tres_lotes
 from presupuesto.tests.utiles import modificado_en_opus, publicar_sintetico
 from tests.elementos import elemento, elementos, mensajes, texto
+from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -111,9 +112,10 @@ def test_un_insumo_con_existencia_y_sin_requisiciones_sigue_los_pasos_de_hoy(
 
     # Los pasos que siguen, los de hoy: el lote y la captura de una salida a una partida.
     lotes = client.get(_nueva(g, insumo=revolvedora.pk, posicion=g.cimentacion(1).pk))
+    captura = _nueva(g, insumo=revolvedora.pk, p=g.cimentacion(1).pk)
     respuesta = client.post(
-        _nueva(g, insumo=revolvedora.pk, p=g.cimentacion(1).pk),
-        {"cantidad": "3", "unidad": "", "recibe": "", "otro": "Juan Pérez"},
+        captura,
+        {**envio_al_abrir(client, captura), "cantidad": "3", "unidad": "", "otro": "Juan Pérez"},
     )
 
     assert "almacen/salida_lote.html" in [t.name for t in lotes.templates]
@@ -128,9 +130,11 @@ def test_un_insumo_con_existencia_y_sin_requisiciones_sigue_los_pasos_de_hoy(
 
 
 def _envio(client, g, cemento, cantidades: dict, *, otro="Juan Pérez", unidad="", follow=False):
-    datos = {f"cantidad-{p.pk}": c for p, c in cantidades.items()}
+    """Un envío desde la pantalla que abre: cada uno es un formulario nuevo (spec #61)."""
+    url = _nueva(g, insumo=cemento.pk)
+    datos = envio_al_abrir(client, url) | {f"cantidad-{p.pk}": c for p, c in cantidades.items()}
     datos |= {"unidad": unidad, "recibe": "", "otro": otro, "nota": ""}
-    return client.post(_nueva(g, insumo=cemento.pk), datos, follow=follow)
+    return client.post(url, datos, follow=follow)
 
 
 def test_un_envio_registra_una_salida_por_cada_campo_con_cantidad_con_un_solo_quien_recibe(
@@ -236,9 +240,10 @@ def test_agregar_otro_concepto_lleva_a_los_pasos_de_hoy(client, g, almacenista, 
     volver = elemento(partidas.content.decode(), "[data-por-concepto]")
     assert texto(volver) == "Volver a las partidas de sus requisiciones"
     lotes = client.get(_nueva(g, insumo=cemento.pk, posicion=g.cimentacion(1).pk))
+    captura = _nueva(g, insumo=cemento.pk, p=g.cimentacion(1).pk)
     respuesta = client.post(
-        _nueva(g, insumo=cemento.pk, p=g.cimentacion(1).pk),
-        {"cantidad": "3", "unidad": "", "recibe": "", "otro": "Juan Pérez"},
+        captura,
+        {**envio_al_abrir(client, captura), "cantidad": "3", "unidad": "", "otro": "Juan Pérez"},
     )
 
     assert "almacen/salida_partida.html" in [t.name for t in partidas.templates]

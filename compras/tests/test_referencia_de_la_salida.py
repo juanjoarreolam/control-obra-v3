@@ -17,6 +17,7 @@ from compras import devoluciones, pedidos, recepciones
 from compras.tests import test_recepciones as base
 from compras.tests.utiles import cemento_en_tres_lotes, pedido_de_cemento_en_kilos
 from tests.elementos import elemento, elementos, texto
+from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -127,9 +128,11 @@ def test_la_referencia_no_es_un_tope(client, g, almacenista, foto, pedido):
     assert _referencias(_captura(client, g, almacenista))[MUROS[2]] == "3 bulto"
     assert libro.existencia(g.insumo("MAT-CEM")) == D("7")
 
+    url = reverse("almacen:nueva_salida", args=[g.obra.pk]) + f"?insumo={g.insumo('MAT-CEM').pk}"
     respuesta = client.post(
-        reverse("almacen:nueva_salida", args=[g.obra.pk]) + f"?insumo={g.insumo('MAT-CEM').pk}",
+        url,
         {
+            **envio_al_abrir(client, url),
             f"cantidad-{g.muros(2).pk}": "5",
             "unidad": "",
             "recibe": "",
