@@ -61,6 +61,7 @@
                   <tr data-captura data-insumo-del-pedido="{{ i.insumo.clave }}">
                     <td class="celda--insumo">
                       <strong data-insumo>{{ i.insumo.descripcion }}</strong>
+                      {% if i.insumo.sku %}<span class="folio" data-sku>SKU {{ i.insumo.sku }}</span>{% endif %}
                       <span class="tenue" data-entra-al-almacen>{% if i.insumo.es_de_la_bolsa %}{{ i.insumo.articulo.marca|capfirst }}: no entra al almacén{% else %}{% if i.renglon.unidad_de_compra_id %}1 {{ i.insumo.unidad }} = {{ i.renglon.factor|cifra }} {{ i.insumo.insumo.unidad }} · {% endif %}entra al almacén{% endif %}</span>
                       {% if not i.insumo.es_de_la_bolsa %}
                         <details class="recibir__lotes" data-detalle-del-insumo>
