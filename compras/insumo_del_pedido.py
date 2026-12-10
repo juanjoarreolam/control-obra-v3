@@ -9,7 +9,8 @@ base sigue un renglón de pedido por renglón de requisición.
 
 `renglones` son los `RenglonDePedido` de un pedido o los `pedidos.Renglon` de una propuesta
 (`pedidos.propuesta`): de cada uno se lee `origen` (el renglón de requisición o el artículo de
-la bolsa), `descripcion`, `unidad`, `su_unidad`, `precio`, `tasa_de_iva` y `cantidad`.
+la bolsa), `descripcion`, `unidad`, `su_unidad`, `precio`, `tasa_de_iva` y `cantidad` y, para el
+excedente del pedido (spec #78), `excedente` y `motivo_del_excedente`.
 
 - Se juntan los que comparten insumo, unidad (su nombre y su factor), precio y tasa de IVA. En
   la propuesta todos los de un insumo los comparten, porque salen de la misma cotización; un
@@ -119,6 +120,8 @@ class InsumoDelPedido:
     item          # lo que se cotiza: el de Opus o el artículo de la bolsa (`OrigenDelPedido.item`)
     descripcion, unidad, su_unidad, precio, tasa_de_iva   # las de todos sus renglones
     cantidad      # la suma de `cantidad` de sus renglones, en `unidad`
+    excedente     # su excedente del pedido (spec #78): la suma del de sus renglones, en `unidad`
+    motivo_del_excedente   # el de su primer renglón con excedente; vacío sin él
     origenes      # el origen de cada renglón, en el mismo orden
     requisiciones # las de sus renglones, de la más antigua a la más nueva y sin repetir;
                   # vacío en la bolsa
@@ -197,6 +200,18 @@ class InsumoDelPedido:
     @property
     def cantidad(self) -> Decimal:
         return sum((r.cantidad for r in self.renglones), CERO)
+
+    @property
+    def excedente(self) -> Decimal:
+        """Lo que se pidió por encima de lo por pedir de sus renglones (spec #78): la suma de la
+        parte de cada uno, en `unidad`; cero si no lleva."""
+        return sum((r.excedente for r in self.renglones), CERO)
+
+    @property
+    def motivo_del_excedente(self) -> str:
+        """Por qué se pidió de más: el motivo de su primer renglón con excedente (el mismo en
+        todos los que lo llevan, `pedidos.crear`); vacío sin excedente."""
+        return next((r.motivo_del_excedente for r in self.renglones if r.excedente), "")
 
     @property
     def origenes(self) -> list:
