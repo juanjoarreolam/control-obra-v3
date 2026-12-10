@@ -656,6 +656,10 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
 
 - Se puede recibir **parcial**; recibir **más** de lo pedido, o anotar que llegó algo distinto, se
   permite y avisa a quienes emiten pedidos. Cuando llega todo, el pedido queda **cerrado**.
+- Mandar otra vez el mismo formulario de Recibir (doble toque, reintento del celular, «Atrás»),
+  aunque lleve otra foto u otras cantidades, no registra otra recepción: lleva a la que quedó, con
+  un mensaje informativo (el registro común de `cuentas.doble_envio`, ADR 0032). Para registrar
+  otra entrega, Recibir se abre de nuevo. La foto de la remisión sirve para una sola recepción.
 - Compras **cierra con faltante** desde el pedido: lo que no llegó vuelve a quedar por pedir y
   deja de contar en el importe del pedido. Un pedido con recepciones ya no se cancela.
 - El almacenista o compras registran una **devolución a proveedor** desde la recepción

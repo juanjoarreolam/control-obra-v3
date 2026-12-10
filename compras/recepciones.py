@@ -1,7 +1,9 @@
 """Recepciones: lo que llega de un pedido emitido, con foto de la remisión, y su cierre.
 
     recibir(quien, pedido, cantidades, *, ficha_de_la_foto, remision="", nota="",
-            directo_al_frente=()) -> Recepcion
+            directo_al_frente=(), token=None) -> Recepcion
+    formulario_de_recibir(pedido) -> doble_envio.Formulario   # Recibir de ese pedido, en el
+                                                              # registro común
     cerrar_con_faltante(quien, pedido, motivo="")   # lo que no llegó vuelve a quedar por pedir
     recibido(pedido) -> {renglon_de_pedido_pk: Decimal}   # en la unidad de cada renglón,
                                                           # menos lo devuelto al proveedor
@@ -42,6 +44,14 @@ cerrarlo con faltante. Un pedido con recepciones ya no se cancela (`pedidos.canc
 **Foto de la remisión**: la subida se pide para un pedido (`archivos.subida` con
 `prefijo_de_fotos(pedido)`), así que su ficha solo sirve para recibir ese pedido, de esa obra, y
 solo una vez: la recepción que la usa se queda con la foto.
+
+**El doble envío** lo reconoce el registro común de formularios ya enviados
+(`cuentas.doble_envio`, ADR 0032), no la foto: la ficha no hace de token. Con el `token` del
+formulario de Recibir, la operación lo aparta para Recibir de ese pedido
+(`formulario_de_recibir`) justo después del candado del pedido y anota la recepción antes de
+cerrar; si ese formulario ya se envió, lanza `doble_envio.YaSeEnvio` sin registrar nada, y si el
+token es de otro formulario, `doble_envio.Caduco`. Un rechazo deshace lo apartado. Sin token (las
+siembras, las pruebas de la operación) no aparta nada.
 """
 
 import datetime
@@ -71,6 +81,7 @@ from compras.models import (
     RenglonDeRecepcion,
 )
 from compras.pedidos import bloquear
+from cuentas import doble_envio
 from cuentas.acciones import Accion
 from obras import avisos
 from presupuesto import vigente
@@ -99,12 +110,16 @@ def recibir(
     remision: str = "",
     nota: str = "",
     directo_al_frente=(),
+    token=None,
 ) -> Recepcion:
     """Registra una entrega del pedido. La foto de la remisión es obligatoria: `ficha_de_la_foto`
     es la de su subida al bucket (`archivos.subida` con `prefijo_de_fotos(pedido)`), y no debe
     haberse usado en otra recepción. `directo_al_frente`: los renglones de pedido que llegaron
-    directo a la obra. Quién puede lo decide la vista (`EDITAR_ALMACEN`)."""
+    directo a la obra. `token`: el del formulario de Recibir, si lo hay (`YaSeEnvio` si ya
+    registró su recepción, `Caduco` si es de otro formulario). Quién puede lo decide la vista
+    (`EDITAR_ALMACEN`)."""
     bloquear(pedido)
+    doble_envio.apartar(token, formulario_de_recibir(pedido), quien)
     if pedido.estado != EstadoDePedido.EMITIDO:
         raise RecepcionRechazada(
             f"El {pedido} está {pedido.get_estado_display().lower()}: no se recibe."
@@ -158,7 +173,14 @@ def recibir(
         revisar(quien, recepcion)
     if all(por_recibir(r, v) == 0 for r, v in _con_recibido(pedido)):
         _cerrar(quien, pedido, "")
+    doble_envio.anotar(token, recepcion.pk)
     return recepcion
+
+
+def formulario_de_recibir(pedido: Pedido) -> doble_envio.Formulario:
+    """«El formulario» de Recibir de `pedido` en el registro común de formularios ya enviados:
+    su segundo envío lleva a la recepción que anotó el primero."""
+    return doble_envio.Formulario("recibir", pedido.pk)
 
 
 @transaction.atomic

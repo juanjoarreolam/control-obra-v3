@@ -19,14 +19,15 @@
     <p class="titulo__meta"><span>Recibir pedido</span><span>{{ pedido.empresa.nombre }}</span></p>
   </div>
 
-  <form method="post" class="formulario recibir" data-subida="{% url 'compras:subida_de_remision' pedido.pk %}">
+  <form method="post" class="formulario recibir" data-subida="{% url 'compras:subida_de_remision' pedido.pk %}" data-enviar-una-vez>
     {% csrf_token %}
-    {{ form.non_field_errors }}
+    {{ form.token }}
+    <div data-errores-de-la-recepcion>{{ form.non_field_errors }}</div>
 
     <div class="hoja">
       {% comment %}En el celular la foto y la remisión van primero: es lo que se hace al bajar el material.{% endcomment %}
       <aside class="hoja__lado" aria-label="Remisión">
-        <div class="foto-de-remision">
+        <div class="foto-de-remision" data-foto-de-remision>
           <label for="foto-de-remision"><strong>Foto de la remisión</strong></label>
           <input type="file" id="foto-de-remision" accept="image/*" data-foto>
           {{ form.foto }}
@@ -104,4 +105,5 @@
   <script src="{% static 'js/subir-foto.js' %}" defer></script>
   <script src="{% static 'js/remision.js' %}" defer></script>
   <script src="{% static 'js/capturas.js' %}" defer></script>
+  <script src="{% static 'js/enviar-una-vez.js' %}" defer></script>
 {% endblock %}

@@ -21,6 +21,7 @@ from compras.tests import test_pantallas_de_recepciones as base
 from compras.tests import test_recibir_por_insumo as por_insumo
 from compras.tests.utiles import cemento_en_tres_lotes
 from tests.elementos import elemento, elementos, texto
+from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -39,13 +40,16 @@ def _casilla(renglon: str) -> str:
 
 
 def _enviar(client, pedido, archivos_en_memoria, llegan: dict[str, str], *, directo=()):
-    """Lo que hace el almacenista en Recibir: escribe lo que llegó de cada insumo ({descripción:
-    cantidad}), marca la casilla de los insumos en `directo` y manda la foto."""
+    """Lo que hace el almacenista en Recibir: abre el formulario (con su token,
+    `tests.envio.envio_al_abrir`), escribe lo que llegó de cada insumo ({descripción: cantidad}),
+    marca la casilla de los insumos en `directo` y manda la foto."""
+    url = reverse("compras:recibir", args=[pedido.pk])
+    datos = envio_al_abrir(client, url)
     insumos = por_insumo._insumos(por_insumo._pantalla(client, pedido))
-    datos = {por_insumo._campo(insumos[d]): cantidad for d, cantidad in llegan.items()}
+    datos |= {por_insumo._campo(insumos[d]): cantidad for d, cantidad in llegan.items()}
     datos |= {_casilla(insumos[d]): "on" for d in directo}
     ficha = base._subir_foto(client, pedido, archivos_en_memoria)
-    return client.post(reverse("compras:recibir", args=[pedido.pk]), {**datos, "foto": ficha})
+    return client.post(url, datos | {"foto": ficha})
 
 
 def _recibir(client, pedido, archivos_en_memoria, llegan, *, directo=()):
@@ -164,8 +168,9 @@ def test_al_cemento_ya_completo_no_le_queda_lote_y_la_casilla_se_rechaza(
     casilla = campo.replace("cantidad-", "directo-", 1)
     ficha = base._subir_foto(client, pedido, archivos_en_memoria)
 
+    url = reverse("compras:recibir", args=[pedido.pk])
     respuesta = client.post(
-        reverse("compras:recibir", args=[pedido.pk]), {campo: "2", casilla: "on", "foto": ficha}
+        url, envio_al_abrir(client, url) | {campo: "2", casilla: "on", "foto": ficha}
     )
 
     assert respuesta.status_code == 200

@@ -21,6 +21,7 @@ from obras import avisos
 from obras.tests.utiles import asignar, crear_administrador, crear_usuario
 from tests.capturas import topes
 from tests.elementos import elemento, elementos, texto
+from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -71,13 +72,16 @@ def _campo(renglon: str) -> str:
 
 
 def _recibir(client, pedido, archivos_en_memoria, llegan: dict[str, str]):
-    """Lo que hace el almacenista en Recibir: escribe lo que llegó de cada insumo ({descripción:
-    cantidad}) y manda la foto. La casilla «Llegó directo al frente» se prueba en
+    """Lo que hace el almacenista en Recibir: abre el formulario (con su token,
+    `tests.envio.envio_al_abrir`), escribe lo que llegó de cada insumo ({descripción: cantidad}) y
+    manda la foto. La casilla «Llegó directo al frente» se prueba en
     `test_directo_al_frente_por_insumo`."""
+    url = reverse("compras:recibir", args=[pedido.pk])
+    abierto = envio_al_abrir(client, url)
     insumos = _insumos(_pantalla(client, pedido))
     datos = {_campo(insumos[descripcion]): cantidad for descripcion, cantidad in llegan.items()}
     ficha = base._subir_foto(client, pedido, archivos_en_memoria)
-    respuesta = client.post(reverse("compras:recibir", args=[pedido.pk]), {**datos, "foto": ficha})
+    respuesta = client.post(url, abierto | datos | {"foto": ficha})
     assert respuesta.status_code == 302, respuesta.content.decode()
     return pedido.recepciones.latest("pk")
 
@@ -270,9 +274,11 @@ def test_una_cantidad_invalida_regresa_con_lo_escrito_y_no_recibe(
     insumos = _insumos(_pantalla(client, pedido))
     ficha = base._subir_foto(client, pedido, archivos_en_memoria)
 
+    url = reverse("compras:recibir", args=[pedido.pk])
     respuesta = client.post(
-        reverse("compras:recibir", args=[pedido.pk]),
-        {_campo(insumos["Cemento gris"]): "-2", _campo(insumos["Arena"]): "0.5", "foto": ficha},
+        url,
+        envio_al_abrir(client, url)
+        | {_campo(insumos["Cemento gris"]): "-2", _campo(insumos["Arena"]): "0.5", "foto": ficha},
     )
 
     assert respuesta.status_code == 200

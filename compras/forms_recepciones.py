@@ -9,6 +9,7 @@ from almacen import topes
 from compras import recepciones
 from compras.insumo_del_pedido import InsumoDelPedido, insumos_del_pedido
 from compras.models import RenglonDePedido
+from cuentas import doble_envio
 
 CERO = Decimal(0)
 
@@ -73,12 +74,15 @@ class InsumoPorRecibir:
         return topes.del_documento(self.renglon, self.falta)
 
 
-class FormularioDeRecepcion(forms.Form):
+class FormularioDeRecepcion(doble_envio.ConToken):
     """Cuánto llegó de cada insumo del pedido (`cantidad-<clave>`, la de
     `InsumoDelPedido.clave`, en su unidad; vacío = nada), si llegó directo al frente cada
     insumo de requisición (`directo-<clave>`), el número de
     remisión, una nota si llegó algo distinto y la ficha de la foto ya subida al bucket (`foto`,
-    la llena static/js/remision.js).
+    la llena static/js/remision.js). Lleva el token del registro común
+    (`cuentas.doble_envio.ConToken`), nuevo cada vez que se abre: repetir el envío (doble toque,
+    reenvío del celular, «Atrás») no registra otra recepción. La ficha de la foto no hace de
+    token.
 
     La cantidad de un insumo se acredita en orden (`recepciones.repartir`) entre sus renglones
     con algo por recibir; lo de más, al último. Con la casilla, todo lo que el reparto

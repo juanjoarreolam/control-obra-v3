@@ -15,6 +15,7 @@ from compras.cotizaciones import Precio
 from compras.tests.utiles import (
     arboleda,
     constructora_robledo,
+    pedido_a_cemex,
     pedido_de_cemento,
     recibir_el_caso_base,
 )
@@ -89,6 +90,17 @@ def _nueva_compra_previa(g) -> str:
     return f"{reverse('compras:nueva_compra_previa', args=[g.obra.pk])}?clave=MAT-CEM"
 
 
+def _recibir(request):
+    """Recibir del pedido a Cemex del caso base, emitido, abierto por el almacenista."""
+    client = request.getfixturevalue("client")
+    g = arboleda()
+    almacenista = crear_usuario("almacenista")
+    asignar(almacenista, "almacenista", g.obra)
+    pedido = pedido_a_cemex(g)
+    client.force_login(almacenista)
+    return client.get(reverse("compras:recibir", args=[pedido.pk]))
+
+
 PANTALLAS = [
     Pantalla("el pedido nuevo", ("compras/nuevo_pedido.html",), _pedido_nuevo),
     Pantalla("Devolver al proveedor", ("compras/devolver.html",), _devolver),
@@ -103,4 +115,5 @@ PANTALLAS = [
         ("compras/compra_previa.html",),
         _compra_previa_rechazada,
     ),
+    Pantalla("Recibir", ("compras/recibir.html",), _recibir),
 ]
