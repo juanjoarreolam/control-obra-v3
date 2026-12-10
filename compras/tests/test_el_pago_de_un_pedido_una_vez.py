@@ -20,6 +20,7 @@ import pytest
 from django.db import transaction
 from django.urls import reverse
 
+from almacen import salidas
 from compras import pagos, pedidos
 from compras.tests.utiles import arboleda, constructora_robledo, pedido_de_cemento
 from cuentas import doble_envio
@@ -420,6 +421,23 @@ def test_el_token_que_aparto_recibir_del_mismo_pedido_caduca(client, g, contabil
 
     assert _errores_generales(respuesta) == [CADUCO]
     assert pagos.saldo_por_pagar(ca1) == D("678.60")
+
+
+def test_el_token_de_una_salida_de_la_obra_mandado_en_el_pago_caduca(client, g, contabilidad, ca1):
+    token = uuid.uuid4()
+    with transaction.atomic():
+        doble_envio.apartar(
+            token, salidas.formulario_de_la_salida_a_una_partida(ca1.obra_id), g.compras
+        )
+    client.force_login(contabilidad)
+
+    respuesta = _enviado(client, ca1, _abierto(client, ca1) | {"token": [str(token)]})
+
+    assert _errores_generales(respuesta) == [CADUCO]
+    assert pagos.saldo_por_pagar(ca1) == D("678.60")
+    # Control: con el token de su formulario, se registra.
+    _enviado(client, ca1, _abierto(client, ca1))
+    assert _montos(ca1) == [D("300.00")]
 
 
 # La operación se sigue llamando sin token.
