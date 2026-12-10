@@ -111,10 +111,8 @@
         <dd>{% if obra.domicilio %}{{ obra.domicilio|linebreaksbr }}{% else %}<span class="tenue">Sin domicilio</span>{% endif %}</dd>
       </dl>
       {% if indirectos %}
-        <section class="seccion" aria-labelledby="fijar-indirectos" data-fijar-indirectos>
-          <div class="seccion__cab">
-            <h2 id="fijar-indirectos">% de indirectos</h2>
-          </div>
+        <section class="lado__bloque" aria-labelledby="fijar-indirectos" data-fijar-indirectos>
+          <h2 id="fijar-indirectos">% de indirectos</h2>
           {% include "_formulario.html" with form=indirectos boton="Guardar" secundario=True %}
         </section>
       {% endif %}

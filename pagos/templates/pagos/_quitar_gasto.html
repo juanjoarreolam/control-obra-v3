@@ -7,7 +7,7 @@
     <h2 id="quitar-gasto-{{ gasto.pk }}-titulo">Quitar el gasto indirecto</h2>
     <p class="tenue" id="quitar-gasto-{{ gasto.pk }}-cual">{{ gasto.concepto }} · {{ gasto.obra.nombre }} · {{ gasto.fecha|date:"j M Y" }} · {{ gasto.monto|pesos }}. Se borra: deja de cargar la bolsa de indirectos.</p>
     <div class="acciones">
-      <button type="submit" class="boton boton--peligro">Quitar el gasto</button>
+      <button type="submit" class="boton boton--peligro">Quitar el gasto indirecto</button>
       <button type="button" class="boton boton--secundario" popovertarget="quitar-gasto-{{ gasto.pk }}" popovertargetaction="hide">Volver</button>
     </div>
   </form>

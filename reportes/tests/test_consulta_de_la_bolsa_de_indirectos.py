@@ -107,6 +107,11 @@ def test_cumbres_rebasada_lo_dice(client, c):
 
     assert _cifras(html)["disponible"] == "\N{MINUS SIGN}$500.00"
     assert texto(elemento(html, "[data-rebasada]")) == "Rebasada"
+    # Lo disponible lleva la marca de exceso, como el de la bolsa de la obra rebasada.
+    assert "data-exceso" in elemento(html, "[data-cifra=disponible]")
+    # Control: el de Arboleda, sin rebasar, no la lleva.
+    arboleda = _abrir(client, c.direccion, c.arboleda).text
+    assert "data-exceso" not in elemento(arboleda, "[data-cifra=disponible]")
     assert _gastos(html) == [("8 Oct 2026", TOPOGRAFIA, "$500.00")]
 
 
@@ -145,8 +150,12 @@ def test_sin_articulos_de_indirectos_lo_dice_en_lugar_de_la_tabla(client, c):
 def test_no_tiene_excel(client, c):
     html = _abrir(client, c.direccion, c.arboleda).text
 
+    assert _cifras(html)["total"] == "$3,215.04"  # control: la página trae la bolsa
     assert "Excel" not in elemento(html, "#contenido")
     assert "xlsx" not in html
+    # Control: el reporte de costo de la misma obra sí ofrece su Excel, en el mismo lugar.
+    costo = client.get(reverse("reportes:obra", args=[c.arboleda.pk])).text
+    assert "Excel" in elemento(costo, "#contenido")
 
 
 # La abre quien abre el reporte de costo de la obra; compras no.

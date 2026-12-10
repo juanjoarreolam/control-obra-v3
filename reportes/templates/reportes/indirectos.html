@@ -85,7 +85,7 @@
               </tbody>
             </table>
           </div>
-          <p class="tenue texto-corrido">Lo pedido, sin IVA, no carga la bolsa; lo recibido, sin IVA y menos lo devuelto al proveedor, sí.</p>
+          <p class="tenue texto-corrido">Lo pedido, sin IVA, no carga la bolsa de indirectos; lo recibido, sin IVA y menos lo devuelto al proveedor, sí.</p>
         {% else %}
           <p class="vacio" data-sin-articulos>La obra aún no tiene artículos de indirectos: se piden donde se pide contra la bolsa de la obra.</p>
         {% endif %}
@@ -99,7 +99,7 @@
           <dt>% de indirectos</dt><dd data-cifra="porcentaje">{{ obra.porcentaje_de_indirectos|floatformat:"2" }} %</dd>
           <dt>Total</dt><dd data-cifra="total">{{ bolsa.total|pesos }}</dd>
           <dt>Cargado, sin IVA</dt><dd data-cifra="cargado">{{ bolsa.cargado|pesos }}</dd>
-          <dt>Disponible</dt><dd data-cifra="disponible"><strong>{{ bolsa.disponible|pesos }}</strong></dd>
+          <dt>Disponible</dt><dd data-cifra="disponible"{% if bolsa.rebasada %} class="aviso-exceso" data-exceso{% endif %}><strong>{{ bolsa.disponible|pesos }}</strong></dd>
         </dl>
       </section>
     </aside>

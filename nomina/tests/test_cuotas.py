@@ -206,3 +206,28 @@ def test_un_mes_que_no_empieza_el_dia_1_se_rechaza(arboleda, rh):
         cuotas.guardar(rh, arboleda, datetime.date(2026, 10, 15), DE_OCTUBRE)
 
     assert _montos(arboleda, OCTUBRE) == {}
+
+
+# Los meses: su último día, el anterior y el siguiente, también al cambiar de año.
+
+
+def _d(anio: int, mes: int, dia: int) -> datetime.date:
+    return datetime.date(anio, mes, dia)
+
+
+@pytest.mark.parametrize(
+    ("mes", "ultimo", "anterior", "siguiente"),
+    [
+        (_d(2026, 10, 1), _d(2026, 10, 31), _d(2026, 9, 1), _d(2026, 11, 1)),
+        (_d(2026, 11, 1), _d(2026, 11, 30), _d(2026, 10, 1), _d(2026, 12, 1)),
+        (_d(2026, 12, 1), _d(2026, 12, 31), _d(2026, 11, 1), _d(2027, 1, 1)),
+        (_d(2027, 1, 1), _d(2027, 1, 31), _d(2026, 12, 1), _d(2027, 2, 1)),
+        (_d(2027, 2, 1), _d(2027, 2, 28), _d(2027, 1, 1), _d(2027, 3, 1)),
+        (_d(2028, 2, 1), _d(2028, 2, 29), _d(2028, 1, 1), _d(2028, 3, 1)),
+    ],
+    ids=["octubre", "noviembre", "diciembre", "enero", "febrero", "febrero-bisiesto"],
+)
+def test_el_ultimo_dia_el_mes_anterior_y_el_siguiente(mes, ultimo, anterior, siguiente):
+    assert cuotas.ultimo_dia(mes) == ultimo
+    assert cuotas.anterior(mes) == anterior
+    assert cuotas.siguiente(mes) == siguiente

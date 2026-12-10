@@ -22,6 +22,7 @@ from django.urls import reverse
 from cuentas.acciones import Accion
 from obras.models import Obra
 from obras.tests.utiles import asignar, con_rol, crear_administrador, crear_obra, crear_usuario
+from pagos.tests.casos_de_los_gastos_indirectos import al
 from presupuesto.tests.utiles import publicar_sintetico
 from tests.elementos import elemento, elementos, texto
 
@@ -49,10 +50,6 @@ def _de_serie(clave: str, obra: Obra):
     usuario = crear_usuario(clave)
     asignar(usuario, clave, obra)
     return usuario
-
-
-def _al(obra: Obra, porcentaje: str) -> None:
-    Obra.objects.filter(pk=obra.pk).update(porcentaje_de_indirectos=D(porcentaje))
 
 
 def _porcentaje(obra: Obra) -> D:
@@ -129,7 +126,7 @@ def test_direccion_en_arboleda_y_control_de_obra_en_cumbres_lo_guarda_solo_en_ar
 def test_el_rol_con_solo_el_permiso_ve_el_formulario_con_6_03_y_lo_guarda_sin_ver_el_total(
     client, arboleda
 ):
-    _al(arboleda, "6.03")
+    al(arboleda, "6.03")
     solo = con_rol(crear_administrador(), crear_usuario("solo"), arboleda, Accion.FIJAR_INDIRECTOS)
 
     html = _casa(client, solo, arboleda)
@@ -146,7 +143,7 @@ def test_el_rol_con_solo_el_permiso_ve_el_formulario_con_6_03_y_lo_guarda_sin_ve
 def test_un_porcentaje_que_no_va_se_rechaza_en_la_pantalla_y_sigue_el_que_tenia(
     client, arboleda, porcentaje
 ):
-    _al(arboleda, "6.03")
+    al(arboleda, "6.03")
     direccion = _de_serie("direccion", arboleda)
 
     respuesta = _enviar(client, direccion, arboleda, porcentaje)
@@ -166,7 +163,7 @@ def test_un_porcentaje_que_no_va_se_rechaza_en_la_pantalla_y_sigue_el_que_tenia(
 def test_quien_ve_costos_ve_el_porcentaje_y_el_total_en_los_datos_de_la_obra(
     client, arboleda, clave
 ):
-    _al(arboleda, "6.03")
+    al(arboleda, "6.03")
 
     datos = elemento(_casa(client, _de_serie(clave, arboleda), arboleda), DATOS)
 
@@ -175,7 +172,7 @@ def test_quien_ve_costos_ve_el_porcentaje_y_el_total_en_los_datos_de_la_obra(
 
 
 def test_el_almacenista_no_ve_el_porcentaje_ni_el_total(client, arboleda):
-    _al(arboleda, "6.03")
+    al(arboleda, "6.03")
 
     html = _casa(client, _de_serie("almacenista", arboleda), arboleda)
 
@@ -187,7 +184,7 @@ def test_el_almacenista_no_ve_el_porcentaje_ni_el_total(client, arboleda):
 
 
 def test_la_ficha_y_los_parametros_de_control_no_traen_el_porcentaje(client, arboleda):
-    _al(arboleda, "6.03")
+    al(arboleda, "6.03")
     direccion = _de_serie("direccion", arboleda)
     con_rol(crear_administrador(), direccion, arboleda, Accion.EDITAR_FICHA)
 

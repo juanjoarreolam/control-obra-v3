@@ -231,10 +231,10 @@ def por_semana(reporte) -> PorSemana:
     """A quien no ve la bolsa (`reporte.con_bolsa`), sus notas no la nombran. La de los
     porcentajes nombra la bolsa de indirectos si la obra la lleva (`reporte.indirectos`)."""
     sin_la_bolsa = "sin la bolsa, " if reporte.con_bolsa else ""
-    la_de_la_obra = ", lo recibido de la bolsa" if reporte.con_bolsa else ""
-    y_la_nomina = (
+    lo_de_la_bolsa = ", lo recibido de la bolsa" if reporte.con_bolsa else ""
+    y_lo_demas = (
         ", la nómina de la semana, las cuotas de mano de obra del mes que termina en ella"
-        f"{la_de_la_obra}, lo recibido de indirectos (por fecha de recepción) y los gastos "
+        f"{lo_de_la_bolsa}, lo recibido de indirectos (por fecha de recepción) y los gastos "
         "indirectos (por su fecha)"
     )
     mas_los_indirectos = " más la bolsa de indirectos" if reporte.indirectos is not None else ""
@@ -254,7 +254,7 @@ def por_semana(reporte) -> PorSemana:
         semanas=(
             "El ganado de una semana es el avance capturado en ella; su real, lo que salió del "
             "almacén a una partida (por fecha de registro), lo devengado por los contratistas "
-            f"(por fecha de captura){y_la_nomina}."
+            f"(por fecha de captura){y_lo_demas}."
         ),
         porcentajes=(
             "El % físico de la obra es el ganado entre el importe de las partidas de control, "

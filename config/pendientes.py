@@ -49,6 +49,7 @@ el usuario puede `VER_COSTOS` en la obra; si no, va cuántos. Las firmas son las
 orden, y al final la que falta (de quien ve el pendiente: «Tú»).
 """
 
+import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -1074,9 +1075,18 @@ def _resumen(textos: Iterable[str]) -> str:
 
 
 def _lista(textos: list[str], hasta: int = 3) -> str:
-    """«R-12, R-14 y Bolsa»; con más de `hasta`, «R-12, R-14, R-15 y 2 más»."""
+    """«R-12, R-14 y Bolsa», o «Bolsa e Indirectos»; con más de `hasta`, «R-12, R-14, R-15 y 2
+    más»."""
     if len(textos) <= 1:
         return "".join(textos)
     if len(textos) <= hasta:
-        return f"{', '.join(textos[:-1])} y {textos[-1]}"
+        return f"{', '.join(textos[:-1])} {_y(textos[-1])} {textos[-1]}"
     return f"{', '.join(textos[:hasta])} y {len(textos) - hasta} más"
+
+
+_SONIDO_DE_I = re.compile(r"h?[ií](?![aeiouáéíóú])", re.IGNORECASE)
+
+
+def _y(siguiente: str) -> str:
+    """«e» antes de lo que empieza con el sonido de la «i» («Indirectos», «Hilos», no «Hierro»)."""
+    return "e" if _SONIDO_DE_I.match(siguiente) else "y"

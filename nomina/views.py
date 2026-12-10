@@ -201,15 +201,13 @@ def cuotas(request, obra_pk):
                 return redirect(_url_del_mes(obra, mes))
         else:
             error = "Revisa los montos marcados: no se guardó nada."
-    anterior = (mes - datetime.timedelta(days=1)).replace(day=1)
-    siguiente = (mes + datetime.timedelta(days=31)).replace(day=1)
     contexto = {
         "obra": obra,
         "mes": mes,
         "escrito": nomina_cuotas.escrito(mes),
         "en_curso": mes == en_curso,
-        "anterior": _url_del_mes(obra, anterior),
-        "siguiente": _url_del_mes(obra, siguiente) if mes < en_curso else "",
+        "anterior": _url_del_mes(obra, nomina_cuotas.anterior(mes)),
+        "siguiente": _url_del_mes(obra, nomina_cuotas.siguiente(mes)) if mes < en_curso else "",
         "al_en_curso": _url_del_mes(obra, en_curso) if mes < en_curso else "",
         "filas": form.con_campos() if form else [(r, None) for r in renglones],
         "total": sum(r.monto for r in renglones if r.monto is not None),
@@ -319,14 +317,15 @@ def _url_de_la_semana(obra: Obra, semana: Semana) -> str:
     return f"{reverse('nomina:semanal', args=[obra.pk])}?semana={semana.inicio.isoformat()}"
 
 
-def _avisar_lo_guardado(request, de_que: str, guardada: str, guardado) -> None:
-    """«<de_que> <guardada>: 2 montos y 1 borrado.», o «<de_que>: sin cambios.»."""
+def _avisar_lo_guardado(request, que: str, participio: str, resultado) -> None:
+    """«<que> <participio>: 2 montos y 1 borrado.», o «<que>: sin cambios.»; `resultado`, lo que
+    devolvió el guardado en masa (`.guardadas` y `.borradas`)."""
     partes = []
-    if n := len(guardado.guardadas):
+    if n := len(resultado.guardadas):
         partes.append("1 monto" if n == 1 else f"{n} montos")
-    if n := guardado.borradas:
+    if n := resultado.borradas:
         partes.append("1 borrado" if n == 1 else f"{n} borrados")
     if partes:
-        messages.success(request, f"{de_que} {guardada}: {' y '.join(partes)}.")
+        messages.success(request, f"{que} {participio}: {' y '.join(partes)}.")
     else:
-        messages.info(request, f"{de_que}: sin cambios.")
+        messages.info(request, f"{que}: sin cambios.")

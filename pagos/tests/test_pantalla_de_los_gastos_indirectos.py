@@ -341,6 +341,10 @@ def test_w_sin_ver_costos_no_entra_a_pagos(client, c):
     assert client.get(reverse("pagos:lo_por_pagar")).status_code == 403
     assert _enviar(client, c.w, c.arboleda, "Papelería", dia(10, 20), "99.00").status_code == 403
     assert not GastoIndirecto.objects.filter(concepto="Papelería").exists()
+    # Control: C1, que registra pagos y ve costos en Arboleda, sí entra y captura lo mismo.
+    assert _abrir(client, c.c1).status_code == 200
+    assert _enviar(client, c.c1, c.arboleda, "Papelería", dia(10, 20), "99.00").status_code == 302
+    assert GastoIndirecto.objects.filter(concepto="Papelería").exists()
 
 
 def test_direccion_ve_la_lista_sin_el_formulario_y_su_envio_responde_403(client, c):

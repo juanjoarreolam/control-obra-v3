@@ -23,15 +23,15 @@
 
   {% if form %}
     <section class="seccion formulario--angosto" aria-labelledby="capturar" data-capturar-gasto>
-      <div class="seccion__cab"><h2 id="capturar">Capturar un gasto</h2></div>
+      <div class="seccion__cab"><h2 id="capturar">Capturar un gasto indirecto</h2></div>
       {# Con su error, la captura trae lo mandado: data-trae-lo-mandado hace que cambiar el filtro de obra lo conserve, cambiado o no (static/js/recargar-al-elegir.js). #}
-      {% include "_formulario.html" with form=form boton="Capturar el gasto" trae_lo_mandado=form.errors %}
+      {% include "_formulario.html" with form=form boton="Capturar el gasto indirecto" trae_lo_mandado=form.errors %}
     </section>
   {% endif %}
 
   <section class="seccion" aria-labelledby="los-gastos">
     <div class="seccion__cab">
-      <h2 id="los-gastos">Gastos{% if gastos %} <span class="seccion__cuenta">{{ gastos|length }}</span>{% endif %}</h2>
+      <h2 id="los-gastos">Gastos indirectos capturados{% if gastos %} <span class="seccion__cuenta">{{ gastos|length }}</span>{% endif %}</h2>
     </div>
     {% if gastos %}
       <div class="tabla tabla--lista" data-gastos>

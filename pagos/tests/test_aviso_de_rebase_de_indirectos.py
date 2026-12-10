@@ -135,7 +135,7 @@ def test_el_aviso_del_paso_3_nombra_la_recepcion_de_ca1(c):
 def test_el_aviso_del_paso_6_nombra_el_gasto(c):
     (aviso,) = {a.texto for a in _hasta(c, 6)}
 
-    assert aviso == "La bolsa de indirectos quedó rebasada con el gasto «Fletes»."
+    assert aviso == "La bolsa de indirectos quedó rebasada con el gasto indirecto «Fletes»."
 
 
 def test_ningun_aviso_lleva_una_cifra_en_pesos(c):
@@ -143,9 +143,9 @@ def test_ningun_aviso_lleva_una_cifra_en_pesos(c):
     for paso in PASOS:
         avisos += _avisos_tras(lambda paso=paso: paso(c))
 
-    assert {a.texto for a in avisos} == {  # control: los cuatro avisos de la tabla
+    assert {a.texto for a in avisos} == {  # control: los textos de los avisos de la tabla
         "La bolsa de indirectos quedó rebasada con la recepción del pedido CA-1.",
-        "La bolsa de indirectos quedó rebasada con el gasto «Fletes».",
+        "La bolsa de indirectos quedó rebasada con el gasto indirecto «Fletes».",
     }
     for aviso in avisos:
         assert "$" not in aviso.texto

@@ -14,11 +14,8 @@ class ReportesConfig(AppConfig):
 
         # Ni `pagos`: el aviso de rebase de la bolsa de indirectos liga a su consulta, que vive
         # aquí, a quien la abre (quien abre el reporte de costo de la obra).
-        from django.urls import reverse
-
         from pagos import bolsa_de_indirectos
 
-        def consulta(obra):
-            return reverse("reportes:indirectos", args=[obra.pk])
-
-        bolsa_de_indirectos.registrar_la_consulta(consulta, acceso.REPORTE_DE_COSTO.abre)
+        bolsa_de_indirectos.registrar_la_consulta(
+            acceso.a_la_consulta_de_indirectos, acceso.REPORTE_DE_COSTO.abre
+        )

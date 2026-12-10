@@ -229,6 +229,10 @@ def test_un_mes_que_no_ha_empezado_o_que_no_es_mes_no_existe(client, arboleda, r
     assert client.get(_cuotas(arboleda, pedido)).status_code == 404
     assert client.post(_cuotas(arboleda, pedido), ENVIO_DE_OCTUBRE).status_code == 404
     assert not CuotaDeManoDeObra.objects.exists()
+    # Control: octubre, el mes en curso, pedido igual, sí existe y se guarda.
+    assert client.get(_cuotas(arboleda, "2026-10")).status_code == 200
+    assert client.post(_cuotas(arboleda, "2026-10"), ENVIO_DE_OCTUBRE).status_code == 302
+    assert _montos(arboleda) == DE_OCTUBRE
 
 
 # ADR 0004 y ADR 0002.
