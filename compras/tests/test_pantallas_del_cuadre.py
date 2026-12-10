@@ -25,6 +25,7 @@ from cuentas.tests.montos import muestra_monto
 from obras.asignaciones import asignar_rol
 from obras.tests.utiles import crear_usuario
 from tests.elementos import elemento, elementos
+from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -611,7 +612,8 @@ def test_una_diferencia_no_impide_registrar_un_pago(client, contabilidad, pedido
     url = reverse("compras:pagos_del_pedido", args=[pedido.pk])
 
     hoy = timezone.localdate().isoformat()
-    respuesta = client.post(url, {"fecha": hoy, "monto": "100", "referencia": "SPEI 9"})
+    pago = {"fecha": [hoy], "monto": ["100"], "referencia": ["SPEI 9"]}
+    respuesta = client.post(url, envio_al_abrir(client, url) | pago)
 
     assert respuesta.status_code == 302
     assert pagos.pagado(pedido) == D("2581.61")

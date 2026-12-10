@@ -1,6 +1,9 @@
 """Pagos de pedidos: contabilidad registra lo que pagó, en parcialidades y aun antes de recibir.
 
-    registrar(quien, pedido, *, fecha, monto, referencia, folio_de_factura="") -> Pago
+    registrar(quien, pedido, *, fecha, monto, referencia, folio_de_factura="", token=None) -> Pago
+    formulario(pedido) -> doble_envio.Formulario   # los pagos del pedido, para el doble envío
+    OTRO_PAGO                            # el resto del aviso de su segundo envío (también el de
+                                         # los pagos de un contrato)
     de(pedido) -> [Pago]
     pagado(pedido) -> Decimal
     pagado_en_la_obra(obra, al) -> Decimal   # de todos sus pedidos, con fecha hasta `al`
@@ -23,6 +26,11 @@ sus facturas más lo por facturar, menos lo pagado, y es el tope de un pago (ADR
 de más queda a favor. Un pedido cancelado regresa todo y desliga sus facturas: ya no se debe, y lo
 pagado queda a favor. Sin validación de CFDI.
 
+El formulario de los pagos de un pedido lleva el token del registro común de formularios ya
+enviados (`cuentas.doble_envio`, ADR 0032): `registrar` lo aparta con el pedido ya bloqueado, y
+su segundo envío no registra otro pago (`doble_envio.YaSeEnvio`). Sin token, como lo llaman las
+siembras y las pruebas de la operación, no aparta nada.
+
 Lo por pagar de todas las obras está en Pagos, de General (spec #35), una app de más arriba que
 `compras` no conoce: por eso la liga de regreso a Pagos de la página de pagos de un pedido (y de la
 de un contrato con contratista) la pide la vista a `LIGA_A_PAGOS`, donde `pagos` la registra al
@@ -39,12 +47,22 @@ from django.utils import timezone
 
 from compras import pedidos, por_pagar
 from compras.models import PEDIDOS_VIGENTES, Pago, Pedido
+from cuentas import doble_envio
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
 from cuentas.pesos import pesos
 
 CERO = Decimal(0)
 CENTAVO = Decimal("0.01")
+
+
+# La clase de «el formulario» de los pagos de un pedido en el registro común del doble envío: con
+# el pedido, es `formulario(pedido)`.
+PAGOS_DE_UN_PEDIDO = "pagos de un pedido"
+
+# Lo que sigue al inicio común del aviso del segundo envío (`doble_envio.avisar`), en los pagos de
+# un pedido y en los de un contrato con contratista.
+OTRO_PAGO = "no se registró otro pago. Para registrar otro, abre el formulario de nuevo."
 
 
 class PagoRechazado(Exception):
@@ -115,16 +133,23 @@ def registrar(
     monto: Decimal,
     referencia: str,
     folio_de_factura: str = "",
+    token=None,
 ) -> Pago:
     """Contabilidad (o quien tenga `REGISTRAR_PAGOS` en la obra) registra un pago (con IVA) del
     pedido, sin pasarse de su saldo por pagar (`saldo_por_pagar`). La fecha es la del pago: hoy o
     antes.
 
     Bloquea solo el pedido (`pedidos.bloquear`), no la obra: dos pagos del mismo pedido se
-    forman en fila y el segundo relee el saldo, mientras se siguen creando pedidos de la obra."""
+    forman en fila y el segundo relee el saldo, mientras se siguen creando pedidos de la obra.
+
+    Con el `token` de su formulario, lo aparta justo después de bloquear el pedido
+    (`doble_envio.apartar`): si ese formulario ya registró su pago, lanza `doble_envio.YaSeEnvio`
+    sin registrar otro; si el token es de otro formulario, `doble_envio.Caduco`. Un pago
+    rechazado deshace lo apartado."""
     referencia = (referencia or "").strip()
     validar(fecha, monto, referencia)
     pedidos.bloquear(pedido)
+    doble_envio.apartar(token, formulario(pedido), quien)
     if not puede(quien, Accion.REGISTRAR_PAGOS, pedido.obra):
         raise PagoRechazado("No puedes registrar pagos en esta obra.")
     if not admite_pagos(pedido):
@@ -146,6 +171,11 @@ def registrar(
         folio_de_factura=(folio_de_factura or "").strip(),
         registrado_por=quien,
     )
+
+
+def formulario(pedido: Pedido) -> doble_envio.Formulario:
+    """Los pagos de `pedido`, como formulario del registro común del doble envío."""
+    return doble_envio.Formulario(PAGOS_DE_UN_PEDIDO, pedido.pk)
 
 
 def admite_pagos(pedido: Pedido) -> bool:

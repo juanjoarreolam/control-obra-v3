@@ -1,6 +1,10 @@
 """Las pantallas de compras protegidas contra el doble envío (`cuentas.doble_envio`, ADR 0032):
 la guarda `tests/test_un_solo_registro_del_doble_envio.py` las pinta y comprueba que traen la
-marca de enviar una vez, el campo del registro y el script del botón (`tests.enviar_una_vez`)."""
+marca de enviar una vez, el campo del registro y el script del botón (`tests.enviar_una_vez`).
+
+Los pagos de un pedido pintan su formulario con la plantilla común de formularios
+(`_formulario.html`), que lleva la marca solo cuando se la pide su parámetro (`enviar_una_vez`):
+por eso la declaran también."""
 
 from decimal import Decimal as D
 
@@ -8,7 +12,12 @@ from django.urls import reverse
 
 from compras import cotizaciones, proveedores, requisiciones
 from compras.cotizaciones import Precio
-from compras.tests.utiles import arboleda, recibir_el_caso_base
+from compras.tests.utiles import (
+    arboleda,
+    constructora_robledo,
+    pedido_de_cemento,
+    recibir_el_caso_base,
+)
 from obras.tests.utiles import asignar, crear_usuario
 from tests.enviar_una_vez import Pantalla
 
@@ -42,7 +51,24 @@ def _devolver(request):
     return client.get(reverse("compras:devolver", args=[recepcion.pk]))
 
 
+def _pagos_del_pedido(request):
+    """Los pagos del pedido CA-1 de Arboleda (3 bultos de cemento, $678.60), abiertos por
+    contabilidad."""
+    client = request.getfixturevalue("client")
+    g = arboleda()
+    pedido = pedido_de_cemento(g, constructora_robledo(), "3")
+    contabilidad = crear_usuario("contabilidad")
+    asignar(contabilidad, "contabilidad", g.obra)
+    client.force_login(contabilidad)
+    return client.get(reverse("compras:pagos_del_pedido", args=[pedido.pk]))
+
+
 PANTALLAS = [
     Pantalla("el pedido nuevo", ("compras/nuevo_pedido.html",), _pedido_nuevo),
     Pantalla("Devolver al proveedor", ("compras/devolver.html",), _devolver),
+    Pantalla(
+        "los pagos de un pedido",
+        ("compras/pagos_del_pedido.html", "_formulario.html"),
+        _pagos_del_pedido,
+    ),
 ]
