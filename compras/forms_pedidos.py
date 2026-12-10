@@ -1,13 +1,12 @@
 """Formularios de empresas y pedidos (aparte de `compras.forms` para no chocar con otros
 tickets que lo editan): la empresa y su logo, la firma de autorización de la obra, y el pedido. El
 campo del uso del CFDI y las empresas con su uso habitual los comparte el formulario de la
-solicitud de cotización (`compras.forms_solicitudes_de_cotizacion`); el del token de un solo
-uso, el de Devolver al proveedor (`compras.forms_devoluciones`)."""
+solicitud de cotización (`compras.forms_solicitudes_de_cotizacion`). El token de un solo uso del
+pedido nuevo es el campo del registro común (`cuentas.doble_envio.ConToken`)."""
 
 import dataclasses
 import json
 import re
-import uuid
 from decimal import Decimal
 
 from django import forms
@@ -33,7 +32,7 @@ from compras.models import (
     iva_al_centavo,
 )
 from compras.por_insumo import lugar_en_el_arbol
-from cuentas import enviados
+from cuentas import doble_envio, enviados
 from presupuesto import vigente
 from presupuesto.models import con_su_agrupador
 from presupuesto.por_partida import RETIRADA
@@ -47,17 +46,6 @@ def campo_del_uso_del_cfdi(label: str = "Uso del CFDI", **opciones) -> forms.Cho
         choices=[("", SIN_USO_DEL_CFDI), *UsoDelCfdi.choices],
         label=label,
         **opciones,
-    )
-
-
-def campo_del_token() -> forms.UUIDField:
-    """El token de un solo uso de un formulario que crea algo (el pedido nuevo y Devolver al
-    proveedor), escondido y nuevo cada vez que se abre: repetir el envío no crea otro. Sin él, o
-    con uno que no se entiende, el formulario caducó (`pedidos.CADUCO`)."""
-    return forms.UUIDField(
-        initial=uuid.uuid4,
-        widget=forms.HiddenInput,
-        error_messages={"required": pedidos.CADUCO, "invalid": pedidos.CADUCO},
     )
 
 
@@ -322,7 +310,7 @@ class InsumoEnElFormulario:
         return sum((iva_al_centavo(importe, tasa) for importe in self._importes()), CERO)
 
 
-class FormularioDePedido(forms.Form):
+class FormularioDePedido(doble_envio.ConToken):
     """Empresa, uso del CFDI, condiciones y, por cada insumo del pedido (los renglones propuestos
     que comparten insumo, unidad, precio e IVA: `compras.insumo_del_pedido`), su IVA, si se
     quita del pedido, su total y cuánto se pide en cada partida de control en un lote (spec #745;
@@ -341,10 +329,9 @@ class FormularioDePedido(forms.Form):
     static/js/total-del-insumo.js lo llena) y no pasa de lo por pedir del insumo. A quien ve
     costos (`ve_costos`) le lleva además `ajuste_de_iva`, el ajuste de IVA de todo el pedido
     (spec #681), en pesos con su signo y dos decimales a lo más; vacío, None (cero). Lleva además
-    un token de un solo uso, nuevo cada vez que se abre: repetir el envío (doble clic, recarga) no
-    crea otro pedido (`pedidos.crear`)."""
+    el token del registro común (`cuentas.doble_envio.ConToken`), nuevo cada vez que se abre:
+    repetir el envío (doble clic, recarga) no crea otro pedido (`pedidos.crear`)."""
 
-    token = campo_del_token()
     empresa = forms.ModelChoiceField(queryset=None, empty_label="Elige la empresa")
     uso_del_cfdi = campo_del_uso_del_cfdi(help_text="Con el que el proveedor factura el pedido.")
     condiciones = forms.CharField(
@@ -512,7 +499,7 @@ class FormularioDePedido(forms.Form):
         if self._caduco:
             # Sin leer nada de lo que llegó: el formulario va sin datos, como recién abierto.
             self.cleaned_data = {}
-            self.add_error(None, pedidos.CADUCO)
+            self.add_error(None, doble_envio.CADUCO)
 
     def clean(self):
         datos = super().clean()

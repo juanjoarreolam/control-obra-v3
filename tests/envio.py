@@ -12,6 +12,9 @@ from html.parser import HTMLParser
 
 from tests.elementos import elemento
 
+# La marca del formulario protegido contra el doble envío (`cuentas.doble_envio`).
+PROTEGIDO = "[data-enviar-una-vez]"
+
 _NO_VIAJAN = {"submit", "button", "image", "reset", "file"}
 
 
@@ -98,6 +101,15 @@ def lo_que_manda(html: str, selector: str) -> list[tuple[str, str]]:
     lector.feed(elemento(html, selector))
     lector.close()
     return lector.pares
+
+
+def envio_al_abrir(client, url: str, selector: str = PROTEGIDO) -> dict[str, list[str]]:
+    """Abre la pantalla de `url` con `client`, como el navegador, y da lo que manda sin
+    JavaScript su formulario protegido (`selector`; sin decirlo, el que lleva la marca de enviar
+    una vez), token incluido: un envío listo para `client.post`. Cada apertura trae su token."""
+    respuesta = client.get(url)
+    assert respuesta.status_code == 200, f"{url} respondió {respuesta.status_code}"
+    return como_datos(lo_que_manda(respuesta.content.decode(), selector))
 
 
 def como_datos(pares: list[tuple[str, str]]) -> dict[str, list[str]]:

@@ -2,7 +2,16 @@
 
 import pytest
 
-from tests.elementos import elegida, elemento, elementos, etiqueta, mensajes, opciones, texto
+from tests.elementos import (
+    elegida,
+    elemento,
+    elementos,
+    etiqueta,
+    mensajes,
+    mensajes_con_su_nivel,
+    opciones,
+    texto,
+)
 
 PAGINA = """<nav id="menu"><a href="/obras/1/">Bosques Arboleda</a></nav>
 <main id="contenido">
@@ -13,15 +22,17 @@ PAGINA = """<nav id="menu"><a href="/obras/1/">Bosques Arboleda</a></nav>
   <ul><li data-renglon="1">Cemento</li><li data-renglon="2">Varilla <b>3/8</b></li></ul>
 </main>"""
 
-# Como los pinta `base.html`: cada mensaje con su icono, en la lista de mensajes.
+# Como los pinta `base.html`: cada mensaje con su icono y su nivel, en la lista de mensajes. Fuera
+# de ella, una nota de la pantalla con la misma clase, que no es un mensaje.
 CON_MENSAJES = """<main id="contenido">
+  <p class="mensaje mensaje--warning">El administrador aún no da de alta las empresas del grupo.</p>
   <ul class="mensajes" data-mensajes>
-    <li class="mensaje mensaje--success" data-mensaje>
+    <li class="mensaje mensaje--success" data-mensaje data-nivel="success">
       <svg class="icono" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg>
       <span>Versión 2 de Bosques &amp; Arboleda publicada:
         3 pendientes.</span>
     </li>
-    <li class="mensaje mensaje--warning" data-mensaje>
+    <li class="mensaje mensaje--warning extra" data-mensaje data-nivel="info">
       <svg class="icono" viewBox="0 0 24 24"><path d="M12 3.5l9.5 16.5h-19z"/></svg>
       <span>No casó: «Losa plana» en «Edificio 3».</span>
     </li>
@@ -83,6 +94,20 @@ def test_lee_los_mensajes_en_su_orden_como_se_leen():
         "Versión 2 de Bosques & Arboleda publicada: 3 pendientes.",
         "No casó: «Losa plana» en «Edificio 3».",
     ]
+
+
+def test_lee_cada_mensaje_con_el_nivel_de_su_marca_y_solo_los_de_la_lista():
+    # El nivel sale de `data-nivel`, no de la clase (el segundo dice «warning» en su clase); la
+    # nota de la pantalla con la misma clase no es un mensaje.
+    assert mensajes_con_su_nivel(CON_MENSAJES) == [
+        ("Versión 2 de Bosques & Arboleda publicada: 3 pendientes.", "success"),
+        ("No casó: «Losa plana» en «Edificio 3».", "info"),
+    ]
+    sin_su_nivel = CON_MENSAJES.replace(' data-nivel="info"', "")
+    with pytest.raises(AssertionError, match="sin su nivel"):
+        mensajes_con_su_nivel(sin_su_nivel)
+    with pytest.raises(AssertionError, match=r"\[data-mensajes\].*hay 0"):
+        mensajes_con_su_nivel(PAGINA)
 
 
 def test_lee_el_texto_de_un_elemento_sin_etiquetas_ni_entidades_y_con_los_espacios_juntos():

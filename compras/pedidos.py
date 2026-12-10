@@ -6,8 +6,6 @@
           uso_del_cfdi="", ajuste_de_iva=0, motivo_de_autorizacion="") -> Pedido
     SinMotivo                                 # el PedidoRechazado del que rebasa sin motivo
     ya_creado(obra, token) -> Pedido | None   # el que ya creó ese formulario (doble clic)
-    token_leido(token) -> UUID | None         # el token de un solo uso de un envío
-    CADUCO                                    # el aviso del formulario sin token o con otro
     autorizar(quien, pedido)                  # nadie autoriza lo suyo, salvo dirección
     rechazar(quien, pedido, motivo)           # quien puede autorizarlo; vuelve a por pedir
     cancelar(quien, pedido, motivo) -> [Comprobante]  # sin recepciones; vuelve a por pedir, y
@@ -63,8 +61,8 @@ La obra no se bloquea.
 El formulario de pedido nuevo lleva un token de un solo uso: crear con un token que ya creó un
 pedido (doble clic, recarga) devuelve ese pedido sin crear otro, aunque los dos envíos lleguen a
 la vez (el token es único en la base). Devolver al proveedor lleva el suyo
-(`compras.devoluciones`): los dos leen el token y avisan que el formulario caducó igual
-(`token_leido`, `CADUCO`).
+(`compras.devoluciones`): los dos leen el token y avisan que el formulario caducó como el registro
+común de formularios ya enviados (`cuentas.doble_envio.leido`, `cuentas.doble_envio.CADUCO`).
 
 Rechazar o cancelar un pedido regresa a por pedir toda su cantidad comprometida, en un solo
 lote (`comprometido.regresar`): su total queda en cero, así que ya no se debe y lo pagado como
@@ -102,7 +100,7 @@ from compras.models import (
     TasaDeIva,
     UsoDelCfdi,
 )
-from cuentas import historial
+from cuentas import doble_envio, historial
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
 from obras import avisos
@@ -217,8 +215,9 @@ def crear(
     creó un pedido, lo devuelve sin crear otro. `ajuste_de_iva`: en pesos y con signo, con dos
     decimales a lo más (los cuida el formulario), lo que se suma al IVA calculado de todo el
     pedido; queda fijo. Si `token` es de un pedido de otra obra, el formulario caducó
-    (`CADUCO`). `motivo_de_autorizacion`: por qué rebasa el umbral; sobre él, sin motivo (o
-    de solo espacios) se rechaza (`SinMotivo`) y no queda nada; bajo él, no se guarda."""
+    (`cuentas.doble_envio.CADUCO`). `motivo_de_autorizacion`: por qué rebasa el umbral; sobre
+    él, sin motivo (o de solo espacios) se rechaza (`SinMotivo`) y no queda nada; bajo él, no se
+    guarda."""
     if token is not None and (ya := ya_creado(obra, token)) is not None:
         return ya
     _validar(obra, renglones)
@@ -246,7 +245,7 @@ def crear(
             # El token es único en la base: si ya es de un pedido, es de otra obra. Como en
             # Devolver, se pregunta; un choque por otra causa no es «caducó».
             if Pedido.objects.filter(token=token).exists():
-                raise PedidoRechazado(CADUCO) from None
+                raise PedidoRechazado(doble_envio.CADUCO) from None
         raise
     creados = [
         RenglonDePedido.objects.create(
@@ -303,23 +302,9 @@ def _dias_de_credito(renglones: list[Renglon]) -> int:
 def ya_creado(obra, token) -> Pedido | None:
     """El pedido de `obra` que ya creó el formulario con ese token, si lo hay (un token que no
     es UUID no creó ninguno)."""
-    if (token := token_leido(token)) is None:
+    if (token := doble_envio.leido(token)) is None:
         return None
     return Pedido.objects.filter(obra=obra, token=token).first()
-
-
-# El aviso del formulario que llega sin su token de un solo uso, con uno que no se entiende o con
-# el de otro (el pedido nuevo y Devolver al proveedor).
-CADUCO = "El formulario caducó: vuelve a abrirlo."
-
-
-def token_leido(token) -> uuid.UUID | None:
-    """El token de un solo uso de un envío (lo que llegó en su campo `token`, o None); None si no
-    es un UUID."""
-    try:
-        return uuid.UUID(str(token))
-    except ValueError:
-        return None
 
 
 @transaction.atomic
