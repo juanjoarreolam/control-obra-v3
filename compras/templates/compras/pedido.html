@@ -121,6 +121,19 @@
                   {% if i.sku %}<span class="folio" data-sku>SKU {{ i.sku }}</span>{% endif %}
                   {% comment %}Los folios de sus requisiciones, una sola vez, de la más antigua a la más nueva (spec #745): los renglones de las partidas ya no los dicen. Cada uno liga a la suya solo para quien abre esa requisición; a los demás, como a contabilidad, les sale como texto (spec #753). Un artículo de la bolsa no lleva: su folio va junto a su descripción.{% endcomment %}
                   {% if i.requisiciones %}<span class="tenue por-insumo__folios" data-folios-del-insumo>{% for q in i.requisiciones %}{% if q.pk in abiertas %}<a class="folio" href="{% url 'compras:requisicion' q.pk %}">{{ q.folio }}</a>{% else %}<span class="folio">{{ q.folio }}</span>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</span>{% endif %}
+                  {% comment %}Corregir el SKU del insumo del pedido (spec #86): quien edita pedidos, por autorizar o emitido. Vale para todos sus renglones y no pide otra autorización. Va después de los folios, que siguen junto al nombre.{% endcomment %}
+                  {% if corrige_sku %}
+                    <details class="accion" data-corregir-sku="{{ i.clave }}">
+                      <summary class="boton">{% if i.sku %}Corregir SKU{% else %}Agregar SKU{% endif %}</summary>
+                      <form method="post" action="{% url 'compras:corregir_sku' pedido.pk %}" class="formulario">
+                        {% csrf_token %}
+                        <input type="hidden" name="insumo" value="{{ i.clave }}">
+                        <label for="sku-{{ i.clave }}">SKU del proveedor</label>
+                        <input type="text" name="sku" id="sku-{{ i.clave }}" value="{{ i.sku }}" maxlength="60">
+                        <button type="submit" class="boton">Guardar SKU</button>
+                      </form>
+                    </details>
+                  {% endif %}
                   <p class="tenue">
                     {% comment %}Lo que sigue pedido (spec #722); si algo dejó de contar, al lado lo emitido («se pidieron» si nunca tuvo folio) y, de eso, lo que volvió a quedar por pedir: lo que consumió el excedente del pedido no vuelve (spec #78).{% endcomment %}
                     <span data-linea-del-pedido>Pedido {{ d.sumas.pedido|cifra }} {{ i.unidad }}{% if d.sumas.en_opus is not None or d.sumas.dejo_de_contar %} ({% if d.sumas.en_opus is not None %}= {{ d.sumas.en_opus|cifra }} {{ i.insumo.unidad }}{% if d.sumas.dejo_de_contar %}; {% endif %}{% endif %}{% if d.sumas.dejo_de_contar %}{% if pedido.numero is None %}se pidieron{% else %}se emitieron{% endif %} {{ i.cantidad|cifra }}{% if d.sumas.regresado %}; {{ d.sumas.regresado|cifra }} volvieron a quedar por pedir{% endif %}{% endif %}){% endif %}{% if recepciones %} · recibido {{ d.sumas.recibido|cifra }}{% endif %}{% if d.sumas.devuelto %} · devuelto {{ d.sumas.devuelto|cifra }}{% endif %} · IVA {{ i.renglones.0.get_tasa_de_iva_display }}{% if ve_costos %} · ${{ d.precio|floatformat:"2g" }} / {{ i.unidad }} · importe ${{ d.importe|floatformat:"2g" }}{% endif %}</span>
