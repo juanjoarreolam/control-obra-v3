@@ -413,15 +413,15 @@ def _preguntar(request, obra):
     obra es cualquiera de sus dos clases, a una partida o a varios conceptos."""
     return doble_envio.preguntar(
         request.POST.get("token"),
-        salidas.formulario_de_la_salida_a_una_partida(obra),
-        salidas.formulario_de_la_salida_a_varios_conceptos(obra),
+        salidas.formulario_de_la_salida_a_una_partida(obra.pk),
+        salidas.formulario_de_la_salida_a_varios_conceptos(obra.pk),
     )
 
 
 def _ya_enviada(request, obra, ya: doble_envio.YaSeEnvio):
     """El segundo envío: el mensaje informativo y a donde llevó el primero, según la clase que
     apartó el token: la salida registrada (la que anotó) o la lista de salidas de la obra."""
-    if ya.formulario == salidas.formulario_de_la_salida_a_una_partida(obra):
+    if ya.formulario == salidas.formulario_de_la_salida_a_una_partida(obra.pk):
         doble_envio.informar(
             request,
             "no se registró otra salida. Para registrar otra, abre el formulario de nuevo.",
