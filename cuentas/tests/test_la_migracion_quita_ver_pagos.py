@@ -11,6 +11,9 @@ from tests.migraciones import como_antes
 
 ANTES = ("cuentas", "0018_telefono_del_usuario")
 VER_PAGOS = "pagos.ver"
+# Lo que las migraciones de después les dan a los roles de serie: `como_antes` migra hasta la
+# última al salir. «Fijar el % de indirectos», a dirección (`0020`, spec #36).
+DE_DESPUES = {"indirectos.fijar"}
 PIERDEN = {"compras", "control-de-obra", "residente"}
 PROPIO = "Revisa pagos"
 
@@ -29,7 +32,7 @@ def test_compras_control_de_obra_y_residente_pierden_ver_pagos_y_nada_mas_cambia
         # Control: antes, los tres sí lo tenían.
         assert all(VER_PAGOS in antes[clave] for clave in PIERDEN)
 
-    despues = _permisos()
+    despues = {rol: permisos - DE_DESPUES for rol, permisos in _permisos().items()}
 
     for clave in PIERDEN:
         assert VER_PAGOS not in despues[clave], clave
