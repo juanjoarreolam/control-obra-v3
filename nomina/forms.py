@@ -68,6 +68,31 @@ class FormularioDeLaSemana(forms.Form):
         return {r.maistro: self.cleaned_data[self.nombre(r)] for r in self.renglones}
 
 
+class FormularioDeLasCuotas(forms.Form):
+    """Un monto por tipo de cuota de un mes (`nomina.cuotas.RenglonDeLaCuota`), en
+    `monto-<tipo>`; vacío borra el de ese tipo."""
+
+    def __init__(self, *args, renglones, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.renglones = list(renglones)
+        for renglon in self.renglones:
+            self.fields[self.nombre(renglon)] = _monto(
+                required=False, label=renglon.tipo.label, initial=renglon.monto
+            )
+
+    @staticmethod
+    def nombre(renglon) -> str:
+        return f"monto-{renglon.tipo.value}"
+
+    def con_campos(self):
+        """Cada renglón con su campo, en orden."""
+        return [(renglon, self[self.nombre(renglon)]) for renglon in self.renglones]
+
+    def montos(self) -> dict:
+        """{tipo: monto o None}, ya validado."""
+        return {r.tipo: self.cleaned_data[self.nombre(r)] for r in self.renglones}
+
+
 class FormularioDeLaPrevia(forms.Form):
     fecha = forms.DateField(
         widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),

@@ -153,8 +153,15 @@ class Accion(models.TextChoices):
 
     # De rol: mano de obra propia (ADR 0015). Quien captura la nómina ve lo pagado sin «ver
     # costos»; el valor ganado sí lo exige.
-    VER_NOMINA = "nomina.ver", "Ver la nómina semanal y la nómina previa contra el valor ganado"
-    CAPTURAR_NOMINA = "nomina.capturar", "Capturar la nómina semanal y la nómina previa"
+    VER_NOMINA = (
+        "nomina.ver",
+        "Ver la nómina semanal y la nómina previa contra el valor ganado, y las cuotas de mano de "
+        "obra",
+    )
+    CAPTURAR_NOMINA = (
+        "nomina.capturar",
+        "Capturar la nómina semanal, la nómina previa y las cuotas de mano de obra",
+    )
     MANTENER_MAISTROS = (
         "nomina.maistros",
         "Dar de alta y de baja maistros mayores y decir en qué obras están",

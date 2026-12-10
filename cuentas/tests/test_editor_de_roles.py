@@ -136,6 +136,22 @@ def test_la_nota_de_obra_y_montos_dice_que_el_porcentaje_de_indirectos_se_fija_e
     assert all("% de indirectos" not in g for g in otras)
 
 
+def test_las_etiquetas_de_la_nomina_nombran_las_cuotas_de_mano_de_obra(como_admin):
+    """Las cuotas de mano de obra (spec #36, #51) se ven con «ver la nómina» y se capturan con
+    «capturar la nómina»: sus etiquetas las nombran."""
+    pantalla = como_admin.get(reverse("cuentas:rol_nuevo")).text
+
+    grupo = texto(elemento(pantalla, "[data-grupo-de-permisos=nomina]"))
+
+    assert (
+        "Ver la nómina semanal y la nómina previa contra el valor ganado, y las cuotas de mano de "
+        "obra" in grupo
+    )
+    assert "Capturar la nómina semanal, la nómina previa y las cuotas de mano de obra" in grupo
+    # Control: el tercer permiso del grupo sigue igual.
+    assert "Dar de alta y de baja maistros mayores" in grupo
+
+
 def test_la_nota_de_pedidos_dice_que_las_facturas_piden_ver_costos(como_admin):
     """Ligar facturas no tiene casilla propia: es editar pedidos con «Ver costos e importes» en la
     obra del pedido (`compras.acceso.LIGAN_FACTURAS`); la nota de su grupo lo dice."""
