@@ -13,15 +13,18 @@ llevan fecha del 15 de octubre de 2026, el día en que se queda el reloj, y refe
 
 import datetime
 import re
+import uuid
 from decimal import Decimal as D
 
 import pytest
+from django.db import transaction
 from django.urls import reverse
 
 from cuentas import doble_envio
 from cuentas.models import FormularioEnviado
 from obras.tests.utiles import asignar, crear_usuario
 from subcontratos import contratos, pagos
+from subcontratos.models import ContratoConContratista
 from subcontratos.tests.utiles import (
     HERRERIA,
     autorizado,
@@ -31,6 +34,7 @@ from subcontratos.tests.utiles import (
     en_lotes,
     estimacion_autorizada,
 )
+from tests.consultas import alrededor_del_candado, altas_de, anotar_consultas
 from tests.elementos import elemento, mensajes_con_su_nivel, texto
 from tests.envio import PROTEGIDO, como_datos, envio_al_abrir, lo_que_manda
 from tests.fotos_de_avance import capturar_con_foto
@@ -413,6 +417,49 @@ def test_sin_token_el_contrato_que_no_tiene_que_pagar_dice_lo_de_hoy(client, con
     assert pagos.de(c3) == []
 
 
+def _ya_enviado_a_los_pagos_de(elegido, quien) -> dict:
+    """Un envío a los pagos de `elegido` cuyo token el registro ya tiene apartado para ese
+    formulario, como lo deja el primer envío."""
+    envio = {"documento": "anticipo", **PAGO, "token": str(uuid.uuid4())}
+    with transaction.atomic():
+        doble_envio.apartar(envio["token"], pagos.formulario(elegido), quien)
+    return envio
+
+
+def test_el_contrato_que_no_tiene_que_pagar_lleva_el_segundo_envio_al_aviso(
+    client, contabilidad, c3
+):
+    """Vale también cuando la pantalla ya no ofrece formulario: el segundo envío ve el aviso, no
+    que el contrato no tiene qué pagar."""
+    client.force_login(contabilidad)
+    envio = _ya_enviado_a_los_pagos_de(c3, contabilidad)
+
+    segundo = _enviado(client, c3, envio)
+
+    assert segundo.redirect_chain == [(_url(c3), 302)]
+    assert _mensajes(segundo) == [(YA_SE_HABIA_ENVIADO, "info")]
+    assert "El C-3 no tiene qué pagar." not in segundo.text
+    # Control: un envío sin token a ese C-3 recibe el rechazo de hoy.
+    sin_token = {campo: valor for campo, valor in envio.items() if campo != "token"}
+    assert _mensajes(_enviado(client, c3, sin_token)) == [("El C-3 no tiene qué pagar.", "error")]
+    assert pagos.de(c3) == []
+
+
+def test_el_contrato_que_no_tiene_que_pagar_no_le_gana_al_aviso(
+    monkeypatch, client, contabilidad, c3
+):
+    client.force_login(contabilidad)
+    envio = _ya_enviado_a_los_pagos_de(c3, contabilidad)
+    _el_primero_termina_tras_la_pregunta(monkeypatch)
+
+    segundo = _enviado(client, c3, envio)
+
+    assert segundo.redirect_chain == [(_url(c3), 302)]
+    assert _mensajes(segundo) == [(YA_SE_HABIA_ENVIADO, "info")]
+    assert "El C-3 no tiene qué pagar." not in segundo.text
+    assert pagos.de(c3) == []
+
+
 # La operación se sigue llamando sin token.
 
 
@@ -429,3 +476,22 @@ def test_registrar_sin_token_registra_cada_vez_y_no_anota_nada(contabilidad, c1,
 
     assert _pagados(c1) == [("Estimación 1", D("3000.00")), ("Estimación 1", D("3000.00"))]
     assert not FormularioEnviado.objects.exists()
+
+
+def test_registrar_aparta_el_token_despues_del_candado_del_contrato(contabilidad, c1, estimacion_1):
+    """Quien aparta el token ya tiene tomado su documento (ADR 0010): al revés, dos formularios
+    con el mismo token mandado a mano podrían esperarse uno al otro."""
+    with anotar_consultas() as consultas:
+        pagos.registrar(
+            contabilidad,
+            c1,
+            estimacion=estimacion_1,
+            fecha=HOY,
+            monto=D("3000.00"),
+            referencia="SPEI 123",
+            token=uuid.uuid4(),
+        )
+
+    antes, despues = alrededor_del_candado(consultas, de=ContratoConContratista)
+    assert altas_de(antes, FormularioEnviado) == 0
+    assert altas_de(despues, FormularioEnviado) == 1

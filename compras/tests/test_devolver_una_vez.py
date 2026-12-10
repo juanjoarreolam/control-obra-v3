@@ -39,6 +39,7 @@ from cuentas import doble_envio
 from cuentas.acciones import Accion
 from cuentas.models import FormularioEnviado
 from obras.tests.utiles import con_rol, crear_administrador, crear_usuario
+from tests.consultas import alrededor_del_candado, altas_de, anotar_consultas
 from tests.elementos import elemento, mensajes_con_su_nivel, texto
 from tests.envio import envio_al_abrir
 
@@ -354,6 +355,28 @@ def test_el_token_que_ya_devolvio_en_la_recepcion_del_cemento_caduca_en_la_de_la
     assert de_la_arena.devoluciones.count() == 1
 
 
+def test_el_token_de_otra_recepcion_caduca_tambien_si_ademas_falta_el_motivo(
+    client, almacenista, en_dos_recepciones
+):
+    del_cemento, de_la_arena = en_dos_recepciones
+    client.force_login(almacenista)
+    url, envio = _abierto(client, del_cemento, {"Cemento gris": "5"})
+    assert client.post(url, envio).status_code == 302
+    url_de_la_arena, sin_motivo = _abierto(client, de_la_arena, {"Arena": "0.1"}, motivo="")
+
+    assert _errores(client.post(url_de_la_arena, {**sin_motivo, "token": envio["token"]})) == (
+        CADUCO
+    )
+
+    assert not de_la_arena.devoluciones.exists()
+    # Control: con el token de su formulario y sin motivo, el rechazo es el del motivo, sin
+    # «caducó».
+    con_el_suyo = client.post(url_de_la_arena, sin_motivo)
+    assert _errores(con_el_suyo) == ""
+    motivo = elemento(con_el_suyo.content.decode(), "[data-motivo-de-la-devolucion]")
+    assert "Anota el motivo de la devolución." in texto(motivo)
+
+
 def test_el_token_de_un_pedido_nuevo_ya_creado_en_la_devolucion_caduca(
     client, g, almacenista, recepcion
 ):
@@ -401,3 +424,17 @@ def test_devolver_dos_veces_5_sin_token_registra_dos_devoluciones(g, almacenista
     assert libro.existencia(g.insumo("MAT-CEM")) == D("5")
     assert _por_pedir_del_cemento(g) == {"E1": 0, "E2": 5, "E3": 5}
     assert not FormularioEnviado.objects.exists()
+
+
+def test_devolver_aparta_el_token_despues_del_candado_del_pedido(g, almacenista, recepcion):
+    """Quien aparta el token ya tiene tomado su documento (ADR 0010): al revés, dos formularios
+    del mismo pedido, con el mismo token mandado a mano, podrían esperarse uno al otro."""
+    e3 = recepcion.renglones.get(renglon__renglon_de_requisicion__partida=g.muros(3))
+    with anotar_consultas() as consultas:
+        devoluciones.devolver(
+            almacenista, recepcion, {e3: D("5")}, motivo="Rotos", token=uuid.uuid4()
+        )
+
+    antes, despues = alrededor_del_candado(consultas, de=Pedido)
+    assert altas_de(antes, FormularioEnviado) == 0
+    assert altas_de(despues, FormularioEnviado) == 1

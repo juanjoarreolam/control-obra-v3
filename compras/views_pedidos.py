@@ -95,8 +95,9 @@ def nuevo_pedido(request, obra_pk):
     PEDIDOS.exigir(request.user, obra, envia=True)
     proveedor = get_object_or_404(Proveedor, pk=enviados.entero(request.GET.get("proveedor")))
     envia = request.method == "POST"
-    if envia and (ya := _si_ya_se_creo(request, obra)):
-        return ya
+    respuesta = _preguntar(request, obra) if envia else None
+    if isinstance(respuesta, doble_envio.YaSeEnvio):
+        return _al_pedido_ya_creado(request, respuesta)
     propuesta = pedidos.propuesta(obra, proveedor)
     if not propuesta:
         if envia and (ya := _si_ya_se_creo(request, obra)):
@@ -114,7 +115,10 @@ def nuevo_pedido(request, obra_pk):
             "uso_del_cfdi": empresa_propuesta.uso_del_cfdi if empresa_propuesta else "",
         },
     )
-    if envia and form.is_valid():
+    if isinstance(respuesta, doble_envio.Caduco):
+        # El token es de otro formulario: «caducó», valide o no lo demás; no se crea nada.
+        form.add_error(None, str(respuesta))
+    elif envia and form.is_valid():
         try:
             pedido = pedidos.crear(
                 request.user,
@@ -158,11 +162,16 @@ def nuevo_pedido(request, obra_pk):
     return render(request, "compras/nuevo_pedido.html", contexto)
 
 
+def _preguntar(request, obra):
+    """Lo que contesta el registro común por el token del envío al pedido nuevo de `obra`."""
+    return doble_envio.preguntar(request.POST.get("token"), pedidos.formulario_nuevo(obra))
+
+
 def _si_ya_se_creo(request, obra) -> HttpResponse | None:
     """Si el formulario del pedido nuevo de `obra` que llegó ya creó su pedido: el mensaje y la
-    redirección a él. Si no, o si su token es de otro formulario (que «caducó» lo dice la
-    operación), None."""
-    ya = doble_envio.preguntar(request.POST.get("token"), pedidos.formulario_nuevo(obra))
+    redirección a él. Si no, o si su token es de otro formulario («caducó» va entre los errores
+    del formulario), None."""
+    ya = _preguntar(request, obra)
     return _al_pedido_ya_creado(request, ya) if isinstance(ya, doble_envio.YaSeEnvio) else None
 
 

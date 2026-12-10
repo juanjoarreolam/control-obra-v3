@@ -377,6 +377,30 @@ def test_el_token_apartado_por_el_traspaso_que_envia_arboleda_caduca(
     assert not salidas.de_la_obra(g.obra).exists()
 
 
+@pytest.mark.parametrize("cual", ["a una partida", "a varios conceptos"])
+def test_el_token_de_otro_formulario_caduca_tambien_si_ademas_falta_la_cantidad(
+    almacenista, g, de_requisiciones, cual
+):
+    cemento = g.entra("MAT-CEM", _EXISTENCIA[cual])
+    url, datos = _pantalla(g, cemento, cual)
+    sin_cantidad = dict.fromkeys(datos, "")
+    token = uuid.uuid4()
+    with transaction.atomic():
+        doble_envio.apartar(token, traspasos.formulario_del_envio(g.obra), g.almacenista)
+
+    respuesta = manda(
+        almacenista, url, abierta(almacenista, url, datos), {**sin_cantidad, "token": str(token)}
+    )
+
+    assert respuesta.redirect_chain == []
+    assert CADUCO in errores(respuesta)
+    assert not salidas.de_la_obra(g.obra).exists()
+    # Control: con su propio token y sin cantidad, se rechaza sin decir que caducó.
+    con_el_suyo = manda(almacenista, url, abierta(almacenista, url, datos), sin_cantidad)
+    assert con_el_suyo.status_code == 200 and con_el_suyo.redirect_chain == []
+    assert CADUCO not in con_el_suyo.content.decode()
+
+
 # Los dos formularios llevan la marca con el campo y el script.
 
 
@@ -422,3 +446,47 @@ def test_registrar_un_envio_dos_veces_sin_token_registra_las_dos_veces(g):
     assert len(registradas(g)) == 6
     assert libro.existencia(cemento) == D("0")
     assert not FormularioEnviado.objects.exists()
+
+
+# La operación aparta el token como lo primero: antes de validar nada y de confirmar las fotos.
+
+
+def test_registrar_con_el_token_que_ya_registro_dice_que_ya_se_envio_antes_que_un_rechazo(
+    g, cemento
+):
+    token = uuid.uuid4()
+    salida = salidas.registrar(
+        g.almacenista, cemento, g.muros(1), D("3"), recibe="Don Chuy", token=token
+    )
+    de_cumbres = obra_con_almacen("Cumbres").muros(1)
+
+    with pytest.raises(doble_envio.YaSeEnvio) as ya:
+        salidas.registrar(
+            g.almacenista, cemento, de_cumbres, D("3"), recibe="Don Chuy", token=token
+        )
+
+    assert ya.value.registrado == salida.pk
+    # Control: con otro token, la misma salida se rechaza por su partida.
+    with pytest.raises(salidas.SalidaRechazada, match="es de otra obra"):
+        salidas.registrar(
+            g.almacenista, cemento, de_cumbres, D("3"), recibe="Don Chuy", token=uuid.uuid4()
+        )
+    assert registradas(g) == [(g.muros(1), 3)]
+
+
+def test_registrar_un_envio_con_el_token_que_ya_registro_dice_que_ya_se_envio_antes_que_un_rechazo(
+    g,
+):
+    cemento = g.entra("MAT-CEM", "12")
+    token = uuid.uuid4()
+    salidas.registrar_envio(
+        g.almacenista, cemento, {g.muros(1): D("3")}, recibe="Don Chuy", token=token
+    )
+
+    with pytest.raises(doble_envio.YaSeEnvio):
+        salidas.registrar_envio(g.almacenista, cemento, {}, recibe="Don Chuy", token=token)
+
+    # Control: con otro token, el envío sin cantidades se rechaza.
+    with pytest.raises(salidas.SalidaRechazada, match="Anota cuánto sale"):
+        salidas.registrar_envio(g.almacenista, cemento, {}, recibe="Don Chuy", token=uuid.uuid4())
+    assert registradas(g) == [(g.muros(1), 3)]

@@ -61,7 +61,10 @@ def devolver(request, pk):
             return _a_la_recepcion_ya_devuelta(request, recepcion)
         insumos = recibido_por_insumo.de_la_recepcion(recepcion)
         form = FormularioDeDevolucion(request.POST, insumos=[i for i in insumos if i.en_el_almacen])
-        if form.is_valid():
+        if isinstance(ya, doble_envio.Caduco):
+            # El token es de otro formulario: «caducó», valide o no lo demás; no se devuelve nada.
+            form.add_error(None, str(ya))
+        elif form.is_valid():
             try:
                 cantidades = {}
                 for insumo, cantidad in form.por_insumo():

@@ -304,7 +304,8 @@ def test_sin_token_o_ilegible_caduco_y_no_se_captura_nada(client, g, cemento, to
     assert _capturadas(g) == [D("3")]
 
 
-def test_el_token_de_cumbres_en_arboleda_caduco(client, g, cemento):
+@pytest.mark.parametrize("cambio", [{}, {"cantidad": [""]}], ids=["del-caso", "sin-cantidad"])
+def test_el_token_de_cumbres_en_arboleda_caduco(client, g, cemento, cambio):
     cumbres = arboleda(obra="Cumbres", sufijo="-c")
     client.force_login(cumbres.compras)
     de_cumbres = _abierta(client, cumbres.obra)
@@ -312,7 +313,8 @@ def test_el_token_de_cumbres_en_arboleda_caduco(client, g, cemento):
     con_rol(crear_administrador(), g.compras, cumbres.obra, "pedidos.editar", "costos.ver")
     client.force_login(g.compras)
 
-    respuesta = client.post(_nueva(g.obra), de_cumbres)
+    # También cuando además falta la cantidad: «caducó» va antes que cualquier otro rechazo.
+    respuesta = client.post(_nueva(g.obra), {**de_cumbres, **cambio})
 
     assert CADUCO in _errores_del_formulario(respuesta)
     assert _capturadas(g) == []

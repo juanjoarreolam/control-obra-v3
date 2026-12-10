@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from django.contrib.auth import get_user_model
-from django.db import transaction
+from django.db import IntegrityError, transaction
 
 from cuentas import doble_envio
 from cuentas.doble_envio import Formulario
@@ -209,6 +209,38 @@ def test_apartar_un_token_de_otro_formulario_caduca(almacenista):
     assert str(caduco.value) == CADUCO
     (enviado,) = FormularioEnviado.objects.all()
     assert (enviado.clase, enviado.de) == ("pagos de un pedido", 7)
+
+
+def test_un_choque_que_no_es_del_token_llega_tal_cual_y_no_aparta_nada(almacenista):
+    # Al formulario le falta su documento: el choque es de ese dato, no del token, y nadie lo
+    # tiene apartado. Callarlo dejaría seguir a la operación sin token apartado.
+    token = uuid.uuid4()
+    sin_documento = Formulario("pagos de un pedido", None)
+
+    with pytest.raises(IntegrityError), transaction.atomic():
+        doble_envio.apartar(token, sin_documento, almacenista)
+
+    assert not FormularioEnviado.objects.exists()
+    # Control: con su documento, el mismo token se aparta.
+    _enviado(token, LOS_PAGOS_DEL_PEDIDO_7, almacenista)
+    assert isinstance(doble_envio.preguntar(token, LOS_PAGOS_DEL_PEDIDO_7), doble_envio.YaSeEnvio)
+
+
+# Anotar.
+
+
+def test_anotar_un_token_que_nadie_aparto_es_un_error_de_programacion(almacenista):
+    apartado, sin_apartar = uuid.uuid4(), uuid.uuid4()
+
+    with transaction.atomic():
+        doble_envio.apartar(apartado, LA_SALIDA_A_UNA_PARTIDA_DE_LA_OBRA_3, almacenista)
+        with pytest.raises(LookupError, match=f"El token {sin_apartar} no está apartado"):
+            doble_envio.anotar(sin_apartar, 41)
+        # Control: el que sí se apartó se anota.
+        doble_envio.anotar(apartado, 42)
+
+    (enviado,) = FormularioEnviado.objects.all()
+    assert (enviado.token, enviado.registrado) == (apartado, 42)
 
 
 def test_el_token_no_caduca_por_tiempo(almacenista, time_machine):

@@ -22,11 +22,13 @@ from django.urls import reverse
 
 from almacen import salidas
 from compras import pagos, pedidos
+from compras.models import Pedido
 from compras.tests.utiles import arboleda, constructora_robledo, pedido_de_cemento
 from cuentas import doble_envio
 from cuentas.acciones import Accion
 from cuentas.models import FormularioEnviado
 from obras.tests.utiles import asignar, con_rol, crear_administrador, crear_usuario
+from tests.consultas import alrededor_del_candado, altas_de, anotar_consultas
 from tests.elementos import elemento, mensajes_con_su_nivel, texto
 from tests.envio import PROTEGIDO, como_datos, envio_al_abrir, lo_que_manda
 
@@ -449,3 +451,21 @@ def test_registrar_sin_token_registra_cada_vez_y_no_anota_nada(contabilidad, ca1
 
     assert _montos(ca1) == [D("300.00"), D("300.00")]
     assert not FormularioEnviado.objects.exists()
+
+
+def test_registrar_aparta_el_token_despues_del_candado_del_pedido(contabilidad, ca1):
+    """Quien aparta el token ya tiene tomado su documento (ADR 0010): al revés, los pagos y
+    Recibir del mismo pedido, con el mismo token mandado a mano, podrían esperarse uno al otro."""
+    with anotar_consultas() as consultas:
+        pagos.registrar(
+            contabilidad,
+            ca1,
+            fecha=HOY,
+            monto=D("300.00"),
+            referencia="SPEI 123",
+            token=uuid.uuid4(),
+        )
+
+    antes, despues = alrededor_del_candado(consultas, de=Pedido)
+    assert altas_de(antes, FormularioEnviado) == 0
+    assert altas_de(despues, FormularioEnviado) == 1

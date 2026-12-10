@@ -20,9 +20,11 @@ from django.conf import settings
 from django.db import models
 from django.test.utils import isolate_apps
 
+from tests import arquitectura
 from tests.arquitectura import (
     CAPAS,
     SIN_DJANGO,
+    Dependencia,
     desajustes_de_paquetes,
     violaciones_en_codigo,
     violaciones_en_modelos,
@@ -40,6 +42,18 @@ def test_el_codigo_respeta_el_sentido_unico():
 def test_los_modelos_respetan_el_sentido_unico():
     violaciones = violaciones_en_modelos()
     assert not violaciones, "\n".join(map(str, violaciones))
+
+
+def test_sin_decir_cuales_revisa_los_modelos_de_las_apps(monkeypatch):
+    # Con las capas al revés, cada liga de hoy hacia una app anterior viola el sentido único: la
+    # guarda de arriba sale vacía porque revisó los modelos de las apps, no porque no revisó
+    # ninguno.
+    monkeypatch.setattr(arquitectura, "CAPAS", CAPAS[::-1])
+
+    violaciones = violaciones_en_modelos()
+
+    assert Dependencia("compras", "obras", "compras.Pedido.obra") in violaciones
+    assert Dependencia("almacen", "presupuesto", "almacen.Salida.insumo") in violaciones
 
 
 def test_las_capas_son_las_apps_instaladas_en_ese_orden():
