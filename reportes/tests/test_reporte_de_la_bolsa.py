@@ -213,15 +213,18 @@ def _reportes_del_menu(client, usuario, obra) -> list[str]:
 
 def test_el_menu_lo_ofrece_en_reportes_a_quien_lo_abre(client, g):
     # El de ahorro de compra (spec #2) lo abren además, sin ver la bolsa, quienes ven los reportes
-    # y costos: control de obra no abre este.
+    # y costos: control de obra no abre este. La bolsa de indirectos (spec #36) la abre quien abre
+    # el reporte de costo.
     assert _reportes_del_menu(client, g.direccion, g.obra) == [
         "reportes:obra",
         "reportes:bolsa",
+        "reportes:indirectos",
         "reportes:ahorro",
     ]
     assert _reportes_del_menu(client, g.compras, g.obra) == ["reportes:bolsa", "reportes:ahorro"]
     assert _reportes_del_menu(client, base._control(g), g.obra) == [
         "reportes:obra",
+        "reportes:indirectos",
         "reportes:ahorro",
     ]
 

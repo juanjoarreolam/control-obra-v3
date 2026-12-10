@@ -7,9 +7,13 @@
               # pago y a mover sus fechas
     FECHAS    # las fechas de un documento de lo por pagar: la abre quien abre Pagos en su obra,
               # y las mueve quien registra pagos ahí
+    GASTOS_INDIRECTOS  # los gastos indirectos (`pagos.gastos_indirectos`): los ve quien abre
+                       # Pagos en su obra, y los captura, corrige y quita quien además registra
+                       # pagos ahí
 
-Cada escritura (registrar un pago, mover una fecha) vuelve a preguntar «Registrar pagos» en la
-obra del documento, en el dominio.
+Cada escritura (registrar un pago, mover una fecha, capturar, corregir o quitar un gasto
+indirecto) vuelve a preguntar «Registrar pagos» en la obra del documento o del gasto, en el
+dominio.
 
     de_la_obra(obra) -> url              # Pagos con esa obra elegida en el filtro
     liga(usuario, obra) -> url | None    # la misma, a quien abre Pagos en la obra
@@ -24,6 +28,9 @@ from obras.familias import Con, Familia
 PAGOS = Familia("Pagos", abre=de_compras.PAGOS.quien_abre & Con(Accion.VER_COSTOS))
 REGISTRA = de_compras.PAGOS.quien_edita
 FECHAS = Familia("Fechas de lo por pagar", abre=PAGOS.quien_abre, edita=REGISTRA)
+GASTOS_INDIRECTOS = Familia(
+    "Gastos indirectos", abre=PAGOS.quien_abre, edita=PAGOS.quien_abre & REGISTRA
+)
 
 
 def de_la_obra(obra) -> str:

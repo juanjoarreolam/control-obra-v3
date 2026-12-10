@@ -571,6 +571,14 @@ MENU_DE_LA_OBRA = (
     ),
     Fila(
         "Reportes",
+        "Bolsa de indirectos",
+        "reporte",
+        "reportes:indirectos",
+        de_reportes.REPORTE_DE_COSTO.abre,
+        corto="Indirectos",
+    ),
+    Fila(
+        "Reportes",
         "Ahorro de compra",
         "reporte",
         "reportes:ahorro",

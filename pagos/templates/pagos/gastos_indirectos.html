@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% load de_la_pantalla %}
+
+{% block titulo %}Gastos indirectos · Pagos · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>General</li>
+        <li><a href="{% url 'pagos:lo_por_pagar' %}">Pagos</a></li>
+        <li><span aria-current="page">Gastos indirectos</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Gastos indirectos</h1>
+    <p class="tenue texto-corrido" data-que-lleva>Lo que se carga a la bolsa de indirectos de una obra sin pasar por un pedido: la renta de la oficina, un sueldo, una fianza. Se captura ya pagado y sin IVA, así que no sale en lo por pagar ni en el reporte de pagos. La fecha no puede ser futura; puede ser de antes de la fecha de corte de la obra.</p>
+  </div>
+
+  {% include "pagos/_filtros.html" with solo_la_obra=True %}
+
+  {% if form %}
+    <section class="seccion formulario--angosto" aria-labelledby="capturar" data-capturar-gasto>
+      <div class="seccion__cab"><h2 id="capturar">Capturar un gasto</h2></div>
+      {% include "_formulario.html" with form=form boton="Capturar el gasto" %}
+    </section>
+  {% endif %}
+
+  <section class="seccion" aria-labelledby="los-gastos">
+    <div class="seccion__cab">
+      <h2 id="los-gastos">Gastos{% if gastos %} <span class="seccion__cuenta">{{ gastos|length }}</span>{% endif %}</h2>
+    </div>
+    {% if gastos %}
+      <div class="tabla tabla--lista" data-gastos>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Fecha</th>
+              <th scope="col">Concepto</th>
+              <th scope="col">Obra</th>
+              <th scope="col" class="numero">Monto sin IVA</th>
+              <th scope="col">Capturó o corrigió</th>
+              {% if registra_en %}<th scope="col"><span class="solo-lector">Acciones</span></th>{% endif %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for gasto in gastos %}
+              <tr data-gasto>
+                <td class="pagos__fecha" data-fecha>{{ gasto.fecha|date:"j M Y" }}</td>
+                <td class="celda--titulo" data-concepto>{{ gasto.concepto }}</td>
+                <td data-obra>{{ gasto.obra.nombre }}</td>
+                <td class="numero celda--monto" data-monto>{{ gasto.monto|pesos }}</td>
+                <td data-capturo>{{ gasto.capturado_por }} <span class="tenue">{{ gasto.capturado_en|date:"j M Y, H:i" }}</span></td>
+                {% if registra_en %}
+                  <td class="celda--accion">
+                    {% if gasto.obra.pk in registra_en %}
+                      <div class="solicitud__acciones">
+                        <a class="boton boton--secundario" href="{% url 'pagos:gasto_indirecto' gasto.pk %}" data-corregir>Corregir</a>
+                        {% include "pagos/_quitar_gasto.html" %}
+                      </div>
+                    {% endif %}
+                  </td>
+                {% endif %}
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="vacio" data-sin-gastos>Aún no hay gastos indirectos{% if obra_elegida %} con ese filtro{% endif %}.</p>
+    {% endif %}
+  </section>
+{% endblock %}
