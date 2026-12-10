@@ -121,7 +121,7 @@ def enviar(request, obra_pk):
 def _ya_se_envio(request, ya: doble_envio.YaSeEnvio, origen: Obra):
     """El segundo envío del formulario: el mensaje informativo y el traspaso que envió el
     primero, visto desde `origen`."""
-    doble_envio.avisar(
+    doble_envio.informar(
         request, "no se envió otro traspaso. Para enviar otro, abre el formulario de nuevo."
     )
     return redirect(_liga_al(ya.registrado, origen))

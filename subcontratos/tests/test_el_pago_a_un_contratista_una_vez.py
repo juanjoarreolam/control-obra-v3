@@ -2,7 +2,7 @@
 pagos de un contrato, con la estimación de subcontrato o el anticipo al contratista que se paga
 como un dato más, lleva el token del registro común de formularios ya enviados
 (`cuentas.doble_envio`). Su segundo envío no registra otro pago ni se ve como error: lleva a los
-pagos del contrato, sin documento elegido, con un aviso informativo. Lo de dos envíos a la vez
+pagos del contrato, sin documento elegido, con un mensaje informativo. Lo de dos envíos a la vez
 está en `test_el_pago_a_un_contratista_una_vez_a_la_vez.py`.
 
 El C-1 es de 100 000 con anticipo de 30 000 (34 800 con IVA del 16 %) y retención de 5 %; su
@@ -194,7 +194,7 @@ def test_el_pago_del_anticipo_enviado_dos_veces_registra_uno_solo(client, contab
     assert _mensajes(segundo) == [(YA_SE_HABIA_ENVIADO, "info")]
 
 
-def test_el_pago_que_liquida_la_estimacion_repetido_ve_el_aviso_y_no_el_rechazo(
+def test_el_pago_que_liquida_la_estimacion_repetido_ve_el_mensaje_y_no_el_rechazo(
     client, contabilidad, c1, estimacion_1
 ):
     client.force_login(contabilidad)
@@ -243,7 +243,7 @@ def test_dos_formularios_pagan_la_estimacion_y_el_anticipo(client, contabilidad,
     assert pagos.saldo_por_pagar(c1) == D("24800.00")
 
 
-def test_el_rechazo_del_formulario_no_le_gana_al_aviso(monkeypatch, client, contabilidad, c1):
+def test_el_rechazo_del_formulario_no_le_gana_al_mensaje(monkeypatch, client, contabilidad, c1):
     client.force_login(contabilidad)
     envio = _abierto(client, c1, "anticipo")
     _enviado(client, c1, envio, "anticipo")
@@ -281,7 +281,7 @@ def test_tras_pagar_la_estimacion_el_formulario_de_la_pantalla_paga_el_anticipo(
 # El permiso va antes que la pregunta por el token.
 
 
-def test_quien_solo_ve_los_pagos_del_contrato_no_llega_al_aviso(
+def test_quien_solo_ve_los_pagos_del_contrato_no_llega_al_mensaje(
     client, contabilidad, auditoria, c1
 ):
     client.force_login(contabilidad)
@@ -293,7 +293,7 @@ def test_quien_solo_ve_los_pagos_del_contrato_no_llega_al_aviso(
 
     assert respuesta.status_code == 403
     assert YA_SE_HABIA_ENVIADO not in client.get(_url(c1)).text
-    # Control: contabilidad, con ese token, sí llega a los pagos del C-1 con el aviso.
+    # Control: contabilidad, con ese token, sí llega a los pagos del C-1 con el mensaje.
     client.force_login(contabilidad)
     assert _mensajes(_enviado(client, c1, envio, "anticipo")) == [(YA_SE_HABIA_ENVIADO, "info")]
     assert _pagados(c1) == [("Anticipo", D("3000.00"))]
@@ -382,7 +382,7 @@ def test_el_token_que_ya_pago_otro_contrato_caduca_y_no_lleva_a_el(client, conta
     assert respuesta.redirect_chain == []
     assert _errores_generales(respuesta) == [CADUCO]
     assert _pagados(c1) == []
-    # Control: ese token, en el C-2, lleva a sus pagos con el aviso.
+    # Control: ese token, en el C-2, lleva a sus pagos con el mensaje.
     en_el_c2 = _enviado(client, c2, del_c2, "anticipo")
     assert en_el_c2.redirect_chain == [(_url(c2), 302)]
     assert _mensajes(en_el_c2) == [(YA_SE_HABIA_ENVIADO, "info")]

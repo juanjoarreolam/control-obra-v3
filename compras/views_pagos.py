@@ -10,7 +10,7 @@ el de sus pagos, lo pulsa quien ve ese cuadre.
 
 El registro de un pago lleva el token del registro común de formularios ya enviados
 (`cuentas.doble_envio`, ADR 0032): su segundo envío no registra otro pago y vuelve a los pagos
-del pedido con el aviso (`pagos.OTRO_PAGO`), sin validar nada más.
+del pedido con el mensaje (`pagos.OTRO_PAGO`), sin validar nada más.
 """
 
 from django.contrib import messages
@@ -67,10 +67,10 @@ def pagos_del_pedido(request, pk):
     por pagar (`pagos.monto_propuesto`) a quien ve costos.
 
     Al llegar un envío, después del permiso y antes que nada más (el estado del pedido, el
-    formulario, su saldo por pagar), pregunta si su formulario ya se envió; si sí, avisa y vuelve
-    a los pagos del pedido. Antes de mostrar un rechazo, o de salir sin registrar, vuelve a
+    formulario, su saldo por pagar), pregunta si su formulario ya se envió; si sí, lo dice y
+    vuelve a los pagos del pedido. Antes de mostrar un rechazo, o de salir sin registrar, vuelve a
     preguntar: el primer envío pudo terminar mientras tanto, y un rechazo nunca le gana al
-    aviso."""
+    mensaje."""
     elegido = get_object_or_404(
         Pedido.objects.select_related("obra", "proveedor", "empresa"), pk=pk
     )
@@ -131,8 +131,8 @@ def _ya_se_envio(request, pedido: Pedido):
 
 
 def _ya_se_habia_enviado(request, pedido: Pedido):
-    """El segundo envío del formulario: el aviso, informativo, y los pagos del pedido."""
-    doble_envio.avisar(request, pagos.OTRO_PAGO)
+    """El segundo envío del formulario: el mensaje, informativo, y los pagos del pedido."""
+    doble_envio.informar(request, pagos.OTRO_PAGO)
     return redirect("compras:pagos_del_pedido", pk=pedido.pk)
 
 

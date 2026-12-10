@@ -1,7 +1,7 @@
 """Un pago de un pedido se registra una sola vez (spec #61, ticket #70): el formulario de los
 pagos del pedido lleva el token del registro común de formularios ya enviados
 (`cuentas.doble_envio`). Su segundo envío no registra otro pago ni se ve como error: lleva a los
-pagos del pedido con un aviso informativo, aunque el pedido ya no se pueda pagar o lo enviado ya
+pagos del pedido con un mensaje informativo, aunque el pedido ya no se pueda pagar o lo enviado ya
 no cupiera en su saldo por pagar. Lo de dos envíos a la vez está en
 `test_el_pago_de_un_pedido_una_vez_a_la_vez.py`.
 
@@ -160,7 +160,7 @@ def test_el_mismo_formulario_enviado_dos_veces_registra_un_solo_pago(client, con
     assert mensajes_con_su_nivel(segundo.content.decode()) == [(YA_SE_HABIA_ENVIADO, "info")]
 
 
-def test_el_pago_que_liquida_repetido_ve_el_aviso_y_no_el_rechazo_del_tope(
+def test_el_pago_que_liquida_repetido_ve_el_mensaje_y_no_el_rechazo_del_tope(
     client, contabilidad, ca1
 ):
     client.force_login(contabilidad)
@@ -174,7 +174,7 @@ def test_el_pago_que_liquida_repetido_ve_el_aviso_y_no_el_rechazo_del_tope(
     assert "El pago rebasa el saldo por pagar del pedido CA-1: $0.00." not in segundo.text
 
 
-def test_quien_registra_sin_ver_costos_tambien_ve_el_aviso_y_no_el_rechazo(client, caja, ca1):
+def test_quien_registra_sin_ver_costos_tambien_ve_el_mensaje_y_no_el_rechazo(client, caja, ca1):
     client.force_login(caja)
     envio = _abierto(client, ca1, monto="678.60")
     _enviado(client, ca1, envio)
@@ -201,7 +201,7 @@ def test_atras_con_otro_monto_no_cambia_nada(client, contabilidad, ca1):
     assert _mensajes(segundo) == [(YA_SE_HABIA_ENVIADO, "info")]
 
 
-def test_el_segundo_envio_sin_referencia_ve_el_aviso_y_no_el_campo_obligatorio(
+def test_el_segundo_envio_sin_referencia_ve_el_mensaje_y_no_el_campo_obligatorio(
     client, contabilidad, ca1
 ):
     client.force_login(contabilidad)
@@ -215,7 +215,7 @@ def test_el_segundo_envio_sin_referencia_ve_el_aviso_y_no_el_campo_obligatorio(
     assert "Este campo es obligatorio." not in segundo.text
 
 
-def test_el_pedido_que_ya_no_se_puede_pagar_lleva_el_segundo_envio_al_aviso(
+def test_el_pedido_que_ya_no_se_puede_pagar_lleva_el_segundo_envio_al_mensaje(
     client, g, contabilidad, ca1
 ):
     client.force_login(contabilidad)
@@ -247,11 +247,11 @@ def test_abierto_de_nuevo_con_los_mismos_datos_registra_otro_pago(client, contab
     assert pagos.saldo_por_pagar(ca1) == D("78.60")
 
 
-# Un rechazo nunca le gana al aviso: antes de mostrarlo, o de salir sin registrar, la pantalla
+# Un rechazo nunca le gana al mensaje: antes de mostrarlo, o de salir sin registrar, la pantalla
 # vuelve a preguntar.
 
 
-def test_el_rechazo_del_formulario_no_le_gana_al_aviso(monkeypatch, client, contabilidad, ca1):
+def test_el_rechazo_del_formulario_no_le_gana_al_mensaje(monkeypatch, client, contabilidad, ca1):
     client.force_login(contabilidad)
     envio = _abierto(client, ca1)
     _enviado(client, ca1, envio)
@@ -264,7 +264,7 @@ def test_el_rechazo_del_formulario_no_le_gana_al_aviso(monkeypatch, client, cont
     assert _montos(ca1) == [D("300.00")]
 
 
-def test_el_pedido_que_ya_no_se_puede_pagar_no_le_gana_al_aviso(
+def test_el_pedido_que_ya_no_se_puede_pagar_no_le_gana_al_mensaje(
     monkeypatch, client, g, contabilidad, ca1
 ):
     client.force_login(contabilidad)
@@ -299,7 +299,7 @@ def test_tras_un_pago_el_formulario_de_la_pantalla_registra_otro(client, contabi
 # El permiso va antes que la pregunta por el token.
 
 
-def test_quien_solo_ve_los_pagos_no_llega_al_aviso(client, contabilidad, auditoria, ca1):
+def test_quien_solo_ve_los_pagos_no_llega_al_mensaje(client, contabilidad, auditoria, ca1):
     client.force_login(contabilidad)
     envio = _abierto(client, ca1)
     _enviado(client, ca1, envio)
@@ -309,7 +309,7 @@ def test_quien_solo_ve_los_pagos_no_llega_al_aviso(client, contabilidad, auditor
 
     assert respuesta.status_code == 403
     assert YA_SE_HABIA_ENVIADO not in client.get(_url(ca1)).text
-    # Control: contabilidad, con ese token, sí llega a los pagos de CA-1 con el aviso.
+    # Control: contabilidad, con ese token, sí llega a los pagos de CA-1 con el mensaje.
     client.force_login(contabilidad)
     assert _mensajes(_enviado(client, ca1, envio)) == [(YA_SE_HABIA_ENVIADO, "info")]
     assert _montos(ca1) == [D("300.00")]

@@ -15,8 +15,8 @@ monto vuelve a la propuesta del documento nuevo.
 
 El registro lleva el token del registro común de formularios ya enviados (`cuentas.doble_envio`,
 ADR 0032): su segundo envío, con el documento que sea, no registra otro pago y vuelve a los pagos
-del contrato, sin documento elegido, con el aviso de los pagos (`compras.pagos.OTRO_PAGO`), sin
-validar nada más.
+del contrato, sin documento elegido, con el mensaje de los pagos (`compras.pagos.OTRO_PAGO`),
+sin validar nada más.
 """
 
 from django.contrib import messages
@@ -32,10 +32,10 @@ from subcontratos.models import EstadoDeContrato
 
 def pagos_del_contrato(request, pk):
     """Al llegar un envío, después del permiso y antes que nada más (el estado del contrato, el
-    formulario, el saldo del documento), pregunta si su formulario ya se envió; si sí, avisa y
+    formulario, el saldo del documento), pregunta si su formulario ya se envió; si sí, lo dice y
     vuelve a los pagos del contrato. Antes de mostrar un rechazo, o de salir sin registrar, vuelve
     a preguntar: el primer envío pudo terminar mientras tanto, y un rechazo nunca le gana al
-    aviso."""
+    mensaje."""
     elegido = pantallas.contrato(pk)
     obra = elegido.obra
     envia = request.method == "POST"
@@ -104,7 +104,7 @@ def _ya_se_envio(request, contrato):
 
 
 def _ya_se_habia_enviado(request, contrato):
-    """El segundo envío del formulario: el aviso, informativo, y los pagos del contrato, sin
+    """El segundo envío del formulario: el mensaje, informativo, y los pagos del contrato, sin
     documento elegido."""
-    doble_envio.avisar(request, OTRO_PAGO)
+    doble_envio.informar(request, OTRO_PAGO)
     return redirect("subcontratos:pagos", contrato.pk)

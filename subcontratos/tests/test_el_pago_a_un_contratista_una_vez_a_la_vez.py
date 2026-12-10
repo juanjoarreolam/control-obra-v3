@@ -2,7 +2,7 @@
 y 0032). El primero se detiene dentro de su operación, ya con el contrato bloqueado y su token
 apartado (justo después de leer el saldo del documento); el segundo, en otro hilo con su propia
 conexión y su propio cliente, espera el candado del contrato, encuentra el token del primero y ve
-el aviso, no el rechazo del saldo.
+el mensaje, no el rechazo del saldo.
 
 El C-1 es de 100 000 con anticipo de 30 000 y retención de 5 %; su Estimación 1 tiene $7,620.00 de
 líquido. Los pagos llevan fecha del 15 de octubre de 2026, el día en que se queda el reloj, y

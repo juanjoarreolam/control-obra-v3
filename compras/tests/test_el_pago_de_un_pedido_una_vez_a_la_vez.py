@@ -2,7 +2,7 @@
 0032). El primero se detiene dentro de su operación, ya con el pedido bloqueado y su token
 apartado (justo después de leer su saldo por pagar); el segundo, en otro hilo con su propia
 conexión y su propio cliente, espera el candado del pedido. Si son el mismo formulario, el segundo
-encuentra el token del primero y ve el aviso, no el rechazo del saldo; si son dos formularios,
+encuentra el token del primero y ve el mensaje, no el rechazo del saldo; si son dos formularios,
 cada uno se juzga como siempre.
 
 CA-1, de Arboleda: 3 bultos de cemento a $195.00 más IVA del 16 %, $678.60. Los pagos llevan

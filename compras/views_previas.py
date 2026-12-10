@@ -200,7 +200,7 @@ def _preguntar(request, obra):
 
 def _ya_enviada(request, obra):
     """El segundo envío de la captura nueva: a la lista de la obra, con el mensaje informativo."""
-    doble_envio.avisar(request, _YA_SE_HABIA_ENVIADO)
+    doble_envio.informar(request, _YA_SE_HABIA_ENVIADO)
     return redirect("compras:previas", obra_pk=obra.pk)
 
 

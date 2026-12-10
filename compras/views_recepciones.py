@@ -99,7 +99,7 @@ def recibir(request, pk):
     return _ya_se_envio(request, formulario) or _pantalla_de_recibir(request, pedido, form)
 
 
-# Cómo sigue el mensaje del segundo envío (`doble_envio.avisar` pone el inicio común).
+# Cómo sigue el mensaje del segundo envío (`doble_envio.informar` pone el inicio común).
 _YA_SE_HABIA_ENVIADO = (
     "no se registró otra recepción. Para registrar otra, abre el formulario de nuevo."
 )
@@ -115,7 +115,7 @@ def _ya_se_envio(request, formulario):
 
 
 def _a_su_recepcion(request, enviado: doble_envio.YaSeEnvio):
-    doble_envio.avisar(request, _YA_SE_HABIA_ENVIADO)
+    doble_envio.informar(request, _YA_SE_HABIA_ENVIADO)
     return redirect("compras:recepcion", pk=enviado.registrado)
 
 

@@ -1,15 +1,15 @@
 """El registro común de formularios ya enviados: el único dueño del doble envío (ADR 0032).
 
     ConToken                                   # el formulario con su campo oculto `token`
+    ConToken.caduco() -> bool                  # tras validar: ¿no validó por su token?
     Formulario(clase, de)                      # «el formulario»: su clase y su documento u obra
     preguntar(token, *formularios) -> YaSeEnvio | Caduco | None   # ¿este formulario ya se envió?
     apartar(token, formulario, quien)          # al empezar a registrar, en la transacción
     anotar(token, registrado)                  # lo registrado (un pk), antes de cerrar
-    avisar(request, resto)                     # el mensaje del segundo envío, informativo
+    informar(request, resto)                   # el mensaje del segundo envío, informativo
     YaSeEnvio                                  # ya se envió: .formulario y .registrado
     Caduco                                     # el token lo apartó otro formulario
     CADUCO                                     # «El formulario caducó: vuelve a abrirlo.»
-    leido(token) -> UUID | None                # lo que llegó en el campo, si es un token
 
 No es el lector del entero que manda el navegador (`cuentas.enviados`).
 
@@ -43,9 +43,9 @@ de quien aparta.
 
 Las dos respuestas, «ya se envió» y «caducó», llegan de la operación a su pantalla de una sola
 manera: `YaSeEnvio` y `Caduco`, las mismas que contesta la pregunta. La pantalla pone el mensaje
-con `avisar` (el inicio común, «Ese formulario ya se había enviado: », y su nivel informativo; la
-pantalla pone el resto y el destino, armado con `registrado`), y «caducó» entre los errores
-generales del formulario.
+con `informar` (el inicio común, «Ese formulario ya se había enviado: », y su nivel informativo;
+la pantalla pone el resto y el destino, armado con `registrado`), y «caducó» entre los errores
+generales del formulario. Es un mensaje de la pantalla, no un aviso de la app (`obras.avisos`).
 
 **Los candados.** El registro no entra al orden global de candados (ADR 0010): un token solo lo
 espera otro envío del mismo token; quien espera solo tiene tomado su documento, y quien lo apartó
@@ -57,6 +57,7 @@ from dataclasses import dataclass
 
 from django import forms
 from django.contrib import messages
+from django.core.exceptions import NON_FIELD_ERRORS
 from django.db import IntegrityError, transaction
 from django.db.transaction import TransactionManagementError
 
@@ -64,6 +65,7 @@ from cuentas.models import FormularioEnviado
 
 CADUCO = "El formulario caducó: vuelve a abrirlo."
 YA_SE_HABIA_ENVIADO = "Ese formulario ya se había enviado: "
+_CADUCO = "caduco"  # el código del error de un formulario que no validó por su token
 
 
 class ConToken(forms.Form):
@@ -72,7 +74,8 @@ class ConToken(forms.Form):
     vacío o ilegible, no valida: «caducó» queda entre los errores generales del formulario, tal
     cual, y no como error del campo oculto, al que Django le antepone «(Campo oculto token)» al
     pintar el formulario entero. La marca `data-token-del-registro` dice, a la guarda de las
-    pantallas protegidas, que el campo es este."""
+    pantallas protegidas, que el campo es este. Tras validar, `caduco` dice si no validó por su
+    token."""
 
     token = forms.UUIDField(
         initial=uuid.uuid4,
@@ -82,8 +85,13 @@ class ConToken(forms.Form):
 
     def _post_clean(self):
         super()._post_clean()
-        for error in self._errors.pop("token", ()):
-            self.add_error(None, error)
+        if self._errors.pop("token", None):
+            self.add_error(None, forms.ValidationError(CADUCO, code=_CADUCO))
+
+    def caduco(self) -> bool:
+        """Tras validar: ¿el token faltó o no se leyó? Entonces «caducó» está entre los errores
+        generales. El que la pantalla agrega por un token de otro formulario no cuenta."""
+        return self.has_error(NON_FIELD_ERRORS, _CADUCO)
 
 
 @dataclass(frozen=True)
@@ -96,9 +104,9 @@ class Formulario:
 
 
 class YaSeEnvio(Exception):
-    """Este formulario ya se envió: la operación no registró nada. Su pantalla avisa (`avisar`)
-    y lleva a donde llevó el primer envío, con lo que este anotó (`registrado`: un pk, o
-    None)."""
+    """Este formulario ya se envió: la operación no registró nada. Su pantalla lo dice
+    (`informar`) y lleva a donde llevó el primer envío, con lo que este anotó (`registrado`: un
+    pk, o None)."""
 
     def __init__(self, formulario: Formulario, registrado: int | None):
         super().__init__(f"{YA_SE_HABIA_ENVIADO}{formulario.clase} de {formulario.de}")
@@ -113,7 +121,7 @@ class Caduco(Exception):
         super().__init__(CADUCO)
 
 
-def leido(token) -> uuid.UUID | None:
+def _leido(token) -> uuid.UUID | None:
     """El token de un envío (lo que llegó en su campo `token`, o None); None si no es un
     UUID."""
     if isinstance(token, uuid.UUID):
@@ -128,9 +136,9 @@ def preguntar(token, *formularios: Formulario) -> YaSeEnvio | Caduco | None:
     """¿Ya se envió el formulario de `token`? `YaSeEnvio` si lo apartó uno de `formularios` (con
     cuál y lo que registró); `Caduco` si lo apartó otro; None si nadie, o si el token falta o no
     se lee."""
-    if (leido_ := leido(token)) is None:
+    if (leido := _leido(token)) is None:
         return None
-    enviado = FormularioEnviado.objects.filter(token=leido_).first()
+    enviado = FormularioEnviado.objects.filter(token=leido).first()
     return None if enviado is None else _respuesta(enviado, formularios)
 
 
@@ -146,7 +154,6 @@ def apartar(token: uuid.UUID | None, formulario: Formulario, quien) -> None:
         raise TransactionManagementError(
             "Apartar un token pide la transacción abierta de la operación."
         )
-    token = uuid.UUID(str(token))
     try:
         # Si otro envío con el mismo token va a la mitad, el INSERT espera a que termine. El
         # choque se deshace solo hasta aquí: la transacción de la operación sigue utilizable.
@@ -166,11 +173,11 @@ def anotar(token: uuid.UUID | None, registrado: int) -> None:
     envío), antes de cerrar la transacción en que se apartó. Sin token no anota nada."""
     if token is None:
         return
-    if not FormularioEnviado.objects.filter(token=leido(token)).update(registrado=registrado):
+    if not FormularioEnviado.objects.filter(token=token).update(registrado=registrado):
         raise LookupError(f"El token {token} no está apartado: apártalo antes de anotar.")
 
 
-def avisar(request, resto: str) -> None:
+def informar(request, resto: str) -> None:
     """El mensaje del segundo envío, de nivel informativo: el inicio común y `resto`, que pone la
     pantalla («no se creó otro pedido. Para crear otro, abre el formulario de nuevo.»)."""
     messages.info(request, YA_SE_HABIA_ENVIADO + resto)

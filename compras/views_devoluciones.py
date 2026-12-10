@@ -88,7 +88,7 @@ def devolver(request, pk):
 
 
 def _a_la_recepcion_ya_devuelta(request, recepcion):
-    doble_envio.avisar(request, _YA_SE_HABIA_REGISTRADO)
+    doble_envio.informar(request, _YA_SE_HABIA_REGISTRADO)
     return redirect("compras:recepcion", pk=recepcion.pk)
 
 
