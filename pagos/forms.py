@@ -1,6 +1,11 @@
 """Los formularios de Pagos."""
 
+from decimal import Decimal
+
 from django import forms
+
+from obras.models import Obra
+from pagos.models import GastoIndirecto
 
 
 class FormularioDeFecha(forms.Form):
@@ -19,3 +24,24 @@ class FormularioDeFecha(forms.Form):
         if que is not None:
             self.initial["que"] = que
             self.fields["fecha"].label = dict(self.fields["que"].choices)[que]
+
+
+class FormularioDeGasto(forms.Form):
+    """Capturar un gasto indirecto en una de `obras` (las obras donde se puede) o, sin ellas,
+    corregirlo: no cambia de obra. Lo demás (un monto mayor que cero y a centavos, una fecha que
+    no es futura) lo dice el dominio (`pagos.gastos_indirectos`), con sus palabras."""
+
+    obra = forms.ModelChoiceField(queryset=Obra.objects.none())
+    concepto = forms.CharField(max_length=GastoIndirecto._meta.get_field("concepto").max_length)
+    fecha = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
+    # Sin decimales fijos: el medio centavo lo rechaza el dominio; el tope es el de la columna.
+    monto = forms.DecimalField(
+        label="Monto sin IVA", max_digits=16, max_value=Decimal("99999999999999.99")
+    )
+
+    def __init__(self, *args, obras=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if obras is None:
+            del self.fields["obra"]
+        else:
+            self.fields["obra"].queryset = obras
