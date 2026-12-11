@@ -11,12 +11,9 @@ cemento «CEM-50», escritos directo en sus renglones (`con_sku`): no por la cap
 nuevo.
 """
 
-import io
-import re
 from decimal import Decimal as D
 
 import pytest
-from pypdf import PdfReader
 
 import archivos
 from almacen import unidades
@@ -29,6 +26,7 @@ from compras.tests.utiles import (
     arboleda,
     con_sku,
     requisitar,
+    tabla_del_pdf,
     varilla_en_ton_con_pza,
     varilla_y_cemento_del_sku,
 )
@@ -112,30 +110,6 @@ def _corregir(g, pedido, descripcion: str, sku: str, *, quien=None):
     return pedidos.corregir_sku(quien or g.compras, pedido, _clave(pedido, descripcion), sku)
 
 
-# pypdf lee cada celda de la tabla en su propia línea; cada renglón termina en su importe, la celda
-# que sigue a la tasa de IVA (como en `test_pdf_del_pedido_por_insumo`).
-ENCABEZADO = ["#", "SKU", "Descripción", "Cantidad", "Unidad", "P. unitario", "IVA", "Importe"]
-
-
-def _tabla(pdf: bytes) -> list[tuple[str, ...]]:
-    lineas = [
-        linea.strip()
-        for pagina in PdfReader(io.BytesIO(pdf)).pages
-        for linea in pagina.extract_text().splitlines()
-        if linea.strip()
-    ]
-    largo = len(ENCABEZADO)
-    inicio = next(i for i in range(len(lineas)) if lineas[i : i + largo] == ENCABEZADO) + largo
-    renglones, renglon = [], []
-    for celda in lineas[inicio : lineas.index("Subtotal", inicio)]:
-        renglon.append(celda)
-        if len(renglon) >= 2 and re.fullmatch(r"\d+ %", renglon[-2]):
-            renglones.append(tuple(renglon))
-            renglon = []
-    assert not renglon, f"celdas sueltas al final de la tabla: {renglon}"
-    return renglones
-
-
 # El cambio vale para todos los renglones del insumo del pedido y el PDF sale con el nuevo.
 
 
@@ -151,7 +125,7 @@ def test_corregir_la_varilla_cambia_sus_dos_renglones_y_el_pdf_y_el_cemento_sigu
         "Varilla corrugada": ["VAR-038", "VAR-038"],
         "Cemento gris": ["CEM-50"],
     }
-    assert _tabla(pedidos.pdf(pedido)) == [
+    assert tabla_del_pdf(pedidos.pdf(pedido)) == [
         (
             "1",
             "VAR-038",
