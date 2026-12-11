@@ -2,7 +2,7 @@
 por proveedor, clave de insumo, unidad de Opus y nombre de la unidad en que se pide.
 
     recordado(proveedor, insumo, unidad) -> str     # "" si no se conoce
-    recordados(proveedor, pedidos) -> [str]          # los de varios (insumo, unidad), de una vez
+    recordados(proveedor, insumos) -> [str]          # los de varios (insumo, unidad), de una vez
     recordar(proveedor, insumo, unidad, sku)         # guarda el último; vacío no borra
     limpio(sku) -> str                               # como se guarda: sin espacios a los lados
 
@@ -14,8 +14,8 @@ factor, así que corregir el factor de una unidad de compra no lo pierde. Los ar
 no se recuerdan: no tienen clave.
 
 El SKU se guarda sin espacios a los lados (`limpio`, la regla de todo SKU, también el del pedido);
-None es vacío, y uno vacío no borra el recordado. No es único entre
-insumos: el mismo SKU puede ir en dos claves del mismo proveedor.
+None es vacío, y uno vacío no borra el recordado. No es único entre insumos: el mismo SKU puede ir
+en dos claves del mismo proveedor.
 """
 
 from almacen.unidades import normalizado
@@ -24,15 +24,15 @@ from presupuesto.models import Insumo
 
 
 def recordado(proveedor: Proveedor, insumo: Insumo, unidad: str) -> str:
-    """El SKU recordado de `proveedor` para `insumo` pedido en `unidad`; "" si no hay."""
-    guardado = SkuRecordado.objects.filter(**_llave(proveedor, insumo, unidad)).first()
-    return guardado.sku if guardado else ""
+    """El SKU recordado de `proveedor` para `insumo` pedido en `unidad`; "" si no hay. Es
+    `recordados` de uno solo: la misma lectura que hace la propuesta del pedido."""
+    return recordados(proveedor, [(insumo, unidad)])[0]
 
 
-def recordados(proveedor: Proveedor, pedidos: list[tuple[Insumo, str]]) -> list[str]:
-    """Los de `recordado` para cada (insumo, unidad) de `pedidos`, en su orden, en una sola
-    consulta: para la propuesta del pedido, que los lee todos."""
-    llaves = [_llave(proveedor, insumo, unidad) for insumo, unidad in pedidos]
+def recordados(proveedor: Proveedor, insumos: list[tuple[Insumo, str]]) -> list[str]:
+    """El SKU recordado de `proveedor` para cada (insumo, unidad en que se pide) de `insumos`, en
+    su orden ("" si no hay), en una sola consulta: la propuesta del pedido los lee todos."""
+    llaves = [_llave(proveedor, insumo, unidad) for insumo, unidad in insumos]
     if not llaves:
         return []
     guardados = {
@@ -49,7 +49,7 @@ def recordados(proveedor: Proveedor, pedidos: list[tuple[Insumo, str]]) -> list[
     ]
 
 
-def recordar(proveedor: Proveedor, insumo: Insumo, unidad: str, sku: str) -> None:
+def recordar(proveedor: Proveedor, insumo: Insumo, unidad: str, sku: str | None) -> None:
     """Guarda `sku` como el de `proveedor` para `insumo` en `unidad`, encima del que hubiera.
     Vacío (o solo espacios, o None) no hace nada: no borra el recordado."""
     sku = limpio(sku)
