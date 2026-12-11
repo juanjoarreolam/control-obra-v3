@@ -129,7 +129,7 @@
                         {% csrf_token %}
                         <input type="hidden" name="insumo" value="{{ i.clave }}">
                         <label for="sku-{{ i.clave }}">SKU del proveedor</label>
-                        <input type="text" name="sku" id="sku-{{ i.clave }}" value="{{ i.sku }}" maxlength="60">
+                        <input type="text" name="sku" id="sku-{{ i.clave }}" value="{{ i.sku }}" maxlength="{{ tope_del_sku }}">
                         <button type="submit" class="boton">Guardar SKU</button>
                       </form>
                     </details>

@@ -4,6 +4,7 @@ por proveedor, clave de insumo, unidad de Opus y nombre de la unidad en que se p
     recordado(proveedor, insumo, unidad) -> str     # "" si no se conoce
     recordados(proveedor, pedidos) -> [str]          # los de varios (insumo, unidad), de una vez
     recordar(proveedor, insumo, unidad, sku)         # guarda el último; vacío no borra
+    limpio(sku) -> str                               # como se guarda: sin espacios a los lados
 
 `insumo` es el de Opus de cualquier obra: cuentan su clave y su unidad de Opus normalizada, como en
 la unidad de compra (ADR 0019), así que lo recordado en una obra vale en todas las que tienen esa
@@ -12,7 +13,8 @@ de Opus): se compara normalizado («pza.» es «PZA», `almacen.unidades.normali
 factor, así que corregir el factor de una unidad de compra no lo pierde. Los artículos de la bolsa
 no se recuerdan: no tienen clave.
 
-El SKU se guarda sin espacios a los lados; uno vacío no borra el recordado. No es único entre
+El SKU se guarda sin espacios a los lados (`limpio`, la regla de todo SKU, también el del pedido);
+None es vacío, y uno vacío no borra el recordado. No es único entre
 insumos: el mismo SKU puede ir en dos claves del mismo proveedor.
 """
 
@@ -49,8 +51,8 @@ def recordados(proveedor: Proveedor, pedidos: list[tuple[Insumo, str]]) -> list[
 
 def recordar(proveedor: Proveedor, insumo: Insumo, unidad: str, sku: str) -> None:
     """Guarda `sku` como el de `proveedor` para `insumo` en `unidad`, encima del que hubiera.
-    Vacío (o solo espacios) no hace nada: no borra el recordado."""
-    sku = sku.strip()
+    Vacío (o solo espacios, o None) no hace nada: no borra el recordado."""
+    sku = limpio(sku)
     if not sku:
         return
     SkuRecordado.objects.bulk_create(
@@ -59,6 +61,12 @@ def recordar(proveedor: Proveedor, insumo: Insumo, unidad: str, sku: str) -> Non
         unique_fields=["proveedor", "clave", "unidad_de_opus_normalizada", "unidad_normalizada"],
         update_fields=["sku"],
     )
+
+
+def limpio(sku: str | None) -> str:
+    """`sku` como se guarda, en el recordado y en el pedido: sin espacios a los lados; None es
+    vacío."""
+    return (sku or "").strip()
 
 
 def _llave(proveedor: Proveedor, insumo: Insumo, unidad: str) -> dict:

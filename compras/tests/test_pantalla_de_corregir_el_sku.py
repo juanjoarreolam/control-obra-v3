@@ -7,6 +7,7 @@ Caso base: en Bosques Arboleda, R-1 pide varilla corrugada (ACE-038) 0.8 m3 y ce
 varilla lleva el SKU «VAR-38» y el cemento «CEM-50», escritos directo en sus renglones.
 """
 
+import re
 from decimal import Decimal as D
 
 import pytest
@@ -120,6 +121,22 @@ def test_quien_solo_ve_pedidos_no_ve_el_formulario_y_si_lo_manda_se_rechaza(
 
     assert respuesta.status_code == 403
     assert _skus(pedido)["Varilla corrugada"] == {"VAR-38"}
+
+
+def test_el_campo_deja_escribir_justo_lo_que_acepta_el_servidor(client, g, pedido):
+    """El tope del campo (`maxlength`) es el del servidor (`TOPE_DEL_SKU`): con él se guarda y con
+    uno más se rechaza."""
+    fila = _filas(_pantalla(client, g.compras, pedido))["Varilla"]
+    campo = re.search(r'<input[^>]*name="sku"[^>]*>', elemento(fila, "[data-corregir-sku]"))
+    tope = int(re.search(r'maxlength="(\d+)"', campo.group(0)).group(1))
+    envio = dict(lo_que_manda(fila, "[data-corregir-sku]"))
+    url = reverse("compras:corregir_sku", args=[pedido.pk])
+
+    client.post(url, {**envio, "sku": "V" * (tope + 1)})
+    assert _skus(pedido)["Varilla corrugada"] == {"VAR-38"}
+
+    client.post(url, {**envio, "sku": "V" * tope})
+    assert _skus(pedido)["Varilla corrugada"] == {"V" * tope}
 
 
 def test_el_mismo_sku_dice_que_no_cambio(client, g, pedido):

@@ -300,7 +300,7 @@ def crear(
             motivo_del_excedente=(renglon.motivo_del_excedente or "").strip()
             if renglon.excedente
             else "",
-            sku=(renglon.sku or "").strip(),
+            sku=skus.limpio(renglon.sku),
         )
         for renglon, costo_de_opus in zip(renglones, _costos_de_opus(renglones), strict=True)
     ]
@@ -476,14 +476,14 @@ def corregir_sku(quien, pedido: Pedido, insumo: str, sku: str) -> CorreccionDeSk
     vacío, y lo registra en el historial de cambios con el anterior y el nuevo. Si ya tenía ese
     SKU no hace nada (la corrección devuelta no `cambio`). No toca el estado, el folio ni los
     importes."""
-    sku = (sku or "").strip()
+    sku = skus.limpio(sku)
     bloquear(pedido)
     if not sku_corregible(pedido):
         raise PedidoRechazado(
             f"El {pedido} ya está {pedido.get_estado_display().lower()}: su SKU no se corrige."
         )
-    if len(sku) > (tope := RenglonDePedido._meta.get_field("sku").max_length):
-        raise PedidoRechazado(f"El SKU lleva a lo más {tope} caracteres.")
+    if len(sku) > TOPE_DEL_SKU:
+        raise PedidoRechazado(f"El SKU lleva a lo más {TOPE_DEL_SKU} caracteres.")
     renglones = pedido.renglones.select_related(*CARGADO_PARA_CONTAR)
     elegido = next((i for i in insumos_para_contar(renglones) if i.clave == insumo), None)
     if elegido is None:
@@ -617,7 +617,7 @@ def _validar(obra, renglones: list[Renglon]) -> None:
             )
         if renglon.tasa_de_iva not in TasaDeIva.values:
             raise PedidoRechazado("El IVA es de 16, 8 o 0 %.")
-        if len((renglon.sku or "").strip()) > TOPE_DEL_SKU:
+        if len(skus.limpio(renglon.sku)) > TOPE_DEL_SKU:
             raise PedidoRechazado(
                 f"El SKU de «{origen.descripcion}» lleva a lo más {TOPE_DEL_SKU} caracteres."
             )
@@ -632,7 +632,7 @@ def _validar(obra, renglones: list[Renglon]) -> None:
         if len(motivos) > 1:
             raise PedidoRechazado(f"El excedente de «{insumo.descripcion}» lleva un solo motivo.")
         # El SKU también: el PDF y las pantallas leen uno por insumo del pedido.
-        if len({(r.sku or "").strip() for r in insumo.renglones}) > 1:
+        if len({skus.limpio(r.sku) for r in insumo.renglones}) > 1:
             raise PedidoRechazado(f"«{insumo.descripcion}» lleva un solo SKU.")
 
 

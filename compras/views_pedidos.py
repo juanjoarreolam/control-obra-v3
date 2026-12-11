@@ -24,7 +24,14 @@ from compras import autorizacion_del_pedido, comparativo, pagos, pedidos, recepc
 from compras.acceso import PAGOS, PEDIDOS
 from compras.forms_pedidos import FormularioDePedido
 from compras.insumo_del_pedido import InsumoDelPedido, insumos_del_pedido
-from compras.models import Empresa, EstadoDePedido, Pedido, Proveedor, RenglonDePedido
+from compras.models import (
+    TOPE_DEL_SKU,
+    Empresa,
+    EstadoDePedido,
+    Pedido,
+    Proveedor,
+    RenglonDePedido,
+)
 from compras.views_cotizaciones import _vista, las_que_abre, url_del_comparativo
 from compras.views_pagos import bloque_del_cuadre
 from cuentas import doble_envio, enviados
@@ -247,6 +254,7 @@ def pedido(request, pk):
         "cancela": edita and pedidos.cancelable(elegido),
         # El SKU de cada insumo del pedido se corrige (spec #86) por autorizar o emitido.
         "corrige_sku": edita and pedidos.sku_corregible(elegido),
+        "tope_del_sku": TOPE_DEL_SKU,
         "recepciones": sus_recepciones,
         "recibe": emitido and puede(request.user, Accion.EDITAR_ALMACEN, obra),
         # Lo que exige el cierre: que tenga recepciones, aunque se haya devuelto lo recibido.

@@ -57,7 +57,7 @@ def varilla(g, cemex):
     return varilla
 
 
-def _con_sku(propuesta, sku: str) -> list:
+def _con_sku(propuesta, sku: str | None) -> list:
     return [replace(renglon, sku=sku) for renglon in propuesta]
 
 
@@ -93,6 +93,17 @@ def test_un_sku_vacio_no_borra_el_recordado(g, cemex, robledo, varilla):
     skus.recordar(cemex, varilla, "PZA", "VAR-38")
 
     pedido = _crear(g, cemex, robledo, _con_sku(pedidos.propuesta(g.obra, cemex), " "))
+
+    assert set(pedido.renglones.values_list("sku", flat=True)) == {""}
+    assert skus.recordado(cemex, varilla, "PZA") == "VAR-38"
+
+
+def test_un_sku_none_es_vacio_y_no_borra_el_recordado(g, cemex, robledo, varilla):
+    """Como el motivo del excedente, un SKU None (solo por la operación: el formulario manda
+    texto) se lee vacío: el pedido sale sin SKU y lo recordado sigue."""
+    skus.recordar(cemex, varilla, "PZA", "VAR-38")
+
+    pedido = _crear(g, cemex, robledo, _con_sku(pedidos.propuesta(g.obra, cemex), None))
 
     assert set(pedido.renglones.values_list("sku", flat=True)) == {""}
     assert skus.recordado(cemex, varilla, "PZA") == "VAR-38"
