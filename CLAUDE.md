@@ -47,6 +47,8 @@ Al correr la skill `improve-codebase-architecture`, verifica el efecto real de c
 
 Antes de dar de alta una app, un permiso o un cron que corre Django en Render, o proteger un formulario contra el doble envío: qué archivos tocar y qué guarda vigila cada paso. See `docs/agents/recetas.md`.
 
+Al escribir o al partir una spec que agrega una operación que registra dinero o existencia, di en la spec su postura frente al doble envío: se protege con la receta «Proteger un formulario contra el doble envío», o entra con su razón a la lista de lo que no se protege del ADR 0032.
+
 ## Diagramas
 
 Crear o borrar un diagrama se propone primero y espera confirmación; `/diagramas` revisa el código contra `docs/diagramas/catalogo.md`. Las reglas para dibujarlos están en `docs/diagramas/CLAUDE.md`.

@@ -260,6 +260,10 @@ _Avoid_: Notificación, alerta
 Lo que espera la acción de un usuario, en todas sus obras: cada pendiente liga a una pantalla que su destinatario abre. Lo que una versión del presupuesto le deja a control de obra no entra: le llega en un aviso al publicarse y lo revisa en «Por revisar», en las partidas de control.
 _Avoid_: Bandeja (a secas), tareas
 
+**Formulario**:
+Lo que una persona abre en una pantalla para registrar algo y manda con su botón; cada vez que lo abre es uno nuevo. Si es de los protegidos (ADR 0032), registra una sola vez: mandado otra vez (doble clic, mala señal, «Atrás»), no registra nada y avisa que ya se había enviado.
+_Avoid_: Token (la marca oculta de cada apertura), envío (es cada vez que se manda, y un formulario se puede mandar varias veces; un traspaso también es un envío)
+
 ### Compras
 
 **Requisición**:
@@ -271,7 +275,7 @@ Requisición que la app arma desde el programa de suministros de una semana, a l
 _Avoid_: Requisición automática, borrador del programa
 
 **Bolsa de la obra**:
-Monto para herramienta menor, equipo de seguridad y lo que no viene en el presupuesto: la suma del importe explotado de los insumos en `(%)mo` de los presupuestos vigentes de la obra. El residente pide contra ella en texto libre sin ver su monto; compras ve el total, lo comprometido y lo disponible, y compra contra ella. Rebasarla avisa a compras y a dirección, sin bloquear. Lo que se compra con ella no entra al almacén: se da por consumido al recibirlo y cuenta en el costo real de la obra, fuera de las partidas de control, contra el total de la bolsa. Quien ve sus montos lee el presupuesto y los gastos de la obra completos; a quien no los ve se le restan la bolsa del presupuesto y lo recibido de ella.
+Monto para herramienta menor, equipo de seguridad y lo que no viene en el presupuesto: la suma del importe explotado de los insumos en `(%)mo` de los presupuestos vigentes de la obra. El residente pide contra ella en texto libre sin ver su monto; compras ve el total, lo comprometido y lo disponible, y compra contra ella. Rebasarla avisa a compras y a dirección, sin bloquear. Lo que se compra con ella no entra al almacén: se da por consumido al recibirlo y cuenta en el costo real de la obra, fuera de las partidas de control, contra el total de la bolsa. Quien ve sus montos lee el presupuesto y los gastos de la obra completos; a quien no los ve se le restan la bolsa del presupuesto y lo recibido de ella. Su total, lo comprometido y lo recibido se cuentan al centavo.
 _Avoid_: Fondo, caja chica
 
 **Proveedor**:
@@ -603,7 +607,7 @@ Consulta por obra que compara el costo real contra el presupuesto ganado, en tre
 _Avoid_: Reporte físico-financiero (sin cobro al cliente son las mismas dos curvas), costos (a secas)
 
 **Bolsa de indirectos**:
-Monto para los gastos indirectos de una obra (oficina de campo, sueldos del personal de obra, fianzas): un % que dirección fija en la casa de la obra, de 0 a 100 con dos decimales, sobre el importe de Opus de los presupuestos vigentes sin la bolsa de la obra (vivienda y urbanización juntos, el de cada concepto y no la explosión), redondeado a centavos. Sigue a los presupuestos vigentes, y en una obra que no lo ha fijado el % es 0. Se carga con artículos de indirectos, que se piden como los de la bolsa de la obra, y con gastos indirectos; cuenta en el costo real como renglón propio y no toca el % físico.
+Monto para los gastos indirectos de una obra (oficina de campo, sueldos del personal de obra, fianzas): un % que dirección fija en la casa de la obra, de 0 a 100 con dos decimales, sobre el importe de Opus de los presupuestos vigentes sin la bolsa de la obra (vivienda y urbanización juntos, el de cada concepto y no la explosión), redondeado a centavos; lo cargado también se cuenta al centavo. Sigue a los presupuestos vigentes, y en una obra que no lo ha fijado el % es 0. Se carga con artículos de indirectos, que se piden como los de la bolsa de la obra, y con gastos indirectos; cuenta en el costo real como renglón propio y no toca el % físico.
 _Avoid_: Indirectos de Opus (la app no importa el sobrecosto), bolsa (a secas: es la de la obra)
 
 **Gasto indirecto**:
