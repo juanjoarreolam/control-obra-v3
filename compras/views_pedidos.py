@@ -313,8 +313,8 @@ def cancelar_pedido(request, pk):
 
 @require_POST
 def corregir_sku(request, pk):
-    """Corrige el SKU de un insumo del pedido (`insumo`: su clave) desde la pantalla del pedido;
-    quién, como cancelar (`EDITAR_PEDIDOS`)."""
+    """Corrige el SKU de un insumo del pedido (el campo `insumo`: su `InsumoDelPedido.clave`)
+    desde la pantalla del pedido; quién, como cancelar (`EDITAR_PEDIDOS`)."""
     elegido = get_object_or_404(Pedido.objects.select_related("obra"), pk=pk)
     PEDIDOS.exigir(request.user, elegido.obra, envia=True)
     try:

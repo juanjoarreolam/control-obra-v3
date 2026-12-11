@@ -12,8 +12,9 @@
     cancelar(quien, pedido, motivo) -> [Comprobante]  # sin recepciones; vuelve a por pedir, y
                                               # sus facturas, las que devuelve, a por ligar
     cancelable(pedido) -> bool                # por autorizar o emitido, sin recepciones
-    corregir_sku(quien, pedido, insumo, sku) -> CorreccionDeSku   # el de un insumo del pedido
-                                              # (su clave), por autorizar o emitido
+    corregir_sku(quien, pedido, clave_en_el_pedido, sku) -> CorreccionDeSku
+                                              # el de un insumo del pedido (su
+                                              # `InsumoDelPedido.clave`), por autorizar o emitido
     sku_corregible(pedido) -> bool            # por autorizar o emitido
     bloquear(pedido)                          # su candado; lo toma quien opera el pedido
     pdf(pedido) -> bytes                      # con folio; si se canceló, lo dice; sin
@@ -223,15 +224,14 @@ def propuesta(obra, proveedor: Proveedor) -> list[Renglon]:
 
 
 def _con_su_sku_recordado(proveedor: Proveedor, renglones: list[Renglon]) -> list[Renglon]:
-    """`renglones` con el SKU recordado de `proveedor` en los de un insumo, leídos de una vez."""
-    de_insumos = [r for r in renglones if r.origen_del_pedido.insumo_id is not None]
-    recordados = iter(
-        skus.recordados(proveedor, [(r.origen_del_pedido.item, r.unidad) for r in de_insumos])
-    )
-    return [
-        replace(r, sku=next(recordados)) if r.origen_del_pedido.insumo_id is not None else r
-        for r in renglones
-    ]
+    """`renglones` con el SKU recordado de `proveedor` para su insumo del pedido en su unidad,
+    leídos de una vez, como los recuerda `crear` (`_recordar_los_skus`); los de la bolsa, sin él."""
+    de_insumos = [i for i in insumos_para_contar(renglones) if not i.es_de_la_bolsa]
+    recordados = skus.recordados(proveedor, [(i.insumo, i.unidad) for i in de_insumos])
+    sku_de = {
+        r.origen: sku for i, sku in zip(de_insumos, recordados, strict=True) for r in i.renglones
+    }
+    return [replace(r, sku=sku_de[r.origen]) if r.origen in sku_de else r for r in renglones]
 
 
 def empresa_propuesta(proveedor: Proveedor) -> Empresa | None:
@@ -331,9 +331,10 @@ def crear(
 def _recordar_los_skus(proveedor: Proveedor, renglones: list[Renglon]) -> None:
     """El SKU de cada insumo del pedido que no es de la bolsa se vuelve el recordado de
     `proveedor` para su insumo en su unidad; uno vacío no borra el recordado (`skus.recordar`).
-    Lo último de `crear`: un pedido rechazado no cambia nada."""
+    Corre dentro de la transacción de `crear`: si el pedido se rechaza, aun después de esto, lo
+    recordado no cambia."""
     for insumo in insumos_para_contar(renglones):
-        if insumo.insumo is not None:
+        if not insumo.es_de_la_bolsa:
             skus.recordar(proveedor, insumo.insumo, insumo.unidad, insumo.sku)
 
 
@@ -469,13 +470,13 @@ class CorreccionDeSku:
 
 
 @transaction.atomic
-def corregir_sku(quien, pedido: Pedido, insumo: str, sku: str) -> CorreccionDeSku:
+def corregir_sku(quien, pedido: Pedido, clave_en_el_pedido: str, sku: str) -> CorreccionDeSku:
     """Cambia a `sku` (sin espacios a los lados) el SKU de todos los renglones del insumo del
-    pedido cuya clave es `insumo` (`InsumoDelPedido.clave`), en un pedido por autorizar o
-    emitido. Lo recuerda para el siguiente pedido a su proveedor si no es de la bolsa y no queda
-    vacío, y lo registra en el historial de cambios con el anterior y el nuevo. Si ya tenía ese
-    SKU no hace nada (la corrección devuelta no `cambio`). No toca el estado, el folio ni los
-    importes."""
+    pedido cuya clave es `clave_en_el_pedido` (`InsumoDelPedido.clave`, «r<pk>» o «a<pk>»: no la
+    del insumo de Opus), en un pedido por autorizar o emitido. Lo recuerda para el siguiente
+    pedido a su proveedor si no es de la bolsa y no queda vacío, y lo registra en el historial de
+    cambios con el anterior y el nuevo. Si ya tenía ese SKU no hace nada (la corrección devuelta no
+    `cambio`). No toca el estado, el folio ni los importes."""
     sku = skus.limpio(sku)
     bloquear(pedido)
     if not sku_corregible(pedido):
@@ -487,7 +488,9 @@ def corregir_sku(quien, pedido: Pedido, insumo: str, sku: str) -> CorreccionDeSk
     renglones = pedido.renglones.select_related(
         *CARGADO_PARA_CONTAR, "unidad_de_compra__del_catalogo"
     )
-    elegido = next((i for i in insumos_para_contar(renglones) if i.clave == insumo), None)
+    elegido = next(
+        (i for i in insumos_para_contar(renglones) if i.clave == clave_en_el_pedido), None
+    )
     if elegido is None:
         raise PedidoRechazado("Ese insumo no es de este pedido.")
     correccion = CorreccionDeSku(elegido.descripcion, elegido.sku, sku)
@@ -495,9 +498,11 @@ def corregir_sku(quien, pedido: Pedido, insumo: str, sku: str) -> CorreccionDeSk
         return correccion
     anterior = correccion.anterior
     RenglonDePedido.objects.filter(pk__in=[r.pk for r in elegido.renglones]).update(sku=sku)
-    if not elegido.es_de_la_bolsa:
+    if elegido.es_de_la_bolsa:
+        clave = elegido.articulo.folio
+    else:
+        clave = elegido.insumo.clave
         skus.recordar(pedido.proveedor, elegido.insumo, _unidad_de_hoy(elegido), sku)
-    clave = elegido.articulo.folio if elegido.es_de_la_bolsa else elegido.insumo.clave
     historial.registrar(
         quien,
         f"Cambió el SKU de «{elegido.descripcion}» ({clave}) en el {pedido} de {pedido.obra}: "
