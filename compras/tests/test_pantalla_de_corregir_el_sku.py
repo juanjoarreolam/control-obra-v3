@@ -123,6 +123,17 @@ def test_quien_solo_ve_pedidos_no_ve_el_formulario_y_si_lo_manda_se_rechaza(
     assert _skus(pedido)["Varilla corrugada"] == {"VAR-38"}
 
 
+def test_corregir_sku_es_un_boton_secundario_en_cada_insumo(client, g, pedido):
+    """DESIGN.md pide un solo botón principal por pantalla: «Corregir SKU», que sale en cada insumo
+    del pedido, va como secundario, como las demás acciones que se repiten."""
+    filas = _filas(_pantalla(client, g.compras, pedido))
+    assert sorted(filas) == ["Cemento", "Varilla"]
+
+    for fila in filas.values():
+        boton = re.search(r'<summary\b[^>]*class="([^"]*)"', elemento(fila, "[data-corregir-sku]"))
+        assert boton.group(1).split() == ["boton", "boton--secundario"]
+
+
 def test_el_campo_deja_escribir_justo_lo_que_acepta_el_servidor(client, g, pedido):
     """El tope del campo (`maxlength`) es el del servidor (`TOPE_DEL_SKU`): con él se guarda y con
     uno más se rechaza."""

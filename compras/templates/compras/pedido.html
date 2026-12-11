@@ -124,7 +124,7 @@
                   {% comment %}Corregir el SKU del insumo del pedido (spec #86): quien edita pedidos, por autorizar o emitido. Vale para todos sus renglones y no pide otra autorización. Va después de los folios, que siguen junto al nombre.{% endcomment %}
                   {% if corrige_sku %}
                     <details class="accion" data-corregir-sku="{{ i.clave }}">
-                      <summary class="boton">{% if i.sku %}Corregir SKU{% else %}Agregar SKU{% endif %}</summary>
+                      <summary class="boton boton--secundario">{% if i.sku %}Corregir SKU{% else %}Agregar SKU{% endif %}</summary>
                       <form method="post" action="{% url 'compras:corregir_sku' pedido.pk %}" class="formulario">
                         {% csrf_token %}
                         <input type="hidden" name="insumo" value="{{ i.clave }}">
