@@ -5,6 +5,7 @@ por proveedor, clave de insumo, unidad de Opus y nombre de la unidad en que se p
     recordados(proveedor, insumos) -> [str]          # los de varios (insumo, unidad), de una vez
     recordar(proveedor, insumo, unidad, sku)         # guarda el último; vacío no borra
     limpio(sku) -> str                               # como se guarda: sin espacios a los lados
+    al_renombrar_la_unidad(anterior, nuevo)          # lo lleva al nombre nuevo del catálogo
 
 `insumo` es el de Opus de cualquier obra: cuentan su clave y su unidad de Opus normalizada, como en
 la unidad de compra (ADR 0019), así que lo recordado en una obra vale en todas las que tienen esa
@@ -17,6 +18,8 @@ El SKU se guarda sin espacios a los lados (`limpio`, la regla de todo SKU, tambi
 None es vacío, y uno vacío no borra el recordado. No es único entre insumos: el mismo SKU puede ir
 en dos claves del mismo proveedor.
 """
+
+from django.db.models import Exists, OuterRef
 
 from almacen.unidades import normalizado
 from compras.models import Proveedor, SkuRecordado
@@ -61,6 +64,23 @@ def recordar(proveedor: Proveedor, insumo: Insumo, unidad: str, sku: str | None)
         unique_fields=["proveedor", "clave", "unidad_de_opus_normalizada", "unidad_normalizada"],
         update_fields=["sku"],
     )
+
+
+def al_renombrar_la_unidad(anterior: str, nuevo: str) -> None:
+    """Los recordados con el nombre normalizado `anterior` pasan a `nuevo`, en todas las claves
+    y para todos los proveedores: renombrar un nombre del catálogo de unidades no los pierde (#91;
+    lo llama `almacen.unidades.renombrar`). Si una llave ya tiene uno con `nuevo` (lo recordado en
+    una unidad de Opus que ya ningún insumo trae, cuyo nombre salió del catálogo), se conserva ese
+    y el de `anterior` se descarta."""
+    con_el_nuevo = SkuRecordado.objects.filter(
+        unidad_normalizada=nuevo,
+        proveedor=OuterRef("proveedor"),
+        clave=OuterRef("clave"),
+        unidad_de_opus_normalizada=OuterRef("unidad_de_opus_normalizada"),
+    )
+    con_el_anterior = SkuRecordado.objects.filter(unidad_normalizada=anterior)
+    con_el_anterior.filter(Exists(con_el_nuevo)).delete()
+    con_el_anterior.update(unidad_normalizada=nuevo)
 
 
 def limpio(sku: str | None) -> str:
