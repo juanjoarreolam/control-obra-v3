@@ -90,13 +90,13 @@ def _de_la_recepcion(client, almacenista, recepcion) -> dict[str, str]:
 
 
 def _sin_sku(fila: str) -> None:
-    # El formulario para corregir el SKU (ticket #89) dice «SKU» aunque el insumo no lleve: se lee
-    # la fila sin él.
+    # Ni el de la varilla, tampoco en el campo para corregirlo (ticket #89), que sale vacío.
+    assert "data-sku" not in fila
+    assert "VAR-38" not in fila
+    # Ese formulario dice «SKU» aunque el insumo no lleve: el texto de la fila se lee sin él.
     if "data-corregir-sku" in fila:
         fila = fila.replace(elemento(fila, "[data-corregir-sku]"), "")
-    assert "data-sku" not in fila
     assert "SKU" not in texto(fila)
-    assert "VAR-38" not in fila
 
 
 def test_la_pantalla_del_pedido_muestra_el_sku_en_la_fila_de_su_insumo(client, g):

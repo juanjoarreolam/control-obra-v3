@@ -28,6 +28,7 @@ from compras.tests.utiles import (
     arboleda,
     con_sku,
     requisitar,
+    varilla_en_ton_con_pza,
     varilla_y_cemento_del_sku,
 )
 from cuentas.models import Cambio
@@ -287,12 +288,16 @@ def test_el_historial_registra_el_pedido_el_insumo_el_anterior_el_nuevo_y_quien(
     g, cemex, robledo, insumos
 ):
     pedido = _pedido(g, cemex, robledo, insumos)
+    # Lo corrige otra persona de compras, no quien creó el pedido.
+    otra = crear_usuario("otra-de-compras")
+    asignar(otra, "compras", g.obra)
+    assert pedido.creado_por == g.compras
     antes = Cambio.objects.count()
 
-    _corregir(g, pedido, "Varilla corrugada", "VAR-038")
+    _corregir(g, pedido, "Varilla corrugada", "VAR-038", quien=otra)
 
     (cambio,) = _nuevos(antes)
-    assert cambio.quien == g.compras
+    assert cambio.quien == otra
     assert cambio.descripcion == (
         "Cambió el SKU de «Varilla corrugada» (ACE-038) en el pedido CA-1 de Bosques Arboleda: "
         "VAR-38 → VAR-038."
@@ -330,7 +335,59 @@ def test_de_sin_sku_a_uno_queda_sin_sku_en_el_historial(g, cemex, robledo, insum
     assert (cambio.detalle["anterior"], cambio.detalle["nuevo"]) == ("", "VAR-38")
 
 
+def test_de_un_sku_a_ninguno_queda_sin_sku_en_el_historial(g, cemex, robledo, insumos):
+    pedido = _pedido(g, cemex, robledo, insumos)
+    antes = Cambio.objects.count()
+
+    _corregir(g, pedido, "Varilla corrugada", "")
+
+    (cambio,) = _nuevos(antes)
+    assert cambio.descripcion.endswith(": VAR-38 → (sin SKU).")
+    assert (cambio.detalle["anterior"], cambio.detalle["nuevo"]) == ("VAR-38", "")
+
+
+def test_en_la_bolsa_el_historial_dice_el_articulo_por_su_folio(g, cemex, robledo, insumos):
+    guantes = bolsa.pedir(g.residente, g.obra, "Guantes de carnaza", "par", D("2"))
+    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(guantes, D("85"))])
+    pedido = _pedido(g, cemex, robledo, insumos)
+    pedido.renglones.filter(articulo=guantes).update(sku="GU-10")
+    antes = Cambio.objects.count()
+
+    _corregir(g, pedido, "Guantes de carnaza", "GU-11")
+
+    (cambio,) = _nuevos(antes)
+    assert cambio.quien == g.compras
+    assert cambio.descripcion == (
+        "Cambió el SKU de «Guantes de carnaza» (B-1) en el pedido CA-1 de Bosques Arboleda: "
+        "GU-10 → GU-11."
+    )
+    assert cambio.detalle == {
+        "pedido": pedido.pk,
+        "obra": g.obra.pk,
+        "insumo": "B-1",
+        "anterior": "GU-10",
+        "nuevo": "GU-11",
+    }
+
+
 # La corrección se recuerda, salvo en la bolsa o si queda vacía; los demás pedidos no cambian.
+
+
+def test_corregida_en_una_unidad_de_compra_el_siguiente_pedido_nuevo_la_trae(g, cemex, robledo):
+    """La varilla es de Opus en TON y se pide en PZA («1 PZA = 0.00672 TON»): la corrección se
+    recuerda en PZA, la unidad en que se pide, y la trae lo siguiente que se le pide en PZA."""
+    varilla, _, pza = varilla_en_ton_con_pza(g)
+    requisitar(g, (g.muros(1), "ACE-038", "10", pza))
+    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(varilla, D("95"), pza)])
+    pedido = pedidos.crear(g.compras, g.obra, cemex, robledo, pedidos.propuesta(g.obra, cemex))
+    con_sku(pedido, varilla, "VAR-38")
+
+    _corregir(g, pedido, "Varilla corrugada", "VAR-038")
+
+    requisitar(g, (g.muros(2), "ACE-038", "10", pza))
+    (siguiente,) = pedidos.propuesta(g.obra, cemex)
+    assert (siguiente.descripcion, siguiente.unidad) == ("Varilla corrugada", "PZA")
+    assert siguiente.sku == "VAR-038"
 
 
 def test_se_recuerda_para_el_siguiente_pedido_y_otro_pedido_conserva_el_suyo(

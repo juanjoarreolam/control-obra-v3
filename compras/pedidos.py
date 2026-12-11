@@ -513,9 +513,9 @@ def corregir_sku(quien, pedido: Pedido, insumo: str, sku: str) -> CorreccionDeSk
 
 def bloquear(pedido: Pedido) -> None:
     """Toma el candado del pedido y relee su estado, dentro de la transacción de quien lo opera
-    (autorizar, rechazar, cancelar, recibir, cerrar con faltante, devolver al proveedor). Es el
-    primero del orden de candados (ADR 0010): se toma antes que los de sus insumos y sus
-    orígenes.
+    (autorizar, rechazar, cancelar, corregir el SKU, recibir, cerrar con faltante, devolver al
+    proveedor). Es el primero del orden de candados (ADR 0010): se toma antes que los de sus
+    insumos y sus orígenes.
 
     Solo el del pedido (`of`): el orden por omisión pasa por la obra y, sin `of`, también la
     bloquearía. Con la obra bloqueada, un pedido que se crea a la vez y ya tomó sus
