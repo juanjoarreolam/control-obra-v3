@@ -1,7 +1,7 @@
 """Corregir el SKU de un pedido ya creado (spec #86, ticket #89): quien edita pedidos cambia el
-SKU de un insumo del pedido por autorizar o emitido; vale para todos sus renglones, el PDF sale con
-el nuevo, queda en el historial de cambios y se recuerda (salvo en la bolsa o si queda vacío), sin
-tocar el estado, el folio ni los importes.
+SKU de un insumo del pedido por autorizar, emitido o cerrado; vale para todos sus renglones, el PDF
+sale con el nuevo, queda en el historial de cambios y se recuerda (salvo en la bolsa o si queda
+vacío), sin tocar el estado, el folio ni los importes.
 
 Caso base: en Bosques Arboleda, R-1 pide varilla corrugada (ACE-038) 0.8 m3 y cemento gris
 (CEM-50) 4 bultos para los muros del Edificio 1, y R-2 pide 0.5 m3 de varilla para los muros del
@@ -25,6 +25,7 @@ from compras.tests.utiles import (
     MOTIVO_DE_AUTORIZACION,
     arboleda,
     con_sku,
+    recibido_entero,
     requisitar,
     tabla_del_pdf,
     varilla_en_ton_con_pza,
@@ -170,7 +171,8 @@ def test_un_insumo_que_no_es_del_pedido_se_rechaza(g, cemex, robledo, insumos):
     assert _skus(pedido)["Varilla corrugada"] == ["VAR-38", "VAR-38"]
 
 
-# Por autorizar, autorizado o emitido (aunque esté recibido en parte); no cancelado ni rechazado.
+# Por autorizar, autorizado, emitido (aunque esté recibido en parte) o cerrado (recibido todo o
+# cerrado con faltante); no cancelado ni rechazado.
 
 
 def test_por_autorizar_se_corrige_sigue_por_autorizar_sin_folio_y_sin_otro_aviso(
@@ -226,6 +228,66 @@ def test_emitido_y_recibido_en_parte_se_corrige_y_el_folio_y_el_total_no_cambian
     assert (pedido.estado, pedido.folio, pedido.total) == (EstadoDePedido.EMITIDO, folio, total)
 
 
+def _almacenista(g):
+    almacenista = crear_usuario("almacenista")
+    asignar(almacenista, "almacenista", g.obra)
+    return almacenista
+
+
+def test_recibido_todo_se_corrige_sigue_cerrado_y_el_siguiente_pedido_trae_el_nuevo(
+    g, cemex, robledo, insumos, archivos_en_memoria
+):
+    varilla, _ = insumos
+    pedido = _pedido(g, cemex, robledo, insumos)
+    recibido_entero(_almacenista(g), pedido, archivos_en_memoria, FOTO)
+    pedido.refresh_from_db()
+    folio, total = pedido.folio, pedido.total
+    assert (pedido.estado, folio, total) == (EstadoDePedido.CERRADO, "CA-1", D("1477.84"))
+    antes = Cambio.objects.count()
+
+    _corregir(g, pedido, "Varilla corrugada", "VAR-038")
+
+    pedido.refresh_from_db()
+    assert _skus(pedido)["Varilla corrugada"] == ["VAR-038", "VAR-038"]
+    assert (pedido.estado, pedido.folio, pedido.total) == (EstadoDePedido.CERRADO, folio, total)
+    (cambio,) = _nuevos(antes)
+    assert cambio.descripcion == (
+        "Cambió el SKU de «Varilla corrugada» (ACE-038) en el pedido CA-1 de Bosques Arboleda: "
+        "VAR-38 → VAR-038."
+    )
+    # El siguiente pedido nuevo a Cemex trae el nuevo.
+    requisitar(g, (g.muros(1), "ACE-038", "0.3"))
+    (siguiente,) = pedidos.propuesta(g.obra, cemex)
+    assert (siguiente.descripcion, siguiente.sku) == ("Varilla corrugada", "VAR-038")
+    assert skus.recordado(cemex, varilla, "m3") == "VAR-038"
+
+
+def test_cerrado_con_faltante_se_corrige_y_sigue_cerrado(
+    g, cemex, robledo, insumos, archivos_en_memoria
+):
+    varilla, _ = insumos
+    pedido = _pedido(g, cemex, robledo, insumos)
+    cemento = pedido.renglones.get(descripcion="Cemento gris")
+    subida = archivos.subida(recepciones.prefijo_de_fotos(pedido), "image/jpeg", len(FOTO))
+    archivos_en_memoria.subir(subida.url, FOTO, subida.cabeceras)
+    recepciones.recibir(_almacenista(g), pedido, {cemento: D("1")}, ficha_de_la_foto=subida.ficha)
+    recepciones.cerrar_con_faltante(g.compras, pedido, "Ya no llegó lo demás")
+    pedido.refresh_from_db()
+    assert pedido.estado == EstadoDePedido.CERRADO
+    antes = Cambio.objects.count()
+
+    _corregir(g, pedido, "Varilla corrugada", "VAR-038")
+
+    pedido.refresh_from_db()
+    assert _skus(pedido) == {
+        "Varilla corrugada": ["VAR-038", "VAR-038"],
+        "Cemento gris": ["CEM-50"],
+    }
+    assert pedido.estado == EstadoDePedido.CERRADO
+    assert len(_nuevos(antes)) == 1
+    assert skus.recordado(cemex, varilla, "m3") == "VAR-038"
+
+
 @pytest.mark.parametrize("estado", ["cancelado", "rechazado"])
 def test_cancelado_o_rechazado_se_rechaza_con_un_mensaje(g, cemex, robledo, insumos, estado):
     pedido = _pedido(g, cemex, robledo, insumos, umbral="1000")
@@ -246,6 +308,20 @@ def test_cancelado_o_rechazado_se_rechaza_con_un_mensaje(g, cemex, robledo, insu
 def test_control_un_pedido_emitido_si_se_corrige(g, cemex, robledo, insumos):
     # El control positivo de la anterior, con los mismos datos.
     pedido = _pedido(g, cemex, robledo, insumos)
+
+    _corregir(g, pedido, "Varilla corrugada", "VAR-038")
+
+    assert _skus(pedido)["Varilla corrugada"] == ["VAR-038", "VAR-038"]
+
+
+def test_control_un_pedido_cerrado_si_se_corrige(g, cemex, robledo, insumos, archivos_en_memoria):
+    # El otro control de la de cancelado o rechazado: el mismo pedido, autorizado y recibido todo,
+    # ya no se le manda al proveedor pero se le sigue facturando, y su SKU sí se corrige.
+    pedido = _pedido(g, cemex, robledo, insumos, umbral="1000")
+    pedidos.autorizar(g.direccion, pedido)
+    recibido_entero(_almacenista(g), pedido, archivos_en_memoria, FOTO)
+    pedido.refresh_from_db()
+    assert pedido.estado == EstadoDePedido.CERRADO
 
     _corregir(g, pedido, "Varilla corrugada", "VAR-038")
 
