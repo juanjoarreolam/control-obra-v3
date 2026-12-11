@@ -278,6 +278,10 @@ _Avoid_: Fondo, caja chica
 Empresa que vende material a la constructora; no entra a la app, y sus cotizaciones las captura compras. Su RFC es opcional: sin él es que no factura, y con él sus facturas llegan a la bandeja de facturas. Mientras tenga facturas ligadas a sus pedidos, su RFC no se cambia ni se quita.
 _Avoid_: Contratista (ejecuta obra, no vende material)
 
+**SKU**:
+La clave con que un proveedor identifica lo que vende, que le pide al pedido. Es de un proveedor para un insumo en una unidad (la de Opus o una de compra), puede repetirse entre insumos, y es la misma en todas las obras cuyo insumo tiene esa clave; se captura en el pedido, en cada insumo del pedido, que la trae escrita si ya se conoce y deja corregirla ahí mismo, y la corrección vale para los pedidos siguientes en cualquier obra, sin cambiar los anteriores. En un pedido por autorizar, autorizado, emitido o cerrado también se corrige: su PDF sale con la nueva, el cambio queda en su historial y no pide otra autorización. En un artículo de la bolsa se escribe en ese pedido y no se recuerda. Es opcional: sin ella, la línea sale sin SKU. La lleva el pedido en su PDF, en su pantalla y en la recepción; la solicitud de cotización y las compras previas no la llevan.
+_Avoid_: Clave del proveedor, código del proveedor, número de parte, clave (a secas: es la de insumo de Opus)
+
 **Catálogo de unidades**:
 Lista única, para toda la app, de los nombres de unidad (PZA, SACO, TON…), en la que dos nombres son el mismo sin importar mayúsculas, acentos, espacios ni puntos; reúne las unidades de Opus de los presupuestos publicados y los nombres de las unidades de compra. Solo nombra: no guarda equivalencias.
 

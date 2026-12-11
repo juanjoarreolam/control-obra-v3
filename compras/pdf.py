@@ -472,17 +472,23 @@ def _dos_cajas(
     return tabla
 
 
-_ANCHOS = [0.8 * cm, 7.6 * cm, 2 * cm, 1.8 * cm, 2.3 * cm, 1.2 * cm, 2.8 * cm]
+# Una palabra que no cabe en su celda sale partida a media palabra. La columna del SKU (spec #86)
+# toma su ancho de la descripción, que se parte entre palabras: en ella caben enteros un código
+# de barras de 13 dígitos y una clave de diez mayúsculas («CMX-CPC30R»). En la de la unidad, un
+# nombre como «Kilogramo» o «Tonelada».
+_ANCHOS = [0.8 * cm, 2.8 * cm, 4.7 * cm, 2 * cm, 1.9 * cm, 2.3 * cm, 1.2 * cm, 2.8 * cm]
 
 
 def _tabla(insumos: list[InsumoDelPedido]) -> Table:
-    """Un renglón por insumo del pedido, como lo cotizó el proveedor: bajo su descripción, los
-    folios de sus requisiciones (sin lotes); su importe, la suma de los de sus renglones."""
+    """Un renglón por insumo del pedido, como lo cotizó el proveedor: su SKU (vacío si no lleva,
+    spec #86); bajo su descripción, los folios de sus requisiciones (sin lotes); su importe, la
+    suma de los de sus renglones."""
     filas = [
         [
             Paragraph(f"<b>{titulo}</b>", _DERECHA if alineado else _NORMAL)
             for titulo, alineado in (
                 ("#", False),
+                ("SKU", False),
                 ("Descripción", False),
                 ("Cantidad", True),
                 ("Unidad", False),
@@ -496,6 +502,7 @@ def _tabla(insumos: list[InsumoDelPedido]) -> Table:
         filas.append(
             [
                 Paragraph(str(numero), _NORMAL),
+                Paragraph(_texto(insumo.sku), _NORMAL),
                 [
                     Paragraph(_texto(insumo.descripcion), _NORMAL),
                     Paragraph(_texto(_origen(insumo)), _CHICO),

@@ -1040,6 +1040,10 @@ class Pedido(models.Model):
         return importe + iva + self.ajuste_de_iva_para(iva)
 
 
+# El tope de largo del SKU (spec #86), en el renglón de pedido y en el recordado.
+TOPE_DEL_SKU = 60
+
+
 class RenglonDePedido(models.Model):
     """Lo que se pide de un renglón de requisición o de un artículo de la bolsa, en la unidad y al
     precio sin IVA de la cotización (copiados: corregir la cotización no cambia el pedido)."""
@@ -1101,6 +1105,14 @@ class RenglonDePedido(models.Model):
         editable=False,
         help_text="Por qué se pidió de más su insumo (el mismo en todos sus renglones del pedido). "
         "Vacío sin excedente.",
+    )
+    sku = models.CharField(
+        "SKU",
+        max_length=TOPE_DEL_SKU,
+        blank=True,
+        help_text="La clave con que el proveedor identifica lo que vende (spec #86), copiada al "
+        "crear el pedido: el mismo en todos los renglones de su insumo del pedido. Vacío si no "
+        "lleva.",
     )
 
     class Meta:
@@ -1200,6 +1212,36 @@ class RenglonDePedido(models.Model):
 
     def _iva(self, sin_iva: Decimal) -> Decimal:
         return iva_al_centavo(sin_iva, self.tasa_de_iva)
+
+
+class SkuRecordado(models.Model):
+    """El último SKU escrito para un proveedor, una clave de insumo y la unidad en que se pide
+    (spec #86): la unidad, por su nombre normalizado (el del catálogo de unidades, o el de la
+    unidad de Opus si se pide en ella), sin su factor, así que corregir el factor de una unidad de
+    compra no lo pierde. Como la unidad de compra (ADR 0019), vale en toda obra cuyo insumo tiene
+    esa clave y esa unidad de Opus normalizada. No lleva historial ni es único entre insumos. Lo
+    guarda y lo lee `compras.skus`."""
+
+    proveedor = models.ForeignKey(Proveedor, on_delete=models.CASCADE, related_name="+")
+    clave = models.CharField("clave del insumo", max_length=100)
+    unidad_de_opus_normalizada = models.CharField(max_length=40)
+    unidad_normalizada = models.CharField(
+        max_length=40, help_text="El nombre normalizado de la unidad en que se pide."
+    )
+    sku = models.CharField("SKU", max_length=TOPE_DEL_SKU)
+
+    class Meta:
+        verbose_name = "SKU recordado"
+        verbose_name_plural = "SKU recordados"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["proveedor", "clave", "unidad_de_opus_normalizada", "unidad_normalizada"],
+                name="sku_recordado_unico_por_proveedor_clave_y_unidad",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.sku} ({self.clave} en {self.unidad_normalizada})"
 
 
 class Pago(models.Model):

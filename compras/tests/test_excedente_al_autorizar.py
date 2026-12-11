@@ -22,13 +22,14 @@ from django.urls import reverse
 
 from compras import pedidos, proveedores
 from compras.models import EstadoDePedido
-from compras.tests.test_pdf_del_pedido_por_insumo import _tabla, _texto
 from compras.tests.utiles import (
     MOTIVO_DEL_EXCEDENTE,
     ahora_solo_con,
     arboleda,
     cemento_en_a_y_b,
     constructora_robledo,
+    tabla_del_pdf,
+    texto_del_pdf,
 )
 from cuentas.acciones import Accion
 from cuentas.tests.montos import muestra_monto
@@ -226,11 +227,11 @@ def test_el_pdf_dice_5_ton_sin_el_motivo(g, cemex, robledo):
 
     pdf = pedidos.pdf(pedido)
 
-    assert _tabla(pdf) == [
+    assert tabla_del_pdf(pdf) == [
         ("1", "Cemento gris", "R-1, R-2", "5", "TON", "$9,500.00", "16 %", "$47,500.00"),
     ]
-    assert MOTIVO not in _texto(pdf)
-    assert "xcedente" not in _texto(pdf)
+    assert MOTIVO not in texto_del_pdf(pdf)
+    assert "xcedente" not in texto_del_pdf(pdf)
 
 
 # El ahorro de compra se calcula sobre todo lo pedido.

@@ -101,3 +101,10 @@ class ComprasConfig(AppConfig):
             return reverse("compras:unidades", args=[insumo.pk])
 
         otra_unidad.registrar_pagina_de_unidades(pagina_de_unidades)
+
+        # El SKU recordado reconoce la unidad por su nombre normalizado (spec #86): renombrar un
+        # nombre del catálogo de unidades lo lleva al nombre nuevo (#91); `almacen` no lo conoce.
+        from almacen.unidades import registrar_al_renombrar
+        from compras import skus
+
+        registrar_al_renombrar("SKU recordados", skus.al_renombrar_la_unidad)

@@ -1,7 +1,7 @@
 """Pantallas de pedidos, pensadas para el celular de compras y dirección (las de las
 empresas, en `compras.views_empresas`).
 
-Quién los abre y quién los arma y cancela,
+Quién los abre y quién los arma, los cancela y les corrige el SKU,
 `compras.acceso.PEDIDOS` (autorizar abre lo que se autoriza); autorizar y rechazar con
 `AUTORIZAR_PEDIDOS` (nadie lo suyo, salvo dirección). Precios e importes solo llegan a la
 plantilla de quien puede `VER_COSTOS` (el cuadre del pedido también), y el PDF (que los trae)
@@ -24,7 +24,14 @@ from compras import autorizacion_del_pedido, comparativo, pagos, pedidos, recepc
 from compras.acceso import PAGOS, PEDIDOS
 from compras.forms_pedidos import FormularioDePedido
 from compras.insumo_del_pedido import InsumoDelPedido, insumos_del_pedido
-from compras.models import Empresa, EstadoDePedido, Pedido, Proveedor, RenglonDePedido
+from compras.models import (
+    TOPE_DEL_SKU,
+    Empresa,
+    EstadoDePedido,
+    Pedido,
+    Proveedor,
+    RenglonDePedido,
+)
 from compras.views_cotizaciones import _vista, las_que_abre, url_del_comparativo
 from compras.views_pagos import bloque_del_cuadre
 from cuentas import doble_envio, enviados
@@ -245,6 +252,9 @@ def pedido(request, pk):
         if elegido.estado == EstadoDePedido.POR_AUTORIZAR
         else None,
         "cancela": edita and pedidos.cancelable(elegido),
+        # El SKU de cada insumo del pedido se corrige (spec #86) por autorizar, emitido o cerrado.
+        "corrige_sku": edita and pedidos.sku_corregible(elegido),
+        "tope_del_sku": TOPE_DEL_SKU,
         "recepciones": sus_recepciones,
         "recibe": emitido and puede(request.user, Accion.EDITAR_ALMACEN, obra),
         # Lo que exige el cierre: que tenga recepciones, aunque se haya devuelto lo recibido.
@@ -298,6 +308,30 @@ def cancelar_pedido(request, pk):
             "Pedido cancelado: lo pedido volvió a quedar por pedir."
             + _volvieron_a_por_ligar([f.folio_mostrado for f in por_ligar]),
         )
+    return redirect("compras:pedido", pk=elegido.pk)
+
+
+@require_POST
+def corregir_sku(request, pk):
+    """Corrige el SKU de un insumo del pedido (el campo `insumo`: su `InsumoDelPedido.clave`)
+    desde la pantalla del pedido; quién, como cancelar (`EDITAR_PEDIDOS`)."""
+    elegido = get_object_or_404(Pedido.objects.select_related("obra"), pk=pk)
+    PEDIDOS.exigir(request.user, elegido.obra, envia=True)
+    try:
+        correccion = pedidos.corregir_sku(
+            request.user, elegido, request.POST.get("insumo", ""), request.POST.get("sku", "")
+        )
+    except pedidos.PedidoRechazado as error:
+        messages.error(request, str(error))
+    else:
+        if correccion.cambio:
+            messages.success(
+                request,
+                f"SKU de «{correccion.descripcion}» corregido: "
+                f"{correccion.nuevo or pedidos.SIN_SKU}.",
+            )
+        else:
+            messages.info(request, f"El SKU de «{correccion.descripcion}» no cambió.")
     return redirect("compras:pedido", pk=elegido.pk)
 
 

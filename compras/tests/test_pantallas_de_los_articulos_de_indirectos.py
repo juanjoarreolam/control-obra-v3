@@ -11,9 +11,8 @@ from django.urls import reverse
 from compras import pedidos
 from compras.tests import indirectos as datos
 from compras.tests import test_recibir_por_insumo as por_insumo
-from compras.tests.test_pdf_del_pedido_por_insumo import _tabla
 from compras.tests.test_pedido_por_insumo import _cuenta
-from compras.tests.utiles import clave_en_el_pedido_nuevo
+from compras.tests.utiles import clave_en_el_pedido_nuevo, tabla_del_pdf
 from cuentas.acciones import Accion
 from cuentas.tests.montos import muestra_monto
 from obras.tests.utiles import con_rol, crear_administrador, crear_usuario
@@ -152,7 +151,9 @@ def test_el_pedido_y_su_pdf_marcan_cada_articulo_con_su_bolsa(client, caso):
     assert _donde(html, "B-1") == "B-1 · bolsa de la obra"
     assert _cuenta(html, "B-2") == "bolsa de indirectos · IVA 16 %"
     assert _cuenta(html, "B-1") == "bolsa de la obra · IVA 16 %"
-    assert [(descripcion, origen) for _, descripcion, origen, *_ in _tabla(pedidos.pdf(ca_1))] == [
+    assert [
+        (descripcion, origen) for _, descripcion, origen, *_ in tabla_del_pdf(pedidos.pdf(ca_1))
+    ] == [
         ("Cemento gris", "R-1"),
         ("Guantes de carnaza", "B-1 · bolsa de la obra"),
         ("Garrafones de agua", "B-2 · bolsa de indirectos"),

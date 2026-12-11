@@ -531,6 +531,33 @@ def cemento_en_ton_con_pza(g: Arboleda) -> UnidadDeCompra:
     return unidades.definir(g.compras, g.insumo("MAT-CEM"), "PZA", D("0.00672"))
 
 
+def varilla_y_cemento_del_sku(g: Arboleda) -> tuple[Insumo, Insumo]:
+    """Los insumos de las pruebas del SKU (spec #86): la arena del sintético pasa a ser «Varilla
+    corrugada», con la clave ACE-038, y el cemento gris toma la clave CEM-50. Da (la varilla, el
+    cemento)."""
+    Insumo.objects.filter(obra=g.obra, clave="MAT-ARE").update(
+        clave="ACE-038", descripcion="Varilla corrugada"
+    )
+    Insumo.objects.filter(obra=g.obra, clave="MAT-CEM").update(clave="CEM-50")
+    return g.insumo("ACE-038"), g.insumo("CEM-50")
+
+
+def varilla_en_ton_con_pza(g: Arboleda) -> tuple[Insumo, Insumo, UnidadDeCompra]:
+    """Los de `varilla_y_cemento_del_sku`, con la varilla en TON y «1 PZA = 0.00672 TON» dada de
+    alta (spec #86): la ven todas las obras cuya varilla es ACE-038 en TON. Da (la varilla, el
+    cemento, PZA)."""
+    varilla, cemento = varilla_y_cemento_del_sku(g)
+    Insumo.objects.filter(pk=varilla.pk).update(unidad="TON")
+    varilla.refresh_from_db()
+    return varilla, cemento, unidades.definir(g.compras, varilla, "PZA", D("0.00672"))
+
+
+def con_sku(pedido, insumo: Insumo, sku: str) -> None:
+    """Los renglones de `insumo` en `pedido` llevan `sku`, escrito directo: como si se hubiera
+    capturado al crearlo (spec #86)."""
+    pedido.renglones.filter(renglon_de_requisicion__insumo=insumo).update(sku=sku)
+
+
 def pza_deja_de_aplicar(g: Arboleda, pza: UnidadDeCompra) -> UnidadDeCompra:
     """Toma KG del archivo, así que PZA deja de aplicar; el administrador le corrige el factor a
     0.007, para que «con el factor guardado» dé otra cifra si se reescribe con el de hoy. Devuelve
@@ -816,6 +843,40 @@ def autorizado(g: Arboleda, empresa, proveedor=None):
 def texto_del_pdf(pdf: bytes) -> str:
     """El texto de todas sus hojas."""
     return "\n".join(pagina.extract_text() for pagina in PdfReader(io.BytesIO(pdf)).pages)
+
+
+# El encabezado de la tabla de insumos del PDF del pedido (`compras.pdf`), una celda por línea.
+_ENCABEZADO_DEL_PDF = [
+    "#",
+    "SKU",
+    "Descripción",
+    "Cantidad",
+    "Unidad",
+    "P. unitario",
+    "IVA",
+    "Importe",
+]
+
+
+def tabla_del_pdf(pdf: bytes) -> list[tuple[str, ...]]:
+    """Los renglones de la tabla de insumos del PDF del pedido, entre su encabezado y el subtotal,
+    cada uno con sus celdas. pypdf lee cada celda en su propia línea: el número, el SKU (spec #86),
+    la descripción (una línea por renglón suyo), lo que va bajo ella (los folios), la cantidad, la
+    unidad, el precio, la tasa de IVA y el importe; cada renglón termina en su importe, la celda
+    que sigue a la tasa de IVA. Una celda vacía no da línea: un renglón sin SKU lleva una celda
+    menos."""
+    lineas = [" ".join(linea.split()) for linea in texto_del_pdf(pdf).splitlines() if linea.strip()]
+    largo = len(_ENCABEZADO_DEL_PDF)
+    inicio = next(i for i in range(len(lineas)) if lineas[i : i + largo] == _ENCABEZADO_DEL_PDF)
+    inicio += largo
+    renglones, renglon = [], []
+    for celda in lineas[inicio : lineas.index("Subtotal", inicio)]:
+        renglon.append(celda)
+        if len(renglon) >= 2 and re.fullmatch(r"\d+ %", renglon[-2]):
+            renglones.append(tuple(renglon))
+            renglon = []
+    assert not renglon, f"celdas sueltas al final de la tabla: {renglon}"
+    return renglones
 
 
 def imagenes_del_pdf(pdf: bytes) -> list[tuple[int, int]]:

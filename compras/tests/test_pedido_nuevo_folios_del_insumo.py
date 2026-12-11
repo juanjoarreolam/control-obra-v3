@@ -11,10 +11,9 @@ el m3 y los guantes de carnaza de la bolsa (2 par, B-1) a $85."""
 import pytest
 
 from compras import pedidos, proveedores
-from compras.tests import test_pdf_del_pedido_por_insumo as pdf_por_insumo
 from compras.tests import test_pedido_nuevo_por_insumo as nuevo
 from compras.tests import test_pedido_nuevo_por_lote_y_partida as por_lote
-from compras.tests.utiles import arboleda, cemento_en_dos_requisiciones
+from compras.tests.utiles import arboleda, cemento_en_dos_requisiciones, tabla_del_pdf
 from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
@@ -104,7 +103,7 @@ def test_el_pdf_del_pedido_dice_los_mismos_folios(g, cemex, robledo):
     cemento_en_dos_requisiciones(g, cemex)
     pedido = pedidos.crear(g.compras, g.obra, cemex, robledo, pedidos.propuesta(g.obra, cemex))
 
-    tabla = pdf_por_insumo._tabla(pedidos.pdf(pedido))
+    tabla = tabla_del_pdf(pedidos.pdf(pedido))
 
     assert [(descripcion, origen) for _, descripcion, origen, *_ in tabla] == [
         ("Arena", "R-1"),

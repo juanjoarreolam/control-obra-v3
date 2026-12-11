@@ -1208,6 +1208,9 @@ a.folio { color: var(--text); text-decoration: none; }
 a.folio:hover { color: var(--primary); text-decoration: underline; }
 .folio--sin { font-weight: 500; color: var(--text-muted); font-style: italic; }
 a.folio--sin { color: var(--text-muted); }
+/* El SKU del proveedor (spec #86): hasta 60 caracteres, a veces sin un espacio. Se parte donde
+   haga falta en lugar de ensanchar la pantalla del celular. */
+.folio--sku { white-space: normal; overflow-wrap: anywhere; }
 
 .cifra {
   flex: none;
@@ -1796,6 +1799,9 @@ body:has(form[data-edicion]) [data-enviar] { display: none; }
 .por-insumo__folios { margin-right: auto; }
 .por-insumo__motivo > div { display: flex; flex-direction: column; gap: 0.25rem; }
 .por-insumo__motivo label { font-weight: 550; }
+/* El SKU del proveedor (spec #86) en el pedido nuevo: la etiqueta arriba (a 550, la de
+   .formulario), como la del motivo. */
+.por-insumo__sku { display: flex; flex-direction: column; gap: 0.25rem; }
 .por-insumo__campo { display: inline-flex; align-items: baseline; gap: 0.375rem; }
 .por-insumo__campo input { width: 7rem; text-align: right; }
 /* Lo que el resumen en vivo cuenta (static/js/editar-cantidades.js): el campo que cambió. */
