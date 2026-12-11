@@ -845,6 +845,40 @@ def texto_del_pdf(pdf: bytes) -> str:
     return "\n".join(pagina.extract_text() for pagina in PdfReader(io.BytesIO(pdf)).pages)
 
 
+# El encabezado de la tabla de insumos del PDF del pedido (`compras.pdf`), una celda por línea.
+_ENCABEZADO_DEL_PDF = [
+    "#",
+    "SKU",
+    "Descripción",
+    "Cantidad",
+    "Unidad",
+    "P. unitario",
+    "IVA",
+    "Importe",
+]
+
+
+def tabla_del_pdf(pdf: bytes) -> list[tuple[str, ...]]:
+    """Los renglones de la tabla de insumos del PDF del pedido, entre su encabezado y el subtotal,
+    cada uno con sus celdas. pypdf lee cada celda en su propia línea: el número, el SKU (spec #86),
+    la descripción (una línea por renglón suyo), lo que va bajo ella (los folios), la cantidad, la
+    unidad, el precio, la tasa de IVA y el importe; cada renglón termina en su importe, la celda
+    que sigue a la tasa de IVA. Una celda vacía no da línea: un renglón sin SKU lleva una celda
+    menos."""
+    lineas = [" ".join(linea.split()) for linea in texto_del_pdf(pdf).splitlines() if linea.strip()]
+    largo = len(_ENCABEZADO_DEL_PDF)
+    inicio = next(i for i in range(len(lineas)) if lineas[i : i + largo] == _ENCABEZADO_DEL_PDF)
+    inicio += largo
+    renglones, renglon = [], []
+    for celda in lineas[inicio : lineas.index("Subtotal", inicio)]:
+        renglon.append(celda)
+        if len(renglon) >= 2 and re.fullmatch(r"\d+ %", renglon[-2]):
+            renglones.append(tuple(renglon))
+            renglon = []
+    assert not renglon, f"celdas sueltas al final de la tabla: {renglon}"
+    return renglones
+
+
 def imagenes_del_pdf(pdf: bytes) -> list[tuple[int, int]]:
     """El tamaño en píxeles de las imágenes de todas sus hojas, ordenadas."""
     return sorted(t for hoja in tamanos_de_imagenes(pdf) for t in hoja)

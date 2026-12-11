@@ -101,6 +101,24 @@ def test_la_lista_y_el_total_con_iva_siguen_lo_escrito(navegador, caso):
     expect(total).to_have_text("$1,895.40")
 
 
+def test_la_etiqueta_del_sku_va_arriba_a_550_como_la_del_total(navegador, caso):
+    """DESIGN.md «Campos»: «Etiqueta arriba a 550». El campo SKU (spec #86) lleva su etiqueta
+    arriba, al peso de la del Total del mismo insumo."""
+    g, ruta = caso
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    arena = _seccion(pagina, "Arena")
+    etiqueta = arena.locator("[data-sku-del-insumo] label")
+    campo = arena.locator("[data-sku-del-insumo] input")
+
+    def peso(elemento) -> str:
+        return elemento.evaluate("e => getComputedStyle(e).fontWeight")
+
+    assert peso(etiqueta) == "550"
+    assert peso(arena.locator("[data-total-a-pedir] .en-linea > label")) == "550"
+    de_la_etiqueta, del_campo = etiqueta.bounding_box(), campo.bounding_box()
+    assert de_la_etiqueta["y"] + de_la_etiqueta["height"] <= del_campo["y"]
+
+
 def test_con_javascript_el_lote_en_cero_tampoco_se_pide(navegador, caso):
     g, ruta = caso
     pagina = abrir(navegador, g.compras, ruta, LAPTOP)

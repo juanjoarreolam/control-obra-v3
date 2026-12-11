@@ -12,8 +12,9 @@
     cancelar(quien, pedido, motivo) -> [Comprobante]  # sin recepciones; vuelve a por pedir, y
                                               # sus facturas, las que devuelve, a por ligar
     cancelable(pedido) -> bool                # por autorizar o emitido, sin recepciones
-    corregir_sku(quien, pedido, insumo, sku) -> CorreccionDeSku   # el de un insumo del pedido
-                                              # (su clave), por autorizar o emitido
+    corregir_sku(quien, pedido, clave_en_el_pedido, sku) -> CorreccionDeSku
+                                              # el de un insumo del pedido (su
+                                              # `InsumoDelPedido.clave`), por autorizar o emitido
     sku_corregible(pedido) -> bool            # por autorizar o emitido
     bloquear(pedido)                          # su candado; lo toma quien opera el pedido
     pdf(pedido) -> bytes                      # con folio; si se canceló, lo dice; sin
@@ -86,10 +87,10 @@ Sin token (las siembras y las pruebas de la operación) no aparta nada.
 
 El SKU del proveedor (spec #86) se corrige en un pedido ya creado, por autorizar o emitido (aunque
 tenga recepciones), con `corregir_sku`: cambia el de todos los renglones del insumo del pedido, lo
-recuerda para el siguiente pedido (`compras.skus`; no en la bolsa ni si queda vacío) y queda en el
-historial de cambios. No toca el estado, la autorización, el folio ni los importes, ni avisa a
-nadie; el mismo SKU que ya tiene no registra nada. Quién corrige lo decide la vista
-(`EDITAR_PEDIDOS`).
+recuerda para el siguiente pedido con el nombre de hoy de su unidad, aunque el catálogo la haya
+renombrado (`compras.skus`; no en la bolsa ni si queda vacío) y queda en el historial de cambios.
+No toca el estado, la autorización, el folio ni los importes, ni avisa a nadie; el mismo SKU que ya
+tiene no registra nada. Quién corrige lo decide la vista (`EDITAR_PEDIDOS`).
 
 Rechazar o cancelar un pedido regresa a por pedir toda su cantidad comprometida salvo su
 excedente, en un solo lote (`comprometido.regresar`): su total queda en cero, así que ya no se
@@ -112,7 +113,7 @@ from almacen.unidades import Unidad, aplica
 from compras import bolsa, comparativo, comprometido, empresas, firmas_de_autorizacion, skus
 from compras import pdf as pdf_de_pedido
 from compras.acceso import PEDIDOS
-from compras.insumo_del_pedido import CARGADO_PARA_CONTAR, insumos_para_contar
+from compras.insumo_del_pedido import CARGADO_PARA_CONTAR, InsumoDelPedido, insumos_para_contar
 from compras.models import (
     CAMPOS_DE_LA_FIRMA,
     TOPE_DEL_SKU,
@@ -223,15 +224,14 @@ def propuesta(obra, proveedor: Proveedor) -> list[Renglon]:
 
 
 def _con_su_sku_recordado(proveedor: Proveedor, renglones: list[Renglon]) -> list[Renglon]:
-    """`renglones` con el SKU recordado de `proveedor` en los de un insumo, leídos de una vez."""
-    de_insumos = [r for r in renglones if r.origen_del_pedido.insumo_id is not None]
-    recordados = iter(
-        skus.recordados(proveedor, [(r.origen_del_pedido.item, r.unidad) for r in de_insumos])
-    )
-    return [
-        replace(r, sku=next(recordados)) if r.origen_del_pedido.insumo_id is not None else r
-        for r in renglones
-    ]
+    """`renglones` con el SKU recordado de `proveedor` para su insumo del pedido en su unidad,
+    leídos de una vez, como los recuerda `crear` (`_recordar_los_skus`); los de la bolsa, sin él."""
+    de_insumos = [i for i in insumos_para_contar(renglones) if not i.es_de_la_bolsa]
+    recordados = skus.recordados(proveedor, [(i.insumo, i.unidad) for i in de_insumos])
+    sku_de = {
+        r.origen: sku for i, sku in zip(de_insumos, recordados, strict=True) for r in i.renglones
+    }
+    return [replace(r, sku=sku_de[r.origen]) if r.origen in sku_de else r for r in renglones]
 
 
 def empresa_propuesta(proveedor: Proveedor) -> Empresa | None:
@@ -300,7 +300,7 @@ def crear(
             motivo_del_excedente=(renglon.motivo_del_excedente or "").strip()
             if renglon.excedente
             else "",
-            sku=(renglon.sku or "").strip(),
+            sku=skus.limpio(renglon.sku),
         )
         for renglon, costo_de_opus in zip(renglones, _costos_de_opus(renglones), strict=True)
     ]
@@ -331,9 +331,10 @@ def crear(
 def _recordar_los_skus(proveedor: Proveedor, renglones: list[Renglon]) -> None:
     """El SKU de cada insumo del pedido que no es de la bolsa se vuelve el recordado de
     `proveedor` para su insumo en su unidad; uno vacío no borra el recordado (`skus.recordar`).
-    Lo último de `crear`: un pedido rechazado no cambia nada."""
+    Corre dentro de la transacción de `crear`: si el pedido se rechaza, aun después de esto, lo
+    recordado no cambia."""
     for insumo in insumos_para_contar(renglones):
-        if insumo.insumo is not None:
+        if not insumo.es_de_la_bolsa:
             skus.recordar(proveedor, insumo.insumo, insumo.unidad, insumo.sku)
 
 
@@ -469,23 +470,27 @@ class CorreccionDeSku:
 
 
 @transaction.atomic
-def corregir_sku(quien, pedido: Pedido, insumo: str, sku: str) -> CorreccionDeSku:
+def corregir_sku(quien, pedido: Pedido, clave_en_el_pedido: str, sku: str) -> CorreccionDeSku:
     """Cambia a `sku` (sin espacios a los lados) el SKU de todos los renglones del insumo del
-    pedido cuya clave es `insumo` (`InsumoDelPedido.clave`), en un pedido por autorizar o
-    emitido. Lo recuerda para el siguiente pedido a su proveedor si no es de la bolsa y no queda
-    vacío, y lo registra en el historial de cambios con el anterior y el nuevo. Si ya tenía ese
-    SKU no hace nada (la corrección devuelta no `cambio`). No toca el estado, el folio ni los
-    importes."""
-    sku = (sku or "").strip()
+    pedido cuya clave es `clave_en_el_pedido` (`InsumoDelPedido.clave`, «r<pk>» o «a<pk>»: no la
+    del insumo de Opus), en un pedido por autorizar o emitido. Lo recuerda para el siguiente
+    pedido a su proveedor si no es de la bolsa y no queda vacío, y lo registra en el historial de
+    cambios con el anterior y el nuevo. Si ya tenía ese SKU no hace nada (la corrección devuelta no
+    `cambio`). No toca el estado, el folio ni los importes."""
+    sku = skus.limpio(sku)
     bloquear(pedido)
     if not sku_corregible(pedido):
         raise PedidoRechazado(
             f"El {pedido} ya está {pedido.get_estado_display().lower()}: su SKU no se corrige."
         )
-    if len(sku) > (tope := RenglonDePedido._meta.get_field("sku").max_length):
-        raise PedidoRechazado(f"El SKU lleva a lo más {tope} caracteres.")
-    renglones = pedido.renglones.select_related(*CARGADO_PARA_CONTAR)
-    elegido = next((i for i in insumos_para_contar(renglones) if i.clave == insumo), None)
+    if len(sku) > TOPE_DEL_SKU:
+        raise PedidoRechazado(f"El SKU lleva a lo más {TOPE_DEL_SKU} caracteres.")
+    renglones = pedido.renglones.select_related(
+        *CARGADO_PARA_CONTAR, "unidad_de_compra__del_catalogo"
+    )
+    elegido = next(
+        (i for i in insumos_para_contar(renglones) if i.clave == clave_en_el_pedido), None
+    )
     if elegido is None:
         raise PedidoRechazado("Ese insumo no es de este pedido.")
     correccion = CorreccionDeSku(elegido.descripcion, elegido.sku, sku)
@@ -493,9 +498,11 @@ def corregir_sku(quien, pedido: Pedido, insumo: str, sku: str) -> CorreccionDeSk
         return correccion
     anterior = correccion.anterior
     RenglonDePedido.objects.filter(pk__in=[r.pk for r in elegido.renglones]).update(sku=sku)
-    if not elegido.es_de_la_bolsa:
-        skus.recordar(pedido.proveedor, elegido.insumo, elegido.unidad, sku)
-    clave = elegido.articulo.folio if elegido.es_de_la_bolsa else elegido.insumo.clave
+    if elegido.es_de_la_bolsa:
+        clave = elegido.articulo.folio
+    else:
+        clave = elegido.insumo.clave
+        skus.recordar(pedido.proveedor, elegido.insumo, _unidad_de_hoy(elegido), sku)
     historial.registrar(
         quien,
         f"Cambió el SKU de «{elegido.descripcion}» ({clave}) en el {pedido} de {pedido.obra}: "
@@ -509,6 +516,16 @@ def corregir_sku(quien, pedido: Pedido, insumo: str, sku: str) -> CorreccionDeSk
         },
     )
     return correccion
+
+
+def _unidad_de_hoy(insumo: InsumoDelPedido) -> str:
+    """El nombre de hoy de la unidad en que se pidió `insumo` (uno de Opus), como lo lee la
+    propuesta (`Renglon.unidad`): el del catálogo de unidades, aunque se haya renombrado después de
+    crear el pedido, que guarda el de entonces; o su unidad de Opus."""
+    primero = insumo.renglones[0]
+    if primero.unidad_de_compra_id is None:
+        return insumo.insumo.unidad
+    return primero.unidad_de_compra.nombre
 
 
 def bloquear(pedido: Pedido) -> None:
@@ -617,7 +634,7 @@ def _validar(obra, renglones: list[Renglon]) -> None:
             )
         if renglon.tasa_de_iva not in TasaDeIva.values:
             raise PedidoRechazado("El IVA es de 16, 8 o 0 %.")
-        if len((renglon.sku or "").strip()) > TOPE_DEL_SKU:
+        if len(skus.limpio(renglon.sku)) > TOPE_DEL_SKU:
             raise PedidoRechazado(
                 f"El SKU de «{origen.descripcion}» lleva a lo más {TOPE_DEL_SKU} caracteres."
             )
@@ -632,7 +649,7 @@ def _validar(obra, renglones: list[Renglon]) -> None:
         if len(motivos) > 1:
             raise PedidoRechazado(f"El excedente de «{insumo.descripcion}» lleva un solo motivo.")
         # El SKU también: el PDF y las pantallas leen uno por insumo del pedido.
-        if len({(r.sku or "").strip() for r in insumo.renglones}) > 1:
+        if len({skus.limpio(r.sku) for r in insumo.renglones}) > 1:
             raise PedidoRechazado(f"«{insumo.descripcion}» lleva un solo SKU.")
 
 

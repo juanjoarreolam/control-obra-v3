@@ -25,6 +25,7 @@ from compras.tests.utiles import (
     arboleda,
     clave_en_el_pedido_nuevo,
     requisitar,
+    tabla_del_pdf,
     texto_del_pdf,
     varilla_en_ton_con_pza,
     varilla_y_cemento_del_sku,
@@ -225,9 +226,12 @@ def _skus_del_pedido(pedido, insumo) -> set[str]:
     )
 
 
-def _lineas_del_pdf(pedido) -> list[str]:
+def _sku_en_el_pdf(pedido, descripcion: str) -> str:
+    """Lo que dice la celda SKU de la fila del PDF de `pedido` cuya descripción es `descripcion`;
+    "" si no lleva (una celda vacía no da línea: la descripción queda segunda)."""
     pedido.refresh_from_db()
-    return [" ".join(linea.split()) for linea in texto_del_pdf(pedidos.pdf(pedido)).splitlines()]
+    (fila,) = [f for f in tabla_del_pdf(pedidos.pdf(pedido)) if descripcion in f[1:3]]
+    return fila[1] if fila[2] == descripcion else ""
 
 
 @pytest.fixture
@@ -248,7 +252,7 @@ def test_lo_escrito_con_espacios_se_copia_al_pedido_y_al_pdf_sin_ellos(
     pedido = _pedir(client, caso, proveedor_a, robledo, **{_sku(varilla): " VAR-38 "})
 
     assert _skus_del_pedido(pedido, varilla) == {"VAR-38"}
-    assert "VAR-38" in _lineas_del_pdf(pedido)
+    assert _sku_en_el_pdf(pedido, "Varilla corrugada") == "VAR-38"
 
 
 def test_con_60_caracteres_se_crea_el_pedido(client, caso, varilla, proveedor_a, robledo):
@@ -288,8 +292,7 @@ def test_otro_sku_en_el_pedido_2_cambia_el_recordado_y_no_toca_el_pedido_1(
     assert _skus_del_pedido(pedido_1, varilla) == {"VAR-38"}
     assert _skus_del_pedido(pedido_2, varilla) == {"VAR-038"}
     assert _campo_sku(_ventana(client, caso, proveedor_a), varilla) == "VAR-038"
-    lineas = _lineas_del_pdf(pedido_1)
-    assert "VAR-38" in lineas and "VAR-038" not in lineas
+    assert _sku_en_el_pdf(pedido_1, "Varilla corrugada") == "VAR-38"
 
 
 def test_borrar_el_campo_deja_el_pedido_sin_sku_y_no_borra_el_recordado(
@@ -299,7 +302,7 @@ def test_borrar_el_campo_deja_el_pedido_sin_sku_y_no_borra_el_recordado(
     _requisitar(caso, pza, cemento=False)
 
     assert _skus_del_pedido(pedido, varilla) == {""}
-    assert "VAR-38" not in texto_del_pdf(pedidos.pdf(pedido))
+    assert _sku_en_el_pdf(pedido, "Varilla corrugada") == ""
     assert _campo_sku(_ventana(client, caso, proveedor_a), varilla) == "VAR-38"
 
 
@@ -369,7 +372,8 @@ def test_en_un_articulo_de_la_bolsa_sale_en_el_pdf_y_no_se_recuerda(
     )
     _requisitar(g, pza, cemento=False)
 
-    assert "GU-10" in _lineas_del_pdf(pedido)
+    assert _sku_en_el_pdf(pedido, "Guantes de carnaza") == "GU-10"
+    assert _sku_en_el_pdf(pedido, "Varilla corrugada") == "VAR-38"
     html = _ventana(client, g, proveedor_a)
     assert _campo_sku(html, guantes) == ""
     assert _campo_sku(html, varilla) == "VAR-38"
@@ -427,4 +431,5 @@ def test_la_solicitud_de_cotizacion_no_lleva_el_sku_y_el_pdf_del_pedido_si(
     assert "Varilla corrugada" in solicitud
     assert "VAR-38" not in solicitud
     # Control: el PDF del pedido de la misma varilla al mismo proveedor sí lo dice.
-    assert "VAR-38" in _lineas_del_pdf(_pedir(client, caso, proveedor_a, robledo))
+    pedido = _pedir(client, caso, proveedor_a, robledo)
+    assert _sku_en_el_pdf(pedido, "Varilla corrugada") == "VAR-38"
