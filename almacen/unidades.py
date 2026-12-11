@@ -18,6 +18,7 @@ capturó, así que cambiar el factor no altera lo ya capturado, también en un b
     de(insumo) -> [UnidadDeCompra]                         # las que le aplican, por nombre
     por_insumo(insumos) -> {insumo_pk: [UnidadDeCompra]}   # por nombre; sin los que no tienen
     dejan_de_aplicar({insumo: unidad de Opus nueva}) -> {insumo_pk: [UnidadDeCompra]}
+    registrar_al_renombrar(nombre, reaccion)   # otra app sigue a `renombrar` (#91)
     unidad.cambios.all()   # historial (quién y desde qué obra), el más nuevo primero
 
 **La corrección de factor** (`CorreccionDeFactor`): una unidad compartida pesa en todas las obras,
@@ -638,15 +639,33 @@ def agregar_nombre(quien, nombre: str, *, obra) -> NombreDeUnidad:
 @transaction.atomic
 def renombrar(guardado: NombreDeUnidad, nuevo: str) -> None:
     """Le cambia el nombre a uno de la tabla del catálogo, y con él a sus unidades de compra en
-    todas las obras; lo ya capturado conserva el nombre con que se capturó. No se renombra una
-    unidad de Opus, ni se le pone el de otro nombre del catálogo."""
+    todas las obras; lo ya capturado conserva el nombre con que se capturó. Lo que otra app guarda
+    con su nombre normalizado lo sigue (`registrar_al_renombrar`). No se renombra una unidad de
+    Opus, ni se le pone el de otro nombre del catálogo."""
     nuevo = _limpio(nuevo)
     llave = normalizado(nuevo)
     _exigir_que_no_sea_de_opus(guardado, "se renombra")
     if llave != guardado.normalizado and any(normalizado(n) == llave for n in catalogo()):
         raise UnidadRechazada(f"«{nuevo}» ya está en el catálogo.")
+    anterior = guardado.normalizado
     guardado.nombre, guardado.normalizado = nuevo, llave
     guardado.save(update_fields=["nombre", "normalizado"])
+    if llave != anterior:
+        for reaccion in _al_renombrar.values():
+            reaccion(anterior, llave)
+
+
+AlRenombrar = Callable[[str, str], None]
+
+_al_renombrar: dict[str, AlRenombrar] = {}
+
+
+def registrar_al_renombrar(nombre: str, reaccion: AlRenombrar) -> None:
+    """Lo que otra app (de arriba: el almacén no la conoce) guarda con el nombre normalizado de una
+    unidad del catálogo, y que `renombrar` lleva al nombre nuevo, dentro de su transacción:
+    `reaccion(anterior, nuevo)`, los dos normalizados, solo si el normalizado cambia. Lo llama
+    `compras` al arrancar, por el SKU recordado (#91)."""
+    _al_renombrar[nombre] = reaccion
 
 
 @transaction.atomic
