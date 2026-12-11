@@ -86,10 +86,10 @@ Sin token (las siembras y las pruebas de la operación) no aparta nada.
 
 El SKU del proveedor (spec #86) se corrige en un pedido ya creado, por autorizar o emitido (aunque
 tenga recepciones), con `corregir_sku`: cambia el de todos los renglones del insumo del pedido, lo
-recuerda para el siguiente pedido (`compras.skus`; no en la bolsa ni si queda vacío) y queda en el
-historial de cambios. No toca el estado, la autorización, el folio ni los importes, ni avisa a
-nadie; el mismo SKU que ya tiene no registra nada. Quién corrige lo decide la vista
-(`EDITAR_PEDIDOS`).
+recuerda para el siguiente pedido con el nombre de hoy de su unidad, aunque el catálogo la haya
+renombrado (`compras.skus`; no en la bolsa ni si queda vacío) y queda en el historial de cambios.
+No toca el estado, la autorización, el folio ni los importes, ni avisa a nadie; el mismo SKU que ya
+tiene no registra nada. Quién corrige lo decide la vista (`EDITAR_PEDIDOS`).
 
 Rechazar o cancelar un pedido regresa a por pedir toda su cantidad comprometida salvo su
 excedente, en un solo lote (`comprometido.regresar`): su total queda en cero, así que ya no se
@@ -112,7 +112,7 @@ from almacen.unidades import Unidad, aplica
 from compras import bolsa, comparativo, comprometido, empresas, firmas_de_autorizacion, skus
 from compras import pdf as pdf_de_pedido
 from compras.acceso import PEDIDOS
-from compras.insumo_del_pedido import CARGADO_PARA_CONTAR, insumos_para_contar
+from compras.insumo_del_pedido import CARGADO_PARA_CONTAR, InsumoDelPedido, insumos_para_contar
 from compras.models import (
     CAMPOS_DE_LA_FIRMA,
     TOPE_DEL_SKU,
@@ -484,7 +484,9 @@ def corregir_sku(quien, pedido: Pedido, insumo: str, sku: str) -> CorreccionDeSk
         )
     if len(sku) > TOPE_DEL_SKU:
         raise PedidoRechazado(f"El SKU lleva a lo más {TOPE_DEL_SKU} caracteres.")
-    renglones = pedido.renglones.select_related(*CARGADO_PARA_CONTAR)
+    renglones = pedido.renglones.select_related(
+        *CARGADO_PARA_CONTAR, "unidad_de_compra__del_catalogo"
+    )
     elegido = next((i for i in insumos_para_contar(renglones) if i.clave == insumo), None)
     if elegido is None:
         raise PedidoRechazado("Ese insumo no es de este pedido.")
@@ -494,7 +496,7 @@ def corregir_sku(quien, pedido: Pedido, insumo: str, sku: str) -> CorreccionDeSk
     anterior = correccion.anterior
     RenglonDePedido.objects.filter(pk__in=[r.pk for r in elegido.renglones]).update(sku=sku)
     if not elegido.es_de_la_bolsa:
-        skus.recordar(pedido.proveedor, elegido.insumo, elegido.unidad, sku)
+        skus.recordar(pedido.proveedor, elegido.insumo, _unidad_de_hoy(elegido), sku)
     clave = elegido.articulo.folio if elegido.es_de_la_bolsa else elegido.insumo.clave
     historial.registrar(
         quien,
@@ -509,6 +511,16 @@ def corregir_sku(quien, pedido: Pedido, insumo: str, sku: str) -> CorreccionDeSk
         },
     )
     return correccion
+
+
+def _unidad_de_hoy(insumo: InsumoDelPedido) -> str:
+    """El nombre de hoy de la unidad en que se pidió `insumo` (uno de Opus), como lo lee la
+    propuesta (`Renglon.unidad`): el del catálogo de unidades, aunque se haya renombrado después de
+    crear el pedido, que guarda el de entonces; o su unidad de Opus."""
+    primero = insumo.renglones[0]
+    if primero.unidad_de_compra_id is None:
+        return insumo.insumo.unidad
+    return primero.unidad_de_compra.nombre
 
 
 def bloquear(pedido: Pedido) -> None:

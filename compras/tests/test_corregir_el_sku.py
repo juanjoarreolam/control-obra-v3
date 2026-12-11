@@ -19,6 +19,7 @@ import pytest
 from pypdf import PdfReader
 
 import archivos
+from almacen import unidades
 from compras import bolsa, cotizaciones, empresas, pedidos, proveedores, recepciones, skus
 from compras.cotizaciones import Precio
 from compras.insumo_del_pedido import insumos_del_pedido
@@ -28,6 +29,7 @@ from compras.tests.utiles import (
     arboleda,
     con_sku,
     requisitar,
+    varilla_en_ton_con_pza,
     varilla_y_cemento_del_sku,
 )
 from cuentas.models import Cambio
@@ -346,6 +348,28 @@ def test_se_recuerda_para_el_siguiente_pedido_y_otro_pedido_conserva_el_suyo(
     assert skus.recordado(cemex, varilla, "m3") == "VAR-038"
     assert _skus(otro)["Varilla corrugada"] == ["VAR-38", "VAR-38"]
     assert _skus(pedido)["Varilla corrugada"] == ["VAR-038", "VAR-038"]
+
+
+def test_con_su_unidad_renombrada_en_el_catalogo_se_recuerda_con_el_nombre_de_hoy(
+    g, cemex, robledo
+):
+    """El pedido pidió la varilla en PZA y después el catálogo renombró PZA a PIEZA: la corrección
+    se recuerda en PIEZA, con que la lee el siguiente pedido nuevo, y no en el nombre que el pedido
+    copió al crearse."""
+    varilla, _, pza = varilla_en_ton_con_pza(g)
+    requisitar(g, (g.muros(1), "ACE-038", "10", pza))
+    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(varilla, D("95"), pza)])
+    g.obra.umbral_de_autorizacion = D("100000")
+    g.obra.save()
+    pedido = pedidos.crear(g.compras, g.obra, cemex, robledo, pedidos.propuesta(g.obra, cemex))
+    con_sku(pedido, varilla, "VAR-38")
+    unidades.renombrar(pza.del_catalogo, "PIEZA")
+
+    _corregir(g, pedido, "Varilla corrugada", "VAR-038")
+
+    requisitar(g, (g.muros(2), "ACE-038", "10", pza))
+    (siguiente,) = pedidos.propuesta(g.obra, cemex)
+    assert (siguiente.unidad, siguiente.sku) == ("PIEZA", "VAR-038")
 
 
 def test_corregir_a_vacio_no_borra_lo_recordado(g, cemex, robledo, insumos):
