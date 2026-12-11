@@ -14,8 +14,9 @@
     cancelable(pedido) -> bool                # por autorizar o emitido, sin recepciones
     corregir_sku(quien, pedido, clave_en_el_pedido, sku) -> CorreccionDeSku
                                               # el de un insumo del pedido (su
-                                              # `InsumoDelPedido.clave`), por autorizar o emitido
-    sku_corregible(pedido) -> bool            # por autorizar o emitido
+                                              # `InsumoDelPedido.clave`), por autorizar, emitido
+                                              # o cerrado
+    sku_corregible(pedido) -> bool            # por autorizar, emitido o cerrado
     bloquear(pedido)                          # su candado; lo toma quien opera el pedido
     pdf(pedido) -> bytes                      # con folio; si se canceló, lo dice; sin
                                               # sus imágenes, PedidoRechazado
@@ -85,12 +86,13 @@ espera al primero en el token. Si el token lo apartó otro formulario (el pedido
 Devolver al proveedor), lanza `doble_envio.Caduco`. Un pedido rechazado no deja apartado el token.
 Sin token (las siembras y las pruebas de la operación) no aparta nada.
 
-El SKU del proveedor (spec #86) se corrige en un pedido ya creado, por autorizar o emitido (aunque
-tenga recepciones), con `corregir_sku`: cambia el de todos los renglones del insumo del pedido, lo
-recuerda para el siguiente pedido con el nombre de hoy de su unidad, aunque el catálogo la haya
-renombrado (`compras.skus`; no en la bolsa ni si queda vacío) y queda en el historial de cambios.
-No toca el estado, la autorización, el folio ni los importes, ni avisa a nadie; el mismo SKU que ya
-tiene no registra nada. Quién corrige lo decide la vista (`EDITAR_PEDIDOS`).
+El SKU del proveedor (spec #86) se corrige en un pedido ya creado, por autorizar, emitido (aunque
+tenga recepciones) o cerrado (recibido todo o con faltante), con `corregir_sku`: cambia el de
+todos los renglones del insumo del pedido, lo recuerda para el siguiente pedido con el nombre de
+hoy de su unidad, aunque el catálogo la haya renombrado (`compras.skus`; no en la bolsa ni si
+queda vacío) y queda en el historial de cambios. No toca el estado, la autorización, el folio ni
+los importes, ni avisa a nadie; el mismo SKU que ya tiene no registra nada. Quién corrige lo
+decide la vista (`EDITAR_PEDIDOS`).
 
 Rechazar o cancelar un pedido regresa a por pedir toda su cantidad comprometida salvo su
 excedente, en un solo lote (`comprometido.regresar`): su total queda en cero, así que ya no se
@@ -443,15 +445,17 @@ def cancelable(pedido: Pedido) -> bool:
     return pedido.estado in _CANCELABLES and not pedido.recepciones.exists()
 
 
-# Los estados en que se corrige el SKU: por autorizar, o emitido (al crearlo o al autorizarlo).
-_CON_SKU_CORREGIBLE = (EstadoDePedido.POR_AUTORIZAR, EstadoDePedido.EMITIDO)
+# Los estados en que se corrige el SKU: por autorizar, emitido (al crearlo o al autorizarlo) o
+# cerrado (recibido todo o con faltante: se le sigue facturando). No cancelado ni rechazado: ya no
+# se le mandan al proveedor.
+_CON_SKU_CORREGIBLE = (EstadoDePedido.POR_AUTORIZAR, EstadoDePedido.EMITIDO, EstadoDePedido.CERRADO)
 
 # Como dicen un SKU vacío el historial de cambios y los mensajes.
 SIN_SKU = "(sin SKU)"
 
 
 def sku_corregible(pedido: Pedido) -> bool:
-    """¿Se le puede corregir el SKU? Por autorizar o emitido."""
+    """¿Se le puede corregir el SKU? Por autorizar, emitido o cerrado."""
     return pedido.estado in _CON_SKU_CORREGIBLE
 
 
@@ -473,10 +477,11 @@ class CorreccionDeSku:
 def corregir_sku(quien, pedido: Pedido, clave_en_el_pedido: str, sku: str) -> CorreccionDeSku:
     """Cambia a `sku` (sin espacios a los lados) el SKU de todos los renglones del insumo del
     pedido cuya clave es `clave_en_el_pedido` (`InsumoDelPedido.clave`, «r<pk>» o «a<pk>»: no la
-    del insumo de Opus), en un pedido por autorizar o emitido. Lo recuerda para el siguiente
-    pedido a su proveedor si no es de la bolsa y no queda vacío, y lo registra en el historial de
-    cambios con el anterior y el nuevo. Si ya tenía ese SKU no hace nada (la corrección devuelta no
-    `cambio`). No toca el estado, el folio ni los importes."""
+    del insumo de Opus), en un pedido por autorizar, emitido o cerrado (no cancelado ni
+    rechazado). Lo recuerda para el siguiente pedido a su proveedor si no es de la bolsa y no queda
+    vacío, y lo registra en el historial de cambios con el anterior y el nuevo. Si ya tenía ese SKU
+    no hace nada (la corrección devuelta no `cambio`). No toca el estado, el folio ni los
+    importes."""
     sku = skus.limpio(sku)
     bloquear(pedido)
     if not sku_corregible(pedido):

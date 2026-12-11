@@ -252,7 +252,7 @@ def pedido(request, pk):
         if elegido.estado == EstadoDePedido.POR_AUTORIZAR
         else None,
         "cancela": edita and pedidos.cancelable(elegido),
-        # El SKU de cada insumo del pedido se corrige (spec #86) por autorizar o emitido.
+        # El SKU de cada insumo del pedido se corrige (spec #86) por autorizar, emitido o cerrado.
         "corrige_sku": edita and pedidos.sku_corregible(elegido),
         "tope_del_sku": TOPE_DEL_SKU,
         "recepciones": sus_recepciones,

@@ -16,7 +16,13 @@ from django.urls import reverse
 from compras import cotizaciones, empresas, pedidos, proveedores
 from compras.cotizaciones import Precio
 from compras.models import EstadoDePedido
-from compras.tests.utiles import arboleda, con_sku, requisitar, varilla_y_cemento_del_sku
+from compras.tests.utiles import (
+    arboleda,
+    con_sku,
+    recibido_entero,
+    requisitar,
+    varilla_y_cemento_del_sku,
+)
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
 from obras.tests.utiles import asignar, con_rol, crear_administrador, crear_usuario
@@ -218,6 +224,42 @@ def test_el_mismo_sku_dice_que_no_cambio(client, g, pedido):
     assert ("El SKU de «Varilla corrugada» no cambió.", "info") in mensajes_con_su_nivel(
         respuesta.content.decode()
     )
+
+
+def test_en_un_pedido_cerrado_compras_lo_corrige_y_quien_solo_ve_pedidos_no(
+    client, g, pedido, ve_pedidos, archivos_en_memoria
+):
+    almacenista = crear_usuario("almacenista")
+    asignar(almacenista, "almacenista", g.obra)
+    recibido_entero(almacenista, pedido, archivos_en_memoria, b"\xff\xd8\xff remision 3811")
+    pedido.refresh_from_db()
+    assert pedido.estado == EstadoDePedido.CERRADO
+    url = reverse("compras:corregir_sku", args=[pedido.pk])
+
+    # Quien solo ve pedidos no ve el formulario, aunque sí el insumo y su SKU.
+    pantalla = _pantalla(client, ve_pedidos, pedido)
+    assert "data-corregir-sku" not in pantalla
+    assert texto(elemento(_filas(pantalla)["Varilla"], "[data-sku]")) == "SKU VAR-38"
+    # Control: compras sí lo ve en el pedido cerrado.
+    compras = _filas(_pantalla(client, g.compras, pedido))["Varilla"]
+    envio = {**dict(lo_que_manda(compras, "[data-corregir-sku]")), "sku": "VAR-038"}
+
+    # Y si lo manda de todos modos, se rechaza.
+    client.force_login(ve_pedidos)
+    assert client.post(url, envio).status_code == 403
+    assert _skus(pedido)["Varilla corrugada"] == {"VAR-38"}
+
+    client.force_login(g.compras)
+    respuesta = client.post(url, envio, follow=True)
+
+    pantalla = respuesta.content.decode()
+    assert ("SKU de «Varilla corrugada» corregido: VAR-038.", "success") in mensajes_con_su_nivel(
+        pantalla
+    )
+    assert texto(elemento(_filas(pantalla)["Varilla"], "[data-sku]")) == "SKU VAR-038"
+    assert _skus(pedido) == {"Varilla corrugada": {"VAR-038"}, "Cemento gris": {"CEM-50"}}
+    pedido.refresh_from_db()
+    assert pedido.estado == EstadoDePedido.CERRADO
 
 
 def test_en_un_pedido_cancelado_no_se_ofrece_y_si_se_manda_se_rechaza_con_un_mensaje(
