@@ -25,6 +25,7 @@ from compras.tests.utiles import (
     varilla_y_cemento_del_sku,
 )
 from obras.tests.utiles import crear_administrador
+from presupuesto.models import Insumo
 
 pytestmark = pytest.mark.django_db
 
@@ -211,4 +212,67 @@ def test_la_varilla_de_dos_requisiciones_con_el_mismo_sku_es_una_sola_fila(g, ce
 
     assert _tabla(pdf) == [
         ("1", "VAR-38", "Varilla corrugada", "R-1, R-2", "1.3", "m3", "$380.00", "16 %", "$494.00"),
+    ]
+
+
+# Los anchos de las columnas (spec #86): una palabra que no cabe en su celda sale partida a media
+# palabra, en dos líneas de la celda.
+
+
+def _pedido_de_varilla(g, cemex, robledo, *, sku: str = "", **de_la_varilla):
+    """El pedido de 0.8 de varilla (ACE-038) de R-1 a 380, con `sku`; `de_la_varilla` le cambia
+    antes la unidad de Opus o la descripción."""
+    varilla, _ = varilla_y_cemento_del_sku(g)
+    if de_la_varilla:
+        Insumo.objects.filter(pk=varilla.pk).update(**de_la_varilla)
+        varilla.refresh_from_db()
+    requisitar(g, (g.muros(1), "ACE-038", "0.8"))
+    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(varilla, D("380"))])
+    pedido = _pedir(g, cemex, robledo)
+    con_sku(pedido, varilla, sku)
+    return pedido
+
+
+@pytest.mark.parametrize(
+    "unidad", ["Tonelada", "CUBETA", "Kilogramo", "Paquete", "Cartucho", "Galones"]
+)
+def test_el_nombre_de_la_unidad_sale_entero_en_su_columna(g, cemex, robledo, unidad):
+    pedido = _pedido_de_varilla(g, cemex, robledo, unidad=unidad)
+
+    assert _tabla(pedidos.pdf(pedido)) == [
+        ("1", "Varilla corrugada", "R-1", "0.8", unidad, "$380.00", "16 %", "$304.00"),
+    ]
+
+
+@pytest.mark.parametrize("sku", ["7501234567890", "CMX-CPC30R"])
+def test_un_codigo_de_barras_o_una_clave_de_diez_letras_sale_entero_en_la_columna_sku(
+    g, cemex, robledo, sku
+):
+    pedido = _pedido_de_varilla(g, cemex, robledo, sku=sku)
+
+    assert _tabla(pedidos.pdf(pedido)) == [
+        ("1", sku, "Varilla corrugada", "R-1", "0.8", "m3", "$380.00", "16 %", "$304.00"),
+    ]
+
+
+def test_junto_a_un_sku_la_descripcion_larga_sigue_en_renglones_de_palabras_enteras(
+    g, cemex, robledo
+):
+    descripcion = "Impermeabilizante prefabricado de poliéster reforzado con gravilla de 4.5 mm"
+    pedido = _pedido_de_varilla(g, cemex, robledo, sku="7501234567890", descripcion=descripcion)
+
+    ((numero, sku, *lineas, folios, cantidad, _unidad, _precio, _iva, _importe),) = _tabla(
+        pedidos.pdf(pedido)
+    )
+
+    assert (numero, sku, folios, cantidad) == ("1", "7501234567890", "R-1", "0.8")
+    assert len(lineas) > 1  # control: no cabe en un renglón
+    assert " ".join(lineas) == descripcion
+
+
+def test_un_sku_con_signos_de_html_sale_tal_cual(g, cemex, robledo):
+    pedido = _pedido_de_varilla(g, cemex, robledo, sku="A<B&C>D")
+
+    assert _tabla(pedidos.pdf(pedido)) == [
+        ("1", "A<B&C>D", "Varilla corrugada", "R-1", "0.8", "m3", "$380.00", "16 %", "$304.00"),
     ]

@@ -26,6 +26,7 @@ from compras import (
     requisiciones,
 )
 from compras.cotizaciones import Precio
+from compras.insumo_del_pedido import insumos_del_pedido
 from compras.models import EstadoDePedido, Pedido
 from compras.tests.utiles import MOTIVO_DE_AUTORIZACION, arboleda
 from obras.models import Obra
@@ -135,6 +136,12 @@ def _al_entrar_al_almacen(monkeypatch) -> hilos.Detenida:
     return hilos.detener_al_entrar(monkeypatch, libro, "unidad_de_trabajo")
 
 
+def _tras_juntar_sus_insumos(monkeypatch) -> hilos.Detenida:
+    """Corregir el SKU: en cuanto junta los insumos del pedido (`insumos_para_contar`, que
+    `pedidos` llama por su nombre). No escribe el pedido, solo sus renglones."""
+    return hilos.detener(monkeypatch, pedidos, "insumos_para_contar")
+
+
 def _autorizar(g, cemex, robledo, archivos_en_memoria, almacenista):
     pedido = _pedido_de_cemento(g, cemex, robledo, umbral="500")
     return pedido, lambda: pedidos.autorizar(g.direccion, pedido), _tras_revisar_el_permiso
@@ -185,7 +192,17 @@ def _cerrar_con_faltante(g, cemex, robledo, archivos_en_memoria, almacenista):
     )
 
 
-OPERACIONES = [_autorizar, _rechazar, _cancelar, _recibir, _cerrar_con_faltante]
+def _corregir_sku(g, cemex, robledo, archivos_en_memoria, almacenista):
+    pedido = _pedido_de_cemento(g, cemex, robledo)
+    (cemento,) = insumos_del_pedido(pedido.renglones.all())
+    return (
+        pedido,
+        lambda: pedidos.corregir_sku(g.compras, pedido, cemento.clave, "CEM-50"),
+        _tras_juntar_sus_insumos,
+    )
+
+
+OPERACIONES = [_autorizar, _rechazar, _cancelar, _recibir, _cerrar_con_faltante, _corregir_sku]
 
 
 @pytest.mark.parametrize("operacion", OPERACIONES)

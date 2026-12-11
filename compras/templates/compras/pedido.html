@@ -118,10 +118,10 @@
               <section id="insumo-{{ i.clave }}" class="por-insumo__detalle" aria-labelledby="insumo-{{ i.clave }}-titulo" data-detalle-del-insumo="{{ i.clave }}">
                 <div class="por-insumo__cab" data-encabezado-del-insumo>
                   <h3 id="insumo-{{ i.clave }}-titulo">{{ i.descripcion }} <span class="folio">{% if i.es_de_la_bolsa %}{{ i.articulo.folio }}{% else %}{{ i.insumo.clave }}{% endif %}</span></h3>
-                  {% if i.sku %}<span class="folio" data-sku>SKU {{ i.sku }}</span>{% endif %}
                   {% comment %}Los folios de sus requisiciones, una sola vez, de la más antigua a la más nueva (spec #745): los renglones de las partidas ya no los dicen. Cada uno liga a la suya solo para quien abre esa requisición; a los demás, como a contabilidad, les sale como texto (spec #753). Un artículo de la bolsa no lleva: su folio va junto a su descripción.{% endcomment %}
                   {% if i.requisiciones %}<span class="tenue por-insumo__folios" data-folios-del-insumo>{% for q in i.requisiciones %}{% if q.pk in abiertas %}<a class="folio" href="{% url 'compras:requisicion' q.pk %}">{{ q.folio }}</a>{% else %}<span class="folio">{{ q.folio }}</span>{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</span>{% endif %}
-                  {% comment %}Corregir el SKU del insumo del pedido (spec #86): quien edita pedidos, por autorizar o emitido. Vale para todos sus renglones y no pide otra autorización. Va después de los folios, que siguen junto al nombre.{% endcomment %}
+                  {% comment %}El SKU del proveedor (spec #86) y, para quien edita pedidos, corregirlo en un pedido por autorizar o emitido: vale para todos sus renglones y no pide otra autorización. Van después de los folios, que siguen junto al nombre.{% endcomment %}
+                  {% if i.sku %}<span class="folio folio--sku" data-sku>SKU {{ i.sku }}</span>{% endif %}
                   {% if corrige_sku %}
                     <details class="accion" data-corregir-sku="{{ i.clave }}">
                       <summary class="boton boton--secundario">{% if i.sku %}Corregir SKU{% else %}Agregar SKU{% endif %}</summary>

@@ -18,7 +18,8 @@ from compras.cotizaciones import Precio
 from compras.models import EstadoDePedido
 from compras.tests.utiles import arboleda, con_sku, requisitar, varilla_y_cemento_del_sku
 from cuentas.acciones import Accion
-from obras.tests.utiles import con_rol, crear_administrador, crear_usuario
+from cuentas.permisos import puede
+from obras.tests.utiles import asignar, con_rol, crear_administrador, crear_usuario
 from tests.elementos import elemento, elementos, mensajes_con_su_nivel, texto
 from tests.envio import lo_que_manda
 
@@ -101,6 +102,64 @@ def test_compras_corrige_el_sku_desde_la_fila_de_su_insumo(client, g, pedido):
     assert texto(elemento(filas["Varilla"], "[data-sku]")) == "SKU VAR-038"
     assert texto(elemento(filas["Cemento"], "[data-sku]")) == "SKU CEM-50"
     assert _skus(pedido) == {"Varilla corrugada": {"VAR-038"}, "Cemento gris": {"CEM-50"}}
+
+
+def test_el_formulario_de_cada_insumo_trae_su_sku_y_corrige_el_suyo(client, g, pedido):
+    filas = _filas(_pantalla(client, g.compras, pedido))
+    assert list(filas) == ["Varilla", "Cemento"]  # el cemento no es el primer insumo
+    envio = dict(lo_que_manda(filas["Cemento"], "[data-corregir-sku]"))
+    assert envio["sku"] == "CEM-50"  # precargado con el suyo, no con el de la varilla
+
+    respuesta = client.post(
+        reverse("compras:corregir_sku", args=[pedido.pk]), {**envio, "sku": "CEM-050"}, follow=True
+    )
+
+    pantalla = respuesta.content.decode()
+    assert ("SKU de «Cemento gris» corregido: CEM-050.", "success") in mensajes_con_su_nivel(
+        pantalla
+    )
+    filas = _filas(pantalla)
+    assert texto(elemento(filas["Cemento"], "[data-sku]")) == "SKU CEM-050"
+    assert texto(elemento(filas["Varilla"], "[data-sku]")) == "SKU VAR-38"
+    assert _skus(pedido) == {"Varilla corrugada": {"VAR-38"}, "Cemento gris": {"CEM-050"}}
+
+
+def test_corregir_a_vacio_dice_que_quedo_sin_sku(client, g, pedido):
+    compras = _filas(_pantalla(client, g.compras, pedido))["Varilla"]
+    envio = dict(lo_que_manda(compras, "[data-corregir-sku]"))
+
+    respuesta = client.post(
+        reverse("compras:corregir_sku", args=[pedido.pk]), {**envio, "sku": ""}, follow=True
+    )
+
+    pantalla = respuesta.content.decode()
+    assert (
+        "SKU de «Varilla corrugada» corregido: (sin SKU).",
+        "success",
+    ) in mensajes_con_su_nivel(pantalla)
+    filas = _filas(pantalla)
+    assert "data-sku" not in filas["Varilla"]
+    # Control: el cemento conserva el suyo.
+    assert texto(elemento(filas["Cemento"], "[data-sku]")) == "SKU CEM-50"
+
+
+def test_quien_edita_pedidos_en_otra_obra_no_corrige_el_de_esta(client, g, pedido):
+    otra = arboleda(obra="Bosques Encino", sufijo="-encino")
+    assert puede(otra.compras, Accion.EDITAR_PEDIDOS, otra.obra)  # edita pedidos, en la suya
+    compras = _filas(_pantalla(client, g.compras, pedido))["Varilla"]
+    envio = {**dict(lo_que_manda(compras, "[data-corregir-sku]")), "sku": "VAR-038"}
+    url = reverse("compras:corregir_sku", args=[pedido.pk])
+
+    client.force_login(otra.compras)
+    respuesta = client.post(url, envio)
+
+    assert respuesta.status_code == 403
+    assert _skus(pedido)["Varilla corrugada"] == {"VAR-38"}
+    # Control: con el mismo rol en esta obra, el mismo envío sí corrige.
+    asignar(otra.compras, "compras", g.obra)
+    respuesta = client.post(url, envio)
+    assert respuesta.status_code == 302
+    assert _skus(pedido)["Varilla corrugada"] == {"VAR-038"}
 
 
 def test_quien_solo_ve_pedidos_no_ve_el_formulario_y_si_lo_manda_se_rechaza(

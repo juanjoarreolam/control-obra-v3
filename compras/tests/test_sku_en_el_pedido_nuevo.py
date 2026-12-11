@@ -17,6 +17,7 @@ from decimal import Decimal as D
 import pytest
 from django.urls import reverse
 
+from almacen import unidades
 from compras import bolsa, cotizaciones, empresas, pedidos, proveedores, skus
 from compras.cotizaciones import Precio
 from compras.models import EstadoDePedido, Pedido
@@ -185,6 +186,15 @@ def _de_la_otra_obra(otra):
     return varilla, cemento
 
 
+def _de_la_otra_obra_en_kg(otra):
+    """La varilla de `otra` con la misma clave, ACE-038, pero en KG, con su «1 PZA = 6.72 KG», y
+    su cemento: (la varilla, el cemento, esa PZA)."""
+    varilla, cemento = varilla_y_cemento_del_sku(otra)
+    Insumo.objects.filter(pk=varilla.pk).update(unidad="KG")
+    varilla.refresh_from_db()
+    return varilla, cemento, unidades.definir(otra.compras, varilla, "PZA", D("6.72"))
+
+
 def _envio(client, g, proveedor, robledo, **cambios) -> dict:
     """Lo que manda la ventana recién abierta, sin JavaScript, con la empresa elegida y `cambios`
     encima."""
@@ -306,6 +316,33 @@ def test_sin_nada_recordado_lo_escrito_se_vuelve_el_recordado(
     html = _ventana(client, g, proveedor_a)
     assert _campo_sku(html, varilla) == "VAR-38"
     assert _campo_sku(html, cemento) == ""
+
+
+def test_la_misma_clave_con_otra_unidad_de_opus_lleva_su_propio_sku(
+    client, g, varilla, cemento, pza, proveedor_a, robledo
+):
+    """En Bosques Encino la ACE-038 viene en KG: para el SKU recordado es otro insumo, aunque la
+    clave, el proveedor y el nombre de la unidad en que se pide (PZA) sean los mismos."""
+    otra = arboleda(obra="Bosques Encino", sufijo="-encino")
+    otra.obra.umbral_de_autorizacion = D("100000")
+    otra.obra.save()
+    varilla_en_kg, cemento_de_la_otra, pza_de_kg = _de_la_otra_obra_en_kg(otra)
+    _requisitar(g, pza)
+    _cotizar(g, proveedor_a, varilla, cemento, en=pza)
+    _requisitar(otra, pza_de_kg)
+    _cotizar(otra, proveedor_a, varilla_en_kg, cemento_de_la_otra, en=pza_de_kg)
+
+    _pedir(client, g, proveedor_a, robledo, **{_sku(varilla): "VAR-38"})
+
+    assert _campo_sku(_ventana(client, otra, proveedor_a), varilla_en_kg) == ""
+
+    _pedir(client, otra, proveedor_a, robledo, **{_sku(varilla_en_kg): "VAR-6M"})
+    _requisitar(g, pza, cemento=False)
+    _requisitar(otra, pza_de_kg, cemento=False)
+
+    # Cada una trae el suyo: el de Encino no reemplazó al de Arboleda.
+    assert _campo_sku(_ventana(client, g, proveedor_a), varilla) == "VAR-38"
+    assert _campo_sku(_ventana(client, otra, proveedor_a), varilla_en_kg) == "VAR-6M"
 
 
 # En un artículo de la bolsa, el SKU se escribe y sale en el PDF, pero no se recuerda.

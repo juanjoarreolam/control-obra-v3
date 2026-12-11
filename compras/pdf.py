@@ -472,8 +472,11 @@ def _dos_cajas(
     return tabla
 
 
-# La columna del SKU (spec #86) le quita su ancho a la descripción y a la unidad.
-_ANCHOS = [0.8 * cm, 1.8 * cm, 6 * cm, 2 * cm, 1.6 * cm, 2.3 * cm, 1.2 * cm, 2.8 * cm]
+# Una palabra que no cabe en su celda sale partida a media palabra. La columna del SKU (spec #86)
+# toma su ancho de la descripción, que se parte entre palabras: en ella caben enteros un código
+# de barras de 13 dígitos y una clave de diez mayúsculas («CMX-CPC30R»). En la de la unidad, un
+# nombre como «Kilogramo» o «Tonelada».
+_ANCHOS = [0.8 * cm, 2.8 * cm, 4.7 * cm, 2 * cm, 1.9 * cm, 2.3 * cm, 1.2 * cm, 2.8 * cm]
 
 
 def _tabla(insumos: list[InsumoDelPedido]) -> Table:

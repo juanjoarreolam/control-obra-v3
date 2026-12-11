@@ -1208,6 +1208,9 @@ a.folio { color: var(--text); text-decoration: none; }
 a.folio:hover { color: var(--primary); text-decoration: underline; }
 .folio--sin { font-weight: 500; color: var(--text-muted); font-style: italic; }
 a.folio--sin { color: var(--text-muted); }
+/* El SKU del proveedor (spec #86): hasta 60 caracteres, a veces sin un espacio. Se parte donde
+   haga falta en lugar de ensanchar la pantalla del celular. */
+.folio--sku { white-space: normal; overflow-wrap: anywhere; }
 
 .cifra {
   flex: none;
