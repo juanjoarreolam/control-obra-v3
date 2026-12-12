@@ -211,7 +211,7 @@ finish() {
 # Control de cuentas de usuario, o como la cuenta del script, tras teclear su contraseña (que no
 # se guarda). Ninguna contraseña, token ni e.firma pasa por esta ventana.
 
-REPO="juanjoarreolam/control-obra-v2"
+REPO="juanjoarreolam/control-obra-v3"
 CUENTA="control-obra-sat"                 # la cuenta de Windows del script
 AVISO='C:\ProgramData\control-obra-sat'   # el estado para el aviso: la cuenta escribe, tú lees
 HORA="02:00"                              # la de la tarea de madrugada
@@ -480,8 +480,8 @@ etapa_3() {
 # ── 4 ─────────────────────────────────────────────────────────────────────
 etapa_4() {
   stage "Su llave en GitHub, de solo lectura"
-  say "El repo es privado: el clon de $CUENTA baja de GitHub con una llave de despliegue, que solo"
-  say "lee este repo. Su parte pública quedó en el portapapeles en la etapa anterior."
+  say "El clon de $CUENTA baja de GitHub por SSH con una llave de despliegue, que solo lee este"
+  say "repo. Su parte pública quedó en el portapapeles en la etapa anterior."
   local llave cuerpo
   llave=$(en_powershell 'Get-Clipboard' | head -n1 || true)
   until [[ "$llave" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+\ $CUENTA@ ]]; do

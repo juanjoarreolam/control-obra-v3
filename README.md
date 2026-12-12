@@ -161,7 +161,7 @@ empresa (no se copian a tu cuenta: van de la USB a la del script), sus contrase�
 3. Como esa cuenta: su carpeta `sat\` en su perfil, con permiso solo para ella;
    `C:\ProgramData\control-obra-sat\`, donde deja el estado para el aviso (ella escribe y tu
    cuenta solo lee), y la llave SSH de su clon.
-4. Agrega esa llave en GitHub como llave de despliegue de solo lectura (el repo es privado).
+4. Agrega esa llave en GitHub como llave de despliegue de solo lectura.
 5. Como esa cuenta: clona `main` en `sat\codigo` (o lo trae al día), instala uv en `sat\uv` (de
    una versión fija, no la última) y, de `uv.lock`, las dependencias del script, con un Python
    suyo.
