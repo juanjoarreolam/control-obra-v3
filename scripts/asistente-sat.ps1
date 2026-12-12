@@ -52,9 +52,9 @@ function Perfil-De([string] $sid) {
     (Get-ItemProperty $clave).ProfileImagePath
 }
 
-# Las rutas de la cuenta del script, que corre esta ventana. Start-Process -Credential le pasa el
-# ambiente de quien la abrió: el perfil, las carpetas temporales y el PATH se cambian por los de
-# esta cuenta, y se quita lo que podría mandar a git, uv o Python a otro lado.
+# Las rutas de la cuenta del script, que corre esta ventana. El perfil, las carpetas temporales y
+# el PATH se fijan en los de esta cuenta, venga de donde venga el ambiente, y se quita lo que
+# podría mandar a git, uv o Python a otro lado.
 function Usar-ElPerfilDeLaCuenta {
     $yo = [Security.Principal.WindowsIdentity]::GetCurrent()
     if ($yo.Name -notlike "*\$Cuenta") {

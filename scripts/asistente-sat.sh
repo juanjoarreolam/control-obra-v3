@@ -251,8 +251,9 @@ texto_ps() { printf "'%s'" "${1//\'/\'\'}"; }
 
 # Lo que abre la otra ventana y espera a que se cierre. «elevado»: Windows pide permiso con el
 # Control de cuentas de usuario. «cuenta»: Windows pide la contraseña de la cuenta del script,
-# que no se guarda. Start-Process -Credential no acepta un comando de más de 1024 caracteres: la
-# otra ventana recibe solo el cargador (ASISTENTE_CARGADOR), que lee el paso de su archivo.
+# que no se guarda. Windows no acepta, al abrir un proceso con otra cuenta, un comando de más de
+# 1024 caracteres: la otra ventana recibe solo el cargador (ASISTENTE_CARGADOR), que lee el paso
+# de su archivo.
 LANZADOR=$(cat <<'PS'
 $ErrorActionPreference = 'Stop'
 $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -264,8 +265,18 @@ try {
         $c = Get-Credential -UserName "$env:COMPUTERNAME\$env:ASISTENTE_CUENTA" `
             -Message "La contraseña de la cuenta $env:ASISTENTE_CUENTA. Windows no la guarda."
         if ($null -eq $c) { exit 2 }
-        $p = Start-Process $powershell -Credential $c -LoadUserProfile `
-            -WorkingDirectory $env:SystemRoot -ArgumentList $argumentos -Wait -PassThru
+        # No con «Start-Process -Credential -Wait»: Windows PowerShell busca de nuevo el proceso
+        # para esperarlo, y Windows no deja a tu cuenta abrir el de otra («Acceso denegado»).
+        # Process.Start conserva el acceso con que lo creó.
+        $inicio = New-Object System.Diagnostics.ProcessStartInfo $powershell, $argumentos
+        $inicio.UseShellExecute = $false
+        $inicio.UserName = $env:ASISTENTE_CUENTA
+        $inicio.Domain = $env:COMPUTERNAME
+        $inicio.Password = $c.Password
+        $inicio.LoadUserProfile = $true
+        $inicio.WorkingDirectory = $env:SystemRoot
+        $p = [System.Diagnostics.Process]::Start($inicio)
+        $p.WaitForExit()
     }
 } catch {
     Write-Host "  No se abrió la ventana: $($_.Exception.Message)"
