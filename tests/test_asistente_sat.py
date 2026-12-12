@@ -73,3 +73,15 @@ def test_la_ventana_de_la_cuenta_se_abre_y_se_espera_con_process_start():
     assert "$inicio.LoadUserProfile = $true" in codigo
     assert "$p = [System.Diagnostics.Process]::Start($inicio)" in codigo
     assert "$p.WaitForExit()" in codigo
+
+
+def test_antes_de_registrar_descargar_la_cuenta_recibe_el_permiso_de_trabajo_por_lotes():
+    """Sin él la tarea se registra sin queja y no arranca nunca (0x80070569): el grupo Usuarios no
+    lo da, y «Usuarios del registro de rendimiento» (S-1-5-32-559) sí."""
+    ps1 = ASISTENTE.read_text(encoding="utf-8")
+    tareas = ps1[ps1.index("\nfunction Paso-Tareas {") :]
+    alta = "Add-LocalGroupMember -SID 'S-1-5-32-559' -Member $Cuenta"
+    registro = "Register-ScheduledTask -TaskPath $Tareas -TaskName 'descargar'"
+
+    assert alta in tareas
+    assert tareas.index(alta) < tareas.index(registro)

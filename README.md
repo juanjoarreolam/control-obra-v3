@@ -170,7 +170,9 @@ empresa (no se copian a tu cuenta: van de la USB a la del script), sus contrase�
 7. Como esa cuenta: las contraseñas de las e.firmas y el token, tecleados en su ventana, a su
    Administrador de credenciales (servicio `control-obra-sat`; usuarios `efirma <clave>` y
    `token de la app`, los de `sat/servicios.py`).
-8. Registra en el Programador de tareas, carpeta `control-obra-sat`: `descargar`, a las 02:00
+8. Mete la cuenta en «Usuarios del registro de rendimiento», que le da el permiso de iniciar sesión
+   como trabajo por lotes (sin él su tarea no arranca). Registra en el Programador de tareas,
+   carpeta `control-obra-sat`: `descargar`, a las 02:00
    como la cuenta del script, haya o no sesión abierta y lo antes posible si el equipo estaba
    apagado a esa hora; y `recordar`, al iniciar tu sesión, a tu nombre y sin elevar. Luego corre
    `recordar` una vez como su tarea, desde tu clon, con `sat/estado-de-ejemplo.json`: sale un
