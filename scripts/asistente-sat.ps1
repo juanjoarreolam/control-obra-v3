@@ -116,7 +116,7 @@ function Paso-Cuenta {
     Set-LocalUser -Name $Cuenta -PasswordNeverExpires $true
     try {
         Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $Cuenta  # Usuarios
-        Hecho "La agregué al grupo Usuarios: con eso abre su sesión y corre su tarea."
+        Hecho "La agregué al grupo Usuarios: con eso abre su sesión."
     } catch {
         if (-not (Es-Error $_ 'MemberExists')) { throw }
         Hecho 'Ya era del grupo Usuarios.'
@@ -374,6 +374,16 @@ function Paso-Tareas {
     # Lo antes posible si el equipo estaba apagado a su hora; también con la batería.
     $ajustes = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries `
         -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 3) -MultipleInstances IgnoreNew
+    # Una tarea con contraseña pide «Iniciar sesión como trabajo por lotes», que el grupo
+    # Usuarios no da: sin él, «descargar» no arranca nunca (0x80070569). Este grupo lo trae, sin
+    # hacerla administradora.
+    try {
+        Add-LocalGroupMember -SID 'S-1-5-32-559' -Member $Cuenta  # Usuarios del registro de rendimiento
+        Hecho 'La agregué a «Usuarios del registro de rendimiento»: con eso su tarea puede arrancar.'
+    } catch {
+        if (-not (Es-Error $_ 'MemberExists')) { throw }
+        Hecho 'Ya era de «Usuarios del registro de rendimiento».'
+    }
     Decir "La contraseña de ${Cuenta}: con ella la tarea corre aunque nadie haya iniciado sesión."
     Decir 'Windows la guarda aparte, donde tu cuenta no la lee.'
     for ($intento = 1; ; $intento++) {
