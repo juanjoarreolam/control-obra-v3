@@ -59,3 +59,17 @@ def test_si_recordar_falla_el_asistente_lo_repite_con_python_para_que_se_vea_la_
     con_python = '(cd "$CLON" && "$python" -m sat recordar "$(cygpath -w "$EJEMPLO")")'
     assert con_python in probar
     assert probar.index(con_python) < probar.index("Lo de arriba dice qué falló")
+
+
+def test_la_ventana_de_la_cuenta_se_abre_y_se_espera_con_process_start():
+    """Con -Credential, «Start-Process -Wait» de Windows PowerShell da «Acceso denegado» a quien no
+    corre como administrador: la ventana se abre, el asistente cree que no y borra su paso."""
+    sh = ASISTENTE_SH.read_text(encoding="utf-8")
+    [lanzador] = re.findall(r"^LANZADOR=\$\(cat <<'PS'\n(.*?)^PS$", sh, re.MULTILINE | re.DOTALL)
+    codigo = "\n".join(r for r in lanzador.splitlines() if not r.lstrip().startswith("#"))
+
+    # Start-Process queda solo para la ventana elevada.
+    assert re.findall(r"Start-Process \$powershell (-\w+)", codigo) == ["-Verb"]
+    assert "$inicio.LoadUserProfile = $true" in codigo
+    assert "$p = [System.Diagnostics.Process]::Start($inicio)" in codigo
+    assert "$p.WaitForExit()" in codigo
