@@ -20,7 +20,7 @@ from django.conf import settings
 from django.db import models
 from django.test.utils import isolate_apps
 
-from tests import arquitectura
+from tests import arquitectura, proveedores_validados
 from tests.arquitectura import (
     CAPAS,
     SIN_DJANGO,
@@ -155,10 +155,15 @@ def test_permite_depender_de_las_capas_anteriores(tmp_path):
 
 
 @pytest.mark.parametrize("app", ["cuentas", "obras"])
-def test_el_ayudante_comun_del_proveedor_validado_se_importa_desde_cualquier_app(tmp_path, app):
-    # El ayudante que arma un proveedor validado con un pedido emitido (ticket #113) vive en la
-    # raíz de las pruebas: la prueba de la app más baja lo importa sin violar el sentido único;
-    # el mismo ayudante en `compras.tests` sí lo violaría.
+def test_las_pruebas_de_cualquier_app_importan_los_ayudantes_de_la_raiz_de_las_pruebas(
+    tmp_path, app
+):
+    # El verificador deja que la prueba de cualquier app, aun la más baja, importe un ayudante de
+    # la raíz de las pruebas (`tests/`); el mismo ayudante en `compras.tests` violaría el sentido
+    # único. Por eso ahí vive el que arma un proveedor validado con un pedido emitido (ticket
+    # #113): el real, no solo el del árbol de esta prueba.
+    assert Path(proveedores_validados.__file__).resolve().parent == RAIZ / "tests"
+    assert callable(proveedores_validados.proveedor_validado)
     comun = "from tests.proveedores_validados import proveedor_validado\n"
     de_compras = "from compras.tests.utiles import proveedor_validado\n"
     _carpeta(tmp_path, "compras", {"__init__.py": "", "tests/utiles.py": ""})
