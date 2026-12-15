@@ -8,7 +8,10 @@ siguiente que espera: no cambia nada. «Revisar estatus» en el SAT lo pulsa qui
 quien abre la bandeja. Cada quien ve en ella solo sus comprobantes (`bandeja.visibles`), y cada
 acción busca el suyo entre ellos: uno que no ve da 404, como uno que no hay, para que la dirección
 no sirva de atajo ni delate que existe. Uno que salió de la app mientras la acción esperaba su
-candado (su proveedor perdió la validación) también da 404 (`_404_si_salio_de_la_app`).
+candado (su proveedor perdió la validación) también da 404 (`_404_si_salio_de_la_app`: ligar,
+marcar, regresar y desligar). «Revisar estatus» no toma candado: si sale mientras se consulta el
+SAT, la respuesta no se guarda (`facturas.revisar_estatus`) y vuelve a la bandeja, que ya no lo
+tiene.
 «Subir facturas», de todas las empresas a la vez: del administrador (`acceso.SUBEN_FACTURAS`),
 que no se reparte entre roles; se llega desde la bandeja. Ahí mismo maneja el token del script.
 Con esa misma facultad ve, al pie de la bandeja, los proveedores por validar, aunque no edite
@@ -109,7 +112,7 @@ def bandeja(request):
 def _404_si_salio_de_la_app(accion):
     """La acción sobre un comprobante que salió de la app mientras esperaba su candado
     (`facturas` ya no lo encuentra al tomarlo: su proveedor perdió la validación) contesta 404,
-    como uno que no hay, y no 500."""
+    como uno que no hay, y no 500. Para las que lo toman: ligar, marcar, regresar y desligar."""
 
     @functools.wraps(accion)
     def envuelta(request, pk):
@@ -206,7 +209,6 @@ def desligar_factura(request, pk):
 
 
 @require_POST
-@_404_si_salio_de_la_app
 def revisar_estatus_de_la_factura(request, pk):
     """Consulta al SAT, al momento, el estatus de la factura del detalle y el de su cadena de
     sustituciones (`facturas.revisar_estatus_con_su_cadena`), y vuelve a ella; el mensaje nombra
