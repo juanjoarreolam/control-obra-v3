@@ -14,6 +14,7 @@ from almacen.models import MotivoDeAjuste
 from almacen.unidades import Cantidad
 from compras import cotizaciones, pedidos, previas, proveedores, recepciones, requisiciones
 from compras.cotizaciones import Precio
+from compras.models import EstadoDePedido, Pedido
 from compras.tests.utiles import arboleda
 from cuentas.models import Contratista
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
@@ -155,7 +156,7 @@ def de_todo(g, robledo, almacenista, contabilidad, archivos_en_memoria):
     """Un pendiente de cada tipo que espera a alguien más que a quien lo hizo (el conteo en
     captura solo le espera a quien lo abrió): en Arboleda, lo de compras, almacén, pagos y
     unidades de compra (al administrador); en Alameda, el traspaso; en Real del Valle, lo de
-    conteos y subcontratos."""
+    conteos y subcontratos. Y, sin obra, un proveedor por validar (al administrador)."""
     jornada = unidades.definir(g.compras, g.insumo("EQ-REV"), "jornada", D("8"))  # por revisar
     unidades.proponer(g.compras, jornada, D("9"), "La jornada es de 9 horas.", obra=g.obra)
     unidades.agregar_nombre(g.compras, "Cubeta", obra=g.obra)  # a mano: el nombre, por revisar
@@ -178,6 +179,16 @@ def de_todo(g, robledo, almacenista, contabilidad, archivos_en_memoria):
     )
     traspasos.enviar(almacenista, g.obra, alameda, [traspasos.PorEnviar(otro, D("1"))])
     por_autorizar_en_otra_obra(archivos_en_memoria, "Real del Valle", "-valle")
+    # Con RFC y un pedido emitido (cancelado después, para que no cuente en lo demás), sin validar.
+    aceros = proveedores.dar_de_alta(g.compras, "Aceros del Norte", rfc="ANO200610CD2")
+    Pedido.objects.create(
+        obra=g.obra,
+        proveedor=aceros,
+        empresa=robledo,
+        estado=EstadoDePedido.CANCELADO,
+        emitido_en=timezone.now(),
+        creado_por=g.compras,
+    )
     return alameda
 
 
