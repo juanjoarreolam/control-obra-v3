@@ -11,6 +11,10 @@
     ponerle_el_rfc(quien, proveedor, rfc)      # el de un emisor sin registrar: un `cambiar`
     comprobantes(proveedor=None) -> QuerySet[Comprobante]  # los de los proveedores (o de uno):
                                                # los que muestra la bandeja de facturas
+    validar(quien, proveedor) -> bool          # en el historial de cambios; False si ya lo estaba
+    pares_permitidos() -> list[(rfc_empresa, rfc_proveedor)]  # la regla del ADR 0033, por orden
+    permite(rfc_empresa, rfc_emisor) -> bool   # la misma regla, para un par
+    por_validar() -> QuerySet[Proveedor]       # con RFC y algún pedido emitido, sin validar
 
 Son de todas las obras: quién los da de alta y los edita lo decide la vista
 (`compras.acceso.exigir_proveedores`: quien edita pedidos en alguna obra y el administrador, que
@@ -21,13 +25,33 @@ El proveedor de un comprobante no se guarda: es el que tiene el RFC de su emisor
 (`comprobantes`). Mientras tenga facturas ligadas a sus pedidos, su RFC no se cambia ni se quita;
 sin ellas, sus comprobantes (facturas, egresos y complementos de pago) dejan de mostrarse en la
 bandeja de facturas.
+
+La regla del ADR 0033 vive solo aquí (`pares_permitidos`, `permite`; la única excepción es la
+consulta propia de la migración de la purga): de un emisor llegan comprobantes a una empresa si es
+un proveedor validado, con RFC, al que esa empresa le emitió algún pedido. Cuenta el pedido con
+fecha de emisión (`Pedido.emitido_en`, que solo llena `compras.pedidos` al emitirlo): el
+emitido, el cerrado y el cancelado después de emitirse; no el por autorizar, el rechazado ni el que
+se canceló estando por autorizar, que nunca le llegaron al proveedor. Los RFC se comparan limpios
+(`compras.rfc.limpio`) y la respuesta es la de ese momento: validar a un proveedor o emitirle su
+primer pedido la cambia al instante.
+
+Un proveedor está validado si tiene fecha de validación (`validado_en`); `validado_por` queda
+vacío en los que validó la migración del despliegue. Validar pide RFC (sin él no hay con qué
+reconocer sus comprobantes) y no revisa permisos: quién puede hacerlo lo decide la vista.
 """
 
 from django.db import transaction
 from django.db.models import Count, QuerySet
+from django.utils import timezone
 
 from compras import rfc as rfc_
-from compras.models import Comprobante, Proveedor, SituacionDeLaFactura, TipoDeComprobante
+from compras.models import (
+    Comprobante,
+    Pedido,
+    Proveedor,
+    SituacionDeLaFactura,
+    TipoDeComprobante,
+)
 from cuentas import historial
 
 
@@ -108,6 +132,64 @@ def comprobantes(proveedor: Proveedor | None = None) -> QuerySet[Comprobante]:
     if proveedor is not None:
         con_rfc = con_rfc.filter(pk=proveedor.pk)
     return Comprobante.objects.filter(rfc_emisor__in=con_rfc.values("rfc"))
+
+
+@transaction.atomic
+def validar(quien, proveedor: Proveedor) -> bool:
+    """`quien` valida a `proveedor` para todas las empresas: queda la fecha de ahora y `quien`,
+    y un renglón en el historial a su nombre. True si lo validó; validar a uno ya validado no
+    cambia nada (ni la fecha, ni quién, ni el historial) y da False. `ProveedorRechazado`, del
+    campo del RFC, si no tiene RFC. `proveedor` queda con su validación como está en la base."""
+    tomado = Proveedor.objects.select_for_update(no_key=True, of=("self",)).get(pk=proveedor.pk)
+    if tomado.validado:
+        proveedor.validado_en, proveedor.validado_por = tomado.validado_en, tomado.validado_por
+        return False
+    if not tomado.rfc:
+        raise ProveedorRechazado(
+            f"Para validar al proveedor «{tomado}» primero captura su RFC: sin RFC no hay con qué "
+            "reconocer sus comprobantes.",
+            campo="rfc",
+        )
+    proveedor.validado_en, proveedor.validado_por = timezone.now(), quien
+    proveedor.save(update_fields=["validado_en", "validado_por"])
+    historial.registrar(quien, f"Validó al proveedor «{tomado}» (RFC {tomado.rfc}).")
+    return True
+
+
+def pares_permitidos() -> list[tuple[str, str]]:
+    """Los pares (RFC de la empresa, RFC del proveedor) de los que llegan comprobantes: cada
+    proveedor validado con RFC y cada empresa que le emitió algún pedido. Cada par una vez, por
+    orden."""
+    pares = _pedidos_que_permiten().values_list("empresa__rfc", "proveedor__rfc")
+    return sorted(set(pares.order_by()))
+
+
+def permite(rfc_empresa: str, rfc_emisor: str) -> bool:
+    """¿Llegan a la empresa de `rfc_empresa` los comprobantes del emisor `rfc_emisor`? Lo mismo
+    que preguntar si el par está en `pares_permitidos`, con los RFC limpios."""
+    rfc_empresa, rfc_emisor = rfc_.limpio(rfc_empresa), rfc_.limpio(rfc_emisor)
+    if not rfc_empresa or not rfc_emisor:
+        return False
+    return (
+        _pedidos_que_permiten().filter(empresa__rfc=rfc_empresa, proveedor__rfc=rfc_emisor).exists()
+    )
+
+
+def por_validar() -> QuerySet[Proveedor]:
+    """Los proveedores con RFC y algún pedido emitido (de cualquier empresa) que no están
+    validados, por nombre: de ellos llegarían comprobantes en cuanto se validen."""
+    con_pedido = _pedidos_emitidos().values("proveedor")
+    return todos().filter(validado_en=None, pk__in=con_pedido).exclude(rfc="")
+
+
+def _pedidos_emitidos() -> QuerySet[Pedido]:
+    """Los pedidos que le llegaron al proveedor: los que tienen fecha de emisión."""
+    return Pedido.objects.exclude(emitido_en=None)
+
+
+def _pedidos_que_permiten() -> QuerySet[Pedido]:
+    """Los pedidos emitidos de los proveedores validados con RFC: cada uno permite su par."""
+    return _pedidos_emitidos().exclude(proveedor__validado_en=None).exclude(proveedor__rfc="")
 
 
 def _limpio(nombre: str) -> str:

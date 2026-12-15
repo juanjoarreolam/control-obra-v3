@@ -154,6 +154,26 @@ def test_permite_depender_de_las_capas_anteriores(tmp_path):
     assert violaciones_en_codigo(tmp_path) == []
 
 
+@pytest.mark.parametrize("app", ["cuentas", "obras"])
+def test_el_ayudante_comun_del_proveedor_validado_se_importa_desde_cualquier_app(tmp_path, app):
+    # El ayudante que arma un proveedor validado con un pedido emitido (ticket #113) vive en la
+    # raíz de las pruebas: la prueba de la app más baja lo importa sin violar el sentido único;
+    # el mismo ayudante en `compras.tests` sí lo violaría.
+    comun = "from tests.proveedores_validados import proveedor_validado\n"
+    de_compras = "from compras.tests.utiles import proveedor_validado\n"
+    _carpeta(tmp_path, "compras", {"__init__.py": "", "tests/utiles.py": ""})
+    _carpeta(tmp_path, "tests", {"proveedores_validados.py": "from compras import proveedores\n"})
+    _carpeta(tmp_path, app, {"__init__.py": "", "tests/test_comun.py": comun})
+
+    assert violaciones_en_codigo(tmp_path) == []
+
+    _carpeta(tmp_path, app, {"tests/test_de_compras.py": de_compras})
+
+    assert [(v.origen, v.destino, v.donde) for v in violaciones_en_codigo(tmp_path)] == [
+        (app, "compras", f"{app}/tests/test_de_compras.py:1")
+    ]
+
+
 @isolate_apps("cuentas", "obras")
 def test_falla_si_un_modelo_de_cuentas_liga_a_uno_de_otra_app():
     # Como el registro común de formularios ya enviados (`cuentas.doble_envio`), que guarda el
