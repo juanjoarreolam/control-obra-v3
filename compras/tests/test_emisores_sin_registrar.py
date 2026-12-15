@@ -22,6 +22,7 @@ from cuentas.acciones import Accion
 from cuentas.models import Cambio
 from obras.tests.utiles import asignar, con_rol, crear_administrador, crear_obra, crear_usuario
 from tests.elementos import elemento, elementos
+from tests.proveedores_validados import proveedor_validado
 
 pytestmark = pytest.mark.django_db
 
@@ -37,21 +38,25 @@ def admin():
 
 
 @pytest.fixture
-def compras(admin):
-    """Edita pedidos y ve costos en una obra: abre la bandeja, pero no es administrador."""
-    return con_rol(
-        admin, crear_usuario("compras"), crear_obra(), Accion.EDITAR_PEDIDOS, Accion.VER_COSTOS
-    )
+def obra():
+    return crear_obra()
 
 
 @pytest.fixture
-def demo(admin, archivos_en_memoria):
+def compras(admin, obra):
+    """Edita pedidos y ve costos en una obra: abre la bandeja, pero no es administrador."""
+    return con_rol(admin, crear_usuario("compras"), obra, Accion.EDITAR_PEDIDOS, Accion.VER_COSTOS)
+
+
+@pytest.fixture
+def demo(admin, obra, archivos_en_memoria):
     """Constructora Obra Demo y Constructora Robledo, con las facturas de María Rosales (proveedor
-    registrado) y de dos emisores sin registrar: la gasolinera, con tres facturas (una en
+    registrado y validado, con un pedido emitido en la obra de compras) y de dos emisores sin
+    registrar: la gasolinera, con tres facturas (una en
     dólares, otra a Robledo) y un egreso, y la telefonía, con una."""
     demo = empresas.dar_de_alta(admin, "Constructora Obra Demo", clave="COD", rfc="COD150311QX2")
     empresas.dar_de_alta(admin, "Constructora Robledo", clave="CA", rfc=OTRA_EMPRESA)
-    proveedores.dar_de_alta(admin, "María Rosales Gómez", rfc=EMISOR)
+    proveedor_validado(demo, EMISOR, "María Rosales Gómez", quien=admin, obra=obra)
     _subir(
         admin,
         xml("ingreso"),

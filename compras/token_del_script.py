@@ -5,6 +5,7 @@ nadie, a nombre de quien lo generó. No sirve para nada más. Hay uno activo a l
                                                 # anterior deja de servir
     revocar(quien)                              # el script se queda sin token
     vigente() -> TokenDelScript | None          # cuándo se generó y cuándo se usó por última vez
+    ultima_corrida() -> datetime | None         # la última vez que el script usó el vigente
     sirve(vigente) -> bool                      # ¿quien lo generó aún sube facturas?
     autenticar(token) -> TokenDelScript | None  # el vigente, si `token` es el suyo; anota el uso
 
@@ -17,6 +18,7 @@ no esté activo o ya no tenga esa facultad.
 
 import hashlib
 import secrets
+from datetime import datetime
 
 from django.db import transaction
 from django.utils import timezone
@@ -53,6 +55,13 @@ def revocar(quien) -> None:
 
 def vigente() -> TokenDelScript | None:
     return TokenDelScript.objects.select_related("generado_por").first()
+
+
+def ultima_corrida() -> datetime | None:
+    """La última vez que el script usó el token vigente (`autenticar`), suba algo o no: la última
+    corrida del script, la misma para todos. None sin token vigente o si aún no se usa: el de antes
+    de regenerarlo no cuenta."""
+    return TokenDelScript.objects.values_list("usado_en", flat=True).first()
 
 
 def sirve(token: TokenDelScript) -> bool:
