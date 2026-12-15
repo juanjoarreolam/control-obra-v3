@@ -623,6 +623,12 @@ enmienda del 2026-12-15). Lo que quien mira no ve no sale ni cuenta en ninguna p
 en el menú; sus acciones, y el detalle pedido en la dirección, dan 404, como lo que no existe. De
 un egreso o un complemento de pago, la factura relacionada que no ve sale solo con su UUID. Arriba,
 «Última corrida del script»: la última vez que el script usó el token vigente, la misma para todos.
+Junto a la empresa, el filtro «Proveedor» (`bandeja.proveedores_de`): los proveedores con
+comprobantes que quien mira ve en esa empresa, por nombre y con cuántas facturas esperan que alguien
+las ligue; «Todos», sin elegir. Con uno elegido, las cuatro pestañas, sus cuentas, las de las
+empresas y la siguiente que espera son solo de él (la del menú, no); el filtro viaja con las ligas
+de la bandeja y con lo que contestan sus acciones, y al cambiar de empresa se queda si ese
+proveedor tiene ahí comprobantes que quien mira ve. Uno que no ve en esa empresa vale como «Todos».
 A la izquierda la lista y a la derecha el detalle de la elegida: sus datos, sus conceptos, su
 estatus si no es vigente y, si está por ligar, los pedidos que se le proponen.
 

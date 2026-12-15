@@ -7,18 +7,21 @@ y cuenta recibe a quien mira.
     por_ligar(quien) -> int                        # las facturas por ligar que ve, de todas las
                                                    # empresas, sin las canceladas ni las
                                                    # sustituidas: la cuenta del menú
-    empresas(quien) -> list[Empresa]               # todas, cada una con `por_ligar`, la misma
-                                                   # cuenta
+    proveedores_de(quien, empresa) -> list[Proveedor]  # el selector del filtro: los proveedores
+                                                   # de lo que ve en `empresa`, por nombre, cada
+                                                   # uno con `por_ligar`
+    empresas(quien, proveedor=None) -> list[Empresa]  # todas, cada una con `por_ligar`, la misma
+                                                   # cuenta (de `proveedor`, con el filtro)
     PESTANAS: dict[str, Pestana]                   # por ligar, ligadas, no son de pedido, y
                                                    # egresos y complementos de pago
-    cuentas(quien, empresa) -> dict[str, int]      # cuántos ve en cada pestaña
-    de(quien, empresa, pestana) -> QuerySet[Comprobante]  # los que ve en la pestaña, con
-                                                   # `proveedor` (su nombre)
+    cuentas(quien, empresa, proveedor=None) -> dict[str, int]  # cuántos ve en cada pestaña
+    de(quien, empresa, pestana, proveedor=None) -> QuerySet[Comprobante]  # los que ve en la
+                                                   # pestaña, con `proveedor` (su nombre)
     egresos_y_pagos(quien, comprobantes) -> list[EgresoOPago]  # con las facturas que relaciona
                                                    # cada uno y, de cada egreso, su pedido y por
                                                    # qué no resta de él
-    siguiente(quien, factura) -> Comprobante | None  # la que espera que le sigue en la lista que
-                                                   # ve; tras la última, la primera
+    siguiente(quien, factura, proveedor=None) -> Comprobante | None  # la que espera que le sigue
+                                                   # en la lista que ve; tras la última, la primera
     primera(lista) -> Comprobante | None           # la que abre el detalle sin factura elegida:
                                                    # la primera que espera, o la primera
     mostrados() -> QuerySet[Comprobante]           # los de proveedores registrados: los que ve
@@ -37,8 +40,14 @@ por autorizar, que nunca le llegó. Uno que quien mira no ve no existe para él:
 en ninguna pestaña, en ninguna empresa ni en el menú, y las acciones contestan 404. El proveedor es
 el que tiene el RFC del emisor (`proveedores.comprobantes`). A la app solo llegan los de un
 proveedor validado al que esa empresa le emitió algún pedido (ADR 0033, `compras.facturas`).
+
+El filtro por proveedor: con `proveedor`, la lista, las cuentas de las pestañas y de las empresas y
+la siguiente que espera son solo de los comprobantes de ese proveedor; sin él (None), de todos. La
+cuenta del menú no lo lleva. Que el proveedor sea uno del selector (`proveedores_de`) lo cuida
+quien llama: uno que quien mira no ve en esa empresa se trata como «Todos».
 """
 
+from collections import Counter
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -121,33 +130,60 @@ def _emitidos_donde_liga(quien) -> QuerySet[Pedido]:
     )
 
 
+def _que_ve(quien, proveedor: Proveedor | None) -> QuerySet[Comprobante]:
+    """`visibles(quien)`; con `proveedor`, solo los suyos: los del RFC de su emisor."""
+    suyos = visibles(quien)
+    return suyos if proveedor is None else suyos.filter(rfc_emisor=proveedor.rfc)
+
+
 def por_ligar(quien) -> int:
     """Las que esperan que alguien las ligue y `quien` ve, de todas las empresas: sin las
     canceladas ni las sustituidas."""
     return visibles(quien).filter(_que_esperan()).count()
 
 
-def empresas(quien) -> list[Empresa]:
-    """Todas, cada una con `por_ligar`: las que esperan que alguien las ligue y `quien` ve, como
-    `por_ligar`. Una de la que no ve ninguna sale con cero: la cuenta no delata lo que no abre."""
-    que_ve = Q(comprobantes__in=visibles(quien).filter(_que_esperan()).values("pk"))
+def proveedores_de(quien, empresa: Empresa) -> list[Proveedor]:
+    """Los proveedores de los comprobantes de `empresa` que `quien` ve, por nombre: las opciones
+    del filtro. Cada uno con `por_ligar`: cuántas de sus facturas esperan que alguien las ligue,
+    sin las canceladas ni las sustituidas, como `por_ligar`; uno con solo un egreso sale con cero.
+    Uno del que no ve ningún comprobante ahí, aunque tenga pedidos, no sale."""
+    suyos = visibles(quien).filter(empresa=empresa)
+    esperan = Counter(suyos.filter(_que_esperan()).values_list("rfc_emisor", flat=True))
+    lista = list(
+        Proveedor.objects.exclude(rfc="")
+        .filter(rfc__in=suyos.values("rfc_emisor"))
+        .order_by("nombre", "pk")
+    )
+    for proveedor in lista:
+        proveedor.por_ligar = esperan[proveedor.rfc]
+    return lista
+
+
+def empresas(quien, proveedor: Proveedor | None = None) -> list[Empresa]:
+    """Todas, cada una con `por_ligar`: las que esperan que alguien las ligue y `quien` ve (de
+    `proveedor`, si lo hay), como `por_ligar`. Una de la que no ve ninguna sale con cero: la
+    cuenta no delata lo que no abre."""
+    que_ve = Q(comprobantes__in=_que_ve(quien, proveedor).filter(_que_esperan()).values("pk"))
     return list(Empresa.objects.annotate(por_ligar=Count("comprobantes", filter=que_ve)))
 
 
-def cuentas(quien, empresa: Empresa) -> dict[str, int]:
-    """Cuántos comprobantes de `empresa` ve `quien` en cada pestaña, por su clave."""
+def cuentas(quien, empresa: Empresa, proveedor: Proveedor | None = None) -> dict[str, int]:
+    """Cuántos comprobantes de `empresa` (de `proveedor`, si lo hay) ve `quien` en cada
+    pestaña, por su clave."""
     return (
-        visibles(quien)
+        _que_ve(quien, proveedor)
         .filter(empresa=empresa)
         .aggregate(**{clave: Count("pk", filter=p.filtro) for clave, p in PESTANAS.items()})
     )
 
 
-def de(quien, empresa: Empresa, pestana: Pestana) -> QuerySet[Comprobante]:
-    """Los comprobantes de `empresa` que `quien` ve en `pestana`, cada uno con el nombre de su
-    proveedor (`proveedor`)."""
+def de(
+    quien, empresa: Empresa, pestana: Pestana, proveedor: Proveedor | None = None
+) -> QuerySet[Comprobante]:
+    """Los comprobantes de `empresa` (de `proveedor`, si lo hay) que `quien` ve en `pestana`,
+    cada uno con el nombre de su proveedor (`proveedor`)."""
     return (
-        visibles(quien)
+        _que_ve(quien, proveedor)
         .filter(pestana.filtro, empresa=empresa)
         .annotate(
             proveedor=Subquery(
@@ -226,12 +262,15 @@ def _uuids_que_relaciona(comprobante: Comprobante) -> list[str]:
     return [r.uuid for r in comprobante.relacionados.all()]
 
 
-def siguiente(quien, factura: Comprobante) -> Comprobante | None:
+def siguiente(
+    quien, factura: Comprobante, proveedor: Proveedor | None = None
+) -> Comprobante | None:
     """La factura que espera (`_que_esperan`) que sigue a `factura` en la lista de su empresa que
-    ve `quien` (por fecha de emisión), sin pasar por las canceladas ni las sustituidas; después
-    de la última, la primera. None si no queda otra que espere y `quien` vea: no hay «Saltar»."""
+    ve `quien` (por fecha de emisión; con `proveedor`, la de ese proveedor), sin pasar por las
+    canceladas ni las sustituidas; después de la última, la primera. None si no queda otra que
+    espere y `quien` vea: no hay «Saltar»."""
     otras = (
-        visibles(quien)
+        _que_ve(quien, proveedor)
         .filter(_que_esperan(), empresa=factura.empresa_id)
         .exclude(pk=factura.pk)
         .order_by("fecha_emision", "pk")
