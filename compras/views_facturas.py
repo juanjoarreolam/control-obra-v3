@@ -58,6 +58,8 @@ def bandeja(request):
     if empresa is None:
         return render(request, "compras/facturas.html", contexto)
 
+    # El aviso para compras: en las cuatro pestañas, aunque no haya comprobantes que mostrar.
+    contexto["sin_comprobantes"] = bandeja_de_facturas.sin_comprobantes(request.user, empresa)
     cuentas = bandeja_de_facturas.cuentas(empresa)
     contexto["pestanas"] = [(p, cuentas[p.clave]) for p in bandeja_de_facturas.PESTANAS.values()]
     comprobantes = bandeja_de_facturas.de(empresa, pestana)

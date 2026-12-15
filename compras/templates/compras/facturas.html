@@ -229,6 +229,7 @@
     {% else %}
       <div class="vacio" data-vacio><strong>Nada aquí.</strong>{% if pestana.clave == "por_ligar" %}<span>Todas las facturas de esta empresa están ligadas o marcadas.</span>{% endif %}</div>
     {% endif %}
+    {% if sin_comprobantes %}{% include "compras/_proveedores_sin_comprobantes.html" %}{% endif %}
   {% else %}
     <p class="vacio">Aún no hay empresas: el administrador las da de alta.</p>
   {% endif %}
