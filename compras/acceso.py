@@ -13,7 +13,8 @@
     CUADRE           # «Cuadre de los pedidos» de la obra: la abre quien ve el cuadre
                      # (`VEN_EL_CUADRE`); nadie la edita
     FACTURAS         # la bandeja de facturas (General): la abre quien liga facturas en alguna
-                     # obra y quien sube facturas; la edita quien liga
+                     # obra y quien sube facturas; la edita quien liga. Qué comprobantes ve
+                     # cada quien ahí lo dice `compras.bandeja.visibles`
     LIGAN_FACTURAS   # ligar una factura a un pedido: quien edita las compras previas (edita
                      # pedidos y ve costos) en la obra del pedido; son las obras de los pedidos
                      # que se le proponen

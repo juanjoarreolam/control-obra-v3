@@ -223,7 +223,8 @@ comprobarlo, y se puede repetir: `bash scripts/asistente-sat.sh 7 9` corre solo 
   dirección de la app en `configuracion.toml` debe empezar con `https://`: si no, el script no le
   manda el token y «revisar la instalación» lo nombra. Sin cuadro,
   `C:\ProgramData\control-obra-sat\estado.json` dice cuándo fue la última corrida, y la bandeja de
-  facturas, la última subida. El registro de cada corrida solo lo lee la cuenta del script.
+  facturas, la última vez que el script usó su token, suba algo o no. El registro de cada corrida
+  solo lo lee la cuenta del script.
 
 ### La garantía
 
@@ -602,15 +603,20 @@ por reintentar cuenta como falla de esa noche en el estado para el aviso. Un env
 contesta 400 con los RFC de las empresas de la app: con ellos «revisar la instalación» nombra la
 empresa de la configuración que falta dar de alta en Administración › Empresas.
 
-**Bandeja de facturas.** «Facturas», en el menú general, con la cuenta de las por ligar de todas
-las empresas (sin las canceladas en el SAT ni las sustituidas por otra, que siguen en la lista,
-marcadas). La abre quien edita
-pedidos y ve costos en alguna obra, o el administrador (`acceso.FACTURAS`); es de la empresa, no
-de una obra, y muestra los importes a quien la abre (ADR 0002). Por empresa, con su cuenta, y en
-cuatro pestañas: por ligar, ligadas, no son de pedido, y egresos y complementos de pago. Solo
-muestra los de proveedores registrados (`compras.bandeja`), y sus acciones dan 404 a uno de un
-emisor sin registrar. A la izquierda la lista y a la derecha el detalle de la elegida: sus datos,
-sus conceptos, su estatus si no es vigente y, si está por ligar, los pedidos que se le proponen.
+**Bandeja de facturas.** «Facturas», en el menú general, con la cuenta de las por ligar que ve
+quien mira, de todas las empresas (sin las canceladas en el SAT ni las sustituidas por otra, que
+siguen en la lista, marcadas). La abre quien edita pedidos y ve costos en alguna obra, o el
+administrador (`acceso.FACTURAS`); es de la empresa, no de una obra, y muestra los importes a
+quien la abre (ADR 0002). Por empresa, con su cuenta, y en cuatro pestañas: por ligar, ligadas, no
+son de pedido, y egresos y complementos de pago. Cada comprobante lo ve quien liga en alguna obra
+donde esa empresa le emitió un pedido a su proveedor (también si después se cerró o se canceló;
+no uno por autorizar ni rechazado), y el administrador los ve todos (`bandeja.visibles`; ADR 0002,
+enmienda del 2026-12-15). Lo que quien mira no ve no sale ni cuenta en ninguna pestaña, empresa ni
+en el menú; sus acciones, y el detalle pedido en la dirección, dan 404, como lo que no existe. De
+un egreso o un complemento de pago, la factura relacionada que no ve sale solo con su UUID. Arriba,
+«Última corrida del script»: la última vez que el script usó el token vigente, la misma para todos.
+A la izquierda la lista y a la derecha el detalle de la elegida: sus datos, sus conceptos, su
+estatus si no es vigente y, si está por ligar, los pedidos que se le proponen.
 
 - **Ligar** (`facturas.ligar`): a los pedidos emitidos o cerrados de su proveedor y su empresa en
   las obras donde quien mira edita pedidos y ve costos, del más parecido al menos por lo que les

@@ -555,7 +555,8 @@ def sembrar_facturas(d):
     ]
     assert [x.tipo for x in cuadre.de(p_agr).diferencias] == [T.PAGADO_SOBRE_FACTURADO]
     assert guardado(acn_8851).pedido == p_cem2 and not cuadre.de(p_cem2).diferencias
-    assert bandeja.por_ligar() == 2  # la LL-21377 y la MEC-4410; la 4398 ya no cuenta
+    # El administrador las ve todas: la LL-21377 y la MEC-4410; la 4398 ya no cuenta.
+    assert bandeja.por_ligar(d.administrador) == 2
     assert [e.rfc for e in bandeja.sin_registrar()] == [IBARRA[0], BLOCKERA[0]]
     assert [p.pedido for p in facturas.propuestos(d.compras, guardado(ll_21377)).pedidos] == [
         p_are,

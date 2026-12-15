@@ -126,8 +126,8 @@ def ponerle_el_rfc(quien, proveedor: Proveedor, rfc: str) -> None:
 
 def comprobantes(proveedor: Proveedor | None = None) -> QuerySet[Comprobante]:
     """Los comprobantes de los proveedores registrados, o solo los de `proveedor`, de cualquier
-    empresa: los del RFC que tiene guardado su proveedor. Ninguno de uno sin RFC. La bandeja de
-    facturas muestra estos (`compras.bandeja.mostrados`)."""
+    empresa: los del RFC que tiene guardado su proveedor. Ninguno de uno sin RFC. En la bandeja
+    de facturas, el administrador ve estos (`compras.bandeja.mostrados`)."""
     con_rfc = Proveedor.objects.exclude(rfc="")
     if proveedor is not None:
         con_rfc = con_rfc.filter(pk=proveedor.pk)
