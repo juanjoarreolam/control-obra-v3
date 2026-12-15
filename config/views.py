@@ -15,17 +15,22 @@ from obras.models import Obra
 
 
 def inicio(request):
-    """Los pendientes del usuario en todas sus obras y, debajo, sus obras. La banda de una obra
-    liga a ella si el usuario la abre: los del administrador le llegan también de las obras donde
-    no tiene rol."""
+    """Los pendientes del usuario y, debajo, sus obras. Los que no son de ninguna obra van primero,
+    en la sección «General»; luego, una banda por obra, que liga a ella si el usuario la abre: los
+    del administrador le llegan también de las obras donde no tiene rol."""
     por_atender = pendientes.de(request.user)
-    por_obra = Counter(p.obra.pk for p in por_atender)
+    sin_obra = [p for p in por_atender if p.obra is None]
+    por_obra = Counter(p.obra.pk for p in por_atender if p.obra is not None)
     obras = [
         (obra, por_obra[obra.pk])
         for obra in filtrar(request.user, Accion.VER_OBRA, Obra.objects.all(), campo="pk")
     ]
     contexto = {
         "pendientes": por_atender,
+        # La sección sin obra, con la forma de un grupo de `{% regroup %}` para su banda
+        # (`_banda_de_grupo.html`: la etiqueta es su `grouper` y la cuenta, su `list`).
+        "general": {"grouper": "General", "list": sin_obra},
+        "de_las_obras": por_atender[len(sin_obra) :],
         "obras": obras,
         "abiertas": {obra.pk for obra, _ in obras},
         # Sin obras, al administrador se le dice que las administra él, no que pida un rol.

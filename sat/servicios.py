@@ -32,7 +32,7 @@ from sat.descarga import (
     SolicitudPerdida,
     Verificacion,
 )
-from sat.subida import AppSinRespuesta, Contestada, TokenRechazado
+from sat.subida import AppSinRespuesta, Contestada, LoQueContesta, TokenRechazado
 
 # Donde la instalación guarda, en el Administrador de credenciales de la cuenta del script, la
 # contraseña de la e.firma de cada empresa (servicio `CREDENCIALES`, usuario `efirma <clave>`) y
@@ -42,7 +42,7 @@ TOKEN = "token de la app"
 
 ENTRADA = "/compras/facturas/script/"  # la entrada del script, en la dirección de la app
 # Lo que se espera a que la app conteste un envío, en segundos: la app consulta en el SAT el
-# estatus de cada factura, y 50 caben en sus 60 segundos.
+# estatus de cada factura, y 20 caben en sus 60 segundos.
 ESPERA = 120
 # Lo que se espera a que el SAT conteste una llamada, en segundos. `satcfdi` no le pone tope a
 # `requests`: sin él, una llamada que no regresa colgaría la corrida hasta que Windows la mata, sin
@@ -245,8 +245,9 @@ class AppPorHttp:
     excepciones de `requests` son `OSError`. A una dirección sin https:// no le manda nada, ni el
     token (`configuracion.por_https`): también es `AppSinRespuesta`.
 
-    «Revisar la instalación» la prueba sin subir nada (`probar`): un envío sin archivos, que la
-    entrada contesta con 400 y los RFC de sus empresas si acepta el token, sin guardar ni anotar
+    La pregunta con que empieza cada subida, y con la que «revisar la instalación» la prueba sin
+    subir nada (`probar`), es un envío sin archivos: la entrada lo contesta con 400 si acepta el
+    token, con los RFC de sus empresas, los pares permitidos y los UUID que guarda, sin guardar
     nada."""
 
     def __init__(
@@ -264,11 +265,13 @@ class AppPorHttp:
     def tiene_token(self) -> bool:
         return bool(self._leer_contrasena(CREDENCIALES, TOKEN))
 
-    def probar(self) -> frozenset[str]:
+    def probar(self) -> LoQueContesta:
         """Un envío sin archivos, con el token si lo hay; sin token, para saber si la app
-        responde. Los RFC de las empresas de la app, que vienen en el 400 de un envío sin
-        archivos. `TokenRechazado` si la app contesta 401; `AppSinRespuesta` si no contesta ese
-        400."""
+        responde. Lo que viene en el 400 de un envío sin archivos: los RFC de las empresas de la
+        app, los pares (RFC de la empresa, RFC del proveedor) que el script puede subir y los UUID
+        que la app guarda. `TokenRechazado` si la app contesta 401; `AppSinRespuesta` si no
+        contesta ese 400, o si le faltan los pares o los UUID (una app anterior al ADR 0033): sin
+        ellos no se sabe qué subir."""
         token = self._leer_contrasena(CREDENCIALES, TOKEN)
         try:
             respuesta = self._a_la_entrada(token, [])
@@ -278,10 +281,22 @@ class AppPorHttp:
             raise TokenRechazado("falta en el Administrador de credenciales") from None
         if respuesta.status_code != 400 or not _error_de(respuesta):
             raise AppSinRespuesta(f"contestó {respuesta.status_code}")
-        empresas = _json_de(respuesta).get("empresas")
+        datos = _json_de(respuesta)
+        empresas = datos.get("empresas")
         if not isinstance(empresas, list):
             raise AppSinRespuesta("contestó 400 sin las empresas de la app")
-        return frozenset(empresas)
+        pares, uuids = datos.get("pares"), datos.get("uuids")
+        if not (
+            _textos(uuids)
+            and isinstance(pares, list)
+            and all(_textos(par) and len(par) == 2 for par in pares)
+        ):
+            raise AppSinRespuesta("contestó 400 sin los pares permitidos")
+        return LoQueContesta(
+            empresas=frozenset(empresas),
+            pares=frozenset((empresa, proveedor) for empresa, proveedor in pares),
+            uuids=frozenset(uuids),
+        )
 
     def subir(self, archivos: list[tuple[str, bytes]]) -> list[Contestada]:
         token = self._leer_contrasena(CREDENCIALES, TOKEN)
@@ -337,6 +352,11 @@ def _json_de(respuesta):
         return respuesta.json()
     except ValueError:
         return None
+
+
+def _textos(lista) -> bool:
+    """¿Es una lista de textos?"""
+    return isinstance(lista, list) and all(isinstance(uno, str) for uno in lista)
 
 
 def _error_de(respuesta) -> str | None:

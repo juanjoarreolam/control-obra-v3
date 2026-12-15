@@ -56,6 +56,7 @@ from subcontratos import pagos as pagos_de_contratos
 from subcontratos.tests.utiles import iva_por_cambio, pago_del_anticipo_de_antes_del_alta
 from tests.elementos import elemento, elementos
 from tests.fotos_de_avance import capturar_con_foto
+from tests.proveedores_validados import proveedor_validado
 
 pytestmark = pytest.mark.django_db
 
@@ -1164,8 +1165,10 @@ def test_contar_coincide_con_los_pendientes_de_cada_quien(
 
     for usuario in (g.residente, g.compras, g.direccion, almacenista, contabilidad, todos, admin):
         assert pendientes.contar(usuario) == len(pendientes.de(usuario)), usuario
-    # El administrador, sin roles, solo los suyos; los demás, todo menos esos.
+    # El administrador, sin roles, solo los suyos (primero el que no es de ninguna obra); los
+    # demás, todo menos esos.
     assert [p.que for p in pendientes.de(admin)] == [
+        "Proveedor por validar",
         "Unidad nueva por revisar",
         "Corrección de factor por autorizar",
         "Nombre nuevo por revisar",
@@ -1332,12 +1335,23 @@ def test_las_consultas_del_administrador_no_crecen_con_sus_pendientes(
     unidades.definir(fresnos.residente, fresnos.insumo("MAT-ARE"), "lata", D("0.019"))
     for obra, nombre in ((g, "Garrafa"), (fresnos, "Tambo")):
         unidades.agregar_nombre(obra.residente, nombre, obra=obra.obra)
+    # Otro proveedor por validar: con RFC y un pedido emitido (cancelado después), sin validar.
+    otro = proveedores.dar_de_alta(g.compras, "Cementos del Valle", rfc="CDV190315AB1")
+    Pedido.objects.create(
+        obra=fresnos.obra,
+        proveedor=otro,
+        empresa=robledo,
+        estado=EstadoDePedido.CANCELADO,
+        emitido_en=timezone.now(),
+        creado_por=g.compras,
+    )
 
     despues = Counter(p.que for p in pendientes.de(admin))
     assert {que: despues[que] - antes[que] for que in despues} == {
         "Unidad nueva por revisar": 3,
         "Corrección de factor por autorizar": 2,
         "Nombre nuevo por revisar": 2,
+        "Proveedor por validar": 1,
     }
     assert _consultas(funcion, admin) == con_pocos
 
@@ -1347,6 +1361,7 @@ def _con_una_factura_y_un_egreso(admin, compras, pedido) -> None:
     bultos (452.40), y `admin` sube un egreso de 100 que la acredita: debe 578.60."""
     Proveedor.objects.filter(pk=pedido.proveedor_id).update(rfc=EMISOR)
     pedido.proveedor.refresh_from_db()
+    proveedor_validado(pedido.empresa, EMISOR, quien=admin)  # sus XML llegan a la app
 
     def subir(nombre: str, xml: bytes) -> Comprobante:
         receptor = f'Rfc="{RECEPTOR}"'.encode()

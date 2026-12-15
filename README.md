@@ -134,9 +134,11 @@ uv run python manage.py importar_opus "ruta/al/respaldo.zip"   # o el .bak direc
 ## Script de facturas del SAT
 
 Cada madrugada baja del SAT, con la e.firma de cada empresa, las facturas que los proveedores les
-emiten, y las sube a la app por la entrada del script (`compras:entrada_del_script`) con un token
+emiten, y sube a la app por la entrada del script (`compras:entrada_del_script`), con un token
 que solo sirve para eso
-([ADR 0025](docs/adr/0025-la-efirma-no-sale-del-equipo-del-administrador.md)). Corre en el equipo
+([ADR 0025](docs/adr/0025-la-efirma-no-sale-del-equipo-del-administrador.md)), las de un proveedor
+validado al que esa empresa le emitió algún pedido; las demás se quedan en resguardo en su cuenta
+([ADR 0033](docs/adr/0033-solo-llegan-los-comprobantes-de-proveedores-validados-con-pedidos.md)). Corre en el equipo
 del administrador, en una cuenta de Windows creada solo para él y desde un clon propio de esa
 cuenta. Es el paquete `sat/`, que no es app de Django; sus dependencias van en el grupo `sat`.
 
@@ -206,10 +208,10 @@ comprobarlo, y se puede repetir: `bash scripts/asistente-sat.sh 7 9` corre solo 
 - **Saber si corre**: «recordar» muestra un cuadro al iniciar tu sesión si algo falla varias noches,
   la app rechaza el token o una e.firma vence en 30 días o menos; también si el estado no se lee,
   con el motivo. Lee el estado solo con la biblioteca estándar y `sat/aviso.py`, para que el cuadro
-  salga aunque lo demás no importe en tu clon. Si la app deja facturas por reintentar porque una
-  empresa de la configuración del script no está dada de alta en Administración › Empresas (o su RFC
-  ahí es otro), el cuadro nombra esa empresa por su clave y dice qué hacer; no lo anuncia como «La
-  app falló». Una llamada al SAT que no contesta en dos minutos (`ESPERA_DEL_SAT`) se reintenta como
+  salga aunque lo demás no importe en tu clon. Si el script no envía facturas porque una
+  empresa de su configuración no está dada de alta en Administración › Empresas (o su RFC ahí es
+  otro), el cuadro nombra esa empresa por su clave y dice qué hacer; no lo anuncia como «La app
+  falló». Lo que queda en resguardo no se avisa: no es falla ni cuenta como por subir. Una llamada al SAT que no contesta en dos minutos (`ESPERA_DEL_SAT`) se reintenta como
   cualquier otra falla, salvo la solicitud: el SAT pudo registrarla, y repetirla con los mismos
   datos gasta del límite de solicitudes idénticas, así que esa noche cuenta como falla y la
   siguiente pide otra ventana. La descarga de un paquete tiene su propio tope, de 15 minutos
@@ -223,7 +225,10 @@ comprobarlo, y se puede repetir: `bash scripts/asistente-sat.sh 7 9` corre solo 
   dirección de la app en `configuracion.toml` debe empezar con `https://`: si no, el script no le
   manda el token y «revisar la instalación» lo nombra. Sin cuadro,
   `C:\ProgramData\control-obra-sat\estado.json` dice cuándo fue la última corrida, y la bandeja de
-  facturas, la última subida. El registro de cada corrida solo lo lee la cuenta del script.
+  facturas, la última vez que el script usó su token, suba algo o no. El registro de cada corrida
+  solo lo lee la cuenta del script: dice cada noche cuántas facturas quedaron en resguardo, cuántas
+  no se enviaron por una empresa sin alta y, de cada XML que el lector no lee, su motivo (no se
+  envía, ni cuenta como por subir o como falla).
 
 ### La garantía
 
@@ -385,10 +390,20 @@ Compras da de alta los **proveedores** (`compras.proveedores`; nombre único sin
 mayúsculas, correo opcional y RFC opcional: sin él es que no factura, y dos no lo comparten) en
 **Inicio → Proveedores**: son los mismos en todas las obras. También los da de alta y los edita el
 administrador, con la facultad «Subir facturas». Cada edición queda en el historial de cambios.
-Mientras tenga facturas ligadas a sus pedidos, su RFC no se cambia ni se quita: se desligan antes o
-se da de alta otro proveedor; sin ligadas, cambiarlo avisa cuántos de sus comprobantes (facturas,
-egresos y complementos de pago) dejan de mostrarse en la bandeja de facturas. En **Inicio →
-Cotizaciones** de la obra ve lo que está por pedir (renglones de requisiciones enviadas y artículos
+El administrador **valida** a cada proveedor una sola vez, para todas las empresas, desde su ficha
+o al pie de la bandeja de facturas («Proveedores por validar»: los que tienen RFC y algún pedido
+emitido y aún no están validados); sin validación, sus comprobantes no llegan a la app (ADR 0033).
+Darlo de alta o capturarle el RFC no lo valida, y validarlo queda en el historial de cambios. Su
+ficha dice a todo el que la abre si está validado, por quién y cuándo.
+Sin validación, lo del proveedor sale de la app: si el administrador **le quita la validación**
+desde su ficha, o si quien edita proveedores le cambia o le quita el RFC a uno validado (que así la
+pierde), sus comprobantes (facturas, egresos y complementos de pago, de todas las empresas) salen
+de la base y sus XML del bucket. Antes, la ficha pide confirmar; solo al administrador le dice
+cuántos saldrán. Vuelven al validarlo de nuevo: los que están en el equipo del script suben solos
+en la corrida siguiente, y lo que se subió a mano y no esté ahí hay que subirlo de nuevo. Quitarla
+y perderla quedan en el historial de cambios, con cuántos comprobantes salieron. Mientras tenga
+facturas ligadas a sus pedidos, no se le quita la validación ni su RFC se cambia o se quita: se
+desligan antes o, para el RFC, se da de alta otro proveedor. En **Inicio → Cotizaciones** de la obra ve lo que está por pedir (renglones de requisiciones enviadas y artículos
 de la bolsa) y captura cada **cotización** en una sola pantalla: proveedor, fecha, condiciones y un
 precio sin IVA por cada cosa que cotizó, en la unidad de Opus o en una unidad de compra (los
 artículos de la bolsa, en su unidad). Cada renglón guarda unidad y factor.
@@ -541,33 +556,38 @@ El administrador sube los XML de las facturas, egresos y complementos de pago de
 empresas a la vez en **Subir facturas** (`compras:subir_facturas`, desde la bandeja de facturas;
 la facultad «Subir facturas» es suya y no se reparte entre roles), sueltos o en un ZIP tal cual.
 `compras.facturas.subir` lee cada XML con `cfdi.lector` y dice qué pasó con cada archivo; los de
-un ZIP llevan antes su nombre (`octubre.zip/A1532.xml`):
+un ZIP llevan antes su nombre (`octubre.zip/A1532.xml`).
+
+A la app solo llega un comprobante si su emisor es un **proveedor validado al que la empresa que
+lo recibe le emitió algún pedido**, aunque después se cerrara o se cancelara; no cuentan los pedidos
+por autorizar ni los rechazados (ADR 0033, `proveedores.permite`). La subida lo pregunta con el
+RFC del receptor y el del emisor, en mayúsculas y sin espacios, antes de guardar el XML en el bucket
+y sus filas, y es la misma para lo que sube el administrador y lo que sube el script: lo que no la
+cumple no se guarda. Cada archivo sale con uno de cuatro resultados:
 
 - **Nueva**: se guarda con todo lo que trae (`Comprobante`, sus conceptos con sus traslados y
   retenciones, sus CFDI relacionados y los documentos que paga) y su XML original en el bucket,
   en la empresa de su RFC receptor. Una factura queda **por ligar**.
-- **Guardada sin mostrar**: igual que una nueva, pero su emisor no es un proveedor registrado;
-  aparece en cuanto se registre su RFC. Al pie de **Facturas**, solo el administrador ve esos
-  emisores por RFC (el nombre de su factura más reciente, cuántas facturas y su importe con IVA
-  por moneda) y los da de alta como proveedores desde ahí (`compras:registrar_emisor`, con el
-  RFC y el nombre ya puestos), aunque no edite pedidos en ninguna obra. Si el nombre ya es de un
-  proveedor sin RFC, en lugar de rechazarlo le ofrece ponerle el RFC del emisor a ese proveedor;
-  si ese proveedor tiene otro RFC, se rechaza.
 - **Repetida**: el mismo UUID ya estaba; no se vuelve a guardar. Como la subida que la guardó
   pudo cortarse antes de terminar, si nunca se consultó en el SAT se consulta, y si es una
   factura por ligar que sustituye a una ligada, se liga sola como una nueva.
 - **Rechazada**, con su motivo, sin guardar nada ni tirar el resto de la subida: no es un CFDI
   4.0 (el motivo del lector), no es una factura, un egreso ni un complemento de pago (un traslado,
-  una nómina), el receptor no es una empresa del grupo, o un dato no cabe en su campo (se revisa
-  antes de guardar el XML en el bucket). De un ZIP se rechazan sin abrirse lo
-  que no es `.xml` y un ZIP de adentro; un ZIP dañado, o que descomprimido pesaría más de 100 MB,
+  una nómina), el receptor no es una empresa del grupo, su emisor no cumple la regla («Su emisor
+  no es un proveedor validado al que esa empresa le emitió algún pedido.»; se pregunta antes que
+  lo que no cabe) o un dato no cabe en su campo (se revisa antes de guardar el XML en el bucket).
+  De un ZIP se rechazan sin abrirse lo
+  que no es `.xml` y un ZIP de adentro; un ZIP dañado, o que descomprimido pesaría más de 40 MB,
   se rechaza entero. Si el bucket falla al guardar el XML, también se rechaza, con el motivo.
-- **Por reintentar**, solo en lo que sube el script: el receptor no es una empresa del grupo. El
-  script baja lo que recibe cada empresa de su configuración, así que casi siempre es un alta que
-  falta (o un RFC tecleado distinto): no se guarda nada y el script la reenvía la corrida
-  siguiente, hasta que se dé de alta. A mano, la misma factura sale rechazada.
+- **Por reintentar**, solo en lo que sube el script, por una de dos causas: el receptor no es una
+  empresa del grupo (el script baja lo que recibe cada empresa de su configuración, así que casi
+  siempre es un alta que falta, o un RFC tecleado distinto), o su emisor no cumple la regla. No se
+  guarda nada ni se toca el bucket. El script no envía lo de una empresa sin alta y deja en
+  resguardo lo que no cumple la regla: le llega solo si la lista cambió entre su pregunta y el
+  envío, y entonces lo deja en resguardo. A mano, la misma factura sale rechazada con el mismo
+  motivo.
 
-Una subida lleva a lo más 50 comprobantes, sumando los de cada ZIP: con uno más se rechaza entera
+Una subida lleva a lo más 20 comprobantes, sumando los de cada ZIP: con uno más se rechaza entera
 con un mensaje, sin guardar nada. Para que ese mensaje salga también con más de 100 archivos
 sueltos, Django acepta hasta 500 por envío (`DATA_UPLOAD_MAX_NUMBER_FILES` en
 `config/settings.py`). De cada XML se leen a lo más 2 MB y un byte: uno más pesado se rechaza sin
@@ -597,20 +617,38 @@ El script de facturas del SAT sube igual, sin sesión, por la entrada del script
 ver «Script de facturas del SAT». La pantalla dice cuándo se generó y se usó, y si ya no sirve
 porque quien lo generó ya no sube facturas. Si el bucket falla durante un envío del script, la
 entrada no rechaza los XML: contesta 503 sin guardar ninguno, y el script los reenvía la noche
-siguiente, como todo lo que no le llega con 200 y lo que le llega por reintentar. Lo que queda
-por reintentar cuenta como falla de esa noche en el estado para el aviso. Un envío sin archivos
-contesta 400 con los RFC de las empresas de la app: con ellos «revisar la instalación» nombra la
-empresa de la configuración que falta dar de alta en Administración › Empresas.
+siguiente, como todo lo que no le llega con 200. Un envío sin archivos es la pregunta con que el
+script empieza cada subida: contesta 400 con los RFC de las empresas de la app, los pares (RFC de
+la empresa, RFC del proveedor) de cada proveedor validado con RFC al que esa empresa le emitió
+algún pedido y los UUID de los comprobantes que guarda; ni facturas, ni nombres, ni importes, y no
+guarda nada más que el uso del token. Con los pares, el script sube solo lo que cumple la regla;
+con los UUID, vuelve a evaluar lo que dio por entregado y la app ya no guarda (salvo lo que
+contestó «rechazada»), y lo sube si su emisor ya cumple; con las empresas, «revisar la
+instalación» nombra la de la configuración que falta dar de alta en Administración › Empresas, y
+el script no envía lo suyo, que cuenta por reintentar y como falla de esa noche en el estado para
+el aviso. Si la pregunta no tiene respuesta o la app rechaza el token, el script no envía nada esa
+noche.
 
-**Bandeja de facturas.** «Facturas», en el menú general, con la cuenta de las por ligar de todas
-las empresas (sin las canceladas en el SAT ni las sustituidas por otra, que siguen en la lista,
-marcadas). La abre quien edita
-pedidos y ve costos en alguna obra, o el administrador (`acceso.FACTURAS`); es de la empresa, no
-de una obra, y muestra los importes a quien la abre (ADR 0002). Por empresa, con su cuenta, y en
-cuatro pestañas: por ligar, ligadas, no son de pedido, y egresos y complementos de pago. Solo
-muestra los de proveedores registrados (`compras.bandeja`), y sus acciones dan 404 a uno de un
-emisor sin registrar. A la izquierda la lista y a la derecha el detalle de la elegida: sus datos,
-sus conceptos, su estatus si no es vigente y, si está por ligar, los pedidos que se le proponen.
+**Bandeja de facturas.** «Facturas», en el menú general, con la cuenta de las por ligar que ve
+quien mira, de todas las empresas (sin las canceladas en el SAT ni las sustituidas por otra, que
+siguen en la lista, marcadas). La abre quien edita pedidos y ve costos en alguna obra, o el
+administrador (`acceso.FACTURAS`); es de la empresa, no de una obra, y muestra los importes a
+quien la abre (ADR 0002). Por empresa, con su cuenta, y en cuatro pestañas: por ligar, ligadas, no
+son de pedido, y egresos y complementos de pago. Cada comprobante lo ve quien liga en alguna obra
+donde esa empresa le emitió un pedido a su proveedor (también si después se cerró o se canceló;
+no uno por autorizar ni rechazado), y el administrador los ve todos (`bandeja.visibles`; ADR 0002,
+enmienda del 2026-12-15). Lo que quien mira no ve no sale ni cuenta en ninguna pestaña, empresa ni
+en el menú; sus acciones, y el detalle pedido en la dirección, dan 404, como lo que no existe. De
+un egreso o un complemento de pago, la factura relacionada que no ve sale solo con su UUID. Arriba,
+«Última corrida del script»: la última vez que el script usó el token vigente, la misma para todos.
+Junto a la empresa, el filtro «Proveedor» (`bandeja.proveedores_de`): los proveedores con
+comprobantes que quien mira ve en esa empresa, por nombre y con cuántas facturas esperan que alguien
+las ligue; «Todos», sin elegir. Con uno elegido, las cuatro pestañas, sus cuentas, las de las
+empresas y la siguiente que espera son solo de él (la del menú, no); el filtro viaja con las ligas
+de la bandeja y con lo que contestan sus acciones, y al cambiar de empresa se queda si ese
+proveedor tiene ahí comprobantes que quien mira ve. Uno que no ve en esa empresa vale como «Todos».
+A la izquierda la lista y a la derecha el detalle de la elegida: sus datos, sus conceptos, su
+estatus si no es vigente y, si está por ligar, los pedidos que se le proponen.
 
 - **Ligar** (`facturas.ligar`): a los pedidos emitidos o cerrados de su proveedor y su empresa en
   las obras donde quien mira edita pedidos y ve costos, del más parecido al menos por lo que les

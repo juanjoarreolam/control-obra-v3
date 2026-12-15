@@ -5,17 +5,24 @@ administrador (`acceso.FACTURAS`). Liga quien las edita en alguna obra; a qué p
 `facturas.ligar` por la obra de cada uno. Marca «no es de pedido» y regresa a por ligar quien
 liga en alguna obra; desliga solo quien liga en la obra del pedido. «Saltar» es una liga a la
 siguiente que espera: no cambia nada. «Revisar estatus» en el SAT lo pulsa quien ve el detalle:
-quien abre la bandeja. Cada acción busca la factura entre las que la bandeja muestra
-(`bandeja.mostrados`): la de un emisor sin registrar da 404. «Subir facturas», de todas las
-empresas a la vez: del
-administrador (`acceso.SUBEN_FACTURAS`), que no se reparte entre roles; se llega desde la bandeja.
-Ahí mismo maneja el token del script. Con esa misma facultad ve, al pie de la bandeja, los
-emisores sin registrar y abre su alta como proveedor («Registrar como proveedor»), aunque no edite
+quien abre la bandeja. Cada quien ve en ella solo sus comprobantes (`bandeja.visibles`), y cada
+acción busca el suyo entre ellos: uno que no ve da 404, como uno que no hay, para que la dirección
+no sirva de atajo ni delate que existe. Uno que salió de la app mientras la acción esperaba su
+candado (su proveedor perdió la validación) también da 404 (`_404_si_salio_de_la_app`: ligar,
+marcar, regresar y desligar). «Revisar estatus» no toma candado: si sale mientras se consulta el
+SAT, la respuesta no se guarda (`facturas.revisar_estatus`) y vuelve a la bandeja, que ya no lo
+tiene.
+«Subir facturas», de todas las empresas a la vez: del administrador (`acceso.SUBEN_FACTURAS`),
+que no se reparte entre roles; se llega desde la bandeja. Ahí mismo maneja el token del script.
+Con esa misma facultad ve, al pie de la bandeja, los proveedores por validar, aunque no edite
 pedidos en ninguna obra.
 
 La entrada del script (ADR 0025) sube como «Subir facturas», sin sesión: con el token en la
-cabecera `Authorization: Bearer …`, y contesta en JSON.
+cabecera `Authorization: Bearer …`, y contesta en JSON. Un envío sin archivos es la pregunta del
+script (ADR 0033): lo único que el token lee de la app, sin facturas, nombres ni importes.
 """
+
+import functools
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_not_required
@@ -28,46 +35,63 @@ from django.views.decorators.http import require_POST
 
 from compras import acceso, cuadre, facturas, proveedores, token_del_script
 from compras import bandeja as bandeja_de_facturas
-from compras.forms import FormularioDeProveedor
-from compras.models import Comprobante, Empresa, Pedido, SituacionDeLaFactura, TipoDeComprobante
+from compras.models import (
+    Comprobante,
+    Empresa,
+    Pedido,
+    Proveedor,
+    SituacionDeLaFactura,
+    TipoDeComprobante,
+)
 from cuentas import enviados
 
 
 def bandeja(request):
     """La bandeja de una empresa (`?empresa=`; sin ella, la primera), en una pestaña
-    (`?pestana=`; sin ella, por ligar), con el detalle de una factura (`?factura=`; sin ella o
-    si no está en la lista, la primera que espera y, si ninguna espera, la primera:
-    `bandeja.primera`)."""
-    liga = acceso.FACTURAS.exigir_en_alguna(request.user)
-    empresas = bandeja_de_facturas.empresas()
-    empresa = _empresa_pedida(empresas, request.GET.get("empresa"))
+    (`?pestana=`; sin ella, por ligar), con lo que ve quien mira (`bandeja.visibles`), de un
+    proveedor (`?proveedor=`; sin él, o si no es uno del selector de esa empresa, de todos:
+    `bandeja.proveedores_de`) y el detalle de una factura (`?factura=`; sin ella o si no está
+    en la lista, la primera que espera y, si ninguna espera, la primera: `bandeja.primera`). 404
+    si pide una factura que no ve."""
+    quien = request.user
+    liga = acceso.FACTURAS.exigir_en_alguna(quien)
+    pedida = _factura_pedida(quien, request.GET.get("factura"))
+    empresa = _empresa_pedida(list(Empresa.objects.all()), request.GET.get("empresa"))
+    del_selector = bandeja_de_facturas.proveedores_de(quien, empresa) if empresa else []
+    proveedor = _proveedor_pedido(del_selector, request.GET.get("proveedor"))
     pestana = bandeja_de_facturas.PESTANAS.get(request.GET.get("pestana", "por_ligar"))
     if pestana is None:
         raise Http404
     contexto = {
-        "empresas": empresas,
+        "empresas": bandeja_de_facturas.empresas(quien, proveedor),
         "empresa": empresa,
         "pestana": pestana,
-        "ultima_subida": bandeja_de_facturas.ultima_subida(),
-        "sube": acceso.SUBEN_FACTURAS.en_alguna(request.user),
+        "proveedores": del_selector,
+        "proveedor": proveedor,
+        # Lo que cada liga de la bandeja agrega a su dirección para conservar el filtro.
+        "con_el_proveedor": _con_el_proveedor(proveedor),
+        "ultima_corrida": token_del_script.ultima_corrida(),
+        "sube": acceso.SUBEN_FACTURAS.en_alguna(quien),
         "liga": liga,  # en alguna obra: marca y regresa a por ligar
     }
-    if contexto["sube"]:  # al pie, solo para quien sube: los emisores sin registrar
-        contexto["sin_registrar"] = bandeja_de_facturas.sin_registrar()
+    if contexto["sube"]:  # al pie, solo para el administrador: los proveedores por validar
+        contexto["por_validar"] = list(proveedores.por_validar())
 
     if empresa is None:
         return render(request, "compras/facturas.html", contexto)
 
-    cuentas = bandeja_de_facturas.cuentas(empresa)
+    # El aviso para compras: en las cuatro pestañas, aunque no haya comprobantes que mostrar. No
+    # sigue el filtro: es de los proveedores de los que no llega nada.
+    contexto["sin_comprobantes"] = bandeja_de_facturas.sin_comprobantes(quien, empresa)
+    cuentas = bandeja_de_facturas.cuentas(quien, empresa, proveedor)
     contexto["pestanas"] = [(p, cuentas[p.clave]) for p in bandeja_de_facturas.PESTANAS.values()]
-    comprobantes = bandeja_de_facturas.de(empresa, pestana)
+    comprobantes = bandeja_de_facturas.de(quien, empresa, pestana, proveedor)
     if not pestana.de_facturas:
-        contexto["egresos_y_pagos"] = bandeja_de_facturas.egresos_y_pagos(comprobantes)
+        contexto["egresos_y_pagos"] = bandeja_de_facturas.egresos_y_pagos(quien, comprobantes)
         return render(request, "compras/facturas.html", contexto)
 
     lista = cuadre.con_sustituta(comprobantes)  # cada una, marcada si otra la sustituye
-    pedida = request.GET.get("factura")
-    elegida = next((f for f in lista if str(f.pk) == pedida), bandeja_de_facturas.primera(lista))
+    elegida = next((f for f in lista if f.pk == pedida), bandeja_de_facturas.primera(lista))
     contexto |= {
         "facturas": lista,
         "elegida": elegida,
@@ -76,22 +100,39 @@ def bandeja(request):
     if elegida is not None and elegida.situacion == SituacionDeLaFactura.POR_LIGAR:
         # Una cancelada en el SAT o sustituida ya no se liga: no se le proponen pedidos.
         contexto["propuestos"] = (
-            None if cuadre.ya_no_cuenta(elegida) else facturas.propuestos(request.user, elegida)
+            None if cuadre.ya_no_cuenta(elegida) else facturas.propuestos(quien, elegida)
         )
-        contexto["saltar"] = bandeja_de_facturas.siguiente(elegida)
+        contexto["saltar"] = bandeja_de_facturas.siguiente(quien, elegida, proveedor)
     if elegida is not None and elegida.pedido_id:
-        contexto["abre_el_pedido"] = acceso.PEDIDOS.abre(request.user, elegida.pedido.obra)
-        contexto["desliga"] = acceso.FACTURAS.edita(request.user, elegida.pedido.obra)
+        contexto["abre_el_pedido"] = acceso.PEDIDOS.abre(quien, elegida.pedido.obra)
+        contexto["desliga"] = acceso.FACTURAS.edita(quien, elegida.pedido.obra)
     return render(request, "compras/facturas.html", contexto)
 
 
+def _404_si_salio_de_la_app(accion):
+    """La acción sobre un comprobante que salió de la app mientras esperaba su candado
+    (`facturas` ya no lo encuentra al tomarlo: su proveedor perdió la validación) contesta 404,
+    como uno que no hay, y no 500. Para las que lo toman: ligar, marcar, regresar y desligar."""
+
+    @functools.wraps(accion)
+    def envuelta(request, pk):
+        try:
+            return accion(request, pk)
+        except Comprobante.DoesNotExist:
+            raise Http404 from None
+
+    return envuelta
+
+
 @require_POST
+@_404_si_salio_de_la_app
 def ligar_factura(request, pk):
     """Liga la factura al pedido elegido (`pedido`) y pasa a la siguiente que espera de su
     empresa (`bandeja.siguiente`); si se rechaza, vuelve a ella con el motivo."""
     acceso.FACTURAS.exigir_en_alguna(request.user, envia=True)
-    factura = get_object_or_404(bandeja_de_facturas.mostrados(), pk=pk)
-    a_la_factura = _en_la_bandeja(factura, elegida=factura)
+    factura = get_object_or_404(bandeja_de_facturas.visibles(request.user), pk=pk)
+    proveedor = _proveedor_enviado(request, factura)
+    a_la_factura = _en_la_bandeja(factura, elegida=factura, proveedor=proveedor)
     pedido = enviados.elegido(Pedido.objects, request.POST.get("pedido"))
     if pedido is None:
         messages.error(request, "Elige el pedido al que se liga la factura.")
@@ -102,52 +143,60 @@ def ligar_factura(request, pk):
         messages.error(request, str(rechazo))
         return redirect(a_la_factura)
     messages.success(request, f"Ligaste la factura {factura.folio_mostrado} al {pedido}.")
-    return redirect(_en_la_bandeja(factura, elegida=bandeja_de_facturas.siguiente(factura)))
+    siguiente = bandeja_de_facturas.siguiente(request.user, factura, proveedor)
+    return redirect(_en_la_bandeja(factura, elegida=siguiente, proveedor=proveedor))
 
 
 @require_POST
+@_404_si_salio_de_la_app
 def marcar_factura(request, pk):
     """Marca la factura como «no es de pedido», sin motivo, y pasa a la siguiente que espera de su
     empresa (`bandeja.siguiente`); si se rechaza, vuelve a ella con el motivo. La marca quien liga
     en alguna obra."""
     acceso.FACTURAS.exigir_en_alguna(request.user, envia=True)
-    factura = get_object_or_404(bandeja_de_facturas.mostrados(), pk=pk)
+    factura = get_object_or_404(bandeja_de_facturas.visibles(request.user), pk=pk)
+    proveedor = _proveedor_enviado(request, factura)
     try:
         facturas.marcar(request.user, factura)
     except facturas.FacturaRechazada as rechazo:
         messages.error(request, str(rechazo))
-        return redirect(_en_la_bandeja(factura, elegida=factura))
+        return redirect(_en_la_bandeja(factura, elegida=factura, proveedor=proveedor))
     messages.success(
         request, f"Marcaste la factura {factura.folio_mostrado} como «no es de pedido»."
     )
-    return redirect(_en_la_bandeja(factura, elegida=bandeja_de_facturas.siguiente(factura)))
+    siguiente = bandeja_de_facturas.siguiente(request.user, factura, proveedor)
+    return redirect(_en_la_bandeja(factura, elegida=siguiente, proveedor=proveedor))
 
 
 @require_POST
+@_404_si_salio_de_la_app
 def regresar_factura(request, pk):
     """Regresa a por ligar una factura marcada y vuelve a las que no son de pedido. La regresa
     quien liga en alguna obra."""
     acceso.FACTURAS.exigir_en_alguna(request.user, envia=True)
-    factura = get_object_or_404(bandeja_de_facturas.mostrados(), pk=pk)
+    factura = get_object_or_404(bandeja_de_facturas.visibles(request.user), pk=pk)
+    proveedor = _proveedor_enviado(request, factura)
     try:
         facturas.regresar(request.user, factura)
     except facturas.FacturaRechazada as rechazo:
         messages.error(request, str(rechazo))
     else:
         messages.success(request, f"Regresaste la factura {factura.folio_mostrado} a por ligar.")
-    return redirect(_en_la_bandeja(factura, "no_son_de_pedido"))
+    return redirect(_en_la_bandeja(factura, "no_son_de_pedido", proveedor=proveedor))
 
 
 @require_POST
+@_404_si_salio_de_la_app
 def desligar_factura(request, pk):
     """Desliga una factura de su pedido y vuelve a las ligadas. La desliga quien liga en la obra
     del pedido: 403 a otro."""
     acceso.FACTURAS.exigir_en_alguna(request.user, envia=True)
     factura = get_object_or_404(
-        bandeja_de_facturas.mostrados().select_related("pedido__obra"), pk=pk
+        bandeja_de_facturas.visibles(request.user).select_related("pedido__obra"), pk=pk
     )
     if factura.pedido is not None:
         acceso.FACTURAS.exigir(request.user, factura.pedido.obra, envia=True)
+    proveedor = _proveedor_enviado(request, factura)
     try:
         facturas.desligar(request.user, factura)
     except facturas.FacturaRechazada as rechazo:
@@ -156,7 +205,7 @@ def desligar_factura(request, pk):
         messages.success(
             request, f"Desligaste la factura {factura.folio_mostrado} del {factura.pedido}."
         )
-    return redirect(_en_la_bandeja(factura, "ligadas"))
+    return redirect(_en_la_bandeja(factura, "ligadas", proveedor=proveedor))
 
 
 @require_POST
@@ -167,10 +216,11 @@ def revisar_estatus_de_la_factura(request, pk):
     quien abre la bandeja de facturas: quien ve el detalle."""
     acceso.FACTURAS.exigir_en_alguna(request.user)
     factura = get_object_or_404(
-        bandeja_de_facturas.mostrados().select_related("empresa"),
+        bandeja_de_facturas.visibles(request.user).select_related("empresa"),
         pk=pk,
         tipo=TipoDeComprobante.FACTURA,
     )
+    proveedor = _proveedor_enviado(request, factura)
     revision = facturas.revisar_estatus_con_su_cadena(factura)
     folio = factura.folio_mostrado
     if revision.respondidos == revision.comprobantes:
@@ -193,7 +243,9 @@ def revisar_estatus_de_la_factura(request, pk):
             f"El SAT no respondió: el estatus de la factura {folio}{de_su_cadena} sigue como "
             f"estaba ({factura.estatus}).",
         )
-    return redirect(_en_la_bandeja(factura, _PESTANAS[factura.situacion], elegida=factura))
+    return redirect(
+        _en_la_bandeja(factura, _PESTANAS[factura.situacion], elegida=factura, proveedor=proveedor)
+    )
 
 
 def _en_lista(nombres: list[str]) -> str:
@@ -209,15 +261,49 @@ _PESTANAS = {
 }
 
 
-def _en_la_bandeja(factura: Comprobante, pestana: str = "", elegida=None) -> str:
-    """La bandeja de la empresa de `factura`, en `pestana` (sin ella, por ligar), con el detalle
-    de `elegida` (sin ella, de la primera que espera: `bandeja.primera`)."""
+def _en_la_bandeja(
+    factura: Comprobante, pestana: str = "", elegida=None, proveedor: Proveedor | None = None
+) -> str:
+    """La bandeja de la empresa de `factura`, en `pestana` (sin ella, por ligar), con el filtro
+    de `proveedor` (sin él, de todos) y el detalle de `elegida` (sin ella, de la primera que
+    espera: `bandeja.primera`)."""
     url = f"{reverse('compras:facturas')}?empresa={factura.empresa_id}"
     if pestana:
         url += f"&pestana={pestana}"
+    url += _con_el_proveedor(proveedor)
     if elegida is not None:
         url += f"&factura={elegida.pk}#detalle"
     return url
+
+
+def _factura_pedida(quien, pedida: str | None) -> int | None:
+    """El pk de la factura de `?factura=`; None si no pide ninguna. 404 si pide una que `quien` no
+    ve (`bandeja.visibles`), igual que si no hay ninguna con ese pk o no es un número."""
+    if not pedida:
+        return None
+    elegida = enviados.elegido(bandeja_de_facturas.visibles(quien), pedida)
+    if elegida is None:
+        raise Http404
+    return elegida.pk
+
+
+def _con_el_proveedor(proveedor: Proveedor | None) -> str:
+    """Lo que lleva la dirección de la bandeja para conservar el filtro de `proveedor`."""
+    return "" if proveedor is None else f"&proveedor={proveedor.pk}"
+
+
+def _proveedor_pedido(del_selector: list[Proveedor], pedido: str | None) -> Proveedor | None:
+    """El proveedor de `?proveedor=` si es uno del selector de la empresa (`del_selector`, de
+    `bandeja.proveedores_de`); si no lo pide, si no es un número, si no hay ninguno con ese pk o
+    si quien mira no ve nada suyo en esa empresa, None: «Todos», sin error."""
+    return next((p for p in del_selector if str(p.pk) == pedido), None)
+
+
+def _proveedor_enviado(request, factura: Comprobante) -> Proveedor | None:
+    """El filtro con que se pulsó una acción del detalle de `factura` (`proveedor` en lo que
+    envía), como lo lee la bandeja: para volver a ella con él."""
+    del_selector = bandeja_de_facturas.proveedores_de(request.user, factura.empresa)
+    return _proveedor_pedido(del_selector, request.POST.get("proveedor"))
 
 
 def _empresa_pedida(empresas, pedida: str | None):
@@ -266,47 +352,6 @@ def _pantalla(request, **contexto):
     )
 
 
-def registrar_emisor(request, rfc):
-    """El alta como proveedor de un emisor sin registrar, con el RFC y el nombre de su factura
-    más reciente ya puestos. Es de quien ve los emisores sin registrar (`acceso.SUBEN_FACTURAS`),
-    aunque no edite pedidos en ninguna obra. Si el nombre ya es de un proveedor sin RFC, no se
-    rechaza: se le ofrece ponerle el RFC del emisor a ese proveedor (`ponerle_el_rfc` en lo que
-    envía), sin dar de alta otro. Al darlo de alta o ponerle el RFC vuelve a la bandeja, donde
-    sus facturas ya aparecen."""
-    acceso.exigir_que_suba_facturas(request.user)
-    emisor = next(iter(bandeja_de_facturas.sin_registrar(rfc)), None)
-    if emisor is None:
-        raise Http404
-    form = FormularioDeProveedor(
-        request.POST or None, initial={"nombre": emisor.nombre, "rfc": emisor.rfc}
-    )
-    sin_rfc = None
-    if request.method == "POST" and form.is_valid():
-        sin_rfc = proveedores.sin_rfc(form.cleaned_data["nombre"])
-        try:
-            if sin_rfc is None:
-                proveedor = proveedores.dar_de_alta(
-                    request.user,
-                    form.cleaned_data["nombre"],
-                    correo=form.cleaned_data["correo"],
-                    rfc=form.cleaned_data["rfc"],
-                )
-                hecho = f"{proveedor} dado de alta."
-            elif "ponerle_el_rfc" in request.POST:
-                proveedores.ponerle_el_rfc(request.user, sin_rfc, emisor.rfc)
-                hecho = f"{sin_rfc} ya tiene el RFC {emisor.rfc}."
-            else:  # se le ofrece ponerle el RFC
-                hecho = None
-        except proveedores.ProveedorRechazado as error:
-            form.add_error(error.campo, str(error))
-        else:
-            if hecho:
-                messages.success(request, hecho)
-                return redirect("compras:facturas")
-    contexto = {"emisor": emisor, "form": form, "sin_rfc": sin_rfc}
-    return render(request, "compras/registrar_emisor.html", contexto)
-
-
 @csrf_exempt  # sin sesión ni cookie: su defensa es el token
 @login_not_required
 @require_POST
@@ -314,8 +359,9 @@ def entrada_del_script(request):
     """Sube como «Subir facturas», a nombre de quien generó el token. Sin token, o con uno que no
     es el vigente, 401 sin leer nada más. Si el almacenamiento falla, 503 con el motivo y sin
     guardar nada: el script reintenta la noche siguiente lo que no llega con 200. Un envío sin
-    archivos es la prueba de «Revisar la instalación»: 400, con los RFC de las empresas de la
-    app."""
+    archivos es la pregunta con que el script empieza cada subida, y la prueba de «Revisar la
+    instalación»: 400, con lo que el script puede leer de la app (`_lo_que_lee_el_script`), sin
+    guardar ni anotar nada más que el uso del token."""
     token = token_del_script.autenticar(_token_de(request))
     if token is None:
         respuesta = JsonResponse(
@@ -328,8 +374,7 @@ def entrada_del_script(request):
     except facturas.SubidaInterrumpida as interrupcion:
         return JsonResponse({"error": str(interrupcion)}, status=503)
     if error == _SIN_ARCHIVOS:
-        rfcs = Empresa.objects.order_by("rfc").values_list("rfc", flat=True)
-        return JsonResponse({"error": error, "empresas": list(rfcs)}, status=400)
+        return JsonResponse({"error": error, **_lo_que_lee_el_script()}, status=400)
     if error:
         return JsonResponse({"error": error}, status=400)
     return JsonResponse(
@@ -345,6 +390,19 @@ def entrada_del_script(request):
             ]
         }
     )
+
+
+def _lo_que_lee_el_script() -> dict[str, list]:
+    """Los RFC de las empresas de la app; los pares (RFC de la empresa, RFC del proveedor) de los
+    que el script sube comprobantes (`proveedores.pares_permitidos`), y los UUID de los
+    comprobantes que la app guarda, para que vuelva a evaluar lo que dio por entregado y la app ya
+    no tiene (ADR 0033). Cada lista en orden."""
+    return {
+        "empresas": sorted(Empresa.objects.values_list("rfc", flat=True)),
+        "pares": [list(par) for par in proveedores.pares_permitidos()],
+        # En mayúsculas, como el lector los lee del timbre.
+        "uuids": sorted(Comprobante.objects.values_list("uuid", flat=True)),
+    }
 
 
 def _token_de(request) -> str:

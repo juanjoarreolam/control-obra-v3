@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from django.utils import timezone
 
-from compras import empresas, facturas, proveedores
+from compras import empresas, facturas
 from compras.models import (
     CfdiRelacionado,
     Comprobante,
@@ -27,6 +27,7 @@ from compras.models import (
 from compras.tests.cfdis import EMISOR, RECEPTOR, en_zip, facturas_distintas, xml
 from cuentas.models import Cambio
 from obras.tests.utiles import crear_administrador, crear_usuario
+from tests.proveedores_validados import proveedor_validado
 
 pytestmark = pytest.mark.django_db
 
@@ -47,9 +48,10 @@ def demo(admin):
 
 
 @pytest.fixture
-def rosales(admin):
-    """La emisora de los XML de prueba, registrada como proveedor."""
-    return proveedores.dar_de_alta(admin, "María Rosales Gómez", rfc=EMISOR)
+def rosales(admin, demo):
+    """La emisora de los XML de prueba: proveedor validado, con un pedido emitido de la Obra
+    Demo."""
+    return proveedor_validado(demo, EMISOR, "María Rosales Gómez", quien=admin)
 
 
 def test_un_ingreso_queda_como_factura_nueva_por_ligar_con_todo_lo_que_trae(
@@ -150,6 +152,7 @@ def test_cada_factura_cae_en_la_empresa_de_su_rfc_receptor(
     admin, demo, rosales, archivos_en_memoria
 ):
     robledo = empresas.dar_de_alta(admin, "Constructora Robledo", clave="CA", rfc="CAA010101AB1")
+    proveedor_validado(robledo, EMISOR, quien=admin)
     a_robledo = xml("ingreso", uuid="a7d2e4b9-1c3f-4e6a-8b5d-2f9c0e1a4b73", receptor="caa010101ab1")
 
     resultados = facturas.subir(admin, [("demo.xml", INGRESO), ("robledo.xml", a_robledo)])
@@ -203,32 +206,26 @@ def test_un_egreso_y_un_complemento_de_pago_se_guardan_con_sus_relacionados_y_lo
     assert pago.conceptos.get().descripcion == "Pago"
 
 
-def test_la_factura_de_un_emisor_que_no_es_proveedor_se_guarda_sin_mostrar_con_todo_lo_que_trae(
+def test_la_factura_de_un_emisor_que_no_es_proveedor_no_se_guarda_ni_llega_al_bucket(
     admin, demo, rosales, archivos_en_memoria
 ):
-    sin_registrar = xml("ingreso", uuid="a7d2e4b9-1c3f-4e6a-8b5d-2f9c0e1a4b73", emisor=OTRO)
+    del_otro = xml("ingreso", uuid="a7d2e4b9-1c3f-4e6a-8b5d-2f9c0e1a4b73", emisor=OTRO)
     # El RFC del proveedor se reconoce aunque el XML lo traiga en minúsculas (control).
     de_rosales = xml("ingreso", emisor="rogm750312k45")
 
-    del_otro, registrada = facturas.subir(
-        admin, [("G77.xml", sin_registrar), ("A1532.xml", de_rosales)]
-    )
+    rechazada, validada = facturas.subir(admin, [("G77.xml", del_otro), ("A1532.xml", de_rosales)])
 
-    assert (del_otro.archivo, del_otro.que_paso) == ("G77.xml", facturas.QuePaso.SIN_MOSTRAR)
-    assert "no es un proveedor registrado (RFC GOPJ800101AB3)" in del_otro.motivo
-    assert (registrada.que_paso, registrada.motivo) == (facturas.QuePaso.NUEVA, "")
-    factura = Comprobante.objects.get(uuid="A7D2E4B9-1C3F-4E6A-8B5D-2F9C0E1A4B73")
-    assert del_otro.comprobante == factura
-    assert (factura.rfc_emisor, factura.empresa) == ("GOPJ800101AB3", demo)
-    assert factura.situacion == SituacionDeLaFactura.POR_LIGAR
-    assert [
-        (c.descripcion, c.importe, [i.importe for i in c.impuestos.all()])
-        for c in factura.conceptos.all()
-    ] == [
-        ("Cemento gris CPC 30 R, bulto de 50 kg", D("8620.00"), [D("1310.24"), D("102.36")]),
-        ("Agua purificada, garrafón de 20 L", D("456.00"), [D("0"), D("5.70")]),
-    ]
-    assert archivos_en_memoria.objetos[factura.xml] == sin_registrar
+    assert (rechazada.archivo, rechazada.que_paso, rechazada.comprobante) == (
+        "G77.xml",
+        facturas.QuePaso.RECHAZADA,
+        None,
+    )
+    assert rechazada.motivo == facturas.NO_CUMPLE_LA_REGLA
+    assert OTRO not in rechazada.motivo
+    assert (validada.que_paso, validada.motivo) == (facturas.QuePaso.NUEVA, "")
+    assert list(Comprobante.objects.values_list("rfc_emisor", flat=True)) == [EMISOR]
+    assert not ConceptoDelComprobante.objects.exclude(comprobante=validada.comprobante).exists()
+    assert list(archivos_en_memoria.objetos.values()) == [de_rosales]
 
 
 def _filas():
@@ -292,12 +289,9 @@ def test_cada_subida_deja_un_renglon_en_el_historial_con_cuantos_archivos_tuvo_c
     assert lote.quien == admin
     # Cifras distintas en cada lugar, para que no pase con dos cuentas cambiadas de lugar.
     assert lote.descripcion == (
-        "Subió 6 archivos de facturas: 3 nuevas, 1 guardada sin mostrar, 2 repetidas y "
-        "0 rechazadas."
+        "Subió 6 archivos de facturas: 3 nuevas, 2 repetidas y 1 rechazada."
     )
-    assert una.descripcion == (
-        "Subió 1 archivo de facturas: 0 nuevas, 0 guardadas sin mostrar, 0 repetidas y 1 rechazada."
-    )
+    assert una.descripcion == "Subió 1 archivo de facturas: 0 nuevas, 0 repetidas y 1 rechazada."
 
 
 def test_un_archivo_que_no_se_lee_no_tira_la_subida(admin, demo, rosales, archivos_en_memoria):
@@ -435,12 +429,12 @@ def test_de_un_zip_cada_xml_tiene_el_mismo_resultado_que_si_se_subiera_suelto(
     admin, demo, rosales, archivos_en_memoria
 ):
     facturas.subir(admin, [("A1532.xml", INGRESO)])
-    sin_registrar = xml("ingreso", uuid="a7d2e4b9-1c3f-4e6a-8b5d-2f9c0e1a4b73", emisor=OTRO)
+    del_otro = xml("ingreso", uuid="a7d2e4b9-1c3f-4e6a-8b5d-2f9c0e1a4b73", emisor=OTRO)
     paquete = en_zip(
         ("octubre/", b""),  # una carpeta no es un archivo: no da renglón
         ("octubre/NC88.xml", xml("egreso")),
         ("octubre/copia de A1532.XML", INGRESO),
-        ("G77.xml", sin_registrar),
+        ("G77.xml", del_otro),
         ("A1498.xml", _cfdi_33("b3e8d1a6-9c2f-4a5b-8e7d-6f0a2c9b1e47")),
     )
 
@@ -450,12 +444,7 @@ def test_de_un_zip_cada_xml_tiene_el_mismo_resultado_que_si_se_subiera_suelto(
     assert [(r.archivo, r.que_paso, r.motivo) for r in resultados] == [
         ("octubre.zip/octubre/NC88.xml", facturas.QuePaso.NUEVA, ""),
         ("octubre.zip/octubre/copia de A1532.XML", facturas.QuePaso.REPETIDA, ""),
-        (
-            "octubre.zip/G77.xml",
-            facturas.QuePaso.SIN_MOSTRAR,
-            "El emisor no es un proveedor registrado (RFC GOPJ800101AB3): se muestra en cuanto "
-            "se registre.",
-        ),
+        ("octubre.zip/G77.xml", facturas.QuePaso.RECHAZADA, facturas.NO_CUMPLE_LA_REGLA),
         (
             "octubre.zip/A1498.xml",
             facturas.QuePaso.RECHAZADA,
@@ -463,15 +452,15 @@ def test_de_un_zip_cada_xml_tiene_el_mismo_resultado_que_si_se_subiera_suelto(
         ),
         ("P41.xml", facturas.QuePaso.NUEVA, ""),
     ]
-    egreso, repetida, del_otro = (r.comprobante for r in resultados[:3])
+    egreso, repetida = (r.comprobante for r in resultados[:2])
     assert repetida.uuid == "5F3C9A1E-7B2D-4C8E-9A41-0D6E2B7C3F18"
-    assert (egreso.relacionados.count(), del_otro.conceptos.count()) == (4, 2)
-    # En el bucket queda el XML de cada comprobante, no el ZIP.
+    assert egreso.relacionados.count() == 4
+    # En el bucket queda el XML de cada comprobante guardado, no el ZIP.
     assert archivos_en_memoria.objetos[egreso.xml] == xml("egreso")
-    assert archivos_en_memoria.objetos[del_otro.xml] == sin_registrar
-    assert len(archivos_en_memoria.objetos) == 4  # el de antes, los dos del ZIP y el pago
+    assert del_otro not in archivos_en_memoria.objetos.values()
+    assert len(archivos_en_memoria.objetos) == 3  # el de antes, el egreso del ZIP y el pago
     assert Cambio.objects.first().descripcion == (
-        "Subió 5 archivos de facturas: 2 nuevas, 1 guardada sin mostrar, 1 repetida y 1 rechazada."
+        "Subió 5 archivos de facturas: 2 nuevas, 1 repetida y 2 rechazadas."
     )
 
 
@@ -585,28 +574,31 @@ def _con_relleno(xml_: bytes, pesa: int) -> bytes:
     return paquete.getvalue()
 
 
+# El tope de un ZIP descomprimido: 20 comprobantes de los 2 MB más grandes que lee el lector.
+CUARENTA_MEGAS = 41_943_040  # 20 por 2 097 152 bytes
+
+
 def test_un_zip_que_descomprimido_rebasa_el_tope_se_rechaza_sin_abrirse(
     admin, demo, rosales, archivos_en_memoria
 ):
-    cien_megas = 100 * 2**20
     a1498 = xml("ingreso", uuid="b3e8d1a6-9c2f-4a5b-8e7d-6f0a2c9b1e47")
+    no_se_abrio = "Descomprimido pesa más de 40 MB: no se abrió."
 
     resultados = facturas.subir(
         admin,
         [
-            ("pesado.zip", _con_relleno(INGRESO, cien_megas + 1)),
-            ("justo.zip", _con_relleno(a1498, cien_megas)),
+            ("pesado.zip", _con_relleno(INGRESO, CUARENTA_MEGAS + 1)),
+            ("sesenta.zip", _con_relleno(INGRESO, 60 * 2**20)),
+            ("justo.zip", _con_relleno(a1498, CUARENTA_MEGAS)),
         ],
     )
 
     assert [(r.archivo, r.que_paso, r.motivo) for r in resultados] == [
         # Su XML no se leyó: si no, se habría guardado.
-        (
-            "pesado.zip",
-            facturas.QuePaso.RECHAZADA,
-            "Descomprimido pesa más de 100 MB: no se abrió.",
-        ),
-        # Con 100 MB justos sí se abre (control).
+        ("pesado.zip", facturas.QuePaso.RECHAZADA, no_se_abrio),
+        # Con el tope de antes, de 100 MB, se habría abierto.
+        ("sesenta.zip", facturas.QuePaso.RECHAZADA, no_se_abrio),
+        # Con 40 MB justos sí se abre (control).
         ("justo.zip/factura.xml", facturas.QuePaso.NUEVA, ""),
         (
             "justo.zip/relleno.txt",
@@ -619,24 +611,24 @@ def test_un_zip_que_descomprimido_rebasa_el_tope_se_rechaza_sin_abrirse(
     ]
 
 
-def test_51_comprobantes_sueltos_y_en_zip_rechazan_la_subida_entera_y_50_si_se_guardan(
+def test_21_comprobantes_sueltos_y_en_zip_rechazan_la_subida_entera_y_20_si_se_guardan(
     admin, demo, rosales, archivos_en_memoria
 ):
     antes = Cambio.objects.count()
     # Lo que de un ZIP no se abre no cuenta: no es un comprobante.
-    lote = en_zip(*facturas_distintas(30, 51), ("leeme.txt", b"hola"), ("viejo.zip", b"PK"))
+    lote = en_zip(*facturas_distintas(10, 21), ("leeme.txt", b"hola"), ("viejo.zip", b"PK"))
 
     with pytest.raises(facturas.SubidaRechazada) as rechazo:
-        facturas.subir(admin, [*facturas_distintas(0, 30), ("lote.zip", lote)])
+        facturas.subir(admin, [*facturas_distintas(0, 10), ("lote.zip", lote)])
 
     assert str(rechazo.value) == (
-        "Una subida lleva a lo más 50 comprobantes y esta trae 51: no se guardó ninguno."
+        "Una subida lleva a lo más 20 comprobantes y esta trae 21: no se guardó ninguno."
     )
     assert not Comprobante.objects.exists()
     assert not archivos_en_memoria.objetos
     assert Cambio.objects.count() == antes
-    # Con uno suelto menos, son 50 y se guardan los 50 (control).
-    resultados = facturas.subir(admin, [*facturas_distintas(1, 30), ("lote.zip", lote)])
-    assert [r.que_paso for r in resultados].count(facturas.QuePaso.NUEVA) == 50
-    assert Comprobante.objects.count() == len(archivos_en_memoria.objetos) == 50
+    # Con uno suelto menos, son 20 y se guardan los 20 (control).
+    resultados = facturas.subir(admin, [*facturas_distintas(1, 10), ("lote.zip", lote)])
+    assert [r.que_paso for r in resultados].count(facturas.QuePaso.NUEVA) == 20
+    assert Comprobante.objects.count() == len(archivos_en_memoria.objetos) == 20
     assert Cambio.objects.count() == antes + 1

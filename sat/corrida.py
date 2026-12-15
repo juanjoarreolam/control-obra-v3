@@ -1,7 +1,7 @@
 """La corrida de madrugada, en la cuenta de Windows del script: baja del SAT las facturas
-recibidas (`sat.descarga`), sube a la app lo que aún no le ha contestado (`sat.subida`) y deja el
-estado para el aviso (`sat.aviso`). Lo de las dos primeras queda en una sola sección del registro
-de corridas.
+recibidas (`sat.descarga`), sube a la app lo que la regla le deja subir y aún no le ha contestado
+(`sat.subida`; lo demás queda en resguardo) y deja el estado para el aviso (`sat.aviso`). Lo de
+las dos primeras queda en una sola sección del registro de corridas.
 
 Si la descarga entera no corre (su estado no se lee, algo que no se esperaba), la subida corre
 igual, y al revés; lo que no corrió queda en el estado como falla de cada empresa o de la app, y

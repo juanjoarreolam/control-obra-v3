@@ -4,7 +4,7 @@ El SAT le da a cada empresa del grupo todo lo que recibió: además de las factu
 
 - La validación es una por proveedor, pide su RFC y vale para todas las empresas; la regla del pedido es por empresa. La da y la quita el administrador, y queda en el historial de cambios. Se quita solo mientras el proveedor no tenga facturas ligadas.
 - El RFC lo sigue capturando compras. Cambiarlo o quitarlo le quita la validación.
-- Sin validación, lo del proveedor sale de la app. Vuelve a resguardo lo que está en el equipo del script; lo que se subió a mano y no está ahí se borra, y hay que volver a subirlo.
+- Sin validación, lo del proveedor sale de la app. Vuelve a resguardo lo que está en el equipo del script; lo que se subió a mano y no está ahí se borra, y hay que volver a subirlo. Lo saca `compras.proveedores` (`_sacar_de_la_app`, para quitar la validación y para el cambio de RFC), y no `compras.facturas` como proponía la spec #110: desde la enmienda del 2026-11-14 al ADR 0010, `proveedores` no importa `facturas`. La purga del despliegue repite el borrado con sus modelos históricos.
 - Los comprobantes de los contratistas no llegan, salvo que el contratista también esté dado de alta como proveedor validado al que esa empresa le emitió algún pedido.
 
 ## Considered Options

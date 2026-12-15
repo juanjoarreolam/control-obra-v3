@@ -46,7 +46,7 @@ class Accion(models.TextChoices):
     )
     SUBIR_FACTURAS = (
         "facturas.subir",
-        "Subir facturas, ver los emisores sin registrar y manejar el token del script",
+        "Subir facturas, validar proveedores y manejar el token del script",
     )
 
     # Implícita: cualquier rol en la obra.

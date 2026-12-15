@@ -1,0 +1,11 @@
+{# El aviso para compras (ADR 0033): los proveedores con pedidos de la empresa en las obras donde quien mira liga, que no reciben comprobantes, con su motivo. Sin RFC ni importes. #}
+<section class="seccion" aria-labelledby="sin-comprobantes" data-sin-comprobantes>
+  <div class="seccion__cab">
+    <h2 id="sin-comprobantes">Proveedores con pedidos que no reciben comprobantes <span class="seccion__cuenta">{{ sin_comprobantes|length }}</span></h2>
+  </div>
+  <ul>
+    {% for p in sin_comprobantes %}
+      <li data-sin-comprobantes-de>{{ p.nombre }}: {% if p.rfc %}le falta la validación del administrador.{% else %}le falta el RFC.{% endif %}</li>
+    {% endfor %}
+  </ul>
+</section>

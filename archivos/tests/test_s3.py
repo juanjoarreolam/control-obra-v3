@@ -4,12 +4,14 @@ Se salta si `R2_ENDPOINT_URL` no apunta a 127.0.0.1 o localhost (nunca corre con
 o si el contenedor no responde.
 """
 
+import logging
 import socket
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
 import pytest
+from botocore.stub import Stubber
 from django.conf import settings
 
 import archivos
@@ -79,3 +81,48 @@ def test_lo_que_no_esta_en_el_bucket_no_se_lee():
         archivos.leer("estimaciones/pruebas/no-existe.pdf")
     with pytest.raises(archivos.ArchivoInexistente):
         archivos.tamano("estimaciones/pruebas/no-existe.pdf")
+
+
+XML = b"<factura/>"
+
+
+def _avisos(caplog):
+    return [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def test_borrar_quita_el_objeto_del_bucket():
+    clave = archivos.guardar("facturas/pruebas/", XML, "application/xml")
+    assert archivos.leer(clave) == XML
+    descarga = archivos.url(clave)
+
+    archivos.borrar(clave)
+
+    with pytest.raises(archivos.ArchivoInexistente):
+        archivos.leer(clave)
+    with pytest.raises(urllib.error.HTTPError) as respuesta:
+        _pedir(descarga)
+    assert respuesta.value.code == 404
+
+
+def test_borrar_una_clave_que_nunca_se_guardo_no_truena_ni_avisa(caplog):
+    caplog.set_level(logging.DEBUG)
+
+    archivos.borrar("facturas/pruebas/nunca-existio.xml")
+
+    assert _avisos(caplog) == []
+
+
+def test_si_el_bucket_falla_al_borrar_avisa_y_el_objeto_sigue(caplog):
+    clave = archivos.guardar("facturas/pruebas/", XML, "application/xml")
+    s3 = archivos._almacenamiento()
+
+    with Stubber(s3.cliente) as stub:
+        stub.add_client_error(
+            "delete_object", service_error_code="InternalError", http_status_code=500
+        )
+        archivos.borrar(clave)
+
+    [aviso] = _avisos(caplog)
+    assert aviso.getMessage() == f"No se pudo borrar del bucket: {clave}"
+    assert archivos.leer(clave) == XML
+    archivos.borrar(clave)

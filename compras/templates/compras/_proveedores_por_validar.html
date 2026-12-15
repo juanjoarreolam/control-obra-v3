@@ -1,0 +1,33 @@
+{% comment %}Al pie de la bandeja, solo para el administrador: los proveedores con RFC y algún pedido emitido que aún no están validados (`por_validar`, de `compras.proveedores`; ADR 0033), con «Validar», que vuelve a esta misma bandeja. Sin facturas ni importes.{% endcomment %}
+<section class="seccion" aria-labelledby="proveedores-por-validar" data-por-validar>
+  <div class="seccion__cab">
+    <h2 id="proveedores-por-validar" data-encabezado>Proveedores por validar <span class="seccion__cuenta">{{ por_validar|length }}</span></h2>
+  </div>
+  <p class="tenue">Ya les emitieron pedidos, pero sus comprobantes no llegan a la app hasta que los valides. Solo lo ve el administrador.</p>
+  <div class="tabla tabla--apilada">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Proveedor</th>
+          <th scope="col">RFC</th>
+          <th scope="col"><span class="solo-lector">Acción</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in por_validar %}
+          <tr data-proveedor-por-validar="{{ p.pk }}">
+            <td><strong>{{ p.nombre }}</strong></td>
+            <td data-etiqueta="RFC">{{ p.rfc }}</td>
+            <td class="celda--accion">
+              <form method="post" action="{% url 'compras:validar_proveedor' p.pk %}">
+                {% csrf_token %}
+                <input type="hidden" name="siguiente" value="{{ request.get_full_path }}">
+                <button type="submit" class="boton boton--secundario">Validar</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>

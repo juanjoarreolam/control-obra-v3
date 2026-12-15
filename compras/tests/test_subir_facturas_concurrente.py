@@ -8,12 +8,13 @@ propia conexión: no lo ve todavía y espera en el INSERT (el UUID es único).
 
 import pytest
 
-from compras import empresas, facturas, proveedores
+from compras import empresas, facturas
 from compras.models import Comprobante
 from compras.tests.cfdis import EMISOR, RECEPTOR, xml
 from cuentas import historial
 from obras.tests.utiles import crear_administrador
 from tests import hilos
+from tests.proveedores_validados import proveedor_validado
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
@@ -22,8 +23,8 @@ def test_dos_subidas_a_la_vez_del_mismo_xml_guardan_un_solo_comprobante(
     monkeypatch, archivos_en_memoria
 ):
     admin = crear_administrador()
-    empresas.dar_de_alta(admin, "Constructora Obra Demo", clave="COD", rfc=RECEPTOR)
-    proveedores.dar_de_alta(admin, "María Rosales Gómez", rfc=EMISOR)
+    demo = empresas.dar_de_alta(admin, "Constructora Obra Demo", clave="COD", rfc=RECEPTOR)
+    proveedor_validado(demo, EMISOR, "María Rosales Gómez", quien=admin)
     ingreso = xml("ingreso")
 
     def subir():

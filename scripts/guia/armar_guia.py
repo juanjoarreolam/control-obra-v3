@@ -1052,7 +1052,7 @@ def paginas() -> list[dict]:
         "Casi nada: cada noche un script en su equipo baja del SAT las facturas de todas las "
         "empresas y las sube solo. Lo que no llegue lo sube a mano: XML sueltos o un ZIP tal cual.",
         "Cada comprobante va a la empresa de su RFC receptor; uno que ya se subió no cambia nada. "
-        "Llegan también las notas de crédito y los complementos de pago. A lo más 50 por subida.",
+        "Llegan también las notas de crédito y los complementos de pago. A lo más 20 por subida.",
         nota="La e.firma de cada empresa nunca sale del equipo del administrador: el script corre "
         "ahí, en una cuenta de Windows aparte. Su token solo sirve para subir facturas; "
         "<b>Revocar</b> lo apaga.",
@@ -1144,44 +1144,19 @@ def paginas() -> list[dict]:
     pag(
         "facturas",
         "emisores",
-        "Facturas de quien no es proveedor",
+        "La bandeja del administrador",
         "Administrador",
         [
             (
                 imagen("facturas", "administrador"),
-                "Cuenta <code>administrador</code>: dos emisores sin registrar, uno con 2 facturas "
-                "y otro con 1",
+                "Cuenta <code>administrador</code>: la misma bandeja de compras, con sus importes",
             )
         ],
-        "Revisa abajo los <b>Emisores sin registrar</b> y toca <b>Registrar como proveedor</b> en "
-        "los que sí lo son.",
-        "Sus facturas ya se guardaron, pero la bandeja no las muestra hasta que el emisor es "
-        "proveedor. Arriba, la misma bandeja de compras con sus importes; no liga: sin obras, no "
-        "ve los pedidos y solo puede saltar.",
-        nota="Solo el administrador ve los emisores sin registrar.",
-    )
-    pag(
-        "facturas",
-        "registrar",
-        "Registrar un emisor como proveedor",
-        "Administrador",
-        [
-            (
-                imagen("facturas", "registrar-emisor"),
-                "IANR810522KR3: 2 facturas guardadas sin mostrar; el nombre viene de la más "
-                "reciente",
-            ),
-            (
-                imagen("facturas", "ponerle-el-rfc"),
-                "«Blockera del Valle del Arboleda» ya era proveedor, sin RFC: la app ofrece "
-                "ponérselo",
-            ),
-        ],
-        "Corrige el nombre como se le conoce y toca <b>Dar de alta</b>.",
-        "Al darlo de alta, sus facturas aparecen por ligar en la bandeja. Si ya hay un proveedor "
-        "con ese nombre y sin RFC, no da de alta otro: ofrece <b>Ponerle el RFC</b>.",
-        nota="Si el proveedor que propone es otro, basta corregir el nombre y dar de alta.",
-        tipo="tip",
+        "Desde aquí sube las facturas que no lleguen por el script.",
+        "A la app solo llegan las facturas de un proveedor validado al que esa empresa le emitió "
+        "algún pedido; las demás no se guardan. No liga: sin obras, no ve los pedidos y solo "
+        "puede saltar.",
+        nota="Solo el administrador sube facturas.",
     )
     pag(
         "facturas",
@@ -1259,7 +1234,8 @@ def paginas() -> list[dict]:
             )
         ],
         "Captura el RFC en la ficha del proveedor.",
-        "Con él, sus facturas llegan a la bandeja; sin él es que no factura.",
+        "Con él, en cuanto el administrador lo valida, sus facturas llegan a la bandeja de las "
+        "empresas que le emitieron pedidos; sin él es que no factura.",
         nota="Mientras tenga facturas ligadas a sus pedidos, su RFC no se cambia ni se quita.",
     )
 

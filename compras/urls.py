@@ -79,6 +79,16 @@ urlpatterns = [
     path("proveedores/", views_cotizaciones.lista_de_proveedores, name="proveedores"),
     path("proveedores/<int:pk>/", views_cotizaciones.proveedor, name="proveedor"),
     path(
+        "proveedores/<int:pk>/validar/",
+        views_cotizaciones.validar_proveedor,
+        name="validar_proveedor",
+    ),
+    path(
+        "proveedores/<int:pk>/quitar-la-validacion/",
+        views_cotizaciones.quitar_la_validacion,
+        name="quitar_la_validacion",
+    ),
+    path(
         "obra/<int:obra_pk>/cotizaciones/",
         views_cotizaciones.lista_de_cotizaciones,
         name="cotizaciones",
@@ -156,11 +166,6 @@ urlpatterns = [
         "pedidos/<int:pk>/estatus/",
         views_pagos.revisar_estatus_del_pedido,
         name="revisar_estatus_del_pedido",
-    ),
-    path(
-        "facturas/emisores/<str:rfc>/registrar/",
-        views_facturas.registrar_emisor,
-        name="registrar_emisor",
     ),
     path("facturas/", views_facturas.bandeja, name="facturas"),
     path("facturas/subir/", views_facturas.subir_facturas, name="subir_facturas"),

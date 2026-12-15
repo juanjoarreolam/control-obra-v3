@@ -20,18 +20,19 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 from satcfdi.exceptions import ResponseError
 
-from sat import corrida, servicios
+from sat import corrida, servicios, subida
 from sat.configuracion import Configuracion, Empresa
 from sat.descarga import (
     Efirma,
     EfirmaInservible,
     FallaDelSat,
+    Registro,
     SatSinRespuesta,
     SolicitudPerdida,
     Verificacion,
 )
 from sat.servicios import AppPorHttp, CredencialesDeWindows, SatDescargaMasiva
-from sat.subida import AppSinRespuesta, Contestada, TokenRechazado
+from sat.subida import AppSinRespuesta, Contestada, LoQueContesta, TokenRechazado
 from sat.tests.dobles import AppSimulada, CredencialesDePrueba, RelojSimulado, cfdi
 
 EFIRMA = Efirma(
@@ -746,8 +747,8 @@ def test_sin_token_guardado_no_envia_nada_y_el_token_fue_rechazado():
         (requests.ConnectionError("Max retries exceeded"), "sin conexión: ConnectionError"),
         (requests.Timeout("Read timed out"), "sin conexión: Timeout"),
         (
-            _json(400, {"error": "Una subida lleva a lo más 50 comprobantes y esta trae 51."}),
-            "contestó 400: Una subida lleva a lo más 50 comprobantes y esta trae 51.",
+            _json(400, {"error": "Una subida lleva a lo más 20 comprobantes y esta trae 21."}),
+            "contestó 400: Una subida lleva a lo más 20 comprobantes y esta trae 21.",
         ),
         (_respuesta(502, b"<html>Bad Gateway</html>"), "contestó 502"),
         (
@@ -785,13 +786,25 @@ def test_sin_https_en_la_direccion_no_manda_el_token(direccion):
     assert len(red.peticiones) == 1
 
 
-# «Revisar la instalación» prueba la app sin subir nada: un envío sin archivos, que la entrada
-# contesta con 400 y los RFC de sus empresas si acepta el token, y con 401 si no
-# (`compras/tests/test_entrada_del_script.py`).
+# La pregunta con que empieza cada subida, y con la que «revisar la instalación» prueba la app sin
+# subir nada: un envío sin archivos, que la entrada contesta con 400 si acepta el token, con los RFC
+# de sus empresas, los pares permitidos y los UUID que guarda, y con 401 si no
+# (`compras/tests/test_la_pregunta_del_script.py`).
 
 SIN_ARCHIVOS = _json(
-    400, {"error": "Elige al menos un XML o un ZIP.", "empresas": ["CIM150311QX2", "OBR180922LM7"]}
+    400,
+    {
+        "error": "Elige al menos un XML o un ZIP.",
+        "empresas": ["CIM150311QX2", "OBR180922LM7"],
+        "pares": [["CIM150311QX2", "ROGM750312K45"], ["OBR180922LM7", "AMA0907223T8"]],
+        "uuids": ["0B6E3D9A-4F1C-4A7E-9D2B-8C5F1E3A7D40", "5F3C9A1E-7B2D-4C8E-9A41-0D6E2B7C3F18"],
+    },
 )
+# Lo que contesta una app anterior a la regla (ADR 0033): solo las empresas.
+DE_UNA_APP_ANTERIOR = {
+    "error": "Elige al menos un XML o un ZIP.",
+    "empresas": ["CIM150311QX2", "OBR180922LM7"],
+}
 
 
 def test_dice_si_el_token_esta_guardado():
@@ -800,11 +813,18 @@ def test_dice_si_el_token_esta_guardado():
     assert not _app(Red(SIN_ARCHIVOS), token="").tiene_token()
 
 
-def test_prueba_la_app_con_un_envio_sin_archivos_y_con_el_token_y_lee_sus_empresas():
+def test_pregunta_con_un_envio_sin_archivos_y_con_el_token_y_lee_empresas_pares_y_uuids():
     red = Red(SIN_ARCHIVOS)
 
-    # La app contestó que no hay archivos: aceptó el token. Y dijo qué empresas tiene.
-    assert _app(red).probar() == {"CIM150311QX2", "OBR180922LM7"}
+    # La app contestó que no hay archivos: aceptó el token. Y dijo qué empresas tiene, qué pares
+    # puede subir el script y qué comprobantes guarda.
+    assert _app(red).probar() == LoQueContesta(
+        empresas=frozenset({"CIM150311QX2", "OBR180922LM7"}),
+        pares=frozenset({("CIM150311QX2", "ROGM750312K45"), ("OBR180922LM7", "AMA0907223T8")}),
+        uuids=frozenset(
+            {"0B6E3D9A-4F1C-4A7E-9D2B-8C5F1E3A7D40", "5F3C9A1E-7B2D-4C8E-9A41-0D6E2B7C3F18"}
+        ),
+    )
 
     [peticion] = red.peticiones
     assert peticion.url == "https://obra.example.com/compras/facturas/script/"
@@ -844,12 +864,64 @@ def test_sin_token_guardado_la_prueba_va_sin_token_para_saber_si_la_app_responde
             _json(400, {"error": "Elige al menos un XML o un ZIP."}),
             "contestó 400 sin las empresas de la app",
         ),
+        (_json(400, DE_UNA_APP_ANTERIOR), "contestó 400 sin los pares permitidos"),
+        (
+            _json(400, {**DE_UNA_APP_ANTERIOR, "pares": [["CIM150311QX2", "ROGM750312K45"]]}),
+            "contestó 400 sin los pares permitidos",
+        ),
+        (
+            _json(400, {**DE_UNA_APP_ANTERIOR, "uuids": [], "pares": [["CIM150311QX2"]]}),
+            "contestó 400 sin los pares permitidos",
+        ),
         (_respuesta(502, b"<html>Bad Gateway</html>"), "contestó 502"),
         (_json(200, {"resultados": []}), "contestó 200"),
     ],
-    ids=["sin conexión", "301", "400 en HTML", "400 sin empresas", "502", "200"],
+    ids=[
+        "sin conexión",
+        "301",
+        "400 en HTML",
+        "400 sin empresas",
+        "400 sin pares ni uuids",
+        "400 sin uuids",
+        "400 con un par incompleto",
+        "502",
+        "200",
+    ],
 )
 def test_si_la_prueba_no_recibe_el_400_de_la_entrada_la_app_no_respondio(contesta, motivo):
     with pytest.raises(AppSinRespuesta) as falla:
         _app(Red(contesta)).probar()
     assert str(falla.value) == motivo
+
+
+@pytest.mark.parametrize(
+    "contesta",
+    [DE_UNA_APP_ANTERIOR, {**DE_UNA_APP_ANTERIOR, "pares": [["CIM150311QX2", "ROGM750312K45"]]}],
+    ids=["sin pares", "sin uuids"],
+)
+def test_con_una_app_que_no_contesta_los_pares_la_subida_no_envia_nada_y_es_la_falla_de_la_noche(
+    tmp_path, contesta
+):
+    """No se toma como «nada permitido» ni como «todo permitido»: sin los pares no se sabe qué
+    está en resguardo."""
+    archivo = tmp_path / "archivo"
+    archivo.mkdir()
+    (archivo / "A1.xml").write_bytes(cfdi("5f3c9a1e-7b2d-4c8e-9a41-000000000001", "CIM150311QX2"))
+    configuracion = Configuracion(
+        carpeta=tmp_path,
+        app="https://obra.example.com",
+        aviso=tmp_path / "aviso.json",
+        empresas=(_empresa("CIMA", tmp_path),),
+    )
+    red = Red(_json(400, contesta))
+    registro = Registro(tmp_path / "registro.txt", RelojSimulado(datetime(2026, 11, 10, 2, 17)))
+
+    entrega = subida.subir(configuracion, app=_app(red), registro=registro)
+
+    [pregunta] = red.peticiones  # y ningún envío con archivos
+    assert not pregunta.body
+    assert entrega.fallas == [
+        "la app no respondió (contestó 400 sin los pares permitidos); la corrida siguiente lo "
+        "reintenta."
+    ]
+    assert (entrega.entregadas, entrega.por_subir, entrega.por_reintentar) == ({}, {}, {})

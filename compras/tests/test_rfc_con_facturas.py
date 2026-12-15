@@ -1,7 +1,8 @@
 """El RFC de un proveedor que ya tiene comprobantes en la bandeja: el proveedor de un comprobante
 no se guarda, es el que tiene el RFC de su emisor (`proveedores.comprobantes`). Con facturas
-ligadas a sus pedidos, su RFC no se cambia ni se quita; sin ellas, se cambia y el mensaje avisa
-cuántas facturas, egresos y complementos de pago dejan de mostrarse.
+ligadas a sus pedidos, su RFC no se cambia ni se quita; sin ellas, se cambia, y el proveedor
+validado pierde la validación y sus facturas, egresos y complementos de pago salen de la app (la
+confirmación y los avisos, en `test_cambiar_el_rfc_de_un_validado`).
 
 Los XML son los inventados de `compras.tests.cfdis` (`factura_por`, `egreso_por`, `xml`), de María
 Rosales a Constructora Obra Demo; el pedido, el de `test_ligar_facturas`.
@@ -18,7 +19,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from compras import empresas, facturas, proveedores
-from compras.models import Comprobante, TipoDeComprobante
+from compras.models import Comprobante, Proveedor, TipoDeComprobante
 from compras.tests.cfdis import (
     EMISOR,
     RECEPTOR,
@@ -31,6 +32,7 @@ from compras.tests.test_ligar_facturas import _pedido, _subir
 from cuentas.acciones import Accion
 from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
 from tests.elementos import elemento, elementos
+from tests.proveedores_validados import proveedor_validado
 
 pytestmark = pytest.mark.django_db
 
@@ -61,16 +63,17 @@ def demo(admin):
 
 
 @pytest.fixture
-def rosales(admin):
-    return proveedores.dar_de_alta(
-        admin, "María Rosales Gómez", correo="maria@rosales.mx", rfc=EMISOR
-    )
+def rosales(admin, demo, obra):
+    """La emisora de los XML de prueba: proveedor validado, con un pedido emitido de la Obra
+    Demo."""
+    proveedores.dar_de_alta(admin, "María Rosales Gómez", correo="maria@rosales.mx", rfc=EMISOR)
+    return proveedor_validado(demo, EMISOR, quien=admin, obra=obra)
 
 
 @pytest.fixture
-def otro(admin):
+def otro(admin, demo, obra):
     """Otro proveedor con facturas: las suyas no cuentan para Rosales."""
-    return proveedores.dar_de_alta(admin, "Aceros del Arboleda", rfc=ACEROS)
+    return proveedor_validado(demo, ACEROS, "Aceros del Arboleda", quien=admin, obra=obra)
 
 
 def _tres_facturas(admin, obra, compras, demo, rosales):
@@ -93,12 +96,11 @@ def _texto(fragmento: str) -> str:
     return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", fragmento)).split())
 
 
-def _editar(client, proveedor, *, rfc, correo="maria@rosales.mx"):
-    return client.post(
-        reverse("compras:proveedor", args=[proveedor.pk]),
-        {"nombre": proveedor.nombre, "correo": correo, "rfc": rfc},
-        follow=True,
-    )
+def _editar(client, proveedor, *, rfc, correo="maria@rosales.mx", confirmar=False):
+    datos = {"nombre": proveedor.nombre, "correo": correo, "rfc": rfc}
+    if confirmar:
+        datos["confirmar"] = "1"
+    return client.post(reverse("compras:proveedor", args=[proveedor.pk]), datos, follow=True)
 
 
 def _mensajes(respuesta) -> list[str]:
@@ -159,11 +161,12 @@ def test_con_facturas_ligadas_cambiar_solo_el_nombre_o_el_correo_se_guarda(
 ):
     _tres_facturas(admin, obra, compras, demo, rosales)
 
-    ocultos = proveedores.cambiar(
+    salieron = proveedores.cambiar(
         compras, rosales, "María Rosales", correo="ventas@rosales.mx", rfc=" rogm 750312 k45 "
     )
 
-    assert ocultos == {FACTURA: 0, EGRESO: 0, COMPLEMENTO_DE_PAGO: 0}
+    assert salieron is None  # no perdió la validación
+    assert proveedores.comprobantes(rosales).count() == 3
     rosales.refresh_from_db()
     assert (rosales.nombre, rosales.correo, rosales.rfc) == (
         "María Rosales",
@@ -172,19 +175,20 @@ def test_con_facturas_ligadas_cambiar_solo_el_nombre_o_el_correo_se_guarda(
     )
 
 
-def test_sin_facturas_ligadas_el_rfc_cambia_y_dice_cuantas_dejan_de_mostrarse(
+def test_sin_facturas_ligadas_el_rfc_cambia_y_sus_comprobantes_salen_de_la_app(
     admin, compras, demo, rosales, otro, archivos_en_memoria
 ):
     _subir(admin, factura_por(1540, "2000.00", "320.00"), factura_por(1541, "3000.00", "480.00"))
     rosales_marcada, *_ = proveedores.comprobantes(rosales)
-    facturas.marcar(compras, rosales_marcada)  # «no es de pedido»: también deja de mostrarse
+    facturas.marcar(compras, rosales_marcada)  # «no es de pedido»: también sale
 
-    ocultos = proveedores.cambiar(compras, rosales, rosales.nombre, rfc=NUEVO)
+    salieron = proveedores.cambiar(compras, rosales, rosales.nombre, rfc=NUEVO, confirmado=True)
 
-    assert ocultos == {FACTURA: 2, EGRESO: 0, COMPLEMENTO_DE_PAGO: 0}
+    assert salieron == 2
     rosales.refresh_from_db()
-    assert rosales.rfc == NUEVO
+    assert (rosales.rfc, rosales.validado) == (NUEVO, False)
     assert not proveedores.comprobantes(rosales).exists()
+    assert not Comprobante.objects.filter(rfc_emisor=EMISOR).exists()
 
 
 def test_las_facturas_del_proveedor_son_las_de_su_rfc_y_ninguna_si_no_tiene(
@@ -225,91 +229,7 @@ def test_en_su_pantalla_el_rechazo_dice_cuantas_ligadas_y_las_dos_salidas(
     assert (rosales.correo, rosales.rfc) == ("ventas@rosales.mx", EMISOR)
 
 
-@pytest.mark.parametrize(
-    "folios, mensaje",
-    [
-        (
-            [1540, 1541],
-            f"2 facturas del RFC {EMISOR} dejan de mostrarse en la bandeja de facturas: vuelven "
-            "en cuanto un proveedor tenga ese RFC.",
-        ),
-        (
-            [1540],
-            f"1 factura del RFC {EMISOR} deja de mostrarse en la bandeja de facturas: vuelve en "
-            "cuanto un proveedor tenga ese RFC.",
-        ),
-    ],
-    ids=["dos", "una"],
-)
-def test_en_su_pantalla_el_cambio_avisa_cuantas_facturas_dejan_de_mostrarse(
-    client, admin, compras, demo, rosales, otro, folios, mensaje, archivos_en_memoria
-):
-    _subir(
-        admin,
-        *(factura_por(folio, "2000.00", "320.00") for folio in folios),
-        _de_aceros(factura_por(1542, "4000.00", "640.00")),
-    )
-    client.force_login(compras)
-
-    respuesta = _editar(client, rosales, rfc=NUEVO)
-
-    assert _mensajes(respuesta) == ["María Rosales Gómez guardado.", mensaje]
-    rosales.refresh_from_db()
-    assert rosales.rfc == NUEVO
-
-
-def test_en_su_pantalla_sin_facturas_de_su_rfc_solo_dice_guardado(
-    client, admin, compras, demo, rosales, otro, archivos_en_memoria
-):
-    _subir(admin, _de_aceros(factura_por(1542, "4000.00", "640.00")))
-    client.force_login(compras)
-
-    respuesta = _editar(client, rosales, rfc=NUEVO)
-
-    assert _mensajes(respuesta) == ["María Rosales Gómez guardado."]
-    rosales.refresh_from_db()
-    assert rosales.rfc == NUEVO
-    assert proveedores.comprobantes(otro).count() == 1  # control: la factura sí está guardada
-
-
-@pytest.mark.parametrize("rfc", [NUEVO, ""], ids=["cambiarlo", "quitarlo"])
-def test_el_mensaje_cuenta_sus_facturas_egresos_y_complementos_de_pago(
-    client, admin, compras, demo, rosales, otro, rfc, archivos_en_memoria
-):
-    _de_todo(admin)
-    client.force_login(compras)
-
-    respuesta = _editar(client, rosales, rfc=rfc)
-
-    assert _mensajes(respuesta) == [
-        "María Rosales Gómez guardado.",
-        f"3 facturas, 2 egresos y 1 complemento de pago del RFC {EMISOR} dejan de mostrarse en "
-        "la bandeja de facturas: vuelven en cuanto un proveedor tenga ese RFC.",
-    ]
-    rosales.refresh_from_db()
-    assert rosales.rfc == rfc
-
-
-def test_con_solo_un_egreso_el_mensaje_lo_dice(
-    client, admin, compras, demo, rosales, otro, archivos_en_memoria
-):
-    _subir(
-        admin,
-        egreso_por(88, "100.00", "16.00", (("01", uuid_de_la_factura(1540)),)),
-        _de_aceros(factura_por(1542, "4000.00", "640.00")),
-    )
-    client.force_login(compras)
-
-    respuesta = _editar(client, rosales, rfc=NUEVO)
-
-    assert _mensajes(respuesta) == [
-        "María Rosales Gómez guardado.",
-        f"1 egreso del RFC {EMISOR} deja de mostrarse en la bandeja de facturas: vuelve en "
-        "cuanto un proveedor tenga ese RFC.",
-    ]
-
-
-def test_lo_que_el_mensaje_cuenta_es_lo_que_la_bandeja_deja_de_mostrar(
+def test_lo_que_sale_es_lo_que_la_bandeja_deja_de_mostrar(
     client, admin, compras, demo, rosales, otro, archivos_en_memoria
 ):
     _de_todo(admin)
@@ -323,11 +243,12 @@ def test_lo_que_el_mensaje_cuenta_es_lo_que_la_bandeja_deja_de_mostrar(
 
     assert folios(pestana("egresos_y_pagos"), "[data-egreso-o-pago]") == ["88", "89", "P41"]
 
-    _editar(client, rosales, rfc=NUEVO)
+    _editar(client, rosales, rfc=NUEVO, confirmar=True)
 
     assert folios(pestana("egresos_y_pagos"), "[data-egreso-o-pago]") == []
     # Control: la factura de Aceros del Arboleda sigue en la bandeja; las de Rosales, ya no.
     assert folios(pestana("por_ligar"), "[data-factura]") == ["A1542"]
+    assert not Comprobante.objects.filter(rfc_emisor=EMISOR).exists()
 
 
 def _nombrados(fuente: str, paquete: str) -> set[str]:
@@ -369,18 +290,22 @@ def test_proveedores_no_importa_facturas_ni_dentro_de_una_funcion():
     assert not _nombra_a_facturas(_nombrados("from .models import Comprobante", "compras"))
 
 
-def test_al_cambiar_el_rfc_el_candado_es_de_sus_facturas_y_por_pk(
+def test_al_cambiar_el_rfc_el_candado_es_del_proveedor_y_luego_de_sus_facturas_por_pk(
     admin, compras, demo, rosales, otro, archivos_en_memoria
 ):
-    """ADR 0010: el candado va sobre las facturas del proveedor, no sobre sus egresos ni sus
-    complementos de pago, y por pk: el mismo orden para todo el que bloquea varias."""
+    """ADR 0010: primero el proveedor, solo su fila y sin frenar las altas con llave a él
+    (`FOR NO KEY UPDATE`); luego sus facturas, no sus egresos ni sus complementos de pago, y por
+    pk: el mismo orden para todo el que bloquea varias."""
     _de_todo(admin)
 
     with CaptureQueriesContext(connection) as consultas:
-        proveedores.cambiar(compras, rosales, rosales.nombre, rfc=NUEVO)
+        proveedores.cambiar(compras, rosales, rosales.nombre, rfc=NUEVO, confirmado=True)
 
-    (candado,) = [c["sql"] for c in consultas if "FOR UPDATE" in c["sql"]]
+    del_proveedor, de_sus_facturas = [c["sql"] for c in consultas if " FOR " in c["sql"]]
+    proveedor = Proveedor._meta.db_table
+    assert f'"{proveedor}"."id" = {rosales.pk}' in del_proveedor
+    assert del_proveedor.endswith(f'FOR NO KEY UPDATE OF "{proveedor}"')
     tabla = Comprobante._meta.db_table
-    assert f'"{tabla}"."rfc_emisor" = \'{EMISOR}\'' in candado
-    assert f'"{tabla}"."tipo" = \'{FACTURA.value}\'' in candado
-    assert candado.endswith(f'ORDER BY "{tabla}"."id" ASC FOR UPDATE OF "{tabla}"')
+    assert f'"{tabla}"."rfc_emisor" = \'{EMISOR}\'' in de_sus_facturas
+    assert f'"{tabla}"."tipo" = \'{FACTURA.value}\'' in de_sus_facturas
+    assert de_sus_facturas.endswith(f'ORDER BY "{tabla}"."id" ASC FOR UPDATE OF "{tabla}"')

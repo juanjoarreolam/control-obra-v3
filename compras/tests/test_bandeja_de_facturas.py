@@ -1,5 +1,5 @@
 """La bandeja de facturas: «Facturas», en el menú general. Compras elige la empresa y ve sus
-facturas de proveedores registrados, por pestaña: la lista y el detalle de la elegida.
+facturas de proveedores validados, por pestaña: la lista y el detalle de la elegida.
 
 Quién la abre lo vigila la prueba genérica de la navegación; aquí, lo que muestra. Los XML son
 los inventados de `compras.tests.cfdis`: el ingreso de María Rosales (importe con IVA 9,955.24,
@@ -7,16 +7,16 @@ total 9,847.18 tras retenciones) y la sustitución de Aceros del Arboleda (14,44
 retenciones), a Constructora Obra Demo.
 """
 
-import datetime
 import re
 from decimal import Decimal as D
 from html import unescape
 
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 
 from cfdi.memoria import CANCELADO
-from compras import empresas, facturas, proveedores
+from compras import empresas, facturas
 from compras.models import (
     Comprobante,
     EstadoDePedido,
@@ -37,6 +37,7 @@ from cuentas.acciones import Accion
 from cuentas.tests.montos import muestra_monto
 from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
 from tests.elementos import elemento, elementos
+from tests.proveedores_validados import proveedor_validado
 
 pytestmark = pytest.mark.django_db
 
@@ -51,11 +52,15 @@ def admin():
 
 
 @pytest.fixture
-def compras(admin):
-    """Edita pedidos y ve costos en una obra: abre la bandeja."""
-    return con_rol(
-        admin, crear_usuario("compras"), crear_obra(), Accion.EDITAR_PEDIDOS, Accion.VER_COSTOS
-    )
+def obra():
+    return crear_obra()
+
+
+@pytest.fixture
+def compras(admin, obra):
+    """Edita pedidos y ve costos en una obra: abre la bandeja, y ve las facturas de los
+    proveedores a los que una empresa les emitió un pedido ahí."""
+    return con_rol(admin, crear_usuario("compras"), obra, Accion.EDITAR_PEDIDOS, Accion.VER_COSTOS)
 
 
 @pytest.fixture
@@ -69,18 +74,24 @@ def robledo(admin):
 
 
 @pytest.fixture
-def registrados(admin):
-    proveedores.dar_de_alta(admin, "María Rosales Gómez", rfc=EMISOR)
-    proveedores.dar_de_alta(admin, "Aceros del Arboleda", rfc=OTRO_EMISOR)
+def validados(admin, demo, obra):
+    """Las emisoras de los XML de prueba: proveedores validados, con un pedido emitido de la Obra
+    Demo en la obra donde liga compras."""
+    proveedor_validado(demo, EMISOR, "María Rosales Gómez", quien=admin, obra=obra)
+    proveedor_validado(demo, OTRO_EMISOR, "Aceros del Arboleda", quien=admin, obra=obra)
 
 
 def _subir(quien, *contenidos: bytes) -> list:
-    """Sube los XML y devuelve sus comprobantes: nuevos, o guardados sin mostrar si su emisor no
-    es un proveedor registrado."""
+    """Sube los XML y devuelve sus comprobantes, todos nuevos."""
     resultados = facturas.subir(quien, [(f"{i}.xml", c) for i, c in enumerate(contenidos)])
-    guardadas = {facturas.QuePaso.NUEVA, facturas.QuePaso.SIN_MOSTRAR}
-    assert {r.que_paso for r in resultados} <= guardadas, resultados
+    assert {r.que_paso for r in resultados} == {facturas.QuePaso.NUEVA}, resultados
     return [r.comprobante for r in resultados]
+
+
+def _sin_proveedor(comprobante) -> None:
+    """Le pone a `comprobante` un emisor que no es proveedor, directo en la base: como lo dejaba
+    la subida de antes del ADR 0033, que lo guardaba sin mostrarlo."""
+    Comprobante.objects.filter(pk=comprobante.pk).update(rfc_emisor=SIN_REGISTRAR)
 
 
 def _texto(html: str) -> str:
@@ -117,7 +128,7 @@ def test_la_abre_quien_edita_pedidos_y_ve_costos_en_la_misma_obra_y_el_administr
 
 
 def test_los_importes_los_ve_quien_abre_la_bandeja_aunque_no_vea_costos_en_ninguna_obra(
-    client, admin, compras, demo, registrados, archivos_en_memoria
+    client, admin, compras, demo, validados, archivos_en_memoria
 ):
     # ADR 0002, enmienda del 2026-11-10: la bandeja es de la empresa, no de una obra.
     _subir(admin, factura_por(1, "851426.14", "136228.18"))  # 987,654.32 con IVA
@@ -138,24 +149,22 @@ def test_los_importes_los_ve_quien_abre_la_bandeja_aunque_no_vea_costos_en_ningu
         assert muestra_monto(elemento(client.get(url).text, "[data-lista]"), monto)
 
 
-def test_el_menu_cuenta_las_por_ligar_de_todas_las_empresas_de_proveedores_registrados(
-    client, admin, compras, demo, robledo, registrados, archivos_en_memoria
+def test_el_menu_cuenta_las_por_ligar_de_todas_las_empresas_de_proveedores_validados(
+    client, admin, obra, compras, demo, robledo, validados, archivos_en_memoria
 ):
-    _subir(
+    proveedor_validado(robledo, EMISOR, quien=admin, obra=obra)
+    *_, de_la_gasolinera, _ = _subir(
         admin,
         xml("ingreso"),
         xml("sustitucion"),
         xml("ingreso", uuid="11111111-1111-4111-8111-111111111111", receptor=OTRA_EMPRESA),
-        xml("ingreso", uuid="22222222-2222-4222-8222-222222222222", emisor=SIN_REGISTRAR),
+        xml("ingreso", uuid="22222222-2222-4222-8222-222222222222"),
         xml("egreso"),  # no es factura: no se liga
     )
+    _sin_proveedor(de_la_gasolinera)
     client.force_login(compras)
 
     assert _liga_del_menu(client.get(reverse("inicio")).text, reverse(URL)) == "Facturas 3"
-
-    # La de la gasolinera cuenta en cuanto se registra como proveedor.
-    proveedores.dar_de_alta(admin, "Gasolinera del Libramiento", rfc=SIN_REGISTRAR)
-    assert _liga_del_menu(client.get(reverse("inicio")).text, reverse(URL)) == "Facturas 4"
 
 
 def _empresas(html: str) -> dict[str, str]:
@@ -167,34 +176,28 @@ def _facturas(html: str) -> list[str]:
     return [_texto(f) for f in elementos(elemento(html, "[data-lista]"), "[data-factura]")]
 
 
-def test_el_selector_cuenta_por_empresa_y_la_bandeja_solo_muestra_proveedores_registrados(
-    client, admin, compras, demo, robledo, registrados, archivos_en_memoria
+def test_el_selector_cuenta_por_empresa_y_la_bandeja_solo_muestra_proveedores_validados(
+    client, admin, obra, compras, demo, robledo, validados, archivos_en_memoria
 ):
-    _subir(
+    proveedor_validado(robledo, EMISOR, quien=admin, obra=obra)
+    *_, de_la_gasolinera = _subir(
         admin,
         xml("ingreso"),
         xml("sustitucion"),
         xml("ingreso", uuid="11111111-1111-4111-8111-111111111111", receptor=OTRA_EMPRESA),
-        xml("ingreso", uuid="22222222-2222-4222-8222-222222222222", emisor=SIN_REGISTRAR),
+        xml("ingreso", uuid="22222222-2222-4222-8222-222222222222"),
     )
+    _sin_proveedor(de_la_gasolinera)
     client.force_login(compras)
     url = f"{reverse(URL)}?empresa={demo.pk}"
 
     html = client.get(url).text
     assert _empresas(html) == {"COD": "Constructora Obra Demo 2", "CA": "Constructora Robledo 1"}
-    assert len(_facturas(html)) == 2
-
-    # Al registrar el proveedor con ese RFC aparece, sin volver a subirla.
-    proveedores.dar_de_alta(admin, "Gasolinera del Libramiento", rfc=SIN_REGISTRAR)
-    html = client.get(url).text
-    assert _empresas(html) == {"COD": "Constructora Obra Demo 3", "CA": "Constructora Robledo 1"}
-    lista = _facturas(html)
-    assert len(lista) == 3
-    assert [f for f in lista if f.startswith("Gasolinera del Libramiento")]
+    assert [f.split(" ")[0] for f in _facturas(html)] == ["María", "Aceros"]
 
 
 def test_una_cancelada_por_ligar_sigue_en_la_lista_pero_no_cuenta_en_el_menu_ni_en_el_selector(
-    client, admin, compras, demo, robledo, registrados, archivos_en_memoria, sat_en_memoria
+    client, admin, compras, demo, robledo, validados, archivos_en_memoria, sat_en_memoria
 ):
     sat_en_memoria.responder(uuid_de_la_factura(2), CANCELADO)
     _, cancelada, ligada, _ = _subir(
@@ -209,6 +212,7 @@ def test_una_cancelada_por_ligar_sigue_en_la_lista_pero_no_cuenta_en_el_menu_ni_
         proveedor=Proveedor.objects.get(rfc=EMISOR),
         empresa=demo,
         estado=EstadoDePedido.EMITIDO,
+        emitido_en=timezone.now(),
         creado_por=admin,
     )
     Comprobante.objects.filter(pk=ligada.pk).update(
@@ -242,9 +246,9 @@ def _folios(html: str, marca: str) -> list[str]:
 
 
 def test_cada_comprobante_sale_en_una_sola_de_las_cuatro_pestanas(
-    client, admin, compras, demo, registrados, archivos_en_memoria
+    client, admin, compras, demo, validados, archivos_en_memoria
 ):
-    _, _, no_es, ligada, _, _, _ = _subir(
+    _, _, no_es, ligada, _, _, de_la_gasolinera = _subir(
         admin,
         xml("ingreso"),
         xml("sustitucion"),
@@ -260,14 +264,17 @@ def test_cada_comprobante_sale_en_una_sola_de_las_cuatro_pestanas(
         ),
         xml("egreso"),
         xml("pago"),
-        # De un emisor sin registrar, en la misma empresa: no sale ni cuenta en ninguna pestaña.
-        xml("ingreso", uuid="77777777-7777-4777-8777-777777777777", emisor=SIN_REGISTRAR),
+        # De un emisor que no es proveedor, en la misma empresa (`_sin_proveedor`): no sale ni
+        # cuenta en ninguna pestaña.
+        xml("ingreso", uuid="77777777-7777-4777-8777-777777777777"),
     )
+    _sin_proveedor(de_la_gasolinera)
     pedido = Pedido.objects.create(
         obra=crear_obra("Real de Minas"),
         proveedor=Proveedor.objects.get(rfc=EMISOR),
         empresa=demo,
         estado=EstadoDePedido.EMITIDO,
+        emitido_en=timezone.now(),
         creado_por=admin,
     )
     Comprobante.objects.filter(pk=no_es.pk).update(situacion=SituacionDeLaFactura.NO_ES_DE_PEDIDO)
@@ -308,7 +315,7 @@ def test_cada_comprobante_sale_en_una_sola_de_las_cuatro_pestanas(
 
 
 def test_cada_egreso_dice_si_resta_y_de_que_pedido_y_cada_complemento_que_no_entra_al_cuadre(
-    client, admin, compras, demo, registrados, archivos_en_memoria
+    client, admin, compras, demo, validados, archivos_en_memoria
 ):
     obra, rosales = crear_obra("Real de Minas"), Proveedor.objects.get(rfc=EMISOR)
     uno, otro = (
@@ -318,6 +325,7 @@ def test_cada_egreso_dice_si_resta_y_de_que_pedido_y_cada_complemento_que_no_ent
             empresa=demo,
             numero=numero,
             estado=EstadoDePedido.EMITIDO,
+            emitido_en=timezone.now(),
             creado_por=admin,
         )
         for numero in (7, 8)
@@ -374,7 +382,7 @@ def _pago_de_un_documento() -> bytes:
 
 
 def test_el_complemento_de_pago_dice_su_importe_sin_xxx_y_el_egreso_en_dolares_su_moneda(
-    client, admin, compras, demo, registrados, archivos_en_memoria
+    client, admin, compras, demo, validados, archivos_en_memoria
 ):
     # La Moneda de todo complemento de pago es «XXX»: el SAT marca así que no lleva moneda propia.
     _subir(
@@ -407,7 +415,7 @@ def _dato(detalle: str, cual: str) -> str:
 
 
 def test_la_lista_y_el_detalle_de_la_elegida_con_sus_conceptos(
-    client, admin, compras, demo, registrados, archivos_en_memoria
+    client, admin, compras, demo, validados, archivos_en_memoria
 ):
     _, sustitucion, en_dolares = _subir(
         admin,
@@ -472,7 +480,7 @@ def test_la_lista_y_el_detalle_de_la_elegida_con_sus_conceptos(
 
 
 def test_una_factura_sin_serie_ni_folio_se_nombra_por_su_uuid_en_la_lista_y_en_el_detalle(
-    client, admin, compras, demo, registrados, archivos_en_memoria
+    client, admin, compras, demo, validados, archivos_en_memoria
 ):
     sin_folio, con_folio = _subir(
         admin,
@@ -493,35 +501,11 @@ def test_una_factura_sin_serie_ni_folio_se_nombra_por_su_uuid_en_la_lista_y_en_e
     assert con_folio.folio_mostrado == "B207"
 
 
-def test_la_ultima_subida_es_la_mas_reciente_de_cualquier_empresa(
-    client, admin, compras, demo, robledo, registrados, archivos_en_memoria
-):
-    client.force_login(compras)
-    url = f"{reverse(URL)}?empresa={demo.pk}"
-    assert _texto(elemento(client.get(url).text, "[data-ultima-subida]")) == (
-        "Aún no se ha subido ninguna factura"
-    )
-
-    (de_demo,) = _subir(admin, xml("ingreso"))
-    (de_robledo,) = _subir(admin, xml("sustitucion", receptor=OTRA_EMPRESA))
-    # La de Robledo subió más tarde, ya de noche: en UTC es el día siguiente.
-    Comprobante.objects.filter(pk=de_demo.pk).update(
-        subido_en=datetime.datetime(2026, 11, 5, 18, 0, tzinfo=datetime.UTC)
-    )
-    Comprobante.objects.filter(pk=de_robledo.pk).update(
-        subido_en=datetime.datetime(2026, 11, 8, 5, 30, tzinfo=datetime.UTC)
-    )
-
-    assert _texto(elemento(client.get(url).text, "[data-ultima-subida]")) == (
-        "Última subida: 7 Nov 2026, 23:30"
-    )
-
-
 def test_solo_quien_sube_facturas_ve_la_liga_a_subir_desde_la_bandeja(client, admin, compras, demo):
     subir = reverse("compras:subir_facturas")
     client.force_login(compras)
     html = client.get(reverse(URL)).text
-    assert elementos(html, "[data-ultima-subida]")  # sí ve la bandeja (control)
+    assert elementos(html, "[data-ultima-corrida]")  # sí ve la bandeja (control)
     assert f'href="{subir}"' not in html
 
     client.force_login(admin)

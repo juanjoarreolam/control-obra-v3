@@ -19,12 +19,13 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from compras import cuadre, devoluciones, empresas, facturas, pagos, proveedores, recepciones
+from compras import cuadre, devoluciones, empresas, facturas, pagos, recepciones
 from compras.models import Pedido
 from compras.tests import test_ajuste_de_iva as base
 from compras.tests.cfdis import EMISOR, RECEPTOR, factura_por
 from compras.tests.utiles import requisitar
 from obras.tests.utiles import asignar, crear_administrador, crear_usuario
+from tests.proveedores_validados import proveedor_validado
 
 pytestmark = pytest.mark.django_db
 
@@ -38,8 +39,9 @@ def admin(g):
 
 
 @pytest.fixture
-def cemex(admin):
-    return proveedores.dar_de_alta(admin, "Cemex", rfc=EMISOR)
+def cemex(admin, robledo, g):
+    """La emisora de los XML de prueba: proveedor validado, con un pedido emitido de Robledo."""
+    return proveedor_validado(robledo, EMISOR, "Cemex", quien=admin, obra=g.obra)
 
 
 @pytest.fixture

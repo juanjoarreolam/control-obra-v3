@@ -20,7 +20,7 @@ from django.conf import settings
 from django.db import models
 from django.test.utils import isolate_apps
 
-from tests import arquitectura
+from tests import arquitectura, proveedores_validados
 from tests.arquitectura import (
     CAPAS,
     SIN_DJANGO,
@@ -152,6 +152,31 @@ def test_permite_depender_de_las_capas_anteriores(tmp_path):
     )
 
     assert violaciones_en_codigo(tmp_path) == []
+
+
+@pytest.mark.parametrize("app", ["cuentas", "obras"])
+def test_las_pruebas_de_cualquier_app_importan_los_ayudantes_de_la_raiz_de_las_pruebas(
+    tmp_path, app
+):
+    # El verificador deja que la prueba de cualquier app, aun la más baja, importe un ayudante de
+    # la raíz de las pruebas (`tests/`); el mismo ayudante en `compras.tests` violaría el sentido
+    # único. Por eso ahí vive el que arma un proveedor validado con un pedido emitido (ticket
+    # #113): el real, no solo el del árbol de esta prueba.
+    assert Path(proveedores_validados.__file__).resolve().parent == RAIZ / "tests"
+    assert callable(proveedores_validados.proveedor_validado)
+    comun = "from tests.proveedores_validados import proveedor_validado\n"
+    de_compras = "from compras.tests.utiles import proveedor_validado\n"
+    _carpeta(tmp_path, "compras", {"__init__.py": "", "tests/utiles.py": ""})
+    _carpeta(tmp_path, "tests", {"proveedores_validados.py": "from compras import proveedores\n"})
+    _carpeta(tmp_path, app, {"__init__.py": "", "tests/test_comun.py": comun})
+
+    assert violaciones_en_codigo(tmp_path) == []
+
+    _carpeta(tmp_path, app, {"tests/test_de_compras.py": de_compras})
+
+    assert [(v.origen, v.destino, v.donde) for v in violaciones_en_codigo(tmp_path)] == [
+        (app, "compras", f"{app}/tests/test_de_compras.py:1")
+    ]
 
 
 @isolate_apps("cuentas", "obras")

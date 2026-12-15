@@ -6,8 +6,10 @@ cotización: `compras.acceso.PEDIDOS`. Quién captura y corrige una cotización:
 costos, porque capturar un precio es verlo); quien la abre sin editarla la consulta sin
 formulario y, si envía algo, 403. Los proveedores son de todas las obras: los ve quien abra los
 pedidos en alguna obra y los da de alta y los edita quien los edite en alguna, o el administrador
-con «Subir facturas» (`compras.acceso.exigir_proveedores`). Precios y costo de Opus son montos:
-solo llegan a la plantilla de quien puede `VER_COSTOS` (`_vista`).
+con «Subir facturas» (`compras.acceso.exigir_proveedores`). Su ficha dice si está validado (ADR
+0033); solo el administrador lo valida o le quita la validación, que saca de la app sus
+comprobantes, y cambiar o quitar el RFC de uno validado pide confirmar antes de guardar. Precios y
+costo de Opus son montos: solo llegan a la plantilla de quien puede `VER_COSTOS` (`_vista`).
 
 Al capturar y al corregir, cada insumo se cotiza en la de Opus o en una unidad de compra que le
 aplica, con el selector de unidad y «Otra unidad…» (`almacen/_selector_de_unidad.html`, con la
@@ -27,13 +29,21 @@ from django.forms import BoundField
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.http import require_POST
 
 from almacen import otra_unidad, unidades
 from almacen.cifras import exacta
 from compras import comparativo, comprometido, cotizaciones, proveedores
-from compras.acceso import COTIZACIONES, PEDIDOS, abre_la_requisicion, exigir_proveedores
+from compras.acceso import (
+    COTIZACIONES,
+    PEDIDOS,
+    SUBEN_FACTURAS,
+    abre_la_requisicion,
+    exigir_proveedores,
+    exigir_que_suba_facturas,
+)
 from compras.forms import FormularioDeCotizacion, FormularioDeProveedor, clave_del_item
-from compras.models import ArticuloDeLaBolsa, Cotizacion, Proveedor, TipoDeComprobante
+from compras.models import ArticuloDeLaBolsa, Cotizacion, Proveedor
 from cuentas import enlaces, enviados
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
@@ -69,53 +79,158 @@ def lista_de_proveedores(request):
 
 
 def proveedor(request, pk):
+    """La ficha del proveedor: sus datos, para quien los edita, y su validación. Cambiar o quitar
+    el RFC de uno validado no se guarda sin confirmar (`proveedores.PideConfirmar`): la ficha
+    vuelve con la confirmación, que dice que pierde la validación y que sus comprobantes salen de
+    la app (cuántos, solo al administrador), y lleva lo capturado para enviarlo otra vez con
+    `confirmar`. Las reglas de siempre del nombre, del RFC y de las facturas ligadas rechazan
+    antes de pedirla."""
     elegido = get_object_or_404(Proveedor, pk=pk)
     exigir_proveedores(request.user, envia=True)
+    valida = SUBEN_FACTURAS.en_alguna(request.user)
     form = FormularioDeProveedor(
         request.POST or None,
         initial={"nombre": elegido.nombre, "correo": elegido.correo, "rfc": elegido.rfc},
     )
+    confirmacion = ""
     if request.method == "POST" and form.is_valid():
-        anterior = elegido.rfc
         try:
-            ocultos = proveedores.cambiar(
+            salieron = proveedores.cambiar(
                 request.user,
                 elegido,
                 form.cleaned_data["nombre"],
                 correo=form.cleaned_data["correo"],
                 rfc=form.cleaned_data["rfc"],
+                confirmado=bool(request.POST.get("confirmar")),
             )
+        except proveedores.PideConfirmar as falta:
+            confirmacion = _antes_de_cambiar_el_rfc(elegido, falta.saldrian if valida else None)
         except proveedores.ProveedorRechazado as error:
             form.add_error(error.campo, str(error))
         else:
             messages.success(request, f"{elegido} guardado.")
-            if any(ocultos.values()):
-                messages.warning(request, _mensaje_de_los_ocultos(ocultos, anterior))
+            if salieron is not None:
+                messages.warning(
+                    request, _al_perder_la_validacion(elegido, salieron if valida else None)
+                )
             return redirect("compras:proveedores")
-    return render(request, "compras/proveedor.html", {"proveedor": elegido, "form": form})
+    contexto = {
+        "proveedor": elegido,
+        "form": form,
+        "valida": valida,
+        "confirmacion": confirmacion,
+    }
+    return render(request, "compras/proveedor.html", contexto)
 
 
-# Cómo dice el mensaje cada tipo de comprobante que deja de mostrarse: uno y varios.
-_UNO_Y_VARIOS = {
-    TipoDeComprobante.FACTURA: ("factura", "facturas"),
-    TipoDeComprobante.EGRESO: ("egreso", "egresos"),
-    TipoDeComprobante.COMPLEMENTO_DE_PAGO: ("complemento de pago", "complementos de pago"),
-}
+def _antes_de_cambiar_el_rfc(proveedor: Proveedor, saldrian: int | None) -> str:
+    """La confirmación de cambiar o quitar el RFC de `proveedor`, validado. Con `saldrian` (solo
+    al administrador), cuántos comprobantes saldrían; sin él, ni la cifra ni si hay."""
+    pide = (
+        f"Cambiar el RFC le quita la validación a «{proveedor}» y sus comprobantes salen de la "
+        "app. Vuelven si el administrador lo valida de nuevo."
+    )
+    if saldrian is None:
+        return pide
+    if not saldrian:
+        return f"{pide} No tiene comprobantes en la app."
+    if saldrian == 1:
+        return f"{pide} Saldrá de la app 1 comprobante."
+    return f"{pide} Saldrán de la app {saldrian} comprobantes."
 
 
-def _mensaje_de_los_ocultos(ocultos: dict[TipoDeComprobante, int], rfc: str) -> str:
-    """«3 facturas, 2 egresos y 1 complemento de pago del RFC … dejan de mostrarse…»: cada tipo
-    que haya, en el orden de `TipoDeComprobante`; en singular si es uno solo."""
-    partes = []
-    for tipo in TipoDeComprobante:
-        uno, varios = _UNO_Y_VARIOS[tipo]
-        if n := ocultos[tipo]:
-            partes.append(f"{n} {uno if n == 1 else varios}")
-    cuales = partes[0] if len(partes) == 1 else f"{', '.join(partes[:-1])} y {partes[-1]}"
-    n = "" if sum(ocultos.values()) == 1 else "n"
+def _al_perder_la_validacion(proveedor: Proveedor, salieron: int | None) -> str:
+    """El aviso de que `proveedor` perdió la validación al cambiar su RFC. Con `salieron` (solo
+    al administrador), cuántos comprobantes salieron; sin él, el mismo aviso los haya o no."""
+    if salieron is None:
+        return (
+            f"«{proveedor}» perdió la validación y sus comprobantes salieron de la app: vuelven "
+            "si el administrador lo valida de nuevo."
+        )
+    if not salieron:
+        return (
+            f"«{proveedor}» perdió la validación; no tenía comprobantes en la app. Sus "
+            "comprobantes llegan si lo validas de nuevo."
+        )
+    vuelven = "vuelve" if salieron == 1 else "vuelven"
     return (
-        f"{cuales} del RFC {rfc} deja{n} de mostrarse en la bandeja de facturas: vuelve{n} en "
-        "cuanto un proveedor tenga ese RFC."
+        f"«{proveedor}» perdió la validación y {proveedores.salieron_de_la_app(salieron)}: "
+        f"{vuelven} si lo validas de nuevo."
+    )
+
+
+@require_POST
+def validar_proveedor(request, pk):
+    """El administrador (la facultad de subir facturas) valida al proveedor para todas las
+    empresas (`proveedores.validar`), desde su ficha o desde el pie de la bandeja de facturas, y
+    vuelve a donde lo pidió (`siguiente` en lo que envía; sin él, a la ficha). 403 a cualquier
+    otro. Validar a uno ya validado no cambia nada y lo dice; a uno sin RFC se rechaza con su
+    motivo. No se protege contra el doble envío (ADR 0032): fija un valor."""
+    exigir_que_suba_facturas(request.user)
+    elegido = get_object_or_404(Proveedor, pk=pk)
+    try:
+        validado = proveedores.validar(request.user, elegido)
+    except proveedores.ProveedorRechazado as rechazo:
+        messages.error(request, str(rechazo))
+    else:
+        if validado:
+            messages.success(
+                request,
+                f"Validaste a «{elegido}»: desde la próxima corrida del script llegan sus "
+                "comprobantes de las empresas que le emitieron pedidos.",
+            )
+        else:
+            messages.info(request, f"«{elegido}» ya estaba validado.")
+    de_vuelta = enlaces.interno(request.POST.get("siguiente", ""))
+    return redirect(de_vuelta or reverse("compras:proveedor", args=[elegido.pk]))
+
+
+def quitar_la_validacion(request, pk):
+    """El administrador (la facultad de subir facturas) le quita la validación al proveedor para
+    todas las empresas (`proveedores.quitar_la_validacion`). Abrirla muestra la confirmación, que
+    dice cuántos comprobantes saldrán de la app y advierte, sin contarlo, que lo subido a mano que
+    no esté en el equipo del script no regresará solo: la app no sabe qué se subió a mano.
+    Enviarla la quita y vuelve a la ficha; con facturas ligadas se rechaza con su motivo. 403 a
+    cualquier otro, al abrirla y al enviarla. No se protege contra el doble envío (ADR 0032): quita
+    algo, y el segundo envío encuentra que ya no está validado y lo dice."""
+    exigir_que_suba_facturas(request.user)
+    elegido = get_object_or_404(Proveedor, pk=pk)
+    ficha = reverse("compras:proveedor", args=[elegido.pk])
+    if request.method != "POST":
+        if not elegido.validado:
+            messages.info(request, _YA_NO_ESTA_VALIDADO.format(elegido))
+            return redirect(ficha)
+        cuantos = proveedores.comprobantes(elegido).count()
+        contexto = {"proveedor": elegido, "confirmacion": _antes_de_quitar(elegido, cuantos)}
+        return render(request, "compras/quitar_la_validacion.html", contexto)
+    try:
+        salieron = proveedores.quitar_la_validacion(request.user, elegido)
+    except proveedores.ProveedorRechazado as rechazo:
+        messages.error(request, str(rechazo))
+    else:
+        if salieron is None:
+            messages.info(request, _YA_NO_ESTA_VALIDADO.format(elegido))
+        else:
+            cuantos = proveedores.salieron_de_la_app(salieron)
+            messages.success(request, f"Quitaste la validación a «{elegido}»: {cuantos}.")
+    return redirect(ficha)
+
+
+_YA_NO_ESTA_VALIDADO = "«{}» ya no está validado."
+
+
+def _antes_de_quitar(proveedor: Proveedor, cuantos: int) -> str:
+    """La confirmación de quitarle la validación a `proveedor`, con `cuantos` comprobantes en la
+    app. Lo subido a mano no se cuenta: la app no lo sabe."""
+    if not cuantos:
+        return f"No hay comprobantes de «{proveedor}» en la app: solo pierde la validación."
+    if cuantos == 1:
+        saldran = "Saldrá de la app 1 comprobante"
+    else:
+        saldran = f"Saldrán de la app {cuantos} comprobantes"
+    return (
+        f"{saldran} de «{proveedor}». Los que estén en el equipo del script vuelven a resguardo; "
+        "lo que se subió a mano y no esté ahí no regresará solo."
     )
 
 

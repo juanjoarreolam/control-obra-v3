@@ -40,6 +40,7 @@ from compras.tests.cfdis import EMISOR, RECEPTOR, factura_por
 from compras.tests.utiles import MOTIVO_DE_AUTORIZACION, arboleda
 from cuentas.acciones import Accion
 from obras.tests.utiles import asignar, con_rol, crear_administrador, crear_usuario
+from tests.proveedores_validados import proveedor_validado
 
 # El día de la consulta: después de las facturas y de los pagos.
 HOY = datetime.date(2026, 11, 4)
@@ -195,6 +196,8 @@ class Casos:
         ):
             assert antes.encode() in xml, antes
             xml = xml.replace(antes.encode(), despues.encode())
+        # Materiales del Bosque, validado; con `pedido`, su empresa ya le emitió uno.
+        proveedor_validado(pedido.empresa, EMISOR, quien=self.admin)
         (subida,) = facturas.subir(self.admin, [(f"{serie}{folio}.xml", xml)])
         assert subida.que_paso == facturas.QuePaso.NUEVA, subida
         factura = subida.comprobante

@@ -14,14 +14,15 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from compras import empresas, facturas, proveedores
-from compras.models import Comprobante, SituacionDeLaFactura
+from compras import empresas, facturas
+from compras.models import Comprobante, EstadoDePedido, Pedido, SituacionDeLaFactura
 from compras.tests.cfdis import EMISOR, RECEPTOR, factura_por, xml
 from compras.tests.test_ligar_facturas import SEGUNDA, _pedido, _propuestos, _subir, _texto
 from cuentas.acciones import Accion
 from cuentas.models import Cambio
 from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
 from tests.elementos import elemento, elementos
+from tests.proveedores_validados import proveedor_validado
 
 pytestmark = pytest.mark.django_db
 
@@ -48,8 +49,10 @@ def demo(admin):
 
 
 @pytest.fixture
-def rosales(admin):
-    return proveedores.dar_de_alta(admin, "María Rosales Gómez", rfc=EMISOR)
+def rosales(admin, demo, obra):
+    """La emisora de los XML de prueba: proveedor validado, con un pedido emitido de la Obra
+    Demo."""
+    return proveedor_validado(demo, EMISOR, "María Rosales Gómez", quien=admin, obra=obra)
 
 
 def _decision(factura) -> tuple:
@@ -281,16 +284,27 @@ def test_regresar_a_por_ligar_devuelve_la_marcada_a_la_bandeja(
     assert elementos(detalle, "[data-marcar]")
 
 
+def _liga_en_los_arcos(admin, demo, rosales):
+    """Quien liga en Los Arcos, donde la Obra Demo también le emitió un pedido a María Rosales (y
+    se canceló): ve sus facturas en la bandeja, pero no liga en Real de Minas."""
+    los_arcos = crear_obra("Los Arcos")
+    Pedido.objects.create(
+        obra=los_arcos,
+        proveedor=rosales,
+        empresa=demo,
+        estado=EstadoDePedido.CANCELADO,
+        emitido_en=timezone.now(),
+        creado_por=admin,
+    )
+    return con_rol(
+        admin, crear_usuario("arcos"), los_arcos, Accion.EDITAR_PEDIDOS, Accion.VER_COSTOS
+    )
+
+
 def test_desligar_es_de_quien_liga_en_la_obra_del_pedido(
     client, admin, obra, compras, demo, rosales, archivos_en_memoria
 ):
-    arcos = con_rol(
-        admin,
-        crear_usuario("arcos"),
-        crear_obra("Los Arcos"),
-        Accion.EDITAR_PEDIDOS,
-        Accion.VER_COSTOS,
-    )
+    arcos = _liga_en_los_arcos(admin, demo, rosales)
     (factura,) = _subir(admin, xml("ingreso"))
     pedido = _pedido(admin, obra, rosales, demo, 7, "8582.59")
     facturas.ligar(compras, factura, pedido)
@@ -320,13 +334,7 @@ def test_desligar_es_de_quien_liga_en_la_obra_del_pedido(
 def test_en_ligadas_el_pedido_y_su_obra_solo_los_ve_quien_abre_los_pedidos_de_esa_obra(
     client, admin, obra, compras, demo, rosales, archivos_en_memoria
 ):
-    arcos = con_rol(
-        admin,
-        crear_usuario("arcos"),
-        crear_obra("Los Arcos"),
-        Accion.EDITAR_PEDIDOS,
-        Accion.VER_COSTOS,
-    )
+    arcos = _liga_en_los_arcos(admin, demo, rosales)
     (factura,) = _subir(admin, xml("ingreso"))
     facturas.ligar(compras, factura, _pedido(admin, obra, rosales, demo, 7, "8582.59"))
     Comprobante.objects.filter(pk=factura.pk).update(
@@ -358,7 +366,7 @@ SIN_REGISTRAR = "GOPJ800101AB3"  # un emisor que no es proveedor: la bandeja no 
         ("revisar_estatus_de_la_factura", SituacionDeLaFactura.POR_LIGAR),
     ],
 )
-def test_las_acciones_de_la_bandeja_no_encuentran_la_factura_de_un_emisor_sin_registrar(
+def test_las_acciones_de_la_bandeja_no_encuentran_la_factura_de_un_emisor_que_no_es_proveedor(
     accion,
     situacion,
     client,
@@ -370,9 +378,10 @@ def test_las_acciones_de_la_bandeja_no_encuentran_la_factura_de_un_emisor_sin_re
     archivos_en_memoria,
     sat_en_memoria,
 ):
-    oculta, suya = _subir_guardadas(
-        admin, xml("ingreso", uuid=SEGUNDA, emisor=SIN_REGISTRAR), xml("ingreso")
-    )
+    oculta, suya = _subir(admin, xml("ingreso", uuid=SEGUNDA), xml("ingreso"))
+    # Su emisor no es proveedor, directo en la base: como la dejaba la subida de antes del ADR 0033,
+    # que la guardaba sin mostrarla.
+    Comprobante.objects.filter(pk=oculta.pk).update(rfc_emisor=SIN_REGISTRAR)
     pedido = _pedido(admin, obra, rosales, demo, 7, "8582.59")
     ligada = situacion == SituacionDeLaFactura.LIGADA
     Comprobante.objects.filter(pk__in=[oculta.pk, suya.pk]).update(
@@ -397,14 +406,6 @@ def test_las_acciones_de_la_bandeja_no_encuentran_la_factura_de_un_emisor_sin_re
         assert _decision(suya) != antes
 
 
-def _subir_guardadas(quien, *contenidos: bytes) -> list:
-    """Sube los XML y devuelve sus comprobantes, nuevos o guardados sin mostrar."""
-    resultados = facturas.subir(quien, [(f"{i}.xml", c) for i, c in enumerate(contenidos)])
-    guardadas = {facturas.QuePaso.NUEVA, facturas.QuePaso.SIN_MOSTRAR}
-    assert {r.que_paso for r in resultados} <= guardadas, resultados
-    return [r.comprobante for r in resultados]
-
-
 def _saltar(detalle: str) -> str:
     """A dónde lleva «Saltar»."""
     (enlace,) = elementos(detalle, "[data-saltar]")
@@ -414,7 +415,8 @@ def _saltar(detalle: str) -> str:
 def test_saltar_no_pasa_a_una_factura_de_otra_empresa(
     client, admin, compras, demo, rosales, archivos_en_memoria
 ):
-    empresas.dar_de_alta(admin, "Constructora Robledo", clave="CA", rfc="CAA010101AB1")
+    robledo = empresas.dar_de_alta(admin, "Constructora Robledo", clave="CA", rfc="CAA010101AB1")
+    proveedor_validado(robledo, EMISOR, quien=admin)
     temprana, de_robledo, tardia = _subir(
         admin,
         factura_por(1, "100.00", "16.00", fecha="2026-11-01T10:00:00"),

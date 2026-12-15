@@ -16,7 +16,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from cfdi.memoria import CANCELADO
-from compras import cuadre, empresas, facturas, proveedores
+from compras import cuadre, empresas, facturas
 from compras.models import (
     ArticuloDeLaBolsa,
     Comprobante,
@@ -39,6 +39,7 @@ from cuentas.acciones import Accion
 from cuentas.models import Cambio
 from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
 from tests.elementos import elemento, elementos
+from tests.proveedores_validados import proveedor_validado
 
 pytestmark = pytest.mark.django_db
 
@@ -72,13 +73,16 @@ def robledo(admin):
 
 
 @pytest.fixture
-def rosales(admin):
-    return proveedores.dar_de_alta(admin, "María Rosales Gómez", rfc=EMISOR)
+def rosales(admin, demo, obra):
+    """La emisora de los XML de prueba: proveedor validado, con un pedido emitido de la Obra
+    Demo."""
+    return proveedor_validado(demo, EMISOR, "María Rosales Gómez", quien=admin, obra=obra)
 
 
 @pytest.fixture
-def aceros(admin):
-    return proveedores.dar_de_alta(admin, "Aceros del Arboleda", rfc=OTRO_EMISOR)
+def aceros(admin, demo, obra):
+    """La emisora de la sustitución: proveedor validado, con un pedido emitido de la Obra Demo."""
+    return proveedor_validado(demo, OTRO_EMISOR, "Aceros del Arboleda", quien=admin, obra=obra)
 
 
 def _subir(quien, *contenidos: bytes) -> list:
@@ -96,7 +100,8 @@ def _pedido(
     precio: str,
     estado=EstadoDePedido.EMITIDO,
 ) -> Pedido:
-    """Un pedido de un artículo de la bolsa: una pieza a `precio` sin IVA, más 16 % de IVA."""
+    """Un pedido de un artículo de la bolsa: una pieza a `precio` sin IVA, más 16 % de IVA. Con
+    folio se emitió: lleva su fecha de emisión; sin folio, nunca se emitió."""
     articulo = ArticuloDeLaBolsa.objects.create(
         obra=obra,
         numero=ArticuloDeLaBolsa.objects.filter(obra=obra).count() + 1,
@@ -111,6 +116,7 @@ def _pedido(
         empresa=empresa,
         numero=numero,
         estado=estado,
+        emitido_en=None if numero is None else timezone.now(),
         creado_por=quien,
     )
     RenglonDePedido.objects.create(
@@ -510,6 +516,7 @@ def test_la_sustituta_no_se_liga_sola_a_un_pedido_al_que_no_se_ligaria_a_mano(
         case "cancelado":  # el pedido se canceló con la vieja ligada
             Pedido.objects.filter(pk=pedido.pk).update(estado=EstadoDePedido.CANCELADO)
         case "otra_empresa":  # la nueva es para otra empresa del grupo
+            proveedor_validado(robledo, EMISOR, quien=admin, obra=obra)
             sustituta = _con(sustituta, f'Rfc="{RECEPTOR}"', f'Rfc="{OTRA_EMPRESA}"')
         case "otro_emisor":  # y la emitió otro proveedor
             sustituta = _con(sustituta, f'Rfc="{EMISOR}"', f'Rfc="{OTRO_EMISOR}"')

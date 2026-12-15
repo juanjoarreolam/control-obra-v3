@@ -16,8 +16,33 @@
   <div class="titulo">
     <h1>{{ proveedor.nombre }}</h1>
     <p class="tenue" data-rfc>{% if proveedor.rfc %}RFC {{ proveedor.rfc }}{% else %}Sin RFC: no factura.{% endif %}</p>
+    <p class="tenue" data-validacion>{% if proveedor.validado %}{% with quien=proveedor.validado_por %}{% if quien %}Validado por {{ quien.get_full_name|default:quien.username }} el {{ proveedor.validado_en|date:"d/m/Y" }}{% else %}Validado al desplegar el ADR 0033{% endif %}{% endwith %}{% elif proveedor.rfc %}Sin validar: sus comprobantes no llegan a la app.{% else %}Sin validar: sin RFC no se puede validar.{% endif %}</p>
   </div>
-  <section class="seccion formulario--angosto" aria-label="Datos del proveedor">
-    {% include "_formulario.html" with boton="Guardar" %}
-  </section>
+  {% if valida and proveedor.rfc and not proveedor.validado %}
+    <form method="post" action="{% url 'compras:validar_proveedor' proveedor.pk %}" class="acciones" data-validar>
+      {% csrf_token %}
+      <button type="submit" class="boton boton--secundario">Validar</button>
+    </form>
+  {% endif %}
+  {% if valida and proveedor.validado %}
+    <p class="acciones">
+      <a class="boton boton--peligro" href="{% url 'compras:quitar_la_validacion' proveedor.pk %}" data-quitar-la-validacion>Quitar la validación</a>
+    </p>
+  {% endif %}
+  {% if confirmacion %}
+    <section class="seccion formulario--angosto" aria-label="Confirmar el cambio del RFC">
+      <p data-confirmacion>{{ confirmacion }}</p>
+      <form method="post" action="{% url 'compras:proveedor' proveedor.pk %}" class="acciones" data-confirmar>
+        {% csrf_token %}
+        {% for campo in form %}{{ campo.as_hidden }}{% endfor %}
+        <input type="hidden" name="confirmar" value="1">
+        <button type="submit" class="boton boton--peligro">Cambiar el RFC</button>
+        <a class="boton boton--secundario" href="{% url 'compras:proveedor' proveedor.pk %}" data-cancelar>Cancelar</a>
+      </form>
+    </section>
+  {% else %}
+    <section class="seccion formulario--angosto" aria-label="Datos del proveedor">
+      {% include "_formulario.html" with boton="Guardar" %}
+    </section>
+  {% endif %}
 {% endblock %}
