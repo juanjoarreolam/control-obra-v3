@@ -391,10 +391,15 @@ o al pie de la bandeja de facturas («Proveedores por validar»: los que tienen 
 emitido y aún no están validados); sin validación, sus comprobantes no llegan a la app (ADR 0033).
 Darlo de alta o capturarle el RFC no lo valida, y validarlo queda en el historial de cambios. Su
 ficha dice a todo el que la abre si está validado, por quién y cuándo.
-Mientras tenga facturas ligadas a sus pedidos, su RFC no se cambia ni se quita: se desligan antes o
-se da de alta otro proveedor; sin ligadas, cambiarlo avisa cuántos de sus comprobantes (facturas,
-egresos y complementos de pago) dejan de mostrarse en la bandeja de facturas. En **Inicio →
-Cotizaciones** de la obra ve lo que está por pedir (renglones de requisiciones enviadas y artículos
+Sin validación, lo del proveedor sale de la app: si el administrador **le quita la validación**
+desde su ficha, o si quien edita proveedores le cambia o le quita el RFC a uno validado (que así la
+pierde), sus comprobantes (facturas, egresos y complementos de pago, de todas las empresas) salen
+de la base y sus XML del bucket. Antes, la ficha pide confirmar; solo al administrador le dice
+cuántos saldrán. Vuelven al validarlo de nuevo: los que están en el equipo del script suben solos
+en la corrida siguiente, y lo que se subió a mano y no esté ahí hay que subirlo de nuevo. Quitarla
+y perderla quedan en el historial de cambios, con cuántos comprobantes salieron. Mientras tenga
+facturas ligadas a sus pedidos, no se le quita la validación ni su RFC se cambia o se quita: se
+desligan antes o, para el RFC, se da de alta otro proveedor. En **Inicio → Cotizaciones** de la obra ve lo que está por pedir (renglones de requisiciones enviadas y artículos
 de la bolsa) y captura cada **cotización** en una sola pantalla: proveedor, fecha, condiciones y un
 precio sin IVA por cada cosa que cotizó, en la unidad de Opus o en una unidad de compra (los
 artículos de la bolsa, en su unidad). Cada renglón guarda unidad y factor.

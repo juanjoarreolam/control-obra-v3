@@ -84,6 +84,11 @@ urlpatterns = [
         name="validar_proveedor",
     ),
     path(
+        "proveedores/<int:pk>/quitar-la-validacion/",
+        views_cotizaciones.quitar_la_validacion,
+        name="quitar_la_validacion",
+    ),
+    path(
         "obra/<int:obra_pk>/cotizaciones/",
         views_cotizaciones.lista_de_cotizaciones,
         name="cotizaciones",

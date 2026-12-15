@@ -66,7 +66,9 @@ uno de esos.
 
 Cada acción parte de una situación (marcar, de por ligar; regresar, de «no es de pedido»;
 desligar, de ligada) y, si la factura ya no está ahí, se rechaza con `FacturaRechazada` sin
-cambiar nada. Ligar y marcar guardan quién y cuándo; regresar y desligar la dejan por ligar, sin
+cambiar nada. Si salió de la app (su proveedor perdió la validación: `proveedores`) mientras la
+acción esperaba su candado, ligar, marcar, regresar y desligar lanzan `Comprobante.DoesNotExist`
+sin cambiar nada. Ligar y marcar guardan quién y cuándo; regresar y desligar la dejan por ligar, sin
 pedido ni decisión. Todas quedan en el historial de cambios. Desliga solo quien liga en la obra
 del pedido; quién marca y regresa (quien liga en alguna obra) lo decide la vista.
 """
@@ -191,6 +193,10 @@ def _por_consultar(resultado: Resultado) -> bool:
 
 @transaction.atomic
 def _guardar(quien, archivos, por_el_script: bool) -> list[Resultado]:
+    """Lee todos los XML de la subida y, antes de guardar el primero, toma a los proveedores de
+    sus emisores (`proveedores.bloquear_por_rfc`, ADR 0010): la regla se pregunta con ellos
+    tomados, así que validarlos, quitarles la validación o cambiarles el RFC espera a la subida, o
+    la subida a ellos."""
     with ExitStack() as zips_abiertos:
         piezas = [
             pieza
@@ -203,7 +209,11 @@ def _guardar(quien, archivos, por_el_script: bool) -> list[Resultado]:
                 f"Una subida lleva a lo más {COMPROBANTES_POR_SUBIDA} comprobantes y esta trae "
                 f"{comprobantes}: no se guardó ninguno."
             )
-        resultados = [_subir_uno(quien, pieza, por_el_script) for pieza in piezas]
+        leidas = [_leer(pieza) for pieza in piezas]
+    proveedores.bloquear_por_rfc(
+        leida.leido.rfc_emisor for leida in leidas if isinstance(leida, _Leida)
+    )
+    resultados = [_subir_uno(quien, leida, por_el_script) for leida in leidas]
     historial.registrar(quien, _renglon_del_historial(resultados, por_el_script))
     return resultados
 
@@ -274,20 +284,37 @@ def _leer_del_zip(zip_: zipfile.ZipFile, entrada: zipfile.ZipInfo) -> bytes:
         raise _EntradaDanada("Esta entrada del ZIP está dañada: no se leyó.") from None
 
 
-def _subir_uno(quien, pieza: _PorLeer | Resultado, por_el_script: bool) -> Resultado:
+@dataclass(frozen=True)
+class _Leida:
+    """Un XML de la subida ya leído: un comprobante, todavía sin guardar."""
+
+    archivo: str
+    contenido: bytes
+    leido: lector.Comprobante
+
+
+def _leer(pieza: _PorLeer | Resultado) -> _Leida | Resultado:
+    """Lee el XML de `pieza`: el comprobante, o por qué se rechaza (no se lee, o no es una
+    factura, un egreso ni un complemento de pago)."""
     if isinstance(pieza, Resultado):  # rechazada sin abrirse
         return pieza
-    nombre = pieza.archivo
     try:
         contenido = pieza.leer()
         leido = lector.leer(contenido)
     except (_EntradaDanada, lector.CfdiRechazado) as error:
-        return _rechazado(nombre, str(error))
+        return _rechazado(pieza.archivo, str(error))
     if leido.tipo not in TipoDeComprobante.values:  # un traslado, una nómina…
         return _rechazado(
-            nombre,
+            pieza.archivo,
             f"No es una factura, un egreso ni un complemento de pago: es de tipo {leido.tipo}.",
         )
+    return _Leida(pieza.archivo, contenido, leido)
+
+
+def _subir_uno(quien, leida: _Leida | Resultado, por_el_script: bool) -> Resultado:
+    if isinstance(leida, Resultado):  # rechazada al leerla
+        return leida
+    nombre, contenido, leido = leida.archivo, leida.contenido, leida.leido
     ya = Comprobante.objects.filter(uuid=leido.uuid).first()
     if ya is not None:
         return Resultado(nombre, QuePaso.REPETIDA, ya)
@@ -557,7 +584,8 @@ class Revision:
 def revisar_estatus(comprobantes) -> Revision:
     """Consulta al SAT, al momento, el estatus de `comprobantes` (con su empresa) y guarda cada
     respuesta con la hora en que llegó. Al que el SAT no responde, o que ya no alcanza el tiempo,
-    se le queda el que tenía: «sin consultar» si nunca se consultó."""
+    se le queda el que tenía: «sin consultar» si nunca se consultó. Al que salió de la app mientras
+    tanto no se le guarda nada."""
     comprobantes = list(comprobantes)
     respuestas = estatus.consultar(
         [_pregunta(c) for c in comprobantes],
@@ -571,7 +599,11 @@ def revisar_estatus(comprobantes) -> Revision:
             largo = Comprobante._meta.get_field(campo).max_length
             setattr(comprobante, campo, getattr(respuesta, campo)[:largo])
         comprobante.consultado_en = timezone.now()
-        comprobante.save(update_fields=[*_DEL_SAT, "consultado_en"])
+        # Por su pk y no con `save`: si salió de la app mientras se consultaba (su proveedor
+        # perdió la validación), no hay qué guardar y no es un error.
+        Comprobante.objects.filter(pk=comprobante.pk).update(
+            **{campo: getattr(comprobante, campo) for campo in [*_DEL_SAT, "consultado_en"]}
+        )
     return Revision(len(comprobantes), sum(respuesta is not None for respuesta in respuestas))
 
 
@@ -821,7 +853,8 @@ def _exigir_que_este(factura: Comprobante, situacion: SituacionDeLaFactura) -> N
 
 
 def _bloquear(factura: Comprobante) -> Comprobante:
-    """La factura, releída con su candado."""
+    """La factura, releída con su candado. `Comprobante.DoesNotExist` si ya no está: salió de la
+    app mientras se esperaba su candado."""
     return Comprobante.objects.select_for_update(of=("self",)).get(pk=factura.pk)
 
 
