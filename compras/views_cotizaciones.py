@@ -154,8 +154,8 @@ def _al_perder_la_validacion(proveedor: Proveedor, salieron: int | None) -> str:
         )
     vuelven = "vuelve" if salieron == 1 else "vuelven"
     return (
-        f"«{proveedor}» perdió la validación y {_salieron(salieron)}: {vuelven} si lo validas de "
-        "nuevo."
+        f"«{proveedor}» perdió la validación y {proveedores.salieron_de_la_app(salieron)}: "
+        f"{vuelven} si lo validas de nuevo."
     )
 
 
@@ -211,9 +211,8 @@ def quitar_la_validacion(request, pk):
         if salieron is None:
             messages.info(request, _YA_NO_ESTA_VALIDADO.format(elegido))
         else:
-            messages.success(
-                request, f"Quitaste la validación a «{elegido}»: {_salieron(salieron)}."
-            )
+            cuantos = proveedores.salieron_de_la_app(salieron)
+            messages.success(request, f"Quitaste la validación a «{elegido}»: {cuantos}.")
     return redirect(ficha)
 
 
@@ -233,13 +232,6 @@ def _antes_de_quitar(proveedor: Proveedor, cuantos: int) -> str:
         f"{saldran} de «{proveedor}». Los que estén en el equipo del script vuelven a resguardo; "
         "lo que se subió a mano y no esté ahí no regresará solo."
     )
-
-
-def _salieron(cuantos: int) -> str:
-    """«salieron de la app 4 comprobantes», «salió de la app 1 comprobante»."""
-    if cuantos == 1:
-        return "salió de la app 1 comprobante"
-    return f"salieron de la app {cuantos} comprobantes"
 
 
 # Cotizaciones.

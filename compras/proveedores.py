@@ -19,9 +19,13 @@
     bloquear_por_rfc(rfcs)                     # los proveedores de esos RFC, con su candado,
                                                # para la subida (ver «Candados»)
     por_validar() -> QuerySet[Proveedor]       # con RFC y algún pedido emitido, sin validar
+    pedidos_emitidos() -> QuerySet[Pedido]     # los que le llegaron al proveedor (con fecha de
+                                               # emisión): los que cuenta la regla
     sin_comprobantes(empresa, obras=None) -> QuerySet[Proveedor]  # con pedidos emitidos de
                                                # `empresa` (en `obras`) que la regla no deja
                                                # llegar: sin RFC o sin validar, por nombre
+    salieron_de_la_app(cuantos) -> str         # «salieron de la app 4 comprobantes»: el mismo
+                                               # texto en el historial y en los mensajes
 
 Son de todas las obras: quién los da de alta y los edita lo decide la vista
 (`compras.acceso.exigir_proveedores`: quien edita pedidos en alguna obra y el administrador). El
@@ -157,7 +161,7 @@ def cambiar(
         historial.registrar(
             quien,
             f"El proveedor «{proveedor}» perdió la validación {al_cambiarlo}: "
-            f"{_salieron(salieron)}.",
+            f"{salieron_de_la_app(salieron)}.",
         )
     return salieron
 
@@ -175,9 +179,10 @@ def obtener_o_dar_de_alta(quien, nombre: str) -> Proveedor:
 
 
 def comprobantes(proveedor: Proveedor | None = None) -> QuerySet[Comprobante]:
-    """Los comprobantes de los proveedores registrados, o solo los de `proveedor`, de cualquier
+    """Los comprobantes de los proveedores con RFC, o solo los de `proveedor`, de cualquier
     empresa: los del RFC que tiene guardado su proveedor. Ninguno de uno sin RFC. En la bandeja
-    de facturas, el administrador ve estos (`compras.bandeja.mostrados`)."""
+    de facturas, el administrador ve estos (`compras.bandeja.visibles`): con la regla del ADR
+    0033, todos los que la app guarda."""
     con_rfc = Proveedor.objects.exclude(rfc="")
     if proveedor is not None:
         con_rfc = con_rfc.filter(pk=proveedor.pk)
@@ -233,7 +238,8 @@ def quitar_la_validacion(quien, proveedor: Proveedor) -> int | None:
     proveedor.save(update_fields=["validado_en", "validado_por"])
     historial.registrar(
         quien,
-        f"Quitó la validación al proveedor «{tomado}» (RFC {tomado.rfc}): {_salieron(salieron)}.",
+        f"Quitó la validación al proveedor «{tomado}» (RFC {tomado.rfc}): "
+        f"{salieron_de_la_app(salieron)}.",
     )
     return salieron
 
@@ -275,7 +281,7 @@ def bloquear_por_rfc(rfcs) -> None:
 def por_validar() -> QuerySet[Proveedor]:
     """Los proveedores con RFC y algún pedido emitido (de cualquier empresa) que no están
     validados, por nombre: de ellos llegarían comprobantes en cuanto se validen."""
-    con_pedido = _pedidos_emitidos().values("proveedor")
+    con_pedido = pedidos_emitidos().values("proveedor")
     return todos().filter(validado_en=None, pk__in=con_pedido).exclude(rfc="")
 
 
@@ -284,21 +290,21 @@ def sin_comprobantes(empresa, obras: QuerySet | None = None) -> QuerySet[Proveed
     cualquier obra si es None) y de los que no le llegan comprobantes: les falta el RFC o la
     validación. Por nombre. Es lo contrario de `pares_permitidos` para esos pedidos: uno con RFC
     y validado no sale."""
-    pedidos = _pedidos_emitidos().filter(empresa=empresa)
+    pedidos = pedidos_emitidos().filter(empresa=empresa)
     if obras is not None:
         pedidos = pedidos.filter(obra__in=obras)
     sin_pasar = Q(validado_en=None) | Q(rfc="")
     return todos().filter(sin_pasar, pk__in=pedidos.values("proveedor"))
 
 
-def _pedidos_emitidos() -> QuerySet[Pedido]:
+def pedidos_emitidos() -> QuerySet[Pedido]:
     """Los pedidos que le llegaron al proveedor: los que tienen fecha de emisión."""
     return Pedido.objects.exclude(emitido_en=None)
 
 
 def _pedidos_que_permiten() -> QuerySet[Pedido]:
     """Los pedidos emitidos de los proveedores validados con RFC: cada uno permite su par."""
-    return _pedidos_emitidos().exclude(proveedor__validado_en=None).exclude(proveedor__rfc="")
+    return pedidos_emitidos().exclude(proveedor__validado_en=None).exclude(proveedor__rfc="")
 
 
 def _limpio(nombre: str) -> str:
@@ -349,7 +355,11 @@ def _sacar_de_la_app(proveedor: Proveedor) -> int:
     conceptos, impuestos, relacionados y documentos pagados en cascada, y, al confirmarse la
     transacción, sus XML del bucket, uno por uno (`archivos.borrar`: si uno falla, deja el aviso y
     sigue con los demás). Cuántos borró. Lo que otro comprobante relaciona por UUID no se toca: un
-    egreso de otro proveedor que relaciona una de estas facturas se queda."""
+    egreso de otro proveedor que relaciona una de estas facturas se queda.
+
+    Vive aquí y no en `compras.facturas`, como proponía la spec #110: este module no importa
+    `compras.facturas` (ADR 0010, enmienda del 2026-11-14; ADR 0033). La purga del despliegue
+    repite este borrado con sus modelos históricos (migración 0038)."""
     suyos = Comprobante.objects.filter(rfc_emisor=proveedor.rfc)
     claves = dict(suyos.values_list("pk", "xml"))
     Comprobante.objects.filter(pk__in=claves).delete()
@@ -358,7 +368,7 @@ def _sacar_de_la_app(proveedor: Proveedor) -> int:
     return len(claves)
 
 
-def _salieron(cuantos: int) -> str:
+def salieron_de_la_app(cuantos: int) -> str:
     """«salieron de la app 4 comprobantes», «salió de la app 1 comprobante»."""
     if cuantos == 1:
         return "salió de la app 1 comprobante"

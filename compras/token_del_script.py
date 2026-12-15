@@ -59,8 +59,9 @@ def vigente() -> TokenDelScript | None:
 
 def ultima_corrida() -> datetime | None:
     """La última vez que el script usó el token vigente (`autenticar`), suba algo o no: la última
-    corrida del script, la misma para todos. None sin token vigente o si aún no se usa: el de antes
-    de regenerarlo no cuenta."""
+    corrida del script, la misma para todos. None sin token vigente o si aún no se usa. Es el
+    `usado_en` de `vigente()` sin leer a quien lo generó: hay a lo más un token
+    (`un_solo_token_del_script`), y regenerarlo borra el anterior con su uso (`generar`)."""
     return TokenDelScript.objects.values_list("usado_en", flat=True).first()
 
 

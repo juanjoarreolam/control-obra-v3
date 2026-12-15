@@ -971,7 +971,7 @@ def tomas() -> list[Toma]:
     toma(
         "facturas",
         "rfc-del-proveedor",
-        "El RFC del proveedor: con él, sus facturas llegan a la bandeja",
+        "El RFC del proveedor: con él, el administrador puede validarlo",
         "compras",
         f"/compras/proveedores/{cementos.pk}/",
         dispositivos=("escritorio",),
