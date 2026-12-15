@@ -355,7 +355,11 @@ def _sacar_de_la_app(proveedor: Proveedor) -> int:
     conceptos, impuestos, relacionados y documentos pagados en cascada, y, al confirmarse la
     transacción, sus XML del bucket, uno por uno (`archivos.borrar`: si uno falla, deja el aviso y
     sigue con los demás). Cuántos borró. Lo que otro comprobante relaciona por UUID no se toca: un
-    egreso de otro proveedor que relaciona una de estas facturas se queda."""
+    egreso de otro proveedor que relaciona una de estas facturas se queda.
+
+    Vive aquí y no en `compras.facturas`, como proponía la spec #110: este module no importa
+    `compras.facturas` (ADR 0010, enmienda del 2026-11-14; ADR 0033). La purga del despliegue
+    repite este borrado con sus modelos históricos (migración 0038)."""
     suyos = Comprobante.objects.filter(rfc_emisor=proveedor.rfc)
     claves = dict(suyos.values_list("pk", "xml"))
     Comprobante.objects.filter(pk__in=claves).delete()
