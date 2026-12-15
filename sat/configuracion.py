@@ -50,7 +50,7 @@ def por_https(direccion: str) -> bool:
     return direccion.lower().startswith("https://")
 
 
-def _limpio(rfc: str) -> str:
+def limpio(rfc: str) -> str:
     """En mayúsculas y sin espacios, como lo guarda la app (`compras.rfc.limpio`): así se compara
     con sus empresas y así se busca en el SAT."""
     return "".join(rfc.split()).upper()
@@ -66,7 +66,7 @@ def leer(ruta: Path) -> Configuracion:
         empresas=tuple(
             Empresa(
                 clave=empresa["clave"],
-                rfc=_limpio(empresa["rfc"]),
+                rfc=limpio(empresa["rfc"]),
                 cer=base / empresa["cer"],
                 key=base / empresa["key"],
                 arranque=empresa["arranque"],

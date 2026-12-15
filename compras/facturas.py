@@ -30,9 +30,11 @@ que lo que no cabe. Si el almacenamiento falla al
 guardar un XML, no es culpa del XML: a mano, se rechaza con el motivo; en una subida del script,
 se interrumpe la subida entera sin guardar ninguno (`SubidaInterrumpida`), y el script la
 reintenta. En una subida del script, lo que va a un receptor que no es empresa de la app tampoco
-se rechaza: queda «por reintentar», sin guardar nada, y el script lo reenvía. El script baja lo que
-recibe cada empresa de su configuración: casi siempre es un alta que falta. Como no llega al
-bucket, lo que queda por reintentar o se rechaza no interrumpe la subida aunque el bucket falle.
+se rechaza: queda «por reintentar», sin guardar nada. El script no envía lo de una empresa sin alta
+ni lo que no cumple la regla (lo sabe por su pregunta, el envío sin archivos de la entrada), así
+que solo le llega si la lista cambió entre la pregunta y el envío: lo deja en resguardo. Como no
+llega al bucket, lo que queda por reintentar o se rechaza no interrumpe la subida aunque el bucket
+falle.
 
 Quién sube lo decide la vista (`Accion.SUBIR_FACTURAS`, del administrador), o la entrada del
 script de descarga, a nombre de quien generó su token (`compras.token_del_script`). Cada subida es
@@ -128,7 +130,7 @@ class QuePaso(models.TextChoices):
     RECHAZADA = "rechazada", "Rechazada"
     # Solo por el script: el receptor no es empresa de la app (casi siempre un alta que falta) o
     # el emisor no cumple la regla del ADR 0033 (`proveedores.permite`). No se guarda nada y el
-    # script la reenvía; a mano, sale rechazada con el mismo motivo.
+    # script no la da por entregada; a mano, sale rechazada con el mismo motivo.
     POR_REINTENTAR = "por_reintentar", "Por reintentar"
 
 
@@ -292,7 +294,7 @@ def _subir_uno(quien, pieza: _PorLeer | Resultado, por_el_script: bool) -> Resul
     if ya is not None:
         return Resultado(nombre, QuePaso.REPETIDA, ya)
     empresa = Empresa.objects.filter(rfc=rfc.limpio(leido.rfc_receptor)).first()
-    if empresa is None:  # el script lo reenvía cuando se dé de alta
+    if empresa is None:  # el script lo sube cuando se dé de alta
         return Resultado(
             nombre,
             QuePaso.POR_REINTENTAR if por_el_script else QuePaso.RECHAZADA,

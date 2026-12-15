@@ -134,9 +134,11 @@ uv run python manage.py importar_opus "ruta/al/respaldo.zip"   # o el .bak direc
 ## Script de facturas del SAT
 
 Cada madrugada baja del SAT, con la e.firma de cada empresa, las facturas que los proveedores les
-emiten, y las sube a la app por la entrada del script (`compras:entrada_del_script`) con un token
+emiten, y sube a la app por la entrada del script (`compras:entrada_del_script`), con un token
 que solo sirve para eso
-([ADR 0025](docs/adr/0025-la-efirma-no-sale-del-equipo-del-administrador.md)). Corre en el equipo
+([ADR 0025](docs/adr/0025-la-efirma-no-sale-del-equipo-del-administrador.md)), las de un proveedor
+validado al que esa empresa le emitió algún pedido; las demás se quedan en resguardo en su cuenta
+([ADR 0033](docs/adr/0033-solo-llegan-los-comprobantes-de-proveedores-validados-con-pedidos.md)). Corre en el equipo
 del administrador, en una cuenta de Windows creada solo para él y desde un clon propio de esa
 cuenta. Es el paquete `sat/`, que no es app de Django; sus dependencias van en el grupo `sat`.
 
@@ -206,10 +208,10 @@ comprobarlo, y se puede repetir: `bash scripts/asistente-sat.sh 7 9` corre solo 
 - **Saber si corre**: «recordar» muestra un cuadro al iniciar tu sesión si algo falla varias noches,
   la app rechaza el token o una e.firma vence en 30 días o menos; también si el estado no se lee,
   con el motivo. Lee el estado solo con la biblioteca estándar y `sat/aviso.py`, para que el cuadro
-  salga aunque lo demás no importe en tu clon. Si la app deja facturas por reintentar porque una
-  empresa de la configuración del script no está dada de alta en Administración › Empresas (o su RFC
-  ahí es otro), el cuadro nombra esa empresa por su clave y dice qué hacer; no lo anuncia como «La
-  app falló». Una llamada al SAT que no contesta en dos minutos (`ESPERA_DEL_SAT`) se reintenta como
+  salga aunque lo demás no importe en tu clon. Si el script no envía facturas porque una
+  empresa de su configuración no está dada de alta en Administración › Empresas (o su RFC ahí es
+  otro), el cuadro nombra esa empresa por su clave y dice qué hacer; no lo anuncia como «La app
+  falló». Lo que queda en resguardo no se avisa: no es falla ni cuenta como por subir. Una llamada al SAT que no contesta en dos minutos (`ESPERA_DEL_SAT`) se reintenta como
   cualquier otra falla, salvo la solicitud: el SAT pudo registrarla, y repetirla con los mismos
   datos gasta del límite de solicitudes idénticas, así que esa noche cuenta como falla y la
   siguiente pide otra ventana. La descarga de un paquete tiene su propio tope, de 15 minutos
@@ -224,7 +226,9 @@ comprobarlo, y se puede repetir: `bash scripts/asistente-sat.sh 7 9` corre solo 
   manda el token y «revisar la instalación» lo nombra. Sin cuadro,
   `C:\ProgramData\control-obra-sat\estado.json` dice cuándo fue la última corrida, y la bandeja de
   facturas, la última vez que el script usó su token, suba algo o no. El registro de cada corrida
-  solo lo lee la cuenta del script.
+  solo lo lee la cuenta del script: dice cada noche cuántas facturas quedaron en resguardo, cuántas
+  no se enviaron por una empresa sin alta y, de cada XML que el lector no lee, su motivo (no se
+  envía, ni cuenta como por subir o como falla).
 
 ### La garantía
 
@@ -573,8 +577,10 @@ cumple no se guarda. Cada archivo sale con uno de cuatro resultados:
 - **Por reintentar**, solo en lo que sube el script, por una de dos causas: el receptor no es una
   empresa del grupo (el script baja lo que recibe cada empresa de su configuración, así que casi
   siempre es un alta que falta, o un RFC tecleado distinto), o su emisor no cumple la regla. No se
-  guarda nada ni se toca el bucket, y el script la reenvía. A mano, la misma factura sale
-  rechazada con el mismo motivo.
+  guarda nada ni se toca el bucket. El script no envía lo de una empresa sin alta y deja en
+  resguardo lo que no cumple la regla: le llega solo si la lista cambió entre su pregunta y el
+  envío, y entonces lo deja en resguardo. A mano, la misma factura sale rechazada con el mismo
+  motivo.
 
 Una subida lleva a lo más 20 comprobantes, sumando los de cada ZIP: con uno más se rechaza entera
 con un mensaje, sin guardar nada. Para que ese mensaje salga también con más de 100 archivos
@@ -606,10 +612,17 @@ El script de facturas del SAT sube igual, sin sesión, por la entrada del script
 ver «Script de facturas del SAT». La pantalla dice cuándo se generó y se usó, y si ya no sirve
 porque quien lo generó ya no sube facturas. Si el bucket falla durante un envío del script, la
 entrada no rechaza los XML: contesta 503 sin guardar ninguno, y el script los reenvía la noche
-siguiente, como todo lo que no le llega con 200 y lo que le llega por reintentar. Lo que queda
-por reintentar cuenta como falla de esa noche en el estado para el aviso. Un envío sin archivos
-contesta 400 con los RFC de las empresas de la app: con ellos «revisar la instalación» nombra la
-empresa de la configuración que falta dar de alta en Administración › Empresas.
+siguiente, como todo lo que no le llega con 200. Un envío sin archivos es la pregunta con que el
+script empieza cada subida: contesta 400 con los RFC de las empresas de la app, los pares (RFC de
+la empresa, RFC del proveedor) de cada proveedor validado con RFC al que esa empresa le emitió
+algún pedido y los UUID de los comprobantes que guarda; ni facturas, ni nombres, ni importes, y no
+guarda nada más que el uso del token. Con los pares, el script sube solo lo que cumple la regla;
+con los UUID, vuelve a evaluar lo que dio por entregado y la app ya no guarda (salvo lo que
+contestó «rechazada»), y lo sube si su emisor ya cumple; con las empresas, «revisar la
+instalación» nombra la de la configuración que falta dar de alta en Administración › Empresas, y
+el script no envía lo suyo, que cuenta por reintentar y como falla de esa noche en el estado para
+el aviso. Si la pregunta no tiene respuesta o la app rechaza el token, el script no envía nada esa
+noche.
 
 **Bandeja de facturas.** «Facturas», en el menú general, con la cuenta de las por ligar que ve
 quien mira, de todas las empresas (sin las canceladas en el SAT ni las sustituidas por otra, que

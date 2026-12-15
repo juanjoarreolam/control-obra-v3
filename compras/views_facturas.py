@@ -13,7 +13,8 @@ Ahí mismo maneja el token del script. Con esa misma facultad ve, al pie de la b
 proveedores por validar, aunque no edite pedidos en ninguna obra.
 
 La entrada del script (ADR 0025) sube como «Subir facturas», sin sesión: con el token en la
-cabecera `Authorization: Bearer …`, y contesta en JSON.
+cabecera `Authorization: Bearer …`, y contesta en JSON. Un envío sin archivos es la pregunta del
+script (ADR 0033): lo único que el token lee de la app, sin facturas, nombres ni importes.
 """
 
 from django.contrib import messages
@@ -332,8 +333,9 @@ def entrada_del_script(request):
     """Sube como «Subir facturas», a nombre de quien generó el token. Sin token, o con uno que no
     es el vigente, 401 sin leer nada más. Si el almacenamiento falla, 503 con el motivo y sin
     guardar nada: el script reintenta la noche siguiente lo que no llega con 200. Un envío sin
-    archivos es la prueba de «Revisar la instalación»: 400, con los RFC de las empresas de la
-    app."""
+    archivos es la pregunta con que el script empieza cada subida, y la prueba de «Revisar la
+    instalación»: 400, con lo que el script puede leer de la app (`_lo_que_lee_el_script`), sin
+    guardar ni anotar nada más que el uso del token."""
     token = token_del_script.autenticar(_token_de(request))
     if token is None:
         respuesta = JsonResponse(
@@ -346,8 +348,7 @@ def entrada_del_script(request):
     except facturas.SubidaInterrumpida as interrupcion:
         return JsonResponse({"error": str(interrupcion)}, status=503)
     if error == _SIN_ARCHIVOS:
-        rfcs = Empresa.objects.order_by("rfc").values_list("rfc", flat=True)
-        return JsonResponse({"error": error, "empresas": list(rfcs)}, status=400)
+        return JsonResponse({"error": error, **_lo_que_lee_el_script()}, status=400)
     if error:
         return JsonResponse({"error": error}, status=400)
     return JsonResponse(
@@ -363,6 +364,19 @@ def entrada_del_script(request):
             ]
         }
     )
+
+
+def _lo_que_lee_el_script() -> dict[str, list]:
+    """Los RFC de las empresas de la app; los pares (RFC de la empresa, RFC del proveedor) de los
+    que el script sube comprobantes (`proveedores.pares_permitidos`), y los UUID de los
+    comprobantes que la app guarda, para que vuelva a evaluar lo que dio por entregado y la app ya
+    no tiene (ADR 0033). Cada lista en orden."""
+    return {
+        "empresas": sorted(Empresa.objects.values_list("rfc", flat=True)),
+        "pares": [list(par) for par in proveedores.pares_permitidos()],
+        # En mayúsculas, como el lector los lee del timbre.
+        "uuids": sorted(Comprobante.objects.values_list("uuid", flat=True)),
+    }
 
 
 def _token_de(request) -> str:

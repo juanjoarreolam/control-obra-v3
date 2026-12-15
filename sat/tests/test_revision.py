@@ -121,6 +121,28 @@ def test_dice_que_empresas_hay_hasta_cuando_vale_cada_efirma_y_que_la_app_acepta
     assert sorted(p.name for p in tmp_path.iterdir()) == ["configuracion.toml"]
 
 
+def test_de_lo_que_contesta_la_app_dice_solo_las_empresas_sin_pares_ni_uuids(
+    revisada, app, configuracion
+):
+    """La pregunta también trae los pares que el script puede subir y los UUID que la app guarda
+    (ADR 0033): la revisión dice lo mismo que antes de ellos."""
+    proveedores = ["ROGM750312K45", "AMA0907223T8", "CVA101215AB3"]
+    app.pares = {(CIMA, proveedores[0]), (CIMA, proveedores[1]), (OBRA, proveedores[2])}
+    uuid = "5F3C9A1E-7B2D-4C8E-9A41-0D6E2B7C3F18"
+    app.guardadas = {uuid}
+
+    revision = revisada()
+
+    assert revision.renglones[-1] == Renglon(
+        "Empresas en la app", "CIMA y OBRA están dadas de alta."
+    )
+    assert revision.completa
+    texto = revision.texto(configuracion)
+    for dato in (*proveedores, uuid):
+        assert dato.lower() not in texto.lower(), dato
+    assert app.pruebas == 1  # la misma pregunta, una vez (control)
+
+
 def test_nombra_la_efirma_sin_contrasena_guardada_y_la_que_su_contrasena_no_abre(
     revisada, credenciales, sat
 ):
@@ -237,7 +259,7 @@ def test_sin_token_guardado_lo_nombra_y_aun_asi_dice_si_la_app_responde(revisada
     ("falla", "renglon"),
     [
         (
-            "rechaza_el_token",
+            "rechaza_el_token_en_la_pregunta",
             Renglon(
                 "App (https://obra.example.com)",
                 "responde, pero no acepta el token (contestó 401): genera otro en «Subir "
@@ -246,7 +268,7 @@ def test_sin_token_guardado_lo_nombra_y_aun_asi_dice_si_la_app_responde(revisada
             ),
         ),
         (
-            "sin_respuesta",
+            "pregunta_sin_respuesta",
             Renglon(
                 "App (https://obra.example.com)",
                 "no responde (sin conexión: ConnectionError).",

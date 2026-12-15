@@ -22,17 +22,18 @@ from typing import Protocol
 from sat import configuracion
 from sat.configuracion import Empresa
 from sat.descarga import POR_VENCER, Credenciales, FallaDelSat, Reloj, Sat
-from sat.subida import AppSinRespuesta, TokenRechazado
+from sat.subida import AppSinRespuesta, LoQueContesta, TokenRechazado
 
 
 class AppQueSePrueba(Protocol):
     def tiene_token(self) -> bool:
         """Si el token de la app está guardado en el Administrador de credenciales."""
 
-    def probar(self) -> frozenset[str]:
-        """Toca la entrada del script sin subir nada, con el token si lo hay: los RFC de las
-        empresas de la app. `AppSinRespuesta` si la app no contesta; `TokenRechazado` si
-        contesta, pero no acepta el token o no lo hay."""
+    def probar(self) -> LoQueContesta:
+        """Toca la entrada del script sin subir nada, con el token si lo hay: lo que la app le
+        contesta al script, del que la revisión lee solo los RFC de las empresas.
+        `AppSinRespuesta` si la app no contesta; `TokenRechazado` si contesta, pero no acepta el
+        token o no lo hay."""
 
 
 @dataclass(frozen=True)
@@ -150,7 +151,7 @@ def _la_app(
             de, "la dirección debe empezar con https://: sin cifrar no se le manda el token.", True
         )
     try:
-        en_la_app = app.probar()
+        en_la_app = app.probar().empresas
     except AppSinRespuesta as falla:
         return token, Renglon(de, f"no responde ({falla}).", falta=True)
     except TokenRechazado as rechazo:

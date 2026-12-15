@@ -89,6 +89,10 @@ def correr(configuracion, sat, credenciales, app, reloj):
     return correr_a_las
 
 
+# Lo que la app contesta «rechazada» a un XML que el lector sí lee.
+RECHAZO = "No es una factura, un egreso ni un complemento de pago."
+
+
 def _estado(configuracion) -> dict:
     """El estado para el aviso, como lo lee la cuenta del administrador."""
     return json.loads(configuracion.aviso.read_text(encoding="utf-8"))
@@ -138,12 +142,12 @@ def test_si_falla_el_segundo_envio_queda_entregado_el_primero(correr, sat, app, 
 
 
 def test_lo_que_la_app_contesto_no_se_vuelve_a_enviar_sea_cual_sea_su_resultado(correr, sat, app):
-    cfdi_33 = cfdi(_uuid(3), OBRA).replace(b'Version="4.0"', b'Version="3.3"')
     sat.emitir(CIMA, datetime(2026, 10, 14, 9, 30), _uuid(1))
     sat.emitir(CIMA, datetime(2026, 10, 15, 9, 30), _uuid(2))
-    sat.emitir(OBRA, datetime(2026, 10, 25, 16, 20), _uuid(3), cfdi_33)
+    sat.emitir(OBRA, datetime(2026, 10, 25, 16, 20), _uuid(3))
     sat.emitir(OBRA, datetime(2026, 10, 26, 16, 20), _uuid(4))
     app.guardadas.add(_uuid(2).upper())  # la contesta repetida
+    app.rechazadas[_nombre(3)] = RECHAZO
     app.omite.add(_nombre(4))  # contesta el envío, pero no el resultado de esta
 
     correr(datetime(2026, 11, 10, 2, 17))
@@ -215,11 +219,11 @@ def test_si_la_app_rechaza_el_token_no_reintenta_y_lo_reporta(correr, sat, app, 
 def test_el_registro_de_la_corrida_dice_que_subio_y_por_que_la_app_rechazo_alguna(
     correr, sat, app, configuracion
 ):
-    cfdi_33 = cfdi(_uuid(3), OBRA).replace(b'Version="4.0"', b'Version="3.3"')
     sat.emitir(CIMA, datetime(2026, 10, 14, 9, 30), _uuid(1))
     sat.emitir(CIMA, datetime(2026, 10, 15, 9, 30), _uuid(2))
-    sat.emitir(OBRA, datetime(2026, 10, 25, 16, 20), _uuid(3), cfdi_33)
+    sat.emitir(OBRA, datetime(2026, 10, 25, 16, 20), _uuid(3))
     app.guardadas.add(_uuid(2).upper())
+    app.rechazadas[_nombre(3)] = RECHAZO
     correr(datetime(2026, 11, 10, 2, 17))
     sat.emitir(CIMA, datetime(2026, 11, 10, 8, 45), _uuid(4))
     app.sin_respuesta = 1
@@ -230,19 +234,22 @@ def test_el_registro_de_la_corrida_dice_que_subio_y_por_que_la_app_rechazo_algun
     assert primera.endswith(
         "02:27 OBRA: recogió la solicitud S2, con 1 paquete: guardó 1 XML nuevo.\n"
         "02:27 app: envió 3 facturas: 1 nueva, 1 repetida y 1 rechazada.\n"
-        f"02:27 app: {_nombre(3)}, rechazada: Es un CFDI 3.3: solo se leen los CFDI 4.0."
+        f"02:27 app: {_nombre(3)}, rechazada: {RECHAZO}\n"
+        "02:27 app: quedaron en resguardo 0 facturas."
     )
     assert segunda.endswith(
+        "02:27 app: quedaron en resguardo 0 facturas.\n"
         "02:27 app: la app no respondió (sin conexión: ConnectionError); queda 1 factura por "
         "subir para la corrida siguiente."
     )
 
 
-# Lo que la app deja por reintentar: el receptor no es una empresa suya. El script baja lo que
-# recibe cada empresa de su configuración, así que casi siempre es un alta que falta.
+# Lo de un receptor que no es empresa de la app: no se envía (así su emisor no pasa por el
+# servidor) y queda por reintentar. El script baja lo que recibe cada empresa de su configuración,
+# así que casi siempre es un alta que falta.
 
 
-def test_lo_que_la_app_deja_por_reintentar_no_queda_entregado_y_se_reenvia_tras_el_alta(
+def test_lo_de_una_empresa_sin_alta_no_se_envia_y_entra_la_noche_siguiente_al_alta(
     correr, sat, app
 ):
     app.empresas.discard(OBRA)  # falta darla de alta en la app
@@ -255,13 +262,13 @@ def test_lo_que_la_app_deja_por_reintentar_no_queda_entregado_y_se_reenvia_tras_
     correr(datetime(2026, 11, 12, 2, 17))
     correr(datetime(2026, 11, 13, 2, 17))
 
-    # La de CIMA, del mismo envío, queda entregada y no se reenvía (control); la de OBRA se
-    # reenvía cada noche hasta que entra, y ya no.
-    assert app.envios == [[_nombre(1), _nombre(3)], [_nombre(3)], [_nombre(3)]]
+    # La de CIMA queda entregada la primera noche y no se reenvía (control); la de OBRA no se
+    # envía hasta que hay alta, entra, y ya no.
+    assert app.envios == [[_nombre(1)], [_nombre(3)]]
     assert sorted(app.guardadas) == [_uuid(1).upper(), _uuid(3).upper()]
 
 
-def test_el_estado_no_cuenta_la_que_quedo_por_reintentar_entre_las_entregadas_y_si_como_falla(
+def test_el_estado_cuenta_lo_de_la_empresa_sin_alta_por_subir_por_reintentar_y_como_falla(
     correr, sat, app, configuracion
 ):
     cfdi_33 = cfdi(_uuid(2), CIMA).replace(b'Version="4.0"', b'Version="3.3"')
@@ -278,10 +285,10 @@ def test_el_estado_no_cuenta_la_que_quedo_por_reintentar_entre_las_entregadas_y_
         clave: (empresa["entregadas"], empresa["por_subir"], empresa["ultima_subida"])
         for clave, empresa in estado["empresas"].items()
     } == {"CIMA": (1, 0, "2026-11-10T02:17"), "OBRA": (0, 2, None)}
-    # La de CFDI 3.3, que el lector no lee, no es de ninguna empresa, pero sí está entregada.
+    # La de CFDI 3.3, que el lector no lee, no se envía ni cuenta.
     llaves = ("entregadas", "por_subir", "por_reintentar_sin_empresa", "mensajes")
     assert {llave: estado["app"][llave] for llave in llaves} == {
-        "entregadas": 2,
+        "entregadas": 1,
         "por_subir": 2,
         "por_reintentar_sin_empresa": 0,
         "mensajes": [],
@@ -292,12 +299,14 @@ def test_el_estado_no_cuenta_la_que_quedo_por_reintentar_entre_las_entregadas_y_
     }
     assert estado["app"]["fallas_seguidas"] == 1
     registro = (configuracion.carpeta / "registro.txt").read_text(encoding="utf-8")
-    assert "app: envió 4 facturas: 1 nueva, 1 rechazada y 2 por reintentar.\n" in registro
-    sin_alta = f"El receptor no es una empresa del grupo (RFC {OBRA})."
-    assert f"app: {_nombre(4)}, por reintentar: {sin_alta}\n" in registro
-    # La rechazada sigue entregada: la noche siguiente solo se reenvían las de OBRA (control).
+    assert "app: envió 1 factura: 1 nueva.\n" in registro
+    assert "app: no se enviaron 2 facturas de empresas sin alta en la app.\n" in registro
+    assert (
+        f"app: {_nombre(2)}, no se envió: Es un CFDI 3.3: solo se leen los CFDI 4.0.\n" in registro
+    )
+    # La noche siguiente tampoco se envían las de OBRA, y la falla sigue (control).
     correr(datetime(2026, 11, 11, 2, 17))
-    assert app.envios[-1] == [_nombre(3), _nombre(4)]
+    assert app.envios == [[_nombre(1)]]
     assert _estado(configuracion)["app"]["fallas_seguidas"] == 2
 
 
@@ -321,6 +330,7 @@ def _de_otro_proveedor(uuid: str, rfc_receptor: str) -> bytes:
 def test_el_estado_trae_fechas_cuentas_fallas_seguidas_y_mensajes_por_clave_sin_datos_de_facturas(
     correr, sat, app, credenciales, configuracion
 ):
+    app.pares.add((CIMA, RFC_DEL_PROVEEDOR))  # un proveedor validado con pedidos de CIMA
     sat.emitir(CIMA, datetime(2026, 10, 14, 9, 30), _uuid(1), _de_otro_proveedor(_uuid(1), CIMA))
     sat.emitir(CIMA, datetime(2026, 10, 15, 9, 30), _uuid(2))
     sat.emitir(OBRA, datetime(2026, 10, 25, 16, 20), _uuid(3))
@@ -689,9 +699,10 @@ def test_el_cuadro_nombra_la_empresa_sin_alta_y_tras_darla_de_alta_no_dice_nada(
     assert (estado["app"]["mensajes"], estado["app"]["fallas_seguidas"]) == ([], 1)
     for rfc in (CIMA, OBRA):
         assert rfc not in texto
-    # Control: el registro de la corrida, que solo lee la cuenta del script, sí trae el RFC.
+    # Control: el registro de la corrida, que solo lee la cuenta del script, sí lo cuenta.
     registro = (configuracion.carpeta / "registro.txt").read_text(encoding="utf-8")
-    assert f"por reintentar: El receptor no es una empresa del grupo (RFC {OBRA})." in registro
+    assert "app: no se enviaron 2 facturas de empresas sin alta en la app." in registro
+    assert app.envios == [[_nombre(1)]]  # las de OBRA no se enviaron
 
     correr(datetime(2026, 11, 11, 2, 17))
     assert recordar() == []  # dos noches: todavía no
@@ -743,31 +754,31 @@ def test_el_cuadro_dice_en_singular_la_de_una_empresa_y_aparte_las_de_ninguna_de
     ]
 
 
-def test_cuando_la_app_no_responde_el_cuadro_no_lleva_renglon_de_alta_que_falta(
+def test_cuando_la_app_no_contesta_la_pregunta_el_cuadro_no_lleva_renglon_de_alta_que_falta(
     correr, sat, app, configuracion, recordar
 ):
-    # Sin respuesta, la app no llega a dejar nada por reintentar: ni la de OBRA, sin alta, ni la
-    # de una empresa que se quitó de la configuración. Las dos quedan por subir, y nada más.
+    # Sin respuesta a la pregunta no se sabe qué empresas tiene la app: nada cuenta por reintentar
+    # ni por subir, ni la de OBRA, sin alta, ni la de una empresa que se quitó de la configuración.
     app.empresas.discard(OBRA)
     sat.emitir(OBRA, datetime(2026, 10, 25, 16, 20), _uuid(3))
     archivo = configuracion.carpeta / "archivo"
     archivo.mkdir(parents=True)
     (archivo / _nombre(7)).write_bytes(cfdi(_uuid(7), "QUI190101AB1"))
-    app.sin_respuesta = 99
+    app.pregunta_sin_respuesta = 99
 
     for dia in (10, 11, 12):
         correr(datetime(2026, 11, dia, 2, 17))
 
     estado = _estado(configuracion)
-    assert (estado["app"]["por_subir"], estado["app"]["por_reintentar_sin_empresa"]) == (2, 0)
+    assert (estado["app"]["por_subir"], estado["app"]["por_reintentar_sin_empresa"]) == (0, 0)
     assert (
         estado["empresas"]["OBRA"]["por_subir"],
         estado["empresas"]["OBRA"]["por_reintentar"],
-    ) == (1, 0)
+    ) == (0, 0)
     [texto] = recordar()
     assert texto.splitlines()[2:] == [
         "La app falló 3 noches seguidas. Lo último: la app no respondió (sin conexión: "
-        "ConnectionError); quedan 2 facturas por subir para la corrida siguiente."
+        "ConnectionError); la corrida siguiente lo reintenta."
     ]
     assert "Administración › Empresas" not in texto
 
@@ -791,14 +802,14 @@ def test_cuando_la_app_no_responde_el_cuadro_no_lleva_renglon_de_alta_que_falta(
 def test_la_noche_en_que_ademas_la_app_falla_el_cuadro_dice_las_dos_cosas(
     correr, sat, app, recordar, falla, lo_de_la_app
 ):
-    """La tercera noche sin el alta de OBRA hay más de 20 por subir: la app contesta el primer
-    envío, con las dos de OBRA por reintentar, y falla en el segundo."""
+    """La tercera noche sin el alta de OBRA, cuyas dos facturas no se envían, hay más de 20 por
+    subir de CIMA: la app contesta el primer envío y falla en el segundo."""
     app.empresas.discard(OBRA)
     sat.emitir(OBRA, datetime(2026, 10, 25, 16, 20), _uuid(1))
     sat.emitir(OBRA, datetime(2026, 10, 26, 16, 20), _uuid(2))
     correr(datetime(2026, 11, 10, 2, 17))
     correr(datetime(2026, 11, 11, 2, 17))
-    for n in range(10, 29):  # 19 de CIMA: con las 2 de OBRA, un envío de 20 y otro de 1
+    for n in range(10, 31):  # 21 de CIMA: un envío de 20 y otro de 1
         sat.emitir(CIMA, datetime(2026, 11, 11, 12, 0), _uuid(n))
     app.fallan[len(app.envios) + 2] = falla
 

@@ -3,11 +3,12 @@
 
 Un archivo JSON, en una carpeta que la cuenta del administrador lee y solo la del script escribe.
 Trae la fecha de la última corrida y, por la clave de cada empresa y de la app, la de su última
-descarga o subida, cuentas, fallas seguidas y mensajes. Las facturas que la app dejó por
-reintentar (casi siempre un alta que falta) van como cuenta en cada empresa, no como mensaje de la
-app: así el cuadro nombra la empresa sin el RFC del motivo. Ningún RFC, UUID, importe ni nombre de
-proveedor: las cuentas son de facturas, no de dinero, y de un mensaje del SAT o de la app se
-tachan el RFC y el UUID que traiga.
+descarga o subida, cuentas, fallas seguidas y mensajes. Las facturas que el script no envió porque
+su empresa no está dada de alta en la app van como cuenta por reintentar en cada empresa, no como
+mensaje de la app: así el cuadro nombra la empresa sin su RFC. Ningún RFC, UUID, importe ni nombre
+de proveedor: las cuentas son de facturas, no de dinero, y de un mensaje del SAT o de la app se
+tachan el RFC y el UUID que traiga. Lo que queda en resguardo (ADR 0033) no se menciona: ni cuenta
+como por subir ni como falla.
 
 Las fallas seguidas cuentan noches: dos corridas el mismo día con falla cuentan una.
 
@@ -83,7 +84,7 @@ def escribir(
             "por_subir": sum(entrega.por_subir.values()),
             # Las de ninguna empresa de la configuración: la suya se quitó de ella.
             "por_reintentar_sin_empresa": entrega.por_reintentar[None],
-            # Lo que la app dejó por reintentar también es falla de la noche (#480).
+            # Lo que no se envió por una empresa sin alta también es falla de la noche (#480).
             "fallas_seguidas": _seguidas(
                 antes, bool(entrega.fallas) or bool(entrega.por_reintentar), misma_noche
             ),
@@ -184,8 +185,8 @@ def _lo_que_avisa(estado: dict) -> str | None:
 
 
 def _sin_alta(empresas: dict, sin_empresa: int) -> list[str]:
-    """Un renglón por cada empresa con facturas que la app dejó por reintentar, y uno sin clave
-    para las de ninguna empresa de la configuración."""
+    """Un renglón por cada empresa con facturas por reintentar, que no se enviaron porque la app no
+    la tiene dada de alta, y uno sin clave para las de ninguna empresa de la configuración."""
     renglones = []
     for clave, empresa in empresas.items():
         n = empresa["por_reintentar"]
