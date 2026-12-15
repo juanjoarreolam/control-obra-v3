@@ -4,6 +4,8 @@ Con el doble en memoria (`archivos_en_memoria`, en el conftest raíz): `subir` h
 el navegador con la URL firmada.
 """
 
+import logging
+
 import pytest
 from botocore.exceptions import ConnectTimeoutError, ReadTimeoutError
 from botocore.stub import Stubber
@@ -295,3 +297,152 @@ def test_un_head_que_responde_404_sigue_siendo_una_foto_que_no_termino_de_subirs
         archivos.usar(anterior)
     assert str(rechazo.value) == "La foto no terminó de subirse: vuelve a intentarlo."
     assert not isinstance(rechazo.value, archivos.AlmacenamientoNoDisponible)
+
+
+# Borrar un objeto (#112): suave; quien borra nunca se frena por el bucket.
+
+FACTURA = b"<factura/>"
+EGRESO = b"<egreso/>"
+
+
+def _avisos(caplog):
+    return [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def test_borrar_quita_ese_objeto_y_deja_los_demas(archivos_en_memoria):
+    a = archivos.guardar("facturas/", FACTURA, "application/xml")
+    b = archivos.guardar("facturas/", EGRESO, "application/xml")
+
+    archivos.borrar(a)
+
+    with pytest.raises(archivos.ArchivoInexistente):
+        archivos.leer(a)
+    assert archivos.leer(b) == EGRESO
+
+
+def test_borrar_no_quita_las_claves_que_empiezan_igual(archivos_en_memoria):
+    archivos_en_memoria.objetos.update(
+        {
+            "facturas/2026/12/abc.xml": b"<abc/>",
+            "facturas/2026/12/abcd.xml": b"<abcd/>",
+            "facturas/2026/12/abc.xml.bak": b"<bak/>",
+        }
+    )
+
+    archivos.borrar("facturas/2026/12/abc.xml")
+
+    assert archivos_en_memoria.objetos == {
+        "facturas/2026/12/abcd.xml": b"<abcd/>",
+        "facturas/2026/12/abc.xml.bak": b"<bak/>",
+    }
+
+
+def test_borrar_quita_tambien_una_foto_subida(archivos_en_memoria):
+    xml = archivos.guardar("facturas/", FACTURA, "application/xml")
+    subida = archivos.subida("fotos/remisiones/", "image/jpeg", len(FOTO))
+    archivos_en_memoria.subir(subida.url, FOTO, subida.cabeceras)
+    foto = archivos.confirmar(subida.ficha, "fotos/remisiones/")
+
+    archivos.borrar(foto)
+
+    with pytest.raises(archivos.ArchivoInexistente):
+        archivos.leer(foto)
+    assert archivos.leer(xml) == FACTURA
+
+
+def test_borrar_lo_que_no_existe_no_truena_ni_avisa(archivos_en_memoria, caplog):
+    caplog.set_level(logging.DEBUG)
+
+    archivos.borrar("facturas/2026/12/nunca-existio.xml")
+
+    assert _avisos(caplog) == []
+
+
+def test_borrar_dos_veces_da_lo_mismo_que_una(archivos_en_memoria, caplog):
+    caplog.set_level(logging.DEBUG)
+    a = archivos.guardar("facturas/", FACTURA, "application/xml")
+    b = archivos.guardar("facturas/", EGRESO, "application/xml")
+    archivos.borrar(a)
+
+    archivos.borrar(a)
+
+    assert _avisos(caplog) == []
+    assert archivos_en_memoria.objetos == {b: EGRESO}
+
+
+def test_si_el_bucket_no_responde_borrar_avisa_y_no_truena(archivos_en_memoria, caplog):
+    clave = archivos.guardar("facturas/", FACTURA, "application/xml")
+    archivos_en_memoria.caido = True
+
+    archivos.borrar(clave)
+
+    [aviso] = _avisos(caplog)
+    assert aviso.levelno == logging.WARNING
+    assert aviso.getMessage() == f"No se pudo borrar del bucket: {clave}"
+
+    # Al volver el bucket, el objeto sigue ahí; borrarlo ahora sí lo quita, sin aviso.
+    archivos_en_memoria.caido = False
+    assert archivos.leer(clave) == FACTURA
+    caplog.clear()
+    archivos.borrar(clave)
+    assert _avisos(caplog) == []
+    assert clave not in archivos_en_memoria.objetos
+
+
+def test_la_falla_del_bucket_solo_se_traga_al_borrar(archivos_en_memoria):
+    clave = archivos.guardar("facturas/", FACTURA, "application/xml")
+    archivos_en_memoria.caido = True
+
+    archivos.borrar(clave)
+
+    with pytest.raises(archivos.AlmacenamientoNoDisponible) as rechazo:
+        archivos.leer(clave)
+    assert str(rechazo.value) == AVISO
+
+
+def test_sin_bucket_configurado_borrar_avisa_y_no_truena(settings, caplog):
+    settings.R2_ENDPOINT_URL = ""
+    with pytest.raises(archivos.ArchivoRechazado, match="No hay dónde guardar fotos: faltan"):
+        archivos.leer("facturas/2026/12/abc.xml")
+    caplog.clear()
+
+    archivos.borrar("facturas/2026/12/abc.xml")
+
+    [aviso] = _avisos(caplog)
+    assert aviso.levelno == logging.WARNING
+    assert aviso.getMessage() == "No se pudo borrar del bucket: facturas/2026/12/abc.xml"
+
+
+def test_el_cliente_borra_solo_la_clave_que_se_le_da():
+    from archivos.s3 import S3
+
+    s3 = S3(*BUCKET_QUE_NO_RESPONDE)
+    anterior = archivos.usar(s3)
+    try:
+        with Stubber(s3.cliente) as stub:
+            stub.add_response(
+                "delete_object", {}, expected_params={"Bucket": "b", "Key": "facturas/a.xml"}
+            )
+            archivos.borrar("facturas/a.xml")
+            stub.assert_no_pending_responses()
+    finally:
+        archivos.usar(anterior)
+
+
+def test_si_el_cliente_falla_al_borrar_avisa_y_no_truena(caplog):
+    from archivos.s3 import S3
+
+    s3 = S3(*BUCKET_QUE_NO_RESPONDE)
+    anterior = archivos.usar(s3)
+    try:
+        with Stubber(s3.cliente) as stub:
+            stub.add_client_error(
+                "delete_object", service_error_code="InternalError", http_status_code=500
+            )
+            archivos.borrar("facturas/a.xml")
+            stub.assert_no_pending_responses()
+    finally:
+        archivos.usar(anterior)
+    [aviso] = _avisos(caplog)
+    assert aviso.levelno == logging.WARNING
+    assert aviso.getMessage() == "No se pudo borrar del bucket: facturas/a.xml"
