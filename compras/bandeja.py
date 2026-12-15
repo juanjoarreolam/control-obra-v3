@@ -18,16 +18,13 @@ subió el administrador (`compras.facturas`).
                                                    # la última, la primera
     primera(lista) -> Comprobante | None           # la que abre el detalle sin factura elegida:
                                                    # la primera que espera, o la primera
-    sin_registrar(rfc=None) -> list[EmisorSinRegistrar] # al pie, para el administrador: los
-                                                   # emisores de facturas guardadas que no son
-                                                   # proveedores, por RFC
     mostrados() -> QuerySet[Comprobante]           # los de proveedores registrados: donde las
                                                    # acciones buscan el que se pulsó
 
 Cada comprobante sale en una sola pestaña: una factura, en la de su situación; un egreso o un
 complemento de pago, en la última. Solo muestra los de proveedores registrados: el emisor es el
-proveedor que tiene su RFC (`proveedores.comprobantes`). Uno de un emisor sin registrar se guarda
-igual y aparece, sin volver a subirlo, en cuanto se registra un proveedor con ese RFC.
+proveedor que tiene su RFC (`proveedores.comprobantes`). A la app solo llegan los de un proveedor
+validado al que esa empresa le emitió algún pedido (ADR 0033, `compras.facturas`).
 """
 
 from dataclasses import dataclass
@@ -206,48 +203,6 @@ def primera(lista: list[Comprobante]) -> Comprobante | None:
     factura elegida: la primera que espera que alguien la ligue (`_que_esperan`); si ninguna
     espera, la primera. None si está vacía."""
     return next((f for f in lista if _espera(f)), lista[0] if lista else None)
-
-
-@dataclass(frozen=True)
-class Importe:
-    moneda: str
-    monto: Decimal
-
-
-@dataclass(frozen=True)
-class EmisorSinRegistrar:
-    rfc: str
-    nombre: str  # el que trae su factura más reciente
-    facturas: int
-    importes: list[Importe]  # con IVA, uno por moneda: primero el de pesos
-
-
-def sin_registrar(rfc: str | None = None) -> list[EmisorSinRegistrar]:
-    """Los emisores de las facturas guardadas que no son proveedores registrados (o solo el de
-    `rfc`), los de más facturas primero. Los egresos y los complementos de pago no cuentan."""
-    guardadas = (
-        Comprobante.objects.filter(tipo=TipoDeComprobante.FACTURA)
-        .exclude(pk__in=mostrados().values("pk"))
-        .order_by("-fecha_emision", "-pk")
-    )
-    if rfc is not None:
-        guardadas = guardadas.filter(rfc_emisor=rfc)
-    por_rfc: dict[str, list[Comprobante]] = {}
-    for factura in guardadas:
-        por_rfc.setdefault(factura.rfc_emisor, []).append(factura)
-    emisores = [
-        EmisorSinRegistrar(rfc_emisor, suyas[0].nombre_emisor, len(suyas), _importes(suyas))
-        for rfc_emisor, suyas in por_rfc.items()
-    ]
-    return sorted(emisores, key=lambda e: (-e.facturas, e.nombre))
-
-
-def _importes(facturas: list[Comprobante]) -> list[Importe]:
-    por_moneda: dict[str, Decimal] = {}
-    for factura in facturas:
-        por_moneda[factura.moneda] = por_moneda.get(factura.moneda, 0) + factura.importe_con_iva
-    monedas = sorted(por_moneda, key=lambda moneda: (moneda != cuadre.PESOS, moneda))
-    return [Importe(moneda, por_moneda[moneda]) for moneda in monedas]
 
 
 def mostrados() -> QuerySet[Comprobante]:

@@ -11,8 +11,11 @@ comprobantes: con uno más se rechaza entera (`SubidaRechazada`) antes de guarda
 
 Cada XML se lee con `cfdi.lector` y, si es un comprobante nuevo, se guarda con todo lo que trae
 (`compras.models.Comprobante`) y su XML original en el bucket, en la empresa de su RFC receptor.
-Una factura nueva queda por ligar. Si su emisor no es un proveedor registrado, se guarda igual pero
-«sin mostrar»: aparece en cuanto se registre. Una factura nueva que sustituye (04) a una ya
+Solo entra si cumple la regla del ADR 0033 (`proveedores.permite`): su emisor es un proveedor
+validado al que esa empresa le emitió algún pedido. Se pregunta antes de tocar el bucket, con el
+RFC del receptor y el del emisor; lo que no la cumple no se guarda: a mano se rechaza y en una
+subida del script queda «por reintentar», con el mismo motivo, sin RFC (`NO_CUMPLE_LA_REGLA`).
+Una factura nueva queda por ligar. Una factura nueva que sustituye (04) a una ya
 ligada, si el SAT no la reporta cancelada, se liga sola al mismo pedido, y lo dice, con las
 mismas reglas que a mano (que otra guardada no la sustituya ya, empresa, proveedor y estado del
 pedido); si la sustituida no está
@@ -22,12 +25,14 @@ cortarse antes de terminar: si nunca se
 consultó en el SAT, se consulta, y si es una factura por ligar que sustituye a una ligada, se liga
 sola como una nueva. Lo que no se lee, lo que no es una factura, un egreso ni un complemento de
 pago (un traslado, una nómina), lo que va a otro receptor y lo que trae un dato que no cabe en su
-campo se rechazan con su motivo, sin guardar nada ni tirar el resto. Si el almacenamiento falla al
+campo se rechazan con su motivo, sin guardar nada ni tirar el resto; la regla se pregunta antes
+que lo que no cabe. Si el almacenamiento falla al
 guardar un XML, no es culpa del XML: a mano, se rechaza con el motivo; en una subida del script,
 se interrumpe la subida entera sin guardar ninguno (`SubidaInterrumpida`), y el script la
 reintenta. En una subida del script, lo que va a un receptor que no es empresa de la app tampoco
-se rechaza: queda «por reintentar», sin guardar nada, y el script lo reenvía la corrida siguiente.
-El script baja lo que recibe cada empresa de su configuración: casi siempre es un alta que falta.
+se rechaza: queda «por reintentar», sin guardar nada, y el script lo reenvía. El script baja lo que
+recibe cada empresa de su configuración: casi siempre es un alta que falta. Como no llega al
+bucket, lo que queda por reintentar o se rechaza no interrumpe la subida aunque el bucket falle.
 
 Quién sube lo decide la vista (`Accion.SUBIR_FACTURAS`, del administrador), o la entrada del
 script de descarga, a nombre de quien generó su token (`compras.token_del_script`). Cada subida es
@@ -83,7 +88,7 @@ from django.utils import timezone
 
 import archivos
 from cfdi import estatus, lector
-from compras import acceso, cuadre, pedidos, rfc
+from compras import acceso, cuadre, pedidos, proveedores, rfc
 from compras.models import (
     CfdiRelacionado,
     Comprobante,
@@ -119,13 +124,19 @@ class QuePaso(models.TextChoices):
     """Lo que pasó con un archivo de la subida."""
 
     NUEVA = "nueva", "Nueva"
-    # Guardada, pero el emisor no es un proveedor registrado: aparece en cuanto se registre.
-    SIN_MOSTRAR = "sin_mostrar", "Guardada sin mostrar"
     REPETIDA = "repetida", "Repetida"
     RECHAZADA = "rechazada", "Rechazada"
-    # Solo por el script: el receptor no es empresa de la app, casi siempre un alta que falta. No
-    # se guarda nada y el script la reenvía la corrida siguiente; a mano, sale rechazada.
+    # Solo por el script: el receptor no es empresa de la app (casi siempre un alta que falta) o
+    # el emisor no cumple la regla del ADR 0033 (`proveedores.permite`). No se guarda nada y el
+    # script la reenvía; a mano, sale rechazada con el mismo motivo.
     POR_REINTENTAR = "por_reintentar", "Por reintentar"
+
+
+# Por qué no entra lo que no cumple la regla del ADR 0033, sin ningún RFC: el motivo viaja al
+# registro del script.
+NO_CUMPLE_LA_REGLA = (
+    "Su emisor no es un proveedor validado al que esa empresa le emitió algún pedido."
+)
 
 
 @dataclass(frozen=True)
@@ -133,7 +144,7 @@ class Resultado:
     archivo: str  # su nombre, como se subió
     que_paso: QuePaso
     comprobante: Comprobante | None = None  # el guardado, o el que ya estaba si es repetido
-    motivo: str = ""  # por qué se rechazó, por qué no se muestra o a qué pedido se ligó sola
+    motivo: str = ""  # por qué se rechazó o quedó por reintentar, o a qué pedido se ligó sola
 
 
 @dataclass(frozen=True)
@@ -173,7 +184,7 @@ def subir(quien, archivos, *, por_el_script: bool = False) -> list[Resultado]:
 def _por_consultar(resultado: Resultado) -> bool:
     """Lo recién guardado y lo repetido «sin consultar»: la subida que lo guardó pudo cortarse
     antes de consultarlo, o el SAT no respondió."""
-    if resultado.que_paso in (QuePaso.NUEVA, QuePaso.SIN_MOSTRAR):
+    if resultado.que_paso == QuePaso.NUEVA:
         return True
     return resultado.que_paso == QuePaso.REPETIDA and resultado.comprobante.sin_consultar
 
@@ -287,6 +298,12 @@ def _subir_uno(quien, pieza: _PorLeer | Resultado, por_el_script: bool) -> Resul
             QuePaso.POR_REINTENTAR if por_el_script else QuePaso.RECHAZADA,
             motivo=f"El receptor no es una empresa del grupo (RFC {leido.rfc_receptor}).",
         )
+    if not proveedores.permite(empresa.rfc, leido.rfc_emisor):  # antes de tocar el bucket
+        return Resultado(
+            nombre,
+            QuePaso.POR_REINTENTAR if por_el_script else QuePaso.RECHAZADA,
+            motivo=NO_CUMPLE_LA_REGLA,
+        )
     filas = _armar(quien, leido, empresa)
     if motivo := filas.lo_que_no_cabe():
         return Resultado(nombre, QuePaso.RECHAZADA, motivo=motivo)
@@ -307,14 +324,6 @@ def _subir_uno(quien, pieza: _PorLeer | Resultado, por_el_script: bool) -> Resul
         if ya is None:
             raise
         return Resultado(nombre, QuePaso.REPETIDA, ya)
-    if not Proveedor.objects.filter(rfc=comprobante.rfc_emisor).exists():
-        return Resultado(
-            nombre,
-            QuePaso.SIN_MOSTRAR,
-            comprobante,
-            f"El emisor no es un proveedor registrado (RFC {comprobante.rfc_emisor}): se muestra "
-            "en cuanto se registre.",
-        )
     return Resultado(nombre, QuePaso.NUEVA, comprobante)
 
 
@@ -523,7 +532,7 @@ def _cuenta_de(que: QuePaso, cuantas: int) -> str:
 
 
 def _cuantas(cuantas: int, nombre: str) -> str:
-    """«1 guardada sin mostrar», «2 guardadas sin mostrar»: el plural va en la primera palabra."""
+    """«1 nueva», «2 nuevas»: el plural va en la primera palabra."""
     palabra, espacio, resto = nombre.partition(" ")
     return f"{cuantas} {palabra}{'' if cuantas == 1 else 's'}{espacio}{resto}"
 

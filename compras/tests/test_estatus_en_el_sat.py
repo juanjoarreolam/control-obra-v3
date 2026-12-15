@@ -125,12 +125,10 @@ def test_una_repetida_que_nunca_se_consulto_se_consulta_al_volver_a_llegar(
     assert consulta.startswith(f"?id={UUID_DEL_EGRESO}&")
 
 
-def test_al_subir_tambien_consulta_la_de_un_emisor_sin_registrar(
+def test_al_subir_no_consulta_la_de_un_emisor_que_no_cumple_la_regla_porque_no_se_guarda(
     admin, demo, rosales, archivos_en_memoria, sat_en_memoria
 ):
-    sat_en_memoria.responder("A7D2E4B9-1C3F-4E6A-8B5D-2F9C0E1A4B73", CANCELADO)
-
-    oculta, registrada = facturas.subir(
+    de_otro, registrada = facturas.subir(
         admin,
         [
             (
@@ -141,12 +139,10 @@ def test_al_subir_tambien_consulta_la_de_un_emisor_sin_registrar(
         ],
     )
 
-    assert oculta.que_paso == facturas.QuePaso.SIN_MOSTRAR
-    oculta.comprobante.refresh_from_db()
-    assert (oculta.comprobante.estado, oculta.comprobante.sin_consultar) == ("Cancelado", False)
-    # Control: la del proveedor registrado, también.
+    assert (de_otro.que_paso, de_otro.comprobante) == (facturas.QuePaso.RECHAZADA, None)
+    # Solo se consulta la del proveedor validado (control: esa sí).
+    assert _consultados(sat_en_memoria) == [UUID_DEL_INGRESO]
     assert _sat(registrada.comprobante)[1] == "Vigente"
-    assert len(sat_en_memoria.expresiones) == 2
 
 
 def test_si_el_sat_no_responde_queda_sin_consultar_y_cuenta_en_el_cuadre_como_vigente(

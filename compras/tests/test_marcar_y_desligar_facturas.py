@@ -361,7 +361,7 @@ SIN_REGISTRAR = "GOPJ800101AB3"  # un emisor que no es proveedor: la bandeja no 
         ("revisar_estatus_de_la_factura", SituacionDeLaFactura.POR_LIGAR),
     ],
 )
-def test_las_acciones_de_la_bandeja_no_encuentran_la_factura_de_un_emisor_sin_registrar(
+def test_las_acciones_de_la_bandeja_no_encuentran_la_factura_de_un_emisor_que_no_es_proveedor(
     accion,
     situacion,
     client,
@@ -373,9 +373,10 @@ def test_las_acciones_de_la_bandeja_no_encuentran_la_factura_de_un_emisor_sin_re
     archivos_en_memoria,
     sat_en_memoria,
 ):
-    oculta, suya = _subir_guardadas(
-        admin, xml("ingreso", uuid=SEGUNDA, emisor=SIN_REGISTRAR), xml("ingreso")
-    )
+    oculta, suya = _subir(admin, xml("ingreso", uuid=SEGUNDA), xml("ingreso"))
+    # Su emisor no es proveedor, directo en la base: como la dejaba la subida de antes del ADR 0033,
+    # que la guardaba sin mostrarla.
+    Comprobante.objects.filter(pk=oculta.pk).update(rfc_emisor=SIN_REGISTRAR)
     pedido = _pedido(admin, obra, rosales, demo, 7, "8582.59")
     ligada = situacion == SituacionDeLaFactura.LIGADA
     Comprobante.objects.filter(pk__in=[oculta.pk, suya.pk]).update(
@@ -398,14 +399,6 @@ def test_las_acciones_de_la_bandeja_no_encuentran_la_factura_de_un_emisor_sin_re
         assert len(sat_en_memoria.expresiones) == consultas + 1
     else:
         assert _decision(suya) != antes
-
-
-def _subir_guardadas(quien, *contenidos: bytes) -> list:
-    """Sube los XML y devuelve sus comprobantes, nuevos o guardados sin mostrar."""
-    resultados = facturas.subir(quien, [(f"{i}.xml", c) for i, c in enumerate(contenidos)])
-    guardadas = {facturas.QuePaso.NUEVA, facturas.QuePaso.SIN_MOSTRAR}
-    assert {r.que_paso for r in resultados} <= guardadas, resultados
-    return [r.comprobante for r in resultados]
 
 
 def _saltar(detalle: str) -> str:
