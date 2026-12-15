@@ -378,3 +378,22 @@ def test_no_muestra_rfc_ni_importes(client, e):
         assert dato not in aviso
     assert "Aceros del Norte" in aviso  # control
     assert "Ladrillera del Bajío" in aviso
+
+
+# No sigue el filtro de proveedor (ticket #122): es de los que no reciben comprobantes, que el
+# selector nunca lista.
+
+
+def test_con_un_proveedor_elegido_sale_el_mismo_aviso(client, e):
+    client.force_login(e.lucia)
+    url = reverse(URL)
+    filtrada = client.get(url, {"empresa": e.alfa.pk, "proveedor": e.cementos.pk}).text
+
+    opciones = elementos(elemento(filtrada, "[data-filtro-de-proveedor]"), "[data-opcion]")
+    (elegido,) = [o for o in opciones if " selected" in o.split(">")[0]]
+    assert " ".join(_texto(elegido).split()) == "Cementos del Valle · 1 por ligar"
+    renglones = elementos(
+        elemento(filtrada, "[data-sin-comprobantes]"), "[data-sin-comprobantes-de]"
+    )
+    assert [" ".join(_texto(r).split()) for r in renglones] == LUCIA_EN_ALFA
+    assert _aviso(client, e.lucia, e.alfa) == LUCIA_EN_ALFA  # con «Todos»
