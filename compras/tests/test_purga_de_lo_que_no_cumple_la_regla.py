@@ -41,6 +41,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from django.conf import settings
 from django.core.management.base import CommandError
+from django.db import transaction
 from django.db.migrations.loader import MigrationLoader
 
 import archivos
@@ -562,6 +563,33 @@ def test_borra_del_bucket_los_xml_de_los_borrados(noche, purgar):
     assert _xml_en_el_bucket(noche) == {
         noche.cfdis[nombre].xml: noche.xml[nombre] for nombre in SE_QUEDAN
     }
+
+
+class _SeDeshace(Exception):
+    """Lo que tumba la transacción de la migración después de la purga."""
+
+
+def test_si_la_transaccion_de_la_migracion_se_deshace_no_borra_nada_del_bucket(
+    noche, purgar, django_capture_on_commit_callbacks
+):
+    with (
+        django_capture_on_commit_callbacks(execute=True) as al_confirmar,
+        pytest.raises(_SeDeshace),
+        transaction.atomic(),
+    ):
+        migracion.purgar(_modelos_de_la_migracion(), None)
+        assert _quedan(noche) == SE_QUEDAN  # control: ya había borrado las filas
+        raise _SeDeshace
+
+    # Las filas vuelven con todo y sus XML: el bucket no tiene respaldo.
+    assert al_confirmar == []
+    assert _quedan(noche) == set(LA_NOCHE)
+    assert _xml_en_el_bucket(noche) == {
+        noche.cfdis[nombre].xml: noche.xml[nombre] for nombre in LA_NOCHE
+    }
+    # Control: confirmada, sí los borra.
+    purgar()
+    assert set(_xml_en_el_bucket(noche)) == {noche.cfdis[nombre].xml for nombre in SE_QUEDAN}
 
 
 def test_los_bordes_del_par(noche, purgar):
