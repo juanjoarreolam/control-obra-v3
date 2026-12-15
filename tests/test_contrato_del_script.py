@@ -13,7 +13,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.urls import reverse
 
-from compras import empresas, facturas, proveedores, token_del_script
+from compras import empresas, facturas, token_del_script
 from compras.models import Comprobante
 from compras.tests.cfdis import EMISOR, RECEPTOR, xml
 from obras.tests.utiles import crear_administrador
@@ -21,6 +21,7 @@ from sat import servicios, subida
 from sat.configuracion import Configuracion, Empresa
 from sat.descarga import Registro
 from sat.tests.dobles import RelojSimulado
+from tests.proveedores_validados import proveedor_validado
 
 
 def test_el_script_envia_a_la_entrada_lo_que_ella_acepta():
@@ -67,8 +68,8 @@ def test_lo_que_la_entrada_deja_por_reintentar_el_script_lo_reenvia_hasta_que_en
     script no la da por entregada: la reenvía y entra en cuanto se da de alta. La revisión de la
     instalación ve las mismas empresas que la entrada."""
     admin = crear_administrador()
-    empresas.dar_de_alta(admin, "Constructora Obra Demo", clave="COD", rfc=RECEPTOR)
-    proveedores.dar_de_alta(admin, "María Rosales Gómez", rfc=EMISOR)
+    demo = empresas.dar_de_alta(admin, "Constructora Obra Demo", clave="COD", rfc=RECEPTOR)
+    proveedor_validado(demo, EMISOR, "María Rosales Gómez", quien=admin)
     token = token_del_script.generar(admin)
     archivo = tmp_path / "archivo"
     archivo.mkdir()
@@ -94,7 +95,8 @@ def test_lo_que_la_entrada_deja_por_reintentar_el_script_lo_reenvia_hasta_que_en
 
     assert app.probar() == {RECEPTOR}
     sin_alta = subida.subir(configuracion, app=app, registro=registro)
-    empresas.dar_de_alta(admin, "Obra Civil del Norte", clave="OBRA", rfc=OBRA)
+    obra_civil = empresas.dar_de_alta(admin, "Obra Civil del Norte", clave="OBRA", rfc=OBRA)
+    proveedor_validado(obra_civil, EMISOR, quien=admin)
     assert app.probar() == {RECEPTOR, OBRA}
     con_alta, despues = (subida.subir(configuracion, app=app, registro=registro) for _ in range(2))
 

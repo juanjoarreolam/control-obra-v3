@@ -27,6 +27,7 @@ from compras.models import Comprobante, EstadoDePedido, Pedido, SituacionDeLaFac
 from compras.tests.cfdis import EMISOR, RECEPTOR, egreso_por, factura_por
 from compras.tests.utiles import arboleda
 from obras.tests.utiles import asignar, crear_administrador, crear_usuario
+from tests.proveedores_validados import proveedor_validado
 
 # El día de los pagos: ya pasó, y es después de las facturas.
 DIA_DE_PAGO = datetime.date(2026, 10, 30)
@@ -136,6 +137,8 @@ class Arboleda:
         pedido.refresh_from_db()
 
     def _subir(self, nombre: str, xml: bytes) -> Comprobante:
+        # Materiales CIMA, validado y con un pedido emitido de Robledo: su XML llega a la app.
+        proveedor_validado(self.robledo, EMISOR, quien=self.admin, obra=self.obra)
         (subida,) = facturas.subir(self.admin, [(nombre, xml)])
         assert subida.que_paso == facturas.QuePaso.NUEVA, subida
         return subida.comprobante

@@ -7,6 +7,7 @@ datos se hacen directo en la base, como estaban antes de la migración."""
 
 import pytest
 from django.db import connection
+from django.utils import timezone
 
 from compras import empresas, firmas_de_autorizacion, proveedores
 from compras.models import EstadoDePedido, FirmaDeAutorizacion, Pedido
@@ -37,6 +38,7 @@ def test_la_empresa_pierde_su_firma_ninguna_obra_recibe_una_y_ca_1_conserva_la_s
         empresa=robledo,
         numero=1,
         estado=EstadoDePedido.EMITIDO,
+        emitido_en=timezone.now(),
         creado_por=admin,
         firma=IMAGEN,
         cargo_de_la_firma="Gerente general",

@@ -245,6 +245,7 @@ def test_con_el_corte_de_la_app_101_pedidos_van_en_dos_paginas_de_100_y_1(
             empresa=robledo,
             numero=100 + i,
             estado=EstadoDePedido.EMITIDO,
+            emitido_en=timezone.now(),
             creado_por=g.compras,
         )
         for i in range(100)

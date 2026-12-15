@@ -14,7 +14,7 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from compras import empresas, facturas, proveedores
+from compras import empresas, facturas
 from compras.models import Comprobante, SituacionDeLaFactura
 from compras.tests.cfdis import EMISOR, RECEPTOR, factura_por, xml
 from compras.tests.test_ligar_facturas import SEGUNDA, _pedido, _propuestos, _subir, _texto
@@ -22,6 +22,7 @@ from cuentas.acciones import Accion
 from cuentas.models import Cambio
 from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
 from tests.elementos import elemento, elementos
+from tests.proveedores_validados import proveedor_validado
 
 pytestmark = pytest.mark.django_db
 
@@ -48,8 +49,10 @@ def demo(admin):
 
 
 @pytest.fixture
-def rosales(admin):
-    return proveedores.dar_de_alta(admin, "María Rosales Gómez", rfc=EMISOR)
+def rosales(admin, demo, obra):
+    """La emisora de los XML de prueba: proveedor validado, con un pedido emitido de la Obra
+    Demo."""
+    return proveedor_validado(demo, EMISOR, "María Rosales Gómez", quien=admin, obra=obra)
 
 
 def _decision(factura) -> tuple:
@@ -414,7 +417,8 @@ def _saltar(detalle: str) -> str:
 def test_saltar_no_pasa_a_una_factura_de_otra_empresa(
     client, admin, compras, demo, rosales, archivos_en_memoria
 ):
-    empresas.dar_de_alta(admin, "Constructora Robledo", clave="CA", rfc="CAA010101AB1")
+    robledo = empresas.dar_de_alta(admin, "Constructora Robledo", clave="CA", rfc="CAA010101AB1")
+    proveedor_validado(robledo, EMISOR, quien=admin)
     temprana, de_robledo, tardia = _subir(
         admin,
         factura_por(1, "100.00", "16.00", fecha="2026-11-01T10:00:00"),

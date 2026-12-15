@@ -9,7 +9,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.urls import reverse
 
-from compras import empresas, proveedores
+from compras import empresas
 from compras.models import Comprobante, TipoDeComprobante
 from compras.tests.cfdis import EMISOR, RECEPTOR, en_zip, facturas_distintas, xml
 from compras.tests.utiles import arboleda
@@ -17,6 +17,7 @@ from cuentas.acciones import ACCIONES_DE_ROL, DEL_ADMINISTRADOR, Accion
 from cuentas.models import Cambio
 from obras.tests.utiles import asignar, crear_administrador, crear_usuario
 from tests.elementos import elemento, elementos
+from tests.proveedores_validados import proveedor_validado
 
 pytestmark = pytest.mark.django_db
 
@@ -31,8 +32,8 @@ def admin():
 
 @pytest.fixture
 def demo(admin):
-    empresas.dar_de_alta(admin, "Constructora Obra Demo", clave="COD", rfc=RECEPTOR)
-    proveedores.dar_de_alta(admin, "María Rosales Gómez", rfc=EMISOR)
+    demo = empresas.dar_de_alta(admin, "Constructora Obra Demo", clave="COD", rfc=RECEPTOR)
+    proveedor_validado(demo, EMISOR, "María Rosales Gómez", quien=admin)
 
 
 def _xml(nombre: str, contenido: bytes) -> SimpleUploadedFile:

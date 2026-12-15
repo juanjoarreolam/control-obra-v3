@@ -23,7 +23,6 @@ from compras import (
     facturas,
     pagos,
     pedidos,
-    proveedores,
     recepciones,
     requisiciones,
 )
@@ -38,6 +37,7 @@ from compras.tests.cfdis import (
     uuid_del_egreso,
 )
 from obras.tests.utiles import asignar, crear_administrador, crear_usuario
+from tests.proveedores_validados import proveedor_validado
 
 pytestmark = pytest.mark.django_db
 
@@ -62,8 +62,10 @@ def demo(admin):
 
 
 @pytest.fixture
-def rosales(admin):
-    return proveedores.dar_de_alta(admin, "María Rosales Gómez", rfc=EMISOR)
+def rosales(admin, demo, g):
+    """La emisora de los XML de prueba: proveedor validado, con un pedido emitido de la Obra
+    Demo."""
+    return proveedor_validado(demo, EMISOR, "María Rosales Gómez", quien=admin, obra=g.obra)
 
 
 def _pedido(g, proveedor, empresa, *, cemento="10", arena="3", guantes="12"):
