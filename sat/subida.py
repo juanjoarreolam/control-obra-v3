@@ -113,8 +113,7 @@ def subir(configuracion: Configuracion, *, app: App, registro: Registro) -> Entr
     try:
         contesta = app.probar()
     except FallaDeLaApp as falla:  # sin los pares no se sabe qué está en resguardo
-        _sin_respuesta_a_la_pregunta(entrega, falla)
-        registro.anotar_de("app", entrega.fallas[0])
+        _falla_de_la_noche(entrega, registro, falla)
         return entrega
     if entregadas.sin_las_que_la_app_ya_no_guarda(archivo, contesta.uuids):
         entregadas.guardar()
@@ -165,32 +164,28 @@ def subir(configuracion: Configuracion, *, app: App, registro: Registro) -> Entr
     en_resguardo += len(resguardadas)
     _anotar_lo_que_no_se_envio(registro, sum(entrega.por_reintentar.values()), en_resguardo)
     if falla is not None:
-        _falla_del_envio(entrega, falla)
-        registro.anotar_de("app", entrega.fallas[0])
+        _falla_de_la_noche(entrega, registro, falla, quedan=sum(entrega.por_subir.values()))
     return entrega
 
 
-def _sin_respuesta_a_la_pregunta(entrega: Entrega, falla: FallaDeLaApp) -> None:
-    """La falla de la noche cuando la pregunta no tuvo respuesta: no se envió nada."""
+def _falla_de_la_noche(
+    entrega: Entrega, registro: Registro, falla: FallaDeLaApp, *, quedan: int | None = None
+) -> None:
+    """La falla de la noche cuando la app no contestó, también en `registro`: a la pregunta (sin
+    `quedan`: no se envió nada) o a un envío, con las que `quedan` por subir."""
+    por_subir = None if quedan is None else f"{_quedan(quedan)} por subir"
     if isinstance(falla, TokenRechazado):
         entrega.token_rechazado = True
-        entrega.fallas.append(f"la app rechazó el token ({falla}); no se reintenta.")
+        y_quedan = "" if por_subir is None else f" y {por_subir}"
+        entrega.fallas.append(f"la app rechazó el token ({falla}); no se reintenta{y_quedan}.")
     else:
-        entrega.fallas.append(f"la app no respondió ({falla}); la corrida siguiente lo reintenta.")
-
-
-def _falla_del_envio(entrega: Entrega, falla: FallaDeLaApp) -> None:
-    """La falla de la noche cuando un envío no tuvo respuesta, con lo que quedó por subir."""
-    quedan = _quedan(sum(entrega.por_subir.values()))
-    if isinstance(falla, TokenRechazado):
-        entrega.token_rechazado = True
-        entrega.fallas.append(
-            f"la app rechazó el token ({falla}); no se reintenta y {quedan} por subir."
+        despues = (
+            "la corrida siguiente lo reintenta"
+            if por_subir is None
+            else f"{por_subir} para la corrida siguiente"
         )
-    else:
-        entrega.fallas.append(
-            f"la app no respondió ({falla}); {quedan} por subir para la corrida siguiente."
-        )
+        entrega.fallas.append(f"la app no respondió ({falla}); {despues}.")
+    registro.anotar_de("app", entrega.fallas[0])
 
 
 def _anotar_lo_que_no_se_envio(registro: Registro, sin_alta: int, en_resguardo: int) -> None:
