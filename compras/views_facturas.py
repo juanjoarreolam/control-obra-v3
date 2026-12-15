@@ -300,7 +300,7 @@ def _proveedor_pedido(del_selector: list[Proveedor], pedido: str | None) -> Prov
 def _proveedor_enviado(request, factura: Comprobante) -> Proveedor | None:
     """El filtro con que se pulsó una acción del detalle de `factura` (`proveedor` en lo que
     envía), como lo lee la bandeja: para volver a ella con él."""
-    del_selector = bandeja_de_facturas.proveedores_de(request.user, factura.empresa_id)
+    del_selector = bandeja_de_facturas.proveedores_de(request.user, factura.empresa)
     return _proveedor_pedido(del_selector, request.POST.get("proveedor"))
 
 
