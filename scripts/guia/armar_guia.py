@@ -1234,7 +1234,8 @@ def paginas() -> list[dict]:
             )
         ],
         "Captura el RFC en la ficha del proveedor.",
-        "Con él, sus facturas llegan a la bandeja; sin él es que no factura.",
+        "Con él, en cuanto el administrador lo valida, sus facturas llegan a la bandeja de las "
+        "empresas que le emitieron pedidos; sin él es que no factura.",
         nota="Mientras tenga facturas ligadas a sus pedidos, su RFC no se cambia ni se quita.",
     )
 
