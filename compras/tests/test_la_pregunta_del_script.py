@@ -22,8 +22,16 @@ from django.urls import reverse
 from django.utils import timezone
 
 from compras import empresas, facturas, proveedores, token_del_script
-from compras.models import Comprobante, EstadoDePedido, Pedido
-from compras.tests.cfdis import EMISOR, RECEPTOR, factura_por, uuid_de_la_factura
+from compras.models import Comprobante, EstadoDePedido, Pedido, TipoDeComprobante
+from compras.tests.cfdis import (
+    EMISOR,
+    RECEPTOR,
+    egreso_por,
+    factura_por,
+    uuid_de_la_factura,
+    uuid_del_egreso,
+    xml,
+)
 from cuentas.models import Cambio
 from obras.tests.utiles import crear_administrador, crear_obra, crear_usuario
 from tests.elementos import elemento
@@ -37,10 +45,11 @@ ALFA, BETA = "CAL150311QX2", "IBE180922LM7"
 CEMENTOS, ACEROS = "CVA101215AB3", "ANO0907223T8"
 FERRETERIA, PAPELERIA = "FSO130505CD6", "PCE880726UE5"
 
-# Los dos comprobantes que la app guarda: su UUID como viene en el timbre (en minúsculas) y como
-# lo guarda la app.
+# Los tres comprobantes que la app guarda, uno de cada tipo (una factura, un egreso y un complemento
+# de pago): su UUID como viene en el timbre (en minúsculas) y como lo guarda la app.
 DEL_INGRESO = "5f3c9a1e-7b2d-4c8e-9a41-0d6e2b7c3f18"
 DEL_EGRESO = "0b6e3d9a-4f1c-4a7e-9d2b-8c5f1e3a7d40"
+DEL_PAGO = "f6c1a8e3-5d2b-4c9f-b7e0-9a4d3c2b1f85"
 
 
 @pytest.fixture
@@ -109,28 +118,51 @@ def el_caso(admin, alfa, beta, torre):
     _pedido(alfa, papeleria, torre, EstadoDePedido.CANCELADO, emitido=False)
 
 
+def _a_alfa(contenido: bytes, uuid_del_archivo: str, uuid: str) -> bytes:
+    """`contenido` (de `compras.tests.cfdis`, de EMISOR a RECEPTOR, con el UUID
+    `uuid_del_archivo`), de Cementos del Valle a Alfa y con el UUID `uuid`, como lo trae el
+    timbre."""
+    for antes, despues in (
+        (uuid_del_archivo.lower(), uuid),
+        (f'Rfc="{EMISOR}"', f'Rfc="{CEMENTOS}"'),
+        (f'Rfc="{RECEPTOR}"', f'Rfc="{ALFA}"'),
+    ):
+        assert antes.encode() in contenido, antes
+        contenido = contenido.replace(antes.encode(), despues.encode())
+    return contenido
+
+
 def _de_cementos_a_alfa(uuid: str, subtotal: str, iva: str) -> bytes:
     """Una factura de Cementos del Valle a Alfa con ese UUID (como lo trae el timbre) y esas
     cifras: su total es `subtotal` + `iva`."""
-    return (
-        factura_por(1, subtotal, iva)
-        .replace(uuid_de_la_factura(1).lower().encode(), uuid.encode())
-        .replace(f'Rfc="{EMISOR}"'.encode(), f'Rfc="{CEMENTOS}"'.encode())
-        .replace(f'Rfc="{RECEPTOR}"'.encode(), f'Rfc="{ALFA}"'.encode())
-    )
+    return _a_alfa(factura_por(1, subtotal, iva), uuid_de_la_factura(1), uuid)
+
+
+def _egreso_de_cementos_a_alfa(uuid: str, subtotal: str, iva: str) -> bytes:
+    """Un egreso de Cementos del Valle a Alfa con ese UUID y esas cifras, que relaciona (como
+    nota de crédito) la factura `DEL_INGRESO`."""
+    relaciona = (("01", DEL_INGRESO.upper()),)
+    return _a_alfa(egreso_por(88, subtotal, iva, relaciona), uuid_del_egreso(88), uuid)
 
 
 @pytest.fixture
 def guardadas(admin, el_caso, archivos_en_memoria):
-    """Los dos comprobantes que guarda la app, de $1,160.00 y de $2,320.00, subidos a mano."""
+    """Los tres comprobantes que guarda la app, subidos a mano, uno de cada tipo: una factura de
+    $1,160.00, un egreso de $2,320.00 y un complemento de pago (su total es 0)."""
     resultados = facturas.subir(
         admin,
         [
             ("A1.xml", _de_cementos_a_alfa(DEL_INGRESO, "1000.00", "160.00")),
-            ("A2.xml", _de_cementos_a_alfa(DEL_EGRESO, "2000.00", "320.00")),
+            ("NC88.xml", _egreso_de_cementos_a_alfa(DEL_EGRESO, "2000.00", "320.00")),
+            ("P41.xml", xml("pago", emisor=CEMENTOS, receptor=ALFA)),
         ],
     )
-    assert [r.que_paso for r in resultados] == [facturas.QuePaso.NUEVA] * 2
+    assert [r.que_paso for r in resultados] == [facturas.QuePaso.NUEVA] * 3
+    assert dict(Comprobante.objects.values_list("uuid", "tipo")) == {
+        DEL_INGRESO.upper(): TipoDeComprobante.FACTURA,
+        DEL_EGRESO.upper(): TipoDeComprobante.EGRESO,
+        DEL_PAGO.upper(): TipoDeComprobante.COMPLEMENTO_DE_PAGO,
+    }
 
 
 def _preguntar(script, token: str | None):
@@ -147,12 +179,13 @@ def test_con_el_token_vigente_contesta_las_empresas_los_pares_permitidos_y_los_u
     assert respuesta.status_code == 400
     # Ningún par de Beta con Cementos del Valle (sus pedidos ahí están por autorizar y
     # rechazado), ni de Ferretería Sol (sin validar), ni de Papelería Centro (su pedido nunca se
-    # emitió).
+    # emitió). Los UUID, los de los tres tipos de comprobante: el script da por salido de la app
+    # todo lo entregado que no venga aquí.
     assert respuesta.json() == {
         "error": "Elige al menos un XML o un ZIP.",
         "empresas": [ALFA, BETA],
         "pares": [[ALFA, ACEROS], [ALFA, CEMENTOS], [BETA, ACEROS]],
-        "uuids": [DEL_EGRESO.upper(), DEL_INGRESO.upper()],
+        "uuids": [DEL_EGRESO.upper(), DEL_INGRESO.upper(), DEL_PAGO.upper()],
     }
 
 
@@ -174,7 +207,7 @@ def test_lo_que_contesta_no_trae_nombres_ni_importes(script, token, guardadas):
     ):
         assert dato.lower() not in texto.lower(), dato
     # Control: la app sí guarda esos importes, y los pares sí salen.
-    assert sorted(Comprobante.objects.values_list("total", flat=True)) == [1160, 2320]
+    assert sorted(Comprobante.objects.values_list("total", flat=True)) == [0, 1160, 2320]
     assert respuesta.json()["pares"]
 
 
