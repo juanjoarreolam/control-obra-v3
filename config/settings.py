@@ -198,7 +198,7 @@ STATIC_URL = "static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
-# Archivos por envío. «Subir facturas» acepta a lo más 50 comprobantes y lo dice con su mensaje
+# Archivos por envío. «Subir facturas» acepta a lo más 20 comprobantes y lo dice con su mensaje
 # (`compras.facturas.COMPROBANTES_POR_SUBIDA`); con los 100 de Django, más archivos sueltos darían
 # un 400 sin mensaje. Hasta 500, el tope de la subida es el que habla.
 DATA_UPLOAD_MAX_NUMBER_FILES = 500

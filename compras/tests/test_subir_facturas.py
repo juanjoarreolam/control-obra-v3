@@ -585,28 +585,31 @@ def _con_relleno(xml_: bytes, pesa: int) -> bytes:
     return paquete.getvalue()
 
 
+# El tope de un ZIP descomprimido: 20 comprobantes de los 2 MB más grandes que lee el lector.
+CUARENTA_MEGAS = 41_943_040  # 20 por 2 097 152 bytes
+
+
 def test_un_zip_que_descomprimido_rebasa_el_tope_se_rechaza_sin_abrirse(
     admin, demo, rosales, archivos_en_memoria
 ):
-    cien_megas = 100 * 2**20
     a1498 = xml("ingreso", uuid="b3e8d1a6-9c2f-4a5b-8e7d-6f0a2c9b1e47")
+    no_se_abrio = "Descomprimido pesa más de 40 MB: no se abrió."
 
     resultados = facturas.subir(
         admin,
         [
-            ("pesado.zip", _con_relleno(INGRESO, cien_megas + 1)),
-            ("justo.zip", _con_relleno(a1498, cien_megas)),
+            ("pesado.zip", _con_relleno(INGRESO, CUARENTA_MEGAS + 1)),
+            ("sesenta.zip", _con_relleno(INGRESO, 60 * 2**20)),
+            ("justo.zip", _con_relleno(a1498, CUARENTA_MEGAS)),
         ],
     )
 
     assert [(r.archivo, r.que_paso, r.motivo) for r in resultados] == [
         # Su XML no se leyó: si no, se habría guardado.
-        (
-            "pesado.zip",
-            facturas.QuePaso.RECHAZADA,
-            "Descomprimido pesa más de 100 MB: no se abrió.",
-        ),
-        # Con 100 MB justos sí se abre (control).
+        ("pesado.zip", facturas.QuePaso.RECHAZADA, no_se_abrio),
+        # Con el tope de antes, de 100 MB, se habría abierto.
+        ("sesenta.zip", facturas.QuePaso.RECHAZADA, no_se_abrio),
+        # Con 40 MB justos sí se abre (control).
         ("justo.zip/factura.xml", facturas.QuePaso.NUEVA, ""),
         (
             "justo.zip/relleno.txt",
@@ -619,24 +622,24 @@ def test_un_zip_que_descomprimido_rebasa_el_tope_se_rechaza_sin_abrirse(
     ]
 
 
-def test_51_comprobantes_sueltos_y_en_zip_rechazan_la_subida_entera_y_50_si_se_guardan(
+def test_21_comprobantes_sueltos_y_en_zip_rechazan_la_subida_entera_y_20_si_se_guardan(
     admin, demo, rosales, archivos_en_memoria
 ):
     antes = Cambio.objects.count()
     # Lo que de un ZIP no se abre no cuenta: no es un comprobante.
-    lote = en_zip(*facturas_distintas(30, 51), ("leeme.txt", b"hola"), ("viejo.zip", b"PK"))
+    lote = en_zip(*facturas_distintas(10, 21), ("leeme.txt", b"hola"), ("viejo.zip", b"PK"))
 
     with pytest.raises(facturas.SubidaRechazada) as rechazo:
-        facturas.subir(admin, [*facturas_distintas(0, 30), ("lote.zip", lote)])
+        facturas.subir(admin, [*facturas_distintas(0, 10), ("lote.zip", lote)])
 
     assert str(rechazo.value) == (
-        "Una subida lleva a lo más 50 comprobantes y esta trae 51: no se guardó ninguno."
+        "Una subida lleva a lo más 20 comprobantes y esta trae 21: no se guardó ninguno."
     )
     assert not Comprobante.objects.exists()
     assert not archivos_en_memoria.objetos
     assert Cambio.objects.count() == antes
-    # Con uno suelto menos, son 50 y se guardan los 50 (control).
-    resultados = facturas.subir(admin, [*facturas_distintas(1, 30), ("lote.zip", lote)])
-    assert [r.que_paso for r in resultados].count(facturas.QuePaso.NUEVA) == 50
-    assert Comprobante.objects.count() == len(archivos_en_memoria.objetos) == 50
+    # Con uno suelto menos, son 20 y se guardan los 20 (control).
+    resultados = facturas.subir(admin, [*facturas_distintas(1, 10), ("lote.zip", lote)])
+    assert [r.que_paso for r in resultados].count(facturas.QuePaso.NUEVA) == 20
+    assert Comprobante.objects.count() == len(archivos_en_memoria.objetos) == 20
     assert Cambio.objects.count() == antes + 1

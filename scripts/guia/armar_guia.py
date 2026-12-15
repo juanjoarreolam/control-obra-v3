@@ -1052,7 +1052,7 @@ def paginas() -> list[dict]:
         "Casi nada: cada noche un script en su equipo baja del SAT las facturas de todas las "
         "empresas y las sube solo. Lo que no llegue lo sube a mano: XML sueltos o un ZIP tal cual.",
         "Cada comprobante va a la empresa de su RFC receptor; uno que ya se subió no cambia nada. "
-        "Llegan también las notas de crédito y los complementos de pago. A lo más 50 por subida.",
+        "Llegan también las notas de crédito y los complementos de pago. A lo más 20 por subida.",
         nota="La e.firma de cada empresa nunca sale del equipo del administrador: el script corre "
         "ahí, en una cuenta de Windows aparte. Su token solo sirve para subir facturas; "
         "<b>Revocar</b> lo apaga.",

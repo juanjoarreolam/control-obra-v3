@@ -278,26 +278,27 @@ def test_un_envio_sin_archivos_dice_si_el_token_sirve_y_las_empresas_sin_subir_n
     assert Comprobante.objects.count() == 1
 
 
-def test_el_script_tiene_el_mismo_tope_de_50_comprobantes(
+def test_el_script_tiene_el_mismo_tope_de_20_comprobantes(
     client, script, admin, demo, archivos_en_memoria
 ):
     client.force_login(admin)
     token = _generar(client)
     antes = Cambio.objects.count()
 
-    respuesta = _subir(script, token, ("lote.zip", en_zip(*facturas_distintas(0, 51))))
+    respuesta = _subir(script, token, ("lote.zip", en_zip(*facturas_distintas(0, 21))))
 
     assert respuesta.status_code == 400
     assert respuesta.json() == {
-        "error": "Una subida lleva a lo más 50 comprobantes y esta trae 51: no se guardó ninguno."
+        "error": "Una subida lleva a lo más 20 comprobantes y esta trae 21: no se guardó ninguno."
     }
     assert not Comprobante.objects.exists()
     assert not archivos_en_memoria.objetos
     assert Cambio.objects.count() == antes
-    # Con uno menos, son 50: se guardan y contesta qué pasó con cada uno (control).
-    respuesta = _subir(script, token, ("lote.zip", en_zip(*facturas_distintas(1, 51))))
+    # Con uno menos, son 20: se guardan y contesta qué pasó con cada uno (control).
+    respuesta = _subir(script, token, ("lote.zip", en_zip(*facturas_distintas(1, 21))))
+    assert respuesta.status_code == 200
     resultados = respuesta.json()["resultados"]
-    assert len(resultados) == Comprobante.objects.count() == 50
+    assert len(resultados) == Comprobante.objects.count() == 20
     assert resultados[0]["archivo"] == "lote.zip/F1.xml"
     assert {r["que_paso"] for r in resultados} == {"nueva"}
 

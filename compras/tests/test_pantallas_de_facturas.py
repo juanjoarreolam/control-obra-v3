@@ -251,58 +251,137 @@ def test_el_administrador_sube_un_zip_tal_cual_y_ve_que_paso_con_cada_xml_de_ade
     assert archivos_en_memoria.objetos[egreso.xml] == xml("egreso")
 
 
-def test_51_comprobantes_rechazan_la_subida_entera_con_un_mensaje_que_dice_el_tope(
-    client, admin, demo, archivos_en_memoria
-):
-    client.force_login(admin)
+TOPE = "Una subida lleva a lo más 20 comprobantes y esta trae {}: no se guardó ninguno."
+
+
+def _sueltos(desde: int, hasta: int) -> list[SimpleUploadedFile]:
+    """Los XML sueltos F<desde>…F<hasta - 1>."""
+    return [_xml(nombre, contenido) for nombre, contenido in facturas_distintas(desde, hasta)]
+
+
+def _lote(*entradas: tuple[str, bytes]) -> SimpleUploadedFile:
+    return SimpleUploadedFile("lote.zip", en_zip(*entradas), content_type="application/zip")
+
+
+def _se_rechaza_entera(client, archivos_en_memoria, archivos: list, trae: int) -> None:
+    """La subida de `archivos` sale rechazada entera por el tope, sin guardar nada."""
     antes = Cambio.objects.count()
 
-    def sueltos_y_un_zip(primero: int) -> dict:
-        """Los sueltos F<primero>…F19 y un ZIP con F20…F50."""
-        lote = en_zip(*facturas_distintas(20, 51))
-        return {
-            "xml": [
-                *(_xml(nombre, contenido) for nombre, contenido in facturas_distintas(primero, 20)),
-                SimpleUploadedFile("lote.zip", lote, content_type="application/zip"),
-            ]
-        }
-
-    respuesta = client.post(reverse(URL), sueltos_y_un_zip(0))
+    respuesta = client.post(reverse(URL), {"xml": archivos})
 
     assert respuesta.status_code == 200
-    assert _texto(elemento(respuesta.text, "#error-de-la-subida")) == (
-        "Una subida lleva a lo más 50 comprobantes y esta trae 51: no se guardó ninguno."
-    )
+    assert _texto(elemento(respuesta.text, "#error-de-la-subida")) == TOPE.format(trae)
     assert not elementos(respuesta.text, "[data-resultado]")
     assert not Comprobante.objects.exists()
     assert not archivos_en_memoria.objetos
     assert Cambio.objects.count() == antes
-    # Con uno suelto menos, son 50: se guardan y la pantalla dice qué pasó con cada uno (control).
-    respuesta = client.post(reverse(URL), sueltos_y_un_zip(1))
-    renglones = [_texto(r) for r in elementos(respuesta.text, "[data-resultado]")]
-    assert len(renglones) == Comprobante.objects.count() == 50
+
+
+def _renglones(respuesta) -> list[str]:
+    return [_texto(r) for r in elementos(respuesta.text, "[data-resultado]")]
+
+
+def test_20_xml_sueltos_se_guardan_y_dicen_que_paso_con_cada_uno(
+    client, admin, demo, archivos_en_memoria
+):
+    client.force_login(admin)
+
+    respuesta = client.post(reverse(URL), {"xml": _sueltos(1, 21)})
+
+    renglones = _renglones(respuesta)
+    assert len(renglones) == Comprobante.objects.count() == 20
     assert renglones[0].startswith("F1.xml Nueva")
-    assert renglones[-1].startswith("lote.zip/F50.xml Nueva")
+    assert renglones[-1].startswith("F20.xml Nueva")
     assert not elementos(respuesta.text, "#error-de-la-subida")
 
 
-def test_mas_de_100_archivos_sueltos_dicen_el_tope_como_51(admin, demo, archivos_en_memoria):
+@pytest.mark.parametrize("trae", [21, 50, 51])
+def test_con_mas_de_20_xml_sueltos_se_rechaza_la_subida_entera_con_el_tope(
+    client, admin, demo, archivos_en_memoria, trae
+):
+    client.force_login(admin)
+
+    _se_rechaza_entera(client, archivos_en_memoria, _sueltos(1, trae + 1), trae)
+
+
+def test_los_comprobantes_de_un_zip_cuentan_con_los_sueltos_para_el_tope(
+    client, admin, demo, archivos_en_memoria
+):
+    client.force_login(admin)
+
+    # 5 sueltos (F0 a F4) y un ZIP de 16 (F5 a F20): 21.
+    _se_rechaza_entera(
+        client,
+        archivos_en_memoria,
+        [*_sueltos(0, 5), _lote(*facturas_distintas(5, 21))],
+        21,
+    )
+    # Con 4 sueltos (F1 a F4) y el mismo ZIP, 20: se guardan (control).
+    respuesta = client.post(
+        reverse(URL), {"xml": [*_sueltos(1, 5), _lote(*facturas_distintas(5, 21))]}
+    )
+    renglones = _renglones(respuesta)
+    assert len(renglones) == Comprobante.objects.count() == 20
+    assert renglones[-1].startswith("lote.zip/F20.xml Nueva")
+    assert not elementos(respuesta.text, "#error-de-la-subida")
+
+
+def test_lo_que_de_un_zip_no_se_abre_no_cuenta_para_el_tope(
+    client, admin, demo, archivos_en_memoria
+):
+    client.force_login(admin)
+
+    respuesta = client.post(
+        reverse(URL), {"xml": [_lote(*facturas_distintas(1, 21), ("leeme.txt", b"hola"))]}
+    )
+
+    renglones = _renglones(respuesta)
+    assert Comprobante.objects.count() == 20
+    assert renglones[-1] == (
+        "lote.zip/leeme.txt Rechazada De un ZIP solo se leen los .xml: este no se abrió."
+    )
+    assert len(renglones) == 21
+    assert not elementos(respuesta.text, "#error-de-la-subida")
+
+
+def test_21_archivos_que_no_son_cfdi_cuentan_para_el_tope(client, admin, demo, archivos_en_memoria):
+    """Se cuentan antes de leerse: no salen 21 renglones rechazados, se rechaza la subida."""
+    client.force_login(admin)
+    rotos = [_xml(f"R{n}.xml", b"<cfdi:Comprobante") for n in range(1, 22)]
+
+    _se_rechaza_entera(client, archivos_en_memoria, rotos, 21)
+    # Con 20, cada uno sale rechazado por el lector (control).
+    renglones = _renglones(client.post(reverse(URL), {"xml": rotos[:20]}))
+    assert len(renglones) == 20
+    assert all(" Rechazada " in renglon for renglon in renglones)
+
+
+def test_mas_de_100_archivos_sueltos_dicen_el_tope_como_21(admin, demo, archivos_en_memoria):
     # Con el CSRF exigido, como en producción: su middleware lee el envío antes que la vista.
     navegador = Client(enforce_csrf_checks=True)
     navegador.force_login(admin)
     navegador.get(reverse(URL))
-    sueltos = [_xml(nombre, contenido) for nombre, contenido in facturas_distintas(0, 101)]
 
     respuesta = navegador.post(
         reverse(URL),
-        {"xml": sueltos, "csrfmiddlewaretoken": navegador.cookies["csrftoken"].value},
+        {"xml": _sueltos(0, 101), "csrfmiddlewaretoken": navegador.cookies["csrftoken"].value},
     )
 
     assert respuesta.status_code == 200
-    assert _texto(elemento(respuesta.text, "#error-de-la-subida")) == (
-        "Una subida lleva a lo más 50 comprobantes y esta trae 101: no se guardó ninguno."
-    )
+    assert _texto(elemento(respuesta.text, "#error-de-la-subida")) == TOPE.format(101)
     assert not Comprobante.objects.exists()
+
+
+def test_la_pantalla_de_subir_dice_el_tope_de_20(client, admin, demo, archivos_en_memoria):
+    client.force_login(admin)
+    sin_error = client.get(reverse(URL)).text
+    con_error = client.post(reverse(URL), {"xml": _sueltos(1, 22)}).text
+    assert elementos(con_error, "#error-de-la-subida")  # sí salió el error
+
+    for pagina in (sin_error, con_error):
+        tope = _texto(elemento(pagina, "#tope-de-la-subida"))
+        assert tope == "A lo más 20 comprobantes por subida, contando los de cada ZIP."
+        assert "50" not in tope
 
 
 def principales(html: str) -> list[str]:
