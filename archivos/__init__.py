@@ -6,6 +6,7 @@
     leer(clave) -> bytes                         # desde el servidor; ArchivoInexistente
     tamano(clave) -> int                         # en bytes; ArchivoInexistente
     guardar(prefijo, datos, tipo) -> clave       # desde el servidor (un PDF emitido, un XML)
+    borrar(clave)                                # solo esa clave; nunca lanza (ver abajo)
 
 El formato dice qué tipos y tamaño se admiten y cómo se llama el archivo en los mensajes:
 `FOTOS` (imágenes de hasta 10 MB; el de siempre), `PLANOS` (PDF o PNG de hasta 30 MB) y
@@ -17,12 +18,15 @@ la app no le dio, ni una de otro prefijo, ni una que no llegó al bucket. Quien 
 ficha a un documento (un pedido, una obra) lo pone en el prefijo; que sirva una sola vez lo
 lleva quien guarda la clave.
 
-Si el bucket falla (no responde, rechaza la petición…), cualquier operación lanza
+Si el bucket falla (no responde, rechaza la petición…), cualquier operación salvo `borrar` lanza
 `AlmacenamientoNoDisponible`, que es un `ArchivoRechazado` con un mensaje de «intenta de
 nuevo»: quien ya atrapa `ArchivoRechazado` muestra el mensaje en vez de un error 500. El
-detalle de la falla va a la bitácora. El bucket necesita CORS
-para el dominio de la app (PUT y GET con `Content-Type`), y la CSP, su origen en `img-src` y
-`connect-src` (`config/settings.py`).
+detalle de la falla va a la bitácora. `borrar` es suave: borrar una clave que no existe no hace
+nada, y si el bucket falla (o faltan sus variables) anota un aviso y regresa, porque un archivo
+que ya nadie lee no debe frenar ni deshacer lo de quien lo borra; queda de más en el bucket.
+
+El bucket necesita CORS para el dominio de la app (PUT y GET con `Content-Type`), y la CSP, su
+origen en `img-src` y `connect-src` (`config/settings.py`).
 
 El almacenamiento sale de `R2_ENDPOINT_URL`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` y
 `R2_BUCKET`: R2 en producción y un S3 en Docker en local (README). En pruebas, el doble
@@ -80,6 +84,7 @@ class Almacenamiento(Protocol):
     def leer(self, clave: str) -> bytes: ...  # FileNotFoundError si no está
     def tamano(self, clave: str) -> int: ...  # FileNotFoundError si no está
     def guardar(self, clave: str, datos: bytes, tipo: str) -> None: ...
+    def borrar(self, clave: str) -> None: ...  # no falla si no está
 
 
 @dataclass(frozen=True)
@@ -206,6 +211,15 @@ def guardar(prefijo: str, datos: bytes, tipo: str) -> str:
     with _si_el_bucket_falla():
         _almacenamiento().guardar(clave, datos, tipo)
     return clave
+
+
+def borrar(clave: str) -> None:
+    """Quita del bucket el archivo de `clave` (solo esa: no las que empiezan igual). Nunca lanza:
+    si no está, no hace nada; si el bucket falla o no está configurado, lo anota como aviso."""
+    try:
+        _almacenamiento().borrar(clave)
+    except Exception:
+        _bitacora.warning("No se pudo borrar del bucket: %s", clave, exc_info=True)
 
 
 @contextlib.contextmanager

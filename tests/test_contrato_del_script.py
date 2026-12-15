@@ -25,7 +25,8 @@ from tests.proveedores_validados import proveedor_validado
 
 
 def test_el_script_envia_a_la_entrada_lo_que_ella_acepta():
-    assert subida.POR_ENVIO == facturas.COMPROBANTES_POR_SUBIDA
+    # 20 caben en los 60 s del servidor; 50 no (el 502 de las corridas del 14 y 15 dic).
+    assert subida.POR_ENVIO == facturas.COMPROBANTES_POR_SUBIDA == 20
     assert reverse("compras:entrada_del_script") == servicios.ENTRADA
 
 

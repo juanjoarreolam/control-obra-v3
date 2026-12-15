@@ -2,7 +2,7 @@
 
 `subir(url, datos, cabeceras)` hace lo que haría el navegador con la URL firmada, y falla como
 fallaría R2 si el tipo o el tamaño no son los firmados. Con `caido = True`, todo lo que la app le
-pide falla como cuando R2 no responde.
+pide falla como cuando R2 no responde. Borrar lo que no está no falla, como en R2.
 """
 
 from urllib.parse import urlsplit
@@ -46,6 +46,10 @@ class EnMemoria:
     def guardar(self, clave: str, datos: bytes, tipo: str) -> None:
         self._responder()
         self.objetos[clave] = datos
+
+    def borrar(self, clave: str) -> None:
+        self._responder()
+        self.objetos.pop(clave, None)
 
     def subir(self, url: str, datos: bytes, cabeceras: dict[str, str]) -> str:
         """El PUT del navegador. Devuelve la clave guardada."""

@@ -42,7 +42,7 @@ TOKEN = "token de la app"
 
 ENTRADA = "/compras/facturas/script/"  # la entrada del script, en la dirección de la app
 # Lo que se espera a que la app conteste un envío, en segundos: la app consulta en el SAT el
-# estatus de cada factura, y 50 caben en sus 60 segundos.
+# estatus de cada factura, y 20 caben en sus 60 segundos.
 ESPERA = 120
 # Lo que se espera a que el SAT conteste una llamada, en segundos. `satcfdi` no le pone tope a
 # `requests`: sin él, una llamada que no regresa colgaría la corrida hasta que Windows la mata, sin

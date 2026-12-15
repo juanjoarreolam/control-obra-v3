@@ -560,14 +560,14 @@ un ZIP llevan antes su nombre (`octubre.zip/A1532.xml`):
   4.0 (el motivo del lector), no es una factura, un egreso ni un complemento de pago (un traslado,
   una nómina), el receptor no es una empresa del grupo, o un dato no cabe en su campo (se revisa
   antes de guardar el XML en el bucket). De un ZIP se rechazan sin abrirse lo
-  que no es `.xml` y un ZIP de adentro; un ZIP dañado, o que descomprimido pesaría más de 100 MB,
+  que no es `.xml` y un ZIP de adentro; un ZIP dañado, o que descomprimido pesaría más de 40 MB,
   se rechaza entero. Si el bucket falla al guardar el XML, también se rechaza, con el motivo.
 - **Por reintentar**, solo en lo que sube el script: el receptor no es una empresa del grupo. El
   script baja lo que recibe cada empresa de su configuración, así que casi siempre es un alta que
   falta (o un RFC tecleado distinto): no se guarda nada y el script la reenvía la corrida
   siguiente, hasta que se dé de alta. A mano, la misma factura sale rechazada.
 
-Una subida lleva a lo más 50 comprobantes, sumando los de cada ZIP: con uno más se rechaza entera
+Una subida lleva a lo más 20 comprobantes, sumando los de cada ZIP: con uno más se rechaza entera
 con un mensaje, sin guardar nada. Para que ese mensaje salga también con más de 100 archivos
 sueltos, Django acepta hasta 500 por envío (`DATA_UPLOAD_MAX_NUMBER_FILES` en
 `config/settings.py`). De cada XML se leen a lo más 2 MB y un byte: uno más pesado se rechaza sin
