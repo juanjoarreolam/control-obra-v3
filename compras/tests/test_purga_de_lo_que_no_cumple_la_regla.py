@@ -41,6 +41,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from django.conf import settings
 from django.core.management.base import CommandError
+from django.db import transaction
 from django.db.migrations.loader import MigrationLoader
 
 import archivos
@@ -183,7 +184,7 @@ class Noche:
             tipo=cfdi.tipo,
             empresa=self.empresa(cfdi.empresa),
             rfc_emisor=cfdi.emisor,
-            nombre_emisor=EMISORES[cfdi.emisor],
+            nombre_emisor=EMISORES.get(cfdi.emisor, "Emisor sin RFC"),
             folio=nombre,
             fecha_emision=_en_la_app(datetime.date(2026, 12, 1), 12),
             fecha_timbrado=_en_la_app(datetime.date(2026, 12, 1), 12, 5),
@@ -564,6 +565,33 @@ def test_borra_del_bucket_los_xml_de_los_borrados(noche, purgar):
     }
 
 
+class _SeDeshace(Exception):
+    """Lo que tumba la transacción de la migración después de la purga."""
+
+
+def test_si_la_transaccion_de_la_migracion_se_deshace_no_borra_nada_del_bucket(
+    noche, purgar, django_capture_on_commit_callbacks
+):
+    with (
+        django_capture_on_commit_callbacks(execute=True) as al_confirmar,
+        pytest.raises(_SeDeshace),
+        transaction.atomic(),
+    ):
+        migracion.purgar(_modelos_de_la_migracion(), None)
+        assert _quedan(noche) == SE_QUEDAN  # control: ya había borrado las filas
+        raise _SeDeshace
+
+    # Las filas vuelven con todo y sus XML: el bucket no tiene respaldo.
+    assert al_confirmar == []
+    assert _quedan(noche) == set(LA_NOCHE)
+    assert _xml_en_el_bucket(noche) == {
+        noche.cfdis[nombre].xml: noche.xml[nombre] for nombre in LA_NOCHE
+    }
+    # Control: confirmada, sí los borra.
+    purgar()
+    assert set(_xml_en_el_bucket(noche)) == {noche.cfdis[nombre].xml for nombre in SE_QUEDAN}
+
+
 def test_los_bordes_del_par(noche, purgar):
     purgar()
 
@@ -742,6 +770,22 @@ def test_nada_de_lo_que_queda_esta_fuera_de_la_regla_ni_se_borro_nada_que_la_cum
     borrados = set(par) - quedan
     assert [nombre for nombre in sorted(borrados) if proveedores.permite(*par[nombre])] == []
     assert quedan == {"c1", "c1b", "c2", "c3", "c4", "c15"}
+
+
+def test_a_un_comprobante_sin_rfc_de_emisor_no_lo_salva_un_validado_con_el_rfc_vacio(noche, purgar):
+    # Forzado en la base, como en `test_un_validado_con_el_rfc_vacio_no_da_par` para la regla: la
+    # app no valida a un proveedor sin RFC ni guarda un comprobante sin el de su emisor.
+    proveedores.validar(noche.ana, noche.aceros)  # con pedidos emitidos de Alfa y de Beta
+    Proveedor.objects.filter(pk=noche.aceros.pk).update(rfc="")
+    noche.agregar("c19", Cfdi(FACTURA, ALFA, ""))
+    assert proveedores.permite(ALFA, "") is False
+
+    salida = purgar()
+
+    assert "c19" not in _quedan(noche)
+    assert _quedan(noche) == SE_QUEDAN  # control: lo demás, como siempre
+    assert salida == _salida(2, 12, 4)
+    assert _pares_de(_quedan(noche)) == set(proveedores.pares_permitidos())
 
 
 def test_con_papeleria_validada_a_mano_su_pedido_por_autorizar_tampoco_cuenta(noche, purgar):

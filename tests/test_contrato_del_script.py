@@ -15,7 +15,13 @@ from django.urls import reverse
 from django.utils import timezone
 
 from compras import empresas, facturas, proveedores, token_del_script
-from compras.models import Comprobante, EstadoDePedido, Pedido, SituacionDeLaFactura
+from compras.models import (
+    Comprobante,
+    EstadoDePedido,
+    Pedido,
+    SituacionDeLaFactura,
+    TipoDeComprobante,
+)
 from compras.tests.cfdis import EMISOR, RECEPTOR, xml
 from cuentas.models import Cambio
 from obras.tests.utiles import crear_administrador, crear_obra, crear_usuario
@@ -384,21 +390,28 @@ def test_lo_que_salio_de_la_app_vuelve_la_noche_siguiente_por_ligar_y_sin_su_mar
     noches.pedido(noches.alfa)
     noches.archivo("A1.xml", _de_cementos(ALFA, 1))
     noches.archivo("A6.xml", _de_cementos(ALFA, 6))
+    # Un egreso y un complemento de pago de Cementos del Valle a Alfa, que la app sigue guardando.
+    noches.archivo("NC88.xml", xml("egreso", emisor=CEMENTOS, receptor=ALFA))
+    noches.archivo("P41.xml", xml("pago", emisor=CEMENTOS, receptor=ALFA))
     noches.noche()
-    for comprobante in Comprobante.objects.all():
-        facturas.marcar(noches.admin, comprobante)  # «no es de pedido»
+    for factura in Comprobante.objects.filter(tipo=TipoDeComprobante.FACTURA):
+        facturas.marcar(noches.admin, factura)  # «no es de pedido»
     # A1 sale de la app como lo dejan la purga o quitar la validación: su fila se borra.
     Comprobante.objects.filter(uuid="5F3C9A1E-7B2D-4C8E-9A41-000000000001").delete()
 
     noches.noche()
 
-    assert noches.envios == [[], ["A1.xml", "A6.xml"], [], ["A1.xml"]]
-    assert noches.entregadas() == {"A1.xml": "nueva", "A6.xml": "nueva"}
+    # Control: lo que no salió no se reenvía, sea factura, egreso o complemento de pago.
+    todos = ["A1.xml", "A6.xml", "NC88.xml", "P41.xml"]
+    assert noches.envios == [[], todos, [], ["A1.xml"]]
+    assert noches.entregadas() == dict.fromkeys(todos, "nueva")
     situaciones = dict(Comprobante.objects.values_list("uuid", "situacion"))
     assert situaciones == {
         "5F3C9A1E-7B2D-4C8E-9A41-000000000001": SituacionDeLaFactura.POR_LIGAR,
-        # Control: el que no salió conserva su marca, y no se reenvió.
+        # Control: el que no salió conserva su marca.
         "5F3C9A1E-7B2D-4C8E-9A41-000000000006": SituacionDeLaFactura.NO_ES_DE_PEDIDO,
+        "0B6E3D9A-4F1C-4A7E-9D2B-8C5F1E3A7D40": "",  # el egreso
+        "F6C1A8E3-5D2B-4C9F-B7E0-9A4D3C2B1F85": "",  # el complemento de pago
     }
     a1 = Comprobante.objects.get(uuid="5F3C9A1E-7B2D-4C8E-9A41-000000000001")
     assert (a1.empresa, a1.decidida_por) == (noches.alfa, None)

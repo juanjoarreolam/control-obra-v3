@@ -2,7 +2,8 @@
 validación) ya no está para nadie: ligarlo, marcarlo «no es de pedido», regresarlo a por ligar,
 desligarlo y revisar su estatus contestan 404, como lo que no hay, y no cambian nada. Si salió
 mientras la acción esperaba su candado, también: lo vigila
-`test_lo_que_sale_mientras_espera_su_candado`.
+`test_lo_que_sale_mientras_espera_su_candado`. Revisar el estatus no toma candado: si sale
+mientras se consulta el SAT, la respuesta no se guarda y tampoco truena.
 
 Los datos son los de `compras.tests.validacion` (`escenario` y `con_comprobantes`): Luis Mora
 liga en «Torre Norte», donde están los pedidos de «Cementos del Valle» y de «Aceros del Norte».
@@ -11,6 +12,7 @@ liga en «Torre Norte», donde están los pedidos de «Cementos del Valle» y de
 import pytest
 from django.urls import reverse
 
+from cfdi.memoria import CANCELADO
 from compras import facturas, proveedores
 from compras.models import Comprobante, SituacionDeLaFactura
 from compras.tests.validacion import con_comprobantes, escenario
@@ -111,3 +113,32 @@ def test_revisar_el_estatus_de_una_factura_que_salio_da_404(client, g):
     assert _accion(client, "revisar_estatus_de_la_factura", g.c.a1).status_code == 404
     # Control: la de Aceros del Norte se revisa.
     assert _accion(client, "revisar_estatus_de_la_factura", g.c.a21).status_code == 302
+
+
+def test_revisar_el_estatus_de_una_que_sale_mientras_se_consulta_el_sat_no_truena(
+    client, g, sat_en_memoria, monkeypatch
+):
+    _abre_la_factura(client, g, g.c.a1)
+    consultas = len(sat_en_memoria.expresiones)
+    consultar = sat_en_memoria.consultar
+
+    def sale_y_responde(expresion, tiempo_limite):
+        _sale(g)  # mientras el SAT contesta, Ana Ruiz quita la validación
+        return consultar(expresion, tiempo_limite)
+
+    monkeypatch.setattr(sat_en_memoria, "consultar", sale_y_responde)
+
+    respuesta = _accion(client, "revisar_estatus_de_la_factura", g.c.a1)
+
+    # La respuesta del SAT ya no tiene dónde guardarse y no es un error: vuelve a la bandeja,
+    # donde la factura ya no está.
+    assert respuesta.status_code == 302
+    assert client.get(respuesta.url).status_code == 404
+    assert len(sat_en_memoria.expresiones) == consultas + 1
+    assert not Comprobante.objects.filter(rfc_emisor=g.cementos.rfc).exists()
+    # Control: la de Aceros del Norte, que sigue en la app, guarda lo que el SAT contesta.
+    monkeypatch.setattr(sat_en_memoria, "consultar", consultar)
+    sat_en_memoria.responder(g.c.a21.uuid, CANCELADO)
+    assert _accion(client, "revisar_estatus_de_la_factura", g.c.a21).status_code == 302
+    g.c.a21.refresh_from_db()
+    assert g.c.a21.estado == "Cancelado"
