@@ -13,6 +13,9 @@ no la pone roja, y quien la agregue la suma al ADR. Estas dos
 guardas recorren todo el Python del repo (`_todo_el_codigo`), no solo las apps de `CAPAS`: un
 candado también se puede escribir en `config`, `archivos`, `respaldos` o `scripts`.
 
+Al proveedor lo bloquea solo `compras.proveedores` (enmienda del 2026-12-15 al ADR 0010): un
+`select_for_update` de `Proveedor` en otro lado pone roja su guarda, en todo el código del repo.
+
 El rechazo del almacén (`libro.MovimientoRechazado`) es uno solo y nadie lo traduce: lo atrapan
 las vistas. Y las pruebas concurrentes del almacén y de compras usan el arnés de hilos
 (`tests.hilos`), no hilos propios."""
@@ -26,6 +29,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 APPS = CAPAS
 EL_LIBRO = "almacen/libro.py"
 EL_CONTRATO = "cobro/contratos.py"
+EL_PROVEEDOR = "compras/proveedores.py"
 ATAJOS = {"registrar_entrada", "registrar_salida", "registrar_entrega_directa", "bloquear"}
 DE_LAS_PRUEBAS = ("almacen/tests/", "compras/tests/")
 LA_OBRA = [
@@ -117,6 +121,20 @@ def candados_del_contrato(relativo: str, codigo: str) -> list[str]:
         if isinstance(nodo, ast.Call)
         and _cadena(nodo)[:1] == ["select_for_update"]
         and "Contrato" in _cadena(nodo)
+    ]
+
+
+def candados_del_proveedor(relativo: str, codigo: str) -> list[str]:
+    """Los `select_for_update` de `Proveedor` fuera de `compras.proveedores` (enmienda del
+    2026-12-15 al ADR 0010: lo bloquea solo su module dueño), en código que no es de pruebas."""
+    if relativo == EL_PROVEEDOR or _de_pruebas(relativo):
+        return []
+    return [
+        f"{relativo}:{nodo.lineno}: bloquea al proveedor (usa compras.proveedores)"
+        for nodo in ast.walk(ast.parse(codigo))
+        if isinstance(nodo, ast.Call)
+        and _cadena(nodo)[:1] == ["select_for_update"]
+        and "Proveedor" in _cadena(nodo)
     ]
 
 
@@ -236,6 +254,12 @@ def test_solo_cobro_contratos_bloquea_el_contrato():
     assert encontrados == []
 
 
+def test_solo_compras_proveedores_bloquea_al_proveedor():
+    encontrados = [e for r, c in _todo_el_codigo() for e in candados_del_proveedor(r, c)]
+
+    assert encontrados == []
+
+
 def test_solo_las_siete_operaciones_de_la_enmienda_bloquean_la_obra():
     encontrados = [e for r, c in _todo_el_codigo() for e in candados_de_la_obra(r, c)]
 
@@ -307,6 +331,19 @@ def salir(insumo):
         "cobro/borradores.py:1: bloquea el contrato (usa contratos.bloquear)"
     ]
     assert candados_del_contrato(EL_CONTRATO, del_contrato) == []
+    del_proveedor = """
+def subir(rfcs):
+    Proveedor.objects.select_for_update(no_key=True, of=("self",)).filter(rfc__in=rfcs)
+    Comprobante.objects.select_for_update(of=("self",)).filter(proveedor__rfc__in=rfcs)
+"""
+    assert candados_del_proveedor("compras/facturas.py", del_proveedor) == [
+        "compras/facturas.py:3: bloquea al proveedor (usa compras.proveedores)"
+    ]
+    assert candados_del_proveedor("scripts/ejemplo.py", del_proveedor) == [
+        "scripts/ejemplo.py:3: bloquea al proveedor (usa compras.proveedores)"
+    ]
+    assert candados_del_proveedor(EL_PROVEEDOR, del_proveedor) == []
+    assert candados_del_proveedor("compras/tests/test_ejemplo.py", del_proveedor) == []
     del_subcontrato = "ContratoConContratista.objects.select_for_update().get(pk=1)\n"
     assert candados_sin_of("subcontratos/ejemplo.py", del_subcontrato) == [
         'subcontratos/ejemplo.py:1: select_for_update sin of=("self",) (bloquea solo su fila)'

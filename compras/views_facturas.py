@@ -7,15 +7,19 @@ liga en alguna obra; desliga solo quien liga en la obra del pedido. «Saltar» e
 siguiente que espera: no cambia nada. «Revisar estatus» en el SAT lo pulsa quien ve el detalle:
 quien abre la bandeja. Cada quien ve en ella solo sus comprobantes (`bandeja.visibles`), y cada
 acción busca el suyo entre ellos: uno que no ve da 404, como uno que no hay, para que la dirección
-no sirva de atajo ni delate que existe. «Subir facturas», de todas las empresas a la vez: del
-administrador (`acceso.SUBEN_FACTURAS`), que no se reparte entre roles; se llega desde la bandeja.
-Ahí mismo maneja el token del script. Con esa misma facultad ve, al pie de la bandeja, los
-proveedores por validar, aunque no edite pedidos en ninguna obra.
+no sirva de atajo ni delate que existe. Uno que salió de la app mientras la acción esperaba su
+candado (su proveedor perdió la validación) también da 404 (`_404_si_salio_de_la_app`).
+«Subir facturas», de todas las empresas a la vez: del administrador (`acceso.SUBEN_FACTURAS`),
+que no se reparte entre roles; se llega desde la bandeja. Ahí mismo maneja el token del script.
+Con esa misma facultad ve, al pie de la bandeja, los proveedores por validar, aunque no edite
+pedidos en ninguna obra.
 
 La entrada del script (ADR 0025) sube como «Subir facturas», sin sesión: con el token en la
 cabecera `Authorization: Bearer …`, y contesta en JSON. Un envío sin archivos es la pregunta del
 script (ADR 0033): lo único que el token lee de la app, sin facturas, nombres ni importes.
 """
+
+import functools
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_not_required
@@ -102,7 +106,23 @@ def bandeja(request):
     return render(request, "compras/facturas.html", contexto)
 
 
+def _404_si_salio_de_la_app(accion):
+    """La acción sobre un comprobante que salió de la app mientras esperaba su candado
+    (`facturas` ya no lo encuentra al tomarlo: su proveedor perdió la validación) contesta 404,
+    como uno que no hay, y no 500."""
+
+    @functools.wraps(accion)
+    def envuelta(request, pk):
+        try:
+            return accion(request, pk)
+        except Comprobante.DoesNotExist:
+            raise Http404 from None
+
+    return envuelta
+
+
 @require_POST
+@_404_si_salio_de_la_app
 def ligar_factura(request, pk):
     """Liga la factura al pedido elegido (`pedido`) y pasa a la siguiente que espera de su
     empresa (`bandeja.siguiente`); si se rechaza, vuelve a ella con el motivo."""
@@ -125,6 +145,7 @@ def ligar_factura(request, pk):
 
 
 @require_POST
+@_404_si_salio_de_la_app
 def marcar_factura(request, pk):
     """Marca la factura como «no es de pedido», sin motivo, y pasa a la siguiente que espera de su
     empresa (`bandeja.siguiente`); si se rechaza, vuelve a ella con el motivo. La marca quien liga
@@ -145,6 +166,7 @@ def marcar_factura(request, pk):
 
 
 @require_POST
+@_404_si_salio_de_la_app
 def regresar_factura(request, pk):
     """Regresa a por ligar una factura marcada y vuelve a las que no son de pedido. La regresa
     quien liga en alguna obra."""
@@ -161,6 +183,7 @@ def regresar_factura(request, pk):
 
 
 @require_POST
+@_404_si_salio_de_la_app
 def desligar_factura(request, pk):
     """Desliga una factura de su pedido y vuelve a las ligadas. La desliga quien liga en la obra
     del pedido: 403 a otro."""
@@ -183,6 +206,7 @@ def desligar_factura(request, pk):
 
 
 @require_POST
+@_404_si_salio_de_la_app
 def revisar_estatus_de_la_factura(request, pk):
     """Consulta al SAT, al momento, el estatus de la factura del detalle y el de su cadena de
     sustituciones (`facturas.revisar_estatus_con_su_cadena`), y vuelve a ella; el mensaje nombra

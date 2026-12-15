@@ -24,7 +24,25 @@
       <button type="submit" class="boton boton--secundario">Validar</button>
     </form>
   {% endif %}
-  <section class="seccion formulario--angosto" aria-label="Datos del proveedor">
-    {% include "_formulario.html" with boton="Guardar" %}
-  </section>
+  {% if valida and proveedor.validado %}
+    <p class="acciones">
+      <a class="boton boton--secundario" href="{% url 'compras:quitar_la_validacion' proveedor.pk %}" data-quitar-la-validacion>Quitar la validación</a>
+    </p>
+  {% endif %}
+  {% if confirmacion %}
+    <section class="seccion formulario--angosto" aria-label="Confirmar el cambio del RFC">
+      <p data-confirmacion>{{ confirmacion }}</p>
+      <form method="post" action="{% url 'compras:proveedor' proveedor.pk %}" class="acciones" data-confirmar>
+        {% csrf_token %}
+        {% for campo in form %}{{ campo.as_hidden }}{% endfor %}
+        <input type="hidden" name="confirmar" value="1">
+        <button type="submit" class="boton">Cambiar el RFC</button>
+        <a class="boton boton--secundario" href="{% url 'compras:proveedor' proveedor.pk %}" data-cancelar>Cancelar</a>
+      </form>
+    </section>
+  {% else %}
+    <section class="seccion formulario--angosto" aria-label="Datos del proveedor">
+      {% include "_formulario.html" with boton="Guardar" %}
+    </section>
+  {% endif %}
 {% endblock %}
