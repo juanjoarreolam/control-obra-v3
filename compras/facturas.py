@@ -108,7 +108,7 @@ PREFIJO = "facturas/"
 BYTES_POR_ARCHIVO = lector.TAMANO_MAXIMO + 1
 
 # A lo más tantos comprobantes por subida, para que quepa en el tiempo del servidor.
-COMPROBANTES_POR_SUBIDA = 50
+COMPROBANTES_POR_SUBIDA = 20
 
 # Lo más que puede pesar un ZIP descomprimido: lo que pesarían sus comprobantes, todos del tamaño
 # más grande que lee el lector.

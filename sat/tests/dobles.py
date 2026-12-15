@@ -200,7 +200,7 @@ class AppSimulada:
     """La entrada del script de la app: contesta cada XML de un envío como la de verdad, nueva la
     primera vez que ve su UUID, repetida después, rechazada la que el lector no lee y por
     reintentar la de un receptor que no es de sus `empresas` (por RFC), con su motivo. Como la de
-    verdad, no acepta un envío de más de 50. Falla cuando se le pide: no responde
+    verdad, no acepta un envío de más de 20. Falla cuando se le pide: no responde
     (`sin_respuesta`: cuántos envíos o pruebas seguidos), falla en un envío dado (`fallan`),
     rechaza el token (`rechaza_el_token`) o no contesta el resultado de algunos archivos (`omite`,
     por nombre).
@@ -243,7 +243,7 @@ class AppSimulada:
         if self.sin_respuesta > 0:
             self.sin_respuesta -= 1
             raise AppSinRespuesta("sin conexión: ConnectionError")
-        if len(archivos) > 50:
+        if len(archivos) > 20:
             raise AppSinRespuesta(f"contestó 400: el envío trae {len(archivos)} comprobantes")
         return [
             self._contestar(nombre, xml) for nombre, xml in archivos if nombre not in self.omite

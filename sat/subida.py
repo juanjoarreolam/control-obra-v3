@@ -1,8 +1,8 @@
 """Sube a la app, por su entrada del script, las facturas del archivo que aún no le ha contestado.
 
-Van en envíos de a lo más 50, los comprobantes que la entrada acepta en uno. Una factura queda
-entregada cuando la app contesta su resultado (nueva, guardada sin mostrar, repetida o
-rechazada), y no se vuelve a enviar; salvo «por reintentar» (`SE_REINTENTAN`): la app no guardó
+Van en envíos de a lo más `POR_ENVIO` (20), los comprobantes que la entrada acepta en uno. Una
+factura queda entregada cuando la app contesta su resultado (nueva, guardada sin mostrar, repetida
+o rechazada), y no se vuelve a enviar; salvo «por reintentar» (`SE_REINTENTAN`): la app no guardó
 nada de ella porque su receptor no es una empresa suya, casi siempre un alta que falta. Esa no
 queda entregada, se reenvía en la corrida siguiente y cuenta como falla de la noche; la entrega la
 cuenta por la clave de la empresa (`Entrega.por_reintentar`), aparte de las fallas. Si la app no
@@ -24,7 +24,7 @@ from sat import en_disco
 from sat.configuracion import Configuracion
 from sat.descarga import Registro
 
-POR_ENVIO = 50  # los comprobantes que la entrada del script acepta en un envío
+POR_ENVIO = 20  # los comprobantes que la entrada del script acepta en un envío
 
 
 class FallaDeLaApp(Exception):
@@ -69,7 +69,7 @@ class Entrega:
 
 
 def subir(configuracion: Configuracion, *, app: App, registro: Registro) -> Entrega:
-    """Envía a la app los XML del archivo que aún no le ha contestado, de 50 en 50. Al primer
+    """Envía a la app los XML del archivo que aún no le ha contestado, de 20 en 20. Al primer
     envío que la app no contesta deja de enviar: lo que falta, lo reintenta la corrida siguiente.
     Lo que envía y lo que la app contesta con un motivo queda en `registro`."""
     entregadas = _Entregadas(configuracion.carpeta / "entregadas.json")

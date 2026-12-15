@@ -746,8 +746,8 @@ def test_sin_token_guardado_no_envia_nada_y_el_token_fue_rechazado():
         (requests.ConnectionError("Max retries exceeded"), "sin conexión: ConnectionError"),
         (requests.Timeout("Read timed out"), "sin conexión: Timeout"),
         (
-            _json(400, {"error": "Una subida lleva a lo más 50 comprobantes y esta trae 51."}),
-            "contestó 400: Una subida lleva a lo más 50 comprobantes y esta trae 51.",
+            _json(400, {"error": "Una subida lleva a lo más 20 comprobantes y esta trae 21."}),
+            "contestó 400: Una subida lleva a lo más 20 comprobantes y esta trae 21.",
         ),
         (_respuesta(502, b"<html>Bad Gateway</html>"), "contestó 502"),
         (

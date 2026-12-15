@@ -97,15 +97,43 @@ def _estado(configuracion) -> dict:
 # Subir.
 
 
-def test_sube_lo_descargado_en_envios_de_a_lo_mas_50(correr, sat, app):
-    for n in range(51):
+@pytest.mark.parametrize(
+    ("por_subir", "envios"), [(20, [20]), (21, [20, 1]), (40, [20, 20]), (41, [20, 20, 1])]
+)
+def test_sube_lo_descargado_en_envios_de_a_lo_mas_20(correr, sat, app, por_subir, envios):
+    for n in range(por_subir):
         sat.emitir(CIMA, datetime(2026, 10, 14, 9, 30), _uuid(n))
 
     correr(datetime(2026, 11, 10, 2, 17))
 
-    assert [len(envio) for envio in app.envios] == [50, 1]
+    assert [len(envio) for envio in app.envios] == envios
     assert sorted(nombre for envio in app.envios for nombre in envio) == [
-        _nombre(n) for n in range(51)
+        _nombre(n) for n in range(por_subir)
+    ]
+
+
+def test_la_app_simulada_no_acepta_un_envio_de_mas_de_20_como_la_de_verdad(app):
+    envio = [(_nombre(n), cfdi(_uuid(n), CIMA)) for n in range(21)]
+
+    with pytest.raises(AppSinRespuesta) as falla:
+        app.subir(envio)
+    assert str(falla.value) == "contestó 400: el envío trae 21 comprobantes"
+    # Con 20, los acepta (control).
+    assert [c.que_paso for c in app.subir(envio[:20])] == ["nueva"] * 20
+
+
+def test_si_falla_el_segundo_envio_queda_entregado_el_primero(correr, sat, app, configuracion):
+    for n in range(21):
+        sat.emitir(CIMA, datetime(2026, 10, 14, 9, 30), _uuid(n))
+    app.fallan[2] = AppSinRespuesta("contestó 502")
+
+    correr(datetime(2026, 11, 10, 2, 17))
+
+    assert [len(envio) for envio in app.envios] == [20, 1]
+    entregadas = json.loads((configuracion.carpeta / "entregadas.json").read_text("utf-8"))
+    assert sorted(entregadas) == [_nombre(n) for n in range(20)]
+    assert _estado(configuracion)["app"]["mensajes"] == [
+        "la app no respondió (contestó 502); queda 1 factura por subir para la corrida siguiente."
     ]
 
 
@@ -131,36 +159,36 @@ def test_lo_que_la_app_contesto_no_se_vuelve_a_enviar_sea_cual_sea_su_resultado(
 
 
 def test_si_la_app_no_responde_deja_de_enviar_y_la_corrida_siguiente_reintenta(correr, sat, app):
-    for n in range(51):
+    for n in range(21):
         sat.emitir(CIMA, datetime(2026, 10, 14, 9, 30), _uuid(n))
     app.sin_respuesta = 1
 
     correr(datetime(2026, 11, 10, 2, 17))
     correr(datetime(2026, 11, 11, 2, 17))
 
-    primeros = [_nombre(n) for n in range(50)]
-    assert app.envios == [primeros, primeros, [_nombre(50)]]
+    primeros = [_nombre(n) for n in range(20)]
+    assert app.envios == [primeros, primeros, [_nombre(20)]]
 
 
 def test_si_la_app_rechaza_el_token_no_reintenta_y_lo_reporta(correr, sat, app, configuracion):
-    for n in range(51):
+    for n in range(21):
         sat.emitir(CIMA, datetime(2026, 10, 14, 9, 30), _uuid(n))
     app.rechaza_el_token = True
 
     correr(datetime(2026, 11, 10, 2, 17))
 
-    assert app.envios == [[_nombre(n) for n in range(50)]]
+    assert app.envios == [[_nombre(n) for n in range(20)]]
     estado = _estado(configuracion)["app"]
     assert estado["token_rechazado"] is True
     assert estado["mensajes"] == [
-        "la app rechazó el token (contestó 401); no se reintenta y quedan 51 facturas por subir."
+        "la app rechazó el token (contestó 401); no se reintenta y quedan 21 facturas por subir."
     ]
 
     # Control: con el token bueno, la corrida siguiente sube todo y ya no lo reporta.
     app.rechaza_el_token = False
     correr(datetime(2026, 11, 11, 2, 17))
 
-    assert [len(envio) for envio in app.envios[1:]] == [50, 1]
+    assert [len(envio) for envio in app.envios[1:]] == [20, 1]
     estado = _estado(configuracion)["app"]
     assert estado["token_rechazado"] is False
     assert estado["mensajes"] == []
@@ -745,20 +773,20 @@ def test_cuando_la_app_no_responde_el_cuadro_no_lleva_renglon_de_alta_que_falta(
 def test_la_noche_en_que_ademas_la_app_falla_el_cuadro_dice_las_dos_cosas(
     correr, sat, app, recordar, falla, lo_de_la_app
 ):
-    """La tercera noche sin el alta de OBRA hay más de 50 por subir: la app contesta el primer
+    """La tercera noche sin el alta de OBRA hay más de 20 por subir: la app contesta el primer
     envío, con las dos de OBRA por reintentar, y falla en el segundo."""
     app.empresas.discard(OBRA)
     sat.emitir(OBRA, datetime(2026, 10, 25, 16, 20), _uuid(1))
     sat.emitir(OBRA, datetime(2026, 10, 26, 16, 20), _uuid(2))
     correr(datetime(2026, 11, 10, 2, 17))
     correr(datetime(2026, 11, 11, 2, 17))
-    for n in range(10, 59):  # 49 de CIMA: con las 2 de OBRA, un envío de 50 y otro de 1
+    for n in range(10, 29):  # 19 de CIMA: con las 2 de OBRA, un envío de 20 y otro de 1
         sat.emitir(CIMA, datetime(2026, 11, 11, 12, 0), _uuid(n))
     app.fallan[len(app.envios) + 2] = falla
 
     correr(datetime(2026, 11, 12, 2, 17))
 
-    assert [len(envio) for envio in app.envios[-2:]] == [50, 1]
+    assert [len(envio) for envio in app.envios[-2:]] == [20, 1]
     [texto] = recordar()
     assert texto.splitlines()[2:] == [
         lo_de_la_app,
