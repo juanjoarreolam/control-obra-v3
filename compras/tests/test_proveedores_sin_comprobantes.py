@@ -333,11 +333,14 @@ def test_al_validarlo_sale_del_aviso(client, e):
 def test_con_todos_validados_no_sale_el_aviso(client, e):
     _capturar_el_rfc(client, e.lucia, e.papeleria, "PCE140505IJ5")
     proveedores.validar(e.irene, e.aceros)
+    assert ENCABEZADO in _bandeja(client, e.lucia, e.alfa)  # control: falta uno, y sale
     proveedores.validar(e.irene, e.papeleria)
 
     html = _bandeja(client, e.lucia, e.alfa)
     assert "data-sin-comprobantes" not in html
     assert ENCABEZADO not in html
+    # La misma bandeja sigue mostrando su factura (control).
+    assert "A101" in elemento(html, "[data-detalle]")
 
 
 def test_el_proveedor_validado_no_sale_aunque_tenga_su_pedido_en_la_obra(client, e):
@@ -353,7 +356,9 @@ def test_en_beta_sin_comprobantes_sale_en_las_cuatro_pestanas(client, e):
     html = _bandeja(client, e.lucia, e.beta)
     assert "Nada aquí." in elemento(html, "[data-vacio]")
     html = _bandeja(client, e.lucia, e.beta, "egresos_y_pagos")
-    assert "No hay egresos ni complementos de pago de esta empresa." in html
+    assert "No hay egresos ni complementos de pago de esta empresa." in elemento(
+        html, "[data-vacio]"
+    )
     for pestana in PESTANAS:
         assert _aviso(client, e.lucia, e.beta, pestana) == [
             f"Ladrillera del Bajío: {SIN_VALIDAR}"
