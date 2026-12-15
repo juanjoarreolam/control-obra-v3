@@ -123,7 +123,7 @@ def _emitidos_donde_liga(quien) -> QuerySet[Pedido]:
     su RFC) que le llegaron (con fecha de emisión, aunque después se cerraran o se cancelaran), en
     las obras donde `quien` liga facturas: con uno basta para que lo vea. Las obras de un rol en
     todas incluyen las que se dieron de alta después."""
-    return Pedido.objects.exclude(emitido_en=None).filter(
+    return proveedores.pedidos_emitidos().filter(
         obra__in=acceso.LIGAN_FACTURAS.obras(quien),
         empresa=OuterRef("empresa"),
         proveedor__rfc=OuterRef("rfc_emisor"),
