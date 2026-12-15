@@ -12,14 +12,16 @@
   </header>
 
   <div class="titulo">
-    <h1>Pendientes{% if pendientes %}<span class="titulo-cuenta">{{ pendientes|length }}</span>{% endif %}</h1>
+    <h1>Pendientes{% if pendientes %}<span class="titulo-cuenta" data-total-de-pendientes>{{ pendientes|length }}</span>{% endif %}</h1>
     <p class="tenue">Lo que espera tu acción, en todas tus obras.</p>
   </div>
 
   {% if pendientes %}
-    {% comment %}La vista entrega la lista plana, ya por obra y antigüedad (`config.pendientes.de`):
-    la banda de cada obra es de la plantilla.{% endcomment %}
-    {% regroup pendientes by obra as por_obra %}
+    {% comment %}La vista entrega la lista plana, ya por obra y antigüedad (`config.pendientes.de`),
+    con los que no son de ninguna obra primero: esos van en la sección «General» (`general`, con su
+    marca propia, para no confundirla con una obra que se llame así) y los demás, en
+    `de_las_obras`; la banda de cada obra es de la plantilla.{% endcomment %}
+    {% regroup de_las_obras by obra as por_obra %}
     <div class="tabla tabla--pendientes" data-pendientes>
       <table>
         <thead>
@@ -31,6 +33,14 @@
             <th scope="col"><span class="solo-lector">Acción</span></th>
           </tr>
         </thead>
+        {% if general.list %}
+          <tbody data-general>
+            {% include "_banda_de_grupo.html" with columnas=5 grupo=general %}
+            {% for pendiente in general.list %}
+              {% include "_nota_pendiente.html" with p=pendiente %}
+            {% endfor %}
+          </tbody>
+        {% endif %}
         {% for grupo in por_obra %}
           <tbody data-grupo="{{ grupo.grouper.nombre }}">
             {% if grupo.grouper.pk in abiertas %}
