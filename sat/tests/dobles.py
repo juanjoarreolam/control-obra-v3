@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from cfdi.lector import CfdiRechazado, leer
+from sat.configuracion import limpio
 from sat.descarga import (
     Efirma,
     EfirmaInservible,
@@ -24,7 +25,14 @@ from sat.descarga import (
     SolicitudPerdida,
     Verificacion,
 )
-from sat.subida import AppSinRespuesta, Contestada, TokenRechazado
+from sat.subida import AppSinRespuesta, Contestada, LoQueContesta, TokenRechazado
+
+EMISOR = "ROGM750312K45"  # el de los CFDI inventados, si no se pide otro: MARIA ROSALES GOMEZ
+# El motivo con que la app de verdad deja por reintentar lo que no cumple la regla
+# (`compras.facturas.NO_CUMPLE_LA_REGLA`).
+NO_CUMPLE_LA_REGLA = (
+    "Su emisor no es un proveedor validado al que esa empresa le emitió algún pedido."
+)
 
 
 class RelojSimulado:
@@ -197,42 +205,56 @@ class _Sesion:
 
 
 class AppSimulada:
-    """La entrada del script de la app: contesta cada XML de un envío como la de verdad, nueva la
-    primera vez que ve su UUID, repetida después, rechazada la que el lector no lee y por
-    reintentar la de un receptor que no es de sus `empresas` (por RFC), con su motivo. Como la de
-    verdad, no acepta un envío de más de 20. Falla cuando se le pide: no responde
-    (`sin_respuesta`: cuántos envíos o pruebas seguidos), falla en un envío dado (`fallan`),
-    rechaza el token (`rechaza_el_token`) o no contesta el resultado de algunos archivos (`omite`,
-    por nombre).
+    """La entrada del script de la app. A la pregunta (`probar`, un envío sin archivos) contesta
+    sus `empresas`, sus `pares` permitidos (los de sus empresas) y los UUID que guarda
+    (`guardadas`). A cada XML de un envío lo contesta como la de verdad: rechazada la que el lector
+    no lee (o la de `rechazadas`, por nombre, con su motivo), repetida la de un UUID que ya tiene,
+    por reintentar la de un receptor que no es de sus empresas o la de un par que no está en sus
+    pares, con su motivo, y nueva la demás. Compara los RFC en mayúsculas y sin espacios. Como la
+    de verdad, no acepta un envío de más de 20.
 
-    «Revisar la instalación» la prueba sin subir nada (`probar`), y contesta sus empresas; el
-    token puede no estar guardado (`token_guardado`)."""
+    La pregunta falla cuando se le pide: no responde (`pregunta_sin_respuesta`: cuántas seguidas),
+    rechaza el token (`rechaza_el_token_en_la_pregunta`) o no hay token guardado
+    (`token_guardado`). Los envíos fallan aparte: no responde (`sin_respuesta`: cuántos envíos
+    seguidos), falla en un envío dado (`fallan`), rechaza el token (`rechaza_el_token`) o no
+    contesta el resultado de algunos archivos (`omite`, por nombre). Si la lista cambia entre la
+    pregunta y el envío, los envíos aplican `pares_al_enviar`."""
 
     def __init__(self):
         self.envios: list[list[str]] = []  # los nombres de cada envío, también de los que fallan
         self.pruebas = 0  # las veces que se tocó la entrada sin archivos
-        self.guardadas: set[str] = set()  # los UUID que ya tiene
+        self.guardadas: set[str] = set()  # los UUID que ya tiene, en mayúsculas
         self.empresas = {"CIM150311QX2", "OBR180922LM7"}  # los RFC de las suyas: CIMA y OBRA
+        # (RFC de la empresa, RFC del proveedor) de lo que llega: el emisor de los inventados.
+        self.pares = {("CIM150311QX2", EMISOR), ("OBR180922LM7", EMISOR)}
+        self.pares_al_enviar: set[tuple[str, str]] | None = None
+        self.rechazadas: dict[str, str] = {}
+        self.pregunta_sin_respuesta = 0
+        self.rechaza_el_token_en_la_pregunta = False
+        self.token_guardado = True
         self.sin_respuesta = 0
         # Lo que lanza un envío dado, por su número entre todos los de la prueba (el primero, 1).
         self.fallan: dict[int, Exception] = {}
         self.rechaza_el_token = False
-        self.token_guardado = True
         self.omite: set[str] = set()
 
     def tiene_token(self) -> bool:
         return self.token_guardado
 
-    def probar(self) -> frozenset[str]:
+    def probar(self) -> LoQueContesta:
         self.pruebas += 1
-        if self.sin_respuesta > 0:
-            self.sin_respuesta -= 1
+        if self.pregunta_sin_respuesta > 0:
+            self.pregunta_sin_respuesta -= 1
             raise AppSinRespuesta("sin conexión: ConnectionError")
         if not self.token_guardado:
             raise TokenRechazado("falta en el Administrador de credenciales")
-        if self.rechaza_el_token:
+        if self.rechaza_el_token_en_la_pregunta:
             raise TokenRechazado("contestó 401")
-        return frozenset(self.empresas)
+        return LoQueContesta(
+            empresas=frozenset(self.empresas),
+            pares=frozenset(par for par in self.pares if par[0] in self.empresas),
+            uuids=frozenset(self.guardadas),
+        )
 
     def subir(self, archivos: list[tuple[str, bytes]]) -> list[Contestada]:
         self.envios.append([nombre for nombre, _ in archivos])
@@ -254,15 +276,21 @@ class AppSimulada:
             leido = leer(xml)
         except CfdiRechazado as rechazo:
             return Contestada(nombre, "rechazada", str(rechazo))
+        if nombre in self.rechazadas:
+            return Contestada(nombre, "rechazada", self.rechazadas[nombre])
         uuid = leido.uuid
         if uuid in self.guardadas:
             return Contestada(nombre, "repetida")
-        if leido.rfc_receptor not in self.empresas:
+        receptor, emisor = limpio(leido.rfc_receptor), limpio(leido.rfc_emisor)
+        if receptor not in self.empresas:
             return Contestada(
                 nombre,
                 "por_reintentar",
-                f"El receptor no es una empresa del grupo (RFC {leido.rfc_receptor}).",
+                f"El receptor no es una empresa del grupo (RFC {receptor}).",
             )
+        pares = self.pares if self.pares_al_enviar is None else self.pares_al_enviar
+        if (receptor, emisor) not in pares:
+            return Contestada(nombre, "por_reintentar", NO_CUMPLE_LA_REGLA)
         self.guardadas.add(uuid)
         return Contestada(nombre, "nueva")
 
@@ -286,14 +314,19 @@ def _zip(xml_por_uuid: dict[str, bytes]) -> bytes:
     return contenido.getvalue()
 
 
-def cfdi(uuid: str, rfc_receptor: str) -> bytes:
+def cfdi(
+    uuid: str,
+    rfc_receptor: str,
+    rfc_emisor: str = EMISOR,
+    nombre_emisor: str = "MARIA ROSALES GOMEZ",
+) -> bytes:
     """Un CFDI 4.0 inventado, timbrado, con lo mínimo que pide el lector; el UUID en minúsculas,
-    como lo escriben muchos PAC."""
+    como lo escriben muchos PAC. Por omisión, de `EMISOR`."""
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4"
     xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="4.0" Fecha="2026-11-03T10:00:00"
     SubTotal="100.00" Moneda="MXN" Total="116.00" TipoDeComprobante="I" Sello="AbCdEfGh12345678">
-  <cfdi:Emisor Rfc="ROGM750312K45" Nombre="MARIA ROSALES GOMEZ" RegimenFiscal="626"/>
+  <cfdi:Emisor Rfc="{rfc_emisor}" Nombre="{nombre_emisor}" RegimenFiscal="626"/>
   <cfdi:Receptor Rfc="{rfc_receptor}" Nombre="EMPRESA DEL GRUPO"/>
   <cfdi:Complemento>
     <tfd:TimbreFiscalDigital Version="1.1" UUID="{uuid.lower()}"

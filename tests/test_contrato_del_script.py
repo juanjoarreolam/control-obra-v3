@@ -3,7 +3,7 @@ sin Django), así que cada lado escribe su parte. Aquí, donde se pueden importa
 comparan: un cambio de un solo lado deja al script enviando lo que la entrada ya no acepta."""
 
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -12,14 +12,17 @@ import requests
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 
-from compras import empresas, facturas, token_del_script
-from compras.models import Comprobante
+from compras import empresas, facturas, proveedores, token_del_script
+from compras.models import Comprobante, EstadoDePedido, Pedido, SituacionDeLaFactura
 from compras.tests.cfdis import EMISOR, RECEPTOR, xml
-from obras.tests.utiles import crear_administrador
-from sat import servicios, subida
+from cuentas.models import Cambio
+from obras.tests.utiles import crear_administrador, crear_obra, crear_usuario
+from sat import aviso, servicios, subida
 from sat.configuracion import Configuracion, Empresa
-from sat.descarga import Registro
+from sat.descarga import Registro, Reporte
+from sat.tests import dobles
 from sat.tests.dobles import RelojSimulado
 from tests.proveedores_validados import proveedor_validado
 
@@ -38,9 +41,11 @@ def test_el_script_conoce_cada_resultado_que_la_entrada_contesta():
     assert [uno for uno, _ in subida.QUE_PASO.values()] == [
         que.label.lower() for que in facturas.QuePaso
     ]
-    # Y reenvía el resultado con que la app dice que no guardó nada y vale la pena reintentar
-    # (lo que pasa con él, en la prueba siguiente).
+    # Y no da por entregado el resultado con que la app dice que no guardó nada y vale la pena
+    # reintentar: lo que no cumple la regla, que el script deja en resguardo.
     assert set(subida.SE_REINTENTAN) == {facturas.QuePaso.POR_REINTENTAR.value}
+    # La app simulada de las pruebas del script lo contesta con el mismo motivo.
+    assert dobles.NO_CUMPLE_LA_REGLA == facturas.NO_CUMPLE_LA_REGLA
 
 
 OBRA = "OBR180922LM7"  # una empresa del script que aún no está en la app
@@ -64,12 +69,12 @@ def _por_la_entrada(envios: list[list[str]]):
 
 
 @pytest.mark.django_db
-def test_lo_que_la_entrada_deja_por_reintentar_el_script_lo_reenvia_hasta_que_entra(
+def test_lo_de_una_empresa_sin_alta_el_script_no_lo_envia_y_entra_en_cuanto_se_da_de_alta(
     tmp_path, archivos_en_memoria
 ):
-    """La entrada deja por reintentar la factura de un receptor que no es empresa suya, y el
-    script no la da por entregada: la reenvía y entra en cuanto se da de alta. La revisión de la
-    instalación ve las mismas empresas que la entrada."""
+    """La factura de un receptor que no es empresa de la app no se envía: queda por reintentar
+    en la clave de su empresa, y entra en cuanto se da de alta. La revisión de la instalación ve
+    las mismas empresas que la entrada."""
     admin = crear_administrador()
     demo = empresas.dar_de_alta(admin, "Constructora Obra Demo", clave="COD", rfc=RECEPTOR)
     proveedor_validado(demo, EMISOR, "María Rosales Gómez", quien=admin)
@@ -96,11 +101,11 @@ def test_lo_que_la_entrada_deja_por_reintentar_el_script_lo_reenvia_hasta_que_en
     )
     registro = Registro(tmp_path / "registro.txt", RelojSimulado(datetime(2026, 11, 10, 2, 17)))
 
-    assert app.probar() == {RECEPTOR}
+    assert app.probar().empresas == {RECEPTOR}
     sin_alta = subida.subir(configuracion, app=app, registro=registro)
     obra_civil = empresas.dar_de_alta(admin, "Obra Civil del Norte", clave="OBRA", rfc=OBRA)
     proveedor_validado(obra_civil, EMISOR, quien=admin)
-    assert app.probar() == {RECEPTOR, OBRA}
+    assert app.probar().empresas == {RECEPTOR, OBRA}
     con_alta, despues = (subida.subir(configuracion, app=app, registro=registro) for _ in range(2))
 
     assert (sin_alta.entregadas, sin_alta.por_subir) == ({"COD": 1}, {"OBRA": 1})
@@ -109,7 +114,8 @@ def test_lo_que_la_entrada_deja_por_reintentar_el_script_lo_reenvia_hasta_que_en
     # La de la empresa sin alta cuenta por reintentar en su clave, y ya no tras el alta.
     assert (sin_alta.por_reintentar, sin_alta.fallas) == ({"OBRA": 1}, [])
     assert con_alta.por_reintentar["OBRA"] == 0
-    assert envios == [[], ["A1532.xml", "O1.xml"], [], ["O1.xml"]]
+    # Cada subida empieza con la pregunta: un envío sin archivos.
+    assert envios == [[], [], ["A1532.xml"], [], [], ["O1.xml"], []]
     assert json.loads((tmp_path / "entregadas.json").read_text(encoding="utf-8")) == {
         "A1532.xml": "nueva",
         "O1.xml": "nueva",
@@ -142,6 +148,7 @@ def test_el_script_reenvia_la_noche_siguiente_lo_que_la_entrada_contesto_sin_200
         aviso=tmp_path / "aviso.json",
         empresas=(demo,),
     )
+    guardados: list[str] = []  # los UUID que la app contesta a la pregunta
     contesta = [
         _respuesta(estado, {"error": "No se guardó ninguna factura de esta subida."}),
         _respuesta(
@@ -157,8 +164,23 @@ def test_el_script_reenvia_la_noche_siguiente_lo_que_la_entrada_contesto_sin_200
     envios = []
 
     def enviar(url, *, headers, files, timeout, allow_redirects):
+        if not files:  # la pregunta de cada subida
+            return _respuesta(
+                400,
+                {
+                    "error": "Elige al menos un XML o un ZIP.",
+                    "empresas": [RECEPTOR],
+                    "pares": [[RECEPTOR, EMISOR]],
+                    "uuids": guardados,
+                },
+            )
         envios.append([nombre for _, (nombre, _, _) in files])
-        return contesta.pop(0)
+        respuesta = contesta.pop(0)
+        if respuesta.status_code == 200:
+            guardados.extend(
+                ["5F3C9A1E-7B2D-4C8E-9A41-0D6E2B7C3F18", "0B6E3D9A-4F1C-4A7E-9D2B-8C5F1E3A7D40"]
+            )
+        return respuesta
 
     app = servicios.AppPorHttp(
         configuracion.app,
@@ -184,3 +206,229 @@ def test_el_script_reenvia_la_noche_siguiente_lo_que_la_entrada_contesto_sin_200
     assert envios == [["A1532.xml", "NC88.xml"]] * 2
     assert (con_200.entregadas, con_200.por_subir, con_200.fallas) == ({"COD": 2}, {}, [])
     assert (despues.entregadas, despues.por_subir) == ({}, {})
+
+
+# Lo que no cumple la regla, contra la entrada de verdad (ADR 0033). Empresas de la app:
+# «Constructora Alfa» (CAL150311QX2, clave ALFA) e «Inmobiliaria Beta» (IBE180922LM7, BETA); la
+# configuración del script tiene además GAMMA (IGA200101AB4). Proveedor: «Cementos del Valle»
+# (CVA101215AB3). Los pedidos se arman directo en la base, con el estado y la fecha de emisión de
+# cada caso.
+
+ALFA, BETA, GAMMA = "CAL150311QX2", "IBE180922LM7", "IGA200101AB4"
+CEMENTOS = "CVA101215AB3"
+
+
+def _de_cementos(receptor: str, n: int, fecha: str = "2026-10-31T23:47:05") -> bytes:
+    """Una factura de Cementos del Valle a `receptor`, con un UUID propio de `n`."""
+    return xml(
+        "ingreso",
+        uuid=f"5f3c9a1e-7b2d-4c8e-9a41-{n:012d}",
+        emisor=CEMENTOS,
+        receptor=receptor,
+        cambios={'Fecha="2026-10-31T23:47:05"': f'Fecha="{fecha}"'},
+    )
+
+
+class _Noches:
+    """El script de Alfa, Beta y GAMMA contra la entrada de verdad: cada `noche()` es una subida,
+    que empieza con la pregunta. `envios` tiene los nombres de cada envío que recibe la entrada;
+    la pregunta, sin archivos."""
+
+    def __init__(self, tmp_path: Path):
+        self.admin = crear_administrador()
+        self.alfa = empresas.dar_de_alta(self.admin, "Constructora Alfa", clave="ALFA", rfc=ALFA)
+        self.beta = empresas.dar_de_alta(self.admin, "Inmobiliaria Beta", clave="BETA", rfc=BETA)
+        self.obra = crear_obra("Torre Norte")
+        self.cementos = proveedores.dar_de_alta(
+            crear_usuario("compras"), "Cementos del Valle", rfc=CEMENTOS
+        )
+        token = token_del_script.generar(self.admin)
+        self.carpeta = tmp_path
+        (tmp_path / "archivo").mkdir()
+        self.configuracion = Configuracion(
+            carpeta=tmp_path,
+            app="https://obra.example.com",
+            aviso=tmp_path / "aviso.json",
+            empresas=tuple(
+                Empresa(clave, rfc, Path(f"{clave}.cer"), Path(f"{clave}.key"), date(2026, 10, 1))
+                for clave, rfc in (("ALFA", ALFA), ("BETA", BETA), ("GAMMA", GAMMA))
+            ),
+        )
+        self.envios: list[list[str]] = []
+        self.app = servicios.AppPorHttp(
+            self.configuracion.app,
+            leer_contrasena=lambda servicio, usuario: token,
+            enviar=_por_la_entrada(self.envios),
+        )
+        self.reloj = RelojSimulado(datetime(2026, 11, 10, 2, 17))
+
+    def archivo(self, nombre: str, contenido: bytes) -> None:
+        (self.carpeta / "archivo" / nombre).write_bytes(contenido)
+
+    def pedido(self, empresa, estado=EstadoDePedido.EMITIDO) -> Pedido:
+        """Un pedido de `empresa` a Cementos del Valle; con fecha de emisión si se emitió."""
+        emitido = estado in (EstadoDePedido.EMITIDO, EstadoDePedido.CERRADO)
+        return Pedido.objects.create(
+            obra=self.obra,
+            proveedor=self.cementos,
+            empresa=empresa,
+            estado=estado,
+            emitido_en=timezone.now() if emitido else None,
+            creado_por=self.admin,
+        )
+
+    def noche(self) -> subida.Entrega:
+        registro = Registro(self.carpeta / "registro.txt", self.reloj)
+        entrega = subida.subir(self.configuracion, app=self.app, registro=registro)
+        registro.cerrar()
+        self.reloj.pasar(timedelta(days=1))
+        return entrega
+
+    def entregadas(self) -> dict:
+        ruta = self.carpeta / "entregadas.json"
+        return json.loads(ruta.read_text(encoding="utf-8")) if ruta.exists() else {}
+
+    def registro(self) -> str:
+        return (self.carpeta / "registro.txt").read_text(encoding="utf-8")
+
+
+@pytest.fixture
+def noches(tmp_path, archivos_en_memoria):
+    return _Noches(tmp_path)
+
+
+def _subidas_del_script() -> list[str]:
+    """Los renglones de subida del script en el historial de cambios."""
+    subio = Cambio.objects.filter(descripcion__startswith="El script de descarga subió")
+    return list(subio.values_list("descripcion", flat=True))
+
+
+@pytest.mark.django_db
+def test_lo_de_un_proveedor_sin_validar_no_llega_a_la_entrada_y_sube_la_noche_siguiente_a_validarlo(
+    noches,
+):
+    noches.pedido(noches.alfa)
+    noches.archivo("A1.xml", _de_cementos(ALFA, 1))
+
+    noches.noche()
+
+    # Solo la pregunta: lo que la regla deja en resguardo nunca llega a la entrada.
+    assert noches.envios == [[]]
+    assert (Comprobante.objects.count(), _subidas_del_script()) == (0, [])
+    assert noches.entregadas() == {}
+
+    proveedores.validar(noches.admin, noches.cementos)  # antes de que corra el script
+    noches.noche()
+
+    assert noches.envios == [[], [], ["A1.xml"]]
+    assert noches.entregadas() == {"A1.xml": "nueva"}
+    assert Comprobante.objects.count() == 1
+    assert len(_subidas_del_script()) == 1  # control: la subida sí deja su renglón
+
+    noches.noche()
+
+    assert noches.envios[3:] == [[]]  # ya no se vuelve a enviar
+
+
+@pytest.mark.django_db
+def test_lo_de_un_proveedor_validado_sube_la_noche_siguiente_a_su_primer_pedido_de_esa_empresa(
+    noches,
+):
+    proveedores.validar(noches.admin, noches.cementos)
+    for n, fecha in (
+        (1, "2026-10-14T09:30:00"),
+        (2, "2026-10-21T16:05:00"),
+        (3, "2026-11-02T11:40:00"),
+    ):
+        noches.archivo(f"A{n}.xml", _de_cementos(ALFA, n, fecha))
+    noches.archivo("B1.xml", _de_cementos(BETA, 4))
+
+    noches.noche()
+
+    assert noches.envios == [[]]
+    assert (Comprobante.objects.count(), _subidas_del_script()) == (0, [])
+
+    noches.pedido(noches.alfa)  # el primero de Alfa a Cementos del Valle
+    noches.noche()
+
+    assert noches.envios == [[], [], ["A1.xml", "A2.xml", "A3.xml"]]
+    assert sorted(Comprobante.objects.values_list("empresa__rfc", "uuid")) == [
+        (ALFA, f"5F3C9A1E-7B2D-4C8E-9A41-{n:012d}") for n in (1, 2, 3)
+    ]
+    # El de Beta sigue en resguardo: Beta no le ha emitido pedidos.
+    assert "app: quedó en resguardo 1 factura." in noches.registro().split("\n\n")[1]
+    assert "B1.xml" not in noches.entregadas()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("estado", [EstadoDePedido.POR_AUTORIZAR, EstadoDePedido.RECHAZADO])
+def test_con_el_pedido_por_autorizar_o_rechazado_la_noche_siguiente_tampoco_sube(noches, estado):
+    proveedores.validar(noches.admin, noches.cementos)
+    noches.archivo("A1.xml", _de_cementos(ALFA, 1))
+    noches.noche()
+
+    noches.pedido(noches.alfa, estado)
+    noches.noche()
+
+    assert noches.envios == [[], []]
+    assert (Comprobante.objects.count(), _subidas_del_script()) == (0, [])
+    # Control: con el pedido emitido, sí.
+    noches.pedido(noches.alfa)
+    noches.noche()
+    assert noches.envios[2:] == [[], ["A1.xml"]]
+
+
+@pytest.mark.django_db
+def test_lo_que_salio_de_la_app_vuelve_la_noche_siguiente_por_ligar_y_sin_su_marca(noches):
+    proveedores.validar(noches.admin, noches.cementos)
+    noches.pedido(noches.alfa)
+    noches.archivo("A1.xml", _de_cementos(ALFA, 1))
+    noches.archivo("A6.xml", _de_cementos(ALFA, 6))
+    noches.noche()
+    for comprobante in Comprobante.objects.all():
+        facturas.marcar(noches.admin, comprobante)  # «no es de pedido»
+    # A1 sale de la app como lo dejan la purga o quitar la validación: su fila se borra.
+    Comprobante.objects.filter(uuid="5F3C9A1E-7B2D-4C8E-9A41-000000000001").delete()
+
+    noches.noche()
+
+    assert noches.envios == [[], ["A1.xml", "A6.xml"], [], ["A1.xml"]]
+    assert noches.entregadas() == {"A1.xml": "nueva", "A6.xml": "nueva"}
+    situaciones = dict(Comprobante.objects.values_list("uuid", "situacion"))
+    assert situaciones == {
+        "5F3C9A1E-7B2D-4C8E-9A41-000000000001": SituacionDeLaFactura.POR_LIGAR,
+        # Control: el que no salió conserva su marca, y no se reenvió.
+        "5F3C9A1E-7B2D-4C8E-9A41-000000000006": SituacionDeLaFactura.NO_ES_DE_PEDIDO,
+    }
+    a1 = Comprobante.objects.get(uuid="5F3C9A1E-7B2D-4C8E-9A41-000000000001")
+    assert (a1.empresa, a1.decidida_por) == (noches.alfa, None)
+
+
+@pytest.mark.django_db
+def test_lo_de_gamma_no_llega_a_la_entrada_sin_su_alta_y_sube_con_ella_su_proveedor_y_su_pedido(
+    noches,
+):
+    noches.archivo("G1.xml", _de_cementos(GAMMA, 1))
+
+    sin_alta = noches.noche()
+
+    assert noches.envios == [[]]
+    assert not Comprobante.objects.exists()
+    assert (sin_alta.por_reintentar, sin_alta.por_subir) == ({"GAMMA": 1}, {"GAMMA": 1})
+
+    gamma = empresas.dar_de_alta(noches.admin, "Industrias Gamma", clave="GAMMA", rfc=GAMMA)
+    proveedores.validar(noches.admin, noches.cementos)
+    noches.pedido(gamma)
+    con_alta = noches.noche()
+
+    assert noches.envios == [[], [], ["G1.xml"]]
+    assert noches.entregadas() == {"G1.xml": "nueva"}
+    assert list(Comprobante.objects.values_list("empresa__rfc", flat=True)) == [GAMMA]
+    reportes = {empresa.clave: Reporte() for empresa in noches.configuracion.empresas}
+    aviso.escribir(noches.configuracion, datetime(2026, 11, 11, 2, 17), reportes, con_alta)
+    estado = json.loads(noches.configuracion.aviso.read_text(encoding="utf-8"))
+    assert (estado["empresas"]["GAMMA"]["por_reintentar"], estado["app"]["fallas_seguidas"]) == (
+        0,
+        0,
+    )
+    assert estado["empresas"]["GAMMA"]["entregadas"] == 1
