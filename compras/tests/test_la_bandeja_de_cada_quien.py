@@ -360,24 +360,6 @@ def test_quien_no_liga_en_ninguna_obra_no_abre_la_bandeja_ni_la_ve_en_su_menu(cl
     assert _liga_del_menu(client.get(reverse("inicio")).text, url).startswith("Facturas")
 
 
-def test_lo_guardado_sin_mostrar_sigue_al_pie_y_no_en_por_ligar_del_administrador(client, g):
-    # Mientras #115 no quite «Emisores sin registrar».
-    resultados = facturas.subir(
-        g.irene, [("G1.xml", _factura("G606", GASOLINERA, ALFA, "500.00", "80.00", 10))]
-    )
-    assert [r.que_paso for r in resultados] == [facturas.QuePaso.SIN_MOSTRAR]
-
-    html = _ver(client, g.irene, g.alfa)
-
-    pie = elemento(html, "[data-sin-registrar]")
-    (emisor,) = elementos(pie, "[data-emisor]")
-    assert f'data-emisor="{GASOLINERA}"' in emisor
-    assert '<td data-etiqueta="Facturas" class="numero">1</td>' in emisor
-    for rfc in (CEMENTOS, ACEROS, PAPELERIA):
-        assert rfc not in pie
-    assert _lista(html) == ["A101", "B202", "D404"]
-
-
 # Los contadores cuentan solo lo que quien mira ve.
 
 

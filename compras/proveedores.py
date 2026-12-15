@@ -7,8 +7,6 @@
     todos() -> QuerySet[Proveedor]             # por nombre
     buscar(nombre) -> Proveedor | None         # sin distinguir mayúsculas ni espacios de más
     obtener_o_dar_de_alta(quien, nombre)       # para las compras previas (#43)
-    sin_rfc(nombre) -> Proveedor | None        # el de ese nombre, si aún no tiene RFC
-    ponerle_el_rfc(quien, proveedor, rfc)      # el de un emisor sin registrar: un `cambiar`
     comprobantes(proveedor=None) -> QuerySet[Comprobante]  # los de los proveedores (o de uno):
                                                # los que muestra la bandeja de facturas
     validar(quien, proveedor) -> bool          # en el historial de cambios; False si ya lo estaba
@@ -20,10 +18,9 @@
                                                # llegar: sin RFC o sin validar, por nombre
 
 Son de todas las obras: quién los da de alta y los edita lo decide la vista
-(`compras.acceso.exigir_proveedores`: quien edita pedidos en alguna obra y el administrador, que
-desde la bandeja de facturas registra un emisor o le pone su RFC al proveedor sin RFC de su
-nombre). El nombre es único sin distinguir mayúsculas. El RFC es opcional (sin él es que no
-factura); se guarda en mayúsculas y sin espacios, con la forma del SAT, y no lo comparten dos.
+(`compras.acceso.exigir_proveedores`: quien edita pedidos en alguna obra y el administrador). El
+nombre es único sin distinguir mayúsculas. El RFC es opcional (sin él es que no factura); se
+guarda en mayúsculas y sin espacios, con la forma del SAT, y no lo comparten dos.
 El proveedor de un comprobante no se guarda: es el que tiene el RFC de su emisor
 (`comprobantes`). Mientras tenga facturas ligadas a sus pedidos, su RFC no se cambia ni se quita;
 sin ellas, sus comprobantes (facturas, egresos y complementos de pago) dejan de mostrarse en la
@@ -112,19 +109,6 @@ def buscar(nombre: str) -> Proveedor | None:
 
 def obtener_o_dar_de_alta(quien, nombre: str) -> Proveedor:
     return buscar(nombre) or dar_de_alta(quien, nombre)
-
-
-def sin_rfc(nombre: str) -> Proveedor | None:
-    """El proveedor de ese nombre, si aún no tiene RFC: al registrar un emisor con su nombre se le
-    ofrece ponerle el del emisor en lugar de dar de alta otro."""
-    proveedor = buscar(nombre)
-    return proveedor if proveedor is not None and not proveedor.rfc else None
-
-
-def ponerle_el_rfc(quien, proveedor: Proveedor, rfc: str) -> None:
-    """El RFC de un emisor para un proveedor que no lo tenía; el nombre y el correo, como están.
-    Es una edición más (`cambiar`)."""
-    cambiar(quien, proveedor, proveedor.nombre, correo=proveedor.correo, rfc=rfc)
 
 
 def comprobantes(proveedor: Proveedor | None = None) -> QuerySet[Comprobante]:

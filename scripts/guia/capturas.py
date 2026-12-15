@@ -34,7 +34,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeout  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 from almacen.models import Ajuste, Conteo, Salida, Traspaso  # noqa: E402
-from compras import bandeja, pedidos  # noqa: E402
+from compras import pedidos  # noqa: E402
 from compras.models import (  # noqa: E402
     Comprobante,
     Cotizacion,
@@ -138,7 +138,6 @@ def tomas() -> list[Toma]:
     con_dos_diferencias = cfdi("ACN-", "8812").pedido  # CIMA-2
     con_egreso = cfdi("LL-", "20931").pedido  # CIMA-1
     con_sustituta = cfdi("ACN-", "8851").pedido  # CIMA-5
-    sin_registrar = {e.nombre: e.rfc for e in bandeja.sin_registrar()}
     cementos = Proveedor.objects.get(nombre="Aceros y Cementos del Norte")
     bandeja_de_cima = f"/compras/facturas/?empresa={cima.pk}"
 
@@ -905,12 +904,11 @@ def tomas() -> list[Toma]:
     toma(
         "facturas",
         "administrador",
-        "El administrador sube y registra emisores; compras liga",
+        "El administrador sube facturas; compras liga",
         "administrador",
         f"{bandeja_de_cima}&factura={ll_21377.pk}",
-        "Sus facturas se guardan aunque el emisor no sea proveedor: aparecen al registrarlo.",
+        "Llegan solo las de un proveedor validado al que la empresa le emitió algún pedido.",
         completa=True,
-        enfocar="[data-sin-registrar]",
     )
     toma(
         "facturas",
@@ -922,25 +920,6 @@ def tomas() -> list[Toma]:
         "para lo que no llegue.",
         dispositivos=("escritorio",),
         completa=True,
-    )
-    toma(
-        "facturas",
-        "registrar-emisor",
-        "Registrar un emisor como proveedor",
-        "administrador",
-        f"/compras/facturas/emisores/{sin_registrar['ROBERTO CARLOS IBARRA NEVAREZ']}/registrar/",
-        dispositivos=("escritorio",),
-    )
-    toma(
-        "facturas",
-        "ponerle-el-rfc",
-        "Si ya es proveedor sin RFC, se le pone el del emisor",
-        "administrador",
-        f"/compras/facturas/emisores/{sin_registrar['BLOCKERA DEL VALLE DEL ARBOLEDA']}/registrar/",
-        "No da de alta otro proveedor: ofrece ponerle el RFC al que ya existe con ese nombre.",
-        dispositivos=("escritorio",),
-        # «Dar de alta» con el nombre de un proveedor sin RFC no guarda nada: solo ofrece.
-        clics=("css=[data-alta] button[type=submit]",),
     )
     toma(
         "facturas",

@@ -244,10 +244,6 @@ EMISORES = {
     "Material Eléctrico del Centro": ("MEC1003154K2", "MATERIAL ELECTRICO DEL CENTRO", "601"),
     "Ferretería Industrial Durango": ("FID9507143B6", "FERRETERIA INDUSTRIAL DURANGO", "601"),
 }
-# Sin registrar: un gruero del RESICO que no es proveedor, y la blockera, que es proveedor sin RFC
-# (su alta desde la bandeja le ofrece ponerle el RFC en vez de dar de alta otro).
-IBARRA = ("IANR810522KR3", "ROBERTO CARLOS IBARRA NEVAREZ", "626")
-BLOCKERA = ("BVG060814JR5", "BLOCKERA DEL VALLE DEL ARBOLEDA", "601")
 
 # (ClaveUnidad, ClaveProdServ) de cada insumo de la demo en sus facturas.
 CLAVES_DEL_SAT = {
@@ -296,12 +292,13 @@ def del_pedido(pedido, *, solo=None, precio=None, cantidades=None, retencion=D(0
 
 def sembrar_facturas(d):
     """Las facturas de proveedores de Inmobiliaria CIMA, de septiembre al 20 de octubre: compras
-    pone los RFC; el administrador sube a mano un ZIP de septiembre, genera el token del script y
+    pone los RFC y el administrador valida a esos proveedores (ADR 0033: solo así llegan sus
+    comprobantes); el administrador sube a mano un ZIP de septiembre, genera el token del script y
     el script sube lo demás de noche; compras liga, marca y revisa estatus. Queda una bandeja con
     tres por ligar (una con dos pedidos propuestos, una parcial y una cancelada y sustituida),
     cinco ligadas (una sustituida, con su sustituta ligada sola), una «no es de pedido», un egreso
-    que resta de un pedido, un complemento de pago y dos emisores sin registrar. Tres pedidos
-    marcan las tres diferencias del cuadre.
+    que resta de un pedido y un complemento de pago. Tres pedidos marcan las tres diferencias del
+    cuadre.
 
     Nada llega al SAT: la consulta de estatus es el doble `SatEnMemoria`. Los XML van al bucket
     por `facturas.subir`, que los guarda con `archivos.guardar` (firmado a la hora de verdad por
@@ -404,16 +401,6 @@ def sembrar_facturas(d):
         ),
         metodo="PUE",
     )
-    grua = "Renta de grúa con operador para izaje de varilla"
-    g_17 = Cfdi(
-        "I",
-        IBARRA,
-        "G-",
-        "17",
-        dt(2026, 10, 9, 11, 0),
-        (Concepto(grua, D(4), D(875), "hora", "HUR", "72141500", retencion_isr=RESICO),),
-        metodo="PUE",
-    )
     acn_8851 = Cfdi(  # sustituye (04) a la 8790, al precio del pedido: 9,938.88
         "I",
         ACN,
@@ -423,23 +410,6 @@ def sembrar_facturas(d):
         del_pedido(p_cem2),
         relaciona=(("04", acn_8790),),
     )
-    bv_1290 = Cfdi(  # anticipo del pedido de block, que dirección aún no autoriza
-        "I",
-        BLOCKERA,
-        "BV-",
-        "1290",
-        dt(2026, 10, 15, 12, 0),
-        (
-            Concepto(
-                "Anticipo del 30 % del pedido de block hueco 15x20x40 (7,200 piezas)",
-                D(1),
-                D("30024"),
-                clave_unidad="ACT",
-                clave="84111506",
-            ),
-        ),
-        metodo="PUE",
-    )
     mec_4410 = Cfdi(  # sustituye (04) a la 4398 con lo que sí llegó: 13,991.92
         "I",
         MEC,
@@ -448,15 +418,6 @@ def sembrar_facturas(d):
         dt(2026, 10, 19, 10, 0),
         del_pedido(p_ele, cantidades=recepciones.recibido(p_ele)),
         relaciona=(("04", mec_4398),),
-    )
-    g_21 = Cfdi(
-        "I",
-        IBARRA,
-        "G-",
-        "21",
-        dt(2026, 10, 17, 13, 0),
-        (Concepto(grua, D(6), D(875), "hora", "HUR", "72141500", retencion_isr=RESICO),),
-        metodo="PUE",
     )
 
     def guardado(cfdi):
@@ -485,6 +446,11 @@ def sembrar_facturas(d):
                 p = prov[nombre]
                 proveedores.cambiar(d.compras, p, p.nombre, correo=p.correo, rfc=rfc)
 
+        # 1 oct, 16:30 · el administrador los valida: ya pueden llegar sus comprobantes.
+        with el_dia(10, 1, 16, 30):
+            for nombre in EMISORES:
+                proveedores.validar(d.administrador, prov[nombre])
+
         # 2 oct, 10:00 · el administrador sube a mano el ZIP de septiembre.
         septiembre = [ll_20931, nc_214, acn_8812, acn_8813, cp_301, ll_21377, mec_4398, acn_8790]
         with el_dia(10, 2, 10):
@@ -508,18 +474,17 @@ def sembrar_facturas(d):
             assert token_del_script.autenticar(token) is not None  # anota «usado por última vez»
             return subir(cfdis, esperado, por_el_script=True)
 
-        # 9 oct, 23:30 · el script sube la de la ferretería y la primera del gruero, sin mostrar.
+        # 9 oct, 23:30 · el script sube la de la ferretería.
         with el_dia(10, 9, 23, 30):
-            por_el_script([fi_55210, g_17], [QuePaso.NUEVA, QuePaso.SIN_MOSTRAR])
+            por_el_script([fi_55210], [QuePaso.NUEVA])
 
         # 12 oct, 10:15 · compras marca la de la ferretería: no es de pedido.
         with el_dia(10, 12, 10, 15):
             facturas.marcar(d.compras, guardado(fi_55210))
 
-        # 15 oct, 23:30 · el script sube la sustituta de la 8790, que se liga sola a CIMA-5, y el
-        # anticipo de la blockera, sin mostrar.
+        # 15 oct, 23:30 · el script sube la sustituta de la 8790, que se liga sola a CIMA-5.
         with el_dia(10, 15, 23, 30):
-            nueva, _ = por_el_script([acn_8851, bv_1290], [QuePaso.NUEVA, QuePaso.SIN_MOSTRAR])
+            (nueva,) = por_el_script([acn_8851], [QuePaso.NUEVA])
             assert nueva.motivo.startswith("Se ligó sola"), nueva.motivo
 
         # 16 oct, 9:30 · compras pulsa «Revisar estatus en el SAT» en el cuadre de CIMA-5: la 8790
@@ -528,11 +493,11 @@ def sembrar_facturas(d):
             sat.responder(acn_8790.uuid, CANCELACION_EN_PROCESO)
             assert facturas.revisar_estatus_del_pedido(p_cem2) == facturas.Revision(2, 2)
 
-        # 19 oct, 23:30 · el script sube la sustituta de la 4398 y la segunda del gruero; el SAT
-        # no responde: quedan «sin consultar».
+        # 19 oct, 23:30 · el script sube la sustituta de la 4398; el SAT no responde: queda «sin
+        # consultar».
         with el_dia(10, 19, 23, 30):
             sat.caido = True
-            por_el_script([mec_4410, g_21], [QuePaso.NUEVA, QuePaso.SIN_MOSTRAR])
+            por_el_script([mec_4410], [QuePaso.NUEVA])
             sat.caido = False
             assert guardado(mec_4410).sin_consultar
 
@@ -557,7 +522,6 @@ def sembrar_facturas(d):
     assert guardado(acn_8851).pedido == p_cem2 and not cuadre.de(p_cem2).diferencias
     # El administrador las ve todas: la LL-21377 y la MEC-4410; la 4398 ya no cuenta.
     assert bandeja.por_ligar(d.administrador) == 2
-    assert [e.rfc for e in bandeja.sin_registrar()] == [IBARRA[0], BLOCKERA[0]]
     assert [p.pedido for p in facturas.propuestos(d.compras, guardado(ll_21377)).pedidos] == [
         p_are,
         p_agr,

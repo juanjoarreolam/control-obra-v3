@@ -202,15 +202,13 @@ def test_con_el_token_bueno_el_script_ve_en_json_lo_mismo_por_archivo_que_la_sub
     client.force_login(admin)
     token = _generar(client)
     client.post(reverse(SUBIR), {"xml": [_xml("A1532.xml", INGRESO)]})  # ya subida a mano
-    sin_registrar = xml(
-        "ingreso", uuid="a7d2e4b9-1c3f-4e6a-8b5d-2f9c0e1a4b73", emisor="GOPJ800101AB3"
-    )
+    del_otro = xml("ingreso", uuid="a7d2e4b9-1c3f-4e6a-8b5d-2f9c0e1a4b73", emisor="GOPJ800101AB3")
 
     respuesta = _subir(
         script,
         token,
         ("octubre.zip", en_zip(("NC88.xml", xml("egreso")), ("remision.pdf", b"%PDF-1.7"))),
-        ("G77.xml", sin_registrar),
+        ("G77.xml", del_otro),
         ("copia de A1532.xml", INGRESO),
     )
 
@@ -232,11 +230,12 @@ def test_con_el_token_bueno_el_script_ve_en_json_lo_mismo_por_archivo_que_la_sub
                 "uuid": None,
             },
             {
+                # A mano sale rechazada con el mismo motivo; el script la reenvía.
                 "archivo": "G77.xml",
-                "que_paso": "sin_mostrar",
-                "motivo": "El emisor no es un proveedor registrado (RFC GOPJ800101AB3): se muestra "
-                "en cuanto se registre.",
-                "uuid": "A7D2E4B9-1C3F-4E6A-8B5D-2F9C0E1A4B73",
+                "que_paso": "por_reintentar",
+                "motivo": "Su emisor no es un proveedor validado al que esa empresa le emitió "
+                "algún pedido.",
+                "uuid": None,
             },
             {
                 "archivo": "copia de A1532.xml",
@@ -474,14 +473,13 @@ def test_el_historial_dice_quien_maneja_el_token_y_que_el_script_sube_a_nombre_d
         # que quedaron por reintentar, aparte de las rechazadas.
         (
             rocio,
-            "El script de descarga subió 4 archivos de facturas: 1 nueva, "
-            "0 guardadas sin mostrar, 0 repetidas, 1 rechazada y 2 por reintentar.",
+            "El script de descarga subió 4 archivos de facturas: 1 nueva, 0 repetidas, "
+            "1 rechazada y 2 por reintentar.",
         ),
         # La subida a mano no dice que fue el script, ni cuenta por reintentar (control).
         (
             admin,
-            "Subió 1 archivo de facturas: 1 nueva, 0 guardadas sin mostrar, 0 repetidas y "
-            "0 rechazadas.",
+            "Subió 1 archivo de facturas: 1 nueva, 0 repetidas y 0 rechazadas.",
         ),
         (admin, "Revocó el token del script de descarga: el script ya no puede subir facturas."),
     ]

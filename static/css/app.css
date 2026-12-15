@@ -792,8 +792,7 @@ a.marca:hover { color: var(--text); }
 /* Cerrado: hecho y archivado. */
 .etiqueta--cerrado { --punto: var(--verde-500); color: var(--text-muted); }
 /* Espera a alguien o le falta algo: ámbar. */
-.etiqueta--por_autorizar, .etiqueta--falta, .etiqueta--pendiente, .etiqueta--no-cumplida, .etiqueta--vencido,
-.etiqueta--sin_mostrar {
+.etiqueta--por_autorizar, .etiqueta--falta, .etiqueta--pendiente, .etiqueta--no-cumplida, .etiqueta--vencido {
   --punto: var(--warning-dot);
   color: var(--warning-text);
 }

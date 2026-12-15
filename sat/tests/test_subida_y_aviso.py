@@ -158,6 +158,24 @@ def test_lo_que_la_app_contesto_no_se_vuelve_a_enviar_sea_cual_sea_su_resultado(
     ]
 
 
+def test_lo_entregado_con_el_valor_viejo_sin_mostrar_no_tumba_la_corrida(
+    correr, sat, app, configuracion
+):
+    """«sin_mostrar» (guardada sin mostrar) ya no lo contesta la app (ADR 0033), pero puede seguir
+    en lo entregado de antes: la corrida lo lee y sigue."""
+    sat.emitir(CIMA, datetime(2026, 10, 14, 9, 30), _uuid(1))
+    sat.emitir(CIMA, datetime(2026, 10, 15, 9, 30), _uuid(2))
+    configuracion.carpeta.mkdir(parents=True, exist_ok=True)
+    entregadas = configuracion.carpeta / "entregadas.json"
+    entregadas.write_text(json.dumps({_nombre(1): "sin_mostrar"}), encoding="utf-8")
+
+    correr(datetime(2026, 11, 10, 2, 17))
+
+    assert _nombre(2) in app.envios[-1]
+    assert json.loads(entregadas.read_text("utf-8"))[_nombre(2)] == "nueva"
+    assert _estado(configuracion)["app"]["mensajes"] == []
+
+
 def test_si_la_app_no_responde_deja_de_enviar_y_la_corrida_siguiente_reintenta(correr, sat, app):
     for n in range(21):
         sat.emitir(CIMA, datetime(2026, 10, 14, 9, 30), _uuid(n))

@@ -54,7 +54,7 @@ def test_cada_edicion_de_un_proveedor_queda_en_el_historial_y_una_rechazada_no(c
     administrador = crear_usuario("administrador")
 
     proveedores.cambiar(compras, clavo, "Ferretería El Clavo", correo="clavo@correo.mx")
-    proveedores.ponerle_el_rfc(administrador, aceros, "and 850101 ab3")
+    proveedores.cambiar(administrador, aceros, "Aceros del Norte", rfc="and 850101 ab3")
     with pytest.raises(proveedores.ProveedorRechazado, match="ya existe"):
         proveedores.cambiar(compras, aceros, "ferretería el clavo")
 

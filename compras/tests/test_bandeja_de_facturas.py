@@ -82,12 +82,16 @@ def registrados(admin, demo, obra):
 
 
 def _subir(quien, *contenidos: bytes) -> list:
-    """Sube los XML y devuelve sus comprobantes: nuevos, o guardados sin mostrar si su emisor no
-    es un proveedor registrado."""
+    """Sube los XML y devuelve sus comprobantes, todos nuevos."""
     resultados = facturas.subir(quien, [(f"{i}.xml", c) for i, c in enumerate(contenidos)])
-    guardadas = {facturas.QuePaso.NUEVA, facturas.QuePaso.SIN_MOSTRAR}
-    assert {r.que_paso for r in resultados} <= guardadas, resultados
+    assert {r.que_paso for r in resultados} == {facturas.QuePaso.NUEVA}, resultados
     return [r.comprobante for r in resultados]
+
+
+def _sin_proveedor(comprobante) -> None:
+    """Le pone a `comprobante` un emisor que no es proveedor, directo en la base: como lo dejaba
+    la subida de antes del ADR 0033, que lo guardaba sin mostrarlo."""
+    Comprobante.objects.filter(pk=comprobante.pk).update(rfc_emisor=SIN_REGISTRAR)
 
 
 def _texto(html: str) -> str:
@@ -149,22 +153,18 @@ def test_el_menu_cuenta_las_por_ligar_de_todas_las_empresas_de_proveedores_regis
     client, admin, obra, compras, demo, robledo, registrados, archivos_en_memoria
 ):
     proveedor_validado(robledo, EMISOR, quien=admin, obra=obra)
-    _subir(
+    *_, de_la_gasolinera, _ = _subir(
         admin,
         xml("ingreso"),
         xml("sustitucion"),
         xml("ingreso", uuid="11111111-1111-4111-8111-111111111111", receptor=OTRA_EMPRESA),
-        xml("ingreso", uuid="22222222-2222-4222-8222-222222222222", emisor=SIN_REGISTRAR),
+        xml("ingreso", uuid="22222222-2222-4222-8222-222222222222"),
         xml("egreso"),  # no es factura: no se liga
     )
+    _sin_proveedor(de_la_gasolinera)
     client.force_login(compras)
 
     assert _liga_del_menu(client.get(reverse("inicio")).text, reverse(URL)) == "Facturas 3"
-
-    # La de la gasolinera cuenta en cuanto es un proveedor al que la Obra Demo le emitió un pedido
-    # en la obra de compras.
-    proveedor_validado(demo, SIN_REGISTRAR, "Gasolinera del Libramiento", quien=admin, obra=obra)
-    assert _liga_del_menu(client.get(reverse("inicio")).text, reverse(URL)) == "Facturas 4"
 
 
 def _empresas(html: str) -> dict[str, str]:
@@ -180,28 +180,20 @@ def test_el_selector_cuenta_por_empresa_y_la_bandeja_solo_muestra_proveedores_re
     client, admin, obra, compras, demo, robledo, registrados, archivos_en_memoria
 ):
     proveedor_validado(robledo, EMISOR, quien=admin, obra=obra)
-    _subir(
+    *_, de_la_gasolinera = _subir(
         admin,
         xml("ingreso"),
         xml("sustitucion"),
         xml("ingreso", uuid="11111111-1111-4111-8111-111111111111", receptor=OTRA_EMPRESA),
-        xml("ingreso", uuid="22222222-2222-4222-8222-222222222222", emisor=SIN_REGISTRAR),
+        xml("ingreso", uuid="22222222-2222-4222-8222-222222222222"),
     )
+    _sin_proveedor(de_la_gasolinera)
     client.force_login(compras)
     url = f"{reverse(URL)}?empresa={demo.pk}"
 
     html = client.get(url).text
     assert _empresas(html) == {"COD": "Constructora Obra Demo 2", "CA": "Constructora Robledo 1"}
-    assert len(_facturas(html)) == 2
-
-    # Al registrar el proveedor con ese RFC (con un pedido emitido en la obra de compras)
-    # aparece, sin volver a subirla.
-    proveedor_validado(demo, SIN_REGISTRAR, "Gasolinera del Libramiento", quien=admin, obra=obra)
-    html = client.get(url).text
-    assert _empresas(html) == {"COD": "Constructora Obra Demo 3", "CA": "Constructora Robledo 1"}
-    lista = _facturas(html)
-    assert len(lista) == 3
-    assert [f for f in lista if f.startswith("Gasolinera del Libramiento")]
+    assert [f.split(" ")[0] for f in _facturas(html)] == ["María", "Aceros"]
 
 
 def test_una_cancelada_por_ligar_sigue_en_la_lista_pero_no_cuenta_en_el_menu_ni_en_el_selector(
@@ -256,7 +248,7 @@ def _folios(html: str, marca: str) -> list[str]:
 def test_cada_comprobante_sale_en_una_sola_de_las_cuatro_pestanas(
     client, admin, compras, demo, registrados, archivos_en_memoria
 ):
-    _, _, no_es, ligada, _, _, _ = _subir(
+    _, _, no_es, ligada, _, _, de_la_gasolinera = _subir(
         admin,
         xml("ingreso"),
         xml("sustitucion"),
@@ -272,9 +264,11 @@ def test_cada_comprobante_sale_en_una_sola_de_las_cuatro_pestanas(
         ),
         xml("egreso"),
         xml("pago"),
-        # De un emisor sin registrar, en la misma empresa: no sale ni cuenta en ninguna pestaña.
-        xml("ingreso", uuid="77777777-7777-4777-8777-777777777777", emisor=SIN_REGISTRAR),
+        # De un emisor que no es proveedor, en la misma empresa (`_sin_proveedor`): no sale ni
+        # cuenta en ninguna pestaña.
+        xml("ingreso", uuid="77777777-7777-4777-8777-777777777777"),
     )
+    _sin_proveedor(de_la_gasolinera)
     pedido = Pedido.objects.create(
         obra=crear_obra("Real de Minas"),
         proveedor=Proveedor.objects.get(rfc=EMISOR),
