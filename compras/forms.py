@@ -601,7 +601,8 @@ class FormularioDeProveedor(forms.Form):
     rfc = forms.CharField(
         required=False,
         label="RFC (opcional)",
-        help_text="Sin él es que no factura; con él, sus facturas llegan a la bandeja de facturas.",
+        help_text="Sin él es que no factura; con él, en cuanto el administrador lo valida, sus "
+        "comprobantes llegan a la app.",
     )
 
 

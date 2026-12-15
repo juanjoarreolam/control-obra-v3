@@ -27,11 +27,19 @@ from django.forms import BoundField
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.http import require_POST
 
 from almacen import otra_unidad, unidades
 from almacen.cifras import exacta
 from compras import comparativo, comprometido, cotizaciones, proveedores
-from compras.acceso import COTIZACIONES, PEDIDOS, abre_la_requisicion, exigir_proveedores
+from compras.acceso import (
+    COTIZACIONES,
+    PEDIDOS,
+    SUBEN_FACTURAS,
+    abre_la_requisicion,
+    exigir_proveedores,
+    exigir_que_suba_facturas,
+)
 from compras.forms import FormularioDeCotizacion, FormularioDeProveedor, clave_del_item
 from compras.models import ArticuloDeLaBolsa, Cotizacion, Proveedor, TipoDeComprobante
 from cuentas import enlaces, enviados
@@ -92,7 +100,38 @@ def proveedor(request, pk):
             if any(ocultos.values()):
                 messages.warning(request, _mensaje_de_los_ocultos(ocultos, anterior))
             return redirect("compras:proveedores")
-    return render(request, "compras/proveedor.html", {"proveedor": elegido, "form": form})
+    contexto = {
+        "proveedor": elegido,
+        "form": form,
+        "valida": SUBEN_FACTURAS.en_alguna(request.user),
+    }
+    return render(request, "compras/proveedor.html", contexto)
+
+
+@require_POST
+def validar_proveedor(request, pk):
+    """El administrador (la facultad de subir facturas) valida al proveedor para todas las
+    empresas (`proveedores.validar`), desde su ficha o desde el pie de la bandeja de facturas, y
+    vuelve a donde lo pidió (`siguiente` en lo que envía; sin él, a la ficha). 403 a cualquier
+    otro. Validar a uno ya validado no cambia nada y lo dice; a uno sin RFC se rechaza con su
+    motivo. No se protege contra el doble envío (ADR 0032): fija un valor."""
+    exigir_que_suba_facturas(request.user)
+    elegido = get_object_or_404(Proveedor, pk=pk)
+    try:
+        validado = proveedores.validar(request.user, elegido)
+    except proveedores.ProveedorRechazado as rechazo:
+        messages.error(request, str(rechazo))
+    else:
+        if validado:
+            messages.success(
+                request,
+                f"Validaste a «{elegido}»: desde la próxima corrida del script llegan sus "
+                "comprobantes de las empresas que le emitieron pedidos.",
+            )
+        else:
+            messages.info(request, f"«{elegido}» ya estaba validado.")
+    de_vuelta = enlaces.interno(request.POST.get("siguiente", ""))
+    return redirect(de_vuelta or reverse("compras:proveedor", args=[elegido.pk]))
 
 
 # Cómo dice el mensaje cada tipo de comprobante que deja de mostrarse: uno y varios.
