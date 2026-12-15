@@ -54,6 +54,8 @@ def bandeja(request):
     }
     if contexto["sube"]:  # al pie, solo para quien sube: los emisores sin registrar
         contexto["sin_registrar"] = bandeja_de_facturas.sin_registrar()
+    if contexto["sube"]:  # al pie, solo para el administrador: los proveedores por validar
+        contexto["por_validar"] = list(proveedores.por_validar())
 
     if empresa is None:
         return render(request, "compras/facturas.html", contexto)
