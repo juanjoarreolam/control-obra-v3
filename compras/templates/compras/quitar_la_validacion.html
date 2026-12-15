@@ -21,7 +21,7 @@
     <p data-confirmacion>{{ confirmacion }}</p>
     <form method="post" class="acciones" data-confirmar>
       {% csrf_token %}
-      <button type="submit" class="boton">Quitar la validación</button>
+      <button type="submit" class="boton boton--peligro">Quitar la validación</button>
       <a class="boton boton--secundario" href="{% url 'compras:proveedor' proveedor.pk %}" data-cancelar>Cancelar</a>
     </form>
   </section>
