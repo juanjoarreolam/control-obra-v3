@@ -10,17 +10,20 @@ renglón del historial de cambios (`historial.registrar`); la segunda corre en o
 propia conexión y espera. Los datos son los de `compras.tests.validacion`.
 """
 
+from decimal import Decimal as D
+
 import pytest
 from django.db import connection, transaction
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
-from django.utils import timezone
 
 from cfdi import estatus
-from compras import facturas, proveedores
+from compras import cotizaciones, facturas, pedidos, proveedores, requisiciones
+from compras.cotizaciones import Precio
 from compras.facturas import NO_CUMPLE_LA_REGLA as REGLA
 from compras.models import Comprobante, EstadoDePedido, Pedido, Proveedor, SituacionDeLaFactura
+from compras.tests.utiles import arboleda
 from compras.tests.validacion import (
     ACEROS,
     ALFA,
@@ -221,22 +224,29 @@ def test_cambiar_el_rfc_mientras_se_valida_espera_y_le_quita_la_validacion(
 # El candado no frena las altas con llave al proveedor.
 
 
-def test_un_pedido_nuevo_para_el_proveedor_no_espera_a_quitar_la_validacion(monkeypatch, g):
-    """Dar de alta y emitir un pedido es una alta con llave al proveedor: `FOR NO KEY UPDATE` no la
-    frena. Otra que quita la validación al mismo proveedor sí espera (control)."""
+def test_dar_de_alta_y_emitir_un_pedido_para_el_proveedor_no_espera_a_quitar_la_validacion(
+    monkeypatch, g
+):
+    """Dar de alta y emitir un pedido (`pedidos.crear`, bajo el umbral de la obra) es una alta con
+    llave al proveedor: `FOR NO KEY UPDATE` no la frena, y el servicio no toma al proveedor. Otra
+    que quita la validación al mismo proveedor sí espera (control). El pedido es de 2 bultos de
+    cemento de «Bosques Arboleda», la obra con presupuesto de `compras.tests.utiles`."""
+    a = arboleda()
+    a.obra.umbral_de_autorizacion = D("100000")
+    a.obra.save()
+    cemento = a.insumo("MAT-CEM")
+    requisicion = requisiciones.crear(a.residente, a.obra)
+    requisiciones.agregar(requisicion, [a.muros(1)], cemento, D("2"), motivo="Prueba")
+    requisiciones.enviar(a.residente, requisicion)
+    cotizaciones.capturar(a.compras, a.obra, g.cementos, [Precio(cemento, D("195"))])
+    renglones = pedidos.propuesta(a.obra, g.cementos)
+
     detenida = hilos.detener(monkeypatch, historial, "registrar")
     quita = hilos.en_otro_hilo(lambda: proveedores.quitar_la_validacion(g.ana, g.cementos))
     detenida.esperar()
     try:
         alta = hilos.en_otro_hilo(
-            lambda: Pedido.objects.create(
-                obra=g.torre,
-                proveedor=g.cementos,
-                empresa=g.alfa,
-                estado=EstadoDePedido.EMITIDO,
-                emitido_en=timezone.now(),
-                creado_por=g.luis,
-            )
+            lambda: pedidos.crear(a.compras, a.obra, g.cementos, g.alfa, renglones)
         )
         assert alta.termina_en(5), "el pedido nuevo esperó a quitar la validación"
         nuevo = alta.resultado()
@@ -248,7 +258,13 @@ def test_un_pedido_nuevo_para_el_proveedor_no_espera_a_quitar_la_validacion(monk
 
     assert quita.resultado() == 4
     assert otra.resultado() is None  # ya no estaba validado
-    assert Pedido.objects.get(pk=nuevo.pk).proveedor == g.cementos
+    nuevo = Pedido.objects.get(pk=nuevo.pk)
+    assert (nuevo.proveedor, nuevo.empresa, nuevo.estado) == (
+        g.cementos,
+        g.alfa,
+        EstadoDePedido.EMITIDO,
+    )
+    assert nuevo.emitido_en is not None
 
 
 # Dos subidas con los mismos proveedores en orden contrario.
