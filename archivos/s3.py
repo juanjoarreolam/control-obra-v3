@@ -69,6 +69,10 @@ class S3:
     def guardar(self, clave: str, datos: bytes, tipo: str) -> None:
         self.cliente.put_object(Bucket=self.bucket, Key=clave, Body=datos, ContentType=tipo)
 
+    def borrar(self, clave: str) -> None:
+        # S3 contesta 204 también si la clave no existe: no hay «no está» que traducir.
+        self.cliente.delete_object(Bucket=self.bucket, Key=clave)
+
 
 @contextlib.contextmanager
 def _si_no_esta(clave: str):
