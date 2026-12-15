@@ -175,9 +175,10 @@ def obtener_o_dar_de_alta(quien, nombre: str) -> Proveedor:
 
 
 def comprobantes(proveedor: Proveedor | None = None) -> QuerySet[Comprobante]:
-    """Los comprobantes de los proveedores registrados, o solo los de `proveedor`, de cualquier
+    """Los comprobantes de los proveedores con RFC, o solo los de `proveedor`, de cualquier
     empresa: los del RFC que tiene guardado su proveedor. Ninguno de uno sin RFC. En la bandeja
-    de facturas, el administrador ve estos (`compras.bandeja.mostrados`)."""
+    de facturas, el administrador ve estos (`compras.bandeja.visibles`): con la regla del ADR
+    0033, todos los que la app guarda."""
     con_rfc = Proveedor.objects.exclude(rfc="")
     if proveedor is not None:
         con_rfc = con_rfc.filter(pk=proveedor.pk)

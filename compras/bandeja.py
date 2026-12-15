@@ -24,8 +24,6 @@ y cuenta recibe a quien mira.
                                                    # en la lista que ve; tras la última, la primera
     primera(lista) -> Comprobante | None           # la que abre el detalle sin factura elegida:
                                                    # la primera que espera, o la primera
-    mostrados() -> QuerySet[Comprobante]           # los de proveedores registrados: los que ve
-                                                   # el administrador
     sin_comprobantes(quien, empresa) -> list[Proveedor]  # el aviso para compras: los de pedidos
                                                    # de `empresa` en obras donde `quien` liga
                                                    # (todas, el administrador) a los que les
@@ -109,12 +107,14 @@ def _espera(factura: Comprobante) -> bool:
 
 def visibles(quien) -> QuerySet[Comprobante]:
     """Los comprobantes que ve `quien`, de cualquier empresa y pestaña: el administrador, los de
-    proveedores registrados (`mostrados`); quien liga, los de cada empresa y proveedor con un
-    pedido emitido de esa empresa a ese proveedor en una obra donde liga
-    (`_emitidos_donde_liga`). Ninguno para quien no hace ninguna de las dos cosas. Las acciones
-    de la bandeja buscan aquí el que se pulsó."""
+    todo proveedor con RFC (`proveedores.comprobantes`), que con la regla del ADR 0033 son todos
+    los que la app guarda; quien liga, los de cada empresa y proveedor con un pedido emitido de
+    esa empresa a ese proveedor en una obra donde liga (`_emitidos_donde_liga`). Ninguno para
+    quien no hace ninguna de las dos cosas, y nadie ve uno sin proveedor de su RFC (la regla y la
+    purga del despliegue no dejan ninguno así). Las acciones de la bandeja buscan aquí el que se
+    pulsó."""
     if acceso.SUBEN_FACTURAS.en_alguna(quien):
-        return mostrados()
+        return proveedores.comprobantes()
     return Comprobante.objects.filter(Exists(_emitidos_donde_liga(quien)))
 
 
@@ -296,9 +296,3 @@ def sin_comprobantes(quien, empresa: Empresa) -> list[Proveedor]:
     la empresa, no de lo que `quien` ve de ella: no depende de sus comprobantes."""
     obras = None if acceso.SUBEN_FACTURAS.en_alguna(quien) else acceso.LIGAN_FACTURAS.obras(quien)
     return list(proveedores.sin_comprobantes(empresa, obras))
-
-
-def mostrados() -> QuerySet[Comprobante]:
-    """Los comprobantes de proveedores registrados (`proveedores.comprobantes`), de cualquier
-    empresa y pestaña: los que ve el administrador (`visibles`)."""
-    return proveedores.comprobantes()

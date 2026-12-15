@@ -1,5 +1,5 @@
 """La bandeja de facturas: «Facturas», en el menú general. Compras elige la empresa y ve sus
-facturas de proveedores registrados, por pestaña: la lista y el detalle de la elegida.
+facturas de proveedores validados, por pestaña: la lista y el detalle de la elegida.
 
 Quién la abre lo vigila la prueba genérica de la navegación; aquí, lo que muestra. Los XML son
 los inventados de `compras.tests.cfdis`: el ingreso de María Rosales (importe con IVA 9,955.24,
@@ -74,7 +74,7 @@ def robledo(admin):
 
 
 @pytest.fixture
-def registrados(admin, demo, obra):
+def validados(admin, demo, obra):
     """Las emisoras de los XML de prueba: proveedores validados, con un pedido emitido de la Obra
     Demo en la obra donde liga compras."""
     proveedor_validado(demo, EMISOR, "María Rosales Gómez", quien=admin, obra=obra)
@@ -128,7 +128,7 @@ def test_la_abre_quien_edita_pedidos_y_ve_costos_en_la_misma_obra_y_el_administr
 
 
 def test_los_importes_los_ve_quien_abre_la_bandeja_aunque_no_vea_costos_en_ninguna_obra(
-    client, admin, compras, demo, registrados, archivos_en_memoria
+    client, admin, compras, demo, validados, archivos_en_memoria
 ):
     # ADR 0002, enmienda del 2026-11-10: la bandeja es de la empresa, no de una obra.
     _subir(admin, factura_por(1, "851426.14", "136228.18"))  # 987,654.32 con IVA
@@ -149,8 +149,8 @@ def test_los_importes_los_ve_quien_abre_la_bandeja_aunque_no_vea_costos_en_ningu
         assert muestra_monto(elemento(client.get(url).text, "[data-lista]"), monto)
 
 
-def test_el_menu_cuenta_las_por_ligar_de_todas_las_empresas_de_proveedores_registrados(
-    client, admin, obra, compras, demo, robledo, registrados, archivos_en_memoria
+def test_el_menu_cuenta_las_por_ligar_de_todas_las_empresas_de_proveedores_validados(
+    client, admin, obra, compras, demo, robledo, validados, archivos_en_memoria
 ):
     proveedor_validado(robledo, EMISOR, quien=admin, obra=obra)
     *_, de_la_gasolinera, _ = _subir(
@@ -176,8 +176,8 @@ def _facturas(html: str) -> list[str]:
     return [_texto(f) for f in elementos(elemento(html, "[data-lista]"), "[data-factura]")]
 
 
-def test_el_selector_cuenta_por_empresa_y_la_bandeja_solo_muestra_proveedores_registrados(
-    client, admin, obra, compras, demo, robledo, registrados, archivos_en_memoria
+def test_el_selector_cuenta_por_empresa_y_la_bandeja_solo_muestra_proveedores_validados(
+    client, admin, obra, compras, demo, robledo, validados, archivos_en_memoria
 ):
     proveedor_validado(robledo, EMISOR, quien=admin, obra=obra)
     *_, de_la_gasolinera = _subir(
@@ -197,7 +197,7 @@ def test_el_selector_cuenta_por_empresa_y_la_bandeja_solo_muestra_proveedores_re
 
 
 def test_una_cancelada_por_ligar_sigue_en_la_lista_pero_no_cuenta_en_el_menu_ni_en_el_selector(
-    client, admin, compras, demo, robledo, registrados, archivos_en_memoria, sat_en_memoria
+    client, admin, compras, demo, robledo, validados, archivos_en_memoria, sat_en_memoria
 ):
     sat_en_memoria.responder(uuid_de_la_factura(2), CANCELADO)
     _, cancelada, ligada, _ = _subir(
@@ -246,7 +246,7 @@ def _folios(html: str, marca: str) -> list[str]:
 
 
 def test_cada_comprobante_sale_en_una_sola_de_las_cuatro_pestanas(
-    client, admin, compras, demo, registrados, archivos_en_memoria
+    client, admin, compras, demo, validados, archivos_en_memoria
 ):
     _, _, no_es, ligada, _, _, de_la_gasolinera = _subir(
         admin,
@@ -315,7 +315,7 @@ def test_cada_comprobante_sale_en_una_sola_de_las_cuatro_pestanas(
 
 
 def test_cada_egreso_dice_si_resta_y_de_que_pedido_y_cada_complemento_que_no_entra_al_cuadre(
-    client, admin, compras, demo, registrados, archivos_en_memoria
+    client, admin, compras, demo, validados, archivos_en_memoria
 ):
     obra, rosales = crear_obra("Real de Minas"), Proveedor.objects.get(rfc=EMISOR)
     uno, otro = (
@@ -382,7 +382,7 @@ def _pago_de_un_documento() -> bytes:
 
 
 def test_el_complemento_de_pago_dice_su_importe_sin_xxx_y_el_egreso_en_dolares_su_moneda(
-    client, admin, compras, demo, registrados, archivos_en_memoria
+    client, admin, compras, demo, validados, archivos_en_memoria
 ):
     # La Moneda de todo complemento de pago es «XXX»: el SAT marca así que no lleva moneda propia.
     _subir(
@@ -415,7 +415,7 @@ def _dato(detalle: str, cual: str) -> str:
 
 
 def test_la_lista_y_el_detalle_de_la_elegida_con_sus_conceptos(
-    client, admin, compras, demo, registrados, archivos_en_memoria
+    client, admin, compras, demo, validados, archivos_en_memoria
 ):
     _, sustitucion, en_dolares = _subir(
         admin,
@@ -480,7 +480,7 @@ def test_la_lista_y_el_detalle_de_la_elegida_con_sus_conceptos(
 
 
 def test_una_factura_sin_serie_ni_folio_se_nombra_por_su_uuid_en_la_lista_y_en_el_detalle(
-    client, admin, compras, demo, registrados, archivos_en_memoria
+    client, admin, compras, demo, validados, archivos_en_memoria
 ):
     sin_folio, con_folio = _subir(
         admin,
