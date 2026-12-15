@@ -1,8 +1,8 @@
 """Lo que sale de la app mientras una acción espera su candado (ADR 0033 y 0010, spec #110,
 ticket #121): quitar la validación toma el proveedor y luego sus facturas, y las borra. Si Luis Mora
-pulsa «Ligar» o «No es de pedido» sobre una de ellas en ese momento, su petición espera el candado
-de la factura; cuando quitar termina, la factura ya no está y la petición contesta 404, no 500, sin
-cambiar nada.
+pulsa «Ligar», «No es de pedido», «Regresar a por ligar» o «Desligar» sobre una de ellas en ese
+momento, su petición espera el candado de la factura; cuando quitar termina, la factura ya no está
+y la petición contesta 404, no 500, sin cambiar nada.
 
 Quitar se detiene ya con todo hecho, dentro de su transacción, en su renglón del historial de
 cambios (`historial.registrar`); la petición de Luis corre en otro hilo con su propia conexión.
@@ -12,7 +12,7 @@ import pytest
 from django.test import Client
 from django.urls import reverse
 
-from compras import proveedores
+from compras import facturas, proveedores
 from compras.models import Comprobante, SituacionDeLaFactura
 from compras.tests.validacion import con_comprobantes, escenario
 from cuentas import historial
@@ -85,3 +85,25 @@ def test_regresar_mientras_quitar_la_validacion_la_saca_contesta_404(monkeypatch
 
     assert respuesta.status_code == 404
     assert not Cambio.objects.filter(descripcion__startswith="Regresó").exists()
+
+
+def test_desligar_mientras_quitar_la_validacion_la_saca_contesta_404(monkeypatch, g):
+    # Con una ligada no se quita la validación: la A1 estuvo ligada y otra ventana ya la desligó;
+    # Luis pulsa «Desligar» en la suya, que todavía la muestra ligada.
+    facturas.ligar(g.luis, g.c.a1, g.c.pedido_de_alfa)
+    facturas.desligar(g.luis, g.c.a1)
+    luis = _de_luis(g)
+    desligar = reverse("compras:desligar_factura", args=[g.c.a1.pk])
+
+    respuesta = _mientras_sale(monkeypatch, g, lambda: luis.post(desligar))
+
+    assert respuesta.status_code == 404
+    assert not Comprobante.objects.filter(pk=g.c.a1.pk).exists()
+    # Solo el renglón de la otra ventana.
+    assert Cambio.objects.filter(descripcion__startswith="Desligó").count() == 1
+    # Control: la de Aceros del Norte, ligada, se desliga como siempre.
+    facturas.ligar(g.luis, g.c.a21, g.c.pedido_de_aceros)
+    otra = luis.post(reverse("compras:desligar_factura", args=[g.c.a21.pk]))
+    assert otra.status_code == 302
+    g.c.a21.refresh_from_db()
+    assert g.c.a21.situacion == SituacionDeLaFactura.POR_LIGAR

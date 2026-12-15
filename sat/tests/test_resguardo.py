@@ -149,6 +149,16 @@ def _de_la_corrida(configuracion, n: int = -1) -> str:
     return [seccion for seccion in _registro(configuracion).split("\n\n") if seccion][n]
 
 
+def _de_la_app(configuracion, n: int = -1) -> list[str]:
+    """Lo que el registro de la corrida `n` (la última, por omisión) anota de la app: lo que
+    sigue a «app: » en cada renglón suyo («02:17 app: …»)."""
+    return [
+        renglon.partition(" app: ")[2]
+        for renglon in _de_la_corrida(configuracion, n).splitlines()
+        if " app: " in renglon
+    ]
+
+
 def _cuentas_de_la_app(configuracion) -> tuple[int, int, int]:
     """Del estado para el aviso, lo de la app: entregadas, por subir y fallas seguidas."""
     app = _estado(configuracion)["app"]
@@ -178,10 +188,19 @@ def test_si_la_app_no_contesta_la_pregunta_no_envia_nada_y_es_la_falla_de_la_noc
         "la app no respondió (sin conexión: ConnectionError); la corrida siguiente lo reintenta."
     ]
     assert _entregadas(configuracion) == {"A0.xml": "nueva"}
+    # El registro de la corrida lo anota, y nada de envíos ni de resguardo: sin los pares no se
+    # sabe qué quedó en resguardo.
+    assert _de_la_app(configuracion) == [
+        "la app no respondió (sin conexión: ConnectionError); la corrida siguiente lo reintenta."
+    ]
     # La corrida siguiente, con la app que ya contesta, sube los dos permitidos (control).
     correr(NOCHE_2)
     assert app.envios == [["A1.xml", "A3.xml"]]
     assert _cuentas_de_la_app(configuracion) == (2, 0, 0)
+    assert _de_la_app(configuracion) == [
+        "envió 2 facturas: 2 nuevas.",
+        "quedó en resguardo 1 factura.",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -209,6 +228,7 @@ def test_si_la_pregunta_no_tiene_token_que_sirva_no_envia_nada_y_lo_reporta(
     estado = _estado(configuracion)["app"]
     assert (estado["token_rechazado"], estado["mensajes"]) == (True, [mensaje])
     assert (estado["entregadas"], estado["por_subir"]) == (0, 0)
+    assert _de_la_app(configuracion) == [mensaje]
 
 
 def test_sin_nada_que_subir_pregunta_igual_una_vez_y_si_la_pregunta_falla_es_la_falla_de_la_noche(
