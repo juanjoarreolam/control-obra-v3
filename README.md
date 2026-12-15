@@ -541,31 +541,34 @@ El administrador sube los XML de las facturas, egresos y complementos de pago de
 empresas a la vez en **Subir facturas** (`compras:subir_facturas`, desde la bandeja de facturas;
 la facultad «Subir facturas» es suya y no se reparte entre roles), sueltos o en un ZIP tal cual.
 `compras.facturas.subir` lee cada XML con `cfdi.lector` y dice qué pasó con cada archivo; los de
-un ZIP llevan antes su nombre (`octubre.zip/A1532.xml`):
+un ZIP llevan antes su nombre (`octubre.zip/A1532.xml`).
+
+A la app solo llega un comprobante si su emisor es un **proveedor validado al que la empresa que
+lo recibe le emitió algún pedido**, aunque después se cerrara o se cancelara; no cuentan los pedidos
+por autorizar ni los rechazados (ADR 0033, `proveedores.permite`). La subida lo pregunta con el
+RFC del receptor y el del emisor, en mayúsculas y sin espacios, antes de guardar el XML en el bucket
+y sus filas, y es la misma para lo que sube el administrador y lo que sube el script: lo que no la
+cumple no se guarda. Cada archivo sale con uno de cuatro resultados:
 
 - **Nueva**: se guarda con todo lo que trae (`Comprobante`, sus conceptos con sus traslados y
   retenciones, sus CFDI relacionados y los documentos que paga) y su XML original en el bucket,
   en la empresa de su RFC receptor. Una factura queda **por ligar**.
-- **Guardada sin mostrar**: igual que una nueva, pero su emisor no es un proveedor registrado;
-  aparece en cuanto se registre su RFC. Al pie de **Facturas**, solo el administrador ve esos
-  emisores por RFC (el nombre de su factura más reciente, cuántas facturas y su importe con IVA
-  por moneda) y los da de alta como proveedores desde ahí (`compras:registrar_emisor`, con el
-  RFC y el nombre ya puestos), aunque no edite pedidos en ninguna obra. Si el nombre ya es de un
-  proveedor sin RFC, en lugar de rechazarlo le ofrece ponerle el RFC del emisor a ese proveedor;
-  si ese proveedor tiene otro RFC, se rechaza.
 - **Repetida**: el mismo UUID ya estaba; no se vuelve a guardar. Como la subida que la guardó
   pudo cortarse antes de terminar, si nunca se consultó en el SAT se consulta, y si es una
   factura por ligar que sustituye a una ligada, se liga sola como una nueva.
 - **Rechazada**, con su motivo, sin guardar nada ni tirar el resto de la subida: no es un CFDI
   4.0 (el motivo del lector), no es una factura, un egreso ni un complemento de pago (un traslado,
-  una nómina), el receptor no es una empresa del grupo, o un dato no cabe en su campo (se revisa
-  antes de guardar el XML en el bucket). De un ZIP se rechazan sin abrirse lo
+  una nómina), el receptor no es una empresa del grupo, su emisor no cumple la regla («Su emisor
+  no es un proveedor validado al que esa empresa le emitió algún pedido.»; se pregunta antes que
+  lo que no cabe) o un dato no cabe en su campo (se revisa antes de guardar el XML en el bucket).
+  De un ZIP se rechazan sin abrirse lo
   que no es `.xml` y un ZIP de adentro; un ZIP dañado, o que descomprimido pesaría más de 40 MB,
   se rechaza entero. Si el bucket falla al guardar el XML, también se rechaza, con el motivo.
-- **Por reintentar**, solo en lo que sube el script: el receptor no es una empresa del grupo. El
-  script baja lo que recibe cada empresa de su configuración, así que casi siempre es un alta que
-  falta (o un RFC tecleado distinto): no se guarda nada y el script la reenvía la corrida
-  siguiente, hasta que se dé de alta. A mano, la misma factura sale rechazada.
+- **Por reintentar**, solo en lo que sube el script, por una de dos causas: el receptor no es una
+  empresa del grupo (el script baja lo que recibe cada empresa de su configuración, así que casi
+  siempre es un alta que falta, o un RFC tecleado distinto), o su emisor no cumple la regla. No se
+  guarda nada ni se toca el bucket, y el script la reenvía. A mano, la misma factura sale
+  rechazada con el mismo motivo.
 
 Una subida lleva a lo más 20 comprobantes, sumando los de cada ZIP: con uno más se rechaza entera
 con un mensaje, sin guardar nada. Para que ese mensaje salga también con más de 100 archivos
@@ -609,7 +612,7 @@ pedidos y ve costos en alguna obra, o el administrador (`acceso.FACTURAS`); es d
 de una obra, y muestra los importes a quien la abre (ADR 0002). Por empresa, con su cuenta, y en
 cuatro pestañas: por ligar, ligadas, no son de pedido, y egresos y complementos de pago. Solo
 muestra los de proveedores registrados (`compras.bandeja`), y sus acciones dan 404 a uno de un
-emisor sin registrar. A la izquierda la lista y a la derecha el detalle de la elegida: sus datos,
+emisor que no es proveedor. A la izquierda la lista y a la derecha el detalle de la elegida: sus datos,
 sus conceptos, su estatus si no es vigente y, si está por ligar, los pedidos que se le proponen.
 
 - **Ligar** (`facturas.ligar`): a los pedidos emitidos o cerrados de su proveedor y su empresa en
