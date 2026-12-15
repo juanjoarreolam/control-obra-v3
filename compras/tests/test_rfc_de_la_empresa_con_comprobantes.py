@@ -12,12 +12,13 @@ import pytest
 from django.urls import reverse
 
 from cfdi.memoria import CANCELADO
-from compras import empresas, proveedores
+from compras import empresas
 from compras.models import Comprobante, Empresa, TipoDeComprobante
 from compras.tests.cfdis import EMISOR, RECEPTOR, factura_por, uuid_de_la_factura, xml
 from compras.tests.test_ligar_facturas import _subir
 from obras.tests.utiles import crear_administrador
 from tests.elementos import elemento, texto
+from tests.proveedores_validados import proveedor_validado
 
 pytestmark = pytest.mark.django_db
 
@@ -38,8 +39,10 @@ def admin():
 
 
 @pytest.fixture
-def rosales(admin):
-    return proveedores.dar_de_alta(admin, "María Rosales Gómez", rfc=EMISOR)
+def rosales(admin, constructora):
+    """La emisora de los XML: proveedor validado, con un pedido emitido de la Constructora del
+    Arboleda."""
+    return proveedor_validado(constructora, EMISOR, "María Rosales Gómez", quien=admin)
 
 
 @pytest.fixture
@@ -192,6 +195,7 @@ def test_sin_comprobantes_su_rfc_se_corrige_aunque_otra_empresa_los_tenga(
     admin, rosales, constructora, archivos_en_memoria
 ):
     cima = empresas.dar_de_alta(admin, "Inmobiliaria CIMA", clave="CIMA", rfc="IDA150310KA4")
+    proveedor_validado(cima, EMISOR, quien=admin)
     _subir(admin, xml("ingreso", receptor=cima.rfc))
     assert Comprobante.objects.filter(empresa=cima).count() == 1
     assert not Comprobante.objects.filter(empresa=constructora).exists()

@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from django.utils import timezone
 
-from compras import empresas, facturas, proveedores
+from compras import empresas, facturas
 from compras.models import (
     CfdiRelacionado,
     Comprobante,
@@ -27,6 +27,7 @@ from compras.models import (
 from compras.tests.cfdis import EMISOR, RECEPTOR, en_zip, facturas_distintas, xml
 from cuentas.models import Cambio
 from obras.tests.utiles import crear_administrador, crear_usuario
+from tests.proveedores_validados import proveedor_validado
 
 pytestmark = pytest.mark.django_db
 
@@ -47,9 +48,10 @@ def demo(admin):
 
 
 @pytest.fixture
-def rosales(admin):
-    """La emisora de los XML de prueba, registrada como proveedor."""
-    return proveedores.dar_de_alta(admin, "María Rosales Gómez", rfc=EMISOR)
+def rosales(admin, demo):
+    """La emisora de los XML de prueba: proveedor validado, con un pedido emitido de la Obra
+    Demo."""
+    return proveedor_validado(demo, EMISOR, "María Rosales Gómez", quien=admin)
 
 
 def test_un_ingreso_queda_como_factura_nueva_por_ligar_con_todo_lo_que_trae(
@@ -150,6 +152,7 @@ def test_cada_factura_cae_en_la_empresa_de_su_rfc_receptor(
     admin, demo, rosales, archivos_en_memoria
 ):
     robledo = empresas.dar_de_alta(admin, "Constructora Robledo", clave="CA", rfc="CAA010101AB1")
+    proveedor_validado(robledo, EMISOR, quien=admin)
     a_robledo = xml("ingreso", uuid="a7d2e4b9-1c3f-4e6a-8b5d-2f9c0e1a4b73", receptor="caa010101ab1")
 
     resultados = facturas.subir(admin, [("demo.xml", INGRESO), ("robledo.xml", a_robledo)])

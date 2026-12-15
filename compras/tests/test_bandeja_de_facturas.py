@@ -14,6 +14,7 @@ from html import unescape
 
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 
 from cfdi.memoria import CANCELADO
 from compras import empresas, facturas, proveedores
@@ -37,6 +38,7 @@ from cuentas.acciones import Accion
 from cuentas.tests.montos import muestra_monto
 from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
 from tests.elementos import elemento, elementos
+from tests.proveedores_validados import proveedor_validado
 
 pytestmark = pytest.mark.django_db
 
@@ -69,9 +71,11 @@ def robledo(admin):
 
 
 @pytest.fixture
-def registrados(admin):
-    proveedores.dar_de_alta(admin, "María Rosales Gómez", rfc=EMISOR)
-    proveedores.dar_de_alta(admin, "Aceros del Arboleda", rfc=OTRO_EMISOR)
+def registrados(admin, demo):
+    """Las emisoras de los XML de prueba: proveedores validados, con un pedido emitido de la Obra
+    Demo."""
+    proveedor_validado(demo, EMISOR, "María Rosales Gómez", quien=admin)
+    proveedor_validado(demo, OTRO_EMISOR, "Aceros del Arboleda", quien=admin)
 
 
 def _subir(quien, *contenidos: bytes) -> list:
@@ -209,6 +213,7 @@ def test_una_cancelada_por_ligar_sigue_en_la_lista_pero_no_cuenta_en_el_menu_ni_
         proveedor=Proveedor.objects.get(rfc=EMISOR),
         empresa=demo,
         estado=EstadoDePedido.EMITIDO,
+        emitido_en=timezone.now(),
         creado_por=admin,
     )
     Comprobante.objects.filter(pk=ligada.pk).update(
@@ -268,6 +273,7 @@ def test_cada_comprobante_sale_en_una_sola_de_las_cuatro_pestanas(
         proveedor=Proveedor.objects.get(rfc=EMISOR),
         empresa=demo,
         estado=EstadoDePedido.EMITIDO,
+        emitido_en=timezone.now(),
         creado_por=admin,
     )
     Comprobante.objects.filter(pk=no_es.pk).update(situacion=SituacionDeLaFactura.NO_ES_DE_PEDIDO)
@@ -318,6 +324,7 @@ def test_cada_egreso_dice_si_resta_y_de_que_pedido_y_cada_complemento_que_no_ent
             empresa=demo,
             numero=numero,
             estado=EstadoDePedido.EMITIDO,
+            emitido_en=timezone.now(),
             creado_por=admin,
         )
         for numero in (7, 8)
@@ -503,6 +510,7 @@ def test_la_ultima_subida_es_la_mas_reciente_de_cualquier_empresa(
     )
 
     (de_demo,) = _subir(admin, xml("ingreso"))
+    proveedor_validado(robledo, OTRO_EMISOR, quien=admin)
     (de_robledo,) = _subir(admin, xml("sustitucion", receptor=OTRA_EMPRESA))
     # La de Robledo subió más tarde, ya de noche: en UTC es el día siguiente.
     Comprobante.objects.filter(pk=de_demo.pk).update(

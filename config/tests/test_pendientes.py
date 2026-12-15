@@ -56,6 +56,7 @@ from subcontratos import pagos as pagos_de_contratos
 from subcontratos.tests.utiles import iva_por_cambio, pago_del_anticipo_de_antes_del_alta
 from tests.elementos import elemento, elementos
 from tests.fotos_de_avance import capturar_con_foto
+from tests.proveedores_validados import proveedor_validado
 
 pytestmark = pytest.mark.django_db
 
@@ -1347,6 +1348,7 @@ def _con_una_factura_y_un_egreso(admin, compras, pedido) -> None:
     bultos (452.40), y `admin` sube un egreso de 100 que la acredita: debe 578.60."""
     Proveedor.objects.filter(pk=pedido.proveedor_id).update(rfc=EMISOR)
     pedido.proveedor.refresh_from_db()
+    proveedor_validado(pedido.empresa, EMISOR, quien=admin)  # sus XML llegan a la app
 
     def subir(nombre: str, xml: bytes) -> Comprobante:
         receptor = f'Rfc="{RECEPTOR}"'.encode()

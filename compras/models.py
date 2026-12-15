@@ -411,7 +411,10 @@ class ArticuloDeLaBolsa(models.Model):
 class Proveedor(models.Model):
     """Empresa que vende material a la constructora. No entra a la app: sus cotizaciones las
     captura compras. Uno para todas las obras; se da de alta con `compras.proveedores`. Su RFC es
-    opcional (sin él es que no factura) y, si lo tiene, no lo comparte con otro."""
+    opcional (sin él es que no factura) y, si lo tiene, no lo comparte con otro.
+
+    Está validado si tiene fecha de validación (ADR 0033): una sola, para todas las empresas del
+    grupo. Solo de un proveedor validado llegan a la app comprobantes (`proveedores.permite`)."""
 
     nombre = models.CharField(max_length=200)
     correo = models.EmailField(blank=True, help_text="Para enviarle los pedidos (opcional).")
@@ -420,6 +423,17 @@ class Proveedor(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
     )
     dado_de_alta_en = models.DateTimeField(auto_now_add=True)
+    validado_en = models.DateTimeField(
+        "validado en", null=True, blank=True, help_text="Vacío: sin validar."
+    )
+    validado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="Vacío con fecha: lo validó la migración al desplegar el ADR 0033.",
+    )
 
     class Meta:
         ordering = ["nombre"]
@@ -434,6 +448,10 @@ class Proveedor(models.Model):
 
     def __str__(self) -> str:
         return self.nombre
+
+    @property
+    def validado(self) -> bool:
+        return self.validado_en is not None
 
 
 def _monto(**opciones):

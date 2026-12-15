@@ -31,6 +31,7 @@ from compras.tests.test_ligar_facturas import _pedido, _subir
 from cuentas.acciones import Accion
 from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
 from tests.elementos import elemento, elementos
+from tests.proveedores_validados import proveedor_validado
 
 pytestmark = pytest.mark.django_db
 
@@ -61,16 +62,17 @@ def demo(admin):
 
 
 @pytest.fixture
-def rosales(admin):
-    return proveedores.dar_de_alta(
-        admin, "María Rosales Gómez", correo="maria@rosales.mx", rfc=EMISOR
-    )
+def rosales(admin, demo, obra):
+    """La emisora de los XML de prueba: proveedor validado, con un pedido emitido de la Obra
+    Demo."""
+    proveedores.dar_de_alta(admin, "María Rosales Gómez", correo="maria@rosales.mx", rfc=EMISOR)
+    return proveedor_validado(demo, EMISOR, quien=admin, obra=obra)
 
 
 @pytest.fixture
-def otro(admin):
+def otro(admin, demo, obra):
     """Otro proveedor con facturas: las suyas no cuentan para Rosales."""
-    return proveedores.dar_de_alta(admin, "Aceros del Arboleda", rfc=ACEROS)
+    return proveedor_validado(demo, ACEROS, "Aceros del Arboleda", quien=admin, obra=obra)
 
 
 def _tres_facturas(admin, obra, compras, demo, rosales):
