@@ -253,7 +253,8 @@ def test_un_envio_sin_archivos_dice_si_el_token_sirve_y_las_empresas_sin_subir_n
     client, script, admin, demo, archivos_en_memoria
 ):
     """Con él, «revisar la instalación» del script prueba la app y el token sin subir nada, y
-    nombra la empresa de su configuración que la app no tiene, por los RFC de las suyas."""
+    nombra la empresa de su configuración que la app no tiene, por los RFC de las suyas. Lo demás
+    que contesta, los pares y los UUID, en `test_la_pregunta_del_script.py`."""
     client.force_login(admin)
     token = _generar(client)
     empresas.dar_de_alta(admin, "Obra Civil del Norte", clave="OBRA", rfc="OBR180922LM7")
@@ -266,10 +267,14 @@ def test_un_envio_sin_archivos_dice_si_el_token_sirve_y_las_empresas_sin_subir_n
     assert con_el_bueno.json() == {
         "error": "Elige al menos un XML o un ZIP.",
         "empresas": [RECEPTOR, "OBR180922LM7"],
+        "pares": [[RECEPTOR, EMISOR]],
+        "uuids": [],
     }
-    # Sin token, ni las empresas.
+    # Sin token, ni las empresas ni lo demás.
     assert sin_token.status_code == 401
-    assert "empresas" not in sin_token.json()
+    assert sin_token.json() == {
+        "error": "Falta el token del script o ya no sirve: no se subió nada."
+    }
     assert not Comprobante.objects.exists()
     assert not archivos_en_memoria.objetos
     assert Cambio.objects.count() == antes
