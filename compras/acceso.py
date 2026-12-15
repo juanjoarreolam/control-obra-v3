@@ -17,7 +17,8 @@
     LIGAN_FACTURAS   # ligar una factura a un pedido: quien edita las compras previas (edita
                      # pedidos y ve costos) en la obra del pedido; son las obras de los pedidos
                      # que se le proponen
-    SUBEN_FACTURAS   # subir facturas: la facultad del administrador (fuera de los roles)
+    SUBEN_FACTURAS   # subir facturas y validar proveedores: la facultad del administrador
+                     # (fuera de los roles)
     PROVEEDORES      # la lista y la edición de proveedores (en alguna obra): la abre quien abre
                      # los pedidos y la edita quien los edita; las dos, quien sube facturas
     UNIDADES         # la página de unidades de una clave: la abre quien ve o edita
@@ -44,8 +45,9 @@
                                                         # ajeno es de la vista
     exigir_proveedores(usuario, *, envia=False) -> bool # en alguna obra: 403 si no los abre, o
                                                         # si envía sin editarlos; ¿los edita?
-    exigir_que_suba_facturas(usuario)               # subir, el token del script y los emisores
-                                                    # sin registrar: 403 sin `SUBEN_FACTURAS`
+    exigir_que_suba_facturas(usuario)               # subir, el token del script, validar
+                                                    # proveedores y los emisores sin registrar:
+                                                    # 403 sin `SUBEN_FACTURAS`
 
 Autorizar abre lo que se autoriza: quien autoriza pedidos abre su familia. Capturar una compra
 previa o una cotización es capturar su precio, y ver ese precio pide «ver costos». Rechazar
@@ -168,8 +170,9 @@ def exigir_proveedores(usuario, *, envia: bool = False) -> bool:
 
 
 def exigir_que_suba_facturas(usuario) -> None:
-    """«Subir facturas», el token del script y el alta de un emisor sin registrar son de la
-    facultad del administrador (`SUBEN_FACTURAS`), que no se reparte entre roles: 403 sin ella."""
+    """«Subir facturas», el token del script, validar proveedores y el alta de un emisor sin
+    registrar son de la facultad del administrador (`SUBEN_FACTURAS`), que no se reparte entre
+    roles: 403 sin ella."""
     if not SUBEN_FACTURAS.en_alguna(usuario):
         raise PermissionDenied
 

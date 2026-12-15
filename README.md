@@ -385,6 +385,11 @@ Compras da de alta los **proveedores** (`compras.proveedores`; nombre único sin
 mayúsculas, correo opcional y RFC opcional: sin él es que no factura, y dos no lo comparten) en
 **Inicio → Proveedores**: son los mismos en todas las obras. También los da de alta y los edita el
 administrador, con la facultad «Subir facturas». Cada edición queda en el historial de cambios.
+El administrador **valida** a cada proveedor una sola vez, para todas las empresas, desde su ficha
+o al pie de la bandeja de facturas («Proveedores por validar»: los que tienen RFC y algún pedido
+emitido y aún no están validados); sin validación, sus comprobantes no llegan a la app (ADR 0033).
+Darlo de alta o capturarle el RFC no lo valida, y validarlo queda en el historial de cambios. Su
+ficha dice a todo el que la abre si está validado, por quién y cuándo.
 Mientras tenga facturas ligadas a sus pedidos, su RFC no se cambia ni se quita: se desligan antes o
 se da de alta otro proveedor; sin ligadas, cambiarlo avisa cuántos de sus comprobantes (facturas,
 egresos y complementos de pago) dejan de mostrarse en la bandeja de facturas. En **Inicio →
