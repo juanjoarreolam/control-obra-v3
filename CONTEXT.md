@@ -213,7 +213,7 @@ Lo que un rol deja hacer en una obra: una acción sobre un módulo (ver, editar,
 _Avoid_: Acción (en pantalla), facultad (se reserva para el administrador)
 
 **Administrador**:
-Usuario que da de alta a los usuarios, les asigna roles y publica las versiones de los presupuestos (eligiendo su nivel de lotificación en la primera); es una facultad sobre la app, no un rol de obra. Al publicar ve los costos de los conflictos de clave, y en la bandeja de facturas los importes de las facturas de cada empresa; fuera de eso, sin un rol en la obra no ve sus costos.
+Usuario que da de alta a los usuarios, les asigna roles y publica las versiones de los presupuestos (eligiendo su nivel de lotificación en la primera); es una facultad sobre la app, no un rol de obra. Valida a los proveedores cuyas facturas deben llegar a la app. Al publicar ve los costos de los conflictos de clave, y en la bandeja de facturas los importes de las facturas de cada empresa; fuera de eso, sin un rol en la obra no ve sus costos.
 
 **Dirección**:
 Rol que ve todas las obras y autoriza lo que rebasa los límites de los demás roles, como los pedidos por encima de cierto monto.
@@ -223,7 +223,7 @@ Visto bueno que necesitan ciertas operaciones antes de surtir efecto: los pedido
 _Avoid_: Aprobación, visto bueno
 
 **Historial de cambios**:
-Registro permanente de quién autorizó qué y de quién dio, quitó o cambió usuarios, roles y permisos, y cuándo.
+Registro permanente de quién autorizó qué, de quién dio, quitó o cambió usuarios, roles y permisos, y de quién validó a un proveedor o le quitó la validación, y cuándo.
 _Avoid_: Bitácora (se reserva para la bitácora de obra)
 
 **Control de obra**:
@@ -249,7 +249,7 @@ Rol que mantiene el catálogo de maistros mayores y captura la nómina semanal, 
 _Avoid_: RH (en pantalla), nómina (es lo que captura, no el rol)
 
 **Contratista**:
-Empresa o persona externa con la que la constructora firma subcontratos o destajos, en una o varias obras. No entra a la app: su avance lo captura el personal de la constructora.
+Empresa o persona externa con la que la constructora firma subcontratos o destajos, en una o varias obras. No entra a la app: su avance lo captura el personal de la constructora. Sus facturas no llegan a la app, salvo que también esté dado de alta como proveedor validado al que esa empresa le emitió algún pedido.
 _Avoid_: Proveedor (vende material, no ejecuta obra), subcontratista y destajista (eran roles de usuario)
 
 **Aviso**:
@@ -279,8 +279,12 @@ Monto para herramienta menor, equipo de seguridad y lo que no viene en el presup
 _Avoid_: Fondo, caja chica
 
 **Proveedor**:
-Empresa que vende material a la constructora; no entra a la app, y sus cotizaciones las captura compras. Su RFC es opcional: sin él es que no factura, y con él sus facturas llegan a la bandeja de facturas. Mientras tenga facturas ligadas a sus pedidos, su RFC no se cambia ni se quita.
+Empresa que vende material a la constructora; no entra a la app, y sus cotizaciones las captura compras. Su RFC es opcional: sin él es que no factura. Con él, sus comprobantes a una empresa del grupo llegan a la app si es un proveedor validado y esa empresa le emitió algún pedido (ver Comprobante); si no, se quedan en resguardo. Mientras tenga facturas ligadas a sus pedidos, su RFC no se cambia ni se quita.
 _Avoid_: Contratista (ejecuta obra, no vende material)
+
+**Proveedor validado**:
+Proveedor del que el administrador decidió que sus comprobantes deben llegar a la app; la validación pide su RFC y vale para todas las empresas del grupo. Con RFC y algún pedido emitido pero sin validar, está por validar. Cambiar o quitar su RFC le quita la validación, y mientras tenga facturas ligadas no se le quita. Sin ella, lo suyo sale de la app.
+_Avoid_: Registrado (todo proveedor dado de alta lo está), autorizado (es lo que dirección hace con un pedido)
 
 **SKU**:
 La clave con que un proveedor identifica lo que vende, que le pide al pedido. Es de un proveedor para un insumo en una unidad (la de Opus o una de compra), puede repetirse entre insumos, y es la misma en todas las obras cuyo insumo tiene esa clave; se captura en el pedido, en cada insumo del pedido, que la trae escrita si ya se conoce y deja corregirla ahí mismo, y la corrección vale para los pedidos siguientes en cualquier obra, sin cambiar los anteriores. En un pedido por autorizar, autorizado, emitido o cerrado también se corrige: su PDF sale con la nueva, el cambio queda en su historial y no pide otra autorización. En un artículo de la bolsa se escribe en ese pedido y no se recuerda. Es opcional: sin ella, la línea sale sin SKU. La lleva el pedido en su PDF, en su pantalla y en la recepción; la solicitud de cotización y las compras previas no la llevan.
@@ -377,7 +381,7 @@ _Avoid_: Deuda, adeudo
 Consulta, por semana o quincena y por empresa y obra, de lo pagado en el periodo, lo programado en él y el pasivo a su último día; se exporta a Excel.
 
 **Factura**:
-Comprobante fiscal de ingreso que un proveedor emite a una empresa del grupo. Llega a la app al subirla la descarga del SAT o, a mano, el administrador; compras la liga a un solo pedido de ese proveedor y esa empresa; un pedido puede tener varias. Si su pedido se cancela, vuelve a quedar por ligar. No impide recibir; lo que cobran las facturas de un pedido, más lo por facturar, es el tope de su pago. Su importe con IVA se compara con el pedido y con lo recibido; su total, que ya descuenta lo retenido, con los pagos. Cancelada o sustituida por otra, deja de contar y ya no se liga.
+Comprobante fiscal de ingreso que un proveedor emite a una empresa del grupo. Llega a la app como todo comprobante: la sube la descarga del SAT o, a mano, el administrador; compras la liga a un solo pedido de ese proveedor y esa empresa; un pedido puede tener varias. Si su pedido se cancela, vuelve a quedar por ligar. No impide recibir; lo que cobran las facturas de un pedido, más lo por facturar, es el tope de su pago. Su importe con IVA se compara con el pedido y con lo recibido; su total, que ya descuenta lo retenido, con los pagos. Cancelada o sustituida por otra, deja de contar y ya no se liga.
 _Avoid_: CFDI (en pantalla), comprobante (es el genérico de factura, egreso y complemento de pago)
 
 **Egreso**:
@@ -389,19 +393,23 @@ Comprobante con el que un proveedor reconoce que le pagaron una factura. Se guar
 _Avoid_: Pago (es el registro de contabilidad)
 
 **Comprobante**:
-En pantalla, el genérico de factura, egreso y complemento de pago: lo que se sube, lo que cuenta el tope de una subida y lo que lista la pestaña de egresos y complementos. De uno solo se dice cuál es.
+En pantalla, el genérico de factura, egreso y complemento de pago: lo que se sube, lo que cuenta el tope de una subida y lo que lista la pestaña de egresos y complementos. De uno solo se dice cuál es. Solo llega a la app el de un proveedor validado al que esa empresa le emitió algún pedido, aunque después se cerrara o se cancelara; no cuentan los pedidos por autorizar ni los rechazados, que nunca le llegaron. Los demás se quedan en resguardo.
 _Avoid_: CFDI (en pantalla)
 
 **Por reintentar**:
-El comprobante que el script de descarga sube para una empresa que aún no está dada de alta en la app: la app no lo guarda ni lo da por entregado, y el script lo reenvía cada corrida hasta que entra; subido a mano, se rechaza.
+El comprobante que no se guarda porque aún no puede llegar y que vale la pena volver a intentar: el de una empresa que aún no está dada de alta en la app, que el script no envía y avisa que se dé de alta hasta que entra, o el de un emisor que no cumple lo que pide un comprobante para llegar, que el script deja en resguardo. Si le llega a la app, no lo guarda ni lo da por entregado; subido a mano, se rechaza con su motivo.
+
+**En resguardo**:
+El comprobante que el script de descarga guarda en su equipo sin subirlo, porque su emisor no es un proveedor validado al que esa empresa le emitió algún pedido; también el que sale de la app cuando su proveedor pierde la validación. La app no sabe que existe; sube en la primera corrida después de que su emisor cumpla la regla.
+_Avoid_: Retenido (es lo que se retiene de impuestos o al contratista), sin mostrar (era guardarlo en la app sin mostrarlo)
 
 **Bandeja de facturas**:
-La pantalla, por empresa, donde compras decide cada factura: la liga a un pedido o la marca «no es de pedido»; mientras tanto está por ligar. Solo muestra las de proveedores registrados: la de un emisor que no lo es se guarda sin mostrarse y aparece al registrarlo. Es de la empresa, no de una obra: muestra los importes a quien la abre (ADR 0002).
+La pantalla, por empresa, donde compras decide cada factura: la liga a un pedido o la marca «no es de pedido»; mientras tanto está por ligar. Solo le llegan las de un proveedor validado al que esa empresa le emitió algún pedido; las demás no llegan a la app. Es de la empresa, no de una obra: cada factura la ve, con sus importes, quien liga (edita pedidos y ve costos) en alguna obra donde esa empresa le emitió pedidos a su proveedor, y el administrador las ve todas (ADR 0002, ADR 0033).
 _Avoid_: Bandeja (a secas), pendientes (son lo que espera la acción de un usuario)
 
 **Cuadre**:
 La comparación, por pedido y en dinero con IVA, de cuatro cifras: lo pedido, lo recibido, lo facturado y lo pagado. Lo facturado suma las facturas ligadas que cuentan, en pesos, menos sus egresos; un pedido sin ellas dice «sin factura». Solo informa.
-_Avoid_: Conciliación, validación
+_Avoid_: Conciliación, validación (es la del proveedor)
 
 **Diferencia**:
 Lo que el cuadre marca, con su monto, cuando lo facturado supera al pedido, lo facturado supera a lo recibido o lo pagado supera a lo facturado, por más de un peso. Se ve en pantalla: no es un aviso ni un pendiente.
