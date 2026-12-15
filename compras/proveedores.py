@@ -15,6 +15,9 @@
     pares_permitidos() -> list[(rfc_empresa, rfc_proveedor)]  # la regla del ADR 0033, por orden
     permite(rfc_empresa, rfc_emisor) -> bool   # la misma regla, para un par
     por_validar() -> QuerySet[Proveedor]       # con RFC y algún pedido emitido, sin validar
+    sin_comprobantes(empresa, obras=None) -> QuerySet[Proveedor]  # con pedidos emitidos de
+                                               # `empresa` (en `obras`) que la regla no deja
+                                               # llegar: sin RFC o sin validar, por nombre
 
 Son de todas las obras: quién los da de alta y los edita lo decide la vista
 (`compras.acceso.exigir_proveedores`: quien edita pedidos en alguna obra y el administrador, que
@@ -41,7 +44,7 @@ reconocer sus comprobantes) y no revisa permisos: quién puede hacerlo lo decide
 """
 
 from django.db import transaction
-from django.db.models import Count, QuerySet
+from django.db.models import Count, Q, QuerySet
 from django.utils import timezone
 
 from compras import rfc as rfc_
@@ -180,6 +183,18 @@ def por_validar() -> QuerySet[Proveedor]:
     validados, por nombre: de ellos llegarían comprobantes en cuanto se validen."""
     con_pedido = _pedidos_emitidos().values("proveedor")
     return todos().filter(validado_en=None, pk__in=con_pedido).exclude(rfc="")
+
+
+def sin_comprobantes(empresa, obras: QuerySet | None = None) -> QuerySet[Proveedor]:
+    """Los proveedores a los que `empresa` les emitió algún pedido (en alguna de `obras`, o en
+    cualquier obra si es None) y de los que no le llegan comprobantes: les falta el RFC o la
+    validación. Por nombre. Es lo contrario de `pares_permitidos` para esos pedidos: uno con RFC
+    y validado no sale."""
+    pedidos = _pedidos_emitidos().filter(empresa=empresa)
+    if obras is not None:
+        pedidos = pedidos.filter(obra__in=obras)
+    sin_pasar = Q(validado_en=None) | Q(rfc="")
+    return todos().filter(sin_pasar, pk__in=pedidos.values("proveedor"))
 
 
 def _pedidos_emitidos() -> QuerySet[Pedido]:

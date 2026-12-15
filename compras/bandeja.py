@@ -23,6 +23,10 @@ subió el administrador (`compras.facturas`).
                                                    # proveedores, por RFC
     mostrados() -> QuerySet[Comprobante]           # los de proveedores registrados: donde las
                                                    # acciones buscan el que se pulsó
+    sin_comprobantes(quien, empresa) -> list[Proveedor]  # el aviso para compras: los de pedidos
+                                                   # de `empresa` en obras donde `quien` liga
+                                                   # (todas, el administrador) a los que les
+                                                   # falta el RFC o la validación
 
 Cada comprobante sale en una sola pestaña: una factura, en la de su situación; un egreso o un
 complemento de pago, en la última. Solo muestra los de proveedores registrados: el emisor es el
@@ -36,7 +40,7 @@ from decimal import Decimal
 
 from django.db.models import Count, Max, OuterRef, Q, QuerySet, Subquery
 
-from compras import cuadre, proveedores
+from compras import acceso, cuadre, proveedores
 from compras.models import (
     Comprobante,
     Empresa,
@@ -248,6 +252,16 @@ def _importes(facturas: list[Comprobante]) -> list[Importe]:
         por_moneda[factura.moneda] = por_moneda.get(factura.moneda, 0) + factura.importe_con_iva
     monedas = sorted(por_moneda, key=lambda moneda: (moneda != cuadre.PESOS, moneda))
     return [Importe(moneda, por_moneda[moneda]) for moneda in monedas]
+
+
+def sin_comprobantes(quien, empresa: Empresa) -> list[Proveedor]:
+    """Los proveedores a los que `empresa` les emitió pedidos en obras donde `quien` liga
+    facturas (`acceso.LIGAN_FACTURAS`; en todas, si es el administrador: `acceso.SUBEN_FACTURAS`)
+    y de los que no llegan comprobantes (`proveedores.sin_comprobantes`), por nombre. Su RFC
+    vacío dice el motivo: sin él, le falta el RFC; con él, la validación del administrador. Es de
+    la empresa, no de lo que `quien` ve de ella: no depende de sus comprobantes."""
+    obras = None if acceso.SUBEN_FACTURAS.en_alguna(quien) else acceso.LIGAN_FACTURAS.obras(quien)
+    return list(proveedores.sin_comprobantes(empresa, obras))
 
 
 def mostrados() -> QuerySet[Comprobante]:
