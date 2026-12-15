@@ -1,11 +1,13 @@
-"""Bandeja de pendientes: lo que espera la acción del usuario en todas sus obras.
+"""Bandeja de pendientes: lo que espera la acción del usuario, en sus obras y fuera de ellas.
 
-    de(usuario) -> [Pendiente]                # por obra (en orden de nombre) y, en cada una, el
-                                              # que lleva más tiempo esperando primero
+    de(usuario) -> [Pendiente]                # primero los que no son de ninguna obra; luego por
+                                              # obra (en orden de nombre); en cada parte, el que
+                                              # lleva más tiempo esperando primero
     contar(usuario) -> int                    # cuántos hay, sin armarlos (para la barra)
     de_la_obra(usuario, obra) -> [Pendiente]  # los de una obra, en el mismo orden
 
-Qué espera a quién (la acción que lo pide, en la obra del registro):
+Qué espera a quién (la acción que lo pide; casi todos son de la obra de su registro, y el único
+que no es de ninguna obra lo dice):
 
 - Pedido por autorizar: `AUTORIZAR_PEDIDOS`, salvo el que creó (dirección sí).
 - Pedido por recibir (emitido): `EDITAR_ALMACEN`.
@@ -37,6 +39,11 @@ Qué espera a quién (la acción que lo pide, en la obra del registro):
 - Nombre nuevo por revisar: uno que se agregó a mano al catálogo de unidades, sin revisar y sin
   ninguna unidad de compra (si ya tiene una, lo dice «Unidad nueva por revisar»). Al
   administrador, en la obra desde la que se agregó; liga a su renglón en la página del catálogo.
+- Proveedor por validar: al administrador, sin obra; liga a la ficha del proveedor, donde se
+  valida (`compras.acceso.SUBEN_FACTURAS`). Uno por cada proveedor con RFC y algún pedido emitido
+  que aún no está validado (`compras.proveedores.por_validar`, ADR 0033); espera desde su primer
+  pedido emitido. Su `obra` es None: `de_la_obra` nunca lo incluye y el inicio lo muestra en su
+  propia sección, antes de las obras.
 
 Cada pendiente liga a una pantalla que su destinatario abre (lo vigila la prueba genérica,
 `config/tests/test_la_navegacion_ofrece_lo_que_abre.py`).
@@ -61,6 +68,7 @@ from operator import or_
 from django.db.models import (
     Count,
     Exists,
+    Min,
     OuterRef,
     Prefetch,
     Q,
@@ -85,7 +93,8 @@ from almacen.models import (
     Traspaso,
     UnidadDeCompra,
 )
-from compras import por_pagar, recepciones
+from compras import por_pagar, proveedores, recepciones
+from compras.acceso import SUBEN_FACTURAS
 from compras.insumo_del_pedido import CARGADO_PARA_CONTAR, insumos_para_contar
 from compras.models import (
     SIN_ENVIAR,
@@ -94,6 +103,7 @@ from compras.models import (
     EstadoDeRenglon,
     EstadoDeRequisicion,
     Pedido,
+    Proveedor,
     RenglonDePedido,
     RenglonDeRequisicion,
     Requisicion,
@@ -132,7 +142,7 @@ class Firma:
 
 @dataclass(frozen=True)
 class Pendiente:
-    obra: Obra
+    obra: Obra | None  # None: no es de ninguna obra (el proveedor por validar)
     folio: str  # el del registro (vacío si no tiene; no se inventa), o «Por pedir» / «Por pagar»
     que: str
     titulo: str
@@ -214,7 +224,15 @@ class _Fuente:
 def _pendientes(usuario, obra) -> list[Pendiente]:
     quien = _Quien(usuario)
     todos = [p for f in _FUENTES for p in f.armar(f.consulta(quien, obra), quien)]
-    return sorted(todos, key=lambda p: (p.obra.nombre.lower(), p.obra.pk, p.desde, p.folio))
+    return sorted(todos, key=_orden)
+
+
+def _orden(p: Pendiente) -> tuple:
+    """Los que no son de ninguna obra primero; luego por obra, por nombre; en cada parte, por
+    antigüedad. Con la misma antigüedad y el mismo folio queda el orden de su fuente."""
+    if p.obra is None:
+        return (False, "", 0, p.desde, p.folio)
+    return (True, p.obra.nombre.lower(), p.obra.pk, p.desde, p.folio)
 
 
 # Pedidos por autorizar.
@@ -978,6 +996,40 @@ def _armar_nombres_por_revisar(consulta, quien: _Quien) -> list[Pendiente]:
     ]
 
 
+# Proveedores por validar: los únicos pendientes que no son de ninguna obra.
+
+
+def _proveedores_por_validar(quien: _Quien, obra) -> QuerySet[Proveedor]:
+    if obra is not None or not SUBEN_FACTURAS.en_alguna(quien.usuario):
+        return Proveedor.objects.none()
+    return proveedores.por_validar()
+
+
+def _armar_proveedores_por_validar(consulta, quien: _Quien) -> list[Pendiente]:
+    """Esperan desde su primer pedido emitido; con la misma espera, por nombre."""
+    por_validar = consulta.annotate(primera_emision=Min("pedidos__emitido_en")).order_by(
+        "nombre", "pk"
+    )
+    return [
+        Pendiente(
+            obra=None,
+            folio="",
+            que="Proveedor por validar",
+            titulo=proveedor.nombre,
+            detalle=f"RFC {proveedor.rfc}",
+            cifra=None,
+            unidad="",
+            url=reverse("compras:proveedor", args=[proveedor.pk]),
+            accion="Validar",
+            firmas=(_falta("Valida"),),
+            hecho=None,
+            total=None,
+            desde=proveedor.primera_emision,
+        )
+        for proveedor in por_validar
+    ]
+
+
 def _donde_aplican(pares: list[tuple[UnidadDeCompra, int]]) -> dict[tuple[int, int], Insumo]:
     """Por cada (unidad, obra del pendiente): el insumo de su clave cuya página de unidades la
     lista, al que liga el pendiente. El de esa obra si ahí le aplica; si ya no (la obra tomó otra
@@ -1022,6 +1074,7 @@ _FUENTES = (
     _Fuente(_unidades_por_revisar, _armar_unidades_por_revisar),
     _Fuente(_correcciones_por_autorizar, _armar_correcciones_por_autorizar),
     _Fuente(_nombres_por_revisar, _armar_nombres_por_revisar),
+    _Fuente(_proveedores_por_validar, _armar_proveedores_por_validar),
 )
 
 

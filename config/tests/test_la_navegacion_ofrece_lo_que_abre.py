@@ -507,6 +507,7 @@ def test_juntos_los_casos_ven_todo_el_menu_y_todas_las_clases_de_pendientes(clie
         "Unidad nueva por revisar",
         "Corrección de factor por autorizar",
         "Nombre nuevo por revisar",
+        "Proveedor por validar",
     } <= mundo.clases
     assert clases == mundo.clases
 
