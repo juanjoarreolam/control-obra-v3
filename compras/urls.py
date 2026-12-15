@@ -79,6 +79,11 @@ urlpatterns = [
     path("proveedores/", views_cotizaciones.lista_de_proveedores, name="proveedores"),
     path("proveedores/<int:pk>/", views_cotizaciones.proveedor, name="proveedor"),
     path(
+        "proveedores/<int:pk>/validar/",
+        views_cotizaciones.validar_proveedor,
+        name="validar_proveedor",
+    ),
+    path(
         "obra/<int:obra_pk>/cotizaciones/",
         views_cotizaciones.lista_de_cotizaciones,
         name="cotizaciones",

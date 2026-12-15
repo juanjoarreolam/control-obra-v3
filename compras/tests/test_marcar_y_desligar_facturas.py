@@ -15,7 +15,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from compras import empresas, facturas
-from compras.models import Comprobante, SituacionDeLaFactura
+from compras.models import Comprobante, EstadoDePedido, Pedido, SituacionDeLaFactura
 from compras.tests.cfdis import EMISOR, RECEPTOR, factura_por, xml
 from compras.tests.test_ligar_facturas import SEGUNDA, _pedido, _propuestos, _subir, _texto
 from cuentas.acciones import Accion
@@ -284,16 +284,27 @@ def test_regresar_a_por_ligar_devuelve_la_marcada_a_la_bandeja(
     assert elementos(detalle, "[data-marcar]")
 
 
+def _liga_en_los_arcos(admin, demo, rosales):
+    """Quien liga en Los Arcos, donde la Obra Demo también le emitió un pedido a María Rosales (y
+    se canceló): ve sus facturas en la bandeja, pero no liga en Real de Minas."""
+    los_arcos = crear_obra("Los Arcos")
+    Pedido.objects.create(
+        obra=los_arcos,
+        proveedor=rosales,
+        empresa=demo,
+        estado=EstadoDePedido.CANCELADO,
+        emitido_en=timezone.now(),
+        creado_por=admin,
+    )
+    return con_rol(
+        admin, crear_usuario("arcos"), los_arcos, Accion.EDITAR_PEDIDOS, Accion.VER_COSTOS
+    )
+
+
 def test_desligar_es_de_quien_liga_en_la_obra_del_pedido(
     client, admin, obra, compras, demo, rosales, archivos_en_memoria
 ):
-    arcos = con_rol(
-        admin,
-        crear_usuario("arcos"),
-        crear_obra("Los Arcos"),
-        Accion.EDITAR_PEDIDOS,
-        Accion.VER_COSTOS,
-    )
+    arcos = _liga_en_los_arcos(admin, demo, rosales)
     (factura,) = _subir(admin, xml("ingreso"))
     pedido = _pedido(admin, obra, rosales, demo, 7, "8582.59")
     facturas.ligar(compras, factura, pedido)
@@ -323,13 +334,7 @@ def test_desligar_es_de_quien_liga_en_la_obra_del_pedido(
 def test_en_ligadas_el_pedido_y_su_obra_solo_los_ve_quien_abre_los_pedidos_de_esa_obra(
     client, admin, obra, compras, demo, rosales, archivos_en_memoria
 ):
-    arcos = con_rol(
-        admin,
-        crear_usuario("arcos"),
-        crear_obra("Los Arcos"),
-        Accion.EDITAR_PEDIDOS,
-        Accion.VER_COSTOS,
-    )
+    arcos = _liga_en_los_arcos(admin, demo, rosales)
     (factura,) = _subir(admin, xml("ingreso"))
     facturas.ligar(compras, factura, _pedido(admin, obra, rosales, demo, 7, "8582.59"))
     Comprobante.objects.filter(pk=factura.pk).update(

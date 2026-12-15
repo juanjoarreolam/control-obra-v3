@@ -1,42 +1,54 @@
 """La bandeja de facturas: lo que compras ve de las facturas, egresos y complementos de pago que
-subió el administrador (`compras.facturas`).
+llegaron a la app (`compras.facturas`). Cada quien ve los suyos (`visibles`), y todo lo que lista
+y cuenta recibe a quien mira.
 
-    por_ligar() -> int                             # las facturas por ligar de todas las
+    visibles(quien) -> QuerySet[Comprobante]       # los que ve, de cualquier empresa y pestaña:
+                                                   # donde las acciones buscan el que se pulsó
+    por_ligar(quien) -> int                        # las facturas por ligar que ve, de todas las
                                                    # empresas, sin las canceladas ni las
                                                    # sustituidas: la cuenta del menú
-    ultima_subida() -> datetime | None             # cuándo llegó el último comprobante
-    empresas() -> list[Empresa]                    # cada una con `por_ligar`, la misma
+    empresas(quien) -> list[Empresa]               # todas, cada una con `por_ligar`, la misma
                                                    # cuenta
     PESTANAS: dict[str, Pestana]                   # por ligar, ligadas, no son de pedido, y
                                                    # egresos y complementos de pago
-    cuentas(empresa) -> dict[str, int]             # cuántos hay en cada pestaña
-    de(empresa, pestana) -> QuerySet[Comprobante]  # los de la pestaña, con `proveedor` (su nombre)
-    egresos_y_pagos(comprobantes) -> list[EgresoOPago]  # con las facturas que relaciona cada uno
-                                                   # y, de cada egreso, su pedido y por qué no
-                                                   # resta de él
-    siguiente(factura) -> Comprobante | None       # la que espera que le sigue en la lista; tras
-                                                   # la última, la primera
+    cuentas(quien, empresa) -> dict[str, int]      # cuántos ve en cada pestaña
+    de(quien, empresa, pestana) -> QuerySet[Comprobante]  # los que ve en la pestaña, con
+                                                   # `proveedor` (su nombre)
+    egresos_y_pagos(quien, comprobantes) -> list[EgresoOPago]  # con las facturas que relaciona
+                                                   # cada uno y, de cada egreso, su pedido y por
+                                                   # qué no resta de él
+    siguiente(quien, factura) -> Comprobante | None  # la que espera que le sigue en la lista que
+                                                   # ve; tras la última, la primera
     primera(lista) -> Comprobante | None           # la que abre el detalle sin factura elegida:
                                                    # la primera que espera, o la primera
-    mostrados() -> QuerySet[Comprobante]           # los de proveedores registrados: donde las
-                                                   # acciones buscan el que se pulsó
+    mostrados() -> QuerySet[Comprobante]           # los de proveedores registrados: los que ve
+                                                   # el administrador
+    sin_comprobantes(quien, empresa) -> list[Proveedor]  # el aviso para compras: los de pedidos
+                                                   # de `empresa` en obras donde `quien` liga
+                                                   # (todas, el administrador) a los que les
+                                                   # falta el RFC o la validación
 
 Cada comprobante sale en una sola pestaña: una factura, en la de su situación; un egreso o un
-complemento de pago, en la última. Solo muestra los de proveedores registrados: el emisor es el
-proveedor que tiene su RFC (`proveedores.comprobantes`). A la app solo llegan los de un proveedor
-validado al que esa empresa le emitió algún pedido (ADR 0033, `compras.facturas`).
+complemento de pago, en la última. Lo ve el administrador (`acceso.SUBEN_FACTURAS`), y quien liga
+(`acceso.LIGAN_FACTURAS`: edita pedidos y ve costos) en alguna obra donde esa empresa le emitió un
+pedido a su proveedor (ADR 0002, enmienda del 2026-12-15): uno con fecha de emisión, que puede
+haberse cerrado o cancelado después; no uno por autorizar, rechazado o cancelado mientras estaba
+por autorizar, que nunca le llegó. Uno que quien mira no ve no existe para él: no sale ni cuenta
+en ninguna pestaña, en ninguna empresa ni en el menú, y las acciones contestan 404. El proveedor es
+el que tiene el RFC del emisor (`proveedores.comprobantes`). A la app solo llegan los de un
+proveedor validado al que esa empresa le emitió algún pedido (ADR 0033, `compras.facturas`).
 """
 
 from dataclasses import dataclass
-from datetime import datetime
 from decimal import Decimal
 
-from django.db.models import Count, Max, OuterRef, Q, QuerySet, Subquery
+from django.db.models import Count, Exists, OuterRef, Q, QuerySet, Subquery
 
-from compras import cuadre, proveedores
+from compras import acceso, cuadre, proveedores
 from compras.models import (
     Comprobante,
     Empresa,
+    Pedido,
     Proveedor,
     SituacionDeLaFactura,
     TipoDeComprobante,
@@ -86,35 +98,56 @@ def _espera(factura: Comprobante) -> bool:
     return factura.situacion == SituacionDeLaFactura.POR_LIGAR and not cuadre.ya_no_cuenta(factura)
 
 
-def por_ligar() -> int:
-    """Las que esperan que alguien las ligue, de todas las empresas: sin las canceladas ni las
-    sustituidas."""
-    return mostrados().filter(_que_esperan()).count()
+def visibles(quien) -> QuerySet[Comprobante]:
+    """Los comprobantes que ve `quien`, de cualquier empresa y pestaña: el administrador, los de
+    proveedores registrados (`mostrados`); quien liga, los de cada empresa y proveedor con un
+    pedido emitido de esa empresa a ese proveedor en una obra donde liga
+    (`_emitidos_donde_liga`). Ninguno para quien no hace ninguna de las dos cosas. Las acciones
+    de la bandeja buscan aquí el que se pulsó."""
+    if acceso.SUBEN_FACTURAS.en_alguna(quien):
+        return mostrados()
+    return Comprobante.objects.filter(Exists(_emitidos_donde_liga(quien)))
 
 
-def ultima_subida() -> datetime | None:
-    """Cuándo llegó el último comprobante, de cualquier empresa y de cualquier emisor; None si
-    aún no llega ninguno."""
-    return Comprobante.objects.aggregate(ultima=Max("subido_en"))["ultima"]
+def _emitidos_donde_liga(quien) -> QuerySet[Pedido]:
+    """Los pedidos de la empresa del comprobante de afuera al proveedor de su emisor (el que tiene
+    su RFC) que le llegaron (con fecha de emisión, aunque después se cerraran o se cancelaran), en
+    las obras donde `quien` liga facturas: con uno basta para que lo vea. Las obras de un rol en
+    todas incluyen las que se dieron de alta después."""
+    return Pedido.objects.exclude(emitido_en=None).filter(
+        obra__in=acceso.LIGAN_FACTURAS.obras(quien),
+        empresa=OuterRef("empresa"),
+        proveedor__rfc=OuterRef("rfc_emisor"),
+    )
 
 
-def empresas() -> list[Empresa]:
-    """Cada una con `por_ligar`: las que esperan que alguien las ligue, como `por_ligar()`."""
-    registradas = Q(comprobantes__in=mostrados().filter(_que_esperan()).values("pk"))
-    return list(Empresa.objects.annotate(por_ligar=Count("comprobantes", filter=registradas)))
+def por_ligar(quien) -> int:
+    """Las que esperan que alguien las ligue y `quien` ve, de todas las empresas: sin las
+    canceladas ni las sustituidas."""
+    return visibles(quien).filter(_que_esperan()).count()
 
 
-def cuentas(empresa: Empresa) -> dict[str, int]:
+def empresas(quien) -> list[Empresa]:
+    """Todas, cada una con `por_ligar`: las que esperan que alguien las ligue y `quien` ve, como
+    `por_ligar`. Una de la que no ve ninguna sale con cero: la cuenta no delata lo que no abre."""
+    que_ve = Q(comprobantes__in=visibles(quien).filter(_que_esperan()).values("pk"))
+    return list(Empresa.objects.annotate(por_ligar=Count("comprobantes", filter=que_ve)))
+
+
+def cuentas(quien, empresa: Empresa) -> dict[str, int]:
+    """Cuántos comprobantes de `empresa` ve `quien` en cada pestaña, por su clave."""
     return (
-        mostrados()
+        visibles(quien)
         .filter(empresa=empresa)
         .aggregate(**{clave: Count("pk", filter=p.filtro) for clave, p in PESTANAS.items()})
     )
 
 
-def de(empresa: Empresa, pestana: Pestana) -> QuerySet[Comprobante]:
+def de(quien, empresa: Empresa, pestana: Pestana) -> QuerySet[Comprobante]:
+    """Los comprobantes de `empresa` que `quien` ve en `pestana`, cada uno con el nombre de su
+    proveedor (`proveedor`)."""
     return (
-        mostrados()
+        visibles(quien)
         .filter(pestana.filtro, empresa=empresa)
         .annotate(
             proveedor=Subquery(
@@ -126,11 +159,13 @@ def de(empresa: Empresa, pestana: Pestana) -> QuerySet[Comprobante]:
 
 @dataclass(frozen=True)
 class Relacionada:
-    """Una factura que relaciona un egreso o un complemento de pago: la guardada con su UUID, si
-    ya se subió."""
+    """Una factura que relaciona un egreso o un complemento de pago, por su UUID: la guardada, si
+    ya se subió y quien mira la ve. De una que se subió y no ve, solo el UUID (`subida`, sin
+    `factura`): ni su folio ni su liga."""
 
     uuid: str
     factura: Comprobante | None
+    subida: bool  # se subió, aunque quien mira no la vea
 
 
 @dataclass(frozen=True)
@@ -147,17 +182,19 @@ class EgresoOPago:
     de_su_pedido: cuadre.DeSuPedido | None
 
 
-def egresos_y_pagos(comprobantes: QuerySet[Comprobante]) -> list[EgresoOPago]:
+def egresos_y_pagos(quien, comprobantes: QuerySet[Comprobante]) -> list[EgresoOPago]:
     """Cada egreso o complemento de pago de `comprobantes`, con las facturas que relaciona, en su
-    orden y sin repetir, y el pedido de cada egreso con por qué no resta de él. Seis consultas
-    más, para todos, dos más por cada eslabón de una cadena de herencias que haga falta leer y una
-    más por cada eslabón de los de después que no venga en `comprobantes`
-    (`cuadre.de_su_pedido`)."""
+    orden y sin repetir (de las que `quien` no ve, solo el UUID), y el pedido de cada egreso con
+    por qué no resta de él. Seis consultas más, para todos, dos más por cada eslabón de una
+    cadena de herencias que haga falta leer y una más por cada eslabón de los de después que no
+    venga en `comprobantes` (`cuadre.de_su_pedido`)."""
     comprobantes = list(comprobantes.prefetch_related("relacionados", "documentos_pagados"))
     uuids = {c.pk: list(dict.fromkeys(_uuids_que_relaciona(c))) for c in comprobantes}
     guardadas = {
         f.uuid: f
-        for f in Comprobante.objects.filter(uuid__in={u for us in uuids.values() for u in us})
+        for f in Comprobante.objects.filter(
+            uuid__in={u for us in uuids.values() for u in us}
+        ).annotate(la_ve=Exists(visibles(quien).filter(pk=OuterRef("pk"))))
     }
     de_su_pedido = cuadre.de_su_pedido(
         c for c in comprobantes if c.tipo == TipoDeComprobante.EGRESO
@@ -165,7 +202,7 @@ def egresos_y_pagos(comprobantes: QuerySet[Comprobante]) -> list[EgresoOPago]:
     return [
         EgresoOPago(
             comprobante=c,
-            relaciona=[Relacionada(u, guardadas.get(u)) for u in uuids[c.pk]],
+            relaciona=[_relacionada(u, guardadas.get(u)) for u in uuids[c.pk]],
             importe=sum((d.importe_pagado for d in c.documentos_pagados.all()), Decimal(0))
             if c.tipo == TipoDeComprobante.COMPLEMENTO_DE_PAGO
             else c.importe_con_iva,
@@ -176,18 +213,25 @@ def egresos_y_pagos(comprobantes: QuerySet[Comprobante]) -> list[EgresoOPago]:
     ]
 
 
+def _relacionada(uuid: str, guardada: Comprobante | None) -> Relacionada:
+    """La de `uuid`: con la guardada si quien mira la ve (`la_ve`); si no, solo el UUID."""
+    if guardada is None:
+        return Relacionada(uuid, None, subida=False)
+    return Relacionada(uuid, guardada if guardada.la_ve else None, subida=True)
+
+
 def _uuids_que_relaciona(comprobante: Comprobante) -> list[str]:
     if comprobante.tipo == TipoDeComprobante.COMPLEMENTO_DE_PAGO:
         return [d.uuid_factura for d in comprobante.documentos_pagados.all()]
     return [r.uuid for r in comprobante.relacionados.all()]
 
 
-def siguiente(factura: Comprobante) -> Comprobante | None:
-    """La factura que espera (`_que_esperan`) que sigue a `factura` en la lista de su empresa (por
-    fecha de emisión), sin pasar por las canceladas ni las sustituidas; después de la última, la
-    primera. None si no queda otra que espere: no hay «Saltar»."""
+def siguiente(quien, factura: Comprobante) -> Comprobante | None:
+    """La factura que espera (`_que_esperan`) que sigue a `factura` en la lista de su empresa que
+    ve `quien` (por fecha de emisión), sin pasar por las canceladas ni las sustituidas; después
+    de la última, la primera. None si no queda otra que espere y `quien` vea: no hay «Saltar»."""
     otras = (
-        mostrados()
+        visibles(quien)
         .filter(_que_esperan(), empresa=factura.empresa_id)
         .exclude(pk=factura.pk)
         .order_by("fecha_emision", "pk")
@@ -205,8 +249,17 @@ def primera(lista: list[Comprobante]) -> Comprobante | None:
     return next((f for f in lista if _espera(f)), lista[0] if lista else None)
 
 
+def sin_comprobantes(quien, empresa: Empresa) -> list[Proveedor]:
+    """Los proveedores a los que `empresa` les emitió pedidos en obras donde `quien` liga
+    facturas (`acceso.LIGAN_FACTURAS`; en todas, si es el administrador: `acceso.SUBEN_FACTURAS`)
+    y de los que no llegan comprobantes (`proveedores.sin_comprobantes`), por nombre. Su RFC
+    vacío dice el motivo: sin él, le falta el RFC; con él, la validación del administrador. Es de
+    la empresa, no de lo que `quien` ve de ella: no depende de sus comprobantes."""
+    obras = None if acceso.SUBEN_FACTURAS.en_alguna(quien) else acceso.LIGAN_FACTURAS.obras(quien)
+    return list(proveedores.sin_comprobantes(empresa, obras))
+
+
 def mostrados() -> QuerySet[Comprobante]:
-    """Los comprobantes que muestra, de cualquier empresa y pestaña: los de proveedores
-    registrados (`proveedores.comprobantes`). Las acciones de la bandeja buscan aquí el que se
-    pulsó."""
+    """Los comprobantes de proveedores registrados (`proveedores.comprobantes`), de cualquier
+    empresa y pestaña: los que ve el administrador (`visibles`)."""
     return proveedores.comprobantes()

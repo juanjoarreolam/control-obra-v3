@@ -270,12 +270,12 @@ class Fila:
 @dataclass(frozen=True)
 class LigaGeneral:
     """Una liga de «General»: sale si el usuario abre su familia en alguna obra, con la cuenta de
-    lo que espera ahí si la lleva (la misma para todos los que la abren)."""
+    lo que le espera ahí si la lleva (`cuenta(usuario)`: la de lo que él ve)."""
 
     texto: str
     ruta: str
     abre_en_alguna: Callable[[object], bool]
-    cuenta: Callable[[], int] | None = field(default=None, kw_only=True)
+    cuenta: Callable[[object], int] | None = field(default=None, kw_only=True)
     cuenta_de: str = field(default="", kw_only=True)  # qué cuenta, para los lectores de pantalla
     # Como en `Fila`: las pantallas de registros cuyas migas la nombran (los pagos de un pedido,
     # que vuelven a Pagos).
@@ -680,7 +680,7 @@ def contexto(request, obra_de_la_vista=None) -> dict:
                     liga.texto,
                     reverse(liga.ruta),
                     ruta=liga.ruta,
-                    cuenta=liga.cuenta() if liga.cuenta else 0,
+                    cuenta=liga.cuenta(usuario) if liga.cuenta else 0,
                     cuenta_de=liga.cuenta_de,
                     tambien=liga.tambien,
                 )
