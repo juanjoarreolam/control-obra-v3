@@ -162,11 +162,6 @@ urlpatterns = [
         views_pagos.revisar_estatus_del_pedido,
         name="revisar_estatus_del_pedido",
     ),
-    path(
-        "facturas/emisores/<str:rfc>/registrar/",
-        views_facturas.registrar_emisor,
-        name="registrar_emisor",
-    ),
     path("facturas/", views_facturas.bandeja, name="facturas"),
     path("facturas/subir/", views_facturas.subir_facturas, name="subir_facturas"),
     path("facturas/<int:pk>/ligar/", views_facturas.ligar_factura, name="ligar_factura"),

@@ -1,9 +1,10 @@
 """Sube a la app, por su entrada del script, las facturas del archivo que aún no le ha contestado.
 
 Van en envíos de a lo más `POR_ENVIO` (20), los comprobantes que la entrada acepta en uno. Una
-factura queda entregada cuando la app contesta su resultado (nueva, guardada sin mostrar, repetida
-o rechazada), y no se vuelve a enviar; salvo «por reintentar» (`SE_REINTENTAN`): la app no guardó
-nada de ella porque su receptor no es una empresa suya, casi siempre un alta que falta. Esa no
+factura queda entregada cuando la app contesta su resultado (nueva, repetida o rechazada), y no se
+vuelve a enviar; salvo «por reintentar» (`SE_REINTENTAN`): la app no guardó nada de ella porque
+su receptor no es una empresa suya (casi siempre un alta que falta) o su emisor no es un proveedor
+validado al que esa empresa le emitió algún pedido (ADR 0033). Esa no
 queda entregada, se reenvía en la corrida siguiente y cuenta como falla de la noche; la entrega la
 cuenta por la clave de la empresa (`Entrega.por_reintentar`), aparte de las fallas. Si la app no
 responde, lo que falta se reintenta en la corrida siguiente; si rechaza el token, no se reintenta
@@ -44,7 +45,7 @@ class Contestada:
     """Lo que la app contestó de un archivo del envío."""
 
     archivo: str  # su nombre, como se envió
-    que_paso: str  # nueva, sin_mostrar, repetida, rechazada o por_reintentar
+    que_paso: str  # nueva, repetida, rechazada o por_reintentar
     motivo: str = ""
 
 
@@ -139,7 +140,6 @@ def _envios(pendientes: list[Path]) -> list[list[Path]]:
 # que se cuenta.
 QUE_PASO = {
     "nueva": ("nueva", "nuevas"),
-    "sin_mostrar": ("guardada sin mostrar", "guardadas sin mostrar"),
     "repetida": ("repetida", "repetidas"),
     "rechazada": ("rechazada", "rechazadas"),
     "por_reintentar": ("por reintentar", "por reintentar"),

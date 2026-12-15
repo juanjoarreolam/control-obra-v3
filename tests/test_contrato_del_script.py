@@ -31,6 +31,8 @@ def test_el_script_envia_a_la_entrada_lo_que_ella_acepta():
 
 
 def test_el_script_conoce_cada_resultado_que_la_entrada_contesta():
+    # «Guardada sin mostrar» ya no existe (ADR 0033): lo que no cumple la regla no se guarda.
+    assert list(facturas.QuePaso.values) == ["nueva", "repetida", "rechazada", "por_reintentar"]
     assert list(subida.QUE_PASO) == list(facturas.QuePaso.values)
     # Y lo anota con el mismo nombre que la subida a mano.
     assert [uno for uno, _ in subida.QUE_PASO.values()] == [

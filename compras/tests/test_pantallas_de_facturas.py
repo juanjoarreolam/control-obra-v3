@@ -200,29 +200,25 @@ def test_con_el_almacenamiento_caido_cada_factura_dice_por_que_no_se_guardo(
     assert not Comprobante.objects.exists()
 
 
-def test_la_factura_de_un_emisor_sin_registrar_dice_guardada_sin_mostrar_y_se_guarda(
+def test_la_factura_de_un_emisor_que_no_es_proveedor_validado_dice_rechazada_y_no_se_guarda(
     client, admin, demo, archivos_en_memoria
 ):
-    sin_registrar = xml(
-        "ingreso", uuid="a7d2e4b9-1c3f-4e6a-8b5d-2f9c0e1a4b73", emisor="GOPJ800101AB3"
-    )
+    de_otro = xml("ingreso", uuid="a7d2e4b9-1c3f-4e6a-8b5d-2f9c0e1a4b73", emisor="GOPJ800101AB3")
     client.force_login(admin)
 
     respuesta = client.post(
-        reverse(URL), {"xml": [_xml("G77.xml", sin_registrar), _xml("A1532.xml", INGRESO)]}
+        reverse(URL), {"xml": [_xml("G77.xml", de_otro), _xml("A1532.xml", INGRESO)]}
     )
 
-    del_otro, registrada = (_texto(r) for r in elementos(respuesta.text, "[data-resultado]"))
+    del_otro, validada = (_texto(r) for r in elementos(respuesta.text, "[data-resultado]"))
     assert del_otro == (
-        "G77.xml Guardada sin mostrar El emisor no es un proveedor registrado "
-        "(RFC GOPJ800101AB3): se muestra en cuanto se registre. "
-        "Factura A1532 MARIA ROSALES GOMEZ Constructora Obra Demo"
+        "G77.xml Rechazada Su emisor no es un proveedor validado al que esa empresa le emitió "
+        "algún pedido."
     )
-    # La del proveedor registrado es nueva, sin motivo (control).
-    assert registrada == "A1532.xml Nueva Factura A1532 MARIA ROSALES GOMEZ Constructora Obra Demo"
-    guardada = Comprobante.objects.get(rfc_emisor="GOPJ800101AB3")
-    assert guardada.conceptos.count() == 2
-    assert archivos_en_memoria.objetos[guardada.xml] == sin_registrar
+    # La del proveedor validado es nueva, sin motivo (control).
+    assert validada == "A1532.xml Nueva Factura A1532 MARIA ROSALES GOMEZ Constructora Obra Demo"
+    assert not Comprobante.objects.filter(rfc_emisor="GOPJ800101AB3").exists()
+    assert list(archivos_en_memoria.objetos.values()) == [INGRESO]
 
 
 def test_el_administrador_sube_un_zip_tal_cual_y_ve_que_paso_con_cada_xml_de_adentro(

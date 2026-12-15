@@ -7,12 +7,10 @@ liga en alguna obra; desliga solo quien liga en la obra del pedido. «Saltar» e
 siguiente que espera: no cambia nada. «Revisar estatus» en el SAT lo pulsa quien ve el detalle:
 quien abre la bandeja. Cada quien ve en ella solo sus comprobantes (`bandeja.visibles`), y cada
 acción busca el suyo entre ellos: uno que no ve da 404, como uno que no hay, para que la dirección
-no sirva de atajo ni delate que existe. «Subir facturas», de todas las
-empresas a la vez: del
+no sirva de atajo ni delate que existe. «Subir facturas», de todas las empresas a la vez: del
 administrador (`acceso.SUBEN_FACTURAS`), que no se reparte entre roles; se llega desde la bandeja.
 Ahí mismo maneja el token del script. Con esa misma facultad ve, al pie de la bandeja, los
-emisores sin registrar y abre su alta como proveedor («Registrar como proveedor»), aunque no edite
-pedidos en ninguna obra.
+proveedores por validar, aunque no edite pedidos en ninguna obra.
 
 La entrada del script (ADR 0025) sube como «Subir facturas», sin sesión: con el token en la
 cabecera `Authorization: Bearer …`, y contesta en JSON.
@@ -29,7 +27,6 @@ from django.views.decorators.http import require_POST
 
 from compras import acceso, cuadre, facturas, proveedores, token_del_script
 from compras import bandeja as bandeja_de_facturas
-from compras.forms import FormularioDeProveedor
 from compras.models import (
     Comprobante,
     Empresa,
@@ -69,8 +66,6 @@ def bandeja(request):
         "sube": acceso.SUBEN_FACTURAS.en_alguna(quien),
         "liga": liga,  # en alguna obra: marca y regresa a por ligar
     }
-    if contexto["sube"]:  # al pie, solo para quien sube: los emisores sin registrar
-        contexto["sin_registrar"] = bandeja_de_facturas.sin_registrar()
     if contexto["sube"]:  # al pie, solo para el administrador: los proveedores por validar
         contexto["por_validar"] = list(proveedores.por_validar())
 
@@ -328,47 +323,6 @@ def _pantalla(request, **contexto):
             **contexto,
         },
     )
-
-
-def registrar_emisor(request, rfc):
-    """El alta como proveedor de un emisor sin registrar, con el RFC y el nombre de su factura
-    más reciente ya puestos. Es de quien ve los emisores sin registrar (`acceso.SUBEN_FACTURAS`),
-    aunque no edite pedidos en ninguna obra. Si el nombre ya es de un proveedor sin RFC, no se
-    rechaza: se le ofrece ponerle el RFC del emisor a ese proveedor (`ponerle_el_rfc` en lo que
-    envía), sin dar de alta otro. Al darlo de alta o ponerle el RFC vuelve a la bandeja, donde
-    sus facturas ya aparecen."""
-    acceso.exigir_que_suba_facturas(request.user)
-    emisor = next(iter(bandeja_de_facturas.sin_registrar(rfc)), None)
-    if emisor is None:
-        raise Http404
-    form = FormularioDeProveedor(
-        request.POST or None, initial={"nombre": emisor.nombre, "rfc": emisor.rfc}
-    )
-    sin_rfc = None
-    if request.method == "POST" and form.is_valid():
-        sin_rfc = proveedores.sin_rfc(form.cleaned_data["nombre"])
-        try:
-            if sin_rfc is None:
-                proveedor = proveedores.dar_de_alta(
-                    request.user,
-                    form.cleaned_data["nombre"],
-                    correo=form.cleaned_data["correo"],
-                    rfc=form.cleaned_data["rfc"],
-                )
-                hecho = f"{proveedor} dado de alta."
-            elif "ponerle_el_rfc" in request.POST:
-                proveedores.ponerle_el_rfc(request.user, sin_rfc, emisor.rfc)
-                hecho = f"{sin_rfc} ya tiene el RFC {emisor.rfc}."
-            else:  # se le ofrece ponerle el RFC
-                hecho = None
-        except proveedores.ProveedorRechazado as error:
-            form.add_error(error.campo, str(error))
-        else:
-            if hecho:
-                messages.success(request, hecho)
-                return redirect("compras:facturas")
-    contexto = {"emisor": emisor, "form": form, "sin_rfc": sin_rfc}
-    return render(request, "compras/registrar_emisor.html", contexto)
 
 
 @csrf_exempt  # sin sesión ni cookie: su defensa es el token

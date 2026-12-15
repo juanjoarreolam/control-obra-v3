@@ -1144,44 +1144,19 @@ def paginas() -> list[dict]:
     pag(
         "facturas",
         "emisores",
-        "Facturas de quien no es proveedor",
+        "La bandeja del administrador",
         "Administrador",
         [
             (
                 imagen("facturas", "administrador"),
-                "Cuenta <code>administrador</code>: dos emisores sin registrar, uno con 2 facturas "
-                "y otro con 1",
+                "Cuenta <code>administrador</code>: la misma bandeja de compras, con sus importes",
             )
         ],
-        "Revisa abajo los <b>Emisores sin registrar</b> y toca <b>Registrar como proveedor</b> en "
-        "los que sí lo son.",
-        "Sus facturas ya se guardaron, pero la bandeja no las muestra hasta que el emisor es "
-        "proveedor. Arriba, la misma bandeja de compras con sus importes; no liga: sin obras, no "
-        "ve los pedidos y solo puede saltar.",
-        nota="Solo el administrador ve los emisores sin registrar.",
-    )
-    pag(
-        "facturas",
-        "registrar",
-        "Registrar un emisor como proveedor",
-        "Administrador",
-        [
-            (
-                imagen("facturas", "registrar-emisor"),
-                "IANR810522KR3: 2 facturas guardadas sin mostrar; el nombre viene de la más "
-                "reciente",
-            ),
-            (
-                imagen("facturas", "ponerle-el-rfc"),
-                "«Blockera del Valle del Arboleda» ya era proveedor, sin RFC: la app ofrece "
-                "ponérselo",
-            ),
-        ],
-        "Corrige el nombre como se le conoce y toca <b>Dar de alta</b>.",
-        "Al darlo de alta, sus facturas aparecen por ligar en la bandeja. Si ya hay un proveedor "
-        "con ese nombre y sin RFC, no da de alta otro: ofrece <b>Ponerle el RFC</b>.",
-        nota="Si el proveedor que propone es otro, basta corregir el nombre y dar de alta.",
-        tipo="tip",
+        "Desde aquí sube las facturas que no lleguen por el script.",
+        "A la app solo llegan las facturas de un proveedor validado al que esa empresa le emitió "
+        "algún pedido; las demás no se guardan. No liga: sin obras, no ve los pedidos y solo "
+        "puede saltar.",
+        nota="Solo el administrador sube facturas.",
     )
     pag(
         "facturas",

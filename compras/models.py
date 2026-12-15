@@ -1439,7 +1439,8 @@ class Comprobante(ConFechasPuestas):
     sube con `compras.facturas`; lo que trae no se edita.
 
     La empresa sale de su RFC receptor al subirlo. El proveedor no se guarda: es el que tiene el
-    RFC del emisor, así que la factura de un emisor sin registrar aparece en cuanto se registra.
+    RFC del emisor; solo se sube si es un proveedor validado al que esa empresa le emitió algún
+    pedido (ADR 0033).
     Que esté sustituida o que reste de un pedido tampoco: sale de los relacionados al leer.
 
     Solo una factura tiene situación en la bandeja (por ligar, ligada a un pedido o «no es de
