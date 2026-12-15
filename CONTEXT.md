@@ -87,7 +87,7 @@ La rama de un lote de un prototipo sobre la que control de obra elige las partid
 
 **Por revisar**:
 La sección de Partidas de control donde control de obra revisa lo que las versiones del presupuesto le dejaron: los conceptos sin partida, las partidas pendientes para control de obra, cada una con su porqué y su salida, las retiradas y las posiciones sin partida en la rama modelo. Cada partida conserva su estado, pendiente para control de obra.
-_Avoid_: Pendientes (es lo que espera a cada usuario en todas sus obras)
+_Avoid_: Pendientes (es lo que espera la acción de cada usuario, en sus obras y fuera de ellas)
 
 **Posición**:
 Una partida de control de la rama modelo junto con sus réplicas en los demás lotes; quien requisita o saca material elige primero la posición y después los lotes. En un presupuesto sin lotes, cada partida de control es su propia posición. Se edita en su partida de la rama modelo o, si ahí no tiene, en la del primer lote del árbol que la tenga, que no se replica en lotes nuevos; la partida donde se edita es la que *manda* en la posición. Conserva su identidad aunque cambie la rama modelo, así que lo ligado a ella no cambia. Si todas sus partidas quedaron fuera de los lotes, quien requisita o saca material elige cuál; si tiene alguna en un lote, la que quedó fuera no se ofrece y la pantalla lo avisa.
@@ -257,7 +257,7 @@ Mensaje corto, sin montos, que la app manda a los usuarios de una obra que deben
 _Avoid_: Notificación, alerta
 
 **Pendientes**:
-Lo que espera la acción de un usuario, en todas sus obras: cada pendiente liga a una pantalla que su destinatario abre. Lo que una versión del presupuesto le deja a control de obra no entra: le llega en un aviso al publicarse y lo revisa en «Por revisar», en las partidas de control.
+Lo que espera la acción de un usuario, en sus obras y fuera de ellas (lo que no es de ninguna obra, como los proveedores por validar del administrador, va aparte, en «General»): cada pendiente liga a una pantalla que su destinatario abre. Lo que una versión del presupuesto le deja a control de obra no entra: le llega en un aviso al publicarse y lo revisa en «Por revisar», en las partidas de control.
 _Avoid_: Bandeja (a secas), tareas
 
 **Formulario**:

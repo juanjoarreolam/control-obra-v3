@@ -27,8 +27,9 @@ def inicio(request):
     ]
     contexto = {
         "pendientes": por_atender,
-        # La banda de la sección sin obra (`_banda_de_grupo.html`: su etiqueta y su lista).
-        "general": {"etiqueta": "General", "list": sin_obra},
+        # La sección sin obra, con la forma de un grupo de `{% regroup %}` para su banda
+        # (`_banda_de_grupo.html`: la etiqueta es su `grouper` y la cuenta, su `list`).
+        "general": {"grouper": "General", "list": sin_obra},
         "de_las_obras": por_atender[len(sin_obra) :],
         "obras": obras,
         "abiertas": {obra.pk for obra, _ in obras},
