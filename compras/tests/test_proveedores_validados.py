@@ -16,10 +16,11 @@ from zoneinfo import ZoneInfo
 import pytest
 from django.conf import settings
 from django.core.management import call_command
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from compras import empresas, pedidos, proveedores
-from compras.models import EstadoDePedido, Pedido, Proveedor
+from compras.models import Empresa, EstadoDePedido, Pedido, Proveedor
 from compras.tests.utiles import arboleda, pedido_de_cemento
 from cuentas.models import Cambio
 from obras.tests.utiles import crear_administrador, crear_obra, crear_usuario
@@ -439,6 +440,19 @@ def test_un_validado_con_el_rfc_vacio_no_da_par(alfa, cementos, torre, aceros_co
 
     assert proveedores.permite(ALFA, "") is False
     assert proveedores.pares_permitidos() == [(ALFA, ACEROS)]
+
+
+def test_una_empresa_no_se_queda_sin_rfc_ni_forzada_en_la_base(alfa, cementos, torre):
+    """`permite` no deja pasar un RFC de empresa vacío y `pares_permitidos` no lo filtra: dicen lo
+    mismo porque la base no guarda una empresa sin RFC (`empresa_con_rfc`)."""
+    _validado(cementos)
+    _pedido(alfa, cementos, torre)
+
+    with pytest.raises(IntegrityError, match="empresa_con_rfc"), transaction.atomic():
+        Empresa.objects.filter(pk=alfa.pk).update(rfc="")
+
+    assert proveedores.permite("", CEMENTOS) is False
+    assert proveedores.pares_permitidos() == [(ALFA, CEMENTOS)]  # control: el par sigue
 
 
 def test_sin_su_fecha_de_validacion_el_par_desaparece(alfa, cementos, torre, aceros_con_par):

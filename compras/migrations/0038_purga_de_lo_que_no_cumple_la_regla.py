@@ -113,7 +113,6 @@ def _permitido(apps) -> Exists:
         Pedido.objects.exclude(emitido_en=None)
         .exclude(proveedor__validado_en=None)
         .exclude(proveedor__rfc="")
-        .exclude(empresa__rfc="")
         .filter(empresa__rfc=OuterRef("empresa__rfc"), proveedor__rfc=OuterRef("rfc_emisor"))
     )
 
