@@ -20,6 +20,7 @@ from compras.models import (
     Comprobante,
     EstadoDePedido,
     Pedido,
+    Proveedor,
     SituacionDeLaFactura,
     TipoDeComprobante,
 )
@@ -491,6 +492,23 @@ def test_una_ya_guardada_sigue_repetida_sin_volver_a_consultar_el_sat(
 
     assert _resultados(script(("copia.xml", _cfdi(1, CEMENTOS, ALFA)))) == ["repetida"]
     assert len(sat_en_memoria.expresiones) == consultas == 1
+
+
+def test_una_ya_guardada_sigue_repetida_aunque_su_emisor_ya_no_cumpla_la_regla(
+    script, a_mano, con_pedido, cementos, archivos_en_memoria
+):
+    """«Repetida» se decide antes que la regla."""
+    script(("F1.xml", _cfdi(1, CEMENTOS, ALFA)))
+    # Forzado en la base: quitarle la validación con el servicio sacaría la factura de la app.
+    Proveedor.objects.filter(pk=cementos.pk).update(validado_en=None, validado_por=None)
+
+    assert _que_paso(script(("copia.xml", _cfdi(1, CEMENTOS, ALFA)))) == [("repetida", "")]
+    (copia,) = a_mano(("copia.xml", _cfdi(1, CEMENTOS, ALFA)))
+    assert copia.startswith("copia.xml Repetida ")
+    # Control: otra del mismo emisor, que la app no guarda, ya no cumple la regla.
+    assert _que_paso(script(("F2.xml", _cfdi(2, CEMENTOS, ALFA)))) == [("por_reintentar", REGLA)]
+    assert a_mano(("F2.xml", _cfdi(2, CEMENTOS, ALFA))) == [f"F2.xml Rechazada {REGLA}"]
+    assert list(Comprobante.objects.values_list("uuid", flat=True)) == [_uuid(1)]
 
 
 def test_la_regla_se_pregunta_antes_que_lo_que_no_cabe(
