@@ -1,7 +1,8 @@
 """La pantalla de los gastos indirectos en Pagos (spec #36, #53): quien entra a Pagos ve la lista de
 gastos de las obras que ve ahí, con el filtro por obra de Pagos, y quien tiene ahí «Registrar
 pagos» los captura, los corrige (también su obra, #74) y los quita. La pantalla pregunta lo mismo
-que el dominio: un envío a una obra donde no registra pagos responde 403.
+que el dominio: un envío a una obra donde no registra pagos responde 403. La captura lleva la marca
+del formulario abierto (ADR 0032; su doble envío, en `test_el_gasto_indirecto_una_vez.py`).
 
 Los datos están en `pagos.tests.casos_de_los_gastos_indirectos`: el reloj, en el miércoles 21 oct
 a las 10:00, hora de la app.
@@ -27,6 +28,7 @@ from pagos.tests.casos_de_los_gastos_indirectos import (
 from tests.a_la_hora import a_las
 from tests.elementos import elegida, elemento, elementos, mensajes, texto
 from tests.enviados import IDS, NO_SE_LEEN
+from tests.envio import PROTEGIDO, como_datos, lo_que_manda
 from tests.recargar_al_elegir import MARCA, TRAE_LO_MANDADO
 
 pytestmark = pytest.mark.django_db
@@ -57,7 +59,20 @@ def _enviar(client, usuario, obra, concepto, fecha, monto, url=URL):
     datos = {"concepto": concepto, "fecha": fecha.isoformat(), "monto": monto}
     if obra is not None:
         datos["obra"] = obra.pk
+    if url == URL:
+        datos |= _marca(client)
     return client.post(url, datos)
+
+
+def _marca(client) -> dict:
+    """La marca oculta de la captura recién abierta (su token), si a quien envía la pantalla le
+    pinta la captura; si no (no registra pagos en ninguna obra, o no entra a Pagos), nada: su envío
+    responde 403 antes de leerla."""
+    abierta = client.get(URL)
+    html = abierta.content.decode()
+    if abierta.status_code != 200 or "data-capturar-gasto" not in html:
+        return {}
+    return {"token": como_datos(lo_que_manda(html, PROTEGIDO))["token"]}
 
 
 def _renglones(html: str) -> list[dict]:
@@ -132,9 +147,10 @@ def test_c1_captura_la_renta_y_la_vigilancia_y_la_lista_de_arboleda_los_muestra(
 
 def test_al_capturar_lo_dice_y_regresa_a_la_lista_con_su_filtro(client, c):
     client.force_login(c.c1)
+    papeleria = {"concepto": "Papelería", "fecha": "2026-10-20", "monto": "99.00"}
     respuesta = client.post(
         f"{URL}?obra={c.arboleda.pk}",
-        {"obra": c.arboleda.pk, "concepto": "Papelería", "fecha": "2026-10-20", "monto": "99.00"},
+        {"obra": c.arboleda.pk, **papeleria, **_marca(client)},
         follow=True,
     )
 
