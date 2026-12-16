@@ -16,7 +16,7 @@ from nomina import previa
 from obras.asignaciones import asignar_rol
 from obras.tests.utiles import crear_administrador, crear_usuario
 from reportes.tests import accesos
-from tests.elementos import elementos
+from tests.elementos import elemento, elementos
 
 pytestmark = pytest.mark.django_db
 
@@ -56,7 +56,8 @@ def test_la_obra_muestra_ganado_y_real_por_tipo_con_la_nota_de_la_mano_de_obra(
     assert "Cuadre del almacén" in html
     assert "Pagado de pedidos, con IVA" in html
     assert muestra_monto(html, PREVIA)  # en mano de obra y en la nómina
-    assert muestra_monto(html, D("53691.74"))  # el presupuesto total, a centavos
+    # El presupuesto total, con la bolsa al centavo: 53,691.7332.
+    assert muestra_monto(elemento(html, "[data-total]"), D("53691.73"))
     assert "al 20/10/2026" in html
 
 

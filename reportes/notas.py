@@ -147,7 +147,8 @@ def de_la_obra(reporte) -> DeLaObra:
         ),
         redondeo_de_opus=(
             f"El total de Opus de los presupuestos vigentes es {pesos(reporte.importe_de_opus)}: "
-            "Opus redondea cada concepto, y el reporte suma su explosión."
+            "Opus redondea cada concepto, y el reporte suma su explosión con la bolsa de la obra "
+            "al centavo."
             + (
                 " El total del reporte lleva además los indirectos, que no son de Opus."
                 if reporte.indirectos
@@ -228,8 +229,9 @@ class PorSemana:
 
 
 def por_semana(reporte) -> PorSemana:
-    """A quien no ve la bolsa (`reporte.con_bolsa`), sus notas no la nombran. La de los
-    porcentajes nombra la bolsa de indirectos si la obra la lleva (`reporte.indirectos`)."""
+    """A quien no ve la bolsa (`reporte.con_bolsa`), sus notas no la nombran; a quien la ve, la de
+    los porcentajes dice que el presupuesto total lleva la bolsa al centavo. Nombra la bolsa de
+    indirectos si la obra la lleva (`reporte.indirectos`)."""
     sin_la_bolsa = "sin la bolsa, " if reporte.con_bolsa else ""
     lo_de_la_bolsa = ", lo recibido de la bolsa" if reporte.con_bolsa else ""
     y_lo_demas = (
@@ -237,6 +239,7 @@ def por_semana(reporte) -> PorSemana:
         f"{lo_de_la_bolsa}, lo recibido de indirectos (por fecha de recepción) y los gastos "
         "indirectos (por su fecha)"
     )
+    con_la_bolsa = " con la bolsa de la obra al centavo" if reporte.con_bolsa else ""
     mas_los_indirectos = " más la bolsa de indirectos" if reporte.indirectos is not None else ""
     return PorSemana(
         antes_de_la_app=ANTES_DE_LA_APP,
@@ -260,7 +263,7 @@ def por_semana(reporte) -> PorSemana:
             "El % físico de la obra es el ganado entre el importe de las partidas de control, "
             f"{sin_la_bolsa}{pesos(reporte.importe_de_las_partidas)}: la misma cuenta de Avance. "
             "El % de costo es el real entre el presupuesto total de la versión vigente"
-            f"{mas_los_indirectos}, {pesos(reporte.presupuesto)}."
+            f"{con_la_bolsa}{mas_los_indirectos}, {pesos(reporte.presupuesto)}."
         ),
     )
 
