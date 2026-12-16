@@ -56,7 +56,7 @@ siembras, las pruebas de la operación) no aparta nada.
 
 import datetime
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -379,20 +379,20 @@ def valuado(obra, al: datetime.date) -> Recibido:
     anterior y un día puede diferir un centavo de su cantidad por el precio. Lo que llegó de más
     cuenta a su precio, sin tope. El día es el local de la recepción o de la devolución. Dos
     consultas."""
-    bolsa: dict[datetime.date, Decimal] = defaultdict(lambda: CERO)
-    indirectos: dict[datetime.date, Decimal] = defaultdict(lambda: CERO)
-    for renglon in _netos(obra, al, BolsaDelArticulo.values):
-        del_dia = bolsa if renglon.bolsa == BolsaDelArticulo.OBRA else indirectos
+    bolsa_por_dia: dict[datetime.date, Decimal] = defaultdict(lambda: CERO)
+    indirectos_por_dia: dict[datetime.date, Decimal] = defaultdict(lambda: CERO)
+    for neto in _netos(obra, al, BolsaDelArticulo.values):
+        de_su_bolsa = bolsa_por_dia if neto.bolsa == BolsaDelArticulo.OBRA else indirectos_por_dia
         acumulado = antes = CERO
-        for dia, neto in sorted(renglon.por_dia.items()):
-            acumulado += neto
-            al_fin_del_dia = importe_al_centavo(acumulado, renglon.precio)
-            del_dia[dia] += al_fin_del_dia - antes
+        for dia, cantidad in sorted(neto.por_dia.items()):
+            acumulado += cantidad
+            al_fin_del_dia = importe_al_centavo(acumulado, neto.precio)
+            de_su_bolsa[dia] += al_fin_del_dia - antes
             antes = al_fin_del_dia
     return Recibido(
-        de_la_bolsa=sum(bolsa.values(), CERO),
-        bolsa_por_dia=_con_algo(bolsa),
-        indirectos_por_dia=_con_algo(indirectos),
+        de_la_bolsa=sum(bolsa_por_dia.values(), CERO),
+        bolsa_por_dia=_con_algo(bolsa_por_dia),
+        indirectos_por_dia=_con_algo(indirectos_por_dia),
     )
 
 
@@ -411,46 +411,50 @@ def valuado_por_articulo(
     carga (spec #36). Un pedido que junta varios artículos lleva a cada uno lo suyo, y un
     artículo en varios pedidos suma lo de cada renglón. Dos consultas."""
     recibido: dict[int, Decimal] = defaultdict(lambda: CERO)
-    for renglon in _netos(obra, al, [bolsa]):
-        neto = sum(renglon.por_dia.values(), CERO)
-        recibido[renglon.articulo] += importe_al_centavo(neto, renglon.precio)
+    for neto in _netos(obra, al, [bolsa]):
+        cantidad = sum(neto.por_dia.values(), CERO)
+        recibido[neto.articulo_pk] += importe_al_centavo(cantidad, neto.precio)
     return {articulo: importe for articulo, importe in recibido.items() if importe}
 
 
-@dataclass(frozen=True)
+@dataclass
 class _Neto:
-    """Lo llegado menos lo devuelto de un renglón de pedido de un artículo, por día local."""
+    """Lo llegado menos lo devuelto de un renglón de pedido de un artículo, por día local: lo va
+    llenando `_netos`."""
 
-    articulo: int
+    articulo_pk: int
     bolsa: str
     precio: Decimal
     por_dia: dict[datetime.date, Decimal]
 
 
-def _netos(obra, al: datetime.date, bolsas) -> list[_Neto]:
+def _netos(obra, al: datetime.date, bolsas: Iterable[str]) -> list[_Neto]:
     """Los renglones de pedido de los artículos de `bolsas` con algo llegado hasta `al`, cada uno
     con lo llegado menos lo devuelto hasta ese día por el día local de la recepción o de la
     devolución. Dos consultas, agrupadas por renglón y día: lo llegado y lo devuelto."""
     netos: dict[int, _Neto] = {}
-    for signo, filas, renglon, fecha in (
+    # De cada fila, la ruta a su renglón del pedido y a la fecha que le da el día.
+    for signo, filas, al_renglon, a_la_fecha in (
         (1, _llegado_hasta(obra, al), "renglon", "recepcion__recibida_en"),
         (-1, _devuelto_hasta(obra, al), "renglon__renglon", "devolucion__devuelta_en"),
     ):
-        por_dia = (
-            filas.filter(**{f"{renglon}__articulo__bolsa__in": bolsas})
-            .annotate(dia=TruncDate(fecha))
+        por_renglon_y_dia = (
+            filas.filter(**{f"{al_renglon}__articulo__bolsa__in": bolsas})
+            .annotate(dia=TruncDate(a_la_fecha))
             .order_by()
             .values_list(
-                renglon,
-                f"{renglon}__articulo",
-                f"{renglon}__articulo__bolsa",
-                f"{renglon}__precio",
+                al_renglon,
+                f"{al_renglon}__articulo",
+                f"{al_renglon}__articulo__bolsa",
+                f"{al_renglon}__precio",
                 "dia",
             )
             .annotate(cantidad_del_dia=Sum("cantidad"))
         )
-        for pk, articulo, bolsa, precio, dia, cantidad in por_dia:
-            neto = netos.setdefault(pk, _Neto(articulo, bolsa, precio, defaultdict(lambda: CERO)))
+        for renglon_pk, articulo_pk, bolsa, precio, dia, cantidad in por_renglon_y_dia:
+            neto = netos.setdefault(
+                renglon_pk, _Neto(articulo_pk, bolsa, precio, defaultdict(lambda: CERO))
+            )
             neto.por_dia[dia] += signo * cantidad
     return list(netos.values())
 

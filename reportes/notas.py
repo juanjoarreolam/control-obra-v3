@@ -111,7 +111,7 @@ class DeLaObra:
     cuadre: Bloque  # el del almacén: la última cifra es lo consumido
     pagado: Cifra  # lo pagado de pedidos, al lado del cuadre
     bolsa: Bloque | None  # None: quien pregunta no la ve
-    redondeo_de_opus: str | None  # si el total de Opus difiere de su explosión
+    redondeo_de_opus: str | None  # si el de Opus difiere de su explosión con la bolsa al centavo
     devengados: str  # bajo la tabla de los contratistas o, sin contratos, en su lugar
 
 

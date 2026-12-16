@@ -299,7 +299,7 @@ def de_la_obra(obra: Obra, al: datetime.date, *, con_bolsa: bool) -> DeLaObra:
     """`con_bolsa=False`, a quien no la ve: sin su renglón, así que el total va sin ella, y sin el
     total de Opus, que la trae."""
     presupuesto, ganado = _presupuesto_y_ganado(obra, al)
-    explotado = _explosion(obra, con_la_bolsa=False)
+    explotado, _ = _explosion(obra)
 
     consumo, faltante_inicial = _consumo(obra, al=al)
     compras_previas = previas.importes(obra, al)
@@ -738,7 +738,8 @@ def por_semana(obra: Obra, al: datetime.date, *, con_bolsa: bool) -> PorSemana:
     )
     de_indirectos = _indirectos(obra, cargado, con_bolsa=con_bolsa)
     indirectos = de_indirectos.presupuesto if de_indirectos else None
-    total = _explosion(obra, con_la_bolsa=con_bolsa) + (indirectos or CERO)
+    sin_la_bolsa, de_la_bolsa = _explosion(obra)
+    total = sin_la_bolsa + (de_la_bolsa if con_bolsa else CERO) + (indirectos or CERO)
     de_las_partidas = sum(entran.values(), CERO)
     filas = []
 
@@ -940,17 +941,17 @@ def _presupuesto_y_ganado(
     return presupuesto, ganado
 
 
-def _explosion(obra, *, con_la_bolsa: bool) -> Decimal:
-    """El importe explotado de los presupuestos vigentes enteros sin lo que va en `(%)mo` y, con
-    `con_la_bolsa`, más el total de la bolsa al centavo, de la misma explosión
-    (`bolsa.total_de`: sin leer lo comprometido ni explotar otra vez)."""
+def _explosion(obra) -> tuple[Decimal, Decimal]:
+    """De la explosión de los presupuestos vigentes enteros, leída una vez: su importe sin lo que
+    va en `(%)mo` y el total de la bolsa al centavo (`bolsa.total_de`, sin leer lo comprometido
+    ni explotar otra vez)."""
     explotados = [
         explotado
         for presupuesto in vigente.presupuestos(obra)
         for explotado in vigente.explosion_del_presupuesto(presupuesto)
     ]
     sin_la_bolsa = sum((e.importe for e in explotados if not e.insumo.es_porcentaje), CERO)
-    return sin_la_bolsa + (bolsa.total_de(explotados) if con_la_bolsa else CERO)
+    return sin_la_bolsa, bolsa.total_de(explotados)
 
 
 def _nomina(obra, al) -> Nomina:

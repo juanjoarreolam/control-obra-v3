@@ -499,7 +499,7 @@ def test_lo_que_vuelve_a_quedar_por_pedir_baja_el_importe_del_pedido(g, cemex, r
 
 
 def test_lo_pedido_contra_la_bolsa_la_compromete_sin_iva_y_avisa_si_la_rebasa(g, cemex, robledo):
-    # La bolsa del sintético es de 374.40288.
+    # La bolsa del sintético es de $374.40 (al centavo, de 374.40288).
     guantes = bolsa.pedir(g.residente, g.obra, "Guantes de carnaza", "par", D("10"))
     _cotizar(g, cemex, Precio(guantes, D("30")))
 

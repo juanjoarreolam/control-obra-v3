@@ -144,7 +144,7 @@ def test_lo_de_indirectos_no_rebasa_la_bolsa_de_la_obra_y_lo_de_la_bolsa_si(caso
 
     for quien in (g.direccion, otro_de_compras, g.compras):
         assert _rebasada(quien) == []
-    # Control: B-4 lleva lo comprometido a $420.00, sobre los $374.40288 de la bolsa.
+    # Control: B-4 lleva lo comprometido a $420.00, sobre los $374.40 de la bolsa.
     ca_3 = caso.pedido_de_b4(datos.botas(g))
     assert bolsa.de(g.obra).comprometido == D("420.00")
     assert _rebasada(g.direccion) == [f"{REBASADA} con el {ca_3}."]

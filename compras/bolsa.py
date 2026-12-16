@@ -84,7 +84,7 @@ class Bolsa:
 
     @property
     def total(self) -> Decimal:
-        return _al_centavo(sum((h.importe for h in self.herramientas), CERO))
+        return total_de(self.herramientas)
 
     @property
     def comprometido(self) -> Decimal:
@@ -114,8 +114,9 @@ def de(obra) -> Bolsa:
 
 def total_de(explotados: Iterable) -> Decimal:
     """El total de la bolsa de la obra de `explotados`, la explosión de sus presupuestos vigentes
-    (`vigente.explosion_del_presupuesto` de cada uno) que quien pregunta ya leyó: el mismo que
-    `de(obra).total`, sin leer lo comprometido ni explotar otra vez."""
+    (`vigente.explosion_del_presupuesto` de cada uno) que quien pregunta ya leyó, sin leer lo
+    comprometido ni explotar otra vez: lo que va en `(%)mo`, sumado y al centavo una sola vez.
+    `Bolsa.total` es este, de sus herramientas."""
     return _al_centavo(sum((i.importe for i in explotados if i.insumo.es_porcentaje), CERO))
 
 

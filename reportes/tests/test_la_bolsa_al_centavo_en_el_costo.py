@@ -21,10 +21,10 @@ import pytest
 from django.urls import reverse
 
 from compras import bolsa
-from compras.tests.utiles import arboleda
+from compras.tests.utiles import con_dos_presupuestos
 from cuentas.tests.montos import muestra_monto
 from obras import indirectos
-from presupuesto.tests.utiles import de_otro_archivo, publicar_sintetico, renglon_de_opus
+from presupuesto.tests.utiles import renglon_de_opus
 from reportes import costo
 from reportes.tests import accesos
 from reportes.tests import test_costo as base
@@ -104,9 +104,9 @@ def test_el_visor_del_presupuesto_sigue_sumando_la_explosion_entera(client, g):
     raiz = renglon_de_opus(g.presupuesto, 1)  # la raíz del sintético
     client.force_login(g.direccion)
 
-    pantalla = client.get(reverse("presupuesto:explosion", args=[g.presupuesto.pk, raiz.pk]))
+    pantalla = client.get(reverse("presupuesto:explosion", args=[g.presupuesto.pk, raiz.pk])).text
 
-    assert muestra_monto(pantalla, D("53691.74"))
+    assert muestra_monto(elemento(pantalla, "[data-total]"), D("53691.74"))
     assert not muestra_monto(pantalla, D("53691.73"))
     # Control: el reporte de la misma obra sí lleva la bolsa al centavo.
     assert _del_total(_pantalla(client, g.direccion, "reportes:obra", g.obra)) == "$53,691.73"
@@ -115,9 +115,7 @@ def test_el_visor_del_presupuesto_sigue_sumando_la_explosion_entera(client, g):
 @pytest.fixture
 def cumbres():
     """Cumbres, con el sintético y el de otro archivo: su bolsa es 748.80576, que da $748.81."""
-    g = arboleda(obra="Cumbres")
-    publicar_sintetico(g.obra, de_otro_archivo())
-    return g
+    return con_dos_presupuestos()
 
 
 def test_con_dos_presupuestos_la_bolsa_se_redondea_una_vez_en_las_dos_vistas(client, cumbres):

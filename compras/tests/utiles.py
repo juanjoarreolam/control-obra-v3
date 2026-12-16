@@ -124,6 +124,14 @@ def arboleda(
     return Arboleda(obra, presupuesto, **usuarios)
 
 
+def con_dos_presupuestos(obra: str = "Cumbres") -> Arboleda:
+    """`arboleda` con un segundo presupuesto, el sintético de otro archivo: su bolsa es
+    2 × 374.40288 = 748.80576, que da $748.81."""
+    g = arboleda(obra=obra)
+    publicar_sintetico(g.obra, de_otro_archivo())
+    return g
+
+
 def pedido_de_cemento_en_kilos(
     g: Arboleda,
     proveedor,
