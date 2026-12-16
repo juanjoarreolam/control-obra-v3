@@ -17,9 +17,9 @@ from django.urls import reverse
 
 from cuentas import doble_envio
 from obras.models import Aviso
-from pagos import bolsa_de_indirectos
+from pagos import bolsa_de_indirectos, gastos_indirectos
 from pagos.models import GastoIndirecto
-from pagos.tests.casos_de_los_gastos_indirectos import RENTA, VIGILANCIA, Gastos, dia
+from pagos.tests.casos_de_los_gastos_indirectos import RENTA, con_la_vigilancia
 from tests import hilos
 from tests.elementos import mensajes_con_su_nivel
 from tests.envio import envio_al_abrir
@@ -27,18 +27,12 @@ from tests.envio import envio_al_abrir
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
 URL = reverse("pagos:gastos_indirectos")
-YA_SE_HABIA_ENVIADO = (
-    "Ese formulario ya se había enviado: no se capturó otro gasto indirecto. Para capturar otro, "
-    "abre el formulario de nuevo.",
-    "info",
-)
+YA_SE_HABIA_ENVIADO = (doble_envio.YA_SE_HABIA_ENVIADO + gastos_indirectos.OTRO_GASTO, "info")
 
 
 @pytest.fixture
 def c(time_machine):
-    casos = Gastos(time_machine, con_gastos=False)
-    casos.capturar(casos.c1, casos.arboleda, VIGILANCIA, dia(10, 14), "850.50")
-    return casos
+    return con_la_vigilancia(time_machine)
 
 
 @pytest.fixture

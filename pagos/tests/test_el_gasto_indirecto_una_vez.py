@@ -14,13 +14,21 @@ Disponible de Arboleda: $2,364.54. Los dos envíos a la vez, en
 from decimal import Decimal as D
 
 import pytest
+from django.forms import ModelChoiceField
 from django.urls import reverse
 
+from cuentas import doble_envio
 from cuentas.models import FormularioEnviado
 from obras.models import AvisoRecibido
-from pagos import bolsa_de_indirectos
+from pagos import bolsa_de_indirectos, gastos_indirectos
 from pagos.models import GastoIndirecto
-from pagos.tests.casos_de_los_gastos_indirectos import RENTA, VIGILANCIA, Gastos, dia
+from pagos.tests.casos_de_los_gastos_indirectos import (
+    RENTA,
+    VIGILANCIA,
+    Gastos,
+    con_la_vigilancia,
+    dia,
+)
 from pagos.tests.test_aviso_de_rebase_de_indirectos import _avisos_tras
 from tests.elementos import elemento, mensajes_con_su_nivel, texto
 from tests.enviar_una_vez import CAMPO, MARCA, SCRIPT
@@ -31,24 +39,21 @@ pytestmark = pytest.mark.django_db
 URL = reverse("pagos:gastos_indirectos")
 
 CAPTURADA = (f"Gasto indirecto «{RENTA}» capturado en Arboleda.", "success")
-YA_SE_HABIA_ENVIADO = (
-    "Ese formulario ya se había enviado: no se capturó otro gasto indirecto. Para capturar otro, "
-    "abre el formulario de nuevo.",
-    "info",
-)
-CADUCO = "El formulario caducó: vuelve a abrirlo."
+# «Ese formulario ya se había enviado: no se capturó otro gasto indirecto. Para capturar otro, abre
+# el formulario de nuevo.»
+YA_SE_HABIA_ENVIADO = (doble_envio.YA_SE_HABIA_ENVIADO + gastos_indirectos.OTRO_GASTO, "info")
+CADUCO = doble_envio.CADUCO
 REBASADA = f"La bolsa de indirectos quedó rebasada con el gasto indirecto «{RENTA}»."
 OBLIGATORIO = "Este campo es obligatorio."
 AUN_NO_LLEGA = "El 22/10/2026 aún no llega: el gasto indirecto se captura ya pagado."
 EN_CERO = "El monto del gasto indirecto debe ser mayor que cero."
 MEDIO_CENTAVO = "El monto del gasto indirecto va a centavos: con dos decimales a lo más."
+OPCION_NO_VALIDA = str(ModelChoiceField.default_error_messages["invalid_choice"])
 
 
 @pytest.fixture
 def c(time_machine):
-    casos = Gastos(time_machine, con_gastos=False)
-    casos.capturar(casos.c1, casos.arboleda, VIGILANCIA, dia(10, 14), "850.50")
-    return casos
+    return con_la_vigilancia(time_machine)
 
 
 def _lista(obra) -> str:
@@ -79,6 +84,13 @@ def _en_la_captura(respuesta) -> str:
     assert respuesta.status_code == 200
     assert not respuesta.redirect_chain
     return texto(elemento(respuesta.content.decode(), "[data-capturar-gasto]"))
+
+
+def _bajo_la_obra(respuesta) -> str:
+    """Lo que la captura, pintada otra vez con su rechazo, dice bajo la obra."""
+    _en_la_captura(respuesta)
+    captura = elemento(respuesta.content.decode(), "[data-capturar-gasto]")
+    return texto(elemento(captura, "#id_obra_error"))
 
 
 def _gastos(obra) -> list[tuple[str, D]]:
@@ -203,8 +215,7 @@ def test_el_mismo_formulario_sin_obra_lo_rechaza_el_formulario(client, c):
 
     respuesta = _enviada(client, {**envio, "obra": [""]})
 
-    _en_la_captura(respuesta)
-    assert respuesta.context["form"].errors["obra"] == [OBLIGATORIO]
+    assert _bajo_la_obra(respuesta) == OBLIGATORIO
     assert "Ese formulario ya se había enviado" not in respuesta.content.decode()
     assert len(_gastos(c.arboleda)) == 2
 
@@ -252,11 +263,11 @@ def test_dos_formularios_abiertos_aparte_con_la_misma_renta_capturan_las_dos(cli
     assert len(_gastos(c.arboleda)) == 3
 
 
-# Sin la marca, con una ilegible, con la de otro formulario o con la de otra obra: «caducó».
+# Sin token, con uno ilegible, con el de otro formulario o con el de otra obra: «caducó».
 
 
-@pytest.mark.parametrize("token", [None, "no-es-un-token"], ids=["sin-marca", "ilegible"])
-def test_sin_marca_o_con_una_ilegible_caduco_y_no_se_captura(client, c, token):
+@pytest.mark.parametrize("token", [None, "no-es-un-token"], ids=["sin-token", "ilegible"])
+def test_sin_token_o_con_uno_ilegible_caduco_y_no_se_captura(client, c, token):
     envio = _abierta(client, c.c1, c.arboleda)
     if token is None:
         del envio["token"]
@@ -269,7 +280,7 @@ def test_sin_marca_o_con_una_ilegible_caduco_y_no_se_captura(client, c, token):
     assert _gastos(c.arboleda) == [(VIGILANCIA, D("850.50"))]
 
 
-def test_la_marca_de_los_pagos_de_un_pedido_caduco(client, time_machine):
+def test_el_token_de_los_pagos_de_un_pedido_caduco(client, time_machine):
     c = Gastos(time_machine, con_gastos=False, con_el_pedido=True)
     pagos_de_ca1 = reverse("compras:pagos_del_pedido", args=[c.ca1.pk])
     client.force_login(c.c1)
@@ -281,7 +292,7 @@ def test_la_marca_de_los_pagos_de_un_pedido_caduco(client, time_machine):
     assert CADUCO in _en_la_captura(respuesta)
     assert _gastos(c.arboleda) == []
     assert sorted(c.ca1.pagos.values_list("monto", flat=True)) == [D("100.00"), D("1000.00")]
-    # Control: con su propia marca, la captura sí entra.
+    # Control: con su propio token, la captura sí entra.
     assert _en_la_lista(_enviada(client, _abierta(client, c.c1, c.arboleda)), c.arboleda) == [
         CAPTURADA
     ]
@@ -305,8 +316,7 @@ def test_una_obra_ilegible_o_que_no_existe_la_rechaza_el_formulario(client, c, o
 
     respuesta = _enviada(client, {**envio, "obra": [obra]})
 
-    _en_la_captura(respuesta)
-    assert "obra" in respuesta.context["form"].errors
+    assert _bajo_la_obra(respuesta) == OPCION_NO_VALIDA
     assert "Ese formulario ya se había enviado" not in respuesta.content.decode()
     assert len(_gastos(c.arboleda)) == 2
 
@@ -343,14 +353,14 @@ def test_v_que_solo_ve_pagos_no_tiene_la_captura_ni_su_marca_ni_el_script(client
     assert SCRIPT.search(de_c1)
 
 
-# Corregir un gasto sigue como hoy: sin marca y fija un valor.
+# Corregir un gasto sigue como hoy: sin token y fija un valor.
 
 
 def _corregir(gasto) -> str:
     return reverse("pagos:gasto_indirecto", args=[gasto.pk])
 
 
-def test_c2_corrige_la_renta_a_1300_sin_marca_y_ningun_formulario_queda_apartado(client, c):
+def test_c2_corrige_la_renta_a_1300_sin_token_y_ningun_formulario_queda_apartado(client, c):
     renta = c.capturar(c.c1, c.arboleda, RENTA, dia(10, 5), "1200.00")
     client.force_login(c.c2)
     envio = como_datos(

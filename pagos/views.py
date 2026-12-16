@@ -167,7 +167,7 @@ def gastos_indirectos(request):
     envia = request.method == "POST"
     registra = acceso.GASTOS_INDIRECTOS.exigir_en_alguna(request.user, envia=envia)
     obra = _elegido(request, "obra", Obra)
-    enviada = _exigir_la_obra_enviada(request) if envia else None
+    enviada = _obra_enviada_con_permiso(request) if envia else None
     respuesta = _preguntar(request, enviada)
     if isinstance(respuesta, doble_envio.YaSeEnvio):
         return _ya_capturado(request, enviada)
@@ -275,7 +275,7 @@ def _corregir(request, form, gasto: GastoIndirecto) -> GastoIndirecto | None:
     """Corrige `gasto` con lo que envía el formulario: el corregido, o None si el formulario o el
     dominio lo rechazan (y entonces el formulario dice por qué). 403 si lo pasa a una obra donde no
     registra pagos, antes de leer lo demás."""
-    _exigir_la_obra_enviada(request)
+    _obra_enviada_con_permiso(request)
     if not form.is_valid():
         return None
     datos = form.cleaned_data
@@ -301,7 +301,7 @@ def _corregir(request, form, gasto: GastoIndirecto) -> GastoIndirecto | None:
     return corregido
 
 
-def _exigir_la_obra_enviada(request) -> Obra | None:
+def _obra_enviada_con_permiso(request) -> Obra | None:
     """La obra que envía el formulario, o None si no envía una que se lea y exista; 403 si es una
     donde `request.user` no registra pagos."""
     if (pedida := enviados.elegido(Obra.objects, request.POST.get("obra"))) is not None:
