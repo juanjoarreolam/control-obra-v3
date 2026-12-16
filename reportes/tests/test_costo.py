@@ -11,7 +11,8 @@ sin `(%)mo`:
   `(%)mo`, 28.80096.
 
 Los tres edificios: materiales y equipo 40,837.2372, mano de obra 12,480.096 y bolsa
-374.40288; 53,691.73608 en total. El cemento se pide a 4 el kilo: 200 el bulto.
+374.40288; 53,691.73608 la explosión entera. El reporte suma la bolsa al centavo, $374.40: su
+total es 53,691.7332. El cemento se pide a 4 el kilo: 200 el bulto.
 """
 
 import datetime
@@ -180,7 +181,7 @@ def test_ganado_y_real_por_tipo_de_insumo_coinciden_con_lo_calculado_a_mano(arma
         "Subcontrato": (0, 0, D("1750")),
     }
     assert (reporte.bolsa.presupuesto, reporte.bolsa.ganado, reporte.bolsa.real) == (
-        D("374.40288"),
+        D("374.40"),
         None,
         D("120"),
     )
@@ -188,14 +189,14 @@ def test_ganado_y_real_por_tipo_de_insumo_coinciden_con_lo_calculado_a_mano(arma
     assert reporte.sin_partida.ganado is None
     total = reporte.total
     assert (total.presupuesto, total.ganado, total.real) == (
-        D("53691.73608"),
+        D("53691.7332"),
         D("7773.1111"),
         D("15375"),
     )
     assert total.diferencia == D("7601.8889")
     # Opus redondea cada concepto: su total del sintético (Cimentación en 13,360.80) no es la
-    # explosión.
-    assert (reporte.importe_de_opus, reporte.redondeo_de_opus) == (D("53690.40"), D("-1.33608"))
+    # explosión con la bolsa al centavo.
+    assert (reporte.importe_de_opus, reporte.redondeo_de_opus) == (D("53690.40"), D("-1.3332"))
     assert round(total.desviacion, 4) == D("97.7973")  # % de la diferencia sobre el ganado
 
 
@@ -237,7 +238,7 @@ def test_contratistas_bolsa_y_nomina_tienen_enfrente_lo_suyo(armada):
         D("7000"),
         D("10000"),
     )
-    assert (reporte.bolsa.presupuesto, reporte.bolsa.real) == (D("374.40288"), D("120"))
+    assert (reporte.bolsa.presupuesto, reporte.bolsa.real) == (D("374.40"), D("120"))
 
 
 def test_lo_registrado_o_validado_despues_del_corte_no_cuenta(
@@ -321,9 +322,9 @@ def test_lo_que_no_cubre_ninguna_partida_de_control_va_en_su_renglon_sin_la_bols
 
     # Cimentación de los tres edificios (40,083.73608) sin su `(%)mo` (86.40288), que es bolsa.
     assert reporte.sin_partida.presupuesto == D("39997.3332")
-    assert reporte.bolsa.presupuesto == D("374.40288")
+    assert reporte.bolsa.presupuesto == D("374.40")
     assert _por_tipo(reporte)["Materiales y equipo"][0] == D("3720")
-    assert reporte.total.presupuesto == D("53691.73608")
+    assert reporte.total.presupuesto == D("53691.7332")
 
 
 def test_los_trabajos_a_precio_alzado_son_el_subcontrato(archivos_en_memoria):

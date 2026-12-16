@@ -852,7 +852,8 @@ CENTAVO = Decimal("0.01")
 
 def importe_al_centavo(cantidad: Decimal, precio: Decimal) -> Decimal:
     """`cantidad` a `precio` (sin IVA), al centavo con la mitad hacia arriba: el importe de un
-    renglón de pedido, lo mismo en el pedido que en su PDF y en el pedido nuevo."""
+    renglón de pedido, lo mismo en el pedido que en su PDF, en el pedido nuevo y en lo recibido
+    de la bolsa de la obra y de indirectos (`recepciones.valuado` y `valuado_por_articulo`)."""
     return (cantidad * precio).quantize(CENTAVO, ROUND_HALF_UP)
 
 

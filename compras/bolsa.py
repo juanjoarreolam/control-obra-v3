@@ -1,6 +1,8 @@
 """Bolsa de la obra: monto para herramienta menor, equipo de seguridad y lo no presupuestado.
 
     de(obra) -> Bolsa(total, comprometido, disponible, rebasada, herramientas)
+    total_de(explotados) -> Decimal       # el total, de la explosión que ya se leyó, sin leer
+                                         # lo comprometido (el reporte de costo por semana)
     pedir(quien, obra, descripcion, unidad, cantidad, nota="", bolsa=OBRA)
                                          -> ArticuloDeLaBolsa («B-n»), de la bolsa de la obra o
                                             de la de indirectos (`BolsaDelArticulo`)
@@ -20,17 +22,20 @@ lo regresa a por pedir cuando el pedido ya no lo pide. Bloquea el artículo igua
 su fila.
 
 El total es la suma del importe explotado de los insumos en `(%)mo` (que aportan importe y no
-cantidad) de los presupuestos vigentes de la obra: cambia solo al publicar una versión. Una
-bolsa por obra, sin partida ni lote.
+cantidad) de los presupuestos vigentes de la obra, redondeada al centavo una sola vez con la
+mitad hacia arriba, como el de la bolsa de indirectos: cambia solo al publicar una versión. El
+disponible es ese total menos lo comprometido, también al centavo y sin «-0.00», y la bolsa está
+rebasada si es negativo: se juzga a centavos, así que menos de medio centavo bajo cero no la
+rebasa y un centavo de más sí. Una bolsa por obra, sin partida ni lote.
 
 Los artículos de indirectos (spec #36) se piden, se cancelan y se rechazan aquí como los de la
 bolsa de la obra, con la misma numeración y la marca de su bolsa, pero no cuentan en ella: ni en
 lo comprometido, ni en su aviso de rebase. La bolsa de indirectos que cargan vive en `pagos`.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
 from django.db.models import Max, QuerySet
@@ -40,6 +45,7 @@ from django.utils import timezone
 from compras.acceso import BOLSA
 from compras.models import ArticuloDeLaBolsa, BolsaDelArticulo, EstadoDeRenglon
 from cuentas.acciones import Accion
+from cuentas.pesos import CENTAVO
 from obras import avisos
 from obras.models import Obra
 from presupuesto import vigente
@@ -78,7 +84,7 @@ class Bolsa:
 
     @property
     def total(self) -> Decimal:
-        return sum((h.importe for h in self.herramientas), CERO)
+        return total_de(self.herramientas)
 
     @property
     def comprometido(self) -> Decimal:
@@ -86,7 +92,7 @@ class Bolsa:
 
     @property
     def disponible(self) -> Decimal:
-        return self.total - self.comprometido
+        return _al_centavo(self.total - self.comprometido)
 
     @property
     def rebasada(self) -> bool:
@@ -104,6 +110,20 @@ def de(obra) -> Bolsa:
         ]
     comprometido = {nombre: fuente(obra) for nombre, fuente in COMPROMETIDO.items()}
     return Bolsa(obra, herramientas, comprometido)
+
+
+def total_de(explotados: Iterable) -> Decimal:
+    """El total de la bolsa de la obra de `explotados`, la explosión de sus presupuestos vigentes
+    (`vigente.explosion_del_presupuesto` de cada uno) que quien pregunta ya leyó, sin leer lo
+    comprometido ni explotar otra vez: lo que va en `(%)mo`, sumado y al centavo una sola vez.
+    `Bolsa.total` es este, de sus herramientas."""
+    return _al_centavo(sum((i.importe for i in explotados if i.insumo.es_porcentaje), CERO))
+
+
+def _al_centavo(importe: Decimal) -> Decimal:
+    """A centavos, con la mitad hacia arriba; lo que redondea a cero, sin signo (se le suma
+    cero: «-0.00» pasa a «0.00»)."""
+    return importe.quantize(CENTAVO, rounding=ROUND_HALF_UP) + CERO
 
 
 class BolsaRechazada(Exception):

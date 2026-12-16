@@ -8,8 +8,9 @@ previas, la nómina previa, el consumo previo del inventario inicial y lo que lo
 traían estimado.
 
 Misma obra que `test_costo`. Por lote, sin `(%)mo`: Muros 4,440 y Cimentación 13,332.4444, y
-53,317.3332 las seis partidas; el presupuesto total de los tres edificios es 53,691.73608, con la
-bolsa. El cemento se recibe a 200 el bulto.
+53,317.3332 las seis partidas; el presupuesto total de los tres edificios es 53,691.7332, con la
+bolsa al centavo ($374.40; la explosión entera es 53,691.73608). El cemento se recibe a 200 el
+bulto.
 """
 
 import datetime
@@ -45,7 +46,7 @@ cabo, rh = base.cabo, base.rh
 
 MARTES_6 = datetime.date(2026, 10, 6)  # en la semana del lunes 5
 LUNES_13 = datetime.date(2026, 10, 13)
-TOTAL = D("53691.73608")
+TOTAL = D("53691.7332")
 
 
 @pytest.fixture
@@ -112,7 +113,7 @@ def test_cada_semana_lleva_lo_suyo_con_acumulados_desde_antes_de_la_app(por_sema
     ultima = reporte.filas[-1]
     assert ultima.diferencia == D("5670") - D("3330")
     assert reporte.presupuesto == TOTAL
-    # 7,773.1111 de 53,317.3332, sin la bolsa, y 13,175 de 53,691.73608, con ella.
+    # 7,773.1111 de 53,317.3332, sin la bolsa, y 13,175 de 53,691.7332, con ella al centavo.
     assert (round(ultima.fisico, 4), round(ultima.de_costo, 4)) == (D("14.5790"), D("24.5382"))
     assert round(reporte.filas[0].fisico, 4) == D("6.2515")  # 3,333.1111 de 53,317.3332
 
