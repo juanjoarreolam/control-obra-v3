@@ -20,7 +20,14 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from almacen.unidades import Cantidad
-from compras import autorizacion_del_pedido, comparativo, pagos, pedidos, recepciones
+from compras import (
+    autorizacion_del_pedido,
+    comparativo,
+    lo_que_volvio,
+    pagos,
+    pedidos,
+    recepciones,
+)
 from compras.acceso import PAGOS, PEDIDOS
 from compras.forms_pedidos import FormularioDePedido
 from compras.insumo_del_pedido import InsumoDelPedido, insumos_del_pedido
@@ -286,11 +293,11 @@ def rechazar_pedido(request, pk):
     if not _autoriza(request.user, elegido):
         raise PermissionDenied
     try:
-        pedidos.rechazar(request.user, elegido, request.POST.get("motivo", ""))
+        regresos = pedidos.rechazar(request.user, elegido, request.POST.get("motivo", ""))
     except pedidos.PedidoRechazado as error:
         messages.error(request, str(error))
     else:
-        messages.success(request, "Pedido rechazado: lo pedido volvió a quedar por pedir.")
+        messages.success(request, lo_que_volvio.mensaje(lo_que_volvio.RECHAZAR, regresos))
     return redirect("compras:pedido", pk=elegido.pk)
 
 
@@ -299,14 +306,14 @@ def cancelar_pedido(request, pk):
     elegido = get_object_or_404(Pedido, pk=pk)
     PEDIDOS.exigir(request.user, elegido.obra, envia=True)
     try:
-        por_ligar = pedidos.cancelar(request.user, elegido, request.POST.get("motivo", ""))
+        cancelado = pedidos.cancelar(request.user, elegido, request.POST.get("motivo", ""))
     except pedidos.PedidoRechazado as error:
         messages.error(request, str(error))
     else:
         messages.success(
             request,
-            "Pedido cancelado: lo pedido volvió a quedar por pedir."
-            + _volvieron_a_por_ligar([f.folio_mostrado for f in por_ligar]),
+            lo_que_volvio.mensaje(lo_que_volvio.CANCELAR, cancelado.regresos)
+            + _volvieron_a_por_ligar([f.folio_mostrado for f in cancelado.por_ligar]),
         )
     return redirect("compras:pedido", pk=elegido.pk)
 
