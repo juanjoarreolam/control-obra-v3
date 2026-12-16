@@ -8,12 +8,13 @@ Uso (en las pruebas de cualquier app):
     assert not muestra_monto(respuesta_de_quien_no_ve, monto)
 
 Usa montos llamativos y con centavos (p. ej. Decimal("987654.32")) que no puedan aparecer por
-casualidad.
+casualidad. `MENOS` es el signo menos con que se pinta un monto negativo, no el guion.
 """
 
 import re
 from decimal import Decimal
 
+MENOS = "\N{MINUS SIGN}"
 _ESPACIOS_DUROS = chr(0xA0) + chr(0x202F)  # el de no separación y el angosto
 _MILES = rf"[\s,.{_ESPACIOS_DUROS}]?"  # opcional, entre grupos de tres dígitos
 _DECIMAL = r"[.,]"  # obligatorio antes de los centavos

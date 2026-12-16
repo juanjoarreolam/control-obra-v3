@@ -15,9 +15,9 @@ from compras import bolsa, empresas, proveedores
 from compras.models import EstadoDeRenglon
 from compras.pedidos import PedidoRechazado, Renglon
 from compras.pedidos import crear as crear_pedido
-from compras.tests.utiles import arboleda
+from compras.tests.utiles import arboleda, con_dos_presupuestos
 from cuentas.acciones import Accion
-from cuentas.tests.montos import muestra_monto
+from cuentas.tests.montos import MENOS, muestra_monto
 from obras import avisos
 from obras.tests.utiles import (
     asignar,
@@ -175,17 +175,23 @@ def test_sin_rebasarla_no_avisa(g, pedidos, comprometido):
     assert _textos(g.direccion) == []
 
 
-def _pedir_a_la_bolsa(g, precio: str):
-    """Compras pide al proveedor 1 pieza de un artículo de la bolsa de la obra a `precio`."""
-    llaves = bolsa.pedir(g.residente, g.obra, "Juego de llaves", "pieza", D("1"))
+def _cemex_y_robledo(g):
+    """El proveedor y la empresa de los pedidos de estas pruebas."""
     cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
     robledo = empresas.dar_de_alta(
         crear_administrador(), "Constructora Robledo", clave="CA", rfc="CAA010101AB1"
     )
+    return cemex, robledo
+
+
+def _pedir_a_la_bolsa(g, precio: str):
+    """Compras pide al proveedor 1 pieza de un artículo de la bolsa de la obra a `precio`."""
+    llaves = bolsa.pedir(g.residente, g.obra, "Juego de llaves", "pieza", D("1"))
+    cemex, robledo = _cemex_y_robledo(g)
     return crear_pedido(g.compras, g.obra, cemex, robledo, [Renglon(llaves, D("1"), D(precio))])
 
 
-def _al_lado(client, quien, g) -> tuple[str, str, list[str]]:
+def _lo_que_lee(client, quien, g) -> tuple[str, str, list[str]]:
     """Lo que `quien` lee en la pantalla de la bolsa: el disponible de arriba, el de al lado del
     total y las etiquetas «Rebasada»."""
     client.force_login(quien)
@@ -199,22 +205,20 @@ def _al_lado(client, quien, g) -> tuple[str, str, list[str]]:
 
 
 def test_un_pedido_por_todo_el_total_al_centavo_no_rebasa_la_bolsa(client, g):
+    # Este caso no distingue el redondeo: con el total sin redondear le quedarían 0.00288, que
+    # también se leen «$0.00». Es el control de los de Cumbres, que sí lo distinguen.
     _pedir_a_la_bolsa(g, "374.40")  # el total de Arboleda, al centavo (de 374.40288)
 
     for quien in (g.compras, g.direccion):
-        assert _al_lado(client, quien, g) == ("Disponible $0.00", "$0.00", [])
+        assert _lo_que_lee(client, quien, g) == ("Disponible $0.00", "$0.00", [])
     assert _textos(g.direccion) == []
-
-
-MENOS = "\N{MINUS SIGN}"
 
 
 @pytest.fixture
 def cumbres():
-    """Cumbres, con dos presupuestos sintéticos (el sintético y el de otro archivo): su bolsa es
+    """Cumbres, con dos presupuestos sintéticos (`utiles.con_dos_presupuestos`): su bolsa es
     748.80576, que da $748.81. Otro de compras también recibe el aviso de rebase."""
-    g = arboleda(obra="Cumbres")
-    publicar_sintetico(g.obra, de_otro_archivo())
+    g = con_dos_presupuestos()
     otro_de_compras = crear_usuario("compras2")
     asignar(otro_de_compras, "compras", g.obra)
     return g, otro_de_compras
@@ -226,7 +230,7 @@ def test_un_pedido_por_el_total_que_redondea_hacia_arriba_no_rebasa_ni_avisa(cli
 
     _pedir_a_la_bolsa(g, "748.81")  # sin redondear, el disponible sería -0.00424
 
-    assert _al_lado(client, g.compras, g) == ("Disponible $0.00", "$0.00", [])
+    assert _lo_que_lee(client, g.compras, g) == ("Disponible $0.00", "$0.00", [])
     assert _textos(g.direccion) == []
     assert _textos(otro_de_compras) == []
 
@@ -236,7 +240,7 @@ def test_un_pedido_un_centavo_sobre_el_total_la_rebasa_y_avisa_sin_montos(client
 
     pedido = _pedir_a_la_bolsa(g, "748.82")
 
-    assert _al_lado(client, g.compras, g) == (
+    assert _lo_que_lee(client, g.compras, g) == (
         f"Disponible {MENOS}$0.01",
         f"{MENOS}$0.01 (rebasada)",
         ["Rebasada"],
@@ -281,10 +285,7 @@ def test_compras_rechaza_con_motivo_y_quien_pidio_recibe_aviso(g):
 def test_al_pedirlo_al_proveedor_queda_pedido_y_ya_no_se_cancela(g):
     guantes = bolsa.pedir(g.residente, g.obra, "Guantes", "par", D("12"))
     casco = bolsa.pedir(g.residente, g.obra, "Casco", "pieza", D("3"))
-    cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
-    robledo = empresas.dar_de_alta(
-        crear_administrador(), "Constructora Robledo", clave="CA", rfc="CAA010101AB1"
-    )
+    cemex, robledo = _cemex_y_robledo(g)
 
     def pedir_los_guantes():
         crear_pedido(g.compras, g.obra, cemex, robledo, [Renglon(guantes, D("12"), D("30"))])
@@ -300,10 +301,7 @@ def test_al_pedirlo_al_proveedor_queda_pedido_y_ya_no_se_cancela(g):
 
 def test_pedido_en_parte_ya_no_se_cancela_ni_se_rechaza(g):
     guantes = bolsa.pedir(g.residente, g.obra, "Guantes", "par", D("12"))
-    cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
-    robledo = empresas.dar_de_alta(
-        crear_administrador(), "Constructora Robledo", clave="CA", rfc="CAA010101AB1"
-    )
+    cemex, robledo = _cemex_y_robledo(g)
     crear_pedido(g.compras, g.obra, cemex, robledo, [Renglon(guantes, D("6"), D("30"))])
 
     with pytest.raises(bolsa.BolsaRechazada, match="pedido en parte"):

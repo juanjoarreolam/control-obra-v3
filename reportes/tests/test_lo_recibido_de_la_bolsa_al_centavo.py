@@ -12,7 +12,6 @@ $33.3334, un renglón que vale $100.00 (3 × 33.3334 son 100.0002).
 import datetime
 import re
 from decimal import Decimal as D
-from html import unescape
 
 import pytest
 from django.db import connection
@@ -23,7 +22,7 @@ from obras import avisos
 from reportes.tests import test_costo as base
 from reportes.tests.test_excel import _filas, _libro
 from reportes.tests.test_reporte_de_la_bolsa import ARTICULOS, _tabla, _url, _url_del_excel
-from tests.elementos import elemento, elementos
+from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -37,9 +36,13 @@ def _octubre(dia: int) -> datetime.date:
     return datetime.date(2026, 10, dia)
 
 
-class Pedido:
-    """Un pedido de la bolsa y lo que pasa con él. Cada entrega y cada devolución va a las 9 h de
-    la obra del día que se da (o a la hora en UTC que se da), y el reloj vuelve a hoy."""
+LUNES = (5, 12, 19)  # los de octubre, que abren las semanas de la obra
+
+
+class Entregas:
+    """Lo que llega y se devuelve de un pedido de la bolsa (`pedido`). Cada entrega y cada
+    devolución va a las 9 h de la obra del día que se da (o a la hora en UTC que se da), y el
+    reloj vuelve a hoy."""
 
     def __init__(self, g, almacenista, foto, time_machine, pedido):
         self.g, self.almacenista, self.foto = g, almacenista, foto
@@ -91,7 +94,7 @@ def pedir(g, almacenista, cemex, robledo, foto, time_machine):
     """Compras pide a Cemex, el jueves 1, los renglones dados: [(artículo, cantidad, precio)] o
     con el excedente y su motivo al final."""
 
-    def pedido(*renglones) -> Pedido:
+    def pedido(*renglones) -> Entregas:
         base._el_dia(time_machine, _octubre(1))
         creado = pedidos.crear(
             g.compras,
@@ -110,7 +113,7 @@ def pedir(g, almacenista, cemex, robledo, foto, time_machine):
             ],
         )
         base._el_dia(time_machine, HOY)
-        return Pedido(g, almacenista, foto, time_machine, creado)
+        return Entregas(g, almacenista, foto, time_machine, creado)
 
     return pedido
 
@@ -127,17 +130,13 @@ def tres_pza(pedir, conectores):
     return pedir((conectores, "3", "33.3334"))
 
 
-def _texto(html: str) -> str:
-    return " ".join(unescape(re.sub(r"<[^>]+>", " ", html)).split())
-
-
 def _recibido(html: str) -> str:
-    return _texto(elemento(html, "[data-etiqueta=Recibido]"))
+    return texto(elemento(html, "[data-etiqueta=Recibido]"))
 
 
-def _pesos(texto: str) -> D:
-    """Un monto de la pantalla («$1,234.56», o con el signo menos delante) como Decimal."""
-    return D(texto.replace("\N{MINUS SIGN}", "-").replace("$", "").replace(",", ""))
+def _monto(leido: str) -> D:
+    """Un monto leído en la pantalla («$1,234.56», o con el signo menos delante) como Decimal."""
+    return D(leido.replace("\N{MINUS SIGN}", "-").replace("$", "").replace(",", ""))
 
 
 class Pantalla:
@@ -155,7 +154,7 @@ class Pantalla:
         self.articulos = [
             (
                 re.search(r"B-\d+", fila)[0],
-                _texto(elemento(fila, "[data-etiqueta=Pedido]")),
+                texto(elemento(fila, "[data-etiqueta=Pedido]")),
                 _recibido(fila),
             )
             for fila in elementos(html, "[data-articulo-de-la-bolsa]")
@@ -181,12 +180,12 @@ def pantalla(client, g):
 def test_tres_entregas_una_por_semana_valen_el_subtotal_y_cada_semana_lo_suyo(
     tres_pza, conectores, pantalla
 ):
-    for lunes in (5, 12, 19):
+    for lunes in LUNES:
         tres_pza.llegan({conectores: "1"}, _octubre(lunes))
 
     reporte = pantalla()
 
-    # Hoy dicen $33.33 tres veces.
+    # Antes de la spec #94 decían $33.33 tres veces.
     assert reporte.semanas == [("05/10", "$33.33"), ("12/10", "$33.34"), ("19/10", "$33.33")]
     assert reporte.total == "$100.00"
     assert reporte.articulos == [("B-1", "$100.00", "$100.00")]
@@ -217,7 +216,7 @@ def test_las_tres_juntas_valen_lo_mismo_en_su_semana(tres_pza, conectores, panta
 def test_lo_de_una_semana_pasada_no_cambia_con_la_fecha(
     tres_pza, conectores, pantalla, al, semanas, total
 ):
-    for lunes in (5, 12, 19):
+    for lunes in LUNES:
         tres_pza.llegan({conectores: "1"}, _octubre(lunes))
 
     reporte = pantalla(al)
@@ -277,7 +276,7 @@ def test_una_devolucion_parcial_baja_lo_recibido_al_centavo_y_las_filas_suman_el
 
     reporte = pantalla()
 
-    # Hoy las filas suman $66.66 contra un pie de $66.67.
+    # Antes de la spec #94, las filas sumaban $66.66 contra un pie de $66.67.
     assert reporte.semanas == [("05/10", "$33.33"), ("12/10", "$0.00"), ("19/10", "$33.34")]
     assert reporte.total == "$66.67"
     # Lo devuelto vuelve a quedar por pedir: lo pedido baja a 2 pza, igual que lo recibido.
@@ -362,14 +361,14 @@ def de_las_pijas(pedir, pijas, brocas):
 
 
 def _suma_por_articulo(reporte: Pantalla) -> D:
-    return sum((_pesos(recibido) for *_, recibido in reporte.articulos), D(0))
+    return sum((_monto(recibido) for *_, recibido in reporte.articulos), D(0))
 
 
 def test_las_pijas_de_un_renglon_una_por_semana_valen_lo_que_ese_renglon(
     de_las_pijas, pijas, pantalla
 ):
     primero, _ = de_las_pijas
-    for lunes in (5, 12, 19):
+    for lunes in LUNES:
         primero.llegan({pijas: "1"}, _octubre(lunes))
 
     reporte = pantalla()
@@ -377,7 +376,7 @@ def test_las_pijas_de_un_renglon_una_por_semana_valen_lo_que_ese_renglon(
     assert reporte.semanas == [("05/10", "$1.01"), ("12/10", "$1.00"), ("19/10", "$1.01")]
     assert reporte.articulos == [("B-1", "$6.04", "$3.02"), ("B-2", "$176.80", "$0.00")]
     assert reporte.total == "$3.02"
-    assert _suma_por_articulo(reporte) == _pesos(reporte.total)
+    assert _suma_por_articulo(reporte) == _monto(reporte.total)
 
 
 def test_una_pija_de_cada_pedido_vale_lo_suyo_en_cada_renglon(de_las_pijas, pijas, pantalla):
@@ -390,7 +389,7 @@ def test_una_pija_de_cada_pedido_vale_lo_suyo_en_cada_renglon(de_las_pijas, pija
     assert reporte.articulos == [("B-1", "$6.04", "$2.02"), ("B-2", "$176.80", "$0.00")]
     assert reporte.semanas[0] == ("05/10", "$2.02")
     assert reporte.total == "$2.02"
-    assert _suma_por_articulo(reporte) == _pesos(reporte.total)
+    assert _suma_por_articulo(reporte) == _monto(reporte.total)
 
 
 # El Excel dice las mismas cifras que la pantalla.
@@ -399,7 +398,7 @@ def test_una_pija_de_cada_pedido_vale_lo_suyo_en_cada_renglon(de_las_pijas, pija
 def test_el_excel_dice_lo_recibido_por_semana_y_por_articulo_al_centavo(
     client, g, tres_pza, conectores
 ):
-    for lunes in (5, 12, 19):
+    for lunes in LUNES:
         tres_pza.llegan({conectores: "1"}, _octubre(lunes))
     client.force_login(g.compras)
 
@@ -457,7 +456,7 @@ def test_la_nota_de_las_semanas_dice_que_van_al_centavo_como_su_pedido(
 
     html = pantalla().html
 
-    assert _texto(elemento(html, "[data-n-de-las-semanas]")) == NOTA_DE_LAS_SEMANAS
+    assert texto(elemento(html, "[data-nota-de-las-semanas]")) == NOTA_DE_LAS_SEMANAS
 
 
 def test_sin_nada_recibido_a_la_fecha_no_sale_la_nota_de_las_semanas(
@@ -467,7 +466,7 @@ def test_sin_nada_recibido_a_la_fecha_no_sale_la_nota_de_las_semanas(
 
     html = pantalla(_octubre(3)).html
 
-    assert _texto(elemento(html, "[data-sin-recibido]")) == (
+    assert texto(elemento(html, "[data-sin-recibido]")) == (
         "No se ha recibido nada de la bolsa al 03/10/2026."
     )
-    assert elementos(html, "[data-n-de-las-semanas]") == []
+    assert elementos(html, "[data-nota-de-las-semanas]") == []

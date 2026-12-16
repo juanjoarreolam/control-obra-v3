@@ -31,12 +31,13 @@ from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
 
-# Lo comprometido, llamativo para buscarlo; la bolsa del sintético es 374.40288, y su total, al
-# centavo, $374.40.
+# Lo comprometido, llamativo para buscarlo. La herramienta menor del sintético (lo que va en
+# `(%)mo`) suma 374.40288, y el total de su bolsa, al centavo, es $374.40.
 COMPROMETIDO = D("987654.32")
-TOTAL = D("374.40288")
+HERRAMIENTA = D("374.40288")
+TOTAL = D("374.40")
 # La del sintético tras `modificado_en_opus` (Edificio 3 sin «Muros», Edificio 1 con otro muro).
-TOTAL_MODIFICADO = D("302.40288")
+HERRAMIENTA_MODIFICADA = D("302.40288")
 
 
 @pytest.fixture
@@ -98,14 +99,14 @@ def test_quien_no_debe_ver_montos_de_la_bolsa_no_los_ve_en_la_bolsa(client, g, p
     for quien_ve in (g.compras, g.direccion):
         client.force_login(quien_ve)
         pantalla = client.get(_bolsa(g))
-        assert muestra_monto(pantalla, TOTAL.quantize(D("0.01")))
+        assert muestra_monto(pantalla, TOTAL)
         assert muestra_monto(pantalla, COMPROMETIDO)
     for quien_no in (g.residente, control):
         client.force_login(quien_no)
         pantalla = client.get(_bolsa(g))
         assert pantalla.status_code == 200
         assert "Guantes" in pantalla.text
-        assert not muestra_monto(pantalla, TOTAL.quantize(D("0.01")))
+        assert not muestra_monto(pantalla, TOTAL)
         assert not muestra_monto(pantalla, COMPROMETIDO)
 
 
@@ -170,14 +171,22 @@ def test_quien_no_ve_montos_de_la_bolsa_no_ve_el_disponible_rebasado(client, g, 
     assert [texto(e) for e in elementos(html, "[data-rebasada]")] == ["Rebasada"]
 
 
-def test_compras_ve_el_total_de_la_bolsa_al_centavo(client, g, pedidos):
-    pedidos[g.obra.pk] = D("100.40288")
+@pytest.mark.parametrize(
+    "comprometido",
+    [
+        "100.40288",  # 374.40 - 100.40288 = 273.99712, al centavo
+        # 374.40 - 100.39788 = 274.00212, al centavo. Con el total sin redondear, el disponible
+        # sería 274.005, que se lee «$274.01».
+        "100.39788",
+    ],
+)
+def test_compras_ve_el_total_de_la_bolsa_al_centavo(client, g, pedidos, comprometido):
+    pedidos[g.obra.pk] = D(comprometido)
     client.force_login(g.compras)
 
     html = client.get(_bolsa(g)).text
 
     assert texto(elemento(html, "[data-total-de-la-bolsa]")) == "$374.40"
-    # 374.40 - 100.40288 = 273.99712, al centavo.
     assert texto(elemento(html, "[data-disponible]")) == "Disponible $274.00"
 
 
@@ -198,14 +207,14 @@ def test_quien_no_debe_ver_montos_de_la_bolsa_no_ve_la_herramienta_en_porcentaje
 
     client.force_login(g.compras)
     pantalla = client.get(url)
-    assert muestra_monto(pantalla, TOTAL.quantize(D("0.01")))
+    assert muestra_monto(pantalla, HERRAMIENTA.quantize(D("0.01")))
     assert muestra_monto(pantalla, D("53691.74"))  # el importe de todo
 
     client.force_login(g.residente)
     pantalla = client.get(url)
     assert muestra_monto(pantalla, cemento)  # sí ve costos
     assert "Herramienta menor" in pantalla.text
-    assert not muestra_monto(pantalla, TOTAL.quantize(D("0.01")))
+    assert not muestra_monto(pantalla, HERRAMIENTA.quantize(D("0.01")))
     assert not muestra_monto(pantalla, D("53691.74"))  # restándole todo lo demás daría la bolsa
 
 
@@ -342,5 +351,5 @@ def test_el_desglose_del_total_lista_los_presupuestos_en_el_orden_comun(client):
     ]
     # Control: el total es el de los cuatro, tres con la bolsa del sintético y «Accesos» con
     # la suya.
-    total = (3 * TOTAL + TOTAL_MODIFICADO).quantize(D("0.01"))
+    total = (3 * HERRAMIENTA + HERRAMIENTA_MODIFICADA).quantize(D("0.01"))
     assert muestra_monto(elemento(html, "[data-total-de-la-bolsa]"), total)

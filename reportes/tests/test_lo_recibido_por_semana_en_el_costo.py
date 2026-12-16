@@ -25,8 +25,6 @@ pytestmark = pytest.mark.django_db
 _hoy, g, pedir, _octubre = base._hoy, base.g, de_la_bolsa.pedir, de_la_bolsa._octubre
 almacenista, cemex, robledo, foto = base.almacenista, base.cemex, base.robledo, base.foto
 
-LUNES = (5, 12, 19)
-
 
 def _semanas(client, quien, obra) -> list[tuple[str, str, str]]:
     """Las semanas del reporte por semana que ve `quien`, sin la de antes de la app: el día y mes
@@ -55,7 +53,7 @@ def _articulo(g, que: str, cantidad: str, de: str):
 
 def _una_por_semana(pedir, articulo) -> None:
     del_pedido = pedir((articulo, "3", "33.3334"))
-    for lunes in LUNES:
+    for lunes in de_la_bolsa.LUNES:
         del_pedido.llegan({articulo: "1"}, _octubre(lunes))
 
 
@@ -66,7 +64,7 @@ def test_las_semanas_de_lo_recibido_de_la_bolsa_suman_el_real_de_la_vista_de_la_
 
     semanas = _semanas(client, g.direccion, g.obra)
 
-    # Hoy: $33.33 tres veces, y $99.99 acumulados.
+    # Antes de la spec #94: $33.33 tres veces, y $99.99 acumulados.
     assert semanas == [
         ("05/10", "$33.33", "$33.33"),
         ("12/10", "$33.34", "$66.67"),
@@ -79,26 +77,19 @@ def test_las_semanas_de_lo_recibido_de_la_bolsa_suman_el_real_de_la_vista_de_la_
 
 def test_control_de_obra_no_ve_lo_recibido_de_la_bolsa_en_ninguna_semana(client, g, pedir):
     _una_por_semana(pedir, _articulo(g, "Conectores de cobre", "3", BolsaDelArticulo.OBRA))
-
-    semanas = _semanas(client, base._control(g), g.obra)
-
-    assert not {"$33.33", "$33.34"} & set(_reales(semanas))
-    assert _reales(_semanas(client, g.direccion, g.obra))  # control: dirección sí las ve
-
-
-def test_lo_de_indirectos_si_lo_ve_control_de_obra_y_direccion_lo_suma_a_la_bolsa(client, g, pedir):
-    _una_por_semana(pedir, _articulo(g, "Conectores de cobre", "3", BolsaDelArticulo.OBRA))
+    # El control: lo de indirectos sí lo ve, así que sus semanas no salen vacías.
     cafe = _articulo(g, "Café para la oficina", "1", BolsaDelArticulo.INDIRECTOS)
     pedir((cafe, "1", "10.00")).llegan({cafe: "1"}, _octubre(12))
 
     de_control = _semanas(client, base._control(g), g.obra)
     de_direccion = _semanas(client, g.direccion, g.obra)
 
+    assert not {"$33.33", "$33.34"} & set(_reales(de_control))
     assert [(semana, real) for semana, real, _ in de_control] == [
         ("12/10", "$10.00"),
         ("19/10", "$0.00"),
     ]
-    assert not {"$33.33", "$33.34"} & set(_reales(de_control))
+    # Dirección suma lo de indirectos a lo de la bolsa.
     assert _reales(de_direccion) == ["$33.33", "$43.34", "$33.33"]
 
 
@@ -106,5 +97,5 @@ def test_lo_recibido_de_indirectos_una_por_semana_va_igual_para_los_dos(client, 
     _una_por_semana(pedir, _articulo(g, "Garrafones de agua", "3", BolsaDelArticulo.INDIRECTOS))
 
     for quien in (base._control(g), g.direccion):
-        # Hoy: $33.33 tres veces.
+        # Antes de la spec #94: $33.33 tres veces.
         assert _reales(_semanas(client, quien, g.obra)) == ["$33.33", "$33.34", "$33.33"], quien

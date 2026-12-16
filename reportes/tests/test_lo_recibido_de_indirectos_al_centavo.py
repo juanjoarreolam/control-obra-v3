@@ -21,6 +21,7 @@ from django.urls import reverse
 
 from compras import bolsa, pedidos
 from compras.models import BolsaDelArticulo
+from cuentas.tests.montos import MENOS
 from pagos import gastos_indirectos
 from pagos.tests.casos_de_lo_recibido_de_indirectos import Recibidos
 from pagos.tests.casos_de_los_gastos_indirectos import VIGILANCIA, dia
@@ -29,8 +30,6 @@ from tests.a_la_hora import a_las
 from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
-
-MENOS = "\N{MINUS SIGN}"
 
 
 @pytest.fixture
@@ -92,7 +91,7 @@ def _del_articulo(html: str, que: str) -> tuple[str, str]:
 @pytest.mark.parametrize(
     ("m3", "recibido", "disponible", "a_quienes"),
     [
-        # Hoy: -$0.002925, «Rebasada» y aviso.
+        # Antes de la spec #94: -$0.002925, «Rebasada» y aviso.
         ("0.375", "$462.96", "$0.00", set()),
         # Control: 0.3751 m3 sí la rebasan.
         ("0.3751", "$463.09", f"{MENOS}$0.13", TODOS),
@@ -130,7 +129,7 @@ def test_tres_renglones_que_suman_un_centavo_mas_la_rebasan_y_avisan(client, c):
     avisos = _avisos_tras(lambda: c.recibir(pedido))
 
     html = _consulta(client, c.d, c.arboleda)
-    # 388.18 + 388.18 + 388.19; hoy sumarían $1,164.54 sin rebase.
+    # 388.18 + 388.18 + 388.19; antes de la spec #94 sumaban $1,164.54 sin rebase.
     assert [_del_articulo(html, que)[1] for que, *_ in TRES_ARTICULOS] == [
         "$388.18",
         "$388.18",
@@ -160,7 +159,7 @@ def test_con_la_vigilancia_un_centavo_menor_los_tres_renglones_no_la_rebasan(cli
 @pytest.mark.parametrize(
     ("precio", "recibido", "disponible", "a_quienes"),
     [
-        # Hoy rebasa por -$0.004.
+        # Antes de la spec #94 la rebasaba por -$0.004.
         ("1164.5440", "$1,164.54", "$0.00", set()),
         ("1164.5450", "$1,164.55", f"{MENOS}$0.01", TODOS),
     ],
@@ -184,7 +183,7 @@ def test_la_mitad_del_centavo_sube(client, c, precio, recibido, disponible, a_qu
 @pytest.mark.parametrize(
     ("papeleria", "tras_la_segunda", "al_final", "a_quienes"),
     [
-        # Hoy la tercera deja -$0.0002, «Rebasada» y aviso.
+        # Antes de la spec #94, la tercera dejaba -$0.0002, «Rebasada» y aviso.
         ("1064.54", "$33.33", "$0.00", set()),
         # Control: un centavo más de papelería, y la tercera sí la rebasa.
         ("1064.55", "$33.32", f"{MENOS}$0.01", TODOS),
@@ -251,7 +250,7 @@ def test_el_real_de_indirectos_va_al_centavo_vea_o_no_la_bolsa_de_la_obra(client
     de_direccion = _reporte_de_costo(client, c.d, c.arboleda)
     de_control = _reporte_de_costo(client, control, c.arboleda)
 
-    # La renta, la vigilancia y los tres renglones: hoy $3,215.04.
+    # La renta, la vigilancia y los tres renglones; antes de la spec #94, $3,215.04.
     assert _real(de_direccion, "data-renglon-de-indirectos") == "$3,215.05"
     assert _real(de_control, "data-renglon-de-indirectos") == "$3,215.05"
     assert elementos(de_control, "[data-renglon-de-la-bolsa]") == []
