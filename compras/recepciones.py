@@ -4,7 +4,8 @@
             directo_al_frente=(), token=None) -> Recepcion
     formulario_de_recibir(pedido) -> doble_envio.Formulario   # Recibir de ese pedido, en el
                                                               # registro común
-    cerrar_con_faltante(quien, pedido, motivo="")   # lo que no llegó vuelve a quedar por pedir
+    cerrar_con_faltante(quien, pedido, motivo="") -> [Regreso]   # lo que no llegó vuelve a
+                                                    # quedar por pedir, salvo el excedente
     recibido(pedido) -> {renglon_de_pedido_pk: Decimal}   # en la unidad de cada renglón,
                                                           # menos lo devuelto al proveedor
     recibido_de_varios(pedidos) -> {renglon_de_pedido_pk: Decimal}   # lo mismo, en 2 consultas
@@ -188,11 +189,14 @@ def formulario_de_recibir(pedido: Pedido) -> doble_envio.Formulario:
 
 
 @transaction.atomic
-def cerrar_con_faltante(quien, pedido: Pedido, motivo: str = "") -> None:
+def cerrar_con_faltante(quien, pedido: Pedido, motivo: str = "") -> list[comprometido.Regreso]:
     """Compras da por terminado un pedido emitido que ya tiene recepciones: lo que no llegó
     vuelve a quedar por pedir en su requisición o artículo de la bolsa (`comprometido.regresar`,
     en un solo lote), salvo lo que era excedente del pedido, y deja de contar en el pedido (baja
-    su importe y su saldo por pagar). Quién puede lo decide la vista (`EDITAR_PEDIDOS`)."""
+    su importe y su saldo por pagar). Contesta lo que contestó `comprometido.regresar`: por
+    renglón, lo que dejó de contar y lo que de eso volvió a su origen (lo demás era su excedente
+    del pedido), para decirlo (`lo_que_volvio`). Quién puede lo decide la vista
+    (`EDITAR_PEDIDOS`)."""
     bloquear(pedido)
     if pedido.estado != EstadoDePedido.EMITIDO:
         raise RecepcionRechazada(
@@ -205,8 +209,9 @@ def cerrar_con_faltante(quien, pedido: Pedido, motivo: str = "") -> None:
         for renglon, llegado in _con_recibido(pedido)
         if (faltante := por_recibir(renglon, llegado)) > 0
     ]
-    comprometido.regresar(faltantes)
+    regresos = comprometido.regresar(faltantes)
     _cerrar(quien, pedido, (motivo or "").strip())
+    return regresos
 
 
 def prefijo_de_fotos(pedido: Pedido) -> str:
