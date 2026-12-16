@@ -70,13 +70,12 @@
     return a.turno - b.turno;
   }
 
-  // `cantidad` entre `admiten`, en orden: a cada uno hasta lo que admite (lo que admite menos de
-  // cero, cero); lo que no cupo, aparte.
+  // `cantidad` entre `admiten`, en orden: a cada uno hasta lo que admite; lo que no cupo, aparte.
+  // Lo que admite cada uno llega sin negativos: se leyó con `cantidadNoNegativa`.
   function enOrdenExacto(cantidad, admiten) {
     var queda = cantidad;
     var partes = admiten.map(function (admite) {
-      var tope = admite > CERO ? admite : CERO;
-      var toca = queda < tope ? queda : tope;
+      var toca = queda < admite ? queda : admite;
       queda -= toca;
       return toca;
     });
