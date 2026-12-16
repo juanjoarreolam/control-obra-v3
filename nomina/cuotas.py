@@ -20,8 +20,9 @@ dos decimales. Un monto vacío (None) borra el tipo; uno igual al guardado no cu
 conserva quién y cuándo lo capturó.
 
 Sin estados, sin autorización y sin candado (ADR 0010): basta la restricción de una por obra, mes
-y tipo. Sin pendientes, avisos ni historial de cambios. Quién captura lo decide la vista
-(`nomina.capturar`).
+y tipo. De dos envíos cruzados del mismo mes, el segundo choca con ella, relee lo guardado y entra
+como un cambio sobre lo del primero (el mismo contenido, «sin cambios»). Sin pendientes, avisos ni
+historial de cambios. Quién captura lo decide la vista (`nomina.capturar`).
 """
 
 import calendar
@@ -29,7 +30,7 @@ import datetime
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Sum
 from django.utils import timezone
 
@@ -134,8 +135,27 @@ def por_ultimo_dia(obra: Obra, al: datetime.date) -> dict[datetime.date, Decimal
 def guardar(
     quien, obra: Obra, mes: datetime.date, montos, *, hoy: datetime.date | None = None
 ) -> Guardado:
-    """Crea, cambia o borra la cuota de cada tipo de `montos` en el mes."""
+    """Crea, cambia o borra la cuota de cada tipo de `montos` en el mes.
+
+    Si otro envío da de alta a la vez la cuota de un tipo que este también daba por nueva, este
+    choca con la restricción única al confirmarse el otro: relee lo guardado y aplica sus montos
+    otra vez, una sola, como si hubiera llegado justo después. Si tras el choque no aparece esa
+    cuota del otro, el error sale tal cual."""
     _exigir_mes(mes, hoy)
+    cambian = _cambios(obra, mes, montos)
+    try:
+        with transaction.atomic():
+            return _aplicar(quien, obra, mes, cambian)
+    except IntegrityError:
+        nuevas = [tipo for tipo, _, actual in cambian if actual is None]
+        if not CuotaDeManoDeObra.objects.filter(obra=obra, mes=mes, tipo__in=nuevas).exists():
+            raise
+    return _aplicar(quien, obra, mes, _cambios(obra, mes, montos))
+
+
+def _cambios(obra: Obra, mes: datetime.date, montos) -> list:
+    """(tipo, monto, la cuota guardada o None) de cada tipo cuyo monto cambia contra lo guardado;
+    `CuotasRechazadas` con todos los porqués si alguno no se puede guardar."""
     guardadas = {
         c.tipo: c
         for c in CuotaDeManoDeObra.objects.filter(obra=obra, mes=mes, tipo__in=list(montos))
@@ -156,6 +176,10 @@ def guardar(
             cambian.append((tipo, monto, actual))
     if porques:
         raise CuotasRechazadas(porques)
+    return cambian
+
+
+def _aplicar(quien, obra: Obra, mes: datetime.date, cambian) -> Guardado:
     resultado = Guardado()
     for tipo, monto, actual in cambian:
         if monto is None:

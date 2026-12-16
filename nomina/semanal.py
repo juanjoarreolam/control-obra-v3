@@ -16,15 +16,17 @@ tiene monto se corrige o se borra aunque el maistro ya no esté). Un monto vací
 renglón; uno igual al guardado no cuenta como cambio y conserva quién y cuándo lo capturó.
 
 Sin estados, sin autorización y sin candado (ADR 0010): basta la restricción de una por obra,
-maistro y semana. Sin pendientes, avisos ni historial de cambios. Quién captura lo decide la
-vista (`nomina.capturar`).
+maistro y semana. De dos envíos cruzados de la misma semana, el segundo choca con ella, relee lo
+guardado y entra como un cambio sobre lo del primero (el mismo contenido, «sin cambios»). Sin
+pendientes, avisos ni historial de cambios. Quién captura lo decide la vista
+(`nomina.capturar`).
 """
 
 import datetime
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Sum
 
 from cuentas.fechas import fecha
@@ -103,8 +105,28 @@ def con_nominas(obra: Obra) -> bool:
 def guardar(
     quien, obra: Obra, semana: Semana, montos, *, hoy: datetime.date | None = None
 ) -> Guardado:
-    """Crea, cambia o borra la nómina de cada maistro de `montos` en la semana."""
+    """Crea, cambia o borra la nómina de cada maistro de `montos` en la semana.
+
+    Si otro envío da de alta a la vez la nómina de un maistro que este también daba por nueva,
+    este choca con la restricción única al confirmarse el otro: relee lo guardado y aplica sus
+    montos otra vez, una sola, como si hubiera llegado justo después. Si tras el choque no
+    aparece esa nómina del otro, el error sale tal cual."""
     _exigir_semana(obra, semana, hoy)
+    cambian = _cambios(obra, semana, montos)
+    try:
+        with transaction.atomic():
+            return _aplicar(quien, obra, semana, cambian)
+    except IntegrityError:
+        nuevas = [maistro.pk for maistro, _, actual in cambian if actual is None]
+        rivales = NominaSemanal.objects.filter(obra=obra, semana=semana.inicio, maistro__in=nuevas)
+        if not rivales.exists():
+            raise
+    return _aplicar(quien, obra, semana, _cambios(obra, semana, montos))
+
+
+def _cambios(obra: Obra, semana: Semana, montos) -> list:
+    """(maistro, monto, la nómina guardada o None) de cada maistro cuyo monto cambia contra lo
+    guardado; `NominaRechazada` con todos los porqués si alguno no se puede guardar."""
     guardadas = {
         n.maistro_id: n
         for n in NominaSemanal.objects.filter(
@@ -126,6 +148,10 @@ def guardar(
             cambian.append((maistro, monto, actual))
     if porques:
         raise NominaRechazada(porques)
+    return cambian
+
+
+def _aplicar(quien, obra: Obra, semana: Semana, cambian) -> Guardado:
     resultado = Guardado()
     for maistro, monto, actual in cambian:
         if monto is None:
