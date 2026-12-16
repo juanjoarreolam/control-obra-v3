@@ -202,16 +202,35 @@ def pytest_runtest_teardown(item, nextitem):
     siguiente con `--reuse-db`. Si la siguiente también es de esas, ella misma la recarga.
 
     Sin `nextitem` (la última prueba, o `-x` que se detiene), este mismo teardown cierra la base
-    de pruebas y Django vuelve a apuntar a la de desarrollo: ahí recarga `django_db_setup`."""
+    de pruebas y Django vuelve a apuntar a la de desarrollo: ahí recarga `django_db_setup`.
+
+    Una prueba transaccional confirma lo que hace, también las tablas que una prueba de migración
+    borra y vuelve a crear (`tests.migraciones.como_antes`) sin la opción de `_sin_autovacuum`:
+    se la vuelve a poner antes de su teardown, para las pruebas que siguen en el mismo proceso
+    (con `--dist loadfile`, un archivo con pruebas de las dos clases corre entero, en su orden)."""
     vacia = _serializada(item)
     item.config.stash[_POR_RECARGAR] = vacia and nextitem is None
+    # Sin bloqueo guardado, `django_db_setup` nunca llegó a preparar la base.
+    bloqueo = item.config.stash.get(_BLOQUEO, None)
+    if bloqueo is not None and _transaccional(item):
+        # Antes del teardown de la prueba, que con la última cierra la base de pruebas.
+        with bloqueo.unblock():
+            _sin_autovacuum()
     try:
         return (yield)
     finally:
-        # Sin bloqueo guardado, `django_db_setup` nunca llegó a preparar la base.
-        bloqueo = item.config.stash.get(_BLOQUEO, None)
         if vacia and bloqueo is not None and nextitem is not None and not _serializada(nextitem):
             _recargar_la_instantanea(bloqueo)
+
+
+def _transaccional(item) -> bool:
+    """¿Corre como `TransactionTestCase`? (Las reglas de `pytest_django`.)"""
+    marca = item.get_closest_marker("django_db")
+    transaccion, secuencias, *_ = (
+        validate_django_db(marca) if marca else (False, False, None, False, None)
+    )
+    fixturas = set(getattr(item, "fixturenames", ()))
+    return transaccion or secuencias or bool(_TRANSACCIONALES & fixturas)
 
 
 def _serializada(item) -> bool:
@@ -219,12 +238,9 @@ def _serializada(item) -> bool:
     `pytest_django`.) Sin `serialized_rollback`, el `flush` recrea los tipos de contenido y los
     permisos con otros ids, y la instantánea ya no cabe encima."""
     marca = item.get_closest_marker("django_db")
-    transaccion, secuencias, _, serializada, _ = (
-        validate_django_db(marca) if marca else (False, False, None, False, None)
-    )
+    serializada = validate_django_db(marca)[3] if marca else False
     fixturas = set(getattr(item, "fixturenames", ()))
-    transaccional = transaccion or secuencias or bool(_TRANSACCIONALES & fixturas)
-    return transaccional and (serializada or "django_db_serialized_rollback" in fixturas)
+    return _transaccional(item) and (serializada or "django_db_serialized_rollback" in fixturas)
 
 
 def _recargar_la_instantanea(bloqueo: DjangoDbBlocker) -> None:
