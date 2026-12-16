@@ -310,6 +310,17 @@ def test_el_formulario_de_arboleda_a_cumbres_caduco(client, c):
     assert _en_la_lista(_enviada(client, envio), c.arboleda) == [YA_SE_HABIA_ENVIADO]
 
 
+def test_el_formulario_de_arboleda_a_cumbres_sin_concepto_tambien_dice_que_caduco(client, c):
+    """Que el formulario caducó lo dice la vista con lo que contestó el registro, sin esperar a
+    que el formulario pase: si no, la captura solo pintaría «Este campo es obligatorio.»."""
+    envio = _capturada(client, c)
+
+    respuesta = _enviada(client, {**envio, "obra": [str(c.cumbres.pk)], "concepto": [""]})
+
+    assert CADUCO in _en_la_captura(respuesta)
+    assert _gastos(c.cumbres) == []
+
+
 @pytest.mark.parametrize("obra", ["abc", "999999"], ids=["ilegible", "no-existe"])
 def test_una_obra_ilegible_o_que_no_existe_la_rechaza_el_formulario(client, c, obra):
     envio = _capturada(client, c)
@@ -337,6 +348,24 @@ def test_c2_manda_a_cumbres_el_formulario_de_c1_y_responde_403_sin_el_mensaje(cl
     # Control: C1, con ese formulario a Arboleda, ve el mensaje.
     client.force_login(c.c1)
     assert _en_la_lista(_enviada(client, envio), c.arboleda) == [YA_SE_HABIA_ENVIADO]
+
+
+def test_c2_manda_a_cumbres_el_formulario_que_c1_ya_envio_a_cumbres_y_responde_403(client, c):
+    """El registro sí conoce ese formulario en Cumbres: si la vista le preguntara antes de exigir
+    el permiso, C2, que no registra pagos ahí, llegaría a la lista de Cumbres con el mensaje."""
+    topografia = {"concepto": "Topografía", "fecha": "2026-10-08", "monto": "500.00"}
+    envio = _abierta(client, c.c1, c.cumbres, **topografia)
+    assert _enviada(client, envio).redirect_chain[-1][0] == _lista(c.cumbres)
+    assert _gastos(c.cumbres) == [("Topografía", D("500.00"))]
+
+    client.force_login(c.c2)
+    respuesta = client.post(URL, envio)
+
+    assert respuesta.status_code == 403
+    assert _gastos(c.cumbres) == [("Topografía", D("500.00"))]
+    # Control: C1, con ese formulario a Cumbres, ve el mensaje.
+    client.force_login(c.c1)
+    assert _en_la_lista(_enviada(client, envio), c.cumbres) == [YA_SE_HABIA_ENVIADO]
 
 
 def test_v_que_solo_ve_pagos_no_tiene_la_captura_ni_su_marca_ni_el_script(client, c):

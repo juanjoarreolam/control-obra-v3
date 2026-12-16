@@ -249,3 +249,28 @@ def test_si_choca_y_no_aparece_la_cuota_del_otro_el_error_sale_tal_cual(monkeypa
 
     assert chocadas == [IMSS]
     assert _guardadas(arboleda) == {}
+
+
+def test_si_choca_el_alta_del_imss_no_cuenta_como_rival_el_isn_que_ya_estaba_guardado(
+    monkeypatch, arboleda, rh
+):
+    """La cuota rival se busca solo entre las que este envío daba por nuevas: el ISN de octubre,
+    ya guardado y que este envío cambia, no es la del otro envío, así que el error sale tal cual
+    y nada se repite."""
+    cuotas.guardar(rh, arboleda, OCTUBRE, {ISN: D("1500.00")})
+    original = CuotaDeManoDeObra.save
+    chocadas = []
+
+    def chocar_la_primera_vez(self, *args, **kwargs):
+        if not chocadas:
+            chocadas.append(self.tipo)
+            raise IntegrityError("otra restricción")
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(CuotaDeManoDeObra, "save", chocar_la_primera_vez)
+
+    with pytest.raises(IntegrityError, match="otra restricción"):
+        cuotas.guardar(rh, arboleda, OCTUBRE, {IMSS: D("12345.67"), ISN: D("1600.00")})
+
+    assert chocadas == [IMSS]
+    assert _guardadas(arboleda) == {ISN: (D("1500.00"), rh.username)}

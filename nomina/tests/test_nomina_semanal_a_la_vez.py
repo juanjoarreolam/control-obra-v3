@@ -140,3 +140,29 @@ def test_si_choca_y_no_aparece_la_nomina_del_otro_el_error_sale_tal_cual(
 
     assert chocadas == ["Chuy Ibarra"]
     assert _guardadas(arboleda) == []
+
+
+def test_si_choca_el_alta_de_pedro_no_cuenta_como_rival_la_nomina_de_chuy_ya_guardada(
+    monkeypatch, arboleda, rh, chuy, pedro
+):
+    """La nómina rival se busca solo entre las que este envío daba por nuevas: la de Chuy, ya
+    guardada y que este envío cambia, no es la del otro envío, así que el error sale tal cual y
+    nada se repite."""
+    semana = semanas.de(arboleda, EN_CURSO)
+    semanal.guardar(rh, arboleda, semana, {chuy: D("4500")})
+    original = NominaSemanal.save
+    chocadas = []
+
+    def chocar_la_primera_vez(self, *args, **kwargs):
+        if not chocadas:
+            chocadas.append(self.maistro.nombre)
+            raise IntegrityError("otra restricción")
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(NominaSemanal, "save", chocar_la_primera_vez)
+
+    with pytest.raises(IntegrityError, match="otra restricción"):
+        semanal.guardar(rh, arboleda, semana, {pedro: D("3800.50"), chuy: D("4600")})
+
+    assert chocadas == ["Pedro Soto"]
+    assert _guardadas(arboleda) == [("Chuy Ibarra", D("4500"), rh.username)]

@@ -10,7 +10,7 @@ from decimal import Decimal as D
 import pytest
 from django.urls import reverse
 
-from compras import bolsa, cotizaciones, pedidos, proveedores
+from compras import bolsa, cotizaciones, lo_que_volvio, pedidos, proveedores, recepciones
 from compras.cotizaciones import Precio
 from compras.models import EstadoDePedido
 from compras.tests import test_directo_al_frente_por_insumo as directo
@@ -400,6 +400,23 @@ def test_con_cuatro_insumos_dice_los_tres_primeros_y_1_insumo_mas(
     pantalla = client.get(reverse("compras:pedido", args=[pedido.pk])).text
     detalle = elemento(pantalla, f"[data-detalle-del-insumo=a{guantes.pk}]")
     assert base._regresados(detalle) == ["2 par volvieron a quedar por pedir."]
+
+
+def test_el_mensaje_de_cuatro_insumos_lee_sus_origenes_juntos_y_no_uno_por_renglon(
+    client, g, cima, robledo, almacenista, archivos_en_memoria, django_assert_num_queries
+):
+    """La operación relee sus renglones de pedido, que llegan al escritor sin su origen ni su
+    insumo: los lee en una consulta por tabla (los renglones de requisición, sus insumos y los
+    artículos de la bolsa), no en dos por renglón."""
+    _tres_de_muros_e1(g, cima, con_guantes=True)
+    pedido = _pedido_a_cima(g, cima, robledo, client, almacenista, archivos_en_memoria)
+    regresos = recepciones.cerrar_con_faltante(g.compras, pedido, "Ya no llegó")
+    assert len(regresos) == 4
+
+    with django_assert_num_queries(3):
+        mensaje = lo_que_volvio.mensaje(lo_que_volvio.CERRAR, regresos)
+
+    assert mensaje == f"{TRES}… y 1 insumo más: el detalle está en el pedido."
 
 
 # El pie del emergente «Cerrar con faltante» avisa del excedente antes de cerrar.

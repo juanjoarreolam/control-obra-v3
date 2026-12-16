@@ -17,6 +17,7 @@ from almacen import unidades
 from compras import cotizaciones
 from compras.cotizaciones import Precio
 from compras.models import EstadoDePedido
+from compras.tests import test_directo_al_frente_por_insumo as directo
 from compras.tests import test_excedente_al_recibir_y_regresar as base
 from compras.tests.utiles import (
     cemento_en_a_y_b,
@@ -39,13 +40,14 @@ PIE = (
 PIE_DE_ANTES = "y deja de contar en el pedido: baja su importe y su saldo por pagar."
 
 
-def _devolver(client, almacenista, recepcion, cantidad: str) -> str:
-    """El almacenista devuelve `cantidad` de cemento desde Devolver; da el mensaje de la
-    recepción a la que llega."""
+def _devolver(client, almacenista, recepcion, cantidad: str | dict[str, str]) -> str:
+    """El almacenista devuelve `cantidad` de cemento desde Devolver (o, por insumo, lo de
+    {descripción: cantidad}); da el mensaje de la recepción a la que llega."""
+    cantidades = {"Cemento gris": cantidad} if isinstance(cantidad, str) else cantidad
     client.force_login(almacenista)
     respuesta = client.post(
         reverse("compras:devolver", args=[recepcion.pk]),
-        envio_de_devolver(client, recepcion, {"Cemento gris": cantidad}, motivo="Sobró"),
+        envio_de_devolver(client, recepcion, cantidades, motivo="Sobró"),
         follow=True,
     )
     assert respuesta.redirect_chain == [(reverse("compras:recepcion", args=[recepcion.pk]), 302)], (
@@ -127,6 +129,33 @@ def test_llegan_110_y_se_devuelven_15_de_una_vez_vuelven_5_y_las_otras_10_eran_d
     )
     assert _total(pedido) == D("22040.00")
     assert base._por_pedir(a) == [D("5")]
+
+
+def test_llegan_110_y_se_devuelven_4_solo_esas_4_eran_de_mas_y_luego_8_con_las_6_que_quedaban(
+    client, de_100, almacenista, archivos_en_memoria
+):
+    """Lo de más no pasa de lo devuelto: de las 10 que llegaron de más salen 4 y quedan 6."""
+    pedido, a = de_100
+    recepcion = base._recibir(client, almacenista, pedido, archivos_en_memoria, "110")
+
+    mensaje = _devolver(client, almacenista, recepcion, "4")
+
+    assert mensaje == (
+        "Devolución registrada: las 4 bulto de «Cemento gris» eran de más de lo pedido: el "
+        "pedido no cambia y nada volvió a quedar por pedir."
+    )
+    assert _total(pedido) == D("23200.00")
+    assert base._por_pedir(a) == [D("0")]
+
+    # Las 6 de más que quedaban y 2 de lo pedido (98 × $200 + IVA).
+    mensaje = _devolver(client, almacenista, recepcion, "8")
+
+    assert mensaje == (
+        "Devolución registrada: volvieron a quedar por pedir 2 bulto de «Cemento gris»; las otras "
+        "6 bulto eran de más de lo pedido y no cambian el pedido."
+    )
+    assert _total(pedido) == D("22736.00")
+    assert base._por_pedir(a) == [D("2")]
 
 
 # El pedido de 5 TON con excedente: A 3.75 (0.75) y B 1.25 (0.25).
@@ -285,6 +314,83 @@ def test_se_devuelven_0_2_y_luego_0_3_y_el_segundo_dice_solo_su_excedente_de_0_0
 
 
 # El pie de Devolver, con la tabla y en «nada por devolver».
+
+
+# Dos insumos: el que no tiene lo que vuelve, al lado de otro.
+
+
+@pytest.fixture
+def cemento_y_arena(g, cemex, robledo):
+    """El pedido de 5 TON de cemento (A 3.75 con 0.75 de excedente, B 1.25 con 0.25) y 2 m3 de
+    arena en R-1 (Muros E1), sin excedente, a $380 el m3. Da (pedido, A, B, arena)."""
+    a, b = cemento_en_a_y_b(
+        g, cemex, con_a=((g.muros(1), "MAT-ARE", "2"),), precios={"MAT-ARE": "380"}
+    )
+    arena = base.RenglonDeRequisicion.objects.get(partida=g.muros(1), insumo=g.insumo("MAT-ARE"))
+    pedido = base._pedido(
+        g, cemex, robledo, {a: ("3.75", "0.75"), b: ("1.25", "0.25"), arena: ("2", "0")}
+    )
+    assert pedido.estado == EstadoDePedido.EMITIDO
+    return pedido, a, b, arena
+
+
+def _recibidos(client, almacenista, pedido, archivos_en_memoria, cemento: str, arena: str):
+    client.force_login(almacenista)
+    return directo._recibir(
+        client, pedido, archivos_en_memoria, {"Cemento gris": cemento, "Arena": arena}
+    )
+
+
+def test_la_arena_vuelve_y_el_cemento_que_solo_cubria_el_excedente_dice_que_no_vuelve(
+    client, almacenista, archivos_en_memoria, cemento_y_arena
+):
+    pedido, a, b, arena = cemento_y_arena
+    recepcion = _recibidos(client, almacenista, pedido, archivos_en_memoria, "5", "2")
+
+    mensaje = _devolver(client, almacenista, recepcion, {"Cemento gris": "0.2", "Arena": "0.5"})
+
+    assert mensaje == (
+        "Devolución registrada: volvieron a quedar por pedir 0.5 m3 de «Arena»; las 0.2 TON de "
+        "«Cemento gris» cubrían el excedente del pedido: dejaron de contar en el pedido y no "
+        "vuelven."
+    )
+    assert base._por_pedir(a, b, arena) == [D("0"), D("0"), D("0.5")]
+
+
+def test_la_arena_vuelve_y_el_cemento_que_solo_era_de_mas_dice_que_no_cambia_el_pedido(
+    client, almacenista, archivos_en_memoria, cemento_y_arena
+):
+    """Llegan 5.2 TON de cemento: B con 1.45, 0.2 de más."""
+    pedido, a, b, arena = cemento_y_arena
+    recepcion = _recibidos(client, almacenista, pedido, archivos_en_memoria, "5.2", "2")
+
+    mensaje = _devolver(client, almacenista, recepcion, {"Cemento gris": "0.2", "Arena": "0.5"})
+
+    assert mensaje == (
+        "Devolución registrada: volvieron a quedar por pedir 0.5 m3 de «Arena»; las 0.2 TON de "
+        "«Cemento gris» eran de más de lo pedido y no cambian el pedido."
+    )
+    assert base._por_pedir(a, b, arena) == [D("0"), D("0"), D("0.5")]
+    assert base._sigue_pedido(pedido, b) == [D("1.25")]
+
+
+def test_la_arena_y_el_cemento_que_solo_eran_de_mas_dicen_una_vez_aparte_que_nada_volvio(
+    client, almacenista, archivos_en_memoria, cemento_y_arena
+):
+    """Llegan 5.2 TON de cemento (0.2 de más) y 3 m3 de arena (1 de más)."""
+    pedido, a, b, arena = cemento_y_arena
+    total = _total(pedido)
+    recepcion = _recibidos(client, almacenista, pedido, archivos_en_memoria, "5.2", "3")
+
+    mensaje = _devolver(client, almacenista, recepcion, {"Cemento gris": "0.2", "Arena": "1"})
+
+    assert mensaje == (
+        "Devolución registrada: la 1 m3 de «Arena» era de más de lo pedido y no cambia el pedido; "
+        "las 0.2 TON de «Cemento gris» eran de más de lo pedido y no cambian el pedido. Nada "
+        "volvió a quedar por pedir."
+    )
+    assert base._por_pedir(a, b, arena) == [D("0"), D("0"), D("0")]
+    assert _total(pedido) == total
 
 
 def _pies(html: str) -> list[str]:

@@ -94,22 +94,17 @@ class ComprometidoRechazado(Exception):
 class Regreso:
     """Lo que `regresar` hizo con un renglón de pedido, en su unidad: cuánto dejó de contar en el
     pedido y, de eso, cuánto volvió a quedar por pedir en su origen (`vuelta_al_origen` antes y
-    después). La diferencia, `excedente`, es lo que consumió su excedente del pedido: dejó de
-    contar, pero no volvió.
+    después). La diferencia es lo que consumió su excedente del pedido: dejó de contar, pero no
+    volvió.
 
     renglon          # el RenglonDePedido, releído
     dejo_de_contar   # lo que regresó en esta llamada (la suma, si el lote lo trae dos veces)
     volvio           # de eso, lo que volvió a su origen
-    excedente        # dejo_de_contar - volvio
     """
 
     renglon: RenglonDePedido
     dejo_de_contar: Decimal
     volvio: Decimal
-
-    @property
-    def excedente(self) -> Decimal:
-        return self.dejo_de_contar - self.volvio
 
 
 @dataclass(frozen=True)
