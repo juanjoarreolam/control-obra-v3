@@ -15,6 +15,7 @@ from compras.cotizaciones import Precio
 from compras.models import EstadoDePedido
 from compras.tests import test_directo_al_frente_por_insumo as directo
 from compras.tests import test_excedente_al_recibir_y_regresar as base
+from compras.tests.test_lo_que_volvio import TRES
 from compras.tests.utiles import cemento_en_a_y_b, kilo_del_cemento, requisitar
 from tests.elementos import elemento, mensajes_con_su_nivel, texto
 
@@ -36,10 +37,6 @@ def _cerrar(client, g, pedido) -> str:
     return respuesta.text
 
 
-def _mensaje(html: str) -> list[tuple[str, str]]:
-    return mensajes_con_su_nivel(html)
-
-
 # Por insumo: lo que volvió y lo que del faltante era excedente del pedido.
 
 
@@ -53,7 +50,7 @@ def test_llegan_4_2_de_5_vuelven_0_55_y_las_otras_0_25_eran_excedente(
 
     html = _cerrar(client, g, pedido)
 
-    assert _mensaje(html) == [
+    assert mensajes_con_su_nivel(html) == [
         (
             "Pedido cerrado: volvieron a quedar por pedir 0.55 TON de «Cemento gris»; las otras "
             "0.25 TON del faltante eran excedente del pedido y no vuelven.",
@@ -77,7 +74,7 @@ def test_llegan_4_9_de_5_lo_que_no_llego_era_excedente_y_nada_volvio(
 
     html = _cerrar(client, g, pedido)
 
-    assert _mensaje(html) == [
+    assert mensajes_con_su_nivel(html) == [
         (
             "Pedido cerrado: lo que no llegó (0.1 TON de «Cemento gris») era excedente del "
             "pedido: dejó de contar en el pedido y nada volvió a quedar por pedir.",
@@ -97,7 +94,7 @@ def test_sin_excedente_llegan_3_2_de_4_y_vuelven_0_8(
 
     html = _cerrar(client, g, pedido)
 
-    assert _mensaje(html) == [
+    assert mensajes_con_su_nivel(html) == [
         ("Pedido cerrado: volvieron a quedar por pedir 0.8 TON de «Cemento gris».", "success")
     ]
     assert base._por_pedir(a, b) == [D("0"), D("0.8")]
@@ -114,7 +111,7 @@ def test_el_ejemplo_de_la_spec_78_lo_que_no_llego_era_excedente_y_nada_volvio(
 
     html = _cerrar(client, g, pedido)
 
-    assert _mensaje(html) == [
+    assert mensajes_con_su_nivel(html) == [
         (
             "Pedido cerrado: lo que no llegó (0.103 TON de «Cemento gris») era excedente del "
             "pedido: dejó de contar en el pedido y nada volvió a quedar por pedir.",
@@ -138,7 +135,7 @@ def test_en_kilos_vuelven_5_kilo_y_las_otras_10_eran_excedente(
 
     html = _cerrar(client, g, pedido)
 
-    assert _mensaje(html) == [
+    assert mensajes_con_su_nivel(html) == [
         (
             "Pedido cerrado: volvieron a quedar por pedir 5 kilo de «Cemento gris»; las otras 10 "
             "kilo del faltante eran excedente del pedido y no vuelven.",
@@ -161,7 +158,7 @@ def test_guantes_de_la_bolsa_vuelven_0_5_y_la_otra_1_par_era_excedente(
 
     html = _cerrar(client, g, pedido)
 
-    assert _mensaje(html) == [
+    assert mensajes_con_su_nivel(html) == [
         (
             "Pedido cerrado: volvieron a quedar por pedir 0.5 par de «Guantes de carnaza»; la "
             "otra 1 par del faltante era excedente del pedido y no vuelve.",
@@ -189,7 +186,7 @@ def test_tras_devolver_0_2_de_b_vuelven_0_75_y_solo_0_05_eran_excedente(
 
     html = _cerrar(client, g, pedido)
 
-    assert _mensaje(html) == [
+    assert mensajes_con_su_nivel(html) == [
         (
             "Pedido cerrado: volvieron a quedar por pedir 0.75 TON de «Cemento gris»; las otras "
             "0.05 TON del faltante eran excedente del pedido y no vuelven.",
@@ -229,7 +226,7 @@ def test_llegan_3_9027_lo_que_vuelve_se_escribiria_0_y_nada_volvio(
 
     html = _cerrar(client, g, pedido)
 
-    assert _mensaje(html) == [
+    assert mensajes_con_su_nivel(html) == [
         (
             "Pedido cerrado: lo que no llegó (0.0973 TON de «Cemento gris») era excedente del "
             "pedido: dejó de contar en el pedido y nada volvió a quedar por pedir.",
@@ -247,7 +244,7 @@ def test_llegan_3_9026_vuelven_0_0001_y_las_otras_0_0973_eran_excedente(
 
     html = _cerrar(client, g, pedido)
 
-    assert _mensaje(html) == [
+    assert mensajes_con_su_nivel(html) == [
         (
             "Pedido cerrado: volvieron a quedar por pedir 0.0001 TON de «Cemento gris»; las otras "
             "0.0973 TON del faltante eran excedente del pedido y no vuelven.",
@@ -269,7 +266,7 @@ def test_lo_que_quedaba_del_excedente_se_escribiria_0_y_no_se_menciona(
 
     html = _cerrar(client, g, pedido)
 
-    assert _mensaje(html) == [
+    assert mensajes_con_su_nivel(html) == [
         ("Pedido cerrado: volvieron a quedar por pedir 0.5 TON de «Cemento gris».", "success")
     ]
     assert base._por_pedir(a, b) == [D("0"), D("0.4999827027")]
@@ -310,7 +307,7 @@ def test_con_cemento_y_arena_la_arena_va_primero_y_cada_uno_con_sus_partes(
 
     html = _cerrar(client, g, pedido)
 
-    assert _mensaje(html) == [
+    assert mensajes_con_su_nivel(html) == [
         (
             "Pedido cerrado: volvieron a quedar por pedir 0.5 m3 de «Arena»; volvieron a quedar "
             "por pedir 0.55 TON de «Cemento gris»; las otras 0.25 TON del faltante eran "
@@ -329,7 +326,7 @@ def test_cruce_la_arena_vuelve_y_el_cemento_solo_excedente_no_vuelve_sin_nada_vo
 
     html = _cerrar(client, g, pedido)
 
-    assert _mensaje(html) == [
+    assert mensajes_con_su_nivel(html) == [
         (
             "Pedido cerrado: volvieron a quedar por pedir 0.5 m3 de «Arena»; lo que no llegó "
             "(0.1 TON de «Cemento gris») era excedente del pedido: dejó de contar en el pedido y "
@@ -368,12 +365,6 @@ def _tres_de_muros_e1(g, cima, *, con_guantes: bool = False):
     return guantes
 
 
-TRES = (
-    "Pedido cerrado: volvieron a quedar por pedir 2 hora de «Revolvedora»; volvieron a quedar por "
-    "pedir 0.8 m3 de «Arena»; volvieron a quedar por pedir 3 bulto de «Cemento gris»"
-)
-
-
 def _pedido_a_cima(g, cima, robledo, client, almacenista, archivos_en_memoria):
     """Todo lo cotizado, pedido a CIMA sin excedente; llega 1 bulto de cemento."""
     pedido = pedidos.crear(g.compras, g.obra, cima, robledo, pedidos.propuesta(g.obra, cima))
@@ -391,7 +382,7 @@ def test_con_tres_insumos_los_dice_todos_en_el_orden_de_la_pantalla_del_pedido(
 
     html = _cerrar(client, g, pedido)
 
-    assert _mensaje(html) == [(f"{TRES}.", "success")]
+    assert mensajes_con_su_nivel(html) == [(f"{TRES}.", "success")]
 
 
 def test_con_cuatro_insumos_dice_los_tres_primeros_y_1_insumo_mas(
@@ -402,7 +393,9 @@ def test_con_cuatro_insumos_dice_los_tres_primeros_y_1_insumo_mas(
 
     html = _cerrar(client, g, pedido)
 
-    assert _mensaje(html) == [(f"{TRES}… y 1 insumo más: el detalle está en el pedido.", "success")]
+    assert mensajes_con_su_nivel(html) == [
+        (f"{TRES}… y 1 insumo más: el detalle está en el pedido.", "success")
+    ]
     # El que no dice, la pantalla del pedido sí: los guantes volvieron.
     pantalla = client.get(reverse("compras:pedido", args=[pedido.pk])).text
     detalle = elemento(pantalla, f"[data-detalle-del-insumo=a{guantes.pk}]")
