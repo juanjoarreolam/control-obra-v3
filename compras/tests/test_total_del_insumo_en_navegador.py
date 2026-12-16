@@ -9,13 +9,11 @@ import re
 from decimal import Decimal as D
 
 import pytest
-from django.urls import reverse
 from playwright.sync_api import expect
 
-from compras import proveedores
 from compras.models import Pedido, RenglonDeRequisicion
 from compras.tests import test_pedido_nuevo_por_insumo_en_navegador as nuevo
-from compras.tests.utiles import arboleda, cantidad_en_el_pedido_nuevo, cemento_en_a_y_b
+from compras.tests.utiles import cantidad_en_el_pedido_nuevo
 from tests.navegador import LAPTOP, abrir
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
@@ -111,16 +109,6 @@ def test_ajustar_un_lote_cambia_el_total_y_su_maximo_pide_todo(navegador, caso):
 # El total y el relleno cuentan en diezmilmillonésimas, como el servidor.
 
 
-def _cemento_en_a_y_b(a: str, b: str):
-    """El cemento en TON en dos requisiciones (`cemento_en_a_y_b`, con su motivo): **A**, R-1,
-    con `a` por pedir en Muros E1, y **B**, R-2, con `b` en Muros E2. Da la Arboleda y la ruta de
-    su pedido nuevo a Cemex."""
-    g = arboleda()
-    cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
-    cemento_en_a_y_b(g, cemex, a, b)
-    return g, reverse("compras:nuevo_pedido", args=[g.obra.pk]) + f"?proveedor={cemex.pk}"
-
-
 @pytest.mark.parametrize(
     ("a", "b", "suman"),
     [
@@ -130,7 +118,7 @@ def _cemento_en_a_y_b(a: str, b: str):
     ],
 )
 def test_al_abrir_el_total_dice_la_suma_exacta_y_no_pide_el_motivo(navegador, a, b, suman):
-    g, ruta = _cemento_en_a_y_b(a, b)
+    g, ruta = nuevo.cemento_en_a_y_b_para_cemex(a, b, en_ton=True)
     pagina = abrir(navegador, g.compras, ruta, LAPTOP)
     total, en_a, en_b, motivo = nuevo._del_cemento(g, pagina)
     # Control: las partidas llegan con lo suyo.

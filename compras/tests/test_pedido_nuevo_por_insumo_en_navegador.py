@@ -245,15 +245,23 @@ def test_si_ninguno_casa_queda_el_que_esta_a_la_vista_y_lo_dice(navegador, con_a
 # ───── El total por encima del «Máx»: el excedente del pedido (spec #78, ticket #84) ─────
 
 
+def cemento_en_a_y_b_para_cemex(a: str = "3", b: str = "1", *, en_ton: bool = False):
+    """La Arboleda con el cemento en dos requisiciones (`utiles.cemento_en_a_y_b`): **A**, R-1
+    (la más antigua), con `a` por pedir en Muros E1, y **B**, R-2, con `b` en Muros E2; en bulto
+    o, con `en_ton`, en TON. Cemex lo cotiza a $195. Da la Arboleda y la ruta de su pedido nuevo
+    a Cemex."""
+    g = arboleda()
+    cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
+    constructora_robledo()
+    cemento_en_a_y_b(g, cemex, a, b, en_ton=en_ton)
+    return g, reverse("compras:nuevo_pedido", args=[g.obra.pk]) + f"?proveedor={cemex.pk}"
+
+
 @pytest.fixture
 def a_3_y_1():
     """Cemento en dos requisiciones: **A**, R-1 (la más antigua), 3 bultos en Muros E1, y **B**,
     R-2, 1 bulto en Muros E2. El «Máx» del total es 4. Cemex lo cotiza a $195."""
-    g = arboleda()
-    cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
-    constructora_robledo()
-    cemento_en_a_y_b(g, cemex, en_ton=False)
-    return g, reverse("compras:nuevo_pedido", args=[g.obra.pk]) + f"?proveedor={cemex.pk}"
+    return cemento_en_a_y_b_para_cemex()
 
 
 def _del_cemento(g, pagina):
