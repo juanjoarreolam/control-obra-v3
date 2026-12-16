@@ -8,9 +8,11 @@
     formulario_nuevo(obra) -> doble_envio.Formulario   # el pedido nuevo de la obra, en el
                                               # registro común de formularios ya enviados
     autorizar(quien, pedido)                  # nadie autoriza lo suyo, salvo dirección
-    rechazar(quien, pedido, motivo)           # quien puede autorizarlo; vuelve a por pedir
-    cancelar(quien, pedido, motivo) -> [Comprobante]  # sin recepciones; vuelve a por pedir, y
-                                              # sus facturas, las que devuelve, a por ligar
+    rechazar(quien, pedido, motivo) -> [comprometido.Regreso]   # quien puede autorizarlo;
+                                              # vuelve a por pedir, y contesta lo que volvió
+    cancelar(quien, pedido, motivo) -> Cancelacion   # sin recepciones; vuelve a por pedir, y
+                                              # sus facturas, a por ligar: contesta lo que
+                                              # volvió y cuáles facturas
     cancelable(pedido) -> bool                # por autorizar o emitido, sin recepciones
     corregir_sku(quien, pedido, clave_en_el_pedido, sku) -> CorreccionDeSku
                                               # el de un insumo del pedido (su
@@ -392,15 +394,17 @@ def autorizar(quien, pedido: Pedido) -> None:
 
 
 @transaction.atomic
-def rechazar(quien, pedido: Pedido, motivo: str) -> None:
+def rechazar(quien, pedido: Pedido, motivo: str) -> list[comprometido.Regreso]:
     """Quien puede autorizarlo lo rechaza con motivo: lo pedido vuelve a quedar por pedir (su
     total queda en cero) y quien lo creó recibe un aviso. Queda en el historial de cambios, con
-    el total que tenía antes de rechazarlo."""
+    el total que tenía antes de rechazarlo. Contesta lo que contestó `comprometido.regresar`:
+    por renglón, lo que dejó de contar y lo que de eso volvió a su origen (lo demás era su
+    excedente del pedido), para decirlo (`lo_que_volvio`)."""
     motivo = _motivo(motivo)
     bloquear(pedido)
     _exigir_por_autorizar(quien, pedido)
     total = pedido.total  # el que tenía: al regresar lo pedido queda en cero
-    _resolver(quien, pedido, EstadoDePedido.RECHAZADO, motivo)
+    regresos = _resolver(quien, pedido, EstadoDePedido.RECHAZADO, motivo)
     historial.registrar(
         quien,
         f"Rechazó el {pedido} de {pedido.obra}: {motivo}",
@@ -414,16 +418,28 @@ def rechazar(quien, pedido: Pedido, motivo: str) -> None:
         enlace=_enlace(pedido),
         abre=PEDIDOS.abre,
     )
+    return regresos
+
+
+@dataclass(frozen=True)
+class Cancelacion:
+    """Lo que contesta `cancelar`, para decirlo: lo que contestó `comprometido.regresar` (por
+    renglón, lo que dejó de contar y lo que volvió a su origen) y las facturas que volvieron a
+    quedar por ligar."""
+
+    regresos: list[comprometido.Regreso]
+    por_ligar: list[Comprobante]
 
 
 @transaction.atomic
-def cancelar(quien, pedido: Pedido, motivo: str) -> list[Comprobante]:
+def cancelar(quien, pedido: Pedido, motivo: str) -> Cancelacion:
     """Compras cancela, con motivo, un pedido por autorizar o emitido que no tenga recepciones;
     lo pedido vuelve a quedar por pedir y su total queda en cero (lo pagado como anticipo queda a
     favor, en el pedido). Un pedido emitido conserva su folio. Sus facturas ligadas vuelven a
     quedar por ligar, cada una en el historial de cambios (`facturas.del_pedido_cancelado`, que
-    las bloquea después del pedido, ADR 0010): las devuelve, para decirlo. Quién puede cancelar
-    lo decide la vista (`EDITAR_PEDIDOS`)."""
+    las bloquea después del pedido, ADR 0010). Contesta, para decirlo (`Cancelacion`), lo que
+    volvió a quedar por pedir y esas facturas. Quién puede cancelar lo decide la vista
+    (`EDITAR_PEDIDOS`)."""
     motivo = _motivo(motivo)
     bloquear(pedido)
     if pedido.estado not in _CANCELABLES:
@@ -432,12 +448,12 @@ def cancelar(quien, pedido: Pedido, motivo: str) -> list[Comprobante]:
         raise PedidoRechazado(
             f"El {pedido} ya tiene recepciones: no se cancela. Ciérralo con faltante."
         )
-    _resolver(quien, pedido, EstadoDePedido.CANCELADO, motivo)
+    regresos = _resolver(quien, pedido, EstadoDePedido.CANCELADO, motivo)
     # `facturas` importa este módulo (`bloquear`), y `recepciones` también, desde `cuadre`:
     # importarlo arriba lo cargaría a medias.
     from compras import facturas
 
-    return facturas.del_pedido_cancelado(quien, pedido)
+    return Cancelacion(regresos, facturas.del_pedido_cancelado(quien, pedido))
 
 
 def cancelable(pedido: Pedido) -> bool:
@@ -547,16 +563,17 @@ def bloquear(pedido: Pedido) -> None:
     pedido.refresh_from_db()
 
 
-def _resolver(quien, pedido: Pedido, estado, motivo: str) -> None:
+def _resolver(quien, pedido: Pedido, estado, motivo: str) -> list[comprometido.Regreso]:
     """Rechaza o cancela el pedido (ya bloqueado): todo lo que sigue pedido regresa, así que su
-    total queda en cero."""
+    total queda en cero. Contesta lo que contestó `comprometido.regresar`."""
     renglones = pedido.renglones.order_by("pk")
-    comprometido.regresar([(r, r.comprometida) for r in renglones if r.comprometida > 0])
+    regresos = comprometido.regresar([(r, r.comprometida) for r in renglones if r.comprometida > 0])
     pedido.estado = estado
     pedido.motivo = motivo
     pedido.resuelto_por = quien
     pedido.resuelto_en = timezone.now()
     pedido.save(update_fields=["estado", "motivo", "resuelto_por", "resuelto_en"])
+    return regresos
 
 
 def _motivo(motivo: str) -> str:
