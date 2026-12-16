@@ -465,7 +465,8 @@ def test_un_pedido_que_junta_articulos_le_lleva_a_cada_uno_lo_suyo(
     g, almacenista, cemex, robledo, foto
 ):
     """Las pijas van en dos pedidos a 1.005 la pieza: cada renglón redondea a 3.02 como en su
-    pedido (sin redondear serían 6.03) y solo una ha llegado."""
+    pedido (sin redondear serían 6.03) y solo una ha llegado, que vale 1.01 como pedida (sin
+    redondear, 1.005). Lo recibido de cada artículo suma lo recibido."""
     pijas = bolsa.pedir(g.residente, g.obra, "Pijas", "pieza", D("6"))
     brocas = bolsa.pedir(g.residente, g.obra, "Brocas", "pieza", D("2"))
     primero = pedidos.crear(
@@ -489,10 +490,11 @@ def test_un_pedido_que_junta_articulos_le_lleva_a_cada_uno_lo_suyo(
     reporte = de_la_bolsa.reporte(g.obra, HOY)
 
     assert _articulos(reporte) == [
-        ("B-1", D("6.04"), D("1.005")),
+        ("B-1", D("6.04"), D("1.01")),
         ("B-2", D("176.80"), D("176.80")),
     ]
-    assert (reporte.bolsa.comprometido, reporte.recibido) == (D("182.84"), D("177.805"))
+    assert (reporte.bolsa.comprometido, reporte.recibido) == (D("182.84"), D("177.81"))
+    assert sum(fila.recibido for fila in reporte.articulos) == reporte.recibido
 
 
 def test_lo_cancelado_rechazado_o_sin_pedir_sale_en_cero_y_no_mueve_los_totales(armada, pedir):

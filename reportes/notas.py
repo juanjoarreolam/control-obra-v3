@@ -287,7 +287,9 @@ def de_la_bolsa(reporte) -> DeLaBolsa:
         else "Los presupuestos vigentes de la obra no traen insumos en porcentaje.",
         sin_recibido=None if reporte.semanas else f"No se ha recibido nada de la bolsa al {al}.",
         semanas=(
-            "Cada semana lleva lo recibido en ella menos lo devuelto al proveedor en ella."
+            "Cada semana lleva lo recibido en ella menos lo devuelto al proveedor en ella, al "
+            "centavo como su pedido: una semana puede diferir un centavo de su cantidad por el "
+            "precio."
             if reporte.semanas
             else None
         ),
