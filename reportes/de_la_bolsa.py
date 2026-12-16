@@ -8,8 +8,9 @@ consultar; nada se guarda. Quién lo abre lo decide la pantalla (`reportes.acces
     reporte.por_presupuesto -> [Grupo]     # su `subtotal` y, en `filas`, cada `Herramienta`; la
                                            # `clave` es el presupuesto y la `etiqueta`, su nombre
                                            # con su tipo (la pantalla; el Excel, el nombre solo)
-    reporte.recibido -> Decimal            # al día `al`, sin IVA, menos lo devuelto: el real del
-                                           # renglón de la bolsa del reporte de costo
+    reporte.recibido -> Decimal            # al día `al`, sin IVA, menos lo devuelto y al centavo
+                                           # como lo pedido: el real del renglón de la bolsa del
+                                           # reporte de costo
     reporte.semanas -> [DeLaSemana]        # .semana, .recibido: lo mismo, por semana de la obra
     reporte.articulos -> [DelArticulo]     # .articulo, .pedido (de hoy: suman lo comprometido),
                                            # .recibido (al día `al`: suman `reporte.recibido`)
@@ -43,7 +44,7 @@ class DeLaSemana:
 class DelArticulo:
     articulo: ArticuloDeLaBolsa
     pedido: Decimal  # el subtotal sin IVA en pedidos vigentes; cero si nada lo está
-    recibido: Decimal  # sin IVA, menos lo devuelto; cero si nada ha llegado
+    recibido: Decimal  # sin IVA, menos lo devuelto, al centavo; cero si nada ha llegado
 
 
 @dataclass(frozen=True)
