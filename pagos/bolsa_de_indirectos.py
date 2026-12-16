@@ -17,12 +17,16 @@ de toda la obra (ADR 0024), y el de cada concepto que muestran el visor y Avance
 no el de cada presupuesto. Sigue a los presupuestos vigentes: cambia al publicar uno y al cambiar
 el %. Con el % en cero es cero, sin leer el presupuesto.
 
-Lo cargado es lo recibido de los artículos de indirectos (`compras`, spec #36), sin IVA y menos lo
-devuelto al proveedor, más los gastos indirectos de la obra (`pagos.gastos_indirectos`), también
-sin IVA; lo pedido no carga. Lo disponible es el total menos lo cargado. Cada artículo de
-indirectos de la obra, en cualquier estado, sale con lo pedido (el subtotal en pedidos vigentes) y
-lo recibido. La bolsa está rebasada si lo disponible es negativo,
-también con el % en cero. Es la de hoy, con la versión vigente; lo cargado a otra fecha
+Lo cargado es lo recibido de los artículos de indirectos (`compras`, spec #36), sin IVA, menos lo
+devuelto al proveedor y al centavo como lo pedido (`compras.recepciones.valuado`: por renglón del
+pedido, su cantidad neta por su precio, con la mitad hacia arriba; ADR 0016 y 0030), más los gastos
+indirectos de la obra (`pagos.gastos_indirectos`), también sin IVA y ya al centavo; lo pedido no
+carga. Lo disponible es el total menos lo cargado: con todo al centavo, su comparación es exacta
+sin redondear aquí, así que una fracción de centavo de lo recibido no la rebasa, y un centavo de
+más que viene de los renglones del pedido sí. Cada artículo de indirectos de la obra, en cualquier
+estado, sale con lo pedido (el subtotal en pedidos vigentes) y lo recibido, que vale lo pedido
+cuando llega completo, en cuantas entregas llegue. La bolsa está rebasada si lo disponible es
+negativo, también con el % en cero. Es la de hoy, con la versión vigente; lo cargado a otra fecha
 (`cargado_al`, el real del renglón «Indirectos» del reporte de costo) cuenta los gastos por su
 fecha y lo recibido por el día local de su recepción (lo devuelto, por el de su devolución).
 
@@ -72,7 +76,7 @@ class DelArticulo:
 
     articulo: ArticuloDeLaBolsa
     pedido: Decimal  # el subtotal sin IVA en pedidos vigentes; cero si nada lo está
-    recibido: Decimal  # sin IVA, menos lo devuelto; cero si nada ha llegado
+    recibido: Decimal  # sin IVA, menos lo devuelto, al centavo; cero si nada ha llegado
 
 
 @dataclass(frozen=True)

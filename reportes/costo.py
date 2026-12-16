@@ -62,12 +62,14 @@ previas con partida; mano de obra, la nómina previa y las semanales hasta la se
 y las cuotas de mano de obra de los meses cuyo último día no pasa de `al` (`nomina`; cubren
 también a las cuadrillas de los destajos y no son todo el factor de salario real: faltan las
 prestaciones); subcontrato, lo devengado por los contratistas desde el paso base más lo que ya
-traían estimado a la fecha de alta (`subcontratos.devengado`); la bolsa, lo recibido de ella
-(`compras.recepciones.valuado`); los indirectos, lo cargado a su bolsa (lo recibido de los
-artículos de indirectos por su recepción y los gastos indirectos por su fecha, sin IVA:
-`bolsa_de_indirectos.cargado_al`); y, sin partida de control, el consumo sin partida: el faltante
-del inventario inicial (la imputación vacía del libro) y las compras previas que no la llevan. El
-renglón de los indirectos sale si el % es mayor que cero o si hay algo cargado.
+traían estimado a la fecha de alta (`subcontratos.devengado`); la bolsa, lo recibido de ella al
+centavo, como lo pedido (`compras.recepciones.valuado`: por renglón del pedido, su cantidad neta
+por su precio); los indirectos, lo cargado a su bolsa (lo recibido de los artículos de indirectos
+por su recepción, al centavo como el de la bolsa, y los gastos indirectos por su fecha, sin IVA:
+`bolsa_de_indirectos.cargado_al`), al centavo para todos, vean o no la bolsa; y, sin partida de
+control, el consumo sin partida: el faltante del inventario inicial (la imputación vacía del
+libro) y las compras previas que no la llevan. El renglón de los indirectos sale si el % es mayor
+que cero o si hay algo cargado.
 Las compras previas y la nómina previa cuentan si su fecha no pasa de `al`, y las compras previas
 sin lo que de ellas seguía en el almacén al hacer el inventario inicial: el sobrante de cada
 insumo, desde el día en que se registró, al importe con que entró y hasta lo comprado, repartido
@@ -100,7 +102,10 @@ la bolsa al centavo y los indirectos), porque el real sí los incluye. Las cuota
 un mes caen en la semana de su último día, y las de un mes que terminó antes de la fecha de corte,
 en lo de antes de la app; los gastos indirectos, en la semana de su fecha, y los de antes de la
 fecha de corte, en lo de antes de la app; lo recibido de los artículos de indirectos, en la semana
-de su recepción, como lo de la bolsa.
+de su recepción, como lo de la bolsa. Lo recibido de una semana, de la bolsa o de indirectos, es
+el de la regla del reporte de la bolsa: su acumulado al centavo al fin de la semana menos el de la
+semana anterior, así que las semanas suman lo de la vista de la obra y una puede diferir un
+centavo de su cantidad por el precio.
 
 **Quien no ve la bolsa** (`con_bolsa=False`: la pantalla lo pregunta a `reportes.acceso`) lee la
 vista de la obra y la de por semana sin ella: sin su renglón, con el presupuesto total y el real
