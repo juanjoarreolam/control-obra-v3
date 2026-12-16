@@ -21,11 +21,9 @@ from types import SimpleNamespace
 from typing import NamedTuple
 
 import pytest
-from django.urls import reverse
 
-from compras import proveedores
 from compras.forms_pedidos import _lo_que_se_pide
-from compras.tests.utiles import arboleda, cemento_en_a_y_b, constructora_robledo
+from compras.tests import test_pedido_nuevo_por_insumo_en_navegador as nuevo
 from tests.navegador import LAPTOP, abrir
 
 
@@ -209,6 +207,36 @@ CASOS = [
         "5",
     ),
     Caso("la partida de mas", (campo("5", Renglon(0, "3", "5")),), ""),
+    # Los bordes de `test_reparto_en_orden`. Sin total, cada campo se reparte en orden entre sus
+    # renglones: el que no admite nada se salta salvo si es el último, lo que admite menos de cero
+    # cuenta como cero, y con decimales justos no queda residuo.
+    Caso(
+        "en orden el que no admite nada se salta salvo el ultimo",
+        (campo("3", Renglon(0, "0", "0"), Renglon(1, "2", "2"), Renglon(2, "0", "1")),),
+        "",
+    ),
+    Caso(
+        "en orden lo que admite menos de cero cuenta como cero",
+        (campo("3", Renglon(0, "-2", "0"), Renglon(1, "2", "3")),),
+        "",
+    ),
+    Caso(
+        "en orden con decimales justos sin residuo",
+        (campo("1.3", Renglon(0, "0.8", "0.8"), Renglon(1, "0.75", "0.5")),),
+        "",
+    ),
+    # Con un total de más, el excedente se divide en proporción a lo que admite cada renglón: lo
+    # que admite menos de cero no recibe nada, y si ninguno admite nada, va todo al último.
+    Caso(
+        "en proporcion lo que admite menos de cero no recibe nada",
+        (campo("0", Renglon(0, "-2", "0")), campo("0", Renglon(1, "2", "3", "1"))),
+        "3",
+    ),
+    Caso(
+        "en proporcion si ninguno admite nada va todo al ultimo",
+        (campo("", Renglon(0, "0", "0")), campo("", Renglon(1, "0", "1", "1"))),
+        "1",
+    ),
     # 18 cifras: como número decimal llegaría 10000000, sin excedente.
     Caso(
         "diez millones y una diezmilmillonesima",
@@ -219,7 +247,8 @@ CASOS = [
 
 
 def test_la_tabla_nombra_cada_caso_una_vez():
-    assert len({caso.id for caso in CASOS}) == len(CASOS) == 26
+    """Las cuentas del navegador se juntan por el nombre del caso: dos con el mismo se pisarían."""
+    assert len({caso.id for caso in CASOS}) == len(CASOS)
 
 
 # ───── La cuenta del servidor, sin base ─────
@@ -261,15 +290,9 @@ def test_la_cuenta_del_servidor(caso):
 # ───── La cuenta del navegador, en una sola carga del pedido nuevo ─────
 
 
-@pytest.fixture
-def pedido_nuevo():
-    """La Arboleda y la ruta de su pedido nuevo a Cemex, con el cemento en dos requisiciones
-    (`cemento_en_a_y_b`): la página real, con sus scripts."""
-    g = arboleda()
-    cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
-    constructora_robledo()
-    cemento_en_a_y_b(g, cemex, en_ton=False)
-    return g, reverse("compras:nuevo_pedido", args=[g.obra.pk]) + f"?proveedor={cemex.pk}"
+# La Arboleda y la ruta de su pedido nuevo a Cemex, con el cemento en dos requisiciones: la página
+# real, con sus scripts.
+a_3_y_1 = nuevo.a_3_y_1
 
 
 # Arma la sección de cada caso como las del pedido nuevo ([data-de-insumo]): un campo por partida
@@ -310,8 +333,8 @@ def _diezmilmillonesimas(entero: int) -> D:
 
 
 @pytest.mark.django_db(transaction=True, serialized_rollback=True)
-def test_la_cuenta_del_navegador(navegador, pedido_nuevo):
-    g, ruta = pedido_nuevo
+def test_la_cuenta_del_navegador(navegador, a_3_y_1):
+    g, ruta = a_3_y_1
     pagina = abrir(navegador, g.compras, ruta, LAPTOP)
 
     cuentas = pagina.evaluate(

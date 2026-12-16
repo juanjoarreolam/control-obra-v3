@@ -40,7 +40,8 @@
 //     por pedir de las que van en el pedido; si no, se oculta (lo escrito viaja igual, y el
 //     servidor solo lo exige con excedente).
 //   - Al enviar, el total que dice lo mismo que sus partidas, a la cifra exacta, no viaja: sin él
-//     mandan las partidas, igual que con él, y caben más insumos en un envío. El motivo del
+//     mandan las partidas, igual que con él, y es un campo menos contra el tope de campos por envío
+//     (DATA_UPLOAD_MAX_NUMBER_FIELDS; lo vigila `test_lo_que_vale_cero_no_viaja`). El motivo del
 //     excedente vacío tampoco viaja: sin él, el servidor lo lee vacío igual.
 //
 // Lo escrito se lee como el servidor, con `cantidadNoNegativa` (static/js/cantidad-escrita.js,

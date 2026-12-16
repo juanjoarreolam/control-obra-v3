@@ -19,7 +19,7 @@ from cuentas import doble_envio
 from cuentas.models import FormularioEnviado
 from pagos import gastos_indirectos
 from pagos.models import GastoIndirecto
-from pagos.tests.casos_de_los_gastos_indirectos import RENTA, VIGILANCIA, Gastos, dia
+from pagos.tests.casos_de_los_gastos_indirectos import RENTA, Gastos, con_la_vigilancia, dia
 from tests.consultas import altas_de, anotar_consultas
 
 pytestmark = pytest.mark.django_db
@@ -27,9 +27,7 @@ pytestmark = pytest.mark.django_db
 
 @pytest.fixture
 def c(time_machine):
-    casos = Gastos(time_machine, con_gastos=False)
-    casos.capturar(casos.c1, casos.arboleda, VIGILANCIA, dia(10, 14), "850.50")
-    return casos
+    return con_la_vigilancia(time_machine)
 
 
 def _renta(c, token=None, monto="1200.00"):

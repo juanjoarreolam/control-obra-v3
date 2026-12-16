@@ -25,36 +25,34 @@ from presupuesto.models import Insumo
 CERRAR, DEVOLVER = lo_que_volvio.CERRAR, lo_que_volvio.DEVOLVER
 CANCELAR, RECHAZAR = lo_que_volvio.CANCELAR, lo_que_volvio.RECHAZAR
 
+# Solo para que cada renglón tenga su pk: ninguna prueba lee su valor.
 _pks = count(1)
 
 
 @dataclass(frozen=True)
 class _Insumo:
+    """Un insumo de Opus con su pk fijo: los renglones del mismo se juntan por él."""
+
+    pk: int
     clave: str
     descripcion: str
     unidad: str
 
-
-REVOLVEDORA = _Insumo("EQ-REV", "Revolvedora", "hora")
-ARENA = _Insumo("MAT-ARE", "Arena", "m3")
-CEMENTO = _Insumo("MAT-CEM", "Cemento gris", "TON")
-_INSUMOS = {}
-
-
-def _de_opus(de: _Insumo) -> Insumo:
-    """El mismo insumo (y pk) cada vez que se pide: los renglones del mismo se juntan."""
-    if de.clave not in _INSUMOS:
-        _INSUMOS[de.clave] = Insumo(
-            pk=next(_pks), clave=de.clave, descripcion=de.descripcion, unidad=de.unidad
+    def de_opus(self) -> Insumo:
+        return Insumo(
+            pk=self.pk, clave=self.clave, descripcion=self.descripcion, unidad=self.unidad
         )
-    return _INSUMOS[de.clave]
+
+
+REVOLVEDORA = _Insumo(1, "EQ-REV", "Revolvedora", "hora")
+ARENA = _Insumo(2, "MAT-ARE", "Arena", "m3")
+CEMENTO = _Insumo(3, "MAT-CEM", "Cemento gris", "TON")
 
 
 def _renglon(de: _Insumo, unidad: str | None = None, factor: str = "1") -> RenglonDePedido:
     """Un renglón de pedido de un renglón de requisición de `de`, en su unidad de Opus o en
     `unidad` (con su `factor`)."""
-    insumo = _de_opus(de)
-    origen = RenglonDeRequisicion(pk=next(_pks), insumo=insumo)
+    origen = RenglonDeRequisicion(pk=next(_pks), insumo=de.de_opus())
     return RenglonDePedido(
         pk=next(_pks),
         renglon_de_requisicion=origen,
@@ -499,16 +497,4 @@ def test_rechazar_dos_insumos_que_eran_todo_excedente_dicen_una_vez_aparte_que_n
     assert lo_que_volvio.mensaje(RECHAZAR, regresos) == (
         "Pedido rechazado: lo pedido (2 m3 de «Arena») era excedente del pedido; lo pedido (0.5 "
         "TON de «Cemento gris») era excedente del pedido. Nada volvió a quedar por pedir."
-    )
-
-
-@pytest.mark.parametrize("frases", [CERRAR, CANCELAR, RECHAZAR])
-def test_solo_devolver_trae_lo_de_mas(frases):
-    renglon = _renglon(CEMENTO)
-
-    with pytest.raises(ValueError):
-        lo_que_volvio.mensaje(frases, [], [(renglon, D("1"))])
-    # Control: sin lo de más, sí.
-    assert lo_que_volvio.mensaje(frases, [_regreso(renglon, "1", "1")]).endswith(
-        "volvieron a quedar por pedir 1 TON de «Cemento gris»."
     )

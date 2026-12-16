@@ -128,8 +128,9 @@ def test_el_parametro_en_otra_plantilla_pone_roja_la_guarda():
 
 # La captura de un gasto indirecto (spec #92, ticket #95).
 
-_SCRIPT_DEL_BOTON = re.compile(r"<script\b[^>]*js/enviar-una-vez[^>]*></script>")
-_CAMPO_DEL_REGISTRO = re.compile(r"<input\b[^>]*data-token-del-registro[^>]*>")
+# Para quitarlos de la página: la etiqueta entera del script del botón y la del campo del registro.
+_SCRIPT_DEL_BOTON = re.compile(SCRIPT.pattern + r"[^>]*>\s*</script>")
+_CAMPO_DEL_REGISTRO = re.compile(rf"<input\b[^>]*{re.escape(CAMPO)}[^>]*>")
 
 
 def _gastos_indirectos(client, time_machine) -> str:

@@ -58,10 +58,6 @@ def _devolver(client, almacenista, recepcion, cantidad: str | dict[str, str]) ->
     return mensaje
 
 
-def _recibido(client, almacenista, pedido, archivos_en_memoria, llegan: str):
-    return base._recibir(client, almacenista, pedido, archivos_en_memoria, llegan)
-
-
 def _total(pedido) -> D:
     pedido.refresh_from_db()
     return pedido.total
@@ -84,7 +80,7 @@ def test_sin_excedente_llegan_50_y_se_devuelven_10_dice_que_volvieron_10(
     client, de_100, almacenista, archivos_en_memoria
 ):
     pedido, a = de_100
-    recepcion = _recibido(client, almacenista, pedido, archivos_en_memoria, "50")
+    recepcion = base._recibir(client, almacenista, pedido, archivos_en_memoria, "50")
 
     mensaje = _devolver(client, almacenista, recepcion, "10")
 
@@ -98,7 +94,7 @@ def test_llegan_110_y_se_devuelven_10_de_mas_no_cambia_el_pedido_y_luego_5_si_vu
     client, de_100, almacenista, archivos_en_memoria
 ):
     pedido, a = de_100
-    recepcion = _recibido(client, almacenista, pedido, archivos_en_memoria, "110")
+    recepcion = base._recibir(client, almacenista, pedido, archivos_en_memoria, "110")
 
     mensaje = _devolver(client, almacenista, recepcion, "10")
 
@@ -123,7 +119,7 @@ def test_llegan_110_y_se_devuelven_15_de_una_vez_vuelven_5_y_las_otras_10_eran_d
     client, de_100, almacenista, archivos_en_memoria
 ):
     pedido, a = de_100
-    recepcion = _recibido(client, almacenista, pedido, archivos_en_memoria, "110")
+    recepcion = base._recibir(client, almacenista, pedido, archivos_en_memoria, "110")
 
     mensaje = _devolver(client, almacenista, recepcion, "15")
 
@@ -140,7 +136,7 @@ def test_llegan_110_y_se_devuelven_4_solo_esas_4_eran_de_mas_y_luego_8_con_las_6
 ):
     """Lo de más no pasa de lo devuelto: de las 10 que llegaron de más salen 4 y quedan 6."""
     pedido, a = de_100
-    recepcion = _recibido(client, almacenista, pedido, archivos_en_memoria, "110")
+    recepcion = base._recibir(client, almacenista, pedido, archivos_en_memoria, "110")
 
     mensaje = _devolver(client, almacenista, recepcion, "4")
 
@@ -169,7 +165,7 @@ def test_llegan_110_y_se_devuelven_4_solo_esas_4_eran_de_mas_y_luego_8_con_las_6
 def llegan_5(client, g, cemex, robledo, caso, almacenista, archivos_en_memoria):
     """El pedido de 5 TON, recibido entero al almacén; da (pedido, recepción)."""
     pedido = base._emitido_de_5(g, cemex, robledo, caso)
-    return pedido, _recibido(client, almacenista, pedido, archivos_en_memoria, "5")
+    return pedido, base._recibir(client, almacenista, pedido, archivos_en_memoria, "5")
 
 
 def test_se_devuelven_0_2_que_cubrian_el_excedente_y_nada_vuelve(
@@ -223,7 +219,7 @@ def test_se_devuelven_1_5_de_los_dos_renglones_y_se_dicen_juntos_en_un_insumo(
 def llegan_5_2(client, g, cemex, robledo, caso, almacenista, archivos_en_memoria):
     """El pedido de 5 TON con 5.2 recibidas: B con 1.45, 0.2 de más; da (pedido, recepción)."""
     pedido = base._emitido_de_5(g, cemex, robledo, caso)
-    recepcion = _recibido(client, almacenista, pedido, archivos_en_memoria, "5.2")
+    recepcion = base._recibir(client, almacenista, pedido, archivos_en_memoria, "5.2")
     assert base._acreditado(recepcion, *caso) == [(D("3.75"), False), (D("1.45"), False)]
     return pedido, recepcion
 
@@ -272,7 +268,7 @@ def test_en_tercios_se_devuelve_1_y_luego_0_5_y_cada_mensaje_dice_lo_suyo(
     cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(g.insumo("MAT-CEM"), D("65"), tercio)])
     cemento = base._renglon(g, 1)
     pedido = base._pedido(g, cemex, robledo, {cemento: ("30.5", "0.5")})
-    recepcion = _recibido(client, almacenista, pedido, archivos_en_memoria, "30.5")
+    recepcion = base._recibir(client, almacenista, pedido, archivos_en_memoria, "30.5")
 
     primero = _devolver(client, almacenista, recepcion, "1")
     segundo = _devolver(client, almacenista, recepcion, "0.5")
