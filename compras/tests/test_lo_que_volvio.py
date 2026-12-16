@@ -104,6 +104,20 @@ def test_dice_los_insumos_en_el_orden_de_la_pantalla_del_pedido_y_no_en_el_del_r
     )
 
 
+def test_el_mismo_insumo_en_dos_unidades_va_en_el_orden_de_sus_renglones_y_no_en_el_del_regreso():
+    """Kilos y toneladas de cemento son dos insumos del pedido con la misma clave: van en el
+    orden de sus renglones de pedido, los kilos primero, aunque el regreso los traiga al revés."""
+    kilos = _renglon(CEMENTO, "kilo", "0.001")
+    toneladas = _renglon(CEMENTO)
+    regresos = [_regreso(toneladas, "0.5", "0.5"), _regreso(kilos, "15", "5")]
+
+    assert lo_que_volvio.mensaje(CERRAR, regresos) == (
+        "Pedido cerrado: volvieron a quedar por pedir 5 kilo de «Cemento gris»; las otras 10 kilo "
+        "del faltante eran excedente del pedido y no vuelven; volvieron a quedar por pedir 0.5 "
+        "TON de «Cemento gris»."
+    )
+
+
 def test_junta_los_renglones_del_mismo_insumo_en_una_clausula_con_las_sumas():
     """A dejó de contar 0.25 y volvió 0; B dejó de contar 1.25 y volvió 1."""
     regresos = [
@@ -231,6 +245,87 @@ def test_dos_insumos_sin_nada_que_vuelva_lo_dicen_una_vez_aparte():
         "Pedido cerrado: lo que no llegó (0.3 m3 de «Arena») era excedente del pedido: dejó de "
         "contar en el pedido; lo que no llegó (0.1 TON de «Cemento gris») era excedente del "
         "pedido: dejó de contar en el pedido. Nada volvió a quedar por pedir."
+    )
+
+
+# Al devolver, el insumo sin lo que vuelve al lado de otro: las frases de un insumo solo, con su
+# cola de «no vuelve» o de «no cambia el pedido» en lugar de «nada volvió».
+
+
+@pytest.mark.parametrize(
+    "dejo, dice",
+    [
+        (
+            "0.2",
+            "las 0.2 TON de «Cemento gris» cubrían el excedente del pedido: dejaron de contar en "
+            "el pedido y no vuelven.",
+        ),
+        (
+            "1",
+            "la 1 TON de «Cemento gris» cubría el excedente del pedido: dejó de contar en el "
+            "pedido y no vuelve.",
+        ),
+    ],
+    ids=["en plural", "en singular con 1"],
+)
+def test_al_devolver_si_otro_insumo_vuelve_el_que_solo_cubria_el_excedente_no_vuelve(dejo, dice):
+    regresos = [
+        _regreso(_renglon(CEMENTO), dejo, "0"),
+        _regreso(_renglon(ARENA), "0.5", "0.5"),
+    ]
+
+    assert lo_que_volvio.mensaje(DEVOLVER, regresos) == (
+        f"Devolución registrada: volvieron a quedar por pedir 0.5 m3 de «Arena»; {dice}"
+    )
+
+
+@pytest.mark.parametrize(
+    "de_mas, dice",
+    [
+        ("10", "las 10 bulto de «Cemento gris» eran de más de lo pedido y no cambian el pedido."),
+        ("1", "la 1 bulto de «Cemento gris» era de más de lo pedido y no cambia el pedido."),
+    ],
+    ids=["en plural", "en singular con 1"],
+)
+def test_al_devolver_si_otro_insumo_vuelve_el_que_solo_era_de_mas_no_cambia_el_pedido(de_mas, dice):
+    """El cemento no pasó por regresar: solo era de más."""
+    regresos = [_regreso(_renglon(ARENA), "0.5", "0.5")]
+    cemento = _renglon(CEMENTO, "bulto", "0.05")
+
+    assert lo_que_volvio.mensaje(DEVOLVER, regresos, [(cemento, D(de_mas))]) == (
+        f"Devolución registrada: volvieron a quedar por pedir 0.5 m3 de «Arena»; {dice}"
+    )
+
+
+def test_al_devolver_dos_insumos_que_solo_eran_de_mas_dicen_una_vez_aparte_que_nada_volvio():
+    de_mas = [
+        (_renglon(CEMENTO, "bulto", "0.05"), D("10")),
+        (_renglon(ARENA), D("1")),
+    ]
+
+    assert lo_que_volvio.mensaje(DEVOLVER, [], de_mas) == (
+        "Devolución registrada: la 1 m3 de «Arena» era de más de lo pedido y no cambia el pedido; "
+        "las 10 bulto de «Cemento gris» eran de más de lo pedido y no cambian el pedido. Nada "
+        "volvió a quedar por pedir."
+    )
+
+
+def test_si_solo_vuelve_el_cuarto_insumo_los_tres_que_se_dicen_no_vuelven_sin_nada_volvio():
+    """Los guantes, de la bolsa, quedan en «1 insumo más» y sí volvieron: los tres de antes dicen
+    que no vuelven y el mensaje no dice «Nada volvió a quedar por pedir»."""
+    regresos = [
+        _regreso(_de_la_bolsa("Guantes de carnaza", "par", 1), "2", "2"),
+        _regreso(_renglon(CEMENTO), "0.3", "0"),
+        _regreso(_renglon(ARENA), "0.2", "0"),
+        _regreso(_renglon(REVOLVEDORA), "0.1", "0"),
+    ]
+
+    assert lo_que_volvio.mensaje(CERRAR, regresos) == (
+        "Pedido cerrado: lo que no llegó (0.1 hora de «Revolvedora») era excedente del pedido: "
+        "dejó de contar en el pedido y no vuelve; lo que no llegó (0.2 m3 de «Arena») era "
+        "excedente del pedido: dejó de contar en el pedido y no vuelve; lo que no llegó (0.3 TON "
+        "de «Cemento gris») era excedente del pedido: dejó de contar en el pedido y no vuelve… y "
+        "1 insumo más: el detalle está en el pedido."
     )
 
 
@@ -366,6 +461,44 @@ def test_rechazar_con_0_75_de_excedente_dice_las_restantes():
     assert lo_que_volvio.mensaje(RECHAZAR, regresos) == (
         "Pedido rechazado: volvieron a quedar por pedir 3 TON de «Cemento gris»; las 0.75 TON "
         "restantes eran excedente del pedido y no vuelven."
+    )
+
+
+# Cancelar y Rechazar sin lo que vuelve: solo cuando lo que vuelve se escribiría «0». La spec no
+# trae estos textos (hallazgo P-10 de su revisión, por decidir): las pruebas fijan lo que el
+# escritor dice hoy, para que no cambie sin que alguien lo decida.
+
+
+def test_cancelar_si_lo_que_vuelve_se_escribiria_0_dice_que_lo_pedido_era_excedente():
+    regresos = [_regreso(_renglon(CEMENTO), "0.5", "0.00001")]
+
+    assert lo_que_volvio.mensaje(CANCELAR, regresos) == (
+        "Pedido cancelado: lo pedido (0.5 TON de «Cemento gris») era excedente del pedido y nada "
+        "volvió a quedar por pedir."
+    )
+
+
+def test_cancelar_si_otro_insumo_vuelve_el_que_era_todo_excedente_dice_que_no_vuelve():
+    regresos = [
+        _regreso(_renglon(CEMENTO), "0.5", "0.00001"),
+        _regreso(_renglon(ARENA), "2", "2"),
+    ]
+
+    assert lo_que_volvio.mensaje(CANCELAR, regresos) == (
+        "Pedido cancelado: volvieron a quedar por pedir 2 m3 de «Arena»; lo pedido (0.5 TON de "
+        "«Cemento gris») era excedente del pedido y no vuelve."
+    )
+
+
+def test_rechazar_dos_insumos_que_eran_todo_excedente_dicen_una_vez_aparte_que_nada_volvio():
+    regresos = [
+        _regreso(_renglon(CEMENTO), "0.5", "0.00001"),
+        _regreso(_renglon(ARENA), "2", "0.00002"),
+    ]
+
+    assert lo_que_volvio.mensaje(RECHAZAR, regresos) == (
+        "Pedido rechazado: lo pedido (2 m3 de «Arena») era excedente del pedido; lo pedido (0.5 "
+        "TON de «Cemento gris») era excedente del pedido. Nada volvió a quedar por pedir."
     )
 
 
