@@ -568,8 +568,8 @@ def _cuantas(cuantas: int, nombre: str) -> str:
 
 # El estatus en el SAT.
 
-# Lo que se espera al SAT: por consulta y, al subir o al revisar varios, todas juntas. Caben, con
-# la subida misma, en los 60 s que gunicorn le da a una petición (`gunicorn.conf.py`).
+# Lo que se espera al SAT: por consulta y, al subir o al revisar varios, todas juntas. Gunicorn no
+# corta una petición lenta (`gunicorn.conf.py`): este es el tope de la espera al SAT.
 SEGUNDOS_POR_CONSULTA = 5
 SEGUNDOS_PARA_CONSULTAR = 25
 

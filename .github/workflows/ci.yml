@@ -134,9 +134,9 @@ jobs:
       - name: Instalar dependencias
         run: uv sync --locked
 
-      # En paralelo, con un archivo por proceso, como la suite local. Los topes de Postgres van solo
-      # aquí: libpq lee PGOPTIONS, así que ni config/settings.py ni producción cambian. La espera
-      # más larga del arnés de hilos (tests/hilos.py) es de 30 s, por debajo de los 60 s del
+      # En paralelo, con un archivo por proceso, como la suite local. Estos topes de Postgres son
+      # del CI (libpq lee PGOPTIONS); el web de producción pone los suyos en gunicorn.conf.py. La
+      # espera más larga del arnés de hilos (tests/hilos.py) es de 30 s, por debajo de los 60 s del
       # lock_timeout.
       - name: Pruebas
         env:

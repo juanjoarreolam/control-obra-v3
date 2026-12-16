@@ -34,7 +34,7 @@ from tests.proveedores_validados import proveedor_validado
 
 
 def test_el_script_envia_a_la_entrada_lo_que_ella_acepta():
-    # 20 caben en los 60 s del servidor; 50 no (el 502 de las corridas del 14 y 15 dic).
+    # 20 contestan pronto; con 50 el envío pasaba de un minuto (el 502 del 14 y 15 dic).
     assert subida.POR_ENVIO == facturas.COMPROBANTES_POR_SUBIDA == 20
     assert reverse("compras:entrada_del_script") == servicios.ENTRADA
 
@@ -139,8 +139,8 @@ def _respuesta(estado: int, datos: dict) -> requests.Response:
 
 # La entrada contesta sin 200 lo que no guardó y vale la pena reenviar: 400 (un envío sin
 # archivos o de más de `COMPROBANTES_POR_SUBIDA`) y 503 (el almacenamiento falló: no guardó
-# ninguna, `compras/tests/test_entrada_del_script.py`). 500 y 502: la app falló, o gunicorn cortó
-# el envío (`gunicorn.conf.py`). Solo el 401 dice que el token ya no sirve.
+# ninguna, `compras/tests/test_entrada_del_script.py`). 500 y 502: la app falló, o la instancia
+# se reinició a medio envío. Solo el 401 dice que el token ya no sirve.
 @pytest.mark.parametrize("estado", [400, 500, 502, 503])
 def test_el_script_reenvia_la_noche_siguiente_lo_que_la_entrada_contesto_sin_200(tmp_path, estado):
     archivo = tmp_path / "archivo"

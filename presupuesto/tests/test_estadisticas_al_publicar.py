@@ -1,6 +1,6 @@
 """Publicar deja al día las estadísticas de Postgres de los renglones de versión (spec #544): sin
 ellas, Postgres estima ~1 renglón para la versión nueva y la consulta de las partidas vigentes
-pasa del tope de gunicorn el minuto siguiente a la publicación.
+pasa del tope de una consulta del web (`gunicorn.conf.py`) el minuto siguiente a la publicación.
 
 Es el único archivo donde publicar corre su `ANALYZE` (el `conftest.py` raíz lo apaga en las
 demás pruebas), y deja las cifras de la tabla como las encontró (`_pg_class_como_estaba`)."""

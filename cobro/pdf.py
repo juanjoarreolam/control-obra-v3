@@ -17,12 +17,12 @@ Lo que imprime sale de `cobro.estimaciones.de` y `cobro.caratula.de`; las fotos,
 las firmas se leen del bucket (`archivos.leer`). Si el bucket no responde, sale
 `archivos.AlmacenamientoNoDisponible` tal cual.
 
-Peso y memoria (instancia de 512 MB, gunicorn corta a 60 s): las imágenes se leen y se reducen
-una por una, al dibujarlas, y van a archivos temporales que ReportLab incrusta por ruta (un
-plano que sirve a varios conceptos se incrusta una sola vez). Cada foto se reduce a 1600 px de
-lado y JPEG; si aun así pesa más de `TOPE_POR_FOTO`, se baja la calidad y luego el tamaño. Un
-plano PNG mayor que la hoja a 300 dpi se reduce a eso. Un plano en PDF se pega, vectorial, sobre
-su hoja del croquis con pypdf al final.
+Peso y memoria (instancia de 512 MB, y varios hilos pueden armar uno a la vez): las imágenes se
+leen y se reducen una por una, al dibujarlas, y van a archivos temporales que ReportLab incrusta
+por ruta (un plano que sirve a varios conceptos se incrusta una sola vez). Cada foto se reduce a
+1600 px de lado y JPEG; si aun así pesa más de `TOPE_POR_FOTO`, se baja la calidad y luego el
+tamaño. Un plano PNG mayor que la hoja a 300 dpi se reduce a eso. Un plano en PDF se pega,
+vectorial, sobre su hoja del croquis con pypdf al final.
 """
 
 import contextlib
