@@ -472,11 +472,20 @@ def _dos_cajas(
     return tabla
 
 
+def _con_la_descripcion(antes: list[float], despues: list[float]) -> list[float]:
+    """Los anchos de las columnas de una tabla que mide `_ANCHO`, lo que la franja, las cajas y los
+    totales (spec #92): la descripción, entre `antes` y `despues`, toma lo que ellas le dejan, así
+    que una columna nueva le resta sola."""
+    return [*antes, _ANCHO - sum(antes) - sum(despues), *despues]
+
+
 # Una palabra que no cabe en su celda sale partida a media palabra. La columna del SKU (spec #86)
 # toma su ancho de la descripción, que se parte entre palabras: en ella caben enteros un código
 # de barras de 13 dígitos y una clave de diez mayúsculas («CMX-CPC30R»). En la de la unidad, un
 # nombre como «Kilogramo» o «Tonelada».
-_ANCHOS = [0.8 * cm, 2.8 * cm, 4.7 * cm, 2 * cm, 1.9 * cm, 2.3 * cm, 1.2 * cm, 2.8 * cm]
+_ANCHOS = _con_la_descripcion(
+    [0.8 * cm, 2.8 * cm], [2 * cm, 1.9 * cm, 2.3 * cm, 1.2 * cm, 2.8 * cm]
+)
 
 
 def _tabla(insumos: list[InsumoDelPedido]) -> Table:
@@ -712,7 +721,7 @@ def de_la_solicitud_de_cotizacion(datos: SolicitudDeCotizacion) -> bytes:
     return _construir(contenido, "Solicitud de cotización", datos.empresa.nombre)
 
 
-_ANCHOS_POR_COTIZAR = [0.8 * cm, 8.2 * cm, 2 * cm, 1.8 * cm, 2.6 * cm, 3.1 * cm]
+_ANCHOS_POR_COTIZAR = _con_la_descripcion([0.8 * cm], [2 * cm, 1.8 * cm, 2.6 * cm, 3.1 * cm])
 
 
 def _tabla_por_cotizar(renglones: list[RenglonPorCotizar]) -> Table:

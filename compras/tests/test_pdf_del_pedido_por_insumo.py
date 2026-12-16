@@ -228,6 +228,25 @@ def test_un_codigo_de_barras_o_una_clave_de_diez_letras_sale_entero_en_la_column
     ]
 
 
+def test_el_codigo_de_barras_y_el_kilogramo_salen_enteros_en_el_mismo_renglon(g, cemex, robledo):
+    # La tabla mide lo que la franja (spec #92): la descripción bajó 3.3 mm y las demás columnas no.
+    pedido = _pedido_de_varilla(g, cemex, robledo, sku="7501234567890", unidad="Kilogramo")
+
+    assert tabla_del_pdf(pedidos.pdf(pedido)) == [
+        (
+            "1",
+            "7501234567890",
+            "Varilla corrugada",
+            "R-1",
+            "0.8",
+            "Kilogramo",
+            "$380.00",
+            "16 %",
+            "$304.00",
+        ),
+    ]
+
+
 def test_junto_a_un_sku_la_descripcion_larga_sigue_en_renglones_de_palabras_enteras(
     g, cemex, robledo
 ):
