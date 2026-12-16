@@ -7,6 +7,7 @@ es esa suma redondeada al centavo una sola vez, con la mitad hacia arriba: $374.
 """
 
 from decimal import Decimal as D
+from types import SimpleNamespace
 
 import pytest
 from django.urls import reverse
@@ -56,6 +57,26 @@ def test_el_total_cambia_al_publicar_una_version():
 
 def test_una_obra_sin_presupuestos_tiene_la_bolsa_en_cero():
     assert bolsa.de(crear_obra()).total == D(0)
+
+
+@pytest.mark.parametrize(
+    ("importes", "total"),
+    [
+        # Medio centavo justo: sube. Con la mitad al par, o hacia abajo, daría 0.12.
+        (("0.125",), "0.13"),
+        (("374.405",), "374.41"),
+        # El medio centavo sale de la suma: redondeando cada insumo daría 0.06 + 0.06.
+        (("0.062", "0.063"), "0.13"),
+        (("0.124",), "0.12"),  # control: menos de medio centavo no sube
+    ],
+)
+def test_el_medio_centavo_del_total_sube(importes, total):
+    en_porcentaje = SimpleNamespace(es_porcentaje=True)
+    explotados = [SimpleNamespace(insumo=en_porcentaje, importe=D(i)) for i in importes]
+    herramientas = [bolsa.Herramienta(None, e.insumo, e.importe) for e in explotados]
+
+    assert bolsa.total_de(explotados) == D(total)
+    assert bolsa.Bolsa(None, herramientas).total == D(total)
 
 
 @pytest.fixture
