@@ -117,7 +117,10 @@ def test_el_primero_dice_su_exito_y_el_segundo_lleva_a_la_recepcion_con_el_mensa
     assert mensajes_con_su_nivel(segundo.content.decode()) == [(YA_ENVIADO, "info")]
     # Control: el primero sí se registró, con su propio mensaje, de éxito.
     assert mensajes_con_su_nivel(primero.content.decode()) == [
-        ("Devolución registrada: lo devuelto volvió a quedar por pedir.", "success")
+        (
+            "Devolución registrada: volvieron a quedar por pedir 5 bulto de «Cemento gris».",
+            "success",
+        )
     ]
 
 
@@ -263,7 +266,10 @@ def test_sin_motivo_se_rechaza_y_con_el_motivo_el_mismo_formulario_la_registra(
 
     assert con_motivo.redirect_chain == _a_la_recepcion(recepcion)
     assert mensajes_con_su_nivel(con_motivo.content.decode()) == [
-        ("Devolución registrada: lo devuelto volvió a quedar por pedir.", "success")
+        (
+            "Devolución registrada: volvieron a quedar por pedir 5 bulto de «Cemento gris».",
+            "success",
+        )
     ]
     assert _devuelto_del_cemento(client, recepcion) == "Devuelto: 5 bulto"
 
@@ -284,7 +290,10 @@ def test_devolver_16_se_rechaza_y_corregido_a_5_el_mismo_formulario_la_registra(
 
     assert corregida.redirect_chain == _a_la_recepcion(recepcion)
     assert mensajes_con_su_nivel(corregida.content.decode()) == [
-        ("Devolución registrada: lo devuelto volvió a quedar por pedir.", "success")
+        (
+            "Devolución registrada: volvieron a quedar por pedir 5 bulto de «Cemento gris».",
+            "success",
+        )
     ]
     assert _devuelto_del_cemento(client, recepcion) == "Devuelto: 5 bulto"
     assert libro.existencia(g.insumo("MAT-CEM")) == D("10")
