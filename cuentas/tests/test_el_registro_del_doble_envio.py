@@ -128,6 +128,83 @@ def test_sin_token_o_con_uno_ilegible_no_se_ha_enviado(almacenista, token):
     assert doble_envio.preguntar(token, LOS_PAGOS_DEL_PEDIDO_7) is None
 
 
+# El token se lee como lo lee el campo del formulario (`ConToken`): la pregunta contesta «ya se
+# envió» exactamente cuando el campo valida la cadena. Con el token sin apartar, la pregunta
+# contestaría None tanto a una ilegible como a una libre: por eso cada caso lo aparta primero.
+
+_T = uuid.UUID("3f2b8c1e-9a47-4d6b-b0c5-7e1d2a9f6c38")
+_LEGIBLES = {
+    "espacio-a-los-lados": f" {_T} ",
+    "dos-espacios-detras": f"{_T}  ",
+    "dos-espacios-delante": f"  {_T}",
+    "tabulador-y-salto": f"\t{_T}\n",
+    "retorno-y-salto": f"\r{_T}\n",
+    "sin-guiones": _T.hex,
+    "sin-guiones-con-espacios": f"  {_T.hex}  ",
+    "mayusculas": str(_T).upper(),
+    "mayusculas-con-espacios": f"  {str(_T).upper()}  ",
+    "llaves": f"{{{_T}}}",
+    "llaves-con-espacios": f"  {{{_T}}}  ",
+    "urn": f"urn:uuid:{_T}",
+    "urn-con-espacios": f"  urn:uuid:{_T}  ",
+}
+_ILEGIBLES = {
+    "vacio": "",
+    "solo-espacios": "   ",
+    "no-es-un-token": "no-es-un-token",
+    "sin-su-ultimo-caracter": str(_T)[:-1],
+    "espacio-en-medio": f"{str(_T)[:8]} {str(_T)[8:]}",
+    "seguido-de-x": f"{_T}x",
+}
+
+
+def _el_campo(cadena: str) -> doble_envio.ConToken:
+    formulario = doble_envio.ConToken({"token": cadena})
+    formulario.is_valid()
+    return formulario
+
+
+@pytest.mark.parametrize("cadena", _LEGIBLES.values(), ids=_LEGIBLES.keys())
+def test_lo_que_el_campo_lee_la_pregunta_lo_lee_igual(almacenista, cadena):
+    _enviado(_T, LOS_PAGOS_DEL_PEDIDO_7, almacenista)
+
+    respuesta = doble_envio.preguntar(cadena, LOS_PAGOS_DEL_PEDIDO_7)
+
+    assert isinstance(respuesta, doble_envio.YaSeEnvio)
+    campo = _el_campo(cadena)
+    assert campo.is_valid()
+    assert campo.cleaned_data["token"] == _T
+
+
+@pytest.mark.parametrize("cadena", _ILEGIBLES.values(), ids=_ILEGIBLES.keys())
+def test_lo_que_el_campo_no_lee_la_pregunta_tampoco(almacenista, cadena):
+    _enviado(_T, LOS_PAGOS_DEL_PEDIDO_7, almacenista)
+
+    assert doble_envio.preguntar(cadena, LOS_PAGOS_DEL_PEDIDO_7) is None
+    campo = _el_campo(cadena)
+    assert not campo.is_valid()
+    assert campo.non_field_errors() == [CADUCO]
+
+
+def test_el_token_de_otro_formulario_con_espacios_caduco(almacenista):
+    _enviado(_T, RECIBIR_DEL_PEDIDO_7, almacenista)
+
+    respuesta = doble_envio.preguntar(f" {_T} ", LOS_PAGOS_DEL_PEDIDO_7)
+
+    assert isinstance(respuesta, doble_envio.Caduco)
+
+
+def test_un_token_que_nadie_aparto_con_espacios_no_se_ha_enviado(almacenista):
+    _enviado(_T, LOS_PAGOS_DEL_PEDIDO_7, almacenista)
+    libre = uuid.UUID("a1c4e7f0-2b3d-4e5f-8a9b-0c1d2e3f4a5b")
+
+    assert doble_envio.preguntar(f"  {libre}  ", LOS_PAGOS_DEL_PEDIDO_7) is None
+    # Control: el apartado, con los mismos espacios, ya se envió.
+    assert isinstance(
+        doble_envio.preguntar(f"  {_T}  ", LOS_PAGOS_DEL_PEDIDO_7), doble_envio.YaSeEnvio
+    )
+
+
 def test_el_token_como_lo_manda_el_navegador_se_lee_igual(almacenista):
     token = uuid.uuid4()
     _enviado(token, LOS_PAGOS_DEL_PEDIDO_7, almacenista)
