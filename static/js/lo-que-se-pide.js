@@ -19,10 +19,22 @@
 //     en cero no recibe nada.
 //
 //   loQueSePide(seccion) -> { total, excedente, partesDe(campo) }
+//   loQueSePide.enOrdenExacto(cantidad, admiten) -> { partes, noCupo }
+//   loQueSePide.exacta(texto) -> la cifra escrita, o null si no es una cantidad
+//   loQueSePide.enTexto(cifra) -> la cifra escrita como se escribe en un campo
+//   loQueSePide.enNumero(cifra) -> la cifra como número
 //
 // `total`, lo que se pide del insumo; `excedente`, lo que de eso pasa de lo por pedir (cero si no
 // hay); `partesDe(campo)`, lo de cada renglón del campo, en el orden del reparto. Todo exacto, en
-// diezmilmillonésimas (BigInt): 1.25 es 12500000000. `enNumero` lo da como número.
+// diezmilmillonésimas (BigInt): 1.25 es 12500000000.
+//
+// El relleno de las partidas al escribir el total (static/js/total-del-insumo.js) usa el reparto
+// en orden exacto, `enOrdenExacto`: `cantidad` entre `admiten` (lo que admite cada renglón, ya en
+// el orden del reparto), a cada uno hasta lo que admite, con su tope por renglón, y lo que no cupo,
+// aparte, en `noCupo`; no el reparto en orden de arriba, que manda lo que sobra al último. Así el
+// total que pasa de lo por pedir viaja sin cortarse (ticket #84). `exacta` lee lo escrito como
+// `loQueSePide` (con más de 10 decimales, al más cercano), y `enTexto` lo escribe con decimales,
+// sin ceros a la derecha ni notación científica: «3», «0.5», «0.0000001», «989394.89».
 //
 // Lo escrito se lee como el servidor, con `cantidadNoNegativa` (static/js/cantidad-escrita.js); lo
 // que no es una cantidad cuenta como nada. La página la carga antes que los tres scripts que la
@@ -58,18 +70,31 @@
     return a.turno - b.turno;
   }
 
-  // `cantidad` entre `renglones`, en orden: a cada uno hasta lo que admite; lo que sobra, al último.
-  function enOrden(cantidad, renglones) {
+  // `cantidad` entre `admiten`, en orden: a cada uno hasta lo que admite (lo que admite menos de
+  // cero, cero); lo que no cupo, aparte.
+  function enOrdenExacto(cantidad, admiten) {
     var queda = cantidad;
-    var partes = renglones.map(function (renglon) {
-      var toca = queda < renglon.admite ? queda : renglon.admite;
+    var partes = admiten.map(function (admite) {
+      var tope = admite > CERO ? admite : CERO;
+      var toca = queda < tope ? queda : tope;
       queda -= toca;
       return toca;
     });
-    if (partes.length) {
-      partes[partes.length - 1] += queda;
+    return { partes: partes, noCupo: queda };
+  }
+
+  // `cantidad` entre `renglones`, en orden: a cada uno hasta lo que admite; lo que sobra, al último.
+  function enOrden(cantidad, renglones) {
+    var reparto = enOrdenExacto(
+      cantidad,
+      renglones.map(function (renglon) {
+        return renglon.admite;
+      })
+    );
+    if (reparto.partes.length) {
+      reparto.partes[reparto.partes.length - 1] += reparto.noCupo;
     }
-    return partes;
+    return reparto.partes;
   }
 
   // `cantidad` entre `renglones`, en proporción a lo que admite cada uno; el residuo, al último.
@@ -160,6 +185,24 @@
         });
       },
     };
+  };
+
+  window.loQueSePide.enOrdenExacto = enOrdenExacto;
+
+  // Lo escrito, leído como el servidor, en diezmilmillonésimas; null si no es una cantidad.
+  window.loQueSePide.exacta = function (texto) {
+    var cifra = window.cantidadNoNegativa(texto);
+    return cifra ? enDiezmilmillonesimas(cifra) : null;
+  };
+
+  // Una cifra no negativa en diezmilmillonésimas, como se escribe en un campo: con decimales y
+  // sin ceros a la derecha («3», no «3.0000000000»), ni notación científica («0.0000001», no
+  // «1e-7»).
+  window.loQueSePide.enTexto = function (cifra) {
+    var texto = cifra.toString().padStart(DECIMALES + 1, "0");
+    var entero = texto.slice(0, -DECIMALES);
+    var decimales = texto.slice(-DECIMALES).replace(/0+$/, "");
+    return decimales ? entero + "." + decimales : entero;
   };
 
   // Una cifra en diezmilmillonésimas, como número.
