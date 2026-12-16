@@ -2,7 +2,8 @@
 
 Herramienta menor del sintético (`(%)mo`, cuentas de `presupuesto/tests/opus_sintetico.py`):
 el muro lleva 2.40 por m2 y el firme 0.24 (0.1 m2 de muro por m2), así que cada edificio
-aporta 40 × 2.40 + 120.004 × 0.24 = 124.80096 y el presupuesto 374.40288.
+aporta 40 × 2.40 + 120.004 × 0.24 = 124.80096 y el presupuesto 374.40288. El total de la bolsa
+es esa suma redondeada al centavo una sola vez, con la mitad hacia arriba: $374.40.
 """
 
 from decimal import Decimal as D
@@ -28,16 +29,19 @@ from obras.tests.utiles import (
     le_cambian_el_rol,
 )
 from presupuesto.tests.utiles import de_otro_archivo, modificado_en_opus, publicar_sintetico
+from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
 
 
 def test_el_total_es_el_importe_en_porcentaje_explotado_de_los_presupuestos_vigentes():
-    obra = crear_obra()
+    obra = crear_obra("Cumbres")
     publicar_sintetico(obra)
     publicar_sintetico(obra, de_otro_archivo())
 
-    assert bolsa.de(obra).total == D("748.80576")
+    # 2 × 374.40288 = 748.80576 se redondea una sola vez, hacia arriba; redondear cada
+    # presupuesto daría 748.80.
+    assert bolsa.de(obra).total == D("748.81")
 
 
 def test_el_total_cambia_al_publicar_una_version():
@@ -47,7 +51,7 @@ def test_el_total_cambia_al_publicar_una_version():
     publicar_sintetico(obra, modificado_en_opus())
 
     # Edificio 3 pierde 40 m2 de muro (-96) y Edificio 1 gana 10 m2 (+24).
-    assert bolsa.de(obra).total == D("302.40288")
+    assert bolsa.de(obra).total == D("302.40")  # de 302.40288
 
 
 def test_una_obra_sin_presupuestos_tiene_la_bolsa_en_cero():
@@ -88,10 +92,11 @@ def test_compras_ve_total_comprometido_y_disponible(g, pedidos):
 
     actual = bolsa.de(g.obra)
 
+    # 374.40 - 100.40288 = 273.99712, al centavo.
     assert (actual.total, actual.comprometido, actual.disponible) == (
-        D("374.40288"),
+        D("374.40"),
         D("100.40288"),
-        D("274"),
+        D("274.00"),
     )
     assert actual.comprometido_por_fuente == {"pedidos": D("100.40288")}
     assert not actual.rebasada
@@ -117,7 +122,7 @@ def test_rebasar_la_bolsa_avisa_a_compras_y_direccion_sin_montos(g, pedidos):
     assert "P-7" in texto
     assert "bolsa de la obra" in texto
     # Ni lo comprometido, ni el exceso (ni el disponible negativo), ni el total de la bolsa.
-    for monto in (D("500"), D("125.59712"), D("374.40288")):
+    for monto in (D("500.00"), D("125.60"), D("374.40")):
         assert not muestra_monto(texto, monto)
     assert _textos(otro_de_compras) == [texto]
     assert _textos(g.compras) == []  # lo hizo compras: no se avisa a sí mismo
@@ -159,12 +164,89 @@ def test_la_bolsa_rebasada_liga_a_la_bolsa_solo_a_quien_la_abre(client, g, pedid
     assert client.get(liga).status_code == 403
 
 
-def test_sin_rebasarla_no_avisa(g, pedidos):
-    pedidos[g.obra.pk] = D("374.40288")
+@pytest.mark.parametrize("comprometido", ["374.40288", "374.403"])
+def test_sin_rebasarla_no_avisa(g, pedidos, comprometido):
+    # 374.403 queda menos de medio centavo bajo el total al centavo ($374.40): no la rebasa.
+    pedidos[g.obra.pk] = D(comprometido)
 
     assert not bolsa.avisar_si_rebasa(g.compras, g.obra, por="el pedido P-7")
+    assert str(bolsa.de(g.obra).disponible) == "0.00"  # al centavo y sin «-0.00»
 
     assert _textos(g.direccion) == []
+
+
+def _pedir_a_la_bolsa(g, precio: str):
+    """Compras pide al proveedor 1 pieza de un artículo de la bolsa de la obra a `precio`."""
+    llaves = bolsa.pedir(g.residente, g.obra, "Juego de llaves", "pieza", D("1"))
+    cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
+    robledo = empresas.dar_de_alta(
+        crear_administrador(), "Constructora Robledo", clave="CA", rfc="CAA010101AB1"
+    )
+    return crear_pedido(g.compras, g.obra, cemex, robledo, [Renglon(llaves, D("1"), D(precio))])
+
+
+def _al_lado(client, quien, g) -> tuple[str, str, list[str]]:
+    """Lo que `quien` lee en la pantalla de la bolsa: el disponible de arriba, el de al lado del
+    total y las etiquetas «Rebasada»."""
+    client.force_login(quien)
+    html = client.get(reverse("compras:bolsa", args=[g.obra.pk])).text
+    assert "$-" not in html
+    return (
+        texto(elemento(html, "[data-disponible]")),
+        texto(elemento(html, "[data-disponible-al-lado]")),
+        [texto(e) for e in elementos(html, "[data-rebasada]")],
+    )
+
+
+def test_un_pedido_por_todo_el_total_al_centavo_no_rebasa_la_bolsa(client, g):
+    _pedir_a_la_bolsa(g, "374.40")  # el total de Arboleda, al centavo (de 374.40288)
+
+    for quien in (g.compras, g.direccion):
+        assert _al_lado(client, quien, g) == ("Disponible $0.00", "$0.00", [])
+    assert _textos(g.direccion) == []
+
+
+MENOS = "\N{MINUS SIGN}"
+
+
+@pytest.fixture
+def cumbres():
+    """Cumbres, con dos presupuestos sintéticos (el sintético y el de otro archivo): su bolsa es
+    748.80576, que da $748.81. Otro de compras también recibe el aviso de rebase."""
+    g = arboleda(obra="Cumbres")
+    publicar_sintetico(g.obra, de_otro_archivo())
+    otro_de_compras = crear_usuario("compras2")
+    asignar(otro_de_compras, "compras", g.obra)
+    return g, otro_de_compras
+
+
+def test_un_pedido_por_el_total_que_redondea_hacia_arriba_no_rebasa_ni_avisa(client, cumbres):
+    g, otro_de_compras = cumbres
+    assert bolsa.de(g.obra).total == D("748.81")
+
+    _pedir_a_la_bolsa(g, "748.81")  # sin redondear, el disponible sería -0.00424
+
+    assert _al_lado(client, g.compras, g) == ("Disponible $0.00", "$0.00", [])
+    assert _textos(g.direccion) == []
+    assert _textos(otro_de_compras) == []
+
+
+def test_un_pedido_un_centavo_sobre_el_total_la_rebasa_y_avisa_sin_montos(client, cumbres):
+    g, otro_de_compras = cumbres
+
+    pedido = _pedir_a_la_bolsa(g, "748.82")
+
+    assert _al_lado(client, g.compras, g) == (
+        f"Disponible {MENOS}$0.01",
+        f"{MENOS}$0.01 (rebasada)",
+        ["Rebasada"],
+    )
+    [texto_del_aviso] = _textos(g.direccion)
+    assert texto_del_aviso == f"La bolsa de la obra quedó rebasada con el {pedido}."
+    assert _textos(otro_de_compras) == [texto_del_aviso]
+    assert _textos(g.compras) == []  # lo emitió compras: no se avisa a sí mismo
+    for monto in (D("748.82"), D("0.01"), D("748.81")):
+        assert not muestra_monto(texto_del_aviso, monto)
 
 
 def test_quien_pidio_cancela_con_motivo_mientras_no_este_pedido(g):

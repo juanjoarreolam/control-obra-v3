@@ -31,7 +31,8 @@ from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
 
-# Lo comprometido, llamativo para buscarlo; la bolsa del sintético es 374.40288.
+# Lo comprometido, llamativo para buscarlo; la bolsa del sintético es 374.40288, y su total, al
+# centavo, $374.40.
 COMPROMETIDO = D("987654.32")
 TOTAL = D("374.40288")
 # La del sintético tras `modificado_en_opus` (Edificio 3 sin «Muros», Edificio 1 con otro muro).
@@ -116,10 +117,14 @@ MENOS = "\N{MINUS SIGN}"
     [
         ("1624.40288", f"{MENOS}$1,250.00", True),
         ("374.40288", "$0.00", False),  # borde: ni un centavo más
-        ("374.41", f"{MENOS}$0.01", True),  # disponible de -0.00712
-        # Rebasada por menos de medio centavo (-0.00012): se lee «$0.00», pero sigue rebasada,
-        # porque `rebasada` juzga el disponible sin redondear.
-        ("374.403", "$0.00", True),
+        ("374.41", f"{MENOS}$0.01", True),  # un centavo real de más
+        # Menos de medio centavo bajo el total al centavo ($374.40): no la rebasa. Con el total
+        # sin redondear, el disponible sería -0.00012 y la rebasaría.
+        ("374.403", "$0.00", False),
+        ("374.404", "$0.00", False),
+        # Medio centavo bajo cero con el total ya en $374.40: -0.005 es -$0.01, y la rebasa. Con
+        # el total sin redondear, el disponible sería -0.00212 y saldría «$0.00».
+        ("374.405", f"{MENOS}$0.01", True),
         ("124.40288", "$250.00", False),  # control
     ],
 )
@@ -143,20 +148,37 @@ def test_el_disponible_lleva_el_signo_antes_del_peso(
 
 def test_quien_no_ve_montos_de_la_bolsa_no_ve_el_disponible_rebasado(client, g, pedidos):
     pedidos[g.obra.pk] = D("1624.40288")
+    bolsa.pedir(g.residente, g.obra, "Guantes de carnaza", "par", D("12"))
     control = crear_usuario("control-2")
     asignar(control, "control-de-obra", g.obra)
 
     for quien_no in (g.residente, control):
         client.force_login(quien_no)
         html = client.get(_bolsa(g)).text
-        assert texto(elemento(html, "#lo-pedido")) == "Lo pedido"  # la pantalla sí abre
+        assert texto(elemento(html, "#lo-pedido")) == "Lo pedido 1"  # la pantalla sí abre
+        assert "Guantes de carnaza" in elemento(html, "#contenido")  # lo que pidió, sí
         assert not elementos(html, "[data-disponible]")
         assert not elementos(html, "[data-disponible-al-lado]")
+        assert not elementos(html, "[data-rebasada]")
+        assert "Rebasada" not in html
         assert "1,250.00" not in html
-    # Control: compras sí lo ve.
+        assert "374.40" not in html
+    # Control: compras sí lo ve, con su etiqueta.
     client.force_login(g.compras)
     html = client.get(_bolsa(g)).text
     assert texto(elemento(html, "[data-disponible]")) == f"Disponible {MENOS}$1,250.00"
+    assert [texto(e) for e in elementos(html, "[data-rebasada]")] == ["Rebasada"]
+
+
+def test_compras_ve_el_total_de_la_bolsa_al_centavo(client, g, pedidos):
+    pedidos[g.obra.pk] = D("100.40288")
+    client.force_login(g.compras)
+
+    html = client.get(_bolsa(g)).text
+
+    assert texto(elemento(html, "[data-total-de-la-bolsa]")) == "$374.40"
+    # 374.40 - 100.40288 = 273.99712, al centavo.
+    assert texto(elemento(html, "[data-disponible]")) == "Disponible $274.00"
 
 
 def test_el_desglose_del_total_dice_el_tipo_de_cada_presupuesto(client, g):
