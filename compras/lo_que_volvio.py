@@ -87,8 +87,9 @@ _Y_NADA_VOLVIO = _igual(f" y {NADA_VOLVIO}")
 
 
 def _de_cancelar_o_rechazar(inicio: str) -> Frases:
-    """Cancelar y Rechazar regresan todo lo comprometido: en su pantalla, a un insumo nunca le
-    falta lo que vuelve. `primera` es para el escritor completo."""
+    """Cancelar y Rechazar regresan todo lo comprometido: en su pantalla, a un insumo solo le
+    falta lo que vuelve si se escribiría «0» (pedido casi todo como excedente). Para ese caso
+    son `primera` y sus colas."""
     return Frases(
         inicio,
         excedente=Parte(
