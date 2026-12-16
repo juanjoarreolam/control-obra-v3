@@ -126,6 +126,9 @@ MENOS = "\N{MINUS SIGN}"
         # Medio centavo bajo cero con el total ya en $374.40: -0.005 es -$0.01, y la rebasa. Con
         # el total sin redondear, el disponible sería -0.00212 y saldría «$0.00».
         ("374.405", f"{MENOS}$0.01", True),
+        # Medio centavo sobre cero: 0.005 es $0.01. Se redondea la resta; redondeando antes lo
+        # comprometido (a 374.40), el disponible saldría «$0.00».
+        ("374.395", "$0.01", False),
         ("124.40288", "$250.00", False),  # control
     ],
 )
