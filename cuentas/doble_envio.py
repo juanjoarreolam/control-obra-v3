@@ -122,13 +122,12 @@ class Caduco(Exception):
 
 
 def _leido(token) -> uuid.UUID | None:
-    """El token de un envío (lo que llegó en su campo `token`, o None); None si no es un
-    UUID."""
-    if isinstance(token, uuid.UUID):
-        return token
+    """El token de un envío (lo que llegó en su campo `token`, o None), leído con el mismo campo
+    de `ConToken`: sin los espacios de alrededor, así que la pregunta lee lo que el formulario
+    valida. None si el campo no lo lee."""
     try:
-        return uuid.UUID(str(token))
-    except ValueError:
+        return ConToken.base_fields["token"].clean(token)
+    except forms.ValidationError:
         return None
 
 
