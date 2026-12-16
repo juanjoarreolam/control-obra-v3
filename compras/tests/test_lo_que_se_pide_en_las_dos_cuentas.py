@@ -11,8 +11,9 @@ lo que toca a sus renglones, y el excedente, la suma de sus partes.
 
 Las cifras entran a la página como texto: Playwright manda un entero de Python (la cifra en
 diezmilmillonésimas) como Number, que pierde cifras pasado 2^53 (989394.89 ya pasa):
-1000000.0000000001 llegaría como 1000000, sin excedente. Lo que la cuenta del navegador regresa en
-BigInt llega como entero.
+1000000.0000000001 llegaría como 1000000, sin excedente. Como número decimal ese total todavía
+cabe en un doble (17 cifras); el de 18, 10000000.0000000001, ya no: llegaría como 10000000, sin
+excedente, y su caso sale rojo. Lo que la cuenta del navegador regresa en BigInt llega como entero.
 """
 
 from decimal import Decimal as D
@@ -208,11 +209,17 @@ CASOS = [
         "5",
     ),
     Caso("la partida de mas", (campo("5", Renglon(0, "3", "5")),), ""),
+    # 18 cifras: como número decimal llegaría 10000000, sin excedente.
+    Caso(
+        "diez millones y una diezmilmillonesima",
+        (campo("10000000", Renglon(0, "10000000", "10000000.0000000001", "0.0000000001")),),
+        "10000000.0000000001",
+    ),
 ]
 
 
 def test_la_tabla_nombra_cada_caso_una_vez():
-    assert len({caso.id for caso in CASOS}) == len(CASOS) == 25
+    assert len({caso.id for caso in CASOS}) == len(CASOS) == 26
 
 
 # ───── La cuenta del servidor, sin base ─────

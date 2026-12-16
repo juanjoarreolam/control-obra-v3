@@ -199,6 +199,23 @@ def test_ajustar_las_partidas_pone_en_el_total_su_suma_exacta(navegador, a_3_y_1
     expect(motivo).to_be_hidden()
 
 
+def test_el_total_que_el_flotante_no_distingue_de_la_suma_si_rellena_las_partidas(navegador):
+    """989394.8899999999 y 989394.89 son el mismo flotante en diezmilmillonésimas, pero no la
+    misma cifra: al escribir el total, la comparación de «no cambia» es exacta y B se rellena."""
+    g, ruta = _cemento_en_a_y_b("545617.68", "443777.21")
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    total, a, b, motivo = nuevo._del_cemento(g, pagina)
+    b.fill("443777.2099999999")
+    # Control: el total dice lo que suman, a la cifra exacta.
+    expect(total).to_have_value("989394.8899999999")
+
+    total.fill("989394.89")
+
+    expect(b).to_have_value("443777.21")
+    expect(a).to_have_value("545617.68")
+    expect(motivo).to_be_hidden()
+
+
 def test_con_cifras_chicas_el_total_rellena_los_lotes_como_hoy(navegador, caso):
     """El total 7, que deja el último lote en cero, ya lo vigila
     `test_escribir_el_total_rellena_los_lotes_en_orden_y_el_total_con_iva`. Con 12, el último lleva
