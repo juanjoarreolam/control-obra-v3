@@ -4,7 +4,9 @@ insumo se reparte en orden inverso entre sus renglones (`devoluciones.repartir`)
 llegó directo al frente (no está en el almacén). No muestra precios ni importes. El formulario
 lleva el token del registro común de formularios ya enviados (`cuentas.doble_envio`,
 `devoluciones.formulario`): un segundo envío del mismo lleva a la recepción con un mensaje
-informativo, sin registrar otra devolución ni validar nada más."""
+informativo, sin registrar otra devolución ni validar nada más. El mensaje de éxito dice, por
+insumo, lo que volvió a quedar por pedir, lo que cubría el excedente del pedido y lo que era de
+más (`lo_que_volvio`)."""
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
@@ -13,7 +15,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 
 from almacen import libro
 from almacen.acceso import ALMACEN
-from compras import devoluciones, recibido_por_insumo
+from compras import devoluciones, lo_que_volvio, recibido_por_insumo
 from compras.acceso import PEDIDOS
 from compras.forms_devoluciones import FormularioDeDevolucion
 from compras.models import Recepcion
@@ -69,7 +71,7 @@ def devolver(request, pk):
                 cantidades = {}
                 for insumo, cantidad in form.por_insumo():
                     cantidades |= devoluciones.repartir(insumo.en_el_almacen, cantidad)
-                devoluciones.devolver(
+                devolucion = devoluciones.devolver(
                     request.user,
                     recepcion,
                     cantidades,
@@ -84,7 +86,10 @@ def devolver(request, pk):
                 form.add_error(None, str(error))
             else:
                 messages.success(
-                    request, "Devolución registrada: lo devuelto volvió a quedar por pedir."
+                    request,
+                    lo_que_volvio.mensaje(
+                        lo_que_volvio.DEVOLVER, devolucion.regresos, devolucion.de_mas
+                    ),
                 )
                 return redirect("compras:recepcion", pk=recepcion.pk)
     return _pantalla(request, recepcion, insumos, form)

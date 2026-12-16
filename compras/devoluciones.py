@@ -1,6 +1,8 @@
 """Devolución a proveedor: material ya recibido de un pedido que regresa al proveedor.
 
     devolver(quien, recepcion, cantidades, *, motivo, token=None) -> DevolucionAProveedor
+        # con .regresos (lo que contestó `comprometido.regresar`: lo que volvió y lo que cubría
+        # el excedente) y .de_mas ([(renglón de pedido, cantidad)]: lo que era de más)
     formulario(recepcion) -> doble_envio.Formulario   # Devolver de la recepción, en el registro
                                                       # común de formularios ya enviados
     devuelto(recepcion) -> {renglon_de_recepcion_pk: Decimal}   # en la unidad del renglón de pedido
@@ -46,6 +48,12 @@ Lo que llegó **de más** (más de lo que sigue pedido) nunca se pidió: devolve
 pedido. Se devuelve de pedidos emitidos o cerrados; un pedido cerrado sigue cerrado (lo devuelto
 se vuelve a pedir en otro pedido). Quién puede lo decide la vista (`EDITAR_ALMACEN` o
 `EDITAR_PEDIDOS`).
+
+La devolución que entrega `devolver` trae, además, lo que pasó con lo pedido, para que Devolver
+lo diga (`lo_que_volvio`): en `regresos`, lo que contestó `comprometido.regresar` (por renglón
+de pedido, lo que dejó de contar y lo que volvió a su origen; lo demás cubría el excedente del
+pedido), y en `de_mas`, lo que era de más de lo pedido, que no pasa por regresar: [(renglón de
+pedido, cantidad)], solo los que tienen algo.
 """
 
 import uuid
@@ -87,7 +95,7 @@ def devolver(
     """Registra lo que se devuelve al proveedor de una recepción (ver el docstring del módulo).
     `token`: el de Devolver de la recepción; si ese formulario ya registró su devolución,
     `doble_envio.YaSeEnvio`, y si el token es de otro formulario, `doble_envio.Caduco`, sin
-    registrar nada."""
+    registrar nada. La devolución trae `regresos` y `de_mas`: lo que pasó con lo pedido."""
     pedido = recepcion.pedido
     pedidos.bloquear(pedido)
     doble_envio.apartar(token, formulario(recepcion), quien)
@@ -109,7 +117,7 @@ def devolver(
         devolucion = DevolucionAProveedor.objects.create(
             recepcion=recepcion, motivo=motivo, devuelta_por=quien
         )
-        a_regresar = []
+        a_regresar, lo_de_mas = [], []
         for recibido, cantidad in salen:
             renglon_de_devolucion = RenglonDeDevolucion.objects.create(
                 devolucion=devolucion, renglon=recibido, cantidad=cantidad
@@ -123,12 +131,15 @@ def devolver(
             # 0 si la parte es tan chica que no alcanza a moverse en unidad de Opus.
             if sale is not None and sale.en_opus:
                 trabajo.salida(renglon.insumo, sale, origen=renglon_de_devolucion, quien=quien)
-            de_mas = max(llegado.get(renglon.pk, CERO) - renglon.comprometida, CERO)
-            if (regresa := cantidad - min(cantidad, de_mas)) > 0:
+            de_mas = min(cantidad, max(llegado.get(renglon.pk, CERO) - renglon.comprometida, CERO))
+            if de_mas > 0:
+                lo_de_mas.append((renglon, de_mas))
+            if (regresa := cantidad - de_mas) > 0:
                 a_regresar.append((renglon, regresa))
         # Los orígenes después de los insumos (ADR 0010), dentro de la unidad: sus candados los
         # toma `regresar`.
-        comprometido.regresar(a_regresar)
+        devolucion.regresos = comprometido.regresar(a_regresar)
+    devolucion.de_mas = lo_de_mas
     return devolucion
 
 
