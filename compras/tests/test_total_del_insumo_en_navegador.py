@@ -9,11 +9,13 @@ import re
 from decimal import Decimal as D
 
 import pytest
+from django.urls import reverse
 from playwright.sync_api import expect
 
+from compras import proveedores
 from compras.models import Pedido, RenglonDeRequisicion
 from compras.tests import test_pedido_nuevo_por_insumo_en_navegador as nuevo
-from compras.tests.utiles import cantidad_en_el_pedido_nuevo
+from compras.tests.utiles import arboleda, cantidad_en_el_pedido_nuevo, cemento_en_a_y_b
 from tests.navegador import LAPTOP, abrir
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
@@ -21,6 +23,8 @@ pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 # La de `test_pedido_nuevo_por_insumo_en_navegador`: Arboleda con el caso base y la dirección de su
 # pedido nuevo a Cemex.
 caso = nuevo.caso
+# Y su cemento en dos requisiciones: A con 3 bultos por pedir y B con 1.
+a_3_y_1 = nuevo.a_3_y_1
 
 
 def _lotes(pagina, g):
@@ -98,3 +102,137 @@ def test_ajustar_un_lote_cambia_el_total_y_su_maximo_pide_todo(navegador, caso):
     expect(e2).to_have_value("6")
     expect(e3).to_have_value("5")
     expect(motivo).to_be_hidden()
+
+
+# ───── Cifras exactas (spec #92, ticket #100) ─────
+#
+# En flotante, 545617.68 + 443777.21 es 989394.8900000001: el servidor rechazaría la partida que
+# la lleve («Rebasa lo por pedir: …») o pediría el motivo del excedente a quien no pidió de más.
+# El total y el relleno cuentan en diezmilmillonésimas, como el servidor.
+
+
+def _cemento_en_a_y_b(a: str, b: str):
+    """El cemento en TON en dos requisiciones (`cemento_en_a_y_b`, con su motivo): **A**, R-1,
+    con `a` por pedir en Muros E1, y **B**, R-2, con `b` en Muros E2. Da la Arboleda y la ruta de
+    su pedido nuevo a Cemex."""
+    g = arboleda()
+    cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
+    cemento_en_a_y_b(g, cemex, a, b)
+    return g, reverse("compras:nuevo_pedido", args=[g.obra.pk]) + f"?proveedor={cemex.pk}"
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "suman"),
+    [
+        ("545617.68", "443777.21", "989394.89"),
+        # Control: con cifras chicas el flotante no se nota.
+        ("3", "1", "4"),
+    ],
+)
+def test_al_abrir_el_total_dice_la_suma_exacta_y_no_pide_el_motivo(navegador, a, b, suman):
+    g, ruta = _cemento_en_a_y_b(a, b)
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    total, en_a, en_b, motivo = nuevo._del_cemento(g, pagina)
+    # Control: las partidas llegan con lo suyo.
+    expect(en_a).to_have_value(a)
+    expect(en_b).to_have_value(b)
+
+    expect(total).to_have_value(suman)
+    expect(motivo).to_be_hidden()
+
+
+def _a_en_dos_renglones_grandes(a) -> None:
+    """Reescribe el data-reparto de la partida A: dos renglones, de 545617.68 y 443777.21 por
+    pedir, con los turnos 0 y 2 (el 1 es el de B)."""
+    a.evaluate(
+        """campo => {
+            campo.dataset.reparto = JSON.stringify([[0, "545617.68"], [2, "443777.21"]]);
+        }"""
+    )
+
+
+def test_escribir_el_total_rellena_la_partida_con_la_suma_exacta_de_sus_renglones(
+    navegador, a_3_y_1
+):
+    g, ruta = a_3_y_1
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    total, a, b, motivo = nuevo._del_cemento(g, pagina)
+    _a_en_dos_renglones_grandes(a)
+    b.fill("0")
+    # Control: B quedó en cero a mano y el total dice lo que suman.
+    expect(total).to_have_value("3")
+
+    total.fill("989394.89")
+
+    expect(a).to_have_value("989394.89")
+    expect(b).to_have_value("0")
+    expect(motivo).to_be_hidden()
+
+
+def test_el_total_que_pasa_de_los_renglones_grandes_viaja_sin_cortarse(navegador, a_3_y_1):
+    g, ruta = a_3_y_1
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    total, a, b, motivo = nuevo._del_cemento(g, pagina)
+    _a_en_dos_renglones_grandes(a)
+    b.fill("0")
+    total.fill("989394.89")
+    # Control: el total que no pasa de lo por pedir no pide el motivo.
+    expect(motivo).to_be_hidden()
+
+    total.fill("1000000")
+
+    expect(a).to_have_value("989394.89")
+    expect(b).to_have_value("0")
+    expect(total).to_have_value("1000000")
+    expect(motivo).to_be_visible()
+
+
+def test_ajustar_las_partidas_pone_en_el_total_su_suma_exacta(navegador, a_3_y_1):
+    g, ruta = a_3_y_1
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    total, a, b, motivo = nuevo._del_cemento(g, pagina)
+
+    b.fill("443777.21")
+    a.fill("545617.68")
+
+    expect(total).to_have_value("989394.89")
+    expect(motivo).to_be_hidden()
+
+
+def test_con_cifras_chicas_el_total_rellena_los_lotes_como_hoy(navegador, caso):
+    """El total 7, que deja el último lote en cero, ya lo vigila
+    `test_escribir_el_total_rellena_los_lotes_en_orden_y_el_total_con_iva`. Con 12, el último lleva
+    lo que queda."""
+    g, ruta = caso
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    total = _al_cemento(pagina).locator("[data-total-a-pedir] input")
+    expect(total).to_have_value("15")
+    e1, e2, e3 = _lotes(pagina, g)
+
+    total.fill("12")
+
+    expect(e1).to_have_value("4")
+    expect(e2).to_have_value("6")
+    expect(e3).to_have_value("2")
+
+
+@pytest.mark.parametrize(
+    ("escrito", "en_a", "en_b"),
+    [
+        # A no cambia y no se reescribe; B no lleva ceros a la derecha («0.5000000000»).
+        ("3.5", "3", "0.5"),
+        # Sin notación científica («1e-7»).
+        ("0.0000001", "0.0000001", "0"),
+    ],
+)
+def test_las_partidas_se_escriben_sin_ceros_a_la_derecha_ni_notacion_cientifica(
+    navegador, a_3_y_1, escrito, en_a, en_b
+):
+    g, ruta = a_3_y_1
+    pagina = abrir(navegador, g.compras, ruta, LAPTOP)
+    total, a, b, _ = nuevo._del_cemento(g, pagina)
+
+    total.fill(escrito)
+
+    expect(a).to_have_value(en_a)
+    expect(b).to_have_value(en_b)
