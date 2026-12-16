@@ -3,8 +3,9 @@ Cancelar, Rechazar, Cerrar con faltante y Devolver, armado con lo que contestó
 `comprometido.regresar` y, en Devolver, lo que era de más de lo pedido.
 
 Las reglas que Cancelar y Rechazar no pueden mostrar en su pantalla (regresan todo lo
-comprometido, así que nunca les falta una parte que vuelve) se prueban aquí, directo, con los
-datos del regreso y los textos aprobados de Cerrar con faltante y de Devolver.
+comprometido, así que solo les falta una parte que vuelve cuando lo que vuelve se escribiría «0»)
+se prueban aquí, directo, con los datos del regreso y los textos aprobados de Cerrar con faltante
+y de Devolver.
 
 Los renglones de pedido se arman en memoria, sin base, con su origen y su insumo ya puestos: el
 escritor no consulta nada que ya tenga cargado. Las claves son las de Arboleda: EQ-REV

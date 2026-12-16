@@ -174,8 +174,9 @@ def _sin_autovacuum() -> None:
     """Si autovacuum pasa por una tabla mientras una prueba tiene filas sin confirmar, la deja en
     `pg_class` con páginas y 0 filas; el planificador estima 1 fila en todo y arma ciclos anidados
     sin índice que tardan minutos (#495). Las pruebas deshacen lo que escriben: no hay nada que
-    limpiar. En cada corrida (`--create-db` o `--reuse-db`) y en cada base de xdist; la vigila
-    `tests/test_autovacuum_apagado.py`."""
+    limpiar. En cada corrida (`--create-db` o `--reuse-db`) y en cada base de xdist; la vigilan
+    `tests/test_autovacuum_apagado.py` y, tras una prueba de migración, que vuelve a crear
+    tablas, `tests/test_autovacuum_tras_migrar.py`."""
     from django.db import connections
 
     for alias in connections:
@@ -212,15 +213,25 @@ def pytest_runtest_teardown(item, nextitem):
     item.config.stash[_POR_RECARGAR] = vacia and nextitem is None
     # Sin bloqueo guardado, `django_db_setup` nunca llegó a preparar la base.
     bloqueo = item.config.stash.get(_BLOQUEO, None)
-    if bloqueo is not None and _transaccional(item):
-        # Antes del teardown de la prueba, que con la última cierra la base de pruebas.
-        with bloqueo.unblock():
-            _sin_autovacuum()
     try:
-        return (yield)
+        if bloqueo is not None and _transaccional(item):
+            # Antes del teardown de la prueba, que con la última cierra la base de pruebas.
+            with bloqueo.unblock():
+                _sin_autovacuum()
     finally:
-        if vacia and bloqueo is not None and nextitem is not None and not _serializada(nextitem):
-            _recargar_la_instantanea(bloqueo)
+        # Aunque lo de arriba falle: sin este `yield` no corre el teardown de las fixtures ni su
+        # `flush`. La falla sale al terminar este bloque.
+        try:
+            resultado = yield
+        finally:
+            if (
+                vacia
+                and bloqueo is not None
+                and nextitem is not None
+                and not _serializada(nextitem)
+            ):
+                _recargar_la_instantanea(bloqueo)
+    return resultado
 
 
 def _transaccional(item) -> bool:
