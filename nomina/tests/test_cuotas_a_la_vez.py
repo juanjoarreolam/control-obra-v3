@@ -9,6 +9,9 @@ alta en el índice único. Es una excepción a la regla de `tests/hilos.py`, que
 funciones públicas de un module colaborador: `cuotas.guardar` no llama a ninguna entre leer lo
 guardado y guardar, y la alta es lo único que los dos envíos se disputan.
 
+Los montos distintos y el vacío que borra se prueban por la operación (`cuotas.guardar`): lo que
+dice el aviso sale de lo que ella contesta; lo demás, por la pantalla.
+
 Hoy es el martes 20 de octubre de 2026 a las 9 h (`conftest._martes`)."""
 
 import datetime
@@ -21,6 +24,7 @@ from django.urls import reverse
 
 from nomina import cuotas
 from nomina.models import CuotaDeManoDeObra
+from nomina.tests.a_la_vez import choca_el_primer_guardado
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from tests import hilos
 from tests.elementos import mensajes
@@ -135,17 +139,20 @@ def test_los_tres_en_cero_a_la_vez_no_dan_error(primera_detenida, arboleda, rh):
     }
 
 
-def test_con_un_monto_distinto_queda_el_del_que_choca_y_repite(primera_detenida, arboleda, rh, rh2):
-    de_rh, de_rh2 = _cliente(rh), _cliente(rh2)
+def _de_lo_guardado(guardado: cuotas.Guardado) -> tuple[list, int]:
+    """(los tipos que guardó, cuántos borró): de lo que contesta `cuotas.guardar`."""
+    return [cuota.tipo for cuota in guardado.guardadas], guardado.borradas
 
+
+def test_con_un_monto_distinto_queda_el_del_que_choca_y_repite(primera_detenida, arboleda, rh, rh2):
     primera, segunda = hilos.la_segunda_espera(
         primera_detenida,
-        lambda: de_rh.post(_cuotas(arboleda), ENVIO),
-        lambda: de_rh2.post(_cuotas(arboleda), {**ENVIO, "monto-imss": "13000.00"}),
+        lambda: cuotas.guardar(rh, arboleda, OCTUBRE, DE_OCTUBRE),
+        lambda: cuotas.guardar(rh2, arboleda, OCTUBRE, {**DE_OCTUBRE, IMSS: D("13000.00")}),
     )
 
-    assert [r.status_code for r in (primera.resultado(), segunda.resultado())] == [302, 302]
-    assert _mensajes(de_rh2, arboleda) == ["Cuotas de octubre de 2026 guardadas: 1 monto."]
+    assert _de_lo_guardado(primera.resultado()) == ([IMSS, INFONAVIT, ISN], 0)
+    assert _de_lo_guardado(segunda.resultado()) == ([IMSS], 0)
     assert _guardadas(arboleda) == {
         IMSS: (D("13000.00"), "rh2"),
         INFONAVIT: (D("4321.09"), "rh"),
@@ -154,19 +161,16 @@ def test_con_un_monto_distinto_queda_el_del_que_choca_y_repite(primera_detenida,
 
 
 def test_los_vacios_del_que_choca_borran_lo_del_primero(primera_detenida, arboleda, rh, rh2):
-    de_rh, de_rh2 = _cliente(rh), _cliente(rh2)
-    solo_el_imss = {"monto-imss": "13000.00", "monto-infonavit": "", "monto-isn": ""}
+    solo_el_imss = {IMSS: D("13000.00"), INFONAVIT: None, ISN: None}
 
     primera, segunda = hilos.la_segunda_espera(
         primera_detenida,
-        lambda: de_rh.post(_cuotas(arboleda), ENVIO),
-        lambda: de_rh2.post(_cuotas(arboleda), solo_el_imss),
+        lambda: cuotas.guardar(rh, arboleda, OCTUBRE, DE_OCTUBRE),
+        lambda: cuotas.guardar(rh2, arboleda, OCTUBRE, solo_el_imss),
     )
 
-    assert [r.status_code for r in (primera.resultado(), segunda.resultado())] == [302, 302]
-    assert _mensajes(de_rh2, arboleda) == [
-        "Cuotas de octubre de 2026 guardadas: 1 monto y 2 borrados."
-    ]
+    assert _de_lo_guardado(primera.resultado()) == ([IMSS, INFONAVIT, ISN], 0)
+    assert _de_lo_guardado(segunda.resultado()) == ([IMSS], 2)
     assert _guardadas(arboleda) == {IMSS: (D("13000.00"), "rh2")}
 
 
@@ -238,16 +242,7 @@ def test_otro_mes_u_otra_obra_no_esperan_a_la_primera(primera_detenida, arboleda
 
 def test_si_choca_y_no_aparece_la_cuota_del_otro_el_error_sale_tal_cual(monkeypatch, arboleda, rh):
     """El alta choca con algo que no es la cuota de otro envío: no se repite."""
-    original = CuotaDeManoDeObra.save
-    chocadas = []
-
-    def chocar_la_primera_vez(self, *args, **kwargs):
-        if not chocadas:
-            chocadas.append(self.tipo)
-            raise IntegrityError("otra restricción")
-        return original(self, *args, **kwargs)
-
-    monkeypatch.setattr(CuotaDeManoDeObra, "save", chocar_la_primera_vez)
+    chocadas = choca_el_primer_guardado(monkeypatch, CuotaDeManoDeObra, lambda cuota: cuota.tipo)
 
     with pytest.raises(IntegrityError, match="otra restricción"):
         cuotas.guardar(rh, arboleda, OCTUBRE, DE_OCTUBRE)

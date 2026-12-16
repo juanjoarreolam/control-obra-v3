@@ -9,6 +9,9 @@ alta en el índice único. Es una excepción a la regla de `tests/hilos.py`, que
 funciones públicas de un module colaborador: `semanal.guardar` no llama a ninguna entre leer lo
 guardado y guardar, y la alta es lo único que los dos envíos se disputan.
 
+Los montos distintos y el vacío que borra se prueban por la operación (`semanal.guardar`): lo que
+dice el aviso sale de lo que ella contesta; lo demás, por la pantalla.
+
 Hoy es el martes 20 de octubre de 2026 a las 9 h (`conftest._martes`): la semana en curso es la
 del lunes 19/10."""
 
@@ -21,6 +24,7 @@ from django.urls import reverse
 
 from nomina import semanal
 from nomina.models import NominaSemanal
+from nomina.tests.a_la_vez import choca_el_primer_guardado
 from obras.tests.utiles import asignar, crear_maistro, crear_obra, crear_usuario
 from programa import semanas
 from tests import hilos
@@ -108,22 +112,18 @@ def test_el_mismo_contenido_a_la_vez_no_da_error_y_el_segundo_dice_sin_cambios(
 def test_con_montos_distintos_queda_lo_del_que_choca_y_repite_el_vacio_incluido(
     primera_detenida, arboleda, rh, chuy, pedro
 ):
-    uno, otro = hilos.dos_clientes(rh)
+    semana = semanas.de(arboleda, EN_CURSO)
 
     primera, segunda = hilos.la_segunda_espera(
         primera_detenida,
-        lambda: uno.post(
-            _semanal(arboleda), {f"monto-{chuy.pk}": "4500", f"monto-{pedro.pk}": "3800.50"}
-        ),
-        lambda: otro.post(
-            _semanal(arboleda), {f"monto-{chuy.pk}": "4700", f"monto-{pedro.pk}": ""}
-        ),
+        lambda: semanal.guardar(rh, arboleda, semana, {chuy: D("4500"), pedro: D("3800.50")}),
+        lambda: semanal.guardar(rh, arboleda, semana, {chuy: D("4700"), pedro: None}),
     )
 
-    assert [r.status_code for r in (primera.resultado(), segunda.resultado())] == [302, 302]
-    assert _mensajes(otro, arboleda) == [
-        "Nómina de la semana del 19/10/2026 guardada: 1 monto y 1 borrado."
-    ]
+    guardado = primera.resultado()
+    assert ([n.maistro for n in guardado.guardadas], guardado.borradas) == ([chuy, pedro], 0)
+    guardado = segunda.resultado()
+    assert ([n.maistro for n in guardado.guardadas], guardado.borradas) == ([chuy], 1)
     assert _guardadas(arboleda) == [("Chuy Ibarra", D("4700.00"), "rh")]
 
 
@@ -131,16 +131,7 @@ def test_si_choca_y_no_aparece_la_nomina_del_otro_el_error_sale_tal_cual(
     monkeypatch, arboleda, rh, chuy, pedro
 ):
     """El alta choca con algo que no es la nómina de otro envío: no se repite."""
-    original = NominaSemanal.save
-    chocadas = []
-
-    def chocar_la_primera_vez(self, *args, **kwargs):
-        if not chocadas:
-            chocadas.append(self.maistro.nombre)
-            raise IntegrityError("otra restricción")
-        return original(self, *args, **kwargs)
-
-    monkeypatch.setattr(NominaSemanal, "save", chocar_la_primera_vez)
+    chocadas = choca_el_primer_guardado(monkeypatch, NominaSemanal, lambda n: n.maistro.nombre)
 
     with pytest.raises(IntegrityError, match="otra restricción"):
         semanal.guardar(
