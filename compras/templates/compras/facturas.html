@@ -3,6 +3,8 @@
 
 {% block titulo %}Facturas · Control de Obra{% endblock %}
 
+{% block mensajes %}{% if not pedido_elegido %}{{ block.super }}{% endif %}{% endblock %}
+
 {% block contenido %}
   <header class="cabecera">
     <nav aria-label="Ruta">
@@ -52,35 +54,15 @@
     </div>
 
     {% if pestana.de_pedidos %}
-      {% comment %}«Pedidos por facturar» (ticket #141): pedidos, no comprobantes (`bandeja.pedidos_por_facturar`). La falta por facturar llega solo a quien ve costos en la obra del pedido.{% endcomment %}
-      {% if pedidos_por_facturar %}
-        <section class="seccion" aria-labelledby="pedidos-por-facturar" data-pedidos-por-facturar>
-          <div class="seccion__cab">
-            <h2 id="pedidos-por-facturar">Pedidos por facturar <span class="seccion__cuenta">{{ pedidos_por_facturar|length }}</span></h2>
-          </div>
-          <div class="tabla tabla--apilada">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Pedido</th>
-                  <th scope="col">Obra</th>
-                  {% if con_la_falta %}<th scope="col" class="numero">Falta por facturar</th>{% endif %}
-                  <th scope="col">Candidatas</th>
-                </tr>
-              </thead>
-              <tbody>
-                {% for r in pedidos_por_facturar %}
-                  <tr data-pedido-por-facturar="{{ r.pedido.folio }}">
-                    <td><a class="folio" href="{% url 'compras:ligar_facturas' r.pedido.pk %}" data-ligar-facturas>{{ r.pedido.folio }}</a></td>
-                    <td data-etiqueta="Obra" data-obra>{{ r.pedido.obra }}</td>
-                    {% if con_la_falta %}<td data-etiqueta="Falta por facturar" class="numero" data-falta>{% if r.falta_por_facturar is not None %}{{ r.falta_por_facturar|pesos }}{% else %}<span class="tenue">—</span>{% endif %}</td>{% endif %}
-                    <td data-etiqueta="Candidatas" data-candidatas>{{ r.se_parecen }} {% if r.se_parecen == 1 %}se parece{% else %}se parecen{% endif %} · {{ r.candidatas }} candidata{{ r.candidatas|pluralize }}</td>
-                  </tr>
-                {% endfor %}
-              </tbody>
-            </table>
-          </div>
-        </section>
+      {% comment %}«Pedidos por facturar» en dos columnas (ticket #152): la lista de pedidos (`bandeja.pedidos_por_facturar`, por el número del folio), cada renglón con su proveedor, su falta por facturar (solo a quien ve costos en la obra del pedido), su folio y su obra, y el pedido elegido (`?pedido=`; sin él, el primero), con su lado derecho (`views_facturas._lado_derecho`). Uno que no está en la lista va arriba de ella, elegido, con su nota. Las ligas de la lista, del selector de empresa y del filtro no llevan la selección: elegir otro pedido la suelta. Por debajo de 64rem, la lista va arriba y el pedido elegido debajo.{% endcomment %}
+      {% if pedido_elegido %}
+        <div class="bandeja__dos">
+          <ul class="bandeja__lista" aria-label="{{ pestana.texto }}" data-pedidos-por-facturar>
+            {% if fuera_de_la_lista %}{% include "compras/_pedido_por_facturar.html" with r=fuera_de_la_lista fuera=True %}{% endif %}
+            {% for r in pedidos_por_facturar %}{% include "compras/_pedido_por_facturar.html" with fuera=False %}{% endfor %}
+          </ul>
+          {% include "compras/_pedido_elegido.html" %}
+        </div>
       {% else %}
         <div class="vacio" data-vacio><strong>Nada aquí.</strong></div>
       {% endif %}

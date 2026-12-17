@@ -7,6 +7,12 @@ enlaza a la de cada uno, con esa factura marcada, desplegada y resaltada; seguir
 liga nada. Marca «no es de pedido» y regresa a por ligar quien liga en alguna obra. «Ligadas» ya
 no desliga: enlaza a la pantalla «Ligar facturas al pedido» de su pedido, a quien la abre.
 «Saltar» es una liga a la siguiente que espera: no cambia nada.
+«Pedidos por facturar» va en dos columnas, como «Por ligar»: la lista de pedidos, por el número
+de su folio, y el pedido elegido (`?pedido=`), con su encabezado compacto y sus ligadas
+(`_lado_derecho`). Lo abre quien abre la bandeja y «Ligar facturas al pedido» en la obra del
+pedido; lo usa completo quien liga ahí, y los demás, para comparar, sin Desligar. Uno de otra
+empresa, que no está emitido ni cerrado o que quien mira no ve, 404. Desligar desde ahí vuelve a
+la pestaña, con el pedido elegido.
 «Revisar estatus» en el SAT lo pulsa quien ve el detalle: quien abre la bandeja. Cada quien ve en
 ella solo sus comprobantes (`bandeja.visibles`), y cada acción busca el suyo entre ellos: uno que
 no ve da 404, como uno que no hay, para que la dirección
@@ -129,8 +135,9 @@ def bandeja(request):
     esa empresa, de todos: `bandeja.proveedores_de`) y el detalle de una factura (`?factura=`;
     sin ella o si no está en la lista, la primera que espera y, si ninguna espera, la primera:
     `bandeja.primera`). 404 si pide una factura que no ve. La de pedidos por facturar lista
-    pedidos (`bandeja.pedidos_por_facturar`), no comprobantes: sin lista de facturas ni
-    detalle."""
+    pedidos (`bandeja.pedidos_por_facturar`), no comprobantes, y a su lado el pedido elegido
+    (`?pedido=`; sin él, el primero: `_pestana_de_pedidos`), con los mensajes de la petición en
+    su lado derecho."""
     quien = request.user
     liga = acceso.FACTURAS.exigir_en_alguna(quien)
     pedida = _factura_pedida(quien, request.GET.get("factura"))
@@ -172,11 +179,7 @@ def bandeja(request):
     cuentas = bandeja_de_facturas.cuentas(quien, empresa, proveedor, pedidos_por_facturar=filas)
     contexto["pestanas"] = [(p, cuentas[p.clave]) for p in bandeja_de_facturas.PESTANAS.values()]
     if pestana.de_pedidos:
-        contexto |= {
-            "pedidos_por_facturar": filas,
-            # La columna de la falta, solo si a quien mira le llega la de algún pedido.
-            "con_la_falta": any(f.falta_por_facturar is not None for f in filas),
-        }
+        contexto |= _pestana_de_pedidos(quien, empresa, proveedor, filas, request.GET)
         return render(request, "compras/facturas.html", contexto)
 
     comprobantes = bandeja_de_facturas.de(quien, empresa, pestana, proveedor)
@@ -202,6 +205,102 @@ def bandeja(request):
         # Desligar vive en «Ligar facturas al pedido»: «Ligadas» enlaza a ella, a quien la abre.
         contexto["abre_la_pantalla"] = acceso.LIGAR_AL_PEDIDO.abre(quien, elegida.pedido.obra)
     return render(request, "compras/facturas.html", contexto)
+
+
+def _pestana_de_pedidos(
+    quien,
+    empresa: Empresa,
+    proveedor: Proveedor | None,
+    filas: list[bandeja_de_facturas.PedidoPorFacturar],
+    pedida,
+) -> dict:
+    """«Pedidos por facturar» en dos columnas: la lista (`filas`, por el número del folio) y el
+    pedido elegido (`?pedido=`, en `pedida`; sin él, el primero de la lista), con su lado
+    derecho (`_lado_derecho`). Uno que no está en la lista va arriba de ella, elegido, con su
+    nota: solo mientras sigue elegido, porque la lista no lo trae. 404 si pide uno que no es de
+    esta empresa, que no está emitido ni cerrado o que quien mira no ve (`_pedido_elegido`). Sin
+    pedido pedido y con la lista vacía, no hay pedido elegido."""
+    contexto: dict = {"pedidos_por_facturar": filas, "pedido_elegido": None}
+    if pedida.get("pedido"):
+        pk = enviados.entero(pedida["pedido"])
+        if pk is None:
+            raise Http404
+    elif filas:
+        pk = filas[0].pedido.pk
+    else:
+        return contexto
+    pedido = _pedido_elegido(quien, empresa, pk)
+    lado = _lado_derecho(quien, pedido, proveedor)
+    en_la_lista = any(f.pedido.pk == pedido.pk for f in filas)
+    contexto |= lado | {
+        "pedido_elegido": pedido,
+        # El de arriba de la lista, con la falta que dice su encabezado.
+        "fuera_de_la_lista": None
+        if en_la_lista
+        else bandeja_de_facturas.PedidoPorFacturar(
+            pedido, lado["cuadre"].falta_por_facturar if lado["cuadre"] else None
+        ),
+    }
+    return contexto
+
+
+def _pedido_elegido(quien, empresa: Empresa, pk: int) -> Pedido:
+    """El pedido de `pk`, emitido o cerrado, de `empresa` (la de la pestaña), con lo que pinta
+    el lado derecho precargado. 404 si no lo hay o si quien mira no abre «Ligar facturas al
+    pedido» en su obra (`acceso.LIGAR_AL_PEDIDO`): no lo ve, como `?factura=` con una que no
+    ve."""
+    pedido = get_object_or_404(
+        Pedido.objects.select_related("obra", "proveedor", "empresa")
+        .prefetch_related("renglones")
+        .filter(empresa=empresa, estado__in=facturas.PEDIDOS_QUE_SE_LIGAN),
+        pk=pk,
+    )
+    if not acceso.LIGAR_AL_PEDIDO.abre(quien, pedido.obra):
+        raise Http404
+    return pedido
+
+
+def _lado_derecho(quien, pedido: Pedido, proveedor: Proveedor | None) -> dict:
+    """Lo que pinta el lado derecho de la pestaña con `pedido` elegido
+    (`compras/_pedido_elegido.html`): el lugar del mensaje, el encabezado compacto y las ligadas.
+    Lo abre quien abre la bandeja y «Ligar facturas al pedido» en la obra del pedido; desliga
+    (`desliga`) solo quien liga en ella. Los montos del pedido (`cuadre`, `se_emitio`) solo
+    llegan a quien ve costos en su obra; las ligadas, con sus importes, a todos los que lo abren.
+    Las otras ligadas del proveedor enlazan a su pedido en la pestaña, con el filtro de
+    `proveedor`."""
+    obra = pedido.obra
+    ve_costos = puede(quien, Accion.VER_COSTOS, obra)
+    desliga = acceso.LIGAR_AL_PEDIDO.edita(quien, obra)
+    del_cuadre = cuadre.de(pedido) if ve_costos else None
+    ligadas = del_cuadre.facturas if del_cuadre else cuadre.ligadas(pedido)
+    # El aviso de lo que mueve desligar cada una, solo a quien desliga (liga ya incluye ver
+    # costos): «con lo pagado al» momento en que se pinta.
+    al_desligar = facturas.al_desligar(pedido, ligadas) if desliga else {}
+    return {
+        "pedido": pedido,
+        "desliga": desliga,
+        # Los montos del pedido ni siquiera llegan a la plantilla de quien no ve costos.
+        "cuadre": del_cuadre,
+        # Si tuvo recepciones: por su existencia, aunque se haya devuelto todo lo recibido.
+        "tuvo_recepciones": pedido.recepciones.exists() if ve_costos else False,
+        "se_emitio": _se_emitio(pedido) if ve_costos else None,
+        "otras_ligadas": _otras_ligadas(
+            quien, pedido, a=lambda otro: _en_la_pestana(otro, proveedor)
+        ),
+        "ligadas": ligadas,
+        "con_su_aviso": [(f, al_desligar.get(f.pk)) for f in ligadas],
+        "ahora": timezone.now(),
+    }
+
+
+def _en_la_pestana(pedido: Pedido, proveedor: Proveedor | None = None) -> str:
+    """«Pedidos por facturar» de la empresa de `pedido`, con él elegido y el filtro de
+    `proveedor` (sin él, de todos)."""
+    url = (
+        f"{reverse('compras:facturas')}?empresa={pedido.empresa_id}"
+        f"&pestana={bandeja_de_facturas.PEDIDOS_POR_FACTURAR.clave}&pedido={pedido.pk}"
+    )
+    return url + _con_el_proveedor(proveedor) + "#detalle"
 
 
 @dataclass(frozen=True)
@@ -384,8 +483,9 @@ class _OtrasLigadas:
     fuera: int
 
 
-def _otras_ligadas(quien, pedido: Pedido) -> _OtrasLigadas | None:
-    """None si no hay ninguna: el renglón no sale."""
+def _otras_ligadas(quien, pedido: Pedido, a=None) -> _OtrasLigadas | None:
+    """None si no hay ninguna: el renglón no sale. Cada una a la vista enlaza a `a(su pedido)`;
+    sin `a`, a la pantalla «Ligar facturas al pedido» de su pedido."""
     otras = facturas.ligadas_a_otros_pedidos(pedido)
     if not otras:
         return None
@@ -394,11 +494,8 @@ def _otras_ligadas(quien, pedido: Pedido) -> _OtrasLigadas | None:
         .filter(pk__in={f.pedido.obra_id for f in otras})
         .values_list("pk", flat=True)
     )
-    a_la_vista = [
-        (f, reverse("compras:ligar_facturas", args=[f.pedido_id]))
-        for f in otras
-        if f.pedido.obra_id in donde_abre
-    ]
+    a = a or (lambda otro: reverse("compras:ligar_facturas", args=[otro.pk]))
+    a_la_vista = [(f, a(f.pedido)) for f in otras if f.pedido.obra_id in donde_abre]
     return _OtrasLigadas(len(otras), a_la_vista, len(otras) - len(a_la_vista))
 
 
@@ -1069,13 +1166,15 @@ def regresar_factura(request, pk):
 @require_POST
 @_404_si_salio_de_la_app
 def desligar_factura(request, pk):
-    """Desliga una factura del pedido de la pantalla «Ligar facturas al pedido» desde la que se
-    pulsó (`pedido`, su pk) y vuelve a esa pantalla, con lo que quedó pagado
-    (`facturas.lo_que_quedo`). La desliga quien liga en la obra de ese pedido: 403 a quien la abre
-    sin ligar ahí (y al administrador sin rol), 404 a quien no la abre ni tiene rol en la obra y
-    si el pedido no se liga. La factura, entre las que ve en la bandeja (404 si no). Si ya no está
-    ligada a ese pedido, lo dice sin tocar nada (`facturas.desligar`): también el segundo envío,
-    que no se protege contra el doble envío (ADR 0032)."""
+    """Desliga una factura del pedido de la pantalla «Ligar facturas al pedido» o de la pestaña
+    «Pedidos por facturar» desde la que se pulsó (`pedido`, su pk) y vuelve a ella, con lo que
+    quedó pagado (`facturas.lo_que_quedo`): a la pestaña (`volver=bandeja`), con el pedido
+    elegido y el filtro por proveedor con que se pulsó (`proveedor`). La desliga quien liga en la
+    obra de ese pedido: 403 a quien la abre sin ligar ahí (y al administrador sin rol), 404 a
+    quien no la abre ni tiene rol en la obra y si el pedido no se liga. La factura, entre las que
+    ve en la bandeja (404 si no). Si ya no está ligada a ese pedido, lo dice sin tocar nada
+    (`facturas.desligar`): también el segundo envío, que no se protege contra el doble envío
+    (ADR 0032)."""
     # Sin un pk que se lea no hay pedido que buscar: `_pedido_que_se_liga` contesta 404.
     del_pedido = enviados.entero(request.POST.get("pedido"))
     pedido, _ = _pedido_que_se_liga(request.user, del_pedido, envia=True)
@@ -1087,6 +1186,11 @@ def desligar_factura(request, pk):
         messages.error(request, str(rechazo))
     else:
         messages.success(request, f"Desligaste {folio}: {facturas.lo_que_quedo(pedido)}")
+    if request.POST.get("volver") == "bandeja":
+        # Desde «Pedidos por facturar»: a la pestaña, con el pedido elegido y el filtro.
+        del_selector = bandeja_de_facturas.proveedores_de(request.user, pedido.empresa)
+        proveedor = _proveedor_pedido(del_selector, request.POST.get("proveedor"))
+        return redirect(_en_la_pestana(pedido, proveedor))
     return redirect("compras:ligar_facturas", pedido.pk)
 
 

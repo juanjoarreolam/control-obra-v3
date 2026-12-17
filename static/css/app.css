@@ -2331,6 +2331,14 @@ details.desglose[open] > .tabla { margin-top: 0.25rem; }
 .bandeja__monto { font-weight: 600; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .bandeja__lista .tenue { grid-column: 1 / -1; font-size: var(--t-chico); font-variant-numeric: tabular-nums; }
 .bandeja__detalle { display: flex; flex-direction: column; gap: 1rem; min-width: 0; scroll-margin-top: 0.5rem; }
+/* «Pedidos por facturar»: el pedido elegido que no está en la lista lleva su nota, en ámbar, bajo
+   su folio. Su encabezado compacto: la obra, la falta por facturar y contra lo recibido en un
+   renglón que se parte si no cabe y, debajo, en tenue, el total, lo recibido y lo ya facturado. */
+.bandeja__fuera { grid-column: 1 / -1; font-size: var(--t-chico); color: var(--warning-text); }
+.bandeja__encabezado { display: flex; flex-direction: column; gap: 0.375rem; }
+.bandeja__resumen { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1.5rem; margin: 0; }
+.bandeja__resumen strong { font-size: 1.0625rem; font-variant-numeric: tabular-nums; }
+.bandeja__cifras { margin: 0; font-size: var(--t-chico); color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .bandeja__relaciona { overflow-wrap: anywhere; }
 /* Los pedidos propuestos: el folio enlaza a la pantalla de ligar de su pedido. El rótulo dice cómo
    quedaría el pedido con la factura: igual, en verde; si rebasa, en ámbar; parcial u otra moneda,

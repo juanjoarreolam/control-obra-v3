@@ -1,0 +1,51 @@
+{% load cantidades de_la_pantalla %}{% comment %}El lado derecho de «Pedidos por facturar»: el pedido elegido (`views_facturas._lado_derecho`). Arriba, el lugar del mensaje (los de la petición, que `base.html` no pinta en esta pestaña); luego el encabezado compacto: folio, proveedor, estado y obra a todos los que lo abren y, solo a quien ve costos en la obra del pedido (`cuadre`), la falta por facturar, contra lo recibido y, en tenue, el total, lo recibido y lo ya facturado, lo que se emitió y los egresos que restan. Al final, las ligadas, con Desligar y su aviso solo a quien liga en la obra (`desliga`); desligar vuelve aquí.{% endcomment %}
+<section class="bandeja__detalle" id="detalle" aria-labelledby="pedido-elegido" data-pedido-elegido>
+  {% include "_mensajes.html" %}
+  <div class="bandeja__encabezado" data-encabezado>
+    <div class="seccion__cab">
+      <h2 id="pedido-elegido"><span class="folio" data-dato="folio">{{ pedido.folio }}</span> · <span data-dato="proveedor">{{ pedido.proveedor.nombre }}</span></h2>
+      <span class="etiqueta etiqueta--{{ pedido.estado }}" data-dato="estado">{{ pedido.get_estado_display }}</span>
+    </div>
+    <p class="bandeja__resumen">
+      <span>Obra <b data-dato="obra">{{ pedido.obra.nombre }}</b></span>
+      {% if cuadre %}
+        <span data-dato="falta">Falta por facturar <strong>{{ cuadre.falta_por_facturar|pesos }}</strong></span>
+        {% if tuvo_recepciones %}<span data-contra-lo-recibido>{% include "compras/_contra_lo_recibido.html" with contra=cuadre.contra_lo_recibido %}</span>{% else %}<span class="tenue" data-sin-recepciones>sin recepciones</span>{% endif %}
+      {% endif %}
+    </p>
+    {% if cuadre %}
+      <p class="bandeja__cifras" data-cifras>Total {{ cuadre.pedido|pesos }} · Recibido {{ cuadre.recibido|pesos }} · Ya facturado {{ cuadre.facturado|pesos }}</p>
+      {% if se_emitio %}<p class="bandeja__cifras" data-se-emitio>se emitió {{ se_emitio|pesos }}</p>{% endif %}
+      {% if cuadre.egresos_que_restan %}<p class="bandeja__cifras" data-egresos-que-restan>Egresos que restan: {{ cuadre.lo_que_restan_los_egresos|negativo|pesos }}</p>{% endif %}
+    {% endif %}
+    {% if otras_ligadas %}
+      {% with cuantas=otras_ligadas.cuantas %}
+        <p class="bandeja__cifras" data-otras-ligadas><span data-cuantas>{{ cuantas }} factura{{ cuantas|pluralize }} de este proveedor ligada{{ cuantas|pluralize }} a otros pedidos</span>{% if otras_ligadas.a_la_vista %}: {% for f, url in otras_ligadas.a_la_vista %}<a href="{{ url }}" data-otra-ligada>{{ f.folio_mostrado }}</a> ({{ f.pedido.folio }}){% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}{% if otras_ligadas.fuera %} <span data-en-obras-que-no-ves>y {{ otras_ligadas.fuera }} en obras que no ves</span>{% endif %}</p>
+      {% endwith %}
+    {% endif %}
+  </div>
+
+  <section class="seccion" aria-labelledby="ligadas" data-ligadas>
+    <div class="seccion__cab">
+      <h2 id="ligadas">Facturas ligadas al pedido <span class="seccion__cuenta">{{ ligadas|length }}</span></h2>
+    </div>
+    {% if ligadas %}
+      <ul class="historial">
+        {% for f, aviso in con_su_aviso %}
+          <li data-ligada="{{ f.pk }}">
+            <span class="folio" data-folio>{{ f.folio_mostrado }}</span>
+            · <span data-fecha>{{ f.fecha_emision|date:"j M Y" }}</span>
+            · <span data-importe>{% include "compras/_monto_del_cfdi.html" with monto=f.importe_con_iva moneda=f.moneda %}</span>
+            {% if f.cancelado %}<span class="etiqueta etiqueta--cancelada" data-marca="cancelada">Cancelada en el SAT: no cuenta</span>{% endif %}
+            {% if f.sustituida %}<span class="etiqueta etiqueta--cancelada" data-marca="sustituida">Sustituida: no cuenta</span>{% endif %}
+            {% if not f.moneda|en_pesos %}<span class="etiqueta etiqueta--pendiente" data-marca="otra_moneda">En {{ f.moneda }}: no se suma</span>{% endif %}
+            {% if not f.cancelado and not f.estatus_sin_novedad %}<span data-estatus>{% include "compras/_estatus_en_el_sat.html" with estatus=f.estatus cancelado=f.cancelado sin_novedad=f.estatus_sin_novedad %}</span>{% endif %}
+            {% if aviso %}{% include "compras/_desligar_del_pedido.html" with en_la_bandeja=True %}{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="vacio" data-vacio>Sin facturas ligadas.</p>
+    {% endif %}
+  </section>
+</section>
