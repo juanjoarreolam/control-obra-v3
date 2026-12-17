@@ -109,7 +109,7 @@
       <ul class="historial ligar__candidatas">
         {% for c in candidatas %}
           {% with f=c.factura %}
-            <li id="candidata-{{ f.pk }}" data-candidata="{{ f.pk }}"{% if c.desplegada %} data-desplegada{% endif %}{% if c.resaltada %} class="ligar__resaltada" data-resaltada{% endif %}>
+            <li data-candidata="{{ f.pk }}" id="candidata-{{ f.pk }}"{% if c.desplegada %} data-desplegada{% endif %}{% if c.resaltada %} class="ligar__resaltada" data-resaltada{% endif %}>
               <div class="ligar__fila" data-fila>
                 {% if liga %}<input type="checkbox" name="marcada" value="{{ f.pk }}" aria-label="Marcar {{ f.folio_mostrado }}"{% if c.marcada %} checked{% endif %} data-casilla>{% endif %}
                 <span class="folio" data-folio>{{ f.folio_mostrado }}</span>
