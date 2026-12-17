@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% load cantidades de_la_pantalla %}
+
+{% block titulo %}Ligar facturas al pedido {{ pedido.folio }} · {{ obra.nombre }} · Control de Obra{% endblock %}
+
+{% block contenido %}
+  {% comment %}«Ligar facturas al pedido» (`views_facturas.ligar_facturas`): habla de líneas del pedido y de conceptos de la factura, con el verbo «ligar». Los montos del pedido (`cuadre`) solo llegan a quien ve costos en su obra; las candidatas y las ligadas, con sus importes, a todos los que la abren. Las casillas, solo a quien liga (`liga`).{% endcomment %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>{% if en_la_obra %}<a href="{% url 'obras:obra' obra.pk %}">{{ obra.nombre }}</a>{% else %}{{ obra.nombre }}{% endif %}</li>
+        {% if abre_el_pedido %}
+          <li><a href="{% url 'compras:pedidos' obra.pk %}">Pedidos</a></li>
+          <li><a href="{% url 'compras:pedido' pedido.pk %}">{{ pedido.folio }}</a></li>
+        {% else %}
+          <li>{{ pedido.folio }}</li>
+        {% endif %}
+        <li><span aria-current="page">Ligar facturas</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <div class="titulo__fila">
+      <h1 data-titulo>Ligar facturas al pedido</h1>
+    </div>
+    <p class="titulo__meta"><span>{{ pedido.proveedor }}</span><span>A nombre de {{ pedido.empresa }}</span></p>
+  </div>
+
+  <section class="seccion" aria-label="El pedido" data-encabezado>
+    <dl class="propiedades">
+      <dt>Pedido</dt><dd data-dato="folio"><span class="folio">{{ pedido.folio }}</span></dd>
+      <dt>Obra</dt><dd data-dato="obra">{{ obra.nombre }}</dd>
+      <dt>Estado</dt><dd data-dato="estado">{{ pedido.get_estado_display }}</dd>
+      {% if cuadre %}
+        <dt>Total con IVA</dt><dd data-dato="total">{{ cuadre.pedido|pesos }}</dd>
+        <dt>Recibido</dt><dd data-dato="recibido">{{ cuadre.recibido|pesos }}</dd>
+        <dt>Ya facturado</dt><dd data-dato="facturado">{{ cuadre.facturado|pesos }}</dd>
+        <dt>Falta por facturar</dt><dd data-dato="falta"><strong>{{ cuadre.falta_por_facturar|pesos }}</strong></dd>
+      {% endif %}
+    </dl>
+    {% if cuadre.egresos_que_restan %}<p class="tenue" data-egresos-que-restan>Egresos que restan: {{ cuadre.lo_que_restan_los_egresos|negativo|pesos }}</p>{% endif %}
+  </section>
+
+  {% if candidatas %}
+    <section class="seccion" aria-labelledby="candidatas" data-candidatas>
+      <div class="seccion__cab">
+        <h2 id="candidatas">Facturas por ligar de {{ pedido.proveedor }} <span class="seccion__cuenta">{{ candidatas|length }}</span></h2>
+      </div>
+      {% if liga %}<form method="get" action="{% url 'compras:ligar_facturas' pedido.pk %}" data-seleccion>{% for pk in desplegadas %}<input type="hidden" name="desplegada" value="{{ pk }}">{% endfor %}{% endif %}
+      <ul class="historial ligar__candidatas">
+        {% for c in candidatas %}
+          {% with f=c.factura %}
+            <li data-candidata="{{ f.pk }}"{% if c.desplegada %} data-desplegada{% endif %}>
+              <div class="ligar__fila" data-fila>
+                {% if liga %}<input type="checkbox" name="marcada" value="{{ f.pk }}" aria-label="Marcar {{ f.folio_mostrado }}"{% if c.marcada %} checked{% endif %} data-casilla>{% endif %}
+                <span class="folio" data-folio>{{ f.folio_mostrado }}</span>
+                · <span data-fecha>{{ f.fecha_emision|date:"j M Y" }}</span>
+                · <span data-importe>{% include "compras/_monto_del_cfdi.html" with monto=f.importe_con_iva moneda=f.moneda %}</span>
+                {% if not f.estatus_sin_novedad %}<span data-estatus>{% include "compras/_estatus_en_el_sat.html" with estatus=f.estatus cancelado=f.cancelado sin_novedad=f.estatus_sin_novedad %}</span>{% endif %}
+                <a href="{{ c.alternar }}" data-desplegar>{% if c.desplegada %}Ocultar sus conceptos{% else %}Ver sus conceptos{% endif %}</a>
+              </div>
+              {% if f.emisor_en_el_69b %}{% include "compras/_aviso_del_69b.html" %}{% endif %}
+              {% if c.desplegada %}
+                <div class="ligar__cuerpo" data-cuerpo>
+                  <h3>Conceptos de la factura</h3>
+                  <div class="tabla tabla--renglones">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th scope="col">Número de identificación</th>
+                          <th scope="col">Descripción</th>
+                          <th scope="col" class="numero">Cantidad</th>
+                          <th scope="col" class="numero">Valor unitario</th>
+                          <th scope="col" class="numero">Importe sin IVA</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {% for concepto in f.conceptos.all %}
+                          <tr data-concepto>
+                            <td data-de-concepto="no_identificacion">{{ concepto.no_identificacion }}</td>
+                            <td data-de-concepto="descripcion">{{ concepto.descripcion }}</td>
+                            <td class="numero" data-de-concepto="cantidad">{{ concepto.cantidad|cifra }} {{ concepto.unidad|default:concepto.clave_unidad }}</td>
+                            <td class="numero" data-de-concepto="valor_unitario">{% include "compras/_monto_del_cfdi.html" with monto=concepto.valor_unitario moneda=f.moneda %}</td>
+                            <td class="numero" data-de-concepto="importe">{% include "compras/_monto_del_cfdi.html" with monto=concepto.importe moneda=f.moneda %}</td>
+                          </tr>
+                        {% endfor %}
+                      </tbody>
+                    </table>
+                  </div>
+                  <dl class="propiedades" data-pie>
+                    <dt>Subtotal</dt><dd data-dato="subtotal">{% include "compras/_monto_del_cfdi.html" with monto=f.subtotal moneda=f.moneda %}</dd>
+                    <dt>Descuento</dt><dd data-dato="descuento">{% include "compras/_monto_del_cfdi.html" with monto=f.descuento moneda=f.moneda %}</dd>
+                    <dt>IVA</dt><dd data-dato="iva">{% include "compras/_monto_del_cfdi.html" with monto=f.trasladados moneda=f.moneda %}</dd>
+                    <dt>Total</dt><dd data-dato="total">{% include "compras/_monto_del_cfdi.html" with monto=f.importe_con_iva moneda=f.moneda %}</dd>
+                    {% if f.total != f.importe_con_iva %}
+                      <dt>Retenciones</dt><dd data-dato="retenciones">{% include "compras/_monto_del_cfdi.html" with monto=f.retenidos moneda=f.moneda %}</dd>
+                      <dt>Total de la factura</dt><dd data-dato="total_de_la_factura">{% include "compras/_monto_del_cfdi.html" with monto=f.total moneda=f.moneda %}</dd>
+                    {% endif %}
+                  </dl>
+                </div>
+              {% endif %}
+            </li>
+          {% endwith %}
+        {% endfor %}
+      </ul>
+      {% if liga %}</form>{% endif %}
+    </section>
+  {% endif %}
+
+  <section class="seccion" aria-labelledby="ligadas" data-ligadas>
+    <div class="seccion__cab">
+      <h2 id="ligadas">Facturas ligadas al pedido <span class="seccion__cuenta">{{ ligadas|length }}</span></h2>
+    </div>
+    {% if ligadas %}
+      <ul class="historial">
+        {% for f in ligadas %}
+          <li data-ligada="{{ f.pk }}">
+            <span class="folio" data-folio>{{ f.folio_mostrado }}</span>
+            · <span data-fecha>{{ f.fecha_emision|date:"j M Y" }}</span>
+            · <span data-importe>{% include "compras/_monto_del_cfdi.html" with monto=f.importe_con_iva moneda=f.moneda %}</span>
+            {% if f.cancelado %}<span class="etiqueta etiqueta--cancelada" data-marca="cancelada">Cancelada en el SAT: no cuenta</span>{% endif %}
+            {% if f.sustituida %}<span class="etiqueta etiqueta--cancelada" data-marca="sustituida">Sustituida: no cuenta</span>{% endif %}
+            {% if not f.moneda|en_pesos %}<span class="etiqueta etiqueta--pendiente" data-marca="otra_moneda">En {{ f.moneda }}: no se suma</span>{% endif %}
+            {% if not f.cancelado and not f.estatus_sin_novedad %}<span data-estatus>{% include "compras/_estatus_en_el_sat.html" with estatus=f.estatus cancelado=f.cancelado sin_novedad=f.estatus_sin_novedad %}</span>{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="vacio" data-vacio>Sin facturas ligadas.</p>
+    {% endif %}
+  </section>
+{% endblock %}

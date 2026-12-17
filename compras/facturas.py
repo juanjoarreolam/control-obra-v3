@@ -53,12 +53,19 @@ sustituida (`cuadre.ya_no_cuenta`) sigue donde estaba, pero no cuenta en el cuad
 
     propuestos(quien, factura) -> Propuestos    # los pedidos a los que se liga, del más parecido
                                                 # al menos, y cuántos más hay donde no liga
+    candidatas(quien, pedido) -> [Comprobante]  # las facturas que se le pueden ligar, de la más
+                                                # antigua a la más reciente, con sus conceptos
     ligar(quien, factura, pedido)               # `FacturaRechazada` si no se puede
     marcar(quien, factura)                      # «no es de pedido», sin motivo
     regresar(quien, factura)                    # una marcada, a por ligar
     desligar(quien, factura)                    # una ligada, a por ligar
     del_pedido_cancelado(quien, pedido) -> [Comprobante]  # sus ligadas, a por ligar; la llama
                                                 # `pedidos.cancelar`
+
+Las candidatas de un pedido son, al revés, las facturas por ligar que se le pueden ligar: las de
+su proveedor (por el RFC del emisor) a su empresa, de cualquier obra, sin las canceladas en el SAT
+ni las sustituidas, y solo las que quien mira ve en la bandeja de facturas (`bandeja.visibles`):
+quien no la abre (contabilidad, Dirección) no recibe ninguna.
 
 Una factura por ligar se propone contra los pedidos emitidos o cerrados de su proveedor (el que
 tiene su RFC de emisor) y su empresa, en las obras donde quien la mira liga
@@ -93,7 +100,7 @@ from django.utils import timezone
 import archivos
 from archivos import turno
 from cfdi import estatus, lector
-from compras import acceso, cuadre, pedidos, proveedores, rfc
+from compras import acceso, bandeja, cuadre, pedidos, proveedores, rfc
 from compras.models import (
     CfdiRelacionado,
     Comprobante,
@@ -950,6 +957,26 @@ def propuestos(quien, factura: Comprobante) -> Propuestos:
     ]
     lista.sort(key=lambda p: Decimal("Infinity") if p.cuanto is None else p.cuanto)
     return Propuestos(lista, del_proveedor.exclude(obra__in=donde_liga).count())
+
+
+def candidatas(quien, pedido: Pedido) -> list[Comprobante]:
+    """Las facturas por ligar que `quien` ve en la bandeja (`bandeja.visibles`) del proveedor de
+    `pedido` (las del RFC de su emisor) a su empresa, de cualquier obra, sin las canceladas en el
+    SAT ni las sustituidas (`cuadre.ya_no_cuentan`): las que se le pueden ligar. De la más
+    antigua a la más reciente (por fecha de emisión, de subida y pk), cada una con sus conceptos
+    precargados. Dos consultas, sean cuantas sean."""
+    return list(
+        bandeja.visibles(quien)
+        .filter(
+            ~cuadre.ya_no_cuentan(),
+            tipo=TipoDeComprobante.FACTURA,
+            situacion=SituacionDeLaFactura.POR_LIGAR,
+            empresa=pedido.empresa_id,
+            rfc_emisor=pedido.proveedor.rfc,
+        )
+        .prefetch_related("conceptos")
+        .order_by("fecha_emision", "subido_en", "pk")
+    )
 
 
 def _propuesto(factura: Comprobante, pedido: Pedido, ya_facturado: Decimal) -> Propuesto:

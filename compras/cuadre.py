@@ -194,8 +194,16 @@ class Cuadre:
 
     @property
     def falta_por_facturar(self) -> Decimal:
-        """El pedido menos lo facturado: negativa si lo facturado rebasa."""
+        """Su total con IVA (de lo que sigue pedido) menos lo facturado, que ya resta los egresos
+        que restan: lo que la pantalla «Ligar facturas al pedido» dice que le falta. Negativa,
+        lo facturado lo rebasa. No es lo por facturar de lo por pagar (`compras.por_pagar`), que
+        no resta egresos ni baja de cero."""
         return self.pedido - self.facturado
+
+    @property
+    def lo_que_restan_los_egresos(self) -> Decimal:
+        """El importe con IVA de sus egresos que restan, sin signo: lo que bajan lo facturado."""
+        return sum((e.importe_con_iva for e in self.egresos_que_restan), CERO)
 
     @property
     def total_de_las_facturas(self) -> Decimal:

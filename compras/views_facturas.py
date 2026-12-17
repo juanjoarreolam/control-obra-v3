@@ -17,12 +17,24 @@ que no se reparte entre roles; se llega desde la bandeja. Ahí mismo maneja el t
 Con esa misma facultad ve, al pie de la bandeja, los proveedores por validar, aunque no edite
 pedidos en ninguna obra.
 
+«Ligar facturas al pedido», una por pedido emitido o cerrado (`acceso.LIGAR_AL_PEDIDO`): la usa
+quien liga en la obra del pedido; la ven en solo lectura, sin casillas ni botones, quien ve su
+cuadre y el administrador sin rol en la obra. A quien abre la obra sin estar en esos casos, 403; un
+pedido por autorizar, rechazado o cancelado, o de una obra donde quien mira no tiene rol (salvo el
+administrador), 404: la dirección no delata pedidos de obras ajenas. Los montos del pedido solo
+llegan a quien ve costos en su obra; las facturas, con sus importes y sus conceptos, a todos los que
+la abren, como en la bandeja. Las candidatas son las que quien mira ve en la bandeja
+(`facturas.candidatas`). La selección viaja en la dirección: `marcada` y `desplegada`, cada una
+repetida por factura; las que no son candidatas se ignoran.
+
 La entrada del script (ADR 0025) sube como «Subir facturas», sin sesión: con el token en la
 cabecera `Authorization: Bearer …`, y contesta en JSON. Un envío sin archivos es la pregunta del
 script (ADR 0033): lo único que el token lee de la app, sin facturas, nombres ni importes.
 """
 
 import functools
+from dataclasses import dataclass
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_not_required
@@ -44,6 +56,8 @@ from compras.models import (
     TipoDeComprobante,
 )
 from cuentas import enviados
+from cuentas.acciones import Accion
+from cuentas.permisos import puede
 
 
 def bandeja(request):
@@ -107,6 +121,74 @@ def bandeja(request):
         contexto["abre_el_pedido"] = acceso.PEDIDOS.abre(quien, elegida.pedido.obra)
         contexto["desliga"] = acceso.FACTURAS.edita(quien, elegida.pedido.obra)
     return render(request, "compras/facturas.html", contexto)
+
+
+@dataclass(frozen=True)
+class _Candidata:
+    """Una candidata en la pantalla de ligar: si va marcada y desplegada, y la dirección que la
+    despliega o la pliega sin tocar lo demás de la selección (`alternar`)."""
+
+    factura: Comprobante
+    marcada: bool
+    desplegada: bool
+    alternar: str
+
+
+def ligar_facturas(request, pk):
+    """«Ligar facturas al pedido»: su encabezado (con los montos, solo a quien ve costos en su
+    obra), sus candidatas (`facturas.candidatas`), plegadas salvo las desplegadas, y todas sus
+    ligadas, también las que ya no cuentan. Con `?marcada=` y `?desplegada=`, la selección."""
+    quien = request.user
+    pedido = get_object_or_404(
+        Pedido.objects.select_related("obra", "proveedor", "empresa").filter(
+            estado__in=facturas.PEDIDOS_QUE_SE_LIGAN
+        ),
+        pk=pk,
+    )
+    obra = pedido.obra
+    if not acceso.LIGAR_AL_PEDIDO.abre(quien, obra) and not puede(quien, Accion.VER_OBRA, obra):
+        raise Http404  # sin rol en la obra: como si no existiera
+    liga = acceso.LIGAR_AL_PEDIDO.exigir(quien, obra)
+    ve_costos = puede(quien, Accion.VER_COSTOS, obra)
+    candidatas = facturas.candidatas(quien, pedido)
+    # Las que no son candidatas no se pintan ni viajan en las ligas: solo se recorren candidatas.
+    marcadas = set(enviados.enteros(request.GET.getlist("marcada")))
+    desplegadas = set(enviados.enteros(request.GET.getlist("desplegada")))
+    del_cuadre = cuadre.de(pedido) if ve_costos else None
+    contexto = {
+        "pedido": pedido,
+        "obra": obra,
+        "liga": liga,
+        "en_la_obra": puede(quien, Accion.VER_OBRA, obra),
+        "abre_el_pedido": acceso.PEDIDOS.abre(quien, obra),
+        # Los montos del pedido ni siquiera llegan a la plantilla de quien no ve costos.
+        "cuadre": del_cuadre,
+        "ligadas": del_cuadre.facturas if del_cuadre else cuadre.ligadas(pedido),
+        "candidatas": [
+            _Candidata(
+                factura=f,
+                marcada=f.pk in marcadas,
+                desplegada=f.pk in desplegadas,
+                alternar=_con_la_seleccion(
+                    pedido, candidatas, marcadas, desplegadas.symmetric_difference({f.pk})
+                ),
+            )
+            for f in candidatas
+        ],
+        "desplegadas": [f.pk for f in candidatas if f.pk in desplegadas],
+    }
+    return render(request, "compras/ligar_facturas.html", contexto)
+
+
+def _con_la_seleccion(
+    pedido: Pedido, candidatas: list[Comprobante], marcadas: set[int], desplegadas: set[int]
+) -> str:
+    """La pantalla de ligar de `pedido` con esta selección, en el orden de las candidatas."""
+    pares = [("marcada", f.pk) for f in candidatas if f.pk in marcadas] + [
+        ("desplegada", f.pk) for f in candidatas if f.pk in desplegadas
+    ]
+    url = reverse("compras:ligar_facturas", args=[pedido.pk])
+    return f"{url}?{urlencode(pares)}" if pares else url
 
 
 def _404_si_salio_de_la_app(accion):
