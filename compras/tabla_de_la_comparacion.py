@@ -5,7 +5,7 @@ cifra ni reimplementa la regla de emparejar: solo arma lo que se pinta y decide 
 
     comparar(pedido, candidatas, marcadas, desplegadas) -> (Comparacion, {pk: Comparacion})
     de(conjunto, solas, *, todas, ve_costos) -> Tabla
-    pares(comparacion, *, ve_costos) -> Pares    # la barra desplegada
+    pares(comparacion, *, ve_costos) -> Pares    # la barra desplegada y su resumen
 
 `comparar` pide, en una sola llamada a `comparacion_por_linea.de_varios` (consultas fijas), la
 comparación de las marcadas juntas (las candidatas marcadas, en pesos) y la de cada desplegada sin
@@ -34,6 +34,12 @@ tasa»; sin casillas (el empate y el concepto sin desglose), el texto de su marc
 anticipos, que no se comparan por línea; los conceptos que no están en el pedido, con su suma sin
 IVA y con su IVA (solo con `ve_costos`); y las líneas que no tocan, que dicen si no vienen en esta
 factura o si no se sabe cuánto les queda.
+
+El resumen de la barra plegada (`Pares.resumen`, ticket #158) cuenta los conceptos de las marcadas,
+no las líneas, cada uno una vez, por su veredicto: «N conceptos: N coinciden en todo · N sin
+asegurar · N con diferencias · N no están en el pedido». El empate y el concepto sin desglose,
+que no llevan veredicto, cuentan como «sin asegurar»; el anticipo no se compara y no se cuenta. Las
+cuentas en cero no salen. Con el veredicto que da `ve_costos`: sin él, ninguno es verde.
 """
 
 from dataclasses import dataclass
@@ -48,7 +54,9 @@ from compras.comparacion_por_linea import (
     ConceptoComparado,
     Estado,
     LineaComparada,
+    Marca,
     Pareja,
+    Veredicto,
 )
 from compras.models import Comprobante, Pedido
 
@@ -351,7 +359,8 @@ class LineaDeLaBarra:
 class Pares:
     """Lo que pinta la barra desplegada: los folios de las que se comparan (las marcadas en
     pesos), las líneas que tocan con sus pares, los anticipos (`sin_linea`), los conceptos que no
-    están en el pedido con su suma (None a quien no ve costos) y las líneas que no tocan."""
+    están en el pedido con su suma (None a quien no ve costos), las líneas que no tocan y el
+    resumen por veredicto de la barra plegada."""
 
     folios: tuple[str, ...]
     lineas: tuple[LineaDeLaBarra, ...]
@@ -360,6 +369,7 @@ class Pares:
     sin_iva_de_los_que_no_estan: Decimal | None
     con_iva_de_los_que_no_estan: Decimal | None
     no_vienen: tuple[LineaDeLaBarra, ...]
+    resumen: str
 
 
 def pares(comparacion: Comparacion, *, ve_costos: bool) -> Pares:
@@ -386,7 +396,45 @@ def pares(comparacion: Comparacion, *, ve_costos: bool) -> Pares:
         sin_iva_de_los_que_no_estan=comparacion.sin_iva_de_los_que_no_estan if ve_costos else None,
         con_iva_de_los_que_no_estan=comparacion.con_iva_de_los_que_no_estan if ve_costos else None,
         no_vienen=tuple(linea for linea in lineas if not linea.pares),
+        resumen=_resumen(comparacion),
     )
+
+
+# Lo que dice el resumen de cada cuenta, en su orden: (singular, plural).
+_EN_EL_RESUMEN = (
+    (Veredicto.VERDE, "coincide en todo", "coinciden en todo"),
+    (Veredicto.AZUL, "sin asegurar", "sin asegurar"),
+    (Veredicto.AMBAR, "con diferencias", "con diferencias"),
+    (Marca.NO_ESTA_EN_EL_PEDIDO, "no está en el pedido", "no están en el pedido"),
+)
+
+
+def _resumen(comparacion: Comparacion) -> str:
+    """«10 conceptos: 2 coinciden en todo · 3 sin asegurar · 4 con diferencias · 1 no está en el
+    pedido»: cada concepto de las que se suman una vez, sin los anticipos y sin las cuentas en
+    cero."""
+    cuentas = {cuenta: 0 for cuenta, _, _ in _EN_EL_RESUMEN}
+    for factura in comparacion.se_suman:
+        for concepto in factura.conceptos:
+            if not concepto.es_anticipo:
+                cuentas[_cuenta(concepto)] += 1
+    total = sum(cuentas.values())
+    partes = [
+        f"{n} {uno if n == 1 else varios}"
+        for cuenta, uno, varios in _EN_EL_RESUMEN
+        if (n := cuentas[cuenta])
+    ]
+    return f"{total} concepto{'' if total == 1 else 's'}: " + " · ".join(partes)
+
+
+def _cuenta(concepto: ConceptoComparado) -> Veredicto | Marca:
+    """Dónde cuenta: su veredicto; sin él, «no está en el pedido» o, el empate y el concepto sin
+    desglose, «sin asegurar»."""
+    if concepto.veredicto is not None:
+        return concepto.veredicto
+    if concepto.marca == Marca.NO_ESTA_EN_EL_PEDIDO:
+        return Marca.NO_ESTA_EN_EL_PEDIDO
+    return Veredicto.AZUL
 
 
 def _linea_de_la_barra(

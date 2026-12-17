@@ -2382,6 +2382,9 @@ details.desglose[open] > .tabla { margin-top: 0.25rem; }
 .barra-comparar__suma .tenue { font-size: var(--t-chico); }
 .barra-comparar__acciones { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .barra-comparar__acciones .boton { margin: 0; }
+/* El resumen por veredicto (ticket #158): entre lo marcado y los botones; en el celular, solo con
+   la barra desplegada, para que plegada siga en dos renglones. */
+.barra-comparar__resumen { flex: 1 1 14rem; min-width: 0; margin: 0; font-size: var(--t-chico); color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .contenido:has(.barra-comparar) { padding-bottom: calc(var(--alto-navinf) + 9rem + env(safe-area-inset-bottom)); }
 html:has(.barra-comparar) { scroll-padding-bottom: calc(var(--alto-navinf) + 7.5rem + env(safe-area-inset-bottom)); }
 @media (max-width: 63.99rem) {
@@ -2436,9 +2439,15 @@ html:has([data-comparacion][open]) { scroll-padding-bottom: calc(70vh + var(--al
 .barra-comparar__bloque p { margin: 0.25rem 0 0; font-variant-numeric: tabular-nums; }
 .barra-comparar__bloque > summary { display: inline-flex; align-items: center; min-height: var(--control); color: var(--primary); text-decoration: underline; }
 .barra-comparar__pie { margin: 0; font-size: var(--t-chico); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+/* En el celular, la barra desplegada es una hoja: sus pares van desde abajo de la barra de arriba
+   hasta la barra, que queda sobre la navegación inferior (ticket #158). Cada par se apila a todo el
+   ancho: la línea, cómo se emparejan y el concepto. */
 @media (max-width: 63.99rem) {
   .par { grid-template-columns: minmax(0, 1fr); }
   .par--cab { display: none; }
+  .barra-comparar:not(:has([data-comparacion][open])) .barra-comparar__resumen { display: none; }
+  .barra-comparar__resumen { flex-basis: 100%; }
+  .barra-comparar__cuerpo { max-height: none; height: calc(100vh - var(--alto-barra) - 1rem - var(--alto-navinf) - env(safe-area-inset-bottom) - 100% - 2px); height: calc(100dvh - var(--alto-barra) - 1rem - var(--alto-navinf) - env(safe-area-inset-bottom) - 100% - 2px); }
 }
 @media (min-width: 64rem) {
   .contenido:has([data-comparacion][open]) { padding-bottom: calc(70vh + 2rem); }
