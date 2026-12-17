@@ -1124,6 +1124,32 @@ def test_no_se_puede_comparar(e, pe412, concepto, con_bv1380, sin_bv1380, con_la
     assert _pareja(_primero(e, pe412, concepto)) == (con_bv1380 if con_la_ligada else sin_bv1380)
 
 
+@pytest.mark.parametrize(
+    ("precio", "con_bv1380", "sin_bv1380"),
+    [
+        # $36,000.00 la tonelada es $36.00 el kilo: el precio de L4.
+        ("36000.00", "no se puede comparar", "igual"),
+        ("38000.00", "precio distinto", "precio distinto"),
+    ],
+    ids=["el-mismo-precio", "otro-precio"],
+)
+@pytest.mark.parametrize("con_la_ligada", [True, False], ids=["con-BV-1380", "sin-BV-1380"])
+def test_sin_saber_cuanto_queda_el_precio_va_en_la_unidad_de_la_linea(
+    e, pe412, precio, con_bv1380, sin_bv1380, con_la_ligada
+):
+    # 0.05 t, por su clave TNE, son los 50 kg de L4.
+    if con_la_ligada:
+        _ligadas_del_pe412(e, pe412, "BV-1380")
+
+    concepto = Concepto("Alambre recocido", "0.05", precio, "", "TNE")
+
+    assert _pareja(_primero(e, pe412, concepto)) == (
+        [4],
+        "por cantidad",
+        con_bv1380 if con_la_ligada else sin_bv1380,
+    )
+
+
 def test_lo_que_no_se_puede_comparar_cuenta_en_la_cifra_de_orden(e, pe412):
     _ligadas_del_pe412(e, pe412, "BV-1380")
 

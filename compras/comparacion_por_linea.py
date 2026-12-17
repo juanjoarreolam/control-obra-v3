@@ -52,7 +52,8 @@ Fuera de la regla:
 
 Unidades seguras (`UNIDADES`): la línea se juzga por su texto; el concepto, por su texto o, con el
 texto vacío, por su clave del SAT si es de medida. El mismo texto en los dos lados también es
-seguro, salvo «ajuste». Solo tonelada y kilogramo se convierten (1 TNE = 1,000 KGM). El precio
+seguro, salvo «ajuste». Solo tonelada y kilogramo se convierten (1 TNE = 1,000 KGM), con el valor
+del almacén (`almacen.unidades`), como toda conversión de compras. El precio
 igual también vuelve segura la unidad, tal cual.
 
 Las marcas, de la más grave a la menos (`Marca`): los conceptos de una factura que caen en la misma
@@ -96,6 +97,7 @@ from decimal import Decimal
 
 from django.db.models import Q
 
+from almacen import unidades
 from almacen.unidades import normalizado
 from compras import cuadre
 from compras.insumo_del_pedido import InsumoDelPedido, lineas_de_varios
@@ -194,6 +196,11 @@ class Unidad:
     magnitud: str = ""
     factor: Decimal = UNO
 
+    @property
+    def en_el_almacen(self) -> unidades.Unidad:
+        """Ella en el valor del almacén, con su factor a la unidad base de su magnitud."""
+        return unidades.Unidad(self.nombre, self.factor)
+
 
 UNIDADES = (
     Unidad("pieza", ("pieza", "pz", "pza")),
@@ -218,21 +225,41 @@ _POR_CLAVE = {u.clave: u for u in UNIDADES if u.clave}
 _NO_SON_UNIDAD = frozenset({normalizado("ajuste")})
 
 
-def _de_la_tabla(de_la_linea: str, clave: str, texto: str) -> Decimal | None:
-    """Por cuánto se multiplica una cantidad del concepto (con su clave de unidad del SAT y su
-    texto) para tenerla en la unidad de la línea (su texto), o None si la unidad no es segura.
-    Solo por la tabla, sin el precio."""
+@dataclass(frozen=True)
+class _Conversion:
+    """De la unidad de un concepto a la de su línea. La hace el valor del almacén
+    (`almacen.unidades`), HALF_UP a diez decimales: la cantidad pasa por la unidad base de su
+    magnitud; el precio, al revés que la cantidad."""
+
+    de: unidades.Unidad = unidades.OPUS
+    a: unidades.Unidad = unidades.OPUS
+
+    def cantidad(self, cantidad: Decimal) -> Decimal:
+        return unidades.Cantidad(cantidad, self.de).convertida_a(self.a)
+
+    def precio(self, precio: Decimal) -> Decimal:
+        return self.de.costo_en(precio, self.a)
+
+
+# La misma unidad en los dos lados: la cantidad se compara tal cual.
+_TAL_CUAL = _Conversion()
+
+
+def _de_la_tabla(de_la_linea: str, clave: str, texto: str) -> _Conversion | None:
+    """La conversión de una cantidad del concepto (con su clave de unidad del SAT y su texto) a
+    la unidad de la línea (su texto), o None si la unidad no es segura. Solo por la tabla, sin el
+    precio."""
     linea, concepto = normalizado(de_la_linea), normalizado(texto)
     if concepto and concepto == linea and linea not in _NO_SON_UNIDAD:
-        return UNO
+        return _TAL_CUAL
     de_linea = _POR_ALIAS.get(linea)
     de_concepto = _POR_ALIAS.get(concepto) if concepto else _POR_CLAVE.get(clave.upper())
     if de_linea is None or de_concepto is None:
         return None
     if de_linea == de_concepto:
-        return UNO
+        return _TAL_CUAL
     if de_linea.magnitud and de_linea.magnitud == de_concepto.magnitud:
-        return de_concepto.factor / de_linea.factor
+        return _Conversion(de_concepto.en_el_almacen, de_linea.en_el_almacen)
     return None
 
 
@@ -366,9 +393,9 @@ class ConceptoComparado:
     cantidad_de_la_linea: Decimal | None = None
     cifra_de_orden: Decimal = CERO
     es_anticipo: bool = False
-    # El factor de su cantidad a la unidad de su pareja (`_factor_con_el_precio`), o None si no
-    # es segura.
-    _factor: Decimal | None = field(default=None, repr=False)
+    # La conversión de su cantidad a la unidad de su pareja (`_conversion`), o None si no es
+    # segura.
+    _conversion: "_Conversion | None" = field(default=None, repr=False)
 
     @property
     def marca(self) -> Marca:
@@ -638,7 +665,7 @@ class _Linea:
             self.linea.importe_que_sigue_pedido - self.ya.importe,
         )
         base = _juzgar(
-            [(c, c._factor) for c in conceptos],
+            [(c, c._conversion) for c in conceptos],
             [self],
             {self: (quedaba.cantidad, quedaba.importe)},
             cantidad=self.esta.cantidad,
@@ -784,21 +811,20 @@ def _mismo_precio(concepto: ConceptoComparado, linea: _Linea) -> bool:
     return abs(concepto.precio - linea.linea.precio) <= UN_CENTAVO
 
 
-def _factor_con_el_precio(concepto: ConceptoComparado, linea: _Linea) -> Decimal | None:
-    """El de la tabla o, si la unidad no es segura pero el precio es el mismo, uno: la cantidad
-    se compara tal cual."""
+def _conversion(concepto: ConceptoComparado, linea: _Linea) -> _Conversion | None:
+    """La de la tabla o, si la unidad no es segura pero el precio es el mismo, tal cual."""
     de_la_tabla = _de_la_tabla(
         linea.linea.unidad, concepto.concepto.clave_unidad, concepto.concepto.unidad
     )
     if de_la_tabla is None and _mismo_precio(concepto, linea):
-        return UNO
+        return _TAL_CUAL
     return de_la_tabla
 
 
 def _en_la_linea(concepto: ConceptoComparado, linea: _Linea) -> Decimal | None:
     """Su cantidad en la unidad de `linea`, o None si no es segura."""
-    por = _factor_con_el_precio(concepto, linea)
-    return None if por is None else concepto.cantidad * por
+    conversion = _conversion(concepto, linea)
+    return None if conversion is None else conversion.cantidad(concepto.cantidad)
 
 
 def _por_la_descripcion(concepto: ConceptoComparado, lineas: list[_Linea]) -> _Linea | None:
@@ -825,16 +851,16 @@ def _llenar(concepto: ConceptoComparado, lineas: list[_Linea], pareja: Pareja) -
     queda = sum((linea.queda_importe for linea in lineas), CERO)
     concepto.cifra_de_orden = max(min(concepto.importe, queda), CERO)
     concepto.cantidad_de_la_linea = sum((linea.queda_cantidad for linea in lineas), CERO)
-    factores = {_factor_con_el_precio(concepto, linea) for linea in lineas}
-    por = factores.pop() if len(factores) == 1 else None
-    concepto._factor = por
+    conversiones = {_conversion(concepto, linea) for linea in lineas}
+    conversion = conversiones.pop() if len(conversiones) == 1 else None
+    concepto._conversion = conversion
     importes = _repartir(concepto.importe, [linea.queda_importe for linea in lineas])
-    if por is None:
+    if conversion is None:
         concepto.cantidad_en_la_linea = None
         cantidades = [None] * len(lineas)
         otras = [(concepto.cantidad, concepto.unidad)] + [None] * (len(lineas) - 1)
     else:
-        concepto.cantidad_en_la_linea = concepto.cantidad * por
+        concepto.cantidad_en_la_linea = conversion.cantidad(concepto.cantidad)
         cantidades = _repartir(
             concepto.cantidad_en_la_linea, [linea.queda_cantidad for linea in lineas]
         )
@@ -892,7 +918,7 @@ def _marcar(conceptos: list[ConceptoComparado], antes: dict) -> None:
             )
     for lineas, suyos in juntos.items():
         base = _juzgar(
-            [(c, c._factor) for c in suyos],
+            [(c, c._conversion) for c in suyos],
             list(lineas),
             antes,
             cantidad=sum((c.cantidad_en_la_linea or CERO for c in suyos), CERO),
@@ -903,7 +929,7 @@ def _marcar(conceptos: list[ConceptoComparado], antes: dict) -> None:
 
 
 def _juzgar(
-    conceptos: list[tuple[ConceptoComparado, Decimal | None]],
+    conceptos: list[tuple[ConceptoComparado, _Conversion | None]],
     lineas: list[_Linea],
     antes: dict,
     *,
@@ -911,14 +937,14 @@ def _juzgar(
     importe: Decimal,
 ) -> dict[ConceptoComparado, Marca]:
     """«Rebasa», «precio distinto», «falta», «igual» o «no se puede comparar» de cada uno de
-    `conceptos` (con su factor a la unidad de las líneas, o None), juzgados juntos contra lo que
+    `conceptos` (con su conversión a la unidad de las líneas, o None), juzgados juntos contra lo que
     les quedaba a `lineas` en `antes`: `cantidad` (en la unidad de las líneas) e `importe`, su
     suma."""
     if any(linea.no_se_sabe for linea in lineas):
-        return {c: _sin_saber_cuanto_queda(c, por, lineas) for c, por in conceptos}
+        return {c: _sin_saber_cuanto_queda(c, conversion, lineas) for c, conversion in conceptos}
     quedaba_cantidad = sum((antes[linea][0] for linea in lineas), CERO)
     quedaba_importe = sum((antes[linea][1] for linea in lineas), CERO)
-    if all(por is not None for _, por in conceptos):
+    if all(conversion is not None for _, conversion in conceptos):
         valor = sum(
             (
                 parte * linea.linea.precio
@@ -945,11 +971,14 @@ def _juzgar(
     return {c: marca for c, _ in conceptos}
 
 
-def _sin_saber_cuanto_queda(concepto: ConceptoComparado, por, lineas: list[_Linea]) -> Marca:
+def _sin_saber_cuanto_queda(
+    concepto: ConceptoComparado, conversion: _Conversion | None, lineas: list[_Linea]
+) -> Marca:
     """En una línea de un empate de una ligada: «precio distinto» si su precio, en la unidad de la
     línea, difiere del de cada una por más de un centavo; si no, «no se puede comparar»."""
-    if por is not None and all(
-        abs(concepto.precio / por - linea.linea.precio) > UN_CENTAVO for linea in lineas
+    if conversion is not None and all(
+        abs(conversion.precio(concepto.precio) - linea.linea.precio) > UN_CENTAVO
+        for linea in lineas
     ):
         return Marca.PRECIO_DISTINTO
     return Marca.NO_SE_PUEDE_COMPARAR
@@ -961,7 +990,7 @@ def _que_se_le_suman(concepto: ConceptoComparado) -> set[Marca]:
     tasa = CERO if concepto.tasa is None else concepto.tasa  # exento y 0 % son lo mismo
     if any(tasa != linea.linea.tasa_de_iva for linea in lineas):
         marcas.add(Marca.IVA_A_OTRA_TASA)
-    if concepto._factor is None:
+    if concepto._conversion is None:
         marcas.add(Marca.DOS_CANTIDADES)
     numero = _sin_separadores(concepto.numero)
     if (
