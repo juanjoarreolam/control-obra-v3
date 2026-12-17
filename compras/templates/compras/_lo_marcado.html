@@ -1,0 +1,11 @@
+{% comment %}La suma de lo marcado y el botón de ligar en «Ligar facturas al pedido» (`lo_marcado.LoMarcado`): la pinta la pantalla al abrir y la respuesta parcial de las casillas (`views_facturas.marcadas_al_ligar`), que htmx pone dentro de #lo-marcado. Las cifras ya vienen escritas del servidor. Solo llega a quien liga.{% endcomment %}
+<div class="ligar__suma" data-suma>
+  {% if lo_marcado %}
+    <p data-renglon="falta"><strong>{{ lo_marcado.renglon_de_la_falta }}</strong></p>
+    {% if lo_marcado.egresos %}<p class="tenue" data-renglon="egresos">{{ lo_marcado.renglon_de_los_egresos }}</p>{% endif %}
+    <p data-renglon="recibido">{{ lo_marcado.renglon_de_lo_recibido }}</p>
+  {% else %}
+    <p class="tenue" data-vacio>Marca las facturas que vas a ligar.</p>
+  {% endif %}
+</div>
+{% if lo_marcado %}<button type="button" class="boton" data-ligar-marcadas>{{ lo_marcado.boton }}</button>{% endif %}

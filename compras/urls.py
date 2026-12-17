@@ -168,6 +168,11 @@ urlpatterns = [
         name="revisar_estatus_del_pedido",
     ),
     path("pedidos/<int:pk>/facturas/", views_facturas.ligar_facturas, name="ligar_facturas"),
+    path(
+        "pedidos/<int:pk>/facturas/marcadas/",
+        views_facturas.marcadas_al_ligar,
+        name="marcadas_al_ligar",
+    ),
     path("facturas/", views_facturas.bandeja, name="facturas"),
     path("facturas/subir/", views_facturas.subir_facturas, name="subir_facturas"),
     path("facturas/<int:pk>/ligar/", views_facturas.ligar_factura, name="ligar_factura"),
