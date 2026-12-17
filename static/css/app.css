@@ -2354,6 +2354,22 @@ details.desglose[open] > .tabla { margin-top: 0.25rem; }
 /* Las facturas por ligar de «Pedidos por facturar»: la marcada se distingue al marcarla, sin pedir la página. */
 .bandeja__por-ligar li { padding-inline: 0.5rem; border-radius: var(--radio); }
 .bandeja__por-ligar li:has(> .ligar__fila > input:checked) { background: var(--primary-subtle); box-shadow: inset 2px 0 0 var(--primary); }
+/* El pedido elegido de «Pedidos por facturar» debajo de su encabezado: lo que tiene el pedido y, a su
+   lado desde 64rem, las facturas por ligar y las ligadas. Por debajo, lo que tiene el pedido va
+   plegado arriba de ellas. */
+.bandeja__lado { display: grid; gap: 1.25rem; align-items: start; }
+.bandeja__facturas { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+.bandeja__lo-que-tiene { min-width: 0; padding: 0 0.75rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radio); }
+.bandeja__lo-que-tiene > summary { display: flex; align-items: center; min-height: var(--tactil); font-weight: 600; cursor: pointer; }
+.bandeja__lo-que-tiene > summary::before { content: "▸"; margin-right: 0.5rem; color: var(--text-muted); }
+.bandeja__lo-que-tiene[open] > summary::before { content: "▾"; }
+.bandeja__lo-que-tiene > summary::-webkit-details-marker { display: none; }
+.bandeja__lo-que-tiene > summary { list-style: none; }
+.bandeja__lo-que-tiene .aviso-exceso { margin: 0 0 0.5rem; font-size: var(--t-chico); }
+.bandeja__lineas { margin: 0; padding: 0; list-style: none; }
+.bandeja__lineas li { padding: 0.375rem 0; border-top: 1px solid var(--border); font-size: var(--t-chico); }
+.bandeja__lineas b { display: block; font-size: var(--t-base); font-weight: 550; overflow-wrap: anywhere; }
+.bandeja__lineas small { display: block; font-size: inherit; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .ligar__fila { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; color: var(--text); }
 .ligar__nota { flex-basis: 100%; font-size: var(--t-chico); color: var(--text-muted); }
 .ligar__cuerpo { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem; }
@@ -2391,6 +2407,12 @@ details.desglose[open] > .tabla { margin-top: 0.25rem; }
   .bandeja__dos { grid-template-columns: 20rem minmax(0, 1fr); gap: 1.5rem; }
   .bandeja__lista { position: sticky; top: 4rem; max-height: calc(100vh - 6rem); overflow-y: auto; scrollbar-width: thin; }
   .bandeja__detalle .propiedades { max-width: 30rem; }
+  /* Lo que tiene el pedido, abierto (static/js/lo-que-tiene-el-pedido.js) y pegajoso junto a las
+     facturas, como la lista de pedidos: no se pliega, y su rótulo no lleva la flecha. */
+  .bandeja__lado { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }
+  .bandeja__lo-que-tiene { position: sticky; top: 4rem; max-height: calc(100vh - 6rem); overflow-y: auto; scrollbar-width: thin; }
+  .bandeja__lo-que-tiene[open] > summary { color: var(--text); cursor: default; }
+  .bandeja__lo-que-tiene[open] > summary::before { content: none; }
 }
 
 /* ═════════════ Almacén ═════════════ */

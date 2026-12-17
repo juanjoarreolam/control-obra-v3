@@ -105,6 +105,7 @@ from compras import (
     cuadre,
     facturas,
     lo_marcado,
+    lo_que_tiene_el_pedido,
     pedidos,
     proveedores,
     skus,
@@ -278,7 +279,8 @@ def _lado_derecho(
     resaltada: int | None = None,
 ) -> dict:
     """Lo que pinta el lado derecho de la pestaña con `pedido` elegido
-    (`compras/_pedido_elegido.html`): el lugar del mensaje, el encabezado compacto, las facturas
+    (`compras/_pedido_elegido.html`): el lugar del mensaje, el encabezado compacto, lo que tiene
+    el pedido (`compras.lo_que_tiene_el_pedido`, que no depende de lo marcado), las facturas
     por ligar (`_facturas_por_ligar`, con `seleccion` y `resaltada`) y las ligadas. Lo abre
     quien abre la bandeja y «Ligar facturas al pedido» en la obra del pedido; desliga
     (`desliga`) solo quien liga en ella. Los montos del pedido (`cuadre`, `se_emitio`) solo
@@ -304,6 +306,8 @@ def _lado_derecho(
         "otras_ligadas": _otras_ligadas(
             quien, pedido, a=lambda otro: _en_la_pestana(otro, proveedor)
         ),
+        # Sus líneas con lo que les trajeron las ligadas; el precio, solo a quien ve costos.
+        "lo_que_tiene": lo_que_tiene_el_pedido.de(pedido, ve_costos=ve_costos),
         "ligadas": ligadas,
         "con_su_aviso": [(f, al_desligar.get(f.pk)) for f in ligadas],
         "ahora": timezone.now(),
