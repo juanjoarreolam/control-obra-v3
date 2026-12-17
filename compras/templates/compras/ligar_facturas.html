@@ -58,14 +58,13 @@
       {% else %}
         <p data-aviso-del-sku>Al confirmar, se guardará {{ t.numero }} para {{ pedido.proveedor }} en todas las obras; el PDF del pedido cambia.</p>
       {% endif %}
-      <form method="post" action="{% url 'compras:tomar_sku' pedido.pk %}" data-tomar-el-sku>
-        {% csrf_token %}
-        <input type="hidden" name="insumo" value="{{ t.clave }}">
-        <input type="hidden" name="sku" value="{{ t.numero }}">
-        {% for nombre, valor in tomar.seleccion %}<input type="hidden" name="{{ nombre }}" value="{{ valor }}">{% endfor %}
-        <button type="submit" class="boton boton--secundario">Confirmar</button>
-        <a href="{{ t.cancelar }}" data-cancelar>Cancelar</a>
-      </form>
+      {% comment %}«Confirmar» y «Cancelar» son botones del formulario de las casillas (`form="casillas"`, más abajo: se ofrece «Tomar» por una marcada, así que hay candidatas): envían la selección de ese momento, no la de cuando se pulsó «Tomar». «Cancelar» solo vuelve con ella, como «Comparar las marcadas».{% endcomment %}
+      <div class="acciones" data-tomar-el-sku>
+        <input type="hidden" name="insumo" value="{{ t.clave }}" form="casillas">
+        <input type="hidden" name="sku" value="{{ t.numero }}" form="casillas">
+        <button type="submit" form="casillas" formaction="{% url 'compras:tomar_sku' pedido.pk %}" class="boton boton--secundario" data-confirmar-tomar>Confirmar</button>
+        <button type="submit" form="casillas" formaction="{% url 'compras:comparar_las_marcadas' pedido.pk %}" class="boton boton--secundario" data-cancelar>Cancelar</button>
+      </div>
     </section>
   {% endwith %}{% endif %}
 
@@ -84,7 +83,7 @@
         <h2 id="candidatas">Facturas por ligar de {{ pedido.proveedor }} <span class="seccion__cuenta">{{ candidatas|length }}</span></h2>
       </div>
       {% if liga %}
-        <form method="post" action="{% url 'compras:ligar_facturas' pedido.pk %}" hx-get="{% url 'compras:marcadas_al_ligar' pedido.pk %}" hx-trigger="change" hx-target="#lo-marcado" hx-params="marcada,desplegada,lineas" data-enviar-una-vez data-seleccion>
+        <form method="post" action="{% url 'compras:ligar_facturas' pedido.pk %}" id="casillas" hx-get="{% url 'compras:marcadas_al_ligar' pedido.pk %}" hx-trigger="change" hx-target="#lo-marcado" hx-params="marcada,desplegada,lineas" data-enviar-una-vez data-seleccion>
           {% csrf_token %}
           {{ form.token }}
           <input type="hidden" name="huella" value="{{ huella }}">

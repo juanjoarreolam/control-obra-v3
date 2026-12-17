@@ -66,7 +66,9 @@ A quien liga, cada línea de la tabla de la comparación lleva sus «Tomar <núm
 cada concepto «no está en el pedido», la lista de las líneas sin SKU. Pulsar «Tomar» repinta la
 pantalla con `?tomar=<concepto>&en=<línea>`, que pide confirmarlo con su aviso; confirmar es otra
 petición (`tomar_sku`: `tomar_el_sku.tomar`, que toma el candado del pedido) y vuelve con la
-selección. La respuesta parcial de las casillas los repinta con la tabla.
+selección. «Confirmar» y «Cancelar» son botones del formulario de las casillas: llevan las marcadas
+en ese momento, no las de cuando se pulsó «Tomar». La respuesta parcial de las casillas repinta
+los «Tomar» con la tabla.
 
 La entrada del script (ADR 0025) sube como «Subir facturas», sin sesión: con el token en la
 cabecera `Authorization: Bearer …`, y contesta en JSON. Un envío sin archivos es la pregunta del
@@ -897,7 +899,6 @@ class _PorConfirmar:
     clave: str
     descripcion: str
     de_la_bolsa: bool
-    cancelar: str
 
 
 @dataclass(frozen=True)
@@ -958,20 +959,18 @@ def _tomar_en_pantalla(
         no_estan=tuple(no_estan),
         sin_sku=sin_sku,
         seleccion=seleccion,
-        por_confirmar=_por_confirmar(pedido, comparacion, ofrecidos, seleccion, get),
+        por_confirmar=_por_confirmar(comparacion, ofrecidos, get),
     )
 
 
-def _por_confirmar(pedido, comparacion, ofrecidos, seleccion, get) -> _PorConfirmar | None:
+def _por_confirmar(comparacion, ofrecidos, get) -> _PorConfirmar | None:
     """El «Tomar» de `?tomar=` y `?en=`, si es uno de los que se ofrecen; si no, ninguno."""
     clave = get.get("en", "")
     numero = ofrecidos.get((enviados.entero(get.get("tomar")), clave))
     if not numero:
         return None
     linea = next(x.linea for x in comparacion.lineas if x.linea.clave == clave)
-    return _PorConfirmar(
-        numero, clave, linea.descripcion, linea.es_de_la_bolsa, _en_la_pantalla(pedido, seleccion)
-    )
+    return _PorConfirmar(numero, clave, linea.descripcion, linea.es_de_la_bolsa)
 
 
 @require_POST
