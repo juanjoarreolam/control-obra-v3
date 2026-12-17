@@ -24,6 +24,8 @@
                      # tenga rol en la obra. El 404 a quien no tiene rol ahí es de la vista
     SUBEN_FACTURAS   # subir facturas y validar proveedores: la facultad del administrador
                      # (fuera de los roles)
+    VEN_COSTOS       # los montos de un pedido: quien ve costos en su obra (la falta por
+                     # facturar de la pestaña «Pedidos por facturar», para todos sus pedidos)
     PROVEEDORES      # la lista y la edición de proveedores (en alguna obra): la abre quien abre
                      # los pedidos y la edita quien los edita; las dos, quien sube facturas
     UNIDADES         # la página de unidades de una clave: la abre quien ve o edita
@@ -109,6 +111,8 @@ VEN_EL_CUADRE = (PEDIDOS.quien_abre | PAGOS.quien_abre) & Con(Accion.VER_COSTOS)
 CUADRE = Familia("Cuadre de los pedidos", abre=VEN_EL_CUADRE)
 
 SUBEN_FACTURAS = Facultad(Accion.SUBIR_FACTURAS)
+
+VEN_COSTOS = Con(Accion.VER_COSTOS)
 
 LIGAN_FACTURAS = COMPRAS_PREVIAS.quien_edita
 

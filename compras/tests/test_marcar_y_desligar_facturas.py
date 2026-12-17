@@ -212,7 +212,8 @@ def _tres(admin) -> list:
 
 def _detalle(client, empresa, **pedido) -> str:
     return elemento(
-        client.get(reverse(URL), {"empresa": empresa.pk, **pedido}).text, "[data-detalle]"
+        client.get(reverse(URL), {"empresa": empresa.pk, "pestana": "por_ligar", **pedido}).text,
+        "[data-detalle]",
     )
 
 
@@ -225,7 +226,7 @@ def test_no_es_de_pedido_la_marca_sin_motivo_y_la_lista_avanza_a_la_siguiente(
 
     respuesta = client.post(reverse("compras:marcar_factura", args=[a1600.pk]))
 
-    bandeja = f"{reverse(URL)}?empresa={demo.pk}"
+    bandeja = f"{reverse(URL)}?empresa={demo.pk}&pestana=por_ligar"
     assert respuesta.status_code == 302
     assert respuesta.url == f"{bandeja}&factura={a1601.pk}#detalle"
     html = client.get(respuesta.url).text
@@ -435,7 +436,7 @@ def test_saltar_no_pasa_a_una_factura_de_otra_empresa(
 
     # La de Robledo tiene fecha de en medio, pero es de otra empresa.
     assert _saltar(_detalle(client, demo, factura=temprana.pk)) == (
-        f"?empresa={demo.pk}&factura={tardia.pk}#detalle"
+        f"?empresa={demo.pk}&pestana=por_ligar&factura={tardia.pk}#detalle"
     )
     assert de_robledo.empresa != demo
 
@@ -451,7 +452,7 @@ def test_saltar_pasa_a_la_siguiente_sin_cambiar_nada_y_desde_la_ultima_a_la_prim
     a1532, a1600, a1601 = _tres(admin)
     cambios = Cambio.objects.count()
     client.force_login(compras)
-    bandeja = f"?empresa={demo.pk}"  # la liga es relativa a la bandeja
+    bandeja = f"?empresa={demo.pk}&pestana=por_ligar"  # la liga es relativa a la bandeja
 
     a_la_siguiente = _saltar(_detalle(client, demo, factura=a1600.pk))
     assert a_la_siguiente == f"{bandeja}&factura={a1601.pk}#detalle"

@@ -68,7 +68,7 @@ def test_la_demo_siembra_sus_facturas_y_todas_cumplen_la_regla(sembrar_demo, cli
 
     usuarios = get_user_model().objects
     client.force_login(usuarios.get(username="administrador"))
-    pagina = client.get(reverse("compras:facturas"))
+    pagina = client.get(reverse("compras:facturas"), {"pestana": "por_ligar"})
     assert pagina.status_code == 200
     assert elementos(pagina.text, "[data-factura]")
 

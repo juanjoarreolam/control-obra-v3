@@ -597,7 +597,8 @@ def _texto(html: str) -> str:
 
 
 def _bandeja(client, empresa, **pedido) -> str:
-    return client.get(reverse(URL), {"empresa": empresa.pk, **pedido}).text
+    """La bandeja de `empresa`, en «Por ligar» si no pide otra pestaña."""
+    return client.get(reverse(URL), {"empresa": empresa.pk, "pestana": "por_ligar", **pedido}).text
 
 
 def test_el_detalle_propone_los_pedidos_del_mas_parecido_al_menos_y_cada_uno_enlaza_a_ligar(

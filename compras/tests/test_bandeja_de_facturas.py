@@ -136,7 +136,7 @@ def test_los_importes_los_ve_quien_abre_la_bandeja_aunque_no_vea_costos_en_ningu
     edita_sin_costos = con_rol(
         admin, crear_usuario("edita-sin-costos"), crear_obra("A"), Accion.EDITAR_PEDIDOS
     )
-    url = f"{reverse(URL)}?empresa={demo.pk}"
+    url = f"{reverse(URL)}?empresa={demo.pk}&pestana=por_ligar"
 
     client.force_login(edita_sin_costos)  # no abre la bandeja
     respuesta = client.get(url)
@@ -189,7 +189,7 @@ def test_el_selector_cuenta_por_empresa_y_la_bandeja_solo_muestra_proveedores_va
     )
     _sin_proveedor(de_la_gasolinera)
     client.force_login(compras)
-    url = f"{reverse(URL)}?empresa={demo.pk}"
+    url = f"{reverse(URL)}?empresa={demo.pk}&pestana=por_ligar"
 
     html = client.get(url).text
     assert _empresas(html) == {"COD": "Constructora Obra Demo 2", "CA": "Constructora Robledo 1"}
@@ -220,7 +220,7 @@ def test_una_cancelada_por_ligar_sigue_en_la_lista_pero_no_cuenta_en_el_menu_ni_
     )
     client.force_login(compras)
 
-    html = client.get(reverse(URL), {"empresa": demo.pk}).text
+    html = client.get(reverse(URL), {"empresa": demo.pk, "pestana": "por_ligar"}).text
 
     # Ni la cancelada, ni la ligada, ni el egreso: solo la vigente por ligar.
     assert _liga_del_menu(html, reverse(URL)) == "Facturas 1"
@@ -231,7 +231,9 @@ def test_una_cancelada_por_ligar_sigue_en_la_lista_pero_no_cuenta_en_el_menu_ni_
         "María Rosales Gómez $232.00 A2",
     ]
     detalle = elemento(
-        client.get(reverse(URL), {"empresa": demo.pk, "factura": cancelada.pk}).text,
+        client.get(
+            reverse(URL), {"empresa": demo.pk, "pestana": "por_ligar", "factura": cancelada.pk}
+        ).text,
         "[data-detalle]",
     )
     assert elementos(detalle, "[data-cancelada]")
@@ -433,7 +435,7 @@ def test_la_lista_y_el_detalle_de_la_elegida_con_sus_conceptos(
     client.force_login(compras)
 
     def bandeja(**pedido) -> str:
-        return client.get(reverse(URL), {"empresa": demo.pk, **pedido}).text
+        return client.get(reverse(URL), {"empresa": demo.pk, "pestana": "por_ligar", **pedido}).text
 
     # La lista: proveedor, importe con IVA, folio y fecha (la que escribió el emisor: el ingreso
     # es de las 23:47 del 31 de octubre y se timbró ya el 1 de noviembre).
@@ -493,7 +495,9 @@ def test_una_factura_sin_serie_ni_folio_se_nombra_por_su_uuid_en_la_lista_y_en_e
     )
     client.force_login(compras)
 
-    html = client.get(reverse(URL), {"empresa": demo.pk, "factura": sin_folio.pk}).text
+    html = client.get(
+        reverse(URL), {"empresa": demo.pk, "pestana": "por_ligar", "factura": sin_folio.pk}
+    ).text
 
     uuid = "66666666-6666-4666-8666-666666666666".upper()
     assert _folios(html, "data-factura") == [uuid, "B207"]  # control: la otra, por su folio
