@@ -9,10 +9,12 @@ PE-415, PE-418, PE-419 y PE-409 y las facturas por ligar de sus proveedores."""
 from decimal import Decimal as D
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from compras import empresas
-from compras.models import Comprobante, SituacionDeLaFactura
+from compras.models import Comprobante, ConceptoDelComprobante, SituacionDeLaFactura
 from compras.tests.ligar_al_pedido import CANCELADA, LIGADA, Escenario, _validado, dia
 from cuentas.acciones import Accion
 from cuentas.tests.montos import muestra_monto
@@ -217,7 +219,8 @@ def test_la_lista_de_pedidos_no_lo_lleva(client, e):
     html = _pagina(client, e.renata, reverse("compras:pedidos", args=[e.encinos.pk]))
 
     assert ATAJO not in html
-    assert "PE-412" in html and "PE-415" in html  # control
+    lista = texto(elemento(html, "[data-pedidos-de-la-obra]"))
+    assert "PE-412" in lista and "PE-415" in lista  # control
     assert _atajo(_del_pedido(client, e.renata, e.pedidos["PE-412"]))  # control
 
 
@@ -225,7 +228,8 @@ def test_el_cuadre_de_los_pedidos_no_lo_lleva(client, e):
     html = _pagina(client, e.renata, reverse("compras:cuadre", args=[e.encinos.pk]))
 
     assert ATAJO not in html
-    assert "PE-412" in html and "PE-415" in html  # control
+    # Control: los renglones de los dos pedidos salieron.
+    assert elementos(html, "[data-pedido=PE-412]") and elementos(html, "[data-pedido=PE-415]")
 
 
 # Abre la pantalla de ese pedido.
@@ -255,3 +259,28 @@ def test_el_atajo_abre_la_pantalla_con_sus_ligadas(client, e):
     ligadas = texto(elemento(pantalla, "[data-ligadas]"))
     assert "MR-501" in ligadas and "MR-502" in ligadas
     assert len(elementos(pantalla, "[data-ligada]")) == 2
+
+
+# N se cuenta sin leer las candidatas: un número fijo de consultas, sean cuantas sean.
+
+
+def _consultas_del_pedido(client, quien, pedido) -> tuple[list[str], str]:
+    client.force_login(quien)
+    with CaptureQueriesContext(connection) as consultas:
+        html = client.get(reverse("compras:pedido", args=[pedido.pk])).content.decode()
+    return [c["sql"] for c in consultas.captured_queries], html
+
+
+def test_n_se_cuenta_sin_leer_las_candidatas(client, e):
+    pe412 = e.pedidos["PE-412"]
+    con_3, html = _consultas_del_pedido(client, e.renata, pe412)
+    assert _atajo(html) == "Ligar facturas (3 por ligar)"  # control
+    for n in range(27):
+        e.factura(f"BV-15{n:02d}", "116.00", dia(11, 8))
+
+    con_30, html = _consultas_del_pedido(client, e.renata, pe412)
+
+    assert _atajo(html) == "Ligar facturas (30 por ligar)"
+    assert len(con_30) == len(con_3)
+    conceptos = ConceptoDelComprobante._meta.db_table
+    assert not [sql for sql in con_30 if f'FROM "{conceptos}"' in sql]

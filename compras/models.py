@@ -1584,6 +1584,15 @@ class Comprobante(ConFechasPuestas):
         («A1532») o, si el CFDI no trae ninguno, su UUID."""
         return f"{self.serie}{self.folio}" or self.uuid
 
+    # De la más antigua a la más reciente: por fecha de emisión y, en los empates, por fecha de
+    # subida y pk. Para la base (`order_by(*POR_ANTIGUEDAD)`) y en memoria (`antiguedad`).
+    POR_ANTIGUEDAD = ("fecha_emision", "subido_en", "pk")
+
+    @property
+    def antiguedad(self) -> tuple:
+        """Su clave de `POR_ANTIGUEDAD`, para ordenar en memoria como en la base."""
+        return (self.fecha_emision, self.subido_en, self.pk)
+
 
 class CfdiRelacionado(models.Model):
     """Un CFDI al que se refiere un comprobante, con su tipo de relación: el que sustituye (04),

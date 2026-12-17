@@ -3,7 +3,7 @@
   {% if lo_marcado %}
     <p data-renglon="falta"><strong>{{ lo_marcado.renglon_de_la_falta }}</strong></p>
     {% if lo_marcado.egresos %}<p class="tenue" data-renglon="egresos">{{ lo_marcado.renglon_de_los_egresos }}</p>{% endif %}
-    <p data-renglon="recibido">{{ lo_marcado.renglon_de_lo_recibido }}</p>
+    <p data-renglon="recibido">{% if lo_marcado.contra_lo_recibido %}{% include "compras/_contra_lo_recibido.html" with contra=lo_marcado.contra_lo_recibido %}{% else %}sin recepciones{% endif %}</p>
   {% else %}
     <p class="tenue" data-vacio>Marca las facturas que vas a ligar.</p>
   {% endif %}

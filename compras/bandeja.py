@@ -196,19 +196,29 @@ def empresas(quien, proveedor: Proveedor | None = None) -> list[Empresa]:
     return list(Empresa.objects.annotate(por_ligar=Count("comprobantes", filter=que_ve)))
 
 
-def cuentas(quien, empresa: Empresa, proveedor: Proveedor | None = None) -> dict[str, int]:
+def cuentas(
+    quien,
+    empresa: Empresa,
+    proveedor: Proveedor | None = None,
+    *,
+    pedidos_por_facturar: "list[PedidoPorFacturar] | None" = None,
+) -> dict[str, int]:
     """Cuántos comprobantes de `empresa` (de `proveedor`, si lo hay) ve `quien` en cada
     pestaña de comprobantes, y cuántos pedidos lista la de pedidos (`pedidos_por_facturar`, sin
-    calcular cuántas candidatas se les parecen), por su clave. Un número fijo de consultas, sean
-    cuantos sean los pedidos."""
+    calcular cuántas candidatas se les parecen), por su clave. Con `pedidos_por_facturar` (los de
+    esa pestaña, si ya se leyeron), los cuenta sin volver a leerlos. Un número fijo de consultas,
+    sean cuantos sean los pedidos."""
     de_comprobantes = (
         _que_ve(quien, proveedor)
         .filter(empresa=empresa)
         .aggregate(**{clave: Count("pk", filter=p.filtro) for clave, p in _DE_COMPROBANTES.items()})
     )
-    return {PEDIDOS_POR_FACTURAR.clave: len(_por_facturar(quien, empresa, proveedor))} | (
-        de_comprobantes
+    pedidos = (
+        _por_facturar(quien, empresa, proveedor)
+        if pedidos_por_facturar is None
+        else pedidos_por_facturar
     )
+    return {PEDIDOS_POR_FACTURAR.clave: len(pedidos)} | de_comprobantes
 
 
 @dataclass(frozen=True)
@@ -281,7 +291,9 @@ def _por_facturar(
         pedidos = pedidos.filter(proveedor__rfc=proveedor.rfc)
     pedidos = list(pedidos.select_related("obra", "proveedor", "empresa"))
     faltas = cuadre.faltas_por_facturar(pedidos)
-    return [(p, faltas[p.pk]) for p in pedidos if faltas[p.pk] > cuadre.UN_PESO]
+    return [
+        (p, faltas[p.pk]) for p in pedidos if cuadre.como_queda(faltas[p.pk]) == cuadre.Queda.FALTA
+    ]
 
 
 def _que_esperan_y_ve(quien) -> QuerySet[Comprobante]:

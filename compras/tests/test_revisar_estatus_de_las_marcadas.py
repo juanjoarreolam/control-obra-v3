@@ -16,13 +16,13 @@ from django.utils import timezone
 from archivos import turno
 from cfdi.memoria import CANCELADO
 from compras import cuadre, empresas, facturas, proveedores
-from compras.models import Comprobante, Proveedor, TipoDeComprobante
+from compras.models import Comprobante, Proveedor, SituacionDeLaFactura, TipoDeComprobante
 from compras.tests.ligar_al_pedido import CANCELADA, LIGADA, SIN_CONSULTAR, VIGENTE, Escenario, dia
 from cuentas.acciones import Accion
 from cuentas.tests.montos import MENOS
 from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
 from tests.elementos import elemento, elementos, mensajes, texto
-from tests.envio import a_donde_envia
+from tests.envio import a_donde_envia, envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -326,6 +326,48 @@ def test_la_marcada_que_sale_cancelada_no_entra_a_la_suma_ni_al_boton(client, d,
     assert texto(elemento(antes, "[data-ligar-marcadas]")) == "Ligar 3 facturas"
 
 
+def _ligar(client, d, *folios):
+    """Abre la pantalla de PE-412 con `folios` marcadas y pulsa el botón de ligar (#137)."""
+    client.force_login(d.tomas)
+    envio = envio_al_abrir(client, _pantalla(d.pe412, marcada=[d[f] for f in folios]))
+    return client.post(reverse("compras:ligar_facturas", args=[d.pe412.pk]), envio, follow=True)
+
+
+def _situaciones(d, *folios) -> dict[str, tuple[str, int | None]]:
+    return {
+        f: tuple(Comprobante.objects.filter(pk=d[f].pk).values_list("situacion", "pedido")[0])
+        for f in folios
+    }
+
+
+def test_ligar_con_la_cancelada_marcada_se_rechaza_entero_y_al_desmarcarla_se_ligan_las_otras(
+    client, d, sat_en_memoria
+):
+    sat_en_memoria.responder(d["BV-1312"].uuid, CANCELADO)
+    _revisar(client, d.tomas, d)
+    por_ligar = (SituacionDeLaFactura.POR_LIGAR, None)
+
+    con_ella = _html(_ligar(client, d, "BV-1310", "BV-1311", "BV-1312"))
+
+    motivos = elementos(elemento(con_ella, "[data-no-se-ligo]"), "[data-motivo]")
+    assert [texto(m) for m in motivos] == [
+        "La factura BV-1312 está cancelada en el SAT: ya no se liga."
+    ]
+    assert _situaciones(d, "BV-1310", "BV-1311", "BV-1312") == {
+        "BV-1310": por_ligar,
+        "BV-1311": por_ligar,
+        "BV-1312": por_ligar,
+    }
+
+    _ligar(client, d, "BV-1310", "BV-1311")
+
+    assert _situaciones(d, "BV-1310", "BV-1311", "BV-1312") == {
+        "BV-1310": (LIGADA, d.pe412.pk),
+        "BV-1311": (LIGADA, d.pe412.pk),
+        "BV-1312": por_ligar,
+    }
+
+
 def test_el_motivo_es_el_mismo_con_el_que_se_rechaza_ligarla(d, sat_en_memoria):
     sat_en_memoria.responder(d["BV-1312"].uuid, CANCELADO)
     facturas.revisar_estatus(
@@ -348,18 +390,29 @@ def test_la_marcada_que_sale_cancelada_cambia_las_cifras(client, d, sat_en_memor
     assert CIFRAS_CAMBIARON in mensajes(html)
 
 
+def _leyenda(html: str, d, folio: str) -> str:
+    """La leyenda «Con esta factura» (#135) de la fila de `folio`."""
+    return texto(elemento(_candidata(html, d, folio), "[data-ajuste]"))
+
+
 def test_el_egreso_que_sale_cancelado_cambia_las_cifras_y_ya_no_empieza_a_restar(
     client, d, sat_en_memoria
 ):
     bv_1310 = d["BV-1310"]
     antes = cuadre.como_quedaria(d.pe412, mas=[bv_1310]).empiezan_a_restar
     assert [e.egreso.folio_mostrado for e in antes] == ["NC-21"]  # control
+    client.force_login(d.tomas)
+    seleccion = {"marcada": [d[f] for f in ("BV-1310", "BV-1311", "BV-1312")]}
+    al_pintar = _html(client.get(_pantalla(d.pe412, **seleccion, desplegada=[d["BV-1316"]])))
+    # $17,400.00 - $6,960.00 + $580.00, con NC-21 restando.
+    assert _leyenda(al_pintar, d, "BV-1310") == "parcial: faltarían $11,020.00"
     sat_en_memoria.responder(d["NC-21"].uuid, CANCELADO)
 
     html = _html(_revisar(client, d.tomas, d, follow=True))
 
     assert CIFRAS_CAMBIARON in mensajes(html)
     assert cuadre.como_quedaria(d.pe412, mas=[bv_1310]).empiezan_a_restar == []
+    assert _leyenda(html, d, "BV-1310") == "parcial: faltarían $10,440.00"
 
 
 def test_si_todos_siguen_vigentes_no_lo_dice(client, d):

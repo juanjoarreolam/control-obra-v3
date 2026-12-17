@@ -181,7 +181,7 @@ def _por_ligar(quien, pedido: Pedido, del_cuadre: cuadre.Cuadre) -> int | None:
         return None
     if not LIGAN_FACTURAS.en(quien, pedido.obra):
         return None
-    candidatas = len(facturas.candidatas(quien, pedido))
+    candidatas = facturas.cuantas_candidatas(quien, pedido)
     return candidatas if candidatas or del_cuadre.facturas else None
 
 

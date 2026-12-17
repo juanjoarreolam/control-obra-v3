@@ -792,6 +792,11 @@ def test_sin_ligadas_no_avisa(client, c):
 def test_contabilidad_no_ve_tomar_y_su_envio_es_403(client, c):
     html = _pantalla(client, c, ["BV-1321"], quien=c.ruben)
     assert "Tomar" not in html
+    # Controles: la pantalla sí pinta las líneas, y con la misma dirección quien liga sí ve
+    # «Tomar». Contabilidad no recibe las candidatas (no ve BV-1321): que quien no liga no vea
+    # «Tomar» junto a un concepto lo vigila la gemela de la administradora, que sí las ve.
+    assert elementos(html, "[data-linea]")
+    assert _ofrece(_pantalla(client, c, ["BV-1321"]), c, "L1")
 
     assert _enviar(client, c.ruben, c, "L1", "TUB-PVC-4", ["BV-1321"]).status_code == 403
     assert c.sku("L1") == {""}
