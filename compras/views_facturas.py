@@ -291,10 +291,15 @@ class _SeleccionEnPantalla:
 
 @dataclass(frozen=True)
 class _Candidata:
-    """Una candidata en la pantalla de ligar: si va marcada y desplegada (una marcada sale
-    desplegada), la dirección que la despliega o la pliega sin tocar lo demás de la selección
-    (`alternar`; None en una marcada, que no se pliega) y, tras un rechazo de ligar, las marcadas a
-    las que sustituye (`sustituye`: sus folios, o "")."""
+    """Una candidata en la pantalla de ligar: si va marcada y desplegada, la dirección que la
+    despliega o la pliega sin tocar lo demás de la selección (`alternar`; None en una marcada, que
+    no se pliega) y, tras un rechazo de ligar, las marcadas a las que sustituye (`sustituye`: sus
+    folios, o "").
+
+    Una marcada sale desplegada cuando la pantalla se pinta. La que se marca después con su
+    casilla se queda como estaba, con su liga «Ver sus conceptos», hasta el siguiente pintado: la
+    respuesta parcial de las casillas no trae filas (#136), solo la suma, la tabla de líneas y la
+    liga de cada candidata."""
 
     factura: Comprobante
     marcada: bool

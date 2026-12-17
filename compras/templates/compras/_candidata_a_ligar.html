@@ -13,7 +13,7 @@
       {% endwith %}{% endif %}
       {% if c.tambien_encaja %}{% include "compras/_tambien_encaja.html" with t=c.tambien_encaja %}{% endif %}
       {% if c.resumen %}· <span data-resumen>{{ c.resumen }}</span>{% elif not f.moneda|en_pesos %}· <span class="tenue" data-no-se-compara>en otra moneda: no se compara</span>{% endif %}
-      {% if c.alternar %}{% include "compras/_desplegar.html" with pk=f.pk desplegada=c.desplegada alternar=c.alternar oob=False %}{% endif %}
+      {% include "compras/_desplegar.html" with pk=f.pk desplegada=c.desplegada alternar=c.alternar oob=False %}
     </div>
     {% if c.sustituye %}<p class="mensaje mensaje--warning" data-sustituye>Sustituye a {{ c.sustituye }}, que marcaste.</p>{% endif %}
     {% if c.ya_no_se_liga %}<p class="bandeja__decision" data-ya-no-se-liga>{{ c.ya_no_se_liga }}</p>{% endif %}

@@ -82,6 +82,30 @@ def test_ver_las_12_lineas_del_pedido_ensena_todas(navegador):
     assert "lineas=todas" in pagina.url
 
 
+def test_marcar_otra_con_una_marcada_al_abrir_no_deja_errores_en_la_consola(navegador):
+    """La respuesta parcial de las casillas manda, fuera de su lugar, la liga de desplegar de cada
+    candidata. La que llegó marcada (F4) no la lleva a la vista, porque no se pliega: su liga
+    también tiene dónde caer, y htmx no deja en la consola un `htmx:oobErrorNoTarget`."""
+    c = caso()
+    pagina = abrir(navegador, c.marta, f"{_ruta(c.pe412)}?marcada={c.f4.pk}", LAPTOP)
+    errores = []
+    pagina.on("console", lambda m: errores.append(m.text) if m.type == "error" else None)
+    de_f3 = pagina.locator(f"[data-candidata='{c.f3.pk}'] [data-desplegar]")
+    de_f4 = pagina.locator(f"[data-candidata='{c.f4.pk}'] [data-desplegar]:visible")
+    assert f"marcada={c.f2.pk}" not in de_f3.get_attribute("href")
+    expect(de_f4).to_have_count(0)
+
+    _casilla(pagina, c.f2).check()
+
+    # Control: la respuesta parcial se aplicó, y la liga de F3 lleva ya a F2 marcada.
+    expect(de_f3).to_have_attribute("href", re.compile(rf"marcada={c.f2.pk}\b"))
+    expect(pagina.locator("[data-ligar-marcadas]")).to_contain_text("Ligar 2 facturas")
+    assert errores == []
+    # F4 sigue desplegada y sin liga que la pliegue.
+    expect(de_f4).to_have_count(0)
+    expect(pagina.locator(f"[data-candidata='{c.f4.pk}'] [data-cuerpo]")).to_be_visible()
+
+
 # En el celular (< 40rem) las dos tablas de la pantalla se leen: DESIGN.md, «Tablas en el celular».
 
 # De una fila, cada celda que se ve: su etiqueta (la pone el CSS antes del dato), su texto y dónde

@@ -391,7 +391,7 @@ def test_la_marcada_que_ya_no_se_liga_sigue_marcada_al_tocar_otra_casilla(client
     direccion = respuesta.headers["HX-Replace-Url"]
     assert parse_qs(urlsplit(direccion).query) == {"marcada": [str(c.f2.pk), str(c.f4.pk)]}
     # Las ligas que la respuesta repinta llevan la misma selección.
-    assert f"marcada={c.f2.pk}" in etiqueta(parcial, f"#desplegar-{c.f3.pk}")
+    assert f"marcada={c.f2.pk}" in _desplegar(parcial, c.f3)
     assert f"marcada={c.f2.pk}" in etiqueta(_tabla(parcial), "[data-ver-todas]")
     recargada = elemento(_html(client.get(direccion)), f"[data-candidata={c.f2.pk}]")
     assert " checked" in etiqueta(recargada, "[data-casilla]")
@@ -675,11 +675,29 @@ def test_la_respuesta_parcial_trae_las_ligas_de_desplegar_con_las_marcadas_de_ah
     marcada, y no la selección de cuando se abrió."""
     parcial = _parcial(client, c, marcadas=[c.f4])
 
-    liga = etiqueta(parcial, f"#desplegar-{c.f2.pk}")
-    assert 'hx-swap-oob="true"' in liga
-    href = re.search(r'href="([^"]*)"', liga)[1].replace("&amp;", "&")
+    href = _desplegar(parcial, c.f2)
     assert f"marcada={c.f4.pk}" in href and f"desplegada={c.f2.pk}" in href
     assert not elementos(parcial, "[data-candidata]")  # control: no trae las filas
+
+
+def test_cada_liga_de_desplegar_de_la_respuesta_parcial_tiene_donde_caer(client, c):
+    """La respuesta parcial manda la liga de cada candidata a su lugar (`#desplegar-<pk>`), del
+    que htmx cambia solo lo de dentro. La pantalla pinta ese lugar en todas, también en la que
+    llegó marcada, que no se pliega: ahí va vacío y oculto, y oculto se queda. En el navegador:
+    `test_comparacion_al_ligar_facturas_en_navegador.py`."""
+    pagina = _abrir(client, c, marcadas=[c.f4])
+    parcial = _parcial(client, c, marcadas=[c.f4, c.f2])
+
+    mandadas = re.findall(r'<span id="(desplegar-\d+)" hx-swap-oob="innerHTML">', parcial)
+    assert f"desplegar-{c.f2.pk}" in mandadas and f"desplegar-{c.f4.pk}" in mandadas
+    for lugar in mandadas:
+        assert len(elementos(pagina, f"#{lugar}")) == 1, lugar
+    # La que llegó marcada: su lugar, oculto y sin liga. Control: el de F2, a la vista y con ella.
+    de_f4 = elemento(pagina, f"#desplegar-{c.f4.pk}")
+    assert " hidden" in etiqueta(pagina, f"#desplegar-{c.f4.pk}")
+    assert not elementos(de_f4, "[data-desplegar]")
+    assert " hidden" not in etiqueta(pagina, f"#desplegar-{c.f2.pk}")
+    assert elementos(elemento(pagina, f"#desplegar-{c.f2.pk}"), "[data-desplegar]")
 
 
 # Con todas las líneas a la vista, la selección que viaja lleva `lineas=todas`: marcar una casilla,
@@ -717,7 +735,7 @@ def test_con_las_12_a_la_vista_marcar_otra_casilla_no_pliega_la_tabla(client, c)
 
 def _desplegar(html: str, factura) -> str:
     """A dónde lleva la liga que despliega o pliega a `factura`."""
-    liga = etiqueta(html, f"#desplegar-{factura.pk}")
+    liga = etiqueta(elemento(html, f"#desplegar-{factura.pk}"), "[data-desplegar]")
     return re.search(r'href="([^"]*)"', liga)[1].replace("&amp;", "&")
 
 
