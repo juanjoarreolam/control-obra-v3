@@ -356,6 +356,13 @@ def test_a_la_misma_emision_va_primero_la_subida_antes_y_luego_la_de_pk_menor(
     d.factura("BV-1314", emitida=en_la_app(3), subida=subida_de_bv1314)
 
     assert _orden(_pagina(client, d.marta, d))[4:6] == orden
+    # La misma regla, antes de los tramos: lo que leen la pantalla y la respuesta parcial
+    # (`facturas.candidatas`) y las vistas que vuelven con la selección
+    # (`candidatas_sin_conceptos`), que así ordenan los pares de su dirección.
+    for leer in (facturas.candidatas, facturas.candidatas_sin_conceptos):
+        leidas = [f.folio_mostrado for f in leer(d.marta, d.pe412)]
+        assert [folio for folio in leidas if folio in orden] == orden
+        assert leidas[-1] == "BV-1340"  # la de otra moneda, al final
 
 
 # El orden completo, con el grupo y las de otra moneda al final.

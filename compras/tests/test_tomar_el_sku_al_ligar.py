@@ -14,9 +14,11 @@ from urllib.parse import urlencode
 
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 
+from cfdi import estatus
 from compras import comparacion_por_linea, pedidos, skus
-from compras.models import ConceptoDelComprobante, RenglonDePedido, SkuRecordado
+from compras.models import Comprobante, ConceptoDelComprobante, RenglonDePedido, SkuRecordado
 from compras.tests.sku_al_ligar import (
     ALAMBRE,
     CODO,
@@ -642,6 +644,27 @@ def test_vuelve_a_la_pantalla_de_ligar_con_la_seleccion(client, c):
             folio in ("BV-1321", "BV-1323"),
             folio in ("BV-1321", "BV-1323", "BV-1324"),
         )
+
+
+def test_tomar_conserva_a_la_marcada_que_ya_no_se_liga(client, c):
+    """Entre pulsar «Tomar» y confirmar, el SAT reporta canceladas a BV-1323 (marcada) y a BV-1324
+    (desplegada sin marcar): la marcada vuelve marcada, con su motivo; la otra ya no es
+    candidata."""
+    html = _pantalla(client, c, ["BV-1321", "BV-1323"], ["BV-1324"])
+    pagina = _confirmacion(client, html, c, "L1", "TUB-PVC-4")
+    Comprobante.objects.filter(pk__in=[c.facturas[f].pk for f in ("BV-1323", "BV-1324")]).update(
+        estado=estatus.CANCELADO, consultado_en=timezone.now()
+    )
+
+    respuesta = _confirmar(client, pagina)
+
+    assert c.sku("L1") == {"TUB-PVC-4"}  # control: el SKU sí se tomó
+    assert respuesta.redirect_chain[-1][0] == _url(c, ["BV-1321", "BV-1323"])
+    candidata = elemento(respuesta.content.decode(), f"[data-candidata={c.facturas['BV-1323'].pk}]")
+    assert "checked" in etiqueta(candidata, "[data-casilla]")
+    assert texto(elemento(candidata, "[data-ya-no-se-liga]")) == (
+        "La factura BV-1323 está cancelada en el SAT: ya no se liga."
+    )
 
 
 def test_con_todas_las_lineas_a_la_vista_tomar_vuelve_con_todas(client, c):

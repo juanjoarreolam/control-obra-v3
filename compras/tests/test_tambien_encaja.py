@@ -20,8 +20,9 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
+from cfdi import estatus
 from compras import empresas, proveedores
-from compras.models import EstadoDePedido, Pedido, Proveedor, TipoDeComprobante
+from compras.models import Comprobante, EstadoDePedido, Pedido, Proveedor, TipoDeComprobante
 from compras.tests.ligar_al_pedido import LIGADA, Concepto, Escenario, dia
 from cuentas.acciones import Accion
 from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
@@ -488,6 +489,30 @@ def test_sale_en_la_fila_plegada_y_en_el_cuerpo_de_la_desplegada(client, d):
     cuerpo = elemento(elemento(desplegada, f"[data-candidata={bv_1330.pk}]"), "[data-cuerpo]")
     assert texto(elemento(cuerpo, "[data-tambien-encaja]")) == aviso
     assert _aviso(desplegada, bv_1330) == aviso
+
+
+def test_la_marcada_que_ya_no_se_liga_no_dice_que_tambien_encaja_en_otro_pedido(client, d):
+    """Cruce con #139: BV-1330, marcada en PE-412, sale cancelada en el SAT. Se queda en la
+    pantalla por estar marcada, con su motivo: ya no es candidata de ningún pedido."""
+    bv_1330 = d["BV-1330"]
+    antes = _pagina(client, d.ana, d, marcada=[bv_1330.pk])
+    Comprobante.objects.filter(pk=bv_1330.pk).update(
+        estado=estatus.CANCELADO, consultado_en=timezone.now()
+    )
+
+    html = _pagina(client, d.ana, d, marcada=[bv_1330.pk])
+
+    candidata = elemento(html, f"[data-candidata={bv_1330.pk}]")
+    assert texto(elemento(candidata, "[data-ya-no-se-liga]")) == (
+        "La factura BV-1330 está cancelada en el SAT: ya no se liga."
+    )
+    # Ni en su fila ni en su cuerpo (marcada, sale desplegada).
+    assert not elementos(candidata, "[data-tambien-encaja]")
+    assert elementos(candidata, "[data-cuerpo]")
+    # Control: antes de la cancelación lo decía, en los dos lugares.
+    aviso = "También encaja en PE-415 (obra Sur): igual, 2 de 2 conceptos"
+    de_antes = elementos(elemento(antes, f"[data-candidata={bv_1330.pk}]"), "[data-tambien-encaja]")
+    assert [texto(a) for a in de_antes] == [aviso, aviso]
 
 
 def test_una_candidata_en_otra_moneda_no_lleva_aviso(client, d):
