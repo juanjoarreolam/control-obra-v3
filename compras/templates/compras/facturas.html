@@ -167,6 +167,7 @@
 
             {% if f.pedido_id %}
               <p class="bandeja__decision" data-ligada>{% if abre_el_pedido %}Ligada al pedido <a class="folio" href="{% url 'compras:pedido' f.pedido_id %}">{{ f.pedido.folio }}</a> · {{ f.pedido.obra }}{% else %}Ligada a un pedido de otra obra{% endif %} · {{ f.decidida_por }} · {{ f.decidida_en|date:"j M Y, H:i" }}</p>
+              {% if abre_la_pantalla %}<p class="bandeja__decision"><a href="{% url 'compras:ligar_facturas' f.pedido_id %}" data-a-la-pantalla>Ver sus facturas en «Ligar facturas al pedido»</a></p>{% endif %}
             {% elif f.situacion == "no_es_de_pedido" %}
               <p class="bandeja__decision" data-marcada>Marcada como «no es de pedido» · {{ f.decidida_por }} · {{ f.decidida_en|date:"j M Y, H:i" }}</p>
             {% endif %}
@@ -256,11 +257,6 @@
                   {% if saltar %}<a class="boton boton--secundario" href="?empresa={{ empresa.pk }}&amp;pestana=por_ligar&amp;factura={{ saltar.pk }}{{ con_el_proveedor }}#detalle" data-saltar>Saltar</a>{% endif %}
                 </div>
               {% endif %}
-            {% elif f.situacion == "ligada" and desliga %}
-              <form method="post" action="{% url 'compras:desligar_factura' f.pk %}" class="acciones" data-desligar>
-                {% csrf_token %}{% if proveedor %}<input type="hidden" name="proveedor" value="{{ proveedor.pk }}">{% endif %}
-                <button type="submit" class="boton boton--secundario">Desligar</button>
-              </form>
             {% elif f.situacion == "no_es_de_pedido" and liga %}
               <form method="post" action="{% url 'compras:regresar_factura' f.pk %}" class="acciones" data-regresar>
                 {% csrf_token %}{% if proveedor %}<input type="hidden" name="proveedor" value="{{ proveedor.pk }}">{% endif %}

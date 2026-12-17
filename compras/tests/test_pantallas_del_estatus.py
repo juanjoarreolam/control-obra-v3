@@ -855,7 +855,7 @@ def _con_a2_desligada(g, admin, demo, rosales):
     (a2,) = base._subir(admin, factura_por(2, "2300.00", "368.00", relaciona=(("04", a1.uuid),)))
     a2.refresh_from_db()
     assert a2.pedido_id == pedido.pk  # control: se ligó sola
-    facturas.desligar(g.compras, a2)
+    facturas.desligar(g.compras, a2, pedido)
     return pedido, a1, a2
 
 
@@ -910,7 +910,7 @@ def test_sin_comprobantes_revisar_estatus_avisa_que_no_hay_nada_que_revisar_y_no
 ):
     pedido = base._pedido(g, rosales, demo)
     (factura,) = base._ligar(g, admin, pedido, factura_por(1, "100.00", "16.00"))
-    facturas.desligar(g.compras, factura)  # otra persona, desde la bandeja
+    facturas.desligar(g.compras, factura, pedido)  # otra persona, desde su pantalla
     sat_en_memoria.expresiones.clear()
 
     respuesta = _revisar_desde(client, contabilidad, pedido, nombre)
@@ -1030,7 +1030,7 @@ def test_sin_comprobantes_el_aviso_no_lleva_el_icono_del_exito_ni_el_del_error(
     sat_en_memoria.caido = True
     error = _revisar_desde(client, contabilidad, pedido)
     sat_en_memoria.caido = False
-    facturas.desligar(g.compras, factura)
+    facturas.desligar(g.compras, factura, pedido)
 
     neutro = _revisar_desde(client, contabilidad, pedido)
 

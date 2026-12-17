@@ -155,6 +155,30 @@ class Diferencia:
 
 
 @dataclass(frozen=True)
+class ContraLoRecibido:
+    """Lo recibido menos lo facturado (`diferencia`), con un peso de tolerancia hacia los dos
+    lados (`UN_PESO`, incluidos los bordes): entre los dos, `igual`; por encima, lo que `falta`
+    facturar de lo recibido; por debajo, lo facturado lo `rebasa`: la misma diferencia, con el
+    mismo umbral, que `Cuadre.diferencias`. Lo dice la pantalla «Ligar facturas al pedido»."""
+
+    diferencia: Decimal
+
+    @property
+    def igual(self) -> bool:
+        return abs(self.diferencia) <= UN_PESO
+
+    @property
+    def falta(self) -> Decimal | None:
+        return self.diferencia if self.diferencia > UN_PESO else None
+
+    @property
+    def rebasa(self) -> Diferencia | None:
+        if self.diferencia < -UN_PESO:
+            return Diferencia(TipoDeDiferencia.FACTURADO_SOBRE_RECIBIDO, -self.diferencia)
+        return None
+
+
+@dataclass(frozen=True)
 class Cuadre:
     """Las cuatro cifras del cuadre de un pedido, con IVA, sus facturas y sus egresos."""
 
@@ -203,6 +227,11 @@ class Cuadre:
         lo facturado lo rebasa. No es lo por facturar de lo por pagar (`compras.por_pagar`), que
         no resta egresos ni baja de cero."""
         return self.pedido - self.facturado
+
+    @property
+    def contra_lo_recibido(self) -> ContraLoRecibido:
+        """Lo recibido menos lo facturado, con un peso de tolerancia hacia los dos lados."""
+        return ContraLoRecibido(self.recibido - self.facturado)
 
     @property
     def lo_que_restan_los_egresos(self) -> Decimal:
@@ -302,6 +331,10 @@ class ComoQuedaria:
     # Los que acreditan alguna de las facturas de más y no restarían porque les faltan facturas
     # que podrían ligarse al pedido, con `le_faltan`.
     incompletos: list[EgresoQueCambia]
+    # Lo que contaría (como `Cuadre.que_cuentan`): las facturas que contarían y los egresos que
+    # restarían, del más antiguo al más reciente, cada egreso con `acredita`; lo lee lo por
+    # pagar de un conjunto supuesto (`por_pagar.de_supuestos`).
+    que_cuentan: list[Comprobante]
 
     @property
     def falta_por_facturar(self) -> Decimal:
@@ -405,9 +438,10 @@ def _como_quedaria(
         ):
             faltan.sort(key=lambda f: (f.fecha_emision, f.pk))
             incompletos.append(EgresoQueCambia(egreso, le_faltan=tuple(faltan)))
+    que_cuentan = [f for f in facturas if _cuenta(f)] + restan
     return ComoQuedaria(
         pedido=pedido.total,
-        facturado=_importe_con_iva([f for f in facturas if _cuenta(f)] + restan),
+        facturado=_importe_con_iva(que_cuentan),
         empiezan_a_restar=[EgresoQueCambia(e) for e in restan if e.pk not in restan_hoy],
         dejan_de_restar=[
             EgresoQueCambia(e, motivo(e) if e.pk in serian else None)
@@ -420,6 +454,7 @@ def _como_quedaria(
             if e.pk not in ya_eran and (por_que := motivo(e)) is not None
         ],
         incompletos=incompletos,
+        que_cuentan=que_cuentan,
     )
 
 

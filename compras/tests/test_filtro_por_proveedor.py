@@ -529,13 +529,25 @@ def test_regresar_vuelve_a_las_que_no_son_de_pedido_con_el_filtro(client, g):
     assert _elegido(html) == "Aceros del Norte · 2 por ligar"
 
 
-def test_desligar_vuelve_a_las_ligadas_con_el_filtro(client, g):
-    html = _tras(client, g.lucia, "desligar_factura", g.c["A102"], proveedor=g.cementos.pk)
+def test_desligar_ya_no_vuelve_a_la_bandeja_sino_a_la_pantalla_del_pedido(client, g):
+    # «Ligadas» con el filtro enlaza a la pantalla del pedido, donde vive Desligar (#138).
+    ligadas = _ver(client, g.lucia, g.alfa, g.cementos, pestana="ligadas")
+    pantalla = reverse("compras:ligar_facturas", args=[g.pedidos["ALF-1"].pk])
+    assert f'href="{pantalla}"' in elemento(ligadas, "[data-a-la-pantalla]")
 
-    assert _mensaje(html) == "Desligaste la factura A102 del pedido ALF-1."
-    assert _pestana_actual(html) == "ligadas"
-    assert _vacia(html) == "Nada aquí."
-    assert _elegido(html) == "Cementos del Valle · 3 por ligar"  # A101, A102 y A106
+    html = _tras(
+        client,
+        g.lucia,
+        "desligar_factura",
+        g.c["A102"],
+        pedido=g.pedidos["ALF-1"].pk,
+        proveedor=g.cementos.pk,
+    )
+
+    assert _mensaje(html).startswith("Desligaste A102: ")
+    assert _situacion(g.c["A102"]) == "por_ligar"
+    assert elemento(html, "[data-titulo]")  # en la pantalla del pedido, no en la bandeja
+    assert not elementos(html, "[data-pestana]")
 
 
 def test_revisar_el_estatus_vuelve_a_la_factura_con_el_filtro(client, g):
@@ -558,7 +570,7 @@ def test_los_formularios_del_detalle_mandan_el_proveedor_elegido(client, g):
     ligadas = elemento(
         _ver(client, g.lucia, g.alfa, g.cementos, pestana="ligadas"), "[data-detalle]"
     )
-    assert oculto in elemento(ligadas, "[data-desligar]")
+    assert not elementos(ligadas, "[data-desligar]")  # Desligar vive en la pantalla del pedido
     aceros = f'<input type="hidden" name="proveedor" value="{g.aceros.pk}">'
     marcadas = _ver(client, g.lucia, g.alfa, g.aceros, pestana="no_son_de_pedido")
     assert aceros in elemento(elemento(marcadas, "[data-detalle]"), "[data-regresar]")

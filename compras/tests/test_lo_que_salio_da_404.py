@@ -111,13 +111,15 @@ def test_regresar_a_por_ligar_una_marcada_que_salio_da_404(client, g):
 def test_desligar_una_que_otra_persona_desligo_y_luego_salio_da_404(client, g):
     facturas.ligar(g.luis, g.c.a1, g.c.pedido_de_alfa)
     _abre_la_factura(client, g, g.c.a1)
-    facturas.desligar(g.luis, g.c.a1)  # otra ventana la desliga
+    facturas.desligar(g.luis, g.c.a1, g.c.pedido_de_alfa)  # otra ventana la desliga
     _sale(g)
 
-    assert _accion(client, "desligar_factura", g.c.a1).status_code == 404
+    alfa = g.c.pedido_de_alfa.pk
+    assert _accion(client, "desligar_factura", g.c.a1, pedido=alfa).status_code == 404
     # Control: la de Aceros del Norte, ligada, se desliga.
     facturas.ligar(g.luis, g.c.a21, g.c.pedido_de_aceros)
-    assert _accion(client, "desligar_factura", g.c.a21).status_code == 302
+    aceros = g.c.pedido_de_aceros.pk
+    assert _accion(client, "desligar_factura", g.c.a21, pedido=aceros).status_code == 302
     g.c.a21.refresh_from_db()
     assert g.c.a21.situacion == SituacionDeLaFactura.POR_LIGAR
 

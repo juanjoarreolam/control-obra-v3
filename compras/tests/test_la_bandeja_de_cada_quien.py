@@ -496,12 +496,13 @@ def test_regresar_una_que_no_ve_contesta_no_encontrado_y_no_la_regresa(client, g
 
 def test_desligar_una_que_no_ve_contesta_no_encontrado_y_no_la_desliga(client, g):
     a102 = g.c["A102"]
-    assert _envia(client, g.mateo, "desligar_factura", a102).status_code == 404
+    # Mateo liga en Casa Pino (el BET-1 es de ahí), pero no ve A102.
+    respuesta = _envia(client, g.mateo, "desligar_factura", a102, pedido=g.pedidos["BET-1"].pk)
+    assert respuesta.status_code == 404
     assert _situacion(a102) == (SituacionDeLaFactura.LIGADA, g.pedidos["ALF-1"])
 
-    assert _mensaje(client, g.lucia, "desligar_factura", a102) == (
-        "Desligaste la factura A102 del pedido ALF-1."
-    )
+    mensaje = _mensaje(client, g.lucia, "desligar_factura", a102, pedido=g.pedidos["ALF-1"].pk)
+    assert mensaje.startswith("Desligaste A102: ")  # control
     assert _situacion(a102) == (SituacionDeLaFactura.POR_LIGAR, None)
 
 
@@ -524,21 +525,24 @@ def test_revisar_el_estatus_de_una_que_no_ve_contesta_no_encontrado_sin_pregunta
 def _ligada_al_alf_4(g):
     """A102 pasa del ALF-1 al ALF-4: uno emitido de Alfa a Cementos del Valle en Casa Pino."""
     alf_4 = _pedido(g.irene, g.casa, g.cementos, g.alfa, 4, PRECIO)
-    facturas.desligar(g.lucia, g.c["A102"])
+    facturas.desligar(g.lucia, g.c["A102"], g.pedidos["ALF-1"])
     facturas.ligar(g.mateo, g.c["A102"], alf_4)
     return alf_4
 
 
-def test_desligar_una_que_ve_de_un_pedido_de_otra_obra_sigue_contestando_sin_permiso(client, g):
+def test_desligar_una_que_ve_ligada_a_un_pedido_de_otra_obra_no_la_desliga(client, g):
     alf_4 = _ligada_al_alf_4(g)
     a102 = g.c["A102"]
 
-    # Lucía la ve por el ALF-1, de Torre Norte, pero no liga en Casa Pino.
-    assert _envia(client, g.lucia, "desligar_factura", a102).status_code == 403
+    # Lucía la ve por el ALF-1, de Torre Norte, pero no liga en Casa Pino: desde la pantalla del
+    # ALF-1, donde sí liga, ya no está ligada a ese pedido (sin nombrar el otro), y la del ALF-4
+    # no la abre.
+    mensaje = _mensaje(client, g.lucia, "desligar_factura", a102, pedido=g.pedidos["ALF-1"].pk)
+    assert mensaje == "La factura A102 ya no está ligada a este pedido."
+    assert _envia(client, g.lucia, "desligar_factura", a102, pedido=alf_4.pk).status_code == 404
     assert _situacion(a102) == (SituacionDeLaFactura.LIGADA, alf_4)
-    assert _mensaje(client, g.mateo, "desligar_factura", a102) == (  # control
-        "Desligaste la factura A102 del pedido ALF-4."
-    )
+    mensaje = _mensaje(client, g.mateo, "desligar_factura", a102, pedido=alf_4.pk)  # control
+    assert mensaje.startswith("Desligaste A102: ")
 
 
 def test_quien_no_abre_la_bandeja_sigue_sin_poder_marcar(client, g):
@@ -691,14 +695,15 @@ def test_de_la_ligada_a_un_pedido_de_otra_obra_no_ve_el_pedido_ni_su_obra(client
     detalle = elemento(html, "[data-detalle]")
     assert _texto(elemento(detalle, "[data-ligada]")).startswith("Ligada a un pedido de otra obra")
     assert "ALF-4" not in detalle and "Casa Pino" not in detalle
-    assert not elementos(detalle, "[data-desligar]")
+    assert not elementos(detalle, "[data-a-la-pantalla]")
 
     html = _ver(client, g.mateo, g.alfa, pestana="ligadas", factura=g.c["A102"].pk)  # control
     detalle = elemento(html, "[data-detalle]")
     assert _texto(elemento(detalle, "[data-ligada]")).startswith(
         "Ligada al pedido ALF-4 · Casa Pino"
     )
-    assert elementos(detalle, "[data-desligar]")
+    assert elementos(detalle, "[data-a-la-pantalla]")
+    assert not elementos(detalle, "[data-desligar]")  # Desligar vive en la pantalla del pedido
 
 
 def test_un_pedido_cancelado_no_se_propone_ni_se_cuenta(client, g):
