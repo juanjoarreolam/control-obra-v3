@@ -329,6 +329,20 @@ def test_al_egreso_de_varias_le_faltan_solo_si_las_que_faltan_se_ligarian_a_este
     assert _como(d.pe415, mas=_de(d, 1320)).incompletos == []
 
 
+def test_al_egreso_de_varias_no_le_falta_la_que_el_sat_cancelo(d):
+    """Una cancelada ya no se liga: con BV-1320, NC-9 no «empezaría a restar si se liga también
+    BV-1321» si el SAT canceló BV-1321. A NC-10 le faltaría además BV-1322, que sigue vigente."""
+    antes = _les_faltan(_como(d.pe415, mas=_de(d, 1320)).incompletos)
+    assert antes == [("NC-9", ["BV-1321"]), ("NC-10", ["BV-1321", "BV-1322"])]  # control
+
+    _en_el_sat_cancelado(d.bv[1321])
+
+    como = _como(d.pe415, mas=_de(d, 1320))
+    assert como.incompletos == []
+    assert (como.empiezan_a_restar, como.no_empiezan) == ([], [])
+    assert _cifras(como) == (D("11600.00"), D("8400.00"))
+
+
 # Un egreso con un motivo para no restar.
 
 

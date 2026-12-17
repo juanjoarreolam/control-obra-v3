@@ -407,6 +407,24 @@ def test_la_linea_con_sku_no_ofrece_tomar_y_lo_dice(client, c):
     assert _ofrece(html, c, "L1") == ["Tomar TUB-PVC-4 como SKU"]
 
 
+def test_la_linea_con_sku_que_recibe_su_concepto_por_sku_no_dice_el_motivo(client, c):
+    """El motivo es para el concepto que cayó en la línea por otra regla: el que llegó por el SKU
+    de la línea no tiene otro número que tomar."""
+    c.factura("BV-1330", 13, Concepto("Alambre rec. cal. 16", "ALR-16", "20", "kg", "37.50"))
+
+    html = _pantalla(client, c, ["BV-1330", "BV-1321"])
+
+    assert "por SKU" in _de_la_factura(html, c, "L4", "BV-1330")
+    assert _ofrece(html, c, "L4") == []
+    assert elementos(_fila(html, c, "L4"), "[data-sin-tomar]") == []
+    assert "ya tiene SKU" not in html
+    # Control: con BV-1324 también marcada, que cae en L4 por precio, la línea sí lo dice.
+    con_la_de_precio = _pantalla(client, c, ["BV-1330", "BV-1324"])
+    assert "por SKU" in _de_la_factura(con_la_de_precio, c, "L4", "BV-1330")
+    assert "por precio" in _de_la_factura(con_la_de_precio, c, "L4", "BV-1324")
+    assert "ya tiene SKU" in _sin_tomar(con_la_de_precio, c, "L4")
+
+
 def test_el_concepto_en_empate_no_ofrece_tomar(client, c):
     # BV-1322 no toca ninguna línea: BV-1327 sigue en empate entre L1 y L4.
     html = _pantalla(client, c, ["BV-1327", "BV-1322"])
