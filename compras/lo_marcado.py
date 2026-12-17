@@ -21,6 +21,7 @@ from decimal import Decimal
 
 from compras import cuadre
 from compras.models import Comprobante, Pedido
+from cuentas.listas import en_lista
 from cuentas.pesos import pesos
 
 
@@ -51,7 +52,7 @@ class LoMarcado:
         nombrados = [f"{e.egreso.folio_mostrado} de {pesos(e.importe)}" for e in self.egresos]
         if len(nombrados) == 1:
             return f"con el egreso {nombrados[0]}"
-        return f"con los egresos {_en_lista(nombrados)}"
+        return f"con los egresos {en_lista(nombrados)}"
 
     @property
     def renglon_de_lo_recibido(self) -> str:
@@ -69,7 +70,7 @@ class LoMarcado:
             rebasa = "rebasan" if varias else "rebasa"
             partes.append(f"{rebasa} por {pesos(-self.falta_por_facturar)}")
         if self.en_otra_moneda:
-            otras = _en_lista([f"{n} en {moneda}" for moneda, n in self.en_otra_moneda])
+            otras = en_lista([f"{n} en {moneda}" for moneda, n in self.en_otra_moneda])
             una = sum(n for _, n in self.en_otra_moneda) == 1
             partes.append(f"{otras}, que {'no se suma' if una else 'no se suman'}")
         return f"{texto} ({'; '.join(partes)})" if partes else texto
@@ -105,8 +106,3 @@ def de(
         contra_lo_recibido=recibido - quedaria.facturado if tuvo_recepciones else None,
         egresos=tuple(quedaria.empiezan_a_restar),
     )
-
-
-def _en_lista(nombres: list[str]) -> str:
-    """«A», «A y B», «A, B y C»."""
-    return " y ".join(filter(None, [", ".join(nombres[:-1]), *nombres[-1:]]))

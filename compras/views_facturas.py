@@ -105,6 +105,7 @@ from compras.models import (
 )
 from cuentas import doble_envio, enviados
 from cuentas.acciones import Accion
+from cuentas.listas import en_lista
 from cuentas.permisos import puede
 from cuentas.pesos import pesos
 
@@ -487,7 +488,7 @@ def _pantalla_de_ligar(
             resumen=c.comparada.resumen.texto if c.comparada else None,
             ya_no_se_liga=ya_no_se_liga[f.pk],
             tambien_encaja=tambien.get(f.pk),
-            sustituye=_en_lista(sustituye.get(f.pk, [])),
+            sustituye=en_lista(sustituye.get(f.pk, [])),
             resaltada=f.pk == resaltada,
             sola=solas.get(f.pk),
         )
@@ -904,7 +905,7 @@ def tomar_sku(request, pk):
             f"SKU de «{correccion.descripcion}» corregido: {correccion.nuevo or pedidos.SIN_SKU}.",
         )
         if tomado.cambiaron:
-            folios = _en_lista([f.folio_mostrado for f in tomado.cambiaron])
+            folios = en_lista([f.folio_mostrado for f in tomado.cambiaron])
             de_la = "la ligada" if len(tomado.cambiaron) == 1 else "las ligadas"
             messages.warning(
                 request,
@@ -1024,7 +1025,7 @@ def revisar_estatus_de_la_factura(request, pk):
     if revision.respondidos == revision.comprobantes:
         estatus = f"Estatus de la factura {folio} en el SAT: {factura.estatus}."
         if revision.cadena:
-            otras = _en_lista([f.folio_mostrado for f in revision.cadena])
+            otras = en_lista([f.folio_mostrado for f in revision.cadena])
             se_revisaron = "se revisó" if len(revision.cadena) == 1 else "se revisaron"
             estatus += f" También {se_revisaron} {otras}, de su cadena de sustituciones."
         messages.success(request, estatus)
@@ -1044,11 +1045,6 @@ def revisar_estatus_de_la_factura(request, pk):
     return redirect(
         _en_la_bandeja(factura, _PESTANAS[factura.situacion], elegida=factura, proveedor=proveedor)
     )
-
-
-def _en_lista(nombres: list[str]) -> str:
-    """«A1», «A1 y A3», «A1, A3 y A4»."""
-    return " y ".join(filter(None, [", ".join(nombres[:-1]), *nombres[-1:]]))
 
 
 # La pestaña de la bandeja de cada situación: cada regreso la nombra, porque sin ella la bandeja
