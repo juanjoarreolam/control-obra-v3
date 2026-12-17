@@ -4,6 +4,11 @@ que valen la pena.
     de(pedido) -> Cuadre
     de_varios(pedidos) -> {pedido_pk: Cuadre}    # en un número fijo de consultas, sean cuantos
                                                  # sean (el cuadre de los pedidos de la obra)
+    como_quedaria(pedido, mas=(), menos=()) -> ComoQuedaria  # lo facturado y la falta por
+                                                 # facturar con un conjunto supuesto de ligadas,
+                                                 # y los egresos que cambian (ligar facturas)
+    como_quedarian(supuestos) -> {Supuesto: ComoQuedaria}  # lo mismo para varios supuestos y
+                                                 # pedidos, en un número fijo de consultas
     que_cuentan(pedidos) -> {pedido_pk: [Comprobante]}  # sus facturas que cuentan y sus egresos
                                                  # que restan, cada egreso con `acredita` (lo
                                                  # por pagar, `compras.por_pagar`)
@@ -56,6 +61,17 @@ vigente. Un egreso que relaciona una factura sin ligar, sin subir o de otro pedi
 ninguno: solo se muestra en la bandeja.
 Ni lo sustituido ni lo que resta se guarda: sale de los CFDI relacionados al leer, sin importar en
 qué orden se subieron.
+
+La falta por facturar es el pedido menos lo facturado, que ya resta los egresos; puede ser
+negativa, si lo facturado rebasa (no es lo por facturar de `compras.por_pagar`).
+
+Cómo quedaría el pedido (`como_quedaria`) aplica la misma regla a un conjunto supuesto de
+ligadas, las de hoy más unas facturas o menos alguna, sin escribir nada: un egreso restaría
+cuando todas las facturas que acredita estarían ligadas a ese pedido y no tiene motivo para no
+restar. Dice lo facturado que resultaría, la falta por facturar, los egresos que empezarían o
+dejarían de restar, los que no empezarían por un motivo del cuadre y, de los que acreditan una de
+las facturas de más, los que no empezarían porque les faltan facturas que podrían ligarse a ese
+pedido, con cuáles. El cuadre, lo por pagar y los pagos siguen saliendo de las ligadas de la base.
 
 Contra el pedido y lo recibido va el importe con IVA de las facturas y los egresos; contra los
 pagos, el total de sus CFDI, que ya resta lo retenido. Marca tres diferencias, cada una en un
@@ -177,6 +193,19 @@ class Cuadre:
         return _importe_con_iva(self.que_cuentan)
 
     @property
+    def falta_por_facturar(self) -> Decimal:
+        """Su total con IVA (de lo que sigue pedido) menos lo facturado, que ya resta los egresos
+        que restan: lo que la pantalla «Ligar facturas al pedido» dice que le falta. Negativa,
+        lo facturado lo rebasa. No es lo por facturar de lo por pagar (`compras.por_pagar`), que
+        no resta egresos ni baja de cero."""
+        return self.pedido - self.facturado
+
+    @property
+    def lo_que_restan_los_egresos(self) -> Decimal:
+        """El importe con IVA de sus egresos que restan, sin signo: lo que bajan lo facturado."""
+        return sum((e.importe_con_iva for e in self.egresos_que_restan), CERO)
+
+    @property
     def total_de_las_facturas(self) -> Decimal:
         """Lo mismo con el total de sus CFDI, que ya resta lo retenido: va contra los pagos."""
         return sum((_con_signo(c, c.total) for c in self.que_cuentan), CERO)
@@ -221,6 +250,189 @@ def de_varios(pedidos: Iterable[Pedido]) -> dict[int, Cuadre]:
         )
         for p in pedidos
     }
+
+
+@dataclass(frozen=True)
+class Supuesto:
+    """Un pedido con un conjunto supuesto de ligadas: las de hoy, más las facturas de `mas` y
+    menos las de `menos`. Dos son iguales si son del mismo pedido con las mismas facturas, en
+    cualquier orden."""
+
+    pedido: Pedido
+    mas: frozenset[Comprobante] = frozenset()
+    menos: frozenset[Comprobante] = frozenset()
+
+    def __post_init__(self):
+        object.__setattr__(self, "mas", frozenset(self.mas))
+        object.__setattr__(self, "menos", frozenset(self.menos))
+
+
+@dataclass(frozen=True)
+class EgresoQueCambia:
+    """Un egreso que cambia con un conjunto supuesto de ligadas (`ComoQuedaria`): con el motivo
+    por el que no restaría, si lo tiene, y las facturas que le faltan para restar."""
+
+    egreso: Comprobante
+    no_resta: NoResta | None = None
+    le_faltan: tuple[Comprobante, ...] = ()
+
+    @property
+    def importe(self) -> Decimal:
+        """Su importe con IVA, en negativo: lo que resta."""
+        return _con_signo(self.egreso, self.egreso.importe_con_iva)
+
+
+@dataclass(frozen=True)
+class ComoQuedaria:
+    """Cómo quedaría un pedido con un conjunto supuesto de ligadas (`como_quedarian`). Cada
+    lista de egresos va del más antiguo al más reciente."""
+
+    pedido: Decimal  # su total con IVA, de lo que sigue pedido (`Cuadre.pedido`)
+    facturado: Decimal  # como `Cuadre.facturado`, con el conjunto supuesto
+    # Los que restarían y hoy no restan, y los que hoy restan y ya no restarían (con el motivo,
+    # si aún serían del pedido).
+    empiezan_a_restar: list[EgresoQueCambia]
+    dejan_de_restar: list[EgresoQueCambia]
+    # Los que serían del pedido y hoy no lo son, pero no restarían por un motivo del cuadre.
+    no_empiezan: list[EgresoQueCambia]
+    # Los que acreditan alguna de las facturas de más y no restarían porque les faltan facturas
+    # que podrían ligarse al pedido, con `le_faltan`.
+    incompletos: list[EgresoQueCambia]
+
+    @property
+    def falta_por_facturar(self) -> Decimal:
+        """Como `Cuadre.falta_por_facturar`: negativa si lo facturado rebasa."""
+        return self.pedido - self.facturado
+
+
+def como_quedaria(
+    pedido: Pedido, *, mas: Iterable[Comprobante] = (), menos: Iterable[Comprobante] = ()
+) -> ComoQuedaria:
+    """Cómo quedaría `pedido` con sus ligadas de hoy, más las facturas de `mas` y menos las de
+    `menos` (`como_quedarian`)."""
+    supuesto = Supuesto(pedido, mas, menos)
+    return como_quedarian([supuesto])[supuesto]
+
+
+def como_quedarian(supuestos: Iterable[Supuesto]) -> dict[Supuesto, ComoQuedaria]:
+    """Cómo quedaría cada pedido con su conjunto supuesto de ligadas, por su `Supuesto`, sin
+    escribir nada: cada candidata sola, las marcadas juntas, el pedido sin una ligada, y de varios
+    pedidos a la vez. Una factura de más que hoy está ligada a otro pedido pasa a este; una que no
+    es factura no cuenta. Lo que cuenta lo decide la regla del cuadre (`_que_cuentan`), con el
+    conjunto supuesto en lugar de las ligadas de la base.
+
+    Siete consultas, sean cuantos sean los supuestos, los pedidos y las facturas: los renglones y
+    el proveedor de los pedidos (si no los traen), las facturas y las cuatro de
+    `_egresos_que_acreditan` (y las de sus eslabones de más)."""
+    supuestos = list(supuestos)
+    pedidos = list({s.pedido.pk: s.pedido for s in supuestos}.values())
+    prefetch_related_objects(pedidos, "renglones", "proveedor")
+    de_mas = {f.pk for s in supuestos for f in s.mas}
+    leidas = list(
+        Comprobante.objects.filter(
+            Q(pedido__in=pedidos, situacion=SituacionDeLaFactura.LIGADA)
+            | Q(pk__in=de_mas, tipo=TipoDeComprobante.FACTURA)
+        )
+        .annotate(sustituida=sustituida())
+        .order_by("fecha_emision", "pk")
+    )
+    por_pk = {f.pk: f for f in leidas}
+    ligadas: dict[int, list[Comprobante]] = defaultdict(list)
+    for factura in leidas:
+        if factura.situacion == SituacionDeLaFactura.LIGADA:
+            ligadas[factura.pedido_id].append(factura)
+    egresos = _egresos_que_acreditan([f.uuid for f in leidas])
+    return {
+        s: _como_quedaria(
+            s, ligadas[s.pedido.pk], [por_pk[f.pk] for f in s.mas if f.pk in por_pk], egresos
+        )
+        for s in supuestos
+    }
+
+
+def _como_quedaria(
+    supuesto: Supuesto,
+    ligadas: list[Comprobante],
+    de_mas: list[Comprobante],
+    egresos: list[Comprobante],
+) -> ComoQuedaria:
+    """`como_quedarian` de un supuesto, en memoria: con las `ligadas` de hoy de su pedido, sus
+    facturas `de_mas` como se leyeron y los `egresos` que acreditan a alguna (con `acreditadas`,
+    de `_con_el_pedido_del_que_restan`)."""
+    pedido = supuesto.pedido
+    sin = {f.pk for f in supuesto.menos}
+    con = {f.pk for f in de_mas}
+
+    def hoy(factura: Comprobante | None) -> bool:
+        return (
+            factura is not None
+            and factura.situacion == SituacionDeLaFactura.LIGADA
+            and factura.pedido_id == pedido.pk
+        )
+
+    def supuesta(factura: Comprobante | None) -> bool:
+        return factura is not None and (
+            factura.pk in con or (hoy(factura) and factura.pk not in sin)
+        )
+
+    def motivo(egreso: Comprobante) -> NoResta | None:
+        """`_por_que_no_resta` de un egreso del pedido, hoy o con el conjunto supuesto: todas las
+        que acredita estarían ligadas a él."""
+        return _por_que_no_resta(egreso, all(ya_no_cuenta(f) for f in egreso.acreditadas))
+
+    facturas = [f for f in ligadas if f.pk not in sin and f.pk not in con] + de_mas
+    del_pedido_hoy = [e for e in egresos if _todas(e.acreditadas, hoy)]
+    del_pedido = [e for e in egresos if _todas(e.acreditadas, supuesta)]
+    restan_hoy = {e.pk for e in del_pedido_hoy if motivo(e) is None}
+    restan = [e for e in del_pedido if motivo(e) is None]
+    restarian = {e.pk for e in restan}
+    serian = {e.pk for e in del_pedido}
+    ya_eran = {e.pk for e in del_pedido_hoy}
+    incompletos = []
+    for egreso in egresos:
+        if egreso.pk in serian or not any(
+            f is not None and f.pk in con for f in egreso.acreditadas
+        ):
+            continue
+        faltan = [f for f in egreso.acreditadas if not supuesta(f)]
+        # Ligadas también las que le faltan, que siguen contando, restaría.
+        if all(f is not None and _se_ligaria(f, pedido, sin) for f in faltan) and (
+            _por_que_no_resta(egreso, ninguna_cuenta=False) is None
+        ):
+            faltan.sort(key=lambda f: (f.fecha_emision, f.pk))
+            incompletos.append(EgresoQueCambia(egreso, le_faltan=tuple(faltan)))
+    return ComoQuedaria(
+        pedido=pedido.total,
+        facturado=_importe_con_iva([f for f in facturas if _cuenta(f)] + restan),
+        empiezan_a_restar=[EgresoQueCambia(e) for e in restan if e.pk not in restan_hoy],
+        dejan_de_restar=[
+            EgresoQueCambia(e, motivo(e) if e.pk in serian else None)
+            for e in del_pedido_hoy
+            if e.pk in restan_hoy and e.pk not in restarian
+        ],
+        no_empiezan=[
+            EgresoQueCambia(e, por_que)
+            for e in del_pedido
+            if e.pk not in ya_eran and (por_que := motivo(e)) is not None
+        ],
+        incompletos=incompletos,
+    )
+
+
+def _todas(facturas: list[Comprobante | None], ligada) -> bool:
+    """Hay al menos una y todas cumplen `ligada`: el egreso que las acredita es del pedido."""
+    return bool(facturas) and all(ligada(f) for f in facturas)
+
+
+def _se_ligaria(factura: Comprobante, pedido: Pedido, desligadas: set[int]) -> bool:
+    """`factura` podría ligarse a `pedido`: está por ligar (o se supone desligada de él), sigue
+    contando y es de su empresa y su proveedor, como lo pide `compras.facturas` para ligarla."""
+    return (
+        (factura.situacion == SituacionDeLaFactura.POR_LIGAR or factura.pk in desligadas)
+        and not ya_no_cuenta(factura)
+        and factura.empresa_id == pedido.empresa_id
+        and factura.rfc_emisor == pedido.proveedor.rfc
+    )
 
 
 def ligadas(pedido: Pedido) -> list[Comprobante]:
@@ -395,11 +607,24 @@ def _ligadas_por_pedido(pedidos) -> dict[int, list[Comprobante]]:
 def _egresos_por_pedido(pedidos) -> dict[int, list[Comprobante]]:
     """Los egresos de cada uno de `pedidos` (o sus pk) que tenga: aquellos cuyas facturas
     acreditadas (`_que_acredita`) están todas ligadas a él (`resta_de`), del más antiguo al más
-    reciente, con el cancelado de una cadena que se sustituye. Cuatro consultas, para todos; si a
-    una cadena de egresos que se sustituyen le faltan los de después (el 92, que sustituye al 90,
-    que sustituye al 88), cinco más, y una más por cada eslabón de más."""
+    reciente, con el cancelado de una cadena que se sustituye. Las consultas de
+    `_egresos_que_acreditan`."""
+    por_pedido: dict[int, list[Comprobante]] = defaultdict(list)
+    for egreso in _egresos_que_acreditan(_ligadas(pedidos).values("uuid")):
+        if egreso.resta_de is not None:
+            por_pedido[egreso.resta_de.pk].append(egreso)
+    return por_pedido
+
+
+def _egresos_que_acreditan(uuids) -> list[Comprobante]:
+    """Los egresos que relacionan alguna de las facturas con `uuids` (una lista o una
+    subconsulta), con cualquier relación, y los que sustituyen a uno de esos, y los que van después
+    de uno de esos en su cadena, del más antiguo al más reciente, con lo que les pone
+    `_con_el_pedido_del_que_restan`. Cuatro consultas, para todos; si a una cadena de egresos que
+    se sustituyen le faltan los de después (el 92, que sustituye al 90, que sustituye al 88),
+    cinco más, y una más por cada eslabón de más."""
     egresos = Comprobante.objects.filter(tipo=TipoDeComprobante.EGRESO)
-    acreditan = Q(relacionados__uuid__in=_ligadas(pedidos).values("uuid"))
+    acreditan = Q(relacionados__uuid__in=uuids)
     # Y los que sustituyen a uno de esos: si no relacionan nada más, heredan lo que acredita.
     sustituyen = Q(
         relacionados__tipo_relacion=SUSTITUCION,
@@ -415,11 +640,7 @@ def _egresos_por_pedido(pedidos) -> dict[int, list[Comprobante]]:
         if not faltan:
             break
         encontrados = egresos.filter(pk__in=pks | faltan)
-    por_pedido: dict[int, list[Comprobante]] = defaultdict(list)
-    for egreso in leidos:
-        if egreso.resta_de is not None:
-            por_pedido[egreso.resta_de.pk].append(egreso)
-    return por_pedido
+    return leidos
 
 
 # Lo que relaciona cada comprobante, por su UUID: cada tipo de relación con el UUID que relaciona.
@@ -430,9 +651,10 @@ def _con_el_pedido_del_que_restan(egresos: list[Comprobante]) -> list[Comprobant
     """Les pone a `egresos` su `resta_de`: el pedido al que están ligadas todas las facturas que
     acredita cada uno (`_que_acredita`), con cualquier relación; None si alguna está sin ligar o
     sin subir, si son de dos pedidos o si no acredita ninguna. Su `acredita`: los UUID de lo que
-    acredita. Su `ninguna_cuenta`: si todas las que acredita están ligadas y ya no cuentan
-    (`ya_no_cuenta`). Su `lo_siguen`: los pk de los egresos que van después de él en su cadena de
-    sustituciones (`_los_de_despues`), aunque el SAT los reporte cancelados. Y su
+    acredita; su `acreditadas`, esas facturas, ligadas o no, con None por cada una sin subir. Su
+    `ninguna_cuenta`: si todas las que acredita están ligadas y ya no cuentan (`ya_no_cuenta`).
+    Su `lo_siguen`: los pk de los egresos que van después de él en su cadena de sustituciones
+    (`_los_de_despues`), aunque el SAT los reporte cancelados. Y su
     `lo_sustituyen`: los de esos que el SAT no reporta cancelados; con alguno, está sustituido.
     Tres consultas, para todos, dos más por cada eslabón de una cadena de herencias que no venga
     en `egresos` (el 92, que solo sustituye al 90, que solo sustituye al 88, sin el 88) y una más
@@ -454,6 +676,7 @@ def _con_el_pedido_del_que_restan(egresos: list[Comprobante]) -> list[Comprobant
         pedidos = {f.pedido if f else None for f in relacionadas}
         egreso.resta_de = pedidos.pop() if len(pedidos) == 1 else None
         egreso.acredita = acredita[egreso.uuid]
+        egreso.acreditadas = [guardadas.get(u) for u in acredita[egreso.uuid]]
         egreso.ninguna_cuenta = all(f is not None and ya_no_cuenta(f) for f in relacionadas)
         egreso.lo_siguen = set(despues[egreso.uuid])
         egreso.lo_sustituyen = {pk for pk, vigente in despues[egreso.uuid].items() if vigente}
@@ -564,12 +787,17 @@ def _que_cuentan(comprobantes: list[Comprobante]) -> list[Comprobante]:
         if (
             c.resta_de is not None and _por_que_no_resta(c) is None
             if c.tipo == TipoDeComprobante.EGRESO
-            else c.moneda == PESOS and not ya_no_cuenta(c)
+            else _cuenta(c)
         )
     ]
 
 
-def _por_que_no_resta(egreso: Comprobante) -> NoResta | None:
+def _cuenta(factura: Comprobante) -> bool:
+    """Una factura del pedido que entra a sus sumas: en pesos y sigue contando."""
+    return factura.moneda == PESOS and not ya_no_cuenta(factura)
+
+
+def _por_que_no_resta(egreso: Comprobante, ninguna_cuenta: bool | None = None) -> NoResta | None:
     """Por qué `egreso`, que tiene pedido del que restar (con `ninguna_cuenta` y `lo_sustituyen`, de
     `_con_el_pedido_del_que_restan`), no resta de lo facturado, o None si resta. El primer motivo
     que aplique, en el orden de `NoResta`: el SAT lo reporta cancelado (uno sin consultar cuenta),
@@ -577,14 +805,17 @@ def _por_que_no_resta(egreso: Comprobante) -> NoResta | None:
     después de él en su cadena no está cancelado), no es en pesos, o todas las facturas que
     acredita ya no cuentan (canceladas o sustituidas): restarlo dejaría lo facturado en negativo
     o por debajo de lo que sí cuenta (`CONTEXT.md`, Egreso). Uno que relaciona alguna factura que
-    sí cuenta resta como cualquiera."""
+    sí cuenta resta como cualquiera. Con `ninguna_cuenta`, ese en lugar del del egreso (con un
+    conjunto supuesto de ligadas, `_como_quedaria`)."""
+    if ninguna_cuenta is None:
+        ninguna_cuenta = egreso.ninguna_cuenta
     if egreso.cancelado:
         return NoResta.CANCELADO
     if egreso.lo_sustituyen:
         return NoResta.SUSTITUIDO
     if egreso.moneda != PESOS:
         return NoResta.OTRA_MONEDA
-    if egreso.ninguna_cuenta:
+    if ninguna_cuenta:
         return NoResta.NINGUNA_CUENTA
     return None
 
