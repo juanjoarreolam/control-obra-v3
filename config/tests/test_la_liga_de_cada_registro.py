@@ -237,8 +237,8 @@ def test_el_pedido_marca_pedidos_y_abre_compras(client, mundo):
 
 
 def test_ligar_facturas_al_pedido_marca_pedidos_y_abre_compras(client, mundo):
-    """Sus migas vuelven al pedido y a Pedidos (spec #129), y el recorrido no la alcanza: nada
-    liga todavía a ella."""
+    """Sus migas vuelven al pedido y a Pedidos (spec #129). La alcanza el atajo «Ligar facturas»
+    del bloque de cuadre del pedido (ticket #140)."""
     url = reverse("compras:ligar_facturas", args=[mundo.emitido.pk])
 
     menu = _menu(_pantalla(client, mundo.g.compras, url))

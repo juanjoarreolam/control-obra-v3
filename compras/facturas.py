@@ -698,6 +698,50 @@ def revisar_estatus_con_su_cadena(factura: Comprobante) -> RevisionConSuCadena:
     )
 
 
+@dataclass(frozen=True)
+class RevisionDeLasMarcadas(Revision):
+    # Alguno de los revisados pasó a cancelado o dejó de estarlo: las cifras de la pantalla de
+    # ligar cambiaron. De «sin consultar» a «Vigente» no cambia ninguna.
+    cambiaron_las_cifras: bool
+
+
+def revisar_estatus_de_las_marcadas(
+    pedido: Pedido, marcadas: list[Comprobante]
+) -> RevisionDeLasMarcadas:
+    """`revisar_estatus`, para «Revisar estatus de las marcadas» de la pantalla de ligar de
+    `pedido`: primero las `marcadas` con su cadena de sustituciones (`cuadre.cadena`); después
+    los egresos que empezarían a restar del pedido con cada marcada sola o con todas juntas
+    (`cuadre.como_quedarian`: los que nombran sus filas o la suma) y, de cada uno, los que van
+    después de él en su cadena (`lo_siguen`). Cada grupo por fecha de emisión, y nada más: ni las
+    ligadas ni otros egresos. Como `revisar_estatus`, fuera de una transacción y sin candados."""
+    if not marcadas:
+        return RevisionDeLasMarcadas(0, 0, cambiaron_las_cifras=False)
+    primero = {f.pk for m in marcadas for f in [m, *cuadre.cadena(m)]}
+    supuestos = [cuadre.Supuesto(pedido, {m}) for m in marcadas]
+    supuestos.append(cuadre.Supuesto(pedido, marcadas))
+    egresos = [
+        cambia.egreso
+        for como in cuadre.como_quedarian(supuestos).values()
+        for cambia in como.empiezan_a_restar
+    ]
+    despues = {e.pk for e in egresos} | {pk for e in egresos for pk in e.lo_siguen}
+    leidos = Comprobante.objects.select_related("empresa").in_bulk(primero | despues)
+
+    def por_fecha(pks: set[int]) -> list[Comprobante]:
+        return sorted(
+            (leidos[pk] for pk in pks if pk in leidos), key=lambda c: (c.fecha_emision, c.pk)
+        )
+
+    comprobantes = por_fecha(primero) + por_fecha(despues - primero)
+    antes = [c.cancelado for c in comprobantes]
+    revision = revisar_estatus(comprobantes)
+    return RevisionDeLasMarcadas(
+        revision.comprobantes,
+        revision.respondidos,
+        cambiaron_las_cifras=antes != [c.cancelado for c in comprobantes],
+    )
+
+
 def _pregunta(comprobante: Comprobante) -> estatus.Pregunta:
     return estatus.Pregunta(
         rfc_emisor=comprobante.rfc_emisor,
@@ -891,15 +935,26 @@ def _por_que_no_se_liga(quien, factura: Comprobante, pedido: Pedido, *, liga_en_
             f"La factura {folio} está marcada como «no es de pedido»: regrésala a por ligar "
             "para ligarla."
         )
+    if motivo := ya_no_se_liga(factura):
+        return motivo
+    return _por_que_no_se_liga_a(factura, pedido)
+
+
+def ya_no_se_liga(factura: Comprobante) -> str:
+    """Por qué una factura por ligar ya no se liga a ningún pedido: el SAT la reporta cancelada, u
+    otra la sustituye (con `sustituida_por`, de `cuadre.con_sustituta`): se liga esa. "" si
+    nada de eso. Es el motivo con que se rechaza ligarla, y el que la pantalla de ligar pone junto a
+    la marcada que ya no se liga."""
+    folio = factura.folio_mostrado
     if factura.cancelado:
         return f"La factura {folio} está cancelada en el SAT: ya no se liga."
-    if factura.sustituida:
+    if factura.sustituida_por is not None:
         sustituta = factura.sustituida_por.folio_mostrado
         return (
             f"La factura {folio} está sustituida por {sustituta}: ya no se liga. Liga {sustituta} "
             "en su lugar."
         )
-    return _por_que_no_se_liga_a(factura, pedido)
+    return ""
 
 
 def _por_que_no_se_liga_a(factura: Comprobante, pedido: Pedido) -> str:
@@ -1277,17 +1332,20 @@ def propuestos(quien, factura: Comprobante) -> Propuestos:
     return Propuestos(lista, del_proveedor.exclude(obra__in=donde_liga).count())
 
 
-def candidatas(quien, pedido: Pedido) -> list[Comprobante]:
+def candidatas(quien, pedido: Pedido, marcadas: Iterable[int] = ()) -> list[Comprobante]:
     """Las facturas por ligar que `quien` ve en la bandeja (`bandeja.visibles`) del proveedor de
     `pedido` (las del RFC de su emisor) a su empresa, de cualquier obra, sin las canceladas en el
-    SAT ni las sustituidas (`cuadre.ya_no_cuentan`): las que se le pueden ligar. Primero las en
-    pesos y luego las de otra moneda, cada grupo de la más antigua a la más reciente (por fecha de
-    emisión, de subida y pk), cada una con sus conceptos precargados. Dos consultas, sean cuantas
+    SAT ni las sustituidas (`cuadre.ya_no_cuentan`): las que se le pueden ligar. Las de
+    `marcadas` (sus pk) también si ya no cuentan: la marcada que el SAT reporta cancelada al
+    revisar su estatus no desaparece de la pantalla, que dice por qué ya no se liga
+    (`ya_no_se_liga`). Primero las en pesos y luego las de otra moneda, cada grupo de la más
+    antigua a la más reciente (por fecha de emisión, de subida y pk), cada una con sus conceptos
+    precargados y con `sustituida_por` (`cuadre.con_sustituta`). Tres consultas, sean cuantas
     sean."""
-    leidas = (
+    leidas = cuadre.con_sustituta(
         bandeja.visibles(quien)
         .filter(
-            ~cuadre.ya_no_cuentan(),
+            ~cuadre.ya_no_cuentan() | models.Q(pk__in=list(marcadas)),
             tipo=TipoDeComprobante.FACTURA,
             situacion=SituacionDeLaFactura.POR_LIGAR,
             empresa=pedido.empresa_id,
