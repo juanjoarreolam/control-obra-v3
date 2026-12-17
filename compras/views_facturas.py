@@ -32,15 +32,17 @@ cómo quedaría la falta por facturar si se ligara sola, con los egresos que emp
 y, a quien ve costos, por cercanía a la falta por facturar; el grupo plegado «No se parecen a
 ninguna línea», abierto si trae una marcada o desplegada; y las de otra moneda. Cada candidata en
 pesos dice el resumen de su comparación sola contra las ligadas, también al administrador sin rol
-en la obra: no lleva cifras del pedido. Una marcada sale desplegada. La selección viaja en la
-dirección: `marcada` y `desplegada`, cada una repetida por factura; las que no son candidatas se
-ignoran, salvo la marcada que ya no se
-liga (el SAT la reportó cancelada), que se queda con su motivo y sin leyenda. Quien liga liga las
-marcadas de un golpe (`facturas.ligar_varias`): el formulario lleva la selección, la huella de las
-cifras que se leyó al pintar y el token del registro común de formularios ya enviados
+en la obra: no lleva cifras del pedido. Una marcada sale desplegada. A quien ve la leyenda, la fila
+de una candidata, también dentro del grupo, dice si otro pedido del proveedor, en las obras donde
+liga, le queda mejor («También encaja en…»: `facturas.tambien_encaja`), sin moverla de su lugar.
+La selección viaja en la dirección: `marcada` y `desplegada`, cada una repetida por factura; las
+que no son candidatas se ignoran, salvo la marcada que ya no se liga (el SAT la reportó cancelada),
+que se queda con su motivo y sin leyenda. Quien liga liga las marcadas de un golpe
+(`facturas.ligar_varias`): el formulario lleva la selección, la huella de las cifras que se leyó al
+pintar y el token del registro común de formularios ya enviados
 (`cuentas.doble_envio`, ADR 0032), así que su segundo envío no liga nada y vuelve a la pantalla con
-el mensaje. Si no se liga ninguna, la pantalla se repinta, con las cifras de ahora, la selección
-y el motivo de cada factura; una marcada que ya no está disponible no dice cuál era. Desligar vive
+el mensaje. Si no se liga ninguna, la pantalla se repinta, con las cifras de ahora, la selección y
+el motivo de cada factura; una marcada que ya no está disponible no dice cuál era. Desligar vive
 aquí: cada ligada, también la que ya no cuenta, lleva su Desligar a quien liga, con el aviso de lo
 que movería (`facturas.al_desligar`, «con lo pagado al» momento en que se pintó), y vuelve aquí con
 lo que quedó; no se protege contra el doble envío (ADR 0032): el segundo dice que ya no está ligada
@@ -172,6 +174,8 @@ class _Candidata:
     # El resumen de su comparación sola contra las ligadas; None en otra moneda.
     resumen: str | None
     ya_no_se_liga: str  # por qué la marcada ya no se liga (`facturas.ya_no_se_liga`), o ""
+    # «También encaja en…», si otro pedido del proveedor le queda mejor; con la leyenda.
+    tambien_encaja: facturas.TambienEncaja | None
     sustituye: str = ""
 
 
@@ -389,6 +393,10 @@ def _pantalla_de_ligar(
     )
     candidatas = [c.factura for c in tramos.todas]
     ya_no_se_liga = {f.pk: facturas.ya_no_se_liga(f) for f in candidatas}
+    # Solo de las que llevan leyenda (sin costos, ninguna) y después de ordenar: el aviso no mueve
+    # el orden.
+    con_cada_una = {c.factura.pk: c.con_esta for c in tramos.todas if c.con_esta}
+    tambien = facturas.tambien_encaja(quien, pedido, candidatas, con_cada_una)
     del_cuadre = cuadre.de(pedido) if ve_costos else None
     del_pedido = lineas_de_varios([pedido])[pedido.pk]
     ligadas = del_cuadre.facturas if del_cuadre else cuadre.ligadas(pedido)
@@ -417,6 +425,7 @@ def _pantalla_de_ligar(
             con_esta=None if ya_no_se_liga[f.pk] else c.con_esta,
             resumen=c.comparada.resumen.texto if c.comparada else None,
             ya_no_se_liga=ya_no_se_liga[f.pk],
+            tambien_encaja=tambien.get(f.pk),
             sustituye=_en_lista(sustituye.get(f.pk, [])),
         )
 

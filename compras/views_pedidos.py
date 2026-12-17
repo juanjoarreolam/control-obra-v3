@@ -268,7 +268,7 @@ def pedido(request, pk):
         "cierra": edita and emitido and bool(sus_recepciones),
         "con_pdf": elegido.numero is not None and ve_costos,
         **_pagos(request.user, elegido, ve_costos),
-        **bloque_del_cuadre(elegido, ve_costos),
+        **bloque_del_cuadre(request.user, elegido, ve_costos),
     }
     return render(request, "compras/pedido.html", contexto)
 

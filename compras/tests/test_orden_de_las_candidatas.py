@@ -531,6 +531,23 @@ def test_quien_liga_marca_dentro_del_grupo_y_la_administradora_lo_ve_sin_casilla
     assert 'type="checkbox"' not in elemento(html_de_ines, "#contenido")
 
 
+def test_dentro_del_grupo_la_fila_dice_si_otro_pedido_le_queda_mejor(client, d):
+    """El cruce con «También encaja en…» (#144): BV-1308 no se parece a ninguna línea del PE-412,
+    pero sus llaves de paso son las de otro pedido de Tubos y Conexiones Vértice en Los Olmos."""
+    d.todas()
+    otro = d.e.pedido(Linea('Llave de paso 1/2"', "3", "pz", "145.00"))
+
+    html = _pagina(client, d.marta, d)
+    grupo = _grupo(html)
+
+    assert _folios(grupo) == ["BV-1308", "BV-1309"]
+    aviso = texto(elemento(_fila(grupo, d["BV-1308"]), "[data-tambien-encaja]"))
+    assert aviso.startswith(f"También encaja en {otro.folio} (obra Los Olmos)")
+    # Control: a BV-1302 le queda mejor el PE-412, con sus $2,000.00 emparejados.
+    assert elementos(_fila(html, d["BV-1302"]), "[data-tambien-encaja]") == []
+    assert "También encaja" not in _pagina(client, d.ines, d)  # sin la leyenda, sin el aviso
+
+
 # La administradora sin rol: por pesos emparejados y antigüedad, sin la distancia ni la leyenda.
 
 
