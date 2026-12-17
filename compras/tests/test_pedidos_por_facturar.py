@@ -19,7 +19,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from compras import empresas, proveedores
+from compras import cuadre, empresas, proveedores
 from compras.models import (
     ArticuloDeLaBolsa,
     ConceptoDelComprobante,
@@ -755,3 +755,21 @@ def test_el_contador_en_un_numero_fijo_de_consultas(client, d):
     con_40, html = _consultas(client, d.renata, d.e.promotora, pestana="por_ligar")
     assert _cuenta(html) == 40
     assert con_40 == con_8
+
+
+def test_la_pestana_y_su_contador_leen_los_pedidos_una_vez(client, d, monkeypatch):
+    """La lista y el contador de la pestaña son los mismos pedidos: su falta por facturar se
+    calcula una vez por petición."""
+    calculadas = []
+    faltas_por_facturar = cuadre.faltas_por_facturar
+
+    def contadas(pedidos):
+        calculadas.append(len(pedidos))
+        return faltas_por_facturar(pedidos)
+
+    monkeypatch.setattr(cuadre, "faltas_por_facturar", contadas)
+
+    _, html = _consultas(client, d.renata, d.e.promotora)
+
+    assert len(calculadas) == 1
+    assert _cuenta(html) == len(_pedidos(html)) == 5  # control: la lista y el contador salieron

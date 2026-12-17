@@ -822,11 +822,9 @@ def test_ninguna_marca_dice_diferencia_ni_discrepancia():
     textos = [
         *(marca.value for marca in Marca),
         *(por_que.value for por_que in PorQue),
-        comparacion_por_linea.NO_VIENE_EN_ESTA_FACTURA,
-        comparacion_por_linea.NO_SE_SABE_CUANTO_QUEDA,
     ]
 
-    assert len(textos) == 18
+    assert len(textos) == 16
     assert not [t for t in textos if "diferencia" in t.lower() or "discrepancia" in t.lower()]
 
 
@@ -1050,7 +1048,7 @@ def test_cada_candidata_sola_y_el_conjunto_en_la_misma_llamada(e, pe412):
     bv1370, bv1371 = _bv1370_y_bv1371(e)
 
     sola_1370, sola_1371, juntas = comparacion_por_linea.de_varios(
-        [(pe412, [bv1370]), (pe412.pk, [bv1371.pk]), (pe412, [bv1371, bv1370])]
+        [(pe412, [bv1370]), (pe412, [bv1371]), (pe412, [bv1371, bv1370])]
     )
 
     assert _sumadas(sola_1370, bv1370) == [([2], "por importe", "dos cantidades")]
@@ -1472,7 +1470,7 @@ def test_queda_contra_lo_que_sigue_pedido(e, pe418, cantidad, marca, queda):
 
     assert _pareja(factura.conceptos[0]) == ([1], "por precio", marca)
     assert _cifras(l1)[2] == queda
-    assert (l1.emitido, l1.sigue_pedido, l1.recibido_neto) == (16, 12, 12)
+    assert (l1.linea.emitido, l1.sigue_pedido, l1.linea.recibido_neto) == (16, 12, 12)
 
 
 # Los egresos no se reparten por línea.

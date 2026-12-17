@@ -9,8 +9,8 @@ devuelve.
                                        # fijo de consultas, sean cuantos sean los pedidos, las
                                        # preguntas, las facturas, sus conceptos o las líneas
 
-`pedido` es un pedido o su pk; `se_suman`, sus facturas que se suman (las marcadas, o una
-candidata sola), como comprobantes o sus pk. Las ligadas las lee esto.
+`pedido` es un pedido; `se_suman`, sus facturas que se suman (las marcadas, o una candidata
+sola). Las ligadas las lee esto.
 
 Qué entra y en qué orden. Las líneas son las de `insumo_del_pedido.lineas_de_varios`, con lo
 emitido, lo que sigue pedido y lo recibido neto; «queda» se mide contra lo que sigue pedido (en
@@ -66,7 +66,7 @@ ni un concepto sin número) se les suman.
   importe se aleja más de `UN_PESO` de esa cantidad al precio de la línea; si no, «falta» si la
   cantidad no llega, o «igual».
 - Sin unidad segura, por el importe: «rebasa» o «falta» si se aleja más de `UN_PESO`, o «igual».
-- En una línea de un empate de un concepto de una ligada (`NO_SE_SABE_CUANTO_QUEDA`), «no se puede
+- En una línea de un empate de un concepto de una ligada («no se sabe cuánto queda»), «no se puede
   comparar» en lugar de las cuatro, salvo que el precio del concepto difiera del de la línea por más
   de `UN_CENTAVO`: entonces «precio distinto».
 
@@ -101,7 +101,7 @@ from almacen import unidades
 from almacen.unidades import normalizado
 from compras import cuadre
 from compras.insumo_del_pedido import InsumoDelPedido, lineas_de_varios
-from compras.models import Comprobante, SituacionDeLaFactura, TipoDeComprobante
+from compras.models import Comprobante, Pedido, SituacionDeLaFactura, TipoDeComprobante
 
 CERO = Decimal(0)
 UNO = Decimal(1)
@@ -119,10 +119,6 @@ ACT = "ACT"
 # El impuesto del IVA en los traslados del CFDI.
 IVA = "002"
 EXENTO = "Exento"
-
-# Lo que dice una línea, aparte de su marca.
-NO_VIENE_EN_ESTA_FACTURA = "no viene en esta factura"
-NO_SE_SABE_CUANTO_QUEDA = "no se sabe cuánto queda"
 
 
 class Marca(enum.Enum):
@@ -298,6 +294,7 @@ class LineaComparada:
     ya_facturado: Cifras = field(default_factory=lambda: Cifras(CERO, CERO))
     esta_factura: Cifras = field(default_factory=lambda: Cifras(CERO, CERO))
     queda: Cifras = field(default_factory=lambda: Cifras(CERO, CERO))
+    quedaba: Cifras = field(default_factory=lambda: Cifras(CERO, CERO))
     conceptos: tuple = field(default=(), repr=False)
     marcas: tuple[Marca, ...] = ()
     no_viene_en_esta_factura: bool = False
@@ -308,13 +305,6 @@ class LineaComparada:
     @property
     def marca(self) -> Marca | None:
         return self.marcas[0] if self.marcas else None
-
-    @property
-    def quedaba(self) -> Cifras:
-        return Cifras(
-            self.linea.sigue_pedido - self.ya_facturado.cantidad,
-            self.linea.importe_que_sigue_pedido - self.ya_facturado.importe,
-        )
 
     @property
     def conceptos_de_esta_factura(self) -> tuple:
@@ -329,32 +319,12 @@ class LineaComparada:
         return self.linea.unidad
 
     @property
-    def precio(self) -> Decimal:
-        return self.linea.precio
-
-    @property
     def sku(self) -> str:
         return self.linea.sku
 
     @property
-    def tasa_de_iva(self) -> int:
-        return self.linea.tasa_de_iva
-
-    @property
-    def emitido(self) -> Decimal:
-        return self.linea.emitido
-
-    @property
     def sigue_pedido(self) -> Decimal:
         return self.linea.sigue_pedido
-
-    @property
-    def importe_que_sigue_pedido(self) -> Decimal:
-        return self.linea.importe_que_sigue_pedido
-
-    @property
-    def recibido_neto(self) -> Decimal | None:
-        return self.linea.recibido_neto
 
 
 @dataclass(eq=False)
@@ -506,17 +476,19 @@ class Comparacion:
 # Las entradas.
 
 
-def de(pedido, se_suman: Iterable = ()) -> Comparacion:
+def de(pedido: Pedido, se_suman: Iterable[Comprobante] = ()) -> Comparacion:
     """La comparación de `pedido` con sus ligadas y `se_suman`."""
     [comparacion] = de_varios([(pedido, se_suman)])
     return comparacion
 
 
-def de_varios(preguntas: Iterable[tuple[object, Iterable]]) -> list[Comparacion]:
+def de_varios(
+    preguntas: Iterable[tuple[Pedido, Iterable[Comprobante]]],
+) -> list[Comparacion]:
     """La comparación de cada (pedido, se_suman) de `preguntas`, en su orden: cada una sola,
     sus ligadas más sus facturas. Las líneas de todos los pedidos, sus ligadas y las que se suman,
     con sus conceptos y sus impuestos, se leen juntas una sola vez."""
-    preguntas = [(_pk(pedido), [_pk(f) for f in facturas]) for pedido, facturas in preguntas]
+    preguntas = [(pedido.pk, [f.pk for f in facturas]) for pedido, facturas in preguntas]
     if not preguntas:
         return []
     pedidos = list(dict.fromkeys(pedido for pedido, _ in preguntas))
@@ -537,10 +509,6 @@ def de_varios(preguntas: Iterable[tuple[object, Iterable]]) -> list[Comparacion]
     ]
 
 
-def _pk(objeto) -> int:
-    return getattr(objeto, "pk", objeto)
-
-
 def _leer(pedidos: list[int], se_suman: set[int]) -> dict[int, Comprobante]:
     """Las ligadas de `pedidos` y las facturas `se_suman`, por pk, con `sustituida` y sus conceptos
     con sus impuestos: tres consultas."""
@@ -556,11 +524,7 @@ def _leer(pedidos: list[int], se_suman: set[int]) -> dict[int, Comprobante]:
 
 
 def _por_hora_de_ligar(factura: Comprobante) -> tuple:
-    return (factura.decidida_en or _ANTES_DE_TODO, *_por_emision(factura))
-
-
-def _por_emision(factura: Comprobante) -> tuple:
-    return (factura.fecha_emision, factura.subido_en, factura.pk)
+    return (factura.decidida_en or _ANTES_DE_TODO, *factura.antiguedad)
 
 
 _ANTES_DE_TODO = datetime.datetime.min.replace(tzinfo=datetime.UTC)
@@ -575,7 +539,7 @@ def _comparar(pedido: int, del_pedido, ligadas: list, se_suman: list) -> Compara
     ya_ligadas = {f.pk for f in ligadas}
     sumadas = sorted(
         (f for f in se_suman if f.moneda == cuadre.PESOS and f.pk not in ya_ligadas),
-        key=_por_emision,
+        key=lambda f: f.antiguedad,
     )
     de_las_ligadas = [_factura(f, lineas, ligada=True) for f in que_cuentan]
     de_las_sumadas = [_factura(f, lineas, ligada=False) for f in sumadas]
@@ -645,6 +609,7 @@ class _Linea:
             ya_facturado=self.ya.cifras(),
             esta_factura=self.esta.cifras(),
             queda=Cifras(self.queda_cantidad, self.queda_importe),
+            quedaba=self.quedaba,
             marcas=self._marcas(),
             no_viene_en_esta_factura=(
                 not self.facturas and self.queda_importe > UN_PESO and not self.no_se_sabe
@@ -654,16 +619,22 @@ class _Linea:
             facturas=frozenset(self.facturas),
         )
 
+    @property
+    def quedaba(self) -> Cifras:
+        """Lo que le quedaba antes de las que se suman: lo que sigue pedido menos lo de las
+        ligadas."""
+        return Cifras(
+            self.linea.sigue_pedido - self.ya.cantidad,
+            self.linea.importe_que_sigue_pedido - self.ya.importe,
+        )
+
     def _marcas(self) -> tuple[Marca, ...]:
         """Sobre la suma de lo que le traen las que se suman, contra lo que le quedaba antes de
         ellas, con la regla de los conceptos."""
         conceptos = self.de_esta_factura
         if not conceptos:
             return ()
-        quedaba = Cifras(
-            self.linea.sigue_pedido - self.ya.cantidad,
-            self.linea.importe_que_sigue_pedido - self.ya.importe,
-        )
+        quedaba = self.quedaba
         base = _juzgar(
             [(c, c._conversion) for c in conceptos],
             [self],

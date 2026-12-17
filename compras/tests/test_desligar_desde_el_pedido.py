@@ -622,6 +622,19 @@ def test_una_factura_que_salio_de_la_app_entre_pintar_y_desligar_da_404(client, 
     assert c["CV-1105"].situacion == SituacionDeLaFactura.POR_LIGAR
 
 
+@pytest.mark.parametrize("enviado", [None, "", "abc", "-1", "999999"])
+def test_un_pedido_enviado_que_no_se_lee_o_no_existe_da_404(client, c, enviado):
+    client.force_login(c.marta)
+    url = reverse("compras:desligar_factura", args=[c["CV-1105"].pk])
+
+    respuesta = client.post(url, {} if enviado is None else {"pedido": enviado})
+
+    assert respuesta.status_code == 404
+    assert _desligados() == []
+    # Control: con el pedido de la pantalla, la desliga.
+    assert _desligar(client, c.marta, c["CV-1105"], c["PE-412"]).status_code == 302
+
+
 # Criterio 6: «Ligadas» de la bandeja ya no desliga; enlaza a la pantalla del pedido.
 
 

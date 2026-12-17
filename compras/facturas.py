@@ -44,6 +44,9 @@ un renglón del historial de cambios, que dice si la hizo el script.
     revisar_estatus_del_pedido(pedido) -> Revision  # el de lo que lee su cuadre
     revisar_estatus_con_su_cadena(factura) -> RevisionConSuCadena  # el de ella y el de su
                                                 # cadena de sustituciones (`cuadre.cadena`)
+    revisar_estatus_de_las_marcadas(pedido, marcadas) -> RevisionDeLasMarcadas  # el de las
+                                                # marcadas de la pantalla de ligar, sus cadenas y
+                                                # los egresos que empezarían a restar
 
 Ya guardados los nuevos de una subida, se consulta su estatus en el SAT (`cfdi.estatus`), y el de
 los repetidos que nunca se consultaron, con un tiempo límite por consulta y otro para todas: lo
@@ -53,8 +56,10 @@ sustituida (`cuadre.ya_no_cuenta`) sigue donde estaba, pero no cuenta en el cuad
 
     propuestos(quien, factura) -> Propuestos    # los pedidos a los que se liga, del más parecido
                                                 # al menos, y cuántos más hay donde no liga
-    candidatas(quien, pedido) -> [Comprobante]  # las facturas que se le pueden ligar, de la más
-                                                # antigua a la más reciente, con sus conceptos
+    candidatas(quien, pedido, marcadas=()) -> [Comprobante]  # las facturas que se le pueden
+                                                # ligar, de la más antigua a la más reciente, con
+                                                # sus conceptos (y las marcadas que ya no cuentan)
+    cuantas_candidatas(quien, pedido) -> int    # cuántas son, sin leerlas: el atajo del cuadre
     ligadas_a_otros_pedidos(pedido) -> [Comprobante]  # las de su proveedor a su empresa
                                                 # ligadas a otro pedido
     con_cada_una(pedido, candidatas) -> {pk: ConEstaFactura}  # cómo quedaría el pedido con
@@ -65,17 +70,22 @@ sustituida (`cuadre.ya_no_cuenta`) sigue donde estaba, pero no cuenta en el cuad
                                                 # cada tramo en su orden
     clave_de_orden(pesos, cercania) -> (-pesos, cercanía)  # lo bien que le queda al pedido;
                                                 # la de la pantalla y la de «También encaja en…»
+    tambien_encaja(quien, pedido, candidatas, con_cada_una) -> {pk: TambienEncaja}  # el otro
+                                                # pedido que le queda mejor a cada candidata
+    ya_no_se_liga(factura) -> str               # por qué ya no se liga (cancelada o sustituida),
+                                                # o ""
     ligar(quien, factura, pedido)               # `FacturaRechazada` si no se puede
     ligar_varias(quien, pedido, facturas, huella, *, token=None) -> Ligadas  # todas o ninguna:
                                                 # `NoSeLigoNinguna`, con el motivo de cada una
     huella(cuadre) -> str                       # lo que se leyó de las cifras del pedido al pintar
     formulario_de_ligar(pedido) -> doble_envio.Formulario  # el de «Ligar facturas al pedido»
-    como_queda(falta) -> Queda                  # igual, falta o rebasa: el peso del cuadre
     marcar(quien, factura)                      # «no es de pedido», sin motivo
     regresar(quien, factura)                    # una marcada, a por ligar
     desligar(quien, factura, pedido)            # una ligada a `pedido`, a por ligar
     al_desligar(pedido, ligadas) -> {factura_pk: AlDesligar}  # lo que movería desligar cada
                                                 # una: el aviso antes de confirmar
+    lo_que_quedo(pedido) -> str                 # cómo quedó lo pagado tras desligar: el mensaje
+    como_va(documento) -> str                   # «pagada», «pagada en parte por $X» o «sin pago»
     del_pedido_cancelado(quien, pedido) -> [Comprobante]  # sus ligadas, a por ligar; la llama
                                                 # `pedidos.cancelar`
 
@@ -770,9 +780,6 @@ def _pregunta(comprobante: Comprobante) -> estatus.Pregunta:
 
 # Ligar.
 
-# Hasta un peso de diferencia, la factura es igual a lo que falta facturar: el peso del cuadre.
-UN_PESO = cuadre.UN_PESO
-
 # Los pedidos a los que se liga una factura: los emitidos (con folio) y los cerrados.
 PEDIDOS_QUE_SE_LIGAN = bandeja.PEDIDOS_QUE_SE_LIGAN
 
@@ -879,8 +886,7 @@ def ligar_varias(
         bandeja.visibles(quien).filter(pk__in=[f.pk for f in tomadas]).values_list("pk", flat=True)
     )
     en_orden = sorted(
-        cuadre.con_sustituta(f for f in tomadas if f.pk in que_ve),
-        key=lambda f: (f.fecha_emision, f.subido_en, f.pk),
+        cuadre.con_sustituta(f for f in tomadas if f.pk in que_ve), key=lambda f: f.antiguedad
     )
     motivos = [
         Motivo(motivo, f, f.sustituida_por)
@@ -1270,30 +1276,22 @@ def _emisor(factura: Comprobante) -> str:
 
 
 class Ajuste(models.TextChoices):
-    """Cómo quedaría un pedido con la factura, de lo que le falta facturar."""
+    """Cómo quedaría un pedido con la factura, de lo que le falta facturar: cómo quedaría su falta
+    por facturar (`cuadre.como_queda`), salvo en otra moneda."""
 
-    IGUAL = "igual", "Igual"  # lo cubre, a un peso (`UN_PESO`)
+    IGUAL = "igual", "Igual"  # lo cubre, a un peso hacia los dos lados
     PARCIAL = "parcial", "Parcial"  # aún faltaría
     REBASA = "rebasa", "Rebasa"
     OTRA_MONEDA = "otra_moneda", "En otra moneda"  # no es en pesos: no se compara
 
 
-class Queda(models.TextChoices):
-    """Cómo queda la falta por facturar de un pedido, con el peso del cuadre hacia los dos lados
-    (`como_queda`): lo dicen el mensaje después de ligar, el botón de ligar y la suma de lo
-    marcado."""
-
-    IGUAL = "igual", "Igual"  # a lo más `UN_PESO` hacia un lado o el otro, con los bordes
-    FALTA = "falta", "Falta"  # aún falta más de un peso
-    REBASA = "rebasa", "Rebasa"  # lo facturado la rebasa por más de un peso
-
-
-def como_queda(falta: Decimal) -> Queda:
-    """Cómo queda una falta por facturar (`cuadre.Cuadre.falta_por_facturar`): igual a lo más
-    `UN_PESO` hacia un lado o el otro, incluidos los dos bordes; fuera, falta o rebasa."""
-    if abs(falta) <= UN_PESO:
-        return Queda.IGUAL
-    return Queda.FALTA if falta > 0 else Queda.REBASA
+# Cómo quedaría la falta por facturar (`cuadre.como_queda`), en la tabla «Pedidos a {proveedor}» y
+# en la leyenda «Con esta factura».
+_AJUSTE = {
+    cuadre.Queda.IGUAL: Ajuste.IGUAL,
+    cuadre.Queda.FALTA: Ajuste.PARCIAL,
+    cuadre.Queda.REBASA: Ajuste.REBASA,
+}
 
 
 @dataclass(frozen=True)
@@ -1359,18 +1357,28 @@ def candidatas(quien, pedido: Pedido, marcadas: Iterable[int] = ()) -> list[Comp
     precargados y con `sustituida_por` (`cuadre.con_sustituta`). Tres consultas, sean cuantas
     sean."""
     leidas = cuadre.con_sustituta(
-        bandeja.visibles(quien)
-        .filter(
-            ~cuadre.ya_no_cuentan() | models.Q(pk__in=list(marcadas)),
-            tipo=TipoDeComprobante.FACTURA,
-            situacion=SituacionDeLaFactura.POR_LIGAR,
-            empresa=pedido.empresa_id,
-            rfc_emisor=pedido.proveedor.rfc,
-        )
+        _las_candidatas(quien, pedido, marcadas)
         .prefetch_related("conceptos")
-        .order_by("fecha_emision", "subido_en", "pk")
+        .order_by(*Comprobante.POR_ANTIGUEDAD)
     )
     return sorted(leidas, key=lambda f: f.moneda != cuadre.PESOS)  # estable: conserva la antigüedad
+
+
+def cuantas_candidatas(quien, pedido: Pedido) -> int:
+    """Cuántas `candidatas` tiene `pedido` para `quien`, sin leerlas: la N del atajo «Ligar
+    facturas (N por ligar)» del cuadre. Una consulta."""
+    return _las_candidatas(quien, pedido).count()
+
+
+def _las_candidatas(quien, pedido: Pedido, marcadas: Iterable[int] = ()) -> models.QuerySet:
+    """Las facturas de `candidatas`, sin orden ni conceptos."""
+    return bandeja.visibles(quien).filter(
+        ~cuadre.ya_no_cuentan() | models.Q(pk__in=list(marcadas)),
+        tipo=TipoDeComprobante.FACTURA,
+        situacion=SituacionDeLaFactura.POR_LIGAR,
+        empresa=pedido.empresa_id,
+        rfc_emisor=pedido.proveedor.rfc,
+    )
 
 
 @dataclass(frozen=True)
@@ -1391,17 +1399,27 @@ class ConEstaFactura:
 
     @property
     def como(self) -> Ajuste:
-        """Igual a un peso o menos de cero, hacia arriba o hacia abajo (`UN_PESO`); si no, parcial
-        si aún faltaría y rebasa si sobraría."""
-        if abs(self.falta_por_facturar) <= UN_PESO:
-            return Ajuste.IGUAL
-        return Ajuste.PARCIAL if self.falta_por_facturar > 0 else Ajuste.REBASA
+        """Igual si la falta que quedaría está a un peso o menos de cero, hacia arriba o hacia abajo
+        (`cuadre.como_queda`); si no, parcial si aún faltaría y rebasa si sobraría."""
+        return _AJUSTE[cuadre.como_queda(self.falta_por_facturar)]
 
     @property
     def cuanto(self) -> Decimal:
         """La falta que quedaría, sin signo: lo que aún faltaría o en cuánto rebasaría. Es su
         cercanía: lo cerca que deja la falta por facturar de cero."""
         return abs(self.falta_por_facturar)
+
+    @property
+    def leyenda(self) -> str:
+        """«igual», «parcial: faltarían $X» o «rebasa por $X»: lo que dicen su fila y «También
+        encaja en…»."""
+        match self.como:
+            case Ajuste.IGUAL:
+                return "igual"
+            case Ajuste.PARCIAL:
+                return f"parcial: faltarían {pesos(self.cuanto)}"
+            case _:
+                return f"rebasa por {pesos(self.cuanto)}"
 
 
 def con_cada_una(pedido: Pedido, candidatas: list[Comprobante]) -> dict[int, ConEstaFactura]:
@@ -1465,12 +1483,12 @@ def en_tres_tramos(
         EnSuTramo(f, comparacion.factura(f), con_cada.get(f.pk))
         for f, comparacion in zip(en_pesos, comparaciones, strict=True)
     ]
-    en_su_tramo.sort(key=lambda c: (*_clave_en_el_pedido(c), *_antiguedad(c)))
+    en_su_tramo.sort(key=lambda c: (*_clave_en_el_pedido(c), *c.factura.antiguedad))
     otra_moneda = [EnSuTramo(f, None, None) for f in candidatas if f.moneda != cuadre.PESOS]
     return EnTresTramos(
         se_parecen=[c for c in en_su_tramo if c.comparada.se_parece],
         no_se_parecen=[c for c in en_su_tramo if not c.comparada.se_parece],
-        otra_moneda=sorted(otra_moneda, key=_antiguedad),
+        otra_moneda=sorted(otra_moneda, key=lambda c: c.factura.antiguedad),
     )
 
 
@@ -1481,11 +1499,6 @@ def _clave_en_el_pedido(candidata: EnSuTramo) -> tuple[Decimal, Decimal]:
     return clave_de_orden(
         candidata.comparada.cifra_de_orden, con_esta.cuanto if con_esta else Decimal(0)
     )
-
-
-def _antiguedad(candidata: EnSuTramo) -> tuple:
-    factura = candidata.factura
-    return (factura.fecha_emision, factura.subido_en, factura.pk)
 
 
 def clave_de_orden(pesos: Decimal, cercania: Decimal) -> tuple[Decimal, Decimal]:
@@ -1587,10 +1600,6 @@ def _propuesto(factura: Comprobante, pedido: Pedido, ya_facturado: Decimal) -> P
     if factura.moneda != cuadre.PESOS:
         return Propuesto(pedido, total, ya_facturado, Ajuste.OTRA_MONEDA, None)
     diferencia = factura.importe_con_iva - (total - ya_facturado)
-    if abs(diferencia) <= UN_PESO:
-        como = Ajuste.IGUAL
-    elif diferencia < 0:
-        como = Ajuste.PARCIAL
-    else:
-        como = Ajuste.REBASA
+    # Lo que aún faltaría facturar con ella es la diferencia con el signo al revés.
+    como = _AJUSTE[cuadre.como_queda(-diferencia)]
     return Propuesto(pedido, total, ya_facturado, como, diferencia)
