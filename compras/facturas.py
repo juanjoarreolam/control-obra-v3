@@ -53,8 +53,10 @@ sustituida (`cuadre.ya_no_cuenta`) sigue donde estaba, pero no cuenta en el cuad
 
     propuestos(quien, factura) -> Propuestos    # los pedidos a los que se liga, del más parecido
                                                 # al menos, y cuántos más hay donde no liga
-    candidatas(quien, pedido) -> [Comprobante]  # las facturas que se le pueden ligar, de la más
-                                                # antigua a la más reciente, con sus conceptos
+    candidatas(quien, pedido, marcadas=()) -> [Comprobante]  # las facturas que se le pueden
+                                                # ligar, de la más antigua a la más reciente, con
+                                                # sus conceptos (y las marcadas que ya no cuentan)
+    cuantas_candidatas(quien, pedido) -> int    # cuántas son, sin leerlas: el atajo del cuadre
     ligadas_a_otros_pedidos(pedido) -> [Comprobante]  # las de su proveedor a su empresa
                                                 # ligadas a otro pedido
     con_cada_una(pedido, candidatas) -> {pk: ConEstaFactura}  # cómo quedaría el pedido con
@@ -1347,18 +1349,28 @@ def candidatas(quien, pedido: Pedido, marcadas: Iterable[int] = ()) -> list[Comp
     precargados y con `sustituida_por` (`cuadre.con_sustituta`). Tres consultas, sean cuantas
     sean."""
     leidas = cuadre.con_sustituta(
-        bandeja.visibles(quien)
-        .filter(
-            ~cuadre.ya_no_cuentan() | models.Q(pk__in=list(marcadas)),
-            tipo=TipoDeComprobante.FACTURA,
-            situacion=SituacionDeLaFactura.POR_LIGAR,
-            empresa=pedido.empresa_id,
-            rfc_emisor=pedido.proveedor.rfc,
-        )
+        _las_candidatas(quien, pedido, marcadas)
         .prefetch_related("conceptos")
         .order_by("fecha_emision", "subido_en", "pk")
     )
     return sorted(leidas, key=lambda f: f.moneda != cuadre.PESOS)  # estable: conserva la antigüedad
+
+
+def cuantas_candidatas(quien, pedido: Pedido) -> int:
+    """Cuántas `candidatas` tiene `pedido` para `quien`, sin leerlas: la N del atajo «Ligar
+    facturas (N por ligar)» del cuadre. Una consulta."""
+    return _las_candidatas(quien, pedido).count()
+
+
+def _las_candidatas(quien, pedido: Pedido, marcadas: Iterable[int] = ()) -> models.QuerySet:
+    """Las facturas de `candidatas`, sin orden ni conceptos."""
+    return bandeja.visibles(quien).filter(
+        ~cuadre.ya_no_cuentan() | models.Q(pk__in=list(marcadas)),
+        tipo=TipoDeComprobante.FACTURA,
+        situacion=SituacionDeLaFactura.POR_LIGAR,
+        empresa=pedido.empresa_id,
+        rfc_emisor=pedido.proveedor.rfc,
+    )
 
 
 @dataclass(frozen=True)
