@@ -58,8 +58,10 @@ sustituida (`cuadre.ya_no_cuenta`) sigue donde estaba, pero no cuenta en el cuad
     con_cada_una(pedido, candidatas) -> {pk: ConEstaFactura}  # cómo quedaría el pedido con
                                                 # cada candidata en pesos sola («Con esta
                                                 # factura»)
-    por_cercania(candidatas, con_cada_una) -> [Comprobante]  # de la que deja la falta por
-                                                # facturar más cerca de cero a la más lejana
+    en_tres_tramos(pedido, candidatas, con_la_falta=) -> EnTresTramos  # las que se parecen a
+                                                # alguna línea, las que no y las de otra moneda,
+                                                # cada tramo en su orden
+    clave_de_orden(comparada, con_esta) -> (-pesos, cercanía)  # lo bien que le queda al pedido
     ligar(quien, factura, pedido)               # `FacturaRechazada` si no se puede
     marcar(quien, factura)                      # «no es de pedido», sin motivo
     regresar(quien, factura)                    # una marcada, a por ligar
@@ -105,7 +107,7 @@ from django.utils import timezone
 import archivos
 from archivos import turno
 from cfdi import estatus, lector
-from compras import acceso, bandeja, cuadre, pedidos, proveedores, rfc
+from compras import acceso, bandeja, comparacion_por_linea, cuadre, pedidos, proveedores, rfc
 from compras.models import (
     CfdiRelacionado,
     Comprobante,
@@ -1032,20 +1034,75 @@ def con_cada_una(pedido: Pedido, candidatas: list[Comprobante]) -> dict[int, Con
     return {pk: ConEstaFactura.de(quedarian[s]) for pk, s in supuestos.items()}
 
 
-def por_cercania(
-    candidatas: list[Comprobante], con_cada_una: dict[int, ConEstaFactura]
-) -> list[Comprobante]:
-    """`candidatas`, de la que deja la falta por facturar más cerca de cero a la que la deja más
-    lejos (`ConEstaFactura.cuanto`, de `con_cada_una`) y, a la misma cercanía, de la más antigua a
-    la más reciente, por fecha de emisión, de subida y pk. Las que no vienen en `con_cada_una` (las
-    de otra moneda) van al final, también de la más antigua a la más reciente."""
+@dataclass(frozen=True)
+class EnSuTramo:
+    """Una candidata en su lugar: su comparación sola contra las ligadas
+    (`comparacion_por_linea.FacturaComparada`, con su resumen y su cifra de orden) y su leyenda
+    «Con esta factura» (`ConEstaFactura`). Las dos son None en otra moneda, que no se compara; la
+    leyenda también, a quien no ve la falta por facturar."""
 
-    def clave(factura: Comprobante):
-        con_esta = con_cada_una.get(factura.pk)
-        cercania = (0, con_esta.cuanto) if con_esta else (1, Decimal(0))
-        return (*cercania, factura.fecha_emision, factura.subido_en, factura.pk)
+    factura: Comprobante
+    comparada: comparacion_por_linea.FacturaComparada | None
+    con_esta: ConEstaFactura | None
 
-    return sorted(candidatas, key=clave)
+
+@dataclass(frozen=True)
+class EnTresTramos:
+    """Las candidatas de un pedido en sus tres tramos, cada uno en su orden: las en pesos que se
+    parecen a alguna línea (con una pareja, un empate o un anticipo del proveedor, aunque sumen $0,
+    como la factura repetida), las en pesos que no se parecen a ninguna (el grupo «No se parecen a
+    ninguna línea») y las de otra moneda."""
+
+    se_parecen: list[EnSuTramo]
+    no_se_parecen: list[EnSuTramo]
+    otra_moneda: list[EnSuTramo]
+
+    @property
+    def todas(self) -> list[EnSuTramo]:
+        return self.se_parecen + self.no_se_parecen + self.otra_moneda
+
+
+def en_tres_tramos(
+    pedido: Pedido, candidatas: list[Comprobante], *, con_la_falta: bool
+) -> EnTresTramos:
+    """`candidatas` de `pedido` en sus tres tramos (`EnTresTramos`). Cada una en pesos se compara
+    sola contra las ligadas, nunca contra otras candidatas (`comparacion_por_linea.de_varios`), y
+    las de pesos van por `clave_de_orden` y luego de la más antigua a la más reciente, por fecha de
+    emisión, de subida y pk. Con `con_la_falta` (quien ve costos en la obra del pedido), cada una
+    lleva su leyenda (`con_cada_una`) y su cercanía entra al orden; sin ella, a los mismos pesos
+    emparejados va primero la más antigua. Las de otra moneda, de la más antigua a la más reciente.
+    Consultas fijas, sean cuantas sean las candidatas: las de la comparación y, con la falta, las de
+    `con_cada_una`."""
+    en_pesos = [f for f in candidatas if f.moneda == cuadre.PESOS]
+    comparaciones = comparacion_por_linea.de_varios([(pedido, [f]) for f in en_pesos])
+    con_cada = con_cada_una(pedido, en_pesos) if con_la_falta else {}
+    en_su_tramo = [
+        EnSuTramo(f, comparacion.factura(f), con_cada.get(f.pk))
+        for f, comparacion in zip(en_pesos, comparaciones, strict=True)
+    ]
+    en_su_tramo.sort(key=lambda c: (*clave_de_orden(c.comparada, c.con_esta), *_antiguedad(c)))
+    otra_moneda = [EnSuTramo(f, None, None) for f in candidatas if f.moneda != cuadre.PESOS]
+    return EnTresTramos(
+        se_parecen=[c for c in en_su_tramo if c.comparada.se_parece],
+        no_se_parecen=[c for c in en_su_tramo if not c.comparada.se_parece],
+        otra_moneda=sorted(otra_moneda, key=_antiguedad),
+    )
+
+
+def clave_de_orden(
+    comparada: comparacion_por_linea.FacturaComparada, con_esta: ConEstaFactura | None
+) -> tuple[Decimal, Decimal]:
+    """Lo bien que le queda una factura en pesos a un pedido, de menor (mejor) a mayor: primero
+    sus pesos emparejados, de más a menos (`FacturaComparada.cifra_de_orden`: los pesos sin IVA de
+    sus conceptos con pareja, con tope en lo que le queda a su línea); a los mismos pesos, la que
+    deja la falta por facturar más cerca de cero (`ConEstaFactura.cuanto`, con los egresos que
+    empezarían a restar con ella sola). Sin `con_esta` (a quien no ve la falta), solo los pesos."""
+    return (-comparada.cifra_de_orden, con_esta.cuanto if con_esta else Decimal(0))
+
+
+def _antiguedad(candidata: EnSuTramo) -> tuple:
+    factura = candidata.factura
+    return (factura.fecha_emision, factura.subido_en, factura.pk)
 
 
 def _propuesto(factura: Comprobante, pedido: Pedido, ya_facturado: Decimal) -> Propuesto:

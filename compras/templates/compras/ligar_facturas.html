@@ -4,7 +4,7 @@
 {% block titulo %}Ligar facturas al pedido {{ pedido.folio }} · {{ obra.nombre }} · Control de Obra{% endblock %}
 
 {% block contenido %}
-  {% comment %}«Ligar facturas al pedido» (`views_facturas.ligar_facturas`): habla de líneas del pedido y de conceptos de la factura, con el verbo «ligar». Los montos del pedido (`cuadre`) solo llegan a quien ve costos en su obra; las candidatas y las ligadas, con sus importes, a todos los que la abren. Las casillas, solo a quien liga (`liga`). La leyenda «Con esta factura» (`c.con_esta`), solo a quien ve costos y en las de pesos.{% endcomment %}
+  {% comment %}«Ligar facturas al pedido» (`views_facturas.ligar_facturas`): habla de líneas del pedido y de conceptos de la factura, con el verbo «ligar». Los montos del pedido (`cuadre`) solo llegan a quien ve costos en su obra; las candidatas y las ligadas, con sus importes, a todos los que la abren. Las casillas, solo a quien liga (`liga`). La leyenda «Con esta factura» (`c.con_esta`), solo a quien ve costos y en las de pesos. Las candidatas van en tres tramos (`facturas.en_tres_tramos`): las que se parecen a alguna línea, el grupo plegado «No se parecen a ninguna línea» (abierto si trae una marcada o desplegada) y las de otra moneda; cada fila, en `compras/_candidata_a_ligar.html`.{% endcomment %}
   <header class="cabecera">
     <nav aria-label="Ruta">
       <ol class="migas" data-migas>
@@ -48,66 +48,24 @@
         <h2 id="candidatas">Facturas por ligar de {{ pedido.proveedor }} <span class="seccion__cuenta">{{ candidatas|length }}</span></h2>
       </div>
       {% if liga %}<form method="get" action="{% url 'compras:ligar_facturas' pedido.pk %}" data-seleccion>{% for pk in desplegadas %}<input type="hidden" name="desplegada" value="{{ pk }}">{% endfor %}{% endif %}
-      <ul class="historial ligar__candidatas">
-        {% for c in candidatas %}
-          {% with f=c.factura %}
-            <li data-candidata="{{ f.pk }}"{% if c.desplegada %} data-desplegada{% endif %}>
-              <div class="ligar__fila" data-fila>
-                {% if liga %}<input type="checkbox" name="marcada" value="{{ f.pk }}" aria-label="Marcar {{ f.folio_mostrado }}"{% if c.marcada %} checked{% endif %} data-casilla>{% endif %}
-                <span class="folio" data-folio>{{ f.folio_mostrado }}</span>
-                · <span data-fecha>{{ f.fecha_emision|date:"j M Y" }}</span>
-                · <span data-importe>{% include "compras/_monto_del_cfdi.html" with monto=f.importe_con_iva moneda=f.moneda %}</span>
-                {% if not f.estatus_sin_novedad %}<span data-estatus>{% include "compras/_estatus_en_el_sat.html" with estatus=f.estatus cancelado=f.cancelado sin_novedad=f.estatus_sin_novedad %}</span>{% endif %}
-                {% if c.con_esta %}{% with con=c.con_esta %}
-                  · <span data-con-esta-factura>Con esta factura: <span class="bandeja__ajuste bandeja__ajuste--{{ con.como }}" data-ajuste="{{ con.como }}">{% if con.como == "igual" %}igual{% elif con.como == "parcial" %}parcial: faltarían {{ con.cuanto|pesos }}{% else %}rebasa por {{ con.cuanto|pesos }}{% endif %}</span>{% if con.empiezan_a_restar %}, <span data-egresos-con-esta>con {% if con.empiezan_a_restar|length == 1 %}el egreso{% else %}los egresos{% endif %} {% for x in con.empiezan_a_restar %}{% if not forloop.first %}{% if forloop.last %} y {% else %}, {% endif %}{% endif %}{{ x.egreso.folio_mostrado }} de {{ x.importe|pesos }}{% endfor %}</span>{% endif %}</span>
-                  {% for x in con.incompletos %}<span class="ligar__nota" data-egreso-incompleto>{{ x.egreso.folio_mostrado }} de {{ x.importe|pesos }} empezaría a restar si {% if x.le_faltan|length == 1 %}se liga{% else %}se ligan{% endif %} también {% for o in x.le_faltan %}{% if not forloop.first %}{% if forloop.last %} y {% else %}, {% endif %}{% endif %}{{ o.folio_mostrado }}{% endfor %}</span>{% endfor %}
-                {% endwith %}{% endif %}
-                <a href="{{ c.alternar }}" data-desplegar>{% if c.desplegada %}Ocultar sus conceptos{% else %}Ver sus conceptos{% endif %}</a>
-              </div>
-              {% if f.emisor_en_el_69b %}{% include "compras/_aviso_del_69b.html" %}{% endif %}
-              {% if c.desplegada %}
-                <div class="ligar__cuerpo" data-cuerpo>
-                  <h3>Conceptos de la factura</h3>
-                  <div class="tabla tabla--renglones">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th scope="col">Número de identificación</th>
-                          <th scope="col">Descripción</th>
-                          <th scope="col" class="numero">Cantidad</th>
-                          <th scope="col" class="numero">Valor unitario</th>
-                          <th scope="col" class="numero">Importe sin IVA</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {% for concepto in f.conceptos.all %}
-                          <tr data-concepto>
-                            <td data-de-concepto="no_identificacion">{{ concepto.no_identificacion }}</td>
-                            <td data-de-concepto="descripcion">{{ concepto.descripcion }}</td>
-                            <td class="numero" data-de-concepto="cantidad">{{ concepto.cantidad|cifra }} {{ concepto.unidad|default:concepto.clave_unidad }}</td>
-                            <td class="numero" data-de-concepto="valor_unitario">{% include "compras/_monto_del_cfdi.html" with monto=concepto.valor_unitario moneda=f.moneda %}</td>
-                            <td class="numero" data-de-concepto="importe">{% include "compras/_monto_del_cfdi.html" with monto=concepto.importe moneda=f.moneda %}</td>
-                          </tr>
-                        {% endfor %}
-                      </tbody>
-                    </table>
-                  </div>
-                  <dl class="propiedades" data-pie>
-                    <dt>Subtotal</dt><dd data-dato="subtotal">{% include "compras/_monto_del_cfdi.html" with monto=f.subtotal moneda=f.moneda %}</dd>
-                    <dt>Descuento</dt><dd data-dato="descuento">{% include "compras/_monto_del_cfdi.html" with monto=f.descuento moneda=f.moneda %}</dd>
-                    <dt>IVA</dt><dd data-dato="iva">{% include "compras/_monto_del_cfdi.html" with monto=f.trasladados moneda=f.moneda %}</dd>
-                    <dt>Total</dt><dd data-dato="total">{% include "compras/_monto_del_cfdi.html" with monto=f.importe_con_iva moneda=f.moneda %}</dd>
-                    {% if f.total != f.importe_con_iva %}
-                      <dt>Retenciones</dt><dd data-dato="retenciones">{% include "compras/_monto_del_cfdi.html" with monto=f.retenidos moneda=f.moneda %}</dd>
-                      <dt>Total de la factura</dt><dd data-dato="total_de_la_factura">{% include "compras/_monto_del_cfdi.html" with monto=f.total moneda=f.moneda %}</dd>
-                    {% endif %}
-                  </dl>
-                </div>
-              {% endif %}
-            </li>
-          {% endwith %}
-        {% endfor %}
-      </ul>
+      {% if se_parecen %}
+        <ul class="historial ligar__candidatas" data-se-parecen>
+          {% for c in se_parecen %}{% include "compras/_candidata_a_ligar.html" %}{% endfor %}
+        </ul>
+      {% endif %}
+      {% if no_se_parecen %}
+        <details class="ligar__grupo" data-no-se-parecen{% if abre_el_grupo %} open{% endif %}>
+          <summary data-cuantas>No se parecen a ninguna línea ({{ no_se_parecen|length }})</summary>
+          <ul class="historial ligar__candidatas">
+            {% for c in no_se_parecen %}{% include "compras/_candidata_a_ligar.html" %}{% endfor %}
+          </ul>
+        </details>
+      {% endif %}
+      {% if otra_moneda %}
+        <ul class="historial ligar__candidatas" data-en-otra-moneda>
+          {% for c in otra_moneda %}{% include "compras/_candidata_a_ligar.html" %}{% endfor %}
+        </ul>
+      {% endif %}
       {% if liga %}</form>{% endif %}
     </section>
   {% endif %}

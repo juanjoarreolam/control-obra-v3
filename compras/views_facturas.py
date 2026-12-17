@@ -26,10 +26,14 @@ llegan a quien ve costos en su obra; las facturas, con sus importes y sus concep
 la abren, como en la bandeja. Las candidatas son las que quien mira ve en la bandeja
 (`facturas.candidatas`). A quien ve costos en la obra del pedido, cada candidata en pesos le dice
 cómo quedaría la falta por facturar si se ligara sola, con los egresos que empezarían a restar
-(«Con esta factura»: `facturas.con_cada_una`), y las candidatas van de la que la deja más cerca de
-cero a la más lejana (`facturas.por_cercania`); a los demás, de la más antigua a la más reciente.
-Las de otra moneda van al final. La selección viaja en la dirección: `marcada` y `desplegada`,
-cada una repetida por factura; las que no son candidatas se ignoran.
+(«Con esta factura»: `facturas.con_cada_una`). Las candidatas van en tres tramos
+(`facturas.en_tres_tramos`): las en pesos que se parecen a alguna línea, por sus pesos emparejados
+y, a quien ve costos, por cercanía a la falta por facturar; el grupo plegado «No se parecen a
+ninguna línea», abierto si trae una marcada o desplegada; y las de otra moneda. Cada candidata en
+pesos dice el resumen de su comparación sola contra las ligadas, también al administrador sin rol
+en la obra: no lleva cifras del pedido. Una marcada sale desplegada. La selección viaja en la
+dirección: `marcada` y `desplegada`, cada una repetida por factura; las que no son candidatas se
+ignoran.
 
 La entrada del script (ADR 0025) sube como «Subir facturas», sin sesión: con el token en la
 cabecera `Authorization: Bearer …`, y contesta en JSON. Un envío sin archivos es la pregunta del
@@ -129,22 +133,27 @@ def bandeja(request):
 
 @dataclass(frozen=True)
 class _Candidata:
-    """Una candidata en la pantalla de ligar: si va marcada y desplegada, y la dirección que la
-    despliega o la pliega sin tocar lo demás de la selección (`alternar`)."""
+    """Una candidata en la pantalla de ligar: si va marcada y desplegada (una marcada sale
+    desplegada), y la dirección que la despliega o la pliega sin tocar lo demás de la selección
+    (`alternar`; None en una marcada, que no se pliega)."""
 
     factura: Comprobante
     marcada: bool
     desplegada: bool
-    alternar: str
+    alternar: str | None
     # Su leyenda «Con esta factura», solo en pesos y a quien ve costos en la obra del pedido.
     con_esta: facturas.ConEstaFactura | None
+    # El resumen de su comparación sola contra las ligadas; None en otra moneda.
+    resumen: str | None
 
 
 def ligar_facturas(request, pk):
     """«Ligar facturas al pedido»: su encabezado (con los montos, solo a quien ve costos en su
-    obra), sus candidatas (`facturas.candidatas`), plegadas salvo las desplegadas (a quien ve
-    costos, con su leyenda «Con esta factura» y por cercanía), y todas sus ligadas, también las que
-    ya no cuentan. Con `?marcada=` y `?desplegada=`, la selección."""
+    obra), sus candidatas (`facturas.candidatas`) en sus tres tramos (`facturas.en_tres_tramos`),
+    plegadas salvo las marcadas y las desplegadas, cada una con el resumen de su comparación (a
+    quien ve costos, también con su leyenda «Con esta factura»), y todas sus ligadas, también las
+    que ya no cuentan. Con `?marcada=` y `?desplegada=`, la selección; marcar no mueve ninguna
+    fila."""
     quien = request.user
     pedido = get_object_or_404(
         Pedido.objects.select_related("obra", "proveedor", "empresa").filter(
@@ -157,15 +166,33 @@ def ligar_facturas(request, pk):
         raise Http404  # sin rol en la obra: como si no existiera
     liga = acceso.LIGAR_AL_PEDIDO.exigir(quien, obra)
     ve_costos = puede(quien, Accion.VER_COSTOS, obra)
-    candidatas = facturas.candidatas(quien, pedido)
     # La leyenda y la cercanía salen de la falta por facturar, un monto del pedido: solo a quien
-    # ve costos en su obra. A los demás, por antigüedad.
-    con_cada_una = facturas.con_cada_una(pedido, candidatas) if ve_costos else {}
-    if ve_costos:
-        candidatas = facturas.por_cercania(candidatas, con_cada_una)
+    # ve costos en su obra. A los demás, por pesos emparejados y antigüedad.
+    tramos = facturas.en_tres_tramos(
+        pedido, facturas.candidatas(quien, pedido), con_la_falta=ve_costos
+    )
+    candidatas = [c.factura for c in tramos.todas]
     # Las que no son candidatas no se pintan ni viajan en las ligas: solo se recorren candidatas.
     marcadas = set(enviados.enteros(request.GET.getlist("marcada")))
     desplegadas = set(enviados.enteros(request.GET.getlist("desplegada")))
+
+    def en_la_pantalla(c: facturas.EnSuTramo) -> _Candidata:
+        f = c.factura
+        marcada = f.pk in marcadas
+        return _Candidata(
+            factura=f,
+            marcada=marcada,
+            desplegada=marcada or f.pk in desplegadas,
+            alternar=None
+            if marcada
+            else _con_la_seleccion(
+                pedido, candidatas, marcadas, desplegadas.symmetric_difference({f.pk})
+            ),
+            con_esta=c.con_esta,
+            resumen=c.comparada.resumen.texto if c.comparada else None,
+        )
+
+    no_se_parecen = [en_la_pantalla(c) for c in tramos.no_se_parecen]
     del_cuadre = cuadre.de(pedido) if ve_costos else None
     contexto = {
         "pedido": pedido,
@@ -176,18 +203,12 @@ def ligar_facturas(request, pk):
         # Los montos del pedido ni siquiera llegan a la plantilla de quien no ve costos.
         "cuadre": del_cuadre,
         "ligadas": del_cuadre.facturas if del_cuadre else cuadre.ligadas(pedido),
-        "candidatas": [
-            _Candidata(
-                factura=f,
-                marcada=f.pk in marcadas,
-                desplegada=f.pk in desplegadas,
-                alternar=_con_la_seleccion(
-                    pedido, candidatas, marcadas, desplegadas.symmetric_difference({f.pk})
-                ),
-                con_esta=con_cada_una.get(f.pk),
-            )
-            for f in candidatas
-        ],
+        "candidatas": candidatas,
+        "se_parecen": [en_la_pantalla(c) for c in tramos.se_parecen],
+        "no_se_parecen": no_se_parecen,
+        # El grupo sale abierto si trae alguna marcada o desplegada.
+        "abre_el_grupo": any(c.desplegada for c in no_se_parecen),
+        "otra_moneda": [en_la_pantalla(c) for c in tramos.otra_moneda],
         "desplegadas": [f.pk for f in candidatas if f.pk in desplegadas],
     }
     return render(request, "compras/ligar_facturas.html", contexto)
