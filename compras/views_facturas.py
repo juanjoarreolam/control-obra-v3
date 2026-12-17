@@ -895,11 +895,8 @@ def tomar_sku(request, pk):
     pareja de un concepto de una ligada, lo avisa."""
     quien = request.user
     pedido, _ = _pedido_que_se_liga(quien, pk, envia=True)
-    pares: list[tuple[str, object]] = [
-        ("marcada", m) for m in enviados.enteros(request.POST.getlist("marcada"))
-    ] + [("desplegada", d) for d in enviados.enteros(request.POST.getlist("desplegada"))]
-    if request.POST.get("lineas") == "todas":
-        pares.append(("lineas", "todas"))
+    marcadas = set(enviados.enteros(request.POST.getlist("marcada")))
+    desplegadas = set(enviados.enteros(request.POST.getlist("desplegada")))
     try:
         tomado = tomar_el_sku.tomar(
             quien, pedido, request.POST.get("insumo", ""), request.POST.get("sku", "")
@@ -920,7 +917,15 @@ def tomar_sku(request, pk):
                 f"Con el SKU nuevo cambió la pareja de un concepto de {de_la} {folios}. "
                 f"{LAS_CIFRAS_CAMBIARON}",
             )
-    return redirect(_en_la_pantalla(pedido, pares))
+    return redirect(
+        _con_la_seleccion(
+            pedido,
+            facturas.candidatas(quien, pedido, marcadas),
+            marcadas,
+            desplegadas,
+            todas=request.POST.get("lineas") == "todas",
+        )
+    )
 
 
 def _404_si_salio_de_la_app(accion):
@@ -986,8 +991,10 @@ def desligar_factura(request, pk):
     si el pedido no se liga. La factura, entre las que ve en la bandeja (404 si no). Si ya no está
     ligada a ese pedido, lo dice sin tocar nada (`facturas.desligar`): también el segundo envío,
     que no se protege contra el doble envío (ADR 0032)."""
-    pedido = _pedido_de_la_pantalla(request.user, request.POST.get("pedido"))
-    acceso.LIGAR_AL_PEDIDO.exigir(request.user, pedido.obra, envia=True)
+    del_pedido = enviados.entero(request.POST.get("pedido"))
+    if del_pedido is None:
+        raise Http404
+    pedido, _ = _pedido_que_se_liga(request.user, del_pedido, envia=True)
     factura = get_object_or_404(bandeja_de_facturas.visibles(request.user), pk=pk)
     folio = factura.folio_mostrado
     try:
@@ -997,22 +1004,6 @@ def desligar_factura(request, pk):
     else:
         messages.success(request, f"Desligaste {folio}: {facturas.lo_que_quedo(pedido)}")
     return redirect("compras:ligar_facturas", pedido.pk)
-
-
-def _pedido_de_la_pantalla(quien, enviado: str | None) -> Pedido:
-    """El pedido de la pantalla «Ligar facturas al pedido» desde la que se envía, con su obra: 404
-    si no hay, si no se liga (ni emitido ni cerrado) o si `quien` no abre esa pantalla ni tiene
-    rol en su obra, como al pintarla (`ligar_facturas`)."""
-    pedido = enviados.elegido(
-        Pedido.objects.select_related("obra").filter(estado__in=facturas.PEDIDOS_QUE_SE_LIGAN),
-        enviado,
-    )
-    if pedido is None or (
-        not acceso.LIGAR_AL_PEDIDO.abre(quien, pedido.obra)
-        and not puede(quien, Accion.VER_OBRA, pedido.obra)
-    ):
-        raise Http404
-    return pedido
 
 
 @require_POST
