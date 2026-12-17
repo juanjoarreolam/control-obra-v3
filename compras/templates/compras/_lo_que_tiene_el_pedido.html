@@ -1,0 +1,14 @@
+{% load cantidades de_la_pantalla static %}{% comment %}«Lo que tiene el pedido» (ticket #154, `compras.lo_que_tiene_el_pedido`, en `lo_que_tiene`): cada línea del pedido elegido con su número y su descripción, su SKU (o «sin SKU»), lo que sigue pedido en su unidad («se emitieron N» si difiere de lo emitido), su precio solo a quien ve costos en la obra del pedido, lo recibido, lo ya facturado con las ligadas que lo cubren y lo que queda (o «no se sabe cuánto queda»). Encima, el aviso de hoy de los conceptos de las ligadas que no encontraron línea. No depende de lo marcado. Va plegado: desde 64rem, `static/js/lo-que-tiene-el-pedido.js` lo abre y lo deja así, pegajoso junto a las facturas (el CSS); por debajo, en el celular, va plegado arriba de ellas y se despliega al tocarlo, también sin JavaScript.{% endcomment %}<details class="bandeja__lo-que-tiene" data-lo-que-tiene>
+  {% with cuantas=lo_que_tiene.cuantas %}<summary data-rotulo>Lo que tiene el pedido ({{ cuantas }} línea{{ cuantas|pluralize }})</summary>{% endwith %}
+  {% if lo_que_tiene.sin_linea_en_las_ligadas %}{% with cuantos=lo_que_tiene.sin_linea_en_las_ligadas %}<p class="aviso-exceso" data-sin-linea-en-las-ligadas>{{ cuantos }} concepto{{ cuantos|pluralize }} de las facturas ligadas no encontr{{ cuantos|pluralize:"ó,aron" }} línea: lo que queda puede ser menos</p>{% endwith %}{% endif %}
+  <ol class="bandeja__lineas">
+    {% for linea in lo_que_tiene.lineas %}
+      <li data-linea="{{ linea.clave }}">
+        <b data-de-linea="descripcion">{{ linea.numero }}. {{ linea.descripcion }}</b>
+        <small><span data-de-linea="sku">{% if linea.sku %}SKU {{ linea.sku }}{% else %}sin SKU{% endif %}</span> · <span data-de-linea="cantidad">{{ linea.sigue_pedido|cifra }} {{ linea.unidad }}</span>{% if linea.precio is not None %} × <span data-de-linea="precio">{{ linea.precio|pesos }}</span>{% endif %}{% if linea.emitido != linea.sigue_pedido %} · <span data-de-linea="emitido">se emitieron {{ linea.emitido|cifra }}</span>{% endif %}</small>
+        <small><span data-de-linea="recibido">recibido {{ linea.recibido|cifra }}</span> · <span data-de-linea="ya">ya facturado {{ linea.ya_facturado|cifra }}{% for cantidad, unidad in linea.en_otras_unidades %} y {{ cantidad|cifra }} {{ unidad }}{% endfor %}{% if linea.facturas %} ({{ linea.facturas|join:", " }}){% endif %}</span> · <span data-de-linea="queda">{% if linea.en_empate %}no se sabe cuánto queda{% elif linea.queda is None %}no se sabe cuánto queda: dos cantidades{% elif linea.rebasa is not None %}rebasa por {{ linea.rebasa|cifra }} {{ linea.unidad }}{% else %}queda {{ linea.queda|cifra }} {{ linea.unidad }}{% endif %}</span></small>
+      </li>
+    {% endfor %}
+  </ol>
+</details>
+<script src="{% static 'js/lo-que-tiene-el-pedido.js' %}" defer></script>

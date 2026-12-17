@@ -517,15 +517,17 @@ def test_la_lista_en_un_numero_fijo_de_consultas(client, e):
 
 @pytest.mark.parametrize("quien", ["beto", "ines"])
 def test_el_lado_derecho_en_un_numero_fijo_de_consultas(client, e, quien):
-    """El PE-412, con 10 líneas y 2 ligadas, y el PE-98, con 2 líneas y sin ligadas, a quien lo
-    abre sin desligar (con las cifras, Beto; sin ellas, Inés)."""
+    """El PE-412, con 10 líneas y 2 ligadas, y el PE-1003, con 2 líneas y 1 ligada, a quien lo
+    abre sin desligar (con las cifras, Beto; sin ellas, Inés). No el PE-98, sin ligadas: lo que
+    tiene el pedido (ticket #154) no lee los conceptos de ligadas que no hay, y son dos consultas
+    menos que no dicen que crezca."""
     quien = getattr(e, quien)
     _consultas(client, quien, e)
     con_el_412, html = _consultas(client, quien, e, pedido=e["PE-412"].pk)
     assert _folios_ligados(html) == ["BV-1990", "BV-1991"]
-    con_el_98, html = _consultas(client, quien, e, pedido=e["PE-98"].pk)
-    assert _folio_elegido(html) == "PE-98"
-    assert con_el_98 == con_el_412
+    con_el_1003, html = _consultas(client, quien, e, pedido=e["PE-1003"].pk)
+    assert _folios_ligados(html) == ["BV-1980"]
+    assert con_el_1003 == con_el_412
 
 
 def test_el_lado_derecho_de_quien_desliga_no_crece_con_las_ligadas_ni_las_lineas(client, e):
