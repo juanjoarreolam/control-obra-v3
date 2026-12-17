@@ -4,6 +4,8 @@ gunicorn escucha en 0.0.0.0:$PORT, que define Render.
 """
 
 import os
+import socket
+import struct
 
 # Render pone WEB_CONCURRENCY=1 en el plan del web (0.5 CPU y 512 MB): un solo proceso.
 workers = int(os.environ.get("WEB_CONCURRENCY", "2"))
@@ -18,12 +20,27 @@ threads = 8
 # por cerrar.
 keepalive = 0
 
-# Con hilos no hay tope por petición: timeout solo reinicia el proceso que deja de responder. Una
-# lenta puede terminar, y guardar, después de que el proxy ya le contestó error a quien la pidió.
+# Con hilos, timeout solo reinicia el proceso que deja de responder: no corta una petición lenta.
+# Pasado un minuto la app no escribe ni confirma nada más (`config.cortes`). Sin max_requests: con
+# un proceso, /salud/ esperaría a que el viejo terminara lo suyo antes de que naciera el nuevo.
 timeout = 60
-# Lo que se cuelga en la base sí tiene tope, que libpq lee del entorno. Solo en el web: `migrate` y
-# los cron no cargan este archivo.
+# Lo que se cuelga en la base tiene tope, que libpq lee del entorno. Solo en el web: `migrate` y los
+# cron no cargan este archivo.
 raw_env = ["PGCONNECT_TIMEOUT=5", "PGOPTIONS=-c statement_timeout=60s"]
+
+# gthread suelta a los 5 s a quien no manda nada, pero a quien se queda a media petición lo espera
+# sin tope, ocupando un hilo: tras estos segundos sin recibir nada se le suelta (en la bitácora, un
+# «Socket error processing request» con BlockingIOError). No es un tope total: quien manda un byte
+# cada tanto conserva su hilo.
+SEGUNDOS_SIN_DATOS = 10
+
+
+def when_ready(server):
+    """El tope de cada lectura, en el enchufe que escucha: Linux lo hereda a cada conexión."""
+    plazo = struct.pack("ll", SEGUNDOS_SIN_DATOS, 0)  # un `timeval`
+    for escucha in server.LISTENERS:
+        escucha.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVTIMEO, plazo)
+
 
 # Bitácora de accesos en la salida estándar (pestaña Logs de Render). Incluye X-Forwarded-For
 # para medir cuántos proxies hay delante de la app y fijar PROXIES_DE_CONFIANZA.

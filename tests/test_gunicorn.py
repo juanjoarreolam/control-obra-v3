@@ -5,9 +5,11 @@ contestara `/salud/` (5 s de plazo) y Render reinició la instancia.
 gunicorn no corre en Windows: estas pruebas corren en Linux (el CI).
 """
 
+import contextlib
 import http.client
 import json
 import os
+import runpy
 import socket
 import subprocess
 import sys
@@ -34,6 +36,8 @@ AQUI = pathlib.Path(__file__).parent
 def application(entorno, responder):
     ruta = entorno["PATH_INFO"]
     cuerpo = b"ok"
+    if ruta == "/cuerpo":
+        cuerpo = str(len(entorno["wsgi.input"].read())).encode()
     if ruta == "/lenta":
         (AQUI / "llego").touch()
         for _ in range(600):
@@ -73,9 +77,9 @@ def _pedir(puerto: int, ruta: str, plazo: float = PLAZO_DE_RENDER):
         conexion.close()
 
 
-@pytest.fixture
-def web(tmp_path):
-    """El gunicorn del repo con un proceso, como en Render; su puerto y la carpeta de la app."""
+@contextlib.contextmanager
+def _gunicorn(tmp_path, conf: Path):
+    """Un gunicorn con `conf` y un proceso, como en Render; su puerto y la carpeta de la app."""
     (tmp_path / "app_de_prueba.py").write_text(APP, encoding="utf-8")
     puerto = _puerto_libre()
     base = settings.DATABASES["default"]
@@ -96,7 +100,7 @@ def web(tmp_path):
             "-m",
             "gunicorn",
             "--config",
-            str(Path(settings.BASE_DIR) / "gunicorn.conf.py"),
+            str(conf),
             "--chdir",
             str(tmp_path),
             "--pythonpath",
@@ -129,6 +133,28 @@ def web(tmp_path):
             proceso.wait()
 
 
+CONF = Path(settings.BASE_DIR) / "gunicorn.conf.py"
+
+
+@pytest.fixture
+def web(tmp_path):
+    """El gunicorn del repo."""
+    with _gunicorn(tmp_path, CONF) as levantado:
+        yield levantado
+
+
+@pytest.fixture
+def web_impaciente(tmp_path):
+    """El gunicorn del repo, esperando 2 s en vez de 20 a quien deja de mandar."""
+    conf = tmp_path / "impaciente.conf.py"
+    conf.write_text(
+        f"exec(open({str(CONF)!r}, encoding='utf-8').read())\nSEGUNDOS_SIN_DATOS = 2\n",
+        encoding="utf-8",
+    )
+    with _gunicorn(tmp_path, conf) as levantado:
+        yield levantado
+
+
 def test_con_un_proceso_salud_contesta_mientras_otra_peticion_espera(web):
     puerto, carpeta = web
     contestada = []
@@ -157,3 +183,49 @@ def test_el_web_conecta_a_postgres_con_topes(web):
     _, _, cuerpo = _pedir(puerto, "/topes", plazo=20)
 
     assert json.loads(cuerpo) == {"consulta": "1min", "conexion": 5}
+
+
+A_MEDIAS = {
+    "cabeceras": b"GET /salud/ HTTP/1.1\r\nHost: x\r\n",
+    "cuerpo": b"POST /cuerpo HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n\r\nabc",
+}
+
+
+@pytest.mark.parametrize("inicio", A_MEDIAS.values(), ids=A_MEDIAS)
+def test_las_peticiones_que_llegan_a_medias_sueltan_su_hilo(web_impaciente, inicio):
+    puerto, _ = web_impaciente
+    colgadas = []
+    try:
+        for _ in range(8):  # tantas como hilos
+            enchufe = socket.create_connection(("127.0.0.1", puerto), timeout=10)
+            enchufe.sendall(inicio)
+            colgadas.append(enchufe)
+        time.sleep(0.5)
+
+        estado, _, _ = _pedir(puerto, "/salud/", plazo=10)
+
+        assert estado == 200
+    finally:
+        for enchufe in colgadas:
+            enchufe.close()
+
+
+def test_a_quien_deja_de_mandar_se_le_suelta_antes_de_que_render_deje_de_mandar_trafico():
+    """Render retira el tráfico tras 15 s sin que `/salud/` conteste."""
+    assert runpy.run_path(str(CONF))["SEGUNDOS_SIN_DATOS"] == 10
+
+
+def test_un_cuerpo_lento_que_sigue_llegando_no_se_corta(web_impaciente):
+    """El plazo es sin recibir nada, no para toda la subida."""
+    puerto, _ = web_impaciente
+    with socket.create_connection(("127.0.0.1", puerto), timeout=15) as enchufe:
+        enchufe.sendall(b"POST /cuerpo HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\n")
+        for letra in b"abcde":  # 5 s en total, con huecos de 1 s
+            time.sleep(1)
+            enchufe.sendall(bytes([letra]))
+        respuesta = b""
+        while parte := enchufe.recv(4096):
+            respuesta += parte
+
+    assert respuesta.startswith(b"HTTP/1.1 200")
+    assert respuesta.endswith(b"\r\n\r\n5")

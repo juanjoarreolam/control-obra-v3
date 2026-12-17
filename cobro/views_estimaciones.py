@@ -35,6 +35,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 import archivos.pantallas
+from archivos import turno
 from cobro import borradores, caratula, emision, estimaciones, firmantes, pantallas, pdf
 from cobro.forms import (
     FormularioDeCancelacion,
@@ -120,7 +121,8 @@ def descargar_pdf(request, pk):
     pantallas.exigir_que_lo_vea(request.user, elegida.contrato.obra)
     try:
         if elegida.es_borrador:
-            datos = pdf.de_la_estimacion(elegida)
+            with turno.de_uno_en_uno():  # las fotos y los planos pesan: `archivos.turno`
+                datos = pdf.de_la_estimacion(elegida)
         else:
             datos = emision.pdf_guardado(elegida)
     except archivos.ArchivoRechazado as rechazo:
@@ -137,7 +139,8 @@ def descargar_pdf(request, pk):
 def emitir(request, pk):
     elegida = _borrador(request, pk)
     try:
-        emitida = emision.emitir(request.user, elegida)
+        with turno.de_uno_en_uno():  # arma el PDF; se pide antes de que emitir tome candados
+            emitida = emision.emitir(request.user, elegida)
     except borradores.EstimacionRechazada as rechazo:
         messages.error(request, str(rechazo))
         return redirect("cobro:borrador", elegida.pk)

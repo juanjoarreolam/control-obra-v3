@@ -16,6 +16,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
 
+from archivos import turno
 from cuentas import enviados
 from cuentas.acciones import Accion
 from cuentas.permisos import exigir, puede
@@ -33,14 +34,17 @@ def subir(request, obra_pk):
     obra = get_object_or_404(Obra, pk=obra_pk)
     PUBLICACION.exigir(request.user, obra, envia=request.method == "POST")
     form = FormularioDeArchivo(request.POST or None, request.FILES or None)
-    if request.method == "POST" and form.is_valid():
-        archivo = publicacion.subir(
-            request.user, obra, form.cleaned_data["archivo"].name, form.contenido
-        )
-        return redirect("presupuesto:revisar", pk=archivo.pk)
+    if request.method == "POST":
+        with turno.de_uno_en_uno():  # lee el archivo entero en memoria: `archivos.turno`
+            if form.is_valid():
+                archivo = publicacion.subir(
+                    request.user, obra, form.cleaned_data["archivo"].name, form.contenido
+                )
+                return redirect("presupuesto:revisar", pk=archivo.pk)
     return render(request, "presupuesto/subir.html", {"obra": obra, "form": form})
 
 
+@turno.de_uno_en_uno()  # al verla y al publicar, vuelve a leer el archivo
 def revisar(request, pk):
     archivo = get_object_or_404(ArchivoSubido.objects.select_related("obra"), pk=pk)
     PUBLICACION.exigir(request.user, archivo.obra, envia=request.method == "POST")

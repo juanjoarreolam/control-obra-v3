@@ -6,8 +6,11 @@ renglón en el historial (`historial.registrar`), mientras la segunda corre en o
 propia conexión: no lo ve todavía y espera en el INSERT (el UUID es único).
 """
 
+import contextlib
+
 import pytest
 
+from archivos import turno
 from compras import empresas, facturas
 from compras.models import Comprobante
 from compras.tests.cfdis import EMISOR, RECEPTOR, xml
@@ -31,6 +34,9 @@ def test_dos_subidas_a_la_vez_del_mismo_xml_guardan_un_solo_comprobante(
         (resultado,) = facturas.subir(admin, [("A1532.xml", ingreso)])
         return resultado
 
+    # En un mismo proceso el turno ya las pone en fila: aquí se vigila la base, que es la que las
+    # cuida entre procesos.
+    monkeypatch.setattr(turno, "de_uno_en_uno", contextlib.nullcontext)
     primera_detenida = hilos.detener(monkeypatch, historial, "registrar")
     primera, segunda = hilos.la_segunda_espera(primera_detenida, subir, subir)
 

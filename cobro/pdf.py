@@ -17,11 +17,11 @@ Lo que imprime sale de `cobro.estimaciones.de` y `cobro.caratula.de`; las fotos,
 las firmas se leen del bucket (`archivos.leer`). Si el bucket no responde, sale
 `archivos.AlmacenamientoNoDisponible` tal cual.
 
-Peso y memoria (instancia de 512 MB, y varios hilos pueden armar uno a la vez): las imágenes se
-leen y se reducen una por una, al dibujarlas, y van a archivos temporales que ReportLab incrusta
-por ruta (un plano que sirve a varios conceptos se incrusta una sola vez). Cada foto se reduce a
-1600 px de lado y JPEG; si aun así pesa más de `TOPE_POR_FOTO`, se baja la calidad y luego el
-tamaño. Un plano PNG mayor que la hoja a 300 dpi se reduce a eso. Un plano en PDF se pega,
+Peso y memoria (instancia de 512 MB: las pantallas lo arman de uno en uno, `archivos.turno`): las
+imágenes se leen y se reducen una por una, al dibujarlas, y van a archivos temporales que ReportLab
+incrusta por ruta (un plano que sirve a varios conceptos se incrusta una sola vez). Cada foto se
+reduce a 1600 px de lado y JPEG; si aun así pesa más de `TOPE_POR_FOTO`, se baja la calidad y luego
+el tamaño. Un plano PNG mayor que la hoja a 300 dpi se reduce a eso. Un plano en PDF se pega,
 vectorial, sobre su hoja del croquis con pypdf al final.
 """
 
@@ -63,6 +63,11 @@ from almacen.cifras import cifra
 from cobro import caratula, estimaciones, firmantes
 from cobro.models import EstimacionAlCliente, Papel
 from cuentas.fechas import fecha as escrita
+
+# ReportLab guarda las imágenes en ASCII85 por omisión: pesan 25 % más y codificarlas en Python
+# puro tarda decenas de segundos con 80 fotos, y un PDF binario no lo necesita. Es un ajuste global,
+# así que se apaga una vez para todo el proceso: cambiarlo en cada PDF se cruza entre hilos.
+rl_config.useA85 = 0
 
 # Lo que acepta el cliente por correo; el borrador avisa si se rebasa.
 PESO_MAXIMO = 20 * archivos.MEGA
@@ -124,7 +129,7 @@ def de_la_estimacion(
     """El PDF de la estimación. `fecha` es la de la estimación (la de hoy si no se da)."""
     contenido = estimaciones.de(estimacion)
     la_caratula = caratula.de(estimacion, contenido)
-    with tempfile.TemporaryDirectory(prefix="estimacion-") as carpeta, _sin_ascii85():
+    with tempfile.TemporaryDirectory(prefix="estimacion-") as carpeta:
         imagenes = _Imagenes(Path(carpeta), definitivo)
         armado = _Armado(
             estimacion, contenido, la_caratula, imagenes, fecha or timezone.localdate()
@@ -133,17 +138,6 @@ def de_la_estimacion(
     if imagenes.planos_en_pdf:
         salida = _pegar_planos(salida, imagenes.planos_en_pdf)
     return salida
-
-
-@contextlib.contextmanager
-def _sin_ascii85():
-    """ReportLab guarda las imágenes en ASCII85 por omisión: pesan 25 % más y codificarlas en
-    Python puro tarda decenas de segundos con 80 fotos. Un PDF binario no lo necesita."""
-    anterior, rl_config.useA85 = rl_config.useA85, 0
-    try:
-        yield
-    finally:
-        rl_config.useA85 = anterior
 
 
 def peso_estimado(contenido: estimaciones.Contenido) -> int:

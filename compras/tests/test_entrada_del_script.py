@@ -2,11 +2,13 @@
 de nadie, con un token que solo sirve para eso. El administrador lo genera, regenera y revoca en
 «Subir facturas»; el script lo manda en la cabecera `Authorization: Bearer …`."""
 
+import gc
 import os
 import re
 import secrets
 import subprocess
 import sys
+import weakref
 from datetime import datetime
 from html import unescape
 from zoneinfo import ZoneInfo
@@ -17,7 +19,10 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.urls import reverse
 
-from compras import empresas
+import archivos
+from archivos import turno
+from cfdi import lector
+from compras import empresas, facturas
 from compras.models import Comprobante, TokenDelScript
 from compras.tests.cfdis import EMISOR, RECEPTOR, en_zip, facturas_distintas, xml
 from compras.tests.utiles import arboleda
@@ -600,3 +605,107 @@ def test_en_produccion_la_entrada_del_script_solo_responde_por_https():
         "301 https://obra.example.com/compras/facturas/script/",
         "401 ",
     ]
+
+
+# En el web caben varios hilos y 512 MB: un solo trabajo pesado a la vez (`archivos.turno`).
+
+
+def test_mientras_otro_trabajo_pesado_corre_la_subida_espera_y_si_no_le_toca_no_guarda(
+    client, script, admin, demo, archivos_en_memoria, monkeypatch
+):
+    client.force_login(admin)
+    token = _generar(client)
+    monkeypatch.setattr(turno, "ESPERA", 0.05)
+    envio = ("A1532.xml", INGRESO)
+
+    with turno.de_uno_en_uno():
+        del_script = _subir(script, token, envio)
+        navegador = {"accept": "text/html"}
+        a_mano = client.post(reverse(SUBIR), {"xml": [_xml(*envio)]}, headers=navegador)
+
+    assert del_script.status_code == 503  # el script lo reintenta en su corrida siguiente
+    assert del_script.json() == {"error": turno.Ocupado.MENSAJE}
+    assert a_mano.status_code == 503
+    assert turno.Ocupado.MENSAJE in elemento(a_mano.text, "#aviso")
+    assert not Comprobante.objects.exists()
+    assert _subir(script, token, envio).json()["resultados"][0]["que_paso"] == "nueva"
+
+
+def test_la_espera_al_sat_no_retiene_el_turno(
+    admin, demo, archivos_en_memoria, sat_en_memoria, monkeypatch
+):
+    monkeypatch.setattr(turno, "ESPERA", 0.05)
+    libre = []
+    consultar = sat_en_memoria.consultar
+
+    def consulta_y_pide_el_turno(expresion, tiempo_limite):
+        try:
+            with turno.de_uno_en_uno():
+                libre.append(True)
+        except turno.Ocupado:
+            libre.append(False)
+        return consultar(expresion, tiempo_limite)
+
+    monkeypatch.setattr(sat_en_memoria, "consultar", consulta_y_pide_el_turno)
+
+    facturas.subir(admin, [("A1532.xml", INGRESO)])
+
+    assert libre == [True]
+
+
+def test_a_mano_al_bucket_que_no_responde_no_se_le_vuelve_a_pedir_en_esa_subida(
+    admin, demo, archivos_en_memoria, monkeypatch
+):
+    """Cada intento tarda ~20 s con los proveedores de la subida tomados."""
+    [guardada, segunda, tercera, cuarta] = facturas_distintas(1, 5)
+    facturas.subir(admin, [guardada])
+    intentos = []
+    guardar = archivos_en_memoria.guardar
+
+    def anota(clave, datos, tipo):
+        intentos.append(clave)
+        guardar(clave, datos, tipo)
+
+    monkeypatch.setattr(archivos_en_memoria, "guardar", anota)
+    archivos_en_memoria.caido = True
+
+    resultados = facturas.subir(admin, [segunda, guardada, tercera, cuarta])
+
+    assert len(intentos) == 1
+    assert [r.que_paso for r in resultados] == ["rechazada", "repetida", "rechazada", "rechazada"]
+    motivos = {r.motivo for r in resultados if r.que_paso == "rechazada"}
+    assert motivos == {
+        "No se pudo conectar con el almacenamiento de fotos: intenta de nuevo en un momento."
+    }
+    assert Comprobante.objects.count() == 1
+    # La subida siguiente sí vuelve a pedirle.
+    archivos_en_memoria.caido = False
+    assert [r.que_paso for r in facturas.subir(admin, [segunda, tercera])] == ["nueva", "nueva"]
+    assert archivos.tamano(Comprobante.objects.latest("pk").xml) > 0
+
+
+def test_de_los_xml_de_una_subida_solo_hay_uno_leido_a_la_vez(
+    admin, demo, archivos_en_memoria, monkeypatch
+):
+    """Leído entero, un comprobante pesa decenas de veces su XML: con los 20 a la vez, una subida
+    grande dejaba al proceso sin memoria para la siguiente."""
+    leidos, a_la_vez = [], []
+    leer, guardar = lector.leer, archivos_en_memoria.guardar
+
+    def anota(contenido):
+        leido = leer(contenido)
+        leidos.append(weakref.ref(leido))
+        return leido
+
+    def cuenta(clave, datos, tipo):
+        gc.collect()
+        a_la_vez.append(sum(leido() is not None for leido in leidos))
+        guardar(clave, datos, tipo)
+
+    monkeypatch.setattr(lector, "leer", anota)
+    monkeypatch.setattr(archivos_en_memoria, "guardar", cuenta)
+
+    resultados = facturas.subir(admin, facturas_distintas(1, 4))
+
+    assert [r.que_paso for r in resultados] == ["nueva"] * 3
+    assert a_la_vez == [1, 1, 1]

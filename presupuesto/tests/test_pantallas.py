@@ -6,6 +6,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from archivos import turno
 from cuentas.tests.montos import muestra_monto
 from obras.tests.utiles import (
     asignar,
@@ -14,7 +15,7 @@ from obras.tests.utiles import (
     crear_usuario,
     nombrar,
 )
-from presupuesto.models import Presupuesto
+from presupuesto.models import ArchivoSubido, Presupuesto
 from presupuesto.tests import opus_sintetico
 from presupuesto.tests.utiles import (
     archivo_sintetico,
@@ -168,6 +169,25 @@ def test_un_proyecto_de_opus_con_nombre_muy_largo_se_publica_con_el_nombre_recor
     presupuesto = Presupuesto.objects.get(obra=obra)
     assert len(presupuesto.nombre) == 200
     assert presupuesto.vigente.origen["proyecto"] == largo
+
+
+def test_subir_y_revisar_un_presupuesto_van_de_uno_en_uno_con_lo_demas_pesado(
+    como_admin, obra, monkeypatch
+):
+    """Cada uno lee el archivo entero en memoria (`archivos.turno`)."""
+    revision = _subir(como_admin, obra, archivo_sintetico()).url
+    monkeypatch.setattr(turno, "ESPERA", 0.05)
+
+    with turno.de_uno_en_uno():
+        al_subir = _subir(como_admin, obra, modificado_en_opus())
+        al_revisar = como_admin.get(revision)
+        formulario = como_admin.get(reverse("presupuesto:subir", args=[obra.pk]))
+
+    assert (al_subir.status_code, al_revisar.status_code) == (503, 503)
+    assert formulario.status_code == 200  # vacío no lee ningún archivo: no espera turno
+    assert ArchivoSubido.objects.count() == 1
+    assert como_admin.get(revision).status_code == 200
+    assert _subir(como_admin, obra, modificado_en_opus()).status_code == 302
 
 
 def test_solo_el_administrador_publica(client, obra):

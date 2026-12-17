@@ -1251,8 +1251,12 @@ migraciones corren antes de arrancar (`preDeployCommand`).
 
 El web atiende con hilos (`gunicorn.conf.py`): Render le pone un solo proceso y, de uno en uno, una
 subida que esperaba al SAT dejaba sin contestar el health check. Con hilos gunicorn ya no corta una
-petición lenta (puede terminar, y guardar, después de que el proxy contestó error): cada espera trae
-su tope. El SAT y el bucket, el suyo; Postgres, 5 s para conectar y 60 s por consulta.
+petición lenta, así que lo hace la app: pasado un minuto no escribe ni confirma nada más en la base
+(`config.cortes`). Cada espera trae además su tope: el SAT y el bucket, el suyo; Postgres, 5 s para
+conectar y 60 s por consulta; quien se queda a media petición, 10 s sin mandar nada. En 512 MB, lo
+pesado (subir XML, subir o revisar un presupuesto, armar el PDF de una estimación) corre de uno en
+uno (`archivos.turno`): quien no alcanza turno recibe un 503 y lo vuelve a intentar (el script del
+SAT, en su corrida siguiente).
 
 - **Primera vez:** `bash scripts/asistente-despliegue.sh` guía al administrador por R2, Render,
   el DNS de Cloudflare, el primer usuario, el primer respaldo y la prueba de restauración.
