@@ -1421,7 +1421,8 @@ def cuantas_candidatas(quien, pedido: Pedido) -> int:
 
 
 def _las_candidatas(quien, pedido: Pedido, marcadas: Iterable[int] = ()) -> models.QuerySet:
-    """Las facturas de `candidatas`, sin orden ni conceptos."""
+    """Las facturas de `candidatas`, sin orden ni conceptos. La pestaña «Pedidos por facturar»
+    escribe otra vez esta regla (`bandeja.pedidos_por_facturar`): si cambia aquí, cambia allá."""
     return bandeja.visibles(quien).filter(
         ~cuadre.ya_no_cuentan() | models.Q(pk__in=list(marcadas)),
         tipo=TipoDeComprobante.FACTURA,
