@@ -1389,6 +1389,18 @@ class ConEstaFactura:
         cercanía: lo cerca que deja la falta por facturar de cero."""
         return abs(self.falta_por_facturar)
 
+    @property
+    def leyenda(self) -> str:
+        """«igual», «parcial: faltarían $X» o «rebasa por $X»: lo que dicen su fila y «También
+        encaja en…»."""
+        match self.como:
+            case Ajuste.IGUAL:
+                return "igual"
+            case Ajuste.PARCIAL:
+                return f"parcial: faltarían {pesos(self.cuanto)}"
+            case _:
+                return f"rebasa por {pesos(self.cuanto)}"
+
 
 def con_cada_una(pedido: Pedido, candidatas: list[Comprobante]) -> dict[int, ConEstaFactura]:
     """De cada una de `candidatas` en pesos, por su pk, cómo quedaría `pedido` si se le ligara
