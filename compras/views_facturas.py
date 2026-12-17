@@ -11,15 +11,18 @@ no desliga: enlaza a la pantalla «Ligar facturas al pedido» de su pedido, a qu
 de su folio, y el pedido elegido (`?pedido=`), con su encabezado compacto, sus facturas por ligar
 (las candidatas de hoy en el orden de hoy, de corrido, cada una con su casilla y «Ver sus
 conceptos») y sus ligadas (`_lado_derecho`). La selección (`marcada`, `desplegada` y
-`resaltada`) va en la dirección; sin JavaScript, «Comparar las marcadas» vuelve a la pestaña con
-ella. Lo abre quien abre la bandeja y «Ligar facturas al pedido» en la obra del
-pedido; lo usa completo quien liga ahí, y los demás, para comparar, sin Desligar. Uno de otra
-empresa, que no está emitido ni cerrado o que quien mira no ve, 404. Desligar desde ahí vuelve a
-la pestaña, con el pedido elegido. Ligar y «Revisar estatus» desde su barra (`volver=bandeja`)
-conservan sus acciones bajo el pedido y vuelven a la pestaña con el pedido elegido: ligar, sin la
-selección y con el mensaje; su rechazo pinta la pestaña sin redirigir, con la selección, la barra
-y el motivo de cada factura (`_la_pestana_rechazada`); su segundo envío, con el aviso; «Revisar
-estatus», con la selección y la barra plegada o desplegada (`?barra=`), como estaba.
+`resaltada`, y `barra=desplegada` con la barra desplegada) va en la dirección; sin JavaScript,
+«Comparar las marcadas» vuelve a la pestaña con ella. La barra de lo marcado (`_barra`) lleva,
+desplegada, los pares de la comparación por línea de las marcadas juntas
+(`tabla_de_la_comparacion.pares`). Lo abre quien abre la bandeja y «Ligar facturas al pedido» en la
+obra del pedido; lo usa completo quien liga ahí, y los demás, para comparar, sin Desligar. Uno de
+otra empresa, que no está emitido ni cerrado o que quien mira no ve, 404. Desligar desde ahí
+vuelve a la pestaña, con el pedido elegido. Ligar y «Revisar estatus» desde su barra
+(`volver=bandeja`) conservan sus acciones bajo el pedido y vuelven a la pestaña con el pedido
+elegido: ligar, sin la selección y con el mensaje; su rechazo pinta la pestaña sin redirigir, con
+la selección, la barra y el motivo de cada factura (`_la_pestana_rechazada`); su segundo envío,
+con el aviso; «Revisar estatus», con la selección y la barra plegada o desplegada (`?barra=`),
+como estaba.
 «Revisar estatus» en el SAT lo pulsa quien ve el detalle: quien abre la bandeja. Cada quien ve en
 ella solo sus comprobantes (`bandeja.visibles`), y cada acción busca el suyo entre ellos: uno que
 no ve da 404, como uno que no hay, para que la dirección
@@ -106,6 +109,7 @@ from django.views.decorators.http import require_POST
 
 from compras import (
     acceso,
+    comparacion_por_linea,
     cuadre,
     facturas,
     lo_marcado,
@@ -430,6 +434,7 @@ def _facturas_por_ligar(
             tuvo_recepciones=tuvo_recepciones,
             liga=liga,
             desplegada=barra_desplegada,
+            ve_costos=del_cuadre is not None,
         ),
     }
 
@@ -455,17 +460,21 @@ def _alternar(
 
 @dataclass(frozen=True)
 class _Barra:
-    """La barra plegada de la pestaña (ticket #155), con al menos una marcada que se liga: cuántas
+    """La barra de la pestaña (tickets #155 y #157), con al menos una marcada que se liga: cuántas
     son y, a quien ve costos en la obra del pedido, cómo dejarían el pedido (`marcado`,
     `lo_marcado.LoMarcado`; None a los demás). A quien liga (`liga`), Ligar, con las marcadas
-    con que se pintó (`del_boton`), y Revisar estatus. Plegada o desplegada (`desplegada`), como
-    estaba: viaja en el formulario de las casillas (`estado`) y en la dirección (`?barra=`), para
-    que las acciones vuelvan con ella así (`_barra_desplegada`)."""
+    con que se pintó (`del_boton`), y Revisar estatus. Desplegada (`desplegada`, plegada o
+    desplegada como estaba: viaja en el formulario de las casillas, `estado`, y en la dirección,
+    `?barra=`, para que las acciones vuelvan con ella así, `_barra_desplegada`), los pares de la
+    comparación de las marcadas que se ligan, juntas (`tabla_de_la_comparacion.Pares`), y el pie
+    del pedido, solo a quien ve costos (`pie`)."""
 
     cuantas: int
     marcado: lo_marcado.LoMarcado | None
     liga: bool
     del_boton: str
+    pares: tabla_de_la_comparacion.Pares
+    pie: "_Pie | None"
     desplegada: bool = False
 
     @property
@@ -491,21 +500,30 @@ def _barra(
     tuvo_recepciones: bool,
     liga: bool,
     desplegada: bool = False,
+    ve_costos: bool,
 ) -> _Barra | None:
     """La barra de lo marcado en `en_pantalla` (None si ninguna marcada se liga: no sale), con lo
-    recibido del cuadre (`del_cuadre`, solo de quien ve costos) y si el pedido tuvo recepciones.
-    La marcada que ya no se liga no cuenta (`_SeleccionEnPantalla.se_ligan`). Las consultas de
-    `lo_marcado.de`, sean cuantas sean las marcadas."""
-    if not en_pantalla.se_ligan:
+    recibido del cuadre (`del_cuadre`, solo de quien ve costos) y si el pedido tuvo recepciones,
+    y los pares de la comparación de las marcadas juntas, para quien ve costos en la obra del
+    pedido (`ve_costos`) o no. La marcada que ya no se liga no cuenta
+    (`_SeleccionEnPantalla.se_ligan`): ni en la suma ni en los pares. Las consultas de
+    `lo_marcado.de` y de `comparacion_por_linea.de`, sean cuantas sean las marcadas."""
+    se_ligan = en_pantalla.se_ligan
+    if not se_ligan:
         return None
+    comparacion = comparacion_por_linea.de(pedido, se_ligan, ve_costos=ve_costos)
     return _Barra(
-        cuantas=len(en_pantalla.se_ligan),
+        cuantas=len(se_ligan),
         marcado=_lo_marcado(pedido, en_pantalla, del_cuadre, tuvo_recepciones=tuvo_recepciones)
         if del_cuadre is not None
         else None,
         liga=liga,
         del_boton=en_pantalla.del_boton,
         desplegada=desplegada,
+        pares=tabla_de_la_comparacion.pares(comparacion, ve_costos=ve_costos),
+        pie=_Pie(pedido.subtotal, pedido.iva, pedido.total, pedido.ajuste_de_iva_que_le_toca)
+        if ve_costos
+        else None,
     )
 
 
@@ -559,7 +577,8 @@ class _Seleccion:
     """La selección de la pantalla de ligar, como viaja en la dirección y en el formulario de las
     casillas: las marcadas y las desplegadas (`marcada` y `desplegada`, cada una repetida por
     factura: sus pk) y si se pidieron todas las líneas a la vista (`lineas=todas`, «Ver las N
-    líneas del pedido»)."""
+    líneas del pedido»). Si la barra va desplegada no es de la selección: viaja aparte (`barra`,
+    `_barra_desplegada`)."""
 
     marcadas: frozenset[int] = frozenset()
     desplegadas: frozenset[int] = frozenset()
@@ -1116,6 +1135,7 @@ def _barra_en_la_pestana(request, pk):
         tuvo_recepciones=pedido.recepciones.exists() if ve_costos else False,
         liga=acceso.LIGAR_AL_PEDIDO.edita(quien, obra),
         desplegada=_barra_desplegada(request.GET),
+        ve_costos=ve_costos,
     )
     respuesta = render(
         request,
@@ -1273,7 +1293,13 @@ def _comparar_en_la_pestana(request, pk):
     del_selector = bandeja_de_facturas.proveedores_de(quien, pedido.empresa)
     proveedor = _proveedor_pedido(del_selector, request.POST.get("proveedor"))
     return redirect(
-        _en_la_pestana(pedido, proveedor, _pares_en_la_pestana(candidatas, seleccion, resaltada))
+        _en_la_pestana(
+            pedido,
+            proveedor,
+            _pares_en_la_pestana(
+                candidatas, seleccion, resaltada, barra_desplegada=_barra_desplegada(request.POST)
+            ),
+        )
     )
 
 

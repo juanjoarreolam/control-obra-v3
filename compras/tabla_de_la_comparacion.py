@@ -1,10 +1,11 @@
-"""La tabla de la comparación por línea en «Ligar facturas al pedido» (spec #129, ticket #143): lo
-que la pantalla y la respuesta parcial de las casillas pintan de `compras.comparacion_por_linea`.
-No calcula ninguna cifra ni reimplementa la regla de emparejar: solo arma lo que se pinta y decide
-qué líneas se ven.
+"""La tabla de la comparación por línea en «Ligar facturas al pedido» (spec #129, ticket #143) y
+los pares de la barra de «Pedidos por facturar» (spec #150, ticket #157): lo que las pantallas y la
+respuesta parcial de las casillas pintan de `compras.comparacion_por_linea`. No calcula ninguna
+cifra ni reimplementa la regla de emparejar: solo arma lo que se pinta y decide qué líneas se ven.
 
     comparar(pedido, candidatas, marcadas, desplegadas) -> (Comparacion, {pk: Comparacion})
     de(conjunto, solas, *, todas, ve_costos) -> Tabla
+    pares(comparacion, *, ve_costos) -> Pares    # la barra desplegada
 
 `comparar` pide, en una sola llamada a `comparacion_por_linea.de_varios` (consultas fijas), la
 comparación de las marcadas juntas (las candidatas marcadas, en pesos) y la de cada desplegada sin
@@ -21,13 +22,34 @@ factura» las que la comparación marca así.
 Las cifras en pesos de la comparación (ya facturado, esta factura y queda de cada línea, y la suma
 de lo que no está en el pedido) llegan solo con `ve_costos`; los conceptos de la factura, con sus
 importes, a todos, como en la bandeja de facturas.
+
+Los pares de la barra (`pares`), de la comparación de las marcadas juntas. Un par por cada concepto
+de las marcadas que cae en una línea, también en un grupo, en un empate o en el concepto sin
+desglose (en cada una de sus líneas), agrupados por línea: solo las líneas que tocan las marcadas,
+en su orden, y en cada una sus conceptos en el orden en que entraron (los del empate al final). La
+línea dice lo que sigue pedido, su precio (solo con `ve_costos`), lo recibido, lo ya facturado con
+los folios de las ligadas que la cubren y cómo quedaría con estas; el par, el veredicto con su
+texto y sus casillas (`ConceptoComparado.casillas`), la regla que lo emparejó y la nota «IVA a otra
+tasa»; sin casillas (el empate y el concepto sin desglose), el texto de su marca. Aparte van los
+anticipos, que no se comparan por línea; los conceptos que no están en el pedido, con su suma sin
+IVA y con su IVA (solo con `ve_costos`); y las líneas que no tocan, que dicen si no vienen en esta
+factura o si no se sabe cuánto les queda.
 """
 
 from dataclasses import dataclass
 from decimal import Decimal
 
 from compras import comparacion_por_linea
-from compras.comparacion_por_linea import Cifras, Comparacion, ConceptoComparado, LineaComparada
+from compras.comparacion_por_linea import (
+    Casilla,
+    Casillas,
+    Cifras,
+    Comparacion,
+    ConceptoComparado,
+    Estado,
+    LineaComparada,
+    Pareja,
+)
 from compras.models import Comprobante, Pedido
 
 
@@ -250,4 +272,191 @@ def _concepto(concepto: ConceptoComparado) -> ConceptoEnLaTabla:
         lineas=tuple(linea.numero for linea in lineas),
         por_que=concepto.por_que.value if concepto.por_que else None,
         marca=concepto.texto,
+    )
+
+
+# Los pares de la barra de «Pedidos por facturar» (ticket #157).
+
+_ICONOS = {Estado.COINCIDE: "✓", Estado.DISTINTO: "✗", Estado.PARCIAL: "◐", Estado.SIN_DATO: "—"}
+
+
+@dataclass(frozen=True)
+class CasillaDelPar:
+    """Una casilla de un par: su dato (`sku`, `cantidad` o `precio`, su marca), su rótulo, su
+    estado (el nombre de su `Estado` en minúsculas: su color), su ícono (✓ ✗ ◐ —) y lo que dice."""
+
+    dato: str
+    rotulo: str
+    estado: str
+    icono: str
+    texto: str
+
+
+@dataclass(frozen=True)
+class Par:
+    """Un concepto de las marcadas junto a su línea: su folio, su descripción, su número de
+    identificación, su cantidad en su unidad y su importe sin IVA, neto de descuento (None a quien
+    no ve costos: es una cifra en pesos del par). Con casillas, su veredicto (`verde`, `ambar` o
+    `azul`), su texto y sus casillas; sin ellas, `veredicto` None y el texto de su marca de hoy.
+    `por_que`, la regla que formó la pareja («por SKU»); `en_grupo_con`, las otras líneas de su
+    grupo."""
+
+    folio: str
+    descripcion: str
+    numero: str
+    cantidad: Decimal
+    unidad: str
+    importe: Decimal | None
+    veredicto: str | None
+    texto: str
+    casillas: tuple[CasillaDelPar, ...]
+    por_que: str | None
+    iva_a_otra_tasa: bool
+    en_grupo_con: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class LineaDeLaBarra:
+    """Una línea del pedido en la barra: su número (desde 1), lo que sigue pedido en su unidad, su
+    precio (None a quien no ve costos), lo recibido neto, lo ya facturado (`ya`, con lo que llegó
+    en otras unidades, que no se suma) y los folios de las ligadas que la cubren, lo que le traen
+    estas (`con_estas`, igual) y lo que queda (None si no se sabe: un empate de una ligada o dos
+    cantidades; negativo si rebasa). `pares`: los conceptos de las marcadas que caen en ella;
+    vacío en una que no tocan, que dice si no viene en esta factura (`no_viene`)."""
+
+    numero: int
+    descripcion: str
+    sku: str
+    unidad: str
+    sigue_pedido: Decimal
+    precio: Decimal | None
+    recibido: Decimal
+    ya: Decimal
+    ya_en_otras: tuple[tuple[Decimal, str], ...]
+    ya_de: tuple[str, ...]
+    con_estas: Decimal
+    con_estas_en_otras: tuple[tuple[Decimal, str], ...]
+    queda: Decimal | None
+    no_se_sabe: bool
+    no_viene: bool
+    pares: tuple[Par, ...]
+
+    @property
+    def rebasa(self) -> Decimal | None:
+        """Por cuánto rebasa con estas lo que sigue pedido, o None si no lo rebasa."""
+        return -self.queda if self.queda is not None and self.queda < 0 else None
+
+
+@dataclass(frozen=True)
+class Pares:
+    """Lo que pinta la barra desplegada: los folios de las que se comparan (las marcadas en
+    pesos), las líneas que tocan con sus pares, los anticipos (`sin_linea`), los conceptos que no
+    están en el pedido con su suma (None a quien no ve costos) y las líneas que no tocan."""
+
+    folios: tuple[str, ...]
+    lineas: tuple[LineaDeLaBarra, ...]
+    sin_linea: tuple[Par, ...]
+    no_estan: tuple[Par, ...]
+    sin_iva_de_los_que_no_estan: Decimal | None
+    con_iva_de_los_que_no_estan: Decimal | None
+    no_vienen: tuple[LineaDeLaBarra, ...]
+
+
+def pares(comparacion: Comparacion, *, ve_costos: bool) -> Pares:
+    """Los pares de `comparacion` (la de las marcadas juntas, pedida con el mismo `ve_costos`)."""
+    empates = _empates(comparacion)
+    lineas = [
+        _linea_de_la_barra(
+            linea,
+            (*linea.conceptos_de_esta_factura, *empates.get(linea.numero, ())),
+            ve_costos=ve_costos,
+        )
+        for linea in comparacion.lineas
+    ]
+    return Pares(
+        folios=tuple(f.factura.folio_mostrado for f in comparacion.se_suman),
+        lineas=tuple(linea for linea in lineas if linea.pares),
+        sin_linea=tuple(
+            _par(c, ve_costos=ve_costos)
+            for f in comparacion.se_suman
+            for c in f.conceptos
+            if c.es_anticipo
+        ),
+        no_estan=tuple(_par(c, ve_costos=ve_costos) for c in comparacion.no_estan_en_el_pedido),
+        sin_iva_de_los_que_no_estan=comparacion.sin_iva_de_los_que_no_estan if ve_costos else None,
+        con_iva_de_los_que_no_estan=comparacion.con_iva_de_los_que_no_estan if ve_costos else None,
+        no_vienen=tuple(linea for linea in lineas if not linea.pares),
+    )
+
+
+def _linea_de_la_barra(
+    linea: LineaComparada, conceptos: tuple[ConceptoComparado, ...], *, ve_costos: bool
+) -> LineaDeLaBarra:
+    del_pedido = linea.linea
+    ya, esta = linea.ya_facturado, linea.esta_factura
+    return LineaDeLaBarra(
+        numero=linea.numero,
+        descripcion=linea.descripcion,
+        sku=linea.sku,
+        unidad=linea.unidad,
+        sigue_pedido=linea.sigue_pedido,
+        precio=del_pedido.precio if ve_costos else None,
+        recibido=del_pedido.recibido_neto,
+        ya=ya.cantidad,
+        ya_en_otras=ya.otras,
+        # Las ligadas cuyos conceptos cayeron en ella, en el orden en que entraron.
+        ya_de=tuple(dict.fromkeys(c.factura.folio_mostrado for c in linea.conceptos if c.ligada)),
+        con_estas=esta.cantidad,
+        con_estas_en_otras=esta.otras,
+        queda=None
+        if linea.no_se_sabe_cuanto_queda or ya.otras or esta.otras
+        else linea.queda.cantidad,
+        no_se_sabe=linea.no_se_sabe_cuanto_queda,
+        no_viene=linea.no_viene_en_esta_factura,
+        pares=tuple(_par(c, en=linea, ve_costos=ve_costos) for c in conceptos),
+    )
+
+
+def _par(concepto: ConceptoComparado, en: LineaComparada | None = None, *, ve_costos: bool) -> Par:
+    """`concepto` en el par de la línea `en` (en el de un anticipo o de uno que no está en el
+    pedido, sin línea)."""
+    casillas = concepto.casillas
+    return Par(
+        folio=concepto.factura.folio_mostrado,
+        descripcion=concepto.descripcion,
+        numero=concepto.numero,
+        cantidad=concepto.cantidad,
+        unidad=concepto.unidad,
+        importe=concepto.importe if ve_costos else None,
+        veredicto=casillas.veredicto.name.lower() if casillas else None,
+        texto=casillas.texto if casillas else concepto.texto,
+        casillas=_casillas_del_par(casillas) if casillas else (),
+        por_que=concepto.por_que.value if concepto.por_que else None,
+        iva_a_otra_tasa=concepto.iva_a_otra_tasa,
+        en_grupo_con=tuple(linea.numero for linea in concepto.lineas if linea is not en)
+        if concepto.pareja == Pareja.GRUPO
+        else (),
+    )
+
+
+def _casillas_del_par(casillas: Casillas) -> tuple[CasillaDelPar, ...]:
+    """Las tres, en su orden; la de precio, solo si se calculó (a quien ve costos)."""
+    return tuple(
+        _casilla_del_par(dato, rotulo, casilla)
+        for dato, rotulo, casilla in (
+            ("sku", "SKU", casillas.sku),
+            ("cantidad", "Cantidad", casillas.cantidad),
+            ("precio", "Precio", casillas.precio),
+        )
+        if casilla is not None
+    )
+
+
+def _casilla_del_par(dato: str, rotulo: str, casilla: Casilla) -> CasillaDelPar:
+    return CasillaDelPar(
+        dato=dato,
+        rotulo=rotulo,
+        estado=casilla.estado.name.lower(),
+        icono=_ICONOS[casilla.estado],
+        texto=casilla.texto,
     )

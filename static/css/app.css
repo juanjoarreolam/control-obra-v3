@@ -2385,14 +2385,64 @@ details.desglose[open] > .tabla { margin-top: 0.25rem; }
 .contenido:has(.barra-comparar) { padding-bottom: calc(var(--alto-navinf) + 9rem + env(safe-area-inset-bottom)); }
 html:has(.barra-comparar) { scroll-padding-bottom: calc(var(--alto-navinf) + 7.5rem + env(safe-area-inset-bottom)); }
 @media (max-width: 63.99rem) {
-  .barra-comparar .tenue, .barra-comparar [data-revisar-marcadas] { display: none; }
+  .barra-comparar__suma .tenue, .barra-comparar [data-revisar-marcadas] { display: none; }
   .barra-comparar__acciones { width: 100%; }
-  .barra-comparar__acciones .boton { flex: 1; }
+  .barra-comparar__acciones .boton, .barra-comparar__comparacion { flex: 1; }
+  .barra-comparar__comparacion > summary { width: 100%; }
 }
 @media (min-width: 64rem) {
   .barra-comparar { left: calc(var(--ancho-riel) + 1.25rem); right: 1.25rem; bottom: 1rem; }
   .contenido:has(.barra-comparar) { padding-bottom: 8rem; }
   html:has(.barra-comparar) { scroll-padding-bottom: 7rem; }
+}
+/* La barra desplegada (ticket #157): «Ver comparación» es un <details> entre los botones de la
+   barra, que abre solo, también sin JavaScript. Su cuerpo, los pares, sube desde la barra, de su
+   mismo ancho, y los dos juntos miden hasta el 70 % del alto de la ventana: arriba siguen a la
+   vista las facturas. El cuerpo se recorre por dentro, con la cabecera de las columnas pegada
+   arriba. El panel deja abajo ese alto, para que lo último de la pantalla pueda subir sobre ella. */
+.barra-comparar__comparacion > summary { margin: 0; font-size: var(--t-base); }
+/* Un botón: le gana a la regla de todo «summary» de un «details». */
+.barra-comparar details.barra-comparar__comparacion > summary.boton[data-ver-comparacion] { display: inline-flex; justify-content: center; min-height: var(--control); gap: 0.4375rem; font-weight: 550; color: var(--text-on-primary); }
+.barra-comparar details.barra-comparar__comparacion > summary.boton--secundario[data-ver-comparacion] { color: var(--text); }
+.barra-comparar__ocultar, .barra-comparar__comparacion[open] .barra-comparar__ver { display: none; }
+.barra-comparar__comparacion[open] .barra-comparar__ocultar { display: inline; }
+.barra-comparar:has([data-comparacion][open]) { border-top-left-radius: 0; border-top-right-radius: 0; }
+.barra-comparar__cuerpo { position: absolute; left: -1px; right: -1px; bottom: calc(100% + 1px); max-height: calc(70vh - 100% - 2px); overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 0.5rem; padding: 0 1rem 0.75rem; background: var(--surface); border: 1px solid var(--border); border-bottom-color: var(--border); border-radius: var(--radio-panel) var(--radio-panel) 0 0; box-shadow: var(--sombra-flota); clip-path: inset(-3rem -3rem 0 -3rem); }
+.barra-comparar__titulo { margin: 0.75rem 0 0; font-size: var(--t-seccion); }
+.contenido:has([data-comparacion][open]) { padding-bottom: calc(70vh + var(--alto-navinf) + 1rem + env(safe-area-inset-bottom)); }
+html:has([data-comparacion][open]) { scroll-padding-bottom: calc(70vh + var(--alto-navinf) + 0.5rem + env(safe-area-inset-bottom)); }
+/* Los pares: la línea del pedido | cómo se emparejan | el concepto de la factura. */
+.pares { display: flex; flex-direction: column; }
+.par { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 15rem) minmax(0, 1fr); gap: 0.25rem 1rem; padding: 0.625rem 0; border-bottom: 1px solid var(--border); align-items: start; }
+.pares__linea .par + .par { border-top: 1px dashed var(--border); margin-top: -1px; }
+.par--cab { position: sticky; top: 0; z-index: 1; padding-top: 0.75rem; font-size: var(--t-chico); font-weight: 600; color: var(--text-muted); background: var(--surface); }
+.par small { display: block; font-size: var(--t-chico); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.par__medio { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
+.par__veredicto { margin: 0; font-size: var(--t-chico); font-weight: 600; }
+.par__veredicto--verde { color: var(--success-text); }
+.par__veredicto--azul { color: var(--info-text); }
+.par__veredicto--ambar { color: var(--warning-text); }
+.par__casillas { margin: 0; padding: 0; list-style: none; font-size: var(--t-chico); font-variant-numeric: tabular-nums; }
+.par__icono { display: inline-block; width: 1.125rem; font-weight: 700; }
+.par__casilla--coincide .par__icono { color: var(--success-text); }
+.par__casilla--distinto .par__icono { color: var(--warning-text); }
+.par__casilla--parcial .par__icono, .par__casilla--sin_dato .par__icono { color: var(--text-muted); }
+.par__sin-casillas, .par__vacio { margin: 0; font-size: var(--t-chico); font-style: italic; color: var(--text-muted); }
+.barra-comparar__bloque { font-size: var(--t-chico); }
+.barra-comparar__bloque h4 { margin: 0.25rem 0 0; font-size: var(--t-chico); }
+.barra-comparar__bloque ul { margin: 0.25rem 0 0; padding: 0; list-style: none; }
+.barra-comparar__bloque li { padding: 0.25rem 0; border-bottom: 1px solid var(--border); }
+.barra-comparar__bloque li small { display: block; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.barra-comparar__bloque p { margin: 0.25rem 0 0; font-variant-numeric: tabular-nums; }
+.barra-comparar__bloque > summary { display: inline-flex; align-items: center; min-height: var(--control); color: var(--primary); text-decoration: underline; }
+.barra-comparar__pie { margin: 0; font-size: var(--t-chico); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 63.99rem) {
+  .par { grid-template-columns: minmax(0, 1fr); }
+  .par--cab { display: none; }
+}
+@media (min-width: 64rem) {
+  .contenido:has([data-comparacion][open]) { padding-bottom: calc(70vh + 2rem); }
+  html:has([data-comparacion][open]) { scroll-padding-bottom: calc(70vh + 1.5rem); }
 }
 .ligar__fila { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; color: var(--text); }
 .ligar__nota { flex-basis: 100%; font-size: var(--t-chico); color: var(--text-muted); }

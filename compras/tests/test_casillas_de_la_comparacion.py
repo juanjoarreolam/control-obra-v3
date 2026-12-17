@@ -32,7 +32,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
 from compras import comparacion_por_linea
-from compras.comparacion_por_linea import Casilla, Estado, Veredicto
+from compras.comparacion_por_linea import Casilla, Casillas, Estado, Veredicto
 from compras.models import RenglonDePedido
 from compras.tests.facturas_con_conceptos import Concepto, Escenario, Linea, en_la_app
 from cuentas.acciones import Accion
@@ -276,14 +276,18 @@ def test_peg_1l_en_una_linea_sin_sku_no_tiene_dato(e, pe412, tomas):
     pegamento, _, _ = _de_la_factura(e, pe412, "BV-2004", tomas)
 
     assert _pareja(pegamento) == ([5], "por precio")
-    assert pegamento.casillas.sku == Casilla(SIN_DATO, "PEG-1L", "", "el pedido no tiene SKU")
+    assert pegamento.casillas.sku == Casilla(
+        SIN_DATO, "PEG-1L", "", "el pedido no tiene SKU", "el pedido no tiene SKU"
+    )
 
 
 def test_el_codo_sin_numero_de_bv2005_no_tiene_dato(e, pe412, tomas):
     flete, codo = _de_la_factura(e, pe412, "BV-2005", tomas)
 
     assert _pareja(codo) == ([3], "por precio")
-    assert codo.casillas.sku == Casilla(SIN_DATO, "", "CODO-2-90", "la factura no trae número")
+    assert codo.casillas.sku == Casilla(
+        SIN_DATO, "", "CODO-2-90", "la factura no trae número", "la factura no trae número"
+    )
     # El flete no está en el pedido: sin casillas.
     assert (flete.texto, flete.casillas, flete.veredicto) == ("no está en el pedido", None, None)
 
@@ -460,6 +464,7 @@ def test_el_precio_de_malla_66_va_en_otra_unidad(e, pe412, tomas):
         "$92.50 el m2",
         "$1,850.00 el rollo",
         "en otra unidad ($92.50 el m2 contra $1,850.00 el rollo)",
+        "las cantidades van en otra unidad",
     )
 
 
@@ -653,3 +658,76 @@ def test_con_2_y_con_6_marcadas_en_las_mismas_consultas(e, pe412, tomas):
         return len(hechas)
 
     assert consultas(2) == consultas(6)
+
+
+# Lo que dice el veredicto (`Casillas.texto`, ticket #157): los casos del ticket van, con los datos
+# comunes, en `test_barra_desplegada`; aquí, los bordes que esos datos no tocan.
+
+SKU_IGUAL = Casilla(COINCIDE, "MALLA-66", "MALLA-66", "el mismo (MALLA-66)")
+SIN_SKU = Casilla(SIN_DATO, "PEG-1L", "", "el pedido no tiene SKU", "el pedido no tiene SKU")
+OTRO_SKU = Casilla(DISTINTO, "Y-PVC-04", "YEE-4", "Y-PVC-04 contra YEE-4")
+DOS_CANTIDADES = Casilla(
+    PARCIAL,
+    "100 m2",
+    "5 rollo",
+    "dos cantidades (100 m2 contra 5 rollo)",
+    "las cantidades van en otra unidad",
+)
+PARCIAL_DE_LA_CANTIDAD = Casilla(
+    PARCIAL, "50 tramo", "60 tramo", "50 de 60 tramo que quedan", "la cantidad es parcial"
+)
+REBASA = Casilla(DISTINTO, "40 tramo", "0 tramo", "40 y ya no queda nada: rebasa por 40")
+PRECIO_EN_OTRA_UNIDAD = Casilla(
+    PARCIAL,
+    "$92.50 el m2",
+    "$1,850.00 el rollo",
+    "en otra unidad ($92.50 el m2 contra $1,850.00 el rollo)",
+    "las cantidades van en otra unidad",
+)
+OTRO_PRECIO = Casilla(DISTINTO, "$392.00", "$385.00", "$392.00 contra $385.00")
+
+
+def test_lo_que_falta_por_la_unidad_se_dice_una_vez():
+    casillas = Casillas(SKU_IGUAL, DOS_CANTIDADES, PRECIO_EN_OTRA_UNIDAD)
+    assert (casillas.veredicto, casillas.texto) == (
+        AZUL,
+        "Coincide el SKU; las cantidades van en otra unidad",
+    )
+
+
+def test_sin_la_casilla_de_precio_la_cantidad_dice_lo_de_la_unidad_y_el_precio_no_lo_ves():
+    casillas = Casillas(SKU_IGUAL, DOS_CANTIDADES, None)
+    assert casillas.texto == (
+        "Coincide el SKU; las cantidades van en otra unidad; el precio no lo ves"
+    )
+
+
+def test_lo_que_falta_va_en_el_orden_de_las_casillas():
+    casillas = Casillas(SIN_SKU, PARCIAL_DE_LA_CANTIDAD, PRECIO_EN_OTRA_UNIDAD)
+    # Ninguna coincide: el veredicto lo dice así, aunque sea azul (decisión 10 de la spec #150).
+    assert (casillas.veredicto, casillas.texto) == (
+        AZUL,
+        "No coincide nada: no asegura que sea la misma",
+    )
+    # Control: con el precio igual, lo que falta va del SKU a la cantidad.
+    con_el_precio = Casillas(SIN_SKU, PARCIAL_DE_LA_CANTIDAD, Casilla(COINCIDE, "$1", "$1", "x"))
+    assert con_el_precio.texto == (
+        "Coincide el precio; el pedido no tiene SKU; la cantidad es parcial"
+    )
+
+
+def test_ambar_sin_ninguna_que_coincida_no_coincide_nada():
+    casillas = Casillas(OTRO_SKU, REBASA, OTRO_PRECIO)
+    assert (casillas.veredicto, casillas.texto) == (
+        AMBAR,
+        "No coincide nada: no asegura que sea la misma",
+    )
+    # Control: con el SKU igual, solo coincide él.
+    assert Casillas(SKU_IGUAL, REBASA, OTRO_PRECIO).texto == (
+        "Solo coincide el SKU: no asegura que sea la misma"
+    )
+
+
+def test_el_ambar_no_dice_lo_que_falta():
+    casillas = Casillas(SIN_SKU, REBASA, Casilla(COINCIDE, "$210.00", "$210.00", "el mismo"))
+    assert casillas.texto == "Solo coincide el precio: no asegura que sea la misma"
