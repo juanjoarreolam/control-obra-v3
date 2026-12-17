@@ -1070,9 +1070,9 @@ def paginas() -> list[dict]:
                 "lo rebasaría por $2,576.94",
             )
         ],
-        "Elige la empresa y una factura por ligar, marca su pedido y toca <b>Ligar al pedido "
-        "elegido</b>. Si no es de ningún pedido, <b>No es de pedido</b>; si aún no sabe, "
-        "<b>Saltar</b>.",
+        "Elige la empresa y una factura por ligar y toca su pedido en la tabla: se abre <b>Ligar "
+        "facturas al pedido</b>, con la factura marcada, y ahí se liga. Si no es de ningún pedido, "
+        "<b>No es de pedido</b>; si aún no sabe, <b>Saltar</b>.",
         "La factura con sus conceptos y, abajo, los pedidos de ese proveedor, que la app reconoce "
         "por el RFC del emisor: cuánto llevan facturado, cuánto les falta y cómo quedaría cada uno "
         "con esta factura.",

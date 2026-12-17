@@ -1,0 +1,11 @@
+{% comment %}La suma de lo marcado y el botón de ligar en «Ligar facturas al pedido» (`lo_marcado.LoMarcado`): la pinta la pantalla al abrir y la respuesta parcial de las casillas (`views_facturas.marcadas_al_ligar`), que htmx pone dentro de #lo-marcado. Las cifras ya vienen escritas del servidor. El botón es el del formulario de las casillas, donde va #lo-marcado: envía las marcadas en ese momento a `views_facturas.ligar_facturas`, y es el único botón principal de la pantalla. Lleva consigo las marcadas con que se pintó (`del_boton`): si al pulsarlo las casillas son otras, el servidor no liga ninguna y repinta la pantalla. Sin marcadas que se liguen no sale. Solo llega a quien liga.{% endcomment %}
+<div class="ligar__suma" data-suma>
+  {% if lo_marcado %}
+    <p data-renglon="falta"><strong>{{ lo_marcado.renglon_de_la_falta }}</strong></p>
+    {% if lo_marcado.egresos %}<p class="tenue" data-renglon="egresos">{{ lo_marcado.renglon_de_los_egresos }}</p>{% endif %}
+    <p data-renglon="recibido">{% if lo_marcado.contra_lo_recibido %}{% include "compras/_contra_lo_recibido.html" with contra=lo_marcado.contra_lo_recibido %}{% else %}sin recepciones{% endif %}</p>
+  {% else %}
+    <p class="tenue" data-vacio>Marca las facturas que vas a ligar.</p>
+  {% endif %}
+</div>
+{% if lo_marcado %}<button type="submit" class="boton" name="del_boton" value="{{ del_boton }}" data-ligar-marcadas>{{ lo_marcado.boton }}</button>{% endif %}

@@ -40,7 +40,7 @@ ACEROS = "ANO130404GH4"
 LADRILLERA = "ALB150606KL6"
 SIN_RFC = "le falta el RFC."
 SIN_VALIDAR = "le falta la validación del administrador."
-PESTANAS = ("por_ligar", "ligadas", "no_son_de_pedido", "egresos_y_pagos")
+PESTANAS = ("pedidos_por_facturar", "por_ligar", "ligadas", "no_son_de_pedido", "egresos_y_pagos")
 
 
 @dataclass
@@ -349,10 +349,10 @@ def test_el_proveedor_validado_no_sale_aunque_tenga_su_pedido_en_la_obra(client,
     assert f"Aceros del Norte: {SIN_VALIDAR}" in aviso  # control
 
 
-# Sale en las cuatro pestañas, aunque no haya comprobantes, sin RFC ni importes.
+# Sale en las cinco pestañas, aunque no haya comprobantes, sin RFC ni importes.
 
 
-def test_en_beta_sin_comprobantes_sale_en_las_cuatro_pestanas(client, e):
+def test_en_beta_sin_comprobantes_sale_en_las_cinco_pestanas(client, e):
     html = _bandeja(client, e.lucia, e.beta)
     assert "Nada aquí." in elemento(html, "[data-vacio]")
     html = _bandeja(client, e.lucia, e.beta, "egresos_y_pagos")
@@ -372,7 +372,7 @@ def test_sale_ademas_de_la_lista_y_el_detalle(client, e):
     assert _aviso(client, e.lucia, e.alfa) == LUCIA_EN_ALFA
 
 
-def test_en_alfa_sale_el_mismo_aviso_en_las_cuatro_pestanas(client, e):
+def test_en_alfa_sale_el_mismo_aviso_en_las_cinco_pestanas(client, e):
     for pestana in PESTANAS:
         assert _aviso(client, e.lucia, e.alfa, pestana) == LUCIA_EN_ALFA, pestana
 

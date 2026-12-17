@@ -44,6 +44,9 @@ un renglón del historial de cambios, que dice si la hizo el script.
     revisar_estatus_del_pedido(pedido) -> Revision  # el de lo que lee su cuadre
     revisar_estatus_con_su_cadena(factura) -> RevisionConSuCadena  # el de ella y el de su
                                                 # cadena de sustituciones (`cuadre.cadena`)
+    revisar_estatus_de_las_marcadas(pedido, marcadas) -> RevisionDeLasMarcadas  # el de las
+                                                # marcadas de la pantalla de ligar, sus cadenas y
+                                                # los egresos que empezarían a restar
 
 Ya guardados los nuevos de una subida, se consulta su estatus en el SAT (`cfdi.estatus`), y el de
 los repetidos que nunca se consultaron, con un tiempo límite por consulta y otro para todas: lo
@@ -53,18 +56,55 @@ sustituida (`cuadre.ya_no_cuenta`) sigue donde estaba, pero no cuenta en el cuad
 
     propuestos(quien, factura) -> Propuestos    # los pedidos a los que se liga, del más parecido
                                                 # al menos, y cuántos más hay donde no liga
+    candidatas(quien, pedido, marcadas=()) -> [Comprobante]  # las facturas que se le pueden
+                                                # ligar, de la más antigua a la más reciente, con
+                                                # sus conceptos (y las marcadas que ya no cuentan)
+    cuantas_candidatas(quien, pedido) -> int    # cuántas son, sin leerlas: el atajo del cuadre
+    ligadas_a_otros_pedidos(pedido) -> [Comprobante]  # las de su proveedor a su empresa
+                                                # ligadas a otro pedido
+    con_cada_una(pedido, candidatas) -> {pk: ConEstaFactura}  # cómo quedaría el pedido con
+                                                # cada candidata en pesos sola («Con esta
+                                                # factura»)
+    en_tres_tramos(pedido, candidatas, con_la_falta=) -> EnTresTramos  # las que se parecen a
+                                                # alguna línea, las que no y las de otra moneda,
+                                                # cada tramo en su orden
+    clave_de_orden(pesos, cercania) -> (-pesos, cercanía)  # lo bien que le queda al pedido;
+                                                # la de la pantalla y la de «También encaja en…»
+    tambien_encaja(quien, pedido, candidatas, con_cada_una) -> {pk: TambienEncaja}  # el otro
+                                                # pedido que le queda mejor a cada candidata
+    ya_no_se_liga(factura) -> str               # por qué ya no se liga (cancelada o sustituida),
+                                                # o ""
     ligar(quien, factura, pedido)               # `FacturaRechazada` si no se puede
+    ligar_varias(quien, pedido, facturas, huella, *, token=None) -> Ligadas  # todas o ninguna:
+                                                # `NoSeLigoNinguna`, con el motivo de cada una
+    huella(cuadre) -> str                       # lo que se leyó de las cifras del pedido al pintar
+    formulario_de_ligar(pedido) -> doble_envio.Formulario  # el de «Ligar facturas al pedido»
     marcar(quien, factura)                      # «no es de pedido», sin motivo
     regresar(quien, factura)                    # una marcada, a por ligar
-    desligar(quien, factura)                    # una ligada, a por ligar
+    desligar(quien, factura, pedido)            # una ligada a `pedido`, a por ligar
+    al_desligar(pedido, ligadas) -> {factura_pk: AlDesligar}  # lo que movería desligar cada
+                                                # una: el aviso antes de confirmar
+    lo_que_quedo(pedido) -> str                 # cómo quedó lo pagado tras desligar: el mensaje
+    como_va(documento) -> str                   # «pagada», «pagada en parte por $X» o «sin pago»
     del_pedido_cancelado(quien, pedido) -> [Comprobante]  # sus ligadas, a por ligar; la llama
                                                 # `pedidos.cancelar`
+
+Las candidatas de un pedido son, al revés, las facturas por ligar que se le pueden ligar: las de
+su proveedor (por el RFC del emisor) a su empresa, de cualquier obra, sin las canceladas en el SAT
+ni las sustituidas, y solo las que quien mira ve en la bandeja de facturas (`bandeja.visibles`):
+quien no la abre (contabilidad, Dirección) no recibe ninguna.
 
 Una factura por ligar se propone contra los pedidos emitidos o cerrados de su proveedor (el que
 tiene su RFC de emisor) y su empresa, en las obras donde quien la mira liga
 (`acceso.LIGAN_FACTURAS`). De cada uno se compara su importe con IVA con lo que al pedido le falta
-facturar: su total menos lo ya facturado, el de su cuadre (`cuadre.facturado`). Se liga solo a
-uno de esos.
+facturar: su total menos lo ya facturado, el de su cuadre (`cuadre.facturado`). Es la tabla
+«Pedidos a {proveedor}» del detalle de la factura en la bandeja, que ya no liga: cada pedido enlaza
+a su pantalla «Ligar facturas al pedido», donde se liga.
+
+Desde un pedido, cada candidata en pesos se compara también contra esos otros pedidos de su
+proveedor, en las obras donde quien mira liga: si alguno tiene una clave de orden
+(`clave_de_orden`: los pesos emparejados y luego la distancia a su falta por facturar)
+estrictamente mejor que el pedido abierto, se nombra el mejor (`tambien_encaja`).
 
 Cada acción parte de una situación (marcar, de por ligar; regresar, de «no es de pedido»;
 desligar, de ligada) y, si la factura ya no está ahí, se rechaza con `FacturaRechazada` sin
@@ -72,14 +112,32 @@ cambiar nada. Si salió de la app (su proveedor perdió la validación: `proveed
 acción esperaba su candado, ligar, marcar, regresar y desligar lanzan `Comprobante.DoesNotExist`
 sin cambiar nada. Ligar y marcar guardan quién y cuándo; regresar y desligar la dejan por ligar, sin
 pedido ni decisión. Todas quedan en el historial de cambios. Desliga solo quien liga en la obra
-del pedido; quién marca y regresa (quien liga en alguna obra) lo decide la vista.
+del pedido, desde su pantalla: desligar recibe ese pedido y rechaza la que ya no está ligada a él
+(el segundo envío, o la que se ligó a otro), sin nombrar el otro; quién marca y regresa (quien
+liga en alguna obra) lo decide la vista.
+
+Ligar varias (`ligar_varias`) liga de un golpe las marcadas en la pantalla «Ligar facturas al
+pedido», todas o ninguna, en una transacción: toma el pedido una vez, aparta el token de su
+formulario (`cuentas.doble_envio`, ADR 0032) y luego toma todas las facturas, por pk, en una sola
+consulta y solo sus filas (ADR 0010). Con todo tomado compara la huella que llegó con la del
+pedido (`huella`: los pk de sus ligadas que cuentan, los de sus egresos que restan y su total con
+IVA; lo recibido no entra) y valida cada factura con las reglas de `ligar`. Si las cifras
+cambiaron, aunque el cambio se compense, o alguna no se liga, no liga ninguna:
+`NoSeLigoNinguna` dice el motivo de cada una; de una sustituida, también su sustituta. La que
+quien liga ya no ve en la bandeja, o que salió de la app (también mientras se esperaba su
+candado), dice solo que ya no está disponible (`NO_DISPONIBLE`), sin folio, UUID, pedido ni obra.
+La que está ligada a un pedido de una obra que quien liga no abre no nombra ese pedido. Toda la
+tanda queda ligada a la misma hora, en el orden de su fecha de emisión, de subida y pk, con un
+renglón del historial por factura. `ligar` es su caso de uno, con las mismas reglas: la que salió
+de la app lanza `Comprobante.DoesNotExist`. Ninguna consulta al SAT.
 """
 
+import datetime
 import io
 import lzma
 import zipfile
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from decimal import Decimal
@@ -88,12 +146,24 @@ from pathlib import PurePosixPath
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, models, transaction
+from django.db.models import prefetch_related_objects
+from django.template.defaultfilters import date
 from django.utils import timezone
 
 import archivos
 from archivos import turno
 from cfdi import estatus, lector
-from compras import acceso, cuadre, pedidos, proveedores, rfc
+from compras import (
+    acceso,
+    bandeja,
+    comparacion_por_linea,
+    cuadre,
+    lo_marcado,
+    pedidos,
+    por_pagar,
+    proveedores,
+    rfc,
+)
 from compras.models import (
     CfdiRelacionado,
     Comprobante,
@@ -101,14 +171,15 @@ from compras.models import (
     ConFechasPuestas,
     DocumentoPagado,
     Empresa,
-    EstadoDePedido,
     ImpuestoDelConcepto,
     Pedido,
     Proveedor,
     SituacionDeLaFactura,
     TipoDeComprobante,
 )
-from cuentas import historial
+from cuentas import doble_envio, historial
+from cuentas.listas import en_lista
+from cuentas.pesos import pesos
 
 # Dónde quedan los XML originales en el bucket.
 PREFIJO = "facturas/"
@@ -425,7 +496,7 @@ def _ligar_si_sustituye(quien, factura: Comprobante) -> str:
         or _por_que_no_se_liga_a(factura, pedido)
     ):
         return ""
-    _ligada(quien, factura, pedido)
+    _ligada(quien, factura, pedido, timezone.now())
     sustituye = f"sustituye a {', '.join(f.folio_mostrado for f in sustituidas)}"
     historial.registrar(
         quien,
@@ -656,6 +727,52 @@ def revisar_estatus_con_su_cadena(factura: Comprobante) -> RevisionConSuCadena:
     )
 
 
+@dataclass(frozen=True)
+class RevisionDeLasMarcadas(Revision):
+    # Alguno de los revisados pasó a cancelado o dejó de estarlo: las cifras de la pantalla de
+    # ligar cambiaron. De «sin consultar» a «Vigente» no cambia ninguna.
+    cambiaron_las_cifras: bool
+
+
+def revisar_estatus_de_las_marcadas(
+    pedido: Pedido, marcadas: list[Comprobante]
+) -> RevisionDeLasMarcadas:
+    """`revisar_estatus`, para «Revisar estatus de las marcadas» de la pantalla de ligar de
+    `pedido`: primero las `marcadas` con sus cadenas de sustituciones (`cuadre.cadenas`); después
+    los egresos que empezarían a restar del pedido con cada marcada sola o con todas juntas
+    (`cuadre.como_quedarian`: los que nombran sus filas o la suma) y, de cada uno, los que van
+    después de él en su cadena (`lo_siguen`). Cada grupo por fecha de emisión, y nada más: ni las
+    ligadas ni otros egresos. Como `revisar_estatus`, fuera de una transacción y sin candados.
+    Lee en un número fijo de consultas, sean cuantas sean las marcadas; cada respuesta del SAT se
+    guarda en la suya (`revisar_estatus`)."""
+    if not marcadas:
+        return RevisionDeLasMarcadas(0, 0, cambiaron_las_cifras=False)
+    primero = {f.pk for f in [*marcadas, *cuadre.cadenas(marcadas)]}
+    supuestos = [cuadre.Supuesto(pedido, {m}) for m in marcadas]
+    supuestos.append(cuadre.Supuesto(pedido, marcadas))
+    egresos = [
+        cambia.egreso
+        for como in cuadre.como_quedarian(supuestos).values()
+        for cambia in como.empiezan_a_restar
+    ]
+    despues = {e.pk for e in egresos} | {pk for e in egresos for pk in e.lo_siguen}
+    leidos = Comprobante.objects.select_related("empresa").in_bulk(primero | despues)
+
+    def por_fecha(pks: set[int]) -> list[Comprobante]:
+        return sorted(
+            (leidos[pk] for pk in pks if pk in leidos), key=lambda c: (c.fecha_emision, c.pk)
+        )
+
+    comprobantes = por_fecha(primero) + por_fecha(despues - primero)
+    antes = [c.cancelado for c in comprobantes]
+    revision = revisar_estatus(comprobantes)
+    return RevisionDeLasMarcadas(
+        revision.comprobantes,
+        revision.respondidos,
+        cambiaron_las_cifras=antes != [c.cancelado for c in comprobantes],
+    )
+
+
 def _pregunta(comprobante: Comprobante) -> estatus.Pregunta:
     return estatus.Pregunta(
         rfc_emisor=comprobante.rfc_emisor,
@@ -668,70 +785,253 @@ def _pregunta(comprobante: Comprobante) -> estatus.Pregunta:
 
 # Ligar.
 
-# Hasta un peso de diferencia, la factura es igual a lo que falta facturar: el peso del cuadre.
-UN_PESO = cuadre.UN_PESO
-
 # Los pedidos a los que se liga una factura: los emitidos (con folio) y los cerrados.
-PEDIDOS_QUE_SE_LIGAN = (EstadoDePedido.EMITIDO, EstadoDePedido.CERRADO)
+PEDIDOS_QUE_SE_LIGAN = bandeja.PEDIDOS_QUE_SE_LIGAN
+
+# La clase de «Ligar facturas al pedido» en el registro común del doble envío: con el pk del
+# pedido, es su formulario (`formulario_de_ligar`).
+LIGAR_FACTURAS = "ligar facturas al pedido"
+
+# Lo que dice `ligar_varias` de una marcada que quien liga ya no ve o que salió de la app: nada
+# que la delate (ni su folio, su UUID, su pedido o su obra).
+NO_DISPONIBLE = "Una factura que marcaste ya no está disponible."
+
+# Lo que dice `ligar_varias` si no le llega ninguna factura.
+MARCA_LAS_FACTURAS = "Marca las facturas que vas a ligar."
 
 
 class FacturaRechazada(Exception):
     """La factura no se puede ligar; el mensaje es para quien lo intentó."""
 
 
+@dataclass(frozen=True)
+class Motivo:
+    """Por qué no se liga una de las facturas de `ligar_varias`: el texto para quien liga, la
+    factura (None si ya no está disponible: no se delata) y, si otra la sustituye, esa
+    (`sustituta`), que se liga en su lugar."""
+
+    texto: str
+    factura: Comprobante | None = None
+    sustituta: Comprobante | None = None
+
+
+class NoSeLigoNinguna(Exception):
+    """`ligar_varias` no ligó ninguna: alguna no se liga (`motivos`, cada una con el suyo, en
+    el orden en que se habrían ligado y al final las que ya no están disponibles) o las cifras del
+    pedido cambiaron desde que se leyó su huella (`cifras_cambiaron`), o las dos cosas."""
+
+    def __init__(self, motivos: list[Motivo], *, cifras_cambiaron: bool):
+        textos = [m.texto for m in motivos]
+        super().__init__(" ".join(textos) or "Las cifras del pedido cambiaron.")
+        self.motivos = motivos
+        self.cifras_cambiaron = cifras_cambiaron
+
+
+@dataclass(frozen=True)
+class Ligadas:
+    """Lo que ligó `ligar_varias`: las facturas, en el orden en que se ligaron, y la falta por
+    facturar con que quedó el pedido (`cuadre.Cuadre.falta_por_facturar`)."""
+
+    facturas: list[Comprobante]
+    falta_por_facturar: Decimal
+
+
 @transaction.atomic
 def ligar(quien, factura: Comprobante, pedido: Pedido) -> None:
     """Liga a `pedido` una factura por ligar: queda ligada, con quién y cuándo, y en el historial
-    de cambios. Un pedido lleva las facturas que haga falta. `FacturaRechazada`, sin cambiar
-    nada, si es un egreso o un complemento de pago, si ya no está por ligar, si el SAT la reporta
-    cancelada, si otra la sustituye (`cuadre.con_sustituta`: se liga esa), si quien liga no puede
-    en la obra del pedido, o si el pedido es de otra empresa, de otro proveedor o no está emitido
-    ni cerrado.
+    de cambios. Un pedido lleva las facturas que haga falta. Es el caso de uno de `ligar_varias`,
+    con sus reglas y sus textos (`_por_que_no_se_liga`), sin huella, sin token y sin preguntar
+    si quien liga la ve.
+
+    `FacturaRechazada`, sin cambiar nada, con el primero de sus motivos en el orden de siempre
+    (#137: «los mismos motivos de hoy»): si es un egreso o un complemento de pago, si quien liga
+    no puede en la obra del pedido, si ya no está por ligar, si el SAT la reporta cancelada, si
+    otra la sustituye (`cuadre.con_sustituta`: se liga esa), o si el pedido es de otra empresa,
+    de otro proveedor o no está emitido ni cerrado. `Comprobante.DoesNotExist` si la factura
+    salió de la app mientras se esperaba su candado.
 
     Bloquea el pedido (primero, ADR 0010) y luego la factura: dos que la ligan a la vez se forman
     en fila y la segunda ya no la encuentra por ligar."""
     pedidos.bloquear(pedido)
-    factura = _bloquear(factura)
-    _exigir_que_se_ligue(quien, factura, pedido)
-    _ligada(quien, factura, pedido)
-    historial.registrar(
+    (factura,) = cuadre.con_sustituta([_bloquear(factura)])
+    motivo = (
+        _por_su_tipo(factura)
+        or _sin_permiso(quien, pedido)
+        or _por_que_no_se_liga(quien, factura, pedido)
+    )
+    if motivo:
+        raise FacturaRechazada(motivo)
+    _ligar(quien, factura, pedido, timezone.now())
+
+
+@transaction.atomic
+def ligar_varias(
+    quien, pedido: Pedido, facturas: Iterable[int], huella_vista: str | None, *, token=None
+) -> Ligadas:
+    """Liga a `pedido` las facturas de `facturas` (sus pk, como llegaron), todas o ninguna, con
+    las reglas de `ligar`, si sus cifras siguen como las dice `huella_vista` (`huella`, leída
+    al pintar la pantalla): todas a la misma hora, en el orden de su fecha de emisión, su fecha de
+    subida y su pk, cada una con su renglón en el historial de cambios. Devuelve lo que ligó y la
+    falta por facturar con que quedó el pedido.
+
+    `NoSeLigoNinguna`, sin cambiar nada, si alguna no se liga o si las cifras cambiaron, aunque el
+    cambio se compense; `FacturaRechazada` si no llegó ninguna, si quien liga no puede en la obra
+    del pedido o si el pedido ya no está emitido ni cerrado.
+
+    Bloquea el pedido una vez (primero, ADR 0010), aparta el token de su formulario
+    (`formulario_de_ligar`, `doble_envio.apartar`: `YaSeEnvio` si ya ligó, `Caduco` si es de
+    otro formulario) y luego toma todas las facturas por pk en una sola consulta, solo sus filas:
+    dos tandas que comparten facturas, en cualquier orden, se forman en fila sin interbloquearse,
+    y la segunda ve lo que ligó la primera. La que salió de la app mientras se esperaba su
+    candado ya no viene, y dice, como la que quien liga no ve, `NO_DISPONIBLE`."""
+    pks = list(dict.fromkeys(facturas))
+    if not pks:
+        raise FacturaRechazada(MARCA_LAS_FACTURAS)
+    _tomar_el_pedido(quien, pedido, token)
+    cifras_cambiaron = huella(cuadre.de(pedido)) != huella_vista
+    tomadas = _bloquear_varias(pks)
+    que_ve = set(
+        bandeja.visibles(quien).filter(pk__in=[f.pk for f in tomadas]).values_list("pk", flat=True)
+    )
+    ligadas = _ligar_las_tomadas(
         quien,
-        f"Ligó la factura {factura.folio_mostrado} de {pedido.proveedor} al "
-        f"{pedido} de {pedido.obra}.",
-        detalle={"factura": factura.pk, "uuid": factura.uuid, "pedido": pedido.pk},
+        pedido,
+        [f for f in tomadas if f.pk in que_ve],
+        no_disponibles=len(pks) - len(que_ve),
+        cifras_cambiaron=cifras_cambiaron,
+    )
+    return Ligadas(ligadas, cuadre.de(pedido).falta_por_facturar)
+
+
+def _tomar_el_pedido(quien, pedido: Pedido, token=None) -> None:
+    """El primer paso de `ligar_varias`: bloquea `pedido` (primero, ADR 0010), aparta `token`,
+    si lo hay, para su formulario (`doble_envio.apartar`) y pregunta, una sola vez, lo que no
+    depende de cada factura: `FacturaRechazada` si `quien` no liga en la obra del pedido o si el
+    pedido no está emitido ni cerrado."""
+    pedidos.bloquear(pedido)
+    doble_envio.apartar(token, formulario_de_ligar(pedido), quien)
+    if motivo := _sin_permiso(quien, pedido) or _por_que_no_se_liga_al(pedido):
+        raise FacturaRechazada(motivo)
+
+
+def _sin_permiso(quien, pedido: Pedido) -> str:
+    """Por qué `quien` no liga facturas a `pedido`: no liga en su obra; "" si sí."""
+    if not acceso.LIGAN_FACTURAS.en(quien, pedido.obra):
+        return f"No puedes ligar facturas a los pedidos de {pedido.obra}."
+    return ""
+
+
+def _ligar_las_tomadas(
+    quien,
+    pedido: Pedido,
+    tomadas: Iterable[Comprobante],
+    *,
+    no_disponibles: int = 0,
+    cifras_cambiaron: bool = False,
+) -> list[Comprobante]:
+    """El segundo paso de `ligar_varias`, con el pedido tomado (`_tomar_el_pedido`) y cada
+    factura de `tomadas` con su candado: las liga todas o ninguna, a la misma hora y en el orden
+    de su fecha de emisión, su fecha de subida y su pk, y las devuelve en ese orden.
+    `NoSeLigoNinguna`, sin cambiar nada, con el motivo de cada una que no se liga
+    (`_por_que_no_se_liga`), un `NO_DISPONIBLE` por cada una de `no_disponibles` y
+    `cifras_cambiaron`."""
+    en_orden = sorted(cuadre.con_sustituta(tomadas), key=lambda f: f.antiguedad)
+    motivos = [
+        Motivo(motivo, f, f.sustituida_por)
+        for f in en_orden
+        if (motivo := _por_que_no_se_liga(quien, f, pedido))
+    ]
+    motivos += [Motivo(NO_DISPONIBLE)] * no_disponibles
+    if motivos or cifras_cambiaron:
+        raise NoSeLigoNinguna(motivos, cifras_cambiaron=cifras_cambiaron)
+    hora = timezone.now()  # la de toda la tanda: se toma una vez
+    for factura in en_orden:
+        _ligar(quien, factura, pedido, hora)
+    return en_orden
+
+
+def huella(del_cuadre: cuadre.Cuadre) -> str:
+    """La huella de las cifras de un pedido, de su cuadre: los pk de sus ligadas que cuentan, los
+    de sus egresos que restan y su total con IVA de lo que sigue pedido. Lo recibido no entra. El
+    formulario de ligar la lleva como se leyó al pintar, y `ligar_varias` la compara con la de la
+    base: cambia con lo facturado, el total o el conjunto de ligadas, aunque se compense."""
+    cuentan = del_cuadre.que_cuentan
+    de = {
+        tipo: ",".join(str(pk) for pk in sorted(c.pk for c in cuentan if c.tipo == tipo))
+        for tipo in (TipoDeComprobante.FACTURA, TipoDeComprobante.EGRESO)
+    }
+    return (
+        f"facturas:{de[TipoDeComprobante.FACTURA]};egresos:{de[TipoDeComprobante.EGRESO]};"
+        f"total:{del_cuadre.pedido:.2f}"
     )
 
 
-def _exigir_que_se_ligue(quien, factura: Comprobante, pedido: Pedido) -> None:
-    if factura.tipo == TipoDeComprobante.EGRESO:
-        raise FacturaRechazada(
-            "Un egreso no se liga a un pedido: sigue a las facturas que relaciona."
-        )
-    if factura.tipo == TipoDeComprobante.COMPLEMENTO_DE_PAGO:
-        raise FacturaRechazada(
-            "Un complemento de pago no se liga a un pedido: sigue a las facturas que paga."
-        )
-    if not acceso.LIGAN_FACTURAS.en(quien, pedido.obra):
-        raise FacturaRechazada(f"No puedes ligar facturas a los pedidos de {pedido.obra}.")
+def formulario_de_ligar(pedido: Pedido) -> doble_envio.Formulario:
+    """«Ligar facturas al pedido» de `pedido`, como formulario del registro común del doble
+    envío."""
+    return doble_envio.Formulario(LIGAR_FACTURAS, pedido.pk)
+
+
+def _bloquear_varias(pks: list[int]) -> list[Comprobante]:
+    """Las facturas de `pks` que siguen en la app, con su candado, en una sola consulta y en el
+    orden de su pk: solo sus filas (ADR 0010). La que salió de la app mientras se esperaba su
+    candado ya no viene. Su pedido y su obra se leen después, ya con el candado: con la fila que
+    otro acaba de ligar, un `select_related` en la consulta del candado traería el pedido de
+    antes (ninguno)."""
+    tomadas = list(
+        Comprobante.objects.select_for_update(of=("self",)).filter(pk__in=pks).order_by("pk")
+    )
+    prefetch_related_objects(tomadas, "pedido__obra")
+    return tomadas
+
+
+def _por_que_no_se_liga(quien, factura: Comprobante, pedido: Pedido) -> str:
+    """Por qué `factura` (con `sustituida`, `cuadre.con_sustituta`) no se liga a `pedido`,
+    al que `quien` ya puede ligar (`_tomar_el_pedido` en `ligar_varias`, `_sin_permiso` en
+    `ligar`); "" si sí. Una ligada a un pedido de una obra que `quien` no abre no nombra ese
+    pedido, como en la bandeja."""
+    if motivo := _por_su_tipo(factura):
+        return motivo
     folio = factura.folio_mostrado
     if factura.situacion == SituacionDeLaFactura.LIGADA:
-        raise FacturaRechazada(f"La factura {folio} ya está ligada al {factura.pedido}.")
+        if not acceso.PEDIDOS.abre(quien, factura.pedido.obra):
+            return f"La factura {folio} ya está ligada a un pedido de otra obra."
+        return f"La factura {folio} ya está ligada al {factura.pedido}."
     if factura.situacion != SituacionDeLaFactura.POR_LIGAR:
-        raise FacturaRechazada(
+        return (
             f"La factura {folio} está marcada como «no es de pedido»: regrésala a por ligar "
             "para ligarla."
         )
+    if motivo := ya_no_se_liga(factura):
+        return motivo
+    return _por_que_no_se_liga_a(factura, pedido)
+
+
+def _por_su_tipo(factura: Comprobante) -> str:
+    """Por qué `factura` no se liga a ningún pedido por lo que es: un egreso o un complemento de
+    pago; "" si es una factura."""
+    if factura.tipo == TipoDeComprobante.EGRESO:
+        return "Un egreso no se liga a un pedido: sigue a las facturas que relaciona."
+    if factura.tipo == TipoDeComprobante.COMPLEMENTO_DE_PAGO:
+        return "Un complemento de pago no se liga a un pedido: sigue a las facturas que paga."
+    return ""
+
+
+def ya_no_se_liga(factura: Comprobante) -> str:
+    """Por qué una factura por ligar ya no se liga a ningún pedido: el SAT la reporta cancelada, u
+    otra la sustituye (con `sustituida_por`, de `cuadre.con_sustituta`): se liga esa. "" si
+    nada de eso. Es el motivo con que se rechaza ligarla, y el que la pantalla de ligar pone junto a
+    la marcada que ya no se liga."""
+    folio = factura.folio_mostrado
     if factura.cancelado:
-        raise FacturaRechazada(f"La factura {folio} está cancelada en el SAT: ya no se liga.")
-    (factura,) = cuadre.con_sustituta([factura])
-    if factura.sustituida:
+        return f"La factura {folio} está cancelada en el SAT: ya no se liga."
+    if factura.sustituida_por is not None:
         sustituta = factura.sustituida_por.folio_mostrado
-        raise FacturaRechazada(
+        return (
             f"La factura {folio} está sustituida por {sustituta}: ya no se liga. Liga {sustituta} "
             "en su lugar."
         )
-    if motivo := _por_que_no_se_liga_a(factura, pedido):
-        raise FacturaRechazada(motivo)
+    return ""
 
 
 def _por_que_no_se_liga_a(factura: Comprobante, pedido: Pedido) -> str:
@@ -744,6 +1044,11 @@ def _por_que_no_se_liga_a(factura: Comprobante, pedido: Pedido) -> str:
             f"El {pedido} es a {pedido.proveedor} y la factura la emitió otro RFC "
             f"({factura.rfc_emisor})."
         )
+    return _por_que_no_se_liga_al(pedido)
+
+
+def _por_que_no_se_liga_al(pedido: Pedido) -> str:
+    """Por qué a `pedido` no se le liga ninguna factura (no está emitido ni cerrado); "" si sí."""
     if pedido.estado not in PEDIDOS_QUE_SE_LIGAN:
         return (
             f"El {pedido} está {pedido.get_estado_display().lower()}: solo se ligan pedidos "
@@ -752,12 +1057,23 @@ def _por_que_no_se_liga_a(factura: Comprobante, pedido: Pedido) -> str:
     return ""
 
 
-def _ligada(quien, factura: Comprobante, pedido: Pedido) -> None:
-    """La deja ligada a `pedido`, con quién y cuándo."""
+def _ligar(quien, factura: Comprobante, pedido: Pedido, hora) -> None:
+    """La liga a `pedido` a la `hora` dada y lo deja en el historial de cambios."""
+    _ligada(quien, factura, pedido, hora)
+    historial.registrar(
+        quien,
+        f"Ligó la factura {factura.folio_mostrado} de {pedido.proveedor} al "
+        f"{pedido} de {pedido.obra}.",
+        detalle={"factura": factura.pk, "uuid": factura.uuid, "pedido": pedido.pk},
+    )
+
+
+def _ligada(quien, factura: Comprobante, pedido: Pedido, hora) -> None:
+    """La deja ligada a `pedido`, con quién y a qué `hora`: la de su tanda, o la suya."""
     factura.situacion = SituacionDeLaFactura.LIGADA
     factura.pedido = pedido
     factura.decidida_por = quien
-    factura.decidida_en = timezone.now()
+    factura.decidida_en = hora
     factura.save(update_fields=["situacion", "pedido", "decidida_por", "decidida_en"])
 
 
@@ -796,22 +1112,31 @@ def regresar(quien, factura: Comprobante) -> None:
 
 
 @transaction.atomic
-def desligar(quien, factura: Comprobante) -> None:
-    """Regresa a por ligar una factura ligada, y lo ya facturado de su pedido baja; queda en el
-    historial de cambios. `FacturaRechazada`, sin cambiar nada, si quien desliga no liga en la
-    obra del pedido.
+def desligar(quien, factura: Comprobante, pedido: Pedido) -> None:
+    """Regresa a por ligar una factura ligada a `pedido`, el de la pantalla desde la que se
+    desliga, y lo ya facturado de ese pedido baja; queda en el historial de cambios.
+    `FacturaRechazada`, sin cambiar nada, si ya no está ligada a `pedido` (ya se desligó, o la
+    ligaron a otro entre un envío y otro: el motivo no nombra ese otro pedido ni su obra) o si
+    quien desliga no liga en su obra. No compara las cifras con las que se vieron al pintar.
 
-    Bloquea el pedido de ahora (primero, ADR 0010) y luego la factura."""
-    pedido = Pedido.objects.filter(facturas=factura.pk).first()
-    if pedido is not None:
-        pedidos.bloquear(pedido)
+    Bloquea el pedido de ahora de la factura (primero, ADR 0010) y luego la factura, y compara
+    ese pedido con `pedido`."""
+    de_ahora = Pedido.objects.filter(facturas=factura.pk).first()
+    if de_ahora is not None:
+        pedidos.bloquear(de_ahora)
     factura = _bloquear(factura)
-    _exigir_que_este(factura, SituacionDeLaFactura.LIGADA)
-    if pedido is None or factura.pedido_id != pedido.pk:  # la ligaron a otro mientras tanto
+    if factura.tipo != TipoDeComprobante.FACTURA:
+        raise FacturaRechazada(f"El comprobante {factura.folio_mostrado} no es una factura.")
+    if factura.situacion != SituacionDeLaFactura.LIGADA or factura.pedido_id != pedido.pk:
+        raise FacturaRechazada(
+            f"La factura {factura.folio_mostrado} ya no está ligada a este pedido."
+        )
+    if de_ahora is None or de_ahora.pk != pedido.pk:  # la ligaron a él mientras esperaba
         raise FacturaRechazada(
             f"La factura {factura.folio_mostrado} cambió de pedido mientras la "
             "desligabas: vuelve a intentarlo."
         )
+    pedido = de_ahora
     if not acceso.LIGAN_FACTURAS.en(quien, pedido.obra):
         raise FacturaRechazada(f"No puedes desligar facturas de los pedidos de {pedido.obra}.")
     _por_ligar(factura)
@@ -821,6 +1146,124 @@ def desligar(quien, factura: Comprobante) -> None:
         f"{pedido} de {pedido.obra}.",
         detalle={"factura": factura.pk, "uuid": factura.uuid, "pedido": pedido.pk},
     )
+
+
+@dataclass(frozen=True)
+class LoPagado:
+    """Cómo quedaría lo pagado de uno de los documentos de lo por pagar de un pedido
+    (`por_pagar.Documento`: una factura que sigue ligada, o lo por facturar) al desligar otra
+    factura, junto a cómo está hoy."""
+
+    documento: por_pagar.Documento  # como quedaría
+    hoy: por_pagar.Documento | None  # como está hoy; None, si hoy no lo hay (lo por facturar)
+
+    @property
+    def clave(self) -> str:
+        """Su marca en la pantalla: el pk de la factura, o «por_facturar»."""
+        factura = self.documento.factura
+        return "por_facturar" if factura is None else str(factura.pk)
+
+    @property
+    def nombre(self) -> str:
+        """«CV-1105», o «Lo por facturar ($40,159.20)»."""
+        factura = self.documento.factura
+        if factura is None:
+            return f"Lo por facturar ({pesos(self.documento.cobra)})"
+        return factura.folio_mostrado
+
+    @property
+    def como_queda(self) -> str:
+        return como_va(self.documento)
+
+    @property
+    def como_esta(self) -> str | None:
+        """Cómo está hoy, solo si cambia."""
+        if self.hoy is None or como_va(self.hoy) == self.como_queda:
+            return None
+        return como_va(self.hoy)
+
+
+@dataclass(frozen=True)
+class AlDesligar:
+    """Lo que movería desligar una ligada de su pedido (`al_desligar`): el aviso antes de
+    confirmar."""
+
+    factura: Comprobante
+    # Las fechas que contabilidad le puso en Pagos y que se borrarían: (cuál, el día).
+    fechas: list[tuple[str, datetime.date]]
+    # Los egresos que hoy restan y ya no restarían (`cuadre.ComoQuedaria.dejan_de_restar`).
+    dejan_de_restar: list[cuadre.EgresoQueCambia]
+    # Lo pagado, aplicado otra vez de la más antigua a la más nueva (ADR 0029): cada factura que
+    # seguiría ligada y contaría, y lo por facturar.
+    pagado: list[LoPagado]
+    a_favor: Decimal
+
+    @property
+    def las_fechas(self) -> str:
+        """«el vencimiento 15 Ene 2027 y la fecha programada 22 Ene 2027»: las de `fechas`, como
+        las dice el aviso."""
+        return en_lista([f"{cual} {date(dia, 'j M Y')}" for cual, dia in self.fechas])
+
+
+def al_desligar(pedido: Pedido, ligadas: list[Comprobante]) -> dict[int, AlDesligar]:
+    """Lo que movería desligar cada una de `ligadas` (las de `pedido`), por su pk, sin escribir
+    nada: cómo quedaría el pedido sin ella (`cuadre.como_quedarian`, en un solo lote) y lo por
+    pagar de lo que contaría entonces (`por_pagar.de_supuestos`), contra lo por pagar de hoy.
+    También de las que ya no cuentan: su aviso no mueve lo pagado. Un número fijo de consultas,
+    sean cuantas sean."""
+    if not ligadas:
+        return {}
+    supuestos = {f.pk: cuadre.Supuesto(pedido, menos=[f]) for f in ligadas}
+    quedarian = cuadre.como_quedarian(supuestos.values())
+    despues = por_pagar.de_supuestos(
+        pedido, {pk: quedarian[s].que_cuentan for pk, s in supuestos.items()}
+    )
+    hoy = {_de_cual(d): d for d in por_pagar.de(pedido).documentos}
+    return {
+        f.pk: AlDesligar(
+            factura=f,
+            fechas=[
+                (cual, dia)
+                for cual, dia in (
+                    ("el vencimiento", f.vencimiento_puesto),
+                    ("la fecha programada", f.programada_puesta),
+                )
+                if dia is not None
+            ],
+            dejan_de_restar=quedarian[supuestos[f.pk]].dejan_de_restar,
+            pagado=[LoPagado(d, hoy.get(_de_cual(d))) for d in despues[f.pk].documentos],
+            a_favor=despues[f.pk].a_favor,
+        )
+        for f in ligadas
+    }
+
+
+def lo_que_quedo(pedido: Pedido) -> str:
+    """Cómo quedó lo pagado de `pedido` tras desligarle una factura, para el mensaje: los
+    documentos pagados en parte y el saldo a favor («CV-1105 quedó pagada en parte por $3,119.40;
+    saldo a favor $0.00»). Lo lee de la base: es lo que pasó de verdad."""
+    suyo = por_pagar.de(pedido)
+    en_parte = [
+        f"{'lo por facturar' if d.factura is None else d.factura.folio_mostrado} quedó {como_va(d)}"
+        for d in suyo.documentos
+        if 0 < d.pagado < d.cobra
+    ]
+    return "; ".join([*en_parte, f"saldo a favor {pesos(suyo.a_favor)}"])
+
+
+def como_va(documento: por_pagar.Documento) -> str:
+    """«pagada», «pagada en parte por $3,119.40» o «sin pago»; de lo por facturar, «pagado»."""
+    a = "o" if documento.factura is None else "a"
+    if documento.pagado <= 0:
+        return "sin pago" if documento.cobra > 0 else "sin nada que pagar"
+    if documento.saldo > 0:
+        return f"pagad{a} en parte por {pesos(documento.pagado)}"
+    return f"pagad{a}"
+
+
+def _de_cual(documento: por_pagar.Documento) -> int | None:
+    """El pk de la factura del documento; None, lo por facturar."""
+    return None if documento.factura is None else documento.factura.pk
 
 
 def del_pedido_cancelado(quien, pedido: Pedido) -> list[Comprobante]:
@@ -894,33 +1337,53 @@ def _emisor(factura: Comprobante) -> str:
 
 
 class Ajuste(models.TextChoices):
-    """Cómo quedaría un pedido con la factura, de lo que le falta facturar."""
+    """Cómo quedaría un pedido con la factura, de lo que le falta facturar: cómo quedaría su falta
+    por facturar (`cuadre.como_queda`), salvo en otra moneda."""
 
-    IGUAL = "igual", "Igual"  # lo cubre, a un peso (`UN_PESO`)
+    IGUAL = "igual", "Igual"  # lo cubre, a un peso hacia los dos lados
     PARCIAL = "parcial", "Parcial"  # aún faltaría
     REBASA = "rebasa", "Rebasa"
     OTRA_MONEDA = "otra_moneda", "En otra moneda"  # no es en pesos: no se compara
 
 
+# Cómo quedaría la falta por facturar (`cuadre.como_queda`), en la tabla «Pedidos a {proveedor}» y
+# en la leyenda «Con esta factura».
+_AJUSTE = {
+    cuadre.Queda.IGUAL: Ajuste.IGUAL,
+    cuadre.Queda.FALTA: Ajuste.PARCIAL,
+    cuadre.Queda.REBASA: Ajuste.REBASA,
+}
+
+
 @dataclass(frozen=True)
 class Propuesto:
-    """Un pedido al que se puede ligar la factura y cómo quedaría con ella (`como`); una factura
-    que no es en pesos no se compara: sin `diferencia`."""
+    """Un pedido al que se puede ligar la factura y cómo quedaría con ella sola (`con_esta`, sin
+    los egresos que empezarían a restar: la tabla no los cuenta); una factura que no es en pesos
+    no se compara: sin `con_esta`."""
 
     pedido: Pedido
     total: Decimal  # con IVA, de lo que sigue pedido
     ya_facturado: Decimal
-    como: Ajuste
-    diferencia: Decimal | None  # el importe con IVA de la factura menos lo que falta facturar
+    con_esta: "ConEstaFactura | None"
 
     @property
     def falta_facturar(self) -> Decimal:
         return self.total - self.ya_facturado
 
     @property
+    def como(self) -> Ajuste:
+        return Ajuste.OTRA_MONEDA if self.con_esta is None else self.con_esta.como
+
+    @property
+    def diferencia(self) -> Decimal | None:
+        """El importe con IVA de la factura menos lo que falta facturar: la falta que quedaría, con
+        el signo al revés."""
+        return None if self.con_esta is None else -self.con_esta.falta_por_facturar
+
+    @property
     def cuanto(self) -> Decimal | None:
         """La diferencia sin signo: lo que aún faltaría facturar, o en cuánto rebasa."""
-        return None if self.diferencia is None else abs(self.diferencia)
+        return None if self.con_esta is None else self.con_esta.cuanto
 
 
 @dataclass(frozen=True)
@@ -931,7 +1394,9 @@ class Propuestos:
 
 def propuestos(quien, factura: Comprobante) -> Propuestos:
     """Los pedidos a los que `quien` puede ligar `factura`, del más parecido al menos (por la
-    diferencia, sin signo); entre los que no se comparan, el más reciente primero."""
+    diferencia, sin signo); entre los que dan lo mismo y entre los que no se comparan, el más
+    antiguo primero, como en la pantalla de ligar. La tabla «Pedidos a {proveedor}» del detalle de
+    una factura en «Por ligar»: cada uno enlaza a esa pantalla, donde se liga."""
     del_proveedor = Pedido.objects.filter(
         empresa=factura.empresa_id,
         proveedor__rfc=factura.rfc_emisor,
@@ -942,7 +1407,7 @@ def propuestos(quien, factura: Comprobante) -> Propuestos:
         del_proveedor.filter(obra__in=donde_liga)
         .select_related("obra", "empresa")
         .prefetch_related("renglones")
-        .order_by("-creado_en", "-pk")
+        .order_by("creado_en", "pk")
     )
     ya_facturado = cuadre.facturado(suyos)
     lista = [
@@ -952,15 +1417,295 @@ def propuestos(quien, factura: Comprobante) -> Propuestos:
     return Propuestos(lista, del_proveedor.exclude(obra__in=donde_liga).count())
 
 
+def candidatas(quien, pedido: Pedido, marcadas: Iterable[int] = ()) -> list[Comprobante]:
+    """Las facturas por ligar que `quien` ve en la bandeja (`bandeja.visibles`) del proveedor de
+    `pedido` (las del RFC de su emisor) a su empresa, de cualquier obra, sin las canceladas en el
+    SAT ni las sustituidas (`cuadre.ya_no_cuentan`): las que se le pueden ligar. Las de
+    `marcadas` (sus pk) también si ya no cuentan: la marcada que el SAT reporta cancelada al
+    revisar su estatus no desaparece de la pantalla, que dice por qué ya no se liga
+    (`ya_no_se_liga`). Primero las en pesos y luego las de otra moneda, cada grupo de la más
+    antigua a la más reciente (`Comprobante.antiguedad`: por fecha de emisión, de subida y pk),
+    cada una con sus conceptos precargados y con `sustituida_por` (`cuadre.con_sustituta`).
+    Tres consultas, sean cuantas sean."""
+    return _en_su_orden(
+        cuadre.con_sustituta(_las_candidatas(quien, pedido, marcadas).prefetch_related("conceptos"))
+    )
+
+
+def candidatas_sin_conceptos(
+    quien, pedido: Pedido, marcadas: Iterable[int] = ()
+) -> list[Comprobante]:
+    """Las de `candidatas`, en su mismo orden y con `sustituida_por`, sin precargar sus
+    conceptos: para quien no los pinta, y solo las nombra (la dirección de la pantalla de ligar con
+    la selección) o revisa su estatus. Dos consultas."""
+    return _en_su_orden(cuadre.con_sustituta(_las_candidatas(quien, pedido, marcadas)))
+
+
+def _en_su_orden(leidas: Iterable[Comprobante]) -> list[Comprobante]:
+    """El orden de `candidatas`: primero las en pesos y luego las de otra moneda, cada grupo de
+    la más antigua a la más reciente."""
+    return sorted(leidas, key=lambda f: (f.moneda != cuadre.PESOS, *f.antiguedad))
+
+
+def cuantas_candidatas(quien, pedido: Pedido) -> int:
+    """Cuántas `candidatas` tiene `pedido` para `quien`, sin leerlas: la N del atajo «Ligar
+    facturas (N por ligar)» del cuadre. Una consulta."""
+    return _las_candidatas(quien, pedido).count()
+
+
+def _las_candidatas(quien, pedido: Pedido, marcadas: Iterable[int] = ()) -> models.QuerySet:
+    """Las facturas de `candidatas`, sin orden ni conceptos. La pestaña «Pedidos por facturar»
+    escribe otra vez esta regla (`bandeja.pedidos_por_facturar`): si cambia aquí, cambia allá."""
+    return bandeja.visibles(quien).filter(
+        ~cuadre.ya_no_cuentan() | models.Q(pk__in=list(marcadas)),
+        tipo=TipoDeComprobante.FACTURA,
+        situacion=SituacionDeLaFactura.POR_LIGAR,
+        empresa=pedido.empresa_id,
+        rfc_emisor=pedido.proveedor.rfc,
+    )
+
+
+@dataclass(frozen=True)
+class ConEstaFactura:
+    """Cómo quedaría un pedido si se le ligara una candidata en pesos sola, con sus ligadas de hoy
+    (`cuadre.como_quedarian`): la leyenda «Con esta factura» de su fila y su cercanía."""
+
+    falta_por_facturar: Decimal  # la que quedaría; negativa, si lo facturado rebasaría
+    # Los egresos que empezarían a restar con ella sola: ya cuentan en la falta.
+    empiezan_a_restar: list[cuadre.EgresoQueCambia]
+    # Los que la acreditan y no restarían porque también acreditan otras facturas que podrían
+    # ligarse al pedido (`le_faltan`): no cuentan en la falta.
+    incompletos: list[cuadre.EgresoQueCambia]
+
+    @classmethod
+    def de(cls, quedaria: cuadre.ComoQuedaria) -> "ConEstaFactura":
+        return cls(quedaria.falta_por_facturar, quedaria.empiezan_a_restar, quedaria.incompletos)
+
+    @property
+    def como(self) -> Ajuste:
+        """Igual si la falta que quedaría está a un peso o menos de cero, hacia arriba o hacia abajo
+        (`cuadre.como_queda`); si no, parcial si aún faltaría y rebasa si sobraría."""
+        return _AJUSTE[cuadre.como_queda(self.falta_por_facturar)]
+
+    @property
+    def cuanto(self) -> Decimal:
+        """La falta que quedaría, sin signo: lo que aún faltaría o en cuánto rebasaría. Es su
+        cercanía: lo cerca que deja la falta por facturar de cero."""
+        return abs(self.falta_por_facturar)
+
+    @property
+    def leyenda(self) -> str:
+        """«igual», «parcial: faltarían $X» o «rebasa por $X»: lo que dicen su fila y «También
+        encaja en…»."""
+        return self._leyenda(de_la_tabla=False)
+
+    @property
+    def leyenda_de_la_tabla(self) -> str:
+        """«igual a lo que falta por facturar», «parcial: faltarían $X por facturar» o «rebasa por
+        $X»: la de la tabla «Pedidos a {proveedor}» del detalle de una factura, que dice contra qué
+        y conserva la de antes de la pantalla de ligar (#146)."""
+        return self._leyenda(de_la_tabla=True)
+
+    @property
+    def con_los_egresos(self) -> str:
+        """«con el egreso NC-9 de -$1,160.00», o los varios: los que empezarían a restar con ella
+        sola, como los dice la suma (`lo_marcado.con_los_egresos`)."""
+        return lo_marcado.con_los_egresos(self.empiezan_a_restar)
+
+    @property
+    def si_se_ligan_tambien(self) -> list[str]:
+        """De cada uno de `incompletos`, «NC-9 de -$1,160.00 empezaría a restar si se liga también
+        FM-0202» (`lo_marcado.si_se_ligan_tambien`)."""
+        return [lo_marcado.si_se_ligan_tambien(e) for e in self.incompletos]
+
+    def _leyenda(self, *, de_la_tabla: bool) -> str:
+        """Las dos leyendas, de una sola regla."""
+        match self.como:
+            case Ajuste.IGUAL:
+                return "igual a lo que falta por facturar" if de_la_tabla else "igual"
+            case Ajuste.PARCIAL:
+                por_facturar = " por facturar" if de_la_tabla else ""
+                return f"parcial: faltarían {pesos(self.cuanto)}{por_facturar}"
+            case _:
+                return f"rebasa por {pesos(self.cuanto)}"
+
+
+def con_cada_una(pedido: Pedido, candidatas: list[Comprobante]) -> dict[int, ConEstaFactura]:
+    """De cada una de `candidatas` en pesos, por su pk, cómo quedaría `pedido` si se le ligara
+    sola, con sus ligadas de hoy: la forma por lotes de `cuadre.como_quedarian`, «cada candidata
+    sola contra las ligadas». Cuenta los egresos que empezarían a restar con ella; uno que también
+    acredita otra candidata no cuenta en ninguna sola. Las de otra moneda no vienen: no se
+    comparan. Las consultas de `cuadre.como_quedarian`, sean cuantas sean las candidatas."""
+    supuestos = {
+        f.pk: cuadre.Supuesto(pedido, mas=(f,)) for f in candidatas if f.moneda == cuadre.PESOS
+    }
+    if not supuestos:
+        return {}
+    quedarian = cuadre.como_quedarian(supuestos.values())
+    return {pk: ConEstaFactura.de(quedarian[s]) for pk, s in supuestos.items()}
+
+
+@dataclass(frozen=True)
+class EnSuTramo:
+    """Una candidata en su lugar: su comparación sola contra las ligadas
+    (`comparacion_por_linea.FacturaComparada`, con su resumen y su cifra de orden) y su leyenda
+    «Con esta factura» (`ConEstaFactura`). Las dos son None en otra moneda, que no se compara; la
+    leyenda también, a quien no ve la falta por facturar."""
+
+    factura: Comprobante
+    comparada: comparacion_por_linea.FacturaComparada | None
+    con_esta: ConEstaFactura | None
+
+
+@dataclass(frozen=True)
+class EnTresTramos:
+    """Las candidatas de un pedido en sus tres tramos, cada uno en su orden: las en pesos que se
+    parecen a alguna línea (con una pareja, un empate o un anticipo del proveedor, aunque sumen $0,
+    como la factura repetida), las en pesos que no se parecen a ninguna (el grupo «No se parecen a
+    ninguna línea») y las de otra moneda."""
+
+    se_parecen: list[EnSuTramo]
+    no_se_parecen: list[EnSuTramo]
+    otra_moneda: list[EnSuTramo]
+
+    @property
+    def todas(self) -> list[EnSuTramo]:
+        return self.se_parecen + self.no_se_parecen + self.otra_moneda
+
+
+def en_tres_tramos(
+    pedido: Pedido, candidatas: list[Comprobante], *, con_la_falta: bool
+) -> EnTresTramos:
+    """`candidatas` de `pedido` en sus tres tramos (`EnTresTramos`). Cada una en pesos se compara
+    sola contra las ligadas, nunca contra otras candidatas (`comparacion_por_linea.de_varios`), y
+    las de pesos van por `clave_de_orden` (sus pesos emparejados y su cercanía) y luego de la más
+    antigua a la más reciente, por fecha de emisión, de subida y pk. Con `con_la_falta` (quien ve
+    costos en la obra del pedido), cada una lleva su leyenda (`con_cada_una`) y su cercanía entra
+    al orden; sin ella, a los mismos pesos emparejados va primero la más antigua. Las de otra
+    moneda, de la más antigua a la más reciente. Consultas fijas, sean cuantas sean las candidatas:
+    las de la comparación y, con la falta, las de `con_cada_una`."""
+    en_pesos = [f for f in candidatas if f.moneda == cuadre.PESOS]
+    comparaciones = comparacion_por_linea.de_varios([(pedido, [f]) for f in en_pesos])
+    con_cada = con_cada_una(pedido, en_pesos) if con_la_falta else {}
+    en_su_tramo = [
+        EnSuTramo(f, comparacion.factura(f.pk), con_cada.get(f.pk))
+        for f, comparacion in zip(en_pesos, comparaciones, strict=True)
+    ]
+    en_su_tramo.sort(key=lambda c: (*_clave_en_el_pedido(c), *c.factura.antiguedad))
+    otra_moneda = [EnSuTramo(f, None, None) for f in candidatas if f.moneda != cuadre.PESOS]
+    return EnTresTramos(
+        se_parecen=[c for c in en_su_tramo if c.comparada.se_parece],
+        no_se_parecen=[c for c in en_su_tramo if not c.comparada.se_parece],
+        otra_moneda=sorted(otra_moneda, key=lambda c: c.factura.antiguedad),
+    )
+
+
+def _clave_en_el_pedido(candidata: EnSuTramo) -> tuple[Decimal, Decimal]:
+    """Su `clave_de_orden` en el pedido: sin leyenda (a quien no ve la falta por facturar), con
+    la misma cercanía para todas, así que a los mismos pesos decide la antigüedad."""
+    con_esta = candidata.con_esta
+    return clave_de_orden(
+        candidata.comparada.cifra_de_orden, con_esta.cuanto if con_esta else Decimal(0)
+    )
+
+
+def clave_de_orden(pesos: Decimal, cercania: Decimal) -> tuple[Decimal, Decimal]:
+    """La clave de orden de una candidata en un pedido: primero la que empareja más pesos (la
+    cifra de orden de `comparacion_por_linea`) y, con los mismos, la que deja su falta por
+    facturar más cerca de cero (`ConEstaFactura.cuanto`). La menor es la mejor."""
+    return (-pesos, cercania)
+
+
+@dataclass(frozen=True)
+class TambienEncaja:
+    """«También encaja en…»: otro pedido del proveedor que le queda mejor a una candidata, el
+    mejor de los que le quedan mejor (`tambien_encaja`)."""
+
+    pedido: Pedido
+    con_esta: ConEstaFactura  # cómo quedaría ese pedido con ella sola
+    con_pareja: int  # cuántos de sus conceptos tienen pareja en ese pedido
+    conceptos: int  # de cuántos trae
+    mas: int  # cuántos otros pedidos también le quedan mejor: «y N más»
+
+
+def tambien_encaja(
+    quien, pedido: Pedido, candidatas: list[Comprobante], con_cada_una: dict[int, ConEstaFactura]
+) -> dict[int, TambienEncaja]:
+    """De cada una de `candidatas` en pesos (las de `con_cada_una`, cómo queda `pedido` con
+    ella sola), por su pk, el otro pedido que le queda mejor, si hay alguno: uno con una clave de
+    orden (`clave_de_orden`) estrictamente menor que la suya en `pedido`. Cuentan los pedidos
+    emitidos o cerrados del mismo proveedor (por su RFC) y la misma empresa, en las obras donde
+    `quien` liga (`acceso.LIGAN_FACTURAS`, la regla de `propuestos`); los demás ni se nombran ni
+    se cuentan, y quien no liga en ninguna obra no recibe ninguno. De varios mejores, el mejor
+    por esa clave y, si empatan, el más antiguo.
+
+    Cada otro pedido se compara contra cada candidata sola con sus ligadas en su orden
+    (`comparacion_por_linea.de_varios`) y sus egresos (`cuadre.como_quedarian`): una consulta
+    más las de esas dos, sean cuantos sean los pedidos y las candidatas."""
+    en_pesos = [f for f in candidatas if f.pk in con_cada_una]
+    if not en_pesos:
+        return {}
+    otros = list(
+        Pedido.objects.filter(
+            empresa=pedido.empresa_id,
+            proveedor__rfc=pedido.proveedor.rfc,
+            estado__in=PEDIDOS_QUE_SE_LIGAN,
+            obra__in=acceso.LIGAN_FACTURAS.obras(quien),
+        )
+        .exclude(pk=pedido.pk)
+        .select_related("obra", "empresa")
+        .order_by("creado_en", "pk")
+    )
+    if not otros:
+        return {}
+    pares = [(p, f) for p in (pedido, *otros) for f in en_pesos]
+    comparaciones = comparacion_por_linea.de_varios([(p, [f]) for p, f in pares])
+    comparadas = {
+        (p.pk, f.pk): comparacion.factura(f.pk)
+        for (p, f), comparacion in zip(pares, comparaciones, strict=True)
+    }
+    supuestos = {(p.pk, f.pk): cuadre.Supuesto(p, mas=(f,)) for p in otros for f in en_pesos}
+    quedarian = cuadre.como_quedarian(supuestos.values())
+    avisos = {}
+    for f in en_pesos:
+        suya = clave_de_orden(comparadas[pedido.pk, f.pk].cifra_de_orden, con_cada_una[f.pk].cuanto)
+        mejores = []
+        for otro in otros:  # del más antiguo al más reciente
+            con_esta = ConEstaFactura.de(quedarian[supuestos[otro.pk, f.pk]])
+            comparada = comparadas[otro.pk, f.pk]
+            clave = clave_de_orden(comparada.cifra_de_orden, con_esta.cuanto)
+            if clave < suya:
+                mejores.append((clave, otro, con_esta, comparada))
+        if mejores:
+            # `min` da el primero de los que empatan: el más antiguo.
+            _, otro, con_esta, comparada = min(mejores, key=lambda m: m[0])
+            avisos[f.pk] = TambienEncaja(
+                otro, con_esta, comparada.con_pareja, len(comparada.conceptos), len(mejores) - 1
+            )
+    return avisos
+
+
+def ligadas_a_otros_pedidos(pedido: Pedido) -> list[Comprobante]:
+    """Las facturas del proveedor de `pedido` (por el RFC de su emisor) a su empresa que están
+    ligadas a otro pedido, de cualquier obra, de la más antigua a la más reciente, cada una con
+    su pedido precargado. Una consulta. Cuáles nombra la pantalla lo decide la obra de ese otro
+    pedido (la vista)."""
+    return list(
+        Comprobante.objects.filter(
+            tipo=TipoDeComprobante.FACTURA,
+            situacion=SituacionDeLaFactura.LIGADA,
+            empresa=pedido.empresa_id,
+            rfc_emisor=pedido.proveedor.rfc,
+        )
+        .exclude(pedido=pedido)
+        .select_related("pedido__empresa")
+        .order_by("fecha_emision", "pk")
+    )
+
+
 def _propuesto(factura: Comprobante, pedido: Pedido, ya_facturado: Decimal) -> Propuesto:
     total = pedido.total
     if factura.moneda != cuadre.PESOS:
-        return Propuesto(pedido, total, ya_facturado, Ajuste.OTRA_MONEDA, None)
-    diferencia = factura.importe_con_iva - (total - ya_facturado)
-    if abs(diferencia) <= UN_PESO:
-        como = Ajuste.IGUAL
-    elif diferencia < 0:
-        como = Ajuste.PARCIAL
-    else:
-        como = Ajuste.REBASA
-    return Propuesto(pedido, total, ya_facturado, como, diferencia)
+        return Propuesto(pedido, total, ya_facturado, None)
+    quedaria = total - ya_facturado - factura.importe_con_iva
+    return Propuesto(pedido, total, ya_facturado, ConEstaFactura(quedaria, [], []))

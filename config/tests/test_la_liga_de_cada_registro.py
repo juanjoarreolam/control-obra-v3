@@ -236,6 +236,18 @@ def test_el_pedido_marca_pedidos_y_abre_compras(client, mundo):
     assert "Cotizaciones" in _textos(compras)
 
 
+def test_ligar_facturas_al_pedido_marca_pedidos_y_abre_compras(client, mundo):
+    """Sus migas vuelven al pedido y a Pedidos (spec #129). La alcanza el atajo «Ligar facturas»
+    del bloque de cuadre del pedido (ticket #140)."""
+    url = reverse("compras:ligar_facturas", args=[mundo.emitido.pk])
+
+    menu = _menu(_pantalla(client, mundo.g.compras, url))
+
+    assert marcadas(menu) == ["Pedidos"]
+    assert abierto(_modulo(menu, "Compras"))
+    assert "Cotizaciones" in _textos(_modulo(menu, "Compras"))
+
+
 @pytest.mark.parametrize("pantalla", ["cotizacion", "comparativo_del_cemento", "comparativo_de_b1"])
 def test_la_cotizacion_y_los_comparativos_marcan_cotizaciones(client, mundo, pantalla):
     url = {

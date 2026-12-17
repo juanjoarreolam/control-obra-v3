@@ -415,7 +415,7 @@ def test_el_historial_dice_cuantos_comprobantes_salieron(client, g, quedan, dice
 
 CON_UNA_LIGADA = (
     "El proveedor «Cementos del Valle» tiene 1 factura ligada a sus pedidos: no se le puede quitar "
-    "la validación. Desliga antes las ligadas en la bandeja de facturas."
+    "la validación. Desliga antes las ligadas desde «Ligar facturas al pedido» de su pedido."
 )
 
 
@@ -452,7 +452,7 @@ def test_al_desligarla_ya_se_quita(client, g):
     assert mensajes(client.get(rechazo.url).text) == [CON_UNA_LIGADA]
     assert _validado(g.cementos)
 
-    facturas.desligar(g.luis, g.c.a1)
+    facturas.desligar(g.luis, g.c.a1, g.c.pedido_de_alfa)
     respuesta = _quitar(client, g.ana, g.cementos)
 
     assert mensajes(client.get(respuesta.url).text) == [

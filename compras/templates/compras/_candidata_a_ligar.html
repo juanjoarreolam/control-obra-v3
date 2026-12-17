@@ -1,0 +1,69 @@
+{% load cantidades de_la_pantalla %}{% comment %}Una candidata de «Ligar facturas al pedido» (`views_facturas._Candidata` en `candidata`), en cualquiera de sus tres tramos: plegada dice su folio, su fecha, su importe, su estatus, su leyenda (`candidata.con_esta`, solo a quien ve costos), «También encaja en…» (`candidata.tambien_encaja`) y el resumen de su comparación (`candidata.resumen`), o que en otra moneda no se compara; desplegada, también sus conceptos de la factura (en el celular, la descripción y su importe, con la cantidad debajo, como en la bandeja) y su pie. La casilla, solo a quien liga (`liga`).{% endcomment %}
+{% with f=candidata.factura %}
+  <li data-candidata="{{ f.pk }}" id="candidata-{{ f.pk }}"{% if candidata.desplegada %} data-desplegada{% endif %}{% if candidata.resaltada %} class="ligar__resaltada" data-resaltada{% endif %}>
+    <div class="ligar__fila" data-fila>
+      {% if liga %}<input type="checkbox" name="marcada" value="{{ f.pk }}" aria-label="Marcar {{ f.folio_mostrado }}"{% if candidata.marcada %} checked{% endif %} data-casilla>{% endif %}
+      <span class="folio" data-folio>{{ f.folio_mostrado }}</span>
+      · <span data-fecha>{{ f.fecha_emision|date:"j M Y" }}</span>
+      · <span data-importe>{% include "compras/_monto_del_cfdi.html" with monto=f.importe_con_iva moneda=f.moneda %}</span>
+      {% if not f.estatus_sin_novedad %}<span data-estatus>{% include "compras/_estatus_en_el_sat.html" with estatus=f.estatus cancelado=f.cancelado sin_novedad=f.estatus_sin_novedad %}</span>{% endif %}
+      {% if candidata.con_esta %}{% with con=candidata.con_esta %}
+        · <span data-con-esta-factura>Con esta factura: <span class="bandeja__ajuste bandeja__ajuste--{{ con.como }}" data-ajuste="{{ con.como }}">{{ con.leyenda }}</span>{% if con.empiezan_a_restar %}, <span data-egresos-con-esta>{{ con.con_los_egresos }}</span>{% endif %}</span>
+        {% for aviso in con.si_se_ligan_tambien %}<span class="ligar__nota" data-egreso-incompleto>{{ aviso }}</span>{% endfor %}
+      {% endwith %}{% endif %}
+      {% if candidata.tambien_encaja %}{% include "compras/_tambien_encaja.html" with tambien_encaja=candidata.tambien_encaja %}{% endif %}
+      {% if candidata.resumen %}· <span data-resumen>{{ candidata.resumen }}</span>{% elif not f.moneda|en_pesos %}· <span class="tenue" data-no-se-compara>en otra moneda: no se compara</span>{% endif %}
+      {% include "compras/_desplegar.html" with pk=f.pk desplegada=candidata.desplegada alternar=candidata.alternar oob=False %}
+    </div>
+    {% if candidata.sustituye %}<p class="mensaje mensaje--warning" data-sustituye>Sustituye a {{ candidata.sustituye }}, que marcaste.</p>{% endif %}
+    {% if candidata.ya_no_se_liga %}<p class="bandeja__decision" data-ya-no-se-liga>{{ candidata.ya_no_se_liga }}</p>{% endif %}
+    {% if f.emisor_en_el_69b %}{% include "compras/_aviso_del_69b.html" %}{% endif %}
+    {% if candidata.desplegada %}
+      <div class="ligar__cuerpo" data-cuerpo>
+        {% if candidata.tambien_encaja %}<p>{% include "compras/_tambien_encaja.html" with tambien_encaja=candidata.tambien_encaja %}</p>{% endif %}
+        <h3>Conceptos de la factura</h3>
+        <div class="tabla tabla--renglones bandeja__conceptos">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Número de identificación</th>
+                <th scope="col">Descripción</th>
+                <th scope="col" class="numero">Cantidad</th>
+                <th scope="col" class="numero">Valor unitario</th>
+                <th scope="col" class="numero">Importe sin IVA</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for concepto in f.conceptos.all %}
+                <tr data-concepto>
+                  <td data-de-concepto="no_identificacion">{{ concepto.no_identificacion }}</td>
+                  <td class="renglon__descripcion" data-de-concepto="descripcion">{{ concepto.descripcion }}</td>
+                  <td class="renglon__dato numero" data-de-concepto="cantidad">{{ concepto.cantidad|cifra }} {{ concepto.unidad|default:concepto.clave_unidad }}</td>
+                  <td class="numero" data-de-concepto="valor_unitario">{% include "compras/_monto_del_cfdi.html" with monto=concepto.valor_unitario moneda=f.moneda %}</td>
+                  <td class="renglon__importe numero" data-de-concepto="importe">{% include "compras/_monto_del_cfdi.html" with monto=concepto.importe moneda=f.moneda %}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <dl class="propiedades" data-pie>
+          <dt>Subtotal</dt><dd data-dato="subtotal">{% include "compras/_monto_del_cfdi.html" with monto=f.subtotal moneda=f.moneda %}</dd>
+          <dt>Descuento</dt><dd data-dato="descuento">{% include "compras/_monto_del_cfdi.html" with monto=f.descuento moneda=f.moneda %}</dd>
+          <dt>IVA</dt><dd data-dato="iva">{% include "compras/_monto_del_cfdi.html" with monto=f.trasladados moneda=f.moneda %}</dd>
+          <dt>Total</dt><dd data-dato="total">{% include "compras/_monto_del_cfdi.html" with monto=f.importe_con_iva moneda=f.moneda %}</dd>
+          {% if f.total != f.importe_con_iva %}
+            <dt>Retenciones</dt><dd data-dato="retenciones">{% include "compras/_monto_del_cfdi.html" with monto=f.retenidos moneda=f.moneda %}</dd>
+            <dt>Total de la factura</dt><dd data-dato="total_de_la_factura">{% include "compras/_monto_del_cfdi.html" with monto=f.total moneda=f.moneda %}</dd>
+          {% endif %}
+        </dl>
+        {% if candidata.sola %}
+          <div data-comparacion-sola>
+            <h3>Comparada sola contra las ligadas</h3>
+            <ul class="ligar__conceptos">{% for concepto in candidata.sola.conceptos %}{% include "compras/_concepto_en_la_tabla.html" with cual="concepto-solo" con_linea=True %}{% endfor %}</ul>
+            {% if candidata.sola.lineas %}<ul class="ligar__conceptos">{% for linea in candidata.sola.lineas %}<li data-linea-sola="{{ linea.numero }}">Línea {{ linea.numero }}, {{ linea.descripcion }}: <span data-cifras>{% include "compras/_cifras_de_la_linea.html" %}</span></li>{% endfor %}</ul>{% endif %}
+          </div>
+        {% endif %}
+      </div>
+    {% endif %}
+  </li>
+{% endwith %}

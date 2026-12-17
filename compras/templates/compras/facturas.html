@@ -33,7 +33,7 @@
           <a class="avance__paso" href="?empresa={{ e.pk }}{{ con_el_proveedor }}" data-empresa="{{ e.clave }}"{% if e == empresa %} aria-current="page"{% endif %}>{{ e.nombre }} <span class="bandeja__cuenta">{{ e.por_ligar }}</span></a>
         {% endfor %}
       </nav>
-      <nav class="avance__pasos bandeja__selector" aria-label="Qué comprobantes">
+      <nav class="avance__pasos bandeja__selector" aria-label="Qué comprobantes" data-pestanas>
         {% for p, cuenta in pestanas %}
           <a class="avance__paso" href="?empresa={{ empresa.pk }}&amp;pestana={{ p.clave }}{{ con_el_proveedor }}" data-pestana="{{ p.clave }}"{% if p == pestana %} aria-current="page"{% endif %}>{{ p.texto }} <span class="bandeja__cuenta">{{ cuenta }}</span></a>
         {% endfor %}
@@ -51,7 +51,40 @@
       </form>
     </div>
 
-    {% if not pestana.de_facturas %}
+    {% if pestana.de_pedidos %}
+      {% comment %}«Pedidos por facturar» (ticket #141): pedidos, no comprobantes (`bandeja.pedidos_por_facturar`). La falta por facturar llega solo a quien ve costos en la obra del pedido.{% endcomment %}
+      {% if pedidos_por_facturar %}
+        <section class="seccion" aria-labelledby="pedidos-por-facturar" data-pedidos-por-facturar>
+          <div class="seccion__cab">
+            <h2 id="pedidos-por-facturar">Pedidos por facturar <span class="seccion__cuenta">{{ pedidos_por_facturar|length }}</span></h2>
+          </div>
+          <div class="tabla tabla--apilada">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Pedido</th>
+                  <th scope="col">Obra</th>
+                  {% if con_la_falta %}<th scope="col" class="numero">Falta por facturar</th>{% endif %}
+                  <th scope="col">Candidatas</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for r in pedidos_por_facturar %}
+                  <tr data-pedido-por-facturar="{{ r.pedido.folio }}">
+                    <td><a class="folio" href="{% url 'compras:ligar_facturas' r.pedido.pk %}" data-ligar-facturas>{{ r.pedido.folio }}</a></td>
+                    <td data-etiqueta="Obra" data-obra>{{ r.pedido.obra }}</td>
+                    {% if con_la_falta %}<td data-etiqueta="Falta por facturar" class="numero" data-falta>{% if r.falta_por_facturar is not None %}{{ r.falta_por_facturar|pesos }}{% else %}<span class="tenue">—</span>{% endif %}</td>{% endif %}
+                    <td data-etiqueta="Candidatas" data-candidatas>{{ r.se_parecen }} {% if r.se_parecen == 1 %}se parece{% else %}se parecen{% endif %} · {{ r.candidatas }} candidata{{ r.candidatas|pluralize }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      {% else %}
+        <div class="vacio" data-vacio><strong>Nada aquí.</strong></div>
+      {% endif %}
+    {% elif not pestana.de_facturas %}
       <section class="seccion" aria-labelledby="egresos-y-pagos">
         <div class="seccion__cab">
           <h2 id="egresos-y-pagos">Egresos y complementos de pago <span class="seccion__cuenta">{{ egresos_y_pagos|length }}</span></h2>
@@ -123,7 +156,7 @@
               {% endif %}
               {% if not f.estatus_sin_novedad %}<dt>Estatus en el SAT</dt><dd data-dato="estatus">{% include "compras/_estatus_en_el_sat.html" with estatus=f.estatus cancelado=f.cancelado sin_novedad=f.estatus_sin_novedad %}</dd>{% endif %}
             </dl>
-            {% if f.emisor_en_el_69b %}<p class="aviso-exceso" data-69b>El SAT reporta al emisor en la lista del artículo 69-B del Código Fiscal (empresas que facturan operaciones simuladas): si ya se le dieron efectos fiscales a esta factura, hay 30 días desde que se publicó para acreditar la operación o corregirse.</p>{% endif %}
+            {% if f.emisor_en_el_69b %}{% include "compras/_aviso_del_69b.html" %}{% endif %}
             <form method="post" action="{% url 'compras:revisar_estatus_de_la_factura' f.pk %}" class="bandeja__estatus" data-revisar-estatus>
               {% csrf_token %}{% if proveedor %}<input type="hidden" name="proveedor" value="{{ proveedor.pk }}">{% endif %}
               <span class="tenue">{% if f.consultado_en %}Estatus consultado en el SAT el {{ f.consultado_en|date:"j M Y, H:i" }}{% else %}Su estatus aún no se ha podido consultar en el SAT{% endif %}</span>
@@ -134,6 +167,7 @@
 
             {% if f.pedido_id %}
               <p class="bandeja__decision" data-ligada>{% if abre_el_pedido %}Ligada al pedido <a class="folio" href="{% url 'compras:pedido' f.pedido_id %}">{{ f.pedido.folio }}</a> · {{ f.pedido.obra }}{% else %}Ligada a un pedido de otra obra{% endif %} · {{ f.decidida_por }} · {{ f.decidida_en|date:"j M Y, H:i" }}</p>
+              {% if abre_la_pantalla %}<p class="bandeja__decision"><a href="{% url 'compras:ligar_facturas' f.pedido_id %}" data-a-la-pantalla>Ver sus facturas en «Ligar facturas al pedido»</a></p>{% endif %}
             {% elif f.situacion == "no_es_de_pedido" %}
               <p class="bandeja__decision" data-marcada>Marcada como «no es de pedido» · {{ f.decidida_por }} · {{ f.decidida_en|date:"j M Y, H:i" }}</p>
             {% endif %}
@@ -165,42 +199,39 @@
             </section>
 
             {% if propuestos %}
-              <section class="seccion" aria-labelledby="pedidos-propuestos">
+              <section class="seccion" aria-labelledby="pedidos-propuestos" data-pedidos-a-proveedor>
                 <div class="seccion__cab">
                   <h2 id="pedidos-propuestos">Pedidos a {{ f.proveedor }} <span class="seccion__cuenta">{{ propuestos.pedidos|length }}</span></h2>
                 </div>
                 {% if propuestos.pedidos %}
-                  <form method="post" action="{% url 'compras:ligar_factura' f.pk %}" id="ligar" class="bandeja__ligar" data-ligar>
-                    {% csrf_token %}{% if proveedor %}<input type="hidden" name="proveedor" value="{{ proveedor.pk }}">{% endif %}
-                    <div class="tabla tabla--apilada bandeja__propuestos">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th scope="col">Pedido</th>
-                            <th scope="col">Obra</th>
-                            <th scope="col">Estado</th>
-                            <th scope="col" class="numero">Total</th>
-                            <th scope="col" class="numero">Ya facturado</th>
-                            <th scope="col" class="numero">Falta facturar</th>
-                            <th scope="col">Con esta factura</th>
+                  <div class="tabla tabla--apilada">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th scope="col">Pedido</th>
+                          <th scope="col">Obra</th>
+                          <th scope="col">Estado</th>
+                          <th scope="col" class="numero">Total</th>
+                          <th scope="col" class="numero">Ya facturado</th>
+                          <th scope="col" class="numero">Falta facturar</th>
+                          <th scope="col">Con esta factura</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {% for p in propuestos.pedidos %}
+                          <tr data-propuesto>
+                            <td><a class="folio" href="{% url 'compras:ligar_facturas' p.pedido.pk %}?marcada={{ f.pk }}&amp;desplegada={{ f.pk }}&amp;resaltada={{ f.pk }}#candidata-{{ f.pk }}" data-a-ligar>{{ p.pedido.folio }}</a></td>
+                            <td data-etiqueta="Obra">{{ p.pedido.obra }}</td>
+                            <td data-etiqueta="Estado">{{ p.pedido.get_estado_display }}</td>
+                            <td data-etiqueta="Total" class="numero">${{ p.total|floatformat:"2g" }}</td>
+                            <td data-etiqueta="Ya facturado" class="numero">${{ p.ya_facturado|floatformat:"2g" }}</td>
+                            <td data-etiqueta="Falta facturar" class="numero" data-falta-facturar><strong>{{ p.falta_facturar|pesos }}</strong></td>
+                            <td data-etiqueta="Con esta factura" class="bandeja__ajuste bandeja__ajuste--{{ p.como }}" data-con-esta-factura>{% if p.con_esta %}{{ p.con_esta.leyenda_de_la_tabla }}{% else %}en {{ f.moneda }}: no se compara{% endif %}</td>
                           </tr>
-                        </thead>
-                        <tbody>
-                          {% for p in propuestos.pedidos %}
-                            <tr data-propuesto>
-                              <td><label class="bandeja__elige"><input type="radio" name="pedido" value="{{ p.pedido.pk }}"{% if forloop.first %} checked{% endif %} data-elegir> <span class="folio">{{ p.pedido.folio }}</span></label></td>
-                              <td data-etiqueta="Obra">{{ p.pedido.obra }}</td>
-                              <td data-etiqueta="Estado">{{ p.pedido.get_estado_display }}</td>
-                              <td data-etiqueta="Total" class="numero">${{ p.total|floatformat:"2g" }}</td>
-                              <td data-etiqueta="Ya facturado" class="numero">${{ p.ya_facturado|floatformat:"2g" }}</td>
-                              <td data-etiqueta="Falta facturar" class="numero" data-falta-facturar><strong>{{ p.falta_facturar|pesos }}</strong></td>
-                              <td data-etiqueta="Con esta factura" class="bandeja__ajuste bandeja__ajuste--{{ p.como }}">{% if p.como == "igual" %}igual a lo que falta por facturar{% elif p.como == "parcial" %}parcial: faltarían ${{ p.cuanto|floatformat:"2g" }} por facturar{% elif p.como == "rebasa" %}rebasa por ${{ p.cuanto|floatformat:"2g" }}{% else %}en {{ f.moneda }}: no se compara{% endif %}</td>
-                            </tr>
-                          {% endfor %}
-                        </tbody>
-                      </table>
-                    </div>
-                  </form>
+                        {% endfor %}
+                      </tbody>
+                    </table>
+                  </div>
                 {% else %}
                   <p class="vacio">Sin pedidos de este proveedor en tus obras.</p>
                 {% endif %}
@@ -213,21 +244,15 @@
             {% if f.situacion == "por_ligar" %}
               {% if liga or saltar %}
                 <div class="acciones">
-                  {% if propuestos.pedidos %}<button type="submit" class="boton" form="ligar">Ligar al pedido elegido</button>{% endif %}
                   {% if liga %}
                     <form method="post" action="{% url 'compras:marcar_factura' f.pk %}" data-marcar>
                       {% csrf_token %}{% if proveedor %}<input type="hidden" name="proveedor" value="{{ proveedor.pk }}">{% endif %}
                       <button type="submit" class="boton boton--secundario">No es de pedido</button>
                     </form>
                   {% endif %}
-                  {% if saltar %}<a class="boton boton--secundario" href="?empresa={{ empresa.pk }}&amp;factura={{ saltar.pk }}{{ con_el_proveedor }}#detalle" data-saltar>Saltar</a>{% endif %}
+                  {% if saltar %}<a class="boton boton--secundario" href="?empresa={{ empresa.pk }}&amp;pestana=por_ligar&amp;factura={{ saltar.pk }}{{ con_el_proveedor }}#detalle" data-saltar>Saltar</a>{% endif %}
                 </div>
               {% endif %}
-            {% elif f.situacion == "ligada" and desliga %}
-              <form method="post" action="{% url 'compras:desligar_factura' f.pk %}" class="acciones" data-desligar>
-                {% csrf_token %}{% if proveedor %}<input type="hidden" name="proveedor" value="{{ proveedor.pk }}">{% endif %}
-                <button type="submit" class="boton boton--secundario">Desligar</button>
-              </form>
             {% elif f.situacion == "no_es_de_pedido" and liga %}
               <form method="post" action="{% url 'compras:regresar_factura' f.pk %}" class="acciones" data-regresar>
                 {% csrf_token %}{% if proveedor %}<input type="hidden" name="proveedor" value="{{ proveedor.pk }}">{% endif %}

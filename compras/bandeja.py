@@ -12,9 +12,16 @@ y cuenta recibe a quien mira.
                                                    # uno con `por_ligar`
     empresas(quien, proveedor=None) -> list[Empresa]  # todas, cada una con `por_ligar`, la misma
                                                    # cuenta (de `proveedor`, con el filtro)
-    PESTANAS: dict[str, Pestana]                   # por ligar, ligadas, no son de pedido, y
-                                                   # egresos y complementos de pago
-    cuentas(quien, empresa, proveedor=None) -> dict[str, int]  # cuántos ve en cada pestaña
+    PESTANAS: dict[str, Pestana | PestanaDePedidos]  # pedidos por facturar (la que abre sin
+                                                   # pestaña pedida), por ligar, ligadas, no son
+                                                   # de pedido, y egresos y complementos de pago
+    cuentas(quien, empresa, proveedor=None, *, pedidos_por_facturar=None) -> dict[str, int]
+                                                   # cuántos ve en cada pestaña; con los de
+                                                   # «Pedidos por facturar», si ya se leyeron,
+                                                   # sin volver a leerlos
+    pedidos_por_facturar(quien, empresa, proveedor=None) -> list[PedidoPorFacturar]  # los
+                                                   # pedidos de la pestaña, con cuántas de sus
+                                                   # candidatas se le parecen, en su orden
     de(quien, empresa, pestana, proveedor=None) -> QuerySet[Comprobante]  # los que ve en la
                                                    # pestaña, con `proveedor` (su nombre)
     egresos_y_pagos(quien, comprobantes) -> list[EgresoOPago]  # con las facturas que relaciona
@@ -30,7 +37,9 @@ y cuenta recibe a quien mira.
                                                    # falta el RFC o la validación
 
 Cada comprobante sale en una sola pestaña: una factura, en la de su situación; un egreso o un
-complemento de pago, en la última. Lo ve el administrador (`acceso.SUBEN_FACTURAS`), y quien liga
+complemento de pago, en la última. La primera pestaña no es de comprobantes sino de pedidos
+(«Pedidos por facturar», `pedidos_por_facturar`): para empezar por el pedido y no por la factura.
+Un comprobante lo ve el administrador (`acceso.SUBEN_FACTURAS`), y quien liga
 (`acceso.LIGAN_FACTURAS`: edita pedidos y ve costos) en alguna obra donde esa empresa le emitió un
 pedido a su proveedor (ADR 0002, enmienda del 2026-12-15): uno con fecha de emisión, que puede
 haberse cerrado o cancelado después; no uno por autorizar, rechazado o cancelado mientras estaba
@@ -45,38 +54,60 @@ cuenta del menú no lo lleva. Que el proveedor sea uno del selector (`proveedore
 quien llama: uno que quien mira no ve en esa empresa se trata como «Todos».
 """
 
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import ClassVar
 
 from django.db.models import Count, Exists, OuterRef, Q, QuerySet, Subquery
 
-from compras import acceso, cuadre, proveedores
+from compras import acceso, comparacion_por_linea, cuadre, proveedores
 from compras.models import (
     Comprobante,
     Empresa,
+    EstadoDePedido,
     Pedido,
     Proveedor,
     SituacionDeLaFactura,
     TipoDeComprobante,
 )
 
+# Los pedidos a los que se ligan facturas (`compras.facturas`, que la toma de aquí).
+PEDIDOS_QUE_SE_LIGAN = (EstadoDePedido.EMITIDO, EstadoDePedido.CERRADO)
+
 
 @dataclass(frozen=True)
 class Pestana:
+    """Una pestaña de comprobantes: los de `filtro`."""
+
     clave: str
     texto: str
     filtro: Q
     de_facturas: bool = True  # sus comprobantes son facturas: lista y detalle
+    de_pedidos: ClassVar[bool] = False
+
+
+@dataclass(frozen=True)
+class PestanaDePedidos:
+    """La pestaña de pedidos, no de comprobantes: «Pedidos por facturar» (`pedidos_por_facturar`).
+    No se filtra con un `Q` sobre los comprobantes."""
+
+    clave: str
+    texto: str
+    de_facturas: ClassVar[bool] = False
+    de_pedidos: ClassVar[bool] = True
 
 
 def _facturas(situacion: SituacionDeLaFactura) -> Q:
     return Q(tipo=TipoDeComprobante.FACTURA, situacion=situacion)
 
 
-PESTANAS = {
+PEDIDOS_POR_FACTURAR = PestanaDePedidos("pedidos_por_facturar", "Pedidos por facturar")
+
+PESTANAS: dict[str, Pestana | PestanaDePedidos] = {
     p.clave: p
     for p in (
+        PEDIDOS_POR_FACTURAR,
         Pestana("por_ligar", "Por ligar", _facturas(SituacionDeLaFactura.POR_LIGAR)),
         Pestana("ligadas", "Ligadas", _facturas(SituacionDeLaFactura.LIGADA)),
         Pestana(
@@ -90,6 +121,7 @@ PESTANAS = {
         ),
     )
 }
+_DE_COMPROBANTES = {clave: p for clave, p in PESTANAS.items() if isinstance(p, Pestana)}
 _POR_LIGAR = PESTANAS["por_ligar"].filtro
 
 
@@ -167,14 +199,112 @@ def empresas(quien, proveedor: Proveedor | None = None) -> list[Empresa]:
     return list(Empresa.objects.annotate(por_ligar=Count("comprobantes", filter=que_ve)))
 
 
-def cuentas(quien, empresa: Empresa, proveedor: Proveedor | None = None) -> dict[str, int]:
+def cuentas(
+    quien,
+    empresa: Empresa,
+    proveedor: Proveedor | None = None,
+    *,
+    pedidos_por_facturar: "list[PedidoPorFacturar] | None" = None,
+) -> dict[str, int]:
     """Cuántos comprobantes de `empresa` (de `proveedor`, si lo hay) ve `quien` en cada
-    pestaña, por su clave."""
-    return (
+    pestaña de comprobantes, y cuántos pedidos lista la de pedidos (`pedidos_por_facturar`, sin
+    calcular cuántas candidatas se les parecen), por su clave. Con `pedidos_por_facturar` (los de
+    esa pestaña, si ya se leyeron), los cuenta sin volver a leerlos. Un número fijo de consultas,
+    sean cuantos sean los pedidos."""
+    de_comprobantes = (
         _que_ve(quien, proveedor)
         .filter(empresa=empresa)
-        .aggregate(**{clave: Count("pk", filter=p.filtro) for clave, p in PESTANAS.items()})
+        .aggregate(**{clave: Count("pk", filter=p.filtro) for clave, p in _DE_COMPROBANTES.items()})
     )
+    pedidos = (
+        _por_facturar(quien, empresa, proveedor)
+        if pedidos_por_facturar is None
+        else pedidos_por_facturar
+    )
+    return {PEDIDOS_POR_FACTURAR.clave: len(pedidos)} | de_comprobantes
+
+
+@dataclass(frozen=True)
+class PedidoPorFacturar:
+    """Un renglón de «Pedidos por facturar»."""
+
+    pedido: Pedido  # con su obra y su proveedor
+    # Su falta por facturar (`Cuadre.falta_por_facturar`): un monto del pedido, solo para quien ve
+    # costos en su obra (`acceso.VEN_COSTOS`); None para los demás.
+    falta_por_facturar: Decimal | None
+    se_parecen: int  # sus candidatas en pesos que se le parecen (`FacturaComparada.se_parece`)
+    candidatas: int  # todas sus candidatas, también las de otra moneda
+
+
+def pedidos_por_facturar(
+    quien, empresa: Empresa, proveedor: Proveedor | None = None
+) -> list[PedidoPorFacturar]:
+    """Los pedidos de `empresa` (de `proveedor`, si lo hay) a los que `quien` les ligaría
+    facturas: emitidos o cerrados, de las obras donde liga (de todas, el administrador), con una
+    falta por facturar de más de `cuadre.UN_PESO` y al menos una candidata: una factura por ligar
+    que `quien` ve, del RFC de su proveedor a la empresa, que sigue contando (sin las canceladas ni
+    las sustituidas: `_que_esperan`). Es la regla de `facturas.candidatas`, escrita aquí otra vez
+    porque `facturas` importa este módulo: las dos cuentan lo mismo, y lo vigila
+    `test_pedidos_por_facturar.py::test_cuenta_las_mismas_candidatas_que_la_pantalla_de_ligar`.
+    Cada uno con cuántas de sus candidatas en pesos se le parecen, cada una sola contra sus
+    ligadas (la comparación por línea, `comparacion_por_linea`), y cuántas candidatas tiene. Van
+    primero los de más candidatas que se parecen y, entre iguales, el más antiguo (por fecha de
+    emisión). Un número fijo de consultas, sean cuantos sean los pedidos y sus candidatas."""
+    por_facturar = _por_facturar(quien, empresa, proveedor)
+    rfcs = {pedido.proveedor.rfc for pedido, _ in por_facturar}
+    candidatas = defaultdict(list)
+    for factura in _que_esperan_y_ve(quien).filter(empresa=empresa, rfc_emisor__in=rfcs):
+        candidatas[factura.rfc_emisor].append(factura)
+    comparaciones = comparacion_por_linea.de_varios(
+        (pedido, [factura])
+        for pedido, _ in por_facturar
+        for factura in candidatas[pedido.proveedor.rfc]
+        if factura.moneda == cuadre.PESOS
+    )
+    se_parecen = Counter(c.pedido for c in comparaciones if any(f.se_parece for f in c.se_suman))
+    ve_costos = set(acceso.VEN_COSTOS.obras(quien).values_list("pk", flat=True))
+    filas = [
+        PedidoPorFacturar(
+            pedido=pedido,
+            falta_por_facturar=falta if pedido.obra_id in ve_costos else None,
+            se_parecen=se_parecen[pedido.pk],
+            candidatas=len(candidatas[pedido.proveedor.rfc]),
+        )
+        for pedido, falta in por_facturar
+    ]
+    return sorted(
+        filas, key=lambda f: (-f.se_parecen, f.pedido.emitido_en, f.pedido.creado_en, f.pedido.pk)
+    )
+
+
+def _por_facturar(
+    quien, empresa: Empresa, proveedor: Proveedor | None
+) -> list[tuple[Pedido, Decimal]]:
+    """Los pedidos de `pedidos_por_facturar`, sin orden, cada uno con su falta por facturar: la
+    pestaña y su contador. Las consultas de `cuadre.faltas_por_facturar`, más una."""
+    pedidos = Pedido.objects.filter(
+        Exists(
+            _que_esperan_y_ve(quien).filter(
+                empresa=OuterRef("empresa"), rfc_emisor=OuterRef("proveedor__rfc")
+            )
+        ),
+        empresa=empresa,
+        estado__in=PEDIDOS_QUE_SE_LIGAN,
+        obra__in=acceso.FACTURAS.obras_donde_abre(quien),
+    )
+    if proveedor is not None:
+        pedidos = pedidos.filter(proveedor__rfc=proveedor.rfc)
+    pedidos = list(pedidos.select_related("obra", "proveedor", "empresa"))
+    faltas = cuadre.faltas_por_facturar(pedidos)
+    return [
+        (p, faltas[p.pk]) for p in pedidos if cuadre.como_queda(faltas[p.pk]) == cuadre.Queda.FALTA
+    ]
+
+
+def _que_esperan_y_ve(quien) -> QuerySet[Comprobante]:
+    """Las facturas que esperan que alguien las ligue (`_que_esperan`) y `quien` ve, de
+    cualquier empresa y proveedor."""
+    return visibles(quien).filter(_que_esperan())
 
 
 def de(

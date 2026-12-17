@@ -617,7 +617,7 @@ def test_la_de_un_emisor_sin_proveedor_a_mano_sale_rechazada_y_ninguna_pantalla_
 
     assert g1 == f"G1.xml Rechazada {REGLA}"
     assert c1.startswith("C1.xml Nueva ")
-    for pantalla in (reverse(SUBIR), reverse("compras:facturas")):
+    for pantalla in (reverse(SUBIR), f"{reverse('compras:facturas')}?pestana=por_ligar"):
         texto = _texto(client.get(pantalla).text)
         assert "sin mostrar" not in texto.lower()
 

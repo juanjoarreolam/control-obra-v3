@@ -20,7 +20,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from compras import cuadre, facturas, pagos
-from compras.acceso import CUADRE, PAGOS, PEDIDOS, VEN_EL_CUADRE
+from compras.acceso import CUADRE, LIGAN_FACTURAS, PAGOS, PEDIDOS, VEN_EL_CUADRE
 from compras.forms_pagos import FormularioDePago
 from compras.models import Pedido
 from cuentas import doble_envio
@@ -119,7 +119,7 @@ def pagos_del_pedido(request, pk):
         "cuenta": cuenta,
         # La miga de regreso a Pagos, de General: solo a quien lo abre en la obra.
         "liga_a_pagos": pagos.liga_a_pagos(request.user, obra),
-        **bloque_del_cuadre(elegido, ve_costos),
+        **bloque_del_cuadre(request.user, elegido, ve_costos),
     }
     return render(request, "compras/pagos_del_pedido.html", contexto)
 
@@ -136,17 +136,28 @@ def _ya_se_habia_enviado(request, pedido: Pedido):
     return redirect("compras:pagos_del_pedido", pk=pedido.pk)
 
 
-def bloque_del_cuadre(pedido: Pedido, ve_costos: bool) -> dict:
+def bloque_del_cuadre(quien, pedido: Pedido, ve_costos: bool) -> dict:
     """Lo que lleva el bloque del cuadre de un pedido emitido (`compras/_cuadre_del_pedido.html`,
     en el pedido y en sus pagos): a quien ve costos, el cuadre; a quien no, solo el folio y la
     fecha de sus facturas, si está sustituida y su estatus en el SAT. Un pedido sin folio no
-    lleva bloque."""
+    lleva bloque.
+
+    `por_ligar`, el atajo «Ligar facturas (N por ligar)»: cuántas candidatas tiene el pedido
+    (`facturas.cuantas_candidatas`), solo a quien liga en su obra (`LIGAN_FACTURAS`), si el
+    pedido se liga (su pantalla abre) y si tiene alguna ligada, aunque ya no cuente, o alguna
+    candidata. Si no, None: sin atajo."""
     if pedido.numero is None:
-        return {"cuadre": None, "facturas_sin_importes": None}
+        return {"cuadre": None, "facturas_sin_importes": None, "por_ligar": None}
     if ve_costos:
-        return {"cuadre": cuadre.de(pedido), "facturas_sin_importes": None}
+        del_cuadre = cuadre.de(pedido)
+        return {
+            "cuadre": del_cuadre,
+            "facturas_sin_importes": None,
+            "por_ligar": _por_ligar(quien, pedido, del_cuadre),
+        }
     return {
         "cuadre": None,
+        "por_ligar": None,
         # Los importes ni siquiera llegan a la plantilla de quien no debe verlos.
         "facturas_sin_importes": [
             {
@@ -160,6 +171,18 @@ def bloque_del_cuadre(pedido: Pedido, ve_costos: bool) -> dict:
             for f in cuadre.ligadas(pedido)
         ],
     }
+
+
+def _por_ligar(quien, pedido: Pedido, del_cuadre: cuadre.Cuadre) -> int | None:
+    """La N del atajo «Ligar facturas (N por ligar)» del bloque del cuadre, o None sin atajo (ver
+    `bloque_del_cuadre`). Sale aunque N sea 0 si el pedido tiene ligadas: para desligar o ligar
+    un ajuste."""
+    if pedido.estado not in facturas.PEDIDOS_QUE_SE_LIGAN:
+        return None
+    if not LIGAN_FACTURAS.en(quien, pedido.obra):
+        return None
+    candidatas = facturas.cuantas_candidatas(quien, pedido)
+    return candidatas if candidatas or del_cuadre.facturas else None
 
 
 @require_POST

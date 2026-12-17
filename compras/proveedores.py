@@ -231,7 +231,7 @@ def quitar_la_validacion(quien, proveedor: Proveedor) -> int | None:
     if ligadas := _ligadas(_bloquear_sus_facturas(tomado)):
         raise ProveedorRechazado(
             f"El proveedor «{tomado}» tiene {ligadas} a sus pedidos: no se le puede quitar la "
-            "validación. Desliga antes las ligadas en la bandeja de facturas."
+            "validación. Desliga antes las ligadas desde «Ligar facturas al pedido» de su pedido."
         )
     salieron = _sacar_de_la_app(tomado)
     proveedor.validado_en = proveedor.validado_por = None
@@ -337,8 +337,8 @@ def _rechazar_con_ligadas(proveedor: Proveedor, suyas: list[Comprobante]) -> Non
         raise ProveedorRechazado(
             f"El proveedor «{proveedor}» tiene {las_ligadas} a sus pedidos: su RFC no se cambia "
             "ni se quita. "
-            "Desliga antes las ligadas en la bandeja de facturas, o da de alta otro proveedor "
-            "para el RFC nuevo.",
+            "Desliga antes las ligadas desde «Ligar facturas al pedido» de su pedido, o da de alta "
+            "otro proveedor para el RFC nuevo.",
             campo="rfc",
         )
 

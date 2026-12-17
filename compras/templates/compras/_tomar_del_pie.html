@@ -1,0 +1,8 @@
+{% comment %}El «Tomar <número> como SKU» de un concepto de una marcada que no está en el pedido (`views_facturas._NoEstaConTomar`, en `no_esta`), a quien liga: un GET a la pantalla de ligar con la selección (`tomar.seleccion`), el concepto y la línea sin SKU que se elige en la lista (`tomar.sin_sku`), que pide confirmarlo; o por qué no se ofrece.{% endcomment %}{% if no_esta.numero %}
+<form method="get" action="{% url 'compras:ligar_facturas' pedido.pk %}#tomar-sku" data-tomar-sku="{{ no_esta.numero }}">
+  {% for nombre, valor in tomar.seleccion %}<input type="hidden" name="{{ nombre }}" value="{{ valor }}">{% endfor %}
+  <input type="hidden" name="tomar" value="{{ no_esta.concepto.concepto.pk }}">
+  <label>Línea sin SKU <select name="en" data-lineas-sin-sku>{% for clave, descripcion in tomar.sin_sku %}<option value="{{ clave }}">{{ descripcion }}</option>{% endfor %}</select></label>
+  <button type="submit" class="boton boton--secundario">Tomar {{ no_esta.numero }} como SKU</button>
+</form>
+{% endif %}{% if no_esta.motivo %} <span class="tenue" data-sin-tomar>{{ no_esta.motivo }}</span>{% endif %}

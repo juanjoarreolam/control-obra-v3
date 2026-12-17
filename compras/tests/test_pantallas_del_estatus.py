@@ -53,7 +53,8 @@ def _subir(admin, *contenidos: bytes) -> list[Comprobante]:
 def _detalle(client, quien, factura) -> str:
     client.force_login(quien)
     respuesta = client.get(
-        reverse("compras:facturas"), {"empresa": factura.empresa_id, "factura": factura.pk}
+        reverse("compras:facturas"),
+        {"empresa": factura.empresa_id, "pestana": "por_ligar", "factura": factura.pk},
     )
     return elemento(respuesta.text, "[data-detalle]")
 
@@ -156,14 +157,14 @@ def test_una_cancelada_no_ofrece_ligarla_y_una_vigente_si(
 
     detalle = _detalle(client, g.compras, cancelada)
 
-    assert not elementos(detalle, "[data-ligar]")
+    assert not elementos(detalle, "[data-a-ligar]")
     assert _texto(elemento(detalle, "[data-cancelada]")) == (
         "Cancelada en el SAT: ya no se liga a un pedido."
     )
     # Control: la vigente sí se liga.
     detalle = _detalle(client, g.compras, vigente)
     assert len(elementos(detalle, "[data-propuesto]")) == 1
-    assert elementos(detalle, "[data-ligar]")
+    assert elementos(detalle, "[data-a-ligar]")
     assert not elementos(detalle, "[data-cancelada]")
 
 
@@ -179,7 +180,7 @@ def test_revisar_estatus_desde_el_detalle_lo_consulta_al_momento_y_vuelve_a_la_f
     respuesta = client.post(url, follow=True)
 
     assert respuesta.redirect_chain[-1][0] == (
-        f"{reverse('compras:facturas')}?empresa={demo.pk}&factura={factura.pk}#detalle"
+        f"{reverse('compras:facturas')}?empresa={demo.pk}&pestana=por_ligar&factura={factura.pk}#detalle"
     )
     detalle = elemento(respuesta.text, "[data-detalle]")
     assert _texto(elemento(detalle, "[data-dato=estatus]")) == "Cancelado"
@@ -854,7 +855,7 @@ def _con_a2_desligada(g, admin, demo, rosales):
     (a2,) = base._subir(admin, factura_por(2, "2300.00", "368.00", relaciona=(("04", a1.uuid),)))
     a2.refresh_from_db()
     assert a2.pedido_id == pedido.pk  # control: se ligó sola
-    facturas.desligar(g.compras, a2)
+    facturas.desligar(g.compras, a2, pedido)
     return pedido, a1, a2
 
 
@@ -909,7 +910,7 @@ def test_sin_comprobantes_revisar_estatus_avisa_que_no_hay_nada_que_revisar_y_no
 ):
     pedido = base._pedido(g, rosales, demo)
     (factura,) = base._ligar(g, admin, pedido, factura_por(1, "100.00", "16.00"))
-    facturas.desligar(g.compras, factura)  # otra persona, desde la bandeja
+    facturas.desligar(g.compras, factura, pedido)  # otra persona, desde su pantalla
     sat_en_memoria.expresiones.clear()
 
     respuesta = _revisar_desde(client, contabilidad, pedido, nombre)
@@ -1029,7 +1030,7 @@ def test_sin_comprobantes_el_aviso_no_lleva_el_icono_del_exito_ni_el_del_error(
     sat_en_memoria.caido = True
     error = _revisar_desde(client, contabilidad, pedido)
     sat_en_memoria.caido = False
-    facturas.desligar(g.compras, factura)
+    facturas.desligar(g.compras, factura, pedido)
 
     neutro = _revisar_desde(client, contabilidad, pedido)
 

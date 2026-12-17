@@ -306,7 +306,7 @@ def test_un_egreso_que_solo_relaciona_facturas_canceladas_no_resta(
     assert cuadre.facturado([pedido]) == {pedido.pk: D("1682.00")}
 
     # Solo con las canceladas, lo ya facturado queda en cero, no en negativo.
-    facturas.desligar(g.compras, vigente)
+    facturas.desligar(g.compras, vigente, pedido)
     assert cuadre.facturado([pedido]) == {pedido.pk: D("0.00")}
 
 

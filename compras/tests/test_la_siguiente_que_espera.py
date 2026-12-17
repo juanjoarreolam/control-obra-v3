@@ -1,5 +1,5 @@
-"""La siguiente factura por ligar es la siguiente que espera (#777): ligar, marcar «No es de
-pedido» y «Saltar» pasan por encima de las canceladas en el SAT y de las sustituidas, que siguen en
+"""La siguiente factura por ligar es la siguiente que espera (#777): marcar «No es de pedido» y
+«Saltar» pasan por encima de las canceladas en el SAT y de las sustituidas, que siguen en
 la lista; y sin factura elegida, el detalle muestra la primera que espera.
 
 A1532, A1600 y A1601, de María Rosales Gómez a Constructora Obra Demo (COD), por ligar, en ese
@@ -81,7 +81,8 @@ def _sustituir_a_1601_por_1610(admin, compras, a1601, pedido):
 
 
 def _bandeja(client, empresa, **pedido) -> str:
-    return client.get(reverse(URL), {"empresa": empresa.pk, **pedido}).text
+    """La bandeja de `empresa`, en «Por ligar» si no pide otra pestaña."""
+    return client.get(reverse(URL), {"empresa": empresa.pk, "pestana": "por_ligar", **pedido}).text
 
 
 def _elegida(html: str) -> str:
@@ -103,10 +104,8 @@ def _folio_de(pk) -> str:
     return Comprobante.objects.get(pk=pk).folio_mostrado
 
 
-def _ligar(client, factura, pedido) -> str:
-    respuesta = client.post(
-        reverse("compras:ligar_factura", args=[factura.pk]), {"pedido": pedido.pk}
-    )
+def _marcar(client, factura) -> str:
+    respuesta = client.post(reverse("compras:marcar_factura", args=[factura.pk]))
     assert respuesta.status_code == 302
     return respuesta.url
 
@@ -116,17 +115,7 @@ def _a_donde(client, url: str) -> str:
     return _elegida(client.get(url).text).split(" · ")[0]
 
 
-# Ligar, marcar y «Saltar».
-
-
-@pytest.mark.parametrize(("canceladas", "llega_a"), [((1601,), "A1532"), ((), "A1601")])
-def test_ligar_lleva_a_la_siguiente_que_espera_y_no_a_la_cancelada(
-    client, admin, compras, demo, cod7, sat_en_memoria, archivos_en_memoria, canceladas, llega_a
-):
-    _, a1600, _ = _subir(admin, sat_en_memoria, canceladas=canceladas)
-    client.force_login(compras)
-
-    assert _a_donde(client, _ligar(client, a1600, cod7)) == llega_a
+# Marcar y «Saltar».
 
 
 def test_marcar_y_saltar_llevan_a_la_siguiente_que_espera(
@@ -141,14 +130,14 @@ def test_marcar_y_saltar_llevan_a_la_siguiente_que_espera(
     assert _a_donde(client, respuesta.url) == "A1532"
 
 
-def test_ligar_no_lleva_a_la_sustituida_y_la_lista_la_marca(
+def test_marcar_no_lleva_a_la_sustituida_y_la_lista_la_marca(
     client, admin, compras, demo, cod7, sat_en_memoria, archivos_en_memoria
 ):
     _, a1600, a1601 = _subir(admin, sat_en_memoria)
     _sustituir_a_1601_por_1610(admin, compras, a1601, cod7)
     client.force_login(compras)
 
-    assert _a_donde(client, _ligar(client, a1600, cod7)) == "A1532"
+    assert _a_donde(client, _marcar(client, a1600)) == "A1532"
     (renglon,) = [
         r
         for r in elementos(_bandeja(client, demo), "[data-factura]")
@@ -239,15 +228,15 @@ def test_si_solo_queda_una_cancelada_la_muestra_sin_saltar(
     assert _saltar(html) is None
 
 
-def test_ligar_la_ultima_que_espera_vuelve_a_por_ligar_y_muestra_la_cancelada(
-    client, admin, compras, demo, cod7, sat_en_memoria, archivos_en_memoria
+def test_marcar_la_ultima_que_espera_vuelve_a_por_ligar_y_muestra_la_cancelada(
+    client, admin, compras, demo, sat_en_memoria, archivos_en_memoria
 ):
     _, a1532 = _subir(admin, sat_en_memoria, (1601, 1532), (1601,), DEL_1_Y_2)
     client.force_login(compras)
 
-    url = _ligar(client, a1532, cod7)
+    url = _marcar(client, a1532)
 
-    assert url == f"{reverse(URL)}?empresa={demo.pk}"
+    assert url == f"{reverse(URL)}?empresa={demo.pk}&pestana=por_ligar"
     assert _elegida(client.get(url).text) == "A1601 · María Rosales Gómez"
 
 

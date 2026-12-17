@@ -1032,6 +1032,13 @@ class Pedido(models.Model):
         return self.subtotal + self.iva
 
     @property
+    def total_al_emitirlo(self) -> Decimal:
+        """Con IVA y el ajuste de IVA completo, de lo pedido al emitirlo
+        (`RenglonDePedido.cantidad`, que no cambia): lo que valía antes de que algo dejara de
+        contar. `total` no lo rebasa."""
+        return self.con_iva_de({r.pk: r.cantidad for r in self.renglones.all()})
+
+    @property
     def rotulo_del_motivo(self) -> str:
         """Cómo se rotula `motivo` en su pantalla: del rechazo, de la cancelación o, en uno
         cerrado con faltante, del cierre."""
@@ -1576,6 +1583,13 @@ class Comprobante(ConFechasPuestas):
         """Como se muestra en pantalla, en los mensajes y en el historial: su serie y su folio
         («A1532») o, si el CFDI no trae ninguno, su UUID."""
         return f"{self.serie}{self.folio}" or self.uuid
+
+    @property
+    def antiguedad(self) -> tuple:
+        """Su clave para ordenar de la más antigua a la más reciente: por fecha de emisión y, en
+        los empates, por fecha de subida y pk. Es la única forma de esa regla: quien ordena
+        comprobantes por antigüedad lo hace en memoria, con ella."""
+        return (self.fecha_emision, self.subido_en, self.pk)
 
 
 class CfdiRelacionado(models.Model):

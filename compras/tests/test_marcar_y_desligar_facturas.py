@@ -113,7 +113,7 @@ def test_desligar_la_regresa_a_por_ligar_y_baja_lo_ya_facturado_de_su_pedido(
     facturas.ligar(compras, segunda, pedido)
     cambios = Cambio.objects.count()
 
-    facturas.desligar(compras, segunda)
+    facturas.desligar(compras, segunda, pedido)
 
     assert _decision(segunda) == (SituacionDeLaFactura.POR_LIGAR, None, None)
     assert segunda.decidida_en is None
@@ -143,12 +143,12 @@ def test_solo_desliga_quien_liga_en_la_obra_del_pedido(
     cambios = Cambio.objects.count()
 
     with pytest.raises(facturas.FacturaRechazada) as rechazo:
-        facturas.desligar(de_otra_obra, factura)
+        facturas.desligar(de_otra_obra, factura, pedido)
     assert str(rechazo.value) == "No puedes desligar facturas de los pedidos de Real de Minas."
     assert _decision(factura) == (SituacionDeLaFactura.LIGADA, pedido, compras)
     assert Cambio.objects.count() == cambios
 
-    facturas.desligar(compras, factura)  # control: quien liga en Real de Minas, sí
+    facturas.desligar(compras, factura, pedido)  # control: quien liga en Real de Minas, sí
     assert _decision(factura) == (SituacionDeLaFactura.POR_LIGAR, None, None)
 
 
@@ -158,6 +158,8 @@ POR_LIGAR = "La factura A1532 ya está por ligar."
 LIGADA = "La factura A1532 ya está ligada al pedido COD-7."
 MARCADA = "La factura A1532 ya está marcada como «no es de pedido»."
 EGRESO = "El comprobante 88 no es una factura."
+# Desligar se pide desde la pantalla de un pedido: la que ya no está ligada a él no lo está.
+NO_ESTA = "La factura A1532 ya no está ligada a este pedido."
 
 
 @pytest.mark.parametrize(
@@ -168,8 +170,8 @@ EGRESO = "El comprobante 88 no es una factura."
         ("marcar", "egreso", EGRESO),
         ("regresar", "por_ligar", POR_LIGAR),
         ("regresar", "ligada", LIGADA),
-        ("desligar", "por_ligar", POR_LIGAR),
-        ("desligar", "marcada", MARCADA),
+        ("desligar", "por_ligar", NO_ESTA),
+        ("desligar", "marcada", NO_ESTA),
         ("desligar", "egreso", EGRESO),
     ],
 )
@@ -186,7 +188,7 @@ def test_cada_accion_se_rechaza_fuera_de_su_situacion_sin_cambiar_nada(
     antes, cambios = _decision(comprobante), Cambio.objects.count()
 
     with pytest.raises(facturas.FacturaRechazada) as rechazo:
-        getattr(facturas, accion)(compras, comprobante)
+        getattr(facturas, accion)(compras, comprobante, *([pedido] if accion == "desligar" else []))
     assert str(rechazo.value) == motivo
     assert _decision(comprobante) == antes
     assert Cambio.objects.count() == cambios
@@ -210,7 +212,8 @@ def _tres(admin) -> list:
 
 def _detalle(client, empresa, **pedido) -> str:
     return elemento(
-        client.get(reverse(URL), {"empresa": empresa.pk, **pedido}).text, "[data-detalle]"
+        client.get(reverse(URL), {"empresa": empresa.pk, "pestana": "por_ligar", **pedido}).text,
+        "[data-detalle]",
     )
 
 
@@ -223,7 +226,7 @@ def test_no_es_de_pedido_la_marca_sin_motivo_y_la_lista_avanza_a_la_siguiente(
 
     respuesta = client.post(reverse("compras:marcar_factura", args=[a1600.pk]))
 
-    bandeja = f"{reverse(URL)}?empresa={demo.pk}"
+    bandeja = f"{reverse(URL)}?empresa={demo.pk}&pestana=por_ligar"
     assert respuesta.status_code == 302
     assert respuesta.url == f"{bandeja}&factura={a1601.pk}#detalle"
     html = client.get(respuesta.url).text
@@ -301,7 +304,7 @@ def _liga_en_los_arcos(admin, demo, rosales):
     )
 
 
-def test_desligar_es_de_quien_liga_en_la_obra_del_pedido(
+def test_desligar_es_de_quien_liga_en_la_obra_del_pedido_desde_su_pantalla(
     client, admin, obra, compras, demo, rosales, archivos_en_memoria
 ):
     arcos = _liga_en_los_arcos(admin, demo, rosales)
@@ -309,25 +312,30 @@ def test_desligar_es_de_quien_liga_en_la_obra_del_pedido(
     pedido = _pedido(admin, obra, rosales, demo, 7, "8582.59")
     facturas.ligar(compras, factura, pedido)
     url = reverse("compras:desligar_factura", args=[factura.pk])
+    pantalla = reverse("compras:ligar_facturas", args=[pedido.pk])
 
-    # Abren la bandeja y ven la ligada, pero no ligan en Real de Minas.
-    for otro in (arcos, admin):
+    # Abren la bandeja y ven la ligada, pero no ligan en Real de Minas: «Ligadas» ya no desliga
+    # (#138), y desde la pantalla del pedido su envío no la desliga. Quien liga en Los Arcos no
+    # abre la pantalla (404); el administrador sí, en solo lectura (403).
+    for otro, abre in ((arcos, False), (admin, True)):
         client.force_login(otro)
         detalle = _detalle(client, demo, pestana="ligadas")
         assert elementos(detalle, "[data-ligada]")
         assert not elementos(detalle, "[data-desligar]")
-        assert client.post(url).status_code == 403
+        assert bool(elementos(detalle, "[data-a-la-pantalla]")) is abre
+        assert client.post(url, {"pedido": pedido.pk}).status_code == (403 if abre else 404)
     assert _decision(factura) == (SituacionDeLaFactura.LIGADA, pedido, compras)
 
-    client.force_login(compras)  # control: quien liga en Real de Minas, sí
-    assert elementos(_detalle(client, demo, pestana="ligadas"), "[data-desligar]")
-    respuesta = client.post(url)
+    client.force_login(compras)  # control: quien liga en Real de Minas, sí, desde la pantalla
+    detalle = _detalle(client, demo, pestana="ligadas")
+    assert not elementos(detalle, "[data-desligar]")
+    assert f'href="{pantalla}"' in elemento(detalle, "[data-a-la-pantalla]")
+    assert elementos(client.get(pantalla).text, f"[data-desligar={factura.pk}]")
+    respuesta = client.post(url, {"pedido": pedido.pk})
     assert respuesta.status_code == 302
-    assert respuesta.url == f"{reverse(URL)}?empresa={demo.pk}&pestana=ligadas"
+    assert respuesta.url == pantalla
     html = client.get(respuesta.url).text
-    assert _texto(elemento(html, "[data-mensajes]")) == (
-        "Desligaste la factura A1532 del pedido COD-7."
-    )
+    assert _texto(elemento(html, "[data-mensajes]")) == "Desligaste A1532: saldo a favor $0.00"
     assert _decision(factura) == (SituacionDeLaFactura.POR_LIGAR, None, None)
 
 
@@ -359,7 +367,6 @@ SIN_REGISTRAR = "GOPJ800101AB3"  # un emisor que no es proveedor: la bandeja no 
 @pytest.mark.parametrize(
     ("accion", "situacion"),
     [
-        ("ligar_factura", SituacionDeLaFactura.POR_LIGAR),
         ("marcar_factura", SituacionDeLaFactura.POR_LIGAR),
         ("regresar_factura", SituacionDeLaFactura.NO_ES_DE_PEDIDO),
         ("desligar_factura", SituacionDeLaFactura.LIGADA),
@@ -429,7 +436,7 @@ def test_saltar_no_pasa_a_una_factura_de_otra_empresa(
 
     # La de Robledo tiene fecha de en medio, pero es de otra empresa.
     assert _saltar(_detalle(client, demo, factura=temprana.pk)) == (
-        f"?empresa={demo.pk}&factura={tardia.pk}#detalle"
+        f"?empresa={demo.pk}&pestana=por_ligar&factura={tardia.pk}#detalle"
     )
     assert de_robledo.empresa != demo
 
@@ -445,7 +452,7 @@ def test_saltar_pasa_a_la_siguiente_sin_cambiar_nada_y_desde_la_ultima_a_la_prim
     a1532, a1600, a1601 = _tres(admin)
     cambios = Cambio.objects.count()
     client.force_login(compras)
-    bandeja = f"?empresa={demo.pk}"  # la liga es relativa a la bandeja
+    bandeja = f"?empresa={demo.pk}&pestana=por_ligar"  # la liga es relativa a la bandeja
 
     a_la_siguiente = _saltar(_detalle(client, demo, factura=a1600.pk))
     assert a_la_siguiente == f"{bandeja}&factura={a1601.pk}#detalle"

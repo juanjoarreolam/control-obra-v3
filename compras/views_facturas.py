@@ -1,15 +1,18 @@
 """Pantallas de facturas de los proveedores y la entrada del script de descarga.
 
 «Facturas», la bandeja (General): la abre quien edita las compras previas en alguna obra y el
-administrador (`acceso.FACTURAS`). Liga quien las edita en alguna obra; a qué pedidos, lo decide
-`facturas.ligar` por la obra de cada uno. Marca «no es de pedido» y regresa a por ligar quien
-liga en alguna obra; desliga solo quien liga en la obra del pedido. «Saltar» es una liga a la
-siguiente que espera: no cambia nada. «Revisar estatus» en el SAT lo pulsa quien ve el detalle:
-quien abre la bandeja. Cada quien ve en ella solo sus comprobantes (`bandeja.visibles`), y cada
-acción busca el suyo entre ellos: uno que no ve da 404, como uno que no hay, para que la dirección
+administrador (`acceso.FACTURAS`). Ya no liga: se liga desde la pantalla «Ligar facturas al
+pedido» de cada pedido, y la tabla «Pedidos a {proveedor}» del detalle de una factura por ligar
+enlaza a la de cada uno, con esa factura marcada, desplegada y resaltada; seguir el enlace no
+liga nada. Marca «no es de pedido» y regresa a por ligar quien liga en alguna obra. «Ligadas» ya
+no desliga: enlaza a la pantalla «Ligar facturas al pedido» de su pedido, a quien la abre.
+«Saltar» es una liga a la siguiente que espera: no cambia nada.
+«Revisar estatus» en el SAT lo pulsa quien ve el detalle: quien abre la bandeja. Cada quien ve en
+ella solo sus comprobantes (`bandeja.visibles`), y cada acción busca el suyo entre ellos: uno que
+no ve da 404, como uno que no hay, para que la dirección
 no sirva de atajo ni delate que existe. Uno que salió de la app mientras la acción esperaba su
-candado (su proveedor perdió la validación) también da 404 (`_404_si_salio_de_la_app`: ligar,
-marcar, regresar y desligar). «Revisar estatus» no toma candado: si sale mientras se consulta el
+candado (su proveedor perdió la validación) también da 404 (`_404_si_salio_de_la_app`: marcar,
+regresar y desligar). «Revisar estatus» no toma candado: si sale mientras se consulta el
 SAT, la respuesta no se guarda (`facturas.revisar_estatus`) y vuelve a la bandeja, que ya no lo
 tiene.
 «Subir facturas», de todas las empresas a la vez: del administrador (`acceso.SUBEN_FACTURAS`),
@@ -17,25 +20,94 @@ que no se reparte entre roles; se llega desde la bandeja. Ahí mismo maneja el t
 Con esa misma facultad ve, al pie de la bandeja, los proveedores por validar, aunque no edite
 pedidos en ninguna obra.
 
+«Ligar facturas al pedido», una por pedido emitido o cerrado (`acceso.LIGAR_AL_PEDIDO`): la usa
+quien liga en la obra del pedido; la ven en solo lectura, sin casillas ni botones, quien ve su
+cuadre y el administrador sin rol en la obra. A quien abre la obra sin estar en esos casos, 403; un
+pedido por autorizar, rechazado o cancelado, o de una obra donde quien mira no tiene rol (salvo el
+administrador), 404: la dirección no delata pedidos de obras ajenas. Los montos del pedido solo
+llegan a quien ve costos en su obra; las facturas, con sus importes y sus conceptos, a todos los que
+la abren, como en la bandeja. Las candidatas son las que quien mira ve en la bandeja
+(`facturas.candidatas`). A quien ve costos en la obra del pedido, cada candidata en pesos le dice
+cómo quedaría la falta por facturar si se ligara sola, con los egresos que empezarían a restar
+(«Con esta factura»: `facturas.con_cada_una`). Las candidatas van en tres tramos
+(`facturas.en_tres_tramos`): las en pesos que se parecen a alguna línea, por sus pesos emparejados
+y, a quien ve costos, por cercanía a la falta por facturar; el grupo plegado «No se parecen a
+ninguna línea», abierto si trae una marcada o desplegada; y las de otra moneda. Cada candidata en
+pesos dice el resumen de su comparación sola contra las ligadas, también al administrador sin rol
+en la obra: no lleva cifras del pedido. Una marcada sale desplegada. A quien ve la leyenda, la fila
+de una candidata, también dentro del grupo, dice si otro pedido del proveedor, en las obras donde
+liga, le queda mejor («También encaja en…»: `facturas.tambien_encaja`), sin moverla de su lugar.
+Con `resaltada` (la factura que llega del enlace de «Por ligar»), su fila sale resaltada; cada fila
+lleva su ancla (`candidata-<pk>`). La selección viaja en la dirección: `marcada` y `desplegada`,
+cada una repetida por factura; las
+que no son candidatas se ignoran, salvo la marcada que ya no se liga (el SAT la reportó cancelada),
+que se queda con su motivo y sin leyenda. Quien liga liga las marcadas de un golpe
+(`facturas.ligar_varias`): el formulario lleva la selección, la huella de las cifras que se leyó al
+pintar y el token del registro común de formularios ya enviados
+(`cuentas.doble_envio`, ADR 0032), así que su segundo envío no liga nada y vuelve a la pantalla con
+el mensaje. Si no se liga ninguna, la pantalla se repinta, con las cifras de ahora, la selección y
+el motivo de cada factura; una marcada que ya no está disponible no dice cuál era. Desligar vive
+aquí: cada ligada, también la que ya no cuenta, lleva su Desligar a quien liga, con el aviso de lo
+que movería (`facturas.al_desligar`, «con lo pagado al» momento en que se pintó), y vuelve aquí con
+lo que quedó; no se protege contra el doble envío (ADR 0032): el segundo dice que ya no está ligada
+a este pedido. «Revisar estatus de las marcadas» lo pulsa quien liga en la obra del pedido: consulta
+al SAT sin transacción, candados ni turno, y vuelve a la pantalla con la selección.
+Las casillas van en un solo formulario, que envía por POST las marcadas en ese momento con el botón
+que se pulse: el de ligar (el de la suma de lo marcado, el único de la pantalla), «Revisar estatus
+de las marcadas» o «Comparar las marcadas» (`comparar_las_marcadas`), que solo vuelve con la
+selección en la dirección: es lo que da la suma sin JavaScript. El botón de ligar lleva consigo las
+marcadas con que se pintó (`del_boton`): si las casillas que llegan no son esas (se marcó o se
+desmarcó sin que nada lo repintara: sin JavaScript, o con la respuesta parcial fallida o en
+camino), no se liga ninguna y la pantalla se repinta con la selección que llegó, su suma y su
+botón; nunca se liga un conjunto distinto del que decía. Enter en una casilla envía el formulario
+con su primer botón, que no se ve y compara: tampoco liga. Con «Ver las N líneas del pedido»
+abierto, la selección que viaja lleva `lineas=todas`.
+A quien liga, cada línea de la tabla de la comparación lleva sus «Tomar <número> como SKU», y
+cada concepto «no está en el pedido», la lista de las líneas sin SKU. Pulsar «Tomar» repinta la
+pantalla con `?tomar=<concepto>&en=<línea>`, que pide confirmarlo con su aviso; confirmar es otra
+petición (`tomar_sku`: `tomar_el_sku.tomar`, que toma el candado del pedido) y vuelve con la
+selección. «Confirmar» y «Cancelar» son botones del formulario de las casillas: llevan las marcadas
+en ese momento, no las de cuando se pulsó «Tomar». La respuesta parcial de las casillas repinta
+los «Tomar» con la tabla.
+
 La entrada del script (ADR 0025) sube como «Subir facturas», sin sesión: con el token en la
 cabecera `Authorization: Bearer …`, y contesta en JSON. Un envío sin archivos es la pregunta del
 script (ADR 0033): lo único que el token lee de la app, sin facturas, nombres ni importes.
 """
 
 import functools
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
+from decimal import Decimal
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_not_required
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
-from compras import acceso, cuadre, facturas, proveedores, token_del_script
+from compras import (
+    acceso,
+    cuadre,
+    facturas,
+    lo_marcado,
+    pedidos,
+    proveedores,
+    skus,
+    tabla_de_la_comparacion,
+    token_del_script,
+    tomar_el_sku,
+)
 from compras import bandeja as bandeja_de_facturas
+from compras.comparacion_por_linea import Comparacion, ConceptoComparado, Pareja, PorQue
+from compras.insumo_del_pedido import InsumoDelPedido
 from compras.models import (
+    TOPE_DEL_SKU,
     Comprobante,
     Empresa,
     Pedido,
@@ -43,23 +115,31 @@ from compras.models import (
     SituacionDeLaFactura,
     TipoDeComprobante,
 )
-from cuentas import enviados
+from cuentas import doble_envio, enviados
+from cuentas.acciones import Accion
+from cuentas.listas import en_lista
+from cuentas.permisos import puede
+from cuentas.pesos import pesos
 
 
 def bandeja(request):
     """La bandeja de una empresa (`?empresa=`; sin ella, la primera), en una pestaña
-    (`?pestana=`; sin ella, por ligar), con lo que ve quien mira (`bandeja.visibles`), de un
-    proveedor (`?proveedor=`; sin él, o si no es uno del selector de esa empresa, de todos:
-    `bandeja.proveedores_de`) y el detalle de una factura (`?factura=`; sin ella o si no está
-    en la lista, la primera que espera y, si ninguna espera, la primera: `bandeja.primera`). 404
-    si pide una factura que no ve."""
+    (`?pestana=`; sin ella, la de pedidos por facturar), con lo que ve quien mira
+    (`bandeja.visibles`), de un proveedor (`?proveedor=`; sin él, o si no es uno del selector de
+    esa empresa, de todos: `bandeja.proveedores_de`) y el detalle de una factura (`?factura=`;
+    sin ella o si no está en la lista, la primera que espera y, si ninguna espera, la primera:
+    `bandeja.primera`). 404 si pide una factura que no ve. La de pedidos por facturar lista
+    pedidos (`bandeja.pedidos_por_facturar`), no comprobantes: sin lista de facturas ni
+    detalle."""
     quien = request.user
     liga = acceso.FACTURAS.exigir_en_alguna(quien)
     pedida = _factura_pedida(quien, request.GET.get("factura"))
     empresa = _empresa_pedida(list(Empresa.objects.all()), request.GET.get("empresa"))
     del_selector = bandeja_de_facturas.proveedores_de(quien, empresa) if empresa else []
     proveedor = _proveedor_pedido(del_selector, request.GET.get("proveedor"))
-    pestana = bandeja_de_facturas.PESTANAS.get(request.GET.get("pestana", "por_ligar"))
+    pestana = bandeja_de_facturas.PESTANAS.get(
+        request.GET.get("pestana", bandeja_de_facturas.PEDIDOS_POR_FACTURAR.clave)
+    )
     if pestana is None:
         raise Http404
     contexto = {
@@ -80,11 +160,25 @@ def bandeja(request):
     if empresa is None:
         return render(request, "compras/facturas.html", contexto)
 
-    # El aviso para compras: en las cuatro pestañas, aunque no haya comprobantes que mostrar. No
+    # El aviso para compras: en las cinco pestañas, aunque no haya comprobantes que mostrar. No
     # sigue el filtro: es de los proveedores de los que no llega nada.
     contexto["sin_comprobantes"] = bandeja_de_facturas.sin_comprobantes(quien, empresa)
-    cuentas = bandeja_de_facturas.cuentas(quien, empresa, proveedor)
+    # La pestaña de pedidos y su contador son los mismos pedidos: en ella se leen una vez.
+    filas = (
+        bandeja_de_facturas.pedidos_por_facturar(quien, empresa, proveedor)
+        if pestana.de_pedidos
+        else None
+    )
+    cuentas = bandeja_de_facturas.cuentas(quien, empresa, proveedor, pedidos_por_facturar=filas)
     contexto["pestanas"] = [(p, cuentas[p.clave]) for p in bandeja_de_facturas.PESTANAS.values()]
+    if pestana.de_pedidos:
+        contexto |= {
+            "pedidos_por_facturar": filas,
+            # La columna de la falta, solo si a quien mira le llega la de algún pedido.
+            "con_la_falta": any(f.falta_por_facturar is not None for f in filas),
+        }
+        return render(request, "compras/facturas.html", contexto)
+
     comprobantes = bandeja_de_facturas.de(quien, empresa, pestana, proveedor)
     if not pestana.de_facturas:
         contexto["egresos_y_pagos"] = bandeja_de_facturas.egresos_y_pagos(quien, comprobantes)
@@ -105,14 +199,824 @@ def bandeja(request):
         contexto["saltar"] = bandeja_de_facturas.siguiente(quien, elegida, proveedor)
     if elegida is not None and elegida.pedido_id:
         contexto["abre_el_pedido"] = acceso.PEDIDOS.abre(quien, elegida.pedido.obra)
-        contexto["desliga"] = acceso.FACTURAS.edita(quien, elegida.pedido.obra)
+        # Desligar vive en «Ligar facturas al pedido»: «Ligadas» enlaza a ella, a quien la abre.
+        contexto["abre_la_pantalla"] = acceso.LIGAR_AL_PEDIDO.abre(quien, elegida.pedido.obra)
     return render(request, "compras/facturas.html", contexto)
+
+
+@dataclass(frozen=True)
+class _Seleccion:
+    """La selección de la pantalla de ligar, como viaja en la dirección y en el formulario de las
+    casillas: las marcadas y las desplegadas (`marcada` y `desplegada`, cada una repetida por
+    factura: sus pk) y si se pidieron todas las líneas a la vista (`lineas=todas`, «Ver las N
+    líneas del pedido»)."""
+
+    marcadas: frozenset[int] = frozenset()
+    desplegadas: frozenset[int] = frozenset()
+    todas: bool = False
+
+    @classmethod
+    def enviada(cls, enviado) -> "_Seleccion":
+        """La que llegó en la dirección (`request.GET`) o en el formulario de las casillas
+        (`request.POST`), que la lleva consigo."""
+        return cls(
+            frozenset(enviados.enteros(enviado.getlist("marcada"))),
+            frozenset(enviados.enteros(enviado.getlist("desplegada"))),
+            enviado.get("lineas") == "todas",
+        )
+
+    def alternando(self, pk: int) -> "_Seleccion":
+        """La misma, con esa candidata desplegada si estaba plegada y plegada si no."""
+        return replace(self, desplegadas=self.desplegadas ^ {pk})
+
+    def con_todas(self) -> "_Seleccion":
+        """La misma, con todas las líneas a la vista."""
+        return replace(self, todas=True)
+
+    def pares(self, candidatas: Iterable[Comprobante]) -> list[tuple[str, object]]:
+        """Los pares de su dirección, solo de `candidatas` y en su orden; con `todas`, también
+        `lineas=todas`."""
+        candidatas = list(candidatas)
+        pares: list[tuple[str, object]] = [
+            ("marcada", f.pk) for f in candidatas if f.pk in self.marcadas
+        ] + [("desplegada", f.pk) for f in candidatas if f.pk in self.desplegadas]
+        if self.todas:
+            pares.append(("lineas", "todas"))
+        return pares
+
+
+@dataclass(frozen=True)
+class _SeleccionEnPantalla:
+    """La selección puesta sobre las candidatas de un pintado (la pantalla o la respuesta parcial
+    de las casillas). Aquí se pregunta, una sola vez por pintado, cuáles ya no se ligan
+    (`facturas.ya_no_se_liga`: la marcada que el SAT reportó cancelada o que otra sustituye): se
+    quedan con su casilla y su motivo, y no entran a la suma ni al botón, a la comparación por
+    línea, a la leyenda «Con esta factura» ni a «También encaja en…»."""
+
+    candidatas: list[Comprobante]
+    seleccion: _Seleccion
+    ya_no_se_ligan: dict[int, str]  # por su pk, por qué ya no se liga cada una que no
+
+    @classmethod
+    def de(cls, candidatas: list[Comprobante], seleccion: _Seleccion) -> "_SeleccionEnPantalla":
+        motivos = {f.pk: motivo for f in candidatas if (motivo := facturas.ya_no_se_liga(f))}
+        return cls(candidatas, seleccion, motivos)
+
+    @property
+    def marcadas(self) -> list[Comprobante]:
+        """Las candidatas con la casilla marcada, también la que ya no se liga."""
+        return [f for f in self.candidatas if f.pk in self.seleccion.marcadas]
+
+    @property
+    def se_ligan(self) -> list[Comprobante]:
+        """Las marcadas que se ligan: las de la suma, el botón y la comparación por línea."""
+        return [f for f in self.marcadas if f.pk not in self.ya_no_se_ligan]
+
+    @property
+    def del_boton(self) -> str:
+        """Lo que lleva consigo el botón de ligar que sale de este pintado (`del_boton`): los pk
+        de las casillas marcadas, separados por comas. También el de la que ya no se liga, que no
+        entra a su suma: su casilla viaja marcada, y al pulsarlo se rechaza con su motivo."""
+        return ",".join(str(f.pk) for f in self.marcadas)
+
+    def pares(self) -> list[tuple[str, object]]:
+        """Los pares de la dirección de la selección, para los formularios que la llevan."""
+        return self.seleccion.pares(self.candidatas)
+
+    def direccion(self, pedido: Pedido, seleccion: _Seleccion | None = None) -> str:
+        """La pantalla de ligar de `pedido` con la selección (o con `seleccion`, otra sobre las
+        mismas candidatas)."""
+        return _con_la_seleccion(pedido, self.candidatas, seleccion or self.seleccion)
+
+
+@dataclass(frozen=True)
+class _Candidata:
+    """Una candidata en la pantalla de ligar: si va marcada y desplegada, la dirección que la
+    despliega o la pliega sin tocar lo demás de la selección (`alternar`; None en una marcada, que
+    no se pliega) y, tras un rechazo de ligar, las marcadas a las que sustituye (`sustituye`: sus
+    folios, o "").
+
+    Una marcada sale desplegada cuando la pantalla se pinta. La que se marca después con su
+    casilla se queda como estaba, con su liga «Ver sus conceptos», hasta el siguiente pintado: la
+    respuesta parcial de las casillas no trae filas (#136), solo la suma, la tabla de líneas y la
+    liga de cada candidata."""
+
+    factura: Comprobante
+    marcada: bool
+    desplegada: bool
+    alternar: str | None
+    # Su leyenda «Con esta factura», solo en pesos y a quien ve costos en la obra del pedido.
+    con_esta: facturas.ConEstaFactura | None
+    # El resumen de su comparación sola contra las ligadas; None en otra moneda.
+    resumen: str | None
+    ya_no_se_liga: str  # por qué la marcada ya no se liga (`facturas.ya_no_se_liga`), o ""
+    # «También encaja en…», si otro pedido del proveedor le queda mejor; con la leyenda.
+    tambien_encaja: facturas.TambienEncaja | None
+    sustituye: str = ""
+    # La que llega del enlace de la tabla «Pedidos a {proveedor}» de «Por ligar».
+    resaltada: bool = False
+    # Desplegada sin marcar (y en pesos), su comparación sola contra las ligadas, para su cuerpo.
+    sola: tabla_de_la_comparacion.Sola | None = None
+
+
+@dataclass(frozen=True)
+class _LineaEnPantalla:
+    """Una línea del pedido en la pantalla de ligar: lo que sigue pedido y lo emitido, en su
+    unidad, y lo recibido neto (None si el pedido no tuvo recepciones); su precio y su importe sin
+    IVA de lo que sigue pedido, solo a quien ve costos (None a los demás)."""
+
+    clave: str
+    sku: str
+    descripcion: str
+    unidad: str
+    sigue_pedido: Decimal
+    emitido: Decimal
+    recibido: Decimal | None
+    precio: Decimal | None
+    importe: Decimal | None
+    # Lo que dice de ella la comparación por línea (`tabla_de_la_comparacion`).
+    comparada: tabla_de_la_comparacion.LineaEnLaTabla
+    # A quien liga: sus «Tomar … como SKU» (None a los demás).
+    tomar: "_TomarEnLaLinea | None" = None
+
+
+def _en_pantalla(
+    linea: InsumoDelPedido,
+    *,
+    tuvo_recepciones: bool,
+    ve_costos: bool,
+    comparada: tabla_de_la_comparacion.LineaEnLaTabla,
+    tomar: "_TomarEnLaLinea | None" = None,
+):
+    return _LineaEnPantalla(
+        clave=linea.clave,
+        sku=linea.sku,
+        descripcion=linea.descripcion,
+        unidad=linea.unidad,
+        sigue_pedido=linea.sigue_pedido,
+        emitido=linea.emitido,
+        recibido=linea.recibido_neto if tuvo_recepciones else None,
+        precio=linea.precio if ve_costos else None,
+        importe=linea.importe_que_sigue_pedido if ve_costos else None,
+        comparada=comparada,
+        tomar=tomar,
+    )
+
+
+@dataclass(frozen=True)
+class _Pie:
+    """El pie de las líneas: el del pedido entero, de lo que sigue pedido, como su página."""
+
+    subtotal: Decimal
+    iva: Decimal  # con el ajuste de IVA que le toca
+    total: Decimal
+    ajuste_de_iva: Decimal  # el que le toca a lo que sigue pedido (cero: no se dice)
+
+
+@dataclass(frozen=True)
+class _OtrasLigadas:
+    """Las facturas del proveedor a la empresa ligadas a otros pedidos: `cuantas` en total, con
+    folio y la dirección de la pantalla de su pedido las de las obras donde quien mira la abre
+    (`a_la_vista`), y cuántas más en las obras donde no (`fuera`)."""
+
+    cuantas: int
+    a_la_vista: list[tuple[Comprobante, str]]
+    fuera: int
+
+
+def _otras_ligadas(quien, pedido: Pedido) -> _OtrasLigadas | None:
+    """None si no hay ninguna: el renglón no sale."""
+    otras = facturas.ligadas_a_otros_pedidos(pedido)
+    if not otras:
+        return None
+    donde_abre = set(
+        acceso.LIGAR_AL_PEDIDO.obras_donde_abre(quien)
+        .filter(pk__in={f.pedido.obra_id for f in otras})
+        .values_list("pk", flat=True)
+    )
+    a_la_vista = [
+        (f, reverse("compras:ligar_facturas", args=[f.pedido_id]))
+        for f in otras
+        if f.pedido.obra_id in donde_abre
+    ]
+    return _OtrasLigadas(len(otras), a_la_vista, len(otras) - len(a_la_vista))
+
+
+def _se_emitio(pedido: Pedido) -> Decimal | None:
+    """El total con IVA de lo emitido, si lo que sigue pedido vale menos."""
+    emitido = pedido.total_al_emitirlo
+    return emitido if pedido.total < emitido else None
+
+
+# Lo que dice la pantalla de ligar cuando se repinta porque cambiaron sus cifras: todo (el orden,
+# las leyendas y los resúmenes) se recalcula en cada repintado.
+LAS_CIFRAS_CAMBIARON = "Las cifras cambiaron: se reordenaron las candidatas."
+
+# El envío de ligar trae unas casillas y el botón que se pulsó decía otras.
+LO_MARCADO_CAMBIO = (
+    "Lo marcado no era lo que decía el botón: no se ligó ninguna. "
+    "Revisa la suma y vuelve a pulsar el botón."
+)
+
+# El resto del mensaje del segundo envío del formulario de ligar (`doble_envio.informar`).
+_OTRAS_FACTURAS = "no se ligaron otras facturas. Para ligar otras, abre la pantalla de nuevo."
+
+
+def ligar_facturas(request, pk):
+    """«Ligar facturas al pedido»: su encabezado (con los montos, solo a quien ve costos en su
+    obra), sus líneas (`insumo_del_pedido.lineas_de_varios`) con lo que sigue pedido y lo
+    recibido y la comparación por línea de las marcadas (`tabla_de_la_comparacion`), sus candidatas
+    (`facturas.candidatas`) en sus tres tramos (`facturas.en_tres_tramos`), plegadas salvo las
+    marcadas y las desplegadas, cada una con el resumen de su comparación (a quien ve costos,
+    también con su leyenda «Con esta factura»; la desplegada sin marcar, con su comparación sola),
+    y todas sus ligadas, también las que ya no cuentan. Con `?marcada=` y `?desplegada=`, la
+    selección; marcar no mueve ninguna fila; con `?lineas=todas`, todas las líneas a la vista; con
+    `?resaltada=`, la candidata que llega del enlace de «Por ligar», resaltada.
+
+    El envío liga las marcadas de un golpe (`facturas.ligar_varias`): las casillas marcadas al
+    pulsar el botón, con la huella de las cifras que se leyó al pintar y el token del registro
+    común del doble envío. Después del permiso, y antes de nada más, pregunta si su formulario ya
+    se envió; si sí, lo dice y vuelve a la pantalla del pedido. Si liga, vuelve a ella con el
+    mensaje de cómo quedó la falta por facturar. Si no, se repinta con las cifras de ahora, la
+    selección y el motivo de cada factura, y lo dice si las cifras cambiaron; antes de mostrar el
+    rechazo vuelve a preguntar.
+
+    Solo liga el conjunto que decía el botón que se pulsó (`del_boton`, las marcadas con que se
+    pintó): si las casillas que llegan son otras, o el envío no trae el botón, no llama a
+    `ligar_varias`, lo dice (`LO_MARCADO_CAMBIO`) y repinta la pantalla con la selección que
+    llegó, sin gastar el formulario."""
+    quien = request.user
+    envia = request.method == "POST"
+    pedido, liga = _pedido_que_se_liga(quien, pk, envia=envia)
+    if envia:
+        return _ligar_las_marcadas(request, pedido)
+    return _pantalla_de_ligar(
+        request,
+        pedido,
+        liga=liga,
+        seleccion=_Seleccion.enviada(request.GET),
+        form=doble_envio.ConToken() if liga else None,
+        resaltada=enviados.entero(request.GET.get("resaltada")),
+    )
+
+
+def _ligar_las_marcadas(request, pedido: Pedido):
+    """El envío de la pantalla de ligar, de quien liga en la obra del pedido."""
+    if isinstance(enviado := _preguntar(request, pedido), doble_envio.YaSeEnvio):
+        return _ya_se_habian_ligado(request, pedido)
+    form = doble_envio.ConToken(request.POST)
+    marcadas = enviados.enteros(request.POST.getlist("marcada"))
+    rechazo = None
+    decia_otra_cosa = False
+    if isinstance(enviado, doble_envio.Caduco):
+        form.add_error(None, str(enviado))  # el token es de otro formulario: no se liga nada
+    elif set(marcadas) != _las_del_boton(request.POST):
+        decia_otra_cosa = True  # no se liga un conjunto distinto del que decía el botón
+    elif form.is_valid():
+        try:
+            ligadas = facturas.ligar_varias(
+                request.user,
+                pedido,
+                marcadas,
+                request.POST.get("huella"),
+                token=form.cleaned_data["token"],
+            )
+        except doble_envio.YaSeEnvio:
+            return _ya_se_habian_ligado(request, pedido)
+        except facturas.NoSeLigoNinguna as no_se_ligo:
+            rechazo = no_se_ligo
+        except (doble_envio.Caduco, facturas.FacturaRechazada) as error:
+            form.add_error(None, str(error))
+        else:
+            messages.success(request, _ligaste(ligadas, pedido))
+            return redirect("compras:ligar_facturas", pk=pedido.pk)
+    # No ligó: antes del rechazo, otra vez la pregunta.
+    if isinstance(_preguntar(request, pedido), doble_envio.YaSeEnvio):
+        return _ya_se_habian_ligado(request, pedido)
+    if rechazo is not None and rechazo.cifras_cambiaron:
+        messages.warning(request, LAS_CIFRAS_CAMBIARON)
+    if decia_otra_cosa:
+        messages.warning(request, LO_MARCADO_CAMBIO)
+    return _pantalla_de_ligar(
+        request,
+        pedido,
+        liga=True,
+        seleccion=_Seleccion.enviada(request.POST),
+        form=form,
+        rechazo=rechazo,
+    )
+
+
+def _las_del_boton(enviado) -> set[int]:
+    """Las marcadas con que se pintó el botón de ligar que se pulsó (`del_boton`, que escribe
+    `_SeleccionEnPantalla.del_boton`): las que su texto y su suma decían. Vacío si el envío no
+    trae el botón: no lo pulsó nadie (Enter en una casilla, por ejemplo)."""
+    return set(enviados.enteros(enviado.get("del_boton", "").split(",")))
+
+
+def _preguntar(request, pedido: Pedido):
+    """Lo que el registro común contesta del token que llegó en el envío de ligar a `pedido`
+    (`doble_envio.preguntar`)."""
+    return doble_envio.preguntar(request.POST.get("token"), facturas.formulario_de_ligar(pedido))
+
+
+def _ya_se_habian_ligado(request, pedido: Pedido):
+    """El segundo envío del formulario de ligar: el mensaje, informativo, y la pantalla del
+    pedido."""
+    doble_envio.informar(request, _OTRAS_FACTURAS)
+    return redirect("compras:ligar_facturas", pk=pedido.pk)
+
+
+def _ligaste(ligadas: facturas.Ligadas, pedido: Pedido) -> str:
+    """«Ligaste 3 facturas al PE-412: falta por facturar $2,320.00», «…: igual» o «…: rebasa por
+    $X», con el peso del cuadre hacia los dos lados (`cuadre.como_queda`), la regla del botón."""
+    cuantas = len(ligadas.facturas)
+    falta = ligadas.falta_por_facturar
+    match cuadre.como_queda(falta):
+        case cuadre.Queda.IGUAL:
+            queda = "igual"
+        case cuadre.Queda.FALTA:
+            queda = f"falta por facturar {pesos(falta)}"
+        case _:
+            queda = f"rebasa por {pesos(-falta)}"
+    de_facturas = "1 factura" if cuantas == 1 else f"{cuantas} facturas"
+    return f"Ligaste {de_facturas} al {pedido.folio}: {queda}"
+
+
+def _pantalla_de_ligar(
+    request,
+    pedido: Pedido,
+    *,
+    liga: bool,
+    seleccion: _Seleccion,
+    form: doble_envio.ConToken | None,
+    rechazo: facturas.NoSeLigoNinguna | None = None,
+    resaltada: int | None = None,
+):
+    """La pantalla de ligar de `pedido` con esta selección, pintada con las cifras de ahora. Tras
+    un rechazo de ligar (`rechazo`), con el motivo de cada factura y, en la sustituta de una
+    marcada, su aviso."""
+    quien = request.user
+    obra = pedido.obra
+    ve_costos = puede(quien, Accion.VER_COSTOS, obra)
+    # Las que no son candidatas no se pintan ni viajan en las ligas: solo se recorren candidatas.
+    # La marcada que ya no se liga (el SAT la reportó cancelada) se queda, con su motivo.
+    # Tras un rechazo de ligar, la marcada que ya no está disponible se va sin decir cuál era.
+    # La leyenda y la cercanía salen de la falta por facturar, un monto del pedido: solo a quien
+    # ve costos en su obra. A los demás, por pesos emparejados y antigüedad.
+    tramos = facturas.en_tres_tramos(
+        pedido,
+        facturas.candidatas(quien, pedido, seleccion.marcadas if rechazo is None else ()),
+        con_la_falta=ve_costos,
+    )
+    candidatas = [c.factura for c in tramos.todas]
+    en_pantalla = _SeleccionEnPantalla.de(candidatas, seleccion)
+    # Solo de las que llevan leyenda (sin costos, ninguna) y se ligan: la que ya no se liga no dice
+    # cómo quedaría si se ligara, ni este pedido ni otro; dice por qué no. Después de ordenar: el
+    # aviso no mueve el orden.
+    con_cada_una = {
+        c.factura.pk: c.con_esta
+        for c in tramos.todas
+        if c.con_esta and c.factura.pk not in en_pantalla.ya_no_se_ligan
+    }
+    tambien = facturas.tambien_encaja(quien, pedido, candidatas, con_cada_una)
+    del_cuadre = cuadre.de(pedido) if ve_costos else None
+    lineas = _lineas_del_pedido(
+        pedido,
+        en_pantalla,
+        ve_costos=ve_costos,
+        # «Tomar <número> como SKU», solo a quien liga.
+        con_tomar=request.GET if liga else None,
+    )
+    solas = lineas["tabla"].solas
+    ligadas = del_cuadre.facturas if del_cuadre else cuadre.ligadas(pedido)
+    # El aviso de lo que mueve desligar cada una, solo a quien desliga (liga ya incluye ver
+    # costos): «con lo pagado al» momento en que se pinta.
+    al_desligar = facturas.al_desligar(pedido, ligadas) if liga else {}
+    motivos = rechazo.motivos if rechazo else []
+    sustituye: dict[int, list[str]] = {}
+    for motivo in motivos:
+        if motivo.sustituta is not None:
+            sustituye.setdefault(motivo.sustituta.pk, []).append(motivo.factura.folio_mostrado)
+
+    def en_la_pantalla(c: facturas.EnSuTramo) -> _Candidata:
+        f = c.factura
+        marcada = f.pk in seleccion.marcadas
+        return _Candidata(
+            factura=f,
+            marcada=marcada,
+            desplegada=marcada or f.pk in seleccion.desplegadas,
+            alternar=None if marcada else en_pantalla.direccion(pedido, seleccion.alternando(f.pk)),
+            con_esta=con_cada_una.get(f.pk),
+            resumen=c.comparada.resumen.texto if c.comparada else None,
+            ya_no_se_liga=en_pantalla.ya_no_se_ligan.get(f.pk, ""),
+            tambien_encaja=tambien.get(f.pk),
+            sustituye=en_lista(sustituye.get(f.pk, [])),
+            resaltada=f.pk == resaltada,
+            sola=solas.get(f.pk),
+        )
+
+    no_se_parecen = [en_la_pantalla(c) for c in tramos.no_se_parecen]
+    contexto = {
+        "pedido": pedido,
+        "obra": obra,
+        "liga": liga,
+        "en_la_obra": puede(quien, Accion.VER_OBRA, obra),
+        "abre_el_pedido": acceso.PEDIDOS.abre(quien, obra),
+        # Los montos del pedido ni siquiera llegan a la plantilla de quien no ve costos.
+        "cuadre": del_cuadre,
+        "ligadas": ligadas,
+        "con_su_aviso": [(f, al_desligar.get(f.pk)) for f in ligadas],
+        "ahora": timezone.now(),
+        "candidatas": candidatas,
+        "se_parecen": [en_la_pantalla(c) for c in tramos.se_parecen],
+        "no_se_parecen": no_se_parecen,
+        # El grupo sale abierto si trae alguna marcada o desplegada.
+        "abre_el_grupo": any(c.desplegada for c in no_se_parecen),
+        "otra_moneda": [en_la_pantalla(c) for c in tramos.otra_moneda],
+        "desplegadas": [f.pk for f in candidatas if f.pk in seleccion.desplegadas],
+        # Si se pidieron todas las líneas: el formulario de las casillas lo lleva consigo.
+        "todas": seleccion.todas,
+        **lineas,
+        "se_emitio": _se_emitio(pedido) if ve_costos else None,
+        "otras_ligadas": _otras_ligadas(quien, pedido),
+        # La suma de lo marcado y el botón, solo a quien liga (que ve costos en la obra).
+        "lo_marcado": _lo_marcado(
+            pedido, en_pantalla, del_cuadre, tuvo_recepciones=lineas["tuvo_recepciones"]
+        )
+        if liga
+        else None,
+        "del_boton": en_pantalla.del_boton,
+        "no_se_ligo": [m.texto for m in motivos],
+        "form": form,
+        # Lo que se leyó de las cifras al pintar: el envío de ligar la lleva. Solo a quien liga,
+        # que ve costos.
+        "huella": facturas.huella(del_cuadre) if liga else "",
+    }
+    return render(request, "compras/ligar_facturas.html", contexto)
+
+
+def marcadas_al_ligar(request, pk):
+    """La respuesta parcial de las casillas de «Ligar facturas al pedido», que la pantalla pide
+    con htmx al marcar o desmarcar: la suma de lo marcado y el texto del botón (`lo_marcado.de`)
+    y la tabla de líneas con la comparación por línea (`tabla_de_la_comparacion`), calculadas con
+    todas las marcadas juntas; el navegador solo las pinta. La tabla y las ligas que despliegan
+    cada candidata (que llevan la selección) llegan fuera de su lugar (`hx-swap-oob`). Deja la
+    selección en la dirección (`HX-Replace-Url`). La marcada que ya no se liga (el SAT la reportó
+    cancelada) sigue en la selección, como en la pantalla, sin entrar a la suma ni a la
+    comparación. Solo a quien liga en la obra del pedido: 403 a quien solo la ve, como a las demás
+    acciones de la pantalla."""
+    quien = request.user
+    pedido, _ = _pedido_que_se_liga(quien, pk, envia=True)
+    ve_costos = puede(quien, Accion.VER_COSTOS, pedido.obra)
+    seleccion = _Seleccion.enviada(request.GET)
+    en_pantalla = _SeleccionEnPantalla.de(
+        facturas.candidatas(quien, pedido, seleccion.marcadas), seleccion
+    )
+    lineas = _lineas_del_pedido(pedido, en_pantalla, ve_costos=ve_costos, con_tomar=request.GET)
+    respuesta = render(
+        request,
+        "compras/_marcadas_al_ligar.html",
+        {
+            "pedido": pedido,
+            "lo_marcado": _lo_marcado(
+                pedido, en_pantalla, tuvo_recepciones=lineas["tuvo_recepciones"]
+            ),
+            "del_boton": en_pantalla.del_boton,
+            **lineas,
+            "desplegar": [
+                (
+                    f.pk,
+                    f.pk in seleccion.desplegadas,
+                    en_pantalla.direccion(pedido, seleccion.alternando(f.pk)),
+                )
+                for f in en_pantalla.candidatas
+            ],
+        },
+    )
+    respuesta["HX-Replace-Url"] = en_pantalla.direccion(pedido)
+    return respuesta
+
+
+def _lineas_del_pedido(
+    pedido: Pedido, en_pantalla: _SeleccionEnPantalla, *, ve_costos: bool, con_tomar=None
+) -> dict:
+    """Lo que pinta la tabla de líneas (`compras/_lineas_del_pedido.html`): cada línea con lo que
+    dice de ella la comparación por línea, el pie del pedido entero, si tuvo recepciones y la
+    liga «Ver las N líneas del pedido», que lleva la selección entera. Las candidatas que ya no
+    se ligan (`_SeleccionEnPantalla.ya_no_se_ligan`) no entran a la comparación, como no entran
+    a la suma (`_lo_marcado`). Con `con_tomar` (a quien liga: la dirección de la petición, de
+    la que se leen `tomar` y `en`), los «Tomar … como SKU» de cada línea y de cada concepto que
+    no está en el pedido (`tomar`), con la selección entera."""
+    seleccion = en_pantalla.seleccion
+    no_se_comparan = set(en_pantalla.ya_no_se_ligan)
+    conjunto, solas = tabla_de_la_comparacion.comparar(
+        pedido,
+        en_pantalla.candidatas,
+        seleccion.marcadas - no_se_comparan,
+        seleccion.desplegadas - no_se_comparan,
+    )
+    todas = seleccion.todas
+    tabla = tabla_de_la_comparacion.de(conjunto, solas, todas=todas, ve_costos=ve_costos)
+    # Si tuvo recepciones: por su existencia, aunque se haya devuelto todo lo recibido.
+    tuvo_recepciones = conjunto.tuvo_recepciones
+    tomar = (
+        _tomar_en_pantalla(pedido, conjunto, en_pantalla.pares(), con_tomar)
+        if con_tomar is not None
+        else None
+    )
+    return {
+        "tabla": tabla,
+        "tuvo_recepciones": tuvo_recepciones,
+        "lineas": [
+            _en_pantalla(
+                linea.linea,
+                tuvo_recepciones=tuvo_recepciones,
+                ve_costos=ve_costos,
+                comparada=comparada,
+                tomar=tomar.lineas[linea.linea.clave] if tomar else None,
+            )
+            for linea, comparada in zip(conjunto.lineas, tabla.lineas, strict=True)
+        ],
+        # Cada concepto que no está en el pedido, con sus «Tomar» (None a quien no liga).
+        "no_estan": list(
+            zip(
+                tabla.no_estan,
+                tomar.no_estan if tomar else [None] * len(tabla.no_estan),
+                strict=True,
+            )
+        ),
+        "tomar": tomar,
+        "pie": _Pie(pedido.subtotal, pedido.iva, pedido.total, pedido.ajuste_de_iva_que_le_toca)
+        if ve_costos
+        else None,
+        "ver_todas": None if tabla.todas else en_pantalla.direccion(pedido, seleccion.con_todas()),
+    }
+
+
+def _pedido_que_se_liga(quien, pk, *, envia: bool = False) -> tuple[Pedido, bool]:
+    """El pedido emitido o cerrado de «Ligar facturas al pedido» y si `quien` liga en su obra. 404
+    si no lo hay, o si quien mira no abre la pantalla y no tiene rol en la obra; 403 a quien tiene
+    rol y no la abre, y, con `envia` (las acciones), a quien no liga (`acceso.LIGAR_AL_PEDIDO`)."""
+    pedido = get_object_or_404(
+        Pedido.objects.select_related("obra", "proveedor", "empresa")
+        .prefetch_related("renglones")
+        .filter(estado__in=facturas.PEDIDOS_QUE_SE_LIGAN),
+        pk=pk,
+    )
+    obra = pedido.obra
+    if not acceso.LIGAR_AL_PEDIDO.abre(quien, obra) and not puede(quien, Accion.VER_OBRA, obra):
+        raise Http404  # sin rol en la obra: como si no existiera
+    return pedido, acceso.LIGAR_AL_PEDIDO.exigir(quien, obra, envia=envia)
+
+
+def _lo_marcado(
+    pedido: Pedido,
+    en_pantalla: _SeleccionEnPantalla,
+    del_cuadre: cuadre.Cuadre | None = None,
+    *,
+    tuvo_recepciones: bool,
+) -> lo_marcado.LoMarcado | None:
+    """Cómo quedaría `pedido` con las marcadas que se ligan (None si no hay ninguna), con lo
+    recibido de su cuadre (el de `del_cuadre`, si ya se leyó) y si tuvo recepciones (lo que ya
+    leyó la tabla de líneas, `_lineas_del_pedido`: no se vuelve a leer). La marcada que ya no se
+    liga no entra a la suma ni al botón (`_SeleccionEnPantalla.se_ligan`), ni en la pantalla ni
+    en la respuesta parcial de las casillas."""
+    elegidas = en_pantalla.se_ligan
+    if not elegidas:
+        return None
+    del_cuadre = del_cuadre or cuadre.de(pedido)
+    return lo_marcado.de(
+        pedido, elegidas, recibido=del_cuadre.recibido, tuvo_recepciones=tuvo_recepciones
+    )
+
+
+@require_POST
+def comparar_las_marcadas(request, pk):
+    """«Comparar las marcadas» de la pantalla de ligar: vuelve a ella con la selección que envió
+    el formulario de las casillas (`marcada`, `desplegada` y `lineas=todas`, si venía) en la
+    dirección, y nada más: ahí se repinta con la suma de lo marcado, el botón y la comparación por
+    línea. Es lo que da la suma sin JavaScript. No registra ni consulta nada. Va por POST porque el
+    formulario de las casillas lleva sus tokens, que no viajan en una dirección. La pulsa quien
+    liga en la obra del pedido; a quien solo la ve, 403."""
+    quien = request.user
+    pedido, _ = _pedido_que_se_liga(quien, pk, envia=True)
+    seleccion = _Seleccion.enviada(request.POST)
+    candidatas = facturas.candidatas_sin_conceptos(quien, pedido, seleccion.marcadas)
+    return redirect(_con_la_seleccion(pedido, candidatas, seleccion))
+
+
+@require_POST
+def revisar_estatus_de_las_marcadas(request, pk):
+    """«Revisar estatus de las marcadas» de la pantalla de ligar: consulta al SAT, al momento, las
+    marcadas (`marcada`, de las candidatas) con su cadena y los egresos que nombran sus filas o su
+    suma (`facturas.revisar_estatus_de_las_marcadas`), y vuelve a la pantalla con la selección
+    (`marcada`, `desplegada` y `lineas=todas`, si venía), que se repinta con todo recalculado.
+    Solo arma la lista, consulta, guarda y redirige: la espera al SAT tiene su tope (25 s) dentro
+    del minuto de la petición. Sin transacción, sin candados y sin el turno de los trabajos
+    pesados: esperar al SAT no pesa en memoria. La pulsa quien liga en la obra del pedido; a quien
+    solo la ve, 403."""
+    quien = request.user
+    pedido, _ = _pedido_que_se_liga(quien, pk, envia=True)
+    seleccion = _Seleccion.enviada(request.POST)
+    candidatas = facturas.candidatas_sin_conceptos(quien, pedido, seleccion.marcadas)
+    revision = facturas.revisar_estatus_de_las_marcadas(
+        pedido, [f for f in candidatas if f.pk in seleccion.marcadas]
+    )
+    if revision.comprobantes == 0:
+        messages.info(request, "Marca las facturas cuyo estatus quieres revisar.")
+    elif revision.respondidos == revision.comprobantes:
+        de_cuantos = (
+            "el comprobante"
+            if revision.comprobantes == 1
+            else f"los {revision.comprobantes} comprobantes"
+        )
+        messages.success(request, f"El SAT respondió por {de_cuantos}.")
+    else:
+        messages.error(
+            request,
+            f"El SAT respondió por {revision.respondidos} de los {revision.comprobantes} "
+            "comprobantes: los demás siguen como estaban.",
+        )
+    if revision.cambiaron_las_cifras:
+        messages.warning(request, LAS_CIFRAS_CAMBIARON)
+    return redirect(_con_la_seleccion(pedido, candidatas, seleccion))
+
+
+def _con_la_seleccion(
+    pedido: Pedido, candidatas: Iterable[Comprobante], seleccion: _Seleccion
+) -> str:
+    """La pantalla de ligar de `pedido` con esta selección, solo de `candidatas` y en su
+    orden."""
+    return _en_la_pantalla(pedido, seleccion.pares(candidatas))
+
+
+def _en_la_pantalla(pedido: Pedido, pares: list[tuple[str, object]]) -> str:
+    """La pantalla de ligar de `pedido` con esos pares en la dirección."""
+    url = reverse("compras:ligar_facturas", args=[pedido.pk])
+    return f"{url}?{urlencode(pares)}" if pares else url
+
+
+# «Tomar <número> como SKU» (ticket #145).
+
+# Por qué no se ofrece «Tomar».
+_PASA_DEL_TOPE = (
+    f"El número de identificación pasa de {TOPE_DEL_SKU} caracteres, el tope del SKU: no se toma."
+)
+_YA_TIENE_SKU = "La línea ya tiene SKU: no se toma otro."
+_TODAS_CON_SKU = "Todas las líneas del pedido ya tienen SKU: no se toma."
+
+
+@dataclass(frozen=True)
+class _Tomar:
+    """Un «Tomar <número> como SKU» de una línea: la pantalla con la selección que lo confirma."""
+
+    numero: str
+    url: str
+
+
+@dataclass(frozen=True)
+class _TomarEnLaLinea:
+    """Los «Tomar» de una línea en la comparación de las marcadas: uno por cada número de
+    identificación distinto de los conceptos que le traen por otra regla que el SKU, y por qué no
+    se ofrece alguno ("" si no hay por qué)."""
+
+    tomar: tuple[_Tomar, ...]
+    motivo: str
+
+
+@dataclass(frozen=True)
+class _NoEstaConTomar:
+    """Un concepto de una marcada que no está en el pedido, con el número que se ofrece tomar como
+    SKU de una línea sin SKU ("" si no se ofrece) y por qué no ("" si no hay por qué)."""
+
+    concepto: ConceptoComparado
+    numero: str
+    motivo: str
+
+
+@dataclass(frozen=True)
+class _PorConfirmar:
+    """El «Tomar» que se pulsó, antes de confirmarlo: el número, la línea y si es de la bolsa (el
+    aviso cambia: ahí no se recuerda)."""
+
+    numero: str
+    clave: str
+    descripcion: str
+    de_la_bolsa: bool
+
+
+@dataclass(frozen=True)
+class _TomarEnPantalla:
+    lineas: dict[str, _TomarEnLaLinea]  # por la clave de la línea
+    no_estan: tuple[_NoEstaConTomar, ...]  # en el orden de `Comparacion.no_estan_en_el_pedido`
+    sin_sku: tuple[tuple[str, str], ...]  # las líneas sin SKU: (clave, descripción)
+    seleccion: list[tuple[str, object]]  # los pares de la dirección, para los formularios
+    por_confirmar: _PorConfirmar | None
+
+
+def _tomar_en_pantalla(
+    pedido: Pedido, comparacion: Comparacion, seleccion: list[tuple[str, object]], get
+) -> _TomarEnPantalla:
+    """Los «Tomar … como SKU» de la comparación de las marcadas que se ligan (`comparacion`, la
+    misma de la tabla): en la línea sin SKU que recibe un concepto por otra regla que el SKU, uno
+    por número distinto, y en cada concepto «no está en el pedido», con la lista de las líneas sin
+    SKU. No se ofrece con un número de más de `TOPE_DEL_SKU` caracteres ni en una línea con SKU,
+    y se dice por qué. Cada «Tomar» lleva la selección (`seleccion`, con `lineas=todas` si se
+    pidió). Con `?tomar=<concepto>&en=<línea>` de uno que se ofrece, el que se va a confirmar."""
+    ofrecidos: dict[tuple[int, str], str] = {}  # (concepto, línea): el número
+
+    def confirmar(concepto: ConceptoComparado, clave: str) -> str:
+        pares = [*seleccion, ("tomar", concepto.concepto.pk), ("en", clave)]
+        return f"{_en_la_pantalla(pedido, pares)}#tomar-sku"
+
+    lineas = {}
+    for linea in comparacion.lineas:
+        clave = linea.linea.clave
+        de_otra_regla = [
+            c
+            for c in linea.conceptos_de_esta_factura
+            if c.pareja == Pareja.LINEA and c.por_que != PorQue.SKU and skus.limpio(c.numero)
+        ]
+        tomar: dict[str, _Tomar] = {}
+        motivo = _YA_TIENE_SKU if de_otra_regla and linea.sku else ""
+        for concepto in de_otra_regla if not linea.sku else ():
+            numero = skus.limpio(concepto.numero)
+            if len(numero) > TOPE_DEL_SKU:
+                motivo = _PASA_DEL_TOPE
+            elif numero not in tomar:
+                tomar[numero] = _Tomar(numero, confirmar(concepto, clave))
+                ofrecidos[(concepto.concepto.pk, clave)] = numero
+        lineas[clave] = _TomarEnLaLinea(tomar=tuple(tomar.values()), motivo=motivo)
+    sin_sku = tuple((x.linea.clave, x.descripcion) for x in comparacion.lineas if not x.sku)
+    no_estan = []
+    for concepto in comparacion.no_estan_en_el_pedido:
+        numero, motivo = skus.limpio(concepto.numero), ""
+        if len(numero) > TOPE_DEL_SKU:
+            numero, motivo = "", _PASA_DEL_TOPE
+        elif numero and not sin_sku:
+            numero, motivo = "", _TODAS_CON_SKU
+        for clave, _ in sin_sku if numero else ():
+            ofrecidos[(concepto.concepto.pk, clave)] = numero
+        no_estan.append(_NoEstaConTomar(concepto, numero, motivo))
+    return _TomarEnPantalla(
+        lineas=lineas,
+        no_estan=tuple(no_estan),
+        sin_sku=sin_sku,
+        seleccion=seleccion,
+        por_confirmar=_por_confirmar(comparacion, ofrecidos, get),
+    )
+
+
+def _por_confirmar(comparacion, ofrecidos, get) -> _PorConfirmar | None:
+    """El «Tomar» de `?tomar=` y `?en=`, si es uno de los que se ofrecen; si no, ninguno."""
+    clave = get.get("en", "")
+    numero = ofrecidos.get((enviados.entero(get.get("tomar")), clave))
+    if not numero:
+        return None
+    linea = next(x.linea for x in comparacion.lineas if x.linea.clave == clave)
+    return _PorConfirmar(numero, clave, linea.descripcion, linea.es_de_la_bolsa)
+
+
+@require_POST
+def tomar_sku(request, pk):
+    """Toma como SKU de una línea del pedido (`insumo`: su clave) el número de identificación de
+    un concepto de la factura (`sku`), con `tomar_el_sku.tomar`, y vuelve a la pantalla de
+    ligar con la selección (`marcada`, `desplegada` y `lineas=todas`, si venía). Lo toma quien
+    liga en la obra del pedido: a quien solo la abre, 403; a quien no la abre ni tiene rol en la
+    obra, 404, como la pantalla. El mensaje es el de la corrección de SKU de hoy; si cambió la
+    pareja de un concepto de una ligada, lo avisa."""
+    quien = request.user
+    pedido, _ = _pedido_que_se_liga(quien, pk, envia=True)
+    seleccion = _Seleccion.enviada(request.POST)
+    try:
+        tomado = tomar_el_sku.tomar(
+            quien, pedido, request.POST.get("insumo", ""), request.POST.get("sku", "")
+        )
+    except pedidos.PedidoRechazado as rechazo:
+        messages.error(request, str(rechazo))
+    else:
+        correccion = tomado.correccion
+        messages.success(
+            request,
+            f"SKU de «{correccion.descripcion}» corregido: {correccion.nuevo or pedidos.SIN_SKU}.",
+        )
+        if tomado.cambiaron:
+            folios = en_lista([f.folio_mostrado for f in tomado.cambiaron])
+            de_la = "la ligada" if len(tomado.cambiaron) == 1 else "las ligadas"
+            messages.warning(
+                request,
+                f"Con el SKU nuevo cambió la pareja de un concepto de {de_la} {folios}. "
+                f"{LAS_CIFRAS_CAMBIARON}",
+            )
+    candidatas = facturas.candidatas_sin_conceptos(quien, pedido, seleccion.marcadas)
+    return redirect(_con_la_seleccion(pedido, candidatas, seleccion))
 
 
 def _404_si_salio_de_la_app(accion):
     """La acción sobre un comprobante que salió de la app mientras esperaba su candado
     (`facturas` ya no lo encuentra al tomarlo: su proveedor perdió la validación) contesta 404,
-    como uno que no hay, y no 500. Para las que lo toman: ligar, marcar, regresar y desligar."""
+    como uno que no hay, y no 500. Para las que lo toman: marcar, regresar y desligar."""
 
     @functools.wraps(accion)
     def envuelta(request, pk):
@@ -122,29 +1026,6 @@ def _404_si_salio_de_la_app(accion):
             raise Http404 from None
 
     return envuelta
-
-
-@require_POST
-@_404_si_salio_de_la_app
-def ligar_factura(request, pk):
-    """Liga la factura al pedido elegido (`pedido`) y pasa a la siguiente que espera de su
-    empresa (`bandeja.siguiente`); si se rechaza, vuelve a ella con el motivo."""
-    acceso.FACTURAS.exigir_en_alguna(request.user, envia=True)
-    factura = get_object_or_404(bandeja_de_facturas.visibles(request.user), pk=pk)
-    proveedor = _proveedor_enviado(request, factura)
-    a_la_factura = _en_la_bandeja(factura, elegida=factura, proveedor=proveedor)
-    pedido = enviados.elegido(Pedido.objects, request.POST.get("pedido"))
-    if pedido is None:
-        messages.error(request, "Elige el pedido al que se liga la factura.")
-        return redirect(a_la_factura)
-    try:
-        facturas.ligar(request.user, factura, pedido)
-    except facturas.FacturaRechazada as rechazo:
-        messages.error(request, str(rechazo))
-        return redirect(a_la_factura)
-    messages.success(request, f"Ligaste la factura {factura.folio_mostrado} al {pedido}.")
-    siguiente = bandeja_de_facturas.siguiente(request.user, factura, proveedor)
-    return redirect(_en_la_bandeja(factura, elegida=siguiente, proveedor=proveedor))
 
 
 @require_POST
@@ -160,12 +1041,12 @@ def marcar_factura(request, pk):
         facturas.marcar(request.user, factura)
     except facturas.FacturaRechazada as rechazo:
         messages.error(request, str(rechazo))
-        return redirect(_en_la_bandeja(factura, elegida=factura, proveedor=proveedor))
+        return redirect(_en_la_bandeja(factura, "por_ligar", elegida=factura, proveedor=proveedor))
     messages.success(
         request, f"Marcaste la factura {factura.folio_mostrado} como «no es de pedido»."
     )
     siguiente = bandeja_de_facturas.siguiente(request.user, factura, proveedor)
-    return redirect(_en_la_bandeja(factura, elegida=siguiente, proveedor=proveedor))
+    return redirect(_en_la_bandeja(factura, "por_ligar", elegida=siguiente, proveedor=proveedor))
 
 
 @require_POST
@@ -188,24 +1069,25 @@ def regresar_factura(request, pk):
 @require_POST
 @_404_si_salio_de_la_app
 def desligar_factura(request, pk):
-    """Desliga una factura de su pedido y vuelve a las ligadas. La desliga quien liga en la obra
-    del pedido: 403 a otro."""
-    acceso.FACTURAS.exigir_en_alguna(request.user, envia=True)
-    factura = get_object_or_404(
-        bandeja_de_facturas.visibles(request.user).select_related("pedido__obra"), pk=pk
-    )
-    if factura.pedido is not None:
-        acceso.FACTURAS.exigir(request.user, factura.pedido.obra, envia=True)
-    proveedor = _proveedor_enviado(request, factura)
+    """Desliga una factura del pedido de la pantalla «Ligar facturas al pedido» desde la que se
+    pulsó (`pedido`, su pk) y vuelve a esa pantalla, con lo que quedó pagado
+    (`facturas.lo_que_quedo`). La desliga quien liga en la obra de ese pedido: 403 a quien la abre
+    sin ligar ahí (y al administrador sin rol), 404 a quien no la abre ni tiene rol en la obra y
+    si el pedido no se liga. La factura, entre las que ve en la bandeja (404 si no). Si ya no está
+    ligada a ese pedido, lo dice sin tocar nada (`facturas.desligar`): también el segundo envío,
+    que no se protege contra el doble envío (ADR 0032)."""
+    # Sin un pk que se lea no hay pedido que buscar: `_pedido_que_se_liga` contesta 404.
+    del_pedido = enviados.entero(request.POST.get("pedido"))
+    pedido, _ = _pedido_que_se_liga(request.user, del_pedido, envia=True)
+    factura = get_object_or_404(bandeja_de_facturas.visibles(request.user), pk=pk)
+    folio = factura.folio_mostrado
     try:
-        facturas.desligar(request.user, factura)
+        facturas.desligar(request.user, factura, pedido)
     except facturas.FacturaRechazada as rechazo:
         messages.error(request, str(rechazo))
     else:
-        messages.success(
-            request, f"Desligaste la factura {factura.folio_mostrado} del {factura.pedido}."
-        )
-    return redirect(_en_la_bandeja(factura, "ligadas", proveedor=proveedor))
+        messages.success(request, f"Desligaste {folio}: {facturas.lo_que_quedo(pedido)}")
+    return redirect("compras:ligar_facturas", pedido.pk)
 
 
 @require_POST
@@ -226,7 +1108,7 @@ def revisar_estatus_de_la_factura(request, pk):
     if revision.respondidos == revision.comprobantes:
         estatus = f"Estatus de la factura {folio} en el SAT: {factura.estatus}."
         if revision.cadena:
-            otras = _en_lista([f.folio_mostrado for f in revision.cadena])
+            otras = en_lista([f.folio_mostrado for f in revision.cadena])
             se_revisaron = "se revisó" if len(revision.cadena) == 1 else "se revisaron"
             estatus += f" También {se_revisaron} {otras}, de su cadena de sustituciones."
         messages.success(request, estatus)
@@ -248,28 +1130,22 @@ def revisar_estatus_de_la_factura(request, pk):
     )
 
 
-def _en_lista(nombres: list[str]) -> str:
-    """«A1», «A1 y A3», «A1, A3 y A4»."""
-    return " y ".join(filter(None, [", ".join(nombres[:-1]), *nombres[-1:]]))
-
-
-# La pestaña de la bandeja de cada situación (sin ella, por ligar).
+# La pestaña de la bandeja de cada situación: cada regreso la nombra, porque sin ella la bandeja
+# abre en la de pedidos por facturar.
 _PESTANAS = {
-    SituacionDeLaFactura.POR_LIGAR: "",
+    SituacionDeLaFactura.POR_LIGAR: "por_ligar",
     SituacionDeLaFactura.LIGADA: "ligadas",
     SituacionDeLaFactura.NO_ES_DE_PEDIDO: "no_son_de_pedido",
 }
 
 
 def _en_la_bandeja(
-    factura: Comprobante, pestana: str = "", elegida=None, proveedor: Proveedor | None = None
+    factura: Comprobante, pestana: str, elegida=None, proveedor: Proveedor | None = None
 ) -> str:
-    """La bandeja de la empresa de `factura`, en `pestana` (sin ella, por ligar), con el filtro
-    de `proveedor` (sin él, de todos) y el detalle de `elegida` (sin ella, de la primera que
+    """La bandeja de la empresa de `factura`, en `pestana` (por su clave), con el filtro de
+    `proveedor` (sin él, de todos) y el detalle de `elegida` (sin ella, de la primera que
     espera: `bandeja.primera`)."""
-    url = f"{reverse('compras:facturas')}?empresa={factura.empresa_id}"
-    if pestana:
-        url += f"&pestana={pestana}"
+    url = f"{reverse('compras:facturas')}?empresa={factura.empresa_id}&pestana={pestana}"
     url += _con_el_proveedor(proveedor)
     if elegida is not None:
         url += f"&factura={elegida.pk}#detalle"

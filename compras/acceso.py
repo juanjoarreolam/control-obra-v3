@@ -18,8 +18,14 @@
     LIGAN_FACTURAS   # ligar una factura a un pedido: quien edita las compras previas (edita
                      # pedidos y ve costos) en la obra del pedido; son las obras de los pedidos
                      # que se le proponen
+    LIGAR_AL_PEDIDO  # «Ligar facturas al pedido», en la obra del pedido: la edita quien liga
+                     # (`LIGAN_FACTURAS`); la abren en solo lectura quien ve el cuadre
+                     # (`VEN_EL_CUADRE`) y el administrador (`SUBEN_FACTURAS`), aunque no
+                     # tenga rol en la obra. El 404 a quien no tiene rol ahí es de la vista
     SUBEN_FACTURAS   # subir facturas y validar proveedores: la facultad del administrador
                      # (fuera de los roles)
+    VEN_COSTOS       # los montos de un pedido: quien ve costos en su obra (la falta por
+                     # facturar de la pestaña «Pedidos por facturar», para todos sus pedidos)
     PROVEEDORES      # la lista y la edición de proveedores (en alguna obra): la abre quien abre
                      # los pedidos y la edita quien los edita; las dos, quien sube facturas
     UNIDADES         # la página de unidades de una clave: la abre quien ve o edita
@@ -106,11 +112,19 @@ CUADRE = Familia("Cuadre de los pedidos", abre=VEN_EL_CUADRE)
 
 SUBEN_FACTURAS = Facultad(Accion.SUBIR_FACTURAS)
 
+VEN_COSTOS = Con(Accion.VER_COSTOS)
+
 LIGAN_FACTURAS = COMPRAS_PREVIAS.quien_edita
 
 FACTURAS = Familia(
     "Bandeja de facturas",
     abre=LIGAN_FACTURAS | SUBEN_FACTURAS,
+    edita=LIGAN_FACTURAS,
+)
+
+LIGAR_AL_PEDIDO = Familia(
+    "Ligar facturas al pedido",
+    abre=LIGAN_FACTURAS | VEN_EL_CUADRE | SUBEN_FACTURAS,
     edita=LIGAN_FACTURAS,
 )
 

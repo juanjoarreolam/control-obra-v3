@@ -1171,3 +1171,24 @@ def test_las_cadenas_de_egresos_de_varios_pedidos_salen_en_un_numero_fijo_de_con
     agregar(3)
 
     assert consultas(5) == con_2
+
+
+# Cómo queda lo que falta, con un peso hacia los dos lados: la única regla de ese peso (spec #129).
+
+
+@pytest.mark.parametrize(
+    ("falta", "queda"),
+    [
+        ("-1160.00", cuadre.Queda.REBASA),
+        ("-1.01", cuadre.Queda.REBASA),
+        ("-1.00", cuadre.Queda.IGUAL),  # el borde de abajo
+        ("-0.50", cuadre.Queda.IGUAL),
+        ("0.00", cuadre.Queda.IGUAL),
+        ("0.50", cuadre.Queda.IGUAL),
+        ("1.00", cuadre.Queda.IGUAL),  # el de arriba
+        ("1.01", cuadre.Queda.FALTA),
+        ("2320.00", cuadre.Queda.FALTA),
+    ],
+)
+def test_como_queda_es_igual_hasta_un_peso_hacia_los_dos_lados_con_los_bordes(falta, queda):
+    assert cuadre.como_queda(D(falta)) == queda
