@@ -87,6 +87,11 @@ tiene su RFC de emisor) y su empresa, en las obras donde quien la mira liga
 facturar: su total menos lo ya facturado, el de su cuadre (`cuadre.facturado`). Se liga solo a
 uno de esos.
 
+Desde un pedido, cada candidata en pesos se compara también contra esos otros pedidos de su
+proveedor, en las obras donde quien mira liga: si alguno tiene una clave de orden
+(`clave_de_orden`: los pesos emparejados y luego la distancia a su falta por facturar)
+estrictamente mejor que el pedido abierto, se nombra el mejor (`tambien_encaja`).
+
 Cada acción parte de una situación (marcar, de por ligar; regresar, de «no es de pedido»;
 desligar, de ligada) y, si la factura ya no está ahí, se rechaza con `FacturaRechazada` sin
 cambiar nada. Si salió de la app (su proveedor perdió la validación: `proveedores`) mientras la
@@ -133,7 +138,16 @@ from django.utils import timezone
 import archivos
 from archivos import turno
 from cfdi import estatus, lector
-from compras import acceso, bandeja, cuadre, pedidos, por_pagar, proveedores, rfc
+from compras import (
+    acceso,
+    bandeja,
+    comparacion_por_linea,
+    cuadre,
+    pedidos,
+    por_pagar,
+    proveedores,
+    rfc,
+)
 from compras.models import (
     CfdiRelacionado,
     Comprobante,
@@ -1414,6 +1428,82 @@ def por_cercania(
         return (*cercania, factura.fecha_emision, factura.subido_en, factura.pk)
 
     return sorted(candidatas, key=clave)
+
+
+def clave_de_orden(pesos: Decimal, cercania: Decimal) -> tuple[Decimal, Decimal]:
+    """La clave de orden de una candidata en un pedido: primero la que empareja más pesos (la
+    cifra de orden de `comparacion_por_linea`) y, con los mismos, la que deja su falta por
+    facturar más cerca de cero (`ConEstaFactura.cuanto`). La menor es la mejor."""
+    return (-pesos, cercania)
+
+
+@dataclass(frozen=True)
+class TambienEncaja:
+    """«También encaja en…»: otro pedido del proveedor que le queda mejor a una candidata, el
+    mejor de los que le quedan mejor (`tambien_encaja`)."""
+
+    pedido: Pedido
+    con_esta: ConEstaFactura  # cómo quedaría ese pedido con ella sola
+    con_pareja: int  # cuántos de sus conceptos tienen pareja en ese pedido
+    conceptos: int  # de cuántos trae
+    mas: int  # cuántos otros pedidos también le quedan mejor: «y N más»
+
+
+def tambien_encaja(
+    quien, pedido: Pedido, candidatas: list[Comprobante], con_cada_una: dict[int, ConEstaFactura]
+) -> dict[int, TambienEncaja]:
+    """De cada una de `candidatas` en pesos (las de `con_cada_una`, cómo queda `pedido` con
+    ella sola), por su pk, el otro pedido que le queda mejor, si hay alguno: uno con una clave de
+    orden (`clave_de_orden`) estrictamente menor que la suya en `pedido`. Cuentan los pedidos
+    emitidos o cerrados del mismo proveedor (por su RFC) y la misma empresa, en las obras donde
+    `quien` liga (`acceso.LIGAN_FACTURAS`, la regla de `propuestos`); los demás ni se nombran ni
+    se cuentan, y quien no liga en ninguna obra no recibe ninguno. De varios mejores, el mejor
+    por esa clave y, si empatan, el más antiguo.
+
+    Cada otro pedido se compara contra cada candidata sola con sus ligadas en su orden
+    (`comparacion_por_linea.de_varios`) y sus egresos (`cuadre.como_quedarian`): una consulta
+    más las de esas dos, sean cuantos sean los pedidos y las candidatas."""
+    en_pesos = [f for f in candidatas if f.pk in con_cada_una]
+    if not en_pesos:
+        return {}
+    otros = list(
+        Pedido.objects.filter(
+            empresa=pedido.empresa_id,
+            proveedor__rfc=pedido.proveedor.rfc,
+            estado__in=PEDIDOS_QUE_SE_LIGAN,
+            obra__in=acceso.LIGAN_FACTURAS.obras(quien),
+        )
+        .exclude(pk=pedido.pk)
+        .select_related("obra", "empresa")
+        .order_by("creado_en", "pk")
+    )
+    if not otros:
+        return {}
+    pares = [(p, f) for p in (pedido, *otros) for f in en_pesos]
+    comparaciones = comparacion_por_linea.de_varios([(p, [f]) for p, f in pares])
+    comparadas = {
+        (p.pk, f.pk): comparacion.factura(f)
+        for (p, f), comparacion in zip(pares, comparaciones, strict=True)
+    }
+    supuestos = {(p.pk, f.pk): cuadre.Supuesto(p, mas=(f,)) for p in otros for f in en_pesos}
+    quedarian = cuadre.como_quedarian(supuestos.values())
+    avisos = {}
+    for f in en_pesos:
+        suya = clave_de_orden(comparadas[pedido.pk, f.pk].cifra_de_orden, con_cada_una[f.pk].cuanto)
+        mejores = []
+        for otro in otros:  # del más antiguo al más reciente
+            con_esta = ConEstaFactura.de(quedarian[supuestos[otro.pk, f.pk]])
+            comparada = comparadas[otro.pk, f.pk]
+            clave = clave_de_orden(comparada.cifra_de_orden, con_esta.cuanto)
+            if clave < suya:
+                mejores.append((clave, otro, con_esta, comparada))
+        if mejores:
+            # `min` da el primero de los que empatan: el más antiguo.
+            _, otro, con_esta, comparada = min(mejores, key=lambda m: m[0])
+            avisos[f.pk] = TambienEncaja(
+                otro, con_esta, comparada.con_pareja, len(comparada.conceptos), len(mejores) - 1
+            )
+    return avisos
 
 
 def ligadas_a_otros_pedidos(pedido: Pedido) -> list[Comprobante]:
