@@ -2351,6 +2351,9 @@ details.desglose[open] > .tabla { margin-top: 0.25rem; }
 .ligar__candidatas li { padding-block: 0.375rem; scroll-margin-top: 0.5rem; }
 /* La que llega del enlace de «Por ligar», en el azul de lo elegido. */
 .ligar__resaltada { background: var(--primary-subtle); }
+/* Las facturas por ligar de «Pedidos por facturar»: la marcada se distingue al marcarla, sin pedir la página. */
+.bandeja__por-ligar li { padding-inline: 0.5rem; border-radius: var(--radio); }
+.bandeja__por-ligar li:has(> .ligar__fila > input:checked) { background: var(--primary-subtle); box-shadow: inset 2px 0 0 var(--primary); }
 .ligar__fila { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; color: var(--text); }
 .ligar__nota { flex-basis: 100%; font-size: var(--t-chico); color: var(--text-muted); }
 .ligar__cuerpo { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem; }

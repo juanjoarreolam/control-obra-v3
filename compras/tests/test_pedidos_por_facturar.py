@@ -397,7 +397,10 @@ def test_sin_pestana_la_bandeja_abre_en_pedidos_por_facturar(client, d):
     assert re.findall(r'data-pestana="(\w+)"', elemento(html, "[data-pestanas]")) == PESTANAS
     assert _abierta(html) == "pedidos_por_facturar"
     assert _pedidos(html) == CINCO
-    assert "BV-1310" not in html
+    # Sin la lista de comprobantes de «Por ligar»: BV-1310 sale solo entre las facturas por ligar
+    # del pedido elegido (ticket #153), no en la lista de la izquierda.
+    assert not elementos(html, "[data-lista]")
+    assert "BV-1310" not in elemento(html, "[data-pedidos-por-facturar]")
     assert "MR-510" not in html
 
 
