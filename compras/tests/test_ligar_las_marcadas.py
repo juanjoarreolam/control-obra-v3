@@ -9,6 +9,8 @@ BV-1312 y pulsa el botón de ligar. Lo de dos envíos a la vez está en
 from urllib.parse import urlencode
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from cfdi import memoria
@@ -633,3 +635,38 @@ def test_sin_marcadas_no_liga_nada_y_lo_dice(client, e):
     errores = elemento(respuesta.content.decode(), "[data-errores-de-ligar]")
     assert texto(errores) == "Marca las facturas que vas a ligar."
     assert _ligo() == []
+
+
+# El repintado tras un rechazo corre en un número fijo de consultas, sean cuantas sean las marcadas.
+
+
+def _rechazado(client, e, folios):
+    """Envía `folios` marcadas con una huella que no se lee, que se rechaza como si cambiaran las
+    cifras: el repintado de la pantalla, y sus consultas."""
+    envio = _abierta(client, e, e.tomas, e.pe412, *folios)
+    envio["huella"] = ["no-se-lee"]
+    with CaptureQueriesContext(connection) as consultas:
+        respuesta = client.post(_url(e.pe412), envio)
+    assert respuesta.status_code == 200  # el repintado, no la redirección
+    return respuesta, len(consultas)
+
+
+def test_el_repintado_tras_un_rechazo_corre_en_un_numero_fijo_de_consultas(client, e):
+    """Con 2 y con 12 marcadas, cada una con un concepto y un egreso propio que empezaría a
+    restar."""
+    propias = []
+    for n in range(12):
+        folio = f"BV-14{n:02d}"
+        e.factura(folio, "116.00", dia(9), conceptos=(("Flete", "100.00"),))
+        e.egreso(f"NC-4{n:02d}", "11.60", dia(10), acredita=(folio,))
+        propias.append(folio)
+
+    _, con_2 = _rechazado(client, e, propias[:2])
+    respuesta, con_12 = _rechazado(client, e, propias)
+
+    assert con_12 == con_2
+    # Control: el rechazo repintó la pantalla con las 12 marcadas.
+    assert sorted(_marcadas_que_viajan(respuesta)) == _pks(e, *propias)
+    assert ("Las cifras cambiaron: se reordenaron las candidatas.", "warning") in _mensajes(
+        respuesta
+    )

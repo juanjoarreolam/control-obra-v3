@@ -509,3 +509,31 @@ def test_la_respuesta_parcial_corre_en_un_numero_fijo_de_consultas(client, c):
     suma = _suma(_html(_parcial(client, c.tomas, c.pe413, propias)))
     assert suma["boton"] == "Ligar 12 facturas"
     assert suma["egresos"].count("NC-4") == 12
+
+
+def _consultas_de_la_pantalla(client, quien, pedido, marcadas) -> int:
+    client.force_login(quien)
+    url = reverse("compras:ligar_facturas", args=[pedido.pk])
+    with CaptureQueriesContext(connection) as consultas:
+        respuesta = client.get(url, _seleccion(marcadas))
+    assert respuesta.status_code == 200
+    return len(consultas)
+
+
+def test_la_pantalla_con_las_marcadas_corre_en_un_numero_fijo_de_consultas(client, c):
+    """La pantalla entera con 2 y con 12 marcadas en la dirección (como la deja «Comparar las
+    marcadas»), cada una con un egreso propio que empezaría a restar."""
+    propias = []
+    for n in range(12):
+        folio = f"BV-14{n:02d}"
+        propias.append(c.factura(folio, f"{100 + n}.00", 23))
+        c.egreso(f"NC-4{n:02d}", "11.60", 24, acredita=(folio,))
+
+    con_2 = _consultas_de_la_pantalla(client, c.tomas, c.pe413, propias[:2])
+    con_12 = _consultas_de_la_pantalla(client, c.tomas, c.pe413, propias)
+
+    assert con_12 == con_2
+    # Control: las 12 sí entraron a la suma, cada una con su egreso.
+    suma = _suma(_html(_pantalla(client, c.tomas, c.pe413, propias)))
+    assert suma["boton"] == "Ligar 12 facturas"
+    assert suma["egresos"].count("NC-4") == 12

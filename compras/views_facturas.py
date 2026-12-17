@@ -82,7 +82,6 @@ from compras import (
     acceso,
     cuadre,
     facturas,
-    insumo_del_pedido,
     lo_marcado,
     pedidos,
     proveedores,
@@ -522,6 +521,7 @@ def _pantalla_de_ligar(
             [f for f in candidatas if not ya_no_se_liga[f.pk]],
             marcadas,
             del_cuadre,
+            tuvo_recepciones=lineas["tuvo_recepciones"],
         )
         if liga
         else None,
@@ -549,21 +549,24 @@ def marcadas_al_ligar(request, pk):
     marcadas = set(enviados.enteros(request.GET.getlist("marcada")))
     desplegadas = set(enviados.enteros(request.GET.getlist("desplegada")))
     todas = _todas(request)
+    lineas = _lineas_del_pedido(
+        pedido,
+        candidatas,
+        marcadas,
+        desplegadas,
+        todas=todas,
+        ve_costos=ve_costos,
+        con_tomar=request.GET,
+    )
     respuesta = render(
         request,
         "compras/_marcadas_al_ligar.html",
         {
             "pedido": pedido,
-            "lo_marcado": _lo_marcado(pedido, candidatas, marcadas),
-            **_lineas_del_pedido(
-                pedido,
-                candidatas,
-                marcadas,
-                desplegadas,
-                todas=todas,
-                ve_costos=ve_costos,
-                con_tomar=request.GET,
+            "lo_marcado": _lo_marcado(
+                pedido, candidatas, marcadas, tuvo_recepciones=lineas["tuvo_recepciones"]
             ),
+            **lineas,
             "desplegar": [
                 (
                     f.pk,
@@ -669,18 +672,18 @@ def _lo_marcado(
     candidatas: list[Comprobante],
     marcadas: set[int],
     del_cuadre: cuadre.Cuadre | None = None,
+    *,
+    tuvo_recepciones: bool,
 ) -> lo_marcado.LoMarcado | None:
     """Cómo quedaría `pedido` con las candidatas marcadas (None si no hay ninguna), con lo
-    recibido de su cuadre (el de `del_cuadre`, si ya se leyó) y si tuvo recepciones."""
+    recibido de su cuadre (el de `del_cuadre`, si ya se leyó) y si tuvo recepciones (lo que ya
+    leyó la tabla de líneas, `_lineas_del_pedido`: no se vuelve a leer)."""
     elegidas = [f for f in candidatas if f.pk in marcadas]
     if not elegidas:
         return None
     del_cuadre = del_cuadre or cuadre.de(pedido)
     return lo_marcado.de(
-        pedido,
-        elegidas,
-        recibido=del_cuadre.recibido,
-        tuvo_recepciones=insumo_del_pedido.lineas_de_varios([pedido])[pedido.pk].tuvo_recepciones,
+        pedido, elegidas, recibido=del_cuadre.recibido, tuvo_recepciones=tuvo_recepciones
     )
 
 
