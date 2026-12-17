@@ -1,9 +1,9 @@
-{% load cantidades de_la_pantalla %}{% comment %}La tabla de líneas de «Ligar facturas al pedido», con la comparación por línea de las marcadas (`tabla_de_la_comparacion.Tabla`, en `tabla`): la pintan la pantalla y, fuera de su lugar (`oob`), la respuesta parcial de las casillas. Pinta todas las líneas; cada fila lleva los pk de las candidatas que la tocan (`data-tocan`) y las que no se ven van ocultas (`hidden`): qué se ve lo decide el servidor. En el celular cada línea es un renglón: su descripción y su importe arriba y, debajo, lo demás con su etiqueta (`data-etiqueta`), la comparación y los conceptos (`ligar__lineas`). Los montos (precio, importe, pie y las cifras en pesos de la comparación) solo llegan a quien ve costos. A quien liga, cada línea lleva sus «Tomar … como SKU» (`l.tomar`) y cada concepto que no está en el pedido, el suyo con la lista de las líneas sin SKU (`no_estan`), todos con la selección de ahora (`tomar.seleccion`).{% endcomment %}<section class="seccion" id="lineas-del-pedido" aria-labelledby="lineas" data-lineas{% if oob %} hx-swap-oob="true"{% endif %}>
+{% load cantidades de_la_pantalla %}{% comment %}La tabla de líneas de «Ligar facturas al pedido», con la comparación por línea de las marcadas (`tabla_de_la_comparacion.Tabla`, en `tabla`): la pintan la pantalla y, fuera de su lugar (`oob`), la respuesta parcial de las casillas. Pinta todas las líneas; cada fila lleva los pk de las candidatas que la tocan (`data-tocan`) y las que no se ven van ocultas (`hidden`): qué se ve lo decide el servidor. En el celular cada línea es un renglón: su descripción y su importe arriba y, debajo, lo demás con su etiqueta (`data-etiqueta`), la comparación y los conceptos (`ligar__lineas`). Los montos (precio, importe, pie y las cifras en pesos de la comparación) solo llegan a quien ve costos. A quien liga, cada línea lleva sus «Tomar … como SKU» (`linea.tomar`) y cada concepto que no está en el pedido, el suyo con la lista de las líneas sin SKU (`no_estan`), todos con la selección de ahora (`tomar.seleccion`).{% endcomment %}<section class="seccion" id="lineas-del-pedido" aria-labelledby="lineas" data-lineas{% if oob %} hx-swap-oob="true"{% endif %}>
     <div class="seccion__cab">
       <h2 id="lineas">Líneas del pedido <span class="seccion__cuenta">{{ lineas|length }}</span></h2>
       {% if ver_todas %}<a href="{{ ver_todas }}" data-ver-todas>Ver las {{ tabla.cuantas }} líneas del pedido</a>{% endif %}
     </div>
-    {% if tabla.sin_linea_en_las_ligadas %}{% with n=tabla.sin_linea_en_las_ligadas %}<p class="aviso-exceso" data-sin-linea-en-las-ligadas>{{ n }} concepto{{ n|pluralize }} de las facturas ligadas no encontr{{ n|pluralize:"ó,aron" }} línea: lo que queda puede ser menos</p>{% endwith %}{% endif %}
+    {% if tabla.sin_linea_en_las_ligadas %}{% with cuantos=tabla.sin_linea_en_las_ligadas %}<p class="aviso-exceso" data-sin-linea-en-las-ligadas>{{ cuantos }} concepto{{ cuantos|pluralize }} de las facturas ligadas no encontr{{ cuantos|pluralize:"ó,aron" }} línea: lo que queda puede ser menos</p>{% endwith %}{% endif %}
     <div class="tabla tabla--renglones ligar__lineas">
       <table>
         <thead>
@@ -21,25 +21,25 @@
           </tr>
         </thead>
         <tbody>
-          {% for l in lineas %}
-            {% with k=l.comparada %}
-            <tr data-linea="{{ l.clave }}" data-tocan="{{ k.tocan|join:' ' }}"{% if not k.a_la_vista %} hidden{% endif %}>
-              <td data-de-linea="sku" data-etiqueta="SKU">{{ l.sku }}</td>
-              <td class="renglon__descripcion" data-de-linea="descripcion">{{ l.descripcion }}</td>
-              <td class="numero" data-etiqueta="Cantidad"><span data-de-linea="cantidad">{{ l.sigue_pedido|cifra }} {{ l.unidad }}</span>{% if l.emitido != l.sigue_pedido %} <span class="tenue" data-de-linea="emitido">se emitieron {{ l.emitido|cifra }}</span>{% endif %}</td>
+          {% for linea in lineas %}
+            {% with comparada=linea.comparada %}
+            <tr data-linea="{{ linea.clave }}" data-tocan="{{ comparada.tocan|join:' ' }}"{% if not comparada.a_la_vista %} hidden{% endif %}>
+              <td data-de-linea="sku" data-etiqueta="SKU">{{ linea.sku }}</td>
+              <td class="renglon__descripcion" data-de-linea="descripcion">{{ linea.descripcion }}</td>
+              <td class="numero" data-etiqueta="Cantidad"><span data-de-linea="cantidad">{{ linea.sigue_pedido|cifra }} {{ linea.unidad }}</span>{% if linea.emitido != linea.sigue_pedido %} <span class="tenue" data-de-linea="emitido">se emitieron {{ linea.emitido|cifra }}</span>{% endif %}</td>
               {% if pie %}
-                <td class="numero" data-de-linea="precio" data-etiqueta="Precio">{{ l.precio|pesos }}</td>
-                <td class="renglon__importe numero" data-de-linea="importe">{{ l.importe|pesos }}</td>
+                <td class="numero" data-de-linea="precio" data-etiqueta="Precio">{{ linea.precio|pesos }}</td>
+                <td class="renglon__importe numero" data-de-linea="importe">{{ linea.importe|pesos }}</td>
               {% endif %}
-              <td class="numero" data-de-linea="recibido" data-etiqueta="Recibido">{% if tuvo_recepciones %}{{ l.recibido|cifra }}{% else %}—{% endif %}</td>
+              <td class="numero" data-de-linea="recibido" data-etiqueta="Recibido">{% if tuvo_recepciones %}{{ linea.recibido|cifra }}{% else %}—{% endif %}</td>
               <td class="ligar__de-la-linea" data-de-linea="comparacion">
-                <span data-cifras>{% include "compras/_cifras_de_la_linea.html" with linea=k %}</span>
-                {% if k.en_conceptos > 1 %}<span class="tenue" data-en-conceptos>{% if k.de is not None %}{{ k.esta.cantidad|cifra }} de {{ k.de|cifra }}, {% endif %}en {{ k.en_conceptos }} conceptos</span>{% endif %}
-                {% if k.dos_cantidades %}<span class="tenue" data-dos-cantidades>dos cantidades: {% for cantidad, unidad in k.dos_cantidades %}{% if not forloop.first %} y {% endif %}{{ cantidad|cifra }} {{ unidad }}{% endfor %} contra {{ k.sigue_pedido|cifra }} {{ k.unidad }}</span>{% endif %}
-                {% if k.marca %}<span class="etiqueta" data-marca-de-la-linea>{{ k.marca }}</span>{% endif %}
-                {% if k.no_viene %}<span class="tenue" data-no-viene>no viene en esta factura</span>{% endif %}
+                <span data-cifras>{% include "compras/_cifras_de_la_linea.html" with linea=comparada %}</span>
+                {% if comparada.en_conceptos > 1 %}<span class="tenue" data-en-conceptos>{% if comparada.de is not None %}{{ comparada.esta.cantidad|cifra }} de {{ comparada.de|cifra }}, {% endif %}en {{ comparada.en_conceptos }} conceptos</span>{% endif %}
+                {% if comparada.dos_cantidades %}<span class="tenue" data-dos-cantidades>dos cantidades: {% for cantidad, unidad in comparada.dos_cantidades %}{% if not forloop.first %} y {% endif %}{{ cantidad|cifra }} {{ unidad }}{% endfor %} contra {{ comparada.sigue_pedido|cifra }} {{ comparada.unidad }}</span>{% endif %}
+                {% if comparada.marca %}<span class="etiqueta" data-marca-de-la-linea>{{ comparada.marca }}</span>{% endif %}
+                {% if comparada.no_viene %}<span class="tenue" data-no-viene>no viene en esta factura</span>{% endif %}
               </td>
-              <td class="ligar__de-la-linea" data-de-linea="conceptos">{% if k.conceptos %}<ul class="ligar__conceptos">{% for c in k.conceptos %}{% include "compras/_concepto_en_la_tabla.html" with k=c cual="concepto-de-la-linea" con_linea=False %}{% endfor %}</ul>{% endif %}{% if l.tomar %}{% for t in l.tomar.tomar %}<a href="{{ t.url }}" data-tomar-sku="{{ t.numero }}">Tomar {{ t.numero }} como SKU</a>{% endfor %}{% if l.tomar.motivo %}<span class="tenue" data-sin-tomar>{{ l.tomar.motivo }}</span>{% endif %}{% endif %}</td>
+              <td class="ligar__de-la-linea" data-de-linea="conceptos">{% if comparada.conceptos %}<ul class="ligar__conceptos">{% for concepto in comparada.conceptos %}{% include "compras/_concepto_en_la_tabla.html" with cual="concepto-de-la-linea" con_linea=False %}{% endfor %}</ul>{% endif %}{% if linea.tomar %}{% for ofrecido in linea.tomar.tomar %}<a href="{{ ofrecido.url }}" data-tomar-sku="{{ ofrecido.numero }}">Tomar {{ ofrecido.numero }} como SKU</a>{% endfor %}{% if linea.tomar.motivo %}<span class="tenue" data-sin-tomar>{{ linea.tomar.motivo }}</span>{% endif %}{% endif %}</td>
             </tr>
             {% endwith %}
           {% endfor %}
@@ -49,7 +49,7 @@
     {% if tabla.no_estan %}
       <div data-no-estan>
         <h3>No están en el pedido</h3>
-        <ul class="ligar__conceptos">{% for c, n in no_estan %}{% include "compras/_concepto_en_la_tabla.html" with k=c cual="no-esta" con_linea=False tomar_del_pie=n %}{% endfor %}</ul>
+        <ul class="ligar__conceptos">{% for concepto, del_pie in no_estan %}{% include "compras/_concepto_en_la_tabla.html" with cual="no-esta" con_linea=False tomar_del_pie=del_pie %}{% endfor %}</ul>
         {% if tabla.sin_iva_de_los_que_no_estan is not None %}
           <dl class="propiedades">
             <dt>Sin IVA</dt><dd data-suma-de-los-que-no-estan="sin_iva">{{ tabla.sin_iva_de_los_que_no_estan|pesos }}</dd>
