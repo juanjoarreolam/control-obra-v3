@@ -28,8 +28,10 @@ la abren, como en la bandeja. Las candidatas son las que quien mira ve en la ban
 cómo quedaría la falta por facturar si se ligara sola, con los egresos que empezarían a restar
 («Con esta factura»: `facturas.con_cada_una`), y las candidatas van de la que la deja más cerca de
 cero a la más lejana (`facturas.por_cercania`); a los demás, de la más antigua a la más reciente.
-Las de otra moneda van al final. La selección viaja en la dirección: `marcada` y `desplegada`,
-cada una repetida por factura; las que no son candidatas se ignoran.
+Las de otra moneda van al final. A quien ve esa leyenda, la fila de una candidata dice también si
+otro pedido del proveedor, en las obras donde liga, le queda mejor («También encaja en…»:
+`facturas.tambien_encaja`), sin moverla de su lugar. La selección viaja en la dirección:
+`marcada` y `desplegada`, cada una repetida por factura; las que no son candidatas se ignoran.
 
 La entrada del script (ADR 0025) sube como «Subir facturas», sin sesión: con el token en la
 cabecera `Authorization: Bearer …`, y contesta en JSON. Un envío sin archivos es la pregunta del
@@ -140,6 +142,8 @@ class _Candidata:
     alternar: str
     # Su leyenda «Con esta factura», solo en pesos y a quien ve costos en la obra del pedido.
     con_esta: facturas.ConEstaFactura | None
+    # «También encaja en…», si otro pedido del proveedor le queda mejor; con la leyenda.
+    tambien_encaja: facturas.TambienEncaja | None
 
 
 @dataclass(frozen=True)
@@ -242,6 +246,9 @@ def ligar_facturas(request, pk):
     con_cada_una = facturas.con_cada_una(pedido, candidatas) if ve_costos else {}
     if ve_costos:
         candidatas = facturas.por_cercania(candidatas, con_cada_una)
+    # Solo de las que llevan leyenda (sin costos, ninguna) y después de ordenar: el aviso no mueve
+    # el orden.
+    tambien = facturas.tambien_encaja(quien, pedido, candidatas, con_cada_una)
     # Las que no son candidatas no se pintan ni viajan en las ligas: solo se recorren candidatas.
     marcadas = set(enviados.enteros(request.GET.getlist("marcada")))
     desplegadas = set(enviados.enteros(request.GET.getlist("desplegada")))
@@ -265,6 +272,7 @@ def ligar_facturas(request, pk):
                     pedido, candidatas, marcadas, desplegadas.symmetric_difference({f.pk})
                 ),
                 con_esta=con_cada_una.get(f.pk),
+                tambien_encaja=tambien.get(f.pk),
             )
             for f in candidatas
         ],
