@@ -461,17 +461,6 @@ def test_pedir_una_que_ve_pero_esta_en_otra_pestana_abre_la_primera_como_hoy(cli
     assert _elegida(html) == "A101"
 
 
-def test_ligar_una_que_no_ve_contesta_no_encontrado_y_no_la_liga(client, g):
-    b202, a101 = g.c["B202"], g.c["A101"]
-    respuesta = _envia(client, g.lucia, "ligar_factura", b202, pedido=g.pedidos["ALF-2"].pk)
-    assert respuesta.status_code == 404
-    assert _situacion(b202) == (SituacionDeLaFactura.POR_LIGAR, None)
-
-    mensaje = _mensaje(client, g.lucia, "ligar_factura", a101, pedido=g.pedidos["ALF-1"].pk)
-    assert mensaje == "Ligaste la factura A101 al pedido ALF-1."  # control
-    assert _situacion(a101) == (SituacionDeLaFactura.LIGADA, g.pedidos["ALF-1"])
-
-
 def test_marcar_una_que_no_ve_contesta_no_encontrado_y_no_la_marca(client, g):
     assert _envia(client, g.lucia, "marcar_factura", g.c["B202"]).status_code == 404
     assert _situacion(g.c["B202"]) == (SituacionDeLaFactura.POR_LIGAR, None)
@@ -564,9 +553,8 @@ def _saltar(g, html: str) -> str:
     return Comprobante.objects.get(pk=pk).folio_mostrado
 
 
-def test_tras_ligar_o_marcar_sigue_la_siguiente_que_ve(client, g):
-    html = _tras(client, g.elena, "ligar_factura", g.c["A101"], pedido=g.pedidos["ALF-1"].pk)
-    assert _elegida(html) == "B202"
+def test_tras_marcar_sigue_la_siguiente_que_ve(client, g):
+    assert _elegida(_tras(client, g.elena, "marcar_factura", g.c["A101"])) == "B202"
 
 
 def test_tras_marcar_la_ultima_que_ve_vuelve_a_la_primera(client, g):
@@ -597,7 +585,8 @@ def test_sin_elegir_abre_la_primera_que_ve_y_sin_otra_no_hay_saltar(client, g):
 
 
 def test_ligada_la_unica_que_ve_su_lista_queda_vacia(client, g):
-    html = _tras(client, g.lucia, "ligar_factura", g.c["A101"], pedido=g.pedidos["ALF-1"].pk)
+    facturas.ligar(g.lucia, g.c["A101"], g.pedidos["ALF-1"])
+    html = _ver(client, g.lucia, g.alfa, pestana="por_ligar")
 
     assert _vacia(html) == (
         "Nada aquí. Todas las facturas de esta empresa que ves están ligadas o marcadas."
@@ -709,7 +698,6 @@ def test_un_pedido_cancelado_no_se_propone_ni_se_cuenta(client, g):
     html = _ver(client, g.mateo, g.alfa, factura=g.c["B202"].pk)
     detalle = _texto(elemento(html, "[data-detalle]"))
     assert "Sin pedidos de este proveedor en tus obras." in detalle
-    assert "Ligar al pedido elegido" not in detalle
     assert not elementos(html, "[data-otros-pedidos]")
 
 

@@ -84,8 +84,9 @@ quien no la abre (contabilidad, Dirección) no recibe ninguna.
 Una factura por ligar se propone contra los pedidos emitidos o cerrados de su proveedor (el que
 tiene su RFC de emisor) y su empresa, en las obras donde quien la mira liga
 (`acceso.LIGAN_FACTURAS`). De cada uno se compara su importe con IVA con lo que al pedido le falta
-facturar: su total menos lo ya facturado, el de su cuadre (`cuadre.facturado`). Se liga solo a
-uno de esos.
+facturar: su total menos lo ya facturado, el de su cuadre (`cuadre.facturado`). Es la tabla
+«Pedidos a {proveedor}» del detalle de la factura en la bandeja, que ya no liga: cada pedido enlaza
+a su pantalla «Ligar facturas al pedido», donde se liga.
 
 Cada acción parte de una situación (marcar, de por ligar; regresar, de «no es de pedido»;
 desligar, de ligada) y, si la factura ya no está ahí, se rechaza con `FacturaRechazada` sin
@@ -1253,7 +1254,9 @@ class Propuestos:
 
 def propuestos(quien, factura: Comprobante) -> Propuestos:
     """Los pedidos a los que `quien` puede ligar `factura`, del más parecido al menos (por la
-    diferencia, sin signo); entre los que no se comparan, el más reciente primero."""
+    diferencia, sin signo); entre los que dan lo mismo y entre los que no se comparan, el más
+    antiguo primero, como en la pantalla de ligar. La tabla «Pedidos a {proveedor}» del detalle de
+    una factura en «Por ligar»: cada uno enlaza a esa pantalla, donde se liga."""
     del_proveedor = Pedido.objects.filter(
         empresa=factura.empresa_id,
         proveedor__rfc=factura.rfc_emisor,
@@ -1264,7 +1267,7 @@ def propuestos(quien, factura: Comprobante) -> Propuestos:
         del_proveedor.filter(obra__in=donde_liga)
         .select_related("obra", "empresa")
         .prefetch_related("renglones")
-        .order_by("-creado_en", "-pk")
+        .order_by("creado_en", "pk")
     )
     ya_facturado = cuadre.facturado(suyos)
     lista = [

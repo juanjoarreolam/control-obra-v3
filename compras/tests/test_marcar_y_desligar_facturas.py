@@ -366,7 +366,6 @@ SIN_REGISTRAR = "GOPJ800101AB3"  # un emisor que no es proveedor: la bandeja no 
 @pytest.mark.parametrize(
     ("accion", "situacion"),
     [
-        ("ligar_factura", SituacionDeLaFactura.POR_LIGAR),
         ("marcar_factura", SituacionDeLaFactura.POR_LIGAR),
         ("regresar_factura", SituacionDeLaFactura.NO_ES_DE_PEDIDO),
         ("desligar_factura", SituacionDeLaFactura.LIGADA),

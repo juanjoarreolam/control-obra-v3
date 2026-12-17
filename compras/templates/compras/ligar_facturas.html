@@ -5,7 +5,7 @@
 
 {% block contenido %}
   {% if liga %}<script src="{% static 'js/htmx-2.0.11.min.js' %}" defer></script>{% endif %}
-  {% comment %}«Ligar facturas al pedido» (`views_facturas.ligar_facturas`): habla de líneas del pedido y de conceptos de la factura, con el verbo «ligar». Los montos del pedido (`cuadre`, el precio y el importe de cada línea, `pie` y `se_emitio`) solo llegan a quien ve costos en su obra; las candidatas y las ligadas, con sus importes, a todos los que la abren. Las casillas, solo a quien liga (`liga`): al marcar o desmarcar, htmx pide la suma de lo marcado y el botón (`marcadas_al_ligar`, sin `hx-on`, que la CSP no admite) y, sin JavaScript, «Comparar las marcadas» repinta la pantalla con la selección en la dirección. La leyenda «Con esta factura» (`c.con_esta`), solo a quien ve costos y en las de pesos. El envío liga las marcadas de un golpe: su formulario lleva la selección (`marcadas`, `desplegadas`), la huella de las cifras al pintar y el token del registro común del doble envío (ADR 0032); tras un rechazo, `no_se_ligo` trae el motivo de cada factura.{% endcomment %}
+  {% comment %}«Ligar facturas al pedido» (`views_facturas.ligar_facturas`): habla de líneas del pedido y de conceptos de la factura, con el verbo «ligar». Los montos del pedido (`cuadre`, el precio y el importe de cada línea, `pie` y `se_emitio`) solo llegan a quien ve costos en su obra; las candidatas y las ligadas, con sus importes, a todos los que la abren. Las casillas, solo a quien liga (`liga`): al marcar o desmarcar, htmx pide la suma de lo marcado y el botón (`marcadas_al_ligar`, sin `hx-on`, que la CSP no admite) y, sin JavaScript, «Comparar las marcadas» repinta la pantalla con la selección en la dirección. Con `resaltada` en la dirección, la candidata que llega del enlace de «Por ligar» sale resaltada (`data-resaltada`); cada candidata lleva su ancla, `candidata-<pk>`. La leyenda «Con esta factura» (`c.con_esta`), solo a quien ve costos y en las de pesos. El envío liga las marcadas de un golpe: su formulario lleva la selección (`marcadas`, `desplegadas`), la huella de las cifras al pintar y el token del registro común del doble envío (ADR 0032); tras un rechazo, `no_se_ligo` trae el motivo de cada factura.{% endcomment %}
   <header class="cabecera">
     <nav aria-label="Ruta">
       <ol class="migas" data-migas>
@@ -109,7 +109,7 @@
       <ul class="historial ligar__candidatas">
         {% for c in candidatas %}
           {% with f=c.factura %}
-            <li data-candidata="{{ f.pk }}"{% if c.desplegada %} data-desplegada{% endif %}>
+            <li id="candidata-{{ f.pk }}" data-candidata="{{ f.pk }}"{% if c.desplegada %} data-desplegada{% endif %}{% if c.resaltada %} class="ligar__resaltada" data-resaltada{% endif %}>
               <div class="ligar__fila" data-fila>
                 {% if liga %}<input type="checkbox" name="marcada" value="{{ f.pk }}" aria-label="Marcar {{ f.folio_mostrado }}"{% if c.marcada %} checked{% endif %} data-casilla>{% endif %}
                 <span class="folio" data-folio>{{ f.folio_mostrado }}</span>
