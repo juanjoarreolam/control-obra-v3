@@ -498,6 +498,25 @@ def test_una_candidata_en_otra_moneda_no_lleva_aviso(client, d):
     assert _aviso(html, d["BV-1330"]) is not None  # control
 
 
+def test_la_que_no_se_parece_a_ninguna_linea_lleva_el_aviso_en_su_fila_del_grupo(client, d):
+    """Cruce con #142: BV-1332, del 5 Dic, con un solo concepto, «COPLE PVC 4», 32 pz a $71.25
+    ($2,280.00; importe con IVA $2,644.80). En PE-412 no se parece a ninguna línea."""
+    d.e.factura("BV-1332", "2644.80", dia(12, 5), emisor=MATERIALES, conceptos=(COPLE,))
+
+    html = _pagina(client, d.ana, d)
+
+    grupo = elemento(elemento(html, "[data-candidatas]"), "[data-no-se-parecen]")
+    en_el_grupo = elementos(grupo, "[data-candidata]")
+    assert [texto(elemento(c, "[data-folio]")) for c in en_el_grupo] == ["BV-1332"]
+    assert _aviso(grupo, d["BV-1332"]) == (
+        "También encaja en PE-415 (obra Sur): parcial: faltarían $1,392.00, 1 de 1 concepto"
+    )
+    # Control: BV-1330, que sí se parece, lleva su aviso fuera del grupo.
+    assert (
+        _aviso(html, d["BV-1330"]) == "También encaja en PE-415 (obra Sur): igual, 2 de 2 conceptos"
+    )
+
+
 # Cada otro pedido se calcula una sola vez para todas las candidatas, en un número fijo de
 # consultas.
 

@@ -101,6 +101,11 @@ def _marcada(respuesta, factura) -> bool:
     return " checked" in etiqueta(_candidata(respuesta, factura), "[data-casilla]")
 
 
+def _leyenda(respuesta, factura) -> str:
+    """La leyenda «Con esta factura» (#135) de la fila de `factura`."""
+    return texto(elemento(_candidata(respuesta, factura), "[data-ajuste]"))
+
+
 def _pks(e, *folios) -> list[str]:
     """Los pk de las facturas de `folios`, como viajan en el formulario y en orden: el de las
     candidatas en la pantalla no importa aquí."""
@@ -466,12 +471,17 @@ def test_desligar_y_ligar_lo_mismo_se_rechaza_aunque_lo_facturado_no_cambie(clie
 
 def test_cerrar_con_faltante_cambia_el_total_y_se_rechaza(client, e):
     envio = _abierta(client, e, e.tomas, e.pe412, *LAS_TRES)
+    bv_1310 = e.facturas["BV-1310"]
+    al_pintar = client.get(f"{_url(e.pe412)}?{urlencode([('marcada', bv_1310.pk)])}")
+    assert _leyenda(al_pintar, bv_1310) == "parcial: faltarían $10,440.00"
     recepciones.cerrar_con_faltante(e.renata, e.pe412, "No llegó lo demás")
 
     respuesta = _ligar(client, e.pe412, envio)
 
     assert _se_rechazo_por_las_cifras(e, respuesta)
     assert _dato(respuesta, "falta") == "$5,800.00"
+    # Todo se recalcula con la cifra nueva, también la leyenda.
+    assert _leyenda(respuesta, bv_1310) == "rebasa por $1,160.00"
 
 
 def test_un_egreso_que_empieza_a_restar_se_rechaza(client, e):
