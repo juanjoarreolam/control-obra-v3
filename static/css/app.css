@@ -2353,6 +2353,17 @@ details.desglose[open] > .tabla { margin-top: 0.25rem; }
 .ligar__lo-marcado { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1rem; }
 .ligar__suma p { margin: 0; }
 .ligar__conceptos { margin: 0; padding-left: 1rem; font-size: var(--t-chico); }
+/* La tabla de líneas del pedido en el celular: de cada línea, la descripción y su importe arriba
+   (tabla de renglones) y, debajo y a todo el ancho, lo demás con su etiqueta (`data-etiqueta` en
+   la celda), la comparación y los conceptos de la factura, que es a lo que se viene. En el
+   escritorio la descripción no pide su ancho de tabla de renglones (14rem): con ocho columnas, la
+   tabla dejaría de caber a 1280 px. */
+.ligar__lineas .renglon__descripcion { min-width: 0; max-width: none; }
+@media (max-width: 39.99rem) {
+  .ligar__lineas td[data-etiqueta], .ligar__lineas .ligar__de-la-linea { display: block; grid-column: 1 / -1; margin-top: 0.25rem; font-size: var(--t-chico); text-align: left; }
+  .ligar__lineas td[data-etiqueta]::before { content: attr(data-etiqueta); margin-right: 0.5rem; font-weight: 500; color: var(--text-muted); }
+  .ligar__lineas td:empty { display: none; }
+}
 /* La petición de htmx en curso (README, «Convenciones»): htmx le pone `htmx-request` al formulario
    que la pide, y sus botones lo dicen hasta que llega la respuesta. */
 .htmx-request .boton { opacity: 0.7; cursor: progress; }

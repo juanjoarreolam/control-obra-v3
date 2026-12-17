@@ -5,7 +5,7 @@
 
 {% block contenido %}
   {% if liga %}<script src="{% static 'js/htmx-2.0.11.min.js' %}" defer></script>{% endif %}
-  {% comment %}«Ligar facturas al pedido» (`views_facturas.ligar_facturas`): habla de líneas del pedido y de conceptos de la factura, con el verbo «ligar». Los montos del pedido (`cuadre`, el precio y el importe de cada línea, `pie` y `se_emitio`) solo llegan a quien ve costos en su obra; las candidatas y las ligadas, con sus importes, a todos los que la abren. Las casillas, solo a quien liga (`liga`): al marcar o desmarcar, htmx pide la suma de lo marcado y el botón (`marcadas_al_ligar`, sin `hx-on`, que la CSP no admite) y, sin JavaScript, «Comparar las marcadas» repinta la pantalla con la selección en la dirección. La leyenda «Con esta factura» (`c.con_esta`), solo a quien ve costos y en las de pesos; con ella, «También encaja en…» (`c.tambien_encaja`), en la fila y en el cuerpo. Las candidatas van en tres tramos (`facturas.en_tres_tramos`): las que se parecen a alguna línea, el grupo plegado «No se parecen a ninguna línea» (abierto si trae una marcada o desplegada) y las de otra moneda; cada fila, en `compras/_candidata_a_ligar.html`. El envío liga las marcadas de un golpe: su formulario lleva la selección (`marcadas`, `desplegadas`), la huella de las cifras al pintar y el token del registro común del doble envío (ADR 0032); tras un rechazo, `no_se_ligo` trae el motivo de cada factura. Los «Tomar … como SKU» van en la tabla de líneas, solo a quien liga; el que se pulsó (`tomar.por_confirmar`) pide confirmarlo aquí, con su aviso.{% endcomment %}
+  {% comment %}«Ligar facturas al pedido» (`views_facturas.ligar_facturas`): habla de líneas del pedido y de conceptos de la factura, con el verbo «ligar». Los montos del pedido (`cuadre`, el precio y el importe de cada línea, `pie` y `se_emitio`) solo llegan a quien ve costos en su obra; las candidatas y las ligadas, con sus importes, a todos los que la abren. Las casillas, solo a quien liga (`liga`), van en un solo formulario, que envía por POST las marcadas en ese momento con el botón que se pulse: el de la suma («Ligar 2 facturas», el único de ligar, en `compras/_lo_marcado.html`) las liga; «Comparar las marcadas» (`comparar_las_marcadas`) vuelve a la pantalla con la selección en la dirección, que es lo que repinta la suma sin JavaScript; «Revisar estatus de las marcadas» las consulta en el SAT. Al marcar o desmarcar, htmx pide la suma de lo marcado y el botón (`marcadas_al_ligar`, sin `hx-on`, que la CSP no admite) con solo la selección (`hx-params`): los tokens del formulario no viajan en una dirección. La leyenda «Con esta factura» (`c.con_esta`), solo a quien ve costos y en las de pesos; con ella, «También encaja en…» (`c.tambien_encaja`), en la fila y en el cuerpo. Las candidatas van en tres tramos (`facturas.en_tres_tramos`): las que se parecen a alguna línea, el grupo plegado «No se parecen a ninguna línea» (abierto si trae una marcada o desplegada) y las de otra moneda; cada fila, en `compras/_candidata_a_ligar.html`. El envío liga las marcadas de un golpe: el formulario lleva la selección (las casillas, `desplegadas` y `lineas=todas` si se pidieron todas las líneas), la huella de las cifras al pintar y el token del registro común del doble envío (ADR 0032); tras un rechazo, `no_se_ligo` trae el motivo de cada factura. Los «Tomar … como SKU» van en la tabla de líneas, solo a quien liga; el que se pulsó (`tomar.por_confirmar`) pide confirmarlo aquí, con su aviso.{% endcomment %}
   <header class="cabecera">
     <nav aria-label="Ruta">
       <ol class="migas" data-migas>
@@ -63,7 +63,7 @@
         <input type="hidden" name="insumo" value="{{ t.clave }}">
         <input type="hidden" name="sku" value="{{ t.numero }}">
         {% for nombre, valor in tomar.seleccion %}<input type="hidden" name="{{ nombre }}" value="{{ valor }}">{% endfor %}
-        <button type="submit" class="boton boton--primario">Confirmar</button>
+        <button type="submit" class="boton boton--secundario">Confirmar</button>
         <a href="{{ t.cancelar }}" data-cancelar>Cancelar</a>
       </form>
     </section>
@@ -83,7 +83,14 @@
       <div class="seccion__cab">
         <h2 id="candidatas">Facturas por ligar de {{ pedido.proveedor }} <span class="seccion__cuenta">{{ candidatas|length }}</span></h2>
       </div>
-      {% if liga %}<form method="get" action="{% url 'compras:ligar_facturas' pedido.pk %}" hx-get="{% url 'compras:marcadas_al_ligar' pedido.pk %}" hx-trigger="change" hx-target="#lo-marcado" data-seleccion>{% csrf_token %}{% for pk in desplegadas %}<input type="hidden" name="desplegada" value="{{ pk }}">{% endfor %}{% endif %}
+      {% if liga %}
+        <form method="post" action="{% url 'compras:ligar_facturas' pedido.pk %}" hx-get="{% url 'compras:marcadas_al_ligar' pedido.pk %}" hx-trigger="change" hx-target="#lo-marcado" hx-params="marcada,desplegada,lineas" data-enviar-una-vez data-seleccion data-ligar-las-marcadas>
+          {% csrf_token %}
+          {{ form.token }}
+          <input type="hidden" name="huella" value="{{ huella }}">
+          {% for pk in desplegadas %}<input type="hidden" name="desplegada" value="{{ pk }}">{% endfor %}
+          {% if todas %}<input type="hidden" name="lineas" value="todas">{% endif %}
+      {% endif %}
       {% if se_parecen %}
         <ul class="historial ligar__candidatas" data-se-parecen>
           {% for c in se_parecen %}{% include "compras/_candidata_a_ligar.html" %}{% endfor %}
@@ -103,23 +110,13 @@
         </ul>
       {% endif %}
       {% if liga %}
-        <div class="ligar__marcado">
-          <div id="lo-marcado" class="ligar__lo-marcado" aria-live="polite" data-lo-marcado>{% include "compras/_lo_marcado.html" %}</div>
-          {% comment %}Las casillas viajan con el botón que se pulse: «Revisar estatus de las marcadas» las envía por POST, con la selección, a `revisar_estatus_de_las_marcadas`, que vuelve aquí.{% endcomment %}
-          <button type="submit" class="boton boton--secundario" data-comparar>Comparar las marcadas</button>
-          <button type="submit" class="boton boton--secundario" formmethod="post" formaction="{% url 'compras:revisar_estatus_de_las_marcadas' pedido.pk %}" data-revisar-marcadas>Revisar estatus de las marcadas</button>
-        </div>
-      </form>
-      {% endif %}
-      {% if liga %}
-        <form method="post" action="{% url 'compras:ligar_facturas' pedido.pk %}" data-enviar-una-vez data-ligar-las-marcadas>
-          {% csrf_token %}
-          {{ form.token }}
-          <input type="hidden" name="huella" value="{{ huella }}">
-          {% for pk in marcadas %}<input type="hidden" name="marcada" value="{{ pk }}">{% endfor %}
-          {% for pk in desplegadas %}<input type="hidden" name="desplegada" value="{{ pk }}">{% endfor %}
           {% if form.non_field_errors %}<div data-errores-de-ligar>{{ form.non_field_errors }}</div>{% endif %}
-          <div class="acciones"><button type="submit" class="boton" data-boton-de-ligar>Ligar las marcadas</button></div>
+          <div class="ligar__marcado">
+            {% comment %}Las casillas viajan con el botón que se pulse. El de la suma, dentro de #lo-marcado, es el del formulario: liga. Los otros dos llevan su `formaction` y vuelven aquí con la selección.{% endcomment %}
+            <div id="lo-marcado" class="ligar__lo-marcado" aria-live="polite" data-lo-marcado>{% include "compras/_lo_marcado.html" %}</div>
+            <button type="submit" class="boton boton--secundario" formaction="{% url 'compras:comparar_las_marcadas' pedido.pk %}" data-comparar>Comparar las marcadas</button>
+            <button type="submit" class="boton boton--secundario" formaction="{% url 'compras:revisar_estatus_de_las_marcadas' pedido.pk %}" data-revisar-marcadas>Revisar estatus de las marcadas</button>
+          </div>
         </form>
       {% endif %}
     </section>

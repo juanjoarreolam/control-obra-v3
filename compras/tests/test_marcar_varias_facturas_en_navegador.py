@@ -1,8 +1,10 @@
 """Marcar varias facturas en «Ligar facturas al pedido», en Chromium (fixture `navegador`, ticket
 #136): al marcar o desmarcar, htmx pide la suma de lo marcado y el botón sin volver a pedir la
 página, y mientras espera, el botón lleva la regla de «petición en curso»; sin JavaScript,
-«Comparar las marcadas» repinta la pantalla con la selección en la dirección. Los datos son los del
-ticket (`compras.tests.marcar_varias`)."""
+«Comparar las marcadas» repinta la pantalla con la selección en la dirección. Ni esa dirección ni
+las peticiones de las casillas llevan más que la selección: los tokens del formulario no viajan en
+una dirección. Los datos son los del ticket (`compras.tests.marcar_varias`). Ligar lo marcado está
+en `test_ligar_las_marcadas_en_navegador.py`."""
 
 import re
 from urllib.parse import parse_qs, urlsplit
@@ -74,6 +76,31 @@ def test_al_marcar_y_desmarcar_la_suma_y_el_boton_llegan_sin_recargar_la_pagina(
     assert documentos == []
     # La selección queda en la dirección, para volver a ella.
     assert parse_qs(urlsplit(pagina.url).query) == {"marcada": [str(bv1310.pk)]}
+
+
+def test_las_peticiones_de_las_casillas_solo_llevan_la_seleccion(navegador):
+    """El formulario de las casillas lleva el token contra la falsificación, el del registro del
+    doble envío y la huella de las cifras: ninguno viaja en la dirección de la petición parcial."""
+    c = encinal()
+    bv1310, bv1311, bv1315 = c.f("BV-1310", "BV-1311", "BV-1315")
+    ruta = f"{_ruta(c.pe412)}?marcada={bv1310.pk}&desplegada={bv1315.pk}&lineas=todas"
+    pagina = abrir(navegador, c.tomas, ruta, LAPTOP)
+    # Control: el formulario sí los lleva.
+    for campo in ("csrfmiddlewaretoken", "token", "huella"):
+        expect(pagina.locator(f"[data-seleccion] input[name={campo}]")).to_have_count(1)
+    parciales = []
+    pagina.on("request", lambda r: parciales.append(r.url) if _PARCIAL.search(r.url) else 0)
+
+    _casilla(pagina, bv1311).check()
+    expect(pagina.locator("[data-ligar-marcadas]")).to_have_text("Ligar 2 facturas")
+
+    seleccion = {
+        "marcada": [str(bv1310.pk), str(bv1311.pk)],
+        "desplegada": [str(bv1315.pk)],
+        "lineas": ["todas"],
+    }
+    assert [parse_qs(urlsplit(url).query) for url in parciales] == [seleccion]
+    assert parse_qs(urlsplit(pagina.url).query) == seleccion
 
 
 def test_mientras_espera_la_respuesta_el_boton_lleva_la_regla_de_peticion_en_curso(navegador):

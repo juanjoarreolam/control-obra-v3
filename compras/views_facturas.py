@@ -52,6 +52,11 @@ que movería (`facturas.al_desligar`, «con lo pagado al» momento en que se pin
 lo que quedó; no se protege contra el doble envío (ADR 0032): el segundo dice que ya no está ligada
 a este pedido. «Revisar estatus de las marcadas» lo pulsa quien liga en la obra del pedido: consulta
 al SAT sin transacción, candados ni turno, y vuelve a la pantalla con la selección.
+Las casillas van en un solo formulario, que envía por POST las marcadas en ese momento con el botón
+que se pulse: el de ligar (el de la suma de lo marcado, el único de la pantalla), «Revisar estatus
+de las marcadas» o «Comparar las marcadas» (`comparar_las_marcadas`), que solo vuelve con la
+selección en la dirección: es lo que da la suma sin JavaScript. Con «Ver las N líneas del pedido»
+abierto, la selección que viaja lleva `lineas=todas`.
 A quien liga, cada línea de la tabla de la comparación lleva sus «Tomar <número> como SKU», y
 cada concepto «no está en el pedido», la lista de las líneas sin SKU. Pulsar «Tomar» repinta la
 pantalla con `?tomar=<concepto>&en=<línea>`, que pide confirmarlo con su aviso; confirmar es otra
@@ -324,8 +329,9 @@ def ligar_facturas(request, pk):
     selección; marcar no mueve ninguna fila; con `?lineas=todas`, todas las líneas a la vista; con
     `?resaltada=`, la candidata que llega del enlace de «Por ligar», resaltada.
 
-    El envío liga las marcadas de un golpe (`facturas.ligar_varias`), con la huella de las cifras
-    que se leyó al pintar y el token del registro común del doble envío. Después del permiso y
+    El envío liga las marcadas de un golpe (`facturas.ligar_varias`): las casillas marcadas al
+    pulsar el botón, con la huella de las cifras que se leyó al pintar y el token del registro
+    común del doble envío. Después del permiso y
     antes de nada más pregunta si su formulario ya se envió; si sí, lo dice y vuelve a la pantalla
     del pedido. Si liga, vuelve a ella con el mensaje de cómo quedó la falta por facturar. Si no,
     se repinta con las cifras de ahora, la selección y el motivo de cada factura, y lo dice si
@@ -341,6 +347,7 @@ def ligar_facturas(request, pk):
         liga=liga,
         marcadas=set(enviados.enteros(request.GET.getlist("marcada"))),
         desplegadas=set(enviados.enteros(request.GET.getlist("desplegada"))),
+        todas=_todas(request.GET),
         form=doble_envio.ConToken() if liga else None,
         resaltada=enviados.entero(request.GET.get("resaltada")),
     )
@@ -384,6 +391,7 @@ def _ligar_las_marcadas(request, pedido: Pedido):
         liga=True,
         marcadas=set(marcadas),
         desplegadas=set(enviados.enteros(request.POST.getlist("desplegada"))),
+        todas=_todas(request.POST),
         form=form,
         rechazo=rechazo,
     )
@@ -425,13 +433,14 @@ def _pantalla_de_ligar(
     liga: bool,
     marcadas: set[int],
     desplegadas: set[int],
+    todas: bool,
     form: doble_envio.ConToken | None,
     rechazo: facturas.NoSeLigoNinguna | None = None,
     resaltada: int | None = None,
 ):
-    """La pantalla de ligar de `pedido` con esta selección, pintada con las cifras de ahora. Tras
-    un rechazo de ligar (`rechazo`), con el motivo de cada factura y, en la sustituta de una
-    marcada, su aviso."""
+    """La pantalla de ligar de `pedido` con esta selección (con `todas`, todas las líneas a la
+    vista), pintada con las cifras de ahora. Tras un rechazo de ligar (`rechazo`), con el motivo
+    de cada factura y, en la sustituta de una marcada, su aviso."""
     quien = request.user
     obra = pedido.obra
     ve_costos = puede(quien, Accion.VER_COSTOS, obra)
@@ -457,10 +466,8 @@ def _pantalla_de_ligar(
         candidatas,
         marcadas,
         desplegadas,
-        todas=_todas(request),
+        todas=todas,
         ve_costos=ve_costos,
-        # La marcada que ya no se liga no entra a la comparación, como no entra a la suma.
-        no_se_comparan={pk for pk, motivo in ya_no_se_liga.items() if motivo},
         # «Tomar <número> como SKU», solo a quien liga.
         con_tomar=request.GET if liga else None,
     )
@@ -485,7 +492,11 @@ def _pantalla_de_ligar(
             alternar=None
             if marcada
             else _con_la_seleccion(
-                pedido, candidatas, marcadas, desplegadas.symmetric_difference({f.pk})
+                pedido,
+                candidatas,
+                marcadas,
+                desplegadas.symmetric_difference({f.pk}),
+                todas=todas,
             ),
             # La que ya no se liga no dice cómo quedaría si se ligara: dice por qué no.
             con_esta=None if ya_no_se_liga[f.pk] else c.con_esta,
@@ -515,15 +526,16 @@ def _pantalla_de_ligar(
         # El grupo sale abierto si trae alguna marcada o desplegada.
         "abre_el_grupo": any(c.desplegada for c in no_se_parecen),
         "otra_moneda": [en_la_pantalla(c) for c in tramos.otra_moneda],
-        "marcadas": [f.pk for f in candidatas if f.pk in marcadas],
         "desplegadas": [f.pk for f in candidatas if f.pk in desplegadas],
+        # Si se pidieron todas las líneas: el formulario de las casillas lo lleva consigo.
+        "todas": todas,
         **lineas,
         "se_emitio": _se_emitio(pedido) if ve_costos else None,
         "otras_ligadas": _otras_ligadas(quien, pedido),
         # La suma de lo marcado y el botón, solo a quien liga (que ve costos en la obra).
         "lo_marcado": _lo_marcado(
             pedido,
-            [f for f in candidatas if not ya_no_se_liga[f.pk]],
+            candidatas,
             marcadas,
             del_cuadre,
             tuvo_recepciones=lineas["tuvo_recepciones"],
@@ -545,15 +557,17 @@ def marcadas_al_ligar(request, pk):
     y la tabla de líneas con la comparación por línea (`tabla_de_la_comparacion`), calculadas con
     todas las marcadas juntas; el navegador solo las pinta. La tabla y las ligas que despliegan
     cada candidata (que llevan la selección) llegan fuera de su lugar (`hx-swap-oob`). Deja la
-    selección en la dirección (`HX-Replace-Url`). Solo a quien liga en la obra del pedido: 403 a
-    quien solo la ve, como a las demás acciones de la pantalla."""
+    selección en la dirección (`HX-Replace-Url`). La marcada que ya no se liga (el SAT la reportó
+    cancelada) sigue en la selección, como en la pantalla, sin entrar a la suma ni a la
+    comparación. Solo a quien liga en la obra del pedido: 403 a quien solo la ve, como a las demás
+    acciones de la pantalla."""
     quien = request.user
     pedido, _ = _pedido_que_se_liga(quien, pk, envia=True)
     ve_costos = puede(quien, Accion.VER_COSTOS, pedido.obra)
-    candidatas = facturas.candidatas(quien, pedido)
     marcadas = set(enviados.enteros(request.GET.getlist("marcada")))
     desplegadas = set(enviados.enteros(request.GET.getlist("desplegada")))
-    todas = _todas(request)
+    candidatas = facturas.candidatas(quien, pedido, marcadas)
+    todas = _todas(request.GET)
     lineas = _lineas_del_pedido(
         pedido,
         candidatas,
@@ -577,7 +591,11 @@ def marcadas_al_ligar(request, pk):
                     f.pk,
                     f.pk in desplegadas,
                     _con_la_seleccion(
-                        pedido, candidatas, marcadas, desplegadas.symmetric_difference({f.pk})
+                        pedido,
+                        candidatas,
+                        marcadas,
+                        desplegadas.symmetric_difference({f.pk}),
+                        todas=todas,
                     ),
                 )
                 for f in candidatas
@@ -590,9 +608,10 @@ def marcadas_al_ligar(request, pk):
     return respuesta
 
 
-def _todas(request) -> bool:
-    """Si se pidieron todas las líneas a la vista («Ver las N líneas del pedido»)."""
-    return request.GET.get("lineas") == "todas"
+def _todas(enviado) -> bool:
+    """Si se pidieron todas las líneas a la vista («Ver las N líneas del pedido»): `lineas=todas`
+    en la dirección o en lo que envía el formulario de las casillas, que lo lleva consigo."""
+    return enviado.get("lineas") == "todas"
 
 
 def _lineas_del_pedido(
@@ -603,15 +622,16 @@ def _lineas_del_pedido(
     *,
     todas: bool,
     ve_costos: bool,
-    no_se_comparan: set[int] | frozenset[int] = frozenset(),
     con_tomar=None,
 ) -> dict:
     """Lo que pinta la tabla de líneas (`compras/_lineas_del_pedido.html`): cada línea con lo que
     dice de ella la comparación por línea, el pie del pedido entero, si tuvo recepciones y la
-    liga «Ver las N líneas del pedido», que lleva la selección entera. Las de `no_se_comparan`
-    (las marcadas que ya no se ligan) no entran a la comparación. Con `con_tomar` (a quien liga:
-    la dirección de la petición, de la que se leen `tomar` y `en`), los «Tomar … como SKU» de
+    liga «Ver las N líneas del pedido», que lleva la selección entera. Las candidatas que ya no
+    se ligan (la marcada que el SAT reportó cancelada: `facturas.ya_no_se_liga`) no entran a la
+    comparación, como no entran a la suma (`_lo_marcado`). Con `con_tomar` (a quien liga: la
+    dirección de la petición, de la que se leen `tomar` y `en`), los «Tomar … como SKU» de
     cada línea y de cada concepto que no está en el pedido (`tomar`), con la selección entera."""
+    no_se_comparan = {f.pk for f in candidatas if facturas.ya_no_se_liga(f)}
     conjunto, solas = tabla_de_la_comparacion.comparar(
         pedido, candidatas, marcadas - no_se_comparan, desplegadas - no_se_comparan
     )
@@ -680,10 +700,12 @@ def _lo_marcado(
     *,
     tuvo_recepciones: bool,
 ) -> lo_marcado.LoMarcado | None:
-    """Cómo quedaría `pedido` con las candidatas marcadas (None si no hay ninguna), con lo
-    recibido de su cuadre (el de `del_cuadre`, si ya se leyó) y si tuvo recepciones (lo que ya
-    leyó la tabla de líneas, `_lineas_del_pedido`: no se vuelve a leer)."""
-    elegidas = [f for f in candidatas if f.pk in marcadas]
+    """Cómo quedaría `pedido` con las candidatas marcadas que se ligan (None si no hay
+    ninguna), con lo recibido de su cuadre (el de `del_cuadre`, si ya se leyó) y si tuvo
+    recepciones (lo que ya leyó la tabla de líneas, `_lineas_del_pedido`: no se vuelve a leer).
+    La marcada que ya no se liga (`facturas.ya_no_se_liga`) no entra a la suma ni al botón, ni
+    en la pantalla ni en la respuesta parcial de las casillas."""
+    elegidas = [f for f in candidatas if f.pk in marcadas and not facturas.ya_no_se_liga(f)]
     if not elegidas:
         return None
     del_cuadre = del_cuadre or cuadre.de(pedido)
@@ -693,14 +715,33 @@ def _lo_marcado(
 
 
 @require_POST
+def comparar_las_marcadas(request, pk):
+    """«Comparar las marcadas» de la pantalla de ligar: vuelve a ella con la selección que envió
+    el formulario de las casillas (`marcada`, `desplegada` y `lineas=todas`, si venía) en la
+    dirección, y nada más: ahí se repinta con la suma de lo marcado, el botón y la comparación por
+    línea. Es lo que da la suma sin JavaScript. No registra ni consulta nada. Va por POST porque el
+    formulario de las casillas lleva sus tokens, que no viajan en una dirección. La pulsa quien
+    liga en la obra del pedido; a quien solo la ve, 403."""
+    quien = request.user
+    pedido, _ = _pedido_que_se_liga(quien, pk, envia=True)
+    marcadas = set(enviados.enteros(request.POST.getlist("marcada")))
+    desplegadas = set(enviados.enteros(request.POST.getlist("desplegada")))
+    candidatas = facturas.candidatas(quien, pedido, marcadas)
+    return redirect(
+        _con_la_seleccion(pedido, candidatas, marcadas, desplegadas, todas=_todas(request.POST))
+    )
+
+
+@require_POST
 def revisar_estatus_de_las_marcadas(request, pk):
     """«Revisar estatus de las marcadas» de la pantalla de ligar: consulta al SAT, al momento, las
     marcadas (`marcada`, de las candidatas) con su cadena y los egresos que nombran sus filas o su
     suma (`facturas.revisar_estatus_de_las_marcadas`), y vuelve a la pantalla con la selección
-    (`marcada` y `desplegada`), que se repinta con todo recalculado. Solo arma la lista, consulta,
-    guarda y redirige: la espera al SAT tiene su tope (25 s) dentro del minuto de la petición. Sin
-    transacción, sin candados y sin el turno de los trabajos pesados: esperar al SAT no pesa en
-    memoria. La pulsa quien liga en la obra del pedido; a quien solo la ve, 403."""
+    (`marcada`, `desplegada` y `lineas=todas`, si venía), que se repinta con todo recalculado.
+    Solo arma la lista, consulta, guarda y redirige: la espera al SAT tiene su tope (25 s) dentro
+    del minuto de la petición. Sin transacción, sin candados y sin el turno de los trabajos
+    pesados: esperar al SAT no pesa en memoria. La pulsa quien liga en la obra del pedido; a quien
+    solo la ve, 403."""
     quien = request.user
     pedido, _ = _pedido_que_se_liga(quien, pk, envia=True)
     marcadas = set(enviados.enteros(request.POST.getlist("marcada")))
@@ -726,7 +767,9 @@ def revisar_estatus_de_las_marcadas(request, pk):
         )
     if revision.cambiaron_las_cifras:
         messages.warning(request, LAS_CIFRAS_CAMBIARON)
-    return redirect(_con_la_seleccion(pedido, candidatas, marcadas, desplegadas))
+    return redirect(
+        _con_la_seleccion(pedido, candidatas, marcadas, desplegadas, todas=_todas(request.POST))
+    )
 
 
 def _con_la_seleccion(
@@ -923,7 +966,7 @@ def tomar_sku(request, pk):
             facturas.candidatas(quien, pedido, marcadas),
             marcadas,
             desplegadas,
-            todas=request.POST.get("lineas") == "todas",
+            todas=_todas(request.POST),
         )
     )
 

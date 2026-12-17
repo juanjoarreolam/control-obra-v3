@@ -14,7 +14,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from cfdi import memoria
-from compras import facturas, recepciones
+from compras import cuadre, facturas, recepciones
 from compras.models import Comprobante, SituacionDeLaFactura
 from compras.tests.ligar_varias import dia, escenario, subir, uuid_de
 from compras.views_facturas import LAS_CIFRAS_CAMBIARON
@@ -602,6 +602,51 @@ def test_quien_no_ve_el_pedido_recibe_404(client, e):
     respuesta = _ligar(client, pe416, _abierta(client, e, e.ximena, pe416, "BV-1316"))
     assert respuesta.redirect_chain == [(_url(pe416), 302)]
     assert _ligadas_al(e, pe416, "BV-1316") == {"BV-1316": (LIGADA, pe416.pk)}
+
+
+def test_ligar_varias_rechaza_a_quien_no_liga_en_la_obra_del_pedido(e):
+    """La regla es del dominio, no solo de la vista (que contesta 403 antes): Paula ve costos en
+    Torre Arce sin editar pedidos, y Ximena liga, pero en Casa Olmo."""
+    marcadas = [e.facturas["BV-1311"].pk, e.facturas["BV-1310"].pk]
+    vista = facturas.huella(cuadre.de(e.pe412))
+
+    for quien in (e.paula, e.ximena, e.ines):
+        with pytest.raises(facturas.FacturaRechazada) as rechazo:
+            facturas.ligar_varias(quien, e.pe412, marcadas, vista)
+        assert str(rechazo.value) == "No puedes ligar facturas a los pedidos de Torre Arce."
+    assert _ligadas_al(e, e.pe412, "BV-1311", "BV-1310") == {
+        "BV-1311": (POR_LIGAR, None),
+        "BV-1310": (POR_LIGAR, None),
+    }
+    assert _ligo() == []
+    # Control: Tomás, que liga en Torre Arce, las liga con lo mismo.
+    ligadas = facturas.ligar_varias(e.tomas, e.pe412, marcadas, vista)
+    assert [f.folio_mostrado for f in ligadas.facturas] == ["BV-1311", "BV-1310"]
+    assert _ligo() == [_ligo_la("BV-1311"), _ligo_la("BV-1310")]
+
+
+def test_ligar_una_sola_sigue_las_reglas_de_ligar_varias(e, sat_en_memoria):
+    """`facturas.ligar` es el caso de uno: pregunta lo mismo y dice lo mismo que la tanda."""
+    bv1311, bv1312 = e.facturas["BV-1311"], e.facturas["BV-1312"]
+    sat_en_memoria.responder(uuid_de("BV-1312"), memoria.CANCELADO)
+    facturas.revisar_estatus([bv1312])
+
+    for quien, factura, motivo in (
+        (e.paula, bv1311, "No puedes ligar facturas a los pedidos de Torre Arce."),
+        (e.tomas, bv1312, "La factura BV-1312 está cancelada en el SAT: ya no se liga."),
+    ):
+        with pytest.raises(facturas.FacturaRechazada) as de_una:
+            facturas.ligar(quien, factura, e.pe412)
+        assert str(de_una.value) == motivo
+        vista = facturas.huella(cuadre.de(e.pe412))
+        with pytest.raises((facturas.FacturaRechazada, facturas.NoSeLigoNinguna)) as de_varias:
+            facturas.ligar_varias(quien, e.pe412, [factura.pk], vista)
+        assert str(de_varias.value) == motivo
+    assert _ligo() == []
+    # Control: la que sí se liga queda igual por los dos caminos.
+    facturas.ligar(e.tomas, bv1311, e.pe412)
+    assert _ligadas_al(e, e.pe412, "BV-1311") == {"BV-1311": (LIGADA, e.pe412.pk)}
+    assert _ligo() == [_ligo_la("BV-1311")]
 
 
 # El formulario de ligar es solo de quien liga.

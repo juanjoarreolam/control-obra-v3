@@ -10,6 +10,7 @@ Lo que pasa en el navegador está en `test_comparacion_al_ligar_facturas_en_nave
 
 import re
 from decimal import Decimal as D
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from django.db import connection
@@ -20,6 +21,7 @@ from compras.tests.comparacion_al_ligar import LINEAS, caso
 from compras.tests.facturas_con_conceptos import Concepto, Linea, en_la_app
 from cuentas.tests.montos import muestra_monto
 from tests.elementos import elemento, elementos, etiqueta, texto, texto_corrido
+from tests.envio import PROTEGIDO, como_datos, lo_que_manda
 
 pytestmark = pytest.mark.django_db
 
@@ -353,6 +355,62 @@ def test_la_marcada_que_ya_no_se_liga_no_entra_a_la_tabla(client, c):
     assert f"marcada={c.f2.pk}" in ver_todas
 
 
+def _lo_marcado(html: str) -> tuple[str, str]:
+    """El renglón de la falta por facturar de la suma de lo marcado y el texto del botón."""
+    falta = elemento(elemento(html, "[data-suma]"), "[data-renglon=falta]")
+    return texto(falta), texto(elemento(html, "[data-ligar-marcadas]"))
+
+
+def test_la_marcada_que_ya_no_se_liga_no_entra_a_la_suma_ni_al_boton(client, c):
+    """F2 ($6,867.20 con IVA) y F4 ($50,158.40), contra una falta de $67,688.32. Cancelada F2 en
+    el SAT, sigue marcada, pero ni la suma ni el botón la cuentan: son los de F4 sola."""
+    las_dos = _lo_marcado(_abrir(client, c, marcadas=[c.f2, c.f4]))
+    assert las_dos == ("falta por facturar $10,662.72", "Ligar 2 facturas")  # control
+    c.e.cancelar_en_el_sat(c.f2)
+
+    html = _abrir(client, c, marcadas=[c.f2, c.f4])
+
+    assert " checked" in etiqueta(elemento(html, f"[data-candidata={c.f2.pk}]"), "[data-casilla]")
+    assert _lo_marcado(html) == ("falta por facturar $17,529.92", "Ligar 1 factura")
+    assert _lo_marcado(html) == _lo_marcado(_abrir(client, c, marcadas=[c.f4]))
+
+
+def test_la_marcada_que_ya_no_se_liga_sigue_marcada_al_tocar_otra_casilla(client, c):
+    """Con F2 cancelada y marcada, Marta marca F4: la respuesta parcial no suma ni compara a F2,
+    como la pantalla, y la dirección que deja la conserva. Al recargar sigue en su lugar, marcada y
+    con su motivo."""
+    c.e.cancelar_en_el_sat(c.f2)
+
+    respuesta = _parcial_de(client, c.marta, c.pe412, marcadas=[c.f2, c.f4])
+
+    parcial = _html(respuesta)
+    assert _lo_marcado(parcial) == ("falta por facturar $17,529.92", "Ligar 1 factura")
+    assert _a_la_vista(parcial) == [3]
+    assert _conceptos(_fila(parcial, 1)) == []
+    assert _conceptos(_fila(parcial, 3))  # control: F4 sí entra
+    direccion = respuesta.headers["HX-Replace-Url"]
+    assert parse_qs(urlsplit(direccion).query) == {"marcada": [str(c.f2.pk), str(c.f4.pk)]}
+    # Las ligas que la respuesta repinta llevan la misma selección.
+    assert f"marcada={c.f2.pk}" in etiqueta(parcial, f"#desplegar-{c.f3.pk}")
+    assert f"marcada={c.f2.pk}" in etiqueta(_tabla(parcial), "[data-ver-todas]")
+    recargada = elemento(_html(client.get(direccion)), f"[data-candidata={c.f2.pk}]")
+    assert " checked" in etiqueta(recargada, "[data-casilla]")
+    assert texto(elemento(recargada, "[data-ya-no-se-liga]")) == (
+        "La factura BV-1302 está cancelada en el SAT: ya no se liga."
+    )
+
+
+def test_la_cancelada_que_se_desmarca_sale_de_la_direccion(client, c):
+    """Control de la anterior: solo se conserva la que sigue marcada."""
+    c.e.cancelar_en_el_sat(c.f2)
+
+    respuesta = _parcial_de(client, c.marta, c.pe412, marcadas=[c.f4], desplegadas=[c.f2])
+
+    assert parse_qs(urlsplit(respuesta.headers["HX-Replace-Url"]).query) == {
+        "marcada": [str(c.f4.pk)]
+    }
+
+
 # Qué líneas se ven: las que tocan las marcadas o las desplegadas, o todas.
 
 
@@ -622,6 +680,71 @@ def test_la_respuesta_parcial_trae_las_ligas_de_desplegar_con_las_marcadas_de_ah
     href = re.search(r'href="([^"]*)"', liga)[1].replace("&amp;", "&")
     assert f"marcada={c.f4.pk}" in href and f"desplegada={c.f2.pk}" in href
     assert not elementos(parcial, "[data-candidata]")  # control: no trae las filas
+
+
+# Con todas las líneas a la vista, la selección que viaja lleva `lineas=todas`: marcar una casilla,
+# desplegar una candidata o un rechazo de ligar no vuelven a plegar la tabla.
+
+
+def _piden_las_casillas(html: str) -> dict[str, list[str]]:
+    """Lo que el formulario de las casillas manda en su petición parcial: de sus campos, solo los
+    que nombra `hx-params`."""
+    nombrados = re.search(r'hx-params="([^"]*)"', etiqueta(html, "[data-seleccion]"))[1].split(",")
+    manda = como_datos(lo_que_manda(html, "[data-seleccion]"))
+    return {nombre: manda[nombre] for nombre in nombrados if nombre in manda}
+
+
+def test_con_las_12_a_la_vista_marcar_otra_casilla_no_pliega_la_tabla(client, c):
+    pagina = _abrir(client, c, marcadas=[c.f4], todas=True)
+    assert _a_la_vista(pagina) == list(range(1, 13))  # control
+    piden = _piden_las_casillas(pagina)
+    # Los tokens y la huella del formulario no viajan en la dirección de la petición parcial.
+    assert piden == {"marcada": [str(c.f4.pk)], "lineas": ["todas"]}
+
+    respuesta = client.get(
+        reverse("compras:marcadas_al_ligar", args=[c.pe412.pk]),
+        piden | {"marcada": [c.f4.pk, c.f2.pk]},  # se marca F2
+        headers={"HX-Request": "true"},
+    )
+
+    assert _a_la_vista(_html(respuesta)) == list(range(1, 13))
+    assert "lineas=todas" in respuesta.headers["HX-Replace-Url"]
+    # Control: sin «Ver las 12 líneas del pedido», la misma selección deja solo las que toca.
+    plegada = _abrir(client, c, marcadas=[c.f4])
+    assert "lineas" not in _piden_las_casillas(plegada)
+    assert _a_la_vista(_parcial(client, c, marcadas=[c.f4, c.f2])) == [1, 2, 3]
+
+
+def _desplegar(html: str, factura) -> str:
+    """A dónde lleva la liga que despliega o pliega a `factura`."""
+    liga = etiqueta(html, f"#desplegar-{factura.pk}")
+    return re.search(r'href="([^"]*)"', liga)[1].replace("&amp;", "&")
+
+
+def test_con_las_12_a_la_vista_desplegar_una_candidata_no_pliega_la_tabla(client, c):
+    pagina = _abrir(client, c, marcadas=[c.f4], todas=True)
+    parcial = _parcial(client, c, marcadas=[c.f4], todas=True)
+
+    for html in (pagina, parcial):
+        desplegada = _html(client.get(_desplegar(html, c.f2)))
+        assert _a_la_vista(desplegada) == list(range(1, 13))
+        assert elementos(elemento(desplegada, f"[data-candidata={c.f2.pk}]"), "[data-cuerpo]")
+    # Control: sin «todas», desplegar F2 deja las que tocan F4 y F2.
+    plegada = _html(client.get(_desplegar(_abrir(client, c, marcadas=[c.f4]), c.f2)))
+    assert _a_la_vista(plegada) == [1, 2, 3]
+
+
+def test_con_las_12_a_la_vista_un_rechazo_de_ligar_no_pliega_la_tabla(client, c):
+    """El envío de ligar sale del mismo formulario: lleva `lineas=todas`, y la pantalla que
+    vuelve con el rechazo (aquí, sin la huella de las cifras) sigue con todas a la vista."""
+    for todas, a_la_vista in ((True, list(range(1, 13))), (False, [3])):
+        envio = como_datos(lo_que_manda(_abrir(client, c, marcadas=[c.f4], todas=todas), PROTEGIDO))
+        del envio["huella"]
+
+        rechazo = client.post(reverse("compras:ligar_facturas", args=[c.pe412.pk]), envio)
+
+        assert _a_la_vista(_html(rechazo)) == a_la_vista, todas
+        assert ("lineas" in _piden_las_casillas(_html(rechazo))) is todas
 
 
 # Las cifras en pesos de la comparación, solo a quien ve costos en la obra del pedido.

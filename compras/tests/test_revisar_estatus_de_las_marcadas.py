@@ -19,9 +19,10 @@ from compras import cuadre, empresas, facturas, proveedores
 from compras.models import Comprobante, Proveedor, SituacionDeLaFactura, TipoDeComprobante
 from compras.tests.ligar_al_pedido import CANCELADA, LIGADA, SIN_CONSULTAR, VIGENTE, Escenario, dia
 from cuentas.acciones import Accion
+from cuentas.tests.montos import MENOS
 from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
 from tests.elementos import elemento, elementos, mensajes, texto
-from tests.envio import envio_al_abrir
+from tests.envio import a_donde_envia, envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -301,6 +302,30 @@ def test_la_marcada_que_sale_cancelada_se_queda_marcada_con_su_motivo(client, d,
         assert "data-con-esta-factura" in _candidata(html, d, folio), folio
 
 
+def test_la_marcada_que_sale_cancelada_no_entra_a_la_suma_ni_al_boton(client, d, sat_en_memoria):
+    """«Sin poder ligarse»: la suma y el botón son los de BV-1310 y BV-1311. De $17,400.00 que
+    faltan, menos $6,960.00 y $4,640.00, más NC-21 ($580.00, de BV-1310): $6,380.00. NC-22 acredita
+    a BV-1311 y a BV-1312: con BV-1312 fuera ya no empieza a restar."""
+    client.force_login(d.tomas)
+    las_tres = [d[f] for f in ("BV-1310", "BV-1311", "BV-1312")]
+    antes = elemento(_html(client.get(_pantalla(d.pe412, marcada=las_tres))), "[data-lo-marcado]")
+    sat_en_memoria.responder(d["BV-1312"].uuid, CANCELADO)
+
+    html = _html(_revisar(client, d.tomas, d, follow=True))
+
+    lo_marcado = elemento(html, "[data-lo-marcado]")
+    assert _marcada(html, d, "BV-1312")
+    assert texto(elemento(lo_marcado, "[data-renglon=falta]")) == "falta por facturar $6,380.00"
+    assert texto(elemento(lo_marcado, "[data-renglon=egresos]")) == (
+        f"con el egreso NC-21 de {MENOS}$580.00"
+    )
+    assert texto(elemento(lo_marcado, "[data-ligar-marcadas]")) == "Ligar 2 facturas"
+    # Control: antes de la revisión contaban las tres, con NC-22.
+    assert texto(elemento(antes, "[data-renglon=falta]")) == "falta por facturar $3,248.00"
+    assert "NC-22" in texto(elemento(antes, "[data-renglon=egresos]"))
+    assert texto(elemento(antes, "[data-ligar-marcadas]")) == "Ligar 3 facturas"
+
+
 def _ligar(client, d, *folios):
     """Abre la pantalla de PE-412 con `folios` marcadas y pulsa el botón de ligar (#137)."""
     client.force_login(d.tomas)
@@ -449,15 +474,17 @@ def test_quien_no_tiene_rol_en_la_obra_recibe_404_y_no_se_consulta_nada(client, 
 
 def test_el_boton_envia_las_casillas_con_su_token_contra_la_falsificacion(d, sat_en_memoria):
     """El botón va en el formulario de la selección: envía por POST las casillas marcadas y las
-    desplegadas, con el token de CSRF del formulario."""
+    desplegadas, con el token de CSRF del formulario. Se envía con el método y a la dirección que
+    dice el botón: por GET, la vista contesta 405."""
     navegador = Client(enforce_csrf_checks=True)
     navegador.force_login(d.tomas)
     html = _html(navegador.get(_pantalla(d.pe412, desplegada=[d["BV-1316"]])))
     formulario = elemento(html, "[data-seleccion]")
     token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', formulario)[1]
+    metodo, direccion = a_donde_envia(html, "[data-seleccion]", "[data-revisar-marcadas]")
 
-    respuesta = navegador.post(
-        re.search(r'formaction="([^"]+)"', elemento(formulario, "[data-revisar-marcadas]"))[1],
+    respuesta = getattr(navegador, metodo)(
+        direccion,
         {
             "csrfmiddlewaretoken": token,
             "marcada": [d["BV-1316"].pk],
@@ -465,8 +492,35 @@ def test_el_boton_envia_las_casillas_con_su_token_contra_la_falsificacion(d, sat
         },
     )
 
+    assert metodo == "post"
+    assert direccion == reverse("compras:revisar_estatus_de_las_marcadas", args=[d.pe412.pk])
     assert respuesta.status_code == 302
     assert _preguntados(sat_en_memoria, d) == ["BV-1316", "NC-24"]
+
+
+def test_por_get_no_se_consulta_nada(client, d, sat_en_memoria):
+    client.force_login(d.tomas)
+    revisar = reverse("compras:revisar_estatus_de_las_marcadas", args=[d.pe412.pk])
+
+    assert client.get(revisar, {"marcada": [d["BV-1316"].pk]}).status_code == 405
+    assert sat_en_memoria.expresiones == []
+
+
+def test_vuelve_con_todas_las_lineas_a_la_vista_si_asi_estaban(client, d):
+    """Con «Ver las N líneas del pedido» abierto, el formulario de las casillas lleva
+    `lineas=todas`, y la revisión vuelve con él en la dirección."""
+    client.force_login(d.tomas)
+    revisar = reverse("compras:revisar_estatus_de_las_marcadas", args=[d.pe412.pk])
+    marcada = {"marcada": [d["BV-1310"].pk]}
+
+    con_todas = client.post(revisar, marcada | {"lineas": "todas"})
+    sin_todas = client.post(revisar, marcada)
+
+    assert parse_qs(urlsplit(con_todas["Location"]).query) == {
+        "marcada": [str(d["BV-1310"].pk)],
+        "lineas": ["todas"],
+    }
+    assert parse_qs(urlsplit(sin_todas["Location"]).query) == {"marcada": [str(d["BV-1310"].pk)]}
 
 
 def test_la_marcada_sustituida_tambien_se_queda_con_su_motivo(client, d):

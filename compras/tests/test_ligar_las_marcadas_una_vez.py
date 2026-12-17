@@ -202,6 +202,26 @@ def test_el_segundo_que_se_cruza_con_el_primero_ve_el_aviso_y_no_el_rechazo(clie
     assert _ligo() == 3
 
 
+def test_un_rechazo_que_no_llega_a_apartar_el_token_no_le_gana_al_aviso(client, e, monkeypatch):
+    """Atrás, desmarcar todo y mandar otra vez mientras el primer envío termina. Un envío sin
+    marcadas se rechaza antes de tomar el pedido y de apartar el token (`facturas.ligar_varias`),
+    así que el aviso solo sale porque la vista vuelve a preguntar antes de mostrar el rechazo."""
+    sin_marcadas = _abierta(client, e, e.pe412)
+    assert "marcada" not in sin_marcadas
+    # Control: con un formulario que nadie ha enviado, ese envío sí muestra su rechazo.
+    assert _errores(_ligar(client, e.pe412, sin_marcadas)) == "Marca las facturas que vas a ligar."
+    envio = _abierta(client, e, e.pe412, *LAS_TRES)
+    _ligar(client, e.pe412, envio)
+    _el_primero_termina_tras_la_pregunta(monkeypatch)
+
+    segundo = _ligar(client, e.pe412, {k: v for k, v in envio.items() if k != "marcada"})
+
+    assert segundo.redirect_chain == [(_url(e.pe412), 302)]
+    assert _mensajes(segundo) == [(YA_SE_HABIA_ENVIADO, "info")]
+    assert "data-errores-de-ligar" not in segundo.content.decode()
+    assert _ligo() == 3
+
+
 def test_el_token_se_aparta_con_la_clase_de_ligar_y_el_pk_del_pedido(client, e):
     envio = _abierta(client, e, e.pe412, *LAS_TRES)
 

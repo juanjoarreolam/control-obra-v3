@@ -834,21 +834,23 @@ class Ligadas:
 @transaction.atomic
 def ligar(quien, factura: Comprobante, pedido: Pedido) -> None:
     """Liga a `pedido` una factura por ligar: queda ligada, con quién y cuándo, y en el historial
-    de cambios. Un pedido lleva las facturas que haga falta. `FacturaRechazada`, sin cambiar
-    nada, si es un egreso o un complemento de pago, si ya no está por ligar, si el SAT la reporta
-    cancelada, si otra la sustituye (`cuadre.con_sustituta`: se liga esa), si quien liga no puede
-    en la obra del pedido, o si el pedido es de otra empresa, de otro proveedor o no está emitido
-    ni cerrado. Es el caso de uno de `ligar_varias`, con sus mismas reglas, sin huella ni token.
+    de cambios. Un pedido lleva las facturas que haga falta. Es el caso de uno de `ligar_varias`:
+    sus mismos pasos (`_tomar_el_pedido` y `_ligar_las_tomadas`) con una sola factura, sin
+    huella, sin token y sin preguntar si quien liga la ve.
+
+    `FacturaRechazada`, sin cambiar nada, si quien liga no puede en la obra del pedido, si el
+    pedido no está emitido ni cerrado, si es un egreso o un complemento de pago, si ya no está por
+    ligar, si el SAT la reporta cancelada, si otra la sustituye (`cuadre.con_sustituta`: se liga
+    esa), o si el pedido es de otra empresa o de otro proveedor. `Comprobante.DoesNotExist` si
+    la factura salió de la app mientras se esperaba su candado.
 
     Bloquea el pedido (primero, ADR 0010) y luego la factura: dos que la ligan a la vez se forman
     en fila y la segunda ya no la encuentra por ligar."""
-    pedidos.bloquear(pedido)
-    factura = _bloquear(factura)
-    (factura,) = cuadre.con_sustituta([factura])
-    liga = acceso.LIGAN_FACTURAS.en(quien, pedido.obra)
-    if motivo := _por_que_no_se_liga(quien, factura, pedido, liga_en_la_obra=liga):
-        raise FacturaRechazada(motivo)
-    _ligar(quien, factura, pedido, timezone.now())
+    _tomar_el_pedido(quien, pedido)
+    try:
+        _ligar_las_tomadas(quien, pedido, [_bloquear(factura)])
+    except NoSeLigoNinguna as rechazo:
+        raise FacturaRechazada(str(rechazo)) from None
 
 
 @transaction.atomic
@@ -874,32 +876,61 @@ def ligar_varias(
     pks = list(dict.fromkeys(facturas))
     if not pks:
         raise FacturaRechazada(MARCA_LAS_FACTURAS)
+    _tomar_el_pedido(quien, pedido, token)
+    cifras_cambiaron = huella(cuadre.de(pedido)) != huella_vista
+    tomadas = _bloquear_varias(pks)
+    que_ve = set(
+        bandeja.visibles(quien).filter(pk__in=[f.pk for f in tomadas]).values_list("pk", flat=True)
+    )
+    ligadas = _ligar_las_tomadas(
+        quien,
+        pedido,
+        [f for f in tomadas if f.pk in que_ve],
+        no_disponibles=len(pks) - len(que_ve),
+        cifras_cambiaron=cifras_cambiaron,
+    )
+    return Ligadas(ligadas, cuadre.de(pedido).falta_por_facturar)
+
+
+def _tomar_el_pedido(quien, pedido: Pedido, token=None) -> None:
+    """El primer paso de ligar, una factura o varias: bloquea `pedido` (primero, ADR 0010),
+    aparta `token`, si lo hay, para su formulario (`doble_envio.apartar`) y pregunta, una sola
+    vez, lo que no depende de cada factura: `FacturaRechazada` si `quien` no liga en la obra
+    del pedido o si el pedido no está emitido ni cerrado."""
     pedidos.bloquear(pedido)
     doble_envio.apartar(token, formulario_de_ligar(pedido), quien)
     if not acceso.LIGAN_FACTURAS.en(quien, pedido.obra):
         raise FacturaRechazada(f"No puedes ligar facturas a los pedidos de {pedido.obra}.")
     if motivo := _por_que_no_se_liga_al(pedido):
         raise FacturaRechazada(motivo)
-    cifras_cambiaron = huella(cuadre.de(pedido)) != huella_vista
-    tomadas = _bloquear_varias(pks)
-    que_ve = set(
-        bandeja.visibles(quien).filter(pk__in=[f.pk for f in tomadas]).values_list("pk", flat=True)
-    )
-    en_orden = sorted(
-        cuadre.con_sustituta(f for f in tomadas if f.pk in que_ve), key=lambda f: f.antiguedad
-    )
+
+
+def _ligar_las_tomadas(
+    quien,
+    pedido: Pedido,
+    tomadas: Iterable[Comprobante],
+    *,
+    no_disponibles: int = 0,
+    cifras_cambiaron: bool = False,
+) -> list[Comprobante]:
+    """El segundo paso de ligar, con el pedido tomado (`_tomar_el_pedido`) y cada factura de
+    `tomadas` con su candado: las liga todas o ninguna, a la misma hora y en el orden de su fecha
+    de emisión, su fecha de subida y su pk, y las devuelve en ese orden. `NoSeLigoNinguna`, sin
+    cambiar nada, con el motivo de cada una que no se liga (`_por_que_no_se_liga`), un
+    `NO_DISPONIBLE` por cada una de `no_disponibles` y `cifras_cambiaron`."""
+    en_orden = sorted(cuadre.con_sustituta(tomadas), key=lambda f: f.antiguedad)
     motivos = [
         Motivo(motivo, f, f.sustituida_por)
         for f in en_orden
-        if (motivo := _por_que_no_se_liga(quien, f, pedido, liga_en_la_obra=True))
+        if (motivo := _por_que_no_se_liga(quien, f, pedido))
     ]
-    motivos += [Motivo(NO_DISPONIBLE) for pk in pks if pk not in que_ve]
+    motivos += [Motivo(NO_DISPONIBLE)] * no_disponibles
     if motivos or cifras_cambiaron:
         raise NoSeLigoNinguna(motivos, cifras_cambiaron=cifras_cambiaron)
     hora = timezone.now()  # la de toda la tanda: se toma una vez
     for factura in en_orden:
         _ligar(quien, factura, pedido, hora)
-    return Ligadas(en_orden, cuadre.de(pedido).falta_por_facturar)
+    return en_orden
 
 
 def huella(del_cuadre: cuadre.Cuadre) -> str:
@@ -937,16 +968,14 @@ def _bloquear_varias(pks: list[int]) -> list[Comprobante]:
     return tomadas
 
 
-def _por_que_no_se_liga(quien, factura: Comprobante, pedido: Pedido, *, liga_en_la_obra) -> str:
-    """Por qué `factura` (con `sustituida`, `cuadre.con_sustituta`) no se liga a `pedido`;
-    "" si sí. `liga_en_la_obra`: si `quien` liga en la obra del pedido. Una ligada a un pedido
-    de una obra que `quien` no abre no nombra ese pedido, como en la bandeja."""
+def _por_que_no_se_liga(quien, factura: Comprobante, pedido: Pedido) -> str:
+    """Por qué `factura` (con `sustituida`, `cuadre.con_sustituta`) no se liga a `pedido`,
+    al que `quien` ya puede ligar (`_tomar_el_pedido`); "" si sí. Una ligada a un pedido de
+    una obra que `quien` no abre no nombra ese pedido, como en la bandeja."""
     if factura.tipo == TipoDeComprobante.EGRESO:
         return "Un egreso no se liga a un pedido: sigue a las facturas que relaciona."
     if factura.tipo == TipoDeComprobante.COMPLEMENTO_DE_PAGO:
         return "Un complemento de pago no se liga a un pedido: sigue a las facturas que paga."
-    if not liga_en_la_obra:
-        return f"No puedes ligar facturas a los pedidos de {pedido.obra}."
     folio = factura.folio_mostrado
     if factura.situacion == SituacionDeLaFactura.LIGADA:
         if not acceso.PEDIDOS.abre(quien, factura.pedido.obra):

@@ -407,6 +407,24 @@ def test_la_linea_con_sku_no_ofrece_tomar_y_lo_dice(client, c):
     assert _ofrece(html, c, "L1") == ["Tomar TUB-PVC-4 como SKU"]
 
 
+def test_la_linea_con_sku_que_recibe_su_concepto_por_sku_no_dice_el_motivo(client, c):
+    """El motivo es para el concepto que cayó en la línea por otra regla: el que llegó por el SKU
+    de la línea no tiene otro número que tomar."""
+    c.factura("BV-1330", 13, Concepto("Alambre rec. cal. 16", "ALR-16", "20", "kg", "37.50"))
+
+    html = _pantalla(client, c, ["BV-1330", "BV-1321"])
+
+    assert "por SKU" in _de_la_factura(html, c, "L4", "BV-1330")
+    assert _ofrece(html, c, "L4") == []
+    assert elementos(_fila(html, c, "L4"), "[data-sin-tomar]") == []
+    assert "ya tiene SKU" not in html
+    # Control: con BV-1324 también marcada, que cae en L4 por precio, la línea sí lo dice.
+    con_la_de_precio = _pantalla(client, c, ["BV-1330", "BV-1324"])
+    assert "por SKU" in _de_la_factura(con_la_de_precio, c, "L4", "BV-1330")
+    assert "por precio" in _de_la_factura(con_la_de_precio, c, "L4", "BV-1324")
+    assert "ya tiene SKU" in _sin_tomar(con_la_de_precio, c, "L4")
+
+
 def test_el_concepto_en_empate_no_ofrece_tomar(client, c):
     # BV-1322 no toca ninguna línea: BV-1327 sigue en empate entre L1 y L4.
     html = _pantalla(client, c, ["BV-1327", "BV-1322"])
@@ -655,6 +673,38 @@ def test_sin_todas_las_lineas_a_la_vista_vuelve_sin_ellas(client, c):
     assert respuesta.redirect_chain[-1][0] == _url(c, ["BV-1321"])
     # Control: la tabla recorta las líneas y ofrece verlas todas.
     assert elementos(respuesta.content.decode(), "[data-ver-todas]")
+
+
+# Un solo botón principal por pantalla (DESIGN.md): el de ligar.
+
+
+def _principales(html: str) -> list[str]:
+    """Los botones principales (`class="boton"`, sin variante) del contenido de la página, como
+    se leen."""
+    contenido = elemento(html, "#contenido")
+    return [texto(b) for b in re.findall(r'<button[^>]*class="boton"[^>]*>.*?</button>', contenido)]
+
+
+def test_el_unico_boton_principal_de_la_pantalla_es_el_de_ligar(client, c):
+    """Con BV-1321 y BV-1323 marcadas salen a la vez el botón de ligar, el «Tomar» del concepto
+    que no está en el pedido (uno por concepto) y, al pulsar un «Tomar», «Confirmar»."""
+    html = _pantalla(client, c, ["BV-1321", "BV-1323"])
+    confirmando = _confirmacion(client, html, c, "L1", "TUB-PVC-4")
+
+    for pagina in (html, confirmando):
+        (principal,) = _principales(pagina)
+        assert principal.startswith("Ligar 2 facturas")
+        # No se pinta como principal con una clase que la hoja de estilos no conoce.
+        assert "boton--primario" not in pagina
+    # Control: los otros botones están, como secundarios.
+    del_pie = elemento(html, "[data-tomar-sku=CPL-4]")
+    assert re.findall(r'<button[^>]*class="([^"]*)"[^>]*>([^<]*)<', del_pie) == [
+        ("boton boton--secundario", "Tomar CPL-4 como SKU")
+    ]
+    confirmar = elemento(confirmando, "[data-tomar-el-sku]")
+    assert re.findall(r'<button[^>]*class="([^"]*)"[^>]*>([^<]*)<', confirmar) == [
+        ("boton boton--secundario", "Confirmar")
+    ]
 
 
 # La respuesta parcial de las casillas repinta la tabla, con sus «Tomar».
