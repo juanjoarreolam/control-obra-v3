@@ -227,7 +227,7 @@ def test_si_f1_se_cancela_lo_pagado_pasa_a_f2_y_a_lo_por_facturar(a):
 def test_si_f1_se_desliga_queda_como_si_se_cancelara(a):
     ca1, f1, f2 = _comunes(a)
 
-    facturas.desligar(a.g.compras, f1)
+    facturas.desligar(a.g.compras, f1, ca1)
 
     assert _saldos(ca1) == ([(f2, D("0.00")), (None, D("5562.50"))], D("5562.50"))
 

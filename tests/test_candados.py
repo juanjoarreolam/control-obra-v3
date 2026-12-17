@@ -13,6 +13,9 @@ no la pone roja, y quien la agregue la suma al ADR. Estas dos
 guardas recorren todo el Python del repo (`_todo_el_codigo`), no solo las apps de `CAPAS`: un
 candado también se puede escribir en `config`, `archivos`, `respaldos` o `scripts`.
 
+Ligar varias facturas al pedido las toma todas en una sola consulta, por pk y solo sus filas
+(enmienda del 2026-12-17 al ADR 0010): la guarda de solo su fila ve esa consulta.
+
 Al proveedor lo bloquea solo `compras.proveedores` (enmienda del 2026-12-15 al ADR 0010): un
 `select_for_update` de `Proveedor` en otro lado (también con otro nombre: `import Proveedor as …`)
 pone roja su guarda, en todo el código del repo.
@@ -429,6 +432,22 @@ def enviar(requisicion):
         'scripts/ejemplo.py:1: select_for_update sin of=("self",) (bloquea solo su fila)'
     ]
     assert candados_sin_of("tests/ejemplo.py", del_subcontrato) == []
+
+
+def test_la_guarda_de_solo_su_fila_ve_el_candado_de_ligar_varias():
+    """Ligar varias toma todas las facturas en una sola consulta, por pk (enmienda del 2026-12-17
+    al ADR 0010): esa consulta lleva `of=("self",)`, y sin él la guarda la ve."""
+    relativo = "compras/facturas.py"
+    codigo = (RAIZ / relativo).read_text(encoding="utf-8")
+    consulta = (
+        'Comprobante.objects.select_for_update(of=("self",)).filter(pk__in=pks).order_by("pk")'
+    )
+
+    assert codigo.count(consulta) == 1
+    assert candados_sin_of(relativo, codigo) == []
+    sin_of = codigo.replace(consulta, consulta.replace('of=("self",)', ""))
+    (encontrado,) = candados_sin_of(relativo, sin_of)
+    assert encontrado.endswith(': select_for_update sin of=("self",) (bloquea solo su fila)')
 
 
 def test_las_guardas_de_la_obra_y_de_solo_su_fila_recorren_todo_el_codigo_del_repo():
