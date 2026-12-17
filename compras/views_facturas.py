@@ -1035,9 +1035,8 @@ def desligar_factura(request, pk):
     si el pedido no se liga. La factura, entre las que ve en la bandeja (404 si no). Si ya no está
     ligada a ese pedido, lo dice sin tocar nada (`facturas.desligar`): también el segundo envío,
     que no se protege contra el doble envío (ADR 0032)."""
+    # Sin un pk que se lea no hay pedido que buscar: `_pedido_que_se_liga` contesta 404.
     del_pedido = enviados.entero(request.POST.get("pedido"))
-    if del_pedido is None:
-        raise Http404
     pedido, _ = _pedido_que_se_liga(request.user, del_pedido, envia=True)
     factura = get_object_or_404(bandeja_de_facturas.visibles(request.user), pk=pk)
     folio = factura.folio_mostrado
