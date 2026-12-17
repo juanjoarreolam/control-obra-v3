@@ -1,9 +1,12 @@
 """Marcar y ligar en «Ligar facturas al pedido», en Chromium (fixture `navegador`; tickets #136,
 #137 y #139 de la spec #129): el botón con el texto de la suma («Ligar 2 facturas») es el que liga,
 y envía las casillas marcadas en ese momento, con JavaScript y sin él: nunca la selección con que
-se pintó la página ni una factura que se desmarcó. Es el único botón de ligar de la pantalla.
-«Revisar estatus de las marcadas» envía las casillas por POST, y la dirección a la que vuelve lleva
-solo la selección. Los datos son los del ticket #136 (`compras.tests.marcar_varias`)."""
+se pintó la página ni una factura que se desmarcó. Es el único botón de ligar de la pantalla, y
+nunca liga un conjunto distinto del que decía: si las casillas ya no son las de cuando se pintó
+(sin JavaScript, o con la respuesta parcial fallida o en camino), no se liga ninguna y la pantalla
+vuelve con la selección de ahora, su suma y su botón. Enter en una casilla no liga. «Revisar
+estatus de las marcadas» envía las casillas por POST, y la dirección a la que vuelve lleva solo
+la selección. Los datos son los del ticket #136 (`compras.tests.marcar_varias`)."""
 
 import re
 from urllib.parse import parse_qs, urlsplit
@@ -14,11 +17,14 @@ from playwright.sync_api import expect
 
 from compras.models import Comprobante, SituacionDeLaFactura
 from compras.tests.marcar_varias import encinal
+from compras.views_facturas import LO_MARCADO_CAMBIO
+from cuentas.tests.montos import MENOS
 from tests.navegador import LAPTOP, abrir
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
 _DE_LIGAR = re.compile(r"^Ligar\b")
+_LA_PARCIAL = re.compile(r"/facturas/marcadas/")  # la respuesta parcial de las casillas
 
 
 def _ruta(pedido, *marcadas) -> str:
@@ -99,21 +105,142 @@ def test_liga_la_que_se_marco_y_no_la_que_se_desmarco(navegador):
 
 
 def test_sin_javascript_liga_la_que_se_marco_y_no_la_que_se_desmarco(navegador):
-    """Sin JavaScript nada repinta el botón al marcar: sigue con el texto de cuando se pintó la
-    página, pero envía las casillas de ahora."""
+    """Sin JavaScript nada repinta el botón al marcar: sigue diciendo lo de cuando se pintó la
+    página. Al pulsarlo viajan las casillas de ahora, que no son las que decía: no liga ninguna, ni
+    la que se desmarcó ni la que se marcó, y vuelve con el botón de las de ahora, que sí liga."""
     c = encinal()
     bv1310, bv1311 = c.f("BV-1310", "BV-1311")
     pagina = abrir(navegador, c.tomas, _ruta(c.pe412, bv1310), LAPTOP, javascript=False)
     expect(_casilla(pagina, bv1310)).to_be_checked()
+    boton = pagina.locator("[data-ligar-marcadas]")
 
     _casilla(pagina, bv1310).uncheck()
     _casilla(pagina, bv1311).check()
-    pagina.locator("[data-ligar-marcadas]").click()
+    boton.click()
+
+    expect(_mensaje(pagina)).to_have_text(LO_MARCADO_CAMBIO)
+    assert _ligadas() == set()
+    expect(_casilla(pagina, bv1311)).to_be_checked()
+    expect(_casilla(pagina, bv1310)).not_to_be_checked()
+    expect(pagina.locator("[data-suma] [data-renglon=falta]")).to_have_text(
+        "falta por facturar $11,600.00"
+    )
+    expect(boton).to_have_text("Ligar 1 factura")
+    boton.click()
 
     expect(_mensaje(pagina)).to_have_text(
         "Ligaste 1 factura al PE-412: falta por facturar $11,600.00"
     )
     assert _ligadas() == {bv1311.pk}
+
+
+# El botón nunca liga un conjunto distinto del que decía. PE-413 con BV-1320 y BV-1322 marcadas
+# queda igual; con BV-1321 además, rebasa por $5,321.00.
+
+
+def _con_el_boton_que_dice_igual(navegador, c, *, javascript: bool):
+    """La pantalla de PE-413 que abre Tomás con BV-1320 y BV-1322 marcadas, con el grupo de las
+    que no se parecen abierto: su botón dice «Ligar 2 facturas (igual)»."""
+    bv1320, bv1322 = c.f("BV-1320", "BV-1322")
+    pagina = abrir(
+        navegador, c.tomas, _ruta(c.pe413, bv1320, bv1322), LAPTOP, javascript=javascript
+    )
+    expect(pagina.locator("[data-ligar-marcadas]")).to_have_text("Ligar 2 facturas (igual)")
+    grupo = pagina.locator("[data-no-se-parecen]")
+    if grupo.count() and grupo.get_attribute("open") is None:
+        grupo.locator("[data-cuantas]").click()
+    return pagina
+
+
+def _no_ligo_y_volvio_con_las_tres(pagina, c) -> None:
+    """El envío se rechazó sin ligar, y la pantalla volvió con las tres marcadas, su suma y su
+    botón, que las liga."""
+    tres = c.f("BV-1320", "BV-1322", "BV-1321")
+    expect(_mensaje(pagina)).to_have_text(LO_MARCADO_CAMBIO)
+    assert _ligadas() == set()
+    for factura in tres:
+        expect(_casilla(pagina, factura)).to_be_checked()
+    expect(pagina.locator("[data-suma] [data-renglon=falta]")).to_have_text(
+        f"falta por facturar {MENOS}$5,321.00"
+    )
+    boton = pagina.locator("[data-ligar-marcadas]")
+    expect(boton).to_have_text("Ligar 3 facturas (rebasan por $5,321.00)")
+    boton.click()
+    expect(_mensaje(pagina)).to_have_text("Ligaste 3 facturas al PE-413: rebasa por $5,321.00")
+    assert _ligadas() == {f.pk for f in tres}
+
+
+def test_sin_javascript_el_boton_que_dice_igual_no_liga_tres_que_rebasan(navegador):
+    c = encinal()
+    pagina = _con_el_boton_que_dice_igual(navegador, c, javascript=False)
+    boton = pagina.locator("[data-ligar-marcadas]")
+
+    _casilla(pagina, c.f("BV-1321")[0]).check()
+    expect(boton).to_have_text("Ligar 2 facturas (igual)")  # nada lo repinta
+    boton.click()
+
+    _no_ligo_y_volvio_con_las_tres(pagina, c)
+
+
+def test_si_la_respuesta_parcial_falla_el_boton_que_dice_igual_no_liga_tres(navegador):
+    c = encinal()
+    pagina = _con_el_boton_que_dice_igual(navegador, c, javascript=True)
+    boton = pagina.locator("[data-ligar-marcadas]")
+    pagina.route(_LA_PARCIAL, lambda ruta: ruta.abort())
+
+    with pagina.expect_event("requestfailed", lambda peticion: _LA_PARCIAL.search(peticion.url)):
+        _casilla(pagina, c.f("BV-1321")[0]).check()
+    expect(boton).to_have_text("Ligar 2 facturas (igual)")  # la respuesta que lo repintaría falló
+    pagina.unroute(_LA_PARCIAL)
+    boton.click()
+
+    _no_ligo_y_volvio_con_las_tres(pagina, c)
+
+
+def test_con_la_respuesta_parcial_en_camino_el_boton_que_dice_igual_no_liga_tres(navegador):
+    c = encinal()
+    pagina = _con_el_boton_que_dice_igual(navegador, c, javascript=True)
+    boton = pagina.locator("[data-ligar-marcadas]")
+    detenidas = []
+    pagina.route(_LA_PARCIAL, lambda ruta: detenidas.append(ruta))
+
+    _casilla(pagina, c.f("BV-1321")[0]).check()
+    expect(pagina.locator("[data-seleccion].htmx-request")).to_have_count(1)
+    expect(boton).to_have_text("Ligar 2 facturas (igual)")  # la respuesta aún no llega
+    pagina.unroute(_LA_PARCIAL)
+    boton.click()
+
+    assert len(detenidas) == 1  # control: la petición de la suma salió y se quedó en camino
+    _no_ligo_y_volvio_con_las_tres(pagina, c)
+
+
+@pytest.mark.parametrize("javascript", [True, False])
+def test_enter_en_una_casilla_no_liga(navegador, javascript):
+    """Enter con el foco en una casilla envía el formulario sin pulsar ningún botón: compara las
+    marcadas, como «Comparar las marcadas», y no liga."""
+    c = encinal()
+    bv1310, bv1311 = c.f("BV-1310", "BV-1311")
+    pagina = abrir(navegador, c.tomas, _ruta(c.pe412, bv1310), LAPTOP, javascript=javascript)
+    boton = pagina.locator("[data-ligar-marcadas]")
+    expect(boton).to_have_text("Ligar 1 factura")
+    if not javascript:
+        _casilla(pagina, bv1311).check()  # sin JavaScript, la suma llega al comparar
+
+    with pagina.expect_navigation():
+        _casilla(pagina, bv1310).press("Enter")
+
+    assert _ligadas() == set()
+    assert urlsplit(pagina.url).path == reverse("compras:ligar_facturas", args=[c.pe412.pk])
+    expect(_mensaje(pagina)).to_have_count(0)
+    marcadas = [bv1310] if javascript else [bv1310, bv1311]
+    assert sorted(parse_qs(urlsplit(pagina.url).query)["marcada"]) == sorted(
+        str(f.pk) for f in marcadas
+    )
+    # Control: el botón, pulsado, sí liga las que dice.
+    expect(boton).to_have_text("Ligar 1 factura" if javascript else "Ligar 2 facturas")
+    boton.click()
+    expect(_mensaje(pagina)).to_contain_text("Ligaste")
+    assert _ligadas() == {f.pk for f in marcadas}
 
 
 def test_sin_javascript_comparar_las_marcadas_da_el_boton_que_las_liga(navegador):

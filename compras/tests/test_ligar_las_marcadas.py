@@ -6,6 +6,7 @@ salvo que la prueba diga otra cosa, Tomás abre la pantalla de PE-412, marca BV-
 BV-1312 y pulsa el botón de ligar. Lo de dos envíos a la vez está en
 `test_ligar_las_marcadas_a_la_vez.py`, y el doble envío en `test_ligar_las_marcadas_una_vez.py`."""
 
+import re
 from urllib.parse import urlencode
 
 import pytest
@@ -17,10 +18,10 @@ from cfdi import memoria
 from compras import cuadre, facturas, recepciones
 from compras.models import Comprobante, SituacionDeLaFactura
 from compras.tests.ligar_varias import dia, escenario, subir, uuid_de
-from compras.views_facturas import LAS_CIFRAS_CAMBIARON
+from compras.views_facturas import LAS_CIFRAS_CAMBIARON, LO_MARCADO_CAMBIO
 from cuentas.models import Cambio
 from tests.elementos import elemento, elementos, etiqueta, mensajes_con_su_nivel, texto
-from tests.envio import PROTEGIDO, como_datos, envio_al_abrir, lo_que_manda
+from tests.envio import PROTEGIDO, a_donde_envia, como_datos, envio_al_abrir, lo_que_manda
 
 pytestmark = pytest.mark.django_db
 
@@ -39,12 +40,23 @@ def _url(pedido) -> str:
     return reverse("compras:ligar_facturas", args=[pedido.pk])
 
 
+BOTON = "[data-ligar-marcadas]"  # el de la suma: el único que liga
+
+
 def _abierta(client, e, quien, pedido, *folios) -> dict[str, list[str]]:
     """Lo que manda el formulario de ligar de la pantalla de `pedido` que abre `quien` con las
-    facturas de `folios` marcadas: un envío listo, con su token y su huella."""
+    facturas de `folios` marcadas, al pulsar el botón de la suma (que sale con marcadas que se
+    liguen): un envío listo, con su token, su huella y las marcadas con que se pintó el botón."""
     client.force_login(quien)
     seleccion = urlencode([("marcada", e.facturas[f].pk) for f in folios])
-    return envio_al_abrir(client, f"{_url(pedido)}?{seleccion}")
+    return envio_al_abrir(client, f"{_url(pedido)}?{seleccion}", boton=BOTON if folios else None)
+
+
+def _marcar_tambien(envio: dict[str, list[str]], pk) -> None:
+    """Suma `pk` a las marcadas de `envio` y a las del botón que se pulsa: el envío de quien
+    tenía esa casilla marcada cuando se pintó el botón."""
+    envio["marcada"].append(str(pk))
+    envio["del_boton"] = [",".join([*envio["del_boton"], str(pk)])]
 
 
 def _ligar(client, pedido, envio):
@@ -115,8 +127,9 @@ def _pks(e, *folios) -> list[str]:
 
 
 def _lo_que_manda(respuesta) -> dict[str, list[str]]:
-    """Lo que manda el formulario de ligar que pintó `respuesta`, como lo dejó la pantalla."""
-    return como_datos(lo_que_manda(respuesta.content.decode(), PROTEGIDO))
+    """Lo que manda el formulario de ligar que pintó `respuesta`, como lo dejó la pantalla, al
+    pulsar su botón de ligar."""
+    return como_datos(lo_que_manda(respuesta.content.decode(), PROTEGIDO, BOTON))
 
 
 def _marcadas_que_viajan(respuesta) -> list[str]:
@@ -415,7 +428,7 @@ def test_la_marcada_sustituida_trae_a_su_sustituta_sin_marcar_y_con_aviso(
 
 def test_la_que_quien_liga_no_ve_dice_solo_que_ya_no_esta_disponible(client, e):
     envio = _abierta(client, e, e.tomas, e.pe412, "BV-1311")
-    envio["marcada"].append(str(e.facturas["AS-0090"].pk))
+    _marcar_tambien(envio, e.facturas["AS-0090"].pk)
 
     respuesta = client.post(_url(e.pe412), envio)
 
@@ -434,7 +447,7 @@ def test_la_que_quien_liga_no_ve_dice_solo_que_ya_no_esta_disponible(client, e):
 
 def test_la_que_no_existe_dice_lo_mismo(client, e):
     envio = _abierta(client, e, e.tomas, e.pe412, "BV-1311")
-    envio["marcada"].append("999999")
+    _marcar_tambien(envio, 999999)
 
     respuesta = client.post(_url(e.pe412), envio)
 
@@ -664,10 +677,152 @@ def test_quien_ve_en_solo_lectura_no_recibe_el_formulario_de_ligar(client, e):
     for quien in (e.paula, e.ines):
         client.force_login(quien)
         html = client.get(_url(e.pe412)).content.decode()
-        assert "data-ligar-las-marcadas" not in html
+        assert "data-seleccion" not in html
         assert "enviar-una-vez" not in html
     client.force_login(e.tomas)  # control
-    assert "data-ligar-las-marcadas" in client.get(_url(e.pe412)).content.decode()
+    assert elementos(client.get(_url(e.pe412)).content.decode(), "[data-seleccion]")
+
+
+# El botón de la suma es el único que liga, y liga solo el conjunto que decía.
+
+
+def _pantalla_con(client, e, *folios) -> str:
+    """La pantalla de PE-412 que abre Tomás con `folios` marcadas."""
+    client.force_login(e.tomas)
+    seleccion = urlencode([("marcada", e.facturas[f].pk) for f in folios])
+    return client.get(f"{_url(e.pe412)}?{seleccion}").content.decode()
+
+
+def test_el_boton_de_la_suma_envia_el_formulario_de_las_casillas_a_ligar(client, e):
+    html = _pantalla_con(client, e, "BV-1311")
+
+    assert a_donde_envia(html, "[data-seleccion]", BOTON) == ("post", _url(e.pe412))
+
+
+def test_el_primer_boton_del_formulario_el_de_enter_en_una_casilla_compara_y_no_liga(client, e):
+    """Enter con el foco en una casilla envía el formulario con su primer botón de envío: uno que
+    no se ve, antes del de ligar, y que manda a «Comparar las marcadas». En el navegador:
+    `test_ligar_las_marcadas_en_navegador.py`."""
+    html = _pantalla_con(client, e, "BV-1311")
+    botones = re.findall(r"<button\b[^>]*>", elemento(html, "[data-seleccion]"))
+
+    assert "data-al-pulsar-enter" in botones[0] and " hidden" in botones[0]
+    assert a_donde_envia(html, "[data-seleccion]", "[data-al-pulsar-enter]") == (
+        "post",
+        reverse("compras:comparar_las_marcadas", args=[e.pe412.pk]),
+    )
+    assert any("data-ligar-marcadas" in boton for boton in botones[1:])  # control: va después
+
+
+def test_el_boton_lleva_las_marcadas_con_que_se_pinto(client, e):
+    """En la pantalla y en la respuesta parcial de las casillas, que lo repinta: las casillas
+    marcadas en ese momento, como van en la pantalla."""
+    bv1311 = e.facturas["BV-1311"]
+    pantalla = _pantalla_con(client, e, "BV-1310", "BV-1311")
+    parcial = client.get(
+        reverse("compras:marcadas_al_ligar", args=[e.pe412.pk]), {"marcada": [bv1311.pk]}
+    ).content.decode()
+
+    al_ligar = como_datos(lo_que_manda(pantalla, PROTEGIDO, BOTON))
+    assert sorted(al_ligar["marcada"]) == _pks(e, "BV-1311", "BV-1310")
+    assert al_ligar["del_boton"] == [",".join(al_ligar["marcada"])]
+    assert f'name="del_boton" value="{bv1311.pk}"' in etiqueta(parcial, BOTON)
+    # Sin pulsarlo no viaja: los otros botones del formulario no dicen qué se liga.
+    assert "del_boton" not in como_datos(lo_que_manda(pantalla, PROTEGIDO, "[data-comparar]"))
+
+
+def _decia_otra_cosa(respuesta) -> bool:
+    """Si el envío se rechazó porque sus casillas no eran las del botón que se pulsó."""
+    html = respuesta.content.decode()
+    return bool(elementos(html, "[data-mensajes]")) and (
+        LO_MARCADO_CAMBIO,
+        "warning",
+    ) in mensajes_con_su_nivel(html)
+
+
+def test_si_se_marco_otra_despues_de_pintar_el_boton_no_se_liga_ninguna(client, e):
+    """Tomás abre PE-412 con BV-1311 marcada: el botón dice «Ligar 1 factura». Marca además
+    BV-1310 y, sin que nada repinte el botón (sin JavaScript, o con la respuesta parcial fallida o
+    en camino), lo pulsa: llegan dos casillas y el botón decía una."""
+    bv1311, bv1310 = e.facturas["BV-1311"], e.facturas["BV-1310"]
+    envio = _abierta(client, e, e.tomas, e.pe412, "BV-1311")
+    envio["marcada"].append(str(bv1310.pk))
+
+    respuesta = client.post(_url(e.pe412), envio)
+
+    assert respuesta.status_code == 200
+    assert _decia_otra_cosa(respuesta)
+    assert _ligadas_al(e, e.pe412, "BV-1311", "BV-1310") == {
+        "BV-1311": (POR_LIGAR, None),
+        "BV-1310": (POR_LIGAR, None),
+    }
+    assert _ligo() == []
+    # Se repinta con la selección que llegó, su suma y su botón.
+    html = respuesta.content.decode()
+    assert _marcada(respuesta, bv1311) and _marcada(respuesta, bv1310)
+    assert texto(elemento(html, "[data-renglon=falta]")) == "falta por facturar $5,800.00"
+    assert texto(elemento(html, BOTON)) == "Ligar 2 facturas"
+    # El rechazo no gasta el envío: el botón repintado liga las dos.
+    otra_vez = _lo_que_manda(respuesta)
+    assert otra_vez["token"] == envio["token"]
+    assert _mensajes(_ligar(client, e.pe412, otra_vez)) == [
+        ("Ligaste 2 facturas al PE-412: falta por facturar $5,800.00", "success")
+    ]
+
+
+def test_si_se_desmarco_una_despues_de_pintar_el_boton_no_se_liga_ninguna(client, e):
+    """El botón decía «Ligar 2 facturas»; al pulsarlo solo queda marcada BV-1311."""
+    bv1311, bv1310 = e.facturas["BV-1311"], e.facturas["BV-1310"]
+    envio = _abierta(client, e, e.tomas, e.pe412, "BV-1311", "BV-1310")
+    envio["marcada"] = [str(bv1311.pk)]
+
+    respuesta = client.post(_url(e.pe412), envio)
+
+    assert respuesta.status_code == 200
+    assert _decia_otra_cosa(respuesta)
+    assert _ligo() == []
+    assert _marcada(respuesta, bv1311) and not _marcada(respuesta, bv1310)
+    assert texto(elemento(respuesta.content.decode(), BOTON)) == "Ligar 1 factura"
+
+
+def test_si_llegan_otras_tantas_que_no_son_las_del_boton_no_se_liga_ninguna(client, e):
+    """Se desmarcó una y se marcó otra: la cuenta es la misma, el conjunto no."""
+    envio = _abierta(client, e, e.tomas, e.pe412, "BV-1311")
+    envio["marcada"] = [str(e.facturas["BV-1310"].pk)]
+
+    respuesta = client.post(_url(e.pe412), envio)
+
+    assert _decia_otra_cosa(respuesta)
+    assert _ligo() == []
+
+
+def test_un_envio_sin_el_boton_de_ligar_no_liga(client, e):
+    """Las casillas mandadas a la dirección de ligar sin el par del botón de la suma (un envío
+    que no lo pulsó) no ligan nada. Control: con el botón, el mismo envío liga."""
+    envio = _abierta(client, e, e.tomas, e.pe412, "BV-1311")
+    sin_boton = {campo: valor for campo, valor in envio.items() if campo != "del_boton"}
+
+    respuesta = client.post(_url(e.pe412), sin_boton)
+
+    assert respuesta.status_code == 200
+    assert _decia_otra_cosa(respuesta)
+    assert _ligadas_al(e, e.pe412, "BV-1311") == {"BV-1311": (POR_LIGAR, None)}
+    assert _mensajes(_ligar(client, e.pe412, envio)) == [
+        ("Ligaste 1 factura al PE-412: falta por facturar $12,760.00", "success")
+    ]
+
+
+def test_la_marcada_que_ya_no_se_liga_cuenta_entre_las_del_boton(client, e, sat_en_memoria):
+    """El botón lleva todas las casillas marcadas, también la de la que ya no se liga, que no
+    entra a su suma: al pulsarlo, el rechazo es el de esa factura, con su motivo (#139)."""
+    bv1312 = e.facturas["BV-1312"]
+    sat_en_memoria.responder(uuid_de("BV-1312"), memoria.CANCELADO)
+    facturas.revisar_estatus([bv1312])
+
+    respuesta = _ligar(client, e.pe412, _abierta(client, e, e.tomas, e.pe412, "BV-1311", "BV-1312"))
+
+    assert not _decia_otra_cosa(respuesta)
+    assert _motivos(respuesta) == ["La factura BV-1312 está cancelada en el SAT: ya no se liga."]
 
 
 def test_sin_marcadas_no_liga_nada_y_lo_dice(client, e):

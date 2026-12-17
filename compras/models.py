@@ -1584,13 +1584,11 @@ class Comprobante(ConFechasPuestas):
         («A1532») o, si el CFDI no trae ninguno, su UUID."""
         return f"{self.serie}{self.folio}" or self.uuid
 
-    # De la más antigua a la más reciente: por fecha de emisión y, en los empates, por fecha de
-    # subida y pk. Para la base (`order_by(*POR_ANTIGUEDAD)`) y en memoria (`antiguedad`).
-    POR_ANTIGUEDAD = ("fecha_emision", "subido_en", "pk")
-
     @property
     def antiguedad(self) -> tuple:
-        """Su clave de `POR_ANTIGUEDAD`, para ordenar en memoria como en la base."""
+        """Su clave para ordenar de la más antigua a la más reciente: por fecha de emisión y, en
+        los empates, por fecha de subida y pk. Es la única forma de esa regla: quien ordena
+        comprobantes por antigüedad lo hace en memoria, con ella."""
         return (self.fecha_emision, self.subido_en, self.pk)
 
 

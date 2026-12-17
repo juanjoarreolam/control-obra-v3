@@ -8,17 +8,17 @@ está en `test_marcar_varias_facturas_en_navegador.py`."""
 
 import re
 from decimal import Decimal as D
-from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 import pytest
-from django.conf import settings
 from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 
-from compras.models import Comprobante, SituacionDeLaFactura
+from cfdi import estatus
+from compras.models import Comprobante, ConceptoDelComprobante, SituacionDeLaFactura
 from compras.tests.marcar_varias import encinal
 from cuentas.models import FormularioEnviado
 from cuentas.tests.montos import MENOS, muestra_monto
@@ -27,8 +27,6 @@ from tests.elementos import elemento, elementos, texto
 from tests.envio import a_donde_envia, como_datos, lo_que_manda
 
 pytestmark = pytest.mark.django_db
-
-PLANTILLAS = Path(settings.BASE_DIR) / "compras" / "templates" / "compras"
 
 
 @pytest.fixture
@@ -195,7 +193,12 @@ def test_al_desmarcar_el_egreso_ya_no_sale_en_la_suma(client, c):
     ids=["BV-1310", "BV-1310-y-BV-1311", "PE-413-sin-recepciones", "PE-414-todo-devuelto"],
 )
 def test_la_suma_contra_lo_recibido(client, c, pedido, folios, recibido):
-    assert _del_parcial(client, c, getattr(c, pedido), *folios)["recibido"] == recibido
+    """En la respuesta parcial de las casillas y en la pantalla que se abre con esas marcadas en la
+    dirección (como la deja «Comparar las marcadas»)."""
+    pedido = getattr(c, pedido)
+
+    assert _del_parcial(client, c, pedido, *folios)["recibido"] == recibido
+    assert _suma(_html(_pantalla(client, c.tomas, pedido, c.f(*folios))))["recibido"] == recibido
 
 
 def test_sin_recepciones_dice_tambien_la_falta_por_facturar(client, c):
@@ -424,6 +427,58 @@ def test_comparar_las_marcadas_ignora_las_que_no_son_candidatas(client, c):
     assert respuesta["Location"] == f"{pantalla}?marcada={bv1310.pk}"
 
 
+def _lee_los_conceptos(consultas) -> bool:
+    tabla = ConceptoDelComprobante._meta.db_table
+    return any(tabla in consulta["sql"] for consulta in consultas)
+
+
+def test_comparar_las_marcadas_no_lee_los_conceptos_de_las_candidatas(client, c):
+    """Solo arma una dirección con sus pk: los conceptos los lee la pantalla a la que vuelve."""
+    client.force_login(c.tomas)
+    comparar = reverse("compras:comparar_las_marcadas", args=[c.pe412.pk])
+
+    with CaptureQueriesContext(connection) as al_comparar:
+        respuesta = client.post(comparar, {"marcada": [f.pk for f in c.f("BV-1310", "BV-1311")]})
+    with CaptureQueriesContext(connection) as al_volver:
+        _html(client.get(respuesta["Location"]))
+
+    assert not _lee_los_conceptos(al_comparar)
+    assert _lee_los_conceptos(al_volver)  # control: la pantalla sí
+
+
+def _cancelar_en_el_sat(*facturas) -> None:
+    """El SAT las reporta canceladas, como tras «Revisar estatus» en la bandeja de facturas."""
+    Comprobante.objects.filter(pk__in=[f.pk for f in facturas]).update(
+        estado=estatus.CANCELADO, consultado_en=timezone.now()
+    )
+
+
+def test_comparar_las_marcadas_conserva_a_la_marcada_que_ya_no_se_liga(client, c):
+    """Tomás abre la pantalla con BV-1310 y BV-1311 marcadas y BV-1315 desplegada; el SAT reporta
+    canceladas a BV-1311 y a BV-1315, y pulsa «Comparar las marcadas»: la marcada se queda, con su
+    motivo; la desplegada sin marcar ya no es candidata."""
+    client.force_login(c.tomas)
+    bv1310, bv1311, bv1315 = c.f("BV-1310", "BV-1311", "BV-1315")
+    pantalla = reverse("compras:ligar_facturas", args=[c.pe412.pk])
+    abierta = _html(
+        client.get(pantalla, {"marcada": [bv1310.pk, bv1311.pk], "desplegada": [bv1315.pk]})
+    )
+    metodo, direccion = a_donde_envia(abierta, "[data-seleccion]", "[data-comparar]")
+    envio = como_datos(lo_que_manda(abierta, "[data-seleccion]"))
+    assert envio["desplegada"] == [str(bv1315.pk)]  # control: el formulario sí la lleva
+    _cancelar_en_el_sat(bv1311, bv1315)
+
+    respuesta = getattr(client, metodo)(direccion, envio)
+
+    assert respuesta["Location"] == f"{pantalla}?marcada={bv1310.pk}&marcada={bv1311.pk}"
+    html = _html(client.get(respuesta["Location"]))
+    assert _marcada(html, bv1311)
+    assert texto(
+        elemento(elemento(html, f"[data-candidata={bv1311.pk}]"), "[data-ya-no-se-liga]")
+    ) == ("La factura BV-1311 está cancelada en el SAT: ya no se liga.")
+    assert not elementos(html, f"[data-candidata={bv1315.pk}]")
+
+
 def test_comparar_las_marcadas_solo_lo_pulsa_quien_liga(client, c):
     comparar = reverse("compras:comparar_las_marcadas", args=[c.pe412.pk])
     envio = {"marcada": [c.f("BV-1310")[0].pk]}
@@ -487,7 +542,8 @@ def test_al_abrir_no_hay_ninguna_marcada_ni_combinaciones(client, c):
     assert texto(elemento(html, "[data-comparar]")) == "Comparar las marcadas"  # control
 
 
-# La pantalla carga htmx ella misma, con defer, sin hx-on.
+# La pantalla carga htmx ella misma, con defer. Que ninguna plantilla lleve `hx-on` lo vigila
+# `tests/test_htmx_solo_donde_se_usa.py`, en todas las del repo.
 
 _HTMX = re.compile(r'<script src="[^"]*/js/htmx-2\.0\.11\.min\.js" defer></script>')
 
@@ -500,17 +556,6 @@ def test_la_pantalla_carga_htmx_con_defer_y_la_bandeja_no(client, c):
     assert _HTMX.search(pantalla)
     assert "htmx-2.0.11" not in bandeja
     assert "BV-1310" in bandeja  # control: la bandeja abrió con sus facturas
-
-
-_HX_ON = re.compile(r"\shx-on[\w:.-]*\s*=")  # el atributo, con o sin su evento (hx-on:click=)
-
-
-def test_las_plantillas_de_la_pantalla_no_usan_hx_on():
-    assert _HX_ON.search('<button hx-on:click="alert(1)">')  # control: la expresión lo reconoce
-    for nombre in ("ligar_facturas.html", "_lo_marcado.html"):
-        assert not _HX_ON.search((PLANTILLAS / nombre).read_text(encoding="utf-8"))
-    # Control: la pantalla sí pide con htmx.
-    assert "hx-get=" in (PLANTILLAS / "ligar_facturas.html").read_text(encoding="utf-8")
 
 
 def test_el_formulario_pide_la_respuesta_parcial_al_cambiar_una_casilla(client, c):

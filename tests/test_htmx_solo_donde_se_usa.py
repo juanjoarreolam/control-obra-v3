@@ -4,8 +4,9 @@ algo con `hx-get`, `hx-post`… lo incluye con `defer`, como los demás scripts 
 va en la base es lo que no pesa: la configuración (`htmx-config`) y el token CSRF (`hx-headers`).
 
 La guarda lee las plantillas (no las de `.claude`, que guarda los worktrees de los agentes, ni las
-de `docs`) y marca dos cosas: que la base cargue el script, y que alguna plantilla lo cargue
-cuando ninguna usa un atributo de petición."""
+de `docs`) y marca tres cosas: que la base cargue el script, que alguna plantilla lo cargue
+cuando ninguna usa un atributo de petición, y que alguna lleve `hx-on`, que la Content Security
+Policy no admite (README, «Convenciones»): htmx lo corre como código en línea."""
 
 import re
 from pathlib import Path
@@ -20,6 +21,7 @@ _FUERA = {"docs", "staticfiles"}
 _COMENTARIOS = re.compile(r"\{%\s*comment\s*%\}.*?\{%\s*endcomment\s*%\}|\{#.*?#\}", re.S)
 _SCRIPT = re.compile(r"<script\b[^>]*\bhtmx[^>]*>")
 _PETICION = re.compile(r"\shx-(?:get|post|put|patch|delete|boost)\s*=")
+_HX_ON = re.compile(r"\shx-on[\w:.-]*\s*=")  # el atributo, con o sin su evento (hx-on:click=)
 
 
 def carga_htmx(plantilla: str) -> bool:
@@ -28,6 +30,10 @@ def carga_htmx(plantilla: str) -> bool:
 
 def usa_htmx(plantilla: str) -> bool:
     return bool(_PETICION.search(_COMENTARIOS.sub("", plantilla)))
+
+
+def usa_hx_on(plantilla: str) -> bool:
+    return bool(_HX_ON.search(_COMENTARIOS.sub("", plantilla)))
 
 
 def _plantillas() -> dict[str, str]:
@@ -53,6 +59,24 @@ def test_ninguna_plantilla_carga_htmx_si_ninguna_lo_usa():
 
     assert "templates/base.html" in plantillas  # control: la guarda sí recorre las plantillas
     assert usan or not cargan, "Cargan HTMX y ninguna plantilla usa hx-*:\n" + "\n".join(cargan)
+
+
+def test_ninguna_plantilla_usa_hx_on():
+    plantillas = _plantillas()
+    con_hx_on = sorted(nombre for nombre, texto in plantillas.items() if usa_hx_on(texto))
+
+    # Control: la guarda recorre también las parciales de la pantalla que pide con htmx.
+    assert usa_htmx(plantillas["compras/templates/compras/ligar_facturas.html"])
+    assert "compras/templates/compras/_desplegar.html" in plantillas
+    assert not con_hx_on, "La CSP no admite hx-on; lo llevan:\n" + "\n".join(con_hx_on)
+
+
+def test_la_guarda_reconoce_hx_on_con_su_evento_o_sin_el():
+    assert usa_hx_on('<button hx-on:click="alert(1)">')
+    assert usa_hx_on("<form hx-on::after-request='this.reset()'>")
+    assert usa_hx_on('<a hx-on="click: alert(1)">')
+    assert not usa_hx_on('{# sin <a hx-on:click="x"> #}<a hx-get="/suma/">')
+    assert not usa_hx_on("<p>Sin `hx-on`, que la CSP no admite.</p>")
 
 
 def test_la_guarda_reconoce_el_script_y_el_atributo_de_peticion():

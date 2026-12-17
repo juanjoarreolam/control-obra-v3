@@ -14,9 +14,11 @@ from urllib.parse import urlencode
 
 import pytest
 from django.urls import reverse
+from django.utils import timezone
 
+from cfdi import estatus
 from compras import comparacion_por_linea, pedidos, skus
-from compras.models import ConceptoDelComprobante, RenglonDePedido, SkuRecordado
+from compras.models import Comprobante, ConceptoDelComprobante, RenglonDePedido, SkuRecordado
 from compras.tests.sku_al_ligar import (
     ALAMBRE,
     CODO,
@@ -39,7 +41,7 @@ from tests.elementos import (
     opciones,
     texto,
 )
-from tests.envio import lo_que_manda
+from tests.envio import a_donde_envia, lo_que_manda
 
 pytestmark = pytest.mark.django_db
 
@@ -147,17 +149,18 @@ def _aviso(pagina: str) -> str:
     return texto(elemento(elemento(pagina, "[data-confirmar-sku]"), "[data-aviso-del-sku]"))
 
 
+CASILLAS = "[data-seleccion]"  # el formulario de las casillas: «Confirmar» es uno de sus botones
+CONFIRMAR = "[data-confirmar-tomar]"
+
+
 def _confirmar(client, pagina: str):
-    """Confirma el «Tomar» de la pantalla de confirmación, sin JavaScript."""
+    """Confirma el «Tomar» de la pantalla de confirmación, sin JavaScript: pulsa «Confirmar», que
+    envía el formulario de las casillas."""
+    metodo, direccion = a_donde_envia(pagina, CASILLAS, CONFIRMAR)
+    assert metodo == "post"
     return client.post(
-        reverse("compras:tomar_sku", args=[_pk_del_pedido(pagina)]),
-        _como_datos(lo_que_manda(pagina, "[data-tomar-el-sku]")),
-        follow=True,
+        direccion, _como_datos(lo_que_manda(pagina, CASILLAS, CONFIRMAR)), follow=True
     )
-
-
-def _pk_del_pedido(pagina: str) -> int:
-    return int(re.search(r'action="/[^"]*pedidos/(\d+)/facturas/sku/"', pagina)[1])
 
 
 def _como_datos(pares) -> dict[str, list[str]]:
@@ -644,11 +647,74 @@ def test_vuelve_a_la_pantalla_de_ligar_con_la_seleccion(client, c):
         )
 
 
+def test_tomar_conserva_a_la_marcada_que_ya_no_se_liga(client, c):
+    """Entre pulsar «Tomar» y confirmar, el SAT reporta canceladas a BV-1323 (marcada) y a BV-1324
+    (desplegada sin marcar): la marcada vuelve marcada, con su motivo; la otra ya no es
+    candidata."""
+    html = _pantalla(client, c, ["BV-1321", "BV-1323"], ["BV-1324"])
+    pagina = _confirmacion(client, html, c, "L1", "TUB-PVC-4")
+    Comprobante.objects.filter(pk__in=[c.facturas[f].pk for f in ("BV-1323", "BV-1324")]).update(
+        estado=estatus.CANCELADO, consultado_en=timezone.now()
+    )
+
+    respuesta = _confirmar(client, pagina)
+
+    assert c.sku("L1") == {"TUB-PVC-4"}  # control: el SKU sí se tomó
+    assert respuesta.redirect_chain[-1][0] == _url(c, ["BV-1321", "BV-1323"])
+    candidata = elemento(respuesta.content.decode(), f"[data-candidata={c.facturas['BV-1323'].pk}]")
+    assert "checked" in etiqueta(candidata, "[data-casilla]")
+    assert texto(elemento(candidata, "[data-ya-no-se-liga]")) == (
+        "La factura BV-1323 está cancelada en el SAT: ya no se liga."
+    )
+
+
+def test_confirmar_y_cancelar_envian_el_formulario_de_las_casillas(client, c):
+    """«Confirmar» y «Cancelar» son botones del formulario de las casillas: envían las marcadas
+    en ese momento, no las de cuando se pulsó «Tomar». La confirmación no guarda otra copia de la
+    selección, que se quedaría atrás al marcar otra. En el navegador:
+    `test_tomar_el_sku_al_ligar_en_navegador.py`."""
+    bv1321, bv1324 = c.facturas["BV-1321"], c.facturas["BV-1324"]
+    html = _pantalla(client, c, ["BV-1321"], ["BV-1324"])
+    pagina = _confirmacion(client, html, c, "L1", "TUB-PVC-4")
+
+    assert a_donde_envia(pagina, CASILLAS, CONFIRMAR) == (
+        "post",
+        reverse("compras:tomar_sku", args=[c.pedido.pk]),
+    )
+    assert a_donde_envia(pagina, CASILLAS, "[data-cancelar]") == (
+        "post",
+        reverse("compras:comparar_las_marcadas", args=[c.pedido.pk]),
+    )
+    envio = _como_datos(lo_que_manda(pagina, CASILLAS, CONFIRMAR))
+    assert (envio["insumo"], envio["sku"]) == ([str(c.lineas["L1"])], ["TUB-PVC-4"])
+    assert (envio["marcada"], envio["desplegada"]) == ([str(bv1321.pk)], [str(bv1324.pk)])
+    confirmacion = elemento(pagina, "[data-confirmar-sku]")
+    assert 'name="marcada"' not in confirmacion and 'name="desplegada"' not in confirmacion
+
+
+def test_cancelar_vuelve_con_la_seleccion_y_sin_tomar_el_sku(client, c):
+    html = _pantalla(client, c, ["BV-1321"], ["BV-1324"])
+    pagina = _confirmacion(client, html, c, "L1", "TUB-PVC-4")
+    _, direccion = a_donde_envia(pagina, CASILLAS, "[data-cancelar]")
+
+    respuesta = client.post(
+        direccion, _como_datos(lo_que_manda(pagina, CASILLAS, "[data-cancelar]")), follow=True
+    )
+
+    assert respuesta.redirect_chain[-1][0] == _url(c, ["BV-1321"], ["BV-1324"])
+    assert not elementos(respuesta.content.decode(), "[data-confirmar-sku]")
+    assert c.sku("L1") == {""}
+    # Control: la confirmación sí estaba, y «Confirmar» sí lo toma.
+    assert elementos(pagina, "[data-confirmar-sku]")
+    _confirmar(client, pagina)
+    assert c.sku("L1") == {"TUB-PVC-4"}
+
+
 def test_con_todas_las_lineas_a_la_vista_tomar_vuelve_con_todas(client, c):
     url = _url(c, ["BV-1321"], todas=True)
     html = _abrir(client, c.marta, url)
     pagina = _confirmacion(client, html, c, "L1", "TUB-PVC-4")
-    assert ("lineas", "todas") in lo_que_manda(pagina, "[data-tomar-el-sku]")
+    assert ("lineas", "todas") in lo_que_manda(pagina, CASILLAS, CONFIRMAR)
 
     respuesta = _confirmar(client, pagina)
 
@@ -703,7 +769,8 @@ def test_el_unico_boton_principal_de_la_pantalla_es_el_de_ligar(client, c):
     ]
     confirmar = elemento(confirmando, "[data-tomar-el-sku]")
     assert re.findall(r'<button[^>]*class="([^"]*)"[^>]*>([^<]*)<', confirmar) == [
-        ("boton boton--secundario", "Confirmar")
+        ("boton boton--secundario", "Confirmar"),
+        ("boton boton--secundario", "Cancelar"),
     ]
 
 
@@ -731,7 +798,7 @@ def test_al_marcar_la_respuesta_parcial_trae_los_tomar_con_las_marcadas_de_ahora
     pagina = _confirmacion(client, tabla, c, "L1", "TUB-PVC-4")
     assert "se guardará TUB-PVC-4" in _aviso(pagina)
     las_dos = {str(c.facturas[f].pk) for f in ("BV-1321", "BV-1323")}
-    assert _marcadas_que_manda(pagina, "[data-tomar-el-sku]") == las_dos
+    assert _marcadas_que_manda(pagina, CASILLAS) == las_dos
     # El del concepto que no está en el pedido, también con las dos.
     assert _marcadas_que_manda(tabla, "[data-tomar-sku=CPL-4]") == las_dos
 

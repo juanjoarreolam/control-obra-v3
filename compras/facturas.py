@@ -1424,15 +1424,27 @@ def candidatas(quien, pedido: Pedido, marcadas: Iterable[int] = ()) -> list[Comp
     `marcadas` (sus pk) también si ya no cuentan: la marcada que el SAT reporta cancelada al
     revisar su estatus no desaparece de la pantalla, que dice por qué ya no se liga
     (`ya_no_se_liga`). Primero las en pesos y luego las de otra moneda, cada grupo de la más
-    antigua a la más reciente (por fecha de emisión, de subida y pk), cada una con sus conceptos
-    precargados y con `sustituida_por` (`cuadre.con_sustituta`). Tres consultas, sean cuantas
-    sean."""
-    leidas = cuadre.con_sustituta(
-        _las_candidatas(quien, pedido, marcadas)
-        .prefetch_related("conceptos")
-        .order_by(*Comprobante.POR_ANTIGUEDAD)
+    antigua a la más reciente (`Comprobante.antiguedad`: por fecha de emisión, de subida y pk),
+    cada una con sus conceptos precargados y con `sustituida_por` (`cuadre.con_sustituta`).
+    Tres consultas, sean cuantas sean."""
+    return _en_su_orden(
+        cuadre.con_sustituta(_las_candidatas(quien, pedido, marcadas).prefetch_related("conceptos"))
     )
-    return sorted(leidas, key=lambda f: f.moneda != cuadre.PESOS)  # estable: conserva la antigüedad
+
+
+def candidatas_sin_conceptos(
+    quien, pedido: Pedido, marcadas: Iterable[int] = ()
+) -> list[Comprobante]:
+    """Las de `candidatas`, en su mismo orden y con `sustituida_por`, sin precargar sus
+    conceptos: para quien no los pinta, y solo las nombra (la dirección de la pantalla de ligar con
+    la selección) o revisa su estatus. Dos consultas."""
+    return _en_su_orden(cuadre.con_sustituta(_las_candidatas(quien, pedido, marcadas)))
+
+
+def _en_su_orden(leidas: Iterable[Comprobante]) -> list[Comprobante]:
+    """El orden de `candidatas`: primero las en pesos y luego las de otra moneda, cada grupo de
+    la más antigua a la más reciente."""
+    return sorted(leidas, key=lambda f: (f.moneda != cuadre.PESOS, *f.antiguedad))
 
 
 def cuantas_candidatas(quien, pedido: Pedido) -> int:

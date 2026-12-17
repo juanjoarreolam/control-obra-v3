@@ -328,10 +328,37 @@ def test_la_marcada_que_sale_cancelada_no_entra_a_la_suma_ni_al_boton(client, d,
     assert texto(elemento(antes, "[data-ligar-marcadas]")) == "Ligar 3 facturas"
 
 
+def test_la_marcada_que_ya_estaba_cancelada_al_pulsar_sigue_marcada_y_se_vuelve_a_consultar(
+    client, sat_en_memoria
+):
+    """La segunda pulsada: BV-1312 ya estaba cancelada, y sigue marcada, cuando Tomás vuelve a
+    pulsar «Revisar estatus de las marcadas». No sale de la selección ni deja de consultarse."""
+    d = _datos(sat_en_memoria, bv_1312=CANCELADA)
+    sat_en_memoria.responder(d["BV-1312"].uuid, CANCELADO)
+
+    respuesta = _revisar(
+        client, d.tomas, d, marcadas=("BV-1310", "BV-1312"), desplegadas=("BV-1305",)
+    )
+
+    # BV-1305, cancelada y sin marcar, no es candidata: no vuelve (control).
+    assert parse_qs(urlsplit(respuesta["Location"]).query) == {
+        "marcada": [str(d["BV-1310"].pk), str(d["BV-1312"].pk)]
+    }
+    assert "BV-1312" in _preguntados(sat_en_memoria, d)
+    html = _html(client.get(respuesta["Location"]))
+    assert _marcada(html, d, "BV-1312")
+    assert (
+        texto(elemento(_candidata(html, d, "BV-1312"), "[data-ya-no-se-liga]"))
+        == "La factura BV-1312 está cancelada en el SAT: ya no se liga."
+    )
+
+
 def _ligar(client, d, *folios):
     """Abre la pantalla de PE-412 con `folios` marcadas y pulsa el botón de ligar (#137)."""
     client.force_login(d.tomas)
-    envio = envio_al_abrir(client, _pantalla(d.pe412, marcada=[d[f] for f in folios]))
+    envio = envio_al_abrir(
+        client, _pantalla(d.pe412, marcada=[d[f] for f in folios]), boton="[data-ligar-marcadas]"
+    )
     return client.post(reverse("compras:ligar_facturas", args=[d.pe412.pk]), envio, follow=True)
 
 

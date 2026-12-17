@@ -47,10 +47,15 @@ def _url(pedido) -> str:
     return reverse("compras:ligar_facturas", args=[pedido.pk])
 
 
+BOTON = "[data-ligar-marcadas]"  # el de la suma: el único que liga
+
+
 def _abierta(client, e, pedido, *folios) -> dict[str, list[str]]:
+    """Lo que manda la pantalla de `pedido` que abre Tomás con `folios` marcadas al pulsar el
+    botón de ligar (que sale con marcadas que se liguen)."""
     client.force_login(e.tomas)
     seleccion = urlencode([("marcada", e.facturas[f].pk) for f in folios])
-    return envio_al_abrir(client, f"{_url(pedido)}?{seleccion}")
+    return envio_al_abrir(client, f"{_url(pedido)}?{seleccion}", boton=BOTON if folios else None)
 
 
 def _ligar(client, pedido, envio):
@@ -172,7 +177,7 @@ def test_un_envio_rechazado_no_gasta_el_formulario(client, e, sat_en_memoria):
     assert not FormularioEnviado.objects.exists()
 
     # Tomás manda otra vez la pantalla repintada, con el mismo token: BV-1312 ya no va marcada.
-    otra_vez = como_datos(lo_que_manda(rechazo.content.decode(), PROTEGIDO))
+    otra_vez = como_datos(lo_que_manda(rechazo.content.decode(), PROTEGIDO, BOTON))
     assert otra_vez["token"] == envio["token"]
     assert sorted(otra_vez["marcada"]) == sorted(
         str(e.facturas[f].pk) for f in ("BV-1311", "BV-1310")
@@ -214,11 +219,27 @@ def test_un_rechazo_que_no_llega_a_apartar_el_token_no_le_gana_al_aviso(client, 
     _ligar(client, e.pe412, envio)
     _el_primero_termina_tras_la_pregunta(monkeypatch)
 
-    segundo = _ligar(client, e.pe412, {k: v for k, v in envio.items() if k != "marcada"})
+    segundo = _ligar(
+        client, e.pe412, {k: v for k, v in envio.items() if k not in ("marcada", "del_boton")}
+    )
 
     assert segundo.redirect_chain == [(_url(e.pe412), 302)]
     assert _mensajes(segundo) == [(YA_SE_HABIA_ENVIADO, "info")]
     assert "data-errores-de-ligar" not in segundo.content.decode()
+    assert _ligo() == 3
+
+
+def test_el_rechazo_por_lo_que_decia_el_boton_tampoco_le_gana_al_aviso(client, e, monkeypatch):
+    """Atrás, desmarcar una y pulsar el botón, que decía tres, mientras el primer envío termina:
+    el aviso de que ya se había enviado, sin el de que lo marcado no era lo del botón."""
+    envio = _abierta(client, e, e.pe412, *LAS_TRES)
+    _ligar(client, e.pe412, envio)
+    _el_primero_termina_tras_la_pregunta(monkeypatch)
+
+    segundo = _ligar(client, e.pe412, envio | {"marcada": envio["marcada"][:2]})
+
+    assert segundo.redirect_chain == [(_url(e.pe412), 302)]
+    assert _mensajes(segundo) == [(YA_SE_HABIA_ENVIADO, "info")]
     assert _ligo() == 3
 
 
