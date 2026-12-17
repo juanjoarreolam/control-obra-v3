@@ -10,6 +10,7 @@ Lo que pasa en el navegador está en `test_comparacion_al_ligar_facturas_en_nave
 
 import re
 from decimal import Decimal as D
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from django.db import connection
@@ -352,6 +353,62 @@ def test_la_marcada_que_ya_no_se_liga_no_entra_a_la_tabla(client, c):
     # La liga a todas las líneas conserva la selección entera.
     ver_todas = etiqueta(_tabla(html), "[data-ver-todas]")
     assert f"marcada={c.f2.pk}" in ver_todas
+
+
+def _lo_marcado(html: str) -> tuple[str, str]:
+    """El renglón de la falta por facturar de la suma de lo marcado y el texto del botón."""
+    falta = elemento(elemento(html, "[data-suma]"), "[data-renglon=falta]")
+    return texto(falta), texto(elemento(html, "[data-ligar-marcadas]"))
+
+
+def test_la_marcada_que_ya_no_se_liga_no_entra_a_la_suma_ni_al_boton(client, c):
+    """F2 ($6,867.20 con IVA) y F4 ($50,158.40), contra una falta de $67,688.32. Cancelada F2 en
+    el SAT, sigue marcada, pero ni la suma ni el botón la cuentan: son los de F4 sola."""
+    las_dos = _lo_marcado(_abrir(client, c, marcadas=[c.f2, c.f4]))
+    assert las_dos == ("falta por facturar $10,662.72", "Ligar 2 facturas")  # control
+    c.e.cancelar_en_el_sat(c.f2)
+
+    html = _abrir(client, c, marcadas=[c.f2, c.f4])
+
+    assert " checked" in etiqueta(elemento(html, f"[data-candidata={c.f2.pk}]"), "[data-casilla]")
+    assert _lo_marcado(html) == ("falta por facturar $17,529.92", "Ligar 1 factura")
+    assert _lo_marcado(html) == _lo_marcado(_abrir(client, c, marcadas=[c.f4]))
+
+
+def test_la_marcada_que_ya_no_se_liga_sigue_marcada_al_tocar_otra_casilla(client, c):
+    """Con F2 cancelada y marcada, Marta marca F4: la respuesta parcial no suma ni compara a F2,
+    como la pantalla, y la dirección que deja la conserva. Al recargar sigue en su lugar, marcada y
+    con su motivo."""
+    c.e.cancelar_en_el_sat(c.f2)
+
+    respuesta = _parcial_de(client, c.marta, c.pe412, marcadas=[c.f2, c.f4])
+
+    parcial = _html(respuesta)
+    assert _lo_marcado(parcial) == ("falta por facturar $17,529.92", "Ligar 1 factura")
+    assert _a_la_vista(parcial) == [3]
+    assert _conceptos(_fila(parcial, 1)) == []
+    assert _conceptos(_fila(parcial, 3))  # control: F4 sí entra
+    direccion = respuesta.headers["HX-Replace-Url"]
+    assert parse_qs(urlsplit(direccion).query) == {"marcada": [str(c.f2.pk), str(c.f4.pk)]}
+    # Las ligas que la respuesta repinta llevan la misma selección.
+    assert f"marcada={c.f2.pk}" in etiqueta(parcial, f"#desplegar-{c.f3.pk}")
+    assert f"marcada={c.f2.pk}" in etiqueta(_tabla(parcial), "[data-ver-todas]")
+    recargada = elemento(_html(client.get(direccion)), f"[data-candidata={c.f2.pk}]")
+    assert " checked" in etiqueta(recargada, "[data-casilla]")
+    assert texto(elemento(recargada, "[data-ya-no-se-liga]")) == (
+        "La factura BV-1302 está cancelada en el SAT: ya no se liga."
+    )
+
+
+def test_la_cancelada_que_se_desmarca_sale_de_la_direccion(client, c):
+    """Control de la anterior: solo se conserva la que sigue marcada."""
+    c.e.cancelar_en_el_sat(c.f2)
+
+    respuesta = _parcial_de(client, c.marta, c.pe412, marcadas=[c.f4], desplegadas=[c.f2])
+
+    assert parse_qs(urlsplit(respuesta.headers["HX-Replace-Url"]).query) == {
+        "marcada": [str(c.f4.pk)]
+    }
 
 
 # Qué líneas se ven: las que tocan las marcadas o las desplegadas, o todas.

@@ -19,6 +19,7 @@ from compras import cuadre, empresas, facturas, proveedores
 from compras.models import Comprobante, Proveedor, TipoDeComprobante
 from compras.tests.ligar_al_pedido import CANCELADA, LIGADA, SIN_CONSULTAR, VIGENTE, Escenario, dia
 from cuentas.acciones import Accion
+from cuentas.tests.montos import MENOS
 from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
 from tests.elementos import elemento, elementos, mensajes, texto
 from tests.envio import a_donde_envia
@@ -299,6 +300,30 @@ def test_la_marcada_que_sale_cancelada_se_queda_marcada_con_su_motivo(client, d,
         assert _marcada(html, d, folio), folio
         assert "data-ya-no-se-liga" not in _candidata(html, d, folio), folio
         assert "data-con-esta-factura" in _candidata(html, d, folio), folio
+
+
+def test_la_marcada_que_sale_cancelada_no_entra_a_la_suma_ni_al_boton(client, d, sat_en_memoria):
+    """«Sin poder ligarse»: la suma y el botón son los de BV-1310 y BV-1311. De $17,400.00 que
+    faltan, menos $6,960.00 y $4,640.00, más NC-21 ($580.00, de BV-1310): $6,380.00. NC-22 acredita
+    a BV-1311 y a BV-1312: con BV-1312 fuera ya no empieza a restar."""
+    client.force_login(d.tomas)
+    las_tres = [d[f] for f in ("BV-1310", "BV-1311", "BV-1312")]
+    antes = elemento(_html(client.get(_pantalla(d.pe412, marcada=las_tres))), "[data-lo-marcado]")
+    sat_en_memoria.responder(d["BV-1312"].uuid, CANCELADO)
+
+    html = _html(_revisar(client, d.tomas, d, follow=True))
+
+    lo_marcado = elemento(html, "[data-lo-marcado]")
+    assert _marcada(html, d, "BV-1312")
+    assert texto(elemento(lo_marcado, "[data-renglon=falta]")) == "falta por facturar $6,380.00"
+    assert texto(elemento(lo_marcado, "[data-renglon=egresos]")) == (
+        f"con el egreso NC-21 de {MENOS}$580.00"
+    )
+    assert texto(elemento(lo_marcado, "[data-ligar-marcadas]")) == "Ligar 2 facturas"
+    # Control: antes de la revisión contaban las tres, con NC-22.
+    assert texto(elemento(antes, "[data-renglon=falta]")) == "falta por facturar $3,248.00"
+    assert "NC-22" in texto(elemento(antes, "[data-renglon=egresos]"))
+    assert texto(elemento(antes, "[data-ligar-marcadas]")) == "Ligar 3 facturas"
 
 
 def test_el_motivo_es_el_mismo_con_el_que_se_rechaza_ligarla(d, sat_en_memoria):

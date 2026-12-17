@@ -463,8 +463,6 @@ def _pantalla_de_ligar(
         desplegadas,
         todas=todas,
         ve_costos=ve_costos,
-        # La marcada que ya no se liga no entra a la comparación, como no entra a la suma.
-        no_se_comparan={pk for pk, motivo in ya_no_se_liga.items() if motivo},
         # «Tomar <número> como SKU», solo a quien liga.
         con_tomar=request.GET if liga else None,
     )
@@ -530,14 +528,7 @@ def _pantalla_de_ligar(
         "se_emitio": _se_emitio(pedido) if ve_costos else None,
         "otras_ligadas": _otras_ligadas(quien, pedido),
         # La suma de lo marcado y el botón, solo a quien liga (que ve costos en la obra).
-        "lo_marcado": _lo_marcado(
-            pedido,
-            [f for f in candidatas if not ya_no_se_liga[f.pk]],
-            marcadas,
-            del_cuadre,
-        )
-        if liga
-        else None,
+        "lo_marcado": _lo_marcado(pedido, candidatas, marcadas, del_cuadre) if liga else None,
         "no_se_ligo": [m.texto for m in motivos],
         "form": form,
         # Lo que se leyó de las cifras al pintar: el envío de ligar la lleva. Solo a quien liga,
@@ -553,14 +544,16 @@ def marcadas_al_ligar(request, pk):
     y la tabla de líneas con la comparación por línea (`tabla_de_la_comparacion`), calculadas con
     todas las marcadas juntas; el navegador solo las pinta. La tabla y las ligas que despliegan
     cada candidata (que llevan la selección) llegan fuera de su lugar (`hx-swap-oob`). Deja la
-    selección en la dirección (`HX-Replace-Url`). Solo a quien liga en la obra del pedido: 403 a
-    quien solo la ve, como a las demás acciones de la pantalla."""
+    selección en la dirección (`HX-Replace-Url`). La marcada que ya no se liga (el SAT la reportó
+    cancelada) sigue en la selección, como en la pantalla, sin entrar a la suma ni a la
+    comparación. Solo a quien liga en la obra del pedido: 403 a quien solo la ve, como a las demás
+    acciones de la pantalla."""
     quien = request.user
     pedido, _ = _pedido_que_se_liga(quien, pk, envia=True)
     ve_costos = puede(quien, Accion.VER_COSTOS, pedido.obra)
-    candidatas = facturas.candidatas(quien, pedido)
     marcadas = set(enviados.enteros(request.GET.getlist("marcada")))
     desplegadas = set(enviados.enteros(request.GET.getlist("desplegada")))
+    candidatas = facturas.candidatas(quien, pedido, marcadas)
     todas = _todas(request.GET)
     respuesta = render(
         request,
@@ -613,15 +606,16 @@ def _lineas_del_pedido(
     *,
     todas: bool,
     ve_costos: bool,
-    no_se_comparan: set[int] | frozenset[int] = frozenset(),
     con_tomar=None,
 ) -> dict:
     """Lo que pinta la tabla de líneas (`compras/_lineas_del_pedido.html`): cada línea con lo que
     dice de ella la comparación por línea, el pie del pedido entero, si tuvo recepciones y la
-    liga «Ver las N líneas del pedido», que lleva la selección entera. Las de `no_se_comparan`
-    (las marcadas que ya no se ligan) no entran a la comparación. Con `con_tomar` (a quien liga:
-    la dirección de la petición, de la que se leen `tomar` y `en`), los «Tomar … como SKU» de
+    liga «Ver las N líneas del pedido», que lleva la selección entera. Las candidatas que ya no
+    se ligan (la marcada que el SAT reportó cancelada: `facturas.ya_no_se_liga`) no entran a la
+    comparación, como no entran a la suma (`_lo_marcado`). Con `con_tomar` (a quien liga: la
+    dirección de la petición, de la que se leen `tomar` y `en`), los «Tomar … como SKU» de
     cada línea y de cada concepto que no está en el pedido (`tomar`), con la selección entera."""
+    no_se_comparan = {f.pk for f in candidatas if facturas.ya_no_se_liga(f)}
     conjunto, solas = tabla_de_la_comparacion.comparar(
         pedido, candidatas, marcadas - no_se_comparan, desplegadas - no_se_comparan
     )
@@ -688,9 +682,11 @@ def _lo_marcado(
     marcadas: set[int],
     del_cuadre: cuadre.Cuadre | None = None,
 ) -> lo_marcado.LoMarcado | None:
-    """Cómo quedaría `pedido` con las candidatas marcadas (None si no hay ninguna), con lo
-    recibido de su cuadre (el de `del_cuadre`, si ya se leyó) y si tuvo recepciones."""
-    elegidas = [f for f in candidatas if f.pk in marcadas]
+    """Cómo quedaría `pedido` con las candidatas marcadas que se ligan (None si no hay
+    ninguna), con lo recibido de su cuadre (el de `del_cuadre`, si ya se leyó) y si tuvo
+    recepciones. La marcada que ya no se liga (`facturas.ya_no_se_liga`) no entra a la suma ni
+    al botón, ni en la pantalla ni en la respuesta parcial de las casillas."""
+    elegidas = [f for f in candidatas if f.pk in marcadas and not facturas.ya_no_se_liga(f)]
     if not elegidas:
         return None
     del_cuadre = del_cuadre or cuadre.de(pedido)
