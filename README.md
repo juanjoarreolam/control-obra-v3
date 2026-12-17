@@ -667,6 +667,13 @@ estatus si no es vigente y, si está por ligar, los pedidos que se le proponen.
   esa factura marcada, desplegada y resaltada, en su ancla, y con el filtro por proveedor si lo
   hay; seguir el enlace no liga nada. Marcar «no es de pedido» avanza a la siguiente que espera, sin pasar por las canceladas
   ni las sustituidas; «Saltar» pasa a ella sin decidir y, si no queda otra que espere, no aparece.
+- **Ligar desde la barra** de «Pedidos por facturar» (ticket #156): las marcadas del pedido elegido
+  se ligan como en «Ligar facturas al pedido» (todas o ninguna, con la huella de las cifras y
+  protegido contra el doble envío, ADR 0032), y se vuelve a la pestaña con el mismo pedido
+  elegido, el mensaje en su lado derecho y sin la barra; si se rechaza, la pestaña se pinta otra
+  vez con la selección, la barra y el motivo de cada factura; el segundo envío vuelve a ella con el
+  aviso. «Revisar estatus» vuelve con la selección y con la barra plegada o desplegada
+  (`?barra=desplegada`), como estaba. Las acciones conservan sus direcciones bajo el pedido.
 - **No es de pedido** (`facturas.marcar`), sin motivo, quien liga en alguna obra; **Regresar a
   por ligar** una marcada, igual. Cada acción guarda quién y cuándo, y queda en el historial de
   cambios. En «Ligadas», el pedido y su obra solo los ve quien abre los pedidos de esa obra; la
