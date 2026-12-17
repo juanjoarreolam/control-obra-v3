@@ -3,10 +3,11 @@
 «Facturas», la bandeja (General): la abre quien edita las compras previas en alguna obra y el
 administrador (`acceso.FACTURAS`). Liga quien las edita en alguna obra; a qué pedidos, lo decide
 `facturas.ligar` por la obra de cada uno. Marca «no es de pedido» y regresa a por ligar quien
-liga en alguna obra; desliga solo quien liga en la obra del pedido. «Saltar» es una liga a la
-siguiente que espera: no cambia nada. «Revisar estatus» en el SAT lo pulsa quien ve el detalle:
-quien abre la bandeja. Cada quien ve en ella solo sus comprobantes (`bandeja.visibles`), y cada
-acción busca el suyo entre ellos: uno que no ve da 404, como uno que no hay, para que la dirección
+liga en alguna obra. «Ligadas» ya no desliga: enlaza a la pantalla «Ligar facturas al pedido» de
+su pedido, a quien la abre. «Saltar» es una liga a la siguiente que espera: no cambia nada.
+«Revisar estatus» en el SAT lo pulsa quien ve el detalle: quien abre la bandeja. Cada quien ve en
+ella solo sus comprobantes (`bandeja.visibles`), y cada acción busca el suyo entre ellos: uno que
+no ve da 404, como uno que no hay, para que la dirección
 no sirva de atajo ni delate que existe. Uno que salió de la app mientras la acción esperaba su
 candado (su proveedor perdió la validación) también da 404 (`_404_si_salio_de_la_app`: ligar,
 marcar, regresar y desligar). «Revisar estatus» no toma candado: si sale mientras se consulta el
@@ -29,7 +30,11 @@ cómo quedaría la falta por facturar si se ligara sola, con los egresos que emp
 («Con esta factura»: `facturas.con_cada_una`), y las candidatas van de la que la deja más cerca de
 cero a la más lejana (`facturas.por_cercania`); a los demás, de la más antigua a la más reciente.
 Las de otra moneda van al final. La selección viaja en la dirección: `marcada` y `desplegada`,
-cada una repetida por factura; las que no son candidatas se ignoran.
+cada una repetida por factura; las que no son candidatas se ignoran. Desligar vive aquí: cada
+ligada, también la que ya no cuenta, lleva su Desligar a quien liga, con el aviso de lo que movería
+(`facturas.al_desligar`, «con lo pagado al» momento en que se pintó), y vuelve aquí con lo que
+quedó; no se protege contra el doble envío (ADR 0032): el segundo dice que ya no está ligada a
+este pedido.
 
 La entrada del script (ADR 0025) sube como «Subir facturas», sin sesión: con el token en la
 cabecera `Authorization: Bearer …`, y contesta en JSON. Un envío sin archivos es la pregunta del
@@ -46,6 +51,7 @@ from django.contrib.auth.decorators import login_not_required
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
@@ -133,7 +139,8 @@ def bandeja(request):
         contexto["saltar"] = bandeja_de_facturas.siguiente(quien, elegida, proveedor)
     if elegida is not None and elegida.pedido_id:
         contexto["abre_el_pedido"] = acceso.PEDIDOS.abre(quien, elegida.pedido.obra)
-        contexto["desliga"] = acceso.FACTURAS.edita(quien, elegida.pedido.obra)
+        # Desligar vive en «Ligar facturas al pedido»: «Ligadas» enlaza a ella, a quien la abre.
+        contexto["abre_la_pantalla"] = acceso.LIGAR_AL_PEDIDO.abre(quien, elegida.pedido.obra)
     return render(request, "compras/facturas.html", contexto)
 
 
@@ -247,6 +254,10 @@ def ligar_facturas(request, pk):
     desplegadas = set(enviados.enteros(request.GET.getlist("desplegada")))
     del_cuadre = cuadre.de(pedido) if ve_costos else None
     del_pedido = lineas_de_varios([pedido])[pedido.pk]
+    ligadas = del_cuadre.facturas if del_cuadre else cuadre.ligadas(pedido)
+    # El aviso de lo que mueve desligar cada una, solo a quien desliga (liga ya incluye ver
+    # costos): «con lo pagado al» momento en que se pinta.
+    al_desligar = facturas.al_desligar(pedido, ligadas) if liga else {}
     contexto = {
         "pedido": pedido,
         "obra": obra,
@@ -255,7 +266,9 @@ def ligar_facturas(request, pk):
         "abre_el_pedido": acceso.PEDIDOS.abre(quien, obra),
         # Los montos del pedido ni siquiera llegan a la plantilla de quien no ve costos.
         "cuadre": del_cuadre,
-        "ligadas": del_cuadre.facturas if del_cuadre else cuadre.ligadas(pedido),
+        "ligadas": ligadas,
+        "con_su_aviso": [(f, al_desligar.get(f.pk)) for f in ligadas],
+        "ahora": timezone.now(),
         "candidatas": [
             _Candidata(
                 factura=f,
@@ -432,24 +445,40 @@ def regresar_factura(request, pk):
 @require_POST
 @_404_si_salio_de_la_app
 def desligar_factura(request, pk):
-    """Desliga una factura de su pedido y vuelve a las ligadas. La desliga quien liga en la obra
-    del pedido: 403 a otro."""
-    acceso.FACTURAS.exigir_en_alguna(request.user, envia=True)
-    factura = get_object_or_404(
-        bandeja_de_facturas.visibles(request.user).select_related("pedido__obra"), pk=pk
-    )
-    if factura.pedido is not None:
-        acceso.FACTURAS.exigir(request.user, factura.pedido.obra, envia=True)
-    proveedor = _proveedor_enviado(request, factura)
+    """Desliga una factura del pedido de la pantalla «Ligar facturas al pedido» desde la que se
+    pulsó (`pedido`, su pk) y vuelve a esa pantalla, con lo que quedó pagado
+    (`facturas.lo_que_quedo`). La desliga quien liga en la obra de ese pedido: 403 a quien la abre
+    sin ligar ahí (y al administrador sin rol), 404 a quien no la abre ni tiene rol en la obra y
+    si el pedido no se liga. La factura, entre las que ve en la bandeja (404 si no). Si ya no está
+    ligada a ese pedido, lo dice sin tocar nada (`facturas.desligar`): también el segundo envío,
+    que no se protege contra el doble envío (ADR 0032)."""
+    pedido = _pedido_de_la_pantalla(request.user, request.POST.get("pedido"))
+    acceso.LIGAR_AL_PEDIDO.exigir(request.user, pedido.obra, envia=True)
+    factura = get_object_or_404(bandeja_de_facturas.visibles(request.user), pk=pk)
+    folio = factura.folio_mostrado
     try:
-        facturas.desligar(request.user, factura)
+        facturas.desligar(request.user, factura, pedido)
     except facturas.FacturaRechazada as rechazo:
         messages.error(request, str(rechazo))
     else:
-        messages.success(
-            request, f"Desligaste la factura {factura.folio_mostrado} del {factura.pedido}."
-        )
-    return redirect(_en_la_bandeja(factura, "ligadas", proveedor=proveedor))
+        messages.success(request, f"Desligaste {folio}: {facturas.lo_que_quedo(pedido)}")
+    return redirect("compras:ligar_facturas", pedido.pk)
+
+
+def _pedido_de_la_pantalla(quien, enviado: str | None) -> Pedido:
+    """El pedido de la pantalla «Ligar facturas al pedido» desde la que se envía, con su obra: 404
+    si no hay, si no se liga (ni emitido ni cerrado) o si `quien` no abre esa pantalla ni tiene
+    rol en su obra, como al pintarla (`ligar_facturas`)."""
+    pedido = enviados.elegido(
+        Pedido.objects.select_related("obra").filter(estado__in=facturas.PEDIDOS_QUE_SE_LIGAN),
+        enviado,
+    )
+    if pedido is None or (
+        not acceso.LIGAR_AL_PEDIDO.abre(quien, pedido.obra)
+        and not puede(quien, Accion.VER_OBRA, pedido.obra)
+    ):
+        raise Http404
+    return pedido
 
 
 @require_POST

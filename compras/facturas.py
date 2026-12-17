@@ -65,7 +65,9 @@ sustituida (`cuadre.ya_no_cuenta`) sigue donde estaba, pero no cuenta en el cuad
     ligar(quien, factura, pedido)               # `FacturaRechazada` si no se puede
     marcar(quien, factura)                      # «no es de pedido», sin motivo
     regresar(quien, factura)                    # una marcada, a por ligar
-    desligar(quien, factura)                    # una ligada, a por ligar
+    desligar(quien, factura, pedido)            # una ligada a `pedido`, a por ligar
+    al_desligar(pedido, ligadas) -> {factura_pk: AlDesligar}  # lo que movería desligar cada
+                                                # una: el aviso antes de confirmar
     del_pedido_cancelado(quien, pedido) -> [Comprobante]  # sus ligadas, a por ligar; la llama
                                                 # `pedidos.cancelar`
 
@@ -86,9 +88,12 @@ cambiar nada. Si salió de la app (su proveedor perdió la validación: `proveed
 acción esperaba su candado, ligar, marcar, regresar y desligar lanzan `Comprobante.DoesNotExist`
 sin cambiar nada. Ligar y marcar guardan quién y cuándo; regresar y desligar la dejan por ligar, sin
 pedido ni decisión. Todas quedan en el historial de cambios. Desliga solo quien liga en la obra
-del pedido; quién marca y regresa (quien liga en alguna obra) lo decide la vista.
+del pedido, desde su pantalla: desligar recibe ese pedido y rechaza la que ya no está ligada a él
+(el segundo envío, o la que se ligó a otro), sin nombrar el otro; quién marca y regresa (quien
+liga en alguna obra) lo decide la vista.
 """
 
+import datetime
 import io
 import lzma
 import zipfile
@@ -107,7 +112,7 @@ from django.utils import timezone
 import archivos
 from archivos import turno
 from cfdi import estatus, lector
-from compras import acceso, bandeja, cuadre, pedidos, proveedores, rfc
+from compras import acceso, bandeja, cuadre, pedidos, por_pagar, proveedores, rfc
 from compras.models import (
     CfdiRelacionado,
     Comprobante,
@@ -123,6 +128,7 @@ from compras.models import (
     TipoDeComprobante,
 )
 from cuentas import historial
+from cuentas.pesos import pesos
 
 # Dónde quedan los XML originales en el bucket.
 PREFIJO = "facturas/"
@@ -810,22 +816,31 @@ def regresar(quien, factura: Comprobante) -> None:
 
 
 @transaction.atomic
-def desligar(quien, factura: Comprobante) -> None:
-    """Regresa a por ligar una factura ligada, y lo ya facturado de su pedido baja; queda en el
-    historial de cambios. `FacturaRechazada`, sin cambiar nada, si quien desliga no liga en la
-    obra del pedido.
+def desligar(quien, factura: Comprobante, pedido: Pedido) -> None:
+    """Regresa a por ligar una factura ligada a `pedido`, el de la pantalla desde la que se
+    desliga, y lo ya facturado de ese pedido baja; queda en el historial de cambios.
+    `FacturaRechazada`, sin cambiar nada, si ya no está ligada a `pedido` (ya se desligó, o la
+    ligaron a otro entre un envío y otro: el motivo no nombra ese otro pedido ni su obra) o si
+    quien desliga no liga en su obra. No compara las cifras con las que se vieron al pintar.
 
-    Bloquea el pedido de ahora (primero, ADR 0010) y luego la factura."""
-    pedido = Pedido.objects.filter(facturas=factura.pk).first()
-    if pedido is not None:
-        pedidos.bloquear(pedido)
+    Bloquea el pedido de ahora de la factura (primero, ADR 0010) y luego la factura, y compara
+    ese pedido con `pedido`."""
+    de_ahora = Pedido.objects.filter(facturas=factura.pk).first()
+    if de_ahora is not None:
+        pedidos.bloquear(de_ahora)
     factura = _bloquear(factura)
-    _exigir_que_este(factura, SituacionDeLaFactura.LIGADA)
-    if pedido is None or factura.pedido_id != pedido.pk:  # la ligaron a otro mientras tanto
+    if factura.tipo != TipoDeComprobante.FACTURA:
+        raise FacturaRechazada(f"El comprobante {factura.folio_mostrado} no es una factura.")
+    if factura.situacion != SituacionDeLaFactura.LIGADA or factura.pedido_id != pedido.pk:
+        raise FacturaRechazada(
+            f"La factura {factura.folio_mostrado} ya no está ligada a este pedido."
+        )
+    if de_ahora is None or de_ahora.pk != pedido.pk:  # la ligaron a él mientras esperaba
         raise FacturaRechazada(
             f"La factura {factura.folio_mostrado} cambió de pedido mientras la "
             "desligabas: vuelve a intentarlo."
         )
+    pedido = de_ahora
     if not acceso.LIGAN_FACTURAS.en(quien, pedido.obra):
         raise FacturaRechazada(f"No puedes desligar facturas de los pedidos de {pedido.obra}.")
     _por_ligar(factura)
@@ -835,6 +850,118 @@ def desligar(quien, factura: Comprobante) -> None:
         f"{pedido} de {pedido.obra}.",
         detalle={"factura": factura.pk, "uuid": factura.uuid, "pedido": pedido.pk},
     )
+
+
+@dataclass(frozen=True)
+class LoPagado:
+    """Cómo quedaría lo pagado de uno de los documentos de lo por pagar de un pedido
+    (`por_pagar.Documento`: una factura que sigue ligada, o lo por facturar) al desligar otra
+    factura, junto a cómo está hoy."""
+
+    documento: por_pagar.Documento  # como quedaría
+    hoy: por_pagar.Documento | None  # como está hoy; None, si hoy no lo hay (lo por facturar)
+
+    @property
+    def clave(self) -> str:
+        """Su marca en la pantalla: el pk de la factura, o «por_facturar»."""
+        factura = self.documento.factura
+        return "por_facturar" if factura is None else str(factura.pk)
+
+    @property
+    def nombre(self) -> str:
+        """«CV-1105», o «Lo por facturar ($40,159.20)»."""
+        factura = self.documento.factura
+        if factura is None:
+            return f"Lo por facturar ({pesos(self.documento.cobra)})"
+        return factura.folio_mostrado
+
+    @property
+    def como_queda(self) -> str:
+        return como_va(self.documento)
+
+    @property
+    def como_esta(self) -> str | None:
+        """Cómo está hoy, solo si cambia."""
+        if self.hoy is None or como_va(self.hoy) == self.como_queda:
+            return None
+        return como_va(self.hoy)
+
+
+@dataclass(frozen=True)
+class AlDesligar:
+    """Lo que movería desligar una ligada de su pedido (`al_desligar`): el aviso antes de
+    confirmar."""
+
+    factura: Comprobante
+    # Las fechas que contabilidad le puso en Pagos y que se borrarían: (cuál, el día).
+    fechas: list[tuple[str, datetime.date]]
+    # Los egresos que hoy restan y ya no restarían (`cuadre.ComoQuedaria.dejan_de_restar`).
+    dejan_de_restar: list[cuadre.EgresoQueCambia]
+    # Lo pagado, aplicado otra vez de la más antigua a la más nueva (ADR 0029): cada factura que
+    # seguiría ligada y contaría, y lo por facturar.
+    pagado: list[LoPagado]
+    a_favor: Decimal
+
+
+def al_desligar(pedido: Pedido, ligadas: list[Comprobante]) -> dict[int, AlDesligar]:
+    """Lo que movería desligar cada una de `ligadas` (las de `pedido`), por su pk, sin escribir
+    nada: cómo quedaría el pedido sin ella (`cuadre.como_quedarian`, en un solo lote) y lo por
+    pagar de lo que contaría entonces (`por_pagar.de_supuestos`), contra lo por pagar de hoy.
+    También de las que ya no cuentan: su aviso no mueve lo pagado. Un número fijo de consultas,
+    sean cuantas sean."""
+    if not ligadas:
+        return {}
+    supuestos = {f.pk: cuadre.Supuesto(pedido, menos=[f]) for f in ligadas}
+    quedarian = cuadre.como_quedarian(supuestos.values())
+    despues = por_pagar.de_supuestos(
+        pedido, {pk: quedarian[s].que_cuentan for pk, s in supuestos.items()}
+    )
+    hoy = {_de_cual(d): d for d in por_pagar.de(pedido).documentos}
+    return {
+        f.pk: AlDesligar(
+            factura=f,
+            fechas=[
+                (cual, dia)
+                for cual, dia in (
+                    ("el vencimiento", f.vencimiento_puesto),
+                    ("la fecha programada", f.programada_puesta),
+                )
+                if dia is not None
+            ],
+            dejan_de_restar=quedarian[supuestos[f.pk]].dejan_de_restar,
+            pagado=[LoPagado(d, hoy.get(_de_cual(d))) for d in despues[f.pk].documentos],
+            a_favor=despues[f.pk].a_favor,
+        )
+        for f in ligadas
+    }
+
+
+def lo_que_quedo(pedido: Pedido) -> str:
+    """Cómo quedó lo pagado de `pedido` tras desligarle una factura, para el mensaje: los
+    documentos pagados en parte y el saldo a favor («CV-1105 quedó pagada en parte por $3,119.40;
+    saldo a favor $0.00»). Lo lee de la base: es lo que pasó de verdad."""
+    suyo = por_pagar.de(pedido)
+    en_parte = [
+        f"{'lo por facturar' if d.factura is None else d.factura.folio_mostrado} quedó {como_va(d)}"
+        for d in suyo.documentos
+        if 0 < d.pagado < d.cobra
+    ]
+    return "; ".join([*en_parte, f"saldo a favor {pesos(suyo.a_favor)}"])
+
+
+def como_va(documento: por_pagar.Documento) -> str:
+    """«pagada», «pagada en parte por $3,119.40» o «sin pago»; de lo por facturar, «pagado»."""
+    a = "o" if documento.factura is None else "a"
+    if documento.pagado <= 0:
+        return "sin pago" if documento.cobra > 0 else "sin nada que pagar"
+    if documento.saldo > 0:
+        return f"pagad{a} en parte por {pesos(documento.pagado)}"
+    return f"pagad{a}"
+
+
+def _de_cual(documento: por_pagar.Documento) -> int | None:
+    """El pk de la factura del documento; None, lo por facturar."""
+    return None if documento.factura is None else documento.factura.pk
 
 
 def del_pedido_cancelado(quien, pedido: Pedido) -> list[Comprobante]:

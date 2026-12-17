@@ -175,7 +175,7 @@
     </div>
     {% if ligadas %}
       <ul class="historial">
-        {% for f in ligadas %}
+        {% for f, aviso in con_su_aviso %}
           <li data-ligada="{{ f.pk }}">
             <span class="folio" data-folio>{{ f.folio_mostrado }}</span>
             · <span data-fecha>{{ f.fecha_emision|date:"j M Y" }}</span>
@@ -184,6 +184,7 @@
             {% if f.sustituida %}<span class="etiqueta etiqueta--cancelada" data-marca="sustituida">Sustituida: no cuenta</span>{% endif %}
             {% if not f.moneda|en_pesos %}<span class="etiqueta etiqueta--pendiente" data-marca="otra_moneda">En {{ f.moneda }}: no se suma</span>{% endif %}
             {% if not f.cancelado and not f.estatus_sin_novedad %}<span data-estatus>{% include "compras/_estatus_en_el_sat.html" with estatus=f.estatus cancelado=f.cancelado sin_novedad=f.estatus_sin_novedad %}</span>{% endif %}
+            {% if aviso %}{% include "compras/_desligar_del_pedido.html" %}{% endif %}
           </li>
         {% endfor %}
       </ul>
