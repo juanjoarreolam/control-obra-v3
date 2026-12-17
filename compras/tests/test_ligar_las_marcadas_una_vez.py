@@ -174,7 +174,9 @@ def test_un_envio_rechazado_no_gasta_el_formulario(client, e, sat_en_memoria):
     # Tomás manda otra vez la pantalla repintada, con el mismo token: BV-1312 ya no va marcada.
     otra_vez = como_datos(lo_que_manda(rechazo.content.decode(), PROTEGIDO))
     assert otra_vez["token"] == envio["token"]
-    assert otra_vez["marcada"] == [str(e.facturas["BV-1311"].pk), str(e.facturas["BV-1310"].pk)]
+    assert sorted(otra_vez["marcada"]) == sorted(
+        str(e.facturas[f].pk) for f in ("BV-1311", "BV-1310")
+    )
     respuesta = _ligar(client, e.pe412, otra_vez)
 
     assert _situaciones(e, "BV-1311", "BV-1310", "BV-1312") == [LIGADA, LIGADA, POR_LIGAR]

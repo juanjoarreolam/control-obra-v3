@@ -92,6 +92,12 @@ def _marcada(respuesta, factura) -> bool:
     return " checked" in etiqueta(_candidata(respuesta, factura), "[data-casilla]")
 
 
+def _pks(e, *folios) -> list[str]:
+    """Los pk de las facturas de `folios`, como viajan en el formulario y en orden: el de las
+    candidatas en la pantalla no importa aquí."""
+    return sorted(str(e.facturas[f].pk) for f in folios)
+
+
 def _lo_que_manda(respuesta) -> dict[str, list[str]]:
     """Lo que manda el formulario de ligar que pintó `respuesta`, como lo dejó la pantalla."""
     return como_datos(lo_que_manda(respuesta.content.decode(), PROTEGIDO))
@@ -286,10 +292,7 @@ def test_una_cancelada_entre_pintar_y_ligar_no_deja_ligar_ninguna(client, e, sat
     assert _motivos(respuesta) == ["La factura BV-1312 está cancelada en el SAT: ya no se liga."]
     assert _marcada(respuesta, e.facturas["BV-1311"])
     assert _marcada(respuesta, e.facturas["BV-1310"])
-    assert _marcadas_que_viajan(respuesta) == [
-        str(e.facturas["BV-1311"].pk),
-        str(e.facturas["BV-1310"].pk),
-    ]
+    assert sorted(_marcadas_que_viajan(respuesta)) == _pks(e, "BV-1311", "BV-1310")
     assert _ligo() == []
     # Las ligadas de PE-412 no cambiaron.
     assert "las cifras cambiaron" not in respuesta.content.decode().lower()
@@ -567,7 +570,7 @@ def test_quien_no_ve_el_pedido_recibe_404(client, e):
 def test_el_formulario_de_ligar_lleva_la_seleccion_la_huella_y_el_token(client, e):
     envio = _abierta(client, e, e.tomas, e.pe412, "BV-1311", "BV-1310")
 
-    assert envio["marcada"] == [str(e.facturas["BV-1311"].pk), str(e.facturas["BV-1310"].pk)]
+    assert sorted(envio["marcada"]) == _pks(e, "BV-1311", "BV-1310")
     assert envio["huella"] == [f"facturas:{e.facturas['BV-1300'].pk};egresos:;total:23200.00"]
     assert len(envio["token"]) == 1
 
