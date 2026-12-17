@@ -226,7 +226,7 @@
                             <td data-etiqueta="Total" class="numero">${{ p.total|floatformat:"2g" }}</td>
                             <td data-etiqueta="Ya facturado" class="numero">${{ p.ya_facturado|floatformat:"2g" }}</td>
                             <td data-etiqueta="Falta facturar" class="numero" data-falta-facturar><strong>{{ p.falta_facturar|pesos }}</strong></td>
-                            <td data-etiqueta="Con esta factura" class="bandeja__ajuste bandeja__ajuste--{{ p.como }}" data-con-esta-factura>{% if p.como == "igual" %}igual a lo que falta por facturar{% elif p.como == "parcial" %}parcial: faltarían ${{ p.cuanto|floatformat:"2g" }} por facturar{% elif p.como == "rebasa" %}rebasa por ${{ p.cuanto|floatformat:"2g" }}{% else %}en {{ f.moneda }}: no se compara{% endif %}</td>
+                            <td data-etiqueta="Con esta factura" class="bandeja__ajuste bandeja__ajuste--{{ p.como }}" data-con-esta-factura>{% if p.con_esta %}{{ p.con_esta.leyenda_de_la_tabla }}{% else %}en {{ f.moneda }}: no se compara{% endif %}</td>
                           </tr>
                         {% endfor %}
                       </tbody>

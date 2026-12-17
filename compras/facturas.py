@@ -1327,23 +1327,33 @@ _AJUSTE = {
 
 @dataclass(frozen=True)
 class Propuesto:
-    """Un pedido al que se puede ligar la factura y cómo quedaría con ella (`como`); una factura
-    que no es en pesos no se compara: sin `diferencia`."""
+    """Un pedido al que se puede ligar la factura y cómo quedaría con ella sola (`con_esta`, sin
+    los egresos que empezarían a restar: la tabla no los cuenta); una factura que no es en pesos
+    no se compara: sin `con_esta`."""
 
     pedido: Pedido
     total: Decimal  # con IVA, de lo que sigue pedido
     ya_facturado: Decimal
-    como: Ajuste
-    diferencia: Decimal | None  # el importe con IVA de la factura menos lo que falta facturar
+    con_esta: "ConEstaFactura | None"
 
     @property
     def falta_facturar(self) -> Decimal:
         return self.total - self.ya_facturado
 
     @property
+    def como(self) -> Ajuste:
+        return Ajuste.OTRA_MONEDA if self.con_esta is None else self.con_esta.como
+
+    @property
+    def diferencia(self) -> Decimal | None:
+        """El importe con IVA de la factura menos lo que falta facturar: la falta que quedaría, con
+        el signo al revés."""
+        return None if self.con_esta is None else -self.con_esta.falta_por_facturar
+
+    @property
     def cuanto(self) -> Decimal | None:
         """La diferencia sin signo: lo que aún faltaría facturar, o en cuánto rebasa."""
-        return None if self.diferencia is None else abs(self.diferencia)
+        return None if self.con_esta is None else self.con_esta.cuanto
 
 
 @dataclass(frozen=True)
@@ -1444,11 +1454,23 @@ class ConEstaFactura:
     def leyenda(self) -> str:
         """«igual», «parcial: faltarían $X» o «rebasa por $X»: lo que dicen su fila y «También
         encaja en…»."""
+        return self._leyenda(de_la_tabla=False)
+
+    @property
+    def leyenda_de_la_tabla(self) -> str:
+        """«igual a lo que falta por facturar», «parcial: faltarían $X por facturar» o «rebasa por
+        $X»: la de la tabla «Pedidos a {proveedor}» del detalle de una factura, que dice contra qué
+        y conserva la de antes de la pantalla de ligar (#146)."""
+        return self._leyenda(de_la_tabla=True)
+
+    def _leyenda(self, *, de_la_tabla: bool) -> str:
+        """Las dos leyendas, de una sola regla."""
         match self.como:
             case Ajuste.IGUAL:
-                return "igual"
+                return "igual a lo que falta por facturar" if de_la_tabla else "igual"
             case Ajuste.PARCIAL:
-                return f"parcial: faltarían {pesos(self.cuanto)}"
+                por_facturar = " por facturar" if de_la_tabla else ""
+                return f"parcial: faltarían {pesos(self.cuanto)}{por_facturar}"
             case _:
                 return f"rebasa por {pesos(self.cuanto)}"
 
@@ -1629,8 +1651,6 @@ def ligadas_a_otros_pedidos(pedido: Pedido) -> list[Comprobante]:
 def _propuesto(factura: Comprobante, pedido: Pedido, ya_facturado: Decimal) -> Propuesto:
     total = pedido.total
     if factura.moneda != cuadre.PESOS:
-        return Propuesto(pedido, total, ya_facturado, Ajuste.OTRA_MONEDA, None)
-    diferencia = factura.importe_con_iva - (total - ya_facturado)
-    # Lo que aún faltaría facturar con ella es la diferencia con el signo al revés.
-    como = _AJUSTE[cuadre.como_queda(-diferencia)]
-    return Propuesto(pedido, total, ya_facturado, como, diferencia)
+        return Propuesto(pedido, total, ya_facturado, None)
+    quedaria = total - ya_facturado - factura.importe_con_iva
+    return Propuesto(pedido, total, ya_facturado, ConEstaFactura(quedaria, [], []))
