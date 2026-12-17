@@ -354,7 +354,9 @@ def test_la_marcada_que_ya_estaba_cancelada_al_pulsar_sigue_marcada_y_se_vuelve_
 def _ligar(client, d, *folios):
     """Abre la pantalla de PE-412 con `folios` marcadas y pulsa el botón de ligar (#137)."""
     client.force_login(d.tomas)
-    envio = envio_al_abrir(client, _pantalla(d.pe412, marcada=[d[f] for f in folios]))
+    envio = envio_al_abrir(
+        client, _pantalla(d.pe412, marcada=[d[f] for f in folios]), boton="[data-ligar-marcadas]"
+    )
     return client.post(reverse("compras:ligar_facturas", args=[d.pe412.pk]), envio, follow=True)
 
 

@@ -119,7 +119,7 @@ def _ligar_facturas_rechazada(request):
     client = request.getfixturevalue("client")
     e = escenario()
     client.force_login(e.tomas)
-    envio = envio_al_abrir(client, _ligar_con_bv_1311(e))
+    envio = envio_al_abrir(client, _ligar_con_bv_1311(e), boton="[data-ligar-marcadas]")
     del envio["huella"]
     return client.post(reverse("compras:ligar_facturas", args=[e.pe412.pk]), envio)
 

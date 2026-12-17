@@ -84,12 +84,14 @@
         <h2 id="candidatas">Facturas por ligar de {{ pedido.proveedor }} <span class="seccion__cuenta">{{ candidatas|length }}</span></h2>
       </div>
       {% if liga %}
-        <form method="post" action="{% url 'compras:ligar_facturas' pedido.pk %}" hx-get="{% url 'compras:marcadas_al_ligar' pedido.pk %}" hx-trigger="change" hx-target="#lo-marcado" hx-params="marcada,desplegada,lineas" data-enviar-una-vez data-seleccion data-ligar-las-marcadas>
+        <form method="post" action="{% url 'compras:ligar_facturas' pedido.pk %}" hx-get="{% url 'compras:marcadas_al_ligar' pedido.pk %}" hx-trigger="change" hx-target="#lo-marcado" hx-params="marcada,desplegada,lineas" data-enviar-una-vez data-seleccion>
           {% csrf_token %}
           {{ form.token }}
           <input type="hidden" name="huella" value="{{ huella }}">
           {% for pk in desplegadas %}<input type="hidden" name="desplegada" value="{{ pk }}">{% endfor %}
           {% if todas %}<input type="hidden" name="lineas" value="todas">{% endif %}
+          {% comment %}Enter con el foco en una casilla envía el formulario con su primer botón de envío. Es este, que no se ve: compara las marcadas, como «Comparar las marcadas», y no liga.{% endcomment %}
+          <button type="submit" formaction="{% url 'compras:comparar_las_marcadas' pedido.pk %}" hidden data-al-pulsar-enter></button>
       {% endif %}
       {% if se_parecen %}
         <ul class="historial ligar__candidatas" data-se-parecen>

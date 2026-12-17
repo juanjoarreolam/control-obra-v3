@@ -54,7 +54,7 @@ def _cliente(quien) -> Client:
 
 def _abierta(cliente, e, pedido, *folios) -> dict[str, list[str]]:
     seleccion = urlencode([("marcada", e.facturas[f].pk) for f in folios])
-    return envio_al_abrir(cliente, f"{_url(pedido)}?{seleccion}")
+    return envio_al_abrir(cliente, f"{_url(pedido)}?{seleccion}", boton="[data-ligar-marcadas]")
 
 
 def _pedido_de(e, *folios) -> dict[str, int | None]:

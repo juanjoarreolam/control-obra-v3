@@ -738,7 +738,8 @@ def test_con_las_12_a_la_vista_un_rechazo_de_ligar_no_pliega_la_tabla(client, c)
     """El envío de ligar sale del mismo formulario: lleva `lineas=todas`, y la pantalla que
     vuelve con el rechazo (aquí, sin la huella de las cifras) sigue con todas a la vista."""
     for todas, a_la_vista in ((True, list(range(1, 13))), (False, [3])):
-        envio = como_datos(lo_que_manda(_abrir(client, c, marcadas=[c.f4], todas=todas), PROTEGIDO))
+        pantalla = _abrir(client, c, marcadas=[c.f4], todas=todas)
+        envio = como_datos(lo_que_manda(pantalla, PROTEGIDO, "[data-ligar-marcadas]"))
         del envio["huella"]
 
         rechazo = client.post(reverse("compras:ligar_facturas", args=[c.pe412.pk]), envio)

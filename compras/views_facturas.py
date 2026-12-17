@@ -55,7 +55,12 @@ al SAT sin transacción, candados ni turno, y vuelve a la pantalla con la selecc
 Las casillas van en un solo formulario, que envía por POST las marcadas en ese momento con el botón
 que se pulse: el de ligar (el de la suma de lo marcado, el único de la pantalla), «Revisar estatus
 de las marcadas» o «Comparar las marcadas» (`comparar_las_marcadas`), que solo vuelve con la
-selección en la dirección: es lo que da la suma sin JavaScript. Con «Ver las N líneas del pedido»
+selección en la dirección: es lo que da la suma sin JavaScript. El botón de ligar lleva consigo las
+marcadas con que se pintó (`del_boton`): si las casillas que llegan no son esas (se marcó o se
+desmarcó sin que nada lo repintara: sin JavaScript, o con la respuesta parcial fallida o en
+camino), no se liga ninguna y la pantalla se repinta con la selección que llegó, su suma y su
+botón; nunca se liga un conjunto distinto del que decía. Enter en una casilla envía el formulario
+con su primer botón, que no se ve y compara: tampoco liga. Con «Ver las N líneas del pedido»
 abierto, la selección que viaja lleva `lineas=todas`.
 A quien liga, cada línea de la tabla de la comparación lleva sus «Tomar <número> como SKU», y
 cada concepto «no está en el pedido», la lista de las líneas sin SKU. Pulsar «Tomar» repinta la
@@ -265,6 +270,13 @@ class _SeleccionEnPantalla:
         """Las marcadas que se ligan: las de la suma, el botón y la comparación por línea."""
         return [f for f in self.marcadas if f.pk not in self.ya_no_se_ligan]
 
+    @property
+    def del_boton(self) -> str:
+        """Lo que lleva consigo el botón de ligar que sale de este pintado (`del_boton`): los pk
+        de las casillas marcadas, separados por comas. También el de la que ya no se liga, que no
+        entra a su suma: su casilla viaja marcada, y al pulsarlo se rechaza con su motivo."""
+        return ",".join(str(f.pk) for f in self.marcadas)
+
     def pares(self) -> list[tuple[str, object]]:
         """Los pares de la dirección de la selección, para los formularios que la llevan."""
         return self.seleccion.pares(self.candidatas)
@@ -393,6 +405,12 @@ def _se_emitio(pedido: Pedido) -> Decimal | None:
 # las leyendas y los resúmenes) se recalcula en cada repintado.
 LAS_CIFRAS_CAMBIARON = "Las cifras cambiaron: se reordenaron las candidatas."
 
+# El envío de ligar trae unas casillas y el botón que se pulsó decía otras.
+LO_MARCADO_CAMBIO = (
+    "Lo marcado no era lo que decía el botón: no se ligó ninguna. "
+    "Revisa la suma y vuelve a pulsar el botón."
+)
+
 # El resto del mensaje del segundo envío del formulario de ligar (`doble_envio.informar`).
 _OTRAS_FACTURAS = "no se ligaron otras facturas. Para ligar otras, abre la pantalla de nuevo."
 
@@ -414,7 +432,12 @@ def ligar_facturas(request, pk):
     antes de nada más pregunta si su formulario ya se envió; si sí, lo dice y vuelve a la pantalla
     del pedido. Si liga, vuelve a ella con el mensaje de cómo quedó la falta por facturar. Si no,
     se repinta con las cifras de ahora, la selección y el motivo de cada factura, y lo dice si
-    las cifras cambiaron; antes de mostrar el rechazo vuelve a preguntar."""
+    las cifras cambiaron; antes de mostrar el rechazo vuelve a preguntar.
+
+    Solo liga el conjunto que decía el botón que se pulsó (`del_boton`, las marcadas con que se
+    pintó): si las casillas que llegan son otras, o el envío no trae el botón, no llama a
+    `ligar_varias`, lo dice (`LO_MARCADO_CAMBIO`) y repinta la pantalla con la selección que
+    llegó, sin gastar el formulario."""
     quien = request.user
     envia = request.method == "POST"
     pedido, liga = _pedido_que_se_liga(quien, pk, envia=envia)
@@ -437,8 +460,11 @@ def _ligar_las_marcadas(request, pedido: Pedido):
     form = doble_envio.ConToken(request.POST)
     marcadas = enviados.enteros(request.POST.getlist("marcada"))
     rechazo = None
+    decia_otra_cosa = False
     if isinstance(enviado, doble_envio.Caduco):
         form.add_error(None, str(enviado))  # el token es de otro formulario: no se liga nada
+    elif set(marcadas) != _las_del_boton(request.POST):
+        decia_otra_cosa = True  # no se liga un conjunto distinto del que decía el botón
     elif form.is_valid():
         try:
             ligadas = facturas.ligar_varias(
@@ -462,6 +488,8 @@ def _ligar_las_marcadas(request, pedido: Pedido):
         return _ya_se_habian_ligado(request, pedido)
     if rechazo is not None and rechazo.cifras_cambiaron:
         messages.warning(request, LAS_CIFRAS_CAMBIARON)
+    if decia_otra_cosa:
+        messages.warning(request, LO_MARCADO_CAMBIO)
     return _pantalla_de_ligar(
         request,
         pedido,
@@ -470,6 +498,13 @@ def _ligar_las_marcadas(request, pedido: Pedido):
         form=form,
         rechazo=rechazo,
     )
+
+
+def _las_del_boton(enviado) -> set[int]:
+    """Las marcadas con que se pintó el botón de ligar que se pulsó (`del_boton`, que escribe
+    `_SeleccionEnPantalla.del_boton`): las que su texto y su suma decían. Vacío si el envío no
+    trae el botón: no lo pulsó nadie (Enter en una casilla, por ejemplo)."""
+    return set(enviados.enteros(enviado.get("del_boton", "").split(",")))
 
 
 def _preguntar(request, pedido: Pedido):
@@ -604,6 +639,7 @@ def _pantalla_de_ligar(
         )
         if liga
         else None,
+        "del_boton": en_pantalla.del_boton,
         "no_se_ligo": [m.texto for m in motivos],
         "form": form,
         # Lo que se leyó de las cifras al pintar: el envío de ligar la lleva. Solo a quien liga,
@@ -639,6 +675,7 @@ def marcadas_al_ligar(request, pk):
             "lo_marcado": _lo_marcado(
                 pedido, en_pantalla, tuvo_recepciones=lineas["tuvo_recepciones"]
             ),
+            "del_boton": en_pantalla.del_boton,
             **lineas,
             "desplegar": [
                 (
