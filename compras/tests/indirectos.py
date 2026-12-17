@@ -1,7 +1,7 @@
 """Los artículos de indirectos (spec #36, ticket #52) con los datos de los casos del ticket.
 
-Todo es de Arboleda (`utiles.arboleda`): el sintético, con la bolsa de la obra en $374.40288 (la
-pantalla dice $374.40) y el umbral de autorización en $50,000.00. El residente R pide:
+Todo es de Arboleda (`utiles.arboleda`): el sintético, con la bolsa de la obra en $374.40 (al
+centavo, de 374.40288) y el umbral de autorización en $50,000.00. El residente R pide:
 
     B-1 Guantes de carnaza     bolsa de la obra      12 par   Cemex a $10.00, sin IVA     $120.00
     B-2 Garrafones de agua     bolsa de indirectos   20 pza   Cemex a $35.00              $700.00

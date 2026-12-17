@@ -151,7 +151,7 @@ from presupuesto.models import Insumo
 CERO = Decimal(0)
 _DIEZ_DECIMALES = Decimal("1E-10")  # del costo y el promedio; las cantidades, el valor
 _SIN_LOTE = object()  # centinela: el llamador no escribió `lote=`
-# Cantidad × costo (o precio) sin redondear: también lo usa `compras.recepciones`.
+# Cantidad × costo sin redondear.
 IMPORTE = DecimalField(max_digits=52, decimal_places=20)
 
 

@@ -40,7 +40,11 @@ pytestmark = pytest.mark.django_db
 FOTO = b"\xff\xd8\xff remision 842"
 RECEPCION_REGISTRADA = "Recepción del pedido CA-12 registrada."
 NADA_ESCRITO = "Anota cuánto llegó de al menos un insumo."
-DEVOLUCION_REGISTRADA = "Devolución registrada: lo devuelto volvió a quedar por pedir."
+# Por insumo, en el orden de la pantalla del pedido: por su clave, MAT-ARE antes que MAT-CEM.
+DEVOLUCION_REGISTRADA = (
+    "Devolución registrada: volvieron a quedar por pedir 0.2 m3 de «Arena»; volvieron a quedar "
+    "por pedir 3 bulto de «Cemento gris»."
+)
 
 
 @pytest.fixture

@@ -1,5 +1,6 @@
-"""Lo recibido de los pedidos de una obra a una fecha, valuado al precio del pedido sin IVA y
-separado en lo de requisición y lo de la bolsa, menos lo devuelto al proveedor (#240, ADR 0016).
+"""Lo recibido de los artículos de la bolsa de una obra a una fecha, menos lo devuelto al proveedor,
+contado como lo pedido: por renglón del pedido, al precio sin IVA y al centavo (#240, ADR 0016,
+spec #94). Lo de requisición no entra: lo valúa el almacén (`test_lo_comprado_del_almacen`).
 
 Mismo pedido que en `test_recepciones`: cemento requisitado para «Muros» del Edificio 1 y pedido
 en kilos («1 kilo = 0.02 bulto»).
@@ -10,7 +11,6 @@ from decimal import Decimal as D
 
 import pytest
 
-from almacen import libro
 from compras import bolsa, cotizaciones, devoluciones, pedidos, recepciones
 from compras.cotizaciones import Precio
 from compras.tests import test_recepciones as base
@@ -48,9 +48,7 @@ def _guantes(g, proveedor, empresa):
     )
 
 
-def test_lo_recibido_se_valua_sin_iva_y_se_separa_en_requisicion_y_bolsa(
-    g, almacenista, cemex, robledo, foto
-):
+def test_lo_de_requisicion_no_suma_a_lo_recibido_de_la_bolsa(g, almacenista, cemex, robledo, foto):
     cemento = base.pedido_de_cemento_en_kilos(g, cemex, robledo, precio_por_kilo="4.10")
     (kilos,) = cemento.renglones.all()
     recepcion = recepciones.recibir(
@@ -65,27 +63,33 @@ def test_lo_recibido_se_valua_sin_iva_y_se_separa_en_requisicion_y_bolsa(
 
     recibido = recepciones.valuado(g.obra, HOY)
 
-    assert (recibido.de_requisicion, recibido.de_la_bolsa) == (D("1640"), D("120"))
-    # Lo de requisición es lo comprado del almacén; lo de la bolsa no entró.
-    assert libro.cuadre(g.obra, HOY).comprado == D("1640")
+    # Control: los guantes de la bolsa sí, al día de su recepción.
+    assert (recibido.de_la_bolsa, recibido.bolsa_por_dia) == (D("120.00"), {HOY: D("120.00")})
+    assert recibido.indirectos_por_dia == {}
 
 
 def test_lo_recibido_o_devuelto_despues_del_corte_no_cuenta(
     g, almacenista, cemex, robledo, foto, time_machine
 ):
-    cemento = base.pedido_de_cemento_en_kilos(g, cemex, robledo, precio_por_kilo="4")
-    (kilos,) = cemento.renglones.all()
-    recepcion = recepciones.recibir(
-        almacenista, cemento, {kilos: D("200")}, ficha_de_la_foto=foto(cemento)
+    """Un renglón de la bolsa de 3 pza a 33.3334: llega 1 hoy; mañana llegan 2 y se devuelve 1."""
+    conectores = bolsa.pedir(g.residente, g.obra, "Conectores de cobre", "pza", D("3"))
+    pedido = pedidos.crear(
+        g.compras, g.obra, cemex, robledo, [pedidos.Renglon(conectores, D("3"), D("33.3334"))]
     )
+    (renglon,) = pedido.renglones.all()
+    recepciones.recibir(almacenista, pedido, {renglon: D("1")}, ficha_de_la_foto=foto(pedido))
     _el_dia(time_machine, MANANA)
-    recepciones.recibir(almacenista, cemento, {kilos: D("100")}, ficha_de_la_foto=foto(cemento))
+    recepcion = recepciones.recibir(
+        almacenista, pedido, {renglon: D("2")}, ficha_de_la_foto=foto(pedido)
+    )
     devoluciones.devolver(
-        almacenista, recepcion, {recepcion.renglones.get(): D("50")}, motivo="Rotos"
+        almacenista, recepcion, {recepcion.renglones.get(): D("1")}, motivo="Rotos"
     )
 
-    assert recepciones.valuado(g.obra, HOY).de_requisicion == D("800")
-    assert recepciones.valuado(g.obra, MANANA).de_requisicion == D("1000")
+    assert recepciones.valuado(g.obra, HOY).de_la_bolsa == D("33.33")
+    a_manana = recepciones.valuado(g.obra, MANANA)
+    assert a_manana.de_la_bolsa == D("66.67")
+    assert a_manana.bolsa_por_dia == {HOY: D("33.33"), MANANA: D("33.34")}
 
 
 def test_lo_recibido_de_la_bolsa_por_dia_de_recepcion_menos_lo_devuelto_ese_dia(
@@ -155,6 +159,5 @@ def test_lo_recibido_de_la_bolsa_por_articulo_suma_lo_mismo_y_no_trae_lo_de_requ
     # Lo devuelto ya se restó, y lo que quedó en nada no se nombra.
     a_manana = recepciones.valuado_por_articulo(g.obra, MANANA)
     assert a_manana == {guantes.pk: D("70"), casco.pk: D("136.50")}
-    total = recepciones.valuado(g.obra, MANANA)
-    assert sum(a_manana.values()) == total.de_la_bolsa
-    assert total.de_requisicion == D("2050")  # lo del cemento no es de ningún artículo
+    # Lo del cemento no es de ningún artículo ni de la bolsa.
+    assert sum(a_manana.values()) == recepciones.valuado(g.obra, MANANA).de_la_bolsa == D("206.50")

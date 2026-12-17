@@ -51,7 +51,7 @@ JUEVES_29 = datetime.date(2026, 10, 29)
 SABADO_31 = datetime.date(2026, 10, 31)
 LUNES_2_NOV = datetime.date(2026, 11, 2)
 LUNES_26 = datetime.date(2026, 10, 26)
-TOTAL = D("53691.73608")
+TOTAL = D("53691.7332")  # la explosión sin `(%)mo` más la bolsa al centavo
 
 
 def _capturar_las_cuotas(rh, obra) -> None:
@@ -198,7 +198,7 @@ def test_al_31_octubre_cae_en_la_semana_de_su_ultimo_dia_y_septiembre_antes_de_l
     ultima = reporte.filas[-1]
     assert (ultima.semana.inicio, ultima.real_acumulado) == (LUNES_26, D("35041.76"))
     assert reporte.presupuesto == TOTAL
-    assert round(ultima.de_costo, 4) == D("65.2647")  # 35,041.76 entre 53,691.73608
+    assert round(ultima.de_costo, 4) == D("65.2647")  # 35,041.76 entre 53,691.7332
 
 
 def test_al_29_octubre_no_cuenta_aunque_su_ultimo_dia_caiga_en_la_misma_semana(con_cuotas):

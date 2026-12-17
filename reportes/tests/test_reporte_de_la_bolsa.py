@@ -19,7 +19,7 @@ De la bolsa (`armada`), en la semana de la obra que empieza en lunes:
     mar 20/10  (hoy) se piden 4 botas a 200.75, sin recibir
 
 Lo recibido a hoy son 412; lo comprometido, 10 pares, los cascos, los lentes y las botas: 1,215;
-y lo disponible, 33.0096.
+y lo disponible, del total al centavo (1,248.01), 33.01.
 """
 
 import datetime
@@ -289,7 +289,8 @@ def test_el_total_va_por_presupuesto_e_insumo(armada):
             [("HE-MEN", D("624.0048")), ("HE-SEG", D("249.60192"))],
         ),
     ]
-    assert reporte.bolsa.total == D("1248.0096")
+    # Los subtotales por presupuesto siguen sin redondear; el total, al centavo una sola vez.
+    assert reporte.bolsa.total == D("1248.01")
 
 
 @pytest.mark.parametrize(
@@ -311,7 +312,7 @@ def test_lo_recibido_a_la_fecha_coincide_con_el_renglon_del_reporte_de_costo(arm
 def test_lo_comprometido_y_lo_disponible_son_los_de_hoy_a_cualquier_fecha(armada, al):
     reporte = de_la_bolsa.reporte(armada.obra, al)
 
-    assert (reporte.bolsa.comprometido, reporte.bolsa.disponible) == (D("1215.00"), D("33.0096"))
+    assert (reporte.bolsa.comprometido, reporte.bolsa.disponible) == (D("1215.00"), D("33.01"))
 
 
 def test_la_pantalla_dice_cada_cifra_a_la_fecha_elegida(client, armada):
@@ -464,7 +465,8 @@ def test_un_pedido_que_junta_articulos_le_lleva_a_cada_uno_lo_suyo(
     g, almacenista, cemex, robledo, foto
 ):
     """Las pijas van en dos pedidos a 1.005 la pieza: cada renglón redondea a 3.02 como en su
-    pedido (sin redondear serían 6.03) y solo una ha llegado."""
+    pedido (sin redondear serían 6.03) y solo una ha llegado, que vale 1.01 como pedida (sin
+    redondear, 1.005). Lo recibido de cada artículo suma lo recibido."""
     pijas = bolsa.pedir(g.residente, g.obra, "Pijas", "pieza", D("6"))
     brocas = bolsa.pedir(g.residente, g.obra, "Brocas", "pieza", D("2"))
     primero = pedidos.crear(
@@ -488,10 +490,11 @@ def test_un_pedido_que_junta_articulos_le_lleva_a_cada_uno_lo_suyo(
     reporte = de_la_bolsa.reporte(g.obra, HOY)
 
     assert _articulos(reporte) == [
-        ("B-1", D("6.04"), D("1.005")),
+        ("B-1", D("6.04"), D("1.01")),
         ("B-2", D("176.80"), D("176.80")),
     ]
-    assert (reporte.bolsa.comprometido, reporte.recibido) == (D("182.84"), D("177.805"))
+    assert (reporte.bolsa.comprometido, reporte.recibido) == (D("182.84"), D("177.81"))
+    assert sum(fila.recibido for fila in reporte.articulos) == reporte.recibido
 
 
 def test_lo_cancelado_rechazado_o_sin_pedir_sale_en_cero_y_no_mueve_los_totales(armada, pedir):

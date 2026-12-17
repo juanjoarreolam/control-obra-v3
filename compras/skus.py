@@ -71,7 +71,10 @@ def al_renombrar_la_unidad(anterior: str, nuevo: str) -> None:
     y para todos los proveedores: renombrar un nombre del catálogo de unidades no los pierde (#91;
     lo llama `almacen.unidades.renombrar`). Si una llave ya tiene uno con `nuevo` (lo recordado en
     una unidad de Opus que ya ningún insumo trae, cuyo nombre salió del catálogo), se conserva ese
-    y el de `anterior` se descarta."""
+    y el de `anterior` se descarta. Si `anterior` y `nuevo` son iguales, no hay nada que
+    llevar: no toca ninguno."""
+    if anterior == nuevo:
+        return
     con_el_nuevo = SkuRecordado.objects.filter(
         unidad_normalizada=nuevo,
         proveedor=OuterRef("proveedor"),

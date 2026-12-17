@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from django import forms
 
+from cuentas import doble_envio
 from cuentas.pesos import CENTAVO
 from obras.models import Obra
 from pagos.models import GastoIndirecto
@@ -47,3 +48,9 @@ class FormularioDeGasto(forms.Form):
     def __init__(self, *args, obras, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["obra"].queryset = obras
+
+
+class FormularioDeCapturaDeGasto(doble_envio.ConToken, FormularioDeGasto):
+    """La captura de un gasto indirecto: el mismo, con el token del registro común
+    (`cuentas.doble_envio.ConToken`), nuevo cada vez que se abre. Corregir un gasto no lo lleva:
+    fija un valor."""

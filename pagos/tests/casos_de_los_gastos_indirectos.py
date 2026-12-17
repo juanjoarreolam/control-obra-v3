@@ -20,6 +20,9 @@ está al 0 %.
 | Vigilancia nocturna          | Arboleda | 14 oct | $850.50   | C1         |
 | Topografía                   | Cumbres  | 8 oct  | $500.00   | C1         |
 
+`con_la_vigilancia` da los casos sin sus gastos, salvo «Vigilancia nocturna», que deja en Arboleda
+$2,364.54 disponibles (spec #92, ticket #95).
+
 Con `con_el_pedido`, Arboleda tiene además el pedido CA-1, de la empresa Robledo a Cemex, por
 $1,160.00 (5 bultos de cemento a $200.00 más IVA de 16 %): se emitió el 2 oct, no tiene facturas y
 tiene un pago de $1,000.00 del 6 oct.
@@ -118,3 +121,11 @@ class Gastos:
 
     def capturar(self, quien, obra: Obra, concepto: str, fecha: datetime.date, monto: str):
         return gastos_indirectos.capturar(quien, obra, concepto, fecha, D(monto))
+
+
+def con_la_vigilancia(time_machine) -> Gastos:
+    """Los casos sin sus gastos, salvo «Vigilancia nocturna» del 14 oct por $850.50, capturada
+    por C1 en Arboleda."""
+    casos = Gastos(time_machine, con_gastos=False)
+    casos.vigilancia = casos.capturar(casos.c1, casos.arboleda, VIGILANCIA, dia(10, 14), "850.50")
+    return casos

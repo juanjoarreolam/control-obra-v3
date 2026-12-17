@@ -137,6 +137,44 @@ def test_cambiar_solo_como_se_escribe_lo_conserva(proveedor_a, varilla, pieza):
     assert skus.recordado(proveedor_a, varilla, "PIEZA") == "VAR-38"
 
 
+def _los_cuatro(g, proveedor_a, proveedor_b, varilla) -> Insumo:
+    """Los recordados de los casos del aviso directo; devuelve el cemento, en TON."""
+    cemento = en_ton(g.insumo("CEM-50"))
+    skus.recordar(proveedor_a, varilla, "Pieza", "VAR-38")
+    skus.recordar(proveedor_b, varilla, "Pieza", "VB-1")
+    skus.recordar(proveedor_a, cemento, "Pieza", "CEM-P")
+    skus.recordar(proveedor_a, varilla, "Saco", "VS-50")
+    return cemento
+
+
+def test_avisar_un_renombre_al_mismo_nombre_no_borra_ninguno(g, proveedor_a, proveedor_b, varilla):
+    """La regla vive en el aviso y no en quien llama: hoy el catálogo solo avisa si cambia el
+    nombre normalizado, pero un aviso de «PIEZA» a «PIEZA» no debe borrar nada."""
+    cemento = _los_cuatro(g, proveedor_a, proveedor_b, varilla)
+
+    skus.al_renombrar_la_unidad("PIEZA", "PIEZA")
+
+    assert skus.recordado(proveedor_a, varilla, "Pieza") == "VAR-38"
+    assert skus.recordado(proveedor_b, varilla, "Pieza") == "VB-1"
+    assert skus.recordado(proveedor_a, cemento, "Pieza") == "CEM-P"
+    assert skus.recordado(proveedor_a, varilla, "Saco") == "VS-50"
+    assert SkuRecordado.objects.count() == 4
+
+
+def test_avisar_un_renombre_a_otro_nombre_los_mueve(g, proveedor_a, proveedor_b, varilla):
+    cemento = _los_cuatro(g, proveedor_a, proveedor_b, varilla)
+
+    skus.al_renombrar_la_unidad("PIEZA", "PZA")
+
+    assert skus.recordado(proveedor_a, varilla, "Pza") == "VAR-38"
+    assert skus.recordado(proveedor_b, varilla, "Pza") == "VB-1"
+    assert skus.recordado(proveedor_a, cemento, "Pza") == "CEM-P"
+    assert skus.recordado(proveedor_a, varilla, "Pieza") == ""
+    assert skus.recordado(proveedor_b, varilla, "Pieza") == ""
+    assert skus.recordado(proveedor_a, cemento, "Pieza") == ""
+    assert skus.recordado(proveedor_a, varilla, "Saco") == "VS-50"
+
+
 def test_si_ya_hay_uno_con_el_nombre_nuevo_se_conserva_ese(g, proveedor_a, varilla, pieza):
     """Choque de la llave única: lo recordado en la unidad de Opus TON sigue guardado cuando la
     publicación cambia la unidad de Opus de la varilla (ningún insumo queda en TON), así que «Ton»
