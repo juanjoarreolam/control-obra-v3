@@ -14,6 +14,8 @@
       {% if c.resumen %}· <span data-resumen>{{ c.resumen }}</span>{% elif not f.moneda|en_pesos %}· <span class="tenue" data-no-se-compara>en otra moneda: no se compara</span>{% endif %}
       {% if c.alternar %}<a href="{{ c.alternar }}" data-desplegar>{% if c.desplegada %}Ocultar sus conceptos{% else %}Ver sus conceptos{% endif %}</a>{% endif %}
     </div>
+    {% if c.sustituye %}<p class="mensaje mensaje--warning" data-sustituye>Sustituye a {{ c.sustituye }}, que marcaste.</p>{% endif %}
+    {% if c.ya_no_se_liga %}<p class="bandeja__decision" data-ya-no-se-liga>{{ c.ya_no_se_liga }}</p>{% endif %}
     {% if f.emisor_en_el_69b %}{% include "compras/_aviso_del_69b.html" %}{% endif %}
     {% if c.desplegada %}
       <div class="ligar__cuerpo" data-cuerpo>

@@ -177,7 +177,7 @@ def test_fd_desligada_pierde_sus_fechas_movidas_y_ligada_otra_vez_vence_el_19_no
     fechas.mover_programada(c.contabilidad, c.fd, dia(11, 6))
     assert _de(c, "Fd")[:2] == (dia(11, 25), dia(11, 6))  # control: movidas
 
-    facturas.desligar(c.g.compras, c.fd)
+    facturas.desligar(c.g.compras, c.fd, c.ca1)
     assert "Fd" not in _renglones(c)
     facturas.ligar(c.g.compras, c.fd, c.ca1)
 
@@ -384,7 +384,7 @@ def test_el_otro_de_contabilidad_si_programa_lo_por_facturar_de_ca1_en_arboleda(
 
 
 def test_las_fechas_de_un_documento_que_no_esta_por_pagar_no_se_mueven(c):
-    facturas.desligar(c.g.compras, c.fd)
+    facturas.desligar(c.g.compras, c.fd, c.ca1)
     with pytest.raises(fechas.FechaRechazada, match="no está ligada a un pedido"):
         fechas.mover_vencimiento(c.contabilidad, c.fd, dia(11, 25))
     pedidos.cancelar(c.g.compras, c.ca2, "Ya no se necesita")
