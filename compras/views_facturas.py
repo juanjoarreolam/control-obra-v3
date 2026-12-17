@@ -150,10 +150,15 @@ def bandeja(request):
     # El aviso para compras: en las cinco pestañas, aunque no haya comprobantes que mostrar. No
     # sigue el filtro: es de los proveedores de los que no llega nada.
     contexto["sin_comprobantes"] = bandeja_de_facturas.sin_comprobantes(quien, empresa)
-    cuentas = bandeja_de_facturas.cuentas(quien, empresa, proveedor)
+    # La pestaña de pedidos y su contador son los mismos pedidos: en ella se leen una vez.
+    filas = (
+        bandeja_de_facturas.pedidos_por_facturar(quien, empresa, proveedor)
+        if pestana.de_pedidos
+        else None
+    )
+    cuentas = bandeja_de_facturas.cuentas(quien, empresa, proveedor, pedidos_por_facturar=filas)
     contexto["pestanas"] = [(p, cuentas[p.clave]) for p in bandeja_de_facturas.PESTANAS.values()]
     if pestana.de_pedidos:
-        filas = bandeja_de_facturas.pedidos_por_facturar(quien, empresa, proveedor)
         contexto |= {
             "pedidos_por_facturar": filas,
             # La columna de la falta, solo si a quien mira le llega la de algún pedido.
