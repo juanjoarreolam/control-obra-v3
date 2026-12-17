@@ -18,6 +18,18 @@
 > **Enmienda del 2026-12-17** (spec #129, ticket #138). La lista de lo que no se protege suma **desligar una factura de su pedido**: quita algo. Desligar vive en la pantalla «Ligar facturas al pedido», y su formulario manda el pk del pedido de esa pantalla: el segundo envío encuentra la factura ya no ligada a ese pedido y lo dice («ya no está ligada a este pedido»), sin tocar nada ni dejar otro renglón en el historial de cambios. Lo vigila `compras/tests/test_desligar_desde_el_pedido.py` (el doble clic). Las enmiendas de arriba se conservan.
 >
 > **Enmienda del 2026-12-17** (spec #129, ticket #137). La lista de lo que se protege suma **ligar facturas al pedido** (la pantalla «Ligar facturas al pedido»): ligar sube lo facturado y lo por pagar del pedido. Su formulario es la clase `facturas.LIGAR_FACTURAS` más el pk del pedido (`facturas.formulario_de_ligar`). La vista pregunta por el token después del permiso, y `facturas.ligar_varias` lo aparta justo después del candado del pedido (ADR 0010). El segundo envío no liga nada y lleva a la pantalla del pedido con «Ese formulario ya se había enviado: no se ligaron otras facturas. Para ligar otras, abre la pantalla de nuevo.», aunque lo marcado ya no se pudiera ligar o las cifras hubieran cambiado. Un envío que no liga ninguna (alguna marcada ya no se liga, o cambiaron las cifras) no gasta el token: la pantalla se pinta otra vez con el mismo. Las enmiendas de arriba se conservan.
+>
+> **Enmienda del 2026-12-17** (spec #129, ticket #145). La lista de lo que no se protege suma **Tomar un número de identificación como SKU**, desde «Ligar facturas al pedido»:
+>
+> - Fija un valor en una línea sin SKU. No registra dinero ni existencia.
+> - Con el candado del pedido tomado, si la línea ya tiene SKU, se rechaza con «esa línea ya tiene SKU» y no cambia nada: ni el SKU de la línea, ni el historial de cambios, ni el PDF, ni lo recordado para el proveedor.
+> - Ese rechazo cubre tres casos:
+>   - el segundo envío del mismo «Tomar»;
+>   - el «Tomar» de otro número en la misma línea, porque se ofrece uno por cada número de identificación distinto de los conceptos que la línea recibe;
+>   - el SKU que otra persona le puso entre tanto, sea el mismo número u otro.
+> - La corrección del SKU desde la página del pedido no cambia: sigue corrigiendo un SKU que ya existe.
+>
+> Las enmiendas de arriba se conservan.
 
 Un doble clic, el reintento del celular con mala señal o volver con «Atrás» y mandar otra vez no deben registrar dos veces la misma salida, el mismo pago ni la misma recepción. Cada formulario protegido lleva un token que nace al abrirlo, y la app anota en **un solo registro común**, en `cuentas`, cada token ya enviado con el formulario que lo mandó y lo que registró su primer envío; la operación lo anota dentro de su misma transacción. El segundo envío de ese token no registra nada y no se ve como error: lleva a donde llevó el primero, con un mensaje informativo en la página («Ese formulario ya se había enviado: no se registró otra salida. Para registrar otra, abre el formulario de nuevo.»), aunque sus datos sean otros.
 

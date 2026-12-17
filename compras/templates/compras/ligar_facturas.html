@@ -5,7 +5,7 @@
 
 {% block contenido %}
   {% if liga %}<script src="{% static 'js/htmx-2.0.11.min.js' %}" defer></script>{% endif %}
-  {% comment %}«Ligar facturas al pedido» (`views_facturas.ligar_facturas`): habla de líneas del pedido y de conceptos de la factura, con el verbo «ligar». Los montos del pedido (`cuadre`, el precio y el importe de cada línea, `pie` y `se_emitio`) solo llegan a quien ve costos en su obra; las candidatas y las ligadas, con sus importes, a todos los que la abren. Las casillas, solo a quien liga (`liga`): al marcar o desmarcar, htmx pide la suma de lo marcado y el botón (`marcadas_al_ligar`, sin `hx-on`, que la CSP no admite) y, sin JavaScript, «Comparar las marcadas» repinta la pantalla con la selección en la dirección. La leyenda «Con esta factura» (`c.con_esta`), solo a quien ve costos y en las de pesos; con ella, «También encaja en…» (`c.tambien_encaja`), en la fila y en el cuerpo. Las candidatas van en tres tramos (`facturas.en_tres_tramos`): las que se parecen a alguna línea, el grupo plegado «No se parecen a ninguna línea» (abierto si trae una marcada o desplegada) y las de otra moneda; cada fila, en `compras/_candidata_a_ligar.html`. El envío liga las marcadas de un golpe: su formulario lleva la selección (`marcadas`, `desplegadas`), la huella de las cifras al pintar y el token del registro común del doble envío (ADR 0032); tras un rechazo, `no_se_ligo` trae el motivo de cada factura.{% endcomment %}
+  {% comment %}«Ligar facturas al pedido» (`views_facturas.ligar_facturas`): habla de líneas del pedido y de conceptos de la factura, con el verbo «ligar». Los montos del pedido (`cuadre`, el precio y el importe de cada línea, `pie` y `se_emitio`) solo llegan a quien ve costos en su obra; las candidatas y las ligadas, con sus importes, a todos los que la abren. Las casillas, solo a quien liga (`liga`): al marcar o desmarcar, htmx pide la suma de lo marcado y el botón (`marcadas_al_ligar`, sin `hx-on`, que la CSP no admite) y, sin JavaScript, «Comparar las marcadas» repinta la pantalla con la selección en la dirección. La leyenda «Con esta factura» (`c.con_esta`), solo a quien ve costos y en las de pesos; con ella, «También encaja en…» (`c.tambien_encaja`), en la fila y en el cuerpo. Las candidatas van en tres tramos (`facturas.en_tres_tramos`): las que se parecen a alguna línea, el grupo plegado «No se parecen a ninguna línea» (abierto si trae una marcada o desplegada) y las de otra moneda; cada fila, en `compras/_candidata_a_ligar.html`. El envío liga las marcadas de un golpe: su formulario lleva la selección (`marcadas`, `desplegadas`), la huella de las cifras al pintar y el token del registro común del doble envío (ADR 0032); tras un rechazo, `no_se_ligo` trae el motivo de cada factura. Los «Tomar … como SKU» van en la tabla de líneas, solo a quien liga; el que se pulsó (`tomar.por_confirmar`) pide confirmarlo aquí, con su aviso.{% endcomment %}
   <header class="cabecera">
     <nav aria-label="Ruta">
       <ol class="migas" data-migas>
@@ -49,6 +49,25 @@
       {% endwith %}
     {% endif %}
   </section>
+
+  {% if tomar.por_confirmar %}{% with t=tomar.por_confirmar %}
+    <section class="seccion" id="tomar-sku" aria-labelledby="tomar-sku-titulo" data-confirmar-sku>
+      <h2 id="tomar-sku-titulo">Tomar {{ t.numero }} como SKU de «{{ t.descripcion }}»</h2>
+      {% if t.de_la_bolsa %}
+        <p data-aviso-del-sku>Al confirmar, {{ t.numero }} se escribe como SKU en el {{ pedido }} y no se recuerda para {{ pedido.proveedor }}: «{{ t.descripcion }}» es un artículo de la bolsa. El PDF del pedido cambia.</p>
+      {% else %}
+        <p data-aviso-del-sku>Al confirmar, se guardará {{ t.numero }} para {{ pedido.proveedor }} en todas las obras; el PDF del pedido cambia.</p>
+      {% endif %}
+      <form method="post" action="{% url 'compras:tomar_sku' pedido.pk %}" data-tomar-el-sku>
+        {% csrf_token %}
+        <input type="hidden" name="insumo" value="{{ t.clave }}">
+        <input type="hidden" name="sku" value="{{ t.numero }}">
+        {% for nombre, valor in tomar.seleccion %}<input type="hidden" name="{{ nombre }}" value="{{ valor }}">{% endfor %}
+        <button type="submit" class="boton boton--primario">Confirmar</button>
+        <a href="{{ t.cancelar }}" data-cancelar>Cancelar</a>
+      </form>
+    </section>
+  {% endwith %}{% endif %}
 
   {% include "compras/_lineas_del_pedido.html" with oob=False %}
 

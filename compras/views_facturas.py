@@ -52,6 +52,11 @@ que movería (`facturas.al_desligar`, «con lo pagado al» momento en que se pin
 lo que quedó; no se protege contra el doble envío (ADR 0032): el segundo dice que ya no está ligada
 a este pedido. «Revisar estatus de las marcadas» lo pulsa quien liga en la obra del pedido: consulta
 al SAT sin transacción, candados ni turno, y vuelve a la pantalla con la selección.
+A quien liga, cada línea de la tabla de la comparación lleva sus «Tomar <número> como SKU», y
+cada concepto «no está en el pedido», la lista de las líneas sin SKU. Pulsar «Tomar» repinta la
+pantalla con `?tomar=<concepto>&en=<línea>`, que pide confirmarlo con su aviso; confirmar es otra
+petición (`tomar_sku`: `tomar_el_sku.tomar`, que toma el candado del pedido) y vuelve con la
+selección. La respuesta parcial de las casillas los repinta con la tabla.
 
 La entrada del script (ADR 0025) sube como «Subir facturas», sin sesión: con el token en la
 cabecera `Authorization: Bearer …`, y contesta en JSON. Un envío sin archivos es la pregunta del
@@ -79,13 +84,18 @@ from compras import (
     facturas,
     insumo_del_pedido,
     lo_marcado,
+    pedidos,
     proveedores,
+    skus,
     tabla_de_la_comparacion,
     token_del_script,
+    tomar_el_sku,
 )
 from compras import bandeja as bandeja_de_facturas
+from compras.comparacion_por_linea import Comparacion, ConceptoComparado, Pareja, PorQue
 from compras.insumo_del_pedido import InsumoDelPedido
 from compras.models import (
+    TOPE_DEL_SKU,
     Comprobante,
     Empresa,
     Pedido,
@@ -218,6 +228,8 @@ class _LineaEnPantalla:
     importe: Decimal | None
     # Lo que dice de ella la comparación por línea (`tabla_de_la_comparacion`).
     comparada: tabla_de_la_comparacion.LineaEnLaTabla
+    # A quien liga: sus «Tomar … como SKU» (None a los demás).
+    tomar: "_TomarEnLaLinea | None" = None
 
 
 def _en_pantalla(
@@ -226,6 +238,7 @@ def _en_pantalla(
     tuvo_recepciones: bool,
     ve_costos: bool,
     comparada: tabla_de_la_comparacion.LineaEnLaTabla,
+    tomar: "_TomarEnLaLinea | None" = None,
 ):
     return _LineaEnPantalla(
         clave=linea.clave,
@@ -238,6 +251,7 @@ def _en_pantalla(
         precio=linea.precio if ve_costos else None,
         importe=linea.importe_que_sigue_pedido if ve_costos else None,
         comparada=comparada,
+        tomar=tomar,
     )
 
 
@@ -442,6 +456,8 @@ def _pantalla_de_ligar(
         ve_costos=ve_costos,
         # La marcada que ya no se liga no entra a la comparación, como no entra a la suma.
         no_se_comparan={pk for pk, motivo in ya_no_se_liga.items() if motivo},
+        # «Tomar <número> como SKU», solo a quien liga.
+        con_tomar=request.GET if liga else None,
     )
     solas = lineas["tabla"].solas
     ligadas = del_cuadre.facturas if del_cuadre else cuadre.ligadas(pedido)
@@ -539,7 +555,13 @@ def marcadas_al_ligar(request, pk):
             "pedido": pedido,
             "lo_marcado": _lo_marcado(pedido, candidatas, marcadas),
             **_lineas_del_pedido(
-                pedido, candidatas, marcadas, desplegadas, todas=todas, ve_costos=ve_costos
+                pedido,
+                candidatas,
+                marcadas,
+                desplegadas,
+                todas=todas,
+                ve_costos=ve_costos,
+                con_tomar=request.GET,
             ),
             "desplegar": [
                 (
@@ -573,17 +595,27 @@ def _lineas_del_pedido(
     todas: bool,
     ve_costos: bool,
     no_se_comparan: set[int] | frozenset[int] = frozenset(),
+    con_tomar=None,
 ) -> dict:
     """Lo que pinta la tabla de líneas (`compras/_lineas_del_pedido.html`): cada línea con lo que
     dice de ella la comparación por línea, el pie del pedido entero, si tuvo recepciones y la
     liga «Ver las N líneas del pedido», que lleva la selección entera. Las de `no_se_comparan`
-    (las marcadas que ya no se ligan) no entran a la comparación."""
+    (las marcadas que ya no se ligan) no entran a la comparación. Con `con_tomar` (a quien liga:
+    la dirección de la petición, de la que se leen `tomar` y `en`), los «Tomar … como SKU» de
+    cada línea y de cada concepto que no está en el pedido (`tomar`), con la selección entera."""
     conjunto, solas = tabla_de_la_comparacion.comparar(
         pedido, candidatas, marcadas - no_se_comparan, desplegadas - no_se_comparan
     )
     tabla = tabla_de_la_comparacion.de(conjunto, solas, todas=todas, ve_costos=ve_costos)
     # Si tuvo recepciones: por su existencia, aunque se haya devuelto todo lo recibido.
     tuvo_recepciones = conjunto.tuvo_recepciones
+    tomar = (
+        _tomar_en_pantalla(
+            pedido, conjunto, _seleccion(candidatas, marcadas, desplegadas, todas=todas), con_tomar
+        )
+        if con_tomar is not None
+        else None
+    )
     return {
         "tabla": tabla,
         "tuvo_recepciones": tuvo_recepciones,
@@ -593,9 +625,19 @@ def _lineas_del_pedido(
                 tuvo_recepciones=tuvo_recepciones,
                 ve_costos=ve_costos,
                 comparada=comparada,
+                tomar=tomar.lineas[linea.linea.clave] if tomar else None,
             )
             for linea, comparada in zip(conjunto.lineas, tabla.lineas, strict=True)
         ],
+        # Cada concepto que no está en el pedido, con sus «Tomar» (None a quien no liga).
+        "no_estan": list(
+            zip(
+                tabla.no_estan,
+                tomar.no_estan if tomar else [None] * len(tabla.no_estan),
+                strict=True,
+            )
+        ),
+        "tomar": tomar,
         "pie": _Pie(pedido.subtotal, pedido.iva, pedido.total, pedido.ajuste_de_iva_que_le_toca)
         if ve_costos
         else None,
@@ -688,13 +730,188 @@ def _con_la_seleccion(
 ) -> str:
     """La pantalla de ligar de `pedido` con esta selección, en el orden de las candidatas; con
     `todas`, con todas las líneas a la vista."""
-    pares = [("marcada", f.pk) for f in candidatas if f.pk in marcadas] + [
-        ("desplegada", f.pk) for f in candidatas if f.pk in desplegadas
-    ]
+    return _en_la_pantalla(pedido, _seleccion(candidatas, marcadas, desplegadas, todas=todas))
+
+
+def _seleccion(
+    candidatas: list[Comprobante], marcadas: set[int], desplegadas: set[int], *, todas: bool
+) -> list[tuple[str, object]]:
+    """Los pares de la dirección de la selección, en el orden de las candidatas; con `todas`,
+    también `lineas=todas`."""
+    pares: list[tuple[str, object]] = [
+        ("marcada", f.pk) for f in candidatas if f.pk in marcadas
+    ] + [("desplegada", f.pk) for f in candidatas if f.pk in desplegadas]
     if todas:
         pares.append(("lineas", "todas"))
+    return pares
+
+
+def _en_la_pantalla(pedido: Pedido, pares: list[tuple[str, object]]) -> str:
+    """La pantalla de ligar de `pedido` con esos pares en la dirección."""
     url = reverse("compras:ligar_facturas", args=[pedido.pk])
     return f"{url}?{urlencode(pares)}" if pares else url
+
+
+# «Tomar <número> como SKU» (ticket #145).
+
+# Por qué no se ofrece «Tomar».
+_PASA_DEL_TOPE = (
+    f"El número de identificación pasa de {TOPE_DEL_SKU} caracteres, el tope del SKU: no se toma."
+)
+_YA_TIENE_SKU = "La línea ya tiene SKU: no se toma otro."
+_TODAS_CON_SKU = "Todas las líneas del pedido ya tienen SKU: no se toma."
+
+
+@dataclass(frozen=True)
+class _Tomar:
+    """Un «Tomar <número> como SKU» de una línea: la pantalla con la selección que lo confirma."""
+
+    numero: str
+    url: str
+
+
+@dataclass(frozen=True)
+class _TomarEnLaLinea:
+    """Los «Tomar» de una línea en la comparación de las marcadas: uno por cada número de
+    identificación distinto de los conceptos que le traen por otra regla que el SKU, y por qué no
+    se ofrece alguno ("" si no hay por qué)."""
+
+    tomar: tuple[_Tomar, ...]
+    motivo: str
+
+
+@dataclass(frozen=True)
+class _NoEstaConTomar:
+    """Un concepto de una marcada que no está en el pedido, con el número que se ofrece tomar como
+    SKU de una línea sin SKU ("" si no se ofrece) y por qué no ("" si no hay por qué)."""
+
+    concepto: ConceptoComparado
+    numero: str
+    motivo: str
+
+
+@dataclass(frozen=True)
+class _PorConfirmar:
+    """El «Tomar» que se pulsó, antes de confirmarlo: el número, la línea y si es de la bolsa (el
+    aviso cambia: ahí no se recuerda)."""
+
+    numero: str
+    clave: str
+    descripcion: str
+    de_la_bolsa: bool
+    cancelar: str
+
+
+@dataclass(frozen=True)
+class _TomarEnPantalla:
+    lineas: dict[str, _TomarEnLaLinea]  # por la clave de la línea
+    no_estan: tuple[_NoEstaConTomar, ...]  # en el orden de `Comparacion.no_estan_en_el_pedido`
+    sin_sku: tuple[tuple[str, str], ...]  # las líneas sin SKU: (clave, descripción)
+    seleccion: list[tuple[str, object]]  # los pares de la dirección, para los formularios
+    por_confirmar: _PorConfirmar | None
+
+
+def _tomar_en_pantalla(
+    pedido: Pedido, comparacion: Comparacion, seleccion: list[tuple[str, object]], get
+) -> _TomarEnPantalla:
+    """Los «Tomar … como SKU» de la comparación de las marcadas que se ligan (`comparacion`, la
+    misma de la tabla): en la línea sin SKU que recibe un concepto por otra regla que el SKU, uno
+    por número distinto, y en cada concepto «no está en el pedido», con la lista de las líneas sin
+    SKU. No se ofrece con un número de más de `TOPE_DEL_SKU` caracteres ni en una línea con SKU,
+    y se dice por qué. Cada «Tomar» lleva la selección (`seleccion`, con `lineas=todas` si se
+    pidió). Con `?tomar=<concepto>&en=<línea>` de uno que se ofrece, el que se va a confirmar."""
+    ofrecidos: dict[tuple[int, str], str] = {}  # (concepto, línea): el número
+
+    def confirmar(concepto: ConceptoComparado, clave: str) -> str:
+        pares = [*seleccion, ("tomar", concepto.concepto.pk), ("en", clave)]
+        return f"{_en_la_pantalla(pedido, pares)}#tomar-sku"
+
+    lineas = {}
+    for linea in comparacion.lineas:
+        clave = linea.linea.clave
+        de_otra_regla = [
+            c
+            for c in linea.conceptos_de_esta_factura
+            if c.pareja == Pareja.LINEA and c.por_que != PorQue.SKU and skus.limpio(c.numero)
+        ]
+        tomar: dict[str, _Tomar] = {}
+        motivo = _YA_TIENE_SKU if de_otra_regla and linea.sku else ""
+        for concepto in de_otra_regla if not linea.sku else ():
+            numero = skus.limpio(concepto.numero)
+            if len(numero) > TOPE_DEL_SKU:
+                motivo = _PASA_DEL_TOPE
+            elif numero not in tomar:
+                tomar[numero] = _Tomar(numero, confirmar(concepto, clave))
+                ofrecidos[(concepto.concepto.pk, clave)] = numero
+        lineas[clave] = _TomarEnLaLinea(tomar=tuple(tomar.values()), motivo=motivo)
+    sin_sku = tuple((x.linea.clave, x.descripcion) for x in comparacion.lineas if not x.sku)
+    no_estan = []
+    for concepto in comparacion.no_estan_en_el_pedido:
+        numero, motivo = skus.limpio(concepto.numero), ""
+        if len(numero) > TOPE_DEL_SKU:
+            numero, motivo = "", _PASA_DEL_TOPE
+        elif numero and not sin_sku:
+            numero, motivo = "", _TODAS_CON_SKU
+        for clave, _ in sin_sku if numero else ():
+            ofrecidos[(concepto.concepto.pk, clave)] = numero
+        no_estan.append(_NoEstaConTomar(concepto, numero, motivo))
+    return _TomarEnPantalla(
+        lineas=lineas,
+        no_estan=tuple(no_estan),
+        sin_sku=sin_sku,
+        seleccion=seleccion,
+        por_confirmar=_por_confirmar(pedido, comparacion, ofrecidos, seleccion, get),
+    )
+
+
+def _por_confirmar(pedido, comparacion, ofrecidos, seleccion, get) -> _PorConfirmar | None:
+    """El «Tomar» de `?tomar=` y `?en=`, si es uno de los que se ofrecen; si no, ninguno."""
+    clave = get.get("en", "")
+    numero = ofrecidos.get((enviados.entero(get.get("tomar")), clave))
+    if not numero:
+        return None
+    linea = next(x.linea for x in comparacion.lineas if x.linea.clave == clave)
+    return _PorConfirmar(
+        numero, clave, linea.descripcion, linea.es_de_la_bolsa, _en_la_pantalla(pedido, seleccion)
+    )
+
+
+@require_POST
+def tomar_sku(request, pk):
+    """Toma como SKU de una línea del pedido (`insumo`: su clave) el número de identificación de
+    un concepto de la factura (`sku`), con `tomar_el_sku.tomar`, y vuelve a la pantalla de
+    ligar con la selección (`marcada`, `desplegada` y `lineas=todas`, si venía). Lo toma quien
+    liga en la obra del pedido: a quien solo la abre, 403; a quien no la abre ni tiene rol en la
+    obra, 404, como la pantalla. El mensaje es el de la corrección de SKU de hoy; si cambió la
+    pareja de un concepto de una ligada, lo avisa."""
+    quien = request.user
+    pedido, _ = _pedido_que_se_liga(quien, pk, envia=True)
+    pares: list[tuple[str, object]] = [
+        ("marcada", m) for m in enviados.enteros(request.POST.getlist("marcada"))
+    ] + [("desplegada", d) for d in enviados.enteros(request.POST.getlist("desplegada"))]
+    if request.POST.get("lineas") == "todas":
+        pares.append(("lineas", "todas"))
+    try:
+        tomado = tomar_el_sku.tomar(
+            quien, pedido, request.POST.get("insumo", ""), request.POST.get("sku", "")
+        )
+    except pedidos.PedidoRechazado as rechazo:
+        messages.error(request, str(rechazo))
+    else:
+        correccion = tomado.correccion
+        messages.success(
+            request,
+            f"SKU de «{correccion.descripcion}» corregido: {correccion.nuevo or pedidos.SIN_SKU}.",
+        )
+        if tomado.cambiaron:
+            folios = _en_lista([f.folio_mostrado for f in tomado.cambiaron])
+            de_la = "la ligada" if len(tomado.cambiaron) == 1 else "las ligadas"
+            messages.warning(
+                request,
+                f"Con el SKU nuevo cambió la pareja de un concepto de {de_la} {folios}. "
+                f"{LAS_CIFRAS_CAMBIARON}",
+            )
+    return redirect(_en_la_pantalla(pedido, pares))
 
 
 def _404_si_salio_de_la_app(accion):
