@@ -1,4 +1,4 @@
-{% load cantidades de_la_pantalla %}{% comment %}Una candidata de «Ligar facturas al pedido» (`views_facturas._Candidata` en `c`), en cualquiera de sus tres tramos: plegada dice su folio, su fecha, su importe, su estatus, su leyenda (`c.con_esta`, solo a quien ve costos), «También encaja en…» (`c.tambien_encaja`) y el resumen de su comparación (`c.resumen`), o que en otra moneda no se compara; desplegada, también sus conceptos de la factura y su pie. La casilla, solo a quien liga (`liga`).{% endcomment %}
+{% load cantidades de_la_pantalla %}{% comment %}Una candidata de «Ligar facturas al pedido» (`views_facturas._Candidata` en `c`), en cualquiera de sus tres tramos: plegada dice su folio, su fecha, su importe, su estatus, su leyenda (`c.con_esta`, solo a quien ve costos), «También encaja en…» (`c.tambien_encaja`) y el resumen de su comparación (`c.resumen`), o que en otra moneda no se compara; desplegada, también sus conceptos de la factura (en el celular, la descripción y su importe, con la cantidad debajo, como en la bandeja) y su pie. La casilla, solo a quien liga (`liga`).{% endcomment %}
 {% with f=c.factura %}
   <li data-candidata="{{ f.pk }}" id="candidata-{{ f.pk }}"{% if c.desplegada %} data-desplegada{% endif %}{% if c.resaltada %} class="ligar__resaltada" data-resaltada{% endif %}>
     <div class="ligar__fila" data-fila>
@@ -22,7 +22,7 @@
       <div class="ligar__cuerpo" data-cuerpo>
         {% if c.tambien_encaja %}<p>{% include "compras/_tambien_encaja.html" with t=c.tambien_encaja %}</p>{% endif %}
         <h3>Conceptos de la factura</h3>
-        <div class="tabla tabla--renglones">
+        <div class="tabla tabla--renglones bandeja__conceptos">
           <table>
             <thead>
               <tr>
@@ -37,10 +37,10 @@
               {% for concepto in f.conceptos.all %}
                 <tr data-concepto>
                   <td data-de-concepto="no_identificacion">{{ concepto.no_identificacion }}</td>
-                  <td data-de-concepto="descripcion">{{ concepto.descripcion }}</td>
-                  <td class="numero" data-de-concepto="cantidad">{{ concepto.cantidad|cifra }} {{ concepto.unidad|default:concepto.clave_unidad }}</td>
+                  <td class="renglon__descripcion" data-de-concepto="descripcion">{{ concepto.descripcion }}</td>
+                  <td class="renglon__dato numero" data-de-concepto="cantidad">{{ concepto.cantidad|cifra }} {{ concepto.unidad|default:concepto.clave_unidad }}</td>
                   <td class="numero" data-de-concepto="valor_unitario">{% include "compras/_monto_del_cfdi.html" with monto=concepto.valor_unitario moneda=f.moneda %}</td>
-                  <td class="numero" data-de-concepto="importe">{% include "compras/_monto_del_cfdi.html" with monto=concepto.importe moneda=f.moneda %}</td>
+                  <td class="renglon__importe numero" data-de-concepto="importe">{% include "compras/_monto_del_cfdi.html" with monto=concepto.importe moneda=f.moneda %}</td>
                 </tr>
               {% endfor %}
             </tbody>
