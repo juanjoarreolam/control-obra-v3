@@ -6,6 +6,8 @@ base sigue un renglón de pedido por renglón de requisición.
     InsumoDelPedido.renglones   # los suyos, en el orden del reparto (`compras.reparto`)
     InsumoDelPedido.lotes       # por lote y partida (`LoteDelPedido`, `PartidaDelPedido`)
     insumos_para_contar(renglones) -> list[InsumoDelPedido]   # los mismos, sin leer el árbol
+    lineas_de_varios(pedidos) -> {pedido_pk: LineasDelPedido}   # las líneas de cada pedido, con
+                                                    # lo recibido neto, en consultas fijas
 
 `renglones` son los `RenglonDePedido` de un pedido o los `pedidos.Renglon` de una propuesta
 (`pedidos.propuesta`): de cada uno se lee `origen` (el renglón de requisición o el artículo de
@@ -30,6 +32,25 @@ excedente del pedido (spec #78), `excedente` y `motivo_del_excedente` y, para el
   presupuesto si no tiene lotes y «Fuera de los lotes» si los tiene. La partida es su posición,
   con la retirada aparte. Sale del mismo lugar en el árbol que el orden, sin consultas nuevas.
 
+Cada insumo del pedido es una línea del pedido (glosario), y de un pedido da tres cantidades
+(spec #129), todas en `unidad`:
+
+- Lo emitido (`emitido`, que es `cantidad`): lo pedido al emitir, sumado por sus renglones.
+- Lo que sigue pedido (`sigue_pedido`): por cada renglón, lo emitido menos lo que dejó de contar
+  (faltante al cerrar, devolución, cancelación: `RenglonDePedido.regresada`), sumado. Resta todo
+  lo que dejó de contar, también lo que consumió el excedente del pedido y no volvió a quedar por
+  pedir. Su importe sin IVA (`importe_que_sigue_pedido`) va al centavo por renglón, con la
+  mitad hacia arriba, como el subtotal del pedido, y la línea suma esos importes. Las dos solo
+  tienen sentido en los renglones de un pedido, no en los de una propuesta.
+- Lo recibido neto (`recibido_neto`): lo recibido menos lo devuelto al proveedor, sumado por sus
+  renglones y sus recepciones. Solo lo trae `lineas_de_varios`, que lo lee; en las demás queda
+  en None.
+
+`lineas_de_varios` lee las líneas de varios pedidos a la vez (`LineasDelPedido`: las de
+`insumos_del_pedido`, con `recibido_neto`) y, de cada pedido, si tuvo recepciones: por su
+existencia y no por el monto, porque lo recibido neto da 0 tanto sin recepciones como con todo
+devuelto. Lo hace en un número fijo de consultas, sin importar cuántos pedidos ni renglones.
+
 Para pocas consultas, los renglones traen cargados su origen con su requisición, su insumo, su
 partida (con su presupuesto) y su lote; el orden del árbol se lee en unas cuantas consultas para
 todos, como en `por_insumo`.
@@ -42,12 +63,14 @@ y no traen `lotes`, `cuantos_lotes` ni `cuantas_partidas` (quedan en None). Sus 
 necesitan traer cargado `CARGADO_PARA_CONTAR`.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 
+from compras import recepciones
 from compras.comprometido import origen_del_pedido
-from compras.models import ArticuloDeLaBolsa
+from compras.models import ArticuloDeLaBolsa, Recepcion, RenglonDePedido
 from compras.por_insumo import lugar_en_el_arbol
+from presupuesto import vigente
 from presupuesto.models import con_su_agrupador
 
 CERO = Decimal(0)
@@ -121,6 +144,11 @@ class InsumoDelPedido:
     item          # lo que se cotiza: el de Opus o el artículo de la bolsa (`OrigenDelPedido.item`)
     descripcion, unidad, su_unidad, precio, tasa_de_iva   # las de todos sus renglones
     cantidad      # la suma de `cantidad` de sus renglones, en `unidad`
+    emitido       # lo mismo: lo pedido al emitir
+    sigue_pedido  # lo emitido menos lo que dejó de contar, por renglón, sumado
+    importe_que_sigue_pedido   # su importe sin IVA, al centavo por renglón, sumado
+    recibido_neto # lo recibido menos lo devuelto al proveedor; None si no se leyó
+                  # (solo lo lee `lineas_de_varios`)
     excedente     # su excedente del pedido (spec #78): la suma del de sus renglones, en `unidad`
     motivo_del_excedente   # el de su primer renglón con excedente; vacío sin él
     sku           # el de su primer renglón (el mismo en todos, spec #86); vacío si no lleva
@@ -140,6 +168,7 @@ class InsumoDelPedido:
 
     renglones: tuple
     lotes: tuple[LoteDelPedido, ...] | None = None
+    recibido_neto: Decimal | None = None
 
     @property
     def cuantos_lotes(self) -> int | None:
@@ -204,6 +233,23 @@ class InsumoDelPedido:
         return sum((r.cantidad for r in self.renglones), CERO)
 
     @property
+    def emitido(self) -> Decimal:
+        """Lo pedido al emitir: `cantidad`."""
+        return self.cantidad
+
+    @property
+    def sigue_pedido(self) -> Decimal:
+        """Lo emitido menos lo que dejó de contar en el pedido (`RenglonDePedido.comprometida`),
+        sumado por sus renglones. Solo en los renglones de un pedido."""
+        return sum((r.comprometida for r in self.renglones), CERO)
+
+    @property
+    def importe_que_sigue_pedido(self) -> Decimal:
+        """El importe sin IVA de lo que sigue pedido: el de cada renglón al centavo, con la mitad
+        hacia arriba (`RenglonDePedido.subtotal`), sumado. Solo en los renglones de un pedido."""
+        return sum((r.subtotal for r in self.renglones), CERO)
+
+    @property
     def excedente(self) -> Decimal:
         """Lo que se pidió por encima de lo por pedir de sus renglones (spec #78): la suma de la
         parte de cada uno, en `unidad`; cero si no lleva."""
@@ -243,7 +289,13 @@ class InsumoDelPedido:
 
 def insumos_del_pedido(renglones) -> list[InsumoDelPedido]:
     de_requisicion, de_la_bolsa = _separar(renglones)
-    lugar = lugar_en_el_arbol([r.origen for r in de_requisicion])
+    return _del_pedido(
+        de_requisicion, de_la_bolsa, lugar_en_el_arbol([r.origen for r in de_requisicion])
+    )
+
+
+def _del_pedido(de_requisicion: list, de_la_bolsa: list, lugar: dict) -> list[InsumoDelPedido]:
+    """`insumos_del_pedido` con el lugar en el árbol ya leído (de estos renglones o de más)."""
 
     def en_orden(renglon) -> tuple:
         origen = renglon.origen
@@ -323,3 +375,53 @@ def _en_la_lista(de_insumos: list[InsumoDelPedido], de_la_bolsa: list) -> list[I
         for renglon in sorted(de_la_bolsa, key=lambda r: r.origen.numero)
     ]
     return por_clave + articulos
+
+
+@dataclass(frozen=True)
+class LineasDelPedido:
+    """Las líneas de un pedido (`insumos_del_pedido`, con `recibido_neto`) y si tuvo recepciones:
+    por su existencia, aunque se haya devuelto todo lo recibido."""
+
+    lineas: list[InsumoDelPedido]
+    tuvo_recepciones: bool
+
+
+def lineas_de_varios(pedidos) -> dict[int, LineasDelPedido]:
+    """Las líneas de cada uno de `pedidos` (o sus pk), por pk, con lo recibido neto de cada una
+    (`recepciones.recibido_de_varios`, sumado por sus renglones) y si el pedido tuvo recepciones.
+    En un número fijo de consultas: los renglones de todos, el árbol de todos a la vez, lo
+    recibido y lo devuelto, y qué pedidos tienen recepciones."""
+    pks = [getattr(pedido, "pk", pedido) for pedido in pedidos]
+    renglones = list(
+        RenglonDePedido.objects.filter(pedido__in=pks)
+        .select_related(
+            "renglon_de_requisicion__requisicion",
+            "renglon_de_requisicion__insumo",
+            *vigente.para_nombrar(
+                partida="renglon_de_requisicion__partida", lote="renglon_de_requisicion__lote"
+            ),
+            "articulo",
+        )
+        .order_by("pk")
+    )
+    de_requisicion, _ = _separar(renglones)
+    lugar = lugar_en_el_arbol([r.origen for r in de_requisicion])
+    neto = recepciones.recibido_de_varios(pks)
+    con_recepciones = set(
+        Recepcion.objects.filter(pedido__in=pks).values_list("pedido", flat=True).distinct()
+    )
+    por_pedido: dict[int, list] = {pk: [] for pk in pks}
+    for renglon in renglones:
+        por_pedido[renglon.pedido_id].append(renglon)
+
+    def con_lo_recibido(linea: InsumoDelPedido) -> InsumoDelPedido:
+        return replace(linea, recibido_neto=sum((neto[r.pk] for r in linea.renglones), CERO))
+
+    def lineas(suyos: list) -> list[InsumoDelPedido]:
+        de_requisicion, de_la_bolsa = _separar(suyos)
+        return [con_lo_recibido(i) for i in _del_pedido(de_requisicion, de_la_bolsa, lugar)]
+
+    return {
+        pk: LineasDelPedido(lineas(suyos), pk in con_recepciones)
+        for pk, suyos in por_pedido.items()
+    }
