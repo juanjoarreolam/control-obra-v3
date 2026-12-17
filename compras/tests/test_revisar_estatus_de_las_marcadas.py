@@ -21,6 +21,7 @@ from compras.tests.ligar_al_pedido import CANCELADA, LIGADA, SIN_CONSULTAR, VIGE
 from cuentas.acciones import Accion
 from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
 from tests.elementos import elemento, elementos, mensajes, texto
+from tests.envio import a_donde_envia
 
 pytestmark = pytest.mark.django_db
 
@@ -395,15 +396,17 @@ def test_quien_no_tiene_rol_en_la_obra_recibe_404_y_no_se_consulta_nada(client, 
 
 def test_el_boton_envia_las_casillas_con_su_token_contra_la_falsificacion(d, sat_en_memoria):
     """El botón va en el formulario de la selección: envía por POST las casillas marcadas y las
-    desplegadas, con el token de CSRF del formulario."""
+    desplegadas, con el token de CSRF del formulario. Se envía con el método y a la dirección que
+    dice el botón: por GET, la vista contesta 405."""
     navegador = Client(enforce_csrf_checks=True)
     navegador.force_login(d.tomas)
     html = _html(navegador.get(_pantalla(d.pe412, desplegada=[d["BV-1316"]])))
     formulario = elemento(html, "[data-seleccion]")
     token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', formulario)[1]
+    metodo, direccion = a_donde_envia(html, "[data-seleccion]", "[data-revisar-marcadas]")
 
-    respuesta = navegador.post(
-        re.search(r'formaction="([^"]+)"', elemento(formulario, "[data-revisar-marcadas]"))[1],
+    respuesta = getattr(navegador, metodo)(
+        direccion,
         {
             "csrfmiddlewaretoken": token,
             "marcada": [d["BV-1316"].pk],
@@ -411,8 +414,35 @@ def test_el_boton_envia_las_casillas_con_su_token_contra_la_falsificacion(d, sat
         },
     )
 
+    assert metodo == "post"
+    assert direccion == reverse("compras:revisar_estatus_de_las_marcadas", args=[d.pe412.pk])
     assert respuesta.status_code == 302
     assert _preguntados(sat_en_memoria, d) == ["BV-1316", "NC-24"]
+
+
+def test_por_get_no_se_consulta_nada(client, d, sat_en_memoria):
+    client.force_login(d.tomas)
+    revisar = reverse("compras:revisar_estatus_de_las_marcadas", args=[d.pe412.pk])
+
+    assert client.get(revisar, {"marcada": [d["BV-1316"].pk]}).status_code == 405
+    assert sat_en_memoria.expresiones == []
+
+
+def test_vuelve_con_todas_las_lineas_a_la_vista_si_asi_estaban(client, d):
+    """Con «Ver las N líneas del pedido» abierto, el formulario de las casillas lleva
+    `lineas=todas`, y la revisión vuelve con él en la dirección."""
+    client.force_login(d.tomas)
+    revisar = reverse("compras:revisar_estatus_de_las_marcadas", args=[d.pe412.pk])
+    marcada = {"marcada": [d["BV-1310"].pk]}
+
+    con_todas = client.post(revisar, marcada | {"lineas": "todas"})
+    sin_todas = client.post(revisar, marcada)
+
+    assert parse_qs(urlsplit(con_todas["Location"]).query) == {
+        "marcada": [str(d["BV-1310"].pk)],
+        "lineas": ["todas"],
+    }
+    assert parse_qs(urlsplit(sin_todas["Location"]).query) == {"marcada": [str(d["BV-1310"].pk)]}
 
 
 def test_la_marcada_sustituida_tambien_se_queda_con_su_motivo(client, d):

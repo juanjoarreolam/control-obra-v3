@@ -174,6 +174,11 @@ urlpatterns = [
         name="marcadas_al_ligar",
     ),
     path(
+        "pedidos/<int:pk>/facturas/comparar/",
+        views_facturas.comparar_las_marcadas,
+        name="comparar_las_marcadas",
+    ),
+    path(
         "pedidos/<int:pk>/facturas/estatus/",
         views_facturas.revisar_estatus_de_las_marcadas,
         name="revisar_estatus_de_las_marcadas",

@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.envio import como_datos, envio_al_abrir, lo_que_manda
+from tests.envio import a_donde_envia, como_datos, envio_al_abrir, lo_que_manda
 
 _FORMULARIO = """
 <p><input name="fuera" value="no"></p>
@@ -51,6 +51,32 @@ def test_como_datos_junta_los_valores_de_un_nombre():
         "otra": ["", "3-4"],
         "iva": ["8"],
     }
+
+
+_CON_BOTONES = """
+<form data-sin-metodo><button data-buscar>Buscar</button></form>
+<form method="POST" action="/ligar/" data-casillas>
+  <button type="submit" data-ligar>Ligar</button>
+  <button type="submit" formaction="/comparar/" data-comparar>Comparar</button>
+  <button type="submit" formmethod="get" data-ver>Ver</button>
+</form>
+"""
+
+
+def test_un_boton_envia_a_donde_dice_su_formulario_salvo_que_diga_otra_cosa():
+    assert a_donde_envia(_CON_BOTONES, "[data-casillas]", "[data-ligar]") == ("post", "/ligar/")
+    assert a_donde_envia(_CON_BOTONES, "[data-casillas]", "[data-comparar]") == (
+        "post",
+        "/comparar/",
+    )
+    assert a_donde_envia(_CON_BOTONES, "[data-casillas]", "[data-ver]") == ("get", "/ligar/")
+    # Sin método ni dirección: GET a la página, como el navegador.
+    assert a_donde_envia(_CON_BOTONES, "[data-sin-metodo]", "[data-buscar]") == ("get", "")
+
+
+def test_un_boton_de_otro_formulario_no_se_encuentra():
+    with pytest.raises(AssertionError, match="hay 0"):
+        a_donde_envia(_CON_BOTONES, "[data-sin-metodo]", "[data-comparar]")
 
 
 class _Navegador:

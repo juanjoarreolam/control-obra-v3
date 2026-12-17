@@ -1,7 +1,8 @@
 """La tabla de la comparación por línea en «Ligar facturas al pedido», en Chromium (fixture
 `navegador`, ticket #143): al marcar con la casilla, la respuesta parcial trae la tabla; desplegar
 una candidata sin marcarla enseña sus líneas sin cambiar la suma, y «Ver las 12 líneas del pedido»
-enseña todas. Los datos son los del ticket (`compras.tests.comparacion_al_ligar`)."""
+enseña todas, que siguen a la vista al marcar otra casilla. Los datos son los del ticket
+(`compras.tests.comparacion_al_ligar`)."""
 
 import re
 
@@ -72,3 +73,9 @@ def test_ver_las_12_lineas_del_pedido_ensena_todas(navegador):
     expect(pagina.locator("[data-ver-todas]")).to_have_count(0)
     expect(_casilla(pagina, c.f4)).to_be_checked()
     expect(pagina.locator("[data-lineas] [data-no-viene]:visible")).to_have_count(11)
+
+    # Con las 12 a la vista, marcar otra casilla no vuelve a plegar la tabla.
+    _casilla(pagina, c.f2).check()
+    expect(pagina.locator("[data-lineas] [data-no-viene]:visible")).to_have_count(9)  # F2: L1 y L2
+    expect(_a_la_vista(pagina)).to_have_count(12)
+    assert "lineas=todas" in pagina.url

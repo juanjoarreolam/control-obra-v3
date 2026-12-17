@@ -5,7 +5,10 @@ lo que viaja contra el tope de campos por envío (`DATA_UPLOAD_MAX_NUMBER_FIELDS
 Viajan los `<input>` con nombre (las casillas y los radios, solo marcados; los botones y los
 archivos, no), cada `<select>` con su opción elegida (o la primera) y cada `<textarea>`. Lo
 deshabilitado y lo que pertenece a otro formulario (`form="…"`) no viaja. Supone etiquetas
-cerradas, como `tests.elementos`."""
+cerradas, como `tests.elementos`.
+
+Y con qué método y a qué dirección lo manda cada uno de sus botones (`a_donde_envia`): un botón
+con `formmethod` o `formaction` no envía a donde dice su formulario."""
 
 from dataclasses import dataclass
 from html.parser import HTMLParser
@@ -101,6 +104,40 @@ def lo_que_manda(html: str, selector: str) -> list[tuple[str, str]]:
     lector.feed(elemento(html, selector))
     lector.close()
     return lector.pares
+
+
+class _Apertura(HTMLParser):
+    """Los atributos de la primera etiqueta de un HTML."""
+
+    def __init__(self):
+        super().__init__()
+        self.atributos: dict[str, str | None] | None = None
+
+    def handle_starttag(self, etiqueta, atributos):
+        if self.atributos is None:
+            self.atributos = dict(atributos)
+
+    handle_startendtag = handle_starttag
+
+
+def _atributos(html: str) -> dict[str, str | None]:
+    lector = _Apertura()
+    lector.feed(html)
+    lector.close()
+    return lector.atributos or {}
+
+
+def a_donde_envia(html: str, formulario: str, boton: str) -> tuple[str, str]:
+    """Con qué método (en minúsculas) y a qué dirección envía, sin JavaScript, el botón marcado
+    con `boton` del formulario marcado con `formulario` (los dos como en
+    `tests.elementos.elemento`): su `formmethod` y su `formaction` si los lleva y, si no, el
+    `method` y el `action` del formulario. Sin método, `get`, como el navegador; sin dirección,
+    "" (la de la página)."""
+    del_formulario = elemento(html, formulario)
+    en_el_formulario = _atributos(del_formulario)
+    en_el_boton = _atributos(elemento(del_formulario, boton))
+    metodo = en_el_boton.get("formmethod") or en_el_formulario.get("method") or "get"
+    return metodo.lower(), en_el_boton.get("formaction") or en_el_formulario.get("action") or ""
 
 
 def envio_al_abrir(client, url: str, selector: str = PROTEGIDO) -> dict[str, list[str]]:

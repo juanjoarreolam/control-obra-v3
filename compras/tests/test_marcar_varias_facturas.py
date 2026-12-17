@@ -14,12 +14,17 @@ from urllib.parse import parse_qsl, urlsplit
 import pytest
 from django.conf import settings
 from django.db import connection
+from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from compras.models import Comprobante, SituacionDeLaFactura
 from compras.tests.marcar_varias import encinal
+from cuentas.models import FormularioEnviado
 from cuentas.tests.montos import MENOS, muestra_monto
+from obras.tests.utiles import crear_usuario
 from tests.elementos import elemento, elementos, texto
+from tests.envio import a_donde_envia, como_datos, lo_que_manda
 
 pytestmark = pytest.mark.django_db
 
@@ -350,18 +355,86 @@ def test_dos_de_otra_moneda_no_se_suman(client, c):
 # Sin JavaScript, «Comparar las marcadas» repinta la pantalla con la selección.
 
 
-def test_comparar_las_marcadas_envia_las_casillas_a_la_pantalla(client, c):
+def _comparar(navegador, c, marcadas, *, sin=(), **seleccion):
+    """Abre la pantalla de PE-412 con `seleccion` en la dirección, marca `marcadas` y pulsa
+    «Comparar las marcadas»: envía lo que manda el formulario de las casillas (sin los campos de
+    `sin`) con el método y a la dirección de ese botón."""
+    html = _html(navegador.get(reverse("compras:ligar_facturas", args=[c.pe412.pk]), seleccion))
+    metodo, direccion = a_donde_envia(html, "[data-seleccion]", "[data-comparar]")
+    envio = como_datos(lo_que_manda(html, "[data-seleccion]")) | {
+        "marcada": [f.pk for f in marcadas]
+    }
+    return getattr(navegador, metodo)(direccion, {k: v for k, v in envio.items() if k not in sin})
+
+
+def test_comparar_las_marcadas_es_un_boton_del_formulario_de_las_casillas(client, c):
     html = _html(_pantalla(client, c.tomas, c.pe412))
 
     formulario = elemento(html, "[data-seleccion]")
-    apertura = formulario[: formulario.index(">") + 1]
-    assert 'method="get"' in apertura
-    assert f'action="{reverse("compras:ligar_facturas", args=[c.pe412.pk])}"' in apertura
     comparar = elemento(formulario, "[data-comparar]")
     assert texto(comparar) == "Comparar las marcadas"
     assert 'type="submit"' in comparar
     casilla = elemento(formulario, f"[data-candidata={c.f('BV-1310')[0].pk}]")
     assert 'name="marcada"' in casilla and f'value="{c.f("BV-1310")[0].pk}"' in casilla
+
+
+def test_comparar_las_marcadas_vuelve_con_solo_la_seleccion_en_la_direccion(c):
+    """El formulario de las casillas lleva sus tokens y la huella: por eso «Comparar las
+    marcadas» envía por POST, y lo que queda en la dirección es solo la selección."""
+    navegador = Client(enforce_csrf_checks=True)
+    navegador.force_login(c.tomas)
+    bv1310, bv1311, bv1315 = c.f("BV-1310", "BV-1311", "BV-1315")
+
+    respuesta = _comparar(navegador, c, [bv1311, bv1310], desplegada=[bv1315.pk], lineas="todas")
+
+    assert respuesta.status_code == 302
+    pantalla = reverse("compras:ligar_facturas", args=[c.pe412.pk])
+    assert respuesta["Location"] == (
+        f"{pantalla}?marcada={bv1310.pk}&marcada={bv1311.pk}&desplegada={bv1315.pk}&lineas=todas"
+    )
+    # Sin el token contra la falsificación no pasa (control: el envío de arriba lo llevaba).
+    sin_token = _comparar(navegador, c, [bv1310], sin=("csrfmiddlewaretoken",))
+    assert sin_token.status_code == 403
+
+
+def test_comparar_las_marcadas_no_liga_ni_consulta_ni_gasta_el_formulario(
+    client, c, sat_en_memoria
+):
+    client.force_login(c.tomas)
+    marcadas = c.f("BV-1310", "BV-1311")
+
+    respuesta = _comparar(client, c, marcadas)
+
+    assert respuesta.status_code == 302
+    assert not Comprobante.objects.filter(situacion=SituacionDeLaFactura.LIGADA).exists()
+    assert sat_en_memoria.expresiones == []
+    assert not FormularioEnviado.objects.exists()
+    # Control: la pantalla a la que vuelve sí trae la suma de las dos.
+    assert _suma(_html(client.get(respuesta["Location"])))["boton"] == "Ligar 2 facturas"
+
+
+def test_comparar_las_marcadas_ignora_las_que_no_son_candidatas(client, c):
+    client.force_login(c.tomas)
+    (bv1310,) = c.f("BV-1310")
+    nc9 = c.f("NC-9")[0]  # un egreso: no es candidata
+
+    respuesta = _comparar(client, c, [bv1310, nc9])
+
+    pantalla = reverse("compras:ligar_facturas", args=[c.pe412.pk])
+    assert respuesta["Location"] == f"{pantalla}?marcada={bv1310.pk}"
+
+
+def test_comparar_las_marcadas_solo_lo_pulsa_quien_liga(client, c):
+    comparar = reverse("compras:comparar_las_marcadas", args=[c.pe412.pk])
+    envio = {"marcada": [c.f("BV-1310")[0].pk]}
+
+    client.force_login(c.ines)  # administradora sin rol: ve la pantalla en solo lectura
+    assert client.post(comparar, envio).status_code == 403
+    client.force_login(crear_usuario("ximena"))  # sin rol en la obra
+    assert client.post(comparar, envio).status_code == 404
+    client.force_login(c.tomas)
+    assert client.post(comparar, envio).status_code == 302  # control
+    assert client.get(comparar, envio).status_code == 405  # la selección no llega por GET
 
 
 def _marcada(html: str, factura) -> bool:

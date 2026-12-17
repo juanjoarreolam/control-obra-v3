@@ -3,6 +3,6 @@
   {% for nombre, valor in tomar.seleccion %}<input type="hidden" name="{{ nombre }}" value="{{ valor }}">{% endfor %}
   <input type="hidden" name="tomar" value="{{ n.concepto.concepto.pk }}">
   <label>Línea sin SKU <select name="en" data-lineas-sin-sku>{% for clave, descripcion in tomar.sin_sku %}<option value="{{ clave }}">{{ descripcion }}</option>{% endfor %}</select></label>
-  <button type="submit" class="boton">Tomar {{ n.numero }} como SKU</button>
+  <button type="submit" class="boton boton--secundario">Tomar {{ n.numero }} como SKU</button>
 </form>
 {% endif %}{% if n.motivo %} <span class="tenue" data-sin-tomar>{{ n.motivo }}</span>{% endif %}
