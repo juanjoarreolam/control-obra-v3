@@ -216,7 +216,7 @@ def test_si_el_bucket_no_responde_al_servidor_se_pide_intentar_de_nuevo(
             archivos.tamano(clave)
 
 
-# El cliente del almacenamiento corta la espera antes que gunicorn (#795).
+# El cliente del almacenamiento corta su propia espera (#795): gunicorn, con hilos, no la corta.
 
 BUCKET_QUE_NO_RESPONDE = ("http://127.0.0.1:9", "k", "s", "b")
 PREFIJO_DE_OBRA = "fotos/avance/obra-12/"
@@ -231,6 +231,30 @@ def test_el_cliente_espera_5_s_para_conectar_y_10_por_respuesta_con_dos_intentos
     assert config.connect_timeout == 5
     assert config.read_timeout == 10
     assert config.retries["total_max_attempts"] == 2
+
+
+def test_cada_cliente_tiene_su_propia_sesion_de_boto3(monkeypatch):
+    """Una sesión de boto3 no se puede usar desde varios hilos a la vez, y el web atiende con hilos
+    (`gunicorn.conf.py`)."""
+    import boto3
+
+    from archivos.s3 import S3
+
+    sesiones = []
+
+    class Sesion(boto3.session.Session):
+        def client(self, *args, **kwargs):
+            sesiones.append(self)
+            return super().client(*args, **kwargs)
+
+    monkeypatch.setattr(boto3.session, "Session", Sesion)
+    monkeypatch.setattr(boto3, "DEFAULT_SESSION", None)
+
+    S3(*BUCKET_QUE_NO_RESPONDE)
+    S3(*BUCKET_QUE_NO_RESPONDE)
+
+    assert len(set(sesiones)) == 2
+    assert boto3.DEFAULT_SESSION is None
 
 
 def test_el_cliente_sigue_firmando_con_estilo_de_ruta():

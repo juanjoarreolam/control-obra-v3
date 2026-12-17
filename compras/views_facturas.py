@@ -357,8 +357,10 @@ def _pantalla(request, **contexto):
 @require_POST
 def entrada_del_script(request):
     """Sube como «Subir facturas», a nombre de quien generó el token. Sin token, o con uno que no
-    es el vigente, 401 sin leer nada más. Si el almacenamiento falla, 503 con el motivo y sin
-    guardar nada: el script reintenta la noche siguiente lo que no llega con 200. Un envío sin
+    es el vigente, 401 sin leer nada más. Si el almacenamiento falla o no alcanza turno
+    (`archivos.turno`), 503 con el motivo y sin guardar nada: el script reintenta la noche siguiente
+    lo que no llega con 200. Una petición cortada por tardada (`config.cortes`) también es 503, y lo
+    ya confirmado se queda: al reintentarlo sale como repetido. Un envío sin
     archivos es la pregunta con que el script empieza cada subida, y la prueba de «Revisar la
     instalación»: 400, con lo que el script puede leer de la app (`_lo_que_lee_el_script`), sin
     guardar ni anotar nada más que el uso del token."""

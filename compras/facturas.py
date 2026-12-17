@@ -91,6 +91,7 @@ from django.db import IntegrityError, models, transaction
 from django.utils import timezone
 
 import archivos
+from archivos import turno
 from cfdi import estatus, lector
 from compras import acceso, cuadre, pedidos, proveedores, rfc
 from compras.models import (
@@ -174,13 +175,15 @@ def subir(quien, archivos, *, por_el_script: bool = False) -> list[Resultado]:
     `SubidaRechazada` si trae más de `COMPROBANTES_POR_SUBIDA`. `por_el_script`: los subió el
     script de descarga a nombre de `quien`, y así lo dice el historial; si el almacenamiento falla
     al guardar un XML, `SubidaInterrumpida` sin guardar ninguno. A mano, ese XML sale rechazado
-    con el motivo y el resto sigue.
+    con el motivo y el resto sigue (los que también habría que guardar, sin volver a pedírselo al
+    almacenamiento). `turno.Ocupado` si otro trabajo pesado no le deja turno.
 
     Ya guardados, consulta su estatus en el SAT (`revisar_estatus`), y el de los repetidos que
     nunca se consultaron, fuera de la transacción: la espera no detiene a nadie más. Luego liga
     sola cada factura nueva, o repetida por ligar, que sustituye a una ligada y que el SAT no
     reporta cancelada."""
-    resultados = _guardar(quien, archivos, por_el_script)
+    with turno.de_uno_en_uno():  # leer y guardar la subida pesa; esperar al SAT, no
+        resultados = _guardar(quien, archivos, por_el_script)
     revisar_estatus(r.comprobante for r in resultados if _por_consultar(r))
     return [_si_sustituye(quien, resultado) for resultado in resultados]
 
@@ -212,10 +215,9 @@ def _guardar(quien, archivos, por_el_script: bool) -> list[Resultado]:
                 f"{comprobantes}: no se guardó ninguno."
             )
         leidas = [_leer(pieza) for pieza in piezas]
-    proveedores.bloquear_por_rfc(
-        leida.leido.rfc_emisor for leida in leidas if isinstance(leida, _Leida)
-    )
-    resultados = [_subir_uno(quien, leida, por_el_script) for leida in leidas]
+    proveedores.bloquear_por_rfc(leida.rfc_emisor for leida in leidas if isinstance(leida, _Leida))
+    guardar = _guardado_de_la_subida()
+    resultados = [_subir_uno(quien, leida, por_el_script, guardar) for leida in leidas]
     historial.registrar(quien, _renglon_del_historial(resultados, por_el_script))
     return resultados
 
@@ -288,11 +290,13 @@ def _leer_del_zip(zip_: zipfile.ZipFile, entrada: zipfile.ZipInfo) -> bytes:
 
 @dataclass(frozen=True)
 class _Leida:
-    """Un XML de la subida ya leído: un comprobante, todavía sin guardar."""
+    """Un XML de la subida que se lee como comprobante, todavía sin guardar. De él solo se conserva
+    el emisor: leído entero pesa decenas de veces el XML, y una subida lleva 20 en una instancia de
+    512 MB. Se vuelve a leer cuando le toca."""
 
     archivo: str
     contenido: bytes
-    leido: lector.Comprobante
+    rfc_emisor: str
 
 
 def _leer(pieza: _PorLeer | Resultado) -> _Leida | Resultado:
@@ -310,13 +314,34 @@ def _leer(pieza: _PorLeer | Resultado) -> _Leida | Resultado:
             pieza.archivo,
             f"No es una factura, un egreso ni un complemento de pago: es de tipo {leido.tipo}.",
         )
-    return _Leida(pieza.archivo, contenido, leido)
+    return _Leida(pieza.archivo, contenido, leido.rfc_emisor)
 
 
-def _subir_uno(quien, leida: _Leida | Resultado, por_el_script: bool) -> Resultado:
+def _guardado_de_la_subida() -> Callable[[bytes], str]:
+    """El guardado de los XML de una subida en el almacenamiento. La primera vez que no responde ya
+    no se le vuelve a pedir: cada intento tarda decenas de segundos, con los proveedores de la
+    subida tomados."""
+    caido = None
+
+    def guardar(contenido: bytes) -> str:
+        nonlocal caido
+        if caido is None:
+            try:
+                return archivos.guardar(PREFIJO, contenido, "application/xml")
+            except archivos.AlmacenamientoNoDisponible as error:
+                caido = error
+        raise caido
+
+    return guardar
+
+
+def _subir_uno(
+    quien, leida: _Leida | Resultado, por_el_script: bool, guardar: Callable[[bytes], str]
+) -> Resultado:
     if isinstance(leida, Resultado):  # rechazada al leerla
         return leida
-    nombre, contenido, leido = leida.archivo, leida.contenido, leida.leido
+    nombre, contenido = leida.archivo, leida.contenido
+    leido = lector.leer(contenido)  # `_leer` ya vio que se lee
     ya = Comprobante.objects.filter(uuid=leido.uuid).first()
     if ya is not None:
         return Resultado(nombre, QuePaso.REPETIDA, ya)
@@ -337,7 +362,7 @@ def _subir_uno(quien, leida: _Leida | Resultado, por_el_script: bool) -> Resulta
     if motivo := filas.lo_que_no_cabe():
         return Resultado(nombre, QuePaso.RECHAZADA, motivo=motivo)
     try:
-        clave = archivos.guardar(PREFIJO, contenido, "application/xml")
+        clave = guardar(contenido)
     except archivos.ArchivoRechazado as error:  # el bucket falló o no está configurado
         if por_el_script:  # deshace lo ya guardado de la subida (`_guardar` es atómica)
             raise SubidaInterrumpida(
@@ -568,8 +593,8 @@ def _cuantas(cuantas: int, nombre: str) -> str:
 
 # El estatus en el SAT.
 
-# Lo que se espera al SAT: por consulta y, al subir o al revisar varios, todas juntas. Caben, con
-# la subida misma, en los 60 s que gunicorn le da a una petición (`gunicorn.conf.py`).
+# Lo que se espera al SAT: por consulta y, al subir o al revisar varios, todas juntas. Gunicorn no
+# corta una petición lenta (`gunicorn.conf.py`): este es el tope de la espera al SAT.
 SEGUNDOS_POR_CONSULTA = 5
 SEGUNDOS_PARA_CONSULTAR = 25
 

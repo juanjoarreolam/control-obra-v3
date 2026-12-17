@@ -603,7 +603,7 @@ proveedor de un comprobante no se guarda: es el que tiene el RFC del emisor.
 repetido que nunca se consultó) sigue vigente: el servicio público de consulta de CFDI, sin
 credenciales, con la expresión del QR (`cfdi.estatus`; el cliente SOAP en `cfdi/soap.py`). Guarda
 los cinco textos de la respuesta tal como llegan y cuándo llegaron. Espera a lo más 5 s por consulta y 25 s por subida
-(`facturas.SEGUNDOS_POR_CONSULTA` y `SEGUNDOS_PARA_CONSULTAR`, dentro de los 60 s de gunicorn): lo
+(`facturas.SEGUNDOS_POR_CONSULTA` y `SEGUNDOS_PARA_CONSULTAR`): lo
 que no alcanza, o si el SAT no responde, queda «sin consultar» y cuenta como vigente. «Revisar
 estatus» lo pregunta al momento desde el detalle de la bandeja (quien la abre) y desde el cuadre
 del pedido y de sus pagos (quien lo ve), para sus facturas y egresos. Una factura cancelada sigue a
@@ -1116,7 +1116,7 @@ estimaciones al cliente. Si el bucket falla, `archivos` lanza
 `AlmacenamientoNoDisponible` (un `ArchivoRechazado` que dice «intenta de nuevo») y deja el
 detalle en la bitácora: las pantallas muestran el mensaje en vez de un error 500. El cliente del
 bucket espera a lo más 5 s para conectar y 10 s por respuesta, con dos intentos en total
-(`archivos/s3.py`): una petición que no contesta se corta antes que gunicorn (60 s). La captura de
+(`archivos/s3.py`): una petición que no contesta se corta sola (gunicorn no la cortaría). La captura de
 avance confirma sus fotos antes de bloquear la obra (ADR 0010) y para en la primera que no sirve:
 con el bucket caído hace una sola consulta, y la hoja vuelve con el aviso y sin las fotos ya
 subidas, sin volver a preguntar por ellas. La salida del almacén hace lo mismo antes de bloquear
@@ -1250,6 +1250,15 @@ web con gunicorn (`gunicorn.conf.py`) y WhiteNoise, el Postgres 16, el cron job 
 nocturno a Cloudflare R2 y el del aviso diario de obra sin programa (06:00 en Ciudad de México,
 `manage.py avisar_sin_programa`). Cada commit de `main` se despliega solo cuando pasa el CI, y las
 migraciones corren antes de arrancar (`preDeployCommand`).
+
+El web atiende con hilos (`gunicorn.conf.py`): Render le pone un solo proceso y, de uno en uno, una
+subida que esperaba al SAT dejaba sin contestar el health check. Con hilos gunicorn ya no corta una
+petición lenta, así que lo hace la app: pasado un minuto no escribe nada más en la base ni confirma
+lo que escribió (`config.cortes`). Cada espera trae además su tope: el SAT y el bucket, el suyo; Postgres, 5 s para
+conectar y 60 s por consulta; quien se queda a media petición, 10 s sin mandar nada. En 512 MB, lo
+pesado (subir XML, subir o revisar un presupuesto, armar el PDF de una estimación) corre de uno en
+uno (`archivos.turno`): quien no alcanza turno recibe un 503 y lo vuelve a intentar (el script del
+SAT, en su corrida siguiente).
 
 - **Primera vez:** `bash scripts/asistente-despliegue.sh` guía al administrador por R2, Render,
   el DNS de Cloudflare, el primer usuario, el primer respaldo y la prueba de restauración.

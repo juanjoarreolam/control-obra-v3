@@ -5,8 +5,8 @@ que es el que la CSP permite. La subida firma `Content-Type` y `Content-Length`:
 rechaza un archivo de otro tipo o tamaño.
 
 El cliente espera a lo más 5 s para conectar y 10 s por respuesta, con dos intentos en total:
-así una petición al bucket que no contesta se corta antes que gunicorn (60 s), y la app muestra
-el «intenta de nuevo» de `archivos` en vez de tumbar el proceso.
+así una petición al bucket que no contesta se corta pronto (gunicorn, con hilos, no la cortaría:
+`gunicorn.conf.py`), y la app muestra el «intenta de nuevo» de `archivos`.
 """
 
 import contextlib
@@ -19,7 +19,8 @@ from botocore.exceptions import ClientError
 class S3:
     def __init__(self, endpoint: str, llave: str, secreto: str, bucket: str):
         self.bucket = bucket
-        self.cliente = boto3.client(
+        # Sesión propia: la compartida de boto3 no se puede usar desde varios hilos a la vez.
+        self.cliente = boto3.session.Session().client(
             "s3",
             endpoint_url=endpoint,
             aws_access_key_id=llave,

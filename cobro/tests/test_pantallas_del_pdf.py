@@ -9,10 +9,11 @@ import pytest
 from django.urls import reverse
 
 import archivos
-from cobro import borradores, pdf
+from archivos import turno
+from cobro import borradores, emision, pdf
 from cobro.models import Firmante, FotoDeLaEstimacion, Papel, PlanoDeConjunto
 from cobro.tests.imagenes import foto, paginas, plano_png, png
-from cobro.tests.utiles import a_mano, emitir
+from cobro.tests.utiles import a_mano, emitir, firmantes_y_planos
 from cuentas.tests.montos import muestra_monto
 from obras.tests.utiles import asignar, crear_usuario
 
@@ -164,3 +165,32 @@ def test_el_borrador_avisa_si_el_pdf_pasaria_de_20_mb(client, control, del_valle
     )
 
     assert "pasaría de 20 MB" in client.get(url).text
+
+
+def test_armar_el_pdf_va_de_uno_en_uno_con_lo_demas_pesado(client, control, borrador, monkeypatch):
+    """Al verlo y al emitir (`archivos.turno`). Se pide antes de emitir, que toma candados: nadie
+    los tiene mientras espera su turno."""
+    firmantes_y_planos(borrador)
+    client.force_login(control)
+    monkeypatch.setattr(turno, "ESPERA", 0.05)
+    ver = reverse("cobro:pdf", args=[borrador.pk])
+    emitirla = reverse("cobro:emitir", args=[borrador.pk])
+    esperas = []
+    esperar = emision.emitir
+
+    def anota(*args):
+        esperas.append(turno._turno.locked())
+        return esperar(*args)
+
+    with turno.de_uno_en_uno():
+        ocupados = (client.get(ver).status_code, client.post(emitirla).status_code)
+
+    assert ocupados == (503, 503)
+    borrador.refresh_from_db()
+    assert borrador.es_borrador
+    monkeypatch.setattr(emision, "emitir", anota)
+    assert client.get(ver).status_code == 200
+    assert client.post(emitirla).status_code == 302
+    borrador.refresh_from_db()
+    assert borrador.es_emitida
+    assert esperas == [True]  # ya con el turno al entrar a emitir

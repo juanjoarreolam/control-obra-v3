@@ -8,6 +8,7 @@ import time
 from decimal import Decimal as D
 
 import pytest
+from reportlab import rl_config
 
 import archivos
 from cobro import borradores, contratos, estimaciones, pdf
@@ -360,3 +361,17 @@ def test_el_peso_estimado_cuenta_el_tope_de_cada_foto_y_cada_plano_una_vez(
     assert con_fotos - sin_nada == 3 * pdf.TOPE_POR_FOTO
     assert con_plano - con_fotos == 5004
     assert pdf.peso_estimado(estimaciones.de(borrador)) == con_plano
+
+
+# El web atiende con hilos (`gunicorn.conf.py`).
+
+
+def test_armar_el_pdf_no_cambia_un_ajuste_de_reportlab_que_comparten_los_hilos(borrador):
+    """Apagarlo y devolverlo alrededor de cada PDF lo dejaba apagado o encendido a media
+    construcción del de otro hilo: se apaga una vez, al importar."""
+    assert rl_config.useA85 == 0
+
+    datos = pdf.de_la_estimacion(borrador)
+
+    assert b"ASCII85Decode" not in datos
+    assert rl_config.useA85 == 0
