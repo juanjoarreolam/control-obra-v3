@@ -877,8 +877,7 @@ def ligar_varias(
         bandeja.visibles(quien).filter(pk__in=[f.pk for f in tomadas]).values_list("pk", flat=True)
     )
     en_orden = sorted(
-        cuadre.con_sustituta(f for f in tomadas if f.pk in que_ve),
-        key=lambda f: (f.fecha_emision, f.subido_en, f.pk),
+        cuadre.con_sustituta(f for f in tomadas if f.pk in que_ve), key=lambda f: f.antiguedad
     )
     motivos = [
         Motivo(motivo, f, f.sustituida_por)
@@ -1351,7 +1350,7 @@ def candidatas(quien, pedido: Pedido, marcadas: Iterable[int] = ()) -> list[Comp
     leidas = cuadre.con_sustituta(
         _las_candidatas(quien, pedido, marcadas)
         .prefetch_related("conceptos")
-        .order_by("fecha_emision", "subido_en", "pk")
+        .order_by(*Comprobante.POR_ANTIGUEDAD)
     )
     return sorted(leidas, key=lambda f: f.moneda != cuadre.PESOS)  # estable: conserva la antigüedad
 
@@ -1475,12 +1474,12 @@ def en_tres_tramos(
         EnSuTramo(f, comparacion.factura(f), con_cada.get(f.pk))
         for f, comparacion in zip(en_pesos, comparaciones, strict=True)
     ]
-    en_su_tramo.sort(key=lambda c: (*_clave_en_el_pedido(c), *_antiguedad(c)))
+    en_su_tramo.sort(key=lambda c: (*_clave_en_el_pedido(c), *c.factura.antiguedad))
     otra_moneda = [EnSuTramo(f, None, None) for f in candidatas if f.moneda != cuadre.PESOS]
     return EnTresTramos(
         se_parecen=[c for c in en_su_tramo if c.comparada.se_parece],
         no_se_parecen=[c for c in en_su_tramo if not c.comparada.se_parece],
-        otra_moneda=sorted(otra_moneda, key=_antiguedad),
+        otra_moneda=sorted(otra_moneda, key=lambda c: c.factura.antiguedad),
     )
 
 
@@ -1491,11 +1490,6 @@ def _clave_en_el_pedido(candidata: EnSuTramo) -> tuple[Decimal, Decimal]:
     return clave_de_orden(
         candidata.comparada.cifra_de_orden, con_esta.cuanto if con_esta else Decimal(0)
     )
-
-
-def _antiguedad(candidata: EnSuTramo) -> tuple:
-    factura = candidata.factura
-    return (factura.fecha_emision, factura.subido_en, factura.pk)
 
 
 def clave_de_orden(pesos: Decimal, cercania: Decimal) -> tuple[Decimal, Decimal]:
