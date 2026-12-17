@@ -218,6 +218,35 @@ def test_el_segundo_envio_sin_referencia_ve_el_mensaje_y_no_el_campo_obligatorio
     assert "Este campo es obligatorio." not in segundo.text
 
 
+def test_el_segundo_envio_con_el_token_entre_espacios_ve_el_mensaje(client, contabilidad, ca1):
+    client.force_login(contabilidad)
+    envio = _abierto(client, ca1)
+    _enviado(client, ca1, envio)
+    (token,) = envio["token"]
+
+    segundo = _enviado(client, ca1, envio | {"token": [f"  {token} "], "referencia": [""]})
+
+    assert segundo.redirect_chain == [(_url(ca1), 302)]
+    assert _mensajes(segundo) == [(YA_SE_HABIA_ENVIADO, "info")]
+    assert "Este campo es obligatorio." not in segundo.text
+    assert _montos(ca1) == [D("300.00")]
+    assert pagos.saldo_por_pagar(ca1) == D("378.60")
+
+
+def test_un_token_libre_entre_espacios_sin_referencia_pide_la_referencia(client, contabilidad, ca1):
+    client.force_login(contabilidad)
+    libre = uuid.UUID("a1c4e7f0-2b3d-4e5f-8a9b-0c1d2e3f4a5b")
+    envio = _abierto(client, ca1) | {"token": [f"  {libre} "], "referencia": [""]}
+
+    respuesta = _enviado(client, ca1, envio)
+
+    assert texto(elemento(respuesta.content.decode(), "#id_referencia_error")) == (
+        "Este campo es obligatorio."
+    )
+    assert YA_SE_HABIA_ENVIADO not in respuesta.text
+    assert _montos(ca1) == []
+
+
 def test_el_pedido_que_ya_no_se_puede_pagar_lleva_el_segundo_envio_al_mensaje(
     client, g, contabilidad, ca1
 ):

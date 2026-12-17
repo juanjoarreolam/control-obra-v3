@@ -1,7 +1,9 @@
 """Los gastos indirectos de una obra (spec #36, ADR 0030): lo que contabilidad carga a la bolsa de
 indirectos sin pasar por un pedido, ya pagado y sin IVA.
 
-    capturar(quien, obra, concepto, fecha, monto) -> GastoIndirecto
+    capturar(quien, obra, concepto, fecha, monto, *, token=None) -> GastoIndirecto
+    formulario(obra) -> doble_envio.Formulario    # la captura en esa obra, para el doble envío
+    OTRO_GASTO                                    # el resto del mensaje de su segundo envío
     corregir(quien, gasto, concepto, fecha, monto, obra=None) -> GastoIndirecto  # obra: a dónde
     quitar(quien, gasto)
     de(usuario, obra=None) -> QuerySet[GastoIndirecto]   # los de las obras donde abre Pagos
@@ -13,6 +15,16 @@ monto es mayor que cero, a centavos. Capturar, corregir y quitar vuelven a pregu
 pagos» en la obra del gasto, aquí y no solo en la pantalla, y solo ese permiso: no piden ver
 costos, que pide Pagos para entrar (`pagos.acceso`). Cada uno es todo o nada: un rechazo dice todos
 sus porqués y no cambia nada.
+
+La captura en pantalla se registra una sola vez (ADR 0032): su formulario lleva el token del
+registro común de formularios ya enviados (`cuentas.doble_envio`) y es «la captura del gasto
+indirecto» de la obra enviada (`formulario`). `capturar` lo aparta como lo primero de su
+transacción, porque capturar no toma ningún candado (ADR 0010): si ese formulario ya capturó su
+gasto, lanza `doble_envio.YaSeEnvio` sin capturar otro ni avisar otro rebase; si el token es de
+otro formulario (otra pantalla u otra obra), `doble_envio.Caduco`. Un rechazo deshace lo
+apartado. Sin token, como la llaman las siembras y las pruebas de la operación, no aparta nada.
+No anota: el destino del segundo envío es la obra del formulario. Corregir fija un valor y no
+lleva token.
 
 Corregir cambia el concepto, la fecha, el monto y, si se le da otra, la obra (#74), donde también
 pide «Registrar pagos», y deja quién y cuándo lo corrigió; quitar lo borra, sin historial. Los
@@ -31,6 +43,7 @@ from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
+from cuentas import doble_envio
 from cuentas.acciones import Accion
 from cuentas.fechas import fecha as escrita
 from cuentas.permisos import puede
@@ -40,6 +53,13 @@ from pagos import acceso, bolsa_de_indirectos
 from pagos.models import GastoIndirecto
 
 _LARGO_DEL_CONCEPTO = GastoIndirecto._meta.get_field("concepto").max_length
+
+# La clase de «el formulario» de la captura en el registro común del doble envío: con la obra
+# enviada, es `formulario(obra)`.
+_CAPTURA = "gasto indirecto"
+
+# Lo que sigue al inicio común del mensaje del segundo envío (`doble_envio.informar`).
+OTRO_GASTO = "no se capturó otro gasto indirecto. Para capturar otro, abre el formulario de nuevo."
 
 
 class GastoRechazado(Exception):
@@ -63,8 +83,17 @@ def de(usuario, obra: Obra | None = None) -> QuerySet[GastoIndirecto]:
 
 @transaction.atomic
 def capturar(
-    quien, obra: Obra, concepto: str, fecha: datetime.date, monto: Decimal
+    quien,
+    obra: Obra,
+    concepto: str,
+    fecha: datetime.date,
+    monto: Decimal,
+    *,
+    token=None,
 ) -> GastoIndirecto:
+    """Con el `token` de su formulario, lo aparta antes que nada (`doble_envio.apartar`):
+    `doble_envio.YaSeEnvio` si ese formulario ya capturó, `doble_envio.Caduco` si es de otro."""
+    doble_envio.apartar(token, formulario(obra), quien)
     if not puede(quien, Accion.REGISTRAR_PAGOS, obra):
         raise GastoRechazado([f"No puedes capturar gastos indirectos en {obra}."])
     concepto = _exigir(concepto, fecha, monto)
@@ -73,6 +102,12 @@ def capturar(
     )
     _avisar_si_rebasa(quien, gasto)
     return gasto
+
+
+def formulario(obra: Obra) -> doble_envio.Formulario:
+    """La captura de un gasto indirecto en `obra`, como formulario del registro común del doble
+    envío."""
+    return doble_envio.Formulario(_CAPTURA, obra.pk)
 
 
 @transaction.atomic

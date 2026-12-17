@@ -83,5 +83,8 @@ def test_el_mismo_formulario_desde_dos_clientes_a_la_vez_registra_una_sola_devol
         )
     ]
     assert mensajes_con_su_nivel(clientes[0].get(detalle).content.decode()) == [
-        ("Devolución registrada: lo devuelto volvió a quedar por pedir.", "success")
+        (
+            "Devolución registrada: volvieron a quedar por pedir 5 bulto de «Cemento gris».",
+            "success",
+        )
     ]

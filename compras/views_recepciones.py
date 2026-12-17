@@ -20,7 +20,7 @@ from django.views.decorators.http import require_POST
 import archivos
 from almacen import libro
 from almacen.acceso import ALMACEN, exigir_ver_almacen
-from compras import recepciones, recibido_por_insumo, views_devoluciones
+from compras import lo_que_volvio, recepciones, recibido_por_insumo, views_devoluciones
 from compras.acceso import PEDIDOS
 from compras.forms_recepciones import FormularioDeRecepcion
 from compras.models import EstadoDePedido, Pedido, Recepcion
@@ -233,11 +233,13 @@ def cerrar_pedido(request, pk):
     pedido = get_object_or_404(Pedido, pk=pk)
     PEDIDOS.exigir(request.user, pedido.obra, envia=True)
     try:
-        recepciones.cerrar_con_faltante(request.user, pedido, request.POST.get("motivo", ""))
+        regresos = recepciones.cerrar_con_faltante(
+            request.user, pedido, request.POST.get("motivo", "")
+        )
     except recepciones.RecepcionRechazada as error:
         messages.error(request, str(error))
     else:
-        messages.success(request, "Pedido cerrado: lo que no llegó volvió a quedar por pedir.")
+        messages.success(request, lo_que_volvio.mensaje(lo_que_volvio.CERRAR, regresos))
     return redirect("compras:pedido", pk=pedido.pk)
 
 

@@ -32,6 +32,11 @@ Capturar, corregir y quitar regresan a la lista con la obra del gasto elegida (l
 pasó), y dicen lo que pasó: el rechazo de `pagos.gastos_indirectos`, si lo hubo, va en el
 formulario.
 
+La captura se registra una sola vez (ADR 0032): su formulario lleva el token del registro común
+(`cuentas.doble_envio`) y es la captura en la obra que envía (`gastos_indirectos.formulario`). Su
+segundo envío lleva a la lista de esa obra con el mensaje (`gastos_indirectos.OTRO_GASTO`), sin
+validar nada más; el token reenviado con otra obra caducó. Corregir fija un valor y no lo lleva.
+
 Y la de las fechas de un documento de lo por pagar, a la que liga su renglón:
 
     fechas -> su vencimiento y su programada, con quién puso cada una y cuándo, y, a quien tiene
@@ -57,7 +62,7 @@ from compras.models import (
     SituacionDeLaFactura,
     TipoDeComprobante,
 )
-from cuentas import enviados
+from cuentas import doble_envio, enviados
 from cuentas.fechas import fecha as escrita
 from obras.models import Obra
 from pagos import acceso, excel, filtro
@@ -66,7 +71,7 @@ from pagos import gastos_indirectos as de_los_gastos
 from pagos import lo_por_pagar as consulta
 from pagos import lo_retenido as de_lo_retenido
 from pagos import reporte as del_reporte
-from pagos.forms import FormularioDeFecha, FormularioDeGasto
+from pagos.forms import FormularioDeCapturaDeGasto, FormularioDeFecha, FormularioDeGasto
 from pagos.models import GastoIndirecto
 from presupuesto.hoja_de_excel import descarga
 from subcontratos import pantallas as de_subcontratos
@@ -154,20 +159,37 @@ def reporte_excel(request):
 
 
 def gastos_indirectos(request):
+    """Al llegar una captura, después del permiso (la obra que envía, donde registra pagos) y
+    antes de validar nada más, pregunta si su formulario ya se envió; si sí, lo dice y lleva a la
+    lista de esa obra. Sin una obra que se lea no pregunta: el formulario la rechaza. Antes de
+    pintar un rechazo vuelve a preguntar: el primer envío pudo terminar mientras tanto, y un
+    rechazo nunca le gana al mensaje."""
     envia = request.method == "POST"
     registra = acceso.GASTOS_INDIRECTOS.exigir_en_alguna(request.user, envia=envia)
     obra = _elegido(request, "obra", Obra)
+    enviada = _obra_enviada_con_permiso(request) if envia else None
+    respuesta = _preguntar(request, enviada)
+    if isinstance(respuesta, doble_envio.YaSeEnvio):
+        return _ya_capturado(request, enviada)
     donde = _donde_registra(request.user)
     registra_en = set(donde.values_list("pk", flat=True))
     form = None
     if registra:
-        form = FormularioDeGasto(
+        form = FormularioDeCapturaDeGasto(
             request.POST if envia else None,
             obras=donde,
             initial={"obra": obra} if obra is not None and obra.pk in registra_en else None,
         )
-    if envia and (capturado := _capturar(request, form)) is not None:
-        return redirect(_lista(capturado.obra))
+    if envia:
+        try:
+            capturado = _capturar(request, form, respuesta)
+        except doble_envio.YaSeEnvio:
+            return _ya_capturado(request, enviada)
+        if capturado is not None:
+            return redirect(_lista(capturado.obra))
+        # No capturó: antes del rechazo, otra vez la pregunta.
+        if isinstance(_preguntar(request, enviada), doble_envio.YaSeEnvio):
+            return _ya_capturado(request, enviada)
     return render(
         request,
         "pagos/gastos_indirectos.html",
@@ -219,18 +241,29 @@ def quitar_gasto_indirecto(request, pk: int):
     return redirect(_lista(gasto.obra))
 
 
-def _capturar(request, form) -> GastoIndirecto | None:
-    """Captura el gasto que envía el formulario: el capturado, o None si el formulario o el
-    dominio lo rechazan (y entonces el formulario dice por qué). 403 si lo envía a una obra donde
-    no registra pagos, antes de leer lo demás."""
-    _exigir_la_obra_enviada(request)
+def _capturar(request, form, respuesta) -> GastoIndirecto | None:
+    """Captura el gasto que envía el formulario: el capturado, o None si el token es de otro
+    formulario (`respuesta`, lo que contestó la pregunta), o si el formulario o el dominio lo
+    rechazan (y entonces el formulario dice por qué). `doble_envio.YaSeEnvio` si otro envío del
+    mismo formulario terminó mientras tanto."""
+    if isinstance(respuesta, doble_envio.Caduco):
+        form.add_error(None, str(respuesta))
+        return None
     if not form.is_valid():
         return None
     datos = form.cleaned_data
     try:
         gasto = de_los_gastos.capturar(
-            request.user, datos["obra"], datos["concepto"], datos["fecha"], datos["monto"]
+            request.user,
+            datos["obra"],
+            datos["concepto"],
+            datos["fecha"],
+            datos["monto"],
+            token=datos["token"],
         )
+    except doble_envio.Caduco as caduco:
+        form.add_error(None, str(caduco))
+        return None
     except de_los_gastos.GastoRechazado as rechazo:
         _rechazado(form, rechazo)
         return None
@@ -242,7 +275,7 @@ def _corregir(request, form, gasto: GastoIndirecto) -> GastoIndirecto | None:
     """Corrige `gasto` con lo que envía el formulario: el corregido, o None si el formulario o el
     dominio lo rechazan (y entonces el formulario dice por qué). 403 si lo pasa a una obra donde no
     registra pagos, antes de leer lo demás."""
-    _exigir_la_obra_enviada(request)
+    _obra_enviada_con_permiso(request)
     if not form.is_valid():
         return None
     datos = form.cleaned_data
@@ -268,10 +301,26 @@ def _corregir(request, form, gasto: GastoIndirecto) -> GastoIndirecto | None:
     return corregido
 
 
-def _exigir_la_obra_enviada(request) -> None:
-    """403 si el formulario envía una obra donde `request.user` no registra pagos."""
+def _obra_enviada_con_permiso(request) -> Obra | None:
+    """La obra que envía el formulario, o None si no envía una que se lea y exista; 403 si es una
+    donde `request.user` no registra pagos."""
     if (pedida := enviados.elegido(Obra.objects, request.POST.get("obra"))) is not None:
         acceso.GASTOS_INDIRECTOS.exigir(request.user, pedida, envia=True)
+    return pedida
+
+
+def _preguntar(request, obra: Obra | None):
+    """Lo que el registro común contesta del token que llegó en la captura enviada a `obra`
+    (`doble_envio.preguntar`); None sin obra: no se sabe a qué formulario preguntar."""
+    if obra is None:
+        return None
+    return doble_envio.preguntar(request.POST.get("token"), de_los_gastos.formulario(obra))
+
+
+def _ya_capturado(request, obra: Obra):
+    """El segundo envío de la captura: el mensaje, informativo, y la lista de esa obra."""
+    doble_envio.informar(request, de_los_gastos.OTRO_GASTO)
+    return redirect(_lista(obra))
 
 
 def _donde_registra(usuario):

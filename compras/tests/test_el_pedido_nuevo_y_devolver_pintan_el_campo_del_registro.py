@@ -183,7 +183,10 @@ def test_los_mensajes_de_devolver_con_su_nivel(client, almacenista, recepcion):
     segundo = client.post(url, envio, follow=True)
 
     assert mensajes_con_su_nivel(primero.content.decode()) == [
-        ("Devolución registrada: lo devuelto volvió a quedar por pedir.", "success")
+        (
+            "Devolución registrada: volvieron a quedar por pedir 5 bulto de «Cemento gris».",
+            "success",
+        )
     ]
     ((ya_enviado, nivel),) = mensajes_con_su_nivel(segundo.content.decode())
     assert ya_enviado.startswith("Ese formulario ya se había enviado: ")

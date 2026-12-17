@@ -18,6 +18,7 @@ from django.urls import reverse
 from pypdf import PdfReader
 
 from compras import empresas, pedidos, requisiciones
+from compras.tests.hojas_del_pdf import BLANCO, hojas
 from compras.tests.logos_y_firmas import con_firma
 from compras.tests.utiles import (
     arboleda,
@@ -90,16 +91,7 @@ def de_arboleda(admin, g, archivos_en_memoria):
 
 def _trozos(pdf: bytes) -> list[tuple[float, float, str]]:
     """Cada trozo de texto de la primera hoja con su posición en la hoja: (x, y, texto)."""
-    trozos = []
-
-    def visitar(texto, cm, tm, _fuente, _tamano):
-        if texto.strip():
-            x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
-            y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
-            trozos.append((x, y, " ".join(texto.split())))
-
-    PdfReader(io.BytesIO(pdf)).pages[0].extract_text(visitor_text=visitar)
-    return trozos
+    return hojas(pdf)[0].textos
 
 
 def _donde(pdf: bytes, texto: str) -> tuple[float, float]:
@@ -130,27 +122,9 @@ def _a_la_derecha(pdf: bytes, texto: str) -> bool:
 
 def _con_fondo(pdf: bytes, etiqueta: str) -> bool:
     """Si `etiqueta` cae dentro de un recuadro relleno de la primera hoja: su caja va sombreada."""
-    recuadros, trazados, relleno = [], [], (0.0, 0.0, 0.0)
-
-    def visitar(operador, operandos, cm, _tm):
-        nonlocal relleno
-        if operador == b"rg":
-            relleno = tuple(float(valor) for valor in operandos)
-        elif operador == b"re":
-            x, y, ancho, alto = (float(valor) for valor in operandos)
-            de_x = sorted((x * cm[0] + cm[4], (x + ancho) * cm[0] + cm[4]))
-            de_y = sorted((y * cm[3] + cm[5], (y + alto) * cm[3] + cm[5]))
-            trazados.append((*de_x, *de_y))
-        elif operador in (b"f", b"f*"):
-            if relleno != (1.0, 1.0, 1.0):
-                recuadros.extend(trazados)
-            trazados.clear()
-        elif operador in (b"n", b"S"):
-            trazados.clear()
-
-    PdfReader(io.BytesIO(pdf)).pages[0].extract_text(visitor_operand_before=visitar)
-    ((x, y),) = [(x, y) for x, y, t in _trozos(pdf) if t == etiqueta]
-    return any(x0 <= x <= x1 and y0 <= y <= y1 for x0, x1, y0, y1 in recuadros)
+    hoja = hojas(pdf)[0]
+    x, y = hoja.donde(etiqueta)
+    return any(r.contiene(x, y) for r in hoja.rellenos if r.color != BLANCO)
 
 
 # «Entregar en».

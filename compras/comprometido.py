@@ -2,7 +2,8 @@
 artículo de la bolsa quedó en pedidos y lo que falta por pedir.
 
     apartar(renglones)   # los renglones de pedido recién creados dejan de estar por pedir
-    regresar(lote)       # [(renglón de pedido, cantidad)] vuelve a quedar por pedir
+    regresar(lote) -> [Regreso]   # [(renglón de pedido, cantidad)] vuelve a quedar por pedir;
+                                  # contesta, por renglón, cuánto dejó de contar y cuánto volvió
     ComprometidoRechazado   # no se pudo apartar; el mensaje es para quien lo intentó
     de_la_bolsa(obra) -> Decimal   # el importe pedido contra la bolsa (`bolsa.COMPROMETIDO`)
     de_la_bolsa_por_articulo(obra) -> {articulo_pk: Decimal}   # el mismo, por artículo
@@ -87,6 +88,23 @@ CERO = Decimal(0)
 
 class ComprometidoRechazado(Exception):
     """No se pudo apartar lo pedido de un origen; el mensaje es para quien lo intentó."""
+
+
+@dataclass(frozen=True)
+class Regreso:
+    """Lo que `regresar` hizo con un renglón de pedido, en su unidad: cuánto dejó de contar en el
+    pedido y, de eso, cuánto volvió a quedar por pedir en su origen (`vuelta_al_origen` antes y
+    después). La diferencia es lo que consumió su excedente del pedido: dejó de contar, pero no
+    volvió.
+
+    renglon          # el RenglonDePedido, releído
+    dejo_de_contar   # lo que regresó en esta llamada (la suma, si el lote lo trae dos veces)
+    volvio           # de eso, lo que volvió a su origen
+    """
+
+    renglon: RenglonDePedido
+    dejo_de_contar: Decimal
+    volvio: Decimal
 
 
 @dataclass(frozen=True)
@@ -191,19 +209,26 @@ def apartar(renglones: list[RenglonDePedido]) -> None:
 
 
 @transaction.atomic
-def regresar(lote: list[tuple[RenglonDePedido, Decimal]]) -> None:
+def regresar(lote: list[tuple[RenglonDePedido, Decimal]]) -> list[Regreso]:
     """Cada `cantidad` (en la unidad de su renglón de pedido) deja de contar en el pedido (baja
     su importe, su saldo por pagar y lo comprometido de la bolsa) y vuelve a quedar por pedir en
     su origen, salvo lo que consume el excedente del renglón (`vuelta_al_origen`); las
     requisiciones regresan a enviadas o parcialmente pedidas. Si el lote trae dos veces el mismo
     renglón de pedido, suma. El pedido de los renglones ya está bloqueado por quien lo opera
-    (`pedidos.bloquear`); `ValueError` si algo rompe el invariante."""
+    (`pedidos.bloquear`); `ValueError` si algo rompe el invariante.
+
+    Contesta lo que hizo (`Regreso`): un renglón de pedido por cada uno del lote, en el orden en
+    que llegan y una vez aunque llegue dos veces, con lo que dejó de contar y lo que volvió a su
+    origen. Sale de lo ya leído y escrito aquí (`regresada` y `vuelta_al_origen` antes y
+    después), sin otra cuenta ni otra consulta."""
     origenes = _bloquear_origenes([renglon for renglon, _ in lote])
     releidos = {}
+    antes = {}  # por renglón: (`regresada`, `vuelta_al_origen`) al releerlo
     for renglon, cantidad in lote:
         if renglon.pk not in releidos:
             renglon.refresh_from_db()
             releidos[renglon.pk] = renglon
+            antes[renglon.pk] = (renglon.regresada, renglon.vuelta_al_origen)
         renglon = releidos[renglon.pk]
         if cantidad <= 0 or cantidad > renglon.comprometida:
             raise ValueError(
@@ -216,6 +241,14 @@ def regresar(lote: list[tuple[RenglonDePedido, Decimal]]) -> None:
         if (vuelve := renglon.vuelta_al_origen - ya_vuelto) > 0:
             origenes[renglon.pk]._regresar(renglon, vuelve, antes=ya_vuelto)
     _recalcular(origenes.values())
+    return [
+        Regreso(
+            renglon,
+            dejo_de_contar=renglon.regresada - antes[pk][0],
+            volvio=renglon.vuelta_al_origen - antes[pk][1],
+        )
+        for pk, renglon in releidos.items()
+    ]
 
 
 def _bloquear_origenes(renglones: list[RenglonDePedido]) -> dict[int, OrigenDelPedido]:

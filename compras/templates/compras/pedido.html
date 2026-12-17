@@ -27,7 +27,7 @@
       <form method="post" action="{% url 'compras:cerrar_pedido' pedido.pk %}" class="formulario">
         {% csrf_token %}
         <h2 id="cerrar-pedido-titulo">Cerrar con faltante</h2>
-        <p class="tenue">Lo que no ha llegado vuelve a quedar por pedir y deja de contar en el importe del pedido.</p>
+        <p class="tenue" data-pie-de-cerrar-con-faltante>Lo que no ha llegado deja de contar en el importe del pedido y vuelve a quedar por pedir, salvo lo que sea excedente del pedido: ese no vuelve.</p>
         <label for="cerrar">Motivo (opcional)</label>
         <input type="text" name="motivo" id="cerrar">
         <div class="acciones">

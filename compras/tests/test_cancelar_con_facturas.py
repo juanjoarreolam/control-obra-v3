@@ -28,7 +28,9 @@ g, admin, contabilidad, demo, rosales = (
     base.rosales,
 )
 
-EXITO = "Pedido cancelado: lo pedido volvió a quedar por pedir."
+# Lo que volvió, con el escritor común (`compras.lo_que_volvio`, ticket #96): los 10 bultos, sin
+# excedente.
+EXITO = "Pedido cancelado: volvieron a quedar por pedir 10 bulto de «Cemento gris»."
 
 
 @pytest.fixture
@@ -180,7 +182,7 @@ def test_con_un_anticipo_pagado_la_factura_tambien_vuelve_y_el_pago_se_queda_en_
     assert list(pedido.pagos.all()) == [anticipo]
 
 
-def test_sin_facturas_el_mensaje_es_el_de_siempre_y_no_toca_las_de_otros_pedidos(
+def test_sin_facturas_el_mensaje_dice_solo_lo_que_volvio_y_no_toca_las_de_otros_pedidos(
     client, g, admin, demo, rosales, cemento, archivos_en_memoria
 ):
     otro = _pedir(g, rosales, demo, cemento, precio="1")  # 10 bultos a 1.00: 11.60
