@@ -8,11 +8,9 @@ está en `test_marcar_varias_facturas_en_navegador.py`."""
 
 import re
 from decimal import Decimal as D
-from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 import pytest
-from django.conf import settings
 from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
@@ -29,8 +27,6 @@ from tests.elementos import elemento, elementos, texto
 from tests.envio import a_donde_envia, como_datos, lo_que_manda
 
 pytestmark = pytest.mark.django_db
-
-PLANTILLAS = Path(settings.BASE_DIR) / "compras" / "templates" / "compras"
 
 
 @pytest.fixture
@@ -546,7 +542,8 @@ def test_al_abrir_no_hay_ninguna_marcada_ni_combinaciones(client, c):
     assert texto(elemento(html, "[data-comparar]")) == "Comparar las marcadas"  # control
 
 
-# La pantalla carga htmx ella misma, con defer, sin hx-on.
+# La pantalla carga htmx ella misma, con defer. Que ninguna plantilla lleve `hx-on` lo vigila
+# `tests/test_htmx_solo_donde_se_usa.py`, en todas las del repo.
 
 _HTMX = re.compile(r'<script src="[^"]*/js/htmx-2\.0\.11\.min\.js" defer></script>')
 
@@ -559,17 +556,6 @@ def test_la_pantalla_carga_htmx_con_defer_y_la_bandeja_no(client, c):
     assert _HTMX.search(pantalla)
     assert "htmx-2.0.11" not in bandeja
     assert "BV-1310" in bandeja  # control: la bandeja abrió con sus facturas
-
-
-_HX_ON = re.compile(r"\shx-on[\w:.-]*\s*=")  # el atributo, con o sin su evento (hx-on:click=)
-
-
-def test_las_plantillas_de_la_pantalla_no_usan_hx_on():
-    assert _HX_ON.search('<button hx-on:click="alert(1)">')  # control: la expresión lo reconoce
-    for nombre in ("ligar_facturas.html", "_lo_marcado.html"):
-        assert not _HX_ON.search((PLANTILLAS / nombre).read_text(encoding="utf-8"))
-    # Control: la pantalla sí pide con htmx.
-    assert "hx-get=" in (PLANTILLAS / "ligar_facturas.html").read_text(encoding="utf-8")
 
 
 def test_el_formulario_pide_la_respuesta_parcial_al_cambiar_una_casilla(client, c):
