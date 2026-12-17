@@ -331,11 +331,11 @@ def ligar_facturas(request, pk):
 
     El envío liga las marcadas de un golpe (`facturas.ligar_varias`): las casillas marcadas al
     pulsar el botón, con la huella de las cifras que se leyó al pintar y el token del registro
-    común del doble envío. Después del permiso y
-    antes de nada más pregunta si su formulario ya se envió; si sí, lo dice y vuelve a la pantalla
-    del pedido. Si liga, vuelve a ella con el mensaje de cómo quedó la falta por facturar. Si no,
-    se repinta con las cifras de ahora, la selección y el motivo de cada factura, y lo dice si
-    las cifras cambiaron; antes de mostrar el rechazo vuelve a preguntar."""
+    común del doble envío. Después del permiso, y antes de nada más, pregunta si su formulario ya
+    se envió; si sí, lo dice y vuelve a la pantalla del pedido. Si liga, vuelve a ella con el
+    mensaje de cómo quedó la falta por facturar. Si no, se repinta con las cifras de ahora, la
+    selección y el motivo de cada factura, y lo dice si las cifras cambiaron; antes de mostrar el
+    rechazo vuelve a preguntar."""
     quien = request.user
     envia = request.method == "POST"
     pedido, liga = _pedido_que_se_liga(quien, pk, envia=envia)

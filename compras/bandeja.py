@@ -15,7 +15,10 @@ y cuenta recibe a quien mira.
     PESTANAS: dict[str, Pestana | PestanaDePedidos]  # pedidos por facturar (la que abre sin
                                                    # pestaña pedida), por ligar, ligadas, no son
                                                    # de pedido, y egresos y complementos de pago
-    cuentas(quien, empresa, proveedor=None) -> dict[str, int]  # cuántos ve en cada pestaña
+    cuentas(quien, empresa, proveedor=None, *, pedidos_por_facturar=None) -> dict[str, int]
+                                                   # cuántos ve en cada pestaña; con los de
+                                                   # «Pedidos por facturar», si ya se leyeron,
+                                                   # sin volver a leerlos
     pedidos_por_facturar(quien, empresa, proveedor=None) -> list[PedidoPorFacturar]  # los
                                                    # pedidos de la pestaña, con cuántas de sus
                                                    # candidatas se le parecen, en su orden
