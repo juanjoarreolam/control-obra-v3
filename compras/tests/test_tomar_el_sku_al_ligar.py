@@ -43,7 +43,7 @@ from tests.envio import lo_que_manda
 
 pytestmark = pytest.mark.django_db
 
-CIFRAS_CAMBIARON = "las cifras cambiaron: se reordenaron las candidatas"
+CIFRAS_CAMBIARON = "Las cifras cambiaron: se reordenaron las candidatas."
 
 
 @pytest.fixture
