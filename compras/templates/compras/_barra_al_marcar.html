@@ -1,0 +1,2 @@
+{% comment %}La respuesta parcial de las casillas de «Pedidos por facturar» (`views_facturas._barra_en_la_pestana`, ticket #155): la barra de lo marcado, que htmx pone en #barra (vacía si ninguna marcada se liga: la barra se va), y, fuera de su lugar (`hx-swap-oob`), la liga «Ver sus conceptos» de cada factura, con la selección de ahora, cada una en su lugar (`compras/_desplegar.html`).{% endcomment %}{% include "compras/_barra_de_comparacion.html" %}
+{% for pk, desplegada, alternar in desplegar %}{% include "compras/_desplegar.html" with oob=True %}{% endfor %}

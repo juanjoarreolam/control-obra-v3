@@ -22,6 +22,11 @@ pedido no tuvo ninguna, aunque lo recibido neto dé $0.00 en los dos casos.
 Los egresos que empezarían a restar se dicen igual en la suma y en la leyenda «Con esta factura»
 de cada candidata (`facturas.ConEstaFactura`): `con_los_egresos`. La leyenda dice además, con
 `si_se_ligan_tambien`, el egreso que no restaría con ella sola porque acredita también otras.
+
+La barra de «Pedidos por facturar» (ticket #155) pinta lo mismo, más cuánto suman con IVA las
+marcadas en pesos (`suma`) y, de lo que ya leyó `cuadre.como_quedaria`, el egreso que acredita
+a una marcada y a otra sin marcar: empezaría a restar si se liga también la otra
+(`LoMarcado.si_se_ligan_tambien`).
 """
 
 from collections import Counter
@@ -45,6 +50,11 @@ class LoMarcado:
     # Lo recibido menos lo facturado con las marcadas; None sin recepciones.
     contra_lo_recibido: cuadre.ContraLoRecibido | None
     egresos: tuple[cuadre.EgresoQueCambia, ...]  # los que empezarían a restar
+    # El importe con IVA de las marcadas en pesos, sumado: el de las de otra moneda no se suma.
+    suma: Decimal = Decimal(0)
+    # Los que acreditan a alguna marcada y no restarían porque también acreditan otras que podrían
+    # ligarse al pedido (`cuadre.ComoQuedaria.incompletos`, con `le_faltan`).
+    incompletos: tuple[cuadre.EgresoQueCambia, ...] = ()
 
     @property
     def queda(self) -> cuadre.Queda:
@@ -60,6 +70,12 @@ class LoMarcado:
     @property
     def renglon_de_los_egresos(self) -> str:
         return con_los_egresos(self.egresos)
+
+    @property
+    def si_se_ligan_tambien(self) -> list[str]:
+        """De cada uno de `incompletos`, «NC-9 de -$1,160.00 empezaría a restar si se liga también
+        FM-0202» (`si_se_ligan_tambien`, la del módulo)."""
+        return [si_se_ligan_tambien(e) for e in self.incompletos]
 
     @property
     def boton(self) -> str:
@@ -97,6 +113,8 @@ def de(
         if tuvo_recepciones
         else None,
         egresos=tuple(quedaria.empiezan_a_restar),
+        suma=sum((f.importe_con_iva for f in marcadas if f.moneda == cuadre.PESOS), Decimal(0)),
+        incompletos=tuple(quedaria.incompletos),
     )
 
 
