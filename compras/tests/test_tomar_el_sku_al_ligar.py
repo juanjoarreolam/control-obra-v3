@@ -1,0 +1,706 @@
+"""«Tomar <número de identificación> como SKU» desde la pantalla «Ligar facturas al pedido» (spec
+#129, ticket #145), por HTTP: lo que ofrece la tabla de líneas y el pie de los conceptos «no está
+en el pedido», el aviso antes de confirmar, el rechazo de «esa línea ya tiene SKU», el regreso con
+la selección, el aviso de la pareja de una ligada que cambió y los permisos.
+
+Datos comunes: `compras.tests.sku_al_ligar` (el PE-412 de Edificadora Cumbre a Tubos y Conexiones
+Vértice en Los Olmos, sus candidatas y Marta, Rubén, Julián, Tomás e Inés). Las líneas se nombran
+L1…L5 como en el ticket; en la pantalla van por la clave de su insumo y la bolsa al final.
+"""
+
+import re
+from html import unescape
+from urllib.parse import urlencode
+
+import pytest
+from django.urls import reverse
+
+from compras import pedidos, skus
+from compras.models import ConceptoDelComprobante, RenglonDePedido, SkuRecordado
+from compras.tests.sku_al_ligar import (
+    ALAMBRE,
+    CODO,
+    COPLE,
+    DE_SESENTA,
+    DE_SESENTA_Y_UNO,
+    PEGAMENTO,
+    PROVEEDOR,
+    TUBO,
+    Concepto,
+    caso,
+)
+from compras.tests.utiles import tabla_del_pdf
+from cuentas.models import Cambio
+from tests.elementos import (
+    elemento,
+    elementos,
+    etiqueta,
+    mensajes_con_su_nivel,
+    opciones,
+    texto,
+)
+from tests.envio import lo_que_manda
+
+pytestmark = pytest.mark.django_db
+
+CIFRAS_CAMBIARON = "las cifras cambiaron: se reordenaron las candidatas"
+
+
+@pytest.fixture
+def c():
+    return caso()
+
+
+# Ayudantes.
+
+
+def _url(c, marcadas=(), desplegadas=()) -> str:
+    pares = [("marcada", c.facturas[f].pk) for f in marcadas] + [
+        ("desplegada", c.facturas[f].pk) for f in desplegadas
+    ]
+    url = reverse("compras:ligar_facturas", args=[c.pedido.pk])
+    return f"{url}?{urlencode(pares)}" if pares else url
+
+
+def _abrir(client, quien, url) -> str:
+    client.force_login(quien)
+    respuesta = client.get(url)
+    assert respuesta.status_code == 200
+    return respuesta.content.decode()
+
+
+def _pantalla(client, c, marcadas=(), desplegadas=(), quien=None) -> str:
+    return _abrir(client, quien or c.marta, _url(c, marcadas, desplegadas))
+
+
+def _fila(html: str, c, linea: str) -> str:
+    return elemento(html, f"[data-linea={c.lineas[linea]}]")
+
+
+def _ofrece(html: str, c, linea: str) -> list[str]:
+    """Los «Tomar» de la línea, como se leen."""
+    return [texto(a) for a in elementos(_fila(html, c, linea), "[data-tomar-sku]")]
+
+
+def _sin_tomar(html: str, c, linea: str) -> str:
+    return texto(elemento(_fila(html, c, linea), "[data-sin-tomar]"))
+
+
+def _de_la_factura(html: str, c, linea: str, folio: str) -> str:
+    """Cómo se lee en la línea el concepto de `folio`; falla si no cae en ella."""
+    return texto(elemento(_fila(html, c, linea), f"[data-concepto-en-linea={folio}]"))
+
+
+def _ya_facturado(html: str, c, linea: str) -> str:
+    return texto(elemento(_fila(html, c, linea), "[data-ya-facturado]"))
+
+
+def _no_estan(html: str) -> list[str]:
+    """Los conceptos «no está en el pedido» del pie, como se leen; vacío si no sale la lista."""
+    if "data-no-estan-en-el-pedido" not in html:
+        return []
+    return [
+        texto(li)
+        for li in elementos(elemento(html, "[data-no-estan-en-el-pedido]"), "[data-no-esta]")
+    ]
+
+
+def _href(html: str, selector: str) -> str:
+    return unescape(re.search(r'href="([^"]*)"', etiqueta(html, selector))[1])
+
+
+def _confirmacion(client, html: str, c, linea: str, numero: str) -> str:
+    """Pulsa «Tomar `numero` como SKU» en la línea: la pantalla que pide confirmarlo."""
+    return client.get(_href(_fila(html, c, linea), f"[data-tomar-sku={numero}]")).content.decode()
+
+
+def _confirmacion_del_pie(client, html: str, c, numero: str, linea: str) -> str:
+    """Elige `linea` en la lista del concepto «no está en el pedido» de `numero` y lo pulsa."""
+    envio = [
+        (nombre, c.lineas[linea] if nombre == "en" else valor)
+        for nombre, valor in lo_que_manda(html, f"[data-tomar-sku={numero}]")
+    ]
+    url = reverse("compras:ligar_facturas", args=[c.pedido.pk])
+    return client.get(f"{url}?{urlencode(envio)}").content.decode()
+
+
+def _aviso(pagina: str) -> str:
+    return texto(elemento(elemento(pagina, "[data-confirmar-sku]"), "[data-aviso-del-sku]"))
+
+
+def _confirmar(client, pagina: str):
+    """Confirma el «Tomar» de la pantalla de confirmación, sin JavaScript."""
+    return client.post(
+        reverse("compras:tomar_sku", args=[_pk_del_pedido(pagina)]),
+        _como_datos(lo_que_manda(pagina, "[data-tomar-el-sku]")),
+        follow=True,
+    )
+
+
+def _pk_del_pedido(pagina: str) -> int:
+    return int(re.search(r'action="/[^"]*pedidos/(\d+)/facturas/sku/"', pagina)[1])
+
+
+def _como_datos(pares) -> dict[str, list[str]]:
+    datos: dict[str, list[str]] = {}
+    for nombre, valor in pares:
+        datos.setdefault(nombre, []).append(valor)
+    return datos
+
+
+def _tomar(client, c, linea: str, numero: str, marcadas=(), desplegadas=()):
+    """Marta abre la pantalla con `marcadas`, pulsa «Tomar `numero` como SKU» en `linea` y lo
+    confirma."""
+    html = _pantalla(client, c, marcadas, desplegadas)
+    return _confirmar(client, _confirmacion(client, html, c, linea, numero))
+
+
+def _envio(c, linea: str, numero: str, marcadas=()) -> dict:
+    return {
+        "insumo": c.lineas[linea],
+        "sku": numero,
+        "marcada": [c.facturas[f].pk for f in marcadas],
+    }
+
+
+def _enviar(client, quien, c, linea: str, numero: str, marcadas=()):
+    client.force_login(quien)
+    return client.post(
+        reverse("compras:tomar_sku", args=[c.pedido.pk]), _envio(c, linea, numero, marcadas)
+    )
+
+
+def _corregir_en_el_pedido(client, c, linea: str, sku: str, quien=None):
+    """Julián (o `quien`) corrige el SKU de la línea desde la página del pedido, como hoy."""
+    client.force_login(quien or c.julian)
+    respuesta = client.post(
+        reverse("compras:corregir_sku", args=[c.pedido.pk]),
+        {"insumo": c.lineas[linea], "sku": sku},
+        follow=True,
+    )
+    assert respuesta.status_code == 200
+    return respuesta
+
+
+def _historial() -> list[str]:
+    return [
+        cambio.descripcion
+        for cambio in Cambio.objects.order_by("pk")
+        if cambio.descripcion.startswith("Cambió el SKU")
+    ]
+
+
+def _en_el_pdf(c, descripcion: str) -> str:
+    """El SKU de la línea de `descripcion` en el PDF del PE-412: la celda vacía no sale en el
+    texto del PDF ("" sin SKU)."""
+    (fila,) = [f for f in tabla_del_pdf(pedidos.pdf(c.pedido)) if descripcion in f]
+    return fila[1] if fila[2] == descripcion else ""
+
+
+def _recordado_en_sur(c) -> str:
+    """Lo que propone un pedido nuevo a Tubos y Conexiones Vértice en Sur, del PVC-S4 en tramo:
+    la misma lectura de la propuesta del pedido (`skus.recordados`)."""
+    return skus.recordado(c.proveedor, c.insumos["Sur"], "tramo")
+
+
+def _historial_de(descripcion: str, clave: str, anterior: str, nuevo: str) -> str:
+    return (
+        f"Cambió el SKU de «{descripcion}» ({clave}) en el pedido PE-412 de Los Olmos: "
+        f"{anterior} → {nuevo}."
+    )
+
+
+# Criterio 1: desde la línea emparejada por otra regla.
+
+
+def test_con_bv1321_l1_ofrece_tomar_tub_pvc_4_y_marta_lo_toma(client, c):
+    html = _pantalla(client, c, ["BV-1321"])
+    assert "Tomar TUB-PVC-4 como SKU" in _ofrece(html, c, "L1")
+
+    respuesta = _tomar(client, c, "L1", "TUB-PVC-4", ["BV-1321"])
+
+    assert c.sku("L1") == {"TUB-PVC-4"}
+    assert ("SKU de «Tubo PVC sanitario 4 pulg» corregido: TUB-PVC-4.", "success") in (
+        mensajes_con_su_nivel(respuesta.content.decode())
+    )
+    assert _historial() == [_historial_de(TUBO, "PVC-S4", "(sin SKU)", "TUB-PVC-4")]
+    assert _en_el_pdf(c, TUBO) == "TUB-PVC-4"
+    assert _en_el_pdf(c, CODO) == ""  # control: solo esa línea
+
+
+def test_la_siguiente_factura_empareja_por_sku(client, c):
+    antes = _pantalla(client, c, ["BV-1322"])
+    assert any("TUB-PVC-4" in n for n in _no_estan(antes))
+    assert not elementos(_fila(antes, c, "L1"), "[data-concepto-en-linea=BV-1322]")
+
+    _tomar(client, c, "L1", "TUB-PVC-4", ["BV-1321"])
+
+    despues = _pantalla(client, c, ["BV-1322"])
+    assert "por SKU" in _de_la_factura(despues, c, "L1", "BV-1322")
+    assert _no_estan(despues) == []
+
+
+def test_queda_recordado_para_el_proveedor_en_todas_las_obras(client, c):
+    assert _recordado_en_sur(c) == ""
+
+    _tomar(client, c, "L1", "TUB-PVC-4", ["BV-1321"])
+
+    assert _recordado_en_sur(c) == "TUB-PVC-4"
+
+
+def test_se_guarda_el_sku_y_no_la_pareja(client, c):
+    _tomar(client, c, "L1", "TUB-PVC-4", ["BV-1321"])
+    con_el_sku = _pantalla(client, c, ["BV-1322"])
+    assert "por SKU" in _de_la_factura(con_el_sku, c, "L1", "BV-1322")
+
+    _corregir_en_el_pedido(client, c, "L1", "TUB-4")
+
+    despues = _pantalla(client, c, ["BV-1322"])
+    assert not elementos(_fila(despues, c, "L1"), "[data-concepto-en-linea=BV-1322]")
+    assert any("TUB-PVC-4" in n for n in _no_estan(despues))
+
+
+# Criterio 2: desde un concepto «no está en el pedido».
+
+
+def test_el_concepto_que_no_esta_en_el_pedido_ofrece_tomar_su_numero(client, c):
+    html = _pantalla(client, c, ["BV-1323"])
+
+    (cople,) = elementos(elemento(html, "[data-no-estan-en-el-pedido]"), "[data-no-esta]")
+    assert "Cople PVC 4 pulg" in texto(cople)
+    assert "Tomar CPL-4 como SKU" in texto(elemento(cople, "[data-tomar-sku=CPL-4]"))
+
+
+def test_la_lista_ofrece_las_lineas_sin_sku_y_no_la_que_ya_tiene(client, c):
+    html = _pantalla(client, c, ["BV-1323"])
+
+    lista = opciones(elemento(html, "[data-lineas-sin-sku]"))
+    assert {descripcion for _, descripcion in lista} == {TUBO, CODO, COPLE, PEGAMENTO}
+    assert ALAMBRE not in {descripcion for _, descripcion in lista}
+    assert {clave for clave, _ in lista} == {c.lineas[n] for n in ("L1", "L2", "L3", "L5")}
+
+
+def test_marta_elige_l3_y_al_volver_el_cople_va_por_sku(client, c):
+    html = _pantalla(client, c, ["BV-1323"])
+
+    respuesta = _confirmar(client, _confirmacion_del_pie(client, html, c, "CPL-4", "L3"))
+
+    assert c.sku("L3") == {"CPL-4"}
+    assert c.sku("L1") == {""}  # control: no fue a la primera de la lista
+    al_volver = respuesta.content.decode()
+    assert "por SKU" in _de_la_factura(al_volver, c, "L3", "BV-1323")
+    assert _no_estan(al_volver) == []
+
+
+def test_sin_tomar_nada_l3_sigue_sin_sku(client, c):
+    html = _pantalla(client, c, ["BV-1323"])
+
+    assert _no_estan(html)
+    assert c.sku("L3") == {""}
+    assert _historial() == []
+
+
+# Criterio 3: el aviso antes de confirmar.
+
+
+def test_antes_de_confirmar_avisa_que_se_guarda_en_todas_las_obras(client, c):
+    html = _pantalla(client, c, ["BV-1321"])
+
+    pagina = _confirmacion(client, html, c, "L1", "TUB-PVC-4")
+
+    assert (
+        "se guardará TUB-PVC-4 para Tubos y Conexiones Vértice en todas las obras; "
+        "el PDF del pedido cambia"
+    ) in _aviso(pagina)
+
+
+def test_en_un_articulo_de_la_bolsa_avisa_que_no_se_recuerda(client, c):
+    html = _pantalla(client, c, ["BV-1326"])
+    assert _ofrece(html, c, "L5") == ["Tomar PEG-1L como SKU"]
+
+    pagina = _confirmacion(client, html, c, "L5", "PEG-1L")
+
+    aviso = _aviso(pagina)
+    assert "PEG-1L se escribe como SKU en el pedido PE-412 y no se recuerda" in aviso
+    assert "en todas las obras" not in aviso
+
+    _confirmar(client, pagina)
+
+    assert c.sku("L5") == {"PEG-1L"}
+    assert _historial() == [_historial_de(PEGAMENTO, "B-7", "(sin SKU)", "PEG-1L")]
+    assert not SkuRecordado.objects.filter(proveedor=c.proveedor).exists()
+
+
+def test_desde_el_pie_el_aviso_depende_de_la_linea_elegida(client, c):
+    html = _pantalla(client, c, ["BV-1323"])
+
+    en_la_bolsa = _aviso(_confirmacion_del_pie(client, html, c, "CPL-4", "L5"))
+    en_l3 = _aviso(_confirmacion_del_pie(client, html, c, "CPL-4", "L3"))
+
+    assert "no se recuerda" in en_la_bolsa
+    assert "en todas las obras" not in en_la_bolsa
+    assert f"se guardará CPL-4 para {PROVEEDOR} en todas las obras" in en_l3
+
+
+def test_sin_confirmar_nada_cambia(client, c):
+    html = _pantalla(client, c, ["BV-1321"])
+
+    pagina = _confirmacion(client, html, c, "L1", "TUB-PVC-4")
+
+    assert _aviso(pagina)  # se llegó a la confirmación
+    assert c.sku("L1") == {""}
+    assert _historial() == []
+
+
+# Criterio 4: «Tomar» no sale con más de 60 caracteres ni con un SKU ya puesto.
+
+
+def test_un_numero_de_60_caracteres_se_toma(client, c):
+    html = _pantalla(client, c, ["BV-1325"])
+    assert _ofrece(html, c, "L2") == [f"Tomar {DE_SESENTA} como SKU"]
+
+    _tomar(client, c, "L2", DE_SESENTA, ["BV-1325"])
+
+    assert c.sku("L2") == {DE_SESENTA}
+
+
+def test_uno_de_61_caracteres_no_sale_y_dice_el_tope(client, c):
+    ConceptoDelComprobante.objects.filter(comprobante=c.facturas["BV-1325"]).update(
+        no_identificacion=DE_SESENTA_Y_UNO
+    )
+
+    html = _pantalla(client, c, ["BV-1325"])
+
+    assert _ofrece(html, c, "L2") == []
+    assert "pasa de 60 caracteres, el tope del SKU" in _sin_tomar(html, c, "L2")
+    # Control: el concepto sí cae en L2.
+    assert "por precio" in _de_la_factura(html, c, "L2", "BV-1325")
+
+
+def test_la_linea_con_sku_no_ofrece_tomar_y_lo_dice(client, c):
+    html = _pantalla(client, c, ["BV-1324", "BV-1321"])
+
+    assert "por precio" in _de_la_factura(html, c, "L4", "BV-1324")
+    assert _ofrece(html, c, "L4") == []
+    assert "ya tiene SKU" in _sin_tomar(html, c, "L4")
+    assert "Tomar ALAM-RC" not in html
+    # Control: en la misma pantalla L1 sí lo ofrece.
+    assert _ofrece(html, c, "L1") == ["Tomar TUB-PVC-4 como SKU"]
+
+
+def test_el_concepto_en_empate_no_ofrece_tomar(client, c):
+    # BV-1322 no toca ninguna línea: BV-1327 sigue en empate entre L1 y L4.
+    html = _pantalla(client, c, ["BV-1327", "BV-1322"])
+
+    assert "MAT-01" not in texto(_fila(html, c, "L1"))
+    assert "MAT-01" not in texto(_fila(html, c, "L4"))
+    assert not any("MAT-01" in n for n in _no_estan(html))
+    assert "Tomar MAT-01" not in html
+    # Control: la misma pantalla sí ofrece el de BV-1322, al pie.
+    assert "Tomar TUB-PVC-4 como SKU" in texto(elemento(html, "[data-no-estan-en-el-pedido]"))
+
+
+# Criterio 5: si al enviar la línea ya tiene SKU, se rechaza y no cambia nada.
+
+
+def test_si_otro_le_puso_sku_entre_tanto_se_rechaza(client, c):
+    html = _pantalla(client, c, ["BV-1321"])
+    pagina = _confirmacion(client, html, c, "L1", "TUB-PVC-4")
+    _corregir_en_el_pedido(client, c, "L1", "TUB-4")
+    client.force_login(c.marta)
+
+    respuesta = _confirmar(client, pagina)
+
+    assert respuesta.redirect_chain[-1][0] == _url(c, ["BV-1321"])
+    al_volver = respuesta.content.decode()
+    (rechazo,) = [m for m, nivel in mensajes_con_su_nivel(al_volver) if nivel == "error"]
+    assert "esa línea ya tiene SKU" in rechazo
+    candidata = elemento(al_volver, f"[data-candidata={c.facturas['BV-1321'].pk}]")
+    assert "checked" in etiqueta(candidata, "[data-casilla]")
+    assert c.sku("L1") == {"TUB-4"}
+    assert _en_el_pdf(c, TUBO) == "TUB-4"
+    assert _historial() == [_historial_de(TUBO, "PVC-S4", "(sin SKU)", "TUB-4")]
+    assert _recordado_en_sur(c) == "TUB-4"
+
+
+def test_tras_el_rechazo_la_misma_pantalla_toma_otra_linea(client, c):
+    html = _pantalla(client, c, ["BV-1321"])
+    en_l1 = _confirmacion(client, html, c, "L1", "TUB-PVC-4")
+    en_l2 = _confirmacion(client, html, c, "L2", "CDO-90-4")
+    _corregir_en_el_pedido(client, c, "L1", "TUB-4")
+    client.force_login(c.marta)
+    _confirmar(client, en_l1)
+
+    respuesta = _confirmar(client, en_l2)
+
+    assert c.sku("L2") == {"CDO-90-4"}
+    assert ("SKU de «Codo PVC 90° 4 pulg» corregido: CDO-90-4.", "success") in (
+        mensajes_con_su_nivel(respuesta.content.decode())
+    )
+    assert _historial() == [
+        _historial_de(TUBO, "PVC-S4", "(sin SKU)", "TUB-4"),
+        _historial_de(CODO, "PVC-C90", "(sin SKU)", "CDO-90-4"),
+    ]
+
+
+def test_desde_el_pie_si_otro_le_puso_sku_entre_tanto_se_rechaza(client, c):
+    html = _pantalla(client, c, ["BV-1323"])
+    pagina = _confirmacion_del_pie(client, html, c, "CPL-4", "L3")
+    _corregir_en_el_pedido(client, c, "L3", "CP-4")
+    client.force_login(c.marta)
+
+    respuesta = _confirmar(client, pagina)
+
+    assert any(
+        "esa línea ya tiene SKU" in m
+        for m, nivel in mensajes_con_su_nivel(respuesta.content.decode())
+        if nivel == "error"
+    )
+    assert c.sku("L3") == {"CP-4"}
+
+
+def test_con_el_mismo_numero_tambien_se_rechaza(client, c):
+    html = _pantalla(client, c, ["BV-1321"])
+    pagina = _confirmacion(client, html, c, "L1", "TUB-PVC-4")
+    _corregir_en_el_pedido(client, c, "L1", "TUB-PVC-4")
+    client.force_login(c.marta)
+
+    respuesta = _confirmar(client, pagina)
+
+    assert any(
+        "esa línea ya tiene SKU" in m
+        for m, nivel in mensajes_con_su_nivel(respuesta.content.decode())
+        if nivel == "error"
+    )
+    assert _historial() == [_historial_de(TUBO, "PVC-S4", "(sin SKU)", "TUB-PVC-4")]
+
+
+def test_con_otro_numero_de_la_misma_linea_se_rechaza(client, c):
+    html = _pantalla(client, c, ["BV-1321", "BV-1328"])
+    assert _ofrece(html, c, "L1") == ["Tomar TUB-PVC-4 como SKU", "Tomar TUBO-4S como SKU"]
+    tub = _confirmacion(client, html, c, "L1", "TUB-PVC-4")
+    _confirmar(client, _confirmacion(client, html, c, "L1", "TUBO-4S"))
+
+    respuesta = _confirmar(client, tub)  # desde la página que tenía abierta
+
+    assert any(
+        "esa línea ya tiene SKU" in m
+        for m, nivel in mensajes_con_su_nivel(respuesta.content.decode())
+        if nivel == "error"
+    )
+    assert c.sku("L1") == {"TUBO-4S"}
+    assert _historial() == [_historial_de(TUBO, "PVC-S4", "(sin SKU)", "TUBO-4S")]
+    assert _recordado_en_sur(c) == "TUBO-4S"
+
+
+def test_la_correccion_de_la_pagina_del_pedido_no_cambia(client, c):
+    _corregir_en_el_pedido(client, c, "L1", "TUB-4")
+
+    _corregir_en_el_pedido(client, c, "L1", "TUB-PVC-4")
+
+    assert c.sku("L1") == {"TUB-PVC-4"}
+    assert _historial() == [
+        _historial_de(TUBO, "PVC-S4", "(sin SKU)", "TUB-4"),
+        _historial_de(TUBO, "PVC-S4", "TUB-4", "TUB-PVC-4"),
+    ]
+
+
+# Criterio 6: un «Tomar» por cada número distinto.
+
+
+def test_dos_numeros_distintos_en_la_linea_ofrecen_dos(client, c):
+    html = _pantalla(client, c, ["BV-1321", "BV-1328"])
+    assert _ofrece(html, c, "L1") == ["Tomar TUB-PVC-4 como SKU", "Tomar TUBO-4S como SKU"]
+
+    respuesta = _confirmar(client, _confirmacion(client, html, c, "L1", "TUBO-4S"))
+
+    assert c.sku("L1") == {"TUBO-4S"}
+    al_volver = respuesta.content.decode()
+    assert _ofrece(al_volver, c, "L1") == []
+    assert "ya tiene SKU" in _sin_tomar(al_volver, c, "L1")
+    assert "por SKU" in _de_la_factura(al_volver, c, "L1", "BV-1328")
+    de_bv1321 = _de_la_factura(al_volver, c, "L1", "BV-1321")
+    assert "por precio" in de_bv1321
+    assert "SKU distinto del número de identificación" in de_bv1321
+
+
+def test_el_mismo_numero_en_dos_conceptos_ofrece_uno(client, c):
+    html = _pantalla(client, c, ["BV-1321", "BV-1329"])
+
+    assert _ofrece(html, c, "L1") == ["Tomar TUB-PVC-4 como SKU"]
+    # Control: L1 sí lleva los dos conceptos.
+    assert _de_la_factura(html, c, "L1", "BV-1321")
+    assert _de_la_factura(html, c, "L1", "BV-1329")
+    assert texto(elemento(_fila(html, c, "L1"), "[data-en-conceptos]")) == "en 2 conceptos"
+
+
+def test_con_bv1321_sola_l1_ofrece_uno(client, c):
+    html = _pantalla(client, c, ["BV-1321"])
+
+    assert _ofrece(html, c, "L1") == ["Tomar TUB-PVC-4 como SKU"]
+    assert not elementos(_fila(html, c, "L1"), "[data-en-conceptos]")  # con uno no lo dice
+
+
+def test_un_concepto_en_grupo_no_ofrece_tomar(client, c):
+    # L2 y L3 a $38.00 la pz: «Pieza varia» de BV-1340 empata en precio con las dos, ni el importe,
+    # ni la cantidad, ni la descripción eligen una, y se compara contra su suma (el grupo).
+    RenglonDePedido.objects.filter(pedido=c.pedido, descripcion__in=[CODO, COPLE]).update(
+        precio="38.00"
+    )
+    c.factura("BV-1340", 13, Concepto("Pieza varia", "PZ-VAR", "20", "pz", "38.00"))
+
+    html = _pantalla(client, c, ["BV-1340", "BV-1321"])
+
+    assert _de_la_factura(html, c, "L2", "BV-1340")
+    assert _de_la_factura(html, c, "L3", "BV-1340")
+    assert "Tomar PZ-VAR" not in html
+    # Control: en la misma pantalla L1, emparejada sola, sí ofrece.
+    assert _ofrece(html, c, "L1") == ["Tomar TUB-PVC-4 como SKU"]
+
+
+# Criterio 7: de uno en uno y nunca en automático.
+
+
+def test_cada_sku_se_toma_por_separado(client, c):
+    html = _pantalla(client, c, ["BV-1321"])
+    assert _ofrece(html, c, "L1") == ["Tomar TUB-PVC-4 como SKU"]
+    assert _ofrece(html, c, "L2") == ["Tomar CDO-90-4 como SKU"]
+    assert len(elementos(html, "[data-tomar-sku]")) == 2  # ningún otro botón los toma juntos
+
+    respuesta = _confirmar(client, _confirmacion(client, html, c, "L1", "TUB-PVC-4"))
+
+    assert c.sku("L1") == {"TUB-PVC-4"}
+    assert c.sku("L2") == {""}
+    assert _ofrece(respuesta.content.decode(), c, "L2") == ["Tomar CDO-90-4 como SKU"]
+
+
+def test_abrir_marcar_y_comparar_no_cambia_ningun_sku(client, c):
+    _pantalla(client, c)
+    html = _pantalla(client, c, ["BV-1321", "BV-1323"])
+
+    assert _ofrece(html, c, "L1")  # se compararon
+    assert {n: c.sku(n) for n in ("L1", "L2", "L3")} == {n: {""} for n in ("L1", "L2", "L3")}
+    assert _historial() == []
+
+
+# Criterio 8: vuelve con la selección y lo desplegado.
+
+
+def test_vuelve_a_la_pantalla_de_ligar_con_la_seleccion(client, c):
+    respuesta = _tomar(client, c, "L1", "TUB-PVC-4", ["BV-1321", "BV-1323"], ["BV-1324"])
+
+    destino = respuesta.redirect_chain[-1][0]
+    assert destino.startswith(reverse("compras:ligar_facturas", args=[c.pedido.pk]))
+    html = respuesta.content.decode()
+    for folio in c.facturas:
+        candidata = elemento(html, f"[data-candidata={c.facturas[folio].pk}]")
+        marcada = "checked" in etiqueta(candidata, "[data-casilla]")
+        desplegada = "data-desplegada" in etiqueta(html, f"[data-candidata={c.facturas[folio].pk}]")
+        assert (folio, marcada, desplegada) == (
+            folio,
+            folio in ("BV-1321", "BV-1323"),
+            folio == "BV-1324",
+        )
+
+
+# Criterio 9: si cambia la pareja de un concepto de una ligada, lo avisa.
+
+
+def test_si_cambia_la_pareja_de_una_ligada_lo_avisa(client, c):
+    c.bv1290()
+    antes = _pantalla(client, c, ["BV-1321"])
+    assert "por precio" in _de_la_factura(antes, c, "L2", "BV-1290")
+    assert _ya_facturado(antes, c, "L2") == "ya facturado $400.00"
+    assert _ya_facturado(antes, c, "L1") == "ya facturado $0.00"
+
+    respuesta = _tomar(client, c, "L1", "TUB-PVC-4", ["BV-1321"])
+
+    al_volver = respuesta.content.decode()
+    assert "por SKU" in _de_la_factura(al_volver, c, "L1", "BV-1290")
+    assert _ya_facturado(al_volver, c, "L2") == "ya facturado $0.00"
+    assert _ya_facturado(al_volver, c, "L1") == "ya facturado $400.00"
+    (aviso,) = [m for m, nivel in mensajes_con_su_nivel(al_volver) if nivel == "warning"]
+    assert "BV-1290" in aviso
+    assert CIFRAS_CAMBIARON in aviso
+
+
+def test_si_la_ligada_sigue_en_su_linea_no_avisa(client, c):
+    c.bv1290()
+
+    respuesta = _tomar(client, c, "L2", "CDO-90-4", ["BV-1321"])
+
+    al_volver = respuesta.content.decode()
+    de_bv1290 = _de_la_factura(al_volver, c, "L2", "BV-1290")
+    assert "por precio" in de_bv1290
+    assert "SKU distinto del número de identificación" in de_bv1290
+    assert _ya_facturado(al_volver, c, "L2") == "ya facturado $400.00"
+    niveles = [nivel for _, nivel in mensajes_con_su_nivel(al_volver)]
+    assert niveles == ["success"]
+
+
+def test_sin_ligadas_no_avisa(client, c):
+    respuesta = _tomar(client, c, "L1", "TUB-PVC-4", ["BV-1321"])
+
+    assert [nivel for _, nivel in mensajes_con_su_nivel(respuesta.content.decode())] == ["success"]
+
+
+# Criterio 10: quien no liga en la obra del pedido.
+
+
+def test_contabilidad_no_ve_tomar_y_su_envio_es_403(client, c):
+    html = _pantalla(client, c, ["BV-1321"], quien=c.ruben)
+    assert "Tomar" not in html
+
+    assert _enviar(client, c.ruben, c, "L1", "TUB-PVC-4", ["BV-1321"]).status_code == 403
+    assert c.sku("L1") == {""}
+
+
+def test_la_administradora_sin_rol_no_ve_tomar_y_su_envio_es_403(client, c):
+    html = _pantalla(client, c, ["BV-1321"], quien=c.ines)
+    assert "Tomar" not in html
+    assert elementos(html, "[data-linea]")  # control: la pantalla sí pinta las líneas
+
+    assert _enviar(client, c.ines, c, "L1", "TUB-PVC-4").status_code == 403
+    assert c.sku("L1") == {""}
+
+
+def test_quien_edita_pedidos_sin_ver_costos_recibe_403_y_si_corrige_en_el_pedido(client, c):
+    assert _enviar(client, c.julian, c, "L1", "TUB-PVC-4").status_code == 403
+    assert c.sku("L1") == {""}
+
+    _corregir_en_el_pedido(client, c, "L1", "TUB-PVC-4")
+
+    assert c.sku("L1") == {"TUB-PVC-4"}
+
+
+def test_sin_rol_en_la_obra_del_pedido_es_404(client, c):
+    assert _enviar(client, c.tomas, c, "L1", "TUB-PVC-4").status_code == 404
+    assert c.sku("L1") == {""}
+
+
+def test_quien_liga_ve_tomar_y_su_envio_lo_toma(client, c):
+    assert _ofrece(_pantalla(client, c, ["BV-1321"]), c, "L1") == ["Tomar TUB-PVC-4 como SKU"]
+
+    respuesta = _enviar(client, c.marta, c, "L1", "TUB-PVC-4", ["BV-1321"])
+
+    assert respuesta.status_code == 302
+    assert c.sku("L1") == {"TUB-PVC-4"}
+
+
+# Criterio 11: un segundo envío no cambia nada.
+
+
+def test_un_segundo_envio_del_mismo_tomar_se_rechaza(client, c):
+    pagina = _confirmacion(client, _pantalla(client, c, ["BV-1321"]), c, "L1", "TUB-PVC-4")
+
+    primero = _confirmar(client, pagina)
+    segundo = _confirmar(client, pagina)
+
+    assert [n for _, n in mensajes_con_su_nivel(primero.content.decode())] == ["success"]
+    assert [
+        "esa línea ya tiene SKU" in m
+        for m, nivel in mensajes_con_su_nivel(segundo.content.decode())
+        if nivel == "error"
+    ] == [True]
+    assert c.sku("L1") == {"TUB-PVC-4"}
+    assert _historial() == [_historial_de(TUBO, "PVC-S4", "(sin SKU)", "TUB-PVC-4")]
