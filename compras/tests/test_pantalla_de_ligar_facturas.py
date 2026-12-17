@@ -78,6 +78,12 @@ def test_habla_de_conceptos_de_la_factura_y_no_de_cuadrar_ni_de_lo_por_facturar(
         elemento(html, f"[data-candidata={e.facturas['BV-1311'].pk}]"), "[data-cuerpo]"
     )
     assert "conceptos de la factura" in texto(cuerpo).lower()
+    # Salvo el aviso de desligar (#138), que dice cómo queda lo pagado de cada documento de lo
+    # por pagar, y lo por facturar es uno de ellos.
+    avisos = elementos(html, "[data-desligar]")
+    assert avisos  # control: el aviso sí está, y es lo único que se quita
+    for aviso in avisos:
+        html = html.replace(aviso, "")
     pagina = texto(html).lower()
     for palabra in ("cuadrar", "conciliación", "lo por facturar"):
         assert palabra not in pagina

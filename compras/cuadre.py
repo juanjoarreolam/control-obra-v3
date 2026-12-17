@@ -298,6 +298,10 @@ class ComoQuedaria:
     # Los que acreditan alguna de las facturas de más y no restarían porque les faltan facturas
     # que podrían ligarse al pedido, con `le_faltan`.
     incompletos: list[EgresoQueCambia]
+    # Lo que contaría (como `Cuadre.que_cuentan`): las facturas que contarían y los egresos que
+    # restarían, del más antiguo al más reciente, cada egreso con `acredita`; lo lee lo por
+    # pagar de un conjunto supuesto (`por_pagar.de_supuestos`).
+    que_cuentan: list[Comprobante]
 
     @property
     def falta_por_facturar(self) -> Decimal:
@@ -401,9 +405,10 @@ def _como_quedaria(
         ):
             faltan.sort(key=lambda f: (f.fecha_emision, f.pk))
             incompletos.append(EgresoQueCambia(egreso, le_faltan=tuple(faltan)))
+    que_cuentan = [f for f in facturas if _cuenta(f)] + restan
     return ComoQuedaria(
         pedido=pedido.total,
-        facturado=_importe_con_iva([f for f in facturas if _cuenta(f)] + restan),
+        facturado=_importe_con_iva(que_cuentan),
         empiezan_a_restar=[EgresoQueCambia(e) for e in restan if e.pk not in restan_hoy],
         dejan_de_restar=[
             EgresoQueCambia(e, motivo(e) if e.pk in serian else None)
@@ -416,6 +421,7 @@ def _como_quedaria(
             if e.pk not in ya_eran and (por_que := motivo(e)) is not None
         ],
         incompletos=incompletos,
+        que_cuentan=que_cuentan,
     )
 
 
