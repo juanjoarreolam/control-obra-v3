@@ -349,6 +349,90 @@ def test_una_factura_ya_ligada_no_se_vuelve_a_ligar(
     assert factura.pedido == primero
 
 
+# Con dos motivos a la vez, ligar una sola dice el de siempre (#137: «los mismos motivos de
+# hoy»): primero el del tipo de comprobante, luego el permiso, luego el de la factura y al final
+# el del pedido. Cada caso: el motivo que dice y, sin el primero, el segundo, que también estaba.
+EGRESO = "Un egreso no se liga a un pedido: sigue a las facturas que relaciona."
+PAGO = "Un complemento de pago no se liga a un pedido: sigue a las facturas que paga."
+SIN_PERMISO = "No puedes ligar facturas a los pedidos de Los Arcos."
+LIGADA_AL_COD_1 = "La factura A1532 ya está ligada al pedido COD-1."
+COD_2_CANCELADO = "El pedido COD-2 está cancelado: solo se ligan pedidos emitidos o cerrados."
+DOS_MOTIVOS = {
+    "egreso_en_una_obra_donde_no_liga": (EGRESO, SIN_PERMISO),
+    "complemento_a_un_pedido_cancelado": (PAGO, COD_2_CANCELADO),
+    "ligada_a_un_pedido_cancelado": (LIGADA_AL_COD_1, COD_2_CANCELADO),
+    "no_es_de_pedido_a_un_pedido_por_autorizar": (
+        "La factura A1532 está marcada como «no es de pedido»: regrésala a por ligar para ligarla.",
+        "El pedido a María Rosales Gómez está por autorizar: solo se ligan pedidos emitidos o "
+        "cerrados.",
+    ),
+    "cancelada_en_el_sat_a_un_pedido_cancelado": (
+        "La factura A1532 está cancelada en el SAT: ya no se liga.",
+        COD_2_CANCELADO,
+    ),
+    "a_un_pedido_cancelado_de_otra_empresa": (
+        "El pedido CA-1 es de Constructora Robledo y la factura, de Constructora Obra Demo.",
+        COD_2_CANCELADO,
+    ),
+    # El permiso, antes que la factura y que el pedido.
+    "ligada_en_una_obra_donde_no_liga": (SIN_PERMISO, LIGADA_AL_COD_1),
+    "a_un_pedido_cancelado_en_una_obra_donde_no_liga": (SIN_PERMISO, COD_2_CANCELADO),
+}
+
+
+@pytest.mark.parametrize("cual", DOS_MOTIVOS)
+def test_con_dos_motivos_ligar_una_sola_dice_el_de_siempre(
+    cual, admin, obra, compras, demo, robledo, rosales, archivos_en_memoria, sat_en_memoria
+):
+    sin_costos = crear_obra("Los Arcos")  # ahí edita pedidos, pero no ve costos: no liga
+    con_rol(admin, compras, sin_costos, Accion.EDITAR_PEDIDOS)
+    factura, otra, egreso, pago = _subir(
+        admin, xml("ingreso"), xml("ingreso", uuid=SEGUNDA), xml("egreso"), xml("pago")
+    )
+    cod_1 = _pedido(admin, obra, rosales, demo, 1, "8582.59")
+    cancelado = _pedido(admin, obra, rosales, demo, 2, "8582.59", EstadoDePedido.CANCELADO)
+    por_autorizar = _pedido(
+        admin, obra, rosales, demo, None, "8582.59", EstadoDePedido.POR_AUTORIZAR
+    )
+    en_los_arcos = _pedido(admin, sin_costos, rosales, demo, 3, "8582.59")
+    cancelado_en_los_arcos = _pedido(
+        admin, sin_costos, rosales, demo, 4, "8582.59", EstadoDePedido.CANCELADO
+    )
+    de_robledo = _pedido(admin, obra, rosales, robledo, 1, "8582.59", EstadoDePedido.CANCELADO)
+    if cual.startswith("ligada"):
+        facturas.ligar(compras, factura, cod_1)
+    if cual.startswith("no_es_de_pedido"):
+        facturas.marcar(compras, factura)
+    if cual.startswith("cancelada"):
+        sat_en_memoria.responder(factura.uuid, CANCELADO)
+        facturas.revisar_estatus([factura])
+    con_los_dos, sin_el_primero = {
+        "egreso_en_una_obra_donde_no_liga": ((egreso, en_los_arcos), (otra, en_los_arcos)),
+        "complemento_a_un_pedido_cancelado": ((pago, cancelado), (otra, cancelado)),
+        "ligada_a_un_pedido_cancelado": ((factura, cancelado), (otra, cancelado)),
+        "no_es_de_pedido_a_un_pedido_por_autorizar": (
+            (factura, por_autorizar),
+            (otra, por_autorizar),
+        ),
+        "cancelada_en_el_sat_a_un_pedido_cancelado": ((factura, cancelado), (otra, cancelado)),
+        "a_un_pedido_cancelado_de_otra_empresa": ((factura, de_robledo), (otra, cancelado)),
+        "ligada_en_una_obra_donde_no_liga": ((factura, en_los_arcos), (factura, cod_1)),
+        "a_un_pedido_cancelado_en_una_obra_donde_no_liga": (
+            (otra, cancelado_en_los_arcos),
+            (otra, cancelado),
+        ),
+    }[cual]
+    cambios = Cambio.objects.count()
+
+    for (comprobante, pedido), motivo in zip(
+        (con_los_dos, sin_el_primero), DOS_MOTIVOS[cual], strict=True
+    ):
+        with pytest.raises(facturas.FacturaRechazada) as rechazo:
+            facturas.ligar(compras, comprobante, pedido)
+        assert str(rechazo.value) == motivo
+    assert Cambio.objects.count() == cambios
+
+
 # Servicio: la que sustituye (04) a una ligada se liga sola al subirla (#457).
 
 

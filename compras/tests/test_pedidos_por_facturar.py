@@ -19,7 +19,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from compras import cuadre, empresas, proveedores
+from compras import acceso, bandeja, cuadre, empresas, facturas, proveedores
 from compras.models import (
     ArticuloDeLaBolsa,
     ConceptoDelComprobante,
@@ -773,3 +773,35 @@ def test_la_pestana_y_su_contador_leen_los_pedidos_una_vez(client, d, monkeypatc
 
     assert len(calculadas) == 1
     assert _cuenta(html) == len(_pedidos(html)) == 5  # control: la lista y el contador salieron
+
+
+# Cuenta las candidatas con la regla de la pantalla de ligar.
+
+
+@pytest.mark.parametrize("quien", ["renata", "hugo", "paula"])
+def test_cuenta_las_mismas_candidatas_que_la_pantalla_de_ligar(d, quien):
+    """`pedidos_por_facturar` vuelve a escribir la regla de `facturas.candidatas` (bandeja no
+    puede llamar a facturas, que la importa): de cada pedido, las mismas, y sale solo el que tiene
+    alguna. Además de las comunes, una «no es de pedido», un egreso por su lado y una sustituida
+    cuya sustituta el SAT canceló, que vuelve a ligarse."""
+    d.e.factura("BV-1340", "116.00", dia(11, 13), situacion=NO_ES_DE_PEDIDO)
+    d.e.factura("BV-1341", "232.00", dia(11, 14))
+    d.e.factura("BV-1342", "232.00", dia(11, 15), sat=CANCELADA, sustituye=("BV-1341",))
+    quien = getattr(d, quien)
+    contadas = 0
+    for empresa in (d.e.promotora, d.e.laguna):
+        filas = {f.pedido.pk: f.candidatas for f in bandeja.pedidos_por_facturar(quien, empresa)}
+        for pedido in Pedido.objects.filter(
+            empresa=empresa,
+            estado__in=facturas.PEDIDOS_QUE_SE_LIGAN,
+            obra__in=acceso.FACTURAS.obras_donde_abre(quien),
+        ):
+            de_la_pantalla = facturas.cuantas_candidatas(quien, pedido)
+            falta = cuadre.como_queda(cuadre.de(pedido).falta_por_facturar) == cuadre.Queda.FALTA
+            if falta and de_la_pantalla:
+                assert filas.pop(pedido.pk) == de_la_pantalla, pedido.folio
+                contadas += 1
+            else:
+                assert pedido.pk not in filas, pedido.folio
+        assert filas == {}
+    assert contadas  # control: la pestaña listó pedidos con sus candidatas

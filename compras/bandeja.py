@@ -15,7 +15,10 @@ y cuenta recibe a quien mira.
     PESTANAS: dict[str, Pestana | PestanaDePedidos]  # pedidos por facturar (la que abre sin
                                                    # pestaña pedida), por ligar, ligadas, no son
                                                    # de pedido, y egresos y complementos de pago
-    cuentas(quien, empresa, proveedor=None) -> dict[str, int]  # cuántos ve en cada pestaña
+    cuentas(quien, empresa, proveedor=None, *, pedidos_por_facturar=None) -> dict[str, int]
+                                                   # cuántos ve en cada pestaña; con los de
+                                                   # «Pedidos por facturar», si ya se leyeron,
+                                                   # sin volver a leerlos
     pedidos_por_facturar(quien, empresa, proveedor=None) -> list[PedidoPorFacturar]  # los
                                                    # pedidos de la pestaña, con cuántas de sus
                                                    # candidatas se le parecen, en su orden
@@ -240,11 +243,13 @@ def pedidos_por_facturar(
     facturas: emitidos o cerrados, de las obras donde liga (de todas, el administrador), con una
     falta por facturar de más de `cuadre.UN_PESO` y al menos una candidata: una factura por ligar
     que `quien` ve, del RFC de su proveedor a la empresa, que sigue contando (sin las canceladas ni
-    las sustituidas: `_que_esperan`, la regla de `facturas.candidatas`). Cada uno con cuántas de
-    sus candidatas en pesos se le parecen, cada una sola contra sus ligadas (la comparación por
-    línea, `comparacion_por_linea`), y cuántas candidatas tiene. Van primero los de más
-    candidatas que se parecen y, entre iguales, el más antiguo (por fecha de emisión). Un número
-    fijo de consultas, sean cuantos sean los pedidos y sus candidatas."""
+    las sustituidas: `_que_esperan`). Es la regla de `facturas.candidatas`, escrita aquí otra vez
+    porque `facturas` importa este módulo: las dos cuentan lo mismo, y lo vigila
+    `test_pedidos_por_facturar.py::test_cuenta_las_mismas_candidatas_que_la_pantalla_de_ligar`.
+    Cada uno con cuántas de sus candidatas en pesos se le parecen, cada una sola contra sus
+    ligadas (la comparación por línea, `comparacion_por_linea`), y cuántas candidatas tiene. Van
+    primero los de más candidatas que se parecen y, entre iguales, el más antiguo (por fecha de
+    emisión). Un número fijo de consultas, sean cuantos sean los pedidos y sus candidatas."""
     por_facturar = _por_facturar(quien, empresa, proveedor)
     rfcs = {pedido.proveedor.rfc for pedido, _ in por_facturar}
     candidatas = defaultdict(list)

@@ -467,9 +467,8 @@ class Comparacion:
     def facturas(self) -> tuple[FacturaComparada, ...]:
         return self.ligadas + self.se_suman
 
-    def factura(self, factura) -> FacturaComparada | None:
-        """La de `factura` (o su pk), o None si no entró."""
-        pk = getattr(factura, "pk", factura)
+    def factura(self, pk: int) -> FacturaComparada | None:
+        """La de la factura con ese pk, o None si no entró."""
         return next((f for f in self.facturas if f.factura.pk == pk), None)
 
 
@@ -488,21 +487,23 @@ def de_varios(
     """La comparación de cada (pedido, se_suman) de `preguntas`, en su orden: cada una sola,
     sus ligadas más sus facturas. Las líneas de todos los pedidos, sus ligadas y las que se suman,
     con sus conceptos y sus impuestos, se leen juntas una sola vez."""
-    preguntas = [(pedido.pk, [f.pk for f in facturas]) for pedido, facturas in preguntas]
+    preguntas = [(pedido, [f.pk for f in facturas]) for pedido, facturas in preguntas]
     if not preguntas:
         return []
-    pedidos = list(dict.fromkeys(pedido for pedido, _ in preguntas))
+    pedidos = list({pedido.pk: pedido for pedido, _ in preguntas}.values())
     lineas = lineas_de_varios(pedidos)
-    leidas = _leer(pedidos, {f for _, facturas in preguntas for f in facturas})
+    leidas = _leer(
+        [pedido.pk for pedido in pedidos], {f for _, facturas in preguntas for f in facturas}
+    )
     ligadas: dict[int, list[Comprobante]] = defaultdict(list)
     for comprobante in leidas.values():
         if comprobante.situacion == SituacionDeLaFactura.LIGADA:
             ligadas[comprobante.pedido_id].append(comprobante)
     return [
         _comparar(
-            pedido,
-            lineas[pedido],
-            ligadas[pedido],
+            pedido.pk,
+            lineas[pedido.pk],
+            ligadas[pedido.pk],
             [leidas[f] for f in dict.fromkeys(facturas) if f in leidas],
         )
         for pedido, facturas in preguntas

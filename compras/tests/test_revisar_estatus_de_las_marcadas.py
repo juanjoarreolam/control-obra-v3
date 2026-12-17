@@ -9,7 +9,9 @@ import re
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from django.db import connection
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -566,3 +568,36 @@ def test_la_marcada_sustituida_tambien_se_queda_con_su_motivo(client, d):
     assert f'data-candidata="{d["BV-1319"].pk}"' in sin_marcar  # control
     # La cancelada que no se marcó tampoco sale.
     assert f'data-candidata="{d["BV-1305"].pk}"' not in marcada
+
+
+# En un número fijo de lecturas, sean cuantas sean las marcadas.
+
+
+def _lecturas(client, d, marcadas) -> int:
+    """Las consultas de «Revisar estatus de las marcadas» con `marcadas`, sin los UPDATE: se
+    guarda, una por una, la respuesta de cada comprobante por el que respondió el SAT."""
+    client.force_login(d.tomas)
+    revisar = reverse("compras:revisar_estatus_de_las_marcadas", args=[d.pe412.pk])
+    with CaptureQueriesContext(connection) as consultas:
+        respuesta = client.post(revisar, {"marcada": [d[f].pk for f in marcadas]})
+    assert respuesta.status_code == 302
+    return sum(1 for q in consultas if not q["sql"].startswith("UPDATE"))
+
+
+def test_las_lecturas_no_crecen_con_las_marcadas(client, d):
+    """Con 2 y con 12 marcadas, cada una con la factura a la que sustituye en su cadena y un
+    egreso propio que empezaría a restar con ella."""
+    folios = []
+    for n in range(12):
+        d.comprobante(f"BV-15{n:02d}", "116.00", dia(11, 20))
+        d.comprobante(f"BV-14{n:02d}", f"{100 + n}.00", dia(12, 1), sustituye=(f"BV-15{n:02d}",))
+        d.egreso_(f"NC-4{n:02d}", "11.60", dia(12, 2), acredita=(f"BV-14{n:02d}",))
+        folios.append(f"BV-14{n:02d}")
+
+    con_2 = _lecturas(client, d, folios[:2])
+    con_12 = _lecturas(client, d, folios)
+
+    assert con_12 == con_2
+    # Control: con las 12 se consultó cada una, la factura a la que sustituye y su egreso.
+    html = _html(_revisar(client, d.tomas, d, marcadas=folios, desplegadas=(), follow=True))
+    assert "El SAT respondió por los 36 comprobantes." in mensajes(html)

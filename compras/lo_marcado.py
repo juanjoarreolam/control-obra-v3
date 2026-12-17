@@ -2,6 +2,9 @@
 marcadas, todas juntas, para la suma de lo marcado y el texto del botón de ligar.
 
     de(pedido, marcadas, *, recibido, tuvo_recepciones) -> LoMarcado | None   # None sin marcadas
+    con_los_egresos(egresos) -> str   # «con el egreso NC-9 de -$1,160.00», o los varios en lista
+    si_se_ligan_tambien(egreso) -> str   # «NC-9 de -$1,160.00 empezaría a restar si se liga
+                                         # también FM-0202»
 
 La cifra sale de cómo quedaría el pedido con las marcadas ligadas (`cuadre.como_quedaria`), así
 que cuenta los egresos que empezarían a restar con el conjunto, también el que acredita a dos
@@ -15,9 +18,14 @@ leyenda «Con esta factura». El botón dice «igual» o «rebasa(n) por $X» so
 facturar, nunca por lo recibido. Contra lo recibido, lo mismo que el encabezado
 (`cuadre.ContraLoRecibido`, que pinta `compras/_contra_lo_recibido.html`): «sin recepciones» si el
 pedido no tuvo ninguna, aunque lo recibido neto dé $0.00 en los dos casos.
+
+Los egresos que empezarían a restar se dicen igual en la suma y en la leyenda «Con esta factura»
+de cada candidata (`facturas.ConEstaFactura`): `con_los_egresos`. La leyenda dice además, con
+`si_se_ligan_tambien`, el egreso que no restaría con ella sola porque acredita también otras.
 """
 
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -51,12 +59,7 @@ class LoMarcado:
 
     @property
     def renglon_de_los_egresos(self) -> str:
-        """«con el egreso NC-9 de -$1,160.00» (con el signo menos), o los varios que empezarían a
-        restar."""
-        nombrados = [f"{e.egreso.folio_mostrado} de {pesos(e.importe)}" for e in self.egresos]
-        if len(nombrados) == 1:
-            return f"con el egreso {nombrados[0]}"
-        return f"con los egresos {en_lista(nombrados)}"
+        return con_los_egresos(self.egresos)
 
     @property
     def boton(self) -> str:
@@ -95,3 +98,24 @@ def de(
         else None,
         egresos=tuple(quedaria.empiezan_a_restar),
     )
+
+
+def con_los_egresos(egresos: Sequence[cuadre.EgresoQueCambia]) -> str:
+    """«con el egreso NC-9 de -$1,160.00» (con el signo menos), o «con los egresos NC-9 de
+    -$1,160.00 y NC-10 de -$348.00»: los que empezarían a restar."""
+    nombrados = [_nombrado(e) for e in egresos]
+    if len(nombrados) == 1:
+        return f"con el egreso {nombrados[0]}"
+    return f"con los egresos {en_lista(nombrados)}"
+
+
+def si_se_ligan_tambien(egreso: cuadre.EgresoQueCambia) -> str:
+    """«NC-10 de -$348.00 empezaría a restar si se ligan también FM-0202 y FM-0203»: el egreso que
+    acredita a una candidata y a otras que podrían ligarse al pedido (`le_faltan`)."""
+    faltan = [f.folio_mostrado for f in egreso.le_faltan]
+    se_ligan = "se liga" if len(faltan) == 1 else "se ligan"
+    return f"{_nombrado(egreso)} empezaría a restar si {se_ligan} también {en_lista(faltan)}"
+
+
+def _nombrado(egreso: cuadre.EgresoQueCambia) -> str:
+    return f"{egreso.egreso.folio_mostrado} de {pesos(egreso.importe)}"
