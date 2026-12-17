@@ -1032,6 +1032,13 @@ class Pedido(models.Model):
         return self.subtotal + self.iva
 
     @property
+    def total_al_emitirlo(self) -> Decimal:
+        """Con IVA y el ajuste de IVA completo, de lo pedido al emitirlo
+        (`RenglonDePedido.cantidad`, que no cambia): lo que valía antes de que algo dejara de
+        contar. `total` no lo rebasa."""
+        return self.con_iva_de({r.pk: r.cantidad for r in self.renglones.all()})
+
+    @property
     def rotulo_del_motivo(self) -> str:
         """Cómo se rotula `motivo` en su pantalla: del rechazo, de la cancelación o, en uno
         cerrado con faltante, del cierre."""

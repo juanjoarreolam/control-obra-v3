@@ -151,6 +151,30 @@ class Diferencia:
 
 
 @dataclass(frozen=True)
+class ContraLoRecibido:
+    """Lo recibido menos lo facturado (`diferencia`), con un peso de tolerancia hacia los dos
+    lados (`UN_PESO`, incluidos los bordes): entre los dos, `igual`; por encima, lo que `falta`
+    facturar de lo recibido; por debajo, lo facturado lo `rebasa`: la misma diferencia, con el
+    mismo umbral, que `Cuadre.diferencias`. Lo dice la pantalla «Ligar facturas al pedido»."""
+
+    diferencia: Decimal
+
+    @property
+    def igual(self) -> bool:
+        return abs(self.diferencia) <= UN_PESO
+
+    @property
+    def falta(self) -> Decimal | None:
+        return self.diferencia if self.diferencia > UN_PESO else None
+
+    @property
+    def rebasa(self) -> Diferencia | None:
+        if self.diferencia < -UN_PESO:
+            return Diferencia(TipoDeDiferencia.FACTURADO_SOBRE_RECIBIDO, -self.diferencia)
+        return None
+
+
+@dataclass(frozen=True)
 class Cuadre:
     """Las cuatro cifras del cuadre de un pedido, con IVA, sus facturas y sus egresos."""
 
@@ -199,6 +223,11 @@ class Cuadre:
         lo facturado lo rebasa. No es lo por facturar de lo por pagar (`compras.por_pagar`), que
         no resta egresos ni baja de cero."""
         return self.pedido - self.facturado
+
+    @property
+    def contra_lo_recibido(self) -> ContraLoRecibido:
+        """Lo recibido menos lo facturado, con un peso de tolerancia hacia los dos lados."""
+        return ContraLoRecibido(self.recibido - self.facturado)
 
     @property
     def lo_que_restan_los_egresos(self) -> Decimal:
