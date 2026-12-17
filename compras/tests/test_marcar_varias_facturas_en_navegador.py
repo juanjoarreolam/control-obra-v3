@@ -29,10 +29,17 @@ def _casilla(pagina, factura):
     return pagina.locator(f"[data-candidata='{factura.pk}'] [data-casilla]")
 
 
+def _abrir_el_grupo(pagina) -> None:
+    """Sin conceptos de la factura, BV-1310 y BV-1311 no se parecen a ninguna línea: van en el grupo
+    «No se parecen a ninguna línea», que sale plegado (#142). Se abre para marcarlas."""
+    pagina.locator("[data-no-se-parecen] [data-cuantas]").click()
+
+
 def test_al_marcar_y_desmarcar_la_suma_y_el_boton_llegan_sin_recargar_la_pagina(navegador):
     c = encinal()
     bv1310, bv1311 = c.f("BV-1310", "BV-1311")
     pagina = abrir(navegador, c.tomas, _ruta(c.pe412), LAPTOP)
+    _abrir_el_grupo(pagina)
     falta = pagina.locator("[data-suma] [data-renglon=falta]")
     egresos = pagina.locator("[data-suma] [data-renglon=egresos]")
     boton = pagina.locator("[data-ligar-marcadas]")
@@ -73,6 +80,7 @@ def test_mientras_espera_la_respuesta_el_boton_lleva_la_regla_de_peticion_en_cur
     c = encinal()
     bv1310, bv1311 = c.f("BV-1310", "BV-1311")
     pagina = abrir(navegador, c.tomas, _ruta(c.pe412), LAPTOP)
+    _abrir_el_grupo(pagina)
     boton = pagina.locator("[data-ligar-marcadas]")
     _casilla(pagina, bv1310).check()
     expect(boton).to_have_text("Ligar 1 factura")
@@ -95,6 +103,7 @@ def test_sin_javascript_comparar_las_marcadas_repinta_la_pantalla_con_la_selecci
     c = encinal()
     bv1310, bv1311 = c.f("BV-1310", "BV-1311")
     pagina = abrir(navegador, c.tomas, _ruta(c.pe412), LAPTOP, javascript=False)
+    _abrir_el_grupo(pagina)
 
     _casilla(pagina, bv1310).check()
     _casilla(pagina, bv1311).check()
