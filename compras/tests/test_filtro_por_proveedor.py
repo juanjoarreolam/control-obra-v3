@@ -424,60 +424,12 @@ def test_saltar_va_a_la_siguiente_que_espera_del_proveedor(client, g):
     assert _elegida(_saltar(client, sin_filtro)) == "B202"
 
 
-def test_ligar_sin_pedido_vuelve_a_la_factura_con_el_filtro(client, g):
-    html = _tras(client, g.lucia, "ligar_factura", g.c["A101"], proveedor=g.cementos.pk)
-
-    assert _mensaje(html) == "Elige el pedido al que se liga la factura."
-    assert _elegida(html) == "A101"
-    assert _elegido(html) == "Cementos del Valle · 2 por ligar"
-
-
-def test_ligar_rechazado_vuelve_a_la_factura_con_el_filtro(client, g):
-    # El ALF-2 es de Aceros del Norte: A101 no se le liga.
-    html = _tras(
-        client,
-        g.lucia,
-        "ligar_factura",
-        g.c["A101"],
-        pedido=g.pedidos["ALF-2"].pk,
-        proveedor=g.cementos.pk,
-    )
-
-    assert _situacion(g.c["A101"]) == "por_ligar"
-    assert _elegida(html) == "A101"
-    assert _elegido(html) == "Cementos del Valle · 2 por ligar"
-
-
 def _situacion(factura) -> str:
     factura.refresh_from_db()
     return factura.situacion
 
 
-def test_ligar_vuelve_a_por_ligar_con_el_filtro_y_la_siguiente_del_proveedor(client, g):
-    html = _tras(
-        client,
-        g.lucia,
-        "ligar_factura",
-        g.c["A101"],
-        pedido=g.pedidos["ALF-1"].pk,
-        proveedor=g.cementos.pk,
-    )
-
-    assert _mensaje(html) == "Ligaste la factura A101 al pedido ALF-1."
-    assert _pestana_actual(html) == "por_ligar"
-    assert _elegida(html) == "A106"  # sin filtro habría sido B202
-    assert _elegido(html) == "Cementos del Valle · 1 por ligar"
-
-
-def test_ligar_sin_filtro_va_a_la_siguiente_de_cualquier_proveedor(client, g):
-    html = _tras(client, g.lucia, "ligar_factura", g.c["A101"], pedido=g.pedidos["ALF-1"].pk)
-
-    assert _elegida(html) == "B202"
-    assert _elegido(html) == TODOS
-
-
-@pytest.mark.parametrize("accion", ["ligar_factura", "marcar_factura"])
-def test_tras_la_de_en_medio_sigue_la_siguiente_del_proveedor_y_no_la_primera(client, g, accion):
+def test_tras_marcar_la_de_en_medio_sigue_la_siguiente_del_proveedor_y_no_la_primera(client, g):
     # Con A104 vigente, de Cementos del Valle esperan A101, A104 y A106; sin filtro, tras A104
     # seguiría B202, que no está en la lista filtrada.
     Comprobante.objects.filter(pk=g.c["A104"].pk).update(estado=estatus.VIGENTE)
@@ -485,9 +437,8 @@ def test_tras_la_de_en_medio_sigue_la_siguiente_del_proveedor_y_no_la_primera(cl
     html = _tras(
         client,
         g.lucia,
-        accion,
+        "marcar_factura",
         g.c["A104"],
-        pedido=g.pedidos["ALF-1"].pk,
         proveedor=g.cementos.pk,
     )
 
@@ -549,7 +500,7 @@ def test_los_formularios_del_detalle_mandan_el_proveedor_elegido(client, g):
     html = _ver(client, g.lucia, g.alfa, g.cementos)
     oculto = f'<input type="hidden" name="proveedor" value="{g.cementos.pk}">'
     detalle = elemento(html, "[data-detalle]")
-    for formulario in ("[data-revisar-estatus]", "[data-ligar]", "[data-marcar]"):
+    for formulario in ("[data-revisar-estatus]", "[data-marcar]"):
         assert oculto in elemento(detalle, formulario), formulario
     ligadas = elemento(
         _ver(client, g.lucia, g.alfa, g.cementos, pestana="ligadas"), "[data-detalle]"

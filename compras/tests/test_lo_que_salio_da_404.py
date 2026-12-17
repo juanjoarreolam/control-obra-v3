@@ -1,8 +1,9 @@
 """Un comprobante que salió de la app (ADR 0033, spec #110, ticket #121: su proveedor perdió la
-validación) ya no está para nadie: ligarlo, marcarlo «no es de pedido», regresarlo a por ligar,
-desligarlo y revisar su estatus contestan 404, como lo que no hay, y no cambian nada. Si salió
+validación) ya no está para nadie: marcarlo «no es de pedido», regresarlo a por ligar, desligarlo
+y revisar su estatus contestan 404, como lo que no hay, y no cambian nada. Si salió
 mientras la acción esperaba su candado, también: lo vigila
-`test_lo_que_sale_mientras_espera_su_candado`. Revisar el estatus no toma candado: si sale
+`test_lo_que_sale_mientras_espera_su_candado`. Ligar vive en la pantalla del pedido: lo de ligar una
+que salió lo vigila `test_ligar_las_marcadas_a_la_vez`. Revisar el estatus no toma candado: si sale
 mientras se consulta el SAT, la respuesta no se guarda y tampoco truena.
 
 Los datos son los de `compras.tests.validacion` (`escenario` y `con_comprobantes`): Luis Mora
@@ -49,24 +50,6 @@ def _accion(client, nombre: str, factura, **datos):
 
 def _ligo_algo() -> bool:
     return Cambio.objects.filter(descripcion__startswith="Ligó").exists()
-
-
-def test_ligar_una_factura_que_salio_mientras_la_tenia_abierta_da_404(client, g):
-    _abre_la_factura(client, g, g.c.a1)
-    _sale(g)
-
-    respuesta = _accion(client, "ligar_factura", g.c.a1, pedido=g.c.pedido_de_alfa.pk)
-
-    assert respuesta.status_code == 404
-    assert not _ligo_algo()
-    # Control: la de Aceros del Norte, que sigue en la app, se liga como siempre.
-    otra = _accion(client, "ligar_factura", g.c.a21, pedido=g.c.pedido_de_aceros.pk)
-    assert otra.status_code == 302
-    g.c.a21.refresh_from_db()
-    assert (g.c.a21.situacion, g.c.a21.pedido) == (
-        SituacionDeLaFactura.LIGADA,
-        g.c.pedido_de_aceros,
-    )
 
 
 def test_marcar_no_es_de_pedido_una_factura_que_salio_da_404(client, g):

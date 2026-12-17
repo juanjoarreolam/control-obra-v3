@@ -600,7 +600,7 @@ def _bandeja(client, empresa, **pedido) -> str:
     return client.get(reverse(URL), {"empresa": empresa.pk, **pedido}).text
 
 
-def test_el_detalle_propone_los_pedidos_del_mas_parecido_al_menos_con_el_primero_elegido(
+def test_el_detalle_propone_los_pedidos_del_mas_parecido_al_menos_y_cada_uno_enlaza_a_ligar(
     client, admin, obra, compras, demo, rosales, archivos_en_memoria
 ):
     sin_costos = crear_obra("Los Arcos")  # ahí edita pedidos, pero no ve costos
@@ -622,12 +622,12 @@ def test_el_detalle_propone_los_pedidos_del_mas_parecido_al_menos_con_el_primero
         "parcial: faltarían $544.76 por facturar",
         "COD-1 Real de Minas Cerrado $8,000.00 $0.00 $8,000.00 rebasa por $1,955.24",
     ]
-    assert [" checked" in elemento(r, "[data-elegir]") for r in renglones] == [True, False, False]
-    assert elemento(renglones[2], "[data-elegir]").count(f'value="{rebasa.pk}"') == 1
+    pantalla = reverse("compras:ligar_facturas", args=[rebasa.pk])
+    assert f'href="{pantalla}?' in elemento(renglones[2], "[data-a-ligar]")
     assert _texto(elemento(detalle, "[data-otros-pedidos]")) == (
         "Hay 1 pedido más de este proveedor en obras que no ves."
     )
-    assert elementos(detalle, "[data-ligar]")
+    assert len(elementos(detalle, "[data-a-ligar]")) == 3
 
     # El administrador abre la bandeja, pero no liga en ninguna obra: ve cuántos hay, no cuáles.
     client.force_login(admin)
@@ -636,7 +636,7 @@ def test_el_detalle_propone_los_pedidos_del_mas_parecido_al_menos_con_el_primero
         "Hay 4 pedidos más de este proveedor en obras que no ves."
     )
     assert not elementos(detalle, "[data-propuesto]")
-    assert not elementos(detalle, "[data-ligar]")
+    assert not elementos(detalle, "[data-a-ligar]")
 
 
 @pytest.mark.parametrize(
@@ -671,39 +671,13 @@ def test_falta_facturar_negativo_lleva_el_signo_antes_del_peso(
     assert "$-" not in html
 
 
-def test_ligar_avanza_a_la_siguiente_por_ligar_y_la_ligada_dice_su_pedido_quien_y_cuando(
+def test_la_ligada_dice_su_pedido_quien_y_cuando(
     client, admin, obra, compras, demo, rosales, archivos_en_memoria
 ):
-    a1532, a1600, a1601 = _subir(
-        admin,
-        xml("ingreso"),
-        xml("ingreso", uuid=SEGUNDA, cambios={'Folio="1532"': 'Folio="1600"'}),
-        xml(
-            "ingreso",
-            uuid="5f3c9a1e-7b2d-4c8e-9a41-000000000003",
-            cambios={'Folio="1532"': 'Folio="1601"'},
-        ),
-    )
+    (a1600,) = _subir(admin, xml("ingreso", uuid=SEGUNDA, cambios={'Folio="1532"': 'Folio="1600"'}))
     pedido = _pedido(admin, obra, rosales, demo, 7, "17164.69")
+    facturas.ligar(compras, a1600, pedido)
     client.force_login(compras)
-
-    def ligar(factura) -> str:
-        respuesta = client.post(
-            reverse("compras:ligar_factura", args=[factura.pk]), {"pedido": pedido.pk}
-        )
-        assert respuesta.status_code == 302
-        return respuesta.url
-
-    # La de en medio avanza a la que sigue; la última, a la primera; sin más, a la bandeja vacía.
-    bandeja = f"{reverse(URL)}?empresa={demo.pk}"
-    siguiente = ligar(a1600)
-    assert siguiente == f"{bandeja}&factura={a1601.pk}#detalle"
-    html = client.get(siguiente).text
-    assert _texto(elemento(html, "[data-mensajes]")) == "Ligaste la factura A1600 al pedido COD-7."
-    assert _texto(elemento(html, "#factura-elegida")) == "A1601 · María Rosales Gómez"
-    assert ligar(a1601) == f"{bandeja}&factura={a1532.pk}#detalle"
-    assert ligar(a1532) == bandeja
-    assert elementos(client.get(bandeja).text, "[data-vacio]")
 
     # En «ligadas», con su pedido, quién y cuándo (ya de noche: en UTC es el día siguiente).
     Comprobante.objects.filter(pk=a1600.pk).update(
@@ -761,7 +735,7 @@ def test_la_sustituida_por_ligar_sigue_en_la_lista_marcada_sin_contar_ni_propone
         "Sustituida por A2: ya no se liga a un pedido. Liga A2 en su lugar."
     )
     assert not elementos(detalle, "[data-propuesto]")
-    assert not elementos(detalle, "[data-ligar]")
+    assert not elementos(detalle, "[data-a-ligar]")
 
     # Control: a la que la sustituye se le propone el pedido.
     detalle = elemento(_bandeja(client, demo, factura=a2.pk), "[data-detalle]")
@@ -783,10 +757,6 @@ def test_ligar_la_sustituida_se_rechaza_y_nombra_a_la_que_la_sustituye(
     assert str(rechazo.value) == SUSTITUIDA
     assert _sin_ligar(a1)
     client.force_login(compras)
-    url = reverse("compras:ligar_factura", args=[a1.pk])
-    html = client.post(url, {"pedido": pedido.pk}, follow=True).text
-    assert _texto(elemento(html, "[data-mensajes]")) == SUSTITUIDA
-    assert _sin_ligar(a1)
 
     # Control: la que la sustituye sí se liga, y es la que cuenta.
     facturas.ligar(compras, a2, pedido)
@@ -854,29 +824,3 @@ def test_si_el_sat_cancela_la_que_la_sustituye_la_sustituida_vuelve_a_contar_y_s
     facturas.ligar(compras, a1, pedido)
     a1.refresh_from_db()
     assert (a1.situacion, a1.pedido) == (SituacionDeLaFactura.LIGADA, pedido)
-
-
-def test_un_rechazo_vuelve_a_la_factura_con_su_motivo_y_quien_no_liga_en_ninguna_obra_recibe_403(
-    client, admin, obra, compras, demo, robledo, rosales, archivos_en_memoria
-):
-    (factura,) = _subir(admin, xml("ingreso"))
-    de_otra_empresa = _pedido(admin, obra, rosales, robledo, 1, "8582.59")
-    suyo = _pedido(admin, obra, rosales, demo, 2, "8582.59")
-    url = reverse("compras:ligar_factura", args=[factura.pk])
-
-    client.force_login(compras)
-    html = client.post(url, {"pedido": de_otra_empresa.pk}, follow=True).text
-    assert _texto(elemento(html, "[data-mensajes]")) == RECHAZOS["otra_empresa"]
-    assert _texto(elemento(html, "#factura-elegida")) == "A1532 · María Rosales Gómez"
-    assert elementos(elemento(html, "[data-detalle]"), "[data-ligar]")  # sigue por ligar
-
-    # El administrador abre la bandeja, pero no liga en ninguna obra.
-    client.force_login(admin)
-    assert client.get(reverse(URL)).status_code == 200
-    assert client.post(url, {"pedido": suyo.pk}).status_code == 403
-    assert _sin_ligar(factura)
-
-    client.force_login(compras)  # control: quien liga en la obra del pedido, sí
-    assert client.post(url, {"pedido": suyo.pk}).status_code == 302
-    factura.refresh_from_db()
-    assert factura.pedido == suyo
