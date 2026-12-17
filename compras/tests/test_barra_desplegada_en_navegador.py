@@ -177,8 +177,7 @@ def test_en_el_celular_desplegada_cabe_en_la_ventana_sobre_la_navegacion_inferio
     pares = barra.locator("[data-pares]")
     expect(pares).to_be_visible()
     assert en_la_ventana(pares).entero
-    alto = pagina.viewport_size["height"]
-    assert _alto_desplegada(pagina) <= alto * 0.7 + 2
+    # Cuánto mide: la hoja de #158 (`test_hoja_del_celular_en_navegador`), no el 70 %.
     navinf = pagina.get_by_role("navigation", name="Accesos", exact=True)
     caja = barra.bounding_box()
     assert caja["y"] + caja["height"] <= navinf.bounding_box()["y"]
