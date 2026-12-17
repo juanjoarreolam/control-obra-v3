@@ -47,7 +47,7 @@
       <div class="seccion__cab">
         <h2 id="candidatas">Facturas por ligar de {{ pedido.proveedor }} <span class="seccion__cuenta">{{ candidatas|length }}</span></h2>
       </div>
-      {% if liga %}<form method="get" action="{% url 'compras:ligar_facturas' pedido.pk %}" data-seleccion>{% for pk in desplegadas %}<input type="hidden" name="desplegada" value="{{ pk }}">{% endfor %}{% endif %}
+      {% if liga %}<form method="get" action="{% url 'compras:ligar_facturas' pedido.pk %}" data-seleccion>{% csrf_token %}{% for pk in desplegadas %}<input type="hidden" name="desplegada" value="{{ pk }}">{% endfor %}{% endif %}
       <ul class="historial ligar__candidatas">
         {% for c in candidatas %}
           {% with f=c.factura %}
@@ -60,6 +60,7 @@
                 {% if not f.estatus_sin_novedad %}<span data-estatus>{% include "compras/_estatus_en_el_sat.html" with estatus=f.estatus cancelado=f.cancelado sin_novedad=f.estatus_sin_novedad %}</span>{% endif %}
                 <a href="{{ c.alternar }}" data-desplegar>{% if c.desplegada %}Ocultar sus conceptos{% else %}Ver sus conceptos{% endif %}</a>
               </div>
+              {% if c.ya_no_se_liga %}<p class="bandeja__decision" data-ya-no-se-liga>{{ c.ya_no_se_liga }}</p>{% endif %}
               {% if f.emisor_en_el_69b %}{% include "compras/_aviso_del_69b.html" %}{% endif %}
               {% if c.desplegada %}
                 <div class="ligar__cuerpo" data-cuerpo>
@@ -104,7 +105,13 @@
           {% endwith %}
         {% endfor %}
       </ul>
-      {% if liga %}</form>{% endif %}
+      {% if liga %}
+        {% comment %}Las casillas viajan con el botón que se pulse: «Revisar estatus de las marcadas» las envía por POST, con la selección, a `revisar_estatus_de_las_marcadas`, que vuelve aquí.{% endcomment %}
+        <div class="acciones">
+          <button type="submit" class="boton boton--secundario" formmethod="post" formaction="{% url 'compras:revisar_estatus_de_las_marcadas' pedido.pk %}" data-revisar-marcadas>Revisar estatus de las marcadas</button>
+        </div>
+        </form>
+      {% endif %}
     </section>
   {% endif %}
 

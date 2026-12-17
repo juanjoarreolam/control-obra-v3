@@ -25,7 +25,10 @@ administrador), 404: la dirección no delata pedidos de obras ajenas. Los montos
 llegan a quien ve costos en su obra; las facturas, con sus importes y sus conceptos, a todos los que
 la abren, como en la bandeja. Las candidatas son las que quien mira ve en la bandeja
 (`facturas.candidatas`). La selección viaja en la dirección: `marcada` y `desplegada`, cada una
-repetida por factura; las que no son candidatas se ignoran.
+repetida por factura; las que no son candidatas se ignoran, salvo la marcada que ya no se liga (el
+SAT la reportó cancelada), que se queda con su motivo. «Revisar estatus de las marcadas» lo pulsa
+quien liga en la obra del pedido: consulta al SAT sin transacción, candados ni turno, y vuelve a la
+pantalla con la selección.
 
 La entrada del script (ADR 0025) sube como «Subir facturas», sin sesión: con el token en la
 cabecera `Authorization: Bearer …`, y contesta en JSON. Un envío sin archivos es la pregunta del
@@ -132,6 +135,7 @@ class _Candidata:
     marcada: bool
     desplegada: bool
     alternar: str
+    ya_no_se_liga: str  # por qué la marcada ya no se liga (`facturas.ya_no_se_liga`), o ""
 
 
 def ligar_facturas(request, pk):
@@ -150,10 +154,11 @@ def ligar_facturas(request, pk):
         raise Http404  # sin rol en la obra: como si no existiera
     liga = acceso.LIGAR_AL_PEDIDO.exigir(quien, obra)
     ve_costos = puede(quien, Accion.VER_COSTOS, obra)
-    candidatas = facturas.candidatas(quien, pedido)
-    # Las que no son candidatas no se pintan ni viajan en las ligas: solo se recorren candidatas.
     marcadas = set(enviados.enteros(request.GET.getlist("marcada")))
     desplegadas = set(enviados.enteros(request.GET.getlist("desplegada")))
+    # Las que no son candidatas no se pintan ni viajan en las ligas: solo se recorren candidatas.
+    # La marcada que ya no se liga (el SAT la reportó cancelada) se queda, con su motivo.
+    candidatas = facturas.candidatas(quien, pedido, marcadas)
     del_cuadre = cuadre.de(pedido) if ve_costos else None
     contexto = {
         "pedido": pedido,
@@ -172,12 +177,63 @@ def ligar_facturas(request, pk):
                 alternar=_con_la_seleccion(
                     pedido, candidatas, marcadas, desplegadas.symmetric_difference({f.pk})
                 ),
+                ya_no_se_liga=facturas.ya_no_se_liga(f),
             )
             for f in candidatas
         ],
         "desplegadas": [f.pk for f in candidatas if f.pk in desplegadas],
     }
     return render(request, "compras/ligar_facturas.html", contexto)
+
+
+# Lo que dice la pantalla de ligar cuando se repinta con cifras que cambiaron desde que se pintó.
+CIFRAS_CAMBIARON = "Las cifras cambiaron: se reordenaron las candidatas."
+
+
+@require_POST
+def revisar_estatus_de_las_marcadas(request, pk):
+    """«Revisar estatus de las marcadas» de la pantalla de ligar: consulta al SAT, al momento, las
+    marcadas (`marcada`, de las candidatas) con su cadena y los egresos que nombran sus filas o su
+    suma (`facturas.revisar_estatus_de_las_marcadas`), y vuelve a la pantalla con la selección
+    (`marcada` y `desplegada`), que se repinta con todo recalculado. Solo arma la lista, consulta,
+    guarda y redirige: la espera al SAT tiene su tope (25 s) dentro del minuto de la petición. Sin
+    transacción, sin candados y sin el turno de los trabajos pesados: esperar al SAT no pesa en
+    memoria. La pulsa quien liga en la obra del pedido; a quien solo la ve, 403."""
+    quien = request.user
+    pedido = get_object_or_404(
+        Pedido.objects.select_related("obra", "proveedor", "empresa").filter(
+            estado__in=facturas.PEDIDOS_QUE_SE_LIGAN
+        ),
+        pk=pk,
+    )
+    obra = pedido.obra
+    if not acceso.LIGAR_AL_PEDIDO.abre(quien, obra) and not puede(quien, Accion.VER_OBRA, obra):
+        raise Http404  # sin rol en la obra: como si no existiera
+    acceso.LIGAR_AL_PEDIDO.exigir(quien, obra, envia=True)
+    marcadas = set(enviados.enteros(request.POST.getlist("marcada")))
+    desplegadas = set(enviados.enteros(request.POST.getlist("desplegada")))
+    candidatas = facturas.candidatas(quien, pedido, marcadas)
+    revision = facturas.revisar_estatus_de_las_marcadas(
+        pedido, [f for f in candidatas if f.pk in marcadas]
+    )
+    if revision.comprobantes == 0:
+        messages.info(request, "Marca las facturas cuyo estatus quieres revisar.")
+    elif revision.respondidos == revision.comprobantes:
+        de_cuantos = (
+            "el comprobante"
+            if revision.comprobantes == 1
+            else f"los {revision.comprobantes} comprobantes"
+        )
+        messages.success(request, f"El SAT respondió por {de_cuantos}.")
+    else:
+        messages.error(
+            request,
+            f"El SAT respondió por {revision.respondidos} de los {revision.comprobantes} "
+            "comprobantes: los demás siguen como estaban.",
+        )
+    if revision.cambiaron_las_cifras:
+        messages.warning(request, CIFRAS_CAMBIARON)
+    return redirect(_con_la_seleccion(pedido, candidatas, marcadas, desplegadas))
 
 
 def _con_la_seleccion(
