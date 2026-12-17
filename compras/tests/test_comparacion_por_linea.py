@@ -1,0 +1,1615 @@
+"""La comparación por línea (spec #129, ticket #133): `compras.comparacion_por_linea`.
+
+Los datos comunes (`compras.tests.facturas_con_conceptos`): la empresa Edificadora Cumbre (clave
+PE), la obra Los Olmos y el proveedor Tubos y Conexiones Vértice. Los pedidos son de artículos de la
+bolsa, cada uno una línea, en su orden; sus folios no son los del caso: las variables se llaman
+así. Las facturas van en pesos, con sus conceptos al 16 % de IVA y sin descuento, salvo que el caso
+diga otra cosa, y cada concepto trae un número de identificación que no es el SKU de nadie.
+
+El PE-412, sin ligadas, al 16 % (lo que sigue pedido es lo emitido), con un subtotal de $9,360.00:
+
+| L1 | Codo 90                     | 100 pz    | $10.00  | $1,000.00 |                  |
+| L2 | Codo 90 largo               | 50 pz     | $10.00  | $500.00   |                  |
+| L3 | Tubo PVC sanitario 4 pulg   | 10 tramo  | $180.00 | $1,800.00 |                  |
+| L4 | Alambre recocido            | 50 kg     | $36.00  | $1,800.00 |                  |
+| L5 | Tubo PVC hidráulico 4 pulg  | 20 tramo  | $150.00 | $3,000.00 | SKU «tub pvc 4»  |
+| L6 | Alambre galvanizado         | 30 kg     | $42.00  | $1,260.00 | SKU «ALR-16»     |
+
+Sus ligadas, solo en los casos que las nombran (`_ligadas_del_pe412`): BV-1394 (8 dic 10:00, el
+alambre recocido de L4), BV-1380 (11:00, «Material varios» en empate entre L3 y L4), BV-1383
+(12:00, una llave de paso sin línea), BV-1395 (13:00, 9 tramos de L3), BV-1396 (14:00, 1 tramo de
+L3), BV-1397 (15:00, 10 tramos de L3 a $179.90) y BV-1398 (16:00, 12 tramos de L3, que la rebasan).
+"""
+
+from decimal import Decimal as D
+
+import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+
+from compras import comparacion_por_linea, cuadre
+from compras.comparacion_por_linea import Marca, Pareja, PorQue
+from compras.models import RenglonDePedido
+from compras.tests.facturas_con_conceptos import EXENTO, Concepto, Escenario, Linea, en_la_app
+
+pytestmark = pytest.mark.django_db
+
+L1 = Linea("Codo 90", "100", "pz", "10.00")
+L2 = Linea("Codo 90 largo", "50", "pz", "10.00")
+L3 = Linea("Tubo PVC sanitario 4 pulg", "10", "tramo", "180.00")
+L4 = Linea("Alambre recocido", "50", "kg", "36.00")
+L5 = Linea("Tubo PVC hidráulico 4 pulg", "20", "tramo", "150.00", sku="tub pvc 4")
+L6 = Linea("Alambre galvanizado", "30", "kg", "42.00", sku="ALR-16")
+
+
+def pz(descripcion, cantidad, precio, **opciones) -> Concepto:
+    return Concepto(descripcion, cantidad, precio, "pz", "H87", **opciones)
+
+
+def tramo(descripcion, cantidad, precio, **opciones) -> Concepto:
+    return Concepto(descripcion, cantidad, precio, "tramo", "XTU", **opciones)
+
+
+def kg(descripcion, cantidad, precio, **opciones) -> Concepto:
+    return Concepto(descripcion, cantidad, precio, "kg", "KGM", **opciones)
+
+
+def lote(descripcion, cantidad, precio, **opciones) -> Concepto:
+    return Concepto(descripcion, cantidad, precio, "lote", "XLT", **opciones)
+
+
+def servicio(descripcion, precio, **opciones) -> Concepto:
+    return Concepto(descripcion, "1", precio, "servicio", "E48", **opciones)
+
+
+def anticipo(precio) -> Concepto:
+    return Concepto("Anticipo 30 %", "1", precio, "", "ACT", clave="84111506")
+
+
+CODO_PVC_4 = pz("CODO PVC 4", "100", "10.00")
+CODOS_Y_COPLES = lote("Codos y coples", "1", "500.00")
+MATERIAL_VARIOS = lote("Material varios", "1", "1800.00")
+LLAVE_DE_PASO = pz("Llave de paso", "3", "145.00")
+
+
+@pytest.fixture
+def e(archivos_en_memoria):
+    return Escenario(archivos_en_memoria)
+
+
+@pytest.fixture
+def pe412(e):
+    return e.pedido(L1, L2, L3, L4, L5, L6)
+
+
+_DEL_PE412 = {
+    "BV-1394": (8, 10, [kg("Alambre recocido", "50", "36.00")]),
+    "BV-1380": (8, 11, [MATERIAL_VARIOS]),
+    "BV-1383": (8, 12, [pz('Llave de paso 1/2"', "3", "145.00")]),
+    "BV-1395": (8, 13, [tramo("Tubo PVC sanitario", "9", "180.00")]),
+    "BV-1396": (8, 14, [tramo("Tubo PVC sanitario", "1", "180.00")]),
+    "BV-1397": (8, 15, [tramo("Tubo PVC", "10", "179.90")]),
+    "BV-1398": (8, 16, [tramo("Tubo PVC sanitario", "12", "180.00")]),
+}
+
+
+def _ligadas_del_pe412(e, pe412, *folios: str) -> list:
+    """Las ligadas del PE-412 que nombra el caso, cada una con su hora de ligar."""
+    ligadas = []
+    for folio in folios:
+        dia, hora, conceptos = _DEL_PE412[folio]
+        ligadas.append(e.ligar(e.factura(folio, *conceptos), pe412, en_la_app(dia, hora)))
+    return ligadas
+
+
+def _sola(e, pedido, *conceptos, folio="BV-1400"):
+    """La comparación de `pedido` con sus ligadas y una factura sola, con esos conceptos, y la
+    factura comparada."""
+    factura = e.factura(folio, *conceptos)
+    comparacion = comparacion_por_linea.de(pedido, [factura])
+    return comparacion, comparacion.factura(factura)
+
+
+def _primero(e, pedido, concepto):
+    """El concepto comparado de una factura sola de un concepto."""
+    _, factura = _sola(e, pedido, concepto)
+    [comparado] = factura.conceptos
+    return comparado
+
+
+def _pareja(concepto) -> tuple:
+    """Sus líneas, por qué se formó la pareja y el texto de su marca."""
+    por_que = concepto.por_que.value if concepto.por_que else None
+    return [linea.numero for linea in concepto.lineas], por_que, concepto.texto
+
+
+def _marcas(concepto) -> list[str]:
+    return [marca.value for marca in concepto.marcas]
+
+
+def _cifras(linea) -> tuple:
+    """Ya facturado · esta factura · queda, cada una en cantidad e importe sin IVA."""
+    return tuple(
+        (cifras.cantidad, cifras.importe)
+        for cifras in (linea.ya_facturado, linea.esta_factura, linea.queda)
+    )
+
+
+def _linea(comparacion, numero: int):
+    return comparacion.lineas[numero - 1]
+
+
+def _importes(linea) -> tuple:
+    return linea.ya_facturado.importe, linea.esta_factura.importe, linea.queda.importe
+
+
+# Cada paso de la regla empareja con su porqué, en orden fijo.
+
+
+@pytest.mark.parametrize("numero", ["TUB-PVC-4", "TUB.PVC 4"])
+def test_por_sku_con_el_numero_normalizado(e, pe412, numero):
+    concepto = tramo('Tubo hidráulico 4"', "20", "150.00", numero=numero)
+
+    assert _pareja(_primero(e, pe412, concepto)) == ([5], "por SKU", "igual")
+
+
+def test_el_sku_va_antes_que_el_precio(e, pe412):
+    # $10.00 es el precio de L1 y de L2.
+    concepto = tramo('Tubo hidráulico 4"', "20", "10.00", numero="TUB-PVC-4")
+
+    assert _pareja(_primero(e, pe412, concepto)) == ([5], "por SKU", "precio distinto")
+
+
+def test_un_numero_que_normalizado_es_otro_no_empareja_por_sku(e, pe412):
+    concepto = tramo('Tubo hidráulico 4"', "20", "150.00", numero="TUB-PVC-04")
+
+    comparado = _primero(e, pe412, concepto)
+
+    assert ([linea.numero for linea in comparado.lineas], comparado.por_que) == ([5], PorQue.PRECIO)
+    assert _marcas(comparado) == ["SKU distinto del número de identificación", "igual"]
+
+
+def test_por_precio(e, pe412):
+    concepto = tramo("Tubo sanitario", "4", "180.00")
+
+    assert _pareja(_primero(e, pe412, concepto)) == ([3], "por precio", "falta")
+
+
+@pytest.mark.parametrize(
+    ("precio", "pareja"),
+    [("180.01", ([3], "por precio", "falta")), ("180.02", ([], None, "no está en el pedido"))],
+)
+def test_el_precio_a_un_centavo(e, pe412, precio, pareja):
+    assert _pareja(_primero(e, pe412, tramo("Tubo sanitario", "4", precio))) == pareja
+
+
+def test_el_importe_elige_entre_las_que_dejo_el_precio(e, pe412):
+    comparacion, factura = _sola(e, pe412, CODO_PVC_4)
+    [concepto] = factura.conceptos
+
+    assert _pareja(concepto) == ([1], "por importe", "igual")
+    # No el grupo de L1 y L2, que daría «falta» contra $1,500.00.
+    assert concepto.pareja == Pareja.LINEA
+    assert _cifras(_linea(comparacion, 1)) == ((0, 0), (100, D("1000.00")), (0, 0))
+
+
+def test_por_importe_con_unidad_no_segura(e, pe412):
+    comparacion, factura = _sola(e, pe412, CODOS_Y_COPLES)
+    [concepto] = factura.conceptos
+
+    assert _pareja(concepto) == ([2], "por importe", "dos cantidades")
+    # Las dos cantidades a la vista: 1 lote y 50 pz.
+    assert (concepto.cantidad, concepto.unidad) == (1, "lote")
+    assert (concepto.cantidad_de_la_linea, _linea(comparacion, 2).unidad) == (50, "pz")
+    assert _importes(_linea(comparacion, 2))[1:] == (D("500.00"), 0)
+
+
+def test_por_cantidad_saltando_los_pasos_que_no_dejan_ninguna(e, pe412):
+    # Ningún precio es $38.00 y ningún importe queda a $1 de $1,900.00. L2 también pide 50, pero
+    # en pz, que no es una unidad segura contra kg.
+    concepto = kg("Alambre recocido negro", "50", "38.00")
+
+    assert _pareja(_primero(e, pe412, concepto)) == ([4], "por cantidad", "precio distinto")
+
+
+# La descripción solo desempata; el grupo, solo si tampoco ella deja una línea; si no, empate.
+
+
+def test_la_descripcion_desempata_despues_de_los_cuatro_pasos(e, pe412):
+    # El precio deja L1 y L2; ni el importe ni la cantidad eligen. L2 comparte «codo» y «largo».
+    comparado = _primero(e, pe412, pz("Codo 90 largo", "25", "10.00"))
+
+    assert _pareja(comparado) == ([2], "por precio", "falta")
+    assert comparado.desempato_la_descripcion is True
+
+
+def test_la_descripcion_no_empareja_sola(e, pe412):
+    comparado = _primero(e, pe412, pz("Codo 90 largo", "7", "12.00"))
+
+    assert _pareja(comparado) == ([], None, "no está en el pedido")
+    assert comparado.desempato_la_descripcion is False
+
+
+def test_el_grupo_por_mismo_precio_y_unidad(e, pe412):
+    # El precio deja L1 y L2, y las dos comparten solo «codo».
+    comparacion, factura = _sola(e, pe412, pz("Codo PVC", "120", "10.00"))
+    [concepto] = factura.conceptos
+
+    assert concepto.pareja == Pareja.GRUPO
+    assert _pareja(concepto) == ([1, 2], "por precio", "falta")
+    assert _cifras(_linea(comparacion, 1))[1:] == ((100, D("1000.00")), (0, 0))
+    assert _cifras(_linea(comparacion, 2))[1:] == ((20, D("200.00")), (30, D("300.00")))
+
+
+def test_el_grupo_por_mismo_sku(e):
+    pe419 = e.pedido(
+        Linea("Cople 4 pulg", "10", "pz", "35.00", sku="CP-4"),
+        Linea("Cople 4 pulg reforzado", "10", "pz", "40.00", sku="CP-4"),
+    )
+
+    comparacion, factura = _sola(e, pe419, pz("Cople", "20", "37.50", numero="CP-4"))
+    [concepto] = factura.conceptos
+
+    assert concepto.pareja == Pareja.GRUPO
+    assert _pareja(concepto) == ([1, 2], "por SKU", "igual")
+    assert _cifras(_linea(comparacion, 1))[1] == (10, D("350.00"))
+    assert _cifras(_linea(comparacion, 2))[1] == (10, D("400.00"))
+
+
+def test_el_empate_no_da_pareja(e, pe412):
+    # El importe deja L3 y L4; la cantidad, la descripción y el grupo no eligen.
+    comparacion, factura = _sola(e, pe412, MATERIAL_VARIOS)
+    [concepto] = factura.conceptos
+
+    assert _pareja(concepto) == ([], None, "puede ser de la línea 3 o de la 4")
+    assert concepto.marca == Marca.PUEDE_SER_DE_VARIAS
+    assert [linea.numero for linea in concepto.lineas_posibles] == [3, 4]
+    assert (_importes(_linea(comparacion, 3))[1], _importes(_linea(comparacion, 4))[1]) == (0, 0)
+    assert comparacion.no_estan_en_el_pedido == ()
+
+
+def test_con_la_ligada_bv1394_el_importe_ya_deja_una_sola_linea(e, pe412):
+    _ligadas_del_pe412(e, pe412, "BV-1394")
+
+    assert _pareja(_primero(e, pe412, MATERIAL_VARIOS)) == ([3], "por importe", "dos cantidades")
+
+
+@pytest.fixture
+def pe413(e):
+    """L1 «Cemento gris 50 kg» y L2 «Cal hidratada», con la ligada BV-1391, que deja L1 en 0."""
+    pedido = e.pedido(
+        Linea("Cemento gris 50 kg", "100", "bulto", "230.00"),
+        Linea("Cal hidratada", "40", "bulto", "95.00"),
+    )
+    cemento = Concepto("Cemento gris", "100", "230.00", "bulto", "H87")
+    e.ligar(e.factura("BV-1391", cemento), pedido, en_la_app(8, 9))
+    return pedido
+
+
+def test_no_hay_pareja_por_descarte(e, pe413):
+    # L2 es la única línea a la que le queda algo.
+    comparado = _primero(e, pe413, Concepto("Arena", "3", "450.00", "m3", "MTQ"))
+
+    assert _pareja(comparado) == ([], None, "no está en el pedido")
+
+
+def test_no_hay_pareja_por_descarte_control(e, pe413):
+    comparado = _primero(e, pe413, Concepto("Cal", "40", "96.00", "bulto", "H87"))
+
+    assert _pareja(comparado) == ([2], "por cantidad", "precio distinto")
+
+
+# Una línea recibe sumados sus conceptos; los de una misma factura en ella se juzgan juntos.
+
+
+@pytest.fixture
+def pe414(e):
+    return e.pedido(Linea("Cemento gris 50 kg", "188", "bulto", "230.00"))
+
+
+def _bultos(*cuantos: str) -> list[Concepto]:
+    return [Concepto("Cemento gris", n, "230.00", "bulto", "H87") for n in cuantos]
+
+
+def _de_la_linea(linea) -> tuple:
+    """«188 de 188, en 4 conceptos» y su marca."""
+    return (
+        linea.esta_factura.cantidad,
+        linea.quedaba.cantidad,
+        len(linea.conceptos_de_esta_factura),
+        linea.marca,
+    )
+
+
+def test_cuatro_conceptos_en_una_linea_suman_lo_que_le_queda(e, pe414):
+    comparacion, factura = _sola(e, pe414, *_bultos("50", "50", "50", "38"), folio="BV-1320")
+    l1 = _linea(comparacion, 1)
+
+    assert [_pareja(c) for c in factura.conceptos] == [([1], "por precio", "igual")] * 4
+    assert _de_la_linea(l1) == (188, 188, 4, Marca.IGUAL)
+    assert _cifras(l1) == ((0, 0), (188, D("43240.00")), (0, 0))
+    # No «3 falta, 1 igual».
+    assert factura.resumen.texto == "4 conceptos: 4 iguales"
+
+
+def test_tres_conceptos_que_no_llegan(e, pe414):
+    comparacion, factura = _sola(e, pe414, *_bultos("50", "50", "50"), folio="BV-1320")
+    l1 = _linea(comparacion, 1)
+
+    assert [c.marca for c in factura.conceptos] == [Marca.FALTA] * 3
+    assert _de_la_linea(l1) == (150, 188, 3, Marca.FALTA)
+    assert _cifras(l1)[2] == (38, D("8740.00"))
+
+
+def test_cinco_conceptos_que_rebasan(e, pe414):
+    comparacion, factura = _sola(e, pe414, *_bultos("50", "50", "50", "38", "1"), folio="BV-1320")
+    l1 = _linea(comparacion, 1)
+
+    assert [c.marca for c in factura.conceptos] == [Marca.REBASA] * 5
+    assert _de_la_linea(l1) == (189, 188, 5, Marca.REBASA)
+    assert _cifras(l1)[2] == (-1, D("-230.00"))
+
+
+def test_en_dos_facturas_cada_una_se_juzga_contra_lo_que_le_dejo_la_anterior(e, pe414):
+    bv1320 = e.factura("BV-1320", *_bultos("50", "50", "50"), emitida=en_la_app(3))
+    bv1321 = e.factura("BV-1321", *_bultos("38"), emitida=en_la_app(4))
+
+    comparacion = comparacion_por_linea.de(pe414, [bv1320, bv1321])
+
+    assert _de_la_linea(_linea(comparacion, 1)) == (188, 188, 4, Marca.IGUAL)
+    assert [c.marca for c in comparacion.factura(bv1320).conceptos] == [Marca.FALTA] * 3
+    assert [c.marca for c in comparacion.factura(bv1321).conceptos] == [Marca.IGUAL]
+
+
+# El concepto sin desglose cubre todas las líneas, solo si va solo, la regla no le da pareja y vale
+# lo que le falta al pedido entero.
+
+
+def _sin_desglose(importe: str) -> Concepto:
+    return servicio("Materiales según pedido", importe)
+
+
+_LO_QUE_LE_QUEDA_A_CADA_UNA = [
+    (100, D("1000.00")),
+    (50, D("500.00")),
+    (10, D("1800.00")),
+    (50, D("1800.00")),
+    (20, D("3000.00")),
+    (30, D("1260.00")),
+]
+
+
+def test_el_concepto_sin_desglose_cubre_las_seis_lineas(e, pe412):
+    comparacion, factura = _sola(e, pe412, _sin_desglose("9360.00"), folio="BV-1312")
+    [concepto] = factura.conceptos
+
+    assert concepto.pareja == Pareja.SIN_DESGLOSE
+    assert _pareja(concepto) == ([1, 2, 3, 4, 5, 6], None, "en el concepto sin desglose")
+    assert [_cifras(linea)[1] for linea in comparacion.lineas] == _LO_QUE_LE_QUEDA_A_CADA_UNA
+    assert [linea.queda.importe for linea in comparacion.lineas] == [0] * 6
+    assert all(linea.en_el_concepto_sin_desglose for linea in comparacion.lineas)
+    assert factura.resumen.texto == "1 concepto: 1 en el concepto sin desglose"
+
+
+@pytest.mark.parametrize(
+    ("importe", "marca"),
+    [
+        ("9361.00", Marca.EN_EL_CONCEPTO_SIN_DESGLOSE),
+        ("9359.00", Marca.EN_EL_CONCEPTO_SIN_DESGLOSE),
+        ("9361.01", Marca.NO_ESTA_EN_EL_PEDIDO),
+        ("9358.99", Marca.NO_ESTA_EN_EL_PEDIDO),
+    ],
+)
+def test_el_borde_del_concepto_sin_desglose(e, pe412, importe, marca):
+    assert _primero(e, pe412, _sin_desglose(importe)).marca == marca
+
+
+def test_el_concepto_sin_desglose_va_solo(e, pe412):
+    flete = servicio("Flete", "350.00")
+
+    _, factura = _sola(e, pe412, _sin_desglose("9360.00"), flete, folio="BV-1312")
+
+    assert [c.marca for c in factura.conceptos] == [Marca.NO_ESTA_EN_EL_PEDIDO] * 2
+
+
+def test_el_concepto_sin_desglose_con_lo_ya_facturado(e, pe412):
+    _ligadas_del_pe412(e, pe412, "BV-1394")  # al PE-412 le faltan $7,560.00
+
+    comparacion, factura = _sola(e, pe412, _sin_desglose("7560.00"))
+    [concepto] = factura.conceptos
+
+    assert _pareja(concepto) == ([1, 2, 3, 5, 6], None, "en el concepto sin desglose")
+    assert _linea(comparacion, 4).esta_factura == comparacion_por_linea.Cifras(0, 0)
+    assert _primero(e, pe412, _sin_desglose("9360.00")).marca == Marca.NO_ESTA_EN_EL_PEDIDO
+
+
+@pytest.mark.parametrize(
+    ("importe", "marca"),
+    [
+        # $1,000.00 + $500.00 - $360.00 + $1,800.00 + $3,000.00 + $1,260.00.
+        ("7200.00", Marca.EN_EL_CONCEPTO_SIN_DESGLOSE),
+        # La suma sin el negativo de L3.
+        ("7560.00", Marca.NO_ESTA_EN_EL_PEDIDO),
+    ],
+)
+def test_las_rebasadas_cuentan_en_negativo(e, pe412, importe, marca):
+    _ligadas_del_pe412(e, pe412, "BV-1398")
+
+    assert _primero(e, pe412, _sin_desglose(importe)).marca == marca
+
+
+def test_el_anticipo_no_cuenta_para_el_unico_concepto(e, pe412):
+    comparacion, factura = _sola(
+        e, pe412, _sin_desglose("9360.00"), anticipo("500.00"), folio="BV-1312"
+    )
+    sin_desglose, el_anticipo = factura.conceptos
+
+    assert _pareja(sin_desglose) == ([1, 2, 3, 4, 5, 6], None, "en el concepto sin desglose")
+    assert [_cifras(linea)[1] for linea in comparacion.lineas] == _LO_QUE_LE_QUEDA_A_CADA_UNA
+    assert el_anticipo.texto == "anticipo: no se compara por línea"
+    assert factura.resumen.texto == (
+        "2 conceptos: 1 en el concepto sin desglose, 1 anticipo: no se compara por línea"
+    )
+
+
+@pytest.fixture
+def pe418(e):
+    """L1 «Tubo PVC 4 pulg», 16 pz a $392.00, recibidas las 16 y devueltas 4, que dejaron de
+    contar: sigue pedido 12 pz, $4,704.00."""
+    pedido = e.pedido(Linea("Tubo PVC 4 pulg", "16", "pz", "392.00"))
+    [renglon] = pedido.renglones.all()
+    e.devolver(e.recibir(pedido, {renglon: "16"}), {renglon: "4"})
+    return pedido
+
+
+@pytest.mark.parametrize(
+    ("importe", "pareja"),
+    [
+        ("4704.00", ([1], "por importe", "dos cantidades")),
+        # Lo emitido.
+        ("6272.00", ([], None, "no está en el pedido")),
+    ],
+)
+def test_la_regla_va_antes_que_el_concepto_sin_desglose(e, pe418, importe, pareja):
+    comparado = _primero(e, pe418, servicio("Material según pedido", importe))
+
+    assert _pareja(comparado) == pareja
+    assert comparado.pareja != Pareja.SIN_DESGLOSE
+
+
+# El anticipo del proveedor, con 84111506 y ACT juntas, queda fuera de la regla.
+
+
+def test_el_anticipo_no_se_compara_por_linea(e, pe412):
+    # A L2 le quedan justo $500.00.
+    comparacion, factura = _sola(e, pe412, anticipo("500.00"))
+    [concepto] = factura.conceptos
+
+    assert _pareja(concepto) == ([], None, "anticipo: no se compara por línea")
+    assert concepto.es_anticipo is True
+    assert _linea(comparacion, 2).esta_factura.importe == 0
+    assert comparacion.no_estan_en_el_pedido == ()
+    assert factura.resumen.texto == "1 concepto: 1 anticipo: no se compara por línea"
+
+
+@pytest.mark.parametrize(
+    "concepto",
+    [
+        Concepto("Anticipo 30 %", "1", "500.00", "", "E48", clave="84111506"),
+        Concepto("Instalación", "1", "500.00", "act", "ACT", clave="72102900"),
+    ],
+    ids=["84111506-con-E48", "ACT-sin-84111506"],
+)
+def test_con_solo_una_de_las_dos_claves_se_compara(e, pe412, concepto):
+    assert _pareja(_primero(e, pe412, concepto)) == ([2], "por importe", "dos cantidades")
+
+
+def test_un_anticipo_que_vale_el_pedido_entero_tampoco_es_sin_desglose(e, pe412):
+    comparado = _primero(e, pe412, anticipo("9360.00"))
+
+    assert (comparado.marca, comparado.pareja) == (Marca.ANTICIPO, Pareja.NINGUNA)
+
+
+# Las cantidades se comparan solo en una unidad segura.
+
+_SEGURAS = [
+    ("PZA", "H87", "pieza"),
+    ("PZA", "H87", "PZ"),
+    ("PZA", "XBG", "PIEZA"),
+    ("PZA", "H87", "Pza."),
+    ("pieza", "H87", "PZA"),
+    ("TON", "TNE", "TON NETA"),
+    ("TON", "TNE", "t"),
+    ("TON", "TNE", "tn"),
+    ("TN", "TNE", "Tonelada"),
+    ("KG", "KGM", "Kilogramo"),
+    ("KG", "H87", "kg"),
+    ("BULTO", "H87", "BT"),
+    ("BULTO", "H87", "Bto"),
+    ("rollo", "XRO", "ROL"),
+    ("rollo", "XRO", "roll"),
+    ("cubeta", "H87", "CUB"),
+    ("cubeta", "H87", "cb"),
+    ("CAJA", "XBX", "Caja"),
+    ("TRAMO", "XTU", "tramo"),
+    ("SACO", "H87", "sac"),
+    ("M", "MTR", "m"),
+    ("M2", "MTK", "m2"),
+    ("M3", "MTQ", "m3"),
+    ("LT", "LTR", "lt"),
+    # El mismo texto normalizado.
+    ("BULTO 25KG", "H87", "Bulto 25 kg"),
+    # Con el texto vacío, por la clave de medida.
+    ("KG", "KGM", ""),
+    ("TON", "TNE", ""),
+    ("M", "MTR", ""),
+    ("M2", "MTK", ""),
+    ("M3", "MTQ", ""),
+    ("LT", "LTR", ""),
+    # El texto decide sobre la clave.
+    ("PZA", "KGM", "pieza"),
+]
+
+_NO_SEGURAS = [
+    # Con el texto vacío, H87 y las de empaque solo cuentan por su texto.
+    ("PZA", "H87", ""),
+    ("KG", "H87", ""),
+    ("TRAMO", "XTU", ""),
+    ("CAJA", "XBX", ""),
+    ("rollo", "XRO", ""),
+    ("PZA", "XBG", ""),
+    # El texto decide sobre la clave.
+    ("KG", "KGM", "pieza"),
+    ("BULTO", "H87", "bulto 25kg"),
+    ("BULTO 25KG", "H87", "BULTO"),
+    ("AJUSTE", "H87", "PIEZA"),
+    # «ajuste» no es unidad.
+    ("AJUSTE", "H87", "AJUSTE"),
+    ("CAJA", "H87", "PIEZA"),
+    ("rollo", "H87", "PIEZA"),
+    ("PZA", "XTU", "TRAMO"),
+    # No se convierte entre longitud, área y volumen.
+    ("M", "MTK", ""),
+    ("LT", "MTQ", ""),
+]
+
+
+def _pe415(e, unidad: str):
+    return e.pedido(Linea("Material de prueba", "12", unidad, "100.00"))
+
+
+@pytest.mark.parametrize(
+    ("unidad", "pareja"),
+    [(u, ([1], "por cantidad", "precio distinto")) for u in _SEGURAS]
+    + [(u, ([], None, "no está en el pedido")) for u in _NO_SEGURAS],
+    ids=[f"{u[0]}<-{u[1]}-{u[2] or 'vacio'}" for u in _SEGURAS + _NO_SEGURAS],
+)
+def test_la_unidad_segura(e, unidad, pareja):
+    de_la_linea, clave, texto = unidad
+    # 12 a $105.00 = $1,260.00: ni el precio ni el importe emparejan.
+    concepto = Concepto("Material de prueba", "12", "105.00", texto, clave)
+
+    assert _pareja(_primero(e, _pe415(e, de_la_linea), concepto)) == pareja
+
+
+@pytest.mark.parametrize(
+    ("cantidad", "marcas"), [("12", ["igual"]), ("13", ["rebasa"])], ids=["12", "13"]
+)
+def test_el_precio_igual_vuelve_segura_la_unidad(e, cantidad, marcas):
+    concepto = Concepto("Material de prueba", cantidad, "100.00", "TRAMO", "XTU")
+
+    comparado = _primero(e, _pe415(e, "PZA"), concepto)
+
+    assert (comparado.lineas[0].numero, comparado.por_que) == (1, PorQue.PRECIO)
+    # Sin «dos cantidades».
+    assert _marcas(comparado) == marcas
+
+
+def test_tramos_contra_piezas_se_comparan_por_importe(e):
+    pe415 = _pe415(e, "PZA")
+
+    comparacion, factura = _sola(e, pe415, Concepto("Material", "16", "75.00", "TRAMO", "XTU"))
+    [concepto] = factura.conceptos
+
+    assert _pareja(concepto) == ([1], "por importe", "dos cantidades")
+    assert (concepto.cantidad, concepto.unidad, concepto.cantidad_de_la_linea) == (16, "TRAMO", 12)
+    assert _importes(_linea(comparacion, 1))[1:] == (D("1200.00"), 0)
+    # La línea dice las dos cantidades: los tramos no se suman a sus piezas.
+    assert _linea(comparacion, 1).esta_factura.cantidad == 0
+    assert _linea(comparacion, 1).esta_factura.otras == ((16, "TRAMO"),)
+
+
+# Toneladas y kilogramos se convierten: 1 TNE = 1,000 KGM.
+
+
+def _pe420(e, unidad="KG", cantidad="2000", precio="5.00"):
+    return e.pedido(Linea("Varilla corrugada", cantidad, unidad, precio))
+
+
+def test_toneladas_contra_kilos_por_importe(e):
+    comparado = _primero(e, _pe420(e), Concepto("Varilla", "2", "5000.00", "", "TNE"))
+
+    # El precio se compara tal cual, en la unidad de cada uno.
+    assert _pareja(comparado) == ([1], "por importe", "igual")
+    assert comparado.cantidad_en_la_linea == 2000
+
+
+@pytest.mark.parametrize(
+    ("clave", "pareja"),
+    [
+        ("TNE", ([1], "por cantidad", "precio distinto")),
+        ("H87", ([], None, "no está en el pedido")),
+    ],
+)
+def test_toneladas_contra_kilos_por_cantidad(e, clave, pareja):
+    assert _pareja(_primero(e, _pe420(e), Concepto("Varilla", "2", "5100.00", "", clave))) == pareja
+
+
+def test_kilos_contra_toneladas(e):
+    pe420 = _pe420(e, "TON", "2", "5000.00")
+
+    comparado = _primero(e, pe420, Concepto("Varilla", "2000", "5.10", "", "KGM"))
+
+    assert _pareja(comparado) == ([1], "por cantidad", "precio distinto")
+    assert comparado.cantidad_en_la_linea == 2
+
+
+# La tolerancia es de $1 por línea sobre el importe sin IVA; la cantidad se compara exacta, el
+# precio neto de descuento, y con unidad segura «rebasa» se decide por la cantidad.
+
+
+@pytest.fixture
+def pe421(e):
+    return e.pedido(Linea("Material de prueba", "10", "pz", "100.00"))
+
+
+@pytest.mark.parametrize(
+    ("cantidad", "precio", "descuento", "pareja", "esta_factura"),
+    [
+        # La tolerancia.
+        ("10", "100.10", "0", ([1], "por importe", "igual"), "1001.00"),
+        ("10", "100.101", "0", ([1], "por cantidad", "precio distinto"), "1001.01"),
+        ("10", "99.90", "0", ([1], "por importe", "igual"), "999.00"),
+        ("10", "99.899", "0", ([1], "por cantidad", "precio distinto"), "998.99"),
+        # La cantidad exacta, aunque el importe quede a $0.10.
+        ("10.001", "100.00", "0", ([1], "por precio", "rebasa"), "1000.10"),
+        ("9.999", "100.00", "0", ([1], "por precio", "falta"), "999.90"),
+        ("10", "100.00", "0", ([1], "por precio", "igual"), "1000.00"),
+        # Neto de descuento: sin restarlo saldría por cantidad, con precio distinto.
+        ("10", "125.00", "250.00", ([1], "por precio", "igual"), "1000.00"),
+        ("10", "125.00", "200.00", ([1], "por cantidad", "precio distinto"), "1050.00"),
+        # Con unidad segura, «rebasa» se decide por la cantidad.
+        ("12", "100.00", "0", ([1], "por precio", "rebasa"), "1200.00"),
+        ("10", "110.00", "0", ([1], "por cantidad", "precio distinto"), "1100.00"),
+    ],
+)
+def test_la_tolerancia_la_cantidad_exacta_y_el_descuento(
+    e, pe421, cantidad, precio, descuento, pareja, esta_factura
+):
+    concepto = pz("Material", cantidad, precio, descuento=descuento)
+
+    comparacion, factura = _sola(e, pe421, concepto)
+
+    assert _pareja(factura.conceptos[0]) == pareja
+    assert _linea(comparacion, 1).esta_factura.importe == D(esta_factura)
+
+
+@pytest.fixture
+def pe422(e):
+    return e.pedido(Linea("Material de prueba", "10", "pz", "100.00", sku="MP-1"))
+
+
+@pytest.mark.parametrize(
+    ("concepto", "marcas"),
+    [
+        # Con la cantidad dentro, decide el precio: no «falta».
+        (pz("Material", "8", "110.00", numero="MP-1"), ["precio distinto"]),
+        # La cantidad pasa de lo que queda: no «precio distinto».
+        (pz("Material", "12", "110.00", numero="MP-1"), ["rebasa"]),
+        # Sin unidad segura se juzga por el importe.
+        (lote("Material", "1", "1001.00", numero="MP-1"), ["dos cantidades", "igual"]),
+        (lote("Material", "1", "1001.01", numero="MP-1"), ["rebasa", "dos cantidades"]),
+        (lote("Material", "1", "999.00", numero="MP-1"), ["dos cantidades", "igual"]),
+        (lote("Material", "1", "998.99", numero="MP-1"), ["dos cantidades", "falta"]),
+    ],
+    ids=["8pz", "12pz", "1001.00", "1001.01", "999.00", "998.99"],
+)
+def test_con_sku_y_sin_unidad_segura(e, pe422, concepto, marcas):
+    comparado = _primero(e, pe422, concepto)
+
+    assert (comparado.lineas[0].numero, comparado.por_que) == (1, PorQue.SKU)
+    assert _marcas(comparado) == marcas
+
+
+# El IVA se compara por tasa, no por pesos.
+
+
+@pytest.mark.parametrize(
+    ("de_la_linea", "iva", "iva_importe", "marcas"),
+    [
+        (16, "8", None, ["IVA a otra tasa", "igual"]),
+        (16, "0", None, ["IVA a otra tasa", "igual"]),
+        (16, EXENTO, None, ["IVA a otra tasa", "igual"]),
+        # El redondeo del proveedor.
+        (16, "16", "160.01", ["igual"]),
+        (0, EXENTO, None, ["igual"]),
+        (0, "0", None, ["igual"]),
+        (0, "16", None, ["IVA a otra tasa", "igual"]),
+    ],
+)
+def test_el_iva_por_tasa(e, de_la_linea, iva, iva_importe, marcas):
+    pedido = e.pedido(Linea("Material de prueba", "10", "pz", "100.00", iva=de_la_linea))
+    concepto = pz("Material", "10", "100.00", iva=iva, iva_importe=iva_importe)
+
+    comparado = _primero(e, pedido, concepto)
+
+    assert comparado.por_que == PorQue.PRECIO
+    assert _marcas(comparado) == marcas
+
+
+# «SKU distinto del número de identificación».
+
+
+@pytest.mark.parametrize(
+    ("concepto", "pareja", "marcas"),
+    [
+        # L6 tiene el SKU «ALR-16».
+        (
+            kg("Alambre galvanizado", "30", "42.00", numero="ALAM-GV"),
+            ([6], "por precio"),
+            ["SKU distinto del número de identificación", "igual"],
+        ),
+        # L4 no tiene SKU.
+        (kg("Alambre recocido", "50", "36.00", numero="ALAM-RC"), ([4], "por precio"), ["igual"]),
+        (kg("Alambre", "30", "42.00", numero="alr 16"), ([6], "por SKU"), ["igual"]),
+        # No traer número no es traer otro.
+        (kg("Alambre galvanizado", "30", "42.00", numero=""), ([6], "por precio"), ["igual"]),
+    ],
+    ids=["con-otro-sku", "linea-sin-sku", "el-mismo-sku", "sin-numero"],
+)
+def test_la_marca_de_sku_distinto(e, pe412, concepto, pareja, marcas):
+    comparado = _primero(e, pe412, concepto)
+
+    assert _pareja(comparado)[:2] == pareja
+    assert _marcas(comparado) == marcas
+
+
+# Cada concepto entra una vez al resumen de su factura, por su marca más grave.
+
+
+def _bv1330(*mas: Concepto) -> list[Concepto]:
+    return [
+        pz("Codo 90", "100", "10.00"),
+        tramo("Tubo sanitario", "4", "180.00", iva="8"),
+        kg("Alambre recocido negro", "50", "38.00"),
+        LLAVE_DE_PASO,
+        tramo("Tubo hidráulico", "25", "150.00", numero="TUB-PVC-4", iva="8"),
+        *mas,
+    ]
+
+
+def test_el_resumen_cuenta_cada_concepto_por_su_marca_mas_grave(e, pe412):
+    _, factura = _sola(e, pe412, *_bv1330(), folio="BV-1330")
+
+    assert [_pareja(c) for c in factura.conceptos] == [
+        ([1], "por importe", "igual"),
+        ([3], "por precio", "IVA a otra tasa"),
+        ([4], "por cantidad", "precio distinto"),
+        ([], None, "no está en el pedido"),
+        ([5], "por SKU", "rebasa"),
+    ]
+    assert _marcas(factura.conceptos[1]) == ["IVA a otra tasa", "falta"]
+    assert _marcas(factura.conceptos[4]) == ["rebasa", "IVA a otra tasa"]
+    # Cinco, uno por concepto, y no siete.
+    assert factura.resumen.texto == (
+        "5 conceptos: 1 igual, 1 IVA a otra tasa, 1 precio distinto, 1 rebasa, "
+        "1 no está en el pedido"
+    )
+    assert sum(n for _, n, _ in factura.resumen.cuentas) == 5
+
+
+def test_el_anticipo_va_al_final_del_resumen(e, pe412):
+    _, factura = _sola(e, pe412, *_bv1330(anticipo("500.00")), folio="BV-1330")
+
+    assert factura.resumen.texto == (
+        "6 conceptos: 1 igual, 1 IVA a otra tasa, 1 precio distinto, 1 rebasa, "
+        "1 no está en el pedido, 1 anticipo: no se compara por línea"
+    )
+    assert (factura.cifra_de_orden, factura.con_pareja) == (D("6520.00"), 4)
+
+
+def test_ninguna_marca_dice_diferencia_ni_discrepancia():
+    textos = [
+        *(marca.value for marca in Marca),
+        *(por_que.value for por_que in PorQue),
+        comparacion_por_linea.NO_VIENE_EN_ESTA_FACTURA,
+        comparacion_por_linea.NO_SE_SABE_CUANTO_QUEDA,
+    ]
+
+    assert len(textos) == 18
+    assert not [t for t in textos if "diferencia" in t.lower() or "discrepancia" in t.lower()]
+
+
+# Las ligadas entran por su hora de ligar y después las que se suman, por fecha de emisión; los
+# empates se rompen por fecha de emisión, fecha de subida y pk.
+
+
+@pytest.fixture
+def pe417(e):
+    return e.pedido(Linea("Tubo PVC 4 pulg", "10", "pz", "392.00"))
+
+
+def _tubos(e, folio: str, **fechas):
+    """Una factura de 10 pz a $392.00, que va con L1 por precio."""
+    return e.factura(folio, pz("Tubo PVC 4 pulg", "10", "392.00"), **fechas)
+
+
+def _marca_de(comparacion, factura) -> Marca:
+    [concepto] = comparacion.factura(factura).conceptos
+    return concepto.marca
+
+
+def test_las_ligadas_van_por_su_hora_de_ligar(e, pe417):
+    bv1350 = e.ligar(_tubos(e, "BV-1350", emitida=en_la_app(2)), pe417, en_la_app(9, 11))
+    bv1351 = e.ligar(_tubos(e, "BV-1351", emitida=en_la_app(4)), pe417, en_la_app(9, 10))
+
+    comparacion = comparacion_por_linea.de(pe417)
+
+    # Aunque BV-1350 es más antigua.
+    assert (_marca_de(comparacion, bv1351), _marca_de(comparacion, bv1350)) == (
+        Marca.IGUAL,
+        Marca.REBASA,
+    )
+    assert [f.factura for f in comparacion.ligadas] == [bv1351, bv1350]
+    assert _cifras(_linea(comparacion, 1))[0::2] == (
+        (20, D("7840.00")),
+        (-10, D("-3920.00")),
+    )
+
+
+@pytest.mark.parametrize(
+    ("de_la_1352", "de_la_1353", "primera"),
+    [
+        # Por fecha de emisión, aunque la BV-1352 tenga el pk mayor.
+        ({"emitida": en_la_app(3)}, {"emitida": en_la_app(4)}, "BV-1352"),
+        # A la misma emisión, por fecha de subida.
+        (
+            {"emitida": en_la_app(3), "subida": en_la_app(4)},
+            {"emitida": en_la_app(3), "subida": en_la_app(5)},
+            "BV-1352",
+        ),
+        # A la misma emisión y subida, por pk.
+        (
+            {"emitida": en_la_app(3), "subida": en_la_app(4)},
+            {"emitida": en_la_app(3), "subida": en_la_app(4)},
+            "BV-1353",
+        ),
+    ],
+    ids=["emision", "subida", "pk"],
+)
+def test_los_empates_entre_ligadas_de_la_misma_tanda(e, pe417, de_la_1352, de_la_1353, primera):
+    bv1353 = e.ligar(_tubos(e, "BV-1353", **de_la_1353), pe417, en_la_app(9, 10))
+    bv1352 = e.ligar(_tubos(e, "BV-1352", **de_la_1352), pe417, en_la_app(9, 10))
+    assert bv1353.pk < bv1352.pk
+
+    comparacion = comparacion_por_linea.de(pe417)
+
+    marcas = {f.factura.folio: f.conceptos[0].marca for f in comparacion.ligadas}
+    segunda = "BV-1352" if primera == "BV-1353" else "BV-1353"
+    assert (marcas[primera], marcas[segunda]) == (Marca.IGUAL, Marca.REBASA)
+
+
+@pytest.mark.parametrize(
+    ("de_la_1360", "de_la_1361", "primera"),
+    [
+        ({"emitida": en_la_app(5)}, {"emitida": en_la_app(6)}, "BV-1360"),
+        (
+            {"emitida": en_la_app(5), "subida": en_la_app(6)},
+            {"emitida": en_la_app(5), "subida": en_la_app(7)},
+            "BV-1360",
+        ),
+        (
+            {"emitida": en_la_app(5), "subida": en_la_app(6)},
+            {"emitida": en_la_app(5), "subida": en_la_app(6)},
+            "BV-1361",
+        ),
+    ],
+    ids=["emision", "subida", "pk"],
+)
+def test_las_que_se_suman_van_por_fecha_de_emision(e, pe417, de_la_1360, de_la_1361, primera):
+    bv1361 = _tubos(e, "BV-1361", **de_la_1361)
+    bv1360 = _tubos(e, "BV-1360", **de_la_1360)
+    assert bv1361.pk < bv1360.pk
+
+    comparacion = comparacion_por_linea.de(pe417, [bv1361, bv1360])
+
+    marcas = {f.factura.folio: f.conceptos[0].marca for f in comparacion.se_suman}
+    segunda = "BV-1360" if primera == "BV-1361" else "BV-1361"
+    assert (marcas[primera], marcas[segunda]) == (Marca.IGUAL, Marca.REBASA)
+
+
+def test_las_ligadas_van_antes_aunque_la_que_se_suma_sea_mas_antigua(e, pe417):
+    bv1355 = e.ligar(_tubos(e, "BV-1355", emitida=en_la_app(8)), pe417, en_la_app(9, 10))
+    bv1362 = _tubos(e, "BV-1362", emitida=en_la_app(1))
+
+    antes = comparacion_por_linea.de(pe417, [bv1362])
+    e.ligar(bv1362, pe417, en_la_app(10, 12))
+    # Ordenar las ligadas por fecha de emisión las invertiría.
+    despues = comparacion_por_linea.de(pe417)
+
+    for comparacion in (antes, despues):
+        assert (_marca_de(comparacion, bv1355), _marca_de(comparacion, bv1362)) == (
+            Marca.IGUAL,
+            Marca.REBASA,
+        )
+
+
+@pytest.mark.parametrize("como", ["cancelada", "sustituida", "en USD"])
+def test_una_ligada_que_no_cuenta_no_entra_al_ya_facturado(e, pe417, como):
+    bv1354 = _tubos(e, "BV-1354", moneda="USD" if como == "en USD" else "MXN")
+    e.ligar(bv1354, pe417, en_la_app(9, 10))
+    if como == "cancelada":
+        e.cancelar_en_el_sat(bv1354)
+    elif como == "sustituida":
+        e.sustituir(bv1354)
+    bv1360 = _tubos(e, "BV-1360", emitida=en_la_app(5))
+
+    comparacion = comparacion_por_linea.de(pe417, [bv1360])
+
+    assert _cifras(_linea(comparacion, 1))[0] == (0, 0)
+    assert _marca_de(comparacion, bv1360) == Marca.IGUAL
+    assert comparacion.ligadas == ()
+
+
+def test_una_ligada_que_no_cuenta_no_entra_al_ya_facturado_control(e, pe417):
+    e.ligar(_tubos(e, "BV-1354"), pe417, en_la_app(9, 10))
+    bv1360 = _tubos(e, "BV-1360", emitida=en_la_app(5))
+
+    comparacion = comparacion_por_linea.de(pe417, [bv1360])
+
+    assert _cifras(_linea(comparacion, 1))[0] == (10, D("3920.00"))
+    assert _marca_de(comparacion, bv1360) == Marca.REBASA
+
+
+def test_una_factura_en_otra_moneda_no_se_compara(e, pe417):
+    bv1363 = e.factura(
+        "BV-1363", pz("Tubo PVC 4 pulg", "10", "20.00"), emitida=en_la_app(4), moneda="USD"
+    )
+    bv1360 = _tubos(e, "BV-1360", emitida=en_la_app(5))
+
+    comparacion = comparacion_por_linea.de(pe417, [bv1363, bv1360])
+
+    assert _marca_de(comparacion, bv1360) == Marca.IGUAL
+    assert _cifras(_linea(comparacion, 1))[1] == (10, D("3920.00"))
+    assert comparacion.factura(bv1363) is None
+    assert comparacion.no_estan_en_el_pedido == ()
+
+
+# Las que se suman se emparejan cada una con lo que le dejó la anterior; una candidata sola, solo
+# contra las ligadas.
+
+
+def _bv1370_y_bv1371(e):
+    """Cada una con «Codos y coples», 1 lote a $500.00; la BV-1370, más antigua, con el pk mayor."""
+    bv1371 = e.factura("BV-1371", CODOS_Y_COPLES, emitida=en_la_app(5))
+    bv1370 = e.factura("BV-1370", CODOS_Y_COPLES, emitida=en_la_app(3))
+    return bv1370, bv1371
+
+
+def _sumadas(comparacion, *facturas) -> list[tuple]:
+    return [_pareja(comparacion.factura(f).conceptos[0]) for f in facturas]
+
+
+def test_las_que_se_suman_toman_lo_que_les_dejo_la_anterior(e, pe412):
+    bv1370, bv1371 = _bv1370_y_bv1371(e)
+
+    comparacion = comparacion_por_linea.de(pe412, [bv1370, bv1371])
+
+    assert _sumadas(comparacion, bv1370, bv1371) == [
+        ([2], "por importe", "dos cantidades"),
+        # A L2 ya no le queda nada.
+        ([], None, "no está en el pedido"),
+    ]
+    assert _linea(comparacion, 2).esta_factura.importe == D("500.00")
+
+
+def test_una_candidata_sola_se_compara_solo_contra_las_ligadas(e, pe412):
+    _, bv1371 = _bv1370_y_bv1371(e)
+
+    comparacion = comparacion_por_linea.de(pe412, [bv1371])
+
+    assert _sumadas(comparacion, bv1371) == [([2], "por importe", "dos cantidades")]
+    assert comparacion.factura(bv1371).cifra_de_orden == D("500.00")
+
+
+def test_dentro_de_una_misma_factura_pasa_igual(e, pe412):
+    comparacion, factura = _sola(e, pe412, CODOS_Y_COPLES, CODOS_Y_COPLES, folio="BV-1372")
+
+    assert [_pareja(c) for c in factura.conceptos] == [
+        ([2], "por importe", "dos cantidades"),
+        ([], None, "no está en el pedido"),
+    ]
+    assert _importes(_linea(comparacion, 2))[1:] == (D("500.00"), 0)
+    assert factura.cifra_de_orden == D("500.00")
+    assert (
+        comparacion.sin_iva_de_los_que_no_estan,
+        comparacion.con_iva_de_los_que_no_estan,
+    ) == (D("500.00"), D("580.00"))
+
+
+def test_una_ligada_que_tambien_se_suma_entra_una_vez(e, pe412):
+    [bv1394] = _ligadas_del_pe412(e, pe412, "BV-1394")
+
+    comparacion = comparacion_por_linea.de(pe412, [bv1394])
+
+    assert ([f.factura for f in comparacion.ligadas], comparacion.se_suman) == ([bv1394], ())
+    assert _cifras(_linea(comparacion, 4))[:2] == ((50, D("1800.00")), (0, 0))
+
+
+def test_cada_candidata_sola_y_el_conjunto_en_la_misma_llamada(e, pe412):
+    bv1370, bv1371 = _bv1370_y_bv1371(e)
+
+    sola_1370, sola_1371, juntas = comparacion_por_linea.de_varios(
+        [(pe412, [bv1370]), (pe412.pk, [bv1371.pk]), (pe412, [bv1371, bv1370])]
+    )
+
+    assert _sumadas(sola_1370, bv1370) == [([2], "por importe", "dos cantidades")]
+    assert _sumadas(sola_1371, bv1371) == [([2], "por importe", "dos cantidades")]
+    assert _sumadas(juntas, bv1370, bv1371) == [
+        ([2], "por importe", "dos cantidades"),
+        ([], None, "no está en el pedido"),
+    ]
+    assert _linea(juntas, 2).esta_factura.importe == D("500.00")
+
+
+# Solo las líneas de un empate de un concepto de una ligada dicen «no se sabe cuánto queda»; un
+# concepto que cae en una de ellas dice «no se puede comparar», salvo un precio distinto.
+
+
+def test_las_lineas_del_empate_de_una_ligada_no_saben_cuanto_les_queda(e, pe412):
+    _ligadas_del_pe412(e, pe412, "BV-1380")
+
+    comparacion = comparacion_por_linea.de(pe412)
+
+    assert [linea.numero for linea in comparacion.lineas if linea.no_se_sabe_cuanto_queda] == [3, 4]
+    assert (_importes(_linea(comparacion, 3))[0], _importes(_linea(comparacion, 4))[0]) == (0, 0)
+
+
+@pytest.mark.parametrize(
+    ("concepto", "con_bv1380", "sin_bv1380"),
+    [
+        (
+            kg("Alambre recocido", "50", "36.00"),
+            ([4], "por precio", "no se puede comparar"),
+            ([4], "por precio", "igual"),
+        ),
+        (
+            kg("Alambre recocido", "60", "36.00"),
+            ([4], "por precio", "no se puede comparar"),
+            ([4], "por precio", "rebasa"),
+        ),
+        (
+            kg("Alambre recocido", "20", "36.00"),
+            ([4], "por precio", "no se puede comparar"),
+            ([4], "por precio", "falta"),
+        ),
+        # El precio distinto no depende de lo que queda.
+        (
+            kg("Alambre recocido negro", "50", "38.00"),
+            ([4], "por cantidad", "precio distinto"),
+            ([4], "por cantidad", "precio distinto"),
+        ),
+        # El borde del precio: $0.01 de diferencia.
+        (
+            kg("Alambre recocido", "50", "36.01"),
+            ([4], "por precio", "no se puede comparar"),
+            ([4], "por precio", "igual"),
+        ),
+        # $0.02: el importe deja L3 y L4 (a $1.00 de $1,800.00) y la cantidad elige L4.
+        (
+            kg("Alambre recocido", "50", "36.02"),
+            ([4], "por cantidad", "precio distinto"),
+            ([4], "por cantidad", "igual"),
+        ),
+        # L1 no es línea del empate.
+        (CODO_PVC_4, ([1], "por importe", "igual"), ([1], "por importe", "igual")),
+    ],
+    ids=["igual", "rebasa", "falta", "precio-distinto", "36.01", "36.02", "L1"],
+)
+@pytest.mark.parametrize("con_la_ligada", [True, False], ids=["con-BV-1380", "sin-BV-1380"])
+def test_no_se_puede_comparar(e, pe412, concepto, con_bv1380, sin_bv1380, con_la_ligada):
+    if con_la_ligada:
+        _ligadas_del_pe412(e, pe412, "BV-1380")
+
+    assert _pareja(_primero(e, pe412, concepto)) == (con_bv1380 if con_la_ligada else sin_bv1380)
+
+
+@pytest.mark.parametrize(
+    ("precio", "con_bv1380", "sin_bv1380"),
+    [
+        # $36,000.00 la tonelada es $36.00 el kilo: el precio de L4.
+        ("36000.00", "no se puede comparar", "igual"),
+        ("38000.00", "precio distinto", "precio distinto"),
+    ],
+    ids=["el-mismo-precio", "otro-precio"],
+)
+@pytest.mark.parametrize("con_la_ligada", [True, False], ids=["con-BV-1380", "sin-BV-1380"])
+def test_sin_saber_cuanto_queda_el_precio_va_en_la_unidad_de_la_linea(
+    e, pe412, precio, con_bv1380, sin_bv1380, con_la_ligada
+):
+    # 0.05 t, por su clave TNE, son los 50 kg de L4.
+    if con_la_ligada:
+        _ligadas_del_pe412(e, pe412, "BV-1380")
+
+    concepto = Concepto("Alambre recocido", "0.05", precio, "", "TNE")
+
+    assert _pareja(_primero(e, pe412, concepto)) == (
+        [4],
+        "por cantidad",
+        con_bv1380 if con_la_ligada else sin_bv1380,
+    )
+
+
+def test_lo_que_no_se_puede_comparar_cuenta_en_la_cifra_de_orden(e, pe412):
+    _ligadas_del_pe412(e, pe412, "BV-1380")
+
+    _, factura = _sola(e, pe412, kg("Alambre recocido", "50", "36.00"))
+
+    assert factura.cifra_de_orden == D("1800.00")
+
+
+def test_el_empate_de_una_que_se_suma_no_marca_lineas(e, pe412):
+    bv1381 = e.factura("BV-1381", MATERIAL_VARIOS, emitida=en_la_app(3))
+    bv1382 = e.factura("BV-1382", kg("Alambre recocido", "50", "36.00"), emitida=en_la_app(4))
+
+    comparacion = comparacion_por_linea.de(pe412, [bv1381, bv1382])
+
+    assert _sumadas(comparacion, bv1381, bv1382) == [
+        ([], None, "puede ser de la línea 3 o de la 4"),
+        ([4], "por precio", "igual"),
+    ]
+    assert not any(linea.no_se_sabe_cuanto_queda for linea in comparacion.lineas)
+
+
+# «No viene en esta factura»: ninguna de las que se suman toca la línea, le queda más de $1.00 y no
+# es de un empate de una ligada.
+
+
+def _no_vienen(comparacion) -> list[int]:
+    return [linea.numero for linea in comparacion.lineas if linea.no_viene_en_esta_factura]
+
+
+def test_no_viene_en_esta_factura(e, pe412):
+    comparacion, _ = _sola(e, pe412, CODO_PVC_4)
+
+    # L1 la recibe.
+    assert _no_vienen(comparacion) == [2, 3, 4, 5, 6]
+
+
+def test_sin_ninguna_que_se_sume_ninguna_viene(e, pe412):
+    assert _no_vienen(comparacion_por_linea.de(pe412)) == [1, 2, 3, 4, 5, 6]
+
+
+def test_no_lo_dice_la_que_queda_en_cero(e, pe412):
+    _ligadas_del_pe412(e, pe412, "BV-1394")
+
+    comparacion, _ = _sola(e, pe412, CODO_PVC_4)
+
+    assert _cifras(_linea(comparacion, 4))[2] == (0, 0)
+    assert _no_vienen(comparacion) == [2, 3, 5, 6]
+
+
+def test_el_borde_de_la_tolerancia(e, pe412):
+    [bv1397] = _ligadas_del_pe412(e, pe412, "BV-1397")
+
+    comparacion, _ = _sola(e, pe412, CODO_PVC_4)
+
+    # El precio no empareja, el importe deja L3 y L4 y la cantidad elige L3.
+    assert _pareja(comparacion.factura(bv1397).conceptos[0]) == ([3], "por cantidad", "igual")
+    assert _cifras(_linea(comparacion, 3))[0::2] == ((10, D("1799.00")), (0, D("1.00")))
+    assert _no_vienen(comparacion) == [2, 4, 5, 6]
+
+
+def test_el_valor_de_al_lado_de_la_tolerancia(e, pe412):
+    bv1397 = e.factura("BV-1397", tramo("Tubo PVC", "10", "179.899"))
+    e.ligar(bv1397, pe412, en_la_app(8, 15))
+
+    comparacion, _ = _sola(e, pe412, CODO_PVC_4)
+
+    assert _pareja(comparacion.factura(bv1397).conceptos[0]) == (
+        [3],
+        "por cantidad",
+        "precio distinto",
+    )
+    assert _cifras(_linea(comparacion, 3))[2] == (0, D("1.01"))
+    assert _no_vienen(comparacion) == [2, 3, 4, 5, 6]
+
+
+def test_las_del_empate_de_una_ligada_no_dicen_que_no_vienen(e, pe412):
+    _ligadas_del_pe412(e, pe412, "BV-1380")
+
+    comparacion, _ = _sola(e, pe412, CODO_PVC_4)
+
+    assert [linea.numero for linea in comparacion.lineas if linea.no_se_sabe_cuanto_queda] == [3, 4]
+    assert _no_vienen(comparacion) == [2, 5, 6]
+
+
+# El aviso único cuenta los conceptos de las ligadas que no encontraron línea.
+
+
+@pytest.fixture
+def pe416(e):
+    return e.pedido(Linea("Tubo PVC 4 pulg", "16", "pza", "392.00"))
+
+
+def _bv1388(e, pe416):
+    """16 tramos a $410.00: ni el precio ni el importe son los de L1, y tramo contra pza no es
+    unidad segura."""
+    tramos = Concepto('Tubo PVC 4" tramo', "16", "410.00", "TRAMO", "XTU")
+    return e.ligar(e.factura("BV-1388", tramos), pe416, en_la_app(8, 10))
+
+
+def _bv1389(e, *mas: Concepto):
+    return e.factura("BV-1389", Concepto("Tubo PVC 4 pulg", "16", "392.00", "pza", "H87"), *mas)
+
+
+def test_el_aviso_unico(e, pe416):
+    bv1388 = _bv1388(e, pe416)
+    bv1389 = _bv1389(e)
+
+    comparacion = comparacion_por_linea.de(pe416, [bv1389])
+
+    assert _pareja(comparacion.factura(bv1388).conceptos[0]) == ([], None, "no está en el pedido")
+    assert _sumadas(comparacion, bv1389) == [([1], "por precio", "igual")]
+    assert _cifras(_linea(comparacion, 1)) == ((0, 0), (16, D("6272.00")), (0, 0))
+    assert comparacion.sin_linea_en_las_ligadas == 1
+
+
+def test_el_aviso_es_uno_solo_para_todas_las_ligadas(e, pe416):
+    _bv1388(e, pe416)
+    bv1387 = e.factura("BV-1387", pz('Codo 45° 4"', "6", "47.00"))
+    e.ligar(bv1387, pe416, en_la_app(8, 11))
+
+    assert comparacion_por_linea.de(pe416, [_bv1389(e)]).sin_linea_en_las_ligadas == 2
+
+
+def test_una_ligada_cancelada_no_cuenta_en_el_aviso(e, pe416):
+    e.cancelar_en_el_sat(_bv1388(e, pe416))
+    bv1389 = _bv1389(e)
+
+    comparacion = comparacion_por_linea.de(pe416, [bv1389])
+
+    assert comparacion.sin_linea_en_las_ligadas == 0
+    assert _sumadas(comparacion, bv1389) == [([1], "por precio", "igual")]
+
+
+def test_el_anticipo_de_una_ligada_no_cuenta_en_el_aviso(e, pe416):
+    _bv1388(e, pe416)
+    e.ligar(e.factura("BV-1386", anticipo("1000.00")), pe416, en_la_app(8, 9))
+
+    assert comparacion_por_linea.de(pe416, [_bv1389(e)]).sin_linea_en_las_ligadas == 1
+
+
+def test_lo_sin_linea_de_las_que_se_suman_no_cuenta_en_el_aviso(e, pe416):
+    _bv1388(e, pe416)
+    flete = servicio("Flete", "350.00")
+
+    comparacion = comparacion_por_linea.de(pe416, [_bv1389(e, flete)])
+
+    assert comparacion.sin_linea_en_las_ligadas == 1
+    assert [c.descripcion for c in comparacion.no_estan_en_el_pedido] == ["Flete"]
+
+
+@pytest.mark.parametrize(
+    ("ligadas", "aviso"),
+    [(["BV-1380"], 0), (["BV-1380", "BV-1383"], 1), (["BV-1383"], 1)],
+    ids=["el-empate", "el-empate-y-uno-sin-linea", "control"],
+)
+def test_el_empate_de_una_ligada_no_cuenta_en_el_aviso(e, pe412, ligadas, aviso):
+    _ligadas_del_pe412(e, pe412, *ligadas)
+
+    assert comparacion_por_linea.de(pe412).sin_linea_en_las_ligadas == aviso
+
+
+# Al pie, los conceptos «no está en el pedido» de las que se suman, sin IVA y con IVA.
+
+
+def _bv1390(e, iva_del_flete="16"):
+    return e.factura(
+        "BV-1390",
+        pz("Codo 90", "100", "10.00"),
+        servicio("Flete", "350.00", clave="78101800", iva=iva_del_flete),
+        LLAVE_DE_PASO,
+        emitida=en_la_app(3),
+    )
+
+
+def _al_pie(comparacion) -> tuple:
+    return (
+        [c.descripcion for c in comparacion.no_estan_en_el_pedido],
+        comparacion.sin_iva_de_los_que_no_estan,
+        comparacion.con_iva_de_los_que_no_estan,
+    )
+
+
+def test_al_pie_salen_los_que_no_estan_en_el_pedido(e, pe412):
+    comparacion = comparacion_por_linea.de(pe412, [_bv1390(e)])
+
+    # El flete sale como cualquier concepto sin línea, aunque su clave sea de transporte.
+    assert _al_pie(comparacion) == (["Flete", "Llave de paso"], D("785.00"), D("910.60"))
+
+
+def test_al_pie_cada_uno_con_su_propio_iva(e, pe412):
+    comparacion = comparacion_por_linea.de(pe412, [_bv1390(e, iva_del_flete="8")])
+
+    # $378.00 + $504.60.
+    assert _al_pie(comparacion)[1:] == (D("785.00"), D("882.60"))
+
+
+def test_al_pie_suman_las_que_se_suman(e, pe412):
+    bv1392 = e.factura(
+        "BV-1392", Concepto("Cinta teflón", "2", "28.00", "rollo", "XRO"), emitida=en_la_app(4)
+    )
+
+    comparacion = comparacion_por_linea.de(pe412, [_bv1390(e), bv1392])
+
+    assert _al_pie(comparacion)[1:] == (D("841.00"), D("975.56"))
+
+
+@pytest.mark.parametrize(
+    "conceptos",
+    [[MATERIAL_VARIOS], [anticipo("500.00")], [_sin_desglose("9360.00")]],
+    ids=["el-empate", "el-anticipo", "el-concepto-sin-desglose"],
+)
+def test_no_salen_al_pie(e, pe412, conceptos):
+    comparacion, _ = _sola(e, pe412, *conceptos)
+
+    assert _al_pie(comparacion) == ([], 0, 0)
+
+
+def test_lo_sin_linea_de_las_ligadas_no_sale_al_pie(e, pe412):
+    _ligadas_del_pe412(e, pe412, "BV-1383")
+
+    comparacion, _ = _sola(e, pe412, CODO_PVC_4)
+
+    assert _al_pie(comparacion) == ([], 0, 0)
+    assert comparacion.sin_linea_en_las_ligadas == 1
+
+
+def test_la_remision_no_se_busca(e, pe412):
+    renglon = pe412.renglones.order_by("pk").first()
+    e.recibir(pe412, {renglon: "10"}, remision="R-4512")
+
+    comparado = _primero(e, pe412, servicio("Material según remisión R-4512", "612.00"))
+
+    assert _pareja(comparado) == ([], None, "no está en el pedido")
+
+
+# La cifra de orden suma los pesos sin IVA emparejados, con tope en lo que le queda a cada línea;
+# una factura se parece si tiene alguna pareja, empate o anticipo.
+
+
+def test_la_cifra_de_orden_tiene_tope_en_lo_que_le_queda_a_la_linea(e, pe412):
+    _, factura = _sola(e, pe412, tramo('Tubo PVC 4"', "500", "180.00"))
+
+    assert _pareja(factura.conceptos[0]) == ([3], "por precio", "rebasa")
+    # No $90,000.00.
+    assert factura.cifra_de_orden == D("1800.00")
+
+
+def test_dos_conceptos_en_la_misma_linea_topan_juntos(e, pe412):
+    ocho = tramo('Tubo PVC 4"', "8", "180.00")
+
+    comparacion, factura = _sola(e, pe412, ocho, ocho)
+    l3 = _linea(comparacion, 3)
+
+    assert (l3.esta_factura.cantidad, l3.quedaba.cantidad, len(l3.conceptos_de_esta_factura)) == (
+        16,
+        10,
+        2,
+    )
+    assert l3.marca == Marca.REBASA
+    # $1,440.00 + $360.00, no $2,880.00.
+    assert factura.cifra_de_orden == D("1800.00")
+
+
+@pytest.mark.parametrize(
+    ("ligadas", "cifra"),
+    [(["BV-1395", "BV-1396"], D("0.00")), (["BV-1395"], D("180.00"))],
+    ids=["repetida", "con-1-tramo"],
+)
+def test_la_factura_repetida_suma_cero_y_se_parece(e, pe412, ligadas, cifra):
+    _ligadas_del_pe412(e, pe412, *ligadas)
+
+    _, factura = _sola(e, pe412, tramo("Tubo PVC sanitario", "10", "180.00"))
+
+    assert _pareja(factura.conceptos[0]) == ([3], "por precio", "rebasa")
+    assert (factura.cifra_de_orden, factura.se_parece) == (cifra, True)
+
+
+@pytest.mark.parametrize(
+    ("conceptos", "cifra", "con_pareja", "se_parece"),
+    [
+        # $1,000.00 + $720.00 + $1,800.00 + $0.00 + $3,000.00.
+        (_bv1330(), D("6520.00"), 4, True),
+        ([pz("Codo PVC", "120", "10.00")], D("1200.00"), 1, True),
+        ([_sin_desglose("9360.00")], D("9360.00"), 1, True),
+        # Los que cuentan $0.00.
+        ([MATERIAL_VARIOS], D("0.00"), 0, True),
+        ([anticipo("500.00")], D("0.00"), 0, True),
+        ([LLAVE_DE_PASO], D("0.00"), 0, False),
+        ([LLAVE_DE_PASO, pz("Codo 90", "100", "10.00")], D("1000.00"), 1, True),
+    ],
+    ids=["BV-1330", "el-grupo", "sin-desglose", "el-empate", "el-anticipo", "sin-linea", "una"],
+)
+def test_la_cifra_de_orden_y_si_se_parece(e, pe412, conceptos, cifra, con_pareja, se_parece):
+    _, factura = _sola(e, pe412, *conceptos)
+
+    assert (factura.cifra_de_orden, factura.con_pareja, factura.se_parece) == (
+        cifra,
+        con_pareja,
+        se_parece,
+    )
+
+
+def test_la_cifra_de_orden_va_neta_de_descuento(e, pe421):
+    _, factura = _sola(e, pe421, pz("Material", "10", "125.00", descuento="250.00"))
+
+    # No $1,250.00.
+    assert factura.cifra_de_orden == D("1000.00")
+
+
+# «Queda» se mide contra lo que sigue pedido, no contra lo emitido.
+
+
+@pytest.mark.parametrize(
+    ("cantidad", "marca", "queda"),
+    [("12", "igual", (0, D("0.00"))), ("16", "rebasa", (-4, D("-1568.00")))],
+)
+def test_queda_contra_lo_que_sigue_pedido(e, pe418, cantidad, marca, queda):
+    comparacion, factura = _sola(e, pe418, pz("Tubo PVC 4 pulg", cantidad, "392.00"))
+    l1 = _linea(comparacion, 1)
+
+    assert _pareja(factura.conceptos[0]) == ([1], "por precio", marca)
+    assert _cifras(l1)[2] == queda
+    assert (l1.emitido, l1.sigue_pedido, l1.recibido_neto) == (16, 12, 12)
+
+
+# Los egresos no se reparten por línea.
+
+
+def test_los_egresos_no_se_reparten_por_linea(e, pe412):
+    [bv1394] = _ligadas_del_pe412(e, pe412, "BV-1394")
+    nc14 = e.egreso("NC-14", "200.00", bv1394)  # -$232.00 con IVA
+    # Control: el egreso sí resta del total, en el cuadre.
+    assert [c.pk for c in cuadre.de(pe412).egresos_que_restan] == [nc14.pk]
+
+    comparacion = comparacion_por_linea.de(pe412)
+
+    assert _cifras(_linea(comparacion, 4))[0::2] == ((50, D("1800.00")), (0, 0))
+    assert [f.factura for f in comparacion.facturas] == [bv1394]
+    assert not [c for linea in comparacion.lineas for c in linea.conceptos if c.factura == nc14]
+
+
+# La comparación se calcula al consultar y no guarda nada.
+
+
+def test_calcularla_no_escribe_en_la_base(e, pe412):
+    _ligadas_del_pe412(e, pe412, "BV-1383", "BV-1380")
+    factura = e.factura("BV-1330", *_bv1330())
+
+    with CaptureQueriesContext(connection) as consultas:
+        comparacion = comparacion_por_linea.de(pe412, [factura])
+
+    assert comparacion.factura(factura).cifra_de_orden == D("6520.00")
+    assert [c["sql"] for c in consultas if not c["sql"].lstrip().upper().startswith("SELECT")] == []
+
+
+def test_si_se_borra_el_sku_cambia_la_pareja(e, pe412):
+    factura = e.factura("BV-1400", tramo('Tubo hidráulico 4"', "20", "150.00", numero="TUB-PVC-4"))
+
+    antes = comparacion_por_linea.de(pe412, [factura])
+    RenglonDePedido.objects.filter(pedido=pe412, descripcion=L5.descripcion).update(sku="")
+    despues = comparacion_por_linea.de(pe412, [factura])
+
+    [con_sku] = antes.factura(factura).conceptos
+    [sin_sku] = despues.factura(factura).conceptos
+    assert _pareja(con_sku) == ([5], "por SKU", "igual")
+    assert _pareja(sin_sku) == ([5], "por precio", "igual")
+    assert _marcas(sin_sku) == ["igual"]
+
+
+# Todo sale en un número fijo de consultas.
+
+
+def _consultas(preguntas) -> int:
+    with CaptureQueriesContext(connection) as consultas:
+        comparacion_por_linea.de_varios(preguntas)
+    return len(consultas)
+
+
+def _de_27_conceptos(e, folio):
+    return e.factura(
+        folio, *(pz(f"Artículo {n}", "1", f"{n + 1}.37") for n in range(26)), CODO_PVC_4
+    )
+
+
+def test_10_y_60_candidatas_en_las_mismas_consultas(e, pe412):
+    _ligadas_del_pe412(e, pe412, "BV-1394", "BV-1380")
+    candidatas = [_de_27_conceptos(e, "BV-1500")] + [
+        e.factura(f"BV-{1501 + n}", pz("Codo 90", "1", "10.00"), CODOS_Y_COPLES) for n in range(59)
+    ]
+
+    def preguntas(cuantas):
+        de_cada_una = [(pe412, [c]) for c in candidatas[:cuantas]]
+        return [*de_cada_una, (pe412, candidatas[1:3])]
+
+    assert _consultas(preguntas(10)) == _consultas(preguntas(60))
+    comparaciones = comparacion_por_linea.de_varios(preguntas(60))
+    assert len(comparaciones) == 61
+    [de_27] = comparaciones[0].se_suman
+    assert (len(de_27.conceptos), de_27.con_pareja) == (27, 1)
+
+
+def test_un_pedido_de_6_lineas_y_uno_de_100_renglones_en_las_mismas_consultas(e, pe412):
+    grande = e.pedido(*(Linea(f"Artículo {n}", "2", "pz", f"{n + 1}.00") for n in range(100)))
+    assert grande.renglones.count() == 100
+    candidata = e.factura("BV-1330", *_bv1330())
+
+    assert _consultas([(pe412, [candidata])]) == _consultas([(grande, [candidata])])
+    assert len(comparacion_por_linea.de(grande, [candidata]).lineas) == 100
+
+
+def test_8_y_40_pedidos_con_sus_candidatas_solas_en_las_mismas_consultas(e):
+    pedidos = [e.pedido(L1, Linea(f"Tubo {n}", "4", "tramo", "180.00")) for n in range(40)]
+    candidatas = {
+        p.pk: [
+            e.factura(f"BV-{2000 + 2 * n}", CODO_PVC_4),
+            e.factura(f"BV-{2001 + 2 * n}", tramo("Tubo", "4", "180.00")),
+        ]
+        for n, p in enumerate(pedidos)
+    }
+
+    def preguntas(cuantos):
+        return [(p, [c]) for p in pedidos[:cuantos] for c in candidatas[p.pk]]
+
+    assert _consultas(preguntas(8)) == _consultas(preguntas(40))
+    assert all(
+        c.factura(f).se_parece
+        for c, (_, [f]) in zip(
+            comparacion_por_linea.de_varios(preguntas(40)), preguntas(40), strict=True
+        )
+    )
+
+
+def _lo_que_da(comparacion) -> tuple:
+    """Cada línea y cada concepto, para comparar una comparación leída sola y junto con otras."""
+    return (
+        [(linea.numero, _cifras(linea), linea.marcas) for linea in comparacion.lineas],
+        [
+            (f.factura.pk, f.cifra_de_orden, [_pareja(c) for c in f.conceptos])
+            for f in comparacion.facturas
+        ],
+        comparacion.sin_linea_en_las_ligadas,
+    )
+
+
+def test_1_y_30_pedidos_del_mismo_proveedor_con_sus_ligadas_en_las_mismas_consultas(e, pe412):
+    _ligadas_del_pe412(e, pe412, "BV-1383", "BV-1380")
+    bv1330 = e.factura("BV-1330", *_bv1330())
+    otros = []
+    for n in range(29):
+        otro = e.pedido(L1, L4)
+        e.ligar(e.factura(f"BV-{3000 + n}", pz("Codo 90", "40", "10.00")), otro, en_la_app(9))
+        e.ligar(e.factura(f"BV-{3100 + n}", MATERIAL_VARIOS), otro, en_la_app(9, 11))
+        otros.append(otro)
+    solo = [(pe412, [bv1330])]
+    juntos = solo + [(otro, []) for otro in otros]
+
+    assert _consultas(solo) == _consultas(juntos)
+    [del_pe412, *de_los_otros] = comparacion_por_linea.de_varios(juntos)
+    assert del_pe412.factura(bv1330).cifra_de_orden == D("6520.00")
+    assert _lo_que_da(del_pe412) == _lo_que_da(comparacion_por_linea.de(pe412, [bv1330]))
+    for otro, comparacion in zip(otros, de_los_otros, strict=True):
+        assert _lo_que_da(comparacion) == _lo_que_da(comparacion_por_linea.de(otro))
+        assert _cifras(_linea(comparacion, 1))[0] == (40, D("400.00"))
