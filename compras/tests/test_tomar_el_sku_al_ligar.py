@@ -789,14 +789,26 @@ def test_sin_ligadas_no_avisa(client, c):
 # Criterio 10: quien no liga en la obra del pedido.
 
 
-def test_contabilidad_no_ve_tomar_y_su_envio_es_403(client, c):
+def test_contabilidad_no_recibe_la_candidata_ni_ve_tomar_y_su_envio_es_403(client, c):
+    """Contabilidad no abre la bandeja de facturas, así que no recibe candidatas
+    (`facturas.candidatas`, por `bandeja.visibles`): no hay concepto de una marcada junto al cual
+    ofrecerle «Tomar». Esa es la regla que la deja sin «Tomar», y la que esta negativa vigila. Que
+    quien no liga no vea «Tomar» aunque reciba las candidatas lo vigila la gemela de la
+    administradora."""
+    bv1321 = c.facturas["BV-1321"]
+
     html = _pantalla(client, c, ["BV-1321"], quien=c.ruben)
+
+    assert "BV-1321" not in html
     assert "Tomar" not in html
-    # Controles: la pantalla sí pinta las líneas, y con la misma dirección quien liga sí ve
-    # «Tomar». Contabilidad no recibe las candidatas (no ve BV-1321): que quien no liga no vea
-    # «Tomar» junto a un concepto lo vigila la gemela de la administradora, que sí las ve.
+    # Controles: su pantalla sí pinta las líneas, y con la misma dirección quien liga recibe
+    # BV-1321 marcada y ve «Tomar» en L1.
     assert elementos(html, "[data-linea]")
-    assert _ofrece(_pantalla(client, c, ["BV-1321"]), c, "L1")
+    de_marta = _pantalla(client, c, ["BV-1321"])
+    assert texto(elemento(elemento(de_marta, f"[data-candidata={bv1321.pk}]"), "[data-folio]")) == (
+        "BV-1321"
+    )
+    assert _ofrece(de_marta, c, "L1") == ["Tomar TUB-PVC-4 como SKU"]
 
     assert _enviar(client, c.ruben, c, "L1", "TUB-PVC-4", ["BV-1321"]).status_code == 403
     assert c.sku("L1") == {""}
