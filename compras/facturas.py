@@ -44,6 +44,9 @@ un renglón del historial de cambios, que dice si la hizo el script.
     revisar_estatus_del_pedido(pedido) -> Revision  # el de lo que lee su cuadre
     revisar_estatus_con_su_cadena(factura) -> RevisionConSuCadena  # el de ella y el de su
                                                 # cadena de sustituciones (`cuadre.cadena`)
+    revisar_estatus_de_las_marcadas(pedido, marcadas) -> RevisionDeLasMarcadas  # el de las
+                                                # marcadas de la pantalla de ligar, sus cadenas y
+                                                # los egresos que empezarían a restar
 
 Ya guardados los nuevos de una subida, se consulta su estatus en el SAT (`cfdi.estatus`), y el de
 los repetidos que nunca se consultaron, con un tiempo límite por consulta y otro para todas: lo
@@ -67,6 +70,10 @@ sustituida (`cuadre.ya_no_cuenta`) sigue donde estaba, pero no cuenta en el cuad
                                                 # cada tramo en su orden
     clave_de_orden(pesos, cercania) -> (-pesos, cercanía)  # lo bien que le queda al pedido;
                                                 # la de la pantalla y la de «También encaja en…»
+    tambien_encaja(quien, pedido, candidatas, con_cada_una) -> {pk: TambienEncaja}  # el otro
+                                                # pedido que le queda mejor a cada candidata
+    ya_no_se_liga(factura) -> str               # por qué ya no se liga (cancelada o sustituida),
+                                                # o ""
     ligar(quien, factura, pedido)               # `FacturaRechazada` si no se puede
     ligar_varias(quien, pedido, facturas, huella, *, token=None) -> Ligadas  # todas o ninguna:
                                                 # `NoSeLigoNinguna`, con el motivo de cada una
@@ -77,6 +84,8 @@ sustituida (`cuadre.ya_no_cuenta`) sigue donde estaba, pero no cuenta en el cuad
     desligar(quien, factura, pedido)            # una ligada a `pedido`, a por ligar
     al_desligar(pedido, ligadas) -> {factura_pk: AlDesligar}  # lo que movería desligar cada
                                                 # una: el aviso antes de confirmar
+    lo_que_quedo(pedido) -> str                 # cómo quedó lo pagado tras desligar: el mensaje
+    como_va(documento) -> str                   # «pagada», «pagada en parte por $X» o «sin pago»
     del_pedido_cancelado(quien, pedido) -> [Comprobante]  # sus ligadas, a por ligar; la llama
                                                 # `pedidos.cancelar`
 
