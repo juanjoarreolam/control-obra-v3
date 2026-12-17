@@ -34,6 +34,7 @@ script (ADR 0033): lo único que el token lee de la app, sin facturas, nombres n
 
 import functools
 from dataclasses import dataclass
+from decimal import Decimal
 from urllib.parse import urlencode
 
 from django.contrib import messages
@@ -47,6 +48,7 @@ from django.views.decorators.http import require_POST
 
 from compras import acceso, cuadre, facturas, proveedores, token_del_script
 from compras import bandeja as bandeja_de_facturas
+from compras.insumo_del_pedido import InsumoDelPedido, lineas_de_varios
 from compras.models import (
     Comprobante,
     Empresa,
@@ -134,15 +136,92 @@ class _Candidata:
     alternar: str
 
 
+@dataclass(frozen=True)
+class _LineaEnPantalla:
+    """Una línea del pedido en la pantalla de ligar: lo que sigue pedido y lo emitido, en su
+    unidad, y lo recibido neto (None si el pedido no tuvo recepciones); su precio y su importe sin
+    IVA de lo que sigue pedido, solo a quien ve costos (None a los demás)."""
+
+    clave: str
+    sku: str
+    descripcion: str
+    unidad: str
+    sigue_pedido: Decimal
+    emitido: Decimal
+    recibido: Decimal | None
+    precio: Decimal | None
+    importe: Decimal | None
+
+
+def _en_pantalla(linea: InsumoDelPedido, *, tuvo_recepciones: bool, ve_costos: bool):
+    return _LineaEnPantalla(
+        clave=linea.clave,
+        sku=linea.sku,
+        descripcion=linea.descripcion,
+        unidad=linea.unidad,
+        sigue_pedido=linea.sigue_pedido,
+        emitido=linea.emitido,
+        recibido=linea.recibido_neto if tuvo_recepciones else None,
+        precio=linea.precio if ve_costos else None,
+        importe=linea.importe_que_sigue_pedido if ve_costos else None,
+    )
+
+
+@dataclass(frozen=True)
+class _Pie:
+    """El pie de las líneas: el del pedido entero, de lo que sigue pedido, como su página."""
+
+    subtotal: Decimal
+    iva: Decimal  # con el ajuste de IVA que le toca
+    total: Decimal
+    ajuste_de_iva: Decimal  # el que le toca a lo que sigue pedido (cero: no se dice)
+
+
+@dataclass(frozen=True)
+class _OtrasLigadas:
+    """Las facturas del proveedor a la empresa ligadas a otros pedidos: `cuantas` en total, con
+    folio y la dirección de la pantalla de su pedido las de las obras donde quien mira la abre
+    (`a_la_vista`), y cuántas más en las obras donde no (`fuera`)."""
+
+    cuantas: int
+    a_la_vista: list[tuple[Comprobante, str]]
+    fuera: int
+
+
+def _otras_ligadas(quien, pedido: Pedido) -> _OtrasLigadas | None:
+    """None si no hay ninguna: el renglón no sale."""
+    otras = facturas.ligadas_a_otros_pedidos(pedido)
+    if not otras:
+        return None
+    donde_abre = set(
+        acceso.LIGAR_AL_PEDIDO.obras_donde_abre(quien)
+        .filter(pk__in={f.pedido.obra_id for f in otras})
+        .values_list("pk", flat=True)
+    )
+    a_la_vista = [
+        (f, reverse("compras:ligar_facturas", args=[f.pedido_id]))
+        for f in otras
+        if f.pedido.obra_id in donde_abre
+    ]
+    return _OtrasLigadas(len(otras), a_la_vista, len(otras) - len(a_la_vista))
+
+
+def _se_emitio(pedido: Pedido) -> Decimal | None:
+    """El total con IVA de lo emitido, si lo que sigue pedido vale menos."""
+    emitido = pedido.total_al_emitirlo
+    return emitido if pedido.total < emitido else None
+
+
 def ligar_facturas(request, pk):
     """«Ligar facturas al pedido»: su encabezado (con los montos, solo a quien ve costos en su
-    obra), sus candidatas (`facturas.candidatas`), plegadas salvo las desplegadas, y todas sus
+    obra), sus líneas (`insumo_del_pedido.lineas_de_varios`) con lo que sigue pedido y lo
+    recibido, sus candidatas (`facturas.candidatas`), plegadas salvo las desplegadas, y todas sus
     ligadas, también las que ya no cuentan. Con `?marcada=` y `?desplegada=`, la selección."""
     quien = request.user
     pedido = get_object_or_404(
-        Pedido.objects.select_related("obra", "proveedor", "empresa").filter(
-            estado__in=facturas.PEDIDOS_QUE_SE_LIGAN
-        ),
+        Pedido.objects.select_related("obra", "proveedor", "empresa")
+        .prefetch_related("renglones")
+        .filter(estado__in=facturas.PEDIDOS_QUE_SE_LIGAN),
         pk=pk,
     )
     obra = pedido.obra
@@ -155,6 +234,7 @@ def ligar_facturas(request, pk):
     marcadas = set(enviados.enteros(request.GET.getlist("marcada")))
     desplegadas = set(enviados.enteros(request.GET.getlist("desplegada")))
     del_cuadre = cuadre.de(pedido) if ve_costos else None
+    del_pedido = lineas_de_varios([pedido])[pedido.pk]
     contexto = {
         "pedido": pedido,
         "obra": obra,
@@ -176,6 +256,17 @@ def ligar_facturas(request, pk):
             for f in candidatas
         ],
         "desplegadas": [f.pk for f in candidatas if f.pk in desplegadas],
+        # Si tuvo recepciones: por su existencia, aunque se haya devuelto todo lo recibido.
+        "tuvo_recepciones": del_pedido.tuvo_recepciones,
+        "lineas": [
+            _en_pantalla(linea, tuvo_recepciones=del_pedido.tuvo_recepciones, ve_costos=ve_costos)
+            for linea in del_pedido.lineas
+        ],
+        "pie": _Pie(pedido.subtotal, pedido.iva, pedido.total, pedido.ajuste_de_iva_que_le_toca)
+        if ve_costos
+        else None,
+        "se_emitio": _se_emitio(pedido) if ve_costos else None,
+        "otras_ligadas": _otras_ligadas(quien, pedido),
     }
     return render(request, "compras/ligar_facturas.html", contexto)
 

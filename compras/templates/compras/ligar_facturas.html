@@ -4,7 +4,7 @@
 {% block titulo %}Ligar facturas al pedido {{ pedido.folio }} · {{ obra.nombre }} · Control de Obra{% endblock %}
 
 {% block contenido %}
-  {% comment %}«Ligar facturas al pedido» (`views_facturas.ligar_facturas`): habla de líneas del pedido y de conceptos de la factura, con el verbo «ligar». Los montos del pedido (`cuadre`) solo llegan a quien ve costos en su obra; las candidatas y las ligadas, con sus importes, a todos los que la abren. Las casillas, solo a quien liga (`liga`).{% endcomment %}
+  {% comment %}«Ligar facturas al pedido» (`views_facturas.ligar_facturas`): habla de líneas del pedido y de conceptos de la factura, con el verbo «ligar». Los montos del pedido (`cuadre`, el precio y el importe de cada línea, `pie` y `se_emitio`) solo llegan a quien ve costos en su obra; las candidatas y las ligadas, con sus importes, a todos los que la abren. Las casillas, solo a quien liga (`liga`).{% endcomment %}
   <header class="cabecera">
     <nav aria-label="Ruta">
       <ol class="migas" data-migas>
@@ -34,12 +34,62 @@
       <dt>Estado</dt><dd data-dato="estado">{{ pedido.get_estado_display }}</dd>
       {% if cuadre %}
         <dt>Total con IVA</dt><dd data-dato="total">{{ cuadre.pedido|pesos }}</dd>
+        {% if se_emitio %}<dd class="tenue" data-se-emitio>se emitió {{ se_emitio|pesos }}</dd>{% endif %}
         <dt>Recibido</dt><dd data-dato="recibido">{{ cuadre.recibido|pesos }}</dd>
+        {% if tuvo_recepciones %}<dd data-contra-lo-recibido>{% include "compras/_contra_lo_recibido.html" with contra=cuadre.contra_lo_recibido %}</dd>{% else %}<dd class="tenue" data-sin-recepciones>sin recepciones</dd>{% endif %}
         <dt>Ya facturado</dt><dd data-dato="facturado">{{ cuadre.facturado|pesos }}</dd>
         <dt>Falta por facturar</dt><dd data-dato="falta"><strong>{{ cuadre.falta_por_facturar|pesos }}</strong></dd>
       {% endif %}
     </dl>
     {% if cuadre.egresos_que_restan %}<p class="tenue" data-egresos-que-restan>Egresos que restan: {{ cuadre.lo_que_restan_los_egresos|negativo|pesos }}</p>{% endif %}
+    {% if otras_ligadas %}
+      {% with n=otras_ligadas.cuantas %}
+        <p class="tenue" data-otras-ligadas><span data-cuantas>{{ n }} factura{{ n|pluralize }} de este proveedor ligada{{ n|pluralize }} a otros pedidos</span>{% if otras_ligadas.a_la_vista %}: {% for f, url in otras_ligadas.a_la_vista %}<a href="{{ url }}" data-otra-ligada>{{ f.folio_mostrado }}</a> ({{ f.pedido.folio }}){% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}{% if otras_ligadas.fuera %} <span data-en-obras-que-no-ves>y {{ otras_ligadas.fuera }} en obras que no ves</span>{% endif %}</p>
+      {% endwith %}
+    {% endif %}
+  </section>
+
+  <section class="seccion" aria-labelledby="lineas" data-lineas>
+    <div class="seccion__cab">
+      <h2 id="lineas">Líneas del pedido <span class="seccion__cuenta">{{ lineas|length }}</span></h2>
+    </div>
+    <div class="tabla tabla--renglones">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">SKU</th>
+            <th scope="col">Descripción</th>
+            <th scope="col" class="numero">Cantidad</th>
+            {% if pie %}
+              <th scope="col" class="numero">Precio</th>
+              <th scope="col" class="numero">Importe sin IVA</th>
+            {% endif %}
+            <th scope="col" class="numero">Recibido</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for l in lineas %}
+            <tr data-linea="{{ l.clave }}">
+              <td data-de-linea="sku">{{ l.sku }}</td>
+              <td data-de-linea="descripcion">{{ l.descripcion }}</td>
+              <td class="numero"><span data-de-linea="cantidad">{{ l.sigue_pedido|cifra }} {{ l.unidad }}</span>{% if l.emitido != l.sigue_pedido %} <span class="tenue" data-de-linea="emitido">se emitieron {{ l.emitido|cifra }}</span>{% endif %}</td>
+              {% if pie %}
+                <td class="numero" data-de-linea="precio">{{ l.precio|pesos }}</td>
+                <td class="numero" data-de-linea="importe">{{ l.importe|pesos }}</td>
+              {% endif %}
+              <td class="numero" data-de-linea="recibido">{% if tuvo_recepciones %}{{ l.recibido|cifra }}{% else %}—{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if pie %}
+      <dl class="propiedades" data-pie-del-pedido>
+        <dt>Subtotal</dt><dd data-dato="subtotal">{{ pie.subtotal|pesos }}</dd>
+        <dt>IVA</dt><dd data-dato="iva">{{ pie.iva|pesos }}{% if pie.ajuste_de_iva %}, con ajuste de {% if pie.ajuste_de_iva > 0 %}+{% endif %}{{ pie.ajuste_de_iva|pesos }}{% endif %}</dd>
+        <dt>Total</dt><dd data-dato="total"><strong>{{ pie.total|pesos }}</strong></dd>
+      </dl>
+    {% endif %}
   </section>
 
   {% if candidatas %}

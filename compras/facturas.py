@@ -55,6 +55,8 @@ sustituida (`cuadre.ya_no_cuenta`) sigue donde estaba, pero no cuenta en el cuad
                                                 # al menos, y cuántos más hay donde no liga
     candidatas(quien, pedido) -> [Comprobante]  # las facturas que se le pueden ligar, de la más
                                                 # antigua a la más reciente, con sus conceptos
+    ligadas_a_otros_pedidos(pedido) -> [Comprobante]  # las de su proveedor a su empresa
+                                                # ligadas a otro pedido
     ligar(quien, factura, pedido)               # `FacturaRechazada` si no se puede
     marcar(quien, factura)                      # «no es de pedido», sin motivo
     regresar(quien, factura)                    # una marcada, a por ligar
@@ -976,6 +978,24 @@ def candidatas(quien, pedido: Pedido) -> list[Comprobante]:
         )
         .prefetch_related("conceptos")
         .order_by("fecha_emision", "subido_en", "pk")
+    )
+
+
+def ligadas_a_otros_pedidos(pedido: Pedido) -> list[Comprobante]:
+    """Las facturas del proveedor de `pedido` (por el RFC de su emisor) a su empresa que están
+    ligadas a otro pedido, de cualquier obra, de la más antigua a la más reciente, cada una con
+    su pedido precargado. Una consulta. Cuáles nombra la pantalla lo decide la obra de ese otro
+    pedido (la vista)."""
+    return list(
+        Comprobante.objects.filter(
+            tipo=TipoDeComprobante.FACTURA,
+            situacion=SituacionDeLaFactura.LIGADA,
+            empresa=pedido.empresa_id,
+            rfc_emisor=pedido.proveedor.rfc,
+        )
+        .exclude(pedido=pedido)
+        .select_related("pedido__empresa")
+        .order_by("fecha_emision", "pk")
     )
 
 
