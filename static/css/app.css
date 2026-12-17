@@ -2439,6 +2439,13 @@ html:has([data-comparacion][open]) { scroll-padding-bottom: calc(70vh + var(--al
 .barra-comparar__bloque p { margin: 0.25rem 0 0; font-variant-numeric: tabular-nums; }
 .barra-comparar__bloque > summary { display: inline-flex; align-items: center; min-height: var(--control); color: var(--primary); text-decoration: underline; }
 .barra-comparar__pie { margin: 0; font-size: var(--t-chico); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+/* «Tomar … como SKU» dentro del par (ticket #159): la liga, o la lista del concepto que no está en
+   el pedido con su botón, y la confirmación en el mismo par, con su ancla bajo la cabecera pegada. */
+.par__tomar { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; min-height: var(--control); font-size: var(--t-chico); }
+a.par__tomar { color: var(--primary); text-decoration: underline; }
+.par__confirmar { margin-top: 0.375rem; padding: 0.5rem 0.625rem; border: 1px solid var(--border); border-radius: var(--radio); background: var(--surface-alt); font-size: var(--t-chico); scroll-margin-top: 3rem; }
+.par__confirmar p { margin: 0 0 0.25rem; }
+.par__confirmar .acciones { margin-top: 0.375rem; }
 /* En el celular, la barra desplegada es una hoja: sus pares van desde abajo de la barra de arriba
    hasta la barra, que queda sobre la navegación inferior (ticket #158). Cada par se apila a todo el
    ancho: la línea, cómo se emparejan y el concepto. */

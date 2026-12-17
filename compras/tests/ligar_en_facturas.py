@@ -3,6 +3,7 @@ la pestaña «Pedidos por facturar» con el pedido elegido y de lo que construye
 #152 a #161).
 
     encinal() -> Encinal    # empresas, obras, proveedores, pedidos, facturas y usuarios
+    encinal(de_opus=True)   # lo mismo, con las líneas 1 a 5 del PE-412 de Opus (ticket #159)
 
 Constructora Encinal (PE) e Inmobiliaria Roble (IR); las obras Torre Arce y Bosque Sur; los
 proveedores validados Materiales del Bajío y Aceros del Norte.
@@ -33,6 +34,15 @@ como los guardan recibir y cancelar. Las facturas se guardan directo en la base,
 concepto con su traslado de IVA (16 % salvo que diga otra cosa); se buscan por su folio
 (`Encinal.facturas`) y los pedidos por el suyo (`Encinal.pedidos`; el por autorizar, como
 «PE-417»).
+
+Con `de_opus` (ticket #159, «Tomar … como SKU»), las líneas 1 a 5 del PE-412 son insumos de Opus
+de Torre Arce (`CLAVES_DE_OPUS`, de una requisición de sus muros, sobre el sintético con lotes),
+y no artículos de la bolsa: así el SKU que se toma para el pegamento (la línea 5) se recuerda para
+Materiales del Bajío en todas las obras, como pide el caso. Sus claves van en el orden de las
+líneas, y la lista pone los de Opus antes que los de la bolsa: cada línea conserva su número.
+Bosque Sur tiene su propio insumo del pegamento, con la misma clave y unidad
+(`Encinal.insumos["Bosque Sur"]`), para ver lo que propone un pedido nuevo ahí. El «Sellador
+acrílico» del PE-1003 sigue siendo de la bolsa.
 """
 
 import datetime
@@ -60,8 +70,10 @@ from compras.models import (
     SituacionDeLaFactura,
     TipoDeComprobante,
 )
+from compras.tests.utiles import con_el_sintetico, requisitar
 from cuentas.acciones import Accion
 from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
+from presupuesto.models import Insumo, TipoRecurso
 
 ENCINAL = "CEN150101AB1"
 ROBLE = "IRB160202CD2"
@@ -73,6 +85,9 @@ EXENTO = "exento"
 
 # La clave de producto y la unidad del anticipo del proveedor en el CFDI.
 ANTICIPO = "84111506"
+
+# Con `de_opus`, las claves de Opus de las líneas 1 a 5 del PE-412, en su orden.
+CLAVES_DE_OPUS = ("PVC-01", "PVC-02", "PVC-03", "PVC-04", "PVC-05")
 
 _CENTAVO = D("0.01")
 _UUIDS = itertools.count(1)
@@ -226,6 +241,9 @@ class Encinal:
     ines: object = None  # administradora, sin rol en ninguna obra
     beto: object = None  # liga en Bosque Sur; en Torre Arce abre los pedidos y ve costos
     rosa: object = None  # contabilidad en Torre Arce: no abre la bandeja
+    # Con `de_opus`: los insumos de Opus de las líneas 1 a 5 del PE-412, por su número («5»), y el
+    # del pegamento en Bosque Sur («Bosque Sur»).
+    insumos: dict[str, Insumo] = field(default_factory=dict)
 
     def __getitem__(self, folio: str):
         """El pedido o la factura de ese folio."""
@@ -390,7 +408,8 @@ def _validado(admin, nombre: str, rfc: str) -> Proveedor:
     return proveedor
 
 
-def encinal() -> Encinal:
+def encinal(*, de_opus: bool = False) -> Encinal:
+    """Los datos comunes; con `de_opus`, las líneas 1 a 5 del PE-412 son insumos de Opus."""
     admin = crear_administrador("admin-de-la-spec-150")
     e = Encinal(
         admin,
@@ -479,4 +498,45 @@ def encinal() -> Encinal:
     )
     con_rol(admin, e.beto, arce, Accion.VER_PEDIDOS, Accion.VER_COSTOS)
     e.rosa = con_rol(admin, crear_usuario("rosa"), arce, Accion.REGISTRAR_PAGOS, Accion.VER_COSTOS)
+    if de_opus:
+        _de_opus(e)
     return e
+
+
+def _de_opus(e: Encinal) -> None:
+    """Las líneas 1 a 5 del PE-412 pasan de la bolsa a insumos de Opus de Torre Arce, requisitados
+    para sus muros, con lo mismo que traían (descripción, unidad, cantidad, precio, SKU y lo
+    recibido). Un renglón de pedido es de una requisición o de la bolsa, nunca de los dos."""
+    arce = e.torre_arce
+    g = con_el_sintetico(arce, sufijo="-arce")
+    cinco = list(zip(CLAVES_DE_OPUS, e.lineas["PE-412"], strict=False))
+    for n, (clave, renglon) in enumerate(cinco, start=1):
+        e.insumos[str(n)] = _insumo(arce, clave, renglon.descripcion, renglon.unidad)
+    requisicion = requisitar(
+        g, *((g.muros(1), clave, renglon.cantidad) for clave, renglon in cinco)
+    )
+    for clave, renglon in cinco:
+        articulo = renglon.articulo
+        RenglonDePedido.objects.filter(pk=renglon.pk).update(
+            articulo=None,
+            renglon_de_requisicion=requisicion.renglones.get(insumo__clave=clave),
+            factor=D(1),
+        )
+        articulo.delete()
+        renglon.refresh_from_db()
+    pegamento = e.insumos["5"]
+    e.insumos["Bosque Sur"] = _insumo(
+        e.bosque_sur, pegamento.clave, pegamento.descripcion, pegamento.unidad
+    )
+
+
+def _insumo(obra, clave: str, descripcion: str, unidad: str) -> Insumo:
+    return Insumo.objects.create(
+        obra=obra,
+        clave=clave,
+        descripcion=descripcion,
+        unidad=unidad,
+        tipo=TipoRecurso.MATERIAL,
+        naturaleza="Material",
+        costo=D(0),
+    )

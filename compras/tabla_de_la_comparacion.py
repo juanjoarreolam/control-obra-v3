@@ -307,8 +307,10 @@ class Par:
     no ve costos: es una cifra en pesos del par). Con casillas, su veredicto (`verde`, `ambar` o
     `azul`), su texto y sus casillas; sin ellas, `veredicto` None y el texto de su marca de hoy.
     `por_que`, la regla que formó la pareja («por SKU»); `en_grupo_con`, las otras líneas de su
-    grupo."""
+    grupo. `concepto`, el pk de su concepto; `tomar`, lo que la pantalla le agrega: su «Tomar …
+    como SKU» (ticket #159), o None."""
 
+    concepto: int
     folio: str
     descripcion: str
     numero: str
@@ -321,6 +323,7 @@ class Par:
     por_que: str | None
     iva_a_otra_tasa: bool
     en_grupo_con: tuple[int, ...] = ()
+    tomar: object | None = None
 
 
 @dataclass(frozen=True)
@@ -330,9 +333,11 @@ class LineaDeLaBarra:
     en otras unidades, que no se suma) y los folios de las ligadas que la cubren, lo que le traen
     estas (`con_estas`, igual) y lo que queda (None si no se sabe: un empate de una ligada o dos
     cantidades; negativo si rebasa). `pares`: los conceptos de las marcadas que caen en ella;
-    vacío en una que no tocan, que dice si no viene en esta factura (`no_viene`)."""
+    vacío en una que no tocan, que dice si no viene en esta factura (`no_viene`). `clave`, la del
+    insumo del pedido (`InsumoDelPedido.clave`)."""
 
     numero: int
+    clave: str
     descripcion: str
     sku: str
     unidad: str
@@ -444,6 +449,7 @@ def _linea_de_la_barra(
     ya, esta = linea.ya_facturado, linea.esta_factura
     return LineaDeLaBarra(
         numero=linea.numero,
+        clave=del_pedido.clave,
         descripcion=linea.descripcion,
         sku=linea.sku,
         unidad=linea.unidad,
@@ -470,6 +476,7 @@ def _par(concepto: ConceptoComparado, en: LineaComparada | None = None, *, ve_co
     pedido, sin línea)."""
     casillas = concepto.casillas
     return Par(
+        concepto=concepto.concepto.pk,
         folio=concepto.factura.folio_mostrado,
         descripcion=concepto.descripcion,
         numero=concepto.numero,
