@@ -1248,8 +1248,9 @@ definida abajo), nunca al revés.
   `tests/test_htmx_solo_donde_se_usa.py`). El token CSRF ya viaja en cada petición de HTMX (`hx-headers` en
   `base.html`).
 - HTMX se carga solo en la pantalla que usa `hx-*` (son 52 KB que el celular descargaría por nada;
-  lo vigila `tests/test_htmx_solo_donde_se_usa.py`): hoy, solo «Ligar facturas al pedido», que lo
-  incluye ella misma con `defer`, como los demás scripts de página, y no `base.html`. La regla
+  lo vigila `tests/test_htmx_solo_donde_se_usa.py`): hoy, «Ligar facturas al pedido» y la pestaña
+  «Pedidos por facturar» de la bandeja, solo con un pedido elegido (su barra de lo marcado), que
+  lo incluyen ellas mismas con `defer`, como los demás scripts de página, y no `base.html`. La regla
   de «petición en curso» (`.htmx-request .boton { opacity: 0.7; cursor: progress }`, en
   `app.css`) pinta los botones del formulario que espera su respuesta.
 - Un selector que solo cambia lo que la pantalla muestra se envía solo: su formulario lleva la

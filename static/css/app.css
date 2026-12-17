@@ -2370,6 +2370,30 @@ details.desglose[open] > .tabla { margin-top: 0.25rem; }
 .bandeja__lineas li { padding: 0.375rem 0; border-top: 1px solid var(--border); font-size: var(--t-chico); }
 .bandeja__lineas b { display: block; font-size: var(--t-base); font-weight: 550; overflow-wrap: anywhere; }
 .bandeja__lineas small { display: block; font-size: inherit; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+/* La barra de comparación de «Pedidos por facturar» (ticket #155, DESIGN.md): sale con la primera
+   marcada y flota fija al pie, del ancho del panel; en el celular, sobre la navegación inferior.
+   Plegada ocupa un renglón: lo marcado a la izquierda y los botones a la derecha; en el celular,
+   dos: arriba la falta con lo marcado y abajo Ligar, a todo el ancho. A diferencia de la barra de
+   envío, sigue flotando en la ventana baja: no tiene regla en ella. El panel deja abajo su alto,
+   para que lo último de la pantalla no quede bajo ella, y el margen de foco la cubre. */
+.barra-comparar { position: fixed; z-index: 8; left: 0.5rem; right: 0.5rem; bottom: calc(var(--alto-navinf) + 0.5rem + env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; max-height: 70vh; padding: 0.625rem 0.625rem 0.625rem 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radio-panel); box-shadow: var(--sombra-flota); }
+.barra-comparar__suma { flex: 1 1 20rem; min-width: 0; display: flex; flex-direction: column; gap: 0.125rem; }
+.barra-comparar__suma p { margin: 0; font-variant-numeric: tabular-nums; }
+.barra-comparar__suma .tenue { font-size: var(--t-chico); }
+.barra-comparar__acciones { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.barra-comparar__acciones .boton { margin: 0; }
+.contenido:has(.barra-comparar) { padding-bottom: calc(var(--alto-navinf) + 9rem + env(safe-area-inset-bottom)); }
+html:has(.barra-comparar) { scroll-padding-bottom: calc(var(--alto-navinf) + 7.5rem + env(safe-area-inset-bottom)); }
+@media (max-width: 63.99rem) {
+  .barra-comparar .tenue, .barra-comparar [data-revisar-marcadas] { display: none; }
+  .barra-comparar__acciones { width: 100%; }
+  .barra-comparar__acciones .boton { flex: 1; }
+}
+@media (min-width: 64rem) {
+  .barra-comparar { left: calc(var(--ancho-riel) + 1.25rem); right: 1.25rem; bottom: 1rem; }
+  .contenido:has(.barra-comparar) { padding-bottom: 8rem; }
+  html:has(.barra-comparar) { scroll-padding-bottom: 7rem; }
+}
 .ligar__fila { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; color: var(--text); }
 .ligar__nota { flex-basis: 100%; font-size: var(--t-chico); color: var(--text-muted); }
 .ligar__cuerpo { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem; }

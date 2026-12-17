@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load cantidades de_la_pantalla %}
+{% load cantidades de_la_pantalla static %}
 
 {% block titulo %}Facturas · Control de Obra{% endblock %}
 
@@ -56,6 +56,8 @@
     {% if pestana.de_pedidos %}
       {% comment %}«Pedidos por facturar» en dos columnas (ticket #152): la lista de pedidos (`bandeja.pedidos_por_facturar`, por el número del folio), cada renglón con su proveedor, su falta por facturar (solo a quien ve costos en la obra del pedido), su folio y su obra, y el pedido elegido (`?pedido=`; sin él, el primero), con su lado derecho (`views_facturas._lado_derecho`). Uno que no está en la lista va arriba de ella, elegido, con su nota. Las ligas de la lista, del selector de empresa y del filtro no llevan la selección: elegir otro pedido la suelta. Por debajo de 64rem, la lista va arriba y el pedido elegido debajo.{% endcomment %}
       {% if pedido_elegido %}
+        {% comment %}htmx, solo con un pedido elegido: lo usa la barra de lo marcado (ticket #155).{% endcomment %}
+        <script src="{% static 'js/htmx-2.0.11.min.js' %}" defer></script>
         <div class="bandeja__dos">
           <ul class="bandeja__lista" aria-label="{{ pestana.texto }}" data-pedidos-por-facturar>
             {% if fuera_de_la_lista %}{% include "compras/_pedido_por_facturar.html" with r=fuera_de_la_lista fuera=True %}{% endif %}
