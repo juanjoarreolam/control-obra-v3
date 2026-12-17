@@ -53,7 +53,8 @@ def _subir(admin, *contenidos: bytes) -> list[Comprobante]:
 def _detalle(client, quien, factura) -> str:
     client.force_login(quien)
     respuesta = client.get(
-        reverse("compras:facturas"), {"empresa": factura.empresa_id, "factura": factura.pk}
+        reverse("compras:facturas"),
+        {"empresa": factura.empresa_id, "pestana": "por_ligar", "factura": factura.pk},
     )
     return elemento(respuesta.text, "[data-detalle]")
 
@@ -179,7 +180,7 @@ def test_revisar_estatus_desde_el_detalle_lo_consulta_al_momento_y_vuelve_a_la_f
     respuesta = client.post(url, follow=True)
 
     assert respuesta.redirect_chain[-1][0] == (
-        f"{reverse('compras:facturas')}?empresa={demo.pk}&factura={factura.pk}#detalle"
+        f"{reverse('compras:facturas')}?empresa={demo.pk}&pestana=por_ligar&factura={factura.pk}#detalle"
     )
     detalle = elemento(respuesta.text, "[data-detalle]")
     assert _texto(elemento(detalle, "[data-dato=estatus]")) == "Cancelado"

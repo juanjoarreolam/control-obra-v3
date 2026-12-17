@@ -29,13 +29,29 @@ def g(archivos_en_memoria):
     return g
 
 
+# La pestaña de la bandeja de cada situación: sin pestaña, la bandeja abre en «Pedidos por
+# facturar», sin detalle de ninguna factura.
+_PESTANAS = {
+    SituacionDeLaFactura.POR_LIGAR: "por_ligar",
+    SituacionDeLaFactura.LIGADA: "ligadas",
+    SituacionDeLaFactura.NO_ES_DE_PEDIDO: "no_son_de_pedido",
+}
+
+
 def _abre_la_factura(client, g, factura) -> None:
-    """Luis Mora tiene abierta la factura en la bandeja."""
+    """Luis Mora tiene abierta la factura en la bandeja, en la pestaña de su situación."""
     client.force_login(g.luis)
+    factura.refresh_from_db()
     respuesta = client.get(
-        reverse("compras:facturas"), {"empresa": factura.empresa_id, "factura": factura.pk}
+        reverse("compras:facturas"),
+        {
+            "empresa": factura.empresa_id,
+            "pestana": _PESTANAS[factura.situacion],
+            "factura": factura.pk,
+        },
     )
     assert respuesta.status_code == 200
+    assert respuesta.context["elegida"] == factura
 
 
 def _sale(g) -> None:

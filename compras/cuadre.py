@@ -21,6 +21,10 @@ que valen la pena.
     facturado(pedidos) -> {pedido_pk: Decimal}   # `Cuadre.facturado` de varios, en un número
                                                  # fijo de consultas (los pedidos propuestos de
                                                  # una factura)
+    faltas_por_facturar(pedidos) -> {pedido_pk: Decimal}  # `Cuadre.falta_por_facturar` de
+                                                 # varios, sin lo recibido ni lo pagado, en un
+                                                 # número fijo de consultas (la pestaña «Pedidos
+                                                 # por facturar» de la bandeja)
     de_su_pedido(egresos) -> {egreso_pk: DeSuPedido}  # los que son de un pedido, con por qué
                                                  # no restan, como en su bloque (la pestaña de
                                                  # egresos de la bandeja de facturas)
@@ -510,6 +514,16 @@ def de_los_que_depende(pedido: Pedido) -> list[Comprobante]:
 def facturado(pedidos) -> dict[int, Decimal]:
     """Lo facturado de cada uno de `pedidos` (o sus pk) que tenga facturas ligadas."""
     return {pk: _importe_con_iva(suyos) for pk, suyos in que_cuentan(pedidos).items()}
+
+
+def faltas_por_facturar(pedidos: Iterable[Pedido]) -> dict[int, Decimal]:
+    """`Cuadre.falta_por_facturar` de cada uno de `pedidos`, por su pk, sin leer lo recibido ni lo
+    pagado: sus renglones (si no los traen precargados) y las consultas de `facturado`, sean
+    cuantos sean."""
+    pedidos = list(pedidos)
+    prefetch_related_objects(pedidos, "renglones")
+    ya_facturado = facturado(pedidos)
+    return {p.pk: p.total - ya_facturado.get(p.pk, CERO) for p in pedidos}
 
 
 def que_cuentan(pedidos) -> dict[int, list[Comprobante]]:

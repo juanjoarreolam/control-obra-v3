@@ -201,9 +201,9 @@ def g(archivos_en_memoria):
 
 
 def _ver(client, quien, empresa, **pedido) -> str:
-    """La bandeja de `empresa` como la ve `quien` (200)."""
+    """La bandeja de `empresa` como la ve `quien` (200), en «Por ligar» si no pide otra pestaña."""
     client.force_login(quien)
-    respuesta = client.get(reverse(URL), {"empresa": empresa.pk, **pedido})
+    respuesta = client.get(reverse(URL), {"empresa": empresa.pk, "pestana": "por_ligar", **pedido})
     assert respuesta.status_code == 200
     return respuesta.text
 
@@ -368,7 +368,7 @@ def _empresas(html: str) -> dict[str, str]:
     return {clave: _texto(elemento(html, f"[data-empresa={clave}]")) for clave in ("ALF", "BET")}
 
 
-PESTANAS = ("por_ligar", "ligadas", "no_son_de_pedido", "egresos_y_pagos")
+PESTANAS = ("pedidos_por_facturar", "por_ligar", "ligadas", "no_son_de_pedido", "egresos_y_pagos")
 
 
 def _cuentas(html: str) -> list[str]:
@@ -394,10 +394,12 @@ def test_el_selector_de_empresas_cuenta_las_por_ligar_que_ve_cada_quien(client, 
 
 def test_cada_pestana_cuenta_lo_que_ve_cada_quien(client, g):
     esperadas = {
-        g.lucia: ["1", "1", "0", "1"],
-        g.mateo: ["1", "0", "1", "2"],
-        g.elena: ["2", "1", "1", "3"],
-        g.irene: ["3", "1", "1", "3"],
+        # Pedidos por facturar: el ALF-1, de Torre Norte, para quien liga ahí; el ALF-3, de Plaza
+        # Oriente, solo para Irene. El ALF-2 de Casa Pino se canceló.
+        g.lucia: ["1", "1", "1", "0", "1"],
+        g.mateo: ["0", "1", "0", "1", "2"],
+        g.elena: ["1", "2", "1", "1", "3"],
+        g.irene: ["2", "3", "1", "1", "3"],
     }
     for quien, cuentas in esperadas.items():
         assert _cuentas(_ver(client, quien, g.alfa)) == cuentas, quien
