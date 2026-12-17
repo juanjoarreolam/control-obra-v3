@@ -8,8 +8,11 @@ liga nada. Marca «no es de pedido» y regresa a por ligar quien liga en alguna 
 no desliga: enlaza a la pantalla «Ligar facturas al pedido» de su pedido, a quien la abre.
 «Saltar» es una liga a la siguiente que espera: no cambia nada.
 «Pedidos por facturar» va en dos columnas, como «Por ligar»: la lista de pedidos, por el número
-de su folio, y el pedido elegido (`?pedido=`), con su encabezado compacto y sus ligadas
-(`_lado_derecho`). Lo abre quien abre la bandeja y «Ligar facturas al pedido» en la obra del
+de su folio, y el pedido elegido (`?pedido=`), con su encabezado compacto, sus facturas por ligar
+(las candidatas de hoy en el orden de hoy, de corrido, cada una con su casilla y «Ver sus
+conceptos») y sus ligadas (`_lado_derecho`). La selección (`marcada`, `desplegada` y
+`resaltada`) va en la dirección; sin JavaScript, «Comparar las marcadas» vuelve a la pestaña con
+ella. Lo abre quien abre la bandeja y «Ligar facturas al pedido» en la obra del
 pedido; lo usa completo quien liga ahí, y los demás, para comparar, sin Desligar. Uno de otra
 empresa, que no está emitido ni cerrado o que quien mira no ve, 404. Desligar desde ahí vuelve a
 la pestaña, con el pedido elegido.
@@ -229,8 +232,14 @@ def _pestana_de_pedidos(
         pk = filas[0].pedido.pk
     else:
         return contexto
-    pedido = _pedido_elegido(quien, empresa, pk)
-    lado = _lado_derecho(quien, pedido, proveedor)
+    pedido = _pedido_elegido(quien, pk, empresa)
+    lado = _lado_derecho(
+        quien,
+        pedido,
+        proveedor,
+        _Seleccion.enviada(pedida).sin_todas(),
+        resaltada=enviados.entero(pedida.get("resaltada")),
+    )
     en_la_lista = any(f.pedido.pk == pedido.pk for f in filas)
     contexto |= lado | {
         "pedido_elegido": pedido,
@@ -244,26 +253,34 @@ def _pestana_de_pedidos(
     return contexto
 
 
-def _pedido_elegido(quien, empresa: Empresa, pk: int) -> Pedido:
-    """El pedido de `pk`, emitido o cerrado, de `empresa` (la de la pestaña), con lo que pinta
-    el lado derecho precargado. 404 si no lo hay o si quien mira no abre «Ligar facturas al
-    pedido» en su obra (`acceso.LIGAR_AL_PEDIDO`): no lo ve, como `?factura=` con una que no
-    ve."""
-    pedido = get_object_or_404(
-        Pedido.objects.select_related("obra", "proveedor", "empresa")
-        .prefetch_related("renglones")
-        .filter(empresa=empresa, estado__in=facturas.PEDIDOS_QUE_SE_LIGAN),
-        pk=pk,
+def _pedido_elegido(quien, pk: int, empresa: Empresa | None = None) -> Pedido:
+    """El pedido de `pk`, emitido o cerrado, de `empresa` (la de la pestaña; sin ella, de la
+    suya), con lo que pinta el lado derecho precargado. 404 si no lo hay o si quien mira no abre
+    «Ligar facturas al pedido» en su obra (`acceso.LIGAR_AL_PEDIDO`): no lo ve, como
+    `?factura=` con una que no ve."""
+    pedidos = Pedido.objects.select_related("obra", "proveedor", "empresa").prefetch_related(
+        "renglones"
     )
+    if empresa is not None:
+        pedidos = pedidos.filter(empresa=empresa)
+    pedido = get_object_or_404(pedidos.filter(estado__in=facturas.PEDIDOS_QUE_SE_LIGAN), pk=pk)
     if not acceso.LIGAR_AL_PEDIDO.abre(quien, pedido.obra):
         raise Http404
     return pedido
 
 
-def _lado_derecho(quien, pedido: Pedido, proveedor: Proveedor | None) -> dict:
+def _lado_derecho(
+    quien,
+    pedido: Pedido,
+    proveedor: Proveedor | None,
+    seleccion: "_Seleccion | None" = None,
+    *,
+    resaltada: int | None = None,
+) -> dict:
     """Lo que pinta el lado derecho de la pestaña con `pedido` elegido
-    (`compras/_pedido_elegido.html`): el lugar del mensaje, el encabezado compacto y las ligadas.
-    Lo abre quien abre la bandeja y «Ligar facturas al pedido» en la obra del pedido; desliga
+    (`compras/_pedido_elegido.html`): el lugar del mensaje, el encabezado compacto, las facturas
+    por ligar (`_facturas_por_ligar`, con `seleccion` y `resaltada`) y las ligadas. Lo abre
+    quien abre la bandeja y «Ligar facturas al pedido» en la obra del pedido; desliga
     (`desliga`) solo quien liga en ella. Los montos del pedido (`cuadre`, `se_emitio`) solo
     llegan a quien ve costos en su obra; las ligadas, con sus importes, a todos los que lo abren.
     Las otras ligadas del proveedor enlazan a su pedido en la pestaña, con el filtro de
@@ -290,17 +307,100 @@ def _lado_derecho(quien, pedido: Pedido, proveedor: Proveedor | None) -> dict:
         "ligadas": ligadas,
         "con_su_aviso": [(f, al_desligar.get(f.pk)) for f in ligadas],
         "ahora": timezone.now(),
+    } | _facturas_por_ligar(
+        quien,
+        pedido,
+        proveedor,
+        seleccion or _Seleccion(),
+        resaltada=resaltada,
+        ve_costos=ve_costos,
+    )
+
+
+@dataclass(frozen=True)
+class _PorLigar:
+    """Una factura por ligar del pedido elegido en la pestaña: si va marcada, desplegada y
+    resaltada, la dirección que la despliega o la pliega sin tocar lo demás de la selección
+    (`alternar`) y, si va marcada y ya no se liga, por qué (`facturas.ya_no_se_liga`, o "").
+    Marcar no la despliega."""
+
+    factura: Comprobante
+    marcada: bool
+    desplegada: bool
+    resaltada: bool
+    alternar: str
+    ya_no_se_liga: str
+
+
+def _facturas_por_ligar(
+    quien,
+    pedido: Pedido,
+    proveedor: Proveedor | None,
+    seleccion: "_Seleccion",
+    *,
+    resaltada: int | None,
+    ve_costos: bool,
+) -> dict:
+    """Las facturas por ligar del lado derecho (`por_ligar`): las candidatas de hoy
+    (`facturas.candidatas`, con las marcadas aunque ya no cuenten), en el orden de hoy, de
+    corrido (`facturas.en_tres_tramos`, sin los rótulos de sus tramos). La cercanía a la falta
+    por facturar entra al orden solo con `ve_costos`. Con lo de la selección que el formulario
+    de las casillas lleva en campos ocultos (`desplegadas` y `resaltada`, solo de las
+    candidatas). Consultas fijas, sean cuantas sean las candidatas, las marcadas y las
+    desplegadas."""
+    tramos = facturas.en_tres_tramos(
+        pedido, facturas.candidatas(quien, pedido, seleccion.marcadas), con_la_falta=ve_costos
+    )
+    candidatas = [c.factura for c in tramos.todas]
+    en_pantalla = _SeleccionEnPantalla.de(candidatas, seleccion)
+    if resaltada not in {f.pk for f in candidatas}:
+        resaltada = None
+
+    def alternar(f: Comprobante) -> str:
+        pares = _pares_en_la_pestana(candidatas, seleccion.alternando(f.pk), resaltada)
+        return _en_la_pestana(pedido, proveedor, pares, ancla=f"candidata-{f.pk}")
+
+    return {
+        "por_ligar": [
+            _PorLigar(
+                factura=f,
+                marcada=f.pk in seleccion.marcadas,
+                desplegada=f.pk in seleccion.desplegadas,
+                resaltada=f.pk == resaltada,
+                alternar=alternar(f),
+                ya_no_se_liga=en_pantalla.ya_no_se_ligan.get(f.pk, ""),
+            )
+            for f in candidatas
+        ],
+        "desplegadas": [f.pk for f in candidatas if f.pk in seleccion.desplegadas],
+        "resaltada": resaltada,
     }
 
 
-def _en_la_pestana(pedido: Pedido, proveedor: Proveedor | None = None) -> str:
-    """«Pedidos por facturar» de la empresa de `pedido`, con él elegido y el filtro de
-    `proveedor` (sin él, de todos)."""
+def _pares_en_la_pestana(
+    candidatas: Iterable[Comprobante], seleccion: "_Seleccion", resaltada: int | None
+) -> list[tuple[str, object]]:
+    """Los pares de la selección en la dirección de la pestaña: las marcadas y las desplegadas
+    (solo de `candidatas`, en su orden) y la resaltada."""
+    pares = seleccion.pares(candidatas)
+    return [*pares, ("resaltada", resaltada)] if resaltada is not None else pares
+
+
+def _en_la_pestana(
+    pedido: Pedido,
+    proveedor: Proveedor | None = None,
+    pares: Iterable[tuple[str, object]] = (),
+    *,
+    ancla: str = "detalle",
+) -> str:
+    """«Pedidos por facturar» de la empresa de `pedido`, con él elegido, el filtro de
+    `proveedor` (sin él, de todos), la selección de `pares` y su `ancla`."""
     url = (
         f"{reverse('compras:facturas')}?empresa={pedido.empresa_id}"
         f"&pestana={bandeja_de_facturas.PEDIDOS_POR_FACTURAR.clave}&pedido={pedido.pk}"
     )
-    return url + _con_el_proveedor(proveedor) + "#detalle"
+    seleccion = urlencode(list(pares))
+    return url + _con_el_proveedor(proveedor) + (f"&{seleccion}" if seleccion else "") + f"#{ancla}"
 
 
 @dataclass(frozen=True)
@@ -331,6 +431,10 @@ class _Seleccion:
     def con_todas(self) -> "_Seleccion":
         """La misma, con todas las líneas a la vista."""
         return replace(self, todas=True)
+
+    def sin_todas(self) -> "_Seleccion":
+        """La misma, sin `lineas=todas`: la pestaña no la lleva."""
+        return replace(self, todas=False)
 
     def pares(self, candidatas: Iterable[Comprobante]) -> list[tuple[str, object]]:
         """Los pares de su dirección, solo de `candidatas` y en su orden; con `todas`, también
@@ -895,12 +999,37 @@ def comparar_las_marcadas(request, pk):
     dirección, y nada más: ahí se repinta con la suma de lo marcado, el botón y la comparación por
     línea. Es lo que da la suma sin JavaScript. No registra ni consulta nada. Va por POST porque el
     formulario de las casillas lleva sus tokens, que no viajan en una dirección. La pulsa quien
-    liga en la obra del pedido; a quien solo la ve, 403."""
+    liga en la obra del pedido; a quien solo la ve, 403. Desde «Pedidos por facturar»
+    (`volver=bandeja`), vuelve a la pestaña (`_comparar_en_la_pestana`)."""
+    if request.POST.get("volver") == "bandeja":
+        return _comparar_en_la_pestana(request, pk)
     quien = request.user
     pedido, _ = _pedido_que_se_liga(quien, pk, envia=True)
     seleccion = _Seleccion.enviada(request.POST)
     candidatas = facturas.candidatas_sin_conceptos(quien, pedido, seleccion.marcadas)
     return redirect(_con_la_seleccion(pedido, candidatas, seleccion))
+
+
+def _comparar_en_la_pestana(request, pk):
+    """«Comparar las marcadas» de «Pedidos por facturar»: vuelve a la pestaña con el pedido
+    elegido, el filtro por proveedor con que se pulsó (`proveedor`) y la selección que envió el
+    formulario de las casillas (`marcada`, `desplegada` y `resaltada`, solo de las
+    candidatas). Sin JavaScript, es lo que lleva lo marcado a la dirección. La pulsa quien abre
+    el lado derecho del pedido, también quien solo compara: 403 a quien no abre la bandeja, 404 si
+    no ve el pedido (`_pedido_elegido`). No registra ni consulta nada."""
+    quien = request.user
+    acceso.FACTURAS.exigir_en_alguna(quien)
+    pedido = _pedido_elegido(quien, pk)
+    seleccion = _Seleccion.enviada(request.POST).sin_todas()
+    candidatas = facturas.candidatas_sin_conceptos(quien, pedido, seleccion.marcadas)
+    resaltada = enviados.entero(request.POST.get("resaltada"))
+    if resaltada not in {f.pk for f in candidatas}:
+        resaltada = None
+    del_selector = bandeja_de_facturas.proveedores_de(quien, pedido.empresa)
+    proveedor = _proveedor_pedido(del_selector, request.POST.get("proveedor"))
+    return redirect(
+        _en_la_pestana(pedido, proveedor, _pares_en_la_pestana(candidatas, seleccion, resaltada))
+    )
 
 
 @require_POST
