@@ -4,10 +4,10 @@ completo: control de obra y contabilidad abren el reporte, pero de los tres solo
 
 La misma obra de `test_costo`:
 
-    bolsa, en `(%)mo`                374.40288
+    bolsa, en `(%)mo`                374.40288     su total, al centavo: 374.40
     presupuesto sin ella          53,317.3332   materiales 40,837.2372, mano de obra 12,480.096
-    presupuesto con ella          53,691.73608
-    total de Opus                 53,690.40     Opus redondea cada concepto: -1.33608
+    presupuesto con ella          53,691.7332   con la bolsa al centavo (la explosión: 53,691.73608)
+    total de Opus                 53,690.40     Opus redondea cada concepto: -1.3332
 
 Y `con_bolsa`, en la semana de la obra que empieza en lunes:
 
@@ -67,7 +67,7 @@ MARTES_6 = datetime.date(2026, 10, 6)
 LA_BOLSA = D("374.40")
 RECIBIDO = D("137.35")
 PRESUPUESTO_SIN_ELLA = D("53317.33")
-PRESUPUESTO_CON_ELLA = D("53691.74")
+PRESUPUESTO_CON_ELLA = D("53691.73")
 REAL_SIN_ELLA = D("8000.00")
 REAL_CON_ELLA = D("8137.35")
 TOTAL_DE_OPUS = D("53690.40")
@@ -316,7 +316,7 @@ def test_sin_ver_la_bolsa_el_reporte_no_trae_con_que_deducirla(con_bolsa):
     completo = costo.de_la_obra(con_bolsa.obra, HOY, con_bolsa=True)
     sin_ella = costo.de_la_obra(con_bolsa.obra, HOY, con_bolsa=False)
 
-    assert completo.redondeo_de_opus == D("-1.33608")
+    assert completo.redondeo_de_opus == D("-1.3332")
     assert sin_ella.importe_de_opus is None
     assert sin_ella.redondeo_de_opus is None
 
@@ -361,9 +361,9 @@ def test_sin_ver_la_bolsa_el_de_costo_es_el_real_sin_ella_entre_el_total_sin_ell
     completo = costo.por_semana(con_bolsa.obra, HOY, con_bolsa=True)
     sin_ella = costo.por_semana(con_bolsa.obra, HOY, con_bolsa=False)
 
-    assert completo.presupuesto == D("53691.73608")
+    assert completo.presupuesto == D("53691.7332")
     assert sin_ella.presupuesto == D("53317.3332")
-    assert completo.filas[-1].de_costo == D("8137.35") * 100 / D("53691.73608")
+    assert completo.filas[-1].de_costo == D("8137.35") * 100 / D("53691.7332")
     assert sin_ella.filas[-1].de_costo == D("8000") * 100 / D("53317.3332")
 
 

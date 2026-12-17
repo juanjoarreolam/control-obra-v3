@@ -8,8 +8,8 @@ Las obras de `test_costo`: la armada al martes 20 oct para la vista de la obra y
 de `test_costo_por_semana` para la vista por semana, las dos con su fecha de corte el 1 oct y
 semanas que empiezan en lunes. Sin indirectos:
 
-- la armada tiene, con la bolsa, presupuesto total $53,691.73608, ganado $7,773.1111 y real
-  $15,375.00; sin ella, presupuesto $53,317.3332 y real $15,255.00;
+- la armada tiene, con la bolsa al centavo, presupuesto total $53,691.7332, ganado $7,773.1111 y
+  real $15,375.00; sin ella, presupuesto $53,317.3332 y real $15,255.00;
 - la de por semanas acumula $13,175.00 con la bolsa y $13,055.00 sin ella.
 
 `_cargar` les pone el % de indirectos en 6.03 (el total de la bolsa, $3,215.04) y estos cargos. Un
@@ -214,7 +214,7 @@ def test_con_la_bolsa_su_presupuesto_entra_al_total_y_el_ganado_es_el_mismo(carg
 
     total = reporte.total
     assert (total.presupuesto, total.ganado, total.real, total.diferencia) == (
-        D("56906.77608"),
+        D("56906.7732"),
         D("7773.1111"),
         D("18345.50"),
         D("10572.3889"),
@@ -232,8 +232,8 @@ def test_sin_la_bolsa_su_presupuesto_tambien_entra_al_total(cargada):
 def test_el_redondeo_de_opus_no_cuenta_los_indirectos(cargada):
     reporte = costo.de_la_obra(cargada.obra, HOY, con_bolsa=True)
 
-    # Restándole el presupuesto total con los indirectos daría -3,216.37608.
-    assert (reporte.importe_de_opus, reporte.redondeo_de_opus) == (D("53690.40"), D("-1.33608"))
+    # Restándole el presupuesto total con los indirectos daría -3,216.3732.
+    assert (reporte.importe_de_opus, reporte.redondeo_de_opus) == (D("53690.40"), D("-1.3332"))
 
 
 def test_al_0_por_ciento_y_sin_nada_cargado_no_hay_renglon(armada):
@@ -447,8 +447,8 @@ def test_la_ultima_fila_acumula_lo_mismo_que_la_vista_de_la_obra(
 def test_con_la_bolsa_el_de_costo_divide_entre_el_total_mas_los_indirectos(por_semanas_cargada):
     reporte = costo.por_semana(por_semanas_cargada.obra, HOY, con_bolsa=True)
 
-    assert reporte.presupuesto == D("56906.77608")
-    # $16,145.50 entre $56,906.77608; sin sumar los indirectos al divisor daría 30.0707.
+    assert reporte.presupuesto == D("56906.7732")
+    # $16,145.50 entre $56,906.7732; sin sumar los indirectos al divisor daría 30.0707.
     assert round(reporte.filas[-1].de_costo, 4) == D("28.3718")
 
 
@@ -571,8 +571,8 @@ def test_las_notas_de_la_vista_por_semana_nombran_los_indirectos(client, por_sem
     assert "la nómina previa ($3,000.00)" in antes  # control: lo que ya nombraba
     porcentajes = texto(elemento(html, "[data-base-de-los-porcentajes]"))
     assert (
-        "El % de costo es el real entre el presupuesto total de la versión vigente más la bolsa "
-        "de indirectos, $56,906.78."
+        "El % de costo es el real entre el presupuesto total de la versión vigente con la bolsa de "
+        "la obra al centavo más la bolsa de indirectos, $56,906.77."
     ) in porcentajes
 
 
@@ -584,5 +584,9 @@ def test_a_quien_no_ve_la_bolsa_el_de_costo_tambien_dice_que_suma_los_indirectos
     html = _pantalla(client, contabilidad, "reportes:semanas", obra)
 
     porcentajes = texto(elemento(html, "[data-base-de-los-porcentajes]"))
-    assert "más la bolsa de indirectos, $56,532.37." in porcentajes
+    assert (
+        "El % de costo es el real entre el presupuesto total de la versión vigente más la bolsa "
+        "de indirectos, $56,532.37."
+    ) in porcentajes
     assert "sin la bolsa" not in porcentajes  # control: no nombra la de la obra
+    assert "con la bolsa de la obra al centavo" not in porcentajes

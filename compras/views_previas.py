@@ -140,8 +140,8 @@ def _captura(request, obra, elegida: CompraPrevia | None):
         retirada = elegida.partida
     # La que se corrige, si sigue en su insumo.
     capturada = elegida if elegida and elegida.insumo_id == insumo.pk else None
-    formulario = FormularioDeCompraPreviaNueva if nueva else FormularioDeCompraPrevia
-    form = formulario(
+    clase_de_form = FormularioDeCompraPreviaNueva if nueva else FormularioDeCompraPrevia
+    form = clase_de_form(
         request.POST or None,
         insumo=insumo,
         unidades=catalogo.unidades.get(insumo.pk, []),

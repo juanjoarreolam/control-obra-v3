@@ -41,12 +41,14 @@ equipo con costo horario y flete; aquí también cualquier otro, para que los to
 Opus). Los insumos en `(%)mo` no son de ninguna partida: son la bolsa.
 
 **Presupuesto**, de las partidas de control vigentes: la suma de su explosión de cada tipo
-(`presupuesto.vigente.explosion_por_partida`). La bolsa es su total (`compras.bolsa`) y lo que
-no cubre ninguna partida, el resto de la explosión de los presupuestos vigentes sin `(%)mo`. El
-total es la explosión entera más los indirectos: el total de la bolsa de indirectos
-(`pagos.bolsa_de_indirectos`, el % de la obra sobre su importe de Opus sin la bolsa de la obra).
-El de Opus (`vigente.importe_de_opus`, la suma de sus conceptos) puede diferir de la explosión
-por centavos, porque Opus redondea cada concepto: `redondeo_de_opus` lo dice, sin los
+(`presupuesto.vigente.explosion_por_partida`). La bolsa es su total, al centavo (`compras.bolsa`,
+el de su pantalla), y lo que no cubre ninguna partida, el resto de la explosión de los
+presupuestos vigentes sin `(%)mo`. El total es la explosión sin `(%)mo`, más el total de la
+bolsa al centavo y los indirectos: el total de la bolsa de indirectos (`pagos.bolsa_de_indirectos`,
+el % de la obra sobre su importe de Opus sin la bolsa de la obra). Difiere de la explosión entera
+(la del visor del presupuesto) en lo que redondea la bolsa. El de Opus
+(`vigente.importe_de_opus`, la suma de sus conceptos) puede diferir por centavos de la explosión
+con la bolsa al centavo, porque Opus redondea cada concepto: `redondeo_de_opus` lo dice, sin los
 indirectos, que no son de Opus.
 
 **Presupuesto ganado** de cada tipo: el de cada partida vigente en su lote por su paso a esa
@@ -60,12 +62,14 @@ previas con partida; mano de obra, la nómina previa y las semanales hasta la se
 y las cuotas de mano de obra de los meses cuyo último día no pasa de `al` (`nomina`; cubren
 también a las cuadrillas de los destajos y no son todo el factor de salario real: faltan las
 prestaciones); subcontrato, lo devengado por los contratistas desde el paso base más lo que ya
-traían estimado a la fecha de alta (`subcontratos.devengado`); la bolsa, lo recibido de ella
-(`compras.recepciones.valuado`); los indirectos, lo cargado a su bolsa (lo recibido de los
-artículos de indirectos por su recepción y los gastos indirectos por su fecha, sin IVA:
-`bolsa_de_indirectos.cargado_al`); y, sin partida de control, el consumo sin partida: el faltante
-del inventario inicial (la imputación vacía del libro) y las compras previas que no la llevan. El
-renglón de los indirectos sale si el % es mayor que cero o si hay algo cargado.
+traían estimado a la fecha de alta (`subcontratos.devengado`); la bolsa, lo recibido de ella al
+centavo, como lo pedido (`compras.recepciones.valuado`: por renglón del pedido, su cantidad neta
+por su precio); los indirectos, lo cargado a su bolsa (lo recibido de los artículos de indirectos
+por su recepción, al centavo como el de la bolsa, y los gastos indirectos por su fecha, sin IVA:
+`bolsa_de_indirectos.cargado_al`), al centavo para todos, vean o no la bolsa; y, sin partida de
+control, el consumo sin partida: el faltante del inventario inicial (la imputación vacía del
+libro) y las compras previas que no la llevan. El renglón de los indirectos sale si el % es mayor
+que cero o si hay algo cargado.
 Las compras previas y la nómina previa cuentan si su fecha no pasa de `al`, y las compras previas
 sin lo que de ellas seguía en el almacén al hacer el inventario inicial: el sobrante de cada
 insumo, desde el día en que se registró, al importe con que entró y hasta lo comprado, repartido
@@ -94,11 +98,14 @@ aunque sea anterior a la de la fecha de corte de la obra. El % físico lleva la 
 (`vigente.importes_del_fisico`): el ganado entre el importe de las partidas, sin la bolsa, y lo que
 no entra se avisa. Es la única cifra que junta la vivienda y la urbanización, y se rotula como de la
 obra (ADR 0024). El % de costo es el real entre el presupuesto total (el de la vista de la obra, con
-la bolsa y los indirectos), porque el real sí los incluye. Las cuotas de mano de obra de un mes caen
-en la semana de su último día, y las de un mes que terminó antes de la fecha de corte, en lo de
-antes de la app; los gastos indirectos, en la semana de su fecha, y los de antes de la fecha de
-corte, en lo de antes de la app; lo recibido de los artículos de indirectos, en la semana de su
-recepción, como lo de la bolsa.
+la bolsa al centavo y los indirectos), porque el real sí los incluye. Las cuotas de mano de obra de
+un mes caen en la semana de su último día, y las de un mes que terminó antes de la fecha de corte,
+en lo de antes de la app; los gastos indirectos, en la semana de su fecha, y los de antes de la
+fecha de corte, en lo de antes de la app; lo recibido de los artículos de indirectos, en la semana
+de su recepción, como lo de la bolsa. Lo recibido de una semana, de la bolsa o de indirectos, es
+el de la regla del reporte de la bolsa: su acumulado al centavo al fin de la semana menos el de la
+semana anterior, así que las semanas suman lo de la vista de la obra y una puede diferir un
+centavo de su cantidad por el precio.
 
 **Quien no ve la bolsa** (`con_bolsa=False`: la pantalla lo pregunta a `reportes.acceso`) lee la
 vista de la obra y la de por semana sin ella: sin su renglón, con el presupuesto total y el real
@@ -264,8 +271,8 @@ class DeLaObra:
 
     @property
     def redondeo_de_opus(self) -> Decimal | None:
-        """Lo que el total de Opus difiere de su explosión (la suma de los renglones sin los
-        indirectos, que no son de Opus); None sin ese total."""
+        """Lo que el total de Opus difiere de la suma de los renglones sin los indirectos, que no
+        son de Opus: su explosión con la bolsa al centavo. None sin ese total."""
         if self.importe_de_opus is None:
             return None
         de_los_indirectos = self.indirectos.presupuesto if self.indirectos else CERO
@@ -292,7 +299,7 @@ def de_la_obra(obra: Obra, al: datetime.date, *, con_bolsa: bool) -> DeLaObra:
     """`con_bolsa=False`, a quien no la ve: sin su renglón, así que el total va sin ella, y sin el
     total de Opus, que la trae."""
     presupuesto, ganado = _presupuesto_y_ganado(obra, al)
-    explotado = _explosion(obra, con_porcentaje=False)
+    explotado, _ = _explosion(obra)
 
     consumo, faltante_inicial = _consumo(obra, al=al)
     compras_previas = previas.importes(obra, al)
@@ -635,7 +642,7 @@ class DeLaSemana:
     """Una fila de la vista por semana: lo ganado y lo real de la semana (o de antes de la app,
     con `semana` None), los acumulados hasta ella y sus porcentajes: `fisico`, el ganado entre el
     importe de las partidas (el de Avance; None sin importe), y `de_costo`, el real entre el
-    presupuesto total más la bolsa de indirectos."""
+    presupuesto total (`PorSemana.presupuesto`)."""
 
     semana: semanas.Semana | None
     ganado: Decimal
@@ -654,7 +661,8 @@ class DeLaSemana:
 class PorSemana:
     obra: Obra
     al: datetime.date
-    # El total de los presupuestos vigentes más la bolsa de indirectos: el de la vista de la obra.
+    # El de la vista de la obra: la explosión de los presupuestos vigentes sin `(%)mo`, más el
+    # total de la bolsa al centavo (a quien la ve) y la bolsa de indirectos.
     presupuesto: Decimal
     # El total de la bolsa de indirectos, ya en `presupuesto`; None si la vista de la obra no
     # lleva su renglón (el % en cero y nada cargado), y `notas.por_semana` no la nombra.
@@ -677,7 +685,9 @@ def por_semana(obra: Obra, al: datetime.date, *, con_bolsa: bool) -> PorSemana:
     fecha de corte) y los gastos indirectos por su fecha (los de antes de la fecha de corte van a lo
     de antes de la app). Lo de antes de la app entra a los acumulados y a ninguna semana; la última
     fila acumula lo mismo que la vista de la obra al mismo día. El % de costo divide entre el
-    presupuesto total más la bolsa de indirectos, como el total de la vista de la obra.
+    presupuesto total de la vista de la obra: la explosión sin `(%)mo`, más el total de la bolsa
+    al centavo, leído de la misma explosión y sin lo comprometido (`bolsa.total_de`), y la bolsa
+    de indirectos.
 
     `con_bolsa=False`, a quien no la ve: el real, sin lo recibido de ella, que tampoco abre
     semana, y el presupuesto total sin ella; los indirectos y el % físico no cambian."""
@@ -728,7 +738,8 @@ def por_semana(obra: Obra, al: datetime.date, *, con_bolsa: bool) -> PorSemana:
     )
     de_indirectos = _indirectos(obra, cargado, con_bolsa=con_bolsa)
     indirectos = de_indirectos.presupuesto if de_indirectos else None
-    total = _explosion(obra, con_porcentaje=con_bolsa) + (indirectos or CERO)
+    sin_la_bolsa, de_la_bolsa = _explosion(obra)
+    total = sin_la_bolsa + (de_la_bolsa if con_bolsa else CERO) + (indirectos or CERO)
     de_las_partidas = sum(entran.values(), CERO)
     filas = []
 
@@ -930,18 +941,17 @@ def _presupuesto_y_ganado(
     return presupuesto, ganado
 
 
-def _explosion(obra, *, con_porcentaje: bool) -> Decimal:
-    """El importe explotado de los presupuestos vigentes enteros, con o sin lo que va en
-    `(%)mo`."""
-    return sum(
-        (
-            explotado.importe
-            for presupuesto in vigente.presupuestos(obra)
-            for explotado in vigente.explosion_del_presupuesto(presupuesto)
-            if con_porcentaje or not explotado.insumo.es_porcentaje
-        ),
-        CERO,
-    )
+def _explosion(obra) -> tuple[Decimal, Decimal]:
+    """De la explosión de los presupuestos vigentes enteros, leída una vez: su importe sin lo que
+    va en `(%)mo` y el total de la bolsa al centavo (`bolsa.total_de`, sin leer lo comprometido
+    ni explotar otra vez)."""
+    explotados = [
+        explotado
+        for presupuesto in vigente.presupuestos(obra)
+        for explotado in vigente.explosion_del_presupuesto(presupuesto)
+    ]
+    sin_la_bolsa = sum((e.importe for e in explotados if not e.insumo.es_porcentaje), CERO)
+    return sin_la_bolsa, bolsa.total_de(explotados)
 
 
 def _nomina(obra, al) -> Nomina:

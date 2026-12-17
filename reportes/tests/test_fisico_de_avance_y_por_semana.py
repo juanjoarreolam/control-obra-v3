@@ -2,15 +2,16 @@
 «% físico» en `CONTEXT.md`): el importe de Opus de cada partida, sin la bolsa, por su paso, entre
 ese mismo importe. En una obra solo de vivienda es la misma cifra; con urbanización, Avance las lee
 aparte y «Por semana» las junta, rotulada como de la obra (#429, ADR 0024). El % de costo sigue
-siendo real entre la explosión entera.
+siendo real entre el presupuesto total: la explosión sin `(%)mo` más la bolsa al centavo.
 
 Sin `(%)mo`, Muros 4,440 y Cimentación 13,332.4444 en cada edificio; con ella, 4,536 y 13,360.80.
 `distintas` deja la Cimentación del Edificio 3 sin partida, así que:
 
     importe de las partidas  3 × 4,440 + 2 × 13,332.4444 = 39,984.8888
     sin partida              13,332.4444
-    bolsa                    374.40288
+    bolsa                    374.40288, al centavo 374.40
     explosión entera         53,691.73608
+    presupuesto total        53,691.7332    con la bolsa al centavo
 """
 
 import datetime
@@ -42,12 +43,12 @@ pytestmark = pytest.mark.django_db
 
 _hoy = base._hoy
 
-EXPLOSION_ENTERA = D("53691.73608")
+PRESUPUESTO_TOTAL = D("53691.7332")
 DIA_DE_LA_PREVIA = datetime.date(2026, 9, 30)
 BASE_DE_LOS_PORCENTAJES = (
     "El % físico de la obra es el ganado entre el importe de las partidas de control, sin la "
     "bolsa, $39,984.89: la misma cuenta de Avance. El % de costo es el real entre el presupuesto "
-    "total de la versión vigente, $53,691.74."
+    "total de la versión vigente con la bolsa de la obra al centavo, $53,691.73."
 )
 
 
@@ -173,12 +174,12 @@ def con_nomina(distintas):
     return distintas
 
 
-def test_el_de_costo_sigue_siendo_real_entre_la_explosion_entera(client, con_nomina):
+def test_el_de_costo_sigue_siendo_real_entre_el_presupuesto_total(client, con_nomina):
     reporte = costo.por_semana(con_nomina.obra, base.HOY, con_bolsa=True)
 
     ultima = reporte.filas[-1]
-    assert reporte.presupuesto == EXPLOSION_ENTERA
-    assert ultima.de_costo == D("3000") * 100 / EXPLOSION_ENTERA  # 5.6 %, no 7.5 % de las partidas
+    assert reporte.presupuesto == PRESUPUESTO_TOTAL
+    assert ultima.de_costo == D("3000") * 100 / PRESUPUESTO_TOTAL  # 5.6 %, no 7.5 % de las partidas
     # Control: en la misma fila, el físico sí va entre el importe de las partidas.
     assert ultima.fisico == D("12213.1111") * 100 / D("39984.8888")
     client.force_login(con_nomina.direccion)
@@ -222,7 +223,7 @@ def test_sin_nada_fuera_por_semana_no_avisa(client):
     assert not [nota for nota in _notas_del_excel(client, g) if "no entra" in nota]
     # Control: sus notas sí salen, con la base de cada porcentaje.
     assert "$53,317.33" in elemento(html, "[data-base-de-los-porcentajes]")  # sin la bolsa
-    assert "$53,691.74" in elemento(html, "[data-base-de-los-porcentajes]")  # la explosión entera
+    assert "$53,691.73" in elemento(html, "[data-base-de-los-porcentajes]")  # con la bolsa
 
 
 # Una partida vigente que una versión dejó fuera de los lotes (`arriba_de_los_lotes`).
@@ -241,8 +242,8 @@ def test_publicar_la_version_que_la_deja_fuera_no_baja_el_porcentaje(client, arc
     # Con ella abajo y sin su ganado arriba, el reporte caía a 37.5 %.
     assert _de_avance(client, g) == "50 %"
     assert _fisico_de_por_semana(client, g) == "50.0 %"
-    # Control: la de costo sigue contra la explosión entera, que no cambió.
-    assert costo.por_semana(g.obra, base.HOY, con_bolsa=True).presupuesto == EXPLOSION_ENTERA
+    # Control: la de costo sigue contra el presupuesto total, que no cambió.
+    assert costo.por_semana(g.obra, base.HOY, con_bolsa=True).presupuesto == PRESUPUESTO_TOTAL
 
 
 def test_vuelve_a_contar_con_su_avance_si_otra_version_la_devuelve_a_su_lote(

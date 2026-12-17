@@ -371,11 +371,13 @@ proveedores y las unidades de compra nuevas se dan de alta al cargar. No crean p
 ### Bolsa de la obra
 
 `compras.bolsa`: una bolsa por obra, sin partida ni lote. **Total** = importe explotado de los
-insumos en `(%)mo` de la raíz de cada presupuesto vigente (cambia solo al publicar);
+insumos en `(%)mo` de la raíz de cada presupuesto vigente, redondeado al centavo una sola vez con
+la mitad hacia arriba (cambia solo al publicar; `bolsa.total_de` lo saca de una explosión ya
+leída, sin leer lo comprometido);
 **comprometido** = suma de las fuentes de `bolsa.COMPROMETIDO` (`compras.comprometido` registra
 lo pedido);
-**disponible** = total − comprometido. Rebasarla no bloquea: `bolsa.avisar_si_rebasa` avisa a
-quienes emiten o autorizan pedidos.
+**disponible** = total − comprometido, al centavo: la bolsa está rebasada si es negativo. Rebasarla
+no bloquea: `bolsa.avisar_si_rebasa` avisa a quienes emiten o autorizan pedidos.
 
 El residente pide **artículos de la bolsa** en texto libre con unidad y cantidad (folio `B-n` por
 obra, en **Inicio → Bolsa de la obra**) sin ver ningún monto; siguen los estados de un renglón de
