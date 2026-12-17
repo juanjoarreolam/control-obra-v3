@@ -735,14 +735,16 @@ def revisar_estatus_de_las_marcadas(
     pedido: Pedido, marcadas: list[Comprobante]
 ) -> RevisionDeLasMarcadas:
     """`revisar_estatus`, para «Revisar estatus de las marcadas» de la pantalla de ligar de
-    `pedido`: primero las `marcadas` con su cadena de sustituciones (`cuadre.cadena`); después
+    `pedido`: primero las `marcadas` con sus cadenas de sustituciones (`cuadre.cadenas`); después
     los egresos que empezarían a restar del pedido con cada marcada sola o con todas juntas
     (`cuadre.como_quedarian`: los que nombran sus filas o la suma) y, de cada uno, los que van
     después de él en su cadena (`lo_siguen`). Cada grupo por fecha de emisión, y nada más: ni las
-    ligadas ni otros egresos. Como `revisar_estatus`, fuera de una transacción y sin candados."""
+    ligadas ni otros egresos. Como `revisar_estatus`, fuera de una transacción y sin candados.
+    Lee en un número fijo de consultas, sean cuantas sean las marcadas; cada respuesta del SAT se
+    guarda en la suya (`revisar_estatus`)."""
     if not marcadas:
         return RevisionDeLasMarcadas(0, 0, cambiaron_las_cifras=False)
-    primero = {f.pk for m in marcadas for f in [m, *cuadre.cadena(m)]}
+    primero = {f.pk for f in [*marcadas, *cuadre.cadenas(marcadas)]}
     supuestos = [cuadre.Supuesto(pedido, {m}) for m in marcadas]
     supuestos.append(cuadre.Supuesto(pedido, marcadas))
     egresos = [
