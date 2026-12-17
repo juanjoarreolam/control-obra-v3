@@ -674,6 +674,14 @@ estatus si no es vigente y, si está por ligar, los pedidos que se le proponen.
   vez con la selección, la barra y el motivo de cada factura; el segundo envío vuelve a ella con el
   aviso. «Revisar estatus» vuelve con la selección y con la barra plegada o desplegada
   (`?barra=desplegada`), como estaba. Las acciones conservan sus direcciones bajo el pedido.
+- **Tomar … como SKU desde la barra** (ticket #159): a quien liga, el par de una línea sin SKU que
+  se emparejó por otra regla ofrece «Tomar <número> como SKU», y cada concepto de «No están en el
+  pedido», con la lista de las líneas sin SKU. Su confirmación sale dentro del mismo par, con el
+  aviso de hoy (o el de un artículo de la bolsa, que solo se escribe en ese pedido), y la barra
+  sigue desplegada (`?tomar=`, `?en=` y `?barra=desplegada`). Confirmado, la pestaña vuelve con
+  el pedido, la selección y la barra desplegada, con el mensaje en su lado derecho; la acción, su
+  candado, el rechazo «esa línea ya tiene SKU» y el aviso de la pareja de una ligada son los de
+  hoy (`compras/tomar_el_sku.py`).
 - **No es de pedido** (`facturas.marcar`), sin motivo, quien liga en alguna obra; **Regresar a
   por ligar** una marcada, igual. Cada acción guarda quién y cuándo, y queda en el historial de
   cambios. En «Ligadas», el pedido y su obra solo los ve quien abre los pedidos de esa obra; la

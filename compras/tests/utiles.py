@@ -110,7 +110,16 @@ def arboleda(
 ) -> Arboleda:
     """La obra sintética con lotes, con Muros y Cimentación elegidas como partidas de control,
     y un residente, compras y dirección asignados (`sufijo` en sus nombres de usuario)."""
-    obra = crear_obra(obra)
+    return con_el_sintetico(
+        crear_obra(obra), sufijo=sufijo, con_partidas=con_partidas, **opciones_de_publicar
+    )
+
+
+def con_el_sintetico(
+    obra, *, sufijo: str = "", con_partidas: bool = True, **opciones_de_publicar
+) -> Arboleda:
+    """`arboleda` en una obra que ya existe: le publica el sintético con lotes, con sus partidas
+    de control, y le asigna un residente, compras y dirección (`sufijo` en sus nombres)."""
     opciones_de_publicar.setdefault("nivel_de_lotificacion", 2)
     presupuesto = publicar_sintetico(obra, **opciones_de_publicar).presupuesto
     control = crear_usuario(f"control{sufijo}")

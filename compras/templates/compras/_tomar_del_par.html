@@ -1,0 +1,23 @@
+{% comment %}El «Tomar <número> como SKU» de un par de la barra desplegada (ticket #159, `views_facturas._TomarEnElPar` en `tomar`), solo a quien liga: en el par de una línea sin SKU, una liga a la pestaña con `?tomar=` y `?en=` y la barra desplegada, que pide confirmarlo; en un concepto que no está en el pedido, la lista de las líneas sin SKU y un botón del formulario de las casillas que la pide con «Comparar las marcadas». El que se pulsó sale aquí mismo, dentro del par, con su aviso (en un artículo de la bolsa, que solo se escribe en este pedido y no se recuerda) y dos botones del formulario de las casillas, que envían la selección de ese momento y la barra como esté: Confirmar (`tomar_sku`) y Cancelar (`comparar_las_marcadas`, que solo vuelve con ella). Si no se ofrece, por qué.{% endcomment %}{% if tomar.por_confirmar %}{% with por_confirmar=tomar.por_confirmar %}
+<div class="par__confirmar" id="tomar-sku" role="group" aria-labelledby="tomar-sku-titulo" data-confirmar-sku>
+  <p id="tomar-sku-titulo"><strong>Tomar {{ por_confirmar.numero }} como SKU de «{{ por_confirmar.descripcion }}»</strong></p>
+  {% if por_confirmar.de_la_bolsa %}
+    <p data-aviso-del-sku>Al confirmar, {{ por_confirmar.numero }} se escribe como SKU en el {{ pedido }} y no se recuerda para {{ pedido.proveedor }}: «{{ por_confirmar.descripcion }}» es un artículo de la bolsa. El PDF del pedido cambia.</p>
+  {% else %}
+    <p data-aviso-del-sku>Al confirmar, se guardará {{ por_confirmar.numero }} para {{ pedido.proveedor }} en todas las obras; el PDF del pedido cambia.</p>
+  {% endif %}
+  <input type="hidden" name="insumo" value="{{ por_confirmar.clave }}">
+  <input type="hidden" name="sku" value="{{ por_confirmar.numero }}">
+  <div class="acciones" data-tomar-el-sku>
+    <button type="submit" class="boton boton--secundario" formaction="{% url 'compras:tomar_sku' pedido.pk %}" data-confirmar-tomar>Confirmar</button>
+    <button type="submit" class="boton boton--secundario" formaction="{% url 'compras:comparar_las_marcadas' pedido.pk %}" data-cancelar>Cancelar</button>
+  </div>
+</div>
+{% endwith %}{% elif tomar.sin_sku %}
+<span class="par__tomar">
+  <label>Línea sin SKU <select name="en-{{ par.concepto }}" data-lineas-sin-sku>{% for clave, rotulo in tomar.sin_sku %}<option value="{{ clave }}">{{ rotulo }}</option>{% endfor %}</select></label>
+  <button type="submit" class="boton boton--secundario" formaction="{% url 'compras:comparar_las_marcadas' pedido.pk %}" name="tomar" value="{{ par.concepto }}" data-tomar-sku="{{ tomar.numero }}">Tomar {{ tomar.numero }} como SKU</button>
+</span>
+{% elif tomar.url %}
+<a class="par__tomar" href="{{ tomar.url }}" data-tomar-sku="{{ tomar.numero }}">Tomar {{ tomar.numero }} como SKU</a>
+{% endif %}{% if tomar.motivo %}<small class="tenue" data-sin-tomar>{{ tomar.motivo }}</small>{% endif %}

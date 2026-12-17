@@ -92,7 +92,7 @@ script (ADR 0033): lo único que el token lee de la app, sin facturas, nombres n
 """
 
 import functools
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from urllib.parse import urlencode
@@ -264,6 +264,7 @@ def _pestana_de_pedidos(
         resaltada=enviados.entero(pedida.get("resaltada")),
         barra_desplegada=_barra_desplegada(pedida),
         al_ligar=al_ligar,
+        pedida=pedida,
     )
     en_la_lista = any(f.pedido.pk == pedido.pk for f in filas)
     contexto |= lado | {
@@ -303,6 +304,7 @@ def _lado_derecho(
     resaltada: int | None = None,
     barra_desplegada: bool = False,
     al_ligar: "_AlLigar | None" = None,
+    pedida=None,
 ) -> dict:
     """Lo que pinta el lado derecho de la pestaña con `pedido` elegido
     (`compras/_pedido_elegido.html`): el lugar del mensaje, el encabezado compacto, lo que tiene
@@ -314,7 +316,8 @@ def _lado_derecho(
     Las otras ligadas del proveedor enlazan a su pedido en la pestaña, con el filtro de
     `proveedor`. Tras un rechazo de ligar desde la barra (`al_ligar`), el formulario con su
     token y sus errores, y el motivo de cada factura, como los pintaba «Ligar facturas al
-    pedido»."""
+    pedido». Con el «Tomar … como SKU» que se pulsó en la barra (`tomar` y `en` en `pedida`, la
+    dirección), su confirmación dentro del par."""
     obra = pedido.obra
     ve_costos = puede(quien, Accion.VER_COSTOS, obra)
     desliga = acceso.LIGAR_AL_PEDIDO.edita(quien, obra)
@@ -358,6 +361,7 @@ def _lado_derecho(
         tuvo_recepciones=tuvo_recepciones,
         liga=desliga,
         barra_desplegada=barra_desplegada,
+        pedida=pedida or {},
     )
 
 
@@ -396,6 +400,7 @@ def _facturas_por_ligar(
     tuvo_recepciones: bool,
     liga: bool,
     barra_desplegada: bool = False,
+    pedida=None,
 ) -> dict:
     """Las facturas por ligar del lado derecho (`por_ligar`): las candidatas de hoy
     (`facturas.candidatas`, con las marcadas aunque ya no cuenten), en el orden de hoy, de
@@ -403,8 +408,9 @@ def _facturas_por_ligar(
     por facturar entra al orden solo con el cuadre (`del_cuadre`, el de quien ve costos). Con lo
     de la selección que el formulario de las casillas lleva en campos ocultos (`desplegadas` y
     `resaltada`, solo de las candidatas) y la barra de lo marcado (`_barra`, plegada o
-    desplegada: `barra_desplegada`). Consultas fijas,
-    sean cuantas sean las candidatas, las marcadas y las desplegadas."""
+    desplegada: `barra_desplegada`; a quien liga, con sus «Tomar … como SKU» y, si se pulsó uno,
+    `tomar` y `en` en `pedida`, su confirmación). Consultas fijas, sean cuantas sean las
+    candidatas, las marcadas y las desplegadas."""
     tramos = facturas.en_tres_tramos(
         pedido,
         facturas.candidatas(quien, pedido, seleccion.marcadas),
@@ -435,6 +441,9 @@ def _facturas_por_ligar(
             liga=liga,
             desplegada=barra_desplegada,
             ve_costos=del_cuadre is not None,
+            al_tomar=_al_tomar(pedido, proveedor, candidatas, seleccion, resaltada, pedida or {})
+            if liga
+            else None,
         ),
     }
 
@@ -466,8 +475,9 @@ class _Barra:
     con que se pintó (`del_boton`), y Revisar estatus. Desplegada (`desplegada`, plegada o
     desplegada como estaba: viaja en el formulario de las casillas, `estado`, y en la dirección,
     `?barra=`, para que las acciones vuelvan con ella así, `_barra_desplegada`), los pares de la
-    comparación de las marcadas que se ligan, juntas (`tabla_de_la_comparacion.Pares`), y el pie
-    del pedido, solo a quien ve costos (`pie`)."""
+    comparación de las marcadas que se ligan, juntas (`tabla_de_la_comparacion.Pares`; a quien
+    liga, con sus «Tomar … como SKU», ticket #159), y el pie del pedido, solo a quien ve costos
+    (`pie`)."""
 
     cuantas: int
     marcado: lo_marcado.LoMarcado | None
@@ -501,17 +511,22 @@ def _barra(
     liga: bool,
     desplegada: bool = False,
     ve_costos: bool,
+    al_tomar: "_AlTomar | None" = None,
 ) -> _Barra | None:
     """La barra de lo marcado en `en_pantalla` (None si ninguna marcada se liga: no sale), con lo
     recibido del cuadre (`del_cuadre`, solo de quien ve costos) y si el pedido tuvo recepciones,
     y los pares de la comparación de las marcadas juntas, para quien ve costos en la obra del
     pedido (`ve_costos`) o no. La marcada que ya no se liga no cuenta
-    (`_SeleccionEnPantalla.se_ligan`): ni en la suma ni en los pares. Las consultas de
+    (`_SeleccionEnPantalla.se_ligan`): ni en la suma ni en los pares. Con `al_tomar` (a quien
+    liga), los pares llevan sus «Tomar … como SKU» (`_pares_con_tomar`). Las consultas de
     `lo_marcado.de` y de `comparacion_por_linea.de`, sean cuantas sean las marcadas."""
     se_ligan = en_pantalla.se_ligan
     if not se_ligan:
         return None
     comparacion = comparacion_por_linea.de(pedido, se_ligan, ve_costos=ve_costos)
+    pares = tabla_de_la_comparacion.pares(comparacion, ve_costos=ve_costos)
+    if al_tomar is not None:
+        pares = _pares_con_tomar(pedido, pares, comparacion, al_tomar)
     return _Barra(
         cuantas=len(se_ligan),
         marcado=_lo_marcado(pedido, en_pantalla, del_cuadre, tuvo_recepciones=tuvo_recepciones)
@@ -520,10 +535,116 @@ def _barra(
         liga=liga,
         del_boton=en_pantalla.del_boton,
         desplegada=desplegada,
-        pares=tabla_de_la_comparacion.pares(comparacion, ve_costos=ve_costos),
+        pares=pares,
         pie=_Pie(pedido.subtotal, pedido.iva, pedido.total, pedido.ajuste_de_iva_que_le_toca)
         if ve_costos
         else None,
+    )
+
+
+@dataclass(frozen=True)
+class _AlTomar:
+    """Lo que el «Tomar … como SKU» de la barra necesita de la pestaña (ticket #159), solo a quien
+    liga: la dirección de la pestaña con la selección, la barra desplegada y los pares de más que
+    se le den (`direccion`), y lo que llegó en la suya (`pedida`: `tomar` y `en`, el que se
+    pulsó y está por confirmarse)."""
+
+    direccion: Callable[[list[tuple[str, object]]], str]
+    pedida: object
+
+
+def _al_tomar(
+    pedido: Pedido,
+    proveedor: Proveedor | None,
+    candidatas: list[Comprobante],
+    seleccion: "_Seleccion",
+    resaltada: int | None,
+    pedida,
+) -> _AlTomar:
+    """El `_AlTomar` de la pestaña con `pedido` elegido, el filtro de `proveedor` y esta
+    selección: «Tomar» solo se pulsa con la barra desplegada, y así vuelve, con el ancla en la
+    confirmación."""
+
+    def direccion(mas: list[tuple[str, object]]) -> str:
+        pares = _pares_en_la_pestana(candidatas, seleccion, resaltada, barra_desplegada=True)
+        return _en_la_pestana(pedido, proveedor, [*pares, *mas], ancla="tomar-sku")
+
+    return _AlTomar(direccion, pedida)
+
+
+@dataclass(frozen=True)
+class _TomarEnElPar:
+    """El «Tomar <número> como SKU» de un par de la barra (ticket #159): el número; en el par de una
+    línea, la pestaña que lo pide confirmar (`url`); en uno que no está en el pedido, las líneas
+    sin SKU para elegir (`sin_sku`: su clave y «5. Pegamento PVC 1 L»), que lo piden con
+    «Comparar las marcadas»; si es el que se pulsó, su confirmación (`por_confirmar`); o, si no
+    se ofrece, por qué (`motivo`)."""
+
+    numero: str = ""
+    url: str = ""
+    sin_sku: tuple[tuple[str, str], ...] = ()
+    por_confirmar: "_PorConfirmar | None" = None
+    motivo: str = ""
+
+
+def _pares_con_tomar(
+    pedido: Pedido,
+    pares: tabla_de_la_comparacion.Pares,
+    comparacion: Comparacion,
+    al_tomar: _AlTomar,
+) -> tabla_de_la_comparacion.Pares:
+    """`pares` con el «Tomar … como SKU» de cada par que lo ofrece, con las reglas de hoy
+    (`_tomar_en_pantalla`, sobre la misma `comparacion`): en una línea sin SKU, el del primer
+    concepto de cada número que llegó por otra regla; en cada concepto que no está en el pedido,
+    con la lista de las líneas sin SKU. El que se pulsó lleva su confirmación."""
+    tomar = _tomar_en_pantalla(
+        pedido,
+        comparacion,
+        [],
+        al_tomar.pedida,
+        confirmar=lambda concepto, clave: al_tomar.direccion([("tomar", concepto), ("en", clave)]),
+    )
+    pulsado = tomar.por_confirmar
+    sin_sku = tuple(
+        (x.linea.clave, f"{x.numero}. {x.descripcion}") for x in comparacion.lineas if not x.sku
+    )
+
+    def en_la_linea(par: tabla_de_la_comparacion.Par, clave: str) -> _TomarEnElPar | None:
+        llave = (par.concepto, clave)
+        if numero := tomar.ofrecidos.get(llave):
+            return _TomarEnElPar(
+                numero=numero,
+                url=al_tomar.direccion([("tomar", par.concepto), ("en", clave)]),
+                por_confirmar=pulsado
+                if pulsado and (pulsado.concepto, pulsado.clave) == llave
+                else None,
+            )
+        return _TomarEnElPar(motivo=_PASA_DEL_TOPE) if llave in tomar.del_tope else None
+
+    def del_pie(par: tabla_de_la_comparacion.Par, no_esta: _NoEstaConTomar) -> _TomarEnElPar | None:
+        if no_esta.numero:
+            return _TomarEnElPar(
+                numero=no_esta.numero,
+                sin_sku=sin_sku,
+                por_confirmar=pulsado if pulsado and pulsado.concepto == par.concepto else None,
+            )
+        return _TomarEnElPar(motivo=no_esta.motivo) if no_esta.motivo else None
+
+    return replace(
+        pares,
+        lineas=tuple(
+            replace(
+                linea,
+                pares=tuple(
+                    replace(par, tomar=en_la_linea(par, linea.clave)) for par in linea.pares
+                ),
+            )
+            for linea in pares.lineas
+        ),
+        no_estan=tuple(
+            replace(par, tomar=del_pie(par, no_esta))
+            for par, no_esta in zip(pares.no_estan, tomar.no_estan, strict=True)
+        ),
     )
 
 
@@ -1128,14 +1249,19 @@ def _barra_en_la_pestana(request, pk):
     del_selector = bandeja_de_facturas.proveedores_de(quien, pedido.empresa)
     proveedor = _proveedor_pedido(del_selector, request.GET.get("proveedor"))
     del_cuadre = cuadre.de(pedido) if ve_costos else None
+    liga = acceso.LIGAR_AL_PEDIDO.edita(quien, obra)
     barra = _barra(
         pedido,
         en_pantalla,
         del_cuadre,
         tuvo_recepciones=pedido.recepciones.exists() if ve_costos else False,
-        liga=acceso.LIGAR_AL_PEDIDO.edita(quien, obra),
+        liga=liga,
         desplegada=_barra_desplegada(request.GET),
         ve_costos=ve_costos,
+        # Los «Tomar» de los pares, con la selección de ahora; ninguno por confirmar.
+        al_tomar=_al_tomar(pedido, proveedor, candidatas, seleccion, resaltada, {})
+        if liga
+        else None,
     )
     respuesta = render(
         request,
@@ -1283,7 +1409,12 @@ def _comparar_en_la_pestana(request, pk):
     formulario de las casillas (`marcada`, `desplegada` y `resaltada`, solo de las
     candidatas). Sin JavaScript, es lo que lleva lo marcado a la dirección. La pulsa quien abre
     el lado derecho del pedido, también quien solo compara: 403 a quien no abre la bandeja, 404 si
-    no ve el pedido (`_pedido_elegido`). No registra ni consulta nada."""
+    no ve el pedido (`_pedido_elegido`). No registra ni consulta nada.
+
+    También lo envía el «Tomar … como SKU» de un concepto que no está en el pedido, en la barra
+    (ticket #159): su botón lleva el concepto (`tomar`) y su lista, la línea sin SKU que se
+    eligió (`en-<concepto>`). Vuelve con los dos (`tomar` y `en`) y la barra desplegada, y la
+    pestaña pide confirmarlo dentro del concepto, si se ofrece a quien mira."""
     quien = request.user
     acceso.FACTURAS.exigir_en_alguna(quien)
     pedido = _pedido_elegido(quien, pk)
@@ -1292,15 +1423,17 @@ def _comparar_en_la_pestana(request, pk):
     resaltada = _resaltada_entre(candidatas, enviados.entero(request.POST.get("resaltada")))
     del_selector = bandeja_de_facturas.proveedores_de(quien, pedido.empresa)
     proveedor = _proveedor_pedido(del_selector, request.POST.get("proveedor"))
-    return redirect(
-        _en_la_pestana(
-            pedido,
-            proveedor,
-            _pares_en_la_pestana(
-                candidatas, seleccion, resaltada, barra_desplegada=_barra_desplegada(request.POST)
-            ),
-        )
+    tomar = enviados.entero(request.POST.get("tomar"))
+    pares = _pares_en_la_pestana(
+        candidatas,
+        seleccion,
+        resaltada,
+        barra_desplegada=tomar is not None or _barra_desplegada(request.POST),
     )
+    if tomar is None:
+        return redirect(_en_la_pestana(pedido, proveedor, pares))
+    pulsado = [("tomar", tomar), ("en", request.POST.get(f"en-{tomar}", ""))]
+    return redirect(_en_la_pestana(pedido, proveedor, [*pares, *pulsado], ancla="tomar-sku"))
 
 
 @require_POST
@@ -1405,9 +1538,10 @@ class _NoEstaConTomar:
 
 @dataclass(frozen=True)
 class _PorConfirmar:
-    """El «Tomar» que se pulsó, antes de confirmarlo: el número, la línea y si es de la bolsa (el
-    aviso cambia: ahí no se recuerda)."""
+    """El «Tomar» que se pulsó, antes de confirmarlo: el concepto (su pk), el número, la línea y si
+    es de la bolsa (el aviso cambia: ahí no se recuerda)."""
 
+    concepto: int
     numero: str
     clave: str
     descripcion: str
@@ -1421,23 +1555,37 @@ class _TomarEnPantalla:
     sin_sku: tuple[tuple[str, str], ...]  # las líneas sin SKU: (clave, descripción)
     seleccion: list[tuple[str, object]]  # los pares de la dirección, para los formularios
     por_confirmar: _PorConfirmar | None
+    # (concepto, línea): el número que se ofrece tomar; en una línea, el primer concepto de cada
+    # número; de uno que no está en el pedido, en cada línea sin SKU.
+    ofrecidos: dict[tuple[int, str], str]
+    # (concepto, línea) de los que no se ofrecen porque su número pasa del tope del SKU.
+    del_tope: frozenset[tuple[int, str]]
 
 
 def _tomar_en_pantalla(
-    pedido: Pedido, comparacion: Comparacion, seleccion: list[tuple[str, object]], get
+    pedido: Pedido,
+    comparacion: Comparacion,
+    seleccion: list[tuple[str, object]],
+    get,
+    *,
+    confirmar: Callable[[int, str], str] | None = None,
 ) -> _TomarEnPantalla:
     """Los «Tomar … como SKU» de la comparación de las marcadas que se ligan (`comparacion`, la
     misma de la tabla): en la línea sin SKU que recibe un concepto por otra regla que el SKU, uno
     por número distinto, y en cada concepto «no está en el pedido», con la lista de las líneas sin
     SKU. No se ofrece con un número de más de `TOPE_DEL_SKU` caracteres ni en una línea con SKU,
     y se dice por qué. Cada «Tomar» lleva la selección (`seleccion`, con `lineas=todas` si se
-    pidió). Con `?tomar=<concepto>&en=<línea>` de uno que se ofrece, el que se va a confirmar."""
+    pidió). Con `?tomar=<concepto>&en=<línea>` de uno que se ofrece, el que se va a confirmar.
+    `confirmar` da, del pk del concepto y la clave de la línea, la dirección que lo pide confirmar
+    (sin él, la pantalla de ligar con `seleccion`; la barra de la pestaña da la suya)."""
     ofrecidos: dict[tuple[int, str], str] = {}  # (concepto, línea): el número
+    del_tope: set[tuple[int, str]] = set()
 
-    def confirmar(concepto: ConceptoComparado, clave: str) -> str:
-        pares = [*seleccion, ("tomar", concepto.concepto.pk), ("en", clave)]
+    def en_la_pantalla(concepto: int, clave: str) -> str:
+        pares = [*seleccion, ("tomar", concepto), ("en", clave)]
         return f"{_en_la_pantalla(pedido, pares)}#tomar-sku"
 
+    confirmar = confirmar or en_la_pantalla
     lineas = {}
     for linea in comparacion.lineas:
         clave = linea.linea.clave
@@ -1452,8 +1600,9 @@ def _tomar_en_pantalla(
             numero = skus.limpio(concepto.numero)
             if len(numero) > TOPE_DEL_SKU:
                 motivo = _PASA_DEL_TOPE
+                del_tope.add((concepto.concepto.pk, clave))
             elif numero not in tomar:
-                tomar[numero] = _Tomar(numero, confirmar(concepto, clave))
+                tomar[numero] = _Tomar(numero, confirmar(concepto.concepto.pk, clave))
                 ofrecidos[(concepto.concepto.pk, clave)] = numero
         lineas[clave] = _TomarEnLaLinea(tomar=tuple(tomar.values()), motivo=motivo)
     sin_sku = tuple((x.linea.clave, x.descripcion) for x in comparacion.lineas if not x.sku)
@@ -1473,17 +1622,20 @@ def _tomar_en_pantalla(
         sin_sku=sin_sku,
         seleccion=seleccion,
         por_confirmar=_por_confirmar(comparacion, ofrecidos, get),
+        ofrecidos=ofrecidos,
+        del_tope=frozenset(del_tope),
     )
 
 
 def _por_confirmar(comparacion, ofrecidos, get) -> _PorConfirmar | None:
     """El «Tomar» de `?tomar=` y `?en=`, si es uno de los que se ofrecen; si no, ninguno."""
     clave = get.get("en", "")
-    numero = ofrecidos.get((enviados.entero(get.get("tomar")), clave))
+    concepto = enviados.entero(get.get("tomar"))
+    numero = ofrecidos.get((concepto, clave))
     if not numero:
         return None
     linea = next(x.linea for x in comparacion.lineas if x.linea.clave == clave)
-    return _PorConfirmar(numero, clave, linea.descripcion, linea.es_de_la_bolsa)
+    return _PorConfirmar(concepto, numero, clave, linea.descripcion, linea.es_de_la_bolsa)
 
 
 @require_POST
@@ -1493,7 +1645,10 @@ def tomar_sku(request, pk):
     ligar con la selección (`marcada`, `desplegada` y `lineas=todas`, si venía). Lo toma quien
     liga en la obra del pedido: a quien solo la abre, 403; a quien no la abre ni tiene rol en la
     obra, 404, como la pantalla. El mensaje es el de la corrección de SKU de hoy; si cambió la
-    pareja de un concepto de una ligada, lo avisa."""
+    pareja de un concepto de una ligada, lo avisa. Desde la barra de «Pedidos por facturar»
+    (`volver=bandeja`, ticket #159), vuelve a la pestaña con el pedido elegido, el filtro por
+    proveedor, la selección (`marcada`, `desplegada` y `resaltada`) y la barra desplegada, donde
+    se pulsó, también si se rechazó; los mensajes salen en su lado derecho."""
     quien = request.user
     pedido, _ = _pedido_que_se_liga(quien, pk, envia=True)
     seleccion = _Seleccion.enviada(request.POST)
@@ -1518,6 +1673,12 @@ def tomar_sku(request, pk):
                 f"{LAS_CIFRAS_CAMBIARON}",
             )
     candidatas = facturas.candidatas_sin_conceptos(quien, pedido, seleccion.marcadas)
+    if _desde_la_bandeja(request):
+        resaltada = _resaltada_entre(candidatas, enviados.entero(request.POST.get("resaltada")))
+        pares = _pares_en_la_pestana(
+            candidatas, seleccion.sin_todas(), resaltada, barra_desplegada=True
+        )
+        return redirect(_en_la_pestana(pedido, _proveedor_enviado(request, pedido), pares))
     return redirect(_con_la_seleccion(pedido, candidatas, seleccion))
 
 
