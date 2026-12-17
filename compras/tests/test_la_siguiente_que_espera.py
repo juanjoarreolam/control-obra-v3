@@ -81,7 +81,8 @@ def _sustituir_a_1601_por_1610(admin, compras, a1601, pedido):
 
 
 def _bandeja(client, empresa, **pedido) -> str:
-    return client.get(reverse(URL), {"empresa": empresa.pk, **pedido}).text
+    """La bandeja de `empresa`, en «Por ligar» si no pide otra pestaña."""
+    return client.get(reverse(URL), {"empresa": empresa.pk, "pestana": "por_ligar", **pedido}).text
 
 
 def _elegida(html: str) -> str:
@@ -247,7 +248,7 @@ def test_ligar_la_ultima_que_espera_vuelve_a_por_ligar_y_muestra_la_cancelada(
 
     url = _ligar(client, a1532, cod7)
 
-    assert url == f"{reverse(URL)}?empresa={demo.pk}"
+    assert url == f"{reverse(URL)}?empresa={demo.pk}&pestana=por_ligar"
     assert _elegida(client.get(url).text) == "A1601 · María Rosales Gómez"
 
 

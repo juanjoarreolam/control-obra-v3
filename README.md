@@ -635,8 +635,15 @@ noche.
 quien mira, de todas las empresas (sin las canceladas en el SAT ni las sustituidas por otra, que
 siguen en la lista, marcadas). La abre quien edita pedidos y ve costos en alguna obra, o el
 administrador (`acceso.FACTURAS`); es de la empresa, no de una obra, y muestra los importes a
-quien la abre (ADR 0002). Por empresa, con su cuenta, y en cuatro pestañas: por ligar, ligadas, no
-son de pedido, y egresos y complementos de pago. Cada comprobante lo ve quien liga en alguna obra
+quien la abre (ADR 0002). Por empresa, con su cuenta, y en cinco pestañas: pedidos por facturar,
+por ligar, ligadas, no son de pedido, y egresos y complementos de pago. La primera, la que abre sin
+pestaña pedida (la liga del menú y el selector de empresas llevan ahí), es de pedidos y no de
+comprobantes (`bandeja.pedidos_por_facturar`): los emitidos o cerrados de la empresa, de las obras
+donde quien mira liga (de todas, el administrador), con más de $1 por facturar y alguna factura
+candidata; cada uno con su obra, su falta por facturar (solo a quien ve costos en su obra) y
+«M se parecen · N candidatas» (M, por la comparación por línea, sin las de otra moneda), del de
+más candidatas que se parecen al de menos y, entre iguales, del más antiguo; cada renglón lleva a
+«Ligar facturas al pedido». Los regresos a «Por ligar» la nombran. Cada comprobante lo ve quien liga en alguna obra
 donde esa empresa le emitió un pedido a su proveedor (también si después se cerró o se canceló;
 no uno por autorizar ni rechazado), y el administrador los ve todos (`bandeja.visibles`; ADR 0002,
 enmienda del 2026-12-15). Lo que quien mira no ve no sale ni cuenta en ninguna pestaña, empresa ni
@@ -645,7 +652,7 @@ un egreso o un complemento de pago, la factura relacionada que no ve sale solo c
 «Última corrida del script»: la última vez que el script usó el token vigente, la misma para todos.
 Junto a la empresa, el filtro «Proveedor» (`bandeja.proveedores_de`): los proveedores con
 comprobantes que quien mira ve en esa empresa, por nombre y con cuántas facturas esperan que alguien
-las ligue; «Todos», sin elegir. Con uno elegido, las cuatro pestañas, sus cuentas, las de las
+las ligue; «Todos», sin elegir. Con uno elegido, las cinco pestañas, sus cuentas, las de las
 empresas y la siguiente que espera son solo de él (la del menú, no); el filtro viaja con las ligas
 de la bandeja y con lo que contestan sus acciones, y al cambiar de empresa se queda si ese
 proveedor tiene ahí comprobantes que quien mira ve. Uno que no ve en esa empresa vale como «Todos».

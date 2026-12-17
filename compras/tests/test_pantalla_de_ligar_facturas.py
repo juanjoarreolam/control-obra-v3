@@ -314,7 +314,7 @@ def test_plegada_lleva_el_aviso_del_69b_con_el_texto_de_la_bandeja(client, e):
     client.force_login(e.renata)
     bandeja = client.get(
         reverse("compras:facturas"),
-        {"empresa": e.promotora.pk, "factura": e.facturas["BV-1314"].pk},
+        {"empresa": e.promotora.pk, "pestana": "por_ligar", "factura": e.facturas["BV-1314"].pk},
     ).content.decode()
 
     bv_1314 = _de(html, e.facturas["BV-1314"])

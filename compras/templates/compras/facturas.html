@@ -33,7 +33,7 @@
           <a class="avance__paso" href="?empresa={{ e.pk }}{{ con_el_proveedor }}" data-empresa="{{ e.clave }}"{% if e == empresa %} aria-current="page"{% endif %}>{{ e.nombre }} <span class="bandeja__cuenta">{{ e.por_ligar }}</span></a>
         {% endfor %}
       </nav>
-      <nav class="avance__pasos bandeja__selector" aria-label="Qué comprobantes">
+      <nav class="avance__pasos bandeja__selector" aria-label="Qué comprobantes" data-pestanas>
         {% for p, cuenta in pestanas %}
           <a class="avance__paso" href="?empresa={{ empresa.pk }}&amp;pestana={{ p.clave }}{{ con_el_proveedor }}" data-pestana="{{ p.clave }}"{% if p == pestana %} aria-current="page"{% endif %}>{{ p.texto }} <span class="bandeja__cuenta">{{ cuenta }}</span></a>
         {% endfor %}
@@ -51,7 +51,40 @@
       </form>
     </div>
 
-    {% if not pestana.de_facturas %}
+    {% if pestana.de_pedidos %}
+      {% comment %}«Pedidos por facturar» (ticket #141): pedidos, no comprobantes (`bandeja.pedidos_por_facturar`). La falta por facturar llega solo a quien ve costos en la obra del pedido.{% endcomment %}
+      {% if pedidos_por_facturar %}
+        <section class="seccion" aria-labelledby="pedidos-por-facturar" data-pedidos-por-facturar>
+          <div class="seccion__cab">
+            <h2 id="pedidos-por-facturar">Pedidos por facturar <span class="seccion__cuenta">{{ pedidos_por_facturar|length }}</span></h2>
+          </div>
+          <div class="tabla tabla--apilada">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Pedido</th>
+                  <th scope="col">Obra</th>
+                  {% if con_la_falta %}<th scope="col" class="numero">Falta por facturar</th>{% endif %}
+                  <th scope="col">Candidatas</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for r in pedidos_por_facturar %}
+                  <tr data-pedido-por-facturar="{{ r.pedido.folio }}">
+                    <td><a class="folio" href="{% url 'compras:ligar_facturas' r.pedido.pk %}" data-ligar-facturas>{{ r.pedido.folio }}</a></td>
+                    <td data-etiqueta="Obra" data-obra>{{ r.pedido.obra }}</td>
+                    {% if con_la_falta %}<td data-etiqueta="Falta por facturar" class="numero" data-falta>{% if r.falta_por_facturar is not None %}{{ r.falta_por_facturar|pesos }}{% else %}<span class="tenue">—</span>{% endif %}</td>{% endif %}
+                    <td data-etiqueta="Candidatas" data-candidatas>{{ r.se_parecen }} {% if r.se_parecen == 1 %}se parece{% else %}se parecen{% endif %} · {{ r.candidatas }} candidata{{ r.candidatas|pluralize }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      {% else %}
+        <div class="vacio" data-vacio><strong>Nada aquí.</strong></div>
+      {% endif %}
+    {% elif not pestana.de_facturas %}
       <section class="seccion" aria-labelledby="egresos-y-pagos">
         <div class="seccion__cab">
           <h2 id="egresos-y-pagos">Egresos y complementos de pago <span class="seccion__cuenta">{{ egresos_y_pagos|length }}</span></h2>
@@ -220,7 +253,7 @@
                       <button type="submit" class="boton boton--secundario">No es de pedido</button>
                     </form>
                   {% endif %}
-                  {% if saltar %}<a class="boton boton--secundario" href="?empresa={{ empresa.pk }}&amp;factura={{ saltar.pk }}{{ con_el_proveedor }}#detalle" data-saltar>Saltar</a>{% endif %}
+                  {% if saltar %}<a class="boton boton--secundario" href="?empresa={{ empresa.pk }}&amp;pestana=por_ligar&amp;factura={{ saltar.pk }}{{ con_el_proveedor }}#detalle" data-saltar>Saltar</a>{% endif %}
                 </div>
               {% endif %}
             {% elif f.situacion == "ligada" and desliga %}

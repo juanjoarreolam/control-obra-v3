@@ -1,6 +1,6 @@
 """El filtro por proveedor de la bandeja de facturas (ticket #122): junto al selector de empresa, el
 de proveedor lista a los que tienen comprobantes que quien mira ve en la empresa elegida, por
-nombre y con cuántas facturas esperan que alguien las ligue. Elegir uno deja en las cuatro
+nombre y con cuántas facturas esperan que alguien las ligue. Elegir uno deja en las cinco
 pestañas solo lo suyo, y los contadores de las pestañas y de las empresas lo siguen; el del menú,
 no. El filtro viaja con las ligas de la bandeja y con lo que contestan sus acciones, y uno que
 quien mira no puede ver en esa empresa vale como «Todos».
@@ -45,7 +45,7 @@ PAPELERIA, CEMENTOS, MADERAS = "PCE140505IJ5", "CVA120303EF3", "MSU170808PQ8"
 LADRILLERA, ACEROS = "ALB150606KL6", "ANO130404GH4"
 PRECIO = "8620.69"  # sin IVA: con 16 % de IVA, un pedido de $10,000.00
 LIGA = (Accion.EDITAR_PEDIDOS, Accion.VER_COSTOS)
-PESTANAS = ("por_ligar", "ligadas", "no_son_de_pedido", "egresos_y_pagos")
+PESTANAS = ("pedidos_por_facturar", "por_ligar", "ligadas", "no_son_de_pedido", "egresos_y_pagos")
 
 
 def _factura(
@@ -133,8 +133,10 @@ def g(archivos_en_memoria, sat_en_memoria):
 
 def _ver(client, quien, empresa=None, proveedor=None, **pedido) -> str:
     """La bandeja de `empresa` (sin ella, la que abre sola) como la ve `quien`, con el filtro de
-    `proveedor` (un proveedor o lo que traiga la dirección); 200."""
+    `proveedor` (un proveedor o lo que traiga la dirección), en «Por ligar» si no pide otra
+    pestaña; 200."""
     client.force_login(quien)
+    pedido.setdefault("pestana", "por_ligar")
     if empresa is not None:
         pedido["empresa"] = empresa.pk
     if proveedor is not None:
@@ -184,6 +186,15 @@ def _lista(html: str) -> list[str]:
         _texto(elemento(f, "[data-folio]"))
         for lista in elementos(html, "[data-lista]")
         for f in elementos(lista, "[data-factura]")
+    ]
+
+
+def _pedidos_por_facturar(html: str) -> list[str]:
+    """El folio de cada pedido de la pestaña «Pedidos por facturar», en su orden."""
+    return [
+        folio
+        for tabla in elementos(html, "[data-pedidos-por-facturar]")
+        for folio in re.findall(r'data-pedido-por-facturar="([^"]+)"', tabla)
     ]
 
 
@@ -305,17 +316,19 @@ def test_el_selector_recarga_al_elegir_y_sin_javascript_lleva_ver(client, g):
     assert carga_el_script(html)
 
 
-# El filtro vale en las cuatro pestañas.
+# El filtro vale en las cinco pestañas.
 
 
 def _pestanas(client, quien, empresa, proveedor=None) -> dict[str, list[str] | str]:
-    """Lo que `quien` ve en cada pestaña: los folios; en una de facturas sin ninguna, «Nada
-    aquí.», que es como empieza su aviso."""
+    """Lo que `quien` ve en cada pestaña: los folios; en una de facturas o de pedidos sin
+    ninguno, «Nada aquí.», que es como empieza su aviso."""
     vistas = {}
     for clave in PESTANAS:
         html = _ver(client, quien, empresa, proveedor, pestana=clave)
         if clave == "egresos_y_pagos":
             vistas[clave] = _egresos_y_pagos(html)
+        elif clave == "pedidos_por_facturar":
+            vistas[clave] = _pedidos_por_facturar(html) or _vacia(html)
         elif folios := _lista(html):
             vistas[clave] = folios
         else:
@@ -325,6 +338,7 @@ def _pestanas(client, quien, empresa, proveedor=None) -> dict[str, list[str] | s
 
 def test_con_cementos_del_valle_cada_pestana_solo_trae_lo_suyo(client, g):
     assert _pestanas(client, g.lucia, g.alfa, g.cementos) == {
+        "pedidos_por_facturar": ["ALF-1"],
         "por_ligar": ["A101", "A104", "A105", "A106"],
         "ligadas": ["A102"],
         "no_son_de_pedido": "Nada aquí.",
@@ -334,6 +348,7 @@ def test_con_cementos_del_valle_cada_pestana_solo_trae_lo_suyo(client, g):
 
 def test_con_aceros_del_norte_cada_pestana_solo_trae_lo_suyo(client, g):
     assert _pestanas(client, g.lucia, g.alfa, g.aceros) == {
+        "pedidos_por_facturar": ["ALF-2"],
         "por_ligar": ["B202"],
         "ligadas": "Nada aquí.",
         "no_son_de_pedido": ["B203"],
@@ -343,6 +358,7 @@ def test_con_aceros_del_norte_cada_pestana_solo_trae_lo_suyo(client, g):
 
 def test_con_papeleria_centro_sale_su_egreso_aunque_no_tenga_facturas(client, g):
     vistas = _pestanas(client, g.lucia, g.alfa, g.papeleria)
+    assert vistas["pedidos_por_facturar"] == "Nada aquí."
     assert vistas["por_ligar"] == "Nada aquí."
     assert vistas["egresos_y_pagos"] == ["E4"]
     # El aviso de la lista vacía habla del proveedor elegido, no de toda la empresa.
@@ -361,10 +377,10 @@ def test_sin_filtro_lucia_ve_todas_las_por_ligar_por_fecha(client, g):
 
 def test_los_contadores_de_las_pestanas_siguen_el_filtro(client, g):
     esperadas = {
-        None: ["5", "1", "1", "4"],
-        g.cementos: ["4", "1", "0", "1"],
-        g.aceros: ["1", "0", "1", "2"],
-        g.papeleria: ["0", "0", "0", "1"],
+        None: ["2", "5", "1", "1", "4"],
+        g.cementos: ["1", "4", "1", "0", "1"],
+        g.aceros: ["1", "1", "0", "1", "2"],
+        g.papeleria: ["0", "0", "0", "0", "1"],
     }
     for proveedor, cuentas in esperadas.items():
         assert _cuentas(_ver(client, g.lucia, g.alfa, proveedor)) == cuentas, proveedor
@@ -571,16 +587,18 @@ def test_al_cambiar_de_empresa_el_filtro_se_queda_si_el_proveedor_tiene_comproba
     beta = _abrir(client, elemento(_ver(client, g.lucia, g.alfa, g.cementos), "[data-empresa=BET]"))
 
     assert _empresa_actual(beta) == "BET"
+    assert _pestana_actual(beta) == "pedidos_por_facturar"  # el selector de empresas no la nombra
     assert _elegido(beta) == "Cementos del Valle · 1 por ligar"
-    assert _lista(beta) == ["C303"]
+    assert _lista(_abrir(client, elemento(beta, "[data-pestana=por_ligar]"))) == ["C303"]
 
 
 def test_al_cambiar_de_empresa_sin_comprobantes_del_proveedor_ahi_se_ve_sin_filtro(client, g):
     beta = _abrir(client, elemento(_ver(client, g.lucia, g.alfa, g.aceros), "[data-empresa=BET]"))
 
     assert _empresa_actual(beta) == "BET"
+    assert _pestana_actual(beta) == "pedidos_por_facturar"
     assert _elegido(beta) == TODOS
-    assert _lista(beta) == ["C303"]
+    assert _lista(_abrir(client, elemento(beta, "[data-pestana=por_ligar]"))) == ["C303"]
 
 
 def test_la_bandeja_es_de_una_sola_empresa_y_sin_empresa_abre_la_primera_con_el_filtro(client, g):
@@ -609,7 +627,7 @@ def test_un_proveedor_sin_comprobantes_que_vea_vale_como_todos(client, g):
 
     assert _lista(html) == SIN_FILTRO  # sin L1
     assert _elegido(html) == TODOS
-    assert _cuentas(html) == ["5", "1", "1", "4"]
+    assert _cuentas(html) == ["2", "5", "1", "1", "4"]
     assert _empresas(html) == {"ALF": "3", "BET": "1"}
     assert "proveedor" not in elemento(html, "[data-empresa=BET]")
     # Control: Mateo, que sí ve lo de la ladrillera, la tiene elegida.

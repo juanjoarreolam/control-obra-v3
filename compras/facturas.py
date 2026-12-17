@@ -113,7 +113,6 @@ from compras.models import (
     ConFechasPuestas,
     DocumentoPagado,
     Empresa,
-    EstadoDePedido,
     ImpuestoDelConcepto,
     Pedido,
     Proveedor,
@@ -684,7 +683,7 @@ def _pregunta(comprobante: Comprobante) -> estatus.Pregunta:
 UN_PESO = cuadre.UN_PESO
 
 # Los pedidos a los que se liga una factura: los emitidos (con folio) y los cerrados.
-PEDIDOS_QUE_SE_LIGAN = (EstadoDePedido.EMITIDO, EstadoDePedido.CERRADO)
+PEDIDOS_QUE_SE_LIGAN = bandeja.PEDIDOS_QUE_SE_LIGAN
 
 
 class FacturaRechazada(Exception):

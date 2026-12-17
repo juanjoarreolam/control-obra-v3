@@ -597,7 +597,8 @@ def _texto(html: str) -> str:
 
 
 def _bandeja(client, empresa, **pedido) -> str:
-    return client.get(reverse(URL), {"empresa": empresa.pk, **pedido}).text
+    """La bandeja de `empresa`, en «Por ligar» si no pide otra pestaña."""
+    return client.get(reverse(URL), {"empresa": empresa.pk, "pestana": "por_ligar", **pedido}).text
 
 
 def test_el_detalle_propone_los_pedidos_del_mas_parecido_al_menos_con_el_primero_elegido(
@@ -695,7 +696,7 @@ def test_ligar_avanza_a_la_siguiente_por_ligar_y_la_ligada_dice_su_pedido_quien_
         return respuesta.url
 
     # La de en medio avanza a la que sigue; la última, a la primera; sin más, a la bandeja vacía.
-    bandeja = f"{reverse(URL)}?empresa={demo.pk}"
+    bandeja = f"{reverse(URL)}?empresa={demo.pk}&pestana=por_ligar"
     siguiente = ligar(a1600)
     assert siguiente == f"{bandeja}&factura={a1601.pk}#detalle"
     html = client.get(siguiente).text

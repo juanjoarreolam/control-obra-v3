@@ -66,18 +66,22 @@ from cuentas.permisos import puede
 
 def bandeja(request):
     """La bandeja de una empresa (`?empresa=`; sin ella, la primera), en una pestaña
-    (`?pestana=`; sin ella, por ligar), con lo que ve quien mira (`bandeja.visibles`), de un
-    proveedor (`?proveedor=`; sin él, o si no es uno del selector de esa empresa, de todos:
-    `bandeja.proveedores_de`) y el detalle de una factura (`?factura=`; sin ella o si no está
-    en la lista, la primera que espera y, si ninguna espera, la primera: `bandeja.primera`). 404
-    si pide una factura que no ve."""
+    (`?pestana=`; sin ella, la de pedidos por facturar), con lo que ve quien mira
+    (`bandeja.visibles`), de un proveedor (`?proveedor=`; sin él, o si no es uno del selector de
+    esa empresa, de todos: `bandeja.proveedores_de`) y el detalle de una factura (`?factura=`;
+    sin ella o si no está en la lista, la primera que espera y, si ninguna espera, la primera:
+    `bandeja.primera`). 404 si pide una factura que no ve. La de pedidos por facturar lista
+    pedidos (`bandeja.pedidos_por_facturar`), no comprobantes: sin lista de facturas ni
+    detalle."""
     quien = request.user
     liga = acceso.FACTURAS.exigir_en_alguna(quien)
     pedida = _factura_pedida(quien, request.GET.get("factura"))
     empresa = _empresa_pedida(list(Empresa.objects.all()), request.GET.get("empresa"))
     del_selector = bandeja_de_facturas.proveedores_de(quien, empresa) if empresa else []
     proveedor = _proveedor_pedido(del_selector, request.GET.get("proveedor"))
-    pestana = bandeja_de_facturas.PESTANAS.get(request.GET.get("pestana", "por_ligar"))
+    pestana = bandeja_de_facturas.PESTANAS.get(
+        request.GET.get("pestana", bandeja_de_facturas.PEDIDOS_POR_FACTURAR.clave)
+    )
     if pestana is None:
         raise Http404
     contexto = {
@@ -98,11 +102,20 @@ def bandeja(request):
     if empresa is None:
         return render(request, "compras/facturas.html", contexto)
 
-    # El aviso para compras: en las cuatro pestañas, aunque no haya comprobantes que mostrar. No
+    # El aviso para compras: en las cinco pestañas, aunque no haya comprobantes que mostrar. No
     # sigue el filtro: es de los proveedores de los que no llega nada.
     contexto["sin_comprobantes"] = bandeja_de_facturas.sin_comprobantes(quien, empresa)
     cuentas = bandeja_de_facturas.cuentas(quien, empresa, proveedor)
     contexto["pestanas"] = [(p, cuentas[p.clave]) for p in bandeja_de_facturas.PESTANAS.values()]
+    if pestana.de_pedidos:
+        filas = bandeja_de_facturas.pedidos_por_facturar(quien, empresa, proveedor)
+        contexto |= {
+            "pedidos_por_facturar": filas,
+            # La columna de la falta, solo si a quien mira le llega la de algún pedido.
+            "con_la_falta": any(f.falta_por_facturar is not None for f in filas),
+        }
+        return render(request, "compras/facturas.html", contexto)
+
     comprobantes = bandeja_de_facturas.de(quien, empresa, pestana, proveedor)
     if not pestana.de_facturas:
         contexto["egresos_y_pagos"] = bandeja_de_facturas.egresos_y_pagos(quien, comprobantes)
@@ -227,7 +240,7 @@ def ligar_factura(request, pk):
     acceso.FACTURAS.exigir_en_alguna(request.user, envia=True)
     factura = get_object_or_404(bandeja_de_facturas.visibles(request.user), pk=pk)
     proveedor = _proveedor_enviado(request, factura)
-    a_la_factura = _en_la_bandeja(factura, elegida=factura, proveedor=proveedor)
+    a_la_factura = _en_la_bandeja(factura, "por_ligar", elegida=factura, proveedor=proveedor)
     pedido = enviados.elegido(Pedido.objects, request.POST.get("pedido"))
     if pedido is None:
         messages.error(request, "Elige el pedido al que se liga la factura.")
@@ -239,7 +252,7 @@ def ligar_factura(request, pk):
         return redirect(a_la_factura)
     messages.success(request, f"Ligaste la factura {factura.folio_mostrado} al {pedido}.")
     siguiente = bandeja_de_facturas.siguiente(request.user, factura, proveedor)
-    return redirect(_en_la_bandeja(factura, elegida=siguiente, proveedor=proveedor))
+    return redirect(_en_la_bandeja(factura, "por_ligar", elegida=siguiente, proveedor=proveedor))
 
 
 @require_POST
@@ -255,12 +268,12 @@ def marcar_factura(request, pk):
         facturas.marcar(request.user, factura)
     except facturas.FacturaRechazada as rechazo:
         messages.error(request, str(rechazo))
-        return redirect(_en_la_bandeja(factura, elegida=factura, proveedor=proveedor))
+        return redirect(_en_la_bandeja(factura, "por_ligar", elegida=factura, proveedor=proveedor))
     messages.success(
         request, f"Marcaste la factura {factura.folio_mostrado} como «no es de pedido»."
     )
     siguiente = bandeja_de_facturas.siguiente(request.user, factura, proveedor)
-    return redirect(_en_la_bandeja(factura, elegida=siguiente, proveedor=proveedor))
+    return redirect(_en_la_bandeja(factura, "por_ligar", elegida=siguiente, proveedor=proveedor))
 
 
 @require_POST
@@ -348,23 +361,22 @@ def _en_lista(nombres: list[str]) -> str:
     return " y ".join(filter(None, [", ".join(nombres[:-1]), *nombres[-1:]]))
 
 
-# La pestaña de la bandeja de cada situación (sin ella, por ligar).
+# La pestaña de la bandeja de cada situación: cada regreso la nombra, porque sin ella la bandeja
+# abre en la de pedidos por facturar.
 _PESTANAS = {
-    SituacionDeLaFactura.POR_LIGAR: "",
+    SituacionDeLaFactura.POR_LIGAR: "por_ligar",
     SituacionDeLaFactura.LIGADA: "ligadas",
     SituacionDeLaFactura.NO_ES_DE_PEDIDO: "no_son_de_pedido",
 }
 
 
 def _en_la_bandeja(
-    factura: Comprobante, pestana: str = "", elegida=None, proveedor: Proveedor | None = None
+    factura: Comprobante, pestana: str, elegida=None, proveedor: Proveedor | None = None
 ) -> str:
-    """La bandeja de la empresa de `factura`, en `pestana` (sin ella, por ligar), con el filtro
-    de `proveedor` (sin él, de todos) y el detalle de `elegida` (sin ella, de la primera que
+    """La bandeja de la empresa de `factura`, en `pestana` (por su clave), con el filtro de
+    `proveedor` (sin él, de todos) y el detalle de `elegida` (sin ella, de la primera que
     espera: `bandeja.primera`)."""
-    url = f"{reverse('compras:facturas')}?empresa={factura.empresa_id}"
-    if pestana:
-        url += f"&pestana={pestana}"
+    url = f"{reverse('compras:facturas')}?empresa={factura.empresa_id}&pestana={pestana}"
     url += _con_el_proveedor(proveedor)
     if elegida is not None:
         url += f"&factura={elegida.pk}#detalle"

@@ -1,0 +1,757 @@
+"""La pestaña «Pedidos por facturar» de la bandeja de facturas (ticket #141, spec #129): los
+pedidos emitidos o cerrados de la empresa, de las obras donde quien mira liga (todas, el
+administrador), con falta por facturar de más de $1 y alguna candidata; cada uno con su obra, su
+falta (solo a quien ve costos en su obra) y «M se parecen · N candidatas», del de más candidatas
+que se parecen al de menos y, entre iguales, del más antiguo al más reciente. Es la que abre la
+bandeja sin pestaña pedida; los regresos a «Por ligar» la nombran.
+
+Los datos son los comunes del ticket: Promotora Estrella (PE) y Desarrollos Laguna (DL), las obras
+Residencial Encinos y Torre Mirador, y cuatro proveedores validados. Las facturas se guardan
+directo en la base, con sus conceptos (`ligar_al_pedido.Escenario`)."""
+
+import re
+from dataclasses import dataclass
+from decimal import Decimal as D
+
+import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+from django.utils import timezone
+
+from compras import empresas, proveedores
+from compras.models import (
+    ArticuloDeLaBolsa,
+    ConceptoDelComprobante,
+    EstadoDePedido,
+    Pedido,
+    Proveedor,
+    RenglonDePedido,
+    SituacionDeLaFactura,
+)
+from compras.tests.ligar_al_pedido import (
+    CANCELADA,
+    LAGUNA,
+    LIGADA,
+    PROMOTORA,
+    RIOS,
+    TUBOS,
+    Concepto,
+    Escenario,
+    _a_las_diez,
+    dia,
+)
+from cuentas.acciones import Accion
+from cuentas.tests.montos import muestra_monto
+from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
+from tests.elementos import elemento, elementos, texto
+
+pytestmark = pytest.mark.django_db
+
+DELTA = "FDE190505IJ5"
+ALTAMIRA = "AAL200606KL6"
+NO_ES_DE_PEDIDO = SituacionDeLaFactura.NO_ES_DE_PEDIDO
+
+TUBO = "Tubo PVC sanitario 4 pulg"
+CODO = "Codo PVC 4 pulg x 90°"
+LLAVE = "Llave de paso 1/2 pulg"
+CEMENTO = "Cemento gris 50 kg"
+DISCO = "Disco de corte 4 1/2 pulg"
+
+
+@dataclass
+class Datos:
+    e: Escenario
+    delta: Proveedor
+    altamira: Proveedor
+    renata: object
+    hugo: object
+    paula: object
+    tomas: object
+
+    def pedido(self, folio: str) -> Pedido:
+        return self.e.pedidos[folio]
+
+    def factura(self, folio: str):
+        return self.e.facturas[folio]
+
+
+def _validado(admin, nombre: str, rfc: str) -> Proveedor:
+    proveedor = proveedores.dar_de_alta(admin, nombre, rfc=rfc)
+    Proveedor.objects.filter(pk=proveedor.pk).update(validado_en=timezone.now(), validado_por=admin)
+    proveedor.refresh_from_db()
+    return proveedor
+
+
+def _pedido(e: Escenario, folio, obra, fecha, lineas, *, proveedor, unidad="pza", **kw) -> Pedido:
+    """Un pedido de `e.pedido`, con su fecha de creación y de emisión el día `fecha` y sus
+    líneas en `unidad`. `lineas`: (descripción, cantidad, precio)."""
+    pedido = e.pedido(folio, obra, lineas, proveedor=proveedor, **kw)
+    momento = _a_las_diez(fecha)
+    Pedido.objects.filter(pk=pedido.pk).update(
+        creado_en=momento, emitido_en=momento if pedido.emitido_en else None
+    )
+    RenglonDePedido.objects.filter(pedido=pedido).update(unidad=unidad)
+    ArticuloDeLaBolsa.objects.filter(pedidos__pedido=pedido).update(unidad=unidad)
+    pedido.refresh_from_db()
+    return pedido
+
+
+def _concepto(descripcion: str, cantidad: str, unidad: str, precio: str) -> Concepto:
+    return Concepto("", descripcion, cantidad, unidad, precio)
+
+
+@pytest.fixture
+def d() -> Datos:
+    admin = crear_administrador("admin-de-la-spec")
+    promotora = empresas.dar_de_alta(admin, "Promotora Estrella", clave="PE", rfc=PROMOTORA)
+    laguna = empresas.dar_de_alta(admin, "Desarrollos Laguna", clave="DL", rfc=LAGUNA)
+    encinos, mirador = (crear_obra(n) for n in ("Residencial Encinos", "Torre Mirador"))
+    tubos = _validado(admin, "Tubos y Conexiones del Bajío", TUBOS)
+    rios = _validado(admin, "Materiales Ríos", RIOS)
+    delta = _validado(admin, "Ferretera Delta", DELTA)
+    altamira = _validado(admin, "Aceros Altamira", ALTAMIRA)
+    e = Escenario(admin, promotora, laguna, encinos, mirador, None, tubos, rios)
+
+    # Los pedidos de Promotora Estrella.
+    _pedido(
+        e,
+        "PE-407",
+        encinos,
+        dia(8, 20),
+        ((CEMENTO, "50", "210.00"),),
+        proveedor=rios,
+        unidad="bulto",
+    )
+    pe401 = _pedido(
+        e,
+        "PE-401",
+        encinos,
+        dia(9, 1),
+        ((TUBO, "40", "392.00"), (CODO, "80", "54.00")),
+        proveedor=tubos,
+    )
+    pe402 = _pedido(
+        e,
+        "PE-402",
+        encinos,
+        dia(9, 5),
+        ((CEMENTO, "200", "210.00"),),
+        proveedor=rios,
+        unidad="bulto",
+        estado=EstadoDePedido.CERRADO,
+    )
+    pe403 = _pedido(e, "PE-403", encinos, dia(9, 8), ((DISCO, "50", "100.00"),), proveedor=delta)
+    _pedido(
+        e,
+        "PE-404",
+        mirador,
+        dia(9, 10),
+        (("Tubo PVC hidráulico 2 pulg", "100", "145.00"),),
+        proveedor=tubos,
+        unidad="tramo",
+    )
+    pe405 = _pedido(
+        e,
+        "PE-405",
+        encinos,
+        dia(9, 12),
+        (("Disco de corte 7 pulg", "30", "100.00"),),
+        proveedor=delta,
+    )
+    _pedido(
+        e,
+        "PE-406",
+        encinos,
+        dia(9, 15),
+        ((TUBO, "10", "392.00"), (CODO, "30", "54.00"), (LLAVE, "5", "500.00")),
+        proveedor=tubos,
+        estado=EstadoDePedido.CERRADO,
+    )
+    _pedido(
+        e, "PE-408", encinos, dia(9, 16), (("Varilla 3/8", "100", "90.00"),), proveedor=altamira
+    )
+    pe409 = _pedido(
+        e,
+        "PE-409",
+        encinos,
+        dia(9, 17),
+        ((CEMENTO, "20", "210.00"),),
+        proveedor=rios,
+        unidad="bulto",
+        estado=EstadoDePedido.CERRADO,
+    )
+    _pedido(
+        e,
+        "PE-410",
+        encinos,
+        dia(9, 18),
+        ((TUBO, "10", "392.00"),),
+        proveedor=tubos,
+        estado=EstadoDePedido.CANCELADO,
+    )
+    _pedido(
+        e,
+        "por autorizar",
+        encinos,
+        dia(9, 19),
+        ((CODO, "10", "54.00"),),
+        proveedor=tubos,
+        estado=EstadoDePedido.POR_AUTORIZAR,
+        emitido=False,
+    )
+    # De Desarrollos Laguna.
+    _pedido(
+        e,
+        "DL-201",
+        encinos,
+        dia(9, 2),
+        ((TUBO, "40", "392.00"),),
+        proveedor=tubos,
+        empresa=laguna,
+    )
+
+    # Las ligadas y el egreso.
+    e.factura(
+        "BV-1301",
+        "9094.40",
+        dia(10, 8),
+        retenido="98.00",
+        pedido=pe401,
+        situacion=LIGADA,
+        conceptos=(_concepto("TUBO PVC SANIT 4 PULG", "20", "pza", "392.00"),),
+    )
+    e.egreso("NC-12", "1160.00", dia(10, 25), acredita=("BV-1301",))
+    e.factura(
+        "MR-501",
+        "46400.00",
+        dia(10, 9),
+        emisor=RIOS,
+        pedido=pe402,
+        situacion=LIGADA,
+        conceptos=(
+            _concepto("CEMENTO GRIS 50 KG", "190", "bulto", "210.00"),
+            _concepto("FLETE", "1", "servicio", "100.00"),
+        ),
+    )
+    e.factura("FD-701", "5798.99", dia(10, 10), emisor=DELTA, pedido=pe403, situacion=LIGADA)
+    e.factura("FD-702", "3479.00", dia(10, 11), emisor=DELTA, pedido=pe405, situacion=LIGADA)
+    e.factura("MR-505", "6032.00", dia(10, 12), emisor=RIOS, pedido=pe409, situacion=LIGADA)
+
+    # Las por ligar a Promotora Estrella.
+    e.factura(
+        "BV-1310",
+        "4547.20",
+        dia(11, 2),
+        conceptos=(_concepto("TUBO PVC SANIT 4 PULG", "10", "pza", "392.00"),),
+    )
+    e.factura(
+        "BV-1311",
+        "1879.20",
+        dia(11, 3),
+        conceptos=(_concepto("CODO PVC 4 X 90", "30", "pza", "54.00"),),
+    )
+    e.factura(
+        "BV-1314",
+        "2900.00",
+        dia(11, 4),
+        conceptos=(_concepto("LLAVE DE PASO 1/2", "5", "pza", "500.00"),),
+    )
+    e.factura("BV-1318", "400.00", dia(11, 5), moneda="USD")
+    e.factura(
+        "MR-510",
+        "2436.00",
+        dia(11, 6),
+        emisor=RIOS,
+        conceptos=(_concepto("CEMENTO GRIS 50 KG", "10", "bulto", "210.00"),),
+    )
+    e.factura(
+        "MR-511",
+        "4292.00",
+        dia(11, 7),
+        emisor=RIOS,
+        conceptos=(_concepto("MORTERO 50 KG", "20", "bulto", "185.00"),),
+    )
+    e.factura(
+        "FD-710",
+        "330.60",
+        dia(11, 8),
+        emisor=DELTA,
+        conceptos=(_concepto("DISCO DE CORTE 4 1/2", "3", "pza", "95.00"),),
+    )
+    e.factura("AA-901", "1160.00", dia(11, 9), emisor=ALTAMIRA, sat=CANCELADA)
+    e.factura("AA-902", "2320.00", dia(11, 10), emisor=ALTAMIRA)
+    e.factura(
+        "AA-903",
+        "2320.00",
+        dia(11, 11),
+        emisor=ALTAMIRA,
+        sustituye=("AA-902",),
+        situacion=NO_ES_DE_PEDIDO,
+    )
+    # La por ligar a Desarrollos Laguna.
+    e.factura(
+        "BV-1330",
+        "4547.20",
+        dia(11, 12),
+        empresa=laguna,
+        conceptos=(_concepto("TUBO PVC SANIT 4 PULG", "10", "pza", "392.00"),),
+    )
+
+    renata = con_rol(
+        admin, crear_usuario("renata"), encinos, Accion.EDITAR_PEDIDOS, Accion.VER_COSTOS
+    )
+    hugo = con_rol(admin, crear_usuario("hugo"), mirador, Accion.EDITAR_PEDIDOS, Accion.VER_COSTOS)
+    tomas = con_rol(
+        admin,
+        crear_usuario("tomas"),
+        encinos,
+        Accion.VER_PEDIDOS,
+        Accion.AUTORIZAR_PEDIDOS,
+        Accion.VER_COSTOS,
+    )
+    paula = crear_administrador("paula")
+    return Datos(e, delta, altamira, renata, hugo, paula, tomas)
+
+
+CINCO = ["PE-406", "PE-401", "PE-407", "PE-402", "PE-403"]
+PESTANAS = ["pedidos_por_facturar", "por_ligar", "ligadas", "no_son_de_pedido", "egresos_y_pagos"]
+
+
+def _bandeja(client, quien, empresa=None, **parametros):
+    client.force_login(quien)
+    if empresa is not None:
+        parametros = {"empresa": empresa.pk, **parametros}
+    respuesta = client.get(reverse("compras:facturas"), parametros)
+    assert respuesta.status_code == 200
+    return respuesta
+
+
+def _seguir(client, href: str):
+    """Sigue una liga de la página; una que empieza con «?» es de la bandeja."""
+    href = href.replace("&amp;", "&")
+    if href.startswith("?"):
+        href = reverse("compras:facturas") + href
+    respuesta = client.get(href)
+    assert respuesta.status_code == 200
+    return respuesta
+
+
+def _abierta(html: str) -> str:
+    """La clave de la pestaña abierta."""
+    (abierta,) = re.findall(
+        r'data-pestana="(\w+)" aria-current="page"', elemento(html, "[data-pestanas]")
+    )
+    return abierta
+
+
+def _fila_de_pestanas(html: str) -> list[str]:
+    """Cada pestaña como se lee, en su orden: «Pedidos por facturar 5»."""
+    return [texto(p) for p in elementos(elemento(html, "[data-pestanas]"), "[data-pestana]")]
+
+
+def _cuenta(html: str, clave: str = "pedidos_por_facturar") -> int:
+    return int(texto(elemento(html, f"[data-pestana={clave}]")).rsplit(" ", 1)[1])
+
+
+def _pedidos(html: str) -> list[str]:
+    """Los folios de los renglones de la pestaña, en su orden; [] si dice «Nada aquí.»."""
+    if not elementos(html, "[data-pedidos-por-facturar]"):
+        assert texto(elemento(html, "[data-vacio]")) == "Nada aquí."
+        return []
+    tabla = elemento(html, "[data-pedidos-por-facturar]")
+    return re.findall(r'data-pedido-por-facturar="([^"]+)"', tabla)
+
+
+def _renglon(html: str, folio: str) -> str:
+    return elemento(
+        elemento(html, "[data-pedidos-por-facturar]"), f"[data-pedido-por-facturar={folio}]"
+    )
+
+
+def _candidatas(html: str, folio: str) -> str:
+    return texto(elemento(_renglon(html, folio), "[data-candidatas]"))
+
+
+def _falta(html: str, folio: str) -> str:
+    return texto(elemento(_renglon(html, folio), "[data-falta]"))
+
+
+def _lista_de_facturas(html: str) -> list[str]:
+    lista = elemento(html, "[data-lista]")
+    return [texto(f) for f in elementos(lista, "[data-folio]")]
+
+
+def _detalle(html: str) -> str:
+    return texto(elemento(elemento(html, "[data-detalle]"), "#factura-elegida"))
+
+
+# La pestaña, primera y la que abre la bandeja.
+
+
+def test_sin_pestana_la_bandeja_abre_en_pedidos_por_facturar(client, d):
+    html = _bandeja(client, d.renata, d.e.promotora).text
+    fila = _fila_de_pestanas(html)
+    assert fila[0] == "Pedidos por facturar 5"
+    assert [p.rsplit(" ", 1)[0] for p in fila[1:]] == [
+        "Por ligar",
+        "Ligadas",
+        "No son de pedido",
+        "Egresos y complementos de pago",
+    ]
+    assert re.findall(r'data-pestana="(\w+)"', elemento(html, "[data-pestanas]")) == PESTANAS
+    assert _abierta(html) == "pedidos_por_facturar"
+    assert _pedidos(html) == CINCO
+    assert "BV-1310" not in html
+    assert "MR-510" not in html
+
+
+def test_con_por_ligar_abre_por_ligar_con_su_lista_de_facturas(client, d):
+    html = _bandeja(client, d.renata, d.e.promotora, pestana="por_ligar").text
+    assert _abierta(html) == "por_ligar"
+    assert {"BV-1310", "MR-510"} <= set(_lista_de_facturas(html))
+    assert _fila_de_pestanas(html)[0] == "Pedidos por facturar 5"
+    assert not elementos(html, "[data-pedidos-por-facturar]")
+
+
+def test_una_factura_en_la_direccion_sin_pestana_no_abre_su_detalle(client, d):
+    bv1310 = d.factura("BV-1310")
+    html = _bandeja(client, d.renata, d.e.promotora, factura=bv1310.pk).text
+    assert _abierta(html) == "pedidos_por_facturar"
+    assert not elementos(html, "[data-detalle]")
+    # Control: con «Por ligar», su detalle.
+    html = _bandeja(client, d.renata, d.e.promotora, pestana="por_ligar", factura=bv1310.pk).text
+    assert _detalle(html).startswith("BV-1310")
+
+
+def test_la_liga_facturas_del_menu_abre_pedidos_por_facturar(client, d):
+    html = _bandeja(client, d.renata, d.e.promotora, pestana="por_ligar").text
+    (href,) = re.findall(r'href="(/compras/facturas/[^"]*)"', elemento(html, "#menu"))
+    html = _seguir(client, href).text
+    assert _abierta(html) == "pedidos_por_facturar"
+
+
+def test_el_selector_de_empresas_abre_pedidos_por_facturar(client, d):
+    html = _bandeja(client, d.renata, d.e.promotora, pestana="por_ligar").text
+    href = re.search(r'href="([^"]*)"', elemento(html, "[data-empresa=DL]"))[1]
+    html = _seguir(client, href).text
+    assert _abierta(html) == "pedidos_por_facturar"
+    assert _pedidos(html) == ["DL-201"]
+
+
+def test_saltar_vuelve_a_por_ligar_con_la_siguiente(client, d):
+    bv1310 = d.factura("BV-1310")
+    html = _bandeja(client, d.renata, d.e.promotora, pestana="por_ligar", factura=bv1310.pk).text
+    href = re.search(r'href="([^"]*)"', elemento(html, "[data-saltar]"))[1]
+    html = _seguir(client, href).text
+    assert _abierta(html) == "por_ligar"
+    assert _detalle(html).startswith("BV-1311")
+
+
+def test_revisar_estatus_vuelve_a_por_ligar_con_la_misma(client, d):
+    bv1310 = d.factura("BV-1310")
+    client.force_login(d.renata)
+    respuesta = client.post(
+        reverse("compras:revisar_estatus_de_la_factura", args=[bv1310.pk]), follow=True
+    )
+    html = respuesta.content.decode()
+    assert _abierta(html) == "por_ligar"
+    assert _detalle(html).startswith("BV-1310")
+
+
+def test_marcar_no_es_de_pedido_lleva_a_la_siguiente_en_por_ligar(client, d):
+    fd710 = d.factura("FD-710")
+    client.force_login(d.renata)
+    respuesta = client.post(reverse("compras:marcar_factura", args=[fd710.pk]), follow=True)
+    html = respuesta.content.decode()
+    fd710.refresh_from_db()
+    assert fd710.situacion == NO_ES_DE_PEDIDO
+    assert _abierta(html) == "por_ligar"
+    assert elementos(html, "[data-detalle]")
+
+
+def test_el_contador_sale_en_cualquier_pestana(client, d):
+    html = _bandeja(client, d.renata, d.e.promotora, pestana="ligadas").text
+    assert _abierta(html) == "ligadas"
+    assert _cuenta(html) == 5
+
+
+def test_quien_no_abre_la_bandeja_recibe_403(client, d):
+    client.force_login(d.tomas)
+    assert client.get(reverse("compras:facturas")).status_code == 403
+
+
+# Qué pedidos lista.
+
+
+def test_el_borde_del_umbral_de_un_peso(client, d):
+    pedidos = _pedidos(_bandeja(client, d.renata, d.e.promotora).text)
+    assert "PE-403" in pedidos  # falta $1.01
+    assert "PE-405" not in pedidos  # falta $1.00
+
+
+def test_la_falta_negativa_no_sale(client, d):
+    pedidos = _pedidos(_bandeja(client, d.renata, d.e.promotora).text)
+    assert "PE-409" not in pedidos  # falta de -$1,160.00, con MR-510 y MR-511 por ligar
+    assert "PE-402" in pedidos  # del mismo proveedor
+
+
+def test_sin_candidatas_vigentes_no_sale(client, d):
+    pedidos = _pedidos(_bandeja(client, d.renata, d.e.promotora).text)
+    assert "PE-408" not in pedidos  # solo AA-901 (cancelada) y AA-902 (sustituida)
+    assert "PE-401" in pedidos
+
+
+def test_ni_el_cancelado_ni_el_por_autorizar(client, d):
+    pedidos = _pedidos(_bandeja(client, d.renata, d.e.promotora).text)
+    assert "PE-410" not in pedidos
+    assert not [p for p in pedidos if not p.startswith("PE-")]  # el por autorizar, sin folio
+    assert len(_pedidos(_bandeja(client, d.paula, d.e.promotora).text)) == 6
+    assert {"PE-401", "PE-406"} <= set(pedidos)
+
+
+def test_cada_empresa_sus_pedidos(client, d):
+    html = _bandeja(client, d.renata, d.e.promotora).text
+    assert "DL-201" not in _pedidos(html)
+    html = _bandeja(client, d.renata, d.e.laguna).text
+    assert _pedidos(html) == ["DL-201"]
+    assert _cuenta(html) == 1
+
+
+def test_un_egreso_que_acredita_tambien_una_por_ligar_no_resta(client, d):
+    d.e.egreso("NC-14", "580.00", dia(11, 20), acredita=("BV-1301", "BV-1310"))
+    html = _bandeja(client, d.renata, d.e.promotora).text
+    assert _falta(html, "PE-401") == "$15,265.60"
+
+
+# De qué obras.
+
+
+def test_solo_las_obras_donde_liga(client, d):
+    pedidos = _pedidos(_bandeja(client, d.renata, d.e.promotora).text)
+    assert "PE-404" not in pedidos
+    assert "PE-401" in pedidos
+
+
+def test_hugo_ve_los_de_torre_mirador(client, d):
+    html = _bandeja(client, d.hugo, d.e.promotora).text
+    assert _pedidos(html) == ["PE-404"]
+    assert _cuenta(html) == 1
+
+
+def test_el_administrador_ve_los_de_todas_las_obras(client, d):
+    html = _bandeja(client, d.paula, d.e.promotora).text
+    assert _pedidos(html) == [*CINCO, "PE-404"]
+    assert _cuenta(html) == 6
+
+
+def test_hugo_en_desarrollos_laguna_no_ve_nada(client, d):
+    html = _bandeja(client, d.hugo, d.e.laguna).text
+    assert _pedidos(html) == []
+    assert _cuenta(html) == 0
+    assert _pedidos(_bandeja(client, d.renata, d.e.laguna).text) == ["DL-201"]
+
+
+# Cada renglón.
+
+
+def test_el_renglon_del_pe401(client, d):
+    html = _bandeja(client, d.renata, d.e.promotora).text
+    renglon = _renglon(html, "PE-401")
+    assert texto(elemento(renglon, "[data-ligar-facturas]")) == "PE-401"
+    assert texto(elemento(renglon, "[data-obra]")) == "Residencial Encinos"
+    assert _falta(html, "PE-401") == "$15,265.60"
+    assert _candidatas(html, "PE-401") == "2 se parecen · 4 candidatas"
+
+
+def test_la_falta_resta_el_egreso_y_toma_el_importe_con_iva(client, d):
+    html = _bandeja(client, d.renata, d.e.promotora).text
+    falta = _falta(html, "PE-401")
+    assert falta == "$15,265.60"
+    assert falta not in ("$14,105.60", "$15,363.60")
+
+
+@pytest.mark.parametrize(
+    ("folio", "candidatas"),
+    [
+        ("PE-406", "3 se parecen · 4 candidatas"),
+        ("PE-407", "1 se parece · 2 candidatas"),
+        ("PE-403", "0 se parecen · 1 candidata"),
+    ],
+)
+def test_cuantas_se_parecen_y_cuantas_candidatas(client, d, folio, candidatas):
+    html = _bandeja(client, d.renata, d.e.promotora).text
+    assert _candidatas(html, folio) == candidatas
+
+
+def test_la_falta_al_borde(client, d):
+    assert _falta(_bandeja(client, d.renata, d.e.promotora).text, "PE-403") == "$1.01"
+
+
+def test_la_factura_repetida_se_sigue_pareciendo(client, d):
+    d.e.factura(
+        "BV-1340",
+        "4547.20",
+        dia(10, 20),
+        pedido=d.pedido("PE-406"),
+        situacion=LIGADA,
+        conceptos=(_concepto("TUBO PVC SANIT 4 PULG", "10", "pza", "392.00"),),
+    )
+    html = _bandeja(client, d.renata, d.e.promotora).text
+    assert _falta(html, "PE-406") == "$4,779.20"
+    assert _candidatas(html, "PE-406") == "3 se parecen · 4 candidatas"
+
+
+def _con_anticipo(d: Datos) -> None:
+    ConceptoDelComprobante.objects.filter(comprobante=d.factura("BV-1314")).update(
+        clave_prod_serv="84111506", clave_unidad="ACT"
+    )
+
+
+def test_el_anticipo_del_proveedor_se_parece(client, d):
+    _con_anticipo(d)
+    html = _bandeja(client, d.renata, d.e.promotora).text
+    assert _candidatas(html, "PE-401") == "3 se parecen · 4 candidatas"
+    assert _pedidos(html) == ["PE-401", "PE-406", "PE-407", "PE-402", "PE-403"]
+    html = _bandeja(client, d.paula, d.e.promotora).text
+    assert _candidatas(html, "PE-404") == "1 se parece · 4 candidatas"
+
+
+def test_el_enlace_lleva_a_ligar_facturas_al_pedido(client, d):
+    html = _bandeja(client, d.renata, d.e.promotora).text
+    href = re.search(
+        r'href="([^"]*)"', elemento(_renglon(html, "PE-401"), "[data-ligar-facturas]")
+    )[1]
+    assert href == reverse("compras:ligar_facturas", args=[d.pedido("PE-401").pk])
+    respuesta = _seguir(client, href)
+    assert respuesta.templates[0].name == "compras/ligar_facturas.html"
+    assert "PE-401" in texto(elemento(respuesta.text, "[data-encabezado]"))
+
+
+# El orden.
+
+
+def test_mas_se_parecen_primero_aunque_sea_mas_reciente(client, d):
+    pedidos = _pedidos(_bandeja(client, d.renata, d.e.promotora).text)
+    assert pedidos.index("PE-406") < pedidos.index("PE-401")
+
+
+def test_entre_iguales_el_mas_antiguo(client, d):
+    pedidos = _pedidos(_bandeja(client, d.renata, d.e.promotora).text)
+    assert pedidos.index("PE-407") < pedidos.index("PE-402")
+    pedidos = _pedidos(_bandeja(client, d.paula, d.e.promotora).text)
+    assert pedidos.index("PE-403") < pedidos.index("PE-404")
+
+
+# El filtro de proveedor.
+
+
+@pytest.mark.parametrize(
+    ("quien", "proveedor", "pedidos"),
+    [
+        ("renata", TUBOS, ["PE-406", "PE-401"]),
+        ("renata", RIOS, ["PE-407", "PE-402"]),
+        ("paula", TUBOS, ["PE-406", "PE-401", "PE-404"]),
+        ("paula", DELTA, ["PE-403"]),
+    ],
+)
+def test_el_filtro_de_proveedor_filtra_la_pestana_y_su_contador(
+    client, d, quien, proveedor, pedidos
+):
+    elegido = Proveedor.objects.get(rfc=proveedor)
+    html = _bandeja(client, getattr(d, quien), d.e.promotora, proveedor=elegido.pk).text
+    assert _pedidos(html) == pedidos
+    assert _cuenta(html) == len(pedidos)
+
+
+def test_con_todos_los_cinco(client, d):
+    html = _bandeja(client, d.renata, d.e.promotora, proveedor="").text
+    assert _pedidos(html) == CINCO
+    assert _cuenta(html) == 5
+
+
+# Los montos.
+
+
+def test_el_administrador_sin_rol_no_recibe_la_falta(client, d):
+    de_renata = _bandeja(client, d.renata, d.e.promotora)
+    de_paula = _bandeja(client, d.paula, d.e.promotora)
+    assert muestra_monto(de_renata, D("15265.60"))
+    assert not muestra_monto(de_paula, D("15265.60"))
+    renglon = _renglon(de_paula.text, "PE-401")
+    assert texto(elemento(renglon, "[data-obra]")) == "Residencial Encinos"
+    assert texto(elemento(renglon, "[data-candidatas]")) == "2 se parecen · 4 candidatas"
+    assert not elementos(de_paula.text, "[data-falta]")
+
+
+def test_el_administrador_que_liga_en_una_obra_recibe_solo_su_falta(client, d):
+    con_rol(d.e.admin, d.paula, d.e.encinos, Accion.EDITAR_PEDIDOS, Accion.VER_COSTOS)
+    respuesta = _bandeja(client, d.paula, d.e.promotora)
+    assert muestra_monto(respuesta, D("15265.60"))
+    assert not muestra_monto(respuesta, D("16820.00"))
+    assert "PE-404" in _pedidos(respuesta.text)
+
+
+def test_el_administrador_abre_el_pedido_en_solo_lectura(client, d):
+    html = _bandeja(client, d.paula, d.e.promotora).text
+    href = re.search(
+        r'href="([^"]*)"', elemento(_renglon(html, "PE-404"), "[data-ligar-facturas]")
+    )[1]
+    respuesta = _seguir(client, href)
+    assert "PE-404" in texto(elemento(respuesta.text, "[data-encabezado]"))
+    assert elementos(respuesta.text, "[data-candidata]")  # control: sí ve las candidatas
+    assert not elementos(respuesta.text, "[data-casilla]")
+
+
+# Las consultas.
+
+
+def _mas_pedidos(d: Datos, cuantos: int) -> None:
+    """`cuantos` pedidos más de Tubos y Conexiones del Bajío en Residencial Encinos, cada uno con
+    las cuatro candidatas de Tubos y una ligada."""
+    for _ in range(cuantos):
+        n = Pedido.objects.count() + 500
+        pedido = _pedido(
+            d.e,
+            f"PE-{n}",
+            d.e.encinos,
+            dia(10, 1),
+            ((TUBO, "40", "392.00"), (CODO, "80", "54.00")),
+            proveedor=d.e.tubos,
+        )
+        d.e.factura(
+            f"BV-{n}",
+            "1879.20",
+            dia(10, 2),
+            pedido=pedido,
+            situacion=LIGADA,
+            conceptos=(_concepto("CODO PVC 4 X 90", "30", "pza", "54.00"),),
+        )
+
+
+def _consultas(client, quien, empresa, **parametros) -> tuple[int, str]:
+    client.force_login(quien)
+    with CaptureQueriesContext(connection) as consultas:
+        respuesta = client.get(reverse("compras:facturas"), {"empresa": empresa.pk, **parametros})
+    return len(consultas), respuesta.content.decode()
+
+
+def test_la_pestana_en_un_numero_fijo_de_consultas(client, d):
+    _mas_pedidos(d, 3)  # con los cinco: 8
+    con_8, html = _consultas(client, d.renata, d.e.promotora)
+    assert len(_pedidos(html)) == 8
+    _mas_pedidos(d, 32)
+    con_40, html = _consultas(client, d.renata, d.e.promotora)
+    assert len(_pedidos(html)) == 40
+    assert _candidatas(html, "PE-406") == "3 se parecen · 4 candidatas"
+    assert con_40 == con_8
+
+
+def test_el_contador_en_un_numero_fijo_de_consultas(client, d):
+    _mas_pedidos(d, 3)
+    con_8, html = _consultas(client, d.renata, d.e.promotora, pestana="por_ligar")
+    assert _cuenta(html) == 8
+    _mas_pedidos(d, 32)
+    con_40, html = _consultas(client, d.renata, d.e.promotora, pestana="por_ligar")
+    assert _cuenta(html) == 40
+    assert con_40 == con_8
