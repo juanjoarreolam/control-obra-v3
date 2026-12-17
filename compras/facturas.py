@@ -1554,7 +1554,7 @@ def en_tres_tramos(
     comparaciones = comparacion_por_linea.de_varios([(pedido, [f]) for f in en_pesos])
     con_cada = con_cada_una(pedido, en_pesos) if con_la_falta else {}
     en_su_tramo = [
-        EnSuTramo(f, comparacion.factura(f), con_cada.get(f.pk))
+        EnSuTramo(f, comparacion.factura(f.pk), con_cada.get(f.pk))
         for f, comparacion in zip(en_pesos, comparaciones, strict=True)
     ]
     en_su_tramo.sort(key=lambda c: (*_clave_en_el_pedido(c), *c.factura.antiguedad))
@@ -1627,7 +1627,7 @@ def tambien_encaja(
     pares = [(p, f) for p in (pedido, *otros) for f in en_pesos]
     comparaciones = comparacion_por_linea.de_varios([(p, [f]) for p, f in pares])
     comparadas = {
-        (p.pk, f.pk): comparacion.factura(f)
+        (p.pk, f.pk): comparacion.factura(f.pk)
         for (p, f), comparacion in zip(pares, comparaciones, strict=True)
     }
     supuestos = {(p.pk, f.pk): cuadre.Supuesto(p, mas=(f,)) for p in otros for f in en_pesos}
