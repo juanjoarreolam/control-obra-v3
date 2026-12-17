@@ -80,10 +80,11 @@ from compras import (
     insumo_del_pedido,
     lo_marcado,
     proveedores,
+    tabla_de_la_comparacion,
     token_del_script,
 )
 from compras import bandeja as bandeja_de_facturas
-from compras.insumo_del_pedido import InsumoDelPedido, lineas_de_varios
+from compras.insumo_del_pedido import InsumoDelPedido
 from compras.models import (
     Comprobante,
     Empresa,
@@ -183,6 +184,8 @@ class _Candidata:
     sustituye: str = ""
     # La que llega del enlace de la tabla «Pedidos a {proveedor}» de «Por ligar».
     resaltada: bool = False
+    # Desplegada sin marcar (y en pesos), su comparación sola contra las ligadas, para su cuerpo.
+    sola: tabla_de_la_comparacion.Sola | None = None
 
 
 @dataclass(frozen=True)
@@ -200,9 +203,17 @@ class _LineaEnPantalla:
     recibido: Decimal | None
     precio: Decimal | None
     importe: Decimal | None
+    # Lo que dice de ella la comparación por línea (`tabla_de_la_comparacion`).
+    comparada: tabla_de_la_comparacion.LineaEnLaTabla
 
 
-def _en_pantalla(linea: InsumoDelPedido, *, tuvo_recepciones: bool, ve_costos: bool):
+def _en_pantalla(
+    linea: InsumoDelPedido,
+    *,
+    tuvo_recepciones: bool,
+    ve_costos: bool,
+    comparada: tabla_de_la_comparacion.LineaEnLaTabla,
+):
     return _LineaEnPantalla(
         clave=linea.clave,
         sku=linea.sku,
@@ -213,6 +224,7 @@ def _en_pantalla(linea: InsumoDelPedido, *, tuvo_recepciones: bool, ve_costos: b
         recibido=linea.recibido_neto if tuvo_recepciones else None,
         precio=linea.precio if ve_costos else None,
         importe=linea.importe_que_sigue_pedido if ve_costos else None,
+        comparada=comparada,
     )
 
 
@@ -272,11 +284,13 @@ _OTRAS_FACTURAS = "no se ligaron otras facturas. Para ligar otras, abre la panta
 def ligar_facturas(request, pk):
     """«Ligar facturas al pedido»: su encabezado (con los montos, solo a quien ve costos en su
     obra), sus líneas (`insumo_del_pedido.lineas_de_varios`) con lo que sigue pedido y lo
-    recibido, sus candidatas (`facturas.candidatas`) en sus tres tramos (`facturas.en_tres_tramos`),
-    plegadas salvo las marcadas y las desplegadas, cada una con el resumen de su comparación (a
-    quien ve costos, también con su leyenda «Con esta factura»), y todas sus ligadas, también las
-    que ya no cuentan. Con `?marcada=` y `?desplegada=`, la selección; marcar no mueve ninguna
-    fila; con `?resaltada=`, la candidata que llega del enlace de «Por ligar», resaltada.
+    recibido y la comparación por línea de las marcadas (`tabla_de_la_comparacion`), sus candidatas
+    (`facturas.candidatas`) en sus tres tramos (`facturas.en_tres_tramos`), plegadas salvo las
+    marcadas y las desplegadas, cada una con el resumen de su comparación (a quien ve costos,
+    también con su leyenda «Con esta factura»; la desplegada sin marcar, con su comparación sola),
+    y todas sus ligadas, también las que ya no cuentan. Con `?marcada=` y `?desplegada=`, la
+    selección; marcar no mueve ninguna fila; con `?lineas=todas`, todas las líneas a la vista; con
+    `?resaltada=`, la candidata que llega del enlace de «Por ligar», resaltada.
 
     El envío liga las marcadas de un golpe (`facturas.ligar_varias`), con la huella de las cifras
     que se leyó al pintar y el token del registro común del doble envío. Después del permiso y
@@ -406,7 +420,17 @@ def _pantalla_de_ligar(
     con_cada_una = {c.factura.pk: c.con_esta for c in tramos.todas if c.con_esta}
     tambien = facturas.tambien_encaja(quien, pedido, candidatas, con_cada_una)
     del_cuadre = cuadre.de(pedido) if ve_costos else None
-    del_pedido = lineas_de_varios([pedido])[pedido.pk]
+    lineas = _lineas_del_pedido(
+        pedido,
+        candidatas,
+        marcadas,
+        desplegadas,
+        todas=_todas(request),
+        ve_costos=ve_costos,
+        # La marcada que ya no se liga no entra a la comparación, como no entra a la suma.
+        no_se_comparan={pk for pk, motivo in ya_no_se_liga.items() if motivo},
+    )
+    solas = lineas["tabla"].solas
     ligadas = del_cuadre.facturas if del_cuadre else cuadre.ligadas(pedido)
     # El aviso de lo que mueve desligar cada una, solo a quien desliga (liga ya incluye ver
     # costos): «con lo pagado al» momento en que se pinta.
@@ -436,6 +460,7 @@ def _pantalla_de_ligar(
             tambien_encaja=tambien.get(f.pk),
             sustituye=_en_lista(sustituye.get(f.pk, [])),
             resaltada=f.pk == resaltada,
+            sola=solas.get(f.pk),
         )
 
     no_se_parecen = [en_la_pantalla(c) for c in tramos.no_se_parecen]
@@ -458,15 +483,7 @@ def _pantalla_de_ligar(
         "otra_moneda": [en_la_pantalla(c) for c in tramos.otra_moneda],
         "marcadas": [f.pk for f in candidatas if f.pk in marcadas],
         "desplegadas": [f.pk for f in candidatas if f.pk in desplegadas],
-        # Si tuvo recepciones: por su existencia, aunque se haya devuelto todo lo recibido.
-        "tuvo_recepciones": del_pedido.tuvo_recepciones,
-        "lineas": [
-            _en_pantalla(linea, tuvo_recepciones=del_pedido.tuvo_recepciones, ve_costos=ve_costos)
-            for linea in del_pedido.lineas
-        ],
-        "pie": _Pie(pedido.subtotal, pedido.iva, pedido.total, pedido.ajuste_de_iva_que_le_toca)
-        if ve_costos
-        else None,
+        **lineas,
         "se_emitio": _se_emitio(pedido) if ve_costos else None,
         "otras_ligadas": _otras_ligadas(quien, pedido),
         # La suma de lo marcado y el botón, solo a quien liga (que ve costos en la obra).
@@ -489,22 +506,90 @@ def _pantalla_de_ligar(
 
 def marcadas_al_ligar(request, pk):
     """La respuesta parcial de las casillas de «Ligar facturas al pedido», que la pantalla pide
-    con htmx al marcar o desmarcar: la suma de lo marcado y el texto del botón, calculados con
-    todas las marcadas juntas (`lo_marcado.de`); el navegador solo los pinta. Deja la selección
-    en la dirección (`HX-Replace-Url`). Solo a quien liga en la obra del pedido: 403 a quien solo
-    la ve, como a las demás acciones de la pantalla."""
+    con htmx al marcar o desmarcar: la suma de lo marcado y el texto del botón (`lo_marcado.de`)
+    y la tabla de líneas con la comparación por línea (`tabla_de_la_comparacion`), calculadas con
+    todas las marcadas juntas; el navegador solo las pinta. La tabla y las ligas que despliegan
+    cada candidata (que llevan la selección) llegan fuera de su lugar (`hx-swap-oob`). Deja la
+    selección en la dirección (`HX-Replace-Url`). Solo a quien liga en la obra del pedido: 403 a
+    quien solo la ve, como a las demás acciones de la pantalla."""
     quien = request.user
     pedido, _ = _pedido_que_se_liga(quien, pk, envia=True)
+    ve_costos = puede(quien, Accion.VER_COSTOS, pedido.obra)
     candidatas = facturas.candidatas(quien, pedido)
     marcadas = set(enviados.enteros(request.GET.getlist("marcada")))
     desplegadas = set(enviados.enteros(request.GET.getlist("desplegada")))
+    todas = _todas(request)
     respuesta = render(
         request,
-        "compras/_lo_marcado.html",
-        {"lo_marcado": _lo_marcado(pedido, candidatas, marcadas)},
+        "compras/_marcadas_al_ligar.html",
+        {
+            "pedido": pedido,
+            "lo_marcado": _lo_marcado(pedido, candidatas, marcadas),
+            **_lineas_del_pedido(
+                pedido, candidatas, marcadas, desplegadas, todas=todas, ve_costos=ve_costos
+            ),
+            "desplegar": [
+                (
+                    f.pk,
+                    f.pk in desplegadas,
+                    _con_la_seleccion(
+                        pedido, candidatas, marcadas, desplegadas.symmetric_difference({f.pk})
+                    ),
+                )
+                for f in candidatas
+            ],
+        },
     )
-    respuesta["HX-Replace-Url"] = _con_la_seleccion(pedido, candidatas, marcadas, desplegadas)
+    respuesta["HX-Replace-Url"] = _con_la_seleccion(
+        pedido, candidatas, marcadas, desplegadas, todas=todas
+    )
     return respuesta
+
+
+def _todas(request) -> bool:
+    """Si se pidieron todas las líneas a la vista («Ver las N líneas del pedido»)."""
+    return request.GET.get("lineas") == "todas"
+
+
+def _lineas_del_pedido(
+    pedido: Pedido,
+    candidatas: list[Comprobante],
+    marcadas: set[int],
+    desplegadas: set[int],
+    *,
+    todas: bool,
+    ve_costos: bool,
+    no_se_comparan: set[int] | frozenset[int] = frozenset(),
+) -> dict:
+    """Lo que pinta la tabla de líneas (`compras/_lineas_del_pedido.html`): cada línea con lo que
+    dice de ella la comparación por línea, el pie del pedido entero, si tuvo recepciones y la
+    liga «Ver las N líneas del pedido», que lleva la selección entera. Las de `no_se_comparan`
+    (las marcadas que ya no se ligan) no entran a la comparación."""
+    conjunto, solas = tabla_de_la_comparacion.comparar(
+        pedido, candidatas, marcadas - no_se_comparan, desplegadas - no_se_comparan
+    )
+    tabla = tabla_de_la_comparacion.de(conjunto, solas, todas=todas, ve_costos=ve_costos)
+    # Si tuvo recepciones: por su existencia, aunque se haya devuelto todo lo recibido.
+    tuvo_recepciones = conjunto.tuvo_recepciones
+    return {
+        "tabla": tabla,
+        "tuvo_recepciones": tuvo_recepciones,
+        "lineas": [
+            _en_pantalla(
+                linea.linea,
+                tuvo_recepciones=tuvo_recepciones,
+                ve_costos=ve_costos,
+                comparada=comparada,
+            )
+            for linea, comparada in zip(conjunto.lineas, tabla.lineas, strict=True)
+        ],
+        "pie": _Pie(pedido.subtotal, pedido.iva, pedido.total, pedido.ajuste_de_iva_que_le_toca)
+        if ve_costos
+        else None,
+        "ver_todas": None
+        if tabla.todas
+        else _con_la_seleccion(pedido, candidatas, marcadas, desplegadas, todas=True),
+    }
 
 
 def _pedido_que_se_liga(quien, pk, *, envia: bool = False) -> tuple[Pedido, bool]:
@@ -581,12 +666,20 @@ def revisar_estatus_de_las_marcadas(request, pk):
 
 
 def _con_la_seleccion(
-    pedido: Pedido, candidatas: list[Comprobante], marcadas: set[int], desplegadas: set[int]
+    pedido: Pedido,
+    candidatas: list[Comprobante],
+    marcadas: set[int],
+    desplegadas: set[int],
+    *,
+    todas: bool = False,
 ) -> str:
-    """La pantalla de ligar de `pedido` con esta selección, en el orden de las candidatas."""
+    """La pantalla de ligar de `pedido` con esta selección, en el orden de las candidatas; con
+    `todas`, con todas las líneas a la vista."""
     pares = [("marcada", f.pk) for f in candidatas if f.pk in marcadas] + [
         ("desplegada", f.pk) for f in candidatas if f.pk in desplegadas
     ]
+    if todas:
+        pares.append(("lineas", "todas"))
     url = reverse("compras:ligar_facturas", args=[pedido.pk])
     return f"{url}?{urlencode(pares)}" if pares else url
 

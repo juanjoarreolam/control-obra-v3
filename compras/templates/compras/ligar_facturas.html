@@ -50,48 +50,7 @@
     {% endif %}
   </section>
 
-  <section class="seccion" aria-labelledby="lineas" data-lineas>
-    <div class="seccion__cab">
-      <h2 id="lineas">Líneas del pedido <span class="seccion__cuenta">{{ lineas|length }}</span></h2>
-    </div>
-    <div class="tabla tabla--renglones">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">SKU</th>
-            <th scope="col">Descripción</th>
-            <th scope="col" class="numero">Cantidad</th>
-            {% if pie %}
-              <th scope="col" class="numero">Precio</th>
-              <th scope="col" class="numero">Importe sin IVA</th>
-            {% endif %}
-            <th scope="col" class="numero">Recibido</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for l in lineas %}
-            <tr data-linea="{{ l.clave }}">
-              <td data-de-linea="sku">{{ l.sku }}</td>
-              <td data-de-linea="descripcion">{{ l.descripcion }}</td>
-              <td class="numero"><span data-de-linea="cantidad">{{ l.sigue_pedido|cifra }} {{ l.unidad }}</span>{% if l.emitido != l.sigue_pedido %} <span class="tenue" data-de-linea="emitido">se emitieron {{ l.emitido|cifra }}</span>{% endif %}</td>
-              {% if pie %}
-                <td class="numero" data-de-linea="precio">{{ l.precio|pesos }}</td>
-                <td class="numero" data-de-linea="importe">{{ l.importe|pesos }}</td>
-              {% endif %}
-              <td class="numero" data-de-linea="recibido">{% if tuvo_recepciones %}{{ l.recibido|cifra }}{% else %}—{% endif %}</td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% if pie %}
-      <dl class="propiedades" data-pie-del-pedido>
-        <dt>Subtotal</dt><dd data-dato="subtotal">{{ pie.subtotal|pesos }}</dd>
-        <dt>IVA</dt><dd data-dato="iva">{{ pie.iva|pesos }}{% if pie.ajuste_de_iva %}, con ajuste de {% if pie.ajuste_de_iva > 0 %}+{% endif %}{{ pie.ajuste_de_iva|pesos }}{% endif %}</dd>
-        <dt>Total</dt><dd data-dato="total"><strong>{{ pie.total|pesos }}</strong></dd>
-      </dl>
-    {% endif %}
-  </section>
+  {% include "compras/_lineas_del_pedido.html" with oob=False %}
 
   {% if no_se_ligo %}
     <div class="mensaje mensaje--error" role="alert" data-no-se-ligo>

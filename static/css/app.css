@@ -2352,6 +2352,7 @@ details.desglose[open] > .tabla { margin-top: 0.25rem; }
 .ligar__marcado { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1rem; margin-top: 0.75rem; }
 .ligar__lo-marcado { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1rem; }
 .ligar__suma p { margin: 0; }
+.ligar__conceptos { margin: 0; padding-left: 1rem; font-size: var(--t-chico); }
 /* La petición de htmx en curso (README, «Convenciones»): htmx le pone `htmx-request` al formulario
    que la pide, y sus botones lo dicen hasta que llega la respuesta. */
 .htmx-request .boton { opacity: 0.7; cursor: progress; }

@@ -13,7 +13,7 @@
       {% endwith %}{% endif %}
       {% if c.tambien_encaja %}{% include "compras/_tambien_encaja.html" with t=c.tambien_encaja %}{% endif %}
       {% if c.resumen %}· <span data-resumen>{{ c.resumen }}</span>{% elif not f.moneda|en_pesos %}· <span class="tenue" data-no-se-compara>en otra moneda: no se compara</span>{% endif %}
-      {% if c.alternar %}<a href="{{ c.alternar }}" data-desplegar>{% if c.desplegada %}Ocultar sus conceptos{% else %}Ver sus conceptos{% endif %}</a>{% endif %}
+      {% if c.alternar %}{% include "compras/_desplegar.html" with pk=f.pk desplegada=c.desplegada alternar=c.alternar oob=False %}{% endif %}
     </div>
     {% if c.sustituye %}<p class="mensaje mensaje--warning" data-sustituye>Sustituye a {{ c.sustituye }}, que marcaste.</p>{% endif %}
     {% if c.ya_no_se_liga %}<p class="bandeja__decision" data-ya-no-se-liga>{{ c.ya_no_se_liga }}</p>{% endif %}
@@ -56,6 +56,13 @@
             <dt>Total de la factura</dt><dd data-dato="total_de_la_factura">{% include "compras/_monto_del_cfdi.html" with monto=f.total moneda=f.moneda %}</dd>
           {% endif %}
         </dl>
+        {% if c.sola %}
+          <div data-comparacion-sola>
+            <h3>Comparada sola contra las ligadas</h3>
+            <ul class="ligar__conceptos">{% for k in c.sola.conceptos %}{% include "compras/_concepto_en_la_tabla.html" with cual="concepto-solo" con_linea=True %}{% endfor %}</ul>
+            {% if c.sola.lineas %}<ul class="ligar__conceptos">{% for l in c.sola.lineas %}<li data-linea-sola="{{ l.numero }}">Línea {{ l.numero }}, {{ l.descripcion }}: <span data-cifras>{% include "compras/_cifras_de_la_linea.html" with linea=l %}</span></li>{% endfor %}</ul>{% endif %}
+          </div>
+        {% endif %}
       </div>
     {% endif %}
   </li>
