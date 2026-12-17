@@ -450,7 +450,13 @@ def test_los_montos_de_las_lineas_y_del_encabezado_solo_le_llegan_a_quien_ve_cos
 def test_el_administrador_sin_rol_ve_de_cada_linea_lo_que_no_es_monto(client, c):
     html = _abrir(client, c.paula, c.pe412)
 
-    assert _lineas(html)[0] == {
+    # Sin las celdas de la comparación por línea (ticket #143), que tienen sus propias pruebas.
+    sin_la_comparacion = {
+        dato: valor
+        for dato, valor in _lineas(html)[0].items()
+        if dato not in ("comparacion", "conceptos")
+    }
+    assert sin_la_comparacion == {
         "sku": "TUB-PVC-4",
         "descripcion": TUBO,
         "cantidad": "12 pza",
