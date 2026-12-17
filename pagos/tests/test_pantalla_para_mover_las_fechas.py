@@ -260,7 +260,7 @@ def test_quien_no_abre_pagos_en_la_obra_del_documento_recibe_403(client, c):
 
 @pytest.mark.parametrize("tipo", ["pedido", "factura-sin-ligar"])
 def test_un_documento_que_no_es_de_lo_por_pagar_da_404(client, c, tipo):
-    facturas.desligar(c.g.compras, c.fd)
+    facturas.desligar(c.g.compras, c.fd, c.ca1)
     client.force_login(c.contabilidad)
     url = (
         reverse("pagos:fechas", args=["pedido", c.ca1.pk])

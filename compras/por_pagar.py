@@ -12,6 +12,9 @@ pendiente «Lo por pagar».
                                                  # algo por pagar, para filtrar en la base
     de_los_que_deben(pedidos) -> {pedido_pk: PorPagar}  # la lectura de esos mismos, leídos una
                                                  # sola vez
+    de_supuestos(pedido, supuestos) -> {llave: PorPagar}  # con cada conjunto supuesto de lo
+                                                 # que contaría (`cuadre.como_quedarian`): el
+                                                 # aviso de desligar una factura
 
 Sus documentos, en el orden en que se les aplica lo pagado:
 
@@ -160,6 +163,16 @@ def _de_varios(pedidos: list[Pedido], al: datetime.date | None = None) -> dict[i
             for pk, suyos in que_cuentan.items()
         }
     return {p.pk: _de(p, que_cuentan.get(p.pk, []), pagado.get(p.pk, CERO)) for p in pedidos}
+
+
+def de_supuestos(pedido: Pedido, supuestos: dict) -> dict:
+    """Lo por pagar de `pedido` con cada conjunto supuesto de lo que contaría, por su llave: sus
+    facturas que contarían y sus egresos que restarían, cada egreso con `acredita`
+    (`cuadre.ComoQuedaria.que_cuentan`), con lo pagado de hoy y la misma cuenta que lo de la
+    base. No escribe nada: el aviso de desligar una factura dice así cómo quedaría lo pagado. Una
+    consulta, la de lo pagado."""
+    pagado = cuadre.pagado_de_varios([pedido.pk]).get(pedido.pk, CERO)
+    return {llave: _de(pedido, que_cuentan, pagado) for llave, que_cuentan in supuestos.items()}
 
 
 def con_saldo(pedidos: QuerySet[Pedido]) -> QuerySet[Pedido]:

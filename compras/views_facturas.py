@@ -3,10 +3,11 @@
 «Facturas», la bandeja (General): la abre quien edita las compras previas en alguna obra y el
 administrador (`acceso.FACTURAS`). Liga quien las edita en alguna obra; a qué pedidos, lo decide
 `facturas.ligar` por la obra de cada uno. Marca «no es de pedido» y regresa a por ligar quien
-liga en alguna obra; desliga solo quien liga en la obra del pedido. «Saltar» es una liga a la
-siguiente que espera: no cambia nada. «Revisar estatus» en el SAT lo pulsa quien ve el detalle:
-quien abre la bandeja. Cada quien ve en ella solo sus comprobantes (`bandeja.visibles`), y cada
-acción busca el suyo entre ellos: uno que no ve da 404, como uno que no hay, para que la dirección
+liga en alguna obra. «Ligadas» ya no desliga: enlaza a la pantalla «Ligar facturas al pedido» de
+su pedido, a quien la abre. «Saltar» es una liga a la siguiente que espera: no cambia nada.
+«Revisar estatus» en el SAT lo pulsa quien ve el detalle: quien abre la bandeja. Cada quien ve en
+ella solo sus comprobantes (`bandeja.visibles`), y cada acción busca el suyo entre ellos: uno que
+no ve da 404, como uno que no hay, para que la dirección
 no sirva de atajo ni delate que existe. Uno que salió de la app mientras la acción esperaba su
 candado (su proveedor perdió la validación) también da 404 (`_404_si_salio_de_la_app`: ligar,
 marcar, regresar y desligar). «Revisar estatus» no toma candado: si sale mientras se consulta el
@@ -29,7 +30,18 @@ cómo quedaría la falta por facturar si se ligara sola, con los egresos que emp
 («Con esta factura»: `facturas.con_cada_una`), y las candidatas van de la que la deja más cerca de
 cero a la más lejana (`facturas.por_cercania`); a los demás, de la más antigua a la más reciente.
 Las de otra moneda van al final. La selección viaja en la dirección: `marcada` y `desplegada`,
-cada una repetida por factura; las que no son candidatas se ignoran.
+cada una repetida por factura; las que no son candidatas se ignoran, salvo la marcada que ya no se
+liga (el SAT la reportó cancelada), que se queda con su motivo y sin leyenda. Quien liga liga las
+marcadas de un golpe (`facturas.ligar_varias`): el formulario lleva la selección, la huella de las
+cifras que se leyó al pintar y el token del registro común de formularios ya enviados
+(`cuentas.doble_envio`, ADR 0032), así que su segundo envío no liga nada y vuelve a la pantalla con
+el mensaje. Si no se liga ninguna, la pantalla se repinta, con las cifras de ahora, la selección
+y el motivo de cada factura; una marcada que ya no está disponible no dice cuál era. Desligar vive
+aquí: cada ligada, también la que ya no cuenta, lleva su Desligar a quien liga, con el aviso de lo
+que movería (`facturas.al_desligar`, «con lo pagado al» momento en que se pintó), y vuelve aquí con
+lo que quedó; no se protege contra el doble envío (ADR 0032): el segundo dice que ya no está ligada
+a este pedido. «Revisar estatus de las marcadas» lo pulsa quien liga en la obra del pedido: consulta
+al SAT sin transacción, candados ni turno, y vuelve a la pantalla con la selección.
 
 La entrada del script (ADR 0025) sube como «Subir facturas», sin sesión: con el token en la
 cabecera `Authorization: Bearer …`, y contesta en JSON. Un envío sin archivos es la pregunta del
@@ -46,6 +58,7 @@ from django.contrib.auth.decorators import login_not_required
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
@@ -70,9 +83,10 @@ from compras.models import (
     SituacionDeLaFactura,
     TipoDeComprobante,
 )
-from cuentas import enviados
+from cuentas import doble_envio, enviados
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
+from cuentas.pesos import pesos
 
 
 def bandeja(request):
@@ -134,14 +148,16 @@ def bandeja(request):
         contexto["saltar"] = bandeja_de_facturas.siguiente(quien, elegida, proveedor)
     if elegida is not None and elegida.pedido_id:
         contexto["abre_el_pedido"] = acceso.PEDIDOS.abre(quien, elegida.pedido.obra)
-        contexto["desliga"] = acceso.FACTURAS.edita(quien, elegida.pedido.obra)
+        # Desligar vive en «Ligar facturas al pedido»: «Ligadas» enlaza a ella, a quien la abre.
+        contexto["abre_la_pantalla"] = acceso.LIGAR_AL_PEDIDO.abre(quien, elegida.pedido.obra)
     return render(request, "compras/facturas.html", contexto)
 
 
 @dataclass(frozen=True)
 class _Candidata:
-    """Una candidata en la pantalla de ligar: si va marcada y desplegada, y la dirección que la
-    despliega o la pliega sin tocar lo demás de la selección (`alternar`)."""
+    """Una candidata en la pantalla de ligar: si va marcada y desplegada, la dirección que la
+    despliega o la pliega sin tocar lo demás de la selección (`alternar`) y, tras un rechazo de
+    ligar, las marcadas a las que sustituye (`sustituye`: sus folios, o "")."""
 
     factura: Comprobante
     marcada: bool
@@ -149,6 +165,8 @@ class _Candidata:
     alternar: str
     # Su leyenda «Con esta factura», solo en pesos y a quien ve costos en la obra del pedido.
     con_esta: facturas.ConEstaFactura | None
+    ya_no_se_liga: str  # por qué la marcada ya no se liga (`facturas.ya_no_se_liga`), o ""
+    sustituye: str = ""
     # Desplegada sin marcar (y en pesos), su comparación sola contra las ligadas, para su cuerpo.
     sola: tabla_de_la_comparacion.Sola | None = None
 
@@ -238,6 +256,14 @@ def _se_emitio(pedido: Pedido) -> Decimal | None:
     return emitido if pedido.total < emitido else None
 
 
+# Lo que dice la pantalla de ligar cuando se repinta porque cambiaron sus cifras: todo (el orden,
+# las leyendas y los resúmenes) se recalcula en cada repintado.
+LAS_CIFRAS_CAMBIARON = "Las cifras cambiaron: se reordenaron las candidatas."
+
+# El resto del mensaje del segundo envío del formulario de ligar (`doble_envio.informar`).
+_OTRAS_FACTURAS = "no se ligaron otras facturas. Para ligar otras, abre la pantalla de nuevo."
+
+
 def ligar_facturas(request, pk):
     """«Ligar facturas al pedido»: su encabezado (con los montos, solo a quien ve costos en su
     obra), sus líneas (`insumo_del_pedido.lineas_de_varios`) con lo que sigue pedido y lo
@@ -245,25 +271,148 @@ def ligar_facturas(request, pk):
     candidatas (`facturas.candidatas`), plegadas salvo las desplegadas (a quien ve costos, con su
     leyenda «Con esta factura» y por cercanía; la desplegada sin marcar, con su comparación sola), y
     todas sus ligadas, también las que ya no cuentan. Con `?marcada=` y `?desplegada=`, la
-    selección; con `?lineas=todas`, todas las líneas a la vista."""
+    selección; con `?lineas=todas`, todas las líneas a la vista.
+
+    El envío liga las marcadas de un golpe (`facturas.ligar_varias`), con la huella de las cifras
+    que se leyó al pintar y el token del registro común del doble envío. Después del permiso y
+    antes de nada más pregunta si su formulario ya se envió; si sí, lo dice y vuelve a la pantalla
+    del pedido. Si liga, vuelve a ella con el mensaje de cómo quedó la falta por facturar. Si no,
+    se repinta con las cifras de ahora, la selección y el motivo de cada factura, y lo dice si
+    las cifras cambiaron; antes de mostrar el rechazo vuelve a preguntar."""
     quien = request.user
-    pedido, liga = _pedido_que_se_liga(quien, pk)
+    envia = request.method == "POST"
+    pedido, liga = _pedido_que_se_liga(quien, pk, envia=envia)
+    if envia:
+        return _ligar_las_marcadas(request, pedido)
+    return _pantalla_de_ligar(
+        request,
+        pedido,
+        liga=liga,
+        marcadas=set(enviados.enteros(request.GET.getlist("marcada"))),
+        desplegadas=set(enviados.enteros(request.GET.getlist("desplegada"))),
+        form=doble_envio.ConToken() if liga else None,
+    )
+
+
+def _ligar_las_marcadas(request, pedido: Pedido):
+    """El envío de la pantalla de ligar, de quien liga en la obra del pedido."""
+    if isinstance(enviado := _preguntar(request, pedido), doble_envio.YaSeEnvio):
+        return _ya_se_habian_ligado(request, pedido)
+    form = doble_envio.ConToken(request.POST)
+    marcadas = enviados.enteros(request.POST.getlist("marcada"))
+    rechazo = None
+    if isinstance(enviado, doble_envio.Caduco):
+        form.add_error(None, str(enviado))  # el token es de otro formulario: no se liga nada
+    elif form.is_valid():
+        try:
+            ligadas = facturas.ligar_varias(
+                request.user,
+                pedido,
+                marcadas,
+                request.POST.get("huella"),
+                token=form.cleaned_data["token"],
+            )
+        except doble_envio.YaSeEnvio:
+            return _ya_se_habian_ligado(request, pedido)
+        except facturas.NoSeLigoNinguna as no_se_ligo:
+            rechazo = no_se_ligo
+        except (doble_envio.Caduco, facturas.FacturaRechazada) as error:
+            form.add_error(None, str(error))
+        else:
+            messages.success(request, _ligaste(ligadas, pedido))
+            return redirect("compras:ligar_facturas", pk=pedido.pk)
+    # No ligó: antes del rechazo, otra vez la pregunta.
+    if isinstance(_preguntar(request, pedido), doble_envio.YaSeEnvio):
+        return _ya_se_habian_ligado(request, pedido)
+    if rechazo is not None and rechazo.cifras_cambiaron:
+        messages.warning(request, LAS_CIFRAS_CAMBIARON)
+    return _pantalla_de_ligar(
+        request,
+        pedido,
+        liga=True,
+        marcadas=set(marcadas),
+        desplegadas=set(enviados.enteros(request.POST.getlist("desplegada"))),
+        form=form,
+        rechazo=rechazo,
+    )
+
+
+def _preguntar(request, pedido: Pedido):
+    """Lo que el registro común contesta del token que llegó en el envío de ligar a `pedido`
+    (`doble_envio.preguntar`)."""
+    return doble_envio.preguntar(request.POST.get("token"), facturas.formulario_de_ligar(pedido))
+
+
+def _ya_se_habian_ligado(request, pedido: Pedido):
+    """El segundo envío del formulario de ligar: el mensaje, informativo, y la pantalla del
+    pedido."""
+    doble_envio.informar(request, _OTRAS_FACTURAS)
+    return redirect("compras:ligar_facturas", pk=pedido.pk)
+
+
+def _ligaste(ligadas: facturas.Ligadas, pedido: Pedido) -> str:
+    """«Ligaste 3 facturas al PE-412: falta por facturar $2,320.00», «…: igual» o «…: rebasa por
+    $X», con el peso del cuadre hacia los dos lados (`facturas.como_queda`)."""
+    cuantas = len(ligadas.facturas)
+    falta = ligadas.falta_por_facturar
+    match facturas.como_queda(falta):
+        case facturas.Queda.IGUAL:
+            queda = "igual"
+        case facturas.Queda.FALTA:
+            queda = f"falta por facturar {pesos(falta)}"
+        case _:
+            queda = f"rebasa por {pesos(-falta)}"
+    de_facturas = "1 factura" if cuantas == 1 else f"{cuantas} facturas"
+    return f"Ligaste {de_facturas} al {pedido.folio}: {queda}"
+
+
+def _pantalla_de_ligar(
+    request,
+    pedido: Pedido,
+    *,
+    liga: bool,
+    marcadas: set[int],
+    desplegadas: set[int],
+    form: doble_envio.ConToken | None,
+    rechazo: facturas.NoSeLigoNinguna | None = None,
+):
+    """La pantalla de ligar de `pedido` con esta selección, pintada con las cifras de ahora. Tras
+    un rechazo de ligar (`rechazo`), con el motivo de cada factura y, en la sustituta de una
+    marcada, su aviso."""
+    quien = request.user
     obra = pedido.obra
     ve_costos = puede(quien, Accion.VER_COSTOS, obra)
-    candidatas = facturas.candidatas(quien, pedido)
+    # Las que no son candidatas no se pintan ni viajan en las ligas: solo se recorren candidatas.
+    # La marcada que ya no se liga (el SAT la reportó cancelada) se queda, con su motivo.
+    # Tras un rechazo de ligar, la marcada que ya no está disponible se va sin decir cuál era.
+    candidatas = facturas.candidatas(quien, pedido, marcadas if rechazo is None else ())
     # La leyenda y la cercanía salen de la falta por facturar, un monto del pedido: solo a quien
     # ve costos en su obra. A los demás, por antigüedad.
     con_cada_una = facturas.con_cada_una(pedido, candidatas) if ve_costos else {}
     if ve_costos:
         candidatas = facturas.por_cercania(candidatas, con_cada_una)
-    # Las que no son candidatas no se pintan ni viajan en las ligas: solo se recorren candidatas.
-    marcadas = set(enviados.enteros(request.GET.getlist("marcada")))
-    desplegadas = set(enviados.enteros(request.GET.getlist("desplegada")))
+    ya_no_se_liga = {f.pk: facturas.ya_no_se_liga(f) for f in candidatas}
     del_cuadre = cuadre.de(pedido) if ve_costos else None
     lineas = _lineas_del_pedido(
-        pedido, candidatas, marcadas, desplegadas, todas=_todas(request), ve_costos=ve_costos
+        pedido,
+        candidatas,
+        marcadas,
+        desplegadas,
+        todas=_todas(request),
+        ve_costos=ve_costos,
+        # La marcada que ya no se liga no entra a la comparación, como no entra a la suma.
+        no_se_comparan={pk for pk, motivo in ya_no_se_liga.items() if motivo},
     )
     solas = lineas["tabla"].solas
+    ligadas = del_cuadre.facturas if del_cuadre else cuadre.ligadas(pedido)
+    # El aviso de lo que mueve desligar cada una, solo a quien desliga (liga ya incluye ver
+    # costos): «con lo pagado al» momento en que se pinta.
+    al_desligar = facturas.al_desligar(pedido, ligadas) if liga else {}
+    motivos = rechazo.motivos if rechazo else []
+    sustituye: dict[int, list[str]] = {}
+    for motivo in motivos:
+        if motivo.sustituta is not None:
+            sustituye.setdefault(motivo.sustituta.pk, []).append(motivo.factura.folio_mostrado)
     contexto = {
         "pedido": pedido,
         "obra": obra,
@@ -272,7 +421,9 @@ def ligar_facturas(request, pk):
         "abre_el_pedido": acceso.PEDIDOS.abre(quien, obra),
         # Los montos del pedido ni siquiera llegan a la plantilla de quien no ve costos.
         "cuadre": del_cuadre,
-        "ligadas": del_cuadre.facturas if del_cuadre else cuadre.ligadas(pedido),
+        "ligadas": ligadas,
+        "con_su_aviso": [(f, al_desligar.get(f.pk)) for f in ligadas],
+        "ahora": timezone.now(),
         "candidatas": [
             _Candidata(
                 factura=f,
@@ -281,17 +432,33 @@ def ligar_facturas(request, pk):
                 alternar=_con_la_seleccion(
                     pedido, candidatas, marcadas, desplegadas.symmetric_difference({f.pk})
                 ),
-                con_esta=con_cada_una.get(f.pk),
+                # La que ya no se liga no dice cómo quedaría si se ligara: dice por qué no.
+                con_esta=None if ya_no_se_liga[f.pk] else con_cada_una.get(f.pk),
+                ya_no_se_liga=ya_no_se_liga[f.pk],
+                sustituye=_en_lista(sustituye.get(f.pk, [])),
                 sola=solas.get(f.pk),
             )
             for f in candidatas
         ],
+        "marcadas": [f.pk for f in candidatas if f.pk in marcadas],
         "desplegadas": [f.pk for f in candidatas if f.pk in desplegadas],
         **lineas,
         "se_emitio": _se_emitio(pedido) if ve_costos else None,
         "otras_ligadas": _otras_ligadas(quien, pedido),
         # La suma de lo marcado y el botón, solo a quien liga (que ve costos en la obra).
-        "lo_marcado": _lo_marcado(pedido, candidatas, marcadas, del_cuadre) if liga else None,
+        "lo_marcado": _lo_marcado(
+            pedido,
+            [f for f in candidatas if not ya_no_se_liga[f.pk]],
+            marcadas,
+            del_cuadre,
+        )
+        if liga
+        else None,
+        "no_se_ligo": [m.texto for m in motivos],
+        "form": form,
+        # Lo que se leyó de las cifras al pintar: el envío de ligar la lleva. Solo a quien liga,
+        # que ve costos.
+        "huella": facturas.huella(del_cuadre) if liga else "",
     }
     return render(request, "compras/ligar_facturas.html", contexto)
 
@@ -351,11 +518,15 @@ def _lineas_del_pedido(
     *,
     todas: bool,
     ve_costos: bool,
+    no_se_comparan: set[int] | frozenset[int] = frozenset(),
 ) -> dict:
     """Lo que pinta la tabla de líneas (`compras/_lineas_del_pedido.html`): cada línea con lo que
     dice de ella la comparación por línea, el pie del pedido entero, si tuvo recepciones y la
-    liga «Ver las N líneas del pedido»."""
-    conjunto, solas = tabla_de_la_comparacion.comparar(pedido, candidatas, marcadas, desplegadas)
+    liga «Ver las N líneas del pedido», que lleva la selección entera. Las de `no_se_comparan`
+    (las marcadas que ya no se ligan) no entran a la comparación."""
+    conjunto, solas = tabla_de_la_comparacion.comparar(
+        pedido, candidatas, marcadas - no_se_comparan, desplegadas - no_se_comparan
+    )
     tabla = tabla_de_la_comparacion.de(conjunto, solas, todas=todas, ve_costos=ve_costos)
     # Si tuvo recepciones: por su existencia, aunque se haya devuelto todo lo recibido.
     tuvo_recepciones = conjunto.tuvo_recepciones
@@ -414,6 +585,43 @@ def _lo_marcado(
         recibido=del_cuadre.recibido,
         tuvo_recepciones=insumo_del_pedido.lineas_de_varios([pedido])[pedido.pk].tuvo_recepciones,
     )
+
+
+@require_POST
+def revisar_estatus_de_las_marcadas(request, pk):
+    """«Revisar estatus de las marcadas» de la pantalla de ligar: consulta al SAT, al momento, las
+    marcadas (`marcada`, de las candidatas) con su cadena y los egresos que nombran sus filas o su
+    suma (`facturas.revisar_estatus_de_las_marcadas`), y vuelve a la pantalla con la selección
+    (`marcada` y `desplegada`), que se repinta con todo recalculado. Solo arma la lista, consulta,
+    guarda y redirige: la espera al SAT tiene su tope (25 s) dentro del minuto de la petición. Sin
+    transacción, sin candados y sin el turno de los trabajos pesados: esperar al SAT no pesa en
+    memoria. La pulsa quien liga en la obra del pedido; a quien solo la ve, 403."""
+    quien = request.user
+    pedido, _ = _pedido_que_se_liga(quien, pk, envia=True)
+    marcadas = set(enviados.enteros(request.POST.getlist("marcada")))
+    desplegadas = set(enviados.enteros(request.POST.getlist("desplegada")))
+    candidatas = facturas.candidatas(quien, pedido, marcadas)
+    revision = facturas.revisar_estatus_de_las_marcadas(
+        pedido, [f for f in candidatas if f.pk in marcadas]
+    )
+    if revision.comprobantes == 0:
+        messages.info(request, "Marca las facturas cuyo estatus quieres revisar.")
+    elif revision.respondidos == revision.comprobantes:
+        de_cuantos = (
+            "el comprobante"
+            if revision.comprobantes == 1
+            else f"los {revision.comprobantes} comprobantes"
+        )
+        messages.success(request, f"El SAT respondió por {de_cuantos}.")
+    else:
+        messages.error(
+            request,
+            f"El SAT respondió por {revision.respondidos} de los {revision.comprobantes} "
+            "comprobantes: los demás siguen como estaban.",
+        )
+    if revision.cambiaron_las_cifras:
+        messages.warning(request, LAS_CIFRAS_CAMBIARON)
+    return redirect(_con_la_seleccion(pedido, candidatas, marcadas, desplegadas))
 
 
 def _con_la_seleccion(
@@ -514,24 +722,40 @@ def regresar_factura(request, pk):
 @require_POST
 @_404_si_salio_de_la_app
 def desligar_factura(request, pk):
-    """Desliga una factura de su pedido y vuelve a las ligadas. La desliga quien liga en la obra
-    del pedido: 403 a otro."""
-    acceso.FACTURAS.exigir_en_alguna(request.user, envia=True)
-    factura = get_object_or_404(
-        bandeja_de_facturas.visibles(request.user).select_related("pedido__obra"), pk=pk
-    )
-    if factura.pedido is not None:
-        acceso.FACTURAS.exigir(request.user, factura.pedido.obra, envia=True)
-    proveedor = _proveedor_enviado(request, factura)
+    """Desliga una factura del pedido de la pantalla «Ligar facturas al pedido» desde la que se
+    pulsó (`pedido`, su pk) y vuelve a esa pantalla, con lo que quedó pagado
+    (`facturas.lo_que_quedo`). La desliga quien liga en la obra de ese pedido: 403 a quien la abre
+    sin ligar ahí (y al administrador sin rol), 404 a quien no la abre ni tiene rol en la obra y
+    si el pedido no se liga. La factura, entre las que ve en la bandeja (404 si no). Si ya no está
+    ligada a ese pedido, lo dice sin tocar nada (`facturas.desligar`): también el segundo envío,
+    que no se protege contra el doble envío (ADR 0032)."""
+    pedido = _pedido_de_la_pantalla(request.user, request.POST.get("pedido"))
+    acceso.LIGAR_AL_PEDIDO.exigir(request.user, pedido.obra, envia=True)
+    factura = get_object_or_404(bandeja_de_facturas.visibles(request.user), pk=pk)
+    folio = factura.folio_mostrado
     try:
-        facturas.desligar(request.user, factura)
+        facturas.desligar(request.user, factura, pedido)
     except facturas.FacturaRechazada as rechazo:
         messages.error(request, str(rechazo))
     else:
-        messages.success(
-            request, f"Desligaste la factura {factura.folio_mostrado} del {factura.pedido}."
-        )
-    return redirect(_en_la_bandeja(factura, "ligadas", proveedor=proveedor))
+        messages.success(request, f"Desligaste {folio}: {facturas.lo_que_quedo(pedido)}")
+    return redirect("compras:ligar_facturas", pedido.pk)
+
+
+def _pedido_de_la_pantalla(quien, enviado: str | None) -> Pedido:
+    """El pedido de la pantalla «Ligar facturas al pedido» desde la que se envía, con su obra: 404
+    si no hay, si no se liga (ni emitido ni cerrado) o si `quien` no abre esa pantalla ni tiene
+    rol en su obra, como al pintarla (`ligar_facturas`)."""
+    pedido = enviados.elegido(
+        Pedido.objects.select_related("obra").filter(estado__in=facturas.PEDIDOS_QUE_SE_LIGAN),
+        enviado,
+    )
+    if pedido is None or (
+        not acceso.LIGAR_AL_PEDIDO.abre(quien, pedido.obra)
+        and not puede(quien, Accion.VER_OBRA, pedido.obra)
+    ):
+        raise Http404
+    return pedido
 
 
 @require_POST

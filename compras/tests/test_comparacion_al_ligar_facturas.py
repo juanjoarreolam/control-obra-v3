@@ -338,6 +338,21 @@ def test_una_marcada_en_otra_moneda_no_entra_a_la_tabla(client, c):
     assert "BV-1340" not in _tabla(con_la_de_usd)
 
 
+def test_la_marcada_que_ya_no_se_liga_no_entra_a_la_tabla(client, c):
+    """F2, cancelada en el SAT, se queda marcada con su motivo, pero no suma en la tabla."""
+    c.e.cancelar_en_el_sat(c.f2)
+
+    html = _abrir(client, c, marcadas=[c.f2, c.f4])
+
+    assert elementos(elemento(html, f"[data-candidata={c.f2.pk}]"), "[data-ya-no-se-liga]")
+    assert _a_la_vista(html) == [3]
+    assert _conceptos(_fila(html, 1)) == []
+    assert _conceptos(_fila(html, 3))  # control: F4 sí entra
+    # La liga a todas las líneas conserva la selección entera.
+    ver_todas = etiqueta(_tabla(html), "[data-ver-todas]")
+    assert f"marcada={c.f2.pk}" in ver_todas
+
+
 # Qué líneas se ven: las que tocan las marcadas o las desplegadas, o todas.
 
 
