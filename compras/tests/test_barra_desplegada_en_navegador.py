@@ -4,6 +4,7 @@ facturas; desplegada, se repinta con cada casilla y sigue desplegada, con su est
 sin JavaScript, se despliega igual. Los datos son los comunes de la spec #150
 (`compras.tests.ligar_en_facturas`): Tomás, con el PE-412 elegido."""
 
+import re
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -138,6 +139,9 @@ def test_al_recargar_desplegada_vuelve_desplegada(navegador):
     pagina = abrir(navegador, e.tomas, _ruta(e, "BV-2001"), LAPTOP, ALTO)
     pagina.locator("[data-barra] [data-ver-comparacion]").click()
     expect(pagina.locator("[data-barra] [data-pares]")).to_be_visible()
+    # El script lleva el estado a la dirección cuando el navegador avisa que se abrió («toggle»,
+    # después de pintarla): se espera a que lo haga, o la recarga le gana con la barra más pesada.
+    expect(pagina).to_have_url(re.compile(r"[?&]barra=desplegada(&|$)"))
 
     pagina.reload()
 
