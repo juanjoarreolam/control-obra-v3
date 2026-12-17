@@ -35,6 +35,8 @@ que valen la pena.
     ya_no_cuentan() -> Q                         # lo mismo, para filtrar (la cuenta del menú)
     cadena(factura) -> [Comprobante]             # las otras de su cadena de sustituciones, en
                                                  # los dos sentidos (revisar su estatus)
+    cadenas(facturas) -> [Comprobante]           # las de varias, juntas, en un número fijo de
+                                                 # consultas por eslabón (revisar las marcadas)
     como_queda(falta) -> Queda                   # igual, falta o rebasa, con un peso hacia los
                                                  # dos lados
 
@@ -629,13 +631,21 @@ def ya_no_cuenta(factura: Comprobante) -> bool:
 
 
 def cadena(factura: Comprobante) -> list[Comprobante]:
-    """Las otras facturas de la cadena de sustituciones de `factura`, con su empresa, por fecha de
-    emisión: las guardadas que ella relaciona con `SUSTITUCION` y las que así la relacionan, y así
-    en los dos sentidos, sin volver a una ya vista (lo que relacionan llega de fuera y puede dar la
-    vuelta); canceladas o no, en cualquier situación. Una que no se ha subido no la continúa. Qué
-    está sustituida no lo dice esto, sino `_sustituciones`. Dos consultas por eslabón, y una más."""
+    """Las otras facturas de la cadena de sustituciones de `factura` (`cadenas`, de una)."""
+    return cadenas([factura])
+
+
+def cadenas(facturas: Iterable[Comprobante]) -> list[Comprobante]:
+    """Las otras facturas de las cadenas de sustituciones de `facturas`, todas juntas, con su
+    empresa, por fecha de emisión: las guardadas que alguna relaciona con `SUSTITUCION` y las que
+    así la relacionan, y así en los dos sentidos, sin volver a una ya vista (lo que relacionan
+    llega de fuera y puede dar la vuelta); canceladas o no, en cualquier situación. Una que no se
+    ha subido no la continúa. No trae ninguna de `facturas`, aunque esté en la cadena de otra. Qué
+    está sustituida no lo dice esto, sino `_sustituciones`. Dos consultas por eslabón de la más
+    larga, y una más, sean cuantas sean `facturas`."""
     guardadas = Comprobante.objects.filter(tipo=TipoDeComprobante.FACTURA)
-    vistas = sin_leer = {factura.uuid}
+    de_ellas = {factura.uuid for factura in facturas}
+    vistas = sin_leer = de_ellas
     while sin_leer:
         vecinas = {
             uuid
@@ -649,7 +659,7 @@ def cadena(factura: Comprobante) -> list[Comprobante]:
         sin_leer = set(guardadas.filter(uuid__in=vecinas - vistas).values_list("uuid", flat=True))
         vistas = vistas | sin_leer
     return list(
-        guardadas.filter(uuid__in=vistas - {factura.uuid})
+        guardadas.filter(uuid__in=vistas - de_ellas)
         .select_related("empresa")
         .order_by("fecha_emision", "pk")
     )

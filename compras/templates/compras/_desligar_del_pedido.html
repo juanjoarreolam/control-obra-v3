@@ -4,7 +4,7 @@
   <div class="formulario" data-aviso-de-desligar>
     <p>Al desligar {{ f.folio_mostrado }}, con lo pagado al {{ ahora|date:"j M Y, H:i" }}:</p>
     <ul>
-      {% if aviso.fechas %}<li data-fechas>Se borra{{ aviso.fechas|pluralize:"n" }} {% for cual, dia in aviso.fechas %}{% if not forloop.first %} y {% endif %}{{ cual }} {{ dia|date:"j M Y" }}{% endfor %}, que contabilidad le puso en Pagos.</li>{% endif %}
+      {% if aviso.fechas %}<li data-fechas>Se borra{{ aviso.fechas|pluralize:"n" }} {{ aviso.las_fechas }}, que contabilidad le puso en Pagos.</li>{% endif %}
       {% for e in aviso.dejan_de_restar %}<li data-deja-de-restar="{{ e.egreso.pk }}">{{ e.egreso.folio_mostrado }} de {{ e.importe|pesos }} deja de restar.</li>{% endfor %}
       {% for d in aviso.pagado %}<li data-documento="{{ d.clave }}">{{ d.nombre }}: {{ d.como_queda }}{% if d.como_esta %} (hoy, {{ d.como_esta }}){% endif %}.</li>{% endfor %}
       <li data-a-favor>Saldo a favor: {{ aviso.a_favor|pesos }}.</li>

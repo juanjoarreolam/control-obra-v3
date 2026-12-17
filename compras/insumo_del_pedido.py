@@ -63,12 +63,13 @@ y no traen `lotes`, `cuantos_lotes` ni `cuantas_partidas` (quedan en None). Sus 
 necesitan traer cargado `CARGADO_PARA_CONTAR`.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from decimal import Decimal
 
 from compras import recepciones
 from compras.comprometido import origen_del_pedido
-from compras.models import ArticuloDeLaBolsa, Recepcion, RenglonDePedido
+from compras.models import ArticuloDeLaBolsa, Pedido, Recepcion, RenglonDePedido
 from compras.por_insumo import lugar_en_el_arbol
 from presupuesto import vigente
 from presupuesto.models import con_su_agrupador
@@ -386,12 +387,12 @@ class LineasDelPedido:
     tuvo_recepciones: bool
 
 
-def lineas_de_varios(pedidos) -> dict[int, LineasDelPedido]:
-    """Las líneas de cada uno de `pedidos` (o sus pk), por pk, con lo recibido neto de cada una
+def lineas_de_varios(pedidos: Iterable[Pedido]) -> dict[int, LineasDelPedido]:
+    """Las líneas de cada uno de `pedidos`, por su pk, con lo recibido neto de cada una
     (`recepciones.recibido_de_varios`, sumado por sus renglones) y si el pedido tuvo recepciones.
     En un número fijo de consultas: los renglones de todos, el árbol de todos a la vez, lo
     recibido y lo devuelto, y qué pedidos tienen recepciones."""
-    pks = [getattr(pedido, "pk", pedido) for pedido in pedidos]
+    pks = [pedido.pk for pedido in pedidos]
     renglones = list(
         RenglonDePedido.objects.filter(pedido__in=pks)
         .select_related(

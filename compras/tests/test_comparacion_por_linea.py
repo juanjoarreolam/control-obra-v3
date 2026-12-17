@@ -107,7 +107,7 @@ def _sola(e, pedido, *conceptos, folio="BV-1400"):
     factura comparada."""
     factura = e.factura(folio, *conceptos)
     comparacion = comparacion_por_linea.de(pedido, [factura])
-    return comparacion, comparacion.factura(factura)
+    return comparacion, comparacion.factura(factura.pk)
 
 
 def _primero(e, pedido, concepto):
@@ -357,8 +357,8 @@ def test_en_dos_facturas_cada_una_se_juzga_contra_lo_que_le_dejo_la_anterior(e, 
     comparacion = comparacion_por_linea.de(pe414, [bv1320, bv1321])
 
     assert _de_la_linea(_linea(comparacion, 1)) == (188, 188, 4, Marca.IGUAL)
-    assert [c.marca for c in comparacion.factura(bv1320).conceptos] == [Marca.FALTA] * 3
-    assert [c.marca for c in comparacion.factura(bv1321).conceptos] == [Marca.IGUAL]
+    assert [c.marca for c in comparacion.factura(bv1320.pk).conceptos] == [Marca.FALTA] * 3
+    assert [c.marca for c in comparacion.factura(bv1321.pk).conceptos] == [Marca.IGUAL]
 
 
 # El concepto sin desglose cubre todas las líneas, solo si va solo, la regla no le da pareja y vale
@@ -843,7 +843,7 @@ def _tubos(e, folio: str, **fechas):
 
 
 def _marca_de(comparacion, factura) -> Marca:
-    [concepto] = comparacion.factura(factura).conceptos
+    [concepto] = comparacion.factura(factura.pk).conceptos
     return concepto.marca
 
 
@@ -979,7 +979,7 @@ def test_una_factura_en_otra_moneda_no_se_compara(e, pe417):
 
     assert _marca_de(comparacion, bv1360) == Marca.IGUAL
     assert _cifras(_linea(comparacion, 1))[1] == (10, D("3920.00"))
-    assert comparacion.factura(bv1363) is None
+    assert comparacion.factura(bv1363.pk) is None
     assert comparacion.no_estan_en_el_pedido == ()
 
 
@@ -995,7 +995,7 @@ def _bv1370_y_bv1371(e):
 
 
 def _sumadas(comparacion, *facturas) -> list[tuple]:
-    return [_pareja(comparacion.factura(f).conceptos[0]) for f in facturas]
+    return [_pareja(comparacion.factura(f.pk).conceptos[0]) for f in facturas]
 
 
 def test_las_que_se_suman_toman_lo_que_les_dejo_la_anterior(e, pe412):
@@ -1017,7 +1017,7 @@ def test_una_candidata_sola_se_compara_solo_contra_las_ligadas(e, pe412):
     comparacion = comparacion_por_linea.de(pe412, [bv1371])
 
     assert _sumadas(comparacion, bv1371) == [([2], "por importe", "dos cantidades")]
-    assert comparacion.factura(bv1371).cifra_de_orden == D("500.00")
+    assert comparacion.factura(bv1371.pk).cifra_de_orden == D("500.00")
 
 
 def test_dentro_de_una_misma_factura_pasa_igual(e, pe412):
@@ -1203,7 +1203,7 @@ def test_el_borde_de_la_tolerancia(e, pe412):
     comparacion, _ = _sola(e, pe412, CODO_PVC_4)
 
     # El precio no empareja, el importe deja L3 y L4 y la cantidad elige L3.
-    assert _pareja(comparacion.factura(bv1397).conceptos[0]) == ([3], "por cantidad", "igual")
+    assert _pareja(comparacion.factura(bv1397.pk).conceptos[0]) == ([3], "por cantidad", "igual")
     assert _cifras(_linea(comparacion, 3))[0::2] == ((10, D("1799.00")), (0, D("1.00")))
     assert _no_vienen(comparacion) == [2, 4, 5, 6]
 
@@ -1214,7 +1214,7 @@ def test_el_valor_de_al_lado_de_la_tolerancia(e, pe412):
 
     comparacion, _ = _sola(e, pe412, CODO_PVC_4)
 
-    assert _pareja(comparacion.factura(bv1397).conceptos[0]) == (
+    assert _pareja(comparacion.factura(bv1397.pk).conceptos[0]) == (
         [3],
         "por cantidad",
         "precio distinto",
@@ -1257,7 +1257,11 @@ def test_el_aviso_unico(e, pe416):
 
     comparacion = comparacion_por_linea.de(pe416, [bv1389])
 
-    assert _pareja(comparacion.factura(bv1388).conceptos[0]) == ([], None, "no está en el pedido")
+    assert _pareja(comparacion.factura(bv1388.pk).conceptos[0]) == (
+        [],
+        None,
+        "no está en el pedido",
+    )
     assert _sumadas(comparacion, bv1389) == [([1], "por precio", "igual")]
     assert _cifras(_linea(comparacion, 1)) == ((0, 0), (16, D("6272.00")), (0, 0))
     assert comparacion.sin_linea_en_las_ligadas == 1
@@ -1499,7 +1503,7 @@ def test_calcularla_no_escribe_en_la_base(e, pe412):
     with CaptureQueriesContext(connection) as consultas:
         comparacion = comparacion_por_linea.de(pe412, [factura])
 
-    assert comparacion.factura(factura).cifra_de_orden == D("6520.00")
+    assert comparacion.factura(factura.pk).cifra_de_orden == D("6520.00")
     assert [c["sql"] for c in consultas if not c["sql"].lstrip().upper().startswith("SELECT")] == []
 
 
@@ -1510,8 +1514,8 @@ def test_si_se_borra_el_sku_cambia_la_pareja(e, pe412):
     RenglonDePedido.objects.filter(pedido=pe412, descripcion=L5.descripcion).update(sku="")
     despues = comparacion_por_linea.de(pe412, [factura])
 
-    [con_sku] = antes.factura(factura).conceptos
-    [sin_sku] = despues.factura(factura).conceptos
+    [con_sku] = antes.factura(factura.pk).conceptos
+    [sin_sku] = despues.factura(factura.pk).conceptos
     assert _pareja(con_sku) == ([5], "por SKU", "igual")
     assert _pareja(sin_sku) == ([5], "por precio", "igual")
     assert _marcas(sin_sku) == ["igual"]
@@ -1573,7 +1577,7 @@ def test_8_y_40_pedidos_con_sus_candidatas_solas_en_las_mismas_consultas(e):
 
     assert _consultas(preguntas(8)) == _consultas(preguntas(40))
     assert all(
-        c.factura(f).se_parece
+        c.factura(f.pk).se_parece
         for c, (_, [f]) in zip(
             comparacion_por_linea.de_varios(preguntas(40)), preguntas(40), strict=True
         )
@@ -1606,7 +1610,7 @@ def test_1_y_30_pedidos_del_mismo_proveedor_con_sus_ligadas_en_las_mismas_consul
 
     assert _consultas(solo) == _consultas(juntos)
     [del_pe412, *de_los_otros] = comparacion_por_linea.de_varios(juntos)
-    assert del_pe412.factura(bv1330).cifra_de_orden == D("6520.00")
+    assert del_pe412.factura(bv1330.pk).cifra_de_orden == D("6520.00")
     assert _lo_que_da(del_pe412) == _lo_que_da(comparacion_por_linea.de(pe412, [bv1330]))
     for otro, comparacion in zip(otros, de_los_otros, strict=True):
         assert _lo_que_da(comparacion) == _lo_que_da(comparacion_por_linea.de(otro))

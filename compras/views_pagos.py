@@ -143,9 +143,9 @@ def bloque_del_cuadre(quien, pedido: Pedido, ve_costos: bool) -> dict:
     lleva bloque.
 
     `por_ligar`, el atajo «Ligar facturas (N por ligar)»: cuántas candidatas tiene el pedido
-    (`facturas.candidatas`), solo a quien liga en su obra (`LIGAN_FACTURAS`), si el pedido se
-    liga (su pantalla abre) y si tiene alguna ligada, aunque ya no cuente, o alguna candidata. Si
-    no, None: sin atajo."""
+    (`facturas.cuantas_candidatas`), solo a quien liga en su obra (`LIGAN_FACTURAS`), si el
+    pedido se liga (su pantalla abre) y si tiene alguna ligada, aunque ya no cuente, o alguna
+    candidata. Si no, None: sin atajo."""
     if pedido.numero is None:
         return {"cuadre": None, "facturas_sin_importes": None, "por_ligar": None}
     if ve_costos:
