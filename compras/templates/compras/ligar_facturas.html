@@ -1,10 +1,11 @@
 {% extends "base.html" %}
-{% load cantidades de_la_pantalla %}
+{% load cantidades de_la_pantalla static %}
 
 {% block titulo %}Ligar facturas al pedido {{ pedido.folio }} · {{ obra.nombre }} · Control de Obra{% endblock %}
 
 {% block contenido %}
-  {% comment %}«Ligar facturas al pedido» (`views_facturas.ligar_facturas`): habla de líneas del pedido y de conceptos de la factura, con el verbo «ligar». Los montos del pedido (`cuadre`, el precio y el importe de cada línea, `pie` y `se_emitio`) solo llegan a quien ve costos en su obra; las candidatas y las ligadas, con sus importes, a todos los que la abren. Las casillas, solo a quien liga (`liga`). La leyenda «Con esta factura» (`c.con_esta`), solo a quien ve costos y en las de pesos.{% endcomment %}
+  {% if liga %}<script src="{% static 'js/htmx-2.0.11.min.js' %}" defer></script>{% endif %}
+  {% comment %}«Ligar facturas al pedido» (`views_facturas.ligar_facturas`): habla de líneas del pedido y de conceptos de la factura, con el verbo «ligar». Los montos del pedido (`cuadre`, el precio y el importe de cada línea, `pie` y `se_emitio`) solo llegan a quien ve costos en su obra; las candidatas y las ligadas, con sus importes, a todos los que la abren. Las casillas, solo a quien liga (`liga`): al marcar o desmarcar, htmx pide la suma de lo marcado y el botón (`marcadas_al_ligar`, sin `hx-on`, que la CSP no admite) y, sin JavaScript, «Comparar las marcadas» repinta la pantalla con la selección en la dirección. La leyenda «Con esta factura» (`c.con_esta`), solo a quien ve costos y en las de pesos.{% endcomment %}
   <header class="cabecera">
     <nav aria-label="Ruta">
       <ol class="migas" data-migas>
@@ -97,7 +98,7 @@
       <div class="seccion__cab">
         <h2 id="candidatas">Facturas por ligar de {{ pedido.proveedor }} <span class="seccion__cuenta">{{ candidatas|length }}</span></h2>
       </div>
-      {% if liga %}<form method="get" action="{% url 'compras:ligar_facturas' pedido.pk %}" data-seleccion>{% for pk in desplegadas %}<input type="hidden" name="desplegada" value="{{ pk }}">{% endfor %}{% endif %}
+      {% if liga %}<form method="get" action="{% url 'compras:ligar_facturas' pedido.pk %}" hx-get="{% url 'compras:marcadas_al_ligar' pedido.pk %}" hx-trigger="change" hx-target="#lo-marcado" data-seleccion>{% for pk in desplegadas %}<input type="hidden" name="desplegada" value="{{ pk }}">{% endfor %}{% endif %}
       <ul class="historial ligar__candidatas">
         {% for c in candidatas %}
           {% with f=c.factura %}
@@ -158,7 +159,13 @@
           {% endwith %}
         {% endfor %}
       </ul>
-      {% if liga %}</form>{% endif %}
+      {% if liga %}
+        <div class="ligar__marcado">
+          <div id="lo-marcado" class="ligar__lo-marcado" aria-live="polite" data-lo-marcado>{% include "compras/_lo_marcado.html" %}</div>
+          <button type="submit" class="boton boton--secundario" data-comparar>Comparar las marcadas</button>
+        </div>
+        </form>
+      {% endif %}
     </section>
   {% endif %}
 

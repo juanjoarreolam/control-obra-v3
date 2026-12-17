@@ -1215,11 +1215,11 @@ definida abajo), nunca al revés.
 - La Content Security Policy no permite scripts ni estilos en línea, ni `hx-on`/`eval` de HTMX:
   JS y CSS van en `static/`. El token CSRF ya viaja en cada petición de HTMX (`hx-headers` en
   `base.html`).
-- HTMX no se carga hoy en ninguna página, porque ninguna plantilla usa `hx-*` (son 52 KB que el
-  celular descargaba por nada; lo vigila `tests/test_htmx_solo_donde_se_usa.py`). El archivo sigue
-  en `static/js/`: la pantalla que lo necesite lo incluye con `defer`, como los demás scripts de
-  página, y vuelve a pintar la regla de «petición en curso»
-  (`.htmx-request .boton { opacity: 0.7; cursor: progress }`) que se quitó de `app.css`.
+- HTMX se carga solo en la pantalla que usa `hx-*` (son 52 KB que el celular descargaría por nada;
+  lo vigila `tests/test_htmx_solo_donde_se_usa.py`): hoy, solo «Ligar facturas al pedido», que lo
+  incluye ella misma con `defer`, como los demás scripts de página, y no `base.html`. La regla
+  de «petición en curso» (`.htmx-request .boton { opacity: 0.7; cursor: progress }`, en
+  `app.css`) pinta los botones del formulario que espera su respuesta.
 - Un selector que solo cambia lo que la pantalla muestra se envía solo: su formulario lleva la
   marca `data-recargar-al-elegir` y nada más (DESIGN.md, «Selectores que recargan»). La captura
   de la misma pantalla que vuelve con su error lleva `data-trae-lo-mandado` en su formulario, solo

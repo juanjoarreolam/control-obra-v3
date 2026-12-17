@@ -50,7 +50,15 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
-from compras import acceso, cuadre, facturas, proveedores, token_del_script
+from compras import (
+    acceso,
+    cuadre,
+    facturas,
+    insumo_del_pedido,
+    lo_marcado,
+    proveedores,
+    token_del_script,
+)
 from compras import bandeja as bandeja_de_facturas
 from compras.insumo_del_pedido import InsumoDelPedido, lineas_de_varios
 from compras.models import (
@@ -225,16 +233,8 @@ def ligar_facturas(request, pk):
     costos, con su leyenda «Con esta factura» y por cercanía), y todas sus ligadas, también las que
     ya no cuentan. Con `?marcada=` y `?desplegada=`, la selección."""
     quien = request.user
-    pedido = get_object_or_404(
-        Pedido.objects.select_related("obra", "proveedor", "empresa")
-        .prefetch_related("renglones")
-        .filter(estado__in=facturas.PEDIDOS_QUE_SE_LIGAN),
-        pk=pk,
-    )
+    pedido, liga = _pedido_que_se_liga(quien, pk)
     obra = pedido.obra
-    if not acceso.LIGAR_AL_PEDIDO.abre(quien, obra) and not puede(quien, Accion.VER_OBRA, obra):
-        raise Http404  # sin rol en la obra: como si no existiera
-    liga = acceso.LIGAR_AL_PEDIDO.exigir(quien, obra)
     ve_costos = puede(quien, Accion.VER_COSTOS, obra)
     candidatas = facturas.candidatas(quien, pedido)
     # La leyenda y la cercanía salen de la falta por facturar, un monto del pedido: solo a quien
@@ -280,8 +280,66 @@ def ligar_facturas(request, pk):
         else None,
         "se_emitio": _se_emitio(pedido) if ve_costos else None,
         "otras_ligadas": _otras_ligadas(quien, pedido),
+        # La suma de lo marcado y el botón, solo a quien liga (que ve costos en la obra).
+        "lo_marcado": _lo_marcado(pedido, candidatas, marcadas, del_cuadre) if liga else None,
     }
     return render(request, "compras/ligar_facturas.html", contexto)
+
+
+def marcadas_al_ligar(request, pk):
+    """La respuesta parcial de las casillas de «Ligar facturas al pedido», que la pantalla pide
+    con htmx al marcar o desmarcar: la suma de lo marcado y el texto del botón, calculados con
+    todas las marcadas juntas (`lo_marcado.de`); el navegador solo los pinta. Deja la selección
+    en la dirección (`HX-Replace-Url`). Solo a quien liga en la obra del pedido: 403 a quien solo
+    la ve, como a las demás acciones de la pantalla."""
+    quien = request.user
+    pedido, _ = _pedido_que_se_liga(quien, pk, envia=True)
+    candidatas = facturas.candidatas(quien, pedido)
+    marcadas = set(enviados.enteros(request.GET.getlist("marcada")))
+    desplegadas = set(enviados.enteros(request.GET.getlist("desplegada")))
+    respuesta = render(
+        request,
+        "compras/_lo_marcado.html",
+        {"lo_marcado": _lo_marcado(pedido, candidatas, marcadas)},
+    )
+    respuesta["HX-Replace-Url"] = _con_la_seleccion(pedido, candidatas, marcadas, desplegadas)
+    return respuesta
+
+
+def _pedido_que_se_liga(quien, pk, *, envia: bool = False) -> tuple[Pedido, bool]:
+    """El pedido emitido o cerrado de «Ligar facturas al pedido» y si `quien` liga en su obra. 404
+    si no lo hay, o si quien mira no abre la pantalla y no tiene rol en la obra; 403 a quien tiene
+    rol y no la abre, y, con `envia` (las acciones), a quien no liga (`acceso.LIGAR_AL_PEDIDO`)."""
+    pedido = get_object_or_404(
+        Pedido.objects.select_related("obra", "proveedor", "empresa")
+        .prefetch_related("renglones")
+        .filter(estado__in=facturas.PEDIDOS_QUE_SE_LIGAN),
+        pk=pk,
+    )
+    obra = pedido.obra
+    if not acceso.LIGAR_AL_PEDIDO.abre(quien, obra) and not puede(quien, Accion.VER_OBRA, obra):
+        raise Http404  # sin rol en la obra: como si no existiera
+    return pedido, acceso.LIGAR_AL_PEDIDO.exigir(quien, obra, envia=envia)
+
+
+def _lo_marcado(
+    pedido: Pedido,
+    candidatas: list[Comprobante],
+    marcadas: set[int],
+    del_cuadre: cuadre.Cuadre | None = None,
+) -> lo_marcado.LoMarcado | None:
+    """Cómo quedaría `pedido` con las candidatas marcadas (None si no hay ninguna), con lo
+    recibido de su cuadre (el de `del_cuadre`, si ya se leyó) y si tuvo recepciones."""
+    elegidas = [f for f in candidatas if f.pk in marcadas]
+    if not elegidas:
+        return None
+    del_cuadre = del_cuadre or cuadre.de(pedido)
+    return lo_marcado.de(
+        pedido,
+        elegidas,
+        recibido=del_cuadre.recibido,
+        tuvo_recepciones=insumo_del_pedido.lineas_de_varios([pedido])[pedido.pk].tuvo_recepciones,
+    )
 
 
 def _con_la_seleccion(
