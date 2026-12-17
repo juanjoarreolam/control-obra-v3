@@ -1,0 +1,498 @@
+<!doctype html>
+<!--
+  PROTOTIPO DESECHABLE — no es código de producción.
+  Pregunta: ¿cómo se ve ligar facturas desde General › Facturas («Pedidos por facturar» en dos columnas)
+  y cómo debe mostrar la barra flotante la comparación por línea?
+  Tres variantes de la barra, en la misma pantalla, con ?variant=A|B|C (o #A, #B, #C) y el selector de arriba.
+  Usa ../../static/css/app.css real; los datos son inventados y viven en memoria. Ábrelo con doble clic.
+-->
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PROTOTIPO · Facturas · Control de Obra</title>
+<link rel="stylesheet" href="../../static/css/app.css">
+<style>
+  /* ——— Solo del prototipo ——— */
+  .proto-selector { position: fixed; z-index: 100; top: 0.5rem; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 0.25rem; padding: 0.25rem; background: #111; color: #fff; border-radius: 999px; box-shadow: 0 6px 20px rgb(0 0 0 / .35); font-size: 0.8125rem; }
+  .proto-selector button { min-height: 2rem; min-width: 2rem; border: 0; border-radius: 999px; background: #333; color: #fff; cursor: pointer; font: inherit; }
+  .proto-selector button:hover { background: #555; }
+  .proto-selector span { padding: 0 0.625rem; white-space: nowrap; }
+  .proto-selector b { color: #ffd54a; }
+
+  .proto-marcada { background: var(--primary-subtle); box-shadow: inset 2px 0 0 var(--primary); }
+  .ligar__candidatas li { padding-inline: 0.5rem; border-radius: var(--radio); }
+  .proto-encabezado { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; align-items: baseline; }
+  .proto-encabezado strong { font-size: 1.0625rem; font-variant-numeric: tabular-nums; }
+  .proto-cifras { margin: 0; font-size: var(--t-chico); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .proto-cifras span + span::before { content: " · "; }
+  .proto-nota { font-size: var(--t-chico); color: var(--text-muted); }
+
+  /* La barra flotante: ancho del panel, fija al pie, sobre la navegación inferior en el celular. */
+  .proto-barra { position: fixed; z-index: 20; left: 0.5rem; right: 0.5rem; bottom: calc(var(--alto-navinf) + 0.5rem + env(safe-area-inset-bottom)); display: flex; flex-direction: column; max-height: 70vh; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radio-panel); box-shadow: var(--sombra-flota); }
+  @media (min-width: 64rem) { .proto-barra { left: calc(var(--ancho-riel) + 1.25rem); right: 1.25rem; bottom: 1rem; } }
+  .proto-barra[hidden] { display: none; }
+  .proto-fila { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; padding: 0.625rem 0.625rem 0.625rem 1rem; }
+  .proto-suma { flex: 1 1 20rem; min-width: 0; display: flex; flex-direction: column; gap: 0.125rem; }
+  .proto-suma p { margin: 0; font-variant-numeric: tabular-nums; }
+  .proto-suma .tenue { font-size: var(--t-chico); }
+  .proto-resumen { flex: 1 1 16rem; font-size: var(--t-chico); color: var(--text-muted); }
+  .proto-acciones { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  .proto-cuerpo { flex: 1; min-height: 0; overflow: auto; padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 0.75rem; }
+  .proto-cuerpo h3 { margin: 0; font-size: var(--t-seccion); }
+  .proto-marca { font-size: var(--t-chico); font-weight: 550; white-space: nowrap; }
+  .proto-marca--igual { color: var(--success-text); }
+  .proto-marca--precio, .proto-marca--rebasa { color: var(--warning-text); }
+  .proto-marca--falta, .proto-marca--no_viene { color: var(--text-muted); font-weight: 500; }
+  .proto-por { font-size: var(--t-chico); color: var(--text-muted); }
+  .proto-tomar { font-size: var(--t-chico); }
+
+  /* B: el dock partido, siempre con la comparación a la vista. */
+  .proto-dock { display: grid; grid-template-columns: 1fr; height: 46vh; max-height: none; }
+  @media (min-width: 48rem) { .proto-dock { grid-template-columns: 19rem minmax(0, 1fr); } }
+  .proto-dock--mini { height: auto; grid-template-columns: 1fr; }
+  .proto-dock__lado { display: flex; flex-direction: column; gap: 0.625rem; padding: 0.875rem 1rem; border-right: 1px solid var(--border); overflow: auto; }
+  .proto-dock__lado .boton { width: 100%; }
+  .proto-dock__lineas { overflow: auto; padding: 0.5rem 1rem 0.75rem; }
+  .proto-barras { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+  .proto-barras li { display: grid; grid-template-columns: minmax(10rem, 1.3fr) minmax(8rem, 1fr) auto; gap: 0.25rem 1rem; align-items: center; padding: 0.5rem 0; border-bottom: 1px solid var(--border); }
+  .proto-barras li.proto-sin { opacity: 0.6; }
+  .proto-barras .proto-desc { min-width: 0; }
+  .proto-barras .proto-desc small { display: block; color: var(--text-muted); font-size: var(--t-chico); }
+  .proto-medidor { position: relative; height: 0.625rem; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; display: flex; }
+  .proto-medidor i { display: block; height: 100%; }
+  .proto-medidor .ya { background: var(--neutro-400, #9aa0a6); }
+  .proto-medidor .esta { background: var(--primary); }
+  .proto-medidor .sobra { background: var(--warning); }
+  .proto-medidor .otro { background: var(--warning); }
+  .proto-cuanto { font-size: var(--t-chico); color: var(--text-muted); font-variant-numeric: tabular-nums; grid-column: 2; }
+  .proto-barras .proto-marca { grid-column: 3; grid-row: 1 / span 2; text-align: right; }
+  .proto-leyenda { display: flex; gap: 1rem; font-size: var(--t-chico); color: var(--text-muted); }
+  .proto-leyenda i { display: inline-block; width: 0.75rem; height: 0.5rem; border-radius: 2px; margin-right: 0.25rem; }
+
+  /* C: la hoja de pares, línea del pedido contra concepto de la factura. */
+  .proto-hoja { position: fixed; z-index: 30; left: 0.5rem; right: 0.5rem; top: 8vh; bottom: calc(var(--alto-navinf) + 0.5rem + env(safe-area-inset-bottom)); display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radio-panel); box-shadow: var(--sombra-flota); }
+  @media (min-width: 64rem) { .proto-hoja { left: calc(var(--ancho-riel) + 1.25rem); right: 1.25rem; bottom: 1rem; } }
+  .proto-hoja[hidden] { display: none; }
+  .proto-hoja__cab { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--border); }
+  .proto-hoja__cab h2 { margin: 0; }
+  .proto-pares { flex: 1; min-height: 0; overflow: auto; padding: 0 1rem 1rem; }
+  .proto-par { display: grid; grid-template-columns: minmax(0, 1fr) 9rem minmax(0, 1fr); gap: 0.25rem 1rem; padding: 0.625rem 0; border-bottom: 1px solid var(--border); align-items: start; }
+  .proto-par--cab { position: sticky; top: 0; background: var(--surface); font-size: var(--t-chico); font-weight: 600; color: var(--text-muted); padding-top: 0.75rem; z-index: 1; }
+  .proto-par__medio { text-align: center; display: flex; flex-direction: column; gap: 0.125rem; align-items: center; }
+  .proto-par small { display: block; color: var(--text-muted); font-size: var(--t-chico); font-variant-numeric: tabular-nums; }
+  .proto-par__vacio { color: var(--text-muted); font-style: italic; font-size: var(--t-chico); }
+  .proto-concepto + .proto-concepto { margin-top: 0.375rem; padding-top: 0.375rem; border-top: 1px dashed var(--border); }
+  @media (max-width: 47.99rem) {
+    .proto-par { grid-template-columns: 1fr; }
+    .proto-par--cab { display: none; }
+    .proto-par__medio { flex-direction: row; justify-content: flex-start; }
+  }
+</style>
+</head>
+<body class="app">
+  <div class="proto-selector" role="toolbar" aria-label="Variantes del prototipo">
+    <button type="button" data-ir="-1" aria-label="Variante anterior">←</button>
+    <span id="proto-nombre"></span>
+    <button type="button" data-ir="1" aria-label="Variante siguiente">→</button>
+    <button type="button" data-ejemplo id="proto-ejemplo" style="padding:0 .75rem;background:#ffd54a;color:#111">Marcar 3 de ejemplo</button>
+  </div>
+
+  <header class="barra">
+    <a class="marca" href="#"><span class="marca__sello" aria-hidden="true">CO</span><span class="marca__nombre">Control de Obra</span></a>
+  </header>
+
+  <nav class="riel" aria-label="Principal">
+    <a class="marca" href="#"><span class="marca__sello" aria-hidden="true">CO</span><span class="marca__nombre">Control de Obra</span></a>
+    <div class="nav">
+      <a class="nav__ir nav__ir--raiz" href="#"><svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12v17H6z"/><path d="M9 8.5h6M9 12h6M9 15.5h3.5"/></svg><span class="nav__texto">Pendientes</span><span class="cuenta">7</span></a>
+      <a class="nav__ir nav__ir--raiz" href="#"><svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 2h-14z"/><path d="M10 20.5h4"/></svg><span class="nav__texto">Avisos</span></a>
+      <a class="nav__ir nav__ir--raiz" href="#"><svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5L12 4l8 3.5-8 3.5z"/><path d="M4 12l8 3.5 8-3.5M4 16.5L12 20l8-3.5"/></svg><span class="nav__texto">Obras</span></a>
+      <details class="nav__grupo" open>
+        <summary class="nav__ir nav__ir--raiz nav__modulo"><svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z"/></svg><span class="nav__texto">General</span><span class="nav__flecha"><svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span></summary>
+        <div class="nav__ligas">
+          <a class="nav__ir" href="#"><span class="nav__texto">Proveedores</span></a>
+          <a class="nav__ir" href="#" aria-current="page"><span class="nav__texto">Facturas</span><span class="cuenta">23</span></a>
+          <a class="nav__ir" href="#"><span class="nav__texto">Pagos</span></a>
+          <a class="nav__ir" href="#"><span class="nav__texto">Maistros mayores</span></a>
+        </div>
+      </details>
+      <details class="nav__cuenta">
+        <summary class="nav__ir nav__ir--raiz"><span class="nav__inicial" aria-hidden="true">C</span><span class="nav__texto">compras</span><span class="nav__flecha"><svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span></summary>
+      </details>
+    </div>
+  </nav>
+
+  <main id="contenido" class="contenido">
+    <header class="cabecera">
+      <nav aria-label="Ruta"><ol class="migas"><li>General</li><li><span aria-current="page">Facturas</span></li></ol></nav>
+      <div class="cabecera__acciones"><a class="boton boton--secundario" href="#">Subir facturas</a></div>
+    </header>
+    <div class="titulo">
+      <h1>Facturas de proveedores</h1>
+      <p class="titulo__meta"><span>Constructora Alfa Ejemplo</span><span>RFC CAE010101AB1</span><span>Última corrida del script: 17 dic 2026, 07:00</span></p>
+    </div>
+    <div class="bandeja__controles">
+      <nav class="avance__pasos bandeja__selector" aria-label="Empresa">
+        <a class="avance__paso" href="#" aria-current="page">Constructora Alfa Ejemplo <span class="bandeja__cuenta">23</span></a>
+        <a class="avance__paso" href="#">Inmobiliaria Beta Ejemplo <span class="bandeja__cuenta">4</span></a>
+      </nav>
+      <nav class="avance__pasos bandeja__selector" aria-label="Qué comprobantes">
+        <a class="avance__paso" href="#" aria-current="page">Pedidos por facturar <span class="bandeja__cuenta">5</span></a>
+        <a class="avance__paso" href="#">Por ligar <span class="bandeja__cuenta">23</span></a>
+        <a class="avance__paso" href="#">Ligadas <span class="bandeja__cuenta">41</span></a>
+        <a class="avance__paso" href="#">No son de pedido <span class="bandeja__cuenta">6</span></a>
+        <a class="avance__paso" href="#">Egresos y complementos de pago <span class="bandeja__cuenta">9</span></a>
+      </nav>
+      <form class="en-linea filtros" onsubmit="return false">
+        <label for="proveedor">Proveedor</label>
+        <select id="proveedor"><option>Todos</option><option>Tubos y Conexiones Delta · 16 por ligar</option><option>Aceros Monte Claro · 11 por ligar</option></select>
+      </form>
+    </div>
+
+    <div class="bandeja__dos">
+      <ul class="bandeja__lista" aria-label="Pedidos por facturar" id="lista"></ul>
+      <section class="bandeja__detalle" id="detalle" aria-labelledby="pedido-elegido"></section>
+    </div>
+  </main>
+
+  <div class="proto-barra" id="barra" hidden aria-live="polite"></div>
+  <div class="proto-hoja" id="hoja" hidden role="dialog" aria-modal="false" aria-labelledby="hoja-titulo"></div>
+
+  <nav class="navinf" aria-label="Accesos">
+    <a class="navinf__ir" href="#"><span class="navinf__icono"><svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12v17H6z"/><path d="M9 8.5h6M9 12h6M9 15.5h3.5"/></svg></span><span class="navinf__texto">Pendientes</span></a>
+    <a class="navinf__ir" href="#"><span class="navinf__icono"><svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 20.5h17"/><path d="M5.5 20.5V10l6.5-4.5 6.5 4.5v10.5"/><path d="M10 20.5v-5h4v5"/></svg></span><span class="navinf__texto">Obras</span></a>
+    <a class="navinf__ir" href="#"><span class="navinf__icono"><svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 2h-14z"/><path d="M10 20.5h4"/></svg></span><span class="navinf__texto">Avisos</span></a>
+    <button class="navinf__ir" type="button"><span class="navinf__icono"><svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></span><span class="navinf__texto">Menú</span></button>
+  </nav>
+
+<script>
+// ————— Datos inventados —————
+const r2 = n => Math.round(n * 100) / 100;
+const fmt = n => (n < 0 ? '−' : '') + Math.abs(r2(n)).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
+const cifra = n => Number.isInteger(n) ? n.toLocaleString('es-MX') : n.toLocaleString('es-MX', { maximumFractionDigits: 3 });
+
+const LINEAS = [
+  { n: 1, sku: 'TUB-PVC-4', desc: 'Tubo PVC sanitario 4" × 6 m', cant: 40, unidad: 'tramo', precio: 385.00, recibido: 40 },
+  { n: 2, sku: 'TUB-PVC-2', desc: 'Tubo PVC sanitario 2" × 6 m', cant: 60, unidad: 'tramo', precio: 142.50, recibido: 60 },
+  { n: 3, sku: 'CODO-4-90', desc: 'Codo PVC sanitario 4" 90°', cant: 80, unidad: 'pieza', precio: 48.20, recibido: 80 },
+  { n: 4, sku: 'CODO-2-90', desc: 'Codo PVC sanitario 2" 90°', cant: 120, unidad: 'pieza', precio: 18.90, recibido: 120 },
+  { n: 5, sku: 'YEE-4', desc: 'Yee PVC sanitaria 4"', cant: 30, unidad: 'pieza', precio: 96.00, recibido: 30 },
+  { n: 6, sku: '', desc: 'Pegamento para PVC 1 L', cant: 12, unidad: 'pieza', precio: 310.00, recibido: 12 },
+  { n: 7, sku: '', desc: 'Tubo CPVC 1/2" × 3 m', cant: 90, unidad: 'tramo', precio: 78.40, recibido: 90 },
+  { n: 8, sku: '', desc: 'Codo CPVC 1/2" 90°', cant: 200, unidad: 'pieza', precio: 6.35, recibido: 150 },
+  { n: 9, sku: '', desc: 'Válvula de esfera 1/2" latón', cant: 24, unidad: 'pieza', precio: 165.00, recibido: 24 },
+  { n: 10, sku: '', desc: 'Cinta teflón 3/4"', cant: 60, unidad: 'rollo', precio: 9.80, recibido: 0 },
+];
+const subtotalPedido = r2(LINEAS.reduce((s, l) => s + l.cant * l.precio, 0));
+const totalPedido = r2(subtotalPedido * 1.16);
+const recibidoPedido = r2(LINEAS.reduce((s, l) => s + l.recibido * l.precio, 0) * 1.16);
+
+const factura = (pk, folio, fecha, conceptos, extra = {}) => {
+  const sub = r2(conceptos.reduce((s, c) => s + c.cant * c.precio, 0));
+  return { pk, folio, fecha, conceptos, subtotal: sub, iva: r2(sub * 0.16), total: r2(sub * 1.16), moneda: 'MXN', ...extra };
+};
+const LIGADAS = [
+  factura(1021, 'A-1021', '5 nov 2026', [
+    { id: 'TUB-PVC-4', desc: 'TUBO PVC SANITARIO 4 PULG 6M', cant: 20, unidad: 'TRAMO', precio: 385.00, linea: 1, por: 'SKU' },
+    { id: 'CODO-4-90', desc: 'CODO PVC SANIT 4 X 90', cant: 80, unidad: 'PZA', precio: 48.20, linea: 3, por: 'SKU' },
+  ]),
+];
+const facturado = r2(LIGADAS.reduce((s, f) => s + f.total, 0));
+const faltaPorFacturar = r2(totalPedido - facturado);
+
+const SE_PARECEN = [
+  factura(1088, 'A-1088', '3 dic 2026', [
+    { id: 'TUB-PVC-4', desc: 'TUBO PVC SANITARIO 4 PULG 6M', cant: 20, unidad: 'TRAMO', precio: 385.00, linea: 1, por: 'SKU' },
+    { id: 'YEE-4', desc: 'YEE PVC SANIT 4 PULG', cant: 30, unidad: 'PZA', precio: 96.00, linea: 5, por: 'SKU' },
+    { id: 'PEG-1L', desc: 'PEGAMENTO PVC 1 LT', cant: 12, unidad: 'PZA', precio: 310.00, linea: 6, por: 'precio', tomar: true },
+  ], { resumen: '3 conceptos: 3 iguales' }),
+  factura(1115, 'A-1115', '12 dic 2026', [
+    { id: 'CPVC-12-3', desc: 'TUBO CPVC 1/2 X 3M', cant: 90, unidad: 'TRAMO', precio: 81.20, linea: 7, por: 'cantidad', tomar: true },
+    { id: 'CCPVC-12', desc: 'CODO CPVC 1/2 90', cant: 200, unidad: 'PZA', precio: 6.35, linea: 8, por: 'precio', tomar: true },
+    { id: 'VES-12', desc: 'VALVULA ESFERA 1/2 LATON', cant: 24, unidad: 'PZA', precio: 165.00, linea: 9, por: 'precio', tomar: true },
+  ], { resumen: '3 conceptos: 2 iguales, 1 precio distinto' }),
+  factura(1102, 'A-1102', '9 dic 2026', [
+    { id: 'TUB-PVC-2', desc: 'TUBO PVC SANITARIO 2 PULG 6M', cant: 60, unidad: 'TRAMO', precio: 142.50, linea: 2, por: 'SKU' },
+    { id: 'CODO-2-90', desc: 'CODO PVC SANIT 2 X 90', cant: 120, unidad: 'PZA', precio: 18.90, linea: 4, por: 'SKU' },
+    { id: 'FLETE', desc: 'FLETE A OBRA', cant: 1, unidad: 'SERVICIO', precio: 1200.00, linea: null },
+  ], { resumen: '3 conceptos: 2 iguales, 1 no está en el pedido' }),
+  factura(1131, 'A-1131', '15 dic 2026', [
+    { id: 'TUB-PVC-4', desc: 'TUBO PVC SANITARIO 4 PULG 6M', cant: 20, unidad: 'TRAMO', precio: 385.00, linea: 1, por: 'SKU' },
+  ], { resumen: '1 concepto: 1 igual' }),
+  factura(1120, 'A-1120', '14 dic 2026', [
+    { id: 'CT-34', desc: 'CINTA TEFLON 3/4', cant: 60, unidad: 'ROLLO', precio: 9.80, linea: 10, por: 'precio', tomar: true },
+  ], { resumen: '1 concepto: 1 igual' }),
+];
+const NO_SE_PARECEN = [
+  factura(311, 'B-311', '20 nov 2026', [{ id: 'REN-01', desc: 'RENTA DE REVOLVEDORA 1 SACO', cant: 1, unidad: 'SERVICIO', precio: 2500.00, linea: null }], { resumen: '1 concepto: 1 no está en el pedido' }),
+  factura(318, 'B-318', '28 nov 2026', [{ id: 'ELE-VAR', desc: 'MATERIAL ELECTRICO VARIOS', cant: 1, unidad: 'PZA', precio: 4665.52, linea: null }], { resumen: '1 concepto: 1 no está en el pedido' }),
+];
+const OTRA_MONEDA = [
+  factura(77, 'C-77', '1 dic 2026', [{ id: 'VCH-2', desc: 'VALVULA CHECK 2 PULG', cant: 2, unidad: 'PZA', precio: 176.72, linea: null }], { moneda: 'USD' }),
+];
+const TODAS = [...SE_PARECEN, ...NO_SE_PARECEN, ...OTRA_MONEDA];
+
+const PEDIDOS = [
+  { pk: 412, folio: 'PE-0412', proveedor: 'Tubos y Conexiones Delta', obra: 'Residencial Las Lomas', falta: faltaPorFacturar, se: 5, cand: 8, completo: true },
+  { pk: 398, folio: 'PE-0398', proveedor: 'Aceros Monte Claro', obra: 'Torre Arboleda', falta: 128430.50, se: 3, cand: 11 },
+  { pk: 405, folio: 'PE-0405', proveedor: 'Agregados San Jacinto', obra: 'Residencial Las Lomas', falta: 36912.00, se: 2, cand: 4 },
+  { pk: 377, folio: 'PE-0377', proveedor: 'Eléctrica Linares', obra: 'Bodega Nave 3', falta: 9860.40, se: 1, cand: 6 },
+  { pk: 420, folio: 'PE-0420', proveedor: 'Tubos y Conexiones Delta', obra: 'Torre Arboleda', falta: 21004.16, se: 0, cand: 8 },
+];
+
+// ————— Estado en memoria —————
+const VARIANTES = { A: 'Barra que se despliega', B: 'Dock partido, siempre a la vista', C: 'Hoja de pares línea ↔ concepto' };
+const leerVariante = () => {
+  const q = new URLSearchParams(location.search).get('variant');
+  const h = location.hash.replace('#', '').toUpperCase();
+  return VARIANTES[h] ? h : VARIANTES[q] ? q : 'A';
+};
+const estado = { variante: leerVariante(), pedido: 412, marcadas: new Set(), desplegadas: new Set(), abierta: false, todas: false };
+
+// ————— La comparación por línea —————
+function comparar(marcadas) {
+  const filas = LINEAS.map(l => ({ l, ya: 0, yaP: 0, esta: 0, estaP: 0, conceptos: [], precio: false }));
+  for (const f of LIGADAS) for (const c of f.conceptos) if (c.linea) { const r = filas[c.linea - 1]; r.ya += c.cant; r.yaP += c.cant * c.precio; }
+  const noEstan = [];
+  for (const f of marcadas) for (const c of f.conceptos) {
+    if (!c.linea) { noEstan.push({ ...c, folio: f.folio }); continue; }
+    const r = filas[c.linea - 1];
+    r.esta += c.cant; r.estaP += c.cant * c.precio; r.conceptos.push({ ...c, folio: f.folio });
+    if (Math.abs(c.precio - r.l.precio) > 0.01) r.precio = true;
+  }
+  for (const r of filas) {
+    r.queda = r.l.cant - r.ya - r.esta;
+    r.quedaP = r.l.cant * r.l.precio - r.yaP - r.estaP;
+    r.marca = r.esta === 0 ? 'no_viene' : r.precio ? 'precio' : r.queda < 0 ? 'rebasa' : r.queda === 0 ? 'igual' : 'falta';
+  }
+  return { filas, noEstan };
+}
+const textoMarca = r => ({
+  igual: 'igual',
+  precio: 'precio distinto',
+  rebasa: 'rebasa por ' + cifra(-r.queda) + ' ' + r.l.unidad,
+  falta: 'falta ' + cifra(r.queda) + ' ' + r.l.unidad,
+  no_viene: 'no viene en estas facturas',
+}[r.marca]);
+const marcaHTML = r => '<span class="proto-marca proto-marca--' + r.marca + '">' + textoMarca(r) + '</span>';
+
+function lasMarcadas() { return TODAS.filter(f => estado.marcadas.has(f.pk) && f.moneda === 'MXN'); }
+function suma() {
+  const m = lasMarcadas();
+  const total = r2(m.reduce((s, f) => s + f.total, 0));
+  const queda = r2(faltaPorFacturar - total);
+  const n = m.length;
+  const conLas = n === 1 ? 'Con ' + m[0].folio : 'Con las ' + n;
+  const falta = Math.abs(queda) <= 1 ? conLas + ': igual a lo que falta por facturar'
+    : queda > 0 ? conLas + ': faltarían ' + fmt(queda) + ' por facturar'
+    : conLas + ': rebasa por ' + fmt(-queda);
+  const contraRec = r2(recibidoPedido - facturado - total);
+  const recibido = Math.abs(contraRec) <= 1 ? 'contra lo recibido: igual'
+    : contraRec > 0 ? 'contra lo recibido: falta ' + fmt(contraRec)
+    : 'Facturado mayor que lo recibido por ' + fmt(-contraRec);
+  const { filas, noEstan } = comparar(m);
+  const tocadas = filas.filter(r => r.marca !== 'no_viene');
+  const cuenta = k => tocadas.filter(r => r.marca === k).length;
+  const partes = [];
+  if (cuenta('igual')) partes.push(cuenta('igual') + ' igual' + (cuenta('igual') > 1 ? 'es' : ''));
+  if (cuenta('precio')) partes.push(cuenta('precio') + ' precio distinto');
+  if (cuenta('rebasa')) partes.push(cuenta('rebasa') + ' rebasa' + (cuenta('rebasa') > 1 ? 'n' : ''));
+  if (cuenta('falta')) partes.push(cuenta('falta') + ' con falta');
+  const sinTocar = filas.length - tocadas.length;
+  let resumen = tocadas.length + ' de ' + filas.length + ' líneas: ' + (partes.join(', ') || '—');
+  if (noEstan.length) resumen += ' · ' + noEstan.length + ' concepto' + (noEstan.length > 1 ? 's' : '') + ' no está' + (noEstan.length > 1 ? 'n' : '') + ' en el pedido';
+  const boton = 'Ligar ' + (n === 1 ? m[0].folio : n + ' facturas');
+  return { m, n, total, falta, recibido, resumen, filas, noEstan, sinTocar, boton, otraMoneda: [...estado.marcadas].some(pk => OTRA_MONEDA.find(f => f.pk === pk)) };
+}
+
+// ————— La lista de pedidos (izquierda) —————
+function pintarLista() {
+  document.getElementById('lista').innerHTML = PEDIDOS.map(p => '<li><a href="#" data-pedido="' + p.pk + '"' + (p.pk === estado.pedido ? ' aria-current="true"' : '') + '>'
+    + '<strong class="bandeja__proveedor">' + p.proveedor + '</strong>'
+    + '<span class="bandeja__monto">' + fmt(p.falta) + '</span>'
+    + '<span class="tenue"><span class="folio">' + p.folio + '</span> · ' + p.obra + '</span>'
+    + '<span class="tenue">' + p.se + ' ' + (p.se === 1 ? 'se parece' : 'se parecen') + ' · ' + p.cand + ' candidatas</span>'
+    + '</a></li>').join('');
+}
+
+// ————— El pedido elegido (derecha) —————
+function leyendaCon(f) {
+  if (f.moneda !== 'MXN') return '<span class="tenue">en otra moneda: no se compara</span>';
+  const q = r2(faltaPorFacturar - f.total);
+  const [como, txt] = Math.abs(q) <= 1 ? ['igual', 'igual'] : q > 0 ? ['parcial', 'parcial: faltarían ' + fmt(q)] : ['rebasa', 'rebasa por ' + fmt(-q)];
+  return 'Con esta factura: <span class="bandeja__ajuste bandeja__ajuste--' + como + '">' + txt + '</span>';
+}
+function candidataHTML(f) {
+  const marcada = estado.marcadas.has(f.pk), desplegada = estado.desplegadas.has(f.pk) || marcada;
+  const monto = f.moneda === 'MXN' ? fmt(f.total) : 'US$' + f.total.toLocaleString('es-MX', { minimumFractionDigits: 2 });
+  return '<li id="candidata-' + f.pk + '"' + (marcada ? ' class="proto-marcada"' : '') + '>'
+    + '<div class="ligar__fila">'
+    + '<input type="checkbox" data-marcar="' + f.pk + '" aria-label="Marcar ' + f.folio + '"' + (marcada ? ' checked' : '') + '>'
+    + '<span class="folio">' + f.folio + '</span> · <span>' + f.fecha + '</span> · <span>' + monto + '</span>'
+    + ' · <span>' + leyendaCon(f) + '</span>'
+    + (f.resumen ? ' · <span>' + f.resumen + '</span>' : '')
+    + (marcada ? '' : ' <a href="#" data-desplegar="' + f.pk + '">' + (desplegada ? 'Ocultar sus conceptos' : 'Ver sus conceptos') + '</a>')
+    + '</div>'
+    + (desplegada ? '<div class="ligar__cuerpo"><h3>Conceptos de la factura</h3><div class="tabla tabla--renglones bandeja__conceptos"><table><thead><tr><th>Número de identificación</th><th>Descripción</th><th class="numero">Cantidad</th><th class="numero">Valor unitario</th><th class="numero">Importe sin IVA</th></tr></thead><tbody>'
+      + f.conceptos.map(c => '<tr><td>' + c.id + '</td><td class="renglon__descripcion">' + c.desc + '</td><td class="renglon__dato numero">' + cifra(c.cant) + ' ' + c.unidad + '</td><td class="numero">' + fmt(c.precio) + '</td><td class="renglon__importe numero">' + fmt(c.cant * c.precio) + '</td></tr>').join('')
+      + '</tbody></table></div></div>' : '')
+    + '</li>';
+}
+function pintarDetalle() {
+  const p = PEDIDOS.find(x => x.pk === estado.pedido);
+  const d = document.getElementById('detalle');
+  const cab = '<div class="seccion__cab"><h2 id="pedido-elegido"><span class="folio">' + p.folio + '</span> · ' + p.proveedor + '</h2><span class="etiqueta etiqueta--emitido">Emitido</span></div>';
+  if (!p.completo) {
+    d.innerHTML = cab + '<p class="proto-nota">Obra ' + p.obra + ' · Falta por facturar ' + fmt(p.falta) + '</p><div class="vacio"><strong>Prototipo:</strong> solo PE-0412 trae candidatas.</div>';
+    return;
+  }
+  const contraRec = r2(recibidoPedido - facturado);
+  d.innerHTML = cab
+    + '<div class="proto-encabezado"><span>Obra <b>' + p.obra + '</b></span><span>Falta por facturar <strong>' + fmt(faltaPorFacturar) + '</strong></span><span>contra lo recibido: falta ' + fmt(contraRec) + '</span></div>'
+    + '<p class="proto-cifras"><span>Total con IVA ' + fmt(totalPedido) + '</span><span>Recibido ' + fmt(recibidoPedido) + '</span><span>Ya facturado ' + fmt(facturado) + '</span><span>10 líneas</span></p>'
+    + '<section class="seccion" aria-labelledby="candidatas"><div class="seccion__cab"><h2 id="candidatas">Facturas por ligar de ' + p.proveedor + ' <span class="seccion__cuenta">' + TODAS.length + '</span></h2></div>'
+    + '<ul class="historial ligar__candidatas">' + SE_PARECEN.map(candidataHTML).join('') + '</ul>'
+    + '<details class="ligar__grupo"' + (NO_SE_PARECEN.some(f => estado.marcadas.has(f.pk) || estado.desplegadas.has(f.pk)) ? ' open' : '') + '><summary>No se parecen a ninguna línea (' + NO_SE_PARECEN.length + ')</summary><ul class="historial ligar__candidatas">' + NO_SE_PARECEN.map(candidataHTML).join('') + '</ul></details>'
+    + '<ul class="historial ligar__candidatas">' + OTRA_MONEDA.map(candidataHTML).join('') + '</ul>'
+    + '</section>'
+    + '<section class="seccion" aria-labelledby="ligadas"><div class="seccion__cab"><h2 id="ligadas">Facturas ligadas al pedido <span class="seccion__cuenta">' + LIGADAS.length + '</span></h2></div>'
+    + '<ul class="historial">' + LIGADAS.map(f => '<li><span class="folio">' + f.folio + '</span> · ' + f.fecha + ' · ' + fmt(f.total)
+      + ' <details class="accion"><summary class="boton boton--secundario">Desligar</summary><div class="formulario"><p>Al desligar ' + f.folio + ', con lo pagado al 17 dic 2026, 10:20:</p><ul><li>Se borra la fecha de pago que contabilidad le puso en Pagos.</li><li>Saldo a favor: $0.00.</li></ul><button type="button" class="boton boton--peligro">Desligar ' + f.folio + '</button></div></details></li>').join('') + '</ul></section>';
+}
+
+// ————— Piezas de la comparación que comparten las variantes —————
+function conceptosDeLaFila(r) {
+  return r.conceptos.map(c => '<div class="proto-concepto"><span class="folio">' + c.folio + '</span> · ' + c.desc + ' <span class="proto-por">por ' + c.por + '</span><br><small>' + cifra(c.cant) + ' ' + c.unidad + ' × ' + fmt(c.precio) + ' = ' + fmt(c.cant * c.precio) + '</small>'
+    + (c.tomar && !r.l.sku ? '<br><a class="proto-tomar" href="#" onclick="return false">Tomar ' + c.id + ' como SKU</a>' : '') + '</div>').join('');
+}
+function noEstanHTML(s) {
+  if (!s.noEstan.length) return '';
+  const sin = r2(s.noEstan.reduce((t, c) => t + c.cant * c.precio, 0));
+  return '<div><h3>No están en el pedido</h3><ul class="ligar__conceptos">' + s.noEstan.map(c => '<li><span class="folio">' + c.folio + '</span> · ' + c.desc + ' · ' + cifra(c.cant) + ' ' + c.unidad + ' · ' + fmt(c.cant * c.precio) + '</li>').join('') + '</ul><p class="proto-nota">Sin IVA ' + fmt(sin) + ' · Con IVA ' + fmt(sin * 1.16) + '</p></div>';
+}
+function avisoOtraMoneda(s) { return s.otraMoneda ? '<p class="proto-nota">C-77 está en otra moneda: no se suma ni se compara.</p>' : ''; }
+function sumaHTML(s) {
+  return '<div class="proto-suma"><p><strong>' + s.falta + '</strong></p><p class="tenue">' + s.n + ' marcada' + (s.n > 1 ? 's' : '') + ' · ' + fmt(s.total) + ' con IVA · ' + s.recibido + '</p></div>';
+}
+const botonLigar = s => '<button type="button" class="boton" data-ligar>' + s.boton + '</button>';
+const botonEstatus = '<button type="button" class="boton boton--secundario">Revisar estatus</button>';
+
+// ————— Variante A: barra que se despliega —————
+function tablaDeLineas(s) {
+  const filas = s.filas.filter(r => estado.todas || r.marca !== 'no_viene');
+  return '<div class="tabla tabla--renglones ligar__lineas"><table><thead><tr><th>SKU</th><th>Descripción</th><th class="numero">Cantidad</th><th class="numero">Precio</th><th class="numero">Recibido</th><th>Ya facturado · estas · queda</th><th>Conceptos de la factura</th></tr></thead><tbody>'
+    + filas.map(r => '<tr><td data-etiqueta="SKU">' + r.l.sku + '</td><td class="renglon__descripcion">' + r.l.n + '. ' + r.l.desc + '</td><td class="numero" data-etiqueta="Cantidad">' + cifra(r.l.cant) + ' ' + r.l.unidad + '</td><td class="numero" data-etiqueta="Precio">' + fmt(r.l.precio) + '</td><td class="numero" data-etiqueta="Recibido">' + cifra(r.l.recibido) + '</td>'
+      + '<td class="ligar__de-la-linea">' + cifra(r.ya) + ' · ' + cifra(r.esta) + ' · ' + cifra(r.queda) + ' ' + r.l.unidad + '<br><small class="tenue">' + fmt(r.yaP) + ' · ' + fmt(r.estaP) + ' · ' + fmt(r.quedaP) + '</small><br>' + marcaHTML(r) + '</td>'
+      + '<td class="ligar__de-la-linea">' + conceptosDeLaFila(r) + '</td></tr>').join('')
+    + '</tbody></table></div>'
+    + (s.sinTocar ? '<a href="#" data-todas>' + (estado.todas ? 'Ver solo las líneas que tocan las marcadas' : 'Ver las ' + s.filas.length + ' líneas del pedido (' + s.sinTocar + ' no vienen en estas facturas)') + '</a>' : '');
+}
+function varianteA(s) {
+  const barra = document.getElementById('barra');
+  barra.className = 'proto-barra';
+  barra.innerHTML = (estado.abierta ? '<div class="proto-cuerpo"><h3>Comparación por línea · ' + s.m.map(f => f.folio).join(', ') + '</h3>' + tablaDeLineas(s) + noEstanHTML(s) + avisoOtraMoneda(s) + '<p class="proto-nota">Pie del pedido: subtotal ' + fmt(subtotalPedido) + ' · IVA ' + fmt(subtotalPedido * 0.16) + ' · total ' + fmt(totalPedido) + '</p></div>' : '')
+    + '<div class="proto-fila">' + sumaHTML(s) + '<span class="proto-resumen">' + s.resumen + '</span>'
+    + '<div class="proto-acciones"><button type="button" class="boton boton--secundario" data-abrir>' + (estado.abierta ? 'Ocultar comparación ▼' : 'Ver comparación ▲') + '</button>' + botonEstatus + botonLigar(s) + '</div></div>';
+}
+
+// ————— Variante B: dock partido, siempre a la vista —————
+function medidor(r) {
+  const base = Math.max(r.l.cant, r.ya + r.esta);
+  const pc = x => (100 * x / base) + '%';
+  const dentro = Math.min(r.esta, Math.max(0, r.l.cant - r.ya));
+  const sobra = r.esta - dentro;
+  return '<div class="proto-medidor" title="ya facturado · estas · sobra"><i class="ya" style="width:' + pc(r.ya) + '"></i><i class="' + (r.precio ? 'otro' : 'esta') + '" style="width:' + pc(dentro) + '"></i><i class="sobra" style="width:' + pc(sobra) + '"></i></div>';
+}
+function varianteB(s) {
+  const barra = document.getElementById('barra');
+  barra.className = 'proto-barra proto-dock' + (estado.abierta ? '' : ' proto-dock--mini');
+  if (!estado.abierta) {
+    barra.innerHTML = '<div class="proto-fila">' + sumaHTML(s) + '<span class="proto-resumen">' + s.resumen + '</span><div class="proto-acciones"><button type="button" class="boton boton--secundario" data-abrir>Mostrar la comparación ▲</button>' + botonLigar(s) + '</div></div>';
+    return;
+  }
+  const filas = s.filas.filter(r => estado.todas || r.marca !== 'no_viene');
+  barra.innerHTML = '<div class="proto-dock__lado">' + sumaHTML(s) + '<p class="proto-resumen">' + s.resumen + '</p>' + botonLigar(s) + botonEstatus + '<button type="button" class="boton boton--secundario" data-abrir>Minimizar ▼</button></div>'
+    + '<div class="proto-dock__lineas"><div class="proto-leyenda"><span><i style="background:var(--neutro-400,#9aa0a6)"></i>ya facturado</span><span><i style="background:var(--primary)"></i>estas facturas</span><span><i style="background:var(--warning)"></i>sobra o precio distinto</span></div>'
+    + '<ul class="proto-barras">' + filas.map(r => '<li' + (r.marca === 'no_viene' ? ' class="proto-sin"' : '') + '><div class="proto-desc">' + r.l.n + '. ' + r.l.desc + '<small>' + (r.l.sku || 'sin SKU') + ' · ' + cifra(r.l.cant) + ' ' + r.l.unidad + ' × ' + fmt(r.l.precio) + (r.conceptos.length ? ' · ' + r.conceptos.map(c => c.folio + ' por ' + c.por + (Math.abs(c.precio - r.l.precio) > 0.01 ? ' a ' + fmt(c.precio) : '')).join(', ') : '') + '</small></div>'
+      + medidor(r) + marcaHTML(r) + '<span class="proto-cuanto">' + cifra(r.ya) + ' + ' + cifra(r.esta) + ' de ' + cifra(r.l.cant) + ' · queda ' + cifra(r.queda) + '</span></li>').join('') + '</ul>'
+    + (s.sinTocar ? '<p><a href="#" data-todas>' + (estado.todas ? 'Solo las que tocan las marcadas' : 'Ver también las ' + s.sinTocar + ' líneas que no vienen') + '</a></p>' : '')
+    + noEstanHTML(s) + avisoOtraMoneda(s) + '</div>';
+}
+
+// ————— Variante C: hoja de pares —————
+function varianteC(s) {
+  const barra = document.getElementById('barra');
+  barra.className = 'proto-barra';
+  barra.innerHTML = '<div class="proto-fila">' + sumaHTML(s) + '<span class="proto-resumen">' + s.resumen + '</span><div class="proto-acciones"><button type="button" class="boton boton--secundario" data-abrir>Comparar ' + (s.n === 1 ? 'la marcada' : 'las ' + s.n) + '</button>' + botonLigar(s) + '</div></div>';
+  const hoja = document.getElementById('hoja');
+  hoja.hidden = !estado.abierta;
+  if (!estado.abierta) return;
+  const tocadas = s.filas.filter(r => r.marca !== 'no_viene');
+  const sinTocar = s.filas.filter(r => r.marca === 'no_viene');
+  const par = (izq, medio, der) => '<div class="proto-par"><div>' + izq + '</div><div class="proto-par__medio">' + medio + '</div><div>' + der + '</div></div>';
+  const lineaIzq = r => '<b>' + r.l.n + '. ' + r.l.desc + '</b><small>' + (r.l.sku || 'sin SKU') + ' · ' + cifra(r.l.cant) + ' ' + r.l.unidad + ' × ' + fmt(r.l.precio) + '</small><small>ya facturado ' + cifra(r.ya) + ' · queda ' + cifra(r.queda) + ' ' + r.l.unidad + '</small>';
+  hoja.innerHTML = '<div class="proto-hoja__cab"><h2 id="hoja-titulo">Comparación con PE-0412 · ' + s.m.map(f => f.folio).join(', ') + '</h2><button type="button" class="boton boton--secundario" data-abrir>Cerrar</button></div>'
+    + '<div class="proto-pares"><div class="proto-par proto-par--cab"><div>Línea del pedido</div><div style="text-align:center">Cómo se emparejan</div><div>Concepto de la factura</div></div>'
+    + tocadas.map(r => par(lineaIzq(r), marcaHTML(r) + '<small>' + [...new Set(r.conceptos.map(c => 'por ' + c.por))].join(', ') + '</small>' + (r.precio ? '<small>' + fmt(r.conceptos[0].precio) + ' contra ' + fmt(r.l.precio) + '</small>' : ''), conceptosDeLaFila(r))).join('')
+    + s.noEstan.map(c => par('<span class="proto-par__vacio">no está en el pedido</span>', '<span class="proto-marca proto-marca--rebasa">no está en el pedido</span>', '<div class="proto-concepto"><span class="folio">' + c.folio + '</span> · ' + c.desc + '<br><small>' + cifra(c.cant) + ' ' + c.unidad + ' × ' + fmt(c.precio) + ' = ' + fmt(c.cant * c.precio) + '</small></div>')).join('')
+    + (sinTocar.length ? '<details class="ligar__grupo"' + (estado.todas ? ' open' : '') + '><summary>' + sinTocar.length + ' líneas no vienen en estas facturas</summary>' + sinTocar.map(r => par(lineaIzq(r), marcaHTML(r), '<span class="proto-par__vacio">—</span>')).join('') + '</details>' : '')
+    + avisoOtraMoneda(s) + '</div>'
+    + '<div class="proto-fila" style="border-top:1px solid var(--border)">' + sumaHTML(s) + '<div class="proto-acciones">' + botonEstatus + botonLigar(s) + '</div></div>';
+}
+
+// ————— Pintar todo —————
+function pintar() {
+  document.getElementById('proto-nombre').innerHTML = '<b>' + estado.variante + '</b> · ' + VARIANTES[estado.variante] + ' <span style="opacity:.6">(' + (Object.keys(VARIANTES).indexOf(estado.variante) + 1) + '/3)</span>'
+    + (estado.marcadas.size ? '' : ' <span style="opacity:.8">— solo cambia la barra: marca una factura</span>');
+  document.getElementById('proto-ejemplo').hidden = estado.marcadas.size > 0;
+  pintarLista();
+  pintarDetalle();
+  const barra = document.getElementById('barra');
+  const hoja = document.getElementById('hoja');
+  const s = suma();
+  if (!estado.marcadas.size) { barra.hidden = true; hoja.hidden = true; document.querySelector('.contenido').style.paddingBottom = ''; return; }
+  barra.hidden = false;
+  if (estado.variante !== 'C') hoja.hidden = true;
+  ({ A: varianteA, B: varianteB, C: varianteC })[estado.variante](s);
+  document.querySelector('.contenido').style.paddingBottom = (barra.offsetHeight + 32) + 'px';
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-pedido],[data-desplegar],[data-abrir],[data-todas],[data-ligar],[data-ir],[data-ejemplo]');
+  if (!t) return;
+  e.preventDefault();
+  if (t.dataset.pedido) { estado.pedido = +t.dataset.pedido; estado.marcadas.clear(); estado.desplegadas.clear(); estado.abierta = false; }
+  else if (t.dataset.desplegar) { const pk = +t.dataset.desplegar; estado.desplegadas.has(pk) ? estado.desplegadas.delete(pk) : estado.desplegadas.add(pk); }
+  else if ('abrir' in t.dataset) estado.abierta = !estado.abierta;
+  else if ('todas' in t.dataset) estado.todas = !estado.todas;
+  else if ('ligar' in t.dataset) { alert('Prototipo: aquí se ligarían ' + lasMarcadas().map(f => f.folio).join(', ') + ' (todas o ninguna).'); return; }
+  else if (t.dataset.ir) { cambiarVariante(+t.dataset.ir); return; }
+  else if ('ejemplo' in t.dataset) { estado.pedido = 412; [1088, 1115, 1102].forEach(pk => estado.marcadas.add(pk)); estado.abierta = true; }
+  pintar();
+});
+document.addEventListener('change', e => {
+  const pk = +e.target.dataset.marcar;
+  if (!pk) return;
+  e.target.checked ? estado.marcadas.add(pk) : estado.marcadas.delete(pk);
+  if (estado.variante === 'B' && estado.marcadas.size === 1 && e.target.checked) estado.abierta = true;
+  pintar();
+});
+function cambiarVariante(paso) {
+  const claves = Object.keys(VARIANTES);
+  estado.variante = claves[(claves.indexOf(estado.variante) + paso + claves.length) % claves.length];
+  // Al cambiar de variante, la barra se abre: plegadas, A y C se ven casi iguales; la diferencia está desplegada.
+  estado.abierta = estado.marcadas.size > 0;
+  location.hash = estado.variante;
+  pintar();
+}
+document.addEventListener('keydown', e => {
+  if (e.target.closest('input, textarea, select, [contenteditable]')) return;
+  if (e.key === 'ArrowLeft') cambiarVariante(-1);
+  if (e.key === 'ArrowRight') cambiarVariante(1);
+});
+window.addEventListener('hashchange', () => { const v = leerVariante(); if (v !== estado.variante) { estado.variante = v; pintar(); } });
+pintar();
+</script>
+</body>
+</html>

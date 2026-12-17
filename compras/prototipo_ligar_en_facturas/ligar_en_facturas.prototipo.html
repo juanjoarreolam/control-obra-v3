@@ -1,0 +1,674 @@
+<!doctype html>
+<!--
+  PROTOTIPO DESECHABLE — no es código de producción. Quinta versión.
+  Pregunta: en «Cómo se emparejan», ¿cómo se muestran todas las formas en que un concepto coincide con su línea
+  (SKU, cantidad y precio), y cuándo no asegura que sea la misma?
+  Tres variantes con ← → (#A-1, #B-1, #C-1): A casillas · B frase · C rejilla alineada. Lo demás es el diseño elegido (Q1–Q27).
+  Para ver todos los casos: marca A-1088, A-1102 y A-1131 y abre la comparación.
+  Versiones anteriores: .variantes (v1), .v2, .v3 y .v4 en esta carpeta. Usa ../../static/css/app.css real; datos inventados.
+-->
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PROTOTIPO 5 · Facturas · Control de Obra</title>
+<link rel="stylesheet" href="../../static/css/app.css">
+<style>
+  /* ——— Solo del prototipo ——— */
+  .proto-selector { position: fixed; z-index: 100; top: 0.5rem; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 0.25rem; padding: 0.25rem; background: #111; color: #fff; border-radius: 999px; box-shadow: 0 6px 20px rgb(0 0 0 / .35); font-size: 0.8125rem; max-width: calc(100vw - 1rem); }
+  .proto-selector button { min-height: 2rem; min-width: 2rem; border: 0; border-radius: 999px; background: #333; color: #fff; cursor: pointer; font: inherit; }
+  .proto-selector button:hover { background: #555; }
+  .proto-selector span { padding: 0 0.5rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .proto-selector b { color: #ffd54a; }
+
+  .ligar__candidatas li { padding-inline: 0.5rem; border-radius: var(--radio); }
+  .proto-marcada { background: var(--primary-subtle); box-shadow: inset 2px 0 0 var(--primary); }
+  .proto-encabezado { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; align-items: baseline; }
+  .proto-encabezado strong { font-size: 1.0625rem; font-variant-numeric: tabular-nums; }
+  .proto-cifras { margin: 0; font-size: var(--t-chico); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .proto-cifras span + span::before { content: " · "; }
+  .proto-nota { font-size: var(--t-chico); color: var(--text-muted); margin: 0; }
+  .proto-fuera { display: block; grid-column: 1 / -1; font-size: var(--t-chico); color: var(--warning-text); }
+
+  /* La barra: ancho del panel, fija al pie; en el celular, sobre la navegación inferior. */
+  .proto-barra { position: fixed; z-index: 20; left: 0.5rem; right: 0.5rem; bottom: calc(var(--alto-navinf) + 0.5rem + env(safe-area-inset-bottom)); display: flex; flex-direction: column; max-height: 70vh; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radio-panel); box-shadow: var(--sombra-flota); }
+  @media (min-width: 64rem) { .proto-barra { left: calc(var(--ancho-riel) + 1.25rem); right: 1.25rem; bottom: 1rem; } }
+  .proto-barra[hidden] { display: none; }
+  .proto-fila { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; padding: 0.625rem 0.625rem 0.625rem 1rem; }
+  .proto-suma { flex: 1 1 20rem; min-width: 0; display: flex; flex-direction: column; gap: 0.125rem; }
+  .proto-suma p { margin: 0; font-variant-numeric: tabular-nums; }
+  .proto-suma .tenue { font-size: var(--t-chico); }
+  .proto-resumen { flex: 1 1 14rem; font-size: var(--t-chico); color: var(--text-muted); }
+  .proto-acciones { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  .proto-cuerpo { flex: 1; min-height: 0; overflow: auto; padding: 0 1rem 0.75rem; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 0.5rem; }
+  .proto-cuerpo h3 { margin: 0.75rem 0 0; font-size: var(--t-seccion); }
+  .proto-marca { font-size: var(--t-chico); font-weight: 550; white-space: nowrap; }
+  .proto-marca--igual { color: var(--success-text); }
+  .proto-marca--precio, .proto-marca--rebasa, .proto-marca--no_esta { color: var(--warning-text); }
+  .proto-marca--falta, .proto-marca--no_viene { color: var(--text-muted); font-weight: 500; }
+  .proto-por { font-size: var(--t-chico); color: var(--text-muted); }
+  .proto-tomar { font-size: var(--t-chico); }
+  .proto-confirmar { margin-top: 0.375rem; padding: 0.5rem 0.625rem; background: var(--warning-bg); border: 1px solid var(--warning-line); border-radius: var(--radio); font-size: var(--t-chico); display: flex; flex-direction: column; gap: 0.375rem; }
+  .proto-confirmar p { margin: 0; }
+
+  /* Los pares: línea del pedido | cómo se emparejan | concepto de la factura. */
+  .proto-par { display: grid; grid-template-columns: minmax(0, 1fr) 10rem minmax(0, 1fr); gap: 0.25rem 1rem; padding: 0.625rem 0; border-bottom: 1px solid var(--border); align-items: start; }
+  .proto-par--cab { position: sticky; top: 0; background: var(--surface); font-size: var(--t-chico); font-weight: 600; color: var(--text-muted); padding-top: 0.75rem; z-index: 1; }
+  .proto-par__medio { text-align: center; display: flex; flex-direction: column; gap: 0.125rem; align-items: center; }
+  .proto-par small { display: block; color: var(--text-muted); font-size: var(--t-chico); font-variant-numeric: tabular-nums; }
+  .proto-par__vacio { color: var(--text-muted); font-style: italic; font-size: var(--t-chico); }
+  .proto-concepto + .proto-concepto { margin-top: 0.375rem; padding-top: 0.375rem; border-top: 1px dashed var(--border); }
+  .proto-boton-liga { padding: 0; border: 0; background: none; color: var(--primary); font: inherit; font-size: var(--t-chico); text-decoration: underline; cursor: pointer; text-align: left; }
+
+  /* Propuesta para el celular (< 64rem): plegada en dos renglones; desplegada, hoja casi a todo el alto. */
+  @media (max-width: 63.99rem) {
+    .proto-barra:not(.proto-barra--abierta) .proto-resumen,
+    .proto-barra:not(.proto-barra--abierta) .proto-suma .tenue,
+    .proto-barra:not(.proto-barra--abierta) [data-estatus] { display: none; }
+    .proto-barra .proto-acciones { width: 100%; }
+    .proto-barra .proto-acciones .boton { flex: 1; }
+    .proto-barra--abierta { top: calc(var(--alto-barra) + 0.5rem); max-height: none; }
+    .proto-par { grid-template-columns: 1fr; }
+    .proto-par--cab { display: none; }
+    .proto-par__medio { flex-direction: row; flex-wrap: wrap; justify-content: flex-start; gap: 0.25rem 0.75rem; text-align: left; }
+  }
+
+  .proto-selector select { flex: none; width: auto; min-height: 2rem; border: 0; border-radius: 999px; background: #333; color: #fff; padding: 0 0.75rem; font: inherit; background-image: none; }
+  .proto-selector > span, .proto-selector > button { flex: none; }
+  .proto-conceptos { margin: 0; padding: 0; list-style: none; font-size: var(--t-chico); }
+  .proto-conceptos li { padding: 0.375rem 0; border-bottom: 1px solid var(--border); }
+  .proto-conceptos li b { font-weight: 550; font-size: var(--t-base); }
+  .proto-conceptos small { display: block; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  /* A: lo que tiene el pedido, arriba de las facturas. */
+  .proto-lineas { max-height: 22rem; overflow: auto; border: 1px solid var(--border); border-radius: var(--radio); }
+  .proto-lineas table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--t-chico); font-variant-numeric: tabular-nums; }
+  .proto-lineas th, .proto-lineas td { padding: 0.4rem 0.6rem; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .proto-lineas th { position: sticky; top: 0; background: var(--surface-alt); font-weight: 600; color: var(--text-muted); }
+  .proto-lineas .numero { text-align: right; white-space: nowrap; }
+  .proto-lineas tr.proto-completa td { color: var(--text-muted); }
+  /* B: lo que tiene cada pedido, en la lista. */
+  .proto-avance { grid-column: 1 / -1; margin: 0.25rem 0 0; padding: 0; list-style: none; font-size: var(--t-chico); color: var(--text-muted); }
+  .proto-avance li { display: flex; justify-content: space-between; gap: 0.5rem; padding: 0.125rem 0; }
+  .proto-avance li span:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .proto-avance--elegido { color: var(--text); }
+  .proto-avance--elegido li + li { border-top: 1px dashed var(--border); }
+  /* C: pedido y facturas lado a lado. */
+  .proto-lado { display: grid; gap: 1.25rem; align-items: start; }
+  @media (min-width: 64rem) {
+    .proto-lado { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }
+    .proto-lado__pedido { position: sticky; top: 4rem; max-height: calc(100vh - 6rem); overflow: auto; }
+  }
+  .proto-lado__pedido { border: 1px solid var(--border); border-radius: var(--radio); padding: 0.75rem; display: flex; flex-direction: column; gap: 0.5rem; }
+  .proto-lado__pedido h2 { margin: 0; }
+  .proto-solo-celular { display: none; }
+  @media (max-width: 63.99rem) { .proto-solo-escritorio { display: none; } .proto-solo-celular { display: flex; } .proto-solo-celular:not([open]) { padding-block: 0.25rem; } }
+  .proto-lado__pedido ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+  .proto-lado__pedido li { padding: 0.375rem 0; border-bottom: 1px solid var(--border); font-size: var(--t-chico); }
+  .proto-lado__pedido li b { font-size: var(--t-base); font-weight: 550; }
+  .proto-lado__pedido small { display: block; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .proto-par__medio { text-align: left; align-items: flex-start; }
+  @media (min-width: 64rem) { .proto-par { grid-template-columns: minmax(0, 1fr) 16rem minmax(0, 1fr); } }
+  .proto-bloque + .proto-bloque { margin-top: 0.375rem; padding-top: 0.375rem; border-top: 1px dashed var(--border); }
+  .proto-veredicto, .proto-frase { margin: 0; font-size: var(--t-chico); font-weight: 600; }
+  .proto-frase { font-weight: 500; }
+  .proto-veredicto--seguro { color: var(--success-text); }
+  .proto-veredicto--probable { color: var(--info-text); }
+  .proto-veredicto--revisar { color: var(--warning-text); }
+  .proto-casillas { list-style: none; margin: 0.125rem 0 0; padding: 0; font-size: var(--t-chico); }
+  .proto-casillas li span { display: inline-block; width: 1.125rem; font-weight: 700; }
+  .proto-k--si span, .proto-r__marca.proto-k--si { color: var(--success-text); }
+  .proto-k--no, .proto-r__marca.proto-k--no { color: var(--warning-text); }
+  .proto-k--parcial, .proto-k--sin { color: var(--text-muted); }
+  .proto-par--rejilla .proto-r__dato, .proto-par--rejilla .proto-r__marca { font-size: var(--t-chico); padding-top: 0.125rem; border-top: 1px dashed var(--border); font-variant-numeric: tabular-nums; }
+  .proto-par--rejilla .proto-r__marca { font-weight: 600; }
+</style>
+</head>
+<body class="app">
+  <div class="proto-selector" role="toolbar" aria-label="Escenarios del prototipo">
+    <button type="button" data-ir="-1" aria-label="Variante anterior">←</button>
+    <span id="proto-nombre"></span>
+    <button type="button" data-ir="1" aria-label="Variante siguiente">→</button>
+    <select id="proto-escenario" aria-label="Escenario">
+      <option value="1">1 · Compras liga</option>
+      <option value="2">2 · Abierto desde el pedido</option>
+      <option value="3">3 · Quien no liga</option>
+    </select>
+    <button type="button" data-reiniciar style="padding:0 .75rem">Reiniciar</button>
+  </div>
+
+  <header class="barra">
+    <a class="marca" href="#"><span class="marca__sello" aria-hidden="true">CO</span><span class="marca__nombre">Control de Obra</span></a>
+  </header>
+
+  <nav class="riel" aria-label="Principal">
+    <a class="marca" href="#"><span class="marca__sello" aria-hidden="true">CO</span><span class="marca__nombre">Control de Obra</span></a>
+    <div class="nav">
+      <a class="nav__ir nav__ir--raiz" href="#"><svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12v17H6z"/><path d="M9 8.5h6M9 12h6M9 15.5h3.5"/></svg><span class="nav__texto">Pendientes</span><span class="cuenta">7</span></a>
+      <a class="nav__ir nav__ir--raiz" href="#"><svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 2h-14z"/><path d="M10 20.5h4"/></svg><span class="nav__texto">Avisos</span></a>
+      <a class="nav__ir nav__ir--raiz" href="#"><svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5L12 4l8 3.5-8 3.5z"/><path d="M4 12l8 3.5 8-3.5M4 16.5L12 20l8-3.5"/></svg><span class="nav__texto">Obras</span></a>
+      <details class="nav__grupo" open>
+        <summary class="nav__ir nav__ir--raiz nav__modulo"><svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z"/></svg><span class="nav__texto">General</span><span class="nav__flecha"><svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span></summary>
+        <div class="nav__ligas">
+          <a class="nav__ir" href="#"><span class="nav__texto">Proveedores</span></a>
+          <a class="nav__ir" href="#" aria-current="page"><span class="nav__texto">Facturas</span><span class="cuenta" id="cuenta-menu">23</span></a>
+          <a class="nav__ir" href="#"><span class="nav__texto">Pagos</span></a>
+          <a class="nav__ir" href="#"><span class="nav__texto">Maistros mayores</span></a>
+        </div>
+      </details>
+      <details class="nav__cuenta">
+        <summary class="nav__ir nav__ir--raiz"><span class="nav__inicial" aria-hidden="true" id="inicial">C</span><span class="nav__texto" id="usuario">compras</span><span class="nav__flecha"><svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></span></summary>
+      </details>
+    </div>
+  </nav>
+
+  <main id="contenido" class="contenido">
+    <header class="cabecera">
+      <nav aria-label="Ruta"><ol class="migas"><li>General</li><li><span aria-current="page">Facturas</span></li></ol></nav>
+      <div class="cabecera__acciones"><a class="boton boton--secundario" href="#">Subir facturas</a></div>
+    </header>
+    <div class="titulo">
+      <h1>Facturas de proveedores</h1>
+      <p class="titulo__meta"><span>Constructora Alfa Ejemplo</span><span>RFC CAE010101AB1</span><span>Última corrida del script: 17 dic 2026, 07:00</span></p>
+    </div>
+    <div class="bandeja__controles">
+      <nav class="avance__pasos bandeja__selector" aria-label="Empresa">
+        <a class="avance__paso" href="#" aria-current="page">Constructora Alfa Ejemplo <span class="bandeja__cuenta">23</span></a>
+        <a class="avance__paso" href="#">Inmobiliaria Beta Ejemplo <span class="bandeja__cuenta">4</span></a>
+      </nav>
+      <nav class="avance__pasos bandeja__selector" aria-label="Qué comprobantes" id="pestanas"></nav>
+      <form class="en-linea filtros" onsubmit="return false">
+        <label for="proveedor">Proveedor</label>
+        <select id="proveedor"><option>Todos</option><option>Tubos y Conexiones Delta</option><option>Aceros Monte Claro</option></select>
+      </form>
+    </div>
+    <div class="bandeja__dos">
+      <ul class="bandeja__lista" aria-label="Pedidos por facturar" id="lista"></ul>
+      <section class="bandeja__detalle" id="detalle" aria-labelledby="pedido-elegido"></section>
+    </div>
+  </main>
+
+  <div class="proto-barra" id="barra" hidden aria-live="polite"></div>
+
+  <nav class="navinf" aria-label="Accesos">
+    <a class="navinf__ir" href="#"><span class="navinf__icono"><svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12v17H6z"/><path d="M9 8.5h6M9 12h6M9 15.5h3.5"/></svg></span><span class="navinf__texto">Pendientes</span></a>
+    <a class="navinf__ir" href="#"><span class="navinf__icono"><svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5L12 4l8 3.5-8 3.5z"/><path d="M4 12l8 3.5 8-3.5M4 16.5L12 20l8-3.5"/></svg></span><span class="navinf__texto">Obras</span></a>
+    <a class="navinf__ir" href="#"><span class="navinf__icono"><svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 2h-14z"/><path d="M10 20.5h4"/></svg></span><span class="navinf__texto">Avisos</span></a>
+    <button class="navinf__ir" type="button"><span class="navinf__icono"><svg class="icono" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></span><span class="navinf__texto">Menú</span></button>
+  </nav>
+
+<script>
+// ————— Formatos —————
+const r2 = n => Math.round(n * 100) / 100;
+const fmt = n => (n < -0.004 ? '−' : '') + Math.abs(r2(n)).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
+const usd = n => 'US$' + n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const cifra = n => n.toLocaleString('es-MX', { maximumFractionDigits: 3 });
+const pl = (n, uno, varios) => n + ' ' + (n === 1 ? uno : varios);
+
+// ————— Datos inventados (se rearman con «Reiniciar») —————
+const PROVEEDOR = 'Tubos y Conexiones Delta';
+function datos() {
+  const lineas412 = [
+    { n: 1, sku: 'TUB-PVC-4', desc: 'Tubo PVC sanitario 4" × 6 m', cant: 40, unidad: 'tramo', precio: 385.00, recibido: 40 },
+    { n: 2, sku: 'TUB-PVC-2', desc: 'Tubo PVC sanitario 2" × 6 m', cant: 60, unidad: 'tramo', precio: 142.50, recibido: 60 },
+    { n: 3, sku: 'CODO-4-90', desc: 'Codo PVC sanitario 4" 90°', cant: 80, unidad: 'pieza', precio: 48.20, recibido: 80 },
+    { n: 4, sku: 'CODO-2-90', desc: 'Codo PVC sanitario 2" 90°', cant: 120, unidad: 'pieza', precio: 18.90, recibido: 120 },
+    { n: 5, sku: 'YEE-4', desc: 'Yee PVC sanitaria 4"', cant: 30, unidad: 'pieza', precio: 96.00, recibido: 30 },
+    { n: 6, sku: '', desc: 'Pegamento para PVC 1 L', cant: 12, unidad: 'pieza', precio: 310.00, recibido: 12 },
+    { n: 7, sku: '', desc: 'Tubo CPVC 1/2" × 3 m', cant: 90, unidad: 'tramo', precio: 78.40, recibido: 90 },
+    { n: 8, sku: '', desc: 'Codo CPVC 1/2" 90°', cant: 200, unidad: 'pieza', precio: 6.35, recibido: 150 },
+    { n: 9, sku: '', desc: 'Válvula de esfera 1/2" latón', cant: 24, unidad: 'pieza', precio: 165.00, recibido: 24 },
+    { n: 10, sku: '', desc: 'Cinta teflón 3/4"', cant: 60, unidad: 'rollo', precio: 9.80, recibido: 0 },
+  ];
+  const lineas366 = [
+    { n: 1, sku: 'TUB-PVC-6', desc: 'Tubo PVC sanitario 6" × 6 m', cant: 20, unidad: 'tramo', precio: 640.00, recibido: 20 },
+    { n: 2, sku: 'RED-6-4', desc: 'Reducción PVC 6" × 4"', cant: 10, unidad: 'pieza', precio: 120.00, recibido: 10 },
+    { n: 3, sku: '', desc: 'Tapa de registro 60 × 40', cant: 4, unidad: 'pieza', precio: 350.00, recibido: 4 },
+  ];
+  const f = (pk, folio, fecha, iso, conceptos, extra = {}) => {
+    const sub = r2(conceptos.reduce((s, c) => s + c.cant * c.precio, 0));
+    return { pk, folio, fecha, iso, conceptos, subtotal: sub, total: r2(sub * 1.16), moneda: 'MXN', pedido: null, ...extra };
+  };
+  // «en»: con qué línea se empareja en cada pedido, y por qué regla.
+  const facturas = [
+    f(950, 'A-0950', '2 sep 2026', '2026-09-02', [
+      { id: 'TUB-PVC-6', desc: 'TUBO PVC SANITARIO 6 PULG 6M', cant: 20, unidad: 'TRAMO', precio: 640.00, en: { 366: [1, 'SKU'] } },
+      { id: 'RED-6-4', desc: 'REDUCCION PVC 6 X 4', cant: 10, unidad: 'PZA', precio: 120.00, en: { 366: [2, 'SKU'] } },
+    ], { pedido: 366 }),
+    f(977, 'A-0977', '19 sep 2026', '2026-09-19', [
+      { id: 'TAP-6040', desc: 'TAPA REGISTRO 60X40', cant: 4, unidad: 'PZA', precio: 350.00, en: { 366: [3, 'precio'] } },
+    ], { pedido: 366 }),
+    f(1021, 'A-1021', '5 nov 2026', '2026-11-05', [
+      { id: 'TUB-PVC-4', desc: 'TUBO PVC SANITARIO 4 PULG 6M', cant: 20, unidad: 'TRAMO', precio: 385.00, en: { 412: [1, 'SKU'] } },
+      { id: 'CODO-4-90', desc: 'CODO PVC SANIT 4 X 90', cant: 80, unidad: 'PZA', precio: 48.20, en: { 412: [3, 'SKU'] } },
+    ], { pedido: 412 }),
+    f(1088, 'A-1088', '3 dic 2026', '2026-12-03', [
+      { id: 'TUB-PVC-4', desc: 'TUBO PVC SANITARIO 4 PULG 6M', cant: 20, unidad: 'TRAMO', precio: 385.00, en: { 412: [1, 'SKU'] } },
+      { id: 'Y-PVC-04', desc: 'YEE PVC SANIT 4 PULG', cant: 30, unidad: 'PZA', precio: 96.00, en: { 412: [5, 'precio'] } },
+      { id: 'PEG-1L', desc: 'PEGAMENTO PVC 1 LT', cant: 12, unidad: 'PZA', precio: 310.00, en: { 412: [6, 'precio'] } },
+    ]),
+    f(1102, 'A-1102', '9 dic 2026', '2026-12-09', [
+      { id: 'TUB-PVC-2', desc: 'TUBO PVC SANITARIO 2 PULG 6M', cant: 50, unidad: 'TRAMO', precio: 142.50, en: { 412: [2, 'SKU'] } },
+      { id: 'CODO-2-90', desc: 'CODO PVC SANIT 2 X 90', cant: 120, unidad: 'PZA', precio: 19.40, en: { 412: [4, 'SKU'] } },
+      { id: 'FLETE', desc: 'FLETE A OBRA', cant: 1, unidad: 'SERVICIO', precio: 1200.00, en: {} },
+    ]),
+    f(1115, 'A-1115', '12 dic 2026', '2026-12-12', [
+      { id: 'CPVC-12-3', desc: 'TUBO CPVC 1/2 X 3M', cant: 90, unidad: 'TRAMO', precio: 81.20, en: { 412: [7, 'cantidad'] } },
+      { id: 'CCPVC-12', desc: 'CODO CPVC 1/2 90', cant: 200, unidad: 'PZA', precio: 6.35, en: { 412: [8, 'precio'] } },
+      { id: 'VES-12', desc: 'VALVULA ESFERA 1/2 LATON', cant: 24, unidad: 'PZA', precio: 165.00, en: { 412: [9, 'precio'] } },
+    ]),
+    f(1120, 'A-1120', '14 dic 2026', '2026-12-14', [
+      { id: 'CT-34', desc: 'CINTA TEFLON 3/4', cant: 60, unidad: 'ROLLO', precio: 9.80, en: { 412: [10, 'precio'] } },
+    ]),
+    f(1131, 'A-1131', '15 dic 2026', '2026-12-15', [
+      { id: 'TUB-PVC-4', desc: 'TUBO PVC SANITARIO 4 PULG 6M', cant: 20, unidad: 'TRAMO', precio: 392.00, en: { 412: [1, 'SKU'] } },
+    ]),
+    f(311, 'B-311', '20 nov 2026', '2026-11-20', [{ id: 'REN-01', desc: 'RENTA DE REVOLVEDORA 1 SACO', cant: 1, unidad: 'SERVICIO', precio: 2500.00, en: {} }]),
+    f(318, 'B-318', '28 nov 2026', '2026-11-28', [{ id: 'ELE-VAR', desc: 'MATERIAL ELECTRICO VARIOS', cant: 1, unidad: 'PZA', precio: 4665.52, en: {} }]),
+    f(77, 'C-77', '1 dic 2026', '2026-12-01', [{ id: 'VCH-2', desc: 'VALVULA CHECK 2 PULG', cant: 2, unidad: 'PZA', precio: 176.72, en: {} }], { moneda: 'USD' }),
+  ];
+  const pedidos = [
+    { pk: 412, folio: 'PE-0412', proveedor: PROVEEDOR, obra: 'Residencial Las Lomas', estado: 'Emitido', clase: 'emitido', lineas: lineas412 },
+    { pk: 366, folio: 'PE-0366', proveedor: PROVEEDOR, obra: 'Torre Arboleda', estado: 'Cerrado', clase: 'cerrado', lineas: lineas366 },
+    { pk: 398, folio: 'PE-0398', proveedor: 'Aceros Monte Claro', obra: 'Torre Arboleda', falta: 128430.50, se: 3, cand: 11, muestra: [['Varilla corrugada 3/8"', '4.5 ton'], ['Varilla corrugada 1/2"', '6 ton'], ['Alambrón 1/4"', '1.2 ton'], ['Alambre recocido cal. 18', '300 kg'], ['Malla electrosoldada 6-6/10-10', '40 hoja']] },
+    { pk: 405, folio: 'PE-0405', proveedor: 'Agregados San Jacinto', obra: 'Residencial Las Lomas', falta: 36912.00, se: 2, cand: 4, muestra: [['Grava 3/4"', '60 m³'], ['Arena de río', '45 m³'], ['Tepetate', '120 m³']] },
+    { pk: 377, folio: 'PE-0377', proveedor: 'Eléctrica Linares', obra: 'Bodega Nave 3', falta: 9860.40, se: 1, cand: 6, muestra: [['Cable THW cal. 12', '10 rollo'], ['Centro de carga 8 polos', '6 pieza'], ['Apagador sencillo', '48 pieza'], ['Contacto dúplex', '60 pieza']] },
+    { pk: 420, folio: 'PE-0420', proveedor: PROVEEDOR, obra: 'Torre Arboleda', falta: 21004.16, se: 0, cand: 8, muestra: [['Tubo PVC hidráulico 1"', '80 tramo'], ['Tee PVC 1"', '60 pieza'], ['Codo PVC 1" 90°', '90 pieza'], ['Pegamento para PVC 1 L', '6 pieza']] },
+  ];
+  return { facturas, pedidos };
+}
+let D = datos();
+
+// ————— Escenarios —————
+const ESCENARIOS = {
+  1: { nombre: 'Compras liga', rol: 'liga', pedido: 412, usuario: 'compras' },
+  2: { nombre: 'Abierto desde el pedido (fuera de la lista)', rol: 'liga', pedido: 366, usuario: 'compras' },
+  3: { nombre: 'Quien no liga (administrador sin rol en la obra)', rol: 'lee', pedido: 412, usuario: 'admin' },
+};
+const VARIANTES = { A: 'Casillas', B: 'Frase', C: 'Rejilla alineada' };
+const leerHash = () => { const m = location.hash.replace('#', '').toUpperCase().match(/^([ABC])?-?([123])?$/) || []; return { v: VARIANTES[m[1]] ? m[1] : 'A', e: m[2] || '1' }; };
+const ponerHash = (v, e) => { location.hash = v + '-' + e; };
+let E = {};
+function empezar(h) {
+  const clave = h.e;
+  D = datos();
+  E = { variante: h.v, escenario: clave, pedido: ESCENARIOS[clave].pedido, marcadas: new Set(), desplegadas: new Set(), abierta: false, verLineas: false, todas: false, grupo: false, tomar: null, mensaje: null, mensajeBarra: null };
+  pintar();
+}
+const rol = () => ESCENARIOS[E.escenario].rol;
+const liga = () => rol() === 'liga';
+const costos = () => rol() === 'liga';
+
+// ————— Cifras de un pedido —————
+const pedidoDe = pk => D.pedidos.find(p => p.pk === pk);
+const completo = P => !!P.lineas;
+const lineaEn = (P, c) => (c.en[P.pk] || [null])[0];
+const porEn = (P, c) => (c.en[P.pk] || [null, null])[1];
+const ligadasDe = P => D.facturas.filter(f => f.pedido === P.pk);
+const porLigar = P => D.facturas.filter(f => f.pedido === null);  // del RFC del proveedor (todas son de él)
+function cuadre(P) {
+  const sub = r2(P.lineas.reduce((s, l) => s + l.cant * l.precio, 0));
+  const total = r2(sub * 1.16);
+  const recibido = r2(P.lineas.reduce((s, l) => s + l.recibido * l.precio, 0) * 1.16);
+  const facturado = r2(ligadasDe(P).filter(f => f.moneda === 'MXN').reduce((s, f) => s + f.total, 0));
+  return { sub, total, recibido, facturado, falta: r2(total - facturado), contra: r2(recibido - facturado) };
+}
+function comparar(P, marcadas) {
+  const filas = P.lineas.map(l => ({ l, ya: 0, yaP: 0, yaDe: [], esta: 0, estaP: 0, conceptos: [], precio: false }));
+  for (const f of ligadasDe(P)) for (const c of f.conceptos) { const n = lineaEn(P, c); if (!n) continue; const r = filas[n - 1]; r.ya += c.cant; r.yaP += c.cant * c.precio; if (!r.yaDe.includes(f.folio)) r.yaDe.push(f.folio); }
+  const noEstan = [];
+  for (const f of marcadas) for (const c of f.conceptos) {
+    const n = lineaEn(P, c);
+    if (!n) { noEstan.push({ c, f }); continue; }
+    const r = filas[n - 1];
+    r.esta += c.cant; r.estaP += c.cant * c.precio; r.conceptos.push({ c, f });
+    if (Math.abs(c.precio - r.l.precio) > 0.01) r.precio = true;
+  }
+  for (const r of filas) {
+    r.queda = r.l.cant - r.ya - r.esta;
+    r.marca = r.esta === 0 ? 'no_viene' : r.precio ? 'precio' : r.queda < 0 ? 'rebasa' : r.queda === 0 ? 'igual' : 'falta';
+  }
+  return { filas, noEstan };
+}
+const textoMarca = r => ({ igual: 'igual', precio: 'precio distinto', rebasa: 'rebasa por ' + cifra(-r.queda) + ' ' + r.l.unidad, falta: 'falta ' + cifra(r.queda) + ' ' + r.l.unidad, no_viene: 'no viene en estas facturas' }[r.marca]);
+const marcaHTML = r => '<span class="proto-marca proto-marca--' + r.marca + '">' + textoMarca(r) + '</span>';
+
+// El orden y los tramos de las candidatas (con lo que les queda a las líneas después de las ligadas).
+function candidatas(P) {
+  const base = comparar(P, []).filas;
+  const C = cuadre(P);
+  const datosDe = f => {
+    if (f.moneda !== 'MXN') return { f, tramo: 'otra' };
+    let pesos = 0, conPareja = 0; const cuenta = { igual: 0, precio: 0, rebasa: 0, parcial: 0, no_esta: 0 };
+    for (const c of f.conceptos) {
+      const n = lineaEn(P, c);
+      if (!n) { cuenta.no_esta++; continue; }
+      conPareja++;
+      const r = base[n - 1];
+      pesos += Math.min(c.cant * c.precio, Math.max(0, r.l.cant * r.l.precio - r.yaP));
+      const queda = r.l.cant - r.ya;
+      if (Math.abs(c.precio - r.l.precio) > 0.01) cuenta.precio++;
+      else if (c.cant > queda) cuenta.rebasa++;
+      else if (c.cant === queda) cuenta.igual++;
+      else cuenta.parcial++;
+    }
+    const partes = [];
+    if (cuenta.igual) partes.push(cuenta.igual + (cuenta.igual === 1 ? ' igual' : ' iguales'));
+    if (cuenta.precio) partes.push(cuenta.precio + ' precio distinto');
+    if (cuenta.rebasa) partes.push(cuenta.rebasa + (cuenta.rebasa === 1 ? ' rebasa' : ' rebasan'));
+    if (cuenta.parcial) partes.push(cuenta.parcial + (cuenta.parcial === 1 ? ' parcial' : ' parciales'));
+    if (cuenta.no_esta) partes.push(cuenta.no_esta + (cuenta.no_esta === 1 ? ' no está en el pedido' : ' no están en el pedido'));
+    return { f, pesos: r2(pesos), cerca: Math.abs(C.falta - f.total), tramo: conPareja ? 'se' : 'no', resumen: pl(f.conceptos.length, 'concepto', 'conceptos') + ': ' + partes.join(', ') };
+  };
+  const todas = porLigar(P).map(datosDe);
+  const se = todas.filter(x => x.tramo === 'se').sort((a, b) => b.pesos - a.pesos || a.cerca - b.cerca || a.f.iso.localeCompare(b.f.iso));
+  const no = todas.filter(x => x.tramo === 'no').sort((a, b) => a.f.iso.localeCompare(b.f.iso));
+  const otra = todas.filter(x => x.tramo === 'otra');
+  return { se, no, otra, total: todas.length };
+}
+function enLaLista(P) { if (!completo(P)) return true; return cuadre(P).falta > 1 && candidatas(P).total > 0; }
+function renglonDeLista(P) {
+  if (!completo(P)) return P;
+  const c = candidatas(P);
+  return { ...P, falta: cuadre(P).falta, se: c.se.length, cand: c.total };
+}
+
+// ————— Pintar —————
+function pintarSelector() {
+  const claves = Object.keys(ESCENARIOS);
+  const vs = Object.keys(VARIANTES);
+  document.getElementById('proto-nombre').innerHTML = '<b>' + E.variante + '</b> · ' + VARIANTES[E.variante] + ' <span style="opacity:.6">(' + (vs.indexOf(E.variante) + 1) + '/' + vs.length + ')</span>';
+  document.getElementById('proto-escenario').value = E.escenario;
+  document.getElementById('usuario').textContent = ESCENARIOS[E.escenario].usuario;
+  document.getElementById('inicial').textContent = ESCENARIOS[E.escenario].usuario[0].toUpperCase();
+  const porLigarN = D.facturas.filter(f => f.pedido === null).length + 15;
+  document.getElementById('cuenta-menu').textContent = porLigarN;
+  const lista = D.pedidos.filter(enLaLista);
+  document.getElementById('pestanas').innerHTML = [['Pedidos por facturar', lista.length, true], ['Por ligar', porLigarN], ['Ligadas', 41 + D.facturas.filter(f => f.pedido !== null).length - 3], ['No son de pedido', 6], ['Egresos y complementos de pago', 9]]
+    .map(([t, n, actual]) => '<a class="avance__paso" href="#"' + (actual ? ' aria-current="page"' : '') + '>' + t + ' <span class="bandeja__cuenta">' + n + '</span></a>').join('');
+}
+function avanceHTML(p) {
+  const elegido = p.pk === E.pedido;
+  const items = completo(p)
+    ? comparar(p, []).filas.map(r => { const q = r.l.cant - r.ya; return [r.l.desc, q === 0 ? 'facturada' : 'queda ' + cifra(q) + ' de ' + cifra(r.l.cant) + ' ' + r.l.unidad]; })
+    : p.muestra;
+  const ver = elegido ? items : items.slice(0, 3);
+  return '<ul class="proto-avance' + (elegido ? ' proto-avance--elegido' : '') + '">' + ver.map(([a, b]) => '<li><span>' + a + '</span><span>' + b + '</span></li>').join('')
+    + (ver.length < items.length ? '<li><span>y ' + pl(items.length - ver.length, 'línea más', 'líneas más') + '</span><span></span></li>' : '') + '</ul>';
+}
+function pintarLista() {
+  const enLista = D.pedidos.filter(enLaLista).map(renglonDeLista).sort((a, b) => a.folio.localeCompare(b.folio));
+  const elegido = pedidoDe(E.pedido);
+  const fuera = enLaLista(elegido) ? [] : [renglonDeLista(elegido)];
+  const fila = (p, esFuera) => '<li><a href="#" data-pedido="' + p.pk + '"' + (p.pk === E.pedido ? ' aria-current="true"' : '') + '>'
+    + '<strong class="bandeja__proveedor">' + p.proveedor + '</strong>'
+    + (costos() ? '<span class="bandeja__monto">' + fmt(p.falta) + '</span>' : '<span></span>')
+    + '<span class="tenue"><span class="folio">' + p.folio + '</span> · ' + p.obra + '</span>'
+
+    + (esFuera ? '<span class="proto-fuera">Abierto desde el pedido · no está por facturar</span>' : '')
+    + '</a></li>';
+  document.getElementById('lista').innerHTML = fuera.map(p => fila(p, true)).join('') + enLista.map(p => fila(p, false)).join('');
+}
+function leyendaCon(P, f) {
+  if (f.moneda !== 'MXN') return '';
+  const q = r2(cuadre(P).falta - f.total);
+  const [como, txt] = Math.abs(q) <= 1 ? ['igual', 'igual'] : q > 0 ? ['parcial', 'parcial: faltarían ' + fmt(q)] : ['rebasa', 'rebasa por ' + fmt(-q)];
+  return ' · <span>Con esta factura: <span class="bandeja__ajuste bandeja__ajuste--' + como + '">' + txt + '</span></span>';
+}
+function candidataHTML(P, x) {
+  const f = x.f, marcada = E.marcadas.has(f.pk), desplegada = E.desplegadas.has(f.pk);
+  return '<li id="candidata-' + f.pk + '"' + (marcada ? ' class="proto-marcada"' : '') + '>'
+    + '<div class="ligar__fila">'
+    + '<input type="checkbox" data-marcar="' + f.pk + '" aria-label="Marcar ' + f.folio + '"' + (marcada ? ' checked' : '') + '>'
+    + '<span class="folio">' + f.folio + '</span> · <span>' + f.fecha + '</span> · <span>' + (f.moneda === 'MXN' ? fmt(f.total) : usd(f.total)) + '</span>'
+
+    + (f.moneda !== 'MXN' ? ' · <span class="tenue">en otra moneda: no se suma ni se compara</span>' : '')
+    + ' <a href="#" data-desplegar="' + f.pk + '">' + (desplegada ? 'Ocultar sus conceptos' : 'Ver sus conceptos') + '</a>'
+    + '</div>'
+    + (desplegada && true ? '<div class="ligar__cuerpo"><h3>Conceptos de la factura</h3><ol class="proto-conceptos">'
+      + f.conceptos.map(c => '<li><b>' + c.desc + '</b><small>' + c.id + ' · ' + cifra(c.cant) + ' ' + c.unidad + ' × ' + (f.moneda === 'MXN' ? fmt(c.precio) : usd(c.precio)) + ' = ' + (f.moneda === 'MXN' ? fmt(c.cant * c.precio) : usd(c.cant * c.precio)) + '</small></li>').join('') + '</ol></div>'
+    : desplegada ? '<div class="ligar__cuerpo"><h3>Conceptos de la factura</h3><div class="tabla tabla--renglones bandeja__conceptos"><table><thead><tr><th>Número de identificación</th><th>Descripción</th><th class="numero">Cantidad</th><th class="numero">Valor unitario</th><th class="numero">Importe sin IVA</th></tr></thead><tbody>'
+      + f.conceptos.map(c => '<tr><td>' + c.id + '</td><td class="renglon__descripcion">' + c.desc + '</td><td class="renglon__dato numero">' + cifra(c.cant) + ' ' + c.unidad + '</td><td class="numero">' + (f.moneda === 'MXN' ? fmt(c.precio) : usd(c.precio)) + '</td><td class="renglon__importe numero">' + (f.moneda === 'MXN' ? fmt(c.cant * c.precio) : usd(c.cant * c.precio)) + '</td></tr>').join('')
+      + '</tbody></table></div></div>' : '')
+    + '</li>';
+}
+function lineasA(P) {
+  const filas = comparar(P, []).filas;
+  return '<section class="seccion" aria-labelledby="lo-que-tiene"><div class="seccion__cab"><h2 id="lo-que-tiene">Lo que tiene el pedido <span class="seccion__cuenta">' + P.lineas.length + '</span></h2></div><div class="proto-lineas"><table><thead><tr><th>Línea</th><th>SKU</th><th class="numero">Cantidad</th>' + (costos() ? '<th class="numero">Precio</th><th class="numero">Importe</th>' : '') + '<th class="numero">Recibido</th><th class="numero">Ya facturado</th><th class="numero">Queda</th></tr></thead><tbody>'
+    + filas.map(r => { const q = r.l.cant - r.ya; return '<tr' + (q === 0 ? ' class="proto-completa"' : '') + '><td>' + r.l.n + '. ' + r.l.desc + '</td><td>' + (r.l.sku || '—') + '</td><td class="numero">' + cifra(r.l.cant) + ' ' + r.l.unidad + '</td>' + (costos() ? '<td class="numero">' + fmt(r.l.precio) + '</td><td class="numero">' + fmt(r.l.cant * r.l.precio) + '</td>' : '') + '<td class="numero">' + cifra(r.l.recibido) + '</td><td class="numero">' + cifra(r.ya) + (r.yaDe.length ? ' <span class="tenue">(' + r.yaDe.join(', ') + ')</span>' : '') + '</td><td class="numero">' + (q === 0 ? 'facturada' : cifra(q) + ' ' + r.l.unidad) + '</td></tr>'; }).join('')
+    + '</tbody></table></div></section>';
+}
+function lineasC(P) {
+  const filas = comparar(P, []).filas;
+  return '<h2 id="lo-que-tiene">Lo que tiene el pedido <span class="seccion__cuenta">' + P.lineas.length + '</span></h2><ol>' + filas.map(r => { const q = r.l.cant - r.ya; return '<li><b>' + r.l.n + '. ' + r.l.desc + '</b><small>' + (r.l.sku ? 'SKU ' + r.l.sku : 'sin SKU') + ' · ' + cifra(r.l.cant) + ' ' + r.l.unidad + (costos() ? ' × ' + fmt(r.l.precio) : '') + '</small><small>recibido ' + cifra(r.l.recibido) + ' · ya facturado ' + cifra(r.ya) + ' · ' + (q === 0 ? 'facturada' : 'queda ' + cifra(q) + ' ' + r.l.unidad) + '</small></li>'; }).join('') + '</ol>';
+}
+function pintarDetalle() {
+  const P = pedidoDe(E.pedido);
+  const d = document.getElementById('detalle');
+  const mensaje = E.mensaje ? '<ul class="mensajes"><li class="mensaje mensaje--success"><span>' + E.mensaje + '</span></li></ul>' : '';
+  const cab = mensaje + '<div class="seccion__cab"><h2 id="pedido-elegido"><span class="folio">' + P.folio + '</span> · ' + P.proveedor + '</h2><span class="etiqueta etiqueta--' + (P.clase || 'emitido') + '">' + (P.estado || 'Emitido') + '</span></div>';
+  if (!completo(P)) { d.innerHTML = cab + '<p class="proto-nota">Obra ' + P.obra + '</p><div class="vacio"><strong>Prototipo:</strong> solo PE-0412 (y PE-0366, en el escenario 2) traen datos.</div>'; return; }
+  const C = cuadre(P), K = candidatas(P);
+  const contra = Math.abs(C.contra) <= 1 ? 'contra lo recibido: igual' : C.contra > 0 ? 'contra lo recibido: falta ' + fmt(C.contra) : '<span class="aviso-exceso">Facturado mayor que lo recibido por ' + fmt(-C.contra) + '</span>';
+  const verLineas = '<a href="#" data-ver-lineas>Ver las ' + P.lineas.length + ' líneas del pedido</a>';
+  const encabezado = costos()
+    ? '<div class="proto-encabezado"><span>Obra <b>' + P.obra + '</b></span><span>Falta por facturar <strong>' + fmt(C.falta) + '</strong></span><span>' + contra + '</span>' + '</div>'
+      + '<p class="proto-cifras"><span>Total con IVA ' + fmt(C.total) + '</span><span>Recibido ' + fmt(C.recibido) + '</span><span>Ya facturado ' + fmt(C.facturado) + '</span></p>'
+    : '<div class="proto-encabezado"><span>Obra <b>' + P.obra + '</b></span><span class="tenue">Solo lectura: sin los montos del pedido</span>' + '</div>';
+  const grupoAbierto = E.grupo || K.no.some(x => E.marcadas.has(x.f.pk) || E.desplegadas.has(x.f.pk));
+  const candidatasHTML = K.total
+    ? '<section class="seccion" aria-labelledby="candidatas"><div class="seccion__cab"><h2 id="candidatas">Facturas por ligar de ' + P.proveedor + ' <span class="seccion__cuenta">' + K.total + '</span></h2></div>'
+      + '<ul class="historial ligar__candidatas">' + [...K.se, ...K.no, ...K.otra].map(x => candidataHTML(P, x)).join('') + '</ul>'
+      + '</section>'
+    : '<p class="vacio">Sin facturas por ligar de ' + P.proveedor + '.</p>';
+  const ligadas = ligadasDe(P);
+  const ligadasHTML = '<section class="seccion" aria-labelledby="ligadas"><div class="seccion__cab"><h2 id="ligadas">Facturas ligadas al pedido <span class="seccion__cuenta">' + ligadas.length + '</span></h2></div>'
+    + (ligadas.length ? '<ul class="historial">' + ligadas.map(f => '<li><span class="folio">' + f.folio + '</span> · ' + f.fecha + ' · ' + (f.moneda === 'MXN' ? fmt(f.total) : usd(f.total))
+      + (liga() ? ' <details class="accion"><summary class="boton boton--secundario">Desligar</summary><div class="formulario"><p>Al desligar ' + f.folio + ', con lo pagado al 17 dic 2026, 10:20:</p><ul><li>Se borra la fecha de pago que contabilidad le puso en Pagos.</li><li>Saldo a favor: $0.00.</li></ul><button type="button" class="boton boton--peligro" data-desligar="' + f.pk + '">Desligar ' + f.folio + '</button></div></details>' : '')
+      + '</li>').join('') + '</ul>' : '<p class="vacio">Sin facturas ligadas.</p>') + '</section>';
+  if (false) d.innerHTML = cab + encabezado + lineasA(P) + candidatasHTML + ligadasHTML;
+  else if (true) d.innerHTML = cab + encabezado + '<div class="proto-lado"><section class="proto-lado__pedido proto-solo-escritorio" aria-labelledby="lo-que-tiene">' + lineasC(P) + '</section>'
+    + '<details class="proto-lado__pedido proto-solo-celular"' + (E.pedidoAbierto ? ' open' : '') + ' data-pedido-plegable><summary>Lo que tiene el pedido (' + pl(P.lineas.length, 'línea', 'líneas') + ')</summary>' + lineasC(P).replace(/<h2[^>]*>.*?<\/h2>/, '') + '</details>'
+    + '<div class="seccion">' + candidatasHTML + ligadasHTML + '</div></div>';
+  else d.innerHTML = cab + encabezado + candidatasHTML + ligadasHTML;
+}
+
+// ————— La barra —————
+function suma(P) {
+  const m = D.facturas.filter(f => E.marcadas.has(f.pk));
+  const mxn = m.filter(f => f.moneda === 'MXN');
+  const total = r2(mxn.reduce((s, f) => s + f.total, 0));
+  const C = cuadre(P);
+  const n = m.length;
+  const conLas = n === 1 ? 'Con ' + m[0].folio : 'Con las ' + n;
+  const q = r2(C.falta - total);
+  const falta = Math.abs(q) <= 1 ? conLas + ': igual a lo que falta por facturar' : q > 0 ? conLas + ': faltarían ' + fmt(q) + ' por facturar' : conLas + ': rebasa por ' + fmt(-q);
+  const cr = r2(C.contra - total);
+  const recibido = Math.abs(cr) <= 1 ? 'contra lo recibido: igual' : cr > 0 ? 'contra lo recibido: falta ' + fmt(cr) : 'Facturado mayor que lo recibido por ' + fmt(-cr);
+  const cmp = comparar(P, mxn);
+  const pares = cmp.filas.flatMap(r => chequeos(P, r));
+  const cuenta = n => pares.filter(q => q.nivel === n).length;
+  const partes = [];
+  if (cuenta('seguro')) partes.push(cuenta('seguro') + (cuenta('seguro') === 1 ? ' coincide' : ' coinciden') + ' en todo');
+  if (cuenta('probable')) partes.push(cuenta('probable') + ' sin SKU o parciales');
+  if (cuenta('revisar')) partes.push(cuenta('revisar') + ' con diferencias');
+  if (cmp.noEstan.length) partes.push(cmp.noEstan.length + (cmp.noEstan.length === 1 ? ' no está' : ' no están') + ' en el pedido');
+  let resumen = pl(pares.length + cmp.noEstan.length, 'concepto', 'conceptos') + ': ' + partes.join(' · ');
+  if (m.length > mxn.length) resumen += ' · ' + (m.length - mxn.length) + ' en otra moneda: no se suma';
+  return { m, mxn, n, total, falta, recibido, resumen, cmp, boton: 'Ligar ' + (n === 1 ? m[0].folio : n + ' facturas') };
+}
+function conceptoHTML(P, r, x) {
+  const c = x.c, f = x.f;
+  let h = '<div class="proto-concepto"><span class="folio">' + f.folio + '</span> · ' + c.desc + '<small>' + c.id + ' · ' + cifra(c.cant) + ' ' + c.unidad + ' × ' + fmt(c.precio) + ' = ' + fmt(c.cant * c.precio) + '</small>';
+  if (liga() && r && !r.l.sku && c.id) {
+    if (E.tomar && E.tomar.linea === r.l.n && E.tomar.id === c.id) {
+      h += '<div class="proto-confirmar" role="group" aria-label="Tomar ' + c.id + ' como SKU"><p>Al confirmar, se guardará <b>' + c.id + '</b> como SKU de «' + r.l.desc + '» para ' + P.proveedor + ' en todas las obras; el PDF del pedido cambia.</p><div class="proto-acciones"><button type="button" class="boton" data-tomar-si>Confirmar</button><button type="button" class="boton boton--secundario" data-tomar-no>Cancelar</button></div></div>';
+    } else {
+      h += '<button type="button" class="proto-boton-liga" data-tomar="' + r.l.n + '|' + c.id + '">Tomar ' + c.id + ' como SKU</button>';
+    }
+  }
+  return h + '</div>';
+}
+const norm = s => (s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const ICONO = { si: '✓', no: '✗', parcial: '◐', sin: '—' };
+const NOMBRE = { SKU: 'el SKU', cantidad: 'la cantidad', precio: 'el precio' };
+const lista = a => a.length === 1 ? a[0] : a.slice(0, -1).join(', ') + ' y ' + a[a.length - 1];
+// Cada concepto contra su línea: SKU, cantidad (contra lo que queda antes de él) y precio; y un veredicto.
+function chequeos(P, r) {
+  let queda = r.l.cant - r.ya;
+  return r.conceptos.map(x => {
+    const c = x.c;
+    const sku = !r.l.sku ? { e: 'sin', t: 'el pedido no tiene SKU', l: '—', d: c.id }
+      : norm(c.id) === norm(r.l.sku) ? { e: 'si', t: 'el mismo', l: r.l.sku, d: c.id }
+      : { e: 'no', t: c.id + ' contra ' + r.l.sku, l: r.l.sku, d: c.id };
+    const pl_ = costos() ? fmt(r.l.precio) : 'sin ver';
+    const precio = Math.abs(c.precio - r.l.precio) <= 0.01 ? { e: 'si', t: 'el mismo (' + fmt(c.precio) + ')', l: pl_, d: fmt(c.precio) }
+      : { e: 'no', t: costos() ? fmt(c.precio) + ' contra ' + fmt(r.l.precio) : 'distinto', l: pl_, d: fmt(c.precio) };
+    const q = Math.max(queda, 0), qt = cifra(q) + ' ' + r.l.unidad;
+    const cantidad = c.cant === queda ? { e: 'si', t: 'lo que queda (' + qt + ')', l: 'quedan ' + qt, d: cifra(c.cant) + ' ' + c.unidad }
+      : c.cant < queda ? { e: 'parcial', t: cifra(c.cant) + ' de ' + qt + ' que quedan', l: 'quedan ' + qt, d: cifra(c.cant) + ' ' + c.unidad }
+      : { e: 'no', t: cifra(c.cant) + (q ? ' y quedan ' + qt : ' y ya no queda nada') + ': rebasa por ' + cifra(c.cant - q), l: 'quedan ' + qt, d: cifra(c.cant) + ' ' + c.unidad };
+    queda -= c.cant;
+    const k = { SKU: sku, cantidad, precio };
+    const si = Object.keys(k).filter(n => k[n].e === 'si'), no = Object.keys(k).filter(n => k[n].e === 'no');
+    let nivel, texto;
+    if (si.length === 3) { nivel = 'seguro'; texto = 'Coinciden SKU, cantidad y precio'; }
+    else if (!no.length) { nivel = 'probable'; texto = (si.length === 1 ? 'Coincide ' : 'Coinciden ') + lista(si.map(n => NOMBRE[n])) + (sku.e === 'sin' ? '; el pedido no tiene SKU' : '') + (cantidad.e === 'parcial' ? '; la cantidad es parcial' : ''); }
+    else { nivel = 'revisar'; texto = (si.length ? (si.length === 1 ? 'Solo coincide ' : 'Coinciden ') + lista(si.map(n => NOMBRE[n])) : 'No coincide nada') + ': no asegura que sea la misma'; }
+    return { x, k, nivel, texto, si, no };
+  });
+}
+function casillasHTML(q) {
+  return '<div class="proto-veredicto proto-veredicto--' + q.nivel + '">' + q.texto + '</div><ul class="proto-casillas">'
+    + ['SKU', 'cantidad', 'precio'].map(n => '<li class="proto-k--' + q.k[n].e + '"><span>' + ICONO[q.k[n].e] + '</span>' + (n === 'SKU' ? 'SKU' : n[0].toUpperCase() + n.slice(1)) + ': ' + q.k[n].t + '</li>').join('') + '</ul>';
+}
+function fraseHTML(q) {
+  const k = q.k;
+  let f = q.si.length === 3 ? 'Coinciden SKU, cantidad y precio.' : q.si.length ? (q.si.length === 1 ? 'Coincide ' : 'Coinciden ') + lista(q.si.map(n => NOMBRE[n])) + '.' : '';
+  for (const n of q.no) f += ' ' + NOMBRE[n][0].toUpperCase() + NOMBRE[n].slice(1) + ' no: ' + k[n].t + '.';
+  if (k.cantidad.e === 'parcial') f += ' La cantidad es parcial: ' + k.cantidad.t + '.';
+  if (k.SKU.e === 'sin') f += ' El pedido no tiene SKU.';
+  if (q.nivel === 'revisar') f += ' <b>No asegura que sea la misma.</b>';
+  return '<p class="proto-frase proto-veredicto--' + q.nivel + '">' + f.trim() + '</p>';
+}
+function rejillaHTML(P, r, izq, ch) {
+  return ch.map((q, i) => {
+    const filas = [['SKU', q.k.SKU], ['Cantidad', q.k.cantidad], ['Precio', q.k.precio]].map(([n, v]) =>
+      '<div class="proto-r__dato"><span class="tenue">' + n + '</span> ' + v.l + '</div>'
+      + '<div class="proto-r__marca proto-k--' + v.e + '">' + ICONO[v.e] + ' ' + (v.e === 'si' ? 'igual' : v.e === 'sin' ? 'sin SKU' : v.e === 'parcial' ? 'parcial' : n === 'Cantidad' ? 'rebasa' : 'distinto') + '</div>'
+      + '<div class="proto-r__dato">' + v.d + '</div>').join('');
+    return '<div class="proto-par proto-par--rejilla"><div>' + (i === 0 ? izq : '<small>misma línea, otro concepto</small>') + '</div><div class="proto-par__medio"><div class="proto-veredicto proto-veredicto--' + q.nivel + '">' + q.texto + '</div><small>se emparejó por ' + porEn(P, q.x.c) + '</small></div><div>' + conceptoHTML(P, r, q.x) + '</div>' + filas + '</div>';
+  }).join('');
+}
+function parHTML(P, r, sinMarcadas) {
+  const izq = '<b>' + r.l.n + '. ' + r.l.desc + '</b><small>' + (r.l.sku ? 'SKU ' + r.l.sku : 'sin SKU') + ' · ' + cifra(r.l.cant) + ' ' + r.l.unidad + (costos() ? ' × ' + fmt(r.l.precio) : '') + '</small><small>recibido ' + cifra(r.l.recibido) + ' · ya facturado ' + cifra(r.ya) + (r.yaDe.length ? ' (' + r.yaDe.join(', ') + ')' : '') + '</small>'
+    + (sinMarcadas || !r.conceptos.length ? '' : '<small>con estas ' + cifra(r.esta) + ' · ' + (r.queda < 0 ? 'rebasa por ' + cifra(-r.queda) : 'queda ' + cifra(r.queda)) + ' ' + r.l.unidad + '</small>');
+  if (sinMarcadas || !r.conceptos.length) {
+    const q = r.l.cant - r.ya;
+    const medio = sinMarcadas ? (q === 0 ? '<span class="proto-marca proto-marca--igual">facturada completa</span>' : '<span class="proto-marca proto-marca--falta">queda ' + cifra(q) + ' ' + r.l.unidad + '</span>') : marcaHTML(r);
+    return '<div class="proto-par"><div>' + izq + '</div><div class="proto-par__medio">' + medio + '</div><div><span class="proto-par__vacio">' + (sinMarcadas ? '' : '—') + '</span></div></div>';
+  }
+  const ch = chequeos(P, r);
+  if (E.variante === 'C') return rejillaHTML(P, r, izq, ch);
+  const medio = ch.map(q => '<div class="proto-bloque">' + (ch.length > 1 ? '<b class="folio">' + q.x.f.folio + '</b>' : '') + (E.variante === 'A' ? casillasHTML(q) : fraseHTML(q)) + '<small>se emparejó por ' + porEn(P, q.x.c) + '</small></div>').join('');
+  return '<div class="proto-par"><div>' + izq + '</div><div class="proto-par__medio">' + medio + '</div><div>' + r.conceptos.map(x => conceptoHTML(P, r, x)).join('') + '</div></div>';
+}
+function cuerpoHTML(P, s) {
+  const sinMarcadas = s.n === 0;
+  const C = cuadre(P);
+  const cab = '<div class="proto-par proto-par--cab"><div>Línea del pedido</div><div style="text-align:center">' + (sinMarcadas ? 'Lo que queda' : 'Cómo se emparejan') + '</div><div>' + (sinMarcadas ? '' : 'Concepto de la factura') + '</div></div>';
+  const msg = E.mensajeBarra ? '<ul class="mensajes" style="margin-top:.75rem"><li class="mensaje mensaje--success"><span>' + E.mensajeBarra + '</span></li></ul>' : '';
+  const titulo = '<h3>' + (sinMarcadas ? 'Líneas del pedido ' + P.folio : 'Comparación por línea · ' + s.mxn.map(f => f.folio).join(', ')) + '</h3>';
+  let pares;
+  if (sinMarcadas) pares = s.cmp.filas.map(r => parHTML(P, r, true)).join('');
+  else {
+    const tocadas = s.cmp.filas.filter(r => r.marca !== 'no_viene'), sin = s.cmp.filas.filter(r => r.marca === 'no_viene');
+    pares = tocadas.map(r => parHTML(P, r, false)).join('')
+      + s.cmp.noEstan.map(x => '<div class="proto-par"><div><span class="proto-par__vacio">no está en el pedido</span></div><div class="proto-par__medio"><span class="proto-marca proto-marca--no_esta">no está en el pedido</span></div><div>' + conceptoHTML(P, null, x) + '</div></div>').join('')
+      + (sin.length ? '<p><button type="button" class="proto-boton-liga" data-todas>' + (E.todas ? 'Ocultar' : 'Ver') + ' las ' + sin.length + ' líneas que no vienen en estas facturas</button></p>' + (E.todas ? sin.map(r => parHTML(P, r, false)).join('') : '') : '');
+  }
+  const pie = costos() ? '<p class="proto-nota">Pie del pedido: subtotal ' + fmt(C.sub) + ' · IVA ' + fmt(C.sub * 0.16) + ' · total ' + fmt(C.total) + '</p>' : '';
+  return '<div class="proto-cuerpo">' + msg + titulo + '<div>' + cab + pares + '</div>' + pie + '</div>';
+}
+function pintarBarra() {
+  const P = pedidoDe(E.pedido);
+  const barra = document.getElementById('barra');
+  const contenido = document.querySelector('.contenido');
+  if (!completo(P) || (!E.marcadas.size && !E.verLineas)) { barra.hidden = true; contenido.style.paddingBottom = ''; return; }
+  const s = suma(P);
+  const abierta = E.abierta || (!s.n && E.verLineas);
+  barra.hidden = false;
+  barra.className = 'proto-barra' + (abierta ? ' proto-barra--abierta' : '');
+  let fila;
+  if (!s.n) {
+    const C = cuadre(P);
+    fila = '<div class="proto-fila"><div class="proto-suma"><p><strong>' + P.folio + ' · ' + pl(P.lineas.length, 'línea', 'líneas') + '</strong></p><p class="tenue">' + (costos() ? 'Falta por facturar ' + fmt(C.falta) + ' · ' : '') + 'marca una factura para compararla</p></div><div class="proto-acciones"><button type="button" class="boton boton--secundario" data-cerrar-lineas>Ocultar las líneas ▼</button></div></div>';
+  } else if (liga()) {
+    fila = '<div class="proto-fila"><div class="proto-suma"><p><strong>' + s.falta + '</strong></p><p class="tenue">' + pl(s.n, 'marcada', 'marcadas') + ' · ' + fmt(s.total) + ' con IVA · ' + s.recibido + '</p></div><span class="proto-resumen">' + s.resumen + '</span>'
+      + '<div class="proto-acciones"><button type="button" class="boton boton--secundario" data-abrir>' + (abierta ? 'Ocultar comparación ▼' : 'Ver comparación ▲') + '</button><button type="button" class="boton boton--secundario" data-estatus>Revisar estatus</button><button type="button" class="boton" data-ligar>' + s.boton + '</button></div></div>';
+  } else {
+    fila = '<div class="proto-fila"><div class="proto-suma"><p><strong>' + pl(s.n, 'marcada', 'marcadas') + ' · ' + fmt(s.total) + ' con IVA</strong></p><p class="tenue">Solo lectura: comparas, no ligas</p></div><span class="proto-resumen">' + s.resumen + '</span>'
+      + '<div class="proto-acciones"><button type="button" class="boton" data-abrir>' + (abierta ? 'Ocultar comparación ▼' : 'Ver comparación ▲') + '</button></div></div>';
+  }
+  barra.innerHTML = (abierta ? cuerpoHTML(P, s) : '') + fila;
+  contenido.style.paddingBottom = (barra.offsetHeight + 32) + 'px';
+}
+function pintar() { pintarSelector(); pintarLista(); pintarDetalle(); pintarBarra(); }
+
+// ————— Acciones —————
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-pedido],[data-desplegar],[data-abrir],[data-todas],[data-ligar],[data-ir],[data-reiniciar],[data-ver-lineas],[data-cerrar-lineas],[data-desligar],[data-tomar],[data-tomar-si],[data-tomar-no],[data-estatus]');
+  if (!t) return;
+  e.preventDefault();
+  const P = pedidoDe(E.pedido);
+  const ds = t.dataset;
+  E.mensajeBarra = null;
+  if (ds.pedido) { if (+ds.pedido !== E.pedido) { E.pedido = +ds.pedido; E.marcadas.clear(); E.desplegadas.clear(); E.abierta = false; E.verLineas = false; E.tomar = null; E.mensaje = null; E.grupo = false; } }
+  else if (ds.desplegar) { const pk = +ds.desplegar; E.desplegadas.has(pk) ? E.desplegadas.delete(pk) : E.desplegadas.add(pk); }
+  else if ('abrir' in ds) E.abierta = !E.abierta;
+  else if ('todas' in ds) E.todas = !E.todas;
+  else if ('verLineas' in ds) { E.verLineas = true; E.abierta = true; }
+  else if ('cerrarLineas' in ds) { E.verLineas = false; E.abierta = false; }
+  else if ('estatus' in ds) { alert('Prototipo: se consultaría en el SAT el estatus de ' + D.facturas.filter(f => E.marcadas.has(f.pk)).map(f => f.folio).join(', ') + '.'); return; }
+  else if ('ligar' in ds) {
+    const m = D.facturas.filter(f => E.marcadas.has(f.pk));
+    m.forEach(f => { f.pedido = P.pk; });
+    E.mensaje = m.length === 1 ? 'Se ligó ' + m[0].folio + ' a ' + P.folio + '.' : 'Se ligaron ' + m.length + ' facturas a ' + P.folio + ': ' + m.map(f => f.folio).join(', ') + '.';
+    E.marcadas.clear(); E.abierta = false; E.verLineas = false; E.tomar = null;
+  }
+  else if (ds.desligar) { const f = D.facturas.find(x => x.pk === +ds.desligar); f.pedido = null; E.mensaje = 'Se desligó ' + f.folio + ' de ' + P.folio + '.'; }
+  else if (ds.tomar) { const [n, id] = ds.tomar.split('|'); E.tomar = { linea: +n, id }; }
+  else if ('tomarNo' in ds) E.tomar = null;
+  else if ('tomarSi' in ds) {
+    const l = P.lineas[E.tomar.linea - 1]; l.sku = E.tomar.id;
+    D.facturas.forEach(f => f.conceptos.forEach(c => { if (c.id === E.tomar.id && c.en[P.pk]) c.en[P.pk][1] = 'SKU'; }));
+    E.mensajeBarra = E.tomar.id + ' quedó como SKU de «' + l.desc + '». El PDF del pedido cambió.';
+    E.tomar = null;
+  }
+  else if (ds.ir) { const vs = Object.keys(VARIANTES); ponerHash(vs[(vs.indexOf(E.variante) + +ds.ir + vs.length) % vs.length], E.escenario); return; }
+  else if ('reiniciar' in ds) { empezar({ v: E.variante, e: E.escenario }); return; }
+  pintar();
+});
+document.addEventListener('change', e => {
+  if (e.target.id === 'proto-escenario') { ponerHash(E.variante, e.target.value); return; }
+  const pk = +e.target.dataset.marcar;
+  if (!pk) return;
+  e.target.checked ? E.marcadas.add(pk) : E.marcadas.delete(pk);
+  e.target.closest('li').classList.toggle('proto-marcada', e.target.checked);
+  E.mensaje = null; E.mensajeBarra = null;
+  if (!E.marcadas.size) E.abierta = false;
+  if (E.marcadas.size) E.verLineas = false;
+  pintarSelector(); pintarLista(); pintarBarra();   // la lista de candidatas no se repinta: marcar no la mueve
+});
+document.addEventListener('toggle', e => { if (!e.target.matches) return; if (e.target.matches('[data-grupo]')) E.grupo = e.target.open; if (e.target.matches('[data-pedido-plegable]')) E.pedidoAbierto = e.target.open; }, true);
+document.addEventListener('keydown', e => {
+  if (e.target.closest('input, textarea, select, [contenteditable]')) return;
+  const vs = Object.keys(VARIANTES);
+  const paso = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+  if (paso) ponerHash(vs[(vs.indexOf(E.variante) + paso + vs.length) % vs.length], E.escenario);
+});
+// Cambiar de variante conserva lo marcado; cambiar de escenario empieza de nuevo.
+window.addEventListener('hashchange', () => { const h = leerHash(); if (h.e !== E.escenario) empezar(h); else { E.variante = h.v; pintar(); } });
+empezar(leerHash());
+</script>
+</body>
+</html>
