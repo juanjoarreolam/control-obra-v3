@@ -24,11 +24,15 @@ pedido por autorizar, rechazado o cancelado, o de una obra donde quien mira no t
 administrador), 404: la dirección no delata pedidos de obras ajenas. Los montos del pedido solo
 llegan a quien ve costos en su obra; las facturas, con sus importes y sus conceptos, a todos los que
 la abren, como en la bandeja. Las candidatas son las que quien mira ve en la bandeja
-(`facturas.candidatas`). La selección viaja en la dirección: `marcada` y `desplegada`, cada una
-repetida por factura; las que no son candidatas se ignoran, salvo la marcada que ya no se liga (el
-SAT la reportó cancelada), que se queda con su motivo. «Revisar estatus de las marcadas» lo pulsa
-quien liga en la obra del pedido: consulta al SAT sin transacción, candados ni turno, y vuelve a la
-pantalla con la selección.
+(`facturas.candidatas`). A quien ve costos en la obra del pedido, cada candidata en pesos le dice
+cómo quedaría la falta por facturar si se ligara sola, con los egresos que empezarían a restar
+(«Con esta factura»: `facturas.con_cada_una`), y las candidatas van de la que la deja más cerca de
+cero a la más lejana (`facturas.por_cercania`); a los demás, de la más antigua a la más reciente.
+Las de otra moneda van al final. La selección viaja en la dirección: `marcada` y `desplegada`,
+cada una repetida por factura; las que no son candidatas se ignoran, salvo la marcada que ya no se
+liga (el SAT la reportó cancelada), que se queda con su motivo y sin leyenda. «Revisar estatus de
+las marcadas» lo pulsa quien liga en la obra del pedido: consulta al SAT sin transacción, candados
+ni turno, y vuelve a la pantalla con la selección.
 
 La entrada del script (ADR 0025) sube como «Subir facturas», sin sesión: con el token en la
 cabecera `Authorization: Bearer …`, y contesta en JSON. Un envío sin archivos es la pregunta del
@@ -135,13 +139,16 @@ class _Candidata:
     marcada: bool
     desplegada: bool
     alternar: str
+    # Su leyenda «Con esta factura», solo en pesos y a quien ve costos en la obra del pedido.
+    con_esta: facturas.ConEstaFactura | None
     ya_no_se_liga: str  # por qué la marcada ya no se liga (`facturas.ya_no_se_liga`), o ""
 
 
 def ligar_facturas(request, pk):
     """«Ligar facturas al pedido»: su encabezado (con los montos, solo a quien ve costos en su
-    obra), sus candidatas (`facturas.candidatas`), plegadas salvo las desplegadas, y todas sus
-    ligadas, también las que ya no cuentan. Con `?marcada=` y `?desplegada=`, la selección."""
+    obra), sus candidatas (`facturas.candidatas`), plegadas salvo las desplegadas (a quien ve
+    costos, con su leyenda «Con esta factura» y por cercanía), y todas sus ligadas, también las que
+    ya no cuentan. Con `?marcada=` y `?desplegada=`, la selección."""
     quien = request.user
     pedido = get_object_or_404(
         Pedido.objects.select_related("obra", "proveedor", "empresa").filter(
@@ -159,6 +166,12 @@ def ligar_facturas(request, pk):
     # Las que no son candidatas no se pintan ni viajan en las ligas: solo se recorren candidatas.
     # La marcada que ya no se liga (el SAT la reportó cancelada) se queda, con su motivo.
     candidatas = facturas.candidatas(quien, pedido, marcadas)
+    # La leyenda y la cercanía salen de la falta por facturar, un monto del pedido: solo a quien
+    # ve costos en su obra. A los demás, por antigüedad.
+    con_cada_una = facturas.con_cada_una(pedido, candidatas) if ve_costos else {}
+    if ve_costos:
+        candidatas = facturas.por_cercania(candidatas, con_cada_una)
+    motivos = {f.pk: facturas.ya_no_se_liga(f) for f in candidatas}
     del_cuadre = cuadre.de(pedido) if ve_costos else None
     contexto = {
         "pedido": pedido,
@@ -177,7 +190,9 @@ def ligar_facturas(request, pk):
                 alternar=_con_la_seleccion(
                     pedido, candidatas, marcadas, desplegadas.symmetric_difference({f.pk})
                 ),
-                ya_no_se_liga=facturas.ya_no_se_liga(f),
+                # La que ya no se liga no dice cómo quedaría si se ligara: dice por qué no.
+                con_esta=None if motivos[f.pk] else con_cada_una.get(f.pk),
+                ya_no_se_liga=motivos[f.pk],
             )
             for f in candidatas
         ],

@@ -55,6 +55,11 @@ sustituida (`cuadre.ya_no_cuenta`) sigue donde estaba, pero no cuenta en el cuad
                                                 # al menos, y cuántos más hay donde no liga
     candidatas(quien, pedido) -> [Comprobante]  # las facturas que se le pueden ligar, de la más
                                                 # antigua a la más reciente, con sus conceptos
+    con_cada_una(pedido, candidatas) -> {pk: ConEstaFactura}  # cómo quedaría el pedido con
+                                                # cada candidata en pesos sola («Con esta
+                                                # factura»)
+    por_cercania(candidatas, con_cada_una) -> [Comprobante]  # de la que deja la falta por
+                                                # facturar más cerca de cero a la más lejana
     ligar(quien, factura, pedido)               # `FacturaRechazada` si no se puede
     marcar(quien, factura)                      # «no es de pedido», sin motivo
     regresar(quien, factura)                    # una marcada, a por ligar
@@ -1018,10 +1023,11 @@ def candidatas(quien, pedido: Pedido, marcadas: Iterable[int] = ()) -> list[Comp
     SAT ni las sustituidas (`cuadre.ya_no_cuentan`): las que se le pueden ligar. Las de
     `marcadas` (sus pk) también si ya no cuentan: la marcada que el SAT reporta cancelada al
     revisar su estatus no desaparece de la pantalla, que dice por qué ya no se liga
-    (`ya_no_se_liga`). De la más antigua a la más reciente (por fecha de emisión, de subida y
-    pk), cada una con sus conceptos precargados y con `sustituida_por` (`cuadre.con_sustituta`).
-    Tres consultas, sean cuantas sean."""
-    return cuadre.con_sustituta(
+    (`ya_no_se_liga`). Primero las en pesos y luego las de otra moneda, cada grupo de la más
+    antigua a la más reciente (por fecha de emisión, de subida y pk), cada una con sus conceptos
+    precargados y con `sustituida_por` (`cuadre.con_sustituta`). Tres consultas, sean cuantas
+    sean."""
+    leidas = cuadre.con_sustituta(
         bandeja.visibles(quien)
         .filter(
             ~cuadre.ya_no_cuentan() | models.Q(pk__in=list(marcadas)),
@@ -1033,6 +1039,69 @@ def candidatas(quien, pedido: Pedido, marcadas: Iterable[int] = ()) -> list[Comp
         .prefetch_related("conceptos")
         .order_by("fecha_emision", "subido_en", "pk")
     )
+    return sorted(leidas, key=lambda f: f.moneda != cuadre.PESOS)  # estable: conserva la antigüedad
+
+
+@dataclass(frozen=True)
+class ConEstaFactura:
+    """Cómo quedaría un pedido si se le ligara una candidata en pesos sola, con sus ligadas de hoy
+    (`cuadre.como_quedarian`): la leyenda «Con esta factura» de su fila y su cercanía."""
+
+    falta_por_facturar: Decimal  # la que quedaría; negativa, si lo facturado rebasaría
+    # Los egresos que empezarían a restar con ella sola: ya cuentan en la falta.
+    empiezan_a_restar: list[cuadre.EgresoQueCambia]
+    # Los que la acreditan y no restarían porque también acreditan otras facturas que podrían
+    # ligarse al pedido (`le_faltan`): no cuentan en la falta.
+    incompletos: list[cuadre.EgresoQueCambia]
+
+    @classmethod
+    def de(cls, quedaria: cuadre.ComoQuedaria) -> "ConEstaFactura":
+        return cls(quedaria.falta_por_facturar, quedaria.empiezan_a_restar, quedaria.incompletos)
+
+    @property
+    def como(self) -> Ajuste:
+        """Igual a un peso o menos de cero, hacia arriba o hacia abajo (`UN_PESO`); si no, parcial
+        si aún faltaría y rebasa si sobraría."""
+        if abs(self.falta_por_facturar) <= UN_PESO:
+            return Ajuste.IGUAL
+        return Ajuste.PARCIAL if self.falta_por_facturar > 0 else Ajuste.REBASA
+
+    @property
+    def cuanto(self) -> Decimal:
+        """La falta que quedaría, sin signo: lo que aún faltaría o en cuánto rebasaría. Es su
+        cercanía: lo cerca que deja la falta por facturar de cero."""
+        return abs(self.falta_por_facturar)
+
+
+def con_cada_una(pedido: Pedido, candidatas: list[Comprobante]) -> dict[int, ConEstaFactura]:
+    """De cada una de `candidatas` en pesos, por su pk, cómo quedaría `pedido` si se le ligara
+    sola, con sus ligadas de hoy: la forma por lotes de `cuadre.como_quedarian`, «cada candidata
+    sola contra las ligadas». Cuenta los egresos que empezarían a restar con ella; uno que también
+    acredita otra candidata no cuenta en ninguna sola. Las de otra moneda no vienen: no se
+    comparan. Las consultas de `cuadre.como_quedarian`, sean cuantas sean las candidatas."""
+    supuestos = {
+        f.pk: cuadre.Supuesto(pedido, mas=(f,)) for f in candidatas if f.moneda == cuadre.PESOS
+    }
+    if not supuestos:
+        return {}
+    quedarian = cuadre.como_quedarian(supuestos.values())
+    return {pk: ConEstaFactura.de(quedarian[s]) for pk, s in supuestos.items()}
+
+
+def por_cercania(
+    candidatas: list[Comprobante], con_cada_una: dict[int, ConEstaFactura]
+) -> list[Comprobante]:
+    """`candidatas`, de la que deja la falta por facturar más cerca de cero a la que la deja más
+    lejos (`ConEstaFactura.cuanto`, de `con_cada_una`) y, a la misma cercanía, de la más antigua a
+    la más reciente, por fecha de emisión, de subida y pk. Las que no vienen en `con_cada_una` (las
+    de otra moneda) van al final, también de la más antigua a la más reciente."""
+
+    def clave(factura: Comprobante):
+        con_esta = con_cada_una.get(factura.pk)
+        cercania = (0, con_esta.cuanto) if con_esta else (1, Decimal(0))
+        return (*cercania, factura.fecha_emision, factura.subido_en, factura.pk)
+
+    return sorted(candidatas, key=clave)
 
 
 def _propuesto(factura: Comprobante, pedido: Pedido, ya_facturado: Decimal) -> Propuesto:

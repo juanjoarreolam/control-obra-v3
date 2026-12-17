@@ -2346,6 +2346,7 @@ details.desglose[open] > .tabla { margin-top: 0.25rem; }
 /* «Ligar facturas al pedido»: cada candidata, con su casilla, su fila plegada y su cuerpo con los conceptos de la factura. */
 .ligar__candidatas li { padding-block: 0.375rem; }
 .ligar__fila { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; color: var(--text); }
+.ligar__nota { flex-basis: 100%; font-size: var(--t-chico); color: var(--text-muted); }
 .ligar__cuerpo { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem; }
 .ligar__cuerpo h3 { margin: 0; font-size: var(--t-chico); }
 /* Cuándo se consultó el estatus en el SAT y «Revisar estatus», en una línea si cabe. */

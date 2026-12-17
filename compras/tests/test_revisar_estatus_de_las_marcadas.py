@@ -292,9 +292,12 @@ def test_la_marcada_que_sale_cancelada_se_queda_marcada_con_su_motivo(client, d,
         texto(elemento(bv_1312, "[data-ya-no-se-liga]"))
         == "La factura BV-1312 está cancelada en el SAT: ya no se liga."
     )
+    # Sin la leyenda de cómo quedaría si se ligara: dice por qué no se liga.
+    assert "data-con-esta-factura" not in bv_1312
     for folio in ("BV-1310", "BV-1311"):  # control
         assert _marcada(html, d, folio), folio
         assert "data-ya-no-se-liga" not in _candidata(html, d, folio), folio
+        assert "data-con-esta-factura" in _candidata(html, d, folio), folio
 
 
 def test_el_motivo_es_el_mismo_con_el_que_se_rechaza_ligarla(d, sat_en_memoria):
