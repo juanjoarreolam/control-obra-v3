@@ -422,7 +422,7 @@ _HTMX = re.compile(r'<script src="[^"]*/js/htmx-2\.0\.11\.min\.js" defer></scrip
 def test_la_pantalla_carga_htmx_con_defer_y_la_bandeja_no(client, c):
     pantalla = _html(_pantalla(client, c.tomas, c.pe412))
     client.force_login(c.tomas)
-    bandeja = _html(client.get(reverse("compras:facturas")))
+    bandeja = _html(client.get(reverse("compras:facturas"), {"pestana": "por_ligar"}))
 
     assert _HTMX.search(pantalla)
     assert "htmx-2.0.11" not in bandeja
