@@ -39,6 +39,10 @@ que valen la pena.
 | Facturado | El importe con IVA de sus facturas que cuentan, menos el de sus egresos que restan|
 | Pagado    | La suma de sus pagos                                                              |
 
+La falta por facturar (`Cuadre.falta_por_facturar`, la de «Ligar facturas al pedido») es lo pedido
+menos lo facturado: ya resta los egresos que restan y puede ser negativa. No es lo por facturar de
+lo por pagar (`compras.por_pagar`), que no resta egresos ni baja de cero.
+
 Qué cuenta lo decide solo `_que_cuentan`: una factura ligada, en pesos, que sigue contando
 (`ya_no_cuenta`: el SAT no la reporta cancelada y ninguna otra factura no cancelada la
 sustituye, la relaciona con `SUSTITUCION`, aunque el SAT aún la reporte vigente; la misma regla
@@ -175,6 +179,19 @@ class Cuadre:
         """El importe con IVA de las facturas que cuentan menos el de los egresos que restan: va
         contra el pedido y lo recibido."""
         return _importe_con_iva(self.que_cuentan)
+
+    @property
+    def falta_por_facturar(self) -> Decimal:
+        """Su total con IVA (de lo que sigue pedido) menos lo facturado, que ya resta los egresos
+        que restan: lo que la pantalla «Ligar facturas al pedido» dice que le falta. Negativa,
+        lo facturado lo rebasa. No es lo por facturar de lo por pagar (`compras.por_pagar`), que
+        no resta egresos ni baja de cero."""
+        return self.pedido - self.facturado
+
+    @property
+    def lo_que_restan_los_egresos(self) -> Decimal:
+        """El importe con IVA de sus egresos que restan, sin signo: lo que bajan lo facturado."""
+        return sum((e.importe_con_iva for e in self.egresos_que_restan), CERO)
 
     @property
     def total_de_las_facturas(self) -> Decimal:

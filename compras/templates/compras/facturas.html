@@ -123,7 +123,7 @@
               {% endif %}
               {% if not f.estatus_sin_novedad %}<dt>Estatus en el SAT</dt><dd data-dato="estatus">{% include "compras/_estatus_en_el_sat.html" with estatus=f.estatus cancelado=f.cancelado sin_novedad=f.estatus_sin_novedad %}</dd>{% endif %}
             </dl>
-            {% if f.emisor_en_el_69b %}<p class="aviso-exceso" data-69b>El SAT reporta al emisor en la lista del artículo 69-B del Código Fiscal (empresas que facturan operaciones simuladas): si ya se le dieron efectos fiscales a esta factura, hay 30 días desde que se publicó para acreditar la operación o corregirse.</p>{% endif %}
+            {% if f.emisor_en_el_69b %}{% include "compras/_aviso_del_69b.html" %}{% endif %}
             <form method="post" action="{% url 'compras:revisar_estatus_de_la_factura' f.pk %}" class="bandeja__estatus" data-revisar-estatus>
               {% csrf_token %}{% if proveedor %}<input type="hidden" name="proveedor" value="{{ proveedor.pk }}">{% endif %}
               <span class="tenue">{% if f.consultado_en %}Estatus consultado en el SAT el {{ f.consultado_en|date:"j M Y, H:i" }}{% else %}Su estatus aún no se ha podido consultar en el SAT{% endif %}</span>
