@@ -156,14 +156,14 @@ def test_una_cancelada_no_ofrece_ligarla_y_una_vigente_si(
 
     detalle = _detalle(client, g.compras, cancelada)
 
-    assert not elementos(detalle, "[data-ligar]")
+    assert not elementos(detalle, "[data-a-ligar]")
     assert _texto(elemento(detalle, "[data-cancelada]")) == (
         "Cancelada en el SAT: ya no se liga a un pedido."
     )
     # Control: la vigente sí se liga.
     detalle = _detalle(client, g.compras, vigente)
     assert len(elementos(detalle, "[data-propuesto]")) == 1
-    assert elementos(detalle, "[data-ligar]")
+    assert elementos(detalle, "[data-a-ligar]")
     assert not elementos(detalle, "[data-cancelada]")
 
 

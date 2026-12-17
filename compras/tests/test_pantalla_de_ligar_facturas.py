@@ -269,7 +269,8 @@ def test_son_de_cualquier_obra(client, e):
 
     de_hugo = _html(_abrir(client, e.hugo, pe415))
 
-    assert _candidatas(de_hugo) == CANDIDATAS_DEL_412
+    # Las mismas; el orden es el del PE-415 (BV-1310 se empareja con su tubo a $400.00).
+    assert sorted(_candidatas(de_hugo)) == sorted(CANDIDATAS_DEL_412)
     assert "BV-1316" in _ligadas(de_hugo)
     assert "BV-1316" not in elemento(de_hugo, "[data-candidatas]")
     assert _candidatas(_html(_abrir(client, e.renata, e.pe412))) == CANDIDATAS_DEL_412

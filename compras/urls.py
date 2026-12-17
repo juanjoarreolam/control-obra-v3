@@ -181,7 +181,6 @@ urlpatterns = [
     path("pedidos/<int:pk>/facturas/sku/", views_facturas.tomar_sku, name="tomar_sku"),
     path("facturas/", views_facturas.bandeja, name="facturas"),
     path("facturas/subir/", views_facturas.subir_facturas, name="subir_facturas"),
-    path("facturas/<int:pk>/ligar/", views_facturas.ligar_factura, name="ligar_factura"),
     path("facturas/<int:pk>/marcar/", views_facturas.marcar_factura, name="marcar_factura"),
     path("facturas/<int:pk>/regresar/", views_facturas.regresar_factura, name="regresar_factura"),
     path("facturas/<int:pk>/desligar/", views_facturas.desligar_factura, name="desligar_factura"),
