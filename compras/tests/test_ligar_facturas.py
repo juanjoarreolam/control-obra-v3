@@ -140,13 +140,14 @@ def _propuestos(quien, factura) -> list[tuple]:
 # Servicio: los pedidos propuestos.
 
 
-def test_propone_del_mas_parecido_al_menos_los_emitidos_o_cerrados_del_proveedor_y_la_empresa(
+def test_propone_por_folio_los_emitidos_o_cerrados_del_proveedor_y_la_empresa(
     admin, obra, compras, demo, robledo, rosales, aceros, archivos_en_memoria
 ):
     (factura,) = _subir(admin, xml("ingreso"))
-    # Creados en otro orden que el del parecido, y con totales que tampoco lo dan.
-    rebasa = _pedido(admin, obra, rosales, demo, 1, "6896.55", EstadoDePedido.CERRADO)  # 8,000.00
-    igual = _pedido(admin, obra, rosales, demo, 2, "8582.59")  # 9,955.80
+    # Creados en otro orden que el del folio, que tampoco es el del parecido (igual, parcial,
+    # rebasa) ni el de los totales.
+    igual = _pedido(admin, obra, rosales, demo, 12, "8582.59")  # 9,955.80
+    rebasa = _pedido(admin, obra, rosales, demo, 9, "6896.55", EstadoDePedido.CERRADO)  # 8,000.00
     parcial = _pedido(admin, obra, rosales, demo, 3, "9051.72")  # 10,500.00
     # No se proponen: ni otro estado, ni otro proveedor, ni otra empresa.
     _pedido(admin, obra, rosales, demo, 4, "8582.59", EstadoDePedido.CANCELADO)
@@ -156,9 +157,9 @@ def test_propone_del_mas_parecido_al_menos_los_emitidos_o_cerrados_del_proveedor
     _pedido(admin, obra, rosales, robledo, 1, "8582.59")
 
     assert _propuestos(compras, factura) == [
-        (igual, D("9955.80"), D(0), D("9955.80"), "igual", D("-0.56")),
         (parcial, D("10500.00"), D(0), D("10500.00"), "parcial", D("-544.76")),
         (rebasa, D("8000.00"), D(0), D("8000.00"), "rebasa", D("1955.24")),
+        (igual, D("9955.80"), D(0), D("9955.80"), "igual", D("-0.56")),
     ]
 
 
@@ -685,7 +686,7 @@ def _bandeja(client, empresa, **pedido) -> str:
     return client.get(reverse(URL), {"empresa": empresa.pk, "pestana": "por_ligar", **pedido}).text
 
 
-def test_el_detalle_propone_los_pedidos_del_mas_parecido_al_menos_y_cada_uno_enlaza_a_ligar(
+def test_el_detalle_propone_los_pedidos_por_folio_y_cada_uno_enlaza_a_la_pestana(
     client, admin, obra, compras, demo, rosales, archivos_en_memoria
 ):
     sin_costos = crear_obra("Los Arcos")  # ahí edita pedidos, pero no ve costos
@@ -701,14 +702,12 @@ def test_el_detalle_propone_los_pedidos_del_mas_parecido_al_menos_y_cada_uno_enl
     detalle = elemento(_bandeja(client, demo), "[data-detalle]")
     renglones = elementos(detalle, "[data-propuesto]")
     assert [_texto(r) for r in renglones] == [
-        "COD-2 Real de Minas Emitido $19,911.04 $9,955.24 $9,955.80 "
-        "igual a lo que falta por facturar",
-        "COD-3 Real de Minas Emitido $10,500.00 $0.00 $10,500.00 "
-        "parcial: faltarían $544.76 por facturar",
-        "COD-1 Real de Minas Cerrado $8,000.00 $0.00 $8,000.00 rebasa por $1,955.24",
+        "COD-1 Real de Minas Cerrado $8,000.00 $0.00 $8,000.00",
+        "COD-2 Real de Minas Emitido $19,911.04 $9,955.24 $9,955.80",
+        "COD-3 Real de Minas Emitido $10,500.00 $0.00 $10,500.00",
     ]
-    pantalla = reverse("compras:ligar_facturas", args=[rebasa.pk])
-    assert f'href="{pantalla}?' in elemento(renglones[2], "[data-a-ligar]")
+    assert f"pedido={rebasa.pk}&amp;" in elemento(renglones[0], "[data-a-ligar]")
+    assert f'href="{reverse(URL)}?' in elemento(renglones[0], "[data-a-ligar]")
     assert _texto(elemento(detalle, "[data-otros-pedidos]")) == (
         "Hay 1 pedido más de este proveedor en obras que no ves."
     )
@@ -825,8 +824,7 @@ def test_la_sustituida_por_ligar_sigue_en_la_lista_marcada_sin_contar_ni_propone
     # Control: a la que la sustituye se le propone el pedido.
     detalle = elemento(_bandeja(client, demo, factura=a2.pk), "[data-detalle]")
     assert [_texto(r) for r in elementos(detalle, "[data-propuesto]")] == [
-        "COD-7 Real de Minas Emitido $2,900.00 $0.00 $2,900.00 "
-        "parcial: faltarían $580.00 por facturar"
+        "COD-7 Real de Minas Emitido $2,900.00 $0.00 $2,900.00"
     ]
     assert not elementos(detalle, "[data-sustituida]")
 

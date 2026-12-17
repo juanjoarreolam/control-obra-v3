@@ -54,8 +54,8 @@ que no alcanza, o por lo que el SAT no responde, queda «sin consultar» y cuent
 revisarlo a mano, lo que no responde se queda con el que tenía. Una factura cancelada o
 sustituida (`cuadre.ya_no_cuenta`) sigue donde estaba, pero no cuenta en el cuadre ni se liga.
 
-    propuestos(quien, factura) -> Propuestos    # los pedidos a los que se liga, del más parecido
-                                                # al menos, y cuántos más hay donde no liga
+    propuestos(quien, factura) -> Propuestos    # los pedidos a los que se liga, por folio, y
+                                                # cuántos más hay donde no liga
     candidatas(quien, pedido, marcadas=()) -> [Comprobante]  # las facturas que se le pueden
                                                 # ligar, de la más antigua a la más reciente, con
                                                 # sus conceptos (y las marcadas que ya no cuentan)
@@ -1393,10 +1393,9 @@ class Propuestos:
 
 
 def propuestos(quien, factura: Comprobante) -> Propuestos:
-    """Los pedidos a los que `quien` puede ligar `factura`, del más parecido al menos (por la
-    diferencia, sin signo); entre los que dan lo mismo y entre los que no se comparan, el más
-    antiguo primero, como en la pantalla de ligar. La tabla «Pedidos a {proveedor}» del detalle de
-    una factura en «Por ligar»: cada uno enlaza a esa pantalla, donde se liga."""
+    """Los pedidos a los que `quien` puede ligar `factura`, por el número de su folio. La tabla
+    «Pedidos a {proveedor}» del detalle de una factura en «Por ligar»: cada uno enlaza a la pestaña
+    «Pedidos por facturar», con él elegido, donde se liga."""
     del_proveedor = Pedido.objects.filter(
         empresa=factura.empresa_id,
         proveedor__rfc=factura.rfc_emisor,
@@ -1407,13 +1406,12 @@ def propuestos(quien, factura: Comprobante) -> Propuestos:
         del_proveedor.filter(obra__in=donde_liga)
         .select_related("obra", "empresa")
         .prefetch_related("renglones")
-        .order_by("creado_en", "pk")
+        .order_by("numero", "pk")
     )
     ya_facturado = cuadre.facturado(suyos)
     lista = [
         _propuesto(factura, pedido, ya_facturado.get(pedido.pk, Decimal(0))) for pedido in suyos
     ]
-    lista.sort(key=lambda p: Decimal("Infinity") if p.cuanto is None else p.cuanto)
     return Propuestos(lista, del_proveedor.exclude(obra__in=donde_liga).count())
 
 

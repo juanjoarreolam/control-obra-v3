@@ -659,14 +659,13 @@ proveedor tiene ahí comprobantes que quien mira ve. Uno que no ve en esa empres
 A la izquierda la lista y a la derecha el detalle de la elegida: sus datos, sus conceptos, su
 estatus si no es vigente y, si está por ligar, los pedidos que se le proponen.
 
-- **Pedidos a {proveedor}** (`facturas.propuestos`): la bandeja ya no liga; se liga desde la
-  pantalla «Ligar facturas al pedido» de cada pedido. La tabla muestra los pedidos emitidos o
-  cerrados de su proveedor y su empresa en las obras donde quien mira edita pedidos y ve costos,
-  del más parecido al menos por lo que les falta facturar (igual a un peso, parcial o rebasa por
-  cuánto; en otra moneda no se compara) y, entre los que dan lo mismo, del más antiguo al más
-  reciente; una nota dice cuántos hay en obras que no ve. Cada pedido enlaza a su pantalla de
-  ligar con esa factura marcada, desplegada y resaltada, en su ancla; seguir el enlace no liga
-  nada. Marcar «no es de pedido» avanza a la siguiente que espera, sin pasar por las canceladas
+- **Pedidos a {proveedor}** (`facturas.propuestos`): el detalle no liga; se liga desde la
+  pestaña «Pedidos por facturar». La tabla muestra los pedidos emitidos o cerrados de su proveedor
+  y su empresa en las obras donde quien mira edita pedidos y ve costos, por el número del folio,
+  con su total, lo ya facturado y lo que falta por facturar, sin comparar la factura con ellos;
+  una nota dice cuántos hay en obras que no ve. Cada pedido enlaza a la pestaña con él elegido y
+  esa factura marcada, desplegada y resaltada, en su ancla, y con el filtro por proveedor si lo
+  hay; seguir el enlace no liga nada. Marcar «no es de pedido» avanza a la siguiente que espera, sin pasar por las canceladas
   ni las sustituidas; «Saltar» pasa a ella sin decidir y, si no queda otra que espere, no aparece.
 - **No es de pedido** (`facturas.marcar`), sin motivo, quien liga en alguna obra; **Regresar a
   por ligar** una marcada, igual. Cada acción guarda quién y cuándo, y queda en el historial de

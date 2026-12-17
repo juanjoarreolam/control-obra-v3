@@ -199,9 +199,13 @@ def bandeja(request):
     }
     if elegida is not None and elegida.situacion == SituacionDeLaFactura.POR_LIGAR:
         # Una cancelada en el SAT o sustituida ya no se liga: no se le proponen pedidos.
-        contexto["propuestos"] = (
-            None if cuadre.ya_no_cuenta(elegida) else facturas.propuestos(quien, elegida)
-        )
+        propuestos = None if cuadre.ya_no_cuenta(elegida) else facturas.propuestos(quien, elegida)
+        contexto["propuestos"] = propuestos
+        if propuestos is not None:
+            # Cada uno enlaza a la pestaña de pedidos, con él elegido y esta factura a la vista.
+            contexto["a_la_pestana"] = [
+                (p, _a_la_pestana(p.pedido, elegida, proveedor)) for p in propuestos.pedidos
+            ]
         contexto["saltar"] = bandeja_de_facturas.siguiente(quien, elegida, proveedor)
     if elegida is not None and elegida.pedido_id:
         contexto["abre_el_pedido"] = acceso.PEDIDOS.abre(quien, elegida.pedido.obra)
@@ -384,6 +388,17 @@ def _pares_en_la_pestana(
     (solo de `candidatas`, en su orden) y la resaltada."""
     pares = seleccion.pares(candidatas)
     return [*pares, ("resaltada", resaltada)] if resaltada is not None else pares
+
+
+def _a_la_pestana(pedido: Pedido, factura: Comprobante, proveedor: Proveedor | None) -> str:
+    """Adónde lleva `pedido` en la tabla «Pedidos a {proveedor}» del detalle de `factura`: a
+    «Pedidos por facturar» con él elegido y `factura` marcada, desplegada y resaltada, con el ancla
+    en su renglón. Conserva el filtro de `proveedor` cuando es el del pedido."""
+    del_pedido = (
+        proveedor if proveedor is not None and proveedor.pk == pedido.proveedor_id else None
+    )
+    pares = [("marcada", factura.pk), ("desplegada", factura.pk), ("resaltada", factura.pk)]
+    return _en_la_pestana(pedido, del_pedido, pares, ancla=f"candidata-{factura.pk}")
 
 
 def _en_la_pestana(

@@ -195,20 +195,18 @@
                           <th scope="col">Estado</th>
                           <th scope="col" class="numero">Total</th>
                           <th scope="col" class="numero">Ya facturado</th>
-                          <th scope="col" class="numero">Falta facturar</th>
-                          <th scope="col">Con esta factura</th>
+                          <th scope="col" class="numero">Falta por facturar</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {% for p in propuestos.pedidos %}
+                        {% for p, a_la_pestana in a_la_pestana %}
                           <tr data-propuesto>
-                            <td><a class="folio" href="{% url 'compras:ligar_facturas' p.pedido.pk %}?marcada={{ f.pk }}&amp;desplegada={{ f.pk }}&amp;resaltada={{ f.pk }}#candidata-{{ f.pk }}" data-a-ligar>{{ p.pedido.folio }}</a></td>
+                            <td><a class="folio" href="{{ a_la_pestana }}" data-a-ligar>{{ p.pedido.folio }}</a></td>
                             <td data-etiqueta="Obra">{{ p.pedido.obra }}</td>
                             <td data-etiqueta="Estado">{{ p.pedido.get_estado_display }}</td>
-                            <td data-etiqueta="Total" class="numero">${{ p.total|floatformat:"2g" }}</td>
-                            <td data-etiqueta="Ya facturado" class="numero">${{ p.ya_facturado|floatformat:"2g" }}</td>
-                            <td data-etiqueta="Falta facturar" class="numero" data-falta-facturar><strong>{{ p.falta_facturar|pesos }}</strong></td>
-                            <td data-etiqueta="Con esta factura" class="bandeja__ajuste bandeja__ajuste--{{ p.como }}" data-con-esta-factura>{% if p.con_esta %}{{ p.con_esta.leyenda_de_la_tabla }}{% else %}en {{ f.moneda }}: no se compara{% endif %}</td>
+                            <td data-etiqueta="Total" class="numero" data-total>${{ p.total|floatformat:"2g" }}</td>
+                            <td data-etiqueta="Ya facturado" class="numero" data-ya-facturado>${{ p.ya_facturado|floatformat:"2g" }}</td>
+                            <td data-etiqueta="Falta por facturar" class="numero" data-falta-facturar><strong>{{ p.falta_facturar|pesos }}</strong></td>
                           </tr>
                         {% endfor %}
                       </tbody>

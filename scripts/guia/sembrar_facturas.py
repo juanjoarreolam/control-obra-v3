@@ -523,6 +523,6 @@ def sembrar_facturas(d):
     # El administrador las ve todas: la LL-21377 y la MEC-4410; la 4398 ya no cuenta.
     assert bandeja.por_ligar(d.administrador) == 2
     assert [p.pedido for p in facturas.propuestos(d.compras, guardado(ll_21377)).pedidos] == [
-        p_are,
-        p_agr,
+        p_agr,  # CIMA-1: por el número del folio
+        p_are,  # CIMA-4
     ]
