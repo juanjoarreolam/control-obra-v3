@@ -60,7 +60,7 @@ Modelo de vivienda o de edificio que se repite dentro de una obra; cada presupue
 
 **Concepto**:
 Renglón del presupuesto con su unidad, cantidad, precio y explosión de insumos; cuelga de los agrupadores del árbol de Opus.
-_Avoid_: Concepto del contrato (es el del cliente)
+_Avoid_: Concepto del contrato (es el del cliente), concepto de la factura (es una línea de la factura del proveedor)
 
 **Partida de Opus**:
 El agrupador que cuelga justo debajo del lote en el árbol de Opus (cimentación, estructura, acabados); en un presupuesto sin lotes, el que cuelga del agrupador que Opus pone debajo de la raíz para todo el presupuesto. Es una de las divisiones de la explosión de insumos; no se le requisita ni se le captura avance, salvo que control de obra la elija como partida de control.
@@ -287,7 +287,7 @@ Proveedor del que el administrador decidió que sus comprobantes deben llegar a 
 _Avoid_: Registrado (todo proveedor dado de alta lo está), autorizado (es lo que dirección hace con un pedido)
 
 **SKU**:
-La clave con que un proveedor identifica lo que vende, que le pide al pedido. Es de un proveedor para un insumo en una unidad (la de Opus o una de compra), puede repetirse entre insumos, y es la misma en todas las obras cuyo insumo tiene esa clave; se captura en el pedido, en cada insumo del pedido, que la trae escrita si ya se conoce y deja corregirla ahí mismo, y la corrección vale para los pedidos siguientes en cualquier obra, sin cambiar los anteriores. En un pedido por autorizar, autorizado, emitido o cerrado también se corrige: su PDF sale con la nueva, el cambio queda en su historial y no pide otra autorización. En un artículo de la bolsa se escribe en ese pedido y no se recuerda. Es opcional: sin ella, la línea sale sin SKU. La lleva el pedido en su PDF, en su pantalla y en la recepción; la solicitud de cotización y las compras previas no la llevan.
+La clave con que un proveedor identifica lo que vende, que le pide al pedido. Es de un proveedor para un insumo en una unidad (la de Opus o una de compra), puede repetirse entre insumos, y es la misma en todas las obras cuyo insumo tiene esa clave; se captura en el pedido, en cada insumo del pedido, que la trae escrita si ya se conoce y deja corregirla ahí mismo, y la corrección vale para los pedidos siguientes en cualquier obra, sin cambiar los anteriores. En un pedido por autorizar, autorizado, emitido o cerrado también se corrige: su PDF sale con la nueva, el cambio queda en su historial y no pide otra autorización. En un artículo de la bolsa se escribe en ese pedido y no se recuerda. Es opcional: sin ella, la línea sale sin SKU. Al ligar facturas al pedido también se puede tomar, a mano y una por una, del número de identificación de un concepto de la factura, con las mismas reglas que la corrección. La lleva el pedido en su PDF, en su pantalla y en la recepción; la solicitud de cotización y las compras previas no la llevan.
 _Avoid_: Clave del proveedor, código del proveedor, número de parte, clave (a secas: es la de insumo de Opus)
 
 **Catálogo de unidades**:
@@ -332,6 +332,10 @@ Lo pedido de un origen del pedido: un insumo en una partida de control y un lote
 **Insumo del pedido**:
 Lo que un pedido lleva de un insumo: la suma de sus renglones de pedido, en la unidad y al precio de su cotización, con un solo IVA. Es la línea que el proveedor ve en el PDF y la que el almacenista recibe y devuelve.
 _Avoid_: Renglón (a secas: es el de un origen del pedido)
+
+**Línea del pedido**:
+Cada fila del pedido tal como la ve el proveedor en su PDF: un insumo del pedido o un artículo, con su SKU, su cantidad en su unidad, su precio y su IVA.
+_Avoid_: Renglón (es el de un origen del pedido), artículo (a secas: es solo el de texto libre)
 
 **Ajuste de IVA**:
 Lo que se suma o se resta, en pesos, al IVA que dan los renglones de un pedido, para que su IVA sea el que cobra el proveedor. Se escribe al crear el pedido y queda fijo; no lleva tope ni motivo, el IVA del pedido con él no baja de cero y un pedido sin IVA en sus renglones no lo lleva. El total con el ajuste es el que se juzga contra el umbral y el que se paga. Cuando algo vuelve a quedar por pedir, baja en proporción al IVA de los renglones que sigue pedido; lo recibido lo lleva en proporción al IVA de los renglones recibido. El proveedor solo ve el IVA ya ajustado.
@@ -381,8 +385,16 @@ _Avoid_: Deuda, adeudo
 Consulta, por semana o quincena y por empresa y obra, de lo pagado en el periodo, lo programado en él y el pasivo a su último día; se exporta a Excel.
 
 **Factura**:
-Comprobante fiscal de ingreso que un proveedor emite a una empresa del grupo. Llega a la app como todo comprobante: la sube la descarga del SAT o, a mano, el administrador; compras la liga a un solo pedido de ese proveedor y esa empresa; un pedido puede tener varias. Si su pedido se cancela, vuelve a quedar por ligar. No impide recibir; lo que cobran las facturas de un pedido, más lo por facturar, es el tope de su pago. Su importe con IVA se compara con el pedido y con lo recibido; su total, que ya descuenta lo retenido, con los pagos. Cancelada o sustituida por otra, deja de contar y ya no se liga.
+Comprobante fiscal de ingreso que un proveedor emite a una empresa del grupo. Llega a la app como todo comprobante: la sube la descarga del SAT o, a mano, el administrador; compras la liga a un solo pedido de ese proveedor y esa empresa; un pedido puede tener varias. Si su pedido se cancela, vuelve a quedar por ligar. No impide recibir; lo que cobran las facturas de un pedido, más lo por facturar, es el tope de su pago. Su importe con IVA se compara con el pedido y con lo recibido, y sus conceptos con las líneas del pedido (comparación por línea); su total, que ya descuenta lo retenido, con los pagos. Cancelada o sustituida por otra, deja de contar y ya no se liga.
 _Avoid_: CFDI (en pantalla), comprobante (es el genérico de factura, egreso y complemento de pago)
+
+**Concepto de la factura**:
+Cada línea de una factura tal como la timbró el proveedor: su descripción, su cantidad con su unidad del SAT, su valor unitario, su descuento, su importe sin IVA, su tasa de IVA y, si la trae, su número de identificación, que suele ser el SKU. La app lo lee y lo muestra sin cambiarlo, y al ligar lo empareja con una línea del pedido (comparación por línea).
+_Avoid_: Concepto (a secas: es el renglón del presupuesto), artículo (es lo que se pide en texto libre)
+
+**Anticipo del proveedor**:
+Lo que un proveedor factura de un pedido por adelantado, antes de entregar, y descuenta después con un egreso que lo aplica; no se compara por línea.
+_Avoid_: Anticipo (a secas: es el del cliente sobre su contrato), anticipo al contratista
 
 **Egreso**:
 Comprobante con el que un proveedor acredita una o varias facturas: una nota de crédito, una devolución o la aplicación de un anticipo. No se liga a mano: resta de lo facturado de un pedido cuando todas las facturas que acredita están ligadas a él y alguna sigue contando: si todas están canceladas o sustituidas, ya no resta. Un egreso que sustituye a otro acredita lo que acreditaba aquel: resta por las facturas que relaciona, sin contar al que sustituye, o, si solo relaciona a ese, por las que acreditaba aquel, y así por la cadena; y el sustituido deja de restar aunque el SAT aún no lo reporte cancelado y aunque el que lo sustituye no reste (en dólares, por ejemplo), mientras alguno de los que van después de él en la cadena (el que lo sustituye, el que sustituye a ese, y así) no esté cancelado: si el SAT los cancela a todos, vuelve a restar.
@@ -404,8 +416,16 @@ El comprobante que el script de descarga guarda en su equipo sin subirlo, porque
 _Avoid_: Retenido (es lo que se retiene de impuestos o al contratista), sin mostrar (era guardarlo en la app sin mostrarlo)
 
 **Bandeja de facturas**:
-La pantalla, por empresa, donde compras decide cada factura: la liga a un pedido o la marca «no es de pedido»; mientras tanto está por ligar. Solo le llegan las de un proveedor validado al que esa empresa le emitió algún pedido; las demás no llegan a la app. Es de la empresa, no de una obra: cada factura la ve, con sus importes, quien liga (edita pedidos y ve costos) en alguna obra donde esa empresa le emitió pedidos a su proveedor, y el administrador las ve todas (ADR 0002, ADR 0033).
+La pantalla, por empresa, donde compras decide cada factura: la liga a un pedido desde la pantalla de ese pedido, donde ve sus facturas candidatas, o la marca «no es de pedido»; mientras tanto está por ligar. Solo le llegan las de un proveedor validado al que esa empresa le emitió algún pedido; las demás no llegan a la app. Es de la empresa, no de una obra: cada factura la ve, con sus importes, quien liga (edita pedidos y ve costos) en alguna obra donde esa empresa le emitió pedidos a su proveedor, y el administrador las ve todas (ADR 0002, ADR 0033).
 _Avoid_: Bandeja (a secas), pendientes (son lo que espera la acción de un usuario)
+
+**Falta por facturar**:
+Lo que le queda a un pedido por facturar cuando se le ligan facturas: su total con IVA menos lo facturado del cuadre, que ya resta los egresos; negativo, lo facturado lo rebasa. Se lee también contra lo recibido.
+_Avoid_: Lo por facturar (es el de lo por pagar, que no resta egresos ni baja de cero), diferencia
+
+**Comparación por línea**:
+La lectura que, al ligar facturas a un pedido, empareja cada concepto de la factura con una línea del pedido y dice de cada línea, sobre lo que sigue pedido, lo ya facturado, lo que trae la factura y lo que queda; las cantidades se comparan solo en la misma unidad (por su nombre, un alias corto o la clave del SAT de una medida) y si no, por importe; los conceptos sin línea salen como «no está en el pedido». Se calcula al consultar, no se guarda y solo informa: no impide ligar ni entra al cuadre.
+_Avoid_: Cuadre (es por pedido y en dinero), conciliación, cotejo (es el del almacenista con la remisión), diferencia
 
 **Cuadre**:
 La comparación, por pedido y en dinero con IVA, de cuatro cifras: lo pedido, lo recibido, lo facturado y lo pagado. Lo facturado suma las facturas ligadas que cuentan, en pesos, menos sus egresos; un pedido sin ellas dice «sin factura». Solo informa.
