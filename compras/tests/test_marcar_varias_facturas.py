@@ -115,6 +115,26 @@ def test_la_respuesta_parcial_deja_la_seleccion_en_la_direccion(client, c):
     ]
 
 
+def _filas(html: str) -> list[tuple[str, str]]:
+    """Cada candidata, en su orden, con su leyenda «Con esta factura»."""
+    return [
+        (texto(elemento(fila, "[data-folio]")), texto(elemento(fila, "[data-con-esta-factura]")))
+        for fila in elementos(elemento(html, "[data-candidatas]"), "[data-fila]")
+        if elementos(fila, "[data-con-esta-factura]")
+    ]
+
+
+def test_marcar_no_cambia_las_leyendas_ni_el_orden_de_las_candidatas(client, c):
+    al_abrir = _filas(_html(_pantalla(client, c.tomas, c.pe412)))
+    con_las_dos = _filas(_html(_pantalla(client, c.tomas, c.pe412, c.f("BV-1310", "BV-1311"))))
+
+    assert con_las_dos == al_abrir
+    leyendas = dict(con_las_dos)
+    # NC-9 no resta en la fila de ninguna sola.
+    assert leyendas["BV-1310"] == "Con esta factura: parcial: faltarían $8,400.00"
+    assert leyendas["BV-1311"] == "Con esta factura: parcial: faltarían $11,600.00"
+
+
 def test_las_que_no_son_candidatas_no_cuentan(client, c):
     """Un pk que no es candidata (el egreso NC-9) se ignora: la suma es la de BV-1310 sola."""
     bv1310, nc9 = c.f("BV-1310", "NC-9")

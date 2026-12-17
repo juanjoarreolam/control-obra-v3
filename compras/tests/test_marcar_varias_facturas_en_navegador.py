@@ -53,6 +53,11 @@ def test_al_marcar_y_desmarcar_la_suma_y_el_boton_llegan_sin_recargar_la_pagina(
     expect(boton).to_have_text("Ligar 2 facturas")
     # Las filas, con sus leyendas y su orden, son las de al abrir: la respuesta no las trae.
     assert filas.all_inner_texts() == al_abrir
+    for factura, leyenda in ((bv1310, "$8,400.00"), (bv1311, "$11,600.00")):
+        fila = pagina.locator(f"[data-candidata='{factura.pk}'] [data-fila]")
+        expect(fila.locator("[data-ajuste]")).to_have_text(f"parcial: faltarían {leyenda}")
+        # NC-9 no resta en la fila de ninguna sola (la fila solo dice que le falta la otra).
+        expect(fila.locator("[data-egresos-con-esta]")).to_have_count(0)
 
     _casilla(pagina, bv1311).uncheck()
     expect(falta).to_have_text("falta por facturar $8,400.00")
