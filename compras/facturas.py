@@ -147,6 +147,7 @@ from pathlib import PurePosixPath
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, models, transaction
 from django.db.models import prefetch_related_objects
+from django.template.defaultfilters import date
 from django.utils import timezone
 
 import archivos
@@ -157,6 +158,7 @@ from compras import (
     bandeja,
     comparacion_por_linea,
     cuadre,
+    lo_marcado,
     pedidos,
     por_pagar,
     proveedores,
@@ -176,6 +178,7 @@ from compras.models import (
     TipoDeComprobante,
 )
 from cuentas import doble_envio, historial
+from cuentas.listas import en_lista
 from cuentas.pesos import pesos
 
 # Dónde quedan los XML originales en el bucket.
@@ -1174,6 +1177,12 @@ class AlDesligar:
     pagado: list[LoPagado]
     a_favor: Decimal
 
+    @property
+    def las_fechas(self) -> str:
+        """«el vencimiento 15 Ene 2027 y la fecha programada 22 Ene 2027»: las de `fechas`, como
+        las dice el aviso."""
+        return en_lista([f"{cual} {date(dia, 'j M Y')}" for cual, dia in self.fechas])
+
 
 def al_desligar(pedido: Pedido, ligadas: list[Comprobante]) -> dict[int, AlDesligar]:
     """Lo que movería desligar cada una de `ligadas` (las de `pedido`), por su pk, sin escribir
@@ -1462,6 +1471,18 @@ class ConEstaFactura:
         $X»: la de la tabla «Pedidos a {proveedor}» del detalle de una factura, que dice contra qué
         y conserva la de antes de la pantalla de ligar (#146)."""
         return self._leyenda(de_la_tabla=True)
+
+    @property
+    def con_los_egresos(self) -> str:
+        """«con el egreso NC-9 de -$1,160.00», o los varios: los que empezarían a restar con ella
+        sola, como los dice la suma (`lo_marcado.con_los_egresos`)."""
+        return lo_marcado.con_los_egresos(self.empiezan_a_restar)
+
+    @property
+    def si_se_ligan_tambien(self) -> list[str]:
+        """De cada uno de `incompletos`, «NC-9 de -$1,160.00 empezaría a restar si se liga también
+        FM-0202» (`lo_marcado.si_se_ligan_tambien`)."""
+        return [lo_marcado.si_se_ligan_tambien(e) for e in self.incompletos]
 
     def _leyenda(self, *, de_la_tabla: bool) -> str:
         """Las dos leyendas, de una sola regla."""
