@@ -50,6 +50,15 @@ def _ligar(client, pedido, envio):
     return client.post(_url(pedido), envio, follow=True)
 
 
+def _boton(client, e, quien, pedido, *folios) -> str:
+    """El texto del botón de ligar (#136) en la pantalla de `pedido` que abre `quien` con las
+    facturas de `folios` marcadas: el que se pulsa. El mensaje después de ligar dice lo mismo."""
+    client.force_login(quien)
+    seleccion = urlencode([("marcada", e.facturas[f].pk) for f in folios])
+    html = client.get(f"{_url(pedido)}?{seleccion}").content.decode()
+    return texto(elemento(html, "[data-ligar-marcadas]"))
+
+
 def _ligadas_al(e, pedido, *folios) -> dict[str, tuple[str, int | None]]:
     """La situación y el pedido de cada factura de `folios`."""
     situaciones = {}
@@ -119,6 +128,8 @@ def _dato(respuesta, dato: str) -> str:
 
 def test_las_tres_quedan_ligadas_y_el_mensaje_dice_lo_que_falta_por_facturar(client, e):
     envio = _abierta(client, e, e.tomas, e.pe412, *LAS_TRES)
+    # Sin «igual» ni «rebasan», como el mensaje no dice ni «igual» ni «rebasa».
+    assert _boton(client, e, e.tomas, e.pe412, *LAS_TRES) == "Ligar 3 facturas"
 
     respuesta = _ligar(client, e.pe412, envio)
 
@@ -132,19 +143,25 @@ def test_las_tres_quedan_ligadas_y_el_mensaje_dice_lo_que_falta_por_facturar(cli
 
 
 @pytest.mark.parametrize(
-    "cuarta, queda",
+    "cuarta, boton, queda",
     [
-        ("BV-1324", "igual"),  # falta $0.00
-        ("BV-1322", "igual"),  # falta $0.50
-        ("BV-1317", "igual"),  # falta $1.00, y no «falta por facturar $1.00»
-        ("BV-1318", "falta por facturar $1.01"),
-        ("BV-1323", "igual"),  # falta -$0.50
-        ("BV-1320", "igual"),  # falta -$1.00, y no «rebasa por $1.00»
-        ("BV-1321", "rebasa por $1.01"),
+        ("BV-1324", "Ligar 4 facturas (igual)", "igual"),  # falta $0.00
+        ("BV-1322", "Ligar 4 facturas (igual)", "igual"),  # falta $0.50
+        # Falta $1.00, y no «falta por facturar $1.00».
+        ("BV-1317", "Ligar 4 facturas (igual)", "igual"),
+        # Sin «igual» ni «rebasan».
+        ("BV-1318", "Ligar 4 facturas", "falta por facturar $1.01"),
+        ("BV-1323", "Ligar 4 facturas (igual)", "igual"),  # falta -$0.50
+        # Falta -$1.00, y no «rebasa por $1.00».
+        ("BV-1320", "Ligar 4 facturas (igual)", "igual"),
+        ("BV-1321", "Ligar 4 facturas (rebasan por $1.01)", "rebasa por $1.01"),
     ],
 )
-def test_los_bordes_del_mensaje_son_los_del_peso_hacia_los_dos_lados(client, e, cuarta, queda):
+def test_en_los_bordes_del_peso_el_boton_y_el_mensaje_dicen_lo_mismo(
+    client, e, cuarta, boton, queda
+):
     envio = _abierta(client, e, e.tomas, e.pe412, *LAS_TRES, cuarta)
+    assert _boton(client, e, e.tomas, e.pe412, *LAS_TRES, cuarta) == boton
 
     respuesta = _ligar(client, e.pe412, envio)
 
@@ -154,6 +171,9 @@ def test_los_bordes_del_mensaje_son_los_del_peso_hacia_los_dos_lados(client, e, 
 
 def test_una_seleccion_que_rebasa_la_falta_se_liga_igual(client, e):
     envio = _abierta(client, e, e.tomas, e.pe412, *LAS_TRES, "BV-1316")
+    assert _boton(client, e, e.tomas, e.pe412, *LAS_TRES, "BV-1316") == (
+        "Ligar 4 facturas (rebasan por $2,320.00)"
+    )
 
     respuesta = _ligar(client, e.pe412, envio)
 
@@ -164,7 +184,10 @@ def test_una_seleccion_que_rebasa_la_falta_se_liga_igual(client, e):
 
 
 def test_con_una_sola_el_mensaje_dice_una_factura(client, e):
-    respuesta = _ligar(client, e.pe412, _abierta(client, e, e.tomas, e.pe412, "BV-1311"))
+    envio = _abierta(client, e, e.tomas, e.pe412, "BV-1311")
+    assert _boton(client, e, e.tomas, e.pe412, "BV-1311") == "Ligar 1 factura"
+
+    respuesta = _ligar(client, e.pe412, envio)
 
     assert _mensajes(respuesta) == [
         ("Ligaste 1 factura al PE-412: falta por facturar $12,760.00", "success")
@@ -173,8 +196,10 @@ def test_con_una_sola_el_mensaje_dice_una_factura(client, e):
 
 def test_una_sola_en_la_banda_dice_igual(client, e):
     pe415 = e.pedidos["PE-415"]
+    envio = _abierta(client, e, e.tomas, pe415, "BV-1325")
+    assert _boton(client, e, e.tomas, pe415, "BV-1325") == "Ligar 1 factura (igual)"
 
-    respuesta = _ligar(client, pe415, _abierta(client, e, e.tomas, pe415, "BV-1325"))
+    respuesta = _ligar(client, pe415, envio)
 
     assert respuesta.redirect_chain == [(_url(pe415), 302)]
     assert _mensajes(respuesta) == [("Ligaste 1 factura al PE-415: igual", "success")]
@@ -182,6 +207,9 @@ def test_una_sola_en_la_banda_dice_igual(client, e):
 
 def test_la_de_otra_moneda_se_liga_con_el_mismo_boton_y_no_resta_de_la_falta(client, e):
     envio = _abierta(client, e, e.tomas, e.pe412, "BV-1311", "BV-1313")
+    assert _boton(client, e, e.tomas, e.pe412, "BV-1311", "BV-1313") == (
+        "Ligar 2 facturas (1 en USD, que no se suma)"
+    )
 
     respuesta = _ligar(client, e.pe412, envio)
 

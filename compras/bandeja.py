@@ -281,7 +281,9 @@ def _por_facturar(
         pedidos = pedidos.filter(proveedor__rfc=proveedor.rfc)
     pedidos = list(pedidos.select_related("obra", "proveedor", "empresa"))
     faltas = cuadre.faltas_por_facturar(pedidos)
-    return [(p, faltas[p.pk]) for p in pedidos if faltas[p.pk] > cuadre.UN_PESO]
+    return [
+        (p, faltas[p.pk]) for p in pedidos if cuadre.como_queda(faltas[p.pk]) == cuadre.Queda.FALTA
+    ]
 
 
 def _que_esperan_y_ve(quien) -> QuerySet[Comprobante]:

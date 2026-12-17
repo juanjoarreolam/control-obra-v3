@@ -35,6 +35,8 @@ que valen la pena.
     ya_no_cuentan() -> Q                         # lo mismo, para filtrar (la cuenta del menú)
     cadena(factura) -> [Comprobante]             # las otras de su cadena de sustituciones, en
                                                  # los dos sentidos (revisar su estatus)
+    como_queda(falta) -> Queda                   # igual, falta o rebasa, con un peso hacia los
+                                                 # dos lados
 
 | Cifra     | Cómo sale                                                                         |
 |-----------|-----------------------------------------------------------------------------------|
@@ -67,7 +69,13 @@ Ni lo sustituido ni lo que resta se guarda: sale de los CFDI relacionados al lee
 qué orden se subieron.
 
 La falta por facturar es el pedido menos lo facturado, que ya resta los egresos; puede ser
-negativa, si lo facturado rebasa (no es lo por facturar de `compras.por_pagar`).
+negativa, si lo facturado rebasa (no es lo por facturar de `compras.por_pagar`). Cómo queda
+(`como_queda`) tiene un peso de tolerancia hacia los dos lados, con los bordes: hasta `UN_PESO`
+es «igual»; por encima, falta; por debajo, rebasa. Es la única regla de ese peso: la dicen, de la
+falta por facturar, el botón de ligar, la suma de lo marcado, el mensaje después de ligar y la
+leyenda «Con esta factura» de la pantalla «Ligar facturas al pedido», la tabla «Pedidos a
+{proveedor}» y la pestaña «Pedidos por facturar» de la bandeja; y, de lo recibido contra lo
+facturado (`ContraLoRecibido`), el encabezado de esa pantalla y la suma de lo marcado.
 
 Cómo quedaría el pedido (`como_quedaria`) aplica la misma regla a un conjunto supuesto de
 ligadas, las de hoy más unas facturas o menos alguna, sin escribir nada: un egreso restaría
@@ -139,6 +147,23 @@ class NoResta(models.TextChoices):
     NINGUNA_CUENTA = "ninguna_cuenta", "no resta: acredita facturas que ya no cuentan"
 
 
+class Queda(models.TextChoices):
+    """Cómo queda lo que falta, con un peso de tolerancia hacia los dos lados (`como_queda`)."""
+
+    IGUAL = "igual", "Igual"  # a lo más `UN_PESO` hacia un lado o el otro, con los bordes
+    FALTA = "falta", "Falta"  # aún falta más de un peso
+    REBASA = "rebasa", "Rebasa"  # lo que lo cubre lo rebasa por más de un peso
+
+
+def como_queda(falta: Decimal) -> Queda:
+    """Cómo queda `falta` (lo que se espera menos lo que lo cubre: la falta por facturar, o lo
+    recibido menos lo facturado; negativa, si lo rebasa): igual a lo más `UN_PESO` hacia un lado
+    o el otro, incluidos los dos bordes; fuera, falta o rebasa."""
+    if abs(falta) <= UN_PESO:
+        return Queda.IGUAL
+    return Queda.FALTA if falta > 0 else Queda.REBASA
+
+
 @dataclass(frozen=True)
 class DeSuPedido:
     """De un egreso que es de un pedido: ese pedido y por qué no resta de él, como lo dice su
@@ -157,23 +182,28 @@ class Diferencia:
 @dataclass(frozen=True)
 class ContraLoRecibido:
     """Lo recibido menos lo facturado (`diferencia`), con un peso de tolerancia hacia los dos
-    lados (`UN_PESO`, incluidos los bordes): entre los dos, `igual`; por encima, lo que `falta`
-    facturar de lo recibido; por debajo, lo facturado lo `rebasa`: la misma diferencia, con el
-    mismo umbral, que `Cuadre.diferencias`. Lo dice la pantalla «Ligar facturas al pedido»."""
+    lados (`como_queda`): entre los dos, `igual`; por encima, lo que `falta` facturar de lo
+    recibido; por debajo, lo facturado lo `rebasa`: la misma diferencia, con el mismo umbral, que
+    `Cuadre.diferencias`. Lo dicen el encabezado de la pantalla «Ligar facturas al pedido» y la
+    suma de lo marcado (`compras/_contra_lo_recibido.html`)."""
 
     diferencia: Decimal
 
     @property
+    def queda(self) -> Queda:
+        return como_queda(self.diferencia)
+
+    @property
     def igual(self) -> bool:
-        return abs(self.diferencia) <= UN_PESO
+        return self.queda == Queda.IGUAL
 
     @property
     def falta(self) -> Decimal | None:
-        return self.diferencia if self.diferencia > UN_PESO else None
+        return self.diferencia if self.queda == Queda.FALTA else None
 
     @property
     def rebasa(self) -> Diferencia | None:
-        if self.diferencia < -UN_PESO:
+        if self.queda == Queda.REBASA:
             return Diferencia(TipoDeDiferencia.FACTURADO_SOBRE_RECIBIDO, -self.diferencia)
         return None
 

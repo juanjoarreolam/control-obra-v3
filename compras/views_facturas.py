@@ -400,13 +400,13 @@ def _ya_se_habian_ligado(request, pedido: Pedido):
 
 def _ligaste(ligadas: facturas.Ligadas, pedido: Pedido) -> str:
     """«Ligaste 3 facturas al PE-412: falta por facturar $2,320.00», «…: igual» o «…: rebasa por
-    $X», con el peso del cuadre hacia los dos lados (`facturas.como_queda`)."""
+    $X», con el peso del cuadre hacia los dos lados (`cuadre.como_queda`), la regla del botón."""
     cuantas = len(ligadas.facturas)
     falta = ligadas.falta_por_facturar
-    match facturas.como_queda(falta):
-        case facturas.Queda.IGUAL:
+    match cuadre.como_queda(falta):
+        case cuadre.Queda.IGUAL:
             queda = "igual"
-        case facturas.Queda.FALTA:
+        case cuadre.Queda.FALTA:
             queda = f"falta por facturar {pesos(falta)}"
         case _:
             queda = f"rebasa por {pesos(-falta)}"

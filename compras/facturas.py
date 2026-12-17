@@ -70,7 +70,6 @@ sustituida (`cuadre.ya_no_cuenta`) sigue donde estaba, pero no cuenta en el cuad
                                                 # `NoSeLigoNinguna`, con el motivo de cada una
     huella(cuadre) -> str                       # lo que se leyó de las cifras del pedido al pintar
     formulario_de_ligar(pedido) -> doble_envio.Formulario  # el de «Ligar facturas al pedido»
-    como_queda(falta) -> Queda                  # igual, falta o rebasa: el peso del cuadre
     marcar(quien, factura)                      # «no es de pedido», sin motivo
     regresar(quien, factura)                    # una marcada, a por ligar
     desligar(quien, factura, pedido)            # una ligada a `pedido`, a por ligar
@@ -770,9 +769,6 @@ def _pregunta(comprobante: Comprobante) -> estatus.Pregunta:
 
 # Ligar.
 
-# Hasta un peso de diferencia, la factura es igual a lo que falta facturar: el peso del cuadre.
-UN_PESO = cuadre.UN_PESO
-
 # Los pedidos a los que se liga una factura: los emitidos (con folio) y los cerrados.
 PEDIDOS_QUE_SE_LIGAN = bandeja.PEDIDOS_QUE_SE_LIGAN
 
@@ -1270,30 +1266,22 @@ def _emisor(factura: Comprobante) -> str:
 
 
 class Ajuste(models.TextChoices):
-    """Cómo quedaría un pedido con la factura, de lo que le falta facturar."""
+    """Cómo quedaría un pedido con la factura, de lo que le falta facturar: cómo quedaría su falta
+    por facturar (`cuadre.como_queda`), salvo en otra moneda."""
 
-    IGUAL = "igual", "Igual"  # lo cubre, a un peso (`UN_PESO`)
+    IGUAL = "igual", "Igual"  # lo cubre, a un peso hacia los dos lados
     PARCIAL = "parcial", "Parcial"  # aún faltaría
     REBASA = "rebasa", "Rebasa"
     OTRA_MONEDA = "otra_moneda", "En otra moneda"  # no es en pesos: no se compara
 
 
-class Queda(models.TextChoices):
-    """Cómo queda la falta por facturar de un pedido, con el peso del cuadre hacia los dos lados
-    (`como_queda`): lo dicen el mensaje después de ligar, el botón de ligar y la suma de lo
-    marcado."""
-
-    IGUAL = "igual", "Igual"  # a lo más `UN_PESO` hacia un lado o el otro, con los bordes
-    FALTA = "falta", "Falta"  # aún falta más de un peso
-    REBASA = "rebasa", "Rebasa"  # lo facturado la rebasa por más de un peso
-
-
-def como_queda(falta: Decimal) -> Queda:
-    """Cómo queda una falta por facturar (`cuadre.Cuadre.falta_por_facturar`): igual a lo más
-    `UN_PESO` hacia un lado o el otro, incluidos los dos bordes; fuera, falta o rebasa."""
-    if abs(falta) <= UN_PESO:
-        return Queda.IGUAL
-    return Queda.FALTA if falta > 0 else Queda.REBASA
+# Cómo quedaría la falta por facturar (`cuadre.como_queda`), en la tabla «Pedidos a {proveedor}» y
+# en la leyenda «Con esta factura».
+_AJUSTE = {
+    cuadre.Queda.IGUAL: Ajuste.IGUAL,
+    cuadre.Queda.FALTA: Ajuste.PARCIAL,
+    cuadre.Queda.REBASA: Ajuste.REBASA,
+}
 
 
 @dataclass(frozen=True)
@@ -1391,11 +1379,9 @@ class ConEstaFactura:
 
     @property
     def como(self) -> Ajuste:
-        """Igual a un peso o menos de cero, hacia arriba o hacia abajo (`UN_PESO`); si no, parcial
-        si aún faltaría y rebasa si sobraría."""
-        if abs(self.falta_por_facturar) <= UN_PESO:
-            return Ajuste.IGUAL
-        return Ajuste.PARCIAL if self.falta_por_facturar > 0 else Ajuste.REBASA
+        """Igual si la falta que quedaría está a un peso o menos de cero, hacia arriba o hacia abajo
+        (`cuadre.como_queda`); si no, parcial si aún faltaría y rebasa si sobraría."""
+        return _AJUSTE[cuadre.como_queda(self.falta_por_facturar)]
 
     @property
     def cuanto(self) -> Decimal:
@@ -1587,10 +1573,6 @@ def _propuesto(factura: Comprobante, pedido: Pedido, ya_facturado: Decimal) -> P
     if factura.moneda != cuadre.PESOS:
         return Propuesto(pedido, total, ya_facturado, Ajuste.OTRA_MONEDA, None)
     diferencia = factura.importe_con_iva - (total - ya_facturado)
-    if abs(diferencia) <= UN_PESO:
-        como = Ajuste.IGUAL
-    elif diferencia < 0:
-        como = Ajuste.PARCIAL
-    else:
-        como = Ajuste.REBASA
+    # Lo que aún faltaría facturar con ella es la diferencia con el signo al revés.
+    como = _AJUSTE[cuadre.como_queda(-diferencia)]
     return Propuesto(pedido, total, ya_facturado, como, diferencia)
