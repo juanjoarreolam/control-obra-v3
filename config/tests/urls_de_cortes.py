@@ -59,6 +59,30 @@ def solo_la_sesion(request):
     return HttpResponse("visto")
 
 
+def _confirma():
+    with transaction.atomic():
+        Group.objects.create(name="confirmado")
+
+
+def _deshace():
+    with transaction.atomic():
+        Group.objects.create(name="deshecho")
+        transaction.set_rollback(True)
+
+
+def _suelta():
+    Group.objects.create(name="suelto")
+
+
+@login_not_required
+def lee_tarde_con_candado(request):
+    {"confirma": _confirma, "deshace": _deshace, "suelta": _suelta}[request.GET["antes"]]()
+    _tardar(request)
+    with transaction.atomic():
+        cuantos = len(Group.objects.select_for_update())
+    return HttpResponse(str(cuantos))
+
+
 @login_not_required
 def lo_corta_postgres(request):
     with transaction.atomic(), connection.cursor() as cursor:
@@ -77,6 +101,7 @@ urlpatterns = [
     path("guarda-y-confirma/", guarda_y_confirma),
     path("guarda-dos-veces/", guarda_dos_veces),
     path("lee-tarde/", lee_tarde),
+    path("lee-tarde-con-candado/", lee_tarde_con_candado),
     path("avisa-despues-de-confirmar/", avisa_despues_de_confirmar),
     path("solo-la-sesion/", solo_la_sesion),
     path("lo-corta-postgres/", lo_corta_postgres),

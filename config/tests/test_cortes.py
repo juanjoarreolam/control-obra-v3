@@ -63,6 +63,21 @@ def test_pasado_el_plazo_todavia_se_lee(client, plazo_de_un_segundo):
     assert (respuesta.status_code, respuesta.content) == (200, b"1")
 
 
+@pytest.mark.parametrize(
+    ("antes", "quedan"),
+    [("confirma", ["confirmado"]), ("deshace", []), ("suelta", ["suelto"])],
+)
+def test_pasado_el_plazo_una_transaccion_que_solo_lee_tambien_termina(
+    client, plazo_de_un_segundo, antes, quedan
+):
+    """Como el reenvío que espera el candado del pedido, ve que ya se envió y regresa sin escribir.
+    Lo escrito antes, a tiempo, no cuenta para la transacción que sigue."""
+    respuesta = client.get(f"/lee-tarde-con-candado/{TARDE}&antes={antes}")
+
+    assert (respuesta.status_code, respuesta.content) == (200, str(len(quedan)).encode())
+    assert _guardados() == quedan
+
+
 def test_lo_que_sigue_a_un_commit_a_tiempo_corre_aunque_ya_haya_pasado_el_plazo(
     client, plazo_de_un_segundo
 ):
@@ -93,8 +108,9 @@ def test_el_plazo_de_una_peticion_no_se_le_queda_a_la_conexion(client, plazo_de_
 
     Group.objects.create(name="fuera de una petición")
 
-    # El commit y los ganchos de Django, sin vigilante.
-    assert not {"_commit", "run_and_clear_commit_hooks"} & set(vars(connections["default"]))
+    # El commit, el rollback y los ganchos de Django, sin vigilante.
+    envueltos = {"_commit", "_rollback", "run_and_clear_commit_hooks"}
+    assert not envueltos & set(vars(connections["default"]))
     assert not connections["default"].execute_wrappers
 
 

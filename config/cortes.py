@@ -2,10 +2,11 @@
 
 Con hilos (`gunicorn.conf.py`) gunicorn ya no mata una petición lenta: seguiría, y guardaría después
 de que el proxy le contestó error a quien la pidió, que la volvería a mandar. Pasado `PLAZO` la app
-no escribe ni confirma nada más en la base: la transacción en curso se deshace y lo ya confirmado
-se queda. Leer sigue: no guarda nada, y así lo que se guardó a tiempo puede contestar con su
-resultado. Lo que sigue a un commit que entró a tiempo (sus `on_commit`) corre entero. Una
-sentencia ya empezada termina; su tope es el de Postgres.
+no escribe nada más en la base ni confirma lo que escribió: la transacción en curso se deshace y lo
+ya confirmado se queda. Leer sigue, también en una transacción que no escribió: no guarda nada, y
+así lo que se guardó a tiempo puede contestar con su resultado. Lo que sigue a un commit que entró
+a tiempo (sus `on_commit`) corre entero. Una sentencia ya empezada termina; su tope es el de
+Postgres.
 
 Lo que Postgres corta por tardado (`statement_timeout`) y el turno ocupado (`archivos.turno`) se
 avisan igual, con un 503.
@@ -42,23 +43,35 @@ class PlazoDeLaPeticion:
         conexion = connections["default"]
         vence = time.monotonic() + PLAZO
         tras_confirmar = False  # corriendo los `on_commit` de un commit que entró a tiempo
+        escribio = False  # la transacción en curso
 
         def exigir_a_tiempo() -> None:
             if not tras_confirmar and time.monotonic() > vence:
                 raise PlazoVencido(CORTADA)
 
         def vigilar(execute, sql, params, many, context):
+            nonlocal escribio
             if str(sql).lstrip().startswith(_ESCRIBE):
                 exigir_a_tiempo()
+                escribio = escribio or conexion.in_atomic_block
             return execute(sql, params, many, context)
 
-        # Django no tiene un gancho antes de confirmar ni alrededor de los `on_commit`: se envuelven
-        # los de esta conexión.
-        confirmar, ganchos = conexion._commit, conexion.run_and_clear_commit_hooks
+        # Django no tiene un gancho al confirmar, al deshacer ni alrededor de los `on_commit`: se
+        # envuelven los de esta conexión.
+        confirmar, deshacer = conexion._commit, conexion._rollback
+        ganchos = conexion.run_and_clear_commit_hooks
 
         def confirmar_a_tiempo():
-            exigir_a_tiempo()
+            nonlocal escribio
+            if escribio:
+                exigir_a_tiempo()
+            escribio = False
             return confirmar()
+
+        def deshacer_todo():
+            nonlocal escribio
+            escribio = False
+            return deshacer()
 
         def correr_los_ganchos():
             nonlocal tras_confirmar
@@ -68,13 +81,13 @@ class PlazoDeLaPeticion:
             finally:
                 tras_confirmar = antes
 
-        conexion._commit = confirmar_a_tiempo
+        conexion._commit, conexion._rollback = confirmar_a_tiempo, deshacer_todo
         conexion.run_and_clear_commit_hooks = correr_los_ganchos
         try:
             with conexion.execute_wrapper(vigilar):
                 return self.get_response(request)
         finally:
-            del conexion._commit, conexion.run_and_clear_commit_hooks
+            del conexion._commit, conexion._rollback, conexion.run_and_clear_commit_hooks
 
     def process_exception(self, request, exception):
         if isinstance(exception, turno.Ocupado):
