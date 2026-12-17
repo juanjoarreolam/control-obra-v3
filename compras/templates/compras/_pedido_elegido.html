@@ -1,4 +1,4 @@
-{% load cantidades de_la_pantalla %}{% comment %}El lado derecho de «Pedidos por facturar»: el pedido elegido (`views_facturas._lado_derecho`). Arriba, el lugar del mensaje (los de la petición, que `base.html` no pinta en esta pestaña); luego el encabezado compacto: folio, proveedor, estado y obra a todos los que lo abren y, solo a quien ve costos en la obra del pedido (`cuadre`), la falta por facturar, contra lo recibido y, en tenue, el total, lo recibido y lo ya facturado, lo que se emitió y los egresos que restan. Debajo, lado a lado desde 64rem, lo que tiene el pedido (ticket #154, `compras/_lo_que_tiene_el_pedido.html`), pegajoso, y a su derecha las facturas por ligar, con sus casillas (ticket #153), y al final las ligadas, con Desligar y su aviso solo a quien liga en la obra (`desliga`); desligar vuelve aquí.{% endcomment %}
+{% load cantidades de_la_pantalla static %}{% comment %}El lado derecho de «Pedidos por facturar»: el pedido elegido (`views_facturas._lado_derecho`). Arriba, el lugar del mensaje (los de la petición, que `base.html` no pinta en esta pestaña); luego el encabezado compacto: folio, proveedor, estado y obra a todos los que lo abren y, solo a quien ve costos en la obra del pedido (`cuadre`), la falta por facturar, contra lo recibido y, en tenue, el total, lo recibido y lo ya facturado, lo que se emitió y los egresos que restan. Debajo, lado a lado desde 64rem, lo que tiene el pedido (ticket #154, `compras/_lo_que_tiene_el_pedido.html`), pegajoso, y a su derecha las facturas por ligar, con sus casillas (ticket #153), y al final las ligadas, con Desligar y su aviso solo a quien liga en la obra (`desliga`); desligar vuelve aquí.{% endcomment %}
 <section class="bandeja__detalle" id="detalle" aria-labelledby="pedido-elegido" data-pedido-elegido>
   {% include "_mensajes.html" %}
   <div class="bandeja__encabezado" data-encabezado>
@@ -28,19 +28,20 @@
   <div class="bandeja__lado">
   {% include "compras/_lo_que_tiene_el_pedido.html" %}
   <div class="bandeja__facturas">
-  {% comment %}Las facturas por ligar (ticket #153, `views_facturas._facturas_por_ligar`): las candidatas de hoy, en el orden de hoy y en una sola lista, cada una en `compras/_factura_por_ligar.html`. Las casillas van en un solo formulario, de quien liga y de quien solo compara: «Comparar las marcadas» (`comparar_las_marcadas`, con `volver=bandeja`) vuelve aquí con la selección en la dirección, que es lo que la lleva sin JavaScript y pinta la barra; las desplegadas, la resaltada y el filtro por proveedor viajan en campos ocultos. Al marcar o desmarcar, htmx pide la barra (`marcadas_al_ligar` con `volver=bandeja`, ticket #155; sin `hx-on`, que la CSP no admite) con solo la selección (`hx-params`): los tokens no viajan en una dirección. La barra (`compras/_barra_de_comparacion.html`) va en #barra, dentro del formulario: Ligar y Revisar estatus son sus botones y envían, con su `formaction`, las casillas marcadas en ese momento; Ligar lleva el token del registro común y la huella de las cifras al pintar, solo a quien liga (`form`). Enter en una casilla pulsa el primer botón de envío, el oculto: compara, y no liga.{% endcomment %}
+  {% comment %}Las facturas por ligar (ticket #153, `views_facturas._facturas_por_ligar`): las candidatas de hoy, en el orden de hoy y en una sola lista, cada una en `compras/_factura_por_ligar.html`. Las casillas van en un solo formulario, de quien liga y de quien solo compara: «Comparar las marcadas» (`comparar_las_marcadas`, con `volver=bandeja`) vuelve aquí con la selección en la dirección, que es lo que la lleva sin JavaScript y pinta la barra; las desplegadas, la resaltada, el filtro por proveedor y si la barra va desplegada (`barra`, ticket #157, que lleva `static/js/barra-de-comparacion.js` al desplegarla o plegarla) viajan en campos ocultos. Al marcar o desmarcar, htmx pide la barra (`marcadas_al_ligar` con `volver=bandeja`, ticket #155; sin `hx-on`, que la CSP no admite) con solo la selección (`hx-params`): los tokens no viajan en una dirección. La barra (`compras/_barra_de_comparacion.html`) va en #barra, dentro del formulario: Ligar y Revisar estatus son sus botones y envían, con su `formaction`, las casillas marcadas en ese momento; Ligar lleva el token del registro común y la huella de las cifras al pintar, solo a quien liga (`form`). Enter en una casilla pulsa el primer botón de envío, el oculto: compara, y no liga.{% endcomment %}
   <section class="seccion" aria-labelledby="facturas-por-ligar" data-facturas-por-ligar>
     <div class="seccion__cab">
       <h2 id="facturas-por-ligar">Facturas por ligar de {{ pedido.proveedor.nombre }} <span class="seccion__cuenta">{{ por_ligar|length }}</span></h2>
     </div>
     {% if por_ligar %}
-      <form method="post" action="{% url 'compras:comparar_las_marcadas' pedido.pk %}" hx-get="{% url 'compras:marcadas_al_ligar' pedido.pk %}" hx-trigger="change" hx-target="#barra" hx-params="volver,proveedor,marcada,desplegada,resaltada" data-casillas>
+      <form method="post" action="{% url 'compras:comparar_las_marcadas' pedido.pk %}" hx-get="{% url 'compras:marcadas_al_ligar' pedido.pk %}" hx-trigger="change" hx-target="#barra" hx-params="volver,proveedor,marcada,desplegada,resaltada,barra" data-casillas>
         {% csrf_token %}
         {% if form %}{{ form.token }}<input type="hidden" name="huella" value="{{ huella }}">{% endif %}
         <input type="hidden" name="volver" value="bandeja">
         {% if proveedor %}<input type="hidden" name="proveedor" value="{{ proveedor.pk }}">{% endif %}
         {% for pk in desplegadas %}<input type="hidden" name="desplegada" value="{{ pk }}">{% endfor %}
         {% if resaltada %}<input type="hidden" name="resaltada" value="{{ resaltada }}">{% endif %}
+        <input type="hidden" name="barra" value="{% if barra_desplegada %}desplegada{% endif %}" data-barra-desplegada>
         <button type="submit" hidden data-al-pulsar-enter></button>
         <ul class="historial ligar__candidatas bandeja__por-ligar" data-por-ligar>
           {% for candidata in por_ligar %}{% include "compras/_factura_por_ligar.html" %}{% endfor %}
@@ -50,6 +51,7 @@
         </div>
         <div id="barra" aria-live="polite" data-lugar-de-la-barra>{% include "compras/_barra_de_comparacion.html" %}</div>
       </form>
+      <script src="{% static 'js/barra-de-comparacion.js' %}" defer></script>
     {% else %}
       <p class="vacio" data-vacio>Sin facturas por ligar.</p>
     {% endif %}

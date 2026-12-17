@@ -106,6 +106,14 @@ El veredicto (`Veredicto`) sale de las casillas: verde con las tres en coincide,
 distinta y azul en los demás casos; sin la de precio, nunca es verde. No llevan casillas ni
 veredicto el anticipo, el concepto en empate, el concepto sin desglose ni el que no está en el
 pedido: siguen con el texto de su marca. «IVA a otra tasa» sigue como nota y no entra al veredicto.
+Lo que dice el veredicto (`Casillas.texto`, ticket #157): verde, «Coinciden SKU, cantidad y
+precio»; ámbar, las que coinciden y «: no asegura que sea la misma» («Solo coincide el SKU: …»,
+«Coinciden la cantidad y el precio: …»); azul, las que coinciden («Coincide el SKU», «Coinciden el
+SKU y el precio») y lo que le falta a cada casilla para asegurar (`Casilla.falta`): «; el pedido
+no tiene SKU», «; la factura no trae número», «; la cantidad es parcial», «; las cantidades van en
+otra unidad» (lo dicen la cantidad y el precio, una vez), «; no se sabe cuánto queda» o, sin la
+casilla de precio, «; el precio no lo ves». Sin ninguna que coincida, ámbar o azul, «No coincide
+nada: no asegura que sea la misma».
 
 La cifra de orden de una factura: los pesos sin IVA de sus conceptos con pareja, cada uno con tope
 en lo que le dejaron a su línea (o a su grupo) los anteriores, y nunca menos de $0; el concepto sin
@@ -133,6 +141,7 @@ from almacen.unidades import normalizado
 from compras import cuadre
 from compras.insumo_del_pedido import InsumoDelPedido, lineas_de_varios
 from compras.models import Comprobante, Pedido, SituacionDeLaFactura, TipoDeComprobante
+from cuentas.listas import en_lista
 from cuentas.pesos import pesos
 
 CERO = Decimal(0)
@@ -233,12 +242,14 @@ class Veredicto(enum.Enum):
 @dataclass(frozen=True)
 class Casilla:
     """Un dato de un concepto contra su línea (o su grupo): su estado, el valor del concepto, el de
-    la línea y lo que dice."""
+    la línea y lo que dice. `falta`: lo que le falta para asegurar, que dice el veredicto azul
+    («el pedido no tiene SKU», «la cantidad es parcial»…); vacío si coincide o es distinta."""
 
     estado: Estado
     del_concepto: str
     de_la_linea: str
     texto: str
+    falta: str = ""
 
 
 @dataclass(frozen=True)
@@ -259,6 +270,30 @@ class Casillas:
         if any(c.estado == Estado.DISTINTO for c in casillas):
             return Veredicto.AMBAR
         return Veredicto.AZUL
+
+    @property
+    def texto(self) -> str:
+        """Lo que dice su veredicto: «Coinciden SKU, cantidad y precio», «Solo coincide el SKU: no
+        asegura que sea la misma», «Coinciden el SKU y el precio; la cantidad es parcial»."""
+        veredicto = self.veredicto
+        if veredicto == Veredicto.VERDE:
+            return "Coinciden SKU, cantidad y precio"
+        casillas = {"el SKU": self.sku, "la cantidad": self.cantidad, "el precio": self.precio}
+        coinciden = [
+            nombre
+            for nombre, casilla in casillas.items()
+            if casilla is not None and casilla.estado == Estado.COINCIDE
+        ]
+        if not coinciden:
+            return _NO_COINCIDE_NADA
+        if veredicto == Veredicto.AMBAR:
+            solo = "Solo coincide " if len(coinciden) == 1 else "Coinciden "
+            return f"{solo}{en_lista(coinciden)}: no asegura que sea la misma"
+        uno = "Coincide " if len(coinciden) == 1 else "Coinciden "
+        falta = [c.falta for c in casillas.values() if c is not None and c.falta]
+        if self.precio is None:
+            falta.append(_SIN_VER_EL_PRECIO)
+        return uno + en_lista(coinciden) + "".join(f"; {f}" for f in dict.fromkeys(falta))
 
 
 # Las unidades seguras.
@@ -1097,6 +1132,12 @@ def _en_orden(marcas: Iterable[Marca]) -> tuple[Marca, ...]:
 _SIN_SKU = "el pedido no tiene SKU"
 _SIN_NUMERO = "la factura no trae número"
 _NO_SE_SABE = "no se sabe cuánto queda"
+# Lo que le falta a una casilla para asegurar, en el veredicto azul.
+_PARCIAL = "la cantidad es parcial"
+_EN_OTRA_UNIDAD = "las cantidades van en otra unidad"
+_SIN_VER_EL_PRECIO = "el precio no lo ves"
+# El veredicto sin ninguna casilla que coincida, ámbar o azul.
+_NO_COINCIDE_NADA = "No coincide nada: no asegura que sea la misma"
 
 
 def _casillas(
@@ -1124,7 +1165,8 @@ def _casilla_de_sku(concepto: ConceptoComparado, lineas: list[_Linea]) -> Casill
         estado, texto = Estado.SIN_DATO, _SIN_NUMERO
     else:
         estado, texto = Estado.COINCIDE, f"el mismo ({de_la_linea})"
-    return Casilla(estado, concepto.numero, de_la_linea, texto)
+    falta = texto if estado == Estado.SIN_DATO else ""
+    return Casilla(estado, concepto.numero, de_la_linea, texto, falta)
 
 
 def _casillas_de_cantidad(
@@ -1137,7 +1179,7 @@ def _casillas_de_cantidad(
     de_la_linea = _cuanto(quedaba, unidad)
     if any(linea.no_se_sabe for linea in lineas):
         return {
-            c: Casilla(Estado.PARCIAL, _cuanto(c.cantidad, c.unidad), "", _NO_SE_SABE)
+            c: Casilla(Estado.PARCIAL, _cuanto(c.cantidad, c.unidad), "", _NO_SE_SABE, _NO_SE_SABE)
             for c in suyos
         }
     seguros = [c for c in suyos if c._conversion is not None]
@@ -1153,9 +1195,11 @@ def _casillas_de_cantidad(
                 del_concepto,
                 de_la_linea,
                 f"dos cantidades ({del_concepto} contra {de_la_linea})",
+                _EN_OTRA_UNIDAD,
             )
         else:
-            casillas[concepto] = Casilla(estado, del_concepto, de_la_linea, juicio)
+            falta = _PARCIAL if estado == Estado.PARCIAL else ""
+            casillas[concepto] = Casilla(estado, del_concepto, de_la_linea, juicio, falta)
     return casillas
 
 
@@ -1188,6 +1232,7 @@ def _casilla_de_precio(concepto: ConceptoComparado, lineas: list[_Linea]) -> Cas
             del_concepto,
             de_la_linea,
             f"en otra unidad ({del_concepto} contra {de_la_linea})",
+            _EN_OTRA_UNIDAD,
         )
     del_concepto = pesos(concepto._conversion.precio(concepto.precio))
     de_la_linea = pesos(_precio_de_la_linea(concepto, lineas))

@@ -11,8 +11,10 @@ no desliga: enlaza a la pantalla «Ligar facturas al pedido» de su pedido, a qu
 de su folio, y el pedido elegido (`?pedido=`), con su encabezado compacto, sus facturas por ligar
 (las candidatas de hoy en el orden de hoy, de corrido, cada una con su casilla y «Ver sus
 conceptos») y sus ligadas (`_lado_derecho`). La selección (`marcada`, `desplegada` y
-`resaltada`) va en la dirección; sin JavaScript, «Comparar las marcadas» vuelve a la pestaña con
-ella. Lo abre quien abre la bandeja y «Ligar facturas al pedido» en la obra del
+`resaltada`, y `barra=desplegada` con la barra desplegada) va en la dirección; sin JavaScript,
+«Comparar las marcadas» vuelve a la pestaña con ella. La barra de lo marcado (`_barra`) lleva,
+desplegada, los pares de la comparación por línea de las marcadas juntas
+(`tabla_de_la_comparacion.pares`). Lo abre quien abre la bandeja y «Ligar facturas al pedido» en la obra del
 pedido; lo usa completo quien liga ahí, y los demás, para comparar, sin Desligar. Uno de otra
 empresa, que no está emitido ni cerrado o que quien mira no ve, 404. Desligar desde ahí vuelve a
 la pestaña, con el pedido elegido.
@@ -102,6 +104,7 @@ from django.views.decorators.http import require_POST
 
 from compras import (
     acceso,
+    comparacion_por_linea,
     cuadre,
     facturas,
     lo_marcado,
@@ -387,8 +390,14 @@ def _facturas_por_ligar(
         ],
         "desplegadas": [f.pk for f in candidatas if f.pk in seleccion.desplegadas],
         "resaltada": resaltada,
+        "barra_desplegada": seleccion.barra_desplegada,
         "barra": _barra(
-            pedido, en_pantalla, del_cuadre, tuvo_recepciones=tuvo_recepciones, liga=liga
+            pedido,
+            en_pantalla,
+            del_cuadre,
+            tuvo_recepciones=tuvo_recepciones,
+            liga=liga,
+            ve_costos=del_cuadre is not None,
         ),
     }
 
@@ -414,15 +423,20 @@ def _alternar(
 
 @dataclass(frozen=True)
 class _Barra:
-    """La barra plegada de la pestaña (ticket #155), con al menos una marcada que se liga: cuántas
+    """La barra de la pestaña (tickets #155 y #157), con al menos una marcada que se liga: cuántas
     son y, a quien ve costos en la obra del pedido, cómo dejarían el pedido (`marcado`,
     `lo_marcado.LoMarcado`; None a los demás). A quien liga (`liga`), Ligar, con las marcadas
-    con que se pintó (`del_boton`), y Revisar estatus."""
+    con que se pintó (`del_boton`), y Revisar estatus. Desplegada (`desplegada`, si la selección
+    la llevaba así), los pares de la comparación de las marcadas que se ligan, juntas
+    (`tabla_de_la_comparacion.Pares`), y el pie del pedido, solo a quien ve costos (`pie`)."""
 
     cuantas: int
     marcado: lo_marcado.LoMarcado | None
     liga: bool
     del_boton: str
+    desplegada: bool
+    pares: tabla_de_la_comparacion.Pares
+    pie: "_Pie | None"
 
 
 def _barra(
@@ -432,20 +446,30 @@ def _barra(
     *,
     tuvo_recepciones: bool,
     liga: bool,
+    ve_costos: bool,
 ) -> _Barra | None:
     """La barra de lo marcado en `en_pantalla` (None si ninguna marcada se liga: no sale), con lo
-    recibido del cuadre (`del_cuadre`, solo de quien ve costos) y si el pedido tuvo recepciones.
-    La marcada que ya no se liga no cuenta (`_SeleccionEnPantalla.se_ligan`). Las consultas de
-    `lo_marcado.de`, sean cuantas sean las marcadas."""
-    if not en_pantalla.se_ligan:
+    recibido del cuadre (`del_cuadre`, solo de quien ve costos) y si el pedido tuvo recepciones,
+    y los pares de la comparación de las marcadas juntas, para quien ve costos en la obra del
+    pedido (`ve_costos`) o no. La marcada que ya no se liga no cuenta
+    (`_SeleccionEnPantalla.se_ligan`): ni en la suma ni en los pares. Las consultas de
+    `lo_marcado.de` y de `comparacion_por_linea.de`, sean cuantas sean las marcadas."""
+    se_ligan = en_pantalla.se_ligan
+    if not se_ligan:
         return None
+    comparacion = comparacion_por_linea.de(pedido, se_ligan, ve_costos=ve_costos)
     return _Barra(
-        cuantas=len(en_pantalla.se_ligan),
+        cuantas=len(se_ligan),
         marcado=_lo_marcado(pedido, en_pantalla, del_cuadre, tuvo_recepciones=tuvo_recepciones)
         if del_cuadre is not None
         else None,
         liga=liga,
         del_boton=en_pantalla.del_boton,
+        desplegada=en_pantalla.seleccion.barra_desplegada,
+        pares=tabla_de_la_comparacion.pares(comparacion, ve_costos=ve_costos),
+        pie=_Pie(pedido.subtotal, pedido.iva, pedido.total, pedido.ajuste_de_iva_que_le_toca)
+        if ve_costos
+        else None,
     )
 
 
@@ -453,9 +477,13 @@ def _pares_en_la_pestana(
     candidatas: Iterable[Comprobante], seleccion: "_Seleccion", resaltada: int | None
 ) -> list[tuple[str, object]]:
     """Los pares de la selección en la dirección de la pestaña: las marcadas y las desplegadas
-    (solo de `candidatas`, en su orden) y la resaltada."""
+    (solo de `candidatas`, en su orden), la resaltada y si la barra va desplegada."""
     pares = seleccion.pares(candidatas)
-    return [*pares, ("resaltada", resaltada)] if resaltada is not None else pares
+    if resaltada is not None:
+        pares.append(("resaltada", resaltada))
+    if seleccion.barra_desplegada:
+        pares.append(("barra", BARRA_DESPLEGADA))
+    return pares
 
 
 def _a_la_pestana(pedido: Pedido, factura: Comprobante, proveedor: Proveedor | None) -> str:
@@ -486,16 +514,22 @@ def _en_la_pestana(
     return url + _con_el_proveedor(proveedor) + (f"&{seleccion}" if seleccion else "") + f"#{ancla}"
 
 
+# Lo que lleva la selección de la pestaña con la barra desplegada (`?barra=desplegada`).
+BARRA_DESPLEGADA = "desplegada"
+
+
 @dataclass(frozen=True)
 class _Seleccion:
     """La selección de la pantalla de ligar, como viaja en la dirección y en el formulario de las
     casillas: las marcadas y las desplegadas (`marcada` y `desplegada`, cada una repetida por
     factura: sus pk) y si se pidieron todas las líneas a la vista (`lineas=todas`, «Ver las N
-    líneas del pedido»)."""
+    líneas del pedido»). En la pestaña, también si la barra va desplegada (`barra=desplegada`,
+    ticket #157), que solo lleva su dirección (`_pares_en_la_pestana`)."""
 
     marcadas: frozenset[int] = frozenset()
     desplegadas: frozenset[int] = frozenset()
     todas: bool = False
+    barra_desplegada: bool = False
 
     @classmethod
     def enviada(cls, enviado) -> "_Seleccion":
@@ -505,6 +539,7 @@ class _Seleccion:
             frozenset(enviados.enteros(enviado.getlist("marcada"))),
             frozenset(enviados.enteros(enviado.getlist("desplegada"))),
             enviado.get("lineas") == "todas",
+            enviado.get("barra") == BARRA_DESPLEGADA,
         )
 
     def alternando(self, pk: int) -> "_Seleccion":
@@ -1012,6 +1047,7 @@ def _barra_en_la_pestana(request, pk):
         del_cuadre,
         tuvo_recepciones=pedido.recepciones.exists() if ve_costos else False,
         liga=acceso.LIGAR_AL_PEDIDO.edita(quien, obra),
+        ve_costos=ve_costos,
     )
     respuesta = render(
         request,

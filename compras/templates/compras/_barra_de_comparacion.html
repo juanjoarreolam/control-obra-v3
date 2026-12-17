@@ -1,4 +1,4 @@
-{% load de_la_pantalla %}{% comment %}La barra plegada de «Pedidos por facturar» (ticket #155, `views_facturas._Barra` en `barra`): sale con la primera marcada que se liga y se va con la última. Flota fija al pie, del ancho del panel, también en la ventana baja (DESIGN.md, «Barra de comparación»). Pinta lo que da `lo_marcado` (`barra.marcado`, solo a quien ve costos en la obra del pedido): la falta por facturar con lo marcado; en tenue, cuántas van marcadas con su suma con IVA, los egresos que empezarían a restar y cómo quedan contra lo recibido; y el egreso que empezaría a restar si se liga también otra sin marcar. Sin los montos, solo cuántas van marcadas. Los botones, solo a quien liga: Revisar estatus y Ligar, con el texto de hoy, que envían el formulario de las casillas, donde va la barra, a sus acciones de hoy. En el celular, dos renglones: la falta y Ligar. La pinta la pestaña y la respuesta parcial de las casillas (`compras/_barra_al_marcar.html`); el navegador no calcula nada.{% endcomment %}{% if barra %}
+{% load de_la_pantalla %}{% comment %}La barra de «Pedidos por facturar» (tickets #155 y #157, `views_facturas._Barra` en `barra`): sale con la primera marcada que se liga y se va con la última. Flota fija al pie, del ancho del panel, también en la ventana baja (DESIGN.md, «Barra de comparación»). Pinta lo que da `lo_marcado` (`barra.marcado`, solo a quien ve costos en la obra del pedido): la falta por facturar con lo marcado; en tenue, cuántas van marcadas con su suma con IVA, los egresos que empezarían a restar y cómo quedan contra lo recibido; y el egreso que empezaría a restar si se liga también otra sin marcar. Sin los montos, solo cuántas van marcadas. «Ver comparación», a todos: un elemento que abre solo, también sin JavaScript, y despliega la barra hacia arriba, hasta el 70 % del alto de la ventana, con los pares de las marcadas (`compras/_pares_de_la_barra.html`); va abierto si la selección lo llevaba así (`barra.desplegada`, `barra=desplegada`), y `static/js/barra-de-comparacion.js` lleva su estado al campo `barra` del formulario y a la dirección. Los botones, solo a quien liga: Revisar estatus y Ligar, con el texto de hoy, que envían el formulario de las casillas, donde va la barra, a sus acciones de hoy. En el celular, dos renglones: la falta, y «Ver comparación» con Ligar. La pinta la pestaña y la respuesta parcial de las casillas (`compras/_barra_al_marcar.html`); el navegador no calcula nada.{% endcomment %}{% if barra %}
   <div class="barra-comparar" role="region" aria-label="Lo marcado" data-barra>
     <div class="barra-comparar__suma">
       {% with m=barra.marcado %}
@@ -12,11 +12,15 @@
         {% if not barra.liga %}<p class="tenue" data-solo-compara>Solo lectura: comparas, no ligas</p>{% endif %}
       {% endwith %}
     </div>
-    {% if barra.liga %}
-      <div class="barra-comparar__acciones">
+    <div class="barra-comparar__acciones">
+      <details class="barra-comparar__comparacion" data-comparacion{% if barra.desplegada %} open{% endif %}>
+        <summary class="boton{% if barra.liga %} boton--secundario{% endif %}" data-ver-comparacion><span class="barra-comparar__ver">Ver comparación ▲</span><span class="barra-comparar__ocultar">Ocultar comparación ▼</span></summary>
+        {% include "compras/_pares_de_la_barra.html" %}
+      </details>
+      {% if barra.liga %}
         <button type="submit" class="boton boton--secundario" formaction="{% url 'compras:revisar_estatus_de_las_marcadas' pedido.pk %}" data-revisar-marcadas>Revisar estatus</button>
         <button type="submit" class="boton" formaction="{% url 'compras:ligar_facturas' pedido.pk %}" name="del_boton" value="{{ barra.del_boton }}" data-ligar-marcadas>{{ barra.marcado.boton }}</button>
-      </div>
-    {% endif %}
+      {% endif %}
+    </div>
   </div>
 {% endif %}
