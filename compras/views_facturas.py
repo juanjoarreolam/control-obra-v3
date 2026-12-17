@@ -30,16 +30,18 @@ cómo quedaría la falta por facturar si se ligara sola, con los egresos que emp
 («Con esta factura»: `facturas.con_cada_una`), y las candidatas van de la que la deja más cerca de
 cero a la más lejana (`facturas.por_cercania`); a los demás, de la más antigua a la más reciente.
 Las de otra moneda van al final. La selección viaja en la dirección: `marcada` y `desplegada`,
-cada una repetida por factura; las que no son candidatas se ignoran. Quien liga liga las marcadas
-de un golpe (`facturas.ligar_varias`): el formulario lleva la selección, la huella de las cifras que
-se leyó al pintar y el token del registro común de formularios ya enviados (`cuentas.doble_envio`,
-ADR 0032), así que su segundo envío no liga nada y vuelve a la pantalla con el mensaje. Si no se
-liga ninguna, la pantalla se repinta, con las cifras de ahora, la selección y el motivo de cada
-factura; una marcada que ya no está disponible no dice cuál era. Desligar vive aquí: cada
-ligada, también la que ya no cuenta, lleva su Desligar a quien liga, con el aviso de lo que movería
-(`facturas.al_desligar`, «con lo pagado al» momento en que se pintó), y vuelve aquí con lo que
-quedó; no se protege contra el doble envío (ADR 0032): el segundo dice que ya no está ligada a
-este pedido.
+cada una repetida por factura; las que no son candidatas se ignoran, salvo la marcada que ya no se
+liga (el SAT la reportó cancelada), que se queda con su motivo y sin leyenda. Quien liga liga las
+marcadas de un golpe (`facturas.ligar_varias`): el formulario lleva la selección, la huella de las
+cifras que se leyó al pintar y el token del registro común de formularios ya enviados
+(`cuentas.doble_envio`, ADR 0032), así que su segundo envío no liga nada y vuelve a la pantalla con
+el mensaje. Si no se liga ninguna, la pantalla se repinta, con las cifras de ahora, la selección
+y el motivo de cada factura; una marcada que ya no está disponible no dice cuál era. Desligar vive
+aquí: cada ligada, también la que ya no cuenta, lleva su Desligar a quien liga, con el aviso de lo
+que movería (`facturas.al_desligar`, «con lo pagado al» momento en que se pintó), y vuelve aquí con
+lo que quedó; no se protege contra el doble envío (ADR 0032): el segundo dice que ya no está ligada
+a este pedido. «Revisar estatus de las marcadas» lo pulsa quien liga en la obra del pedido: consulta
+al SAT sin transacción, candados ni turno, y vuelve a la pantalla con la selección.
 
 La entrada del script (ADR 0025) sube como «Subir facturas», sin sesión: con el token en la
 cabecera `Authorization: Bearer …`, y contesta en JSON. Un envío sin archivos es la pregunta del
@@ -162,6 +164,7 @@ class _Candidata:
     alternar: str
     # Su leyenda «Con esta factura», solo en pesos y a quien ve costos en la obra del pedido.
     con_esta: facturas.ConEstaFactura | None
+    ya_no_se_liga: str  # por qué la marcada ya no se liga (`facturas.ya_no_se_liga`), o ""
     sustituye: str = ""
 
 
@@ -365,12 +368,16 @@ def _pantalla_de_ligar(
     quien = request.user
     obra = pedido.obra
     ve_costos = puede(quien, Accion.VER_COSTOS, obra)
-    candidatas = facturas.candidatas(quien, pedido)
+    # Las que no son candidatas no se pintan ni viajan en las ligas: solo se recorren candidatas.
+    # La marcada que ya no se liga (el SAT la reportó cancelada) se queda, con su motivo.
+    # Tras un rechazo de ligar, la marcada que ya no está disponible se va sin decir cuál era.
+    candidatas = facturas.candidatas(quien, pedido, marcadas if rechazo is None else ())
     # La leyenda y la cercanía salen de la falta por facturar, un monto del pedido: solo a quien
     # ve costos en su obra. A los demás, por antigüedad.
     con_cada_una = facturas.con_cada_una(pedido, candidatas) if ve_costos else {}
     if ve_costos:
         candidatas = facturas.por_cercania(candidatas, con_cada_una)
+    ya_no_se_liga = {f.pk: facturas.ya_no_se_liga(f) for f in candidatas}
     del_cuadre = cuadre.de(pedido) if ve_costos else None
     del_pedido = lineas_de_varios([pedido])[pedido.pk]
     ligadas = del_cuadre.facturas if del_cuadre else cuadre.ligadas(pedido)
@@ -401,7 +408,9 @@ def _pantalla_de_ligar(
                 alternar=_con_la_seleccion(
                     pedido, candidatas, marcadas, desplegadas.symmetric_difference({f.pk})
                 ),
-                con_esta=con_cada_una.get(f.pk),
+                # La que ya no se liga no dice cómo quedaría si se ligara: dice por qué no.
+                con_esta=None if ya_no_se_liga[f.pk] else con_cada_una.get(f.pk),
+                ya_no_se_liga=ya_no_se_liga[f.pk],
                 sustituye=_en_lista(sustituye.get(f.pk, [])),
             )
             for f in candidatas
@@ -420,7 +429,14 @@ def _pantalla_de_ligar(
         "se_emitio": _se_emitio(pedido) if ve_costos else None,
         "otras_ligadas": _otras_ligadas(quien, pedido),
         # La suma de lo marcado y el botón, solo a quien liga (que ve costos en la obra).
-        "lo_marcado": _lo_marcado(pedido, candidatas, marcadas, del_cuadre) if liga else None,
+        "lo_marcado": _lo_marcado(
+            pedido,
+            [f for f in candidatas if not ya_no_se_liga[f.pk]],
+            marcadas,
+            del_cuadre,
+        )
+        if liga
+        else None,
         "no_se_ligo": [m.texto for m in motivos],
         "form": form,
         # Lo que se leyó de las cifras al pintar: el envío de ligar la lleva. Solo a quien liga,
@@ -484,6 +500,43 @@ def _lo_marcado(
         recibido=del_cuadre.recibido,
         tuvo_recepciones=insumo_del_pedido.lineas_de_varios([pedido])[pedido.pk].tuvo_recepciones,
     )
+
+
+@require_POST
+def revisar_estatus_de_las_marcadas(request, pk):
+    """«Revisar estatus de las marcadas» de la pantalla de ligar: consulta al SAT, al momento, las
+    marcadas (`marcada`, de las candidatas) con su cadena y los egresos que nombran sus filas o su
+    suma (`facturas.revisar_estatus_de_las_marcadas`), y vuelve a la pantalla con la selección
+    (`marcada` y `desplegada`), que se repinta con todo recalculado. Solo arma la lista, consulta,
+    guarda y redirige: la espera al SAT tiene su tope (25 s) dentro del minuto de la petición. Sin
+    transacción, sin candados y sin el turno de los trabajos pesados: esperar al SAT no pesa en
+    memoria. La pulsa quien liga en la obra del pedido; a quien solo la ve, 403."""
+    quien = request.user
+    pedido, _ = _pedido_que_se_liga(quien, pk, envia=True)
+    marcadas = set(enviados.enteros(request.POST.getlist("marcada")))
+    desplegadas = set(enviados.enteros(request.POST.getlist("desplegada")))
+    candidatas = facturas.candidatas(quien, pedido, marcadas)
+    revision = facturas.revisar_estatus_de_las_marcadas(
+        pedido, [f for f in candidatas if f.pk in marcadas]
+    )
+    if revision.comprobantes == 0:
+        messages.info(request, "Marca las facturas cuyo estatus quieres revisar.")
+    elif revision.respondidos == revision.comprobantes:
+        de_cuantos = (
+            "el comprobante"
+            if revision.comprobantes == 1
+            else f"los {revision.comprobantes} comprobantes"
+        )
+        messages.success(request, f"El SAT respondió por {de_cuantos}.")
+    else:
+        messages.error(
+            request,
+            f"El SAT respondió por {revision.respondidos} de los {revision.comprobantes} "
+            "comprobantes: los demás siguen como estaban.",
+        )
+    if revision.cambiaron_las_cifras:
+        messages.warning(request, LAS_CIFRAS_CAMBIARON)
+    return redirect(_con_la_seleccion(pedido, candidatas, marcadas, desplegadas))
 
 
 def _con_la_seleccion(
