@@ -228,15 +228,7 @@ def _pestana_de_pedidos(
     else:
         return contexto
     pedido = _pedido_elegido(quien, pk, empresa)
-    lado = _lado_derecho(
-        quien,
-        pedido,
-        proveedor,
-        _Seleccion.enviada(pedida),
-        resaltada=enviados.entero(pedida.get("resaltada")),
-        al_ligar=al_ligar,
-        pedida=pedida,
-    )
+    lado = _lado_derecho(quien, pedido, proveedor, pedida, al_ligar=al_ligar)
     en_la_lista = any(f.pedido.pk == pedido.pk for f in filas)
     contexto |= lado | {
         "pedido_elegido": pedido,
@@ -278,20 +270,18 @@ def _lado_derecho(
     quien,
     pedido: Pedido,
     proveedor: Proveedor | None,
-    seleccion: "_Seleccion",
-    *,
-    resaltada: int | None,
-    al_ligar: "_AlLigar | None",
     pedida: Mapping[str, str],
+    *,
+    al_ligar: "_AlLigar | None",
 ) -> dict:
     """Lo que pinta el lado derecho de la pestaña con `pedido` elegido
     (`compras/_pedido_elegido.html`): el lugar del mensaje, el encabezado compacto, lo que tiene
     el pedido (`compras.lo_que_tiene_el_pedido`, que no depende de lo marcado), las facturas
-    por ligar (`_facturas_por_ligar`, con `seleccion` y `resaltada`, y la barra plegada o
-    desplegada como diga `?barra=` en `pedida`, la dirección) y las ligadas. Lo abre quien abre
-    la bandeja y, en la obra del pedido, `acceso.LIGAR_AL_PEDIDO`; desliga (`desliga`) solo quien
-    liga en ella. Los montos del pedido (`cuadre`, `se_emitio`) solo
-    llegan a quien ve costos en su obra; las ligadas, con sus importes, a todos los que lo abren.
+    por ligar (`_facturas_por_ligar`, con la selección, la resaltada y la barra plegada o
+    desplegada que dice `pedida`, la dirección) y las ligadas. Lo abre quien abre la bandeja y,
+    en la obra del pedido, `acceso.LIGAR_AL_PEDIDO`; desliga (`desliga`) solo quien liga en
+    ella. Los montos del pedido (`cuadre`, `se_emitio`) solo llegan a quien ve costos en su
+    obra; las ligadas, con sus importes, a todos los que lo abren.
     Las otras ligadas del proveedor enlazan a su pedido en la pestaña, con el filtro de
     `proveedor`. Tras un rechazo de ligar desde la barra (`al_ligar`), el formulario con su
     token y sus errores, y el motivo de cada factura. Con el «Tomar … como SKU» que se pulsó en
@@ -306,6 +296,7 @@ def _lado_derecho(
     # El aviso de lo que mueve desligar cada una, solo a quien desliga (liga ya incluye ver
     # costos): «con lo pagado al» momento en que se pinta.
     al_desligar = facturas.al_desligar(pedido, ligadas) if liga else {}
+    seleccion = _Seleccion.enviada(pedida)
     candidatas = facturas.en_el_orden_del_pedido(
         pedido, facturas.candidatas(quien, pedido, seleccion.marcadas), con_la_falta=ve_costos
     )
@@ -337,7 +328,7 @@ def _lado_derecho(
         pedido,
         proveedor,
         en_pantalla,
-        resaltada=resaltada,
+        resaltada=enviados.entero(pedida.get("resaltada")),
         del_cuadre=del_cuadre,
         comparacion=de_las_marcadas,
         liga=liga,
@@ -416,8 +407,7 @@ def _facturas_por_ligar(
         if liga
         else None,
     )
-    # «Ver sus conceptos» deja la barra como va: desplegada, si sale y va desplegada.
-    va_desplegada = barra is not None and barra.desplegada
+    va_desplegada = _va_desplegada(barra)
     return {
         "por_ligar": [
             _PorLigar(
@@ -497,6 +487,12 @@ _DESPLEGADA = "desplegada"
 def _barra_desplegada(enviado) -> bool:
     """Si lo que llegó (la dirección o un envío) dice que la barra iba desplegada."""
     return enviado.get("barra") == _DESPLEGADA
+
+
+def _va_desplegada(barra: _Barra | None) -> bool:
+    """Si la barra sale y va desplegada: así la llevan cada «Ver sus conceptos», en la pestaña y en
+    la respuesta parcial, y la dirección que deja la respuesta parcial. Sin barra, nada la lleva."""
+    return barra is not None and barra.desplegada
 
 
 def _barra(
@@ -981,9 +977,7 @@ def marcadas_al_ligar(request, pk):
         if liga
         else None,
     )
-    # La dirección que deja y cada «Ver sus conceptos» llevan la barra como va: desplegada, si sale
-    # y va desplegada.
-    va_desplegada = barra is not None and barra.desplegada
+    va_desplegada = _va_desplegada(barra)
     respuesta = render(
         request,
         "compras/_barra_al_marcar.html",
