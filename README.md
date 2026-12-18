@@ -640,10 +640,9 @@ por ligar, ligadas, no son de pedido, y egresos y complementos de pago. La prime
 pestaña pedida (la liga del menú y el selector de empresas llevan ahí), es de pedidos y no de
 comprobantes (`bandeja.pedidos_por_facturar`): los emitidos o cerrados de la empresa, de las obras
 donde quien mira liga (de todas, el administrador), con más de $1 por facturar y alguna factura
-candidata; cada uno con su obra, su falta por facturar (solo a quien ve costos en su obra) y
-«M se parecen · N candidatas» (M, por la comparación por línea, sin las de otra moneda), del de
-más candidatas que se parecen al de menos y, entre iguales, del más antiguo; cada renglón lleva a
-«Ligar facturas al pedido». Los regresos a «Por ligar» la nombran. Cada comprobante lo ve quien liga en alguna obra
+candidata, por el número del folio; cada uno con su obra y su falta por facturar (solo a quien ve
+costos en su obra). Cada renglón elige el pedido, que sale a la derecha: ahí se liga (ver «Ligar
+facturas a un pedido»). Los regresos a «Por ligar» la nombran. Cada comprobante lo ve quien liga en alguna obra
 donde esa empresa le emitió un pedido a su proveedor (también si después se cerró o se canceló;
 no uno por autorizar ni rechazado), y el administrador los ve todos (`bandeja.visibles`; ADR 0002,
 enmienda del 2026-12-15). Lo que quien mira no ve no sale ni cuenta en ninguna pestaña, empresa ni
@@ -668,8 +667,8 @@ estatus si no es vigente y, si está por ligar, los pedidos que se le proponen.
   hay; seguir el enlace no liga nada. Marcar «no es de pedido» avanza a la siguiente que espera, sin pasar por las canceladas
   ni las sustituidas; «Saltar» pasa a ella sin decidir y, si no queda otra que espere, no aparece.
 - **Ligar desde la barra** de «Pedidos por facturar» (ticket #156): las marcadas del pedido elegido
-  se ligan como en «Ligar facturas al pedido» (todas o ninguna, con la huella de las cifras y
-  protegido contra el doble envío, ADR 0032), y se vuelve a la pestaña con el mismo pedido
+  se ligan de un golpe (todas o ninguna, con la huella de las cifras y protegido contra el doble
+  envío, ADR 0032), y se vuelve a la pestaña con el mismo pedido
   elegido, el mensaje en su lado derecho y sin la barra; si se rechaza, la pestaña se pinta otra
   vez con la selección, la barra y el motivo de cada factura; el segundo envío vuelve a ella con el
   aviso. «Revisar estatus» vuelve con la selección y con la barra plegada o desplegada
@@ -685,34 +684,37 @@ estatus si no es vigente y, si está por ligar, los pedidos que se le proponen.
 - **No es de pedido** (`facturas.marcar`), sin motivo, quien liga en alguna obra; **Regresar a
   por ligar** una marcada, igual. Cada acción guarda quién y cuándo, y queda en el historial de
   cambios. En «Ligadas», el pedido y su obra solo los ve quien abre los pedidos de esa obra; la
-  bandeja ya no desliga: cada ligada enlaza a la pantalla «Ligar facturas al pedido» de su pedido,
-  donde se desliga, a quien la abre.
+  bandeja ya no desliga: cada ligada enlaza a su pedido elegido en «Pedidos por facturar», donde
+  se desliga, a quien lo abre ahí.
 - La que sustituye (04) a una ligada **se liga sola** al subirse, con las mismas reglas que a mano.
 - Los egresos y complementos de pago dicen qué facturas relacionan, si el egreso resta de un
   pedido y su estatus si no es vigente.
 
-**Ligar facturas al pedido** (`compras:ligar_facturas`, spec #129, ADR 0034). Se llega desde el
-pedido y sus pagos (el atajo «Ligar facturas (N por ligar)» de su cuadre) y desde la bandeja. La
-abre quien liga en la obra del pedido, quien ve su cuadre o quien sube facturas
+**Ligar facturas a un pedido** (spec #150, ADR 0034) se hace en «Pedidos por facturar», con el
+pedido elegido. Se llega también desde el pedido y sus pagos (el atajo «Ligar facturas (N por
+ligar)» de su cuadre), desde «Ligadas» y desde la tabla «Pedidos a {proveedor}». La dirección de la
+pantalla vieja «Ligar facturas al pedido» (`/pedidos/<pk>/facturas/`, `compras:ligar_facturas`)
+lleva a la pestaña con el pedido elegido y la selección que traía; a quien no abre la bandeja
+(contabilidad, Dirección) le contesta como ella, y sigue viendo las facturas del pedido en su
+cuadre. El pedido elegido lo abre quien abre la bandeja y el pedido en su obra
 (`acceso.LIGAR_AL_PEDIDO`); solo quien liga (edita pedidos y ve costos ahí) liga, desliga y toma
-un SKU. Muestra el pedido con su falta por facturar y cómo queda contra lo recibido, sus ligadas
-(también las que ya no cuentan), cada una con **Desligar** y el aviso, con cifras, de cómo quedaría
-lo pagado (`facturas.al_desligar`), y sus candidatas (`facturas.candidatas`) en tres tramos: las
-que se parecen a alguna línea del pedido y las que no, por lo bien que le quedan
-(`facturas.clave_de_orden`), y las de otra moneda, por antigüedad. A quien ve costos, cada fila en
-pesos le dice cómo quedaría el pedido con ella sola («igual», «parcial: faltarían $X» o «rebasa
-por $X», a un peso: `cuadre.como_queda`) y, si otro pedido le queda mejor, «También encaja en…».
-Las marcadas se suman (`compras/lo_marcado.py`) y se comparan juntas línea por línea
-(`compras/comparacion_por_linea.py`, pintada por `compras/tabla_de_la_comparacion.py`): de cada
-línea, lo ya facturado, lo de esta factura y lo que queda; a una línea sin SKU se le ofrece «Tomar …
+un SKU. Muestra el pedido con su falta por facturar y cómo queda contra lo recibido, lo que tiene
+el pedido, sus facturas por ligar (`facturas.candidatas`) en una sola lista
+(`facturas.en_el_orden_del_pedido`: primero las que se parecen a alguna línea, por los pesos que
+emparejan y, a quien ve costos, por lo cerca de cero que dejan la falta por facturar; luego las que
+no; al final las de otra moneda, por antigüedad) y sus ligadas (también las que ya no cuentan),
+cada una con **Desligar** y el aviso, con cifras, de cómo quedaría lo pagado
+(`facturas.al_desligar`). Al marcar sale la barra: las marcadas se suman (`compras/lo_marcado.py`)
+y, desplegada, se comparan juntas línea por línea (`compras/comparacion_por_linea.py`, en los
+pares que arma `compras/tabla_de_la_comparacion.py`); a una línea sin SKU se le ofrece «Tomar …
 como SKU» con el número de identificación de un concepto (`compras/tomar_el_sku.py`). Las
 marcadas se ligan de un golpe, todas o ninguna (`facturas.ligar_varias`), con la huella de las
-cifras que se leyeron al pintar: si cambiaron, o si alguna ya no se liga, se rechaza y la pantalla
-se repinta con las cifras de ahora y el motivo de cada una. El botón de ligar lleva consigo las
+cifras que se leyeron al pintar: si cambiaron, o si alguna ya no se liga, se rechaza y la pestaña
+se pinta con las cifras de ahora y el motivo de cada una. El botón de ligar lleva consigo las
 marcadas con que se pintó y nunca liga otro conjunto: si al pulsarlo las casillas son otras (sin
-JavaScript, o con la suma aún en camino), no se liga ninguna y la pantalla vuelve con la selección
-de ese momento, su suma y su botón. «Revisar estatus de las marcadas»
-consulta al SAT las marcadas, sus cadenas de sustituciones y los egresos que empezarían a restar.
+JavaScript, o con la barra aún en camino), no se liga ninguna y la pestaña vuelve con la selección
+de ese momento. «Revisar estatus de las marcadas» consulta al SAT las marcadas, sus cadenas de
+sustituciones y los egresos que empezarían a restar.
 
 **Cuadre** (`compras.cuadre`). En el pedido y en sus pagos, para quien ve costos en la obra: lo
 pedido, lo recibido, lo facturado y lo pagado, con IVA, lado a lado; sus facturas y egresos con su
@@ -1212,7 +1214,7 @@ avisos.avisar(
 | `obras/` (cont.) | La bandeja de avisos (`obras/avisos.py`) y la ficha de la obra con su residente (el «Contacto en obra» del PDF del pedido) y su semana de la obra (su día de inicio); qué impide cambiar ese día lo registran `programa`, `nomina` y `compras` en `obras/ficha.py`. |
 | `obras/` (cont.) | El % de indirectos de la obra (`obras/indirectos.py`, ADR 0030), de 0 a 100 con dos decimales: lo fija en la casa de la obra quien tiene ahí «Fijar el % de indirectos», y el dominio lo vuelve a preguntar. El total de la bolsa de indirectos, que pide el presupuesto, le llega a la casa de la obra por `config/navegacion.py`. |
 | `presupuesto/` | Presupuestos publicados, lotes y partidas de control. El costo de Opus de cada insumo en la versión vigente de un presupuesto, leído del archivo con que se publicó (`presupuesto/costos_de_opus.py`), es el que congela cada renglón de pedido. El tipo de cada presupuesto (vivienda o urbanización, spec #525): `presupuesto/tipo_de_presupuesto.py` da la regla del orden en que se listan, su agrupación por tipo y sus rótulos, para esta app y las que los muestran; la lista de los de una obra, ya en ese orden, se pide a `vigente.lista_de_presupuestos` (`tests/test_un_solo_orden_de_presupuestos.py`). La explosión de insumos con opciones (spec #515): `presupuesto/explosion.py` es el único lugar que la filtra por tipo de recurso, la divide (por partida de Opus, por concepto o por partida de control) y la suma, de un renglón o de la obra, con la mano de obra a salario base, a salario real o a ambos; la pantalla, su Excel (`presupuesto/excel_de_la_explosion.py`, sobre la hoja común de los Excel, `presupuesto/hoja_de_excel.py`, que también usa `reportes`) y su hoja de impresión sin menú, que el navegador imprime o guarda como PDF, leen de ahí. Lo que se le dice al usuario cuando a una versión le falta el salario base de su mano de obra (se publicó antes de que el importador leyera salarios, o a tal categoría le falta en Opus) está escrito una vez, en `presupuesto/notas.py`: de ahí lo toman la explosión, su Excel, la revisión antes de publicar, Pagado contra ganado y, en un destajo cuyo importe de Opus va a salario real, el detalle del contrato y la pantalla de su renglón. Qué presupuestos mandan la mano de obra de la obra a salario real lo dice una sola regla, `vigente.les_falta_el_salario_base`, que leen la explosión de la obra, el valor ganado de mano de obra y el importe de Opus del alcance de un destajo. También ahí, la mano de obra con más de un salario base para la misma clave (spec #725): el aviso y sus pesos, que leen la revisión antes de publicar (`presupuesto/templatetags/varios_salarios.py`) y el importador. Si la obra tiene abierto su saldo inicial de avance, para que la revisión avise de la partida de la rama modelo que quedará fuera de los lotes, lo registra `avance` en `presupuesto/publicacion.py` (`registrar_saldo_inicial_abierto`). La medida del avance de cada partida de control en su lote (su total y su unidad, ADR 0031) la da `vigente.medidas`, y el nombre corto con que la hoja de avance la lista, `presupuesto/nombre_abreviado.py`. El importe de Opus de toda la obra, la suma de sus conceptos en los presupuestos vigentes con la bolsa de la obra o sin ella, lo da `vigente.importe_de_opus`: lo leen el reporte de costo y la bolsa de indirectos. Al publicar una versión, `presupuesto/avisos.py` avisa a quien elige las partidas de control en la obra lo que la versión le deja (cuántas partidas de control pendientes y conceptos sin partida; en la versión base, que elija sus partidas), en la bandeja de `obras/avisos.py`. |
-| `compras/` | Requisiciones (sin enviar y enviadas, leídas por insumo en `compras/por_insumo.py`, y las celdas de «Agregar por insumo» en `compras/captura_por_insumo.py`), saldo por requisitar, bolsa de la obra y artículos de indirectos (los que se piden a la bolsa de indirectos, con la misma numeración y la marca de su bolsa, `BolsaDelArticulo`, y no cuentan en la bolsa de la obra), proveedores, cotizaciones, compras previas, empresas (su logo, reducido para el PDF en `compras/imagenes.py`), la firma de autorización de cada obra (`compras/firmas_de_autorizacion.py`), pedidos (leídos por insumo en `compras/insumo_del_pedido.py`, con el reparto en orden y la división del excedente del pedido en proporción de `compras/reparto.py` y lo que dirección lee al autorizarlos en `compras/autorizacion_del_pedido.py`), el SKU del proveedor que el pedido recuerda por proveedor, clave de insumo y unidad para el siguiente (`compras/skus.py`, spec #86), recepciones (lo recibido por insumo en `compras/recibido_por_insumo.py`; lo que las apps de arriba revisan tras cada recepción lo registran en `compras.recepciones.TRAS_RECIBIR`) y facturas de los proveedores: subirlas, ligarlas y su estatus (`compras/facturas.py`), la bandeja de facturas (`compras/bandeja.py`), el cuadre de cada pedido (`compras/cuadre.py`), la pantalla «Ligar facturas al pedido» con la suma de lo marcado (`compras/lo_marcado.py`), la comparación por línea (`compras/comparacion_por_linea.py`, ADR 0034) y su tabla (`compras/tabla_de_la_comparacion.py`) y «Tomar como SKU» (`compras/tomar_el_sku.py`), y el token del script del SAT (`compras/token_del_script.py`). |
+| `compras/` | Requisiciones (sin enviar y enviadas, leídas por insumo en `compras/por_insumo.py`, y las celdas de «Agregar por insumo» en `compras/captura_por_insumo.py`), saldo por requisitar, bolsa de la obra y artículos de indirectos (los que se piden a la bolsa de indirectos, con la misma numeración y la marca de su bolsa, `BolsaDelArticulo`, y no cuentan en la bolsa de la obra), proveedores, cotizaciones, compras previas, empresas (su logo, reducido para el PDF en `compras/imagenes.py`), la firma de autorización de cada obra (`compras/firmas_de_autorizacion.py`), pedidos (leídos por insumo en `compras/insumo_del_pedido.py`, con el reparto en orden y la división del excedente del pedido en proporción de `compras/reparto.py` y lo que dirección lee al autorizarlos en `compras/autorizacion_del_pedido.py`), el SKU del proveedor que el pedido recuerda por proveedor, clave de insumo y unidad para el siguiente (`compras/skus.py`, spec #86), recepciones (lo recibido por insumo en `compras/recibido_por_insumo.py`; lo que las apps de arriba revisan tras cada recepción lo registran en `compras.recepciones.TRAS_RECIBIR`) y facturas de los proveedores: subirlas, ligarlas y su estatus (`compras/facturas.py`), la bandeja de facturas (`compras/bandeja.py`), el cuadre de cada pedido (`compras/cuadre.py`), ligar desde «Pedidos por facturar», con la suma de lo marcado (`compras/lo_marcado.py`), la comparación por línea (`compras/comparacion_por_linea.py`, ADR 0034) y los pares de su barra (`compras/tabla_de_la_comparacion.py`) y «Tomar como SKU» (`compras/tomar_el_sku.py`), y el token del script del SAT (`compras/token_del_script.py`). |
 | `almacen/` | Libro de movimientos del almacén de cada obra (`almacen/libro.py`), existencias, costo promedio y unidades de compra (`almacen/unidades.py`). |
 | `almacen/` (cont.) | Las unidades de compra son de la clave, compartidas entre obras (ADR 0019): el catálogo de unidades (`NombreDeUnidad`, su página `almacen:catalogo` en General), la corrección de factor que propone compras y autoriza el administrador, y la unidad por omisión con que arranca cada captura (`UnidadPorOmision`). La ventana «Otra unidad…» es un componente del almacén (`almacen/_selector_de_unidad.html`, `almacen/_ventana_de_unidad.html`, sus rutas JSON en `almacen/views_unidades.py` y el enlace sin JavaScript en `almacen/otra_unidad.py`). |
 | `avance/` | Capturas de avance por partida de control y lote (con el maistro mayor en lo que no es de un contratista), porcentajes y saldo inicial de avance. El avance es un % entero que se captura en % o en la cantidad de la medida del avance de la partida (ADR 0031): la conversión vive en `avance/reglas.py`, y el navegador la repite para el % en vivo (`static/js/avance-en-vivo.js`). La hoja de avance de un lote (`avance/hoja.py`) se captura en una rejilla que registra todo en un solo envío (`avance/rejilla.py`). |
@@ -1263,9 +1265,9 @@ definida abajo), nunca al revés.
   `tests/test_htmx_solo_donde_se_usa.py`). El token CSRF ya viaja en cada petición de HTMX (`hx-headers` en
   `base.html`).
 - HTMX se carga solo en la pantalla que usa `hx-*` (son 52 KB que el celular descargaría por nada;
-  lo vigila `tests/test_htmx_solo_donde_se_usa.py`): hoy, «Ligar facturas al pedido» y la pestaña
-  «Pedidos por facturar» de la bandeja, solo con un pedido elegido (su barra de lo marcado), que
-  lo incluyen ellas mismas con `defer`, como los demás scripts de página, y no `base.html`. La regla
+  lo vigila `tests/test_htmx_solo_donde_se_usa.py`): hoy, la pestaña «Pedidos por facturar» de la
+  bandeja, solo con un pedido elegido (su barra de lo marcado), que lo incluye ella misma con
+  `defer`, como los demás scripts de página, y no `base.html`. La regla
   de «petición en curso» (`.htmx-request .boton { opacity: 0.7; cursor: progress }`, en
   `app.css`) pinta los botones del formulario que espera su respuesta.
 - Un selector que solo cambia lo que la pantalla muestra se envía solo: su formulario lleva la

@@ -229,21 +229,24 @@ def test_tras_cerrar_con_faltante_el_de_e2_el_saldo_baja_con_el_ajuste_de_iva(
 
 
 @pytest.mark.parametrize(
-    ("subtotal", "iva", "como", "diferencia"),
+    ("subtotal", "iva", "cercania"),
     [
-        ("2254.00", "324.00", facturas.Ajuste.IGUAL, D("-0.50")),  # 2,578.00
-        ("2254.00", "312.00", facturas.Ajuste.PARCIAL, D("-12.50")),  # 2,566.00, sin el ajuste
+        ("2254.00", "324.00", D("0.50")),  # 2,578.00
+        ("2254.00", "312.00", D("12.50")),  # 2,566.00, sin el ajuste
     ],
 )
 def test_al_ligar_la_factura_se_compara_con_el_total_con_el_ajuste_de_iva(
-    g, admin, pedido, archivos_en_memoria, subtotal, iva, como, diferencia
+    g, admin, pedido, archivos_en_memoria, subtotal, iva, cercania
 ):
+    """El total que se propone y la cercanía que ordena las facturas por ligar del pedido
+    (`facturas.cercanias`) llevan el ajuste de IVA."""
     (resultado,) = facturas.subir(admin, [("1.xml", factura_por(1, subtotal, iva))])
+    factura = resultado.comprobante
 
-    (propuesto,) = facturas.propuestos(g.compras, resultado.comprobante).pedidos
+    (propuesto,) = facturas.propuestos(g.compras, factura).pedidos
 
     assert (propuesto.pedido, propuesto.total) == (pedido, D("2578.50"))
-    assert (propuesto.como, propuesto.diferencia) == (como, diferencia)
+    assert facturas.cercanias(pedido, [factura]) == {factura.pk: cercania}
 
 
 @pytest.mark.parametrize(

@@ -132,7 +132,7 @@ def _pedido(
 
 def _propuestos(quien, factura) -> list[tuple]:
     return [
-        (p.pedido, p.total, p.ya_facturado, p.falta_facturar, p.como, p.diferencia)
+        (p.pedido, p.total, p.ya_facturado, p.falta_facturar)
         for p in facturas.propuestos(quien, factura).pedidos
     ]
 
@@ -144,8 +144,8 @@ def test_propone_por_folio_los_emitidos_o_cerrados_del_proveedor_y_la_empresa(
     admin, obra, compras, demo, robledo, rosales, aceros, archivos_en_memoria
 ):
     (factura,) = _subir(admin, xml("ingreso"))
-    # Creados en otro orden que el del folio, que tampoco es el del parecido (igual, parcial,
-    # rebasa) ni el de los totales.
+    # Creados en otro orden que el del folio, que tampoco es el de lo cerca que les queda la
+    # factura ni el de los totales.
     igual = _pedido(admin, obra, rosales, demo, 12, "8582.59")  # 9,955.80
     rebasa = _pedido(admin, obra, rosales, demo, 9, "6896.55", EstadoDePedido.CERRADO)  # 8,000.00
     parcial = _pedido(admin, obra, rosales, demo, 3, "9051.72")  # 10,500.00
@@ -157,9 +157,9 @@ def test_propone_por_folio_los_emitidos_o_cerrados_del_proveedor_y_la_empresa(
     _pedido(admin, obra, rosales, robledo, 1, "8582.59")
 
     assert _propuestos(compras, factura) == [
-        (parcial, D("10500.00"), D(0), D("10500.00"), "parcial", D("-544.76")),
-        (rebasa, D("8000.00"), D(0), D("8000.00"), "rebasa", D("1955.24")),
-        (igual, D("9955.80"), D(0), D("9955.80"), "igual", D("-0.56")),
+        (parcial, D("10500.00"), D(0), D("10500.00")),
+        (rebasa, D("8000.00"), D(0), D("8000.00")),
+        (igual, D("9955.80"), D(0), D("9955.80")),
     ]
 
 
@@ -177,42 +177,38 @@ def test_solo_propone_los_de_las_obras_donde_edita_pedidos_y_ve_costos_y_cuenta_
     assert propuestos.otros == 1
 
 
-def test_una_factura_en_otra_moneda_no_se_compara(
+def test_una_factura_en_otra_moneda_no_se_acerca_a_ningun_pedido(
     admin, obra, compras, demo, rosales, archivos_en_memoria
 ):
-    (en_dolares,) = _subir(
-        admin, xml("ingreso", cambios={'Moneda="MXN"': 'Moneda="USD" TipoCambio="18.25"'})
+    """La cercanía ordena las facturas por ligar de un pedido (`facturas.en_el_orden_del_pedido`):
+    la de otra moneda no se compara."""
+    en_dolares, en_pesos = _subir(
+        admin,
+        xml("ingreso", cambios={'Moneda="MXN"': 'Moneda="USD" TipoCambio="18.25"'}),
+        xml("ingreso", uuid=SEGUNDA),
     )
-    _pedido(admin, obra, rosales, demo, 1, "8582.59")
-    _pedido(admin, obra, rosales, demo, 2, "9051.72")
+    pedido = _pedido(admin, obra, rosales, demo, 1, "8582.59")  # 9,955.80
 
-    assert [(p.como, p.diferencia) for p in facturas.propuestos(compras, en_dolares).pedidos] == [
-        (facturas.Ajuste.OTRA_MONEDA, None),
-        (facturas.Ajuste.OTRA_MONEDA, None),
-    ]
-
-
-def test_como_queda_cada_pedido_es_uno_de_cuatro():
-    assert list(facturas.Ajuste) == ["igual", "parcial", "rebasa", "otra_moneda"]
+    # Control: la de pesos ($9,955.24) le dejaría $0.56 por facturar.
+    assert facturas.cercanias(pedido, [en_dolares, en_pesos]) == {en_pesos.pk: D("0.56")}
 
 
 @pytest.mark.parametrize(
-    ("subtotal", "iva", "como", "diferencia"),
+    ("subtotal", "iva", "cercania"),
     [
-        ("999.14", "159.86", facturas.Ajuste.IGUAL, D("-1.00")),  # 1,159.00: falta un peso
-        ("1000.86", "160.14", facturas.Ajuste.IGUAL, D("1.00")),  # 1,161.00: sobra un peso
-        ("999.13", "159.86", facturas.Ajuste.PARCIAL, D("-1.01")),  # 1,158.99
-        ("1000.87", "160.14", facturas.Ajuste.REBASA, D("1.01")),  # 1,161.01
+        ("999.14", "159.86", D("1.00")),  # 1,159.00: faltaría un peso
+        ("1000.86", "160.14", D("1.00")),  # 1,161.00: sobraría un peso
+        ("999.13", "159.86", D("1.01")),  # 1,158.99
+        ("1000.87", "160.14", D("1.01")),  # 1,161.01
     ],
 )
-def test_hasta_un_peso_exacto_de_lo_que_falta_la_factura_es_igual(
-    subtotal, iva, como, diferencia, admin, obra, compras, demo, rosales, archivos_en_memoria
+def test_la_cercania_es_lo_que_le_faltaria_o_sobraria_al_pedido_sin_signo(
+    subtotal, iva, cercania, admin, obra, compras, demo, rosales, archivos_en_memoria
 ):
     (factura,) = _subir(admin, factura_por(1, subtotal, iva))
-    _pedido(admin, obra, rosales, demo, 1, "1000.00")  # 1,160.00
+    pedido = _pedido(admin, obra, rosales, demo, 1, "1000.00")  # 1,160.00
 
-    (propuesto,) = facturas.propuestos(compras, factura).pedidos
-    assert (propuesto.como, propuesto.diferencia) == (como, diferencia)
+    assert facturas.cercanias(pedido, [factura]) == {factura.pk: cercania}
 
 
 SEGUNDA = "5f3c9a1e-7b2d-4c8e-9a41-000000000002"
@@ -247,8 +243,8 @@ def test_ligar_deja_la_factura_ligada_con_quien_y_cuando_y_sube_lo_ya_facturado_
 
     # Lo ya facturado del pedido subió con la primera: a la segunda le queda igual.
     assert _propuestos(compras, segunda) == [
-        (pedido, D("19911.04"), D("9955.24"), D("9955.80"), "igual", D("-0.56")),
-        (otro, D("10500.00"), D(0), D("10500.00"), "parcial", D("-544.76")),
+        (pedido, D("19911.04"), D("9955.24"), D("9955.80")),
+        (otro, D("10500.00"), D(0), D("10500.00")),
     ]
     facturas.ligar(compras, segunda, pedido)
     assert set(pedido.facturas.all()) == {primera, segunda}

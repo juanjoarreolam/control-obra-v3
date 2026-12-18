@@ -358,11 +358,13 @@ def test_revisar_estatus_conserva_las_desplegadas_y_el_filtro(client, e):
     assert consulta["proveedor"] == [str(e.bajio.pk)]
 
 
-def test_desde_la_pantalla_vieja_revisar_estatus_sigue_volviendo_a_ella(client, e):
+def test_sin_volver_revisar_estatus_tambien_vuelve_a_la_pestana(client, e):
+    """Desde el ticket #161 ya no hay pantalla vieja: sin `volver` (un formulario de antes),
+    revisar también vuelve a la pestaña."""
     client.force_login(e.tomas)
     url = reverse("compras:revisar_estatus_de_las_marcadas", args=[e["PE-412"].pk])
     respuesta = client.post(url, {"marcada": [e["BV-2001"].pk]})
-    assert _destino(respuesta)[0] == reverse("compras:ligar_facturas", args=[e["PE-412"].pk])
+    assert _destino(respuesta)[0] == reverse("compras:facturas")
 
 
 def test_la_respuesta_parcial_conserva_la_barra_desplegada(client, e):

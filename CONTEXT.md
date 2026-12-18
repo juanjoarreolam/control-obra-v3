@@ -416,7 +416,7 @@ El comprobante que el script de descarga guarda en su equipo sin subirlo, porque
 _Avoid_: Retenido (es lo que se retiene de impuestos o al contratista), sin mostrar (era guardarlo en la app sin mostrarlo)
 
 **Bandeja de facturas**:
-La pantalla, por empresa, donde compras decide cada factura: la liga a un pedido desde la pantalla de ese pedido, donde ve sus facturas candidatas, o la marca «no es de pedido»; mientras tanto está por ligar. Solo le llegan las de un proveedor validado al que esa empresa le emitió algún pedido; las demás no llegan a la app. Es de la empresa, no de una obra: cada factura la ve, con sus importes, quien liga (edita pedidos y ve costos) en alguna obra donde esa empresa le emitió pedidos a su proveedor, y el administrador las ve todas (ADR 0002, ADR 0033).
+La pantalla, por empresa, donde compras decide cada factura: la liga a un pedido desde la pestaña «Pedidos por facturar», eligiendo el pedido y marcando sus facturas candidatas, o la marca «no es de pedido»; mientras tanto está por ligar. Solo le llegan las de un proveedor validado al que esa empresa le emitió algún pedido; las demás no llegan a la app. Es de la empresa, no de una obra: cada factura la ve, con sus importes, quien liga (edita pedidos y ve costos) en alguna obra donde esa empresa le emitió pedidos a su proveedor, y el administrador las ve todas (ADR 0002, ADR 0033).
 _Avoid_: Bandeja (a secas), pendientes (son lo que espera la acción de un usuario)
 
 **Falta por facturar**:

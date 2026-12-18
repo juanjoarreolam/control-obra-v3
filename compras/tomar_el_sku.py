@@ -1,5 +1,5 @@
 """Tomar como SKU de una línea del pedido el número de identificación de un concepto de la
-factura (spec #129, ticket #145), desde «Ligar facturas al pedido».
+factura (spec #129, ticket #145), desde la barra de «Pedidos por facturar» (ticket #159).
 
     tomar(quien, pedido, clave_de_la_linea, numero) -> SkuTomado
 

@@ -1,7 +1,8 @@
-"""Desligar desde la pantalla «Ligar facturas al pedido» (spec #129, ticket #138): cada ligada
+"""Desligar desde el pedido elegido en «Pedidos por facturar» (spec #129, ticket #138; en la pestaña
+desde el ticket #161 de la spec #150): cada ligada
 lleva su Desligar, con el aviso de lo que mueve (las fechas de contabilidad que se borran, los
 egresos que dejan de restar y cómo queda lo pagado, «con lo pagado al {hora}»); después, quien
-liga se queda en la pantalla del mismo pedido con un mensaje calculado con lo que quedó. Un
+liga se queda en la pestaña con el mismo pedido y un mensaje calculado con lo que quedó. Un
 segundo envío, o uno desde un pedido al que la factura ya no está ligada, dice «ya no está ligada
 a este pedido» sin tocar nada. En la bandeja de facturas, «Ligadas» ya no desliga: enlaza a la
 pantalla del pedido, solo a quien la abre.
@@ -33,6 +34,7 @@ from compras.models import (
     TipoDeComprobante,
 )
 from compras.tests.ligar_al_pedido import CANCELADA, LIGADA, Escenario, _validado
+from compras.tests.ligar_en_facturas import pestana_del_pedido
 from cuentas.acciones import Accion
 from cuentas.models import Cambio
 from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
@@ -184,8 +186,10 @@ def c():
 
 
 def _pantalla(client, quien, pedido: Pedido):
+    """«Pedidos por facturar» con `pedido` elegido, que abre `quien`: desde el ticket #161, ahí
+    se desliga."""
     client.force_login(quien)
-    respuesta = client.get(reverse("compras:ligar_facturas", args=[pedido.pk]))
+    respuesta = client.get(pestana_del_pedido(pedido))
     assert respuesta.status_code == 200
     return respuesta.content.decode()
 
@@ -322,15 +326,27 @@ def test_una_ligada_sustituida_trae_su_desligar_y_no_mueve_lo_pagado(client, c):
     _sin_que_mueva_lo_pagado(client, c, "CV-1098")
 
 
-@pytest.mark.parametrize("quien", ["ruben", "ines"])
-def test_quien_la_ve_en_solo_lectura_no_tiene_ningun_desligar(client, c, quien):
-    html = _pantalla(client, getattr(c, quien), c["PE-412"])
+def test_quien_la_ve_en_solo_lectura_no_tiene_ningun_desligar(client, c):
+    html = _pantalla(client, c.ines, c["PE-412"])
 
     assert len(elementos(_ligadas(html), "[data-ligada]")) == 5  # sí ve las ligadas
     assert "data-desligar" not in html
     assert reverse("compras:desligar_factura", args=[c["CV-1101"].pk]) not in html
     # Control: Marta, en la misma pantalla, ve cinco.
     assert len(elementos(_pantalla(client, c.marta, c["PE-412"]), "[data-desligar]")) == 5
+
+
+def test_contabilidad_no_abre_la_pestana_y_en_el_cuadre_ve_las_ligadas_sin_desligar(client, c):
+    """Rubén no abre la bandeja (ticket #161): ve las facturas del pedido en el cuadre de sus
+    pagos, sin desligar."""
+    client.force_login(c.ruben)
+    pe412 = c.pedidos["PE-412"]
+
+    assert client.get(pestana_del_pedido(pe412)).status_code == 403
+    pagos = client.get(reverse("compras:pagos_del_pedido", args=[pe412.pk])).content.decode()
+    assert "CV-1101" in texto(elemento(pagos, "[data-cuadre]"))  # control: sí ve sus facturas
+    assert "data-desligar" not in pagos
+    assert reverse("compras:desligar_factura", args=[c["CV-1101"].pk]) not in pagos
 
 
 # Criterio 2: el aviso, con cifras, antes de confirmar.
@@ -464,7 +480,7 @@ def test_el_aviso_dice_la_hora_de_lo_pagado_en_la_hora_de_la_app(
 
 def test_desligar_cv_1103_vuelve_a_la_pantalla_del_pedido_con_lo_que_quedo(client, c):
     respuesta = _desligar(client, c.marta, c["CV-1103"], c["PE-412"])
-    pantalla = reverse("compras:ligar_facturas", args=[c.pedidos["PE-412"].pk])
+    pantalla = pestana_del_pedido(c.pedidos["PE-412"], ancla="detalle")
     assert (respuesta.status_code, respuesta.url) == (302, pantalla)
 
     html = client.get(pantalla).content.decode()
@@ -476,7 +492,7 @@ def test_desligar_cv_1103_vuelve_a_la_pantalla_del_pedido_con_lo_que_quedo(clien
     assert cv1103.situacion == SituacionDeLaFactura.POR_LIGAR
     assert (cv1103.vencimiento_puesto, cv1103.programada_puesta) == (None, None)
     encabezado = elemento(html, "[data-encabezado]")
-    assert texto(elemento(encabezado, "[data-dato=falta]")) == "$40,159.20"
+    assert texto(elemento(encabezado, "[data-dato=falta]")) == "Falta por facturar $40,159.20"
     assert not elementos(_ligadas(html), f"[data-ligada={cv1103.pk}]")
     assert len(elementos(_ligadas(html), "[data-ligada]")) == 4
 
@@ -503,7 +519,7 @@ def test_un_pago_entre_pintar_y_desligar_no_lo_rechaza_y_el_mensaje_dice_lo_que_
 def test_desligar_bv_1311_dice_el_saldo_a_favor_sin_nombrar_ninguna_pagada_en_parte(client, c):
     respuesta = _desligar(client, c.marta, c["BV-1311"], c["PE-418"])
 
-    assert respuesta.url == reverse("compras:ligar_facturas", args=[c.pedidos["PE-418"].pk])
+    assert respuesta.url == pestana_del_pedido(c.pedidos["PE-418"], ancla="detalle")
     assert mensajes(client.get(respuesta.url).content.decode()) == [
         "Desligaste BV-1311: saldo a favor $2,320.00"
     ]
@@ -649,7 +665,12 @@ def _en_ligadas(client, quien, factura) -> str:
 
 
 def _a_la_pantalla(pedido: Pedido) -> str:
-    return reverse("compras:ligar_facturas", args=[pedido.pk])
+    """El enlace de «Ligadas»: la pestaña «Pedidos por facturar» con su pedido elegido."""
+    return pestana_del_pedido(pedido, ancla="detalle")
+
+
+def _href(direccion: str) -> str:
+    return f'href="{direccion.replace("&", "&amp;")}"'
 
 
 def test_ligadas_de_la_bandeja_no_desliga_y_enlaza_a_la_pantalla_del_pedido(client, c):
@@ -658,7 +679,7 @@ def test_ligadas_de_la_bandeja_no_desliga_y_enlaza_a_la_pantalla_del_pedido(clie
     assert "data-desligar" not in html and "Desligar" not in html
     assert reverse("compras:desligar_factura", args=[c["CV-1104"].pk]) not in html
     enlace = elemento(elemento(html, "[data-detalle]"), "[data-a-la-pantalla]")
-    assert f'href="{_a_la_pantalla(c["PE-412"])}"' in enlace
+    assert _href(_a_la_pantalla(c["PE-412"])) in enlace
     pantalla = client.get(_a_la_pantalla(c["PE-412"])).content.decode()
     assert elementos(pantalla, f"[data-desligar={c['CV-1104'].pk}]")  # control
 
@@ -677,7 +698,7 @@ def test_el_enlace_de_ligadas_sale_solo_a_quien_abre_la_pantalla(client, c):
 
     for quien, desliga in ((c.elisa, False), (c.ines, False), (c.tomas, True)):
         detalle = elemento(_en_ligadas(client, quien, bv1320), "[data-detalle]")
-        assert f'href="{_a_la_pantalla(pe420)}"' in elemento(detalle, "[data-a-la-pantalla]")
+        assert _href(_a_la_pantalla(pe420)) in elemento(detalle, "[data-a-la-pantalla]")
         pantalla = client.get(_a_la_pantalla(pe420))
         assert pantalla.status_code == 200
         assert bool(elementos(pantalla.content.decode(), "[data-desligar]")) is desliga

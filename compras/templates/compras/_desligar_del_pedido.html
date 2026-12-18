@@ -1,4 +1,4 @@
-{% load de_la_pantalla %}{% comment %}El Desligar de una ligada en «Ligar facturas al pedido» o en el lado derecho de «Pedidos por facturar» (`en_la_bandeja`), solo a quien liga en la obra del pedido: el aviso de lo que movería (`facturas.AlDesligar`), con lo pagado al momento en que se pintó (`ahora`, en la hora de la app), y el botón que lo confirma. El formulario manda el pk del pedido de la pantalla; desde la pestaña, además, que vuelva a ella (`volver`) con el filtro por proveedor (`proveedor`). Recibe `f`, `aviso`, `pedido` y `ahora`, y en la pestaña `en_la_bandeja` y `proveedor`.{% endcomment %}
+{% load de_la_pantalla %}{% comment %}El Desligar de una ligada en el lado derecho de «Pedidos por facturar», solo a quien liga en la obra del pedido: el aviso de lo que movería (`facturas.AlDesligar`), con lo pagado al momento en que se pintó (`ahora`, en la hora de la app), y el botón que lo confirma. El formulario manda el pk del pedido elegido y el filtro por proveedor (`proveedor`), para volver a la pestaña con ellos. Recibe `f`, `aviso`, `pedido`, `ahora` y `proveedor`.{% endcomment %}
 <details class="accion" data-desligar="{{ f.pk }}">
   <summary class="boton boton--secundario">Desligar</summary>
   <div class="formulario" data-aviso-de-desligar>
@@ -11,7 +11,7 @@
     </ul>
     <form method="post" action="{% url 'compras:desligar_factura' f.pk %}" data-formulario-de-desligar>
       {% csrf_token %}<input type="hidden" name="pedido" value="{{ pedido.pk }}">
-      {% if en_la_bandeja %}<input type="hidden" name="volver" value="bandeja">{% if proveedor %}<input type="hidden" name="proveedor" value="{{ proveedor.pk }}">{% endif %}{% endif %}
+      {% if proveedor %}<input type="hidden" name="proveedor" value="{{ proveedor.pk }}">{% endif %}
       <button type="submit" class="boton boton--peligro">Desligar {{ f.folio_mostrado }}</button>
     </form>
   </div>

@@ -129,7 +129,7 @@ import enum
 import re
 import unicodedata
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal
 
@@ -189,16 +189,6 @@ _GRAVEDAD = {marca: n for n, marca in enumerate(Marca)}
 
 # «Rebasa», «precio distinto», «falta» e «igual» se excluyen entre sí; estas se les suman.
 _QUE_SE_SUMAN = (Marca.IVA_A_OTRA_TASA, Marca.DOS_CANTIDADES, Marca.SKU_DISTINTO)
-
-# Cómo se cuentan en el resumen de una factura, con más de uno.
-_EN_PLURAL = {
-    Marca.NO_ESTA_EN_EL_PEDIDO: "no están en el pedido",
-    Marca.REBASA: "rebasan",
-    Marca.PRECIO_DISTINTO: "precios distintos",
-    Marca.NO_SE_PUEDE_COMPARAR: "no se pueden comparar",
-    Marca.FALTA: "faltan",
-    Marca.IGUAL: "iguales",
-}
 
 
 class PorQue(enum.Enum):
@@ -421,10 +411,6 @@ class LineaComparada:
     facturas: frozenset[int] = frozenset()
 
     @property
-    def marca(self) -> Marca | None:
-        return self.marcas[0] if self.marcas else None
-
-    @property
     def conceptos_de_esta_factura(self) -> tuple:
         return tuple(c for c in self.conceptos if not c.ligada)
 
@@ -537,29 +523,11 @@ class ConceptoComparado:
         return Marca.IVA_A_OTRA_TASA in self.marcas
 
 
-@dataclass(frozen=True)
-class Resumen:
-    """Cada concepto de una factura, contado una vez por su marca: (marca, cuántos, texto), de la
-    menos grave a la más grave y al final el concepto sin desglose y el anticipo."""
-
-    conceptos: int
-    cuentas: tuple[tuple[Marca, int, str], ...]
-
-    @property
-    def texto(self) -> str:
-        """«5 conceptos: 1 igual, 1 IVA a otra tasa, 1 precio distinto, 1 rebasa, 1 no está en el
-        pedido»."""
-        cuantos = f"{self.conceptos} concepto{'' if self.conceptos == 1 else 's'}"
-        return f"{cuantos}: " + ", ".join(f"{n} {texto}" for _, n, texto in self.cuentas)
-
-
 @dataclass(eq=False)
 class FacturaComparada:
     """Una factura en la comparación: una ligada que cuenta o una de las que se suman.
 
     conceptos         # los suyos, en su orden
-    resumen           # `Resumen`
-    con_pareja        # cuántos de sus conceptos tienen pareja (una línea, un grupo o sin desglose)
     cifra_de_orden    # la suma de la de sus conceptos
     se_parece         # tiene alguna pareja, empate o anticipo
     """
@@ -567,8 +535,6 @@ class FacturaComparada:
     factura: Comprobante = field(repr=False)
     ligada: bool
     conceptos: tuple[ConceptoComparado, ...] = field(repr=False)
-    resumen: Resumen
-    con_pareja: int
     cifra_de_orden: Decimal
     se_parece: bool
 
@@ -827,13 +793,10 @@ def _factura(
         if not concepto.tiene_pareja:
             _empate(concepto, posibles)
     _marcar(comparables, antes, ve_costos=ve_costos)
-    con_pareja = sum(1 for c in conceptos if c.tiene_pareja)
     return FacturaComparada(
         factura=factura,
         ligada=ligada,
         conceptos=tuple(conceptos),
-        resumen=_resumen(conceptos),
-        con_pareja=con_pareja,
         cifra_de_orden=sum((c.cifra_de_orden for c in conceptos), CERO),
         se_parece=any(c.tiene_pareja or c.en_empate or c.es_anticipo for c in conceptos),
     )
@@ -1254,36 +1217,6 @@ def _precio_de_la_linea(concepto: ConceptoComparado, lineas: list[_Linea]) -> De
 def _cuanto(cantidad: Decimal, unidad: str) -> str:
     """«60 tramo», «2,000 kg»."""
     return f"{cifra(cantidad)} {unidad}".strip()
-
-
-# El resumen.
-
-
-def _resumen(conceptos: Sequence[ConceptoComparado]) -> Resumen:
-    """De la marca menos grave a la más grave; al final, el concepto sin desglose y el anticipo."""
-    aparte = (Marca.EN_EL_CONCEPTO_SIN_DESGLOSE, Marca.ANTICIPO)
-    de_la_lista = sorted(
-        {c.marca for c in conceptos if c.marca not in aparte}, key=lambda m: -m.gravedad
-    )
-    cuentas = []
-    for marca in [*de_la_lista, *aparte]:
-        suyos = [c for c in conceptos if c.marca == marca]
-        if suyos:
-            cuentas.append((marca, len(suyos), _en_el_resumen(marca, suyos)))
-    return Resumen(len(conceptos), tuple(cuentas))
-
-
-def _en_el_resumen(marca: Marca, suyos: list[ConceptoComparado]) -> str:
-    if marca == Marca.PUEDE_SER_DE_VARIAS:
-        textos = {c.texto for c in suyos}
-        if len(suyos) == 1:
-            return textos.pop()
-        if len(textos) == 1:
-            return textos.pop().replace("puede ser", "pueden ser", 1)
-        return "pueden ser de más de una línea"
-    if len(suyos) > 1:
-        return _EN_PLURAL.get(marca, marca.value)
-    return marca.value
 
 
 def _de_las_lineas(numeros: list[int]) -> str:

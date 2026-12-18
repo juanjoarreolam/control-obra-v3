@@ -23,6 +23,7 @@ from compras import cuadre, facturas, pagos
 from compras.acceso import CUADRE, LIGAN_FACTURAS, PAGOS, PEDIDOS, VEN_EL_CUADRE
 from compras.forms_pagos import FormularioDePago
 from compras.models import Pedido
+from compras.views_facturas import en_la_pestana
 from cuentas import doble_envio
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
@@ -144,16 +145,19 @@ def bloque_del_cuadre(quien, pedido: Pedido, ve_costos: bool) -> dict:
 
     `por_ligar`, el atajo «Ligar facturas (N por ligar)»: cuántas candidatas tiene el pedido
     (`facturas.cuantas_candidatas`), solo a quien liga en su obra (`LIGAN_FACTURAS`), si el
-    pedido se liga (su pantalla abre) y si tiene alguna ligada, aunque ya no cuente, o alguna
-    candidata. Si no, None: sin atajo."""
+    pedido se liga (está emitido o cerrado) y si tiene alguna ligada, aunque ya no cuente, o alguna
+    candidata. Si no, None: sin atajo. Lleva (`ligar_en`) a «Pedidos por facturar» con el pedido
+    elegido (`views_facturas.en_la_pestana`)."""
     if pedido.numero is None:
         return {"cuadre": None, "facturas_sin_importes": None, "por_ligar": None}
     if ve_costos:
         del_cuadre = cuadre.de(pedido)
+        por_ligar = _por_ligar(quien, pedido, del_cuadre)
         return {
             "cuadre": del_cuadre,
             "facturas_sin_importes": None,
-            "por_ligar": _por_ligar(quien, pedido, del_cuadre),
+            "por_ligar": por_ligar,
+            "ligar_en": None if por_ligar is None else en_la_pestana(pedido),
         }
     return {
         "cuadre": None,

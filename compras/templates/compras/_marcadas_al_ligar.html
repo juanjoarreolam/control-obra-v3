@@ -1,3 +1,0 @@
-{% comment %}La respuesta parcial de las casillas de «Ligar facturas al pedido» (`views_facturas.marcadas_al_ligar`): la suma de lo marcado y el botón, que htmx pone en #lo-marcado; fuera de su lugar (`hx-swap-oob`), la tabla de líneas con la comparación de las marcadas y la liga que despliega cada candidata, con la selección de ahora, cada una en su lugar (`compras/_desplegar.html`). No trae las filas: la que se marca queda como estaba, plegada o desplegada, hasta que la pantalla se vuelva a pintar.{% endcomment %}{% include "compras/_lo_marcado.html" %}
-{% include "compras/_lineas_del_pedido.html" with oob=True %}
-{% for pk, desplegada, alternar in desplegar %}{% include "compras/_desplegar.html" with oob=True %}{% endfor %}

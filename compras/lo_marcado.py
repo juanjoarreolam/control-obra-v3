@@ -1,5 +1,6 @@
-"""Lo marcado en «Ligar facturas al pedido» (ticket #136): cómo dejarían el pedido las candidatas
-marcadas, todas juntas, para la suma de lo marcado y el texto del botón de ligar.
+"""Lo marcado en el pedido elegido de «Pedidos por facturar» (ticket #136; en la barra desde el
+ticket #155 de la spec #150): cómo dejarían el pedido las candidatas marcadas, todas juntas, para
+la suma de lo marcado y el texto del botón de ligar.
 
     de(pedido, marcadas, *, recibido, tuvo_recepciones) -> LoMarcado | None   # None sin marcadas
     con_los_egresos(egresos) -> str   # «con el egreso NC-9 de -$1,160.00», o los varios en lista
@@ -13,20 +14,16 @@ descuenta lo retenido), como lo facturado del cuadre. Las marcadas en otra moned
 de pesos pero no entran a la suma: el botón dice cuántas son.
 
 Hasta un peso hacia los dos lados, con los bordes, la falta por facturar y lo recibido son
-«igual»: la regla del cuadre (`cuadre.como_queda`), la misma del mensaje después de ligar y de la
-leyenda «Con esta factura». El botón dice «igual» o «rebasa(n) por $X» solo por la falta por
+«igual»: la regla del cuadre (`cuadre.como_queda`), la misma del mensaje después de ligar. El
+botón dice «igual» o «rebasa(n) por $X» solo por la falta por
 facturar, nunca por lo recibido. Contra lo recibido, lo mismo que el encabezado
 (`cuadre.ContraLoRecibido`, que pinta `compras/_contra_lo_recibido.html`): «sin recepciones» si el
 pedido no tuvo ninguna, aunque lo recibido neto dé $0.00 en los dos casos.
 
-Los egresos que empezarían a restar se dicen igual en la suma y en la leyenda «Con esta factura»
-de cada candidata (`facturas.ConEstaFactura`): `con_los_egresos`. La leyenda dice además, con
-`si_se_ligan_tambien`, el egreso que no restaría con ella sola porque acredita también otras.
-
-La barra de «Pedidos por facturar» (ticket #155) pinta lo mismo, más cuánto suman con IVA las
-marcadas en pesos (`suma`) y, de lo que ya leyó `cuadre.como_quedaria`, el egreso que acredita
-a una marcada y a otra sin marcar: empezaría a restar si se liga también la otra
-(`LoMarcado.si_se_ligan_tambien`).
+Los egresos que empezarían a restar se dicen con `con_los_egresos`. La barra de «Pedidos por
+facturar» pinta además cuánto suman con IVA las marcadas en pesos (`suma`) y, de lo que ya leyó
+`cuadre.como_quedaria`, el egreso que acredita a una marcada y a otra sin marcar: empezaría a
+restar si se liga también la otra (`LoMarcado.si_se_ligan_tambien`).
 """
 
 from collections import Counter

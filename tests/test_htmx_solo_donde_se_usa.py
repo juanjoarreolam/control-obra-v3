@@ -65,10 +65,9 @@ def test_ninguna_plantilla_usa_hx_on():
     plantillas = _plantillas()
     con_hx_on = sorted(nombre for nombre, texto in plantillas.items() if usa_hx_on(texto))
 
-    # Control: la guarda recorre también las parciales de las pantallas que piden con htmx:
-    # «Ligar facturas al pedido» y la pestaña «Pedidos por facturar» con un pedido elegido, cuya
-    # barra pide su formulario de las casillas (ticket #155).
-    assert usa_htmx(plantillas["compras/templates/compras/ligar_facturas.html"])
+    # Control: la guarda recorre también las parciales de la pantalla que pide con htmx: la pestaña
+    # «Pedidos por facturar» con un pedido elegido, cuya barra pide su formulario de las casillas
+    # (ticket #155).
     assert "compras/templates/compras/_desplegar.html" in plantillas
     assert usa_htmx(plantillas["compras/templates/compras/_pedido_elegido.html"])
     assert "compras/templates/compras/_barra_de_comparacion.html" in plantillas

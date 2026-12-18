@@ -1,5 +1,6 @@
-"""Marcar y ligar en «Ligar facturas al pedido», en Chromium (fixture `navegador`; tickets #136,
-#137 y #139 de la spec #129): el botón con el texto de la suma («Ligar 2 facturas») es el que liga,
+"""Marcar y ligar en «Pedidos por facturar» con el pedido elegido, en Chromium (fixture
+`navegador`; tickets #136, #137 y #139 de la spec #129, en la barra de lo marcado desde el ticket
+#161 de la spec #150): el botón con el texto de la suma («Ligar 2 facturas») es el que liga,
 y envía las casillas marcadas en ese momento, con JavaScript y sin él: nunca la selección con que
 se pintó la página ni una factura que se desmarcó. Es el único botón de ligar de la pantalla, y
 nunca liga un conjunto distinto del que decía: si las casillas ya no son las de cuando se pintó
@@ -16,6 +17,7 @@ from django.urls import reverse
 from playwright.sync_api import expect
 
 from compras.models import Comprobante, SituacionDeLaFactura
+from compras.tests.ligar_en_facturas import pestana_del_pedido
 from compras.tests.marcar_varias import encinal
 from compras.views_facturas import LO_MARCADO_CAMBIO
 from cuentas.tests.montos import MENOS
@@ -28,18 +30,12 @@ _LA_PARCIAL = re.compile(r"/facturas/marcadas/")  # la respuesta parcial de las 
 
 
 def _ruta(pedido, *marcadas) -> str:
-    ruta = reverse("compras:ligar_facturas", args=[pedido.pk])
-    return ruta + ("?" + "&".join(f"marcada={f.pk}" for f in marcadas) if marcadas else "")
+    """La pestaña con `pedido` elegido y `marcadas`."""
+    return pestana_del_pedido(pedido, [("marcada", f.pk) for f in marcadas])
 
 
 def _casilla(pagina, factura):
     return pagina.locator(f"[data-candidata='{factura.pk}'] [data-casilla]")
-
-
-def _abrir_el_grupo(pagina) -> None:
-    """Sin conceptos de la factura, BV-1310 y BV-1311 van en el grupo «No se parecen a ninguna
-    línea», que sale plegado si no trae ninguna marcada (#142). Se abre para marcarlas."""
-    pagina.locator("[data-no-se-parecen] [data-cuantas]").click()
 
 
 def _ligadas() -> set[int]:
@@ -63,7 +59,6 @@ def test_el_boton_con_el_texto_de_la_suma_liga_las_que_se_marcaron(navegador):
     c = encinal()
     bv1310, bv1311 = c.f("BV-1310", "BV-1311")
     pagina = abrir(navegador, c.tomas, _ruta(c.pe412), LAPTOP)
-    _abrir_el_grupo(pagina)
     # Sin marcadas no hay nada que ligar: ningún botón de ligar.
     expect(_botones_de_ligar(pagina)).to_have_count(0)
 
@@ -91,7 +86,7 @@ def test_liga_la_que_se_marco_y_no_la_que_se_desmarco(navegador):
 
     _casilla(pagina, bv1310).uncheck()
     _casilla(pagina, bv1311).check()
-    expect(pagina.locator("[data-suma] [data-renglon=falta]")).to_have_text(
+    expect(pagina.locator("[data-barra] [data-renglon=falta]")).to_have_text(
         "falta por facturar $11,600.00"
     )
     boton = pagina.locator("[data-ligar-marcadas]")
@@ -122,7 +117,7 @@ def test_sin_javascript_liga_la_que_se_marco_y_no_la_que_se_desmarco(navegador):
     assert _ligadas() == set()
     expect(_casilla(pagina, bv1311)).to_be_checked()
     expect(_casilla(pagina, bv1310)).not_to_be_checked()
-    expect(pagina.locator("[data-suma] [data-renglon=falta]")).to_have_text(
+    expect(pagina.locator("[data-barra] [data-renglon=falta]")).to_have_text(
         "falta por facturar $11,600.00"
     )
     expect(boton).to_have_text("Ligar 1 factura")
@@ -139,28 +134,25 @@ def test_sin_javascript_liga_la_que_se_marco_y_no_la_que_se_desmarco(navegador):
 
 
 def _con_el_boton_que_dice_igual(navegador, c, *, javascript: bool):
-    """La pantalla de PE-413 que abre Tomás con BV-1320 y BV-1322 marcadas, con el grupo de las
-    que no se parecen abierto: su botón dice «Ligar 2 facturas (igual)»."""
+    """La pestaña con PE-413 elegido que abre Tomás con BV-1320 y BV-1322 marcadas: su botón dice
+    «Ligar 2 facturas (igual)»."""
     bv1320, bv1322 = c.f("BV-1320", "BV-1322")
     pagina = abrir(
         navegador, c.tomas, _ruta(c.pe413, bv1320, bv1322), LAPTOP, javascript=javascript
     )
     expect(pagina.locator("[data-ligar-marcadas]")).to_have_text("Ligar 2 facturas (igual)")
-    grupo = pagina.locator("[data-no-se-parecen]")
-    if grupo.count() and grupo.get_attribute("open") is None:
-        grupo.locator("[data-cuantas]").click()
     return pagina
 
 
 def _no_ligo_y_volvio_con_las_tres(pagina, c) -> None:
-    """El envío se rechazó sin ligar, y la pantalla volvió con las tres marcadas, su suma y su
-    botón, que las liga."""
+    """El envío se rechazó sin ligar, y la pestaña volvió con las tres marcadas y la barra con su
+    suma y su botón, que las liga."""
     tres = c.f("BV-1320", "BV-1322", "BV-1321")
     expect(_mensaje(pagina)).to_have_text(LO_MARCADO_CAMBIO)
     assert _ligadas() == set()
     for factura in tres:
         expect(_casilla(pagina, factura)).to_be_checked()
-    expect(pagina.locator("[data-suma] [data-renglon=falta]")).to_have_text(
+    expect(pagina.locator("[data-barra] [data-renglon=falta]")).to_have_text(
         f"falta por facturar {MENOS}$5,321.00"
     )
     boton = pagina.locator("[data-ligar-marcadas]")
@@ -205,7 +197,7 @@ def test_con_la_respuesta_parcial_en_camino_el_boton_que_dice_igual_no_liga_tres
     pagina.route(_LA_PARCIAL, lambda ruta: detenidas.append(ruta))
 
     _casilla(pagina, c.f("BV-1321")[0]).check()
-    expect(pagina.locator("[data-seleccion].htmx-request")).to_have_count(1)
+    expect(pagina.locator("[data-casillas].htmx-request")).to_have_count(1)
     expect(boton).to_have_text("Ligar 2 facturas (igual)")  # la respuesta aún no llega
     pagina.unroute(_LA_PARCIAL)
     boton.click()
@@ -230,7 +222,7 @@ def test_enter_en_una_casilla_no_liga(navegador, javascript):
         _casilla(pagina, bv1310).press("Enter")
 
     assert _ligadas() == set()
-    assert urlsplit(pagina.url).path == reverse("compras:ligar_facturas", args=[c.pe412.pk])
+    assert urlsplit(pagina.url).path == reverse("compras:facturas")
     expect(_mensaje(pagina)).to_have_count(0)
     marcadas = [bv1310] if javascript else [bv1310, bv1311]
     assert sorted(parse_qs(urlsplit(pagina.url).query)["marcada"]) == sorted(
@@ -247,7 +239,6 @@ def test_sin_javascript_comparar_las_marcadas_da_el_boton_que_las_liga(navegador
     c = encinal()
     bv1310, bv1311 = c.f("BV-1310", "BV-1311")
     pagina = abrir(navegador, c.tomas, _ruta(c.pe412), LAPTOP, javascript=False)
-    _abrir_el_grupo(pagina)
 
     _casilla(pagina, bv1310).check()
     _casilla(pagina, bv1311).check()
@@ -280,6 +271,6 @@ def test_revisar_estatus_de_las_marcadas_envia_las_casillas_de_ahora(navegador, 
 
     # BV-1311 sola: con ella no empieza a restar NC-9, que también acredita a BV-1310.
     expect(_mensaje(pagina)).to_have_text("El SAT respondió por el comprobante.")
-    assert parse_qs(urlsplit(pagina.url).query) == {"marcada": [str(bv1311.pk)]}
+    assert parse_qs(urlsplit(pagina.url).query)["marcada"] == [str(bv1311.pk)]
     expect(_casilla(pagina, bv1311)).to_be_checked()
     assert _ligadas() == set()  # revisar no liga

@@ -1,8 +1,8 @@
-"""Ligar las marcadas se hace una sola vez (ticket #137 de la spec #129; ADR 0032): el formulario
-de «Ligar facturas al pedido» lleva el token del registro común de formularios ya enviados
-(`cuentas.doble_envio`), con la clase `facturas.LIGAR_FACTURAS` y el pk del pedido. Su segundo
-envío no liga nada ni se ve como error: lleva a la pantalla del pedido con el aviso, aunque lo
-marcado ya no se pudiera ligar. Lo de dos clientes a la vez está en
+"""Ligar las marcadas se hace una sola vez (ticket #137 de la spec #129; ADR 0032): el formulario de
+ligar de «Pedidos por facturar» (desde el ticket #161 de la spec #150) lleva el token del registro
+común de formularios ya enviados (`cuentas.doble_envio`), con la clase `facturas.LIGAR_FACTURAS` y
+el pk del pedido. Su segundo envío no liga nada ni se ve como error: lleva a la pestaña con el
+pedido y el aviso, aunque lo marcado ya no se pudiera ligar. Lo de dos clientes a la vez está en
 `test_ligar_las_marcadas_a_la_vez.py`.
 
 Tomás abre la pantalla de PE-412, marca BV-1311, BV-1310 y BV-1312 y pulsa el botón de ligar.
@@ -11,7 +11,6 @@ Tomás abre la pantalla de PE-412, marca BV-1311, BV-1310 y BV-1312 y pulsa el b
 import datetime
 import uuid
 from decimal import Decimal as D
-from urllib.parse import urlencode
 
 import pytest
 from django.urls import reverse
@@ -19,6 +18,7 @@ from django.urls import reverse
 from cfdi import memoria
 from compras import facturas, pagos
 from compras.models import Comprobante, SituacionDeLaFactura
+from compras.tests.ligar_en_facturas import pestana_del_pedido
 from compras.tests.ligar_varias import escenario, uuid_de
 from cuentas import doble_envio
 from cuentas.acciones import Accion
@@ -54,8 +54,8 @@ def _abierta(client, e, pedido, *folios) -> dict[str, list[str]]:
     """Lo que manda la pantalla de `pedido` que abre Tomás con `folios` marcadas al pulsar el
     botón de ligar (que sale con marcadas que se liguen)."""
     client.force_login(e.tomas)
-    seleccion = urlencode([("marcada", e.facturas[f].pk) for f in folios])
-    return envio_al_abrir(client, f"{_url(pedido)}?{seleccion}", boton=BOTON if folios else None)
+    url = pestana_del_pedido(pedido, [("marcada", e.facturas[f].pk) for f in folios])
+    return envio_al_abrir(client, url, boton=BOTON if folios else None)
 
 
 def _ligar(client, pedido, envio):
@@ -101,7 +101,7 @@ def test_el_mismo_formulario_enviado_dos_veces_liga_una_sola_vez(client, e):
     assert _mensajes(primero) == [
         ("Ligaste 3 facturas al PE-412: falta por facturar $2,320.00", "success")
     ]
-    assert segundo.redirect_chain == [(_url(e.pe412), 302)]
+    assert segundo.redirect_chain == [(pestana_del_pedido(e.pe412, ancla="detalle"), 302)]
     assert _mensajes(segundo) == [(YA_SE_HABIA_ENVIADO, "info")]
     assert _ligo() == 3
 
@@ -176,12 +176,13 @@ def test_un_envio_rechazado_no_gasta_el_formulario(client, e, sat_en_memoria):
     assert _situaciones(e, *LAS_TRES) == [POR_LIGAR] * 3
     assert not FormularioEnviado.objects.exists()
 
-    # Tomás manda otra vez la pantalla repintada, con el mismo token: BV-1312 ya no va marcada.
+    # La pestaña repintada trae el mismo token y BV-1312 marcada, con su motivo (ticket #156).
     otra_vez = como_datos(lo_que_manda(rechazo.content.decode(), PROTEGIDO, BOTON))
     assert otra_vez["token"] == envio["token"]
-    assert sorted(otra_vez["marcada"]) == sorted(
-        str(e.facturas[f].pk) for f in ("BV-1311", "BV-1310")
-    )
+    assert sorted(otra_vez["marcada"]) == sorted(str(e.facturas[f].pk) for f in LAS_TRES)
+    # Tomás la desmarca (la barra repinta su botón con las dos) y la manda otra vez.
+    las_dos = [str(e.facturas[f].pk) for f in ("BV-1311", "BV-1310")]
+    otra_vez |= {"marcada": las_dos, "del_boton": [",".join(las_dos)]}
     respuesta = _ligar(client, e.pe412, otra_vez)
 
     assert _situaciones(e, "BV-1311", "BV-1310", "BV-1312") == [LIGADA, LIGADA, POR_LIGAR]
@@ -199,7 +200,7 @@ def test_el_segundo_que_se_cruza_con_el_primero_ve_el_aviso_y_no_el_rechazo(clie
 
     segundo = _ligar(client, e.pe412, envio)
 
-    assert segundo.redirect_chain == [(_url(e.pe412), 302)]
+    assert segundo.redirect_chain == [(pestana_del_pedido(e.pe412, ancla="detalle"), 302)]
     assert _mensajes(segundo) == [(YA_SE_HABIA_ENVIADO, "info")]
     html = segundo.content.decode()
     assert "las cifras cambiaron" not in html.lower()
@@ -223,7 +224,7 @@ def test_un_rechazo_que_no_llega_a_apartar_el_token_no_le_gana_al_aviso(client, 
         client, e.pe412, {k: v for k, v in envio.items() if k not in ("marcada", "del_boton")}
     )
 
-    assert segundo.redirect_chain == [(_url(e.pe412), 302)]
+    assert segundo.redirect_chain == [(pestana_del_pedido(e.pe412, ancla="detalle"), 302)]
     assert _mensajes(segundo) == [(YA_SE_HABIA_ENVIADO, "info")]
     assert "data-errores-de-ligar" not in segundo.content.decode()
     assert _ligo() == 3
@@ -238,7 +239,7 @@ def test_el_rechazo_por_lo_que_decia_el_boton_tampoco_le_gana_al_aviso(client, e
 
     segundo = _ligar(client, e.pe412, envio | {"marcada": envio["marcada"][:2]})
 
-    assert segundo.redirect_chain == [(_url(e.pe412), 302)]
+    assert segundo.redirect_chain == [(pestana_del_pedido(e.pe412, ancla="detalle"), 302)]
     assert _mensajes(segundo) == [(YA_SE_HABIA_ENVIADO, "info")]
     assert _ligo() == 3
 

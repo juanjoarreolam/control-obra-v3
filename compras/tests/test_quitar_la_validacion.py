@@ -415,7 +415,7 @@ def test_el_historial_dice_cuantos_comprobantes_salieron(client, g, quedan, dice
 
 CON_UNA_LIGADA = (
     "El proveedor «Cementos del Valle» tiene 1 factura ligada a sus pedidos: no se le puede quitar "
-    "la validación. Desliga antes las ligadas desde «Ligar facturas al pedido» de su pedido."
+    "la validación. Desliga antes las ligadas desde su pedido, en «Pedidos por facturar»."
 )
 
 
