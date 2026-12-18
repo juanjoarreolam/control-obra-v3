@@ -157,7 +157,7 @@ def test_la_seccion_dice_su_proveedor_y_cuantas(client, e):
 def test_van_en_el_orden_de_hoy(client, e):
     folios = _folios(_pestana(client, e.tomas, e))
     assert folios[:5] == ["BV-2004", "BV-2001", "BV-2003", "BV-2008", "BV-2002"]
-    assert sorted(folios[5:8]) == ["BV-2005", "BV-2006", "BV-2007"]
+    assert folios[5:8] == ["BV-2005", "BV-2006", "BV-2007"]
     # Luego las tres que no se parecen a ninguna línea, por su cercanía.
     assert folios[8:11] == ["BV-2013", "BV-2014", "BV-2012"]
     assert folios[11] == "BV-2009"
