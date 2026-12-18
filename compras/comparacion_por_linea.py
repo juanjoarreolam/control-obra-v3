@@ -73,9 +73,12 @@ ni un concepto sin número) se les suman.
   de `UN_CENTAVO`: entonces «precio distinto».
 
 De cada línea se dice si no viene en esta factura: ninguna de las que se suman la toca (tampoco
-con un empate), le queda más de `UN_PESO` y no es de un empate de una ligada. Al pie van los
-conceptos «no está en el pedido» de las que se suman, con su suma sin IVA y con su propio IVA, y el
-aviso único: cuántos conceptos de las ligadas no encontraron línea (sin el empate ni el anticipo).
+con un empate), no es de un empate de una ligada y las ligadas no la dejaron facturada completa.
+Quedó facturada completa si algo le trajeron y lo que le queda no pasa de `UN_PESO` hacia ningún
+lado: no lo está la que ya no sigue pedida sin que nada se le haya facturado, ni la que rebasaron
+por más. Al pie van los conceptos «no está en el pedido» de las que se suman, con su suma sin IVA y
+con su propio IVA, y el aviso único: cuántos conceptos de las ligadas no encontraron línea (sin el
+empate ni el anticipo).
 
 Las casillas y el veredicto (spec #150, enmienda al ADR 0034). Cada concepto emparejado con una
 línea o un grupo lleva tres casillas (`Casillas`): SKU, cantidad y precio, cada una con su estado
@@ -384,7 +387,8 @@ class LineaComparada:
     esta_factura      # lo que le traen las que se suman
     queda             # lo que sigue pedido menos las dos; puede salir negativo
     conceptos         # los que caen en ella, de las ligadas y de las que se suman, en orden
-    no_viene_en_esta_factura   # ninguna de las que se suman la toca y le queda más de `UN_PESO`
+    no_viene_en_esta_factura   # ninguna de las que se suman la toca, y las ligadas no la dejaron
+                               # facturada completa (a `UN_PESO`, hacia los dos lados)
     no_se_sabe_cuanto_queda    # es línea de un empate de un concepto de una ligada
     """
 
@@ -702,10 +706,16 @@ class _Linea:
             esta_factura=self.esta.cifras(),
             queda=Cifras(self.queda_cantidad, self.queda_importe),
             no_viene_en_esta_factura=(
-                not self.facturas and self.queda_importe > UN_PESO and not self.no_se_sabe
+                not self.facturas and not self.no_se_sabe and not self._facturada_completa()
             ),
             no_se_sabe_cuanto_queda=self.no_se_sabe,
         )
+
+    def _facturada_completa(self) -> bool:
+        """Las ligadas le trajeron algo y lo que le queda no pasa de `UN_PESO` hacia ningún lado.
+        No lo está la que ya no sigue pedida sin que nada se le haya facturado (le queda $0.00), ni
+        la que las ligadas rebasaron por más."""
+        return self.ya.importe > CERO and abs(self.queda_importe) <= UN_PESO
 
 
 class _Suma:

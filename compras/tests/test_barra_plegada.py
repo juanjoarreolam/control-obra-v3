@@ -19,7 +19,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from django.urls import reverse
 
-from compras import cuadre
+from compras import comparacion_por_linea, cuadre
 from compras.models import Comprobante, SituacionDeLaFactura
 from compras.tests.ligar_en_facturas import (
     PESTANA,
@@ -485,3 +485,39 @@ def test_la_pestana_con_la_barra_no_crece_con_las_marcadas(client, e):
         lambda: _pestana(client, e.tomas, e, "BV-2001", "BV-2002", "BV-2003", "BV-2004")
     )
     assert una == cuatro
+
+
+def test_la_pestana_lee_la_comparacion_del_pedido_una_sola_vez(client, e, monkeypatch):
+    """La comparación del PE-412 sin sumar nada (lo que tiene el pedido) y la de las marcadas
+    juntas (la barra) salen de una sola lectura: `comparacion_por_linea.de_varios`, por donde
+    pasa también `de`. Marcar no agrega otra."""
+    lecturas: list[list[tuple[int, tuple[int, ...]]]] = []
+    de_varios = comparacion_por_linea.de_varios
+
+    def anotar(preguntas, **mas):
+        preguntas = [(pedido, list(se_suman)) for pedido, se_suman in preguntas]
+        lecturas.append(
+            [(pedido.pk, tuple(sorted(f.pk for f in se_suman))) for pedido, se_suman in preguntas]
+        )
+        return de_varios(preguntas, **mas)
+
+    monkeypatch.setattr(comparacion_por_linea, "de_varios", anotar)
+    pe412 = e["PE-412"].pk
+    sin_sumar = (pe412, ())
+    juntas = (pe412, tuple(sorted(e[folio].pk for folio in ("BV-2001", "BV-2002"))))
+
+    def del_lado_derecho() -> list:
+        """Las lecturas que preguntan por el pedido sin sumar nada o con las dos marcadas juntas:
+        las del orden de las candidatas preguntan por cada una sola."""
+        return [lectura for lectura in lecturas if sin_sumar in lectura or juntas in lectura]
+
+    html = _pestana(client, e.tomas, e, "BV-2001", "BV-2002")
+
+    assert del_lado_derecho() == [[sin_sumar, juntas]]
+    # Control: las dos se pintaron, lo que tiene el pedido y los pares de la barra; y sin
+    # marcadas, la única lectura es la del pedido sin sumar nada.
+    assert len(elementos(elemento(html, "[data-lo-que-tiene]"), "[data-linea]")) == 10
+    assert elementos(_barra(html), "[data-pares]")
+    lecturas.clear()
+    _pestana(client, e.tomas, e)
+    assert del_lado_derecho() == [[sin_sumar]]
