@@ -14,20 +14,24 @@ import re
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from compras import facturas
 from compras.models import Comprobante, SituacionDeLaFactura
-from compras.tests.ligar_en_facturas import Concepto, Encinal, en_diciembre, encinal
+from compras.tests.ligar_en_facturas import (
+    PESTANA,
+    Concepto,
+    Encinal,
+    consultas_al_abrir,
+    en_diciembre,
+    encinal,
+)
 from compras.tests.ligar_en_facturas import abrir_con_la_seleccion as _pestana
 from tests.elementos import elemento, elementos, etiqueta, texto
 from tests.envio import a_donde_envia, como_datos, lo_que_manda
 
 pytestmark = pytest.mark.django_db
 
-PESTANA = "pedidos_por_facturar"
 # El orden de hoy a quien ve costos en Torre Arce (Tomás, Beto). Las tres que no se parecen a
 # ninguna línea (BV-2012, BV-2013 y BV-2014) van por su cercanía a la falta por facturar, que entra
 # al orden de hoy antes que la antigüedad: BV-2013 ($5,800.00) la deja más cerca de cero que
@@ -489,13 +493,8 @@ def test_comparar_un_pedido_que_no_ve_da_404(client, e):
 
 
 def _consultas(client, quien, e: Encinal, **parametros) -> tuple[int, str]:
-    client.force_login(quien)
-    with CaptureQueriesContext(connection) as consultas:
-        respuesta = client.get(
-            reverse("compras:facturas"),
-            {"empresa": e.encinal.pk, "pestana": PESTANA, "pedido": e["PE-412"].pk, **parametros},
-        )
-    return len(consultas), respuesta.content.decode()
+    """Las consultas de abrir la pestaña con el PE-412 elegido, y su HTML."""
+    return consultas_al_abrir(client, quien, e, pedido=e["PE-412"].pk, **parametros)
 
 
 @pytest.mark.parametrize("quien", ["tomas", "ines"])

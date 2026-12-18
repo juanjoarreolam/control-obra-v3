@@ -8,10 +8,9 @@ la laptop, sale ya plegada. Los datos son los comunes de la spec #150
 from itertools import pairwise
 
 import pytest
-from django.urls import reverse
 from playwright.sync_api import expect
 
-from compras.tests.ligar_en_facturas import encinal
+from compras.tests.ligar_en_facturas import encinal, pestana_del_pedido
 from tests.navegador import CELULAR, LAPTOP, abrir
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
@@ -20,10 +19,7 @@ ALTO = 844  # el del celular del caso: 390 × 844
 
 
 def _ruta(e) -> str:
-    return (
-        f"{reverse('compras:facturas')}?empresa={e.encinal.pk}"
-        f"&pestana=pedidos_por_facturar&pedido={e['PE-412'].pk}"
-    )
+    return pestana_del_pedido(e["PE-412"])
 
 
 def _marca_bv2001(pagina, e) -> None:

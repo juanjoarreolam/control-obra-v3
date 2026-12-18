@@ -25,10 +25,15 @@ from compras.tests.ligar_en_facturas import (
     Linea,
     en_diciembre,
     encinal,
+    pares_de_la_barra,
 )
 from compras.tests.ligar_en_facturas import abrir_la_pestana as _pestana
+from compras.tests.ligar_en_facturas import casilla_del_par as _casilla
 from compras.tests.ligar_en_facturas import consultas_de as _consultas
+from compras.tests.ligar_en_facturas import linea_de_la_barra as _linea
+from compras.tests.ligar_en_facturas import par_de_la_barra as _par
 from compras.tests.ligar_en_facturas import pedir_las_marcadas as _parcial
+from compras.tests.ligar_en_facturas import veredicto_del_par as _veredicto
 from tests.elementos import elemento, elementos, etiqueta, texto
 from tests.envio import a_donde_envia, como_datos, lo_que_manda
 
@@ -45,8 +50,7 @@ def e() -> Encinal:
 
 def _pares(client, quien, e: Encinal, *marcadas: str, **mas) -> str:
     """Lo que trae la barra desplegada en la respuesta parcial: los pares y lo de después."""
-    html = _parcial(client, quien, e, *marcadas, **mas).content.decode()
-    return elemento(elemento(html, "[data-barra]"), "[data-pares]")
+    return pares_de_la_barra(_parcial(client, quien, e, *marcadas, **mas).content.decode())
 
 
 def _que_tocan(pares: str) -> str:
@@ -58,29 +62,8 @@ def _numeros(lineas: str) -> list[int]:
     return [int(n) for n in re.findall(r'data-linea-de-la-barra="(\d+)"', lineas)]
 
 
-def _linea(pares: str, numero: int) -> str:
-    """La línea `numero` (desde 1) entre las que tocan las marcadas, con sus pares."""
-    return elemento(_que_tocan(pares), f"[data-linea-de-la-barra={numero}]")
-
-
 def _de_la_linea(linea: str, cual: str) -> str:
     return texto(elemento(linea, f"[data-de-la-linea={cual}]"))
-
-
-def _par(pares: str, numero: int, folio: str) -> str:
-    """El par del concepto de `folio` en la línea `numero`."""
-    return elemento(_linea(pares, numero), f"[data-par={folio}]")
-
-
-def _veredicto(par: str) -> tuple[str, str]:
-    """Su color (`data-veredicto`) y su texto."""
-    color = re.search(r'data-veredicto="([^"]*)"', etiqueta(par, "[data-veredicto]"))[1]
-    return color, texto(elemento(par, "[data-veredicto]"))
-
-
-def _casilla(par: str, dato: str) -> str:
-    """Lo que dice su casilla de `dato` («sku», «cantidad» o «precio»), sin su ícono."""
-    return texto(elemento(elemento(par, f"[data-casilla-del-par={dato}]"), "[data-dice]"))
 
 
 def _icono(par: str, dato: str) -> str:

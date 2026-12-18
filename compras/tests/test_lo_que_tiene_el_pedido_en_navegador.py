@@ -5,9 +5,8 @@ comunes de la spec (`compras.tests.ligar_en_facturas`): Tomás, en la pestaña d
 Encinal, con el PE-412 elegido, de 10 líneas y doce facturas por ligar."""
 
 import pytest
-from django.urls import reverse
 
-from compras.tests.ligar_en_facturas import encinal
+from compras.tests.ligar_en_facturas import encinal, pestana_del_pedido
 from tests.navegador import CELULAR, LAPTOP, abrir, ancho_de_la_pagina
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
@@ -15,10 +14,7 @@ pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
 def _pestana(navegador, ancho: int):
     e = encinal()
-    ruta = (
-        f"{reverse('compras:facturas')}?empresa={e.encinal.pk}"
-        f"&pestana=pedidos_por_facturar&pedido={e['PE-412'].pk}"
-    )
+    ruta = pestana_del_pedido(e["PE-412"])
     pagina = abrir(navegador, e.tomas, ruta, ancho)
     return (
         e,
@@ -64,10 +60,7 @@ def test_en_la_laptop_su_rotulo_no_lo_pliega(navegador):
 
 def test_en_la_laptop_sin_javascript_tambien_salen_sus_10_lineas(navegador):
     e = encinal()
-    ruta = (
-        f"{reverse('compras:facturas')}?empresa={e.encinal.pk}"
-        f"&pestana=pedidos_por_facturar&pedido={e['PE-412'].pk}"
-    )
+    ruta = pestana_del_pedido(e["PE-412"])
     pagina = abrir(navegador, e.tomas, ruta, LAPTOP, javascript=False)
     lo_que_tiene = pagina.locator("[data-lo-que-tiene]")
 

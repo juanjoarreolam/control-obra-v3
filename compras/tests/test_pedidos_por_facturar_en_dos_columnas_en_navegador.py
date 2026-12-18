@@ -5,9 +5,8 @@ ligar»; desde 64rem, lado a lado. Los datos son los comunes de la spec #150
 elegido por ser el primero."""
 
 import pytest
-from django.urls import reverse
 
-from compras.tests.ligar_en_facturas import encinal
+from compras.tests.ligar_en_facturas import encinal, pestana_de_la_empresa
 from tests.navegador import CELULAR, LAPTOP, abrir, ancho_de_la_pagina
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
@@ -15,8 +14,7 @@ pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
 def _pestana(navegador, ancho: int):
     e = encinal()
-    ruta = f"{reverse('compras:facturas')}?empresa={e.encinal.pk}&pestana=pedidos_por_facturar"
-    pagina = abrir(navegador, e.tomas, ruta, ancho)
+    pagina = abrir(navegador, e.tomas, pestana_de_la_empresa(e.encinal), ancho)
     lista = pagina.locator("[data-pedidos-por-facturar]")
     elegido = pagina.locator("[data-pedido-elegido]")
     assert elegido.locator("[data-dato=folio]").inner_text() == "PE-98"

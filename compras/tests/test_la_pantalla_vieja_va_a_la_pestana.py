@@ -9,7 +9,6 @@ Los datos son los comunes de la spec (`compras.tests.ligar_en_facturas`): Constr
 PE-412 en Torre Arce con sus ligadas BV-1990 y BV-1991, y las por ligar BV-2001 a BV-2014."""
 
 import re
-from html import unescape
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -17,7 +16,7 @@ import pytest
 from django.conf import settings
 from django.urls import reverse
 
-from compras.tests.ligar_en_facturas import Encinal, encinal
+from compras.tests.ligar_en_facturas import Encinal, encinal, href_en
 from compras.tests.ligar_en_facturas import abrir_la_pestana as _pestana
 from tests.elementos import elemento, elementos, texto
 
@@ -38,10 +37,6 @@ def _vieja(e: Encinal, folio: str = "PE-412") -> str:
 def _en_la_pestana(direccion: str) -> tuple[str, dict[str, list[str]], str]:
     partes = urlsplit(direccion)
     return partes.path, parse_qs(partes.query), partes.fragment
-
-
-def _href(html: str) -> str:
-    return unescape(re.search(r'href="([^"]*)"', html)[1])
 
 
 def _folio_elegido(html: str) -> str:
@@ -134,14 +129,15 @@ def test_el_atajo_del_cuadre_lleva_a_la_pestana_con_el_pe412_elegido(client, e):
     atajo = elemento(elemento(pagina, "[data-cuadre]"), "[data-ligar-facturas]")
 
     assert texto(atajo) == "Ligar facturas (12 por ligar)"
-    camino, consulta, _ = _en_la_pestana(_href(atajo))
+    href = href_en(atajo, "[data-ligar-facturas]")
+    camino, consulta, _ = _en_la_pestana(href)
     assert camino == reverse("compras:facturas")
     assert consulta == {
         "empresa": [str(e.encinal.pk)],
         "pestana": ["pedidos_por_facturar"],
         "pedido": [str(e["PE-412"].pk)],
     }
-    assert _folio_elegido(client.get(_href(atajo)).content.decode()).startswith("PE-412")
+    assert _folio_elegido(client.get(href).content.decode()).startswith("PE-412")
 
 
 def test_el_enlace_de_ligadas_lleva_a_la_pestana_con_el_pe412_elegido(client, e):
@@ -154,14 +150,15 @@ def test_el_enlace_de_ligadas_lleva_a_la_pestana_con_el_pe412_elegido(client, e)
     enlace = elemento(elemento(html, "[data-detalle]"), "[data-a-la-pantalla]")
 
     assert "Ligar facturas al pedido" not in texto(enlace)
-    camino, consulta, _ = _en_la_pestana(_href(enlace))
+    href = href_en(enlace, "[data-a-la-pantalla]")
+    camino, consulta, _ = _en_la_pestana(href)
     assert camino == reverse("compras:facturas")
     assert consulta == {
         "empresa": [str(e.encinal.pk)],
         "pestana": ["pedidos_por_facturar"],
         "pedido": [str(e["PE-412"].pk)],
     }
-    assert _folio_elegido(client.get(_href(enlace)).content.decode()).startswith("PE-412")
+    assert _folio_elegido(client.get(href).content.decode()).startswith("PE-412")
 
 
 # El menú resalta General › Facturas.

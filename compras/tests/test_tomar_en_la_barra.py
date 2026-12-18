@@ -22,14 +22,20 @@ from compras.insumo_del_pedido import lineas_de_varios
 from compras.models import RenglonDePedido
 from compras.tests import sku_al_ligar
 from compras.tests.ligar_en_facturas import (
+    PESTANA,
     Concepto,
     Encinal,
     abrir_la_pestana,
     en_diciembre,
     encinal,
+    linea_de_la_barra,
+    par_de_la_barra,
     pedir_las_marcadas,
 )
+from compras.tests.ligar_en_facturas import casilla_del_par as _casilla
 from compras.tests.ligar_en_facturas import href_en as _href
+from compras.tests.ligar_en_facturas import pares_de_la_barra as _pares
+from compras.tests.ligar_en_facturas import veredicto_del_par as _veredicto
 from tests.elementos import (
     elemento,
     elementos,
@@ -46,26 +52,20 @@ pytestmark = pytest.mark.django_db
 _pestana = partial(abrir_la_pestana, barra="desplegada")
 _parcial = partial(pedir_las_marcadas, barra="desplegada")
 
-PESTANA = "pedidos_por_facturar"
-
 
 @pytest.fixture
 def e() -> Encinal:
     return encinal(de_opus=True)
 
 
-def _pares(html: str) -> str:
-    return elemento(elemento(html, "[data-barra]"), "[data-pares]")
-
-
 def _linea(html: str, numero: int) -> str:
-    return elemento(
-        elemento(_pares(html), "[data-lineas-que-tocan]"), f"[data-linea-de-la-barra={numero}]"
-    )
+    """La línea `numero` de la barra desplegada de `html`, con sus pares."""
+    return linea_de_la_barra(_pares(html), numero)
 
 
 def _par(html: str, numero: int, folio: str) -> str:
-    return elemento(_linea(html, numero), f"[data-par={folio}]")
+    """El par de `folio` en la línea `numero` de la barra desplegada de `html`."""
+    return par_de_la_barra(_pares(html), numero, folio)
 
 
 def _tomar(par: str) -> list[str]:
@@ -127,15 +127,6 @@ def _sku(e: Encinal, numero: int, folio: str = "PE-412") -> set[str]:
             "sku", flat=True
         )
     )
-
-
-def _veredicto(par: str) -> tuple[str, str]:
-    color = re.search(r'data-veredicto="([^"]*)"', etiqueta(par, "[data-veredicto]"))[1]
-    return color, texto(elemento(par, "[data-veredicto]"))
-
-
-def _casilla(par: str, dato: str) -> str:
-    return texto(elemento(elemento(par, f"[data-casilla-del-par={dato}]"), "[data-dice]"))
 
 
 def _mensajes_del_lado_derecho(html: str) -> list[tuple[str, str]]:

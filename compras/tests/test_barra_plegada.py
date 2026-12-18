@@ -22,6 +22,7 @@ from django.urls import reverse
 from compras import cuadre
 from compras.models import Comprobante, SituacionDeLaFactura
 from compras.tests.ligar_en_facturas import (
+    PESTANA,
     Concepto,
     Encinal,
     en_diciembre,
@@ -37,8 +38,6 @@ pytestmark = pytest.mark.django_db
 
 # La respuesta parcial tal cual: hay pruebas de su 403 y su 404.
 _parcial = partial(pedir_las_marcadas, codigo=None)
-
-PESTANA = "pedidos_por_facturar"
 
 
 @pytest.fixture

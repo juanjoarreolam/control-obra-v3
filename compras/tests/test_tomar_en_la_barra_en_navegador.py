@@ -8,21 +8,17 @@ elegido y BV-2004 marcada."""
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from django.urls import reverse
 from playwright.sync_api import expect
 
 from compras.models import RenglonDePedido
-from compras.tests.ligar_en_facturas import encinal
+from compras.tests.ligar_en_facturas import encinal, pestana_del_pedido
 from tests.navegador import LAPTOP, abrir
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
 
 def _ruta(e) -> str:
-    return (
-        f"{reverse('compras:facturas')}?empresa={e.encinal.pk}"
-        f"&pestana=pedidos_por_facturar&pedido={e['PE-412'].pk}&marcada={e['BV-2004'].pk}"
-    )
+    return pestana_del_pedido(e["PE-412"], [("marcada", e["BV-2004"].pk)])
 
 
 def _par(pagina, numero: int):

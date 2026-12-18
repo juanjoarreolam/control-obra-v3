@@ -14,6 +14,7 @@ from compras.tests.ligar_en_facturas import (
     Encinal,
     en_diciembre,
     encinal,
+    pares_de_la_barra,
     pedir_las_marcadas,
 )
 from compras.tests.ligar_en_facturas import abrir_la_pestana as _pestana
@@ -104,7 +105,7 @@ def test_la_respuesta_parcial_de_las_casillas_trae_el_resumen(client, e):
 
 def test_el_resumen_va_en_la_barra_plegada_fuera_de_los_pares(client, e):
     html = _pestana(client, e.tomas, e, "BV-2001")
-    pares = elemento(elemento(html, "[data-barra]"), "[data-pares]")
+    pares = pares_de_la_barra(html)
     assert not elementos(pares, "[data-resumen]")
     # Control: los pares sí están, con el tubo de BV-2001.
     assert elementos(elemento(pares, "[data-linea-de-la-barra=1]"), "[data-par=BV-2001]")
