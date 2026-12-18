@@ -2473,11 +2473,13 @@ a.par__tomar { color: var(--primary); text-decoration: underline; }
   .bandeja__lista { position: sticky; top: 4rem; max-height: calc(100vh - 6rem); overflow-y: auto; scrollbar-width: thin; }
   .bandeja__detalle .propiedades { max-width: 30rem; }
   /* Lo que tiene el pedido, abierto (static/js/lo-que-tiene-el-pedido.js) y pegajoso junto a las
-     facturas, como la lista de pedidos: no se pliega, y su rótulo no lleva la flecha. */
+     facturas, como la lista de pedidos: no se pliega, y su rótulo no lleva la flecha. Sin
+     JavaScript sigue cerrado, y su contenido se ve igual (::details-content). */
   .bandeja__lado { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }
   .bandeja__lo-que-tiene { position: sticky; top: 4rem; max-height: calc(100vh - 6rem); overflow-y: auto; scrollbar-width: thin; }
-  .bandeja__lo-que-tiene[open] > summary { color: var(--text); cursor: default; }
-  .bandeja__lo-que-tiene[open] > summary::before { content: none; }
+  .bandeja__lo-que-tiene::details-content { content-visibility: visible; }
+  .bandeja__lo-que-tiene > summary { color: var(--text); cursor: default; }
+  .bandeja__lo-que-tiene > summary::before, .bandeja__lo-que-tiene[open] > summary::before { content: none; }
 }
 
 /* ═════════════ Almacén ═════════════ */
