@@ -405,6 +405,19 @@ def _facturas_por_ligar(
     sean las candidatas, las marcadas y las desplegadas."""
     candidatas, seleccion = en_pantalla.candidatas, en_pantalla.seleccion
     resaltada = _resaltada_entre(candidatas, resaltada)
+    barra = _barra(
+        pedido,
+        en_pantalla,
+        del_cuadre,
+        comparacion,
+        liga=liga,
+        desplegada=_barra_desplegada(pedida),
+        al_tomar=_al_tomar(pedido, proveedor, candidatas, seleccion, resaltada, pedida)
+        if liga
+        else None,
+    )
+    # «Ver sus conceptos» deja la barra como va: desplegada, si sale y va desplegada.
+    va_desplegada = barra is not None and barra.desplegada
     return {
         "por_ligar": [
             _PorLigar(
@@ -412,24 +425,16 @@ def _facturas_por_ligar(
                 marcada=f.pk in seleccion.marcadas,
                 desplegada=f.pk in seleccion.desplegadas,
                 resaltada=f.pk == resaltada,
-                alternar=_alternar(pedido, proveedor, candidatas, seleccion, resaltada, f),
+                alternar=_alternar(
+                    pedido, proveedor, candidatas, seleccion, resaltada, f, va_desplegada
+                ),
                 ya_no_se_liga=en_pantalla.ya_no_se_ligan.get(f.pk, ""),
             )
             for f in candidatas
         ],
         "desplegadas": [f.pk for f in candidatas if f.pk in seleccion.desplegadas],
         "resaltada": resaltada,
-        "barra": _barra(
-            pedido,
-            en_pantalla,
-            del_cuadre,
-            comparacion,
-            liga=liga,
-            desplegada=_barra_desplegada(pedida),
-            al_tomar=_al_tomar(pedido, proveedor, candidatas, seleccion, resaltada, pedida)
-            if liga
-            else None,
-        ),
+        "barra": barra,
     }
 
 
@@ -445,10 +450,17 @@ def _alternar(
     seleccion: "_Seleccion",
     resaltada: int | None,
     factura: Comprobante,
+    barra_desplegada: bool,
 ) -> str:
     """La dirección de «Ver sus conceptos» (u «Ocultar sus conceptos») de `factura` en la
-    pestaña: la selección con ella desplegada o plegada, y su ancla."""
-    pares = _pares_en_la_pestana(candidatas, seleccion.alternando(factura.pk), resaltada)
+    pestaña: la selección con ella desplegada o plegada, la barra desplegada si así va
+    (`barra_desplegada`: sale y va desplegada) y su ancla."""
+    pares = _pares_en_la_pestana(
+        candidatas,
+        seleccion.alternando(factura.pk),
+        resaltada,
+        barra_desplegada=barra_desplegada,
+    )
     return en_la_pestana(pedido, proveedor, pares, ancla=f"candidata-{factura.pk}")
 
 
@@ -651,12 +663,12 @@ def _pares_en_la_pestana(
 def _a_la_pestana(pedido: Pedido, factura: Comprobante, proveedor: Proveedor | None) -> str:
     """Adónde lleva `pedido` en la tabla «Pedidos a {proveedor}» del detalle de `factura`: a
     «Pedidos por facturar» con él elegido y `factura` marcada, desplegada y resaltada, con el ancla
-    en su renglón. Conserva el filtro de `proveedor` cuando es el del pedido."""
-    del_pedido = (
-        proveedor if proveedor is not None and proveedor.pk == pedido.proveedor_id else None
-    )
+    en su renglón. Conserva el filtro de `proveedor`, que si lo hay es el del pedido: la factura
+    del detalle sale de la lista de ese filtro (las del RFC del proveedor), la tabla trae los
+    pedidos a ese RFC (`facturas.propuestos`) y un RFC es de un solo proveedor
+    (`proveedor_unico_por_rfc`)."""
     pares = [("marcada", factura.pk), ("desplegada", factura.pk), ("resaltada", factura.pk)]
-    return en_la_pestana(pedido, del_pedido, pares, ancla=f"candidata-{factura.pk}")
+    return en_la_pestana(pedido, proveedor, pares, ancla=f"candidata-{factura.pk}")
 
 
 def en_la_pestana(
@@ -940,11 +952,11 @@ def marcadas_al_ligar(request, pk):
     """La respuesta parcial de las casillas de «Pedidos por facturar» (ticket #155), que la pestaña
     pide con htmx al marcar o desmarcar: la barra de lo marcado (`_barra`, la misma que se pinta
     con la pestaña), calculada en el servidor con todas las marcadas juntas, y, fuera de su lugar
-    (`hx-swap-oob`), la liga «Ver sus conceptos» de cada factura con la selección de ahora. Sin
-    marcadas que se liguen, la barra no viene y su lugar queda vacío. Deja la selección en la
-    dirección de la pestaña (`HX-Replace-Url`), con el filtro por proveedor que trae. La pide
-    quien abre el lado derecho del pedido, también quien solo compara: 403 a quien no abre la
-    bandeja, 404 si no ve el pedido (`_pedido_elegido`)."""
+    (`hx-swap-oob`), la liga «Ver sus conceptos» de cada factura con la selección de ahora y la
+    barra como va. Sin marcadas que se liguen, la barra no viene y su lugar queda vacío. Deja la
+    selección en la dirección de la pestaña (`HX-Replace-Url`), con el filtro por proveedor que
+    trae. La pide quien abre el lado derecho del pedido, también quien solo compara: 403 a quien no
+    abre la bandeja, 404 si no ve el pedido (`_pedido_elegido`)."""
     quien = request.user
     acceso.FACTURAS.exigir_en_alguna(quien)
     pedido = _pedido_elegido(quien, pk)
@@ -969,6 +981,9 @@ def marcadas_al_ligar(request, pk):
         if liga
         else None,
     )
+    # La dirección que deja y cada «Ver sus conceptos» llevan la barra como va: desplegada, si sale
+    # y va desplegada.
+    va_desplegada = barra is not None and barra.desplegada
     respuesta = render(
         request,
         "compras/_barra_al_marcar.html",
@@ -979,7 +994,9 @@ def marcadas_al_ligar(request, pk):
                 (
                     f.pk,
                     f.pk in seleccion.desplegadas,
-                    _alternar(pedido, proveedor, candidatas, seleccion, resaltada, f),
+                    _alternar(
+                        pedido, proveedor, candidatas, seleccion, resaltada, f, va_desplegada
+                    ),
                 )
                 for f in candidatas
             ],
@@ -988,12 +1005,7 @@ def marcadas_al_ligar(request, pk):
     respuesta["HX-Replace-Url"] = en_la_pestana(
         pedido,
         proveedor,
-        _pares_en_la_pestana(
-            candidatas,
-            seleccion,
-            resaltada,
-            barra_desplegada=barra is not None and barra.desplegada,
-        ),
+        _pares_en_la_pestana(candidatas, seleccion, resaltada, barra_desplegada=va_desplegada),
     )
     return respuesta
 

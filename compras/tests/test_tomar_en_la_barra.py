@@ -166,6 +166,24 @@ def test_el_par_de_la_linea_6_que_ya_tiene_sku_no_lo_dice(client, e):
     assert _tomar(_par(html, 5, "BV-2004")) == ["Tomar PEG-1L como SKU"]
 
 
+def test_el_par_de_la_linea_4_que_ya_tiene_sku_no_ofrece_tomar_el_numero_que_llego_por_otra_regla(
+    client, e
+):
+    """La línea 4 del PE-412 ya tiene SKU, YEE-4. El «YEE PVC 4» de BV-2001 trae otro número,
+    Y-PVC-04, y llega a ella por otra regla que el SKU: en una línea sin SKU se ofrecería tomarlo
+    (el PEG-1L de BV-2004 en la 5); en esta, no."""
+    html = _pestana(client, e.tomas, e, "BV-2001", "BV-2004")
+
+    par = _par(html, 4, "BV-2001")
+    assert 'Yee PVC 4"' in texto(_linea(html, 4))
+    assert "Y-PVC-04" in texto(elemento(par, "[data-concepto-del-par]"))
+    assert "por SKU" not in texto(elemento(par, "[data-se-emparejo]"))  # llegó por otra regla
+    assert _tomar(par) == []
+    assert "data-sin-tomar" not in par
+    # Control: el de la 5, sin SKU, que también llegó por otra regla, sí.
+    assert _tomar(_par(html, 5, "BV-2004")) == ["Tomar PEG-1L como SKU"]
+
+
 # ───── La confirmación sale dentro del par, con su aviso, y la barra no se cierra ─────
 
 
@@ -378,6 +396,64 @@ def test_con_bv2012_la_tornilleria_dice_tomar_tor_1_con_las_lineas_5_8_9_y_10(cl
     assert [clave for clave, _ in opciones(lista)] == [
         _clave_de_la_linea(e, n) for n in (5, 8, 9, 10)
     ]
+
+
+def test_un_numero_de_mas_de_60_caracteres_que_no_esta_en_el_pedido_no_se_ofrece_y_dice_el_tope(
+    client, e
+):
+    e.factura(
+        "BV-2021",
+        en_diciembre(14),
+        Concepto("TOR" + "9" * 58, "TAQUETES", "1", "lote", "987.00"),
+    )
+    html = _pestana(client, e.tomas, e, "BV-2012", "BV-2021")
+
+    no_esta = _no_esta(html, "BV-2021")
+    assert "TAQUETES" in texto(no_esta)
+    assert _tomar(no_esta) == []
+    assert "data-lineas-sin-sku" not in no_esta
+    assert texto(elemento(no_esta, "[data-sin-tomar]")) == (
+        "El número de identificación pasa de 60 caracteres, el tope del SKU: no se toma."
+    )
+    # Control: el de BV-2012, con un número que cabe, sí se ofrece, sin motivo.
+    assert _tomar(_no_esta(html, "BV-2012")) == ["Tomar TOR-1 como SKU"]
+    assert "data-sin-tomar" not in _no_esta(html, "BV-2012")
+
+
+def test_uno_de_justo_60_caracteres_que_no_esta_en_el_pedido_si_se_ofrece(client, e):
+    justo = "TOR" + "9" * 57
+    e.factura("BV-2021", en_diciembre(14), Concepto(justo, "TAQUETES", "1", "lote", "987.00"))
+
+    no_esta = _no_esta(_pestana(client, e.tomas, e, "BV-2021"), "BV-2021")
+
+    assert len(justo) == 60
+    assert _tomar(no_esta) == [f"Tomar {justo} como SKU"]
+    assert "data-sin-tomar" not in no_esta
+
+
+def test_si_todas_las_lineas_del_pedido_ya_tienen_sku_el_que_no_esta_no_se_toma_y_lo_dice(
+    client, e
+):
+    """PE-1003: el sellador no tiene SKU y el impermeabilizante sí (IMP-19). La tornillería de
+    BV-2012 (TOR-1) no está en él: se ofrece tomarla en el sellador; con el sellador ya con SKU,
+    no queda línea que la tome."""
+    antes = _no_esta(_pestana(client, e.tomas, e, "BV-2012", folio="PE-1003"), "BV-2012")
+    pedidos.corregir_sku(e.admin, e["PE-1003"], _clave_de_la_linea(e, 1, "PE-1003"), "SEL-4")
+
+    no_esta = _no_esta(_pestana(client, e.tomas, e, "BV-2012", folio="PE-1003"), "BV-2012")
+
+    assert "TORNILLERÍA" in texto(no_esta)
+    assert _tomar(no_esta) == []
+    assert "data-lineas-sin-sku" not in no_esta
+    assert texto(elemento(no_esta, "[data-sin-tomar]")) == (
+        "Todas las líneas del pedido ya tienen SKU: no se toma."
+    )
+    # Control: antes, con el sellador sin SKU, la misma tornillería sí se ofrecía, sin motivo.
+    assert _tomar(antes) == ["Tomar TOR-1 como SKU"]
+    assert [rotulo for _, rotulo in opciones(elemento(antes, "[data-lineas-sin-sku]"))] == [
+        "1. Sellador acrílico"
+    ]
+    assert "data-sin-tomar" not in antes
 
 
 def test_elige_la_10_y_la_confirmacion_sale_en_el_concepto_con_su_aviso(client, e):

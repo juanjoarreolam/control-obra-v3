@@ -9,6 +9,7 @@ conservan sus direcciones bajo el pedido.
 
 Los datos son los comunes de la spec (`compras.tests.ligar_en_facturas`)."""
 
+import re
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
@@ -272,6 +273,113 @@ def test_un_token_que_no_se_lee_lo_dice_en_la_pestana(client, e):
         "El formulario caducó: vuelve a abrirlo."
     )
     assert _situacion(e, "BV-2001") == POR_LIGAR
+
+
+def _candidata(html: str, e: Encinal, folio: str) -> str:
+    return elemento(elemento(html, "[data-por-ligar]"), f"[data-candidata={e[folio].pk}]")
+
+
+def _rechazo_con_la_seleccion_completa(client, e: Encinal):
+    """Tomás envía Ligar al PE-412 con toda la selección que la pestaña lleva (el filtro de
+    Materiales del Bajío, BV-2001 y BV-2003 marcadas, BV-2004 desplegada, BV-2002 resaltada y la
+    barra desplegada), y se rechaza porque el SAT ya reporta cancelada a BV-2003. Da lo que envió
+    y la respuesta."""
+    client.force_login(e.tomas)
+    html = _pestana(
+        client,
+        e.tomas,
+        e,
+        "PE-412",
+        "BV-2001",
+        "BV-2003",
+        proveedor=e.bajio.pk,
+        desplegada=e["BV-2004"].pk,
+        resaltada=e["BV-2002"].pk,
+        barra="desplegada",
+    )
+    _, accion = a_donde_envia(html, CASILLAS, LIGAR)
+    envio = _envio(html)
+    Comprobante.objects.filter(pk=e["BV-2003"].pk).update(estado=estatus.CANCELADO)
+    return envio, client.post(accion, envio)
+
+
+def test_un_rechazo_vuelve_con_el_filtro_las_marcadas_la_desplegada_la_resaltada_y_la_barra(
+    client, e
+):
+    envio, respuesta = _rechazo_con_la_seleccion_completa(client, e)
+
+    # Control: el formulario de las casillas sí mandó cada parte de la selección.
+    assert envio["proveedor"] == [str(e.bajio.pk)]
+    assert envio["marcada"] == [str(e["BV-2001"].pk), str(e["BV-2003"].pk)]
+    assert envio["desplegada"] == [str(e["BV-2004"].pk)]
+    assert envio["resaltada"] == [str(e["BV-2002"].pk)]
+    assert envio["barra"] == ["desplegada"]
+    assert respuesta.status_code == 200  # se rechazó: la pestaña, sin redirigir
+    html = respuesta.content.decode()
+    assert [_situacion(e, f) for f in ("BV-2001", "BV-2003")] == [POR_LIGAR, POR_LIGAR]
+    assert elementos(_lado_derecho(html), "[data-no-se-ligo]")
+    # El filtro por proveedor: en su selector y en el formulario de las casillas.
+    assert dict(lo_que_manda(html, "[data-filtro-de-proveedor]"))["proveedor"] == str(e.bajio.pk)
+    de_vuelta = _envio(html)
+    assert de_vuelta["proveedor"] == [str(e.bajio.pk)]
+    # Las dos marcadas, y solo ellas.
+    assert [f for f in ("BV-2001", "BV-2002", "BV-2003", "BV-2004") if _marcada(html, e, f)] == [
+        "BV-2001",
+        "BV-2003",
+    ]
+    # La desplegada, con sus conceptos a la vista, y solo ella.
+    assert elementos(_candidata(html, e, "BV-2004"), "[data-cuerpo]")
+    assert not elementos(_candidata(html, e, "BV-2001"), "[data-cuerpo]")
+    assert de_vuelta["desplegada"] == [str(e["BV-2004"].pk)]
+    # La resaltada, y solo ella.
+    resaltadas = elementos(elemento(html, "[data-por-ligar]"), "[data-resaltada]")
+    assert [_atributo(r, "data-candidata") for r in resaltadas] == [str(e["BV-2002"].pk)]
+    assert de_vuelta["resaltada"] == [str(e["BV-2002"].pk)]
+    # La barra, desplegada como estaba.
+    assert _estado_de_la_barra(html) == "desplegada"
+    assert " open" in etiqueta(elemento(html, "[data-barra]"), "[data-comparacion]")
+
+
+def test_un_rechazo_con_la_barra_plegada_vuelve_con_ella_plegada(client, e):
+    """El control del anterior: sin filtro, sin desplegadas, sin resaltada y con la barra
+    plegada, el rechazo no inventa ninguna."""
+    accion, envio = _ligar_desde_la_barra(client, e.tomas, e, "PE-412", "BV-2001", "BV-2003")
+    Comprobante.objects.filter(pk=e["BV-2003"].pk).update(estado=estatus.CANCELADO)
+
+    html = client.post(accion, envio).content.decode()
+
+    assert dict(lo_que_manda(html, "[data-filtro-de-proveedor]"))["proveedor"] == ""
+    assert not elementos(elemento(html, "[data-por-ligar]"), "[data-cuerpo]")
+    assert not elementos(elemento(html, "[data-por-ligar]"), "[data-resaltada]")
+    assert _estado_de_la_barra(html) == "plegada"
+    assert " open" not in etiqueta(elemento(html, "[data-barra]"), "[data-comparacion]")
+
+
+_MARCADA_EN_EL_MENU = re.compile(r'<a\b[^>]*aria-current="page"[^>]*>.*?</a>', re.S)
+
+
+def _marcadas_en_el_menu(html: str) -> list[str]:
+    """La primera palabra de cada liga del menú marcada como la actual («Facturas 13»: su cuenta
+    de las por ligar va detrás)."""
+    menu = elemento(html, "#menu")
+    return [texto(liga).split()[0] for liga in _MARCADA_EN_EL_MENU.findall(menu)]
+
+
+def test_tras_un_rechazo_de_ligar_el_menu_sigue_marcando_facturas(client, e):
+    """El rechazo se pinta en la dirección de la acción (`/pedidos/<pk>/facturas/`), que no cuelga
+    de la de General › Facturas: la liga la lista entre sus pantallas."""
+    accion, envio = _ligar_desde_la_barra(client, e.tomas, e, "PE-412", "BV-2001", "BV-2003")
+    Comprobante.objects.filter(pk=e["BV-2003"].pk).update(estado=estatus.CANCELADO)
+
+    respuesta = client.post(accion, envio)
+
+    assert respuesta.status_code == 200
+    assert respuesta.request["PATH_INFO"] == reverse(
+        "compras:ligar_facturas", args=[e["PE-412"].pk]
+    )
+    assert _marcadas_en_el_menu(respuesta.content.decode()) == ["Facturas"]
+    # Control: la pestaña, en su propia dirección, marca la misma.
+    assert _marcadas_en_el_menu(_pestana(client, e.tomas, e, "PE-412")) == ["Facturas"]
 
 
 # ───── El segundo envío ─────

@@ -13,7 +13,7 @@ que liga, e Inés, administradora sin rol en la obra."""
 
 import pytest
 
-from compras.tests.ligar_en_facturas import Concepto, Encinal, en_diciembre, encinal
+from compras.tests.ligar_en_facturas import Concepto, Encinal, Linea, en_diciembre, encinal
 from compras.tests.ligar_en_facturas import abrir_con_la_seleccion as _pestana
 from tests.elementos import elemento, elementos, texto
 
@@ -196,6 +196,35 @@ def test_marcar_y_desplegar_varias_tampoco_lo_cambia(client, e):
 
 
 # Lo que las ligadas dejan raro.
+
+
+def test_la_linea_devuelta_entera_sigue_a_la_vista_en_cero(client, e):
+    """PE-433: «Válvula check 2 pulg», 10 pza recibidas y devueltas las 10, y «Niple 2 pulg», 4
+    pza sin recibir. La devuelta ya no sigue pedida, y sigue siendo su línea 1."""
+    e.pedido(
+        "PE-433",
+        e.torre_arce,
+        (
+            Linea("Válvula check 2 pulg", "10", "pza", "500.00", recibido="10"),
+            Linea("Niple 2 pulg", "4", "pza", "45.00"),
+        ),
+    )
+    e.devolver_lo_recibido("PE-433")
+
+    html = _pestana(client, e.tomas, e, "PE-433")
+
+    assert [_dato(linea, "descripcion") for linea in _lineas(html)] == [
+        "1. Válvula check 2 pulg",
+        "2. Niple 2 pulg",
+    ]
+    devuelta = _linea(html, 1)
+    assert _dato(devuelta, "cantidad") == "0 pza"
+    assert _dato(devuelta, "emitido") == "se emitieron 10"
+    assert _dato(devuelta, "recibido") == "recibido 0"
+    assert _dato(devuelta, "queda") == "queda 0 pza"
+    # El control: la que no se recibió sigue pedida entera.
+    assert _dato(_linea(html, 2), "cantidad") == "4 pza"
+    assert "se emitieron" not in _linea(html, 2)
 
 
 def test_si_las_ligadas_rebasan_lo_que_sigue_pedido_lo_dice(client, e):

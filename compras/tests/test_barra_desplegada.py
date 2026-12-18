@@ -435,6 +435,63 @@ def test_comparar_con_la_barra_desplegada_vuelve_desplegada(client, e):
     assert parse_qs(urlsplit(respuesta["Location"]).query)["barra"] == ["desplegada"]
 
 
+def _ligas_de_ver_sus_conceptos(html: str) -> list[dict[str, list[str]]]:
+    """La consulta de la dirección de cada «Ver sus conceptos» de `html` (la pestaña o la respuesta
+    parcial de las casillas), en su orden."""
+    return [
+        parse_qs(urlsplit(re.search(r'href="([^"]*)"', liga)[1].replace("&amp;", "&")).query)
+        for liga in elementos(html, "[data-desplegar]")
+    ]
+
+
+def test_con_la_barra_desplegada_cada_ver_sus_conceptos_la_lleva_desplegada(client, e):
+    html = _pestana(client, e.tomas, e, "BV-2001", barra="desplegada")
+    ligas = _ligas_de_ver_sus_conceptos(elemento(html, "[data-por-ligar]"))
+
+    assert len(ligas) == 12
+    assert [liga.get("barra") for liga in ligas] == [["desplegada"]] * 12
+    # Y al seguir la de BV-2004, la barra vuelve desplegada, con BV-2001 marcada.
+    bv_2004 = elemento(elemento(html, "[data-por-ligar]"), f"[data-candidata={e['BV-2004'].pk}]")
+    href = re.search(r'href="([^"]*)"', etiqueta(bv_2004, "[data-desplegar]"))[1]
+    vuelta = client.get(href.replace("&amp;", "&")).content.decode()
+    barra = elemento(vuelta, "[data-barra]")
+    assert " open" in etiqueta(barra, "[data-comparacion]")
+    assert 'value="desplegada"' in etiqueta(barra, "[data-estado-de-la-barra]")
+    assert texto(elemento(barra, "[data-cuantas]")).startswith("1 marcada")
+    # Control: con la barra plegada, ninguna la lleva.
+    plegada = _pestana(client, e.tomas, e, "BV-2001")
+    ligas = _ligas_de_ver_sus_conceptos(elemento(plegada, "[data-por-ligar]"))
+    assert len(ligas) == 12
+    assert not any("barra" in liga for liga in ligas)
+
+
+def test_la_respuesta_parcial_manda_cada_ver_sus_conceptos_con_la_barra_desplegada(client, e):
+    desplegada = _parcial(client, e.tomas, e, "BV-2001", barra="desplegada").content.decode()
+    ligas = _ligas_de_ver_sus_conceptos(desplegada)
+
+    assert len(ligas) == 12
+    assert [liga.get("barra") for liga in ligas] == [["desplegada"]] * 12
+    assert [liga["marcada"] for liga in ligas] == [[str(e["BV-2001"].pk)]] * 12  # control
+    # Control: plegada, ninguna la lleva.
+    plegada = _parcial(client, e.tomas, e, "BV-2001", barra="plegada").content.decode()
+    assert not any("barra" in liga for liga in _ligas_de_ver_sus_conceptos(plegada))
+
+
+def test_sin_marcadas_no_hay_barra_que_ver_sus_conceptos_lleve_desplegada(client, e):
+    """Sin marcadas que se liguen la barra no sale: las ligas no llevan un estado que nadie ve,
+    como la dirección que deja la respuesta parcial (`HX-Replace-Url`)."""
+    respuesta = _parcial(client, e.tomas, e, barra="desplegada")
+    assert "barra" not in parse_qs(urlsplit(respuesta["HX-Replace-Url"]).query)
+    assert not any(
+        "barra" in liga for liga in _ligas_de_ver_sus_conceptos(respuesta.content.decode())
+    )
+    html = _pestana(client, e.tomas, e, barra="desplegada")
+    assert not elementos(html, "[data-barra]")
+    ligas = _ligas_de_ver_sus_conceptos(elemento(html, "[data-por-ligar]"))
+    assert len(ligas) == 12
+    assert not any("barra" in liga for liga in ligas)
+
+
 # ───── Quien no ve costos ─────
 
 

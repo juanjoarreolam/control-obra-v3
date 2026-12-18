@@ -17,8 +17,10 @@ from html import unescape
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from django.db import IntegrityError, transaction
 from django.urls import reverse
 
+from compras.models import Proveedor
 from compras.tests.ligar_en_facturas import Encinal, encinal
 from tests.elementos import columnas, elemento, elementos, etiqueta, texto
 
@@ -143,6 +145,32 @@ def test_con_el_filtro_del_proveedor_el_enlace_lo_conserva(client, e):
     # Control: sin el filtro, el enlace no lo lleva.
     sin = parse_qs(urlsplit(_enlace(_por_ligar(client, e), "PE-412")).query)
     assert "proveedor" not in sin
+
+
+def test_el_filtro_que_llega_a_la_tabla_siempre_es_el_del_pedido(client, e):
+    """El enlace conserva el filtro «cuando es el del pedido», y en la tabla siempre lo es: la
+    factura del detalle sale de la lista del filtro, la tabla trae los pedidos al RFC de su emisor
+    y dos proveedores no comparten RFC."""
+    html = _por_ligar(client, e, proveedor=e.bajio.pk)
+
+    folios = [texto(f).split()[0] for f in _filas(html)]
+    assert folios == ["PE-98", "PE-412", "PE-415", "PE-1003"]
+    for folio in folios:
+        assert e[folio].proveedor_id == e.bajio.pk, folio
+        consulta = parse_qs(urlsplit(_enlace(html, folio)).query)
+        assert consulta["proveedor"] == [str(e.bajio.pk)], folio
+    # Con el filtro de Aceros del Norte, BV-2001 no está en la lista: el detalle es el de su
+    # AN-55 y la tabla, la de su PE-500, con su filtro.
+    html = _por_ligar(client, e, proveedor=e.norte.pk)
+    elegida = texto(elemento(elemento(html, "[data-detalle]"), "#factura-elegida"))
+    assert elegida.startswith("AN-55 ")
+    assert [texto(f).split()[0] for f in _filas(html)] == ["PE-500"]
+    assert parse_qs(urlsplit(_enlace(html, "PE-500")).query)["proveedor"] == [str(e.norte.pk)]
+    # Y no cabe otro proveedor con el RFC de Materiales del Bajío.
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Proveedor.objects.create(
+            nombre="Materiales del Bajío Sucursal", rfc=e.bajio.rfc, dado_de_alta_por=e.admin
+        )
 
 
 # Salen los mismos pedidos que hoy.

@@ -27,7 +27,9 @@ from compras.tests.ligar_en_facturas import (
     encinal,
     pestana_del_pedido,
 )
+from cuentas.acciones import Accion
 from cuentas.models import Cambio
+from obras.tests.utiles import con_rol, crear_usuario
 from tests.elementos import elemento, elementos, etiqueta, mensajes, texto
 from tests.envio import lo_que_manda
 
@@ -315,6 +317,75 @@ def test_las_otras_ligadas_llevan_a_su_pedido_en_la_pestana(client, e):
     assert _folio_elegido(_seguir(client, href)) == "PE-1003"
 
 
+def _otras_ligadas(html: str) -> tuple[str, list[str], str | None]:
+    """El renglón de las otras ligadas del encabezado: cuántas dice, los folios que enlaza y, si
+    lo dice, cuántas quedan en obras que quien mira no ve."""
+    otras = elemento(_encabezado(html), "[data-otras-ligadas]")
+    fuera = elementos(otras, "[data-en-obras-que-no-ves]")
+    return (
+        texto(elemento(otras, "[data-cuantas]")),
+        [texto(a) for a in elementos(otras, "[data-otra-ligada]")],
+        texto(fuera[0]) if fuera else None,
+    )
+
+
+def test_la_otra_ligada_de_bosque_sur_tomas_la_cuenta_sin_folio_ni_enlace(client, e):
+    """BV-1960, la más antigua, ligada al PE-600 de Bosque Sur, donde Tomás no tiene rol."""
+    e.factura(
+        "BV-1960",
+        en_diciembre(1, 9),
+        Concepto("", "ARENA DE RIO", "2", "m3", "300.00"),
+        pedido=e["PE-600"],
+    )
+
+    html = _con(client, e.tomas, e, "PE-412")
+
+    assert _otras_ligadas(html) == (
+        "3 facturas de este proveedor ligadas a otros pedidos",
+        ["BV-1970", "BV-1980"],
+        "y 1 en obras que no ves",
+    )
+    assert "BV-1960" not in html
+    assert "PE-600" not in html
+    assert f"pedido={e['PE-600'].pk}" not in html.replace("&amp;", "&")
+    # Control: Inés, administradora, las ve en todas las obras, cada una con su enlace.
+    assert _otras_ligadas(_con(client, e.ines, e, "PE-412")) == (
+        "3 facturas de este proveedor ligadas a otros pedidos",
+        ["BV-1960", "BV-1970", "BV-1980"],
+        None,
+    )
+
+
+def test_a_quien_solo_abre_bosque_sur_las_de_torre_arce_se_le_cuentan_sin_folio_ni_enlace(
+    client, e
+):
+    """Quien liga solo en Bosque Sur abre el PE-600: las cuatro ligadas del proveedor a pedidos
+    de Torre Arce (BV-1970, BV-1980, BV-1990 y BV-1991) son de una obra que no ve."""
+    solo_en_bosque_sur = con_rol(
+        e.admin,
+        crear_usuario("solo-en-bosque-sur"),
+        e.bosque_sur,
+        Accion.EDITAR_PEDIDOS,
+        Accion.VER_COSTOS,
+    )
+
+    html = _con(client, solo_en_bosque_sur, e, "PE-600")
+
+    assert _otras_ligadas(html) == (
+        "4 facturas de este proveedor ligadas a otros pedidos",
+        [],
+        "y 4 en obras que no ves",
+    )
+    for folio in ("BV-1970", "BV-1980", "BV-1990", "BV-1991"):
+        assert folio not in html
+    # Control: Beto, que también abre Torre Arce, las ve con su folio.
+    assert _otras_ligadas(_con(client, e.beto, e, "PE-600")) == (
+        "4 facturas de este proveedor ligadas a otros pedidos",
+        ["BV-1970", "BV-1980", "BV-1990", "BV-1991"],
+        None,
+    )
+
+
 def test_el_pe98_sin_ligadas_ni_recepciones(client, e):
     html = _con(client, e.tomas, e, "PE-98")
     encabezado = _encabezado(html)
@@ -325,6 +396,77 @@ def test_el_pe98_sin_ligadas_ni_recepciones(client, e):
     assert texto(elemento(encabezado, "[data-cifras]")) == (
         "Total $5,800.00 · Recibido $0.00 · Ya facturado $0.00"
     )
+
+
+# «sin recepciones» o el renglón contra lo recibido: lo decide que existan recepciones, no la cifra.
+
+REBASA_LO_RECIBIDO = cuadre.TipoDeDiferencia.FACTURADO_SOBRE_RECIBIDO.label
+
+
+def _con_su_recepcion_devuelta_entera(e: Encinal) -> None:
+    """PE-433: «Válvula check 2 pulg», 10 pza a $500.00, recibidas y devueltas las 10. Lo
+    recibido neto vale $0.00, como en un pedido sin recepciones."""
+    e.pedido(
+        "PE-433",
+        e.torre_arce,
+        (Linea("Válvula check 2 pulg", "10", "pza", "500.00", recibido="10"),),
+    )
+    e.devolver_lo_recibido("PE-433")
+
+
+def _del_encabezado(html: str, marca: str) -> str | None:
+    """El texto del renglón `marca` del encabezado, o None si no sale."""
+    hallados = elementos(_encabezado(html), f"[{marca}]")
+    return texto(hallados[0]) if hallados else None
+
+
+def test_sin_ligadas_lo_decide_la_existencia_de_recepciones_y_no_la_cifra(client, e):
+    _con_su_recepcion_devuelta_entera(e)
+
+    con_recepcion = _con(client, e.tomas, e, "PE-433")
+    sin_recepciones = _con(client, e.tomas, e, "PE-98")
+
+    # Los dos: $0.00 recibido y $0.00 facturado.
+    for html in (con_recepcion, sin_recepciones):
+        assert "Recibido $0.00 · Ya facturado $0.00" in texto(
+            elemento(_encabezado(html), "[data-cifras]")
+        )
+    assert _del_encabezado(con_recepcion, "data-contra-lo-recibido") == "contra lo recibido: igual"
+    assert _del_encabezado(con_recepcion, "data-sin-recepciones") is None
+    assert _del_encabezado(sin_recepciones, "data-sin-recepciones") == "sin recepciones"
+    assert _del_encabezado(sin_recepciones, "data-contra-lo-recibido") is None
+
+
+def test_con_la_recepcion_devuelta_entera_dice_el_renglon_contra_cero(client, e):
+    _con_su_recepcion_devuelta_entera(e)
+    e.factura(
+        "FD-755",
+        en_diciembre(1),
+        Concepto("", "VALVULA CHECK 2", "1", "pza", "500.00"),
+        pedido=e["PE-433"],
+    )
+
+    html = _con(client, e.tomas, e, "PE-433")
+
+    assert _del_encabezado(html, "data-contra-lo-recibido") == f"{REBASA_LO_RECIBIDO} por $580.00"
+    assert _del_encabezado(html, "data-sin-recepciones") is None
+
+
+def test_sin_recepciones_no_dice_el_renglon_aunque_el_cuadre_diga_que_rebasa(client, e):
+    """El PE-1003 no tiene recepciones y sí una ligada, BV-1980 ($1,160.00): su cuadre dice que lo
+    facturado rebasa lo recibido, y el encabezado, «sin recepciones»."""
+    html = _con(client, e.tomas, e, "PE-1003")
+
+    assert _del_encabezado(html, "data-sin-recepciones") == "sin recepciones"
+    assert _del_encabezado(html, "data-contra-lo-recibido") is None
+    assert "contra lo recibido" not in _encabezado(html)
+    assert REBASA_LO_RECIBIDO not in _encabezado(html)
+    # Control: el cuadre del pedido, en su página, sí lo dice.
+    pagina = client.get(reverse("compras:pedido", args=[e["PE-1003"].pk])).content.decode()
+    diferencias = [
+        texto(d) for d in elementos(elemento(pagina, "[data-cuadre]"), "[data-diferencia]")
+    ]
+    assert f"{REBASA_LO_RECIBIDO} por $1,160.00" in diferencias
 
 
 def test_los_egresos_que_restan_salen_en_el_encabezado(client, e):
