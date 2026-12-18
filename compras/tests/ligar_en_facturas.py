@@ -5,6 +5,7 @@ la pestaña «Pedidos por facturar» con el pedido elegido y de lo que construye
     encinal() -> Encinal    # empresas, obras, proveedores, pedidos, facturas y usuarios
     encinal(de_opus=True)   # lo mismo, con las líneas 1 a 5 del PE-412 de Opus (ticket #159)
     e.devolver_lo_recibido("PE-433")  # su recepción, devuelta entera al proveedor
+    e.pe433_devuelto(*mas) -> Pedido  # PE-433: la válvula recibida y devuelta, y las de mas
     pestana_del_pedido(pedido, [("marcada", pk)])  # la dirección de la pestaña con él elegido
     abrir_la_pestana(client, quien, e, *marcadas, folio="PE-412", **mas) -> str   # su HTML; 200
     abrir_con_la_seleccion(client, quien, e, folio="PE-412", **seleccion) -> str  # ídem, por folios
@@ -169,6 +170,9 @@ LINEAS_DEL_PE_412 = (
     Linea('Abrazadera 2"', "20", "pza", "28.00", recibido="20"),
     Linea("Coladera de piso", "6", "pza", "145.00", recibido="6"),
 )
+
+# La del PE-433 (`Encinal.pe433_devuelto`): recibida entera, y devuelta entera después.
+VALVULA_DEVUELTA = Linea("Válvula check 2 pulg", "10", "pza", "500.00", recibido="10")
 
 LINEAS_DEL_PE_1003 = (
     Linea("Sellador acrílico", "4", "cubeta", "560.00"),
@@ -425,6 +429,15 @@ class Encinal:
                 RenglonDePedido.objects.filter(pk=renglon.pk).update(
                     regresada=renglon.regresada + recibido.cantidad
                 )
+
+    def pe433_devuelto(self, *mas: Linea) -> Pedido:
+        """PE-433, de Encinal a Materiales del Bajío en Torre Arce: «Válvula check 2 pulg», 10 pza
+        a $500.00, recibidas y devueltas las 10 (`devolver_lo_recibido`: lo recibido neto vale
+        $0.00, como en un pedido sin recepciones, y la válvula ya no sigue pedida), y después las
+        líneas de `mas`. Lo que `mas` traiga recibido también se devuelve."""
+        pedido = self.pedido("PE-433", self.torre_arce, (VALVULA_DEVUELTA, *mas))
+        self.devolver_lo_recibido("PE-433")
+        return pedido
 
     def factura(
         self,

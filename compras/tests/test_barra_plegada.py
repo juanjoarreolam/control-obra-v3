@@ -24,7 +24,6 @@ from compras.models import Comprobante, SituacionDeLaFactura
 from compras.tests.ligar_en_facturas import (
     Concepto,
     Encinal,
-    Linea,
     en_diciembre,
     encinal,
     pedir_las_marcadas,
@@ -158,12 +157,7 @@ def test_con_la_recepcion_devuelta_entera_la_barra_dice_contra_lo_recibido_y_no_
     """PE-433: 10 válvulas recibidas y devueltas las 10. Lo recibido neto es $0.00, como en el
     PE-98, que no tuvo recepciones: con BV-2012 ($1,431.44) marcada, uno dice que lo facturado
     rebasa lo recibido y el otro, «sin recepciones»."""
-    e.pedido(
-        "PE-433",
-        e.torre_arce,
-        (Linea("Válvula check 2 pulg", "10", "pza", "500.00", recibido="10"),),
-    )
-    e.devolver_lo_recibido("PE-433")
+    e.pe433_devuelto()
     rebasa = f"{cuadre.TipoDeDiferencia.FACTURADO_SOBRE_RECIBIDO.label} por $1,431.44"
 
     devuelto = _pestana(client, e.tomas, e, "BV-2012", folio="PE-433")

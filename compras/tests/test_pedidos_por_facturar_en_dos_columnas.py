@@ -403,17 +403,6 @@ def test_el_pe98_sin_ligadas_ni_recepciones(client, e):
 REBASA_LO_RECIBIDO = cuadre.TipoDeDiferencia.FACTURADO_SOBRE_RECIBIDO.label
 
 
-def _con_su_recepcion_devuelta_entera(e: Encinal) -> None:
-    """PE-433: «Válvula check 2 pulg», 10 pza a $500.00, recibidas y devueltas las 10. Lo
-    recibido neto vale $0.00, como en un pedido sin recepciones."""
-    e.pedido(
-        "PE-433",
-        e.torre_arce,
-        (Linea("Válvula check 2 pulg", "10", "pza", "500.00", recibido="10"),),
-    )
-    e.devolver_lo_recibido("PE-433")
-
-
 def _del_encabezado(html: str, marca: str) -> str | None:
     """El texto del renglón `marca` del encabezado, o None si no sale."""
     hallados = elementos(_encabezado(html), f"[{marca}]")
@@ -421,7 +410,7 @@ def _del_encabezado(html: str, marca: str) -> str | None:
 
 
 def test_sin_ligadas_lo_decide_la_existencia_de_recepciones_y_no_la_cifra(client, e):
-    _con_su_recepcion_devuelta_entera(e)
+    e.pe433_devuelto()
 
     con_recepcion = _con(client, e.tomas, e, "PE-433")
     sin_recepciones = _con(client, e.tomas, e, "PE-98")
@@ -438,7 +427,7 @@ def test_sin_ligadas_lo_decide_la_existencia_de_recepciones_y_no_la_cifra(client
 
 
 def test_con_la_recepcion_devuelta_entera_dice_el_renglon_contra_cero(client, e):
-    _con_su_recepcion_devuelta_entera(e)
+    e.pe433_devuelto()
     e.factura(
         "FD-755",
         en_diciembre(1),
