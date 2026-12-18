@@ -641,12 +641,12 @@ def _pares_en_la_pestana(
 def _a_la_pestana(pedido: Pedido, factura: Comprobante, proveedor: Proveedor | None) -> str:
     """Adónde lleva `pedido` en la tabla «Pedidos a {proveedor}» del detalle de `factura`: a
     «Pedidos por facturar» con él elegido y `factura` marcada, desplegada y resaltada, con el ancla
-    en su renglón. Conserva el filtro de `proveedor` cuando es el del pedido."""
-    del_pedido = (
-        proveedor if proveedor is not None and proveedor.pk == pedido.proveedor_id else None
-    )
+    en su renglón. Conserva el filtro de `proveedor`, que si lo hay es el del pedido: la factura
+    del detalle sale de la lista de ese filtro (las del RFC del proveedor), la tabla trae los
+    pedidos a ese RFC (`facturas.propuestos`) y un RFC es de un solo proveedor
+    (`proveedor_unico_por_rfc`)."""
     pares = [("marcada", factura.pk), ("desplegada", factura.pk), ("resaltada", factura.pk)]
-    return en_la_pestana(pedido, del_pedido, pares, ancla=f"candidata-{factura.pk}")
+    return en_la_pestana(pedido, proveedor, pares, ancla=f"candidata-{factura.pk}")
 
 
 def en_la_pestana(
