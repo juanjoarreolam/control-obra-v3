@@ -17,6 +17,7 @@ from django.utils import timezone
 from compras import empresas, facturas
 from compras.models import Comprobante, EstadoDePedido, Pedido, SituacionDeLaFactura
 from compras.tests.cfdis import EMISOR, RECEPTOR, factura_por, xml
+from compras.tests.ligar_en_facturas import pestana_del_pedido
 from compras.tests.test_ligar_facturas import SEGUNDA, _pedido, _propuestos, _subir, _texto
 from cuentas.acciones import Accion
 from cuentas.models import Cambio
@@ -125,7 +126,7 @@ def test_desligar_la_regresa_a_por_ligar_y_baja_lo_ya_facturado_de_su_pedido(
     )
     # Ya facturado: de 19,910.48 con las dos, a 9,955.24 con la primera.
     assert _propuestos(compras, segunda) == [
-        (pedido, D("19911.04"), D("9955.24"), D("9955.80"), "igual", D("-0.56")),
+        (pedido, D("19911.04"), D("9955.24"), D("9955.80")),
     ]
     assert list(pedido.facturas.all()) == [primera]
 
@@ -304,7 +305,7 @@ def _liga_en_los_arcos(admin, demo, rosales):
     )
 
 
-def test_desligar_es_de_quien_liga_en_la_obra_del_pedido_desde_su_pantalla(
+def test_desligar_es_de_quien_liga_en_la_obra_del_pedido_desde_la_pestana(
     client, admin, obra, compras, demo, rosales, archivos_en_memoria
 ):
     arcos = _liga_en_los_arcos(admin, demo, rosales)
@@ -312,11 +313,11 @@ def test_desligar_es_de_quien_liga_en_la_obra_del_pedido_desde_su_pantalla(
     pedido = _pedido(admin, obra, rosales, demo, 7, "8582.59")
     facturas.ligar(compras, factura, pedido)
     url = reverse("compras:desligar_factura", args=[factura.pk])
-    pantalla = reverse("compras:ligar_facturas", args=[pedido.pk])
+    pantalla = pestana_del_pedido(pedido, ancla="detalle")
 
     # Abren la bandeja y ven la ligada, pero no ligan en Real de Minas: «Ligadas» ya no desliga
-    # (#138), y desde la pantalla del pedido su envío no la desliga. Quien liga en Los Arcos no
-    # abre la pantalla (404); el administrador sí, en solo lectura (403).
+    # (#138), y desde el pedido elegido en «Pedidos por facturar» su envío no la desliga. Quien
+    # liga en Los Arcos no abre el pedido (404); el administrador sí, en solo lectura (403).
     for otro, abre in ((arcos, False), (admin, True)):
         client.force_login(otro)
         detalle = _detalle(client, demo, pestana="ligadas")
@@ -326,10 +327,10 @@ def test_desligar_es_de_quien_liga_en_la_obra_del_pedido_desde_su_pantalla(
         assert client.post(url, {"pedido": pedido.pk}).status_code == (403 if abre else 404)
     assert _decision(factura) == (SituacionDeLaFactura.LIGADA, pedido, compras)
 
-    client.force_login(compras)  # control: quien liga en Real de Minas, sí, desde la pantalla
+    client.force_login(compras)  # control: quien liga en Real de Minas, sí, desde la pestaña
     detalle = _detalle(client, demo, pestana="ligadas")
     assert not elementos(detalle, "[data-desligar]")
-    assert f'href="{pantalla}"' in elemento(detalle, "[data-a-la-pantalla]")
+    assert f'href="{pantalla.replace("&", "&amp;")}"' in elemento(detalle, "[data-a-la-pantalla]")
     assert elementos(client.get(pantalla).text, f"[data-desligar={factura.pk}]")
     respuesta = client.post(url, {"pedido": pedido.pk})
     assert respuesta.status_code == 302

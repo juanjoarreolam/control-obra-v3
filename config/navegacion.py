@@ -374,7 +374,7 @@ MENU_DE_LA_OBRA = (
         "pedido",
         "compras:pedidos",
         de_compras.PEDIDOS.abre,
-        tambien=("compras:pedido", "compras:ligar_facturas"),
+        tambien=("compras:pedido",),
     ),
     Fila(
         "Compras",

@@ -11,14 +11,13 @@ Una factura que sale de la app mientras ligar espera su candado (Inés le quita 
 Ferretería Olivo, que la toma y la borra) dice «ya no está disponible», con 200, sin 404 ni 500.
 """
 
-from urllib.parse import urlencode
-
 import pytest
 from django.test import Client
 from django.urls import reverse
 
 from compras import proveedores
 from compras.models import Comprobante, SituacionDeLaFactura
+from compras.tests.ligar_en_facturas import pestana_del_pedido
 from compras.tests.ligar_varias import escenario
 from compras.views_facturas import LAS_CIFRAS_CAMBIARON
 from cuentas import historial
@@ -53,8 +52,8 @@ def _cliente(quien) -> Client:
 
 
 def _abierta(cliente, e, pedido, *folios) -> dict[str, list[str]]:
-    seleccion = urlencode([("marcada", e.facturas[f].pk) for f in folios])
-    return envio_al_abrir(cliente, f"{_url(pedido)}?{seleccion}", boton="[data-ligar-marcadas]")
+    url = pestana_del_pedido(pedido, [("marcada", e.facturas[f].pk) for f in folios])
+    return envio_al_abrir(cliente, url, boton="[data-ligar-marcadas]")
 
 
 def _pedido_de(e, *folios) -> dict[str, int | None]:
@@ -206,8 +205,8 @@ def test_el_mismo_formulario_desde_dos_clientes_a_la_vez_liga_una_sola_tanda(mon
 
     for respuesta in (primero.resultado(), segundo.resultado()):
         assert respuesta.status_code == 302
-        assert respuesta["Location"] == _url(e.pe412)
+        assert respuesta["Location"] == pestana_del_pedido(e.pe412, ancla="detalle")
     assert len(_ligo()) == 3
-    pantalla = clientes[1].get(_url(e.pe412))
+    pantalla = clientes[1].get(pestana_del_pedido(e.pe412))
     assert _mensajes(pantalla) == [(YA_SE_HABIA_ENVIADO, "info")]
     assert "las cifras cambiaron" not in pantalla.content.decode().lower()

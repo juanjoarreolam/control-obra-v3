@@ -163,14 +163,6 @@ def test_van_en_el_orden_de_hoy(client, e):
     assert folios[11] == "BV-2009"
 
 
-def test_es_el_orden_que_hoy_les_da_ligar_facturas_al_pedido(client, e):
-    folios = _folios(_pestana(client, e.tomas, e))
-    vieja = client.get(reverse("compras:ligar_facturas", args=[e["PE-412"].pk])).content.decode()
-    de_hoy = [texto(elemento(r, "[data-folio]")) for r in elementos(vieja, "[data-candidata]")]
-    assert folios == de_hoy
-    assert folios[5:8] == de_hoy[5:8]
-
-
 def test_van_en_una_sola_lista_sin_el_rotulo_de_las_que_no_se_parecen(client, e):
     html = _pestana(client, e.tomas, e)
     assert "No se parecen a ninguna línea" not in html
@@ -197,10 +189,6 @@ def test_a_ines_sin_la_falta_las_que_no_se_parecen_van_por_antiguedad(client, e)
     folios = _folios(_pestana(client, e.ines, e))
     assert folios == A_QUIEN_NO_VE_COSTOS
     assert folios[8:11] == ["BV-2012", "BV-2013", "BV-2014"]
-    vieja = client.get(reverse("compras:ligar_facturas", args=[e["PE-412"].pk])).content.decode()
-    assert folios == [
-        texto(elemento(r, "[data-folio]")) for r in elementos(vieja, "[data-candidata]")
-    ]
 
 
 def test_beto_ve_las_mismas_en_el_mismo_orden(client, e):
@@ -233,9 +221,6 @@ def test_bv2003_con_un_estatus_que_no_es_el_normal_lo_dice_como_hoy(client, e):
     Comprobante.objects.filter(pk=e["BV-2003"].pk).update(estatus_cancelacion="En proceso")
     fila = _fila(_pestana(client, e.tomas, e), e, "BV-2003")
     assert texto(elemento(fila, "[data-estatus]")) == "Vigente · cancelación: en proceso"
-    vieja = client.get(reverse("compras:ligar_facturas", args=[e["PE-412"].pk])).content.decode()
-    en_la_vieja = elemento(vieja, f"[data-candidata={e['BV-2003'].pk}]")
-    assert texto(elemento(fila, "[data-estatus]")) == texto(elemento(en_la_vieja, "[data-estatus]"))
     # Control: BV-2001, con el estatus normal, no dice nada.
     assert not elementos(_fila(_pestana(client, e.tomas, e), e, "BV-2001"), "[data-estatus]")
 
@@ -434,13 +419,18 @@ def test_comparar_no_lleva_las_que_no_son_candidatas(client, e):
     assert _consulta(respuesta.url)["marcada"] == _pks(e, "BV-2001")
 
 
-def test_desde_la_pantalla_vieja_comparar_sigue_volviendo_a_ella(client, e):
+def test_comparar_sin_volver_tambien_vuelve_a_la_pestana(client, e):
+    """Desde el ticket #161 ya no hay pantalla vieja a la cual volver: sin `volver` (un formulario
+    de antes), comparar también vuelve a la pestaña con el pedido y la marcada."""
     client.force_login(e.tomas)
     respuesta = client.post(
         reverse("compras:comparar_las_marcadas", args=[e["PE-412"].pk]),
         {"marcada": _pks(e, "BV-2001")},
     )
-    assert urlsplit(respuesta.url).path == reverse("compras:ligar_facturas", args=[e["PE-412"].pk])
+    destino = urlsplit(respuesta.url)
+    assert destino.path == reverse("compras:facturas")
+    assert parse_qs(destino.query)["pedido"] == [str(e["PE-412"].pk)]
+    assert parse_qs(destino.query)["marcada"] == _pks(e, "BV-2001")
 
 
 def test_rosa_no_abre_la_bandeja_y_no_compara_desde_la_pestana(client, e):

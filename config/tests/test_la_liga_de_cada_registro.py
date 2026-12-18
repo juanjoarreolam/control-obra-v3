@@ -236,16 +236,20 @@ def test_el_pedido_marca_pedidos_y_abre_compras(client, mundo):
     assert "Cotizaciones" in _textos(compras)
 
 
-def test_ligar_facturas_al_pedido_marca_pedidos_y_abre_compras(client, mundo):
-    """Sus migas vuelven al pedido y a Pedidos (spec #129). La alcanza el atajo «Ligar facturas»
-    del bloque de cuadre del pedido (ticket #140)."""
+def test_ligar_facturas_al_pedido_lleva_a_general_facturas(client, mundo):
+    """Desde el ticket #161, la dirección de «Ligar facturas al pedido» (spec #129) lleva a la
+    pestaña «Pedidos por facturar» con el pedido elegido: el menú marca Facturas (con su cuenta),
+    no Pedidos."""
     url = reverse("compras:ligar_facturas", args=[mundo.emitido.pk])
+    client.force_login(mundo.g.compras)
 
-    menu = _menu(_pantalla(client, mundo.g.compras, url))
+    respuesta = client.get(url, follow=True)
 
-    assert marcadas(menu) == ["Pedidos"]
-    assert abierto(_modulo(menu, "Compras"))
-    assert "Cotizaciones" in _textos(_modulo(menu, "Compras"))
+    assert [codigo for _, codigo in respuesta.redirect_chain] == [302]
+    assert respuesta.status_code == 200
+    menu = _menu(respuesta.text)
+    assert [m.split()[0] for m in marcadas(menu)] == ["Facturas"]
+    assert "Pedidos" not in marcadas(menu)
 
 
 @pytest.mark.parametrize("pantalla", ["cotizacion", "comparativo_del_cemento", "comparativo_de_b1"])

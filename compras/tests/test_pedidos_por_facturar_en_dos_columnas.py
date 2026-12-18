@@ -25,6 +25,7 @@ from compras.tests.ligar_en_facturas import (
     Linea,
     en_diciembre,
     encinal,
+    pestana_del_pedido,
 )
 from cuentas.models import Cambio
 from tests.elementos import elemento, elementos, etiqueta, mensajes, texto
@@ -450,13 +451,15 @@ def test_el_segundo_envio_del_mismo_desligar_vuelve_con_el_aviso_sin_otro_renglo
     assert _desligados() == 1
 
 
-def test_la_pantalla_vieja_sigue_volviendo_a_si_misma_al_desligar(client, e):
+def test_sin_volver_desligar_tambien_vuelve_a_la_pestana(client, e):
+    """Desde el ticket #161 ya no hay pantalla vieja: sin `volver` (un formulario de antes),
+    desligar también vuelve a la pestaña con el pedido elegido."""
     pe412 = e["PE-412"]
     client.force_login(e.tomas)
     respuesta = client.post(
         reverse("compras:desligar_factura", args=[e["BV-1990"].pk]), {"pedido": pe412.pk}
     )
-    assert respuesta.url == reverse("compras:ligar_facturas", args=[pe412.pk])
+    assert respuesta.url == pestana_del_pedido(pe412, ancla="detalle")
 
 
 @pytest.mark.parametrize("quien", ["ines", "beto"])

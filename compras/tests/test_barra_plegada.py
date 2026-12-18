@@ -224,7 +224,8 @@ def test_las_casillas_piden_la_barra_al_cambiar_sin_hx_on(client, e):
     assert 'hx-trigger="change"' in casillas
     assert 'hx-target="#barra"' in casillas
     params = re.search(r'hx-params="([^"]*)"', casillas)[1].split(",")
-    assert {"volver", "marcada", "desplegada", "resaltada", "proveedor"} <= set(params)
+    assert {"marcada", "desplegada", "resaltada", "proveedor"} <= set(params)
+    assert "volver" not in params  # desde el ticket #161 todo vuelve a la pestaña
     # Los tokens del formulario no viajan en una dirección.
     assert "token" not in params and "csrfmiddlewaretoken" not in params
     assert "hx-on" not in html
@@ -366,18 +367,22 @@ def test_la_barra_de_un_pedido_que_no_ve_da_404(client, e):
     assert _parcial(client, e.beto, e, "BV-2001", folio="PE-600").status_code == 200
 
 
-def test_la_respuesta_parcial_de_la_pantalla_vieja_sigue_igual(client, e):
-    """Sin `volver=bandeja`, la respuesta parcial es la de «Ligar facturas al pedido»: su suma y
-    su botón, solo a quien liga."""
-    client.force_login(e.tomas)
+def test_sin_volver_la_respuesta_parcial_tambien_es_la_barra(client, e):
+    """Desde el ticket #161 no queda la suma de «Ligar facturas al pedido»: sin `volver` (una
+    petición de antes), la respuesta parcial es la barra, con el botón de ligar solo a quien
+    liga."""
     url = reverse("compras:marcadas_al_ligar", args=[e["PE-412"].pk])
+    client.force_login(e.tomas)
     respuesta = client.get(url, {"marcada": [e["BV-2001"].pk]})
     assert respuesta.status_code == 200
     html = respuesta.content.decode()
-    assert elementos(html, "[data-suma]")
-    assert not elementos(html, "[data-barra]")
-    client.force_login(e.beto)
-    assert client.get(url, {"marcada": [e["BV-2001"].pk]}).status_code == 403
+    assert elementos(html, "[data-barra]")
+    assert elementos(html, "[data-ligar-marcadas]")
+    assert not elementos(html, "[data-suma]")
+    client.force_login(e.beto)  # solo compara: la barra, sin ligar
+    beto = client.get(url, {"marcada": [e["BV-2001"].pk]}).content.decode()
+    assert elementos(beto, "[data-barra]")
+    assert not elementos(beto, "[data-ligar-marcadas]")
 
 
 # ───── Consultas fijas ─────

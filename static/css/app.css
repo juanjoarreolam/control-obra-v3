@@ -2340,14 +2340,8 @@ details.desglose[open] > .tabla { margin-top: 0.25rem; }
 .bandeja__resumen strong { font-size: 1.0625rem; font-variant-numeric: tabular-nums; }
 .bandeja__cifras { margin: 0; font-size: var(--t-chico); color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .bandeja__relaciona { overflow-wrap: anywhere; }
-/* Los pedidos propuestos: el folio enlaza a la pantalla de ligar de su pedido. El rótulo dice cómo
-   quedaría el pedido con la factura: igual, en verde; si rebasa, en ámbar; parcial u otra moneda,
-   tenue. */
-.bandeja__ajuste--igual { font-weight: 550; color: var(--success-text); }
-.bandeja__ajuste--rebasa { font-weight: 550; color: var(--warning-text); }
-.bandeja__ajuste--parcial, .bandeja__ajuste--otra_moneda { color: var(--text-muted); }
 .bandeja__decision { margin: 0; font-size: var(--t-chico); color: var(--text-muted); }
-/* «Ligar facturas al pedido»: cada candidata, con su casilla, su fila plegada y su cuerpo con los conceptos de la factura. */
+/* Las facturas por ligar del pedido elegido en «Pedidos por facturar»: cada una, con su casilla, su fila plegada y su cuerpo con los conceptos de la factura. */
 .ligar__candidatas li { padding-block: 0.375rem; scroll-margin-top: 0.5rem; }
 /* La que llega del enlace de «Por ligar», en el azul de lo elegido. */
 .ligar__resaltada { background: var(--primary-subtle); }
@@ -2461,26 +2455,8 @@ a.par__tomar { color: var(--primary); text-decoration: underline; }
   html:has([data-comparacion][open]) { scroll-padding-bottom: calc(70vh + 1.5rem); }
 }
 .ligar__fila { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; color: var(--text); }
-.ligar__nota { flex-basis: 100%; font-size: var(--t-chico); color: var(--text-muted); }
 .ligar__cuerpo { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem; }
 .ligar__cuerpo h3 { margin: 0; font-size: var(--t-chico); }
-.ligar__grupo { margin-top: 0.5rem; }
-/* La suma de lo marcado, el botón de ligar y «Comparar las marcadas», al pie de las candidatas. */
-.ligar__marcado { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1rem; margin-top: 0.75rem; }
-.ligar__lo-marcado { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1rem; }
-.ligar__suma p { margin: 0; }
-.ligar__conceptos { margin: 0; padding-left: 1rem; font-size: var(--t-chico); }
-/* La tabla de líneas del pedido en el celular: de cada línea, la descripción y su importe arriba
-   (tabla de renglones) y, debajo y a todo el ancho, lo demás con su etiqueta (`data-etiqueta` en
-   la celda), la comparación y los conceptos de la factura, que es a lo que se viene. En el
-   escritorio la descripción no pide su ancho de tabla de renglones (14rem): con ocho columnas, la
-   tabla dejaría de caber a 1280 px. */
-.ligar__lineas .renglon__descripcion { min-width: 0; max-width: none; }
-@media (max-width: 39.99rem) {
-  .ligar__lineas td[data-etiqueta], .ligar__lineas .ligar__de-la-linea { display: block; grid-column: 1 / -1; margin-top: 0.25rem; font-size: var(--t-chico); text-align: left; }
-  .ligar__lineas td[data-etiqueta]::before { content: attr(data-etiqueta); margin-right: 0.5rem; font-weight: 500; color: var(--text-muted); }
-  .ligar__lineas td:empty { display: none; }
-}
 /* La petición de htmx en curso (README, «Convenciones»): htmx le pone `htmx-request` al formulario
    que la pide, y sus botones lo dicen hasta que llega la respuesta. */
 .htmx-request .boton { opacity: 0.7; cursor: progress; }

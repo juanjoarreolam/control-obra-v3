@@ -74,10 +74,10 @@ La falta por facturar es el pedido menos lo facturado, que ya resta los egresos;
 negativa, si lo facturado rebasa (no es lo por facturar de `compras.por_pagar`). Cómo queda
 (`como_queda`) tiene un peso de tolerancia hacia los dos lados, con los bordes: hasta `UN_PESO`
 es «igual»; por encima, falta; por debajo, rebasa. Es la única regla de ese peso: la dicen, de la
-falta por facturar, el botón de ligar, la suma de lo marcado, el mensaje después de ligar y la
-leyenda «Con esta factura» de la pantalla «Ligar facturas al pedido», la tabla «Pedidos a
-{proveedor}» y la pestaña «Pedidos por facturar» de la bandeja; y, de lo recibido contra lo
-facturado (`ContraLoRecibido`), el encabezado de esa pantalla y la suma de lo marcado.
+falta por facturar, el botón de ligar, la suma de lo marcado, el mensaje después de ligar, la
+tabla «Pedidos a {proveedor}» y la pestaña «Pedidos por facturar» de la bandeja; y, de lo recibido
+contra lo facturado (`ContraLoRecibido`), el encabezado del pedido elegido en esa pestaña y la
+suma de lo marcado.
 
 Cómo quedaría el pedido (`como_quedaria`) aplica la misma regla a un conjunto supuesto de
 ligadas, las de hoy más unas facturas o menos alguna, sin escribir nada: un egreso restaría
@@ -186,8 +186,8 @@ class ContraLoRecibido:
     """Lo recibido menos lo facturado (`diferencia`), con un peso de tolerancia hacia los dos
     lados (`como_queda`): entre los dos, `igual`; por encima, lo que `falta` facturar de lo
     recibido; por debajo, lo facturado lo `rebasa`: la misma diferencia, con el mismo umbral, que
-    `Cuadre.diferencias`. Lo dicen el encabezado de la pantalla «Ligar facturas al pedido» y la
-    suma de lo marcado (`compras/_contra_lo_recibido.html`)."""
+    `Cuadre.diferencias`. Lo dicen el encabezado del pedido elegido en «Pedidos por facturar» y
+    la suma de lo marcado (`compras/_contra_lo_recibido.html`)."""
 
     diferencia: Decimal
 
@@ -255,7 +255,7 @@ class Cuadre:
     @property
     def falta_por_facturar(self) -> Decimal:
         """Su total con IVA (de lo que sigue pedido) menos lo facturado, que ya resta los egresos
-        que restan: lo que la pantalla «Ligar facturas al pedido» dice que le falta. Negativa,
+        que restan: lo que el pedido elegido en «Pedidos por facturar» dice que le falta. Negativa,
         lo facturado lo rebasa. No es lo por facturar de lo por pagar (`compras.por_pagar`), que
         no resta egresos ni baja de cero."""
         return self.pedido - self.facturado

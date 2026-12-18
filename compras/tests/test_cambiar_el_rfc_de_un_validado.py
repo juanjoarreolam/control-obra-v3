@@ -297,8 +297,8 @@ def test_al_quitarle_el_rfc_el_historial_lo_dice(client, g):
 
 CON_UNA_LIGADA = (
     "El proveedor «Cementos del Valle» tiene 1 factura ligada a sus pedidos: su RFC no se cambia "
-    "ni se quita. Desliga antes las ligadas desde «Ligar facturas al pedido» de su pedido, o da "
-    "de alta otro proveedor para el RFC nuevo."
+    "ni se quita. Desliga antes las ligadas desde su pedido, en «Pedidos por facturar», o da de "
+    "alta otro proveedor para el RFC nuevo."
 )
 
 

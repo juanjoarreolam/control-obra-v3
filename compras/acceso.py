@@ -18,7 +18,8 @@
     LIGAN_FACTURAS   # ligar una factura a un pedido: quien edita las compras previas (edita
                      # pedidos y ve costos) en la obra del pedido; son las obras de los pedidos
                      # que se le proponen
-    LIGAR_AL_PEDIDO  # «Ligar facturas al pedido», en la obra del pedido: la edita quien liga
+    LIGAR_AL_PEDIDO  # el pedido elegido en «Pedidos por facturar» (antes «Ligar facturas al
+                     # pedido», el nombre de la familia), en la obra del pedido: la edita quien liga
                      # (`LIGAN_FACTURAS`); la abren en solo lectura quien ve el cuadre
                      # (`VEN_EL_CUADRE`) y el administrador (`SUBEN_FACTURAS`), aunque no
                      # tenga rol en la obra. El 404 a quien no tiene rol ahí es de la vista

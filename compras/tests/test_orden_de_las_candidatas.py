@@ -1,6 +1,7 @@
-"""El orden de las candidatas de «Ligar facturas al pedido» por sus pesos emparejados, el
-resumen de su comparación en la fila plegada y el grupo «No se parecen a ninguna línea» (spec #129,
-ticket #142).
+"""El orden de las facturas por ligar del pedido elegido en «Pedidos por facturar» por sus pesos
+emparejados (spec #129, ticket #142). Desde el ticket #161 de la spec #150 van en una sola lista,
+sin el grupo «No se parecen a ninguna línea» ni el resumen de la fila
+(`facturas.en_el_orden_del_pedido`).
 
 Los datos comunes del ticket: Edificadora Cumbre (PE) le pidió el PE-412 a Tubos y Conexiones
 Vértice en Los Olmos, emitido el 1 Dic 2026, sin ligadas ni egresos, con cinco líneas sin SKU (los
@@ -19,16 +20,14 @@ ninguna obra.
 """
 
 import datetime
-import re
 from decimal import Decimal as D
 
 import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 from django.utils import timezone
 
-from compras import facturas
+from compras import comparacion_por_linea, cuadre, facturas
 from compras.models import Comprobante, Pedido, Proveedor
 from compras.tests.facturas_con_conceptos import (
     RFC_DEL_PROVEEDOR,
@@ -37,6 +36,7 @@ from compras.tests.facturas_con_conceptos import (
     Linea,
     en_la_app,
 )
+from compras.tests.ligar_en_facturas import pestana_del_pedido
 from obras.tests.utiles import asignar, crear_administrador
 from tests.elementos import elemento, elementos, etiqueta, texto
 
@@ -149,14 +149,12 @@ def d(archivos_en_memoria):
 
 
 def _pagina(client, quien, d: Datos, *, marcadas=(), desplegadas=()) -> str:
+    """«Pedidos por facturar» con el PE-412 elegido, que abre `quien`."""
     client.force_login(quien)
-    respuesta = client.get(
-        reverse("compras:ligar_facturas", args=[d.pe412.pk]),
-        {
-            "marcada": [d[f].pk for f in marcadas],
-            "desplegada": [d[f].pk for f in desplegadas],
-        },
-    )
+    seleccion = [("marcada", d[f].pk) for f in marcadas] + [
+        ("desplegada", d[f].pk) for f in desplegadas
+    ]
+    respuesta = client.get(pestana_del_pedido(d.pe412, seleccion))
     assert respuesta.status_code == 200, respuesta.status_code
     return respuesta.content.decode()
 
@@ -166,56 +164,26 @@ def _folios(html: str) -> list[str]:
 
 
 def _orden(html: str) -> list[str]:
-    """Las candidatas en el orden de la página; el grupo, en su lugar, con su título y sus
-    folios: «No se parecen a ninguna línea (2): BV-1308, BV-1309»."""
-    candidatas = elemento(html, "[data-candidatas]")
-    grupos = elementos(candidatas, "[data-no-se-parecen]")
-    if grupos:
-        [grupo] = grupos
-        en_el_grupo = f"{texto(elemento(grupo, '[data-cuantas]'))}: {', '.join(_folios(grupo))}"
-        antes, despues = candidatas.split(grupo)
-        return [*_folios(antes), en_el_grupo, *_folios(despues)]
-    return _folios(candidatas)
-
-
-def _grupo(html: str) -> str:
-    return elemento(elemento(html, "[data-candidatas]"), "[data-no-se-parecen]")
-
-
-def _abierto(html: str) -> bool:
-    return re.search(r"\bopen\b", etiqueta(_grupo(html), "[data-no-se-parecen]")) is not None
+    """Las facturas por ligar en el orden de la pestaña, en una sola lista."""
+    return _folios(elemento(html, "[data-facturas-por-ligar]"))
 
 
 def _fila(html: str, factura: Comprobante) -> str:
     return elemento(elemento(html, f"[data-candidata={factura.pk}]"), "[data-fila]")
 
 
-def _resumen(html: str, factura: Comprobante) -> str | None:
-    hallados = elementos(_fila(html, factura), "[data-resumen]")
-    return texto(hallados[0]) if hallados else None
-
-
-def _leyenda(html: str, factura: Comprobante) -> str | None:
-    hallados = elementos(_fila(html, factura), "[data-ajuste]")
-    return texto(hallados[0]) if hallados else None
-
-
-def _desplegada(html: str, factura: Comprobante) -> bool:
-    return "data-desplegada" in etiqueta(html, f"[data-candidata={factura.pk}]")
-
-
 def _marcada(html: str, factura: Comprobante) -> bool:
     return " checked" in etiqueta(_fila(html, factura), "[data-casilla]")
 
 
-def _pesos(d: Datos, *, con_la_falta: bool = True) -> dict[str, D]:
-    """Los pesos emparejados de cada candidata en pesos, como los ordena la pantalla."""
-    tramos = facturas.en_tres_tramos(
-        d.pe412, facturas.candidatas(d.marta, d.pe412), con_la_falta=con_la_falta
-    )
+def _pesos(d: Datos) -> dict[str, D]:
+    """Los pesos emparejados de cada candidata en pesos, comparada sola contra las ligadas, con
+    los que la ordena `facturas.en_el_orden_del_pedido`."""
+    en_pesos = [f for f in facturas.candidatas(d.marta, d.pe412) if f.moneda == cuadre.PESOS]
+    comparaciones = comparacion_por_linea.de_varios([(d.pe412, [f]) for f in en_pesos])
     return {
-        c.factura.folio_mostrado: c.comparada.cifra_de_orden
-        for c in tramos.se_parecen + tramos.no_se_parecen
+        f.folio_mostrado: comparacion.factura(f.pk).cifra_de_orden
+        for f, comparacion in zip(en_pesos, comparaciones, strict=True)
     }
 
 
@@ -229,7 +197,8 @@ ORDEN_COMPLETO = [
     "BV-1301",
     "BV-1307",
     "BV-1306",
-    "No se parecen a ninguna línea (2): BV-1308, BV-1309",
+    "BV-1308",
+    "BV-1309",
     "BV-1340",
 ]
 ORDEN_DE_INES = [
@@ -242,7 +211,8 @@ ORDEN_DE_INES = [
     "BV-1305",
     "BV-1306",
     "BV-1307",
-    "No se parecen a ninguna línea (2): BV-1308, BV-1309",
+    "BV-1308",
+    "BV-1309",
     "BV-1340",
 ]
 
@@ -299,7 +269,7 @@ def test_a_los_mismos_pesos_va_primero_la_mas_cercana_contando_el_egreso_de_ella
     html = _pagina(client, d.marta, d)
 
     assert _orden(html) == ["BV-1303", "BV-1304", "BV-1302"]
-    assert _leyenda(html, d["BV-1304"]) == "parcial: faltarían $27,608.00"
+    assert facturas.cercanias(d.pe412, [d["BV-1304"]]) == {d["BV-1304"].pk: D("27608.00")}
 
 
 def test_sin_el_egreso_la_que_queda_mas_cerca_va_primero(client, d):
@@ -365,7 +335,7 @@ def test_a_la_misma_emision_va_primero_la_subida_antes_y_luego_la_de_pk_menor(
         assert leidas[-1] == "BV-1340"  # la de otra moneda, al final
 
 
-# El orden completo, con el grupo y las de otra moneda al final.
+# El orden completo: las que se parecen, las que no y las de otra moneda al final.
 
 
 def test_el_orden_completo(client, d):
@@ -374,188 +344,56 @@ def test_el_orden_completo(client, d):
     assert _orden(_pagina(client, d.marta, d)) == ORDEN_COMPLETO
 
 
-def test_las_de_cero_pesos_que_se_parecen_van_antes_del_grupo_y_no_dentro(client, d):
+def test_las_de_cero_pesos_que_se_parecen_van_antes_de_las_que_no_se_parecen(client, d):
     d.todas()
 
-    grupo = _grupo(_pagina(client, d.marta, d))
+    orden = _orden(_pagina(client, d.marta, d))
 
-    assert _folios(grupo) == ["BV-1308", "BV-1309"]
-    assert "BV-1306" not in grupo
-    assert "BV-1307" not in grupo
+    assert orden[7:11] == ["BV-1307", "BV-1306", "BV-1308", "BV-1309"]
+    assert (_pesos(d)["BV-1306"], _pesos(d)["BV-1307"]) == (D(0), D(0))
 
 
-def test_sin_bv1309_el_grupo_trae_una(client, d):
+def test_sin_bv1309_bv1308_va_sola_antes_de_la_de_otra_moneda(client, d):
     d.con(*(f for f in DE_LOS_DATOS_COMUNES if f != "BV-1309"))
 
-    assert _orden(_pagina(client, d.marta, d))[9:] == [
-        "No se parecen a ninguna línea (1): BV-1308",
-        "BV-1340",
-    ]
+    assert _orden(_pagina(client, d.marta, d))[9:] == ["BV-1308", "BV-1340"]
 
 
-def test_sin_bv1308_ni_bv1309_no_hay_grupo(client, d):
+def test_sin_bv1308_ni_bv1309_la_de_otra_moneda_sigue_a_las_de_cero_pesos(client, d):
     d.con(*(f for f in DE_LOS_DATOS_COMUNES if f not in ("BV-1308", "BV-1309")))
 
-    html = _pagina(client, d.marta, d)
-
-    assert elementos(html, "[data-no-se-parecen]") == []
-    assert _orden(html)[8:] == ["BV-1306", "BV-1340"]
+    assert _orden(_pagina(client, d.marta, d))[8:] == ["BV-1306", "BV-1340"]
 
 
-# Cada candidata plegada dice el resumen de su comparación.
-
-
-def test_cada_plegada_dice_el_resumen_de_su_comparacion(client, d):
+def test_la_de_otra_moneda_no_se_compara(client, d):
     d.todas()
 
     html = _pagina(client, d.marta, d)
 
-    assert _resumen(html, d["BV-1313"]) == (
-        "4 conceptos: 2 iguales, 1 precio distinto, 1 no está en el pedido"
-    )
-    assert _resumen(html, d["BV-1308"]) == "1 concepto: 1 no está en el pedido"
-    assert "BV-1308" in _folios(_grupo(html))
-    assert _resumen(html, d["BV-1302"]) == "1 concepto: 1 igual"
-    assert "data-desplegada" not in etiqueta(html, f"[data-candidata={d['BV-1313'].pk}]")
+    fila = _fila(html, d["BV-1340"])
+    assert texto(elemento(fila, "[data-otra-moneda]")) == "en otra moneda: no se suma ni se compara"
+    assert not elementos(_fila(html, d["BV-1302"]), "[data-otra-moneda]")  # control
+    assert "BV-1340" not in _pesos(d)
 
 
-def test_la_de_otra_moneda_no_se_compara_y_no_lleva_resumen(client, d):
-    d.todas()
-
-    fila = _fila(_pagina(client, d.marta, d), d["BV-1340"])
-
-    assert texto(elemento(fila, "[data-no-se-compara]")) == "en otra moneda: no se compara"
-    assert elementos(fila, "[data-resumen]") == []
+# La factura repetida se queda en la lista, entre las que se parecen.
 
 
-# La factura repetida se queda en la lista, con «rebasa», fuera del grupo.
-
-
-def test_la_factura_repetida_se_queda_en_la_lista_con_rebasa(client, d):
+def test_la_factura_repetida_se_queda_en_la_lista(client, d):
     d.con_bv1290_ligada()
     d.con("BV-1302", "BV-1305", "BV-1308")
 
-    html = _pagina(client, d.marta, d)
-
-    assert _orden(html) == [
-        "BV-1305",
-        "BV-1302",
-        "No se parecen a ninguna línea (1): BV-1308",
-    ]
-    assert _resumen(html, d["BV-1302"]) == "1 concepto: 1 rebasa"
-    assert _leyenda(html, d["BV-1302"]) == "parcial: faltarían $29,928.00"
+    assert _orden(_pagina(client, d.marta, d)) == ["BV-1305", "BV-1302", "BV-1308"]
+    assert facturas.cercanias(d.pe412, [d["BV-1302"]]) == {d["BV-1302"].pk: D("29928.00")}
 
 
-def test_sin_la_ligada_la_repetida_sube_al_primer_lugar_y_es_igual(client, d):
+def test_sin_la_ligada_la_repetida_sube_al_primer_lugar(client, d):
     d.con("BV-1302", "BV-1305", "BV-1308")
 
-    html = _pagina(client, d.marta, d)
-
-    assert _orden(html) == [
-        "BV-1302",
-        "BV-1305",
-        "No se parecen a ninguna línea (1): BV-1308",
-    ]
-    assert _resumen(html, d["BV-1302"]) == "1 concepto: 1 igual"
+    assert _orden(_pagina(client, d.marta, d)) == ["BV-1302", "BV-1305", "BV-1308"]
 
 
-# El grupo sale plegado, salvo que traiga una marcada o una desplegada; sus filas se marcan.
-
-
-def test_sin_nada_marcado_ni_desplegado_el_grupo_sale_plegado(client, d):
-    d.todas()
-
-    html = _pagina(client, d.marta, d)
-
-    assert not _abierto(html)
-    assert _folios(_grupo(html)) == ["BV-1308", "BV-1309"]  # control: el grupo sí sale
-
-
-def test_con_una_marcada_fuera_del_grupo_sigue_plegado(client, d):
-    d.todas()
-
-    html = _pagina(client, d.marta, d, marcadas=["BV-1302"])
-
-    assert not _abierto(html)
-    assert _marcada(html, d["BV-1302"])  # control: la marcada sí llegó
-
-
-def test_con_una_marcada_dentro_sale_abierto_con_ella_desplegada_y_marcada(client, d):
-    d.todas()
-
-    html = _pagina(client, d.marta, d, marcadas=["BV-1308"])
-
-    assert _abierto(html)
-    assert _desplegada(html, d["BV-1308"])
-    assert _marcada(html, d["BV-1308"])
-    assert not _desplegada(html, d["BV-1309"])
-
-
-def test_con_la_marcada_y_desplegada_del_enlace_sale_abierto(client, d):
-    d.todas()
-
-    html = _pagina(client, d.marta, d, marcadas=["BV-1308"], desplegadas=["BV-1308"])
-
-    assert _abierto(html)
-    assert _desplegada(html, d["BV-1308"])
-    assert _marcada(html, d["BV-1308"])
-
-
-def test_con_una_desplegada_sin_marcar_dentro_sale_abierto_y_no_la_marca(client, d):
-    d.todas()
-
-    html = _pagina(client, d.marta, d, desplegadas=["BV-1309"])
-
-    assert _abierto(html)
-    assert _desplegada(html, d["BV-1309"])
-    assert not _marcada(html, d["BV-1309"])
-
-
-def test_al_repintar_con_la_marcada_el_grupo_sigue_abierto(client, d):
-    """«Comparar las marcadas» repinta la página con la selección en la dirección."""
-    d.todas()
-
-    primera = _pagina(client, d.marta, d, marcadas=["BV-1308"])
-    repintada = _pagina(client, d.marta, d, marcadas=["BV-1308"])
-
-    assert _abierto(primera)
-    assert _abierto(repintada)
-    assert _marcada(repintada, d["BV-1308"])
-
-
-def test_quien_liga_marca_dentro_del_grupo_y_la_administradora_lo_ve_sin_casillas(client, d):
-    d.todas()
-
-    de_marta = _grupo(_pagina(client, d.marta, d))
-    html_de_ines = _pagina(client, d.ines, d)
-    de_ines = _grupo(html_de_ines)
-
-    assert len(elementos(de_marta, "[data-casilla]")) == 2
-    assert 'name="marcada"' in etiqueta(_fila(de_marta, d["BV-1308"]), "[data-casilla]")
-    assert 'name="marcada"' in etiqueta(_fila(de_marta, d["BV-1309"]), "[data-casilla]")
-    assert _folios(de_ines) == ["BV-1308", "BV-1309"]
-    assert _orden(html_de_ines)[9] == "No se parecen a ninguna línea (2): BV-1308, BV-1309"
-    assert 'type="checkbox"' not in elemento(html_de_ines, "#contenido")
-
-
-def test_dentro_del_grupo_la_fila_dice_si_otro_pedido_le_queda_mejor(client, d):
-    """El cruce con «También encaja en…» (#144): BV-1308 no se parece a ninguna línea del PE-412,
-    pero sus llaves de paso son las de otro pedido de Tubos y Conexiones Vértice en Los Olmos."""
-    d.todas()
-    otro = d.e.pedido(Linea('Llave de paso 1/2"', "3", "pz", "145.00"))
-
-    html = _pagina(client, d.marta, d)
-    grupo = _grupo(html)
-
-    assert _folios(grupo) == ["BV-1308", "BV-1309"]
-    aviso = texto(elemento(_fila(grupo, d["BV-1308"]), "[data-tambien-encaja]"))
-    assert aviso.startswith(f"También encaja en {otro.folio} (obra Los Olmos)")
-    # Control: a BV-1302 le queda mejor el PE-412, con sus $2,000.00 emparejados.
-    assert elementos(_fila(html, d["BV-1302"]), "[data-tambien-encaja]") == []
-    assert "También encaja" not in _pagina(client, d.ines, d)  # sin la leyenda, sin el aviso
-
-
-# La administradora sin rol: por pesos emparejados y antigüedad, sin la distancia ni la leyenda.
+# La administradora sin rol: por pesos emparejados y antigüedad, sin la distancia.
 
 
 def test_la_administradora_sin_rol_ve_el_orden_por_pesos_y_antiguedad(client, d):
@@ -573,56 +411,27 @@ def test_quien_liga_ve_en_la_misma_pantalla_el_orden_con_la_distancia(client, d)
     assert de_marta != ORDEN_DE_INES
 
 
-def test_dentro_del_grupo_la_administradora_ve_la_mas_antigua_y_quien_liga_la_mas_cercana(
-    client, d
-):
+def test_sin_parecerse_la_administradora_ve_la_mas_antigua_y_quien_liga_la_mas_cercana(client, d):
     d.con(*(f for f in DE_LOS_DATOS_COMUNES if f != "BV-1309"))
     d.factura("BV-1309", emitida=en_la_app(1))
 
-    assert _folios(_grupo(_pagina(client, d.ines, d))) == ["BV-1309", "BV-1308"]
-    assert _folios(_grupo(_pagina(client, d.marta, d))) == ["BV-1308", "BV-1309"]
+    assert _orden(_pagina(client, d.ines, d))[9:11] == ["BV-1309", "BV-1308"]
+    assert _orden(_pagina(client, d.marta, d))[9:11] == ["BV-1308", "BV-1309"]
 
 
-def test_la_administradora_ve_el_grupo_plegado_los_resumenes_y_los_importes(client, d):
+def test_la_administradora_ve_los_importes(client, d):
     d.todas()
 
     html = _pagina(client, d.ines, d)
 
-    assert not _abierto(html)
-    assert _orden(html)[9].startswith("No se parecen a ninguna línea (2)")
-    fila = _fila(html, d["BV-1313"])
-    assert _resumen(html, d["BV-1313"]) == (
-        "4 conceptos: 2 iguales, 1 precio distinto, 1 no está en el pedido"
-    )
-    assert "$9,224.32" in texto(elemento(fila, "[data-importe]"))
+    assert "$9,224.32" in texto(elemento(_fila(html, d["BV-1313"]), "[data-importe]"))
 
 
-def test_la_administradora_no_recibe_la_leyenda(client, d):
-    d.todas()
-
-    de_ines = _pagina(client, d.ines, d)
-    de_marta = _pagina(client, d.marta, d)
-
-    assert "$25,343.68" not in de_ines
-    assert "faltarían" not in de_ines
-    assert _leyenda(de_marta, d["BV-1313"]) == "parcial: faltarían $25,343.68"
-
-
-def test_la_administradora_ve_la_repetida_con_rebasa_sin_la_leyenda(client, d):
+def test_la_administradora_ve_la_repetida_en_la_lista(client, d):
     d.con_bv1290_ligada()
     d.con("BV-1302", "BV-1305", "BV-1308")
 
-    de_ines = _pagina(client, d.ines, d)
-    de_marta = _pagina(client, d.marta, d)
-
-    assert _orden(de_ines) == [
-        "BV-1305",
-        "BV-1302",
-        "No se parecen a ninguna línea (1): BV-1308",
-    ]
-    assert _resumen(de_ines, d["BV-1302"]) == "1 concepto: 1 rebasa"
-    assert "$29,928.00" not in de_ines
-    assert _leyenda(de_marta, d["BV-1302"]) == "parcial: faltarían $29,928.00"
+    assert _orden(_pagina(client, d.ines, d)) == ["BV-1305", "BV-1302", "BV-1308"]
 
 
 def test_la_administradora_que_ademas_liga_en_la_obra_ve_el_orden_con_la_distancia(client, d):
@@ -632,21 +441,22 @@ def test_la_administradora_que_ademas_liga_en_la_obra_ve_el_orden_con_la_distanc
     html = _pagina(client, d.ines, d)
 
     assert _orden(html) == ORDEN_COMPLETO
-    assert _leyenda(html, d["BV-1313"]) == "parcial: faltarían $25,343.68"
 
 
-# Las de otra moneda van después del grupo.
+# Las de otra moneda van después de las que no se parecen.
 
 
-def test_la_de_otra_moneda_va_despues_del_grupo_aunque_sus_codos_se_parezcan(client, d):
+def test_la_de_otra_moneda_va_despues_de_las_que_no_se_parecen_aunque_sus_codos_se_parezcan(
+    client, d
+):
     d.todas()
 
     orden = _orden(_pagina(client, d.marta, d))
 
-    assert orden[-2:] == ["No se parecen a ninguna línea (2): BV-1308, BV-1309", "BV-1340"]
+    assert orden[-3:] == ["BV-1308", "BV-1309", "BV-1340"]
 
 
-def test_marcada_la_de_otra_moneda_sigue_despues_del_grupo(client, d):
+def test_marcada_la_de_otra_moneda_sigue_al_final(client, d):
     d.todas()
 
     html = _pagina(client, d.marta, d, marcadas=["BV-1340"])
@@ -669,36 +479,30 @@ def test_las_de_otra_moneda_van_de_la_mas_antigua_a_la_mas_reciente(client, d):
 
 
 @pytest.mark.parametrize("emitida", [_en_noviembre(25), en_la_app(13)])
-def test_una_emitida_antes_que_el_pedido_queda_en_su_lugar_y_con_su_resumen(client, d, emitida):
+def test_una_emitida_antes_que_el_pedido_queda_en_su_lugar(client, d, emitida):
     d.con(*(f for f in DE_LOS_DATOS_COMUNES if f != "BV-1313"))
     d.factura("BV-1313", emitida=emitida)
 
     html = _pagina(client, d.marta, d)
 
     assert _orden(html) == ORDEN_COMPLETO
-    assert "BV-1313" not in _grupo(html)
-    assert _resumen(html, d["BV-1313"]) == (
-        "4 conceptos: 2 iguales, 1 precio distinto, 1 no está en el pedido"
-    )
-    assert "pedido" not in texto(_fila(html, d["BV-1313"])).replace("no está en el pedido", "")
+    assert "pedido" not in texto(_fila(html, d["BV-1313"]))
 
 
-# El orden, las leyendas y los resúmenes no cambian al marcar.
+# El orden no cambia al marcar.
 
 
-def test_marcar_no_mueve_ninguna_fila_ni_cambia_los_resumenes(client, d):
+def test_marcar_no_mueve_ninguna_fila(client, d):
     d.todas()
 
     sin_marcar = _pagina(client, d.marta, d)
     con_bv1302 = _pagina(client, d.marta, d, marcadas=["BV-1302"])
 
     assert _orden(con_bv1302) == _orden(sin_marcar) == ORDEN_COMPLETO
-    for folio in ("BV-1303", "BV-1304"):
-        assert _resumen(con_bv1302, d[folio]) == "2 conceptos: 1 igual, 1 no está en el pedido"
-        assert _leyenda(con_bv1302, d[folio]) == _leyenda(sin_marcar, d[folio])
+    assert _marcada(con_bv1302, d["BV-1302"])  # control: la marcada sí llegó
 
 
-def test_marcada_dentro_del_grupo_sigue_en_su_lugar(client, d):
+def test_marcada_entre_las_que_no_se_parecen_sigue_en_su_lugar(client, d):
     d.todas()
 
     html = _pagina(client, d.marta, d, marcadas=["BV-1308"])
@@ -725,14 +529,14 @@ def _muchas(d: Datos, se_parecen: int, no_se_parecen: int) -> None:
 def _consultas(client, quien, d: Datos) -> int:
     client.force_login(quien)
     with CaptureQueriesContext(connection) as consultas:
-        respuesta = client.get(reverse("compras:ligar_facturas", args=[d.pe412.pk]))
+        respuesta = client.get(pestana_del_pedido(d.pe412))
     assert respuesta.status_code == 200
     return len(consultas)
 
 
 @pytest.mark.parametrize("quien", ["marta", "ines"])
-def test_ordenar_y_armar_el_grupo_no_crece_con_las_candidatas(client, d, quien):
-    """10 candidatas (4 que se parecen, 5 en el grupo y 1 en USD) y luego 60 (29, 30 y 1)."""
+def test_ordenar_no_crece_con_las_candidatas(client, d, quien):
+    """10 candidatas (4 que se parecen, 5 que no y 1 en USD) y luego 60 (29, 30 y 1)."""
     quien = getattr(d, quien)
     d.factura("BV-1340")
     _muchas(d, 4, 5)
@@ -741,7 +545,6 @@ def test_ordenar_y_armar_el_grupo_no_crece_con_las_candidatas(client, d, quien):
     con_60 = _consultas(client, quien, d)
 
     html = _pagina(client, quien, d)
-    assert len(_folios(html)) == 60
-    assert len(_folios(_grupo(html))) == 30
+    assert len(_orden(html)) == 60
     assert _orden(html)[-1] == "BV-1340"
     assert con_60 == con_10

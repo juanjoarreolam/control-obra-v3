@@ -4,6 +4,7 @@ la pestaña «Pedidos por facturar» con el pedido elegido y de lo que construye
 
     encinal() -> Encinal    # empresas, obras, proveedores, pedidos, facturas y usuarios
     encinal(de_opus=True)   # lo mismo, con las líneas 1 a 5 del PE-412 de Opus (ticket #159)
+    pestana_del_pedido(pedido, [("marcada", pk)])  # la dirección de la pestaña con él elegido
 
 Constructora Encinal (PE) e Inmobiliaria Roble (IR); las obras Torre Arce y Bosque Sur; los
 proveedores validados Materiales del Bajío y Aceros del Norte.
@@ -50,7 +51,9 @@ import itertools
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP
 from decimal import Decimal as D
+from urllib.parse import urlencode
 
+from django.urls import reverse
 from django.utils import timezone
 
 from cfdi import estatus
@@ -218,6 +221,23 @@ POR_LIGAR: tuple[tuple[str, int, tuple[Concepto, ...]], ...] = (
     ("BV-2013", 12, (Concepto("", "MATERIAL PE-98", "1", "lote", "5000.00"),)),
     ("BV-2014", 13, (Concepto("SEL-19", "SELLADOR ACRILICO", "4", "cubeta", "560.00"),)),
 )
+
+
+def pestana_del_pedido(pedido: Pedido, pares=(), *, ancla: str | None = None) -> str:
+    """La dirección de «Pedidos por facturar» de la empresa de `pedido`, con él elegido y la
+    selección de `pares` (`("marcada", pk)`, `("desplegada", pk)`…), y con `ancla` si se da:
+    la de la pestaña a la que se vuelve tras ligar, revisar o desligar, `#detalle`. Desde el
+    ticket #161, ahí se liga: las pruebas de las acciones de ligar (las de `ligar_varias` y
+    `ligar_al_pedido` también) la abren con ella."""
+    consulta = urlencode(
+        [
+            ("empresa", pedido.empresa_id),
+            ("pestana", "pedidos_por_facturar"),
+            ("pedido", pedido.pk),
+            *pares,
+        ]
+    )
+    return f"{reverse('compras:facturas')}?{consulta}" + (f"#{ancla}" if ancla else "")
 
 
 def en_diciembre(dia: int, hora: int = 10) -> datetime.datetime:

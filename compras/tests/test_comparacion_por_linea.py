@@ -317,7 +317,7 @@ def _de_la_linea(linea) -> tuple:
         linea.esta_factura.cantidad,
         linea.quedaba.cantidad,
         len(linea.conceptos_de_esta_factura),
-        linea.marca,
+        next(iter(linea.marcas), None),
     )
 
 
@@ -328,8 +328,6 @@ def test_cuatro_conceptos_en_una_linea_suman_lo_que_le_queda(e, pe414):
     assert [_pareja(c) for c in factura.conceptos] == [([1], "por precio", "igual")] * 4
     assert _de_la_linea(l1) == (188, 188, 4, Marca.IGUAL)
     assert _cifras(l1) == ((0, 0), (188, D("43240.00")), (0, 0))
-    # No «3 falta, 1 igual».
-    assert factura.resumen.texto == "4 conceptos: 4 iguales"
 
 
 def test_tres_conceptos_que_no_llegan(e, pe414):
@@ -388,7 +386,6 @@ def test_el_concepto_sin_desglose_cubre_las_seis_lineas(e, pe412):
     assert [_cifras(linea)[1] for linea in comparacion.lineas] == _LO_QUE_LE_QUEDA_A_CADA_UNA
     assert [linea.queda.importe for linea in comparacion.lineas] == [0] * 6
     assert all(linea.en_el_concepto_sin_desglose for linea in comparacion.lineas)
-    assert factura.resumen.texto == "1 concepto: 1 en el concepto sin desglose"
 
 
 @pytest.mark.parametrize(
@@ -447,9 +444,6 @@ def test_el_anticipo_no_cuenta_para_el_unico_concepto(e, pe412):
     assert _pareja(sin_desglose) == ([1, 2, 3, 4, 5, 6], None, "en el concepto sin desglose")
     assert [_cifras(linea)[1] for linea in comparacion.lineas] == _LO_QUE_LE_QUEDA_A_CADA_UNA
     assert el_anticipo.texto == "anticipo: no se compara por línea"
-    assert factura.resumen.texto == (
-        "2 conceptos: 1 en el concepto sin desglose, 1 anticipo: no se compara por línea"
-    )
 
 
 @pytest.fixture
@@ -489,7 +483,6 @@ def test_el_anticipo_no_se_compara_por_linea(e, pe412):
     assert concepto.es_anticipo is True
     assert _linea(comparacion, 2).esta_factura.importe == 0
     assert comparacion.no_estan_en_el_pedido == ()
-    assert factura.resumen.texto == "1 concepto: 1 anticipo: no se compara por línea"
 
 
 @pytest.mark.parametrize(
@@ -774,7 +767,7 @@ def test_la_marca_de_sku_distinto(e, pe412, concepto, pareja, marcas):
     assert _marcas(comparado) == marcas
 
 
-# Cada concepto entra una vez al resumen de su factura, por su marca más grave.
+# Cada concepto dice primero su marca más grave.
 
 
 def _bv1330(*mas: Concepto) -> list[Concepto]:
@@ -788,7 +781,7 @@ def _bv1330(*mas: Concepto) -> list[Concepto]:
     ]
 
 
-def test_el_resumen_cuenta_cada_concepto_por_su_marca_mas_grave(e, pe412):
+def test_cada_concepto_dice_primero_su_marca_mas_grave(e, pe412):
     _, factura = _sola(e, pe412, *_bv1330(), folio="BV-1330")
 
     assert [_pareja(c) for c in factura.conceptos] == [
@@ -800,22 +793,13 @@ def test_el_resumen_cuenta_cada_concepto_por_su_marca_mas_grave(e, pe412):
     ]
     assert _marcas(factura.conceptos[1]) == ["IVA a otra tasa", "falta"]
     assert _marcas(factura.conceptos[4]) == ["rebasa", "IVA a otra tasa"]
-    # Cinco, uno por concepto, y no siete.
-    assert factura.resumen.texto == (
-        "5 conceptos: 1 igual, 1 IVA a otra tasa, 1 precio distinto, 1 rebasa, "
-        "1 no está en el pedido"
-    )
-    assert sum(n for _, n, _ in factura.resumen.cuentas) == 5
 
 
-def test_el_anticipo_va_al_final_del_resumen(e, pe412):
+def test_el_anticipo_no_suma_a_la_cifra_de_orden(e, pe412):
     _, factura = _sola(e, pe412, *_bv1330(anticipo("500.00")), folio="BV-1330")
 
-    assert factura.resumen.texto == (
-        "6 conceptos: 1 igual, 1 IVA a otra tasa, 1 precio distinto, 1 rebasa, "
-        "1 no está en el pedido, 1 anticipo: no se compara por línea"
-    )
-    assert (factura.cifra_de_orden, factura.con_pareja) == (D("6520.00"), 4)
+    assert _pareja(factura.conceptos[-1]) == ([], None, "anticipo: no se compara por línea")
+    assert (factura.cifra_de_orden, factura.se_parece) == (D("6520.00"), True)
 
 
 def test_ninguna_marca_dice_diferencia_ni_discrepancia():
@@ -1410,7 +1394,7 @@ def test_dos_conceptos_en_la_misma_linea_topan_juntos(e, pe412):
         10,
         2,
     )
-    assert l3.marca == Marca.REBASA
+    assert l3.marcas[0] == Marca.REBASA
     # $1,440.00 + $360.00, no $2,880.00.
     assert factura.cifra_de_orden == D("1800.00")
 
@@ -1430,28 +1414,24 @@ def test_la_factura_repetida_suma_cero_y_se_parece(e, pe412, ligadas, cifra):
 
 
 @pytest.mark.parametrize(
-    ("conceptos", "cifra", "con_pareja", "se_parece"),
+    ("conceptos", "cifra", "se_parece"),
     [
         # $1,000.00 + $720.00 + $1,800.00 + $0.00 + $3,000.00.
-        (_bv1330(), D("6520.00"), 4, True),
-        ([pz("Codo PVC", "120", "10.00")], D("1200.00"), 1, True),
-        ([_sin_desglose("9360.00")], D("9360.00"), 1, True),
+        (_bv1330(), D("6520.00"), True),
+        ([pz("Codo PVC", "120", "10.00")], D("1200.00"), True),
+        ([_sin_desglose("9360.00")], D("9360.00"), True),
         # Los que cuentan $0.00.
-        ([MATERIAL_VARIOS], D("0.00"), 0, True),
-        ([anticipo("500.00")], D("0.00"), 0, True),
-        ([LLAVE_DE_PASO], D("0.00"), 0, False),
-        ([LLAVE_DE_PASO, pz("Codo 90", "100", "10.00")], D("1000.00"), 1, True),
+        ([MATERIAL_VARIOS], D("0.00"), True),
+        ([anticipo("500.00")], D("0.00"), True),
+        ([LLAVE_DE_PASO], D("0.00"), False),
+        ([LLAVE_DE_PASO, pz("Codo 90", "100", "10.00")], D("1000.00"), True),
     ],
     ids=["BV-1330", "el-grupo", "sin-desglose", "el-empate", "el-anticipo", "sin-linea", "una"],
 )
-def test_la_cifra_de_orden_y_si_se_parece(e, pe412, conceptos, cifra, con_pareja, se_parece):
+def test_la_cifra_de_orden_y_si_se_parece(e, pe412, conceptos, cifra, se_parece):
     _, factura = _sola(e, pe412, *conceptos)
 
-    assert (factura.cifra_de_orden, factura.con_pareja, factura.se_parece) == (
-        cifra,
-        con_pareja,
-        se_parece,
-    )
+    assert (factura.cifra_de_orden, factura.se_parece) == (cifra, se_parece)
 
 
 def test_la_cifra_de_orden_va_neta_de_descuento(e, pe421):
@@ -1550,7 +1530,7 @@ def test_10_y_60_candidatas_en_las_mismas_consultas(e, pe412):
     comparaciones = comparacion_por_linea.de_varios(preguntas(60))
     assert len(comparaciones) == 61
     [de_27] = comparaciones[0].se_suman
-    assert (len(de_27.conceptos), de_27.con_pareja) == (27, 1)
+    assert len(de_27.conceptos) == 27
 
 
 def test_un_pedido_de_6_lineas_y_uno_de_100_renglones_en_las_mismas_consultas(e, pe412):

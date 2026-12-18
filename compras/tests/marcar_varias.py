@@ -1,5 +1,6 @@
-"""Los datos del ticket #136 (marcar varias facturas en «Ligar facturas al pedido»), para las
-pruebas de la suma de lo marcado y del texto del botón.
+"""Los datos del ticket #136 (marcar varias facturas; desde el ticket #161 de la spec #150, en el
+pedido elegido de «Pedidos por facturar»), para las pruebas de la suma de lo marcado y del texto del
+botón.
 
     encinal() -> Encinal     # la empresa, la obra, el proveedor, los tres pedidos y sus candidatas
 
