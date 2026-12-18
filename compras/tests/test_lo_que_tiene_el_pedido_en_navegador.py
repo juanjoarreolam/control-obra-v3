@@ -78,6 +78,56 @@ def test_en_la_laptop_sin_javascript_tambien_salen_sus_10_lineas(navegador):
     assert not lo_que_tiene.evaluate("e => e.open")
 
 
+def test_en_la_laptop_sin_javascript_ni_details_content_se_pliega_con_su_flecha(navegador):
+    """Donde el navegador no conoce `::details-content`, sin JavaScript sus líneas no se ven: el
+    rótulo lleva su flecha y la mano, y al tocarlo salen, como en el celular."""
+    pagina, lo_que_tiene = _sin_details_content(navegador, javascript=False)
+    rotulo = lo_que_tiene.locator("[data-rotulo]")
+
+    assert _visibles(lo_que_tiene.locator("[data-linea]")) == 0
+    assert rotulo.evaluate("r => getComputedStyle(r, '::before').content") == '"▸"'
+    assert rotulo.evaluate("r => getComputedStyle(r).cursor") == "pointer"
+    # Control: la hoja sí llegó (va a un lado de las facturas) y al tocarlo salen sus 10 líneas.
+    caja = lo_que_tiene.bounding_box()
+    assert (
+        caja["x"] + caja["width"] <= pagina.locator("[data-facturas-por-ligar]").bounding_box()["x"]
+    )
+    rotulo.click()
+    assert _visibles(lo_que_tiene.locator("[data-linea]")) == 10
+    assert rotulo.evaluate("r => getComputedStyle(r, '::before').content") == '"▾"'
+
+
+def test_en_la_laptop_sin_details_content_el_script_lo_abre_sin_flecha_ni_mano(navegador):
+    """Donde el navegador no conoce `::details-content`, con JavaScript va abierto y su rótulo no
+    lo pliega: sin la flecha ni la mano."""
+    _, lo_que_tiene = _sin_details_content(navegador, javascript=True)
+    rotulo = lo_que_tiene.locator("[data-rotulo]")
+
+    assert _visibles(lo_que_tiene.locator("[data-linea]")) == 10
+    assert rotulo.evaluate("r => getComputedStyle(r, '::before').content") == "none"
+    assert rotulo.evaluate("r => getComputedStyle(r).cursor") == "default"
+    rotulo.click()
+    assert _visibles(lo_que_tiene.locator("[data-linea]")) == 10
+
+
+def _sin_details_content(navegador, *, javascript: bool):
+    """La pestaña de Tomás en la laptop, con el PE-412 elegido, y la hoja como la lee un navegador
+    que no conoce `::details-content`: ese pseudoelemento, cambiado por uno que nadie conoce,
+    también en su `@supports`. La página y lo que tiene el pedido."""
+    e = encinal()
+    pagina = navegador(e.tomas, javascript=javascript)
+    pagina.route("**/*.css", _con_la_hoja_sin_details_content)
+    pagina.set_viewport_size({"width": LAPTOP, "height": 900})
+    pagina.goto(pestana_del_pedido(e["PE-412"]))
+    return pagina, pagina.locator("[data-lo-que-tiene]")
+
+
+def _con_la_hoja_sin_details_content(ruta):
+    respuesta = ruta.fetch()
+    hoja = respuesta.text().replace("::details-content", "::detalles-que-nadie-conoce")
+    ruta.fulfill(response=respuesta, body=hoja)
+
+
 def test_en_el_celular_va_plegado_arriba_de_las_facturas_y_al_tocarlo_salen_las_10_lineas(
     navegador,
 ):
