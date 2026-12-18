@@ -63,6 +63,7 @@ from html import unescape
 from urllib.parse import urlencode
 
 from django.db import connection
+from django.db.models import Max
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -385,10 +386,13 @@ class Encinal:
         return pedido
 
     def _linea(self, pedido: Pedido, linea: Linea) -> RenglonDePedido:
+        """La línea, con su artículo de la bolsa: el número que sigue al mayor de la obra, que con
+        `de_opus` tiene huecos."""
         emitida = D(linea.emitida or linea.cantidad)
+        mayor = ArticuloDeLaBolsa.objects.filter(obra=pedido.obra).aggregate(Max("numero"))
         articulo = ArticuloDeLaBolsa.objects.create(
             obra=pedido.obra,
-            numero=ArticuloDeLaBolsa.objects.filter(obra=pedido.obra).count() + 1,
+            numero=(mayor["numero__max"] or 0) + 1,
             pedido_por=self.admin,
             descripcion=linea.descripcion,
             unidad=linea.unidad,
