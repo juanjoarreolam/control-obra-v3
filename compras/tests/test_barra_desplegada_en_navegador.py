@@ -148,6 +148,36 @@ def test_al_recargar_desplegada_vuelve_desplegada(navegador):
     expect(pagina.locator("[data-barra] [data-pares]")).to_be_visible()
 
 
+def test_desplegada_ver_sus_conceptos_de_bv2004_la_deja_desplegada(navegador):
+    """«Ver comparación» se abre en el navegador, sin pedir la página: el script lleva su estado
+    también a cada «Ver sus conceptos», y al plegarla lo quita."""
+    e = encinal()
+    pagina = abrir(navegador, e.tomas, _ruta(e, "BV-2001"), LAPTOP, ALTO)
+    barra = pagina.locator("[data-barra]")
+    ver_sus_conceptos = pagina.locator(f"[data-candidata='{e['BV-2004'].pk}'] [data-desplegar]")
+    assert "barra=" not in ver_sus_conceptos.get_attribute("href")  # control: llega plegada
+    barra.locator("[data-ver-comparacion]").click()
+    expect(barra.locator("[data-pares]")).to_be_visible()
+    _espera_la_direccion(pagina, desplegada=True)
+    # Plegarla lo quita de las ligas, y desplegarla otra vez lo vuelve a poner.
+    barra.locator("[data-ver-comparacion]").click()
+    _espera_la_direccion(pagina, desplegada=False)
+    assert "barra=" not in ver_sus_conceptos.get_attribute("href")
+    barra.locator("[data-ver-comparacion]").click()
+    _espera_la_direccion(pagina, desplegada=True)
+
+    with pagina.expect_navigation():
+        ver_sus_conceptos.click()
+
+    bv_2004 = pagina.locator(f"[data-candidata='{e['BV-2004'].pk}']")
+    expect(bv_2004.locator("[data-cuerpo]")).to_be_visible()
+    expect(pagina.locator("[data-barra] [data-pares]")).to_be_visible()
+    expect(_casilla(pagina, e, "BV-2001")).to_be_checked()
+    consulta = parse_qs(urlsplit(pagina.url).query)
+    assert consulta["barra"] == ["desplegada"]
+    assert consulta["desplegada"] == [str(e["BV-2004"].pk)]
+
+
 def test_sin_javascript_comparar_las_marcadas_y_la_barra_se_despliega(navegador):
     e = encinal()
     pagina = abrir(navegador, e.tomas, _ruta(e), LAPTOP, ALTO, javascript=False)

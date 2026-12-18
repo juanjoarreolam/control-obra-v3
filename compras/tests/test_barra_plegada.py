@@ -12,6 +12,7 @@ PE-412 en Torre Arce con sus facturas por ligar de Materiales del Bajío y el eg
 acredita a BV-2001 y a BV-2002; Tomás, Inés, Beto y Rosa."""
 
 import re
+from decimal import Decimal as D
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -19,8 +20,9 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from compras.models import SituacionDeLaFactura
-from compras.tests.ligar_en_facturas import Encinal, encinal
+from compras import cuadre
+from compras.models import Comprobante, SituacionDeLaFactura
+from compras.tests.ligar_en_facturas import Concepto, Encinal, Linea, en_diciembre, encinal
 from tests.elementos import elemento, elementos, etiqueta, texto
 from tests.envio import a_donde_envia, como_datos, lo_que_manda
 
@@ -133,6 +135,64 @@ def test_bv2001_y_bv2009_la_de_dolares_no_se_suma(client, e):
     assert _dato(html, "[data-ligar-marcadas]") == "Ligar 2 facturas (1 en USD, que no se suma)"
     # La suma con IVA es solo la de pesos.
     assert _dato(html, "[data-cuantas]") == "2 marcadas · $27,909.60 con IVA"
+
+
+def _con_retencion(e: Encinal) -> None:
+    """BV-2020, por ligar: un flete de $2,500.00 con IVA de $400.00 y $100.00 retenidos. Su
+    importe con IVA es $2,900.00 y su total, que descuenta lo retenido, $2,800.00."""
+    flete = e.factura(
+        "BV-2020",
+        en_diciembre(14),
+        Concepto("", "FLETE A OBRA", "1", "servicio", "2500.00", clave_unidad="E48"),
+    )
+    Comprobante.objects.filter(pk=flete.pk).update(retenidos=D("100.00"), total=D("2800.00"))
+    flete.refresh_from_db()
+    assert (flete.importe_con_iva, flete.total) == (D("2900.00"), D("2800.00"))
+
+
+def test_la_suma_es_el_importe_con_iva_y_no_el_total_que_descuenta_lo_retenido(client, e):
+    _con_retencion(e)
+
+    sola = _pestana(client, e.tomas, e, "BV-2020")
+    con_otra = _pestana(client, e.tomas, e, "BV-2001", "BV-2020")
+
+    assert _dato(sola, "[data-cuantas]") == "1 marcada · $2,900.00 con IVA"  # y no $2,800.00
+    assert _dato(sola, "[data-renglon=falta]") == "falta por facturar $100,370.16"
+    # Con BV-2001 ($27,909.60): $30,809.60, y no $30,709.60.
+    assert _dato(con_otra, "[data-cuantas]") == "2 marcadas · $30,809.60 con IVA"
+    assert _dato(con_otra, "[data-renglon=falta]") == "falta por facturar $72,460.56"
+    # Y en la respuesta parcial de las casillas, lo mismo.
+    parcial = _parcial(client, e.tomas, e, "BV-2001", "BV-2020").content.decode()
+    assert _dato(parcial, "[data-cuantas]") == "2 marcadas · $30,809.60 con IVA"
+
+
+# ───── Contra lo recibido o «sin recepciones»: por la existencia de recepciones ─────
+
+
+def test_con_la_recepcion_devuelta_entera_la_barra_dice_contra_lo_recibido_y_no_sin_recepciones(
+    client, e
+):
+    """PE-433: 10 válvulas recibidas y devueltas las 10. Lo recibido neto es $0.00, como en el
+    PE-98, que no tuvo recepciones: con BV-2012 ($1,431.44) marcada, uno dice que lo facturado
+    rebasa lo recibido y el otro, «sin recepciones»."""
+    e.pedido(
+        "PE-433",
+        e.torre_arce,
+        (Linea("Válvula check 2 pulg", "10", "pza", "500.00", recibido="10"),),
+    )
+    e.devolver_lo_recibido("PE-433")
+    rebasa = f"{cuadre.TipoDeDiferencia.FACTURADO_SOBRE_RECIBIDO.label} por $1,431.44"
+
+    devuelto = _pestana(client, e.tomas, e, "BV-2012", folio="PE-433")
+    sin_recepciones = _pestana(client, e.tomas, e, "BV-2012", folio="PE-98")
+
+    assert _dato(devuelto, "[data-renglon=recibido]") == rebasa
+    assert _dato(sin_recepciones, "[data-renglon=recibido]") == "sin recepciones"
+    # Y en la respuesta parcial de las casillas, lo mismo.
+    devuelto = _parcial(client, e.tomas, e, "BV-2012", folio="PE-433").content.decode()
+    sin_recepciones = _parcial(client, e.tomas, e, "BV-2012", folio="PE-98").content.decode()
+    assert _dato(devuelto, "[data-renglon=recibido]") == rebasa
+    assert _dato(sin_recepciones, "[data-renglon=recibido]") == "sin recepciones"
 
 
 # ───── El egreso que empezaría a restar si se liga también otra ─────
@@ -388,6 +448,9 @@ def test_sin_volver_la_respuesta_parcial_tambien_es_la_barra(client, e):
 # ───── Consultas fijas ─────
 
 
+DESPLEGAR = "[data-desplegar]"
+
+
 def _consultas(hacer) -> int:
     with CaptureQueriesContext(connection) as consultas:
         hacer()
@@ -403,6 +466,30 @@ def test_la_respuesta_parcial_no_crece_con_las_marcadas(client, e, quien):
         lambda: _parcial(client, usuario, e, "BV-2001", "BV-2002", "BV-2003", "BV-2004")
     )
     assert una == cuatro
+
+
+@pytest.mark.parametrize("quien", ["tomas", "ines"])
+def test_la_respuesta_parcial_no_crece_con_las_candidatas(client, e, quien):
+    """La respuesta parcial manda la liga «Ver sus conceptos» de cada factura por ligar: con las
+    12 del PE-412 y con 6, las mismas consultas."""
+    usuario = getattr(e, quien)
+    _parcial(client, usuario, e, "BV-2001")  # la sesión ya abierta
+    ligas = []
+
+    def pedir():
+        ligas.append(
+            len(elementos(_parcial(client, usuario, e, "BV-2001").content.decode(), DESPLEGAR))
+        )
+
+    con_12 = _consultas(pedir)
+    otras_seis = ("BV-2006", "BV-2007", "BV-2012", "BV-2013", "BV-2014", "BV-2009")
+    Comprobante.objects.filter(pk__in=[e[f].pk for f in otras_seis]).update(
+        situacion=SituacionDeLaFactura.NO_ES_DE_PEDIDO
+    )
+    con_6 = _consultas(pedir)
+
+    assert ligas == [12, 6]  # control: sí cambió cuántas manda
+    assert con_6 == con_12
 
 
 def test_la_pestana_con_la_barra_no_crece_con_las_marcadas(client, e):
