@@ -510,7 +510,7 @@ def test_la_lista_de_pantallas_protegidas_nombra_la_bandeja_de_facturas():
 def test_a_quien_liga_el_formulario_de_las_casillas_lo_protege_y_carga_el_script(client, e):
     html = _pestana(client, e.tomas, e, "PE-412", "BV-2001")
     assert "data-enviar-una-vez" in etiqueta(html, CASILLAS)
-    assert "js/enviar-una-vez" in html
+    assert "js/enviar-una-vez" in elemento(html, "[data-facturas-por-ligar]")
     # Control: a Beto, que solo compara, sin el token ni la marca ni el script.
     del_que_compara = _pestana(client, e.beto, e, "PE-412", "BV-2001")
     assert "data-enviar-una-vez" not in etiqueta(del_que_compara, CASILLAS)

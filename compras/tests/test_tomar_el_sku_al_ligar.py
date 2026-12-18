@@ -10,7 +10,6 @@ L1…L5 como en el ticket; en la pantalla van por la clave de su insumo y la bol
 """
 
 import re
-from html import unescape
 
 import pytest
 from django.urls import reverse
@@ -20,6 +19,7 @@ from cfdi import estatus
 from compras import comparacion_por_linea, pedidos, skus
 from compras.insumo_del_pedido import lineas_de_varios
 from compras.models import Comprobante, ConceptoDelComprobante, RenglonDePedido, SkuRecordado
+from compras.tests.ligar_en_facturas import href_en as _href
 from compras.tests.ligar_en_facturas import pestana_del_pedido
 from compras.tests.sku_al_ligar import (
     ALAMBRE,
@@ -134,10 +134,6 @@ def _no_estan(html: str) -> list[str]:
     if "data-no-estan" not in html:
         return []
     return [texto(li) for li in elementos(elemento(html, "[data-no-estan]"), "[data-no-esta]")]
-
-
-def _href(html: str, selector: str) -> str:
-    return unescape(re.search(r'href="([^"]*)"', etiqueta(html, selector))[1])
 
 
 def _confirmacion(client, html: str, c, linea: str, numero: str) -> str:

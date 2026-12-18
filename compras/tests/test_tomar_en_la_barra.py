@@ -11,7 +11,7 @@ PE-412 de Opus (`encinal(de_opus=True)`), para que el SKU del pegamento se recue
 pareja de una ligada usa los de la prueba de hoy (`compras.tests.sku_al_ligar`)."""
 
 import re
-from html import unescape
+from functools import partial
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -21,7 +21,15 @@ from compras import pedidos, skus
 from compras.insumo_del_pedido import lineas_de_varios
 from compras.models import RenglonDePedido
 from compras.tests import sku_al_ligar
-from compras.tests.ligar_en_facturas import Concepto, Encinal, en_diciembre, encinal
+from compras.tests.ligar_en_facturas import (
+    Concepto,
+    Encinal,
+    abrir_la_pestana,
+    en_diciembre,
+    encinal,
+    pedir_las_marcadas,
+)
+from compras.tests.ligar_en_facturas import href_en as _href
 from tests.elementos import (
     elemento,
     elementos,
@@ -34,30 +42,16 @@ from tests.envio import a_donde_envia, como_datos, lo_que_manda
 
 pytestmark = pytest.mark.django_db
 
+# La pestaña y la respuesta parcial de las casillas, con la barra desplegada.
+_pestana = partial(abrir_la_pestana, barra="desplegada")
+_parcial = partial(pedir_las_marcadas, barra="desplegada")
+
 PESTANA = "pedidos_por_facturar"
 
 
 @pytest.fixture
 def e() -> Encinal:
     return encinal(de_opus=True)
-
-
-def _pestana(client, quien, e: Encinal, *marcadas: str, folio: str = "PE-412", **mas) -> str:
-    """La pestaña de Encinal con el pedido de `folio` elegido, `marcadas` y la barra desplegada."""
-    client.force_login(quien)
-    respuesta = client.get(
-        reverse("compras:facturas"),
-        {
-            "empresa": e.encinal.pk,
-            "pestana": PESTANA,
-            "pedido": e[folio].pk,
-            "marcada": [e[f].pk for f in marcadas],
-            "barra": "desplegada",
-            **mas,
-        },
-    )
-    assert respuesta.status_code == 200
-    return respuesta.content.decode()
 
 
 def _pares(html: str) -> str:
@@ -77,10 +71,6 @@ def _par(html: str, numero: int, folio: str) -> str:
 def _tomar(par: str) -> list[str]:
     """Los «Tomar … como SKU» del par, como se leen."""
     return [texto(t) for t in elementos(par, "[data-tomar-sku]")]
-
-
-def _href(html: str, selector: str) -> str:
-    return unescape(re.search(r'href="([^"]*)"', etiqueta(html, selector))[1])
 
 
 def _pulsar_tomar(client, par: str, numero: str) -> str:
@@ -660,19 +650,8 @@ def test_beto_que_no_liga_en_torre_arce_recibe_403_al_tomar_y_nada_cambia(client
 # ───── La respuesta parcial de las casillas trae los «Tomar» con la selección de ahora ─────
 
 
-def _parcial(client, quien, e: Encinal, *marcadas: str) -> str:
-    client.force_login(quien)
-    respuesta = client.get(
-        reverse("compras:marcadas_al_ligar", args=[e["PE-412"].pk]),
-        {"volver": "bandeja", "marcada": [e[f].pk for f in marcadas], "barra": "desplegada"},
-        headers={"HX-Request": "true"},
-    )
-    assert respuesta.status_code == 200
-    return respuesta.content.decode()
-
-
 def test_al_marcar_la_respuesta_parcial_trae_tomar_con_las_marcadas_de_ahora(client, e):
-    html = _parcial(client, e.tomas, e, "BV-2004", "BV-2006")
+    html = _parcial(client, e.tomas, e, "BV-2004", "BV-2006").content.decode()
 
     consulta = parse_qs(urlsplit(_href(_par(html, 5, "BV-2004"), "[data-tomar-sku]")).query)
     assert sorted(consulta["marcada"]) == sorted([str(e["BV-2004"].pk), str(e["BV-2006"].pk)])
@@ -681,7 +660,7 @@ def test_al_marcar_la_respuesta_parcial_trae_tomar_con_las_marcadas_de_ahora(cli
 
 
 def test_la_respuesta_parcial_no_le_trae_tomar_a_ines(client, e):
-    html = _parcial(client, e.ines, e, "BV-2004")
+    html = _parcial(client, e.ines, e, "BV-2004").content.decode()
 
     assert "data-tomar-sku" not in html
     # Control: los pares sí.

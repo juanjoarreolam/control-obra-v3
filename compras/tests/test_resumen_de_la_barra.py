@@ -11,11 +11,10 @@ import pytest
 from django.urls import reverse
 
 from compras.tests.ligar_en_facturas import Concepto, Encinal, en_diciembre, encinal
+from compras.tests.ligar_en_facturas import abrir_la_pestana as _pestana
 from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
-
-PESTANA = "pedidos_por_facturar"
 
 CINCO = ("BV-2001", "BV-2002", "BV-2003", "BV-2004", "BV-2005")
 
@@ -23,22 +22,6 @@ CINCO = ("BV-2001", "BV-2002", "BV-2003", "BV-2004", "BV-2005")
 @pytest.fixture
 def e() -> Encinal:
     return encinal()
-
-
-def _pestana(client, quien, e: Encinal, *marcadas: str, folio: str = "PE-412") -> str:
-    """La pestaña de Encinal con el pedido de `folio` elegido y `marcadas` en la dirección."""
-    client.force_login(quien)
-    respuesta = client.get(
-        reverse("compras:facturas"),
-        {
-            "empresa": e.encinal.pk,
-            "pestana": PESTANA,
-            "pedido": e[folio].pk,
-            "marcada": [e[f].pk for f in marcadas],
-        },
-    )
-    assert respuesta.status_code == 200
-    return respuesta.content.decode()
 
 
 def _resumen(html: str) -> str:
@@ -126,3 +109,16 @@ def test_el_resumen_va_en_la_barra_plegada_fuera_de_los_pares(client, e):
     assert not elementos(pares, "[data-resumen]")
     # Control: los pares sí están, con el tubo de BV-2001.
     assert elementos(elemento(pares, "[data-linea-de-la-barra=1]"), "[data-par=BV-2001]")
+
+
+# Sin conceptos que contar (solo la de otra moneda, solo el anticipo o las dos), el resumen no sale.
+
+
+@pytest.mark.parametrize("marcadas", [("BV-2009",), ("BV-2007",), ("BV-2007", "BV-2009")])
+def test_sin_conceptos_que_contar_no_sale_el_resumen(client, e, marcadas):
+    html = _pestana(client, e.tomas, e, *marcadas)
+    barra = elemento(html, "[data-barra]")
+    assert elementos(barra, "[data-resumen]") == []
+    assert "0 conceptos" not in html
+    # Control: la barra sí sale, con sus marcadas.
+    assert texto(elemento(barra, "[data-cuantas]")).startswith(f"{len(marcadas)} marcada")

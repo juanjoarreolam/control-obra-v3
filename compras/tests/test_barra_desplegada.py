@@ -18,17 +18,21 @@ import re
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 
-from compras.tests.ligar_en_facturas import Concepto, Encinal, en_diciembre, encinal
+from compras.tests.ligar_en_facturas import (
+    Concepto,
+    Encinal,
+    Linea,
+    en_diciembre,
+    encinal,
+)
+from compras.tests.ligar_en_facturas import abrir_la_pestana as _pestana
+from compras.tests.ligar_en_facturas import consultas_de as _consultas
+from compras.tests.ligar_en_facturas import pedir_las_marcadas as _parcial
 from tests.elementos import elemento, elementos, etiqueta, texto
 from tests.envio import a_donde_envia, como_datos, lo_que_manda
 
 pytestmark = pytest.mark.django_db
-
-PESTANA = "pedidos_por_facturar"
 
 # Las cinco primeras por ligar del PE-412.
 CINCO = ("BV-2001", "BV-2002", "BV-2003", "BV-2004", "BV-2005")
@@ -37,36 +41,6 @@ CINCO = ("BV-2001", "BV-2002", "BV-2003", "BV-2004", "BV-2005")
 @pytest.fixture
 def e() -> Encinal:
     return encinal()
-
-
-def _parcial(client, quien, e: Encinal, *marcadas: str, folio: str = "PE-412", **mas):
-    """La respuesta parcial de las casillas que la pestaña pide con htmx al marcar o desmarcar,
-    con la selección y `volver=bandeja`, como las manda su formulario."""
-    client.force_login(quien)
-    respuesta = client.get(
-        reverse("compras:marcadas_al_ligar", args=[e[folio].pk]),
-        {"volver": "bandeja", "marcada": [e[f].pk for f in marcadas], **mas},
-        headers={"HX-Request": "true"},
-    )
-    assert respuesta.status_code == 200
-    return respuesta
-
-
-def _pestana(client, quien, e: Encinal, *marcadas: str, folio: str = "PE-412", **mas) -> str:
-    """La pestaña de Encinal con el pedido de `folio` elegido y `marcadas` en la dirección."""
-    client.force_login(quien)
-    respuesta = client.get(
-        reverse("compras:facturas"),
-        {
-            "empresa": e.encinal.pk,
-            "pestana": PESTANA,
-            "pedido": e[folio].pk,
-            "marcada": [e[f].pk for f in marcadas],
-            **mas,
-        },
-    )
-    assert respuesta.status_code == 200
-    return respuesta.content.decode()
 
 
 def _pares(client, quien, e: Encinal, *marcadas: str, **mas) -> str:
@@ -563,12 +537,6 @@ def test_a_ines_no_le_llega_la_suma_de_los_que_no_estan(client, e):
 # ───── Consultas fijas ─────
 
 
-def _consultas(hacer) -> int:
-    with CaptureQueriesContext(connection) as consultas:
-        hacer()
-    return len(consultas)
-
-
 @pytest.mark.parametrize("quien", ["tomas", "ines"])
 def test_la_respuesta_parcial_con_2_y_con_6_marcadas_en_las_mismas_consultas(client, e, quien):
     usuario = getattr(e, quien)
@@ -576,3 +544,52 @@ def test_la_respuesta_parcial_con_2_y_con_6_marcadas_en_las_mismas_consultas(cli
     dos = _consultas(lambda: _parcial(client, usuario, e, "BV-2001", "BV-2002"))
     seis = _consultas(lambda: _parcial(client, usuario, e, *CINCO, "BV-2006"))
     assert dos == seis
+
+
+# Lo que dicen la línea que las ligadas ya facturaron completa y el concepto de un grupo.
+
+
+def test_la_linea_que_las_ligadas_ya_facturaron_completa_lo_dice(client, e):
+    # BV-1995, ligada al PE-412, factura completa la línea 3: los 40 codos a $18.90.
+    e.factura(
+        "BV-1995",
+        en_diciembre(1),
+        Concepto("CODO-2-90", "CODO PVC 2 X 90", "40", "pza", "18.90"),
+        pedido=e["PE-412"],
+    )
+    no_vienen = elemento(_pares(client, e.tomas, e, "BV-2001"), "[data-no-vienen]")
+    linea_3 = elemento(no_vienen, "[data-linea-de-la-barra=3]")
+    assert texto(elemento(linea_3, "[data-facturada-completa]")) == "facturada completa"
+    assert elementos(linea_3, "[data-no-viene]") == []
+    # Control: la línea 2, a la que aún le queda, no viene en esta factura.
+    linea_2 = elemento(no_vienen, "[data-linea-de-la-barra=2]")
+    assert texto(elemento(linea_2, "[data-no-viene]")) == "no viene en esta factura"
+    assert elementos(linea_2, "[data-facturada-completa]") == []
+
+
+def test_el_concepto_de_un_grupo_dice_con_que_otra_linea_va(client, e):
+    cinta = Linea('Cinta teflón ½"', "10", "pza", "12.00", sku="TEF-12")
+    e.pedido("PE-420", e.torre_arce, (cinta, cinta))
+    e.factura("BV-2026", en_diciembre(14), Concepto("TEF-12", "CINTA TEFLON", "20", "pza", "12.00"))
+    pares = _pares(client, e.tomas, e, "BV-2026", folio="PE-420")
+    for numero, otra in ((1, "la línea 2"), (2, "la línea 1")):
+        par = elemento(_linea(pares, numero), "[data-par=BV-2026]")
+        assert texto(elemento(par, "[data-en-grupo]")) == f"en grupo con {otra}"
+    # Control: los pares de BV-2001, cada uno con su línea, no dicen grupo.
+    assert "data-en-grupo" not in _pares(client, e.tomas, e, "BV-2001")
+
+
+# El título de los pares nombra las que se comparan; sin ninguna, va sin folios.
+
+
+def test_el_titulo_nombra_las_marcadas_que_se_comparan(client, e):
+    pares = _pares(client, e.tomas, e, "BV-2001", "BV-2002")
+    assert texto(elemento(pares, "[data-titulo]")) == "Comparación por línea · BV-2001, BV-2002"
+
+
+def test_con_solo_la_de_otra_moneda_el_titulo_va_sin_folios(client, e):
+    pares = _pares(client, e.tomas, e, "BV-2009")
+    assert texto(elemento(pares, "[data-titulo]")) == "Comparación por línea"
+    # Control: con el anticipo, que sí se suma, su folio va en el título; la de otra moneda, no.
+    con_el_anticipo = _pares(client, e.tomas, e, "BV-2007", "BV-2009")
+    assert texto(elemento(con_el_anticipo, "[data-titulo]")) == "Comparación por línea · BV-2007"

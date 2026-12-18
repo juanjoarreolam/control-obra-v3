@@ -12,32 +12,17 @@ maniobra, sin línea) y BV-1991 (las abrazaderas, en empate entre las líneas 8 
 que liga, e Inés, administradora sin rol en la obra."""
 
 import pytest
-from django.urls import reverse
 
 from compras.tests.ligar_en_facturas import Concepto, Encinal, Linea, en_diciembre, encinal
+from compras.tests.ligar_en_facturas import abrir_con_la_seleccion as _pestana
 from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
-
-PESTANA = "pedidos_por_facturar"
 
 
 @pytest.fixture
 def e() -> Encinal:
     return encinal()
-
-
-def _pestana(client, quien, e: Encinal, folio: str = "PE-412", **seleccion) -> str:
-    """La pestaña de Encinal con el pedido de `folio` elegido y la selección de `seleccion`
-    (cada clave, una lista de folios de factura: `marcada`, `desplegada`)."""
-    client.force_login(quien)
-    parametros = {k: [e[f].pk for f in folios] for k, folios in seleccion.items()}
-    respuesta = client.get(
-        reverse("compras:facturas"),
-        {"empresa": e.encinal.pk, "pestana": PESTANA, "pedido": e[folio].pk, **parametros},
-    )
-    assert respuesta.status_code == 200
-    return respuesta.content.decode()
 
 
 def _lo_que_tiene(html: str) -> str:

@@ -62,6 +62,29 @@ def test_en_la_laptop_su_rotulo_no_lo_pliega(navegador):
     assert _visibles(lo_que_tiene.locator("[data-linea]")) == 10
 
 
+def test_en_la_laptop_sin_javascript_tambien_salen_sus_10_lineas(navegador):
+    e = encinal()
+    ruta = (
+        f"{reverse('compras:facturas')}?empresa={e.encinal.pk}"
+        f"&pestana=pedidos_por_facturar&pedido={e['PE-412'].pk}"
+    )
+    pagina = abrir(navegador, e.tomas, ruta, LAPTOP, javascript=False)
+    lo_que_tiene = pagina.locator("[data-lo-que-tiene]")
+
+    assert _visibles(lo_que_tiene.locator("[data-linea]")) == 10
+    # Sin la flecha de plegar: en la laptop no se pliega.
+    flecha = lo_que_tiene.locator("[data-rotulo]").evaluate(
+        "r => getComputedStyle(r, '::before').content"
+    )
+    assert flecha == "none"
+    # Control: sí va a un lado de las facturas, y sin JavaScript sigue cerrado: lo abre el CSS.
+    caja = lo_que_tiene.bounding_box()
+    assert (
+        caja["x"] + caja["width"] <= pagina.locator("[data-facturas-por-ligar]").bounding_box()["x"]
+    )
+    assert not lo_que_tiene.evaluate("e => e.open")
+
+
 def test_en_el_celular_va_plegado_arriba_de_las_facturas_y_al_tocarlo_salen_las_10_lineas(
     navegador,
 ):

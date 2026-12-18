@@ -11,13 +11,12 @@ lleva el formulario de ligar en sus casillas, solo a quien liga: se declara abie
 vez tras un rechazo, con el mismo token."""
 
 from decimal import Decimal as D
-from urllib.parse import urlencode
 
 from django.urls import reverse
 
 from compras import cotizaciones, proveedores, requisiciones
 from compras.cotizaciones import Precio
-from compras.tests.ligar_en_facturas import encinal
+from compras.tests.ligar_en_facturas import encinal, pestana_del_pedido
 from compras.tests.utiles import (
     arboleda,
     constructora_robledo,
@@ -127,15 +126,7 @@ def _bandeja_de_facturas_rechazada(request):
 
 
 def _la_pestana_con_bv_2001(e) -> str:
-    seleccion = urlencode(
-        [
-            ("empresa", e.encinal.pk),
-            ("pestana", "pedidos_por_facturar"),
-            ("pedido", e["PE-412"].pk),
-            ("marcada", e["BV-2001"].pk),
-        ]
-    )
-    return f"{reverse('compras:facturas')}?{seleccion}"
+    return pestana_del_pedido(e["PE-412"], [("marcada", e["BV-2001"].pk)])
 
 
 PANTALLAS = [

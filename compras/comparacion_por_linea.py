@@ -72,12 +72,10 @@ ni un concepto sin número) se les suman.
   comparar» en lugar de las cuatro, salvo que el precio del concepto difiera del de la línea por más
   de `UN_CENTAVO`: entonces «precio distinto».
 
-De cada línea, su marca sale con la misma regla sobre la suma de lo que le traen las que se suman,
-contra lo que le quedaba tras las ligadas. Dice «no viene en esta factura» si ninguna de las que se
-suman la toca (tampoco con un empate), le queda más de `UN_PESO` y no es de un empate de una
-ligada. Al pie van los conceptos «no está en el pedido» de las que se suman, con su suma sin IVA y
-con su propio IVA, y el aviso único: cuántos conceptos de las ligadas no encontraron línea (sin el
-empate ni el anticipo).
+De cada línea se dice si no viene en esta factura: ninguna de las que se suman la toca (tampoco
+con un empate), le queda más de `UN_PESO` y no es de un empate de una ligada. Al pie van los
+conceptos «no está en el pedido» de las que se suman, con su suma sin IVA y con su propio IVA, y el
+aviso único: cuántos conceptos de las ligadas no encontraron línea (sin el empate ni el anticipo).
 
 Las casillas y el veredicto (spec #150, enmienda al ADR 0034). Cada concepto emparejado con una
 línea o un grupo lleva tres casillas (`Casillas`): SKU, cantidad y precio, cada una con su estado
@@ -186,9 +184,6 @@ class Marca(enum.Enum):
 
 
 _GRAVEDAD = {marca: n for n, marca in enumerate(Marca)}
-
-# «Rebasa», «precio distinto», «falta» e «igual» se excluyen entre sí; estas se les suman.
-_QUE_SE_SUMAN = (Marca.IVA_A_OTRA_TASA, Marca.DOS_CANTIDADES, Marca.SKU_DISTINTO)
 
 
 class PorQue(enum.Enum):
@@ -388,13 +383,9 @@ class LineaComparada:
     ya_facturado      # lo que le trajeron las ligadas
     esta_factura      # lo que le traen las que se suman
     queda             # lo que sigue pedido menos las dos; puede salir negativo
-    quedaba           # lo que le quedaba antes de las que se suman (contra eso se marca)
     conceptos         # los que caen en ella, de las ligadas y de las que se suman, en orden
-    marcas, marca     # sobre la suma de lo que le traen las que se suman; ninguna sin ellas
     no_viene_en_esta_factura   # ninguna de las que se suman la toca y le queda más de `UN_PESO`
     no_se_sabe_cuanto_queda    # es línea de un empate de un concepto de una ligada
-    en_el_concepto_sin_desglose  # un concepto sin desglose la cubrió
-    facturas          # los pk de las que se suman que la tocan (también por un empate)
     """
 
     numero: int
@@ -402,17 +393,19 @@ class LineaComparada:
     ya_facturado: Cifras = field(default_factory=lambda: Cifras(CERO, CERO))
     esta_factura: Cifras = field(default_factory=lambda: Cifras(CERO, CERO))
     queda: Cifras = field(default_factory=lambda: Cifras(CERO, CERO))
-    quedaba: Cifras = field(default_factory=lambda: Cifras(CERO, CERO))
     conceptos: tuple = field(default=(), repr=False)
-    marcas: tuple[Marca, ...] = ()
     no_viene_en_esta_factura: bool = False
     no_se_sabe_cuanto_queda: bool = False
-    en_el_concepto_sin_desglose: bool = False
-    facturas: frozenset[int] = frozenset()
 
     @property
     def conceptos_de_esta_factura(self) -> tuple:
         return tuple(c for c in self.conceptos if not c.ligada)
+
+    @property
+    def folios_de_las_ligadas(self) -> tuple[str, ...]:
+        """Las ligadas cuyos conceptos cayeron en ella, por su folio, en el orden en que entraron:
+        las que la cubren, en «Lo que tiene el pedido» y en la barra."""
+        return tuple(dict.fromkeys(c.factura.folio_mostrado for c in self.conceptos if c.ligada))
 
     @property
     def descripcion(self) -> str:
@@ -438,7 +431,6 @@ class ConceptoComparado:
     pareja            # `Pareja`: una línea, un grupo, las del concepto sin desglose o ninguna
     lineas            # las de su pareja, en orden (vacío sin pareja)
     por_que           # el paso que la formó; None sin pareja y en el concepto sin desglose
-    desempato_la_descripcion
     lineas_posibles   # las de su empate; vacío si no empató
     marcas, marca     # de la más grave a la menos; su marca es la primera
     importe           # sin IVA, neto de descuento
@@ -446,7 +438,6 @@ class ConceptoComparado:
     precio            # neto de descuento, en su unidad
     cantidad, unidad  # las suyas (la unidad: su texto o, vacío, su clave)
     cantidad_en_la_linea   # su cantidad en la unidad de la línea; None sin unidad segura
-    cantidad_de_la_linea   # lo que le quedaba a su línea (o grupo) antes de él, en cantidad
     cifra_de_orden    # lo que cuenta para la de su factura
     casillas          # `Casillas`, con una línea o un grupo; None sin ellas
     veredicto         # el de sus casillas; None sin ellas
@@ -462,11 +453,9 @@ class ConceptoComparado:
     pareja: Pareja = Pareja.NINGUNA
     lineas: tuple = field(default=(), repr=False)
     por_que: PorQue | None = None
-    desempato_la_descripcion: bool = False
     lineas_posibles: tuple = field(default=(), repr=False)
     marcas: tuple[Marca, ...] = ()
     cantidad_en_la_linea: Decimal | None = None
-    cantidad_de_la_linea: Decimal | None = None
     cifra_de_orden: Decimal = CERO
     es_anticipo: bool = False
     casillas: Casillas | None = None
@@ -693,9 +682,7 @@ class _Linea:
         self.ya = _Suma()
         self.esta = _Suma()
         self.no_se_sabe = False
-        self.sin_desglose = False
-        self.facturas: set[int] = set()
-        self.de_esta_factura: list[ConceptoComparado] = []
+        self.facturas: set[int] = set()  # las que se suman que la tocan, también por un empate
 
     def recibe(self, concepto: ConceptoComparado, importe: Decimal, cantidad, otra) -> None:
         """`cantidad` en su unidad, o None; `otra`: (cantidad, unidad) que no es segura."""
@@ -706,8 +693,6 @@ class _Linea:
             self.queda_cantidad -= cantidad
         if not concepto.ligada:
             self.facturas.add(concepto.factura.pk)
-            if concepto.pareja != Pareja.SIN_DESGLOSE:
-                self.de_esta_factura.append(concepto)
 
     def comparada(self) -> LineaComparada:
         return LineaComparada(
@@ -716,41 +701,11 @@ class _Linea:
             ya_facturado=self.ya.cifras(),
             esta_factura=self.esta.cifras(),
             queda=Cifras(self.queda_cantidad, self.queda_importe),
-            quedaba=self.quedaba,
-            marcas=self._marcas(),
             no_viene_en_esta_factura=(
                 not self.facturas and self.queda_importe > UN_PESO and not self.no_se_sabe
             ),
             no_se_sabe_cuanto_queda=self.no_se_sabe,
-            en_el_concepto_sin_desglose=self.sin_desglose,
-            facturas=frozenset(self.facturas),
         )
-
-    @property
-    def quedaba(self) -> Cifras:
-        """Lo que le quedaba antes de las que se suman: lo que sigue pedido menos lo de las
-        ligadas."""
-        return Cifras(
-            self.linea.sigue_pedido - self.ya.cantidad,
-            self.linea.importe_que_sigue_pedido - self.ya.importe,
-        )
-
-    def _marcas(self) -> tuple[Marca, ...]:
-        """Sobre la suma de lo que le traen las que se suman, contra lo que le quedaba antes de
-        ellas, con la regla de los conceptos."""
-        conceptos = self.de_esta_factura
-        if not conceptos:
-            return ()
-        quedaba = self.quedaba
-        base = _juzgar(
-            [(c, c._conversion) for c in conceptos],
-            [self],
-            {self: (quedaba.cantidad, quedaba.importe)},
-            cantidad=self.esta.cantidad,
-            importe=self.esta.importe,
-        )
-        marcas = {marca for c in conceptos for marca in c.marcas if marca in _QUE_SE_SUMAN}
-        return _en_orden({*base.values(), *marcas})
 
 
 class _Suma:
@@ -863,7 +818,7 @@ def _emparejar(concepto: ConceptoComparado, lineas: list[_Linea]) -> list[_Linea
     if len(quedan) > 1:
         ganadora = _por_la_descripcion(concepto, quedan)
         if ganadora is not None:
-            quedan, concepto.desempato_la_descripcion = [ganadora], True
+            quedan = [ganadora]
     if len(quedan) == 1:
         _llenar(concepto, quedan, Pareja.LINEA)
     elif _hacen_grupo(quedan):
@@ -928,7 +883,6 @@ def _llenar(concepto: ConceptoComparado, lineas: list[_Linea], pareja: Pareja) -
     concepto.pareja, concepto.lineas = pareja, tuple(lineas)
     queda = sum((linea.queda_importe for linea in lineas), CERO)
     concepto.cifra_de_orden = max(min(concepto.importe, queda), CERO)
-    concepto.cantidad_de_la_linea = sum((linea.queda_cantidad for linea in lineas), CERO)
     conversiones = {_conversion(concepto, linea) for linea in lineas}
     conversion = conversiones.pop() if len(conversiones) == 1 else None
     concepto._conversion = conversion
@@ -977,7 +931,6 @@ def _sin_desglose(concepto: ConceptoComparado, lineas: list[_Linea]) -> None:
         cantidad = max(linea.queda_cantidad, CERO)
         if not importe and not cantidad:
             continue
-        linea.sin_desglose = True
         linea.recibe(concepto, importe, cantidad, None)
         cubiertas.append(linea)
     concepto.lineas = tuple(cubiertas)

@@ -2,4 +2,4 @@
 <ul class="par__casillas">{% for casilla in par.casillas %}<li class="par__casilla par__casilla--{{ casilla.estado }}" data-casilla-del-par="{{ casilla.dato }}"><span class="par__icono" aria-hidden="true" data-icono>{{ casilla.icono }}</span> <span data-dice>{{ casilla.rotulo }}: {{ casilla.texto }}</span></li>{% endfor %}</ul>
 {% if par.por_que %}<small data-se-emparejo>se emparejó {{ par.por_que }}</small>{% endif %}{% else %}<p class="par__sin-casillas" data-sin-casillas>{{ par.texto }}</p>{% endif %}
 {% if par.en_grupo_con %}<small data-en-grupo>en grupo con la línea{{ par.en_grupo_con|pluralize:"s" }} {{ par.en_grupo_con|join:", " }}</small>{% endif %}
-{% if par.iva_a_otra_tasa %}<small class="par__nota" data-iva-a-otra-tasa>IVA a otra tasa</small>{% endif %}
+{% if par.iva_a_otra_tasa %}<small data-iva-a-otra-tasa>IVA a otra tasa</small>{% endif %}

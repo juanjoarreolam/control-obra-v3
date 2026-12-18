@@ -2,7 +2,8 @@
 redirige a la pestaña «Pedidos por facturar» con el pedido elegido y la selección que traía; a quien
 no abre la bandeja le contesta como la bandeja. El atajo del cuadre del pedido y el enlace de
 «Ligadas» llevan a la pestaña, y el menú marca General › Facturas. Ninguna pantalla dice las
-leyendas que se quitaron, y la hoja de estilos y DESIGN.md ya no tienen la tabla de líneas vieja.
+leyendas que se quitaron, la hoja de estilos y DESIGN.md ya no tienen la tabla de líneas vieja y
+ninguna plantilla de compras quedó sin quien la pinte.
 
 Los datos son los comunes de la spec (`compras.tests.ligar_en_facturas`): Constructora Encinal,
 PE-412 en Torre Arce con sus ligadas BV-1990 y BV-1991, y las por ligar BV-2001 a BV-2014."""
@@ -17,6 +18,7 @@ from django.conf import settings
 from django.urls import reverse
 
 from compras.tests.ligar_en_facturas import Encinal, encinal
+from compras.tests.ligar_en_facturas import abrir_la_pestana as _pestana
 from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
@@ -40,21 +42,6 @@ def _en_la_pestana(direccion: str) -> tuple[str, dict[str, list[str]], str]:
 
 def _href(html: str) -> str:
     return unescape(re.search(r'href="([^"]*)"', html)[1])
-
-
-def _pestana(client, quien, e: Encinal, **mas) -> str:
-    client.force_login(quien)
-    respuesta = client.get(
-        reverse("compras:facturas"),
-        {
-            "empresa": e.encinal.pk,
-            "pestana": "pedidos_por_facturar",
-            "pedido": e["PE-412"].pk,
-            **mas,
-        },
-    )
-    assert respuesta.status_code == 200
-    return respuesta.content.decode()
 
 
 def _folio_elegido(html: str) -> str:
@@ -188,7 +175,6 @@ def test_en_la_pestana_con_el_pe412_el_menu_marca_facturas(client, e):
     ]
     # «Facturas» lleva su cuenta de las por ligar: «Facturas 13».
     assert [m.split()[0] for m in marcadas] == ["Facturas"]
-    assert "Pedidos" not in marcadas
 
 
 # Ninguna pantalla dice las leyendas que se quitaron.
@@ -244,6 +230,40 @@ def test_la_plantilla_vieja_ya_no_esta():
 
     assert not (plantillas / "ligar_facturas.html").exists()
     assert (plantillas / "_pedido_elegido.html").exists()  # control
+
+
+def _lo_que_nombra_plantillas() -> str:
+    """Las plantillas y el código de las apps, sin sus pruebas ni sus migraciones: donde se incluye,
+    se extiende o se pinta una plantilla."""
+    apps = [d for d in _RAIZ.iterdir() if (d / "apps.py").exists() or d.name == "config"]
+    archivos = [
+        *(_RAIZ / "templates").rglob("*.html"),
+        *(a for d in apps for a in d.rglob("*.html")),
+        *(
+            a
+            for d in apps
+            for a in d.rglob("*.py")
+            if not {"tests", "migrations"} & set(a.relative_to(d).parts)
+        ),
+    ]
+    return "\n".join(a.read_text(encoding="utf-8") for a in archivos)
+
+
+def test_ninguna_plantilla_de_compras_se_quedo_sin_quien_la_pinte():
+    """Al quitar la pantalla vieja no quedó ninguna plantilla de compras sin quien la incluya, la
+    extienda o la pinte: cada una la nombra, entre comillas, otra plantilla o el código. Un
+    comentario que la cita entre acentos graves no cuenta."""
+    fuentes = _lo_que_nombra_plantillas()
+    plantillas = sorted((_RAIZ / "compras" / "templates" / "compras").glob("*.html"))
+
+    sin_quien = [
+        p.name
+        for p in plantillas
+        if f'"compras/{p.name}"' not in fuentes and f"'compras/{p.name}'" not in fuentes
+    ]
+
+    assert sin_quien == []
+    assert len(plantillas) > 50  # control: sí las leyó
 
 
 # El glosario dice dónde se liga.

@@ -60,7 +60,7 @@ script (ADR 0033): lo único que el token lee de la app, sin facturas, nombres n
 """
 
 import functools
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from urllib.parse import urlencode
@@ -234,7 +234,6 @@ def _pestana_de_pedidos(
         proveedor,
         _Seleccion.enviada(pedida),
         resaltada=enviados.entero(pedida.get("resaltada")),
-        barra_desplegada=_barra_desplegada(pedida),
         al_ligar=al_ligar,
         pedida=pedida,
     )
@@ -256,82 +255,108 @@ def _pedido_elegido(quien, pk: int, empresa: Empresa | None = None) -> Pedido:
     suya), con lo que pinta el lado derecho precargado. 404 si no lo hay o si quien mira no abre
     su obra en la pestaña (`acceso.LIGAR_AL_PEDIDO`): no lo ve, como
     `?factura=` con una que no ve."""
-    pedidos = Pedido.objects.select_related("obra", "proveedor", "empresa").prefetch_related(
-        "renglones"
-    )
+    pedidos = _pedidos_que_se_ligan()
     if empresa is not None:
         pedidos = pedidos.filter(empresa=empresa)
-    pedido = get_object_or_404(pedidos.filter(estado__in=facturas.PEDIDOS_QUE_SE_LIGAN), pk=pk)
+    pedido = get_object_or_404(pedidos, pk=pk)
     if not acceso.LIGAR_AL_PEDIDO.abre(quien, pedido.obra):
         raise Http404
     return pedido
+
+
+def _pedidos_que_se_ligan():
+    """Los pedidos emitidos o cerrados (`facturas.PEDIDOS_QUE_SE_LIGAN`), con lo que pinta el lado
+    derecho precargado: los del pedido elegido y los de sus acciones."""
+    return (
+        Pedido.objects.select_related("obra", "proveedor", "empresa")
+        .prefetch_related("renglones")
+        .filter(estado__in=facturas.PEDIDOS_QUE_SE_LIGAN)
+    )
 
 
 def _lado_derecho(
     quien,
     pedido: Pedido,
     proveedor: Proveedor | None,
-    seleccion: "_Seleccion | None" = None,
+    seleccion: "_Seleccion",
     *,
-    resaltada: int | None = None,
-    barra_desplegada: bool = False,
-    al_ligar: "_AlLigar | None" = None,
-    pedida=None,
+    resaltada: int | None,
+    al_ligar: "_AlLigar | None",
+    pedida: Mapping[str, str],
 ) -> dict:
     """Lo que pinta el lado derecho de la pestaña con `pedido` elegido
     (`compras/_pedido_elegido.html`): el lugar del mensaje, el encabezado compacto, lo que tiene
     el pedido (`compras.lo_que_tiene_el_pedido`, que no depende de lo marcado), las facturas
-    por ligar (`_facturas_por_ligar`, con `seleccion` y `resaltada`) y las ligadas. Lo abre
-    quien abre la bandeja y, en la obra del pedido, `acceso.LIGAR_AL_PEDIDO`; desliga
-    (`desliga`) solo quien liga en ella. Los montos del pedido (`cuadre`, `se_emitio`) solo
+    por ligar (`_facturas_por_ligar`, con `seleccion` y `resaltada`, y la barra plegada o
+    desplegada como diga `?barra=` en `pedida`, la dirección) y las ligadas. Lo abre quien abre
+    la bandeja y, en la obra del pedido, `acceso.LIGAR_AL_PEDIDO`; desliga (`desliga`) solo quien
+    liga en ella. Los montos del pedido (`cuadre`, `se_emitio`) solo
     llegan a quien ve costos en su obra; las ligadas, con sus importes, a todos los que lo abren.
     Las otras ligadas del proveedor enlazan a su pedido en la pestaña, con el filtro de
     `proveedor`. Tras un rechazo de ligar desde la barra (`al_ligar`), el formulario con su
     token y sus errores, y el motivo de cada factura. Con el «Tomar … como SKU» que se pulsó en
-    la barra (`tomar` y `en` en `pedida`, la dirección), su confirmación dentro del par."""
+    la barra (`tomar` y `en` en `pedida`), su confirmación dentro del par. La comparación por
+    línea del pedido se lee una sola vez para lo que tiene el pedido y para la barra
+    (`_comparaciones`)."""
     obra = pedido.obra
     ve_costos = puede(quien, Accion.VER_COSTOS, obra)
-    desliga = acceso.LIGAR_AL_PEDIDO.edita(quien, obra)
+    liga = acceso.LIGAR_AL_PEDIDO.edita(quien, obra)
     del_cuadre = cuadre.de(pedido) if ve_costos else None
     ligadas = del_cuadre.facturas if del_cuadre else cuadre.ligadas(pedido)
     # El aviso de lo que mueve desligar cada una, solo a quien desliga (liga ya incluye ver
     # costos): «con lo pagado al» momento en que se pinta.
-    al_desligar = facturas.al_desligar(pedido, ligadas) if desliga else {}
-    # Si tuvo recepciones: por su existencia, aunque se haya devuelto todo lo recibido.
-    tuvo_recepciones = pedido.recepciones.exists() if ve_costos else False
+    al_desligar = facturas.al_desligar(pedido, ligadas) if liga else {}
+    candidatas = facturas.en_el_orden_del_pedido(
+        pedido, facturas.candidatas(quien, pedido, seleccion.marcadas), con_la_falta=ve_costos
+    )
+    en_pantalla = _SeleccionEnPantalla.de(candidatas, seleccion)
+    del_pedido, de_las_marcadas = _comparaciones(pedido, en_pantalla.se_ligan, ve_costos=ve_costos)
     return {
         "pedido": pedido,
-        "desliga": desliga,
+        "desliga": liga,
         # Los montos del pedido ni siquiera llegan a la plantilla de quien no ve costos.
         "cuadre": del_cuadre,
-        "tuvo_recepciones": tuvo_recepciones,
+        # Si tuvo recepciones: por su existencia, aunque se haya devuelto todo lo recibido.
+        "tuvo_recepciones": del_pedido.tuvo_recepciones if ve_costos else False,
         # Ligar, desde la barra (ticket #155), envía a `ligar_facturas`, con el token del registro
         # común y la huella de las cifras al pintar: solo a quien liga. Tras un rechazo, el mismo
         # formulario, con el token que llegó y sus errores.
-        "form": (al_ligar.form if al_ligar else doble_envio.ConToken()) if desliga else None,
+        "form": (al_ligar.form if al_ligar else doble_envio.ConToken()) if liga else None,
         "no_se_ligo": [m.texto for m in al_ligar.rechazo.motivos]
         if al_ligar and al_ligar.rechazo
         else [],
-        "huella": facturas.huella(del_cuadre) if desliga else "",
+        "huella": facturas.huella(del_cuadre) if liga else "",
         "se_emitio": _se_emitio(pedido) if ve_costos else None,
         "otras_ligadas": _otras_ligadas(quien, pedido, proveedor),
         # Sus líneas con lo que les trajeron las ligadas; el precio, solo a quien ve costos.
-        "lo_que_tiene": lo_que_tiene_el_pedido.de(pedido, ve_costos=ve_costos),
+        "lo_que_tiene": lo_que_tiene_el_pedido.de(del_pedido, ve_costos=ve_costos),
         "ligadas": ligadas,
         "con_su_aviso": [(f, al_desligar.get(f.pk)) for f in ligadas],
         "ahora": timezone.now(),
     } | _facturas_por_ligar(
-        quien,
         pedido,
         proveedor,
-        seleccion or _Seleccion(),
+        en_pantalla,
         resaltada=resaltada,
         del_cuadre=del_cuadre,
-        tuvo_recepciones=tuvo_recepciones,
-        liga=desliga,
-        barra_desplegada=barra_desplegada,
-        pedida=pedida or {},
+        comparacion=de_las_marcadas,
+        liga=liga,
+        pedida=pedida,
     )
+
+
+def _comparaciones(
+    pedido: Pedido, se_ligan: list[Comprobante], *, ve_costos: bool
+) -> tuple[Comparacion, Comparacion | None]:
+    """De una sola lectura (`comparacion_por_linea.de_varios`), la comparación por línea de
+    `pedido` con sus ligadas, sin ninguna que se sume (la de lo que tiene el pedido), y la de las
+    marcadas que se ligan (`se_ligan`) juntas (la de la barra; None sin ninguna: no sale)."""
+    if not se_ligan:
+        return comparacion_por_linea.de(pedido, ve_costos=ve_costos), None
+    del_pedido, de_las_marcadas = comparacion_por_linea.de_varios(
+        [(pedido, ()), (pedido, se_ligan)], ve_costos=ve_costos
+    )
+    return del_pedido, de_las_marcadas
 
 
 @dataclass(frozen=True)
@@ -359,43 +384,35 @@ class _PorLigar:
 
 
 def _facturas_por_ligar(
-    quien,
     pedido: Pedido,
     proveedor: Proveedor | None,
-    seleccion: "_Seleccion",
+    en_pantalla: "_SeleccionEnPantalla",
     *,
     resaltada: int | None,
     del_cuadre: cuadre.Cuadre | None,
-    tuvo_recepciones: bool,
+    comparacion: Comparacion | None,
     liga: bool,
-    barra_desplegada: bool = False,
-    pedida=None,
+    pedida: Mapping[str, str],
 ) -> dict:
-    """Las facturas por ligar del lado derecho (`por_ligar`): las candidatas de hoy
-    (`facturas.candidatas`, con las marcadas aunque ya no cuenten), en el orden de hoy, de
-    corrido (`facturas.en_el_orden_del_pedido`). La cercanía a la falta
-    por facturar entra al orden solo con el cuadre (`del_cuadre`, el de quien ve costos). Con lo
-    de la selección que el formulario de las casillas lleva en campos ocultos (`desplegadas` y
-    `resaltada`, solo de las candidatas) y la barra de lo marcado (`_barra`, plegada o
-    desplegada: `barra_desplegada`; a quien liga, con sus «Tomar … como SKU» y, si se pulsó uno,
-    `tomar` y `en` en `pedida`, su confirmación). Consultas fijas, sean cuantas sean las
-    candidatas, las marcadas y las desplegadas."""
-    candidatas = facturas.en_el_orden_del_pedido(
-        pedido,
-        facturas.candidatas(quien, pedido, seleccion.marcadas),
-        con_la_falta=del_cuadre is not None,
-    )
-    en_pantalla = _SeleccionEnPantalla.de(candidatas, seleccion)
+    """Las facturas por ligar del lado derecho (`por_ligar`): las candidatas de `en_pantalla`,
+    las de hoy (`facturas.candidatas`, con las marcadas aunque ya no cuenten), en el orden de hoy,
+    de corrido (`facturas.en_el_orden_del_pedido`; la cercanía a la falta por facturar entra al
+    orden solo a quien ve costos). Con lo de la selección que el formulario de las casillas lleva
+    en campos ocultos (`desplegadas` y `resaltada`, solo de las candidatas) y la barra de lo
+    marcado (`_barra`, con la comparación de las marcadas que se ligan, `comparacion`; plegada o
+    desplegada como diga `?barra=` en `pedida`; a quien liga, con sus «Tomar … como SKU» y, si
+    se pulsó uno, `tomar` y `en` en `pedida`, su confirmación). Consultas fijas, sean cuantas
+    sean las candidatas, las marcadas y las desplegadas."""
+    candidatas, seleccion = en_pantalla.candidatas, en_pantalla.seleccion
     resaltada = _resaltada_entre(candidatas, resaltada)
     barra = _barra(
         pedido,
         en_pantalla,
         del_cuadre,
-        tuvo_recepciones=tuvo_recepciones,
+        comparacion,
         liga=liga,
-        desplegada=barra_desplegada,
-        ve_costos=del_cuadre is not None,
-        al_tomar=_al_tomar(pedido, proveedor, candidatas, seleccion, resaltada, pedida or {})
+        desplegada=_barra_desplegada(pedida),
+        al_tomar=_al_tomar(pedido, proveedor, candidatas, seleccion, resaltada, pedida)
         if liga
         else None,
     )
@@ -486,30 +503,35 @@ def _barra(
     pedido: Pedido,
     en_pantalla: "_SeleccionEnPantalla",
     del_cuadre: cuadre.Cuadre | None,
+    comparacion: Comparacion | None,
     *,
-    tuvo_recepciones: bool,
     liga: bool,
-    desplegada: bool = False,
-    ve_costos: bool,
-    al_tomar: "_AlTomar | None" = None,
+    desplegada: bool,
+    al_tomar: "_AlTomar | None",
 ) -> _Barra | None:
-    """La barra de lo marcado en `en_pantalla` (None si ninguna marcada se liga: no sale), con lo
-    recibido del cuadre (`del_cuadre`, solo de quien ve costos) y si el pedido tuvo recepciones,
-    y los pares de la comparación de las marcadas juntas, para quien ve costos en la obra del
-    pedido (`ve_costos`) o no. La marcada que ya no se liga no cuenta
+    """La barra de lo marcado en `en_pantalla`, con `comparacion`, la comparación por línea de
+    las marcadas que se ligan, juntas (None si ninguna marcada se liga: la barra no sale). Con el
+    cuadre (`del_cuadre`, solo de quien ve costos en la obra del pedido: None a los demás), cómo
+    dejarían el pedido (`lo_marcado.de`, con lo recibido del cuadre y si el pedido tuvo
+    recepciones), los montos de los pares y el pie. La marcada que ya no se liga no cuenta
     (`_SeleccionEnPantalla.se_ligan`): ni en la suma ni en los pares. Con `al_tomar` (a quien
     liga), los pares llevan sus «Tomar … como SKU» (`_pares_con_tomar`). Las consultas de
-    `lo_marcado.de` y de `comparacion_por_linea.de`, sean cuantas sean las marcadas."""
-    se_ligan = en_pantalla.se_ligan
-    if not se_ligan:
+    `lo_marcado.de`, sean cuantas sean las marcadas."""
+    if comparacion is None:
         return None
-    comparacion = comparacion_por_linea.de(pedido, se_ligan, ve_costos=ve_costos)
+    se_ligan = en_pantalla.se_ligan
+    ve_costos = del_cuadre is not None
     pares = tabla_de_la_comparacion.pares(comparacion, ve_costos=ve_costos)
     if al_tomar is not None:
         pares = _pares_con_tomar(pares, comparacion, al_tomar)
     return _Barra(
         cuantas=len(se_ligan),
-        marcado=_lo_marcado(pedido, en_pantalla, del_cuadre, tuvo_recepciones=tuvo_recepciones)
+        marcado=lo_marcado.de(
+            pedido,
+            se_ligan,
+            recibido=del_cuadre.recibido,
+            tuvo_recepciones=comparacion.tuvo_recepciones,
+        )
         if del_cuadre is not None
         else None,
         liga=liga,
@@ -530,7 +552,7 @@ class _AlTomar:
     pulsó y está por confirmarse)."""
 
     direccion: Callable[[list[tuple[str, object]]], str]
-    pedida: object
+    pedida: Mapping[str, str]
 
 
 def _al_tomar(
@@ -539,7 +561,7 @@ def _al_tomar(
     candidatas: list[Comprobante],
     seleccion: "_Seleccion",
     resaltada: int | None,
-    pedida,
+    pedida: Mapping[str, str],
 ) -> _AlTomar:
     """El `_AlTomar` de la pestaña con `pedido` elegido, el filtro de `proveedor` y esta
     selección: «Tomar» solo se pulsa con la barra desplegada, y así vuelve, con el ancla en la
@@ -803,7 +825,7 @@ def ligar_facturas(request, pk):
     pedido."""
     quien = request.user
     if request.method == "POST":
-        pedido, _ = _pedido_que_se_liga(quien, pk, envia=True)
+        pedido = _pedido_que_se_liga(quien, pk)
         return _ligar_las_marcadas(request, pedido)
     acceso.FACTURAS.exigir_en_alguna(quien)
     pedido = _pedido_elegido(quien, pk)
@@ -944,18 +966,16 @@ def marcadas_al_ligar(request, pk):
     candidatas = facturas.candidatas_sin_conceptos(quien, pedido, seleccion.marcadas)
     en_pantalla = _SeleccionEnPantalla.de(candidatas, seleccion)
     resaltada = _resaltada_entre(candidatas, enviados.entero(request.GET.get("resaltada")))
-    del_selector = bandeja_de_facturas.proveedores_de(quien, pedido.empresa)
-    proveedor = _proveedor_pedido(del_selector, request.GET.get("proveedor"))
-    del_cuadre = cuadre.de(pedido) if ve_costos else None
+    proveedor = _proveedor_enviado(request, pedido)
     liga = acceso.LIGAR_AL_PEDIDO.edita(quien, obra)
+    se_ligan = en_pantalla.se_ligan
     barra = _barra(
         pedido,
         en_pantalla,
-        del_cuadre,
-        tuvo_recepciones=pedido.recepciones.exists() if ve_costos else False,
+        cuadre.de(pedido) if ve_costos else None,
+        comparacion_por_linea.de(pedido, se_ligan, ve_costos=ve_costos) if se_ligan else None,
         liga=liga,
         desplegada=_barra_desplegada(request.GET),
-        ve_costos=ve_costos,
         # Los «Tomar» de los pares, con la selección de ahora; ninguno por confirmar.
         al_tomar=_al_tomar(pedido, proveedor, candidatas, seleccion, resaltada, {})
         if liga
@@ -990,38 +1010,16 @@ def marcadas_al_ligar(request, pk):
     return respuesta
 
 
-def _pedido_que_se_liga(quien, pk, *, envia: bool = False) -> tuple[Pedido, bool]:
-    """El pedido emitido o cerrado de una acción del pedido elegido y si `quien` liga en su obra.
-    404 si no lo hay, o si quien mira no lo abre (`acceso.LIGAR_AL_PEDIDO`) y no tiene rol en la
-    obra; 403 a quien tiene rol y no lo abre, y, con `envia` (las acciones), a quien no liga."""
-    pedido = get_object_or_404(
-        Pedido.objects.select_related("obra", "proveedor", "empresa")
-        .prefetch_related("renglones")
-        .filter(estado__in=facturas.PEDIDOS_QUE_SE_LIGAN),
-        pk=pk,
-    )
+def _pedido_que_se_liga(quien, pk) -> Pedido:
+    """El pedido emitido o cerrado de una acción del pedido elegido, que pide `quien`: solo quien
+    liga en su obra. 404 si no lo hay, o si quien mira no lo abre (`acceso.LIGAR_AL_PEDIDO`) y no
+    tiene rol en la obra; 403 a quien tiene rol y no lo abre o no liga ahí."""
+    pedido = get_object_or_404(_pedidos_que_se_ligan(), pk=pk)
     obra = pedido.obra
     if not acceso.LIGAR_AL_PEDIDO.abre(quien, obra) and not puede(quien, Accion.VER_OBRA, obra):
         raise Http404  # sin rol en la obra: como si no existiera
-    return pedido, acceso.LIGAR_AL_PEDIDO.exigir(quien, obra, envia=envia)
-
-
-def _lo_marcado(
-    pedido: Pedido,
-    en_pantalla: _SeleccionEnPantalla,
-    del_cuadre: cuadre.Cuadre,
-    *,
-    tuvo_recepciones: bool,
-) -> lo_marcado.LoMarcado | None:
-    """Cómo quedaría `pedido` con las marcadas que se ligan (None si no hay ninguna), con lo
-    recibido de su cuadre (`del_cuadre`) y si tuvo recepciones. La marcada que ya no se liga no
-    entra a la suma ni al botón (`_SeleccionEnPantalla.se_ligan`)."""
-    elegidas = en_pantalla.se_ligan
-    if not elegidas:
-        return None
-    return lo_marcado.de(
-        pedido, elegidas, recibido=del_cuadre.recibido, tuvo_recepciones=tuvo_recepciones
-    )
+    acceso.LIGAR_AL_PEDIDO.exigir(quien, obra, envia=True)
+    return pedido
 
 
 @require_POST
@@ -1044,8 +1042,7 @@ def comparar_las_marcadas(request, pk):
     seleccion = _Seleccion.enviada(request.POST)
     candidatas = facturas.candidatas_sin_conceptos(quien, pedido, seleccion.marcadas)
     resaltada = _resaltada_entre(candidatas, enviados.entero(request.POST.get("resaltada")))
-    del_selector = bandeja_de_facturas.proveedores_de(quien, pedido.empresa)
-    proveedor = _proveedor_pedido(del_selector, request.POST.get("proveedor"))
+    proveedor = _proveedor_enviado(request, pedido)
     tomar = enviados.entero(request.POST.get("tomar"))
     pares = _pares_en_la_pestana(
         candidatas,
@@ -1071,7 +1068,7 @@ def revisar_estatus_de_las_marcadas(request, pk):
     los trabajos pesados: esperar al SAT no pesa en memoria. La pulsa quien liga en la obra del
     pedido; a quien solo lo abre, 403."""
     quien = request.user
-    pedido, _ = _pedido_que_se_liga(quien, pk, envia=True)
+    pedido = _pedido_que_se_liga(quien, pk)
     seleccion = _Seleccion.enviada(request.POST)
     candidatas = facturas.candidatas_sin_conceptos(quien, pedido, seleccion.marcadas)
     revision = facturas.revisar_estatus_de_las_marcadas(
@@ -1186,10 +1183,13 @@ def _que_se_toma(comparacion: Comparacion, pedida) -> _QueSeToma:
     )
 
 
-def _por_confirmar(comparacion, ofrecidos, get) -> _PorConfirmar | None:
-    """El «Tomar» de `?tomar=` y `?en=`, si es uno de los que se ofrecen; si no, ninguno."""
-    clave = get.get("en", "")
-    concepto = enviados.entero(get.get("tomar"))
+def _por_confirmar(
+    comparacion: Comparacion, ofrecidos: dict[tuple[int, str], str], pedida: Mapping[str, str]
+) -> _PorConfirmar | None:
+    """El «Tomar» de `?tomar=` y `?en=` (en `pedida`, la dirección), si es uno de los que se
+    ofrecen; si no, ninguno."""
+    clave = pedida.get("en", "")
+    concepto = enviados.entero(pedida.get("tomar"))
     numero = ofrecidos.get((concepto, clave))
     if not numero:
         return None
@@ -1208,7 +1208,7 @@ def tomar_sku(request, pk):
     es el de la corrección de SKU de hoy; si cambió la pareja de un concepto de una ligada, lo
     avisa."""
     quien = request.user
-    pedido, _ = _pedido_que_se_liga(quien, pk, envia=True)
+    pedido = _pedido_que_se_liga(quien, pk)
     seleccion = _Seleccion.enviada(request.POST)
     try:
         tomado = tomar_el_sku.tomar(
@@ -1301,7 +1301,7 @@ def desligar_factura(request, pk):
     también el segundo envío, que no se protege contra el doble envío (ADR 0032)."""
     # Sin un pk que se lea no hay pedido que buscar: `_pedido_que_se_liga` contesta 404.
     del_pedido = enviados.entero(request.POST.get("pedido"))
-    pedido, _ = _pedido_que_se_liga(request.user, del_pedido, envia=True)
+    pedido = _pedido_que_se_liga(request.user, del_pedido)
     factura = get_object_or_404(bandeja_de_facturas.visibles(request.user), pk=pk)
     folio = factura.folio_mostrado
     try:
@@ -1399,11 +1399,13 @@ def _proveedor_pedido(del_selector: list[Proveedor], pedido: str | None) -> Prov
 
 
 def _proveedor_enviado(request, de: Comprobante | Pedido) -> Proveedor | None:
-    """El filtro con que se pulsó una acción del detalle de una factura o del pedido elegido
-    (`de`; `proveedor` en lo que envía), como lo lee la bandeja de su empresa: para volver a
-    ella con él."""
+    """El filtro con que se pulsó una acción del detalle de una factura o del pedido elegido, o
+    con que se marcó una casilla (`de`; `proveedor` en lo que envía: el formulario o, en la
+    respuesta parcial de las casillas, la dirección), como lo lee la bandeja de su empresa: para
+    volver a ella con él."""
+    enviado = request.GET if request.method == "GET" else request.POST
     del_selector = bandeja_de_facturas.proveedores_de(request.user, de.empresa)
-    return _proveedor_pedido(del_selector, request.POST.get("proveedor"))
+    return _proveedor_pedido(del_selector, enviado.get("proveedor"))
 
 
 def _empresa_pedida(empresas, pedida: str | None):

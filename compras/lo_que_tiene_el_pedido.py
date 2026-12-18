@@ -4,7 +4,7 @@ cada línea del pedido elegido con lo que le trajeron sus ligadas, de la compara
 lo cambia: lo que se compara con las marcadas va en la barra. No calcula ninguna cifra ni
 reimplementa la regla de emparejar: solo arma lo que se pinta.
 
-    de(pedido, *, ve_costos) -> LoQueTiene
+    de(comparacion, *, ve_costos) -> LoQueTiene   # la comparación del pedido, sin las que se suman
 
 Lo que queda se mide contra lo que sigue pedido (lo emitido menos lo cancelado). En una línea de
 un empate de un concepto de una ligada no se sabe cuánto queda, ni en una que recibió de las
@@ -12,15 +12,14 @@ ligadas algo en una unidad que no es segura contra la suya («dos cantidades»):
 se suman. El precio de cada línea llega solo con `ve_costos` (quien ve costos en la obra del
 pedido); lo recibido, lo ya facturado y lo que queda son cantidades y llegan a todos.
 
-Consultas fijas, sean cuantas sean las líneas y las ligadas: las de `comparacion_por_linea.de`.
+No lee nada: pinta la comparación por línea del pedido sin ninguna que se sume
+(`comparacion_por_linea.de(pedido)`, que la pestaña lee junto con la de las marcadas).
 """
 
 from dataclasses import dataclass
 from decimal import Decimal
 
-from compras import comparacion_por_linea
-from compras.comparacion_por_linea import LineaComparada
-from compras.models import Pedido
+from compras.comparacion_por_linea import Comparacion, LineaComparada
 
 
 @dataclass(frozen=True)
@@ -65,9 +64,9 @@ class LoQueTiene:
         return len(self.lineas)
 
 
-def de(pedido: Pedido, *, ve_costos: bool) -> LoQueTiene:
-    """Lo que tiene `pedido` con sus ligadas, para quien ve costos en su obra (`ve_costos`) o no."""
-    comparacion = comparacion_por_linea.de(pedido, ve_costos=ve_costos)
+def de(comparacion: Comparacion, *, ve_costos: bool) -> LoQueTiene:
+    """Lo que tiene el pedido de `comparacion` (la suya con sus ligadas, sin ninguna que se sume),
+    para quien ve costos en su obra (`ve_costos`) o no."""
     return LoQueTiene(
         lineas=tuple(_linea(linea, ve_costos=ve_costos) for linea in comparacion.lineas),
         sin_linea_en_las_ligadas=comparacion.sin_linea_en_las_ligadas,
@@ -89,10 +88,7 @@ def _linea(linea: LineaComparada, *, ve_costos: bool) -> LineaQueTiene:
         recibido=del_pedido.recibido_neto,
         ya_facturado=ya.cantidad,
         en_otras_unidades=ya.otras,
-        # Las ligadas cuyos conceptos cayeron en ella, en el orden en que entraron.
-        facturas=tuple(
-            dict.fromkeys(c.factura.folio_mostrado for c in linea.conceptos if c.ligada)
-        ),
+        facturas=linea.folios_de_las_ligadas,
         queda=None if linea.no_se_sabe_cuanto_queda or ya.otras else linea.queda.cantidad,
         en_empate=linea.no_se_sabe_cuanto_queda,
     )

@@ -21,7 +21,8 @@ El resumen de la barra plegada (`Pares.resumen`, ticket #158) cuenta los concept
 no las líneas, cada uno una vez, por su veredicto: «N conceptos: N coinciden en todo · N sin
 asegurar · N con diferencias · N no están en el pedido». El empate y el concepto sin desglose,
 que no llevan veredicto, cuentan como «sin asegurar»; el anticipo no se compara y no se cuenta. Las
-cuentas en cero no salen. Con el veredicto que da `ve_costos`: sin él, ninguno es verde.
+cuentas en cero no salen, y sin ningún concepto que contar (solo un anticipo o una factura en otra
+moneda) no sale el resumen. Con el veredicto que da `ve_costos`: sin él, ninguno es verde.
 """
 
 from dataclasses import dataclass
@@ -134,7 +135,7 @@ class Pares:
     """Lo que pinta la barra desplegada: los folios de las que se comparan (las marcadas en
     pesos), las líneas que tocan con sus pares, los anticipos (`sin_linea`), los conceptos que no
     están en el pedido con su suma (None a quien no ve costos), las líneas que no tocan y el
-    resumen por veredicto de la barra plegada."""
+    resumen por veredicto de la barra plegada ("" sin ningún concepto que contar: no sale)."""
 
     folios: tuple[str, ...]
     lineas: tuple[LineaDeLaBarra, ...]
@@ -186,13 +187,15 @@ _EN_EL_RESUMEN = (
 def _resumen(comparacion: Comparacion) -> str:
     """«10 conceptos: 2 coinciden en todo · 3 sin asegurar · 4 con diferencias · 1 no está en el
     pedido»: cada concepto de las que se suman una vez, sin los anticipos y sin las cuentas en
-    cero."""
+    cero. Sin ninguno que contar, "": no sale, ni «0 conceptos»."""
     cuentas = {cuenta: 0 for cuenta, _, _ in _EN_EL_RESUMEN}
     for factura in comparacion.se_suman:
         for concepto in factura.conceptos:
             if not concepto.es_anticipo:
                 cuentas[_cuenta(concepto)] += 1
     total = sum(cuentas.values())
+    if not total:
+        return ""
     partes = [
         f"{n} {uno if n == 1 else varios}"
         for cuenta, uno, varios in _EN_EL_RESUMEN
@@ -227,8 +230,7 @@ def _linea_de_la_barra(
         recibido=del_pedido.recibido_neto,
         ya=ya.cantidad,
         ya_en_otras=ya.otras,
-        # Las ligadas cuyos conceptos cayeron en ella, en el orden en que entraron.
-        ya_de=tuple(dict.fromkeys(c.factura.folio_mostrado for c in linea.conceptos if c.ligada)),
+        ya_de=linea.folios_de_las_ligadas,
         con_estas=esta.cantidad,
         con_estas_en_otras=esta.otras,
         queda=None
