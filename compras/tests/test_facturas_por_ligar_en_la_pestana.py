@@ -20,7 +20,7 @@ from django.urls import reverse
 
 from compras import facturas
 from compras.models import Comprobante, SituacionDeLaFactura
-from compras.tests.ligar_en_facturas import Encinal, encinal
+from compras.tests.ligar_en_facturas import Concepto, Encinal, en_diciembre, encinal
 from tests.elementos import elemento, elementos, etiqueta, texto
 from tests.envio import a_donde_envia, como_datos, lo_que_manda
 
@@ -141,6 +141,49 @@ def test_no_salen_la_de_otro_proveedor_ni_las_ligadas(client, e):
     assert "BV-1990" not in folios
     assert "BV-1991" not in folios
     assert "BV-2001" in folios  # control
+
+
+def _de_roble(client, quien, e: Encinal) -> list[str]:
+    """Los folios de las facturas por ligar del IR-7, de Inmobiliaria Roble, en su pestaña."""
+    client.force_login(quien)
+    respuesta = client.get(
+        reverse("compras:facturas"),
+        {"empresa": e.roble.pk, "pestana": PESTANA, "pedido": e["IR-7"].pk},
+    )
+    assert respuesta.status_code == 200
+    return _folios(respuesta.content.decode())
+
+
+@pytest.mark.parametrize("quien", ["tomas", "ines"])
+def test_no_sale_la_del_mismo_proveedor_a_otra_empresa(client, e, quien):
+    """BV-2030, por ligar, de Materiales del Bajío a Inmobiliaria Roble: es candidata del IR-7, de
+    Roble, y no del PE-412, de Encinal."""
+    e.factura(
+        "BV-2030",
+        en_diciembre(9),
+        Concepto("", "GRAVA 3/4", "4", "m3", "250.00"),
+        empresa=e.roble,
+    )
+    quien = getattr(e, quien)
+
+    folios = _folios(_pestana(client, quien, e))
+
+    assert "BV-2030" not in folios
+    assert sorted(folios) == sorted(LAS_DOCE)  # control: las doce de Encinal sí
+    # Control: quien mira sí la ve, en el pedido de su empresa, y ahí no salen las de Encinal.
+    assert _de_roble(client, quien, e) == ["BV-2030"]
+
+
+def test_no_sale_la_que_se_marco_como_no_es_de_pedido(client, e):
+    antes = _folios(_pestana(client, e.tomas, e))
+    Comprobante.objects.filter(pk=e["BV-2006"].pk).update(
+        situacion=SituacionDeLaFactura.NO_ES_DE_PEDIDO
+    )
+
+    folios = _folios(_pestana(client, e.tomas, e))
+
+    assert "BV-2006" in antes  # control: por ligar, sí salía
+    assert folios == [f for f in LAS_DOCE if f != "BV-2006"]
 
 
 def test_la_seccion_dice_su_proveedor_y_cuantas(client, e):

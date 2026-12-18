@@ -4,6 +4,7 @@ la pestaña «Pedidos por facturar» con el pedido elegido y de lo que construye
 
     encinal() -> Encinal    # empresas, obras, proveedores, pedidos, facturas y usuarios
     encinal(de_opus=True)   # lo mismo, con las líneas 1 a 5 del PE-412 de Opus (ticket #159)
+    e.devolver_lo_recibido("PE-433")  # su recepción, devuelta entera al proveedor
     pestana_del_pedido(pedido, [("marcada", pk)])  # la dirección de la pestaña con él elegido
 
 Constructora Encinal (PE) e Inmobiliaria Roble (IR); las obras Torre Arce y Bosque Sur; los
@@ -63,11 +64,13 @@ from compras.models import (
     CfdiRelacionado,
     Comprobante,
     ConceptoDelComprobante,
+    DevolucionAProveedor,
     EstadoDePedido,
     ImpuestoDelConcepto,
     Pedido,
     Proveedor,
     Recepcion,
+    RenglonDeDevolucion,
     RenglonDePedido,
     RenglonDeRecepcion,
     SituacionDeLaFactura,
@@ -331,6 +334,23 @@ class Encinal:
             precio=D(linea.precio),
             sku=linea.sku,
         )
+
+    def devolver_lo_recibido(self, folio: str) -> None:
+        """Devuelve al proveedor todo lo recibido del pedido de `folio`: su recepción sigue ahí,
+        con lo recibido neto en cero, y lo devuelto deja de contar en el pedido
+        (`RenglonDePedido.regresada`), como lo guarda devolver."""
+        for recepcion in Recepcion.objects.filter(pedido=self.pedidos[folio]):
+            devolucion = DevolucionAProveedor.objects.create(
+                recepcion=recepcion, motivo="Llegó dañado", devuelta_por=self.admin
+            )
+            for recibido in recepcion.renglones.select_related("renglon"):
+                RenglonDeDevolucion.objects.create(
+                    devolucion=devolucion, renglon=recibido, cantidad=recibido.cantidad
+                )
+                renglon = recibido.renglon
+                RenglonDePedido.objects.filter(pk=renglon.pk).update(
+                    regresada=renglon.regresada + recibido.cantidad
+                )
 
     def factura(
         self,
