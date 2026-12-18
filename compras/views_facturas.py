@@ -255,15 +255,23 @@ def _pedido_elegido(quien, pk: int, empresa: Empresa | None = None) -> Pedido:
     suya), con lo que pinta el lado derecho precargado. 404 si no lo hay o si quien mira no abre
     su obra en la pestaña (`acceso.LIGAR_AL_PEDIDO`): no lo ve, como
     `?factura=` con una que no ve."""
-    pedidos = Pedido.objects.select_related("obra", "proveedor", "empresa").prefetch_related(
-        "renglones"
-    )
+    pedidos = _pedidos_que_se_ligan()
     if empresa is not None:
         pedidos = pedidos.filter(empresa=empresa)
-    pedido = get_object_or_404(pedidos.filter(estado__in=facturas.PEDIDOS_QUE_SE_LIGAN), pk=pk)
+    pedido = get_object_or_404(pedidos, pk=pk)
     if not acceso.LIGAR_AL_PEDIDO.abre(quien, pedido.obra):
         raise Http404
     return pedido
+
+
+def _pedidos_que_se_ligan():
+    """Los pedidos emitidos o cerrados (`facturas.PEDIDOS_QUE_SE_LIGAN`), con lo que pinta el lado
+    derecho precargado: los del pedido elegido y los de sus acciones."""
+    return (
+        Pedido.objects.select_related("obra", "proveedor", "empresa")
+        .prefetch_related("renglones")
+        .filter(estado__in=facturas.PEDIDOS_QUE_SE_LIGAN)
+    )
 
 
 def _lado_derecho(
@@ -946,8 +954,7 @@ def marcadas_al_ligar(request, pk):
     candidatas = facturas.candidatas_sin_conceptos(quien, pedido, seleccion.marcadas)
     en_pantalla = _SeleccionEnPantalla.de(candidatas, seleccion)
     resaltada = _resaltada_entre(candidatas, enviados.entero(request.GET.get("resaltada")))
-    del_selector = bandeja_de_facturas.proveedores_de(quien, pedido.empresa)
-    proveedor = _proveedor_pedido(del_selector, request.GET.get("proveedor"))
+    proveedor = _proveedor_enviado(request, pedido)
     liga = acceso.LIGAR_AL_PEDIDO.edita(quien, obra)
     se_ligan = en_pantalla.se_ligan
     barra = _barra(
@@ -995,12 +1002,7 @@ def _pedido_que_se_liga(quien, pk) -> Pedido:
     """El pedido emitido o cerrado de una acción del pedido elegido, que pide `quien`: solo quien
     liga en su obra. 404 si no lo hay, o si quien mira no lo abre (`acceso.LIGAR_AL_PEDIDO`) y no
     tiene rol en la obra; 403 a quien tiene rol y no lo abre o no liga ahí."""
-    pedido = get_object_or_404(
-        Pedido.objects.select_related("obra", "proveedor", "empresa")
-        .prefetch_related("renglones")
-        .filter(estado__in=facturas.PEDIDOS_QUE_SE_LIGAN),
-        pk=pk,
-    )
+    pedido = get_object_or_404(_pedidos_que_se_ligan(), pk=pk)
     obra = pedido.obra
     if not acceso.LIGAR_AL_PEDIDO.abre(quien, obra) and not puede(quien, Accion.VER_OBRA, obra):
         raise Http404  # sin rol en la obra: como si no existiera
@@ -1028,8 +1030,7 @@ def comparar_las_marcadas(request, pk):
     seleccion = _Seleccion.enviada(request.POST)
     candidatas = facturas.candidatas_sin_conceptos(quien, pedido, seleccion.marcadas)
     resaltada = _resaltada_entre(candidatas, enviados.entero(request.POST.get("resaltada")))
-    del_selector = bandeja_de_facturas.proveedores_de(quien, pedido.empresa)
-    proveedor = _proveedor_pedido(del_selector, request.POST.get("proveedor"))
+    proveedor = _proveedor_enviado(request, pedido)
     tomar = enviados.entero(request.POST.get("tomar"))
     pares = _pares_en_la_pestana(
         candidatas,
@@ -1386,11 +1387,13 @@ def _proveedor_pedido(del_selector: list[Proveedor], pedido: str | None) -> Prov
 
 
 def _proveedor_enviado(request, de: Comprobante | Pedido) -> Proveedor | None:
-    """El filtro con que se pulsó una acción del detalle de una factura o del pedido elegido
-    (`de`; `proveedor` en lo que envía), como lo lee la bandeja de su empresa: para volver a
-    ella con él."""
+    """El filtro con que se pulsó una acción del detalle de una factura o del pedido elegido, o
+    con que se marcó una casilla (`de`; `proveedor` en lo que envía: el formulario o, en la
+    respuesta parcial de las casillas, la dirección), como lo lee la bandeja de su empresa: para
+    volver a ella con él."""
+    enviado = request.GET if request.method == "GET" else request.POST
     del_selector = bandeja_de_facturas.proveedores_de(request.user, de.empresa)
-    return _proveedor_pedido(del_selector, request.POST.get("proveedor"))
+    return _proveedor_pedido(del_selector, enviado.get("proveedor"))
 
 
 def _empresa_pedida(empresas, pedida: str | None):
