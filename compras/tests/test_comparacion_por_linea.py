@@ -1146,8 +1146,9 @@ def test_el_empate_de_una_que_se_suma_no_marca_lineas(e, pe412):
     assert not any(linea.no_se_sabe_cuanto_queda for linea in comparacion.lineas)
 
 
-# «No viene en esta factura»: ninguna de las que se suman toca la línea, le queda más de $1.00 y no
-# es de un empate de una ligada.
+# «No viene en esta factura»: ninguna de las que se suman toca la línea, no es de un empate de una
+# ligada y las ligadas no la dejaron facturada completa (algo le trajeron y lo que le queda no pasa
+# de $1.00 hacia ningún lado).
 
 
 def _no_vienen(comparacion) -> list[int]:
@@ -1207,6 +1208,39 @@ def test_las_del_empate_de_una_ligada_no_dicen_que_no_vienen(e, pe412):
 
     assert [linea.numero for linea in comparacion.lineas if linea.no_se_sabe_cuanto_queda] == [3, 4]
     assert _no_vienen(comparacion) == [2, 5, 6]
+
+
+def test_lo_dice_la_que_ya_no_sigue_pedida_si_nada_se_le_facturo(e):
+    """La válvula, recibida y devuelta entera: ya no sigue pedida y le queda $0.00, sin que nadie
+    se la haya facturado. No quedó facturada completa."""
+    pedido = e.pedido(Linea("Válvula check 2 pulg", "10", "pz", "500.00"), L4)
+    valvula = pedido.renglones.get(descripcion="Válvula check 2 pulg")
+    e.devolver(e.recibir(pedido, {valvula: "10"}), {valvula: "10"})
+
+    comparacion, _ = _sola(e, pedido, CODO_PVC_4)
+
+    assert _cifras(_linea(comparacion, 1)) == ((0, 0), (0, 0), (0, 0))
+    assert _no_vienen(comparacion) == [1, 2]
+
+
+@pytest.mark.parametrize(
+    ("precio", "queda", "no_vienen"),
+    [
+        # La tolerancia vale hacia los dos lados: rebasada por $1.00, quedó facturada completa.
+        ("180.10", "-1.00", [2, 4, 5, 6]),
+        ("180.101", "-1.01", [2, 3, 4, 5, 6]),
+        ("216.00", "-360.00", [2, 3, 4, 5, 6]),
+    ],
+)
+def test_lo_dice_la_que_las_ligadas_rebasaron_por_mas_de_un_peso(
+    e, pe412, precio, queda, no_vienen
+):
+    e.ligar(e.factura("BV-1399", tramo("Tubo PVC", "10", precio)), pe412, en_la_app(8, 15))
+
+    comparacion, _ = _sola(e, pe412, CODO_PVC_4)
+
+    assert _linea(comparacion, 3).queda.importe == D(queda)
+    assert _no_vienen(comparacion) == no_vienen
 
 
 # El aviso único cuenta los conceptos de las ligadas que no encontraron línea.

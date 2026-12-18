@@ -17,8 +17,8 @@ from django.urls import reverse
 
 from cfdi import estatus
 from compras import facturas
-from compras.models import Comprobante, SituacionDeLaFactura
-from compras.tests.ligar_en_facturas import Encinal, encinal
+from compras.models import Comprobante, EstadoDePedido, RenglonDePedido, SituacionDeLaFactura
+from compras.tests.ligar_en_facturas import Encinal, Linea, encinal
 from compras.tests.pantallas_protegidas import PANTALLAS
 from cuentas.acciones import Accion
 from cuentas.models import Cambio
@@ -538,3 +538,51 @@ def test_beto_que_no_liga_en_torre_arce_tampoco_revisa_estatus_desde_la_pestana(
     client.force_login(e.beto)
     url = reverse("compras:revisar_estatus_de_las_marcadas", args=[e["PE-412"].pk])
     assert client.post(url, {"volver": "bandeja", "marcada": [e["BV-2001"].pk]}).status_code == 403
+
+
+# ───── Las acciones de un pedido que no se liga contestan 404 ─────
+
+# Cada acción del pedido elegido: a dónde envía y lo que manda, dado el pedido. Desligar va por la
+# factura (BV-1990, ligada al PE-412) y nombra al pedido en lo que manda.
+_ACCIONES_DEL_PEDIDO = {
+    "ligar": lambda e, pedido: (
+        reverse("compras:ligar_facturas", args=[pedido.pk]),
+        {"marcada": [e["BV-2001"].pk]},
+    ),
+    "revisar estatus": lambda e, pedido: (
+        reverse("compras:revisar_estatus_de_las_marcadas", args=[pedido.pk]),
+        {},
+    ),
+    "tomar un SKU": lambda e, pedido: (
+        reverse("compras:tomar_sku", args=[pedido.pk]),
+        {"insumo": "", "sku": "PEG-1L"},
+    ),
+    "desligar": lambda e, pedido: (
+        reverse("compras:desligar_factura", args=[e["BV-1990"].pk]),
+        {"pedido": pedido.pk},
+    ),
+}
+
+
+@pytest.mark.parametrize("accion", list(_ACCIONES_DEL_PEDIDO))
+@pytest.mark.parametrize(
+    "estado",
+    [EstadoDePedido.POR_AUTORIZAR, EstadoDePedido.RECHAZADO, EstadoDePedido.CANCELADO],
+)
+def test_las_acciones_de_un_pedido_por_autorizar_rechazado_o_cancelado_contestan_404(
+    client, e, estado, accion
+):
+    """Tomás liga en Torre Arce, y el pedido es de ahí: lo único que se lo niega es su estado."""
+    bomba = Linea("Bomba centrífuga 2 HP", "1", "pza", "9200.00")
+    no_se_liga = e.pedido("PE-418", e.torre_arce, (bomba,), estado=estado)
+    client.force_login(e.tomas)
+
+    direccion, envio = _ACCIONES_DEL_PEDIDO[accion](e, no_se_liga)
+    assert client.post(direccion, envio).status_code == 404
+    assert _situacion(e, "BV-2001") == POR_LIGAR
+    assert Comprobante.objects.get(pk=e["BV-1990"].pk).pedido_id == e["PE-412"].pk
+    assert not RenglonDePedido.objects.filter(pedido=no_se_liga).exclude(sku="").exists()
+
+    # Control: el mismo envío al PE-412, emitido, llega a la acción.
+    direccion, envio = _ACCIONES_DEL_PEDIDO[accion](e, e["PE-412"])
+    assert client.post(direccion, envio).status_code in (200, 302)
