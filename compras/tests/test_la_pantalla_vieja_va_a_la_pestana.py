@@ -18,6 +18,7 @@ from django.conf import settings
 from django.urls import reverse
 
 from compras.tests.ligar_en_facturas import Encinal, encinal
+from compras.tests.ligar_en_facturas import abrir_la_pestana as _pestana
 from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
@@ -41,21 +42,6 @@ def _en_la_pestana(direccion: str) -> tuple[str, dict[str, list[str]], str]:
 
 def _href(html: str) -> str:
     return unescape(re.search(r'href="([^"]*)"', html)[1])
-
-
-def _pestana(client, quien, e: Encinal, **mas) -> str:
-    client.force_login(quien)
-    respuesta = client.get(
-        reverse("compras:facturas"),
-        {
-            "empresa": e.encinal.pk,
-            "pestana": "pedidos_por_facturar",
-            "pedido": e["PE-412"].pk,
-            **mas,
-        },
-    )
-    assert respuesta.status_code == 200
-    return respuesta.content.decode()
 
 
 def _folio_elegido(html: str) -> str:

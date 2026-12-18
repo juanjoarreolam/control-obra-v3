@@ -5,6 +5,11 @@ la pestaña «Pedidos por facturar» con el pedido elegido y de lo que construye
     encinal() -> Encinal    # empresas, obras, proveedores, pedidos, facturas y usuarios
     encinal(de_opus=True)   # lo mismo, con las líneas 1 a 5 del PE-412 de Opus (ticket #159)
     pestana_del_pedido(pedido, [("marcada", pk)])  # la dirección de la pestaña con él elegido
+    abrir_la_pestana(client, quien, e, *marcadas, folio="PE-412", **mas) -> str   # su HTML; 200
+    abrir_con_la_seleccion(client, quien, e, folio="PE-412", **seleccion) -> str  # ídem, por folios
+    pedir_las_marcadas(client, quien, e, *marcadas, folio="PE-412", codigo=200, **mas)  # la parcial
+    consultas_de(hacer) -> int   # cuántas consultas hace hacer()
+    href_en(html, selector) -> str   # el href del elemento de selector, sin escapar
 
 Constructora Encinal (PE) e Inmobiliaria Roble (IR); las obras Torre Arce y Bosque Sur; los
 proveedores validados Materiales del Bajío y Aceros del Norte.
@@ -48,11 +53,16 @@ acrílico» del PE-1003 sigue siendo de la bolsa.
 
 import datetime
 import itertools
+import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP
 from decimal import Decimal as D
+from html import unescape
 from urllib.parse import urlencode
 
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -77,6 +87,7 @@ from compras.tests.utiles import con_el_sintetico, requisitar
 from cuentas.acciones import Accion
 from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
 from presupuesto.models import Insumo, TipoRecurso
+from tests.elementos import etiqueta
 
 ENCINAL = "CEN150101AB1"
 ROBLE = "IRB160202CD2"
@@ -238,6 +249,65 @@ def pestana_del_pedido(pedido: Pedido, pares=(), *, ancla: str | None = None) ->
         ]
     )
     return f"{reverse('compras:facturas')}?{consulta}" + (f"#{ancla}" if ancla else "")
+
+
+def abrir_la_pestana(
+    client, quien, e: "Encinal", *marcadas: str, folio: str = "PE-412", **mas
+) -> str:
+    """El HTML de la pestaña de Encinal que abre `quien`, con el pedido de `folio` elegido, las
+    facturas de `marcadas` (sus folios) marcadas y lo demás de `mas` en la dirección
+    (`barra="desplegada"`, `proveedor=pk`…). Espera un 200."""
+    client.force_login(quien)
+    respuesta = client.get(
+        reverse("compras:facturas"),
+        {
+            "empresa": e.encinal.pk,
+            "pestana": "pedidos_por_facturar",
+            "pedido": e[folio].pk,
+            "marcada": [e[f].pk for f in marcadas],
+            **mas,
+        },
+    )
+    assert respuesta.status_code == 200
+    return respuesta.content.decode()
+
+
+def abrir_con_la_seleccion(
+    client, quien, e: "Encinal", folio: str = "PE-412", **seleccion: list[str]
+) -> str:
+    """Como `abrir_la_pestana`, con la selección de `seleccion`: cada clave (`marcada`,
+    `desplegada`, `resaltada`), una lista de folios de factura."""
+    parametros = {clave: [e[f].pk for f in folios] for clave, folios in seleccion.items()}
+    return abrir_la_pestana(client, quien, e, folio=folio, **parametros)
+
+
+def pedir_las_marcadas(
+    client, quien, e: "Encinal", *marcadas: str, folio: str = "PE-412", codigo=200, **mas
+):
+    """La respuesta parcial de las casillas (`marcadas_al_ligar`) que la pestaña pide con htmx al
+    marcar o desmarcar, con la selección de `marcadas` y `volver=bandeja`, como las manda su
+    formulario, y lo demás de `mas`. Espera el código `codigo` (None: no lo mira)."""
+    client.force_login(quien)
+    respuesta = client.get(
+        reverse("compras:marcadas_al_ligar", args=[e[folio].pk]),
+        {"volver": "bandeja", "marcada": [e[f].pk for f in marcadas], **mas},
+        headers={"HX-Request": "true"},
+    )
+    if codigo is not None:
+        assert respuesta.status_code == codigo
+    return respuesta
+
+
+def consultas_de(hacer: Callable[[], object]) -> int:
+    """Cuántas consultas hace `hacer()`."""
+    with CaptureQueriesContext(connection) as consultas:
+        hacer()
+    return len(consultas)
+
+
+def href_en(html: str, selector: str) -> str:
+    """El `href` del elemento de `selector` (`tests.elementos`), sin escapar."""
+    return unescape(re.search(r'href="([^"]*)"', etiqueta(html, selector))[1])
 
 
 def en_diciembre(dia: int, hora: int = 10) -> datetime.datetime:

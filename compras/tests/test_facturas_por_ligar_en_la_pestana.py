@@ -21,6 +21,7 @@ from django.urls import reverse
 from compras import facturas
 from compras.models import Comprobante, SituacionDeLaFactura
 from compras.tests.ligar_en_facturas import Encinal, encinal
+from compras.tests.ligar_en_facturas import abrir_con_la_seleccion as _pestana
 from tests.elementos import elemento, elementos, etiqueta, texto
 from tests.envio import a_donde_envia, como_datos, lo_que_manda
 
@@ -54,19 +55,6 @@ OTRA_MONEDA = "en otra moneda: no se suma ni se compara"
 @pytest.fixture
 def e() -> Encinal:
     return encinal()
-
-
-def _pestana(client, quien, e: Encinal, folio: str = "PE-412", **seleccion) -> str:
-    """La pestaña de Encinal con el pedido de `folio` elegido y la selección de `seleccion`
-    (cada clave, una lista de folios de factura: `marcada`, `desplegada`, `resaltada`)."""
-    client.force_login(quien)
-    parametros = {k: [e[f].pk for f in folios] for k, folios in seleccion.items()}
-    respuesta = client.get(
-        reverse("compras:facturas"),
-        {"empresa": e.encinal.pk, "pestana": PESTANA, "pedido": e[folio].pk, **parametros},
-    )
-    assert respuesta.status_code == 200
-    return respuesta.content.decode()
 
 
 def _seguir(client, href: str) -> str:

@@ -18,17 +18,21 @@ import re
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
 
-from compras.tests.ligar_en_facturas import Concepto, Encinal, Linea, en_diciembre, encinal
+from compras.tests.ligar_en_facturas import (
+    Concepto,
+    Encinal,
+    Linea,
+    en_diciembre,
+    encinal,
+)
+from compras.tests.ligar_en_facturas import abrir_la_pestana as _pestana
+from compras.tests.ligar_en_facturas import consultas_de as _consultas
+from compras.tests.ligar_en_facturas import pedir_las_marcadas as _parcial
 from tests.elementos import elemento, elementos, etiqueta, texto
 from tests.envio import a_donde_envia, como_datos, lo_que_manda
 
 pytestmark = pytest.mark.django_db
-
-PESTANA = "pedidos_por_facturar"
 
 # Las cinco primeras por ligar del PE-412.
 CINCO = ("BV-2001", "BV-2002", "BV-2003", "BV-2004", "BV-2005")
@@ -37,36 +41,6 @@ CINCO = ("BV-2001", "BV-2002", "BV-2003", "BV-2004", "BV-2005")
 @pytest.fixture
 def e() -> Encinal:
     return encinal()
-
-
-def _parcial(client, quien, e: Encinal, *marcadas: str, folio: str = "PE-412", **mas):
-    """La respuesta parcial de las casillas que la pestaña pide con htmx al marcar o desmarcar,
-    con la selección y `volver=bandeja`, como las manda su formulario."""
-    client.force_login(quien)
-    respuesta = client.get(
-        reverse("compras:marcadas_al_ligar", args=[e[folio].pk]),
-        {"volver": "bandeja", "marcada": [e[f].pk for f in marcadas], **mas},
-        headers={"HX-Request": "true"},
-    )
-    assert respuesta.status_code == 200
-    return respuesta
-
-
-def _pestana(client, quien, e: Encinal, *marcadas: str, folio: str = "PE-412", **mas) -> str:
-    """La pestaña de Encinal con el pedido de `folio` elegido y `marcadas` en la dirección."""
-    client.force_login(quien)
-    respuesta = client.get(
-        reverse("compras:facturas"),
-        {
-            "empresa": e.encinal.pk,
-            "pestana": PESTANA,
-            "pedido": e[folio].pk,
-            "marcada": [e[f].pk for f in marcadas],
-            **mas,
-        },
-    )
-    assert respuesta.status_code == 200
-    return respuesta.content.decode()
 
 
 def _pares(client, quien, e: Encinal, *marcadas: str, **mas) -> str:
@@ -504,12 +478,6 @@ def test_a_ines_no_le_llega_la_suma_de_los_que_no_estan(client, e):
 
 
 # ───── Consultas fijas ─────
-
-
-def _consultas(hacer) -> int:
-    with CaptureQueriesContext(connection) as consultas:
-        hacer()
-    return len(consultas)
 
 
 @pytest.mark.parametrize("quien", ["tomas", "ines"])
