@@ -467,17 +467,24 @@ def test_la_que_pasa_de_sin_consultar_a_vigente_no_cambia_las_cifras(client, sat
 
 
 def test_solo_quien_liga_tiene_el_boton(client, d):
-    """En la barra de las marcadas: quien solo compara también la tiene (ticket #155)."""
+    """En la barra de las marcadas, que quien solo compara también tiene (ticket #155)."""
     marcada = {"marcada": [d["BV-1310"]]}
     client.force_login(d.tomas)
     tomas = _html(client.get(_pantalla(d.pe412, **marcada)))
     boton = elemento(elemento(tomas, "[data-barra]"), "[data-revisar-marcadas]")
     assert texto(boton) == "Revisar estatus"
 
-    for quien in (d.paula, d.ines):
-        client.force_login(quien)
-        respuesta = client.get(_pantalla(d.pe412, **marcada))
-        assert "data-revisar-marcadas" not in respuesta.content.decode()
+    # Inés, administradora sin rol en la obra, solo compara: tiene la barra, sin el botón.
+    client.force_login(d.ines)
+    html = _html(client.get(_pantalla(d.pe412, **marcada)))
+    assert "data-revisar-marcadas" not in html
+    # Control: su barra sí sale, de quien solo compara, con «Ver comparación».
+    barra = elemento(html, "[data-barra]")
+    assert texto(elemento(barra, "[data-solo-compara]")) == "Solo lectura: comparas, no ligas"
+    assert elementos(barra, "[data-ver-comparacion]")
+    # Paula, que ve pagos y costos en la obra, no abre la bandeja: ni la pestaña ni el botón.
+    client.force_login(d.paula)
+    assert client.get(_pantalla(d.pe412, **marcada)).status_code == 403
 
 
 @pytest.mark.parametrize("quien", ["paula", "ines"])

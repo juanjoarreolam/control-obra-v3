@@ -189,7 +189,6 @@ def test_en_la_pestana_con_el_pe412_el_menu_marca_facturas(client, e):
     ]
     # «Facturas» lleva su cuenta de las por ligar: «Facturas 13».
     assert [m.split()[0] for m in marcadas] == ["Facturas"]
-    assert "Pedidos" not in marcadas
 
 
 # Ninguna pantalla dice las leyendas que se quitaron.

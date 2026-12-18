@@ -686,15 +686,25 @@ def test_quien_ve_en_solo_lectura_no_recibe_el_formulario_de_ligar(client, e):
     """En la pestaña, quien solo compara tiene casillas y su barra (ticket #155), sin el botón de
     ligar ni el registro del doble envío."""
     bv1311 = e.facturas["BV-1311"].pk
-    for quien in (e.paula, e.ines):
-        client.force_login(quien)
-        html = client.get(_en_la_pestana(e.pe412, bv1311)).content.decode()
-        assert "data-ligar-marcadas" not in html
-        assert "enviar-una-vez" not in html
+    # Inés, administradora sin rol en la obra, solo compara.
+    client.force_login(e.ines)
+    respuesta = client.get(_en_la_pestana(e.pe412, bv1311))
+    assert respuesta.status_code == 200
+    html = respuesta.content.decode()
+    assert "data-ligar-marcadas" not in html
+    assert "enviar-una-vez" not in html
+    # Control: sí tiene su casilla, marcada, y su barra de quien solo compara.
+    casilla = etiqueta(elemento(html, f"[data-candidata={bv1311}]"), "[data-casilla]")
+    assert " checked" in casilla
+    barra = elemento(html, "[data-barra]")
+    assert texto(elemento(barra, "[data-solo-compara]")) == "Solo lectura: comparas, no ligas"
+    # Paula, que ve pagos y costos en la obra, no abre la bandeja: tampoco recibe el formulario.
+    client.force_login(e.paula)
+    assert client.get(_en_la_pestana(e.pe412, bv1311)).status_code == 403
     client.force_login(e.tomas)  # control
     html = client.get(_en_la_pestana(e.pe412, bv1311)).content.decode()
     assert elementos(html, "[data-ligar-marcadas]")
-    assert "data-enviar-una-vez" in html
+    assert "data-enviar-una-vez" in etiqueta(html, "[data-casillas]")
 
 
 # El botón de la suma es el único que liga, y liga solo el conjunto que decía.
