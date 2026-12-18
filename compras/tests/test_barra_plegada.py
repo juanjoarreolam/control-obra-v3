@@ -385,6 +385,17 @@ def test_sin_volver_la_respuesta_parcial_tambien_es_la_barra(client, e):
     assert not elementos(beto, "[data-ligar-marcadas]")
 
 
+def test_a_quien_solo_compara_la_barra_le_dice_solo_lectura(client, e):
+    """DESIGN.md, «Barra de comparación»: a quien no liga, «Solo lectura: comparas, no ligas»."""
+    for quien in (e.ines, e.beto):
+        barra = elemento(_pestana(client, quien, e, "BV-2001"), "[data-barra]")
+        assert texto(elemento(barra, "[data-solo-compara]")) == "Solo lectura: comparas, no ligas"
+    # Control: a Tomás, que liga, no se lo dice; su barra sí sale, con Ligar.
+    barra = elemento(_pestana(client, e.tomas, e, "BV-2001"), "[data-barra]")
+    assert elementos(barra, "[data-solo-compara]") == []
+    assert elementos(barra, "[data-ligar-marcadas]")
+
+
 # ───── Consultas fijas ─────
 
 
