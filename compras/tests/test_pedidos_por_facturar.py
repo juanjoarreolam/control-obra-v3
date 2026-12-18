@@ -739,11 +739,11 @@ def test_la_pestana_y_su_contador_leen_los_pedidos_una_vez(client, d, monkeypatc
     assert _cuenta(html) == len(_pedidos(html)) == 5  # control: la lista y el contador salieron
 
 
-# Sale con la regla de las candidatas de la pantalla de ligar.
+# Sale con la regla de las candidatas (`facturas.candidatas`).
 
 
 @pytest.mark.parametrize("quien", ["renata", "hugo", "paula"])
-def test_sale_si_tiene_las_candidatas_de_la_pantalla_de_ligar(d, quien):
+def test_sale_con_la_regla_de_las_candidatas(d, quien):
     """`pedidos_por_facturar` vuelve a escribir la regla de `facturas.candidatas` (bandeja no
     puede llamar a facturas, que la importa): sale el pedido con falta que tiene alguna, y solo
     él. Además de las comunes, una «no es de pedido», un egreso por su lado y una sustituida cuya

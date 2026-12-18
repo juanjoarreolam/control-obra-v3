@@ -1,5 +1,5 @@
 """Las facturas por ligar del pedido elegido en «Pedidos por facturar» (ticket #153, spec #150):
-las candidatas de hoy, en el orden de hoy (`facturas.en_tres_tramos` puesto de corrido), en una
+las candidatas de hoy, en el orden de hoy, de corrido (`facturas.en_el_orden_del_pedido`), en una
 sola lista y sin leyendas. Cada factura dice solo su folio, su fecha, su importe, su estatus si no
 es el normal, el aviso del 69-B si aplica y «Ver sus conceptos», que despliega sus conceptos sin
 marcarla. Cada una lleva su casilla, también para quien solo compara; la selección (las marcadas,
@@ -158,7 +158,7 @@ def test_van_en_el_orden_de_hoy(client, e):
     folios = _folios(_pestana(client, e.tomas, e))
     assert folios[:5] == ["BV-2004", "BV-2001", "BV-2003", "BV-2008", "BV-2002"]
     assert sorted(folios[5:8]) == ["BV-2005", "BV-2006", "BV-2007"]
-    # Luego las tres que hoy van en «No se parecen a ninguna línea», por su cercanía.
+    # Luego las tres que no se parecen a ninguna línea, por su cercanía.
     assert folios[8:11] == ["BV-2013", "BV-2014", "BV-2012"]
     assert folios[11] == "BV-2009"
 
@@ -167,7 +167,7 @@ def test_van_en_una_sola_lista_sin_el_rotulo_de_las_que_no_se_parecen(client, e)
     html = _pestana(client, e.tomas, e)
     assert "No se parecen a ninguna línea" not in html
     assert len(elementos(_por_ligar(html), "[data-por-ligar]")) == 1
-    # Control: BV-2012, que hoy va en ese grupo, sí está en la lista.
+    # Control: BV-2012, que en la pantalla vieja iba en ese grupo, sí está en la lista.
     assert "BV-2012" in _folios(html)
 
 

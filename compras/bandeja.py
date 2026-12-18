@@ -243,7 +243,7 @@ def pedidos_por_facturar(
     que `quien` ve, del RFC de su proveedor a la empresa, que sigue contando (sin las canceladas ni
     las sustituidas: `_que_esperan`). Es la regla de `facturas.candidatas`, escrita aquí otra vez
     porque `facturas` importa este módulo: las dos dicen lo mismo, y lo vigila
-    `test_pedidos_por_facturar.py::test_sale_si_tiene_las_candidatas_de_la_pantalla_de_ligar`.
+    `test_pedidos_por_facturar.py::test_sale_con_la_regla_de_las_candidatas`.
     Van por el número de su folio, de menor a mayor (el folio es de la empresa, como la pestaña):
     el PE-98 antes que el PE-412. No compara sus candidatas con sus líneas: no dice cuáles se le
     parecen. Las consultas de `cuadre.faltas_por_facturar`, más dos, sean cuantos sean los
