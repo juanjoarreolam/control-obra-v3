@@ -600,6 +600,9 @@ MENU_GENERAL = (
         de_compras.FACTURAS.abre_en_alguna,
         cuenta=bandeja_de_facturas.por_ligar,
         cuenta_de="por ligar",
+        # El envío de ligar de la barra de «Pedidos por facturar»: su rechazo pinta la pestaña sin
+        # redirigir, en la dirección de la acción, que cuelga del pedido y no de la bandeja.
+        tambien=("compras:ligar_facturas",),
     ),
     LigaGeneral(
         "Catálogo de unidades",
