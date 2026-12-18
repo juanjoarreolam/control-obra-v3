@@ -49,6 +49,13 @@ def _pares(client, quien, e: Encinal, *marcadas: str, **mas) -> str:
     return elemento(elemento(html, "[data-barra]"), "[data-pares]")
 
 
+def _pares_de_la_pestana(client, quien, e: Encinal, *marcadas: str, **mas) -> str:
+    """Lo mismo en la página entera, con la barra desplegada: la pestaña lee la comparación de las
+    marcadas por otro camino que la respuesta parcial, junto con la del pedido."""
+    html = _pestana(client, quien, e, *marcadas, barra="desplegada", **mas)
+    return elemento(elemento(html, "[data-barra]"), "[data-pares]")
+
+
 def _que_tocan(pares: str) -> str:
     return elemento(pares, "[data-lineas-que-tocan]")
 
@@ -124,6 +131,64 @@ def test_la_linea_2_queda_10_y_la_3_rebasa_por_40(client, e):
 def test_la_linea_5_sin_sku_lo_dice(client, e):
     linea = _linea(_pares(client, e.tomas, e, *CINCO), 5)
     assert _de_la_linea(linea, "pedido") == "sin SKU · 12 pza × $210.00"
+
+
+# Cuando no se sabe cuánto queda, «con estas…» lo dice en lugar de una cifra: en la página y en la
+# respuesta parcial.
+_DONDE = pytest.mark.parametrize(
+    "pares_de", [_pares_de_la_pestana, _pares], ids=["pagina", "parcial"]
+)
+
+
+@_DONDE
+def test_la_malla_de_bv2004_llega_en_m2_y_la_linea_7_no_sabe_cuanto_queda(client, e, pares_de):
+    """La línea 7 va en rollo y BV-2004 trae 100 m2: no se suman, y no se dice «queda 5»."""
+    pares = pares_de(client, e.tomas, e, "BV-2004")
+
+    assert _de_la_linea(_linea(pares, 7), "con-estas") == (
+        "con estas 0 y 100 m2 · no se sabe cuánto queda: dos cantidades"
+    )
+    # Control: el pegamento de la misma factura llega en la unidad de su línea, y sí se sabe.
+    assert _de_la_linea(_linea(pares, 5), "con-estas") == "con estas 12 · queda 0"
+
+
+@_DONDE
+def test_la_abrazadera_de_bv2006_cae_en_la_linea_8_que_no_sabe_cuanto_queda(client, e, pares_de):
+    """La línea 8 es de un empate de la ligada BV-1991: con estas se dice; lo que queda, no."""
+    no_se_sabe = "con estas 20 · no se sabe cuánto queda"
+
+    pares = pares_de(client, e.tomas, e, "BV-2006")
+    assert _de_la_linea(_linea(pares, 8), "con-estas") == no_se_sabe
+
+    # Control: con BV-2001 también marcada, la línea 1, que no es de un empate, sí dice cuánto
+    # queda, y la 8 sigue igual.
+    pares = pares_de(client, e.tomas, e, "BV-2006", "BV-2001")
+    assert _de_la_linea(_linea(pares, 1), "con-estas") == "con estas 60 · queda 0"
+    assert _de_la_linea(_linea(pares, 8), "con-estas") == no_se_sabe
+
+
+@_DONDE
+def test_si_una_ligada_ya_trajo_otra_unidad_la_linea_tampoco_sabe_cuanto_queda(client, e, pares_de):
+    """Al PE-412 se le liga la malla en m2 (BV-1995, 40 m2) y BV-2020 trae 2 rollos, la unidad
+    de la línea 7: con estas son 2, pero de los 5 rollos no se sabe cuántos cubren los 40 m2."""
+    malla = "MALLA ELECTROSOLDADA"
+    e.factura(
+        "BV-1995",
+        en_diciembre(1, 12),
+        Concepto("MALLA-66", malla, "40", "m2", "92.50"),
+        pedido=e["PE-412"],
+    )
+    e.factura("BV-2020", en_diciembre(14), Concepto("MALLA-66", malla, "2", "rollo", "1850.00"))
+
+    pares = pares_de(client, e.tomas, e, "BV-2020", "BV-2001")
+
+    linea_7 = _linea(pares, 7)
+    assert _de_la_linea(linea_7, "recibido") == "recibido 0 · ya facturado 0 y 40 m2 (BV-1995)"
+    assert _de_la_linea(linea_7, "con-estas") == (
+        "con estas 2 · no se sabe cuánto queda: dos cantidades"
+    )
+    # Control: la línea 1 sí dice cuánto queda.
+    assert _de_la_linea(_linea(pares, 1), "con-estas") == "con estas 60 · queda 0"
 
 
 # ───── Las casillas y el veredicto de cada par ─────
@@ -525,6 +590,26 @@ def test_control_tomas_ve_el_tubo_de_bv2001_verde_con_el_precio_y_el_pie(client,
         "BV-2001 · TUBO PVC 4 SANITARIO TUB-PVC-4 · 60 tramo · $23,100.00"
     )
     assert elementos(pares, "[data-pie-del-pedido]")
+
+
+def test_en_la_pestana_a_ines_tampoco_le_llega_la_casilla_de_precio(client, e):
+    """La página lee la comparación de las marcadas por su camino (`_comparaciones`), que no es
+    el de la respuesta parcial: a quien no ve costos tampoco ahí se le calcula el precio."""
+    pares = _pares_de_la_pestana(client, e.ines, e, "BV-2001")
+    par = _par(pares, 1, "BV-2001")
+
+    assert _veredicto(par) == ("azul", "Coinciden el SKU y la cantidad; el precio no lo ves")
+    assert not elementos(pares, "[data-casilla-del-par=precio]")
+    assert "Precio:" not in texto(pares)
+    assert "$" not in texto(pares)
+    # Lo demás del par sí le llega.
+    assert _casilla(par, "sku") == "SKU: el mismo (TUB-PVC-4)"
+    assert _casilla(par, "cantidad") == "Cantidad: lo que queda (60 tramo)"
+
+    # Control: a Tomás, que ve costos, la página le trae la casilla de precio y el verde.
+    de_tomas = _par(_pares_de_la_pestana(client, e.tomas, e, "BV-2001"), 1, "BV-2001")
+    assert _veredicto(de_tomas) == ("verde", "Coinciden SKU, cantidad y precio")
+    assert _casilla(de_tomas, "precio") == "Precio: el mismo ($385.00)"
 
 
 def test_a_ines_no_le_llega_la_suma_de_los_que_no_estan(client, e):
