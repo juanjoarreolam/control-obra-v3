@@ -8,10 +8,9 @@ Tomás, con el PE-412 elegido."""
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from django.urls import reverse
 from playwright.sync_api import expect
 
-from compras.tests.ligar_en_facturas import encinal
+from compras.tests.ligar_en_facturas import encinal, pestana_del_pedido
 from tests.navegador import CELULAR, LAPTOP, abrir, en_la_ventana
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
@@ -21,11 +20,7 @@ ALTO_BAJO = 650
 
 
 def _ruta(e, *marcadas: str) -> str:
-    ruta = (
-        f"{reverse('compras:facturas')}?empresa={e.encinal.pk}"
-        f"&pestana=pedidos_por_facturar&pedido={e['PE-412'].pk}"
-    )
-    return ruta + "".join(f"&marcada={e[f].pk}" for f in marcadas)
+    return pestana_del_pedido(e["PE-412"], [("marcada", e[f].pk) for f in marcadas])
 
 
 def _casilla(pagina, e, folio: str):

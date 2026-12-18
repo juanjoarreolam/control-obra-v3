@@ -17,7 +17,7 @@ from django.urls import reverse
 from cfdi import memoria
 from compras import cuadre, facturas, recepciones
 from compras.models import Comprobante, SituacionDeLaFactura
-from compras.tests.ligar_en_facturas import pestana_del_pedido
+from compras.tests.ligar_en_facturas import pedir_las_casillas, pestana_del_pedido
 from compras.tests.ligar_varias import dia, escenario, subir, uuid_de
 from compras.views_facturas import LAS_CIFRAS_CAMBIARON, LO_MARCADO_CAMBIO
 from cuentas.models import Cambio
@@ -742,9 +742,7 @@ def test_el_boton_lleva_las_marcadas_con_que_se_pinto(client, e):
     marcadas en ese momento, como van en la pantalla."""
     bv1311 = e.facturas["BV-1311"]
     pantalla = _pantalla_con(client, e, "BV-1310", "BV-1311")
-    parcial = client.get(
-        reverse("compras:marcadas_al_ligar", args=[e.pe412.pk]), {"marcada": [bv1311.pk]}
-    ).content.decode()
+    parcial = pedir_las_casillas(client, e.tomas, e.pe412, [bv1311.pk]).content.decode()
 
     al_ligar = como_datos(lo_que_manda(pantalla, PROTEGIDO, BOTON))
     assert sorted(al_ligar["marcada"]) == _pks(e, "BV-1311", "BV-1310")

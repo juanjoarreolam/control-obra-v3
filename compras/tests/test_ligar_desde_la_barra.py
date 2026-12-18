@@ -10,7 +10,7 @@ conservan sus direcciones bajo el pedido.
 Los datos son los comunes de la spec (`compras.tests.ligar_en_facturas`)."""
 
 import re
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from django.urls import reverse
@@ -18,7 +18,14 @@ from django.urls import reverse
 from cfdi import estatus
 from compras import facturas
 from compras.models import Comprobante, EstadoDePedido, RenglonDePedido, SituacionDeLaFactura
-from compras.tests.ligar_en_facturas import Encinal, Linea, encinal
+from compras.tests.ligar_en_facturas import (
+    PESTANA,
+    Encinal,
+    Linea,
+    abrir_la_pestana,
+    encinal,
+    pedir_las_marcadas,
+)
 from compras.tests.pantallas_protegidas import PANTALLAS
 from cuentas.acciones import Accion
 from cuentas.models import Cambio
@@ -28,7 +35,6 @@ from tests.envio import a_donde_envia, como_datos, lo_que_manda
 
 pytestmark = pytest.mark.django_db
 
-PESTANA = "pedidos_por_facturar"
 LIGAR = "[data-ligar-marcadas]"
 REVISAR = "[data-revisar-marcadas]"
 CASILLAS = "[data-casillas]"
@@ -45,20 +51,6 @@ def e() -> Encinal:
     return encinal()
 
 
-def _en_la_pestana(e: Encinal, folio: str, *marcadas: str, **mas) -> str:
-    """La pestaña de Encinal con el pedido de `folio` elegido y `marcadas` en la dirección."""
-    pares = [("empresa", e.encinal.pk), ("pestana", PESTANA), ("pedido", e[folio].pk)]
-    pares += [("marcada", e[f].pk) for f in marcadas] + list(mas.items())
-    return f"{reverse('compras:facturas')}?{urlencode(pares)}"
-
-
-def _pestana(client, quien, e: Encinal, folio: str, *marcadas: str, **mas) -> str:
-    client.force_login(quien)
-    respuesta = client.get(_en_la_pestana(e, folio, *marcadas, **mas))
-    assert respuesta.status_code == 200
-    return respuesta.content.decode()
-
-
 def _envio(html: str, boton: str = LIGAR) -> dict[str, list[str]]:
     """Lo que manda sin JavaScript el formulario de las casillas al pulsar `boton`."""
     return como_datos(lo_que_manda(html, CASILLAS, boton))
@@ -66,7 +58,7 @@ def _envio(html: str, boton: str = LIGAR) -> dict[str, list[str]]:
 
 def _ligar_desde_la_barra(client, quien, e: Encinal, folio: str, *marcadas: str):
     """Abre la pestaña con `marcadas` y da a dónde envía Ligar y lo que manda."""
-    html = _pestana(client, quien, e, folio, *marcadas)
+    html = abrir_la_pestana(client, quien, e, *marcadas, folio=folio)
     metodo, accion = a_donde_envia(html, CASILLAS, LIGAR)
     assert metodo == "post"
     return accion, _envio(html)
@@ -143,16 +135,14 @@ def test_el_mensaje_de_ligar_va_en_el_lado_derecho_y_no_arriba_de_la_pestana(cli
 
 
 def test_al_ligar_conserva_el_filtro_por_proveedor(client, e):
-    client.force_login(e.tomas)
-    url = _en_la_pestana(e, "PE-412", "BV-2001", proveedor=e.bajio.pk)
-    html = client.get(url).content.decode()
+    html = abrir_la_pestana(client, e.tomas, e, "BV-2001", proveedor=e.bajio.pk)
     _, accion = a_donde_envia(html, CASILLAS, LIGAR)
 
     respuesta = client.post(accion, _envio(html))
 
     assert _destino(respuesta)[1]["proveedor"] == [str(e.bajio.pk)]
     # Control: sin el filtro, la vuelta no lo lleva.
-    otra = _pestana(client, e.tomas, e, "PE-412", "BV-2003")
+    otra = abrir_la_pestana(client, e.tomas, e, "BV-2003")
     assert "proveedor" not in _destino(client.post(accion, _envio(otra)))[1]
 
 
@@ -285,11 +275,10 @@ def _rechazo_con_la_seleccion_completa(client, e: Encinal):
     barra desplegada), y se rechaza porque el SAT ya reporta cancelada a BV-2003. Da lo que envió
     y la respuesta."""
     client.force_login(e.tomas)
-    html = _pestana(
+    html = abrir_la_pestana(
         client,
         e.tomas,
         e,
-        "PE-412",
         "BV-2001",
         "BV-2003",
         proveedor=e.bajio.pk,
@@ -379,7 +368,7 @@ def test_tras_un_rechazo_de_ligar_el_menu_sigue_marcando_facturas(client, e):
     )
     assert _marcadas_en_el_menu(respuesta.content.decode()) == ["Facturas"]
     # Control: la pestaña, en su propia dirección, marca la misma.
-    assert _marcadas_en_el_menu(_pestana(client, e.tomas, e, "PE-412")) == ["Facturas"]
+    assert _marcadas_en_el_menu(abrir_la_pestana(client, e.tomas, e)) == ["Facturas"]
 
 
 # ───── El segundo envío ─────
@@ -411,7 +400,7 @@ def test_el_segundo_envio_vuelve_a_la_pestana_con_el_aviso_sin_ligar_dos_veces(c
 
 
 def _revisar(client, quien, e: Encinal, *marcadas: str, **mas):
-    html = _pestana(client, quien, e, "PE-412", *marcadas, **mas)
+    html = abrir_la_pestana(client, quien, e, *marcadas, **mas)
     metodo, accion = a_donde_envia(html, CASILLAS, REVISAR)
     assert (metodo, accion) == (
         "post",
@@ -442,7 +431,7 @@ def test_revisar_estatus_vuelve_a_la_pestana_con_las_dos_marcadas_y_la_barra_ple
 
 
 def test_revisar_estatus_con_la_barra_desplegada_vuelve_con_ella_desplegada(client, e):
-    html = _pestana(client, e.tomas, e, "PE-412", "BV-2001", barra="desplegada")
+    html = abrir_la_pestana(client, e.tomas, e, "BV-2001", barra="desplegada")
     assert _estado_de_la_barra(html) == "desplegada"
 
     respuesta = _revisar(client, e.tomas, e, "BV-2001", barra="desplegada")
@@ -476,22 +465,20 @@ def test_sin_volver_revisar_estatus_tambien_vuelve_a_la_pestana(client, e):
 
 
 def test_la_respuesta_parcial_conserva_la_barra_desplegada(client, e):
-    client.force_login(e.tomas)
-    url = reverse("compras:marcadas_al_ligar", args=[e["PE-412"].pk])
-    pedido = {"volver": "bandeja", "marcada": [e["BV-2001"].pk, e["BV-2002"].pk]}
+    marcadas = ("BV-2001", "BV-2002")
 
-    desplegada = client.get(url, pedido | {"barra": "desplegada"}, headers={"HX-Request": "true"})
+    desplegada = pedir_las_marcadas(client, e.tomas, e, *marcadas, barra="desplegada")
 
     assert _estado_de_la_barra(desplegada.content.decode()) == "desplegada"
     assert parse_qs(urlsplit(desplegada["HX-Replace-Url"]).query)["barra"] == ["desplegada"]
     # Control: sin decirlo, plegada, y la dirección no lo lleva.
-    plegada = client.get(url, pedido, headers={"HX-Request": "true"})
+    plegada = pedir_las_marcadas(client, e.tomas, e, *marcadas)
     assert _estado_de_la_barra(plegada.content.decode()) == "plegada"
     assert "barra" not in parse_qs(urlsplit(plegada["HX-Replace-Url"]).query)
 
 
 def test_las_casillas_mandan_el_estado_de_la_barra_con_la_respuesta_parcial(client, e):
-    html = _pestana(client, e.tomas, e, "PE-412", "BV-2001")
+    html = abrir_la_pestana(client, e.tomas, e, "BV-2001")
     casillas = etiqueta(html, CASILLAS)
     params = casillas.split('hx-params="', 1)[1].split('"', 1)[0].split(",")
     assert "barra" in params
@@ -508,11 +495,11 @@ def test_la_lista_de_pantallas_protegidas_nombra_la_bandeja_de_facturas():
 
 
 def test_a_quien_liga_el_formulario_de_las_casillas_lo_protege_y_carga_el_script(client, e):
-    html = _pestana(client, e.tomas, e, "PE-412", "BV-2001")
+    html = abrir_la_pestana(client, e.tomas, e, "BV-2001")
     assert "data-enviar-una-vez" in etiqueta(html, CASILLAS)
     assert "js/enviar-una-vez" in elemento(html, "[data-facturas-por-ligar]")
     # Control: a Beto, que solo compara, sin el token ni la marca ni el script.
-    del_que_compara = _pestana(client, e.beto, e, "PE-412", "BV-2001")
+    del_que_compara = abrir_la_pestana(client, e.beto, e, "BV-2001")
     assert "data-enviar-una-vez" not in etiqueta(del_que_compara, CASILLAS)
     assert "js/enviar-una-vez" not in del_que_compara
     assert elementos(del_que_compara, "[data-barra]")

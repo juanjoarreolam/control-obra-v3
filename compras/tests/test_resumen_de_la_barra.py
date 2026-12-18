@@ -8,9 +8,15 @@ veredicto que él ve, sin la casilla de precio: nunca «coinciden en todo».
 Los datos son los comunes de la spec (`compras.tests.ligar_en_facturas`)."""
 
 import pytest
-from django.urls import reverse
 
-from compras.tests.ligar_en_facturas import Concepto, Encinal, en_diciembre, encinal
+from compras.tests.ligar_en_facturas import (
+    Concepto,
+    Encinal,
+    en_diciembre,
+    encinal,
+    pares_de_la_barra,
+    pedir_las_marcadas,
+)
 from compras.tests.ligar_en_facturas import abrir_la_pestana as _pestana
 from tests.elementos import elemento, elementos, texto
 
@@ -91,13 +97,7 @@ def test_a_ines_le_cuenta_con_su_veredicto_sin_coinciden_en_todo(client, e):
 
 
 def test_la_respuesta_parcial_de_las_casillas_trae_el_resumen(client, e):
-    client.force_login(e.tomas)
-    respuesta = client.get(
-        reverse("compras:marcadas_al_ligar", args=[e["PE-412"].pk]),
-        {"volver": "bandeja", "marcada": [e["BV-2001"].pk]},
-        headers={"HX-Request": "true"},
-    )
-    assert respuesta.status_code == 200
+    respuesta = pedir_las_marcadas(client, e.tomas, e, "BV-2001")
     assert _resumen(respuesta.content.decode()) == (
         "2 conceptos: 1 coincide en todo · 1 con diferencias"
     )
@@ -105,7 +105,7 @@ def test_la_respuesta_parcial_de_las_casillas_trae_el_resumen(client, e):
 
 def test_el_resumen_va_en_la_barra_plegada_fuera_de_los_pares(client, e):
     html = _pestana(client, e.tomas, e, "BV-2001")
-    pares = elemento(elemento(html, "[data-barra]"), "[data-pares]")
+    pares = pares_de_la_barra(html)
     assert not elementos(pares, "[data-resumen]")
     # Control: los pares sí están, con el tubo de BV-2001.
     assert elementos(elemento(pares, "[data-linea-de-la-barra=1]"), "[data-par=BV-2001]")

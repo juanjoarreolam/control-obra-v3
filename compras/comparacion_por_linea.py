@@ -963,35 +963,25 @@ def _marcar(conceptos: list[ConceptoComparado], antes: dict, *, ve_costos: bool)
                 else Marca.NO_ESTA_EN_EL_PEDIDO,
             )
     for lineas, suyos in juntos.items():
-        base = _juzgar(
-            [(c, c._conversion) for c in suyos],
-            list(lineas),
-            antes,
-            cantidad=sum((c.cantidad_en_la_linea or CERO for c in suyos), CERO),
-            importe=sum((c.importe for c in suyos), CERO),
-        )
+        base = _juzgar(suyos, list(lineas), antes)
         for concepto in suyos:
             concepto.marcas = _en_orden({base[concepto], *_que_se_le_suman(concepto)})
         _casillas(suyos, list(lineas), antes, ve_costos=ve_costos)
 
 
 def _juzgar(
-    conceptos: list[tuple[ConceptoComparado, _Conversion | None]],
-    lineas: list[_Linea],
-    antes: dict,
-    *,
-    cantidad: Decimal,
-    importe: Decimal,
+    conceptos: list[ConceptoComparado], lineas: list[_Linea], antes: dict
 ) -> dict[ConceptoComparado, Marca]:
     """«Rebasa», «precio distinto», «falta», «igual» o «no se puede comparar» de cada uno de
-    `conceptos` (con su conversión a la unidad de las líneas, o None), juzgados juntos contra lo que
-    les quedaba a `lineas` en `antes`: `cantidad` (en la unidad de las líneas) e `importe`, su
-    suma."""
+    `conceptos`, juzgados juntos contra lo que les quedaba a `lineas` en `antes`: la suma de sus
+    cantidades (cada una en la unidad de las líneas, con su conversión) y la de sus importes."""
     if any(linea.no_se_sabe for linea in lineas):
-        return {c: _sin_saber_cuanto_queda(c, conversion, lineas) for c, conversion in conceptos}
+        return {c: _sin_saber_cuanto_queda(c, lineas) for c in conceptos}
+    cantidad = sum((c.cantidad_en_la_linea or CERO for c in conceptos), CERO)
+    importe = sum((c.importe for c in conceptos), CERO)
     quedaba_cantidad = sum((antes[linea][0] for linea in lineas), CERO)
     quedaba_importe = sum((antes[linea][1] for linea in lineas), CERO)
-    if all(conversion is not None for _, conversion in conceptos):
+    if all(c._conversion is not None for c in conceptos):
         valor = sum(
             (
                 parte * linea.linea.precio
@@ -1015,14 +1005,14 @@ def _juzgar(
         marca = Marca.FALTA
     else:
         marca = Marca.IGUAL
-    return {c: marca for c, _ in conceptos}
+    return {c: marca for c in conceptos}
 
 
-def _sin_saber_cuanto_queda(
-    concepto: ConceptoComparado, conversion: _Conversion | None, lineas: list[_Linea]
-) -> Marca:
+def _sin_saber_cuanto_queda(concepto: ConceptoComparado, lineas: list[_Linea]) -> Marca:
     """En una línea de un empate de una ligada: «precio distinto» si su precio, en la unidad de la
-    línea, difiere del de cada una por más de un centavo; si no, «no se puede comparar»."""
+    línea (con su conversión), difiere del de cada una por más de un centavo; si no, «no se puede
+    comparar»."""
+    conversion = concepto._conversion
     if conversion is not None and all(
         abs(conversion.precio(concepto.precio) - linea.linea.precio) > UN_CENTAVO
         for linea in lineas

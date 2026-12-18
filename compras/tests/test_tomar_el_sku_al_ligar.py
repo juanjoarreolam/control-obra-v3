@@ -20,7 +20,7 @@ from compras import comparacion_por_linea, pedidos, skus
 from compras.insumo_del_pedido import lineas_de_varios
 from compras.models import Comprobante, ConceptoDelComprobante, RenglonDePedido, SkuRecordado
 from compras.tests.ligar_en_facturas import href_en as _href
-from compras.tests.ligar_en_facturas import pestana_del_pedido
+from compras.tests.ligar_en_facturas import pedir_las_casillas, pestana_del_pedido
 from compras.tests.sku_al_ligar import (
     ALAMBRE,
     CODO,
@@ -756,15 +756,9 @@ def test_el_unico_boton_principal_de_la_pantalla_es_el_de_ligar(client, c):
 
 
 def _parcial(client, c, marcadas=(), quien=None) -> str:
-    """La tabla de líneas de la respuesta parcial de las casillas, con `marcadas`."""
-    client.force_login(quien or c.marta)
-    seleccion = [("marcada", c.facturas[f].pk) for f in marcadas]
-    respuesta = client.get(
-        reverse("compras:marcadas_al_ligar", args=[c.pedido.pk]),
-        [*seleccion, ("volver", "bandeja"), ("barra", "desplegada")],
-        headers={"HX-Request": "true"},
-    )
-    assert respuesta.status_code == 200
+    """La respuesta parcial de las casillas con `marcadas` y la barra desplegada."""
+    marcadas = [c.facturas[f].pk for f in marcadas]
+    respuesta = pedir_las_casillas(client, quien or c.marta, c.pedido, marcadas, barra="desplegada")
     return respuesta.content.decode()
 
 

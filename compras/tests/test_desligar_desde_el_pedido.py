@@ -34,7 +34,7 @@ from compras.models import (
     TipoDeComprobante,
 )
 from compras.tests.ligar_al_pedido import CANCELADA, LIGADA, Escenario, _validado
-from compras.tests.ligar_en_facturas import pestana_del_pedido
+from compras.tests.ligar_en_facturas import href_en, pestana_del_pedido
 from cuentas.acciones import Accion
 from cuentas.models import Cambio
 from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
@@ -669,17 +669,13 @@ def _a_la_pantalla(pedido: Pedido) -> str:
     return pestana_del_pedido(pedido, ancla="detalle")
 
 
-def _href(direccion: str) -> str:
-    return f'href="{direccion.replace("&", "&amp;")}"'
-
-
 def test_ligadas_de_la_bandeja_no_desliga_y_enlaza_a_la_pantalla_del_pedido(client, c):
     html = _en_ligadas(client, c.marta, c["CV-1104"])
 
     assert "data-desligar" not in html and "Desligar" not in html
     assert reverse("compras:desligar_factura", args=[c["CV-1104"].pk]) not in html
     enlace = elemento(elemento(html, "[data-detalle]"), "[data-a-la-pantalla]")
-    assert _href(_a_la_pantalla(c["PE-412"])) in enlace
+    assert href_en(enlace, "[data-a-la-pantalla]") == _a_la_pantalla(c["PE-412"])
     pantalla = client.get(_a_la_pantalla(c["PE-412"])).content.decode()
     assert elementos(pantalla, f"[data-desligar={c['CV-1104'].pk}]")  # control
 
@@ -698,7 +694,7 @@ def test_el_enlace_de_ligadas_sale_solo_a_quien_abre_la_pantalla(client, c):
 
     for quien, desliga in ((c.elisa, False), (c.ines, False), (c.tomas, True)):
         detalle = elemento(_en_ligadas(client, quien, bv1320), "[data-detalle]")
-        assert _href(_a_la_pantalla(pe420)) in elemento(detalle, "[data-a-la-pantalla]")
+        assert href_en(detalle, "[data-a-la-pantalla]") == _a_la_pantalla(pe420)
         pantalla = client.get(_a_la_pantalla(pe420))
         assert pantalla.status_code == 200
         assert bool(elementos(pantalla.content.decode(), "[data-desligar]")) is desliga

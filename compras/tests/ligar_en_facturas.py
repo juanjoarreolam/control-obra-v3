@@ -5,12 +5,19 @@ la pestaña «Pedidos por facturar» con el pedido elegido y de lo que construye
     encinal() -> Encinal    # empresas, obras, proveedores, pedidos, facturas y usuarios
     encinal(de_opus=True)   # lo mismo, con las líneas 1 a 5 del PE-412 de Opus (ticket #159)
     e.devolver_lo_recibido("PE-433")  # su recepción, devuelta entera al proveedor
+    e.pe433_devuelto(*mas) -> Pedido  # PE-433: la válvula recibida y devuelta, y las de mas
     pestana_del_pedido(pedido, [("marcada", pk)])  # la dirección de la pestaña con él elegido
+    pestana_de_la_empresa(empresa)   # la de la pestaña, sin pedido elegido (PESTANA, su clave)
     abrir_la_pestana(client, quien, e, *marcadas, folio="PE-412", **mas) -> str   # su HTML; 200
     abrir_con_la_seleccion(client, quien, e, folio="PE-412", **seleccion) -> str  # ídem, por folios
     pedir_las_marcadas(client, quien, e, *marcadas, folio="PE-412", codigo=200, **mas)  # la parcial
+    pedir_las_casillas(client, quien, pedido, [pk], codigo=200, **mas)  # ídem, de cualquier pedido
     consultas_de(hacer) -> int   # cuántas consultas hace hacer()
+    consultas_al_abrir(client, quien, e, **parametros) -> (int, str)  # las de abrir la pestaña
     href_en(html, selector) -> str   # el href del elemento de selector, sin escapar
+    pares_de_la_barra(html) -> str   # lo que trae la barra desplegada
+    linea_de_la_barra(pares, numero), par_de_la_barra(pares, numero, folio) -> str
+    veredicto_del_par(par) -> (color, texto); casilla_del_par(par, dato) -> str
 
 Constructora Encinal (PE) e Inmobiliaria Roble (IR); las obras Torre Arce y Bosque Sur; los
 proveedores validados Materiales del Bajío y Aceros del Norte.
@@ -63,6 +70,7 @@ from html import unescape
 from urllib.parse import urlencode
 
 from django.db import connection
+from django.db.models import Max
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -90,7 +98,7 @@ from compras.tests.utiles import con_el_sintetico, requisitar
 from cuentas.acciones import Accion
 from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
 from presupuesto.models import Insumo, TipoRecurso
-from tests.elementos import etiqueta
+from tests.elementos import elemento, etiqueta, texto
 
 ENCINAL = "CEN150101AB1"
 ROBLE = "IRB160202CD2"
@@ -105,6 +113,9 @@ ANTICIPO = "84111506"
 
 # Con `de_opus`, las claves de Opus de las líneas 1 a 5 del PE-412, en su orden.
 CLAVES_DE_OPUS = ("PVC-01", "PVC-02", "PVC-03", "PVC-04", "PVC-05")
+
+# La clave de la pestaña «Pedidos por facturar» en la dirección de la bandeja (`?pestana=`).
+PESTANA = "pedidos_por_facturar"
 
 _CENTAVO = D("0.01")
 _UUIDS = itertools.count(1)
@@ -168,6 +179,9 @@ LINEAS_DEL_PE_412 = (
     Linea('Abrazadera 2"', "20", "pza", "28.00", recibido="20"),
     Linea("Coladera de piso", "6", "pza", "145.00", recibido="6"),
 )
+
+# La del PE-433 (`Encinal.pe433_devuelto`): recibida entera, y devuelta entera después.
+VALVULA_DEVUELTA = Linea("Válvula check 2 pulg", "10", "pza", "500.00", recibido="10")
 
 LINEAS_DEL_PE_1003 = (
     Linea("Sellador acrílico", "4", "cubeta", "560.00"),
@@ -243,14 +257,17 @@ def pestana_del_pedido(pedido: Pedido, pares=(), *, ancla: str | None = None) ->
     la de la pestaña a la que se vuelve tras ligar, revisar o desligar, `#detalle`. Desde el
     ticket #161, ahí se liga: las pruebas de las acciones de ligar (las de `ligar_varias` y
     `ligar_al_pedido` también) la abren con ella."""
-    consulta = urlencode(
-        [
-            ("empresa", pedido.empresa_id),
-            ("pestana", "pedidos_por_facturar"),
-            ("pedido", pedido.pk),
-            *pares,
-        ]
-    )
+    return _la_pestana(pedido.empresa_id, [("pedido", pedido.pk), *pares], ancla)
+
+
+def pestana_de_la_empresa(empresa) -> str:
+    """La dirección de «Pedidos por facturar» de `empresa`, sin pedido elegido: elige el primero
+    de la lista."""
+    return _la_pestana(empresa.pk, [])
+
+
+def _la_pestana(empresa: int, pares: list, ancla: str | None = None) -> str:
+    consulta = urlencode([("empresa", empresa), ("pestana", PESTANA), *pares])
     return f"{reverse('compras:facturas')}?{consulta}" + (f"#{ancla}" if ancla else "")
 
 
@@ -265,7 +282,7 @@ def abrir_la_pestana(
         reverse("compras:facturas"),
         {
             "empresa": e.encinal.pk,
-            "pestana": "pedidos_por_facturar",
+            "pestana": PESTANA,
             "pedido": e[folio].pk,
             "marcada": [e[f].pk for f in marcadas],
             **mas,
@@ -287,13 +304,22 @@ def abrir_con_la_seleccion(
 def pedir_las_marcadas(
     client, quien, e: "Encinal", *marcadas: str, folio: str = "PE-412", codigo=200, **mas
 ):
-    """La respuesta parcial de las casillas (`marcadas_al_ligar`) que la pestaña pide con htmx al
-    marcar o desmarcar, con la selección de `marcadas` y `volver=bandeja`, como las manda su
-    formulario, y lo demás de `mas`. Espera el código `codigo` (None: no lo mira)."""
+    """`pedir_las_casillas` del pedido de `folio` de Encinal, con las facturas de `marcadas` (sus
+    folios) marcadas."""
+    return pedir_las_casillas(
+        client, quien, e[folio], [e[f].pk for f in marcadas], codigo=codigo, **mas
+    )
+
+
+def pedir_las_casillas(client, quien, pedido: Pedido, marcadas: list[int], *, codigo=200, **mas):
+    """La respuesta parcial de las casillas (`marcadas_al_ligar`) de `pedido` que pide `quien`,
+    como la pide con htmx el formulario de las casillas al marcar o desmarcar: con las facturas de
+    `marcadas` (sus pks) y lo demás de `mas` (`barra="desplegada"`, `desplegada=[pk]`…), sin
+    `volver`, que el formulario no manda. Espera el código `codigo` (None: no lo mira)."""
     client.force_login(quien)
     respuesta = client.get(
-        reverse("compras:marcadas_al_ligar", args=[e[folio].pk]),
-        {"volver": "bandeja", "marcada": [e[f].pk for f in marcadas], **mas},
+        reverse("compras:marcadas_al_ligar", args=[pedido.pk]),
+        {"marcada": marcadas, **mas},
         headers={"HX-Request": "true"},
     )
     if codigo is not None:
@@ -311,6 +337,48 @@ def consultas_de(hacer: Callable[[], object]) -> int:
 def href_en(html: str, selector: str) -> str:
     """El `href` del elemento de `selector` (`tests.elementos`), sin escapar."""
     return unescape(re.search(r'href="([^"]*)"', etiqueta(html, selector))[1])
+
+
+def consultas_al_abrir(client, quien, e: "Encinal", **parametros) -> tuple[int, str]:
+    """Cuántas consultas hace abrir la pestaña de Encinal que abre `quien`, con lo de `parametros`
+    en la dirección (`pedido=pk`, `marcada=[pk]`…; sin pedido, elige el primero), y su HTML."""
+    client.force_login(quien)
+    with CaptureQueriesContext(connection) as consultas:
+        respuesta = client.get(
+            reverse("compras:facturas"),
+            {"empresa": e.encinal.pk, "pestana": PESTANA, **parametros},
+        )
+    return len(consultas), respuesta.content.decode()
+
+
+def pares_de_la_barra(html: str) -> str:
+    """Lo que trae la barra desplegada (los pares y lo de después), de la pestaña o de la
+    respuesta parcial de las casillas."""
+    return elemento(elemento(html, "[data-barra]"), "[data-pares]")
+
+
+def linea_de_la_barra(pares: str, numero: int) -> str:
+    """La línea `numero` (desde 1) entre las que tocan las marcadas, con sus pares, en lo que trae
+    la barra desplegada (`pares_de_la_barra`)."""
+    return elemento(
+        elemento(pares, "[data-lineas-que-tocan]"), f"[data-linea-de-la-barra={numero}]"
+    )
+
+
+def par_de_la_barra(pares: str, numero: int, folio: str) -> str:
+    """El par del concepto de `folio` en la línea `numero` de lo que trae la barra desplegada."""
+    return elemento(linea_de_la_barra(pares, numero), f"[data-par={folio}]")
+
+
+def veredicto_del_par(par: str) -> tuple[str, str]:
+    """Su color (`data-veredicto`) y su texto."""
+    color = re.search(r'data-veredicto="([^"]*)"', etiqueta(par, "[data-veredicto]"))[1]
+    return color, texto(elemento(par, "[data-veredicto]"))
+
+
+def casilla_del_par(par: str, dato: str) -> str:
+    """Lo que dice su casilla de `dato` («sku», «cantidad» o «precio»), sin su ícono."""
+    return texto(elemento(elemento(par, f"[data-casilla-del-par={dato}]"), "[data-dice]"))
 
 
 def en_diciembre(dia: int, hora: int = 10) -> datetime.datetime:
@@ -385,10 +453,13 @@ class Encinal:
         return pedido
 
     def _linea(self, pedido: Pedido, linea: Linea) -> RenglonDePedido:
+        """La línea, con su artículo de la bolsa: el número que sigue al mayor de la obra, que con
+        `de_opus` tiene huecos."""
         emitida = D(linea.emitida or linea.cantidad)
+        mayor = ArticuloDeLaBolsa.objects.filter(obra=pedido.obra).aggregate(Max("numero"))
         articulo = ArticuloDeLaBolsa.objects.create(
             obra=pedido.obra,
-            numero=ArticuloDeLaBolsa.objects.filter(obra=pedido.obra).count() + 1,
+            numero=(mayor["numero__max"] or 0) + 1,
             pedido_por=self.admin,
             descripcion=linea.descripcion,
             unidad=linea.unidad,
@@ -421,6 +492,15 @@ class Encinal:
                 RenglonDePedido.objects.filter(pk=renglon.pk).update(
                     regresada=renglon.regresada + recibido.cantidad
                 )
+
+    def pe433_devuelto(self, *mas: Linea) -> Pedido:
+        """PE-433, de Encinal a Materiales del Bajío en Torre Arce: «Válvula check 2 pulg», 10 pza
+        a $500.00, recibidas y devueltas las 10 (`devolver_lo_recibido`: lo recibido neto vale
+        $0.00, como en un pedido sin recepciones, y la válvula ya no sigue pedida), y después las
+        líneas de `mas`. Lo que `mas` traiga recibido también se devuelve."""
+        pedido = self.pedido("PE-433", self.torre_arce, (VALVULA_DEVUELTA, *mas))
+        self.devolver_lo_recibido("PE-433")
+        return pedido
 
     def factura(
         self,

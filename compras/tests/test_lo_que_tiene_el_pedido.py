@@ -201,15 +201,7 @@ def test_marcar_y_desplegar_varias_tampoco_lo_cambia(client, e):
 def test_la_linea_devuelta_entera_sigue_a_la_vista_en_cero(client, e):
     """PE-433: «Válvula check 2 pulg», 10 pza recibidas y devueltas las 10, y «Niple 2 pulg», 4
     pza sin recibir. La devuelta ya no sigue pedida, y sigue siendo su línea 1."""
-    e.pedido(
-        "PE-433",
-        e.torre_arce,
-        (
-            Linea("Válvula check 2 pulg", "10", "pza", "500.00", recibido="10"),
-            Linea("Niple 2 pulg", "4", "pza", "45.00"),
-        ),
-    )
-    e.devolver_lo_recibido("PE-433")
+    e.pe433_devuelto(Linea("Niple 2 pulg", "4", "pza", "45.00"))
 
     html = _pestana(client, e.tomas, e, "PE-433")
 

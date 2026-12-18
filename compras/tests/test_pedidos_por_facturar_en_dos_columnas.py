@@ -12,21 +12,22 @@ import re
 from decimal import Decimal as D
 
 import pytest
-from django.db import connection
-from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from compras import cuadre
 from compras.models import Proveedor, TipoDeComprobante
 from compras.tests.ligar_en_facturas import (
     ANTICIPO,
+    PESTANA,
     Concepto,
     Encinal,
     Linea,
     en_diciembre,
     encinal,
+    href_en,
     pestana_del_pedido,
 )
+from compras.tests.ligar_en_facturas import consultas_al_abrir as _consultas
 from cuentas.acciones import Accion
 from cuentas.models import Cambio
 from obras.tests.utiles import con_rol, crear_usuario
@@ -35,7 +36,6 @@ from tests.envio import lo_que_manda
 
 pytestmark = pytest.mark.django_db
 
-PESTANA = "pedidos_por_facturar"
 LA_NOTA = "Abierto desde el pedido · no está por facturar"
 LOS_CUATRO = ["PE-98", "PE-412", "PE-500", "PE-1003"]
 
@@ -60,7 +60,6 @@ def _con(client, quien, e: Encinal, folio: str, **parametros) -> str:
 
 
 def _seguir(client, href: str) -> str:
-    href = href.replace("&amp;", "&")
     if href.startswith("?"):
         href = reverse("compras:facturas") + href
     respuesta = client.get(href)
@@ -79,10 +78,6 @@ def _folios(html: str) -> list[str]:
 
 def _renglon(html: str, folio: str) -> str:
     return elemento(_lista(html), f"[data-pedido-por-facturar={folio}]")
-
-
-def _href(renglon: str) -> str:
-    return re.search(r'href="([^"]*)"', renglon)[1]
 
 
 def _distinguidos(html: str) -> list[str]:
@@ -183,7 +178,7 @@ def test_con_el_pe412_en_la_direccion_queda_elegido_y_su_renglon_se_distingue(cl
 
 def test_cada_renglon_elige_su_pedido(client, e):
     html = _bandeja(client, e.tomas, e.encinal)
-    html = _seguir(client, _href(_renglon(html, "PE-1003")))
+    html = _seguir(client, href_en(_renglon(html, "PE-1003"), "[data-elegir]"))
     assert _folio_elegido(html) == "PE-1003"
     assert _distinguidos(html) == ["PE-1003"]
 
@@ -210,7 +205,7 @@ def test_un_pedido_que_no_esta_por_facturar_sale_arriba_elegido_con_su_nota(clie
 
 def test_al_elegir_otro_el_de_arriba_ya_no_sale(client, e):
     html = _con(client, e.tomas, e, "PE-415")
-    html = _seguir(client, _href(_renglon(html, "PE-98")))
+    html = _seguir(client, href_en(_renglon(html, "PE-98"), "[data-elegir]"))
     assert _folios(html) == LOS_CUATRO
     assert _folio_elegido(html) == "PE-98"
     assert LA_NOTA not in html
@@ -262,7 +257,7 @@ def test_un_pedido_que_no_hay_da_404(client, e, pedido):
 
 def test_elegir_otro_pedido_suelta_las_marcadas(client, e):
     html = _con(client, e.tomas, e, "PE-412", marcada=e["BV-2001"].pk)
-    href = _href(_renglon(html, "PE-1003"))
+    href = href_en(_renglon(html, "PE-1003"), "[data-elegir]")
     assert "marcada" not in href
     html = _seguir(client, href)
     assert _folio_elegido(html) == "PE-1003"
@@ -282,7 +277,7 @@ def test_cambiar_el_filtro_suelta_el_pedido_y_las_marcadas(client, e):
 def test_cambiar_de_empresa_o_de_pestana_suelta_el_pedido(client, e):
     html = _con(client, e.tomas, e, "PE-412")
     for marca in ("[data-empresa=IR]", f"[data-pestana={PESTANA}]"):
-        assert "pedido=" not in _href(elemento(html, marca))
+        assert "pedido=" not in href_en(html, marca)
 
 
 # El encabezado compacto.
@@ -313,7 +308,7 @@ def test_el_encabezado_del_pe412_a_tomas(client, e):
 def test_las_otras_ligadas_llevan_a_su_pedido_en_la_pestana(client, e):
     html = _con(client, e.tomas, e, "PE-412")
     otras = elemento(_encabezado(html), "[data-otras-ligadas]")
-    href = _href(elementos(otras, "[data-otra-ligada]")[1])
+    href = href_en(elementos(otras, "[data-otra-ligada]")[1], "[data-otra-ligada]")
     assert _folio_elegido(_seguir(client, href)) == "PE-1003"
 
 
@@ -403,17 +398,6 @@ def test_el_pe98_sin_ligadas_ni_recepciones(client, e):
 REBASA_LO_RECIBIDO = cuadre.TipoDeDiferencia.FACTURADO_SOBRE_RECIBIDO.label
 
 
-def _con_su_recepcion_devuelta_entera(e: Encinal) -> None:
-    """PE-433: «Válvula check 2 pulg», 10 pza a $500.00, recibidas y devueltas las 10. Lo
-    recibido neto vale $0.00, como en un pedido sin recepciones."""
-    e.pedido(
-        "PE-433",
-        e.torre_arce,
-        (Linea("Válvula check 2 pulg", "10", "pza", "500.00", recibido="10"),),
-    )
-    e.devolver_lo_recibido("PE-433")
-
-
 def _del_encabezado(html: str, marca: str) -> str | None:
     """El texto del renglón `marca` del encabezado, o None si no sale."""
     hallados = elementos(_encabezado(html), f"[{marca}]")
@@ -421,7 +405,7 @@ def _del_encabezado(html: str, marca: str) -> str | None:
 
 
 def test_sin_ligadas_lo_decide_la_existencia_de_recepciones_y_no_la_cifra(client, e):
-    _con_su_recepcion_devuelta_entera(e)
+    e.pe433_devuelto()
 
     con_recepcion = _con(client, e.tomas, e, "PE-433")
     sin_recepciones = _con(client, e.tomas, e, "PE-98")
@@ -438,7 +422,7 @@ def test_sin_ligadas_lo_decide_la_existencia_de_recepciones_y_no_la_cifra(client
 
 
 def test_con_la_recepcion_devuelta_entera_dice_el_renglon_contra_cero(client, e):
-    _con_su_recepcion_devuelta_entera(e)
+    e.pe433_devuelto()
     e.factura(
         "FD-755",
         en_diciembre(1),
@@ -636,16 +620,6 @@ def test_rosa_no_abre_la_bandeja(client, e):
 
 
 # Las consultas.
-
-
-def _consultas(client, quien, e: Encinal, **parametros) -> tuple[int, str]:
-    client.force_login(quien)
-    with CaptureQueriesContext(connection) as consultas:
-        respuesta = client.get(
-            reverse("compras:facturas"),
-            {"empresa": e.encinal.pk, "pestana": PESTANA, **parametros},
-        )
-    return len(consultas), respuesta.content.decode()
 
 
 def test_la_lista_en_un_numero_fijo_de_consultas(client, e):
