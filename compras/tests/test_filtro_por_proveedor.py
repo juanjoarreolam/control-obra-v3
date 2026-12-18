@@ -22,6 +22,7 @@ from cfdi.memoria import CANCELADO
 from compras import empresas, facturas
 from compras.models import CfdiRelacionado, Comprobante
 from compras.tests.cfdis import factura_por, uuid_de_la_factura
+from compras.tests.ligar_en_facturas import pestana_del_pedido
 from compras.tests.test_bandeja_de_facturas import _liga_del_menu, _texto
 from compras.tests.test_la_bandeja_de_cada_quien import (
     _cambiado,
@@ -480,11 +481,14 @@ def test_regresar_vuelve_a_las_que_no_son_de_pedido_con_el_filtro(client, g):
     assert _elegido(html) == "Aceros del Norte · 2 por ligar"
 
 
-def test_desligar_ya_no_vuelve_a_la_bandeja_sino_a_la_pantalla_del_pedido(client, g):
-    # «Ligadas» con el filtro enlaza a la pantalla del pedido, donde vive Desligar (#138).
+def test_desligar_vuelve_a_la_pestana_con_el_pedido_y_el_filtro(client, g):
+    # «Ligadas» con el filtro enlaza a su pedido en «Pedidos por facturar», con el filtro, donde
+    # vive Desligar (#138, #161).
     ligadas = _ver(client, g.lucia, g.alfa, g.cementos, pestana="ligadas")
-    pantalla = reverse("compras:ligar_facturas", args=[g.pedidos["ALF-1"].pk])
-    assert f'href="{pantalla}"' in elemento(ligadas, "[data-a-la-pantalla]")
+    pestana = pestana_del_pedido(
+        g.pedidos["ALF-1"], [("proveedor", g.cementos.pk)], ancla="detalle"
+    )
+    assert f'href="{pestana.replace("&", "&amp;")}"' in elemento(ligadas, "[data-a-la-pantalla]")
 
     html = _tras(
         client,
@@ -497,8 +501,9 @@ def test_desligar_ya_no_vuelve_a_la_bandeja_sino_a_la_pantalla_del_pedido(client
 
     assert _mensaje(html).startswith("Desligaste A102: ")
     assert _situacion(g.c["A102"]) == "por_ligar"
-    assert elemento(html, "[data-titulo]")  # en la pantalla del pedido, no en la bandeja
-    assert not elementos(html, "[data-pestana]")
+    # En la pestaña, con ALF-1 elegido y el filtro.
+    assert _texto(elemento(elemento(html, "[data-pedido-elegido]"), "[data-dato=folio]")) == "ALF-1"
+    assert _elegido(html).startswith(g.cementos.nombre)
 
 
 def test_revisar_el_estatus_vuelve_a_la_factura_con_el_filtro(client, g):

@@ -1,13 +1,13 @@
-"""Ligar las marcadas de un golpe desde «Ligar facturas al pedido» (ticket #137 de la spec #129):
+"""Ligar las marcadas de un golpe desde la barra de «Pedidos por facturar» (ticket #137 de la spec
+#129; ahí desde el ticket #161 de la spec #150):
 el mensaje de cómo quedó la falta por facturar, la misma hora para toda la tanda, todo o nada con
 el motivo de cada factura, la sustituta de una marcada, la que ya no está disponible, la huella de
 las cifras y quién liga. Los datos son los comunes del ticket (`compras.tests.ligar_varias`):
-salvo que la prueba diga otra cosa, Tomás abre la pantalla de PE-412, marca BV-1311, BV-1310 y
+salvo que la prueba diga otra cosa, Tomás abre la pestaña con PE-412, marca BV-1311, BV-1310 y
 BV-1312 y pulsa el botón de ligar. Lo de dos envíos a la vez está en
 `test_ligar_las_marcadas_a_la_vez.py`, y el doble envío en `test_ligar_las_marcadas_una_vez.py`."""
 
 import re
-from urllib.parse import urlencode
 
 import pytest
 from django.db import connection
@@ -17,6 +17,7 @@ from django.urls import reverse
 from cfdi import memoria
 from compras import cuadre, facturas, recepciones
 from compras.models import Comprobante, SituacionDeLaFactura
+from compras.tests.ligar_en_facturas import pedir_las_casillas, pestana_del_pedido
 from compras.tests.ligar_varias import dia, escenario, subir, uuid_de
 from compras.views_facturas import LAS_CIFRAS_CAMBIARON, LO_MARCADO_CAMBIO
 from cuentas.models import Cambio
@@ -37,7 +38,18 @@ def e():
 
 
 def _url(pedido) -> str:
+    """La dirección del envío de ligar, bajo el pedido: la misma desde el ticket #161."""
     return reverse("compras:ligar_facturas", args=[pedido.pk])
+
+
+def _en_la_pestana(pedido, *pks) -> str:
+    """«Pedidos por facturar» con `pedido` elegido y las facturas de `pks` marcadas."""
+    return pestana_del_pedido(pedido, [("marcada", pk) for pk in pks])
+
+
+def _de_vuelta(pedido) -> str:
+    """La pestaña a la que se vuelve tras ligar: el pedido elegido, sin selección."""
+    return pestana_del_pedido(pedido, ancla="detalle")
 
 
 BOTON = "[data-ligar-marcadas]"  # el de la suma: el único que liga
@@ -48,8 +60,8 @@ def _abierta(client, e, quien, pedido, *folios) -> dict[str, list[str]]:
     facturas de `folios` marcadas, al pulsar el botón de la suma (que sale con marcadas que se
     liguen): un envío listo, con su token, su huella y las marcadas con que se pintó el botón."""
     client.force_login(quien)
-    seleccion = urlencode([("marcada", e.facturas[f].pk) for f in folios])
-    return envio_al_abrir(client, f"{_url(pedido)}?{seleccion}", boton=BOTON if folios else None)
+    url = _en_la_pestana(pedido, *(e.facturas[f].pk for f in folios))
+    return envio_al_abrir(client, url, boton=BOTON if folios else None)
 
 
 def _marcar_tambien(envio: dict[str, list[str]], pk) -> None:
@@ -60,7 +72,7 @@ def _marcar_tambien(envio: dict[str, list[str]], pk) -> None:
 
 
 def _ligar(client, pedido, envio):
-    """Manda `envio` a la pantalla de ligar de `pedido` y sigue a donde lleve."""
+    """Manda `envio` a ligar las marcadas de `pedido` y sigue a donde lleve."""
     return client.post(_url(pedido), envio, follow=True)
 
 
@@ -68,8 +80,7 @@ def _boton(client, e, quien, pedido, *folios) -> str:
     """El texto del botón de ligar (#136) en la pantalla de `pedido` que abre `quien` con las
     facturas de `folios` marcadas: el que se pulsa. El mensaje después de ligar dice lo mismo."""
     client.force_login(quien)
-    seleccion = urlencode([("marcada", e.facturas[f].pk) for f in folios])
-    html = client.get(f"{_url(pedido)}?{seleccion}").content.decode()
+    html = client.get(_en_la_pestana(pedido, *(e.facturas[f].pk for f in folios))).content.decode()
     return texto(elemento(html, "[data-ligar-marcadas]"))
 
 
@@ -115,11 +126,6 @@ def _marcada(respuesta, factura) -> bool:
     return " checked" in etiqueta(_candidata(respuesta, factura), "[data-casilla]")
 
 
-def _leyenda(respuesta, factura) -> str:
-    """La leyenda «Con esta factura» (#135) de la fila de `factura`."""
-    return texto(elemento(_candidata(respuesta, factura), "[data-ajuste]"))
-
-
 def _pks(e, *folios) -> list[str]:
     """Los pk de las facturas de `folios`, como viajan en el formulario y en orden: el de las
     candidatas en la pantalla no importa aquí."""
@@ -138,8 +144,14 @@ def _marcadas_que_viajan(respuesta) -> list[str]:
 
 
 def _dato(respuesta, dato: str) -> str:
-    encabezado = elemento(respuesta.content.decode(), "[data-encabezado]")
-    return texto(elemento(encabezado, f"[data-dato={dato}]"))
+    """Una cifra del pedido elegido en la pestaña: `falta` (la falta por facturar), `recibido` o
+    `facturado` (lo ya facturado, en sus cifras: «Total … · Recibido … · Ya facturado …»)."""
+    html = elemento(respuesta.content.decode(), "[data-pedido-elegido]")
+    if dato == "falta":
+        return texto(elemento(html, "[data-dato=falta]")).removeprefix("Falta por facturar ")
+    cifras = texto(elemento(html, "[data-cifras]"))
+    rotulo = {"recibido": "Recibido", "facturado": "Ya facturado"}[dato]
+    return re.search(rf"{rotulo} (-?\$[\d,.]+)", cifras)[1]
 
 
 # Las marcadas se ligan juntas con un solo botón, y quien liga se queda en el pedido con el
@@ -153,7 +165,7 @@ def test_las_tres_quedan_ligadas_y_el_mensaje_dice_lo_que_falta_por_facturar(cli
 
     respuesta = _ligar(client, e.pe412, envio)
 
-    assert respuesta.redirect_chain == [(_url(e.pe412), 302)]
+    assert respuesta.redirect_chain == [(_de_vuelta(e.pe412), 302)]
     assert _ligadas_al(e, e.pe412, *LAS_TRES) == {f: (LIGADA, e.pe412.pk) for f in LAS_TRES}
     # Con el total de BV-1312 ($3,450.00) y no su importe con IVA saldría $2,350.00.
     assert _mensajes(respuesta) == [
@@ -221,7 +233,7 @@ def test_una_sola_en_la_banda_dice_igual(client, e):
 
     respuesta = _ligar(client, pe415, envio)
 
-    assert respuesta.redirect_chain == [(_url(pe415), 302)]
+    assert respuesta.redirect_chain == [(_de_vuelta(pe415), 302)]
     assert _mensajes(respuesta) == [("Ligaste 1 factura al PE-415: igual", "success")]
 
 
@@ -284,7 +296,7 @@ def test_la_tanda_queda_ligada_a_la_misma_hora_y_el_historial_va_por_fecha_de_em
 def test_las_ligadas_quedan_por_hora_de_ligar_y_dentro_de_la_tanda_por_fecha_de_emision(client, e):
     _ligar(client, e.pe412, _abierta(client, e, e.tomas, e.pe412, "BV-1310", "BV-1311"))
 
-    pantalla = client.get(_url(e.pe412)).content.decode()
+    pantalla = client.get(_en_la_pestana(e.pe412)).content.decode()
     ligadas = elementos(elemento(pantalla, "[data-ligadas]"), "[data-ligada]")
     assert [texto(elemento(f, "[data-folio]")) for f in ligadas] == [
         "BV-1300",
@@ -340,7 +352,10 @@ def test_una_cancelada_entre_pintar_y_ligar_no_deja_ligar_ninguna(client, e, sat
     assert _motivos(respuesta) == ["La factura BV-1312 está cancelada en el SAT: ya no se liga."]
     assert _marcada(respuesta, e.facturas["BV-1311"])
     assert _marcada(respuesta, e.facturas["BV-1310"])
-    assert sorted(_marcadas_que_viajan(respuesta)) == _pks(e, "BV-1311", "BV-1310")
+    # La pestaña la deja marcada, con su motivo en su renglón (ticket #156): se desmarca a mano.
+    assert _marcada(respuesta, e.facturas["BV-1312"])
+    assert elementos(_candidata(respuesta, e.facturas["BV-1312"]), "[data-ya-no-se-liga]")
+    assert sorted(_marcadas_que_viajan(respuesta)) == _pks(e, *LAS_TRES)
     assert _ligo() == []
     # Las ligadas de PE-412 no cambiaron.
     assert "las cifras cambiaron" not in respuesta.content.decode().lower()
@@ -413,13 +428,10 @@ def test_la_marcada_sustituida_trae_a_su_sustituta_sin_marcar_y_con_aviso(
     assert _motivos(respuesta) == [
         "La factura BV-1311 está sustituida por BV-1319: ya no se liga. Liga BV-1319 en su lugar."
     ]
-    sustituta = _candidata(respuesta, bv_1319)
-    assert texto(elemento(sustituta, "[data-sustituye]")) == "Sustituye a BV-1311, que marcaste."
+    # La sustituta sale entre las por ligar, sin marcar: el motivo dice que se ligue en su lugar.
     assert not _marcada(respuesta, bv_1319)
     assert _marcada(respuesta, e.facturas["BV-1310"])
     assert _marcada(respuesta, e.facturas["BV-1312"])
-    # Control: las otras candidatas no llevan el aviso.
-    assert not elementos(_candidata(respuesta, e.facturas["BV-1310"]), "[data-sustituye]")
 
 
 # Una factura que quien liga ya no puede ver, o que salió de la app, dice solo «ya no está
@@ -486,17 +498,14 @@ def test_desligar_y_ligar_lo_mismo_se_rechaza_aunque_lo_facturado_no_cambie(clie
 
 def test_cerrar_con_faltante_cambia_el_total_y_se_rechaza(client, e):
     envio = _abierta(client, e, e.tomas, e.pe412, *LAS_TRES)
-    bv_1310 = e.facturas["BV-1310"]
-    al_pintar = client.get(f"{_url(e.pe412)}?{urlencode([('marcada', bv_1310.pk)])}")
-    assert _leyenda(al_pintar, bv_1310) == "parcial: faltarían $10,440.00"
+    al_pintar = client.get(_en_la_pestana(e.pe412))
+    assert _dato(al_pintar, "falta") == "$17,400.00"
     recepciones.cerrar_con_faltante(e.renata, e.pe412, "No llegó lo demás")
 
     respuesta = _ligar(client, e.pe412, envio)
 
     assert _se_rechazo_por_las_cifras(e, respuesta)
     assert _dato(respuesta, "falta") == "$5,800.00"
-    # Todo se recalcula con la cifra nueva, también la leyenda.
-    assert _leyenda(respuesta, bv_1310) == "rebasa por $1,160.00"
 
 
 def test_un_egreso_que_empieza_a_restar_se_rechaza(client, e):
@@ -613,7 +622,7 @@ def test_quien_no_ve_el_pedido_recibe_404(client, e):
     # Control: en su obra, Ximena liga.
     pe416 = e.pedidos["PE-416"]
     respuesta = _ligar(client, pe416, _abierta(client, e, e.ximena, pe416, "BV-1316"))
-    assert respuesta.redirect_chain == [(_url(pe416), 302)]
+    assert respuesta.redirect_chain == [(_de_vuelta(pe416), 302)]
     assert _ligadas_al(e, pe416, "BV-1316") == {"BV-1316": (LIGADA, pe416.pk)}
 
 
@@ -674,29 +683,43 @@ def test_el_formulario_de_ligar_lleva_la_seleccion_la_huella_y_el_token(client, 
 
 
 def test_quien_ve_en_solo_lectura_no_recibe_el_formulario_de_ligar(client, e):
-    for quien in (e.paula, e.ines):
-        client.force_login(quien)
-        html = client.get(_url(e.pe412)).content.decode()
-        assert "data-seleccion" not in html
-        assert "enviar-una-vez" not in html
+    """En la pestaña, quien solo compara tiene casillas y su barra (ticket #155), sin el botón de
+    ligar ni el registro del doble envío."""
+    bv1311 = e.facturas["BV-1311"].pk
+    # Inés, administradora sin rol en la obra, solo compara.
+    client.force_login(e.ines)
+    respuesta = client.get(_en_la_pestana(e.pe412, bv1311))
+    assert respuesta.status_code == 200
+    html = respuesta.content.decode()
+    assert "data-ligar-marcadas" not in html
+    assert "enviar-una-vez" not in html
+    # Control: sí tiene su casilla, marcada, y su barra de quien solo compara.
+    casilla = etiqueta(elemento(html, f"[data-candidata={bv1311}]"), "[data-casilla]")
+    assert " checked" in casilla
+    barra = elemento(html, "[data-barra]")
+    assert texto(elemento(barra, "[data-solo-compara]")) == "Solo lectura: comparas, no ligas"
+    # Paula, que ve pagos y costos en la obra, no abre la bandeja: tampoco recibe el formulario.
+    client.force_login(e.paula)
+    assert client.get(_en_la_pestana(e.pe412, bv1311)).status_code == 403
     client.force_login(e.tomas)  # control
-    assert elementos(client.get(_url(e.pe412)).content.decode(), "[data-seleccion]")
+    html = client.get(_en_la_pestana(e.pe412, bv1311)).content.decode()
+    assert elementos(html, "[data-ligar-marcadas]")
+    assert "data-enviar-una-vez" in etiqueta(html, "[data-casillas]")
 
 
 # El botón de la suma es el único que liga, y liga solo el conjunto que decía.
 
 
 def _pantalla_con(client, e, *folios) -> str:
-    """La pantalla de PE-412 que abre Tomás con `folios` marcadas."""
+    """La pestaña con PE-412 elegido que abre Tomás con `folios` marcadas."""
     client.force_login(e.tomas)
-    seleccion = urlencode([("marcada", e.facturas[f].pk) for f in folios])
-    return client.get(f"{_url(e.pe412)}?{seleccion}").content.decode()
+    return client.get(_en_la_pestana(e.pe412, *(e.facturas[f].pk for f in folios))).content.decode()
 
 
 def test_el_boton_de_la_suma_envia_el_formulario_de_las_casillas_a_ligar(client, e):
     html = _pantalla_con(client, e, "BV-1311")
 
-    assert a_donde_envia(html, "[data-seleccion]", BOTON) == ("post", _url(e.pe412))
+    assert a_donde_envia(html, "[data-casillas]", BOTON) == ("post", _url(e.pe412))
 
 
 def test_el_primer_boton_del_formulario_el_de_enter_en_una_casilla_compara_y_no_liga(client, e):
@@ -704,10 +727,10 @@ def test_el_primer_boton_del_formulario_el_de_enter_en_una_casilla_compara_y_no_
     no se ve, antes del de ligar, y que manda a «Comparar las marcadas». En el navegador:
     `test_ligar_las_marcadas_en_navegador.py`."""
     html = _pantalla_con(client, e, "BV-1311")
-    botones = re.findall(r"<button\b[^>]*>", elemento(html, "[data-seleccion]"))
+    botones = re.findall(r"<button\b[^>]*>", elemento(html, "[data-casillas]"))
 
     assert "data-al-pulsar-enter" in botones[0] and " hidden" in botones[0]
-    assert a_donde_envia(html, "[data-seleccion]", "[data-al-pulsar-enter]") == (
+    assert a_donde_envia(html, "[data-casillas]", "[data-al-pulsar-enter]") == (
         "post",
         reverse("compras:comparar_las_marcadas", args=[e.pe412.pk]),
     )
@@ -719,9 +742,7 @@ def test_el_boton_lleva_las_marcadas_con_que_se_pinto(client, e):
     marcadas en ese momento, como van en la pantalla."""
     bv1311 = e.facturas["BV-1311"]
     pantalla = _pantalla_con(client, e, "BV-1310", "BV-1311")
-    parcial = client.get(
-        reverse("compras:marcadas_al_ligar", args=[e.pe412.pk]), {"marcada": [bv1311.pk]}
-    ).content.decode()
+    parcial = pedir_las_casillas(client, e.tomas, e.pe412, [bv1311.pk]).content.decode()
 
     al_ligar = como_datos(lo_que_manda(pantalla, PROTEGIDO, BOTON))
     assert sorted(al_ligar["marcada"]) == _pks(e, "BV-1311", "BV-1310")

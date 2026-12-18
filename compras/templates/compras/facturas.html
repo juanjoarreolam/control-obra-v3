@@ -1,7 +1,9 @@
 {% extends "base.html" %}
-{% load cantidades de_la_pantalla %}
+{% load cantidades de_la_pantalla static %}
 
 {% block titulo %}Facturas · Control de Obra{% endblock %}
+
+{% block mensajes %}{% if not pedido_elegido %}{{ block.super }}{% endif %}{% endblock %}
 
 {% block contenido %}
   <header class="cabecera">
@@ -52,35 +54,17 @@
     </div>
 
     {% if pestana.de_pedidos %}
-      {% comment %}«Pedidos por facturar» (ticket #141): pedidos, no comprobantes (`bandeja.pedidos_por_facturar`). La falta por facturar llega solo a quien ve costos en la obra del pedido.{% endcomment %}
-      {% if pedidos_por_facturar %}
-        <section class="seccion" aria-labelledby="pedidos-por-facturar" data-pedidos-por-facturar>
-          <div class="seccion__cab">
-            <h2 id="pedidos-por-facturar">Pedidos por facturar <span class="seccion__cuenta">{{ pedidos_por_facturar|length }}</span></h2>
-          </div>
-          <div class="tabla tabla--apilada">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Pedido</th>
-                  <th scope="col">Obra</th>
-                  {% if con_la_falta %}<th scope="col" class="numero">Falta por facturar</th>{% endif %}
-                  <th scope="col">Candidatas</th>
-                </tr>
-              </thead>
-              <tbody>
-                {% for r in pedidos_por_facturar %}
-                  <tr data-pedido-por-facturar="{{ r.pedido.folio }}">
-                    <td><a class="folio" href="{% url 'compras:ligar_facturas' r.pedido.pk %}" data-ligar-facturas>{{ r.pedido.folio }}</a></td>
-                    <td data-etiqueta="Obra" data-obra>{{ r.pedido.obra }}</td>
-                    {% if con_la_falta %}<td data-etiqueta="Falta por facturar" class="numero" data-falta>{% if r.falta_por_facturar is not None %}{{ r.falta_por_facturar|pesos }}{% else %}<span class="tenue">—</span>{% endif %}</td>{% endif %}
-                    <td data-etiqueta="Candidatas" data-candidatas>{{ r.se_parecen }} {% if r.se_parecen == 1 %}se parece{% else %}se parecen{% endif %} · {{ r.candidatas }} candidata{{ r.candidatas|pluralize }}</td>
-                  </tr>
-                {% endfor %}
-              </tbody>
-            </table>
-          </div>
-        </section>
+      {% comment %}«Pedidos por facturar» en dos columnas (ticket #152): la lista de pedidos (`bandeja.pedidos_por_facturar`, por el número del folio), cada renglón con su proveedor, su falta por facturar (solo a quien ve costos en la obra del pedido), su folio y su obra, y el pedido elegido (`?pedido=`; sin él, el primero), con su lado derecho (`views_facturas._lado_derecho`). Uno que no está en la lista va arriba de ella, elegido, con su nota. Las ligas de la lista, del selector de empresa y del filtro no llevan la selección: elegir otro pedido la suelta. Por debajo de 64rem, la lista va arriba y el pedido elegido debajo.{% endcomment %}
+      {% if pedido_elegido %}
+        {% comment %}htmx, solo con un pedido elegido: lo usa la barra de lo marcado (ticket #155).{% endcomment %}
+        <script src="{% static 'js/htmx-2.0.11.min.js' %}" defer></script>
+        <div class="bandeja__dos">
+          <ul class="bandeja__lista" aria-label="{{ pestana.texto }}" data-pedidos-por-facturar>
+            {% if fuera_de_la_lista %}{% include "compras/_pedido_por_facturar.html" with r=fuera_de_la_lista fuera=True %}{% endif %}
+            {% for r in pedidos_por_facturar %}{% include "compras/_pedido_por_facturar.html" with fuera=False %}{% endfor %}
+          </ul>
+          {% include "compras/_pedido_elegido.html" %}
+        </div>
       {% else %}
         <div class="vacio" data-vacio><strong>Nada aquí.</strong></div>
       {% endif %}
@@ -167,7 +151,7 @@
 
             {% if f.pedido_id %}
               <p class="bandeja__decision" data-ligada>{% if abre_el_pedido %}Ligada al pedido <a class="folio" href="{% url 'compras:pedido' f.pedido_id %}">{{ f.pedido.folio }}</a> · {{ f.pedido.obra }}{% else %}Ligada a un pedido de otra obra{% endif %} · {{ f.decidida_por }} · {{ f.decidida_en|date:"j M Y, H:i" }}</p>
-              {% if abre_la_pantalla %}<p class="bandeja__decision"><a href="{% url 'compras:ligar_facturas' f.pedido_id %}" data-a-la-pantalla>Ver sus facturas en «Ligar facturas al pedido»</a></p>{% endif %}
+              {% if ligada_en_la_pestana %}<p class="bandeja__decision"><a href="{{ ligada_en_la_pestana }}" data-a-la-pantalla>Ver sus facturas en «Pedidos por facturar»</a></p>{% endif %}
             {% elif f.situacion == "no_es_de_pedido" %}
               <p class="bandeja__decision" data-marcada>Marcada como «no es de pedido» · {{ f.decidida_por }} · {{ f.decidida_en|date:"j M Y, H:i" }}</p>
             {% endif %}
@@ -213,20 +197,18 @@
                           <th scope="col">Estado</th>
                           <th scope="col" class="numero">Total</th>
                           <th scope="col" class="numero">Ya facturado</th>
-                          <th scope="col" class="numero">Falta facturar</th>
-                          <th scope="col">Con esta factura</th>
+                          <th scope="col" class="numero">Falta por facturar</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {% for p in propuestos.pedidos %}
+                        {% for p, a_la_pestana in a_la_pestana %}
                           <tr data-propuesto>
-                            <td><a class="folio" href="{% url 'compras:ligar_facturas' p.pedido.pk %}?marcada={{ f.pk }}&amp;desplegada={{ f.pk }}&amp;resaltada={{ f.pk }}#candidata-{{ f.pk }}" data-a-ligar>{{ p.pedido.folio }}</a></td>
+                            <td><a class="folio" href="{{ a_la_pestana }}" data-a-ligar>{{ p.pedido.folio }}</a></td>
                             <td data-etiqueta="Obra">{{ p.pedido.obra }}</td>
                             <td data-etiqueta="Estado">{{ p.pedido.get_estado_display }}</td>
-                            <td data-etiqueta="Total" class="numero">${{ p.total|floatformat:"2g" }}</td>
-                            <td data-etiqueta="Ya facturado" class="numero">${{ p.ya_facturado|floatformat:"2g" }}</td>
-                            <td data-etiqueta="Falta facturar" class="numero" data-falta-facturar><strong>{{ p.falta_facturar|pesos }}</strong></td>
-                            <td data-etiqueta="Con esta factura" class="bandeja__ajuste bandeja__ajuste--{{ p.como }}" data-con-esta-factura>{% if p.con_esta %}{{ p.con_esta.leyenda_de_la_tabla }}{% else %}en {{ f.moneda }}: no se compara{% endif %}</td>
+                            <td data-etiqueta="Total" class="numero" data-total>${{ p.total|floatformat:"2g" }}</td>
+                            <td data-etiqueta="Ya facturado" class="numero" data-ya-facturado>${{ p.ya_facturado|floatformat:"2g" }}</td>
+                            <td data-etiqueta="Falta por facturar" class="numero" data-falta-facturar><strong>{{ p.falta_facturar|pesos }}</strong></td>
                           </tr>
                         {% endfor %}
                       </tbody>

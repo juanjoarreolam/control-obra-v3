@@ -1,6 +1,7 @@
 """«Por ligar» deja de ligar (ticket #146 de la spec #129): el detalle de una factura ya no liga, y
-su tabla «Pedidos a {proveedor}» enlaza a la pantalla «Ligar facturas al pedido» de cada pedido, con
-la factura marcada, desplegada, resaltada y con un ancla en su fila.
+su tabla «Pedidos a {proveedor}» enlaza a cada pedido, con la factura marcada, desplegada, resaltada
+y con un ancla en su fila. Desde el ticket #160 de la spec #150, el enlace lleva a la pestaña
+«Pedidos por facturar» con el pedido elegido, y la tabla va por folio y sin «Con esta factura».
 
 Los datos son los del ticket: Constructora Encinal, las obras Torre Arce, Casa Olmo y Plaza
 Ciprés, y los pedidos PE-421, PE-412, PE-415, PE-418, PE-419 y PE-425 a Materiales del Bajío.
@@ -127,12 +128,6 @@ def _orden(html: str) -> list[str]:
     return [texto(f).split()[0] for f in _filas(html)]
 
 
-def _leyendas(html: str) -> dict[str, str]:
-    return {
-        texto(f).split()[0]: texto(elemento(f, "[data-con-esta-factura]")) for f in _filas(html)
-    }
-
-
 def _enlace(html: str, folio: str) -> str:
     """El destino del enlace del pedido `folio` en la tabla."""
     fila = next(f for f in _filas(html) if texto(f).split()[0] == folio)
@@ -176,10 +171,10 @@ def test_la_direccion_del_ligar_viejo_ya_no_existe(client, d):
     assert (bv_1340.situacion, bv_1340.pedido_id) == (POR_LIGAR, None)
 
 
-# La tabla «Pedidos a {proveedor}» conserva sus columnas, su leyenda y sus avisos.
+# La tabla «Pedidos a {proveedor}»: sus columnas, sin «Con esta factura», y sus avisos.
 
 
-def test_la_tabla_conserva_sus_columnas(client, d):
+def test_la_tabla_conserva_sus_columnas_sin_con_esta_factura(client, d):
     html = _por_ligar(client, d, "BV-1340")
 
     assert columnas(_tabla(html)) == [
@@ -188,21 +183,8 @@ def test_la_tabla_conserva_sus_columnas(client, d):
         "Estado",
         "Total",
         "Ya facturado",
-        "Falta facturar",
-        "Con esta factura",
+        "Falta por facturar",
     ]
-
-
-def test_la_tabla_conserva_su_leyenda(client, d):
-    html = _por_ligar(client, d, "BV-1340")
-
-    assert _leyendas(html) == {
-        "PE-415": "igual a lo que falta por facturar",
-        "PE-412": "parcial: faltarían $5,800.00 por facturar",
-        "PE-418": "rebasa por $5,800.00",
-        "PE-419": "rebasa por $5,800.00",
-        "PE-421": "rebasa por $5,799.00",
-    }
 
 
 def test_la_tabla_avisa_de_los_pedidos_en_obras_que_no_ve(client, d):
@@ -216,56 +198,40 @@ def test_la_tabla_avisa_de_los_pedidos_en_obras_que_no_ve(client, d):
     assert "PE-415" in _orden(html)  # control
 
 
-def test_en_otra_moneda_ningun_pedido_se_compara(client, d):
+def test_en_otra_moneda_salen_los_mismos_pedidos_sin_compararse(client, d):
     html = _por_ligar(client, d, "BV-1342")
 
-    leyendas = _leyendas(html)
-    assert len(leyendas) == 5
-    assert set(leyendas.values()) == {"en USD: no se compara"}
+    assert _orden(html) == ["PE-412", "PE-415", "PE-418", "PE-419", "PE-421"]
+    assert "no se compara" not in texto(_tabla(html))
 
 
-# El orden: por la diferencia sin signo y, entre dos que dan lo mismo, el más antiguo primero.
+# El orden: por el número del folio, sea cual sea la factura (ni su cercanía ni la antigüedad del
+# pedido: PE-421 es el más antiguo).
 
 
-def test_entre_los_que_empatan_va_primero_el_mas_antiguo(client, d):
-    html = _por_ligar(client, d, "BV-1340")
+@pytest.mark.parametrize("folio", ["BV-1340", "BV-1341"])
+def test_va_por_el_numero_del_folio(client, d, folio):
+    html = _por_ligar(client, d, folio)
 
-    assert _orden(html) == ["PE-415", "PE-421", "PE-412", "PE-418", "PE-419"]
-
-
-def test_un_peso_de_diferencia_va_despues_aunque_sea_el_mas_antiguo(client, d):
-    html = _por_ligar(client, d, "BV-1341")
-
-    assert _orden(html) == ["PE-418", "PE-419", "PE-421", "PE-415", "PE-412"]
-    leyendas = _leyendas(html)
-    assert [leyendas[p] for p in ("PE-418", "PE-419", "PE-421")] == [
-        "igual a lo que falta por facturar"
-    ] * 3
-    assert leyendas["PE-415"] == "parcial: faltarían $5,800.00 por facturar"
-    assert leyendas["PE-412"] == "parcial: faltarían $11,600.00 por facturar"
+    assert _orden(html) == ["PE-412", "PE-415", "PE-418", "PE-419", "PE-421"]
 
 
-def test_en_otra_moneda_van_del_mas_antiguo_al_mas_reciente(client, d):
-    html = _por_ligar(client, d, "BV-1342")
-
-    assert _orden(html) == ["PE-421", "PE-412", "PE-415", "PE-418", "PE-419"]
-
-
-# Cada pedido enlaza a su pantalla de ligar con la factura marcada; seguir el enlace no liga.
+# Cada pedido enlaza a la pestaña con él elegido y la factura marcada; seguir el enlace no liga.
 
 
 def _candidata(html: str, factura) -> str:
     return elemento(html, f'[data-candidata="{factura.pk}"]')
 
 
-def test_el_enlace_abre_la_pantalla_con_la_factura_marcada_desplegada_y_resaltada(client, d):
+def test_el_enlace_abre_la_pestana_con_la_factura_marcada_desplegada_y_resaltada(client, d):
     bv_1340, bv_1343 = d["BV-1340"], d["BV-1343"]
     enlace = _enlace(_por_ligar(client, d, "BV-1340"), "PE-415")
 
     direccion = urlsplit(enlace)
-    assert direccion.path == reverse("compras:ligar_facturas", args=[d.pedido("PE-415").pk])
+    assert direccion.path == reverse("compras:facturas")
+    assert parse_qs(direccion.query)["pedido"] == [str(d.pedido("PE-415").pk)]
     assert direccion.fragment == f"candidata-{bv_1340.pk}"
-    html = client.get(enlace).content.decode()
+    html = elemento(client.get(enlace).content.decode(), "[data-pedido-elegido]")
 
     fila = _candidata(html, bv_1340)
     assert f'id="candidata-{bv_1340.pk}"' in fila
@@ -279,13 +245,13 @@ def test_el_enlace_abre_la_pantalla_con_la_factura_marcada_desplegada_y_resaltad
     assert "data-resaltada" not in vecina.split(">", 1)[0]
 
 
-def test_el_enlace_de_cada_pedido_abre_su_propia_pantalla(client, d):
+def test_el_enlace_de_cada_pedido_lo_elige_en_la_pestana(client, d):
     html = _por_ligar(client, d, "BV-1340")
     enlace = _enlace(html, "PE-412")
 
-    assert urlsplit(enlace).path == reverse("compras:ligar_facturas", args=[d.pedido("PE-412").pk])
+    assert parse_qs(urlsplit(enlace).query)["pedido"] == [str(d.pedido("PE-412").pk)]
     assert _enlace(html, "PE-415") != enlace  # control
-    pantalla = client.get(enlace).content.decode()
+    pantalla = elemento(client.get(enlace).content.decode(), "[data-pedido-elegido]")
     assert " checked" in elemento(_candidata(pantalla, d["BV-1340"]), "[data-casilla]")
     assert parse_qs(urlsplit(enlace).query)["marcada"] == [str(d["BV-1340"].pk)]
 

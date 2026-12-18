@@ -1,8 +1,9 @@
-"""«Revisar estatus de las marcadas» en la pantalla «Ligar facturas al pedido» (ticket #139 de
-la spec #129): consulta al SAT las marcadas con su cadena de sustituciones y, después, los egresos
-que empezarían a restar con cada una sola o con todas juntas (`cuadre.como_quedarian`), con los
-que los siguen en su cadena; nada más. Con los límites de hoy, sin el turno de los trabajos
-pesados, y de vuelta a la pantalla con la selección. Los datos son los del ticket."""
+"""«Revisar estatus de las marcadas» en la barra de «Pedidos por facturar» (ticket #139 de la spec
+#129; ahí desde el ticket #161 de la spec #150): consulta al SAT las marcadas con su cadena de
+sustituciones y, después, los egresos que empezarían a restar con cada una sola o con todas juntas
+(`cuadre.como_quedarian`), con los que los siguen en su cadena; nada más. Con los límites de hoy,
+sin el turno de los trabajos pesados, y de vuelta a la pestaña con la selección. Los datos son los
+del ticket."""
 
 import datetime
 import re
@@ -20,6 +21,7 @@ from cfdi.memoria import CANCELADO
 from compras import cuadre, empresas, facturas, proveedores
 from compras.models import Comprobante, Proveedor, SituacionDeLaFactura, TipoDeComprobante
 from compras.tests.ligar_al_pedido import CANCELADA, LIGADA, SIN_CONSULTAR, VIGENTE, Escenario, dia
+from compras.tests.ligar_en_facturas import pestana_del_pedido
 from cuentas.acciones import Accion
 from cuentas.tests.montos import MENOS
 from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
@@ -96,9 +98,10 @@ def d(sat_en_memoria):
 
 
 def _pantalla(pedido, **seleccion) -> str:
+    """«Pedidos por facturar» con `pedido` elegido y esta selección (`marcada=[…]`,
+    `desplegada=[…]`): desde el ticket #161, ahí se revisa el estatus de las marcadas."""
     pares = [(clave, f.pk) for clave, facturas in seleccion.items() for f in facturas]
-    url = reverse("compras:ligar_facturas", args=[pedido.pk])
-    return url + ("?" + "&".join(f"{c}={v}" for c, v in pares) if pares else "")
+    return pestana_del_pedido(pedido, pares)
 
 
 def _revisar(
@@ -110,7 +113,7 @@ def _revisar(
     desplegadas=("BV-1316",),
     follow=False,
 ):
-    """Pulsa «Revisar estatus de las marcadas» en la pantalla de PE-412 con esta selección."""
+    """Pulsa «Revisar estatus de las marcadas» en la pestaña con PE-412 y esta selección."""
     client.force_login(quien)
     return client.post(
         reverse("compras:revisar_estatus_de_las_marcadas", args=[d.pe412.pk]),
@@ -244,13 +247,14 @@ def test_no_espera_el_turno_de_los_trabajos_pesados(client, d, sat_en_memoria, m
 # Después de consultar, la pantalla vuelve con la selección.
 
 
-def test_vuelve_a_la_pantalla_con_las_marcadas_y_las_desplegadas(client, d):
+def test_vuelve_a_la_pestana_con_las_marcadas_y_las_desplegadas(client, d):
     respuesta = _revisar(client, d.tomas, d)
 
     assert respuesta.status_code == 302
     destino = urlsplit(respuesta["Location"])
-    assert destino.path == reverse("compras:ligar_facturas", args=[d.pe412.pk])
+    assert destino.path == reverse("compras:facturas")
     seleccion = parse_qs(destino.query)
+    assert seleccion["pedido"] == [str(d.pe412.pk)]
     assert sorted(seleccion["marcada"]) == sorted(
         str(d[f].pk) for f in ("BV-1310", "BV-1311", "BV-1312")
     )
@@ -263,7 +267,7 @@ def test_vuelve_a_la_pantalla_con_las_marcadas_y_las_desplegadas(client, d):
 
 
 def _candidata(html: str, d, folio: str) -> str:
-    return elemento(elemento(html, "[data-candidatas]"), f"[data-candidata={d[folio].pk}]")
+    return elemento(elemento(html, "[data-facturas-por-ligar]"), f"[data-candidata={d[folio].pk}]")
 
 
 def _marcada(html: str, d, folio: str) -> bool:
@@ -272,8 +276,8 @@ def _marcada(html: str, d, folio: str) -> bool:
 
 def _orden(html: str) -> list[int]:
     return [
-        int(re.match(r'<li data-candidata="(\d+)"', c)[1])
-        for c in elementos(elemento(html, "[data-candidatas]"), "[data-candidata]")
+        int(re.search(r'data-candidata="(\d+)"', c)[1])
+        for c in elementos(elemento(html, "[data-facturas-por-ligar]"), "[data-candidata]")
     ]
 
 
@@ -296,12 +300,9 @@ def test_la_marcada_que_sale_cancelada_se_queda_marcada_con_su_motivo(client, d,
         texto(elemento(bv_1312, "[data-ya-no-se-liga]"))
         == "La factura BV-1312 está cancelada en el SAT: ya no se liga."
     )
-    # Sin la leyenda de cómo quedaría si se ligara: dice por qué no se liga.
-    assert "data-con-esta-factura" not in bv_1312
     for folio in ("BV-1310", "BV-1311"):  # control
         assert _marcada(html, d, folio), folio
         assert "data-ya-no-se-liga" not in _candidata(html, d, folio), folio
-        assert "data-con-esta-factura" in _candidata(html, d, folio), folio
 
 
 def test_la_marcada_que_sale_cancelada_no_entra_a_la_suma_ni_al_boton(client, d, sat_en_memoria):
@@ -310,12 +311,12 @@ def test_la_marcada_que_sale_cancelada_no_entra_a_la_suma_ni_al_boton(client, d,
     a BV-1311 y a BV-1312: con BV-1312 fuera ya no empieza a restar."""
     client.force_login(d.tomas)
     las_tres = [d[f] for f in ("BV-1310", "BV-1311", "BV-1312")]
-    antes = elemento(_html(client.get(_pantalla(d.pe412, marcada=las_tres))), "[data-lo-marcado]")
+    antes = elemento(_html(client.get(_pantalla(d.pe412, marcada=las_tres))), "[data-barra]")
     sat_en_memoria.responder(d["BV-1312"].uuid, CANCELADO)
 
     html = _html(_revisar(client, d.tomas, d, follow=True))
 
-    lo_marcado = elemento(html, "[data-lo-marcado]")
+    lo_marcado = elemento(html, "[data-barra]")
     assert _marcada(html, d, "BV-1312")
     assert texto(elemento(lo_marcado, "[data-renglon=falta]")) == "falta por facturar $6,380.00"
     assert texto(elemento(lo_marcado, "[data-renglon=egresos]")) == (
@@ -341,9 +342,9 @@ def test_la_marcada_que_ya_estaba_cancelada_al_pulsar_sigue_marcada_y_se_vuelve_
     )
 
     # BV-1305, cancelada y sin marcar, no es candidata: no vuelve (control).
-    assert parse_qs(urlsplit(respuesta["Location"]).query) == {
-        "marcada": [str(d["BV-1310"].pk), str(d["BV-1312"].pk)]
-    }
+    vuelve = parse_qs(urlsplit(respuesta["Location"]).query)
+    assert vuelve["marcada"] == [str(d["BV-1310"].pk), str(d["BV-1312"].pk)]
+    assert "desplegada" not in vuelve
     assert "BV-1312" in _preguntados(sat_en_memoria, d)
     html = _html(client.get(respuesta["Location"]))
     assert _marcada(html, d, "BV-1312")
@@ -419,9 +420,9 @@ def test_la_marcada_que_sale_cancelada_cambia_las_cifras(client, d, sat_en_memor
     assert CIFRAS_CAMBIARON in mensajes(html)
 
 
-def _leyenda(html: str, d, folio: str) -> str:
-    """La leyenda «Con esta factura» (#135) de la fila de `folio`."""
-    return texto(elemento(_candidata(html, d, folio), "[data-ajuste]"))
+def _egresos_de_la_barra(html: str) -> str:
+    """El renglón de la barra con los egresos que empezarían a restar al ligar las marcadas."""
+    return texto(elemento(elemento(html, "[data-barra]"), "[data-renglon=egresos]"))
 
 
 def test_el_egreso_que_sale_cancelado_cambia_las_cifras_y_ya_no_empieza_a_restar(
@@ -433,15 +434,16 @@ def test_el_egreso_que_sale_cancelado_cambia_las_cifras_y_ya_no_empieza_a_restar
     client.force_login(d.tomas)
     seleccion = {"marcada": [d[f] for f in ("BV-1310", "BV-1311", "BV-1312")]}
     al_pintar = _html(client.get(_pantalla(d.pe412, **seleccion, desplegada=[d["BV-1316"]])))
-    # $17,400.00 - $6,960.00 + $580.00, con NC-21 restando.
-    assert _leyenda(al_pintar, d, "BV-1310") == "parcial: faltarían $11,020.00"
+    assert "NC-21" in _egresos_de_la_barra(al_pintar)
     sat_en_memoria.responder(d["NC-21"].uuid, CANCELADO)
 
     html = _html(_revisar(client, d.tomas, d, follow=True))
 
     assert CIFRAS_CAMBIARON in mensajes(html)
     assert cuadre.como_quedaria(d.pe412, mas=[bv_1310]).empiezan_a_restar == []
-    assert _leyenda(html, d, "BV-1310") == "parcial: faltarían $10,440.00"
+    # La barra se recalcula: NC-21 ya no empieza a restar; NC-22 sí (control).
+    assert "NC-21" not in _egresos_de_la_barra(html)
+    assert "NC-22" in _egresos_de_la_barra(html)
 
 
 def test_si_todos_siguen_vigentes_no_lo_dice(client, d):
@@ -465,14 +467,24 @@ def test_la_que_pasa_de_sin_consultar_a_vigente_no_cambia_las_cifras(client, sat
 
 
 def test_solo_quien_liga_tiene_el_boton(client, d):
+    """En la barra de las marcadas, que quien solo compara también tiene (ticket #155)."""
+    marcada = {"marcada": [d["BV-1310"]]}
     client.force_login(d.tomas)
-    tomas = _html(client.get(_pantalla(d.pe412)))
-    boton = elemento(elemento(tomas, "[data-candidatas]"), "[data-revisar-marcadas]")
-    assert texto(boton) == "Revisar estatus de las marcadas"
+    tomas = _html(client.get(_pantalla(d.pe412, **marcada)))
+    boton = elemento(elemento(tomas, "[data-barra]"), "[data-revisar-marcadas]")
+    assert texto(boton) == "Revisar estatus"
 
-    for quien in (d.paula, d.ines):
-        client.force_login(quien)
-        assert "data-revisar-marcadas" not in _html(client.get(_pantalla(d.pe412)))
+    # Inés, administradora sin rol en la obra, solo compara: tiene la barra, sin el botón.
+    client.force_login(d.ines)
+    html = _html(client.get(_pantalla(d.pe412, **marcada)))
+    assert "data-revisar-marcadas" not in html
+    # Control: su barra sí sale, de quien solo compara, con «Ver comparación».
+    barra = elemento(html, "[data-barra]")
+    assert texto(elemento(barra, "[data-solo-compara]")) == "Solo lectura: comparas, no ligas"
+    assert elementos(barra, "[data-ver-comparacion]")
+    # Paula, que ve pagos y costos en la obra, no abre la bandeja: ni la pestaña ni el botón.
+    client.force_login(d.paula)
+    assert client.get(_pantalla(d.pe412, **marcada)).status_code == 403
 
 
 @pytest.mark.parametrize("quien", ["paula", "ines"])
@@ -507,10 +519,11 @@ def test_el_boton_envia_las_casillas_con_su_token_contra_la_falsificacion(d, sat
     dice el botón: por GET, la vista contesta 405."""
     navegador = Client(enforce_csrf_checks=True)
     navegador.force_login(d.tomas)
-    html = _html(navegador.get(_pantalla(d.pe412, desplegada=[d["BV-1316"]])))
-    formulario = elemento(html, "[data-seleccion]")
+    seleccion = {"marcada": [d["BV-1316"]], "desplegada": [d["BV-1316"]]}
+    html = _html(navegador.get(_pantalla(d.pe412, **seleccion)))
+    formulario = elemento(html, "[data-casillas]")
     token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', formulario)[1]
-    metodo, direccion = a_donde_envia(html, "[data-seleccion]", "[data-revisar-marcadas]")
+    metodo, direccion = a_donde_envia(html, "[data-casillas]", "[data-revisar-marcadas]")
 
     respuesta = getattr(navegador, metodo)(
         direccion,
@@ -533,23 +546,6 @@ def test_por_get_no_se_consulta_nada(client, d, sat_en_memoria):
 
     assert client.get(revisar, {"marcada": [d["BV-1316"].pk]}).status_code == 405
     assert sat_en_memoria.expresiones == []
-
-
-def test_vuelve_con_todas_las_lineas_a_la_vista_si_asi_estaban(client, d):
-    """Con «Ver las N líneas del pedido» abierto, el formulario de las casillas lleva
-    `lineas=todas`, y la revisión vuelve con él en la dirección."""
-    client.force_login(d.tomas)
-    revisar = reverse("compras:revisar_estatus_de_las_marcadas", args=[d.pe412.pk])
-    marcada = {"marcada": [d["BV-1310"].pk]}
-
-    con_todas = client.post(revisar, marcada | {"lineas": "todas"})
-    sin_todas = client.post(revisar, marcada)
-
-    assert parse_qs(urlsplit(con_todas["Location"]).query) == {
-        "marcada": [str(d["BV-1310"].pk)],
-        "lineas": ["todas"],
-    }
-    assert parse_qs(urlsplit(sin_todas["Location"]).query) == {"marcada": [str(d["BV-1310"].pk)]}
 
 
 def test_la_marcada_sustituida_tambien_se_queda_con_su_motivo(client, d):

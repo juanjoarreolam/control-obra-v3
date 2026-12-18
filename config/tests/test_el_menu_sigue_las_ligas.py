@@ -557,9 +557,11 @@ def test_cada_ruta_que_una_liga_lista_existe_y_esta_en_una_sola(listas):
     firmantes = ("Firmantes", "cobro:todos_los_firmantes", navegacion.TAMBIEN_DE_FIRMANTES)
     assert firmantes in listas
     # Control: las 59 rutas de la tabla de la spec, la firma de autorización de una obra (spec
-    # #28), la empresa y los días de crédito de un contrato con contratista (spec #35) y «Ligar
-    # facturas al pedido» (spec #129). Una ruta
-    # que entra o sale cambia la cuenta; la que entra lleva su prueba por pantalla
+    # #28) y la empresa y los días de crédito de un contrato con contratista (spec #35); «Ligar
+    # facturas al pedido» (spec #129) salió de «Pedidos» con el ticket #161 y es de «Facturas», de
+    # General: su dirección lleva a la pestaña «Pedidos por facturar» y en ella se pinta el
+    # rechazo de ligar (`compras/tests/test_ligar_desde_la_barra.py`). Una ruta que entra o sale
+    # cambia la cuenta; la que entra lleva su prueba por pantalla
     # (`test_la_liga_de_cada_registro.py`) si sus migas no nombran la liga y la guarda del
     # recorrido no la alcanza.
     assert sum(len(rutas) for _, _, rutas in listas) == 62

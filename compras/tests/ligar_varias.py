@@ -1,5 +1,5 @@
-"""Los datos comunes del ticket #137 de la spec #129: ligar las marcadas de un golpe desde la
-pantalla «Ligar facturas al pedido».
+"""Los datos comunes del ticket #137 de la spec #129: ligar las marcadas de un golpe (desde el
+ticket #161 de la spec #150, en el pedido elegido de «Pedidos por facturar»).
 
     escenario() -> Escenario    # Constructora Encinal, sus obras, proveedores, pedidos y facturas
     subir(e, folio, subtotal, iva, emitida, *, sustituye=()) -> Comprobante  # por `facturas.subir`

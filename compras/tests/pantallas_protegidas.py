@@ -6,8 +6,9 @@ Los pagos de un pedido pintan su formulario con la plantilla común de formulari
 (`_formulario.html`), que lleva la marca solo cuando se la pide su parámetro (`enviar_una_vez`):
 por eso la declaran también.
 
-«Ligar facturas al pedido» lleva el formulario de ligar solo a quien liga y con candidatas: se
-declara abierta y pintada otra vez tras un rechazo, con el mismo token."""
+La bandeja de facturas («Pedidos por facturar» con un pedido elegido, ticket #156 de la spec #150)
+lleva el formulario de ligar en sus casillas, solo a quien liga: se declara abierta y pintada otra
+vez tras un rechazo, con el mismo token."""
 
 from decimal import Decimal as D
 
@@ -15,7 +16,7 @@ from django.urls import reverse
 
 from compras import cotizaciones, proveedores, requisiciones
 from compras.cotizaciones import Precio
-from compras.tests.ligar_varias import escenario
+from compras.tests.ligar_en_facturas import encinal, pestana_del_pedido
 from compras.tests.utiles import (
     arboleda,
     constructora_robledo,
@@ -105,28 +106,27 @@ def _recibir(request):
     return client.get(reverse("compras:recibir", args=[pedido.pk]))
 
 
-def _ligar_facturas(request):
-    """«Ligar facturas al pedido» de PE-412 con BV-1311 marcada, abierta por Tomás, que liga en su
-    obra."""
+def _bandeja_de_facturas(request):
+    """«Pedidos por facturar» de Encinal con PE-412 elegido y BV-2001 marcada, abierta por Tomás,
+    que liga en su obra (`compras.tests.ligar_en_facturas`)."""
     client = request.getfixturevalue("client")
-    e = escenario()
+    e = encinal()
     client.force_login(e.tomas)
-    return client.get(_ligar_con_bv_1311(e))
+    return client.get(_la_pestana_con_bv_2001(e))
 
 
-def _ligar_facturas_rechazada(request):
-    """La misma, mandada sin la huella de las cifras: se pinta otra vez."""
+def _bandeja_de_facturas_rechazada(request):
+    """La misma, con Ligar mandado sin la huella de las cifras: la pestaña se pinta otra vez."""
     client = request.getfixturevalue("client")
-    e = escenario()
+    e = encinal()
     client.force_login(e.tomas)
-    envio = envio_al_abrir(client, _ligar_con_bv_1311(e), boton="[data-ligar-marcadas]")
+    envio = envio_al_abrir(client, _la_pestana_con_bv_2001(e), boton="[data-ligar-marcadas]")
     del envio["huella"]
-    return client.post(reverse("compras:ligar_facturas", args=[e.pe412.pk]), envio)
+    return client.post(reverse("compras:ligar_facturas", args=[e["PE-412"].pk]), envio)
 
 
-def _ligar_con_bv_1311(e) -> str:
-    url = reverse("compras:ligar_facturas", args=[e.pe412.pk])
-    return f"{url}?marcada={e.facturas['BV-1311'].pk}"
+def _la_pestana_con_bv_2001(e) -> str:
+    return pestana_del_pedido(e["PE-412"], [("marcada", e["BV-2001"].pk)])
 
 
 PANTALLAS = [
@@ -144,10 +144,10 @@ PANTALLAS = [
         _compra_previa_rechazada,
     ),
     Pantalla("Recibir", ("compras/recibir.html",), _recibir),
-    Pantalla("Ligar facturas al pedido", ("compras/ligar_facturas.html",), _ligar_facturas),
+    Pantalla("la bandeja de facturas", ("compras/_pedido_elegido.html",), _bandeja_de_facturas),
     Pantalla(
-        "Ligar facturas al pedido rechazada",
-        ("compras/ligar_facturas.html",),
-        _ligar_facturas_rechazada,
+        "la bandeja de facturas rechazada",
+        ("compras/_pedido_elegido.html",),
+        _bandeja_de_facturas_rechazada,
     ),
 ]

@@ -20,8 +20,8 @@ y cuenta recibe a quien mira.
                                                    # «Pedidos por facturar», si ya se leyeron,
                                                    # sin volver a leerlos
     pedidos_por_facturar(quien, empresa, proveedor=None) -> list[PedidoPorFacturar]  # los
-                                                   # pedidos de la pestaña, con cuántas de sus
-                                                   # candidatas se le parecen, en su orden
+                                                   # pedidos de la pestaña, cada uno con su falta
+                                                   # por facturar, por el número de su folio
     de(quien, empresa, pestana, proveedor=None) -> QuerySet[Comprobante]  # los que ve en la
                                                    # pestaña, con `proveedor` (su nombre)
     egresos_y_pagos(quien, comprobantes) -> list[EgresoOPago]  # con las facturas que relaciona
@@ -54,14 +54,14 @@ cuenta del menú no lo lleva. Que el proveedor sea uno del selector (`proveedore
 quien llama: uno que quien mira no ve en esa empresa se trata como «Todos».
 """
 
-from collections import Counter, defaultdict
+from collections import Counter
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import ClassVar
 
 from django.db.models import Count, Exists, OuterRef, Q, QuerySet, Subquery
 
-from compras import acceso, comparacion_por_linea, cuadre, proveedores
+from compras import acceso, cuadre, proveedores
 from compras.models import (
     Comprobante,
     Empresa,
@@ -207,8 +207,8 @@ def cuentas(
     pedidos_por_facturar: "list[PedidoPorFacturar] | None" = None,
 ) -> dict[str, int]:
     """Cuántos comprobantes de `empresa` (de `proveedor`, si lo hay) ve `quien` en cada
-    pestaña de comprobantes, y cuántos pedidos lista la de pedidos (`pedidos_por_facturar`, sin
-    calcular cuántas candidatas se les parecen), por su clave. Con `pedidos_por_facturar` (los de
+    pestaña de comprobantes, y cuántos pedidos lista la de pedidos (`pedidos_por_facturar`), por
+    su clave. Con `pedidos_por_facturar` (los de
     esa pestaña, si ya se leyeron), los cuenta sin volver a leerlos. Un número fijo de consultas,
     sean cuantos sean los pedidos."""
     de_comprobantes = (
@@ -232,8 +232,6 @@ class PedidoPorFacturar:
     # Su falta por facturar (`Cuadre.falta_por_facturar`): un monto del pedido, solo para quien ve
     # costos en su obra (`acceso.VEN_COSTOS`); None para los demás.
     falta_por_facturar: Decimal | None
-    se_parecen: int  # sus candidatas en pesos que se le parecen (`FacturaComparada.se_parece`)
-    candidatas: int  # todas sus candidatas, también las de otra moneda
 
 
 def pedidos_por_facturar(
@@ -244,37 +242,21 @@ def pedidos_por_facturar(
     falta por facturar de más de `cuadre.UN_PESO` y al menos una candidata: una factura por ligar
     que `quien` ve, del RFC de su proveedor a la empresa, que sigue contando (sin las canceladas ni
     las sustituidas: `_que_esperan`). Es la regla de `facturas.candidatas`, escrita aquí otra vez
-    porque `facturas` importa este módulo: las dos cuentan lo mismo, y lo vigila
-    `test_pedidos_por_facturar.py::test_cuenta_las_mismas_candidatas_que_la_pantalla_de_ligar`.
-    Cada uno con cuántas de sus candidatas en pesos se le parecen, cada una sola contra sus
-    ligadas (la comparación por línea, `comparacion_por_linea`), y cuántas candidatas tiene. Van
-    primero los de más candidatas que se parecen y, entre iguales, el más antiguo (por fecha de
-    emisión). Un número fijo de consultas, sean cuantos sean los pedidos y sus candidatas."""
-    por_facturar = _por_facturar(quien, empresa, proveedor)
-    rfcs = {pedido.proveedor.rfc for pedido, _ in por_facturar}
-    candidatas = defaultdict(list)
-    for factura in _que_esperan_y_ve(quien).filter(empresa=empresa, rfc_emisor__in=rfcs):
-        candidatas[factura.rfc_emisor].append(factura)
-    comparaciones = comparacion_por_linea.de_varios(
-        (pedido, [factura])
-        for pedido, _ in por_facturar
-        for factura in candidatas[pedido.proveedor.rfc]
-        if factura.moneda == cuadre.PESOS
-    )
-    se_parecen = Counter(c.pedido for c in comparaciones if any(f.se_parece for f in c.se_suman))
+    porque `facturas` importa este módulo: las dos dicen lo mismo, y lo vigila
+    `test_pedidos_por_facturar.py::test_sale_con_la_regla_de_las_candidatas`.
+    Van por el número de su folio, de menor a mayor (el folio es de la empresa, como la pestaña):
+    el PE-98 antes que el PE-412. No compara sus candidatas con sus líneas: no dice cuáles se le
+    parecen. Las consultas de `cuadre.faltas_por_facturar`, más dos, sean cuantos sean los
+    pedidos y sus candidatas."""
     ve_costos = set(acceso.VEN_COSTOS.obras(quien).values_list("pk", flat=True))
     filas = [
         PedidoPorFacturar(
             pedido=pedido,
             falta_por_facturar=falta if pedido.obra_id in ve_costos else None,
-            se_parecen=se_parecen[pedido.pk],
-            candidatas=len(candidatas[pedido.proveedor.rfc]),
         )
-        for pedido, falta in por_facturar
+        for pedido, falta in _por_facturar(quien, empresa, proveedor)
     ]
-    return sorted(
-        filas, key=lambda f: (-f.se_parecen, f.pedido.emitido_en, f.pedido.creado_en, f.pedido.pk)
-    )
+    return sorted(filas, key=lambda f: (f.pedido.numero, f.pedido.pk))
 
 
 def _por_facturar(

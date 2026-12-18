@@ -2331,39 +2331,131 @@ details.desglose[open] > .tabla { margin-top: 0.25rem; }
 .bandeja__monto { font-weight: 600; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .bandeja__lista .tenue { grid-column: 1 / -1; font-size: var(--t-chico); font-variant-numeric: tabular-nums; }
 .bandeja__detalle { display: flex; flex-direction: column; gap: 1rem; min-width: 0; scroll-margin-top: 0.5rem; }
+/* «Pedidos por facturar»: el pedido elegido que no está en la lista lleva su nota, en ámbar, bajo
+   su folio. Su encabezado compacto: la obra, la falta por facturar y contra lo recibido en un
+   renglón que se parte si no cabe y, debajo, en tenue, el total, lo recibido y lo ya facturado. */
+.bandeja__fuera { grid-column: 1 / -1; font-size: var(--t-chico); color: var(--warning-text); }
+.bandeja__encabezado { display: flex; flex-direction: column; gap: 0.375rem; }
+.bandeja__resumen { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1.5rem; margin: 0; }
+.bandeja__resumen strong { font-size: 1.0625rem; font-variant-numeric: tabular-nums; }
+.bandeja__cifras { margin: 0; font-size: var(--t-chico); color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .bandeja__relaciona { overflow-wrap: anywhere; }
-/* Los pedidos propuestos: el folio enlaza a la pantalla de ligar de su pedido. El rótulo dice cómo
-   quedaría el pedido con la factura: igual, en verde; si rebasa, en ámbar; parcial u otra moneda,
-   tenue. */
-.bandeja__ajuste--igual { font-weight: 550; color: var(--success-text); }
-.bandeja__ajuste--rebasa { font-weight: 550; color: var(--warning-text); }
-.bandeja__ajuste--parcial, .bandeja__ajuste--otra_moneda { color: var(--text-muted); }
 .bandeja__decision { margin: 0; font-size: var(--t-chico); color: var(--text-muted); }
-/* «Ligar facturas al pedido»: cada candidata, con su casilla, su fila plegada y su cuerpo con los conceptos de la factura. */
+/* Las facturas por ligar del pedido elegido en «Pedidos por facturar»: cada una, con su casilla, su fila plegada y su cuerpo con los conceptos de la factura. */
 .ligar__candidatas li { padding-block: 0.375rem; scroll-margin-top: 0.5rem; }
 /* La que llega del enlace de «Por ligar», en el azul de lo elegido. */
 .ligar__resaltada { background: var(--primary-subtle); }
+/* Las facturas por ligar de «Pedidos por facturar»: la marcada se distingue al marcarla, sin pedir la página. */
+.bandeja__por-ligar li { padding-inline: 0.5rem; border-radius: var(--radio); }
+.bandeja__por-ligar li:has(> .ligar__fila > input:checked) { background: var(--primary-subtle); box-shadow: inset 2px 0 0 var(--primary); }
+/* El pedido elegido de «Pedidos por facturar» debajo de su encabezado: lo que tiene el pedido y, a su
+   lado desde 64rem, las facturas por ligar y las ligadas. Por debajo, lo que tiene el pedido va
+   plegado arriba de ellas. */
+.bandeja__lado { display: grid; gap: 1.25rem; align-items: start; }
+.bandeja__facturas { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+.bandeja__lo-que-tiene { min-width: 0; padding: 0 0.75rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radio); }
+.bandeja__lo-que-tiene > summary { display: flex; align-items: center; min-height: var(--tactil); font-weight: 600; cursor: pointer; list-style: none; }
+.bandeja__lo-que-tiene > summary::before { content: "▸"; margin-right: 0.5rem; color: var(--text-muted); }
+.bandeja__lo-que-tiene[open] > summary::before { content: "▾"; }
+.bandeja__lo-que-tiene > summary::-webkit-details-marker { display: none; }
+.bandeja__lo-que-tiene .aviso-exceso { margin: 0 0 0.5rem; font-size: var(--t-chico); }
+.bandeja__lineas { margin: 0; padding: 0; list-style: none; }
+.bandeja__lineas li { padding: 0.375rem 0; border-top: 1px solid var(--border); font-size: var(--t-chico); }
+.bandeja__lineas b { display: block; font-size: var(--t-base); font-weight: 550; overflow-wrap: anywhere; }
+.bandeja__lineas small { display: block; font-size: inherit; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+/* La barra de comparación de «Pedidos por facturar» (ticket #155, DESIGN.md): sale con la primera
+   marcada y flota fija al pie, del ancho del panel; en el celular, sobre la navegación inferior.
+   Plegada ocupa un renglón: lo marcado a la izquierda y los botones a la derecha; en el celular,
+   dos: arriba la falta con lo marcado y abajo Ligar, a todo el ancho. A diferencia de la barra de
+   envío, sigue flotando en la ventana baja: no tiene regla en ella. El panel deja abajo su alto,
+   para que lo último de la pantalla no quede bajo ella, y el margen de foco la cubre. */
+.barra-comparar { position: fixed; z-index: 8; left: 0.5rem; right: 0.5rem; bottom: calc(var(--alto-navinf) + 0.5rem + env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; max-height: 70vh; padding: 0.625rem 0.625rem 0.625rem 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radio-panel); box-shadow: var(--sombra-flota); }
+.barra-comparar__suma { flex: 1 1 20rem; min-width: 0; display: flex; flex-direction: column; gap: 0.125rem; }
+.barra-comparar__suma p { margin: 0; font-variant-numeric: tabular-nums; }
+.barra-comparar__suma .tenue { font-size: var(--t-chico); }
+.barra-comparar__acciones { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.barra-comparar__acciones .boton { margin: 0; }
+/* El resumen por veredicto (ticket #158): entre lo marcado y los botones; en el celular, solo con
+   la barra desplegada, para que plegada siga en dos renglones. */
+.barra-comparar__resumen { flex: 1 1 14rem; min-width: 0; margin: 0; font-size: var(--t-chico); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.contenido:has(.barra-comparar) { padding-bottom: calc(var(--alto-navinf) + 9rem + env(safe-area-inset-bottom)); }
+html:has(.barra-comparar) { scroll-padding-bottom: calc(var(--alto-navinf) + 7.5rem + env(safe-area-inset-bottom)); }
+@media (max-width: 63.99rem) {
+  .barra-comparar__suma .tenue, .barra-comparar [data-revisar-marcadas] { display: none; }
+  .barra-comparar__acciones { width: 100%; }
+  .barra-comparar__acciones .boton, .barra-comparar__comparacion { flex: 1; }
+  .barra-comparar__comparacion > summary { width: 100%; }
+}
+@media (min-width: 64rem) {
+  .barra-comparar { left: calc(var(--ancho-riel) + 1.25rem); right: 1.25rem; bottom: 1rem; }
+  .contenido:has(.barra-comparar) { padding-bottom: 8rem; }
+  html:has(.barra-comparar) { scroll-padding-bottom: 7rem; }
+}
+/* La barra desplegada (ticket #157): «Ver comparación» es un <details> entre los botones de la
+   barra, que abre solo, también sin JavaScript. Su cuerpo, los pares, sube desde la barra, de su
+   mismo ancho, y los dos juntos miden hasta el 70 % del alto de la ventana: arriba siguen a la
+   vista las facturas. El cuerpo se recorre por dentro, con la cabecera de las columnas pegada
+   arriba. El panel deja abajo ese alto, para que lo último de la pantalla pueda subir sobre ella. */
+.barra-comparar__comparacion > summary { margin: 0; font-size: var(--t-base); }
+/* Un botón: le gana a la regla de todo «summary» de un «details». */
+.barra-comparar details.barra-comparar__comparacion > summary.boton[data-ver-comparacion] { display: inline-flex; justify-content: center; min-height: var(--control); gap: 0.4375rem; font-weight: 550; color: var(--text-on-primary); }
+.barra-comparar details.barra-comparar__comparacion > summary.boton--secundario[data-ver-comparacion] { color: var(--text); }
+.barra-comparar__ocultar, .barra-comparar__comparacion[open] .barra-comparar__ver { display: none; }
+.barra-comparar__comparacion[open] .barra-comparar__ocultar { display: inline; }
+.barra-comparar:has([data-comparacion][open]) { border-top-left-radius: 0; border-top-right-radius: 0; }
+.barra-comparar__cuerpo { position: absolute; left: -1px; right: -1px; bottom: calc(100% + 1px); max-height: calc(70vh - 100% - 2px); overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 0.5rem; padding: 0 1rem 0.75rem; background: var(--surface); border: 1px solid var(--border); border-bottom-color: var(--border); border-radius: var(--radio-panel) var(--radio-panel) 0 0; box-shadow: var(--sombra-flota); clip-path: inset(-3rem -3rem 0 -3rem); }
+.barra-comparar__titulo { margin: 0.75rem 0 0; font-size: var(--t-seccion); }
+.contenido:has([data-comparacion][open]) { padding-bottom: calc(70vh + var(--alto-navinf) + 1rem + env(safe-area-inset-bottom)); }
+html:has([data-comparacion][open]) { scroll-padding-bottom: calc(70vh + var(--alto-navinf) + 0.5rem + env(safe-area-inset-bottom)); }
+/* Los pares: la línea del pedido | cómo se emparejan | el concepto de la factura. */
+.pares { display: flex; flex-direction: column; }
+.par { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 15rem) minmax(0, 1fr); gap: 0.25rem 1rem; padding: 0.625rem 0; border-bottom: 1px solid var(--border); align-items: start; }
+.pares__linea .par + .par { border-top: 1px dashed var(--border); margin-top: -1px; }
+.par--cab { position: sticky; top: 0; z-index: 1; padding-top: 0.75rem; font-size: var(--t-chico); font-weight: 600; color: var(--text-muted); background: var(--surface); }
+.par small { display: block; font-size: var(--t-chico); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.par__medio { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
+.par__veredicto { margin: 0; font-size: var(--t-chico); font-weight: 600; }
+.par__veredicto--verde { color: var(--success-text); }
+.par__veredicto--azul { color: var(--info-text); }
+.par__veredicto--ambar { color: var(--warning-text); }
+.par__casillas { margin: 0; padding: 0; list-style: none; font-size: var(--t-chico); font-variant-numeric: tabular-nums; }
+.par__icono { display: inline-block; width: 1.125rem; font-weight: 600; }
+.par__casilla--coincide .par__icono { color: var(--success-text); }
+.par__casilla--distinto .par__icono { color: var(--warning-text); }
+.par__casilla--parcial .par__icono, .par__casilla--sin_dato .par__icono { color: var(--text-muted); }
+.par__sin-casillas, .par__vacio { margin: 0; font-size: var(--t-chico); font-style: italic; color: var(--text-muted); }
+.barra-comparar__bloque { font-size: var(--t-chico); }
+.barra-comparar__bloque h4 { margin: 0.25rem 0 0; font-size: var(--t-chico); }
+.barra-comparar__bloque ul { margin: 0.25rem 0 0; padding: 0; list-style: none; }
+.barra-comparar__bloque li { padding: 0.25rem 0; border-bottom: 1px solid var(--border); }
+.barra-comparar__bloque li small { display: block; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.barra-comparar__bloque p { margin: 0.25rem 0 0; font-variant-numeric: tabular-nums; }
+.barra-comparar__bloque > summary { display: inline-flex; align-items: center; min-height: var(--control); color: var(--primary); text-decoration: underline; }
+.barra-comparar__pie { margin: 0; font-size: var(--t-chico); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+/* «Tomar … como SKU» dentro del par (ticket #159): la liga, o la lista del concepto que no está en
+   el pedido con su botón, y la confirmación en el mismo par, con su ancla bajo la cabecera pegada. */
+.par__tomar { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; min-height: var(--control); font-size: var(--t-chico); }
+a.par__tomar { color: var(--primary); text-decoration: underline; }
+.par__confirmar { margin-top: 0.375rem; padding: 0.5rem 0.625rem; border: 1px solid var(--border); border-radius: var(--radio); background: var(--surface-alt); font-size: var(--t-chico); scroll-margin-top: 3rem; }
+.par__confirmar p { margin: 0 0 0.25rem; }
+.par__confirmar .acciones { margin-top: 0.375rem; }
+/* En el celular, la barra desplegada es una hoja: sus pares van desde abajo de la barra de arriba
+   hasta la barra, que queda sobre la navegación inferior (ticket #158). Cada par se apila a todo el
+   ancho: la línea, cómo se emparejan y el concepto. */
+@media (max-width: 63.99rem) {
+  .par { grid-template-columns: minmax(0, 1fr); }
+  .par--cab { display: none; }
+  .barra-comparar:not(:has([data-comparacion][open])) .barra-comparar__resumen { display: none; }
+  .barra-comparar__resumen { flex-basis: 100%; }
+  .barra-comparar__cuerpo { max-height: none; height: calc(100vh - var(--alto-barra) - 1rem - var(--alto-navinf) - env(safe-area-inset-bottom) - 100% - 2px); height: calc(100dvh - var(--alto-barra) - 1rem - var(--alto-navinf) - env(safe-area-inset-bottom) - 100% - 2px); }
+}
+@media (min-width: 64rem) {
+  .contenido:has([data-comparacion][open]) { padding-bottom: calc(70vh + 2rem); }
+  html:has([data-comparacion][open]) { scroll-padding-bottom: calc(70vh + 1.5rem); }
+}
 .ligar__fila { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; color: var(--text); }
-.ligar__nota { flex-basis: 100%; font-size: var(--t-chico); color: var(--text-muted); }
 .ligar__cuerpo { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem; }
 .ligar__cuerpo h3 { margin: 0; font-size: var(--t-chico); }
-.ligar__grupo { margin-top: 0.5rem; }
-/* La suma de lo marcado, el botón de ligar y «Comparar las marcadas», al pie de las candidatas. */
-.ligar__marcado { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1rem; margin-top: 0.75rem; }
-.ligar__lo-marcado { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1rem; }
-.ligar__suma p { margin: 0; }
-.ligar__conceptos { margin: 0; padding-left: 1rem; font-size: var(--t-chico); }
-/* La tabla de líneas del pedido en el celular: de cada línea, la descripción y su importe arriba
-   (tabla de renglones) y, debajo y a todo el ancho, lo demás con su etiqueta (`data-etiqueta` en
-   la celda), la comparación y los conceptos de la factura, que es a lo que se viene. En el
-   escritorio la descripción no pide su ancho de tabla de renglones (14rem): con ocho columnas, la
-   tabla dejaría de caber a 1280 px. */
-.ligar__lineas .renglon__descripcion { min-width: 0; max-width: none; }
-@media (max-width: 39.99rem) {
-  .ligar__lineas td[data-etiqueta], .ligar__lineas .ligar__de-la-linea { display: block; grid-column: 1 / -1; margin-top: 0.25rem; font-size: var(--t-chico); text-align: left; }
-  .ligar__lineas td[data-etiqueta]::before { content: attr(data-etiqueta); margin-right: 0.5rem; font-weight: 500; color: var(--text-muted); }
-  .ligar__lineas td:empty { display: none; }
-}
 /* La petición de htmx en curso (README, «Convenciones»): htmx le pone `htmx-request` al formulario
    que la pide, y sus botones lo dicen hasta que llega la respuesta. */
 .htmx-request .boton { opacity: 0.7; cursor: progress; }
@@ -2380,6 +2472,20 @@ details.desglose[open] > .tabla { margin-top: 0.25rem; }
   .bandeja__dos { grid-template-columns: 20rem minmax(0, 1fr); gap: 1.5rem; }
   .bandeja__lista { position: sticky; top: 4rem; max-height: calc(100vh - 6rem); overflow-y: auto; scrollbar-width: thin; }
   .bandeja__detalle .propiedades { max-width: 30rem; }
+  /* Lo que tiene el pedido, abierto (static/js/lo-que-tiene-el-pedido.js) y pegajoso junto a las
+     facturas, como la lista de pedidos: no se pliega, y su rótulo no lleva la flecha ni la mano
+     (el script lo saca del tabulador, tabindex="-1"). Sin JavaScript sigue cerrado, y su contenido
+     se ve igual (::details-content); donde el navegador no lo conoce, se pliega como en el
+     celular, con su flecha. */
+  .bandeja__lado { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }
+  .bandeja__lo-que-tiene { position: sticky; top: 4rem; max-height: calc(100vh - 6rem); overflow-y: auto; scrollbar-width: thin; }
+  .bandeja__lo-que-tiene > summary[tabindex="-1"] { color: var(--text); cursor: default; }
+  .bandeja__lo-que-tiene > summary[tabindex="-1"]::before { content: none; }
+  @supports selector(::details-content) {
+    .bandeja__lo-que-tiene::details-content { content-visibility: visible; }
+    .bandeja__lo-que-tiene > summary { color: var(--text); cursor: default; }
+    .bandeja__lo-que-tiene > summary::before, .bandeja__lo-que-tiene[open] > summary::before { content: none; }
+  }
 }
 
 /* ═════════════ Almacén ═════════════ */

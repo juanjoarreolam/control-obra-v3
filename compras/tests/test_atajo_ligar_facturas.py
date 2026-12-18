@@ -7,6 +7,7 @@ Los datos son los del ticket: Promotora Estrella en Residencial Encinos, con sus
 PE-415, PE-418, PE-419 y PE-409 y las facturas por ligar de sus proveedores."""
 
 from decimal import Decimal as D
+from html import unescape
 
 import pytest
 from django.db import connection
@@ -237,7 +238,7 @@ def test_el_cuadre_de_los_pedidos_no_lo_lleva(client, e):
 
 def _seguir(client, html) -> str:
     atajo = elemento(elemento(html, "[data-cuadre]"), "[data-ligar-facturas]")
-    href = atajo.split('href="', 1)[1].split('"', 1)[0]
+    href = unescape(atajo.split('href="', 1)[1].split('"', 1)[0])
     respuesta = client.get(href)
     assert respuesta.status_code == 200, respuesta.status_code
     return respuesta.content.decode()
@@ -251,7 +252,7 @@ def test_el_atajo_abre_la_pantalla_con_sus_candidatas(client, e):
     assert sorted(folios) == ["BV-1310", "BV-1311", "BV-1318"]
 
 
-def test_el_atajo_abre_la_pantalla_con_sus_ligadas(client, e):
+def test_el_atajo_abre_la_pestana_con_el_pedido_elegido_y_sus_ligadas(client, e):
     pantalla = _seguir(client, _del_pedido(client, e.renata, e.pedidos["PE-415"]))
 
     assert "PE-415" in texto(elemento(pantalla, "[data-encabezado]"))

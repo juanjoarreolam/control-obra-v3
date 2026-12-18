@@ -4,13 +4,15 @@ que se suma y lo que queda. Se calcula al consultar, no guarda nada y solo infor
 ligar ni entra al cuadre. Es la única implementación de la regla; las pantallas solo pintan lo que
 devuelve.
 
-    de(pedido, se_suman) -> Comparacion
-    de_varios([(pedido, se_suman), ...]) -> [Comparacion]   # en el mismo orden, en un número
-                                       # fijo de consultas, sean cuantos sean los pedidos, las
-                                       # preguntas, las facturas, sus conceptos o las líneas
+    de(pedido, se_suman, *, ve_costos=False) -> Comparacion
+    de_varios([(pedido, se_suman), ...], *, ve_costos=False) -> [Comparacion]   # en el mismo
+                                       # orden, en un número fijo de consultas, sean cuantos sean
+                                       # los pedidos, las preguntas, las facturas, sus conceptos o
+                                       # las líneas
 
 `pedido` es un pedido; `se_suman`, sus facturas que se suman (las marcadas, o una candidata
-sola). Las ligadas las lee esto.
+sola). Las ligadas las lee esto. `ve_costos`: quien pregunta ve costos en la obra de los pedidos;
+sin él, ningún concepto recibe la casilla de precio (abajo).
 
 Qué entra y en qué orden. Las líneas son las de `insumo_del_pedido.lineas_de_varios`, con lo
 emitido, lo que sigue pedido y lo recibido neto; «queda» se mide contra lo que sigue pedido (en
@@ -70,12 +72,49 @@ ni un concepto sin número) se les suman.
   comparar» en lugar de las cuatro, salvo que el precio del concepto difiera del de la línea por más
   de `UN_CENTAVO`: entonces «precio distinto».
 
-De cada línea, su marca sale con la misma regla sobre la suma de lo que le traen las que se suman,
-contra lo que le quedaba tras las ligadas. Dice «no viene en esta factura» si ninguna de las que se
-suman la toca (tampoco con un empate), le queda más de `UN_PESO` y no es de un empate de una
-ligada. Al pie van los conceptos «no está en el pedido» de las que se suman, con su suma sin IVA y
+De cada línea se dice si no viene en esta factura: ninguna de las que se suman la toca (tampoco
+con un empate), no es de un empate de una ligada y las ligadas no la dejaron facturada completa.
+Quedó facturada completa si algo le trajeron y lo que le queda no pasa de `UN_PESO` hacia ningún
+lado: no lo está la que ya no sigue pedida sin que nada se le haya facturado, ni la que rebasaron
+por más. Al pie van los conceptos «no está en el pedido» de las que se suman, con su suma sin IVA y
 con su propio IVA, y el aviso único: cuántos conceptos de las ligadas no encontraron línea (sin el
 empate ni el anticipo).
+
+Las casillas y el veredicto (spec #150, enmienda al ADR 0034). Cada concepto emparejado con una
+línea o un grupo lleva tres casillas (`Casillas`): SKU, cantidad y precio, cada una con su estado
+(`Estado`: coincide ✓, distinto ✗, parcial o no se juzga ◐, sin dato —), el valor del concepto, el
+de la línea (o el del grupo) y lo que dice. Se calculan en la misma pasada que las marcas, y no
+cambian la regla para emparejar ni las marcas, que siguen igual.
+- SKU: sin dato si a la línea le falta («el pedido no tiene SKU», aunque el concepto tampoco
+  traiga número) o si el concepto no trae número («la factura no trae número»); coincide si los
+  dos, normalizados como en el paso 1, son iguales; si no, distinto («Y-PVC-04 contra YEE-4»).
+- Cantidad: como las marcas, los conceptos de una factura en la misma línea (o el mismo grupo) se
+  juzgan juntos, su suma contra lo que le quedaba antes de esa factura, y cada uno lleva ese
+  juicio («con los otros 3 conceptos de esta factura: …»). Con unidad segura (convertida de
+  tonelada a kilogramo o al revés), coincide si es lo que quedaba («lo que queda (60 tramo)»),
+  parcial si no llega («59 de 60 tramo que quedan») y distinta si rebasa («61 y quedan 60 tramo:
+  rebasa por 1», «40 y ya no queda nada: rebasa por 40»). Sin unidad segura, no se juzga: «dos
+  cantidades (100 m2 contra 5 rollo)». En una línea de un empate de una ligada, tampoco: «no se
+  sabe cuánto queda».
+- Precio: con unidad segura, la prueba de «precio distinto» de las marcas para él solo, aunque la
+  cantidad rebase: su importe contra su cantidad en la unidad de la línea por el precio de la línea
+  (en un grupo, repartida como la llena), a `UN_PESO`. Coincide con «el mismo ($18.90)», el precio
+  de la línea; si no, distinto con su precio neto de descuento en la unidad de la línea contra el
+  de la línea («$19.40 contra $18.90»). Sin unidad segura (el precio igual ya la habría vuelto
+  segura), no se juzga: «en otra unidad ($92.50 el m2 contra $1,850.00 el rollo)», cada uno en su
+  unidad. Sin `ve_costos` no se calcula.
+El veredicto (`Veredicto`) sale de las casillas: verde con las tres en coincide, ámbar con alguna
+distinta y azul en los demás casos; sin la de precio, nunca es verde. No llevan casillas ni
+veredicto el anticipo, el concepto en empate, el concepto sin desglose ni el que no está en el
+pedido: siguen con el texto de su marca. «IVA a otra tasa» sigue como nota y no entra al veredicto.
+Lo que dice el veredicto (`Casillas.texto`, ticket #157): verde, «Coinciden SKU, cantidad y
+precio»; ámbar, las que coinciden y «: no asegura que sea la misma» («Solo coincide el SKU: …»,
+«Coinciden la cantidad y el precio: …»); azul, las que coinciden («Coincide el SKU», «Coinciden el
+SKU y el precio») y lo que le falta a cada casilla para asegurar (`Casilla.falta`): «; el pedido
+no tiene SKU», «; la factura no trae número», «; la cantidad es parcial», «; las cantidades van en
+otra unidad» (lo dicen la cantidad y el precio, una vez), «; no se sabe cuánto queda» o, sin la
+casilla de precio, «; el precio no lo ves». Sin ninguna que coincida, ámbar o azul, «No coincide
+nada: no asegura que sea la misma».
 
 La cifra de orden de una factura: los pesos sin IVA de sus conceptos con pareja, cada uno con tope
 en lo que le dejaron a su línea (o a su grupo) los anteriores, y nunca menos de $0; el concepto sin
@@ -91,17 +130,20 @@ import enum
 import re
 import unicodedata
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal
 
 from django.db.models import Q
 
 from almacen import unidades
+from almacen.cifras import cifra
 from almacen.unidades import normalizado
 from compras import cuadre
 from compras.insumo_del_pedido import InsumoDelPedido, lineas_de_varios
 from compras.models import Comprobante, Pedido, SituacionDeLaFactura, TipoDeComprobante
+from cuentas.listas import en_lista
+from cuentas.pesos import pesos
 
 CERO = Decimal(0)
 UNO = Decimal(1)
@@ -146,19 +188,6 @@ class Marca(enum.Enum):
 
 _GRAVEDAD = {marca: n for n, marca in enumerate(Marca)}
 
-# «Rebasa», «precio distinto», «falta» e «igual» se excluyen entre sí; estas se les suman.
-_QUE_SE_SUMAN = (Marca.IVA_A_OTRA_TASA, Marca.DOS_CANTIDADES, Marca.SKU_DISTINTO)
-
-# Cómo se cuentan en el resumen de una factura, con más de uno.
-_EN_PLURAL = {
-    Marca.NO_ESTA_EN_EL_PEDIDO: "no están en el pedido",
-    Marca.REBASA: "rebasan",
-    Marca.PRECIO_DISTINTO: "precios distintos",
-    Marca.NO_SE_PUEDE_COMPARAR: "no se pueden comparar",
-    Marca.FALTA: "faltan",
-    Marca.IGUAL: "iguales",
-}
-
 
 class PorQue(enum.Enum):
     """El paso de la regla que formó la pareja."""
@@ -176,6 +205,83 @@ class Pareja(enum.Enum):
     GRUPO = "un grupo"
     SIN_DESGLOSE = "todas las líneas del concepto sin desglose"
     NINGUNA = "ninguna"
+
+
+# Las casillas y el veredicto.
+
+
+class Estado(enum.Enum):
+    """El de una casilla."""
+
+    COINCIDE = "coincide"  # ✓
+    DISTINTO = "distinto"  # ✗
+    PARCIAL = "parcial o no se juzga"  # ◐
+    SIN_DATO = "sin dato"  # —
+
+
+class Veredicto(enum.Enum):
+    """El de un concepto, por sus casillas: verde, ámbar o azul."""
+
+    VERDE = "coinciden en todo"
+    AMBAR = "no asegura"
+    AZUL = "sin asegurar"
+
+
+@dataclass(frozen=True)
+class Casilla:
+    """Un dato de un concepto contra su línea (o su grupo): su estado, el valor del concepto, el de
+    la línea y lo que dice. `falta`: lo que le falta para asegurar, que dice el veredicto azul
+    («el pedido no tiene SKU», «la cantidad es parcial»…); vacío si coincide o es distinta."""
+
+    estado: Estado
+    del_concepto: str
+    de_la_linea: str
+    texto: str
+    falta: str = ""
+
+
+@dataclass(frozen=True)
+class Casillas:
+    """Las tres de un concepto; `precio`, None a quien no ve costos."""
+
+    sku: Casilla
+    cantidad: Casilla
+    precio: Casilla | None
+
+    @property
+    def veredicto(self) -> Veredicto:
+        """Verde con las tres en coincide; ámbar con alguna distinta; azul en los demás casos.
+        Sin la de precio, nunca verde."""
+        casillas = [c for c in (self.sku, self.cantidad, self.precio) if c is not None]
+        if self.precio is not None and all(c.estado == Estado.COINCIDE for c in casillas):
+            return Veredicto.VERDE
+        if any(c.estado == Estado.DISTINTO for c in casillas):
+            return Veredicto.AMBAR
+        return Veredicto.AZUL
+
+    @property
+    def texto(self) -> str:
+        """Lo que dice su veredicto: «Coinciden SKU, cantidad y precio», «Solo coincide el SKU: no
+        asegura que sea la misma», «Coinciden el SKU y el precio; la cantidad es parcial»."""
+        veredicto = self.veredicto
+        if veredicto == Veredicto.VERDE:
+            return "Coinciden SKU, cantidad y precio"
+        casillas = {"el SKU": self.sku, "la cantidad": self.cantidad, "el precio": self.precio}
+        coinciden = [
+            nombre
+            for nombre, casilla in casillas.items()
+            if casilla is not None and casilla.estado == Estado.COINCIDE
+        ]
+        if not coinciden:
+            return _NO_COINCIDE_NADA
+        if veredicto == Veredicto.AMBAR:
+            solo = "Solo coincide " if len(coinciden) == 1 else "Coinciden "
+            return f"{solo}{en_lista(coinciden)}: no asegura que sea la misma"
+        uno = "Coincide " if len(coinciden) == 1 else "Coinciden "
+        falta = [c.falta for c in casillas.values() if c is not None and c.falta]
+        if self.precio is None:
+            falta.append(_SIN_VER_EL_PRECIO)
+        return uno + en_lista(coinciden) + "".join(f"; {f}" for f in dict.fromkeys(falta))
 
 
 # Las unidades seguras.
@@ -280,13 +386,10 @@ class LineaComparada:
     ya_facturado      # lo que le trajeron las ligadas
     esta_factura      # lo que le traen las que se suman
     queda             # lo que sigue pedido menos las dos; puede salir negativo
-    quedaba           # lo que le quedaba antes de las que se suman (contra eso se marca)
     conceptos         # los que caen en ella, de las ligadas y de las que se suman, en orden
-    marcas, marca     # sobre la suma de lo que le traen las que se suman; ninguna sin ellas
-    no_viene_en_esta_factura   # ninguna de las que se suman la toca y le queda más de `UN_PESO`
+    no_viene_en_esta_factura   # ninguna de las que se suman la toca, y las ligadas no la dejaron
+                               # facturada completa (a `UN_PESO`, hacia los dos lados)
     no_se_sabe_cuanto_queda    # es línea de un empate de un concepto de una ligada
-    en_el_concepto_sin_desglose  # un concepto sin desglose la cubrió
-    facturas          # los pk de las que se suman que la tocan (también por un empate)
     """
 
     numero: int
@@ -294,21 +397,19 @@ class LineaComparada:
     ya_facturado: Cifras = field(default_factory=lambda: Cifras(CERO, CERO))
     esta_factura: Cifras = field(default_factory=lambda: Cifras(CERO, CERO))
     queda: Cifras = field(default_factory=lambda: Cifras(CERO, CERO))
-    quedaba: Cifras = field(default_factory=lambda: Cifras(CERO, CERO))
     conceptos: tuple = field(default=(), repr=False)
-    marcas: tuple[Marca, ...] = ()
     no_viene_en_esta_factura: bool = False
     no_se_sabe_cuanto_queda: bool = False
-    en_el_concepto_sin_desglose: bool = False
-    facturas: frozenset[int] = frozenset()
-
-    @property
-    def marca(self) -> Marca | None:
-        return self.marcas[0] if self.marcas else None
 
     @property
     def conceptos_de_esta_factura(self) -> tuple:
         return tuple(c for c in self.conceptos if not c.ligada)
+
+    @property
+    def folios_de_las_ligadas(self) -> tuple[str, ...]:
+        """Las ligadas cuyos conceptos cayeron en ella, por su folio, en el orden en que entraron:
+        las que la cubren, en «Lo que tiene el pedido» y en la barra."""
+        return tuple(dict.fromkeys(c.factura.folio_mostrado for c in self.conceptos if c.ligada))
 
     @property
     def descripcion(self) -> str:
@@ -334,7 +435,6 @@ class ConceptoComparado:
     pareja            # `Pareja`: una línea, un grupo, las del concepto sin desglose o ninguna
     lineas            # las de su pareja, en orden (vacío sin pareja)
     por_que           # el paso que la formó; None sin pareja y en el concepto sin desglose
-    desempato_la_descripcion
     lineas_posibles   # las de su empate; vacío si no empató
     marcas, marca     # de la más grave a la menos; su marca es la primera
     importe           # sin IVA, neto de descuento
@@ -342,8 +442,9 @@ class ConceptoComparado:
     precio            # neto de descuento, en su unidad
     cantidad, unidad  # las suyas (la unidad: su texto o, vacío, su clave)
     cantidad_en_la_linea   # su cantidad en la unidad de la línea; None sin unidad segura
-    cantidad_de_la_linea   # lo que le quedaba a su línea (o grupo) antes de él, en cantidad
     cifra_de_orden    # lo que cuenta para la de su factura
+    casillas          # `Casillas`, con una línea o un grupo; None sin ellas
+    veredicto         # el de sus casillas; None sin ellas
     """
 
     concepto: object = field(repr=False)
@@ -356,16 +457,18 @@ class ConceptoComparado:
     pareja: Pareja = Pareja.NINGUNA
     lineas: tuple = field(default=(), repr=False)
     por_que: PorQue | None = None
-    desempato_la_descripcion: bool = False
     lineas_posibles: tuple = field(default=(), repr=False)
     marcas: tuple[Marca, ...] = ()
     cantidad_en_la_linea: Decimal | None = None
-    cantidad_de_la_linea: Decimal | None = None
     cifra_de_orden: Decimal = CERO
     es_anticipo: bool = False
+    casillas: Casillas | None = None
     # La conversión de su cantidad a la unidad de su pareja (`_conversion`), o None si no es
     # segura.
     _conversion: "_Conversion | None" = field(default=None, repr=False)
+    # Con unidad segura, lo que vale su cantidad en la unidad de su pareja al precio de cada línea,
+    # repartida como la llena: contra eso se juzga su importe en la casilla de precio.
+    _valor: Decimal | None = field(default=None, repr=False)
 
     @property
     def marca(self) -> Marca:
@@ -403,21 +506,14 @@ class ConceptoComparado:
     def en_empate(self) -> bool:
         return bool(self.lineas_posibles)
 
-
-@dataclass(frozen=True)
-class Resumen:
-    """Cada concepto de una factura, contado una vez por su marca: (marca, cuántos, texto), de la
-    menos grave a la más grave y al final el concepto sin desglose y el anticipo."""
-
-    conceptos: int
-    cuentas: tuple[tuple[Marca, int, str], ...]
+    @property
+    def veredicto(self) -> Veredicto | None:
+        return self.casillas.veredicto if self.casillas else None
 
     @property
-    def texto(self) -> str:
-        """«5 conceptos: 1 igual, 1 IVA a otra tasa, 1 precio distinto, 1 rebasa, 1 no está en el
-        pedido»."""
-        cuantos = f"{self.conceptos} concepto{'' if self.conceptos == 1 else 's'}"
-        return f"{cuantos}: " + ", ".join(f"{n} {texto}" for _, n, texto in self.cuentas)
+    def iva_a_otra_tasa(self) -> bool:
+        """La nota: no entra al veredicto."""
+        return Marca.IVA_A_OTRA_TASA in self.marcas
 
 
 @dataclass(eq=False)
@@ -425,8 +521,6 @@ class FacturaComparada:
     """Una factura en la comparación: una ligada que cuenta o una de las que se suman.
 
     conceptos         # los suyos, en su orden
-    resumen           # `Resumen`
-    con_pareja        # cuántos de sus conceptos tienen pareja (una línea, un grupo o sin desglose)
     cifra_de_orden    # la suma de la de sus conceptos
     se_parece         # tiene alguna pareja, empate o anticipo
     """
@@ -434,8 +528,6 @@ class FacturaComparada:
     factura: Comprobante = field(repr=False)
     ligada: bool
     conceptos: tuple[ConceptoComparado, ...] = field(repr=False)
-    resumen: Resumen
-    con_pareja: int
     cifra_de_orden: Decimal
     se_parece: bool
 
@@ -475,18 +567,22 @@ class Comparacion:
 # Las entradas.
 
 
-def de(pedido: Pedido, se_suman: Iterable[Comprobante] = ()) -> Comparacion:
-    """La comparación de `pedido` con sus ligadas y `se_suman`."""
-    [comparacion] = de_varios([(pedido, se_suman)])
+def de(
+    pedido: Pedido, se_suman: Iterable[Comprobante] = (), *, ve_costos: bool = False
+) -> Comparacion:
+    """La comparación de `pedido` con sus ligadas y `se_suman`, para quien ve costos en su obra
+    (`ve_costos`) o no."""
+    [comparacion] = de_varios([(pedido, se_suman)], ve_costos=ve_costos)
     return comparacion
 
 
 def de_varios(
-    preguntas: Iterable[tuple[Pedido, Iterable[Comprobante]]],
+    preguntas: Iterable[tuple[Pedido, Iterable[Comprobante]]], *, ve_costos: bool = False
 ) -> list[Comparacion]:
     """La comparación de cada (pedido, se_suman) de `preguntas`, en su orden: cada una sola,
     sus ligadas más sus facturas. Las líneas de todos los pedidos, sus ligadas y las que se suman,
-    con sus conceptos y sus impuestos, se leen juntas una sola vez."""
+    con sus conceptos y sus impuestos, se leen juntas una sola vez. `ve_costos` vale para todas:
+    quien pregunta ve costos en las obras de todos los pedidos, o en ninguna."""
     preguntas = [(pedido, [f.pk for f in facturas]) for pedido, facturas in preguntas]
     if not preguntas:
         return []
@@ -505,6 +601,7 @@ def de_varios(
             lineas[pedido.pk],
             ligadas[pedido.pk],
             [leidas[f] for f in dict.fromkeys(facturas) if f in leidas],
+            ve_costos=ve_costos,
         )
         for pedido, facturas in preguntas
     ]
@@ -531,7 +628,9 @@ def _por_hora_de_ligar(factura: Comprobante) -> tuple:
 _ANTES_DE_TODO = datetime.datetime.min.replace(tzinfo=datetime.UTC)
 
 
-def _comparar(pedido: int, del_pedido, ligadas: list, se_suman: list) -> Comparacion:
+def _comparar(
+    pedido: int, del_pedido, ligadas: list, se_suman: list, *, ve_costos: bool
+) -> Comparacion:
     lineas = [_Linea(n, linea) for n, linea in enumerate(del_pedido.lineas, start=1)]
     que_cuentan = sorted(
         (f for f in ligadas if f.moneda == cuadre.PESOS and not cuadre.ya_no_cuenta(f)),
@@ -542,8 +641,8 @@ def _comparar(pedido: int, del_pedido, ligadas: list, se_suman: list) -> Compara
         (f for f in se_suman if f.moneda == cuadre.PESOS and f.pk not in ya_ligadas),
         key=lambda f: f.antiguedad,
     )
-    de_las_ligadas = [_factura(f, lineas, ligada=True) for f in que_cuentan]
-    de_las_sumadas = [_factura(f, lineas, ligada=False) for f in sumadas]
+    de_las_ligadas = [_factura(f, lineas, ligada=True, ve_costos=ve_costos) for f in que_cuentan]
+    de_las_sumadas = [_factura(f, lineas, ligada=False, ve_costos=ve_costos) for f in sumadas]
     comparadas = tuple(linea.comparada() for linea in lineas)
     por_linea = {linea: comparada for linea, comparada in zip(lineas, comparadas, strict=True)}
     conceptos = [c for f in (*de_las_ligadas, *de_las_sumadas) for c in f.conceptos]
@@ -587,9 +686,7 @@ class _Linea:
         self.ya = _Suma()
         self.esta = _Suma()
         self.no_se_sabe = False
-        self.sin_desglose = False
-        self.facturas: set[int] = set()
-        self.de_esta_factura: list[ConceptoComparado] = []
+        self.facturas: set[int] = set()  # las que se suman que la tocan, también por un empate
 
     def recibe(self, concepto: ConceptoComparado, importe: Decimal, cantidad, otra) -> None:
         """`cantidad` en su unidad, o None; `otra`: (cantidad, unidad) que no es segura."""
@@ -600,8 +697,6 @@ class _Linea:
             self.queda_cantidad -= cantidad
         if not concepto.ligada:
             self.facturas.add(concepto.factura.pk)
-            if concepto.pareja != Pareja.SIN_DESGLOSE:
-                self.de_esta_factura.append(concepto)
 
     def comparada(self) -> LineaComparada:
         return LineaComparada(
@@ -610,41 +705,17 @@ class _Linea:
             ya_facturado=self.ya.cifras(),
             esta_factura=self.esta.cifras(),
             queda=Cifras(self.queda_cantidad, self.queda_importe),
-            quedaba=self.quedaba,
-            marcas=self._marcas(),
             no_viene_en_esta_factura=(
-                not self.facturas and self.queda_importe > UN_PESO and not self.no_se_sabe
+                not self.facturas and not self.no_se_sabe and not self._facturada_completa()
             ),
             no_se_sabe_cuanto_queda=self.no_se_sabe,
-            en_el_concepto_sin_desglose=self.sin_desglose,
-            facturas=frozenset(self.facturas),
         )
 
-    @property
-    def quedaba(self) -> Cifras:
-        """Lo que le quedaba antes de las que se suman: lo que sigue pedido menos lo de las
-        ligadas."""
-        return Cifras(
-            self.linea.sigue_pedido - self.ya.cantidad,
-            self.linea.importe_que_sigue_pedido - self.ya.importe,
-        )
-
-    def _marcas(self) -> tuple[Marca, ...]:
-        """Sobre la suma de lo que le traen las que se suman, contra lo que le quedaba antes de
-        ellas, con la regla de los conceptos."""
-        conceptos = self.de_esta_factura
-        if not conceptos:
-            return ()
-        quedaba = self.quedaba
-        base = _juzgar(
-            [(c, c._conversion) for c in conceptos],
-            [self],
-            {self: (quedaba.cantidad, quedaba.importe)},
-            cantidad=self.esta.cantidad,
-            importe=self.esta.importe,
-        )
-        marcas = {marca for c in conceptos for marca in c.marcas if marca in _QUE_SE_SUMAN}
-        return _en_orden({*base.values(), *marcas})
+    def _facturada_completa(self) -> bool:
+        """Las ligadas le trajeron algo y lo que le queda no pasa de `UN_PESO` hacia ningún lado.
+        No lo está la que ya no sigue pedida sin que nada se le haya facturado (le queda $0.00), ni
+        la que las ligadas rebasaron por más."""
+        return self.ya.importe > CERO and abs(self.queda_importe) <= UN_PESO
 
 
 class _Suma:
@@ -667,9 +738,12 @@ class _Suma:
         return Cifras(self.cantidad, self.importe, tuple(self.otras.values()))
 
 
-def _factura(factura: Comprobante, lineas: list[_Linea], *, ligada: bool) -> FacturaComparada:
+def _factura(
+    factura: Comprobante, lineas: list[_Linea], *, ligada: bool, ve_costos: bool
+) -> FacturaComparada:
     """Empareja los conceptos de `factura` en su orden, con lo que les dejaron los anteriores, y
-    los marca juntos por línea contra lo que le quedaba a cada una antes de ella."""
+    los marca juntos por línea contra lo que le quedaba a cada una antes de ella, con sus
+    casillas."""
     antes = {linea: (linea.queda_cantidad, linea.queda_importe) for linea in lineas}
     conceptos = [_concepto(c, factura, ligada) for c in factura.conceptos.all()]
     comparables = [c for c in conceptos if not c.es_anticipo]
@@ -683,14 +757,11 @@ def _factura(factura: Comprobante, lineas: list[_Linea], *, ligada: bool) -> Fac
     for concepto, posibles in empates.items():
         if not concepto.tiene_pareja:
             _empate(concepto, posibles)
-    _marcar(comparables, antes)
-    con_pareja = sum(1 for c in conceptos if c.tiene_pareja)
+    _marcar(comparables, antes, ve_costos=ve_costos)
     return FacturaComparada(
         factura=factura,
         ligada=ligada,
         conceptos=tuple(conceptos),
-        resumen=_resumen(conceptos),
-        con_pareja=con_pareja,
         cifra_de_orden=sum((c.cifra_de_orden for c in conceptos), CERO),
         se_parece=any(c.tiene_pareja or c.en_empate or c.es_anticipo for c in conceptos),
     )
@@ -757,7 +828,7 @@ def _emparejar(concepto: ConceptoComparado, lineas: list[_Linea]) -> list[_Linea
     if len(quedan) > 1:
         ganadora = _por_la_descripcion(concepto, quedan)
         if ganadora is not None:
-            quedan, concepto.desempato_la_descripcion = [ganadora], True
+            quedan = [ganadora]
     if len(quedan) == 1:
         _llenar(concepto, quedan, Pareja.LINEA)
     elif _hacen_grupo(quedan):
@@ -822,7 +893,6 @@ def _llenar(concepto: ConceptoComparado, lineas: list[_Linea], pareja: Pareja) -
     concepto.pareja, concepto.lineas = pareja, tuple(lineas)
     queda = sum((linea.queda_importe for linea in lineas), CERO)
     concepto.cifra_de_orden = max(min(concepto.importe, queda), CERO)
-    concepto.cantidad_de_la_linea = sum((linea.queda_cantidad for linea in lineas), CERO)
     conversiones = {_conversion(concepto, linea) for linea in lineas}
     conversion = conversiones.pop() if len(conversiones) == 1 else None
     concepto._conversion = conversion
@@ -835,6 +905,10 @@ def _llenar(concepto: ConceptoComparado, lineas: list[_Linea], pareja: Pareja) -
         concepto.cantidad_en_la_linea = conversion.cantidad(concepto.cantidad)
         cantidades = _repartir(
             concepto.cantidad_en_la_linea, [linea.queda_cantidad for linea in lineas]
+        )
+        concepto._valor = sum(
+            (parte * linea.linea.precio for parte, linea in zip(cantidades, lineas, strict=True)),
+            CERO,
         )
         otras = [None] * len(lineas)
     for linea, importe, cantidad, otra in zip(lineas, importes, cantidades, otras, strict=True):
@@ -867,7 +941,6 @@ def _sin_desglose(concepto: ConceptoComparado, lineas: list[_Linea]) -> None:
         cantidad = max(linea.queda_cantidad, CERO)
         if not importe and not cantidad:
             continue
-        linea.sin_desglose = True
         linea.recibe(concepto, importe, cantidad, None)
         cubiertas.append(linea)
     concepto.lineas = tuple(cubiertas)
@@ -876,8 +949,9 @@ def _sin_desglose(concepto: ConceptoComparado, lineas: list[_Linea]) -> None:
 # Marcar.
 
 
-def _marcar(conceptos: list[ConceptoComparado], antes: dict) -> None:
-    """Las marcas de los conceptos de una factura: los que caen en las mismas líneas, juntos."""
+def _marcar(conceptos: list[ConceptoComparado], antes: dict, *, ve_costos: bool) -> None:
+    """Las marcas y las casillas de los conceptos de una factura: los que caen en las mismas
+    líneas, juntos."""
     juntos: dict[tuple, list[ConceptoComparado]] = defaultdict(list)
     for concepto in conceptos:
         if concepto.pareja in (Pareja.LINEA, Pareja.GRUPO):
@@ -889,34 +963,25 @@ def _marcar(conceptos: list[ConceptoComparado], antes: dict) -> None:
                 else Marca.NO_ESTA_EN_EL_PEDIDO,
             )
     for lineas, suyos in juntos.items():
-        base = _juzgar(
-            [(c, c._conversion) for c in suyos],
-            list(lineas),
-            antes,
-            cantidad=sum((c.cantidad_en_la_linea or CERO for c in suyos), CERO),
-            importe=sum((c.importe for c in suyos), CERO),
-        )
+        base = _juzgar(suyos, list(lineas), antes)
         for concepto in suyos:
             concepto.marcas = _en_orden({base[concepto], *_que_se_le_suman(concepto)})
+        _casillas(suyos, list(lineas), antes, ve_costos=ve_costos)
 
 
 def _juzgar(
-    conceptos: list[tuple[ConceptoComparado, _Conversion | None]],
-    lineas: list[_Linea],
-    antes: dict,
-    *,
-    cantidad: Decimal,
-    importe: Decimal,
+    conceptos: list[ConceptoComparado], lineas: list[_Linea], antes: dict
 ) -> dict[ConceptoComparado, Marca]:
     """«Rebasa», «precio distinto», «falta», «igual» o «no se puede comparar» de cada uno de
-    `conceptos` (con su conversión a la unidad de las líneas, o None), juzgados juntos contra lo que
-    les quedaba a `lineas` en `antes`: `cantidad` (en la unidad de las líneas) e `importe`, su
-    suma."""
+    `conceptos`, juzgados juntos contra lo que les quedaba a `lineas` en `antes`: la suma de sus
+    cantidades (cada una en la unidad de las líneas, con su conversión) y la de sus importes."""
     if any(linea.no_se_sabe for linea in lineas):
-        return {c: _sin_saber_cuanto_queda(c, conversion, lineas) for c, conversion in conceptos}
+        return {c: _sin_saber_cuanto_queda(c, lineas) for c in conceptos}
+    cantidad = sum((c.cantidad_en_la_linea or CERO for c in conceptos), CERO)
+    importe = sum((c.importe for c in conceptos), CERO)
     quedaba_cantidad = sum((antes[linea][0] for linea in lineas), CERO)
     quedaba_importe = sum((antes[linea][1] for linea in lineas), CERO)
-    if all(conversion is not None for _, conversion in conceptos):
+    if all(c._conversion is not None for c in conceptos):
         valor = sum(
             (
                 parte * linea.linea.precio
@@ -940,14 +1005,14 @@ def _juzgar(
         marca = Marca.FALTA
     else:
         marca = Marca.IGUAL
-    return {c: marca for c, _ in conceptos}
+    return {c: marca for c in conceptos}
 
 
-def _sin_saber_cuanto_queda(
-    concepto: ConceptoComparado, conversion: _Conversion | None, lineas: list[_Linea]
-) -> Marca:
+def _sin_saber_cuanto_queda(concepto: ConceptoComparado, lineas: list[_Linea]) -> Marca:
     """En una línea de un empate de una ligada: «precio distinto» si su precio, en la unidad de la
-    línea, difiere del de cada una por más de un centavo; si no, «no se puede comparar»."""
+    línea (con su conversión), difiere del de cada una por más de un centavo; si no, «no se puede
+    comparar»."""
+    conversion = concepto._conversion
     if conversion is not None and all(
         abs(conversion.precio(concepto.precio) - linea.linea.precio) > UN_CENTAVO
         for linea in lineas
@@ -978,34 +1043,133 @@ def _en_orden(marcas: Iterable[Marca]) -> tuple[Marca, ...]:
     return tuple(sorted(set(marcas), key=lambda marca: marca.gravedad))
 
 
-# El resumen.
+# Las casillas.
+
+_SIN_SKU = "el pedido no tiene SKU"
+_SIN_NUMERO = "la factura no trae número"
+_NO_SE_SABE = "no se sabe cuánto queda"
+# Lo que le falta a una casilla para asegurar, en el veredicto azul.
+_PARCIAL = "la cantidad es parcial"
+_EN_OTRA_UNIDAD = "las cantidades van en otra unidad"
+_SIN_VER_EL_PRECIO = "el precio no lo ves"
+# El veredicto sin ninguna casilla que coincida, ámbar o azul.
+_NO_COINCIDE_NADA = "No coincide nada: no asegura que sea la misma"
 
 
-def _resumen(conceptos: Sequence[ConceptoComparado]) -> Resumen:
-    """De la marca menos grave a la más grave; al final, el concepto sin desglose y el anticipo."""
-    aparte = (Marca.EN_EL_CONCEPTO_SIN_DESGLOSE, Marca.ANTICIPO)
-    de_la_lista = sorted(
-        {c.marca for c in conceptos if c.marca not in aparte}, key=lambda m: -m.gravedad
+def _casillas(
+    suyos: list[ConceptoComparado], lineas: list[_Linea], antes: dict, *, ve_costos: bool
+) -> None:
+    """Las de los conceptos de una factura que caen en `lineas` (una o un grupo), juzgados
+    juntos en la cantidad contra lo que les quedaba en `antes`."""
+    cantidades = _casillas_de_cantidad(suyos, lineas, antes)
+    for concepto in suyos:
+        concepto.casillas = Casillas(
+            sku=_casilla_de_sku(concepto, lineas),
+            cantidad=cantidades[concepto],
+            precio=_casilla_de_precio(concepto, lineas) if ve_costos else None,
+        )
+
+
+def _casilla_de_sku(concepto: ConceptoComparado, lineas: list[_Linea]) -> Casilla:
+    numero = _sin_separadores(concepto.numero)
+    de_la_linea = ", ".join({linea.sku: linea.linea.sku for linea in lineas if linea.sku}.values())
+    if numero and any(linea.sku and linea.sku != numero for linea in lineas):
+        estado, texto = Estado.DISTINTO, f"{concepto.numero} contra {de_la_linea}"
+    elif not all(linea.sku for linea in lineas):
+        estado, texto = Estado.SIN_DATO, _SIN_SKU
+    elif not numero:
+        estado, texto = Estado.SIN_DATO, _SIN_NUMERO
+    else:
+        estado, texto = Estado.COINCIDE, f"el mismo ({de_la_linea})"
+    falta = texto if estado == Estado.SIN_DATO else ""
+    return Casilla(estado, concepto.numero, de_la_linea, texto, falta)
+
+
+def _casillas_de_cantidad(
+    suyos: list[ConceptoComparado], lineas: list[_Linea], antes: dict
+) -> dict[ConceptoComparado, Casilla]:
+    """La suma de los que tienen unidad segura contra lo que les quedaba a `lineas`; los demás
+    no se juzgan."""
+    unidad = lineas[0].linea.unidad
+    quedaba = sum((antes[linea][0] for linea in lineas), CERO)
+    de_la_linea = _cuanto(quedaba, unidad)
+    if any(linea.no_se_sabe for linea in lineas):
+        return {
+            c: Casilla(Estado.PARCIAL, _cuanto(c.cantidad, c.unidad), "", _NO_SE_SABE, _NO_SE_SABE)
+            for c in suyos
+        }
+    seguros = [c for c in suyos if c._conversion is not None]
+    suma = sum((c.cantidad_en_la_linea for c in seguros), CERO)
+    estado, juicio = _juicio_de_la_cantidad(suma, quedaba, unidad)
+    juicio = _con_los_otros(max(len(seguros) - 1, 0)) + juicio
+    casillas = {}
+    for concepto in suyos:
+        del_concepto = _cuanto(concepto.cantidad, concepto.unidad)
+        if concepto._conversion is None:
+            casillas[concepto] = Casilla(
+                Estado.PARCIAL,
+                del_concepto,
+                de_la_linea,
+                f"dos cantidades ({del_concepto} contra {de_la_linea})",
+                _EN_OTRA_UNIDAD,
+            )
+        else:
+            falta = _PARCIAL if estado == Estado.PARCIAL else ""
+            casillas[concepto] = Casilla(estado, del_concepto, de_la_linea, juicio, falta)
+    return casillas
+
+
+def _juicio_de_la_cantidad(suma: Decimal, quedaba: Decimal, unidad: str) -> tuple[Estado, str]:
+    if suma == quedaba:
+        return Estado.COINCIDE, f"lo que queda ({_cuanto(quedaba, unidad)})"
+    if suma < quedaba:
+        return Estado.PARCIAL, f"{cifra(suma)} de {_cuanto(quedaba, unidad)} que quedan"
+    if quedaba > 0:
+        quedan = f"quedan {_cuanto(quedaba, unidad)}"
+        return Estado.DISTINTO, f"{cifra(suma)} y {quedan}: rebasa por {cifra(suma - quedaba)}"
+    return Estado.DISTINTO, f"{cifra(suma)} y ya no queda nada: rebasa por {cifra(suma)}"
+
+
+def _con_los_otros(cuantos: int) -> str:
+    if not cuantos:
+        return ""
+    if cuantos == 1:
+        return "con el otro concepto de esta factura: "
+    return f"con los otros {cuantos} conceptos de esta factura: "
+
+
+def _casilla_de_precio(concepto: ConceptoComparado, lineas: list[_Linea]) -> Casilla:
+    if concepto._conversion is None:
+        [primera, *_] = lineas
+        del_concepto = f"{pesos(concepto.precio)} el {concepto.unidad}"
+        de_la_linea = f"{pesos(primera.linea.precio)} el {primera.linea.unidad}"
+        return Casilla(
+            Estado.PARCIAL,
+            del_concepto,
+            de_la_linea,
+            f"en otra unidad ({del_concepto} contra {de_la_linea})",
+            _EN_OTRA_UNIDAD,
+        )
+    del_concepto = pesos(concepto._conversion.precio(concepto.precio))
+    de_la_linea = pesos(_precio_de_la_linea(concepto, lineas))
+    if abs(concepto.importe - concepto._valor) <= UN_PESO:
+        return Casilla(Estado.COINCIDE, del_concepto, de_la_linea, f"el mismo ({de_la_linea})")
+    return Casilla(
+        Estado.DISTINTO, del_concepto, de_la_linea, f"{del_concepto} contra {de_la_linea}"
     )
-    cuentas = []
-    for marca in [*de_la_lista, *aparte]:
-        suyos = [c for c in conceptos if c.marca == marca]
-        if suyos:
-            cuentas.append((marca, len(suyos), _en_el_resumen(marca, suyos)))
-    return Resumen(len(conceptos), tuple(cuentas))
 
 
-def _en_el_resumen(marca: Marca, suyos: list[ConceptoComparado]) -> str:
-    if marca == Marca.PUEDE_SER_DE_VARIAS:
-        textos = {c.texto for c in suyos}
-        if len(suyos) == 1:
-            return textos.pop()
-        if len(textos) == 1:
-            return textos.pop().replace("puede ser", "pueden ser", 1)
-        return "pueden ser de más de una línea"
-    if len(suyos) > 1:
-        return _EN_PLURAL.get(marca, marca.value)
-    return marca.value
+def _precio_de_la_linea(concepto: ConceptoComparado, lineas: list[_Linea]) -> Decimal:
+    """El de la línea; en un grupo de precios distintos, el de su valor por unidad."""
+    precios = {linea.linea.precio for linea in lineas}
+    if len(precios) == 1 or not concepto.cantidad_en_la_linea:
+        return lineas[0].linea.precio
+    return concepto._valor / concepto.cantidad_en_la_linea
+
+
+def _cuanto(cantidad: Decimal, unidad: str) -> str:
+    """«60 tramo», «2,000 kg»."""
+    return f"{cifra(cantidad)} {unidad}".strip()
 
 
 def _de_las_lineas(numeros: list[int]) -> str:

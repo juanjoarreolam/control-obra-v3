@@ -1,0 +1,60 @@
+{% load cantidades de_la_pantalla %}{% comment %}Lo que trae la barra desplegada de «Pedidos por facturar» (ticket #157, `tabla_de_la_comparacion.Pares` en `barra.pares`): la comparación por línea de las marcadas que se ligan, juntas. Los pares en tres columnas (la línea del pedido, cómo se emparejan y el concepto de la factura), solo de las líneas que tocan las marcadas y en su orden; los conceptos de una misma línea, uno debajo de otro, el segundo con «misma línea, otro concepto». Cómo se emparejan: el veredicto en color con su texto y las casillas (✓ ✗ ◐ —) de `comparacion_por_linea`, con la regla que formó la pareja y la nota del IVA; el empate y el concepto sin desglose, con el texto de su marca y sin casillas. Después, los anticipos, «No están en el pedido» con su suma, «Ver las N líneas que no vienen en estas facturas» (plegado, sin pedir otra página; cada una dice «no viene en esta factura» con lo que le queda o por cuánto la rebasaron las ligadas, «no se sabe cuánto queda» o, solo la que las ligadas ya cubrieron, «facturada completa») y el pie del pedido. El precio de la línea, el importe de los conceptos, la suma y el pie llegan solo a quien ve costos en la obra del pedido. A quien liga, el concepto lleva su «Tomar … como SKU» y, el que se pulsó, su confirmación (ticket #159, en `compras/_concepto_del_par.html`). No calcula nada.{% endcomment %}<div class="barra-comparar__cuerpo" data-pares>
+  {% with p=barra.pares %}
+    <h3 class="barra-comparar__titulo" data-titulo>Comparación por línea{% if p.folios %} · {{ p.folios|join:", " }}{% endif %}</h3>
+    <div class="pares">
+      <div class="par par--cab" aria-hidden="true"><div>Línea del pedido</div><div>Cómo se emparejan</div><div>Concepto de la factura</div></div>
+      <div data-lineas-que-tocan>
+        {% for linea in p.lineas %}
+          <div class="pares__linea" data-linea-de-la-barra="{{ linea.numero }}">
+            {% for par in linea.pares %}
+              <div class="par" data-par="{{ par.folio }}">
+                <div class="par__linea">{% if forloop.first %}{% include "compras/_linea_de_la_barra.html" %}{% else %}<small data-misma-linea>misma línea, otro concepto</small>{% endif %}</div>
+                <div class="par__medio">{% include "compras/_como_se_emparejan.html" %}</div>
+                <div class="par__concepto">{% include "compras/_concepto_del_par.html" %}</div>
+              </div>
+            {% endfor %}
+          </div>
+        {% endfor %}
+      </div>
+      {% if p.sin_linea %}
+        <div data-sin-linea>
+          {% for par in p.sin_linea %}
+            <div class="par" data-par="{{ par.folio }}">
+              <div class="par__linea"><small class="par__vacio">sin línea del pedido</small></div>
+              <div class="par__medio">{% include "compras/_como_se_emparejan.html" %}</div>
+              <div class="par__concepto">{% include "compras/_concepto_del_par.html" %}</div>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    </div>
+    {% if p.no_estan %}
+      <section class="barra-comparar__bloque" aria-label="No están en el pedido" data-no-estan>
+        <h4>No están en el pedido</h4>
+        <ul>
+          {% for par in p.no_estan %}<li data-no-esta>{% include "compras/_concepto_del_par.html" %}</li>{% endfor %}
+        </ul>
+        {% if p.sin_iva_de_los_que_no_estan is not None %}<p class="tenue">Suma <span data-suma-de-los-que-no-estan="sin_iva">{{ p.sin_iva_de_los_que_no_estan|pesos }}</span> sin IVA · <span data-suma-de-los-que-no-estan="con_iva">{{ p.con_iva_de_los_que_no_estan|pesos }}</span> con IVA</p>{% endif %}
+      </section>
+    {% endif %}
+    {% if p.no_vienen %}
+      {% with cuantas=p.no_vienen|length %}
+        <details class="barra-comparar__bloque" data-no-vienen>
+          <summary data-ver-las-que-no-vienen>{% if cuantas == 1 %}Ver la línea que no viene en estas facturas{% else %}Ver las {{ cuantas }} líneas que no vienen en estas facturas{% endif %}</summary>
+          <div class="pares">
+            {% for linea in p.no_vienen %}
+              <div class="pares__linea" data-linea-de-la-barra="{{ linea.numero }}">
+                <div class="par">
+                  <div class="par__linea">{% include "compras/_linea_de_la_barra.html" %}</div>
+                  <div class="par__medio">{% if linea.no_se_sabe %}<span data-no-se-sabe>no se sabe cuánto queda</span>{% elif linea.no_viene %}<span data-no-viene>no viene en esta factura</span>{% if linea.queda is not None %}<small data-lo-que-le-queda>{% if linea.rebasa is not None %}rebasa por {{ linea.rebasa|cifra }}{% else %}queda {{ linea.queda|cifra }}{% endif %} {{ linea.unidad }}</small>{% endif %}{% else %}<span data-facturada-completa>facturada completa</span>{% endif %}</div>
+                  <div class="par__concepto"><small class="par__vacio">—</small></div>
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+        </details>
+      {% endwith %}
+    {% endif %}
+    {% if barra.pie %}{% with pie=barra.pie %}<p class="barra-comparar__pie" data-pie-del-pedido>Subtotal {{ pie.subtotal|pesos }} · IVA {{ pie.iva|pesos }}{% if pie.ajuste_de_iva %}, con ajuste de {% if pie.ajuste_de_iva > 0 %}+{% endif %}{{ pie.ajuste_de_iva|pesos }}{% endif %} · Total {{ pie.total|pesos }}</p>{% endwith %}{% endif %}
+  {% endwith %}
+</div>

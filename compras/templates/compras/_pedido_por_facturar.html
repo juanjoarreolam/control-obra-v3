@@ -1,0 +1,9 @@
+{% load de_la_pantalla %}{% comment %}Un renglón de la lista de «Pedidos por facturar» (`bandeja.PedidoPorFacturar`, en `r`): solo su proveedor, su falta por facturar (a quien ve costos en la obra del pedido), su folio y su obra. Su liga elige el pedido, con la empresa, la pestaña y el filtro, y nada más de la selección. Con `fuera`, el pedido elegido que no está en la lista, con su nota. El elegido se distingue (`aria-current`).{% endcomment %}
+<li data-pedido-por-facturar="{{ r.pedido.folio }}">
+  <a href="?empresa={{ empresa.pk }}&amp;pestana={{ pestana.clave }}&amp;pedido={{ r.pedido.pk }}{{ con_el_proveedor }}#detalle"{% if r.pedido.pk == pedido_elegido.pk %} aria-current="true"{% endif %} data-elegir>
+    <strong class="bandeja__proveedor" data-proveedor>{{ r.pedido.proveedor.nombre }}</strong>
+    {% if r.falta_por_facturar is not None %}<span class="bandeja__monto" data-falta>{{ r.falta_por_facturar|pesos }}</span>{% endif %}
+    <span class="tenue"><span class="folio" data-folio>{{ r.pedido.folio }}</span> · <span data-obra>{{ r.pedido.obra.nombre }}</span></span>
+    {% if fuera %}<span class="bandeja__fuera" data-nota>Abierto desde el pedido · no está por facturar</span>{% endif %}
+  </a>
+</li>

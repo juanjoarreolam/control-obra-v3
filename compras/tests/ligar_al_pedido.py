@@ -1,5 +1,6 @@
-"""Los datos comunes de la spec #129 (ligar facturas al pedido), para las pruebas de la pantalla
-«Ligar facturas al pedido» y de lo que construyen sobre ella (tickets #132 a #146).
+"""Los datos comunes de la spec #129 (ligar facturas al pedido), para las pruebas de ligar a un
+pedido (tickets #132 a #146; desde el ticket #161 de la spec #150, en el pedido elegido de «Pedidos
+por facturar»).
 
     escenario() -> Escenario    # empresas, obras, proveedores, pedidos, facturas y usuarios
 

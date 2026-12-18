@@ -1,5 +1,5 @@
 """Los datos comunes del ticket #145 (spec #129): «Tomar <número de identificación> como SKU»
-desde la pantalla «Ligar facturas al pedido».
+(desde el ticket #161 de la spec #150, en la barra de «Pedidos por facturar»).
 
     caso() -> Caso    # la empresa, las obras, el proveedor, el PE-412, las candidatas, los usuarios
 

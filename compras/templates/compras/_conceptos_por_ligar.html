@@ -1,0 +1,36 @@
+{% load cantidades %}{% comment %}Los conceptos de una factura por ligar desplegada (`f`) y su pie, sin compararlos, en las facturas por ligar de «Pedidos por facturar» (`compras/_factura_por_ligar.html`). En el celular, la descripción y su importe, con la cantidad debajo, como en la bandeja.{% endcomment %}
+<h3>Conceptos de la factura</h3>
+<div class="tabla tabla--renglones bandeja__conceptos">
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">Número de identificación</th>
+        <th scope="col">Descripción</th>
+        <th scope="col" class="numero">Cantidad</th>
+        <th scope="col" class="numero">Valor unitario</th>
+        <th scope="col" class="numero">Importe sin IVA</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for concepto in f.conceptos.all %}
+        <tr data-concepto>
+          <td data-de-concepto="no_identificacion">{{ concepto.no_identificacion }}</td>
+          <td class="renglon__descripcion" data-de-concepto="descripcion">{{ concepto.descripcion }}</td>
+          <td class="renglon__dato numero" data-de-concepto="cantidad">{{ concepto.cantidad|cifra }} {{ concepto.unidad|default:concepto.clave_unidad }}</td>
+          <td class="numero" data-de-concepto="valor_unitario">{% include "compras/_monto_del_cfdi.html" with monto=concepto.valor_unitario moneda=f.moneda %}</td>
+          <td class="renglon__importe numero" data-de-concepto="importe">{% include "compras/_monto_del_cfdi.html" with monto=concepto.importe moneda=f.moneda %}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<dl class="propiedades" data-pie>
+  <dt>Subtotal</dt><dd data-dato="subtotal">{% include "compras/_monto_del_cfdi.html" with monto=f.subtotal moneda=f.moneda %}</dd>
+  <dt>Descuento</dt><dd data-dato="descuento">{% include "compras/_monto_del_cfdi.html" with monto=f.descuento moneda=f.moneda %}</dd>
+  <dt>IVA</dt><dd data-dato="iva">{% include "compras/_monto_del_cfdi.html" with monto=f.trasladados moneda=f.moneda %}</dd>
+  <dt>Total</dt><dd data-dato="total">{% include "compras/_monto_del_cfdi.html" with monto=f.importe_con_iva moneda=f.moneda %}</dd>
+  {% if f.total != f.importe_con_iva %}
+    <dt>Retenciones</dt><dd data-dato="retenciones">{% include "compras/_monto_del_cfdi.html" with monto=f.retenidos moneda=f.moneda %}</dd>
+    <dt>Total de la factura</dt><dd data-dato="total_de_la_factura">{% include "compras/_monto_del_cfdi.html" with monto=f.total moneda=f.moneda %}</dd>
+  {% endif %}
+</dl>

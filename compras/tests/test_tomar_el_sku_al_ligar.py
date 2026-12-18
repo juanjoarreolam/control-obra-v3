@@ -1,7 +1,8 @@
-"""«Tomar <número de identificación> como SKU» desde la pantalla «Ligar facturas al pedido» (spec
-#129, ticket #145), por HTTP: lo que ofrece la tabla de líneas y el pie de los conceptos «no está
-en el pedido», el aviso antes de confirmar, el rechazo de «esa línea ya tiene SKU», el regreso con
-la selección, el aviso de la pareja de una ligada que cambió y los permisos.
+"""«Tomar <número de identificación> como SKU» (spec #129, ticket #145; desde el ticket #161 de la
+spec #150, en los pares de la barra desplegada de «Pedidos por facturar»), por HTTP: lo que ofrecen
+las líneas y los conceptos «no está en el pedido», el aviso antes de confirmar, el rechazo de «esa
+línea ya tiene SKU», el regreso con la selección, el aviso de la pareja de una ligada que cambió y
+los permisos.
 
 Datos comunes: `compras.tests.sku_al_ligar` (el PE-412 de Edificadora Cumbre a Tubos y Conexiones
 Vértice en Los Olmos, sus candidatas y Marta, Rubén, Julián, Tomás e Inés). Las líneas se nombran
@@ -9,8 +10,6 @@ L1…L5 como en el ticket; en la pantalla van por la clave de su insumo y la bol
 """
 
 import re
-from html import unescape
-from urllib.parse import urlencode
 
 import pytest
 from django.urls import reverse
@@ -18,7 +17,10 @@ from django.utils import timezone
 
 from cfdi import estatus
 from compras import comparacion_por_linea, pedidos, skus
+from compras.insumo_del_pedido import lineas_de_varios
 from compras.models import Comprobante, ConceptoDelComprobante, RenglonDePedido, SkuRecordado
+from compras.tests.ligar_en_facturas import href_en as _href
+from compras.tests.ligar_en_facturas import pedir_las_casillas, pestana_del_pedido
 from compras.tests.sku_al_ligar import (
     ALAMBRE,
     CODO,
@@ -56,14 +58,18 @@ def c():
 # Ayudantes.
 
 
-def _url(c, marcadas=(), desplegadas=(), *, todas=False, vista="compras:ligar_facturas") -> str:
+def _url(c, marcadas=(), desplegadas=()) -> str:
+    """«Pedidos por facturar» con el PE-412 elegido, `marcadas` y la barra desplegada: desde el
+    ticket #161, ahí se toma el SKU (en los pares de la barra, ticket #159)."""
     pares = [("marcada", c.facturas[f].pk) for f in marcadas] + [
         ("desplegada", c.facturas[f].pk) for f in desplegadas
     ]
-    if todas:
-        pares.append(("lineas", "todas"))
-    url = reverse(vista, args=[c.pedido.pk])
-    return f"{url}?{urlencode(pares)}" if pares else url
+    return pestana_del_pedido(c.pedido, [*pares, ("barra", "desplegada")])
+
+
+def _de_vuelta(c, marcadas=(), desplegadas=()) -> str:
+    """La pestaña a la que vuelve «Tomar»: la misma selección, la barra desplegada, en su ancla."""
+    return _url(c, marcadas, desplegadas) + "#detalle"
 
 
 def _abrir(client, quien, url) -> str:
@@ -77,8 +83,17 @@ def _pantalla(client, c, marcadas=(), desplegadas=(), quien=None) -> str:
     return _abrir(client, quien or c.marta, _url(c, marcadas, desplegadas))
 
 
+def _numero(c, linea: str) -> int:
+    """El número de la línea (desde 1) en el pedido, como lo dice la barra."""
+    claves = [x.clave for x in lineas_de_varios([c.pedido])[c.pedido.pk].lineas]
+    return claves.index(c.lineas[linea]) + 1
+
+
 def _fila(html: str, c, linea: str) -> str:
-    return elemento(html, f"[data-linea={c.lineas[linea]}]")
+    """Los pares de la línea en la barra desplegada; vacío si ninguna marcada la toca."""
+    lineas = elementos(elemento(html, "[data-barra]"), "[data-lineas-que-tocan]")
+    de_la_linea = lineas and elementos(lineas[0], f"[data-linea-de-la-barra={_numero(c, linea)}]")
+    return de_la_linea[0] if de_la_linea else ""
 
 
 def _ofrece(html: str, c, linea: str) -> list[str]:
@@ -93,8 +108,8 @@ def _sin_tomar(html: str, c, linea: str) -> str:
 def _conceptos(html: str, c, linea: str) -> dict[str, str]:
     """Los conceptos de las marcadas que caen en la línea, por folio, como se leen."""
     return {
-        texto(elemento(li, "[data-del-concepto=folio]")): texto(li)
-        for li in elementos(_fila(html, c, linea), "[data-concepto-de-la-linea]")
+        re.search(r'data-par="([^"]+)"', par)[1]: texto(par)
+        for par in elementos(_fila(html, c, linea), "[data-par]")
     }
 
 
@@ -114,20 +129,11 @@ def _de_la_ligada(c, linea: str, folio: str) -> str:
     return " · ".join([concepto.por_que.value, *(m.value for m in concepto.marcas)])
 
 
-def _ya_facturado(html: str, c, linea: str) -> str:
-    """Lo ya facturado sin IVA de la línea, en la tabla de la comparación."""
-    return texto(elemento(elemento(_fila(html, c, linea), "[data-cifra=ya]"), "[data-pesos]"))
-
-
 def _no_estan(html: str) -> list[str]:
     """Los conceptos «no está en el pedido» del pie, como se leen; vacío si no sale la lista."""
     if "data-no-estan" not in html:
         return []
     return [texto(li) for li in elementos(elemento(html, "[data-no-estan]"), "[data-no-esta]")]
-
-
-def _href(html: str, selector: str) -> str:
-    return unescape(re.search(r'href="([^"]*)"', etiqueta(html, selector))[1])
 
 
 def _confirmacion(client, html: str, c, linea: str, numero: str) -> str:
@@ -136,20 +142,30 @@ def _confirmacion(client, html: str, c, linea: str, numero: str) -> str:
 
 
 def _confirmacion_del_pie(client, html: str, c, numero: str, linea: str) -> str:
-    """Elige `linea` en la lista del concepto «no está en el pedido» de `numero` y lo pulsa."""
-    envio = [
-        (nombre, c.lineas[linea] if nombre == "en" else valor)
-        for nombre, valor in lo_que_manda(html, f"[data-tomar-sku={numero}]")
+    """Elige `linea` en la lista del concepto «no está en el pedido» de `numero` y pulsa su
+    «Tomar», sin JavaScript: envía el formulario de las casillas y sigue a la pestaña que pide
+    confirmarlo."""
+    boton = f"[data-tomar-sku={numero}]"
+    metodo, direccion = a_donde_envia(html, CASILLAS, boton)
+    assert metodo == "post"
+    (no_esta,) = [
+        li
+        for li in elementos(elemento(html, "[data-no-estan]"), "[data-no-esta]")
+        if f'data-tomar-sku="{numero}"' in li
     ]
-    url = reverse("compras:ligar_facturas", args=[c.pedido.pk])
-    return client.get(f"{url}?{urlencode(envio)}").content.decode()
+    nombre = re.search(r'name="([^"]*)"', etiqueta(no_esta, "[data-lineas-sin-sku]"))[1]
+    envio = [
+        (n, c.lineas[linea] if n == nombre else valor)
+        for n, valor in lo_que_manda(html, CASILLAS, boton)
+    ]
+    return client.post(direccion, _como_datos(envio), follow=True).content.decode()
 
 
 def _aviso(pagina: str) -> str:
     return texto(elemento(elemento(pagina, "[data-confirmar-sku]"), "[data-aviso-del-sku]"))
 
 
-CASILLAS = "[data-seleccion]"  # el formulario de las casillas: «Confirmar» es uno de sus botones
+CASILLAS = "[data-casillas]"  # el formulario de las casillas: «Confirmar» es uno de sus botones
 CONFIRMAR = "[data-confirmar-tomar]"
 
 
@@ -297,8 +313,10 @@ def test_la_lista_ofrece_las_lineas_sin_sku_y_no_la_que_ya_tiene(client, c):
     html = _pantalla(client, c, ["BV-1323"])
 
     lista = opciones(elemento(html, "[data-lineas-sin-sku]"))
-    assert {descripcion for _, descripcion in lista} == {TUBO, CODO, COPLE, PEGAMENTO}
-    assert ALAMBRE not in {descripcion for _, descripcion in lista}
+    # Cada una con su número en el pedido: «2. Codo PVC 90° 4 pulg».
+    descripciones = {re.sub(r"^\d+\. ", "", descripcion) for _, descripcion in lista}
+    assert descripciones == {TUBO, CODO, COPLE, PEGAMENTO}
+    assert ALAMBRE not in descripciones
     assert {clave for clave, _ in lista} == {c.lineas[n] for n in ("L1", "L2", "L3", "L5")}
 
 
@@ -404,7 +422,6 @@ def test_la_linea_con_sku_no_ofrece_tomar_y_lo_dice(client, c):
 
     assert "por precio" in _de_la_factura(html, c, "L4", "BV-1324")
     assert _ofrece(html, c, "L4") == []
-    assert "ya tiene SKU" in _sin_tomar(html, c, "L4")
     assert "Tomar ALAM-RC" not in html
     # Control: en la misma pantalla L1 sí lo ofrece.
     assert _ofrece(html, c, "L1") == ["Tomar TUB-PVC-4 como SKU"]
@@ -419,13 +436,11 @@ def test_la_linea_con_sku_que_recibe_su_concepto_por_sku_no_dice_el_motivo(clien
 
     assert "por SKU" in _de_la_factura(html, c, "L4", "BV-1330")
     assert _ofrece(html, c, "L4") == []
-    assert elementos(_fila(html, c, "L4"), "[data-sin-tomar]") == []
-    assert "ya tiene SKU" not in html
-    # Control: con BV-1324 también marcada, que cae en L4 por precio, la línea sí lo dice.
+    # Control: con BV-1324 también marcada, que cae en L4 por precio, la línea tampoco lo ofrece.
     con_la_de_precio = _pantalla(client, c, ["BV-1330", "BV-1324"])
     assert "por SKU" in _de_la_factura(con_la_de_precio, c, "L4", "BV-1330")
     assert "por precio" in _de_la_factura(con_la_de_precio, c, "L4", "BV-1324")
-    assert "ya tiene SKU" in _sin_tomar(con_la_de_precio, c, "L4")
+    assert _ofrece(con_la_de_precio, c, "L4") == []
 
 
 def test_el_concepto_en_empate_no_ofrece_tomar(client, c):
@@ -453,7 +468,7 @@ def test_si_otro_le_puso_sku_entre_tanto_se_rechaza(client, c):
 
     respuesta = _confirmar(client, pagina)
 
-    assert respuesta.redirect_chain[-1][0] == _url(c, ["BV-1321"])
+    assert respuesta.redirect_chain[-1][0] == _de_vuelta(c, ["BV-1321"])
     al_volver = respuesta.content.decode()
     (rechazo,) = [m for m, nivel in mensajes_con_su_nivel(al_volver) if nivel == "error"]
     assert "esa línea ya tiene SKU" in rechazo
@@ -559,11 +574,8 @@ def test_dos_numeros_distintos_en_la_linea_ofrecen_dos(client, c):
     assert c.sku("L1") == {"TUBO-4S"}
     al_volver = respuesta.content.decode()
     assert _ofrece(al_volver, c, "L1") == []
-    assert "ya tiene SKU" in _sin_tomar(al_volver, c, "L1")
     assert "por SKU" in _de_la_factura(al_volver, c, "L1", "BV-1328")
-    de_bv1321 = _de_la_factura(al_volver, c, "L1", "BV-1321")
-    assert "por precio" in de_bv1321
-    assert "SKU distinto del número de identificación" in de_bv1321
+    assert "por precio" in _de_la_factura(al_volver, c, "L1", "BV-1321")
 
 
 def test_el_mismo_numero_en_dos_conceptos_ofrece_uno(client, c):
@@ -573,9 +585,6 @@ def test_el_mismo_numero_en_dos_conceptos_ofrece_uno(client, c):
     # Control: L1 sí lleva los dos conceptos.
     assert _de_la_factura(html, c, "L1", "BV-1321")
     assert _de_la_factura(html, c, "L1", "BV-1329")
-    assert (
-        texto(elemento(_fila(html, c, "L1"), "[data-en-conceptos]")) == "15 de 10, en 2 conceptos"
-    )
 
 
 def test_con_bv1321_sola_l1_ofrece_uno(client, c):
@@ -633,17 +642,17 @@ def test_abrir_marcar_y_comparar_no_cambia_ningun_sku(client, c):
 def test_vuelve_a_la_pantalla_de_ligar_con_la_seleccion(client, c):
     respuesta = _tomar(client, c, "L1", "TUB-PVC-4", ["BV-1321", "BV-1323"], ["BV-1324"])
 
-    assert respuesta.redirect_chain[-1][0] == _url(c, ["BV-1321", "BV-1323"], ["BV-1324"])
+    assert respuesta.redirect_chain[-1][0] == _de_vuelta(c, ["BV-1321", "BV-1323"], ["BV-1324"])
     html = respuesta.content.decode()
     for folio in c.facturas:
         candidata = elemento(html, f"[data-candidata={c.facturas[folio].pk}]")
         marcada = "checked" in etiqueta(candidata, "[data-casilla]")
         desplegada = "data-desplegada" in etiqueta(html, f"[data-candidata={c.facturas[folio].pk}]")
-        # La marcada va desplegada.
+        # En la pestaña, marcar no despliega (ticket #153): va desplegada la que lo estaba.
         assert (folio, marcada, desplegada) == (
             folio,
             folio in ("BV-1321", "BV-1323"),
-            folio in ("BV-1321", "BV-1323", "BV-1324"),
+            folio == "BV-1324",
         )
 
 
@@ -660,7 +669,7 @@ def test_tomar_conserva_a_la_marcada_que_ya_no_se_liga(client, c):
     respuesta = _confirmar(client, pagina)
 
     assert c.sku("L1") == {"TUB-PVC-4"}  # control: el SKU sí se tomó
-    assert respuesta.redirect_chain[-1][0] == _url(c, ["BV-1321", "BV-1323"])
+    assert respuesta.redirect_chain[-1][0] == _de_vuelta(c, ["BV-1321", "BV-1323"])
     candidata = elemento(respuesta.content.decode(), f"[data-candidata={c.facturas['BV-1323'].pk}]")
     assert "checked" in etiqueta(candidata, "[data-casilla]")
     assert texto(elemento(candidata, "[data-ya-no-se-liga]")) == (
@@ -701,44 +710,13 @@ def test_cancelar_vuelve_con_la_seleccion_y_sin_tomar_el_sku(client, c):
         direccion, _como_datos(lo_que_manda(pagina, CASILLAS, "[data-cancelar]")), follow=True
     )
 
-    assert respuesta.redirect_chain[-1][0] == _url(c, ["BV-1321"], ["BV-1324"])
+    assert respuesta.redirect_chain[-1][0] == _de_vuelta(c, ["BV-1321"], ["BV-1324"])
     assert not elementos(respuesta.content.decode(), "[data-confirmar-sku]")
     assert c.sku("L1") == {""}
     # Control: la confirmación sí estaba, y «Confirmar» sí lo toma.
     assert elementos(pagina, "[data-confirmar-sku]")
     _confirmar(client, pagina)
     assert c.sku("L1") == {"TUB-PVC-4"}
-
-
-def test_con_todas_las_lineas_a_la_vista_tomar_vuelve_con_todas(client, c):
-    url = _url(c, ["BV-1321"], todas=True)
-    html = _abrir(client, c.marta, url)
-    pagina = _confirmacion(client, html, c, "L1", "TUB-PVC-4")
-    assert ("lineas", "todas") in lo_que_manda(pagina, CASILLAS, CONFIRMAR)
-
-    respuesta = _confirmar(client, pagina)
-
-    assert c.sku("L1") == {"TUB-PVC-4"}
-    assert respuesta.redirect_chain[-1][0] == url
-    assert not elementos(respuesta.content.decode(), "[data-ver-todas]")  # siguen todas a la vista
-
-
-def test_desde_el_pie_con_todas_las_lineas_a_la_vista_vuelve_con_todas(client, c):
-    url = _url(c, ["BV-1323"], todas=True)
-    html = _abrir(client, c.marta, url)
-
-    respuesta = _confirmar(client, _confirmacion_del_pie(client, html, c, "CPL-4", "L3"))
-
-    assert c.sku("L3") == {"CPL-4"}
-    assert respuesta.redirect_chain[-1][0] == url
-
-
-def test_sin_todas_las_lineas_a_la_vista_vuelve_sin_ellas(client, c):
-    respuesta = _tomar(client, c, "L1", "TUB-PVC-4", ["BV-1321"])
-
-    assert respuesta.redirect_chain[-1][0] == _url(c, ["BV-1321"])
-    # Control: la tabla recorta las líneas y ofrece verlas todas.
-    assert elementos(respuesta.content.decode(), "[data-ver-todas]")
 
 
 # Un solo botón principal por pantalla (DESIGN.md): el de ligar.
@@ -778,13 +756,10 @@ def test_el_unico_boton_principal_de_la_pantalla_es_el_de_ligar(client, c):
 
 
 def _parcial(client, c, marcadas=(), quien=None) -> str:
-    """La tabla de líneas de la respuesta parcial de las casillas, con `marcadas`."""
-    client.force_login(quien or c.marta)
-    respuesta = client.get(
-        _url(c, marcadas, vista="compras:marcadas_al_ligar"), headers={"HX-Request": "true"}
-    )
-    assert respuesta.status_code == 200
-    return elemento(respuesta.content.decode(), "#lineas-del-pedido")
+    """La respuesta parcial de las casillas con `marcadas` y la barra desplegada."""
+    marcadas = [c.facturas[f].pk for f in marcadas]
+    respuesta = pedir_las_casillas(client, quien or c.marta, c.pedido, marcadas, barra="desplegada")
+    return respuesta.content.decode()
 
 
 def _marcadas_que_manda(html: str, selector: str) -> set[str]:
@@ -799,8 +774,9 @@ def test_al_marcar_la_respuesta_parcial_trae_los_tomar_con_las_marcadas_de_ahora
     assert "se guardará TUB-PVC-4" in _aviso(pagina)
     las_dos = {str(c.facturas[f].pk) for f in ("BV-1321", "BV-1323")}
     assert _marcadas_que_manda(pagina, CASILLAS) == las_dos
-    # El del concepto que no está en el pedido, también con las dos.
-    assert _marcadas_que_manda(tabla, "[data-tomar-sku=CPL-4]") == las_dos
+    # El del concepto que no está en el pedido también sale: es un botón del formulario de las
+    # casillas, que lleva las marcadas de ese momento.
+    assert "Tomar CPL-4 como SKU" in texto(elemento(tabla, "[data-no-estan]"))
 
 
 def test_al_desmarcar_la_respuesta_parcial_ya_no_trae_sus_tomar(client, c):
@@ -819,15 +795,12 @@ def test_si_cambia_la_pareja_de_una_ligada_lo_avisa(client, c):
     c.bv1290()
     antes = _pantalla(client, c, ["BV-1321"])
     assert "por precio" in _de_la_ligada(c, "L2", "BV-1290")
-    assert _ya_facturado(antes, c, "L2") == "$400.00"
-    assert _ya_facturado(antes, c, "L1") == "$0.00"
+    assert _ofrece(antes, c, "L1") == ["Tomar TUB-PVC-4 como SKU"]
 
     respuesta = _tomar(client, c, "L1", "TUB-PVC-4", ["BV-1321"])
 
     al_volver = respuesta.content.decode()
     assert "por SKU" in _de_la_ligada(c, "L1", "BV-1290")
-    assert _ya_facturado(al_volver, c, "L2") == "$0.00"
-    assert _ya_facturado(al_volver, c, "L1") == "$400.00"
     (aviso,) = [m for m, nivel in mensajes_con_su_nivel(al_volver) if nivel == "warning"]
     assert "BV-1290" in aviso
     assert CIFRAS_CAMBIARON in aviso
@@ -842,7 +815,6 @@ def test_si_la_ligada_sigue_en_su_linea_no_avisa(client, c):
     de_bv1290 = _de_la_ligada(c, "L2", "BV-1290")
     assert "por precio" in de_bv1290
     assert "SKU distinto del número de identificación" in de_bv1290
-    assert _ya_facturado(al_volver, c, "L2") == "$400.00"
     niveles = [nivel for _, nivel in mensajes_con_su_nivel(al_volver)]
     assert niveles == ["success"]
 
@@ -864,13 +836,13 @@ def test_contabilidad_no_recibe_la_candidata_ni_ve_tomar_y_su_envio_es_403(clien
     administradora."""
     bv1321 = c.facturas["BV-1321"]
 
-    html = _pantalla(client, c, ["BV-1321"], quien=c.ruben)
+    client.force_login(c.ruben)
+    respuesta = client.get(_url(c, ["BV-1321"]))
 
-    assert "BV-1321" not in html
-    assert "Tomar" not in html
-    # Controles: su pantalla sí pinta las líneas, y con la misma dirección quien liga recibe
-    # BV-1321 marcada y ve «Tomar» en L1.
-    assert elementos(html, "[data-linea]")
+    # Desde el ticket #161 se toma en la pestaña, que contabilidad no abre.
+    assert respuesta.status_code == 403
+    assert "Tomar" not in respuesta.content.decode()
+    # Control: con la misma dirección quien liga recibe BV-1321 marcada y ve «Tomar» en L1.
     de_marta = _pantalla(client, c, ["BV-1321"])
     assert texto(elemento(elemento(de_marta, f"[data-candidata={bv1321.pk}]"), "[data-folio]")) == (
         "BV-1321"

@@ -65,10 +65,28 @@ def test_ninguna_plantilla_usa_hx_on():
     plantillas = _plantillas()
     con_hx_on = sorted(nombre for nombre, texto in plantillas.items() if usa_hx_on(texto))
 
-    # Control: la guarda recorre también las parciales de la pantalla que pide con htmx.
-    assert usa_htmx(plantillas["compras/templates/compras/ligar_facturas.html"])
+    # Control: la guarda recorre también las parciales de la pantalla que pide con htmx: la pestaña
+    # «Pedidos por facturar» con un pedido elegido, cuya barra pide su formulario de las casillas
+    # (ticket #155).
     assert "compras/templates/compras/_desplegar.html" in plantillas
+    assert usa_htmx(plantillas["compras/templates/compras/_pedido_elegido.html"])
+    assert "compras/templates/compras/_barra_de_comparacion.html" in plantillas
     assert not con_hx_on, "La CSP no admite hx-on; lo llevan:\n" + "\n".join(con_hx_on)
+
+
+def test_la_bandeja_carga_htmx_para_la_barra_de_su_pedido_elegido():
+    """La pestaña «Pedidos por facturar» pide la barra con htmx desde el lado derecho del pedido
+    elegido (`_pedido_elegido.html`), que la bandeja (`facturas.html`) incluye: la bandeja lo
+    carga, con `defer`, y solo cuando hay un pedido elegido."""
+    plantillas = _plantillas()
+    bandeja = plantillas["compras/templates/compras/facturas.html"]
+
+    assert usa_htmx(plantillas["compras/templates/compras/_pedido_elegido.html"])
+    assert carga_htmx(bandeja)
+    script = _SCRIPT.search(_COMENTARIOS.sub("", bandeja))[0]
+    assert "defer" in script
+    elegido = bandeja.index("{% if pedido_elegido %}")
+    assert elegido < bandeja.index(script) < bandeja.index("{% else %}", elegido)
 
 
 def test_la_guarda_reconoce_hx_on_con_su_evento_o_sin_el():

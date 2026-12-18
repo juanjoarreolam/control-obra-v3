@@ -1,9 +1,9 @@
-"""La pestaña «Pedidos por facturar» de la bandeja de facturas (ticket #141, spec #129): los
-pedidos emitidos o cerrados de la empresa, de las obras donde quien mira liga (todas, el
-administrador), con falta por facturar de más de $1 y alguna candidata; cada uno con su obra, su
-falta (solo a quien ve costos en su obra) y «M se parecen · N candidatas», del de más candidatas
-que se parecen al de menos y, entre iguales, del más antiguo al más reciente. Es la que abre la
-bandeja sin pestaña pedida; los regresos a «Por ligar» la nombran.
+"""La pestaña «Pedidos por facturar» de la bandeja de facturas (ticket #141, spec #129; en dos
+columnas desde el ticket #152, spec #150): los pedidos emitidos o cerrados de la empresa, de las
+obras donde quien mira liga (todas, el administrador), con falta por facturar de más de $1 y
+alguna candidata; cada uno con su obra y su falta (solo a quien ve costos en su obra), por el
+número de su folio. Es la que abre la bandeja sin pestaña pedida; los regresos a «Por ligar» la
+nombran. Lo del pedido elegido lo vigila `test_pedidos_por_facturar_en_dos_columnas`.
 
 Los datos son los comunes del ticket: Promotora Estrella (PE) y Desarrollos Laguna (DL), las obras
 Residencial Encinos y Torre Mirador, y cuatro proveedores validados. Las facturas se guardan
@@ -22,7 +22,6 @@ from django.utils import timezone
 from compras import acceso, bandeja, cuadre, empresas, facturas, proveedores
 from compras.models import (
     ArticuloDeLaBolsa,
-    ConceptoDelComprobante,
     EstadoDePedido,
     Pedido,
     Proveedor,
@@ -314,7 +313,7 @@ def d() -> Datos:
     return Datos(e, delta, altamira, renata, hugo, paula, tomas)
 
 
-CINCO = ["PE-406", "PE-401", "PE-407", "PE-402", "PE-403"]
+CINCO = ["PE-401", "PE-402", "PE-403", "PE-406", "PE-407"]
 PESTANAS = ["pedidos_por_facturar", "por_ligar", "ligadas", "no_son_de_pedido", "egresos_y_pagos"]
 
 
@@ -369,10 +368,6 @@ def _renglon(html: str, folio: str) -> str:
     )
 
 
-def _candidatas(html: str, folio: str) -> str:
-    return texto(elemento(_renglon(html, folio), "[data-candidatas]"))
-
-
 def _falta(html: str, folio: str) -> str:
     return texto(elemento(_renglon(html, folio), "[data-falta]"))
 
@@ -402,7 +397,10 @@ def test_sin_pestana_la_bandeja_abre_en_pedidos_por_facturar(client, d):
     assert re.findall(r'data-pestana="(\w+)"', elemento(html, "[data-pestanas]")) == PESTANAS
     assert _abierta(html) == "pedidos_por_facturar"
     assert _pedidos(html) == CINCO
-    assert "BV-1310" not in html
+    # Sin la lista de comprobantes de «Por ligar»: BV-1310 sale solo entre las facturas por ligar
+    # del pedido elegido (ticket #153), no en la lista de la izquierda.
+    assert not elementos(html, "[data-lista]")
+    assert "BV-1310" not in elemento(html, "[data-pedidos-por-facturar]")
     assert "MR-510" not in html
 
 
@@ -541,7 +539,7 @@ def test_hugo_ve_los_de_torre_mirador(client, d):
 
 def test_el_administrador_ve_los_de_todas_las_obras(client, d):
     html = _bandeja(client, d.paula, d.e.promotora).text
-    assert _pedidos(html) == [*CINCO, "PE-404"]
+    assert _pedidos(html) == ["PE-401", "PE-402", "PE-403", "PE-404", "PE-406", "PE-407"]
     assert _cuenta(html) == 6
 
 
@@ -558,10 +556,11 @@ def test_hugo_en_desarrollos_laguna_no_ve_nada(client, d):
 def test_el_renglon_del_pe401(client, d):
     html = _bandeja(client, d.renata, d.e.promotora).text
     renglon = _renglon(html, "PE-401")
-    assert texto(elemento(renglon, "[data-ligar-facturas]")) == "PE-401"
+    assert texto(elemento(renglon, "[data-proveedor]")) == "Tubos y Conexiones del Bajío"
+    assert texto(elemento(renglon, "[data-folio]")) == "PE-401"
     assert texto(elemento(renglon, "[data-obra]")) == "Residencial Encinos"
     assert _falta(html, "PE-401") == "$15,265.60"
-    assert _candidatas(html, "PE-401") == "2 se parecen · 4 candidatas"
+    assert "candidata" not in renglon
 
 
 def test_la_falta_resta_el_egreso_y_toma_el_importe_con_iva(client, d):
@@ -571,24 +570,11 @@ def test_la_falta_resta_el_egreso_y_toma_el_importe_con_iva(client, d):
     assert falta not in ("$14,105.60", "$15,363.60")
 
 
-@pytest.mark.parametrize(
-    ("folio", "candidatas"),
-    [
-        ("PE-406", "3 se parecen · 4 candidatas"),
-        ("PE-407", "1 se parece · 2 candidatas"),
-        ("PE-403", "0 se parecen · 1 candidata"),
-    ],
-)
-def test_cuantas_se_parecen_y_cuantas_candidatas(client, d, folio, candidatas):
-    html = _bandeja(client, d.renata, d.e.promotora).text
-    assert _candidatas(html, folio) == candidatas
-
-
 def test_la_falta_al_borde(client, d):
     assert _falta(_bandeja(client, d.renata, d.e.promotora).text, "PE-403") == "$1.01"
 
 
-def test_la_factura_repetida_se_sigue_pareciendo(client, d):
+def test_la_factura_repetida_baja_la_falta(client, d):
     d.e.factura(
         "BV-1340",
         "4547.20",
@@ -599,48 +585,28 @@ def test_la_factura_repetida_se_sigue_pareciendo(client, d):
     )
     html = _bandeja(client, d.renata, d.e.promotora).text
     assert _falta(html, "PE-406") == "$4,779.20"
-    assert _candidatas(html, "PE-406") == "3 se parecen · 4 candidatas"
 
 
-def _con_anticipo(d: Datos) -> None:
-    ConceptoDelComprobante.objects.filter(comprobante=d.factura("BV-1314")).update(
-        clave_prod_serv="84111506", clave_unidad="ACT"
+def test_el_renglon_elige_su_pedido_en_la_pestana(client, d):
+    html = _bandeja(client, d.renata, d.e.promotora).text
+    href = re.search(r'href="([^"]*)"', _renglon(html, "PE-406"))[1]
+    pe406 = d.pedido("PE-406")
+    assert href == (
+        f"?empresa={d.e.promotora.pk}&amp;pestana=pedidos_por_facturar&amp;pedido={pe406.pk}#detalle"
     )
-
-
-def test_el_anticipo_del_proveedor_se_parece(client, d):
-    _con_anticipo(d)
-    html = _bandeja(client, d.renata, d.e.promotora).text
-    assert _candidatas(html, "PE-401") == "3 se parecen · 4 candidatas"
-    assert _pedidos(html) == ["PE-401", "PE-406", "PE-407", "PE-402", "PE-403"]
-    html = _bandeja(client, d.paula, d.e.promotora).text
-    assert _candidatas(html, "PE-404") == "1 se parece · 4 candidatas"
-
-
-def test_el_enlace_lleva_a_ligar_facturas_al_pedido(client, d):
-    html = _bandeja(client, d.renata, d.e.promotora).text
-    href = re.search(
-        r'href="([^"]*)"', elemento(_renglon(html, "PE-401"), "[data-ligar-facturas]")
-    )[1]
-    assert href == reverse("compras:ligar_facturas", args=[d.pedido("PE-401").pk])
     respuesta = _seguir(client, href)
-    assert respuesta.templates[0].name == "compras/ligar_facturas.html"
-    assert "PE-401" in texto(elemento(respuesta.text, "[data-encabezado]"))
+    assert respuesta.templates[0].name == "compras/facturas.html"
+    elegido = elemento(respuesta.text, "[data-pedido-elegido]")
+    assert texto(elemento(elegido, "[data-dato=folio]")) == "PE-406"
 
 
 # El orden.
 
 
-def test_mas_se_parecen_primero_aunque_sea_mas_reciente(client, d):
-    pedidos = _pedidos(_bandeja(client, d.renata, d.e.promotora).text)
-    assert pedidos.index("PE-406") < pedidos.index("PE-401")
-
-
-def test_entre_iguales_el_mas_antiguo(client, d):
-    pedidos = _pedidos(_bandeja(client, d.renata, d.e.promotora).text)
-    assert pedidos.index("PE-407") < pedidos.index("PE-402")
+def test_van_por_el_numero_del_folio(client, d):
+    assert _pedidos(_bandeja(client, d.renata, d.e.promotora).text) == CINCO
     pedidos = _pedidos(_bandeja(client, d.paula, d.e.promotora).text)
-    assert pedidos.index("PE-403") < pedidos.index("PE-404")
+    assert pedidos == ["PE-401", "PE-402", "PE-403", "PE-404", "PE-406", "PE-407"]
 
 
 # El filtro de proveedor.
@@ -649,9 +615,9 @@ def test_entre_iguales_el_mas_antiguo(client, d):
 @pytest.mark.parametrize(
     ("quien", "proveedor", "pedidos"),
     [
-        ("renata", TUBOS, ["PE-406", "PE-401"]),
-        ("renata", RIOS, ["PE-407", "PE-402"]),
-        ("paula", TUBOS, ["PE-406", "PE-401", "PE-404"]),
+        ("renata", TUBOS, ["PE-401", "PE-406"]),
+        ("renata", RIOS, ["PE-402", "PE-407"]),
+        ("paula", TUBOS, ["PE-401", "PE-404", "PE-406"]),
         ("paula", DELTA, ["PE-403"]),
     ],
 )
@@ -680,7 +646,7 @@ def test_el_administrador_sin_rol_no_recibe_la_falta(client, d):
     assert not muestra_monto(de_paula, D("15265.60"))
     renglon = _renglon(de_paula.text, "PE-401")
     assert texto(elemento(renglon, "[data-obra]")) == "Residencial Encinos"
-    assert texto(elemento(renglon, "[data-candidatas]")) == "2 se parecen · 4 candidatas"
+    assert texto(elemento(renglon, "[data-folio]")) == "PE-401"
     assert not elementos(de_paula.text, "[data-falta]")
 
 
@@ -692,15 +658,14 @@ def test_el_administrador_que_liga_en_una_obra_recibe_solo_su_falta(client, d):
     assert "PE-404" in _pedidos(respuesta.text)
 
 
-def test_el_administrador_abre_el_pedido_en_solo_lectura(client, d):
+def test_el_administrador_abre_el_pedido_sin_sus_montos(client, d):
     html = _bandeja(client, d.paula, d.e.promotora).text
-    href = re.search(
-        r'href="([^"]*)"', elemento(_renglon(html, "PE-404"), "[data-ligar-facturas]")
-    )[1]
-    respuesta = _seguir(client, href)
-    assert "PE-404" in texto(elemento(respuesta.text, "[data-encabezado]"))
-    assert elementos(respuesta.text, "[data-candidata]")  # control: sí ve las candidatas
-    assert not elementos(respuesta.text, "[data-casilla]")
+    href = re.search(r'href="([^"]*)"', _renglon(html, "PE-404"))[1]
+    elegido = elemento(_seguir(client, href).text, "[data-pedido-elegido]")
+    assert texto(elemento(elegido, "[data-dato=folio]")) == "PE-404"
+    assert texto(elemento(elegido, "[data-dato=obra]")) == "Torre Mirador"  # control
+    assert not elementos(elegido, "[data-cifras]")
+    assert not elementos(elegido, "[data-dato=falta]")
 
 
 # Las consultas.
@@ -743,7 +708,6 @@ def test_la_pestana_en_un_numero_fijo_de_consultas(client, d):
     _mas_pedidos(d, 32)
     con_40, html = _consultas(client, d.renata, d.e.promotora)
     assert len(_pedidos(html)) == 40
-    assert _candidatas(html, "PE-406") == "3 se parecen · 4 candidatas"
     assert con_40 == con_8
 
 
@@ -775,22 +739,22 @@ def test_la_pestana_y_su_contador_leen_los_pedidos_una_vez(client, d, monkeypatc
     assert _cuenta(html) == len(_pedidos(html)) == 5  # control: la lista y el contador salieron
 
 
-# Cuenta las candidatas con la regla de la pantalla de ligar.
+# Sale con la regla de las candidatas (`facturas.candidatas`).
 
 
 @pytest.mark.parametrize("quien", ["renata", "hugo", "paula"])
-def test_cuenta_las_mismas_candidatas_que_la_pantalla_de_ligar(d, quien):
+def test_sale_con_la_regla_de_las_candidatas(d, quien):
     """`pedidos_por_facturar` vuelve a escribir la regla de `facturas.candidatas` (bandeja no
-    puede llamar a facturas, que la importa): de cada pedido, las mismas, y sale solo el que tiene
-    alguna. Además de las comunes, una «no es de pedido», un egreso por su lado y una sustituida
-    cuya sustituta el SAT canceló, que vuelve a ligarse."""
+    puede llamar a facturas, que la importa): sale el pedido con falta que tiene alguna, y solo
+    él. Además de las comunes, una «no es de pedido», un egreso por su lado y una sustituida cuya
+    sustituta el SAT canceló, que vuelve a ligarse."""
     d.e.factura("BV-1340", "116.00", dia(11, 13), situacion=NO_ES_DE_PEDIDO)
     d.e.factura("BV-1341", "232.00", dia(11, 14))
     d.e.factura("BV-1342", "232.00", dia(11, 15), sat=CANCELADA, sustituye=("BV-1341",))
     quien = getattr(d, quien)
-    contadas = 0
+    salieron = 0
     for empresa in (d.e.promotora, d.e.laguna):
-        filas = {f.pedido.pk: f.candidatas for f in bandeja.pedidos_por_facturar(quien, empresa)}
+        filas = {f.pedido.pk for f in bandeja.pedidos_por_facturar(quien, empresa)}
         for pedido in Pedido.objects.filter(
             empresa=empresa,
             estado__in=facturas.PEDIDOS_QUE_SE_LIGAN,
@@ -799,9 +763,9 @@ def test_cuenta_las_mismas_candidatas_que_la_pantalla_de_ligar(d, quien):
             de_la_pantalla = facturas.cuantas_candidatas(quien, pedido)
             falta = cuadre.como_queda(cuadre.de(pedido).falta_por_facturar) == cuadre.Queda.FALTA
             if falta and de_la_pantalla:
-                assert filas.pop(pedido.pk) == de_la_pantalla, pedido.folio
-                contadas += 1
+                filas.remove(pedido.pk)
+                salieron += 1
             else:
                 assert pedido.pk not in filas, pedido.folio
-        assert filas == {}
-    assert contadas  # control: la pestaña listó pedidos con sus candidatas
+        assert filas == set()
+    assert salieron  # control: la pestaña listó pedidos con sus candidatas
