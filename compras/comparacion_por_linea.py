@@ -402,6 +402,12 @@ class LineaComparada:
         return tuple(c for c in self.conceptos if not c.ligada)
 
     @property
+    def folios_de_las_ligadas(self) -> tuple[str, ...]:
+        """Las ligadas cuyos conceptos cayeron en ella, por su folio, en el orden en que entraron:
+        las que la cubren, en «Lo que tiene el pedido» y en la barra."""
+        return tuple(dict.fromkeys(c.factura.folio_mostrado for c in self.conceptos if c.ligada))
+
+    @property
     def descripcion(self) -> str:
         return self.linea.descripcion
 

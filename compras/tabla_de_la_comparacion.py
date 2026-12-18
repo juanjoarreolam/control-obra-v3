@@ -227,8 +227,7 @@ def _linea_de_la_barra(
         recibido=del_pedido.recibido_neto,
         ya=ya.cantidad,
         ya_en_otras=ya.otras,
-        # Las ligadas cuyos conceptos cayeron en ella, en el orden en que entraron.
-        ya_de=tuple(dict.fromkeys(c.factura.folio_mostrado for c in linea.conceptos if c.ligada)),
+        ya_de=linea.folios_de_las_ligadas,
         con_estas=esta.cantidad,
         con_estas_en_otras=esta.otras,
         queda=None

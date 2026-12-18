@@ -88,10 +88,7 @@ def _linea(linea: LineaComparada, *, ve_costos: bool) -> LineaQueTiene:
         recibido=del_pedido.recibido_neto,
         ya_facturado=ya.cantidad,
         en_otras_unidades=ya.otras,
-        # Las ligadas cuyos conceptos cayeron en ella, en el orden en que entraron.
-        facturas=tuple(
-            dict.fromkeys(c.factura.folio_mostrado for c in linea.conceptos if c.ligada)
-        ),
+        facturas=linea.folios_de_las_ligadas,
         queda=None if linea.no_se_sabe_cuanto_queda or ya.otras else linea.queda.cantidad,
         en_empate=linea.no_se_sabe_cuanto_queda,
     )
