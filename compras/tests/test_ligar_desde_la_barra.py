@@ -18,7 +18,7 @@ from django.urls import reverse
 from cfdi import estatus
 from compras import facturas
 from compras.models import Comprobante, SituacionDeLaFactura
-from compras.tests.ligar_en_facturas import Encinal, encinal
+from compras.tests.ligar_en_facturas import Encinal, encinal, pedir_las_marcadas
 from compras.tests.pantallas_protegidas import PANTALLAS
 from cuentas.acciones import Accion
 from cuentas.models import Cambio
@@ -476,16 +476,14 @@ def test_sin_volver_revisar_estatus_tambien_vuelve_a_la_pestana(client, e):
 
 
 def test_la_respuesta_parcial_conserva_la_barra_desplegada(client, e):
-    client.force_login(e.tomas)
-    url = reverse("compras:marcadas_al_ligar", args=[e["PE-412"].pk])
-    pedido = {"volver": "bandeja", "marcada": [e["BV-2001"].pk, e["BV-2002"].pk]}
+    marcadas = ("BV-2001", "BV-2002")
 
-    desplegada = client.get(url, pedido | {"barra": "desplegada"}, headers={"HX-Request": "true"})
+    desplegada = pedir_las_marcadas(client, e.tomas, e, *marcadas, barra="desplegada")
 
     assert _estado_de_la_barra(desplegada.content.decode()) == "desplegada"
     assert parse_qs(urlsplit(desplegada["HX-Replace-Url"]).query)["barra"] == ["desplegada"]
     # Control: sin decirlo, plegada, y la dirección no lo lleva.
-    plegada = client.get(url, pedido, headers={"HX-Request": "true"})
+    plegada = pedir_las_marcadas(client, e.tomas, e, *marcadas)
     assert _estado_de_la_barra(plegada.content.decode()) == "plegada"
     assert "barra" not in parse_qs(urlsplit(plegada["HX-Replace-Url"]).query)
 

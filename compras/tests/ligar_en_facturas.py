@@ -10,6 +10,7 @@ la pestaña «Pedidos por facturar» con el pedido elegido y de lo que construye
     abrir_la_pestana(client, quien, e, *marcadas, folio="PE-412", **mas) -> str   # su HTML; 200
     abrir_con_la_seleccion(client, quien, e, folio="PE-412", **seleccion) -> str  # ídem, por folios
     pedir_las_marcadas(client, quien, e, *marcadas, folio="PE-412", codigo=200, **mas)  # la parcial
+    pedir_las_casillas(client, quien, pedido, [pk], codigo=200, **mas)  # ídem, de cualquier pedido
     consultas_de(hacer) -> int   # cuántas consultas hace hacer()
     href_en(html, selector) -> str   # el href del elemento de selector, sin escapar
 
@@ -292,13 +293,22 @@ def abrir_con_la_seleccion(
 def pedir_las_marcadas(
     client, quien, e: "Encinal", *marcadas: str, folio: str = "PE-412", codigo=200, **mas
 ):
-    """La respuesta parcial de las casillas (`marcadas_al_ligar`) que la pestaña pide con htmx al
-    marcar o desmarcar, con la selección de `marcadas` y `volver=bandeja`, como las manda su
-    formulario, y lo demás de `mas`. Espera el código `codigo` (None: no lo mira)."""
+    """`pedir_las_casillas` del pedido de `folio` de Encinal, con las facturas de `marcadas` (sus
+    folios) marcadas."""
+    return pedir_las_casillas(
+        client, quien, e[folio], [e[f].pk for f in marcadas], codigo=codigo, **mas
+    )
+
+
+def pedir_las_casillas(client, quien, pedido: Pedido, marcadas: list[int], *, codigo=200, **mas):
+    """La respuesta parcial de las casillas (`marcadas_al_ligar`) de `pedido` que pide `quien`,
+    como la pide con htmx el formulario de las casillas al marcar o desmarcar: con las facturas de
+    `marcadas` (sus pks) y lo demás de `mas` (`barra="desplegada"`, `desplegada=[pk]`…), sin
+    `volver`, que el formulario no manda. Espera el código `codigo` (None: no lo mira)."""
     client.force_login(quien)
     respuesta = client.get(
-        reverse("compras:marcadas_al_ligar", args=[e[folio].pk]),
-        {"volver": "bandeja", "marcada": [e[f].pk for f in marcadas], **mas},
+        reverse("compras:marcadas_al_ligar", args=[pedido.pk]),
+        {"marcada": marcadas, **mas},
         headers={"HX-Request": "true"},
     )
     if codigo is not None:

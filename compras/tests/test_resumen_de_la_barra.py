@@ -8,9 +8,14 @@ veredicto que él ve, sin la casilla de precio: nunca «coinciden en todo».
 Los datos son los comunes de la spec (`compras.tests.ligar_en_facturas`)."""
 
 import pytest
-from django.urls import reverse
 
-from compras.tests.ligar_en_facturas import Concepto, Encinal, en_diciembre, encinal
+from compras.tests.ligar_en_facturas import (
+    Concepto,
+    Encinal,
+    en_diciembre,
+    encinal,
+    pedir_las_marcadas,
+)
 from compras.tests.ligar_en_facturas import abrir_la_pestana as _pestana
 from tests.elementos import elemento, elementos, texto
 
@@ -91,13 +96,7 @@ def test_a_ines_le_cuenta_con_su_veredicto_sin_coinciden_en_todo(client, e):
 
 
 def test_la_respuesta_parcial_de_las_casillas_trae_el_resumen(client, e):
-    client.force_login(e.tomas)
-    respuesta = client.get(
-        reverse("compras:marcadas_al_ligar", args=[e["PE-412"].pk]),
-        {"volver": "bandeja", "marcada": [e["BV-2001"].pk]},
-        headers={"HX-Request": "true"},
-    )
-    assert respuesta.status_code == 200
+    respuesta = pedir_las_marcadas(client, e.tomas, e, "BV-2001")
     assert _resumen(respuesta.content.decode()) == (
         "2 conceptos: 1 coincide en todo · 1 con diferencias"
     )

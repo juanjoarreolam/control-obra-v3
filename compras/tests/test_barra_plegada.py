@@ -3,7 +3,7 @@ factura marcada del pedido elegido y desaparece con la última; pinta lo que da 
 `compras.lo_marcado` (la falta por facturar con lo marcado, cuántas van marcadas y su suma con
 IVA, cómo quedan contra lo recibido, los egresos que empezarían a restar y el texto del botón),
 y el egreso que empezaría a restar si se liga también otra sin marcar. Al marcar o desmarcar, htmx
-pide la barra (la respuesta parcial de las casillas, con `volver=bandeja`); sin JavaScript, sale
+pide la barra (la respuesta parcial de las casillas); sin JavaScript, sale
 pintada después de «Comparar las marcadas». Quien solo compara la ve sin Ligar ni Revisar estatus;
 sin los montos del pedido, solo ve cuántas marcó.
 
@@ -404,20 +404,25 @@ def test_la_barra_de_un_pedido_que_no_ve_da_404(client, e):
     assert _parcial(client, e.beto, e, "BV-2001", folio="PE-600").status_code == 200
 
 
-def test_sin_volver_la_respuesta_parcial_tambien_es_la_barra(client, e):
-    """Desde el ticket #161 no queda la suma de «Ligar facturas al pedido»: sin `volver` (una
-    petición de antes), la respuesta parcial es la barra, con el botón de ligar solo a quien
+@pytest.mark.parametrize(
+    "de_antes", [{}, {"volver": "bandeja"}], ids=["sin-volver", "con-volver-bandeja"]
+)
+def test_una_peticion_de_antes_tambien_recibe_la_barra(client, e, de_antes):
+    """Desde el ticket #161 no queda la suma de «Ligar facturas al pedido» y el formulario de las
+    casillas no manda `volver`: una petición de antes, sin él (la pantalla vieja) o con
+    `volver=bandeja` (la pestaña de antes), recibe la barra, con el botón de ligar solo a quien
     liga."""
     url = reverse("compras:marcadas_al_ligar", args=[e["PE-412"].pk])
+    pedida = {"marcada": [e["BV-2001"].pk], **de_antes}
     client.force_login(e.tomas)
-    respuesta = client.get(url, {"marcada": [e["BV-2001"].pk]})
+    respuesta = client.get(url, pedida)
     assert respuesta.status_code == 200
     html = respuesta.content.decode()
     assert elementos(html, "[data-barra]")
     assert elementos(html, "[data-ligar-marcadas]")
     assert not elementos(html, "[data-suma]")
     client.force_login(e.beto)  # solo compara: la barra, sin ligar
-    beto = client.get(url, {"marcada": [e["BV-2001"].pk]}).content.decode()
+    beto = client.get(url, pedida).content.decode()
     assert elementos(beto, "[data-barra]")
     assert not elementos(beto, "[data-ligar-marcadas]")
 
