@@ -455,19 +455,23 @@ def test_la_respuesta_parcial_manda_cada_ver_sus_conceptos_con_la_barra_desplega
     assert len(ligas) == 12
     assert [liga.get("barra") for liga in ligas] == [["desplegada"]] * 12
     assert [liga["marcada"] for liga in ligas] == [[str(e["BV-2001"].pk)]] * 12  # control
-    # Control: plegada, ninguna la lleva.
+    # Control: plegada, ninguna de las 12 la lleva.
     plegada = _parcial(client, e.tomas, e, "BV-2001", barra="plegada").content.decode()
-    assert not any("barra" in liga for liga in _ligas_de_ver_sus_conceptos(plegada))
+    ligas = _ligas_de_ver_sus_conceptos(plegada)
+    assert len(ligas) == 12
+    assert not any("barra" in liga for liga in ligas)
 
 
 def test_sin_marcadas_no_hay_barra_que_ver_sus_conceptos_lleve_desplegada(client, e):
     """Sin marcadas que se liguen la barra no sale: las ligas no llevan un estado que nadie ve,
     como la dirección que deja la respuesta parcial (`HX-Replace-Url`)."""
     respuesta = _parcial(client, e.tomas, e, barra="desplegada")
-    assert "barra" not in parse_qs(urlsplit(respuesta["HX-Replace-Url"]).query)
-    assert not any(
-        "barra" in liga for liga in _ligas_de_ver_sus_conceptos(respuesta.content.decode())
-    )
+    direccion = parse_qs(urlsplit(respuesta["HX-Replace-Url"]).query)
+    assert "barra" not in direccion
+    assert direccion["pedido"] == [str(e["PE-412"].pk)]  # control: es la de la pestaña
+    ligas = _ligas_de_ver_sus_conceptos(respuesta.content.decode())
+    assert len(ligas) == 12  # control: las 12 llegan
+    assert not any("barra" in liga for liga in ligas)
     html = _pestana(client, e.tomas, e, barra="desplegada")
     assert not elementos(html, "[data-barra]")
     ligas = _ligas_de_ver_sus_conceptos(elemento(html, "[data-por-ligar]"))

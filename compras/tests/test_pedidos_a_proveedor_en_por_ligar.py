@@ -166,11 +166,16 @@ def test_el_filtro_que_llega_a_la_tabla_siempre_es_el_del_pedido(client, e):
     assert elegida.startswith("AN-55 ")
     assert [texto(f).split()[0] for f in _filas(html)] == ["PE-500"]
     assert parse_qs(urlsplit(_enlace(html, "PE-500")).query)["proveedor"] == [str(e.norte.pk)]
-    # Y no cabe otro proveedor con el RFC de Materiales del Bajío.
-    with pytest.raises(IntegrityError), transaction.atomic():
+    # Y no cabe otro proveedor con el RFC de Materiales del Bajío: lo impide su restricción.
+    with pytest.raises(IntegrityError, match="proveedor_unico_por_rfc"), transaction.atomic():
         Proveedor.objects.create(
             nombre="Materiales del Bajío Sucursal", rfc=e.bajio.rfc, dado_de_alta_por=e.admin
         )
+    # Control: con otro RFC, sí cabe.
+    Proveedor.objects.create(
+        nombre="Materiales del Bajío Sucursal", rfc="MBS190505JK5", dado_de_alta_por=e.admin
+    )
+    assert Proveedor.objects.filter(rfc__in=[e.bajio.rfc, "MBS190505JK5"]).count() == 2
 
 
 # Salen los mismos pedidos que hoy.
