@@ -200,7 +200,7 @@ def test_por_importe_con_unidad_no_segura(e, pe412):
     assert _pareja(concepto) == ([2], "por importe", "dos cantidades")
     # Las dos cantidades a la vista: 1 lote y 50 pz.
     assert (concepto.cantidad, concepto.unidad) == (1, "lote")
-    assert (concepto.cantidad_de_la_linea, _linea(comparacion, 2).unidad) == (50, "pz")
+    assert concepto.casillas.cantidad.texto == "dos cantidades (1 lote contra 50 pz)"
     assert _importes(_linea(comparacion, 2))[1:] == (D("500.00"), 0)
 
 
@@ -220,14 +220,12 @@ def test_la_descripcion_desempata_despues_de_los_cuatro_pasos(e, pe412):
     comparado = _primero(e, pe412, pz("Codo 90 largo", "25", "10.00"))
 
     assert _pareja(comparado) == ([2], "por precio", "falta")
-    assert comparado.desempato_la_descripcion is True
 
 
 def test_la_descripcion_no_empareja_sola(e, pe412):
     comparado = _primero(e, pe412, pz("Codo 90 largo", "7", "12.00"))
 
     assert _pareja(comparado) == ([], None, "no está en el pedido")
-    assert comparado.desempato_la_descripcion is False
 
 
 def test_el_grupo_por_mismo_precio_y_unidad(e, pe412):
@@ -312,13 +310,8 @@ def _bultos(*cuantos: str) -> list[Concepto]:
 
 
 def _de_la_linea(linea) -> tuple:
-    """«188 de 188, en 4 conceptos» y su marca."""
-    return (
-        linea.esta_factura.cantidad,
-        linea.quedaba.cantidad,
-        len(linea.conceptos_de_esta_factura),
-        next(iter(linea.marcas), None),
-    )
+    """«188, en 4 conceptos»: lo que le traen y cuántos conceptos."""
+    return linea.esta_factura.cantidad, len(linea.conceptos_de_esta_factura)
 
 
 def test_cuatro_conceptos_en_una_linea_suman_lo_que_le_queda(e, pe414):
@@ -326,7 +319,7 @@ def test_cuatro_conceptos_en_una_linea_suman_lo_que_le_queda(e, pe414):
     l1 = _linea(comparacion, 1)
 
     assert [_pareja(c) for c in factura.conceptos] == [([1], "por precio", "igual")] * 4
-    assert _de_la_linea(l1) == (188, 188, 4, Marca.IGUAL)
+    assert _de_la_linea(l1) == (188, 4)
     assert _cifras(l1) == ((0, 0), (188, D("43240.00")), (0, 0))
 
 
@@ -335,7 +328,7 @@ def test_tres_conceptos_que_no_llegan(e, pe414):
     l1 = _linea(comparacion, 1)
 
     assert [c.marca for c in factura.conceptos] == [Marca.FALTA] * 3
-    assert _de_la_linea(l1) == (150, 188, 3, Marca.FALTA)
+    assert _de_la_linea(l1) == (150, 3)
     assert _cifras(l1)[2] == (38, D("8740.00"))
 
 
@@ -344,7 +337,7 @@ def test_cinco_conceptos_que_rebasan(e, pe414):
     l1 = _linea(comparacion, 1)
 
     assert [c.marca for c in factura.conceptos] == [Marca.REBASA] * 5
-    assert _de_la_linea(l1) == (189, 188, 5, Marca.REBASA)
+    assert _de_la_linea(l1) == (189, 5)
     assert _cifras(l1)[2] == (-1, D("-230.00"))
 
 
@@ -354,7 +347,7 @@ def test_en_dos_facturas_cada_una_se_juzga_contra_lo_que_le_dejo_la_anterior(e, 
 
     comparacion = comparacion_por_linea.de(pe414, [bv1320, bv1321])
 
-    assert _de_la_linea(_linea(comparacion, 1)) == (188, 188, 4, Marca.IGUAL)
+    assert _de_la_linea(_linea(comparacion, 1)) == (188, 4)
     assert [c.marca for c in comparacion.factura(bv1320.pk).conceptos] == [Marca.FALTA] * 3
     assert [c.marca for c in comparacion.factura(bv1321.pk).conceptos] == [Marca.IGUAL]
 
@@ -385,7 +378,6 @@ def test_el_concepto_sin_desglose_cubre_las_seis_lineas(e, pe412):
     assert _pareja(concepto) == ([1, 2, 3, 4, 5, 6], None, "en el concepto sin desglose")
     assert [_cifras(linea)[1] for linea in comparacion.lineas] == _LO_QUE_LE_QUEDA_A_CADA_UNA
     assert [linea.queda.importe for linea in comparacion.lineas] == [0] * 6
-    assert all(linea.en_el_concepto_sin_desglose for linea in comparacion.lineas)
 
 
 @pytest.mark.parametrize(
@@ -605,7 +597,8 @@ def test_tramos_contra_piezas_se_comparan_por_importe(e):
     [concepto] = factura.conceptos
 
     assert _pareja(concepto) == ([1], "por importe", "dos cantidades")
-    assert (concepto.cantidad, concepto.unidad, concepto.cantidad_de_la_linea) == (16, "TRAMO", 12)
+    assert (concepto.cantidad, concepto.unidad) == (16, "TRAMO")
+    assert concepto.casillas.cantidad.texto == "dos cantidades (16 TRAMO contra 12 PZA)"
     assert _importes(_linea(comparacion, 1))[1:] == (D("1200.00"), 0)
     # La línea dice las dos cantidades: los tramos no se suman a sus piezas.
     assert _linea(comparacion, 1).esta_factura.cantidad == 0
@@ -1389,12 +1382,12 @@ def test_dos_conceptos_en_la_misma_linea_topan_juntos(e, pe412):
     comparacion, factura = _sola(e, pe412, ocho, ocho)
     l3 = _linea(comparacion, 3)
 
-    assert (l3.esta_factura.cantidad, l3.quedaba.cantidad, len(l3.conceptos_de_esta_factura)) == (
+    assert (l3.esta_factura.cantidad, l3.queda.cantidad, len(l3.conceptos_de_esta_factura)) == (
         16,
-        10,
+        -6,
         2,
     )
-    assert l3.marcas[0] == Marca.REBASA
+    assert [c.marca for c in factura.conceptos] == [Marca.REBASA] * 2
     # $1,440.00 + $360.00, no $2,880.00.
     assert factura.cifra_de_orden == D("1800.00")
 
@@ -1567,7 +1560,10 @@ def test_8_y_40_pedidos_con_sus_candidatas_solas_en_las_mismas_consultas(e):
 def _lo_que_da(comparacion) -> tuple:
     """Cada línea y cada concepto, para comparar una comparación leída sola y junto con otras."""
     return (
-        [(linea.numero, _cifras(linea), linea.marcas) for linea in comparacion.lineas],
+        [
+            (linea.numero, _cifras(linea), linea.no_viene_en_esta_factura)
+            for linea in comparacion.lineas
+        ],
         [
             (f.factura.pk, f.cifra_de_orden, [_pareja(c) for c in f.conceptos])
             for f in comparacion.facturas
