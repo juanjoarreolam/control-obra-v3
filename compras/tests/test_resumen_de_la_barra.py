@@ -126,3 +126,16 @@ def test_el_resumen_va_en_la_barra_plegada_fuera_de_los_pares(client, e):
     assert not elementos(pares, "[data-resumen]")
     # Control: los pares sí están, con el tubo de BV-2001.
     assert elementos(elemento(pares, "[data-linea-de-la-barra=1]"), "[data-par=BV-2001]")
+
+
+# Sin conceptos que contar (solo la de otra moneda, solo el anticipo o las dos), el resumen no sale.
+
+
+@pytest.mark.parametrize("marcadas", [("BV-2009",), ("BV-2007",), ("BV-2007", "BV-2009")])
+def test_sin_conceptos_que_contar_no_sale_el_resumen(client, e, marcadas):
+    html = _pestana(client, e.tomas, e, *marcadas)
+    barra = elemento(html, "[data-barra]")
+    assert elementos(barra, "[data-resumen]") == []
+    assert "0 conceptos" not in html
+    # Control: la barra sí sale, con sus marcadas.
+    assert texto(elemento(barra, "[data-cuantas]")).startswith(f"{len(marcadas)} marcada")

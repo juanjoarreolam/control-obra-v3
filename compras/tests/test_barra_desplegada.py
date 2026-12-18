@@ -519,3 +519,19 @@ def test_la_respuesta_parcial_con_2_y_con_6_marcadas_en_las_mismas_consultas(cli
     dos = _consultas(lambda: _parcial(client, usuario, e, "BV-2001", "BV-2002"))
     seis = _consultas(lambda: _parcial(client, usuario, e, *CINCO, "BV-2006"))
     assert dos == seis
+
+
+# El título de los pares nombra las que se comparan; sin ninguna, va sin folios.
+
+
+def test_el_titulo_nombra_las_marcadas_que_se_comparan(client, e):
+    pares = _pares(client, e.tomas, e, "BV-2001", "BV-2002")
+    assert texto(elemento(pares, "[data-titulo]")) == "Comparación por línea · BV-2001, BV-2002"
+
+
+def test_con_solo_la_de_otra_moneda_el_titulo_va_sin_folios(client, e):
+    pares = _pares(client, e.tomas, e, "BV-2009")
+    assert texto(elemento(pares, "[data-titulo]")) == "Comparación por línea"
+    # Control: con el anticipo, que sí se suma, su folio va en el título; la de otra moneda, no.
+    con_el_anticipo = _pares(client, e.tomas, e, "BV-2007", "BV-2009")
+    assert texto(elemento(con_el_anticipo, "[data-titulo]")) == "Comparación por línea · BV-2007"
