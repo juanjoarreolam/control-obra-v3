@@ -567,6 +567,58 @@ def test_la_linea_que_las_ligadas_ya_facturaron_completa_lo_dice(client, e):
     assert elementos(linea_2, "[data-facturada-completa]") == []
 
 
+def test_la_linea_devuelta_entera_a_la_que_nada_se_le_facturo_no_viene_en_esta_factura(client, e):
+    """PE-433: «Válvula check 2 pulg», 10 pza recibidas y devueltas las 10, y «Niple 2 pulg», 4
+    pza sin recibir. La válvula ya no sigue pedida y nadie se la facturó: no quedó «facturada
+    completa»."""
+    e.pedido(
+        "PE-433",
+        e.torre_arce,
+        (
+            Linea("Válvula check 2 pulg", "10", "pza", "500.00", recibido="10"),
+            Linea("Niple 2 pulg", "4", "pza", "45.00"),
+        ),
+    )
+    e.devolver_lo_recibido("PE-433")
+
+    pares = _pares(client, e.tomas, e, "BV-2012", folio="PE-433", barra="desplegada")
+    no_vienen = elemento(pares, "[data-no-vienen]")
+
+    devuelta = elemento(no_vienen, "[data-linea-de-la-barra=1]")
+    assert _de_la_linea(devuelta, "pedido") == "sin SKU · 0 pza × $500.00"
+    assert _de_la_linea(devuelta, "recibido") == "recibido 0 · ya facturado 0"
+    assert texto(elemento(devuelta, "[data-no-viene]")) == "no viene en esta factura"
+    assert texto(elemento(devuelta, "[data-lo-que-le-queda]")) == "queda 0 pza"
+    assert "facturada completa" not in no_vienen
+    # Control: la línea 2, que sigue pedida entera, dice lo mismo con lo que le queda.
+    niple = elemento(no_vienen, "[data-linea-de-la-barra=2]")
+    assert texto(elemento(niple, "[data-no-viene]")) == "no viene en esta factura"
+    assert texto(elemento(niple, "[data-lo-que-le-queda]")) == "queda 4 pza"
+
+
+def test_la_linea_que_las_ligadas_rebasaron_no_viene_y_dice_por_cuanto_rebasa(client, e):
+    """Al PE-98 se le liga «Mortero» 12 bulto a $10.00 (por precio con la línea 2), y seguían
+    pedidos 10: está facturada de más, no «facturada completa»."""
+    e.factura(
+        "BV-1960",
+        en_diciembre(1),
+        Concepto("", "MORTERO", "12", "bulto", "10.00"),
+        pedido=e["PE-98"],
+    )
+
+    pares = _pares(client, e.tomas, e, "BV-2012", folio="PE-98", barra="desplegada")
+    no_vienen = elemento(pares, "[data-no-vienen]")
+
+    rebasada = elemento(no_vienen, "[data-linea-de-la-barra=2]")
+    assert _de_la_linea(rebasada, "recibido") == "recibido 0 · ya facturado 12 (BV-1960)"
+    assert texto(elemento(rebasada, "[data-no-viene]")) == "no viene en esta factura"
+    assert texto(elemento(rebasada, "[data-lo-que-le-queda]")) == "rebasa por 2 bulto"
+    assert "facturada completa" not in no_vienen
+    # Control: a la línea 1 nada se le ha facturado y le queda todo.
+    block = elemento(no_vienen, "[data-linea-de-la-barra=1]")
+    assert texto(elemento(block, "[data-lo-que-le-queda]")) == "queda 500 pza"
+
+
 def test_el_concepto_de_un_grupo_dice_con_que_otra_linea_va(client, e):
     cinta = Linea('Cinta teflón ½"', "10", "pza", "12.00", sku="TEF-12")
     e.pedido("PE-420", e.torre_arce, (cinta, cinta))

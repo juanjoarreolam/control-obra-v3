@@ -14,8 +14,9 @@ texto y sus casillas (`ConceptoComparado.casillas`), la regla que lo emparejó y
 tasa»; sin casillas (el empate y el concepto sin desglose), el texto de su marca. Aparte van los
 anticipos, que no se comparan por línea; los conceptos que no están en el pedido, con su suma sin
 IVA y con su IVA (solo con `ve_costos`); y las líneas que no tocan, que dicen si no vienen en esta
-factura o si no se sabe cuánto les queda. Las cifras en pesos llegan solo con `ve_costos`; los
-conceptos de la factura, a todos, como en la bandeja de facturas.
+factura (con lo que les queda, o por cuánto las rebasaron las ligadas), si no se sabe cuánto les
+queda o, la que las ligadas ya cubrieron, que quedó facturada completa. Las cifras en pesos llegan
+solo con `ve_costos`; los conceptos de la factura, a todos, como en la bandeja de facturas.
 
 El resumen de la barra plegada (`Pares.resumen`, ticket #158) cuenta los conceptos de las marcadas,
 no las líneas, cada uno una vez, por su veredicto: «N conceptos: N coinciden en todo · N sin
@@ -103,8 +104,9 @@ class LineaDeLaBarra:
     en otras unidades, que no se suma) y los folios de las ligadas que la cubren, lo que le traen
     estas (`con_estas`, igual) y lo que queda (None si no se sabe: un empate de una ligada o dos
     cantidades; negativo si rebasa). `pares`: los conceptos de las marcadas que caen en ella;
-    vacío en una que no tocan, que dice si no viene en esta factura (`no_viene`). `clave`, la del
-    insumo del pedido (`InsumoDelPedido.clave`)."""
+    vacío en una que no tocan, que dice si no viene en esta factura (`no_viene`: si no, y se sabe
+    cuánto le queda, es que las ligadas la dejaron facturada completa). `clave`, la del insumo del
+    pedido (`InsumoDelPedido.clave`)."""
 
     numero: int
     clave: str
