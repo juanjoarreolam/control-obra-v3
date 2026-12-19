@@ -7,7 +7,7 @@ from django.urls import reverse
 
 from compras import bolsa
 from compras.models import ArticuloDeLaBolsa, EstadoDeRenglon
-from compras.tests.utiles import arboleda
+from compras.tests.utiles import arboleda, con_dos_presupuestos
 from cuentas.acciones import Accion
 from cuentas.models import Rol
 from cuentas.tests.montos import muestra_monto
@@ -356,3 +356,48 @@ def test_el_desglose_del_total_lista_los_presupuestos_en_el_orden_comun(client):
     # la suya.
     total = (3 * HERRAMIENTA + HERRAMIENTA_MODIFICADA).quantize(D("0.01"))
     assert muestra_monto(elemento(html, "[data-total-de-la-bolsa]"), total)
+
+
+# La nota del redondeo (#168): los subtotales del desglose, cada uno al centavo, contra el total.
+NOTA_DEL_REDONDEO = (
+    "Cada subtotal se redondea al centavo por separado y el total se redondea una sola vez, por "
+    "eso pueden diferir por un centavo."
+)
+
+
+def test_si_los_subtotales_no_suman_el_total_lo_explica(client):
+    g = con_dos_presupuestos()
+    client.force_login(g.compras)
+
+    html = client.get(_bolsa(g)).text
+
+    assert texto(elemento(html, "[data-nota-del-redondeo]")) == NOTA_DEL_REDONDEO
+    # Ninguna cifra cambia: 374.40 y 374.40 contra 748.81.
+    importes = elementos(elemento(html, "[data-desglose]"), "[data-etiqueta=Importe]")
+    assert [texto(importe) for importe in importes] == [
+        "374.40",
+        "374.40",
+    ]
+    assert texto(elemento(html, "[data-total-de-la-bolsa]")) == "$748.81"
+
+
+def test_con_un_solo_presupuesto_no_sale_la_nota_del_redondeo(client, g):
+    client.force_login(g.compras)
+
+    html = client.get(_bolsa(g)).text
+
+    assert "data-nota-del-redondeo" not in html
+    assert NOTA_DEL_REDONDEO not in html
+    # Control: el desglose sí sale.
+    assert "HE-MEN" in elemento(html, "[data-desglose]")
+
+
+def test_quien_no_ve_los_montos_no_ve_la_nota_del_redondeo(client):
+    g = con_dos_presupuestos()
+    client.force_login(g.residente)
+
+    pantalla = client.get(_bolsa(g))
+
+    assert pantalla.status_code == 200
+    assert "Lo pedido" in elemento(pantalla.text, "#contenido")
+    assert NOTA_DEL_REDONDEO not in pantalla.text

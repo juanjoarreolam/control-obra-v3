@@ -79,6 +79,36 @@ def test_el_medio_centavo_del_total_sube(importes, total):
     assert bolsa.Bolsa(None, herramientas).total == D(total)
 
 
+# Los subtotales por presupuesto, cada uno al centavo, contra el total, al centavo una sola vez
+# (#168). Los presupuestos son claves: basta con que se distingan.
+@pytest.mark.parametrize(
+    ("importes", "con_nota"),
+    [
+        # 374.40 + 374.40 = 748.80 contra 748.81 (de 748.80576).
+        ((("Arboleda", "374.40288"), ("Urbanización", "374.40288")), True),
+        # Control: 100.00 + 200.00 contra 300.00.
+        ((("Arboleda", "100.00"), ("Urbanización", "200.00")), False),
+        # Control: con un solo presupuesto, su subtotal es el total.
+        ((("Arboleda", "374.40288"),), False),
+        # Se juzga por presupuesto, no por insumo: 873.61 + 374.40 = 1,248.01 cuadra, aunque
+        # 624.00 + 249.60 + 374.40 no.
+        (
+            (
+                ("Urbanización", "624.0048"),
+                ("Urbanización", "249.60192"),
+                ("Arboleda", "374.40288"),
+            ),
+            False,
+        ),
+    ],
+)
+def test_la_nota_del_redondeo_sale_si_los_subtotales_no_suman_el_total(importes, con_nota):
+    en_porcentaje = SimpleNamespace(es_porcentaje=True)
+    herramientas = [bolsa.Herramienta(p, en_porcentaje, D(i)) for p, i in importes]
+
+    assert bolsa.Bolsa(None, herramientas).redondeo == (bolsa.REDONDEO if con_nota else None)
+
+
 @pytest.fixture
 def g():
     return arboleda()
