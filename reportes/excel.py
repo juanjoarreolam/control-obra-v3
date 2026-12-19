@@ -278,7 +278,7 @@ def de_la_bolsa(reporte: DeLaBolsa) -> bytes:
     hoja.fila("Obra", reporte.obra.nombre)
     hoja.fila("Recibido al", reporte.al)
     hoja.fila("Importes", "Sin IVA")
-    for nota in (de_la_vista.semanas, de_la_vista.articulos):
+    for nota in (de_la_vista.redondeo, de_la_vista.semanas, de_la_vista.articulos):
         if nota:
             hoja.fila("Nota", nota)
     return hoja.bytes()

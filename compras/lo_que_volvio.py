@@ -25,7 +25,8 @@ Las reglas, las mismas para las cuatro:
   el insumo sin lo que vuelve dice que no vuelve (o que no cambia el pedido).
 - Una parte de exactamente 1 va en singular («la otra 1 TON … era»); lo que vuelve, siempre en
   plural («volvieron a quedar por pedir 1 TON»).
-- Con más de tres insumos, los tres primeros y «… y N insumos más: el detalle está en el pedido».
+- Con más de tres insumos, los tres primeros y «… y N más: el detalle está en el pedido», sin
+  decir «insumos»: la cuenta incluye los artículos de la bolsa.
 
 Las frases propias de cada pantalla viven en su `Frases`; las reglas, en `mensaje`.
 """
@@ -43,7 +44,7 @@ from compras.models import RenglonDePedido
 
 CERO = Decimal(0)
 
-# Cuántos insumos dice el mensaje antes de «… y N insumos más».
+# Cuántos insumos dice el mensaje antes de «… y N más».
 TOPE_DE_INSUMOS = 3
 
 VOLVIERON = "volvieron a quedar por pedir {cifra} {unidad} de «{descripcion}»"
@@ -184,8 +185,7 @@ def mensaje(
     dichos = [_clausula(frases, i, alguno_vuelve, unica) for i in insumos[:TOPE_DE_INSUMOS]]
     texto = frases.inicio + "; ".join(dichos)
     if (sin_decir := len(insumos) - TOPE_DE_INSUMOS) > 0:
-        insumos_mas = "insumo" if sin_decir == 1 else "insumos"
-        texto += f"… y {sin_decir} {insumos_mas} más: el detalle está en el pedido"
+        texto += f"… y {sin_decir} más: el detalle está en el pedido"
     texto += "."
     if not alguno_vuelve and not unica:
         texto += f" {NADA_VOLVIO[0].upper()}{NADA_VOLVIO[1:]}."

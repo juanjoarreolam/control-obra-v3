@@ -50,7 +50,7 @@ from reportes import costo, de_la_bolsa
 from reportes.tests import accesos
 from reportes.tests import test_costo as base
 from reportes.tests.test_excel import _bloque, _filas, _libro, _liga_al_excel
-from tests.elementos import elemento, elementos
+from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -836,3 +836,76 @@ def test_los_presupuestos_van_en_el_orden_comun_en_la_pantalla_y_el_excel(client
     filas = _tabla(_filas(_libro(client.get(_url_del_excel(obra)))), "Presupuesto", "Insumo")
     de_cada_fila = [fila[0] for fila in filas if fila[1] is not None and fila[0] != "Total"]
     assert de_cada_fila == EN_EL_ORDEN_COMUN
+
+
+# La nota del redondeo (#168): los subtotales por presupuesto van sin redondear y cada uno se
+# pinta al centavo; el total, al centavo una sola vez. No se redondean: se explica.
+NOTA_DEL_REDONDEO = (
+    "Cada subtotal se redondea al centavo por separado y el total se redondea una sola vez, por "
+    "eso pueden diferir por un centavo."
+)
+
+
+def _con_dos_presupuestos(g):
+    """La obra con el sintético de otro archivo, también de 374.40288: 374.40 y 374.40 contra
+    748.81 (de 748.80576)."""
+    publicar_sintetico(g.obra, de_otro_archivo())
+    return g
+
+
+def test_si_los_subtotales_no_suman_el_total_la_pantalla_lo_explica(client, g):
+    _con_dos_presupuestos(g)
+    client.force_login(g.direccion)
+
+    html = client.get(_url(g.obra)).text
+
+    por_presupuesto = elemento(html, "[data-por-presupuesto]")
+    assert texto(elemento(por_presupuesto, "[data-nota-del-redondeo]")) == NOTA_DEL_REDONDEO
+    # Ninguna cifra cambia.
+    subtotales = elementos(por_presupuesto, "[data-subtotal-monto]")
+    assert [texto(subtotal) for subtotal in subtotales] == ["$374.40", "$374.40"]
+    assert muestra_monto(elemento(html, "[data-total-de-la-bolsa]"), D("748.81"))
+    assert de_la_bolsa.reporte(g.obra, HOY).bolsa.total == D("748.81")
+
+
+def test_si_los_subtotales_suman_el_total_no_sale_la_nota_del_redondeo(client, armada):
+    client.force_login(armada.direccion)
+
+    html = client.get(_url(armada.obra)).text
+
+    # 374.40 + 873.61 = 1,248.01: aunque los insumos (624.00 + 249.60) no sumen su subtotal.
+    por_presupuesto = elemento(html, "[data-por-presupuesto]")
+    subtotales = elementos(por_presupuesto, "[data-subtotal-monto]")
+    assert [texto(subtotal) for subtotal in subtotales] == ["$374.40", "$873.61"]
+    assert muestra_monto(elemento(html, "[data-total-de-la-bolsa]"), D("1248.01"))
+    assert "data-nota-del-redondeo" not in html
+    assert NOTA_DEL_REDONDEO not in unescape(html)
+
+
+def test_con_un_solo_presupuesto_no_sale_la_nota_del_redondeo(client, g):
+    client.force_login(g.direccion)
+
+    html = client.get(_url(g.obra)).text
+
+    assert "data-nota-del-redondeo" not in html
+    # Control: su tabla sí sale, con su subtotal.
+    assert muestra_monto(elemento(html, "[data-subtotal-monto]"), D("374.40"))
+
+
+def test_el_excel_trae_la_nota_del_redondeo_como_la_pantalla(client, g, armada):
+    client.force_login(g.direccion)
+    otra = crear_obra("Cumbres")
+    publicar_sintetico(otra)
+    publicar_sintetico(otra, de_otro_archivo())
+    asignar(g.direccion, "direccion", otra)
+
+    def notas_del_excel(obra):
+        filas = _filas(_libro(client.get(_url_del_excel(obra))))
+        return [fila[1] for fila in _bloque(filas, "Reporte de la bolsa") if fila[0] == "Nota"]
+
+    assert NOTA_DEL_REDONDEO in notas_del_excel(otra)
+    assert NOTA_DEL_REDONDEO in unescape(client.get(_url(otra)).text)
+    # Control: la de la obra cuyos subtotales cuadran no la trae, y sí las demás.
+    de_la_que_cuadra = notas_del_excel(armada.obra)
+    assert NOTA_DEL_REDONDEO not in de_la_que_cuadra
+    assert len(de_la_que_cuadra) == 2

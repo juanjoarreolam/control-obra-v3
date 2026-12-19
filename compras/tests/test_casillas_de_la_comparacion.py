@@ -555,6 +555,23 @@ def test_ines_ve_azul_el_codo_de_bv2002(e, pe412, tomas, ines):
     assert codo_de_tomas.veredicto == AMBAR
 
 
+def test_a_ines_la_abrazadera_de_bv2006_le_dice_solo_lo_que_falta(e, pe412, tomas, ines):
+    """En la línea 8, sin SKU y del empate de la ligada BV-1991, a quien no ve costos no le
+    coincide ninguna casilla: el azul no dice «No coincide nada» (decisión 1 de #163)."""
+    [abrazadera] = _de_la_factura(e, pe412, "BV-2006", ines)
+
+    assert (abrazadera.veredicto, abrazadera.casillas.texto) == (
+        AZUL,
+        "El pedido no tiene SKU; no se sabe cuánto queda; el precio no lo ves",
+    )
+    # Control: a quien ve costos, el mismo par dice que coincide el precio.
+    [de_tomas] = _de_la_factura(e, pe412, "BV-2006", tomas)
+    assert (de_tomas.veredicto, de_tomas.casillas.texto) == (
+        AZUL,
+        "Coincide el precio; el pedido no tiene SKU; no se sabe cuánto queda",
+    )
+
+
 def test_ines_ve_ambar_el_tubo_de_bv2003_que_rebasa(e, pe412, ines):
     bv2001, bv2003 = _facturas(e, "BV-2001", "BV-2003")
 
@@ -704,10 +721,10 @@ def test_sin_la_casilla_de_precio_la_cantidad_dice_lo_de_la_unidad_y_el_precio_n
 
 def test_lo_que_falta_va_en_el_orden_de_las_casillas():
     casillas = Casillas(SIN_SKU, PARCIAL_DE_LA_CANTIDAD, PRECIO_EN_OTRA_UNIDAD)
-    # Ninguna coincide: el veredicto lo dice así, aunque sea azul (decisión 10 de la spec #150).
+    # Ninguna coincide: el azul dice solo lo que falta (decisión 1 de #163).
     assert (casillas.veredicto, casillas.texto) == (
         AZUL,
-        "No coincide nada: no asegura que sea la misma",
+        "El pedido no tiene SKU; la cantidad es parcial; las cantidades van en otra unidad",
     )
     # Control: con el precio igual, lo que falta va del SKU a la cantidad.
     con_el_precio = Casillas(SIN_SKU, PARCIAL_DE_LA_CANTIDAD, Casilla(COINCIDE, "$1", "$1", "x"))
