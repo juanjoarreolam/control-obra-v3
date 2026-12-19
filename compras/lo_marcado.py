@@ -9,9 +9,11 @@ la suma de lo marcado y el texto del botón de ligar.
 
 La cifra sale de cómo quedaría el pedido con las marcadas ligadas (`cuadre.como_quedaria`), así
 que cuenta los egresos que empezarían a restar con el conjunto, también el que acredita a dos
-marcadas y con una sola no resta. Suma el importe con IVA de cada factura, no su total (que ya
-descuenta lo retenido), como lo facturado del cuadre. Las marcadas en otra moneda se ligan con las
-de pesos pero no entran a la suma: el botón dice cuántas son.
+marcadas y con una sola no resta. Suma lo que cada factura consume del pedido
+(`Comprobante.consume_del_pedido`: su importe con IVA o, si es más, su total más lo retenido, que
+trae sus impuestos locales), como lo facturado del cuadre: la suma, la falta por facturar y los
+egresos cuadran entre sí. Las marcadas en otra moneda se ligan con las de pesos pero no entran a la
+suma: el botón dice cuántas son.
 
 Hasta un peso hacia los dos lados, con los bordes, la falta por facturar y lo recibido son
 «igual»: la regla del cuadre (`cuadre.como_queda`), la misma del mensaje después de ligar. El
@@ -21,7 +23,7 @@ facturar, nunca por lo recibido. Contra lo recibido, lo mismo que el encabezado
 pedido no tuvo ninguna, aunque lo recibido neto dé $0.00 en los dos casos.
 
 Los egresos que empezarían a restar se dicen con `con_los_egresos`. La barra de «Pedidos por
-facturar» pinta además cuánto suman con IVA las marcadas en pesos (`suma`) y, de lo que ya leyó
+facturar» pinta además cuánto suman, así, las marcadas en pesos (`suma`) y, de lo que ya leyó
 `cuadre.como_quedaria`, el egreso que acredita a una marcada y a otra sin marcar: empezaría a
 restar si se liga también la otra (`LoMarcado.si_se_ligan_tambien`).
 """
@@ -47,7 +49,7 @@ class LoMarcado:
     # Lo recibido menos lo facturado con las marcadas; None sin recepciones.
     contra_lo_recibido: cuadre.ContraLoRecibido | None
     egresos: tuple[cuadre.EgresoQueCambia, ...]  # los que empezarían a restar
-    # El importe con IVA de las marcadas en pesos, sumado: el de las de otra moneda no se suma.
+    # Lo que consumen del pedido las marcadas en pesos, sumado: lo de las de otra moneda no se suma.
     suma: Decimal = Decimal(0)
     # Los que acreditan a alguna marcada y no restarían porque también acreditan otras que podrían
     # ligarse al pedido (`cuadre.ComoQuedaria.incompletos`, con `le_faltan`).
@@ -110,7 +112,7 @@ def de(
         if tuvo_recepciones
         else None,
         egresos=tuple(quedaria.empiezan_a_restar),
-        suma=sum((f.importe_con_iva for f in marcadas if f.moneda == cuadre.PESOS), Decimal(0)),
+        suma=sum((f.consume_del_pedido for f in marcadas if f.moneda == cuadre.PESOS), Decimal(0)),
         incompletos=tuple(quedaria.incompletos),
     )
 

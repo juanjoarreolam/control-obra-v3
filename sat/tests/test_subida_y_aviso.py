@@ -323,7 +323,8 @@ def _de_otro_proveedor(uuid: str, rfc_receptor: str) -> bytes:
         cfdi(uuid, rfc_receptor)
         .replace(b"MARIA ROSALES GOMEZ", PROVEEDOR.encode())
         .replace(b"ROGM750312K45", RFC_DEL_PROVEEDOR.encode())
-        .replace(b'Total="116.00"', b'Total="48213.57"')
+        .replace(b'SubTotal="100.00"', b'SubTotal="48197.57"')
+        .replace(b' Total="116.00"', b' Total="48213.57"')
     )
 
 

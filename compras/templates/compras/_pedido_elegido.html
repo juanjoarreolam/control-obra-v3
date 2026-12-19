@@ -1,4 +1,4 @@
-{% load cantidades de_la_pantalla static %}{% comment %}El lado derecho de «Pedidos por facturar»: el pedido elegido (`views_facturas._lado_derecho`). Arriba, el lugar del mensaje (los de la petición, que `base.html` no pinta en esta pestaña); luego el encabezado compacto: folio, proveedor, estado y obra a todos los que lo abren y, solo a quien ve costos en la obra del pedido (`cuadre`), la falta por facturar, contra lo recibido y, en tenue, el total, lo recibido y lo ya facturado, lo que se emitió y los egresos que restan. Debajo, lado a lado desde 64rem, lo que tiene el pedido (ticket #154, `compras/_lo_que_tiene_el_pedido.html`), pegajoso, y a su derecha las facturas por ligar, con sus casillas (ticket #153), y al final las ligadas, con Desligar y su aviso solo a quien liga en la obra (`desliga`); desligar vuelve aquí.{% endcomment %}
+{% load cantidades de_la_pantalla static %}{% comment %}El lado derecho de «Pedidos por facturar»: el pedido elegido (`views_facturas._lado_derecho`). Arriba, el lugar del mensaje (los de la petición, que `base.html` no pinta en esta pestaña); luego el encabezado compacto: folio, proveedor, estado y obra a todos los que lo abren y, solo a quien ve costos en la obra del pedido (`cuadre`), la falta por facturar, contra lo recibido y, en tenue, el total, lo recibido y lo ya facturado, lo que se emitió y los egresos que restan. Debajo, lado a lado desde 64rem, lo que tiene el pedido (ticket #154, `compras/_lo_que_tiene_el_pedido.html`), pegajoso, y a su derecha las facturas por ligar, con sus casillas (ticket #153), y al final las ligadas, cada una con lo que consume del pedido (lo que suma en lo ya facturado), con Desligar y su aviso solo a quien liga en la obra (`desliga`); desligar vuelve aquí.{% endcomment %}
 <section class="bandeja__detalle" id="detalle" aria-labelledby="pedido-elegido" data-pedido-elegido>
   {% include "_mensajes.html" %}
   <div class="bandeja__encabezado" data-encabezado>
@@ -73,7 +73,7 @@
           <li data-ligada="{{ f.pk }}">
             <span class="folio" data-folio>{{ f.folio_mostrado }}</span>
             · <span data-fecha>{{ f.fecha_emision|date:"j M Y" }}</span>
-            · <span data-importe>{% include "compras/_monto_del_cfdi.html" with monto=f.importe_con_iva moneda=f.moneda %}</span>
+            · <span data-importe>{% include "compras/_monto_del_cfdi.html" with monto=f.consume_del_pedido moneda=f.moneda %}</span>
             {% if f.cancelado %}<span class="etiqueta etiqueta--cancelada" data-marca="cancelada">Cancelada en el SAT: no cuenta</span>{% endif %}
             {% if f.sustituida %}<span class="etiqueta etiqueta--cancelada" data-marca="sustituida">Sustituida: no cuenta</span>{% endif %}
             {% if not f.moneda|en_pesos %}<span class="etiqueta etiqueta--pendiente" data-marca="otra_moneda">En {{ f.moneda }}: no se suma</span>{% endif %}

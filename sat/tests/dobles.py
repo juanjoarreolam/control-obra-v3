@@ -328,6 +328,7 @@ def cfdi(
     SubTotal="100.00" Moneda="MXN" Total="116.00" TipoDeComprobante="I" Sello="AbCdEfGh12345678">
   <cfdi:Emisor Rfc="{rfc_emisor}" Nombre="{nombre_emisor}" RegimenFiscal="626"/>
   <cfdi:Receptor Rfc="{rfc_receptor}" Nombre="EMPRESA DEL GRUPO"/>
+  <cfdi:Impuestos TotalImpuestosTrasladados="16.00"/>
   <cfdi:Complemento>
     <tfd:TimbreFiscalDigital Version="1.1" UUID="{uuid.lower()}"
         FechaTimbrado="2026-11-03T10:05:00"/>

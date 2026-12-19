@@ -88,9 +88,11 @@ class Arboleda:
         fecha: str = DE_F1,
         moneda: str = "MXN",
         relaciona: tuple[tuple[str, str], ...] = (),
+        locales: tuple[str, str] | None = None,
     ) -> Comprobante:
         """Sube la factura A`folio` de `con_iva` (su importe con IVA de 16 %), con lo retenido,
-        y la liga a `pedido` (si no se ligó sola: la que sustituye a una ligada)."""
+        y la liga a `pedido` (si no se ligó sola: la que sustituye a una ligada). Con `locales`,
+        con ese total de traslados y ese de retenciones de impuestos locales."""
         subtotal = D(con_iva) / _CON_IVA
         xml = factura_por(
             folio,
@@ -100,6 +102,7 @@ class Arboleda:
             fecha=fecha,
             moneda=moneda,
             relaciona=relaciona,
+            locales=locales,
         )
         factura = self._subir(f"F{folio}.xml", xml)
         factura.refresh_from_db()
@@ -108,10 +111,19 @@ class Arboleda:
             factura.refresh_from_db()
         return factura
 
-    def egreso(self, folio: int, total: str, *acredita: Comprobante) -> Comprobante:
-        """Sube el egreso de `total` (sin IVA ni retención) que acredita esas facturas."""
+    def egreso(
+        self,
+        folio: int,
+        subtotal: str,
+        *acredita: Comprobante,
+        iva: str = "0.00",
+        retenido: str = "0.00",
+    ) -> Comprobante:
+        """Sube el egreso que acredita esas facturas: sin `iva` ni `retenido`, su `subtotal` es su
+        total."""
         relaciona = tuple(("01", f.uuid) for f in acredita)
-        return self._subir(f"E{folio}.xml", egreso_por(folio, total, "0.00", relaciona))
+        xml = egreso_por(folio, subtotal, iva, relaciona, retenido=retenido)
+        return self._subir(f"E{folio}.xml", xml)
 
     def pagar(self, pedido: Pedido, monto: str, *, quien=None):
         return pagos.registrar(

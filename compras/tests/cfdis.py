@@ -82,13 +82,18 @@ def factura_por(
     fecha: str = "2026-10-31T23:47:05",
     moneda: str = "MXN",
     relaciona: tuple[tuple[str, str], ...] = (),
+    locales: tuple[str, str] | None = None,
 ) -> bytes:
     """El ingreso con el folio A`folio` (y un UUID propio de ese folio, `uuid_de_la_factura`),
     sin descuento y con estas cifras: importe con IVA = `subtotal` + `iva`; total = eso -
     `retenido`. Relaciona los UUID de `relaciona`, cada uno con su tipo de relación (con «04», las
-    facturas que sustituye). Solo cambian las cifras del comprobante: sus conceptos siguen como
-    en el archivo."""
+    facturas que sustituye). Con `locales`, trae el complemento de impuestos locales con ese
+    total de traslados y ese de retenciones, que entran a su total. Solo cambian las cifras del
+    comprobante: sus conceptos siguen como en el archivo."""
     total = Decimal(subtotal) + Decimal(iva) - Decimal(retenido)
+    complemento = _de_impuestos_locales(locales)
+    if locales is not None:
+        total += Decimal(locales[0]) - Decimal(locales[1])
     return xml(
         "ingreso",
         uuid=uuid_de_la_factura(folio).lower(),
@@ -103,6 +108,7 @@ def factura_por(
             'Moneda="MXN"': f'Moneda="{moneda}"'
             + ("" if moneda == "MXN" else ' TipoCambio="18.25"'),
             "<cfdi:Emisor ": f"{_relacionados(relaciona)}<cfdi:Emisor ",
+            "<tfd:TimbreFiscalDigital ": f"{complemento}<tfd:TimbreFiscalDigital ",
         },
     )
 
@@ -116,11 +122,15 @@ def egreso_por(
     retenido: str = "0.00",
     fecha: str = "2026-11-04T10:15:00",
     moneda: str = "MXN",
+    locales: tuple[str, str] | None = None,
 ) -> bytes:
     """El egreso con el folio `folio` (y un UUID propio de ese folio, `uuid_del_egreso`), con
-    estas cifras como en `factura_por`, que relaciona los UUID de `relaciona`, cada uno con su
-    tipo de relación («01», «03», «07»…), en vez de los del archivo."""
+    estas cifras como en `factura_por` (también sus `locales`), que relaciona los UUID de
+    `relaciona`, cada uno con su tipo de relación («01», «03», «07»…), en vez de los del archivo."""
     total = Decimal(subtotal) + Decimal(iva) - Decimal(retenido)
+    complemento = _de_impuestos_locales(locales)
+    if locales is not None:
+        total += Decimal(locales[0]) - Decimal(locales[1])
     return xml(
         "egreso",
         uuid=uuid_del_egreso(folio).lower(),
@@ -136,7 +146,19 @@ def egreso_por(
             'Moneda="MXN"': f'Moneda="{moneda}"'
             + ("" if moneda == "MXN" else ' TipoCambio="18.25"'),
             _RELACIONADOS_DEL_EGRESO: _relacionados(relaciona),
+            "<tfd:TimbreFiscalDigital ": f"{complemento}<tfd:TimbreFiscalDigital ",
         },
+    )
+
+
+def _de_impuestos_locales(locales: tuple[str, str] | None) -> str:
+    """El complemento de impuestos locales con ese total de traslados y ese de retenciones."""
+    if locales is None:
+        return ""
+    trasladados, retenidos = locales
+    return (
+        '<implocal:ImpuestosLocales xmlns:implocal="http://www.sat.gob.mx/implocal" '
+        f'version="1.0" TotaldeRetenciones="{retenidos}" TotaldeTraslados="{trasladados}"/>'
     )
 
 

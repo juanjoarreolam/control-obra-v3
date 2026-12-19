@@ -295,6 +295,88 @@ def test_con_retencion_el_importe_con_iva_va_contra_el_pedido_y_lo_recibido_y_el
     ]
 
 
+def test_de_cada_factura_va_contra_el_pedido_lo_que_consume_con_sus_impuestos_locales(
+    g, admin, demo, rosales, archivos_en_memoria
+):
+    pedido = _pedido(g, rosales, demo)  # 4,056.79
+    # Sin subtotal ni IVA: todo su total es un traslado local.
+    (sin_subtotal,) = _subir(admin, factura_por(1, "0.00", "0.00", locales=("4056.79", "0.00")))
+    assert (sin_subtotal.importe_con_iva, sin_subtotal.total) == (D("0.00"), D("4056.79"))
+
+    quedaria = cuadre.como_quedaria(pedido, mas=[sin_subtotal])
+    assert (quedaria.facturado, quedaria.falta_por_facturar) == (D("4056.79"), D("0.00"))
+
+    facturas.ligar(g.compras, sin_subtotal, pedido)
+    del_pedido = cuadre.de(pedido)
+    assert (del_pedido.facturado, del_pedido.falta_por_facturar) == (D("4056.79"), D("0.00"))
+    assert cuadre.faltas_por_facturar([pedido]) == {pedido.pk: D("0.00")}
+
+    # 1,000.00 + 160.00 de IVA: con hospedaje de 30.00 (traslado local) consume 1,190.00; con
+    # cinco al millar de 5.00 (retención local), su importe con IVA, 1,160.00, aunque cobre menos.
+    _ligar(
+        g,
+        admin,
+        pedido,
+        factura_por(2, "1000.00", "160.00", locales=("30.00", "0.00")),
+        factura_por(3, "1000.00", "160.00", locales=("0.00", "5.00")),
+    )
+
+    del_pedido = cuadre.de(pedido)
+    assert (del_pedido.facturado, del_pedido.total_de_las_facturas) == (
+        D("6406.79"),  # 4,056.79 + 1,190.00 + 1,160.00
+        D("6401.79"),  # 4,056.79 + 1,190.00 + 1,155.00
+    )
+    assert _diferencias(pedido)[0] == (FACTURADO_SOBRE_PEDIDO, D("2350.00"))
+
+
+def test_el_egreso_resta_de_lo_facturado_con_la_regla_con_que_la_factura_consume(
+    g, admin, demo, rosales, archivos_en_memoria
+):
+    pedido = _pedido(g, rosales, demo)  # 4,056.79
+    # 1,000.00 + 160.00 de IVA en las dos: con hospedaje de 30.00 (traslado local) consume
+    # 1,190.00; con cinco al millar de 5.00 (retención local), su importe con IVA, 1,160.00.
+    con_hospedaje, con_retencion = _ligar(
+        g,
+        admin,
+        pedido,
+        factura_por(1, "1000.00", "160.00", locales=("30.00", "0.00")),
+        factura_por(2, "1000.00", "160.00", locales=("0.00", "5.00")),
+    )
+    assert cuadre.de(pedido).facturado == D("2350.00")
+
+    # Cada una acreditada completa por un egreso con sus mismos impuestos locales.
+    nota, _ = _subir(
+        admin,
+        egreso_por(
+            1, "1000.00", "160.00", (("01", con_hospedaje.uuid),), locales=("30.00", "0.00")
+        ),
+        egreso_por(2, "1000.00", "160.00", (("01", con_retencion.uuid),), locales=("0.00", "5.00")),
+    )
+
+    del_pedido = cuadre.de(pedido)
+    assert (nota.importe_con_iva, nota.total) == (D("1160.00"), D("1190.00"))
+    assert (del_pedido.facturado, del_pedido.lo_que_restan_los_egresos) == (
+        D("0.00"),
+        D("2350.00"),
+    )
+    assert (del_pedido.total_de_las_facturas, del_pedido.falta_por_facturar) == (
+        D("0.00"),
+        D("4056.79"),
+    )
+    assert cuadre.facturado([pedido]) == {pedido.pk: D("0.00")}
+    # Sin la de la retención, su egreso dejaría de restar lo mismo que ella consumía.
+    quedaria = cuadre.como_quedaria(pedido, menos=[con_retencion])
+    assert [c.importe for c in quedaria.dejan_de_restar] == [D("-1160.00")]
+    assert quedaria.facturado == D("0.00")
+    sin_la_del_hospedaje = cuadre.como_quedaria(pedido, menos=[con_hospedaje])
+    assert [c.importe for c in sin_la_del_hospedaje.dejan_de_restar] == [D("-1190.00")]
+
+    # La que la repone, igual a la primera, deja lo facturado en lo que ella consume.
+    _ligar(g, admin, pedido, factura_por(3, "1000.00", "160.00", locales=("30.00", "0.00")))
+
+    assert cuadre.de(pedido).facturado == D("1190.00")
+
+
 def test_una_factura_en_otra_moneda_se_lista_pero_no_entra_a_las_sumas_ni_se_compara(
     g, admin, contabilidad, demo, rosales, archivos_en_memoria
 ):
