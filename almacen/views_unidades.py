@@ -27,11 +27,13 @@ from almacen import topes, unidades
 from almacen.acceso import convierte_unidades, da_de_alta_unidades
 from almacen.cifras import cifra, exacta, sin_coma_de_miles
 from almacen.forms import FormularioDeLaVentana, opcion_de_opus
-from almacen.models import UnidadDeCompra
+from almacen.models import Movimiento, UnidadDeCompra
 from cuentas import enviados
 from presupuesto.models import Insumo
 
 _MAS_DECIMALES = 10  # los de una cantidad guardada
+_CANTIDAD = Movimiento._meta.get_field("cantidad")  # la columna en que cabe lo escrito
+_NO_CABE = "Esa cantidad, en la otra unidad, es demasiado grande."
 
 
 @require_GET
@@ -39,7 +41,7 @@ def catalogo(request, insumo_pk):
     """Los nombres del catálogo que contienen `?q=`, cada uno con la unidad que el insumo ya
     tiene con ese nombre, si la tiene."""
     insumo = _del_que_da_de_alta(request, insumo_pk)
-    encontrados = unidades.buscar(request.GET.get("q", ""), insumo)
+    encontrados = unidades.buscar(enviados.texto(request.GET.get("q")), insumo)
     return JsonResponse(
         {
             "unidades": [
@@ -109,8 +111,8 @@ def convertir(request, insumo_pk):
       mismo por una de `a`, a los `decimales_del_precio` de su campo.
 
     Responde también el `nombre` de `a`; si algo no es una cifra (la coma, solo la de miles en
-    grupos de tres: «1,500» es 1500; «1,5» y «12,5» no son cifras) o una unidad del insumo, el
-    `error` (400)."""
+    grupos de tres: «1,500» es 1500; «1,5» y «12,5» no son cifras) o una unidad del insumo, o si
+    ya convertido es demasiado grande, el `error` (400)."""
     insumo = _del_que_convierte(request, insumo_pk)
     datos = request.GET
     try:
@@ -164,6 +166,8 @@ def convertir(request, insumo_pk):
             respuesta["precio"] = exacta(convertido)
     except _NoSeConvierte as error:
         return _error(str(error))
+    except InvalidOperation:  # cabe como se escribió y no en la unidad nueva
+        return _error(_NO_CABE)
     return JsonResponse(respuesta)
 
 
@@ -206,7 +210,7 @@ def convertir_cantidades(request, insumo_pk):
     insumo = _del_que_convierte(request, insumo_pk)
     try:
         cuerpo = json.loads(request.body)
-    except ValueError:
+    except (ValueError, RecursionError):  # el segundo, con listas dentro de listas sin fin
         cuerpo = None
     entradas = cuerpo.get("entradas") if isinstance(cuerpo, dict) else None
     if not isinstance(entradas, list) or not all(isinstance(e, dict) for e in entradas):
@@ -219,6 +223,8 @@ def convertir_cantidades(request, insumo_pk):
         return JsonResponse({"error": str(error), "no_llega": True}, status=400)
     except _NoSeConvierte as error:
         return _error(str(error))
+    except InvalidOperation:  # cabe como se escribió y no en la unidad nueva
+        return _error(_NO_CABE)
     return JsonResponse({"entradas": convertidas})
 
 
@@ -325,12 +331,10 @@ def _decimales(valor) -> int:
 def _leida(texto: str) -> Decimal:
     """La cifra que manda el navegador, como se escribe en un campo («1.5», «1,500»), leída con la
     coma de miles solo en grupos de tres (`almacen.cifras.sin_coma_de_miles`, la regla de la
-    requisición y del conteo): «1,5» y «12,5» no son cifras."""
-    try:
-        valor = Decimal(sin_coma_de_miles(texto))
-    except InvalidOperation:
-        valor = None
-    if valor is None or not valor.is_finite():
+    requisición y del conteo): «1,5» y «12,5» no son cifras, ni lo que no cabe en la columna de
+    una cantidad."""
+    valor = enviados.decimal(sin_coma_de_miles(texto), _CANTIDAD)
+    if valor is None:
         raise _NoSeConvierte(f"«{texto}» no es una cifra.")
     return valor
 

@@ -12,12 +12,11 @@
 La ve quien tiene «ver el programa». Sin importes para nadie, vea o no costos (ADR 0004).
 """
 
-import datetime
-
 from django.shortcuts import get_object_or_404, render
 
 from compras import acceso as de_compras
 from compras import propuestas
+from cuentas import enviados
 from obras.models import Obra
 from programa import pantallas, reglas, semanas, suministros
 
@@ -27,7 +26,7 @@ def suministros_de_la_obra(request, obra_pk):
     pantallas.PROGRAMA.exigir(request.user, obra)
     visibles = semanas.visibles(obra)
     semana = _elegida(request, visibles)
-    buscado = request.GET.get("q", "").strip()
+    buscado = enviados.texto(request.GET.get("q")).strip()
     filas = suministros.de_la_semana(obra, semana)
     genera = de_compras.REQUISICIONES.edita(request.user, obra)
     conocido = reglas.avance_conocido(obra)
@@ -51,10 +50,7 @@ def suministros_de_la_obra(request, obra_pk):
 def _elegida(request, visibles):
     """La semana de `?semana=<inicio>` si es una de las visibles; si no, la siguiente a la en
     curso, la primera que se programa."""
-    try:
-        inicio = datetime.date.fromisoformat(request.GET.get("semana", ""))
-    except ValueError:
-        inicio = None
+    inicio = enviados.fecha(request.GET.get("semana"))
     return next((s for s in visibles if s.inicio == inicio), visibles[1])
 
 

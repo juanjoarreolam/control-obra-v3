@@ -709,14 +709,20 @@ def test_bajar_el_paso_sin_maistro_se_rechaza_aunque_lleve_motivo(g, chuy, archi
 
 
 def test_un_maistro_dado_de_baja_o_de_otra_obra_se_rechaza(g, chuy):
-    de_otra = crear_maistro(crear_obra("Real del Valle"), nombre="Pedro Soto")
-    chuy.activo = False
-    chuy.save()
+    valle = crear_obra("Real del Valle")
+    de_otra = crear_maistro(valle, nombre="Pedro Soto")
+    de_otra_y_de_baja = crear_maistro(valle, nombre="Efraín Luna")
+    for maistro in (chuy, de_otra_y_de_baja):
+        maistro.activo = False
+        maistro.save()
 
     with pytest.raises(capturas.CapturaRechazada, match="«Chuy Ibarra» está dado de baja"):
         capturas.capturar(g.residente, g.obra, [g.muros(1)], 50, maistro=chuy)
-    with pytest.raises(capturas.CapturaRechazada, match="«Pedro Soto» no está en esta obra"):
-        capturas.capturar(g.residente, g.obra, [g.muros(1)], 50, maistro=de_otra)
+    for ajeno in (de_otra, de_otra_y_de_baja):
+        with pytest.raises(capturas.CapturaRechazada) as rechazo:
+            capturas.capturar(g.residente, g.obra, [g.muros(1)], 50, maistro=ajeno)
+        # Sin su nombre: quien captura no tiene por qué ver a los de otra obra.
+        assert str(rechazo.value) == "Ese maistro no está en esta obra: elige otro."
     assert capturas.pasos([g.muros(1)]) == {(g.muros(1).pk, g.muros(1).lote_id): 0}
 
 

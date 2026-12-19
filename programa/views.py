@@ -30,7 +30,6 @@ Las dos listas cuentan como el aviso de obra sin programa (`actividades.que_cuen
 partidas pendientes, retiradas o movidas de lote ni las de lotes retirados (ADR 0013).
 """
 
-import datetime
 from collections import Counter
 from typing import NamedTuple
 from urllib.parse import urlencode
@@ -222,10 +221,7 @@ def _cambios(request, la_hoja: hoja.Hoja) -> list[Cambio]:
         partida, _, inicio = campo.removeprefix("paso-").partition("-")
         pk = enviados.entero(partida)
         fila = la_hoja.fila(pk) if pk is not None else None
-        try:
-            semana = datetime.date.fromisoformat(inicio)
-        except ValueError:
-            semana = None
+        semana = enviados.fecha(inicio)
         paso = enviados.entero(valor)  # vacío: None, sin actividad
         if semana is None or (valor and paso is None):
             raise ProgramaRechazado(["Elige el paso de cada semana: 25, 50, 75 o 100 %."])

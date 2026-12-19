@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load primer_dia ultimo_dia from de_la_pantalla %}
 
 {% block titulo %}Entrega de {{ fila.lote.nombre }} · {{ contrato }} · {{ obra.nombre }} · Control de Obra{% endblock %}
 
@@ -45,7 +46,7 @@
               {% csrf_token %}
               <div>
                 <label for="fecha_del_acta">Fecha del acta de entrega</label>
-                <input type="date" id="fecha_del_acta" name="fecha_del_acta" value="{{ acta_elegida }}" required>
+                <input type="date" id="fecha_del_acta" name="fecha_del_acta" value="{{ acta_elegida }}" min="{% primer_dia %}" max="{% ultimo_dia %}" required>
                 <p class="helptext">Una vez registrada, el lote ya no cambia su fecha comprometida y no admite otra entrega.</p>
               </div>
               <button type="submit" class="boton">Registrar la entrega</button>
@@ -58,7 +59,7 @@
               {% csrf_token %}
               <div>
                 <label for="fecha">Fecha comprometida</label>
-                <input type="date" id="fecha" name="fecha" value="{{ fecha_elegida }}" required>
+                <input type="date" id="fecha" name="fecha" value="{{ fecha_elegida }}" min="{% primer_dia %}" max="{% ultimo_dia %}" required>
               </div>
               {% if fila.fecha %}
                 <div>

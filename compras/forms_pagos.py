@@ -5,6 +5,7 @@ from decimal import Decimal
 from django import forms
 
 from cuentas import doble_envio
+from cuentas.campos import CampoDeFecha
 
 
 class FormularioDePago(doble_envio.ConToken):
@@ -13,9 +14,7 @@ class FormularioDePago(doble_envio.ConToken):
     vez que se abre: repetir el envío (doble toque, reenvío del celular, «Atrás») no registra otro
     pago."""
 
-    fecha = forms.DateField(
-        label="Fecha del pago", widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
-    )
+    fecha = CampoDeFecha(label="Fecha del pago")
     monto = forms.DecimalField(
         min_value=Decimal("0.01"),
         max_digits=14,

@@ -44,6 +44,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
 
+from cuentas import enviados
 from obras.models import Obra
 from pagos import bolsa_de_indirectos
 from presupuesto import vigente
@@ -287,10 +288,9 @@ def fecha_pedida(request, clave: str) -> datetime.date | None:
     pedida = request.GET.get(clave)
     if not pedida:
         return None
-    try:
-        return datetime.date.fromisoformat(pedida)
-    except ValueError:
-        raise Http404 from None
+    if (leida := enviados.fecha(pedida)) is None:
+        raise Http404
+    return leida
 
 
 def _acumulado_al(request) -> datetime.date:

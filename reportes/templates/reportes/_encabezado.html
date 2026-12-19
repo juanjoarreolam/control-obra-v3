@@ -1,5 +1,6 @@
 {% comment %}La cabeza del reporte de costo: la ruta a la obra con la descarga de la vista (`excel`, con sus filtros), el título con `que` (lo que muestra la vista) y, si la obra trae vivienda y urbanización, el rótulo «De toda la obra» (la vista por partida filtrada, `reporte.filtrado`, no lo lleva), las tres vistas hermanas como control segmentado, que conservan el día del acumulado, y el formulario de ese día con los `filtros` de la vista (una plantilla, opcional). Recibe `obra`, `reporte` (con `.al`), `hoy`, `vista` (obra, partidas o semanas) y `excel`.{% endcomment %}
 {% load rotulos %}
+{% load primer_dia from de_la_pantalla %}
 <header class="cabecera">
   <nav aria-label="Ruta">
     <ol class="migas" data-migas>
@@ -28,7 +29,7 @@
   <form method="get" class="programa__filtros reporte-de-costo__filtros" data-filtros-del-reporte{% if filtros %} data-recargar-al-elegir{% endif %}>
     <div class="programa__filtro">
       <label for="al">Acumulado al</label>
-      <input type="date" id="al" name="al" value="{{ reporte.al|date:'Y-m-d' }}" max="{{ hoy|date:'Y-m-d' }}">
+      <input type="date" id="al" name="al" value="{{ reporte.al|date:'Y-m-d' }}" min="{% primer_dia %}" max="{{ hoy|date:'Y-m-d' }}">
     </div>
     {% if filtros %}{% include filtros %}{% endif %}
     <button type="submit" class="boton boton--secundario">Ver</button>

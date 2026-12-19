@@ -177,13 +177,13 @@ def test_con_un_filtro_sin_nada_retenido_lo_dice(client, c):
     assert not elementos(html, "[data-renglon]")
 
 
-@pytest.mark.parametrize("filtro", ["empresa", "obra"])
-def test_un_filtro_que_no_existe_responde_404(client, c, filtro):
+def test_un_filtro_de_obra_que_no_existe_responde_404(client, c):
+    """El de empresa: `test_filtros_de_lo_que_no_ve.py`."""
     client.force_login(c.contabilidad)
 
-    assert client.get(URL, {filtro: "999999"}).status_code == 404
-    assert client.get(URL, {filtro: "abc"}).status_code == 404
-    assert client.get(URL, {filtro: ""}).status_code == 200  # control: vacío es todas
+    assert client.get(URL, {"obra": "999999"}).status_code == 404
+    assert client.get(URL, {"obra": "abc"}).status_code == 404
+    assert client.get(URL, {"obra": ""}).status_code == 200  # control: vacío es todas
 
 
 def test_dice_que_las_deducciones_no_se_devuelven(client, c):

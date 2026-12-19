@@ -1,0 +1,17 @@
+{% load static %}<!doctype html>
+{% comment %}Lo que contesta la app a una dirección que no existe y a lo que quien la pide no ve, sin distinguirlos. Sin `base.html`: se pinta también sin sesión y sin nada del contexto.{% endcomment %}
+<html lang="es-MX">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>No se encontró la página · Control de Obra</title>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+</head>
+<body class="app app--sin-sesion">
+  <main id="contenido" class="contenido">
+    <h1>No se encontró la página</h1>
+    <p id="aviso">La dirección no existe, o lo que pide no está entre lo que puedes ver.</p>
+    <p><a href="/">Ir al inicio</a></p>
+  </main>
+</body>
+</html>

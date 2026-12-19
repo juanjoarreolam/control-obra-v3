@@ -453,7 +453,10 @@ def descartar(request, pk):
 @require_POST
 def enviar(request, pk):
     elegida = _sin_enviar(request, pk)
-    motivos = {r.pk: request.POST.get(f"motivo-{r.pk}", "") for r in elegida.renglones.only("pk")}
+    motivos = {
+        r.pk: enviados.texto(request.POST.get(f"motivo-{r.pk}"))
+        for r in elegida.renglones.only("pk")
+    }
     try:
         envio = requisiciones.enviar(request.user, elegida, motivos=motivos)
     except requisiciones.FaltaMotivo as error:
@@ -477,7 +480,7 @@ def cancelar(request, pk):
     elegida = _visible(request, pk)
     REQUISICIONES.exigir(request.user, elegida.obra, envia=True)
     try:
-        requisiciones.cancelar(request.user, elegida, request.POST.get("motivo", ""))
+        requisiciones.cancelar(request.user, elegida, enviados.texto(request.POST.get("motivo")))
     except requisiciones.RequisicionRechazada as error:
         messages.error(request, str(error))
     return redirect("compras:requisicion", pk=elegida.pk)
@@ -516,7 +519,9 @@ def _por_pedir_del_insumo(request, elegida, insumo, operacion, hecho: str):
     """Rechaza o cancela lo por pedir del insumo con el motivo que llegó y vuelve al mismo
     insumo, lote y vista (los de la dirección del envío)."""
     try:
-        cuantos = operacion(request.user, elegida, insumo, request.POST.get("motivo", ""))
+        cuantos = operacion(
+            request.user, elegida, insumo, enviados.texto(request.POST.get("motivo"))
+        )
     except requisiciones.RequisicionRechazada as error:
         messages.error(request, str(error))
     else:
@@ -535,7 +540,9 @@ def cancelar_renglon(request, pk):
     renglon = _renglon_visible(request, pk)
     REQUISICIONES.exigir(request.user, renglon.requisicion.obra, envia=True)
     try:
-        requisiciones.cancelar_renglon(request.user, renglon, request.POST.get("motivo", ""))
+        requisiciones.cancelar_renglon(
+            request.user, renglon, enviados.texto(request.POST.get("motivo"))
+        )
     except requisiciones.RequisicionRechazada as error:
         messages.error(request, str(error))
     return _de_vuelta(renglon.requisicion, _en_el_lote(request))
@@ -546,7 +553,9 @@ def rechazar(request, pk):
     renglon = _renglon_visible(request, pk)
     exigir(request.user, Accion.RECHAZAR_REQUISICIONES, renglon.requisicion.obra)
     try:
-        requisiciones.rechazar_renglon(request.user, renglon, request.POST.get("motivo", ""))
+        requisiciones.rechazar_renglon(
+            request.user, renglon, enviados.texto(request.POST.get("motivo"))
+        )
     except requisiciones.RequisicionRechazada as error:
         messages.error(request, str(error))
     return _de_vuelta(renglon.requisicion, _en_el_lote(request))
@@ -616,7 +625,7 @@ def cancelar_articulo(request, pk):
     articulo = get_object_or_404(ArticuloDeLaBolsa.objects.select_related("obra"), pk=pk)
     BOLSA.exigir(request.user, articulo.obra, envia=True)
     try:
-        bolsa.cancelar(request.user, articulo, request.POST.get("motivo", ""))
+        bolsa.cancelar(request.user, articulo, enviados.texto(request.POST.get("motivo")))
     except bolsa.BolsaRechazada as error:
         messages.error(request, str(error))
     return redirect("compras:bolsa", obra_pk=articulo.obra_id)
@@ -628,7 +637,7 @@ def rechazar_articulo(request, pk):
     BOLSA.exigir(request.user, articulo.obra)  # rechazar no abre la bolsa
     exigir(request.user, Accion.RECHAZAR_REQUISICIONES, articulo.obra)
     try:
-        bolsa.rechazar(request.user, articulo, request.POST.get("motivo", ""))
+        bolsa.rechazar(request.user, articulo, enviados.texto(request.POST.get("motivo")))
     except bolsa.BolsaRechazada as error:
         messages.error(request, str(error))
     return redirect("compras:bolsa", obra_pk=articulo.obra_id)
@@ -778,7 +787,7 @@ def rechazar_correccion(request, insumo_pk, pk):
         unidades.rechazar(
             request.user,
             correccion,
-            request.POST.get("motivo", ""),
+            enviados.texto(request.POST.get("motivo")),
             obra=insumo.obra,
             enlace=_pagina_de_quien_propuso(correccion),
             abre=UNIDADES.abre,
@@ -1148,15 +1157,12 @@ def _otras_partidas(request, elegida, insumos) -> tuple[dict[int, list], str]:
     )
     if not pares:
         return {}, ""
-    partidas = PartidaDeControl.objects.select_related(*vigente.para_nombrar(partida="")).in_bulk(
-        {pk for _, pk in pares}
-    )
-    no_admiten = requisiciones.por_que_no_admite(elegida, list(partidas.values()))
+    partidas, por_que_no = requisiciones.para_cargar(elegida, {pk for _, pk in pares})
     otras: dict[int, list] = {}
     for insumo, pk in pares:
-        if pk in partidas and partidas[pk] not in no_admiten:
+        if pk in partidas:
             otras.setdefault(insumo, []).append(partidas[pk])
-    return otras, " ".join(no_admiten.values())
+    return otras, " ".join(por_que_no)
 
 
 def _lote_de_la_otra(captura, insumo: str, en: str | None) -> str | None:
@@ -1229,7 +1235,7 @@ def _paso_insumo(request, elegida, posicion, partidas, marcados):
     )
     de_la_partida = {casilla.insumo.pk for casilla in insumos}
     otros = [(i, True) for i in marcados if i.pk not in de_la_partida and es_requisitable(i)]
-    buscado = request.GET.get("q", "").strip()
+    buscado = enviados.texto(request.GET.get("q")).strip()
     encontrados = []
     hay_mas = False
     if buscado:
@@ -1404,7 +1410,9 @@ def _paso_cantidad(request, elegida, posicion, partidas, insumos):
         unidades=unidades_por_insumo,
         por_omision=unidades.por_omision(insumos, TipoDeDocumento.REQUISICION),
     )
-    pide_motivo = {i.pk for i in insumos if request.POST.get(f"motivo-{i.pk}", "").strip()}
+    pide_motivo = {
+        i.pk for i in insumos if enviados.texto(request.POST.get(f"motivo-{i.pk}")).strip()
+    }
     if request.method == "POST" and form.is_valid():
         por_agregar = form.por_agregar()
         try:

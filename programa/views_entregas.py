@@ -26,6 +26,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from cobro import contratos
 from cobro import pantallas as de_cobro
 from cobro.models import Contrato
+from cuentas import enviados
 from cuentas.fechas import fecha as escrita
 from obras.models import Obra
 from presupuesto import ficha_del_lote
@@ -58,13 +59,13 @@ def contrato(request, pk):
                 request.user,
                 elegido,
                 elegidos,
-                _fecha(request.POST.get("fecha")),
-                request.POST.get("motivo", ""),
+                enviados.fecha(request.POST.get("fecha")),
+                enviados.texto(request.POST.get("motivo")),
             )
         except ProgramaDeEntregasRechazado as rechazo:
             error = str(rechazo)
         else:
-            _avisar(request, cambiados, _fecha(request.POST.get("fecha")))
+            _avisar(request, cambiados, enviados.fecha(request.POST.get("fecha")))
             filtrado = filtros.filtrado
             return redirect(f"{request.path}?{filtrado}" if filtrado else request.path)
     else:
@@ -85,7 +86,7 @@ def contrato(request, pk):
         "ve_el_contrato": de_cobro.ve_los_contratos(request.user, obra),
         "marcadas": marcadas,
         "fecha_elegida": request.POST.get("fecha", ""),
-        "motivo": request.POST.get("motivo", ""),
+        "motivo": enviados.texto(request.POST.get("motivo")),
         "error": error,
         **filtros.contexto,
     }
@@ -104,13 +105,17 @@ def lote(request, pk, lote_pk):
         try:
             if "fecha_del_acta" in request.POST:
                 entregas.entregar(
-                    request.user, elegido, fila.lote, _fecha(request.POST["fecha_del_acta"])
+                    request.user, elegido, fila.lote, enviados.fecha(request.POST["fecha_del_acta"])
                 )
                 messages.success(request, f"Entrega de «{fila.lote.nombre}» registrada.")
             else:
-                nueva = _fecha(request.POST.get("fecha"))
+                nueva = enviados.fecha(request.POST.get("fecha"))
                 cambiados = entregas.comprometer(
-                    request.user, elegido, [fila.lote], nueva, request.POST.get("motivo", "")
+                    request.user,
+                    elegido,
+                    [fila.lote],
+                    nueva,
+                    enviados.texto(request.POST.get("motivo")),
                 )
                 _avisar(request, cambiados, nueva)
         except ProgramaDeEntregasRechazado as rechazo:
@@ -125,7 +130,7 @@ def lote(request, pk, lote_pk):
         "edita": edita and not fila.retirado and fila.entrega is None,
         "fecha_elegida": request.POST.get("fecha", ""),
         "acta_elegida": request.POST.get("fecha_del_acta", ""),
-        "motivo": request.POST.get("motivo", ""),
+        "motivo": enviados.texto(request.POST.get("motivo")),
         "error": error,
     }
     return render(request, "programa/entrega_del_lote.html", contexto)
@@ -154,13 +159,6 @@ def _contrato(pk) -> Contrato:
 def _cuantos(estados: list[Estado]) -> dict[str, int]:
     """{valor del estado: cuántos}, con todos los estados, para la plantilla."""
     return {e.value: estados.count(e) for e in Estado}
-
-
-def _fecha(valor: str | None) -> datetime.date | None:
-    try:
-        return datetime.date.fromisoformat(valor or "")
-    except ValueError:
-        return None
 
 
 def _avisar(request, cambiados: list, fecha: datetime.date | None) -> None:

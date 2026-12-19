@@ -361,6 +361,32 @@ def test_el_administrador_rechaza_con_motivo_desde_la_pagina(client, g, fresnos,
     assert aviso.aviso.texto.endswith("El de 45 kg es otra clave.")
 
 
+def test_el_motivo_mas_largo_queda_entero_en_el_historial_de_la_unidad(client, g, fresnos):
+    """Los 500 caracteres que ofrece la pantalla, al proponer y al rechazar: el historial los
+    guarda dentro de una frase más larga."""
+    cemento = g.insumo("MAT-CEM")
+    kilo = unidades.definir(g.residente, cemento, "kilo", D("0.02"))
+    de_proponer, de_rechazar = "p" * 500, "r" * 500
+    client.force_login(g.compras)
+    propone = client.post(
+        reverse("compras:proponer_factor", args=[cemento.pk, kilo.pk]),
+        {"factor": "0.025", "motivo": de_proponer},
+    )
+    client.force_login(crear_administrador())
+    rechaza = client.post(
+        reverse("compras:rechazar_correccion", args=[cemento.pk, unidades.pendiente(kilo).pk]),
+        {"motivo": de_rechazar},
+    )
+
+    assert (propone.status_code, rechaza.status_code) == (302, 302)
+    pagina = client.get(reverse("compras:unidades", args=[cemento.pk])).text
+    rechazo, propuesta, _alta = elementos(
+        elemento(pagina, f"[data-unidad='{kilo.pk}']"), "[data-cambio]"
+    )
+    assert "Propuso cambiar 1 kilo de 0.02 a 0.025 bulto" in propuesta and de_proponer in propuesta
+    assert "Rechazó cambiar 1 kilo de 0.02 a 0.025 bulto" in rechazo and de_rechazar in rechazo
+
+
 def test_solo_el_administrador_corrige_un_factor_directo(client, g, fresnos):
     kilo = unidades.definir(fresnos.compras, fresnos.insumo("MAT-CEM"), "kilo", D("0.02"))
     cemento = g.insumo("MAT-CEM")

@@ -29,6 +29,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from cuentas import enviados
 from cuentas.fechas import fecha
 from obras.models import Obra
 from presupuesto import ficha_del_lote
@@ -131,10 +132,8 @@ def _de_la_semana(request, obra: Obra, filtros: ficha_del_lote.FiltroDeLotes) ->
 
 
 def _congelada(obra: Obra, pedida: str, hoy: datetime.date) -> Semana:
-    try:
-        inicio = datetime.date.fromisoformat(pedida)
-    except ValueError:
-        raise Http404 from None
+    if (inicio := enviados.fecha(pedida)) is None:
+        raise Http404
     semana = semanas.de(obra, inicio)
     if semana.inicio != inicio or not semana.congelada(hoy):
         raise Http404

@@ -6,7 +6,8 @@
 
 Es la validación de Django (`url_has_allowed_host_and_scheme` sin hosts permitidos): rechaza
 otro sitio (`https://…`, `//…`), `javascript:` y lo que el navegador lee como otro sitio
-(`/\\otro.sitio`, un tabulador entre las diagonales). Con vacío, cada pantalla usa su destino por
+(`/\\otro.sitio`, un tabulador entre las diagonales). Y la ruta empieza con su diagonal: a un texto
+suelto `redirect` lo busca como el nombre de una vista. Con vacío, cada pantalla usa su destino por
 omisión.
 """
 
@@ -14,7 +15,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 
 
 def interno(destino: str) -> str:
-    if destino and url_has_allowed_host_and_scheme(destino, allowed_hosts=None):
+    if destino.startswith("/") and url_has_allowed_host_and_scheme(destino, allowed_hosts=None):
         return destino
     return ""
 
