@@ -113,8 +113,9 @@ precio»; ámbar, las que coinciden y «: no asegura que sea la misma» («Solo 
 SKU y el precio») y lo que le falta a cada casilla para asegurar (`Casilla.falta`): «; el pedido
 no tiene SKU», «; la factura no trae número», «; la cantidad es parcial», «; las cantidades van en
 otra unidad» (lo dicen la cantidad y el precio, una vez), «; no se sabe cuánto queda» o, sin la
-casilla de precio, «; el precio no lo ves». Sin ninguna que coincida, ámbar o azul, «No coincide
-nada: no asegura que sea la misma».
+casilla de precio, «; el precio no lo ves». Sin ninguna que coincida, el ámbar dice «No coincide
+nada: no asegura que sea la misma» y el azul, solo lo que falta («El pedido no tiene SKU; no se
+sabe cuánto queda; el precio no lo ves», decisión 1 de #163).
 
 La cifra de orden de una factura: los pesos sin IVA de sus conceptos con pareja, cada uno con tope
 en lo que le dejaron a su línea (o a su grupo) los anteriores, y nunca menos de $0; el concepto sin
@@ -272,15 +273,19 @@ class Casillas:
             for nombre, casilla in casillas.items()
             if casilla is not None and casilla.estado == Estado.COINCIDE
         ]
-        if not coinciden:
-            return _NO_COINCIDE_NADA
         if veredicto == Veredicto.AMBAR:
+            if not coinciden:
+                return _NO_COINCIDE_NADA
             solo = "Solo coincide " if len(coinciden) == 1 else "Coinciden "
             return f"{solo}{en_lista(coinciden)}: no asegura que sea la misma"
-        uno = "Coincide " if len(coinciden) == 1 else "Coinciden "
         falta = [c.falta for c in casillas.values() if c is not None and c.falta]
         if self.precio is None:
             falta.append(_SIN_VER_EL_PRECIO)
+        if not coinciden:
+            # Azul sin ninguna que coincida: el SKU no tiene dato, y lo dice su falta.
+            faltan = "; ".join(dict.fromkeys(falta))
+            return faltan[:1].upper() + faltan[1:]
+        uno = "Coincide " if len(coinciden) == 1 else "Coinciden "
         return uno + en_lista(coinciden) + "".join(f"; {f}" for f in dict.fromkeys(falta))
 
 
@@ -1052,7 +1057,7 @@ _NO_SE_SABE = "no se sabe cuánto queda"
 _PARCIAL = "la cantidad es parcial"
 _EN_OTRA_UNIDAD = "las cantidades van en otra unidad"
 _SIN_VER_EL_PRECIO = "el precio no lo ves"
-# El veredicto sin ninguna casilla que coincida, ámbar o azul.
+# El veredicto ámbar sin ninguna casilla que coincida (el azul dice solo lo que falta).
 _NO_COINCIDE_NADA = "No coincide nada: no asegura que sea la misma"
 
 
