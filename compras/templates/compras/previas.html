@@ -20,7 +20,7 @@
 
   <div class="titulo">
     <h1>Compras previas</h1>
-    <p class="tenue">Lo comprado antes de la fecha de corte ({{ obra.fecha_de_corte|date:"j M Y" }}). Descuentan del saldo por requisitar y cuentan en el costo real; no crean pedidos ni pagos.</p>
+    <p class="tenue" data-fecha-de-corte>Lo comprado antes de la fecha de corte ({{ obra.fecha_de_corte|date:"j M Y" }}). Descuentan del saldo por requisitar y cuentan en el costo real; no crean pedidos ni pagos.</p>
   </div>
 
   {% if form %}
@@ -31,7 +31,7 @@
         <div class="errores">
           <p>El archivo no se cargó. Corrige estas filas y vuelve a subirlo:</p>
           <ul>
-            {% for error in errores %}<li data-error>{% if error.fila %}<strong>Fila {{ error.fila }}</strong>: {% endif %}{{ error.mensaje }}{% if error.liga %} <a href="{{ error.liga }}">Abrir la página de unidades</a>{% endif %}</li>{% endfor %}
+            {% for error in errores %}<li data-error>{% if error.fila %}<strong>Fila {{ error.fila }}</strong>: {% endif %}{{ error.mensaje }}{% if error.liga %} <a href="{{ error.liga }}">{{ error.liga_dice }}</a>{% endif %}</li>{% endfor %}
           </ul>
         </div>
       {% endif %}
