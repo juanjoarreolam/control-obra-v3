@@ -486,9 +486,8 @@ def asignar_planos(concepto: ConceptoDelContrato, planos) -> None:
     """Los planos de conjunto del concepto pasan a ser esos (un plano sirve a varios)."""
     contrato = contratos.bloquear(concepto.contrato)
     planos = list(planos)
-    for plano in planos:
-        if plano.contrato_id != contrato.pk:
-            raise CatalogoRechazado(f"El plano «{plano}» no es de este contrato.")
+    if any(plano.contrato_id != contrato.pk for plano in planos):
+        raise CatalogoRechazado("Ese plano no es de este contrato.")
     concepto.planos.set(planos)
 
 

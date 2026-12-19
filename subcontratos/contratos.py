@@ -83,7 +83,7 @@ a quien lo capturó y a quien lo envió, o a quien propuso el cambio; autorizar 
                                                       # `subcontratos`
 
 **Empresa y días de crédito** (spec #35). El contrato lleva la empresa que le paga al contratista y
-sus días de crédito, un entero de cero o más (cero: de contado). Los dos son obligatorios en el
+sus días de crédito, un entero de 0 a 999 (cero: de contado). Los dos son obligatorios en el
 alta y en los datos en borrador. Después, en cualquier estado, los cambia quien edita contratos con
 contratistas en su obra (`cambiar_empresa_y_dias`, que lo pregunta aquí y no solo en la pantalla),
 sin proponer un cambio al contrato; la empresa no se vacía una vez puesta. Cada estimación congela
@@ -158,7 +158,7 @@ from django.utils import timezone
 from avance import capturas, reglas, saldo_inicial
 from avance.reglas import NoSeCaptura
 from cobro.contratos import centavos
-from compras.models import Empresa
+from compras.models import TOPE_DE_LOS_DIAS_DE_CREDITO, Empresa
 from cuentas import historial
 from cuentas.acciones import Accion
 from cuentas.models import Contratista
@@ -498,10 +498,14 @@ def _poner_las_retenciones(
 
 
 def _dias_de_credito(dias) -> int:
-    """Un entero de cero o más (cero: de contado); `7.5` o `Decimal("7.5")` no lo son."""
+    """Un entero de 0 a `TOPE_DE_LOS_DIAS_DE_CREDITO` (cero: de contado); `7.5` o
+    `Decimal("7.5")` no lo son."""
     entero = isinstance(dias, int | Decimal) and not isinstance(dias, bool) and dias == int(dias)
-    if not entero or dias < 0:
-        raise ContratoRechazado("Los días de crédito son un entero de cero o más (0: de contado).")
+    if not entero or not 0 <= dias <= TOPE_DE_LOS_DIAS_DE_CREDITO:
+        raise ContratoRechazado(
+            f"Los días de crédito son un entero de 0 a {TOPE_DE_LOS_DIAS_DE_CREDITO} "
+            "(0: de contado)."
+        )
     return int(dias)
 
 

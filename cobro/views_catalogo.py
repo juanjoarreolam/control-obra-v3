@@ -20,7 +20,7 @@ from django.views.decorators.http import require_POST
 
 from cobro import catalogo, pantallas, unidades
 from cobro.forms import FormularioDeConcepto
-from cobro.models import ConceptoDelContrato, PlanoDeConjunto
+from cobro.models import ConceptoDelContrato
 from cuentas import enviados
 
 _DATOS = (
@@ -161,7 +161,7 @@ def planos_del_concepto(request, pk):
     pantallas.exigir_que_lo_prepare(request.user, elegido.contrato.obra)
     pks = enviados.enteros(request.POST.getlist("plano"))
     try:
-        catalogo.asignar_planos(elegido, PlanoDeConjunto.objects.filter(pk__in=pks))
+        catalogo.asignar_planos(elegido, elegido.contrato.planos.filter(pk__in=pks))
     except catalogo.CatalogoRechazado as rechazo:
         messages.error(request, str(rechazo))
     else:

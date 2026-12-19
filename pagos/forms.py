@@ -5,6 +5,7 @@ from decimal import Decimal
 from django import forms
 
 from cuentas import doble_envio
+from cuentas.campos import CampoDeFecha
 from cuentas.pesos import CENTAVO
 from obras.models import Obra
 from pagos.models import GastoIndirecto
@@ -21,7 +22,7 @@ class FormularioDeFecha(forms.Form):
         choices=[(VENCIMIENTO, "Fecha de vencimiento"), (PROGRAMADA, "Fecha programada")],
         widget=forms.HiddenInput,
     )
-    fecha = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
+    fecha = CampoDeFecha()
 
     def __init__(self, *args, que: str | None = None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -37,7 +38,7 @@ class FormularioDeGasto(forms.Form):
 
     obra = forms.ModelChoiceField(queryset=Obra.objects.none())
     concepto = forms.CharField(max_length=GastoIndirecto._meta.get_field("concepto").max_length)
-    fecha = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
+    fecha = CampoDeFecha()
     # Sin decimales fijos: el medio centavo lo rechaza el dominio; el tope es el de la columna.
     monto = forms.DecimalField(
         label="Monto sin IVA",

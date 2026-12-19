@@ -1,8 +1,8 @@
 """Alta, cambios y restablecimiento de contraseña de usuarios, con su historial de cambios.
 
 Regla fija (ADR 0002): siempre queda al menos un administrador activo. A los superusuarios y a
-los usuarios staff solo los cambia un superusuario: el admin de Django es solo para emergencias
-técnicas (ADR 0004).
+los usuarios staff solo los cambia un superusuario, también sus roles (`obras.asignaciones`): el
+admin de Django es solo para emergencias técnicas (ADR 0004).
 """
 
 from django.contrib.auth import get_user_model
@@ -26,7 +26,7 @@ SOLO_SUPERUSUARIOS = "A los superusuarios y a los usuarios staff solo los cambia
 
 
 def puede_cambiar(quien, usuario) -> bool:
-    """¿Puede `quien` cambiar o restablecer la contraseña de `usuario`?"""
+    """¿Puede `quien` cambiar a `usuario`, restablecer su contraseña, o darle y quitarle roles?"""
     return quien.is_superuser or not (usuario.is_superuser or usuario.is_staff)
 
 

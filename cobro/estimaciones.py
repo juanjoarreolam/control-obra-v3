@@ -6,6 +6,7 @@ PDF (#205).
     emitidas(contrato) -> QuerySet                        # las emitidas del contrato
     anteriores(estimacion) -> [EstimacionAlCliente]       # las emitidas de número menor
     de(estimacion) -> Contenido
+    unidades_propuestas(estimacion, concepto) -> [Unidad]  # de un borrador, también las excluidas
     fotos_propuestas(estimacion, concepto, contenido=None) -> [FotoDeAvance]
     volumenes(estimaciones) -> {pk de la estimación: {pk del concepto: volumen}}  # congelados
 
@@ -305,6 +306,15 @@ class _Propuesta:
     precargadas_sin_terminar: list[Unidad] = field(default_factory=list)
     precargadas_que_no_cuentan: list[Unidad] = field(default_factory=list)
     sin_etiqueta: list[str] = field(default_factory=list)
+
+
+def unidades_propuestas(
+    estimacion: EstimacionAlCliente, concepto: ConceptoDelContrato
+) -> list[Unidad]:
+    """Las unidades que el borrador propone del concepto, también las que control de obra dejó
+    fuera: las casillas de su fila en la pantalla."""
+    propuesta = _propuestas(estimacion, anteriores(estimacion)).get(concepto.pk) or _Propuesta()
+    return [*propuesta.unidades, *propuesta.excluidas]
 
 
 def _propuestas(estimacion: EstimacionAlCliente, previas) -> dict[int, _Propuesta]:

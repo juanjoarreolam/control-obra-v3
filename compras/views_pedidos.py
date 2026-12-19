@@ -293,7 +293,9 @@ def rechazar_pedido(request, pk):
     if not _autoriza(request.user, elegido):
         raise PermissionDenied
     try:
-        regresos = pedidos.rechazar(request.user, elegido, request.POST.get("motivo", ""))
+        regresos = pedidos.rechazar(
+            request.user, elegido, enviados.texto(request.POST.get("motivo"))
+        )
     except pedidos.PedidoRechazado as error:
         messages.error(request, str(error))
     else:
@@ -306,7 +308,9 @@ def cancelar_pedido(request, pk):
     elegido = get_object_or_404(Pedido, pk=pk)
     PEDIDOS.exigir(request.user, elegido.obra, envia=True)
     try:
-        cancelado = pedidos.cancelar(request.user, elegido, request.POST.get("motivo", ""))
+        cancelado = pedidos.cancelar(
+            request.user, elegido, enviados.texto(request.POST.get("motivo"))
+        )
     except pedidos.PedidoRechazado as error:
         messages.error(request, str(error))
     else:
@@ -326,7 +330,10 @@ def corregir_sku(request, pk):
     PEDIDOS.exigir(request.user, elegido.obra, envia=True)
     try:
         correccion = pedidos.corregir_sku(
-            request.user, elegido, request.POST.get("insumo", ""), request.POST.get("sku", "")
+            request.user,
+            elegido,
+            enviados.texto(request.POST.get("insumo")),
+            enviados.texto(request.POST.get("sku")),
         )
     except pedidos.PedidoRechazado as error:
         messages.error(request, str(error))

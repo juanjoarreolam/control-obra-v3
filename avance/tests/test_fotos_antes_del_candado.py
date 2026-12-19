@@ -6,6 +6,7 @@ Hoy es el martes 20/10/2026. En la obra sintética (`compras.tests.utiles.arbole
 «Entrega de Edificio n» es un lote con «Muros» y «Cimentación», todas en 0."""
 
 import datetime
+import re
 
 import pytest
 from django.urls import reverse
@@ -236,6 +237,26 @@ def test_control_con_el_almacenamiento_sano_el_rechazo_vuelve_con_las_fotos_subi
     )
     vistas = elemento(respuesta.text, "[data-vistas]")
     assert [f'name="foto" value="{ficha}"' in vistas for ficha in fichas] == [True] * 3
+
+
+@pytest.mark.parametrize("pantalla", ["hoja", "partida"])
+@pytest.mark.parametrize(
+    ("distintas", "veces", "vuelven"), [(1, 300, 1), (5, 1, 5), (6, 1, 5), (12, 2, 5)]
+)
+def test_tras_un_rechazo_se_consulta_cada_foto_una_vez_y_a_lo_mas_las_que_lleva_una_captura(
+    client, g, archivos_en_memoria, monkeypatch, pantalla, distintas, veces, vuelven
+):
+    fichas = [foto_de_avance(archivos_en_memoria, g.obra) for _ in range(distintas)]
+    consultadas = _consultas_al_almacenamiento(archivos_en_memoria, monkeypatch)
+
+    # Más de 100 %: se rechaza antes de que la captura pregunte por las fotos.
+    respuesta = _mandar(client, g, pantalla, g.muros(1), {"paso": "101", "foto": fichas * veces})
+
+    assert respuesta.status_code == 200
+    assert texto(elemento(respuesta.text, "[data-rechazo]"))
+    assert len(consultadas) == vuelven
+    vistas = elemento(respuesta.text, "[data-vistas]")
+    assert re.findall(r'name="foto" value="([^"]*)"', vistas) == fichas[:vuelven]
 
 
 def test_la_primera_ya_usada_y_la_segunda_vieja_rechaza_por_la_usada(

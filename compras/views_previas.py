@@ -67,6 +67,9 @@ def lista(request, obra_pk):
                 cargadas = previas.cargar(request.user, obra, form.cleaned_data["archivo"])
             except previas.ArchivoConErrores as error:
                 errores = error.errores
+                # La carga revisó con la fecha de corte que la obra tenía ya tomada, que pudo
+                # cambiar mientras se leía el archivo: la página dice la misma que sus errores.
+                obra.refresh_from_db(fields=["fecha_de_corte"])
             else:
                 messages.success(request, f"Se cargaron {len(cargadas)} compras previas.")
                 return redirect("compras:previas", obra_pk=obra.pk)

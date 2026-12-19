@@ -18,6 +18,10 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $VERSION = '16.15-1'  # la mayor de producción y del CI (postgres:16); la menor, la del zip
+# La huella SHA-256 del zip de $VERSION, para compararlo antes de descomprimirlo (cambian juntas).
+# EDB no publica una: esta es la del archivo con que ya se corren las pruebas, y detecta cualquier
+# cambio posterior a él.
+$HUELLA = '25e6fcdfb8caec38691bf461125e7564508760666f7b8e5dc6a5f0818f58f81e'
 $PUERTO = 5433
 $RAIZ = Join-Path $env:LOCALAPPDATA 'control-obra-pg'
 $BIN = Join-Path $RAIZ 'pgsql\bin'
@@ -46,6 +50,14 @@ function Parar {
   'Parado.'
 }
 
+# Detiene la instalación si el SHA-256 del zip no es el que guarda el repo.
+function Exigir-Huella([string]$archivo, [string]$huella) {
+  $suya = (Get-FileHash -LiteralPath $archivo -Algorithm SHA256).Hash
+  if ($suya -ne $huella) {
+    throw "$archivo no es el que se esperaba (su SHA-256 es $suya y debe ser $huella): no lo uso."
+  }
+}
+
 switch ($orden) {
   'instalar' {
     if (Test-Path $DATOS) { throw "Ya está instalado en $RAIZ (para empezar de cero: quitar)." }
@@ -56,6 +68,7 @@ switch ($orden) {
       $ProgressPreference = 'SilentlyContinue'  # la barra de progreso hace la descarga 10 veces más lenta
       Invoke-WebRequest "https://get.enterprisedb.com/postgresql/postgresql-$VERSION-windows-x64-binaries.zip" -OutFile $Zip
     }
+    Exigir-Huella $Zip $HUELLA
     'Descomprimiendo...'
     # El tar de Windows, no Expand-Archive (minutos contra segundos); sin pgAdmin ni la documentación.
     tar.exe -xf $Zip -C $RAIZ --exclude 'pgsql/pgAdmin 4' --exclude 'pgsql/doc' --exclude 'pgsql/StackBuilder'

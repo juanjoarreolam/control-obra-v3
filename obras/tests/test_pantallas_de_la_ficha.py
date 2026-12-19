@@ -1,14 +1,18 @@
 """La ficha de la obra: sus datos generales (el domicilio y la semana de la obra)."""
 
+import datetime
+from decimal import Decimal
+
 import pytest
 from django.urls import reverse
 
 from cuentas import usuarios
 from cuentas.acciones import Accion
 from cuentas.roles import crear_rol
-from obras import ficha
+from obras import ficha, parametros
 from obras.asignaciones import asignar_rol
-from obras.models import DiaDeLaSemana
+from obras.forms import FormularioDeLaFicha
+from obras.models import DiaDeLaSemana, Obra
 from obras.tests.utiles import (
     asignar,
     con_ana_de_residente,
@@ -45,6 +49,42 @@ def test_control_de_obra_captura_el_domicilio_y_cualquiera_con_rol_en_la_obra_lo
 
     assert respuesta.status_code == 302
     assert DOMICILIO in como(client, almacenista).get(url).text
+
+
+def test_guardar_la_ficha_no_deshace_lo_que_se_cambia_de_la_obra_mientras_tanto(
+    client, monkeypatch
+):
+    """La ficha guarda solo lo suyo: el umbral que otro administrador cambia entre que se valida y
+    se guarda sigue como lo dejó, que es lo que dice el historial."""
+    arboleda = crear_obra(domicilio="Otro", umbral_de_autorizacion=Decimal("50000"))
+    admin = crear_administrador()
+    original = FormularioDeLaFicha.is_valid
+
+    def mientras_tanto(form):
+        valido = original(form)
+        otra = Obra.objects.get(pk=arboleda.pk)
+        parametros.cambiar(
+            admin,
+            otra,
+            nombre="Arboleda II",
+            fecha_de_corte=datetime.date(2026, 9, 15),
+            umbral_de_autorizacion=Decimal("1000"),
+        )
+        return valido
+
+    monkeypatch.setattr(FormularioDeLaFicha, "is_valid", mientras_tanto)
+    url = reverse("obras:ficha", args=[arboleda.pk])
+
+    assert como(client, admin).post(url, datos(DOMICILIO, DiaDeLaSemana.JUEVES)).status_code == 302
+
+    arboleda.refresh_from_db()
+    assert (arboleda.nombre, arboleda.fecha_de_corte, arboleda.umbral_de_autorizacion) == (
+        "Arboleda II",
+        datetime.date(2026, 9, 15),
+        Decimal("1000"),
+    )
+    # Control: lo de la ficha sí se guardó.
+    assert (arboleda.domicilio, arboleda.inicio_de_semana) == (DOMICILIO, DiaDeLaSemana.JUEVES)
 
 
 def test_la_ficha_se_abre_desde_la_obra_y_el_administrador_desde_la_lista_de_obras(client):

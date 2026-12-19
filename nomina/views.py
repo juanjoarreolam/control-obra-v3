@@ -33,6 +33,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 
+from cuentas import enviados
 from cuentas.acciones import Accion
 from cuentas.fechas import fecha
 from cuentas.permisos import puede
@@ -283,10 +284,8 @@ def _pedida(obra: Obra, pedida: str | None, en_curso: Semana) -> Semana:
     es el inicio de una semana de la obra o si la semana aún no empieza."""
     if not pedida:
         return en_curso
-    try:
-        inicio = datetime.date.fromisoformat(pedida)
-    except ValueError:
-        raise Http404 from None
+    if (inicio := enviados.fecha(pedida)) is None:
+        raise Http404
     semana = semanas.de(obra, inicio)
     if semana.inicio != inicio or en_curso < semana:
         raise Http404
@@ -300,11 +299,8 @@ def _mes_pedido(pedido: str | None, en_curso: datetime.date) -> datetime.date:
         return en_curso
     if not re.fullmatch(r"\d{4}-\d{2}", pedido):
         raise Http404
-    try:
-        mes = datetime.date.fromisoformat(f"{pedido}-01")
-    except ValueError:
-        raise Http404 from None
-    if mes > en_curso:
+    mes = enviados.fecha(f"{pedido}-01")
+    if mes is None or mes > en_curso:
         raise Http404
     return mes
 

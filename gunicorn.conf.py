@@ -7,6 +7,28 @@ import os
 import socket
 import struct
 
+
+def _exigir_los_proxies():
+    """En Render, el web no arranca sin saber cuántos proxies tiene delante: el límite de intentos
+    por IP (`cuentas.acceso`) tomaría la del proxy por la de todos. Va aquí y no en los settings
+    porque el cron, que los comparte, no atiende peticiones ni define la variable."""
+    if not os.environ.get("RENDER"):
+        return
+    valor = os.environ.get("PROXIES_DE_CONFIANZA", "")
+    try:
+        bien = int(valor) >= 1
+    except ValueError:
+        bien = False
+    if not bien:
+        raise RuntimeError(
+            f"PROXIES_DE_CONFIANZA vale «{valor}» y en Render debe ser 1 o más. En el panel del "
+            "servicio (Environment) pon 2: Render y su Cloudflare. La etapa «Medir los proxies» "
+            "de scripts/asistente-despliegue.sh lo confirma."
+        )
+
+
+_exigir_los_proxies()
+
 # Render pone WEB_CONCURRENCY=1 en el plan del web (0.5 CPU y 512 MB): un solo proceso.
 workers = int(os.environ.get("WEB_CONCURRENCY", "2"))
 

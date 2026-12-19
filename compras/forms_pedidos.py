@@ -195,23 +195,19 @@ class _Lugar:
         de_la_partida = f"{'x' if self.retirada else 'p'}{self.partida}"
         return f"cantidad-{self.clave}-{del_lote}-{de_la_partida}"
 
-    def tiene(self, renglon: RenglonDeRequisicion) -> bool:
-        """¿Está `renglon` en el lugar de un insumo de Opus? De su insumo, en su lote (o en lo
-        sin lote de su presupuesto) y en su partida (la retirada o, de una posición, una de las
-        suyas: la posición la dice `vigente`, que lee la rama modelo)."""
-        if renglon.insumo_id != self.insumo:
-            return False
-        if self.lote is not None:
-            en_el_lote = renglon.lote_id == self.lote
-        else:
-            en_el_lote = (
-                renglon.lote_id is None and renglon.partida.presupuesto_id == self.presupuesto
-            )
-        if not en_el_lote:
-            return False
-        if self.retirada:
-            return renglon.partida_id == self.partida
-        return vigente.clave_de_posicion(renglon.partida) == self.partida
+    @classmethod
+    def del_renglon(cls, renglon: RenglonDeRequisicion) -> "tuple[_Lugar, _Lugar]":
+        """Los dos lugares en que puede estar un renglón de un insumo de Opus: el de su insumo en
+        su lote (o en lo sin lote de su presupuesto) y en su posición (la dice `vigente`, que lee
+        la rama modelo) o, si se escribió como retirada, en su partida."""
+        en_su_posicion = cls(
+            insumo=renglon.insumo_id,
+            lote=renglon.lote_id,
+            presupuesto=renglon.partida.presupuesto_id if renglon.lote_id is None else None,
+            partida=vigente.clave_de_posicion(renglon.partida),
+        )
+        retirada = dataclasses.replace(en_su_posicion, partida=renglon.partida_id, retirada=True)
+        return en_su_posicion, retirada
 
 
 CERO = Decimal(0)
@@ -672,8 +668,9 @@ def _mayor_que_cero(texto) -> bool:
 
 def _en_los_lugares(lugares: list[_Lugar], obra_id) -> dict[_Lugar, RenglonDeRequisicion]:
     """De cada lugar de un insumo de Opus (el del nombre de un campo), un renglón de requisición
-    de la obra en él (`_Lugar.tiene`), el más antiguo, para nombrarlo. Sin el lugar del que la
-    obra no tiene ninguno: el nombre no es de ella. En una sola consulta para todos."""
+    de la obra en él (`_Lugar.del_renglon`), el más antiguo, para nombrarlo. Sin el lugar del que
+    la obra no tiene ninguno: el nombre no es de ella. En una sola consulta para todos, y cada
+    renglón se busca entre los lugares, sin compararlo con cada uno."""
     if not lugares:
         return {}
     en_sus_lotes = Q(lote_id__in={lugar.lote for lugar in lugares if lugar.lote is not None})
@@ -692,11 +689,12 @@ def _en_los_lugares(lugares: list[_Lugar], obra_id) -> dict[_Lugar, RenglonDeReq
         .select_related("insumo", *vigente.para_nombrar(partida="partida", lote="lote"))
         .order_by("pk")
     )
+    buscados = set(lugares)
     hallados = {}
     for renglon in candidatos:
-        for lugar in lugares:
-            if lugar not in hallados and lugar.tiene(renglon):
-                hallados[lugar] = renglon
+        for lugar in _Lugar.del_renglon(renglon):
+            if lugar in buscados:
+                hallados.setdefault(lugar, renglon)
     return hallados
 
 

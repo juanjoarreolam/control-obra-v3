@@ -29,7 +29,8 @@ services:
       # Proxies delante de la app que agregan su IP a X-Forwarded-For. Al crear el Blueprint se
       # pone 2: aunque el CNAME esté en «DNS only», Render tiene su propio Cloudflare delante
       # (medido el 2026-10-16). El asistente lo mide tras el primer despliegue y, si cambia, se
-      # corrige en el panel. Con sync: false, sincronizar el Blueprint no lo regresa a 2.
+      # corrige en el panel. Con sync: false, sincronizar el Blueprint no lo regresa a 2. Sin ella, o
+      # con menos de 1, el web no arranca (gunicorn.conf.py).
       - key: PROXIES_DE_CONFIANZA
         sync: false
       - key: POSTGRES_HOST

@@ -191,8 +191,9 @@ finish() {
 #   bash scripts/asistente-despliegue.sh        # desde la raíz del repo, en Git Bash
 #
 # Ninguna credencial de producción se guarda en este equipo (ADR 0004): las llaves de R2 viven
-# solo en la memoria del asistente mientras las pegas en Render, por el portapapeles. Nunca
-# propone las R2_* del .env local (son del S3 de Docker): las de producción se pegan siempre.
+# solo en la memoria del asistente mientras las pegas en Render, por el portapapeles (con su
+# historial apagado). Nunca propone las R2_* del .env local (son del S3 de Docker): las de
+# producción se pegan siempre.
 
 REPO="juanjoarreolam/control-obra-v3"
 DOMINIO="obra.example.com"
@@ -212,6 +213,42 @@ copiar() {
     return
   fi
   printf '  %s✓ copiado%s %s al portapapeles: pégalo con Ctrl-V\n' "$GREEN" "$RESET" "$nombre"
+}
+
+# historial_del_portapapeles lee si Windows guarda lo que se copia (Win+V): 1 si está encendido, 0 si
+# no, y nada si no se pudo leer. Solo lo lee: quien lo apaga es la persona.
+historial_del_portapapeles() {
+  powershell.exe -NoProfile -NonInteractive -Command \
+    '[int]((Get-ItemProperty HKCU:\Software\Microsoft\Clipboard -ErrorAction SilentlyContinue).EnableClipboardHistory -eq 1)' \
+    2>/dev/null </dev/null | tr -d '\r' || true
+}
+
+# esperar_el_historial_apagado no deja seguir mientras Windows guarde lo que se copia: una llave
+# quedaría en esa lista, y copiar otra cosa encima no lo quita.
+esperar_el_historial_apagado() {
+  command -v powershell.exe >/dev/null 2>&1 || return 0   # no es Windows
+  local estado
+  while true; do
+    estado=$(historial_del_portapapeles)
+    case "$estado" in
+      0) return 0 ;;
+      1) warn "Windows guarda en su historial del portapapeles todo lo que copias (Win+V)."
+         step "Apágalo: Configuración > Sistema > Portapapeles > Historial del portapapeles." ;;
+      *) warn "No pude leer si Windows guarda el historial del portapapeles."
+         step "Revisa que esté apagado: Configuración > Sistema > Portapapeles." ;;
+    esac
+    printf '  %s%s%s ' "$DIM" "Enter cuando esté apagado" "$RESET"
+    read -r _ || { printf '\n'; warn "Sin entrada: salgo."; exit 1; }
+    [[ "$estado" == 1 ]] || return 0
+  done
+}
+
+# decir_como_vaciar_el_portapapeles: al terminar, por lo que se haya copiado antes de apagarlo.
+decir_como_vaciar_el_portapapeles() {
+  command -v powershell.exe >/dev/null 2>&1 || return 0
+  say "Vacía el portapapeles de Windows antes de volver a encender su historial:"
+  step "Configuración > Sistema > Portapapeles > Borrar datos del portapapeles > Borrar."
+  note "Lo anclado no se borra así: quítalo de la lista que abre Win+V."
 }
 
 # pedir_llave VARIABLE "Pregunta" lee una llave de R2 sin mostrarla ni guardarla. No ofrece
@@ -323,6 +360,7 @@ stage "Cloudflare R2: llaves para Render"
 say "Dos llaves, una por bucket: ninguna administra la cuenta ni alcanza el bucket de la otra."
 say "Se pegan aquí y en Render, y no se guardan en este equipo. Las R2_* de tu .env local son"
 say "del S3 de Docker: no sirven y este asistente no las propone."
+esperar_el_historial_apagado
 open_url "https://dash.cloudflare.com/?to=/:account/r2/api-tokens"
 step "Create API token (de cuenta). Nombre: control-obra-web."
 step "Permissions: Object Read & Write."
@@ -384,6 +422,7 @@ if confirm "¿Le das a Deploy Blueprint? Crea recursos que se cobran cada mes"; 
 else
   warn "Sin Blueprint no hay nada que desplegar: vuelve a correr el asistente cuando quieras."
   finish
+  decir_como_vaciar_el_portapapeles
   exit 0
 fi
 step "En control-obra, arriba a la izquierda, está su dirección *.onrender.com."
@@ -509,3 +548,4 @@ note "Mañana revisa que el cron de las 03:00 haya corrido solo (control-obra-re
 pause "Enter para terminar"
 
 finish
+decir_como_vaciar_el_portapapeles

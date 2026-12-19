@@ -160,9 +160,10 @@ def test_sin_periodo_ni_dia_es_la_semana_de_hoy(client, c):
 
 
 @pytest.mark.parametrize(
-    "pedido", [{"periodo": "mes"}, {"dia": "2026-11-31"}, {"dia": "ayer"}, {"empresa": "999999"}]
+    "pedido", [{"periodo": "mes"}, {"dia": "2026-11-31"}, {"dia": "ayer"}, {"obra": "999999"}]
 )
-def test_un_periodo_o_un_dia_que_no_existe_responde_404(client, c, pedido):
+def test_un_periodo_un_dia_o_una_obra_que_no_existe_responde_404(client, c, pedido):
+    """La empresa que el filtro no ofrece: `test_filtros_de_lo_que_no_ve.py`."""
     assert _abrir(client, c.contabilidad, **pedido).status_code == 404
     assert _abrir(client, c.contabilidad, EXCEL, **pedido).status_code == 404
     assert _abrir(client, c.contabilidad, periodo="", dia="").status_code == 200  # control

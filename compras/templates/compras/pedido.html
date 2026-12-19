@@ -142,7 +142,8 @@
                   {% comment %}El excedente del pedido del insumo (spec #78): cuánto se pidió por encima de lo por pedir de sus renglones y por qué. No es un monto: lo ve quien abre el pedido. El PDF no lo lleva.{% endcomment %}
                   {% if i.excedente %}<p class="tenue" data-excedente-del-insumo>Excedente del pedido {{ i.excedente|cifra }} {{ i.unidad }}: {{ i.motivo_del_excedente|linebreaksbr }}</p>{% endif %}
                   {% if d.comparativo %}
-                    {% for o in d.comparativo.ofertas %}{% if o.vencida and o.proveedor == pedido.proveedor %}<p class="aviso-exceso">La cotización de {{ o.proveedor }} está vencida: valía hasta el {{ o.cotizacion.vigencia|date:"j M Y" }}.</p>{% endif %}{% endfor %}
+                    {% comment %}Con la vigencia que guardó el pedido, no la de hoy de la cotización.{% endcomment %}
+                    {% if i.vigencia_vencida %}<p class="aviso-exceso" data-cotizacion-vencida>La cotización de {{ pedido.proveedor }} está vencida: valía hasta el {{ i.vigencia_vencida|date:"j M Y" }}.</p>{% endif %}
                     <details class="ofertas" data-ofertas>
                       <summary>Cotizaciones de este insumo ({{ d.comparativo.ofertas|length }})</summary>
                       <ul class="historial">

@@ -12,7 +12,7 @@ que el borrador propone y cuánto suma lo calculan `cobro.estimaciones` y `cobro
 
     prefijo_de_fotos(estimacion) -> str          # para `archivos.subida`
     elegir_fotos(estimacion, concepto, fotos_de_avance)  # de las propuestas
-    subir_fotos(estimacion, concepto, fichas) -> [FotoDeLaEstimacion]
+    subir_fotos(estimacion, concepto, fichas) -> [FotoDeLaEstimacion]  # a lo más `FOTOS`
     quitar_foto(foto)
 
     sobrescribir_amortizacion(estimacion, anticipo, *, monto, motivo)  # anticipo None: el apoyo
@@ -27,8 +27,9 @@ primera, la quincena en curso. Crear el primer borrador cierra el catálogo orig
 **Unidades**: el borrador propone las unidades estimables (`cobro.estimaciones`); control de
 obra solo las excluye (pasan a la siguiente) o vuelve a incluirlas, nunca agrega. **A mano**:
 el volumen de un concepto sin posiciones ligadas, con los renglones de su generador en texto,
-que suman el volumen. **Fotos**: las elegidas de las propuestas y las subidas aparte; una elegida
-que deja de proponerse deja de contar (`cobro.estimaciones`).
+que suman el volumen, todo redondeado a cuatro decimales. **Fotos**: las elegidas de las
+propuestas y las subidas aparte; una elegida que deja de proponerse deja de contar
+(`cobro.estimaciones`). Las subidas se confirman con el almacenamiento antes del candado.
 **Carátula**: sobrescribir una amortización o la retención exige motivo y conserva la calculada;
 las liberaciones, deducciones y penalizaciones son texto con monto.
 
@@ -37,7 +38,7 @@ contrato: es el documento de la operación (ADR 0010).
 """
 
 import datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import IntegrityError, transaction
 from django.db.models import Max
@@ -64,6 +65,7 @@ from cobro.models import (
 from cuentas import periodos
 from presupuesto import vigente
 
+FOTOS = 8  # cuántas se suben aparte, a lo más, en un envío
 _CUATRO = Decimal("0.0001")
 
 
@@ -156,34 +158,31 @@ def elegir_unidades(
     estimacion: EstimacionAlCliente, concepto: ConceptoDelContrato, *, excluidas=(), incluidas=()
 ) -> None:
     """Excluye del borrador las unidades `excluidas` del concepto y vuelve a incluir las
-    `incluidas`; cada una es (lote, nivel, orientación). Una excluida pasa a la siguiente."""
+    `incluidas`; cada una es (lote, nivel, orientación). Una excluida pasa a la siguiente. Todas
+    son de las que el borrador propone del concepto o de las que ya se le excluyeron; con otra no
+    se guarda ninguna."""
     estimacion = _del_borrador(estimacion)
     _del_contrato(estimacion, concepto)
-    excluidas, incluidas = list(excluidas), list(incluidas)
-    por_pk = {fila.lote.pk: fila.lote for fila in contratos.lotes(estimacion.contrato)}
-    if any(vigente.pk_de(lote) not in por_pk for lote, _, _ in excluidas):
-        raise EstimacionRechazada("Esa unidad no es de un lote del contrato.")
-    for lote, etiqueta, orientacion in incluidas:
-        UnidadExcluida.objects.filter(
-            estimacion=estimacion,
-            concepto=concepto,
-            lote=vigente.pk_de(lote),
-            etiqueta=etiqueta,
-            orientacion=orientacion,
-        ).delete()
-    for lote, etiqueta, orientacion in excluidas:
-        elegido = por_pk[vigente.pk_de(lote)]
-        UnidadExcluida.objects.get_or_create(
-            estimacion=estimacion,
-            concepto=concepto,
-            lote=elegido,
-            etiqueta=etiqueta,
-            orientacion=orientacion,
-            defaults={
-                "nombre_del_lote": elegido.nombre,
-                "manzana": str(elegido.manzana or ""),
-            },
+    excluidas, incluidas = _claves(excluidas), _claves(incluidas)
+    propuestas = {u.clave: u for u in estimaciones.unidades_propuestas(estimacion, concepto)}
+    guardadas = UnidadExcluida.objects.filter(estimacion=estimacion, concepto=concepto)
+    ya = {(u.lote_id, u.etiqueta, u.orientacion): u.pk for u in guardadas}
+    if (excluidas | incluidas) - propuestas.keys() - ya.keys():
+        raise EstimacionRechazada(
+            "Esa unidad no es de este concepto o ya no se propone en el borrador: revisa las "
+            "unidades y vuelve a guardar."
         )
+    guardadas.filter(pk__in=[ya[clave] for clave in incluidas & ya.keys()]).delete()
+    UnidadExcluida.objects.bulk_create(
+        UnidadExcluida(estimacion=estimacion, concepto=concepto, **unidad.para_guardar())
+        for clave, unidad in propuestas.items()
+        if clave in excluidas - ya.keys()
+    )
+
+
+def _claves(unidades) -> set[tuple[int, str, str]]:
+    """Las unidades (lote o su pk, nivel, orientación) por su identidad (`Unidad.clave`)."""
+    return {(vigente.pk_de(lote), nivel, orientacion) for lote, nivel, orientacion in unidades}
 
 
 @transaction.atomic
@@ -196,7 +195,7 @@ def a_mano(
 ) -> None:
     """El volumen del concepto a mano en esta estimación, con los renglones de su generador
     (dónde, en texto, y cantidad), que suman el volumen. Volumen cero o vacío: el concepto no
-    entra."""
+    entra. Todo se lee como se guarda, con cuatro decimales: lo que redondeado es cero, es cero."""
     estimacion = _del_borrador(estimacion)
     _del_contrato(estimacion, concepto)
     if PosicionLigada.objects.filter(concepto=concepto).exists():
@@ -205,21 +204,26 @@ def a_mano(
             "estima a mano."
         )
     VolumenAMano.objects.filter(estimacion=estimacion, concepto=concepto).delete()
+    volumen = _a_cuatro(volumen)
     if not volumen:
         return
     if volumen < 0:
         raise EstimacionRechazada("El volumen de la estimación es mayor que cero.")
+    largo = RenglonDelGenerador._meta.get_field("texto").max_length
     limpios = []
     for texto, cantidad in renglones:
-        texto = " ".join((texto or "").split())
+        texto, cantidad = " ".join((texto or "").split()), _a_cuatro(cantidad)
         if not texto and cantidad is None:
             continue
         if not texto or cantidad is None or cantidad <= 0:
             raise EstimacionRechazada(
                 "Cada renglón del generador dice dónde y lleva una cantidad mayor que cero."
             )
-        limpios.append((texto, Decimal(cantidad).quantize(_CUATRO)))
-    volumen = Decimal(volumen).quantize(_CUATRO)
+        if len(texto) > largo:
+            raise EstimacionRechazada(
+                f"El dónde de un renglón del generador lleva a lo más {largo} caracteres."
+            )
+        limpios.append((texto, cantidad))
     suma = sum((cantidad for _, cantidad in limpios), Decimal(0))
     if suma != volumen:
         raise EstimacionRechazada(
@@ -231,6 +235,11 @@ def a_mano(
         RenglonDelGenerador(volumen=nuevo, texto=texto, cantidad=cantidad)
         for texto, cantidad in limpios
     )
+
+
+def _a_cuatro(cantidad: Decimal | None) -> Decimal | None:
+    """La cantidad con los cuatro decimales de su columna, la mitad hacia arriba."""
+    return None if cantidad is None else Decimal(cantidad).quantize(_CUATRO, ROUND_HALF_UP)
 
 
 def _cantidad(valor: Decimal) -> str:
@@ -275,27 +284,28 @@ def elegir_fotos(estimacion: EstimacionAlCliente, concepto: ConceptoDelContrato,
 def subir_fotos(
     estimacion: EstimacionAlCliente, concepto: ConceptoDelContrato, fichas
 ) -> list[FotoDeLaEstimacion]:
-    """Las fotos subidas aparte salen en el concepto. Todo o nada: cada ficha es de una subida
-    para las estimaciones de este contrato que llegó al bucket y que nadie ha usado."""
-    estimacion = _del_borrador(estimacion)
-    _del_contrato(estimacion, concepto)
+    """Las fotos subidas aparte salen en el concepto, a lo más `FOTOS` por envío. Todo o nada: cada
+    ficha es de una subida para las estimaciones de este contrato que llegó al bucket y que nadie
+    ha usado. Se confirman con el almacenamiento antes del candado del contrato; si alguien ya las
+    usó se revisa después."""
     fichas = [ficha for ficha in fichas if ficha]
     if not fichas:
         raise EstimacionRechazada("Sube al menos una foto.")
-    claves = []
-    for ficha in fichas:
-        try:
-            clave = archivos.confirmar(ficha, prefijo_de_fotos(estimacion))
-        except archivos.ArchivoRechazado as rechazo:
-            raise EstimacionRechazada(str(rechazo)) from rechazo
-        usada = (
-            clave in claves
-            or FotoDeLaEstimacion.objects.filter(clave=clave).exists()
-            or FotoDeAvance.objects.filter(clave=clave).exists()
-        )
-        if usada:
-            raise EstimacionRechazada("Esa foto ya se usó: vuelve a subirla.")
-        claves.append(clave)
+    if len(fichas) > FOTOS:
+        raise EstimacionRechazada(f"Sube a lo más {FOTOS} fotos a la vez.")
+    prefijo = prefijo_de_fotos(estimacion)
+    try:
+        claves = [archivos.confirmar(ficha, prefijo) for ficha in fichas]
+    except archivos.ArchivoRechazado as rechazo:
+        raise EstimacionRechazada(str(rechazo)) from rechazo
+    estimacion = _del_borrador(estimacion)
+    _del_contrato(estimacion, concepto)
+    usada = len(set(claves)) < len(claves) or any(
+        modelo.objects.filter(clave__in=claves).exists()
+        for modelo in (FotoDeLaEstimacion, FotoDeAvance)
+    )
+    if usada:
+        raise EstimacionRechazada("Esa foto ya se usó: vuelve a subirla.")
     return FotoDeLaEstimacion.objects.bulk_create(
         FotoDeLaEstimacion(estimacion=estimacion, concepto=concepto, clave=clave)
         for clave in claves

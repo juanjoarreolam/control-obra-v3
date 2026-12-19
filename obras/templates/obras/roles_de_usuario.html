@@ -15,26 +15,29 @@
 
   <div class="titulo">
     <h1>Roles de {{ usuario.username }}</h1>
+    {% if not cambia %}<p class="tenue">Técnico: solo los cambia un superusuario.</p>{% endif %}
   </div>
 
   {% if asignaciones %}
     <div class="tabla asignaciones" data-asignaciones>
       <table>
         <thead>
-          <tr><th scope="col">Rol</th><th scope="col"><span class="solo-lector">Acción</span></th></tr>
+          <tr><th scope="col">Rol</th>{% if cambia %}<th scope="col"><span class="solo-lector">Acción</span></th>{% endif %}</tr>
         </thead>
         {% for grupo in asignaciones %}
           <tbody data-obra-de-la-asignacion="{% if grupo.obra %}{{ grupo.obra.pk }}{% else %}todas{% endif %}">
-            {% include "_banda_de_grupo.html" with columnas=2 %}
+            {% if cambia %}{% include "_banda_de_grupo.html" with columnas=2 %}{% else %}{% include "_banda_de_grupo.html" with columnas=1 %}{% endif %}
             {% for asignacion in grupo.filas %}
               <tr data-rol-asignado="{{ asignacion.pk }}">
                 <td>{{ asignacion.rol }}</td>
-                <td class="numero asignaciones__accion">
-                  <form method="post" action="{% url 'obras:quitar_rol' asignacion.pk %}">
-                    {% csrf_token %}
-                    <button type="submit" class="boton boton--secundario">Quitar</button>
-                  </form>
-                </td>
+                {% if cambia %}
+                  <td class="numero asignaciones__accion">
+                    <form method="post" action="{% url 'obras:quitar_rol' asignacion.pk %}">
+                      {% csrf_token %}
+                      <button type="submit" class="boton boton--secundario">Quitar</button>
+                    </form>
+                  </td>
+                {% endif %}
               </tr>
             {% endfor %}
           </tbody>
@@ -45,8 +48,10 @@
     <p class="vacio">Sin roles.</p>
   {% endif %}
 
-  <section class="seccion formulario--angosto" aria-labelledby="dar-rol">
-    <div class="seccion__cab"><h2 id="dar-rol">Dar un rol</h2></div>
-    {% include "_formulario.html" with boton="Asignar" %}
-  </section>
+  {% if cambia %}
+    <section class="seccion formulario--angosto" aria-labelledby="dar-rol">
+      <div class="seccion__cab"><h2 id="dar-rol">Dar un rol</h2></div>
+      {% include "_formulario.html" with boton="Asignar" %}
+    </section>
+  {% endif %}
 {% endblock %}

@@ -220,6 +220,38 @@ def test_la_salida_que_vuelve_con_errores_conserva_sus_fotos(client, g, archivos
     assert [foto.clave for foto in salida.fotos.all()] == list(archivos_en_memoria.objetos)
 
 
+@pytest.mark.parametrize("pantalla", ["captura", "envio"])
+@pytest.mark.parametrize(
+    ("distintas", "veces", "vuelven"), [(1, 300, 1), (5, 1, 5), (6, 1, 5), (12, 2, 5)]
+)
+def test_al_volver_con_errores_se_consulta_cada_foto_una_vez_y_a_lo_mas_las_que_lleva_una_salida(
+    client,
+    g,
+    de_requisiciones,
+    archivos_en_memoria,
+    monkeypatch,
+    pantalla,
+    distintas,
+    veces,
+    vuelven,
+):
+    cemento = g.entra("MAT-CEM", "10")
+    client.force_login(g.almacenista)
+    url, cantidades = _pantalla(g, pantalla, cemento)
+    abierta = envio_al_abrir(client, url)
+    fichas = [_subir_foto(client, g.obra, archivos_en_memoria) for _ in range(distintas)]
+    consultadas = _consultas_al_almacenamiento(archivos_en_memoria, monkeypatch)
+
+    # Una cantidad que no se lee: el formulario vuelve sin que la salida pregunte por las fotos.
+    ilegibles = dict.fromkeys(cantidades, "tres")
+    respuesta = client.post(url, {**abierta, **ilegibles, **RECIBE, "foto": fichas * veces})
+
+    assert respuesta.status_code == 200
+    assert not salidas.de_la_obra(g.obra).exists()
+    assert len(consultadas) == vuelven
+    assert _fotos_listas(respuesta.text) == {"foto": fichas[:vuelven]}
+
+
 def test_la_salida_con_seis_fotos_se_rechaza_en_la_pantalla(client, g, archivos_en_memoria):
     cemento = g.entra("MAT-CEM", "10")
     client.force_login(g.almacenista)

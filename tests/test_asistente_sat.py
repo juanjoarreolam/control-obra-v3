@@ -1,26 +1,137 @@
 """Lo que el asistente de instalación del script del SAT corre como la cuenta del script: la cuenta
 solo corre código que el administrador ya revisó (historia 28 de la spec #446). Y la prueba de
-«recordar» al registrar su tarea. El asistente no se prueba en CI; esto revisa su texto."""
+«recordar» al registrar su tarea. El asistente no se prueba entero en CI; esto revisa su texto y
+corre, con dobles, las funciones que se pueden correr sueltas."""
 
+import base64
+import hashlib
 import re
+import zipfile
 from pathlib import Path
 
+import pytest
 from django.conf import settings
+
+from tests.en_bash import correr_en_bash, funcion_de_bash
+from tests.en_powershell import correr_en_powershell, funcion_de_powershell
 
 RAIZ = Path(settings.BASE_DIR)
 ASISTENTE = RAIZ / "scripts" / "asistente-sat.ps1"
 ASISTENTE_SH = RAIZ / "scripts" / "asistente-sat.sh"
 
 
-def test_el_asistente_instala_uv_de_una_version_fija():
+def test_el_asistente_instala_uv_de_una_version_fija_con_su_huella():
     texto = ASISTENTE.read_text(encoding="utf-8")
-    instaladores = re.findall(r"https://astral\.sh/uv/[^'\"\s]*install\.ps1", texto)
 
-    assert instaladores, "el asistente ya no instala uv: revisa esta guarda"
-    for instalador in instaladores:
-        assert re.fullmatch(r"https://astral\.sh/uv/\d+\.\d+\.\d+/install\.ps1", instalador), (
-            f"{instalador}: el instalador «latest» cambia sin que nadie lo revise; fija la versión"
-        )
+    assert re.search(r"^\$VersionUv = '\d+\.\d+\.\d+'$", texto, re.MULTILINE)
+    assert re.search(r"^\$HuellaUv = '[0-9a-f]{64}'$", texto, re.MULTILINE)
+    descargas = re.findall(r"https://\S*/uv/\S*", texto)
+    assert descargas == [
+        'https://github.com/astral-sh/uv/releases/download/$VersionUv/uv-x86_64-pc-windows-msvc.zip"'
+    ], "uv se baja solo de la versión fija: el «latest» cambia sin que nadie lo revise"
+    assert "Invoke-Expression" not in texto  # nada de lo bajado se corre sin comparar
+
+
+@pytest.mark.parametrize(("alterado", "queda"), [(False, True), (True, False)])
+def test_uv_solo_se_instala_si_su_zip_tiene_la_huella_del_repo(tmp_path, alterado, queda):
+    """Con un zip en lugar del de GitHub: si no es el de la huella, ni se descomprime ni queda."""
+    bajado = tmp_path / "bajado.zip"
+    with zipfile.ZipFile(bajado, "w") as zip_de_uv:
+        zip_de_uv.writestr("uv.exe", "uv de prueba")
+    huella = hashlib.sha256(bajado.read_bytes()).hexdigest()
+    if alterado:
+        with zipfile.ZipFile(bajado, "a") as zip_de_uv:
+            zip_de_uv.writestr("otro.exe", "no venía")
+    texto = ASISTENTE.read_text(encoding="utf-8")
+
+    resultado = correr_en_powershell(
+        tmp_path,
+        "$ErrorActionPreference = 'Stop'",
+        f"$env:TEMP = '{tmp_path}'",
+        f"$VersionUv = '1.2.3'; $HuellaUv = '{huella}'",
+        f"function Invoke-WebRequest($Uri, $OutFile, [switch] $UseBasicParsing) {{ "
+        f"Write-Host \"baja $Uri\"; Copy-Item '{bajado}' $OutFile }}",
+        funcion_de_powershell(texto, "Exigir-Huella"),
+        funcion_de_powershell(texto, "Instalar-Uv"),
+        f"Instalar-Uv '{tmp_path / 'uv'}'",
+    )
+
+    assert "/download/1.2.3/uv-x86_64-pc-windows-msvc.zip" in resultado.stdout  # sí llegó a bajarlo
+    assert (resultado.returncode == 0) is queda, resultado.stdout + resultado.stderr
+    assert (tmp_path / "uv" / "uv.exe").exists() is queda
+    assert [z.name for z in tmp_path.glob("*.zip")] == ["bajado.zip"]  # no deja su descarga
+
+
+def test_el_clon_solo_acepta_las_identidades_que_publica_github():
+    """Las huellas son las de «GitHub's SSH key fingerprints», en la documentación de GitHub."""
+    texto = ASISTENTE.read_text(encoding="utf-8")
+    llaves = re.findall(r"'github\.com (\S+) (\S+)'", texto)
+
+    huellas = {
+        tipo: base64.b64encode(hashlib.sha256(base64.b64decode(llave)).digest()).decode()
+        for tipo, llave in llaves
+    }
+    assert huellas == {
+        "ssh-ed25519": "+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU=",
+        "ecdsa-sha2-nistp256": "p2QAMXNIC1TJYWeIOttrVc98/R1BUFWu3/LiyKgUfQM=",
+    }
+    clon = texto[texto.index("\nfunction Paso-Clon {") :]
+    assert re.findall(r"StrictHostKeyChecking=(\w+)", texto) == ["yes"]
+    assert clon.index("WriteAllLines($conocidos, $IdentidadesDeGitHub)") < clon.index("git clone")
+
+
+# Anota el cargador que recibe la otra ventana y guarda el archivo del paso como ella lo leería.
+OTRA_VENTANA = r"""
+printf '%s' "$ASISTENTE_CARGADOR" > "$BITACORA"
+cp "$PASO_PS1" "$BITACORA.ps1"
+"""
+# Algo cambia el archivo del paso, si ya está escrito, justo antes de que se calcule una huella.
+SHA256SUM = r"""
+if [[ -f "$PASO_PS1" ]]; then printf '# cambiado\n' >> "$PASO_PS1"; fi
+exec /usr/bin/sha256sum "$@"
+"""
+
+
+def test_la_huella_del_paso_es_la_de_lo_que_el_asistente_armo_no_la_del_archivo(tmp_path):
+    """La otra ventana, que puede ser la elevada, compara el archivo con esa huella: si se calculara
+    del archivo ya escrito, aceptaría lo que algo le hubiera cambiado en medio."""
+    sh = ASISTENTE_SH.read_text(encoding="utf-8")
+    paso = tmp_path / "paso.ps1"
+    bitacora = tmp_path / "cargador"
+    guion = tmp_path / "guion.sh"
+    guion.write_text(
+        "set -euo pipefail\n"
+        "note() { :; }\n"
+        "CUENTA=cuenta-x AVISO='C:\\aviso' REPO=uno/dos HORA=02:00 APP= SID_ADMIN=S-1 LANZADOR=x\n"
+        f"CLON='{RAIZ.as_posix()}' PASOS='{ASISTENTE.as_posix()}' PASO_WIN='C:\\paso.ps1'\n"
+        + "".join(funcion_de_bash(sh, f) for f in ("correr_paso",))
+        + "codificar() { printf x; }\n"
+        'texto_ps() { printf "\'%s\'" "$1"; }\n'
+        "correr_paso elevado cuenta\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    resultado = correr_en_bash(
+        guion.as_posix(),
+        dobles={
+            "powershell.exe": OTRA_VENTANA,
+            "sha256sum": SHA256SUM,
+            "cygpath": 'printf "%s" "$2"',
+        },
+        carpeta=tmp_path / "dobles",
+        PASO_PS1=paso.as_posix(),
+        BITACORA=bitacora.as_posix(),
+    )
+
+    assert resultado.returncode == 0, resultado.stdout.decode()
+    escrito = Path(f"{bitacora}.ps1").read_bytes()
+    armado = escrito.replace(b"# cambiado\n", b"")
+    assert armado.startswith(b"$Paso = 'cuenta'\n$Cuenta = 'cuenta-x'\n")
+    assert armado.endswith(ASISTENTE.read_bytes().replace(b"\r\n", b"\n"))
+    [huella] = re.findall(r"-ne'([0-9a-f]{64})'", bitacora.read_text(encoding="utf-8"))
+    assert huella == hashlib.sha256(armado).hexdigest()
+    assert not paso.exists()  # al terminar no lo deja
 
 
 def _funcion(texto: str, nombre: str) -> str:

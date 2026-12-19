@@ -5,8 +5,8 @@ no hay una), vuelve a bloquear uno por uno, en el orden en que le toca a quien l
 
 Todo candado de la app bloquea solo las filas de su modelo (`of=("self",)`, ADR 0010 §1): sin
 `of`, el `ordering` del modelo o un `select_related` arrastran al candado las filas de sus FK (la
-obra, el almacén). La obra no tiene un module dueño de su candado: la bloquean solo las siete
-operaciones de `LA_OBRA` (enmienda al ADR 0010), y una octava pone roja su guarda. La guarda ve
+obra, el almacén). La obra no tiene un module dueño de su candado: la bloquean solo las nueve
+operaciones de `LA_OBRA` (enmiendas al ADR 0010), y una décima pone roja su guarda. La guarda ve
 cada consulta que bloquea la obra, por la función que la tiene: una operación nueva que la bloquee
 llamando a una de esas funciones (los `_bloquear` de `avance.capturas` y `avance.saldo_inicial`)
 no la pone roja, y quien la agregue la suma al ADR. Estas dos
@@ -19,6 +19,10 @@ Ligar varias facturas al pedido las toma todas en una sola consulta, por pk y so
 Al proveedor lo bloquea solo `compras.proveedores` (enmienda del 2026-12-15 al ADR 0010): un
 `select_for_update` de `Proveedor` en otro lado (también con otro nombre: `import Proveedor as …`)
 pone roja su guarda, en todo el código del repo.
+
+A la compra previa la bloquea solo `compras.previas` y a la cotización solo `compras.cotizaciones`
+(enmienda del 2026-12-18 al ADR 0010), para corregirlas y quitarlas con lo que de verdad decían: su
+guarda es la misma (`SU_MODULE`), en todo el código del repo.
 
 El rechazo del almacén (`libro.MovimientoRechazado`) es uno solo y nadie lo traduce: lo atrapan
 las vistas. Y las pruebas concurrentes del almacén y de compras usan el arnés de hilos
@@ -34,12 +38,20 @@ APPS = CAPAS
 EL_LIBRO = "almacen/libro.py"
 EL_CONTRATO = "cobro/contratos.py"
 EL_PROVEEDOR = "compras/proveedores.py"
+# Lo que se corrige con su candado para que el historial diga lo que de verdad había: {modelo: (su
+# module, cómo lo nombra el hallazgo)}.
+SU_MODULE = {
+    "CompraPrevia": ("compras/previas.py", "la compra previa"),
+    "Cotizacion": ("compras/cotizaciones.py", "la cotización"),
+}
 ATAJOS = {"registrar_entrada", "registrar_salida", "registrar_entrega_directa", "bloquear"}
 DE_LAS_PRUEBAS = ("almacen/tests/", "compras/tests/")
 LA_OBRA = [
+    "obras/parametros.py:cambiar",
     "compras/requisiciones.py:enviar",
     "compras/bolsa.py:pedir",
     "compras/previas.py:cargar",
+    "compras/previas.py:guardar",
     "subcontratos/contratos.py:dar_de_alta",
     "avance/capturas.py:_bloquear",
     "avance/saldo_inicial.py:_bloquear",
@@ -163,6 +175,23 @@ def candados_del_proveedor(relativo: str, codigo: str) -> list[str]:
     ]
 
 
+def candados_de_lo_que_se_corrige(relativo: str, codigo: str) -> list[str]:
+    """Los `select_for_update` de `CompraPrevia` y de `Cotizacion` (`_candados_de`) fuera de su
+    module (`SU_MODULE`, enmienda del 2026-12-18 al ADR 0010), en código que no es de pruebas."""
+    if _de_pruebas(relativo):
+        return []
+    encontrados = []
+    for modelo, (suyo, cual) in SU_MODULE.items():
+        if relativo == suyo:
+            continue
+        module = suyo.removesuffix(".py").replace("/", ".")
+        encontrados += [
+            f"{relativo}:{nodo.lineno}: bloquea {cual} (usa {module})"
+            for nodo in _candados_de(modelo, codigo)
+        ]
+    return encontrados
+
+
 def candados_de_la_obra(relativo: str, codigo: str) -> list[str]:
     """Quién bloquea la obra: cada `select_for_update` sobre `Obra` (o sobre el nombre con que
     el module la importa: `import Obra as …`), como «archivo:función» (la función que lo
@@ -279,6 +308,15 @@ def test_solo_compras_proveedores_bloquea_al_proveedor():
     assert encontrados == []
 
 
+def test_solo_su_module_bloquea_la_compra_previa_y_la_cotizacion():
+    encontrados = [e for r, c in _todo_el_codigo() for e in candados_de_lo_que_se_corrige(r, c)]
+
+    assert encontrados == []
+    # Control: su module sí las bloquea, para leer ya tomado lo que se corrige.
+    for modelo, (suyo, _) in SU_MODULE.items():
+        assert len(_candados_de(modelo, (RAIZ / suyo).read_text(encoding="utf-8"))) == 1, modelo
+
+
 def test_las_guardas_del_contrato_y_del_proveedor_ven_el_nombre_con_que_se_importa():
     # Como la de la obra: importarlo con otro nombre (`import Proveedor as …`) no esconde su
     # candado.
@@ -302,7 +340,7 @@ def subir(rfcs):
     assert candados_del_contrato("cobro/borradores.py", sin_alias) == []
 
 
-def test_solo_las_siete_operaciones_de_la_enmienda_bloquean_la_obra():
+def test_solo_las_nueve_operaciones_de_las_enmiendas_bloquean_la_obra():
     encontrados = [e for r, c in _todo_el_codigo() for e in candados_de_la_obra(r, c)]
 
     assert sorted(encontrados) == sorted(LA_OBRA)
@@ -386,6 +424,28 @@ def subir(rfcs):
     ]
     assert candados_del_proveedor(EL_PROVEEDOR, del_proveedor) == []
     assert candados_del_proveedor("compras/tests/test_ejemplo.py", del_proveedor) == []
+    de_lo_que_se_corrige = """
+from compras.models import Cotizacion as C
+
+def corregir(compra, cotizacion):
+    CompraPrevia.objects.select_for_update(no_key=True, of=("self",)).get(pk=compra.pk)
+    C.objects.select_for_update(no_key=True, of=("self",)).get(pk=cotizacion.pk)
+    RenglonDeCotizacion.objects.select_for_update(of=("self",)).get(pk=1)
+"""
+    la_previa = "bloquea la compra previa (usa compras.previas)"
+    la_cotizacion = "bloquea la cotización (usa compras.cotizaciones)"
+    assert candados_de_lo_que_se_corrige("compras/saldo.py", de_lo_que_se_corrige) == [
+        f"compras/saldo.py:5: {la_previa}",
+        f"compras/saldo.py:6: {la_cotizacion}",
+    ]
+    # Cada una, solo en el suyo.
+    assert candados_de_lo_que_se_corrige("compras/previas.py", de_lo_que_se_corrige) == [
+        f"compras/previas.py:6: {la_cotizacion}"
+    ]
+    assert candados_de_lo_que_se_corrige("compras/cotizaciones.py", de_lo_que_se_corrige) == [
+        f"compras/cotizaciones.py:5: {la_previa}"
+    ]
+    assert candados_de_lo_que_se_corrige("compras/tests/test_x.py", de_lo_que_se_corrige) == []
     del_subcontrato = "ContratoConContratista.objects.select_for_update().get(pk=1)\n"
     assert candados_sin_of("subcontratos/ejemplo.py", del_subcontrato) == [
         'subcontratos/ejemplo.py:1: select_for_update sin of=("self",) (bloquea solo su fila)'

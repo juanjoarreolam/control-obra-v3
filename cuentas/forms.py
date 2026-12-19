@@ -1,8 +1,9 @@
 """Formularios de cuentas."""
 
 from django import forms
-from django.contrib.auth.forms import AuthenticationForm
+from django.contrib.auth.forms import AuthenticationForm, PasswordChangeForm
 from django.contrib.auth.password_validation import validate_password
+from django.views.decorators.debug import sensitive_variables
 
 from cuentas import acceso
 from cuentas.acciones import agrupar_permisos, los_que_no_ofrece_el_editor, permisos_del_editor
@@ -18,11 +19,57 @@ class FormularioDeEntrada(AuthenticationForm):
         "bloqueado": acceso.MENSAJE_DE_BLOQUEO,
     }
 
-    def clean(self):
-        usuario = self.cleaned_data.get("username")
-        if acceso.bloqueado(usuario, acceso.ip_del_cliente(self.request)):
+    def get_invalid_login_error(self):
+        # Lo dice el backend, que pregunta y anota en un solo paso: preguntarlo aquí otra vez
+        # contaría el intento que acaba de fallar.
+        if getattr(self.request, "entrada_bloqueada", False):
+            return forms.ValidationError(self.error_messages["bloqueado"], code="bloqueado")
+        return super().get_invalid_login_error()
+
+
+class FormularioDeCambioDeContrasena(PasswordChangeForm):
+    """El cambio de la contraseña propia: pide la actual, con su propio límite de intentos, y una
+    nueva distinta de ella."""
+
+    error_messages = {
+        **PasswordChangeForm.error_messages,
+        "bloqueado": acceso.MENSAJE_DE_BLOQUEO,
+        "igual_a_la_temporal": "Elige una distinta de la temporal.",
+        "igual_a_la_actual": "Elige una distinta de la actual.",
+    }
+
+    @sensitive_variables("actual")
+    def clean_old_password(self):
+        usuario = self.user.get_username()
+        intento = acceso.anotar_intento(usuario, pantalla=acceso.CAMBIO)
+        if intento is None:
             raise forms.ValidationError(self.error_messages["bloqueado"], code="bloqueado")
-        return super().clean()
+        with acceso.revision(intento):
+            actual = super().clean_old_password()
+        acceso.registrar_exito(usuario, acceso.CAMBIO)
+        return actual
+
+    @sensitive_variables("actual", "datos")
+    def clean(self):
+        datos = super().clean()
+        # Solo con la actual ya comprobada: si no, decir que son iguales la revelaría.
+        actual = datos.get("old_password")
+        if actual and datos.get("new_password1") == actual:
+            temporal = self.user.debe_cambiar_contrasena
+            codigo = "igual_a_la_temporal" if temporal else "igual_a_la_actual"
+            self.add_error(
+                "new_password1", forms.ValidationError(self.error_messages[codigo], code=codigo)
+            )
+        return datos
+
+    def save(self, commit=True):
+        """Guarda la contraseña, que ya no es temporal, y nada más del usuario: el administrador
+        pudo cambiar lo demás (darlo de baja, quitarle la administración) mientras se revisaba."""
+        usuario = super().save(commit=False)
+        usuario.debe_cambiar_contrasena = False
+        if commit:
+            usuario.save(update_fields=["password", "debe_cambiar_contrasena"])
+        return usuario
 
 
 class FormularioDeAlta(forms.ModelForm):

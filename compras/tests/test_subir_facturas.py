@@ -352,6 +352,34 @@ def _con(contenido: bytes, antes: bytes, despues: bytes) -> bytes:
     return contenido.replace(antes, despues)
 
 
+def test_lo_que_no_suma_su_total_o_trae_una_fecha_fuera_de_2022_a_2099_no_tira_el_lote(
+    admin, demo, rosales, archivos_en_memoria, sat_en_memoria
+):
+    sin_subtotal = _con(
+        xml("ingreso", uuid="a7d2e4b9-1c3f-4e6a-8b5d-2f9c0e1a4b73"),
+        b'SubTotal="9076.00"',
+        b'SubTotal="0"',
+    )
+    de_2100 = _con(
+        xml("ingreso", uuid="b3e8d1a6-9c2f-4a5b-8e7d-6f0a2c9b1e47"),
+        b' Fecha="2026-10-31T23:47:05"',
+        b' Fecha="2100-01-01T00:00:00"',
+    )
+
+    resultados = facturas.subir(
+        admin, [("suma.xml", sin_subtotal), ("fecha.xml", de_2100), ("A1532.xml", INGRESO)]
+    )
+
+    rechazada, nueva = facturas.QuePaso.RECHAZADA, facturas.QuePaso.NUEVA
+    assert [r.que_paso for r in resultados] == [rechazada, rechazada, nueva]
+    assert "no suman su total" in resultados[0].motivo
+    assert "del 2022-01-01 al 2099-12-31" in resultados[1].motivo
+    # Ni en la base, ni en el bucket, ni en el SAT; la otra del lote, sí (control).
+    assert [c.uuid for c in Comprobante.objects.all()] == ["5F3C9A1E-7B2D-4C8E-9A41-0D6E2B7C3F18"]
+    assert list(archivos_en_memoria.objetos.values()) == [INGRESO]
+    assert len(sat_en_memoria.expresiones) == 1
+
+
 def test_un_dato_que_no_cabe_en_su_campo_rechaza_el_archivo_sin_guardar_nada(
     admin, demo, rosales, archivos_en_memoria
 ):
@@ -362,10 +390,15 @@ def test_un_dato_que_no_cabe_en_su_campo_rechaza_el_archivo_sin_guardar_nada(
         b'Unidad="Bulto"',
         b'Unidad="%s"' % (b"U" * 21),
     )
+    # Sus importes sí suman el total, de 19 dígitos; el subtotal, de 18, cabe.
     total_enorme = _con(
-        xml("ingreso", uuid="c1b8f0d2-6e4a-4b9c-a3d7-5e2f8a0b6c94"),
+        _con(
+            xml("ingreso", uuid="c1b8f0d2-6e4a-4b9c-a3d7-5e2f8a0b6c94"),
+            b'SubTotal="9076.00"',
+            b'SubTotal="999999999999999999.00"',
+        ),
         b'Total="9847.18"',
-        b'Total="1234567890123456789.00"',
+        b'Total="1000000000000000770.18"',
     )
     # Con la serie justo en su largo, sí cabe (control).
     serie_justa = _con(INGRESO, b'Serie="A"', b'Serie="%s"' % (b"S" * 25))

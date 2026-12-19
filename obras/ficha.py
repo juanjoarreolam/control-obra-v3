@@ -4,6 +4,7 @@
     registrar_usos_de_la_semana(nombre, fuente)            # otra app: la obra ya usa su semana
     usos_de_la_fecha_de_corte(obra) -> [str]               # p. ej. ["compras previas"]
     registrar_usos_de_la_fecha_de_corte(nombre, fuente)    # otra app: la obra ya usa su corte
+    no_se_cambia(usos) -> str                              # el rechazo, con lo que lo usa
 
 El día de inicio de semana (`Obra.inicio_de_semana`) se cambia solo mientras la obra no tenga
 actividades programadas (ADR 0008, enmienda), nóminas semanales (ADR 0015) ni una requisición
@@ -12,7 +13,8 @@ no tenga saldo inicial de avance, abierto o cerrado, ni compras previas (#287); 
 no la fija, porque guarda su propia fecha. Todas viven arriba de `obras` en las capas:
 `programa`, `nomina`, `avance` y `compras` registran en su `AppConfig.ready` una fuente
 `fuente(obra) -> bool` que dice si la obra ya usa su semana o su fecha de corte. El nombre de la
-fuente sale en el mensaje de rechazo del formulario.
+fuente sale en el mensaje de rechazo (`no_se_cambia`), que es uno solo: lo dicen el formulario y,
+con la obra ya tomada, `obras.parametros`.
 """
 
 from collections.abc import Callable
@@ -60,3 +62,10 @@ def registrar_usos_de_la_fecha_de_corte(
 def usos_de_la_fecha_de_corte(obra: Obra) -> list[str]:
     """Los nombres de lo que la obra ya tiene sobre su fecha de corte; vacío si se cambia."""
     return _usos(_fuentes_de_la_fecha_de_corte, obra)
+
+
+def no_se_cambia(usos: list[str]) -> str:
+    """El rechazo de un dato que la obra ya usa, con lo que lo usa."""
+    *primeros, ultimo = usos
+    lista = f"{', '.join(primeros)} y {ultimo}" if primeros else ultimo
+    return f"No se cambia: la obra ya tiene {lista}."

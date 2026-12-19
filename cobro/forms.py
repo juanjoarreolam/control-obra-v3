@@ -2,14 +2,13 @@ from django import forms
 
 from cobro.models import Papel, TipoDeConvenio, TipoDeRenglon, UnidadDeConteo
 from compras.models import Empresa
+from cuentas.campos import CampoDeFecha
+
+VIVIENDAS = 99_999  # las que lleva a lo más un contrato, o un periodo
 
 
-def _fecha(etiqueta: str, *, requerida: bool = True) -> forms.DateField:
-    return forms.DateField(
-        label=etiqueta,
-        required=requerida,
-        widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
-    )
+def _fecha(etiqueta: str, *, requerida: bool = True) -> CampoDeFecha:
+    return CampoDeFecha(label=etiqueta, required=requerida)
 
 
 def _monto(etiqueta: str, *, requerido: bool = True, **opciones) -> forms.DecimalField:
@@ -33,7 +32,9 @@ class FormularioDeContrato(forms.Form):
     inicio = _fecha("Inicio del periodo")
     fin = _fecha("Fin del periodo")
     monto_original = _monto("Monto original (sin IVA)")
-    viviendas = forms.IntegerField(label="Viviendas contractuales", min_value=0)
+    viviendas = forms.IntegerField(
+        label="Viviendas contractuales", min_value=0, max_value=VIVIENDAS
+    )
     retencion = forms.DecimalField(
         label="% de retención", max_digits=5, decimal_places=2, min_value=0, max_value=100
     )
@@ -124,6 +125,7 @@ class FormularioDePeriodo(forms.Form):
     viviendas = forms.IntegerField(
         label="Viviendas a construir en el periodo",
         min_value=0,
+        max_value=VIVIENDAS,
         required=False,
         help_text="Vacío: la propuesta (las viviendas con alguna unidad en el borrador).",
     )

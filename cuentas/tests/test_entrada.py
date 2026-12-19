@@ -56,6 +56,33 @@ def test_un_usuario_creado_por_consola_entra_y_sale(client, monkeypatch):
     assert not dentro(client)
 
 
+def test_salir_pide_al_navegador_olvidar_las_paginas_guardadas(client, residente):
+    """Para que «Atrás» no regrese a una pantalla ya vista. Solo al salir: las demás conservan lo
+    que el navegador guarda, porque hay capturas que vuelven con «Atrás» a lo escrito."""
+    entrar(client, "residente", CONTRASENA)
+    en_uso = client.get(reverse("inicio"))
+
+    salida = client.post(reverse("cuentas:salir"))
+
+    assert salida.headers["Clear-Site-Data"] == '"cache"'
+    assert en_uso.status_code == 200
+    assert "Clear-Site-Data" not in en_uso.headers
+
+
+def test_salir_desde_el_admin_de_emergencia_tambien_las_olvida(client):
+    soporte = get_user_model().objects.create_superuser(username="soporte", password=CONTRASENA)
+    client.force_login(soporte)
+    en_uso = client.get(reverse("admin:index"))
+    assert f'action="{reverse("admin:logout")}"' in en_uso.text
+    assert "Clear-Site-Data" not in en_uso.headers
+
+    salida = client.post(reverse("admin:logout"))
+
+    assert salida.headers["Clear-Site-Data"] == '"cache"'
+    assert salida.url == reverse("cuentas:entrar")
+    assert not dentro(client)
+
+
 def test_sin_sesion_toda_pantalla_manda_a_entrar(client):
     respuesta = client.get(reverse("inicio"))
 
@@ -175,6 +202,20 @@ def test_el_admin_de_emergencia_tambien_respeta_el_bloqueo(client, reloj):
     client.post(reverse("admin:login"), {"username": "admin", "password": CONTRASENA, "next": "/"})
 
     assert not dentro(client)
+
+
+def test_acertar_no_deja_anotado_el_intento(client):
+    """El intento se anota antes de revisar la contraseña y se borra si acierta, aunque después la
+    pantalla no lo deje pasar: el admin de emergencia no abre a quien no es staff."""
+    get_user_model().objects.create_user(username="residente", password=CONTRASENA)
+    al_admin = {"username": "residente", "password": CONTRASENA, "next": "/"}
+    for _ in range(acceso.LIMITE_POR_USUARIO + 1):
+        client.post(reverse("admin:login"), al_admin)
+        assert not dentro(client)
+
+    entrar(client, "residente", CONTRASENA)
+
+    assert dentro(client)
 
 
 def test_muchos_fallos_desde_una_ip_la_bloquean(client, residente, reloj):

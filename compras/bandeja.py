@@ -74,6 +74,9 @@ from compras.models import (
 
 # Los pedidos a los que se ligan facturas (`compras.facturas`, que la toma de aquí).
 PEDIDOS_QUE_SE_LIGAN = (EstadoDePedido.EMITIDO, EstadoDePedido.CERRADO)
+# Quien lee en la bandeja el folio de un pedido, por su obra: quien abre sus pedidos y quien lo
+# abre en «Pedidos por facturar» (el administrador, todos).
+_LEEN_EL_PEDIDO = acceso.PEDIDOS.quien_abre | acceso.LIGAR_AL_PEDIDO.quien_abre
 
 
 @dataclass(frozen=True)
@@ -325,17 +328,20 @@ class EgresoOPago:
     # Moneda («XXX» en todo complemento) dice que no lleva moneda propia (spec #845, N1).
     moneda: str
     # De un egreso que es de un pedido, ese pedido y por qué no resta de él, como lo dice su
-    # bloque «Cuadre» (`cuadre.de_su_pedido`). None, el que no es de ninguno y el complemento de
-    # pago, que no entra al cuadre.
+    # bloque «Cuadre» (`cuadre.de_su_pedido`). None, el que no es de ninguno, el complemento de
+    # pago, que no entra al cuadre, y el de un pedido que quien mira no lee (`_LEEN_EL_PEDIDO`).
     de_su_pedido: cuadre.DeSuPedido | None
+    # Si es de un pedido que quien mira no lee: ni su folio ni si resta.
+    de_otra_obra: bool
 
 
 def egresos_y_pagos(quien, comprobantes: QuerySet[Comprobante]) -> list[EgresoOPago]:
     """Cada egreso o complemento de pago de `comprobantes`, con las facturas que relaciona, en su
     orden y sin repetir (de las que `quien` no ve, solo el UUID), y el pedido de cada egreso con
-    por qué no resta de él. Seis consultas más, para todos, dos más por cada eslabón de una
-    cadena de herencias que haga falta leer y una más por cada eslabón de los de después que no
-    venga en `comprobantes` (`cuadre.de_su_pedido`)."""
+    por qué no resta de él (del que `quien` no lee, `_LEEN_EL_PEDIDO`, solo que es de otra
+    obra). Siete consultas más, para todos, dos más por cada eslabón de una cadena de herencias
+    que haga falta leer y una más por cada eslabón de los de después que no venga en
+    `comprobantes` (`cuadre.de_su_pedido`)."""
     comprobantes = list(comprobantes.prefetch_related("relacionados", "documentos_pagados"))
     uuids = {c.pk: list(dict.fromkeys(_uuids_que_relaciona(c))) for c in comprobantes}
     guardadas = {
@@ -347,6 +353,8 @@ def egresos_y_pagos(quien, comprobantes: QuerySet[Comprobante]) -> list[EgresoOP
     de_su_pedido = cuadre.de_su_pedido(
         c for c in comprobantes if c.tipo == TipoDeComprobante.EGRESO
     )
+    donde_lo_lee = set(_LEEN_EL_PEDIDO.obras(quien).values_list("pk", flat=True))
+    que_lee = {pk: d for pk, d in de_su_pedido.items() if d.pedido.obra_id in donde_lo_lee}
     return [
         EgresoOPago(
             comprobante=c,
@@ -355,7 +363,8 @@ def egresos_y_pagos(quien, comprobantes: QuerySet[Comprobante]) -> list[EgresoOP
             if c.tipo == TipoDeComprobante.COMPLEMENTO_DE_PAGO
             else c.importe_con_iva,
             moneda=cuadre.PESOS if c.tipo == TipoDeComprobante.COMPLEMENTO_DE_PAGO else c.moneda,
-            de_su_pedido=de_su_pedido.get(c.pk),
+            de_su_pedido=que_lee.get(c.pk),
+            de_otra_obra=c.pk in de_su_pedido and c.pk not in que_lee,
         )
         for c in comprobantes
     ]

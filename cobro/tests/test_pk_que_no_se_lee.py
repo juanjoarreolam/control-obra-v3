@@ -11,7 +11,7 @@ from django.urls import reverse
 
 from cobro import borradores, caratula, catalogo, contratos
 from cobro.models import PlanoDeConjunto
-from cobro.tests.utiles import contrato, ligado
+from cobro.tests.utiles import capturar, contrato, ligado
 from tests.elementos import elemento, elementos, mensajes, texto
 from tests.enviados import IDS, IDS_CON_NO_EXISTE, NO_EXISTE, NO_SE_LEEN, NO_SON_PK
 
@@ -152,9 +152,10 @@ def test_la_amortizacion_de_un_anticipo_que_no_es_un_pk_da_404(
 
 @pytest.mark.parametrize("malo", NO_SE_LEEN, ids=IDS)
 def test_una_unidad_de_un_lote_que_no_es_un_pk_da_404(
-    client, control, del_valle, lotes, muros, malo
+    client, obra, control, del_valle, lotes, muros, archivos_en_memoria, malo
 ):
     concepto = ligado(del_valle, control, "nivel", [muros["Muro PB"]])
+    capturar(archivos_en_memoria, obra, control, lotes[0], [muros["Muro PB"]])
     elegido = borradores.crear(control, del_valle)
     client.force_login(control)
     url = reverse("cobro:unidades_del_borrador", args=[elegido.pk, concepto.pk])
@@ -162,4 +163,5 @@ def test_una_unidad_de_un_lote_que_no_es_un_pk_da_404(
 
     assert client.post(url, {"mostrada": [f"{malo}|PB|", buena]}).status_code == 404
     # Control: con el lote del contrato, se guarda.
-    assert client.post(url, {"mostrada": [buena], "unidad": [buena]}).status_code == 302
+    respuesta = client.post(url, {"mostrada": [buena], "unidad": [buena]}, follow=True)
+    assert mensajes(respuesta.text) == [f"Unidades de {concepto.clave} guardadas."]

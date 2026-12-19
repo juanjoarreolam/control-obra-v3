@@ -3,7 +3,8 @@ vuelven a mostrar. Cada app pone el prefijo y decide quién puede.
 
     subida(request, prefijo, *, formato=FOTOS, con_vista=True) -> JsonResponse
         # la URL firmada para subir un archivo; si no se admite, 400; si el bucket falla, 503
-    ya_subidas(fichas, prefijo) -> [(ficha, URL)]   # las de un formulario que vuelve con errores
+    ya_subidas(fichas, prefijo, *, maximo) -> [(ficha, URL)]
+        # las de un formulario que vuelve con errores; a lo más `maximo`, sin repetidas
     para_ver(claves) -> ([URL], sin_foto)          # sin_foto: por qué no, si el bucket no responde
     url_para_ver(clave) -> URL                     # vacía si no hay clave o el bucket no responde
 """
@@ -35,14 +36,17 @@ def subida(
     )
 
 
-def ya_subidas(fichas, prefijo: str) -> list[tuple[str, str]]:
+def ya_subidas(fichas, prefijo: str, *, maximo: int) -> list[tuple[str, str]]:
     """Las fotos ya subidas de un formulario que vuelve con errores: (ficha, URL para verla). Las
     que no sirven (también un campo vacío) se quedan fuera: el registro dirá qué falta.
 
-    Cada ficha es una consulta al almacenamiento. Si no responde, para ahí y las que siguen no se
-    consultan (con él colgado, cada consulta son unos 30 s): se quedan fuera también."""
+    Cada ficha es una consulta al almacenamiento: la repetida se consulta y vuelve una vez, y de
+    las distintas solo se consultan las primeras `maximo`, las fotos que lleva el formulario. Si
+    no responde, para ahí y las que siguen no se consultan (con él colgado, cada consulta son
+    unos 30 s): se quedan fuera también."""
+    distintas = list(dict.fromkeys(ficha for ficha in fichas if ficha))
     subidas = []
-    for ficha in fichas:
+    for ficha in distintas[:maximo]:
         try:
             clave = archivos.confirmar(ficha, prefijo)
             subidas.append((ficha, archivos.url(clave)))

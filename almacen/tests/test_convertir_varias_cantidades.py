@@ -402,8 +402,9 @@ def test_la_ruta_de_una_cantidad_con_decimales_que_no_son_un_entero_es_400(clien
         "{}",
         '{"decimales": "4", "entradas": "2"}',
         '{"decimales": "4", "entradas": ["2"]}',
+        '{"entradas":' + "[" * 200_000 + "]" * 200_000 + "}",
     ],
-    ids=["no-json", "no-objeto", "sin-entradas", "entradas-no-lista", "entrada-no-objeto"],
+    ids=["no-json", "no-objeto", "sin-entradas", "entradas-no-lista", "entrada-no-objeto", "hondo"],
 )
 def test_un_cuerpo_sin_la_lista_de_entradas_es_400(client, g, cuerpo):
     client.force_login(g.residente)

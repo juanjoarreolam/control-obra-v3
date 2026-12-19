@@ -49,7 +49,9 @@ que valen la pena.
 |           | ajuste de IVA en proporción al IVA calculado de eso, sin tope: lo que llegó de    |
 |           | más lleva más que el ajuste completo, y un pedido recibido completo cuadra contra |
 |           | lo pedido (`Pedido.con_iva_de`)                                                   |
-| Facturado | El importe con IVA de sus facturas que cuentan, menos el de sus egresos que restan|
+| Facturado | Lo que consumen sus facturas que cuentan (su importe con IVA o, si es más, su     |
+|           | total más lo retenido: `Comprobante.consume_del_pedido`), menos lo mismo de sus   |
+|           | egresos que restan                                                                |
 | Pagado    | La suma de sus pagos                                                              |
 
 Qué cuenta lo decide solo `_que_cuentan`: una factura ligada, en pesos, que sigue contando
@@ -87,12 +89,14 @@ dejarían de restar, los que no empezarían por un motivo del cuadre y, de los q
 las facturas de más, los que no empezarían porque les faltan facturas que podrían ligarse a ese
 pedido, con cuáles. El cuadre, lo por pagar y los pagos siguen saliendo de las ligadas de la base.
 
-Contra el pedido y lo recibido va el importe con IVA de las facturas y los egresos; contra los
-pagos, el total de sus CFDI, que ya resta lo retenido. Marca tres diferencias, cada una en un
-solo sentido y con su monto: lo facturado sobre el pedido, lo facturado sobre lo recibido y lo
-pagado sobre lo facturado; hasta `UN_PESO` no se marca. Un pedido sin facturas que cuenten está
-«sin factura» y no marca nada. Una factura o un egreso en otra moneda, o cancelados, se listan,
-pero no entran a las sumas ni se comparan.
+Contra el pedido y lo recibido va lo que consume cada factura (su importe con IVA, o su total más
+lo retenido si es más, que trae también sus impuestos locales) y, con la misma regla, lo que resta
+cada egreso: el que acredita completa una factura deja lo facturado como estaba antes de ella.
+Contra los pagos, el total de sus CFDI, que ya resta lo retenido. Marca tres
+diferencias, cada una en un solo sentido y con su monto: lo facturado sobre el pedido, lo
+facturado sobre lo recibido y lo pagado sobre lo facturado; hasta `UN_PESO` no se marca. Un
+pedido sin facturas que cuenten está «sin factura» y no marca nada. Una factura o un egreso en
+otra moneda, o cancelados, se listan, pero no entran a las sumas ni se comparan.
 
 Se calcula al leer; no se guarda. Solo informa: no bloquea nada, no avisa ni crea pendientes.
 Quién lo ve lo decide la vista: quien ve costos en la obra del pedido.
@@ -248,9 +252,9 @@ class Cuadre:
 
     @property
     def facturado(self) -> Decimal:
-        """El importe con IVA de las facturas que cuentan menos el de los egresos que restan: va
-        contra el pedido y lo recibido."""
-        return _importe_con_iva(self.que_cuentan)
+        """Lo que consumen las facturas que cuentan menos lo que restan los egresos que restan,
+        con la misma regla (`_facturado`): va contra el pedido y lo recibido."""
+        return _facturado(self.que_cuentan)
 
     @property
     def falta_por_facturar(self) -> Decimal:
@@ -267,8 +271,9 @@ class Cuadre:
 
     @property
     def lo_que_restan_los_egresos(self) -> Decimal:
-        """El importe con IVA de sus egresos que restan, sin signo: lo que bajan lo facturado."""
-        return sum((e.importe_con_iva for e in self.egresos_que_restan), CERO)
+        """Lo que bajan lo facturado sus egresos que restan, sin signo: de cada uno, lo que
+        consumiría si fuera factura (`Comprobante.consume_del_pedido`)."""
+        return sum((e.consume_del_pedido for e in self.egresos_que_restan), CERO)
 
     @property
     def total_de_las_facturas(self) -> Decimal:
@@ -343,8 +348,8 @@ class EgresoQueCambia:
 
     @property
     def importe(self) -> Decimal:
-        """Su importe con IVA, en negativo: lo que resta."""
-        return _con_signo(self.egreso, self.egreso.importe_con_iva)
+        """Lo que resta, en negativo: con la regla de lo facturado (`_facturado`)."""
+        return _con_signo(self.egreso, self.egreso.consume_del_pedido)
 
 
 @dataclass(frozen=True)
@@ -473,7 +478,7 @@ def _como_quedaria(
     que_cuentan = [f for f in facturas if _cuenta(f)] + restan
     return ComoQuedaria(
         pedido=pedido.total,
-        facturado=_importe_con_iva(que_cuentan),
+        facturado=_facturado(que_cuentan),
         empiezan_a_restar=[EgresoQueCambia(e) for e in restan if e.pk not in restan_hoy],
         dejan_de_restar=[
             EgresoQueCambia(e, motivo(e) if e.pk in serian else None)
@@ -545,7 +550,7 @@ def de_los_que_depende(pedido: Pedido) -> list[Comprobante]:
 
 def facturado(pedidos) -> dict[int, Decimal]:
     """Lo facturado de cada uno de `pedidos` (o sus pk) que tenga facturas ligadas."""
-    return {pk: _importe_con_iva(suyos) for pk, suyos in que_cuentan(pedidos).items()}
+    return {pk: _facturado(suyos) for pk, suyos in que_cuentan(pedidos).items()}
 
 
 def faltas_por_facturar(pedidos: Iterable[Pedido]) -> dict[int, Decimal]:
@@ -909,8 +914,12 @@ def _por_que_no_resta(egreso: Comprobante, ninguna_cuenta: bool | None = None) -
     return None
 
 
-def _importe_con_iva(comprobantes: list[Comprobante]) -> Decimal:
-    return sum((_con_signo(c, c.importe_con_iva) for c in comprobantes), CERO)
+def _facturado(comprobantes: list[Comprobante]) -> Decimal:
+    """Lo que cada factura consume del pedido (`Comprobante.consume_del_pedido`, la misma regla
+    de lo por facturar de `compras.por_pagar`) menos lo que resta cada egreso, con esa misma
+    regla: su importe con IVA o, si es más, su total más lo retenido, que trae sus impuestos
+    locales."""
+    return sum((_con_signo(c, c.consume_del_pedido) for c in comprobantes), CERO)
 
 
 def _con_signo(comprobante: Comprobante, monto: Decimal) -> Decimal:
