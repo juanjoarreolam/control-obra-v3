@@ -62,6 +62,7 @@
               </tfoot>
             </table>
           </div>
+          {% if notas.redondeo %}<p class="tenue texto-corrido" data-nota-del-redondeo>{{ notas.redondeo }}</p>{% endif %}
         {% else %}
           <p class="vacio" data-sin-insumos>{{ notas.sin_insumos }}</p>
         {% endif %}
