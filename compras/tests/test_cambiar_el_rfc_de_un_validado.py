@@ -273,7 +273,7 @@ def test_el_historial_dice_el_cambio_y_que_perdio_la_validacion_con_cuantos_sali
     _confirmar(client, _guardar(client, g.luis, g.cementos, rfc=NUEVO))
 
     assert _renglones() == [
-        f"Cambió el proveedor «Cementos del Valle» (RFC {NUEVO}).",
+        f"Cambió el proveedor «Cementos del Valle» (RFC {CEMENTOS}): RFC {CEMENTOS} → {NUEVO}.",
         "El proveedor «Cementos del Valle» perdió la validación al cambiar su RFC de "
         f"{CEMENTOS} a {NUEVO}: salieron de la app 4 comprobantes.",
     ]
@@ -288,7 +288,7 @@ def test_al_quitarle_el_rfc_el_historial_lo_dice(client, g):
     cementos = Proveedor.objects.get(pk=g.cementos.pk)
     assert (cementos.rfc, cementos.validado) == ("", False)
     assert _renglones() == [
-        "Cambió el proveedor «Cementos del Valle».",
+        f"Cambió el proveedor «Cementos del Valle» (RFC {CEMENTOS}): RFC {CEMENTOS} → vacío.",
         "El proveedor «Cementos del Valle» perdió la validación al quitarle su RFC "
         f"{CEMENTOS}: salieron de la app 4 comprobantes.",
     ]

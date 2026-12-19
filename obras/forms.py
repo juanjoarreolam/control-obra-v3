@@ -4,18 +4,11 @@ from django import forms
 from django.contrib.auth import get_user_model
 
 from cuentas.acciones import Accion
+from cuentas.campos import CampoDeFecha
 from cuentas.models import Rol
 from cuentas.permisos import quienes_tienen
 from obras import ficha
 from obras.models import Obra
-
-
-def _no_se_cambia(usos: list[str]) -> str:
-    """El rechazo de un campo que la obra ya usa, con lo que lo usa (`obras.ficha`)."""
-    *primeros, ultimo = usos
-    lista = f"{', '.join(primeros)} y {ultimo}" if primeros else ultimo
-    return f"No se cambia: la obra ya tiene {lista}."
-
 
 AVISO_DEL_RESIDENTE_DE_BAJA = (
     "Está de baja: el PDF de los pedidos de la obra sale sin «Contacto en obra» hasta que se "
@@ -24,14 +17,15 @@ AVISO_DEL_RESIDENTE_DE_BAJA = (
 
 
 class FormularioDeObra(forms.ModelForm):
-    """Los parámetros de control de la obra.
+    """Los parámetros de control de la obra; al editarla los guarda `obras.parametros`.
 
-    La fecha de corte no se cambia si la obra ya la usa (`obras.ficha`)."""
+    La fecha de corte no se cambia si la obra ya la usa (`obras.ficha`); al guardarla lo vuelve a
+    preguntar `obras.parametros`, con la obra ya tomada."""
 
     class Meta:
         model = Obra
         fields = ["nombre", "fecha_de_corte", "umbral_de_autorizacion"]
-        widgets = {"fecha_de_corte": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")}
+        field_classes = {"fecha_de_corte": CampoDeFecha}
 
     def clean(self):
         datos = super().clean()
@@ -40,7 +34,7 @@ class FormularioDeObra(forms.ModelForm):
             and "fecha_de_corte" in self.changed_data
             and (usos := ficha.usos_de_la_fecha_de_corte(self.instance))
         ):
-            self.add_error("fecha_de_corte", _no_se_cambia(usos))
+            self.add_error("fecha_de_corte", ficha.no_se_cambia(usos))
         return datos
 
 
@@ -72,12 +66,20 @@ class FormularioDeLaFicha(forms.ModelForm):
             )
             campo.help_text = AVISO_DEL_RESIDENTE_DE_BAJA
 
+    def save(self, commit=True):
+        """Guarda solo los campos de la ficha: otro administrador pudo cambiar mientras tanto lo
+        demás de la obra (el umbral, la fecha de corte), y eso deja su renglón en el historial."""
+        obra = super().save(commit=False)
+        if commit:
+            obra.save(update_fields=self._meta.fields)
+        return obra
+
     def clean(self):
         datos = super().clean()
         if "inicio_de_semana" in self.changed_data and (
             usos := ficha.usos_de_la_semana(self.instance)
         ):
-            self.add_error("inicio_de_semana", _no_se_cambia(usos))
+            self.add_error("inicio_de_semana", ficha.no_se_cambia(usos))
         return datos
 
 

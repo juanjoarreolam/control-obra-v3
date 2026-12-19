@@ -63,6 +63,7 @@ y no traen `lotes`, `cuantos_lotes` ni `cuantas_partidas` (quedan en None). Sus 
 necesitan traer cargado `CARGADO_PARA_CONTAR`.
 """
 
+import datetime
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from decimal import Decimal
@@ -152,6 +153,9 @@ class InsumoDelPedido:
                   # (solo lo lee `lineas_de_varios`)
     excedente     # su excedente del pedido (spec #78): la suma del de sus renglones, en `unidad`
     motivo_del_excedente   # el de su primer renglón con excedente; vacío sin él
+    vigencia_vencida   # la de la cotización de su primer renglón que se venció
+                  # (`RenglonDePedido.vigencia_con_que_se_pidio`); None si ninguna. Solo en los
+                  # renglones de un pedido
     sku           # el de su primer renglón (el mismo en todos, spec #86); vacío si no lleva
     origenes      # el origen de cada renglón, en el mismo orden
     requisiciones # las de sus renglones, de la más antigua a la más nueva y sin repetir;
@@ -261,6 +265,14 @@ class InsumoDelPedido:
         """Por qué se pidió de más: el motivo de su primer renglón con excedente (el mismo en
         todos los que lo llevan, `pedidos.crear`); vacío sin excedente."""
         return next((r.motivo_del_excedente for r in self.renglones if r.excedente), "")
+
+    @property
+    def vigencia_vencida(self) -> datetime.date | None:
+        """La vigencia de la cotización con que se pidió, si ya pasó (la del primero de sus
+        renglones que la tenga vencida, `RenglonDePedido.cotizacion_vencida`)."""
+        return next(
+            (r.vigencia_con_que_se_pidio for r in self.renglones if r.cotizacion_vencida), None
+        )
 
     @property
     def sku(self) -> str:

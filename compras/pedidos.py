@@ -68,7 +68,9 @@ quede por autorizar: los menores de las cotizaciones de sus renglones. Un rengl�
 cotización o con una cotización que no dice los días (a crédito sin días, o sin forma de pago)
 cuenta como cero, así que basta uno así para que el pedido quede de contado. Corregir después una
 cotización no los cambia. Los pedidos de antes los tomaron con la migración
-`dias_de_credito_de_los_pedidos_existentes`.
+`dias_de_credito_de_los_pedidos_existentes`. Cada renglón guarda también la vigencia que tenía su
+cotización (`RenglonDePedido.vigencia_de_la_cotizacion`): de ahí sale la señal «cotización vencida».
+Si no guardó ninguna, sale de la que diga su cotización (`vigencia_con_que_se_pidio`).
 
 Al emitirse (al darle folio: al crearlo bajo el umbral, o al autorizarlo dirección) toma la firma
 de autorización que su obra tiene en ese momento (imagen, cargo y nombre), sea cual sea su
@@ -298,6 +300,7 @@ def crear(
             precio=renglon.precio,
             tasa_de_iva=renglon.tasa_de_iva,
             cotizacion=renglon.cotizacion,
+            vigencia_de_la_cotizacion=renglon.cotizacion.vigencia if renglon.cotizacion else None,
             costo_de_opus=costo_de_opus,
             excedente=renglon.excedente,
             # Vacío sin excedente, como el motivo de autorización bajo el umbral.
