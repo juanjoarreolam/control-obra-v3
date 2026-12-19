@@ -272,6 +272,7 @@ def por_semana(reporte) -> PorSemana:
 class DeLaBolsa:
     recibido_al: str  # el rótulo de lo recibido a la fecha
     sin_insumos: str | None  # si los presupuestos vigentes no aportan nada a la bolsa
+    redondeo: str | None  # si los subtotales por presupuesto no suman el total (`Bolsa.redondeo`)
     sin_recibido: str | None  # si no hay ninguna semana con algo
     semanas: str | None  # si hay
     sin_articulos: str | None  # si nadie ha pedido nada
@@ -285,6 +286,7 @@ def de_la_bolsa(reporte) -> DeLaBolsa:
         sin_insumos=None
         if reporte.por_presupuesto
         else "Los presupuestos vigentes de la obra no traen insumos en porcentaje.",
+        redondeo=reporte.bolsa.redondeo,
         sin_recibido=None if reporte.semanas else f"No se ha recibido nada de la bolsa al {al}.",
         semanas=(
             "Cada semana lleva lo recibido en ella menos lo devuelto al proveedor en ella, al "

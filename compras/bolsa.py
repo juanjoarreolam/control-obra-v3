@@ -1,6 +1,8 @@
 """Bolsa de la obra: monto para herramienta menor, equipo de seguridad y lo no presupuestado.
 
-    de(obra) -> Bolsa(total, comprometido, disponible, rebasada, herramientas)
+    de(obra) -> Bolsa(total, comprometido, disponible, rebasada, herramientas, redondeo)
+    REDONDEO                             # la nota de `Bolsa.redondeo`: por qué los subtotales por
+                                         # presupuesto, cada uno al centavo, no suman el total
     total_de(explotados) -> Decimal       # el total, de la explosión que ya se leyó, sin leer
                                          # lo comprometido (el reporte de costo por semana)
     pedir(quien, obra, descripcion, unidad, cantidad, nota="", bolsa=OBRA)
@@ -67,6 +69,12 @@ def otras_ligas(usuario, obra) -> list[tuple[str, str]]:
     return [(titulo, url) for titulo, url in ligas if url]
 
 
+REDONDEO = (
+    "Cada subtotal se redondea al centavo por separado y el total se redondea una sola vez, por "
+    "eso pueden diferir por un centavo."
+)
+
+
 @dataclass(frozen=True)
 class Herramienta:
     """Lo que un insumo en porcentaje aporta a la bolsa desde un presupuesto vigente."""
@@ -97,6 +105,18 @@ class Bolsa:
     @property
     def rebasada(self) -> bool:
         return self.disponible < 0
+
+    @property
+    def redondeo(self) -> str | None:
+        """`REDONDEO` si los subtotales por presupuesto, cada uno al centavo, no suman el total,
+        que se redondea una sola vez (#168); None si lo suman. Con un solo presupuesto, su
+        subtotal es el total. Las cifras no cambian: se explican."""
+        por_presupuesto: dict[object, Decimal] = {}
+        for herramienta in self.herramientas:
+            subtotal = por_presupuesto.get(herramienta.presupuesto, CERO)
+            por_presupuesto[herramienta.presupuesto] = subtotal + herramienta.importe
+        redondeados = sum((_al_centavo(s) for s in por_presupuesto.values()), CERO)
+        return None if redondeados == self.total else REDONDEO
 
 
 def de(obra) -> Bolsa:
