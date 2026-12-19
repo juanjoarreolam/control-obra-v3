@@ -376,7 +376,7 @@ def test_el_aviso_de_desligar_cv_1103_nombra_sus_fechas_su_egreso_y_como_queda_l
         "CV-1102": "pagada.",
         "CV-1104": "pagada (hoy, pagada en parte por $4,279.40).",
         "CV-1105": "pagada en parte por $3,119.40 (hoy, sin pago).",
-        "Lo por facturar ($40,159.20)": "sin pago.",
+        "Lo pedido aún sin factura ($40,159.20)": "sin pago.",
     }
     assert texto(elemento(aviso, "[data-a-favor]")) == "Saldo a favor: $0.00."
 
@@ -432,7 +432,7 @@ def test_el_aviso_con_lo_pagado_que_alcanza_a_lo_por_facturar(client, c):
         "CV-1102": "pagada.",
         "CV-1104": "pagada.",
         "CV-1105": "pagada (hoy, pagada en parte por $5,319.20).",
-        "Lo por facturar ($40,159.20)": "pagado en parte por $4,159.20 (hoy, sin pago).",
+        "Lo pedido aún sin factura ($40,159.20)": "pagado en parte por $4,159.20 (hoy, sin pago).",
     }
     assert texto(elemento(aviso, "[data-a-favor]")) == "Saldo a favor: $0.00."
 
@@ -444,7 +444,7 @@ def test_el_aviso_dice_el_saldo_a_favor_que_dejaria_desligar(client, c, pagado, 
 
     documentos = _documentos(aviso)
     assert documentos["BV-1310"] == "pagada."
-    assert documentos["Lo por facturar ($11,600.00)"] == "pagado."
+    assert documentos["Lo pedido aún sin factura ($11,600.00)"] == "pagado."
     assert texto(elemento(aviso, "[data-a-favor]")) == f"Saldo a favor: {a_favor}."
 
 
@@ -523,6 +523,53 @@ def test_desligar_bv_1311_dice_el_saldo_a_favor_sin_nombrar_ninguna_pagada_en_pa
     assert mensajes(client.get(respuesta.url).content.decode()) == [
         "Desligaste BV-1311: saldo a favor $2,320.00"
     ]
+
+
+def test_desligar_cv_1103_con_80_000_pagados_dice_lo_pedido_aun_sin_factura_en_el_mensaje(
+    client, c
+):
+    """Ticket #167: el mensaje nombra lo pedido aún sin factura, con el mismo reparto."""
+    Pago.objects.filter(pedido=c.pedidos["PE-412"]).update(monto=D("80000.00"))
+
+    respuesta = _desligar(client, c.marta, c["CV-1103"], c["PE-412"], seguir=True)
+
+    assert mensajes(respuesta.content.decode()) == [
+        "Desligaste CV-1103: lo pedido aún sin factura quedó pagado en parte por $4,159.20; "
+        "saldo a favor $0.00"
+    ]
+
+
+# Ticket #167 (antes, la prueba del #132 quitaba los avisos de desligar antes de buscar): en la
+# pestaña con el pedido elegido no salen «cuadrar», «conciliación» ni «lo por facturar», tampoco
+# en los avisos de desligar ni en el mensaje que sale al desligar.
+PALABRAS_QUE_NO_SALEN = ("cuadrar", "conciliación", "lo por facturar")
+
+
+def test_la_pestana_con_el_aviso_pintado_no_dice_lo_por_facturar(client, c):
+    Pago.objects.filter(pedido=c.pedidos["PE-412"]).update(monto=D("80000.00"))
+    html = _pantalla(client, c.marta, c["PE-412"])
+
+    # Control: el aviso sí está y nombra el importe y lo pagado.
+    aviso = texto(elemento(_aviso(html, c["CV-1103"]), "[data-documento=por_facturar]"))
+    assert aviso == (
+        "Lo pedido aún sin factura ($40,159.20): pagado en parte por $4,159.20 (hoy, sin pago)."
+    )
+    pagina = texto(html).lower()
+    for palabra in PALABRAS_QUE_NO_SALEN:
+        assert palabra not in pagina
+
+
+def test_la_pestana_con_el_mensaje_de_desligar_no_dice_lo_por_facturar(client, c):
+    Pago.objects.filter(pedido=c.pedidos["PE-412"]).update(monto=D("80000.00"))
+
+    html = _desligar(client, c.marta, c["CV-1103"], c["PE-412"], seguir=True).content.decode()
+
+    # Control: el mensaje sí salió y nombra lo pagado de lo pedido aún sin factura.
+    assert "lo pedido aún sin factura quedó pagado en parte por $4,159.20" in mensajes(html)[0]
+    assert elementos(html, "[data-desligar]")  # y siguen los avisos de las otras ligadas
+    pagina = texto(html).lower()
+    for palabra in PALABRAS_QUE_NO_SALEN:
+        assert palabra not in pagina
 
 
 def test_un_egreso_que_deja_de_restar_no_pide_nada_mas_que_la_confirmacion(client, c):
