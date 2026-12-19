@@ -2,7 +2,6 @@
 historial del administrador."""
 
 from django.contrib import messages
-from django.contrib.auth import update_session_auth_hash
 from django.contrib.auth import views as auth_views
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
@@ -14,6 +13,7 @@ from cuentas import roles, usuarios
 from cuentas.acciones import Accion
 from cuentas.forms import (
     FormularioDeAlta,
+    FormularioDeCambioDeContrasena,
     FormularioDeContratista,
     FormularioDeEntrada,
     FormularioDeRestablecimiento,
@@ -29,19 +29,28 @@ entrar = auth_views.LoginView.as_view(
     redirect_authenticated_user=True,
 )
 
-salir = auth_views.LogoutView.as_view()
+
+class _Salir(auth_views.LogoutView):
+    """Al salir, pide al navegador olvidar las páginas que guardó, para que «Atrás» no regrese a
+    una ya vista. Solo aquí y no `no-store` en cada página: hay capturas que vuelven con «Atrás»
+    a lo escrito."""
+
+    def post(self, request, *args, **kwargs):
+        respuesta = super().post(request, *args, **kwargs)
+        respuesta.headers["Clear-Site-Data"] = '"cache"'
+        return respuesta
+
+
+salir = _Salir.as_view()
 
 
 class _CambiarContrasena(auth_views.PasswordChangeView):
+    form_class = FormularioDeCambioDeContrasena
     template_name = "cuentas/cambiar_contrasena.html"
     success_url = reverse_lazy("inicio")
 
     def form_valid(self, form):
         respuesta = super().form_valid(form)
-        usuario = form.user
-        usuario.debe_cambiar_contrasena = False
-        usuario.save(update_fields=["debe_cambiar_contrasena"])
-        update_session_auth_hash(self.request, usuario)
         messages.success(self.request, "Contraseña cambiada.")
         return respuesta
 

@@ -10,7 +10,7 @@ from typing import NamedTuple
 from django.db import transaction
 from django.db.models import Q
 
-from cuentas import historial
+from cuentas import historial, usuarios
 from cuentas.permisos import Asignacion as AsignacionVista
 from obras.models import Asignacion, Obra
 
@@ -47,7 +47,9 @@ def candidatos_en(obra, excepto=None) -> list[tuple[object, list[AsignacionVista
 
 @transaction.atomic
 def asignar_rol(quien, usuario, rol, obra: Obra | None = None) -> Asignacion:
-    """Da a `usuario` el rol `rol` en `obra` (o en todas si es None). Si ya lo tenía, no cambia."""
+    """Da a `usuario` el rol `rol` en `obra` (o en todas si es None). Si ya lo tenía, no cambia. Se
+    rechaza si `quien` no puede cambiar a `usuario` (`cuentas.usuarios`)."""
+    usuarios.exigir_que_puede_cambiar(quien, usuario)
     asignacion, creada = Asignacion.objects.get_or_create(usuario=usuario, rol=rol, obra=obra)
     if creada:
         historial.registrar(
@@ -61,7 +63,9 @@ def asignar_rol(quien, usuario, rol, obra: Obra | None = None) -> Asignacion:
 
 @transaction.atomic
 def quitar_rol(quien, asignacion: Asignacion) -> None:
+    """Le quita a su usuario el rol de `asignacion`, con la misma regla que `asignar_rol`."""
     usuario, rol, obra = asignacion.usuario, asignacion.rol, asignacion.obra
+    usuarios.exigir_que_puede_cambiar(quien, usuario)
     asignacion.delete()
     historial.registrar(
         quien,

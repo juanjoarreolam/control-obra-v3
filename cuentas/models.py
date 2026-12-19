@@ -144,9 +144,23 @@ class Cambio(models.Model):
 
 
 class IntentoFallido(models.Model):
-    """Un intento de entrada fallido, para el bloqueo por usuario y el límite por IP."""
+    """Un intento fallido de entrada o de «Cambiar contraseña», para el bloqueo por usuario y el
+    límite por IP. Se anota antes de revisar la contraseña y se borra si acierta
+    (`cuentas.acceso`)."""
+
+    class Pantalla(models.TextChoices):
+        ENTRADA = "entrada", "Entrada"
+        CAMBIO = "cambio", "Cambiar contraseña"
 
     usuario = models.CharField(max_length=150, help_text="Usuario tecleado, normalizado.")
+    # Con su valor también en la base: mientras se despliega, la versión anterior sigue anotando.
+    pantalla = models.CharField(
+        max_length=10,
+        choices=Pantalla.choices,
+        default=Pantalla.ENTRADA,
+        db_default=Pantalla.ENTRADA,
+        help_text="Cada una cuenta los suyos.",
+    )
     ip = models.GenericIPAddressField(null=True, blank=True)
     creado = models.DateTimeField(auto_now_add=True)
 

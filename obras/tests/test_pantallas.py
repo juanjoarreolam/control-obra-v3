@@ -3,12 +3,14 @@
 from decimal import Decimal
 
 import pytest
+from django.core.exceptions import ValidationError
 from django.urls import reverse
 
 from cuentas.acciones import Accion
 from cuentas.models import Cambio, Rol
 from cuentas.permisos import puede
 from cuentas.tests.montos import muestra_monto
+from obras.asignaciones import asignar_rol, quitar_rol
 from obras.models import Asignacion, Obra
 from obras.tests.utiles import (
     asignar,
@@ -160,6 +162,95 @@ def test_solo_el_administrador_asigna_roles(client):
     assert client.post(url, {"rol": direccion.pk, "obra": arboleda.pk}).status_code == 403
     assert client.post(reverse("obras:quitar_rol", args=[asignacion.pk])).status_code == 403
     assert list(Asignacion.objects.filter(usuario=residente)) == [asignacion]
+
+
+# A un superusuario y a un usuario staff, sus roles también se los cambia solo un superusuario: la
+# regla de `cuentas.usuarios` (ADR 0004).
+
+TECNICOS = [{"is_superuser": True}, {"is_staff": True}]
+SOLO_SUPERUSUARIOS = "solo los cambia un superusuario"
+
+
+@pytest.mark.parametrize("tecnico", TECNICOS, ids=["superusuario", "staff"])
+def test_un_administrador_no_da_ni_quita_roles_a_un_superusuario_ni_a_staff(como_admin, tecnico):
+    arboleda = crear_obra()
+    soporte = crear_usuario("soporte", **tecnico)
+    residente = crear_usuario("residente")
+    # Directo, porque el administrador no puede dárselo.
+    suya = Asignacion.objects.create(usuario=soporte, rol=Rol.objects.get(clave="direccion"))
+    del_residente = asignar(residente, "residente", arboleda)
+    almacenista = Rol.objects.get(clave="almacenista")
+    antes = Cambio.objects.count()
+    url = reverse("obras:roles_de_usuario", args=[soporte.pk])
+
+    da = como_admin.post(url, {"rol": almacenista.pk, "obra": arboleda.pk}, follow=True)
+    quita = como_admin.post(reverse("obras:quitar_rol", args=[suya.pk]), follow=True)
+
+    for respuesta in (da, quita):
+        assert respuesta.redirect_chain == [(url, 302)]
+        assert SOLO_SUPERUSUARIOS in elemento(respuesta.text, "[data-mensajes]")
+    assert list(soporte.asignaciones.all()) == [suya]
+    assert Cambio.objects.count() == antes
+
+    # Control: al residente sí se los da y se los quita.
+    url = reverse("obras:roles_de_usuario", args=[residente.pk])
+    como_admin.post(url, {"rol": almacenista.pk, "obra": arboleda.pk})
+    como_admin.post(reverse("obras:quitar_rol", args=[del_residente.pk]))
+    assert [asignacion.rol for asignacion in residente.asignaciones.all()] == [almacenista]
+
+
+@pytest.mark.parametrize("tecnico", TECNICOS, ids=["superusuario", "staff"])
+def test_los_roles_de_un_superusuario_o_de_staff_se_ven_sin_controles(como_admin, tecnico):
+    soporte = crear_usuario("soporte", **tecnico)
+    residente = crear_usuario("residente")
+    # Directo, porque el administrador no puede dárselo.
+    suya = Asignacion.objects.create(usuario=soporte, rol=Rol.objects.get(clave="direccion"))
+    del_residente = asignar(residente, "residente", crear_obra())
+
+    def pantalla(usuario):
+        url = reverse("obras:roles_de_usuario", args=[usuario.pk])
+        return elemento(como_admin.get(url).text, "#contenido")
+
+    del_tecnico = pantalla(soporte)
+    assert "Dirección" in elemento(del_tecnico, f"[data-rol-asignado={suya.pk}]")
+    assert SOLO_SUPERUSUARIOS in del_tecnico
+    assert "<form" not in del_tecnico and "<button" not in del_tecnico
+
+    # Control: los del residente sí traen los dos formularios.
+    del_otro = pantalla(residente)
+    assert reverse("obras:quitar_rol", args=[del_residente.pk]) in del_otro
+    assert 'name="rol"' in del_otro
+    assert SOLO_SUPERUSUARIOS not in del_otro
+
+
+def test_un_superusuario_da_y_quita_roles_a_otro_superusuario(client):
+    jefe = crear_usuario("jefe", is_superuser=True, es_administrador=True)
+    soporte = crear_usuario("soporte", is_superuser=True)
+    direccion = Rol.objects.get(clave="direccion")
+    url = reverse("obras:roles_de_usuario", args=[soporte.pk])
+    como(client, jefe)
+
+    assert 'name="rol"' in elemento(client.get(url).text, "#contenido")
+    client.post(url, {"rol": direccion.pk})
+    suya = soporte.asignaciones.get()
+    assert (suya.rol, suya.obra) == (direccion, None)
+
+    client.post(reverse("obras:quitar_rol", args=[suya.pk]))
+    assert not soporte.asignaciones.exists()
+
+
+def test_asignar_y_quitar_un_rol_preguntan_la_regla_tambien_fuera_de_la_pantalla(admin):
+    """`asignar_rol` y `quitar_rol` la preguntan solas: no dependen de quien las llame."""
+    soporte = crear_usuario("soporte", is_superuser=True)
+    direccion = Rol.objects.get(clave="direccion")
+    suya = Asignacion.objects.create(usuario=soporte, rol=direccion)
+
+    with pytest.raises(ValidationError, match=SOLO_SUPERUSUARIOS):
+        asignar_rol(admin, soporte, Rol.objects.get(clave="residente"), crear_obra())
+    with pytest.raises(ValidationError, match=SOLO_SUPERUSUARIOS):
+        quitar_rol(admin, suya)
+
+    assert list(soporte.asignaciones.all()) == [suya]
 
 
 def test_cambiar_los_permisos_de_un_rol_cambia_lo_que_puede_quien_lo_tiene(como_admin):
