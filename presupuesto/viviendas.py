@@ -1,10 +1,11 @@
 """Las viviendas de un prototipo (un presupuesto con lotes) y las de cada uno de sus lotes.
 
 Control de obra captura, para cada nivel del prototipo (las etiquetas de ubicación de su rama
-modelo, `vigente.etiquetas`, en ese orden), cuántas viviendas hay y la orientación de cada una:
-texto corto, único dentro del nivel. La app las replica en cada lote vigente; en la ficha del
-lote se ajustan como excepción (quitar, agregar o cambiar orientación) y, desde entonces,
-cambiar el prototipo ya no las replica en ese lote (avisa de él) hasta que vuelve al prototipo.
+modelo, `vigente.etiquetas`, en ese orden), cuántas viviendas hay (a lo más `POR_NIVEL`) y la
+orientación de cada una: texto corto, único dentro del nivel. La app las replica en cada lote
+vigente; en la ficha del lote se ajustan como excepción (quitar, agregar o cambiar orientación)
+y, desde entonces, cambiar el prototipo ya no las replica en ese lote (avisa de él) hasta que
+vuelve al prototipo.
 Los lotes que una versión nueva trae reciben la réplica al publicarse, y también el lote retirado
 que una versión trae de vuelta con sus mismos ID, salvo que tenga excepciones: ese conserva las
 suyas y su marca, y la publicación avisa de él. Un prototipo sin
@@ -29,6 +30,7 @@ Lo que no se puede hacer sale como `ViviendasRechazadas`, con el mensaje para el
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from itertools import islice
 
 from django.db import transaction
 
@@ -38,6 +40,7 @@ from presupuesto.models import Lote, Presupuesto, ViviendaDelLote, ViviendaDelPr
 
 # La propuesta de la pantalla; se acepta cualquier texto corto.
 ORIENTACIONES = ("Norte", "Sur", "Oriente", "Poniente")
+POR_NIVEL = 50  # cuántas viviendas lleva a lo más un nivel del prototipo
 _LARGO = ViviendaDelLote._meta.get_field("orientacion").max_length
 
 
@@ -317,13 +320,17 @@ def _que_quepa(orientacion: str) -> str:
 
 def _orientaciones(etiqueta: str, textos: Iterable[str], errores: list[str]) -> list[str]:
     """Las orientaciones de un nivel, sin espacios de más ni vacías; anota en `errores` las que
-    no caben y las repetidas (sin distinguir mayúsculas)."""
+    no caben y las repetidas (sin distinguir mayúsculas) o, si son más de `POR_NIVEL`, solo eso,
+    sin leer las demás."""
+    escritas = list(islice(filter(None, map(_orientacion, textos)), POR_NIVEL + 1))
+    if len(escritas) > POR_NIVEL:
+        errores.append(
+            f"{etiqueta} trae más de {POR_NIVEL} viviendas: un nivel lleva a lo más {POR_NIVEL}"
+        )
+        return []
     vistas: set[str] = set()
     limpias = []
-    for texto in textos:
-        orientacion = _orientacion(texto)
-        if not orientacion:
-            continue
+    for orientacion in escritas:
         if len(orientacion) > _LARGO:
             errores.append(f"«{orientacion}» es demasiado larga (hasta {_LARGO} caracteres)")
         elif orientacion.casefold() in vistas:

@@ -5,7 +5,8 @@
 
 Cada archivo es un XML o un ZIP de XML, tal cual. De un ZIP se lee cada entrada `.xml` como si
 se subiera suelta; lo demás, y un ZIP dentro del ZIP, se rechaza sin abrirse, y uno que
-descomprimido pesaría más de `TOPE_DE_UN_ZIP` se rechaza entero sin abrirse. De cada XML se lee a
+descomprimido pesaría más de `TOPE_DE_UN_ZIP`, o que trae más de `ARCHIVOS_POR_ZIP` (carpetas
+incluidas: `archivos.zips`), se rechaza entero sin abrirse. De cada XML se lee a
 lo más un byte más de lo que admite el lector. Una subida lleva a lo más `COMPROBANTES_POR_SUBIDA`
 comprobantes: con uno más se rechaza entera (`SubidaRechazada`) antes de guardar nada.
 
@@ -141,7 +142,7 @@ from django.template.defaultfilters import date
 from django.utils import timezone
 
 import archivos
-from archivos import turno
+from archivos import turno, zips
 from cfdi import estatus, lector
 from compras import (
     acceso,
@@ -183,6 +184,9 @@ COMPROBANTES_POR_SUBIDA = 20
 # Lo más que puede pesar un ZIP descomprimido: lo que pesarían sus comprobantes, todos del tamaño
 # más grande que lee el lector.
 TOPE_DE_UN_ZIP = COMPROBANTES_POR_SUBIDA * lector.TAMANO_MAXIMO
+
+# A lo más tantos archivos en un ZIP, se lean o no: de sobra para sus comprobantes con sus PDF.
+ARCHIVOS_POR_ZIP = zips.ENTRADAS_MAXIMAS
 
 
 class QuePaso(models.TextChoices):
@@ -290,7 +294,9 @@ def _piezas(nombre: str, contenido, zips_abiertos: ExitStack) -> list[_PorLeer |
     if _extension(nombre) != ".zip":
         return [_PorLeer(nombre, partial(contenido.read, BYTES_POR_ARCHIVO))]
     try:
-        zip_ = zips_abiertos.enter_context(zipfile.ZipFile(contenido))
+        zip_ = zips_abiertos.enter_context(zips.abrir(contenido, entradas=ARCHIVOS_POR_ZIP))
+    except zips.DemasiadasEntradas:
+        return [_rechazado(nombre, f"Trae más de {ARCHIVOS_POR_ZIP} archivos: no se abrió.")]
     except _ZIP_ILEGIBLE:
         return [_rechazado(nombre, "No es un ZIP o está dañado: no se abrió.")]
     entradas = [entrada for entrada in zip_.infolist() if not entrada.is_dir()]

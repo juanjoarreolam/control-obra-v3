@@ -180,7 +180,10 @@ def test_una_imagen_descomunal_se_rechaza_antes_de_abrirla(
 
     respuesta = client.post(_url("logo_de_la_empresa", robledo), {"logo": ficha})
 
-    assert "El logo no se puede leer" in elemento(respuesta.text, "[data-logo]")
+    assert (
+        "El logo mide 9500 × 9500 píxeles y se admiten hasta 25 megapíxeles: vuelve a subirlo con "
+        "menos píxeles."
+    ) in elemento(respuesta.text, "[data-logo]")
     robledo.refresh_from_db()
     assert robledo.logo == ""
     # Control: uno de tamaño de logo sí entra por la misma pantalla.

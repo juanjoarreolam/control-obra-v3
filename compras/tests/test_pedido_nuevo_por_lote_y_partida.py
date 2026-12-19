@@ -23,7 +23,7 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from compras import cotizaciones, pedidos, proveedores
+from compras import cotizaciones, forms_pedidos, pedidos, proveedores
 from compras.cotizaciones import Precio
 from compras.models import ArticuloDeLaBolsa, EstadoDePedido, Pedido, RenglonDeRequisicion
 from compras.tests import test_pedido_nuevo_por_insumo as nuevo
@@ -849,6 +849,51 @@ def test_dos_lugares_que_ya_no_estan_se_nombran_con_las_consultas_de_uno(
         f"mientras armabas el pedido. Revísalo y vuelve a enviar. {_CAMBIO_EN_MUROS_E3}"
     )
     assert len(con_dos) == len(con_uno)
+
+
+def _lecturas_de_lugares(monkeypatch) -> list[str]:
+    """Los datos que se leen de los lugares desde ahora: comparar un lugar con un renglón, o
+    buscarlo, lee los suyos."""
+    leidos = []
+    leer = object.__getattribute__
+
+    def anotada(lugar, nombre):
+        leidos.append(nombre)
+        return leer(lugar, nombre)
+
+    monkeypatch.setattr(forms_pedidos._Lugar, "__getattribute__", anotada)
+    return leidos
+
+
+def test_buscar_los_lugares_escritos_no_compara_cada_uno_con_cada_renglon(caso, monkeypatch):
+    """Cada renglón de requisición más cuesta lo mismo con 3 lugares escritos que con 2,000 del
+    mismo insumo en el mismo lote."""
+    cemento, muros_e1 = caso.insumo("MAT-CEM"), caso.muros(1)
+    del_campo = forms_pedidos._Lugar.del_campo
+    de_muros = del_campo(_campo(caso, muros_e1))
+    # Las demás partidas no son de la obra: ningún renglón está en ellas.
+    sin_renglon = [dataclasses.replace(de_muros, partida=10**6 + n) for n in range(2000)]
+    de_cimentacion = del_campo(_campo(caso, caso.cimentacion(1)))
+    lugares = [de_muros, *sin_renglon, de_cimentacion]
+    leidos = _lecturas_de_lugares(monkeypatch)
+
+    def buscar(estos):
+        leidos.clear()
+        hallados = forms_pedidos._en_los_lugares(estos, caso.obra.pk)
+        return len(leidos), hallados
+
+    con_2_mil, hallados = buscar(lugares)
+    con_tres, _ = buscar([de_muros, sin_renglon[0], de_cimentacion])
+    for _ in range(10):  # diez renglones más del cemento en Muros E1
+        requisitar(caso, (muros_e1, "MAT-CEM", "1"))
+    con_2_mil_y_diez_mas, despues = buscar(lugares)
+    con_tres_y_diez_mas, _ = buscar([de_muros, sin_renglon[0], de_cimentacion])
+
+    # El más antiguo de cada lugar, y nada de los que no tienen renglón.
+    de_la_1, de_la_2 = _cemento(caso, 1, muros_e1), _cemento(caso, 2, caso.cimentacion(1))
+    assert hallados == despues == {de_muros: de_la_1, de_cimentacion: de_la_2}
+    assert de_la_1.insumo == cemento
+    assert con_2_mil_y_diez_mas - con_2_mil == con_tres_y_diez_mas - con_tres
 
 
 def test_al_volver_a_enviar_sin_el_lugar_que_ya_no_esta_el_pedido_se_crea(
