@@ -26,14 +26,16 @@ COMO_ESTABA = (
 # Anota cada llamada (sus argumentos y la clave que le llegó por el ambiente) y contesta como el
 # programa que correría en el contenedor. Con FALLA=<lo que falla>, eso truena: un programa, la
 # lectura de la copia previa, lo que psql restaura, la conexión de Django o migrar. Con PYTHON,
-# además anota la clave que recibe un programa que no es de bash, como docker y uv de verdad.
+# además anota la clave que recibe un programa que no es de bash, como docker y uv de verdad: cada
+# uno lee la suya, y la del otro puede venir ya en el ambiente de quien corre las pruebas.
 _CLAVE_QUE_RECIBE = r"""
 if [[ -n "${PYTHON-}" ]]; then
-  "$PYTHON" -c "import os; e = os.environ.get; print(e('POSTGRES_PASSWORD') or e('PGPASSWORD'))" \
-    < /dev/null > "$BITACORA.clave-$$"
+  "$PYTHON" -c "import os; print(os.environ.get('LA_SUYA'))" < /dev/null > "$BITACORA.clave-$$"
 fi
 """
-DOCKER = r"""
+DOCKER = (
+    _CLAVE_QUE_RECIBE.replace("LA_SUYA", "PGPASSWORD")
+    + r"""
 printf 'docker %s | clave=%s ssl=%s\n' "$*" "${PGPASSWORD-}" "${PGSSLMODE-}" >> "$BITACORA"
 servidor=$(sed -E 's/.*@([a-z.]+).*/\1/' <<< "$*")
 case " $* " in
@@ -50,7 +52,10 @@ case " $* " in
     [[ "${FALLA-}" != psql && ( "${FALLA-}" != restaurar || "$*" != *ON_ERROR_STOP* ) ]] ;;
 esac
 """
-UV = r"""
+)
+UV = (
+    _CLAVE_QUE_RECIBE.replace("LA_SUYA", "POSTGRES_PASSWORD")
+    + r"""
 printf 'uv %s | clave=%s servidor=%s\n' \
   "$*" "${POSTGRES_PASSWORD-}" "${POSTGRES_HOST-}" >> "$BITACORA"
 case "${FALLA-}" in
@@ -58,6 +63,7 @@ case "${FALLA-}" in
   migrar) [[ "$*" != *" migrate "* ]] ;;
 esac
 """
+)
 
 
 @pytest.fixture
@@ -76,7 +82,7 @@ def restaurar(tmp_path):
             resultado = correr_en_bash(
                 GUION,
                 *argumentos,
-                dobles={"docker": _CLAVE_QUE_RECIBE + DOCKER, "uv": _CLAVE_QUE_RECIBE + UV},
+                dobles={"docker": DOCKER, "uv": UV},
                 carpeta=tmp_path / "dobles",
                 entrada="".join(f"{renglon}\n" for renglon in teclea),
                 cwd=RAIZ,
