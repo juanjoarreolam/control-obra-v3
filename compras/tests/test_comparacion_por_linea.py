@@ -27,7 +27,7 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from compras import comparacion_por_linea, cuadre
+from compras import comparacion_por_linea, cuadre, facturas
 from compras.comparacion_por_linea import Marca, Pareja, PorQue
 from compras.models import RenglonDePedido
 from compras.tests.facturas_con_conceptos import EXENTO, Concepto, Escenario, Linea, en_la_app
@@ -1625,3 +1625,208 @@ def test_1_y_30_pedidos_del_mismo_proveedor_con_sus_ligadas_en_las_mismas_consul
     for otro, comparacion in zip(otros, de_los_otros, strict=True):
         assert _lo_que_da(comparacion) == _lo_que_da(comparacion_por_linea.de(otro))
         assert _cifras(_linea(comparacion, 1))[0] == (40, D("400.00"))
+
+
+# Caracterización (ticket #166): el orden de las candidatas, sus veredictos y sus casillas no
+# dependen de las marcas que las casillas cubren. Cada candidata se compara sola contra la ligada
+# BV-1380 («Material varios», en empate entre L3 y L4).
+
+_CANDIDATAS_DE_CADA_MARCA = {
+    # «igual»: el importe elige L1.
+    "BV-1501": (2, [pz("Codo 90", "100", "10.00")]),
+    # «falta»: la descripción elige L2.
+    "BV-1502": (3, [pz("Codo 90 largo", "25", "10.00")]),
+    # «rebasa»: 25 de los 20 tramos de L5, por su SKU.
+    "BV-1503": (4, [tramo("Tubo PVC hidráulico", "25", "150.00", numero="TUB-PVC-4")]),
+    # «precio distinto»: los 30 kg de L6 a $45.00, por su SKU.
+    "BV-1504": (5, [kg("Alambre galvanizado", "30", "45.00", numero="ALR-16")]),
+    # «SKU distinto del número de identificación» y «falta»: L6 por su precio.
+    "BV-1505": (6, [kg("Alambre galvanizado", "10", "42.00", numero="ALR-18")]),
+    # «dos cantidades» e «igual» por el importe: L2.
+    "BV-1506": (7, [CODOS_Y_COPLES]),
+    # «no se puede comparar»: L3, del empate de la ligada.
+    "BV-1507": (8, [tramo("Tubo PVC sanitario", "4", "180.00")]),
+    # Varios conceptos: «igual» en L5, «no está en el pedido» y «rebasa» en L6.
+    "BV-1508": (
+        9,
+        [
+            tramo("Tubo PVC hidráulico", "20", "150.00", numero="TUB-PVC-4"),
+            LLAVE_DE_PASO,
+            kg("Alambre galvanizado", "35", "42.00", numero="ALR-16"),
+        ],
+    ),
+    # No se parece a ninguna línea.
+    "BV-1509": (10, [LLAVE_DE_PASO]),
+    # Se parece por su anticipo y cuenta $0.00.
+    "BV-1510": (11, [anticipo("5000.00")]),
+    # Los mismos $1,000.00 que BV-1501, con un flete que la deja más cerca de la falta.
+    "BV-1511": (12, [pz("Codo 90", "100", "10.00"), servicio("Flete", "800.00")]),
+}
+
+
+def _candidatas_de_cada_marca(e, pe412) -> dict:
+    _ligadas_del_pe412(e, pe412, "BV-1380")
+    return {
+        folio: e.factura(folio, *conceptos, emitida=en_la_app(dia))
+        for folio, (dia, conceptos) in _CANDIDATAS_DE_CADA_MARCA.items()
+    }
+
+
+def _lo_que_se_ve(concepto) -> tuple:
+    """Su veredicto, lo que dice y lo que dice cada casilla; sin casillas, solo lo que dice."""
+    if concepto.casillas is None:
+        return (None, concepto.texto)
+    casillas = concepto.casillas
+    return (
+        casillas.veredicto.name,
+        casillas.texto,
+        *(c.texto for c in (casillas.sku, casillas.cantidad, casillas.precio)),
+    )
+
+
+def test_caracterizacion_del_orden_y_de_lo_que_se_ve_de_las_candidatas(e, pe412):
+    candidatas = _candidatas_de_cada_marca(e, pe412)
+    lista = list(candidatas.values())
+
+    con_la_falta = facturas.en_el_orden_del_pedido(pe412, lista, con_la_falta=True)
+    sin_la_falta = facturas.en_el_orden_del_pedido(pe412, lista, con_la_falta=False)
+    comparaciones = comparacion_por_linea.de_varios([(pe412, [f]) for f in lista], ve_costos=True)
+    se_ve = {
+        f.folio: [_lo_que_se_ve(c) for c in comparacion.factura(f.pk).conceptos]
+        for f, comparacion in zip(lista, comparaciones, strict=True)
+    }
+
+    # Los de BV-1501 y BV-1511 empatan en sus pesos: con la falta, BV-1511 la deja más cerca.
+    assert [f.folio for f in con_la_falta] == [
+        "BV-1508",
+        "BV-1503",
+        "BV-1504",
+        "BV-1511",
+        "BV-1501",
+        "BV-1507",
+        "BV-1506",
+        "BV-1505",
+        "BV-1502",
+        "BV-1510",
+        "BV-1509",
+    ]
+    assert [f.folio for f in sin_la_falta] == [
+        "BV-1508",
+        "BV-1503",
+        "BV-1504",
+        "BV-1501",
+        "BV-1511",
+        "BV-1507",
+        "BV-1506",
+        "BV-1505",
+        "BV-1502",
+        "BV-1510",
+        "BV-1509",
+    ]
+    sin_sku = "el pedido no tiene SKU"
+    no_esta = (None, "no está en el pedido")
+    assert se_ve == {
+        "BV-1501": [
+            (
+                "AZUL",
+                "Coinciden la cantidad y el precio; el pedido no tiene SKU",
+                sin_sku,
+                "lo que queda (100 pz)",
+                "el mismo ($10.00)",
+            )
+        ],
+        "BV-1502": [
+            (
+                "AZUL",
+                "Coincide el precio; el pedido no tiene SKU; la cantidad es parcial",
+                sin_sku,
+                "25 de 50 pz que quedan",
+                "el mismo ($10.00)",
+            )
+        ],
+        "BV-1503": [
+            (
+                "AMBAR",
+                "Coinciden el SKU y el precio: no asegura que sea la misma",
+                "el mismo (tub pvc 4)",
+                "25 y quedan 20 tramo: rebasa por 5",
+                "el mismo ($150.00)",
+            )
+        ],
+        "BV-1504": [
+            (
+                "AMBAR",
+                "Coinciden el SKU y la cantidad: no asegura que sea la misma",
+                "el mismo (ALR-16)",
+                "lo que queda (30 kg)",
+                "$45.00 contra $42.00",
+            )
+        ],
+        "BV-1505": [
+            (
+                "AMBAR",
+                "Solo coincide el precio: no asegura que sea la misma",
+                "ALR-18 contra ALR-16",
+                "10 de 30 kg que quedan",
+                "el mismo ($42.00)",
+            )
+        ],
+        "BV-1506": [
+            (
+                "AZUL",
+                "El pedido no tiene SKU; las cantidades van en otra unidad",
+                sin_sku,
+                "dos cantidades (1 lote contra 50 pz)",
+                "en otra unidad ($500.00 el lote contra $10.00 el pz)",
+            )
+        ],
+        "BV-1507": [
+            (
+                "AZUL",
+                "Coincide el precio; el pedido no tiene SKU; no se sabe cuánto queda",
+                sin_sku,
+                "no se sabe cuánto queda",
+                "el mismo ($180.00)",
+            )
+        ],
+        "BV-1508": [
+            (
+                "VERDE",
+                "Coinciden SKU, cantidad y precio",
+                "el mismo (tub pvc 4)",
+                "lo que queda (20 tramo)",
+                "el mismo ($150.00)",
+            ),
+            no_esta,
+            (
+                "AMBAR",
+                "Coinciden el SKU y el precio: no asegura que sea la misma",
+                "el mismo (ALR-16)",
+                "35 y quedan 30 kg: rebasa por 5",
+                "el mismo ($42.00)",
+            ),
+        ],
+        "BV-1509": [no_esta],
+        "BV-1510": [(None, "anticipo: no se compara por línea")],
+        "BV-1511": [
+            (
+                "AZUL",
+                "Coinciden la cantidad y el precio; el pedido no tiene SKU",
+                sin_sku,
+                "lo que queda (100 pz)",
+                "el mismo ($10.00)",
+            ),
+            no_esta,
+        ],
+    }
+    # Hoy, antes de quitarlas: los datos dan cada una de las siete marcas que cubren las casillas.
+    marcas = {m for c in comparaciones for f in c.facturas for x in f.conceptos for m in x.marcas}
+    assert {
+        Marca.IGUAL,
+        Marca.FALTA,
+        Marca.REBASA,
+        Marca.PRECIO_DISTINTO,
+        Marca.SKU_DISTINTO,
+        Marca.DOS_CANTIDADES,
+        Marca.NO_SE_PUEDE_COMPARAR,
+    } <= marcas
