@@ -20,6 +20,18 @@ $Servicio = 'control-obra-sat'
 $Token = 'token de la app'
 $Tareas = '\control-obra-sat\'  # la carpeta de las dos tareas en el Programador de tareas
 
+# El uv que instala y la huella SHA-256 de su zip, la que Astral publica junto a él en GitHub
+# (uv-x86_64-pc-windows-msvc.zip.sha256). Al cambiar la versión se cambian las dos.
+$VersionUv = '0.12.19'
+$HuellaUv = '6dbb02d79e419522f1c500f0adb1cddcff0cda7d59b0d66ea7f5e3b4a1b2f5f0'
+
+# Las identidades de github.com, las que GitHub publica en https://api.github.com/meta (ssh_keys):
+# el clon solo habla con quien tenga una de ellas.
+$IdentidadesDeGitHub = @(
+    'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl'
+    'github.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg='
+)
+
 function Decir([string] $texto) { Write-Host "  $texto" }
 function Hecho([string] $texto) { Write-Host "  [hecho] $texto" -ForegroundColor Green }
 function Comprobar([string] $texto) { Write-Host "  Para comprobarlo: $texto" -ForegroundColor Cyan }
@@ -188,6 +200,28 @@ function Paso-Carpeta {
     }
 }
 
+# Detiene el paso si el SHA-256 de un archivo bajado no es el que guarda el repo.
+function Exigir-Huella([string] $archivo, [string] $huella) {
+    $suya = (Get-FileHash -LiteralPath $archivo -Algorithm SHA256).Hash
+    if ($suya -ne $huella) {
+        throw "$archivo no es el que se esperaba (su SHA-256 es $suya y debe ser $huella): no lo uso."
+    }
+}
+
+# uv en $carpeta, del zip de su versión en GitHub: se descomprime solo si su huella es $HuellaUv.
+function Instalar-Uv([string] $carpeta) {
+    $zip = Join-Path $env:TEMP "uv-$VersionUv.zip"
+    $ProgressPreference = 'SilentlyContinue'  # con la barra, la descarga tarda mucho más
+    try {
+        Invoke-WebRequest -UseBasicParsing -OutFile $zip `
+            -Uri "https://github.com/astral-sh/uv/releases/download/$VersionUv/uv-x86_64-pc-windows-msvc.zip"
+        Exigir-Huella $zip $HuellaUv
+        Expand-Archive -LiteralPath $zip -DestinationPath $carpeta -Force
+    } finally {
+        Remove-Item -LiteralPath $zip -ErrorAction SilentlyContinue
+    }
+}
+
 # Como la cuenta: su clon de main, uv en su carpeta y las dependencias del script.
 function Paso-Clon {
     if (-not (Get-Command git.exe -ErrorAction SilentlyContinue)) {
@@ -196,8 +230,9 @@ function Paso-Clon {
     $ssh = (Join-Path $env:SystemRoot 'System32\OpenSSH\ssh.exe') -replace '\\', '/'
     $llave = $R.Llave -replace '\\', '/'
     $conocidos = (Join-Path $R.Base 'known_hosts') -replace '\\', '/'
+    [IO.File]::WriteAllLines($conocidos, $IdentidadesDeGitHub)
     $comando = "'$ssh' -i '$llave' -o IdentitiesOnly=yes -o UserKnownHostsFile='$conocidos' " +
-        '-o StrictHostKeyChecking=accept-new'
+        '-o StrictHostKeyChecking=yes'
     if (Test-Path (Join-Path $R.Codigo '.git')) {
         git -C $R.Codigo config core.sshCommand $comando
         Exigir 'git config'
@@ -219,12 +254,10 @@ function Paso-Clon {
     if (Test-Path $R.Uv) {
         Hecho "uv ya estaba en $($R.Uv)."
     } else {
-        $env:UV_INSTALL_DIR = Split-Path $R.Uv
-        $env:UV_NO_MODIFY_PATH = '1'
         # De una versión fija, no el «latest»: la cuenta del script solo corre lo ya revisado.
-        Invoke-RestMethod 'https://astral.sh/uv/0.12.19/install.ps1' | Invoke-Expression
-        if (-not (Test-Path $R.Uv)) { throw "El instalador de uv no dejó $($R.Uv)." }
-        Hecho "Instalé uv en $($R.Uv)."
+        Instalar-Uv (Split-Path $R.Uv)
+        if (-not (Test-Path $R.Uv)) { throw "El zip de uv no traía $($R.Uv)." }
+        Hecho "Instalé uv $VersionUv en $($R.Uv)."
     }
     Push-Location $R.Codigo
     try {

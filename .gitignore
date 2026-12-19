@@ -1,5 +1,10 @@
 # Secretos y rutas locales
 .env
+.env.*
+!.env.example
+# Las e.firmas de las empresas (README.md, «Script de facturas del SAT»)
+*.cer
+*.key
 
 # Worktrees de agentes y configuración local de Claude Code
 .claude/worktrees/
@@ -16,7 +21,9 @@ media/
 
 # Respaldos de Opus y lo que sale de ellos: nunca entran al repo
 *.bak
+*.zip
 *.presupuesto.json.gz
+presupuestos-obras/
 
 # Respaldos de la base (pg_dump): llevan datos reales y nunca entran al repo (docs/respaldos.md)
 *.dump
