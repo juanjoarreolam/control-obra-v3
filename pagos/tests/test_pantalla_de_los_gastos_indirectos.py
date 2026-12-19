@@ -200,7 +200,8 @@ def test_la_obra_del_filtro_llega_elegida_a_la_captura_si_registra_pagos_en_ella
 
     assert obra_de_la_captura(c.c1, c.cumbres) == str(c.cumbres.pk)
     assert obra_de_la_captura(c.c1, c.arboleda) == str(c.arboleda.pk)
-    # Sin filtro no llega ninguna, ni la de Cumbres a C2, que ahí no registra pagos.
+    # Sin filtro no llega ninguna, ni la de Cumbres a C2, que ahí ve los pagos y no los registra.
+    con_rol(c.admin, c.c2, c.cumbres, Accion.VER_PAGOS, Accion.VER_COSTOS)
     assert obra_de_la_captura(c.c1) == ""
     assert obra_de_la_captura(c.c2, c.cumbres) == ""
 

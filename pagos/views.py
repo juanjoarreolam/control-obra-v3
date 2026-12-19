@@ -1,7 +1,10 @@
 """Las pantallas de Pagos, de General. Las abre quien abre Pagos en alguna obra
 (`acceso.PAGOS`); 403 si en ninguna, o si envía algo. Las cuatro llevan los filtros
-`?empresa=<pk>&obra=<pk>`: vacío es todas, `empresa=sin` es «Sin empresa» (`filtro.SIN_EMPRESA`);
-uno que no existe da 404, y una obra que no ve no trae nada.
+`?empresa=<pk>&obra=<pk>`: vacío es todas, `empresa=sin` es «Sin empresa» (`filtro.SIN_EMPRESA`).
+Una obra que el filtro no le ofrece da 404, igual que una que no existe. Una empresa que no le
+ofrece (dejó de tener algo, es de otra obra o no existe: se contesta igual) lleva a la misma
+pantalla sin ese filtro, con el mensaje `SIN_NADA`; el Excel, que no se baja con un filtro distinto
+del pedido, a la pantalla del reporte.
 
     lo_por_pagar -> lo por pagar de sus obras (`pagos.lo_por_pagar`); cada renglón liga a
                     registrar su pago (`Renglon.para_registrar`) en las obras donde el usuario
@@ -56,7 +59,6 @@ from django.views.decorators.http import require_POST
 
 from compras.models import (
     Comprobante,
-    Empresa,
     EstadoDePedido,
     Pedido,
     SituacionDeLaFactura,
@@ -82,6 +84,9 @@ from subcontratos.models import (
     EstimacionDeSubcontrato,
 )
 
+SIN_NADA = "Esa empresa no tiene nada por pagar, pagado ni retenido en tus obras."
+_NO_SE_OFRECE = object()  # la empresa que pide la dirección y el filtro no le ofrece
+
 # Los documentos de lo por pagar, como los nombra la dirección de sus fechas.
 _DOCUMENTOS = {
     "factura": lambda: Comprobante.objects.filter(
@@ -102,6 +107,8 @@ _DOCUMENTOS = {
 def lo_por_pagar(request):
     acceso.PAGOS.exigir_en_alguna(request.user, envia=request.method == "POST")
     empresa, obra = _filtros(request)
+    if empresa is _NO_SE_OFRECE:
+        return _sin_esa_empresa(request, "pagos:lo_por_pagar")
     return render(
         request,
         "pagos/lo_por_pagar.html",
@@ -116,6 +123,8 @@ def lo_por_pagar(request):
 def lo_retenido(request):
     acceso.PAGOS.exigir_en_alguna(request.user, envia=request.method == "POST")
     empresa, obra = _filtros(request)
+    if empresa is _NO_SE_OFRECE:
+        return _sin_esa_empresa(request, "pagos:lo_retenido")
     ven_contratos = de_subcontratos.CONTRATOS.obras_donde_abre(request.user)
     return render(
         request,
@@ -132,6 +141,8 @@ def reporte(request):
     acceso.PAGOS.exigir_en_alguna(request.user, envia=request.method == "POST")
     empresa, obra = _filtros(request)
     tipo, dia = _periodo(request)
+    if empresa is _NO_SE_OFRECE:
+        return _sin_esa_empresa(request, "pagos:reporte")
     liga_al_excel = reverse("pagos:reporte_excel")
     if request.GET:
         liga_al_excel += f"?{request.GET.urlencode()}"
@@ -153,6 +164,8 @@ def reporte_excel(request):
     acceso.PAGOS.exigir_en_alguna(request.user, envia=request.method == "POST")
     empresa, obra = _filtros(request)
     tipo, dia = _periodo(request)
+    if empresa is _NO_SE_OFRECE:
+        return _sin_esa_empresa(request, "pagos:reporte")
     lectura = del_reporte.de(request.user, tipo, dia, empresa=empresa, obra=obra)
     nombre = f"reporte-de-pagos-{tipo}-{lectura.periodo.inicio.isoformat()}.xlsx"
     return descarga(excel.del_reporte(lectura, empresa=empresa, obra=obra), nombre)
@@ -166,7 +179,7 @@ def gastos_indirectos(request):
     rechazo nunca le gana al mensaje."""
     envia = request.method == "POST"
     registra = acceso.GASTOS_INDIRECTOS.exigir_en_alguna(request.user, envia=envia)
-    obra = _elegido(request, "obra", Obra)
+    obra = _elegido(request, "obra", consulta.obras(request.user))
     enviada = _obra_enviada_con_permiso(request) if envia else None
     respuesta = _preguntar(request, enviada)
     if isinstance(respuesta, doble_envio.YaSeEnvio):
@@ -396,12 +409,25 @@ def _mover(request, documento):
 
 
 def _filtros(request) -> tuple:
-    """La empresa (o «Sin empresa») y la obra que pide la dirección; None las que no pide."""
-    if request.GET.get("empresa") == filtro.SIN_EMPRESA.pk:
-        empresa = filtro.SIN_EMPRESA
-    else:
-        empresa = _elegido(request, "empresa", Empresa)
-    return empresa, _elegido(request, "obra", Obra)
+    """La empresa (o «Sin empresa») y la obra que pide la dirección, entre las que ve quien la
+    abre; None las que no pide, y `_NO_SE_OFRECE` la empresa que el filtro no le ofrece. 404 si la
+    obra no es de las suyas."""
+    obra = _elegido(request, "obra", consulta.obras(request.user))
+    pedida = request.GET.get("empresa", "")
+    if not pedida:
+        return None, obra
+    if pedida == filtro.SIN_EMPRESA.pk:
+        return filtro.SIN_EMPRESA, obra
+    empresa = enviados.elegido(consulta.con_algo(request.user), pedida)
+    return (_NO_SE_OFRECE if empresa is None else empresa), obra
+
+
+def _sin_esa_empresa(request, pantalla: str):
+    """A la `pantalla` con los demás filtros y sin la empresa, con el porqué."""
+    messages.warning(request, SIN_NADA)
+    demas = request.GET.copy()
+    del demas["empresa"]
+    return redirect(f"{reverse(pantalla)}?{demas.urlencode()}" if demas else reverse(pantalla))
 
 
 def _periodo(request) -> tuple[del_reporte.Tipo, datetime.date]:
@@ -412,10 +438,9 @@ def _periodo(request) -> tuple[del_reporte.Tipo, datetime.date]:
     dia = request.GET.get("dia")
     if not dia:
         return del_reporte.Tipo(tipo), timezone.localdate()
-    try:
-        return del_reporte.Tipo(tipo), datetime.date.fromisoformat(dia)
-    except ValueError:
-        raise Http404 from None
+    if (leido := enviados.fecha(dia)) is None:
+        raise Http404
+    return del_reporte.Tipo(tipo), leido
 
 
 def _opciones(request, empresa, obra) -> dict:
@@ -428,13 +453,13 @@ def _opciones(request, empresa, obra) -> dict:
     }
 
 
-def _elegido(request, nombre: str, modelo):
-    """El registro de `modelo` que pide `?<nombre>=<pk>`; None si no pide ninguno, y 404 si el
-    pk no se lee o no existe."""
+def _elegido(request, nombre: str, entre):
+    """El registro que pide `?<nombre>=<pk>`; None si no pide ninguno, y 404 si el pk no se lee o
+    no está `entre` los que ve (un QuerySet)."""
     pedido = request.GET.get(nombre, "")
     if not pedido:
         return None
-    elegido = enviados.elegido(modelo.objects, pedido)
+    elegido = enviados.elegido(entre, pedido)
     if elegido is None:
         raise Http404
     return elegido

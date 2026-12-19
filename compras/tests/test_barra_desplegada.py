@@ -273,6 +273,44 @@ def test_debajo_de_las_casillas_dice_por_que_regla_se_emparejo(client, e):
     )
 
 
+@_DONDE
+def test_a_quien_no_ve_costos_la_regla_solo_se_le_dice_si_fue_el_sku(client, e, pares_de):
+    """Las demás reglas, la cantidad también, no se le dicen. BV-2021 cae en la línea 5 por la
+    cantidad: 12 pza a otro precio."""
+    e.factura("BV-2021", en_diciembre(14), Concepto("", "PEGAMENTO", "12", "pza", "250.00"))
+    marcadas = ("BV-2001", "BV-2021")
+
+    de_ines = pares_de(client, e.ines, e, *marcadas)
+
+    for numero, folio in ((4, "BV-2001"), (5, "BV-2021")):
+        par = _par(de_ines, numero, folio)
+        assert elementos(par, "[data-casilla-del-par=cantidad]")  # el par sí sale
+        assert not elementos(par, "[data-casilla-del-par=precio]")
+        assert not elementos(par, "[data-se-emparejo]")
+    assert texto(elemento(_par(de_ines, 1, "BV-2001"), "[data-se-emparejo]")) == (
+        "se emparejó por SKU"
+    )
+    # Control: Tomás, que ve costos, lee las tres.
+    de_tomas = pares_de(client, e.tomas, e, *marcadas)
+    assert [
+        texto(elemento(_par(de_tomas, numero, folio), "[data-se-emparejo]"))
+        for numero, folio in ((1, "BV-2001"), (4, "BV-2001"), (5, "BV-2021"))
+    ] == ["se emparejó por SKU", "se emparejó por precio", "se emparejó por cantidad"]
+
+
+def test_a_quien_no_ve_costos_el_concepto_sin_desglose_no_dice_que_lo_es(client, e):
+    de_ines = _pares(client, e.ines, e, "BV-2013", folio="PE-98")
+    de_tomas = _pares(client, e.tomas, e, "BV-2013", folio="PE-98")
+
+    for numero in (1, 2):
+        assert texto(elemento(_par(de_ines, numero, "BV-2013"), "[data-sin-casillas]")) == (
+            "emparejado con una línea del pedido"
+        )
+        assert texto(elemento(_par(de_tomas, numero, "BV-2013"), "[data-sin-casillas]")) == (
+            "en el concepto sin desglose"
+        )
+
+
 def test_el_codo_de_bv2005_dice_iva_a_otra_tasa(client, e):
     pares = _pares(client, e.tomas, e, *CINCO)
 

@@ -21,6 +21,7 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
+from cfdi import estatus
 from compras import empresas, facturas, proveedores, token_del_script
 from compras.models import Comprobante, EstadoDePedido, Pedido, SituacionDeLaFactura, TokenDelScript
 from compras.tests.cfdis import (
@@ -653,6 +654,41 @@ def test_el_complemento_de_pago_nombra_por_su_folio_las_que_ve_y_por_su_uuid_las
 
     html = _ver(client, g.irene, g.alfa, pestana="egresos_y_pagos")
     assert _relaciona(html, "P9") == ["B203", "A102"]
+
+
+# «En el cuadre»: de qué pedido resta un egreso lo lee quien abre los pedidos de su obra.
+
+
+def _en_el_cuadre(client, quien, g, folio: str) -> str:
+    html = _ver(client, quien, g.alfa, pestana="egresos_y_pagos")
+    (renglon,) = [
+        r for r in elementos(html, "[data-egreso-o-pago]") if _egresos_y_pagos(r) == [folio]
+    ]
+    return _texto(elemento(renglon, "[data-en-el-cuadre]"))
+
+
+def test_el_egreso_de_un_pedido_de_otra_obra_no_dice_cual_ni_si_le_resta(client, g):
+    # E6 acredita la A102, que pasa al ALF-4, de Casa Pino. Lucía los ve por el ALF-1.
+    e6 = _subir(g.irene, E6=_egreso("E6", CEMENTOS, ALFA, "300.00", "48.00", 6, (102,)))["E6"]
+    _pedido(g.irene, g.casa, g.cementos, g.alfa, 5, PRECIO)  # por él, Mateo también ve E6
+    # Mateo, en Torre Norte, edita pedidos sin ver costos: abre el ALF-1.
+    for quien in (g.lucia, g.mateo):
+        assert _en_el_cuadre(client, quien, g, "E6") == "Resta del pedido ALF-1"
+    _ligada_al_alf_4(g)
+
+    assert _en_el_cuadre(client, g.lucia, g, "E6") == "De un pedido de otra obra"
+    # Control: Mateo, que liga en Casa Pino, e Irene, que abre todos en «Pedidos por facturar».
+    for quien in (g.mateo, g.irene):
+        assert _en_el_cuadre(client, quien, g, "E6") == "Resta del pedido ALF-4"
+    # E7, que también acredita una sin ligar, no es de ningún pedido: se dice como a todos.
+    assert _en_el_cuadre(client, g.lucia, g, "E7") == "No resta de ningún pedido"
+
+    Comprobante.objects.filter(pk=e6.pk).update(estado=estatus.CANCELADO)
+
+    assert _en_el_cuadre(client, g.lucia, g, "E6") == "De un pedido de otra obra"
+    assert _en_el_cuadre(client, g.mateo, g, "E6") == (  # control
+        "Del pedido ALF-4 · no resta: está cancelado"
+    )
 
 
 # Los pedidos que se proponen siguen siendo los de las obras donde liga quien mira.
