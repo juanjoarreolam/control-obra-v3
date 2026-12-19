@@ -9,6 +9,7 @@ import pytest
 from django.urls import reverse
 
 from pagos.tests.casos_de_contratos import AHORA, Base, Contratos
+from subcontratos import contratos
 from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
@@ -62,6 +63,23 @@ def test_cada_renglon_de_un_contrato_dice_su_documento_contrato_contratista_empr
             f"Estimación de subcontrato 1 {D1} {EL_20_OCT} $1,500.00 Mover fechas",
         ]
     )
+
+
+def test_la_estimacion_a_999_dias_el_tope_sale_con_su_vencimiento(client, c):
+    """Los días de crédito de un contrato con contratista van de 0 a 999; con el tope, su
+    estimación sale en Pagos con su vencimiento."""
+    otro = c.otro("C-2", iva="16")
+    contratos.cambiar_empresa_y_dias(c.control, otro, empresa=c.robledo, dias_de_credito=999)
+    with pytest.raises(contratos.ContratoRechazado, match="de 0 a 999"):
+        contratos.cambiar_empresa_y_dias(c.control, otro, empresa=c.robledo, dias_de_credito=1000)
+    otro.refresh_from_db()
+    # La estimación, hecha directo en la base, con los días que le tocan al autorizarla.
+    suya = c._estimacion(otro, 1, importe="200", iva="32", liquido="232")
+    type(suya).objects.filter(pk=suya.pk).update(dias_de_credito=otro.dias_de_credito)
+
+    (renglon,) = [r for r in _renglones(_abrir(client, c.contabilidad)) if "$232.00" in r]
+    assert "C-2 Subcontrato Eléctricos Sur" in renglon
+    assert "15 Jul 2029 15 Jul 2029" in renglon  # el 20 oct 2026 más 999 días
 
 
 def test_el_renglon_de_d1_dice_sin_empresa_y_los_de_c1_robledo(client, c):

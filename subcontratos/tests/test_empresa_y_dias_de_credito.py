@@ -14,9 +14,11 @@ from decimal import Decimal as D
 from html import unescape
 
 import pytest
+from django.db import IntegrityError, transaction
 from django.urls import reverse
 from django.utils import timezone
 
+from compras.models import Empresa
 from cuentas.models import Cambio, Rol
 from obras.asignaciones import asignar_rol
 from obras.tests.utiles import asignar, crear_obra
@@ -30,6 +32,7 @@ from subcontratos.models import (
 from subcontratos.tests.utiles import (
     CIMA,
     ROBLEDO,
+    autorizada_a_mano,
     autorizado,
     con_alcance,
     contratista,
@@ -56,6 +59,11 @@ def obra():
 @pytest.fixture
 def cumbres():
     return crear_obra("Cumbres")
+
+
+@pytest.fixture
+def norte():
+    return Empresa.objects.create(nombre="Desarrollos Norte", clave="CN", rfc="DNO010101AB1")
 
 
 @pytest.fixture
@@ -104,10 +112,18 @@ def test_el_destajo_con_cero_dias_queda_de_contado(obra, control):
         ({"dias_de_credito": -1}, "días de crédito"),
         ({"dias_de_credito": D("7.5")}, "días de crédito"),
         ({"dias_de_credito": 7.5}, "días de crédito"),
+        ({"dias_de_credito": 1000}, "de 0 a 999"),
     ],
-    ids=["sin-empresa", "sin-dias", "dias-negativos", "dias-con-decimales", "dias-flotantes"],
+    ids=[
+        "sin-empresa",
+        "sin-dias",
+        "dias-negativos",
+        "dias-con-decimales",
+        "dias-flotantes",
+        "dias-de-mas",
+    ],
 )
-def test_sin_empresa_o_sin_dias_enteros_de_cero_o_mas_se_rechaza_y_no_se_crea_nada(
+def test_sin_empresa_o_sin_dias_enteros_de_0_a_999_se_rechaza_y_no_se_crea_nada(
     obra, control, datos, rechazo
 ):
     datos = {"empresa": empresa(ROBLEDO), **datos}
@@ -287,8 +303,20 @@ def test_control_de_obra_no_cambia_los_dias_en_cumbres_donde_solo_ve_y_en_arbole
     assert _como_queda(de_arboleda)[1:] == (empresa(ROBLEDO), 15)
 
 
-@pytest.mark.parametrize("dias", [-1, D("7.5"), None])
-def test_los_dias_del_cambio_son_un_entero_de_cero_o_mas(obra, control, dias):
+def test_el_contrato_lleva_hasta_999_dias_de_credito_en_el_alta_y_al_cambiarlos(
+    obra, control, norte
+):
+    nuevo = _alta(obra, control, empresa=empresa(ROBLEDO), dias_de_credito=999)
+    cambiado = contrato(obra, control, ELECTRICOS, empresa=empresa(ROBLEDO), dias_de_credito=30)
+
+    contratos.cambiar_empresa_y_dias(control, cambiado, empresa=norte, dias_de_credito=999)
+
+    assert _como_queda(nuevo)[1:] == (empresa(ROBLEDO), 999)
+    assert _como_queda(cambiado)[1:] == (norte, 999)
+
+
+@pytest.mark.parametrize("dias", [-1, D("7.5"), None, 1000, 20261218])
+def test_los_dias_del_cambio_son_un_entero_de_0_a_999(obra, control, dias):
     elegido = contrato(obra, control, ELECTRICOS, empresa=empresa(ROBLEDO), dias_de_credito=30)
 
     with pytest.raises(contratos.ContratoRechazado, match="días de crédito"):
@@ -297,6 +325,20 @@ def test_los_dias_del_cambio_son_un_entero_de_cero_o_mas(obra, control, dias):
         )
 
     assert _como_queda(elegido)[1:] == (empresa(ROBLEDO), 30)
+
+
+def test_la_base_guarda_de_0_a_999_dias_en_el_contrato_y_en_su_estimacion(obra, control):
+    elegido = contrato(obra, control, ELECTRICOS, empresa=empresa(ROBLEDO), dias_de_credito=30)
+    estimacion = autorizada_a_mano(elegido, control, 1, "1160.00")
+
+    for uno in (elegido, estimacion):
+        filas = type(uno).objects.filter(pk=uno.pk)
+        for dias in (0, 999):
+            filas.update(dias_de_credito=dias)
+            assert filas.get().dias_de_credito == dias
+        with pytest.raises(IntegrityError, match="de_0_a_999"), transaction.atomic():
+            filas.update(dias_de_credito=1000)
+        assert filas.get().dias_de_credito == 999
 
 
 @pytest.fixture
@@ -411,6 +453,40 @@ def test_el_alta_en_pantalla_sin_empresa_o_sin_dias_no_crea_nada(client, obra, c
 
     assert respuesta.status_code == 200
     assert not ContratoConContratista.objects.exists()
+
+
+def _campo_de_los_dias(html) -> tuple[str, str]:
+    """El campo de los días de crédito y lo que dice de ellos."""
+    return (
+        elemento(html, "#id_dias_de_credito"),
+        texto(elemento(html, "#id_dias_de_credito_error")),
+    )
+
+
+def test_el_campo_de_los_dias_de_credito_rechaza_1000_en_el_alta_y_al_cambiarlos(
+    client, obra, control, norte
+):
+    elegido = contrato(obra, control, ELECTRICOS, empresa=empresa(ROBLEDO), dias_de_credito=30)
+    client.force_login(control)
+    envios = (
+        (_url("contratos", obra.pk), _alta_en_pantalla(empresa=norte.pk)),
+        (_url("empresa", elegido.pk), {"empresa": norte.pk}),
+    )
+
+    for url, datos in envios:
+        respuesta = client.post(url, {**datos, "dias_de_credito": "1000"})
+
+        assert respuesta.status_code == 200
+        campo, error = _campo_de_los_dias(respuesta.text)
+        assert 'max="999"' in campo
+        assert "999" in error
+
+    assert ContratoConContratista.objects.get() == elegido
+    assert _como_queda(elegido)[1:] == (empresa(ROBLEDO), 30)
+    # Control: con 999 los dos se guardan.
+    for url, datos in envios:
+        assert client.post(url, {**datos, "dias_de_credito": "999"}).status_code == 302
+    assert [c.dias_de_credito for c in ContratoConContratista.objects.all()] == [999, 999]
 
 
 def _propuestas(html) -> dict:
