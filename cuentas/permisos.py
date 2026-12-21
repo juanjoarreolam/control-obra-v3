@@ -6,6 +6,7 @@
     filtrar(usuario, accion, consulta, campo="obra", sin_obra=False)
                                               -> la consulta, solo en las obras permitidas
     quienes_tienen(acciones, obra, excepto=None) -> [usuario], los activos con alguno en la obra
+    titulares_del_rol(rol)                    -> [usuario], los activos con el rol en alguna obra
 
 Toda vista, plantilla o consulta que dependa de quién es el usuario pregunta aquí; nada fuera de
 este módulo lee roles ni asignaciones. Las reglas fijas viven aquí y no se pueden configurar:
@@ -17,7 +18,8 @@ este módulo lee roles ni asignaciones. Las reglas fijas viven aquí y no se pue
 `cuentas` no conoce el modelo `Obra` (es la capa más baja): la obra llega como instancia o como
 id, y las asignaciones (usuario, rol, obra) las dan las fuentes que `obras` registra al arrancar
 con `registrar_fuente_de_asignaciones` (los roles de un usuario) y `registrar_fuente_de_candidatos`
-(para `quienes_tienen`, los de todos los usuarios activos con rol en una obra).
+(para `quienes_tienen`, los de todos los usuarios activos con rol en una obra) y
+`registrar_fuente_de_titulares` (para `titulares_del_rol`).
 
 Cuándo se leen los roles asignados (spec #702):
 
@@ -64,8 +66,12 @@ FuenteDeAsignaciones = Callable[[object], Iterable[Asignacion]]
 # algún rol en ella o en todas, con todos sus roles asignados (en cualquier obra).
 FuenteDeCandidatos = Callable[[object, object], Iterable[tuple[object, list[Asignacion]]]]
 
+# De un rol: los usuarios activos que lo tienen en alguna obra o en todas.
+FuenteDeTitulares = Callable[[object], Iterable[object]]
+
 _fuente: FuenteDeAsignaciones | None = None
 _fuente_de_candidatos: FuenteDeCandidatos | None = None
+_fuente_de_titulares: FuenteDeTitulares | None = None
 
 # Lo leído en el ámbito en curso: los roles asignados de cada usuario, por su pk. None: fuera de
 # un ámbito. Un `ContextVar` y no un global: cada hilo del servidor atiende su petición.
@@ -85,6 +91,13 @@ def registrar_fuente_de_candidatos(fuente: FuenteDeCandidatos) -> None:
     rol en una obra, con sus roles, para `quienes_tienen`."""
     global _fuente_de_candidatos
     _fuente_de_candidatos = fuente
+
+
+def registrar_fuente_de_titulares(fuente: FuenteDeTitulares) -> None:
+    """La llama `obras` al arrancar, junto a las otras dos: de dónde salen los usuarios que tienen
+    un rol, para `titulares_del_rol`."""
+    global _fuente_de_titulares
+    _fuente_de_titulares = fuente
 
 
 @contextmanager
@@ -206,6 +219,14 @@ def quienes_tienen(acciones: Iterable[Accion], obra, *, excepto=None) -> list:
         if any(_obras_de(asignaciones, accion) & {None, obra_id} for accion in acciones):
             quienes.append(usuario)
     return sorted(quienes, key=lambda usuario: usuario.pk)
+
+
+def titulares_del_rol(rol) -> list:
+    """Los usuarios activos que tienen `rol` en alguna obra o en todas, por su pk. Lo pregunta
+    `cuentas.roles` antes de quitarle permisos a un rol: siempre lee de la fuente."""
+    if _fuente_de_titulares is None:
+        raise ImproperlyConfigured("Ninguna app registró la fuente de titulares de un rol.")
+    return list(_fuente_de_titulares(rol))
 
 
 def _obras_con_el_permiso(usuario, accion: Accion) -> set[int | None]:

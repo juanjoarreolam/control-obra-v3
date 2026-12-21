@@ -162,8 +162,9 @@ class Asignacion(models.Model):
 
 
 class Aviso(models.Model):
-    """Algo que alguien debe saber en una obra (un rechazo, un saldo rebasado…), o fuera de una (sin
-    obra: a dirección, que alguien restableció una contraseña o dio Dirección en todas las obras).
+    """Algo que alguien debe saber en una obra (un rechazo, un saldo rebasado…), o fuera de una
+    (sin obra: a dirección, que alguien restableció una contraseña, dio o quitó un rol en todas las
+    obras, dio de baja a quien tenía Dirección o le agregó una autorización a un rol).
 
     Se emite y se lee con `obras.avisos`; cada destinatario lo recibe en su bandeja
     (`AvisoRecibido`), con su propia marca de leído. Uno con asunto reemplaza, en la bandeja de

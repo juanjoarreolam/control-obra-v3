@@ -3,12 +3,18 @@
 Son las fuentes que `cuentas.permisos` consulta (se registran en `ObrasConfig.ready`): los roles
 de un usuario (`asignaciones_de`) y los de quienes tienen rol en una obra (`candidatos_en`).
 
+Y la de quienes tienen un rol (`titulares_de`), para que `cuentas.roles` sepa si un superusuario o
+un usuario staff lo tiene antes de quitarle permisos.
+
 También sabe quién tiene el rol Dirección (`con_direccion`), reconocido por su clave como en
-`cuentas.permisos` (ADR 0002), para avisarle: cuando alguien recibe Dirección
-(`asignar_rol`), cuando se restablece la contraseña de alguien con rol
-(`avisar_del_restablecimiento`, conectada a `cuentas.usuarios.contrasena_restablecida`) y cuando
-cambia el umbral de una obra (`obras.parametros`). Nada se impide: el aviso deja enterados a
-quienes autorizan, nunca a quien lo hizo.
+`cuentas.permisos` (ADR 0002), para avisarle: cuando alguien recibe Dirección u otro rol que
+autoriza algo (`asignar_rol`), cuando a alguien le quitan Dirección (`quitar_rol`), cuando se
+restablece la contraseña de alguien con rol (`avisar_del_restablecimiento`), cuando dan de baja a
+quien tiene Dirección (`avisar_de_la_baja`), cuando a un rol que alguien tiene se le agrega una
+autorización (`avisar_de_las_autorizaciones`) y cuando cambia el umbral de una obra
+(`obras.parametros`). Los tres receptores se conectan en `ObrasConfig.ready` a las señales de
+`cuentas.usuarios` y `cuentas.roles`. Nada se impide: el aviso deja enterados a quienes
+autorizan, nunca a quien lo hizo.
 """
 
 from itertools import groupby
@@ -19,7 +25,7 @@ from django.db import transaction
 from django.db.models import Q
 
 from cuentas import historial, usuarios
-from cuentas.acciones import DIRECCION
+from cuentas.acciones import AUTORIZACIONES, DIRECCION, Accion
 from cuentas.permisos import Asignacion as AsignacionVista
 from obras import avisos
 from obras.models import Asignacion, Obra
@@ -55,6 +61,15 @@ def candidatos_en(obra, excepto=None) -> list[tuple[object, list[AsignacionVista
     ]
 
 
+def titulares_de(rol) -> list:
+    """Los usuarios activos con `rol` en cualquier obra o en todas, por su pk: la fuente de
+    `cuentas.permisos.titulares_del_rol`."""
+    asignaciones = Asignacion.objects.filter(rol=rol, usuario__is_active=True)
+    return list(
+        get_user_model().objects.filter(pk__in=asignaciones.values("usuario")).order_by("pk")
+    )
+
+
 def con_direccion(obras=None) -> list:
     """Los usuarios activos con el rol Dirección (clave `direccion`) en alguna de `obras`
     (instancias o ids) o en todas las obras; con `obras` None, en cualquiera. Por su pk."""
@@ -71,12 +86,12 @@ def asignar_rol(quien, usuario, rol, obra: Obra | None = None) -> Asignacion:
     """Da a `usuario` el rol `rol` en `obra` (o en todas si es None). Si ya lo tenía, no cambia. Se
     rechaza si `quien` no puede cambiar a `usuario` (`cuentas.usuarios`).
 
-    Dar Dirección, también a sí mismo, avisa a quienes ya la tenían en esa obra o en todas (si se
-    da en todas, a quienes la tenían en cualquiera), sin montos ni enlace; si falla el aviso, no
-    queda la asignación."""
+    Dar Dirección u otro rol que autoriza algo (`AUTORIZACIONES`), también a sí mismo, avisa a
+    quienes ya tenían Dirección en esa obra o en todas (si se da en todas, a quienes la tenían en
+    cualquiera), sin montos ni enlace; si falla el aviso, no queda la asignación."""
     usuarios.exigir_que_puede_cambiar(quien, usuario)
-    # Antes de darla: los que ya la tenían.
-    ya_la_tenian = con_direccion(None if obra is None else [obra]) if rol.clave == DIRECCION else []
+    # Antes de darlo: los que ya tenían Dirección.
+    ya_la_tenian = con_direccion(_obras(obra)) if _autoriza(rol) else []
     asignacion, creada = Asignacion.objects.get_or_create(usuario=usuario, rol=rol, obra=obra)
     if creada:
         historial.registrar(
@@ -88,7 +103,7 @@ def asignar_rol(quien, usuario, rol, obra: Obra | None = None) -> Asignacion:
         if ya_la_tenian:
             avisos.avisar(
                 obra,
-                f"{quien} dio a {usuario} el rol Dirección en {_donde(obra)}.",
+                f"{quien} dio a {usuario} el rol {rol} en {_donde(obra)}.",
                 a=ya_la_tenian,
                 de=quien,
             )
@@ -106,11 +121,50 @@ def avisar_del_restablecimiento(sender, *, quien, usuario, **kwargs) -> None:
     avisos.avisar(None, f"{quien} restableció la contraseña de {usuario}.", a=a, de=quien)
 
 
+def avisar_de_la_baja(sender, *, quien, usuario, **kwargs) -> None:
+    """Receptor de `cuentas.usuarios.dado_de_baja`: si `usuario` tenía Dirección, avisa, sin
+    obra, a quienes la siguen teniendo en esas obras o en todas (si la tenía en todas, a todos los
+    de Dirección), nunca a `quien`. `usuario` ya no cuenta: está dado de baja."""
+    obras = set(
+        Asignacion.objects.filter(usuario=usuario, rol__clave=DIRECCION).values_list(
+            "obra_id", flat=True
+        )
+    )
+    if not obras:
+        return
+    a = con_direccion(None if None in obras else obras)
+    avisos.avisar(
+        None, f"{quien} dio de baja a {usuario}, que tenía el rol Dirección.", a=a, de=quien
+    )
+
+
+def avisar_de_las_autorizaciones(sender, *, quien, rol, agregadas, **kwargs) -> None:
+    """Receptor de `cuentas.roles.autorizaciones_agregadas`: avisa, sin obra, a quienes tienen
+    Dirección en las obras donde algún usuario activo tiene `rol` (si alguno lo tiene en todas, a
+    todos los de Dirección), nunca a `quien`. Si nadie activo lo tiene, nada."""
+    obras = set(
+        Asignacion.objects.filter(rol=rol, usuario__is_active=True).values_list(
+            "obra_id", flat=True
+        )
+    )
+    if not obras:
+        return
+    etiquetas = ", ".join(Accion(permiso).label for permiso in agregadas)
+    a = con_direccion(None if None in obras else obras)
+    avisos.avisar(None, f"{quien} agregó al rol {rol}: {etiquetas}.", a=a, de=quien)
+
+
 @transaction.atomic
 def quitar_rol(quien, asignacion: Asignacion) -> None:
-    """Le quita a su usuario el rol de `asignacion`, con la misma regla que `asignar_rol`."""
+    """Le quita a su usuario el rol de `asignacion`, con la misma regla que `asignar_rol`.
+
+    Quitar Dirección avisa a quienes la tenían antes del cambio en esa obra o en todas (si se
+    quita en todas, a quienes la tenían en cualquiera), también a quien la pierde (lo ve si le
+    queda otro rol), nunca a `quien`; si falla el aviso, no se quita."""
     usuario, rol, obra = asignacion.usuario, asignacion.rol, asignacion.obra
     usuarios.exigir_que_puede_cambiar(quien, usuario)
+    # Antes de quitarla: los que la tenían, con quien la pierde.
+    la_tenian = con_direccion(_obras(obra)) if rol.clave == DIRECCION else []
     asignacion.delete()
     historial.registrar(
         quien,
@@ -118,6 +172,13 @@ def quitar_rol(quien, asignacion: Asignacion) -> None:
         usuario=usuario,
         detalle={"rol": rol.nombre, "obra": obra.nombre if obra else None},
     )
+    if la_tenian:
+        avisos.avisar(
+            obra,
+            f"{quien} quitó a {usuario} el rol {rol} en {_donde(obra)}.",
+            a=la_tenian,
+            de=quien,
+        )
 
 
 class RolesEnUnaObra(NamedTuple):
@@ -148,6 +209,17 @@ def por_obra(asignaciones) -> list[RolesEnUnaObra]:
         RolesEnUnaObra(obra, sorted(grupos[obra and obra.pk], key=lambda a: a.rol.nombre))
         for obra in obras
     ]
+
+
+def _autoriza(rol) -> bool:
+    """¿Da `rol` alguna autorización? Dirección, por su clave, o cualquiera con un permiso de
+    `AUTORIZACIONES` (pedidos, ajustes o contratos con contratistas)."""
+    return rol.clave == DIRECCION or any(p in AUTORIZACIONES for p in rol.permisos)
+
+
+def _obras(obra: Obra | None) -> list[Obra] | None:
+    """Las obras de `con_direccion` para un rol dado o quitado en `obra`: None, en todas."""
+    return None if obra is None else [obra]
 
 
 def _donde(obra: Obra | None) -> str:
