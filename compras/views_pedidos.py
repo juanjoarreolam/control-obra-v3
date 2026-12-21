@@ -161,7 +161,7 @@ def nuevo_pedido(request, obra_pk):
             if pedido.estado == EstadoDePedido.EMITIDO:
                 messages.success(request, f"Pedido {pedido.folio} emitido.")
             else:
-                messages.success(request, _quedo_por_autorizar(pedido, obra))
+                messages.success(request, _quedo_por_autorizar(pedido))
             return redirect("compras:pedido", pk=pedido.pk)
     if envia and (ya := _si_ya_se_creo(request, obra)):
         return ya
@@ -182,17 +182,23 @@ def nuevo_pedido(request, obra_pk):
             "recientes": recientes,
             "valor_para_el_umbral": valor,
             "cuenta_distinto": valor != form.total_con_iva(),
-            "rebasa_el_umbral": valor + recientes.suma > obra.umbral_de_autorizacion,
+            "rebasa_el_umbral": umbral.medir(
+                valor, recientes.suma, obra.umbral_de_autorizacion
+            ).rebasa,
         }
     return render(request, "compras/nuevo_pedido.html", contexto)
 
 
-def _quedo_por_autorizar(pedido: Pedido, obra: Obra) -> str:
+def _quedo_por_autorizar(pedido: Pedido) -> str:
     """El mensaje de un pedido nuevo por autorizar: si rebasó el umbral solo por sumarle los
-    pedidos recientes a su proveedor, lo dice (sin montos: lo lee también quien no ve costos)."""
-    if pedido.recientes_para_el_umbral and (
-        pedido.valor_para_el_umbral <= obra.umbral_de_autorizacion
-    ):
+    pedidos recientes a su proveedor, lo dice (sin montos: lo lee también quien no ve costos). La
+    medida es la de `pedidos.crear`: lo que guardó y el umbral de la obra que tomó al medirlo."""
+    medida = umbral.medir(
+        pedido.valor_para_el_umbral,
+        pedido.recientes_para_el_umbral,
+        pedido.obra.umbral_de_autorizacion,
+    )
+    if medida.por_la_suma:
         return (
             "Con los otros pedidos a este proveedor de los últimos 7 días, el pedido rebasa el "
             "umbral de la obra: quedó por autorizar."

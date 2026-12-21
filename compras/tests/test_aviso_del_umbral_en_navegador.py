@@ -61,16 +61,17 @@ def test_el_aviso_sigue_al_total_y_pide_el_motivo_sobre_el_umbral(navegador):
 
 
 def test_con_iva_de_0_el_total_baja_y_el_aviso_sigue_con_el_16(navegador):
-    """El umbral cuenta el IVA a 16 % (ADR 0036). 6 bultos a $8,620.69 son $60,000.00 con IVA de
-    16 %: al ponerles IVA de 0 % el total baja a $51,724.14, pero para el umbral siguen contando
-    $60,000.00. Con 5 bultos cuentan $50,000.00, el umbral justo: el aviso se apaga."""
+    """El umbral cuenta el IVA a 16 % (ADR 0036). 15 bultos a $3,315.65 son $57,692.31 con IVA de
+    16 %: al ponerles IVA de 0 % el total baja a $49,734.75, bajo el umbral, pero para el umbral
+    siguen contando $57,692.31: el aviso sigue y el motivo sigue obligatorio. Con 13 bultos cuentan
+    $50,000.00, el umbral justo: el aviso se apaga."""
     g = arboleda()
     g.obra.umbral_de_autorizacion = D("50000.00")
     g.obra.save()
     constructora_robledo()
     cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
-    requisitar(g, (g.muros(1), "MAT-CEM", "6"))
-    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(g.insumo("MAT-CEM"), D("8620.69"))])
+    requisitar(g, (g.muros(1), "MAT-CEM", "15"))
+    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(g.insumo("MAT-CEM"), D("3315.65"))])
     (renglon,) = RenglonDeRequisicion.objects.all()
     ruta = reverse("compras:nuevo_pedido", args=[g.obra.pk]) + f"?proveedor={cemex.pk}"
     pagina = abrir(navegador, g.compras, ruta, LAPTOP)
@@ -82,20 +83,20 @@ def test_con_iva_de_0_el_total_baja_y_el_aviso_sigue_con_el_16(navegador):
     campo = pagina.locator(f"input[name={cantidad_en_el_pedido_nuevo(renglon)}]")
     iva = pagina.locator(f"select[name=iva-{clave_en_el_pedido_nuevo(renglon.insumo)}]")
 
-    expect(total).to_have_text("$60,000.00")
+    expect(total).to_have_text("$57,692.31")
     expect(aviso).to_be_visible()
     expect(con_que_cuenta).to_be_hidden()
 
     iva.select_option("0")
 
-    expect(total).to_have_text("$51,724.14")
+    expect(total).to_have_text("$49,734.75")
     expect(aviso).to_be_visible()
     expect(con_que_cuenta).to_have_text(
-        "Para el umbral cuenta $60,000.00, con IVA de 16 % y sin restar ajustes."
+        "Para el umbral cuenta $57,692.31, con IVA de 16 % y sin restar ajustes."
     )
     assert motivo.evaluate("campo => campo.required")
 
-    campo.fill("5")
+    campo.fill("13")
 
     expect(total).to_have_text("$43,103.45")
     expect(aviso).to_be_hidden()

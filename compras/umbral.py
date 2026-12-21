@@ -3,6 +3,7 @@
     valor(pedido) -> Decimal          # lo que el pedido cuenta para el umbral
     a_16(importes) -> Decimal         # importes sin IVA al centavo, con IVA de 16 % cada uno
     recientes(obra, proveedor, hoy, excepto=None) -> Recientes   # .pedidos, .suma
+    medir(suyo, recientes, tope) -> Medida   # .rebasa, .por_la_suma
     DIAS                              # los días naturales que se suman: hoy y los 6 anteriores
 
 **Lo que cuenta un pedido** (`valor`) es lo mayor entre lo que sigue pedido con IVA de 16 % por
@@ -23,9 +24,10 @@ app, desde las 00:00 de hoy - 6. Cuentan los por autorizar, los emitidos (tambi�
 autorizados) y los cerrados (`PEDIDOS_VIGENTES`); los rechazados y los cancelados, no. Lo calcula
 `recientes` en Python con los renglones precargados: son pocos pedidos.
 
-Rebasa si lo suyo más lo de los recientes pasa del umbral; igual, no. `pedidos.crear` lo decide una
-vez, al crearlo, y guarda las dos cifras y cuáles pedidos se sumaron: no se reevalúa al pasar los
-días, al cancelar uno de los sumados ni al cambiar el umbral.
+Rebasa si lo suyo más lo de los recientes pasa del umbral; igual, no (`medir`: la regla vive solo
+ahí, y la usan `pedidos.crear` y el aviso del pedido nuevo; static/js/total-del-pedido.js la sigue
+en vivo). `pedidos.crear` lo decide una vez, al crearlo, y guarda las dos cifras y cuáles pedidos se
+sumaron: no se reevalúa al pasar los días, al cancelar uno de los sumados ni al cambiar el umbral.
 """
 
 import datetime
@@ -60,6 +62,20 @@ class Recientes:
 
     pedidos: list[Pedido]
     suma: Decimal
+
+
+@dataclass(frozen=True)
+class Medida:
+    """Cómo queda lo que cuenta un pedido, con lo de sus recientes, frente al umbral de su obra."""
+
+    rebasa: bool
+    por_la_suma: bool  # rebasa con los recientes, y solo no lo haría
+
+
+def medir(suyo: Decimal, recientes: Decimal, tope: Decimal) -> Medida:
+    """Lo que cuenta el pedido (`suyo`) más lo de sus recientes contra el umbral `tope`: rebasa si
+    pasa de él; igual, no."""
+    return Medida(rebasa=suyo + recientes > tope, por_la_suma=suyo <= tope < suyo + recientes)
 
 
 def recientes(obra, proveedor, hoy: datetime.date, excepto: Pedido | None = None) -> Recientes:

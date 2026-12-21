@@ -289,7 +289,8 @@ def crear(
     `doble_envio.YaSeEnvio`, y si el token es de otro formulario, `doble_envio.Caduco`, sin crear
     nada. `motivo_de_autorizacion`: por qué rebasa el umbral; sobre él, sin motivo (o de solo
     espacios) se rechaza (`SinMotivo`) y no queda nada; bajo él, no se guarda. El token se aparta
-    antes que nada, como siempre: el doble envío no cambia."""
+    antes que nada, como siempre: el doble envío no cambia. Contesta el pedido con su obra como la
+    leyó con su candado al medirlo: su umbral es el de la medida."""
     # Lo primero: el pedido aún no existe, así que no hay documento que bloquear antes.
     doble_envio.apartar(token, formulario_nuevo(obra), quien)
     _validar(obra, renglones)
@@ -339,7 +340,9 @@ def crear(
         if not pedido.motivo_de_autorizacion:
             raise SinMotivo(SIN_MOTIVO_POR_LA_SUMA if medida.por_la_suma else SIN_MOTIVO)
         pedido.save(update_fields=["motivo_de_autorizacion"])
-        por_la_suma = " junto con otros pedidos recientes a este proveedor" * medida.por_la_suma
+        por_la_suma = (
+            " junto con otros pedidos recientes a este proveedor" if medida.por_la_suma else ""
+        )
         avisos.avisar(
             obra,
             f"Hay un pedido a {proveedor} por autorizar (de {quien}): rebasa el umbral de la obra"
@@ -365,15 +368,7 @@ SIN_MOTIVO_POR_LA_SUMA = (
 )
 
 
-@dataclass(frozen=True)
-class _Medida:
-    """Cómo se midió un pedido nuevo contra el umbral de su obra (`_medir_contra_el_umbral`)."""
-
-    rebasa: bool
-    por_la_suma: bool  # rebasa con los recientes, y solo no lo haría
-
-
-def _medir_contra_el_umbral(pedido: Pedido) -> _Medida:
+def _medir_contra_el_umbral(pedido: Pedido) -> umbral.Medida:
     """Mide el pedido recién armado contra el umbral de su obra (`compras.umbral`, ADR 0036): lo
     que cuenta él más lo que cuentan los demás pedidos de la obra al mismo proveedor de los últimos
     7 días. Toma la obra, solo su fila y con `FOR NO KEY UPDATE` (no frena las altas con llave a
@@ -381,8 +376,10 @@ def _medir_contra_el_umbral(pedido: Pedido) -> _Medida:
     empresa y la firma; con ella tomada relee el umbral y suma: dos pedidos a la vez en la obra se
     forman en fila y el segundo ve al primero, y un cambio del umbral a la vez también espera. No
     toma al proveedor: un pedido nuevo no espera a la subida de sus facturas. Con la obra tomada no
-    se llama a la red. Guarda en el pedido las dos cifras y cuáles se sumaron, se emita o no."""
+    se llama a la red. Guarda en el pedido las dos cifras y cuáles se sumaron, se emita o no, y le
+    deja la obra tomada: `pedido.obra.umbral_de_autorizacion` es el umbral con que se midió."""
     tomada = Obra.objects.select_for_update(no_key=True, of=("self",)).get(pk=pedido.obra_id)
+    pedido.obra = tomada
     tope = tomada.umbral_de_autorizacion
     suyo = umbral.valor(pedido)
     otros = umbral.recientes(tomada, pedido.proveedor, timezone.localdate(), excepto=pedido)
@@ -390,7 +387,7 @@ def _medir_contra_el_umbral(pedido: Pedido) -> _Medida:
     pedido.recientes_para_el_umbral = otros.suma
     pedido.save(update_fields=["valor_para_el_umbral", "recientes_para_el_umbral"])
     pedido.sumados_al_umbral.set(otros.pedidos)
-    return _Medida(rebasa=suyo + otros.suma > tope, por_la_suma=suyo <= tope < suyo + otros.suma)
+    return umbral.medir(suyo, otros.suma, tope)
 
 
 def _recordar_los_skus(proveedor: Proveedor, renglones: list[Renglon]) -> None:
