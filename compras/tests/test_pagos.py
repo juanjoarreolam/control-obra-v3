@@ -21,12 +21,13 @@ from compras import (
     requisiciones,
 )
 from compras.cotizaciones import Precio
-from compras.models import EstadoDePedido, Pago, Pedido
+from compras.models import EstadoDePedido, Pedido
 from compras.tests.utiles import MOTIVO_DE_AUTORIZACION, arboleda
 from cuentas.acciones import Accion
 from cuentas.models import Rol
 from obras.asignaciones import asignar_rol
 from obras.tests.utiles import asignar, con_rol, crear_administrador, crear_usuario
+from tests.pagos_por_factura import transferencia
 
 pytestmark = pytest.mark.django_db
 
@@ -81,7 +82,13 @@ def test_contabilidad_paga_en_parcialidades_antes_de_recibir_y_baja_el_saldo_por
     assert pagos.pagado(pedido) == D("378.60")
     assert pagos.saldo_por_pagar(pedido) == D("300.00")
     assert [
-        (p.fecha, p.monto, p.referencia, p.folio_de_factura, p.registrado_por)
+        (
+            p.transferencia.fecha,
+            p.monto,
+            p.transferencia.referencia,
+            p.folio_de_factura,
+            p.transferencia.registrado_por,
+        )
         for p in pagos.de(pedido)
     ] == [
         (HOY, D("300"), "SPEI 123", "", contabilidad),
@@ -255,13 +262,7 @@ def test_si_ya_se_pago_mas_de_lo_que_quedo_pedido_el_saldo_queda_a_favor(contabi
 
 def test_un_centavo_a_favor_tambien_se_dice_con_palabras(contabilidad, pedido):
     # Se pagó un centavo de más por fuera del servicio, que no lo deja.
-    Pago.objects.create(
-        pedido=pedido,
-        fecha=HOY,
-        monto=D("678.61"),
-        referencia="SPEI 1",
-        registrado_por=contabilidad,
-    )
+    transferencia(contabilidad, (pedido, "678.61"), fecha=HOY, referencia="SPEI 1")
     assert pagos.saldo_por_pagar(pedido) == D("-0.01")
 
     with pytest.raises(pagos.PagoRechazado) as rechazo:

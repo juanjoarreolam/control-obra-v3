@@ -291,7 +291,10 @@ def test_el_token_de_los_pagos_de_un_pedido_caduco(client, time_machine):
 
     assert CADUCO in _en_la_captura(respuesta)
     assert _gastos(c.arboleda) == []
-    assert sorted(c.ca1.pagos.values_list("monto", flat=True)) == [D("100.00"), D("1000.00")]
+    assert sorted(c.ca1.pagos_sin_factura.values_list("monto", flat=True)) == [
+        D("100.00"),
+        D("1000.00"),
+    ]
     # Control: con su propio token, la captura sí entra.
     assert _en_la_lista(_enviada(client, _abierta(client, c.c1, c.arboleda)), c.arboleda) == [
         CAPTURADA

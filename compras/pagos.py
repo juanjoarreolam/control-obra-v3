@@ -1,11 +1,12 @@
 """Pagos de pedidos: contabilidad registra lo que pagó, en parcialidades y aun antes de recibir.
 
-    registrar(quien, pedido, *, fecha, monto, referencia, folio_de_factura="", token=None) -> Pago
+    registrar(quien, pedido, *, fecha, monto, referencia, folio_de_factura="", token=None)
+        -> RenglonDeTransferencia   # una transferencia de un renglón sin factura del pedido
     formulario(pedido) -> doble_envio.Formulario   # los pagos del pedido, para el doble envío
     OTRO_PAGO                            # el resto del mensaje de su segundo envío (también el de
                                          # los pagos de un contrato)
-    de(pedido) -> [Pago]
-    pagado(pedido) -> Decimal
+    de(pedido) -> [RenglonDeTransferencia]   # sus pagos sin factura, con su transferencia
+    pagado(pedido) -> Decimal            # lo de sus pagos sin factura
     pagado_en_la_obra(obra, al) -> Decimal   # de todos sus pedidos, con fecha hasta `al`
     saldo_por_pagar(pedido) -> Decimal   # su por pagar (`compras.por_pagar`); negativo: a favor
     admite_pagos(pedido) -> bool         # emitido (con folio) y vigente
@@ -25,6 +26,11 @@ El saldo por pagar no se guarda: es lo por pagar del pedido (`compras.por_pagar`
 sus facturas más lo por facturar, menos lo pagado, y es el tope de un pago (ADR 0029). Lo pagado
 de más queda a favor. Un pedido cancelado regresa todo y desliga sus facturas: ya no se debe, y lo
 pagado queda a favor. Sin validación de CFDI.
+
+El pago a un proveedor se guarda como una transferencia (`Transferencia`) con sus renglones
+(`RenglonDeTransferencia`), cada uno de una factura o de un pedido sin factura. Desde la página
+de pagos del pedido se registra una transferencia de un solo renglón sin factura de ese pedido, y
+lo pagado de un pedido es lo de sus pagos sin factura.
 
 El formulario de los pagos de un pedido lleva el token del registro común de formularios ya
 enviados (`cuentas.doble_envio`, ADR 0032): `registrar` lo aparta con el pedido ya bloqueado, y
@@ -46,7 +52,7 @@ from django.db.models import Q, Sum
 from django.utils import timezone
 
 from compras import pedidos, por_pagar
-from compras.models import PEDIDOS_VIGENTES, Pago, Pedido
+from compras.models import PEDIDOS_VIGENTES, Pedido, RenglonDeTransferencia, Transferencia
 from cuentas import doble_envio
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
@@ -134,10 +140,11 @@ def registrar(
     referencia: str,
     folio_de_factura: str = "",
     token=None,
-) -> Pago:
+) -> RenglonDeTransferencia:
     """Contabilidad (o quien tenga `REGISTRAR_PAGOS` en la obra) registra un pago (con IVA) del
-    pedido, sin pasarse de su saldo por pagar (`saldo_por_pagar`). La fecha es la del pago: hoy o
-    antes.
+    pedido, sin pasarse de su saldo por pagar (`saldo_por_pagar`): una transferencia de la empresa
+    del pedido a su proveedor, con un solo renglón, sin factura, de ese pedido, que lleva el folio
+    de factura capturado como texto. Da ese renglón. La fecha es la del pago: hoy o antes.
 
     Bloquea solo el pedido (`pedidos.bloquear`), no la obra: dos pagos del mismo pedido se
     forman en fila y el segundo relee el saldo, mientras se siguen creando pedidos de la obra.
@@ -163,13 +170,19 @@ def registrar(
                 str(pedido), saldo, ve_costos=puede(quien, Accion.VER_COSTOS, pedido.obra)
             )
         )
-    return Pago.objects.create(
-        pedido=pedido,
+    transferencia = Transferencia.objects.create(
+        empresa_id=pedido.empresa_id,
+        proveedor_id=pedido.proveedor_id,
         fecha=fecha,
         monto=monto,
         referencia=referencia,
-        folio_de_factura=(folio_de_factura or "").strip(),
         registrado_por=quien,
+    )
+    return RenglonDeTransferencia.objects.create(
+        transferencia=transferencia,
+        pedido=pedido,
+        monto=monto,
+        folio_de_factura=(folio_de_factura or "").strip(),
     )
 
 
@@ -184,18 +197,27 @@ def admite_pagos(pedido: Pedido) -> bool:
     return pedido.numero is not None and pedido.estado in PEDIDOS_VIGENTES
 
 
-def de(pedido: Pedido) -> list[Pago]:
-    return list(pedido.pagos.select_related("registrado_por"))
+def de(pedido: Pedido) -> list[RenglonDeTransferencia]:
+    """Sus pagos sin factura, por la fecha de su transferencia, cada uno con ella."""
+    return list(
+        pedido.pagos_sin_factura.select_related("transferencia__registrado_por").order_by(
+            "transferencia__fecha", "transferencia", "pk"
+        )
+    )
 
 
 def pagado(pedido: Pedido) -> Decimal:
-    return pedido.pagos.aggregate(suma=Sum("monto"))["suma"] or CERO
+    """Lo de sus pagos sin factura."""
+    return pedido.pagos_sin_factura.aggregate(suma=Sum("monto"))["suma"] or CERO
 
 
 def pagado_en_la_obra(obra, al) -> Decimal:
-    """Lo pagado (con IVA) de los pedidos de la obra con fecha de pago a más tardar `al`."""
+    """Lo pagado (con IVA) sin factura a los pedidos de la obra, de transferencias con fecha a más
+    tardar `al`."""
     return (
-        Pago.objects.filter(pedido__obra=obra, fecha__lte=al).aggregate(suma=Sum("monto"))["suma"]
+        RenglonDeTransferencia.objects.filter(
+            pedido__obra=obra, transferencia__fecha__lte=al
+        ).aggregate(suma=Sum("monto"))["suma"]
         or CERO
     )
 
@@ -210,7 +232,7 @@ def cuenta(obra) -> list[Cuenta]:
     tengan pagos: su saldo queda a favor), del más reciente al más antiguo."""
     elegidos = list(
         Pedido.objects.filter(obra=obra, numero__isnull=False)
-        .filter(Q(estado__in=PEDIDOS_VIGENTES) | Q(pagos__isnull=False))
+        .filter(Q(estado__in=PEDIDOS_VIGENTES) | Q(pagos_sin_factura__isnull=False))
         .distinct()
         .select_related("proveedor", "empresa")
         .prefetch_related("renglones")

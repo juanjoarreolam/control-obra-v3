@@ -152,7 +152,7 @@ def test_el_rechazo_con_saldo_a_favor_lo_dice_con_palabras_como_la_cuenta(
     assert texto(elemento(respuesta.text, "[data-cuenta-del-pedido]")).endswith(
         "Saldo a favor $226.20"
     )
-    assert [p.referencia for p in pagos.de(pedido)] == ["SPEI 1"]
+    assert [p.transferencia.referencia for p in pagos.de(pedido)] == ["SPEI 1"]
 
 
 def test_un_pedido_cancelado_ya_no_admite_pagos_en_la_pantalla(client, g, contabilidad, pedido):

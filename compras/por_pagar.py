@@ -74,9 +74,9 @@ from compras.models import (
     PEDIDOS_VIGENTES,
     CfdiRelacionado,
     Comprobante,
-    Pago,
     Pedido,
     RenglonDePedido,
+    RenglonDeTransferencia,
     SituacionDeLaFactura,
     TipoDeComprobante,
 )
@@ -257,7 +257,7 @@ def _sin_egresos():
     importe_con_iva = F("subtotal") - F("descuento") + F("trasladados")
     por_facturar = Greatest(_lo_que_sigue_pedido() - _de_sus_facturas(importe_con_iva), Value(CERO))
     pagado = (
-        Pago.objects.filter(pedido=OuterRef("pk"))
+        RenglonDeTransferencia.objects.filter(pedido=OuterRef("pk"))
         .values("pedido")
         .annotate(suma=Sum("monto"))
         .values("suma")
