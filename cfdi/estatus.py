@@ -3,6 +3,7 @@
     Pregunta(rfc_emisor, rfc_receptor, total, uuid, sello)  # lo que se pregunta de un CFDI
     consultar(preguntas, *, por_consulta, en_total) -> [Estatus | None]  # SatOcupado
     usar(sat) -> anterior                                   # en pruebas, el doble
+    liberar_los_lugares()                                   # en pruebas, todos libres otra vez
 
 Se le pregunta con la expresión del QR de la representación impresa (Anexo 20, rubro I.D) y
 responde cinco textos (`Estatus`), que se guardan tal como llegan: el SAT no documenta todos sus
@@ -83,6 +84,13 @@ LUGARES = 2
 _lugares = threading.BoundedSemaphore(LUGARES)
 
 
+def liberar_los_lugares() -> None:
+    """Deja libres los `LUGARES`, como al arrancar el proceso. Es para las pruebas (fixture
+    `sat_en_memoria`): una que se cortó con una consulta detenida no se los quita a la siguiente."""
+    global _lugares
+    _lugares = threading.BoundedSemaphore(LUGARES)
+
+
 class SatOcupado(Exception):
     """Ya hay `LUGARES` consultas esperando al SAT: esta no se hizo."""
 
@@ -146,12 +154,13 @@ def consultar(
     sin ocupar ninguno."""
     if not preguntas:
         return []
-    if not _lugares.acquire(blocking=False):
+    lugares = _lugares  # suelta el lugar donde lo tomó, aunque entretanto se liberen todos
+    if not lugares.acquire(blocking=False):
         raise SatOcupado
     try:
         return _consultar(preguntas, por_consulta, en_total)
     finally:
-        _lugares.release()
+        lugares.release()
 
 
 def _consultar(

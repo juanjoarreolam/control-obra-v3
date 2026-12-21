@@ -210,3 +210,29 @@ def test_sin_preguntas_no_ocupa_lugar_aunque_el_sat_este_ocupado(sat_en_memoria)
         _consultar(_pregunta(TERCERO))
     sat_en_memoria.soltar()
     primera.resultado(), segunda.resultado()
+
+
+def test_liberar_los_lugares_deja_entrar_a_otras_dos_y_las_que_esperaban_sueltan_los_suyos(
+    sat_en_memoria,
+):
+    """Lo que hace la fixture al empezar cada prueba: dos consultas que se quedaron detenidas no
+    le dejan el SAT ocupado a la siguiente, y al terminar no le quitan los lugares nuevos."""
+    viejas = _detenidas(sat_en_memoria, [_pregunta()], [_pregunta(OTRO)])
+    with pytest.raises(estatus.SatOcupado):  # control: sin liberarlos, no hay lugar
+        _consultar(_pregunta(TERCERO))
+
+    estatus.liberar_los_lugares()
+
+    nuevas = [hilos.en_otro_hilo(lambda u=u: _consultar(_pregunta(u))) for u in (TERCERO, "D" * 36)]
+    assert sat_en_memoria.esperar_en_curso(4)
+    with pytest.raises(estatus.SatOcupado):  # los nuevos también son dos
+        _consultar(_pregunta("E" * 36))
+    sat_en_memoria.soltar()
+    assert [len(h.resultado()) for h in (*viejas, *nuevas)] == [1, 1, 1, 1]
+    sat_en_memoria.detener()
+    otras = [hilos.en_otro_hilo(lambda u=u: _consultar(_pregunta(u))) for u in (UUID, OTRO)]
+    assert sat_en_memoria.esperar_en_curso(2)
+    with pytest.raises(estatus.SatOcupado):  # ni uno de más: las viejas soltaron los suyos
+        _consultar(_pregunta(TERCERO))
+    sat_en_memoria.soltar()
+    assert [len(h.resultado()) for h in otras] == [1, 1]

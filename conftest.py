@@ -57,15 +57,13 @@ def sat_en_memoria():
     """La consulta de estatus del SAT como un doble (`cfdi.memoria.SatEnMemoria`), en todas las
     pruebas: ninguna toca el SAT. Responde «Vigente» a todo, salvo lo que la prueba le pida. Cada
     prueba empieza con todos los lugares del SAT libres (`estatus.LUGARES`): una que se cortó con
-    una consulta detenida no se los quita a la siguiente."""
-    import threading
-
+    una consulta detenida no se los quita a la siguiente (`estatus.liberar_los_lugares`)."""
     from cfdi import estatus
     from cfdi.memoria import SatEnMemoria
 
     doble = SatEnMemoria()
     anterior = estatus.usar(doble)
-    estatus._lugares = threading.BoundedSemaphore(estatus.LUGARES)
+    estatus.liberar_los_lugares()
     yield doble
     doble.soltar()
     estatus.usar(anterior)
