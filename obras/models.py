@@ -148,15 +148,24 @@ class Asignacion(models.Model):
 
 
 class Aviso(models.Model):
-    """Algo que alguien debe saber en una obra (un rechazo, un saldo rebasado…).
+    """Algo que alguien debe saber en una obra (un rechazo, un saldo rebasado…), o fuera de una (sin
+    obra: a dirección, que alguien restableció una contraseña o dio Dirección en todas las obras).
 
     Se emite y se lee con `obras.avisos`; cada destinatario lo recibe en su bandeja
     (`AvisoRecibido`), con su propia marca de leído. Uno con asunto reemplaza, en la bandeja de
     cada destinatario, al anterior de la obra con ese asunto que aún no leyó. Una emisión puede
     crear dos: uno con enlace, para quienes abren su pantalla, y el mismo sin él, para los demás.
+    El que no es de una obra no lleva enlace ni asunto, y lo ve quien tenga algún rol.
     """
 
-    obra = models.ForeignKey(Obra, on_delete=models.PROTECT, related_name="avisos")
+    obra = models.ForeignKey(
+        Obra,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="avisos",
+        help_text="Vacía: no es de una obra.",
+    )
     texto = models.TextField()
     enlace = models.CharField(
         max_length=300, blank=True, help_text="Ruta de la app a la que lleva el aviso."

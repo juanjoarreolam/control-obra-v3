@@ -1,0 +1,282 @@
+"""Los avisos a dirección (ADR 0002): nada se impide, pero tres hechos dejan un aviso, sin montos y
+sin enlace, a los usuarios activos con el rol Dirección, y nunca a quien lo hizo.
+
+1. Dar Dirección, a otro o a sí mismo: a quienes ya la tenían en esa obra o en todas (si se da en
+   todas, a quienes la tenían en cualquiera). Solo si la asignación es nueva.
+2. Restablecer la contraseña de alguien con algún rol: a quienes tienen Dirección en alguna obra
+   donde esa persona tiene rol (en todas, si ella tiene uno en todas), también a ella si la tiene.
+3. Cambiar la cifra del umbral de una obra: a quienes tienen Dirección en esa obra o en todas.
+
+El caso base: Iván es administrador sin rol; Marta tiene Dirección en todas las obras; Luis,
+Dirección solo en Torre Norte; Pablo, Residente solo en Lomas; Ana no tiene roles. Empieza sin
+avisos."""
+
+from decimal import Decimal
+
+import pytest
+from django.urls import reverse
+
+from cuentas import usuarios
+from cuentas.acciones import Accion
+from cuentas.models import Cambio, Rol
+from obras import avisos, parametros
+from obras.asignaciones import asignar_rol, quitar_rol
+from obras.models import Asignacion, Aviso, AvisoRecibido
+from obras.tests.utiles import asignar, crear_administrador, crear_obra, crear_usuario
+from tests.elementos import elemento, elementos, texto
+
+pytestmark = pytest.mark.django_db
+
+TEMPORAL = "temporal-de-obra-41"
+
+
+class Mundo:
+    pass
+
+
+@pytest.fixture
+def m():
+    m = Mundo()
+    crear_administrador("soporte")  # quien arma el caso base, para que Iván no lo haga
+    m.torre_norte = crear_obra("Torre Norte", umbral_de_autorizacion=Decimal("50000.00"))
+    m.lomas = crear_obra("Lomas", umbral_de_autorizacion=Decimal("30000.00"))
+    m.marta, m.luis, m.pablo, m.ana = (crear_usuario(n) for n in ("marta", "luis", "pablo", "ana"))
+    asignar(m.marta, "direccion")
+    asignar(m.luis, "direccion", m.torre_norte)
+    asignar(m.pablo, "residente", m.lomas)
+    m.ivan = crear_administrador("ivan")
+    m.direccion = Rol.objects.get(clave="direccion")
+    AvisoRecibido.objects.all().delete()
+    Aviso.objects.all().delete()
+    return m
+
+
+def textos(usuario) -> list[str]:
+    return [recibido.aviso.texto for recibido in avisos.bandeja(usuario)]
+
+
+def recibidos_por(usuario) -> list[str]:
+    """Lo que le llegó, lo vea o no en su bandeja."""
+    recibidos = AvisoRecibido.objects.filter(usuario=usuario)
+    return list(recibidos.values_list("aviso__texto", flat=True))
+
+
+def renglones() -> int:
+    return Cambio.objects.count()
+
+
+# --- 1. Dar Dirección ---------------------------------------------------------------------------
+
+
+def test_ivan_se_da_direccion_en_torre_norte_y_lo_saben_marta_y_luis(m):
+    antes = renglones()
+
+    asignar_rol(m.ivan, m.ivan, m.direccion, m.torre_norte)
+
+    aviso = "ivan dio a ivan el rol Dirección en Torre Norte."
+    assert textos(m.marta) == [aviso]
+    assert textos(m.luis) == [aviso]
+    assert recibidos_por(m.ivan) == []
+    assert Aviso.objects.get().obra == m.torre_norte
+    assert Aviso.objects.get().enlace == ""
+    assert renglones() == antes + 1
+
+
+def test_ivan_se_da_direccion_en_lomas_y_luis_no_lo_sabe(m):
+    asignar_rol(m.ivan, m.ivan, m.direccion, m.lomas)
+
+    assert textos(m.marta) == ["ivan dio a ivan el rol Dirección en Lomas."]
+    assert recibidos_por(m.luis) == []
+
+
+def test_ivan_se_da_direccion_en_todas_y_la_bandeja_dice_general(client, m):
+    asignar_rol(m.ivan, m.ivan, m.direccion)
+
+    aviso = "ivan dio a ivan el rol Dirección en todas las obras."
+    assert textos(m.marta) == [aviso]
+    assert textos(m.luis) == [aviso]
+    assert Aviso.objects.get().obra is None
+    client.force_login(m.luis)
+    (renglon,) = elementos(client.get(reverse("obras:avisos")).text, "[data-aviso-recibido]")
+    assert texto(elemento(renglon, "[data-obra-del-aviso]")) == "General"
+    assert texto(elemento(renglon, "[data-texto-del-aviso]")) == aviso
+
+
+def test_ivan_le_da_direccion_a_pablo_una_sola_vez(m):
+    asignar_rol(m.ivan, m.pablo, m.direccion, m.lomas)
+
+    assert textos(m.marta) == ["ivan dio a pablo el rol Dirección en Lomas."]
+    assert recibidos_por(m.pablo) == []
+    assert recibidos_por(m.luis) == []
+
+    antes = (Aviso.objects.count(), renglones())
+    asignar_rol(m.ivan, m.pablo, m.direccion, m.lomas)
+
+    assert (Aviso.objects.count(), renglones()) == antes
+
+
+def test_dar_otro_rol_no_avisa(m):
+    antes = renglones()
+
+    asignar_rol(m.ivan, m.pablo, Rol.objects.get(clave="almacenista"), m.lomas)
+
+    assert Aviso.objects.count() == 0
+    assert renglones() == antes + 1
+
+
+# --- 2. Restablecer la contraseña ---------------------------------------------------------------
+
+
+def test_restablecer_a_pablo_lo_saben_quienes_tienen_direccion_en_lomas(m):
+    usuarios.restablecer_contrasena(m.ivan, m.pablo, TEMPORAL)
+
+    aviso = "ivan restableció la contraseña de pablo."
+    assert textos(m.marta) == [aviso]
+    assert recibidos_por(m.luis) == []
+    assert recibidos_por(m.pablo) == []
+    assert Aviso.objects.get().obra is None
+
+
+def test_restablecer_a_quien_tiene_rol_en_todas_lo_sabe_toda_la_direccion(m):
+    asignar(m.pablo, "residente")
+    AvisoRecibido.objects.all().delete()
+
+    usuarios.restablecer_contrasena(m.ivan, m.pablo, TEMPORAL)
+
+    aviso = "ivan restableció la contraseña de pablo."
+    assert textos(m.marta) == [aviso]
+    assert textos(m.luis) == [aviso]
+
+
+def test_restablecer_a_marta_lo_sabe_ella_y_no_ivan(m):
+    usuarios.restablecer_contrasena(m.ivan, m.marta, TEMPORAL)
+
+    aviso = "ivan restableció la contraseña de marta."
+    assert textos(m.marta) == [aviso]
+    assert textos(m.luis) == [aviso]
+    assert recibidos_por(m.ivan) == []
+
+
+def test_restablecer_a_ana_sin_roles_no_avisa(m):
+    antes = renglones()
+
+    usuarios.restablecer_contrasena(m.ivan, m.ana, TEMPORAL)
+
+    assert Aviso.objects.count() == 0
+    assert renglones() == antes + 1  # control: sí se restableció
+
+
+# --- 3. Cambiar el umbral -----------------------------------------------------------------------
+
+
+def _cambiar(m, obra, *, nombre=None, umbral=None):
+    parametros.cambiar(
+        m.ivan,
+        obra,
+        nombre=nombre or obra.nombre,
+        fecha_de_corte=obra.fecha_de_corte,
+        umbral_de_autorizacion=umbral if umbral is not None else obra.umbral_de_autorizacion,
+    )
+
+
+def test_cambiar_el_umbral_de_torre_norte_lo_saben_marta_y_luis_sin_cifras(m):
+    _cambiar(m, m.torre_norte, umbral=Decimal("80000.00"))
+
+    aviso = "ivan cambió el umbral de autorización de «Torre Norte»."
+    assert textos(m.marta) == [aviso]
+    assert textos(m.luis) == [aviso]
+    assert "50" not in aviso and "80" not in aviso
+    assert Aviso.objects.get().obra == m.torre_norte
+
+
+def test_cambiar_el_umbral_de_lomas_no_lo_sabe_luis(m):
+    _cambiar(m, m.lomas, umbral=Decimal("45000.00"))
+
+    assert textos(m.marta) == ["ivan cambió el umbral de autorización de «Lomas»."]
+    assert recibidos_por(m.luis) == []
+
+
+def test_cambiar_solo_el_nombre_no_avisa(m):
+    antes = renglones()
+
+    _cambiar(m, m.torre_norte, nombre="Torre Norte II")
+
+    assert Aviso.objects.count() == 0
+    assert renglones() == antes + 1
+
+
+# --- La bandeja de los avisos sin obra ----------------------------------------------------------
+
+
+def test_quien_pierde_todos_sus_roles_deja_de_ver_los_avisos_sin_obra(m):
+    asignar(m.pablo, "residente")
+    usuarios.restablecer_contrasena(m.ivan, m.pablo, TEMPORAL)
+    aviso = "ivan restableció la contraseña de pablo."
+    assert aviso in textos(m.luis)
+
+    quitar_rol(m.ivan, Asignacion.objects.get(usuario=m.luis))
+
+    assert textos(m.luis) == []
+    assert aviso in textos(m.marta)  # control
+
+
+# --- Si el aviso falla, nada cambia -------------------------------------------------------------
+
+
+@pytest.fixture
+def aviso_que_falla(monkeypatch):
+    def falla(*args, **kwargs):
+        raise RuntimeError("el aviso no se pudo guardar")
+
+    monkeypatch.setattr(avisos, "avisar", falla)
+
+
+def test_si_el_aviso_falla_no_queda_la_asignacion(m, aviso_que_falla):
+    antes = renglones()
+
+    with pytest.raises(RuntimeError):
+        asignar_rol(m.ivan, m.ivan, m.direccion, m.torre_norte)
+
+    assert not Asignacion.objects.filter(usuario=m.ivan).exists()
+    assert renglones() == antes
+
+
+def test_si_el_aviso_falla_no_queda_la_contrasena_nueva(m, aviso_que_falla):
+    with pytest.raises(RuntimeError):
+        usuarios.restablecer_contrasena(m.ivan, m.pablo, TEMPORAL)
+
+    m.pablo.refresh_from_db()
+    assert not m.pablo.check_password(TEMPORAL)
+    assert not m.pablo.debe_cambiar_contrasena
+
+
+def test_si_el_aviso_falla_no_queda_el_umbral(m, aviso_que_falla):
+    with pytest.raises(RuntimeError):
+        _cambiar(m, m.torre_norte, umbral=Decimal("80000.00"))
+
+    m.torre_norte.refresh_from_db()
+    assert m.torre_norte.umbral_de_autorizacion == Decimal("50000.00")
+
+
+# --- Un aviso sin obra va solo a usuarios concretos ---------------------------------------------
+
+
+def test_un_aviso_sin_obra_no_se_manda_a_quienes_puedan_ni_con_enlace(m):
+    with pytest.raises(ValueError):
+        avisos.avisar(None, "x", a_quienes_puedan=[Accion.VER_COSTOS])
+    with pytest.raises(ValueError):
+        avisos.avisar(None, "x", a=[m.marta], enlace="/x/", abre=lambda usuario, obra: True)
+    assert Aviso.objects.count() == 0
+    # Control: a usuarios concretos, sí.
+    assert avisos.avisar(None, "x", a=[m.marta]) is not None
+    assert textos(m.marta) == ["x"]
+
+
+def test_los_usuarios_de_baja_no_reciben_el_aviso(m):
+    m.luis.is_active = False
+    m.luis.save()
+
+    _cambiar(m, m.torre_norte, umbral=Decimal("80000.00"))
+
+    assert recibidos_por(m.luis) == []
+    assert len(textos(m.marta)) == 1  # control

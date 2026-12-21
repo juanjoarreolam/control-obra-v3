@@ -1233,7 +1233,12 @@ de sus destinatarios; la barra muestra cuántos hay sin leer. Destinatarios: usu
 (`a=[...]`) o quienes pueden ciertas acciones en la obra al emitirlo
 (`a_quienes_puedan=[Accion...]`); quien lo causó (`de=`) no se lo manda a sí mismo. El texto no
 lleva montos. La liga (`enlace=`) llega solo a quien abre su pantalla, según la pregunta del
-emisor (`abre=`, del module de acceso de su app); los demás reciben el aviso sin ella.
+emisor (`abre=`, del module de acceso de su app); los demás reciben el aviso sin ella. Un aviso
+puede no ser de una obra (`obra=None`): va solo a usuarios concretos, sin enlace ni asunto, lo ve
+quien tenga algún rol y la bandeja dice «General» en su obra. Así avisa a dirección
+`obras.asignaciones` (`con_direccion`: quién tiene Dirección en unas obras o en cualquiera) cuando
+alguien recibe Dirección, cuando se restablece la contraseña de alguien con rol y, con
+`obras.parametros`, cuando cambia el umbral de una obra.
 
 ```python
 avisos.avisar(

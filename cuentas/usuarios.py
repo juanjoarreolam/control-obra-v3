@@ -9,8 +9,14 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
+from django.dispatch import Signal
 
 from cuentas import historial
+
+# Se envía dentro de la transacción de `restablecer_contrasena`, con `quien` y `usuario`: `obras` la
+# conecta al arrancar para avisar a dirección (`cuentas` no conoce las obras). Con `send` y no
+# `send_robust`: si el aviso falla, la contraseña no cambia.
+contrasena_restablecida = Signal()
 
 CAMPOS_EDITABLES = (
     "first_name",
@@ -81,6 +87,7 @@ def restablecer_contrasena(quien, usuario, temporal: str) -> None:
     usuario.debe_cambiar_contrasena = True
     usuario.save(update_fields=["password", "debe_cambiar_contrasena"])
     historial.registrar(quien, f"Restableció la contraseña de {usuario.username}.", usuario=usuario)
+    contrasena_restablecida.send(sender=restablecer_contrasena, quien=quien, usuario=usuario)
 
 
 def _bloquear_con_los_administradores(usuario):
