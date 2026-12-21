@@ -66,6 +66,22 @@ def test_responde_vigente_cancelado_o_no_encontrado_y_solo_el_cancelado_lo_esta(
     ]
 
 
+def test_no_encontrado_con_el_codigo_601_o_el_602_y_ningun_otro_estado_lo_es(sat_en_memoria):
+    con_601 = replace(NO_ENCONTRADO, codigo_estatus="N - 601: La expresión impresa no es válida.")
+    sat_en_memoria.responder(OTRO, con_601)
+    sat_en_memoria.responder(TERCERO, replace(VIGENTE, estado="Expirado"))
+    sat_en_memoria.responder("D" * 36, NO_ENCONTRADO)  # el 602
+
+    respuestas = _consultar(_pregunta(), _pregunta(OTRO), _pregunta(TERCERO), _pregunta("D" * 36))
+
+    assert [(r.estado, r.no_encontrado) for r in respuestas] == [
+        ("Vigente", False),
+        ("No Encontrado", True),
+        ("Expirado", False),
+        ("No Encontrado", True),
+    ]
+
+
 def test_sin_respuesta_del_sat_esa_queda_en_none_y_las_demas_siguen(sat_en_memoria):
     sat_en_memoria.sin_respuesta.add(OTRO)
 

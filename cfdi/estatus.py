@@ -6,7 +6,9 @@
 
 Se le pregunta con la expresión del QR de la representación impresa (Anexo 20, rubro I.D) y
 responde cinco textos (`Estatus`), que se guardan tal como llegan: el SAT no documenta todos sus
-valores. De ellos solo se deriva si está cancelado y si el emisor está en la lista del 69-B.
+valores. De ellos solo se deriva si está cancelado, si el SAT no lo encuentra (`No Encontrado`,
+con el código que traiga: 601, 602…) y si el emisor está en la lista del 69-B. Cualquier otro
+estado («Expirado», por ejemplo) se muestra tal cual y cuenta como vigente.
 
 Si el SAT no responde a tiempo, o responde algo que no se entiende, esa pregunta queda sin
 respuesta (None) y las demás siguen. Cada consulta espera a lo más `por_consulta` segundos, y
@@ -51,6 +53,11 @@ class Estatus:
         return self.estado == VIGENTE
 
     @property
+    def no_encontrado(self) -> bool:
+        """El SAT no tiene un CFDI con esos datos, con cualquier código («N - 601…», «N - 602…»)."""
+        return self.estado == NO_ENCONTRADO
+
+    @property
     def emisor_en_el_69b(self) -> bool:
         """El emisor está en la lista del artículo 69-B del CFF (empresas que facturan
         operaciones simuladas)."""
@@ -62,6 +69,7 @@ class Estatus:
 # `ValidacionEFOS`, sí.
 VIGENTE = "Vigente"
 CANCELADO = "Cancelado"
+NO_ENCONTRADO = "No Encontrado"
 EFOS_EN_LA_LISTA = frozenset({"100", "101", "102", "103", "104"})
 
 

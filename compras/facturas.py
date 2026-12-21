@@ -51,14 +51,17 @@ un renglón del historial de cambios, que dice si la hizo el script.
                                                 # los egresos que empezarían a restar
 
 Ya guardados los nuevos de una subida, se consulta su estatus en el SAT (`cfdi.estatus`), y el de
-los repetidos que nunca se consultaron, con un tiempo límite por consulta y otro para todas: lo
-que no alcanza, o por lo que el SAT no responde, queda «sin consultar» y cuenta como vigente. Al
-revisarlo a mano, lo que no responde se queda con el que tenía. Cada revisión ocupa uno de los
-lugares del SAT (`estatus.LUGARES`) mientras espera, consulte lo que consulte: sin lugar, las
-revisiones a mano dejan pasar `estatus.SatOcupado` sin cambiar nada, y la vista lo dice; la
-subida guarda lo suyo igual, lo deja sin consultar y lo dice (`Subida.sat_ocupado`). Una factura
-cancelada o sustituida (`cuadre.ya_no_cuenta`) sigue donde estaba, pero no cuenta en el cuadre ni
-se liga.
+los repetidos que nunca se consultaron, con un tiempo límite por consulta y otro para todas: lo que
+no alcanza, o por lo que el SAT no responde, queda «sin consultar» y cuenta como vigente. Cada envío
+del script con archivos, en la misma consulta, vuelve a consultar lo guardado que sigue sin
+consultar y lo que el SAT no encontró, hasta completar `COMPROBANTES_POR_SUBIDA`
+(`_por_reconsultar`). Al revisarlo a mano, lo que no responde se queda con el que tenía. Cada
+revisión ocupa uno de los lugares del SAT (`estatus.LUGARES`) mientras espera, consulte lo que
+consulte: sin lugar, las revisiones a mano dejan pasar `estatus.SatOcupado` sin cambiar nada, y la
+vista lo dice; la subida guarda lo suyo igual, lo deja sin consultar y lo dice
+(`Subida.sat_ocupado`). Una factura cancelada o sustituida (`cuadre.ya_no_cuenta`) sigue donde
+estaba, pero no cuenta en el cuadre ni se liga, como la que el SAT no encuentra, hasta que la
+reconozca.
 
     propuestos(quien, factura) -> Propuestos    # los pedidos a los que se liga, por folio, y
                                                 # cuántos más hay donde no liga
@@ -73,8 +76,8 @@ se liga.
     en_el_orden_del_pedido(pedido, candidatas, con_la_falta=) -> [Comprobante]  # las que se
                                                 # parecen a alguna línea, las que no y las de otra
                                                 # moneda, en una sola lista
-    ya_no_se_liga(factura) -> str               # por qué ya no se liga (cancelada o sustituida),
-                                                # o ""
+    ya_no_se_liga(factura) -> str               # por qué ya no se liga (cancelada, no encontrada
+                                                # en el SAT o sustituida), o ""
     ligar(quien, factura, pedido)               # `FacturaRechazada` si no se puede
     ligar_varias(quien, pedido, facturas, huella, *, token=None) -> Ligadas  # todas o ninguna:
                                                 # `NoSeLigoNinguna`, con el motivo de cada una
@@ -257,20 +260,66 @@ def subir(quien, archivos, *, por_el_script: bool = False) -> Subida:
     almacenamiento). `turno.Ocupado` si otro trabajo pesado no le deja turno.
 
     Ya guardados, consulta su estatus en el SAT (`revisar_estatus`), y el de los repetidos que
-    nunca se consultaron, fuera de la transacción: la espera no detiene a nadie más. Si el SAT
+    nunca se consultaron, fuera de la transacción: la espera no detiene a nadie más. En un envío
+    del script, en la misma consulta, también vuelve a consultar lo guardado que sigue sin
+    consultar o que el SAT no encontró (`_por_reconsultar`); la factura por ligar que así pasa a
+    vigente se evalúa para ligarse sola. Si el SAT
     está ocupado (`estatus.SatOcupado`), lo guardado se queda sin consultar, cada resultado como
     estaba, y `Subida.sat_ocupado` lo dice. Luego liga sola cada factura nueva, o repetida por
     ligar, que sustituye a una ligada y que el SAT no reporta cancelada."""
     with turno.de_uno_en_uno():  # leer y guardar la subida pesa; esperar al SAT, no
         resultados = _guardar(quien, archivos, por_el_script)
+    de_la_subida = [r.comprobante for r in resultados if _por_consultar(r)]
+    reconsultados = _por_reconsultar(de_la_subida) if por_el_script else []
     try:
-        revisar_estatus(r.comprobante for r in resultados if _por_consultar(r))
+        revisar_estatus(de_la_subida + reconsultados)
     except estatus.SatOcupado:
         sat_ocupado = True
     else:
         sat_ocupado = False
-    return Subida(
+    subida = Subida(
         [_si_sustituye(quien, resultado) for resultado in resultados], sat_ocupado=sat_ocupado
+    )
+    for comprobante in reconsultados:
+        if _ya_cuenta_en_el_sat(comprobante):
+            with transaction.atomic():
+                _ligar_si_sustituye(quien, comprobante)
+    return subida
+
+
+def _por_reconsultar(de_la_subida: list[Comprobante]) -> list[Comprobante]:
+    """Lo que un envío del script vuelve a consultar en el SAT además de `de_la_subida` (lo nuevo y
+    lo repetido sin consultar), hasta completar `COMPROBANTES_POR_SUBIDA`: los guardados sin
+    consultar, del primero que se subió al último, y luego los que el SAT no encontró, del que se
+    consultó hace más al más reciente. El script no vuelve a mandar lo que ya entregó, así que sin
+    esto lo que no se pudo consultar (el SAT caído u ocupado) o lo que el SAT aún no tenía se
+    quedaría así para siempre. Cabe en el mismo tiempo y el mismo lugar del SAT que la subida."""
+    cupo = COMPROBANTES_POR_SUBIDA - len(de_la_subida)
+    if cupo <= 0:
+        return []
+    guardados = Comprobante.objects.exclude(pk__in=[c.pk for c in de_la_subida]).select_related(
+        "empresa"
+    )
+    sin_consultar = list(
+        guardados.filter(consultado_en__isnull=True).order_by("subido_en", "pk")[:cupo]
+    )
+    cupo -= len(sin_consultar)
+    no_encontrados = (
+        guardados.filter(consultado_en__isnull=False, estado=estatus.NO_ENCONTRADO).order_by(
+            "consultado_en", "pk"
+        )[:cupo]
+        if cupo
+        else []
+    )
+    return sin_consultar + list(no_encontrados)
+
+
+def _ya_cuenta_en_el_sat(comprobante: Comprobante) -> bool:
+    """La reconsulta lo deja por ligar y vigente: se evalúa como una nueva para ligarse sola."""
+    return (
+        comprobante.situacion == SituacionDeLaFactura.POR_LIGAR
+        and comprobante.del_sat is not None
+        and comprobante.del_sat.vigente
     )
 
 
@@ -477,7 +526,7 @@ def _si_sustituye(quien, resultado: Resultado) -> Resultado:
     liga sola."""
     if (
         resultado.que_paso not in (QuePaso.NUEVA, QuePaso.REPETIDA)
-        or resultado.comprobante.cancelado
+        or resultado.comprobante.no_cuenta_en_el_sat
     ):
         return resultado
     with transaction.atomic():
@@ -747,8 +796,9 @@ def revisar_estatus_con_su_cadena(factura: Comprobante) -> RevisionConSuCadena:
 
 @dataclass(frozen=True)
 class RevisionDeLasMarcadas(Revision):
-    # Alguno de los revisados pasó a cancelado o dejó de estarlo: las cifras de la pantalla de
-    # ligar cambiaron. De «sin consultar» a «Vigente» no cambia ninguna.
+    # Alguno de los revisados dejó de contar en el SAT (cancelado o no encontrado) o volvió a
+    # contar: las cifras de la pantalla de ligar cambiaron. De «sin consultar» a «Vigente» no
+    # cambia ninguna.
     cambiaron_las_cifras: bool
 
 
@@ -783,12 +833,12 @@ def revisar_estatus_de_las_marcadas(
         )
 
     comprobantes = por_fecha(primero) + por_fecha(despues - primero)
-    antes = [c.cancelado for c in comprobantes]
+    antes = [c.no_cuenta_en_el_sat for c in comprobantes]
     revision = revisar_estatus(comprobantes)
     return RevisionDeLasMarcadas(
         revision.comprobantes,
         revision.respondidos,
-        cambiaron_las_cifras=antes != [c.cancelado for c in comprobantes],
+        cambiaron_las_cifras=antes != [c.no_cuenta_en_el_sat for c in comprobantes],
     )
 
 
@@ -1038,13 +1088,18 @@ def _por_su_tipo(factura: Comprobante) -> str:
 
 
 def ya_no_se_liga(factura: Comprobante) -> str:
-    """Por qué una factura por ligar ya no se liga a ningún pedido: el SAT la reporta cancelada, u
-    otra la sustituye (con `sustituida_por`, de `cuadre.con_sustituta`): se liga esa. "" si
-    nada de eso. Es el motivo con que se rechaza ligarla, y el que la pestaña pone junto a la
-    marcada que ya no se liga."""
+    """Por qué una factura por ligar ya no se liga a ningún pedido: el SAT la reporta cancelada, o
+    no la encuentra (hasta que la reconozca), u otra la sustituye (con `sustituida_por`, de
+    `cuadre.con_sustituta`): se liga esa. "" si nada de eso. Es el motivo con que se rechaza
+    ligarla, y el que la pestaña pone junto a la marcada que ya no se liga."""
     folio = factura.folio_mostrado
     if factura.cancelado:
         return f"La factura {folio} está cancelada en el SAT: ya no se liga."
+    if factura.no_encontrado:
+        return (
+            f"La factura {folio} no está en el SAT (No Encontrado): no se liga hasta que el SAT "
+            "la reconozca."
+        )
     if factura.sustituida_por is not None:
         sustituta = factura.sustituida_por.folio_mostrado
         return (

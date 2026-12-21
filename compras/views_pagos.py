@@ -172,6 +172,7 @@ def bloque_del_cuadre(quien, pedido: Pedido, ve_costos: bool) -> dict:
                 "estatus": f.estatus,
                 "sin_novedad": f.estatus_sin_novedad,
                 "cancelado": f.cancelado,
+                "no_cuenta_en_el_sat": f.no_cuenta_en_el_sat,
             }
             for f in cuadre.ligadas(pedido)
         ],

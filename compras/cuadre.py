@@ -55,19 +55,21 @@ que valen la pena.
 | Pagado    | La suma de sus pagos                                                              |
 
 Qué cuenta lo decide solo `_que_cuentan`: una factura ligada, en pesos, que sigue contando
-(`ya_no_cuenta`: el SAT no la reporta cancelada y ninguna otra factura no cancelada la
-sustituye, la relaciona con `SUSTITUCION`, aunque el SAT aún la reporte vigente; la misma regla
-dice si una por ligar aún se liga); y un egreso cuyas facturas acreditadas (`_que_acredita`), con
-cualquier tipo de relación, están todas ligadas a un mismo pedido (su `resta_de`) y que no tiene
-motivo para no restar de él (`_por_que_no_resta`, que es también lo que el bloque «Cuadre» dice de
-cada uno: `Cuadre.egresos_y_por_que_no_restan`). Un egreso que sustituye a otro egreso (lo
-relaciona con `SUSTITUCION`) acredita lo que acreditaba aquel: las facturas que relaciona, sin
-contar al que sustituye, esté subido o no, o, si solo relaciona a ese, las que acreditaba aquel, si
-ya se subió, y así por la cadena; y el sustituido deja de restar aunque el SAT aún lo reporte
-vigente y aunque el que lo sustituye no reste (en dólares, por ejemplo), mientras alguno de los que
-van después de él en la cadena (el que lo sustituye, el que sustituye a ese, y así) no esté
-cancelado: si el SAT los cancela a todos, vuelve a restar. Una sin consultar en el SAT cuenta como
-vigente. Un egreso que relaciona una factura sin ligar, sin subir o de otro pedido no resta de
+(`ya_no_cuenta`: el SAT no la reporta cancelada ni dice que no la encuentra, y ninguna otra
+factura que cuente en el SAT la sustituye, la relaciona con `SUSTITUCION`, aunque el SAT aún la
+reporte vigente; la misma regla dice si una por ligar aún se liga); y un egreso cuyas facturas
+acreditadas (`_que_acredita`), con cualquier tipo de relación, están todas ligadas a un mismo
+pedido (su `resta_de`) y que no tiene motivo para no restar de él (`_por_que_no_resta`, que es
+también lo que el bloque «Cuadre» dice de cada uno: `Cuadre.egresos_y_por_que_no_restan`).
+Un egreso que sustituye a otro egreso (lo relaciona con `SUSTITUCION`) acredita lo que acreditaba
+aquel: las facturas que relaciona, sin contar al que sustituye, esté subido o no, o, si solo
+relaciona a ese, las que acreditaba aquel, si ya se subió, y así por la cadena; y el sustituido deja
+de restar aunque el SAT aún lo reporte vigente y aunque el que lo sustituye no reste (en dólares,
+por ejemplo), mientras alguno de los que van después de él en la cadena (el que lo sustituye, el que
+sustituye a ese, y así) no esté cancelado: si el SAT los cancela a todos, vuelve a restar. Lo que el
+SAT no encuentra («No Encontrado») tampoco cuenta, no resta ni sustituye, hasta que el SAT lo
+reconozca. Una sin consultar en el SAT cuenta como vigente: si el SAT no contesta, los pagos no se
+frenan. Un egreso que relaciona una factura sin ligar, sin subir o de otro pedido no resta de
 ninguno: solo se muestra en la bandeja.
 Ni lo sustituido ni lo que resta se guarda: sale de los CFDI relacionados al leer, sin importar en
 qué orden se subieron.
@@ -130,6 +132,9 @@ UN_PESO = Decimal("1.00")
 # Solo las facturas en pesos entran a las sumas.
 PESOS = "MXN"
 
+# Los estados del SAT con los que un comprobante no cuenta (`Comprobante.no_cuenta_en_el_sat`).
+NO_CUENTAN_EN_EL_SAT = (estatus.CANCELADO, estatus.NO_ENCONTRADO)
+
 # El tipo de relación de un comprobante que sustituye a otro: una factura sustituida deja de
 # contar; un egreso sustituido, de restar.
 SUSTITUCION = "04"
@@ -148,6 +153,7 @@ class NoResta(models.TextChoices):
     el primero en este orden."""
 
     CANCELADO = "cancelado", "no resta: está cancelado"
+    NO_ENCONTRADO = "no_encontrado", "no resta: el SAT no lo encuentra"
     SUSTITUIDO = "sustituido", "no resta: lo sustituye otro egreso"
     OTRA_MONEDA = "otra_moneda", "no resta: no es en pesos"
     NINGUNA_CUENTA = "ninguna_cuenta", "no resta: acredita facturas que ya no cuentan"
@@ -605,9 +611,9 @@ def sustituida() -> Exists:
 
 
 def ya_no_cuentan() -> Q:
-    """`ya_no_cuenta`, para filtrar: cancelada en el SAT (como `Comprobante.cancelado`) o
-    sustituida."""
-    return Q(estado=estatus.CANCELADO) | Q(sustituida())
+    """`ya_no_cuenta`, para filtrar: cancelada o no encontrada en el SAT (como
+    `Comprobante.no_cuenta_en_el_sat`) o sustituida."""
+    return Q(estado__in=NO_CUENTAN_EN_EL_SAT) | Q(sustituida())
 
 
 def con_sustituta(facturas) -> list[Comprobante]:
@@ -630,9 +636,9 @@ def con_sustituta(facturas) -> list[Comprobante]:
 
 
 def ya_no_cuenta(factura: Comprobante) -> bool:
-    """Cancelada en el SAT o sustituida por otra (con `sustituida`): deja de contar y ya no se
-    liga, esté ligada o por ligar."""
-    return factura.cancelado or factura.sustituida
+    """Cancelada o no encontrada en el SAT, o sustituida por otra (con `sustituida`): deja de
+    contar y ya no se liga, esté ligada o por ligar."""
+    return factura.no_cuenta_en_el_sat or factura.sustituida
 
 
 def cadena(factura: Comprobante) -> list[Comprobante]:
@@ -671,14 +677,15 @@ def cadenas(facturas: Iterable[Comprobante]) -> list[Comprobante]:
 
 
 def _sustituciones():
-    """Las relaciones con `SUSTITUCION` de las facturas guardadas que el SAT no reporta
-    canceladas: la factura con el UUID que relaciona cada una está sustituida, sin importar cuál se
-    subió primero. Si el SAT cancela la que sustituye, la otra vuelve a contar. (Un egreso
-    sustituido sigue a toda su cadena: `_los_de_despues`.)"""
+    """Las relaciones con `SUSTITUCION` de las facturas guardadas que cuentan en el SAT (no las
+    reporta canceladas ni dice que no las encuentra): la factura con el UUID que relaciona cada una
+    está sustituida, sin importar cuál se subió primero. Si el SAT cancela la que sustituye, o no
+    la encuentra, la otra vuelve a contar. (Un egreso sustituido sigue a toda su cadena:
+    `_los_de_despues`.)"""
     return CfdiRelacionado.objects.filter(
         tipo_relacion=SUSTITUCION,
         comprobante__tipo=TipoDeComprobante.FACTURA,
-    ).exclude(comprobante__estado=estatus.CANCELADO)  # como `Comprobante.cancelado`
+    ).exclude(comprobante__estado__in=NO_CUENTAN_EN_EL_SAT)  # `Comprobante.no_cuenta_en_el_sat`
 
 
 def _ligadas(pedidos):
@@ -749,7 +756,7 @@ def _con_el_pedido_del_que_restan(egresos: list[Comprobante]) -> list[Comprobant
     `ninguna_cuenta`: si todas las que acredita están ligadas y ya no cuentan (`ya_no_cuenta`).
     Su `lo_siguen`: los pk de los egresos que van después de él en su cadena de sustituciones
     (`_los_de_despues`), aunque el SAT los reporte cancelados. Y su
-    `lo_sustituyen`: los de esos que el SAT no reporta cancelados; con alguno, está sustituido.
+    `lo_sustituyen`: los de esos que cuentan en el SAT; con alguno, está sustituido.
     Tres consultas, para todos, dos más por cada eslabón de una cadena de herencias que no venga
     en `egresos` (el 92, que solo sustituye al 90, que solo sustituye al 88, sin el 88) y una más
     por cada eslabón de los de después que no venga."""
@@ -779,11 +786,12 @@ def _con_el_pedido_del_que_restan(egresos: list[Comprobante]) -> list[Comprobant
 
 def _los_de_despues(uuids: set[str]) -> dict[str, dict[int, bool]]:
     """Para cada egreso con un UUID de `uuids`, los egresos que van después de él en su cadena de
-    sustituciones, por su pk, cada uno con True si el SAT no lo reporta cancelado (como
-    `Comprobante.cancelado`): los que lo relacionan con `SUSTITUCION`, los que así relacionan a
-    esos, y así por la cadena, lo reporte como lo reporte el SAT, sin volver a uno ya leído (lo que
-    relacionan llega de fuera y puede dar la vuelta). Una consulta, y una más por cada eslabón que
-    no venga en `uuids` (el 92, que sustituye al 90, que sustituye al 88, con solo el 88)."""
+    sustituciones, por su pk, cada uno con True si cuenta en el SAT (al revés de
+    `Comprobante.no_cuenta_en_el_sat`): los que lo relacionan con `SUSTITUCION`, los que así
+    relacionan a esos, y así por la cadena, lo reporte como lo reporte el SAT, sin volver a uno
+    ya leído (lo que relacionan llega de fuera y puede dar la vuelta). Una consulta, y una más por
+    cada eslabón que no venga en `uuids` (el 92, que sustituye al 90, que sustituye al 88, con
+    solo el 88)."""
     siguen: dict[str, list[tuple[str, int, bool]]] = defaultdict(list)
     leidos: set[str] = set()
     sin_leer = set(uuids)
@@ -794,7 +802,7 @@ def _los_de_despues(uuids: set[str]) -> dict[str, dict[int, bool]]:
             comprobante__tipo=TipoDeComprobante.EGRESO,
             uuid__in=sin_leer,
         ).values_list("uuid", "comprobante__uuid", "comprobante", "comprobante__estado"):
-            siguen[sustituido].append((quien, pk, estado != estatus.CANCELADO))
+            siguen[sustituido].append((quien, pk, estado not in NO_CUENTAN_EN_EL_SAT))
         sin_leer = {quien for de_uno in siguen.values() for quien, _, _ in de_uno} - leidos
     de_cada_uno: dict[str, dict[int, bool]] = {}
     for uuid in uuids:
@@ -894,17 +902,19 @@ def _cuenta(factura: Comprobante) -> bool:
 def _por_que_no_resta(egreso: Comprobante, ninguna_cuenta: bool | None = None) -> NoResta | None:
     """Por qué `egreso`, que tiene pedido del que restar (con `ninguna_cuenta` y `lo_sustituyen`, de
     `_con_el_pedido_del_que_restan`), no resta de lo facturado, o None si resta. El primer motivo
-    que aplique, en el orden de `NoResta`: el SAT lo reporta cancelado (uno sin consultar cuenta),
-    otro egreso lo sustituye (aunque el SAT aún lo reporte vigente a él: alguno de los que van
-    después de él en su cadena no está cancelado), no es en pesos, o todas las facturas que
-    acredita ya no cuentan (canceladas o sustituidas): restarlo dejaría lo facturado en negativo
-    o por debajo de lo que sí cuenta (`CONTEXT.md`, Egreso). Uno que relaciona alguna factura que
-    sí cuenta resta como cualquiera. Con `ninguna_cuenta`, ese en lugar del del egreso (con un
-    conjunto supuesto de ligadas, `_como_quedaria`)."""
+    que aplique, en el orden de `NoResta`: el SAT lo reporta cancelado, o no lo encuentra (uno sin
+    consultar cuenta), otro egreso lo sustituye (aunque el SAT aún lo reporte vigente a él: alguno
+    de los que van después de él en su cadena cuenta en el SAT), no es en pesos, o todas las
+    facturas que acredita ya no cuentan (canceladas, no encontradas o sustituidas): restarlo
+    dejaría lo facturado en negativo o por debajo de lo que sí cuenta (`CONTEXT.md`, Egreso). Uno
+    que relaciona alguna factura que sí cuenta resta como cualquiera. Con `ninguna_cuenta`, ese en
+    lugar del del egreso (con un conjunto supuesto de ligadas, `_como_quedaria`)."""
     if ninguna_cuenta is None:
         ninguna_cuenta = egreso.ninguna_cuenta
     if egreso.cancelado:
         return NoResta.CANCELADO
+    if egreso.no_encontrado:
+        return NoResta.NO_ENCONTRADO
     if egreso.lo_sustituyen:
         return NoResta.SUSTITUIDO
     if egreso.moneda != PESOS:

@@ -642,11 +642,20 @@ repetido que nunca se consultó) sigue vigente: el servicio público de consulta
 credenciales, con la expresión del QR (`cfdi.estatus`; el cliente SOAP en `cfdi/soap.py`). Guarda
 los cinco textos de la respuesta tal como llegan y cuándo llegaron. Espera a lo más 5 s por consulta y 25 s por subida
 (`facturas.SEGUNDOS_POR_CONSULTA` y `SEGUNDOS_PARA_CONSULTAR`): lo
-que no alcanza, o si el SAT no responde, queda «sin consultar» y cuenta como vigente. «Revisar
+que no alcanza, o si el SAT no responde, queda «sin consultar» y cuenta como vigente, para que una
+caída del SAT no frene los pagos. Cada envío del script con archivos, en la misma consulta, vuelve a
+preguntar por lo guardado que sigue sin consultar (el primero que se subió, primero) y luego por lo
+que el SAT no encontró (el que se consultó hace más, primero), hasta completar los 20 de una subida;
+la subida a mano, la pregunta del script y «Revisar la instalación» no lo hacen. «Revisar
 estatus» lo pregunta al momento desde el detalle de la bandeja (quien la abre) y desde el cuadre
-del pedido y de sus pagos (quien lo ve), para sus facturas y egresos. Una factura cancelada sigue a
-la vista, marcada, pero no cuenta en el cuadre ni se liga; un egreso cancelado deja de restar y una
-factura cancelada no sustituye a otra ni se liga sola. Si el SAT lista al emisor en el 69-B, el
+del pedido y de sus pagos (quien lo ve), para sus facturas y egresos. A lo más dos consultas esperan
+al SAT a la vez (`cfdi.estatus.LUGARES`, ADR 0035): la siguiente dice «El SAT está ocupado,
+intenta en un momento.» sin cambiar nada, y la subida guarda lo suyo sin consultar y, a mano, lo
+avisa. Una factura cancelada, o que el SAT no encuentra («No Encontrado», con el código que traiga),
+sigue a la vista, en gris, pero no cuenta en el cuadre ni se liga hasta que el SAT la reconozca; un
+egreso así deja de restar, y una factura así no sustituye a otra ni se liga sola. Una ligada que
+pasa a «No Encontrado» no se desliga sola. Cualquier otro estado («Expirado») se muestra tal cual y
+cuenta. Si el SAT lista al emisor en el 69-B, el
 detalle de la factura lo dice. No hay cron que revise cancelaciones. En pruebas, el doble
 `cfdi.memoria.SatEnMemoria` (fixture `sat_en_memoria`, en todas) contesta en lugar del SAT. Sin
 confirmar con un CFDI real: el formato del total en la expresión y los textos exactos de la
@@ -763,7 +772,7 @@ pedido, lo recibido, lo facturado y lo pagado, con IVA, lado a lado; sus factura
 uno con lo que suma o resta en lo facturado y su estatus en el SAT (las sustituidas y canceladas,
 marcadas); las diferencias que pasan de un peso (facturado sobre el pedido, facturado sobre lo
 recibido, pagado sobre lo facturado), y «Revisar estatus». Lo facturado suma lo que consume del
-pedido cada ligada en pesos que no está cancelada ni sustituida (su importe con IVA o, si es más, su total más lo retenido: con sus impuestos locales,
+pedido cada ligada en pesos que no está cancelada, no encontrada en el SAT ni sustituida (su importe con IVA o, si es más, su total más lo retenido: con sus impuestos locales,
 `Comprobante.consume_del_pedido`), menos los egresos que restan, cada uno con esa misma regla: los que acreditan solo facturas ligadas a ese pedido,
 y alguna de ellas sigue contando. Un egreso que sustituye (04) a otro egreso acredita lo que
 acreditaba aquel: las facturas que relaciona, sin contar al que sustituye, o, si solo relaciona a
@@ -1359,7 +1368,8 @@ migraciones corren antes de arrancar (`preDeployCommand`).
 El web atiende con hilos (`gunicorn.conf.py`): Render le pone un solo proceso y, de uno en uno, una
 subida que esperaba al SAT dejaba sin contestar el health check. Con hilos gunicorn ya no corta una
 petición lenta, así que lo hace la app: pasado un minuto no escribe nada más en la base ni confirma
-lo que escribió (`config.cortes`). Cada espera trae además su tope: el SAT y el bucket, el suyo; Postgres, 5 s para
+lo que escribió (`config.cortes`). Cada espera trae además su tope: el SAT y el bucket, el suyo (y
+a lo más dos esperan al SAT a la vez); Postgres, 5 s para
 conectar y 60 s por consulta; quien se queda a media petición, 10 s sin mandar nada. En 512 MB, lo
 pesado (subir XML, leer las compras previas, subir o revisar un presupuesto, armar el PDF de una
 estimación) corre de uno en uno (`archivos.turno`): quien no alcanza turno recibe un 503 y lo
