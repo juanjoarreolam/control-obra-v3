@@ -12,7 +12,6 @@ Unas pruebas usan el doble que acepta todo y deja rechazar por UUID (`sello_en_m
 import datetime
 import re
 import socket
-from html import unescape
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -27,7 +26,7 @@ from compras.facturas import QuePaso
 from compras.models import Comprobante
 from compras.tests.cfdis import EMISOR, RECEPTOR, en_zip, xml
 from obras.tests.utiles import crear_administrador
-from tests.elementos import elementos
+from tests.elementos import elementos, texto
 from tests.proveedores_validados import proveedor_validado
 
 pytestmark = pytest.mark.django_db
@@ -288,6 +287,5 @@ def test_a_mano_un_certificado_truncado_sale_rechazado_en_la_pantalla_sin_error(
 
     assert respuesta.status_code == 200
     (renglon,) = elementos(respuesta.text, "[data-resultado]")
-    texto = " ".join(unescape(re.sub(r"<[^>]+>", " ", renglon)).split())
-    assert sello.CERTIFICADO_ILEGIBLE in texto
+    assert sello.CERTIFICADO_ILEGIBLE in texto(renglon)
     assert not Comprobante.objects.exists()
