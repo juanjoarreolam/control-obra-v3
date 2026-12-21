@@ -217,7 +217,7 @@ Lo que un rol deja hacer en una obra: una acción sobre un módulo (ver, editar,
 _Avoid_: Acción (en pantalla), facultad (se reserva para el administrador)
 
 **Administrador**:
-Usuario que da de alta a los usuarios, les asigna roles y publica las versiones de los presupuestos (eligiendo su nivel de lotificación en la primera); es una facultad sobre la app, no un rol de obra. Valida a los proveedores cuyas facturas deben llegar a la app. Al publicar ve los costos de los conflictos de clave, y en la bandeja de facturas los importes de las facturas de cada empresa; fuera de eso, sin un rol en la obra no ve sus costos. Puede darse a sí mismo el rol Dirección: no se impide, pero quienes ya la tienen reciben un aviso.
+Usuario que da de alta a los usuarios, les asigna roles y publica las versiones de los presupuestos (eligiendo su nivel de lotificación en la primera); es una facultad sobre la app, no un rol de obra. Valida a los proveedores cuyas facturas deben llegar a la app. Al publicar ve los costos de los conflictos de clave, y en la bandeja de facturas los importes de las facturas de cada empresa; fuera de eso, sin un rol en la obra no ve sus costos. En «Pedidos por facturar» ve el proveedor, las cantidades y las facturas con sus importes, no los precios del pedido. Puede darse a sí mismo el rol Dirección: no se impide, pero quienes ya la tienen reciben un aviso.
 
 **Dirección**:
 Rol que ve todas las obras y autoriza lo que rebasa los límites de los demás roles, como los pedidos por encima de cierto monto. Recibe un aviso, sin montos, cuando alguien recibe Dirección donde ya la tiene, cuando se restablece la contraseña de alguien con rol en sus obras y cuando cambia el umbral de una de sus obras; nunca del que hizo él mismo.
