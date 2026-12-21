@@ -21,7 +21,17 @@ con prefijo `respaldos/`: esos respaldos viejos se pueden borrar a mano (panel d
 - Cada respaldo es un archivo de `pg_dump --format=custom` llamado
   `diarios/control-obra-AAAA-MM-DDTHHMMSSZ.dump`, con la hora en UTC. El primero de cada mes se
   sube además, igual, a `mensuales/`.
-- Antes de subirlo se comprueba que `pg_restore` lo puede leer.
+- Antes de subirlo se comprueba que `pg_restore` lo puede leer y se saca su huella (SHA-256). El
+  Log dice `Respaldo subido: diarios/control-obra-….dump sha256=…`, y al terminar de subirlo el cron
+  la registra en la tabla `respaldo_huella` de la propia base (nombre, huella y hora). La crea el
+  cron, no Django; va en `public`, así que cada respaldo lleva las huellas de los anteriores. El
+  diario y el mensual del mismo día son el mismo archivo: dos renglones con la misma huella.
+- Solo cuenta como el mensual del mes uno que el cron registró, con fecha de este mes y no
+  posterior a la corrida: otro archivo en `mensuales/` no frena el del mes. Si el cron no puede leer
+  la tabla (la primera noche aún no existe), sube el mensual de todas formas: mejor uno de más,
+  que el candado guarda 365 días, que un mes sin él.
+- Si la clave de esa noche ya está ocupada en el bucket, sube con un sufijo al azar
+  (`…T090007Z-3fa1c09b.dump`): el candado no deja sobrescribir la que hay.
 - El cron nunca borra. La retención la aplica R2 con las reglas del bucket (abajo).
 - Si una corrida falla, Render la marca como fallida y avisa por correo (asistente, etapa
   «Avisos»). La salida está en el panel: `control-obra-respaldo` → **Logs**.
@@ -47,7 +57,18 @@ juegos de reglas (bucket → **Settings**):
   dos reglas chocan, gana el candado.
 
 Así, la llave del web no alcanza los respaldos, y la de respaldos puede leerlos y subir otros,
-pero no borrar ni reemplazar los que hay. Para cambiar una llave: créala de nuevo en R2 con el
+pero no borrar ni reemplazar los que hay. Quien tenga la llave de respaldos lee todos los respaldos
+(los datos de la base completa) y puede dejar en el bucket archivos que no hizo el cron. Por eso:
+
+- **No se cifran.** Si se cifraran y se perdiera la llave del cifrado, se perderían todos los
+  respaldos a la vez; ese riesgo pesa más que el de que se filtre la llave de R2, que solo vive en
+  el panel de Render ([ADR 0004](adr/0004-stack-hosting-y-autenticacion.md)).
+- **Cada respaldo deja su huella en la base** (`respaldo_huella`), y `scripts/restaurar-respaldo.sh`
+  solo restaura un archivo cuya huella esté ahí (sección C). Un archivo que el cron no subió no
+  cuenta como el mensual del mes ni puede ocupar la clave de una noche.
+
+Esto cubre una llave de R2 filtrada, no la cuenta de Render: quien la controle puede escribir en la
+base, y por tanto en la tabla de huellas, y en el Log. Para cambiar una llave: créala de nuevo en R2 con el
 mismo permiso y bucket, pégala en **Environment** del servicio (**Save, rebuild, and deploy**) y
 borra la vieja en R2.
 
@@ -81,9 +102,19 @@ No necesita credenciales de producción: el archivo se baja desde el panel de Cl
    POSTGRES_DB=restaurada uv run python manage.py runserver 127.0.0.1:8099
    ```
 
-3. Entra en <http://127.0.0.1:8099/> con tu usuario de stage y revisa que estén los datos de
+3. Compara la huella del archivo con la línea `sha256=` del Log de esa noche
+   (`control-obra-respaldo` → **Logs**): deben ser iguales. Render guarda los Logs 7 días, así que
+   sirve para un respaldo reciente, no para uno viejo.
+
+   ```bash
+   sha256sum "$ARCHIVO"
+   ```
+
+   En PowerShell es `Get-FileHash -Algorithm SHA256 <ruta>`, que la escribe en mayúsculas.
+
+4. Entra en <http://127.0.0.1:8099/> con tu usuario de stage y revisa que estén los datos de
    ayer.
-4. Borra la copia, que tiene datos reales (`*.dump` está en `.gitignore`, pero no lo dejes en el
+5. Borra la copia, que tiene datos reales (`*.dump` está en `.gitignore`, pero no lo dejes en el
    equipo):
 
    ```bash
@@ -142,7 +173,16 @@ en los argumentos de ningún programa.
 
    Pide la URL sin mostrarla: pégala (la contraseña puede traer caracteres codificados, como `%40`
    por `@`). Primero comprueba que psql y Django se conectan con la base (si no, no toca nada) y
-   pide escribir el nombre de la base (`control_obra`) para seguir. Guarda una copia de lo que hay
+   busca la huella del archivo entre las que registró el cron en esa base (por su valor, no por su
+   nombre: el archivo pudo cambiar de nombre al bajarlo):
+   - Si está, dice de qué respaldo es y sigue.
+   - Si no está y el cron ya registraba respaldos antes de la fecha del nombre del archivo, no es
+     uno de los que subió: se detiene sin tocar nada. También si el nombre no trae la fecha.
+   - Si es anterior al primer respaldo registrado, o la base no tiene la tabla (Render perdió la
+     base), lo avisa y pide escribir `sin huella` para seguir.
+
+   Con `--recuperada` no compara: los datos salen de la instancia recuperada. Luego pide escribir
+   el nombre de la base (`control_obra`) para seguir. Guarda una copia de lo que hay
    en `~/control-obra-restauracion/`, fuera del repo, por si hay que volver a ese estado; si no
    puede, no toca nada. Luego vacía la base y restaura el respaldo en una sola transacción (si algo
    falla, la base queda como estaba, y el script lo dice) y aplica las migraciones que le falten al
@@ -211,6 +251,7 @@ nada; `scripts/restaurar-respaldo.sh` deja solo los datos del respaldo, aplica l
 y `migrate --check` queda limpio. Un respaldo que falla a la mitad de la restauración deja la
 base como estaba. También se probó con una contraseña con `@`, `:`, `/` y `%` (codificada en la
 URL): psql y Django se conectan con ella y no aparece en los argumentos de ningún `docker run`.
-Después el script cambió: pide la URL, saca él la copia previa y lo de la instancia recuperada. Eso
+Después el script cambió: pide la URL, saca él la copia previa y lo de la instancia recuperada, y
+compara la huella del archivo con las registradas. Eso
 lo vigila `tests/test_restaurar_respaldo.py` con dobles de Docker y de Django, sin una base de
 verdad; al cambiarlo conviene repetir la prueba en local.
