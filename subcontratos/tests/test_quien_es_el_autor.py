@@ -19,7 +19,17 @@ from subcontratos.models import (
     EstadoDeEstimacion,
     EstimacionDeSubcontrato,
 )
-from subcontratos.tests.utiles import autorizado, con_alcance, contrato, en_lotes
+from subcontratos.tests.utiles import (
+    CIMA,
+    HERRERIA,
+    autorizado,
+    con_alcance,
+    contratista,
+    contrato,
+    empresa,
+    en_lotes,
+    solo_la_retencion,
+)
 from tests.elementos import elemento, texto
 from tests.fotos_de_avance import capturar_con_foto
 
@@ -28,6 +38,10 @@ pytestmark = pytest.mark.django_db
 NO_PUEDES = (
     "No puedes autorizarlo: lo creaste, lo llenaste o lo enviaste tú. Lo autoriza dirección u "
     "otra persona con ese permiso."
+)
+NO_PUEDES_LA_ESTIMACION = (
+    "No puedes autorizarla: la llenaste o la enviaste tú. La autoriza dirección u otra persona "
+    "con ese permiso."
 )
 NADIE = "nadie autoriza lo que creó, llenó o envió, salvo dirección"
 CAPTURA_Y_AUTORIZA = (
@@ -103,6 +117,32 @@ def test_quien_lo_creo_lo_lleno_o_lo_envio_no_lo_autoriza_y_marta_si(client, obr
     client.post(_url("autorizar", c1.pk))
     c1.refresh_from_db()
     assert (c1.estado, c1.autorizado_por) == (EstadoDeContrato.AUTORIZADO, gente["marta"])
+
+
+SIN_AUTORIZAR = ("subcontratos.ver", "subcontratos.editar", "costos.ver")
+SE_REVISA = "Por autorizar: no se edita mientras dirección lo revisa."
+
+
+def test_a_quien_lo_lleno_sin_el_permiso_de_autorizar_no_se_le_dice_que_es_su_autor(
+    client, obra, direccion, gente, pb
+):
+    """Rita captura sin «autorizar»: aunque lo llenó, la nota de «No puedes autorizarlo» no es
+    para ella. A Luis, que también lo llenó y sí tiene el permiso, le sale."""
+    rita = con_rol(direccion, crear_usuario("rita"), obra, *SIN_AUTORIZAR)
+    elegido = _con_el_alcance(rita, contrato(obra, gente["ana"]), pb, 1)
+    contratos.cambiar_datos(gente["luis"], elegido, iva=D("8"))
+    contratos.enviar(gente["beto"], elegido)
+    assert rita.pk in contratos.autores(elegido)
+
+    client.force_login(rita)
+    de_rita = client.get(_url("contrato", elegido.pk)).content.decode()
+    client.force_login(gente["luis"])
+    de_luis = client.get(_url("contrato", elegido.pk)).content.decode()
+
+    assert "data-es-su-autor" not in de_rita
+    assert NO_PUEDES not in de_rita
+    assert texto(elemento(de_rita, "[data-por-autorizar]")) == SE_REVISA
+    assert texto(elemento(de_luis, "[data-es-su-autor]")) == NO_PUEDES  # control
 
 
 def test_direccion_autoriza_el_que_lleno(obra, direccion, gente, pb):
@@ -189,6 +229,107 @@ def test_lo_rechazado_al_llenarlo_no_deja_autor(obra, gente, pb):
     assert gente["luis"].pk not in contratos.autores(elegido)
 
 
+def _los_datos_como_estan(elegido) -> dict:
+    """Lo que manda «Datos» cuando se pulsa Guardar sin tocar nada: sus datos y su «Retención»."""
+    (retencion,) = elegido.retenciones.all()
+    return {
+        "tipo": elegido.tipo,
+        "contratista": elegido.contratista_id,
+        "empresa": elegido.empresa_id,
+        "dias_de_credito": str(elegido.dias_de_credito),
+        "iva": str(elegido.iva),
+        "ya_estimado": str(elegido.ya_estimado),
+        "anticipo_por_amortizar": str(elegido.anticipo_por_amortizar),
+        "retenciones-TOTAL_FORMS": "1",
+        "retenciones-INITIAL_FORMS": "1",
+        "retenciones-0-nombre": retencion.nombre,
+        "retenciones-0-porcentaje": str(retencion.porcentaje),
+        "retenciones-0-retenido": str(retencion.retenido_al_alta),
+    }
+
+
+def _de_ana_con_saldos(obra, gente, pb):
+    """De Ana, en borrador y con alcance: a 15 días, con $3,000.00 retenidos, $40,000.00 ya
+    estimados y $12,000.00 de anticipo por amortizar a la fecha de alta."""
+    elegido = contrato(
+        obra,
+        gente["ana"],
+        dias_de_credito=15,
+        retencion_acumulada=D("3000"),
+        ya_estimado=D("40000"),
+        anticipo_por_amortizar=D("12000"),
+    )
+    return _con_el_alcance(gente["ana"], elegido, pb, 1)
+
+
+def test_guardar_los_datos_sin_cambios_no_hace_autor(client, obra, gente, pb):
+    """Luis pulsa Guardar en «Datos» sin tocar nada y, ya enviado, Carla guarda la misma empresa
+    y los mismos días: ninguno lo llenó, y los dos lo pueden autorizar."""
+    elegido = _de_ana_con_saldos(obra, gente, pb)
+    como_estaba = contratos.datos_de(elegido)
+
+    client.force_login(gente["luis"])
+    guardado = client.post(_url("datos", elegido.pk), _los_datos_como_estan(elegido))
+    contratos.cambiar_datos(gente["diego"], elegido, **como_estaba)
+    contratos.enviar(gente["ana"], elegido)
+    client.force_login(gente["carla"])
+    de_la_empresa = client.post(
+        _url("empresa", elegido.pk), {"empresa": elegido.empresa_id, "dias_de_credito": "15"}
+    )
+
+    assert (guardado.status_code, de_la_empresa.status_code) == (302, 302)
+    elegido.refresh_from_db()
+    assert contratos.datos_de(elegido) == como_estaba
+    assert contratos.autores(elegido) == {gente["ana"].pk}
+    for nombre in ("luis", "diego", "carla"):
+        assert contratos.autorizable(gente[nombre], elegido), nombre
+    assert not contratos.autorizable(gente["ana"], elegido)  # control: Ana sí es su autora
+
+
+_UN_DATO_DISTINTO = {
+    "tipo": lambda c: {"tipo": "destajo"},
+    "contratista": lambda c: {"contratista": contratista(HERRERIA)},
+    "empresa": lambda c: {"empresa": empresa(CIMA)},
+    "dias": lambda c: {"dias_de_credito": 30},
+    "iva": lambda c: {"iva": D("8")},
+    "ya-estimado": lambda c: {"ya_estimado": D("40000.01")},
+    "anticipo": lambda c: {"anticipo_por_amortizar": D("11999.99")},
+    "retencion-otro-porcentaje": lambda c: {"retenciones": solo_la_retencion(D("4"), D("3000"))},
+    "retencion-otro-retenido": lambda c: {"retenciones": solo_la_retencion(D("5"), D("2999.99"))},
+    "retencion-otro-nombre": lambda c: {
+        "retenciones": [contratos.RetencionDelAlta("Fondo de garantía", D("5"), D("3000"))]
+    },
+    "sin-retenciones": lambda c: {"retenciones": []},
+    "una-retencion-mas": lambda c: {
+        "retenciones": [
+            *solo_la_retencion(D("5"), D("3000")),
+            contratos.RetencionDelAlta("Vicios ocultos", D("2")),
+        ]
+    },
+}
+
+
+@pytest.mark.parametrize("dato", list(_UN_DATO_DISTINTO))
+def test_guardar_los_datos_con_uno_solo_distinto_si_hace_autor(obra, gente, pb, dato):
+    elegido = _de_ana_con_saldos(obra, gente, pb)
+
+    contratos.cambiar_datos(gente["luis"], elegido, **_UN_DATO_DISTINTO[dato](elegido))
+
+    assert contratos.autores(elegido) == {gente["ana"].pk, gente["luis"].pk}
+
+
+def test_cambiar_solo_la_empresa_antes_de_autorizarse_es_llenarlo(obra, gente, pb):
+    elegido = _de_ana_luis_y_beto(obra, gente, pb)
+
+    contratos.cambiar_empresa_y_dias(
+        gente["carla"], elegido, empresa=empresa(CIMA), dias_de_credito=elegido.dias_de_credito
+    )
+
+    assert gente["carla"].pk in contratos.autores(elegido)
+    assert not contratos.autorizable(gente["carla"], elegido)
+    assert contratos.autorizable(gente["marta"], elegido)  # control
+
+
 # La estimación.
 
 
@@ -238,7 +379,7 @@ def test_quien_la_lleno_o_la_envio_no_la_autoriza_y_marta_si(client, gente, del_
 
     client.force_login(gente["beto"])
     html = client.get(_url("estimacion", enviada.pk)).content.decode()
-    assert texto(elemento(html, "[data-es-su-autor]")) == NO_PUEDES
+    assert texto(elemento(html, "[data-es-su-autor]")) == NO_PUEDES_LA_ESTIMACION
     assert "sin-imprimir" in elemento(html, "[data-es-su-autor]")  # no sale en lo impreso
     assert "Autorizar estimación" not in html
     assert client.post(_url("autorizar_estimacion", enviada.pk)).status_code == 403
@@ -257,6 +398,28 @@ def test_quien_la_lleno_o_la_envio_no_la_autoriza_y_marta_si(client, gente, del_
     )
 
 
+def test_a_quien_la_lleno_sin_el_permiso_de_autorizar_no_se_le_dice_que_es_su_autora(
+    client, obra, direccion, gente, del_block
+):
+    """Rita captura sin «autorizar» y le agrega una deducción: la ve por autorizar sin la nota,
+    que sí le sale a Beto, que también la llenó y tiene el permiso."""
+    rita = con_rol(direccion, crear_usuario("rita"), obra, *SIN_AUTORIZAR)
+    estimaciones.agregar_deduccion(rita, del_block, texto="Andamios", monto=D("300"))
+    enviada = _de_ana_beto_y_carla(gente, del_block)
+    assert rita.pk in estimaciones.autores(enviada)
+
+    client.force_login(rita)
+    de_rita = client.get(_url("estimacion", enviada.pk))
+    client.force_login(gente["beto"])
+    de_beto = client.get(_url("estimacion", enviada.pk)).content.decode()
+
+    assert de_rita.status_code == 200
+    assert "data-es-su-autor" not in de_rita.content.decode()
+    assert "No puedes autorizarla" not in de_rita.content.decode()
+    assert "Andamios" in de_rita.content.decode()  # control: es la estimación, con lo suyo
+    assert texto(elemento(de_beto, "[data-es-su-autor]")) == NO_PUEDES_LA_ESTIMACION  # control
+
+
 def test_rechazada_y_reenviada_por_otro_quien_la_envio_sigue_sin_poder(direccion, gente, del_block):
     enviada = _de_ana_beto_y_carla(gente, del_block)
     estimaciones.rechazar(direccion, enviada, "Revisa el periodo")
@@ -266,6 +429,21 @@ def test_rechazada_y_reenviada_por_otro_quien_la_envio_sigue_sin_poder(direccion
     for nombre in ("carla", "diego", "ana", "beto"):
         assert not estimaciones.autorizable(gente[nombre], otra_vez), nombre
     assert estimaciones.autorizable(gente["marta"], otra_vez)
+
+
+def test_a_la_que_solo_dice_quien_la_envio_no_la_autoriza_quien_la_envio(gente, del_block):
+    """De la que ya estaba enviada al cambiar la regla no consta quién intervino: la protege
+    quien la envió (ADR 0002, enmienda del 2026-12-21), también en Pendientes."""
+    enviada = estimaciones.enviar(gente["carla"], del_block)
+    enviada.intervinieron.clear()
+    que = "Estimación de subcontrato por autorizar"
+
+    assert estimaciones.autores(enviada) == {gente["carla"].pk}
+    assert not estimaciones.autorizable(gente["carla"], enviada)
+    assert not any(p.que == que for p in pendientes.de(gente["carla"]))
+    # Control: a Marta, que no la envió, sí le toca y le sale.
+    assert estimaciones.autorizable(gente["marta"], enviada)
+    assert any(p.que == que for p in pendientes.de(gente["marta"]))
 
 
 def _deduccion_de_ana(gente, del_block):
@@ -323,6 +501,18 @@ def test_una_captura_rechazada_no_deja_autor(gente, del_block):
     assert estimaciones.autores(_el_borrador(del_block)) == {gente["ana"].pk}
 
 
+def test_quitar_lo_que_otro_ya_quito_no_hace_autor(gente, del_block):
+    deduccion = _deduccion_de_ana(gente, del_block)
+    devolucion = _devolucion_de_ana(gente, del_block)
+    estimaciones.quitar_deduccion(gente["ana"], deduccion)
+    estimaciones.quitar_devolucion(gente["ana"], devolucion)
+
+    estimaciones.quitar_deduccion(gente["luis"], deduccion)
+    estimaciones.quitar_devolucion(gente["luis"], devolucion)
+
+    assert estimaciones.autores(_el_borrador(del_block)) == {gente["ana"].pk}
+
+
 def test_capturar_desde_la_pantalla_deja_autor(client, gente, del_block):
     client.force_login(gente["luis"])
 
@@ -331,6 +521,109 @@ def test_capturar_desde_la_pantalla_deja_autor(client, gente, del_block):
     )
 
     assert estimaciones.autores(_el_borrador(del_block)) == {gente["luis"].pk}
+
+
+def test_guardar_el_borrador_sin_cambios_no_hace_autor(client, gente, del_block):
+    """Ana le pone al borrador su periodo, una amortización y lo que retiene. Luis guarda cada
+    uno tal como estaba, desde la pantalla: no la llenó, y la autoriza."""
+    retencion = del_block.retenciones.get()
+    periodo = {"inicio": datetime.date(2026, 10, 7), "fin": datetime.date(2026, 10, 8)}
+    estimaciones.cambiar_periodo(gente["ana"], del_block, **periodo)
+    estimaciones.sobrescribir_amortizacion(
+        gente["ana"], del_block, monto=D("0"), motivo="Sin anticipo"
+    )
+    estimaciones.sobrescribir_retencion(
+        gente["ana"], del_block, retencion, monto=D("100"), motivo="Acuerdo con el contratista"
+    )
+
+    client.force_login(gente["luis"])
+    client.post(
+        _url("periodo_del_borrador", del_block.pk), {"inicio": "2026-10-07", "fin": "2026-10-08"}
+    )
+    client.post(
+        _url("amortizacion_del_borrador", del_block.pk), {"monto": "0.00", "motivo": "Sin anticipo"}
+    )
+    client.post(
+        _url("retencion_del_borrador", del_block.pk),
+        {"retencion": retencion.pk, "monto": "100", "motivo": "Acuerdo con el contratista"},
+    )
+
+    borrador = _el_borrador(del_block)
+    assert (borrador.inicio, borrador.fin) == (periodo["inicio"], periodo["fin"])
+    assert (borrador.amortizacion_sobrescrita, borrador.motivo_de_la_amortizacion) == (
+        D("0.00"),
+        "Sin anticipo",
+    )
+    assert borrador.retenciones.get().sobrescrita == D("100.00")
+    assert estimaciones.autores(borrador) == {gente["ana"].pk}
+    enviada = estimaciones.enviar(gente["carla"], del_block)
+    assert estimaciones.autorizable(gente["luis"], enviada)
+    assert not estimaciones.autorizable(gente["ana"], enviada)  # control: Ana sí la llenó
+
+
+def test_volver_a_lo_calculado_sin_nada_sobrescrito_no_hace_autor(gente, del_block):
+    """Guardar vacías la amortización y la retención de un borrador que no las sobrescribe no
+    cambia nada: ni lo hace autor ni le crea la fila al borrador."""
+    retencion = del_block.retenciones.get()
+
+    estimaciones.sobrescribir_amortizacion(gente["luis"], del_block, monto=None, motivo="")
+    estimaciones.sobrescribir_retencion(gente["luis"], del_block, retencion, monto=None, motivo="")
+
+    assert not EstimacionDeSubcontrato.objects.filter(contrato=del_block).exists()
+    # Con el borrador ya capturado por Ana, igual.
+    _deduccion_de_ana(gente, del_block)
+    estimaciones.sobrescribir_amortizacion(gente["luis"], del_block, monto=None, motivo="Nada")
+    estimaciones.sobrescribir_retencion(gente["luis"], del_block, retencion, monto=None, motivo="")
+    assert estimaciones.autores(_el_borrador(del_block)) == {gente["ana"].pk}
+
+
+_OTRA_CAPTURA = {
+    "otro-inicio": lambda luis, c: estimaciones.cambiar_periodo(
+        luis, c, inicio=datetime.date(2026, 10, 8), fin=datetime.date(2026, 10, 8)
+    ),
+    "otro-fin": lambda luis, c: estimaciones.cambiar_periodo(
+        luis, c, inicio=datetime.date(2026, 10, 7), fin=datetime.date(2026, 10, 7)
+    ),
+    "otra-amortizacion": lambda luis, c: estimaciones.sobrescribir_amortizacion(
+        luis, c, monto=D("0.01"), motivo="Sin anticipo"
+    ),
+    "otro-motivo-de-la-amortizacion": lambda luis, c: estimaciones.sobrescribir_amortizacion(
+        luis, c, monto=D("0"), motivo="Ya se amortizó"
+    ),
+    "la-amortizacion-calculada": lambda luis, c: estimaciones.sobrescribir_amortizacion(
+        luis, c, monto=None, motivo=""
+    ),
+    "otra-retencion": lambda luis, c: estimaciones.sobrescribir_retencion(
+        luis, c, c.retenciones.get(), monto=D("99.99"), motivo="Acuerdo con el contratista"
+    ),
+    "otro-motivo-de-la-retencion": lambda luis, c: estimaciones.sobrescribir_retencion(
+        luis, c, c.retenciones.get(), monto=D("100"), motivo="Lo pidió dirección"
+    ),
+    "la-retencion-calculada": lambda luis, c: estimaciones.sobrescribir_retencion(
+        luis, c, c.retenciones.get(), monto=None, motivo=""
+    ),
+}
+
+
+@pytest.mark.parametrize("captura", list(_OTRA_CAPTURA))
+def test_guardar_el_borrador_con_un_solo_cambio_si_hace_autor(gente, del_block, captura):
+    estimaciones.cambiar_periodo(
+        gente["ana"], del_block, inicio=datetime.date(2026, 10, 7), fin=datetime.date(2026, 10, 8)
+    )
+    estimaciones.sobrescribir_amortizacion(
+        gente["ana"], del_block, monto=D("0"), motivo="Sin anticipo"
+    )
+    estimaciones.sobrescribir_retencion(
+        gente["ana"],
+        del_block,
+        del_block.retenciones.get(),
+        monto=D("100"),
+        motivo="Acuerdo con el contratista",
+    )
+
+    _OTRA_CAPTURA[captura](gente["luis"], del_block)
+
+    assert estimaciones.autores(_el_borrador(del_block)) == {gente["ana"].pk, gente["luis"].pk}
 
 
 # Pendientes.

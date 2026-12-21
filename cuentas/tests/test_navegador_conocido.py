@@ -109,6 +109,30 @@ def test_la_ip_llena_de_desconocidos_no_frena_al_navegador_conocido(marta, luis)
     assert entrar(a, "marta", CONTRASENA).status_code == 302
 
 
+def test_veinte_fallos_de_otros_en_su_navegador_no_le_ponen_el_limite_de_la_ip(marta):
+    """El equipo de la oficina, donde ya entraron Marta y cinco más: los cinco fallan 4 veces
+    cada uno, 20 fallos del mismo navegador y la misma IP. La cuenta de Marta en ese navegador
+    es solo la suya: el límite de la IP no la mira."""
+    del_equipo = Client()
+    otros = [f"persona-{n}" for n in range(5)]
+    for usuario in otros:
+        Usuario.objects.create_user(usuario, password=CONTRASENA)
+    for usuario in [*otros, "marta"]:
+        assert entrar(del_equipo, usuario, CONTRASENA).status_code == 302
+        del_equipo.post(reverse("cuentas:salir"))
+    for usuario in otros:
+        fallar(del_equipo, usuario, 4)
+    del_navegador = IntentoFallido.objects.filter(ip=OFICINA, navegador=id_de(del_equipo))
+    assert del_navegador.count() == 20
+
+    assert entrar(del_equipo, "marta", CONTRASENA).status_code == 302
+
+    # Control: la cuenta de cada uno en ese navegador sí cuenta, con su quinto fallo.
+    del_equipo.post(reverse("cuentas:salir"))
+    fallar(del_equipo, "persona-0", 1)
+    assert bloqueada(entrar(del_equipo, "persona-0", CONTRASENA))
+
+
 def test_los_fallos_de_navegadores_conocidos_no_suman_a_la_ip(marta):
     usuarios = [f"persona-{n}" for n in range(6)]
     for usuario in usuarios:
@@ -255,7 +279,7 @@ def test_una_sesion_ya_abierta_no_recibe_la_cookie(marta):
     assert COOKIE in entrar(cliente, "marta", CONTRASENA).cookies
 
 
-def test_el_admin_de_emergencia_respeta_la_cookie_pero_no_la_da():
+def test_el_admin_de_emergencia_no_da_la_cookie():
     Usuario.objects.create_superuser("soporte", password=CONTRASENA)
     cliente = Client()
     datos = {"username": "soporte", "password": CONTRASENA, "next": "/"}
@@ -264,6 +288,31 @@ def test_el_admin_de_emergencia_respeta_la_cookie_pero_no_la_da():
 
     assert "_auth_user_id" in cliente.session  # control: sí entró
     assert COOKIE not in respuesta.cookies
+    assert COOKIE not in cliente.cookies
+
+
+def test_el_admin_de_emergencia_respeta_la_cookie():
+    """Con los desconocidos bloqueados, el navegador donde soporte ya entró lleva su cuenta
+    también en el admin: su fallo se anota ahí, y entra."""
+    Usuario.objects.create_superuser("soporte", password=CONTRASENA)
+    a = navegador_de("soporte")
+    cookie = a.cookies[COOKIE].value
+    fallar(Client(), "soporte", 5)
+    datos = {"username": "soporte", "password": CONTRASENA, "next": "/"}
+    sin_cookie = Client()
+    sin_cookie.post(reverse("admin:login"), datos, REMOTE_ADDR=OFICINA)
+    assert "_auth_user_id" not in sin_cookie.session  # control: los desconocidos, bloqueados
+
+    a.post(reverse("admin:login"), datos | {"password": MALA}, REMOTE_ADDR=OFICINA)
+    assert "_auth_user_id" not in a.session
+    assert IntentoFallido.objects.filter(navegador=id_de(a)).count() == 1
+    respuesta = a.post(reverse("admin:login"), datos, REMOTE_ADDR=OFICINA)
+
+    assert "_auth_user_id" in a.session
+    assert not IntentoFallido.objects.filter(navegador=id_de(a)).exists()  # acertar los borra
+    assert IntentoFallido.objects.filter(usuario="soporte", navegador="").count() == 5
+    assert COOKIE not in respuesta.cookies  # ni la renueva
+    assert a.cookies[COOKIE].value == cookie
 
 
 def test_el_usuario_11_desplaza_al_primero():

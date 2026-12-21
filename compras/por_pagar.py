@@ -299,7 +299,9 @@ def _de(
         key=lambda f: (f.fecha_emision, f.subido_en, f.pk),
     )
     egresos = [c for c in que_cuentan if c.tipo == TipoDeComprobante.EGRESO]
-    cobra = _menos_sus_egresos(facturas, egresos, {f.pk: f.total for f in facturas}, "total")
+    cobra = _menos_sus_egresos(
+        facturas, egresos, {f.pk: f.total for f in facturas}, {e.pk: e.total for e in egresos}
+    )
     por_cobrar = [(f, cobra[f.pk]) for f in facturas]
     por_facturar = pedido.total - sum((f.consume_del_pedido for f in facturas), CERO)
     if por_facturar > 0:
@@ -319,14 +321,18 @@ def _de(
 
 
 def _menos_sus_egresos(
-    facturas: list[Comprobante], egresos: list[Comprobante], montos: dict, campo: str
+    facturas: list[Comprobante],
+    egresos: list[Comprobante],
+    montos: dict[int, Decimal],
+    restan: dict[int, Decimal],
 ) -> dict[int, Decimal]:
-    """`montos` de cada factura (por pk) menos lo que le toca de `campo` de cada egreso que la
-    acredita: cada egreso, del más antiguo al más reciente, se descuenta de las facturas que
-    acredita, de la más antigua a la más nueva, sin dejar ninguna bajo cero."""
+    """`montos` de cada factura (por pk) menos lo que le toca de lo que resta cada egreso que la
+    acredita (`restan`, por pk del egreso: la misma cifra que `montos`, del egreso): cada
+    egreso, del más antiguo al más reciente, se descuenta de las facturas que acredita, de la más
+    antigua a la más nueva, sin dejar ninguna bajo cero."""
     montos = dict(montos)
     for egreso in egresos:
-        falta = getattr(egreso, campo)
+        falta = restan[egreso.pk]
         for factura in (f for f in facturas if f.uuid in egreso.acredita):
             resta = min(falta, montos[factura.pk])
             montos[factura.pk] -= resta
@@ -356,7 +362,10 @@ def _de_mas(
     if not (facturado > umbral and facturado > pedido_hoy):
         return []
     neto = _menos_sus_egresos(
-        facturas, egresos, {f.pk: f.consume_del_pedido for f in facturas}, "consume_del_pedido"
+        facturas,
+        egresos,
+        {f.pk: f.consume_del_pedido for f in facturas},
+        {e.pk: e.consume_del_pedido for e in egresos},
     )
     lo_pedido, de_mas = max(pedido_hoy, CERO), []
     for factura in facturas:

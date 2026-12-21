@@ -32,7 +32,7 @@ from django.views.decorators.http import require_POST
 
 from cuentas import enviados
 from cuentas.acciones import Accion
-from cuentas.permisos import exigir, puede, tiene
+from cuentas.permisos import exigir, puede
 from obras.models import Obra
 from presupuesto import vigente
 from presupuesto.agrupar import por_etiqueta
@@ -126,12 +126,6 @@ def contrato(request, pk):
         pantallas.quitar_saldos(elegido, retenciones)
     autorizado = elegido.estado == EstadoDeContrato.AUTORIZADO
     autoriza = contratos.autorizable(request.user, elegido)
-    # Tiene el permiso, pero lo creó, lo llenó o lo envió: la pantalla le dice por qué no.
-    es_su_autor = (
-        elegido.estado == EstadoDeContrato.POR_AUTORIZAR
-        and not autoriza
-        and tiene(request.user, Accion.AUTORIZAR_SUBCONTRATOS, obra)
-    )
     cambios = _cambios(request.user, elegido, ve_montos)
     contexto = {
         "obra": obra,
@@ -157,7 +151,8 @@ def contrato(request, pk):
         "autorizado": autorizado,
         "envia": edita and elegido.editable,
         "autoriza": autoriza,
-        "es_su_autor": es_su_autor,
+        # Tiene el permiso, pero lo creó, lo llenó o lo envió: la pantalla le dice por qué no.
+        "es_su_autor": contratos.no_autoriza_por_autor(request.user, elegido),
         "espera_al_saldo": contratos.espera_al_saldo(elegido) if autoriza else None,
         "ve_estimaciones": autorizado and pantallas.ve_las_estimaciones(request.user, elegido),
         "form_de_anticipo": (
