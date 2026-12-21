@@ -35,4 +35,4 @@ En las revisiones del 9 al 14 de noviembre de 2026, casi todas las mutaciones vi
 
 El código de las pruebas se queda con el implementador. Escrito al partir la spec, fija una interfaz que todavía no existe, sale rojo por la razón equivocada (`ImportError`, `NoReverseMatch`) y nadie puede comprobar que se ponga verde; la skill `tdd` lo llama *horizontal slicing*.
 
-Los informes de esas revisiones están en `%LOCALAPPDATA%\Temp` (`control-obra-notas\`, `rev-542\`, `spec-446\` y `spec-544\`): son la base contra la que se comparan las mutaciones vivas de «La medición» en `esfuerzo-por-ticket.md`.
+Los informes de esas revisiones están en `%LOCALAPPDATA%\Temp` (`control-obra-notas\`, `rev-542\`, `spec-446\` y `spec-544\`).
