@@ -109,10 +109,7 @@ def autores(pedido: Pedido, lectura: por_pagar.PorPagar) -> set[int]:
 def puede_autorizar(quien, pedido: Pedido, lectura: por_pagar.PorPagar) -> bool:
     """¿Autoriza `quien` lo facturado de más de `pedido`? Con el permiso en su obra, y sin ser
     ninguno de sus autores, salvo dirección."""
-    return all(
-        puede(quien, Accion.AUTORIZAR_PEDIDOS, pedido.obra, autor=autor)
-        for autor in autores(pedido, lectura)
-    )
+    return puede(quien, Accion.AUTORIZAR_PEDIDOS, pedido.obra, autor=autores(pedido, lectura))
 
 
 @transaction.atomic
