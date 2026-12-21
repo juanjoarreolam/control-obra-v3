@@ -56,6 +56,10 @@ raw_env = ["PGCONNECT_TIMEOUT=5", "PGOPTIONS=-c statement_timeout=60s"]
 # sin tope, ocupando un hilo: tras estos segundos sin recibir nada se le suelta (en la bitácora, un
 # «Socket error processing request» con BlockingIOError). No es un tope total: quien manda un byte
 # cada tanto conserva su hilo.
+#
+# Quien llega por Cloudflare no da la medida del cuerpo en el web: el 21 dic 2026 un envío de 44 s,
+# con una pausa de 12 s, llegó junto a gunicorn (888 ms en su bitácora) porque Cloudflare junta el
+# cuerpo antes de pasarlo.
 SEGUNDOS_SIN_DATOS = 10
 
 

@@ -1497,7 +1497,9 @@ subida que esperaba al SAT dejaba sin contestar el health check. Con hilos gunic
 petición lenta, así que lo hace la app: pasado un minuto no escribe nada más en la base ni confirma
 lo que escribió (`config.cortes`). Cada espera trae además su tope: el SAT y el bucket, el suyo (y
 a lo más dos esperan al SAT a la vez); Postgres, 5 s para
-conectar y 60 s por consulta; quien se queda a media petición, 10 s sin mandar nada. En 512 MB, lo
+conectar y 60 s por consulta; quien se queda a media petición, 10 s sin mandar nada. Ese tope no ve la pausa de quien llega por
+Cloudflare, que junta el cuerpo antes de pasarlo: el 21 dic 2026 un envío de 44 s con una pausa de
+12 s llegó junto a gunicorn (888 ms en su bitácora). En 512 MB, lo
 pesado (subir XML, leer las compras previas, subir o revisar un presupuesto, armar el PDF de una
 estimación) corre de uno en uno (`archivos.turno`): quien no alcanza turno recibe un 503 y lo
 vuelve a intentar (el script del SAT, en su corrida siguiente).
