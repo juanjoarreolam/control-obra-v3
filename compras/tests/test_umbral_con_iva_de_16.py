@@ -13,9 +13,10 @@ from decimal import Decimal as D
 import pytest
 from django.urls import reverse
 
-from compras import cotizaciones, pagos, pedidos, proveedores, umbral
+from compras import cotizaciones, pagos, pedidos, proveedores, recepciones, umbral
 from compras.cotizaciones import Precio
 from compras.models import EstadoDePedido, Pedido, TasaDeIva
+from compras.tests import test_recepciones as de_recepciones
 from compras.tests.utiles import (
     ahora_solo_con,
     arboleda,
@@ -26,12 +27,14 @@ from compras.tests.utiles import (
 )
 from cuentas.acciones import Accion
 from cuentas.tests.montos import muestra_monto
-from tests.elementos import elemento, texto
+from tests.elementos import elemento, etiqueta, texto
 from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
 URGENTE = "Urgente: colado del lunes"
+
+almacenista, foto = de_recepciones.almacenista, de_recepciones.foto
 
 
 @pytest.fixture
@@ -248,13 +251,59 @@ def test_un_pedido_de_antes_con_iva_de_0_sigue_emitido(client, g, cemex, robledo
 
     pedido.refresh_from_db()
     assert (pedido.estado, pedido.folio) == (EstadoDePedido.EMITIDO, "CA-1")
+    assert pantalla.status_code == 200
+    assert texto(elemento(pantalla.text, "[data-folio-del-pedido]")) == "CA-1"  # control
     assert "data-autorizacion" not in pantalla.text
 
 
 # `umbral.valor` y el formulario hacen la misma cuenta.
 
 
-def test_valor_cuenta_lo_que_sigue_pedido(g, cemex, robledo):
-    pedido = _cemento(g, cemex, robledo, "45000", TasaDeIva.CERO)
-
+def test_valor_cuenta_lo_que_sigue_pedido(
+    g, cemex, robledo, almacenista, archivos_en_memoria, foto
+):
+    """3 bultos a $15,000.00 con IVA de 0 % cuentan $52,200.00. Llegan 2 y se cierra con
+    faltante: sigue pedido lo de 2, que cuenta $34,800.00 (su total, $30,000.00)."""
+    requisitar(g, (g.muros(1), "MAT-CEM", "3"))
+    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(g.insumo("MAT-CEM"), D("15000"))])
+    renglones = [replace(r, tasa_de_iva=TasaDeIva.CERO) for r in pedidos.propuesta(g.obra, cemex)]
+    pedido = pedidos.crear(
+        g.compras, g.obra, cemex, robledo, renglones, motivo_de_autorizacion=URGENTE
+    )
     assert umbral.valor(pedido) == D("52200.00")
+    pedidos.autorizar(g.direccion, pedido)
+    pedido = Pedido.objects.get(pk=pedido.pk)
+    (bultos,) = pedido.renglones.all()
+    recepciones.recibir(almacenista, pedido, {bultos: D("2")}, ficha_de_la_foto=foto(pedido))
+    recepciones.cerrar_con_faltante(g.compras, pedido, "No hay más")
+
+    pedido = Pedido.objects.get(pk=pedido.pk)
+
+    assert (pedido.total, umbral.valor(pedido)) == (D("30000.00"), D("34800.00"))
+
+
+def test_el_formulario_cuenta_lo_escrito_como_el_pedido_que_crea(client, g, cemex, robledo):
+    """Un bulto de $45,000.00 con IVA de 0 %: el total, $45,000.00, no llega al umbral, pero lo
+    escrito cuenta $52,200.00 y el formulario avisa con esa cifra; el pedido que crea con eso
+    cuenta lo mismo."""
+    requisitar(g, (g.muros(1), "MAT-CEM", "1"))
+    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(g.insumo("MAT-CEM"), D("45000"))])
+    client.force_login(g.compras)
+    url = reverse("compras:nuevo_pedido", args=[g.obra.pk]) + f"?proveedor={cemex.pk}"
+    insumo = clave_en_el_pedido_nuevo(g.insumo("MAT-CEM"))
+    envio = envio_al_abrir(client, url) | {"empresa": [robledo.pk], f"iva-{insumo}": ["0"]}
+
+    pantalla = client.post(url, envio).text  # sin motivo: vuelve, con el aviso
+
+    aviso = elemento(pantalla, "[data-rebasa-el-umbral]")
+    assert "hidden" not in etiqueta(pantalla, "[data-rebasa-el-umbral]")
+    assert "hidden" not in etiqueta(aviso, "[data-valor-del-umbral]")
+    assert texto(elemento(aviso, "[data-valor]")) == "$52,200.00"
+    total = elemento(elemento(pantalla, "[data-total-del-pedido]"), "[data-total]")
+    assert texto(total) == "$45,000.00"
+    assert not Pedido.objects.exists()
+
+    client.post(url, envio | {"motivo_de_autorizacion": [URGENTE]})
+
+    pedido = Pedido.objects.get()
+    assert (pedido.total, pedido.valor_para_el_umbral) == (D("45000.00"), D("52200.00"))

@@ -515,3 +515,66 @@ def test_si_el_aviso_falla_luis_sigue_activo(m, aviso_que_falla):
 
     m.luis.refresh_from_db()
     assert m.luis.is_active
+
+
+# --- Quien lo hace también tiene Dirección ------------------------------------------------------
+# Iván, además de administrador, tiene Dirección en Torre Norte y en Lomas: entre quienes reciben
+# cada aviso estaría él, y no le llega el suyo. Marta, que la tiene en todas, es el control.
+
+
+@pytest.fixture
+def ivan_dirige(m):
+    asignar(m.ivan, "direccion", m.torre_norte)
+    asignar(m.ivan, "direccion", m.lomas)
+    AvisoRecibido.objects.all().delete()
+    Aviso.objects.all().delete()
+    return m
+
+
+@pytest.mark.parametrize(
+    ("hacer", "aviso"),
+    [
+        (
+            lambda m, _: asignar_rol(m.ivan, m.pablo, m.direccion, m.torre_norte),
+            "ivan dio a pablo el rol Dirección en Torre Norte.",
+        ),
+        (
+            lambda m, _: quitar_rol(m.ivan, Asignacion.objects.get(usuario=m.luis)),
+            "ivan quitó a luis el rol Dirección en Torre Norte.",
+        ),
+        (
+            lambda m, _: usuarios.restablecer_contrasena(m.ivan, m.pablo, TEMPORAL),
+            "ivan restableció la contraseña de pablo.",
+        ),
+        (
+            lambda m, _: _cambiar(m, m.torre_norte, umbral=Decimal("80000.00")),
+            "ivan cambió el umbral de autorización de «Torre Norte».",
+        ),
+        (
+            lambda m, residente: _agregar(m, residente, Accion.AUTORIZAR_AJUSTES),
+            "ivan agregó al rol Residente: Autorizar ajustes de inventario y conteos físicos.",
+        ),
+        (
+            lambda m, _: usuarios.cambiar(m.ivan, m.luis, is_active=False),
+            "ivan dio de baja a luis, que tenía el rol Dirección.",
+        ),
+    ],
+    ids=[
+        "dar-direccion",
+        "quitar-direccion",
+        "restablecer-la-contrasena",
+        "cambiar-el-umbral",
+        "agregar-una-autorizacion",
+        "dar-de-baja",
+    ],
+)
+def test_a_quien_lo_hace_no_le_llega_su_aviso_aunque_tenga_direccion(
+    ivan_dirige, residente, hacer, aviso
+):
+    m = ivan_dirige
+
+    hacer(m, residente)
+
+    assert recibidos_por(m.ivan) == []
+    assert textos(m.marta) == [aviso]  # control
+    assert Aviso.objects.get().de == m.ivan

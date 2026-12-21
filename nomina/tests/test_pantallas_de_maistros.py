@@ -176,10 +176,11 @@ def test_con_permiso_en_parte_le_quita_y_le_pone_sus_obras_y_el_ultimo_cambio_es
 @pytest.mark.parametrize(
     "a_mano",
     [
-        {"nombre": "Jesús Ibarra", "categoria": "Albañil"},
+        {"nombre": "Jesús Ibarra", "categoria": "Albañil", "activo": "on"},
+        {"nombre": "Chuy Ibarra", "categoria": "Yesero", "activo": "on"},
         {"nombre": "Chuy Ibarra", "categoria": "Albañil"},  # sin «activo»: sería la baja
     ],
-    ids=["renombrarlo", "darlo-de-baja"],
+    ids=["renombrarlo", "cambiarle-la-categoria", "darlo-de-baja"],
 )
 def test_con_permiso_en_parte_lo_que_manda_a_mano_se_rechaza_sin_guardar_nada(
     client, lomas, chuy, control, a_mano
@@ -197,6 +198,26 @@ def test_con_permiso_en_parte_lo_que_manda_a_mano_se_rechaza_sin_guardar_nada(
         None,
     )
     assert Maistro.objects.get(pk=chuy.pk).cambiado_en is None
+
+
+def test_con_permiso_en_parte_lo_mismo_mandado_a_mano_pasa_y_guarda_sus_obras(
+    client, lomas, chuy, control
+):
+    """Control de la negativa de arriba: lo mismo que tiene, con espacios de más (se compara
+    limpio, como lo guarda `obras.maistros`), no cambia nada de sus datos y sí sus obras."""
+    client.force_login(control)
+    igual = {"nombre": "  Chuy   Ibarra ", "categoria": " Albañil  ", "activo": "on"}
+
+    respuesta = client.post(_url(chuy), {**igual, "obras": [lomas.pk]}, follow=True)
+
+    assert "Chuy Ibarra guardado." in _mensajes(respuesta)
+    assert _como_esta(chuy) == (
+        "Chuy Ibarra",
+        "Albañil",
+        True,
+        ["Lomas del Sur", "Real del Valle"],
+        control,
+    )
 
 
 def test_con_permiso_en_todas_sus_obras_lo_renombra_lo_da_de_baja_y_lo_reactiva(
@@ -272,6 +293,43 @@ def test_si_lo_ponen_en_otra_obra_entre_abrir_y_enviar_el_nombre_nuevo_se_rechaz
     ]
     assert "guardado" not in texto(respuesta.text)
     assert Maistro.objects.get(pk=chuy.pk).nombre == "Chuy Ibarra"
+
+
+def test_si_lo_ponen_en_otra_obra_mientras_se_guarda_el_rechazo_va_en_todo_el_formulario(
+    monkeypatch, client, obra, valle, lomas, chuy
+):
+    """La ficha ya leyó sus obras, las dos de quien la edita, y antes de que `maistros.cambiar` lo
+    tome otro lo pone en Lomas del Sur: el rechazo lo da `cambiar`, sin campo, y la pantalla lo
+    pone en todo el formulario, no en el nombre."""
+    rh = crear_usuario("rh-de-las-dos")
+    asignar(rh, "recursos-humanos", obra)
+    asignar(rh, "recursos-humanos", valle)
+    de_lomas = crear_usuario("rh-de-lomas")
+    client.force_login(rh)
+    cambiar = maistros.cambiar
+
+    def con_lomas_de_por_medio(*args, **kwargs):
+        cambiar(de_lomas, chuy, obras=[lomas], entre=[lomas])
+        return cambiar(*args, **kwargs)
+
+    monkeypatch.setattr(maistros, "cambiar", con_lomas_de_por_medio)
+
+    respuesta = client.post(
+        _url(chuy),
+        {"nombre": "Jesús Ibarra", "categoria": "Albañil", "activo": "on", "obras": [obra.pk]},
+    )
+
+    assert _error_general(respuesta) == [
+        "También está en Lomas del Sur: su nombre, su categoría y su baja los cambia quien "
+        "mantiene los maistros en todas sus obras."
+    ]
+    assert _como_esta(chuy) == (
+        "Chuy Ibarra",
+        "Albañil",
+        True,
+        ["Bosques Arboleda", "Lomas del Sur", "Real del Valle"],
+        de_lomas,
+    )
 
 
 def test_un_envio_identico_no_mueve_el_ultimo_cambio(client, obra, valle, chuy):

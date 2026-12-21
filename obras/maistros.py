@@ -8,6 +8,8 @@
                                              # que quien cambia puede tocar; las demás se quedan
     tambien_esta(obras) -> str               # el rechazo de cambiar sus datos sin permiso en
                                              # todas sus obras
+    nombre_limpio(nombre) -> str             # como se guardan: el nombre con un espacio entre
+    categoria_limpia(categoria) -> str       # palabras, la categoría sin espacios a los lados
 
 Un maistro está en varias obras a la vez, sin historial, y no tiene usuario en la app. La baja
 es lógica (`activo` falso): ya no se elige en ninguna obra, pero lo capturado con él se queda;
@@ -60,7 +62,7 @@ def todos():
 @transaction.atomic
 def dar_de_alta(quien, nombre: str, *, categoria: str = "", obras=()) -> Maistro:
     maistro = Maistro.objects.create(
-        nombre=_nombre(nombre), categoria=(categoria or "").strip(), creado_por=quien
+        nombre=_nombre(nombre), categoria=categoria_limpia(categoria), creado_por=quien
     )
     maistro.obras.set(obras)
     return maistro
@@ -92,7 +94,7 @@ def cambiar(
     actuales = set(tomado.obras.values_list("pk", flat=True))
     datos = {
         "nombre": tomado.nombre if nombre is None else _nombre(nombre),
-        "categoria": tomado.categoria if categoria is None else (categoria or "").strip(),
+        "categoria": tomado.categoria if categoria is None else categoria_limpia(categoria),
         "activo": tomado.activo if activo is None else activo,
     }
     cambian = any(getattr(tomado, campo) != valor for campo, valor in datos.items())
@@ -123,8 +125,19 @@ def tambien_esta(obras) -> str:
     )
 
 
+def nombre_limpio(nombre: str | None) -> str:
+    """El nombre como se guarda: sin espacios a los lados y con uno solo entre palabras. Vacío
+    queda vacío (`dar_de_alta` y `cambiar` lo rechazan)."""
+    return " ".join((nombre or "").split())
+
+
+def categoria_limpia(categoria: str | None) -> str:
+    """La categoría como se guarda: sin espacios a los lados."""
+    return (categoria or "").strip()
+
+
 def _nombre(nombre: str) -> str:
-    nombre = " ".join((nombre or "").split())
+    nombre = nombre_limpio(nombre)
     if not nombre:
         raise MaistroRechazado("Escribe el nombre del maistro.")
     return nombre

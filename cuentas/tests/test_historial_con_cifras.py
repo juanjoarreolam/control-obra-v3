@@ -108,6 +108,45 @@ def test_las_cifras_van_en_el_orden_de_la_frase(quien):
     ]
 
 
+def test_las_cifras_van_en_el_orden_de_la_frase_aunque_un_nombre_contenga_a_otro(quien):
+    """«precio de Arena» está dentro de «precio de Arena fina», que la frase nombra antes: cada
+    cifra va donde la frase nombra su monto entero, no donde aparece primero su texto."""
+    cambio = _cambio(
+        quien,
+        {
+            "z": Dato("precio de Arena fina", D("1"), es_monto=True),
+            "a": Dato("precio de Arena", D("2"), es_monto=True),
+        },
+        {
+            "z": Dato("precio de Arena fina", D("3"), es_monto=True),
+            "a": Dato("precio de Arena", D("4"), es_monto=True),
+        },
+    )
+
+    assert cambio.descripcion == "Cambió algo: precio de Arena fina; precio de Arena."
+    assert historial.cifras_del_cambio(cambio) == [
+        "precio de Arena fina: $1.00 → $3.00",
+        "precio de Arena: $2.00 → $4.00",
+    ]
+
+
+def test_lo_que_la_frase_no_nombra_va_al_final(quien):
+    cambio = historial.registrar(
+        quien,
+        "Quitó algo: precio de Arena.",
+        detalle={
+            "antes": {"a": "1", "b": "2"},
+            "montos": {
+                "a": {"nombre": "importe", "en_pesos": True},
+                "b": {"nombre": "precio de Arena", "en_pesos": True},
+            },
+        },
+    )
+    cambio.refresh_from_db()
+
+    assert historial.cifras_del_cambio(cambio) == ["precio de Arena: $2.00", "importe: $1.00"]
+
+
 def test_un_monto_que_falta_de_un_lado_sale_como_vacio(quien):
     cambio = _cambio(
         quien,
@@ -119,6 +158,18 @@ def test_un_monto_que_falta_de_un_lado_sale_como_vacio(quien):
         "precio: $195.1234 → vacío",
         "otro precio: vacío → $7.00",
     ]
+
+
+def test_un_monto_vacio_antes_y_con_un_numero_despues_sale_en_pesos(quien):
+    """La misma clave, sin valor antes y con 7 después: es un número porque lo es el después."""
+    cambio = _cambio(
+        quien,
+        {"precio": Dato("precio de Arena", None, es_monto=True)},
+        {"precio": Dato("precio de Arena", D("7"), es_monto=True)},
+    )
+
+    assert cambio.detalle["montos"] == {"precio": {"nombre": "precio de Arena", "en_pesos": True}}
+    assert historial.cifras_del_cambio(cambio) == ["precio de Arena: vacío → $7.00"]
 
 
 def test_lo_que_se_quita_lleva_sus_montos_y_sus_cifras_son_lo_que_tenia(quien):

@@ -145,6 +145,38 @@ def test_el_renglon_de_un_rol_y_uno_sin_montos_se_ven_igual_que_siempre(
     )
 
 
+def test_un_renglon_sin_el_pk_de_su_obra_no_tiene_cifras_ni_para_quien_ve_costos_en_todas(
+    client, ivan, torre_norte
+):
+    """`obra` en el detalle es el pk de la obra del renglón. Con otra cosa ahí (un nombre, como en
+    los de los roles, o un booleano, que Python contaría como la obra 1) no dice de qué obra es:
+    sin cifras, aun para quien ve costos en todas las obras."""
+    rosa = crear_administrador("rosa")
+    asignar(rosa, "compras")
+    umbral = {"umbral_de_autorizacion": {"nombre": "umbral de autorización", "en_pesos": True}}
+    sin_pk = [
+        historial.registrar(
+            ivan,
+            "Cambió la obra «Torre Norte»: umbral de autorización.",
+            detalle={
+                "obra": obra,
+                "antes": {"umbral_de_autorizacion": "50000"},
+                "despues": {"umbral_de_autorizacion": "80000"},
+                "montos": umbral,
+            },
+        )
+        for obra in (True, "Torre Norte")
+    ]
+    con_pk = _cambiar(ivan, torre_norte)  # control: este sí trae cifras
+
+    pagina = _historial(client, rosa)
+
+    for cambio in sin_pk:
+        assert "data-cifras-del-cambio" not in _renglon(pagina, cambio)
+    cifras = elemento(_renglon(pagina, con_pk), "[data-cifras-del-cambio]")
+    assert texto(cifras) == UMBRAL_DE_TORRE_NORTE
+
+
 def test_direccion_sin_ser_administradora_no_abre_el_historial(client, ines, torre_norte):
     marta = crear_usuario("marta")
     asignar(marta, "direccion", torre_norte)

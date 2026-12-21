@@ -26,9 +26,10 @@ from compras.tests.utiles import (
 from cuentas.acciones import Accion
 from cuentas.tests.montos import muestra_monto
 from obras import avisos
+from obras.models import Obra
 from obras.tests.utiles import crear_administrador
 from tests.a_la_hora import a_las
-from tests.elementos import elemento, etiqueta, texto
+from tests.elementos import elemento, etiqueta, mensajes_con_su_nivel, texto
 from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
@@ -190,18 +191,30 @@ def _a_por_autorizar(time_machine, g, cemex, robledo):
     return a
 
 
+# Cancelado o rechazado, lo de A vuelve a por pedir y ya no cuenta nada: lo que lo deja fuera de
+# los sumados es su estado, y eso lo dice la lista de los sumados de B, no solo su cifra.
+
+
 def test_a_cancelado_no_suma(time_machine, g, cemex, robledo):
     a = _el(time_machine, g, cemex, robledo, "25862.07", _dia(10))
+    assert umbral.recientes(g.obra, cemex, HOY).pedidos == [a]  # control: antes, sí suma
     pedidos.cancelar(g.compras, a, "Se pidió dos veces")
 
-    assert _pedido(g, cemex, robledo, "21551.72", motivo="").estado == EstadoDePedido.EMITIDO
+    b = _pedido(g, cemex, robledo, "21551.72", motivo="")
+
+    assert b.estado == EstadoDePedido.EMITIDO
+    assert (b.recientes_para_el_umbral, list(b.sumados_al_umbral.all())) == (D("0.00"), [])
 
 
 def test_a_rechazado_no_suma(time_machine, g, cemex, robledo):
     a = _a_por_autorizar(time_machine, g, cemex, robledo)
+    assert umbral.recientes(g.obra, cemex, HOY).pedidos == [a]  # control: antes, sí suma
     pedidos.rechazar(g.direccion, a, "No hace falta")
 
-    assert _pedido(g, cemex, robledo, "21551.72", motivo="").estado == EstadoDePedido.EMITIDO
+    b = _pedido(g, cemex, robledo, "21551.72", motivo="")
+
+    assert b.estado == EstadoDePedido.EMITIDO
+    assert (b.recientes_para_el_umbral, list(b.sumados_al_umbral.all())) == (D("0.00"), [])
 
 
 def test_a_por_autorizar_suma(time_machine, g, cemex, robledo):
@@ -448,6 +461,69 @@ def test_sin_ver_costos_al_enviar_dice_que_rebasa_por_la_suma(
 
     assert respuesta.status_code == 302
     assert Pedido.objects.latest("pk").estado == EstadoDePedido.POR_AUTORIZAR
+
+
+# Al crearlo, el mensaje dice si quedó por autorizar por la suma con los recientes: B de $25,000.00
+# rebasa solo con A; uno de $60,000.00 rebasa solo, con A o sin él.
+
+POR_LA_SUMA = (
+    "Con los otros pedidos a este proveedor de los últimos 7 días, el pedido rebasa el umbral de "
+    "la obra: quedó por autorizar."
+)
+SOLO = "El pedido rebasa el umbral de la obra: quedó por autorizar."
+
+
+@pytest.mark.parametrize(
+    ("con_a", "precio", "mensaje"),
+    [(True, "21551.72", POR_LA_SUMA), (True, "51724.14", SOLO), (False, "51724.14", SOLO)],
+    ids=["b-de-25-mil-con-a", "b-de-60-mil-con-a", "b-de-60-mil-sin-a"],
+)
+def test_al_crearlo_el_mensaje_dice_si_rebasa_por_la_suma(
+    time_machine, client, g, cemex, robledo, con_a, precio, mensaje
+):
+    if con_a:
+        _el(time_machine, g, cemex, robledo, "25862.07", _dia(10))
+    requisitar(g, (g.muros(1), "MAT-CEM", "1"))
+    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(g.insumo("MAT-CEM"), D(precio))])
+    client.force_login(g.compras)
+    envio = envio_al_abrir(client, _url(g, cemex)) | {
+        "empresa": [robledo.pk],
+        "motivo_de_autorizacion": [URGENTE],
+    }
+
+    respuesta = client.post(_url(g, cemex), envio, follow=True)
+
+    assert Pedido.objects.latest("pk").estado == EstadoDePedido.POR_AUTORIZAR
+    assert mensajes_con_su_nivel(respuesta.content.decode()) == [(mensaje, "success")]
+
+
+def test_el_mensaje_sale_con_el_umbral_con_que_se_midio(
+    monkeypatch, time_machine, client, g, cemex, robledo
+):
+    """El umbral baja a $20,000.00 entre que la vista lee la obra y `pedidos.crear` la toma: B,
+    de $25,000.00, ya rebasa solo, y el mensaje lo dice con el umbral con que se midió, no con el
+    que leyó la vista."""
+    _el(time_machine, g, cemex, robledo, "25862.07", _dia(10))
+    requisitar(g, (g.muros(1), "MAT-CEM", "1"))
+    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(g.insumo("MAT-CEM"), D("21551.72"))])
+    client.force_login(g.compras)
+    envio = envio_al_abrir(client, _url(g, cemex)) | {
+        "empresa": [robledo.pk],
+        "motivo_de_autorizacion": [URGENTE],
+    }
+    crear = pedidos.crear
+
+    def con_el_umbral_cambiado(*args, **kwargs):
+        Obra.objects.filter(pk=g.obra.pk).update(umbral_de_autorizacion=D("20000.00"))
+        return crear(*args, **kwargs)
+
+    monkeypatch.setattr(pedidos, "crear", con_el_umbral_cambiado)
+
+    respuesta = client.post(_url(g, cemex), envio, follow=True)
+
+    b = Pedido.objects.latest("pk")
+    assert (b.valor_para_el_umbral, b.recientes_para_el_umbral) == (D("25000.00"), D("30000.00"))
+    assert mensajes_con_su_nivel(respuesta.content.decode()) == [(SOLO, "success")]
 
 
 def test_sin_ver_costos_la_autorizacion_dice_que_rebasa_por_la_suma_sin_cifras(
