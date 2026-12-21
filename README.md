@@ -1367,6 +1367,10 @@ vuelve a intentar (el script del SAT, en su corrida siguiente).
 
 - **Primera vez:** `bash scripts/asistente-despliegue.sh` guía al administrador por R2, Render,
   el DNS de Cloudflare, el primer usuario, el primer respaldo y la prueba de restauración.
+- **Alerta de gasto de 5 USD en Cloudflare:** Manage Account › Billing › Billable Usage › Create
+  budget alert, con umbral de 5 USD al mes y el correo del administrador (asistente, etapa 2). Solo
+  avisa, una vez por periodo. Si el panel no la ofrece, cada trimestre, con la prueba de restauración
+  (`docs/respaldos.md`, sección A), revisa Billable Usage y el tamaño de la carpeta `fotos/`.
 - **Respaldos y cómo restaurar:** [`docs/respaldos.md`](docs/respaldos.md).
 - **Validar `render.yaml`:**
   `uvx check-jsonschema --schemafile https://render.com/schema/render.yaml.json render.yaml`.
@@ -1378,9 +1382,10 @@ vuelve a intentar (el script del SAT, en su corrida siguiente).
   `control-obra-v2_default` con `PG*`, `R2_ENDPOINT_URL` y `R2_RESPALDOS_*` apuntando al
   Postgres y al S3 locales.
 - **Restaurar en Render** un respaldo sobre una base con un esquema más nuevo:
-  `scripts/restaurar-respaldo.sh` (pide la dirección de la base sin mostrarla, guarda fuera del
-  repo una copia de lo que hay, vacía la base, restaura en una transacción y migra; ver
-  `docs/respaldos.md`, sección C). Los `*.dump` están en `.gitignore`.
+  `scripts/restaurar-respaldo.sh` (pide la dirección de la base sin mostrarla, comprueba que la
+  huella del archivo sea la de un respaldo que registró el cron, guarda fuera del repo una copia de
+  lo que hay, vacía la base, restaura en una transacción y migra; ver `docs/respaldos.md`, sección
+  C). Los `*.dump` están en `.gitignore`.
 
 ## Variables de entorno
 
