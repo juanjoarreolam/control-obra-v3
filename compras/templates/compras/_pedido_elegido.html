@@ -77,7 +77,7 @@
             {% if f.cancelado %}<span class="etiqueta etiqueta--cancelada" data-marca="cancelada">Cancelada en el SAT: no cuenta</span>{% endif %}
             {% if f.sustituida %}<span class="etiqueta etiqueta--cancelada" data-marca="sustituida">Sustituida: no cuenta</span>{% endif %}
             {% if not f.moneda|en_pesos %}<span class="etiqueta etiqueta--pendiente" data-marca="otra_moneda">En {{ f.moneda }}: no se suma</span>{% endif %}
-            {% if not f.cancelado and not f.estatus_sin_novedad %}<span data-estatus>{% include "compras/_estatus_en_el_sat.html" with estatus=f.estatus cancelado=f.no_cuenta_en_el_sat sin_novedad=f.estatus_sin_novedad %}</span>{% endif %}
+            {% if not f.cancelado and not f.estatus_sin_novedad %}<span data-estatus>{% include "compras/_estatus_en_el_sat.html" with estatus=f.estatus no_cuenta=f.no_cuenta_en_el_sat sin_novedad=f.estatus_sin_novedad %}</span>{% endif %}
             {% if aviso %}{% include "compras/_desligar_del_pedido.html" %}{% endif %}
           </li>
         {% endfor %}

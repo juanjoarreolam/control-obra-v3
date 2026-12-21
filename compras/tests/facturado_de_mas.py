@@ -5,10 +5,9 @@ diga.
 
 from decimal import Decimal as D
 
-import archivos
 from compras import facturado_de_mas, pedidos, por_pagar, recepciones, requisiciones
 from compras.models import Comprobante, EstadoDePedido, Pedido
-from compras.tests.lo_por_pagar import _FOTO, Arboleda
+from compras.tests.lo_por_pagar import Arboleda
 
 
 class Caso(Arboleda):
@@ -42,10 +41,11 @@ class Caso(Arboleda):
 
     def recibir(self, pedido: Pedido, bultos: str):
         (renglon,) = pedido.renglones.all()
-        subida = archivos.subida(recepciones.prefijo_de_fotos(pedido), "image/jpeg", len(_FOTO))
-        self.archivos.subir(subida.url, _FOTO, subida.cabeceras)
         return recepciones.recibir(
-            self.almacenista, pedido, {renglon: D(bultos)}, ficha_de_la_foto=subida.ficha
+            self.almacenista,
+            pedido,
+            {renglon: D(bultos)},
+            ficha_de_la_foto=self.ficha_de_la_foto(pedido),
         )
 
 

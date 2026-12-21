@@ -1073,16 +1073,39 @@ def revisar_estatus_de_las_marcadas(request, pk):
     pedido = _pedido_que_se_liga(quien, pk)
     seleccion = _Seleccion.enviada(request.POST)
     candidatas = facturas.candidatas_sin_conceptos(quien, pedido, seleccion.marcadas)
-    try:
-        revision = facturas.revisar_estatus_de_las_marcadas(
+    revision = preguntar_al_sat(
+        request,
+        lambda: facturas.revisar_estatus_de_las_marcadas(
             pedido, [f for f in candidatas if f.pk in seleccion.marcadas]
-        )
+        ),
+    )
+    if revision is not None:
+        _lo_que_respondio_el_sat_de_las_marcadas(request, revision)
+    resaltada = _resaltada_entre(candidatas, enviados.entero(request.POST.get("resaltada")))
+    pares = _pares_en_la_pestana(
+        candidatas, seleccion, resaltada, barra_desplegada=_barra_desplegada(request.POST)
+    )
+    return redirect(en_la_pestana(pedido, _proveedor_enviado(request, pedido), pares))
+
+
+def preguntar_al_sat[R: facturas.Revision](request, consulta: Callable[[], R]) -> R | None:
+    """Lo que responde `consulta`, una revisión de estatus de `compras.facturas` que espera al
+    SAT; si el SAT está ocupado (`estatus.SatOcupado`), None, con su mensaje: no se consultó
+    nada. La usan los tres «Revisar estatus»: el de las marcadas, el del detalle de una factura y
+    el del cuadre del pedido (`views_pagos`)."""
+    try:
+        return consulta()
     except SatOcupado:
-        revision = None
         messages.error(request, SatOcupado.MENSAJE)
-    if revision is None:
-        pass
-    elif revision.comprobantes == 0:
+        return None
+
+
+def _lo_que_respondio_el_sat_de_las_marcadas(
+    request, revision: facturas.RevisionDeLasMarcadas
+) -> None:
+    """El mensaje de «Revisar estatus de las marcadas», con lo que respondió el SAT, y el aviso si
+    con eso cambiaron las cifras."""
+    if revision.comprobantes == 0:
         messages.info(request, "Marca las facturas cuyo estatus quieres revisar.")
     elif revision.respondidos == revision.comprobantes:
         de_cuantos = (
@@ -1097,13 +1120,8 @@ def revisar_estatus_de_las_marcadas(request, pk):
             f"El SAT respondió por {revision.respondidos} de los {revision.comprobantes} "
             "comprobantes: los demás siguen como estaban.",
         )
-    if revision is not None and revision.cambiaron_las_cifras:
+    if revision.cambiaron_las_cifras:
         messages.warning(request, LAS_CIFRAS_CAMBIARON)
-    resaltada = _resaltada_entre(candidatas, enviados.entero(request.POST.get("resaltada")))
-    pares = _pares_en_la_pestana(
-        candidatas, seleccion, resaltada, barra_desplegada=_barra_desplegada(request.POST)
-    )
-    return redirect(en_la_pestana(pedido, _proveedor_enviado(request, pedido), pares))
 
 
 # «Tomar <número> como SKU» (ticket #145), en los pares de la barra (ticket #159).
@@ -1338,11 +1356,8 @@ def revisar_estatus_de_la_factura(request, pk):
         tipo=TipoDeComprobante.FACTURA,
     )
     proveedor = _proveedor_enviado(request, factura)
-    try:
-        revision = facturas.revisar_estatus_con_su_cadena(factura)
-    except SatOcupado:
-        messages.error(request, SatOcupado.MENSAJE)
-    else:
+    revision = preguntar_al_sat(request, lambda: facturas.revisar_estatus_con_su_cadena(factura))
+    if revision is not None:
         _lo_que_respondio_el_sat(request, factura, revision)
     return redirect(
         _en_la_bandeja(factura, _PESTANAS[factura.situacion], elegida=factura, proveedor=proveedor)

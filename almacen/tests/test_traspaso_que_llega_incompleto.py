@@ -13,7 +13,7 @@ from almacen.tests.test_libro import _insumo
 from almacen.unidades import Cantidad
 from obras.models import Aviso
 from obras.tests.utiles import asignar, avisos_de, con_rol, crear_obra, crear_usuario
-from tests.elementos import elemento, texto
+from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -245,6 +245,42 @@ def test_la_pantalla_pide_el_motivo_en_la_nota_y_conserva_lo_capturado(
     assert not traspaso.en_transito
 
 
+def test_la_pantalla_pide_el_motivo_si_de_uno_de_varios_renglones_llego_menos(
+    client, arboleda, alameda, almacenista, direccion
+):
+    cemento = _con_existencia(_insumo(arboleda), almacenista, "9")
+    varilla = _con_existencia(_insumo(arboleda, "MAT-VAR"), almacenista, "9")
+    traspaso, de = _enviado(almacenista, arboleda, alameda, (cemento, "5"), (varilla, "4"))
+    completo = {f"recibida-{de[cemento].pk}": "5", f"recibida-{de[varilla].pk}": "4"}
+
+    respuesta = _recibir(
+        client, almacenista, traspaso, completo | {f"recibida-{de[varilla].pk}": "3"}
+    )
+
+    assert POR_QUE in texto(elemento(respuesta.content.decode(), "[data-nota]"))
+    traspaso.refresh_from_db()
+    assert traspaso.en_transito
+    # Control: si de los dos llegó todo, se recibe sin nota.
+    _recibir(client, almacenista, traspaso, completo)
+    traspaso.refresh_from_db()
+    assert not traspaso.en_transito
+
+
+def test_la_cantidad_que_no_es_valida_lleva_su_error_y_no_pide_el_motivo(
+    client, arboleda, alameda, almacenista, direccion
+):
+    traspaso, renglon = _bultos(arboleda, almacenista, alameda)
+
+    # 12 de 10 enviados: más de lo enviado no es faltante.
+    respuesta = _recibir(client, almacenista, traspaso, {f"recibida-{renglon.pk}": "12"})
+
+    assert respuesta.status_code == 200
+    assert list(respuesta.context["form"].errors) == [f"recibida-{renglon.pk}"]
+    assert POR_QUE not in respuesta.content.decode()
+    traspaso.refresh_from_db()
+    assert traspaso.en_transito
+
+
 def test_el_segundo_envio_del_formulario_dice_que_ya_se_recibio_y_avisa_una_vez(
     client, arboleda, alameda, almacenista, direccion
 ):
@@ -276,4 +312,4 @@ def test_el_detalle_nombra_la_nota_como_el_motivo_si_hubo_faltante(
 
     html = client.get(_liga(traspaso, alameda)).content.decode()
 
-    assert f"<dt>{rotulo}</dt><dd>{nota}</dd>" in html
+    assert [texto(e) for e in elementos(html, "[data-nota-de-recepcion]")] == [rotulo, nota]
