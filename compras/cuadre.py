@@ -606,9 +606,8 @@ def de_los_que_depende(pedido: Pedido) -> list[Comprobante]:
     del_bloque = {e.pk for e in egresos} | {pk for e in egresos for pk in e.lo_siguen}
     uuids = [f.uuid for f in suyas]
     sustitutas = Q(
-        pk__in=CfdiRelacionado.objects.filter(
-            tipo_relacion=SUSTITUCION, comprobante__tipo=TipoDeComprobante.FACTURA, uuid__in=uuids
-        )
+        pk__in=_relaciones_de_sustitucion()
+        .filter(uuid__in=uuids)
         .exclude(comprobante__estado=estatus.CANCELADO)
         .values("comprobante")
     )
@@ -676,8 +675,9 @@ def de_su_pedido(egresos) -> dict[int, DeSuPedido]:
 
 def sustituida() -> ExpressionWrapper:
     """Para filtrar o anotar facturas: está sustituida (ver `_sustituciones`). La regla de
-    `la_sustituye`, en la base."""
+    `la_sustituye`, en la base: también aquí, la que se relaciona a sí misma no se sustituye."""
     suyas = _sustituciones().filter(
+        ~Q(comprobante=OuterRef("pk")),
         uuid=OuterRef("uuid"),
         comprobante__rfc_emisor=OuterRef("rfc_emisor"),
         comprobante__empresa=OuterRef("empresa"),
@@ -769,11 +769,9 @@ def cadenas(facturas: Iterable[Comprobante]) -> list[Comprobante]:
     while sin_leer:
         vecinas = {
             uuid
-            for par in CfdiRelacionado.objects.filter(
-                Q(comprobante__uuid__in=sin_leer) | Q(uuid__in=sin_leer),
-                tipo_relacion=SUSTITUCION,
-                comprobante__tipo=TipoDeComprobante.FACTURA,
-            ).values_list("comprobante__uuid", "uuid")
+            for par in _relaciones_de_sustitucion()
+            .filter(Q(comprobante__uuid__in=sin_leer) | Q(uuid__in=sin_leer))
+            .values_list("comprobante__uuid", "uuid")
             for uuid in par
         }
         sin_leer = set(guardadas.filter(uuid__in=vecinas - vistas).values_list("uuid", flat=True))
@@ -788,17 +786,25 @@ def cadenas(facturas: Iterable[Comprobante]) -> list[Comprobante]:
 def _sustituciones():
     """Las relaciones con `SUSTITUCION` de las facturas guardadas que cuentan en el SAT (no las
     reporta canceladas ni dice que no las encuentra). La factura con el UUID que relaciona una
-    está sustituida, sin importar cuál se subió primero, si la que la relaciona es de su mismo
+    está sustituida, sin importar cuál se subió primero, si la que la relaciona es otra, de su mismo
     emisor y de su misma empresa, y está ligada o la otra no lo está (`la_sustituye`, y
     `sustituida` en la base): una ligada sigue contando mientras la que dice sustituirla sigue
     por ligar, y una por ligar ya no se liga: se liga la otra. Lo que dice sustituir una factura
     de otro emisor o de otra empresa no se toma en cuenta. Si el SAT cancela la que sustituye, o
     no la encuentra, la otra vuelve a contar. (Un egreso sustituido sigue a toda su cadena:
     `_los_de_despues`.)"""
+    return _relaciones_de_sustitucion().exclude(
+        comprobante__estado__in=NO_CUENTAN_EN_EL_SAT  # `Comprobante.no_cuenta_en_el_sat`
+    )
+
+
+def _relaciones_de_sustitucion():
+    """Las relaciones con `SUSTITUCION` de las facturas guardadas, las cuente o no el SAT: de
+    ellas salen las que sustituyen (`_sustituciones`), las cadenas (`cadenas`) y las que se
+    consultan con un pedido (`de_los_que_depende`)."""
     return CfdiRelacionado.objects.filter(
-        tipo_relacion=SUSTITUCION,
-        comprobante__tipo=TipoDeComprobante.FACTURA,
-    ).exclude(comprobante__estado__in=NO_CUENTAN_EN_EL_SAT)  # `Comprobante.no_cuenta_en_el_sat`
+        tipo_relacion=SUSTITUCION, comprobante__tipo=TipoDeComprobante.FACTURA
+    )
 
 
 def _ligadas(pedidos):
