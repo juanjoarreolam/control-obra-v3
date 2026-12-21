@@ -129,18 +129,23 @@ WSGI_APPLICATION = "config.wsgi.application"
 # Base de datos: Postgres siempre (también en pruebas). Cada worktree usa su propia base con
 # POSTGRES_DB=co_t<n>; las pruebas crean test_<POSTGRES_DB>.
 # En pruebas, POSTGRES_PRUEBAS_PORT las manda a otro Postgres: en local, el nativo
-# (scripts/postgres-de-pruebas.ps1), que responde en una décima del tiempo del de Docker. pytest
-# define PYTEST_VERSION para él y para los procesos que lanza; el servidor de desarrollo, con el
-# mismo `.env`, sigue en POSTGRES_PORT. El CI no la define.
+# (scripts/postgres-de-pruebas.ps1), que responde en una décima del tiempo del de Docker, con su
+# propio usuario y clave (POSTGRES_PRUEBAS_USER y POSTGRES_PRUEBAS_PASSWORD), que no es
+# superusuario. pytest define PYTEST_VERSION para él y para los procesos que lanza; el servidor de
+# desarrollo, con el mismo `.env`, sigue en POSTGRES_PORT con POSTGRES_USER. El CI no las define.
 _PUERTO = os.environ.get("POSTGRES_PORT", "5432")
+_USUARIO = os.environ.get("POSTGRES_USER", "control_obra")
+_CLAVE = os.environ.get("POSTGRES_PASSWORD", "control_obra")
 if os.environ.get("PYTEST_VERSION"):
     _PUERTO = os.environ.get("POSTGRES_PRUEBAS_PORT", _PUERTO)
+    _USUARIO = os.environ.get("POSTGRES_PRUEBAS_USER") or _USUARIO
+    _CLAVE = os.environ.get("POSTGRES_PRUEBAS_PASSWORD") or _CLAVE
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
         "NAME": os.environ.get("POSTGRES_DB", "control_obra"),
-        "USER": os.environ.get("POSTGRES_USER", "control_obra"),
-        "PASSWORD": os.environ.get("POSTGRES_PASSWORD", "control_obra"),
+        "USER": _USUARIO,
+        "PASSWORD": _CLAVE,
         # 127.0.0.1 y no localhost: en Windows localhost intenta IPv6 primero.
         "HOST": os.environ.get("POSTGRES_HOST", "127.0.0.1"),
         "PORT": _PUERTO,

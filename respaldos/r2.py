@@ -7,7 +7,11 @@ Corre como cron job de Render (`render.yaml`) en la imagen de `respaldos/Dockerf
     python -m respaldos bajar CLAVE ARCHIVO    # descarga un respaldo (para restaurar)
 
 Cada noche sube un respaldo a `diarios/`; el primero de cada mes sube además una copia a
-`mensuales/`. Nunca borra: los respaldos viven en un bucket propio cuya llave solo escribe, y la
+`mensuales/`. Antes de subirlo saca su huella (SHA-256), que dice en el Log, y al terminar la
+registra en la tabla `respaldo_huella` de la propia base: al restaurar,
+`scripts/restaurar-respaldo.sh` compara con ella el archivo bajado. Solo cuenta como el mensual del
+mes uno que el cron registró. Si la clave de esa noche ya está ocupada, sube con un sufijo al azar.
+Nunca borra: los respaldos viven en un bucket propio cuya llave solo escribe, y la
 retención (30 días los diarios, 365 los mensuales) la aplican las reglas del bucket en R2. Un
 candado de retención impide borrarlos o sobrescribirlos antes de tiempo, y una regla de ciclo de
 vida los borra al vencer (docs/respaldos.md). Cómo restaurar: `docs/respaldos.md`.
@@ -19,10 +23,13 @@ alcanza este bucket. No depende de Django ni del resto del repo: la imagen solo 
 """
 
 import argparse
+import hashlib
 import os
 import re
+import secrets
 import subprocess
-from collections.abc import Callable
+import sys
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -32,7 +39,18 @@ DIARIOS = "diarios/"
 MENSUALES = "mensuales/"
 
 _FORMATO = "%Y-%m-%dT%H%M%SZ"
-_CLAVE = re.compile(r"^(?:diarios|mensuales)/control-obra-(\d{4}-\d{2}-\d{2}T\d{6}Z)\.dump$")
+# El sufijo, de 8 hex, solo lo lleva el respaldo cuya clave ya estaba ocupada al subirlo.
+_CLAVE = re.compile(
+    r"^(?:diarios|mensuales)/control-obra-(\d{4}-\d{2}-\d{2}T\d{6}Z)(?:-[0-9a-f]{8})?\.dump$"
+)
+
+# La tabla la crea el cron y Django no la conoce. Va en `public` para que el respaldo de la noche
+# siguiente la incluya: una base restaurada conserva las huellas hasta su fecha.
+_CREAR_LA_TABLA = (
+    "CREATE TABLE IF NOT EXISTS public.respaldo_huella (nombre text primary key, "
+    "sha256 text not null, subido timestamptz not null default now());"
+)
+LEER_LAS_HUELLAS = "SELECT nombre FROM public.respaldo_huella"
 
 
 def clave_para(momento: datetime, carpeta: str = DIARIOS) -> str:
@@ -48,13 +66,40 @@ def fecha_de(clave: str) -> datetime | None:
     return datetime.strptime(coincidencia.group(1), _FORMATO).replace(tzinfo=UTC)
 
 
-def _falta_el_mensual(claves: list[str], ahora: datetime) -> bool:
+def huella(archivo: Path) -> str:
+    """SHA-256 del archivo, en hex."""
+    with archivo.open("rb") as abierto:
+        return hashlib.file_digest(abierto, "sha256").hexdigest()
+
+
+def _falta_el_mensual(claves: list[str], ahora: datetime, registrados: set[str] | None) -> bool:
+    """Un mensual cuenta si su clave es la de un respaldo, de este mes y no posterior a `ahora`, y
+    el cron lo registró. Sin poder leer el registro (`None`), ninguno cuenta: mejor un mensual de
+    más que un mes sin él."""
+    if registrados is None:
+        return True
     mes = (ahora.astimezone(UTC).year, ahora.astimezone(UTC).month)
     return not any(
-        (fecha := fecha_de(clave)) is not None and (fecha.year, fecha.month) == mes
+        (fecha := fecha_de(clave)) is not None
+        and (fecha.year, fecha.month) == mes
+        and fecha <= ahora
+        and clave in registrados
         for clave in claves
         if clave.startswith(MENSUALES)
     )
+
+
+def _libre(clave: str, ocupadas: set[str], sufijo: Callable[[], str]) -> str:
+    """`clave` o, si ya está en el almacén, la misma con un sufijo: el candado del bucket no deja
+    sobrescribir la que hay."""
+    libre = clave
+    while libre in ocupadas:
+        libre = f"{clave.removesuffix('.dump')}-{sufijo()}.dump"
+    return libre
+
+
+def _sufijo_al_azar() -> str:
+    return secrets.token_hex(4)
 
 
 class Almacen(Protocol):
@@ -96,35 +141,105 @@ class AlmacenS3:
         self.cliente.download_file(self.bucket, clave, str(archivo))
 
 
+class Registro(Protocol):
+    """Las huellas de los respaldos que subió el cron. En Render, una tabla de la propia base; en
+    las pruebas, un dict."""
+
+    def nombres(self) -> set[str]: ...
+    def anotar(self, huellas: dict[str, str]) -> None: ...
+
+
+def sql_para_anotar(huellas: dict[str, str]) -> tuple[str, dict[str, str]]:
+    """El SQL que crea la tabla si falta y anota un renglón por respaldo, con sus valores como
+    variables de psql (`:'nombre0'`) para que psql los cite."""
+    variables, renglones = {}, []
+    for i, (nombre, sha256) in enumerate(huellas.items()):
+        variables[f"nombre{i}"], variables[f"sha256_{i}"] = nombre, sha256
+        renglones.append(f"(:'nombre{i}', :'sha256_{i}')")
+    insertar = f"INSERT INTO public.respaldo_huella (nombre, sha256) VALUES {', '.join(renglones)};"
+    return f"{_CREAR_LA_TABLA}\n{insertar}\n", variables
+
+
+class RegistroEnLaBase:
+    """La tabla `respaldo_huella` de la base que se respalda, con el psql de la imagen. Conecta con
+    las mismas variables de libpq que `pg_dump`."""
+
+    def __init__(self, psql: Sequence[str] = ("psql",)):
+        self.psql = list(psql)
+
+    def _psql(self, *opciones: str, entrada: str | None = None) -> str:
+        # Sin capturar stderr: si psql falla, su mensaje queda en el Log del cron.
+        return subprocess.run(
+            [*self.psql, "--no-psqlrc", "--quiet", "--set=ON_ERROR_STOP=1", *opciones],
+            input=entrada,
+            stdout=subprocess.PIPE,
+            text=True,
+            check=True,
+        ).stdout
+
+    def nombres(self) -> set[str]:
+        salida = self._psql("--tuples-only", "--no-align", f"--command={LEER_LAS_HUELLAS}")
+        return {nombre for nombre in salida.splitlines() if nombre}
+
+    def anotar(self, huellas: dict[str, str]) -> None:
+        sql, variables = sql_para_anotar(huellas)
+        opciones = [f"--set={nombre}={valor}" for nombre, valor in variables.items()]
+        self._psql("--single-transaction", *opciones, "--file=-", entrada=sql)
+
+
+def _registrados(registro: Registro) -> set[str] | None:
+    try:
+        return registro.nombres()
+    except (subprocess.CalledProcessError, OSError) as error:
+        print(
+            f"No pude leer las huellas registradas ({error}): subo el mensual de todas formas.",
+            file=sys.stderr,
+        )
+        return None
+
+
 def volcar(destino: Path) -> None:
     """`pg_dump` en formato custom, y comprobación de que `pg_restore` puede leerlo."""
     subprocess.run(["pg_dump", "--format=custom", f"--file={destino}"], check=True)
     subprocess.run(["pg_restore", "--list", str(destino)], check=True, stdout=subprocess.DEVNULL)
 
 
+def _ahora() -> datetime:
+    return datetime.now(UTC)
+
+
 def respaldar(
     almacen: Almacen,
     volcar: Callable[[Path], None] = volcar,
     ahora: datetime | None = None,
-) -> list[str]:
-    """Sube el diario y, si es el primero del mes, el mensual. Devuelve las claves subidas."""
-    ahora = ahora or datetime.now(UTC)
-    claves = [clave_para(ahora, DIARIOS)]
-    if _falta_el_mensual(almacen.listar(), ahora):
-        claves.append(clave_para(ahora, MENSUALES))
+    *,
+    registro: Registro,
+    sufijo: Callable[[], str] = _sufijo_al_azar,
+) -> dict[str, str]:
+    """Sube el diario y, si es el primero del mes, el mensual, y registra su huella. Devuelve la
+    huella de cada clave subida: el diario y el mensual comparten archivo, y la suya."""
+    ahora = ahora or _ahora()
+    ocupadas = set(almacen.listar())
+    claves = [_libre(clave_para(ahora, DIARIOS), ocupadas, sufijo)]
+    if _falta_el_mensual(sorted(ocupadas), ahora, _registrados(registro)):
+        claves.append(_libre(clave_para(ahora, MENSUALES), ocupadas, sufijo))
 
     with TemporaryDirectory() as carpeta:
         archivo = Path(carpeta) / "respaldo.dump"
         volcar(archivo)
         if not archivo.is_file() or archivo.stat().st_size == 0:
             raise RuntimeError("pg_dump no dejó un archivo; no se sube nada.")
+        sha256 = huella(archivo)
         for clave in claves:
             almacen.subir(archivo, clave)
 
     guardadas = set(almacen.listar())
     if faltan := [clave for clave in claves if clave not in guardadas]:
         raise RuntimeError(f"{', '.join(faltan)} no aparece en el almacén tras subirlo.")
-    return claves
+    # Después de subir: el volcado no lleva su propio renglón, lo lleva el de la noche siguiente.
+    huellas = dict.fromkeys(claves, sha256)
+    registro.anotar(huellas)
+    return huellas
 
 
 def _requerida(nombre: str) -> str:
@@ -134,7 +249,11 @@ def _requerida(nombre: str) -> str:
     return valor
 
 
-def main(argumentos: list[str] | None = None, almacen: Almacen | None = None) -> None:
+def main(
+    argumentos: list[str] | None = None,
+    almacen: Almacen | None = None,
+    registro: Registro | None = None,
+) -> None:
     parser = argparse.ArgumentParser(prog="python -m respaldos", description=__doc__.split("\n")[0])
     ordenes = parser.add_subparsers(dest="orden", required=True)
     ordenes.add_parser("respaldar", help="pg_dump a R2")
@@ -146,8 +265,9 @@ def main(argumentos: list[str] | None = None, almacen: Almacen | None = None) ->
 
     almacen = almacen or AlmacenS3.desde_el_entorno()
     if args.orden == "respaldar":
-        for clave in respaldar(almacen):
-            print(f"Respaldo subido: {clave}")
+        huellas = respaldar(almacen, volcar, registro=registro or RegistroEnLaBase())
+        for clave, sha256 in huellas.items():
+            print(f"Respaldo subido: {clave} sha256={sha256}")
     elif args.orden == "listar":
         for clave in sorted(almacen.listar(), key=lambda c: (fecha_de(c) is None, fecha_de(c), c)):
             print(clave)

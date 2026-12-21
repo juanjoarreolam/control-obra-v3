@@ -1,8 +1,10 @@
 """`scripts/restaurar-respaldo.sh` (docs/respaldos.md, secciones B y C): la dirección de la base se
-pide sin mostrarla, su contraseña solo viaja por el ambiente, y antes de borrar nada el guion guarda
-una copia de lo que hay en una carpeta fuera del repo. Corre con dobles de docker y de uv: no toca
-ninguna base."""
+pide sin mostrarla, su contraseña solo viaja por el ambiente, antes de borrar nada el guion guarda
+una copia de lo que hay en una carpeta fuera del repo, y solo restaura un archivo cuya huella
+registró el cron de respaldos (o, si es anterior al registro, con «sin huella»). Corre con dobles de
+docker y de uv: no toca ninguna base."""
 
+import hashlib
 import re
 import sys
 from pathlib import Path
@@ -24,8 +26,10 @@ COMO_ESTABA = (
 )
 
 # Anota cada llamada (sus argumentos y la clave que le llegó por el ambiente) y contesta como el
-# programa que correría en el contenedor. Con FALLA=<lo que falla>, eso truena: un programa, la
-# lectura de la copia previa, lo que psql restaura, la conexión de Django o migrar. Con PYTHON,
+# programa que correría en el contenedor. La tabla de huellas de la base sale de REGISTRO, un
+# renglón por respaldo («nombre sha256 subido»); sin el archivo, la tabla no existe. Con
+# FALLA=<lo que falla>, eso truena: un programa, la lectura de la copia previa, lo que psql
+# restaura, la conexión de Django o migrar. Con PYTHON,
 # además anota la clave que recibe un programa que no es de bash, como docker y uv de verdad: cada
 # uno lee la suya, y la del otro puede venir ya en el ambiente de quien corre las pruebas.
 _CLAVE_QUE_RECIBE = r"""
@@ -47,6 +51,19 @@ case " $* " in
   *" pg_restore "*)
     printf -- '-- restaura: '; cat; echo
     [[ "${FALLA-}" != pg_restore ]] ;;
+  *" psql "*"to_regclass('public.respaldo_huella')"*)
+    if [[ -f "${REGISTRO-}" ]]; then echo t; else echo f; fi ;;
+  *" psql "*"--set=huella="*)
+    huella=$(sed -E 's/.*--set=huella=([^ ]*).*/\1/' <<< "$*")
+    fecha=$(sed -E 's/.*--set=fecha=([^ ]*).*/\1/' <<< "$*")
+    cat > "$BITACORA.consulta"
+    iguales=""
+    anteriores=0
+    while read -r nombre suya subido; do
+      if [[ "$suya" == "$huella" ]]; then iguales+="${iguales:+, }$nombre"; fi
+      if [[ "$subido" < "$fecha" ]]; then anteriores=$((anteriores + 1)); fi
+    done < "$REGISTRO"
+    printf '%s|%s\n' "$iguales" "$anteriores" ;;
   *" psql "*)
     cat >> "$BITACORA.sql"
     [[ "${FALLA-}" != psql && ( "${FALLA-}" != restaurar || "$*" != *ON_ERROR_STOP* ) ]] ;;
@@ -66,6 +83,19 @@ esac
 )
 
 
+def _huella(texto):
+    return hashlib.sha256(texto.encode("utf-8")).hexdigest()
+
+
+# El registro empezó el 1 de diciembre; el respaldo de anoche es el del archivo de las pruebas.
+PRIMERO = (
+    "diarios/control-obra-2026-12-01T090004Z.dump",
+    _huella("otro día"),
+    "2026-12-01T09:01:10Z",
+)
+ANOCHE = "diarios/control-obra-2026-12-20T090007Z.dump"
+
+
 @pytest.fixture
 def restaurar(tmp_path):
     respaldo = tmp_path / "respaldo.dump"
@@ -76,9 +106,23 @@ def restaurar(tmp_path):
     class Corrida:
         bitacora = tmp_path / "bitacora"
         sql = tmp_path / "bitacora.sql"
+        consulta = tmp_path / "bitacora.consulta"
         archivo = respaldo.as_posix()
+        # None: la base no tiene la tabla.
+        huellas = [PRIMERO, (ANOCHE, _huella("el respaldo elegido"), "2026-12-20T09:01:30Z")]
+
+        def otro_archivo(self, nombre, contenido):
+            archivo = tmp_path / "bajados" / nombre
+            archivo.parent.mkdir(exist_ok=True)
+            archivo.write_text(contenido, encoding="utf-8")
+            return archivo.as_posix()
 
         def __call__(self, *argumentos, teclea, **ambiente):
+            registro = tmp_path / "registro"
+            if self.huellas is not None:
+                registro.write_text(
+                    "".join(" ".join(renglon) + "\n" for renglon in self.huellas), encoding="utf-8"
+                )
             resultado = correr_en_bash(
                 GUION,
                 *argumentos,
@@ -88,6 +132,7 @@ def restaurar(tmp_path):
                 cwd=RAIZ,
                 HOME=str(casa),
                 BITACORA=self.bitacora.as_posix(),
+                REGISTRO=registro.as_posix(),
                 **ambiente,
             )
             self.salida = resultado.stdout.decode("utf-8")
@@ -98,6 +143,11 @@ def restaurar(tmp_path):
             if not self.bitacora.exists():
                 return []
             return self.bitacora.read_text(encoding="utf-8").splitlines()
+
+        @property
+        def la_consulta(self):
+            [llamada] = [ll for ll in self.llamadas if "--set=huella=" in ll]
+            return llamada
 
         @property
         def claves(self):
@@ -196,7 +246,11 @@ def test_antes_de_borrar_guarda_lo_que_hay_fuera_del_repo(restaurar):
 
     assert restaurar.copias == {"antes-de-restaurar": "lo que tiene destino.test"}
     copia = next(i for i, ll in enumerate(restaurar.llamadas) if " pg_dump " in ll)
-    borra = next(i for i, ll in enumerate(restaurar.llamadas) if "ON_ERROR_STOP" in ll)
+    borra = next(
+        i
+        for i, ll in enumerate(restaurar.llamadas)
+        if "ON_ERROR_STOP" in ll and "--set=huella=" not in ll
+    )
     assert copia < borra
     assert "/trabajo" not in "".join(restaurar.llamadas)  # no monta la carpeta del repo
 
@@ -298,6 +352,9 @@ def test_con_recuperada_saca_el_respaldo_de_la_instancia_de_pitr(restaurar):
     assert len(de_la_recuperada) == 1
     assert de_la_recuperada[0].endswith(f"| clave={CLAVE_RECUPERADA} ssl=")
     assert CLAVE_RECUPERADA not in restaurar.salida
+    # Lo saca él mismo de la instancia recuperada: no hay archivo bajado que comparar.
+    assert not any("respaldo_huella" in ll for ll in restaurar.llamadas)
+    assert "huella" not in restaurar.salida
 
 
 def test_con_recuperada_la_misma_instancia_dos_veces_no_toca_nada(restaurar):
@@ -330,3 +387,133 @@ def test_corre_la_imagen_fijada_del_respaldo_nocturno(restaurar):
     de_docker = [ll for ll in restaurar.llamadas if ll.startswith("docker run")]
     assert de_docker
     assert all(f" {imagen} " in ll for ll in de_docker)
+
+
+# ── La huella del archivo, contra las que registró el cron ────────────────────────────────────
+
+NO_COINCIDE = "la huella no coincide con ningún respaldo registrado"
+
+
+def test_un_respaldo_registrado_dice_cual_es_y_restaura_aunque_lo_hayan_renombrado(restaurar):
+    assert restaurar(restaurar.archivo, teclea=[DIRECCION, "obra_uno"]) == 0, restaurar.salida
+
+    assert f"La huella coincide con el respaldo registrado {ANOCHE}." in restaurar.salida
+    assert "-- restaura: el respaldo elegido" in restaurar.restaurado
+    assert f"--set=huella={_huella('el respaldo elegido')}" in restaurar.la_consulta
+    # Se compara antes de pedir la confirmación.
+    assert restaurar.salida.index("La huella coincide") < restaurar.salida.index("Se BORRA")
+
+
+@pytest.mark.parametrize(
+    ("contenido", "teclea", "restaura"),
+    [
+        # Ni escribiendo «sin huella»: no se la pide.
+        ("otro contenido", ["sin huella", "obra_uno"], False),
+        ("el respaldo elegido", ["obra_uno"], True),
+    ],
+)
+def test_un_archivo_con_el_nombre_de_ayer_y_otro_contenido_no_se_restaura(
+    restaurar, contenido, teclea, restaura
+):
+    archivo = restaurar.otro_archivo("control-obra-2026-12-20T090007Z.dump", contenido)
+
+    codigo = restaurar(archivo, teclea=[DIRECCION, *teclea])
+
+    assert (codigo == 0) is restaura, restaurar.salida
+    assert (NO_COINCIDE in restaurar.salida) is not restaura
+    assert ("-- restaura: " in restaurar.restaurado) is restaura
+    assert ("antes-de-restaurar" in restaurar.copias) is restaura
+    assert ("Se BORRA" in restaurar.salida) is restaura
+    # Lo busca con la fecha del nombre: la del respaldo de anoche.
+    assert "--set=fecha=2026-12-20T09:00:07Z" in restaurar.la_consulta
+
+
+@pytest.mark.parametrize(
+    "nombre",
+    [
+        "control-obra-2026-12-21T120000Z.dump",  # posterior al primer renglón, sin el suyo
+        "control-obra-2026-12-21T120000Z-3fa1c09b (1).dump",  # el navegador le agrega « (1)»
+        "copia.dump",  # sin fecha en el nombre: no se sabe si es anterior al registro
+    ],
+)
+def test_un_archivo_que_no_registro_el_cron_y_no_es_anterior_al_registro_no_se_restaura(
+    restaurar, nombre
+):
+    archivo = restaurar.otro_archivo(nombre, "otro contenido")
+
+    assert restaurar(archivo, teclea=[DIRECCION, "sin huella", "obra_uno"]) == 1
+
+    assert NO_COINCIDE in restaurar.salida
+    assert "no toqué nada" in restaurar.salida
+    assert "DROP SCHEMA" not in restaurar.restaurado
+    assert restaurar.copias == {}
+
+
+@pytest.mark.parametrize(
+    ("teclea", "restaura"),
+    [
+        (["sin huella", "obra_uno"], True),
+        (["obra_uno", "obra_uno"], False),
+        (["sin  huella", "obra_uno"], False),
+        ([], False),
+    ],
+)
+def test_uno_anterior_al_registro_pide_escribir_sin_huella(restaurar, teclea, restaura):
+    archivo = restaurar.otro_archivo("control-obra-2026-06-21T090003Z.dump", "el de junio")
+
+    codigo = restaurar(archivo, teclea=[DIRECCION, *teclea])
+
+    assert "es anterior al primer respaldo registrado" in restaurar.salida
+    assert "escribe «sin huella»" in restaurar.salida
+    assert (codigo == 0) is restaura, restaurar.salida
+    assert ("-- restaura: el de junio" in restaurar.restaurado) is restaura
+    assert ("antes-de-restaurar" in restaurar.copias) is restaura
+    assert "--set=fecha=2026-06-21T09:00:03Z" in restaurar.la_consulta
+
+
+@pytest.mark.parametrize(("teclea", "restaura"), [("sin huella", True), ("obra_uno", False)])
+def test_si_la_base_no_tiene_el_registro_pide_escribir_sin_huella(restaurar, teclea, restaura):
+    """Si Render perdió la base, la nueva no tiene la tabla."""
+    restaurar.huellas = None
+
+    codigo = restaurar(restaurar.archivo, teclea=[DIRECCION, teclea, "obra_uno"])
+
+    assert "La base no tiene el registro de huellas" in restaurar.salida
+    assert (codigo == 0) is restaura, restaurar.salida
+    assert ("-- restaura: el respaldo elegido" in restaurar.restaurado) is restaura
+    assert not restaurar.consulta.exists()  # sin la tabla, no la consulta
+
+
+@pytest.mark.django_db
+def test_la_consulta_de_la_huella_corre_en_postgres():
+    """La de verdad, con los valores como variables de psql, en la base de pruebas: la tabla se
+    deshace con la transacción de la prueba."""
+    from django.db import connection
+
+    from respaldos import r2
+
+    guion = (RAIZ / GUION).read_text(encoding="utf-8")
+    [consulta] = re.findall(r'^CONSULTA_HUELLA="([^"]*)"$', guion, re.M)
+    sql, variables = r2.sql_para_anotar({"diarios/a.dump": "a" * 64, "diarios/b.dump": "b" * 64})
+    para_psycopg = re.compile(r":'(\w+)'")
+    with connection.cursor() as cursor:
+        cursor.execute(para_psycopg.sub(r"%(\1)s", sql), variables)
+        cursor.execute(
+            "UPDATE public.respaldo_huella SET subido = %s WHERE nombre = 'diarios/a.dump'",
+            ["2026-12-01T09:01:10Z"],
+        )
+        cursor.execute(
+            "UPDATE public.respaldo_huella SET subido = %s WHERE nombre = 'diarios/b.dump'",
+            ["2026-12-20T09:01:30Z"],
+        )
+
+        def contesta(huella, fecha):
+            cursor.execute(
+                para_psycopg.sub(r"%(\1)s", consulta), {"huella": huella, "fecha": fecha}
+            )
+            return cursor.fetchall()
+
+        assert contesta("b" * 64, "2026-12-20T09:00:07Z") == [("diarios/b.dump", 1)]
+        assert contesta("c" * 64, "2026-12-20T09:00:07Z") == [("", 1)]
+        assert contesta("c" * 64, "2026-06-21T09:00:03Z") == [("", 0)]
+        assert contesta("c" * 64, "infinity") == [("", 2)]

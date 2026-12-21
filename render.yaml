@@ -3,7 +3,9 @@
 #
 # Costo al mes, sin IVA (precios de render.com/pricing del 2026-10-15):
 #   web 0.5c-512mb 7 USD + Postgres 0.5c-1g 19 USD + 5 GB de disco ~1.5 USD + dos cron ~2 USD
-#   ≈ 29.5 USD, ≈ 34 USD con IVA. Tope: 50 USD con IVA. R2 cabe en su capa gratuita (10 GB).
+#   ≈ 29.5 USD, ≈ 34 USD con IVA. Tope: 50 USD con IVA. R2 cabe en su capa gratuita (10 GB y 1
+#   millón de escrituras al mes; pasado eso, ~0.015 USD por GB al mes: cifras de Cloudflare del
+#   2026-12-18), con alerta de gasto de 5 USD en Cloudflare (scripts/asistente-despliegue.sh, etapa 2).
 
 services:
   - type: web

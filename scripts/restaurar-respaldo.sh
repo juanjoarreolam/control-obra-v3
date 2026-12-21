@@ -17,7 +17,13 @@
 #    (git switch main && git pull antes de correrlo).
 #
 # Antes de tocar la base comprueba que psql y Django se conectan con ella: si Django no pudiera,
-# la base quedaría restaurada y sin migrar.
+# la base quedaría restaurada y sin migrar. Luego busca la huella (SHA-256) del archivo entre las que
+# registró el cron de respaldos (respaldos/r2.py) en la tabla respaldo_huella de esa base, por su
+# valor y no por su nombre, que pudo cambiar al bajarlo. Si está, dice de qué respaldo es y sigue. Si
+# no está y el registro ya tenía respaldos antes de la fecha del nombre del archivo, no es uno de los
+# que subió el cron: no toca nada. Si es anterior al primer registro, o la base no tiene la tabla
+# (Render la perdió), lo avisa y pide escribir «sin huella» para seguir. Con --recuperada no compara:
+# lo saca él mismo de la instancia recuperada.
 #
 # Desde la raíz del repo, en Git Bash, con Docker (los programas de Postgres, de la imagen del
 # respaldo nocturno) y uv. La dirección no se recibe por argumento (quedaría en el historial de la
@@ -91,6 +97,50 @@ en_la_base() {
 
 psql_() { en_la_base psql --no-psqlrc "$@"; }
 
+# Qué respaldos registrados tienen la huella del archivo, y cuántos se registraron antes de su fecha.
+CONSULTA_HUELLA="SELECT coalesce(string_agg(nombre, ', ' ORDER BY nombre) FILTER (WHERE sha256 = :'huella'), ''), count(*) FILTER (WHERE subido < :'fecha'::timestamptz) FROM public.respaldo_huella;"
+
+# comprobar_huella sigue solo si el archivo es un respaldo que registró el cron, o si es anterior al
+# registro y se escribe «sin huella».
+comprobar_huella() {
+  local huella fecha=infinity hay_tabla registro iguales anteriores
+  huella="$(sha256sum < "$ARCHIVO")"
+  huella="${huella%% *}"
+  # La fecha del nombre, en UTC. Sin ella, cualquier registro es anterior: no hay cómo saber si el
+  # archivo es de antes de que el cron registrara huellas.
+  if [[ "$(basename "$ARCHIVO")" =~ control-obra-([0-9]{4}-[0-9]{2}-[0-9]{2})T([0-9]{2})([0-9]{2})([0-9]{2})Z ]]; then
+    fecha="${BASH_REMATCH[1]}T${BASH_REMATCH[2]}:${BASH_REMATCH[3]}:${BASH_REMATCH[4]}Z"
+  fi
+  hay_tabla="$(psql_ --tuples-only --no-align \
+    --command="SELECT to_regclass('public.respaldo_huella') IS NOT NULL" < /dev/null)" \
+    || { echo "psql no pudo leer el registro de huellas: no toqué nada." >&2; exit 1; }
+  if [[ "$hay_tabla" == t ]]; then
+    registro="$(psql_ --tuples-only --no-align --set=ON_ERROR_STOP=1 --set=huella="$huella" \
+      --set=fecha="$fecha" --file=- <<< "$CONSULTA_HUELLA")" \
+      || { echo "psql no pudo leer el registro de huellas: no toqué nada." >&2; exit 1; }
+    iguales="${registro%%|*}"
+    anteriores="${registro##*|}"
+    [[ "$registro" == *"|"* && "$anteriores" =~ ^[0-9]+$ ]] \
+      || { echo "psql no contestó lo que esperaba del registro de huellas: no toqué nada." >&2; exit 1; }
+    if [[ -n "$iguales" ]]; then
+      echo "La huella coincide con el respaldo registrado $iguales."
+      return
+    fi
+    if (( anteriores > 0 )); then
+      echo "En $ARCHIVO $NO_COINCIDE, y el cron ya registraba respaldos antes de su fecha (no es uno de los que subió): no toqué nada." >&2
+      exit 1
+    fi
+    echo "En $ARCHIVO $NO_COINCIDE: es anterior al primer respaldo registrado."
+  else
+    echo "La base no tiene el registro de huellas (la tabla respaldo_huella): no puedo comprobar $ARCHIVO."
+  fi
+  echo "Para seguir sin comprobarlo, escribe «sin huella»."
+  read -r -p "> " respuesta \
+    || { printf '\nSin entrada: no toqué nada.\n' >&2; exit 1; }
+  [[ "$respuesta" == "sin huella" ]] || { echo "No coincide: no toqué nada."; exit 1; }
+}
+NO_COINCIDE="la huella no coincide con ningún respaldo registrado"
+
 legible() { docker run --rm -i "$IMAGEN" pg_restore --list < "$1" > /dev/null; }
 
 # guardar NOMBRE saca con pg_dump lo que hay en la base a un archivo de CARPETA y deja su ruta en
@@ -137,6 +187,7 @@ then
   echo "Django no se conecta con la base (revisa la URL y el .env): no toqué nada." >&2
   exit 1
 fi
+[[ -n "$RECUPERADA" ]] || comprobar_huella
 
 echo "Se BORRA todo lo que hay en la base «$BASE» de $SERVIDOR y queda lo de $ARCHIVO."
 CONFIRMA="$BASE"
