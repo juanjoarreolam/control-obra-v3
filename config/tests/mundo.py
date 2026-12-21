@@ -20,6 +20,8 @@ from almacen import conteos, salidas, traspasos
 from almacen.models import Traspaso
 from archivos.memoria import EnMemoria
 from avance import saldo_inicial
+from cfdi import estatus, sello
+from cfdi.memoria import SatEnMemoria, SelloEnMemoria
 from cobro import borradores
 from cobro import contratos as contratos_con_el_cliente
 from cobro.tests.utiles import a_mano, emitir, ligado
@@ -62,6 +64,11 @@ def armado(django_db_blocker, **ajustes):
     memoria = EnMemoria()
     with django_db_blocker.unblock():
         anterior = archivos.usar(memoria)
+        # Como en cada prueba (`sello_en_memoria`, de conftest.py): los XML inventados no traen
+        # un sello de verdad, y este fixture de módulo corre antes que los de cada prueba.
+        sello_anterior = sello.usar(SelloEnMemoria())
+        # Y la consulta al SAT (`sat_en_memoria`): responde «Vigente» a todo, sin tocar el SAT.
+        sat_anterior = estatus.usar(SatEnMemoria())
         try:
             with (
                 override_settings(PASSWORD_HASHERS=HASHER_RAPIDO, **ajustes),
@@ -71,6 +78,8 @@ def armado(django_db_blocker, **ajustes):
                 yield memoria
                 transaction.set_rollback(True)
         finally:
+            estatus.usar(sat_anterior)
+            sello.usar(sello_anterior)
             archivos.usar(anterior)
 
 

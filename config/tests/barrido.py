@@ -122,6 +122,13 @@ NO_ALCANZADAS = {
     "compras:marcar_factura": _DETALLE,
     "compras:regresar_factura": _DETALLE,
     "compras:revisar_estatus_de_la_factura": _DETALLE,
+    "compras:autorizar_facturado_de_mas": (
+        "se ofrece en un pedido con lo facturado de más por autorizar; el del mundo no lo tiene"
+    ),
+    "compras:sacar_comprobante": (
+        "se ofrece al administrador en el detalle de una factura y en la pestaña de egresos y "
+        "complementos, que el recorrido no abre"
+    ),
     "compras:plantilla_de_previas": "se ofrece mientras la obra no sube sus compras previas",
     "compras:proponer_factor": "las unidades de compra del mundo ya tienen su factor",
     "compras:quitar_el_logo": "ninguna empresa del mundo tiene logo",
