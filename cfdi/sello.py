@@ -20,8 +20,11 @@ Lo verifica con `satcfdi`, que se importa al usarse, sin red, en este orden:
    del comprobante rechazaría para siempre las facturas legítimas que el emisor firmó después de
    que venció su autoridad. Si la autoridad no está entre las conocidas, el motivo es
    `AUTORIDAD_DESCONOCIDA`, con `reintentar`: una versión de la app con las nuevas la aceptará.
+   La firma del certificado que no es RSA con un hash, o de un algoritmo que no se conoce, no es
+   la de una autoridad del SAT.
 6. El Sello (SHA-256 con RSA) coincide con la cadena original del comprobante, armada con la hoja
    del SAT que trae `satcfdi` sobre el XML tal como llegó, leído con lxml sin entidades ni red.
+   Con un certificado cuya llave no es RSA, el sello no se lee.
 7. El SelloCFD del timbre (el primero, el que lee `cfdi.lector`) es el Sello.
 
 No verifica el UUID del timbre ni el SelloSAT: piden los certificados del SAT por red. Un XML con
@@ -134,6 +137,7 @@ def _verificar(contenido: bytes) -> None:
 
 
 def _en_orden(raiz) -> None:
+    from cryptography.exceptions import UnsupportedAlgorithm
     from satcfdi.models import Certificate
 
     certificado = _certificado(raiz, Certificate)
@@ -155,6 +159,10 @@ def _en_orden(raiz) -> None:
         emitido = _almacen().verify_certificate(x509, at=x509.not_valid_before_utc)
     except KeyError:  # la autoridad que lo emitió no es ninguna de las conocidas
         raise SelloInvalido(AUTORIDAD_DESCONOCIDA, reintentar=True) from None
+    except (TypeError, UnsupportedAlgorithm):
+        # `satcfdi` da por hecho RSA con un hash: una firma sin hash (Ed25519) o de un algoritmo
+        # que `cryptography` no conoce no es la de una autoridad del SAT.
+        raise SelloInvalido(SIN_AUTORIDAD) from None
     if not emitido:
         raise SelloInvalido(SIN_AUTORIDAD)
     sello = raiz.get("Sello") or ""
@@ -162,7 +170,11 @@ def _en_orden(raiz) -> None:
         firma = base64.b64decode(sello, validate=True)
     except (binascii.Error, ValueError):
         raise SelloInvalido(SELLO_ILEGIBLE) from None
-    if not certificado.verify_sha256(_cadena_original(raiz).encode(), firma):
+    try:
+        coincide = certificado.verify_sha256(_cadena_original(raiz).encode(), firma)
+    except TypeError:  # la llave del certificado no es RSA: `satcfdi` no verifica otro sello
+        raise SelloInvalido(SELLO_ILEGIBLE) from None
+    if not coincide:
         raise SelloInvalido(NO_COINCIDE)
     timbre = raiz.find("cfdi:Complemento/tfd:TimbreFiscalDigital", _ESPACIOS)
     if timbre is None:
