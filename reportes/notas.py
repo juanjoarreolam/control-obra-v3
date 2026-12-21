@@ -27,6 +27,7 @@ from decimal import Decimal
 from typing import NamedTuple
 
 from avance.porcentajes import QUE_NO_ENTRA
+from compras import bolsa
 from cuentas.fechas import fecha
 from cuentas.pesos import pesos as en_pesos
 from presupuesto import partidas as de_partidas
@@ -46,6 +47,13 @@ BOLSA_DE_INDIRECTOS_DE_TODA_LA_OBRA = (
     "La bolsa de indirectos es de toda la obra: su total es el % de indirectos sobre el importe de "
     "Opus de los presupuestos vigentes de vivienda y de urbanización juntos, sin la bolsa de la "
     "obra."
+)
+
+# La del reporte de la bolsa, si sus subtotales por presupuesto, cada uno al centavo, no suman su
+# total (#168). La pantalla de la bolsa de compras no pinta subtotales: trae la suya, por importe.
+REDONDEO_DE_LOS_SUBTOTALES = (
+    "Cada subtotal se redondea al centavo por separado y el total se redondea una sola vez, por "
+    "eso pueden diferir por unos centavos."
 )
 
 # El nombre de la fila de la vista por semana con lo de antes de la app y de su bloque.
@@ -272,7 +280,7 @@ def por_semana(reporte) -> PorSemana:
 class DeLaBolsa:
     recibido_al: str  # el rótulo de lo recibido a la fecha
     sin_insumos: str | None  # si los presupuestos vigentes no aportan nada a la bolsa
-    redondeo: str | None  # si los subtotales por presupuesto no suman el total (`Bolsa.redondeo`)
+    redondeo: str | None  # si los subtotales por presupuesto no suman el total
     sin_recibido: str | None  # si no hay ninguna semana con algo
     semanas: str | None  # si hay
     sin_articulos: str | None  # si nadie ha pedido nada
@@ -286,7 +294,9 @@ def de_la_bolsa(reporte) -> DeLaBolsa:
         sin_insumos=None
         if reporte.por_presupuesto
         else "Los presupuestos vigentes de la obra no traen insumos en porcentaje.",
-        redondeo=reporte.bolsa.redondeo,
+        redondeo=REDONDEO_DE_LOS_SUBTOTALES
+        if bolsa.no_suman((g.subtotal for g in reporte.por_presupuesto), reporte.bolsa.total)
+        else None,
         sin_recibido=None if reporte.semanas else f"No se ha recibido nada de la bolsa al {al}.",
         semanas=(
             "Cada semana lleva lo recibido en ella menos lo devuelto al proveedor en ella, al "

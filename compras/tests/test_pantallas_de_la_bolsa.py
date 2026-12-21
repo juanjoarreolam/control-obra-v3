@@ -8,7 +8,12 @@ from django.urls import reverse
 
 from compras import bolsa
 from compras.models import ArticuloDeLaBolsa, EstadoDeRenglon
-from compras.tests.utiles import arboleda, con_dos_presupuestos, con_dos_presupuestos_que_suman
+from compras.tests.utiles import (
+    arboleda,
+    con_dos_presupuestos,
+    con_dos_presupuestos_que_suman,
+    urbanizacion_con_equipo_de_seguridad,
+)
 from cuentas.acciones import Accion
 from cuentas.models import Rol
 from cuentas.tests.montos import muestra_monto
@@ -359,27 +364,13 @@ def test_el_desglose_del_total_lista_los_presupuestos_en_el_orden_comun(client):
     assert muestra_monto(elemento(html, "[data-total-de-la-bolsa]"), total)
 
 
-# La nota del redondeo (#168): los subtotales del desglose, cada uno al centavo, contra el total.
+# La nota del redondeo (#168; #128, punto 1): la pantalla la decide con lo que pinta, el importe
+# de cada insumo al centavo en «De dónde sale el total», contra el total. No por presupuesto, que
+# es lo que pinta el reporte de la bolsa.
 NOTA_DEL_REDONDEO = (
-    "Cada subtotal se redondea al centavo por separado y el total se redondea una sola vez, por "
+    "Cada importe se redondea al centavo por separado y el total se redondea una sola vez, por "
     "eso pueden diferir por unos centavos."
 )
-
-
-def test_si_los_subtotales_no_suman_el_total_lo_explica(client):
-    g = con_dos_presupuestos()
-    client.force_login(g.compras)
-
-    html = client.get(_bolsa(g)).text
-
-    assert texto(elemento(html, "[data-nota-del-redondeo]")) == NOTA_DEL_REDONDEO
-    # Ninguna cifra cambia: 374.40 y 374.40 contra 748.81.
-    importes = elementos(elemento(html, "[data-desglose]"), "[data-etiqueta=Importe]")
-    assert [texto(importe) for importe in importes] == [
-        "374.40",
-        "374.40",
-    ]
-    assert texto(elemento(html, "[data-total-de-la-bolsa]")) == "$748.81"
 
 
 def _importes_del_desglose(html) -> list[str]:
@@ -387,7 +378,82 @@ def _importes_del_desglose(html) -> list[str]:
     return [texto(importe) for importe in importes]
 
 
-def test_si_los_subtotales_suman_de_mas_que_el_total_tambien_lo_explica(client, monkeypatch):
+def _nota_del_desglose(html) -> str:
+    return texto(elemento(elemento(html, "[data-desglose]"), "[data-nota-del-redondeo]"))
+
+
+def _de_compras(obra):
+    compras = crear_usuario("compras")
+    asignar(compras, "compras", obra)
+    return compras
+
+
+def test_si_los_importes_no_suman_el_total_lo_explica(client):
+    g = con_dos_presupuestos()
+    client.force_login(g.compras)
+
+    html = client.get(_bolsa(g)).text
+
+    assert _nota_del_desglose(html) == NOTA_DEL_REDONDEO
+    # Ninguna cifra cambia: 374.40 y 374.40 contra 748.81.
+    assert _importes_del_desglose(html) == ["374.40", "374.40"]
+    assert texto(elemento(html, "[data-total-de-la-bolsa]")) == "$748.81"
+
+
+def test_si_los_importes_de_un_solo_presupuesto_no_suman_el_total_lo_explica(client):
+    """Un presupuesto con dos insumos: 624.00 + 249.60 = 873.60 contra «Total $873.61» (de
+    873.60672). Por presupuesto cuadraría: con uno solo, su subtotal es el total."""
+    obra = crear_obra("Cumbres")
+    publicar_sintetico(obra, urbanizacion_con_equipo_de_seguridad())
+    client.force_login(_de_compras(obra))
+
+    html = client.get(reverse("compras:bolsa", args=[obra.pk])).text
+
+    assert _nota_del_desglose(html) == NOTA_DEL_REDONDEO
+    assert _importes_del_desglose(html) == ["624.00", "249.60"]
+    assert texto(elemento(html, "[data-total-de-la-bolsa]")) == "$873.61"
+
+
+def test_se_juzgan_los_importes_que_se_ven_no_los_presupuestos(client):
+    """Dos presupuestos, uno con dos insumos: 374.40 + 624.00 + 249.60 = 1,248.00 contra
+    «Total $1,248.01» (de 1,248.0096). Por presupuesto cuadraría: 374.40 + 873.61."""
+    g = arboleda(obra="Cumbres")
+    publicar_sintetico(g.obra, urbanizacion_con_equipo_de_seguridad())
+    client.force_login(g.compras)
+
+    html = client.get(_bolsa(g)).text
+
+    assert _nota_del_desglose(html) == NOTA_DEL_REDONDEO
+    assert _importes_del_desglose(html) == ["374.40", "624.00", "249.60"]
+    assert texto(elemento(html, "[data-total-de-la-bolsa]")) == "$1,248.01"
+
+
+def test_si_los_importes_suman_el_total_no_sale_la_nota_aunque_por_presupuesto_no(
+    client, monkeypatch
+):
+    """0.01 + 0.01 + 0.00 = 0.02, el total (de 0.016). Por presupuesto no cuadraría: el primero
+    (0.006 + 0.006 = 0.012) se pintaría 0.01, y el segundo (0.004), 0.00."""
+    g = con_dos_presupuestos()
+    real = bolsa.de(g.obra)
+    del_primero, del_segundo = real.herramientas
+    herramientas = [
+        replace(del_primero, importe=D("0.006")),
+        replace(del_primero, importe=D("0.006")),
+        replace(del_segundo, importe=D("0.004")),
+    ]
+    monkeypatch.setattr(bolsa, "de", lambda obra: replace(real, herramientas=herramientas))
+    client.force_login(g.compras)
+
+    html = client.get(_bolsa(g)).text
+
+    assert "data-nota-del-redondeo" not in html
+    assert NOTA_DEL_REDONDEO not in html
+    # Control: el desglose y el total salen.
+    assert _importes_del_desglose(html) == ["0.01", "0.01", "0.00"]
+    assert texto(elemento(html, "[data-total-de-la-bolsa]")) == "$0.02"
+
+
+def test_si_los_importes_suman_de_mas_que_el_total_tambien_lo_explica(client, monkeypatch):
     """El dato del ticket #168, dos presupuestos de 374.405. La mitad sube: cada uno se pinta
     374.41 (no 374.40) y suman 748.82, un centavo de más que el total, que es 748.81 justo."""
     g = con_dos_presupuestos()
@@ -398,12 +464,12 @@ def test_si_los_subtotales_suman_de_mas_que_el_total_tambien_lo_explica(client, 
 
     html = client.get(_bolsa(g)).text
 
-    assert texto(elemento(html, "[data-nota-del-redondeo]")) == NOTA_DEL_REDONDEO
+    assert _nota_del_desglose(html) == NOTA_DEL_REDONDEO
     assert _importes_del_desglose(html) == ["374.41", "374.41"]
     assert texto(elemento(html, "[data-total-de-la-bolsa]")) == "$748.81"
 
 
-def test_si_los_subtotales_suman_el_total_no_sale_la_nota_del_redondeo(client):
+def test_si_los_importes_suman_el_total_no_sale_la_nota_del_redondeo(client):
     g = con_dos_presupuestos_que_suman()
     client.force_login(g.compras)
 
@@ -422,15 +488,17 @@ def test_si_los_subtotales_suman_el_total_no_sale_la_nota_del_redondeo(client):
     assert texto(elemento(html, "[data-total-de-la-bolsa]")) == "$624.00"
 
 
-def test_con_un_solo_presupuesto_no_sale_la_nota_del_redondeo(client, g):
+def test_con_un_solo_presupuesto_cuyo_importe_es_el_total_no_sale_la_nota(client, g):
     client.force_login(g.compras)
 
     html = client.get(_bolsa(g)).text
 
     assert "data-nota-del-redondeo" not in html
     assert NOTA_DEL_REDONDEO not in html
-    # Control: el desglose sí sale.
+    # Control: el desglose sí sale, y su importe es el total.
     assert "HE-MEN" in elemento(html, "[data-desglose]")
+    assert _importes_del_desglose(html) == ["374.40"]
+    assert texto(elemento(html, "[data-total-de-la-bolsa]")) == "$374.40"
 
 
 def test_quien_no_ve_los_montos_no_ve_la_nota_del_redondeo(client):
@@ -439,6 +507,8 @@ def test_quien_no_ve_los_montos_no_ve_la_nota_del_redondeo(client):
 
     pantalla = client.get(_bolsa(g))
 
+    # Control: la página sí salió; con compras, la misma obra trae la nota (la primera prueba).
     assert pantalla.status_code == 200
     assert "Lo pedido" in elemento(pantalla.text, "#contenido")
+    assert "data-nota-del-redondeo" not in pantalla.text
     assert NOTA_DEL_REDONDEO not in pantalla.text
