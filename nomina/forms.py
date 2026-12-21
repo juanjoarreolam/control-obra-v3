@@ -2,7 +2,7 @@ from django import forms
 
 from cuentas import enviados
 from cuentas.campos import CampoDeFecha
-from obras.maistros import tambien_esta
+from obras.maistros import categoria_limpia, nombre_limpio, tambien_esta
 from obras.models import Obra
 
 
@@ -55,9 +55,9 @@ class FormularioDeMaistro(forms.Form):
 
     def _los_cambia(self) -> bool:
         """¿Lo que llegó cambia el nombre, la categoría o «activo» de lo guardado? Se comparan
-        limpios, como los guarda `obras.maistros`."""
-        nombre = " ".join(enviados.texto(self.data.get(self.add_prefix("nombre"))).split())
-        categoria = enviados.texto(self.data.get(self.add_prefix("categoria"))).strip()
+        limpios, con la limpieza de `obras.maistros`."""
+        nombre = nombre_limpio(enviados.texto(self.data.get(self.add_prefix("nombre"))))
+        categoria = categoria_limpia(enviados.texto(self.data.get(self.add_prefix("categoria"))))
         activo = self.fields["activo"].widget.value_from_datadict(
             self.data, self.files, self.add_prefix("activo")
         )
