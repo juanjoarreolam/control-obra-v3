@@ -40,10 +40,15 @@ cada renglón lo reparte quien pide (`reparto.con_excedente`). Lo que se necesit
 pedido (obra, descripción, unidad, factor, lo por pedir) lo da su adapter
 (`comprometido.OrigenDelPedido`): aquí no se pregunta de qué tipo es.
 
-Si el total con IVA rebasa el umbral de la obra, el pedido queda por autorizar, sin folio, y
-quien lo crea escribe por qué (`motivo_de_autorizacion`, spec #2): sin motivo no se crea. Si
-no, se emite al crearlo con el siguiente folio de la empresa, y el motivo no se guarda. El aviso
-a quienes autorizan dice que rebasa el umbral, sin montos ni el motivo.
+Al crearlo se mide contra el umbral de la obra (`compras.umbral`, ADR 0036): lo que cuenta el
+pedido (con IVA de 16 % por renglón y sin restar el ajuste de IVA, o su total si es mayor) más lo
+que cuentan los demás pedidos de la obra al mismo proveedor de los últimos 7 días. Si rebasa, el
+pedido queda por autorizar, sin folio, y quien lo crea escribe por qué (`motivo_de_autorizacion`,
+spec #2): sin motivo no se crea, y `SinMotivo` dice si rebasa por la suma con los recientes. Si
+no, se emite al crearlo con el siguiente folio de la empresa, y el motivo no se guarda. Se emita o
+no, el pedido guarda lo que contó él, lo que contaron los recientes y cuáles fueron: la medida se
+congela al crearlo y no se reevalúa. El aviso a quienes autorizan dice que rebasa el umbral (y si
+es junto con otros pedidos recientes a ese proveedor), sin montos ni el motivo.
 
 Cada renglón de un insumo guarda al crearlo el costo de Opus por unidad de Opus de su insumo en
 la versión vigente del presupuesto de su partida (`RenglonDePedido.costo_de_opus`,
@@ -75,10 +80,11 @@ Si no guardó ninguna, sale de la que diga su cotización (`vigencia_con_que_se_
 Al emitirse (al darle folio: al crearlo bajo el umbral, o al autorizarlo dirección) toma la firma
 de autorización que su obra tiene en ese momento (imagen, cargo y nombre), sea cual sea su
 empresa, y la conserva: cambiarla o quitarla en la obra no toca los pedidos ya emitidos, y uno
-emitido sin firma sigue sin ella. Una obra sin firma emite sin ella. Toma la empresa para el folio
-(`empresas.bloquear`) después de sus demás candados, y al final la fila de la firma de la obra
+emitido sin firma sigue sin ella. Una obra sin firma emite sin ella. Para medirlo contra el umbral,
+crear toma la obra (solo su fila, con `FOR NO KEY UPDATE`) después de los orígenes del pedido; luego
+toma la empresa para el folio (`empresas.bloquear`) y al final la fila de la firma de la obra
 (`firmas_de_autorizacion.bloquear`), la misma que toma quien la cambia: no se cruzan (ADR 0010).
-La obra no se bloquea.
+Autorizarlo no toma la obra: no vuelve a medir nada.
 
 El formulario del pedido nuevo lleva el token del registro común de formularios ya enviados
 (`cuentas.doble_envio`, ADR 0032). El formulario es el pedido nuevo de la obra, con cualquier
@@ -116,7 +122,15 @@ from django.utils import timezone
 
 from almacen.models import UnidadDeCompra
 from almacen.unidades import Unidad, aplica
-from compras import bolsa, comparativo, comprometido, empresas, firmas_de_autorizacion, skus
+from compras import (
+    bolsa,
+    comparativo,
+    comprometido,
+    empresas,
+    firmas_de_autorizacion,
+    skus,
+    umbral,
+)
 from compras import pdf as pdf_de_pedido
 from compras.acceso import PEDIDOS
 from compras.insumo_del_pedido import CARGADO_PARA_CONTAR, InsumoDelPedido, insumos_para_contar
@@ -140,6 +154,7 @@ from cuentas import doble_envio, historial
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
 from obras import avisos
+from obras.models import Obra
 from presupuesto import costos_de_opus
 
 _CANCELABLES = (EstadoDePedido.POR_AUTORIZAR, EstadoDePedido.EMITIDO)
@@ -264,14 +279,17 @@ def crear(
     ajuste_de_iva: Decimal = Decimal(0),
     motivo_de_autorizacion: str = "",
 ) -> Pedido:
-    """Arma el pedido y aparta lo pedido de sus orígenes. Bajo el umbral de la obra (con el total
-    que lleva el ajuste de IVA) se emite de una vez; sobre él queda por autorizar.
+    """Arma el pedido y aparta lo pedido de sus orígenes. Lo mide contra el umbral de la obra (lo
+    suyo con IVA de 16 % y sin restar el ajuste, o su total si es mayor, más los pedidos recientes
+    de la obra a `proveedor`: `compras.umbral`): si no lo rebasa se emite de una vez; si lo
+    rebasa queda por autorizar.
     `ajuste_de_iva`: en pesos y con signo, con dos decimales a lo más (los cuida el formulario),
     lo que se suma al IVA calculado de todo el pedido; queda fijo. `token`: el del formulario del
     pedido nuevo de `obra` (ver el docstring del módulo); si ese formulario ya creó su pedido,
     `doble_envio.YaSeEnvio`, y si el token es de otro formulario, `doble_envio.Caduco`, sin crear
     nada. `motivo_de_autorizacion`: por qué rebasa el umbral; sobre él, sin motivo (o de solo
-    espacios) se rechaza (`SinMotivo`) y no queda nada; bajo él, no se guarda."""
+    espacios) se rechaza (`SinMotivo`) y no queda nada; bajo él, no se guarda. El token se aparta
+    antes que nada, como siempre: el doble envío no cambia."""
     # Lo primero: el pedido aún no existe, así que no hay documento que bloquear antes.
     doble_envio.apartar(token, formulario_nuevo(obra), quien)
     _validar(obra, renglones)
@@ -313,16 +331,19 @@ def crear(
     ]
     _validar_el_ajuste_de_iva(pedido)
     _apartar(creados)
-    if pedido.total <= obra.umbral_de_autorizacion:
+    medida = _medir_contra_el_umbral(pedido)
+    if not medida.rebasa:
         _emitir(pedido)
     else:
         pedido.motivo_de_autorizacion = (motivo_de_autorizacion or "").strip()
         if not pedido.motivo_de_autorizacion:
-            raise SinMotivo("El pedido rebasa el umbral de la obra: escribe por qué.")
+            raise SinMotivo(SIN_MOTIVO_POR_LA_SUMA if medida.por_la_suma else SIN_MOTIVO)
         pedido.save(update_fields=["motivo_de_autorizacion"])
+        por_la_suma = " junto con otros pedidos recientes a este proveedor" * medida.por_la_suma
         avisos.avisar(
             obra,
-            f"Hay un pedido a {proveedor} por autorizar (de {quien}): rebasa el umbral de la obra.",
+            f"Hay un pedido a {proveedor} por autorizar (de {quien}): rebasa el umbral de la obra"
+            f"{por_la_suma}.",
             a_quienes_puedan=[Accion.AUTORIZAR_PEDIDOS],
             de=quien,
             enlace=_enlace(pedido),
@@ -333,6 +354,43 @@ def crear(
     _recordar_los_skus(proveedor, renglones)
     doble_envio.anotar(token, pedido.pk)
     return pedido
+
+
+# Lo que dice `SinMotivo`: el pedido rebasa solo, o con los demás pedidos recientes a su proveedor
+# en la obra (`compras.umbral`).
+SIN_MOTIVO = "El pedido rebasa el umbral de la obra: escribe por qué."
+SIN_MOTIVO_POR_LA_SUMA = (
+    "Con los otros pedidos a este proveedor de los últimos 7 días, rebasa el umbral de la obra: "
+    "escribe por qué."
+)
+
+
+@dataclass(frozen=True)
+class _Medida:
+    """Cómo se midió un pedido nuevo contra el umbral de su obra (`_medir_contra_el_umbral`)."""
+
+    rebasa: bool
+    por_la_suma: bool  # rebasa con los recientes, y solo no lo haría
+
+
+def _medir_contra_el_umbral(pedido: Pedido) -> _Medida:
+    """Mide el pedido recién armado contra el umbral de su obra (`compras.umbral`, ADR 0036): lo
+    que cuenta él más lo que cuentan los demás pedidos de la obra al mismo proveedor de los últimos
+    7 días. Toma la obra, solo su fila y con `FOR NO KEY UPDATE` (no frena las altas con llave a
+    ella), al final del orden del ADR 0010, después de los orígenes del pedido y antes de la
+    empresa y la firma; con ella tomada relee el umbral y suma: dos pedidos a la vez en la obra se
+    forman en fila y el segundo ve al primero, y un cambio del umbral a la vez también espera. No
+    toma al proveedor: un pedido nuevo no espera a la subida de sus facturas. Con la obra tomada no
+    se llama a la red. Guarda en el pedido las dos cifras y cuáles se sumaron, se emita o no."""
+    tomada = Obra.objects.select_for_update(no_key=True, of=("self",)).get(pk=pedido.obra_id)
+    tope = tomada.umbral_de_autorizacion
+    suyo = umbral.valor(pedido)
+    otros = umbral.recientes(tomada, pedido.proveedor, timezone.localdate(), excepto=pedido)
+    pedido.valor_para_el_umbral = suyo
+    pedido.recientes_para_el_umbral = otros.suma
+    pedido.save(update_fields=["valor_para_el_umbral", "recientes_para_el_umbral"])
+    pedido.sumados_al_umbral.set(otros.pedidos)
+    return _Medida(rebasa=suyo + otros.suma > tope, por_la_suma=suyo <= tope < suyo + otros.suma)
 
 
 def _recordar_los_skus(proveedor: Proveedor, renglones: list[Renglon]) -> None:
@@ -373,8 +431,9 @@ def formulario_nuevo(obra) -> doble_envio.Formulario:
 @transaction.atomic
 def autorizar(quien, pedido: Pedido) -> None:
     """Dirección (o quien tenga el permiso) autoriza un pedido sobre el umbral y se emite con el
-    siguiente folio de la empresa. Nadie autoriza lo que creó, salvo dirección. Queda en el
-    historial de cambios y quien lo creó recibe un aviso."""
+    siguiente folio de la empresa. No vuelve a medirlo contra el umbral ni a sumar nada. Nadie
+    autoriza lo que creó, salvo dirección. Queda en el historial de cambios y quien lo creó recibe
+    un aviso."""
     bloquear(pedido)
     _exigir_por_autorizar(quien, pedido)
     pedido.autorizado_por = quien

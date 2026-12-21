@@ -17,6 +17,7 @@ from django.core.paginator import Paginator
 from django.db.models import Case, Prefetch, Value, When
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from almacen.unidades import Cantidad
@@ -27,6 +28,7 @@ from compras import (
     pagos,
     pedidos,
     recepciones,
+    umbral,
 )
 from compras.acceso import PAGOS, PEDIDOS
 from compras.forms_pedidos import FormularioDePedido
@@ -158,9 +160,7 @@ def nuevo_pedido(request, obra_pk):
             if pedido.estado == EstadoDePedido.EMITIDO:
                 messages.success(request, f"Pedido {pedido.folio} emitido.")
             else:
-                messages.success(
-                    request, "El pedido rebasa el umbral de la obra: quedó por autorizar."
-                )
+                messages.success(request, _quedo_por_autorizar(pedido, obra))
             return redirect("compras:pedido", pk=pedido.pk)
     if envia and (ya := _si_ya_se_creo(request, obra)):
         return ya
@@ -169,11 +169,34 @@ def nuevo_pedido(request, obra_pk):
         "proveedor": proveedor,
         "form": form,
         "ve_costos": ve_costos,
-        # El aviso del motivo antes de enviar, con el total que abre la pantalla: un monto.
-        "rebasa_el_umbral": ve_costos and form.total_con_iva() > obra.umbral_de_autorizacion,
         "sin_empresas": not Empresa.objects.exists(),
     }
+    if ve_costos:
+        # El aviso del motivo antes de enviar, con lo que cuenta para el umbral lo que abre la
+        # pantalla y los pedidos recientes a este proveedor (ADR 0036): montos, solo para quien ve
+        # costos. Quien no los ve lo sabe al enviar.
+        recientes = umbral.recientes(obra, proveedor, timezone.localdate())
+        valor = form.valor_para_el_umbral()
+        contexto |= {
+            "recientes": recientes,
+            "valor_para_el_umbral": valor,
+            "cuenta_distinto": valor != form.total_con_iva(),
+            "rebasa_el_umbral": valor + recientes.suma > obra.umbral_de_autorizacion,
+        }
     return render(request, "compras/nuevo_pedido.html", contexto)
+
+
+def _quedo_por_autorizar(pedido: Pedido, obra: Obra) -> str:
+    """El mensaje de un pedido nuevo por autorizar: si rebasó el umbral solo por sumarle los
+    pedidos recientes a su proveedor, lo dice (sin montos: lo lee también quien no ve costos)."""
+    if pedido.recientes_para_el_umbral and (
+        pedido.valor_para_el_umbral <= obra.umbral_de_autorizacion
+    ):
+        return (
+            "Con los otros pedidos a este proveedor de los últimos 7 días, el pedido rebasa el "
+            "umbral de la obra: quedó por autorizar."
+        )
+    return "El pedido rebasa el umbral de la obra: quedó por autorizar."
 
 
 def _preguntar(request, obra):

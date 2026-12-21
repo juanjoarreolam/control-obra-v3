@@ -1,8 +1,11 @@
-{% comment %}La sección de autorización del pedido (`compras.autorizacion_del_pedido`): `a`, su ParaAutorizar. Sin ver costos, lo que rebasa y las cifras de las señales llegan en None (el excedente no es un monto: llega siempre). Lo que rebasa no es positivo si el umbral de la obra subió después de crearlo: ya no lo rebasa.{% endcomment %}{% load cantidades de_la_pantalla %}
+{% comment %}La sección de autorización del pedido (`compras.autorizacion_del_pedido`): `a`, su ParaAutorizar. Sin ver costos, lo que rebasa, las cifras de la medida contra el umbral (ADR 0036) y las de las señales llegan en None (el excedente no es un monto: llega siempre, y los pedidos sumados al umbral también, sin cifras). Lo que rebasa no es positivo si el umbral de la obra subió después de crearlo: ya no lo rebasa.{% endcomment %}{% load cantidades de_la_pantalla %}
 <dl class="propiedades propiedades--texto">
   <dt>Por qué rebasa el umbral</dt>
   <dd data-motivo>{% if a.motivo %}{{ a.motivo|linebreaksbr }}{% else %}<span class="tenue">Sin motivo: se creó antes de pedirlo.</span>{% endif %}</dd>
-  {% if a.rebasa is not None %}<dt>Umbral de la obra</dt><dd data-rebasa>{% if a.rebasa > 0 %}rebasa por {{ a.rebasa|pesos }}{% else %}ya no lo rebasa: el umbral cambió después de crearlo{% endif %}</dd>{% endif %}
+  {% if a.rebasa is not None %}<dt>Umbral de la obra</dt><dd data-rebasa>{% if a.sumados %}<span data-cuenta-del-umbral>Este pedido cuenta {{ a.valor|pesos }}; {% if a.sumados|length == 1 %}el pedido{% else %}los {{ a.sumados|length }} pedidos{% endif %} a este proveedor de los últimos 7 días, {{ a.recientes|pesos }}; </span>{% endif %}{% if a.rebasa > 0 %}rebasa por {{ a.rebasa|pesos }}{% else %}ya no lo rebasa: el umbral cambió después de crearlo{% endif %}</dd>
+  {% if a.cuenta_distinto %}<dt>Para el umbral</dt><dd data-valor-del-umbral>Total del pedido {{ a.total|pesos }}; para el umbral cuenta {{ a.valor|pesos }}, con IVA de 16 % y sin restar ajustes.</dd>{% endif %}
+  {% elif a.sumados %}<dt>Umbral de la obra</dt><dd data-rebasa>Rebasa el umbral junto con otros pedidos recientes a este proveedor.</dd>{% endif %}
+  {% if a.sumados %}<dt>Pedidos sumados al umbral</dt><dd data-sumados-al-umbral>{% for p in a.sumados %}<a href="{% url 'compras:pedido' p.pk %}">{% if p.numero %}{{ p.folio }}{% else %}Sin folio{% endif %}</a> ({{ p.get_estado_display|lower }}){% if not forloop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
 </dl>
 {% if a.hay_senales %}
   <ul class="historial" aria-label="Señales" data-senales>

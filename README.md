@@ -507,21 +507,32 @@ lote, sin separar por requisición (spec #745).
   enviar, contando lo que viaja (`compras.campos_por_envio`): el pedido nuevo, con y sin
   JavaScript, que se ponga en 0 el «Total» de algún insumo; «Agregar por insumo», solo sin
   JavaScript (con él solo viajan las celdas llenas), que se marquen menos lotes.
-- Si el total con IVA rebasa el umbral de la obra, el pedido queda **por autorizar**, sin folio, y
-  avisa a quienes pueden autorizar que rebasa el umbral, sin montos ni el motivo. Quien lo crea
+- Al crearlo, el pedido se mide contra el umbral de la obra (`compras.umbral`, ADR 0036): cuenta
+  su **valor para el umbral** (lo mayor entre lo pedido con IVA de 16 % por renglón, sin restar el
+  ajuste de IVA, y su total) más el de los demás pedidos de la obra al mismo proveedor, de
+  cualquier empresa, por autorizar, emitidos (también los ya autorizados) o cerrados, creados hoy o
+  en los 6 días anteriores en la hora de la app, por lo que sigue pedido de cada uno. Si rebasa, el
+  pedido queda **por autorizar**, sin folio, y avisa a quienes pueden autorizar que rebasa el
+  umbral (y si es junto con otros pedidos recientes a ese proveedor), sin montos ni el motivo;
+  igual al umbral se emite. Para medirlo, crear toma la obra al final (enmienda del ADR 0010): dos
+  pedidos a la vez en la obra se forman en fila y el segundo suma al primero. La medida queda fija
+  en el pedido (lo suyo, lo de los recientes y cuáles fueron): no se reevalúa. Quien lo crea
   escribe por qué (spec #2): sin motivo no se crea, y bajo el umbral no se guarda. A quien ve
-  costos el formulario se lo pide antes de enviar: junto al motivo sale el aviso de que el total
-  rebasa el umbral, que `static/js/total-del-pedido.js` sigue con el total en vivo y que vuelve
-  obligatorio el motivo. Dirección lo autoriza (se emite con el siguiente folio de la empresa y
+  costos el formulario se lo pide antes de enviar: junto al motivo sale el aviso de que rebasa el
+  umbral, que `static/js/total-del-pedido.js` sigue en vivo con las dos sumas (la real y la del
+  umbral) más lo de los pedidos recientes, y que vuelve obligatorio el motivo; dice con qué cuenta
+  si no es el total y cuánto viene de otros pedidos. Quien no ve costos lo sabe al enviar. Dirección lo autoriza (se emite con el siguiente folio de la empresa y
   queda en el historial de cambios) o lo rechaza con motivo, viendo las demás cotizaciones de cada
   insumo («Opus vigente»: contra el costo de hoy). En su sección de autorización
-  (`compras.autorizacion_del_pedido`) lee el motivo, cuánto rebasa el umbral y, solo como
+  (`compras.autorizacion_del_pedido`) lee el motivo, cuánto rebasa el umbral con lo que contó el
+  pedido y lo de los pedidos sumados (con su folio y su estado de hoy; sin ver costos, sin cifras)
+  y, si el pedido contó otra cifra que su total, cuál y por qué, y, solo como
   información, las señales: el precio sobre el costo de Opus congelado en el pedido, con el
   porcentaje y la diferencia por unidad, la cotización vencida (con la vigencia que tenía al crear
   el pedido o, si no guardó ninguna, la que diga hoy; corregir una cotización ya usada queda en el
   historial) y el excedente del pedido de cada insumo, con su cantidad y su motivo; sin ver costos, el motivo y las señales sin montos (la
-  cantidad del excedente no es un monto: sale igual). El excedente no manda a autorizar: el total,
-  con él, se compara con el umbral. El motivo se conserva al autorizar, rechazar o cancelar, junto
+  cantidad del excedente no es un monto: sale igual). El excedente no manda a autorizar: el valor
+  para el umbral, con él, se compara con el umbral. El motivo se conserva al autorizar, rechazar o cancelar, junto
   al del rechazo, la cancelación o el cierre (`Pedido.rotulo_del_motivo`). Nadie autoriza lo que
   creó, salvo dirección.
 - Cada renglón de un insumo guarda al crear el pedido el **costo de Opus** de su insumo en la
@@ -534,8 +545,8 @@ lote, sin separar por requisición (spec #745).
   su signo, junto al total con IVA de la barra de envío, que lo suma en vivo; vacío vale cero. Se
   suma al IVA que dan los renglones para que el del pedido sea el que cobra el proveedor; se
   rechaza si deja ese IVA bajo cero o si el pedido no lleva IVA, y queda fijo al crearlo. El total
-  con el ajuste es el del pedido: el que se juzga contra el umbral, el que se paga y el que se
-  compara con la factura. Cuando algo vuelve a quedar por pedir, el ajuste baja en proporción al
+  con el ajuste es el del pedido: el que se paga y el que se compara con la factura. Contra el
+  umbral no resta: ahí el IVA cuenta a 16 % y sin el ajuste (el valor para el umbral). Cuando algo vuelve a quedar por pedir, el ajuste baja en proporción al
   IVA calculado de lo que sigue pedido (`Pedido.ajuste_de_iva_para`). El PDF dice el IVA ya
   ajustado, sin renglón aparte, y la pantalla del pedido lo dice junto al IVA a quien ve costos.
 - Cancelar (con motivo, mientras no tenga recepciones) o rechazar regresa lo pedido a por pedir,

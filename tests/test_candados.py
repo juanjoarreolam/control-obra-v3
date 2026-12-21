@@ -5,8 +5,9 @@ no hay una), vuelve a bloquear uno por uno, en el orden en que le toca a quien l
 
 Todo candado de la app bloquea solo las filas de su modelo (`of=("self",)`, ADR 0010 §1): sin
 `of`, el `ordering` del modelo o un `select_related` arrastran al candado las filas de sus FK (la
-obra, el almacén). La obra no tiene un module dueño de su candado: la bloquean solo las nueve
-operaciones de `LA_OBRA` (enmiendas al ADR 0010), y una décima pone roja su guarda. La guarda ve
+obra, el almacén). La obra no tiene un module dueño de su candado: la bloquean solo las diez
+operaciones de `LA_OBRA` (enmiendas al ADR 0010; la décima, crear un pedido, que la toma al final
+para medirlo contra el umbral), y una undécima pone roja su guarda. La guarda ve
 cada consulta que bloquea la obra, por la función que la tiene: una operación nueva que la bloquee
 llamando a una de esas funciones (los `_bloquear` de `avance.capturas` y `avance.saldo_inicial`)
 no la pone roja, y quien la agregue la suma al ADR. Estas dos
@@ -56,6 +57,7 @@ LA_OBRA = [
     "avance/capturas.py:_bloquear",
     "avance/saldo_inicial.py:_bloquear",
     "programa/actividades.py:guardar",
+    "compras/pedidos.py:_medir_contra_el_umbral",
 ]
 
 
@@ -340,7 +342,7 @@ def subir(rfcs):
     assert candados_del_contrato("cobro/borradores.py", sin_alias) == []
 
 
-def test_solo_las_nueve_operaciones_de_las_enmiendas_bloquean_la_obra():
+def test_solo_las_diez_operaciones_de_las_enmiendas_bloquean_la_obra():
     encontrados = [e for r, c in _todo_el_codigo() for e in candados_de_la_obra(r, c)]
 
     assert sorted(encontrados) == sorted(LA_OBRA)

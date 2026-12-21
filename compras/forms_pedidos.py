@@ -15,7 +15,7 @@ from django.db.models import Q
 from almacen import topes
 from almacen.cifras import cifra
 from almacen.unidades import Unidad
-from compras import campos_por_envio, empresas, pedidos, reparto
+from compras import campos_por_envio, empresas, pedidos, reparto, umbral
 from compras.insumo_del_pedido import (
     InsumoDelPedido,
     LoteDelPedido,
@@ -306,6 +306,12 @@ class InsumoEnElFormulario:
         tasa = _tasa_escrita(self.iva)
         return sum((iva_al_centavo(importe, tasa) for importe in self._importes()), CERO)
 
+    @property
+    def con_iva_de_16(self) -> Decimal:
+        """Su importe con IVA de 16 % por renglón, sea cual sea su IVA: lo que cuenta para el
+        umbral (`compras.umbral.a_16`)."""
+        return umbral.a_16(self._importes())
+
 
 class FormularioDePedido(doble_envio.ConToken):
     """Empresa, uso del CFDI, condiciones y, por cada insumo del pedido (los renglones propuestos
@@ -330,7 +336,9 @@ class FormularioDePedido(doble_envio.ConToken):
     `ajuste_de_iva`, el ajuste de IVA de todo el pedido (spec #681), en pesos con su signo y dos
     decimales a lo más; vacío, None (cero). Lleva además el token del registro común
     (`cuentas.doble_envio.ConToken`), nuevo cada vez que se abre: repetir el envío (doble clic,
-    recarga) no crea otro pedido (`pedidos.crear`)."""
+    recarga) no crea otro pedido (`pedidos.crear`). Lo que cuenta lo escrito para el umbral de la
+    obra (con IVA de 16 % y sin restar el ajuste, ADR 0036) lo da `valor_para_el_umbral`; el total
+    que se muestra y se paga, `total_con_iva`."""
 
     empresa = forms.ModelChoiceField(queryset=None, empty_label="Elige la empresa")
     uso_del_cfdi = campo_del_uso_del_cfdi(help_text="Con el que el proveedor factura el pedido.")
@@ -340,12 +348,13 @@ class FormularioDePedido(doble_envio.ConToken):
         help_text="Lugar y tiempo de entrega, forma de pago… Salen en el PDF.",
         widget=forms.Textarea(attrs={"rows": 2}),
     )
-    # Lo exige `pedidos.crear` solo si el total rebasa el umbral (`pedidos.SinMotivo`).
+    # Lo exige `pedidos.crear` solo si el pedido rebasa el umbral (`pedidos.SinMotivo`).
     motivo_de_autorizacion = forms.CharField(
         required=False,
         label="Por qué rebasa el umbral",
-        help_text="Solo si el total con IVA rebasa el umbral de la obra: dirección lo lee al "
-        "autorizar.",
+        help_text="Solo si el pedido rebasa el umbral de la obra, con IVA de 16 %, sin restar "
+        "ajustes y junto con los pedidos a este proveedor de los últimos 7 días: dirección lo lee "
+        "al autorizar.",
         widget=forms.Textarea(attrs={"rows": 2}),
     )
 
@@ -499,6 +508,13 @@ class FormularioDePedido(doble_envio.ConToken):
         cuenta como cero."""
         insumos = sum((i.importe + i.importe_de_iva for i in self.insumos() if not i.quitado), CERO)
         return insumos + self._ajuste_de_iva_escrito()
+
+    def valor_para_el_umbral(self) -> Decimal:
+        """Lo que cuenta lo escrito para el umbral de la obra, como `compras.umbral.valor`: lo mayor
+        entre los insumos que no se quitan con IVA de 16 % por renglón, sin el ajuste de IVA, y el
+        total con IVA (`total_con_iva`). static/js/total-del-pedido.js lo sigue en vivo."""
+        a_16 = sum((i.con_iva_de_16 for i in self.insumos() if not i.quitado), CERO)
+        return max(a_16, self.total_con_iva())
 
     def _ajuste_de_iva_escrito(self) -> Decimal:
         if "ajuste_de_iva" not in self.fields:

@@ -34,7 +34,9 @@ class Obra(models.Model):
         max_digits=14,
         decimal_places=2,
         validators=[MinValueValidator(Decimal(0))],
-        help_text="Los pedidos por encima de este importe requieren autorización de dirección.",
+        help_text="Un pedido que pasa de este importe requiere autorización de dirección. Cuenta "
+        "con IVA de 16 % y sin restar ajustes, junto con los pedidos de la obra al mismo "
+        "proveedor de los últimos 7 días.",
     )
     # El % de la bolsa de indirectos (ADR 0030): no es parámetro de control ni de la ficha. Lo fija
     # en la casa de la obra quien tiene «Fijar el % de indirectos» (`obras.indirectos`).
