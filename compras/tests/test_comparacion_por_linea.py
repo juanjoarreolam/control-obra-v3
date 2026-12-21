@@ -21,14 +21,16 @@ alambre recocido de L4), BV-1380 (11:00, «Material varios» en empate entre L3 
 L3), BV-1397 (15:00, 10 tramos de L3 a $179.90) y BV-1398 (16:00, 12 tramos de L3, que la rebasan).
 """
 
+import ast
 from decimal import Decimal as D
+from pathlib import Path
 
 import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from compras import comparacion_por_linea, cuadre, facturas
-from compras.comparacion_por_linea import Estado, Marca, Pareja, PorQue
+from compras import comparacion_por_linea, cuadre, facturas, tabla_de_la_comparacion
+from compras.comparacion_por_linea import Marca, Pareja, PorQue
 from compras.models import RenglonDePedido
 from compras.tests.facturas_con_conceptos import EXENTO, Concepto, Escenario, Linea, en_la_app
 
@@ -125,18 +127,24 @@ def _pareja(concepto) -> tuple:
     return [linea.numero for linea in concepto.lineas], por_que, dice
 
 
-_ICONOS = {Estado.COINCIDE: "✓", Estado.DISTINTO: "✗", Estado.PARCIAL: "◐", Estado.SIN_DATO: "—"}
-
-
 def _casillas(concepto) -> str:
     """El ícono de cada casilla, en su orden: SKU, cantidad y precio (la de precio, solo a quien
     ve costos). «— ◐ ✓»: el pedido no tiene SKU, la cantidad es parcial y el precio coincide."""
     casillas = concepto.casillas
     return " ".join(
-        _ICONOS[c.estado]
+        tabla_de_la_comparacion.ICONOS[c.estado]
         for c in (casillas.sku, casillas.cantidad, casillas.precio)
         if c is not None
     )
+
+
+def _y_su_cantidad(concepto) -> tuple:
+    """`_pareja` y lo que dice su casilla de cantidad, que distingue lo que «◐» no: la cantidad
+    parcial, la que va en otra unidad y la que no se sabe cuánto le queda. Sin casillas, solo
+    `_pareja`."""
+    if concepto.casillas is None:
+        return _pareja(concepto)
+    return (*_pareja(concepto), concepto.casillas.cantidad.texto)
 
 
 def _cifras(linea) -> tuple:
@@ -185,15 +193,23 @@ def test_un_numero_que_normalizado_es_otro_no_empareja_por_sku(e, pe412):
 def test_por_precio(e, pe412):
     concepto = tramo("Tubo sanitario", "4", "180.00")
 
-    assert _pareja(_primero(e, pe412, concepto)) == ([3], "por precio", "— ◐ ✓")
+    assert _y_su_cantidad(_primero(e, pe412, concepto)) == (
+        [3],
+        "por precio",
+        "— ◐ ✓",
+        "4 de 10 tramo que quedan",
+    )
 
 
 @pytest.mark.parametrize(
     ("precio", "pareja"),
-    [("180.01", ([3], "por precio", "— ◐ ✓")), ("180.02", ([], None, "no está en el pedido"))],
+    [
+        ("180.01", ([3], "por precio", "— ◐ ✓", "4 de 10 tramo que quedan")),
+        ("180.02", ([], None, "no está en el pedido")),
+    ],
 )
 def test_el_precio_a_un_centavo(e, pe412, precio, pareja):
-    assert _pareja(_primero(e, pe412, tramo("Tubo sanitario", "4", precio))) == pareja
+    assert _y_su_cantidad(_primero(e, pe412, tramo("Tubo sanitario", "4", precio))) == pareja
 
 
 def test_el_importe_elige_entre_las_que_dejo_el_precio(e, pe412):
@@ -232,7 +248,7 @@ def test_la_descripcion_desempata_despues_de_los_cuatro_pasos(e, pe412):
     # El precio deja L1 y L2; ni el importe ni la cantidad eligen. L2 comparte «codo» y «largo».
     comparado = _primero(e, pe412, pz("Codo 90 largo", "25", "10.00"))
 
-    assert _pareja(comparado) == ([2], "por precio", "— ◐ ✓")
+    assert _y_su_cantidad(comparado) == ([2], "por precio", "— ◐ ✓", "25 de 50 pz que quedan")
 
 
 def test_la_descripcion_no_empareja_sola(e, pe412):
@@ -247,7 +263,12 @@ def test_el_grupo_por_mismo_precio_y_unidad(e, pe412):
     [concepto] = factura.conceptos
 
     assert concepto.pareja == Pareja.GRUPO
-    assert _pareja(concepto) == ([1, 2], "por precio", "— ◐ ✓")
+    assert _y_su_cantidad(concepto) == (
+        [1, 2],
+        "por precio",
+        "— ◐ ✓",
+        "120 de 150 pz que quedan",
+    )
     assert _cifras(_linea(comparacion, 1))[1:] == ((100, D("1000.00")), (0, 0))
     assert _cifras(_linea(comparacion, 2))[1:] == ((20, D("200.00")), (30, D("300.00")))
 
@@ -367,7 +388,9 @@ def test_en_dos_facturas_cada_una_se_juzga_contra_lo_que_le_dejo_la_anterior(e, 
     comparacion = comparacion_por_linea.de(pe414, [bv1320, bv1321], ve_costos=True)
 
     assert _de_la_linea(_linea(comparacion, 1)) == (188, 4)
-    assert [_casillas(c) for c in comparacion.factura(bv1320.pk).conceptos] == ["— ◐ ✓"] * 3
+    assert [_y_su_cantidad(c)[2:] for c in comparacion.factura(bv1320.pk).conceptos] == [
+        ("— ◐ ✓", "con los otros 2 conceptos de esta factura: 150 de 188 bulto que quedan")
+    ] * 3
     [de_la_bv1321] = comparacion.factura(bv1321.pk).conceptos
     assert _casillas(de_la_bv1321) == "— ✓ ✓"
     assert de_la_bv1321.casillas.cantidad.texto == "lo que queda (38 bulto)"
@@ -674,20 +697,44 @@ def pe421(e):
     ("cantidad", "precio", "descuento", "pareja", "esta_factura"),
     [
         # La tolerancia.
-        ("10", "100.10", "0", ([1], "por importe", "— ✓ ✓"), "1001.00"),
-        ("10", "100.101", "0", ([1], "por cantidad", "— ✓ ✗"), "1001.01"),
-        ("10", "99.90", "0", ([1], "por importe", "— ✓ ✓"), "999.00"),
-        ("10", "99.899", "0", ([1], "por cantidad", "— ✓ ✗"), "998.99"),
+        ("10", "100.10", "0", ([1], "por importe", "— ✓ ✓", "lo que queda (10 pz)"), "1001.00"),
+        ("10", "100.101", "0", ([1], "por cantidad", "— ✓ ✗", "lo que queda (10 pz)"), "1001.01"),
+        ("10", "99.90", "0", ([1], "por importe", "— ✓ ✓", "lo que queda (10 pz)"), "999.00"),
+        ("10", "99.899", "0", ([1], "por cantidad", "— ✓ ✗", "lo que queda (10 pz)"), "998.99"),
         # La cantidad exacta, aunque el importe quede a $0.10.
-        ("10.001", "100.00", "0", ([1], "por precio", "— ✗ ✓"), "1000.10"),
-        ("9.999", "100.00", "0", ([1], "por precio", "— ◐ ✓"), "999.90"),
-        ("10", "100.00", "0", ([1], "por precio", "— ✓ ✓"), "1000.00"),
+        (
+            "10.001",
+            "100.00",
+            "0",
+            ([1], "por precio", "— ✗ ✓", "10.001 y quedan 10 pz: rebasa por 0.001"),
+            "1000.10",
+        ),
+        (
+            "9.999",
+            "100.00",
+            "0",
+            ([1], "por precio", "— ◐ ✓", "9.999 de 10 pz que quedan"),
+            "999.90",
+        ),
+        ("10", "100.00", "0", ([1], "por precio", "— ✓ ✓", "lo que queda (10 pz)"), "1000.00"),
         # Neto de descuento: sin restarlo saldría por cantidad, con el precio distinto.
-        ("10", "125.00", "250.00", ([1], "por precio", "— ✓ ✓"), "1000.00"),
-        ("10", "125.00", "200.00", ([1], "por cantidad", "— ✓ ✗"), "1050.00"),
+        ("10", "125.00", "250.00", ([1], "por precio", "— ✓ ✓", "lo que queda (10 pz)"), "1000.00"),
+        (
+            "10",
+            "125.00",
+            "200.00",
+            ([1], "por cantidad", "— ✓ ✗", "lo que queda (10 pz)"),
+            "1050.00",
+        ),
         # Lo que rebasa lo dice la cantidad; el precio, aparte.
-        ("12", "100.00", "0", ([1], "por precio", "— ✗ ✓"), "1200.00"),
-        ("10", "110.00", "0", ([1], "por cantidad", "— ✓ ✗"), "1100.00"),
+        (
+            "12",
+            "100.00",
+            "0",
+            ([1], "por precio", "— ✗ ✓", "12 y quedan 10 pz: rebasa por 2"),
+            "1200.00",
+        ),
+        ("10", "110.00", "0", ([1], "por cantidad", "— ✓ ✗", "lo que queda (10 pz)"), "1100.00"),
     ],
 )
 def test_la_tolerancia_la_cantidad_exacta_y_el_descuento(
@@ -697,7 +744,7 @@ def test_la_tolerancia_la_cantidad_exacta_y_el_descuento(
 
     comparacion, factura = _sola(e, pe421, concepto)
 
-    assert _pareja(factura.conceptos[0]) == pareja
+    assert _y_su_cantidad(factura.conceptos[0]) == pareja
     assert _linea(comparacion, 1).esta_factura.importe == D(esta_factura)
 
 
@@ -706,15 +753,21 @@ def pe422(e):
     return e.pedido(Linea("Material de prueba", "10", "pz", "100.00", sku="MP-1"))
 
 
+DOS_CANTIDADES = "dos cantidades (1 lote contra 10 pz)"
+
+
 @pytest.mark.parametrize(
     ("concepto", "casillas"),
     [
         # La cantidad y el precio se juzgan cada uno por su lado.
-        (pz("Material", "8", "110.00", numero="MP-1"), "✓ ◐ ✗"),
-        (pz("Material", "12", "110.00", numero="MP-1"), "✓ ✗ ✗"),
+        (pz("Material", "8", "110.00", numero="MP-1"), ("✓ ◐ ✗", "8 de 10 pz que quedan")),
+        (
+            pz("Material", "12", "110.00", numero="MP-1"),
+            ("✓ ✗ ✗", "12 y quedan 10 pz: rebasa por 2"),
+        ),
         # Sin unidad segura no se juzgan, ni por el importe: a $1.00 o a $1.01 de lo que queda.
-        (lote("Material", "1", "1001.00", numero="MP-1"), "✓ ◐ ◐"),
-        (lote("Material", "1", "1001.01", numero="MP-1"), "✓ ◐ ◐"),
+        (lote("Material", "1", "1001.00", numero="MP-1"), ("✓ ◐ ◐", DOS_CANTIDADES)),
+        (lote("Material", "1", "1001.01", numero="MP-1"), ("✓ ◐ ◐", DOS_CANTIDADES)),
     ],
     ids=["8pz", "12pz", "1001.00", "1001.01"],
 )
@@ -722,7 +775,7 @@ def test_con_sku_y_sin_unidad_segura(e, pe422, concepto, casillas):
     comparado = _primero(e, pe422, concepto)
 
     assert (comparado.lineas[0].numero, comparado.por_que) == (1, PorQue.SKU)
-    assert _casillas(comparado) == casillas
+    assert _y_su_cantidad(comparado)[2:] == casillas
 
 
 # El IVA se compara por tasa, no por pesos.
@@ -808,12 +861,12 @@ def _bv1330(*mas: Concepto) -> list[Concepto]:
 def test_cada_concepto_con_sus_casillas_y_la_nota_del_iva(e, pe412):
     _, factura = _sola(e, pe412, *_bv1330(), folio="BV-1330")
 
-    assert [_pareja(c) for c in factura.conceptos] == [
-        ([1], "por importe", "— ✓ ✓"),
-        ([3], "por precio", "— ◐ ✓"),
-        ([4], "por cantidad", "— ✓ ✗"),
+    assert [_y_su_cantidad(c) for c in factura.conceptos] == [
+        ([1], "por importe", "— ✓ ✓", "lo que queda (100 pz)"),
+        ([3], "por precio", "— ◐ ✓", "4 de 10 tramo que quedan"),
+        ([4], "por cantidad", "— ✓ ✗", "lo que queda (50 kg)"),
         ([], None, "no está en el pedido"),
-        ([5], "por SKU", "✓ ✗ ✓"),
+        ([5], "por SKU", "✓ ✗ ✓", "25 y quedan 20 tramo: rebasa por 5"),
     ]
     assert [c.iva_a_otra_tasa for c in factura.conceptos] == [False, True, False, False, True]
 
@@ -825,14 +878,41 @@ def test_el_anticipo_no_suma_a_la_cifra_de_orden(e, pe412):
     assert (factura.cifra_de_orden, factura.se_parece) == (D("6520.00"), True)
 
 
-def test_ninguna_marca_dice_diferencia_ni_discrepancia():
-    textos = [
-        *(marca.value for marca in Marca),
-        *(por_que.value for por_que in PorQue),
+def _textos_de(modulo) -> list[str]:
+    """Lo que `modulo` puede decir: cada cadena de su código, también las partes fijas de sus
+    f-strings, sin sus docstrings ni sus comentarios."""
+    arbol = ast.parse(Path(modulo.__file__).read_text(encoding="utf-8"))
+    sueltas = {
+        id(nodo.value)
+        for nodo in ast.walk(arbol)
+        if isinstance(nodo, ast.Expr) and isinstance(nodo.value, ast.Constant)
+    }
+    return [
+        nodo.value
+        for nodo in ast.walk(arbol)
+        if isinstance(nodo, ast.Constant)
+        and isinstance(nodo.value, str)
+        and id(nodo) not in sueltas
     ]
 
-    assert len(textos) == 8
-    assert not [t for t in textos if "diferencia" in t.lower() or "discrepancia" in t.lower()]
+
+def test_ningun_texto_de_la_comparacion_dice_diferencia_ni_discrepancia():
+    """Ni las marcas, ni las casillas, ni el veredicto, ni la barra (CONTEXT.md, «Comparación por
+    línea»); solo el resumen de la barra cuenta «con diferencias» (#158 y DESIGN.md)."""
+    textos = [*_textos_de(comparacion_por_linea), *_textos_de(tabla_de_la_comparacion)]
+
+    dicen = [t for t in textos if "diferencia" in t.lower() or "discrepancia" in t.lower()]
+    assert dicen == ["con diferencias", "con diferencias"]
+    # Control: se leyeron los textos de las marcas, de las casillas y del veredicto.
+    assert {
+        Marca.NO_ESTA_EN_EL_PEDIDO.value,
+        PorQue.SKU.value,
+        "el pedido no tiene SKU",
+        "la cantidad es parcial",
+        "No coincide nada: no asegura que sea la misma",
+        "Coinciden SKU, cantidad y precio",
+        ": rebasa por ",
+    } <= set(textos)
 
 
 # Las ligadas entran por su hora de ligar y después las que se suman, por fecha de emisión; los
@@ -1091,11 +1171,6 @@ def test_las_lineas_del_empate_de_una_ligada_no_saben_cuanto_les_queda(e, pe412)
 
 
 _NO_SE_SABE = "no se sabe cuánto queda"
-
-
-def _y_su_cantidad(concepto) -> tuple:
-    """`_pareja` y lo que dice su casilla de cantidad."""
-    return (*_pareja(concepto), concepto.casillas.cantidad.texto)
 
 
 @pytest.mark.parametrize(
