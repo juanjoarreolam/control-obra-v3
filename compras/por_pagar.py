@@ -28,9 +28,11 @@ Sus documentos, en el orden en que se les aplica lo pagado:
   descuenta por su total de las facturas que acredita y cuentan, de la más antigua a la más nueva,
   sin dejar ninguna bajo cero; lo que sobra no baja nada más, y el cuadre lo sigue mostrando.
 - **Por facturar**: lo que sigue pedido con IVA (`Pedido.total`, ya sin lo cerrado con faltante,
-  lo devuelto ni lo cancelado) menos el importe con IVA de sus facturas que cuentan, sin restar
-  egresos ni retenciones; solo cuando da más de cero. Una factura que rebasa lo que sigue pedido se
-  debe completa, y lo por facturar no baja de cero.
+  lo devuelto ni lo cancelado) menos lo que consume cada una de sus facturas que cuentan
+  (`Comprobante.consume_del_pedido`: su importe con IVA o, si es más, su total más lo retenido,
+  que trae también los impuestos locales), sin restar egresos ni retenciones; solo cuando da más
+  de cero. Una factura que rebasa lo que sigue pedido se debe completa, y lo por facturar no baja
+  de cero.
 
 Lo pagado al pedido son sus pagos sin factura y los renglones que nombran a sus facturas ligadas
 (`cuadre.pagos_de_varios`; el que nombra una factura por ligar no es de ningún pedido). Cada
@@ -232,7 +234,7 @@ def _de(pedido: Pedido, que_cuentan: list[Comprobante], pagado: cuadre.Pagado) -
             cobra[factura.pk] -= resta
             falta -= resta
     por_cobrar = [(f, cobra[f.pk]) for f in facturas]
-    por_facturar = pedido.total - sum((f.importe_con_iva for f in facturas), CERO)
+    por_facturar = pedido.total - sum((f.consume_del_pedido for f in facturas), CERO)
     if por_facturar > 0:
         por_cobrar.append((None, por_facturar))
     # Primero, a cada factura lo que la nombra, hasta lo que cobra.
@@ -274,8 +276,8 @@ def _sin_egresos():
     sus facturas que cuentan, sin egresos, más lo por facturar, menos lo pagado (sus pagos sin
     factura y los renglones que nombran a sus facturas ligadas, `cuadre.pagos_de_varios`).
     Negativo, a favor."""
-    importe_con_iva = F("subtotal") - F("descuento") + F("trasladados")
-    por_facturar = Greatest(_lo_que_sigue_pedido() - _de_sus_facturas(importe_con_iva), Value(CERO))
+    consumido = _de_sus_facturas(Comprobante.consume_del_pedido_en_la_base())
+    por_facturar = Greatest(_lo_que_sigue_pedido() - consumido, Value(CERO))
     sin_factura = RenglonDeTransferencia.objects.filter(pedido=OuterRef("pk"))
     por_factura = RenglonDeTransferencia.objects.filter(
         factura__pedido=OuterRef("pk"), factura__situacion=SituacionDeLaFactura.LIGADA

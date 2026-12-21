@@ -34,7 +34,7 @@
               <tr data-posicion="{{ posicion.partidas.0.pk }}">
                 <td class="celda--titulo" data-nombre-de-la-posicion><a class="folio" href="{% url 'avance:posicion' posicion.partidas.0.pk %}">{{ posicion.nombre }}</a></td>
                 <td class="celda--folio"><span class="tenue">{% if avance.solo_fuera %}{% include "avance/_porcentaje.html" %}{% else %}{{ avance.al_100 }} de {{ avance.partidas }} lote{{ avance.partidas|pluralize }} al 100 %{% endif %}</span></td>
-                <td class="numero celda--monto">{% if not avance.solo_fuera %}{% if avance.porcentaje is not None %}<meter class="avance__barra" min="0" max="100" value="{{ avance.porcentaje|stringformat:'s' }}" aria-hidden="true"></meter> {% endif %}<strong class="avance__actual">{% include "avance/_porcentaje.html" %}</strong>{% endif %}</td>
+                <td class="numero celda--monto">{% if not avance.solo_fuera %}{% if avance.porcentaje is not None %}<meter class="avance__barra" min="0" max="100" value="{{ avance.porcentaje|floatformat:'-1u' }}" aria-hidden="true"></meter> {% endif %}<strong class="avance__actual">{% include "avance/_porcentaje.html" %}</strong>{% endif %}</td>
               </tr>
             {% endfor %}
           </tbody>

@@ -2,12 +2,15 @@
 
     dar_de_alta(quien, nombre, correo="", rfc="") -> Proveedor
     cambiar(quien, proveedor, nombre, correo="", rfc="", confirmado=False) -> int | None
-                                               # en el historial de cambios; si cambia o quita el
+                                               # en el historial de cambios, con lo que decía
+                                               # antes; si cambia o quita el
                                                # RFC de un validado, cuántos comprobantes salieron
                                                # de la app (`PideConfirmar` sin `confirmado`)
     todos() -> QuerySet[Proveedor]             # por nombre
     buscar(nombre) -> Proveedor | None         # sin distinguir mayúsculas ni espacios de más
     obtener_o_dar_de_alta(quien, nombre)       # para las compras previas (#43)
+    obtener_o_dar_de_alta_varios(quien, nombres) -> {nombre: Proveedor}  # los de una carga,
+                                               # buscados de una vez y dados de alta juntos
     comprobantes(proveedor=None) -> QuerySet[Comprobante]  # los de los proveedores (o de uno):
                                                # los que muestra la bandeja de facturas
     validar(quien, proveedor) -> bool          # en el historial de cambios; False si ya lo estaba
@@ -65,9 +68,11 @@ una vez y por pk (`bloquear_por_rfc`), antes de guardar el primero.
 """
 
 import functools
+from collections.abc import Iterable
 
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import Q, QuerySet
+from django.db.models.functions import Upper
 from django.utils import timezone
 
 import archivos
@@ -80,6 +85,7 @@ from compras.models import (
     TipoDeComprobante,
 )
 from cuentas import historial
+from cuentas.historial import Dato
 
 
 class ProveedorRechazado(Exception):
@@ -121,7 +127,8 @@ def cambiar(
     rfc: str = "",
     confirmado: bool = False,
 ) -> int | None:
-    """Guarda el nombre, el correo y el RFC de `proveedor`, con su renglón en el historial. Si
+    """Guarda el nombre, el correo y el RFC de `proveedor`, con su renglón en el historial: qué
+    cambió y qué decía antes, leído del proveedor ya tomado; sin cambios no deja renglón. Si
     estaba validado y el RFC cambia o se quita, pierde la validación y sus comprobantes (los del
     RFC anterior) salen de la app (`_sacar_de_la_app`), con otro renglón que dice cuántos; sin
     `confirmado`, `PideConfirmar` sin cambiar nada. Devuelve cuántos salieron si perdió la
@@ -135,6 +142,7 @@ def cambiar(
     nombre = _validar(nombre, salvo=proveedor)
     rfc = _validar_rfc(rfc, salvo=proveedor)
     tomado = _bloquear(proveedor)
+    antes = _datos(tomado)
     anterior = tomado.rfc
     salieron = None
     if anterior and rfc != anterior:  # sin RFC no tenía comprobantes
@@ -151,8 +159,14 @@ def cambiar(
         proveedor.validado_en = proveedor.validado_por = None
         campos += ["validado_en", "validado_por"]
     proveedor.save(update_fields=campos)
-    con_rfc = f" (RFC {rfc})" if rfc else ""
-    historial.registrar(quien, f"Cambió el proveedor «{proveedor}»{con_rfc}.")
+    con_rfc = f" (RFC {anterior})" if anterior else ""
+    historial.registrar_cambio(
+        quien,
+        f"Cambió el proveedor «{tomado}»{con_rfc}",
+        antes,
+        _datos(proveedor),
+        detalle={"proveedor": proveedor.pk},
+    )
     if salieron is not None:
         if rfc:
             al_cambiarlo = f"al cambiar su RFC de {anterior} a {rfc}"
@@ -166,6 +180,15 @@ def cambiar(
     return salieron
 
 
+def _datos(proveedor: Proveedor) -> dict[str, Dato]:
+    """Lo que se edita en la ficha, para su renglón del historial."""
+    return {
+        "nombre": Dato("nombre", proveedor.nombre),
+        "correo": Dato("correo", proveedor.correo),
+        "rfc": Dato("RFC", proveedor.rfc),
+    }
+
+
 def todos() -> QuerySet[Proveedor]:
     return Proveedor.objects.order_by("nombre", "pk")
 
@@ -176,6 +199,68 @@ def buscar(nombre: str) -> Proveedor | None:
 
 def obtener_o_dar_de_alta(quien, nombre: str) -> Proveedor:
     return buscar(nombre) or dar_de_alta(quien, nombre)
+
+
+@transaction.atomic
+def obtener_o_dar_de_alta_varios(quien, nombres: Iterable[str]) -> dict[str, Proveedor]:
+    """`obtener_o_dar_de_alta` para los `nombres` de una carga, en su orden: {nombre: su
+    proveedor}. Queda lo que dejaría llamarla con cada uno: el que ya existe se usa como está (se
+    comparan como en `buscar`, y los compara la base), y por cada nombre que falta se da de alta
+    uno, como lo escribió el primero que lo trae y a nombre de `quien`, sin correo ni RFC. Todos
+    o ninguno: `ProveedorRechazado` si alguno viene vacío.
+
+    A la base se le pide lo mismo sean los que sean, salvo una tanda más de altas por cada
+    `_POR_TANDA`: se buscan de una vez y los que faltan se dan de alta juntos. No toma candados
+    (ADR 0010). Si otra persona da de alta uno de esos nombres al mismo tiempo, el alta lo salta
+    y se usa el suyo."""
+    limpios = {nombre: _limpio(nombre) for nombre in nombres}
+    if "" in limpios.values():
+        raise ProveedorRechazado(_SIN_NOMBRE)
+    distintos = list(dict.fromkeys(limpios.values()))
+    if not distintos:
+        return {}
+    llaves = dict(zip(distintos, _como_los_compara_la_base(distintos), strict=True))
+    suyos = _por_su_llave(set(llaves.values()))
+    faltan: dict[str, Proveedor] = {}
+    for nombre, llave in llaves.items():
+        if llave not in suyos:
+            faltan.setdefault(llave, Proveedor(nombre=nombre, dado_de_alta_por=quien))
+    if faltan:
+        Proveedor.objects.bulk_create(faltan.values(), batch_size=_POR_TANDA, ignore_conflicts=True)
+        suyos |= _por_su_llave(faltan)
+    # El alta que la base saltó sin que `buscar` encuentre con quién chocó va de uno en uno, como
+    # antes: nombres que la base compara distinto en mayúsculas que en minúsculas.
+    return {
+        nombre: suyos.get(llaves[limpio]) or obtener_o_dar_de_alta(quien, limpio)
+        for nombre, limpio in limpios.items()
+    }
+
+
+# Los proveedores que van en cada consulta al darlos de alta juntos.
+_POR_TANDA = 1000
+
+
+def _como_los_compara_la_base(nombres: list[str]) -> list[str]:
+    """Cada nombre en mayúsculas, puestas por la base: así los compara `buscar` (`iexact`), con
+    las reglas de la base para cada letra, que no son siempre las de Python («ß»)."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT UPPER(nombre) FROM unnest(%s::text[]) WITH ORDINALITY AS suyos (nombre, orden)"
+            " ORDER BY orden",
+            [nombres],
+        )
+        return [en_mayusculas for (en_mayusculas,) in cursor.fetchall()]
+
+
+def _por_su_llave(llaves: Iterable[str]) -> dict[str, Proveedor]:
+    """{nombre en mayúsculas de la base: su proveedor}, de los que tienen alguna de `llaves`: el
+    que daría `buscar`, que de varios da el primero por nombre."""
+    encontrados = (
+        Proveedor.objects.annotate(en_mayusculas=Upper("nombre"))
+        .filter(en_mayusculas__in=list(llaves))
+        .order_by("-nombre")
+    )
+    return {proveedor.en_mayusculas: proveedor for proveedor in encontrados}
 
 
 def comprobantes(proveedor: Proveedor | None = None) -> QuerySet[Comprobante]:
@@ -311,10 +396,13 @@ def _limpio(nombre: str) -> str:
     return " ".join((nombre or "").split())
 
 
+_SIN_NOMBRE = "Escribe el nombre del proveedor."
+
+
 def _validar(nombre: str, *, salvo: Proveedor | None = None) -> str:
     nombre = _limpio(nombre)
     if not nombre:
-        raise ProveedorRechazado("Escribe el nombre del proveedor.")
+        raise ProveedorRechazado(_SIN_NOMBRE)
     otro = buscar(nombre)
     if otro is not None and otro != salvo:
         raise ProveedorRechazado(f"El proveedor «{otro}» ya existe.")

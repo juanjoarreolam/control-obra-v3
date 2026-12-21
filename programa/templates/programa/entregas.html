@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load primer_dia ultimo_dia from de_la_pantalla %}
 
 {% block titulo %}Programa de entregas · {{ contrato }} · {{ obra.nombre }} · Control de Obra{% endblock %}
 
@@ -68,7 +69,7 @@
               <legend>Fecha comprometida de los lotes marcados</legend>
               <div>
                 <label for="fecha">Fecha comprometida</label>
-                <input type="date" id="fecha" name="fecha" value="{{ fecha_elegida }}" required>
+                <input type="date" id="fecha" name="fecha" value="{{ fecha_elegida }}" min="{% primer_dia %}" max="{% ultimo_dia %}" required>
               </div>
               <div>
                 <label for="motivo">Motivo, si alguno ya tenía fecha</label>

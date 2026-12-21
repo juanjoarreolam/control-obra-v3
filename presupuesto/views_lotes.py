@@ -78,18 +78,20 @@ def _ajustar_viviendas(request, elegido: Lote) -> None:
             hecho = f"Vivienda {vivienda} quitada de {elegido}."
         elif "orientar_vivienda" in datos:
             vivienda = _vivienda(elegido, datos["orientar_vivienda"])
-            viviendas.orientar(vivienda, datos.get("orientacion", ""))
+            viviendas.orientar(vivienda, enviados.texto(datos.get("orientacion")))
             hecho = f"Orientación de la vivienda {vivienda.etiqueta} de {elegido} cambiada."
         elif "agregar_vivienda" in datos:
             vivienda = viviendas.agregar(
-                elegido, datos["agregar_vivienda"], datos.get("orientacion", "")
+                elegido,
+                enviados.texto(datos["agregar_vivienda"]),
+                enviados.texto(datos.get("orientacion")),
             )
             hecho = f"Vivienda {vivienda} agregada a {elegido}."
         elif "volver_al_prototipo" in datos:
             viviendas.volver_al_prototipo(elegido)
             hecho = f"{elegido} tiene otra vez las viviendas del prototipo."
         else:
-            viviendas.orientar_el_lote(elegido, datos["orientacion_del_lote"])
+            viviendas.orientar_el_lote(elegido, enviados.texto(datos["orientacion_del_lote"]))
             hecho = f"Orientación de {elegido} guardada."
     except viviendas.ViviendasRechazadas as error:
         messages.error(request, str(error))
@@ -126,7 +128,7 @@ def viviendas_del_prototipo(request, pk):
     prototipo = viviendas.prototipo(elegido)
     capturado = {n.etiqueta: ", ".join(n.orientaciones) for n in prototipo.niveles}
     if request.method == "POST" and not prototipo.horizontal:
-        capturado = {e: request.POST.get(f"en-{e}", "") for e in capturado}
+        capturado = {e: enviados.texto(request.POST.get(f"en-{e}")) for e in capturado}
         if _guardar_el_prototipo(request, elegido, capturado):
             return redirect("presupuesto:viviendas", pk=elegido.pk)
     lotes = vigente.lotes(elegido)
@@ -177,10 +179,12 @@ def _viviendas(cuantas: int) -> str:
 def _dar_de_alta(request, elegido: Lote, obra: Obra) -> None:
     try:
         if "nueva_manzana" in request.POST:
-            nueva = ficha_del_lote.nueva_manzana(obra, request.POST["nueva_manzana"])
+            nueva = ficha_del_lote.nueva_manzana(
+                obra, enviados.texto(request.POST["nueva_manzana"])
+            )
             ficha_del_lote.cambiar(elegido, manzana=nueva, etapa=elegido.etapa)
         else:
-            nueva = ficha_del_lote.nueva_etapa(obra, request.POST["nueva_etapa"])
+            nueva = ficha_del_lote.nueva_etapa(obra, enviados.texto(request.POST["nueva_etapa"]))
             ficha_del_lote.cambiar(elegido, manzana=elegido.manzana, etapa=nueva)
     except ficha_del_lote.FichaRechazada as error:
         messages.error(request, str(error))

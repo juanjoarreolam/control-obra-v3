@@ -9,6 +9,6 @@
     </div>
     <p class="cifra" data-avance-fisico>{% include "avance/_porcentaje.html" %}<small>{% if avance.importe is not None %}de ${{ avance.importe|floatformat:"2g" }}{% else %}avance físico{% endif %}</small></p>
   </div>
-  {% if avance.porcentaje is not None %}<meter class="resumen-de-avance__barra" min="0" max="100" value="{{ avance.porcentaje|stringformat:'s' }}" aria-label="Avance físico"></meter>{% endif %}
+  {% if avance.porcentaje is not None %}<meter class="resumen-de-avance__barra" min="0" max="100" value="{{ avance.porcentaje|floatformat:'-1u' }}" aria-label="Avance físico"></meter>{% endif %}
   <p class="medida__texto"><span>{{ avance.al_100|floatformat:"g" }} de {{ avance.partidas|floatformat:"g" }} partida{{ avance.partidas|pluralize }} al 100 %</span>{% if no_entra.hay %}<span data-no-entra>{% if no_entra.importe is not None %}${{ no_entra.importe|floatformat:"2g" }} del importe{% if no_entra.de_todo %} de {{ no_entra.de_todo }}{% endif %} no entra en el %{% elif no_entra.de_todo %}En {{ no_entra.de_todo }} hay conceptos que no entran en el %{% else %}Hay conceptos que no entran en el %{% endif %}: {{ no_entra.que }}</span>{% endif %}</p>
 </section>

@@ -13,6 +13,7 @@ bulto de cemento gris por lote."""
 import re
 from decimal import Decimal as D
 from html import unescape
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
@@ -23,6 +24,7 @@ from almacen import unidades
 from compras import requisiciones
 from compras.tests.utiles import arboleda
 from presupuesto import partidas, vigente
+from presupuesto.models import PartidaDeControl
 from presupuesto.tests.utiles import (
     CONCRETO,
     MALLA,
@@ -364,14 +366,29 @@ def _retirada(g):
     )
 
 
+YA_NO_ESTA = (
+    "Una de las partidas que agregaste no es de esta obra o ya se quitó. Revisa las cantidades y "
+    "vuelve a enviar."
+)
+
+
 def _de_otra_obra(g):
     otra = arboleda(obra="Otra obra", sufijo="-otra")
-    return otra.cimentacion(1), "«Cimentación · Entrega de Edificio 1» es de otra obra."
+    return otra.cimentacion(1), YA_NO_ESTA
 
 
-@pytest.mark.parametrize("cual", [_retirada, _de_otra_obra])
+def _quitada(g):
+    """«Muros» del Edificio 3, que control de obra quitó mientras el residente capturaba."""
+    de_antes = g.muros(3)
+    pk = de_antes.pk
+    partidas.quitar(get_user_model().objects.get(username="control"), de_antes)
+    assert not PartidaDeControl.objects.filter(pk=pk).exists()
+    return SimpleNamespace(pk=pk), YA_NO_ESTA
+
+
+@pytest.mark.parametrize("cual", [_retirada, _de_otra_obra, _quitada])
 @pytest.mark.parametrize("donde", ["dirección", "envío"])
-def test_una_partida_retirada_o_de_otra_obra_no_se_acepta_y_lo_dice(client, g, cual, donde):
+def test_una_partida_retirada_quitada_o_de_otra_obra_no_se_acepta_y_lo_dice(client, g, cual, donde):
     cemento = g.insumo("MAT-CEM")
     partida, dice = cual(g)
     borrador = requisiciones.crear(g.residente, g.obra)
@@ -396,6 +413,29 @@ def test_una_partida_retirada_o_de_otra_obra_no_se_acepta_y_lo_dice(client, g, c
     respuesta = _mandar(client, accion, bien)
     assert mensajes(respuesta.text) == ["Cemento gris agregado."]
     assert _renglones(borrador) == {("MAT-CEM", "Cimentación", "Entrega de Edificio 1", D("2"), "")}
+
+
+def test_la_partida_de_otra_obra_se_contesta_igual_que_un_numero_que_no_existe(client, g):
+    cemento = g.insumo("MAT-CEM")
+    de_otra, dice = _de_otra_obra(g)
+    no_existe = PartidaDeControl.objects.order_by("pk").last().pk + 1
+    borrador = requisiciones.crear(g.residente, g.obra)
+    client.force_login(g.residente)
+    lotes = [g.muros(n).lote for n in (1, 2)]
+
+    def error(*pks) -> str:
+        otras = [f"{cemento.pk}-{pk}" for pk in pks]
+        html = client.get(_url(borrador, [cemento], lotes, otra=otras)).text
+        return texto(elemento(html, "[data-error-de-la-captura]"))
+
+    assert error(de_otra.pk) == error(no_existe) == dice
+    # Las dos juntas se dicen una vez.
+    assert error(de_otra.pk, no_existe) == dice
+    # Control: la retirada, que sí es de la obra, se nombra, también junto a la que no lo es.
+    retirada, la_nombra = _retirada(g)
+    assert "«Muros · Entrega de Edificio 3»" in la_nombra
+    assert error(retirada.pk) == la_nombra
+    assert error(de_otra.pk, retirada.pk) == f"{la_nombra} {dice}"
 
 
 @pytest.mark.parametrize("cual", ["insumo", "partida"])

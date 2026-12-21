@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load primer_dia from de_la_pantalla %}
 
 {% block titulo %}Por pagar a contratistas · Control de Obra{% endblock %}
 
@@ -20,7 +21,7 @@
   <form method="get" action="{% url 'reportes:por_pagar_pdf' %}" class="programa__filtros" data-elegir-la-semana>
     <div class="programa__filtro">
       <label for="semana">Semana del día</label>
-      <input type="date" id="semana" name="semana" value="{{ semana.inicio|date:'Y-m-d' }}" max="{{ semana.fin|date:'Y-m-d' }}" required>
+      <input type="date" id="semana" name="semana" value="{{ semana.inicio|date:'Y-m-d' }}" min="{% primer_dia %}" max="{{ semana.fin|date:'Y-m-d' }}" required>
     </div>
     <button type="submit" class="boton">{% include "_icono.html" with nombre="descargar" %}Descargar PDF</button>
   </form>

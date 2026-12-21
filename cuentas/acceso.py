@@ -1,19 +1,30 @@
-"""Bloqueo de la entrada por intentos fallidos (ADR 0004).
+"""Bloqueo por intentos fallidos de la entrada y de «Cambiar contraseña» (ADR 0004).
 
 - Un usuario queda bloqueado 15 minutos tras 5 intentos fallidos en 15 minutos.
 - Una IP queda bloqueada 15 minutos tras 20 intentos fallidos en 15 minutos, sea cual sea el
   usuario (el límite es más alto porque varias personas de una oficina comparten IP).
 - Los intentos durante un bloqueo no cuentan, así que no lo alargan.
 - Entrar con éxito borra los intentos fallidos de ese usuario.
+- «Cambiar contraseña» cuenta aparte los fallos de la contraseña actual, con el mismo límite por
+  usuario y sin el de la IP: los de una pantalla no bloquean la otra.
 
-Este módulo es la única puerta: el backend de autenticación, el formulario de entrada y las
-señales de `django.contrib.auth` lo usan; nada más consulta `IntentoFallido`.
+El intento se anota antes de revisar la contraseña (`anotar_intento`) y se borra si acierta: los que
+llegan a la vez se cuentan unos a otros, y nunca se revisan más contraseñas de las que caben en el
+límite del usuario ni en el de la IP. Solo cuenta la contraseña que no era: si la base falla antes
+de que la revisión conteste (`revision`), el intento también se borra.
+
+Este módulo es la única puerta: el backend de autenticación, el formulario de «Cambiar contraseña»
+y la señal de entrada de `django.contrib.auth` lo usan; nada más consulta `IntentoFallido`.
 """
 
 import ipaddress
+from contextlib import contextmanager, suppress
 from datetime import timedelta
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.db import Error, connection, transaction
+from django.db.models import QuerySet
 from django.http import HttpRequest
 from django.utils import timezone
 
@@ -27,24 +38,63 @@ RETENCION = timedelta(days=1)
 MENSAJE_DE_BLOQUEO = "Demasiados intentos fallidos. Espera 15 minutos antes de volver a intentarlo."
 
 
-def bloqueado(usuario: str | None, ip: str | None) -> bool:
-    """¿Está bloqueada la entrada para este usuario tecleado o para esta IP?"""
-    if _excede(IntentoFallido.objects.filter(usuario=_clave(usuario)), LIMITE_POR_USUARIO):
-        return True
-    return ip is not None and _excede(IntentoFallido.objects.filter(ip=ip), LIMITE_POR_IP)
+ENTRADA = IntentoFallido.Pantalla.ENTRADA
+CAMBIO = IntentoFallido.Pantalla.CAMBIO
 
 
-def registrar_fallo(usuario: str | None, ip: str | None) -> None:
-    """Anota un intento fallido, salvo que ya hubiera bloqueo."""
-    if bloqueado(usuario, ip):
-        return
-    IntentoFallido.objects.create(usuario=_clave(usuario), ip=ip)
+def anotar_intento(
+    usuario: str | None, ip: str | None = None, pantalla: str = ENTRADA
+) -> IntentoFallido | None:
+    """Anota como fallido el intento de este usuario tecleado, antes de revisar su contraseña. None
+    si ya hay bloqueo (suyo o de la IP): entonces no se anota ni se revisa la contraseña.
+
+    La contraseña se revisa dentro de `revision(intento)`, y quien acierta lo borra
+    (`borrar_intento` o `registrar_exito`). Los candados duran lo que tarda en contar y anotar, no
+    la revisión de la contraseña: por eso no va dentro de otra transacción."""
+    clave = _clave(usuario)
+    # Los viejos, antes de anotar este: si la base falla aquí, no queda uno que nadie revisó.
     IntentoFallido.objects.filter(creado__lt=timezone.now() - RETENCION).delete()
+    with transaction.atomic(durable=True):
+        _formarse(clave, ip, pantalla)
+        if _bloqueado(clave, ip, pantalla):
+            return None
+        return IntentoFallido.objects.create(usuario=clave, ip=ip, pantalla=pantalla)
 
 
-def registrar_exito(usuario: str) -> None:
-    """Olvida los intentos fallidos del usuario que acaba de entrar."""
-    IntentoFallido.objects.filter(usuario=_clave(usuario)).delete()
+@contextmanager
+def revision(intento: IntentoFallido):
+    """La revisión de la contraseña de `intento`. Si no llega a contestar porque algo falla (la
+    base, casi siempre), el intento no cuenta y el error sigue su camino. Un `ValidationError` sí
+    contesta: la contraseña no era."""
+    try:
+        yield
+    except ValidationError:
+        raise
+    except Exception:
+        with suppress(Error):  # si tampoco se puede borrar, importa el error de la revisión
+            borrar_intento(intento)
+        raise
+
+
+def borrar_intento(intento: IntentoFallido) -> None:
+    """El intento no cuenta: acertó, o nadie llegó a revisarlo. Los demás del usuario se quedan
+    (`registrar_exito`)."""
+    _borrar(IntentoFallido.objects.filter(pk=intento.pk))
+
+
+def registrar_exito(usuario: str, pantalla: str = ENTRADA) -> None:
+    """Olvida los intentos fallidos del usuario que acaba de acertar en esa pantalla."""
+    _borrar(IntentoFallido.objects.filter(usuario=_clave(usuario), pantalla=pantalla))
+
+
+def _borrar(intentos: QuerySet[IntentoFallido]) -> None:
+    """Los borra. Si la base falla, una vez más con otra conexión: la que falló pudo quedar
+    cerrada, y lo que no se borra cuenta contra quien tecleó bien su contraseña."""
+    try:
+        intentos.delete()
+    except Error:
+        connection.close()
+        intentos.delete()
 
 
 def ip_del_cliente(request: HttpRequest | None) -> str | None:
@@ -66,6 +116,27 @@ def ip_del_cliente(request: HttpRequest | None) -> str | None:
 
 def _clave(usuario: str | None) -> str:
     return (usuario or "").strip().casefold()[:150]
+
+
+def _formarse(clave: str, ip: str | None, pantalla: str) -> None:
+    # De un usuario tecleado que no existe, ni de una IP, no hay fila que bloquear: los candados son
+    # sobre su texto (ADR 0010). Siempre primero el del usuario y después el de la IP, y ninguno
+    # más: quien tiene el de la IP ya no espera a nadie, así que dos intentos no se traban. Ningún
+    # usuario tecleado da el texto de una IP: el suyo empieza con la pantalla. Se sueltan al cerrar
+    # la transacción.
+    candados = [f"{pantalla}:{clave}"]
+    if ip is not None:
+        candados.append(f"ip:{pantalla}:{ip}")
+    with connection.cursor() as cursor:
+        for candado in candados:
+            cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [candado])
+
+
+def _bloqueado(clave: str, ip: str | None, pantalla: str) -> bool:
+    intentos = IntentoFallido.objects.filter(pantalla=pantalla)
+    if _excede(intentos.filter(usuario=clave), LIMITE_POR_USUARIO):
+        return True
+    return ip is not None and _excede(intentos.filter(ip=ip), LIMITE_POR_IP)
 
 
 def _excede(intentos, limite: int) -> bool:

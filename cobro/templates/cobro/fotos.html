@@ -68,10 +68,10 @@
         {% endfor %}
       </ul>
     {% endif %}
-    <form method="post" action="{% url 'cobro:subir_fotos' estimacion.pk concepto.pk %}" class="formulario cobro-angosto" data-subida="{% url 'cobro:subida_de_foto' estimacion.pk %}" data-maximo="8">
+    <form method="post" action="{% url 'cobro:subir_fotos' estimacion.pk concepto.pk %}" class="formulario cobro-angosto" data-subida="{% url 'cobro:subida_de_foto' estimacion.pk %}" data-maximo="{{ maximo_de_fotos }}">
       {% csrf_token %}
       <div class="fotos-de-avance">
-        <label for="fotos-del-concepto"><strong>Subir fotos (hasta 8 a la vez)</strong></label>
+        <label for="fotos-del-concepto"><strong>Subir fotos (hasta {{ maximo_de_fotos }} a la vez)</strong></label>
         <input type="file" id="fotos-del-concepto" accept="image/*" multiple data-fotos>
         <p class="tenue" data-estado-fotos aria-live="polite">Elígelas de la galería o tómalas con la cámara.</p>
         <ul class="fotos-de-avance__lista" data-vistas></ul>

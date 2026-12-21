@@ -349,20 +349,23 @@ def test_cada_egreso_dice_si_resta_y_de_que_pedido_y_cada_complemento_que_no_ent
         egreso_por(90, "20.00", "3.20", (("03", sin_ligar.uuid),)),
         xml("pago"),
     )
-    client.force_login(compras)
 
-    html = client.get(reverse(URL), {"empresa": demo.pk, "pestana": "egresos_y_pagos"}).text
+    def en_el_cuadre(quien) -> dict[str, str]:
+        client.force_login(quien)
+        html = client.get(reverse(URL), {"empresa": demo.pk, "pestana": "egresos_y_pagos"}).text
+        return {
+            _texto(elemento(r, "[data-folio]")): _texto(elemento(r, "[data-en-el-cuadre]"))
+            for r in elementos(html, "[data-egreso-o-pago]")
+        }
 
-    en_el_cuadre = {
-        _texto(elemento(r, "[data-folio]")): _texto(elemento(r, "[data-en-el-cuadre]"))
-        for r in elementos(html, "[data-egreso-o-pago]")
-    }
-    assert en_el_cuadre == {
+    assert en_el_cuadre(admin) == {
         "88": "Resta del pedido COD-7",
         "89": "No resta de ningún pedido",
         "90": "No resta de ningún pedido",
         "P41": "No entra al cuadre",
     }
+    # Compras no abre los pedidos de Real de Minas: de ese no lee el folio.
+    assert en_el_cuadre(compras) == en_el_cuadre(admin) | {"88": "De un pedido de otra obra"}
 
 
 def _pago_de_un_documento() -> bytes:
@@ -410,6 +413,33 @@ def test_el_complemento_de_pago_dice_su_importe_sin_xxx_y_el_egreso_en_dolares_s
     }
     assert "XXX" not in _texto(renglones["P41"])
     assert "XXX" not in _texto(renglones["P42"])
+
+
+def test_el_egreso_dice_su_importe_con_iva_y_ademas_su_total_si_es_otro(
+    client, admin, compras, demo, validados, archivos_en_memoria
+):
+    _subir(
+        admin,
+        xml("pago"),
+        egreso_por(88, "500.00", "80.00", ()),
+        egreso_por(89, "1000.00", "160.00", (), locales=("30.00", "0.00")),
+        egreso_por(90, "2000.00", "320.00", (), retenido="25.00"),
+        egreso_por(91, "300.00", "48.00", (), moneda="USD", locales=("9.00", "0.00")),
+    )
+    client.force_login(compras)
+
+    html = client.get(reverse(URL), {"empresa": demo.pk, "pestana": "egresos_y_pagos"}).text
+
+    assert {
+        _texto(elemento(r, "[data-folio]")): _texto(elemento(r, "[data-importe]"))
+        for r in elementos(html, "[data-egreso-o-pago]")
+    } == {
+        "P41": "$11,847.18",
+        "88": "$580.00",  # control: su total es su importe con IVA
+        "89": "$1,160.00 Total: $1,190.00",
+        "90": "$2,320.00 Total: $2,295.00",
+        "91": "$348.00 USD Total: $357.00 USD",
+    }
 
 
 def _dato(detalle: str, cual: str) -> str:

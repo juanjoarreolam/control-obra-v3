@@ -68,6 +68,47 @@ def test_dos_viviendas_norte_en_el_mismo_nivel_se_rechazan(arboleda, control):
     assert vigente.cuantas_viviendas(vigente.lotes(presupuesto)) == 16
 
 
+def test_un_nivel_lleva_a_lo_mas_50_viviendas(arboleda, control):
+    presupuesto = prototipo_de_cuatro_niveles(arboleda, control, edificios=2)
+    lotes = vigente.lotes(presupuesto)
+    cincuenta = [f"Vista {n}" for n in range(1, 51)]
+    # El tope es de cada nivel, no del prototipo, y los textos vacíos no cuentan.
+    viviendas.guardar_prototipo(
+        control, presupuesto, {"PB": cincuenta, "N1": ["", *cincuenta, " "], "N3": ["Norte"]}
+    )
+    assert _cuantas_por_lote(lotes) == [101, 101]
+
+    with pytest.raises(viviendas.ViviendasRechazadas) as rechazo:
+        viviendas.guardar_prototipo(
+            control, presupuesto, {"PB": ["Sur"], "N1": [*cincuenta, "Vista 51"]}
+        )
+
+    assert str(rechazo.value) == "N1 trae más de 50 viviendas: un nivel lleva a lo más 50."
+    # No se guardó nada, tampoco lo del nivel que sí cabía.
+    assert viviendas.prototipo(presupuesto).por_lote == 101
+    assert _cuantas_por_lote(lotes) == [101, 101]
+
+
+def test_de_un_nivel_con_viviendas_de_mas_solo_se_dice_eso_y_se_deja_de_leer(arboleda, control):
+    presupuesto = prototipo_de_cuatro_niveles(arboleda, control, edificios=2)
+    leidas = []
+
+    def muchas():
+        for _ in range(3000):
+            leidas.append("Norte")
+            yield "Norte"
+
+    with pytest.raises(viviendas.ViviendasRechazadas) as rechazo:
+        viviendas.guardar_prototipo(control, presupuesto, {"N2": muchas(), "N3": ["Sur", "sur"]})
+
+    # Sin un aviso por cada repetida; lo del otro nivel sí se dice.
+    assert str(rechazo.value) == (
+        "N2 trae más de 50 viviendas: un nivel lleva a lo más 50; Dos viviendas «sur» en N3: la "
+        "orientación es única dentro del nivel."
+    )
+    assert len(leidas) == 51
+
+
 def _la_de(lote, etiqueta, orientacion):
     (vivienda,) = [
         v

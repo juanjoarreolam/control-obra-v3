@@ -228,6 +228,19 @@ def test_al_que_no_tiene_rfc_no_se_le_valida_y_se_dice_el_motivo(client, g):
     assert g.aceros.validado
 
 
+def test_con_un_destino_que_no_es_una_ruta_de_la_app_vuelve_a_la_ficha(client, g):
+    ficha = reverse("compras:proveedor", args=[g.aceros.pk])
+
+    respuesta = _validar(client, g.ana, g.aceros, siguiente="x")
+
+    assert (respuesta.status_code, respuesta.url) == (302, ficha)
+    g.aceros.refresh_from_db()
+    assert g.aceros.validado
+    # Control: a una ruta de la app sí vuelve.
+    bandeja = reverse("compras:facturas")
+    assert _validar(client, g.ana, g.aceros, siguiente=bandeja).url == bandeja
+
+
 def test_validar_a_un_proveedor_que_no_existe_da_404(client, g):
     client.force_login(g.ana)
 

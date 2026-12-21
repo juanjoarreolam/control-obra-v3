@@ -1064,19 +1064,44 @@ def _validar_cargo(requisicion, partidas, insumo, cantidad, unidad) -> None:
         raise RequisicionRechazada(next(iter(por_que.values())))
 
 
+# Igual que la que no existe: sin decir cuál es.
+PARTIDA_DE_OTRA_OBRA = "Esa partida no es de esta obra."
+# La que agregó la pantalla y no está entre las de la obra: es de otra, o se quitó mientras tanto.
+OTRA_QUE_YA_NO_ESTA = (
+    "Una de las partidas que agregaste no es de esta obra o ya se quitó. Revisa las cantidades y "
+    "vuelve a enviar."
+)
+
+
 def por_que_no_admite(requisicion: Requisicion, partidas) -> dict[PartidaDeControl, str]:
     """De esas partidas, las que no admiten un cargo nuevo de la requisición, en su orden, con
-    por qué: la de otra obra y la retirada (o en un lote retirado). Una consulta."""
+    por qué: la de otra obra, sin nombrarla, y la retirada (o en un lote retirado). Una consulta."""
     cargos = vigente.admite_cargos(requisicion.obra_id, partidas)
     por_que = {}
     for partida in partidas:
         if cargos[partida] is Cargo.DE_OTRA_OBRA:
-            por_que[partida] = f"«{partida}» es de otra obra."
+            por_que[partida] = PARTIDA_DE_OTRA_OBRA
         elif cargos[partida] is not Cargo.ADMITE:
             por_que[partida] = (
                 f"«{partida}» ya no está en el presupuesto vigente: no admite requisiciones."
             )
     return por_que
+
+
+def para_cargar(
+    requisicion: Requisicion, pks: set[int]
+) -> tuple[dict[int, PartidaDeControl], list[str]]:
+    """De los pk que llegan en la dirección o en un envío, las partidas de la obra de la
+    requisición que admiten un cargo nuevo, por su pk, y por qué no se aceptan las demás, cada
+    motivo una vez (`por_que_no_admite`). Se buscan solo entre las de la obra: la de otra, la que
+    no existe y la que se quitó mientras alguien capturaba se contestan igual
+    (`OTRA_QUE_YA_NO_ESTA`)."""
+    partidas = vigente.partidas_de_la_obra(requisicion.obra_id).in_bulk(pks)
+    por_que = por_que_no_admite(requisicion, list(partidas.values()))
+    motivos = list(dict.fromkeys(por_que.values()))
+    if partidas.keys() != set(pks):
+        motivos.append(OTRA_QUE_YA_NO_ESTA)
+    return {pk: p for pk, p in partidas.items() if p not in por_que}, motivos
 
 
 def _exceso(cantidad_en_opus: Decimal, por_requisitar: Decimal) -> Decimal:

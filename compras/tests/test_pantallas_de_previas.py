@@ -493,6 +493,51 @@ def test_la_carga_rechaza_una_unidad_de_la_clave_con_otro_factor_y_manda_a_propo
     assert "href" not in errores[1]
 
 
+def test_con_mas_de_200_unidades_nuevas_la_carga_manda_a_agregarlas_antes_al_catalogo(client, g):
+    cemento = g.insumo("MAT-CEM")
+    unidades.definir(g.compras, cemento, "SACO", D("0.5"))
+    respuesta = _subir(
+        client,
+        g,
+        {**CEMENTO, "unidad": "saco", "factor": 0.4},  # la de la clave, con otro factor
+        *[{**ARENA, "unidad": f"{i:04d}-{i:04d}", "factor": 2} for i in range(201)],
+    )
+
+    assert not previas.de(g.obra).exists()
+    de_la_clave, demasiadas = elementos(respuesta.text, "[data-error]")
+    assert "Fila 203" in demasiadas
+    assert "más de 200 unidades que no están en el catálogo de unidades" in demasiadas
+    assert "o, si son unidades nuevas, agrégalas antes en el catálogo de unidades." in demasiadas
+    catalogo = reverse("almacen:catalogo")
+    assert f'<a href="{catalogo}">Abrir el catálogo de unidades</a>' in demasiadas
+    # Cada error lleva a su página: el de la unidad de la clave, a la de unidades del cemento.
+    assert "Fila 2" in de_la_clave
+    unidades_del_cemento = _url("unidades", cemento.pk)
+    assert f'<a href="{unidades_del_cemento}">Abrir la página de unidades</a>' in de_la_clave
+    # Quien sube la plantilla abre el catálogo y agrega ahí.
+    pagina = client.get(catalogo)
+    assert pagina.status_code == 200
+    assert 'name="nombre"' in elemento(pagina.text, "#contenido")
+
+
+def test_la_unidad_sin_nombre_y_la_cantidad_que_no_cabe_se_senalan_en_su_fila(client, g):
+    respuesta = _subir(
+        client,
+        g,
+        {**CEMENTO, "unidad": "...", "factor": 2},
+        {**ARENA, "cantidad": "9999999999999", "unidad": "Tarima", "factor": "9999999999999"},
+        CEMENTO,
+    )
+
+    assert respuesta.status_code == 200
+    assert not previas.de(g.obra).exists()
+    sin_unidad, no_cabe = elementos(respuesta.text, "[data-error]")
+    assert "Fila 2" in sin_unidad
+    assert "Falta la unidad." in sin_unidad
+    assert "Fila 3" in no_cabe
+    assert "La cantidad es demasiado grande." in no_cabe
+
+
 def test_compras_corrige_y_quita_compras_previas_en_pantalla(client, g):
     compra = _compra(g, cantidad=3)
     client.force_login(g.compras)

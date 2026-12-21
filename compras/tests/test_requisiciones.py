@@ -568,7 +568,7 @@ def test_no_se_carga_a_la_partida_de_otra_obra(g):
     otra = arboleda(obra="Real del Valle", sufijo="-rv")
     requisicion = requisiciones.crear(g.residente, g.obra)
 
-    with pytest.raises(requisiciones.RequisicionRechazada, match="otra obra"):
+    with pytest.raises(requisiciones.RequisicionRechazada, match="Esa partida no es de esta obra"):
         requisiciones.agregar(requisicion, [otra.muros(1)], g.insumo("MAT-CEM"), D("1"))
     with pytest.raises(requisiciones.RequisicionRechazada, match="otra obra"):
         requisiciones.agregar(requisicion, [g.muros(1)], otra.insumo("MAT-CEM"), D("1"))

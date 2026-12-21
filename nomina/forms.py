@@ -1,5 +1,6 @@
 from django import forms
 
+from cuentas.campos import CampoDeFecha
 from obras.models import Obra
 
 
@@ -94,8 +95,7 @@ class FormularioDeLasCuotas(forms.Form):
 
 
 class FormularioDeLaPrevia(forms.Form):
-    fecha = forms.DateField(
-        widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+    fecha = CampoDeFecha(
         help_text="Hasta cuándo cubre lo pagado; por omisión, la del saldo inicial de avance.",
     )
     monto = _monto(

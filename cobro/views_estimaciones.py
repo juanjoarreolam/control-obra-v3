@@ -27,7 +27,7 @@ montos de una estimación (ADR 0004).
     subida_de_foto   -> la URL firmada para subir una foto del borrador directo al bucket
 """
 
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
 from django.contrib import messages
 from django.http import Http404, HttpResponse
@@ -49,11 +49,13 @@ from cobro.models import (
     EstimacionAlCliente,
     FotoDeLaEstimacion,
     RenglonDeLaCaratula,
+    VolumenAMano,
 )
 from cuentas import enviados
 
 RENGLONES_EN_BLANCO = 3  # renglones vacíos del generador a mano para capturar más
 APOYO = "apoyo"  # en el formulario de amortización, el apoyo complementario
+_VOLUMEN = VolumenAMano._meta.get_field("volumen")  # la columna en que cabe lo capturado a mano
 
 
 def estimaciones_del_contrato(request, pk):
@@ -250,7 +252,7 @@ def a_mano(request, pk, concepto_pk):
                 volumen=_decimal(request.POST.get("volumen")),
                 renglones=list(
                     zip(
-                        request.POST.getlist("donde"),
+                        map(enviados.texto, request.POST.getlist("donde")),
                         map(_decimal, request.POST.getlist("cantidad")),
                         strict=False,
                     )
@@ -311,6 +313,7 @@ def fotos(request, pk, concepto_pk):
         "propuestas": [(f, pantallas.ver(f.clave), f.clave in elegidas) for f in propuestas],
         "subidas": [(f, pantallas.ver(f.clave)) for f in del_concepto.fotos if not f.de_avance_id],
         "paginas": _paginas(del_concepto.fotos),
+        "maximo_de_fotos": borradores.FOTOS,
     }
     return render(request, "cobro/fotos.html", contexto)
 
@@ -469,7 +472,7 @@ def _concepto(estimacion: EstimacionAlCliente, pk) -> ConceptoDelContrato:
 
 def _unidad(clave: str) -> tuple[int, str, str]:
     """«lote|nivel|orientación» de una casilla."""
-    lote, _, resto = clave.partition("|")
+    lote, _, resto = enviados.texto(clave).partition("|")
     etiqueta, _, orientacion = resto.partition("|")
     if (pk := enviados.entero(lote)) is None:
         raise Http404
@@ -480,10 +483,9 @@ def _decimal(texto) -> Decimal | None:
     texto = (texto or "").strip().replace(",", "")
     if not texto:
         return None
-    try:
-        return Decimal(texto)
-    except InvalidOperation:
-        raise borradores.EstimacionRechazada(f"«{texto}» no es una cantidad.") from None
+    if (leido := enviados.decimal(texto, _VOLUMEN)) is None:
+        raise borradores.EstimacionRechazada(f"«{texto}» no es una cantidad.")
+    return leido
 
 
 def _paginas(fotos) -> int:

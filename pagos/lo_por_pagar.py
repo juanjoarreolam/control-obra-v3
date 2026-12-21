@@ -7,6 +7,7 @@ empresa y de obra.
                                                   # como quedó al cierre de `dia`: el pasivo
                                                   # del reporte de pagos
     empresas(usuario) -> [Empresa | SIN_EMPRESA]  # las que ofrece el filtro de empresa
+    con_algo(usuario) -> QuerySet[Empresa]        # esas mismas, sin «Sin empresa»
     obras(usuario, obra=None) -> QuerySet[Obra]   # las que ofrece el filtro de obra; con
                                                   # `obra`, solo ella si es de ellas
 
@@ -392,9 +393,21 @@ def obras(usuario, obra: Obra | None = None) -> QuerySet[Obra]:
 
 
 def empresas(usuario) -> list[Empresa | filtro.SinEmpresa]:
+    """Las que ofrece el filtro de empresa: `con_algo`, por nombre, y al final «Sin empresa» si
+    algún contrato con contratista de las obras donde el usuario abre Pagos aún no la tiene, en
+    cualquier estado."""
+    ofrecidas: list[Empresa | filtro.SinEmpresa] = list(con_algo(usuario))
+    sin_ella = ContratoConContratista.objects.filter(obra__in=obras(usuario), empresa__isnull=True)
+    if sin_ella.exists():
+        ofrecidas.append(filtro.SIN_EMPRESA)
+    return ofrecidas
+
+
+def con_algo(usuario) -> QuerySet[Empresa]:
     """Las empresas con algo por pagar, pagado o retenido en las obras donde el usuario abre
-    Pagos, de un pedido o de un contrato con contratista, por nombre; y al final «Sin empresa» si
-    algún contrato con contratista de ahí aún no la tiene, en cualquier estado."""
+    Pagos, de un pedido o de un contrato con contratista, por nombre. Entre ellas se busca la que
+    pide la dirección (con otra, la pantalla se abre sin ese filtro y lo dice); la obra, entre
+    `obras`."""
     sus_obras = obras(usuario)
     de_sus_obras = Pedido.objects.filter(obra__in=sus_obras)
     con_saldo = por_pagar.con_saldo(de_sus_obras).values("empresa")
@@ -403,18 +416,12 @@ def empresas(usuario) -> list[Empresa | filtro.SinEmpresa]:
     )
     contratos = _contratos_con_algo(sus_obras)
     con_retenido = lo_retenido.empresas(usuario).values("pk")
-    ofrecidas: list[Empresa | filtro.SinEmpresa] = list(
-        Empresa.objects.filter(
-            Q(pk__in=con_saldo)
-            | Q(pk__in=con_pagos)
-            | Q(pk__in=contratos.values("empresa"))
-            | Q(pk__in=con_retenido)
-        ).order_by("nombre")
-    )
-    sin_ella = ContratoConContratista.objects.filter(obra__in=sus_obras, empresa__isnull=True)
-    if sin_ella.exists():
-        ofrecidas.append(filtro.SIN_EMPRESA)
-    return ofrecidas
+    return Empresa.objects.filter(
+        Q(pk__in=con_saldo)
+        | Q(pk__in=con_pagos)
+        | Q(pk__in=contratos.values("empresa"))
+        | Q(pk__in=con_retenido)
+    ).order_by("nombre")
 
 
 def _contratos_con_algo(sus_obras: QuerySet[Obra]) -> QuerySet[ContratoConContratista]:

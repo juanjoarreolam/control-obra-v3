@@ -194,7 +194,7 @@ class _Opcion:
 
 def _paso_insumo(request, obra):
     cantidades = libro.existencias(obra)
-    q = request.GET.get("q", "").strip()
+    q = enviados.texto(request.GET.get("q")).strip()
     insumos = Insumo.objects.filter(pk__in=[pk for pk, c in cantidades.items() if c > 0])
     if q:
         insumos = insumos.filter(Q(descripcion__icontains=q) | Q(clave__icontains=q))
@@ -461,7 +461,9 @@ def _fotos_del_formulario(obra, fichas) -> dict:
     """Lo que la plantilla de las fotos (`almacen/_fotos.html`) lee del contexto: las ya subidas de
     un formulario que vuelve con errores (`archivos.pantallas.ya_subidas`) y el tope."""
     return {
-        "fotos": archivos.pantallas.ya_subidas(fichas, salidas.prefijo_de_fotos(obra)),
+        "fotos": archivos.pantallas.ya_subidas(
+            fichas, salidas.prefijo_de_fotos(obra), maximo=salidas.FOTOS
+        ),
         "maximo_de_fotos": salidas.FOTOS,
     }
 

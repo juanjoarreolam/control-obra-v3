@@ -100,59 +100,106 @@ datos de la instancia recuperada a la original.
 1. Panel de Render → `control-obra-db` → **Recovery** → **Point-in-Time Recovery** →
    **Restore Database**. Nombre: `control-obra-db-recuperada`; hora: justo antes del daño (no
    puede ser de los últimos 10 minutos). **Start Recovery** y espera a que quede **Available**.
-2. Sigue la sección C desde el paso 2, con un cambio en el paso 4: el archivo sale de la
-   instancia recuperada en vez de R2. Agrega tu IP también a `control-obra-db-recuperada` y:
+2. Sigue la sección C desde el paso 2, con un cambio en el paso 4: los datos salen de la
+   instancia recuperada en vez de R2. Agrega tu IP también a `control-obra-db-recuperada` y corre:
 
    ```bash
-   MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/trabajo" -w /trabajo postgres:16 \
-     pg_dump --format=custom --file=pitr.dump "URL_EXTERNA_DE_LA_RECUPERADA"
-   ARCHIVO=pitr.dump
+   bash scripts/restaurar-respaldo.sh --recuperada
    ```
+
+   Pide primero la **External Database URL** de `control-obra-db-recuperada`, guarda lo que tiene
+   y sigue con la de `control-obra-db`; si pegas dos veces la misma, se detiene. Las dos bases se
+   llaman igual: antes de borrar dice de qué servidor a cuál van los datos y, en lugar del nombre de
+   la base, pide escribir el servidor de `control-obra-db`.
 
 3. Al terminar, borra `control-obra-db-recuperada` (en su **Settings**): cuesta lo mismo que la
    original mientras exista.
 
 ## C. Restaurar un respaldo de R2 en Render
 
-Es la única vez que un equipo local toca la base de producción: la IP se quita al terminar y la
-URL no se guarda en ningún archivo.
+Es la única vez que un equipo local toca la base de producción: la IP se quita y la contraseña de la
+base se cambia al terminar. La URL, que lleva la contraseña, solo se pega donde el script la pide: no
+se muestra, no queda en el historial de la terminal ni en ningún archivo, y la contraseña no aparece
+en los argumentos de ningún programa.
 
 1. Baja el respaldo como en A.1 (de `diarios/` o, si es de hace más de 30 días, de
    `mensuales/`).
-2. **Detén las escrituras.** Suspende `control-obra` y `control-obra-respaldo` (en la lista de
-   servicios: marca los dos y elige **Suspend** en el menú de acciones).
+2. **Detén las escrituras.** Suspende los tres servicios que usan la base: `control-obra`,
+   `control-obra-respaldo` y `control-obra-aviso-sin-programa` (en la lista de servicios: márcalos
+   y elige **Suspend** en el menú de acciones).
 3. **Abre la base a tu IP.** `control-obra-db` → **Info** → sección **Networking**: agrega tu IP
-   pública con `/32` (la ves en <https://www.cloudflare.com/cdn-cgi/trace>, línea `ip=`). Copia
-   la **External Database URL** (también está en el menú **Connect**).
-4. **Guarda el estado actual**, por si hay que volver a él:
-
-   ```bash
-   URL="URL_EXTERNA_DE_CONTROL_OBRA_DB"   # solo en esta terminal
-   MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/trabajo" -w /trabajo postgres:16 \
-     pg_dump --format=custom --file=antes-de-restaurar.dump "$URL"
-   ```
-
-5. **Restaura y migra.** Desde un checkout de `main` al día (`git switch main && git pull`: las
+   pública con `/32` (la ves en <https://www.cloudflare.com/cdn-cgi/trace>, línea `ip=`). Ahí, o en
+   el menú **Connect**, está la **External Database URL**, que el script pide en el paso 4. Antes de
+   copiarla, apaga el historial del portapapeles de Windows (**Configuración** → **Sistema** →
+   **Portapapeles**): si no, la guarda.
+4. **Restaura y migra.** Desde un checkout de `main` al día (`git switch main && git pull`: las
    migraciones que se aplican son las de ese checkout y deben ser las del código que corre en
    Render):
 
    ```bash
-   bash scripts/restaurar-respaldo.sh "$ARCHIVO" "$URL"
+   bash scripts/restaurar-respaldo.sh ~/Downloads/control-obra-2026-10-15T090000Z.dump   # el que bajaste
    ```
 
-   Primero comprueba que psql y Django se conectan con la base (si no, no toca nada); la
-   contraseña va por variable de entorno, no en la línea de comandos, y puede traer caracteres
-   codificados en la URL (`%40` por `@`). Pide escribir el nombre de la base (`control_obra`)
-   para seguir. Luego vacía la base y restaura el respaldo en una sola transacción (si algo
-   falla, la base queda como estaba) y aplica las migraciones que le falten al respaldo. Si falla
-   al migrar, no reanudes: la base ya tiene los datos del respaldo pero no el esquema del código.
+   Pide la URL sin mostrarla: pégala (la contraseña puede traer caracteres codificados, como `%40`
+   por `@`). Primero comprueba que psql y Django se conectan con la base (si no, no toca nada) y
+   pide escribir el nombre de la base (`control_obra`) para seguir. Guarda una copia de lo que hay
+   en `~/control-obra-restauracion/`, fuera del repo, por si hay que volver a ese estado; si no
+   puede, no toca nada. Luego vacía la base y restaura el respaldo en una sola transacción (si algo
+   falla, la base queda como estaba, y el script lo dice) y aplica las migraciones que le falten al
+   respaldo. Si falla al migrar, también lo dice: no reanudes, la base ya tiene los datos del
+   respaldo pero no el esquema del código.
    Corrige la causa y vuelve a correr el script (restaura y migra desde cero), o regresa al
-   estado anterior con
-   `bash scripts/restaurar-respaldo.sh antes-de-restaurar.dump "$URL"`.
-6. **Reanuda.** Quita tu IP de **Networking** y reanuda los dos servicios (**Resume**).
-7. Entra a <https://obra.example.com> y revisa los datos. Luego **Trigger Run** en
+   estado anterior con el comando que el script dice al guardar la copia
+   (`antes-de-restaurar-….dump`).
+
+   Si la conexión se cortó justo al confirmar, el script no puede saber si la restauración alcanzó
+   a entrar. Antes de reanudar, mira el último cambio del historial (la URL va sin la contraseña:
+   psql la pide):
+
+   ```bash
+   docker run --rm -it "$(sed -n 's/^FROM //p' respaldos/Dockerfile)" psql -c "select max(cuando) from cuentas_cambio" "postgresql://USUARIO@SERVIDOR/BASE?sslmode=require"
+   ```
+
+   Si es posterior a la hora del respaldo, la base quedó como estaba; si no, trátala como
+   restaurada y sin migrar: vuelve a correr el script, sin borrar la primera copia
+   `antes-de-restaurar-….dump`, que es la del estado anterior.
+5. **Reanuda.** Quita tu IP de **Networking** y reanuda los tres servicios (**Resume**).
+6. Entra a <https://obra.example.com> y revisa los datos. Luego **Trigger Run** en
    `control-obra-respaldo` para tener un respaldo del estado restaurado.
-8. Borra los archivos locales (`*.dump`) y cierra la terminal donde quedó `URL`.
+7. **Cambia la contraseña de la base**, que estuvo en este equipo. Render no la cambia: da de alta
+   otro usuario, con otra contraseña, y retira el de antes
+   ([su guía](https://render.com/docs/postgresql-credentials)).
+   1. `control-obra-db` → **Info** → **Credential Rotation** → **+ New default credential** →
+      **Create Credential**.
+   2. En el Blueprint `control-obra`, **Manual Sync**: pasa el usuario y la contraseña nuevos a los
+      servicios que los toman de la base. Vuelve a desplegarlos.
+   3. Comprueba que ya nadie entra con el usuario de antes. Sirve hasta que lo borres, así que no
+      basta con que la app abra:
+      - En **Environment** de los tres servicios está el usuario nuevo: `POSTGRES_USER` en
+        `control-obra` y en `control-obra-aviso-sin-programa`, `PGUSER` en
+        `control-obra-respaldo`.
+      - La app abre, y **Trigger Run** en los otros dos termina bien.
+      - En `control-obra` → **Shell** (cambia `control_obra` por el usuario de antes, si es otro):
+
+        ```bash
+        uv run --no-sync python manage.py shell --command '
+        from django.db import connection
+        with connection.cursor() as c:
+            c.execute("""SELECT current_user,
+                (SELECT count(*) FROM pg_stat_activity WHERE usename = %s),
+                pg_has_role(current_user, tableowner, %s)
+                FROM pg_tables WHERE tablename = %s""",
+                ["control_obra", "USAGE", "django_migrations"])
+            print(c.fetchone())'
+        ```
+
+        Debe salir el usuario nuevo, `0` conexiones del de antes y `True`: el nuevo puede cambiar
+        las tablas, que son del original. Con `False` no borres el de antes: las migraciones de la
+        siguiente versión fallarían, aunque hoy todo abra.
+   4. Solo entonces, borra el usuario de antes en **Credential Rotation** (el bote de basura).
+8. Borra lo que quedó en el equipo, que tiene datos reales: la carpeta `~/control-obra-restauracion/`
+   y el respaldo que bajaste. Vacía también el portapapeles (**Configuración** → **Sistema** →
+   **Portapapeles** → **Borrar datos del portapapeles**).
 
 ### Cómo se comprobó
 
@@ -164,3 +211,6 @@ nada; `scripts/restaurar-respaldo.sh` deja solo los datos del respaldo, aplica l
 y `migrate --check` queda limpio. Un respaldo que falla a la mitad de la restauración deja la
 base como estaba. También se probó con una contraseña con `@`, `:`, `/` y `%` (codificada en la
 URL): psql y Django se conectan con ella y no aparece en los argumentos de ningún `docker run`.
+Después el script cambió: pide la URL, saca él la copia previa y lo de la instancia recuperada. Eso
+lo vigila `tests/test_restaurar_respaldo.py` con dobles de Docker y de Django, sin una base de
+verdad; al cambiarlo conviene repetir la prueba en local.

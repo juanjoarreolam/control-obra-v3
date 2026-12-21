@@ -1212,7 +1212,10 @@ def tomar_sku(request, pk):
     seleccion = _Seleccion.enviada(request.POST)
     try:
         tomado = tomar_el_sku.tomar(
-            quien, pedido, request.POST.get("insumo", ""), request.POST.get("sku", "")
+            quien,
+            pedido,
+            enviados.texto(request.POST.get("insumo")),
+            enviados.texto(request.POST.get("sku")),
         )
     except pedidos.PedidoRechazado as rechazo:
         messages.error(request, str(rechazo))

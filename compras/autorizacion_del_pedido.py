@@ -9,7 +9,8 @@ mandan a autorizar ni bloquean.
 Las señales van por insumo del pedido (`compras.insumo_del_pedido`: sus renglones comparten
 precio y unidad): el precio sobre su costo de Opus (el que guardaron sus renglones al crear el
 pedido, `RenglonDePedido.costo_de_opus`, convertido a la unidad en que se pidió; los artículos de
-la bolsa no lo tienen) y la cotización vencida (la de alguno de sus renglones). Sus renglones
+la bolsa no lo tienen) y la cotización vencida (la de alguno de sus renglones, con la vigencia que
+tenía al crear el pedido, `RenglonDePedido.vigencia_con_que_se_pidio`). Sus renglones
 pueden traer costos distintos (el de la versión vigente del presupuesto de cada partida): el del
 insumo es su promedio por lo que sigue pedido en cada uno, lo de Opus de todos entre su cantidad.
 Un precio igual o bajo el costo de Opus, o una cotización vigente hasta hoy, no lleva señal. El
@@ -103,11 +104,8 @@ def para_autorizar(
                     costo_de_opus=costo if ve_costos else None,
                 )
             )
-        vencida = next(
-            (r.cotizacion for r in insumo.renglones if r.cotizacion and r.cotizacion.vencida), None
-        )
-        if vencida is not None:
-            vencidas.append(Vencida(insumo.descripcion, vencida.vigencia))
+        if (vencio := insumo.vigencia_vencida) is not None:
+            vencidas.append(Vencida(insumo.descripcion, vencio))
     return ParaAutorizar(
         motivo=pedido.motivo_de_autorizacion,
         rebasa=pedido.total - pedido.obra.umbral_de_autorizacion if ve_costos else None,

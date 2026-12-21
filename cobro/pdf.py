@@ -7,8 +7,10 @@ pie de firmas en cada hoja.
 
 - **Borrador** (`definitivo=False`): marca de agua «BORRADOR» en cada hoja; el pie lleva el
   nombre y el cargo de los firmantes, **nunca** su imagen de firma (ADR 0007). Una foto o un
-  plano que ya no está en el bucket o que no se puede leer (p. ej. una foto HEIC) sale como un
-  recuadro con el aviso, para que el borrador se pueda revisar igual.
+  plano que ya no está en el bucket o que no se puede leer (p. ej. una foto HEIC o en otro formato
+  que no sea JPEG, PNG ni WebP, una con un EXIF que no se entiende, o una imagen de más megapíxeles
+  que los que abre `compras.imagenes.abrir`) sale como un recuadro con el aviso, para que el
+  borrador se pueda revisar igual.
 - **Definitivo** (lo genera #206 al emitir, una sola vez): sin marca de agua y con la imagen de
   firma de cada firmante en cada hoja. Ahí una imagen que falta rechaza el PDF (`PdfRechazado`,
   con el concepto) en lugar de salir con un hueco.
@@ -21,8 +23,9 @@ Peso y memoria (instancia de 512 MB: las pantallas lo arman de uno en uno, `arch
 imágenes se leen y se reducen una por una, al dibujarlas, y van a archivos temporales que ReportLab
 incrusta por ruta (un plano que sirve a varios conceptos se incrusta una sola vez). Cada foto se
 reduce a 1600 px de lado y JPEG; si aun así pesa más de `TOPE_POR_FOTO`, se baja la calidad y luego
-el tamaño. Un plano PNG mayor que la hoja a 300 dpi se reduce a eso. Un plano en PDF se pega,
-vectorial, sobre su hoja del croquis con pypdf al final.
+el tamaño. Un plano PNG de más del doble de la hoja a 300 dpi, o de más de 25 megapíxeles, se
+reduce a la hoja a 300 dpi; se abre hasta de 40 megapíxeles (`imagenes.PIXELES_DE_UN_PLANO`). Un
+plano en PDF se pega, vectorial, sobre su hoja del croquis con pypdf al final.
 """
 
 import contextlib
@@ -37,7 +40,7 @@ from xml.sax.saxutils import escape
 
 import pypdf
 from django.utils import timezone
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image
 from reportlab import rl_config
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_RIGHT
@@ -62,6 +65,7 @@ import archivos
 from almacen.cifras import cifra
 from cobro import caratula, estimaciones, firmantes
 from cobro.models import EstimacionAlCliente, Papel
+from compras import imagenes as imagenes_subidas
 from cuentas.fechas import fecha as escrita
 
 # ReportLab guarda las imágenes en ASCII85 por omisión: pesan 25 % más y codificarlas en Python
@@ -674,17 +678,17 @@ class _Imagenes:
         if datos is None:
             return None
         try:
-            imagen = Image.open(io.BytesIO(datos))
-            escala = LADO_DE_FOTO / max(imagen.size)
-            if escala < 1:
-                # Un JPEG se decodifica ya reducido (a la mitad, a la cuarta parte…): más rápido
-                # y con menos memoria que una foto de 12 MP entera.
-                imagen.draft("RGB", (int(imagen.width * escala), int(imagen.height * escala)))
-            imagen = ImageOps.exif_transpose(imagen).convert("RGB")
+            imagen = imagenes_subidas.abrir(
+                datos,
+                formatos=imagenes_subidas.FORMATOS_DE_FOTO,
+                lado=LADO_DE_FOTO,
+                derecha=True,
+            )
+            imagen = imagen.convert("RGB")
             imagen.thumbnail(
                 (LADO_DE_FOTO, LADO_DE_FOTO), Image.Resampling.LANCZOS, reducing_gap=None
             )
-        except (UnidentifiedImageError, OSError) as error:
+        except (imagenes_subidas.ImagenIlegible, OSError) as error:
             return self._ilegible(f"Una foto de {concepto.clave}", error)
         return self._escribir(_jpeg_de_hasta(imagen, TOPE_POR_FOTO), "jpg")
 
@@ -696,28 +700,40 @@ class _Imagenes:
 
     def firma(self, firmante) -> Path | None:
         if firmante.firma not in self._firmas:
-            datos = self._leer(firmante.firma, f"La firma de {firmante.nombre}")
-            self._firmas[firmante.firma] = (
-                None if datos is None else self._escribir(datos, "png" if _es_png(datos) else "jpg")
-            )
+            self._firmas[firmante.firma] = self._preparar_firma(firmante)
         return self._firmas[firmante.firma]
+
+    def _preparar_firma(self, firmante) -> Path | None:
+        datos = self._leer(firmante.firma, f"La firma de {firmante.nombre}")
+        if datos is None:
+            return None
+        try:
+            imagenes_subidas.abrir(datos)  # ReportLab la vuelve a decodificar al dibujarla
+        except imagenes_subidas.ImagenIlegible as error:
+            return self._ilegible(f"La firma de {firmante.nombre}", error)
+        return self._escribir(datos, "png" if _es_png(datos) else "jpg")
 
     def _preparar_plano(self, plano, concepto):
         datos = self._leer(plano.archivo, f"El plano «{plano.nombre}» de {concepto.clave}")
         if datos is None or plano.es_pdf:
             return datos
         try:
-            imagen = Image.open(io.BytesIO(datos))
-            imagen.load()
-        except (UnidentifiedImageError, OSError) as error:
+            imagen = imagenes_subidas.abrir(
+                datos,
+                formatos=imagenes_subidas.FORMATOS_DE_PLANO,
+                pixeles=imagenes_subidas.PIXELES_DE_UN_PLANO,
+            )
+        except imagenes_subidas.ImagenIlegible as error:
             return self._ilegible(f"El plano «{plano.nombre}» de {concepto.clave}", error)
         tope = (
             int(ANCHO_UTIL / 72 * _DPI_DEL_PLANO),
             int(PAGINA[1] / 72 * _DPI_DEL_PLANO),
         )
         # Hasta el doble de 300 dpi se queda como está (reducirlo poco cuesta y no aligera); más
-        # que eso se reduce a 300 dpi.
-        if imagen.width > 2 * tope[0] or imagen.height > 2 * tope[1]:
+        # que eso se reduce a 300 dpi. También el que pasa del tope de las demás imágenes: lo que
+        # ReportLab vuelve a decodificar al dibujarlo no pasa de ahí.
+        muchos_pixeles = imagen.width * imagen.height > imagenes_subidas.PIXELES_MAXIMOS
+        if imagen.width > 2 * tope[0] or imagen.height > 2 * tope[1] or muchos_pixeles:
             imagen.thumbnail(tope, Image.Resampling.LANCZOS)
             salida = io.BytesIO()
             imagen.save(salida, "PNG", compress_level=1)
@@ -734,7 +750,9 @@ class _Imagenes:
 
     def _ilegible(self, que: str, error: Exception) -> None:
         if self.definitivo:
-            raise PdfRechazado(f"{que} no se puede leer (¿HEIC o dañada?).") from error
+            raise PdfRechazado(
+                f"{que} no se puede leer (¿HEIC, dañada o demasiado grande?)."
+            ) from error
         return None
 
     def _escribir(self, datos: bytes, extension: str) -> Path:

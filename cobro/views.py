@@ -28,7 +28,6 @@ from cuentas.acciones import Accion
 from cuentas.permisos import puede
 from obras.models import Obra
 from presupuesto import ficha_del_lote
-from presupuesto.models import Lote
 
 _DATOS_DEL_CONTRATO = (
     "empresa",
@@ -120,7 +119,7 @@ def lotes(request, pk):
     pantallas.exigir_que_lo_prepare(request.user, elegido.obra)
     error = ""
     if request.method == "POST":
-        elegidos = list(Lote.objects.filter(pk__in=enviados.enteros(request.POST.getlist("lote"))))
+        elegidos = contratos.de_su_obra(elegido, enviados.enteros(request.POST.getlist("lote")))
         if not elegidos:
             error = "Marca los lotes que cubre el contrato."
         else:
@@ -157,7 +156,9 @@ def _lotes_agrupados(request, obra, filas) -> dict:
 def quitar_lote(request, pk):
     elegido = pantallas.contrato(pk)
     pantallas.exigir_que_lo_prepare(request.user, elegido.obra)
-    lote = get_object_or_404(Lote, pk=enviados.entero(request.POST.get("lote")))
+    lote = get_object_or_404(
+        contratos.cubiertos(elegido), pk=enviados.entero(request.POST.get("lote"))
+    )
     try:
         contratos.quitar_lote(elegido, lote)
     except contratos.ContratoRechazado as rechazo:
@@ -233,7 +234,7 @@ def planos(request, pk):
         nuevo = contratos.subir_plano(
             request.user,
             elegido,
-            nombre=request.POST.get("nombre", ""),
+            nombre=enviados.texto(request.POST.get("nombre")),
             ficha=request.POST.get("plano", ""),
         )
     except contratos.ContratoRechazado as rechazo:

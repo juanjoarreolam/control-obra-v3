@@ -28,13 +28,14 @@
   `compras.facturas`. Una factura se liga a un solo pedido.
 """
 
+import datetime
 from collections.abc import Mapping
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
-from django.db.models.functions import Lower
+from django.db.models.functions import Greatest, Lower
 from django.utils import timezone
 
 from almacen.models import UnidadDeCompra
@@ -459,6 +460,11 @@ def _monto(**opciones):
     return models.DecimalField(max_digits=18, decimal_places=4, **opciones)
 
 
+def _ya_vencio(vigencia) -> bool:
+    """Vence el día después de la vigencia, en la zona horaria de la app; sin vigencia, nunca."""
+    return vigencia is not None and vigencia < timezone.localdate()
+
+
 class Flete(models.TextChoices):
     INCLUIDO = "incluido", "Flete incluido"
     APARTE = "aparte", "Flete aparte"
@@ -467,6 +473,11 @@ class Flete(models.TextChoices):
 class FormaDePago(models.TextChoices):
     CONTADO = "contado", "Contado"
     CREDITO = "credito", "Crédito"
+
+
+# Los días de crédito van hasta 999: los de la cotización, los del contrato con contratista y los
+# que su estimación de subcontrato congela.
+TOPE_DE_LOS_DIAS_DE_CREDITO = 999
 
 
 class Cotizacion(models.Model):
@@ -510,9 +521,8 @@ class Cotizacion(models.Model):
 
     @property
     def vencida(self) -> bool:
-        """¿Pasó su vigencia? Vence el día después de la vigencia, en la zona horaria de la app.
-        Se puede elegir igual: la pantalla avisa."""
-        return self.vigencia is not None and self.vigencia < timezone.localdate()
+        """¿Pasó su vigencia (`_ya_vencio`)? Se puede elegir igual: la pantalla avisa."""
+        return _ya_vencio(self.vigencia)
 
     @property
     def condiciones_en_palabras(self) -> list[str]:
@@ -689,8 +699,13 @@ class CompraPrevia(models.Model):
         return f"{self.insumo} · {fecha(self.fecha)}"
 
     def save(self, *args, **kwargs):
-        self.cantidad_en_opus = Cantidad(self.cantidad, self.su_unidad).en_opus
+        self.poner_en_opus()
         super().save(*args, **kwargs)
+
+    def poner_en_opus(self) -> None:
+        """Deja `cantidad_en_opus` como dicen la cantidad y la unidad. Lo hace `save`; quien
+        guarda varias juntas, que no pasan por `save`, lo llama antes."""
+        self.cantidad_en_opus = Cantidad(self.cantidad, self.su_unidad).en_opus
 
     @property
     def su_unidad(self) -> Unidad:
@@ -1111,6 +1126,13 @@ class RenglonDePedido(models.Model):
     cotizacion = models.ForeignKey(
         Cotizacion, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
+    vigencia_de_la_cotizacion = models.DateField(
+        "vigencia de la cotización",
+        null=True,
+        editable=False,
+        help_text="La que tenía su cotización al crear el pedido: corregirla después no la cambia. "
+        "Vacía si no la dijo o el renglón no tiene cotización.",
+    )
     costo_de_opus = models.DecimalField(
         max_digits=24,
         decimal_places=6,
@@ -1171,6 +1193,20 @@ class RenglonDePedido(models.Model):
     def insumo(self) -> Insumo | None:
         """None si es de la bolsa (no entra al almacén)."""
         return self.renglon_de_requisicion.insumo if self.renglon_de_requisicion_id else None
+
+    @property
+    def cotizacion_vencida(self) -> bool:
+        """¿Pasó la vigencia con que se pidió (`vigencia_con_que_se_pidio`)?"""
+        return _ya_vencio(self.vigencia_con_que_se_pidio)
+
+    @property
+    def vigencia_con_que_se_pidio(self) -> datetime.date | None:
+        """La guardada al crear el pedido, no la de hoy de su cotización. Si no se guardó ninguna,
+        la de su cotización: no se distingue la que entonces no la dijo de un pedido que se creó
+        mientras se desplegaba la columna, y la señal de vencida no debe perderse."""
+        if self.vigencia_de_la_cotizacion is None and self.cotizacion is not None:
+            return self.cotizacion.vigencia
+        return self.vigencia_de_la_cotizacion
 
     @property
     def comprometida(self) -> Decimal:
@@ -1578,6 +1614,25 @@ class Comprobante(ConFechasPuestas):
     def importe_con_iva(self) -> Decimal:
         """Subtotal - descuento + trasladados: el total sin restarle lo retenido."""
         return self.subtotal - self.descuento + self.trasladados
+
+    @property
+    def consume_del_pedido(self) -> Decimal:
+        """Lo que una factura consume de lo que sigue pedido: su importe con IVA o, si es más, su
+        total más lo retenido. Son lo mismo salvo cuando el total trae lo que la app no guarda
+        aparte (los impuestos locales): un traslado local también consume del pedido, y una
+        retención local no baja lo que consume. Es la única regla de cuánto consume: la leen lo
+        facturado del cuadre (`compras.cuadre`) y lo por facturar de lo por pagar
+        (`compras.por_pagar`); `consume_del_pedido_en_la_base` es la misma, para sumar en una
+        consulta."""
+        return max(self.importe_con_iva, self.total + self.retenidos)
+
+    @staticmethod
+    def consume_del_pedido_en_la_base() -> Greatest:
+        """`consume_del_pedido` como expresión sobre `Comprobante`."""
+        return Greatest(
+            models.F("subtotal") - models.F("descuento") + models.F("trasladados"),
+            models.F("total") + models.F("retenidos"),
+        )
 
     @property
     def sin_consultar(self) -> bool:

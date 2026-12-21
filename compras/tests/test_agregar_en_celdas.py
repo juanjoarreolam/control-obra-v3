@@ -67,7 +67,7 @@ def _de_otra_obra(g):
     return (
         {otra.cimentacion(1): D("2")},
         None,
-        "«Cimentación · Entrega de Edificio 1» es de otra obra.",
+        "Esa partida no es de esta obra.",
     )
 
 

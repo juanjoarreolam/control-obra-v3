@@ -29,6 +29,20 @@ def _lista(nombre: str, defecto: str = "") -> list[str]:
     return [v.strip() for v in os.environ.get(nombre, defecto).split(",") if v.strip()]
 
 
+def _proxies_de_confianza() -> int:
+    """Vacía es como no tenerla. Los settings también los lee el build (`collectstatic`): que falte
+    en Render lo dice el web al arrancar (`gunicorn.conf.py`), y un valor que no es un número se
+    dice aquí, con lo que hay que poner."""
+    valor = os.environ.get("PROXIES_DE_CONFIANZA", "").strip()
+    try:
+        return int(valor or 0)
+    except ValueError:
+        raise ImproperlyConfigured(
+            f"PROXIES_DE_CONFIANZA vale «{valor}» y debe ser un número entero. En Render pon 2: "
+            "Render y su Cloudflare."
+        ) from None
+
+
 DEBUG = _bool("DEBUG")
 
 # Render define RENDER=true en sus servicios (render.yaml): ahí corre obra.example.com.
@@ -157,7 +171,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 # Número de proxies de confianza delante de la app (Render, Cloudflare). Con 0 la IP del
 # cliente es REMOTE_ADDR; con n>0 se toma la n-ésima desde la derecha de X-Forwarded-For.
-PROXIES_DE_CONFIANZA = int(os.environ.get("PROXIES_DE_CONFIANZA", "0"))
+PROXIES_DE_CONFIANZA = _proxies_de_confianza()
 
 # El interruptor «Cobro al cliente» (#487): los contratos con el cliente, sus estimaciones y el
 # programa de entregas. Apagado salvo que se encienda: `render.yaml` no lo define, así que

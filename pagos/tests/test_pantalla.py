@@ -126,8 +126,7 @@ def test_con_la_obra_arboleda_y_la_empresa_cima_sale_solo_g1(client, c):
 def test_sin_ver_costos_en_cumbres_pedirla_no_trae_nada_de_cumbres(client, c):
     respuesta = _abrir(client, c.repartido, obra=c.cumbres)
 
-    assert respuesta.status_code == 200
-    assert _renglones(respuesta.text) == []
+    assert respuesta.status_code == 404  # como una que no existe
     assert "Cumbres" not in respuesta.text
     # Control: sin filtro ve los de Arboleda, y el filtro de obra le ofrece solo Arboleda.
     html = _abrir(client, c.repartido).text
@@ -162,21 +161,14 @@ def test_enviarle_algo_responde_403(client, c):
     assert client.get(URL).status_code == 200  # control
 
 
-@pytest.mark.parametrize("filtro", ["empresa", "obra"])
-def test_un_filtro_que_no_existe_responde_404(client, c, filtro):
-    client.force_login(c.contabilidad)
-
-    assert client.get(URL, {filtro: "999999"}).status_code == 404
-    assert client.get(URL, {filtro: "abc"}).status_code == 404
-    assert client.get(URL, {filtro: ""}).status_code == 200  # control: vacío es todas
+# El filtro de empresa: `test_filtros_de_lo_que_no_ve.py`.
 
 
-@pytest.mark.parametrize("filtro", ["empresa", "obra"])
-@pytest.mark.parametrize("malo", NO_SE_LEEN, ids=IDS)
-def test_un_filtro_que_no_se_lee_responde_404(client, c, filtro, malo):
+@pytest.mark.parametrize("malo", ["999999", *NO_SE_LEEN], ids=["no-existe", *IDS])
+def test_un_filtro_de_obra_que_no_existe_o_no_se_lee_responde_404(client, c, malo):
     """«²» pasa `isdigit` y un número de 4,301 cifras no cabe en un pk: 404, no error 500."""
-    elegido = {"empresa": c.cima, "obra": c.arboleda}[filtro]
     client.force_login(c.contabilidad)
 
-    assert client.get(URL, {filtro: malo}).status_code == 404
-    assert client.get(URL, {filtro: elegido.pk}).status_code == 200  # control: el que sí existe
+    assert client.get(URL, {"obra": malo}).status_code == 404
+    assert client.get(URL, {"obra": ""}).status_code == 200  # control: vacío es todas
+    assert client.get(URL, {"obra": c.arboleda.pk}).status_code == 200  # y la que sí existe

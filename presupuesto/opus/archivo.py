@@ -60,6 +60,14 @@ texto decimal (`"13360.800000"`) para no perder precisión; los IDs son los ente
   traen las categorías y las cuadrillas (con FSR 1); los demás recursos van con los dos en `null`.
   La versión 1 no los traía.
 - Las claves se guardan tal como vienen de Opus (sin recortar espacios ni cambiar mayúsculas).
+- Cada cifra es finita y cabe en la columna donde se guarda al publicar (`DE_OPUS`,
+  `POR_UNIDAD`); con una que no, el archivo no es válido.
+- Cada texto se puede guardar: es texto, sin el carácter nulo ni medio par suelto, y la clave, la
+  unidad, la naturaleza y los dos identificadores del archivo de Opus caben en su columna
+  (`LARGO_DE_LA_CLAVE` y los demás). Con uno que no, el archivo no es válido.
+- Descomprimido pesa a lo más `TAMANO_DESCOMPRIMIDO_MAXIMO`.
+- El rechazo que repite algo del archivo (su versión, o lo que una sección trae mal) cita solo su
+  principio, hasta `LARGO_DE_LA_CITA` caracteres, y con «?» por lo que no se puede escribir.
 - Un cambio que rompa a quien lee la versión de hoy sube `version`; `leer()` lee solo la de hoy.
 """
 
@@ -69,16 +77,35 @@ import json
 import zlib
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Literal
+
+from cuentas import enviados
 
 FORMATO = "control-obra/presupuesto-opus"
 VERSION = 2
 
-# El archivo de vivienda de Arboleda pesa unos MB descomprimido; esto deja margen de sobra y evita
-# que un archivo pequeño que se descomprime desproporcionadamente agote la memoria del servidor.
-TAMANO_DESCOMPRIMIDO_MAXIMO = 100 * 1024 * 1024
+# Un archivo del importador pesa unos pocos MB descomprimido: esto deja margen de sobra y cuida la
+# memoria del servidor, que al leerlo ocupa varias veces lo que pesa.
+TAMANO_DESCOMPRIMIDO_MAXIMO = 10 * 1024 * 1024
 _PARTE = 1024 * 1024  # Se descomprime de a poco para no pasar del máximo.
+
+# Los dígitos y los decimales de las columnas donde quedan las cifras al publicar: las de Opus y
+# las de la explosión por unidad (`presupuesto.models`, que este archivo no importa).
+DE_OPUS = (24, 6)
+POR_UNIDAD = (50, 30)
+# Con más decimales, Postgres rechaza la cifra en lugar de redondearla.
+_DECIMALES_DE_POSTGRES = 16383
+
+# Los caracteres de las columnas donde quedan los textos con tope al publicar: la clave y la
+# unidad de un renglón o de un insumo, la naturaleza del insumo y los dos identificadores del
+# archivo de Opus en el presupuesto. La descripción no tiene tope.
+LARGO_DE_LA_CLAVE = 100
+LARGO_DE_LA_UNIDAD = 40
+LARGO_DE_LA_NATURALEZA = 100
+LARGO_DEL_IDENTIFICADOR = 36
+# Lo más que un rechazo repite de lo que trae el archivo, que puede ser del largo que sea.
+LARGO_DE_LA_CITA = 100
 
 TipoRenglon = Literal["raiz", "agrupador", "concepto"]
 _TIPOS_RENGLON = ("raiz", "agrupador", "concepto")
@@ -327,16 +354,16 @@ def leer(datos: bytes) -> PresupuestoOpus:
     texto = _descomprimir(datos)
     try:
         contenido = json.loads(texto)
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:  # el segundo, con listas dentro de listas sin fin
         raise ArchivoInvalido("El archivo no es un archivo del importador de Opus.") from error
     if not isinstance(contenido, dict) or contenido.get("formato") != FORMATO:
         raise ArchivoInvalido("El archivo no es un archivo del importador de Opus.")
     if contenido.get("version") != VERSION:
         raise ArchivoInvalido(
-            f"El archivo es la versión {contenido.get('version')} del archivo; esta app lee la "
-            f"{VERSION}. Genera el archivo con el importador de esta versión de la app."
+            f"El archivo es la versión {_citado(contenido.get('version'))} del archivo; esta app "
+            f"lee la {VERSION}. Genera el archivo con el importador de esta versión de la app."
         )
-    origen = _seccion(contenido, "origen", lambda o: Origen(**o))
+    origen = _seccion(contenido, "origen", _origen)
     renglones = _seccion(contenido, "renglones", lambda filas: tuple(_renglon(f) for f in filas))
     recursos = _seccion(
         contenido, "recursos", lambda filas: {r.id: r for r in (_recurso(f) for f in filas)}
@@ -344,7 +371,7 @@ def leer(datos: bytes) -> PresupuestoOpus:
     explosion = _seccion(
         contenido,
         "explosion_por_unidad",
-        lambda filas: {int(f["concepto"]): _lineas(f["insumos"]) for f in filas},
+        lambda filas: {_entero(f["concepto"]): _lineas(f["insumos"]) for f in filas},
     )
     _validar_arbol(renglones)
     _validar_referencias(renglones, recursos, explosion)
@@ -377,52 +404,131 @@ def _seccion[T](contenido: dict, nombre: str, convertir: Callable[..., T]) -> T:
         raise ArchivoInvalido(f"Al archivo le falta la sección «{nombre}».")
     try:
         return convertir(contenido[nombre])
-    except (KeyError, TypeError, ValueError, InvalidOperation) as error:
+    except (KeyError, TypeError, ValueError, ArithmeticError) as error:
         raise ArchivoInvalido(
-            f"La sección «{nombre}» no tiene el formato esperado ({error!r})."
+            f"La sección «{nombre}» no tiene el formato esperado ({_citado(repr(error))})."
         ) from error
+
+
+def _citado(valor) -> str:
+    """`valor` como se cita en un rechazo: su principio, hasta `LARGO_DE_LA_CITA`, y «…» si se
+    recortó. Lo que no se puede escribir en UTF-8 (medio par suelto) va como «?»: el rechazo se
+    pinta en la página."""
+    texto = str(valor).encode("utf-8", "replace").decode()
+    if len(texto) <= LARGO_DE_LA_CITA:
+        return texto
+    return f"{texto[:LARGO_DE_LA_CITA]}…"
+
+
+_ENTEROS_DEL_ORIGEN = ("proyecto_id", "hoja_id")
+_LARGOS_DEL_ORIGEN = {
+    "recovery_fork_id": LARGO_DEL_IDENTIFICADOR,
+    "family_guid": LARGO_DEL_IDENTIFICADOR,
+}
+# Los que publicar guarda en una columna de texto: los demás pueden venir vacíos de Opus.
+_TEXTOS_DEL_ORIGEN = (*_LARGOS_DEL_ORIGEN, "proyecto")
+
+
+def _origen(datos: dict) -> Origen:
+    origen = Origen(**datos)
+    for campo in datos:
+        if campo not in _ENTEROS_DEL_ORIGEN:
+            _letras(
+                datos,
+                campo,
+                largo=_LARGOS_DEL_ORIGEN.get(campo),
+                o_nada=campo not in _TEXTOS_DEL_ORIGEN,
+            )
+    return origen
 
 
 def _renglon(fila: dict) -> Renglon:
     if fila["tipo"] not in _TIPOS_RENGLON:
         raise ValueError(f"tipo de renglón {fila['tipo']!r}")
     return Renglon(
-        id=int(fila["id"]),
-        padre_id=None if fila["padre_id"] is None else int(fila["padre_id"]),
-        indice=int(fila["indice"]),
-        nivel=int(fila["nivel"]),
+        id=_entero(fila["id"]),
+        padre_id=None if fila["padre_id"] is None else _entero(fila["padre_id"]),
+        indice=_entero(fila["indice"], bits=32),
+        nivel=_entero(fila["nivel"], bits=16),
         tipo=fila["tipo"],
-        clave=fila["clave"],
-        descripcion=str(fila["descripcion"]),
-        unidad=fila["unidad"],
-        recurso_id=None if fila["recurso_id"] is None else int(fila["recurso_id"]),
-        cantidad=Decimal(fila["cantidad"]),
-        precio_unitario=Decimal(fila["precio_unitario"]),
-        total=Decimal(fila["total"]),
+        clave=_letras(fila, "clave", largo=LARGO_DE_LA_CLAVE, o_nada=True),
+        descripcion=_letras(fila, "descripcion"),
+        unidad=_letras(fila, "unidad", largo=LARGO_DE_LA_UNIDAD, o_nada=True),
+        recurso_id=None if fila["recurso_id"] is None else _entero(fila["recurso_id"]),
+        cantidad=_numero(fila["cantidad"], DE_OPUS),
+        precio_unitario=_numero(fila["precio_unitario"], DE_OPUS),
+        total=_numero(fila["total"], DE_OPUS),
     )
 
 
 def _recurso(fila: dict) -> Recurso:
+    # Lo que Opus deja vacío en un recurso (su clave, su naturaleza) viene `null` y se lee «None»,
+    # como siempre se ha guardado: leerlo de otro modo lo haría pasar por un insumo que cambió.
     return Recurso(
-        id=int(fila["id"]),
-        clave=str(fila["clave"]),
-        descripcion=str(fila["descripcion"]),
-        unidad=str(fila["unidad"]),
-        tipo=int(fila["tipo"]),
-        naturaleza=str(fila["naturaleza"]),
-        costo=Decimal(fila["costo"]),
-        salario_base=_decimal(fila["salario_base"]),
-        fsr=_decimal(fila["fsr"]),
+        id=_entero(fila["id"]),
+        clave=str(_letras(fila, "clave", largo=LARGO_DE_LA_CLAVE, o_nada=True)),
+        descripcion=_letras(fila, "descripcion"),
+        unidad=_letras(fila, "unidad", largo=LARGO_DE_LA_UNIDAD),
+        tipo=_entero(fila["tipo"], bits=16),
+        naturaleza=str(_letras(fila, "naturaleza", largo=LARGO_DE_LA_NATURALEZA, o_nada=True)),
+        costo=_numero(fila["costo"], DE_OPUS),
+        salario_base=_numero_o_nada(fila["salario_base"], DE_OPUS),
+        fsr=_numero_o_nada(fila["fsr"], DE_OPUS),
     )
 
 
-def _decimal(texto: str | None) -> Decimal | None:
-    return None if texto is None else Decimal(texto)
+def _numero(texto: str, columna: tuple[int, int]) -> Decimal:
+    """La cifra tal cual viene, si es finita y cabe en su `columna` (dígitos, decimales) ya
+    redondeada, como la redondea Postgres al guardarla (`enviados.en_su_columna`); si no,
+    `ValueError` o `InvalidOperation`."""
+    cifra = Decimal(texto)
+    if enviados.en_su_columna(cifra, *columna) is None:
+        raise ValueError("una cifra no es un número finito o no cabe en su columna")
+    if cifra.as_tuple().exponent < -_DECIMALES_DE_POSTGRES:
+        raise ValueError("una cifra trae demasiados decimales")
+    return cifra
+
+
+def _numero_o_nada(texto: str | None, columna: tuple[int, int]) -> Decimal | None:
+    return None if texto is None else _numero(texto, columna)
+
+
+def _entero(valor, *, bits: int = 64) -> int:
+    """El entero, si cabe en una columna de `bits`; si no, `ValueError` u `OverflowError`."""
+    entero = int(valor)
+    if not -(2 ** (bits - 1)) <= entero < 2 ** (bits - 1):
+        raise ValueError("un entero no cabe")
+    return entero
+
+
+def _letras(
+    fila: dict, campo: str, *, largo: int | None = None, o_nada: bool = False
+) -> str | None:
+    """El texto de `campo` tal cual viene, si se puede guardar: es texto, sin el carácter nulo ni
+    medio par suelto (que Postgres no guarda), y cabe en los `largo` caracteres de su columna.
+    Con `o_nada` puede venir vacío (`null`). Si no, `TypeError` o `ValueError`. El único lector
+    de un texto del archivo: del origen, de un renglón o de un recurso."""
+    valor = fila[campo]
+    if valor is None and o_nada:
+        return None
+    if not isinstance(valor, str):
+        raise TypeError(f"«{campo}» no es texto")
+    if "\0" in valor:
+        raise ValueError(f"«{campo}» trae un carácter nulo")
+    try:
+        valor.encode()
+    except UnicodeEncodeError:
+        raise ValueError(f"«{campo}» trae un carácter que no se puede guardar") from None
+    if largo is not None and len(valor) > largo:
+        raise ValueError(f"«{campo}» lleva más de {largo} caracteres")
+    return valor
 
 
 def _lineas(insumos: list) -> tuple[LineaDeExplosion, ...]:
     return tuple(
-        LineaDeExplosion(int(rid), _decimal(cantidad), Decimal(importe))
+        LineaDeExplosion(
+            _entero(rid), _numero_o_nada(cantidad, POR_UNIDAD), _numero(importe, POR_UNIDAD)
+        )
         for rid, cantidad, importe in insumos
     )
 

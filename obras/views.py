@@ -9,9 +9,10 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from cuentas import enlaces
+from cuentas import usuarios as cambios_de_usuarios
 from cuentas.acciones import Accion
 from cuentas.permisos import exigir, filtrar, puede
-from obras import avisos, indirectos
+from obras import avisos, indirectos, parametros
 from obras.asignaciones import asignar_rol, por_obra, quitar_rol
 from obras.forms import (
     FormularioDeAsignacion,
@@ -79,9 +80,13 @@ def editar(request, pk):
     elegida = get_object_or_404(Obra, pk=pk)
     form = FormularioDeObra(request.POST or None, instance=elegida)
     if request.method == "POST" and form.is_valid():
-        form.save()
-        messages.success(request, f"Obra {elegida} guardada.")
-        return redirect("obras:lista")
+        try:
+            parametros.cambiar(request.user, elegida, **form.cleaned_data)
+        except ValidationError as error:  # la obra empezó a usar su fecha de corte mientras tanto
+            form.add_error(None, error)
+        else:
+            messages.success(request, f"Obra {elegida} guardada.")
+            return redirect("obras:lista")
     return render(request, "obras/editar.html", {"form": form, "obra": elegida})
 
 
@@ -120,12 +125,15 @@ def roles(request):
 def roles_de_usuario(request, pk):
     exigir(request.user, Accion.ADMINISTRAR_USUARIOS)
     usuario = get_object_or_404(get_user_model(), pk=pk)
+    cambia = cambios_de_usuarios.puede_cambiar(request.user, usuario)
+    if request.method == "POST" and not cambia:
+        return _no_se_le_cambian_los_roles(request, usuario)
     form = FormularioDeAsignacion(request.POST or None)
     if request.method == "POST" and form.is_valid():
         asignar_rol(request.user, usuario, form.cleaned_data["rol"], form.cleaned_data["obra"])
         return redirect("obras:roles_de_usuario", pk=usuario.pk)
     asignaciones = por_obra(usuario.asignaciones.select_related("rol", "obra"))
-    contexto = {"usuario": usuario, "asignaciones": asignaciones, "form": form}
+    contexto = {"usuario": usuario, "asignaciones": asignaciones, "form": form, "cambia": cambia}
     return render(request, "obras/roles_de_usuario.html", contexto)
 
 
@@ -134,8 +142,15 @@ def quitar(request, pk):
     exigir(request.user, Accion.ADMINISTRAR_USUARIOS)
     asignacion = get_object_or_404(Asignacion.objects.select_related("usuario"), pk=pk)
     usuario = asignacion.usuario
+    if not cambios_de_usuarios.puede_cambiar(request.user, usuario):
+        return _no_se_le_cambian_los_roles(request, usuario)
     quitar_rol(request.user, asignacion)
     messages.success(request, "Rol quitado.")
+    return redirect("obras:roles_de_usuario", pk=usuario.pk)
+
+
+def _no_se_le_cambian_los_roles(request, usuario):
+    messages.error(request, cambios_de_usuarios.SOLO_SUPERUSUARIOS)
     return redirect("obras:roles_de_usuario", pk=usuario.pk)
 
 

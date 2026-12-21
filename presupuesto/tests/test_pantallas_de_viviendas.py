@@ -97,6 +97,29 @@ def test_dos_viviendas_norte_en_el_mismo_nivel_se_rechazan_y_no_se_guarda_nada(
     assert vigente.cuantas_viviendas(vigente.lotes(presupuesto)) == 0
 
 
+def test_un_nivel_con_mas_de_50_viviendas_se_rechaza_con_su_mensaje_y_vuelve_lo_capturado(
+    client, arboleda, control
+):
+    presupuesto = prototipo_de_cuatro_niveles(arboleda, control, edificios=2)
+    client.force_login(control)
+    cincuenta = ", ".join(f"Vista {n}" for n in range(1, 51))
+
+    rechazado = client.post(
+        _prototipo(presupuesto), {**NORTE_Y_SUR, "en-N2": f"{cincuenta}, Vista 51"}
+    )
+
+    assert mensajes(rechazado.text) == ["N2 trae más de 50 viviendas: un nivel lleva a lo más 50."]
+    assert f'value="{cincuenta}, Vista 51"' in elemento(rechazado.text, "#en-N2")
+    assert vigente.cuantas_viviendas(vigente.lotes(presupuesto)) == 0
+    # Control: con 50 se guarda; 56 por lote son las 50 de N2 y dos en cada uno de los otros tres.
+    guardado = client.post(
+        _prototipo(presupuesto), {**NORTE_Y_SUR, "en-N2": cincuenta}, follow=True
+    )
+    assert mensajes(guardado.text) == [
+        f"Viviendas de {presupuesto} guardadas: 56 viviendas por lote en 2 lotes."
+    ]
+
+
 def test_quitar_la_sur_de_n3_en_uno_de_10_lotes_lo_deja_en_7_y_el_prototipo_da_12_a_los_otros_9(
     client, arboleda, control
 ):

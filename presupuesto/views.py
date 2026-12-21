@@ -56,7 +56,7 @@ def revisar(request, pk):
     # publicación sale bien no se pintan. `publicar` usa esta misma revisión.
     publica = request.method == "POST"
     revision = publicacion.revisar(
-        archivo, elegido, datos.get("nombre", ""), con_avisos=not publica
+        archivo, elegido, enviados.texto(datos.get("nombre")), con_avisos=not publica
     )
     # Lo que la obra ya trae, por tipo (spec #525, puntos 7 y 8): se lista antes de publicar,
     # agrupa «Publicar como» y dice si la versión base sería la primera del otro tipo.
@@ -283,7 +283,7 @@ def _guardar_partidas(request, elegido: Presupuesto) -> None:
     ids = enviados.enteros(request.POST.getlist("renglon"))
     renglones = list(Renglon.objects.filter(presupuesto=elegido, pk__in=ids))
     confirmadas = {
-        r.pk: request.POST[f"etiqueta-renglon-{r.pk}"]
+        r.pk: enviados.texto(request.POST[f"etiqueta-renglon-{r.pk}"])
         for r in renglones
         if f"etiqueta-renglon-{r.pk}" in request.POST
     }
@@ -417,7 +417,7 @@ def _avisar_guardadas(
 def _por_partida(datos, prefijo: str) -> dict[int, str]:
     """{pk de la partida: valor} de los campos `<prefijo><pk>` del formulario."""
     return {
-        pk: valor
+        pk: enviados.texto(valor)
         for nombre, valor in datos.items()
         if nombre.startswith(prefijo)
         and (pk := enviados.entero(nombre.removeprefix(prefijo))) is not None
@@ -466,13 +466,14 @@ def _juntar(request, elegido: Presupuesto) -> None:
     marcado en otro agrupador, para elegirlo, no va."""
     agrupador = enviados.entero(request.POST.get("juntar"))
     conceptos = _del_agrupador(elegido, agrupador, _marcados(request, elegido, "renglon"))
+    etiqueta = request.POST.get(f"etiqueta-juntar-{agrupador}")
     try:
         eleccion = partidas.juntar(
             request.user,
             elegido,
             conceptos,
-            request.POST.get(f"nombre-juntar-{agrupador}", ""),
-            etiqueta=request.POST.get(f"etiqueta-juntar-{agrupador}"),
+            enviados.texto(request.POST.get(f"nombre-juntar-{agrupador}")),
+            etiqueta=None if etiqueta is None else enviados.texto(etiqueta),
         )
     except partidas.EleccionRechazada as error:
         messages.error(request, str(error))

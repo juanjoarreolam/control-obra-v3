@@ -90,7 +90,7 @@ def nuevo_ajuste(request, obra_pk):
     """Elegir el insumo a ajustar: los que tienen existencia o, con `q`, los que se almacenan."""
     obra = get_object_or_404(Obra, pk=obra_pk)
     AJUSTES.exigir(request.user, obra, envia=True)
-    buscado = request.GET.get("q", "").strip()
+    buscado = enviados.texto(request.GET.get("q")).strip()
     insumos, hay_mas = _para_elegir(obra, buscado)
     contexto = {
         "obra": obra,
@@ -160,7 +160,7 @@ def autorizar_ajuste(request, pk):
 def rechazar_ajuste(request, pk):
     ajuste = _ajuste_que_resuelve(request.user, pk)
     try:
-        ajustes.rechazar(request.user, ajuste, request.POST.get("motivo", ""))
+        ajustes.rechazar(request.user, ajuste, enviados.texto(request.POST.get("motivo")))
     except ajustes.AjusteRechazado as error:
         messages.error(request, str(error))
     else:
@@ -281,7 +281,7 @@ def agregar_al_conteo(request, pk):
         except conteos.ConteoRechazado as error:
             messages.error(request, str(error))
         return redirect(f"{conteos.enlace(conteo)}#insumo-{insumo.pk}")
-    buscado = request.GET.get("q", "").strip()
+    buscado = enviados.texto(request.GET.get("q")).strip()
     ya = conteo.renglones.values("insumo")
     insumos, hay_mas = _para_elegir(conteo.obra, buscado, sin_estos=ya)
     contexto = {
@@ -332,7 +332,7 @@ def autorizar_conteo(request, pk):
 def rechazar_conteo(request, pk):
     conteo = _conteo_que_resuelve(request.user, pk)
     try:
-        conteos.rechazar(request.user, conteo, request.POST.get("motivo", ""))
+        conteos.rechazar(request.user, conteo, enviados.texto(request.POST.get("motivo")))
     except ajustes.AjusteRechazado as error:
         messages.error(request, str(error))
     else:

@@ -10,8 +10,6 @@ La genera quien ve el programa y puede «crear, enviar y cancelar requisiciones�
 confirmación no muestra importes, como ninguna pantalla del programa (ADR 0004).
 """
 
-import datetime
-
 from django.contrib import messages
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
@@ -20,6 +18,7 @@ from django.views.decorators.http import require_POST
 
 from compras import acceso as de_compras
 from compras.propuestas import PropuestaRechazada, YaHayPropuesta
+from cuentas import enviados
 from obras.models import Obra
 from programa import pantallas, propuestas, semanas
 
@@ -47,10 +46,8 @@ def generar(request, obra_pk):
 
 def _semana(request, obra) -> semanas.Semana:
     """La semana visible que empieza en `semana` (404 si no es una de ellas)."""
-    try:
-        inicio = datetime.date.fromisoformat(request.POST.get("semana", ""))
-    except ValueError:
-        raise Http404 from None
+    if (inicio := enviados.fecha(request.POST.get("semana"))) is None:
+        raise Http404
     semana = next((s for s in semanas.visibles(obra) if s.inicio == inicio), None)
     if semana is None:
         raise Http404

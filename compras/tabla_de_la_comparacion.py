@@ -41,6 +41,7 @@ from compras.comparacion_por_linea import (
     LineaComparada,
     Marca,
     Pareja,
+    PorQue,
     Veredicto,
 )
 
@@ -60,6 +61,8 @@ def _empates(comparacion: Comparacion) -> dict[int, list[ConceptoComparado]]:
 # Los pares de la barra de «Pedidos por facturar» (ticket #157).
 
 ICONOS = {Estado.COINCIDE: "✓", Estado.DISTINTO: "✗", Estado.PARCIAL: "◐", Estado.SIN_DATO: "—"}
+# Lo que dice el concepto sin desglose a quien no ve costos.
+_EMPAREJADO = "emparejado con una línea del pedido"
 
 
 @dataclass(frozen=True)
@@ -80,9 +83,9 @@ class Par:
     identificación, su cantidad en su unidad y su importe sin IVA, neto de descuento (None a quien
     no ve costos: es una cifra en pesos del par). Con casillas, su veredicto (`verde`, `ambar` o
     `azul`), su texto y sus casillas; sin ellas, `veredicto` None y el texto de su marca de hoy.
-    `por_que`, la regla que formó la pareja («por SKU»); `en_grupo_con`, las otras líneas de su
-    grupo. `concepto`, el pk de su concepto; `tomar`, lo que la pantalla le agrega: su «Tomar …
-    como SKU» (ticket #159), o None."""
+    `por_que`, la regla que formó la pareja («por SKU»; a quien no ve costos, solo esa);
+    `en_grupo_con`, las otras líneas de su grupo. `concepto`, el pk de su concepto; `tomar`, lo que
+    la pantalla le agrega: su «Tomar … como SKU» (ticket #159), o None."""
 
     concepto: int
     folio: str
@@ -261,14 +264,30 @@ def _par(concepto: ConceptoComparado, en: LineaComparada | None = None, *, ve_co
         unidad=concepto.unidad,
         importe=concepto.importe if ve_costos else None,
         veredicto=casillas.veredicto.name.lower() if casillas else None,
-        texto=concepto.texto,
+        texto=casillas.texto if casillas else _sin_casillas(concepto, ve_costos=ve_costos),
         casillas=_casillas_del_par(casillas) if casillas else (),
-        por_que=concepto.por_que.value if concepto.por_que else None,
+        por_que=_por_que(concepto, ve_costos=ve_costos),
         iva_a_otra_tasa=concepto.iva_a_otra_tasa,
         en_grupo_con=tuple(linea.numero for linea in concepto.lineas if linea is not en)
         if concepto.pareja == Pareja.GRUPO
         else (),
     )
+
+
+def _por_que(concepto: ConceptoComparado, *, ve_costos: bool) -> str | None:
+    """La regla que formó la pareja. A quien no ve costos, solo «por SKU»: las demás no se le
+    dicen."""
+    if concepto.por_que is None or not (ve_costos or concepto.por_que == PorQue.SKU):
+        return None
+    return concepto.por_que.value
+
+
+def _sin_casillas(concepto: ConceptoComparado, *, ve_costos: bool) -> str:
+    """El texto de su marca. A quien no ve costos, el concepto sin desglose solo dice que está
+    emparejado."""
+    if concepto.pareja == Pareja.SIN_DESGLOSE and not ve_costos:
+        return _EMPAREJADO
+    return concepto.texto
 
 
 def _casillas_del_par(casillas: Casillas) -> tuple[CasillaDelPar, ...]:

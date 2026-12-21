@@ -11,6 +11,8 @@ requisición, cotización, pedido, recepción, salida…) guarda el nombre y el 
 capturó, así que cambiar el factor no altera lo ya capturado, también en un borrador.
 
     definir(quien, insumo, nombre, factor) -> UnidadDeCompra   # YaExiste si la clave la tiene
+    definir_varias(quien, [(insumo, nombre, factor)]) -> [UnidadDeCompra]   # las de una carga,
+                                                           # juntas: todas o ninguna
     aplica(unidad, insumo) -> bool                         # misma clave y unidad de Opus
     al_reabrir(unidad, insumo, capturado=None) -> Unidad   # una que aplica, o la que ya tenía
     no_es_la_de_hoy(capturada, unidad, insumo) -> bool     # va en ella con otro nombre o factor
@@ -61,7 +63,11 @@ compra suya.
     mismo_nombre(uno, otro) -> bool
     se_parecen(uno, otro) -> bool   # «PZA» y «PZAS»: distintos, pero casi iguales
     catalogo() -> [str]             # la tabla y las unidades de Opus, cada nombre una vez
-    parecidos(nombre, entre=None) -> [str]   # los del catálogo que se le parecen, si es nuevo
+    por_normalizado() -> {str: str}   # el mismo catálogo, cada nombre por su normalizado
+    parecidos(nombre) -> [str]      # los del catálogo que se le parecen, si es nuevo
+    parecidos_entre(normalizado, por_el_suyo) -> [str]   # lo mismo entre nombres que ya vienen
+                                    # por su normalizado: quien compara muchos contra los mismos
+                                    # (una carga) normaliza cada uno una sola vez
     buscar(texto, insumo) -> [EnElCatalogo]   # los que lo contienen (hasta EN_LA_BUSQUEDA), y
                                               # si el insumo los tiene
     nombres_del_catalogo() -> [NombreDelCatalogo]   # cada uno con las claves en que es unidad
@@ -79,6 +85,7 @@ ella. Dar de alta una unidad no la cambia, ni capturar en otra obra que comparte
 propuesta del programa la lee, pero no anota: no la captura nadie.
 
     anotar(insumo, tipo, unidad | None)                         # None: la de Opus
+    anotar_varias(tipo, [(insumo, unidad | None)])              # las que se guardan juntas
     por_omision(insumos, tipo) -> {insumo_pk: UnidadDeCompra}   # sin los que van en la de Opus
     por_omision_del_almacen(insumos) -> {insumo_pk: UnidadDeCompra}   # la última de DEL_ALMACEN
     arranca_en(insumo, *, por_omision, eligio=False, elegida=None) -> UnidadDeCompra | None
@@ -181,7 +188,7 @@ Los movimientos del libro (`almacen.libro`) reciben la `Cantidad` y convierten e
 tiene la cantidad en unidad de Opus manda `Cantidad(en_opus)`.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal, localcontext
 from operator import attrgetter
@@ -507,7 +514,12 @@ def se_parecen(uno: str, otro: str) -> bool:
     una «S» o «ES» al final; si uno empieza con el otro y el más corto tiene 3 caracteres o más;
     o si el más largo tiene 4 o más y difieren en una sola letra (quitada, puesta o cambiada):
     «LTS» y «LTRS» se parecen; «PZA» y «PZE», con 3 los dos, no."""
-    corto, largo = sorted((normalizado(uno), normalizado(otro)), key=len)
+    return _se_parecen(normalizado(uno), normalizado(otro))
+
+
+def _se_parecen(uno: str, otro: str) -> bool:
+    """`se_parecen`, con los dos nombres ya normalizados."""
+    corto, largo = sorted((uno, otro), key=len)
     if corto == largo:
         return False
     if largo in (corto + "S", corto + "ES"):
@@ -531,10 +543,15 @@ def catalogo() -> list[str]:
     """Los nombres del catálogo de unidades, por nombre: los de su tabla y las unidades de Opus
     de los insumos (calculadas: cada publicación agrega las suyas), cada uno una sola vez. Uno
     que solo es unidad de Opus se nombra como en el primer insumo que la trae."""
+    return list(por_normalizado().values())
+
+
+def por_normalizado() -> dict[str, str]:
+    """El catálogo (`catalogo`), en su orden, con cada nombre por su normalizado."""
     nombres = {n.normalizado: n.nombre for n in NombreDeUnidad.objects.all()}
     for nombre in _unidades_de_opus():
         nombres.setdefault(normalizado(nombre), nombre)
-    return sorted(nombres.values(), key=normalizado)
+    return dict(sorted(nombres.items()))
 
 
 @dataclass(frozen=True)
@@ -562,14 +579,20 @@ def buscar(texto: str, insumo: Insumo) -> list[EnElCatalogo]:
     ]
 
 
-def parecidos(nombre: str, entre: list[str] | None = None) -> list[str]:
+def parecidos(nombre: str) -> list[str]:
     """Si `nombre` es nuevo en el catálogo, los nombres del catálogo que se le parecen
-    (`se_parecen`), por nombre; si ya está, ninguno: es él. `entre`: los nombres en que se
-    busca, si no es el catálogo de hoy (el de una carga, con lo que ya trajo)."""
-    nombres = catalogo() if entre is None else entre
-    if any(mismo_nombre(n, nombre) for n in nombres):
+    (`se_parecen`), por nombre; si ya está, ninguno: es él."""
+    return parecidos_entre(normalizado(nombre), por_normalizado())
+
+
+def parecidos_entre(buscado: str, por_el_suyo: Mapping[str, str]) -> list[str]:
+    """Los nombres de `por_el_suyo` ({normalizado: nombre}) que se parecen a `buscado`, ya
+    normalizado, en su orden; ninguno si está entre ellos: es él. La regla de `parecidos`, para
+    quien busca en otros nombres que el catálogo de hoy (los de una carga, con lo que ya trajo) o
+    compara muchos contra los mismos: no normaliza ninguno."""
+    if buscado in por_el_suyo:
         return []
-    return [n for n in nombres if se_parecen(n, nombre)]
+    return [nombre for suyo, nombre in por_el_suyo.items() if _se_parecen(suyo, buscado)]
 
 
 @dataclass(frozen=True)
@@ -684,10 +707,7 @@ def definir(quien, insumo: Insumo, nombre: str, factor: Decimal) -> UnidadDeComp
     """Da de alta la unidad `nombre` para la clave y la unidad de Opus de `insumo`, desde su
     obra: la ven todas las obras cuyo insumo tiene esa clave y esa unidad de Opus. Si la clave
     ya la tiene, `YaExiste` (con la unidad)."""
-    nombre = _limpio(nombre)
-    _validar_factor(factor)
-    if mismo_nombre(nombre, insumo.unidad):
-        raise UnidadRechazada(f"«{nombre}» es la unidad de Opus de «{insumo}».")
+    nombre = _para_dar_de_alta(insumo, nombre, factor)
     del_catalogo = _en_el_catalogo(nombre)
     existente = (
         UnidadDeCompra.objects.filter(del_catalogo=del_catalogo, **_de_la_clave(insumo))
@@ -707,6 +727,102 @@ def definir(quien, insumo: Insumo, nombre: str, factor: Decimal) -> UnidadDeComp
     )
     _registrar(quien, unidad, insumo.obra, f"Dio de alta {_texto(unidad)}.")
     return unidad
+
+
+@transaction.atomic
+def definir_varias(quien, altas: Iterable[tuple[Insumo, str, Decimal]]) -> list[UnidadDeCompra]:
+    """`definir` para las unidades de una carga, cada una (insumo, nombre, factor), en su orden.
+    Queda lo que dejaría llamarla con cada una: el nombre que no está en la tabla del catálogo
+    entra como lo escribió la primera que lo trae (o como lo escribe Opus, ya revisado), y cada
+    unidad, desde la obra de su insumo y con su renglón del historial. Las devuelve en ese orden.
+    Todas o ninguna: se lanza el primer rechazo, en su orden (`UnidadRechazada`; `YaExiste` si
+    la clave ya tiene la unidad o la carga la trae dos veces).
+
+    A la base se le pide lo mismo sean las que sean, salvo una tanda más de altas por cada
+    `_POR_TANDA`: cada nombre del catálogo se resuelve una sola vez, y las unidades y su historial
+    se guardan juntos. No toma candados (ADR 0010). Si otra persona agrega al catálogo uno de
+    esos nombres al mismo tiempo, el alta lo salta y se usa el suyo."""
+    altas = list(altas)
+    if not altas:
+        return []
+    llaves = [normalizado(nombre or "") for _, nombre, _ in altas]
+    guardados = {
+        n.normalizado: n for n in NombreDeUnidad.objects.filter(normalizado__in=set(llaves))
+    }
+    de_opus = _de_opus_por_normalizado() if set(llaves) - set(guardados) else {}
+    ya_tienen = _de_las_claves({insumo.clave for insumo, _, _ in altas}, guardados.values())
+    por_agregar: dict[str, NombreDeUnidad] = {}
+    nuevas: dict[tuple[str, str, str], UnidadDeCompra] = {}
+    for (insumo, nombre, factor), llave in zip(altas, llaves, strict=True):
+        nombre = _para_dar_de_alta(insumo, nombre, factor)
+        if llave not in guardados and llave not in por_agregar:
+            por_agregar[llave] = NombreDeUnidad(
+                nombre=de_opus.get(llave) or nombre, normalizado=llave, revisado=llave in de_opus
+            )
+        unidad = UnidadDeCompra(
+            del_catalogo=guardados.get(llave) or por_agregar[llave],
+            factor=factor,
+            obra_id=insumo.obra_id,
+            dada_de_alta_por=quien,
+            unidad_de_opus=insumo.unidad,
+            **_de_la_clave(insumo),
+        )
+        suya = (unidad.clave, unidad.unidad_de_opus_normalizada, llave)
+        existente = ya_tienen.get(suya) or nuevas.get(suya)
+        if existente is not None:
+            raise YaExiste(existente, insumo)
+        nuevas[suya] = unidad
+    if por_agregar:
+        NombreDeUnidad.objects.bulk_create(
+            por_agregar.values(), batch_size=_POR_TANDA, ignore_conflicts=True
+        )
+        # Releídos: el alta que la base saltó es de un nombre que otra persona agregó a la vez.
+        agregados = NombreDeUnidad.objects.filter(normalizado__in=list(por_agregar))
+        guardados |= {n.normalizado: n for n in agregados}
+        for (_, _, llave), unidad in nuevas.items():
+            unidad.del_catalogo = guardados[llave]
+    dadas = UnidadDeCompra.objects.bulk_create(nuevas.values(), batch_size=_POR_TANDA)
+    CambioDeUnidadDeCompra.objects.bulk_create(
+        (
+            CambioDeUnidadDeCompra(
+                unidad=unidad,
+                factor=unidad.factor,
+                descripcion=f"Dio de alta {_texto(unidad)}.",
+                quien=quien,
+                obra_id=unidad.obra_id,
+            )
+            for unidad in dadas
+        ),
+        batch_size=_POR_TANDA,
+    )
+    return dadas
+
+
+# Las altas que van en cada consulta al guardarlas juntas.
+_POR_TANDA = 1000
+
+
+def _para_dar_de_alta(insumo: Insumo, nombre: str, factor) -> str:
+    """El nombre, limpio, de una unidad que se puede dar de alta para `insumo` con ese factor;
+    `UnidadRechazada` si no tiene nombre, el factor no es mayor que cero o es su unidad de
+    Opus."""
+    nombre = _limpio(nombre)
+    _validar_factor(factor)
+    if mismo_nombre(nombre, insumo.unidad):
+        raise UnidadRechazada(f"«{nombre}» es la unidad de Opus de «{insumo}».")
+    return nombre
+
+
+def _de_las_claves(claves, nombres) -> dict[tuple[str, str, str], UnidadDeCompra]:
+    """Las unidades de compra de esas claves con alguno de esos nombres del catálogo, por (clave,
+    unidad de Opus normalizada, nombre normalizado)."""
+    nombres = list(nombres)
+    if not nombres:
+        return {}
+    suyas = UnidadDeCompra.objects.filter(
+        clave__in=claves, del_catalogo__in=nombres
+    ).select_related("del_catalogo")
+    return {(u.clave, u.unidad_de_opus_normalizada, u.del_catalogo.normalizado): u for u in suyas}
 
 
 @transaction.atomic
@@ -939,10 +1055,22 @@ def anotar(insumo: Insumo, tipo: TipoDeDocumento, unidad: UnidadDeCompra | None)
     siguiente de ese tipo, en su obra, arranca en ella. Lo llama cada captura al guardar. La que
     ya no le aplica (lo capturado que la conserva al reabrirlo) no se anota: no se ofrece para
     nada nuevo, y la siguiente sigue arrancando en la última que sí."""
-    if unidad is not None and not aplica(unidad, insumo):
-        return
+    anotar_varias(tipo, [(insumo, unidad)])
+
+
+def anotar_varias(
+    tipo: TipoDeDocumento, usos: Iterable[tuple[Insumo, UnidadDeCompra | None]]
+) -> None:
+    """`anotar` para varias capturas de `tipo` que se guardan juntas, en su orden: de cada insumo
+    queda la última, y a la base se le piden todas de una vez."""
+    ultimas = {
+        insumo.pk: UnidadPorOmision(insumo=insumo, tipo=tipo, unidad=unidad)
+        for insumo, unidad in usos
+        if unidad is None or aplica(unidad, insumo)
+    }
     UnidadPorOmision.objects.bulk_create(
-        [UnidadPorOmision(insumo=insumo, tipo=tipo, unidad=unidad)],
+        list(ultimas.values()),
+        batch_size=1000,
         update_conflicts=True,
         unique_fields=["insumo", "tipo"],
         update_fields=["unidad", "anotada_en"],
@@ -1023,6 +1151,14 @@ def _en_el_catalogo(nombre: str) -> NombreDeUnidad:
     return NombreDeUnidad.objects.create(
         nombre=de_opus or nombre, normalizado=llave, revisado=de_opus is not None
     )
+
+
+def _de_opus_por_normalizado() -> dict[str, str]:
+    """Cómo escribe Opus cada unidad suya, por su normalizado: la del primer insumo que la trae."""
+    escritas: dict[str, str] = {}
+    for nombre in _unidades_de_opus():
+        escritas.setdefault(normalizado(nombre), nombre)
+    return escritas
 
 
 def _unidades_de_opus() -> list[str]:

@@ -1,7 +1,7 @@
 """El catálogo de maistros mayores de la constructora (ADR 0015).
 
     de_la_obra(obra) -> QuerySet[Maistro]   # los activos en la obra, por nombre: los que se eligen
-    del_formulario(valor) -> Maistro | None  # el del pk que manda un selector, si existe
+    del_formulario(obra, valor) -> Maistro | None  # el del pk que manda un selector de la obra
     todos() -> QuerySet[Maistro]            # activos primero, por nombre, con sus obras
     dar_de_alta(quien, nombre, categoria=, obras=) -> Maistro
     cambiar(maistro, nombre=, categoria=, activo=, obras=, entre=)  # `entre`: las obras que
@@ -28,10 +28,11 @@ def de_la_obra(obra: Obra):
     return Maistro.objects.filter(activo=True, obras=obra).order_by("nombre", "pk")
 
 
-def del_formulario(valor) -> Maistro | None:
-    """El maistro del pk que manda un selector (texto); None si viene vacío o no existe. Si
-    sirve en la obra lo dice quien lo usa."""
-    return enviados.elegido(Maistro.objects, valor)
+def del_formulario(obra: Obra, valor) -> Maistro | None:
+    """El maistro del pk que manda un selector (texto), entre los de la obra, también de baja; None
+    si viene vacío, no existe o es de otra obra, sin distinguirlos. Si sirve (no está de baja) lo
+    dice quien lo usa."""
+    return enviados.elegido(Maistro.objects.filter(obras=obra), valor)
 
 
 def todos():
