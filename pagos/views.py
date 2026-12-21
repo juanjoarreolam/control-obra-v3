@@ -78,6 +78,7 @@ from django.views.decorators.http import require_POST
 from compras import pagos as de_compras_pagos
 from compras.models import (
     Comprobante,
+    Empresa,
     EstadoDePedido,
     Pedido,
     Proveedor,
