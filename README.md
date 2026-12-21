@@ -127,8 +127,8 @@ uv run python manage.py importar_opus "ruta/al/respaldo.zip"   # o el .bak direc
 - Las pruebas usan un respaldo sintético (`presupuesto/tests/opus_sintetico.py`). Las de los
   respaldos reales (`presupuesto/tests/test_respaldos_reales.py`) se saltan si no están
   `OPUS_ZIP_VIVIENDA`, `OPUS_ZIP_URBANIZACION`, `OPUS_ZIP_CUMBRES` y `MSSQL_SA_PASSWORD` en el
-  ambiente. `OPUS_ZIP_CUMBRES` es la ruta a «CUMBRES 450 PROTOTIPO P-90 PROGRAMA 16 VIVIENDA
-  1era ETAPA_rev.zip», el que da los $3,000.00 de mano de obra a salario base de «ESCALERA 1».
+  ambiente. `OPUS_ZIP_CUMBRES` es la ruta al zip de Opus del prototipo de demostración (su ruta
+  real sigue en el `.env`), el que da los $3,000.00 de mano de obra a salario base de «ESCALERA 1».
   Los respaldos y los archivos que salen de ellos nunca entran al repo.
 
 ## Script de facturas del SAT

@@ -211,7 +211,7 @@ components:
 
 **Creative North Star: "La tabla es la pantalla"**
 
-Control de Obra es una herramienta de oficina y de obra para unas diez personas: compras, contabilidad y dirección recorren tablas largas en la PC; residente y almacenista capturan en el celular, a pleno sol. El sistema es denso y profesional en la línea de Linear y Stripe, con la paleta de Inmobiliaria CIMA. Cada registro es un renglón compacto con folio, estado y monto alineados; el detalle de un registro es una hoja con la tabla de renglones al centro y su panel de datos (propiedades y línea de vida) a la derecha.
+Control de Obra es una herramienta de oficina y de obra para unas diez personas: compras, contabilidad y dirección recorren tablas largas en la PC; residente y almacenista capturan en el celular, a pleno sol. El sistema es denso y profesional en la línea de Linear y Stripe, con la paleta institucional de la app. Cada registro es un renglón compacto con folio, estado y monto alineados; el detalle de un registro es una hoja con la tabla de renglones al centro y su panel de datos (propiedades y línea de vida) a la derecha.
 
 El armazón separa dos materiales. El cromo gris claro es donde viven el menú lateral, la barra y el fondo; el trabajo ocurre en un panel blanco con borde de 1 px y sombra suave, metido 8 px dentro del cromo en el escritorio. En el celular no hay panel: toda la página es la hoja blanca, con barra arriba y navegación inferior al pulgar. El azul CIMA marca lo que se puede hacer y lo elegido; rojo, verde y ámbar solo dicen estado. La jerarquía viene del peso de Inter, no del tamaño: casi todo vive en tres tamaños (chico, base, título).
 
