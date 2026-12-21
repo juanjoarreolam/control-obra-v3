@@ -1,6 +1,11 @@
 """Bolsa de la obra: monto para herramienta menor, equipo de seguridad y lo no presupuestado.
 
-    de(obra) -> Bolsa(total, comprometido, disponible, rebasada, herramientas)
+    de(obra) -> Bolsa(total, comprometido, disponible, rebasada, herramientas, redondeo)
+    REDONDEO                             # la nota de `Bolsa.redondeo`: por qué los importes por
+                                         # insumo que pinta su pantalla, cada uno al centavo, no
+                                         # suman el total
+    no_suman(mostrados, total) -> bool   # si esos montos, al centavo como se pintan, no suman el
+                                         # total: cada pantalla le da los que ella pinta
     total_de(explotados) -> Decimal       # el total, de la explosión que ya se leyó, sin leer
                                          # lo comprometido (el reporte de costo por semana)
     pedir(quien, obra, descripcion, unidad, cantidad, nota="", bolsa=OBRA)
@@ -67,6 +72,12 @@ def otras_ligas(usuario, obra) -> list[tuple[str, str]]:
     return [(titulo, url) for titulo, url in ligas if url]
 
 
+REDONDEO = (
+    "Cada importe se redondea al centavo por separado y el total se redondea una sola vez, por "
+    "eso pueden diferir por unos centavos."
+)
+
+
 @dataclass(frozen=True)
 class Herramienta:
     """Lo que un insumo en porcentaje aporta a la bolsa desde un presupuesto vigente."""
@@ -98,6 +109,15 @@ class Bolsa:
     def rebasada(self) -> bool:
         return self.disponible < 0
 
+    @property
+    def redondeo(self) -> str | None:
+        """`REDONDEO` si los importes de sus herramientas, cada uno al centavo, no suman el total,
+        que se redondea una sola vez (#168); None si lo suman. Son los renglones que pinta la
+        pantalla de la bolsa en «De dónde sale el total», uno por insumo de cada presupuesto: se
+        juzga lo que se ve, no los presupuestos (eso es del reporte de la bolsa). Las cifras no
+        cambian: se explican."""
+        return REDONDEO if no_suman((h.importe for h in self.herramientas), self.total) else None
+
 
 def de(obra) -> Bolsa:
     """La bolsa de la obra según sus presupuestos vigentes."""
@@ -118,6 +138,13 @@ def total_de(explotados: Iterable) -> Decimal:
     comprometido ni explotar otra vez: lo que va en `(%)mo`, sumado y al centavo una sola vez.
     `Bolsa.total` es este, de sus herramientas."""
     return _al_centavo(sum((i.importe for i in explotados if i.insumo.es_porcentaje), CERO))
+
+
+def no_suman(mostrados: Iterable[Decimal], total: Decimal) -> bool:
+    """Si `mostrados`, cada uno al centavo con la mitad hacia arriba (como los pinta una pantalla),
+    no suman `total`, ya al centavo: por menos o por más. Cada pantalla le da los montos que ella
+    pinta junto al total (#168)."""
+    return sum((_al_centavo(m) for m in mostrados), CERO) != total
 
 
 def _al_centavo(importe: Decimal) -> Decimal:
