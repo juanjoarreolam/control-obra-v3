@@ -407,7 +407,7 @@ def test_un_conteo_que_ya_no_alcanza_por_una_devolucion_se_rechaza_al_autorizar(
     )
     cemento = g.insumo("MAT-CEM")
     conteo = conteos.crear(almacenista, g.obra, todos=True)
-    conteos.contar(conteo.renglones.get(), D("95"))
+    conteos.contar(conteo.creado_por, conteo.renglones.get(), D("95"))
     conteos.terminar(almacenista, conteo)
 
     devoluciones.devolver(

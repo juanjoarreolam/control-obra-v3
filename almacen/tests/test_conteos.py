@@ -12,6 +12,7 @@ from django.urls import reverse
 
 from almacen import acceso, ajustes, conteos, libro, unidades
 from almacen.models import Conteo, EstadoDeAjuste, EstadoDeConteo, MotivoDeAjuste
+from almacen.tests.inventario_inicial import hacer_inventario_inicial
 from almacen.tests.test_ajustes import ARENA, _con_existencia
 from almacen.tests.test_libro import _insumo
 from almacen.unidades import Cantidad
@@ -53,7 +54,7 @@ def direccion(arboleda):
 def _contar(conteo, cantidades: dict):
     renglones = {r.insumo_id: r for r in conteo.renglones.all()}
     for insumo, cantidad in cantidades.items():
-        conteos.contar(renglones[insumo.pk], D(cantidad))
+        conteos.contar(renglones[insumo.pk].conteo.creado_por, renglones[insumo.pk], D(cantidad))
 
 
 def test_un_conteo_con_tres_diferencias_genera_tres_ajustes_que_se_autorizan_juntos(
@@ -183,7 +184,7 @@ def test_nadie_autoriza_el_conteo_que_envio(arboleda, almacenista):
     _contar(conteo, {cemento: "9"})
     conteos.terminar(jefe, conteo)
 
-    with pytest.raises(conteos.ConteoRechazado, match="nadie autoriza lo que envió"):
+    with pytest.raises(conteos.ConteoRechazado, match="nadie autoriza lo que creó, llenó o envió"):
         conteos.autorizar(jefe, conteo)
 
     conteo.refresh_from_db()
@@ -239,8 +240,8 @@ def test_se_cuentan_algunos_insumos_y_se_agregan_otros_en_unidad_de_compra(
     rollo = unidades.definir(almacenista, malla, "rollo", D("6.072"))
     conteo = conteos.crear(almacenista, arboleda)
 
-    renglon = conteos.agregar(conteo, malla)
-    conteos.contar(renglon, D("2"), unidad=rollo)
+    renglon = conteos.agregar(conteo.creado_por, conteo, malla)
+    conteos.contar(renglon.conteo.creado_por, renglon, D("2"), unidad=rollo)
     conteos.terminar(almacenista, conteo)
     conteos.autorizar(direccion, conteo)
 
@@ -254,7 +255,7 @@ def test_no_se_agrega_un_insumo_de_otra_obra(arboleda, almacenista):
     conteo = conteos.crear(almacenista, arboleda)
 
     with pytest.raises(conteos.ConteoRechazado):
-        conteos.agregar(conteo, _insumo(crear_obra("Alameda")))
+        conteos.agregar(conteo.creado_por, conteo, _insumo(crear_obra("Alameda")))
 
 
 def test_no_se_cuenta_un_insumo_con_un_ajuste_por_autorizar(arboleda, almacenista, direccion):
@@ -295,10 +296,10 @@ def test_con_un_ajuste_pendiente_y_un_conteo_abierto_se_dice_primero_el_ajuste(
 
 
 @pytest.mark.parametrize("inicial", [False, True], ids=["fisico", "inicial"])
-def test_terminar_hace_lo_que_pide_la_clase_del_conteo(arboleda, almacenista, direccion, inicial):
-    """Con la misma captura (3 de menos de cemento y 4 de más de arena), el conteo físico queda
-    por autorizar con aviso a quien autoriza ajustes y sin mover existencias; el inventario
-    inicial, cerrado y con las existencias como se contaron."""
+def test_terminar_hace_lo_mismo_con_las_dos_clases(arboleda, almacenista, direccion, inicial):
+    """Con la misma captura (3 de menos de cemento y 4 de más de arena), el conteo físico y el
+    inventario inicial quedan por autorizar con aviso a quien autoriza ajustes y sin mover
+    existencias."""
     from obras import avisos
 
     cemento = _con_existencia(arboleda, almacenista, "10", clave="MAT-CEM")
@@ -311,18 +312,13 @@ def test_terminar_hace_lo_que_pide_la_clase_del_conteo(arboleda, almacenista, di
     conteo.refresh_from_db()
     hechos = {a.insumo_id: (a.en_mas, a.cantidad_en_opus) for a in conteo.ajustes.all()}
     assert hechos == {cemento.pk: (False, D("3")), arena.pk: (True, D("4"))}
-    if inicial:
-        assert conteo.estado == EstadoDeConteo.CERRADO
-        assert libro.existencias(arboleda) == {cemento.pk: D("7"), arena.pk: D("10")}
-        assert list(avisos.bandeja(direccion)) == []
-    else:
-        assert conteo.estado == EstadoDeConteo.POR_AUTORIZAR
-        assert libro.existencias(arboleda) == {cemento.pk: D("10"), arena.pk: D("6")}
-        (recibido,) = avisos.bandeja(direccion)
-        assert "2 diferencias por autorizar" in recibido.aviso.texto
+    assert conteo.estado == EstadoDeConteo.POR_AUTORIZAR
+    assert libro.existencias(arboleda) == {cemento.pk: D("10"), arena.pk: D("6")}
+    (recibido,) = avisos.bandeja(direccion)
+    assert f"{conteo} con 2 diferencias por autorizar" in recibido.aviso.texto
 
 
-def test_cerrar_el_inventario_inicial_fija_las_existencias_sin_autorizacion(arboleda, almacenista):
+def test_autorizar_el_inventario_inicial_fija_las_existencias(arboleda, almacenista):
     """50 recibidos y 30 contados registran 20 de consumo previo sin partida; el sobrante entra
     al precio de las compras previas (la arena, 350) o, sin ellas, al costo de Opus (la grava,
     4000), no al costo promedio (300 y 250)."""
@@ -334,14 +330,14 @@ def test_cerrar_el_inventario_inicial_fija_las_existencias_sin_autorizacion(arbo
         conteo = conteos.crear_inventario_inicial(almacenista, arboleda)
         _contar(conteo, {cemento: "30", arena: "10", grava: "3"})
 
-        conteos.terminar(almacenista, conteo)
+        hacer_inventario_inicial(almacenista, conteo)
     finally:
         conteos.registrar_precios_previos(anterior)
 
-    assert conteo.estado == EstadoDeConteo.CERRADO and conteo.resuelto_en
+    assert conteo.estado == EstadoDeConteo.AUTORIZADO and conteo.resuelto_en
     assert libro.existencias(arboleda) == {cemento.pk: D("30"), arena.pk: D("10"), grava.pk: D("3")}
     faltante = conteo.ajustes.get(insumo=cemento)
-    assert faltante.estado == EstadoDeAjuste.APLICADO
+    assert faltante.estado == EstadoDeAjuste.AUTORIZADO
     (salida,) = libro.del_origen(faltante)
     assert (salida.cantidad, salida.partida) == (D("20"), None)
     (entrada,) = libro.del_origen(conteo.ajustes.get(insumo=arena))
@@ -361,7 +357,9 @@ def test_capturar_de_nuevo_lo_mismo_conserva_lo_registrado_y_lo_que_cambio_toma_
     conteo = conteos.crear(almacenista, arboleda, todos=True)
     renglones = {r.insumo_id: r for r in conteo.renglones.all()}
     primera = conteos.capturar(
-        conteo, {renglones[cemento.pk]: (D("2"), costal), renglones[arena.pk]: (D("7"), None)}
+        conteo.creado_por,
+        conteo,
+        {renglones[cemento.pk]: (D("2"), costal), renglones[arena.pk]: (D("7"), None)},
     )
     for insumo, cantidad in ((cemento, "5"), (arena, "3")):
         libro.registrar_entrada(
@@ -374,7 +372,9 @@ def test_capturar_de_nuevo_lo_mismo_conserva_lo_registrado_y_lo_que_cambio_toma_
     renglones = {r.insumo_id: r for r in conteo.renglones.all()}
 
     segunda = conteos.capturar(
-        conteo, {renglones[cemento.pk]: (D("2"), costal), renglones[arena.pk]: (D("8"), None)}
+        conteo.creado_por,
+        conteo,
+        {renglones[cemento.pk]: (D("2"), costal), renglones[arena.pk]: (D("8"), None)},
     )
 
     assert primera == segunda == []
@@ -397,12 +397,16 @@ def test_la_misma_cantidad_en_otra_unidad_si_se_captura(arboleda, almacenista):
     conteo = conteos.crear(almacenista, arboleda, todos=True)
     renglones = {r.insumo_id: r for r in conteo.renglones.all()}
     conteos.capturar(
-        conteo, {renglones[cemento.pk]: (D("4"), None), renglones[arena.pk]: (D("7"), None)}
+        conteo.creado_por,
+        conteo,
+        {renglones[cemento.pk]: (D("4"), None), renglones[arena.pk]: (D("7"), None)},
     )
     renglones = {r.insumo_id: r for r in conteo.renglones.all()}
 
     conteos.capturar(
-        conteo, {renglones[cemento.pk]: (D("4"), costal), renglones[arena.pk]: (D("7"), None)}
+        conteo.creado_por,
+        conteo,
+        {renglones[cemento.pk]: (D("4"), costal), renglones[arena.pk]: (D("7"), None)},
     )
 
     hechos = {
@@ -422,7 +426,7 @@ def test_los_importes_del_conteo_no_cuentan_los_ajustes_sueltos_de_la_obra(arbol
     arena = _con_existencia(arboleda, almacenista, "6", "2345.67", clave="MAT-ARE")
     suelto = ajustes.solicitar(almacenista, arena, D("2"), en_mas=False, motivo="merma")
     conteo = conteos.crear(almacenista, arboleda)
-    conteos.agregar(conteo, cemento)
+    conteos.agregar(conteo.creado_por, conteo, cemento)
     _contar(conteo, {cemento: "7"})
     conteos.terminar(almacenista, conteo)
 
@@ -453,6 +457,7 @@ def test_un_renglon_rechazado_no_impide_capturar_el_otro_y_su_mensaje_lleva_el_i
     renglones = {r.insumo_id: r for r in conteo.renglones.all()}
 
     errores = conteos.capturar(
+        conteo.creado_por,
         conteo,
         {renglones[cemento.pk]: (cemento_contado, None), renglones[arena.pk]: (D("7"), None)},
     )
@@ -471,18 +476,18 @@ def test_no_se_captura_un_renglon_de_otro_conteo(arboleda, almacenista):
     ajeno = conteos.crear(almacenista, alameda, todos=True).renglones.get()
 
     with pytest.raises(conteos.ConteoRechazado, match="no es de este conteo"):
-        conteos.capturar(conteo, {propio: (D("5"), None), ajeno: (D("9"), None)})
+        conteos.capturar(conteo.creado_por, conteo, {propio: (D("5"), None), ajeno: (D("9"), None)})
     propio.refresh_from_db()
     assert propio.contado is None  # con uno ajeno no se guarda ninguno
 
-    assert conteos.capturar(conteo, {propio: (D("9"), None)}) == []
+    assert conteos.capturar(conteo.creado_por, conteo, {propio: (D("9"), None)}) == []
     ajeno.refresh_from_db()
     propio.refresh_from_db()
     assert (ajeno.contado, propio.contado) == (None, D("9"))
 
 
 def _abrir(quien, obra, *, inicial: bool):
-    """`terminar` cierra el inventario inicial y envía a autorizar el conteo físico."""
+    """El conteo de la clase pedida: `terminar` envía a autorizar las dos."""
     if inicial:
         return conteos.crear_inventario_inicial(quien, obra)
     return conteos.crear(quien, obra, todos=True)
@@ -492,16 +497,19 @@ def _candados(consultas) -> list[str]:
     return [c["sql"] for c in consultas.captured_queries if "FOR NO KEY UPDATE" in c["sql"]]
 
 
-def test_cerrar_el_inventario_inicial_bloquea_sus_insumos_una_sola_vez(arboleda, almacenista):
-    """Lo contado y sus ajustes se aplican en una sola unidad de trabajo: un solo candado de
-    todos sus insumos, que los ajustes no vuelven a pedir."""
+def test_autorizar_el_inventario_inicial_bloquea_sus_insumos_una_sola_vez(
+    arboleda, almacenista, direccion
+):
+    """Sus ajustes se aplican en una sola unidad de trabajo: un solo candado de todos sus
+    insumos, que los ajustes no vuelven a pedir."""
     cemento = _con_existencia(arboleda, almacenista, "50", clave="MAT-CEM")
     arena = _con_existencia(arboleda, almacenista, "6", clave="MAT-ARE")
     conteo = conteos.crear_inventario_inicial(almacenista, arboleda)
     _contar(conteo, {cemento: "30", arena: "10"})
+    conteos.terminar(almacenista, conteo)
 
     with CaptureQueriesContext(connection) as consultas:
-        conteos.terminar(almacenista, conteo)
+        conteos.autorizar(direccion, conteo)
 
     assert len(_candados(consultas)) == 1
     assert libro.existencias(arboleda) == {cemento.pk: D("30"), arena.pk: D("10")}
@@ -521,9 +529,9 @@ def test_autorizar_un_conteo_bloquea_sus_insumos_una_sola_vez(arboleda, almaceni
     assert libro.existencias(arboleda) == {cemento.pk: D("9"), arena.pk: D("7")}
 
 
-@pytest.mark.parametrize("cerrar", [False, True], ids=["enviar", "cerrar"])
+@pytest.mark.parametrize("inicial", [False, True], ids=["fisico", "inicial"])
 def test_una_diferencia_de_menos_de_una_milmillonesima_de_unidad_de_opus_no_es_diferencia(
-    arboleda, almacenista, cerrar
+    arboleda, almacenista, inicial
 ):
     """10 ton registradas y 10 000.0000002 kilos contados = 10.0000000002 ton: la diferencia,
     2E-10 ton, es residuo en la unidad de Opus (menos de una milmillonésima), aunque en kilos,
@@ -531,8 +539,8 @@ def test_una_diferencia_de_menos_de_una_milmillonesima_de_unidad_de_opus_no_es_d
 
     cemento = _con_existencia(arboleda, almacenista, "10")
     kilo = unidades.definir(almacenista, cemento, "kilo", D("0.001"))
-    conteo = _abrir(almacenista, arboleda, inicial=cerrar)
-    conteos.contar(conteo.renglones.get(), D("10000.0000002"), unidad=kilo)
+    conteo = _abrir(almacenista, arboleda, inicial=inicial)
+    conteos.contar(conteo.creado_por, conteo.renglones.get(), D("10000.0000002"), unidad=kilo)
 
     conteos.terminar(almacenista, conteo)
 
@@ -548,7 +556,7 @@ def test_el_ajuste_de_un_conteo_deja_la_existencia_en_lo_contado(arboleda, almac
     cemento = _con_existencia(arboleda, almacenista, "10")
     caja = unidades.definir(almacenista, cemento, "caja", D("7"))
     conteo = conteos.crear(almacenista, arboleda, todos=True)
-    conteos.contar(conteo.renglones.get(), D("1"), unidad=caja)
+    conteos.contar(conteo.creado_por, conteo.renglones.get(), D("1"), unidad=caja)
 
     conteos.terminar(almacenista, conteo)
     conteos.autorizar(direccion, conteo)
@@ -562,9 +570,9 @@ def test_el_ajuste_de_un_conteo_deja_la_existencia_en_lo_contado(arboleda, almac
     assert libro.existencia(cemento) == D("7")
 
 
-@pytest.mark.parametrize("cerrar", [False, True], ids=["enviar", "cerrar"])
+@pytest.mark.parametrize("inicial", [False, True], ids=["fisico", "inicial"])
 def test_una_diferencia_que_no_cabe_en_la_unidad_del_renglon_se_ajusta_en_la_de_opus(
-    arboleda, almacenista, direccion, cerrar
+    arboleda, almacenista, direccion, inicial
 ):
     """9.999999998 ton registradas y 0.1 «caja» de 100 ton contada: la diferencia, 2E-9 ton,
     no es residuo (el umbral es una milmillonésima) aunque en cajas redondee a 0."""
@@ -574,12 +582,11 @@ def test_una_diferencia_que_no_cabe_en_la_unidad_del_renglon_se_ajusta_en_la_de_
         cemento, unidades.Cantidad(D("0.000000002")), origen=arboleda, quien=almacenista
     )
     caja = unidades.definir(almacenista, cemento, "caja", D("100"))
-    conteo = _abrir(almacenista, arboleda, inicial=cerrar)
-    conteos.contar(conteo.renglones.get(), D("0.1"), unidad=caja)
+    conteo = _abrir(almacenista, arboleda, inicial=inicial)
+    conteos.contar(conteo.creado_por, conteo.renglones.get(), D("0.1"), unidad=caja)
 
     conteos.terminar(almacenista, conteo)
-    if not cerrar:
-        conteos.autorizar(direccion, conteo)
+    conteos.autorizar(direccion, conteo)
 
     ajuste = conteo.ajustes.get()
     assert (ajuste.en_mas, ajuste.cantidad, ajuste.unidad, ajuste.factor) == (

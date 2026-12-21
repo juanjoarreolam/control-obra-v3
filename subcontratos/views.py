@@ -32,7 +32,7 @@ from django.views.decorators.http import require_POST
 
 from cuentas import enviados
 from cuentas.acciones import Accion
-from cuentas.permisos import exigir, puede
+from cuentas.permisos import exigir, puede, tiene
 from obras.models import Obra
 from presupuesto import vigente
 from presupuesto.agrupar import por_etiqueta
@@ -126,6 +126,12 @@ def contrato(request, pk):
         pantallas.quitar_saldos(elegido, retenciones)
     autorizado = elegido.estado == EstadoDeContrato.AUTORIZADO
     autoriza = contratos.autorizable(request.user, elegido)
+    # Tiene el permiso, pero lo creó, lo llenó o lo envió: la pantalla le dice por qué no.
+    es_su_autor = (
+        elegido.estado == EstadoDeContrato.POR_AUTORIZAR
+        and not autoriza
+        and tiene(request.user, Accion.AUTORIZAR_SUBCONTRATOS, obra)
+    )
     cambios = _cambios(request.user, elegido, ve_montos)
     contexto = {
         "obra": obra,
@@ -151,6 +157,7 @@ def contrato(request, pk):
         "autorizado": autorizado,
         "envia": edita and elegido.editable,
         "autoriza": autoriza,
+        "es_su_autor": es_su_autor,
         "espera_al_saldo": contratos.espera_al_saldo(elegido) if autoriza else None,
         "ve_estimaciones": autorizado and pantallas.ve_las_estimaciones(request.user, elegido),
         "form_de_anticipo": (
@@ -218,7 +225,7 @@ def datos(request, pk):
         datos = form.cleaned_data
         try:
             if elegido.editable:
-                contratos.cambiar_datos(elegido, **_datos(form, retenciones))
+                contratos.cambiar_datos(request.user, elegido, **_datos(form, retenciones))
                 messages.success(request, f"Datos del {elegido.folio} guardados.")
             else:
                 cambio = contratos.proponer_cambio(
@@ -361,7 +368,7 @@ def _guardar_renglon(request, elegido, posicion, datos, cargos) -> None:
         elegido, posicion, precio=datos["precio"], cargos=cargos
     )
     if elegido.editable:
-        contratos.editar(elegido, *modificaciones)
+        contratos.editar(request.user, elegido, *modificaciones)
         messages.success(request, f"Alcance del {elegido.folio} guardado.")
         return
     if not modificaciones:

@@ -40,7 +40,10 @@ def test_dar_de_alta_en_un_renglon_del_conteo_no_borra_lo_escrito_en_los_demas(
     cemento, arena = _insumo(arboleda, "MAT-CEM", "ton"), _insumo(arboleda, "MAT-ARE", "m3")
     kilo = unidades.definir(almacenista, cemento, "kilo", D("0.001"))
     conteo = conteos.crear(almacenista, arboleda)
-    del_cemento, de_la_arena = conteos.agregar(conteo, cemento), conteos.agregar(conteo, arena)
+    del_cemento, de_la_arena = (
+        conteos.agregar(conteo.creado_por, conteo, cemento),
+        conteos.agregar(conteo.creado_por, conteo, arena),
+    )
     pagina = navegador(almacenista)
     pagina.goto(conteos.enlace(conteo))
 
@@ -88,7 +91,7 @@ def test_con_una_coma_que_no_es_de_miles_el_selector_del_conteo_regresa_sin_conv
     cemento = _insumo(arboleda, "MAT-CEM", "ton")
     kilo = unidades.definir(almacenista, cemento, "kilo", D("0.001"))
     conteo = conteos.crear(almacenista, arboleda)
-    conteos.agregar(conteo, cemento)
+    conteos.agregar(conteo.creado_por, conteo, cemento)
     pagina = navegador(almacenista)
     pagina.goto(conteos.enlace(conteo))
     renglon = pagina.locator("tr[data-captura]").filter(

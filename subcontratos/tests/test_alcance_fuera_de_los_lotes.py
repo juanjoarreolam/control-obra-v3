@@ -136,6 +136,7 @@ def test_en_urbanizacion_la_banda_dice_sin_area_y_la_celda_va_vacia(client):
     elegido = contrato(g.obra, _control())
     con_alcance_sin_lotes = posiciones[1]
     contratos.editar(
+        elegido.creado_por,
         elegido,
         contratos.Entra(con_alcance_sin_lotes.clave, con_alcance_sin_lotes.partidas, D("40")),
     )
@@ -221,7 +222,11 @@ def test_el_detalle_de_un_presupuesto_sin_lotes_lista_suelto_bajo_sin_area(clien
     partidas.etiquetar(_control(), g.presupuesto, {sin_etiqueta.partidas[0]: ""})
     sin_etiqueta = vigente.posiciones(g.presupuesto)[0]
     elegido = contrato(g.obra, _control())
-    contratos.editar(elegido, contratos.Entra(sin_etiqueta.clave, sin_etiqueta.partidas, D("40")))
+    contratos.editar(
+        elegido.creado_por,
+        elegido,
+        contratos.Entra(sin_etiqueta.clave, sin_etiqueta.partidas, D("40")),
+    )
 
     html = _detalle(client, elegido)
 

@@ -1,7 +1,7 @@
 """La estimación de subcontrato (#227): lo que se le paga a un contratista, subcontrato o destajo,
 por los incrementos de paso capturados de su alcance (ADR 0003 y 0012). Los permisos de ver y
-editar los pregunta la pantalla; autorizar lo pregunta este módulo (nadie autoriza lo que envió,
-salvo dirección).
+editar los pregunta la pantalla; autorizar lo pregunta este módulo: nadie que la haya llenado o
+enviado la autoriza, salvo dirección (`autores`).
 
     borrador(contrato, hoy=None) -> Contenido        # el borrador, armado al abrirlo
     de(estimacion) -> Contenido                      # cualquiera: el borrador calculado, las
@@ -13,20 +13,22 @@ salvo dirección).
                                                      # devengado (`devengado`)
     registrar_semana_terminada(fuente) -> la anterior   # fuente(obra, hoy) -> (inicio, fin)
 
-    cambiar_periodo(contrato, *, inicio, fin)       # hasta hoy, después de la anterior
-    sobrescribir_amortizacion(contrato, *, monto, motivo)   # monto None: la calculada
-    sobrescribir_retencion(contrato, retencion, *, monto, motivo) -> RetencionDelContrato
+    cambiar_periodo(quien, contrato, *, inicio, fin)       # hasta hoy, después de la anterior
+    sobrescribir_amortizacion(quien, contrato, *, monto, motivo)   # monto None: la calculada
+    sobrescribir_retencion(quien, contrato, retencion, *, monto, motivo) -> RetencionDelContrato
                                                      # una de las del contrato, de cero o más
-    agregar_deduccion(contrato, *, texto, monto) -> DeduccionDeLaEstimacion
-    quitar_deduccion(deduccion)
-    agregar_devolucion(contrato, retencion, *, monto) -> DevolucionDeRetencion   # una de las del
-                                                     # contrato, sin rebasar lo que tiene por
-                                                     # devolver
-    quitar_devolucion(devolucion)
+    agregar_deduccion(quien, contrato, *, texto, monto) -> DeduccionDeLaEstimacion
+    quitar_deduccion(quien, deduccion)
+    agregar_devolucion(quien, contrato, retencion, *, monto) -> DevolucionDeRetencion   # una de
+                                                     # las del contrato, sin rebasar lo que
+                                                     # tiene por devolver
+    quitar_devolucion(quien, devolucion)
 
     enviar(quien, contrato) -> EstimacionDeSubcontrato     # borrador -> por autorizar
     autorizar(quien, estimacion) / rechazar(quien, estimacion, motivo)
     autorizable(usuario, estimacion) -> bool
+    autores(estimacion) -> {pk}                      # quien la envió y quienes la llenaron o la
+                                                     # enviaron alguna vez
 
 **Renglones.** Por cada partida × lote del alcance (vigente, o quitada por un cambio), del paso
 ya estimado (el de su último renglón en una autorizada o, si nunca se estimó, su **paso base**)
@@ -53,6 +55,12 @@ devuelve, para regresar el fondo de garantía al terminar), ni con líquido nega
 propuesto otra vez; deducciones, devoluciones y sobrescrituras se quedan. Quien la envió recibe
 un aviso con el motivo y la liga al borrador. **Autorizar** la deja así para siempre y va al
 historial de cambios.
+
+**Quién es su autor** (ADR 0002). Quien la llenó o la envió en cualquier momento: cada captura
+del borrador (periodo, amortización, retención, deducciones y devoluciones, también quitarlas) y
+el envío lo anotan en `intervinieron`, que ni un rechazo ni un reenvío borran. Lo que se rechaza
+no anota: la transacción lo deshace. Capturar avance no es llenarla. Ninguno de sus autores la
+autoriza ni la rechaza, salvo dirección en su obra.
 
 Toda operación toma primero el candado del contrato (`contratos.bloquear`), el único (ADR 0010).
 """
@@ -252,7 +260,7 @@ def _propuesta(
 
 @transaction.atomic
 def cambiar_periodo(
-    contrato: ContratoConContratista, *, inicio: datetime.date, fin: datetime.date
+    quien, contrato: ContratoConContratista, *, inicio: datetime.date, fin: datetime.date
 ) -> None:
     """El periodo del borrador: termina hoy o antes (lo capturado después aún no pasa) y empieza
     después del fin de la anterior autorizada, sin encimarse con ella."""
@@ -264,7 +272,7 @@ def cambiar_periodo(
         raise EstimacionRechazada(
             "El periodo termina después de hoy: se estima el avance capturado hasta hoy o antes."
         )
-    estimacion = _para_capturar(contrato)
+    estimacion = _para_capturar(quien, contrato)
     anterior = autorizadas(estimacion.contrato).order_by("-numero").first()
     if anterior is not None and inicio <= anterior.fin:
         raise EstimacionRechazada(
@@ -277,7 +285,7 @@ def cambiar_periodo(
 
 @transaction.atomic
 def sobrescribir_amortizacion(
-    contrato: ContratoConContratista, *, monto: Decimal | None, motivo: str
+    quien, contrato: ContratoConContratista, *, monto: Decimal | None, motivo: str
 ) -> None:
     """La amortización del borrador pasa a ser `monto`, con su motivo; la calculada se conserva.
     `monto` None vuelve a la calculada."""
@@ -285,7 +293,7 @@ def sobrescribir_amortizacion(
         if monto < 0:
             raise EstimacionRechazada("La amortización es de cero o más.")
         monto, motivo = centavos(monto), _motivo(motivo, "sobrescribir la amortización")
-    estimacion = _para_capturar(contrato)
+    estimacion = _para_capturar(quien, contrato)
     estimacion.amortizacion_sobrescrita = monto
     estimacion.motivo_de_la_amortizacion = motivo if monto is not None else ""
     estimacion.save(update_fields=["amortizacion_sobrescrita", "motivo_de_la_amortizacion"])
@@ -293,7 +301,7 @@ def sobrescribir_amortizacion(
 
 @transaction.atomic
 def sobrescribir_retencion(
-    contrato: ContratoConContratista, retencion, *, monto: Decimal | None, motivo: str
+    quien, contrato: ContratoConContratista, retencion, *, monto: Decimal | None, motivo: str
 ) -> RetencionDelContrato:
     """Una retención del contrato (`RetencionDelContrato` o su pk) pasa a retener `monto` en el
     borrador, de cero o más, con su motivo, que es su nota; la calculada se conserva. Lo retenido
@@ -303,7 +311,7 @@ def sobrescribir_retencion(
         if monto < 0:
             raise EstimacionRechazada(RETENCION_DE_CERO_O_MAS)
         monto, motivo = centavos(monto), _motivo(motivo, "sobrescribir la retención")
-    estimacion = _para_capturar(contrato)
+    estimacion = _para_capturar(quien, contrato)
     suya = _retencion_del_contrato(estimacion.contrato, retencion)
     if monto is None:
         RetencionDeLaEstimacion.objects.filter(estimacion=estimacion, retencion=suya).delete()
@@ -316,28 +324,28 @@ def sobrescribir_retencion(
 
 @transaction.atomic
 def agregar_deduccion(
-    contrato: ContratoConContratista, *, texto: str, monto: Decimal | None
+    quien, contrato: ContratoConContratista, *, texto: str, monto: Decimal | None
 ) -> DeduccionDeLaEstimacion:
     texto = (texto or "").strip()
     if not texto:
         raise EstimacionRechazada("Escribe qué se deduce: lo verá el contratista.")
     if monto is None or monto <= 0:
         raise EstimacionRechazada("El monto de la deducción es mayor que cero.")
-    estimacion = _para_capturar(contrato)
+    estimacion = _para_capturar(quien, contrato)
     return DeduccionDeLaEstimacion.objects.create(
         estimacion=estimacion, texto=texto, monto=centavos(monto)
     )
 
 
 @transaction.atomic
-def quitar_deduccion(deduccion: DeduccionDeLaEstimacion) -> None:
-    _solo_en_el_borrador(deduccion.estimacion)
+def quitar_deduccion(quien, deduccion: DeduccionDeLaEstimacion) -> None:
+    _solo_en_el_borrador(quien, deduccion.estimacion)
     DeduccionDeLaEstimacion.objects.filter(pk=deduccion.pk).delete()
 
 
 @transaction.atomic
 def agregar_devolucion(
-    contrato: ContratoConContratista, retencion, *, monto: Decimal | None
+    quien, contrato: ContratoConContratista, retencion, *, monto: Decimal | None
 ) -> DevolucionDeRetencion:
     """Una devolución de una retención del contrato (`RetencionDelContrato` o su pk) en el
     borrador, por `monto` sin IVA, sin rebasar lo que esa retención tiene por devolver
@@ -345,7 +353,7 @@ def agregar_devolucion(
     if monto is None or monto <= 0:
         raise EstimacionRechazada("El monto de la devolución es mayor que cero.")
     monto = centavos(monto)
-    estimacion = _para_capturar(contrato)
+    estimacion = _para_capturar(quien, contrato)
     suya = _retencion_del_contrato(estimacion.contrato, retencion)
     (saldo,) = (s for s in caratula.de(estimacion).para_devolver if s.retencion.pk == suya.pk)
     if monto > saldo.por_devolver:
@@ -357,8 +365,8 @@ def agregar_devolucion(
 
 
 @transaction.atomic
-def quitar_devolucion(devolucion: DevolucionDeRetencion) -> None:
-    _solo_en_el_borrador(devolucion.estimacion)
+def quitar_devolucion(quien, devolucion: DevolucionDeRetencion) -> None:
+    _solo_en_el_borrador(quien, devolucion.estimacion)
     DevolucionDeRetencion.objects.filter(pk=devolucion.pk).delete()
 
 
@@ -391,6 +399,7 @@ def enviar(quien, contrato: ContratoConContratista) -> EstimacionDeSubcontrato:
         raise EstimacionRechazada(
             f"El {contrato.folio} ya tiene una estimación abierta: vuelve a abrirla."
         ) from None
+    estimacion.intervinieron.add(quien)  # un reenvío de otro no lo borra
     RenglonEstimado.objects.bulk_create(
         RenglonEstimado(
             estimacion=estimacion,
@@ -458,13 +467,30 @@ def rechazar(quien, estimacion: EstimacionDeSubcontrato, motivo: str) -> None:
 
 
 def autorizable(usuario, estimacion: EstimacionDeSubcontrato) -> bool:
-    """¿Está por autorizar y le toca a `usuario` (nadie autoriza lo que envió, salvo dirección)?"""
-    return estimacion.estado == EstadoDeEstimacion.POR_AUTORIZAR and puede(
+    """¿Está por autorizar y le toca a `usuario` (ninguno de sus autores, salvo dirección)?"""
+    return estimacion.estado == EstadoDeEstimacion.POR_AUTORIZAR and le_toca_autorizar(
+        usuario, estimacion
+    )
+
+
+def le_toca_autorizar(usuario, estimacion: EstimacionDeSubcontrato) -> bool:
+    """Sin mirar su estado: ninguno de sus autores (`autores`) la autoriza ni la rechaza, salvo
+    dirección en su obra. Una sola pregunta."""
+    return puede(
         usuario,
         Accion.AUTORIZAR_SUBCONTRATOS,
         estimacion.contrato.obra_id,
-        autor=estimacion.enviada_por,
+        autor=autores(estimacion),
     )
+
+
+def autores(estimacion: EstimacionDeSubcontrato) -> set[int]:
+    """Los pks de quienes no la autorizan, salvo dirección: quien la envió y quienes la llenaron
+    o la enviaron alguna vez (`intervinieron`). Sin ninguno (un borrador sin capturas), vacío."""
+    suyos = {estimacion.enviada_por_id} if estimacion.pk else set()
+    if estimacion.pk:
+        suyos.update(u.pk for u in estimacion.intervinieron.all())
+    return suyos - {None}
 
 
 # Lo de dentro.
@@ -523,17 +549,20 @@ def _borrador_de(contrato: ContratoConContratista) -> EstimacionDeSubcontrato:
     return abierta
 
 
-def _para_capturar(contrato: ContratoConContratista) -> EstimacionDeSubcontrato:
-    """Bloquea el contrato y devuelve la fila de su borrador (la crea si no la tiene)."""
+def _para_capturar(quien, contrato: ContratoConContratista) -> EstimacionDeSubcontrato:
+    """Bloquea el contrato y devuelve la fila de su borrador (la crea si no la tiene), con
+    `quien` entre sus autores: lo que quien llama rechace después lo deshace su transacción."""
     contrato = contratos.bloquear(contrato)
     estimacion = _borrador_de(contrato)
     if estimacion.pk is None:
         estimacion.save()
+    estimacion.intervinieron.add(quien)
     return estimacion
 
 
-def _solo_en_el_borrador(estimacion: EstimacionDeSubcontrato) -> None:
-    """Bloquea su contrato; si ya no es el borrador (se envió), se rechaza."""
+def _solo_en_el_borrador(quien, estimacion: EstimacionDeSubcontrato) -> None:
+    """Bloquea su contrato; si ya no es el borrador (se envió), se rechaza. Si sí, `quien` queda
+    entre sus autores."""
     contratos.bloquear(estimacion.contrato)
     estimacion = EstimacionDeSubcontrato.objects.select_related("contrato").get(pk=estimacion.pk)
     if not estimacion.es_borrador:
@@ -541,6 +570,7 @@ def _solo_en_el_borrador(estimacion: EstimacionDeSubcontrato) -> None:
             f"La {estimacion} ya está {estimacion.get_estado_display().lower()}: solo se cambia "
             "el borrador."
         )
+    estimacion.intervinieron.add(quien)
 
 
 def _retencion_del_contrato(contrato: ContratoConContratista, retencion) -> RetencionDelContrato:
@@ -582,10 +612,10 @@ def _por_autorizar(quien, contrato, estimacion) -> EstimacionDeSubcontrato:
     estimacion.contrato = contrato
     if estimacion.estado != EstadoDeEstimacion.POR_AUTORIZAR:
         raise EstimacionRechazada(f"La estimación {estimacion.numero} no está por autorizar.")
-    if not puede(quien, Accion.AUTORIZAR_SUBCONTRATOS, contrato.obra, autor=estimacion.enviada_por):
+    if not le_toca_autorizar(quien, estimacion):
         raise EstimacionRechazada(
-            f"No puedes autorizar la estimación {estimacion.numero}: nadie autoriza lo que envió, "
-            "salvo dirección."
+            f"No puedes autorizar la estimación {estimacion.numero}: nadie autoriza lo que creó, "
+            "llenó o envió, salvo dirección."
         )
     return estimacion
 

@@ -5,7 +5,7 @@ surten efecto al autorizarse.
     autorizar(quien, ajuste)
     rechazar(quien, ajuste, motivo)
     valuar(ajuste) -> Decimal                      # importe sin IVA (solo para quien ve costos)
-    importes([ajuste]) -> {ajuste_pk: Decimal}     # `valuar` de varios, en dos consultas
+    importes([ajuste], *, costo_de_sobrante=None) -> {ajuste_pk: Decimal}  # `valuar` de varios
     AjusteRechazado                                # mensaje para el usuario
     pasa_por_el_almacen(insumo) -> bool            # si se ajusta y se cuenta (abajo)
 
@@ -227,9 +227,11 @@ def valuar(ajuste: Ajuste) -> Decimal:
     return importes([ajuste])[ajuste.pk]
 
 
-def importes(lista: list[Ajuste]) -> dict[int, Decimal]:
+def importes(lista: list[Ajuste], *, costo_de_sobrante=None) -> dict[int, Decimal]:
     """`valuar` de cada ajuste (con su insumo), en dos consultas para todos: una bandeja o un
-    conteo no valúa renglón por renglón."""
+    conteo no valúa renglón por renglón. `costo_de_sobrante(insumo)`, si se da, es el precio al
+    que entraría un ajuste en más que aún no se mueve (el del inventario inicial, como en
+    `aplicar`)."""
     movidos = {m.origen_id: m for m in libro.de_los_origenes(lista)}
     costos = libro.costos_promedio_de({ajuste.insumo_id for ajuste in lista})
     valuados = {}
@@ -237,6 +239,11 @@ def importes(lista: list[Ajuste]) -> dict[int, Decimal]:
         movimiento = movidos.get(ajuste.pk)
         if movimiento:
             valuados[ajuste.pk] = _importe(movimiento.cantidad, movimiento.costo_unitario)
+            continue
+        if ajuste.en_mas and costo_de_sobrante:
+            valuados[ajuste.pk] = _importe(
+                ajuste.cantidad_en_opus, costo_de_sobrante(ajuste.insumo)
+            )
             continue
         costo = costos.get(ajuste.insumo_id)
         if costo is None:  # nunca ha entrado: el sobrante entraría al costo de Opus

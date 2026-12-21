@@ -296,7 +296,7 @@ def test_el_conteo_en_captura_le_espera_a_quien_lo_abrio_y_enviado_a_quien_autor
     assert pendientes.de(otro) == []
 
     (renglon,) = conteo.renglones.all()
-    conteos.contar(renglon, D("9"))
+    conteos.contar(renglon.conteo.creado_por, renglon, D("9"))
     conteos.terminar(almacenista, conteo)
 
     assert not any(q.startswith("Conteo") for q, _ in _que(almacenista))
@@ -659,7 +659,7 @@ def test_la_estimacion_de_subcontrato_autorizada_queda_por_pagar_con_su_liquido(
     subcontratos.autorizar(g.direccion, elegido)
     capturar_con_foto(archivos_en_memoria, g.residente, g.obra, [g.muros(1)], 100)
     hoy = timezone.localdate()
-    estimaciones_de_subcontrato.cambiar_periodo(elegido, inicio=hoy, fin=hoy)
+    estimaciones_de_subcontrato.cambiar_periodo(elegido.creado_por, elegido, inicio=hoy, fin=hoy)
     enviada = estimaciones_de_subcontrato.enviar(utiles.control_de_obra(g), elegido)
     assert "Lo por pagar" not in {p.que for p in pendientes.de(contabilidad)}
 
@@ -919,7 +919,7 @@ def test_la_estimacion_de_subcontrato_por_autorizar_le_espera_a_direccion_con_su
         archivos_en_memoria, g.residente, g.obra, [g.muros(1)], 100, maistro=el_maistro(g.obra)
     )
     hoy = timezone.localdate()  # un destajo propone la semana pasada: se estima la de hoy
-    estimaciones_de_subcontrato.cambiar_periodo(elegido, inicio=hoy, fin=hoy)
+    estimaciones_de_subcontrato.cambiar_periodo(elegido.creado_por, elegido, inicio=hoy, fin=hoy)
     enviada = estimaciones_de_subcontrato.enviar(control, elegido)
 
     que = "Estimación de subcontrato por autorizar"

@@ -19,7 +19,7 @@
         <button type="button" class="boton boton--secundario" popovertarget="rechazar-conteo">Rechazar</button>
         <form method="post" action="{% url 'almacen:autorizar_conteo' conteo.pk %}">
           {% csrf_token %}
-          <button type="submit" class="boton">Autorizar el conteo completo</button>
+          <button type="submit" class="boton">{% if conteo.inicial %}Autorizar el inventario inicial{% else %}Autorizar el conteo completo{% endif %}</button>
         </form>
       </div>
     {% endif %}
@@ -28,11 +28,11 @@
     <div id="rechazar-conteo" class="emergente" popover role="dialog" aria-labelledby="rechazar-conteo-titulo">
       <form method="post" action="{% url 'almacen:rechazar_conteo' conteo.pk %}" class="formulario">
         {% csrf_token %}
-        <h2 id="rechazar-conteo-titulo">Rechazar el conteo</h2>
+        <h2 id="rechazar-conteo-titulo">{% if conteo.inicial %}Rechazar el inventario inicial{% else %}Rechazar el conteo{% endif %}</h2>
         <label for="rechazar">Motivo (lo verá quien lo envió)</label>
         <input type="text" name="motivo" id="rechazar" required>
         <div class="acciones">
-          <button type="submit" class="boton boton--peligro">Rechazar el conteo</button>
+          <button type="submit" class="boton boton--peligro">{% if conteo.inicial %}Rechazar el inventario inicial{% else %}Rechazar el conteo{% endif %}</button>
           <button type="button" class="boton boton--secundario" popovertarget="rechazar-conteo" popovertargetaction="hide">Volver</button>
         </div>
       </form>
@@ -47,6 +47,10 @@
     <p class="titulo__meta"><span>Almacén de {{ obra.nombre }}</span></p>
   </div>
 
+  {% if es_su_autor %}
+    <p class="espera" data-es-su-autor><span class="espera__texto">{% include "_icono.html" with nombre="pendientes" %}<span>No puedes autorizarlo: lo creaste, lo llenaste o lo enviaste tú. Lo autoriza dirección u otra persona con ese permiso.</span></span></p>
+  {% endif %}
+
   <div class="hoja">
     <div class="hoja__principal">
       {% if captura %}
@@ -55,7 +59,7 @@
           <button type="submit" form="captura-del-conteo" name="accion" value="guardar" class="solo-lector" tabindex="-1" aria-hidden="true">Guardar</button>
           <div class="seccion__cab conteo__cab">
             {% if conteo.inicial %}
-              <p class="tenue" data-instrucciones-del-conteo>Cuenta lo que hay en el almacén y anótalo, 0 si no hay. Al cerrarlo, las existencias quedan como las cuentes: lo que falte contra lo registrado se toma como consumo previo al conteo y lo que sobre entra al precio de las compras previas. Si el insumo tiene compras previas, lo que sobre era de ellas: el reporte de costo se lo descuenta y lo cuenta cuando salga. No se autoriza y se hace una sola vez: desde entonces toda salida se registra.</p>
+              <p class="tenue" data-instrucciones-del-conteo>Cuenta lo que hay en el almacén y anótalo, 0 si no hay. Al autorizarse, las existencias quedan como las cuentes: lo que falte contra lo registrado se toma como consumo previo al conteo y lo que sobre entra al precio de las compras previas. Si el insumo tiene compras previas, lo que sobre era de ellas: el reporte de costo se lo descuenta y lo cuenta cuando salga. Se hace una sola vez: desde entonces toda salida se registra.</p>
             {% else %}
               <p class="tenue" data-instrucciones-del-conteo>Cuenta lo que hay y anótalo, 0 si no hay. Las diferencias contra lo registrado se calculan al enviarlo.</p>
             {% endif %}
@@ -104,7 +108,7 @@
             {% endif %}
             <div class="envio conteo__envio">
               <button type="submit" name="accion" value="guardar" class="boton boton--secundario">Guardar</button>
-              <button type="submit" name="accion" value="terminar" class="boton" data-terminar>{% if conteo.inicial %}Cerrar el inventario inicial{% else %}Enviar a autorizar{% endif %}</button>
+              <button type="submit" name="accion" value="terminar" class="boton" data-terminar>Enviar a autorizar</button>
             </div>
           </form>
           {% if da_de_alta_unidades %}{% include "almacen/_ventana_de_unidad.html" %}{% endif %}
@@ -174,18 +178,18 @@
           <dt>Motivo del rechazo</dt><dd>{{ conteo.motivo_de_rechazo }}</dd>
         </dl>
       {% endif %}
-      <section class="lado__bloque" aria-label="Firmas">
+      <section class="lado__bloque" aria-label="Firmas" data-firmas>
         <dl class="vida">
           <div class="vida__paso">
             <dt class="vida__que">Abrió</dt>
             <dd class="vida__quien">{{ conteo.creado_por }}</dd>
             <dd class="vida__cuando">{{ conteo.creado_en|date:"j M Y, H:i" }}</dd>
           </div>
-          {% if conteo.inicial and conteo.resuelto_en %}
+          {% if conteo.estado == "cerrado" %}
             <div class="vida__paso vida__paso--fin">
               <dt class="vida__que">Cerró</dt>
               <dd class="vida__quien">{{ conteo.resuelto_por }}</dd>
-              <dd class="vida__cuando">Fecha del conteo {{ conteo.resuelto_en|date:"j M Y" }}</dd>
+              <dd class="vida__cuando">{% if conteo.inicial %}Fecha del conteo {{ conteo.resuelto_en|date:"j M Y" }}{% else %}{{ conteo.resuelto_en|date:"j M Y, H:i" }}{% endif %}</dd>
             </div>
           {% elif conteo.enviado_por %}
             <div class="vida__paso{% if conteo.enviado_en|es_reciente %} vida__paso--recien{% endif %}">

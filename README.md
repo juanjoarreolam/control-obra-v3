@@ -946,7 +946,12 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
 existencias al costo promedio y queda **en tránsito**, a la vista de las dos obras. El almacenista
 del destino lo recibe una vez, con lo que llegó (en la unidad en que se envió, nunca más), y entra
 a ese mismo costo; el **faltante** queda a la vista de ambas y no vuelve a ningún almacén. Sin
-autorización. Si el destino no tiene la clave del insumo, el envío la da de alta allí y el renglón
+autorización. Si de algún renglón llega menos de lo enviado (sin tolerancia, en su unidad), la
+nota de recepción es **obligatoria**: es el motivo («Por qué llegó menos» en el detalle), y un
+solo aviso, sin importes, les dice a quienes autorizan ajustes en el origen cuántos renglones
+llegaron incompletos y por qué, con la liga al traspaso desde el origen (a quien no abre el
+almacén, sin liga). No se vuelve ajuste ni cambia el cuadre. Si llega todo, la nota es opcional y
+no se avisa. Si el destino no tiene la clave del insumo, el envío la da de alta allí y el renglón
 se señala mientras no esté en sus presupuestos vigentes (`vigente.insumos(obra)`); si la tiene en
 otra unidad de Opus, el envío se rechaza.
 
@@ -1021,7 +1026,9 @@ dirección (`almacen.ajustes`).
   ya no se puede aplicar, no se aplica ninguno. Sin diferencias se cierra solo. No se envía con
   renglones vacíos (0 si no hay) y hay a lo más un conteo abierto por obra. No se cuenta un
   insumo con un ajuste por autorizar, ni se solicita un ajuste suelto de uno que está en el
-  conteo abierto (se contaría dos veces). En la captura, «Quitar» y «Agregar insumo» guardan
+  conteo abierto (se contaría dos veces). Quien lo abrió, quien lo contó (agregó, quitó, contó
+  o vació un renglón; guardar sin cambios no cuenta) y quien lo envió no lo autorizan ni lo
+  rechazan, salvo dirección; la pantalla les dice por qué. En la captura, «Quitar» y «Agregar insumo» guardan
   antes lo contado en los demás renglones, como «Guardar»; lo que no se puede guardar se
   avisa y la acción sigue.
 - **Lo que se mueve mientras esperan autorización** (salidas, traspasos enviados, devoluciones a
@@ -1033,9 +1040,9 @@ dirección (`almacen.ajustes`).
   vez), y lo que está **en tránsito** de un traspaso ya salió del origen y aún no entra al
   destino: ninguno de los dos cuenta en la existencia contra la que se compara lo contado. Si
   un traspaso ya llegó físicamente, se recibe antes de contarlo.
-- `conteos.terminar(quien, conteo)` hace lo que pide la clase del conteo: el físico se envía
-  a autorizar (sin diferencias, se cierra sin ajustes) y el inventario inicial se cierra y
-  aplica las diferencias sin autorización.
+- `conteos.terminar(quien, conteo)` hace lo mismo con las dos clases de conteo, el físico y el
+  inventario inicial: con diferencias, arma los ajustes sin aplicarlos, deja el conteo por
+  autorizar y avisa a quienes autorizan ajustes; sin diferencias, se cierra sin ajustes.
 - Los importes (al costo promedio, sin IVA) solo los ve quien ve costos.
 
 ### Inventario inicial
@@ -1045,30 +1052,39 @@ un inventario inicial (`conteos.crear_inventario_inicial`); las obras nuevas arr
 no lo hacen.
 El almacenista (`EDITAR_ALMACEN`) lo abre en **Existencias → Hacer el inventario inicial**: es
 un `Conteo` con `inicial`, que arranca con todos los insumos que tienen existencia registrada,
-admite otros y se captura en la misma pantalla que el conteo físico. No se cierra con renglones
-vacíos (0 si no hay) y **no se autoriza**: al cerrarlo, cada diferencia contra lo registrado al
-capturar cada insumo queda como un ajuste «aplicado sin autorización».
+admite otros y se captura en la misma pantalla que el conteo físico. No se envía con renglones
+vacíos (0 si no hay) y **se autoriza como el conteo físico**, una sola vez por obra: al enviarlo,
+cada diferencia contra lo registrado al capturar cada insumo queda como un ajuste por autorizar,
+y quien autoriza ajustes (`AUTORIZAR_AJUSTES`; nadie autoriza lo que abrió, contó o envió,
+salvo dirección: `conteos.le_toca_autorizar`) lo autoriza o lo rechaza completo. Sin diferencias se cierra solo. Quien lo autoriza sin abrir el
+almacén regresa a Ajustes. Mientras espera, Existencias dice «El inventario inicial espera
+autorización», no se abre otro conteo y no se ajusta suelto un insumo contado.
 
 - **Lo registrado** es la existencia del libro: recepciones al almacén menos salidas, traspasos
   enviados y devoluciones a proveedor. Una salida registrada antes de contar no es consumo
-  previo; lo que sale entre la captura y el cierre se descuenta aparte (si el faltante ya no
-  alcanza, no se cierra). Lo que llegó directo al frente y lo que está en tránsito de un
+  previo; lo que sale entre la captura y la autorización se descuenta aparte (si el faltante ya
+  no alcanza, no se autoriza nada y la pantalla dice cuánto hay). Lo que llegó directo al frente y lo que está en tránsito de un
   traspaso no están en el almacén: no dan diferencia. Como en cualquier conteo, no se cuenta un
   insumo con un ajuste por autorizar ni se pide un ajuste suelto de uno que está en el
   inventario inicial.
 
 - El **faltante** es consumo previo al conteo: sale al costo promedio, cargado a la obra sin
   partida. El **sobrante** entra al precio de las compras previas del insumo (promedio
-  ponderado, `previas.precio_por_insumo`) o, si no las tiene, al costo de Opus. `compras`
+  ponderado, `previas.precio_por_insumo`) o, si no las tiene, al costo de Opus; a ese precio lo
+  ve quien lo autoriza (`ajustes.importes(..., costo_de_sobrante=...)`). `compras`
   registra ese precio en su `AppConfig.ready` (`conteos.registrar_precios_previos`), porque
   `almacen` no la conoce. En un insumo con compras previas el sobrante era de ellas: el
   reporte de costo se lo descuenta, al importe con que entró y hasta lo comprado, y lo cuenta
   cuando sale (ADR 0016).
-- La fecha del inventario inicial es la de su cierre. Desde entonces toda salida se registra: no
-  hay otro inventario inicial, y un faltante posterior es un ajuste que se autoriza (conteo físico
-  o ajuste suelto). Las existencias muestran «Inventario inicial del …».
+- La fecha del inventario inicial es la de su autorización (o la de su cierre, sin
+  diferencias). Desde entonces toda salida se registra: no hay otro inventario inicial, y un
+  faltante posterior es un ajuste que se autoriza (conteo físico o ajuste suelto). Las
+  existencias muestran «Inventario inicial del …». Los que se cerraban sin autorización antes de
+  esta regla (conteo «cerrado», ajustes «aplicado») siguen siendo el de su obra.
+- Uno **rechazado** no cuenta como el de la obra: Existencias vuelve a ofrecer hacerlo.
 - Mientras se captura se puede descartar (y abrir otra vez). Lo ve también quien ve el almacén;
-  los importes, solo quien ve costos. Queda en el historial de cambios con su importe neto.
+  los importes, solo quien ve costos. Al autorizarse queda en el historial de cambios con su
+  importe neto.
 
 ### Contratos con contratistas
 
@@ -1090,7 +1106,9 @@ ayuda del alta. Folio `C-n` por obra. Dominio en `subcontratos.contratos`.
   cambio quitó): la base lo garantiza. Un borrador no la aparta, pero no se le agrega lo que ya
   es de otro contrato vigente (la app dice cuál).
 - Se **envía a autorización** y dirección (`subcontratos.autorizar`; nadie autoriza lo que
-  capturó o envió, salvo dirección) lo autoriza o lo rechaza con motivo, con lo que vuelve a
+  creó, llenó o envió, salvo dirección: `contratos.autores`, que ni un rechazo ni un reenvío
+  borran; llenarlo es cambiar su alcance, precios, datos, retenciones o anticipos en borrador, o
+  su empresa y sus días de crédito antes de autorizarse) lo autoriza o lo rechaza con motivo, con lo que vuelve a
   borrador y les llega un aviso con el motivo a quien lo capturó y a quien lo envió esa vez.
   Al autorizarse, cada partida × lote guarda su **paso base** (el validado ese día) y su fecha.
 - Autorizado ya no se edita: las modificaciones (lotes o posiciones que entran o salen, precio,
@@ -1189,7 +1207,9 @@ un destajo. Dominio en `subcontratos.estimaciones` y `subcontratos.caratula`.
   cada estimación, lo retenido, lo devuelto y lo por devolver de cada una.
 - **Enviar** congela renglones y carátula, con cada retención y sus devoluciones: un cambio
   posterior al % de una retención no la toca. Dirección (`subcontratos.autorizar`; nadie
-  autoriza lo que envió, salvo dirección) la **autoriza** o la **rechaza** con motivo desde la pantalla
+  autoriza lo que llenó o envió, salvo dirección: `estimaciones.autores`, que ni un rechazo ni un
+  reenvío borran; llenarla es capturarle periodo, amortización, retenciones, deducciones o
+  devoluciones, también quitarlas, no el avance) la **autoriza** o la **rechaza** con motivo desde la pantalla
   imprimible (`subcontratos:estimacion`) o la bandeja de pendientes; rechazada vuelve a borrador,
   se recalcula y quien la envió recibe un aviso con el motivo y la liga al borrador de la
   siguiente (sin liga si ya no ve o no edita los contratos). Autorizada no se edita ni se cancela y va al historial de cambios. Quién ve una

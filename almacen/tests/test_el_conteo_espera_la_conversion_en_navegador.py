@@ -1,8 +1,8 @@
 """El conteo físico y el inventario inicial no se guardan, envían ni cierran mientras convierten
 la unidad de un renglón, en Chromium (fixture `navegador`): junto al selector se lee «Convirtiendo
 las cantidades…» y el formulario de la captura no se envía (static/js/capturas.js), ni con
-«Guardar», «Enviar a autorizar» o «Cerrar el inventario inicial», ni con Enter en «Contado», ni
-con «Agregar insumo» (fuera del formulario, con form=) o «Quitar». La espera es del formulario:
+«Guardar» o «Enviar a autorizar», ni con Enter en «Contado», ni con «Agregar insumo» (fuera del
+formulario, con form=) o «Quitar». La espera es del formulario:
 dura mientras algún renglón espera su conversión. Al llegar se envía al primer clic.
 
 La varilla MAT-CEM va en TON, con «1 PZA = 0.00672 TON» y 1.008 TON registradas: 150 PZA son
@@ -182,14 +182,14 @@ def test_con_dos_renglones_convirtiendo_espera_a_los_dos(
     assert _contado_en_la_base(conteo, arena) == (D("0.2"), None)
 
 
-def test_mientras_convierte_el_inventario_inicial_no_se_cierra_y_al_llegar_no_hay_sobrante(
+def test_mientras_convierte_el_inventario_inicial_no_se_envia_y_al_llegar_no_hay_sobrante(
     navegador, arboleda, almacenista, varilla, pza
 ):
     conteo = conteos.crear_inventario_inicial(almacenista, arboleda)
     pagina = _abrir(navegador, almacenista, conteo)
     detenidas = _de_pza_a_ton(pagina, varilla, pza)
 
-    pagina.get_by_role("button", name="Cerrar el inventario inicial").click()
+    pagina.get_by_role("button", name="Enviar a autorizar").click()
 
     expect(_aviso(pagina, varilla)).to_have_text(CONVIRTIENDO)
     assert no_se_recargo(pagina)
@@ -198,10 +198,10 @@ def test_mientras_convierte_el_inventario_inicial_no_se_cierra_y_al_llegar_no_ha
     soltar(pagina, detenidas[0])
     expect(_contado(pagina, varilla)).to_have_value("1.008")
 
-    pagina.get_by_role("button", name="Cerrar el inventario inicial").click()
+    pagina.get_by_role("button", name="Enviar a autorizar").click()
 
     expect(_mensaje(pagina)).to_have_text(
-        "Se cerró el inventario inicial: las existencias quedan como se contaron."
+        "El inventario inicial no tuvo diferencias: se cerró sin ajustes."
     )
     assert _contado_en_la_base(conteo, varilla) == (D("1.008"), None)
     assert not conteo.ajustes.exists()  # sin sobrante

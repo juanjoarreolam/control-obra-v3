@@ -219,8 +219,12 @@ Usuario que da de alta a los usuarios, les asigna roles y publica las versiones 
 Rol que ve todas las obras y autoriza lo que rebasa los límites de los demás roles, como los pedidos por encima de cierto monto.
 
 **Autorización**:
-Visto bueno que necesitan ciertas operaciones antes de surtir efecto: los pedidos que rebasan el umbral de la obra (contados con IVA de 16 %, sin restar ajustes y junto con los pedidos de la obra al mismo proveedor de los últimos 7 días, aunque ya estén autorizados), lo facturado de más de un pedido, el alta de subcontratos y destajos o los cambios a sus montos, las estimaciones de subcontrato antes de pasar a pago, y los ajustes de inventario. Quien puede autorizar algo también lo abre, aunque sus montos solo los ve quien ve costos. Nadie autoriza lo que creó, salvo dirección. Quién lo creó depende de lo que se autoriza: del pedido, quien lo creó; de lo facturado de más, quien creó el pedido y quien ligó cualquiera de sus facturas que cuentan; del ajuste, quien lo solicitó; del conteo físico, quien lo envió (no quien lo abrió); del contrato con contratista, quien lo capturó y también quien lo envió; del cambio al contrato, quien lo propuso; de la estimación de subcontrato, quien la envió. La nómina semanal no se autoriza: es un registro informativo.
+Visto bueno que necesitan ciertas operaciones antes de surtir efecto: los pedidos que rebasan el umbral de la obra (contados con IVA de 16 %, sin restar ajustes y junto con los pedidos de la obra al mismo proveedor de los últimos 7 días, aunque ya estén autorizados), lo facturado de más de un pedido, el alta de subcontratos y destajos o los cambios a sus montos, las estimaciones de subcontrato antes de pasar a pago, los ajustes de inventario y los conteos físicos con diferencias, también el inventario inicial. Quien puede autorizar algo también lo abre, aunque sus montos solo los ve quien ve costos. Nadie autoriza lo que creó, salvo dirección. Quién lo creó depende de lo que se autoriza: del pedido, quien lo creó; de lo facturado de más, quien creó el pedido y quien ligó cualquiera de sus facturas que cuentan; del ajuste, quien lo solicitó; del cambio al contrato, quien lo propuso. Del contrato con contratista, de la estimación de subcontrato y del conteo físico o el inventario inicial, todo el que lo creó, lo llenó o lo envió en cualquier momento, aunque después se rechazara o lo reenviara otro: llenar es cambiar lo que se autoriza (del conteo, agregar, quitar, contar o vaciar un renglón); abrirlo o guardar sin cambios no cuenta. A quien tiene el permiso pero es su autor, la pantalla le dice por qué no lo autoriza. La nómina semanal no se autoriza: es un registro informativo.
 _Avoid_: Aprobación, visto bueno
+
+**Autor**:
+Quien no autoriza algo por haberlo hecho, salvo dirección (ver Autorización). De un contrato con contratista, una estimación de subcontrato o un conteo, son autores quien lo creó, quien lo envió y quienes lo llenaron, en cualquier momento.
+_Avoid_: Capturista (es un rol), responsable
 
 **Historial de cambios**:
 Registro permanente de quién autorizó qué, de quién dio, quitó o cambió usuarios, roles y permisos, de quién validó a un proveedor o le quitó la validación, y de quién cambió el nombre, la fecha de corte o el umbral de una obra, los datos de un proveedor, una compra previa o una cotización que ya usa un pedido, con lo que decía antes, y cuándo. Nombra los montos que cambiaron, sin sus cifras.
@@ -483,7 +487,7 @@ Regreso del material sobrante del frente al almacén; resta de la partida de con
 Regreso al proveedor de material ya recibido de un pedido; lo devuelto vuelve a quedar por pedir salvo lo que consume el excedente del pedido. Lo devuelto de un insumo del pedido se descuenta de sus renglones en el orden inverso al de la recepción.
 
 **Traspaso**:
-Envío de material del almacén de una obra al de otra, que el origen envía y el destino recibe con lo que llegó, al costo promedio del origen; no requiere autorización.
+Envío de material del almacén de una obra al de otra, que el origen envía y el destino recibe con lo que llegó, al costo promedio del origen; no requiere autorización. Si de algún renglón llega menos de lo enviado, quien recibe escribe por qué (es obligatorio) y se avisa a quienes autorizan ajustes en la obra que lo envió; el faltante no se vuelve ajuste.
 
 **Ajuste de inventario**:
 Corrección de existencias en más o en menos, con motivo (merma, robo, error de captura, conteo físico), que solicita el almacenista y surte efecto al autorizarse.
@@ -494,11 +498,10 @@ Lo que se compró para una obra en curso antes de su fecha de corte, capturado c
 _Avoid_: Pedidos históricos
 
 **Conteo físico**:
-Captura de lo que de verdad hay en el almacén, de algunos o de todos los insumos; cada diferencia se vuelve un ajuste de inventario y el conteo se autoriza completo.
+Captura de lo que de verdad hay en el almacén, de algunos o de todos los insumos; cada diferencia se vuelve un ajuste de inventario y el conteo se autoriza completo. Sin diferencias se cierra solo. El inventario inicial se captura y se autoriza igual.
 
 **Inventario inicial**:
-Captura de lo que de verdad hay en el almacén con la que una obra en curso fija sus existencias en una fecha, una sola vez. Se captura como un conteo físico pero se cierra sin autorización: el faltante contra lo registrado se toma como consumo previo, cargado a la obra sin partida, y el sobrante entra al precio de las compras previas (o al costo de Opus si no las hay). En un insumo con compras previas el sobrante es material de ellas: el reporte de costo se lo descuenta, al importe con que entró y hasta lo comprado. Desde entonces toda salida se registra.
-_Avoid_: Conteo físico (ese se autoriza)
+Captura de lo que de verdad hay en el almacén con la que una obra en curso fija sus existencias en una fecha, una sola vez. Se captura y se envía como un conteo físico y, como él, se autoriza una sola vez: cambia las existencias y los costos de toda la obra, así que lleva segunda firma. Sin diferencias se cierra solo. Al autorizarse, el faltante contra lo registrado se toma como consumo previo, cargado a la obra sin partida, y el sobrante entra al precio de las compras previas (o al costo de Opus si no las hay), el mismo con que lo ve quien lo autoriza. En un insumo con compras previas el sobrante es material de ellas: el reporte de costo se lo descuenta, al importe con que entró y hasta lo comprado. Su fecha es la de la autorización (o la del cierre, sin diferencias); desde entonces toda salida se registra. Uno rechazado no cuenta como el de la obra: se puede hacer otro.
 
 ### Ejecución y cobro
 

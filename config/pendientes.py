@@ -14,8 +14,9 @@ que no es de ninguna obra lo dice):
   salvo el pedido que creó o cuyas facturas que cuentan ligó (dirección sí).
 - Pedido por recibir (emitido): `EDITAR_ALMACEN`.
 - Traspaso por recibir (en tránsito): `EDITAR_ALMACEN` en el destino.
-- Ajuste suelto o conteo físico por autorizar: `AUTORIZAR_AJUSTES`, salvo lo que solicitó o
-  envió (dirección sí). Los ajustes de un conteo se autorizan con él: no van sueltos.
+- Ajuste suelto, conteo físico o inventario inicial por autorizar: `AUTORIZAR_AJUSTES`, salvo el
+  ajuste que solicitó o el conteo que abrió, contó o envió (dirección sí). Los ajustes de un
+  conteo se autorizan con él: no van sueltos.
 - Lo por pedir de la obra (renglones de requisiciones enviadas y artículos de la bolsa), uno por
   obra: `EDITAR_PEDIDOS`.
 - Su requisición en borrador: `EDITAR_REQUISICIONES`.
@@ -28,12 +29,12 @@ que no es de ninguna obra lo dice):
   las estimaciones de subcontrato autorizadas con saldo y los anticipos con saldo de los contratos
   con contratistas autorizados (`subcontratos.pagos`). Liga a Pagos con la obra elegida
   (`pagos.acceso.de_la_obra`).
-- Contrato con contratista por autorizar: `AUTORIZAR_SUBCONTRATOS`, salvo el que capturó o
+- Contrato con contratista por autorizar: `AUTORIZAR_SUBCONTRATOS`, salvo el que creó, llenó o
   envió (dirección sí).
 - Cambio al contrato por autorizar: `AUTORIZAR_SUBCONTRATOS`, salvo el que propuso (dirección sí).
 - Estimación de subcontrato por autorizar: `AUTORIZAR_SUBCONTRATOS`, en las obras donde se abren
   las estimaciones (`subcontratos.pantallas.ESTIMACIONES`: son toda montos y piden además «ver
-  costos»), salvo la que envió (dirección sí).
+  costos»), salvo la que llenó o envió (dirección sí).
 - Unidad nueva por revisar (sin revisar todavía, y si su nombre también es nuevo en el catálogo)
   y corrección de factor por autorizar: al administrador (`almacen.acceso.ADMINISTRAN_UNIDADES`,
   fuera de los roles), en la obra desde la que se dio de alta o se propuso. Ligan a la página de
@@ -503,7 +504,7 @@ def _conteos_por_autorizar(quien: _Quien, obra) -> QuerySet[Conteo]:
     accion = Accion.AUTORIZAR_AJUSTES
     enviados = Conteo.objects.filter(estado=EstadoDeConteo.POR_AUTORIZAR)
     consulta = _en(quien.donde_puede(accion, enviados), obra)
-    return _sin_lo_propio(quien, accion, consulta, "enviado_por")
+    return _sin_lo_propio(quien, accion, consulta, "creado_por", "enviado_por", intervino=True)
 
 
 def _armar_conteos_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
@@ -515,7 +516,9 @@ def _armar_conteos_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
             Pendiente(
                 obra=conteo.obra,
                 folio="",
-                que="Conteo por autorizar",
+                que="Inventario inicial por autorizar"
+                if conteo.inicial
+                else "Conteo por autorizar",
                 titulo=_mayuscula(str(conteo)),
                 detalle=f"{conteo.insumos} {_de(conteo.insumos, 'insumo', 'insumos')} contados",
                 cifra=str(conteo.diferencias),
@@ -820,8 +823,7 @@ def _contratos_por_autorizar(quien: _Quien, obra) -> QuerySet[ContratoConContrat
     accion = Accion.AUTORIZAR_SUBCONTRATOS
     por_autorizar = ContratoConContratista.objects.filter(estado=EstadoDeContrato.POR_AUTORIZAR)
     consulta = _en(quien.donde_puede(accion, por_autorizar), obra)
-    autores = contratos_con_contratista.AUTORES_DEL_CONTRATO
-    return _sin_lo_propio(quien, accion, consulta, *autores)
+    return _sin_lo_propio(quien, accion, consulta, "creado_por", "enviado_por", intervino=True)
 
 
 _EN_EL_ALCANCE = Q(renglones__partidas__isnull=False, renglones__partidas__quitada_el__isnull=True)
@@ -906,7 +908,9 @@ def _estimaciones_por_autorizar(quien: _Quien, obra) -> QuerySet[EstimacionDeSub
     # Solo donde se abre: la estimación es toda montos y pide además «ver costos».
     que_abre = quien.donde_abre(de_subcontratos.ESTIMACIONES, por_autorizar, "contrato__obra")
     consulta = _en(quien.donde_puede(accion, que_abre, "contrato__obra"), obra, "contrato__obra")
-    return _sin_lo_propio(quien, accion, consulta, "enviada_por", obra="contrato__obra")
+    return _sin_lo_propio(
+        quien, accion, consulta, "enviada_por", obra="contrato__obra", intervino=True
+    )
 
 
 def _armar_estimaciones_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
@@ -1143,13 +1147,25 @@ def _en(consulta: QuerySet, obra, campo: str = "obra") -> QuerySet:
     return consulta if obra is None else consulta.filter(**{campo: getattr(obra, "pk", obra)})
 
 
-def _sin_lo_propio(quien: _Quien, accion, consulta: QuerySet, *autores: str, obra: str = "obra"):
+def _sin_lo_propio(
+    quien: _Quien,
+    accion,
+    consulta: QuerySet,
+    *autores: str,
+    obra: str = "obra",
+    intervino: bool = False,
+):
     """Nadie autoriza lo que creó, salvo dirección: quita lo del usuario en las obras donde
     `puede(..., autor=usuario)` se lo niega (una pregunta por obra con algo suyo pendiente). Es
-    suyo si lo es en cualquiera de los campos de `autores` (del contrato, quien lo capturó y
-    quien lo envió)."""
+    suyo si lo es en cualquiera de los campos de `autores` o, con `intervino` (contratos,
+    estimaciones y conteos: nadie autoriza lo que creó, llenó o envió), si está entre quienes
+    intervinieron. Eso va en una subconsulta y no en un join, que repetiría cada fila por cada
+    persona que intervino e inflaría las cuentas que se anotan después."""
     usuario = quien.usuario
     suyo = reduce(or_, (Q(**{campo: usuario.pk}) for campo in autores))
+    if intervino:
+        lo_lleno = consulta.model.objects.filter(intervinieron=usuario.pk).values("pk")
+        suyo |= Q(pk__in=lo_lleno)
     propias = set(consulta.filter(suyo).values_list(obra, flat=True))
     vetadas = [o for o in propias if not puede(usuario, accion, o, autor=usuario)]
     if not vetadas:

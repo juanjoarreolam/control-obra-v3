@@ -9,7 +9,8 @@
 Toda vista, plantilla o consulta que dependa de quién es el usuario pregunta aquí; nada fuera de
 este módulo lee roles ni asignaciones. Las reglas fijas viven aquí y no se pueden configurar:
 
-- Nadie autoriza lo que creó, salvo dirección.
+- Nadie autoriza lo que creó, salvo dirección. De contratos con contratistas, estimaciones de
+  subcontrato y conteos, nadie autoriza lo que creó, llenó o envió: su autor es una colección.
 - Las facultades del administrador no dependen de roles ni dan acceso a obras.
 
 `cuentas` no conoce el modelo `Obra` (es la capa más baja): la obra llega como instancia o como
@@ -111,7 +112,9 @@ def puede(usuario, accion: Accion, obra=None, *, autor=None) -> bool:
     """¿Puede `usuario` hacer `accion` en `obra`?
 
     `obra` es una instancia con `pk` o su id; las facultades del administrador no la usan. Para
-    las autorizaciones hay que pasar `autor` (quien creó lo que se autoriza).
+    las autorizaciones hay que pasar `autor`: quien creó lo que se autoriza (un usuario o su pk) o,
+    si lo que se autoriza tiene varios autores, una colección de ellos; quien está en ella no lo
+    autoriza, salvo dirección. Vacío o None: `TypeError`.
     """
     accion = Accion(accion)
     if not getattr(usuario, "is_authenticated", False) or not usuario.is_active:
@@ -120,8 +123,10 @@ def puede(usuario, accion: Accion, obra=None, *, autor=None) -> bool:
         return usuario.es_administrador
     if obra is None:
         raise TypeError(f"«{accion.label}» se pregunta sobre una obra.")
-    if accion in AUTORIZACIONES and autor is None:
-        raise TypeError(f"«{accion.label}» exige autor: nadie autoriza lo que creó.")
+    if accion in AUTORIZACIONES:
+        autores = _pks_de_los_autores(autor)
+        if not autores:
+            raise TypeError(f"«{accion.label}» exige autor: nadie autoriza lo que creó.")
 
     obra_id = getattr(obra, "pk", obra)
     asignaciones = [a for a in _asignaciones(usuario) if a.obra_id in (None, obra_id)]
@@ -129,9 +134,18 @@ def puede(usuario, accion: Accion, obra=None, *, autor=None) -> bool:
         return bool(asignaciones)
     if not any(accion in a.permisos for a in asignaciones):
         return False
-    if accion in AUTORIZACIONES and getattr(autor, "pk", autor) == usuario.pk:
+    if accion in AUTORIZACIONES and usuario.pk in autores:
         return any(a.clave_del_rol == DIRECCION for a in asignaciones)
     return True
+
+
+def _pks_de_los_autores(autor) -> set:
+    """Los pks de `autor`: un usuario, un pk o una colección de ellos (sin los None)."""
+    if autor is None:
+        return set()
+    if hasattr(autor, "pk") or not isinstance(autor, Iterable) or isinstance(autor, str):
+        return {getattr(autor, "pk", autor)}  # un usuario (también el de la petición) o su pk
+    return {getattr(uno, "pk", uno) for uno in autor if uno is not None}
 
 
 def exigir(usuario, accion: Accion, obra=None, *, autor=None) -> None:

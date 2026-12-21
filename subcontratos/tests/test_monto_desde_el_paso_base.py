@@ -61,7 +61,9 @@ def test_un_contratista_nuevo_termina_sin_saldo_y_amortiza_todo_su_anticipo(
     elegido = contrato(obra, control)
     con_alcance(elegido, pb, D("1000"), 1)
     con_alcance(elegido, n1, D("700"), 1)
-    contratos.editar(elegido, contratos.Anticipo(D("200"), datetime.date(2026, 10, 5)))
+    contratos.editar(
+        elegido.creado_por, elegido, contratos.Anticipo(D("200"), datetime.date(2026, 10, 5))
+    )
     autorizado(elegido, control, direccion)
 
     _hoy(time_machine, 7)

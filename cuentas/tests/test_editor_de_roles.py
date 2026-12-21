@@ -86,7 +86,7 @@ def test_cada_grupo_con_una_dependencia_lleva_su_nota(como_admin):
     assert "valor ganado" in nota("Mano de obra propia")
     assert "Ver costos e importes" in nota("Mano de obra propia")
     for autoriza in ["Pedidos, proveedores y cotizaciones", "Ajustes de inventario"]:
-        assert "Nadie autoriza lo que creó, salvo dirección" in nota(autoriza)
+        assert "Nadie autoriza lo que creó, llenó o envió, salvo dirección" in nota(autoriza)
 
     # Los permisos que solos no abren ninguna pantalla dicen con cuál van (#473).
     programa = nota("Programa y entregas")
@@ -105,7 +105,7 @@ def test_cada_grupo_con_una_dependencia_lleva_su_nota(como_admin):
     assert "Ver los contratos con contratistas" in contratistas
     assert "Autorizar o rechazar contratos con contratistas" in contratistas
     assert "Ver costos e importes" in contratistas
-    assert "Nadie autoriza lo que creó, salvo dirección" in contratistas
+    assert "Nadie autoriza lo que creó, llenó o envió, salvo dirección" in contratistas
 
     # Sin dependencias, sin nota; las de arriba muestran que la nota sí se pinta.
     assert nota("Almacén") == ""
@@ -179,7 +179,7 @@ def test_la_nota_de_pedidos_dice_que_las_facturas_piden_ver_costos(como_admin):
     for que in ["compras previas", "cotizaciones", "ligar facturas", "cuadre de facturas"]:
         assert que in nota
     assert "exigen además «Ver costos e importes»" in nota
-    assert "Nadie autoriza lo que creó, salvo dirección" in nota
+    assert "Nadie autoriza lo que creó, llenó o envió, salvo dirección" in nota
     # Va en la nota, no en una casilla: ninguna otra nota del editor habla de facturas.
     otras = [g for g in elementos(pantalla, "[data-grupo-de-permisos]") if g != grupo]
     assert all("factura" not in g for g in otras)
@@ -198,7 +198,7 @@ def _dice_lo_de_las_estimaciones(nota: str) -> None:
     assert f"Ver las estimaciones de subcontrato, y autorizarlas, exige además {costos}." in nota
     # Control: conserva lo que ya decía.
     assert f"«{Accion('subcontratos.editar').label}» exige además {costos}" in nota
-    assert "Nadie autoriza lo que creó, salvo dirección." in nota
+    assert "Nadie autoriza lo que creó, llenó o envió, salvo dirección." in nota
 
 
 def test_la_nota_de_contratistas_dice_que_autorizar_contratos_autoriza_sus_estimaciones(

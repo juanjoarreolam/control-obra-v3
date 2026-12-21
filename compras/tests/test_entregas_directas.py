@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from almacen import conteos, libro, unidades
 from almacen.models import EstadoDeConteo
+from almacen.tests.inventario_inicial import hacer_inventario_inicial
 from compras import (
     bolsa,
     cotizaciones,
@@ -163,7 +164,11 @@ def test_una_entrega_directa_no_aparece_como_diferencia_en_un_conteo(
     # no da diferencia.
     solo_directo = conteos.crear(almacenista, g.obra, todos=True)
     assert not solo_directo.renglones.exists()
-    conteos.contar(conteos.agregar(solo_directo, cemento), D("0"))
+    conteos.contar(
+        solo_directo.creado_por,
+        conteos.agregar(solo_directo.creado_por, solo_directo, cemento),
+        D("0"),
+    )
     conteos.terminar(almacenista, solo_directo)
     assert solo_directo.estado == EstadoDeConteo.CERRADO
 
@@ -178,7 +183,7 @@ def test_una_entrega_directa_no_aparece_como_diferencia_en_un_conteo(
         directo_al_frente={kilos},
     )
     conteo = conteos.crear(almacenista, g.obra, todos=True)
-    conteos.contar(conteo.renglones.get(), D("2"))
+    conteos.contar(conteo.creado_por, conteo.renglones.get(), D("2"))
     recepciones.recibir(
         almacenista,
         pedido,
@@ -208,9 +213,9 @@ def test_una_entrega_directa_no_aparece_como_diferencia_en_el_inventario_inicial
     )
     cemento = g.insumo("MAT-CEM")
     inicial = conteos.crear_inventario_inicial(almacenista, g.obra)
-    conteos.contar(inicial.renglones.get(), D("2"))
+    conteos.contar(inicial.creado_por, inicial.renglones.get(), D("2"))
 
-    conteos.terminar(almacenista, inicial)
+    hacer_inventario_inicial(almacenista, inicial)
 
     # Lo directo al frente no estuvo en el almacén: ni consumo previo ni sobrante.
     assert not inicial.ajustes.exists()
