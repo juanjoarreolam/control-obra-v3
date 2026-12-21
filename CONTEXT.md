@@ -421,11 +421,11 @@ _Avoid_: Bandeja (a secas), pendientes (son lo que espera la acción de un usuar
 
 **Falta por facturar**:
 Lo que le queda a un pedido por facturar cuando se le ligan facturas: su total con IVA menos lo facturado del cuadre, que ya resta los egresos; negativo, lo facturado lo rebasa. Se lee también contra lo recibido.
-_Avoid_: Lo por facturar (es el de lo por pagar, que no resta egresos ni baja de cero), diferencia
+_Avoid_: Lo por facturar (es el de lo por pagar, que no resta egresos ni baja de cero; en «Pedidos por facturar» se llama «lo pedido aún sin factura»), diferencia (salvo en el resumen de la barra de comparación, que cuenta «4 con diferencias», #158 y DESIGN.md)
 
 **Comparación por línea**:
 La lectura que, al ligar facturas a un pedido, empareja cada concepto de la factura con una línea del pedido y dice de cada concepto si coinciden su SKU, su cantidad y su precio con los de su línea, cada dato por separado, con un veredicto: verde si coinciden los tres, ámbar si alguno es distinto y azul en los demás casos (sin el precio, a quien no ve costos, nunca es verde). De cada línea dice, sobre lo que sigue pedido, lo ya facturado, lo que trae la factura y lo que queda; las cantidades se comparan solo en la misma unidad (por su nombre, un alias corto o la clave del SAT de una medida, o porque el precio es el mismo) y si no, no se juzgan; los conceptos sin línea salen como «no está en el pedido». Se calcula al consultar, no se guarda y sigue solo informando: el veredicto no impide ligar ni entra al cuadre, y la app no sugiere qué factura va con qué pedido.
-_Avoid_: Cuadre (es por pedido y en dinero), conciliación, cotejo (es el del almacenista con la remisión), diferencia
+_Avoid_: Cuadre (es por pedido y en dinero), conciliación, cotejo (es el del almacenista con la remisión), diferencia (salvo en el resumen de la barra, que cuenta los conceptos ámbar como «4 con diferencias», #158 y DESIGN.md)
 
 **Cuadre**:
 La comparación, por pedido y en dinero con IVA, de cuatro cifras: lo pedido, lo recibido, lo facturado y lo pagado. Lo facturado suma las facturas ligadas que cuentan, en pesos, menos sus egresos; un pedido sin ellas dice «sin factura». Solo informa.

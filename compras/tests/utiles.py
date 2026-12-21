@@ -36,6 +36,7 @@ from obras.tests.utiles import asignar, con_rol, crear_administrador, crear_obra
 from presupuesto import vigente
 from presupuesto.models import Insumo, InsumoPorUnidad, PartidaDeControl, Presupuesto
 from presupuesto.publicacion import TOMAR_LA_DEL_ARCHIVO, publicar, revisar, subir
+from presupuesto.tests import opus_sintetico
 from presupuesto.tests.utiles import (
     archivo_sintetico,
     de_los_cuatro_presupuestos,
@@ -139,6 +140,40 @@ def con_dos_presupuestos(obra: str = "Cumbres") -> Arboleda:
     g = arboleda(obra=obra)
     publicar_sintetico(g.obra, de_otro_archivo())
     return g
+
+
+def con_dos_presupuestos_que_suman(obra: str = "Cumbres") -> Arboleda:
+    """`arboleda` tras quitarle en Opus el Edificio 1 (queda en 2 × 124.80096 = 249.60192), con
+    un segundo presupuesto, el sintético de otro archivo (374.40288): 249.60 y 374.40 suman el
+    total de su bolsa, $624.00 (de 624.0048)."""
+    g = arboleda(obra=obra)
+    publicar_sintetico(g.obra, sin_el_edificio_1())
+    publicar_sintetico(g.obra, de_otro_archivo())
+    return g
+
+
+def urbanizacion_con_equipo_de_seguridad() -> bytes:
+    """El sintético de otro archivo («Urbanización sintética») con la herramienta menor al 5 % en
+    lugar del 3 % y equipo de seguridad (HE-SEG) al 2 %: su bolsa son dos insumos, 624.0048 y
+    249.60192, que suman 873.60672 ($873.61); al centavo cada uno, 624.00 y 249.60 suman 873.60.
+    Lo que el muro gana en porcentajes (3.20) lo pierde en revolvedora, y su precio no cambia."""
+    otros_del_muro = [
+        c
+        for c in opus_sintetico.componentes()
+        if not (c["MatrizDeRecursosId"] == 701 and c["RecursoId"] in (301, 501))
+    ]
+    return de_otro_archivo(
+        recursos=[
+            *opus_sintetico.recursos(),
+            opus_sintetico.recurso(302, "HE-SEG", "Equipo de seguridad", "(%)mo", 3, "0"),
+        ],
+        componentes=[
+            *otros_del_muro,
+            opus_sintetico.linea(701, 301, "0.05", "4"),
+            opus_sintetico.linea(701, 302, "0.02", "1.60"),
+            opus_sintetico.linea(701, 501, "0.018", "1.80"),
+        ],
+    )
 
 
 def pedido_de_cemento_en_kilos(

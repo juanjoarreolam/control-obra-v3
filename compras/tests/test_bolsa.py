@@ -79,6 +79,53 @@ def test_el_medio_centavo_del_total_sube(importes, total):
     assert bolsa.Bolsa(None, herramientas).total == D(total)
 
 
+# Los importes del desglose, cada uno al centavo como se pinta, contra el total, al centavo una
+# sola vez (#168). Se juzga por importe, no por presupuesto: los presupuestos son claves, basta
+# con que se distingan.
+@pytest.mark.parametrize(
+    ("importes", "con_nota"),
+    [
+        # 374.40 + 374.40 = 748.80 contra 748.81 (de 748.80576).
+        ((("Arboleda", "374.40288"), ("Urbanización", "374.40288")), True),
+        # El dato del ticket: dos de 374.405. La mitad sube, así que cada importe es 374.41 (no
+        # 374.40) y suman 748.82, un centavo de más que el total, que es 748.81 justo.
+        ((("Arboleda", "374.405"), ("Urbanización", "374.405")), True),
+        # Control: 100.00 + 200.00 contra 300.00.
+        ((("Arboleda", "100.00"), ("Urbanización", "200.00")), False),
+        # Control: con un solo importe, es el total.
+        ((("Arboleda", "374.40288"),), False),
+        # Un presupuesto con dos insumos: 624.00 + 249.60 = 873.60 contra 873.61, aunque su
+        # subtotal sea el total.
+        ((("Urbanización", "624.0048"), ("Urbanización", "249.60192")), True),
+        # Se juzga por importe, no por presupuesto: 624.00 + 249.60 + 374.40 = 1,248.00 no cuadra
+        # con 1,248.01, aunque 873.61 + 374.40 sí.
+        (
+            (
+                ("Urbanización", "624.0048"),
+                ("Urbanización", "249.60192"),
+                ("Arboleda", "374.40288"),
+            ),
+            True,
+        ),
+        # Al revés: 0.01 + 0.01 + 0.00 = 0.02 cuadra con el total (de 0.016), aunque por
+        # presupuesto (0.01 + 0.00) no.
+        (
+            (
+                ("Arboleda", "0.006"),
+                ("Arboleda", "0.006"),
+                ("Urbanización", "0.004"),
+            ),
+            False,
+        ),
+    ],
+)
+def test_la_nota_del_redondeo_sale_si_los_importes_no_suman_el_total(importes, con_nota):
+    en_porcentaje = SimpleNamespace(es_porcentaje=True)
+    herramientas = [bolsa.Herramienta(p, en_porcentaje, D(i)) for p, i in importes]
+
+    assert bolsa.Bolsa(None, herramientas).redondeo == (bolsa.REDONDEO if con_nota else None)
+
+
 @pytest.fixture
 def g():
     return arboleda()
