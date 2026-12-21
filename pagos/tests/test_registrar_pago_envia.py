@@ -22,6 +22,7 @@ from compras import facturas, pagos
 from compras.models import RenglonDeTransferencia, Transferencia
 from pagos import registrar_pago
 from tests.elementos import elemento, elementos, mensajes_con_su_nivel, texto
+from tests.enviados import FECHAS_FUERA
 from tests.envio import PROTEGIDO, como_datos, envio_al_abrir, lo_que_manda
 from tests.pagos_por_factura import DatosComunes
 
@@ -219,6 +220,27 @@ def test_a_beto_el_rechazo_de_6000_01_a_f101_la_nombra_junto_a_ella_sin_su_saldo
         "El pago rebasa el saldo por pagar de la factura F-101: $6,000.00."
     )
     assert not Transferencia.objects.exists()
+
+
+# La fecha va de 2000 a 2100, como la de todo formulario (`cuentas.campos.CampoDeFecha`).
+
+
+@pytest.mark.parametrize("fecha", FECHAS_FUERA)
+def test_una_fecha_fuera_de_2000_a_2100_se_rechaza_junto_a_la_fecha_y_no_queda_nada(
+    client, c, fecha
+):
+    envio = _abierto(client, c.rosa, c, "F-102", monto="4000.00", fecha=fecha)
+
+    respuesta = _enviado(client, c, envio)
+
+    assert respuesta.status_code == 200
+    transferencia = elemento(respuesta.content.decode(), "[data-transferencia]")
+    assert _de_la_lista(transferencia) == ["La fecha va de 2000 a 2100: revisa el año."]
+    assert not Transferencia.objects.exists()
+    # Control: el mismo envío, con la fecha de hoy, se registra.
+    registrado = _enviado(client, c, envio | {"fecha": ["2026-12-12"]})
+    assert _mensajes(registrado)[0][1] == "success"
+    assert _transferencias() == [("SPEI-881", D("4000.00"), [D("4000.00")])]
 
 
 # El segundo envío del mismo formulario no registra otra vez.

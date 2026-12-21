@@ -37,9 +37,7 @@ class FormularioDePago(doble_envio.ConToken):
     (`compras.pagos.registrar_transferencia`); `rechazar` pone su rechazo junto al renglón del
     documento, si está en la lista."""
 
-    fecha = forms.DateField(
-        label="Fecha del pago", widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
-    )
+    fecha = CampoDeFecha(label="Fecha del pago")
     referencia = forms.CharField(
         max_length=100, help_text="De la transferencia o el cheque.", label="Referencia"
     )
