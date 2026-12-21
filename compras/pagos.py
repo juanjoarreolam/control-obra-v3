@@ -141,7 +141,9 @@ def rebasa_el_saldo(que: str, saldo: Decimal, *, ve_costos: bool, femenino: bool
 
 def lo_que_se_puede_pagar(pedido: Pedido) -> por_pagar.PorPagar:
     """Lo por pagar del pedido, con lo que se puede pagar ya (`PorPagar.pagable`): lo que lee
-    `registrar` con el pedido ya bloqueado."""
+    `registrar` con el pedido ya bloqueado. Es una función pública aparte solo para que las
+    pruebas de concurrencia detengan ahí a `registrar` (`tests.hilos.detener`, que solo detiene
+    funciones públicas), con el pedido tomado y lo por pagar ya leído."""
     return por_pagar.de(pedido)
 
 
