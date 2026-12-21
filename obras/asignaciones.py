@@ -64,10 +64,7 @@ def candidatos_en(obra, excepto=None) -> list[tuple[object, list[AsignacionVista
 def titulares_de(rol) -> list:
     """Los usuarios activos con `rol` en cualquier obra o en todas, por su pk: la fuente de
     `cuentas.permisos.titulares_del_rol`."""
-    asignaciones = Asignacion.objects.filter(rol=rol, usuario__is_active=True)
-    return list(
-        get_user_model().objects.filter(pk__in=asignaciones.values("usuario")).order_by("pk")
-    )
+    return _usuarios_de(Asignacion.objects.filter(rol=rol, usuario__is_active=True))
 
 
 def con_direccion(obras=None) -> list:
@@ -76,6 +73,11 @@ def con_direccion(obras=None) -> list:
     asignaciones = Asignacion.objects.filter(rol__clave=DIRECCION, usuario__is_active=True)
     if obras is not None:
         asignaciones = asignaciones.filter(Q(obra__in=obras) | Q(obra__isnull=True))
+    return _usuarios_de(asignaciones)
+
+
+def _usuarios_de(asignaciones) -> list:
+    """Los usuarios de `asignaciones`, una vez cada uno, por su pk."""
     return list(
         get_user_model().objects.filter(pk__in=asignaciones.values("usuario")).order_by("pk")
     )
@@ -115,10 +117,7 @@ def avisar_del_restablecimiento(sender, *, quien, usuario, **kwargs) -> None:
     Dirección en alguna obra donde `usuario` tiene rol (si tiene uno en todas, a todos los de
     Dirección), también a `usuario` si la tiene, y nunca a `quien`. Sin ningún rol, nada."""
     obras = set(Asignacion.objects.filter(usuario=usuario).values_list("obra_id", flat=True))
-    if not obras:
-        return
-    a = con_direccion(None if None in obras else obras)
-    avisos.avisar(None, f"{quien} restableció la contraseña de {usuario}.", a=a, de=quien)
+    _a_la_direccion_de(obras, f"{quien} restableció la contraseña de {usuario}.", quien)
 
 
 def avisar_de_la_baja(sender, *, quien, usuario, **kwargs) -> None:
@@ -130,11 +129,8 @@ def avisar_de_la_baja(sender, *, quien, usuario, **kwargs) -> None:
             "obra_id", flat=True
         )
     )
-    if not obras:
-        return
-    a = con_direccion(None if None in obras else obras)
-    avisos.avisar(
-        None, f"{quien} dio de baja a {usuario}, que tenía el rol Dirección.", a=a, de=quien
+    _a_la_direccion_de(
+        obras, f"{quien} dio de baja a {usuario}, que tenía el rol Dirección.", quien
     )
 
 
@@ -147,11 +143,15 @@ def avisar_de_las_autorizaciones(sender, *, quien, rol, agregadas, **kwargs) -> 
             "obra_id", flat=True
         )
     )
-    if not obras:
-        return
     etiquetas = ", ".join(Accion(permiso).label for permiso in agregadas)
-    a = con_direccion(None if None in obras else obras)
-    avisos.avisar(None, f"{quien} agregó al rol {rol}: {etiquetas}.", a=a, de=quien)
+    _a_la_direccion_de(obras, f"{quien} agregó al rol {rol}: {etiquetas}.", quien)
+
+
+def _a_la_direccion_de(obras: set, texto: str, quien) -> None:
+    """El aviso sin obra de los tres receptores: a quienes tienen Dirección en `obras` (ids; con
+    None entre ellas, a todos los de Dirección), nunca a `quien`. Sin obras, nada."""
+    if obras:
+        avisos.avisar(None, texto, a=con_direccion(None if None in obras else obras), de=quien)
 
 
 @transaction.atomic
