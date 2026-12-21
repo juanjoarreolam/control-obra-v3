@@ -213,7 +213,7 @@ Lo que un rol deja hacer en una obra: una acción sobre un módulo (ver, editar,
 _Avoid_: Acción (en pantalla), facultad (se reserva para el administrador)
 
 **Administrador**:
-Usuario que da de alta a los usuarios, les asigna roles y publica las versiones de los presupuestos (eligiendo su nivel de lotificación en la primera); es una facultad sobre la app, no un rol de obra. Valida a los proveedores cuyas facturas deben llegar a la app. Al publicar ve los costos de los conflictos de clave, y en la bandeja de facturas los importes de las facturas de cada empresa; fuera de eso, sin un rol en la obra no ve sus costos.
+Usuario que da de alta a los usuarios, les asigna roles y publica las versiones de los presupuestos (eligiendo su nivel de lotificación en la primera); es una facultad sobre la app, no un rol de obra. Valida a los proveedores cuyas facturas deben llegar a la app, y es el único que cambia o quita el RFC de un proveedor validado. Al publicar ve los costos de los conflictos de clave, y en la bandeja de facturas los importes de las facturas de cada empresa; fuera de eso, sin un rol en la obra no ve sus costos.
 
 **Dirección**:
 Rol que ve todas las obras y autoriza lo que rebasa los límites de los demás roles, como los pedidos por encima de cierto monto.
@@ -279,11 +279,11 @@ Monto para herramienta menor, equipo de seguridad y lo que no viene en el presup
 _Avoid_: Fondo, caja chica
 
 **Proveedor**:
-Empresa que vende material a la constructora; no entra a la app, y sus cotizaciones las captura compras. Su RFC es opcional: sin él es que no factura. Con él, sus comprobantes a una empresa del grupo llegan a la app si es un proveedor validado y esa empresa le emitió algún pedido (ver Comprobante); si no, se quedan en resguardo. Mientras tenga facturas ligadas a sus pedidos, su RFC no se cambia ni se quita.
+Empresa que vende material a la constructora; no entra a la app, y sus cotizaciones las captura compras. Su RFC es opcional: sin él es que no factura. Con él, sus comprobantes a una empresa del grupo llegan a la app si es un proveedor validado y esa empresa le emitió algún pedido (ver Comprobante); si no, se quedan en resguardo. Mientras no esté validado, su RFC lo captura, lo cambia y lo quita compras; el de uno validado solo lo cambia el administrador. Mientras tenga facturas ligadas a sus pedidos, su RFC no se cambia ni se quita.
 _Avoid_: Contratista (ejecuta obra, no vende material)
 
 **Proveedor validado**:
-Proveedor del que el administrador decidió que sus comprobantes deben llegar a la app; la validación pide su RFC y vale para todas las empresas del grupo. Con RFC y algún pedido emitido pero sin validar, está por validar. Cambiar o quitar su RFC le quita la validación, y mientras tenga facturas ligadas no se le quita. Sin ella, lo suyo sale de la app.
+Proveedor del que el administrador decidió que sus comprobantes deben llegar a la app; la validación pide su RFC y vale para todas las empresas del grupo. Con RFC y algún pedido emitido pero sin validar, está por validar. Cambiar o quitar su RFC le quita la validación y saca de la app sus comprobantes de todas las empresas, así que su RFC solo lo cambia o lo quita el administrador; compras sigue editando su nombre y su correo. Mientras tenga facturas ligadas no se le quita. Sin ella, lo suyo sale de la app.
 _Avoid_: Registrado (todo proveedor dado de alta lo está), autorizado (es lo que dirección hace con un pedido)
 
 **SKU**:
@@ -309,7 +309,7 @@ PDF que compras arma para pedirle precio a uno o varios proveedores: a nombre de
 _Avoid_: Cotización (es lo que contesta el proveedor), requisición
 
 **Comparativo**:
-La confrontación de las cotizaciones de los insumos requisitados para elegir proveedor por insumo. No es obligatorio: basta una cotización, pero dirección lo ve al autorizar un pedido sobre el umbral. Cada precio se muestra con las condiciones de su cotización y contra el costo de Opus solo como referencia, y los precios quedan registrados para ajustar costos.
+La confrontación de las cotizaciones de los insumos requisitados para elegir proveedor por insumo. No es obligatorio: basta una cotización, pero dirección lo ve al autorizar un pedido sobre el umbral. Cada precio se muestra con las condiciones de su cotización y contra el costo de Opus solo como referencia, y los precios quedan registrados para ajustar costos. Quien ve costos ve las ofertas de la más barata a la más cara; a quien no ve costos se le ordenan por nombre del proveedor, porque el orden también diría cuál cotizó más barato.
 
 **Ahorro de compra**:
 Lo que una compra cuesta por debajo del costo de Opus: el costo de Opus del día en que se crea el pedido (el de la versión vigente del presupuesto de cada renglón) menos el precio pedido, por la cantidad pedida, sin IVA, de cada renglón de pedido (los de la bolsa no tienen); se suma por pedido y por obra, y negativo es sobrecosto. Es una lectura, no un monto que se gaste; el del pedido lo ve quien ve costos, y el reporte por obra, quien ve costos y además los reportes o los montos de la bolsa.
@@ -536,7 +536,7 @@ Personal propio de la constructora, organizado en cuadrillas que encabeza un mai
 _Avoid_: Destajo, lista de raya (la app no la lleva)
 
 **Maistro mayor**:
-Encargado de una cuadrilla de mano de obra propia, con nombre y categoría en texto libre; es un catálogo de la constructora y está en una o varias obras a la vez. Lo mantienen recursos humanos y control de obra, se da de baja sin borrarse y no tiene usuario en la app. El residente lo elige en cada captura de avance de mano de obra propia.
+Encargado de una cuadrilla de mano de obra propia, con nombre y categoría en texto libre; es un catálogo de la constructora y está en una o varias obras a la vez. Lo mantienen recursos humanos y control de obra, se da de baja sin borrarse y no tiene usuario en la app. Su nombre, su categoría y su baja son los mismos en todas sus obras: los cambia quien lo mantiene en todas las obras donde está; quien lo mantiene solo en algunas, solo lo pone o lo quita en ellas. Guarda solo su último cambio, con quién y cuándo. El residente lo elige en cada captura de avance de mano de obra propia.
 _Avoid_: Maestro de obra, encargado, cabo
 
 **Nómina semanal**:
