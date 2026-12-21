@@ -1,6 +1,8 @@
 """El pago a un proveedor es una transferencia con renglones (spec #172, ticket #173): cada
-renglón nombra una factura o un pedido, nunca los dos ni ninguno, y la página de pagos del pedido
-sigue registrando como antes, ahora como una transferencia de un renglón sin factura de ese pedido.
+renglón nombra una factura o un pedido, nunca los dos ni ninguno, y `compras.pagos.registrar` guarda
+un pago de un pedido como una transferencia de un renglón sin factura de ese pedido. La página de
+pagos del pedido ya no registra (ticket #178): lo vigila
+`pagos/tests/test_los_pagos_del_pedido_son_de_consulta.py`.
 
 Con los datos comunes de la spec (`tests.pagos_por_factura`). PE-10 lleva los dos pagos de los
 casos: $5,000.00 del 6 Dic 2026, «TR-1», con el folio de factura «F-101», y $2,500.00 del 8 Dic,
@@ -18,7 +20,6 @@ from django.urls import reverse
 from compras import pagos, por_pagar
 from compras.models import RenglonDeTransferencia, Transferencia
 from tests.elementos import elemento, elementos, texto
-from tests.envio import envio_al_abrir
 from tests.pagos_por_factura import DatosComunes, transferencia
 
 pytestmark = pytest.mark.django_db
@@ -106,14 +107,7 @@ def test_un_renglon_con_solo_la_factura_o_solo_el_pedido_se_guarda(c):
     assert c["PE-10"].pagos_sin_factura.get() == de_pedido
 
 
-# ───── Registrar desde la página del pedido sigue igual, guardado en la forma nueva ─────
-
-
-def _pagar_desde_la_pagina(client, quien, pedido, monto: str):
-    url = reverse("compras:pagos_del_pedido", args=[pedido.pk])
-    client.force_login(quien)
-    datos = {"fecha": "2026-12-10", "monto": monto, "referencia": "TR-3"}
-    return client.post(url, envio_al_abrir(client, url) | {k: [v] for k, v in datos.items()})
+# ───── Registrar un pago de un pedido lo guarda en la forma nueva ─────
 
 
 def test_los_dos_pagos_quedan_como_transferencias_de_un_renglon_sin_factura(con_los_dos_pagos):
@@ -126,41 +120,11 @@ def test_los_dos_pagos_quedan_como_transferencias_de_un_renglon_sin_factura(con_
     assert pagos.saldo_por_pagar(c["PE-10"]) == D("12440.00")
 
 
-def test_rosa_paga_los_12_440_de_pe10_desde_su_pagina(client, con_los_dos_pagos):
-    c = con_los_dos_pagos
-
-    respuesta = _pagar_desde_la_pagina(client, c.rosa, c["PE-10"], "12440.00")
-
-    assert respuesta.status_code == 302
-    (tercera,) = _de_pe10(c)[2:]
-    assert tercera == (
-        c.encinal,
-        c.bajio,
-        "TR-3",
-        D("12440.00"),
-        [(None, c["PE-10"], D("12440.00"))],
-    )
-    assert pagos.saldo_por_pagar(c["PE-10"]) == D("0.00")
-
-
-def test_rosa_no_paga_12_440_01_a_pe10_y_no_queda_nada(client, con_los_dos_pagos):
-    c = con_los_dos_pagos
-
-    respuesta = _pagar_desde_la_pagina(client, c.rosa, c["PE-10"], "12440.01")
-
-    assert respuesta.status_code == 200
-    assert "El pago rebasa el saldo por pagar del pedido PE-10: $12,440.00." in texto(
-        elemento(respuesta.text, "[data-registrar-pago]")
-    )
-    assert [t[2] for t in _de_pe10(c)] == ["TR-1", "TR-2"]
-    assert Transferencia.objects.count() == 2
-    assert RenglonDeTransferencia.objects.count() == 2
-
-
 # ───── El folio de factura capturado se conserva y se muestra ─────
 
 
 def test_en_los_pagos_de_pe10_tr1_dice_f101_y_tr2_no_dice_folio(client, con_los_dos_pagos):
+    """Los dos salen sin factura (ticket #178); TR-1, con el folio que se le capturó."""
     c = con_los_dos_pagos
     client.force_login(c.rosa)
 
@@ -172,7 +136,7 @@ def test_en_los_pagos_de_pe10_tr1_dice_f101_y_tr2_no_dice_folio(client, con_los_
         )
         for fila in elementos(html, "[data-pago]")
     }
-    assert filas == {"TR-1": "F-101", "TR-2": ""}
+    assert filas == {"TR-1": "Sin factura F-101", "TR-2": "Sin factura"}
 
 
 # ───── Lo que se lee de lo pagado ─────

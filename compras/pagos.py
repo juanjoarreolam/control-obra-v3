@@ -1,8 +1,8 @@
 """Pagos de pedidos: contabilidad registra lo que pagó, en parcialidades y aun antes de recibir.
 
-    registrar(quien, pedido, *, fecha, monto, referencia, folio_de_factura="", token=None)
+    registrar(quien, pedido, *, fecha, monto, referencia, folio_de_factura="")
         -> RenglonDeTransferencia   # una transferencia de un renglón sin factura del pedido
-    formulario(pedido) -> doble_envio.Formulario   # los pagos del pedido, para el doble envío
+                                         # (las siembras y las pruebas)
     registrar_transferencia(quien, empresa, proveedor, *, fecha, referencia, monto, renglones,
                             token=None) -> Transferencia   # «Registrar pago»: cada renglón
                                          # (documento, monto), una factura o un pedido sin
@@ -12,6 +12,10 @@
     RenglonRechazado                     # el rechazo por un renglón: `.documento`
     OTRO_PAGO                            # el resto del mensaje de su segundo envío (también el de
                                          # los pagos de un contrato)
+    para_registrar(lectura) -> url | None   # «Registrar pago» con los documentos del pedido con
+                                         # saldo marcados; None si no admite pagos
+    REGISTRAR_PAGO_EN["Registrar pago"] = fuente   # fuente(empresa, proveedor, *documentos) -> url
+                                         # (la app `pagos`, que la registra al arrancar)
     de(pedido) -> [RenglonDeTransferencia]   # sus pagos sin factura y los que nombran a sus
                                          # facturas, con su transferencia
     pagado(pedido) -> Decimal            # sus pagos sin factura y los que nombran a sus facturas
@@ -38,10 +42,11 @@ de más queda a favor. Un pedido cancelado regresa todo y desliga sus facturas: 
 pagado queda a favor. Sin validación de CFDI.
 
 El pago a un proveedor se guarda como una transferencia (`Transferencia`) con sus renglones
-(`RenglonDeTransferencia`), cada uno de una factura o de un pedido sin factura. Desde la página
-de pagos del pedido se registra una transferencia de un solo renglón sin factura de ese pedido, y
-lo pagado de un pedido es lo de sus pagos sin factura más lo de los renglones que nombran a sus
-facturas ligadas (`compras.cuadre.pagos_de_varios`).
+(`RenglonDeTransferencia`), cada uno de una factura o de un pedido sin factura. Lo pagado de un
+pedido es lo de sus pagos sin factura más lo de los renglones que nombran a sus facturas ligadas
+(`compras.cuadre.pagos_de_varios`). `registrar` guarda una transferencia de un solo renglón sin
+factura de un pedido: la usan las siembras y las pruebas; en pantalla, todo pago se registra en
+«Registrar pago» (spec #172, ticket #178), y la página de pagos del pedido queda de consulta.
 
 «Registrar pago», de General › Pagos (spec #172), registra una transferencia de una empresa a un
 proveedor con varios renglones, de facturas ligadas y de pedidos sin factura, de varias obras
@@ -52,15 +57,11 @@ monto. Toma los candados de todos los pedidos que toca, por pk, y después los d
 (ADR 0010), y lee los topes con ellos tomados. Su formulario en el registro común es el de esa
 empresa y ese proveedor (`formulario_de_registrar`).
 
-El formulario de los pagos de un pedido lleva el token del registro común de formularios ya
-enviados (`cuentas.doble_envio`, ADR 0032): `registrar` lo aparta con el pedido ya bloqueado, y
-su segundo envío no registra otro pago (`doble_envio.YaSeEnvio`). Sin token, como lo llaman las
-siembras y las pruebas de la operación, no aparta nada.
-
 Lo por pagar de todas las obras está en Pagos, de General (spec #35), una app de más arriba que
 `compras` no conoce: por eso la liga de regreso a Pagos de la página de pagos de un pedido (y de la
 de un contrato con contratista) la pide la vista a `LIGA_A_PAGOS`, donde `pagos` la registra al
-arrancar; solo sale a quien abre Pagos en la obra.
+arrancar; solo sale a quien abre Pagos en la obra. Lo mismo el enlace de esa página a «Registrar
+pago» (`para_registrar`, con la fuente que `pagos` registra en `REGISTRAR_PAGO_EN`).
 """
 
 from collections.abc import Callable, Iterable
@@ -93,16 +94,12 @@ CERO = Decimal(0)
 CENTAVO = Decimal("0.01")
 
 
-# La clase de «el formulario» de los pagos de un pedido en el registro común del doble envío: con
-# el pedido, es `formulario(pedido)`.
-PAGOS_DE_UN_PEDIDO = "pagos de un pedido"
-
 # La de «Registrar pago», la de una empresa a un proveedor: con ellos, es
 # `formulario_de_registrar(empresa, proveedor)`.
 REGISTRAR_PAGO = "registrar pago"
 
-# Lo que sigue al inicio común del mensaje del segundo envío (`doble_envio.informar`), en los pagos
-# de un pedido y en los de un contrato con contratista.
+# Lo que sigue al inicio común del mensaje del segundo envío (`doble_envio.informar`), en «Registrar
+# pago» y en los pagos de un contrato con contratista.
 OTRO_PAGO = "no se registró otro pago. Para registrar otro, abre el formulario de nuevo."
 
 
@@ -139,6 +136,12 @@ class Cuenta:
 # Por título de la liga: `fuente(usuario, obra) -> url`, o `None` si ese usuario no abre Pagos
 # en la obra. `compras` no conoce a las apps de arriba: `pagos` registra aquí la suya.
 LIGA_A_PAGOS: dict[str, Callable[[object, object], str | None]] = {}
+
+
+# Por título: `fuente(empresa, proveedor, *documentos) -> url`, «Registrar pago» de esa empresa y
+# ese proveedor con `documentos` marcados (cada uno, una factura o un pedido por su lo por
+# facturar). `pagos` registra aquí la suya.
+REGISTRAR_PAGO_EN: dict[str, Callable[..., str]] = {}
 
 
 def liga_a_pagos(usuario, obra) -> str | None:
@@ -183,24 +186,18 @@ def registrar(
     monto: Decimal,
     referencia: str,
     folio_de_factura: str = "",
-    token=None,
 ) -> RenglonDeTransferencia:
-    """Contabilidad (o quien tenga `REGISTRAR_PAGOS` en la obra) registra un pago (con IVA) del
-    pedido, sin pasarse de su saldo por pagar (`saldo_por_pagar`): una transferencia de la empresa
-    del pedido a su proveedor, con un solo renglón, sin factura, de ese pedido, que lleva el folio
-    de factura capturado como texto. Da ese renglón. La fecha es la del pago: hoy o antes.
+    """Quien tenga `REGISTRAR_PAGOS` en la obra registra un pago (con IVA) del pedido, sin
+    pasarse de su saldo por pagar (`saldo_por_pagar`): una transferencia de la empresa del pedido
+    a su proveedor, con un solo renglón, sin factura, de ese pedido, que lleva `folio_de_factura`
+    como texto (el de los pagos de antes). Da ese renglón. La fecha es la del pago: hoy o antes.
+    La llaman las siembras y las pruebas; en pantalla se registra con `registrar_transferencia`.
 
     Bloquea solo el pedido (`pedidos.bloquear`), no la obra: dos pagos del mismo pedido se
-    forman en fila y el segundo relee el saldo, mientras se siguen creando pedidos de la obra.
-
-    Con el `token` de su formulario, lo aparta justo después de bloquear el pedido
-    (`doble_envio.apartar`): si ese formulario ya registró su pago, lanza `doble_envio.YaSeEnvio`
-    sin registrar otro; si el token es de otro formulario, `doble_envio.Caduco`. Un pago
-    rechazado deshace lo apartado."""
+    forman en fila y el segundo relee el saldo, mientras se siguen creando pedidos de la obra."""
     referencia = (referencia or "").strip()
     validar(fecha, monto, referencia)
     pedidos.bloquear(pedido)
-    doble_envio.apartar(token, formulario(pedido), quien)
     if not puede(quien, Accion.REGISTRAR_PAGOS, pedido.obra):
         raise PagoRechazado("No puedes registrar pagos en esta obra.")
     if not admite_pagos(pedido):
@@ -517,9 +514,22 @@ def formulario_de_registrar(empresa: Empresa, proveedor: Proveedor) -> doble_env
     return doble_envio.Formulario(f"{REGISTRAR_PAGO} de la empresa {empresa.pk}", proveedor.pk)
 
 
-def formulario(pedido: Pedido) -> doble_envio.Formulario:
-    """Los pagos de `pedido`, como formulario del registro común del doble envío."""
-    return doble_envio.Formulario(PAGOS_DE_UN_PEDIDO, pedido.pk)
+def para_registrar(lectura: por_pagar.PorPagar) -> str | None:
+    """A dónde lleva el enlace de la página de pagos del pedido de `lectura`: «Registrar pago» de
+    su empresa y su proveedor (la fuente de `REGISTRAR_PAGO_EN`) con sus documentos con saldo
+    marcados, cada factura y su lo por facturar; None si el pedido no admite pagos
+    (`admite_pagos`), o si no hay dónde. La página lo da solo a quien registra pagos en su obra."""
+    pedido = lectura.pedido
+    if not admite_pagos(pedido):
+        return None
+    con_saldo = [d.factura or pedido for d in lectura.documentos if d.saldo > 0]
+    return next(
+        (
+            fuente(pedido.empresa, pedido.proveedor, *con_saldo)
+            for fuente in REGISTRAR_PAGO_EN.values()
+        ),
+        None,
+    )
 
 
 def admite_pagos(pedido: Pedido) -> bool:

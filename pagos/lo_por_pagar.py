@@ -24,9 +24,10 @@ del anticipo se aplica a sus anticipos del más antiguo al más nuevo
 (`subcontratos.pagos.los_anticipos`), y lo pagado de más queda a favor del contrato, aparte.
 
 Cada renglón lleva el monto que propone la página donde se registra su pago (#45,
-`compras.pagos.monto_propuesto`): el por pagar de todo su pedido, el saldo de la estimación o lo
-que falta de todo el anticipo de su contrato; ninguno con saldo cero. Aquí siempre se propone,
-porque solo entran obras donde el usuario ve costos.
+`compras.pagos.monto_propuesto`): el saldo de su factura o de lo por facturar de su pedido, que
+«Registrar pago» trae marcado (spec #172), el saldo de la estimación o lo que falta de todo el
+anticipo de su contrato; ninguno con saldo cero. Aquí siempre se propone, porque solo entran obras
+donde el usuario ve costos.
 
 Cada renglón lleva su fecha de vencimiento, su fecha programada y su color (#44), las de
 `pagos.fechas`. Vence:
@@ -72,7 +73,6 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from django.db.models import Exists, OuterRef, Q, QuerySet
-from django.urls import reverse
 from django.utils import timezone
 
 from compras import por_pagar
@@ -89,7 +89,7 @@ from cuentas import periodos
 from cuentas.fechas import fecha as escrita
 from cuentas.models import Contratista
 from obras.models import Obra
-from pagos import acceso, fechas, filtro, lo_retenido
+from pagos import acceso, fechas, filtro, lo_retenido, registrar_pago
 from subcontratos import pagos as del_contrato
 from subcontratos.models import (
     AnticipoDelContrato,
@@ -226,11 +226,14 @@ class Renglon(_DeUnPedidoOUnContrato):
 
     @property
     def para_registrar(self) -> str:
-        """Dónde se registra su pago: la página de pagos del pedido, que propone lo por pagar de
-        todo el pedido, desde cualquiera de sus documentos; o la de pagos del contrato con la
-        estimación o el anticipo ya elegido, con su saldo propuesto."""
+        """Dónde se registra su pago, con su documento ya elegido y su saldo propuesto: la de un
+        pedido, en «Registrar pago» de su empresa y su proveedor con su factura, o su lo por
+        facturar, marcado (`registrar_pago.direccion`); la de un contrato, en su página de pagos
+        con la estimación o el anticipo elegido."""
         if self.pedido:
-            return reverse("compras:pagos_del_pedido", args=[self.pedido.pk])
+            return registrar_pago.direccion(
+                self.pedido.empresa, self.pedido.proveedor, self.factura or self.pedido
+            )
         return del_contrato.para_registrar(self.contrato, self.estimacion)
 
 
@@ -332,10 +335,14 @@ def _de_los_pedidos(
         for d in lectura.documentos:
             if d.factura is not None:
                 d.factura.pedido = pedido  # para su vencimiento, sin volver a leerlo
-        # Desde cualquiera de sus documentos se propone el por pagar de todo el pedido.
-        propuesto = monto_propuesto(lectura.saldo, ve_costos=True)
+        # Cada documento propone su saldo: el que «Registrar pago» trae marcado.
         renglones += [
-            Renglon(d.saldo, pedido=pedido, factura=d.factura, propuesto=propuesto)
+            Renglon(
+                d.saldo,
+                pedido=pedido,
+                factura=d.factura,
+                propuesto=monto_propuesto(d.saldo, ve_costos=True),
+            )
             for d in lectura.documentos
             if d.saldo > 0
         ]
