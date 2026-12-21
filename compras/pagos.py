@@ -8,6 +8,8 @@
     de(pedido) -> [RenglonDeTransferencia]   # sus pagos sin factura, con su transferencia
     pagado(pedido) -> Decimal            # lo de sus pagos sin factura
     pagado_en_la_obra(obra, al) -> Decimal   # de todos sus pedidos, con fecha hasta `al`
+    en_la_obra_de_su_pedido() -> QuerySet[RenglonDeTransferencia]   # los que cuentan en un
+                                         # pedido, con la obra y la empresa de ese pedido
     saldo_por_pagar(pedido) -> Decimal   # su por pagar (`compras.por_pagar`); negativo: a favor
     admite_pagos(pedido) -> bool         # emitido (con folio) y vigente
     cuenta(obra) -> [Cuenta]             # por pedido emitido: total, pagado y saldo
@@ -48,7 +50,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import Q, Sum
+from django.db.models import Q, QuerySet, Sum
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from compras import pedidos, por_pagar
@@ -211,13 +214,25 @@ def pagado(pedido: Pedido) -> Decimal:
     return pedido.pagos_sin_factura.aggregate(suma=Sum("monto"))["suma"] or CERO
 
 
+def en_la_obra_de_su_pedido() -> QuerySet[RenglonDeTransferencia]:
+    """Los renglones de las transferencias que cuentan en un pedido, anotados con la obra y la
+    empresa de ese pedido (sus pk: `obra_de_su_pedido`, `empresa_de_su_pedido`): el renglón sin
+    factura cuenta en su pedido; el que nombra una factura, en el pedido al que la factura está
+    ligada hoy (la sigue al desligarla y volverla a ligar). Una factura por ligar no tiene
+    pedido: el renglón que la nombra lleva las dos vacías y no cuenta en ninguna obra."""
+    return RenglonDeTransferencia.objects.annotate(
+        obra_de_su_pedido=Coalesce("pedido__obra", "factura__pedido__obra"),
+        empresa_de_su_pedido=Coalesce("pedido__empresa", "factura__pedido__empresa"),
+    )
+
+
 def pagado_en_la_obra(obra, al) -> Decimal:
-    """Lo pagado (con IVA) sin factura a los pedidos de la obra, de transferencias con fecha a más
-    tardar `al`."""
+    """Lo pagado (con IVA) a los pedidos de la obra, de transferencias con fecha a más tardar
+    `al`: cada renglón en la obra de su pedido (`en_la_obra_de_su_pedido`)."""
     return (
-        RenglonDeTransferencia.objects.filter(
-            pedido__obra=obra, transferencia__fecha__lte=al
-        ).aggregate(suma=Sum("monto"))["suma"]
+        en_la_obra_de_su_pedido()
+        .filter(obra_de_su_pedido=obra.pk, transferencia__fecha__lte=al)
+        .aggregate(suma=Sum("monto"))["suma"]
         or CERO
     )
 

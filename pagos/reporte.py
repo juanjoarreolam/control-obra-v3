@@ -10,6 +10,9 @@ obra) o la quincena (del 1 al 15, o del 16 al fin de mes) que contiene `dia` (`c
 su cierre es su último día. Por empresa y obra junta:
 
 - **Lo pagado**: los pagos de pedidos, de estimaciones y del anticipo con fecha en el periodo.
+  Cada renglón de una transferencia cuenta en la obra y la empresa de su pedido: el sin factura,
+  en las del suyo; el que nombra una factura, en las del pedido al que está ligada (una
+  transferencia de dos obras se reparte entre ellas); el de una factura por ligar, en ninguna.
 - **Lo programado**: los documentos de lo por pagar cuya fecha programada vigente (la que puso
   contabilidad o, si no puso ninguna, la de vencimiento) cae en el periodo, con el saldo que
   tenían al cierre; uno sin saldo al cierre no sale.
@@ -39,7 +42,8 @@ from decimal import Decimal
 
 from django.db.models import QuerySet, Sum
 
-from compras.models import Empresa, RenglonDeTransferencia
+from compras import pagos as de_compras
+from compras.models import Empresa
 from cuentas import periodos
 from cuentas.fechas import fecha as escrita
 from obras.models import Obra
@@ -204,17 +208,18 @@ class _Armado:
 def _pagado(
     sus_obras: QuerySet[Obra], periodo: periodos.Periodo, empresa
 ) -> dict[tuple[int, int | None], Decimal]:
-    """Lo pagado con fecha en el periodo, por obra y empresa (sus pk): de los pedidos (sus pagos
-    sin factura, por la fecha de su transferencia) y de los contratos con contratista de esas
-    obras, de la empresa del filtro. Dos consultas."""
+    """Lo pagado con fecha en el periodo, por obra y empresa (sus pk): de los pedidos (cada
+    renglón de una transferencia, por su fecha, en la obra y la empresa de su pedido:
+    `compras.pagos.en_la_obra_de_su_pedido`) y de los contratos con contratista de esas obras, de
+    la empresa del filtro. Dos consultas."""
     de_los_pedidos = filtro.de_la_empresa(
-        RenglonDeTransferencia.objects.filter(
-            pedido__obra__in=sus_obras,
+        de_compras.en_la_obra_de_su_pedido().filter(
+            obra_de_su_pedido__in=sus_obras,
             transferencia__fecha__gte=periodo.inicio,
             transferencia__fecha__lte=periodo.fin,
         ),
-        empresa,
-        "pedido__empresa",
+        empresa.pk if isinstance(empresa, Empresa) else empresa,  # la anotación lleva el pk
+        "empresa_de_su_pedido",
     )
     de_los_contratos = filtro.de_la_empresa(
         PagoDelContrato.objects.filter(
@@ -224,12 +229,15 @@ def _pagado(
         "contrato__empresa",
     )
     pagado: dict[tuple[int, int | None], Decimal] = {}
-    for pagos, de in ((de_los_pedidos, "pedido"), (de_los_contratos, "contrato")):
+    for pagos, obra, empresa_de in (
+        (de_los_pedidos, "obra_de_su_pedido", "empresa_de_su_pedido"),
+        (de_los_contratos, "contrato__obra", "contrato__empresa"),
+    ):
         for obra_pk, empresa_pk, suma in (
-            pagos.values(f"{de}__obra", f"{de}__empresa")
+            pagos.values(obra, empresa_de)
             .annotate(suma=Sum("monto"))
             .order_by()
-            .values_list(f"{de}__obra", f"{de}__empresa", "suma")
+            .values_list(obra, empresa_de, "suma")
         ):
             pagado[(obra_pk, empresa_pk)] = pagado.get((obra_pk, empresa_pk), CERO) + suma
     return pagado
