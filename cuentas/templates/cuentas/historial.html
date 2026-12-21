@@ -18,7 +18,7 @@
   </div>
 
   {% if pagina %}
-    <div class="tabla tabla--bitacora">
+    <div class="tabla tabla--historial-de-cambios">
       <table>
         <thead>
           <tr><th scope="col">Cuándo</th><th scope="col">Quién</th><th scope="col">Cambio</th></tr>
@@ -26,13 +26,13 @@
         <tbody>
           {% for cambio in pagina %}
             <tr data-cambio="{{ cambio.pk }}">
-              <td class="bitacora__cuando"><time datetime="{{ cambio.cuando|date:'c' }}">{{ cambio.cuando|date:"j M Y, H:i" }}</time></td>
-              <td class="bitacora__quien">{{ cambio.quien.username }}</td>
-              <td class="bitacora__cambio">
+              <td class="historial-de-cambios__cuando"><time datetime="{{ cambio.cuando|date:'c' }}">{{ cambio.cuando|date:"j M Y, H:i" }}</time></td>
+              <td class="historial-de-cambios__quien">{{ cambio.quien.username }}</td>
+              <td class="historial-de-cambios__cambio">
                 {% if cambio.titulo %}
                   <p>{{ cambio.titulo }}{% if cambio.listas_por_grupo %}:{% else %}.{% endif %}</p>
                   {% for clave, verbo, grupos in cambio.listas_por_grupo %}
-                    <div class="bitacora__permisos" data-permisos-{{ clave }}>
+                    <div class="historial-de-cambios__permisos" data-permisos-{{ clave }}>
                       <p class="tenue">{{ verbo }}</p>
                       <ul>
                         {% for grupo, acciones in grupos %}
@@ -44,7 +44,7 @@
                 {% else %}
                   {{ cambio.descripcion }}
                   {% if cambio.cifras %}
-                    <ul class="bitacora__cifras" data-cifras-del-cambio>
+                    <ul class="historial-de-cambios__cifras" data-cifras-del-cambio>
                       {% for cifra in cambio.cifras %}<li data-cifra>{{ cifra }}</li>{% endfor %}
                     </ul>
                   {% endif %}
