@@ -510,21 +510,32 @@ lote, sin separar por requisición (spec #745).
   enviar, contando lo que viaja (`compras.campos_por_envio`): el pedido nuevo, con y sin
   JavaScript, que se ponga en 0 el «Total» de algún insumo; «Agregar por insumo», solo sin
   JavaScript (con él solo viajan las celdas llenas), que se marquen menos lotes.
-- Si el total con IVA rebasa el umbral de la obra, el pedido queda **por autorizar**, sin folio, y
-  avisa a quienes pueden autorizar que rebasa el umbral, sin montos ni el motivo. Quien lo crea
+- Al crearlo, el pedido se mide contra el umbral de la obra (`compras.umbral`, ADR 0036): cuenta
+  su **valor para el umbral** (lo mayor entre lo pedido con IVA de 16 % por renglón, sin restar el
+  ajuste de IVA, y su total) más el de los demás pedidos de la obra al mismo proveedor, de
+  cualquier empresa, por autorizar, emitidos (también los ya autorizados) o cerrados, creados hoy o
+  en los 6 días anteriores en la hora de la app, por lo que sigue pedido de cada uno. Si rebasa, el
+  pedido queda **por autorizar**, sin folio, y avisa a quienes pueden autorizar que rebasa el
+  umbral (y si es junto con otros pedidos recientes a ese proveedor), sin montos ni el motivo;
+  igual al umbral se emite. Para medirlo, crear toma la obra al final (enmienda del ADR 0010): dos
+  pedidos a la vez en la obra se forman en fila y el segundo suma al primero. La medida queda fija
+  en el pedido (lo suyo, lo de los recientes y cuáles fueron): no se reevalúa. Quien lo crea
   escribe por qué (spec #2): sin motivo no se crea, y bajo el umbral no se guarda. A quien ve
-  costos el formulario se lo pide antes de enviar: junto al motivo sale el aviso de que el total
-  rebasa el umbral, que `static/js/total-del-pedido.js` sigue con el total en vivo y que vuelve
-  obligatorio el motivo. Dirección lo autoriza (se emite con el siguiente folio de la empresa y
+  costos el formulario se lo pide antes de enviar: junto al motivo sale el aviso de que rebasa el
+  umbral, que `static/js/total-del-pedido.js` sigue en vivo con las dos sumas (la real y la del
+  umbral) más lo de los pedidos recientes, y que vuelve obligatorio el motivo; dice con qué cuenta
+  si no es el total y cuánto viene de otros pedidos. Quien no ve costos lo sabe al enviar. Dirección lo autoriza (se emite con el siguiente folio de la empresa y
   queda en el historial de cambios) o lo rechaza con motivo, viendo las demás cotizaciones de cada
   insumo («Opus vigente»: contra el costo de hoy). En su sección de autorización
-  (`compras.autorizacion_del_pedido`) lee el motivo, cuánto rebasa el umbral y, solo como
+  (`compras.autorizacion_del_pedido`) lee el motivo, cuánto rebasa el umbral con lo que contó el
+  pedido y lo de los pedidos sumados (con su folio y su estado de hoy; sin ver costos, sin cifras)
+  y, si el pedido contó otra cifra que su total, cuál y por qué, y, solo como
   información, las señales: el precio sobre el costo de Opus congelado en el pedido, con el
   porcentaje y la diferencia por unidad, la cotización vencida (con la vigencia que tenía al crear
   el pedido o, si no guardó ninguna, la que diga hoy; corregir una cotización ya usada queda en el
   historial) y el excedente del pedido de cada insumo, con su cantidad y su motivo; sin ver costos, el motivo y las señales sin montos (la
-  cantidad del excedente no es un monto: sale igual). El excedente no manda a autorizar: el total,
-  con él, se compara con el umbral. El motivo se conserva al autorizar, rechazar o cancelar, junto
+  cantidad del excedente no es un monto: sale igual). El excedente no manda a autorizar: el valor
+  para el umbral, con él, se compara con el umbral. El motivo se conserva al autorizar, rechazar o cancelar, junto
   al del rechazo, la cancelación o el cierre (`Pedido.rotulo_del_motivo`). Nadie autoriza lo que
   creó, salvo dirección.
 - Cada renglón de un insumo guarda al crear el pedido el **costo de Opus** de su insumo en la
@@ -537,8 +548,8 @@ lote, sin separar por requisición (spec #745).
   su signo, junto al total con IVA de la barra de envío, que lo suma en vivo; vacío vale cero. Se
   suma al IVA que dan los renglones para que el del pedido sea el que cobra el proveedor; se
   rechaza si deja ese IVA bajo cero o si el pedido no lleva IVA, y queda fijo al crearlo. El total
-  con el ajuste es el del pedido: el que se juzga contra el umbral, el que se paga y el que se
-  compara con la factura. Cuando algo vuelve a quedar por pedir, el ajuste baja en proporción al
+  con el ajuste es el del pedido: el que se paga y el que se compara con la factura. Contra el
+  umbral no resta: ahí el IVA cuenta a 16 % y sin el ajuste (el valor para el umbral). Cuando algo vuelve a quedar por pedir, el ajuste baja en proporción al
   IVA calculado de lo que sigue pedido (`Pedido.ajuste_de_iva_para`). El PDF dice el IVA ya
   ajustado, sin renglón aparte, y la pantalla del pedido lo dice junto al IVA a quien ve costos.
 - Cancelar (con motivo, mientras no tenga recepciones) o rechazar regresa lo pedido a por pedir,
@@ -569,13 +580,24 @@ lote, sin separar por requisición (spec #745).
 Contabilidad (o quien tenga «Registrar pagos» en la obra) registra los **pagos** de un pedido
 emitido en su página de pagos (`compras:pagos_del_pedido`, ligada desde el pedido y desde
 **Pagos**, de General; `compras.pagos`): fecha (hoy o antes), monto con IVA, referencia y,
-opcional, el folio de la factura. Se paga en parcialidades y antes de recibir, sin pasarse del
-saldo; sin validación de CFDI.
+opcional, el folio de la factura. Se paga en parcialidades y antes de recibir, sin pasarse de lo
+que se puede pagar ya; sin validación de CFDI.
 
 - El **saldo por pagar** no se guarda: es lo por pagar del pedido (`compras.por_pagar`): lo que
   cobran sus facturas más lo por facturar, menos lo pagado. Si ya se había pagado más, el saldo
   queda **a favor**. De lo por facturar, cada factura resta lo que consume del pedido: su importe
   con IVA o, si es más, su total más lo retenido.
+- **Lo facturado de más** (`compras.facturado_de_mas`): si lo facturado del pedido rebasa el umbral
+  de hoy de su obra y lo que sigue pedido, lo que sus facturas cobran por encima de lo pedido
+  espera a quien autoriza pedidos en la obra, sin ser quien creó el pedido ni quien ligó sus
+  facturas (dirección sí). Lo pedido se paga; el saldo se sigue viendo completo, y la página de
+  pagos dice, bajo él, cuánto se puede pagar ya y cuánto espera autorización. Lo que se puede
+  pagar ya es el tope del pago y lo que se propone; si es cero, el formulario abre sin monto y lo
+  dice. El pedido lleva la sección «Facturado de más por autorizar» con las facturas que esperan
+  (los montos, solo a quien ve costos) y el botón «Autorizar lo facturado de más» a quien puede;
+  sale también en sus pendientes, y al ligar lo que deja algo en espera les llega un aviso sin
+  montos. Al autorizar, cada factura guarda su parte de más de ese momento: lo que llegue después
+  vuelve a esperar, y desligarla lo borra. No hay rechazo: la salida es desligar la factura.
 - Los pagos de un pedido los ven quienes tienen «Ver pagos» o «Registrar pagos» en la obra; los
   montos, solo quien puede ver costos. Su miga vuelve a **Pagos** con la obra elegida, solo a quien
   abre Pagos ahí: `compras` no conoce esa app, así que la vista le pide la liga a
@@ -1189,7 +1211,8 @@ el del contrato.
   sale solo a quien lo abre en la obra (`compras.pagos.liga_a_pagos`).
 - **Lo por pagar** de la bandeja es uno por obra con pedidos, estimaciones y anticipos con saldo,
   y su suma, para quien registra pagos y además ve costos en la obra; lleva a Pagos con esa obra
-  elegida.
+  elegida. De un pedido cuenta solo lo que se puede pagar ya: el que espera completo la
+  autorización de lo facturado de más no sale ahí.
 - **Por pagar a contratistas** (**General → Por pagar a contratistas**) es el PDF de una semana de
   lunes a domingo, la misma para todas las obras, que se le manda a recursos humanos: por obra, las
   estimaciones autorizadas en la semana (hora de Ciudad de México) que siguen con saldo y, aparte,
@@ -1206,6 +1229,10 @@ el del contrato.
 usuario tiene «Ver pagos» o «Registrar pagos» y además ve costos, con los filtros de empresa y de
 obra: cada factura con saldo y lo por facturar de cada pedido, cada estimación de subcontrato
 autorizada con saldo y cada anticipo al contratista que cuenta con saldo, y aparte lo a favor.
+Los renglones de un pedido con facturado de más en espera conservan su lugar, su color, sus fechas
+y su saldo, llevan la marca «Del pedido, $Y espera autorización» y proponen lo que se puede pagar
+ya; el filtro de empresa sigue ofreciendo la empresa aunque todo su saldo espere. El reporte y el
+pasivo al cierre de un día muestran todo lo que se debía.
 
 - **Días de crédito.** Los de un pedido se fijan al crearlo: los menores de las cotizaciones de
   sus renglones, o cero (de contado) si un renglón es de contado, no tiene cotización o la suya no

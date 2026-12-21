@@ -14,6 +14,9 @@
     validar(fecha, monto, referencia)    # lo que todo pago lleva (también los de contratos)
     rebasa_el_saldo(que, saldo, *, ve_costos, femenino=False) -> str  # el rechazo del pago que
                                          # pasa del saldo (también el de contratos)
+    lo_que_se_puede_pagar(pedido) -> PorPagar  # lo que lee `registrar`, con lo pagable
+    rebasa_lo_pagable(que, lectura, *, ve_costos) -> str  # el del pago que pasa de lo que se
+                                         # puede pagar ya, con lo facturado de más en espera
     monto_propuesto(saldo, *, ve_costos) -> Decimal | None  # con qué monto se abre el registro
                                          # (también el de contratos)
     LIGA_A_PAGOS["Pagos"] = fuente       # fuente(usuario, obra) -> url | None: Pagos, de
@@ -22,7 +25,9 @@
                                          # registrar un pago (también la de un contrato)
 
 El saldo por pagar no se guarda: es lo por pagar del pedido (`compras.por_pagar`), lo que cobran
-sus facturas más lo por facturar, menos lo pagado, y es el tope de un pago (ADR 0029). Lo pagado
+sus facturas más lo por facturar, menos lo pagado (ADR 0029). El tope de un pago es lo que se
+puede pagar ya: el saldo menos lo facturado de más que espera autorización
+(`compras.facturado_de_mas`); lo que se debe se sigue viendo completo. Lo pagado
 de más queda a favor. Un pedido cancelado regresa todo y desliga sus facturas: ya no se debe, y lo
 pagado queda a favor. Sin validación de CFDI.
 
@@ -85,6 +90,16 @@ class Cuenta:
         (a favor)."""
         return self.lo_por_pagar.saldo
 
+    @property
+    def en_espera(self) -> Decimal:
+        """Lo facturado de más que espera autorización (`compras.facturado_de_mas`)."""
+        return self.lo_por_pagar.en_espera
+
+    @property
+    def pagable(self) -> Decimal:
+        """Lo que se puede pagar ya: el saldo menos lo que espera autorización."""
+        return self.lo_por_pagar.pagable
+
 
 # Por título de la liga: `fuente(usuario, obra) -> url`, o `None` si ese usuario no abre Pagos
 # en la obra. `compras` no conoce a las apps de arriba: `pagos` registra aquí la suya.
@@ -124,6 +139,27 @@ def rebasa_el_saldo(que: str, saldo: Decimal, *, ve_costos: bool, femenino: bool
     return f"El pago rebasa el saldo por pagar {del_} {que}{cuanto}."
 
 
+def lo_que_se_puede_pagar(pedido: Pedido) -> por_pagar.PorPagar:
+    """Lo por pagar del pedido, con lo que se puede pagar ya (`PorPagar.pagable`): lo que lee
+    `registrar` con el pedido ya bloqueado."""
+    return por_pagar.de(pedido)
+
+
+def rebasa_lo_pagable(que: str, lectura: por_pagar.PorPagar, *, ve_costos: bool) -> str:
+    """El rechazo del pago que pasa de lo que se puede pagar ya de un pedido con lo facturado de
+    más en espera de autorización (`compras.facturado_de_mas`): cuánto se puede pagar ya y
+    cuánto espera; sin ver costos, lo mismo sin cifras."""
+    if not ve_costos:
+        return (
+            f"El pago rebasa lo que se puede pagar ya del {que}: parte de lo facturado espera "
+            "autorización."
+        )
+    return (
+        f"El pago rebasa lo que se puede pagar ya del {que}: {pesos(max(lectura.pagable, CERO))}; "
+        f"{pesos(lectura.en_espera)} espera autorización."
+    )
+
+
 @transaction.atomic
 def registrar(
     quien,
@@ -136,7 +172,8 @@ def registrar(
     token=None,
 ) -> Pago:
     """Contabilidad (o quien tenga `REGISTRAR_PAGOS` en la obra) registra un pago (con IVA) del
-    pedido, sin pasarse de su saldo por pagar (`saldo_por_pagar`). La fecha es la del pago: hoy o
+    pedido, sin pasarse de lo que se puede pagar ya (`por_pagar.PorPagar.pagable`: su saldo por
+    pagar menos lo facturado de más que espera autorización). La fecha es la del pago: hoy o
     antes.
 
     Bloquea solo el pedido (`pedidos.bloquear`), no la obra: dos pagos del mismo pedido se
@@ -156,13 +193,12 @@ def registrar(
         raise PagoRechazado(
             f"El {pedido} no se puede pagar: está {pedido.get_estado_display().lower()}."
         )
-    saldo = saldo_por_pagar(pedido)
-    if monto > saldo:
-        raise PagoRechazado(
-            rebasa_el_saldo(
-                str(pedido), saldo, ve_costos=puede(quien, Accion.VER_COSTOS, pedido.obra)
-            )
-        )
+    lectura = lo_que_se_puede_pagar(pedido)
+    if monto > lectura.pagable:
+        ve_costos = puede(quien, Accion.VER_COSTOS, pedido.obra)
+        if lectura.en_espera:
+            raise PagoRechazado(rebasa_lo_pagable(str(pedido), lectura, ve_costos=ve_costos))
+        raise PagoRechazado(rebasa_el_saldo(str(pedido), lectura.saldo, ve_costos=ve_costos))
     return Pago.objects.create(
         pedido=pedido,
         fecha=fecha,

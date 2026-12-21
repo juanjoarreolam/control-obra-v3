@@ -311,13 +311,19 @@ def test_direccion_ve_el_motivo_cuanto_rebasa_y_el_precio_sobre_opus(client, g, 
     assert reverse("compras:autorizar_pedido", args=[pedido.pk]) in seccion
 
 
-def test_lo_que_rebasa_cuenta_el_ajuste_de_iva(client, g, cemex, robledo):
+def test_lo_que_rebasa_no_resta_el_ajuste_de_iva(client, g, cemex, robledo):
+    """El umbral cuenta el IVA a 16 % sin restar el ajuste (ADR 0036): el total baja a $57,987.66,
+    pero para el umbral cuenta $58,000.00, y la sección lo dice."""
     pedido = _de_58_mil(g, cemex, robledo, ajuste_de_iva=D("-12.34"))
     assert pedido.total == D("57987.66")
 
     seccion = _autorizacion(client, g.direccion, pedido)
 
-    assert "rebasa por $7,987.66" in elemento(seccion, "[data-rebasa]")
+    assert "rebasa por $8,000.00" in elemento(seccion, "[data-rebasa]")
+    assert texto(elemento(seccion, "[data-valor-del-umbral]")) == (
+        "Total del pedido $57,987.66; para el umbral cuenta $58,000.00, con IVA de 16 % y sin "
+        "restar ajustes."
+    )
 
 
 def test_si_el_umbral_sube_despues_ya_no_lo_rebasa(client, g, cemex, robledo):

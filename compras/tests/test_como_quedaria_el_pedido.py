@@ -507,6 +507,10 @@ def test_la_forma_por_lotes_con_10_y_con_60_candidatas_hace_las_mismas_consultas
 
 def test_la_forma_por_lotes_con_1_y_con_30_pedidos_hace_las_mismas_consultas(d):
     candidatas = _candidatas(d, 3)
+    # Los 29 al mismo proveedor se miden juntos contra el umbral (ADR 0036): se sube para que se
+    # emitan al crearse.
+    d.sur.obra.umbral_de_autorizacion = D("1000000.00")
+    d.sur.obra.save()
     otros = [_pedido(d.sur, d.proveedor, d.ejemplar, "1000.00") for _ in range(29)]
     ligadas = _subir(d.admin, *(_bv(4000 + i, "100.00", "16.00") for i in range(29)))
     for pedido, ligada in zip(otros, ligadas, strict=True):
