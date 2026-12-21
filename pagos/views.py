@@ -44,8 +44,16 @@ Y la de registrar un pago a un proveedor:
                       transferencia: los documentos que nombra la dirección (`?documento=`) llegan
                       marcados y, a quien ve costos, con su saldo propuesto. La abre quien registra
                       pagos en alguna obra, vea costos o no (`acceso.REGISTRAR_PAGO`): 403 si en
-                      ninguna; 404 si la empresa o el proveedor no existen. Todavía no envía: solo
-                      responde a GET
+                      ninguna, también al enviar; 404 si la empresa o el proveedor no existen.
+                      Enviado, registra la transferencia (`compras.pagos.registrar_transferencia`)
+                      y lleva a lo por pagar (a quien no abre Pagos, a la misma pantalla) con la
+                      referencia, el monto y cuántos renglones aplicó; un rechazo va junto al
+                      renglón de su documento, o arriba si ya no está en la lista
+
+El registro de un pago se registra una sola vez (ADR 0032): su formulario lleva el token del
+registro común y es el de esa empresa a ese proveedor (`compras.pagos.formulario_de_registrar`).
+Su segundo envío no registra otro pago y lleva a donde lleva un registro, con el mensaje
+(`compras.pagos.OTRO_PAGO`).
 
 Y la de las fechas de un documento de lo por pagar, a la que liga su renglón:
 
@@ -62,8 +70,9 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_POST
 
+from compras import pagos as de_compras_pagos
 from compras.models import (
     Comprobante,
     Empresa,
@@ -72,9 +81,11 @@ from compras.models import (
     Proveedor,
     SituacionDeLaFactura,
     TipoDeComprobante,
+    Transferencia,
 )
 from cuentas import doble_envio, enviados
 from cuentas.fechas import fecha as escrita
+from cuentas.pesos import pesos
 from obras.models import Obra
 from pagos import acceso, excel, filtro
 from pagos import fechas as de_las_fechas
@@ -355,24 +366,115 @@ def _lista(obra) -> str:
     return f"{reverse('pagos:gastos_indirectos')}?obra={obra.pk}"
 
 
-@require_GET
 def registrar_pago(request, empresa_pk: int, proveedor_pk: int):
-    acceso.REGISTRAR_PAGO.exigir_en_alguna(request.user)
+    """Al llegar un envío, después del permiso (registrar pagos en alguna obra) y antes de validar
+    nada más, pregunta si su formulario (el de esa empresa a ese proveedor) ya se envió; si sí, lo
+    dice y lleva a donde lleva un registro. Antes de pintar un rechazo vuelve a preguntar: el
+    primer envío pudo terminar mientras tanto, y un rechazo nunca le gana al mensaje."""
+    envia = request.method == "POST"
+    acceso.REGISTRAR_PAGO.exigir_en_alguna(request.user, envia=envia)
     empresa = get_object_or_404(Empresa, pk=empresa_pk)
     proveedor = get_object_or_404(Proveedor, pk=proveedor_pk)
-    lectura = de_registrar.de(request.user, empresa, proveedor, request.GET.getlist("documento"))
+    formulario = de_compras_pagos.formulario_de_registrar(empresa, proveedor)
+    respuesta = _preguntar_por_el_pago(request, formulario) if envia else None
+    if isinstance(respuesta, doble_envio.YaSeEnvio):
+        return _ya_se_registro(request)
+    marcados = (request.POST if envia else request.GET).getlist("documento")
+    lectura = de_registrar.de(request.user, empresa, proveedor, marcados)
+    form = FormularioDePago(
+        request.POST if envia else None, documentos=lectura.documentos, hoy=timezone.localdate()
+    )
+    if envia:
+        try:
+            hecha = _registrar_el_pago(request, form, respuesta, empresa, proveedor)
+        except doble_envio.YaSeEnvio:
+            return _ya_se_registro(request)
+        if hecha is not None:
+            return redirect(_despues_de_registrar(request))
+        # No registró: antes del rechazo, otra vez la pregunta.
+        if isinstance(_preguntar_por_el_pago(request, formulario), doble_envio.YaSeEnvio):
+            return _ya_se_registro(request)
     return render(
         request,
         "pagos/registrar_pago.html",
         {
             "lectura": lectura,
-            "form": FormularioDePago(documentos=lectura.documentos, hoy=timezone.localdate()),
+            "form": form,
+            "suma": form.suma(),
             # Las migas vuelven a lo por pagar a quien lo abre; Pagos exige ver costos.
             "lo_por_pagar": reverse("pagos:lo_por_pagar")
             if acceso.PAGOS.abre_en_alguna(request.user)
             else None,
         },
     )
+
+
+def _registrar_el_pago(request, form, respuesta, empresa, proveedor) -> Transferencia | None:
+    """Registra la transferencia que envía el formulario (`compras.pagos.registrar_transferencia`)
+    y lo dice: la registrada, o None si el token es de otro formulario (`respuesta`, lo que
+    contestó la pregunta), si algún documento marcado ya no está en la app, o si el formulario o
+    el registro la rechazan (y entonces el formulario dice por qué, junto al renglón del documento
+    si está en la lista). `doble_envio.YaSeEnvio` si otro envío del mismo formulario terminó
+    mientras tanto."""
+    if isinstance(respuesta, doble_envio.Caduco):
+        form.add_error(None, str(respuesta))
+        return None
+    if not form.is_valid():
+        return None
+    renglones = form.renglones()
+    documentos = de_registrar.documentos(clave for clave, _ in renglones)
+    if any(clave not in documentos for clave, _ in renglones):
+        form.add_error(None, "Un documento que marcaste ya no está en la app: vuelve a abrirla.")
+        return None
+    datos = form.cleaned_data
+    try:
+        hecha = de_compras_pagos.registrar_transferencia(
+            request.user,
+            empresa,
+            proveedor,
+            fecha=datos["fecha"],
+            referencia=datos["referencia"],
+            monto=datos["monto"],
+            renglones=[(documentos[clave], monto) for clave, monto in renglones],
+            token=datos["token"],
+        )
+    except doble_envio.Caduco as caduco:
+        form.add_error(None, str(caduco))
+        return None
+    except de_compras_pagos.RenglonRechazado as rechazo:
+        form.rechazar(de_registrar.clave(rechazo.documento), str(rechazo))
+        return None
+    except de_compras_pagos.PagoRechazado as rechazo:
+        form.add_error(None, str(rechazo))
+        return None
+    cuantos = len(renglones)
+    messages.success(
+        request,
+        f"Pago «{hecha.referencia}» de {pesos(hecha.monto)} registrado, con {cuantos} "
+        f"{'renglón' if cuantos == 1 else 'renglones'}.",
+    )
+    return hecha
+
+
+def _preguntar_por_el_pago(request, formulario: doble_envio.Formulario):
+    """Lo que el registro común contesta del token que llegó en el envío de «Registrar pago»
+    (`doble_envio.preguntar`)."""
+    return doble_envio.preguntar(request.POST.get("token"), formulario)
+
+
+def _ya_se_registro(request):
+    """El segundo envío de «Registrar pago»: el mensaje, informativo, y a donde lleva un
+    registro."""
+    doble_envio.informar(request, de_compras_pagos.OTRO_PAGO)
+    return redirect(_despues_de_registrar(request))
+
+
+def _despues_de_registrar(request) -> str:
+    """A donde lleva un registro: lo por pagar, a quien abre Pagos (exige ver costos); a quien no,
+    la misma pantalla, para registrar otro."""
+    if acceso.PAGOS.abre_en_alguna(request.user):
+        return reverse("pagos:lo_por_pagar")
+    return request.path
 
 
 def fechas(request, tipo: str, pk: int):

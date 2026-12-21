@@ -74,6 +74,8 @@ sustituida (`cuadre.ya_no_cuenta`) sigue donde estaba, pero no cuenta en el cuad
                                                 # `NoSeLigoNinguna`, con el motivo de cada una
     huella(cuadre) -> str                       # lo que se leyó de las cifras del pedido al pintar
     formulario_de_ligar(pedido) -> doble_envio.Formulario  # el de ligar de la barra
+    bloquear_varias(pks) -> [Comprobante]       # las de `pks`, con su candado, en una sola
+                                                # consulta y por pk (ADR 0010)
     marcar(quien, factura)                      # «no es de pedido», sin motivo
     regresar(quien, factura)                    # una marcada, a por ligar
     desligar(quien, factura, pedido)            # una ligada a `pedido`, a por ligar
@@ -880,7 +882,7 @@ def ligar_varias(
         raise FacturaRechazada(MARCA_LAS_FACTURAS)
     _tomar_el_pedido(quien, pedido, token)
     cifras_cambiaron = huella(cuadre.de(pedido)) != huella_vista
-    tomadas = _bloquear_varias(pks)
+    tomadas = bloquear_varias(pks)
     que_ve = set(
         bandeja.visibles(quien).filter(pk__in=[f.pk for f in tomadas]).values_list("pk", flat=True)
     )
@@ -963,12 +965,13 @@ def formulario_de_ligar(pedido: Pedido) -> doble_envio.Formulario:
     return doble_envio.Formulario(LIGAR_FACTURAS, pedido.pk)
 
 
-def _bloquear_varias(pks: list[int]) -> list[Comprobante]:
+def bloquear_varias(pks: list[int]) -> list[Comprobante]:
     """Las facturas de `pks` que siguen en la app, con su candado, en una sola consulta y en el
-    orden de su pk: solo sus filas (ADR 0010). La que salió de la app mientras se esperaba su
-    candado ya no viene. Su pedido y su obra se leen después, ya con el candado: con la fila que
-    otro acaba de ligar, un `select_related` en la consulta del candado traería el pedido de
-    antes (ninguno)."""
+    orden de su pk: solo sus filas (ADR 0010). La toman `ligar_varias` y registrar un pago a un
+    proveedor (`compras.pagos.registrar_transferencia`), después del pedido o los pedidos. La que
+    salió de la app mientras se esperaba su candado ya no viene. Su pedido y su obra se leen
+    después, ya con el candado: con la fila que otro acaba de ligar, un `select_related` en la
+    consulta del candado traería el pedido de antes (ninguno)."""
     tomadas = list(
         Comprobante.objects.select_for_update(of=("self",)).filter(pk__in=pks).order_by("pk")
     )
