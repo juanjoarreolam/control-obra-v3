@@ -844,14 +844,16 @@ cuadre. El pedido elegido lo abre quien abre la bandeja y el pedido en su obra
 un SKU. Muestra el pedido con su falta por facturar y cómo queda contra lo recibido, lo que tiene
 el pedido (cada línea con lo que le trajeron sus ligadas, `compras/lo_que_tiene_el_pedido.py`), sus
 facturas por ligar (`facturas.candidatas`) en una sola lista
-(`facturas.en_el_orden_del_pedido`: primero las que se parecen a alguna línea, por los pesos que
-emparejan y, a quien ve costos, por lo cerca de cero que dejan la falta por facturar; luego las que
-no; al final las de otra moneda, por antigüedad) y sus ligadas (también las que ya no cuentan),
+(`facturas.en_el_orden_del_pedido`: primero las que se parecen a alguna línea, luego las que no y
+al final las de otra moneda, por antigüedad; a quien ve costos, las dos primeras van antes por los
+pesos que emparejan y por lo cerca de cero que dejan la falta por facturar, y a quien no, solo por
+antigüedad) y sus ligadas (también las que ya no cuentan),
 cada una con **Desligar** y el aviso, con cifras, de cómo quedaría lo pagado
 (`facturas.al_desligar`). Al marcar sale la barra: se suma lo que las marcadas consumen del
 pedido, como en lo facturado del cuadre (`compras/lo_marcado.py`), y, desplegada, se comparan
 juntas línea por línea (`compras/comparacion_por_linea.py`, en los pares que arma
-`compras/tabla_de_la_comparacion.py`); a una línea sin SKU se le ofrece «Tomar …
+`compras/tabla_de_la_comparacion.py`; a quien no ve costos, solo por SKU y por cantidad, y lo que
+no encuentra pareja dice «sin pareja por SKU ni cantidad», ADR 0034); a una línea sin SKU se le ofrece «Tomar …
 como SKU» con el número de identificación de un concepto (`compras/tomar_el_sku.py`). Las
 marcadas se ligan de un golpe, todas o ninguna (`facturas.ligar_varias`), con la huella de las
 cifras que se leyeron al pintar: si cambiaron, o si alguna ya no se liga, se rechaza y la pestaña

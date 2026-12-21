@@ -399,8 +399,8 @@ def test_la_comparacion_por_linea_no_cuenta_juntas_a_la_sustituta_y_a_la_que_sus
     s = _por_ligar(c, "S-1", "2000.00", sustituye=("A-1",))
     otra = _por_ligar(c, "A-9", "580.00")  # control: no sustituye a nadie
 
-    con_s = comparacion_por_linea.de(c.pedidos["COD-7"], [s])
-    con_otra = comparacion_por_linea.de(c.pedidos["COD-7"], [otra])
+    con_s = comparacion_por_linea.de(c.pedidos["COD-7"], [s], ve_costos=True)
+    con_otra = comparacion_por_linea.de(c.pedidos["COD-7"], [otra], ve_costos=True)
 
     assert [f.factura for f in con_s.ligadas] == []
     assert [f.factura for f in con_otra.ligadas] == [c.facturas["A-1"]]
