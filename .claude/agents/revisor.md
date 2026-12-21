@@ -15,7 +15,7 @@ El brief te da tu identificador (`<id>`: `standards`, `spec` o `ambos`, con un n
 1. `git fetch origin` y `git switch -c rev-<nombre> origin/<rama>`; `git log --oneline -1` muestra la punta que dice el brief. Si en lugar de una rama el brief da un commit (una revisión de cierre), `git switch -c rev-<nombre> <commit>` sin fetch.
 2. Copia el `.env` del checkout principal a la raíz de tu worktree (está en `.gitignore`).
 3. Tus pruebas van con tu base y sin `.pyc`: `POSTGRES_DB=co_revisor_<nombre> PYTHONDONTWRITEBYTECODE=1 uv run python -m pytest …` (como módulo: Windows bloquea el `pytest.exe` del `.venv`), con `--create-db` la primera vez. Los otros revisores corren al mismo tiempo: sin `-n` y sin la suite completa; las de navegador, solo si una mutación lo pide.
-4. Tus scripts y tu informe completo (`informe.md`) van en la carpeta del brief. Para leer código usa `codegraph_explore` con `projectPath` = la raíz del checkout principal.
+4. Tus scripts y tu informe completo (`informe.md`) van en la carpeta del brief. Para leer código usa `codegraph_explore` con `projectPath` = la raíz del checkout principal, nombrando en la consulta archivos o funciones (`compras/pagos.py saldo_por_pagar`): una frase puede traer otros archivos. Ese índice refleja la rama del checkout principal (casi siempre `main`), no la que revisas: sirve para lo que el diff no toca. Lo que el diff cambió (`git diff --name-only origin/main...HEAD`) léelo en tu worktree; ahí busca también, con Grep, las plantillas (`.html`), que no están en el índice, y los llamadores que la rama agregó.
 
 ## Una porción
 
