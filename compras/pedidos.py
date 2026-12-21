@@ -571,7 +571,9 @@ def bloquear_varios(pks) -> list[Pedido]:
     orden, se forman en fila sin interbloquearse. Lo de sus llaves se lee después del candado y no
     con un `select_related` en la consulta que bloquea (ver `facturas.bloquear_varias`)."""
     tomados = list(
-        Pedido.objects.select_for_update(of=("self",)).filter(pk__in=list(pks)).order_by("pk")
+        Pedido.objects.select_for_update(of=("self",))
+        .filter(pk__in=sorted(set(pks)))
+        .order_by("pk")
     )
     prefetch_related_objects(tomados, "obra", "empresa", "proveedor", "renglones")
     return tomados
