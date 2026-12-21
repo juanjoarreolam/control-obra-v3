@@ -3,7 +3,7 @@
 Las ve quien tiene «ver contratos con contratistas» y «ver costos» (una estimación es toda
 montos; `pantallas.ve_la_estimacion` es el único punto que decide quién ve una enviada). Captura
 y envía el borrador quien además tiene «editar». Autoriza o rechaza quien tiene «autorizar»,
-salvo la que envió (dirección sí) (ADR 0002 y 0004).
+salvo la que llenó o envió (dirección sí) (ADR 0002 y 0004).
 
     estimaciones  -> las del contrato, la más nueva primero, y la liga a su borrador
     borrador      -> renglones por lote (sin lotes, por etiqueta) con sus subtotales, carátula,
@@ -20,8 +20,6 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from cuentas import enviados
-from cuentas.acciones import Accion
-from cuentas.permisos import tiene
 from subcontratos import estimaciones, pagos, pantallas, vista_de_la_estimacion
 from subcontratos.forms import (
     NEGATIVO,
@@ -269,13 +267,9 @@ def estimacion(request, pk):
         "estimacion": elegida,
         "contenido": (contenido := estimaciones.de(elegida)),
         "agrupada": _agrupada(request, contrato, contenido),
-        "autoriza": (autoriza := estimaciones.autorizable(request.user, elegida)),
+        "autoriza": estimaciones.autorizable(request.user, elegida),
         # Tiene el permiso, pero la llenó o la envió: la pantalla le dice por qué no.
-        "es_su_autor": (
-            elegida.estado == EstadoDeEstimacion.POR_AUTORIZAR
-            and not autoriza
-            and tiene(request.user, Accion.AUTORIZAR_SUBCONTRATOS, contrato.obra)
-        ),
+        "es_su_autor": estimaciones.no_autoriza_por_autor(request.user, elegida),
         # Quien ve la estimación ve sus montos: sus pagos, con monto.
         "pagos": pagos.de_la_estimacion(elegida) if autorizada else None,
         "saldo": pagos.saldo_por_pagar(contrato, elegida) if autorizada else None,

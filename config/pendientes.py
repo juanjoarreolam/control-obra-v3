@@ -66,8 +66,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
-from functools import cached_property, reduce
-from operator import or_
+from functools import cached_property
 
 from django.db.models import (
     Count,
@@ -81,7 +80,7 @@ from django.db.models import (
 )
 from django.urls import reverse
 
-from almacen import unidades
+from almacen import conteos, unidades
 from almacen.acceso import ADMINISTRAN_UNIDADES, conteos_que_captura
 from almacen.cifras import cifra, exacta
 from almacen.models import (
@@ -121,6 +120,7 @@ from obras.models import Obra
 from pagos import acceso as de_pagos
 from presupuesto.models import Insumo
 from subcontratos import contratos as contratos_con_contratista
+from subcontratos import estimaciones as estimaciones_de_subcontrato
 from subcontratos import pagos as pagos_de_contratos
 from subcontratos import pantallas as de_subcontratos
 from subcontratos.models import (
@@ -186,6 +186,10 @@ class _Quien:
         self._obras = {}
         self._abre = {}
         self._vale = {}
+        # Lo facturado de más que le toca autorizar, por pk del pedido: su fuente lo lee para
+        # filtrar (`_facturado_de_mas_por_autorizar`) y su armado lo toma de aquí, sin leerlo otra
+        # vez. Un `_Quien` sirve a una sola carga: lo que hay aquí es lo de esa carga.
+        self.de_mas_que_le_toca: dict[int, por_pagar.PorPagar] = {}
 
     def obras(self, accion: Accion) -> QuerySet[Obra]:
         """Las obras donde puede `accion`, sin evaluar: van como subconsulta."""
@@ -246,7 +250,7 @@ def _pedidos_por_autorizar(quien: _Quien, obra) -> QuerySet[Pedido]:
     accion = Accion.AUTORIZAR_PEDIDOS
     por_autorizar = Pedido.objects.filter(estado=EstadoDePedido.POR_AUTORIZAR)
     consulta = _en(quien.donde_puede(accion, por_autorizar), obra)
-    return _sin_lo_propio(quien, accion, consulta, "creado_por")
+    return _sin_lo_propio(quien, accion, consulta, Q(creado_por=quien.usuario.pk))
 
 
 def _armar_pedidos_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
@@ -286,22 +290,25 @@ def _facturado_de_mas_por_autorizar(quien: _Quien, obra) -> QuerySet[Pedido]:
     """Los pedidos con facturado de más que espera autorización (`compras.facturado_de_mas`), en
     las obras donde `quien` autoriza pedidos, sin los que creó o cuyas facturas que cuentan ligó
     (dirección sí): la base marca a los candidatos y la lectura decide
-    (`compras.por_pagar.de_los_que_esperan`)."""
+    (`compras.por_pagar.de_los_que_esperan`). La lectura de cada uno queda en
+    `quien.de_mas_que_le_toca`, para armarlo sin leerla otra vez."""
     consulta = _en(quien.donde_puede(Accion.AUTORIZAR_PEDIDOS, Pedido.objects.all()), obra)
-    lecturas = por_pagar.de_los_que_esperan(consulta.select_related("obra"))
-    suyos = [
-        pk
+    lecturas = por_pagar.de_los_que_esperan(consulta.select_related("obra", "proveedor", "empresa"))
+    suyos = {
+        pk: lectura
         for pk, lectura in lecturas.items()
         if facturado_de_mas.puede_autorizar(quien.usuario, lectura.pedido, lectura)
-    ]
-    return Pedido.objects.filter(pk__in=suyos)
+    }
+    quien.de_mas_que_le_toca = suyos
+    return Pedido.objects.filter(pk__in=list(suyos))
 
 
 def _armar_facturado_de_mas(consulta, quien: _Quien) -> list[Pendiente]:
-    """Uno por pedido: las facturas que esperan y, a quien ve costos, cuánto espera."""
+    """Uno por pedido: las facturas que esperan y, a quien ve costos, cuánto espera. Los pedidos
+    de `consulta` son los que su fuente acaba de leer para `quien`
+    (`_facturado_de_mas_por_autorizar`): se arman con esa lectura, sin hacerla otra vez."""
     pendientes = []
-    pedidos = consulta.select_related("obra", "proveedor", "empresa")
-    for lectura in por_pagar.de_los_que_esperan(pedidos).values():
+    for lectura in quien.de_mas_que_le_toca.values():
         pedido, esperan = lectura.pedido, lectura.esperan
         ve_costos = quien.ve_costos(pedido.obra_id)
         ultima = max(esperan, key=lambda d: d.factura.decidida_en or pedido.creado_en).factura
@@ -473,7 +480,8 @@ def _ajustes_por_autorizar(quien: _Quien, obra) -> QuerySet[Ajuste]:
     accion = Accion.AUTORIZAR_AJUSTES
     sueltos = Ajuste.objects.filter(estado=EstadoDeAjuste.POR_AUTORIZAR, conteo=None)
     consulta = _en(quien.donde_puede(accion, sueltos, "insumo__obra"), obra, "insumo__obra")
-    return _sin_lo_propio(quien, accion, consulta, "solicitado_por", obra="insumo__obra")
+    suyo = Q(solicitado_por=quien.usuario.pk)
+    return _sin_lo_propio(quien, accion, consulta, suyo, obra="insumo__obra")
 
 
 def _armar_ajustes_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
@@ -504,7 +512,7 @@ def _conteos_por_autorizar(quien: _Quien, obra) -> QuerySet[Conteo]:
     accion = Accion.AUTORIZAR_AJUSTES
     enviados = Conteo.objects.filter(estado=EstadoDeConteo.POR_AUTORIZAR)
     consulta = _en(quien.donde_puede(accion, enviados), obra)
-    return _sin_lo_propio(quien, accion, consulta, "creado_por", "enviado_por", intervino=True)
+    return _sin_lo_propio(quien, accion, consulta, conteos.donde_es_autor(quien.usuario))
 
 
 def _armar_conteos_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
@@ -823,7 +831,8 @@ def _contratos_por_autorizar(quien: _Quien, obra) -> QuerySet[ContratoConContrat
     accion = Accion.AUTORIZAR_SUBCONTRATOS
     por_autorizar = ContratoConContratista.objects.filter(estado=EstadoDeContrato.POR_AUTORIZAR)
     consulta = _en(quien.donde_puede(accion, por_autorizar), obra)
-    return _sin_lo_propio(quien, accion, consulta, "creado_por", "enviado_por", intervino=True)
+    suyo = contratos_con_contratista.donde_es_autor(quien.usuario)
+    return _sin_lo_propio(quien, accion, consulta, suyo)
 
 
 _EN_EL_ALCANCE = Q(renglones__partidas__isnull=False, renglones__partidas__quitada_el__isnull=True)
@@ -870,7 +879,8 @@ def _cambios_por_autorizar(quien: _Quien, obra) -> QuerySet[CambioAlContrato]:
     consulta = _en(
         quien.donde_puede(accion, por_autorizar, "contrato__obra"), obra, "contrato__obra"
     )
-    return _sin_lo_propio(quien, accion, consulta, "propuesto_por", obra="contrato__obra")
+    suyo = Q(propuesto_por=quien.usuario.pk)
+    return _sin_lo_propio(quien, accion, consulta, suyo, obra="contrato__obra")
 
 
 def _armar_cambios_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
@@ -908,9 +918,8 @@ def _estimaciones_por_autorizar(quien: _Quien, obra) -> QuerySet[EstimacionDeSub
     # Solo donde se abre: la estimación es toda montos y pide además «ver costos».
     que_abre = quien.donde_abre(de_subcontratos.ESTIMACIONES, por_autorizar, "contrato__obra")
     consulta = _en(quien.donde_puede(accion, que_abre, "contrato__obra"), obra, "contrato__obra")
-    return _sin_lo_propio(
-        quien, accion, consulta, "enviada_por", obra="contrato__obra", intervino=True
-    )
+    suyo = estimaciones_de_subcontrato.donde_es_autor(quien.usuario)
+    return _sin_lo_propio(quien, accion, consulta, suyo, obra="contrato__obra")
 
 
 def _armar_estimaciones_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
@@ -1147,25 +1156,13 @@ def _en(consulta: QuerySet, obra, campo: str = "obra") -> QuerySet:
     return consulta if obra is None else consulta.filter(**{campo: getattr(obra, "pk", obra)})
 
 
-def _sin_lo_propio(
-    quien: _Quien,
-    accion,
-    consulta: QuerySet,
-    *autores: str,
-    obra: str = "obra",
-    intervino: bool = False,
-):
+def _sin_lo_propio(quien: _Quien, accion, consulta: QuerySet, suyo: Q, *, obra: str = "obra"):
     """Nadie autoriza lo que creó, salvo dirección: quita lo del usuario en las obras donde
-    `puede(..., autor=usuario)` se lo niega (una pregunta por obra con algo suyo pendiente). Es
-    suyo si lo es en cualquiera de los campos de `autores` o, con `intervino` (contratos,
-    estimaciones y conteos: nadie autoriza lo que creó, llenó o envió), si está entre quienes
-    intervinieron. Eso va en una subconsulta y no en un join, que repetiría cada fila por cada
-    persona que intervino e inflaría las cuentas que se anotan después."""
+    `puede(..., autor=usuario)` se lo niega (una pregunta por obra con algo suyo pendiente).
+    `suyo` dice de qué filas de `consulta` es autor: el campo de quien lo creó, lo solicitó o lo
+    propuso o, donde también lo es quien lo llenó o lo envió (contratos, estimaciones y conteos),
+    lo que diga su dominio (`donde_es_autor`), el mismo que lo exige al autorizar."""
     usuario = quien.usuario
-    suyo = reduce(or_, (Q(**{campo: usuario.pk}) for campo in autores))
-    if intervino:
-        lo_lleno = consulta.model.objects.filter(intervinieron=usuario.pk).values("pk")
-        suyo |= Q(pk__in=lo_lleno)
     propias = set(consulta.filter(suyo).values_list(obra, flat=True))
     vetadas = [o for o in propias if not puede(usuario, accion, o, autor=usuario)]
     if not vetadas:

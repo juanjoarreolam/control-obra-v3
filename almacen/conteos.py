@@ -19,6 +19,7 @@ corrige las existencias; el **inventario inicial** las fija en una obra en curso
                                                      # salvo dirección
     autores(conteo) -> {pk}                          # quien lo abrió, quien lo envió y quienes lo
                                                      # contaron
+    donde_es_autor(usuario) -> Q                     # lo mismo en la base, para filtrar conteos
     importes(conteo) -> Importes                     # por ajuste y neto, sin IVA
     sobrante_del_inventario_inicial(obra) -> {pk del insumo: Sobrante}  # .importe, .registrado
     descartar(conteo)
@@ -82,7 +83,7 @@ from decimal import Decimal
 from typing import NamedTuple
 
 from django.db import IntegrityError, transaction
-from django.db.models import F, Max, Sum
+from django.db.models import F, Max, Q, Sum
 from django.db.models.functions import TruncDate
 from django.urls import reverse
 from django.utils import timezone
@@ -533,10 +534,19 @@ def le_toca_autorizar(usuario, conteo: Conteo) -> bool:
 
 
 def autores(conteo: Conteo) -> set[int]:
-    """Los pks de quien lo abrió, quien lo envió y quienes lo contaron (`intervinieron`)."""
+    """Los pks de quien lo abrió, quien lo envió y quienes lo contaron (`intervinieron`). En la
+    base lo dice `donde_es_autor`: un autor nuevo entra en las dos."""
     suyos = {conteo.creado_por_id, conteo.enviado_por_id}
     suyos.update(u.pk for u in conteo.intervinieron.all())
     return suyos - {None}
+
+
+def donde_es_autor(usuario) -> Q:
+    """Para filtrar conteos: aquellos de los que `usuario` es autor (`autores`, en la base).
+    Quienes lo contaron van en una subconsulta y no en un join, que repetiría cada conteo por
+    cada persona que lo contó e inflaría lo que se cuente después."""
+    lo_conto = Conteo.objects.filter(intervinieron=usuario.pk).values("pk")
+    return Q(creado_por=usuario.pk) | Q(enviado_por=usuario.pk) | Q(pk__in=lo_conto)
 
 
 def _registrar_con_importe(quien, conteo: Conteo, que: str) -> None:
