@@ -6,6 +6,13 @@ otra.
     DatosComunes(archivos_en_memoria)   # los de abajo; c["PE-10"], c["F-101"]
     transferencia(quien, *renglones, fecha, referencia="SPEI", folio_de_factura="")
         -> Transferencia   # cada renglón (documento, monto): un pedido o una factura
+    en_el_sat(factura)    # el SAT la reporta cancelada
+
+Y para los casos que piden algo más que los datos comunes (de Encinal a Materiales del Bajío):
+
+    c.otra_factura(folio, con_iva, dia=, ligada_a=None, moneda="MXN", sustituye=None)
+        -> Comprobante     # F-<folio>: por ligar, o ligada a ese pedido; o la que sustituye a otra
+    c.por_autorizar(g)  -> Pedido   # uno sobre el umbral de la obra de `g`, sin folio
 
 Los datos (los nombres son inventados):
 
@@ -49,6 +56,9 @@ Quién es quién:
 import datetime
 from decimal import Decimal as D
 
+from django.utils import timezone
+
+from cfdi.estatus import CANCELADO
 from compras import empresas, facturas, pedidos, proveedores, requisiciones
 from compras.models import (
     Comprobante,
@@ -60,7 +70,7 @@ from compras.models import (
     Transferencia,
 )
 from compras.tests.cfdis import EMISOR, OTRO_EMISOR, RECEPTOR, factura_por
-from compras.tests.utiles import arboleda
+from compras.tests.utiles import MOTIVO_DE_AUTORIZACION, arboleda
 from cuentas.acciones import Accion
 from obras.tests.utiles import asignar, con_rol, crear_administrador, crear_usuario
 from tests.proveedores_validados import proveedor_validado
@@ -102,6 +112,11 @@ def transferencia(
             folio_de_factura=folio_de_factura if de_pedido else "",
         )
     return hecha
+
+
+def en_el_sat(factura: Comprobante, estado: str = CANCELADO) -> None:
+    """El SAT reporta así a `factura`, ya consultada: cancelada, si no se dice otra cosa."""
+    Comprobante.objects.filter(pk=factura.pk).update(estado=estado, consultado_en=timezone.now())
 
 
 class DatosComunes:
@@ -199,6 +214,71 @@ class DatosComunes:
         con IVA de 16 %) con lo retenido, de la empresa y el proveedor del pedido, y Tomás la liga
         a él."""
         pedido = self.pedidos[folio_del_pedido]
+        factura = self._subir(
+            pedido.empresa, pedido.proveedor, folio, con_iva, dia=dia, retenido=retenido
+        )
+        if factura.situacion != SituacionDeLaFactura.LIGADA:
+            facturas.ligar(self.tomas, factura, pedido)
+            factura.refresh_from_db()
+        assert (factura.pedido, factura.folio_mostrado) == (pedido, f"F-{folio}")
+        self.facturas[factura.folio_mostrado] = factura
+        return factura
+
+    def otra_factura(
+        self,
+        folio: str,
+        con_iva: str,
+        *,
+        dia: int,
+        ligada_a: str | None = None,
+        moneda: str = "MXN",
+        sustituye: Comprobante | None = None,
+    ) -> Comprobante:
+        """Una factura más de Encinal a Materiales del Bajío: F-`folio` del `dia` de diciembre
+        de 2026, de `con_iva` (su importe con IVA de 16 %), en `moneda`. Queda por ligar, o
+        Tomás la liga al pedido `ligada_a` (su folio); la que `sustituye` a otra ligada se liga
+        sola al pedido de esa."""
+        relaciona = (("04", sustituye.uuid),) if sustituye is not None else ()
+        factura = self._subir(
+            self.encinal, self.bajio, folio, con_iva, dia=dia, moneda=moneda, relaciona=relaciona
+        )
+        if ligada_a is not None and factura.situacion != SituacionDeLaFactura.LIGADA:
+            facturas.ligar(self.tomas, factura, self.pedidos[ligada_a])
+            factura.refresh_from_db()
+        self.facturas[factura.folio_mostrado] = factura
+        return factura
+
+    def por_autorizar(self, g) -> Pedido:
+        """Un pedido de Encinal a Materiales del Bajío en la obra de `g`, de $58,000.00 con IVA:
+        rebasa el umbral de la obra, así que queda por autorizar y sin folio."""
+        requisicion = requisiciones.crear(g.residente, g.obra)
+        requisiciones.agregar(requisicion, [g.muros(1)], g.insumo("MAT-CEM"), D(1), motivo="Prueba")
+        requisiciones.enviar(g.residente, requisicion)
+        pedido = pedidos.crear(
+            g.compras,
+            g.obra,
+            self.bajio,
+            self.encinal,
+            [pedidos.Renglon(requisicion.renglones.get(), D(1), D("50000.00"))],
+            motivo_de_autorizacion=MOTIVO_DE_AUTORIZACION,
+        )
+        assert (pedido.estado, pedido.numero) == (EstadoDePedido.POR_AUTORIZAR, None)
+        return pedido
+
+    def _subir(
+        self,
+        empresa,
+        proveedor: Proveedor,
+        folio: str,
+        con_iva: str,
+        *,
+        dia: int,
+        retenido: str = "0.00",
+        moneda: str = "MXN",
+        relaciona: tuple[tuple[str, str], ...] = (),
+    ) -> Comprobante:
+        """Sube con su XML la factura F-`folio` de `proveedor` a `empresa` (validado para
+        ella), y la da como quedó: por ligar, o ligada sola si sustituye a una ligada."""
         subtotal = (D(con_iva) / _CON_IVA).quantize(_CENTAVO)
         xml = factura_por(
             int(folio),
@@ -206,24 +286,21 @@ class DatosComunes:
             f"{D(con_iva) - subtotal}",
             retenido=retenido,
             fecha=f"2026-12-{dia:02d}T12:00:00",
+            moneda=moneda,
+            relaciona=relaciona,
         )
         for antes, despues in (
             ('Serie="A"', 'Serie="F-"'),
-            (f'Rfc="{RECEPTOR}"', f'Rfc="{pedido.empresa.rfc}"'),
-            (f'Rfc="{EMISOR}" Nombre="MARIA ROSALES GOMEZ"', _emisor(pedido.proveedor)),
+            (f'Rfc="{RECEPTOR}"', f'Rfc="{empresa.rfc}"'),
+            (f'Rfc="{EMISOR}" Nombre="MARIA ROSALES GOMEZ"', _emisor(proveedor)),
         ):
             assert antes.encode() in xml, antes
             xml = xml.replace(antes.encode(), despues.encode())
-        proveedor_validado(pedido.empresa, pedido.proveedor.rfc, quien=self.admin)
+        proveedor_validado(empresa, proveedor.rfc, quien=self.admin)
         (subida,) = facturas.subir(self.admin, [(f"F-{folio}.xml", xml)])
         assert subida.que_paso == facturas.QuePaso.NUEVA, subida
         factura = subida.comprobante
         factura.refresh_from_db()
-        if factura.situacion != SituacionDeLaFactura.LIGADA:
-            facturas.ligar(self.tomas, factura, pedido)
-            factura.refresh_from_db()
-        assert (factura.pedido, factura.folio_mostrado) == (pedido, f"F-{folio}")
-        self.facturas[factura.folio_mostrado] = factura
         return factura
 
 
