@@ -71,7 +71,7 @@ def otras_ligas(usuario, obra) -> list[tuple[str, str]]:
 
 REDONDEO = (
     "Cada subtotal se redondea al centavo por separado y el total se redondea una sola vez, por "
-    "eso pueden diferir por un centavo."
+    "eso pueden diferir por unos centavos."
 )
 
 

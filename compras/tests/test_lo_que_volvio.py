@@ -402,7 +402,7 @@ def test_tres_insumos_van_todos():
     assert lo_que_volvio.mensaje(CERRAR, _tres()) == f"{TRES}."
 
 
-def test_cuatro_insumos_dicen_los_tres_primeros_y_uno_mas():
+def test_tres_insumos_y_un_articulo_dicen_los_tres_primeros_y_uno_mas():
     """Los guantes, de la bolsa, van después del cemento en la pantalla del pedido."""
     guantes = _regreso(_de_la_bolsa("Guantes de carnaza", "par", 1), "2", "2")
 
@@ -411,7 +411,7 @@ def test_cuatro_insumos_dicen_los_tres_primeros_y_uno_mas():
     )
 
 
-def test_cinco_insumos_dicen_los_tres_primeros_y_dos_mas():
+def test_tres_insumos_y_dos_articulos_dicen_los_tres_primeros_y_dos_mas():
     guantes = _regreso(_de_la_bolsa("Guantes de carnaza", "par", 1), "2", "2")
     botas = _regreso(_de_la_bolsa("Botas", "par", 2), "3", "3")
 

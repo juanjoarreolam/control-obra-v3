@@ -395,7 +395,7 @@ def test_la_8_y_la_9_no_saben_cuanto_queda_y_no_dicen_que_no_vienen(client, e):
 
 
 def test_con_solo_la_de_otra_moneda_no_sale_ver_las_lineas_que_no_vienen(client, e):
-    """BV-2009, en dólares, no se compara (decisión 2 de #163): las 10 líneas del PE-412 no se
+    """BV-2009, en dólares, no se compara (decisión 6 de #163): las 10 líneas del PE-412 no se
     ofrecen como las que no vienen, ni sale «0 conceptos:»."""
     html = _parcial(client, e.tomas, e, "BV-2009").content.decode()
     pares = pares_de_la_barra(html)
@@ -613,6 +613,18 @@ def test_a_ines_la_abrazadera_de_bv2006_le_dice_solo_lo_que_falta(client, e):
         "azul",
         "Coincide el precio; el pedido no tiene SKU; no se sabe cuánto queda",
     )
+
+
+def test_un_par_ambar_sin_ninguna_que_coincida_dice_no_coincide_nada(client, e):
+    """5 coladeras a $116.00 en la línea 10, sin SKU, por su importe: los $580.00 que le dejó la
+    ligada BV-1990 (4 pza). Rebasan lo que queda y el precio es otro: es ámbar y ninguna coincide,
+    y dice «No coincide nada», no lo que falta (decisión 1 de #163)."""
+    e.factura("BV-2020", en_diciembre(14), Concepto("", "COLADERA DE PISO", "5", "pza", "116.00"))
+
+    par = _par(_pares(client, e.tomas, e, "BV-2020"), 10, "BV-2020")
+
+    assert _veredicto(par) == ("ambar", "No coincide nada: no asegura que sea la misma")
+    assert [_icono(par, dato) for dato in ("sku", "cantidad", "precio")] == ["—", "✗", "✗"]
 
 
 def test_control_tomas_ve_el_tubo_de_bv2001_verde_con_el_precio_y_el_pie(client, e):

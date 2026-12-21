@@ -3,6 +3,7 @@ la respuesta parcial de las casillas pintan de `compras.comparacion_por_linea`. 
 cifra ni reimplementa la regla de emparejar: solo arma lo que se pinta.
 
     pares(comparacion, *, ve_costos) -> Pares    # la barra desplegada y su resumen
+    ICONOS                                       # el de cada `Estado` de una casilla: ✓ ✗ ◐ —
 
 Los pares de la barra (`pares`), de la comparación de las marcadas juntas. Un par por cada concepto
 de las marcadas que cae en una línea, también en un grupo, en un empate o en el concepto sin
@@ -16,7 +17,7 @@ anticipos, que no se comparan por línea; los conceptos que no están en el pedi
 IVA y con su IVA (solo con `ve_costos`); y las líneas que no tocan, que dicen si no vienen en esta
 factura (con lo que les queda, o por cuánto las rebasaron las ligadas), si no se sabe cuánto les
 queda o, la que las ligadas ya cubrieron, que quedó facturada completa; sin ningún concepto que
-se compare (solo facturas en otra moneda o solo anticipos), no van (decisión 2 de #163). Las
+se compare (solo facturas en otra moneda o solo anticipos), no van (decisión 6 de #163). Las
 cifras en pesos llegan solo con `ve_costos`; los conceptos de la factura, a todos, como en la
 bandeja de facturas.
 
@@ -58,7 +59,7 @@ def _empates(comparacion: Comparacion) -> dict[int, list[ConceptoComparado]]:
 
 # Los pares de la barra de «Pedidos por facturar» (ticket #157).
 
-_ICONOS = {Estado.COINCIDE: "✓", Estado.DISTINTO: "✗", Estado.PARCIAL: "◐", Estado.SIN_DATO: "—"}
+ICONOS = {Estado.COINCIDE: "✓", Estado.DISTINTO: "✗", Estado.PARCIAL: "◐", Estado.SIN_DATO: "—"}
 
 
 @dataclass(frozen=True)
@@ -176,19 +177,9 @@ def pares(comparacion: Comparacion, *, ve_costos: bool) -> Pares:
         sin_iva_de_los_que_no_estan=comparacion.sin_iva_de_los_que_no_estan if ve_costos else None,
         con_iva_de_los_que_no_estan=comparacion.con_iva_de_los_que_no_estan if ve_costos else None,
         no_vienen=tuple(linea for linea in lineas if not linea.pares)
-        if _se_compara_alguno(comparacion)
+        if comparacion.conceptos_que_se_comparan
         else (),
         resumen=_resumen(comparacion),
-    )
-
-
-def _se_compara_alguno(comparacion: Comparacion) -> bool:
-    """Si alguna de las que se suman trae un concepto que no es anticipo: sin ninguno (solo
-    facturas en otra moneda o solo anticipos), ninguna línea «no viene en estas facturas»."""
-    return any(
-        not concepto.es_anticipo
-        for factura in comparacion.se_suman
-        for concepto in factura.conceptos
     )
 
 
@@ -206,10 +197,8 @@ def _resumen(comparacion: Comparacion) -> str:
     pedido»: cada concepto de las que se suman una vez, sin los anticipos y sin las cuentas en
     cero. Sin ninguno que contar, "": no sale, ni «0 conceptos»."""
     cuentas = {cuenta: 0 for cuenta, _, _ in _EN_EL_RESUMEN}
-    for factura in comparacion.se_suman:
-        for concepto in factura.conceptos:
-            if not concepto.es_anticipo:
-                cuentas[_cuenta(concepto)] += 1
+    for concepto in comparacion.conceptos_que_se_comparan:
+        cuentas[_cuenta(concepto)] += 1
     total = sum(cuentas.values())
     if not total:
         return ""
@@ -300,6 +289,6 @@ def _casilla_del_par(dato: str, rotulo: str, casilla: Casilla) -> CasillaDelPar:
         dato=dato,
         rotulo=rotulo,
         estado=casilla.estado.name.lower(),
-        icono=_ICONOS[casilla.estado],
+        icono=ICONOS[casilla.estado],
         texto=casilla.texto,
     )

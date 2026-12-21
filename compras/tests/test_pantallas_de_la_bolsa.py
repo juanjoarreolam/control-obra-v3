@@ -362,7 +362,7 @@ def test_el_desglose_del_total_lista_los_presupuestos_en_el_orden_comun(client):
 # La nota del redondeo (#168): los subtotales del desglose, cada uno al centavo, contra el total.
 NOTA_DEL_REDONDEO = (
     "Cada subtotal se redondea al centavo por separado y el total se redondea una sola vez, por "
-    "eso pueden diferir por un centavo."
+    "eso pueden diferir por unos centavos."
 )
 
 
