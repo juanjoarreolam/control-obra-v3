@@ -141,6 +141,16 @@ def con_dos_presupuestos(obra: str = "Cumbres") -> Arboleda:
     return g
 
 
+def con_dos_presupuestos_que_suman(obra: str = "Cumbres") -> Arboleda:
+    """`arboleda` tras quitarle en Opus el Edificio 1 (queda en 2 × 124.80096 = 249.60192), con
+    un segundo presupuesto, el sintético de otro archivo (374.40288): 249.60 y 374.40 suman el
+    total de su bolsa, $624.00 (de 624.0048)."""
+    g = arboleda(obra=obra)
+    publicar_sintetico(g.obra, sin_el_edificio_1())
+    publicar_sintetico(g.obra, de_otro_archivo())
+    return g
+
+
 def pedido_de_cemento_en_kilos(
     g: Arboleda,
     proveedor,

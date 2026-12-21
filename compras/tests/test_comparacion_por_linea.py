@@ -752,6 +752,45 @@ def test_el_iva_por_tasa(e, de_la_linea, iva, iva_importe, nota):
     assert (comparado.iva_a_otra_tasa, _casillas(comparado)) == (nota, "— ✓ ✓")
 
 
+def _contra_dos_codos(e, primero: dict, segundo: dict, **del_concepto):
+    """150 codos a $10.00 contra un pedido de dos líneas con ese precio y esa unidad, «Codo 90»
+    (100 pz) y «Codo 90 largo» (50 pz), cada una con lo suyo (`iva`, `sku`): hacen grupo."""
+    pedido = e.pedido(
+        Linea("Codo 90", "100", "pz", "10.00", **primero),
+        Linea("Codo 90 largo", "50", "pz", "10.00", **segundo),
+    )
+    comparado = _primero(e, pedido, pz("Codo PVC", "150", "10.00", **del_concepto))
+    assert comparado.pareja == Pareja.GRUPO
+    assert ([linea.numero for linea in comparado.lineas], comparado.por_que) == (
+        [1, 2],
+        PorQue.PRECIO,
+    )
+    return comparado
+
+
+@pytest.mark.parametrize(
+    ("de_las_lineas", "iva", "nota"),
+    [
+        # La tasa del concepto es la de una línea del grupo y no la de la otra.
+        ((16, 0), "16", True),
+        ((0, 16), "16", True),
+        ((16, 0), EXENTO, True),
+        # Ni la de una ni la de la otra.
+        ((16, 0), "8", True),
+        # Control: la de las dos.
+        ((16, 16), "16", False),
+        ((0, 0), EXENTO, False),
+    ],
+    ids=["16-y-0-al-16", "0-y-16-al-16", "16-y-0-exento", "16-y-0-al-8", "16-y-16", "0-y-0"],
+)
+def test_el_iva_por_tasa_contra_un_grupo(e, de_las_lineas, iva, nota):
+    primero, segundo = ({"iva": tasa} for tasa in de_las_lineas)
+
+    comparado = _contra_dos_codos(e, primero, segundo, iva=iva)
+
+    assert (comparado.iva_a_otra_tasa, _casillas(comparado)) == (nota, "— ✓ ✓")
+
+
 # La casilla de SKU: distinto si el concepto trae otro número que el SKU de su línea.
 
 
@@ -788,6 +827,29 @@ def test_la_casilla_de_sku(e, pe412, concepto, pareja, sku):
     comparado = _primero(e, pe412, concepto)
 
     assert _pareja(comparado) == pareja
+    assert comparado.casillas.sku.texto == sku
+
+
+@pytest.mark.parametrize(
+    ("skus", "numero", "casillas", "sku"),
+    [
+        # Otro número que el SKU de una línea del grupo; la otra no tiene.
+        (("CD-90", ""), "CODO-PVC", "✗ ✓ ✓", "CODO-PVC contra CD-90"),
+        (("", "CD-90"), "CODO-PVC", "✗ ✓ ✓", "CODO-PVC contra CD-90"),
+        # Otro que el de las dos, que tampoco es el mismo.
+        (("CD-90", "CD-91"), "CODO-PVC", "✗ ✓ ✓", "CODO-PVC contra CD-90, CD-91"),
+        # Control: sin número no hay otro; y sin SKU en ninguna, tampoco.
+        (("CD-90", ""), "", "— ✓ ✓", "el pedido no tiene SKU"),
+        (("", ""), "CODO-PVC", "— ✓ ✓", "el pedido no tiene SKU"),
+    ],
+    ids=["la-1-con-sku", "la-2-con-sku", "dos-skus", "sin-numero", "sin-sku"],
+)
+def test_la_casilla_de_sku_contra_un_grupo(e, skus, numero, casillas, sku):
+    primero, segundo = ({"sku": de_la_linea} for de_la_linea in skus)
+
+    comparado = _contra_dos_codos(e, primero, segundo, numero=numero)
+
+    assert _casillas(comparado) == casillas
     assert comparado.casillas.sku.texto == sku
 
 
