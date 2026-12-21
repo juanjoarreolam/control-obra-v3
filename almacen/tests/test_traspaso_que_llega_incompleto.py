@@ -13,7 +13,7 @@ from almacen.tests.test_libro import _insumo
 from almacen.unidades import Cantidad
 from obras.models import Aviso
 from obras.tests.utiles import asignar, avisos_de, con_rol, crear_obra, crear_usuario
-from tests.elementos import elemento, texto
+from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -276,4 +276,4 @@ def test_el_detalle_nombra_la_nota_como_el_motivo_si_hubo_faltante(
 
     html = client.get(_liga(traspaso, alameda)).content.decode()
 
-    assert f"<dt>{rotulo}</dt><dd>{nota}</dd>" in html
+    assert [texto(e) for e in elementos(html, "[data-nota-de-recepcion]")] == [rotulo, nota]
