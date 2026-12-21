@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load static %}
+{% comment %}Los pagos de un pedido, de consulta (spec #172, ticket #178): lo pagado del pedido, sus pagos sin factura y los renglones que nombran a sus facturas, cada uno con su factura (el de antes, sin factura y con el folio que se le capturó). Ya no registra: a quien registra pagos en la obra, el enlace a «Registrar pago» con los documentos del pedido con saldo marcados (`para_registrar`).{% endcomment %}
 
 {% block titulo %}Pagos del pedido {{ pedido.folio }} · {{ obra.nombre }} · Control de Obra{% endblock %}
 
@@ -15,6 +15,7 @@
     </nav>
     <div class="cabecera__acciones">
       <a class="boton boton--secundario" href="{% url 'compras:pedido' pedido.pk %}">Ver pedido</a>
+      {% if para_registrar %}<a class="boton" href="{{ para_registrar }}" data-registrar-pago>Registrar pago</a>{% endif %}
     </div>
   </header>
 
@@ -43,7 +44,7 @@
     </aside>
 
     <div class="hoja__principal">
-      <section class="seccion" aria-labelledby="registrados">
+      <section class="seccion" aria-labelledby="registrados" data-pagos-registrados>
         <div class="seccion__cab">
           <h2 id="registrados">Pagos registrados{% if pagos %} <span class="seccion__cuenta">{{ pagos|length }}</span>{% endif %}</h2>
         </div>
@@ -63,9 +64,9 @@
                 {% for fila in pagos %}
                   {% with p=fila.pago t=fila.pago.transferencia %}
                     <tr data-pago>
-                      <td><strong>{{ t.fecha|date:"j M Y" }}</strong></td>
+                      <td data-fecha><strong>{{ t.fecha|date:"j M Y" }}</strong></td>
                       <td data-etiqueta="Referencia">{{ t.referencia }}</td>
-                      <td data-etiqueta="Factura">{% if p.factura %}{{ p.factura.folio_mostrado }}{% else %}{{ p.folio_de_factura }}{% endif %}</td>
+                      <td data-etiqueta="Factura">{% if p.factura %}<span data-factura>{{ p.factura.folio_mostrado }}</span>{% else %}<span class="tenue" data-sin-factura>Sin factura</span>{% if p.folio_de_factura %} <span data-folio-capturado>{{ p.folio_de_factura }}</span>{% endif %}{% endif %}</td>
                       <td data-etiqueta="Registró">{{ t.registrado_por }}</td>
                       {% if cuenta %}<td class="numero" data-etiqueta="Monto">{% if fila.monto is not None %}${{ fila.monto|floatformat:"2g" }}{% endif %}</td>{% endif %}
                     </tr>
@@ -84,14 +85,6 @@
         {% endif %}
       </section>
 
-      {% if form %}
-        <section class="seccion formulario--angosto" aria-labelledby="registrar" data-registrar-pago>
-          <div class="seccion__cab"><h2 id="registrar">Registrar pago</h2></div>
-          <p class="tenue" data-como-se-aplica>El pago se aplica a las facturas del pedido de la más antigua a la más nueva y, al final, a lo que falta por facturar.</p>
-          {% include "_formulario.html" with boton="Registrar pago" enviar_una_vez=True %}
-        </section>
-        <script src="{% static 'js/enviar-una-vez.js' %}" defer></script>
-      {% endif %}
     </div>
   </div>
 {% endblock %}

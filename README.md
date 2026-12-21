@@ -534,11 +534,17 @@ lote, sin separar por requisición (spec #745).
 
 ### Pagos de pedidos
 
-Contabilidad (o quien tenga «Registrar pagos» en la obra) registra los **pagos** de un pedido
-emitido en su página de pagos (`compras:pagos_del_pedido`, ligada desde el pedido y desde
-**Pagos**, de General; `compras.pagos`): fecha (hoy o antes), monto con IVA, referencia y,
-opcional, el folio de la factura. Se paga en parcialidades y antes de recibir, sin pasarse del
-saldo; sin validación de CFDI.
+Contabilidad (o quien tenga «Registrar pagos» en la obra) registra los **pagos** a un proveedor
+en **Registrar pago**, de General › Pagos (`pagos:registrar_pago`, spec #172): una transferencia
+con sus renglones, cada uno una factura ligada o lo por facturar de un pedido. La página de pagos
+de un pedido (`compras:pagos_del_pedido`, ligada desde el pedido) es de consulta: lista lo pagado
+del pedido, sus pagos sin factura y los renglones que nombran a sus facturas, con la factura de
+cada uno (los de antes de la spec, sin factura y con el folio que se les capturó), y a quien
+registra pagos en la obra le da el enlace a «Registrar pago» con los documentos del pedido con
+saldo marcados (`compras.pagos.para_registrar`, con la fuente que `pagos` registra en
+`compras.pagos.REGISTRAR_PAGO_EN`). Cada renglón de **Pagos** lleva a «Registrar pago» con su
+documento marcado. Se paga en parcialidades y antes de recibir, sin pasarse del saldo; sin
+validación de CFDI.
 
 - El **saldo por pagar** no se guarda: es lo por pagar del pedido (`compras.por_pagar`): lo que
   cobran sus facturas más lo por facturar, menos lo pagado. Si ya se había pagado más, el saldo
