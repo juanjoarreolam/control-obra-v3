@@ -213,7 +213,7 @@ Función que un usuario desempeña en una obra concreta o en todas las obras (in
 _Avoid_: Perfil, puesto
 
 **Permiso**:
-Lo que un rol deja hacer en una obra: una acción sobre un módulo (ver, editar, autorizar…), más ver costos y ver precio de venta. Las pantallas preguntan permisos, nunca nombres de rol.
+Lo que un rol deja hacer en una obra: una acción sobre un módulo (ver, editar, autorizar…), más ver costos. Las pantallas preguntan permisos, nunca nombres de rol.
 _Avoid_: Acción (en pantalla), facultad (se reserva para el administrador)
 
 **Administrador**:
