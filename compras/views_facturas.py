@@ -191,6 +191,8 @@ def _bandeja(request, pedida, *, al_ligar: "_AlLigar | None" = None):
                 (p, _a_la_pestana(p.pedido, elegida, proveedor)) for p in propuestos.pedidos
             ]
         contexto["saltar"] = bandeja_de_facturas.siguiente(quien, elegida, proveedor)
+        # La que dice sustituir a una ligada y no se ligó sola, con la razón.
+        contexto["no_se_liga_sola"] = facturas.por_que_no_se_liga_sola(elegida)
     if elegida is not None and elegida.pedido_id:
         contexto["abre_el_pedido"] = acceso.PEDIDOS.abre(quien, elegida.pedido.obra)
         # Desligar vive en «Pedidos por facturar»: «Ligadas» enlaza a su pedido ahí, con el filtro

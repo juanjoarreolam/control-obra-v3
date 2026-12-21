@@ -602,7 +602,7 @@ cumple no se guarda. Cada archivo sale con uno de cuatro resultados:
   en la empresa de su RFC receptor. Una factura queda **por ligar**.
 - **Repetida**: el mismo UUID ya estaba; no se vuelve a guardar. Como la subida que la guardó
   pudo cortarse antes de terminar, si nunca se consultó en el SAT se consulta, y si es una
-  factura por ligar que sustituye a una ligada, se liga sola como una nueva.
+  factura por ligar que sustituye a una ligada, se evalúa para ligarse sola como una nueva.
 - **Rechazada**, con su motivo, sin guardar nada ni tirar el resto de la subida: no es un CFDI
   4.0 (el motivo del lector), sus importes no suman su total (con los impuestos locales, a un
   centavo; también en un complemento de pago, que va en ceros) o uno es negativo (los dos
@@ -733,7 +733,14 @@ estatus si no es vigente y, si está por ligar, los pedidos que se le proponen.
   cambios. En «Ligadas», el pedido y su obra solo los ve quien abre los pedidos de esa obra; la
   bandeja ya no desliga: cada ligada enlaza a su pedido elegido en «Pedidos por facturar», donde
   se desliga, a quien lo abre ahí.
-- La que sustituye (04) a una ligada **se liga sola** al subirse, con las mismas reglas que a mano.
+- La que sustituye (04) a una ligada **se liga sola** al subirse (ADR 0035) solo si el SAT la
+  reporta «Vigente», es del mismo emisor y de la misma empresa que lo que sustituye, está en pesos,
+  no vale más que eso (con un peso de tolerancia), lo que sustituye está todo en un mismo pedido y
+  ninguna otra ligada lo sustituye ya, y a mano se ligaría. Si no, queda por ligar y su detalle
+  dice por qué («No se ligó sola: …»); la subida a mano lo dice igual, y el script recibe solo que
+  no se ligó sola. Mientras siga por ligar, la sustituida cuenta; ligada a mano, la sustituye, y la
+  barra lo dice antes («A-1 deja de contar: la sustituye S-1»). Lo que dice sustituir una factura
+  de otro emisor o de otra empresa no se toma en cuenta.
 - Los egresos y complementos de pago dicen su importe (el egreso, con IVA y, si es otro, también
   su total), qué facturas relacionan, si el egreso resta de un pedido y su estatus si no es
   vigente. El pedido solo lo lee quien abre los de su obra y el administrador; los demás, «De un
@@ -772,9 +779,12 @@ pedido, lo recibido, lo facturado y lo pagado, con IVA, lado a lado; sus factura
 uno con lo que suma o resta en lo facturado y su estatus en el SAT (las sustituidas y canceladas,
 marcadas); las diferencias que pasan de un peso (facturado sobre el pedido, facturado sobre lo
 recibido, pagado sobre lo facturado), y «Revisar estatus». Lo facturado suma lo que consume del
-pedido cada ligada en pesos que no está cancelada, no encontrada en el SAT ni sustituida (su importe con IVA o, si es más, su total más lo retenido: con sus impuestos locales,
-`Comprobante.consume_del_pedido`), menos los egresos que restan, cada uno con esa misma regla: los que acreditan solo facturas ligadas a ese pedido,
-y alguna de ellas sigue contando. Un egreso que sustituye (04) a otro egreso acredita lo que
+pedido cada ligada en pesos que no está cancelada, no encontrada en el SAT ni sustituida por una
+ligada de su mismo emisor y su misma empresa (su importe con IVA o, si es más, su total más lo
+retenido: con sus impuestos locales, `Comprobante.consume_del_pedido`), menos los egresos que
+restan, cada uno con esa misma regla: los que acreditan solo facturas ligadas a ese pedido, y alguna
+de ellas sigue contando. Un egreso solo acredita y solo sustituye lo de su mismo emisor y su misma
+empresa. Un egreso que sustituye (04) a otro egreso acredita lo que
 acreditaba aquel: las facturas que relaciona, sin contar al que sustituye, o, si solo relaciona a
 ese, las que acreditaba aquel, y así por la cadena; el sustituido deja de restar aunque el SAT aún
 lo reporte vigente y aunque el que lo sustituye no reste (en dólares, por ejemplo), mientras alguno

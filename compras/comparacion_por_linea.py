@@ -20,8 +20,9 @@ cantidad y en importe sin IVA). Las facturas entran en este orden, y cada una to
 la anterior: primero las ligadas que cuentan, por su hora de ligar; después las que se suman, por
 fecha de emisión. Los empates se rompen por fecha de emisión, fecha de subida y pk. No entran las
 ligadas canceladas, sustituidas o en otra moneda (`cuadre.ya_no_cuenta`), ni las facturas en otra
-moneda, ni una que se suma y ya está ligada al pedido. Los egresos no se leen: restan solo del
-total, en el cuadre.
+moneda, ni una que se suma y ya está ligada al pedido. Tampoco la ligada que una de las que se
+suman dice sustituir (`cuadre.la_sustituye`, si se ligara): no se cuentan juntas. Los egresos no se
+leen: restan solo del total, en el cuadre.
 
 La regla para emparejar. Cada concepto, en el orden de su factura, pasa por cuatro pasos en orden
 fijo, y cada paso elige solo entre las líneas que dejó el anterior:
@@ -134,14 +135,21 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from django.db.models import Q
+from django.contrib.postgres.expressions import ArraySubquery
+from django.db.models import OuterRef, Q
 
 from almacen import unidades
 from almacen.cifras import cifra
 from almacen.unidades import normalizado
 from compras import cuadre
 from compras.insumo_del_pedido import InsumoDelPedido, lineas_de_varios
-from compras.models import Comprobante, Pedido, SituacionDeLaFactura, TipoDeComprobante
+from compras.models import (
+    CfdiRelacionado,
+    Comprobante,
+    Pedido,
+    SituacionDeLaFactura,
+    TipoDeComprobante,
+)
 from cuentas.listas import en_lista
 from cuentas.pesos import pesos
 
@@ -608,15 +616,23 @@ def de_varios(
 
 
 def _leer(pedidos: list[int], se_suman: set[int]) -> dict[int, Comprobante]:
-    """Las ligadas de `pedidos` y las facturas `se_suman`, por pk, con `sustituida` y sus conceptos
-    con sus impuestos: tres consultas."""
+    """Las ligadas de `pedidos` y las facturas `se_suman`, por pk, con `sustituida`, `sustituye`
+    (los UUID que relacionan con `cuadre.SUSTITUCION`) y sus conceptos con sus impuestos: tres
+    consultas."""
     return {
         c.pk: c
         for c in Comprobante.objects.filter(
             Q(pedido__in=pedidos, situacion=SituacionDeLaFactura.LIGADA) | Q(pk__in=se_suman),
             tipo=TipoDeComprobante.FACTURA,
         )
-        .annotate(sustituida=cuadre.sustituida())
+        .annotate(
+            sustituida=cuadre.sustituida(),
+            sustituye=ArraySubquery(
+                CfdiRelacionado.objects.filter(
+                    comprobante=OuterRef("pk"), tipo_relacion=cuadre.SUSTITUCION
+                ).values("uuid")
+            ),
+        )
         .prefetch_related("conceptos__impuestos")
     }
 
@@ -632,8 +648,19 @@ def _comparar(
     pedido: int, del_pedido, ligadas: list, se_suman: list, *, ve_costos: bool
 ) -> Comparacion:
     lineas = [_Linea(n, linea) for n, linea in enumerate(del_pedido.lineas, start=1)]
+    # Las ligadas que sustituiría una de las que se suman, si se ligara, ya no cuentan.
+    sustituidas = {
+        f.pk
+        for f in ligadas
+        for s in se_suman
+        if f.uuid in s.sustituye and cuadre.la_sustituye(s, f, ligada=lambda _: True)
+    }
     que_cuentan = sorted(
-        (f for f in ligadas if f.moneda == cuadre.PESOS and not cuadre.ya_no_cuenta(f)),
+        (
+            f
+            for f in ligadas
+            if f.moneda == cuadre.PESOS and not cuadre.ya_no_cuenta(f) and f.pk not in sustituidas
+        ),
         key=_por_hora_de_ligar,
     )
     ya_ligadas = {f.pk for f in ligadas}

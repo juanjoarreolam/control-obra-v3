@@ -17,18 +17,19 @@ Solo entra si cumple la regla del ADR 0033 (`proveedores.permite`): su emisor es
 validado al que esa empresa le emitió algún pedido. Se pregunta antes de tocar el bucket, con el
 RFC del receptor y el del emisor; lo que no la cumple no se guarda: a mano se rechaza y en una
 subida del script queda «por reintentar», con el mismo motivo, sin RFC (`NO_CUMPLE_LA_REGLA`).
-Una factura nueva queda por ligar. Una factura nueva que sustituye (04) a una ya
-ligada, si el SAT no la reporta cancelada, se liga sola al mismo pedido, y lo dice, con las
-mismas reglas que a mano (que otra guardada no la sustituya ya, empresa, proveedor y estado del
-pedido); si la sustituida no está
-ligada, queda por ligar como cualquiera, y la sustituida ya no se liga: se liga la nueva. Uno ya
-subido (el mismo UUID) es «repetido» y no se vuelve a guardar, pero la subida que lo guardó pudo
-cortarse antes de terminar: si nunca se
-consultó en el SAT, se consulta, y si es una factura por ligar que sustituye a una ligada, se liga
-sola como una nueva. Lo que no se lee, lo que no es una factura, un egreso ni un complemento de
-pago (un traslado, una nómina), lo que va a otro receptor y lo que trae un dato que no cabe en su
-campo se rechazan con su motivo, sin guardar nada ni tirar el resto; la regla se pregunta antes
-que lo que no cabe. Si el almacenamiento falla al
+Una factura nueva queda por ligar. Una factura nueva que sustituye (04) a una ya ligada se liga sola
+al mismo pedido, y lo dice, solo si el SAT la reporta «Vigente», es del mismo emisor y de la misma
+empresa que lo que sustituye, está en pesos y no vale más que eso (con un peso de tolerancia), y con
+las mismas reglas que a mano (`por_que_no_se_liga_sola`, ADR 0035); si no, queda por ligar con su
+razón (completa a mano; al script, sin cifras ni folios), y la sustituida sigue contando mientras la
+nueva siga por ligar. Si la sustituida no está ligada, la nueva queda por ligar como cualquiera, y
+la sustituida ya no se liga: se liga la nueva. Uno ya subido (el mismo UUID) es «repetido» y no se
+vuelve a guardar, pero la subida que lo guardó pudo cortarse antes de terminar: si nunca se consultó
+en el SAT, se consulta, y si es una factura por ligar que sustituye a una ligada, se evalúa para
+ligarse sola como una nueva. Lo que no se lee, lo que no es una factura, un egreso ni un complemento
+de pago (un traslado, una nómina), lo que va a otro receptor y lo que trae un dato que no cabe en su
+campo se rechazan con su motivo, sin guardar nada ni tirar el resto; la regla se pregunta antes que
+lo que no cabe. Si el almacenamiento falla al
 guardar un XML, no es culpa del XML: a mano, se rechaza con el motivo; en una subida del script,
 se interrumpe la subida entera sin guardar ninguno (`SubidaInterrumpida`), y el script la
 reintenta. En una subida del script, lo que va a un receptor que no es empresa de la app tampoco
@@ -266,7 +267,7 @@ def subir(quien, archivos, *, por_el_script: bool = False) -> Subida:
     vigente se evalúa para ligarse sola. Si el SAT
     está ocupado (`estatus.SatOcupado`), lo guardado se queda sin consultar, cada resultado como
     estaba, y `Subida.sat_ocupado` lo dice. Luego liga sola cada factura nueva, o repetida por
-    ligar, que sustituye a una ligada y que el SAT no reporta cancelada."""
+    ligar, que sustituye a una ligada y cumple `por_que_no_se_liga_sola`."""
     with turno.de_uno_en_uno():  # leer y guardar la subida pesa; esperar al SAT, no
         resultados = _guardar(quien, archivos, por_el_script)
     de_la_subida = [r.comprobante for r in resultados if _por_consultar(r)]
@@ -278,7 +279,8 @@ def subir(quien, archivos, *, por_el_script: bool = False) -> Subida:
     else:
         sat_ocupado = False
     subida = Subida(
-        [_si_sustituye(quien, resultado) for resultado in resultados], sat_ocupado=sat_ocupado
+        [_si_sustituye(quien, r, por_el_script=por_el_script) for r in resultados],
+        sat_ocupado=sat_ocupado,
     )
     for comprobante in reconsultados:
         if _ya_cuenta_en_el_sat(comprobante):
@@ -518,50 +520,48 @@ def _subir_uno(
     return Resultado(nombre, QuePaso.NUEVA, comprobante)
 
 
-def _si_sustituye(quien, resultado: Resultado) -> Resultado:
+def _si_sustituye(quien, resultado: Resultado, *, por_el_script: bool = False) -> Resultado:
     """El resultado de una factura nueva o repetida, ya consultada en el SAT, que se liga sola si
     sustituye a una ligada (`_ligar_si_sustituye`): con el pedido en su motivo. La repetida, si
     sigue por ligar: la subida que la guardó pudo cortarse antes de ligarla, o llegó cuando la
-    sustituida aún no estaba ligada. Una que el SAT reporta cancelada no sustituye a nadie: no se
-    liga sola."""
-    if (
-        resultado.que_paso not in (QuePaso.NUEVA, QuePaso.REPETIDA)
-        or resultado.comprobante.no_cuenta_en_el_sat
-    ):
+    sustituida aún no estaba ligada. Si dice sustituir a una ligada y no se liga sola, su motivo
+    dice por qué (`por_que_no_se_liga_sola`); al script, sin cifras ni folios
+    (`NO_SE_LIGO_SOLA`): la razón está en la bandeja."""
+    if resultado.que_paso not in (QuePaso.NUEVA, QuePaso.REPETIDA):
         return resultado
     with transaction.atomic():
         motivo = _ligar_si_sustituye(quien, resultado.comprobante)
+    if motivo and not motivo.startswith(SE_LIGO_SOLA) and por_el_script:
+        motivo = NO_SE_LIGO_SOLA
     return replace(resultado, motivo=motivo)
 
 
+# Lo que el script recibe de una factura que dice sustituir a una ligada y no se ligó sola: ni
+# cifras ni folios ajenos (ADR 0033: el token no ve importes).
+NO_SE_LIGO_SOLA = "No se ligó sola: queda por ligar; la razón está en la bandeja."
+SE_LIGO_SOLA = "Se ligó sola al "
+
+
 def _ligar_si_sustituye(quien, factura: Comprobante) -> str:
-    """Una factura por ligar que sustituye (`cuadre.SUSTITUCION`) a facturas ligadas a un mismo
-    pedido se liga sola a ese pedido, si a mano se ligaría (ninguna otra guardada la sustituye, y
-    `_por_que_no_se_liga_a`: su misma empresa, su mismo proveedor, emitido o cerrado), a nombre de
-    quien la subió y en el historial
-    de cambios. Dice a cuál se ligó y a qué sustituye; "" si no se ligó, o si alguien más ya la
-    decidió mientras se consultaba el SAT.
+    """Liga sola al pedido de lo que sustituye a una factura que se liga sola
+    (`por_que_no_se_liga_sola`), a nombre de quien la subió y en el historial de cambios. Dice a
+    cuál se ligó y a qué sustituye; si dice sustituir a una ligada y no se liga, por qué; "" si
+    no dice sustituir a ninguna ligada, o si alguien más ya la decidió mientras se consultaba el
+    SAT.
 
     Como `ligar`, bloquea el pedido (primero, ADR 0010) y luego la factura, y ya con los dos
-    vuelve a leer a qué sustituye: lo pudieron desligar mientras tanto."""
+    vuelve a leer todo: pudieron desligar lo que sustituye, o ligar otra que lo sustituye."""
     if factura.tipo != TipoDeComprobante.FACTURA:
         return ""
-    sustituidas = _sustituidas_ligadas(factura)
-    pedidos_de_las_sustituidas = {f.pedido for f in sustituidas}
-    if len(pedidos_de_las_sustituidas) != 1:
-        return ""
-    (pedido,) = pedidos_de_las_sustituidas
+    pedido, motivo = _liga_sola(factura)
+    if pedido is None:
+        return motivo
     pedidos.bloquear(pedido)
     factura = _bloquear(factura)
-    sustituidas = _sustituidas_ligadas(factura)
-    (factura,) = cuadre.con_sustituta([factura])
-    if (
-        factura.situacion != SituacionDeLaFactura.POR_LIGAR
-        or factura.sustituida
-        or {f.pedido for f in sustituidas} != {pedido}
-        or _por_que_no_se_liga_a(factura, pedido)
-    ):
-        return ""
+    de_nuevo, motivo = _liga_sola(factura)
+    if de_nuevo != pedido:
+        return motivo
+    sustituidas = _que_sustituye(factura)
     _ligada(quien, factura, pedido, timezone.now())
     sustituye = f"sustituye a {', '.join(f.folio_mostrado for f in sustituidas)}"
     historial.registrar(
@@ -570,16 +570,86 @@ def _ligar_si_sustituye(quien, factura: Comprobante) -> str:
         f"al {pedido} de {pedido.obra}: {sustituye}.",
         detalle={"factura": factura.pk, "uuid": factura.uuid, "pedido": pedido.pk},
     )
-    return f"Se ligó sola al {pedido}: {sustituye}."
+    return f"{SE_LIGO_SOLA}{pedido}: {sustituye}."
 
 
-def _sustituidas_ligadas(factura: Comprobante) -> list[Comprobante]:
-    """Las facturas ligadas que `factura` sustituye, con su pedido."""
+def por_que_no_se_liga_sola(factura: Comprobante) -> str:
+    """Por qué una factura por ligar que dice sustituir (`cuadre.SUSTITUCION`) a una ligada no se
+    liga sola al pedido de esa; "" si se liga sola, o si no dice sustituir a ninguna ligada. Es lo
+    que dice la subida a mano y el detalle de la bandeja (ADR 0035). La subida, la bandeja y la
+    reconsulta del script la evalúan igual (`_liga_sola`)."""
+    return _liga_sola(factura)[1]
+
+
+def _liga_sola(factura: Comprobante) -> tuple[Pedido | None, str]:
+    """El pedido al que `factura` se ligaría sola y "", o None y por qué no. Se liga sola si
+    está por ligar y nada la sustituye; el SAT la reporta exactamente «Vigente»; está en pesos;
+    lo que sustituye de su mismo emisor y su misma empresa está ligado, todo a un mismo pedido, en
+    pesos, y nada de eso lo sustituye ya otra ligada; no dice sustituir a una ligada de otro
+    emisor o de otra empresa; no consume del pedido más que lo que consumen las que sustituye,
+    aunque el SAT ya las cancelara, más `cuadre.UN_PESO`; y a mano se ligaría a ese pedido
+    (`_por_que_no_se_liga_a`). El motivo es el primero de `_MOTIVOS` que aplique. (None, "")
+    si no está por ligar, si ya está sustituida o si no dice sustituir a ninguna ligada."""
+    (factura,) = cuadre.con_sustituta([factura])
+    if factura.situacion != SituacionDeLaFactura.POR_LIGAR or factura.sustituida:
+        return None, ""
+    ligadas = _que_sustituye(factura)
+    propias = [f for f in ligadas if _del_mismo(f, factura)]
+    if not ligadas or factura.cancelado:
+        return None, ""
+    pedidos_de_las_propias = {f.pedido for f in propias}
+    pedido = next(iter(pedidos_de_las_propias)) if len(pedidos_de_las_propias) == 1 else None
+    lo_que_sustituye = sum((f.consume_del_pedido for f in propias), cuadre.CERO)
+    motivo = ""
+    if propias and factura.consume_del_pedido > lo_que_sustituye + cuadre.UN_PESO:
+        motivo = (
+            f"Vale {pesos(factura.consume_del_pedido)} y lo que sustituye vale "
+            f"{pesos(lo_que_sustituye)}: se liga a mano."
+        )
+    elif factura.estado != estatus.VIGENTE or factura.sin_consultar:
+        motivo = f"El SAT aún no la reconoce como vigente ({factura.estatus})."
+    elif len(pedidos_de_las_propias) > 1:
+        motivo = "Sustituye facturas de pedidos distintos."
+    elif factura.moneda != cuadre.PESOS:
+        motivo = f"Está en {_moneda(factura.moneda)}."
+    elif any(f.moneda != cuadre.PESOS for f in propias):
+        otra = next(f.moneda for f in propias if f.moneda != cuadre.PESOS)
+        motivo = f"Lo que sustituye está en {_moneda(otra)}."
+    elif pedido is not None and _por_que_no_se_liga_al(pedido):
+        motivo = "El pedido ya no está emitido ni cerrado."
+    elif len(propias) != len(ligadas):
+        motivo = "Dice sustituir un comprobante de otro emisor o de otra empresa: se liga a mano."
+    elif any(f.sustituida for f in propias):
+        motivo = "Lo que sustituye ya lo sustituye otra factura ligada."
+    else:
+        motivo = _por_que_no_se_liga_a(factura, pedido)
+    return (None, motivo) if motivo else (pedido, "")
+
+
+def _moneda(moneda: str) -> str:
+    return "dólares" if moneda == "USD" else moneda
+
+
+def _del_mismo(sustituida: Comprobante, factura: Comprobante) -> bool:
+    """Del mismo emisor y de la misma empresa: solo así una factura sustituye a otra."""
+    return (sustituida.rfc_emisor, sustituida.empresa_id) == (
+        factura.rfc_emisor,
+        factura.empresa_id,
+    )
+
+
+def _que_sustituye(factura: Comprobante) -> list[Comprobante]:
+    """Las facturas ligadas que `factura` relaciona con `cuadre.SUSTITUCION`, de cualquier
+    emisor y empresa, cada una con su pedido y con `sustituida`, por fecha de emisión."""
     return list(
         Comprobante.objects.filter(
             uuid__in=factura.relacionados.filter(tipo_relacion=cuadre.SUSTITUCION).values("uuid"),
+            tipo=TipoDeComprobante.FACTURA,
             situacion=SituacionDeLaFactura.LIGADA,
-        ).select_related("pedido__empresa", "pedido__obra", "pedido__proveedor")
+        )
+        .annotate(sustituida=cuadre.sustituida())
+        .select_related("pedido__empresa", "pedido__obra", "pedido__proveedor")
+        .order_by("fecha_emision", "pk")
     )
 
 

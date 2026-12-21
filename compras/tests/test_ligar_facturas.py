@@ -569,10 +569,14 @@ def test_la_repetida_ya_ligada_o_cancelada_en_el_sat_no_cambia_aunque_sustituya_
         "ligada": (SituacionDeLaFactura.LIGADA, otro),
         "cancelada": (SituacionDeLaFactura.POR_LIGAR, None),
     }[cual]
-    # Control: la otra repetida del mismo envío, por ligar y vigente, sí se liga sola.
+    # La otra repetida del mismo envío, por ligar y vigente, se liga sola si a A1 no la sustituye
+    # ya otra ligada (A2, ligada al COD-8): así no contarían las dos (ADR 0035).
     assert (control.que_paso, control.motivo) == (
         facturas.QuePaso.REPETIDA,
-        "Se ligó sola al pedido COD-7: sustituye a A1.",
+        {
+            "ligada": "Lo que sustituye ya lo sustituye otra factura ligada.",
+            "cancelada": "Se ligó sola al pedido COD-7: sustituye a A1.",
+        }[cual],
     )
 
 
@@ -581,9 +585,22 @@ def _con(contenido: bytes, antes: str, despues: str) -> bytes:
     return contenido.replace(antes.encode(), despues.encode())
 
 
-@pytest.mark.parametrize("cual", ["cancelado", "otra_empresa", "otro_emisor", "dos_pedidos"])
+OTRO_EMISOR_U_OTRA_EMPRESA = (
+    "Dice sustituir un comprobante de otro emisor o de otra empresa: se liga a mano."
+)
+
+
+@pytest.mark.parametrize(
+    ("cual", "por_que"),
+    [
+        ("cancelado", "El pedido ya no está emitido ni cerrado."),
+        ("otra_empresa", OTRO_EMISOR_U_OTRA_EMPRESA),
+        ("otro_emisor", OTRO_EMISOR_U_OTRA_EMPRESA),
+        ("dos_pedidos", "Sustituye facturas de pedidos distintos."),
+    ],
+)
 def test_la_sustituta_no_se_liga_sola_a_un_pedido_al_que_no_se_ligaria_a_mano(
-    cual, admin, obra, compras, demo, robledo, rosales, aceros, archivos_en_memoria
+    cual, por_que, admin, obra, compras, demo, robledo, rosales, aceros, archivos_en_memoria
 ):
     pedido = _pedido(admin, obra, rosales, demo, 7, "1800.00")
     otro = _pedido(admin, obra, rosales, demo, 8, "1800.00")
@@ -608,7 +625,8 @@ def test_la_sustituta_no_se_liga_sola_a_un_pedido_al_que_no_se_ligaria_a_mano(
 
     (resultado,) = facturas.subir(admin, [("A3.xml", sustituta)])
 
-    assert (resultado.que_paso, resultado.motivo) == (facturas.QuePaso.NUEVA, "")
+    # A mano, la subida dice por qué no se ligó sola (ADR 0035).
+    assert (resultado.que_paso, resultado.motivo) == (facturas.QuePaso.NUEVA, por_que)
     assert _sin_ligar(resultado.comprobante)
     # Control: en el mismo pedido de la otra, la que la sustituye sí se liga sola.
     (control,) = facturas.subir(

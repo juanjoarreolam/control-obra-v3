@@ -7,6 +7,7 @@
           <p data-renglon="falta"><strong>{{ m.renglon_de_la_falta }}</strong></p>
           <p class="tenue"><span data-cuantas>{{ barra.cuantas }} marcada{{ barra.cuantas|pluralize }} · {{ m.suma|pesos }} con IVA</span>{% if m.egresos %} · <span data-renglon="egresos">{{ m.renglon_de_los_egresos }}</span>{% endif %} · <span data-renglon="recibido">{% if m.contra_lo_recibido %}{% include "compras/_contra_lo_recibido.html" with contra=m.contra_lo_recibido %}{% else %}sin recepciones{% endif %}</span></p>
           {% for aviso in m.si_se_ligan_tambien %}<p class="tenue" data-egreso-incompleto>{{ aviso }}</p>{% endfor %}
+          {% for deja in m.dejan_de_contar %}<p class="tenue" data-deja-de-contar="{{ deja.factura.pk }}">{{ deja }}</p>{% endfor %}
         {% else %}
           <p><strong data-cuantas>{{ barra.cuantas }} marcada{{ barra.cuantas|pluralize }}</strong></p>
         {% endif %}
