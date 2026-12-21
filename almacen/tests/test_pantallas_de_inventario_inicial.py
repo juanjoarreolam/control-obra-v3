@@ -16,7 +16,7 @@ from almacen.tests.test_libro import _insumo
 from almacen.unidades import Cantidad
 from cuentas.tests.montos import muestra_monto
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
-from tests.elementos import elemento
+from tests.elementos import elemento, mensajes, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -68,11 +68,11 @@ def test_el_almacenista_lo_abre_desde_las_existencias_lo_captura_y_lo_autoriza_d
     arena = _insumo(arboleda, "MAT-ARE", "m3")
     client.force_login(almacenista)
 
-    antes = _texto(client.get(_existencias(arboleda)))
+    antes = client.get(_existencias(arboleda)).content.decode()
     abierto = client.post(_abrir(arboleda))
     conteo = conteos.inventario_inicial(arboleda)
     client.post(reverse("almacen:agregar_al_conteo", args=[conteo.pk]), {"insumo": arena.pk})
-    captura = _texto(client.get(abierto.url))
+    captura = client.get(abierto.url).content.decode()
     renglones = {r.insumo_id: r.pk for r in conteo.renglones.all()}
     enviado = client.post(
         abierto.url,
@@ -82,15 +82,18 @@ def test_el_almacenista_lo_abre_desde_las_existencias_lo_captura_y_lo_autoriza_d
     client.force_login(direccion)
     client.post(reverse("almacen:autorizar_conteo", args=[conteo.pk]))
     client.force_login(almacenista)
-    despues = _texto(client.get(_existencias(arboleda)))
+    despues = client.get(_existencias(arboleda)).content.decode()
 
-    assert "Hacer el inventario inicial" in antes
+    assert "Hacer el inventario inicial" in elemento(antes, "[data-abrir-inventario]")
     assert abierto.url == reverse("almacen:conteo", args=[conteo.pk])
-    assert "Enviar a autorizar" in captura and "Cerrar el inventario inicial" not in captura
-    assert "Se envió el inventario inicial" in _texto(enviado)
-    assert "Consumo previo 20 ton" in _texto(enviado) and "Sobrante 4 m3" in _texto(enviado)
+    assert "Enviar a autorizar" in elemento(captura, "[data-terminar]")
+    assert "Cerrar el inventario inicial" not in captura
+    pantalla = enviado.content.decode()
+    assert mensajes(pantalla) == ["Se envió el inventario inicial. Falta que lo autoricen."]
+    assert "Consumo previo 20 ton" in texto(elemento(pantalla, f"#insumo-{cemento.pk}"))
+    assert "Sobrante 4 m3" in texto(elemento(pantalla, f"#insumo-{arena.pk}"))
     assert libro.existencias(arboleda) == {cemento.pk: D("30"), arena.pk: D("4")}
-    assert "Inventario inicial del" in despues
+    assert "Inventario inicial del" in texto(elemento(despues, "[data-inventario-hecho]"))
     # Ya autorizado, no se ofrece seguirlo: el formulario es el único que lleva a abrirlo.
     assert "Seguir el inventario inicial" not in despues and _abrir(arboleda) not in despues
 
