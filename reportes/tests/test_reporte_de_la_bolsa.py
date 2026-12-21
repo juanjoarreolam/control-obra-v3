@@ -839,22 +839,19 @@ def test_los_presupuestos_van_en_el_orden_comun_en_la_pantalla_y_el_excel(client
 
 
 # La nota del redondeo (#168): los subtotales por presupuesto van sin redondear y cada uno se
-# pinta al centavo; el total, al centavo una sola vez. No se redondean: se explica.
-NOTA_DEL_REDONDEO = (
-    "Cada subtotal se redondea al centavo por separado y el total se redondea una sola vez, por "
-    "eso pueden diferir por un centavo."
-)
+# pinta al centavo; el total, al centavo una sola vez. No se redondean: se explica. Es la nota de
+# la pantalla de la bolsa de compras, cuyas pruebas fijan su texto.
+NOTA_DEL_REDONDEO = bolsa.REDONDEO
 
 
-def _con_dos_presupuestos(g):
-    """La obra con el sintético de otro archivo, también de 374.40288: 374.40 y 374.40 contra
-    748.81 (de 748.80576)."""
-    publicar_sintetico(g.obra, de_otro_archivo())
-    return g
+def _con_dos_presupuestos(obra) -> None:
+    """`obra`, que ya tiene el sintético, con el sintético de otro archivo, también de 374.40288:
+    374.40 y 374.40 contra 748.81 (de 748.80576)."""
+    publicar_sintetico(obra, de_otro_archivo())
 
 
 def test_si_los_subtotales_no_suman_el_total_la_pantalla_lo_explica(client, g):
-    _con_dos_presupuestos(g)
+    _con_dos_presupuestos(g.obra)
     client.force_login(g.direccion)
 
     html = client.get(_url(g.obra)).text
@@ -896,7 +893,7 @@ def test_el_excel_trae_la_nota_del_redondeo_como_la_pantalla(client, g, armada):
     client.force_login(g.direccion)
     otra = crear_obra("Cumbres")
     publicar_sintetico(otra)
-    publicar_sintetico(otra, de_otro_archivo())
+    _con_dos_presupuestos(otra)
     asignar(g.direccion, "direccion", otra)
 
     def notas_del_excel(obra):
@@ -904,7 +901,8 @@ def test_el_excel_trae_la_nota_del_redondeo_como_la_pantalla(client, g, armada):
         return [fila[1] for fila in _bloque(filas, "Reporte de la bolsa") if fila[0] == "Nota"]
 
     assert NOTA_DEL_REDONDEO in notas_del_excel(otra)
-    assert NOTA_DEL_REDONDEO in unescape(client.get(_url(otra)).text)
+    por_presupuesto = elemento(client.get(_url(otra)).text, "[data-por-presupuesto]")
+    assert texto(elemento(por_presupuesto, "[data-nota-del-redondeo]")) == NOTA_DEL_REDONDEO
     # Control: la de la obra cuyos subtotales cuadran no la trae, y sí las demás.
     de_la_que_cuadra = notas_del_excel(armada.obra)
     assert NOTA_DEL_REDONDEO not in de_la_que_cuadra
