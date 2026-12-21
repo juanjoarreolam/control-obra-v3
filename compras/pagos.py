@@ -5,7 +5,8 @@
     formulario(pedido) -> doble_envio.Formulario   # los pagos del pedido, para el doble envío
     OTRO_PAGO                            # el resto del mensaje de su segundo envío (también el de
                                          # los pagos de un contrato)
-    de(pedido) -> [RenglonDeTransferencia]   # sus pagos sin factura, con su transferencia
+    de(pedido) -> [RenglonDeTransferencia]   # sus pagos sin factura y los que nombran a sus
+                                         # facturas, con su transferencia
     pagado(pedido) -> Decimal            # sus pagos sin factura y los que nombran a sus facturas
     pagado_en_la_obra(obra, al) -> Decimal   # de todos sus pedidos, con fecha hasta `al`
     en_la_obra_de_su_pedido() -> QuerySet[RenglonDeTransferencia]   # los que cuentan en un
@@ -56,7 +57,13 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from compras import cuadre, pedidos, por_pagar
-from compras.models import PEDIDOS_VIGENTES, Pedido, RenglonDeTransferencia, Transferencia
+from compras.models import (
+    PEDIDOS_VIGENTES,
+    Pedido,
+    RenglonDeTransferencia,
+    SituacionDeLaFactura,
+    Transferencia,
+)
 from cuentas import doble_envio
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
@@ -202,11 +209,16 @@ def admite_pagos(pedido: Pedido) -> bool:
 
 
 def de(pedido: Pedido) -> list[RenglonDeTransferencia]:
-    """Sus pagos sin factura, por la fecha de su transferencia, cada uno con ella."""
+    """Lo pagado del pedido: sus pagos sin factura y los renglones que nombran a sus facturas
+    ligadas (el de una factura va al pedido de su liga de hoy: la sigue al desligarla y volverla
+    a ligar), por la fecha de su transferencia, cada uno con ella y con su factura."""
     return list(
-        pedido.pagos_sin_factura.select_related("transferencia__registrado_por").order_by(
-            "transferencia__fecha", "transferencia", "pk"
+        RenglonDeTransferencia.objects.filter(
+            Q(pedido=pedido)
+            | Q(factura__pedido=pedido, factura__situacion=SituacionDeLaFactura.LIGADA)
         )
+        .select_related("transferencia__registrado_por", "factura")
+        .order_by("transferencia__fecha", "transferencia", "pk")
     )
 
 

@@ -118,6 +118,7 @@
                 <span class="bandeja__monto">{% include "compras/_monto_del_cfdi.html" with monto=f.importe_con_iva moneda=f.moneda %}</span>
                 <span class="tenue"><span data-folio>{{ f.folio_mostrado }}</span> · {{ f.fecha_emision|date:"j M Y" }}</span>
                 {% if f.sustituida_por %}<span class="etiqueta etiqueta--cancelada" data-sustituida>Sustituida por {{ f.sustituida_por.folio_mostrado }}</span>{% endif %}
+                {% if f.situacion == "por_ligar" and f.pagos_que_la_nombran %}<span class="tenue" data-con-pagos>Con pagos de {{ f.pagos_que_la_nombran|pesos }}</span>{% endif %}
               </a>
             </li>
           {% endfor %}
@@ -148,6 +149,7 @@
             </form>
             {% if f.cancelado and f.situacion == "por_ligar" %}<p class="bandeja__decision" data-cancelada>Cancelada en el SAT: ya no se liga a un pedido.</p>
             {% elif f.sustituida_por and f.situacion == "por_ligar" %}<p class="bandeja__decision" data-sustituida>Sustituida por {{ f.sustituida_por.folio_mostrado }}: ya no se liga a un pedido. Liga {{ f.sustituida_por.folio_mostrado }} en su lugar.</p>{% endif %}
+            {% if f.situacion == "por_ligar" and f.pagos_que_la_nombran %}<p class="bandeja__decision" data-con-pagos>Con pagos de {{ f.pagos_que_la_nombran|pesos }}: al ligarla, se van con ella a su pedido.</p>{% endif %}
 
             {% if f.pedido_id %}
               <p class="bandeja__decision" data-ligada>{% if abre_el_pedido %}Ligada al pedido <a class="folio" href="{% url 'compras:pedido' f.pedido_id %}">{{ f.pedido.folio }}</a> · {{ f.pedido.obra }}{% else %}Ligada a un pedido de otra obra{% endif %} · {{ f.decidida_por }} · {{ f.decidida_en|date:"j M Y, H:i" }}</p>
