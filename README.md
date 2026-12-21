@@ -697,7 +697,8 @@ cumple no se guarda. Cada archivo sale con uno de cuatro resultados:
   regla: le llega solo si la lista cambió entre su pregunta y el envío, y entonces lo deja en
   resguardo. La de la autoridad que la app no conoce la reenvía cada noche y la cuenta por subir y
   como falla, para que el cuadro avise a la tercera noche: entra cuando la app se actualice con la
-  autoridad nueva (`satcfdi` la trae). A mano, la misma factura sale rechazada con el mismo
+  autoridad nueva (`satcfdi` la trae). El script la reconoce por el código que la entrada contesta
+  junto al motivo (`autoridad_desconocida`), no por el texto del motivo. A mano, la misma factura sale rechazada con el mismo
   motivo.
 
 Una subida lleva a lo más 20 comprobantes, sumando los de cada ZIP: con uno más se rechaza entera

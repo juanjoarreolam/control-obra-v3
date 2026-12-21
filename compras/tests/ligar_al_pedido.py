@@ -98,6 +98,11 @@ class Escenario:
     def pe412(self) -> Pedido:
         return self.pedidos["PE-412"]
 
+    @property
+    def cod7(self) -> Pedido:
+        """El COD-7 de los escenarios que arman el suyo (el de la spec no lo trae)."""
+        return self.pedidos["COD-7"]
+
     def factura(
         self,
         folio: str,
@@ -273,7 +278,7 @@ def escenario() -> Escenario:
         crear_obra(n) for n in ("Residencial Encinos", "Torre Mirador", "Bodega Sur")
     )
     tubos, rios = (
-        _validado(admin, nombre, rfc)
+        validado(admin, nombre, rfc)
         for nombre, rfc in (("Tubos y Conexiones del Bajío", TUBOS), ("Materiales Ríos", RIOS))
     )
     e = Escenario(admin, promotora, laguna, encinos, mirador, bodega, tubos, rios)
@@ -360,7 +365,9 @@ def escenario() -> Escenario:
     return e
 
 
-def _validado(admin, nombre: str, rfc: str) -> Proveedor:
+def validado(admin, nombre: str, rfc: str) -> Proveedor:
+    """Un proveedor dado de alta y ya validado, sin pedidos: el escenario de cada prueba le arma
+    los suyos."""
     proveedor = proveedores.dar_de_alta(admin, nombre, rfc=rfc)
     Proveedor.objects.filter(pk=proveedor.pk).update(validado_en=timezone.now(), validado_por=admin)
     proveedor.refresh_from_db()

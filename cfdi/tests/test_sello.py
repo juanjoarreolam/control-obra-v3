@@ -12,6 +12,9 @@ import re
 from pathlib import Path
 
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 
 from cfdi import lector, sello
 from cfdi.__main__ import main as guia_local
@@ -196,10 +199,50 @@ def test_un_csd_que_empezo_cuando_su_autoridad_ya_habia_vencido_se_rechaza():
 
 def test_un_csd_que_firmo_otra_autoridad_con_el_mismo_nombre_se_rechaza():
     # La misma autoridad por su nombre, con otra llave: la firma del CSD no es suya.
-    impostora = firmados.Llave(AUTORIDAD.certificado, firmados._llave_privada("otra"))
+    impostora = firmados.con_otra_llave(AUTORIDAD)
     ajeno = csd(impostora, datetime.datetime(2026, 1, 1), datetime.datetime(2030, 1, 1))
 
     assert _motivo(firmar(INGRESO, ajeno)) == sello.SIN_AUTORIDAD
+
+
+# Las llaves que no son RSA. Ed25519 firma sin algoritmo de hash, que `satcfdi` da por hecho.
+_QUE_NO_ES_RSA = {
+    "ecdsa": lambda: ec.generate_private_key(ec.SECP256R1()),
+    "ed25519": ed25519.Ed25519PrivateKey.generate,
+}
+
+
+@pytest.mark.parametrize("clase", _QUE_NO_ES_RSA)
+def test_un_csd_con_el_nombre_de_la_autoridad_y_una_firma_que_no_es_rsa_se_rechaza(clase):
+    impostora = firmados.con_otra_llave(AUTORIDAD, _QUE_NO_ES_RSA[clase]())
+    ajeno = csd(impostora, datetime.datetime(2026, 1, 1), datetime.datetime(2030, 1, 1))
+
+    assert _motivo(firmar(INGRESO, ajeno)) == sello.SIN_AUTORIDAD
+
+
+def test_un_csd_con_un_algoritmo_de_firma_que_no_se_conoce_se_rechaza():
+    # El CSD de la autoridad, con el identificador de su algoritmo de firma (SHA-256 con RSA,
+    # 1.2.840.113549.1.1.11) cambiado por uno que no existe (…1.99), en sus dos lugares.
+    der = CSD.certificado.public_bytes(serialization.Encoding.DER)
+    sha256_con_rsa = bytes.fromhex("2a864886f70d01010b")
+    assert der.count(sha256_con_rsa) == 2
+    otro = der.replace(sha256_con_rsa, bytes.fromhex("2a864886f70d010163"))
+    raro = firmados.Llave(x509.load_der_x509_certificate(otro), CSD.privada)
+
+    assert _motivo(firmar(INGRESO, raro)) == sello.SIN_AUTORIDAD
+
+
+@pytest.mark.parametrize("clase", _QUE_NO_ES_RSA)
+def test_el_sello_de_un_csd_de_la_autoridad_con_una_llave_que_no_es_rsa_no_se_lee(clase):
+    # Lo emitió la autoridad, pero su sello no es SHA-256 con RSA.
+    de_otra_clase = csd(
+        AUTORIDAD,
+        datetime.datetime(2026, 1, 1),
+        datetime.datetime(2030, 1, 1),
+        privada=_QUE_NO_ES_RSA[clase](),
+    )
+
+    assert _motivo(firmar(INGRESO, de_otra_clase)) == sello.SELLO_ILEGIBLE
 
 
 def test_una_autoridad_que_la_app_no_conoce_se_rechaza_para_reintentar():
@@ -247,11 +290,24 @@ def test_un_certificado_en_base64_truncado_se_rechaza(cuantos):
     assert _motivo(truncado) == sello.CERTIFICADO_ILEGIBLE
 
 
-@pytest.mark.parametrize("cuantos", [1, 4, 10, 200])
-def test_un_sello_en_base64_truncado_se_rechaza(cuantos):
-    truncado = _recortado(firmar(INGRESO, CSD), "Sello", cuantos)
+# El sello de una llave de 2048 bits mide 344 caracteres en base64, los dos últimos de relleno. Sin
+# 1 o sin 10 ya no es base64 (no quedan de cuatro en cuatro); sin 4 o sin 200 sí lo es, de otra
+# firma más corta.
+@pytest.mark.parametrize(
+    ("cuantos", "motivo"),
+    [
+        (1, sello.SELLO_ILEGIBLE),
+        (4, sello.NO_COINCIDE),
+        (10, sello.SELLO_ILEGIBLE),
+        (200, sello.NO_COINCIDE),
+    ],
+)
+def test_un_sello_en_base64_truncado_se_rechaza(cuantos, motivo):
+    firmado = firmar(INGRESO, CSD)
+    assert len(re.search(rb' Sello="([^"]*)"', firmado).group(1)) == 344
+    truncado = _recortado(firmado, "Sello", cuantos)
 
-    assert _motivo(truncado) in {sello.SELLO_ILEGIBLE, sello.NO_COINCIDE}
+    assert _motivo(truncado) == motivo
 
 
 def test_un_sello_que_no_es_base64_se_rechaza():
@@ -263,6 +319,16 @@ def test_un_sello_que_no_es_base64_se_rechaza():
 
 def test_un_xml_que_lxml_no_lee_se_rechaza():
     assert _motivo(b"<cfdi:Comprobante") == sello.XML_ILEGIBLE
+
+
+def test_sin_el_timbre_se_rechaza():
+    # El timbre no entra en la cadena original: sin él, el sello del emisor sigue coincidiendo.
+    firmado = firmar(INGRESO, CSD)
+    sin_timbre, quitados = re.subn(rb"<tfd:TimbreFiscalDigital [^>]*/>", b"", firmado)
+    assert quitados == 1
+
+    assert _motivo(sin_timbre) == sello.SIN_TIMBRE
+    assert sello.SIN_TIMBRE == "El XML no trae el timbre fiscal: no está timbrado."
 
 
 def test_un_sellocfd_distinto_del_sello_se_rechaza():

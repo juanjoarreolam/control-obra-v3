@@ -2242,6 +2242,28 @@ def test_sin_costos_lo_que_llego_en_otra_unidad_no_la_deja_completa(e):
     assert linea.no_viene_en_esta_factura is True
 
 
+def test_sin_costos_lo_dice_la_que_ya_no_sigue_pedida_si_nada_se_le_facturo(e):
+    """La válvula, recibida y devuelta entera: ya no sigue pedida y le queda 0, sin que nadie se
+    la haya facturado. Tampoco por cantidad quedó facturada completa."""
+    pedido = e.pedido(
+        Linea("Válvula check 2 pulg", "10", "pz", "500.00"),
+        Linea("Tornillo", "100", "pieza", "11.00", sku="TOR"),
+    )
+    valvula = pedido.renglones.get(descripcion="Válvula check 2 pulg")
+    e.devolver(e.recibir(pedido, {valvula: "10"}), {valvula: "10"})
+    # Control: al tornillo sí le facturaron sus 100 piezas, y también le queda 0.
+    e.ligar(
+        e.factura("BV-1601", pieza("Tornillo", "100", "11.00", numero="TOR")), pedido, en_la_app(9)
+    )
+
+    comparacion = comparacion_por_linea.de(pedido, ve_costos=False)
+
+    de_la_valvula, del_tornillo = comparacion.lineas
+    assert (de_la_valvula.ya_facturado.cantidad, de_la_valvula.queda.cantidad) == (0, 0)
+    assert (del_tornillo.ya_facturado.cantidad, del_tornillo.queda.cantidad) == (100, 0)
+    assert _no_vienen(comparacion) == [1]
+
+
 def test_sin_costos_las_candidatas_van_por_antiguedad_y_no_por_sus_pesos(e):
     pedido = e.pedido(Linea("Tubo galvanizado", "100", "tramo", "120.00", sku="TUB-1"))
     f_a = e.factura("F-A", tramo("Tubo", "75", "120.00", numero="TUB-1"), emitida=en_la_app(2))

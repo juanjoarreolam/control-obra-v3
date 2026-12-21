@@ -20,7 +20,7 @@ from cfdi.memoria import VIGENTE as RESPUESTA_VIGENTE
 from compras import bandeja, cuadre, empresas, facturas, por_pagar, token_del_script
 from compras.models import Comprobante, SituacionDeLaFactura, TipoDeComprobante
 from compras.tests.cfdis import EMISOR, RECEPTOR, facturas_distintas
-from compras.tests.ligar_al_pedido import LIGADA, SIN_CONSULTAR, VIGENTE, Escenario, _validado, dia
+from compras.tests.ligar_al_pedido import LIGADA, SIN_CONSULTAR, VIGENTE, Escenario, dia, validado
 from cuentas.acciones import Accion
 from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
 from tests.elementos import elemento, texto
@@ -43,7 +43,7 @@ def c():
     """COD-7 con A1 ligada; Renata liga y ve costos en la obra."""
     admin = crear_administrador("admin-del-sat")
     demo = empresas.dar_de_alta(admin, "Constructora Obra Demo", clave="COD", rfc=RECEPTOR)
-    rosales = _validado(admin, "María Rosales Gómez", EMISOR)
+    rosales = validado(admin, "María Rosales Gómez", EMISOR)
     obra = crear_obra("Bosques del Sur")
     c = Escenario(admin, demo, None, obra, None, None, rosales, None)
     c.pedido("COD-7", obra, (("Varilla corrugada 3/8", "1", "1800.00"),))
@@ -52,9 +52,6 @@ def c():
         admin, crear_usuario("renata"), obra, Accion.EDITAR_PEDIDOS, Accion.VER_COSTOS
     )
     return c
-
-
-Escenario.cod7 = property(lambda self: self.pedidos["COD-7"])
 
 
 def _factura(c, folio, importe, **kw):

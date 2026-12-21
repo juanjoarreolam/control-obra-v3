@@ -55,6 +55,34 @@ def test_el_script_conoce_cada_resultado_que_la_entrada_contesta():
     assert dobles.NO_CUMPLE_LA_REGLA == facturas.NO_CUMPLE_LA_REGLA
 
 
+@pytest.mark.django_db
+def test_la_que_firmo_una_autoridad_que_la_app_no_conoce_el_script_la_reconoce_por_su_codigo(
+    noches, sello_en_memoria
+):
+    """La entrada de verdad contesta el código que el script compara: no la deja en resguardo, la
+    cuenta por subir y como falla. La redacción del motivo no cuenta: aquí es otra."""
+    proveedores.validar(noches.admin, noches.cementos)
+    noches.pedido(noches.alfa)
+    noches.archivo("A1.xml", _de_cementos(ALFA, 1))
+    noches.archivo("A2.xml", _de_cementos(ALFA, 2))  # control: entra
+    sello_en_memoria.rechazar(
+        "5F3C9A1E-7B2D-4C8E-9A41-000000000001",
+        "Su certificado es de una autoridad nueva del SAT.",
+        reintentar=True,
+    )
+
+    entrega = noches.noche()
+
+    assert noches.envios == [[], ["A1.xml", "A2.xml"]]
+    assert noches.entregadas() == {"A2.xml": "nueva"}
+    assert (entrega.entregadas, entrega.por_subir) == ({"ALFA": 1}, {"ALFA": 1})
+    assert entrega.fallas == [
+        "la app dejó por reintentar 1 factura: la firmó una autoridad del SAT que esta versión de "
+        "la app no conoce. Se reenvía cada noche; entra cuando la app se actualice."
+    ]
+    assert "app: quedaron en resguardo 0 facturas." in noches.registro()
+
+
 OBRA = "OBR180922LM7"  # una empresa del script que aún no está en la app
 
 

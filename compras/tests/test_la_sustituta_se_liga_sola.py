@@ -20,7 +20,7 @@ from compras import comparacion_por_linea, cuadre, empresas, facturas, lo_marcad
 from compras.models import Comprobante, SituacionDeLaFactura, TipoDeComprobante
 from compras.tests.cfdis import EMISOR, OTRO_EMISOR, RECEPTOR, factura_por, facturas_distintas
 from compras.tests.cfdis import uuid_de_la_factura as uuid_de
-from compras.tests.ligar_al_pedido import LAGUNA, LIGADA, SIN_CONSULTAR, Escenario, _validado, dia
+from compras.tests.ligar_al_pedido import LAGUNA, LIGADA, SIN_CONSULTAR, Escenario, dia, validado
 from compras.tests.ligar_en_facturas import pedir_las_casillas
 from cuentas.acciones import Accion
 from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
@@ -38,7 +38,7 @@ def c():
     """COD-7 con A1 ligada; Renata liga y ve costos en la obra."""
     admin = crear_administrador("admin-de-la-sustituta")
     demo = empresas.dar_de_alta(admin, "Constructora Obra Demo", clave="COD", rfc=RECEPTOR)
-    rosales = _validado(admin, "María Rosales Gómez", EMISOR)
+    rosales = validado(admin, "María Rosales Gómez", EMISOR)
     obra = crear_obra("Bosques del Sur")
     c = Escenario(admin, demo, None, obra, None, None, rosales, None)
     c.pedido("COD-7", obra, (("Varilla corrugada 3/8", "1", "1800.00"),))
@@ -167,6 +167,22 @@ def test_la_que_esta_en_dolares_no_se_liga_sola(c, sat_en_memoria, archivos_en_m
     assert _facturado(c) == D("2088.00")
 
 
+def test_la_que_sustituye_a_una_en_dolares_no_se_liga_sola(c, sat_en_memoria, archivos_en_memoria):
+    """A-5, ligada en dólares por 2,088.00, no cuenta en el pedido. S, en pesos por $2,000.00, no
+    pasa de esa cifra, pero son pesos contra dólares: no se comparan."""
+    _ligada(c, "A-5", "2088.00", "COD-7", moneda="USD")
+    assert _facturado(c) == D("2088.00")  # solo A-1
+
+    resultado = _subir(c, 33, "1724.14", "275.86", "A-5")  # $2,000.00
+
+    assert resultado.motivo == "Lo que sustituye está en dólares."
+    assert _se_ligo_al(resultado.comprobante) is None
+    assert _facturado(c) == D("2088.00")
+    # Control: la misma, sustituyendo a A-1, que está en pesos, sí se liga sola.
+    en_pesos = _subir(c, 34, "1724.14", "275.86", "A-1")
+    assert en_pesos.motivo == "Se ligó sola al pedido COD-7: sustituye a A-1."
+
+
 def test_la_que_el_sat_no_encuentra_no_se_liga_sola_y_a1_sigue_contando(
     c, sat_en_memoria, archivos_en_memoria
 ):
@@ -210,18 +226,26 @@ def test_la_que_sustituye_a_una_ya_sustituida_por_otra_ligada_no_se_liga_sola(
 def test_el_script_recibe_que_no_se_ligo_sola_sin_cifras_ni_folios(
     c, sat_en_memoria, archivos_en_memoria
 ):
-    relaciona = (("04", c.facturas["A-1"].uuid),)
-    no_se_liga, se_liga = facturas.subir(
+    _ligada(c, "A-3", "1160.00", "COD-7")
+    a_a1, a_a3 = ((("04", c.facturas[folio].uuid),) for folio in ("A-1", "A-3"))
+    no_se_liga, no_sustituye, se_liga = facturas.subir(
         c.admin,
         [
-            ("A29.xml", factura_por(29, "18000.00", "2880.00", relaciona=relaciona)),
+            ("A29.xml", factura_por(29, "18000.00", "2880.00", relaciona=a_a1)),
             ("A30.xml", factura_por(30, "1724.14", "275.86")),  # control: no sustituye nada
+            ("A35.xml", factura_por(35, "1000.00", "160.00", relaciona=a_a3)),  # $1,160.00
         ],
         por_el_script=True,
     )
 
     assert no_se_liga.motivo == "No se ligó sola: queda por ligar; la razón está en la bandeja."
-    assert se_liga.motivo == ""
+    assert no_sustituye.motivo == ""
+    # Control: la que sí se ligó sola lo dice completo, también al script.
+    assert se_liga.motivo == "Se ligó sola al pedido COD-7: sustituye a A-3."
+    assert (_se_ligo_al(no_se_liga.comprobante), _se_ligo_al(se_liga.comprobante)) == (
+        None,
+        "COD-7",
+    )
 
 
 def test_la_bandeja_dice_por_que_no_se_ligo_sola(client, c, sat_en_memoria, archivos_en_memoria):
@@ -249,7 +273,7 @@ def test_la_bandeja_dice_por_que_no_se_ligo_sola(client, c, sat_en_memoria, arch
 
 
 def test_la_de_otro_emisor_ligada_a_su_pedido_no_le_quita_lo_que_cuenta_a_a1(c):
-    aceros = _validado(c.admin, "Aceros del Arboleda", OTRO_EMISOR)
+    aceros = validado(c.admin, "Aceros del Arboleda", OTRO_EMISOR)
     c.pedido("COD-12", c.encinos, (("Varilla 1/2", "1", "1800.00"),), proveedor=aceros)
     c.factura(
         "AA-5",
@@ -277,7 +301,7 @@ def test_la_del_mismo_rfc_en_otra_empresa_no_le_quita_lo_que_cuenta_a_a1(c):
 def test_la_que_dice_sustituir_a_una_de_otro_emisor_no_se_liga_sola(
     c, sat_en_memoria, archivos_en_memoria
 ):
-    aceros = _validado(c.admin, "Aceros del Arboleda", OTRO_EMISOR)
+    aceros = validado(c.admin, "Aceros del Arboleda", OTRO_EMISOR)
     c.pedido("COD-12", c.encinos, (("Varilla 1/2", "1", "1800.00"),), proveedor=aceros)
     c.factura(
         "AA-5",
@@ -296,7 +320,7 @@ def test_la_que_dice_sustituir_a_una_de_otro_emisor_no_se_liga_sola(
 
 
 def test_un_egreso_de_otro_emisor_no_resta_de_la_ligada_que_relaciona(c):
-    _validado(c.admin, "Aceros del Arboleda", OTRO_EMISOR)
+    validado(c.admin, "Aceros del Arboleda", OTRO_EMISOR)
     c.factura(
         "NC-7",
         "1740.00",
@@ -318,7 +342,7 @@ def test_un_egreso_de_otro_emisor_no_resta_de_la_ligada_que_relaciona(c):
 
 
 def test_un_egreso_de_otro_emisor_no_sustituye_al_que_resta(c):
-    _validado(c.admin, "Aceros del Arboleda", OTRO_EMISOR)
+    validado(c.admin, "Aceros del Arboleda", OTRO_EMISOR)
     c.factura(
         "NC-8",
         "348.00",
@@ -422,7 +446,7 @@ def test_a1_por_ligar_con_su_sustituta_por_ligar_ya_no_se_liga(c):
 def test_revisar_el_pedido_consulta_la_que_dice_sustituir_a_su_ligada_aunque_sea_de_otro_emisor(
     c, sat_en_memoria
 ):
-    _validado(c.admin, "Aceros del Arboleda", OTRO_EMISOR)
+    validado(c.admin, "Aceros del Arboleda", OTRO_EMISOR)
     ajena = c.factura("AA-5", "2088.00", dia(11, 6), emisor=OTRO_EMISOR, sustituye=("A-1",))
     no_encontrada = _por_ligar(c, "S-1", "2000.00", sustituye=("A-1",), sat=NO_ENCONTRADO_GUARDADO)
     cancelada = _por_ligar(c, "S-2", "2000.00", sustituye=("A-1",), sat=CANCELADA_GUARDADA)

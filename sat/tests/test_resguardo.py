@@ -713,6 +713,31 @@ def test_la_que_firmo_una_autoridad_que_la_app_no_conoce_se_reenvia_cada_noche_y
     assert f"app: {falla}" in corrida_
 
 
+def test_la_de_la_autoridad_se_reconoce_por_su_codigo_y_no_por_la_redaccion_del_motivo(
+    correr, app, configuracion, archivo
+):
+    """La app puede cambiar la redacción del motivo sin que el script, de una versión anterior,
+    mande esas facturas a resguardo en silencio."""
+    archivo("A1.xml", CEMENTOS, ALFA)
+    archivo("A2.xml", CEMENTOS, ALFA)
+    app.sin_autoridad.update({"A1.xml", "A2.xml"})
+    app.dice_de_la_autoridad = "Su certificado es de una autoridad nueva del SAT."
+
+    correr(NOCHE_1)
+
+    assert _cuentas_de_la_app(configuracion) == (0, 2, 1)
+    corrida_ = _de_la_corrida(configuracion)
+    assert "app: quedaron en resguardo 0 facturas." in corrida_
+    # Lo que la app dijo va al registro tal cual; la falla la dice el script con sus palabras.
+    assert (
+        "app: A1.xml, por reintentar: Su certificado es de una autoridad nueva del SAT." in corrida_
+    )
+    assert _estado(configuracion)["app"]["mensajes"] == [
+        "la app dejó por reintentar 2 facturas: las firmó una autoridad del SAT que esta versión "
+        "de la app no conoce. Se reenvían cada noche; entran cuando la app se actualice."
+    ]
+
+
 def test_si_la_app_ya_la_acepta_entra_y_deja_de_ser_falla(correr, app, configuracion, archivo):
     archivo("A1.xml", CEMENTOS, ALFA)
     app.sin_autoridad.add("A1.xml")

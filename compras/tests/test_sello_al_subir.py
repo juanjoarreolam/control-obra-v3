@@ -34,6 +34,7 @@ pytestmark = pytest.mark.django_db
 
 UUID = "5F3C9A1E-7B2D-4C8E-9A41-0D6E2B7C3F18"  # el del ingreso inventado
 OTRO_UUID = "5F3C9A1E-7B2D-4C8E-9A41-000000000002"
+SIN_ALTA = "OBR180922LM7"  # un receptor que no es empresa de la app
 
 
 @pytest.fixture
@@ -51,6 +52,10 @@ def demo(admin):
 
 def _que_paso(resultados) -> list[tuple[str, str, str]]:
     return [(r.archivo, r.que_paso, r.motivo) for r in resultados]
+
+
+def _codigos(resultados) -> list[str]:
+    return [r.codigo for r in resultados]
 
 
 def _otro(uuid: str) -> bytes:
@@ -84,6 +89,7 @@ def test_por_el_script_el_que_no_coincide_tambien_se_rechaza(
     resultados = facturas.subir(admin, [("A1.xml", xml("ingreso"))], por_el_script=True)
 
     assert _que_paso(resultados) == [("A1.xml", QuePaso.RECHAZADA, sello.OTRO_RFC)]
+    assert _codigos(resultados) == [""]
     assert not Comprobante.objects.exists()
 
 
@@ -106,6 +112,8 @@ def test_la_que_firmo_una_autoridad_desconocida_a_mano_se_rechaza_y_por_el_scrip
         ("A1.xml", que_paso, sello.AUTORIDAD_DESCONOCIDA),
         ("A2.xml", QuePaso.NUEVA, ""),
     ]
+    # El código acompaña al motivo, lo suba quien lo suba; solo el script lo lee.
+    assert _codigos(resultados) == [sello.CODIGO_DE_AUTORIDAD_DESCONOCIDA, ""]
     assert list(Comprobante.objects.values_list("uuid", flat=True)) == [OTRO_UUID]
 
 
@@ -123,21 +131,34 @@ def test_tambien_se_verifica_el_de_un_egreso_y_el_de_un_complemento(
     assert sello_en_memoria.verificados == [uuid]
 
 
-def test_la_entrada_del_script_contesta_por_reintentar_con_el_motivo_de_la_autoridad(
+def test_la_entrada_del_script_contesta_por_reintentar_con_el_motivo_y_el_codigo_de_la_autoridad(
     admin, demo, archivos_en_memoria, sello_en_memoria
 ):
     sello_en_memoria.rechazar(UUID, sello.AUTORIDAD_DESCONOCIDA, reintentar=True)
     token = token_del_script.generar(admin)
-    datos = {"xml": [SimpleUploadedFile("A1.xml", xml("ingreso"), content_type="text/xml")]}
+    datos = {
+        "xml": [
+            SimpleUploadedFile("A1.xml", xml("ingreso"), content_type="text/xml"),
+            # Control: otro «por reintentar», el de un receptor sin alta, va sin código.
+            SimpleUploadedFile(
+                "A2.xml",
+                xml("ingreso", uuid=OTRO_UUID.lower(), receptor=SIN_ALTA),
+                content_type="text/xml",
+            ),
+        ]
+    }
 
     respuesta = Client(enforce_csrf_checks=True).post(
         reverse("compras:entrada_del_script"), datos, headers={"Authorization": f"Bearer {token}"}
     )
 
     assert respuesta.status_code == 200
-    assert [(r["que_paso"], r["motivo"]) for r in respuesta.json()["resultados"]] == [
-        ("por_reintentar", sello.AUTORIDAD_DESCONOCIDA)
+    resultados = respuesta.json()["resultados"]
+    assert [(r["que_paso"], r["motivo"], r["codigo"]) for r in resultados] == [
+        ("por_reintentar", sello.AUTORIDAD_DESCONOCIDA, "autoridad_desconocida"),
+        ("por_reintentar", f"El receptor no es una empresa del grupo (RFC {SIN_ALTA}).", ""),
     ]
+    assert sello.CODIGO_DE_AUTORIDAD_DESCONOCIDA == "autoridad_desconocida"
 
 
 # De verdad.

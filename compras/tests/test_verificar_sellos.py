@@ -13,7 +13,7 @@ from django.core.management import call_command
 from django.utils import timezone
 
 from cfdi.tests.firmados import CSD, firmar
-from compras import empresas, facturas
+from compras import empresas, facturas, sellos_guardados
 from compras.models import Comprobante, EstadoDePedido, Pedido, SituacionDeLaFactura
 from compras.tests.cfdis import EMISOR, RECEPTOR, xml
 from obras.tests.utiles import crear_administrador, crear_obra
@@ -26,11 +26,13 @@ def _uuid(n: int) -> str:
     return f"5F3C9A1E-7B2D-4C8E-9A41-{n:012d}"
 
 
-def _firmado(n: int) -> bytes:
-    """El ingreso inventado con el folio A`n` y su propio UUID, firmado."""
-    return firmar(
-        xml("ingreso", uuid=_uuid(n).lower(), cambios={'Folio="1532"': f'Folio="{n}"'}), CSD
-    )
+EL_31_DE_OCTUBRE = "2026-10-31T23:47:05"  # la fecha del ingreso inventado
+
+
+def _firmado(n: int, fecha: str = EL_31_DE_OCTUBRE) -> bytes:
+    """El ingreso inventado con el folio A`n`, su propio UUID y esa fecha de emisión, firmado."""
+    cambios = {'Folio="1532"': f'Folio="{n}"', f'Fecha="{EL_31_DE_OCTUBRE}"': f'Fecha="{fecha}"'}
+    return firmar(xml("ingreso", uuid=_uuid(n).lower(), cambios=cambios), CSD)
 
 
 @pytest.fixture
@@ -80,6 +82,38 @@ def test_lista_los_que_no_pasan_y_aparte_los_que_no_tienen_xml(guardados):
     ]
     # Solo lee.
     assert (dict(guardados.objetos), list(Comprobante.objects.values().order_by("pk"))) == antes
+
+
+def test_los_lista_del_mas_antiguo_al_mas_reciente(archivos_en_memoria):
+    """Subidos en otro orden que el de sus fechas de emisión. A1 y A3 son del mismo momento: van
+    como se subieron."""
+    admin = crear_administrador()
+    demo = empresas.dar_de_alta(admin, "Constructora Obra Demo", clave="COD", rfc=RECEPTOR)
+    proveedor_validado(demo, EMISOR, "María Rosales Gómez", quien=admin)
+    emitidos = {
+        1: "2026-10-20T10:00:00",
+        2: "2026-10-05T10:00:00",
+        3: "2026-10-20T10:00:00",
+        4: "2026-10-25T10:00:00",
+        5: "2026-10-10T10:00:00",
+    }
+    resultados = facturas.subir(
+        admin, [(f"A{n}.xml", _firmado(n, fecha)) for n, fecha in emitidos.items()]
+    )
+    assert [r.que_paso for r in resultados] == [facturas.QuePaso.NUEVA] * 5
+    guardado = {n: Comprobante.objects.get(uuid=_uuid(n)).xml for n in emitidos}
+    for n in (1, 2, 3):  # alterados en el bucket
+        archivos_en_memoria.objetos[guardado[n]] = _firmado(n, emitidos[n]).replace(
+            b'Moneda="MXN"', b'Moneda="USD"'
+        )
+    for n in (4, 5):  # sin su XML
+        del archivos_en_memoria.objetos[guardado[n]]
+
+    revision = sellos_guardados.revisar()
+
+    assert [c.folio_mostrado for c, _ in revision.no_pasan] == ["A2", "A1", "A3"]
+    assert [c.folio_mostrado for c in revision.sin_xml] == ["A5", "A4"]
+    assert revision.revisados == 5
 
 
 def test_si_todos_pasan_lo_dice(archivos_en_memoria):

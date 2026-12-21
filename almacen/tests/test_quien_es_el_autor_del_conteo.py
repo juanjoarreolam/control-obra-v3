@@ -209,6 +209,26 @@ def test_a_quien_lo_conto_la_pantalla_le_dice_por_que_no_lo_autoriza(
     assert conteo.estado == EstadoDeConteo.AUTORIZADO
 
 
+@pytest.mark.parametrize("clase", ["fisico", "inicial"])
+def test_a_quien_no_tiene_el_permiso_la_pantalla_no_le_dice_que_lo_hizo(
+    client, arboleda, direccion, gente, insumos, clase
+):
+    """Vera ve el almacén y los ajustes, sin autorizarlos, y no intervino: no lo autoriza porque
+    no tiene el permiso, no porque lo haya creado, llenado o enviado."""
+    conteo = _de_pedro_raul_y_sara(gente, arboleda, clase, insumos)
+    vera = con_rol(direccion, crear_usuario("vera"), arboleda, "almacen.ver", "ajustes.ver")
+
+    html = _conteo(client, vera, conteo)
+
+    assert "data-es-su-autor" not in html
+    assert "Autorizar el" not in html
+    # Control: la pantalla sí le abre el conteo, con quién lo abrió.
+    assert "Abrió pedro" in texto(elemento(html, "[data-firmas]"))
+    # Y a Raúl, que tiene el permiso y lo contó, sí se lo dice.
+    de_raul = _conteo(client, gente["raul"], conteo)
+    assert texto(elemento(de_raul, "[data-es-su-autor]")) == NO_PUEDES
+
+
 def test_guardar_agregar_y_quitar_desde_la_pantalla_anotan_a_quien_lo_hace(
     client, arboleda, gente, insumos
 ):
