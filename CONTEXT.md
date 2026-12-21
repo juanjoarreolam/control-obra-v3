@@ -204,6 +204,10 @@ El avance (% entero de 0 a 100) de cada partida de control en cada ubicación al
 Una persona de la constructora con inicio de sesión propio (usuario y contraseña) en la app; puede tener un teléfono, que sale como contacto en los pedidos que crea. Los contratistas no tienen usuario.
 _Avoid_: Usuario interno, usuario externo
 
+**Navegador conocido**:
+Un navegador donde un usuario ya entró con su contraseña: la app lo recuerda (hasta 10 usuarios por navegador, 400 días desde su última entrada) y en «Entrar» los intentos fallidos de ese usuario ahí llevan su propia cuenta, aparte de la IP y de los navegadores desconocidos. Solo lo da «Entrar» al acertar la contraseña; «Cambiar contraseña» no distingue navegadores.
+_Avoid_: Dispositivo de confianza, equipo registrado
+
 **Rol**:
 Función que un usuario desempeña en una obra concreta o en todas las obras (incluidas las futuras) y que determina qué puede ver y hacer en ellas; un usuario puede tener roles distintos en obras distintas, y varios roles en la misma obra. El administrador define qué permite cada rol y puede crear roles nuevos.
 _Avoid_: Perfil, puesto

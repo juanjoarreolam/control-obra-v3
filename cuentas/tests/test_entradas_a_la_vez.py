@@ -1,6 +1,7 @@
 """Los intentos que llegan a la vez tampoco pasan del límite (ADR 0004), ni del de su usuario ni del
 de su IP: cada uno se anota antes de revisar su contraseña, con un candado por usuario tecleado y
-otro por IP (ADR 0010) que se sueltan antes de revisarla.
+otro por IP (ADR 0010) que se sueltan antes de revisarla. Desde un navegador conocido, con uno
+solo, por usuario y navegador, tampoco pasan de los 5 de su cuenta.
 
 Cada envío corre en su hilo, con su conexión (`tests.hilos`). Anotar tarda un poco, para que los
 que no se formen se crucen siempre. La revisión de la contraseña se detiene hasta que la prueba la
@@ -112,6 +113,24 @@ def test_a_la_vez_solo_se_revisan_las_entradas_que_caben_en_el_limite(monkeypatc
     assert sum(acceso.MENSAJE_DE_BLOQUEO in pantalla for pantalla in pantallas) == A_LA_VEZ - caben
 
 
+def test_a_la_vez_desde_un_navegador_conocido_solo_se_revisan_las_que_caben(monkeypatch):
+    """Su cuenta aparte tampoco pasa del límite: 5 por usuario y navegador, con un solo candado."""
+    Usuario.objects.create_user("marta", password=CONTRASENA)
+    valor = _entrar("marta", CONTRASENA).cookies[acceso.COOKIE_DEL_NAVEGADOR].value
+
+    def desde_a(n: int):
+        cliente = Client()
+        cliente.cookies[acceso.COOKIE_DEL_NAVEGADOR] = valor
+        datos = {"username": "marta", "password": f"equivocada-{n}"}
+        return cliente.post(reverse("cuentas:entrar"), datos)
+
+    pantallas = _las_pantallas(monkeypatch, desde_a, 5)
+
+    assert sum(INCORRECTA in pantalla for pantalla in pantallas) == 5
+    assert sum(acceso.MENSAJE_DE_BLOQUEO in pantalla for pantalla in pantallas) == A_LA_VEZ - 5
+    assert not IntentoFallido.objects.filter(navegador="").exists()
+
+
 @pytest.mark.parametrize("previos, caben", [(12, 8), (13, 7), (19, 1)])
 def test_a_la_vez_y_con_usuarios_distintos_solo_se_revisan_las_que_caben_en_su_ip(
     monkeypatch, previos, caben
@@ -176,6 +195,15 @@ def test_el_candado_de_la_ip_va_siempre_despues_del_del_usuario():
     assert _candados(lambda: acceso.anotar_intento("residente", pantalla=acceso.CAMBIO)) == [
         "cambio:residente"
     ]
+
+
+def test_desde_un_navegador_conocido_un_solo_candado_por_usuario_y_navegador():
+    """Su cuenta no mira la IP: no toma su candado."""
+    navegador = "0123456789abcdef" * 2
+
+    candados = _candados(lambda: acceso.anotar_intento("Marta", "203.0.113.9", navegador=navegador))
+
+    assert candados == [f"entrada:marta:{navegador}"]
 
 
 def test_los_intentos_cruzados_de_dos_usuarios_y_dos_ip_terminan_todos(monkeypatch):

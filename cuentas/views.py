@@ -8,8 +8,8 @@ from django.core.paginator import Paginator
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse_lazy
 
+from cuentas import acceso, roles, usuarios
 from cuentas import historial as historial_de_cambios
-from cuentas import roles, usuarios
 from cuentas.acciones import Accion
 from cuentas.forms import (
     FormularioDeAlta,
@@ -23,11 +23,23 @@ from cuentas.forms import (
 from cuentas.models import Cambio, Contratista, Rol, Usuario
 from cuentas.permisos import exigir
 
-entrar = auth_views.LoginView.as_view(
-    template_name="cuentas/entrar.html",
-    authentication_form=FormularioDeEntrada,
-    redirect_authenticated_user=True,
-)
+
+class _Entrar(auth_views.LoginView):
+    """Al acertar la contraseña, recuerda el navegador para ese usuario
+    (`acceso.recordar_navegador`): desde ahí sus fallos llevan su propia cuenta. Es el único lugar
+    que da la cookie; una sesión que ya estaba abierta no la recibe."""
+
+    template_name = "cuentas/entrar.html"
+    authentication_form = FormularioDeEntrada
+    redirect_authenticated_user = True
+
+    def form_valid(self, form):
+        respuesta = super().form_valid(form)
+        acceso.recordar_navegador(self.request, respuesta, form.get_user().get_username())
+        return respuesta
+
+
+entrar = _Entrar.as_view()
 
 
 class _Salir(auth_views.LogoutView):
