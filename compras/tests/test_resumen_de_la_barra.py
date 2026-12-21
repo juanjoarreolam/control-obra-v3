@@ -3,7 +3,8 @@
 no las líneas: «N conceptos: N coinciden en todo · N sin asegurar · N con diferencias · N no
 están en el pedido». El empate y el concepto sin desglose cuentan como «sin asegurar»; el
 anticipo no se cuenta, y las cuentas en cero no salen. A quien no ve costos le cuenta con el
-veredicto que él ve, sin la casilla de precio: nunca «coinciden en todo».
+veredicto que él ve, sin la casilla de precio: nunca «coinciden en todo»; y, como solo se le
+empareja por SKU y por cantidad, los que no encontraron pareja los cuenta «N sin pareja».
 
 Los datos son los comunes de la spec (`compras.tests.ligar_en_facturas`)."""
 
@@ -90,8 +91,10 @@ def test_el_empate_cuenta_una_vez_sin_asegurar(client, e):
 def test_a_ines_le_cuenta_con_su_veredicto_sin_coinciden_en_todo(client, e):
     html = _pestana(client, e.ines, e, *CINCO)
     resumen = _resumen(html)
-    assert resumen == "10 conceptos: 6 sin asegurar · 3 con diferencias · 1 no está en el pedido"
+    # La yee y el pegamento, por su cantidad; el flete y el codo de BV-2005, sin pareja.
+    assert resumen == "10 conceptos: 6 sin asegurar · 2 con diferencias · 2 sin pareja"
     assert "coinciden en todo" not in resumen
+    assert "no está en el pedido" not in resumen
     # Control: a Tomás, con las mismas marcadas, sí le salen las que coinciden en todo.
     assert "2 coinciden en todo" in _resumen(_pestana(client, e.tomas, e, *CINCO))
 

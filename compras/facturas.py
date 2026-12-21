@@ -1674,25 +1674,25 @@ def en_el_orden_del_pedido(
     las en pesos que se parecen a alguna línea (con una pareja, un empate o un anticipo del
     proveedor, aunque sumen $0, como la factura repetida), luego las en pesos que no se parecen a
     ninguna y al final las de otra moneda. Cada una en pesos se compara sola contra las ligadas,
-    nunca contra otras candidatas (`comparacion_por_linea.de_varios`), y entre las suyas va
-    primero la que empareja más pesos (su cifra de orden) y, con `con_la_falta` (quien ve costos
-    en la obra del pedido), con los mismos, la que deja su falta por facturar más cerca de cero
-    (`cercanias`); luego, de la más antigua a la más reciente, por fecha de emisión, de subida y
-    pk. Sin la falta, a los mismos pesos emparejados va primero la más antigua. Las de otra
-    moneda, de la más antigua a la más reciente. Consultas fijas, sean cuantas sean las
-    candidatas: las de la comparación y, con la falta, las de `cercanias`."""
+    nunca contra otras candidatas (`comparacion_por_linea.de_varios`, con `ve_costos` igual a
+    `con_la_falta`: quien ve costos en la obra del pedido). Con `con_la_falta`, entre las suyas
+    va primero la que empareja más pesos (su cifra de orden) y, con los mismos, la que deja su falta
+    por facturar más cerca de cero (`cercanias`); luego, de la más antigua a la más reciente, por
+    fecha de emisión, de subida y pk. Sin la falta, cada grupo va de la más antigua a la más
+    reciente, sin leer la cifra de orden: a quien no ve costos no se le entrega un orden que dependa
+    de un precio ni de un importe (enmienda del 2026-12-21 del ADR 0034). Las de otra moneda, de la
+    más antigua a la más reciente. Consultas fijas, sean cuantas sean las candidatas: las de la
+    comparación y, con la falta, las de `cercanias`."""
     en_pesos = [f for f in candidatas if f.moneda == cuadre.PESOS]
-    comparaciones = comparacion_por_linea.de_varios([(pedido, [f]) for f in en_pesos])
+    comparaciones = comparacion_por_linea.de_varios(
+        [(pedido, [f]) for f in en_pesos], ve_costos=con_la_falta
+    )
     cerca = cercanias(pedido, en_pesos) if con_la_falta else {}
     claves = {}
     for f, comparacion in zip(en_pesos, comparaciones, strict=True):
         comparada = comparacion.factura(f.pk)
-        claves[f.pk] = (
-            not comparada.se_parece,
-            -comparada.cifra_de_orden,
-            cerca.get(f.pk, Decimal(0)),
-            *f.antiguedad,
-        )
+        por_pesos = (-comparada.cifra_de_orden, cerca.get(f.pk, Decimal(0))) if con_la_falta else ()
+        claves[f.pk] = (not comparada.se_parece, *por_pesos, *f.antiguedad)
     otra_moneda = [f for f in candidatas if f.moneda != cuadre.PESOS]
     return sorted(en_pesos, key=lambda f: claves[f.pk]) + sorted(
         otra_moneda, key=lambda f: f.antiguedad

@@ -36,7 +36,10 @@ pytestmark = pytest.mark.django_db
 # ninguna línea (BV-2012, BV-2013 y BV-2014) van por su cercanía a la falta por facturar, que entra
 # al orden de hoy antes que la antigüedad: BV-2013 ($5,800.00) la deja más cerca de cero que
 # BV-2014 ($2,598.40) y que BV-2012 ($1,431.44). El caso del ticket las lista por antigüedad, que
-# es el orden de quien no ve costos (`A_QUIEN_NO_VE_COSTOS`).
+# es el orden de quien no ve costos (`A_QUIEN_NO_VE_COSTOS`): a él solo se le empareja por SKU y
+# por cantidad, y cada grupo va de la más antigua a la más reciente, sin los pesos emparejados
+# (ADR 0034, enmienda del 2026-12-21). Las ocho primeras se le parecen igual: por su SKU, por su
+# cantidad (el codo de BV-2005), por el empate entre L8 y L9 (BV-2006) o por su anticipo.
 LAS_DOCE = [
     "BV-2004",
     "BV-2001",
@@ -51,8 +54,20 @@ LAS_DOCE = [
     "BV-2012",
     "BV-2009",
 ]
-A_QUIEN_NO_VE_COSTOS = [*LAS_DOCE[:8], "BV-2012", "BV-2013", "BV-2014", "BV-2009"]
-LAS_CINCO_PRIMERAS = LAS_DOCE[:5]
+A_QUIEN_NO_VE_COSTOS = [
+    "BV-2001",
+    "BV-2002",
+    "BV-2003",
+    "BV-2004",
+    "BV-2005",
+    "BV-2006",
+    "BV-2007",
+    "BV-2008",
+    "BV-2012",
+    "BV-2013",
+    "BV-2014",
+    "BV-2009",
+]
 OTRA_MONEDA = "en otra moneda: no se suma ni se compara"
 
 
@@ -214,13 +229,17 @@ def test_la_de_otra_moneda_va_al_final_y_no_se_suma_ni_se_compara(client, e):
     assert not elementos(_fila(html, e, "BV-2001"), "[data-otra-moneda]")  # control
 
 
-def test_ines_ve_las_cinco_primeras_en_el_mismo_orden(client, e):
-    assert _folios(_pestana(client, e.ines, e))[:5] == LAS_CINCO_PRIMERAS
+def test_a_ines_las_que_se_parecen_le_van_por_antiguedad_y_no_por_sus_pesos(client, e):
+    """Inés no ve costos en Torre Arce: el orden no lee los pesos emparejados, que dependen del
+    precio de las líneas."""
+    folios = _folios(_pestana(client, e.ines, e))
+    assert folios[:5] == ["BV-2001", "BV-2002", "BV-2003", "BV-2004", "BV-2005"]
+    # Control: a Tomás, que ve costos, la de más pesos emparejados va primero.
+    assert _folios(_pestana(client, e.tomas, e))[:2] == ["BV-2004", "BV-2001"]
 
 
 def test_a_ines_sin_la_falta_las_que_no_se_parecen_van_por_antiguedad(client, e):
-    """Inés no ve costos en Torre Arce: sin la cercanía, a los mismos pesos emparejados decide la
-    antigüedad, como hoy."""
+    """Inés no ve costos en Torre Arce: sin la cercanía ni los pesos, decide la antigüedad."""
     folios = _folios(_pestana(client, e.ines, e))
     assert folios == A_QUIEN_NO_VE_COSTOS
     assert folios[8:11] == ["BV-2012", "BV-2013", "BV-2014"]
