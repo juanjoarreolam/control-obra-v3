@@ -22,6 +22,7 @@ import pytest
 from django.contrib.auth import get_user_model
 
 from almacen import conteos, salidas
+from almacen.tests.inventario_inicial import hacer_inventario_inicial
 from avance.tests.utiles import el_maistro
 from compras import bolsa, cotizaciones, pagos, pedidos, previas, recepciones
 from compras.cotizaciones import Precio
@@ -298,7 +299,7 @@ def test_el_faltante_del_inventario_inicial_es_consumo_sin_partida_de_control(
     cemento = g.insumo("MAT-CEM")
     conteo = conteos.crear_inventario_inicial(almacenista, g.obra)
     conteos.contar(conteo.renglones.get(insumo=cemento), D("9"))  # falta uno: 200
-    conteos.terminar(almacenista, conteo)
+    hacer_inventario_inicial(almacenista, conteo)
     salidas.registrar(almacenista, cemento, g.muros(1), D("3"), recibe=cabo)  # 600
 
     reporte = costo.de_la_obra(g.obra, HOY, con_bolsa=True)

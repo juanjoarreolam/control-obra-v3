@@ -22,14 +22,16 @@
     <h1>Existencias</h1>
     {% de_toda_la_obra obra %}
     <p class="titulo__meta"><span>Almacén de {{ obra.nombre }}</span></p>
-    {% if inicial and inicial.estado == "cerrado" %}
+    {% if inicial_hecho %}
       <p class="tenue">En unidad de Opus y en una unidad de compra. <a href="{% url 'almacen:conteo' inicial.pk %}">Inventario inicial del {{ inicial.resuelto_en|date:"j M Y" }}</a>: desde entonces toda salida se registra.</p>
     {% else %}
       <p class="tenue">En unidad de Opus y en una unidad de compra. Solo cuenta lo recibido desde la fecha de corte.</p>
     {% endif %}
   </div>
 
-  {% if not inicial or inicial.estado != "cerrado" %}
+  {% if inicial.estado == "por_autorizar" %}
+    <p class="tenue" data-inventario-inicial><a href="{% url 'almacen:conteo' inicial.pk %}">El inventario inicial espera autorización.</a></p>
+  {% elif not inicial_hecho %}
     {% if abre_inventario %}
       <form method="post" action="{% url 'almacen:inventario_inicial' obra.pk %}" class="inventario-inicial" data-abrir-inventario>
         {% csrf_token %}

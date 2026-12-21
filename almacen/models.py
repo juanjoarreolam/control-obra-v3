@@ -420,7 +420,8 @@ class EstadoDeAjuste(models.TextChoices):
     POR_AUTORIZAR = "por_autorizar", "Por autorizar"
     AUTORIZADO = "autorizado", "Autorizado"
     RECHAZADO = "rechazado", "Rechazado"
-    APLICADO = "aplicado", "Aplicado sin autorización"  # al cerrar un conteo (inventario inicial)
+    # Solo los del inventario inicial que se cerraban sin autorización, antes de que se autorizara.
+    APLICADO = "aplicado", "Aplicado sin autorización"
 
 
 class EstadoDeConteo(models.TextChoices):
@@ -428,10 +429,14 @@ class EstadoDeConteo(models.TextChoices):
     POR_AUTORIZAR = "por_autorizar", "Por autorizar"
     AUTORIZADO = "autorizado", "Autorizado"
     RECHAZADO = "rechazado", "Rechazado"
-    CERRADO = "cerrado", "Cerrado sin autorización"  # sin diferencias, o inventario inicial
+    # Sin diferencias; también el inventario inicial que se cerraba sin autorización antes.
+    CERRADO = "cerrado", "Cerrado sin autorización"
 
 
 CONTEOS_ABIERTOS = (EstadoDeConteo.CAPTURANDO, EstadoDeConteo.POR_AUTORIZAR)
+# El inventario inicial que ya fijó las existencias de su obra: autorizado, o cerrado (sin
+# diferencias, o de antes de que se autorizara).
+INVENTARIO_INICIAL_HECHO = (EstadoDeConteo.CERRADO, EstadoDeConteo.AUTORIZADO)
 
 
 def _cantidad(**opciones):
@@ -573,13 +578,14 @@ class DevolucionAlAlmacen(models.Model):
 class Conteo(models.Model):
     """Conteo físico del almacén de una obra, de algunos o de todos los insumos. Al enviarlo,
     cada diferencia contra la existencia se vuelve un ajuste de inventario (`ajustes`) y el
-    conteo se autoriza completo. Hay a lo más uno abierto por obra. Se maneja con
-    `almacen.conteos`. El `inicial` (inventario inicial, uno por obra) no se autoriza: se
-    cierra con `conteos.terminar`."""
+    conteo se autoriza completo; sin diferencias, se cierra solo. Hay a lo más uno abierto por
+    obra. Se maneja con `almacen.conteos`. El `inicial` (inventario inicial) se envía y se
+    autoriza igual; hay uno por obra, sin contar los rechazados."""
 
     obra = models.ForeignKey(Obra, on_delete=models.PROTECT, related_name="+")
     inicial = models.BooleanField(
-        default=False, help_text="Inventario inicial: fija las existencias sin autorización."
+        default=False,
+        help_text="Inventario inicial: fija las existencias de la obra al autorizarse, una vez.",
     )
     estado = models.CharField(
         max_length=20, choices=EstadoDeConteo.choices, default=EstadoDeConteo.CAPTURANDO
@@ -617,7 +623,7 @@ class Conteo(models.Model):
             ),
             models.UniqueConstraint(
                 fields=["obra"],
-                condition=models.Q(inicial=True),
+                condition=models.Q(inicial=True) & ~models.Q(estado="rechazado"),
                 name="un_inventario_inicial_por_obra",
             ),
         ]

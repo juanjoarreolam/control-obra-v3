@@ -1,11 +1,11 @@
 """Lo que se hace con un conteo mientras otro lo envía o lo cierra se forma en fila detrás y
 ya lo ve enviado o cerrado: no se captura, ni se agrega o quita un renglón, ni se descarta.
 Así el conteo por autorizar no queda con diferencias sin ajuste, y el inventario inicial
-cerrado no se borra (ni deja abrir un segundo).
+enviado no se borra (ni deja abrir un segundo).
 
 Con el arnés de hilos, la primera operación se detiene dentro de su transacción (después de
-avisar o de registrar en el historial, ya enviado o cerrado el conteo) mientras la segunda corre
-en otro hilo con su propia conexión, a partir del conteo como lo vio antes.
+avisar, ya enviado el conteo) mientras la segunda corre en otro hilo con su propia conexión, a
+partir del conteo como lo vio antes.
 """
 
 from decimal import Decimal as D
@@ -15,7 +15,6 @@ import pytest
 from almacen import conteos
 from almacen.models import Conteo, EstadoDeConteo, RenglonDeConteo
 from almacen.tests.test_ajustes import _con_existencia
-from cuentas import historial
 from obras import avisos
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from tests import hilos
@@ -141,21 +140,21 @@ def test_descartar_un_conteo_mientras_otro_lo_envia_se_rechaza(detener, arboleda
     assert list(conteo.ajustes.values_list("insumo", flat=True)) == [cemento.pk]
 
 
-def test_descartar_el_inventario_inicial_mientras_otro_lo_cierra_se_rechaza_y_no_se_abre_otro(
+def test_descartar_el_inventario_inicial_mientras_otro_lo_envia_se_rechaza_y_no_se_abre_otro(
     detener, arboleda, almacenista
 ):
     cemento = _con_existencia(arboleda, almacenista, "50")
     inicial = conteos.crear_inventario_inicial(almacenista, arboleda)
-    conteos.contar(inicial.renglones.get(insumo=cemento), D("50"))
+    conteos.contar(inicial.renglones.get(insumo=cemento), D("40"))
     visto = Conteo.objects.get(pk=inicial.pk)
 
     resultado = _mientras(
-        detener(historial, "registrar"),
+        detener(avisos, "avisar"),
         lambda: conteos.terminar(almacenista, Conteo.objects.get(pk=inicial.pk)),
         lambda: conteos.descartar(visto),
     )
 
     assert isinstance(resultado, conteos.ConteoRechazado)
-    assert conteos.inventario_inicial(arboleda).estado == EstadoDeConteo.CERRADO
-    with pytest.raises(conteos.ConteoRechazado, match="ya tiene su inventario inicial"):
+    assert conteos.inventario_inicial(arboleda).estado == EstadoDeConteo.POR_AUTORIZAR
+    with pytest.raises(conteos.ConteoRechazado, match="inventario inicial por autorizar"):
         conteos.crear_inventario_inicial(almacenista, arboleda)

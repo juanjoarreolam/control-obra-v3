@@ -12,8 +12,9 @@ que no es de ninguna obra lo dice):
 - Pedido por autorizar: `AUTORIZAR_PEDIDOS`, salvo el que creó (dirección sí).
 - Pedido por recibir (emitido): `EDITAR_ALMACEN`.
 - Traspaso por recibir (en tránsito): `EDITAR_ALMACEN` en el destino.
-- Ajuste suelto o conteo físico por autorizar: `AUTORIZAR_AJUSTES`, salvo lo que solicitó o
-  envió (dirección sí). Los ajustes de un conteo se autorizan con él: no van sueltos.
+- Ajuste suelto, conteo físico o inventario inicial por autorizar: `AUTORIZAR_AJUSTES`, salvo lo
+  que solicitó o envió (dirección sí). Los ajustes de un conteo se autorizan con él: no van
+  sueltos.
 - Lo por pedir de la obra (renglones de requisiciones enviadas y artículos de la bolsa), uno por
   obra: `EDITAR_PEDIDOS`.
 - Su requisición en borrador: `EDITAR_REQUISICIONES`.
@@ -463,7 +464,9 @@ def _armar_conteos_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
             Pendiente(
                 obra=conteo.obra,
                 folio="",
-                que="Conteo por autorizar",
+                que="Inventario inicial por autorizar"
+                if conteo.inicial
+                else "Conteo por autorizar",
                 titulo=_mayuscula(str(conteo)),
                 detalle=f"{conteo.insumos} {_de(conteo.insumos, 'insumo', 'insumos')} contados",
                 cifra=str(conteo.diferencias),

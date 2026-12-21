@@ -19,6 +19,7 @@ from django.urls import reverse
 
 from almacen import conteos, libro, unidades
 from almacen.models import Conteo, RenglonDeConteo, TipoDeDocumento, UnidadDeCompra
+from almacen.tests.inventario_inicial import direccion_de
 from almacen.unidades import Cantidad
 from obras.models import Obra
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
@@ -340,14 +341,12 @@ def test_enviar_a_autorizar_no_cambia_el_renglon_que_nadie_toco(client, e):
     assert libro.existencia(e.arena) == D("12")
 
 
-def test_cerrar_el_inventario_inicial_no_cambia_el_renglon_que_nadie_toco(client):
+def test_enviar_el_inventario_inicial_no_cambia_el_renglon_que_nadie_toco(client):
     e = conteo_con_pza(inicial=True)
 
     respuesta = _manda_la_tabla(client, e, {f"c-{e.de_la_arena.pk}": "12"}, accion="terminar")
 
-    assert mensajes(respuesta.text) == [
-        "Se cerró el inventario inicial: las existencias quedan como se contaron."
-    ]
+    assert mensajes(respuesta.text) == ["Se envió el inventario inicial. Falta que lo autoricen."]
     assert _contado(e.del_cemento) == (e.pza, "PZA", D("0.00672"), D("10"), D("0.0672"), D("1"))
     faltante = e.conteo.ajustes.get(insumo=e.cemento)
     assert (faltante.en_mas, faltante.cantidad_en_opus, faltante.unidad) == (
@@ -355,6 +354,7 @@ def test_cerrar_el_inventario_inicial_no_cambia_el_renglon_que_nadie_toco(client
         D("0.9328"),
         "PZA",
     )
+    conteos.autorizar(direccion_de(e.obra), e.conteo)
     assert libro.existencia(e.cemento) == D("5.0672")
     # Control: la arena sí se vuelve a contar, 12 contra los 9 de ahora.
     assert libro.existencia(e.arena) == D("12")

@@ -12,6 +12,7 @@ import pytest
 
 from almacen import conteos, libro, traspasos
 from almacen.models import Traspaso
+from almacen.tests.inventario_inicial import direccion_de
 from almacen.tests.test_libro import _insumo
 from almacen.unidades import Cantidad
 from obras.tests.utiles import crear_obra, crear_usuario
@@ -92,11 +93,11 @@ def test_dos_origenes_que_dan_de_alta_las_mismas_claves_en_el_destino_terminan_l
     assert destinos == set(alameda.insumos.values_list("pk", flat=True))
 
 
-def test_cerrar_el_inventario_inicial_y_un_traspaso_con_los_mismos_insumos_se_forman_en_fila(
+def test_autorizar_el_inventario_inicial_y_un_traspaso_con_los_mismos_insumos_se_forman_en_fila(
     almacenista, detenida
 ):
-    """El inventario inicial ajusta primero la arena (su renglón va antes por descripción)
-    aunque su pk es mayor; los dos bloquean por pk: primero el cemento."""
+    """El inventario inicial ajusta primero la arena (su renglón va antes por descripción, y su
+    ajuste también) aunque su pk es mayor; los dos bloquean por pk: primero el cemento."""
     arboleda, alameda = crear_obra(), crear_obra("Alameda")
     cemento, arena = _con_existencia(arboleda, almacenista, CEMENTO, ARENA)
     assert cemento.pk < arena.pk
@@ -104,10 +105,12 @@ def test_cerrar_el_inventario_inicial_y_un_traspaso_con_los_mismos_insumos_se_fo
     for renglon in conteo.renglones.all():
         conteos.contar(renglon, D("9"))
     assert [r.insumo for r in conteo.renglones.all()] == [arena, cemento]
+    conteos.terminar(almacenista, conteo)
+    direccion = direccion_de(arboleda)
 
     cierre, envio = hilos.la_segunda_espera(
         detenida,
-        lambda: conteos.terminar(almacenista, conteo),
+        lambda: conteos.autorizar(direccion, conteo),
         _envio(almacenista, arboleda, alameda, [cemento, arena]),
     )
 

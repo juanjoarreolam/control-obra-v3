@@ -951,9 +951,9 @@ dirección (`almacen.ajustes`).
   vez), y lo que está **en tránsito** de un traspaso ya salió del origen y aún no entra al
   destino: ninguno de los dos cuenta en la existencia contra la que se compara lo contado. Si
   un traspaso ya llegó físicamente, se recibe antes de contarlo.
-- `conteos.terminar(quien, conteo)` hace lo que pide la clase del conteo: el físico se envía
-  a autorizar (sin diferencias, se cierra sin ajustes) y el inventario inicial se cierra y
-  aplica las diferencias sin autorización.
+- `conteos.terminar(quien, conteo)` hace lo mismo con las dos clases de conteo, el físico y el
+  inventario inicial: con diferencias, arma los ajustes sin aplicarlos, deja el conteo por
+  autorizar y avisa a quienes autorizan ajustes; sin diferencias, se cierra sin ajustes.
 - Los importes (al costo promedio, sin IVA) solo los ve quien ve costos.
 
 ### Inventario inicial
@@ -963,30 +963,39 @@ un inventario inicial (`conteos.crear_inventario_inicial`); las obras nuevas arr
 no lo hacen.
 El almacenista (`EDITAR_ALMACEN`) lo abre en **Existencias → Hacer el inventario inicial**: es
 un `Conteo` con `inicial`, que arranca con todos los insumos que tienen existencia registrada,
-admite otros y se captura en la misma pantalla que el conteo físico. No se cierra con renglones
-vacíos (0 si no hay) y **no se autoriza**: al cerrarlo, cada diferencia contra lo registrado al
-capturar cada insumo queda como un ajuste «aplicado sin autorización».
+admite otros y se captura en la misma pantalla que el conteo físico. No se envía con renglones
+vacíos (0 si no hay) y **se autoriza como el conteo físico**, una sola vez por obra: al enviarlo,
+cada diferencia contra lo registrado al capturar cada insumo queda como un ajuste por autorizar,
+y quien autoriza ajustes (`AUTORIZAR_AJUSTES`; nadie autoriza lo que envió, salvo dirección) lo
+autoriza o lo rechaza completo. Sin diferencias se cierra solo. Quien lo autoriza sin abrir el
+almacén regresa a Ajustes. Mientras espera, Existencias dice «El inventario inicial espera
+autorización», no se abre otro conteo y no se ajusta suelto un insumo contado.
 
 - **Lo registrado** es la existencia del libro: recepciones al almacén menos salidas, traspasos
   enviados y devoluciones a proveedor. Una salida registrada antes de contar no es consumo
-  previo; lo que sale entre la captura y el cierre se descuenta aparte (si el faltante ya no
-  alcanza, no se cierra). Lo que llegó directo al frente y lo que está en tránsito de un
+  previo; lo que sale entre la captura y la autorización se descuenta aparte (si el faltante ya
+  no alcanza, no se autoriza nada y la pantalla dice cuánto hay). Lo que llegó directo al frente y lo que está en tránsito de un
   traspaso no están en el almacén: no dan diferencia. Como en cualquier conteo, no se cuenta un
   insumo con un ajuste por autorizar ni se pide un ajuste suelto de uno que está en el
   inventario inicial.
 
 - El **faltante** es consumo previo al conteo: sale al costo promedio, cargado a la obra sin
   partida. El **sobrante** entra al precio de las compras previas del insumo (promedio
-  ponderado, `previas.precio_por_insumo`) o, si no las tiene, al costo de Opus. `compras`
+  ponderado, `previas.precio_por_insumo`) o, si no las tiene, al costo de Opus; a ese precio lo
+  ve quien lo autoriza (`ajustes.importes(..., costo_de_sobrante=...)`). `compras`
   registra ese precio en su `AppConfig.ready` (`conteos.registrar_precios_previos`), porque
   `almacen` no la conoce. En un insumo con compras previas el sobrante era de ellas: el
   reporte de costo se lo descuenta, al importe con que entró y hasta lo comprado, y lo cuenta
   cuando sale (ADR 0016).
-- La fecha del inventario inicial es la de su cierre. Desde entonces toda salida se registra: no
-  hay otro inventario inicial, y un faltante posterior es un ajuste que se autoriza (conteo físico
-  o ajuste suelto). Las existencias muestran «Inventario inicial del …».
+- La fecha del inventario inicial es la de su autorización (o la de su cierre, sin
+  diferencias). Desde entonces toda salida se registra: no hay otro inventario inicial, y un
+  faltante posterior es un ajuste que se autoriza (conteo físico o ajuste suelto). Las
+  existencias muestran «Inventario inicial del …». Los que se cerraban sin autorización antes de
+  esta regla (conteo «cerrado», ajustes «aplicado») siguen siendo el de su obra.
+- Uno **rechazado** no cuenta como el de la obra: Existencias vuelve a ofrecer hacerlo.
 - Mientras se captura se puede descartar (y abrir otra vez). Lo ve también quien ve el almacén;
-  los importes, solo quien ve costos. Queda en el historial de cambios con su importe neto.
+  los importes, solo quien ve costos. Al autorizarse queda en el historial de cambios con su
+  importe neto.
 
 ### Contratos con contratistas
 

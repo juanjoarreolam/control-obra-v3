@@ -18,6 +18,7 @@ from django.urls import reverse
 from openpyxl import load_workbook
 
 from almacen import conteos, libro, salidas, unidades
+from almacen.tests.inventario_inicial import hacer_inventario_inicial
 from avance import saldo_inicial
 from avance.tests.utiles import el_maistro, muro_partido
 from compras.tests.utiles import arboleda
@@ -274,7 +275,7 @@ def test_el_faltante_del_inventario_inicial_no_es_de_ninguna_partida(
     cemento = g.insumo("MAT-CEM")
     conteo = conteos.crear_inventario_inicial(almacenista, g.obra)
     conteos.contar(conteo.renglones.get(insumo=cemento), D("9"))  # falta uno: 200
-    conteos.terminar(almacenista, conteo)
+    hacer_inventario_inicial(almacenista, conteo)
     salidas.registrar(almacenista, cemento, g.muros(1), D("3"), recibe=cabo)  # 600
 
     reporte = costo.por_partida(g.obra, HOY, con_bolsa=True)

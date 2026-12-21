@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from almacen import conteos, libro, unidades
 from almacen.models import EstadoDeConteo
+from almacen.tests.inventario_inicial import hacer_inventario_inicial
 from compras import (
     bolsa,
     cotizaciones,
@@ -210,7 +211,7 @@ def test_una_entrega_directa_no_aparece_como_diferencia_en_el_inventario_inicial
     inicial = conteos.crear_inventario_inicial(almacenista, g.obra)
     conteos.contar(inicial.renglones.get(), D("2"))
 
-    conteos.terminar(almacenista, inicial)
+    hacer_inventario_inicial(almacenista, inicial)
 
     # Lo directo al frente no estuvo en el almacén: ni consumo previo ni sobrante.
     assert not inicial.ajustes.exists()

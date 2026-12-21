@@ -258,18 +258,30 @@ def test_el_conteo_se_captura_se_envia_y_direccion_lo_autoriza(
         (
             True,
             "7",
-            "Cerrar el inventario inicial",
-            "Se cerró el inventario inicial: las existencias quedan como se contaron.",
+            "Enviar a autorizar",
+            "Se envió el inventario inicial. Falta que lo autoricen.",
+            EstadoDeConteo.POR_AUTORIZAR,
+        ),
+        (
+            True,
+            "10",
+            "Enviar a autorizar",
+            "El inventario inicial no tuvo diferencias: se cerró sin ajustes.",
             EstadoDeConteo.CERRADO,
         ),
     ],
-    ids=["fisico-con-diferencias", "fisico-sin-diferencias", "inicial"],
+    ids=[
+        "fisico-con-diferencias",
+        "fisico-sin-diferencias",
+        "inicial-con-diferencias",
+        "inicial-sin-diferencias",
+    ],
 )
-def test_el_boton_termina_el_conteo_como_pide_su_clase(
+def test_el_boton_termina_el_conteo_y_el_mensaje_dice_como_quedo(
     client, arboleda, almacenista, inicial, cemento_contado, boton, mensaje, estado
 ):
-    """Las dos clases mandan `accion=terminar`; el texto del botón y el mensaje salen de la
-    clase y del estado en que queda."""
+    """Las dos clases mandan `accion=terminar` con el mismo botón; el mensaje nombra la clase y
+    dice el estado en que queda."""
     cemento = _con_existencia(arboleda, almacenista, "10", clave="MAT-CEM")
     arena = _con_existencia(arboleda, almacenista, "6", clave="MAT-ARE")
     if inicial:
@@ -666,12 +678,12 @@ def test_con_una_coma_que_no_es_de_miles_el_conteo_fisico_no_se_envia(
         (
             "12.5",
             EstadoDeConteo.CERRADO,
-            "Se cerró el inventario inicial: las existencias quedan como se contaron.",
+            "El inventario inicial no tuvo diferencias: se cerró sin ajustes.",
         ),
     ],
     ids=["con-la-coma", "control"],
 )
-def test_con_una_coma_que_no_es_de_miles_el_inventario_inicial_no_se_cierra(
+def test_con_una_coma_que_no_es_de_miles_el_inventario_inicial_no_se_envia(
     client, arboleda, almacenista, escrito, estado, mensaje
 ):
     conteo, cemento, del_cemento, de_la_arena = _conteo_del_caso_base(
