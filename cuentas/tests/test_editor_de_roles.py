@@ -24,7 +24,7 @@ pytestmark = pytest.mark.django_db
 ESPERADOS = [
     (
         "Obra y montos",
-        ["costos.ver", "precio_de_venta.ver", "reportes.ver", "ficha.editar", "indirectos.fijar"],
+        ["costos.ver", "reportes.ver", "ficha.editar", "indirectos.fijar"],
     ),
     (
         "Presupuesto, lotes y avance",
@@ -71,7 +71,7 @@ def test_el_editor_muestra_los_11_grupos_en_orden_con_sus_permisos(como_admin):
     grupos = elementos(pantalla, "[data-grupo-de-permisos]")
     assert [(_encabezado(g), _valores(g)) for g in grupos] == ESPERADOS
     todos = [v for g in grupos for v in _valores(g)]
-    assert len(todos) == 34 == len(set(todos)) == len(ACCIONES_DE_ROL)
+    assert len(todos) == 33 == len(set(todos)) == len(ACCIONES_DE_ROL)
 
 
 def test_cada_grupo_con_una_dependencia_lleva_su_nota(como_admin):

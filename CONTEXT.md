@@ -204,19 +204,23 @@ El avance (% entero de 0 a 100) de cada partida de control en cada ubicación al
 Una persona de la constructora con inicio de sesión propio (usuario y contraseña) en la app; puede tener un teléfono, que sale como contacto en los pedidos que crea. Los contratistas no tienen usuario.
 _Avoid_: Usuario interno, usuario externo
 
+**Navegador conocido**:
+Un navegador donde un usuario ya entró con su contraseña: la app lo recuerda (hasta 10 usuarios por navegador, 400 días desde su última entrada) y en «Entrar» los intentos fallidos de ese usuario ahí llevan su propia cuenta, aparte de la IP y de los navegadores desconocidos. Solo lo da «Entrar» al acertar la contraseña; «Cambiar contraseña» no distingue navegadores.
+_Avoid_: Dispositivo de confianza, equipo registrado
+
 **Rol**:
 Función que un usuario desempeña en una obra concreta o en todas las obras (incluidas las futuras) y que determina qué puede ver y hacer en ellas; un usuario puede tener roles distintos en obras distintas, y varios roles en la misma obra. El administrador define qué permite cada rol y puede crear roles nuevos.
 _Avoid_: Perfil, puesto
 
 **Permiso**:
-Lo que un rol deja hacer en una obra: una acción sobre un módulo (ver, editar, autorizar…), más ver costos y ver precio de venta. Las pantallas preguntan permisos, nunca nombres de rol.
+Lo que un rol deja hacer en una obra: una acción sobre un módulo (ver, editar, autorizar…), más ver costos. Las pantallas preguntan permisos, nunca nombres de rol.
 _Avoid_: Acción (en pantalla), facultad (se reserva para el administrador)
 
 **Administrador**:
-Usuario que da de alta a los usuarios, les asigna roles y publica las versiones de los presupuestos (eligiendo su nivel de lotificación en la primera); es una facultad sobre la app, no un rol de obra. Valida a los proveedores cuyas facturas deben llegar a la app. Al publicar ve los costos de los conflictos de clave, y en la bandeja de facturas los importes de las facturas de cada empresa; fuera de eso, sin un rol en la obra no ve sus costos.
+Usuario que da de alta a los usuarios, les asigna roles y publica las versiones de los presupuestos (eligiendo su nivel de lotificación en la primera); es una facultad sobre la app, no un rol de obra. Valida a los proveedores cuyas facturas deben llegar a la app. Al publicar ve los costos de los conflictos de clave, y en la bandeja de facturas los importes de las facturas de cada empresa; fuera de eso, sin un rol en la obra no ve sus costos. En «Pedidos por facturar» ve el proveedor, las cantidades y las facturas con sus importes, no los precios del pedido. Puede darse a sí mismo el rol Dirección: no se impide, pero quienes ya la tienen reciben un aviso.
 
 **Dirección**:
-Rol que ve todas las obras y autoriza lo que rebasa los límites de los demás roles, como los pedidos por encima de cierto monto.
+Rol que ve todas las obras y autoriza lo que rebasa los límites de los demás roles, como los pedidos por encima de cierto monto. Recibe un aviso, sin montos, cuando alguien recibe Dirección donde ya la tiene, cuando se restablece la contraseña de alguien con rol en sus obras y cuando cambia el umbral de una de sus obras; nunca del que hizo él mismo.
 
 **Autorización**:
 Visto bueno que necesitan ciertas operaciones antes de surtir efecto: los pedidos que rebasan el umbral de la obra (contados con IVA de 16 %, sin restar ajustes y junto con los pedidos de la obra al mismo proveedor de los últimos 7 días, aunque ya estén autorizados), lo facturado de más de un pedido, el alta de subcontratos y destajos o los cambios a sus montos, las estimaciones de subcontrato antes de pasar a pago, los ajustes de inventario y los conteos físicos con diferencias, también el inventario inicial. Quien puede autorizar algo también lo abre, aunque sus montos solo los ve quien ve costos. Nadie autoriza lo que creó, salvo dirección. Quién lo creó depende de lo que se autoriza: del pedido, quien lo creó; de lo facturado de más, quien creó el pedido y quien ligó cualquiera de sus facturas que cuentan; del ajuste, quien lo solicitó; del cambio al contrato, quien lo propuso. Del contrato con contratista, de la estimación de subcontrato y del conteo físico o el inventario inicial, todo el que lo creó, lo llenó o lo envió en cualquier momento, aunque después se rechazara o lo reenviara otro: llenar es cambiar lo que se autoriza (del conteo, agregar, quitar, contar o vaciar un renglón); abrirlo o guardar sin cambios no cuenta. A quien tiene el permiso pero es su autor, la pantalla le dice por qué no lo autoriza. La nómina semanal no se autoriza: es un registro informativo.
@@ -257,7 +261,7 @@ Empresa o persona externa con la que la constructora firma subcontratos o destaj
 _Avoid_: Proveedor (vende material, no ejecuta obra), subcontratista y destajista (eran roles de usuario)
 
 **Aviso**:
-Mensaje corto, sin montos, que la app manda a los usuarios de una obra que deben enterarse de algo (un rebase, un rechazo, una obra sin programa, una versión del presupuesto que deja partidas pendientes o conceptos sin partida): llega a sus avisos en la app y, si el usuario capturó su número y dio su opt-in en su perfil, también por WhatsApp. Un aviso nuevo del mismo asunto reemplaza al anterior que nadie ha leído. Su liga solo le llega a quien abre la pantalla a la que lleva; los demás lo reciben sin ella.
+Mensaje corto, sin montos, que la app manda a los usuarios de una obra que deben enterarse de algo (un rebase, un rechazo, una obra sin programa, una versión del presupuesto que deja partidas pendientes o conceptos sin partida): llega a sus avisos en la app y, si el usuario capturó su número y dio su opt-in en su perfil, también por WhatsApp. Un aviso nuevo del mismo asunto reemplaza al anterior que nadie ha leído. Su liga solo le llega a quien abre la pantalla a la que lleva; los demás lo reciben sin ella. Hay avisos que no son de una obra, como los de dirección al restablecer una contraseña o al dar Dirección en todas las obras: no llevan liga, en la bandeja dicen «General» y los ve quien tenga algún rol.
 _Avoid_: Notificación, alerta
 
 **Pendientes**:

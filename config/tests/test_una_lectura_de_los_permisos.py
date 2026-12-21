@@ -18,6 +18,7 @@ from compras.tests.utiles import arboleda
 from config.tests.utiles import requisitar
 from cuentas.acciones import Accion
 from cuentas.models import Rol
+from obras import avisos
 from obras.models import Asignacion, AvisoRecibido
 from obras.tests.utiles import asignar, con_rol, crear_administrador, crear_obra, crear_usuario
 from presupuesto.tests.utiles import pantalla_de_partidas
@@ -93,6 +94,24 @@ def test_compras_abre_avisos_y_sus_roles_se_leen_una_vez(client, g):
 
     assert leidas == 1
     assert f'href="{reverse("obras:avisos")}"' in elemento(html, "#menu")
+
+
+def test_la_barra_cuenta_los_avisos_sin_obra_con_las_mismas_consultas(client, g):
+    """Los avisos que no son de una obra entran a la cuenta de la barra en la misma consulta."""
+    antes = avisos.sin_leer(g.direccion)
+    client.force_login(g.direccion)
+    client.get(reverse("inicio"))
+    with anotar_consultas() as sin_el:
+        client.get(reverse("inicio"))
+    avisos.avisar(None, "Se restableció una contraseña.", a=[g.direccion])
+
+    html, leidas = _abrir(client, g.direccion, reverse("inicio"))
+    with anotar_consultas() as con_el:
+        client.get(reverse("inicio"))
+
+    assert leidas == 1
+    assert f'aria-label="Avisos: {antes + 1} sin leer"' in html  # control: la barra lo cuenta
+    assert len(con_el) == len(sin_el)
 
 
 def test_el_administrador_sin_roles_abre_usuarios_y_sus_roles_se_leen_una_vez(client, g):

@@ -11,7 +11,10 @@ from cuentas.models import Rol
 
 @receiver(user_logged_in, dispatch_uid="cuentas_registrar_exito")
 def _registrar_exito(sender, request, user, **kwargs):
-    acceso.registrar_exito(user.get_username())
+    # Solo los fallos de la cuenta donde acertó: la de su navegador conocido o la de los
+    # desconocidos. Una petición sin cookies (`force_login`) es de un navegador desconocido.
+    usuario = user.get_username()
+    acceso.registrar_exito(usuario, navegador=acceso.navegador_conocido(request, usuario))
 
 
 # Cambiar los permisos de un rol, por donde sea (también el admin de Django o `rol.save()`).

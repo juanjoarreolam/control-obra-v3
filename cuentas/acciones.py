@@ -60,7 +60,6 @@ class Accion(models.TextChoices):
 
     # De rol: montos.
     VER_COSTOS = "costos.ver", "Ver costos e importes"
-    VER_PRECIO_DE_VENTA = "precio_de_venta.ver", "Ver precio de venta"
 
     # De rol: presupuestos, lotificación y partidas de control.
     VER_PRESUPUESTOS = (
@@ -210,9 +209,6 @@ class GrupoDePermisos:
     dependencia: str = ""
     # Su encabezado con el cobro al cliente apagado, si cambia sin `DEL_COBRO_AL_CLIENTE`.
     nombre_sin_cobro: str = ""
-    # Su `dependencia` con el cobro al cliente apagado, si nombra un permiso que el editor
-    # entonces no ofrece (`SIN_EL_COBRO_NO_SE_OFRECEN`).
-    dependencia_sin_cobro: str = ""
 
     def __post_init__(self):
         object.__setattr__(self, "permisos", tuple(Accion(p) for p in self.permisos))
@@ -233,7 +229,7 @@ def _el(permiso: str) -> str:
     return f"«{Accion(permiso).label}»"
 
 
-# La primera oración de la nota de «Obra y montos», con el cobro al cliente encendido o apagado.
+# La primera oración de la nota de «Obra y montos».
 _EL_REPORTE_EXIGE_COSTOS = (
     f"{_el('reportes.ver')} exige además {_el('costos.ver')}, y con él abre también el reporte "
     "de ahorro de compra."
@@ -253,13 +249,9 @@ GRUPOS_DE_PERMISOS = (
     GrupoDePermisos(
         "Obra y montos",
         "obra-y-montos",
-        ("costos.ver", "precio_de_venta.ver", "reportes.ver", "ficha.editar", "indirectos.fijar"),
-        f"{_EL_REPORTE_EXIGE_COSTOS} {_el('costos.ver')} y {_el('precio_de_venta.ver')} no abren "
-        "nada solos: muestran los montos de lo que abren los demás permisos. "
-        f"{_EL_PORCENTAJE_SE_FIJA_EN_LA_CASA}",
-        dependencia_sin_cobro=f"{_EL_REPORTE_EXIGE_COSTOS} {_el('costos.ver')} no abre nada solo: "
-        "muestra los montos de lo que abren los demás permisos. "
-        f"{_EL_PORCENTAJE_SE_FIJA_EN_LA_CASA}",
+        ("costos.ver", "reportes.ver", "ficha.editar", "indirectos.fijar"),
+        f"{_EL_REPORTE_EXIGE_COSTOS} {_el('costos.ver')} no abre nada solo: muestra los montos de "
+        f"lo que abren los demás permisos. {_EL_PORCENTAJE_SE_FIJA_EN_LA_CASA}",
     ),
     GrupoDePermisos(
         "Presupuesto, lotes y avance",
@@ -372,17 +364,11 @@ DEL_COBRO_AL_CLIENTE = frozenset(
     Accion(p) for p in ("estimaciones.ver", "estimaciones.preparar", "entregas.editar")
 )
 
-# Lo que el editor de roles no ofrece con el cobro al cliente apagado: los de
-# `DEL_COBRO_AL_CLIENTE` y «Ver precio de venta», que ninguna pantalla pregunta mientras el cobro
-# esté apagado (#490, #720). No va en `DEL_COBRO_AL_CLIENTE`: no cambia ninguna liga, y de ese
-# conjunto salen los casos de la navegación que corren con el cobro encendido.
-SIN_EL_COBRO_NO_SE_OFRECEN = DEL_COBRO_AL_CLIENTE | {Accion("precio_de_venta.ver")}
-
 
 def grupos_del_editor() -> tuple[GrupoDePermisos, ...]:
     """Los grupos que el editor de roles ofrece hoy, y con ellos la lista de roles y el historial:
-    todos con el cobro al cliente encendido; apagado, sin `SIN_EL_COBRO_NO_SE_OFRECEN`, sin los
-    grupos que quedan vacíos y con su `nombre_sin_cobro` y su `dependencia_sin_cobro`.
+    todos con el cobro al cliente encendido; apagado, sin `DEL_COBRO_AL_CLIENTE`, sin los grupos
+    que quedan vacíos y con su `nombre_sin_cobro`.
 
     Es lo único de `cuentas` que lee el interruptor (`settings.COBRO_AL_CLIENTE`): lo demás le
     pregunta a esta función o a las de abajo."""
@@ -390,14 +376,11 @@ def grupos_del_editor() -> tuple[GrupoDePermisos, ...]:
         return GRUPOS_DE_PERMISOS
     grupos = []
     for grupo in GRUPOS_DE_PERMISOS:
-        permisos = tuple(p for p in grupo.permisos if p not in SIN_EL_COBRO_NO_SE_OFRECEN)
+        permisos = tuple(p for p in grupo.permisos if p not in DEL_COBRO_AL_CLIENTE)
         if permisos:
             grupos.append(
                 dataclasses.replace(
-                    grupo,
-                    nombre=grupo.nombre_sin_cobro or grupo.nombre,
-                    permisos=permisos,
-                    dependencia=grupo.dependencia_sin_cobro or grupo.dependencia,
+                    grupo, nombre=grupo.nombre_sin_cobro or grupo.nombre, permisos=permisos
                 )
             )
     return tuple(grupos)

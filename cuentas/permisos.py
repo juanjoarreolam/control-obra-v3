@@ -3,7 +3,8 @@
     puede(usuario, accion, obra, autor=...)   -> bool
     exigir(usuario, accion, obra, autor=...)  -> None o PermissionDenied (para vistas)
     tiene(usuario, accion, obra)              -> bool, sin autor: para mostrar o dejar entrar
-    filtrar(usuario, accion, consulta, campo="obra") -> la consulta, solo en las obras permitidas
+    filtrar(usuario, accion, consulta, campo="obra", sin_obra=False)
+                                              -> la consulta, solo en las obras permitidas
     quienes_tienen(acciones, obra, excepto=None) -> [usuario], los activos con alguno en la obra
 
 Toda vista, plantilla o consulta que dependa de quién es el usuario pregunta aquí; nada fuera de
@@ -45,7 +46,7 @@ from contextvars import ContextVar
 from typing import NamedTuple
 
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 
 from cuentas.acciones import AUTORIZACIONES, DEL_ADMINISTRADOR, DIRECCION, IMPLICITAS, Accion
 
@@ -164,17 +165,24 @@ def tiene(usuario, accion: Accion, obra) -> bool:
     return any(o in (None, obra_id) for o in _obras_con_el_permiso(usuario, accion))
 
 
-def filtrar(usuario, accion: Accion, consulta: QuerySet, campo: str = "obra") -> QuerySet:
+def filtrar(
+    usuario, accion: Accion, consulta: QuerySet, campo: str = "obra", *, sin_obra: bool = False
+) -> QuerySet:
     """`consulta` reducida a las obras donde `usuario` puede `accion`.
 
     `campo` es la ruta a la obra desde el modelo de la consulta (`"obra"`, `"requisicion__obra"`,
-    o `"pk"` si la consulta es de obras). No aplica la regla de autorizar lo propio: esa se
-    pregunta con `puede(..., autor=...)` registro por registro.
+    o `"pk"` si la consulta es de obras). Con `sin_obra`, también las filas que no son de ninguna
+    obra (`campo` vacío), si `usuario` puede `accion` en alguna: en la misma consulta. No aplica la
+    regla de autorizar lo propio: esa se pregunta con `puede(..., autor=...)` registro por
+    registro.
     """
     obras = _obras_con_el_permiso(usuario, accion)
     if None in obras:
         return consulta
-    return consulta.filter(**{f"{campo}__in": obras})
+    en_sus_obras = Q(**{f"{campo}__in": obras})
+    if sin_obra and obras:
+        return consulta.filter(en_sus_obras | Q(**{f"{campo}__isnull": True}))
+    return consulta.filter(en_sus_obras)
 
 
 def quienes_tienen(acciones: Iterable[Accion], obra, *, excepto=None) -> list:

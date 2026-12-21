@@ -13,6 +13,9 @@ from tests.migraciones import como_antes
 
 ANTES = ("cuentas", "0023_formularios_enviados")
 PROPIO = "Revisa costos"
+# Lo que una migración de después les quita a los roles: `como_antes` migra hasta la última al
+# salir. «Ver precio de venta», que deja de existir (`0027`).
+SALE_DESPUES = {"precio_de_venta.ver"}
 
 
 def test_el_texto_de_la_facultad_dice_que_valida_proveedores():
@@ -37,7 +40,9 @@ def test_la_migracion_no_cambia_los_permisos_de_ningun_rol():
     with como_antes(ANTES) as entonces:
         RolDeEntonces = entonces.get_model("cuentas", "Rol")
         RolDeEntonces.objects.create(nombre=PROPIO, permisos=["costos.ver"])
-        antes = {r.clave or r.nombre: set(r.permisos) for r in RolDeEntonces.objects.all()}
+        antes = {
+            r.clave or r.nombre: set(r.permisos) - SALE_DESPUES for r in RolDeEntonces.objects.all()
+        }
 
     despues = {r.clave or r.nombre: set(r.permisos) for r in Rol.objects.all()}
 

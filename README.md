@@ -1340,7 +1340,12 @@ de sus destinatarios; la barra muestra cuántos hay sin leer. Destinatarios: usu
 (`a=[...]`) o quienes pueden ciertas acciones en la obra al emitirlo
 (`a_quienes_puedan=[Accion...]`); quien lo causó (`de=`) no se lo manda a sí mismo. El texto no
 lleva montos. La liga (`enlace=`) llega solo a quien abre su pantalla, según la pregunta del
-emisor (`abre=`, del module de acceso de su app); los demás reciben el aviso sin ella.
+emisor (`abre=`, del module de acceso de su app); los demás reciben el aviso sin ella. Un aviso
+puede no ser de una obra (`obra=None`): va solo a usuarios concretos, sin enlace ni asunto, lo ve
+quien tenga algún rol y la bandeja dice «General» en su obra. Así avisa a dirección
+`obras.asignaciones` (`con_direccion`: quién tiene Dirección en unas obras o en cualquiera) cuando
+alguien recibe Dirección, cuando se restablece la contraseña de alguien con rol y, con
+`obras.parametros`, cuando cambia el umbral de una obra.
 
 ```python
 avisos.avisar(
@@ -1358,7 +1363,7 @@ avisos.avisar(
 | Carpeta | Qué hay |
 |---|---|
 | `config/` | Settings, rutas raíz y la pantalla de inicio. Compone todo: puede importar de cualquier app. El interruptor «Cobro al cliente» (`config/interruptores.py`) cierra con 404 las pantallas de `cobro` y del programa de entregas. |
-| `cuentas/` | `Usuario` (`AUTH_USER_MODEL`), contratistas, roles, historial de cambios, entrada y salida, bloqueo por intentos fallidos, **la pregunta de permisos** (`cuentas/permisos.py`, catálogo en `cuentas/acciones.py`), los lectores del entero, el texto, la fecha y el decimal que manda el navegador (`cuentas/enviados.py`, ver «Convenciones») y **el registro común de formularios ya enviados**, único dueño del doble envío (`cuentas/doble_envio.py`, [ADR 0032](docs/adr/0032-el-doble-envio-se-reconoce-con-un-registro-comun.md), ver «Convenciones»). La semana de lunes a domingo y la quincena, las mismas para todas las obras, que usan Cobro, Pagos y Reportes (`cuentas/periodos.py`). |
+| `cuentas/` | `Usuario` (`AUTH_USER_MODEL`), contratistas, roles, historial de cambios, entrada y salida, bloqueo por intentos fallidos con la cuenta aparte del navegador conocido (`cuentas/acceso.py`: el único que lee su cookie, firmada), **la pregunta de permisos** (`cuentas/permisos.py`, catálogo en `cuentas/acciones.py`), los lectores del entero, el texto, la fecha y el decimal que manda el navegador (`cuentas/enviados.py`, ver «Convenciones») y **el registro común de formularios ya enviados**, único dueño del doble envío (`cuentas/doble_envio.py`, [ADR 0032](docs/adr/0032-el-doble-envio-se-reconoce-con-un-registro-comun.md), ver «Convenciones»). La semana de lunes a domingo y la quincena, las mismas para todas las obras, que usan Cobro, Pagos y Reportes (`cuentas/periodos.py`). |
 | `obras/` | Obras y asignación de roles por obra: las dos fuentes que lee `cuentas.permisos`, los roles de un usuario (`asignaciones_de`) y los de los candidatos de una obra para un aviso (`candidatos_en`), en `obras/asignaciones.py` y registradas en `obras/apps.py`. |
 | `obras/` (cont.) | El catálogo de maistros mayores de la constructora con sus obras (`obras/maistros.py`): `avance` guarda el de cada captura y `nomina` mantiene el catálogo. |
 | `obras/` (cont.) | La bandeja de avisos (`obras/avisos.py`) y la ficha de la obra con su residente (el «Contacto en obra» del PDF del pedido) y su semana de la obra (su día de inicio); qué impide cambiar ese día lo registran `programa`, `nomina` y `compras` en `obras/ficha.py`. |
