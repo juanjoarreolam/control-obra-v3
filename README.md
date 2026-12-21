@@ -686,6 +686,20 @@ Cada subida es un renglón del historial de cambios con cuántos archivos tuvo c
 del script, también cuántos quedaron por reintentar). El
 proveedor de un comprobante no se guarda: es el que tiene el RFC del emisor.
 
+**Sacar de la app.** El administrador saca un comprobante que no debió entrar desde
+`compras:sacar_comprobante` (`/compras/facturas/<pk>/sacar/`), a la que llega por «Sacar de la
+app» en el detalle de una factura de la bandeja y en cada renglón de la pestaña de egresos y
+complementos de pago. La pantalla muestra sus datos y pide el motivo (obligatorio, a lo más 300
+caracteres). Sale una factura por ligar o «no es de pedido»; la ligada se rechaza hasta
+desligarla en «Pedidos por facturar». Un egreso o un complemento de pago sale si sacarlo no cambia
+lo facturado de ningún pedido: `compras.sacar_comprobantes` lo borra dentro de un savepoint,
+compara lo facturado de los pedidos de las facturas ligadas que relacionan él y su cadena de
+sustituciones, y si cambió lo deshace y lo rechaza. Sale con su XML del bucket; queda su UUID con
+quién, cuándo y el motivo (`ComprobanteSacado`), y un renglón del historial con su folio, su
+emisor y el motivo. Si el script lo reenvía, se rechaza («Lo sacó el administrador el
+18/12/2026: …») y el script lo da por entregado; subido a mano, entra como nuevo y el historial lo
+dice. Su segundo envío dice «Ese comprobante ya salió de la app.» (ADR 0032).
+
 **Estatus en el SAT.** Ya guardados, la subida pregunta al SAT si cada comprobante nuevo (y cada
 repetido que nunca se consultó) sigue vigente: el servicio público de consulta de CFDI, sin
 credenciales, con la expresión del QR (`cfdi.estatus`; el cliente SOAP en `cfdi/soap.py`). Guarda

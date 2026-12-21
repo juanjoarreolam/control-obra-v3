@@ -85,6 +85,7 @@
                   <th scope="col" class="numero">Importe</th>
                   <th scope="col">Relaciona</th>
                   <th scope="col">En el cuadre</th>
+                  {% if sube %}<th scope="col"><span class="solo-lector">Acción</span></th>{% endif %}
                 </tr>
               </thead>
               <tbody>
@@ -98,6 +99,7 @@
                       <td data-etiqueta="{% if c.tipo == 'P' %}Pagado{% else %}Importe con IVA{% endif %}" class="numero" data-importe>{% include "compras/_monto_del_cfdi.html" with monto=e.importe moneda=e.moneda %}{% if c.total != c.importe_con_iva %}<br><span class="tenue">Total: {% include "compras/_monto_del_cfdi.html" with monto=c.total moneda=c.moneda %}</span>{% endif %}</td>
                       <td data-etiqueta="Relaciona" class="bandeja__relaciona" data-relaciona>{% for r in e.relaciona %}{% if r.factura %}<span class="folio" data-relacionada>{{ r.factura.folio_mostrado }}</span>{% elif r.subida %}<span class="tenue" data-relacionada>{{ r.uuid }}</span>{% else %}<span class="tenue" data-relacionada>sin subir: {{ r.uuid }}</span>{% endif %}{% if not forloop.last %}<br>{% endif %}{% empty %}<span class="tenue">nada</span>{% endfor %}</td>
                       <td data-etiqueta="En el cuadre" data-en-el-cuadre>{% if c.tipo == 'P' %}<span class="tenue">No entra al cuadre</span>{% elif e.de_otra_obra %}<span class="tenue" data-de-otra-obra>De un pedido de otra obra</span>{% elif e.de_su_pedido.no_resta %}Del pedido <span class="folio">{{ e.de_su_pedido.pedido.folio }}</span> · <span class="tenue" data-no-resta="{{ e.de_su_pedido.no_resta }}">{{ e.de_su_pedido.no_resta.label }}</span>{% elif e.de_su_pedido %}Resta del pedido <span class="folio">{{ e.de_su_pedido.pedido.folio }}</span>{% else %}<span class="tenue">No resta de ningún pedido</span>{% endif %}</td>
+                      {% if sube %}<td data-etiqueta="Acción"><a href="{% url 'compras:sacar_comprobante' c.pk %}" data-sacar>Sacar de la app</a></td>{% endif %}
                     </tr>
                   {% endwith %}
                 {% endfor %}
@@ -243,6 +245,7 @@
                 <button type="submit" class="boton boton--secundario">Regresar a por ligar</button>
               </form>
             {% endif %}
+            {% if sube and f.situacion != "ligada" %}<p class="bandeja__decision"><a href="{% url 'compras:sacar_comprobante' f.pk %}" data-sacar>Sacar de la app</a> <span class="tenue">si no debió entrar</span></p>{% endif %}
           </section>
         {% endwith %}
       </div>

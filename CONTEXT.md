@@ -424,6 +424,10 @@ _Avoid_: Estado (a secas: es el del pedido)
 La firma con que el emisor cubre todo lo que trae un comprobante, salvo su timbre, hecha con su certificado de sello digital, que emite una autoridad del SAT. Coincide con su contenido si nadie le cambió nada después de timbrarse. La app la verifica al subir cada comprobante; la autoridad se reconoce en la fecha en que empezó el certificado.
 _Avoid_: Firma (es la de autorización de la obra y la de los contratos)
 
+**Comprobante sacado**:
+El comprobante que el administrador sacó de la app porque no debió entrar, con un motivo obligatorio que queda en el historial de cambios: una factura por ligar o «no es de pedido» (la ligada se desliga antes), o un egreso o un complemento de pago cuya salida no cambia lo facturado de ningún pedido. Sale con su XML; de él la app guarda solo su UUID, quién lo sacó, cuándo y el motivo. El script de descarga no lo vuelve a subir: si lo reenvía, la app lo rechaza con el día y el motivo. El administrador sí puede volver a subirlo a mano, y entonces entra como uno nuevo.
+_Avoid_: Borrado, cancelado (lo cancela el SAT), en resguardo (es lo que el script guarda porque su emisor no cumple la regla)
+
 **Por reintentar**:
 El comprobante que no se guarda porque aún no puede llegar y que vale la pena volver a intentar: el de una empresa que aún no está dada de alta en la app, que el script no envía y avisa que se dé de alta hasta que entra, o el de un emisor que no cumple lo que pide un comprobante para llegar, que el script deja en resguardo, o el que firmó una autoridad del SAT que esa versión de la app no conoce, que el script reenvía cada noche y cuenta como falla hasta que la app la conozca. Si le llega a la app, no lo guarda ni lo da por entregado; subido a mano, se rechaza con su motivo.
 

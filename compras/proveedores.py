@@ -55,8 +55,9 @@ reconocer sus comprobantes) y no revisa permisos: quién puede hacerlo lo decide
 
 Sin validación, lo del proveedor sale de la app: quitársela borra sus comprobantes (los de su RFC,
 de todas las empresas) de la base, con sus conceptos, relacionados y documentos pagados, y sus XML
-del bucket al confirmarse la transacción (`_sacar_de_la_app`, lo único que borra comprobantes
-fuera de la purga del despliegue). Si el bucket falla, queda el aviso en la bitácora y las filas no
+del bucket al confirmarse la transacción (`_sacar_de_la_app`; fuera de la purga del despliegue,
+también borra comprobantes el administrador al sacar uno que no debió entrar:
+`compras.sacar_comprobantes`). Si el bucket falla, queda el aviso en la bitácora y las filas no
 vuelven: un XML sin fila no lo lee nadie. Mientras tenga facturas ligadas no se le quita, para no
 mover el cuadre, lo por pagar ni los pagos de sus pedidos.
 

@@ -34,7 +34,10 @@ en el SAT, se consulta, y si es una factura por ligar que sustituye a una ligada
 ligarse sola como una nueva. Lo que no se lee, lo que no es una factura, un egreso ni un complemento
 de pago (un traslado, una nómina), lo que va a otro receptor y lo que trae un dato que no cabe en su
 campo se rechazan con su motivo, sin guardar nada ni tirar el resto; la regla se pregunta antes que
-lo que no cabe. Si el almacenamiento falla al
+lo que no cabe. Uno que el administrador sacó de la app (`sacar_comprobantes`) no vuelve solo:
+al script se le contesta «rechazada», con el día en que se sacó y su motivo, y el script lo da por
+entregado; a mano entra como uno nuevo, sale del registro de los sacados y lo dice el historial
+de cambios. Se pregunta antes que la regla. Si el almacenamiento falla al
 guardar un XML, no es culpa del XML: a mano, se rechaza con el motivo; en una subida del script,
 se interrumpe la subida entera sin guardar ninguno (`SubidaInterrumpida`), y el script la
 reintenta. En una subida del script, lo que va a un receptor que no es empresa de la app tampoco
@@ -168,6 +171,7 @@ from compras import (
     por_pagar,
     proveedores,
     rfc,
+    sacar_comprobantes,
 )
 from compras.models import (
     CfdiRelacionado,
@@ -505,6 +509,12 @@ def _subir_uno(
     ya = Comprobante.objects.filter(uuid=leido.uuid).first()
     if ya is not None:
         return Resultado(nombre, QuePaso.REPETIDA, ya)
+    # El que sacó el administrador no vuelve solo: el script lo da por entregado así.
+    sacado = sacar_comprobantes.sacado(leido.uuid)
+    if sacado is not None and por_el_script:
+        return Resultado(
+            nombre, QuePaso.RECHAZADA, motivo=sacar_comprobantes.rechazo_del_script(sacado)
+        )
     empresa = Empresa.objects.filter(rfc=rfc.limpio(leido.rfc_receptor)).first()
     if empresa is None:  # el script lo sube cuando se dé de alta
         return Resultado(
@@ -538,6 +548,8 @@ def _subir_uno(
         if ya is None:
             raise
         return Resultado(nombre, QuePaso.REPETIDA, ya)
+    if sacado is not None:  # a mano: vuelve a entrar
+        sacar_comprobantes.volvio_a_entrar(quien, sacado, comprobante)
     return Resultado(nombre, QuePaso.NUEVA, comprobante)
 
 
