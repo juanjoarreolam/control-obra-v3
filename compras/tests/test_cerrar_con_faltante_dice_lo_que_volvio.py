@@ -385,7 +385,7 @@ def test_con_tres_insumos_los_dice_todos_en_el_orden_de_la_pantalla_del_pedido(
     assert mensajes_con_su_nivel(html) == [(f"{TRES}.", "success")]
 
 
-def test_con_cuatro_insumos_dice_los_tres_primeros_y_1_insumo_mas(
+def test_con_tres_insumos_y_un_articulo_dice_los_tres_primeros_y_1_mas(
     client, g, cima, robledo, almacenista, archivos_en_memoria
 ):
     guantes = _tres_de_muros_e1(g, cima, con_guantes=True)
@@ -394,7 +394,7 @@ def test_con_cuatro_insumos_dice_los_tres_primeros_y_1_insumo_mas(
     html = _cerrar(client, g, pedido)
 
     assert mensajes_con_su_nivel(html) == [
-        (f"{TRES}… y 1 insumo más: el detalle está en el pedido.", "success")
+        (f"{TRES}… y 1 más: el detalle está en el pedido.", "success")
     ]
     # El que no dice, la pantalla del pedido sí: los guantes volvieron.
     pantalla = client.get(reverse("compras:pedido", args=[pedido.pk])).text
@@ -402,7 +402,7 @@ def test_con_cuatro_insumos_dice_los_tres_primeros_y_1_insumo_mas(
     assert base._regresados(detalle) == ["2 par volvieron a quedar por pedir."]
 
 
-def test_el_mensaje_de_cuatro_insumos_lee_sus_origenes_juntos_y_no_uno_por_renglon(
+def test_el_mensaje_de_tres_insumos_y_un_articulo_lee_sus_origenes_juntos_y_no_uno_por_renglon(
     client, g, cima, robledo, almacenista, archivos_en_memoria, django_assert_num_queries
 ):
     """La operación relee sus renglones de pedido, que llegan al escritor sin su origen ni su
@@ -416,7 +416,7 @@ def test_el_mensaje_de_cuatro_insumos_lee_sus_origenes_juntos_y_no_uno_por_rengl
     with django_assert_num_queries(3):
         mensaje = lo_que_volvio.mensaje(lo_que_volvio.CERRAR, regresos)
 
-    assert mensaje == f"{TRES}… y 1 insumo más: el detalle está en el pedido."
+    assert mensaje == f"{TRES}… y 1 más: el detalle está en el pedido."
 
 
 # El pie del emergente «Cerrar con faltante» avisa del excedente antes de cerrar.

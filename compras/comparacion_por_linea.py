@@ -58,19 +58,11 @@ seguro, salvo «ajuste». Solo tonelada y kilogramo se convierten (1 TNE = 1,000
 del almacén (`almacen.unidades`), como toda conversión de compras. El precio
 igual también vuelve segura la unidad, tal cual.
 
-Las marcas, de la más grave a la menos (`Marca`): los conceptos de una factura que caen en la misma
-línea (o el mismo grupo) se juzgan juntos, su suma contra lo que le quedaba antes de esa factura.
-«Rebasa», «precio distinto», «falta» e «igual» se excluyen entre sí; «IVA a otra tasa» (por tasa;
-exento y 0 % son lo mismo), «dos cantidades» (sin unidad segura) y «SKU distinto del número de
-identificación» (emparejado por otra regla con una línea de otro SKU; no la dan una línea sin SKU
-ni un concepto sin número) se les suman.
-- Con unidad segura: «rebasa» si la cantidad pasa de lo que quedaba; si no, «precio distinto» si el
-  importe se aleja más de `UN_PESO` de esa cantidad al precio de la línea; si no, «falta» si la
-  cantidad no llega, o «igual».
-- Sin unidad segura, por el importe: «rebasa» o «falta» si se aleja más de `UN_PESO`, o «igual».
-- En una línea de un empate de un concepto de una ligada («no se sabe cuánto queda»), «no se puede
-  comparar» en lugar de las cuatro, salvo que el precio del concepto difiera del de la línea por más
-  de `UN_CENTAVO`: entonces «precio distinto».
+La marca (`Marca`) la lleva solo el concepto sin casillas (abajo): «no está en el pedido» (sin
+pareja ni empate), «puede ser de la línea N o de la M» (el empate), «en el concepto sin desglose» o
+«anticipo: no se compara por línea». El concepto emparejado con una línea o un grupo no lleva marca:
+lo dicen sus casillas. Lleva, si aplica, la nota «IVA a otra tasa»: la tasa del concepto no es la de
+alguna de sus líneas (exento y 0 % son lo mismo).
 
 De cada línea se dice si no viene en esta factura: ninguna de las que se suman la toca (tampoco
 con un empate), no es de un empate de una ligada y las ligadas no la dejaron facturada completa.
@@ -83,38 +75,38 @@ empate ni el anticipo).
 Las casillas y el veredicto (spec #150, enmienda al ADR 0034). Cada concepto emparejado con una
 línea o un grupo lleva tres casillas (`Casillas`): SKU, cantidad y precio, cada una con su estado
 (`Estado`: coincide ✓, distinto ✗, parcial o no se juzga ◐, sin dato —), el valor del concepto, el
-de la línea (o el del grupo) y lo que dice. Se calculan en la misma pasada que las marcas, y no
-cambian la regla para emparejar ni las marcas, que siguen igual.
+de la línea (o el del grupo) y lo que dice. No cambian la regla para emparejar.
 - SKU: sin dato si a la línea le falta («el pedido no tiene SKU», aunque el concepto tampoco
   traiga número) o si el concepto no trae número («la factura no trae número»); coincide si los
   dos, normalizados como en el paso 1, son iguales; si no, distinto («Y-PVC-04 contra YEE-4»).
-- Cantidad: como las marcas, los conceptos de una factura en la misma línea (o el mismo grupo) se
-  juzgan juntos, su suma contra lo que le quedaba antes de esa factura, y cada uno lleva ese
-  juicio («con los otros 3 conceptos de esta factura: …»). Con unidad segura (convertida de
-  tonelada a kilogramo o al revés), coincide si es lo que quedaba («lo que queda (60 tramo)»),
-  parcial si no llega («59 de 60 tramo que quedan») y distinta si rebasa («61 y quedan 60 tramo:
-  rebasa por 1», «40 y ya no queda nada: rebasa por 40»). Sin unidad segura, no se juzga: «dos
-  cantidades (100 m2 contra 5 rollo)». En una línea de un empate de una ligada, tampoco: «no se
-  sabe cuánto queda».
-- Precio: con unidad segura, la prueba de «precio distinto» de las marcas para él solo, aunque la
-  cantidad rebase: su importe contra su cantidad en la unidad de la línea por el precio de la línea
-  (en un grupo, repartida como la llena), a `UN_PESO`. Coincide con «el mismo ($18.90)», el precio
-  de la línea; si no, distinto con su precio neto de descuento en la unidad de la línea contra el
-  de la línea («$19.40 contra $18.90»). Sin unidad segura (el precio igual ya la habría vuelto
-  segura), no se juzga: «en otra unidad ($92.50 el m2 contra $1,850.00 el rollo)», cada uno en su
-  unidad. Sin `ve_costos` no se calcula.
+- Cantidad: los conceptos de una factura en la misma línea (o el mismo grupo) se juzgan juntos,
+  su suma contra lo que le quedaba antes de esa factura, y cada uno lleva ese juicio («con los
+  otros 3 conceptos de esta factura: …»). Con unidad segura (convertida de tonelada a kilogramo
+  o al revés), coincide si es lo que quedaba («lo que queda (60 tramo)»), parcial si no llega
+  («59 de 60 tramo que quedan») y distinta si rebasa («61 y quedan 60 tramo: rebasa por 1», «40 y
+  ya no queda nada: rebasa por 40»). Sin unidad segura, no se juzga: «dos cantidades (100 m2
+  contra 5 rollo)». En una línea de un empate de una ligada, tampoco: «no se sabe cuánto queda».
+- Precio: con unidad segura, para él solo, aunque la cantidad rebase: su importe contra su
+  cantidad en la unidad de la línea por el precio de la línea (en un grupo, repartida como la
+  llena), a `UN_PESO`. Coincide con «el mismo ($18.90)», el precio de la línea; si no, distinto
+  con su precio neto de descuento en la unidad de la línea contra el de la línea («$19.40 contra
+  $18.90»). Sin unidad segura (el precio igual ya la habría vuelto segura), no se juzga: «en otra
+  unidad ($92.50 el m2 contra $1,850.00 el rollo)», cada uno en su unidad. Sin `ve_costos` no se
+  calcula.
 El veredicto (`Veredicto`) sale de las casillas: verde con las tres en coincide, ámbar con alguna
 distinta y azul en los demás casos; sin la de precio, nunca es verde. No llevan casillas ni
 veredicto el anticipo, el concepto en empate, el concepto sin desglose ni el que no está en el
-pedido: siguen con el texto de su marca. «IVA a otra tasa» sigue como nota y no entra al veredicto.
-Lo que dice el veredicto (`Casillas.texto`, ticket #157): verde, «Coinciden SKU, cantidad y
-precio»; ámbar, las que coinciden y «: no asegura que sea la misma» («Solo coincide el SKU: …»,
-«Coinciden la cantidad y el precio: …»); azul, las que coinciden («Coincide el SKU», «Coinciden el
-SKU y el precio») y lo que le falta a cada casilla para asegurar (`Casilla.falta`): «; el pedido
-no tiene SKU», «; la factura no trae número», «; la cantidad es parcial», «; las cantidades van en
-otra unidad» (lo dicen la cantidad y el precio, una vez), «; no se sabe cuánto queda» o, sin la
-casilla de precio, «; el precio no lo ves». Sin ninguna que coincida, ámbar o azul, «No coincide
-nada: no asegura que sea la misma».
+pedido: dicen su marca. «IVA a otra tasa» sigue como nota y no entra al veredicto.
+Lo que dice el veredicto (`Casillas.texto`, ticket #157, que es lo que dice el concepto,
+`ConceptoComparado.texto`): verde, «Coinciden SKU, cantidad y precio»; ámbar, las que coinciden y
+«: no asegura que sea la misma» («Solo coincide el SKU: …», «Coinciden la cantidad y el precio:
+…»); azul, las que coinciden («Coincide el SKU», «Coinciden el SKU y el precio») y lo que le falta
+a cada casilla para asegurar (`Casilla.falta`): «; el pedido no tiene SKU», «; la factura no trae
+número», «; la cantidad es parcial», «; las cantidades van en otra unidad» (lo dicen la cantidad
+y el precio, una vez), «; no se sabe cuánto queda» o, sin la casilla de precio, «; el precio no
+lo ves». Sin ninguna que coincida, el ámbar dice «No coincide nada: no asegura que sea la misma»
+y el azul, solo lo que falta («El pedido no tiene SKU; no se sabe cuánto queda; el precio no lo
+ves», decisión 1 de #163).
 
 La cifra de orden de una factura: los pesos sin IVA de sus conceptos con pareja, cada uno con tope
 en lo que le dejaron a su línea (o a su grupo) los anteriores, y nunca menos de $0; el concepto sin
@@ -164,29 +156,13 @@ EXENTO = "Exento"
 
 
 class Marca(enum.Enum):
-    """Las marcas, de la más grave a la menos (el orden de la definición), y al final las dos que
-    van aparte. El texto de `PUEDE_SER_DE_VARIAS` lo da cada concepto, con sus líneas."""
+    """La de un concepto sin casillas. El texto de `PUEDE_SER_DE_VARIAS` lo da cada concepto, con
+    sus líneas."""
 
     NO_ESTA_EN_EL_PEDIDO = "no está en el pedido"
-    REBASA = "rebasa"
-    PRECIO_DISTINTO = "precio distinto"
-    IVA_A_OTRA_TASA = "IVA a otra tasa"
-    NO_SE_PUEDE_COMPARAR = "no se puede comparar"
     PUEDE_SER_DE_VARIAS = "puede ser de la línea N o de la M"
-    DOS_CANTIDADES = "dos cantidades"
-    SKU_DISTINTO = "SKU distinto del número de identificación"
-    FALTA = "falta"
-    IGUAL = "igual"
     EN_EL_CONCEPTO_SIN_DESGLOSE = "en el concepto sin desglose"
     ANTICIPO = "anticipo: no se compara por línea"
-
-    @property
-    def gravedad(self) -> int:
-        """Menos es más grave."""
-        return _GRAVEDAD[self]
-
-
-_GRAVEDAD = {marca: n for n, marca in enumerate(Marca)}
 
 
 class PorQue(enum.Enum):
@@ -262,7 +238,10 @@ class Casillas:
     @property
     def texto(self) -> str:
         """Lo que dice su veredicto: «Coinciden SKU, cantidad y precio», «Solo coincide el SKU: no
-        asegura que sea la misma», «Coinciden el SKU y el precio; la cantidad es parcial»."""
+        asegura que sea la misma», «Coinciden el SKU y el precio; la cantidad es parcial». Sin
+        ninguna que coincida, el ámbar dice «No coincide nada: no asegura que sea la misma» y el
+        azul, solo lo que falta: «El pedido no tiene SKU; no se sabe cuánto queda; el precio no lo
+        ves» (decisión 1 de #163)."""
         veredicto = self.veredicto
         if veredicto == Veredicto.VERDE:
             return "Coinciden SKU, cantidad y precio"
@@ -272,15 +251,19 @@ class Casillas:
             for nombre, casilla in casillas.items()
             if casilla is not None and casilla.estado == Estado.COINCIDE
         ]
-        if not coinciden:
-            return _NO_COINCIDE_NADA
         if veredicto == Veredicto.AMBAR:
+            if not coinciden:
+                return _NO_COINCIDE_NADA
             solo = "Solo coincide " if len(coinciden) == 1 else "Coinciden "
             return f"{solo}{en_lista(coinciden)}: no asegura que sea la misma"
-        uno = "Coincide " if len(coinciden) == 1 else "Coinciden "
         falta = [c.falta for c in casillas.values() if c is not None and c.falta]
         if self.precio is None:
             falta.append(_SIN_VER_EL_PRECIO)
+        if not coinciden:
+            # Azul sin ninguna que coincida: el SKU no tiene dato, y lo dice su falta.
+            faltan = "; ".join(dict.fromkeys(falta))
+            return faltan[:1].upper() + faltan[1:]
+        uno = "Coincide " if len(coinciden) == 1 else "Coinciden "
         return uno + en_lista(coinciden) + "".join(f"; {f}" for f in dict.fromkeys(falta))
 
 
@@ -436,7 +419,8 @@ class ConceptoComparado:
     lineas            # las de su pareja, en orden (vacío sin pareja)
     por_que           # el paso que la formó; None sin pareja y en el concepto sin desglose
     lineas_posibles   # las de su empate; vacío si no empató
-    marcas, marca     # de la más grave a la menos; su marca es la primera
+    marca             # la de uno sin casillas; None con ellas
+    iva_a_otra_tasa   # la nota: su tasa no es la de alguna de sus líneas; no entra al veredicto
     importe           # sin IVA, neto de descuento
     con_iva           # más su propio IVA trasladado
     precio            # neto de descuento, en su unidad
@@ -458,7 +442,8 @@ class ConceptoComparado:
     lineas: tuple = field(default=(), repr=False)
     por_que: PorQue | None = None
     lineas_posibles: tuple = field(default=(), repr=False)
-    marcas: tuple[Marca, ...] = ()
+    marca: Marca | None = None
+    iva_a_otra_tasa: bool = False
     cantidad_en_la_linea: Decimal | None = None
     cifra_de_orden: Decimal = CERO
     es_anticipo: bool = False
@@ -471,12 +456,11 @@ class ConceptoComparado:
     _valor: Decimal | None = field(default=None, repr=False)
 
     @property
-    def marca(self) -> Marca:
-        return self.marcas[0]
-
-    @property
     def texto(self) -> str:
-        """El de su marca; en un empate, con sus líneas: «puede ser de la línea 3 o de la 4»."""
+        """Lo que dice: el de su veredicto (`Casillas.texto`) o, sin casillas, el de su marca; en
+        un empate, con sus líneas: «puede ser de la línea 3 o de la 4»."""
+        if self.casillas is not None:
+            return self.casillas.texto
         if self.marca == Marca.PUEDE_SER_DE_VARIAS:
             return _de_las_lineas([linea.numero for linea in self.lineas_posibles])
         return self.marca.value
@@ -509,11 +493,6 @@ class ConceptoComparado:
     @property
     def veredicto(self) -> Veredicto | None:
         return self.casillas.veredicto if self.casillas else None
-
-    @property
-    def iva_a_otra_tasa(self) -> bool:
-        """La nota: no entra al veredicto."""
-        return Marca.IVA_A_OTRA_TASA in self.marcas
 
 
 @dataclass(eq=False)
@@ -562,6 +541,12 @@ class Comparacion:
     def factura(self, pk: int) -> FacturaComparada | None:
         """La de la factura con ese pk, o None si no entró."""
         return next((f for f in self.facturas if f.factura.pk == pk), None)
+
+    @property
+    def conceptos_que_se_comparan(self) -> list[ConceptoComparado]:
+        """Los conceptos de las que se suman, en su orden, sin los anticipos, que no se comparan
+        por línea: ninguno con solo facturas en otra moneda (no se suman) o solo anticipos."""
+        return [c for f in self.se_suman for c in f.conceptos if not c.es_anticipo]
 
 
 # Las entradas.
@@ -742,8 +727,7 @@ def _factura(
     factura: Comprobante, lineas: list[_Linea], *, ligada: bool, ve_costos: bool
 ) -> FacturaComparada:
     """Empareja los conceptos de `factura` en su orden, con lo que les dejaron los anteriores, y
-    los marca juntos por línea contra lo que le quedaba a cada una antes de ella, con sus
-    casillas."""
+    les da sus casillas, juntos por línea contra lo que le quedaba a cada una antes de ella."""
     antes = {linea: (linea.queda_cantidad, linea.queda_importe) for linea in lineas}
     conceptos = [_concepto(c, factura, ligada) for c in factura.conceptos.all()]
     comparables = [c for c in conceptos if not c.es_anticipo]
@@ -757,7 +741,7 @@ def _factura(
     for concepto, posibles in empates.items():
         if not concepto.tiene_pareja:
             _empate(concepto, posibles)
-    _marcar(comparables, antes, ve_costos=ve_costos)
+    _juzgar(comparables, antes, ve_costos=ve_costos)
     return FacturaComparada(
         factura=factura,
         ligada=ligada,
@@ -780,7 +764,7 @@ def _concepto(concepto, factura: Comprobante, ligada: bool) -> ConceptoComparado
         tasa=_tasa(traslados),
     )
     if concepto.clave_prod_serv == ANTICIPO and concepto.clave_unidad.upper() == ACT:
-        comparado.es_anticipo, comparado.marcas = True, (Marca.ANTICIPO,)
+        comparado.es_anticipo, comparado.marca = True, Marca.ANTICIPO
     return comparado
 
 
@@ -933,7 +917,7 @@ def _sin_desglose(concepto: ConceptoComparado, lineas: list[_Linea]) -> None:
     if abs(concepto.importe - falta) > UN_PESO:
         return
     concepto.pareja, concepto.por_que = Pareja.SIN_DESGLOSE, None
-    concepto.marcas = (Marca.EN_EL_CONCEPTO_SIN_DESGLOSE,)
+    concepto.marca = Marca.EN_EL_CONCEPTO_SIN_DESGLOSE
     concepto.cifra_de_orden = concepto.importe
     cubiertas = []
     for linea in lineas:
@@ -946,101 +930,32 @@ def _sin_desglose(concepto: ConceptoComparado, lineas: list[_Linea]) -> None:
     concepto.lineas = tuple(cubiertas)
 
 
-# Marcar.
+# Las marcas, la nota del IVA y las casillas.
 
 
-def _marcar(conceptos: list[ConceptoComparado], antes: dict, *, ve_costos: bool) -> None:
-    """Las marcas y las casillas de los conceptos de una factura: los que caen en las mismas
+def _juzgar(conceptos: list[ConceptoComparado], antes: dict, *, ve_costos: bool) -> None:
+    """Lo que se dice de los conceptos de una factura: la marca del que no tiene pareja; la nota
+    del IVA y las casillas de los que tienen una línea o un grupo, los que caen en las mismas
     líneas, juntos."""
     juntos: dict[tuple, list[ConceptoComparado]] = defaultdict(list)
     for concepto in conceptos:
         if concepto.pareja in (Pareja.LINEA, Pareja.GRUPO):
             juntos[concepto.lineas].append(concepto)
+            concepto.iva_a_otra_tasa = _iva_a_otra_tasa(concepto)
         elif concepto.pareja == Pareja.NINGUNA:
-            concepto.marcas = (
+            concepto.marca = (
                 Marca.PUEDE_SER_DE_VARIAS
                 if concepto.lineas_posibles
-                else Marca.NO_ESTA_EN_EL_PEDIDO,
+                else Marca.NO_ESTA_EN_EL_PEDIDO
             )
     for lineas, suyos in juntos.items():
-        base = _juzgar(suyos, list(lineas), antes)
-        for concepto in suyos:
-            concepto.marcas = _en_orden({base[concepto], *_que_se_le_suman(concepto)})
         _casillas(suyos, list(lineas), antes, ve_costos=ve_costos)
 
 
-def _juzgar(
-    conceptos: list[ConceptoComparado], lineas: list[_Linea], antes: dict
-) -> dict[ConceptoComparado, Marca]:
-    """«Rebasa», «precio distinto», «falta», «igual» o «no se puede comparar» de cada uno de
-    `conceptos`, juzgados juntos contra lo que les quedaba a `lineas` en `antes`: la suma de sus
-    cantidades (cada una en la unidad de las líneas, con su conversión) y la de sus importes."""
-    if any(linea.no_se_sabe for linea in lineas):
-        return {c: _sin_saber_cuanto_queda(c, lineas) for c in conceptos}
-    cantidad = sum((c.cantidad_en_la_linea or CERO for c in conceptos), CERO)
-    importe = sum((c.importe for c in conceptos), CERO)
-    quedaba_cantidad = sum((antes[linea][0] for linea in lineas), CERO)
-    quedaba_importe = sum((antes[linea][1] for linea in lineas), CERO)
-    if all(c._conversion is not None for c in conceptos):
-        valor = sum(
-            (
-                parte * linea.linea.precio
-                for parte, linea in zip(
-                    _repartir(cantidad, [antes[linea][0] for linea in lineas]), lineas, strict=True
-                )
-            ),
-            CERO,
-        )
-        if cantidad > quedaba_cantidad:
-            marca = Marca.REBASA
-        elif abs(importe - valor) > UN_PESO:
-            marca = Marca.PRECIO_DISTINTO
-        elif cantidad < quedaba_cantidad:
-            marca = Marca.FALTA
-        else:
-            marca = Marca.IGUAL
-    elif importe - quedaba_importe > UN_PESO:
-        marca = Marca.REBASA
-    elif quedaba_importe - importe > UN_PESO:
-        marca = Marca.FALTA
-    else:
-        marca = Marca.IGUAL
-    return {c: marca for c in conceptos}
-
-
-def _sin_saber_cuanto_queda(concepto: ConceptoComparado, lineas: list[_Linea]) -> Marca:
-    """En una línea de un empate de una ligada: «precio distinto» si su precio, en la unidad de la
-    línea (con su conversión), difiere del de cada una por más de un centavo; si no, «no se puede
-    comparar»."""
-    conversion = concepto._conversion
-    if conversion is not None and all(
-        abs(conversion.precio(concepto.precio) - linea.linea.precio) > UN_CENTAVO
-        for linea in lineas
-    ):
-        return Marca.PRECIO_DISTINTO
-    return Marca.NO_SE_PUEDE_COMPARAR
-
-
-def _que_se_le_suman(concepto: ConceptoComparado) -> set[Marca]:
-    marcas = set()
-    lineas = concepto.lineas
-    tasa = CERO if concepto.tasa is None else concepto.tasa  # exento y 0 % son lo mismo
-    if any(tasa != linea.linea.tasa_de_iva for linea in lineas):
-        marcas.add(Marca.IVA_A_OTRA_TASA)
-    if concepto._conversion is None:
-        marcas.add(Marca.DOS_CANTIDADES)
-    numero = _sin_separadores(concepto.numero)
-    if (
-        concepto.por_que != PorQue.SKU
-        and numero
-        and any(linea.sku and linea.sku != numero for linea in lineas)
-    ):
-        marcas.add(Marca.SKU_DISTINTO)
-    return marcas
-
-
-def _en_orden(marcas: Iterable[Marca]) -> tuple[Marca, ...]:
-    return tuple(sorted(set(marcas), key=lambda marca: marca.gravedad))
+def _iva_a_otra_tasa(concepto: ConceptoComparado) -> bool:
+    """Su tasa no es la de alguna de sus líneas; exento y 0 % son lo mismo."""
+    tasa = CERO if concepto.tasa is None else concepto.tasa
+    return any(tasa != linea.linea.tasa_de_iva for linea in concepto.lineas)
 
 
 # Las casillas.
@@ -1052,7 +967,7 @@ _NO_SE_SABE = "no se sabe cuánto queda"
 _PARCIAL = "la cantidad es parcial"
 _EN_OTRA_UNIDAD = "las cantidades van en otra unidad"
 _SIN_VER_EL_PRECIO = "el precio no lo ves"
-# El veredicto sin ninguna casilla que coincida, ámbar o azul.
+# El veredicto ámbar sin ninguna casilla que coincida (el azul dice solo lo que falta).
 _NO_COINCIDE_NADA = "No coincide nada: no asegura que sea la misma"
 
 

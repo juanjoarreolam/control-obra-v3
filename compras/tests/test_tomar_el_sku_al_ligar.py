@@ -119,14 +119,15 @@ def _de_la_factura(html: str, c, linea: str, folio: str) -> str:
 
 
 def _de_la_ligada(c, linea: str, folio: str) -> str:
-    """El porqué y las marcas del concepto de la ligada `folio` que cae en la línea, como los
-    lee la comparación por línea (la tabla de la pantalla solo pinta los de las marcadas); falla
-    si no cae en ella."""
+    """El porqué y lo que dicen las casillas del concepto de la ligada `folio` que cae en la
+    línea, como los lee la comparación por línea (la tabla de la pantalla solo pinta los de las
+    marcadas); falla si no cae en ella."""
     (de_la_linea,) = [
         x for x in comparacion_por_linea.de(c.pedido).lineas if x.linea.clave == c.lineas[linea]
     ]
     (concepto,) = [k for k in de_la_linea.conceptos if k.factura.folio_mostrado == folio]
-    return " · ".join([concepto.por_que.value, *(m.value for m in concepto.marcas)])
+    casillas = concepto.casillas
+    return " · ".join([concepto.por_que.value, casillas.sku.texto, casillas.cantidad.texto])
 
 
 def _no_estan(html: str) -> list[str]:
@@ -814,7 +815,7 @@ def test_si_la_ligada_sigue_en_su_linea_no_avisa(client, c):
     al_volver = respuesta.content.decode()
     de_bv1290 = _de_la_ligada(c, "L2", "BV-1290")
     assert "por precio" in de_bv1290
-    assert "SKU distinto del número de identificación" in de_bv1290
+    assert "TUB-PVC-4 contra CDO-90-4" in de_bv1290
     niveles = [nivel for _, nivel in mensajes_con_su_nivel(al_volver)]
     assert niveles == ["success"]
 

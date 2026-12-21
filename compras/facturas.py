@@ -1162,10 +1162,11 @@ class LoPagado:
 
     @property
     def nombre(self) -> str:
-        """«CV-1105», o «Lo por facturar ($40,159.20)»."""
+        """«CV-1105», o «Lo pedido aún sin factura ($40,159.20)»: lo por facturar, con el término
+        de la pestaña (ticket #167); Pagos sigue diciendo «lo por facturar»."""
         factura = self.documento.factura
         if factura is None:
-            return f"Lo por facturar ({pesos(self.documento.cobra)})"
+            return f"Lo pedido aún sin factura ({pesos(self.documento.cobra)})"
         return factura.folio_mostrado
 
     @property
@@ -1238,10 +1239,12 @@ def al_desligar(pedido: Pedido, ligadas: list[Comprobante]) -> dict[int, AlDesli
 def lo_que_quedo(pedido: Pedido) -> str:
     """Cómo quedó lo pagado de `pedido` tras desligarle una factura, para el mensaje: los
     documentos pagados en parte y el saldo a favor («CV-1105 quedó pagada en parte por $3,119.40;
-    saldo a favor $0.00»). Lo lee de la base: es lo que pasó de verdad."""
+    saldo a favor $0.00»); a lo por facturar lo llama «lo pedido aún sin factura», como la pestaña
+    (ticket #167). Lo lee de la base: es lo que pasó de verdad."""
     suyo = por_pagar.de(pedido)
     en_parte = [
-        f"{'lo por facturar' if d.factura is None else d.factura.folio_mostrado} quedó {como_va(d)}"
+        f"{'lo pedido aún sin factura' if d.factura is None else d.factura.folio_mostrado} quedó "
+        f"{como_va(d)}"
         for d in suyo.documentos
         if 0 < d.pagado < d.cobra
     ]

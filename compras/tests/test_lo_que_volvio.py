@@ -310,7 +310,7 @@ def test_al_devolver_dos_insumos_que_solo_eran_de_mas_dicen_una_vez_aparte_que_n
 
 
 def test_si_solo_vuelve_el_cuarto_insumo_los_tres_que_se_dicen_no_vuelven_sin_nada_volvio():
-    """Los guantes, de la bolsa, quedan en «1 insumo más» y sí volvieron: los tres de antes dicen
+    """Los guantes, de la bolsa, quedan en «1 más» y sí volvieron: los tres de antes dicen
     que no vuelven y el mensaje no dice «Nada volvió a quedar por pedir»."""
     regresos = [
         _regreso(_de_la_bolsa("Guantes de carnaza", "par", 1), "2", "2"),
@@ -324,7 +324,7 @@ def test_si_solo_vuelve_el_cuarto_insumo_los_tres_que_se_dicen_no_vuelven_sin_na
         "dejó de contar en el pedido y no vuelve; lo que no llegó (0.2 m3 de «Arena») era "
         "excedente del pedido: dejó de contar en el pedido y no vuelve; lo que no llegó (0.3 TON "
         "de «Cemento gris») era excedente del pedido: dejó de contar en el pedido y no vuelve… y "
-        "1 insumo más: el detalle está en el pedido."
+        "1 más: el detalle está en el pedido."
     )
 
 
@@ -402,21 +402,21 @@ def test_tres_insumos_van_todos():
     assert lo_que_volvio.mensaje(CERRAR, _tres()) == f"{TRES}."
 
 
-def test_cuatro_insumos_dicen_los_tres_primeros_y_uno_mas():
+def test_tres_insumos_y_un_articulo_dicen_los_tres_primeros_y_uno_mas():
     """Los guantes, de la bolsa, van después del cemento en la pantalla del pedido."""
     guantes = _regreso(_de_la_bolsa("Guantes de carnaza", "par", 1), "2", "2")
 
     assert lo_que_volvio.mensaje(CERRAR, [guantes, *_tres()]) == (
-        f"{TRES}… y 1 insumo más: el detalle está en el pedido."
+        f"{TRES}… y 1 más: el detalle está en el pedido."
     )
 
 
-def test_cinco_insumos_dicen_los_tres_primeros_y_dos_mas():
+def test_tres_insumos_y_dos_articulos_dicen_los_tres_primeros_y_dos_mas():
     guantes = _regreso(_de_la_bolsa("Guantes de carnaza", "par", 1), "2", "2")
     botas = _regreso(_de_la_bolsa("Botas", "par", 2), "3", "3")
 
     assert lo_que_volvio.mensaje(CERRAR, [botas, guantes, *_tres()]) == (
-        f"{TRES}… y 2 insumos más: el detalle está en el pedido."
+        f"{TRES}… y 2 más: el detalle está en el pedido."
     )
 
 
@@ -432,7 +432,7 @@ def test_los_de_la_bolsa_van_por_folio_y_cuentan_entre_los_tres():
     assert lo_que_volvio.mensaje(CERRAR, regresos) == (
         "Pedido cerrado: volvieron a quedar por pedir 0.8 m3 de «Arena»; volvieron a quedar por "
         "pedir 1 pieza de «Casco»; volvieron a quedar por pedir 2 par de «Guantes de carnaza»… y "
-        "1 insumo más: el detalle está en el pedido."
+        "1 más: el detalle está en el pedido."
     )
 
 
