@@ -76,7 +76,14 @@ from django.urls import reverse
 from django.utils import timezone
 
 from compras import por_pagar
-from compras.models import PEDIDOS_VIGENTES, Comprobante, Empresa, Pago, Pedido, Proveedor
+from compras.models import (
+    PEDIDOS_VIGENTES,
+    Comprobante,
+    Empresa,
+    Pedido,
+    Proveedor,
+    RenglonDeTransferencia,
+)
 from compras.pagos import monto_propuesto
 from cuentas import periodos
 from cuentas.fechas import fecha as escrita
@@ -304,7 +311,10 @@ def _de_los_pedidos(
     """Con `al`, los pedidos emitidos hasta ese día, como quedaron al cierre de él."""
     pedidos = (
         Pedido.objects.filter(obra__in=sus_obras, numero__isnull=False)
-        .filter(Q(estado__in=PEDIDOS_VIGENTES) | Exists(Pago.objects.filter(pedido=OuterRef("pk"))))
+        .filter(
+            Q(estado__in=PEDIDOS_VIGENTES)
+            | Exists(RenglonDeTransferencia.objects.filter(pedido=OuterRef("pk")))
+        )
         .select_related("obra", "empresa", "proveedor")
         .order_by("obra__nombre", "empresa__clave", "numero")
     )
@@ -388,7 +398,9 @@ def empresas(usuario) -> list[Empresa | filtro.SinEmpresa]:
     sus_obras = obras(usuario)
     de_sus_obras = Pedido.objects.filter(obra__in=sus_obras)
     con_saldo = por_pagar.con_saldo(de_sus_obras).values("empresa")
-    con_pagos = Pago.objects.filter(pedido__in=de_sus_obras).values("pedido__empresa")
+    con_pagos = RenglonDeTransferencia.objects.filter(pedido__in=de_sus_obras).values(
+        "pedido__empresa"
+    )
     contratos = _contratos_con_algo(sus_obras)
     con_retenido = lo_retenido.empresas(usuario).values("pk")
     ofrecidas: list[Empresa | filtro.SinEmpresa] = list(

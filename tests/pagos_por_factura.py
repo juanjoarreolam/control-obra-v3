@@ -1,0 +1,231 @@
+"""Los datos comunes de los casos de la spec #172 («El pago nombra sus facturas»), y una
+transferencia armada directo en la base. Vive en la raíz de las pruebas porque los usan las
+pruebas de varias apps (compras, pagos, reportes), y ninguna importa los ayudantes de pruebas de
+otra.
+
+    DatosComunes(archivos_en_memoria)   # los de abajo; c["PE-10"], c["F-101"]
+    transferencia(quien, *renglones, fecha, referencia="SPEI", folio_de_factura="")
+        -> Transferencia   # cada renglón (documento, monto): un pedido o una factura
+
+Los datos (los nombres son inventados):
+
+| Empresa                | Clave | Proveedores validados                    |
+|------------------------|-------|------------------------------------------|
+| Constructora Encinal   | PE    | Materiales del Bajío, Aceros del Norte   |
+| Inmobiliaria Roble     | IR    | Materiales del Bajío                     |
+
+| Pedido | Obra       | De → a          | Total      | Crédito | Facturas      | Por facturar |
+|--------|------------|-----------------|------------|---------|---------------|--------------|
+| PE-10  | Torre Arce | Encinal → Bajío | $20,000.00 | 30 días | F-101, F-102  | $9,940.00    |
+| PE-11  | Bosque Sur | Encinal → Bajío | $8,000.00  | contado | F-201         | $5,000.00    |
+| PE-12  | Bosque Sur | Encinal → Bajío | $2,500.00  | contado | ninguna       | $2,500.00    |
+| PE-15  | Torre Arce | Encinal → Bajío | $3,000.00  | contado | F-501         | nada         |
+| IR-5   | Torre Arce | Roble → Bajío   | $1,000.00  | contado | F-301         | nada         |
+| PE-13  | Torre Arce | Encinal → Acero | $700.00    | contado | F-401         | nada         |
+
+| Factura | Fecha       | Importe con IVA | Retención | Total     | Vence       |
+|---------|-------------|-----------------|-----------|-----------|-------------|
+| F-101   | 1 Dic 2026  | $6,000.00       | —         | $6,000.00 | 31 Dic 2026 |
+| F-102   | 5 Dic 2026  | $4,060.00       | $60.00    | $4,000.00 | 4 Ene 2027  |
+| F-201   | 3 Dic 2026  | $3,000.00       | —         | $3,000.00 | 3 Dic 2026  |
+| F-501   | 2 Dic 2026  | $3,000.00       | —         | $3,000.00 | 2 Dic 2026  |
+| F-301   | 1 Dic 2026  | $1,000.00       | —         | $1,000.00 | 1 Dic 2026  |
+| F-401   | 1 Dic 2026  | $700.00         | —         | $700.00   | 1 Dic 2026  |
+
+Los pedidos van emitidos y sin pagos, de un bulto de cemento cada uno al precio que da su total
+con IVA de 16 % (`pedidos.crear`, bajo el umbral de la obra). Su folio se le pone directo en la
+base después de emitirlo, sin crear los de en medio, y los 30 días de crédito de PE-10 también
+(los demás quedan de contado, cero). Las facturas se suben con su XML (`compras.tests.cfdis`) a
+nombre de la empresa de su pedido, de su proveedor, y Tomás las liga.
+
+Quién es quién:
+
+- Rosa registra pagos y ve costos en las dos obras (contabilidad de serie en cada una).
+- Lupe registra pagos y ve costos solo en Torre Arce (contabilidad de serie ahí).
+- Beto registra pagos en Torre Arce sin ver costos (un rol con «Ver pagos» y «Registrar pagos»).
+- Tomás liga facturas en las dos obras y no registra pagos (compras de serie en cada una).
+"""
+
+import datetime
+from decimal import Decimal as D
+
+from compras import empresas, facturas, pedidos, proveedores, requisiciones
+from compras.models import (
+    Comprobante,
+    EstadoDePedido,
+    Pedido,
+    Proveedor,
+    RenglonDeTransferencia,
+    SituacionDeLaFactura,
+    Transferencia,
+)
+from compras.tests.cfdis import EMISOR, OTRO_EMISOR, RECEPTOR, factura_por
+from compras.tests.utiles import arboleda
+from cuentas.acciones import Accion
+from obras.tests.utiles import asignar, con_rol, crear_administrador, crear_usuario
+from tests.proveedores_validados import proveedor_validado
+
+ROBLE_RFC = "IRO010101AB1"
+_CON_IVA = D("1.16")
+_CENTAVO = D("0.01")
+
+
+def transferencia(
+    quien, *renglones, fecha: datetime.date, referencia: str = "SPEI", folio_de_factura: str = ""
+) -> Transferencia:
+    """Una transferencia guardada directo en la base, sin pasar por `compras.pagos` (sin tope ni
+    permisos: lo que la base deja guardar), con un renglón por cada `(documento, monto)`: un
+    `Pedido` es un pago sin factura de ese pedido; un `Comprobante`, el que nombra esa factura.
+    Su monto es la suma de los renglones; su empresa y su proveedor, los del primer documento (los
+    de la factura: su receptor y su emisor). `folio_de_factura` va en los renglones sin factura,
+    como el texto de los pagos de antes."""
+    primero = renglones[0][0]
+    if isinstance(primero, Pedido):
+        empresa, proveedor = primero.empresa, primero.proveedor
+    else:
+        empresa, proveedor = primero.empresa, Proveedor.objects.get(rfc=primero.rfc_emisor)
+    hecha = Transferencia.objects.create(
+        empresa=empresa,
+        proveedor=proveedor,
+        fecha=fecha,
+        monto=sum((D(monto) for _, monto in renglones), D(0)),
+        referencia=referencia,
+        registrado_por=quien,
+    )
+    for documento, monto in renglones:
+        de_pedido = isinstance(documento, Pedido)
+        RenglonDeTransferencia.objects.create(
+            transferencia=hecha,
+            pedido=documento if de_pedido else None,
+            factura=None if de_pedido else documento,
+            monto=D(monto),
+            folio_de_factura=folio_de_factura if de_pedido else "",
+        )
+    return hecha
+
+
+class DatosComunes:
+    """Los datos de arriba. Los pedidos y las facturas, por su folio: `c["PE-10"]`,
+    `c["F-101"]` (también en `c.pedidos` y `c.facturas`). Los XML van al bucket en memoria
+    (`archivos_en_memoria`)."""
+
+    def __init__(self, archivos_en_memoria):
+        self.archivos = archivos_en_memoria
+        self.admin = crear_administrador()
+        self.g_torre = arboleda(obra="Torre Arce")
+        self.g_bosque = arboleda(obra="Bosque Sur", sufijo="-bosque")
+        self.torre_arce, self.bosque_sur = self.g_torre.obra, self.g_bosque.obra
+        self.encinal = empresas.dar_de_alta(
+            self.admin, "Constructora Encinal", clave="PE", rfc=RECEPTOR
+        )
+        self.roble = empresas.dar_de_alta(
+            self.admin, "Inmobiliaria Roble", clave="IR", rfc=ROBLE_RFC
+        )
+        self.bajio = proveedores.dar_de_alta(self.admin, "Materiales del Bajío", rfc=EMISOR)
+        self.aceros = proveedores.dar_de_alta(self.admin, "Aceros del Norte", rfc=OTRO_EMISOR)
+        self._usuarios()
+        self.pedidos: dict[str, Pedido] = {}
+        self.facturas: dict[str, Comprobante] = {}
+        self._pedidos()
+        self._facturas()
+
+    def __getitem__(self, folio: str):
+        return self.pedidos.get(folio) or self.facturas[folio]
+
+    def _usuarios(self) -> None:
+        self.rosa = crear_usuario("rosa")
+        self.lupe = crear_usuario("lupe")
+        self.tomas = crear_usuario("tomas")
+        for obra in (self.torre_arce, self.bosque_sur):
+            asignar(self.rosa, "contabilidad", obra)
+            asignar(self.tomas, "compras", obra)
+        asignar(self.lupe, "contabilidad", self.torre_arce)
+        self.beto = con_rol(
+            self.admin,
+            crear_usuario("beto"),
+            self.torre_arce,
+            Accion.VER_PAGOS,
+            Accion.REGISTRAR_PAGOS,
+        )
+
+    def _pedidos(self) -> None:
+        torre, bosque = self.g_torre, self.g_bosque
+        self._pedido(torre, self.encinal, self.bajio, 10, "20000.00", dias_de_credito=30)
+        self._pedido(bosque, self.encinal, self.bajio, 11, "8000.00")
+        self._pedido(bosque, self.encinal, self.bajio, 12, "2500.00")
+        self._pedido(torre, self.encinal, self.aceros, 13, "700.00")
+        self._pedido(torre, self.encinal, self.bajio, 15, "3000.00")
+        self._pedido(torre, self.roble, self.bajio, 5, "1000.00")
+
+    def _facturas(self) -> None:
+        self._factura("PE-10", "101", "6000.00", dia=1)
+        self._factura("PE-10", "102", "4060.00", retenido="60.00", dia=5)
+        self._factura("PE-11", "201", "3000.00", dia=3)
+        self._factura("PE-15", "501", "3000.00", dia=2)
+        self._factura("IR-5", "301", "1000.00", dia=1)
+        self._factura("PE-13", "401", "700.00", dia=1)
+
+    def _pedido(
+        self, g, empresa, proveedor, numero: int, total: str, *, dias_de_credito: int = 0
+    ) -> Pedido:
+        """Un bulto de cemento al precio que da `total` con IVA, emitido, con el folio
+        `<clave>-<numero>` y esos días de crédito puestos en la base."""
+        requisicion = requisiciones.crear(g.residente, g.obra)
+        cemento = g.insumo("MAT-CEM")
+        requisiciones.agregar(requisicion, [g.muros(1)], cemento, D(1), motivo="Prueba")
+        requisiciones.enviar(g.residente, requisicion)
+        precio = (D(total) / _CON_IVA).quantize(_CENTAVO)
+        pedido = pedidos.crear(
+            g.compras,
+            g.obra,
+            proveedor,
+            empresa,
+            [pedidos.Renglon(requisicion.renglones.get(), D(1), precio)],
+        )
+        assert pedido.estado == EstadoDePedido.EMITIDO
+        assert (
+            not Pedido.objects.filter(empresa=empresa, numero=numero).exclude(pk=pedido.pk).exists()
+        )
+        Pedido.objects.filter(pk=pedido.pk).update(numero=numero, dias_de_credito=dias_de_credito)
+        pedido.refresh_from_db()
+        assert (pedido.folio, pedido.total) == (f"{empresa.clave}-{numero}", D(total))
+        self.pedidos[pedido.folio] = pedido
+        return pedido
+
+    def _factura(
+        self, folio_del_pedido: str, folio: str, con_iva: str, *, dia: int, retenido="0.00"
+    ) -> Comprobante:
+        """Sube la factura F-`folio` del `dia` de diciembre de 2026, de `con_iva` (su importe
+        con IVA de 16 %) con lo retenido, de la empresa y el proveedor del pedido, y Tomás la liga
+        a él."""
+        pedido = self.pedidos[folio_del_pedido]
+        subtotal = (D(con_iva) / _CON_IVA).quantize(_CENTAVO)
+        xml = factura_por(
+            int(folio),
+            f"{subtotal}",
+            f"{D(con_iva) - subtotal}",
+            retenido=retenido,
+            fecha=f"2026-12-{dia:02d}T12:00:00",
+        )
+        for antes, despues in (
+            ('Serie="A"', 'Serie="F-"'),
+            (f'Rfc="{RECEPTOR}"', f'Rfc="{pedido.empresa.rfc}"'),
+            (f'Rfc="{EMISOR}" Nombre="MARIA ROSALES GOMEZ"', _emisor(pedido.proveedor)),
+        ):
+            assert antes.encode() in xml, antes
+            xml = xml.replace(antes.encode(), despues.encode())
+        proveedor_validado(pedido.empresa, pedido.proveedor.rfc, quien=self.admin)
+        (subida,) = facturas.subir(self.admin, [(f"F-{folio}.xml", xml)])
+        assert subida.que_paso == facturas.QuePaso.NUEVA, subida
+        factura = subida.comprobante
+        factura.refresh_from_db()
+        if factura.situacion != SituacionDeLaFactura.LIGADA:
+            facturas.ligar(self.tomas, factura, pedido)
+            factura.refresh_from_db()
+        assert (factura.pedido, factura.folio_mostrado) == (pedido, f"F-{folio}")
+        self.facturas[factura.folio_mostrado] = factura
+        return factura
+
+
+def _emisor(proveedor: Proveedor) -> str:
+    return f'Rfc="{proveedor.rfc}" Nombre="{proveedor.nombre.upper()}"'

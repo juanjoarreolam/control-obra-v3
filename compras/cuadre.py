@@ -112,8 +112,8 @@ from compras import recepciones
 from compras.models import (
     CfdiRelacionado,
     Comprobante,
-    Pago,
     Pedido,
+    RenglonDeTransferencia,
     SituacionDeLaFactura,
     TipoDeComprobante,
 )
@@ -570,11 +570,12 @@ def que_cuentan(pedidos) -> dict[int, list[Comprobante]]:
 
 
 def pagado_de_varios(pedidos, al: datetime.date | None = None) -> dict[int, Decimal]:
-    """Lo pagado (`Pago`) de cada uno de `pedidos` (o sus pk) que tenga pagos, en una consulta;
-    con `al`, solo los pagos con fecha hasta ese día."""
-    pagos = Pago.objects.filter(pedido__in=pedidos)
+    """Lo pagado (sus pagos sin factura, `RenglonDeTransferencia`) de cada uno de `pedidos` (o
+    sus pk) que tenga pagos, en una consulta; con `al`, solo los de transferencias con fecha
+    hasta ese día."""
+    pagos = RenglonDeTransferencia.objects.filter(pedido__in=pedidos)
     if al is not None:
-        pagos = pagos.filter(fecha__lte=al)
+        pagos = pagos.filter(transferencia__fecha__lte=al)
     return dict(
         pagos.values("pedido").annotate(suma=Sum("monto")).order_by().values_list("pedido", "suma")
     )

@@ -388,9 +388,9 @@ def test_la_fecha_futura_y_la_referencia_vacia_se_corrigen_con_el_mismo_formular
     assert corregido["token"] == envio["token"]
     registrado = _enviado(client, ca1, corregido)
     assert _mensajes(registrado) == [("Pago registrado.", "success")]
-    assert [(p.fecha, p.monto, p.referencia) for p in pagos.de(ca1)] == [
-        (HOY, D("300.00"), "SPEI 123")
-    ]
+    assert [
+        (p.transferencia.fecha, p.monto, p.transferencia.referencia) for p in pagos.de(ca1)
+    ] == [(HOY, D("300.00"), "SPEI 123")]
 
 
 # Sin token, con uno ilegible o con el de otro formulario, «caducó» y no se registra nada.

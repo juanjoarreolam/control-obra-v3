@@ -15,7 +15,7 @@ import pytest
 from django.urls import reverse
 
 from compras import pagos
-from compras.models import Pago
+from compras.models import RenglonDeTransferencia
 from cuentas.acciones import Accion
 from obras.tests.utiles import con_rol, crear_usuario
 from pagos.tests.casos import DIA_DE_PAGO, Casos
@@ -84,7 +84,7 @@ def test_registrar_lo_propuesto_tal_cual_deja_a_ca1_sin_nada_por_pagar(client, c
     respuesta = _registrar(client, c.contabilidad, c.ca1, propuesto)
 
     assert respuesta.status_code == 302
-    assert Pago.objects.filter(pedido=c.ca1).latest("pk").monto == D("5512.50")
+    assert RenglonDeTransferencia.objects.filter(pedido=c.ca1).latest("pk").monto == D("5512.50")
     assert "Saldo por pagar $0.00" in texto(
         elemento(_abrir(client, c.contabilidad, c.ca1), "[data-cuenta-del-pedido]")
     )
@@ -94,7 +94,7 @@ def test_bajar_lo_propuesto_a_2000_registra_una_parcialidad_de_2000(client, c):
     respuesta = _registrar(client, c.contabilidad, c.ca1, "2000.00")
 
     assert respuesta.status_code == 302
-    assert Pago.objects.filter(pedido=c.ca1).latest("pk").monto == D("2000.00")
+    assert RenglonDeTransferencia.objects.filter(pedido=c.ca1).latest("pk").monto == D("2000.00")
     assert pagos.saldo_por_pagar(c.ca1) == D("3512.50")
 
 
@@ -147,7 +147,7 @@ def test_un_pago_a_ci1_en_cumbres_se_rechaza_desde_la_pagina(client, c, de_arbol
     respuesta = _mandar_sin_abrir(client, de_arboleda, c.ci1, "100.00")
 
     assert respuesta.status_code == 403
-    assert not Pago.objects.filter(pedido=c.ci1).exists()
+    assert not RenglonDeTransferencia.objects.filter(pedido=c.ci1).exists()
     # Ve la página, sin el formulario de registro.
     html = _abrir(client, de_arboleda, c.ci1)
     assert "data-registrar-pago" not in html
@@ -162,11 +162,13 @@ def test_un_pago_a_ci1_en_cumbres_se_rechaza_tambien_llamando_a_la_funcion(c, de
         )
 
     assert str(rechazo.value) == "No puedes registrar pagos en esta obra."
-    assert not Pago.objects.filter(pedido=c.ci1).exists()
+    assert not RenglonDeTransferencia.objects.filter(pedido=c.ci1).exists()
 
 
 def test_un_pago_a_ca1_en_arboleda_si_se_registra(client, c, de_arboleda):
     respuesta = _registrar(client, de_arboleda, c.ca1, "100.00")
 
     assert respuesta.status_code == 302
-    assert Pago.objects.filter(pedido=c.ca1, registrado_por=de_arboleda).get().monto == D("100.00")
+    assert RenglonDeTransferencia.objects.filter(
+        pedido=c.ca1, transferencia__registrado_por=de_arboleda
+    ).get().monto == D("100.00")

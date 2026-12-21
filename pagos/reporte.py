@@ -39,7 +39,7 @@ from decimal import Decimal
 
 from django.db.models import QuerySet, Sum
 
-from compras.models import Empresa, Pago
+from compras.models import Empresa, RenglonDeTransferencia
 from cuentas import periodos
 from cuentas.fechas import fecha as escrita
 from obras.models import Obra
@@ -204,16 +204,22 @@ class _Armado:
 def _pagado(
     sus_obras: QuerySet[Obra], periodo: periodos.Periodo, empresa
 ) -> dict[tuple[int, int | None], Decimal]:
-    """Lo pagado con fecha en el periodo, por obra y empresa (sus pk): de los pedidos y de los
-    contratos con contratista de esas obras, de la empresa del filtro. Dos consultas."""
-    en_el_periodo = {"fecha__gte": periodo.inicio, "fecha__lte": periodo.fin}
+    """Lo pagado con fecha en el periodo, por obra y empresa (sus pk): de los pedidos (sus pagos
+    sin factura, por la fecha de su transferencia) y de los contratos con contratista de esas
+    obras, de la empresa del filtro. Dos consultas."""
     de_los_pedidos = filtro.de_la_empresa(
-        Pago.objects.filter(pedido__obra__in=sus_obras, **en_el_periodo),
+        RenglonDeTransferencia.objects.filter(
+            pedido__obra__in=sus_obras,
+            transferencia__fecha__gte=periodo.inicio,
+            transferencia__fecha__lte=periodo.fin,
+        ),
         empresa,
         "pedido__empresa",
     )
     de_los_contratos = filtro.de_la_empresa(
-        PagoDelContrato.objects.filter(contrato__obra__in=sus_obras, **en_el_periodo),
+        PagoDelContrato.objects.filter(
+            contrato__obra__in=sus_obras, fecha__gte=periodo.inicio, fecha__lte=periodo.fin
+        ),
         empresa,
         "contrato__empresa",
     )

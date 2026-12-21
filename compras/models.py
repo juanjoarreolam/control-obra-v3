@@ -19,7 +19,8 @@
   `PEDIDO` quiere decir que ya no falta nada; un renglón pedido en parte sigue `POR_PEDIR`.
 - `Empresa`, `Pedido` y `RenglonDePedido`: se arman con `compras.empresas` y `compras.pedidos`.
   Cada renglón de pedido viene de un renglón de requisición o de un artículo de la bolsa.
-- `Pago`: lo que contabilidad pagó de un pedido (`compras.pagos`).
+- `Transferencia` y `RenglonDeTransferencia`: lo que contabilidad pagó a un proveedor, con lo
+  que paga de cada factura o de cada pedido sin factura (`compras.pagos`).
 - `Recepcion` y `DevolucionAProveedor`, con sus renglones: lo que llegó de un pedido y lo que
   regresó al proveedor (`compras.recepciones`, `compras.devoluciones`).
 - `Comprobante`: un CFDI de un proveedor (factura, egreso o complemento de pago), con sus
@@ -1270,28 +1271,75 @@ class SkuRecordado(models.Model):
         return f"{self.sku} ({self.clave} en {self.unidad_normalizada})"
 
 
-class Pago(models.Model):
-    """Registro de que contabilidad pagó (fecha, monto, referencia) parte de un pedido; el pago
-    ocurre fuera de la app. Se registra con `compras.pagos`; el saldo por pagar no se guarda:
-    sale de `pedido.total` (que baja con lo que vuelve a quedar por pedir) menos los pagos."""
+class Transferencia(models.Model):
+    """El pago a un proveedor: lo que contabilidad transfirió (fecha, monto, referencia) de una
+    empresa a un proveedor; el pago ocurre fuera de la app. Lo que paga va en sus renglones
+    (`RenglonDeTransferencia`), que suman su monto. Se registra con `compras.pagos`; el saldo
+    por pagar no se guarda: sale de `compras.por_pagar`."""
 
-    pedido = models.ForeignKey(Pedido, on_delete=models.PROTECT, related_name="pagos")
+    empresa = models.ForeignKey(Empresa, on_delete=models.PROTECT, related_name="transferencias")
+    proveedor = models.ForeignKey(
+        Proveedor, on_delete=models.PROTECT, related_name="transferencias"
+    )
     fecha = models.DateField()
     monto = _monto(validators=[MinValueValidator(Decimal("0.01"))], help_text="Con IVA.")
     referencia = models.CharField(max_length=100, help_text="De la transferencia o el cheque.")
-    folio_de_factura = models.CharField(max_length=60, blank=True)
     registrado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
     )
     registrado_en = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ["pedido", "fecha", "pk"]
-        verbose_name = "pago"
-        verbose_name_plural = "pagos"
+        ordering = ["fecha", "pk"]
+        verbose_name = "transferencia"
+        verbose_name_plural = "transferencias"
 
     def __str__(self) -> str:
-        return f"pago de {self.pedido} · {fecha(self.fecha)}"
+        return f"transferencia {self.referencia} a {self.proveedor} · {fecha(self.fecha)}"
+
+
+class RenglonDeTransferencia(models.Model):
+    """Lo que una transferencia paga de un documento, con IVA: una factura (`factura`) o un
+    pedido sin factura (`pedido`: un anticipo o un contado), nunca los dos ni ninguno. El renglón
+    de factura no guarda el pedido: lo toma de la liga de la factura al leer, así que el pago sigue
+    a la factura si se desliga y se vuelve a ligar.
+
+    Los pagos registrados antes de que el pago nombrara facturas son renglones sin factura, cada
+    uno el único de su transferencia, con el folio de factura que se les capturó como texto
+    (`folio_de_factura`): solo se muestra."""
+
+    transferencia = models.ForeignKey(
+        Transferencia, on_delete=models.CASCADE, related_name="renglones"
+    )
+    factura = models.ForeignKey(
+        "Comprobante", on_delete=models.PROTECT, null=True, blank=True, related_name="pagos"
+    )
+    pedido = models.ForeignKey(
+        Pedido, on_delete=models.PROTECT, null=True, blank=True, related_name="pagos_sin_factura"
+    )
+    monto = _monto(validators=[MinValueValidator(Decimal("0.01"))], help_text="Con IVA.")
+    folio_de_factura = models.CharField(
+        max_length=60,
+        blank=True,
+        help_text="El folio de factura capturado como texto en un pago sin factura; solo se "
+        "muestra.",
+    )
+
+    class Meta:
+        ordering = ["transferencia", "pk"]
+        verbose_name = "renglón de transferencia"
+        verbose_name_plural = "renglones de transferencia"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(factura__isnull=False, pedido__isnull=True)
+                | models.Q(factura__isnull=True, pedido__isnull=False),
+                name="renglon_de_transferencia_de_una_factura_o_de_un_pedido",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        de = self.pedido if self.factura_id is None else self.factura
+        return f"pago de {de} · {fecha(self.transferencia.fecha)}"
 
 
 class Recepcion(models.Model):
