@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from cfdi.lector import CfdiRechazado, leer
+from cfdi.sello import AUTORIDAD_DESCONOCIDA
 from sat.configuracion import limpio
 from sat.descarga import (
     Efirma,
@@ -210,8 +211,9 @@ class AppSimulada:
     (`guardadas`). A cada XML de un envío lo contesta como la de verdad: rechazada la que el lector
     no lee (o la de `rechazadas`, por nombre, con su motivo), repetida la de un UUID que ya tiene,
     por reintentar la de un receptor que no es de sus empresas o la de un par que no está en sus
-    pares, con su motivo, y nueva la demás. Compara los RFC en mayúsculas y sin espacios. Como la
-    de verdad, no acepta un envío de más de 20.
+    pares, con su motivo, por reintentar la de `sin_autoridad`, por nombre, con el motivo de la
+    autoridad del SAT que la app no conoce, y nueva la demás. Compara los RFC en mayúsculas y sin
+    espacios. Como la de verdad, no acepta un envío de más de 20.
 
     La pregunta falla cuando se le pide: no responde (`pregunta_sin_respuesta`: cuántas seguidas),
     rechaza el token (`rechaza_el_token_en_la_pregunta`) o no hay token guardado
@@ -229,6 +231,7 @@ class AppSimulada:
         self.pares = {("CIM150311QX2", EMISOR), ("OBR180922LM7", EMISOR)}
         self.pares_al_enviar: set[tuple[str, str]] | None = None
         self.rechazadas: dict[str, str] = {}
+        self.sin_autoridad: set[str] = set()  # las que firmó una autoridad que no conoce
         self.pregunta_sin_respuesta = 0
         self.rechaza_el_token_en_la_pregunta = False
         self.token_guardado = True
@@ -278,6 +281,8 @@ class AppSimulada:
             return Contestada(nombre, "rechazada", str(rechazo))
         if nombre in self.rechazadas:
             return Contestada(nombre, "rechazada", self.rechazadas[nombre])
+        if nombre in self.sin_autoridad:
+            return Contestada(nombre, "por_reintentar", AUTORIDAD_DESCONOCIDA)
         uuid = leido.uuid
         if uuid in self.guardadas:
             return Contestada(nombre, "repetida")

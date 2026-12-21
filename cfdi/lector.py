@@ -4,7 +4,7 @@ y los documentos que paga; o el motivo por el que no se lee.
 Topa el tamaño antes de leer y lee con `defusedxml`, sin DTD: un CFDI nunca la trae, y así no hay
 entidades que expandir. Busca por espacio de nombres, no por prefijo: cada emisor elige los suyos;
 la dirección de cada espacio de nombres mide a lo más `LARGO_DEL_ESPACIO_DE_NOMBRES`.
-No valida contra el XSD ni el sello: lo que el sello protege lo cubre la consulta de estatus. Sí
+No valida contra el XSD ni el sello: el sello lo verifica `cfdi.sello`, después del lector. Sí
 revisa lo que la app suma y ordena: que ningún importe sea negativo, que el total sea la suma de los
 importes (`_que_sume`) y que las fechas vayan de 2022 a 2099 (`_fecha`).
 """

@@ -65,6 +65,35 @@ def sat_en_memoria():
     estatus.usar(anterior)
 
 
+@pytest.fixture(autouse=True)
+def sello_en_memoria():
+    """La verificación del sello (`cfdi.sello`) como un doble (`cfdi.memoria.SelloEnMemoria`), en
+    todas las pruebas: los XML inventados no traen un sello de verdad. Acepta todo, salvo los UUID
+    que la prueba le pida rechazar. Las pruebas del sello de verdad piden `sello_de_verdad`."""
+    from cfdi import sello
+    from cfdi.memoria import SelloEnMemoria
+
+    doble = SelloEnMemoria()
+    anterior = sello.usar(doble)
+    yield doble
+    sello.usar(anterior)
+
+
+@pytest.fixture
+def sello_de_verdad(sello_en_memoria):
+    """El sello se verifica de verdad (`cfdi.sello`), contra la autoridad de prueba
+    (`cfdi.tests.firmados.AUTORIDAD`) en lugar de las del SAT. Pide `sello_en_memoria` para
+    ponerse encima del doble y quitarse antes que él."""
+    from cfdi import sello
+    from cfdi.tests.firmados import AUTORIDAD
+
+    anterior = sello.usar(None)
+    anteriores = sello.usar_autoridades([AUTORIDAD.certificado])
+    yield
+    sello.usar_autoridades(anteriores)
+    sello.usar(anterior)
+
+
 # El dedo como único puntero de Chromium: grueso (2) y sin hover (1), el principal y todos.
 _CON_EL_DEDO = (
     "--blink-settings=primaryPointerType=2,availablePointerTypes=2,"
