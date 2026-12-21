@@ -104,7 +104,9 @@ class Comparativo:
     factor: Decimal | None  # de la unidad del comparativo a la de Opus; None en la bolsa
     cantidad: Decimal  # por pedir, en la unidad del comparativo
     costo_de_opus: Decimal | None  # en la unidad del comparativo
-    ofertas: list[Oferta]  # la más barata primero
+    # La más barata primero: el orden del dominio. A quien no ve costos, la pantalla
+    # (`compras.views_cotizaciones._vista`) se las ordena por nombre del proveedor.
+    ofertas: list[Oferta]
     elegida: Oferta | None
     por_pedir: list = field(default_factory=list)  # [RenglonDeRequisicion] o [ArticuloDeLaBolsa]
     es_de_la_bolsa: bool = False

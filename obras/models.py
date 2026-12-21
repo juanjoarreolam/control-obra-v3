@@ -95,7 +95,11 @@ class Maistro(models.Model):
     """Maistro mayor: encabeza una cuadrilla de mano de obra propia que la empresa paga cada
     semana (ADR 0015). Es un catálogo de la constructora, sin usuario en la app; está en una o
     varias obras a la vez, sin historial. La baja es lógica: dado de baja ya no se elige, pero
-    sus capturas y su nómina se quedan. Para leerlo usa `obras.maistros`."""
+    sus capturas y su nómina se quedan. Su nombre, su categoría y su baja son los mismos en todas
+    sus obras: los cambia quien mantiene los maistros en todas ellas. Guarda solo su último cambio,
+    con quién y cuándo (`cambiado_por`, `cambiado_en`): vacíos en los que no se han cambiado
+    desde que se anota (también en los que se cambiaron antes). Para leerlo y cambiarlo usa
+    `obras.maistros`."""
 
     nombre = models.CharField(max_length=120)
     categoria = models.CharField(
@@ -109,6 +113,14 @@ class Maistro(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
     )
     creado_en = models.DateTimeField(auto_now_add=True)
+    cambiado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    cambiado_en = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["nombre", "pk"]

@@ -1,6 +1,6 @@
-"""Compras cambia el RFC de un proveedor justo cuando otra ventana liga una de sus facturas
-(#482): cambiar toma el candado de sus facturas antes de contar las ligadas, así que espera a que
-la liga termine, ya la cuenta ligada y se rechaza.
+"""El administrador cambia el RFC de un proveedor validado justo cuando otra ventana liga una de
+sus facturas (#482): cambiar toma el candado de sus facturas antes de contar las ligadas, así que
+espera a que la liga termine, ya la cuenta ligada y se rechaza.
 
 Ligar se detiene ya ligada la factura, con sus candados tomados y antes de su renglón del
 historial de cambios (`historial.registrar`). Cambiar el RFC, mientras tanto, espera el candado de
@@ -32,7 +32,9 @@ def test_cambiar_el_rfc_mientras_se_liga_una_de_sus_facturas_se_rechaza_y_el_rfc
     ya_ligada.esperar()  # ligada, sin confirmar, con el candado de la factura
 
     cambia = hilos.en_otro_hilo(
-        lambda: proveedores.cambiar(g.compras, rosales, rosales.nombre, rfc="AAA010101AAA")
+        lambda: proveedores.cambiar(
+            admin, rosales, rosales.nombre, rfc="AAA010101AAA", puede_cambiar_el_rfc=True
+        )
     )
     hilos.esperan_un_candado(1)  # cambiar espera el candado de la factura
     ya_ligada.soltar()

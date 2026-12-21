@@ -29,7 +29,9 @@ from compras.models import (
     FormaDePago,
 )
 from compras.previas import A_NIVEL_OBRA
+from compras.proveedores import SOLO_EL_ADMINISTRADOR
 from compras.requisiciones import LA_DE_CADA_RENGLON, EnCeldas, PorAgregar
+from compras.rfc import limpio
 from cuentas import doble_envio, enviados
 from cuentas.campos import CampoDeFecha
 from presupuesto.models import PartidaDeControl
@@ -596,6 +598,13 @@ class FormularioDeArticulo(forms.Form):
 
 
 class FormularioDeProveedor(forms.Form):
+    """El alta y la ficha de un proveedor. Con `rfc_fijo` (el RFC guardado de un proveedor
+    validado, a quien no lo puede cambiar), el campo del RFC va deshabilitado y su ayuda dice por
+    qué; el navegador no lo manda y se guarda el que tenía. Un campo deshabilitado de Django ignora
+    en silencio lo que llega, así que si alguien lo manda con otro RFC (o vacío), `clean` lo
+    rechaza en el campo: la ficha no dice «guardado» sin haberlo cambiado. Al volver con el error,
+    el campo pinta el RFC guardado."""
+
     nombre = forms.CharField(max_length=200, label="Nombre del proveedor")
     correo = forms.EmailField(
         required=False, label="Correo (opcional)", help_text="Para enviarle los pedidos."
@@ -606,6 +615,21 @@ class FormularioDeProveedor(forms.Form):
         help_text="Sin él es que no factura; con él, en cuanto el administrador lo valida, llegan "
         "a la app sus comprobantes a las empresas que le emitieron pedidos.",
     )
+
+    def __init__(self, *args, rfc_fijo: str | None = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.rfc_fijo = rfc_fijo
+        if rfc_fijo is not None:
+            self.fields["rfc"].disabled = True
+            self.fields["rfc"].help_text = SOLO_EL_ADMINISTRADOR
+
+    def clean(self):
+        datos = super().clean()
+        nombre = self.add_prefix("rfc")
+        llego = self.rfc_fijo is not None and nombre in self.data
+        if llego and limpio(enviados.texto(self.data.get(nombre))) != self.rfc_fijo:
+            self.add_error("rfc", SOLO_EL_ADMINISTRADOR)
+        return datos
 
 
 def clave_del_item(item) -> str:

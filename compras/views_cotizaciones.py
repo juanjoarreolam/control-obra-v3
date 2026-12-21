@@ -8,8 +8,11 @@ formulario y, si envía algo, 403. Los proveedores son de todas las obras: los v
 pedidos en alguna obra y los da de alta y los edita quien los edite en alguna, o el administrador
 con «Subir facturas» (`compras.acceso.exigir_proveedores`). Su ficha dice si está validado (ADR
 0033); solo el administrador lo valida o le quita la validación, que saca de la app sus
-comprobantes, y cambiar o quitar el RFC de uno validado pide confirmar antes de guardar. Precios y
-costo de Opus son montos: solo llegan a la plantilla de quien puede `VER_COSTOS` (`_vista`).
+comprobantes, y solo él cambia o quita el RFC de uno validado, con una confirmación antes de
+guardar que dice cuántos comprobantes saldrán; el de uno sin validar lo cambia quien lo edita.
+Precios y costo de Opus son montos: solo llegan a la plantilla de quien puede `VER_COSTOS`
+(`_vista`), y a quien no puede, las ofertas le salen por nombre del proveedor y no de la más
+barata a la más cara.
 
 Al capturar y al corregir, cada insumo se cotiza en la de Opus o en una unidad de compra que le
 aplica, con el selector de unidad y «Otra unidad…» (`almacen/_selector_de_unidad.html`, con la
@@ -79,18 +82,23 @@ def lista_de_proveedores(request):
 
 
 def proveedor(request, pk):
-    """La ficha del proveedor: sus datos, para quien los edita, y su validación. Cambiar o quitar
-    el RFC de uno validado no se guarda sin confirmar (`proveedores.PideConfirmar`): la ficha
-    vuelve con la confirmación, que dice que pierde la validación y que sus comprobantes salen de
-    la app (cuántos, solo al administrador), y lleva lo capturado para enviarlo otra vez con
-    `confirmar`. Las reglas de siempre del nombre, del RFC y de las facturas ligadas rechazan
-    antes de pedirla."""
+    """La ficha del proveedor: sus datos, para quien los edita, y su validación. El RFC de uno
+    validado solo lo cambia o lo quita el administrador (la facultad «Subir facturas»): a quien
+    edita pedidos le sale deshabilitado, con la razón (`rfc_fijo`), y lo que mande a mano con
+    otro RFC se rechaza en el campo; el nombre y el correo sí los guarda. Al administrador,
+    cambiarlo o quitarlo no se guarda sin confirmar (`proveedores.PideConfirmar`): la ficha vuelve
+    con la confirmación, que dice que pierde la validación y cuántos de sus comprobantes salen de
+    la app, y lleva lo capturado para enviarlo otra vez con `confirmar`. Las reglas de siempre del
+    nombre, del RFC y de las facturas ligadas rechazan antes de pedirla. Si lo validan entre abrir
+    la ficha y enviarla, la ficha ya llega con el RFC fijo, y si lo validan mientras se guarda,
+    `proveedores.cambiar` lo lee validado: se rechaza igual."""
     elegido = get_object_or_404(Proveedor, pk=pk)
     exigir_proveedores(request.user, envia=True)
     valida = SUBEN_FACTURAS.en_alguna(request.user)
     form = FormularioDeProveedor(
         request.POST or None,
         initial={"nombre": elegido.nombre, "correo": elegido.correo, "rfc": elegido.rfc},
+        rfc_fijo=elegido.rfc if elegido.validado and not valida else None,
     )
     confirmacion = ""
     if request.method == "POST" and form.is_valid():
@@ -102,17 +110,16 @@ def proveedor(request, pk):
                 correo=form.cleaned_data["correo"],
                 rfc=form.cleaned_data["rfc"],
                 confirmado=bool(request.POST.get("confirmar")),
+                puede_cambiar_el_rfc=valida,
             )
         except proveedores.PideConfirmar as falta:
-            confirmacion = _antes_de_cambiar_el_rfc(elegido, falta.saldrian if valida else None)
+            confirmacion = _antes_de_cambiar_el_rfc(elegido, falta.saldrian)
         except proveedores.ProveedorRechazado as error:
             form.add_error(error.campo, str(error))
         else:
             messages.success(request, f"{elegido} guardado.")
             if salieron is not None:
-                messages.warning(
-                    request, _al_perder_la_validacion(elegido, salieron if valida else None)
-                )
+                messages.warning(request, _al_perder_la_validacion(elegido, salieron))
             return redirect("compras:proveedores")
     contexto = {
         "proveedor": elegido,
@@ -123,15 +130,13 @@ def proveedor(request, pk):
     return render(request, "compras/proveedor.html", contexto)
 
 
-def _antes_de_cambiar_el_rfc(proveedor: Proveedor, saldrian: int | None) -> str:
-    """La confirmación de cambiar o quitar el RFC de `proveedor`, validado. Con `saldrian` (solo
-    al administrador), cuántos comprobantes saldrían; sin él, ni la cifra ni si hay."""
+def _antes_de_cambiar_el_rfc(proveedor: Proveedor, saldrian: int) -> str:
+    """La confirmación de cambiar o quitar el RFC de `proveedor`, validado, al administrador (el
+    único que lo cambia), con cuántos comprobantes saldrían."""
     pide = (
         f"Cambiar el RFC le quita la validación a «{proveedor}» y sus comprobantes salen de la "
         "app. Vuelven si el administrador lo valida de nuevo."
     )
-    if saldrian is None:
-        return pide
     if not saldrian:
         return f"{pide} No tiene comprobantes en la app."
     if saldrian == 1:
@@ -139,14 +144,9 @@ def _antes_de_cambiar_el_rfc(proveedor: Proveedor, saldrian: int | None) -> str:
     return f"{pide} Saldrán de la app {saldrian} comprobantes."
 
 
-def _al_perder_la_validacion(proveedor: Proveedor, salieron: int | None) -> str:
-    """El aviso de que `proveedor` perdió la validación al cambiar su RFC. Con `salieron` (solo
-    al administrador), cuántos comprobantes salieron; sin él, el mismo aviso los haya o no."""
-    if salieron is None:
-        return (
-            f"«{proveedor}» perdió la validación y sus comprobantes salieron de la app: vuelven "
-            "si el administrador lo valida de nuevo."
-        )
+def _al_perder_la_validacion(proveedor: Proveedor, salieron: int) -> str:
+    """El aviso al administrador de que `proveedor` perdió la validación al cambiar su RFC, con
+    cuántos comprobantes salieron."""
     if not salieron:
         return (
             f"«{proveedor}» perdió la validación; no tenía comprobantes en la app. Sus "
@@ -445,7 +445,16 @@ class _ComparativoVisible:
 
 
 def _vista(resultado: comparativo.Comparativo, ve_costos: bool) -> _ComparativoVisible:
-    """El comparativo con los montos solo si quien lo ve puede ver costos."""
+    """El comparativo con los montos solo si quien lo ve puede ver costos. A quien no, las ofertas
+    le salen por nombre del proveedor, sin distinguir mayúsculas ni acentos, y no de la más barata
+    a la más cara, como las trae `comparativo`: el orden también dice cuál cotizó más barato (ADR
+    0002). Por aquí pasan el comparativo de un insumo o artículo, lo por cotizar de la obra, el
+    formulario de captura y «Cotizaciones de este insumo» del pedido."""
+    en_su_orden = resultado.ofertas
+    if not ve_costos:
+        en_su_orden = sorted(
+            en_su_orden, key=lambda o: (unidades.normalizado(o.proveedor.nombre), o.proveedor.pk)
+        )
     ofertas = [
         _OfertaVisible(
             proveedor=o.proveedor,
@@ -460,7 +469,7 @@ def _vista(resultado: comparativo.Comparativo, ve_costos: bool) -> _ComparativoV
             importe=o.importe if ve_costos else None,
             diferencia=o.diferencia if ve_costos else None,
         )
-        for o in resultado.ofertas
+        for o in en_su_orden
     ]
     return _ComparativoVisible(
         item=resultado.item,

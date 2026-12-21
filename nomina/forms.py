@@ -1,12 +1,22 @@
 from django import forms
 
+from cuentas import enviados
 from cuentas.campos import CampoDeFecha
+from obras.maistros import tambien_esta
 from obras.models import Obra
 
 
 class FormularioDeMaistro(forms.Form):
     """Alta y edición de un maistro mayor. `obras`: las que quien edita puede tocar; en la
-    edición lleva además «activo» (desmarcado, la baja lógica)."""
+    edición lleva además «activo» (desmarcado, la baja lógica).
+
+    Con `solo_obras` (las obras del maistro que quien edita no toca), el nombre, la categoría y
+    «activo» van deshabilitados: son de todas sus obras, y aquí solo se le pone o se le quita en
+    las suyas. Un campo deshabilitado de Django ignora en silencio lo que llega, así que si llega
+    el nombre (la ficha se abrió editable, o lo armaron a mano), `clean` compara los tres con lo
+    guardado (`initial`; que falte «activo» es la baja) y, si algo difiere, rechaza todo el
+    formulario con el mensaje de `obras.maistros.tambien_esta`: tampoco se guardan sus obras. Si
+    no llega el nombre, pasa."""
 
     nombre = forms.CharField(max_length=120)
     categoria = forms.CharField(
@@ -27,11 +37,32 @@ class FormularioDeMaistro(forms.Form):
         label="Obras en las que está",
     )
 
-    def __init__(self, *args, obras, con_activo: bool, **kwargs):
+    def __init__(self, *args, obras, con_activo: bool, solo_obras=(), **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["obras"].queryset = obras
         if not con_activo:
             del self.fields["activo"]
+        self.solo_obras = list(solo_obras)
+        if self.solo_obras:
+            for campo in ("nombre", "categoria", "activo"):
+                self.fields[campo].disabled = True
+
+    def clean(self):
+        datos = super().clean()
+        if self.solo_obras and self.add_prefix("nombre") in self.data and self._los_cambia():
+            self.add_error(None, tambien_esta(self.solo_obras))
+        return datos
+
+    def _los_cambia(self) -> bool:
+        """¿Lo que llegó cambia el nombre, la categoría o «activo» de lo guardado? Se comparan
+        limpios, como los guarda `obras.maistros`."""
+        nombre = " ".join(enviados.texto(self.data.get(self.add_prefix("nombre"))).split())
+        categoria = enviados.texto(self.data.get(self.add_prefix("categoria"))).strip()
+        activo = self.fields["activo"].widget.value_from_datadict(
+            self.data, self.files, self.add_prefix("activo")
+        )
+        guardado = (self.initial["nombre"], self.initial["categoria"], self.initial["activo"])
+        return (nombre, categoria, activo) != guardado
 
 
 def _monto(**opciones):
