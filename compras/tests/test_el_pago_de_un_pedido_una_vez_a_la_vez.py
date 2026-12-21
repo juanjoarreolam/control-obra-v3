@@ -72,7 +72,7 @@ def test_el_mismo_formulario_desde_dos_clientes_a_la_vez_registra_un_solo_pago(
     monkeypatch, ca1, clientes
 ):
     envio = _abierto(clientes[0], ca1, "678.60")
-    detenido = hilos.detener(monkeypatch, pagos, "saldo_por_pagar")
+    detenido = hilos.detener(monkeypatch, pagos, "lo_que_se_puede_pagar")
 
     primero, segundo = hilos.la_segunda_espera(
         detenido,
@@ -91,7 +91,7 @@ def test_el_mismo_formulario_desde_dos_clientes_a_la_vez_registra_un_solo_pago(
 
 def test_dos_formularios_a_la_vez_se_juzgan_como_siempre(monkeypatch, ca1, clientes):
     envios = [_abierto(cliente, ca1, "600.00") for cliente in clientes]
-    detenido = hilos.detener(monkeypatch, pagos, "saldo_por_pagar")
+    detenido = hilos.detener(monkeypatch, pagos, "lo_que_se_puede_pagar")
 
     primero, segundo = hilos.la_segunda_espera(
         detenido,

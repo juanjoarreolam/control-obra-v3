@@ -965,12 +965,16 @@ class Pedido(models.Model):
         help_text="Lo que contaron al crearlo los demás pedidos de la obra al mismo proveedor de "
         "los últimos 7 días. Vacío en los de antes.",
     )
+    # Sin llave foránea en la base: guardarlos no toma candado de los pedidos que suma, así que
+    # crear un pedido no espera a quien tiene bloqueado uno de ellos (cancelarlo, devolverle o
+    # cerrarlo con faltante), que a su vez espera las requisiciones que el nuevo ya tomó (ADR 0010).
     sumados_al_umbral = models.ManyToManyField(
         "self",
         symmetrical=False,
         blank=True,
         editable=False,
         related_name="+",
+        db_constraint=False,
         verbose_name="sumados al umbral",
         help_text="Los pedidos recientes que se le sumaron al crearlo.",
     )

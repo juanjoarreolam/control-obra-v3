@@ -60,6 +60,13 @@ def g():
     return g
 
 
+def _para_dos_bajo_el_umbral(g) -> None:
+    """Dos pedidos bajo el umbral a Cemex en la misma obra suman 904.80, y se miden juntos contra
+    el umbral (ADR 0036): con 1,000 los dos se emiten al crearse."""
+    g.obra.umbral_de_autorizacion = D("1000")
+    g.obra.save()
+
+
 @pytest.fixture
 def admin():
     return crear_administrador()
@@ -218,6 +225,7 @@ def _con_transparencia(pdf: bytes) -> list[bool]:
 def test_el_pedido_lleva_el_logo_de_su_empresa_en_lugar_de_la_razon_social(
     g, admin, robledo, norte, cemex, archivos_en_memoria
 ):
+    _para_dos_bajo_el_umbral(g)
     con_logo(archivos_en_memoria, admin, robledo, png(1600, 400))
     con_logo(archivos_en_memoria, admin, norte, png(300, 120))  # cabe: no se agranda
     de_robledo = pedidos.pdf(bajo_el_umbral(g, robledo, cemex))
@@ -242,6 +250,7 @@ def test_el_logo_es_siempre_el_actual_tambien_en_un_pedido_ya_emitido(
 
 
 def test_el_logo_conserva_su_transparencia(g, admin, robledo, norte, cemex, archivos_en_memoria):
+    _para_dos_bajo_el_umbral(g)
     con_logo(archivos_en_memoria, admin, robledo, png(1200, 300, transparente=True))
     con_logo(archivos_en_memoria, admin, norte, png(1200, 300))
 
@@ -269,6 +278,7 @@ def test_un_logo_en_jpeg_sale_reducido(g, admin, robledo, cemex, archivos_en_mem
 def test_un_jpeg_que_la_camara_guardo_de_lado_sale_derecho(
     g, admin, robledo, norte, cemex, archivos_en_memoria
 ):
+    _para_dos_bajo_el_umbral(g)
     # 400 × 200 de lado se ve de 200 × 400: así cabe en la caja, a 130 × 260.
     con_logo(archivos_en_memoria, admin, robledo, jpeg(400, 200, de_lado=True), tipo="image/jpeg")
     con_logo(archivos_en_memoria, admin, norte, jpeg(400, 200), tipo="image/jpeg")
@@ -285,6 +295,7 @@ def test_un_jpeg_que_la_camara_guardo_de_lado_sale_derecho(
 def test_un_logo_en_jpeg_con_una_segunda_imagen_imprime_la_primera(
     g, admin, robledo, norte, cemex, archivos_en_memoria
 ):
+    _para_dos_bajo_el_umbral(g)
     con_logo(
         archivos_en_memoria, admin, robledo, jpeg(2000, 1000, segunda=(500, 250)), "image/jpeg"
     )
@@ -298,6 +309,7 @@ def test_un_logo_en_jpeg_con_una_segunda_imagen_imprime_la_primera(
 def test_un_jpeg_con_una_segunda_imagen_que_el_celular_guardo_de_lado_sale_derecho(
     g, admin, robledo, norte, cemex, archivos_en_memoria
 ):
+    _para_dos_bajo_el_umbral(g)
     con_logo(
         archivos_en_memoria,
         admin,
@@ -535,6 +547,7 @@ def test_la_firma_se_toma_al_autorizarlo_no_al_crearlo(
 def test_cambiar_la_firma_no_toca_los_pedidos_ya_emitidos(
     g, admin, robledo, cemex, firmadas, archivos_en_memoria
 ):
+    _para_dos_bajo_el_umbral(g)
     antes = bajo_el_umbral(g, robledo, cemex)
 
     con_firma(
@@ -586,6 +599,7 @@ def test_la_base_no_guarda_dos_firmas_para_la_misma_obra(g, firmadas):
 
 
 def test_cambiar_solo_el_cargo_tampoco_toca_los_ya_emitidos(g, admin, robledo, cemex, firmadas):
+    _para_dos_bajo_el_umbral(g)
     antes = bajo_el_umbral(g, robledo, cemex)
 
     firmas_de_autorizacion.guardar(admin, g.obra, cargo="Director de obra", nombre=DANIEL)
@@ -595,6 +609,7 @@ def test_cambiar_solo_el_cargo_tampoco_toca_los_ya_emitidos(g, admin, robledo, c
 
 
 def test_quitada_la_firma_los_pedidos_nuevos_salen_sin_ella(g, admin, robledo, cemex, firmadas):
+    _para_dos_bajo_el_umbral(g)
     antes = bajo_el_umbral(g, robledo, cemex)
 
     firmas_de_autorizacion.quitar(admin, g.obra)
@@ -607,6 +622,7 @@ def test_quitada_la_firma_los_pedidos_nuevos_salen_sin_ella(g, admin, robledo, c
 
 
 def test_un_pedido_emitido_sin_firma_sigue_sin_ella(g, admin, robledo, cemex, archivos_en_memoria):
+    _para_dos_bajo_el_umbral(g)
     sin_firma = bajo_el_umbral(g, robledo, cemex)
 
     con_firma(archivos_en_memoria, admin, g.obra, png(1040, 360), cargo=GERENTE)
@@ -655,6 +671,7 @@ def test_la_solicitud_no_lleva_firma_aunque_la_obra_la_tenga(client, g, robledo,
 def test_si_la_firma_del_pedido_ya_no_se_puede_leer_no_sale_y_el_aviso_no_manda_a_subirla(
     g, admin, robledo, cemex, firmadas, archivos_en_memoria
 ):
+    _para_dos_bajo_el_umbral(g)
     ca_1 = bajo_el_umbral(g, robledo, cemex)
     archivos_en_memoria.objetos[ca_1.firma] = b"\x89PNG ya no es una firma"
 

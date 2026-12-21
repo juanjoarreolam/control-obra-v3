@@ -18,7 +18,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='pedido',
             name='sumados_al_umbral',
-            field=models.ManyToManyField(blank=True, editable=False, help_text='Los pedidos recientes que se le sumaron al crearlo.', related_name='+', to='compras.pedido', verbose_name='sumados al umbral'),
+            field=models.ManyToManyField(blank=True, db_constraint=False, editable=False, help_text='Los pedidos recientes que se le sumaron al crearlo.', related_name='+', to='compras.pedido', verbose_name='sumados al umbral'),
         ),
         migrations.AddField(
             model_name='pedido',

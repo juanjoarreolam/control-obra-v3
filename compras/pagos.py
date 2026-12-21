@@ -14,6 +14,7 @@
     validar(fecha, monto, referencia)    # lo que todo pago lleva (también los de contratos)
     rebasa_el_saldo(que, saldo, *, ve_costos, femenino=False) -> str  # el rechazo del pago que
                                          # pasa del saldo (también el de contratos)
+    lo_que_se_puede_pagar(pedido) -> PorPagar  # lo que lee `registrar`, con lo pagable
     rebasa_lo_pagable(que, lectura, *, ve_costos) -> str  # el del pago que pasa de lo que se
                                          # puede pagar ya, con lo facturado de más en espera
     monto_propuesto(saldo, *, ve_costos) -> Decimal | None  # con qué monto se abre el registro
@@ -138,6 +139,12 @@ def rebasa_el_saldo(que: str, saldo: Decimal, *, ve_costos: bool, femenino: bool
     return f"El pago rebasa el saldo por pagar {del_} {que}{cuanto}."
 
 
+def lo_que_se_puede_pagar(pedido: Pedido) -> por_pagar.PorPagar:
+    """Lo por pagar del pedido, con lo que se puede pagar ya (`PorPagar.pagable`): lo que lee
+    `registrar` con el pedido ya bloqueado."""
+    return por_pagar.de(pedido)
+
+
 def rebasa_lo_pagable(que: str, lectura: por_pagar.PorPagar, *, ve_costos: bool) -> str:
     """El rechazo del pago que pasa de lo que se puede pagar ya de un pedido con lo facturado de
     más en espera de autorización (`compras.facturado_de_mas`): cuánto se puede pagar ya y
@@ -186,7 +193,7 @@ def registrar(
         raise PagoRechazado(
             f"El {pedido} no se puede pagar: está {pedido.get_estado_display().lower()}."
         )
-    lectura = por_pagar.de(pedido)
+    lectura = lo_que_se_puede_pagar(pedido)
     if monto > lectura.pagable:
         ve_costos = puede(quien, Accion.VER_COSTOS, pedido.obra)
         if lectura.en_espera:

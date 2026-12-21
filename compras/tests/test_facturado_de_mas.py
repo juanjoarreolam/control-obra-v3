@@ -9,13 +9,11 @@ Umbral de $50,000.00 salvo que se diga. Los pedidos son de la Constructora Roble
 $11,600.00. Las facturas llevan IVA de 16 %: la de $58,000.00 es $50,000.00 más $8,000.00.
 """
 
-import datetime
 from decimal import Decimal as D
 
 import pytest
 from django.urls import reverse
 
-import archivos
 from compras import (
     devoluciones,
     facturado_de_mas,
@@ -24,60 +22,21 @@ from compras import (
     pedidos,
     por_pagar,
     recepciones,
-    requisiciones,
 )
-from compras.models import Comprobante, EstadoDePedido, Pedido
-from compras.tests.lo_por_pagar import _FOTO, Arboleda, en_el_sat
+from compras.models import EstadoDePedido, Pedido
+from compras.tests.facturado_de_mas import Caso, autorizar, dic, espera, umbral
+from compras.tests.lo_por_pagar import en_el_sat
 from config import pendientes
 from cuentas.acciones import Accion
 from cuentas.models import Cambio
 from cuentas.tests.montos import muestra_monto
 from obras import avisos
 from obras.tests.utiles import asignar, con_rol, crear_obra, crear_usuario
-from pagos import fechas, lo_por_pagar
-from tests.elementos import elemento, elementos, texto
+from tests.elementos import elemento, texto
 
 pytestmark = pytest.mark.django_db
 
 SECCION = "[data-facturado-de-mas]"
-
-
-class Caso(Arboleda):
-    """`Arboleda` con pedidos de cualquier total: `bultos` de cemento a `precio`."""
-
-    def de(self, bultos: str, precio: str, *, quien=None) -> Pedido:
-        """El pedido de `bultos` a `precio`, emitido (dirección lo autoriza si rebasa el umbral)."""
-        quien = quien or self.g.compras
-        cemento = self.g.insumo("MAT-CEM")
-        requisicion = requisiciones.crear(self.g.residente, self.obra)
-        requisiciones.agregar(requisicion, [self.g.muros(1)], cemento, D(bultos), motivo="Prueba")
-        requisiciones.enviar(self.g.residente, requisicion)
-        pedido = pedidos.crear(
-            quien,
-            self.obra,
-            self.cima,
-            self.robledo,
-            [pedidos.Renglon(requisicion.renglones.get(), D(bultos), D(precio))],
-            motivo_de_autorizacion="Colado del lunes",
-        )
-        if pedido.estado == EstadoDePedido.POR_AUTORIZAR:
-            pedidos.autorizar(self.g.direccion, pedido)
-        return Pedido.objects.get(pk=pedido.pk)
-
-    def de_11600(self, **opciones) -> Pedido:
-        return self.de("50", "200", **opciones)
-
-    def sin_ligar(self, folio: int, con_iva: str, **opciones) -> Comprobante:
-        """La factura subida, por ligar."""
-        return self.factura(None, folio, con_iva, **opciones)
-
-    def recibir(self, pedido: Pedido, bultos: str):
-        (renglon,) = pedido.renglones.all()
-        subida = archivos.subida(recepciones.prefijo_de_fotos(pedido), "image/jpeg", len(_FOTO))
-        self.archivos.subir(subida.url, _FOTO, subida.cabeceras)
-        return recepciones.recibir(
-            self.almacenista, pedido, {renglon: D(bultos)}, ficha_de_la_foto=subida.ficha
-        )
 
 
 @pytest.fixture
@@ -85,23 +44,7 @@ def a(archivos_en_memoria):
     return Caso(archivos_en_memoria)
 
 
-def _umbral(a, monto: str) -> None:
-    a.obra.umbral_de_autorizacion = D(monto)
-    a.obra.save()
-
-
-def _espera(pedido) -> tuple[D, D]:
-    """Lo que se puede pagar ya y lo que espera autorización."""
-    lectura = por_pagar.de(pedido)
-    return lectura.pagable, lectura.en_espera
-
-
-def _autorizar(quien, pedido) -> None:
-    facturado_de_mas.autorizar(quien, pedido, facturado_de_mas.por_autorizar(pedido).huella)
-
-
-def _dic(dia: int) -> str:
-    return f"2026-12-{dia:02d}T12:00:00"
+_umbral, _espera, _autorizar, _dic = umbral, espera, autorizar, dic
 
 
 # 1 y 2: lo pedido se paga; lo demás espera, solo si lo facturado rebasa el umbral.
@@ -218,16 +161,14 @@ def test_7_con_el_egreso_de_lo_de_mas_nada_espera(a):
 # 8 y 9: varias facturas; lo autorizado es un monto por factura.
 
 
-def test_8_la_factura_nueva_espera_sola_y_la_autorizada_conserva_su_fecha(a):
+def test_8_la_factura_nueva_espera_sola(a):
+    """Su fecha programada se conserva: `pagos/tests/test_facturado_de_mas_en_pagos.py`."""
     pedido = a.de_11600()
     a.factura(pedido, 1, "11600.00", fecha=_dic(1))
     f2 = a.factura(pedido, 2, "46400.00", fecha=_dic(5))
-    fechas.mover_programada(a.contabilidad, f2, datetime.date(2026, 12, 20))
     lectura = por_pagar.de(pedido)
     assert lectura.en_espera == D("46400.00")
     assert [(d.factura, d.espera) for d in lectura.esperan] == [(f2, D("46400.00"))]
-    f2.refresh_from_db()
-    assert fechas.programada(f2) == datetime.date(2026, 12, 20)
 
     _autorizar(a.g.direccion, pedido)
     f3 = a.factura(pedido, 3, "1000.00", fecha=_dic(10))
@@ -520,17 +461,6 @@ def test_al_ligar_lo_que_queda_en_espera_avisa_sin_montos_a_quien_autoriza(a):
 # 18: lo que se debe se sigue viendo.
 
 
-def test_18_la_empresa_cuyo_unico_saldo_espera_sigue_en_el_filtro_de_pagos(a):
-    pedido = a.de_11600()
-    _umbral(a, "70000.00")
-    a.factura(pedido, 1, "58000.00")
-    a.pagar(pedido, "30000.00")
-    _umbral(a, "50000.00")
-    assert por_pagar.de(pedido).pagable == D("0.00")
-
-    assert list(lo_por_pagar.con_algo(a.contabilidad)) == [a.robledo]
-
-
 def test_lo_por_pagar_cuenta_solo_lo_pagable_en_pendientes(a):
     pedido = a.de_11600()
     a.factura(pedido, 1, "58000.00")
@@ -561,23 +491,6 @@ def test_los_pagos_del_pedido_dicen_lo_que_se_puede_pagar_ya_y_proponen_eso(a, c
     )
     formulario = elemento(pagina, "[data-registrar-pago]")
     assert 'name="monto"' in formulario and "46400" not in formulario
-
-
-def test_lo_por_pagar_marca_el_renglon_y_propone_lo_pagable(a, client):
-    pedido = a.de_11600()
-    a.factura(pedido, 1, "58000.00")
-
-    (renglon,) = lo_por_pagar.de(a.contabilidad).renglones
-    assert (renglon.saldo, renglon.propuesto) == (D("58000.00"), D("11600.00"))
-    client.force_login(a.contabilidad)
-    (fila,) = elementos(client.get(reverse("pagos:lo_por_pagar")).text, "[data-renglon]")
-    assert texto(elemento(fila, "[data-espera-autorizacion]")) == (
-        "Del pedido, $46,400.00 espera autorización"
-    )
-    assert "$58,000.00" in texto(elemento(fila, "[data-saldo]"))
-    # Al cierre de un día, todo lo que se debía, sin marca.
-    (al_cierre,) = lo_por_pagar.al_cierre(a.contabilidad, datetime.date.today()).renglones
-    assert al_cierre.en_espera_del_pedido is None
 
 
 # 19 y 20: el umbral de hoy, y solo lo que cuenta.
