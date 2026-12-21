@@ -56,7 +56,9 @@ def test_sin_sesion_la_entrada_abre(barrido):
 
 
 def test_sin_token_la_entrada_del_script_contesta_401(barrido):
-    respuesta = pedir(barrido.cliente(), "POST", reverse("compras:entrada_del_script"))
+    url = reverse("compras:entrada_del_script")
+
+    respuesta = pedir(barrido.cliente(), "POST", url, contar=True)
 
     assert (respuesta.estado, respuesta.autenticar) == (401, "Bearer")
     assert not respuesta.escribio

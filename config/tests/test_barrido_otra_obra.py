@@ -38,7 +38,7 @@ def test_desde_otra_obra_cada_ruta_de_arboleda_contesta_403_o_404(barrido, ruta)
     nombres = barrido.nombres_de_arboleda()
     fallas = []
     for metodo, url in barrido.peticiones(ruta):
-        respuesta = pedir(intruso, metodo, url)
+        respuesta = pedir(intruso, metodo, url, contar=True)
         abre_por_regla = ruta in GENERALES or ruta in DE_CUALQUIERA
         if not abre_por_regla and respuesta.estado not in NO_ABRE:
             fallas.append(f"{metodo} {url}: {respuesta.estado} {respuesta.location}")

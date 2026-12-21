@@ -203,9 +203,9 @@ class Respuesta:
         return self.cuerpo.decode("utf-8", errors="replace")
 
 
-def pedir(cliente: Client, metodo: str, url: str, *, contar: bool = True) -> Respuesta:
+def pedir(cliente: Client, metodo: str, url: str, *, contar: bool = False) -> Respuesta:
     """La respuesta a `metodo` (GET o POST vacío) en `url`, dentro de un punto de guardado que
-    se deshace; con lo que escribió, contado antes de deshacerlo (sin `contar`, no se cuenta).
+    se deshace; con `contar`, con lo que escribió, contado antes de deshacerlo.
     Las galletas del cliente vuelven a como estaban: una petición que cierra o cambia la sesión
     no se lleva la siguiente."""
     galletas = copy.deepcopy(cliente.cookies)
@@ -403,7 +403,7 @@ def _recorrer(hecho: Barrido, usuario, inicios: list[str], *, fuera) -> None:
             continue
         vistas.add(url)
         hecho.pedidas += 1
-        respuesta = pedir(cliente, "GET", url, contar=False)
+        respuesta = pedir(cliente, "GET", url)
         siguientes = []
         if respuesta.estado == 302 and respuesta.location.startswith("/"):
             siguientes.append(respuesta.location)
