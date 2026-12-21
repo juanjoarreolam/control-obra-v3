@@ -37,6 +37,16 @@ La captura se registra una sola vez (ADR 0032): su formulario lleva el token del
 segundo envío lleva a la lista de esa obra con el mensaje (`gastos_indirectos.OTRO_GASTO`), sin
 validar nada más; el token reenviado con otra obra caducó. Corregir fija un valor y no lo lleva.
 
+Y la de registrar un pago a un proveedor:
+
+    registrar_pago -> lo que la empresa de la dirección le debe a su proveedor, de las obras donde
+                      el usuario registra pagos (`pagos.registrar_pago`), con el formulario de la
+                      transferencia: los documentos que nombra la dirección (`?documento=`) llegan
+                      marcados y, a quien ve costos, con su saldo propuesto. La abre quien registra
+                      pagos en alguna obra, vea costos o no (`acceso.REGISTRAR_PAGO`): 403 si en
+                      ninguna; 404 si la empresa o el proveedor no existen. Todavía no envía: solo
+                      responde a GET
+
 Y la de las fechas de un documento de lo por pagar, a la que liga su renglón:
 
     fechas -> su vencimiento y su programada, con quién puso cada una y cuándo, y, a quien tiene
@@ -52,13 +62,14 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 from compras.models import (
     Comprobante,
     Empresa,
     EstadoDePedido,
     Pedido,
+    Proveedor,
     SituacionDeLaFactura,
     TipoDeComprobante,
 )
@@ -70,8 +81,14 @@ from pagos import fechas as de_las_fechas
 from pagos import gastos_indirectos as de_los_gastos
 from pagos import lo_por_pagar as consulta
 from pagos import lo_retenido as de_lo_retenido
+from pagos import registrar_pago as de_registrar
 from pagos import reporte as del_reporte
-from pagos.forms import FormularioDeCapturaDeGasto, FormularioDeFecha, FormularioDeGasto
+from pagos.forms import (
+    FormularioDeCapturaDeGasto,
+    FormularioDeFecha,
+    FormularioDeGasto,
+    FormularioDePago,
+)
 from pagos.models import GastoIndirecto
 from presupuesto.hoja_de_excel import descarga
 from subcontratos import pantallas as de_subcontratos
@@ -336,6 +353,26 @@ def _rechazado(form, rechazo: de_los_gastos.GastoRechazado) -> None:
 def _lista(obra) -> str:
     """Los gastos indirectos con `obra` elegida en el filtro."""
     return f"{reverse('pagos:gastos_indirectos')}?obra={obra.pk}"
+
+
+@require_GET
+def registrar_pago(request, empresa_pk: int, proveedor_pk: int):
+    acceso.REGISTRAR_PAGO.exigir_en_alguna(request.user)
+    empresa = get_object_or_404(Empresa, pk=empresa_pk)
+    proveedor = get_object_or_404(Proveedor, pk=proveedor_pk)
+    lectura = de_registrar.de(request.user, empresa, proveedor, request.GET.getlist("documento"))
+    return render(
+        request,
+        "pagos/registrar_pago.html",
+        {
+            "lectura": lectura,
+            "form": FormularioDePago(documentos=lectura.documentos, hoy=timezone.localdate()),
+            # Las migas vuelven a lo por pagar a quien lo abre; Pagos exige ver costos.
+            "lo_por_pagar": reverse("pagos:lo_por_pagar")
+            if acceso.PAGOS.abre_en_alguna(request.user)
+            else None,
+        },
+    )
 
 
 def fechas(request, tipo: str, pk: int):
