@@ -1,0 +1,458 @@
+"""El barrido de permisos (decisión Q22): cada ruta de la app, pedida por quien no debe abrirla.
+
+Quien tiene el rol «Todo» en Arboleda y en Real de Minas (el de `config.tests.mundo`) recorre la
+app desde el inicio y desde la casa de Arboleda, con el cobro al cliente encendido, siguiendo
+cada dirección interna de lo que recibe: `href`, `action`, `hx-get`, `hx-post` y los `data-*`,
+hasta `TOPE` direcciones. El administrador recorre lo que solo él abre (Administración). Las
+direcciones con `pk` salen de ese recorrido, nunca de probar números.
+
+Luego cada archivo `test_barrido_*.py` pide, por cada nombre de ruta, sus direcciones con GET y
+con POST vacío, como uno de cuatro actores (sin sesión, sin rol, de otra obra y sin costos). Cada
+petición va dentro de un punto de guardado que se deshace: lo que una vista escriba no llega a la
+siguiente. Los candados (ADR 0010) los toma la misma conexión y se sueltan al deshacer.
+
+Las listas escritas, cada renglón con su razón, son las excepciones de cada actor y las rutas que
+el recorrido no alcanza (`NO_ALCANZADAS`). Una ruta nueva queda vigilada sola: el recorrido la
+alcanza o la prueba de cobertura sale roja con su nombre.
+"""
+
+import copy
+import io
+import re
+from collections import defaultdict, deque
+from dataclasses import dataclass, field
+from decimal import Decimal as D
+from html import unescape
+from urllib.parse import urlsplit
+
+import openpyxl
+import pypdf
+from django.db import connection, transaction
+from django.test import Client
+from django.urls import Resolver404, URLResolver, get_resolver, resolve, reverse
+from django.utils import timezone
+
+from compras import empresas, facturas
+from compras.models import ArticuloDeLaBolsa, EstadoDePedido, Pedido, RenglonDePedido
+from compras.tests import cfdis
+from config.tests.mundo import armar
+from cuentas.acciones import ACCIONES_DE_ROL, Accion
+from cuentas.models import Cambio, Rol
+from obras.asignaciones import asignar_rol
+from obras.tests.utiles import crear_administrador, crear_usuario
+from tests.proveedores_validados import proveedor_validado
+
+# Las listas escritas, cada renglón con su razón.
+
+# Las que contestan sin sesión.
+ABIERTAS_A_PROPOSITO = {
+    "cuentas:entrar": "la entrada misma: ahí se llega sin sesión",
+    "salud": "el health check de Render (render.yaml): solo dice «ok» si alcanza la base",
+    "compras:entrada_del_script": (
+        "la entrada del script del SAT: no lleva sesión, su defensa es el token (ADR 0025)"
+    ),
+}
+# Las que contestan a cualquier persona con sesión, tenga o no rol.
+DE_CUALQUIERA = {
+    **ABIERTAS_A_PROPOSITO,
+    "inicio": "la casa de cada quien: lista las obras que ve, aunque no vea ninguna",
+    "cuentas:cambiar_contrasena": "cada quien cambia su propia contraseña",
+    "cuentas:salir": "cada quien sale de su sesión",
+    "obras:lista": "«Todas mis obras»: lista las que cada quien ve, aunque no vea ninguna",
+    "obras:avisos": "la bandeja de avisos de cada quien",
+    "obras:avisos_leidos": "cada quien marca como leídos sus propios avisos",
+}
+# Las que no son de una obra: quien tiene rol en otra obra las abre con él. En ellas solo se
+# revisa que no nombren a Arboleda.
+_PAGOS = "Pagos, de General: cada quien ve lo de las obras donde tiene el permiso"
+GENERALES = {
+    "almacen:catalogo": "el catálogo de nombres de unidades es uno para todas las obras",
+    "compras:facturas": "la bandeja de facturas, de General: cada quien ve las de sus obras",
+    "compras:proveedores": "el catálogo de proveedores es uno para todas las obras",
+    "compras:proveedor": "el catálogo de proveedores es uno para todas las obras",
+    "nomina:maistros": "los maistros mayores son un catálogo de todas las obras",
+    "nomina:maistro_nuevo": "los maistros mayores son un catálogo de todas las obras",
+    "pagos:lo_por_pagar": _PAGOS,
+    "pagos:lo_retenido": _PAGOS,
+    "pagos:reporte": _PAGOS,
+    "pagos:reporte_excel": _PAGOS,
+    "pagos:gastos_indirectos": _PAGOS,
+    "reportes:por_pagar": "lo por pagar a contratistas, de General: lo de las obras de cada quien",
+}
+# Las que muestran montos a quien no ve costos, por regla del negocio. Hoy ninguna: las
+# pantallas de las estimaciones al cliente, que sí los muestran, piden su propio permiso.
+MONTOS_A_PROPOSITO: dict[str, str] = {}
+# Las que el recorrido no alcanza: lo que el mundo no arma, lo que solo se envía desde un paso que
+# se llega con un POST y lo que ninguna pantalla liga. Una ruta sale de aquí en cuanto el mundo
+# trae el dato que la ofrece.
+_SIN_LIGA = "ninguna pantalla liga a ella: la vigilan sus casos sin sesión"
+_SOLO_TRAS_UN_POST = "solo se llega redirigido tras un POST que crea el registro"
+_REQUISICION = "se ofrece en una requisición enviada con renglones sin pedir; las del mundo no"
+_CATALOGO_CERRADO = "se ofrece con el catálogo original abierto; el del mundo ya se cerró"
+_BARRA = "va en la barra de comparación, que sale al marcar facturas; el recorrido no marca"
+_DETALLE = "va en el detalle de una factura de la bandeja, que el recorrido no abre"
+NO_ALCANZADAS = {
+    "salud": _SIN_LIGA,
+    "cuentas:entrar": "la entrada misma: el recorrido ya tiene sesión; la vigilan sus casos",
+    "compras:entrada_del_script": _SIN_LIGA,
+    "almacen:agregar_al_conteo": _SOLO_TRAS_UN_POST,
+    "presupuesto:revisar": _SOLO_TRAS_UN_POST,
+    "almacen:descartar_conteo": "se ofrece en un conteo abierto; el del mundo ya se envió",
+    "almacen:nuevo_conteo": "no se ofrece mientras haya un conteo por autorizar, como en el mundo",
+    "almacen:subida_de_foto": "va en la captura de una salida con su insumo ya elegido",
+    "avance:abrir_saldo": "el saldo inicial del mundo ya se abrió y se cerró",
+    "avance:cerrar_saldo": "el saldo inicial del mundo ya se abrió y se cerró",
+    "cobro:amortizacion": "el contrato con el cliente del mundo no lleva anticipos",
+    "cobro:quitar_anticipo": "el contrato con el cliente del mundo no lleva anticipos",
+    "cobro:cerrar_catalogo": _CATALOGO_CERRADO,
+    "cobro:quitar_concepto": _CATALOGO_CERRADO,
+    "cobro:crear_borrador": "el contrato con el cliente del mundo ya tiene su borrador",
+    "cobro:desligar": "se ofrece por una partida que salió de los lotes; las del mundo siguen",
+    "cobro:quitar_foto": "el borrador del mundo no tiene fotos subidas aparte",
+    "cobro:quitar_renglon": "la carátula del borrador del mundo no tiene notas",
+    "compras:nueva": "quien recorre ya tiene su borrador de requisición: se le ofrece seguirlo",
+    "compras:quitar_insumo": "se ofrece en un borrador con insumos; el del mundo está vacío",
+    "compras:cancelar": _REQUISICION,
+    "compras:cancelar_insumo": _REQUISICION,
+    "compras:cancelar_renglon": _REQUISICION,
+    "compras:rechazar": _REQUISICION,
+    "compras:ligar_facturas": _BARRA,
+    "compras:revisar_estatus_de_las_marcadas": _BARRA,
+    "compras:tomar_sku": _BARRA,
+    "compras:marcar_factura": _DETALLE,
+    "compras:regresar_factura": _DETALLE,
+    "compras:revisar_estatus_de_la_factura": _DETALLE,
+    "compras:plantilla_de_previas": "se ofrece mientras la obra no sube sus compras previas",
+    "compras:proponer_factor": "las unidades de compra del mundo ya tienen su factor",
+    "compras:quitar_el_logo": "ninguna empresa del mundo tiene logo",
+    "compras:quitar_la_firma_de_autorizacion": "ninguna obra del mundo tiene firma de autorización",
+    "compras:revocar_token_del_script": "el mundo no tiene un token del script vigente",
+    "nomina:maistro": "el mundo no tiene maistros mayores",
+    "pagos:gasto_indirecto": "el mundo no tiene gastos indirectos",
+    "pagos:quitar_gasto_indirecto": "el mundo no tiene gastos indirectos",
+    "programa:generar_propuesta": "se ofrece cuando la semana pide algo; la del mundo no",
+}
+# Lo que contesta quien no puede abrir una ruta. 405 también: la ruta no acepta ese método y la
+# vista no llega a leer nada.
+NO_ABRE = {403, 404, 405}
+
+TOPE = 900  # direcciones que se piden al recorrer, entre los dos recorridos
+POR_RUTA = 8  # direcciones de cada ruta que guarda el recorrido; con consulta, a lo más 3
+_CON_CONSULTA = 3
+PROBADAS_POR_RUTA = 2  # de esas, las que se piden como cada actor
+_LIGA = re.compile(r'\s(href|action|formaction|hx-[a-z]+|data-[a-z0-9-]+)="(/[^"]*)"')
+_DE_ENVIO = {"action", "formaction", "hx-post", "hx-put", "hx-patch", "hx-delete"}
+# El admin de Django (ADR 0004): solo para emergencias técnicas, con su propia entrada de
+# personal; no es parte de la app que se barre.
+_FUERA = ("admin:",)
+NO_PROBADAS = {"cuentas:salir"}  # el recorrido no sale de su sesión
+
+# Lo que no ve quien no tiene costos: las cifras del pedido de Arboleda y de su factura, como se
+# pintan en pantalla y como número en un Excel o un PDF.
+CIFRAS = ("1,800.00", "288.00", "2,088.00")
+_CIFRAS_COMO_NUMERO = {D("1800"), D("288"), D("2088")}
+# Los permisos que no tiene quien no ve costos. Los de las estimaciones al cliente también: con el
+# cobro encendido, sus pantallas enseñan los montos del cliente (decisión Q16).
+SIN_COSTOS = {
+    Accion.VER_COSTOS,
+    Accion.VER_BOLSA,
+    Accion.VER_NOMINA,
+    Accion.CAPTURAR_NOMINA,
+    Accion.VER_ESTIMACIONES_AL_CLIENTE,
+    Accion.PREPARAR_ESTIMACIONES_AL_CLIENTE,
+}
+PROVEEDOR_DEL_PEDIDO = "María Rosales Gómez"
+
+
+def rutas(patrones=None, espacio: str = "") -> list[str]:
+    """El nombre de cada ruta de la app (`compras:pedido`), sin las del admin de Django."""
+    patrones = get_resolver().url_patterns if patrones is None else patrones
+    nombres = set()
+    for patron in patrones:
+        if isinstance(patron, URLResolver):
+            de_adentro = f"{espacio}{patron.namespace}:" if patron.namespace else espacio
+            nombres |= set(rutas(patron.url_patterns, de_adentro))
+        elif patron.name:
+            nombres.add(f"{espacio}{patron.name}")
+    return sorted(n for n in nombres if not n.startswith(_FUERA))
+
+
+def ruta_de(url: str) -> str | None:
+    try:
+        return resolve(urlsplit(url).path).view_name
+    except Resolver404:
+        return None
+
+
+@dataclass
+class Respuesta:
+    estado: int
+    location: str
+    tipo: str
+    cuerpo: bytes
+    autenticar: str  # la cabecera WWW-Authenticate
+    escribio: dict[str, int]  # lo que escribió en cada tabla antes de deshacerse (`escrituras`)
+    cambios: int  # los renglones que sumó al historial de cambios
+
+    @property
+    def es_html(self) -> bool:
+        return self.tipo.startswith("text/html")
+
+    @property
+    def texto(self) -> str:
+        return self.cuerpo.decode("utf-8", errors="replace")
+
+
+def pedir(cliente: Client, metodo: str, url: str, *, contar: bool = False) -> Respuesta:
+    """La respuesta a `metodo` (GET o POST vacío) en `url`, dentro de un punto de guardado que
+    se deshace; con `contar`, con lo que escribió, contado antes de deshacerlo.
+    Las galletas del cliente vuelven a como estaban: una petición que cierra o cambia la sesión
+    no se lleva la siguiente."""
+    galletas = copy.deepcopy(cliente.cookies)
+    punto = transaction.savepoint_create()
+    try:
+        antes, cambios = (escrituras(), Cambio.objects.count()) if contar else ({}, 0)
+        respuesta = cliente.get(url) if metodo == "GET" else cliente.post(url)
+        despues = escrituras() if contar else {}
+        return Respuesta(
+            respuesta.status_code,
+            respuesta.get("Location", ""),
+            respuesta.get("Content-Type", ""),
+            b"".join(respuesta) if respuesta.streaming else respuesta.content,
+            respuesta.get("WWW-Authenticate", ""),
+            {t: n - antes.get(t, 0) for t, n in despues.items() if n != antes.get(t, 0)},
+            Cambio.objects.count() - cambios if contar else 0,
+        )
+    finally:
+        transaction.savepoint_rollback(punto)
+        cliente.cookies = galletas
+
+
+def escrituras() -> dict[str, int]:
+    """Cuántos renglones insertó, cambió o borró cada tabla en esta transacción, sin la de las
+    sesiones (que guarda la obra en que está cada quien)."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT relname, n_tup_ins + n_tup_upd + n_tup_del FROM pg_stat_xact_user_tables"
+            " WHERE relname <> 'django_session'"
+        )
+        return {tabla: cuantos for tabla, cuantos in cursor.fetchall() if cuantos}
+
+
+def cifras_en(respuesta: Respuesta) -> list[str]:
+    """Las cifras de `CIFRAS` que trae una pantalla, un Excel o un PDF."""
+    if respuesta.es_html:
+        return [cifra for cifra in CIFRAS if cifra in respuesta.texto]
+    if "spreadsheet" in respuesta.tipo:
+        libro = openpyxl.load_workbook(io.BytesIO(respuesta.cuerpo), read_only=True)
+        numeros = {
+            D(str(valor)).normalize()
+            for hoja in libro.worksheets
+            for fila in hoja.iter_rows(values_only=True)
+            for valor in fila
+            if isinstance(valor, (int, float, D)) and not isinstance(valor, bool)
+        }
+        return sorted(str(n) for n in numeros & _CIFRAS_COMO_NUMERO)
+    if respuesta.tipo.startswith("application/pdf"):
+        lector = pypdf.PdfReader(io.BytesIO(respuesta.cuerpo))
+        texto = " ".join(pagina.extract_text() for pagina in lector.pages)
+        sin_comas = texto.replace(",", "")
+        return [c for c in CIFRAS if c in texto or c.replace(",", "") in sin_comas]
+    return []
+
+
+@dataclass
+class Barrido:
+    b: object  # Arboleda
+    a: object  # Real de Minas
+    pedido: Pedido  # el de 1,800.00 más 288.00 de IVA, en Arboleda, con su factura ligada
+    con_todo: object
+    admin: object
+    intruso: object  # «Todo» solo en Real de Minas
+    sin_rol: object
+    sin_costos: object  # «Todo» en Arboleda, sin `SIN_COSTOS`
+    paginas: dict[str, list[str]] = field(default_factory=lambda: defaultdict(list))
+    envios: dict[str, list[str]] = field(default_factory=lambda: defaultdict(list))
+    de_quien_todo: dict[str, Respuesta] = field(default_factory=dict)  # lo que recibió con todo
+    pedidas: int = 0  # las direcciones que se pidieron al recorrer
+    _clientes: dict[int, Client] = field(default_factory=dict)
+
+    def cliente(self, usuario=None) -> Client:
+        """El cliente con la sesión de `usuario` (sin él, sin sesión), uno por usuario."""
+        clave = usuario.pk if usuario else 0
+        if clave not in self._clientes:
+            self._clientes[clave] = Client(raise_request_exception=False)
+            if usuario:
+                self._clientes[clave].force_login(usuario)
+        return self._clientes[clave]
+
+    @property
+    def alcanzadas(self) -> set[str]:
+        return set(self.paginas) | set(self.envios)
+
+    def peticiones(self, ruta: str) -> list[tuple[str, str]]:
+        """Lo que se pide de `ruta`: GET y POST vacío a cada dirección que el recorrido abrió, y
+        POST vacío a cada una a la que un formulario envía."""
+        abiertas = self.paginas.get(ruta, [])[:PROBADAS_POR_RUTA]
+        solo_de_envio = [u for u in self.envios.get(ruta, []) if u not in abiertas]
+        return [(m, u) for u in abiertas for m in ("GET", "POST")] + [
+            ("POST", u) for u in solo_de_envio[:PROBADAS_POR_RUTA]
+        ]
+
+    def nombres_de_arboleda(self) -> list[str]:
+        """Lo que nombra a Arboleda: la obra y los folios de sus pedidos."""
+        folios = Pedido.objects.filter(obra=self.b, numero__isnull=False)
+        return [self.b.nombre, *sorted({p.folio for p in folios.select_related("empresa")})]
+
+
+def armar_y_recorrer(memoria) -> Barrido:
+    con_todo, b, a = armar(memoria)
+    admin = crear_administrador("admin-del-barrido")
+    todo = Rol.objects.get(nombre="Todo")
+    intruso = crear_usuario("intruso")
+    asignar_rol(admin, intruso, todo, a)
+    sin_costos = crear_usuario("sin-costos")
+    sin_ver_costos = Rol.objects.create(
+        nombre="Todo sin costos",
+        permisos=[str(p) for p in ACCIONES_DE_ROL if p not in SIN_COSTOS],
+    )
+    asignar_rol(admin, sin_costos, sin_ver_costos, b)
+    hecho = Barrido(
+        b,
+        a,
+        _pedido_con_factura(admin, con_todo, b),
+        con_todo,
+        admin,
+        intruso,
+        crear_usuario("sin-rol"),
+        sin_costos,
+    )
+    # Las sesiones se abren aquí, en la transacción del archivo: las de cada prueba se deshacen.
+    for usuario in (None, con_todo, admin, intruso, hecho.sin_rol, sin_costos):
+        hecho.cliente(usuario)
+    _recorrer(hecho, hecho.con_todo, ["/", reverse("obras:obra", args=[b.pk])], fuera=a)
+    # El administrador vuelve a abrir una dirección de cada ruta que abrió quien tiene todo: ahí
+    # ve lo que solo él puede.
+    de_cada_ruta = [urls[0] for urls in hecho.paginas.values()]
+    _recorrer(hecho, hecho.admin, ["/", *de_cada_ruta], fuera=a)
+    return hecho
+
+
+def _pedido_con_factura(admin, con_todo, obra) -> Pedido:
+    """El pedido 7 de la Constructora Obra Demo a María Rosales, en Arboleda: una pieza a
+    1,800.00 más 288.00 de IVA, con su factura por lo mismo ligada. Otra factura suya, de 100.00
+    más 16.00, queda por ligar: la bandeja ofrece marcarla y ligarla."""
+    demo = empresas.dar_de_alta(admin, "Constructora Obra Demo", clave="COD", rfc=cfdis.RECEPTOR)
+    rosales = proveedor_validado(demo, cfdis.EMISOR, PROVEEDOR_DEL_PEDIDO, quien=admin, obra=obra)
+    articulo = ArticuloDeLaBolsa.objects.create(
+        obra=obra,
+        numero=ArticuloDeLaBolsa.objects.filter(obra=obra).count() + 1,
+        pedido_por=con_todo,
+        descripcion="Andamio tubular",
+        unidad="pieza",
+        cantidad=D(1),
+    )
+    pedido = Pedido.objects.create(
+        obra=obra,
+        proveedor=rosales,
+        empresa=demo,
+        numero=7,
+        estado=EstadoDePedido.EMITIDO,
+        emitido_en=timezone.now(),
+        creado_por=con_todo,
+    )
+    RenglonDePedido.objects.create(
+        pedido=pedido,
+        articulo=articulo,
+        descripcion=articulo.descripcion,
+        unidad=articulo.unidad,
+        cantidad=D(1),
+        precio=D("1800.00"),
+    )
+    del_pedido, por_ligar = (
+        ("A1.xml", cfdis.factura_por(1, "1800.00", "288.00", fecha="2026-10-20T10:00:00")),
+        ("A2.xml", cfdis.factura_por(2, "100.00", "16.00", fecha="2026-10-20T10:00:00")),
+    )
+    subida, _ = facturas.subir(admin, [del_pedido, por_ligar])
+    facturas.ligar(con_todo, subida.comprobante, pedido)
+    return pedido
+
+
+def _de_otra_obra(url: str, obra) -> bool:
+    """La dirección es de `obra` por su ruta: la casa de la obra o una pantalla de su `obra_pk`."""
+    coincide = resolve(urlsplit(url).path)
+    if coincide.view_name.startswith("obras:") and coincide.kwargs.get("pk") == obra.pk:
+        return True
+    return coincide.kwargs.get("obra_pk") == obra.pk
+
+
+def _recorrer(hecho: Barrido, usuario, inicios: list[str], *, fuera) -> None:
+    """Sigue las direcciones internas desde `inicios` como `usuario`, sin las de la obra
+    `fuera` (donde el intruso sí tiene rol) y a lo más `POR_RUTA` por ruta. Lo que otro
+    recorrido ya abrió se vuelve a abrir para seguir sus ligas, sin guardarlo dos veces. Primero
+    va lo de las rutas que aún no abre, para que el tope no deje fuera una ruta."""
+    cliente = hecho.cliente(usuario)
+    nuevas, resto, vistas = deque(inicios), deque(), set()
+    while (nuevas or resto) and hecho.pedidas < TOPE:
+        url = (nuevas or resto).popleft().split("#")[0]
+        ruta = ruta_de(url)
+        if url in vistas or ruta is None or ruta.startswith(_FUERA) or ruta in NO_PROBADAS:
+            continue
+        ya_guardada = url in hecho.de_quien_todo
+        if _de_otra_obra(url, fuera) or not (ya_guardada or _cabe(hecho.paginas[ruta], url)):
+            continue
+        vistas.add(url)
+        hecho.pedidas += 1
+        respuesta = pedir(cliente, "GET", url)
+        siguientes = []
+        if respuesta.estado == 302 and respuesta.location.startswith("/"):
+            siguientes.append(respuesta.location)
+        if respuesta.estado == 405:  # solo se envía
+            _guardar(hecho.envios, url)
+        if respuesta.estado == 200 and not ya_guardada:
+            hecho.paginas[ruta].append(url)
+            hecho.de_quien_todo[url] = respuesta
+        for atributo, destino in _ligas(respuesta):
+            if atributo in _DE_ENVIO or atributo.startswith("data-"):
+                _guardar(hecho.envios, destino)
+            if atributo not in _DE_ENVIO:
+                siguientes.append(destino)
+        for siguiente in siguientes:
+            ya = siguiente in vistas or ruta_de(siguiente) in hecho.paginas
+            (resto if ya else nuevas).append(siguiente)
+    hecho.paginas = defaultdict(list, {r: u for r, u in hecho.paginas.items() if u})
+    hecho.envios = defaultdict(list, {r: u for r, u in hecho.envios.items() if u})
+
+
+def _ligas(respuesta: Respuesta) -> list[tuple[str, str]]:
+    """Cada dirección interna de una pantalla de 200, con el atributo que la lleva y sin su
+    `#fragmento`."""
+    if respuesta.estado != 200 or not respuesta.es_html:
+        return []
+    return [
+        (atributo, unescape(destino).split("#")[0])
+        for atributo, destino in _LIGA.findall(respuesta.texto)
+        if not destino.startswith(("/static/", "/media/", "//"))
+    ]
+
+
+def _guardar(envios: dict[str, list[str]], url: str) -> None:
+    if (ruta := ruta_de(url)) and _cabe(envios[ruta], url):
+        envios[ruta].append(url)
+
+
+def _cabe(ya: list[str], url: str) -> bool:
+    """Aún cabe `url` entre las de su ruta: no está, hay menos de `POR_RUTA` y, si lleva
+    consulta, menos de `_CON_CONSULTA` con consulta."""
+    if url in ya or len(ya) >= POR_RUTA:
+        return False
+    return "?" not in url or sum("?" in u for u in ya) < _CON_CONSULTA
+
+
+def faltan_en_la_cobertura(todas, alcanzadas, no_alcanzadas) -> list[str]:
+    """Las rutas que el recorrido no alcanzó y que no están en `no_alcanzadas`, con su nombre."""
+    return [
+        f"{ruta}: el recorrido no la alcanza y no está en NO_ALCANZADAS"
+        for ruta in todas
+        if ruta not in alcanzadas and ruta not in no_alcanzadas
+    ]

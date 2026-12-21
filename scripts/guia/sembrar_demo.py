@@ -476,7 +476,7 @@ def sembrar():
             nombre="Instalaciones Eléctricas Rocha",
             contacto="Arturo Rocha Medina",
             telefono="618 220 7413",
-            rfc="IER150310KA4",
+            rfc="IER190303EF4",
         )
 
         fresnos = Obra.objects.create(
@@ -550,9 +550,9 @@ def sembrar():
     with el_dia(9, 1, 9):
         empresa = empresas.dar_de_alta(
             admin,
-            "Inmobiliaria CIMA SA de CV",
+            "Inmobiliaria Zafiro SA de CV",
             clave="CIMA",
-            rfc="IDA120315QW7",
+            rfc="IZA190202CD3",
             domicilio="Durango, Dgo.",
         )
         cementos = proveedores.dar_de_alta(compras_, "Aceros y Cementos del Norte")

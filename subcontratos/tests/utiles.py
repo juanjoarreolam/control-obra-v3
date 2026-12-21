@@ -49,8 +49,8 @@ def contratista(nombre: str = BLOCK) -> Contratista:
 
 # Las empresas de la spec #35 (Pagos), con la clave y el RFC con que las dan de alta las pruebas
 # de compras: si otra prueba ya dio de alta la misma, se toma esa.
-ROBLEDO, CIMA = "Constructora Robledo", "Inmobiliaria CIMA"
-_DE_CADA_EMPRESA = {ROBLEDO: ("CA", "CAA010101AB1"), CIMA: ("CIMA", "IDA150310KA4")}
+ROBLEDO, CIMA = "Constructora Robledo", "Inmobiliaria Zafiro"
+_DE_CADA_EMPRESA = {ROBLEDO: ("CA", "CAA010101AB1"), CIMA: ("CIMA", "IZA180101AB1")}
 
 
 def empresa(nombre: str = ROBLEDO) -> Empresa:

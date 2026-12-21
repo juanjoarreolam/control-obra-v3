@@ -36,3 +36,4 @@ Lo que puede hacer cada rol no está fijo en la app. Un rol es un conjunto de pe
 - Los cambios de roles y permisos quedan en el historial de cambios, porque es la única forma de reconstruir por qué alguien pudo hacer algo.
 - En el historial de cambios, las cifras de un monto que cambió (el umbral de la obra, un precio) las ve solo el administrador que además ve costos en la obra del renglón; sin ese rol, ve el cambio sin cifras.
 - Las pruebas cubren la matriz por defecto y las cuatro reglas fijas, no todas las configuraciones posibles.
+- La red de seguridad es el barrido de permisos (`config/tests/barrido.py`, decisión Q22): cada ruta de la app, también las nuevas, se pide sin sesión, sin rol, desde otra obra y sin costos, y solo abre lo que sus listas escritas dicen, cada renglón con su razón.

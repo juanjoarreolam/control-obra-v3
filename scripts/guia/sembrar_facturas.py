@@ -292,7 +292,7 @@ def del_pedido(pedido, *, solo=None, precio=None, cantidades=None, retencion=D(0
 
 
 def sembrar_facturas(d):
-    """Las facturas de proveedores de Inmobiliaria CIMA, de septiembre al 20 de octubre: compras
+    """Las facturas de proveedores de Inmobiliaria Zafiro, de septiembre al 20 de octubre: compras
     pone los RFC y el administrador valida a esos proveedores (ADR 0033: solo así llegan sus
     comprobantes); el administrador sube a mano un ZIP de septiembre, genera el token del script y
     el script sube lo demás de noche; compras liga, marca y revisa estatus. Queda una bandeja con
@@ -307,7 +307,7 @@ def sembrar_facturas(d):
     if Comprobante.objects.exists():
         return
     cima = Empresa.objects.get(clave="CIMA")
-    receptor = (cima.rfc, "INMOBILIARIA CIMA")
+    receptor = (cima.rfc, "INMOBILIARIA ZAFIRO")
     prov = {p.nombre: p for p in Proveedor.objects.all()}
     ACN, LAGUNA, MEC, FID = EMISORES.values()
 

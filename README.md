@@ -73,7 +73,9 @@ de la tabla como las encontró.
 En paralelo, cada proceso usa su propia base, `test_<POSTGRES_DB>_gw0`, `_gw1`…
 `--dist loadfile` manda cada archivo entero a un proceso: las fixtures de módulo, como el recorrido
 de `config/tests/test_el_menu_sigue_las_ligas.py` (entre 35 y 50 s en el CI), se arman una sola
-vez. En local van 8 procesos. La laptop (Intel Core Ultra 9 386H, 31 GB) tiene 16 núcleos que no
+vez. El barrido de permisos (`config/tests/barrido.py`, decisión Q22) pide cada ruta de la app sin
+sesión, sin rol, desde otra obra y sin costos, un archivo por actor (`test_barrido_*.py`) para que
+se repartan entre las partes del CI. En local van 8 procesos. La laptop (Intel Core Ultra 9 386H, 31 GB) tiene 16 núcleos que no
 son iguales: 4 de alto rendimiento, 8 equilibrados y 4 de bajo rendimiento. Medido el 24 nov 2026
 con una suite acotada (98 archivos, 1199 pruebas, 3 rondas, la mediana de cada una):
 
@@ -127,8 +129,8 @@ uv run python manage.py importar_opus "ruta/al/respaldo.zip"   # o el .bak direc
 - Las pruebas usan un respaldo sintético (`presupuesto/tests/opus_sintetico.py`). Las de los
   respaldos reales (`presupuesto/tests/test_respaldos_reales.py`) se saltan si no están
   `OPUS_ZIP_VIVIENDA`, `OPUS_ZIP_URBANIZACION`, `OPUS_ZIP_CUMBRES` y `MSSQL_SA_PASSWORD` en el
-  ambiente. `OPUS_ZIP_CUMBRES` es la ruta a «CUMBRES 450 PROTOTIPO P-90 PROGRAMA 16 VIVIENDA
-  1era ETAPA_rev.zip», el que da los $3,000.00 de mano de obra a salario base de «ESCALERA 1».
+  ambiente. `OPUS_ZIP_CUMBRES` es la ruta al zip de Opus del prototipo de demostración (su ruta
+  real sigue en el `.env`), el que da los $3,000.00 de mano de obra a salario base de «ESCALERA 1».
   Los respaldos y los archivos que salen de ellos nunca entran al repo.
 
 ## Script de facturas del SAT
