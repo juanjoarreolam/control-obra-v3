@@ -97,6 +97,19 @@ def subir(admin, rosales, archivos_en_memoria):
     return subir_
 
 
+@pytest.fixture
+def cod8(admin, obra, demo, rosales):
+    return Pedido.objects.create(
+        obra=obra,
+        proveedor=rosales,
+        empresa=demo,
+        estado=EstadoDePedido.EMITIDO,
+        emitido_en=timezone.now(),
+        numero=8,
+        creado_por=admin,
+    )
+
+
 def _a1():
     return factura_por(1, "1800.00", "288.00")  # $2,088.00
 
@@ -296,6 +309,33 @@ def test_el_de_en_medio_de_una_cadena_que_no_mueve_lo_facturado_sale(admin, comp
     assert _facturado(cod7) == {cod7.pk: D("4060.00")}
 
 
+def test_e1_no_sale_si_sin_el_quien_lo_sustituye_restaria_de_otro_pedido(
+    admin, compras, subir, cod7, cod8
+):
+    """E1 acredita a A3, del COD-7; E2, a A4, del COD-8. E3 sustituye a los dos y no relaciona
+    nada más: hereda lo que acreditan, que es de dos pedidos, y no resta de ninguno. Sin E1
+    heredaría solo de E2 y restaría del COD-8, al que E1 no relaciona: se llega subiendo por su
+    cadena (quien lo sustituye) y bajando otra vez (a quién más sustituye ese)."""
+    a3 = _a3_ligada(subir, compras, cod7)
+    (a4,) = subir(factura_por(4, "3000.00", "480.00"))  # $3,480.00
+    facturas.ligar(compras, a4, cod8)
+    e2 = egreso_por(2, "1000.00", "160.00", (("01", a4.uuid),))  # $1,160.00
+    e3 = egreso_por(  # $580.00
+        3, "500.00", "80.00", (("04", uuid_del_egreso(1)), ("04", uuid_del_egreso(2)))
+    )
+    e1, *_ = subir(_e1(a3.uuid), e2, e3)
+    como_estaba = {cod7.pk: D("5800.00"), cod8.pk: D("3480.00")}
+    assert _facturado(cod7, cod8) == como_estaba
+
+    with pytest.raises(sacar_comprobantes.SacarRechazado) as rechazo:
+        sacar_comprobantes.sacar(admin, e1, MOTIVO)
+
+    assert "cambiaría lo facturado del pedido COD-8" in str(rechazo.value)
+    assert Comprobante.objects.filter(pk=e1.pk).exists()
+    assert _facturado(cod7, cod8) == como_estaba
+    assert not ComprobanteSacado.objects.exists()
+
+
 def test_un_complemento_de_pago_sale(admin, subir, archivos_en_memoria):
     (pago,) = subir(xml("pago"))
 
@@ -312,11 +352,11 @@ def test_un_complemento_de_pago_sale(admin, subir, archivos_en_memoria):
 def test_sacar_una_sustituta_s_por_ligar_deja_contando_a_a1(admin, compras, subir, cod7):
     (a1,) = subir(_a1())
     facturas.ligar(compras, a1, cod7)
-    s = factura_por(9, "1800.00", "288.00", relaciona=(("04", A1),))
+    # Vale $2,320.00, más que A1: no se liga sola, diga lo que diga el SAT.
+    s = factura_por(9, "2000.00", "320.00", relaciona=(("04", A1),))
     (sustituta,) = subir(s)
     sustituta.refresh_from_db()
-    if sustituta.situacion == SituacionDeLaFactura.LIGADA:  # se ligó sola: la queremos por ligar
-        facturas.desligar(compras, sustituta, cod7)
+    assert sustituta.situacion == SituacionDeLaFactura.POR_LIGAR
 
     sacar_comprobantes.sacar(admin, sustituta, MOTIVO)
 
