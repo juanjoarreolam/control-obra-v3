@@ -33,7 +33,7 @@ from compras.models import (
     SituacionDeLaFactura,
     TipoDeComprobante,
 )
-from compras.tests.ligar_al_pedido import CANCELADA, LIGADA, Escenario, _validado
+from compras.tests.ligar_al_pedido import CANCELADA, LIGADA, Escenario, validado
 from compras.tests.ligar_en_facturas import href_en, pestana_del_pedido
 from cuentas.acciones import Accion
 from cuentas.models import Cambio
@@ -129,7 +129,7 @@ def caso() -> Caso:
     admin = crear_administrador("admin-del-138")
     cumbre = empresas.dar_de_alta(admin, "Edificadora Cumbre", clave="PE", rfc=CUMBRE)
     olmos, sur = crear_obra("Los Olmos"), crear_obra("Sur")
-    vertice = _validado(admin, "Tubos y Conexiones Vértice", VERTICE)
+    vertice = validado(admin, "Tubos y Conexiones Vértice", VERTICE)
     e = Escenario(admin, cumbre, None, olmos, sur, None, vertice, None)
     c = Caso(
         e,

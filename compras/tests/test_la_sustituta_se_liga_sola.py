@@ -20,7 +20,7 @@ from compras import comparacion_por_linea, cuadre, empresas, facturas, lo_marcad
 from compras.models import Comprobante, SituacionDeLaFactura, TipoDeComprobante
 from compras.tests.cfdis import EMISOR, OTRO_EMISOR, RECEPTOR, factura_por, facturas_distintas
 from compras.tests.cfdis import uuid_de_la_factura as uuid_de
-from compras.tests.ligar_al_pedido import LAGUNA, LIGADA, SIN_CONSULTAR, Escenario, _validado, dia
+from compras.tests.ligar_al_pedido import LAGUNA, LIGADA, SIN_CONSULTAR, Escenario, dia, validado
 from compras.tests.ligar_en_facturas import pedir_las_casillas
 from cuentas.acciones import Accion
 from obras.tests.utiles import con_rol, crear_administrador, crear_obra, crear_usuario
@@ -38,7 +38,7 @@ def c():
     """COD-7 con A1 ligada; Renata liga y ve costos en la obra."""
     admin = crear_administrador("admin-de-la-sustituta")
     demo = empresas.dar_de_alta(admin, "Constructora Obra Demo", clave="COD", rfc=RECEPTOR)
-    rosales = _validado(admin, "María Rosales Gómez", EMISOR)
+    rosales = validado(admin, "María Rosales Gómez", EMISOR)
     obra = crear_obra("Bosques del Sur")
     c = Escenario(admin, demo, None, obra, None, None, rosales, None)
     c.pedido("COD-7", obra, (("Varilla corrugada 3/8", "1", "1800.00"),))
@@ -273,7 +273,7 @@ def test_la_bandeja_dice_por_que_no_se_ligo_sola(client, c, sat_en_memoria, arch
 
 
 def test_la_de_otro_emisor_ligada_a_su_pedido_no_le_quita_lo_que_cuenta_a_a1(c):
-    aceros = _validado(c.admin, "Aceros del Arboleda", OTRO_EMISOR)
+    aceros = validado(c.admin, "Aceros del Arboleda", OTRO_EMISOR)
     c.pedido("COD-12", c.encinos, (("Varilla 1/2", "1", "1800.00"),), proveedor=aceros)
     c.factura(
         "AA-5",
@@ -301,7 +301,7 @@ def test_la_del_mismo_rfc_en_otra_empresa_no_le_quita_lo_que_cuenta_a_a1(c):
 def test_la_que_dice_sustituir_a_una_de_otro_emisor_no_se_liga_sola(
     c, sat_en_memoria, archivos_en_memoria
 ):
-    aceros = _validado(c.admin, "Aceros del Arboleda", OTRO_EMISOR)
+    aceros = validado(c.admin, "Aceros del Arboleda", OTRO_EMISOR)
     c.pedido("COD-12", c.encinos, (("Varilla 1/2", "1", "1800.00"),), proveedor=aceros)
     c.factura(
         "AA-5",
@@ -320,7 +320,7 @@ def test_la_que_dice_sustituir_a_una_de_otro_emisor_no_se_liga_sola(
 
 
 def test_un_egreso_de_otro_emisor_no_resta_de_la_ligada_que_relaciona(c):
-    _validado(c.admin, "Aceros del Arboleda", OTRO_EMISOR)
+    validado(c.admin, "Aceros del Arboleda", OTRO_EMISOR)
     c.factura(
         "NC-7",
         "1740.00",
@@ -342,7 +342,7 @@ def test_un_egreso_de_otro_emisor_no_resta_de_la_ligada_que_relaciona(c):
 
 
 def test_un_egreso_de_otro_emisor_no_sustituye_al_que_resta(c):
-    _validado(c.admin, "Aceros del Arboleda", OTRO_EMISOR)
+    validado(c.admin, "Aceros del Arboleda", OTRO_EMISOR)
     c.factura(
         "NC-8",
         "348.00",
@@ -446,7 +446,7 @@ def test_a1_por_ligar_con_su_sustituta_por_ligar_ya_no_se_liga(c):
 def test_revisar_el_pedido_consulta_la_que_dice_sustituir_a_su_ligada_aunque_sea_de_otro_emisor(
     c, sat_en_memoria
 ):
-    _validado(c.admin, "Aceros del Arboleda", OTRO_EMISOR)
+    validado(c.admin, "Aceros del Arboleda", OTRO_EMISOR)
     ajena = c.factura("AA-5", "2088.00", dia(11, 6), emisor=OTRO_EMISOR, sustituye=("A-1",))
     no_encontrada = _por_ligar(c, "S-1", "2000.00", sustituye=("A-1",), sat=NO_ENCONTRADO_GUARDADO)
     cancelada = _por_ligar(c, "S-2", "2000.00", sustituye=("A-1",), sat=CANCELADA_GUARDADA)
