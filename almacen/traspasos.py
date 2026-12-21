@@ -5,6 +5,8 @@
     formulario_del_envio(origen) -> Formulario # el suyo en el registro común del doble envío
     recibir(quien, traspaso, {renglon: cantidad}, nota="")   # entra al destino a ese costo; si
                                                # llegó menos, la nota es el motivo y se avisa
+    llego_menos(renglon, cantidad) -> bool     # la regla del faltante, también del formulario
+    POR_QUE_LLEGO_MENOS                        # el rechazo sin el motivo
     de_la_obra(obra) -> QuerySet[Traspaso]     # los que envió o le enviaron
     en_transito(obra) -> QuerySet[Traspaso]    # de esos, los que aún no se reciben
     renglones(traspaso) -> [RenglonDeTraspaso] # con `faltante` (enviada - recibida)
@@ -67,6 +69,10 @@ from presupuesto.models import Insumo
 
 # La clase de su formulario en el registro común de formularios ya enviados.
 _ENVIO_DE_TRASPASO = "enviar un traspaso"
+
+# El rechazo de la recepción que llegó incompleta sin su motivo (`recibir`); el formulario lo pone
+# en la nota.
+POR_QUE_LLEGO_MENOS = "Escribe por qué llegó menos de lo enviado."
 
 
 class TraspasoRechazado(Exception):
@@ -149,7 +155,7 @@ def recibir(quien, traspaso: Traspaso, recibidas: dict[RenglonDeTraspaso, Decima
         raise TraspasoRechazado(f"El {traspaso} ya se recibió.")
     llegadas = {renglon.pk: cantidad for renglon, cantidad in recibidas.items()}
     lista = list(traspaso.renglones.select_related("insumo", "insumo_destino", "salida"))
-    incompletos = sum(1 for r in lista if (llegadas.get(r.pk) or Decimal(0)) < r.enviada)
+    incompletos = sum(1 for r in lista if llego_menos(r, llegadas.get(r.pk)))
     nota = (nota or "").strip()
     if incompletos and not nota:
         raise TraspasoRechazado(POR_QUE_LLEGO_MENOS)
@@ -185,7 +191,10 @@ def recibir(quien, traspaso: Traspaso, recibidas: dict[RenglonDeTraspaso, Decima
     return traspaso
 
 
-POR_QUE_LLEGO_MENOS = "Escribe por qué llegó menos de lo enviado."
+def llego_menos(renglon: RenglonDeTraspaso, recibida: Decimal | None) -> bool:
+    """De `renglon` llegó menos de lo enviado, en su unidad y sin tolerancia: es faltante y pide
+    el motivo (`recibir`). Lo que no se dice (None) llegó en 0."""
+    return (recibida or Decimal(0)) < renglon.enviada
 
 
 def _avisar_del_faltante(quien, traspaso: Traspaso, incompletos: int, motivo: str) -> None:
