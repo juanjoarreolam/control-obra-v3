@@ -4,6 +4,7 @@ La retención (30 días de diarios, 12 meses de mensuales) la aplican las reglas
 no el cron: su llave escribe pero nunca borra (docs/respaldos.md).
 """
 
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -142,6 +143,20 @@ def test_listar_y_bajar_desde_la_linea_de_ordenes(tmp_path, capsys):
 
     assert capsys.readouterr().out.splitlines()[0] == clave
     assert (tmp_path / "local.dump").read_bytes() == b"PGDMP"
+
+
+def test_la_imagen_del_cron_va_fijada_por_su_huella():
+    """Por etiqueta cambiaría sola entre un despliegue y otro, y es la que toca producción."""
+    raiz = Path(r2.__file__).parent.parent
+    bases = re.findall(
+        r"^FROM (.*)$", (raiz / "respaldos" / "Dockerfile").read_text(encoding="utf-8"), re.M
+    )
+    [version] = re.findall(
+        r'postgresMajorVersion: "(\d+)"', (raiz / "render.yaml").read_text(encoding="utf-8")
+    )
+
+    assert len(bases) == 1
+    assert re.fullmatch(rf"postgres:{version}-trixie@sha256:[0-9a-f]{{64}}", bases[0]), bases[0]
 
 
 def test_el_cron_no_usa_la_llave_de_r2_del_servicio_web(monkeypatch):

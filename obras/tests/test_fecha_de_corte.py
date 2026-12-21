@@ -8,7 +8,9 @@ from decimal import Decimal
 import pytest
 from django.urls import reverse
 
+from cuentas.models import Cambio
 from obras import ficha
+from obras.forms import FormularioDeObra
 from obras.tests.utiles import crear_administrador, crear_obra
 from tests.elementos import elemento
 
@@ -85,6 +87,50 @@ def test_sin_usos_la_fecha_de_corte_si_cambia(client, con_saldo, con_previas):
     assert respuesta.status_code == 302
     arboleda.refresh_from_db()
     assert arboleda.fecha_de_corte == datetime.date(2026, 9, 15)
+
+
+def _y_al_validar_ya_la_usa(monkeypatch, usadas: set, obra):
+    """La obra empieza a usar su fecha de corte entre que se valida el formulario y se guarda."""
+    original = FormularioDeObra.is_valid
+
+    def mientras_tanto(form):
+        valido = original(form)
+        usadas.add(obra.pk)
+        return valido
+
+    monkeypatch.setattr(FormularioDeObra, "is_valid", mientras_tanto)
+
+
+def test_si_la_obra_empieza_a_usar_su_fecha_al_guardar_tampoco_se_cambia(
+    client, con_saldo, con_previas, monkeypatch
+):
+    arboleda = crear_obra(fecha_de_corte=CORTE)
+    _y_al_validar_ya_la_usa(monkeypatch, con_previas, arboleda)
+
+    respuesta = editar(client, arboleda, nombre="Arboleda II", fecha="2026-09-15", umbral="75000")
+
+    assert respuesta.status_code == 200
+    error = elemento(respuesta.text, "#id_fecha_de_corte_error")
+    assert "No se cambia: la obra ya tiene compras previas." in error
+    arboleda.refresh_from_db()
+    assert (arboleda.nombre, arboleda.fecha_de_corte, arboleda.umbral_de_autorizacion) == (
+        "Bosques Arboleda",
+        CORTE,
+        Decimal("50000"),
+    )
+    assert not Cambio.objects.exists()
+
+
+def test_si_la_obra_empieza_a_usar_su_fecha_al_guardar_lo_demas_si_se_cambia(
+    client, con_saldo, con_previas, monkeypatch
+):
+    arboleda = crear_obra(fecha_de_corte=CORTE)
+    _y_al_validar_ya_la_usa(monkeypatch, con_previas, arboleda)
+
+    assert editar(client, arboleda, umbral="75000").status_code == 302
+
+    arboleda.refresh_from_db()
+    assert arboleda.umbral_de_autorizacion == Decimal("75000")
 
 
 def test_con_usos_el_nombre_y_el_umbral_se_guardan_sin_tocar_la_fecha(

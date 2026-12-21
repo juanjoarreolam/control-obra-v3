@@ -42,7 +42,7 @@ Piso de un edificio (PB, N1, N2…). No es una ubicación: es la etiqueta de ubi
 _Avoid_: Nivel de lotificación, nivel del árbol, piso
 
 **Vivienda**:
-Unidad habitacional individual, ubicada en un lote (horizontal) o en un nivel de un edificio (vertical), con su orientación; la app la conoce una por una. En vertical se identifica por lote, nivel y orientación, única en su nivel, sin número propio; se captura por prototipo (cuántas por nivel y con qué orientación) y se replica en cada lote. En horizontal, el lote es la vivienda.
+Unidad habitacional individual, ubicada en un lote (horizontal) o en un nivel de un edificio (vertical), con su orientación; la app la conoce una por una. En vertical se identifica por lote, nivel y orientación, única en su nivel, sin número propio; se captura por prototipo (cuántas por nivel, a lo más 50, y con qué orientación) y se replica en cada lote. En horizontal, el lote es la vivienda.
 
 **Orientación**:
 Hacia dónde da una vivienda (Norte, Sur, Oriente, Poniente…); texto corto que la distingue de las demás de su nivel y que el generador imprime.
@@ -223,7 +223,7 @@ Visto bueno que necesitan ciertas operaciones antes de surtir efecto: los pedido
 _Avoid_: Aprobación, visto bueno
 
 **Historial de cambios**:
-Registro permanente de quién autorizó qué, de quién dio, quitó o cambió usuarios, roles y permisos, y de quién validó a un proveedor o le quitó la validación, y cuándo.
+Registro permanente de quién autorizó qué, de quién dio, quitó o cambió usuarios, roles y permisos, de quién validó a un proveedor o le quitó la validación, y de quién cambió el nombre, la fecha de corte o el umbral de una obra, los datos de un proveedor, una compra previa o una cotización que ya usa un pedido, con lo que decía antes, y cuándo. Nombra los montos que cambiaron, sin sus cifras.
 _Avoid_: Bitácora (se reserva para la bitácora de obra)
 
 **Control de obra**:
@@ -302,7 +302,7 @@ Cambio del factor de una unidad de compra, que compras propone con motivo y surt
 _Avoid_: Cambio de unidad (es elegir otra unidad al capturar)
 
 **Cotización**:
-Precio y condiciones que un proveedor ofrece para uno o varios insumos requisitados: su vigencia, tiempo de entrega, si incluye el flete y su forma de pago. El pedido toma al crearse los menores días de crédito de las cotizaciones de sus renglones, y con ellos vencen sus facturas: basta un renglón de contado, sin cotización o con una cotización que no diga los días para que sea de contado, y corregir después la cotización no los cambia. Pasada su vigencia queda vencida: se puede elegir igual, con aviso.
+Precio y condiciones que un proveedor ofrece para uno o varios insumos requisitados: su vigencia, tiempo de entrega, si incluye el flete y su forma de pago. El pedido toma al crearse los menores días de crédito de las cotizaciones de sus renglones, y con ellos vencen sus facturas: basta un renglón de contado, sin cotización o con una cotización que no diga los días para que sea de contado, y corregir después la cotización no los cambia. Pasada su vigencia queda vencida: se puede elegir igual, con aviso. El pedido guarda la vigencia que tenía al crearlo, y corregir después la cotización no la cambia; si al crearlo no guardó ninguna, vale la que diga su cotización.
 
 **Solicitud de cotización**:
 PDF que compras arma para pedirle precio a uno o varios proveedores: a nombre de una empresa, con su logo, con los insumos y artículos de la bolsa por cotizar que elige y sus cantidades, el lugar de entrega, la fecha límite para cotizar, las condiciones que se piden, el uso del CFDI y su contacto, sin precios ni costos de Opus ni datos internos (partidas, lotes, requisiciones, equivalencias de unidades). Cada insumo va en la unidad que compras escoge, la de Opus o una de sus unidades de compra, y arranca en la unidad en que más se requisitó (en un empate, la de la requisición más antigua); un artículo de la bolsa va siempre en la suya. No se guarda ni lleva folio, así que la unidad escogida vale solo para ese PDF; se descarga y se comparte fuera de la app.
@@ -385,7 +385,7 @@ _Avoid_: Deuda, adeudo
 Consulta, por semana o quincena y por empresa y obra, de lo pagado en el periodo, lo programado en él y el pasivo a su último día; se exporta a Excel.
 
 **Factura**:
-Comprobante fiscal de ingreso que un proveedor emite a una empresa del grupo. Llega a la app como todo comprobante: la sube la descarga del SAT o, a mano, el administrador; compras la liga a un solo pedido de ese proveedor y esa empresa; un pedido puede tener varias. Si su pedido se cancela, vuelve a quedar por ligar. No impide recibir; lo que cobran las facturas de un pedido, más lo por facturar, es el tope de su pago. Su importe con IVA se compara con el pedido y con lo recibido, y sus conceptos con las líneas del pedido (comparación por línea); su total, que ya descuenta lo retenido, con los pagos. Cancelada o sustituida por otra, deja de contar y ya no se liga.
+Comprobante fiscal de ingreso que un proveedor emite a una empresa del grupo. Llega a la app como todo comprobante: la sube la descarga del SAT o, a mano, el administrador; compras la liga a un solo pedido de ese proveedor y esa empresa; un pedido puede tener varias. Si su pedido se cancela, vuelve a quedar por ligar. No impide recibir; lo que cobran las facturas de un pedido, más lo por facturar, es el tope de su pago. Del pedido consume su importe con IVA o, si es más, su total más lo retenido, que es lo que cobra antes de retener, con sus impuestos locales: eso es lo que cuenta como facturado, que se compara con el pedido y con lo recibido, y lo que resta de lo por facturar. Sus conceptos se comparan con las líneas del pedido (comparación por línea); su total, que ya descuenta lo retenido, con los pagos. Cancelada o sustituida por otra, deja de contar y ya no se liga.
 _Avoid_: CFDI (en pantalla), comprobante (es el genérico de factura, egreso y complemento de pago)
 
 **Concepto de la factura**:
@@ -428,7 +428,7 @@ La lectura que, al ligar facturas a un pedido, empareja cada concepto de la fact
 _Avoid_: Cuadre (es por pedido y en dinero), conciliación, cotejo (es el del almacenista con la remisión), diferencia (salvo en el resumen de la barra, que cuenta los conceptos ámbar como «4 con diferencias», #158 y DESIGN.md)
 
 **Cuadre**:
-La comparación, por pedido y en dinero con IVA, de cuatro cifras: lo pedido, lo recibido, lo facturado y lo pagado. Lo facturado suma las facturas ligadas que cuentan, en pesos, menos sus egresos; un pedido sin ellas dice «sin factura». Solo informa.
+La comparación, por pedido y en dinero con IVA, de cuatro cifras: lo pedido, lo recibido, lo facturado y lo pagado. Lo facturado suma lo que consume del pedido cada factura ligada que cuenta, en pesos, menos sus egresos; un pedido sin ellas dice «sin factura». Solo informa.
 _Avoid_: Conciliación, validación (es la del proveedor)
 
 **Diferencia**:
@@ -483,7 +483,7 @@ _Avoid_: Conteo físico (ese se autoriza)
 ### Ejecución y cobro
 
 **Subcontrato**:
-Contrato con un contratista, a nombre de la empresa que le paga, con anticipo, retenciones al contratista y días de crédito (cero: de contado), cuyo alcance son partidas de control en ciertas ubicaciones y que se paga mediante estimaciones de subcontrato. La empresa y los días los pide el alta, que propone la última empresa usada con ese contratista; quien edita contratos con contratista en la obra los cambia en cualquier estado, sin cambio al contrato, y la empresa no se vacía una vez puesta. Cada estimación congela al autorizarse los días de su contrato: los días nuevos valen para las que se autoricen después. Un contrato de antes de Pagos que aún no tiene empresa sale como «Sin empresa».
+Contrato con un contratista, a nombre de la empresa que le paga, con anticipo, retenciones al contratista y días de crédito (de 0 a 999; cero: de contado), cuyo alcance son partidas de control en ciertas ubicaciones y que se paga mediante estimaciones de subcontrato. La empresa y los días los pide el alta, que propone la última empresa usada con ese contratista; quien edita contratos con contratista en la obra los cambia en cualquier estado, sin cambio al contrato, y la empresa no se vacía una vez puesta. Cada estimación congela al autorizarse los días de su contrato: los días nuevos valen para las que se autoricen después. Un contrato de antes de Pagos que aún no tiene empresa sale como «Sin empresa».
 
 **Destajo**:
 Trabajo encargado a un contratista que encabeza una cuadrilla, cuyo alcance son partidas de control en ciertas ubicaciones, y que se paga por su avance, normalmente cada semana. Como el subcontrato, lleva la empresa que le paga y sus días de crédito, con las mismas reglas.

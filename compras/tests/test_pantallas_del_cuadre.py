@@ -303,6 +303,41 @@ def _importe(texto: str) -> D:
 
 
 @pytest.mark.parametrize("nombre", PANTALLAS)
+def test_con_impuestos_locales_los_renglones_del_cuadre_suman_lo_facturado(
+    client, g, admin, contabilidad, demo, rosales, archivos_en_memoria, nombre
+):
+    """Cada factura y cada egreso dice lo que suma o resta de lo facturado
+    (`Comprobante.consume_del_pedido`), y no su importe con IVA, que no trae los impuestos
+    locales."""
+    pedido = base._pedido(g, rosales, demo)
+    con_hospedaje, _ = base._ligar(
+        g,
+        admin,
+        pedido,
+        # 1,160.00 con IVA y un traslado local de 30.00: consume su total.
+        factura_por(1, "1000.00", "160.00", locales=("30.00", "0.00")),
+        # 2,320.00 con IVA y una retención local de 5.00: consume su importe con IVA.
+        factura_por(2, "2000.00", "320.00", locales=("0.00", "5.00")),
+    )
+    base._subir(
+        admin,
+        # La mitad de A1: 580.00 con IVA y 15.00 locales.
+        egreso_por(88, "500.00", "80.00", (("01", con_hospedaje.uuid),), locales=("15.00", "0.00")),
+    )
+
+    cuadre = elemento(_pantalla(client, contabilidad, nombre, pedido).text, "[data-cuadre]")
+
+    suman = [_importe(_texto(f)) for f in elementos(cuadre, "[data-factura]")]
+    restan = [_importe(_texto(e)) for e in elementos(cuadre, "[data-egreso]")]
+    assert (suman, restan) == ([D("1190.00"), D("2320.00")], [D("595.00")])
+    assert f"{MENOS}$595.00" in _texto(_del_egreso(cuadre, "88"))
+    assert _texto(elemento(cuadre, "[data-cifra=facturado]")) == (
+        "$2,915.00 Contra los pagos, sin lo retenido: $2,910.00"
+    )
+    assert sum(suman) - sum(restan) == D("2915.00")
+
+
+@pytest.mark.parametrize("nombre", PANTALLAS)
 def test_el_egreso_que_solo_acredita_una_sustituida_lleva_su_marca_y_lo_sin_marca_suma_lo_facturado(
     client, g, admin, contabilidad, demo, rosales, archivos_en_memoria, nombre
 ):

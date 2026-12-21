@@ -352,6 +352,7 @@ def test_las_condiciones_que_no_cuadran_no_se_capturan(g, cemento):
         (Condiciones(dias_de_credito=30), "solo con crédito"),
         (Condiciones(forma_de_pago=FormaDePago.CONTADO, dias_de_credito=30), "solo con crédito"),
         (Condiciones(forma_de_pago=FormaDePago.CREDITO, dias_de_credito=0), "mayores que cero"),
+        (Condiciones(forma_de_pago=FormaDePago.CREDITO, dias_de_credito=1000), "hasta 999"),
         (Condiciones(dias_de_entrega=-1), "no pueden ser negativos"),
         (Condiciones(vigencia=datetime.date(2026, 10, 13)), "anterior a la fecha"),
         (Condiciones(flete="a medias"), "flete"),
@@ -367,6 +368,19 @@ def test_las_condiciones_que_no_cuadran_no_se_capturan(g, cemento):
                 condiciones=condiciones,
             )
     assert not cemex.cotizaciones.exists()
+
+
+def test_una_cotizacion_lleva_hasta_999_dias_de_credito(g, cemento):
+    cotizacion = cotizaciones.capturar(
+        g.compras,
+        g.obra,
+        _proveedor(g, "Cemex"),
+        [Precio(cemento, D("195"))],
+        condiciones=Condiciones(forma_de_pago=FormaDePago.CREDITO, dias_de_credito=999),
+    )
+
+    cotizacion.refresh_from_db()
+    assert cotizacion.dias_de_credito == 999
 
 
 def test_una_cotizacion_sin_condiciones_se_sigue_capturando(g, cemento):

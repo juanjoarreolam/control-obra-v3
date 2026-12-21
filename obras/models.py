@@ -33,6 +33,7 @@ class Obra(models.Model):
         "umbral de autorización de pedidos",
         max_digits=14,
         decimal_places=2,
+        validators=[MinValueValidator(Decimal(0))],
         help_text="Los pedidos por encima de este importe requieren autorización de dirección.",
     )
     # El % de la bolsa de indirectos (ADR 0030): no es parámetro de control ni de la ficha. Lo fija

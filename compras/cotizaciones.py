@@ -15,6 +15,10 @@ rechaza. También al corregir, un precio que llega en la unidad de compra que su
 conserva el nombre y el factor guardados, aunque haya dejado de aplicar (ADR 0019); cualquier otra
 tiene que aplicar. Quién puede capturar lo decide la vista (`EDITAR_PEDIDOS`). La confrontación
 está en `compras.comparativo`.
+
+Corregir una cotización que ya usa un pedido deja un renglón en el historial de cambios, con lo que
+decía antes; los precios, que son montos, solo en su detalle. El pedido no cambia: guarda su precio
+y la vigencia que tenía su cotización al crearlo (`compras.pedidos`).
 """
 
 import datetime
@@ -24,16 +28,22 @@ from decimal import Decimal
 from django.db import transaction
 from django.utils import timezone
 
+from almacen.cifras import exacta
 from almacen.models import UnidadDeCompra
 from compras import comprometido
 from compras.models import (
+    TOPE_DE_LOS_DIAS_DE_CREDITO,
     ArticuloDeLaBolsa,
     Cotizacion,
     Flete,
     FormaDePago,
+    Pedido,
     Proveedor,
     RenglonDeCotizacion,
+    RenglonDePedido,
 )
+from cuentas import historial
+from cuentas.historial import Dato
 from presupuesto.models import Insumo
 
 
@@ -98,7 +108,18 @@ def corregir(
     proveedor: Proveedor | None = None,
 ) -> None:
     """Corrige lo capturado (un precio mal escrito, uno que faltaba, una condición): sus precios
-    y sus condiciones pasan a ser exactamente `precios` y `condiciones`."""
+    y sus condiciones pasan a ser exactamente `precios` y `condiciones`. Si algún pedido ya la
+    usa y algo cambió, queda en el historial de cambios. Toma la cotización antes de leerla
+    (ADR 0010)."""
+    tomada = Cotizacion.objects.select_for_update(no_key=True, of=("self",)).get(pk=cotizacion.pk)
+    la_usan = list(
+        Pedido.objects.filter(
+            pk__in=RenglonDePedido.objects.filter(cotizacion=tomada).values("pedido")
+        )
+        .select_related("empresa", "proveedor")
+        .order_by("pk")
+    )
+    antes = _datos(tomada) if la_usan else {}
     registrados = {
         comprometido.item(r.item): r
         for r in cotizacion.renglones.select_related("insumo", "articulo")
@@ -112,6 +133,42 @@ def corregir(
     cotizacion.save(update_fields=["proveedor", "fecha", *campos])
     cotizacion.renglones.all().delete()
     _guardar(cotizacion, renglones)
+    if la_usan:
+        historial.registrar_cambio(
+            quien,
+            f"Corrigió la cotización de {tomada} en {tomada.obra}, ya usada en "
+            f"{', '.join(map(str, la_usan))}",
+            antes,
+            _datos(cotizacion),
+            detalle={
+                "cotizacion": tomada.pk,
+                "obra": tomada.obra_id,
+                "pedidos": [pedido.pk for pedido in la_usan],
+            },
+        )
+
+
+def _datos(cotizacion: Cotizacion) -> dict[str, Dato]:
+    """Lo que dice la cotización, para su renglón del historial: sus condiciones y, por cada cosa
+    que cotiza, su precio en su unidad."""
+    datos = {
+        "proveedor": Dato("proveedor", cotizacion.proveedor.nombre),
+        "fecha": Dato("fecha", cotizacion.fecha),
+        "vigencia": Dato("vigencia", cotizacion.vigencia),
+        "dias_de_entrega": Dato("días de entrega", cotizacion.dias_de_entrega),
+        "flete": Dato("flete", cotizacion.get_flete_display()),
+        "forma_de_pago": Dato("forma de pago", cotizacion.get_forma_de_pago_display()),
+        "dias_de_credito": Dato("días de crédito", cotizacion.dias_de_credito),
+        # Texto libre: puede llevar montos, así que la frase solo lo nombra.
+        "otras_condiciones": Dato("otras condiciones", cotizacion.otras_condiciones, es_monto=True),
+    }
+    for renglon in cotizacion.renglones.select_related("insumo", "articulo"):
+        clave = renglon.insumo.clave if renglon.insumo_id else renglon.articulo.folio
+        precio = f"{exacta(renglon.precio)} por {renglon.unidad}"
+        if renglon.factor not in (None, 1):
+            precio += f" (factor {exacta(renglon.factor)})"
+        datos[f"precio de {clave}"] = Dato(f"precio de {renglon.item}", precio, es_monto=True)
+    return datos
 
 
 def _condiciones(condiciones: Condiciones, fecha: datetime.date) -> dict:
@@ -125,6 +182,10 @@ def _condiciones(condiciones: Condiciones, fecha: datetime.date) -> dict:
             raise CotizacionRechazada("Los días de crédito van solo con crédito.")
         if condiciones.dias_de_credito <= 0:
             raise CotizacionRechazada("Los días de crédito deben ser mayores que cero.")
+        if condiciones.dias_de_credito > TOPE_DE_LOS_DIAS_DE_CREDITO:
+            raise CotizacionRechazada(
+                f"Los días de crédito van hasta {TOPE_DE_LOS_DIAS_DE_CREDITO}."
+            )
     if condiciones.dias_de_entrega is not None and condiciones.dias_de_entrega < 0:
         raise CotizacionRechazada("Los días de entrega no pueden ser negativos.")
     if condiciones.vigencia is not None and condiciones.vigencia < fecha:

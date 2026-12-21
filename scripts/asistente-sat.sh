@@ -289,10 +289,11 @@ PS
 # correr_paso MODO PASO corre la función Paso-<PASO> de scripts/asistente-sat.ps1 en otra
 # ventana (MODO «elevado» o «cuenta», como en LANZADOR) y termina con el código de esa ventana.
 # El paso va a un archivo con los valores de esta corrida al principio; la otra ventana lo corre
-# solo si su SHA-256 es el que se calculó aquí, por si algo lo cambia en medio.
+# solo si su SHA-256 es el que se calculó aquí, del texto en memoria y no del archivo, por si algo lo
+# cambia en medio.
 correr_paso() {
-  local modo="$1" paso="$2" hash cargador codigo=0
-  {
+  local modo="$1" paso="$2" texto hash cargador codigo=0
+  texto=$(
     printf '$Paso = %s\n' "$(texto_ps "$paso")"
     printf '$Cuenta = %s\n' "$(texto_ps "$CUENTA")"
     printf '$Aviso = %s\n' "$(texto_ps "$AVISO")"
@@ -302,8 +303,9 @@ correr_paso() {
     printf '$SidDelAdministrador = %s\n' "$(texto_ps "$SID_ADMIN")"
     printf '$ClonDelAdministrador = %s\n' "$(texto_ps "$(cygpath -w "$CLON")")"
     cat "$PASOS"
-  } > "$PASO_PS1"
-  hash=$(sha256sum "$PASO_PS1" | cut -d' ' -f1)
+  )
+  hash=$(printf '%s\n' "$texto" | sha256sum | cut -d' ' -f1)
+  printf '%s\n' "$texto" > "$PASO_PS1"
   cargador="\$b=[IO.File]::ReadAllBytes('$PASO_WIN');"
   cargador+="if((-join([Security.Cryptography.SHA256]::Create().ComputeHash(\$b)|%{\$_.ToString('x2')}))"
   cargador+="-ne'$hash'){Write-Host 'El paso cambio despues de escribirse: no lo corro.';Read-Host;exit 3};"
@@ -323,6 +325,42 @@ hacer() {
     confirm "¿La abro otra vez?" || return 1
   done
   ok "La otra ventana terminó bien."
+}
+
+# historial_del_portapapeles lee si Windows guarda lo que se copia (Win+V): 1 si está encendido, 0 si
+# no, y nada si no se pudo leer. Solo lo lee: quien lo apaga es la persona.
+historial_del_portapapeles() {
+  powershell.exe -NoProfile -NonInteractive -Command \
+    '[int]((Get-ItemProperty HKCU:\Software\Microsoft\Clipboard -ErrorAction SilentlyContinue).EnableClipboardHistory -eq 1)' \
+    2>/dev/null </dev/null | tr -d '\r' || true
+}
+
+# esperar_el_historial_apagado no deja seguir mientras Windows guarde lo que se copia: el token
+# quedaría en esa lista, y copiar otra cosa encima no lo quita.
+esperar_el_historial_apagado() {
+  command -v powershell.exe >/dev/null 2>&1 || return 0   # no es Windows
+  local estado
+  while true; do
+    estado=$(historial_del_portapapeles)
+    case "$estado" in
+      0) return 0 ;;
+      1) warn "Windows guarda en su historial del portapapeles todo lo que copias (Win+V)."
+         step "Apágalo: Configuración > Sistema > Portapapeles > Historial del portapapeles." ;;
+      *) warn "No pude leer si Windows guarda el historial del portapapeles."
+         step "Revisa que esté apagado: Configuración > Sistema > Portapapeles." ;;
+    esac
+    printf '  %s%s%s ' "$DIM" "Enter cuando esté apagado" "$RESET"
+    read -r _ || { printf '\n'; warn "Sin entrada: salgo."; exit 1; }
+    [[ "$estado" == 1 ]] || return 0
+  done
+}
+
+# decir_como_vaciar_el_portapapeles: al terminar, por lo que se haya copiado antes de apagarlo.
+decir_como_vaciar_el_portapapeles() {
+  command -v powershell.exe >/dev/null 2>&1 || return 0
+  say "Vacía el portapapeles de Windows antes de volver a encender su historial:"
+  step "Configuración > Sistema > Portapapeles > Borrar datos del portapapeles > Borrar."
+  note "Lo anclado no se borra así: quítalo de la lista que abre Win+V."
 }
 
 cuenta_existe() {
@@ -560,9 +598,15 @@ etapa_7() {
   step "script de descarga» (o regéneralo: el de antes deja de servir) y cópialo."
   step "Cuando Windows lo pida, escribe la contraseña de $CUENTA."
   pause "Enter para abrir la ventana"
-  hacer cuenta credenciales || detener
+  local codigo=0
+  hacer cuenta credenciales || codigo=$?
+  # También si la ventana falló: el token ya pudo quedar copiado.
   printf ' ' | clip.exe 2>/dev/null || true
   ok "Limpié el portapapeles."
+  if (( codigo )); then
+    decir_como_vaciar_el_portapapeles
+    detener
+  fi
   step "Cierra la pestaña de «Subir facturas»."
   pause "Enter para continuar"
 }
@@ -628,12 +672,14 @@ SID_ADMIN=$(en_powershell '[Security.Principal.WindowsIdentity]::GetCurrent().Us
 
 banner "Script de facturas del SAT: su cuenta de Windows"
 revisar_que_sea_main
+esperar_el_historial_apagado
 for n in "${etapas[@]}"; do
   _STAGE_INDEX=$((n - 1))   # stage() la suma: el número de la etapa, aunque se salten otras
   "etapa_$n"
 done
 
 finish
+decir_como_vaciar_el_portapapeles
 note "Para traer al día el clon del script, renovar una e.firma o cambiar el token: README,"
 note "«Script de facturas del SAT»."
 printf '\n'

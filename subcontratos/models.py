@@ -9,7 +9,7 @@ from django.db import models
 from django.db.models import Q
 from django.db.models.functions import Lower
 
-from compras.models import ConFechasPuestas, Empresa
+from compras.models import TOPE_DE_LOS_DIAS_DE_CREDITO, ConFechasPuestas, Empresa
 from cuentas import fechas
 from cuentas.models import Contratista
 from obras.models import Obra
@@ -17,6 +17,8 @@ from presupuesto.models import Lote, PartidaDeControl
 
 _MONTO = {"max_digits": 16, "decimal_places": 2}
 _PORCENTAJE = {"max_digits": 5, "decimal_places": 2}
+# Los días de crédito que la base guarda en el contrato y en su estimación.
+_DIAS_DE_CREDITO = Q(dias_de_credito__gte=0, dias_de_credito__lte=TOPE_DE_LOS_DIAS_DE_CREDITO)
 
 
 class TipoDeContrato(models.TextChoices):
@@ -43,10 +45,10 @@ class ContratoConContratista(models.Model):
     retenciones al contratista, `RetencionDelContrato`) son de un contrato que ya iba antes de la
     app (en cero para uno nuevo).
 
-    Lleva la empresa que le paga al contratista y sus días de crédito (cero: de contado; spec
-    #35): los pide el alta y, en cualquier estado, los cambia quien edita contratos en la obra sin
-    un cambio al contrato (`contratos.cambiar_empresa_y_dias`); la empresa no se vacía una vez
-    puesta. Los contratos de antes de la spec quedaron sin empresa y de contado."""
+    Lleva la empresa que le paga al contratista y sus días de crédito (de 0 a 999; cero: de
+    contado; spec #35): los pide el alta y, en cualquier estado, los cambia quien edita contratos
+    en la obra sin un cambio al contrato (`contratos.cambiar_empresa_y_dias`); la empresa no se
+    vacía una vez puesta. Los contratos de antes de la spec quedaron sin empresa y de contado."""
 
     obra = models.ForeignKey(Obra, on_delete=models.PROTECT, related_name="+")
     numero = models.PositiveIntegerField("número", help_text="Consecutivo por obra: C-1, C-2…")
@@ -110,6 +112,10 @@ class ContratoConContratista(models.Model):
                 condition=~Q(estado=EstadoDeContrato.AUTORIZADO)
                 | Q(autorizado_por__isnull=False, autorizado_en__isnull=False),
                 name="contrato_con_contratista_autorizado_firmado",
+            ),
+            models.CheckConstraint(
+                condition=_DIAS_DE_CREDITO,
+                name="dias_de_credito_del_contrato_de_0_a_999",
             ),
         ]
 
@@ -483,6 +489,10 @@ class EstimacionDeSubcontrato(ConFechasPuestas):
                 condition=Q(amortizacion_sobrescrita__isnull=True)
                 | Q(amortizacion_sobrescrita__gte=0) & ~Q(motivo_de_la_amortizacion=""),
                 name="amortizacion_de_subcontrato_sobrescrita_con_motivo",
+            ),
+            models.CheckConstraint(
+                condition=_DIAS_DE_CREDITO,
+                name="dias_de_credito_de_la_estimacion_de_0_a_999",
             ),
         ]
 

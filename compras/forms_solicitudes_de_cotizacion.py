@@ -12,6 +12,7 @@ from almacen.models import UnidadDeCompra
 from compras.forms import SelectorDeUnidad, clave_del_item
 from compras.forms_pedidos import campo_del_uso_del_cfdi, ofrecer_empresas_con_su_uso
 from compras.pdf import RenglonPorCotizar
+from cuentas.campos import CampoDeFecha
 
 
 class _EnElComparativo(NamedTuple):
@@ -94,10 +95,7 @@ class FormularioDeSolicitudDeCotizacion(forms.Form):
     )
     uso_del_cfdi = campo_del_uso_del_cfdi(help_text="Con el que el proveedor facturaría.")
     lugar_de_entrega = forms.CharField(widget=forms.Textarea(attrs={"rows": 2}))
-    fecha_limite = forms.DateField(
-        label="Fecha límite para cotizar",
-        widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
-    )
+    fecha_limite = CampoDeFecha(label="Fecha límite para cotizar")
     condiciones = forms.CharField(
         required=False,
         label="Condiciones que se piden (opcional)",

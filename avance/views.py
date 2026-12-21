@@ -177,10 +177,10 @@ def partida(request, pk):
                 request.user,
                 obra,
                 {(elegida, lote): valor},
-                motivo=request.POST.get("motivo", ""),
-                comentario=request.POST.get("comentario", ""),
+                motivo=enviados.texto(request.POST.get("motivo")),
+                comentario=enviados.texto(request.POST.get("comentario")),
                 fotos=fichas,
-                maistro=maistros.del_formulario(request.POST.get("maistro")),
+                maistro=maistros.del_formulario(obra, request.POST.get("maistro")),
             )
         except reglas.ValorInvalido as rechazo:
             error = str(rechazo)
@@ -205,8 +205,8 @@ def partida(request, pk):
         "error": error,
         "paso_elegido": eleccion,
         "otro": otro,
-        "motivo": request.POST.get("motivo", ""),
-        "comentario": request.POST.get("comentario", ""),
+        "motivo": enviados.texto(request.POST.get("motivo")),
+        "comentario": enviados.texto(request.POST.get("comentario")),
         "fotos": fotos,
         "maximo_de_fotos": capturas.FOTOS,
         "historial": pantallas.con_fotos(capturas.historial(elegida, lote)),
@@ -332,7 +332,10 @@ def _registrar_la_hoja(request, la_hoja: hoja.Hoja) -> _Vuelta | None:
     se captura (un envío armado a mano) lo rechaza la captura con su porqué."""
     obra = la_hoja.presupuesto.obra
     envio = rejilla.leer(request.POST)
-    motivo, comentario = request.POST.get("motivo", ""), request.POST.get("comentario", "")
+    motivo, comentario = (
+        enviados.texto(request.POST.get("motivo")),
+        enviados.texto(request.POST.get("comentario")),
+    )
     maistro = request.POST.get("maistro")
     fichas = [f for f in request.POST.getlist("foto") if f]
     try:
@@ -348,7 +351,7 @@ def _registrar_la_hoja(request, la_hoja: hoja.Hoja) -> _Vuelta | None:
             motivo=motivo,
             comentario=comentario,
             fotos=fichas,
-            maistro=maistros.del_formulario(maistro),
+            maistro=maistros.del_formulario(obra, maistro),
         )
     except rejilla.EnvioRechazado as rechazo:
         error = str(rechazo)

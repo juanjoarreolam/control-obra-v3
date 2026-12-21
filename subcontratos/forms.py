@@ -7,7 +7,9 @@ from django import forms
 
 from compras import empresas
 from compras.forms_pagos import FormularioDePago
+from compras.models import TOPE_DE_LOS_DIAS_DE_CREDITO
 from compras.pagos import monto_propuesto
+from cuentas.campos import CampoDeFecha
 from cuentas.models import Contratista
 from cuentas.pesos import pesos
 from subcontratos import contratos
@@ -64,6 +66,7 @@ def _dias_de_credito() -> forms.IntegerField:
     return forms.IntegerField(
         label="Días de crédito",
         min_value=0,
+        max_value=TOPE_DE_LOS_DIAS_DE_CREDITO,
         help_text="0: de contado. Valen para las estimaciones que se autoricen después.",
         widget=forms.NumberInput(attrs={"inputmode": "numeric", "step": "1"}),
     )
@@ -270,9 +273,7 @@ class FormularioDeCondiciones(forms.Form):
 
 class FormularioDeAnticipo(forms.Form):
     monto = _monto("Monto sin IVA", min_value=UN_CENTAVO)
-    fecha = forms.DateField(
-        label="Fecha", widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
-    )
+    fecha = CampoDeFecha(label="Fecha")
 
     def __init__(self, *args, con_descripcion: bool = False, **kwargs):
         super().__init__(*args, **kwargs)
@@ -291,17 +292,11 @@ class FormularioDelRenglon(forms.Form):
             self.fields["descripcion"] = _descripcion()
 
 
-def _fecha(etiqueta: str) -> forms.DateField:
-    return forms.DateField(
-        label=etiqueta, widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
-    )
-
-
 class FormularioDePeriodo(forms.Form):
     """El periodo del borrador de estimación."""
 
-    inicio = _fecha("Inicio")
-    fin = _fecha("Fin")
+    inicio = CampoDeFecha(label="Inicio")
+    fin = CampoDeFecha(label="Fin")
 
 
 class FormularioDeDeduccion(forms.Form):

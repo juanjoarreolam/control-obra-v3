@@ -278,7 +278,7 @@ def autorizar(request, pk):
 @require_POST
 def rechazar(request, pk):
     elegida = _para_autorizar(request, pk)
-    motivo = request.POST.get("motivo", "")
+    motivo = enviados.texto(request.POST.get("motivo"))
     try:
         estimaciones.rechazar(request.user, elegida, motivo)
     except estimaciones.EstimacionRechazada as rechazo:

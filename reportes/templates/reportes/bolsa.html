@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% load cantidades reporte %}
+{% load primer_dia from de_la_pantalla %}
 
 {% block titulo %}Reporte de la bolsa · {{ obra.nombre }} · Control de Obra{% endblock %}
 
@@ -26,7 +27,7 @@
     <form method="get" class="programa__filtros reporte-de-costo__filtros" data-filtros-del-reporte>
       <div class="programa__filtro">
         <label for="al">Recibido al</label>
-        <input type="date" id="al" name="al" value="{{ reporte.al|date:'Y-m-d' }}" max="{{ hoy|date:'Y-m-d' }}">
+        <input type="date" id="al" name="al" value="{{ reporte.al|date:'Y-m-d' }}" min="{% primer_dia %}" max="{{ hoy|date:'Y-m-d' }}">
       </div>
       <button type="submit" class="boton boton--secundario">Ver</button>
     </form>

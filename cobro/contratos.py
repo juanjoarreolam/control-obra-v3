@@ -10,6 +10,8 @@ consultar), no este módulo. Los firmantes van aparte (`cobro.firmantes`): son d
 
     lotes(contrato) -> [FilaDeLote]            # los que cubre, en el orden de los presupuestos
     lotes_por_agregar(contrato) -> [FilaDeLote] # vigentes de la obra que no están en ninguno
+    de_su_obra(contrato, pks) -> [Lote]        # de los que llegan en un envío, los de su obra
+    cubiertos(contrato) -> QuerySet[Lote]      # donde buscar el que se quita
     agregar_lotes(contrato, lotes) / quitar_lote(contrato, lote)
     registrar_usos_de_lotes(nombre, fuente)    # otra app declara qué lotes del contrato usa
 
@@ -45,7 +47,7 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import IntegrityError, transaction
-from django.db.models import Sum
+from django.db.models import QuerySet, Sum
 from django.utils import timezone
 
 import archivos
@@ -184,6 +186,19 @@ def lotes_por_agregar(contrato: Contrato) -> list[FilaDeLote]:
     ]
 
 
+def cubiertos(contrato: Contrato) -> QuerySet[Lote]:
+    """Los lotes que cubre el contrato: entre ellos se busca el que se quita."""
+    return Lote.objects.filter(
+        pk__in=LoteDelContrato.objects.filter(contrato=contrato).values("lote")
+    )
+
+
+def de_su_obra(contrato: Contrato, pks) -> list[Lote]:
+    """De los lotes de la obra del contrato, vigentes o no, los de esos pk: los que se quieren
+    agregar (si se puede lo dice `agregar_lotes`). El de otra obra falta como el que no existe."""
+    return [fila.lote for fila in lotes_de_la_obra(contrato.obra) if fila.lote.pk in pks]
+
+
 @transaction.atomic
 def agregar_lotes(contrato: Contrato, elegidos: list[Lote]) -> None:
     contrato = bloquear(contrato)
@@ -191,7 +206,7 @@ def agregar_lotes(contrato: Contrato, elegidos: list[Lote]) -> None:
     for lote in elegidos:
         fila = de_la_obra.get(lote.pk)
         if fila is None:
-            raise ContratoRechazado(f"El lote «{lote}» no es de {contrato.obra}.")
+            raise ContratoRechazado(f"Ese lote no es de {contrato.obra}.")
         if fila.retirado:
             raise ContratoRechazado(f"El lote «{lote}» está retirado: ya no se le agrega a nada.")
     for lote in elegidos:
@@ -216,6 +231,8 @@ registrar_usos_de_lotes = _usos_de_lotes.registrar
 @transaction.atomic
 def quitar_lote(contrato: Contrato, lote: Lote) -> None:
     contrato = bloquear(contrato)
+    if not cubiertos(contrato).filter(pk=lote.pk).exists():
+        raise ContratoRechazado("Ese lote no está en el contrato.")
     usados = _usos_de_lotes.de(Lote.objects.filter(pk=lote.pk))
     if usados:
         cargos = " y ".join(next(iter(usados.values())))
@@ -371,6 +388,9 @@ def subir_plano(quien, contrato: Contrato, *, nombre: str, ficha: str) -> PlanoD
     nombre = " ".join((nombre or "").split())
     if not nombre:
         raise ContratoRechazado("Ponle nombre al plano.")
+    largo = PlanoDeConjunto._meta.get_field("nombre").max_length
+    if len(nombre) > largo:
+        raise ContratoRechazado(f"El nombre del plano lleva a lo más {largo} caracteres.")
     if contrato.planos.filter(nombre__iexact=nombre).exists():
         raise ContratoRechazado(f"El plano «{nombre}» ya está en el contrato: reemplázalo.")
     clave = _confirmar_plano(contrato, ficha)

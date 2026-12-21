@@ -66,7 +66,7 @@
                     <td class="celda--titulo"><a class="folio" href="{% url 'avance:presupuesto' del_presupuesto.presupuesto.pk %}{% if filtrado %}?{{ filtrado }}{% endif %}">{{ del_presupuesto.presupuesto.nombre_con_tipo }}</a></td>
                     {% comment %}El tipo va tras el nombre; la urbanización no tiene lotes que contar.{% endcomment %}
                     <td class="celda--folio">{% if del_presupuesto.presupuesto.nivel_de_lotificacion is not None %}<span class="tenue">{{ del_presupuesto.lotes|length }} lote{{ del_presupuesto.lotes|length|pluralize }}</span>{% endif %}</td>
-                    <td class="numero celda--monto">{% if del_presupuesto.avance.porcentaje is not None %}<meter class="avance__barra" min="0" max="100" value="{{ del_presupuesto.avance.porcentaje|stringformat:'s' }}" aria-hidden="true"></meter> {% endif %}<strong class="avance__actual">{% include "avance/_porcentaje.html" with avance=del_presupuesto.avance %}</strong></td>
+                    <td class="numero celda--monto">{% if del_presupuesto.avance.porcentaje is not None %}<meter class="avance__barra" min="0" max="100" value="{{ del_presupuesto.avance.porcentaje|floatformat:'-1u' }}" aria-hidden="true"></meter> {% endif %}<strong class="avance__actual">{% include "avance/_porcentaje.html" with avance=del_presupuesto.avance %}</strong></td>
                     {% if con_importe %}<td class="numero celda--fecha">{% if del_presupuesto.avance.importe is not None %}de ${{ del_presupuesto.avance.importe|floatformat:"2g" }}{% endif %}</td>{% endif %}
                   </tr>
                 {% endfor %}
@@ -100,7 +100,7 @@
                   <tr data-grupo="{{ del_grupo.grupo.etiqueta }}">
                     <td class="celda--titulo">{{ del_grupo.grupo.etiqueta }}</td>
                     <td class="celda--folio"><span class="tenue"><span data-cuenta>{{ del_grupo.grupo.cuenta }}</span> lote{{ del_grupo.grupo.cuenta|pluralize }}</span></td>
-                    <td class="numero celda--monto">{% if del_grupo.avance.porcentaje is not None %}<meter class="avance__barra" min="0" max="100" value="{{ del_grupo.avance.porcentaje|stringformat:'s' }}" aria-hidden="true"></meter> {% endif %}<strong class="avance__actual" data-avance-del-grupo>{% include "avance/_porcentaje.html" with avance=del_grupo.avance %}</strong></td>
+                    <td class="numero celda--monto">{% if del_grupo.avance.porcentaje is not None %}<meter class="avance__barra" min="0" max="100" value="{{ del_grupo.avance.porcentaje|floatformat:'-1u' }}" aria-hidden="true"></meter> {% endif %}<strong class="avance__actual" data-avance-del-grupo>{% include "avance/_porcentaje.html" with avance=del_grupo.avance %}</strong></td>
                     {% if con_importe %}<td class="numero celda--fecha">{% if del_grupo.avance.importe is not None %}de ${{ del_grupo.avance.importe|floatformat:"2g" }}{% endif %}</td>{% endif %}
                   </tr>
                 {% endfor %}

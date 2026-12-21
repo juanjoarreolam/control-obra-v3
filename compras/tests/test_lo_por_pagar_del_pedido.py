@@ -11,7 +11,7 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from compras import facturas, por_pagar
+from compras import cuadre, facturas, pagos, por_pagar
 from compras.models import Pedido
 from compras.tests.lo_por_pagar import DE_F1, DE_F2, Arboleda, en_el_sat
 
@@ -165,6 +165,23 @@ def test_lo_que_le_sobra_al_egreso_no_baja_lo_por_facturar(a):
     )
 
 
+def test_el_egreso_con_retencion_baja_su_total_de_lo_que_cobra_la_factura(a):
+    """De lo que cobra la factura resta su total, $530.00; de lo facturado del cuadre, lo que
+    consumiría si fuera factura, $580.00 (ADR 0029)."""
+    ca1 = a.pedido(1, "11600.00")
+    f1 = a.factura(ca1, 1, "1160.00", retenido="100.00")
+    assert _saldos(ca1)[0] == [(f1, D("1060.00")), (None, D("10440.00"))]  # control: sin egreso
+
+    nota = a.egreso(88, "500.00", f1, iva="80.00", retenido="50.00")
+
+    assert (nota.importe_con_iva, nota.total) == (D("580.00"), D("530.00"))
+    assert _saldos(ca1) == (
+        [(f1, D("530.00")), (None, D("10440.00"))],  # no $480.00
+        D("10970.00"),
+    )
+    assert cuadre.de(ca1).facturado == D("580.00")
+
+
 def test_el_egreso_que_acredita_facturas_de_dos_pedidos_no_resta_de_ninguno(a):
     ca1, f1, _ = _comunes(a, pago=None)
     ca2 = a.pedido(2, "2320.00")
@@ -284,6 +301,67 @@ def test_la_factura_que_rebasa_lo_que_sigue_pedido_se_debe_completa(a):
 
     assert _saldos(ca4) == ([(f4, D("5800.00"))], D("5800.00"))
     assert por_pagar.de(ca4).por_facturar is None  # $0.00, no menos $1,160.00
+
+
+# Cada factura consume del pedido su importe con IVA o, si es más, su total más lo retenido
+# (`Comprobante.consume_del_pedido`): los impuestos locales no se guardan aparte, pero van en su
+# total. La lectura y la base dan lo mismo.
+
+
+def _deben_en_la_base() -> set:
+    return set(por_pagar.con_saldo(Pedido.objects.all()))
+
+
+def test_la_factura_con_todo_su_total_en_impuestos_locales_consume_su_total_del_pedido(a):
+    ca1 = a.pedido(1, "11600.00")
+    f1 = a.factura(ca1, 1, "0.00", locales=("11600.00", "0.00"))
+    assert (f1.importe_con_iva, f1.total) == (D("0.00"), D("11600.00"))
+
+    assert _saldos(ca1) == ([(f1, D("11600.00"))], D("11600.00"))  # no $23,200.00
+    assert por_pagar.de(ca1).por_facturar is None
+    with pytest.raises(pagos.PagoRechazado, match=r"rebasa el saldo .* \$11,600\.00"):
+        a.pagar(ca1, "11600.01")
+
+    a.pagar(ca1, "11600.00")
+    ca2 = a.pedido(2, "1160.00")  # control: el que sí debe
+
+    assert por_pagar.de(ca1).por_pagar == D("0.00")
+    assert _deben_en_la_base() == {ca2}
+
+
+@pytest.mark.parametrize(
+    ("retenido", "locales", "cobra", "por_facturar"),
+    [
+        # Factura de $5,000.00 + IVA $800.00 = $5,800.00. Con ISR (10 %) e IVA (dos tercios)
+        # retenidos, cobra menos y consume su importe con IVA.
+        ("1033.33", None, "4766.67", "5800.00"),
+        # Cinco al millar, retención local: lo mismo.
+        ("0.00", ("0.00", "25.00"), "5775.00", "5800.00"),
+        # Hospedaje de 3 %, traslado local: lo cobra y lo consume del pedido.
+        ("0.00", ("150.00", "0.00"), "5950.00", "5650.00"),
+        # Los dos locales y retención de ISR de 1.25 %: consume $5,800.00 + $150.00 - $25.00.
+        ("62.50", ("150.00", "25.00"), "5862.50", "5675.00"),
+        # El complemento admite totales negativos: ninguno sube lo por pagar sobre lo pedido.
+        ("0.00", ("-100.00", "0.00"), "5700.00", "5800.00"),
+        ("0.00", ("0.00", "-100.00"), "5900.00", "5700.00"),
+    ],
+)
+def test_con_retenciones_o_impuestos_locales_la_factura_consume_lo_que_cobra_antes_de_retener(
+    a, retenido, locales, cobra, por_facturar
+):
+    ca1 = a.pedido(1, "11600.00")
+    f1 = a.factura(ca1, 1, "5800.00", retenido=retenido, locales=locales)
+    debe = D(cobra) + D(por_facturar)
+
+    assert _saldos(ca1) == ([(f1, D(cobra)), (None, D(por_facturar))], debe)
+    assert debe <= D("11600.00")
+
+    # La base decide igual, al centavo: debe hasta que se paga justo eso.
+    a.pagar(ca1, str(debe - D("0.01")))
+    assert _deben_en_la_base() == {ca1}
+    a.pagar(ca1, "0.01")
+    assert _deben_en_la_base() == set()
+    assert por_pagar.de(ca1).saldo == D("0.00")
 
 
 # Lo pagado de más queda a favor del pedido, aparte.

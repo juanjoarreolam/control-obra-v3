@@ -25,7 +25,7 @@ from compras.acceso import PEDIDOS
 from compras.forms_recepciones import FormularioDeRecepcion
 from compras.models import EstadoDePedido, Pedido, Recepcion
 from compras.pedidos import bloquear
-from cuentas import doble_envio
+from cuentas import doble_envio, enviados
 from obras.models import Obra
 from presupuesto import vigente
 
@@ -234,7 +234,7 @@ def cerrar_pedido(request, pk):
     PEDIDOS.exigir(request.user, pedido.obra, envia=True)
     try:
         regresos = recepciones.cerrar_con_faltante(
-            request.user, pedido, request.POST.get("motivo", "")
+            request.user, pedido, enviados.texto(request.POST.get("motivo"))
         )
     except recepciones.RecepcionRechazada as error:
         messages.error(request, str(error))

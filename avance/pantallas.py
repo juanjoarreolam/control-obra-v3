@@ -25,10 +25,13 @@ def con_fotos(capturadas) -> list[tuple]:
 
 def fotos_subidas(obra, fichas) -> list[tuple[str, str]]:
     """Las fotos ya subidas de un formulario que vuelve con errores: (ficha, URL para verla).
-    Las que no sirven se quedan fuera: la captura dirá qué falta. Si el almacenamiento no
-    responde, para ahí (`archivos.pantallas.ya_subidas`). Tras un rechazo
-    `capturas.SinAlmacenamiento` la vista no llama aquí: la captura ya le preguntó."""
-    return archivos.pantallas.ya_subidas(fichas, capturas.prefijo_de_fotos(obra))
+    Las que no sirven se quedan fuera: la captura dirá qué falta. Cada una va una vez, a lo más
+    las que lleva una captura (`capturas.FOTOS`), y si el almacenamiento no responde, para ahí
+    (`archivos.pantallas.ya_subidas`). Tras un rechazo `capturas.SinAlmacenamiento` la vista no
+    llama aquí: la captura ya le preguntó."""
+    return archivos.pantallas.ya_subidas(
+        fichas, capturas.prefijo_de_fotos(obra), maximo=capturas.FOTOS
+    )
 
 
 def subida(request, obra) -> JsonResponse:

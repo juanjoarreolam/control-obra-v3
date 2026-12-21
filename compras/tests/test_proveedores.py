@@ -62,11 +62,51 @@ def test_cada_edicion_de_un_proveedor_queda_en_el_historial_y_una_rechazada_no(c
         (c.quien, c.descripcion)
         for c in Cambio.objects.filter(descripcion__contains="proveedor").order_by("pk")
     ] == [
-        (compras, "Cambió el proveedor «Ferretería El Clavo»."),
-        (administrador, "Cambió el proveedor «Aceros del Norte» (RFC AND850101AB3)."),
+        (
+            compras,
+            "Cambió el proveedor «Ferreteria El Clavo»: nombre Ferreteria El Clavo → "
+            "Ferretería El Clavo; correo vacío → clavo@correo.mx.",
+        ),
+        (
+            administrador,
+            "Cambió el proveedor «Aceros del Norte»: RFC vacío → AND850101AB3.",
+        ),
     ]
     aceros.refresh_from_db()
     assert (aceros.nombre, aceros.correo, aceros.rfc) == ("Aceros del Norte", "", "AND850101AB3")
+
+
+def test_el_historial_dice_lo_que_el_proveedor_tenia_en_la_base_y_no_lo_que_traia_la_pantalla(
+    compras,
+):
+    clavo = proveedores.dar_de_alta(
+        compras, "El Clavo", correo="uno@clavo.test", rfc="FCL850101AB3"
+    )
+    vieja = proveedores.buscar("El Clavo")
+    proveedores.cambiar(compras, clavo, "El Clavo", correo="dos@clavo.test", rfc="FCL850101AB3")
+
+    proveedores.cambiar(compras, vieja, "El Clavo", correo="tres@clavo.test", rfc="FCL850101XY9")
+
+    ultimo = Cambio.objects.latest("pk")
+    assert ultimo.descripcion == (
+        "Cambió el proveedor «El Clavo» (RFC FCL850101AB3): correo dos@clavo.test → "
+        "tres@clavo.test; RFC FCL850101AB3 → FCL850101XY9."
+    )
+    assert ultimo.detalle == {
+        "proveedor": clavo.pk,
+        "antes": {"correo": "dos@clavo.test", "rfc": "FCL850101AB3"},
+        "despues": {"correo": "tres@clavo.test", "rfc": "FCL850101XY9"},
+    }
+
+
+def test_guardar_un_proveedor_sin_cambiar_nada_no_deja_renglon(compras):
+    clavo = proveedores.dar_de_alta(compras, "El Clavo", correo="uno@clavo.test")
+
+    proveedores.cambiar(compras, clavo, " El  Clavo ", correo="uno@clavo.test ")
+    assert not Cambio.objects.exists()
+
+    proveedores.cambiar(compras, clavo, "El Clavo")  # control: quitarle el correo sí
+    assert Cambio.objects.get().descripcion.endswith("correo uno@clavo.test → vacío.")
 
 
 def test_buscar_por_nombre_o_darlo_de_alta_para_las_compras_previas(compras):

@@ -614,10 +614,11 @@ def _bloquear(obra) -> None:
 def _exigir_maistro(obra, maistro: Maistro | None) -> None:
     if maistro is None:
         raise CapturaRechazada("Elige el maistro mayor que hizo el trabajo.")
+    # El de otra obra, también si está de baja, se rechaza sin decir cómo se llama.
+    if not maistro.obras.filter(pk=obra.pk).exists():
+        raise CapturaRechazada("Ese maistro no está en esta obra: elige otro.")
     if not maistro.activo:
         raise CapturaRechazada(f"«{maistro}» está dado de baja: elige otro maistro.")
-    if not maistro.obras.filter(pk=obra.pk).exists():
-        raise CapturaRechazada(f"«{maistro}» no está en esta obra: elige otro maistro.")
 
 
 def _origen(captura: CapturaDeAvance) -> Origen:

@@ -1,5 +1,8 @@
 """Pantallas de presupuesto: publicar versiones y el visor del árbol."""
 
+import gzip
+import json
+
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
@@ -143,6 +146,19 @@ def test_un_archivo_que_no_es_del_importador_se_rechaza(como_admin, obra):
 
     assert respuesta.status_code == 200
     assert "no es un archivo del importador de Opus" in respuesta.text
+
+
+def test_un_archivo_de_otra_version_se_rechaza_citandola_traiga_lo_que_traiga(como_admin, obra):
+    # Medio par suelto no se puede escribir en la página: se cita con «?» en su lugar.
+    contenido = json.loads(gzip.decompress(archivo_sintetico()))
+    contenido["version"] = "7" + chr(0xD800) + "7"
+
+    respuesta = _subir(como_admin, obra, gzip.compress(json.dumps(contenido).encode()))
+
+    assert respuesta.status_code == 200
+    error = texto(elemento(respuesta.text, "#id_archivo_error"))
+    assert error.startswith("El archivo es la versión 7?7 del archivo; esta app lee la 2.")
+    assert not ArchivoSubido.objects.exists()
 
 
 def test_un_archivo_con_el_gzip_danado_se_rechaza_con_mensaje(como_admin, obra):

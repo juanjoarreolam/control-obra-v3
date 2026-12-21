@@ -197,7 +197,7 @@ class CambioDeUnidadDeCompra(models.Model):
 
     unidad = models.ForeignKey(UnidadDeCompra, on_delete=models.CASCADE, related_name="cambios")
     factor = models.DecimalField(max_digits=24, decimal_places=10)
-    descripcion = models.CharField(max_length=300)
+    descripcion = models.TextField()
     quien = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     obra = models.ForeignKey(
         Obra, on_delete=models.PROTECT, related_name="+", help_text="Desde la que se hizo."

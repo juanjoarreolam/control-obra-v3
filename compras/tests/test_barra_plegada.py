@@ -20,7 +20,7 @@ import pytest
 from django.urls import reverse
 
 from compras import comparacion_por_linea, cuadre
-from compras.models import Comprobante, SituacionDeLaFactura
+from compras.models import Comprobante, SituacionDeLaFactura, TipoDeComprobante
 from compras.tests.ligar_en_facturas import (
     PESTANA,
     Concepto,
@@ -145,6 +145,69 @@ def test_la_suma_es_el_importe_con_iva_y_no_el_total_que_descuenta_lo_retenido(c
     # Y en la respuesta parcial de las casillas, lo mismo.
     parcial = _parcial(client, e.tomas, e, "BV-2001", "BV-2020").content.decode()
     assert _dato(parcial, "[data-cuantas]") == "2 marcadas · $30,809.60 con IVA"
+
+
+def _con_impuestos_locales(e: Encinal) -> None:
+    """BV-2021, por ligar: una instalación de $1,000.00 con IVA de $160.00 y un traslado local de
+    $30.00; consume del pedido $1,190.00. NC-22 acredita la mitad: $580.00 con IVA y $15.00
+    locales, resta $595.00."""
+    for folio, precio, locales, del_egreso in (
+        ("BV-2021", "1000.00", "30.00", {}),
+        (
+            "NC-22",
+            "500.00",
+            "15.00",
+            {"tipo": TipoDeComprobante.EGRESO, "acredita": ("BV-2021",)},
+        ),
+    ):
+        guardado = e.factura(
+            folio,
+            en_diciembre(14),
+            Concepto("", "INSTALACIÓN", "1", "servicio", precio, clave_unidad="E48"),
+            **del_egreso,
+        )
+        Comprobante.objects.filter(pk=guardado.pk).update(total=guardado.total + D(locales))
+
+
+def test_con_impuestos_locales_la_suma_cuadra_con_la_falta_el_egreso_y_los_renglones(client, e):
+    """La suma, la falta por facturar, el egreso y el importe de cada renglón salen de la misma
+    regla: lo que cada uno consume del pedido."""
+    _con_impuestos_locales(e)
+
+    html = _pestana(client, e.tomas, e, "BV-2001", "BV-2021")
+
+    def importe(folio: str) -> str:
+        renglon = elemento(html, f"[data-candidata={e[folio].pk}]")
+        return texto(elemento(renglon, "[data-importe]"))
+
+    assert (importe("BV-2001"), importe("BV-2021")) == ("$27,909.60", "$1,190.00")
+    assert _dato(html, "[data-cuantas]") == "2 marcadas · $29,099.60 con IVA"
+    assert _dato(html, "[data-renglon=egresos]") == "con el egreso NC-22 de \N{MINUS SIGN}$595.00"
+    # $103,270.16 de falta, menos $29,099.60, más $595.00.
+    assert _dato(html, "[data-renglon=falta]") == "falta por facturar $74,765.56"
+    parcial = _parcial(client, e.tomas, e, "BV-2001", "BV-2021").content.decode()
+    assert _dato(parcial, "[data-cuantas]") == "2 marcadas · $29,099.60 con IVA"
+
+
+def test_con_impuestos_locales_las_ligadas_suman_lo_ya_facturado(client, e):
+    """Ligada con su egreso, el renglón de la factura dice lo que suma en el encabezado."""
+    _con_impuestos_locales(e)
+    Comprobante.objects.filter(pk=e["BV-2021"].pk).update(
+        situacion=SituacionDeLaFactura.LIGADA, pedido=e["PE-412"]
+    )
+
+    elegido = elemento(_pestana(client, e.tomas, e), "[data-pedido-elegido]")
+
+    assert [texto(elemento(r, "[data-importe]")) for r in elementos(elegido, "[data-ligada]")] == [
+        "$684.40",
+        "$719.20",
+        "$1,190.00",
+    ]
+    # $684.40 + $719.20 + $1,190.00, menos los $595.00 de NC-22.
+    assert "Ya facturado $1,998.60" in texto(elemento(elegido, "[data-cifras]"))
+    assert texto(elemento(elegido, "[data-egresos-que-restan]")) == (
+        "Egresos que restan: \N{MINUS SIGN}$595.00"
+    )
 
 
 # ───── Contra lo recibido o «sin recepciones»: por la existencia de recepciones ─────

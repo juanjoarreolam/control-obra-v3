@@ -30,6 +30,7 @@ from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
+from cuentas import enviados
 from cuentas.acciones import Accion
 from cuentas.permisos import exigir, puede
 from obras.models import Obra
@@ -409,7 +410,7 @@ def _modificar(request, elegido, modificacion, hecho: str) -> None:
     """Manda lo capturado a `contratos.modificar` y dice lo que hizo o su rechazo."""
     try:
         cambio = contratos.modificar(
-            request.user, elegido, request.POST.get("descripcion", ""), modificacion
+            request.user, elegido, enviados.texto(request.POST.get("descripcion")), modificacion
         )
     except contratos.ContratoRechazado as rechazo:
         messages.error(request, str(rechazo))
@@ -444,7 +445,7 @@ def autorizar(request, pk):
 def rechazar(request, pk):
     elegido = pantallas.contrato(pk)
     _exigir_que_autorice_el_contrato(request.user, elegido)
-    motivo = request.POST.get("motivo", "")
+    motivo = enviados.texto(request.POST.get("motivo"))
     _resolver(
         request,
         lambda: contratos.rechazar(request.user, elegido, motivo),
@@ -467,7 +468,7 @@ def autorizar_cambio(request, pk):
 def rechazar_cambio(request, pk):
     cambio = _cambio(pk)
     _exigir_que_autorice_el_cambio(request.user, cambio)
-    motivo = request.POST.get("motivo", "")
+    motivo = enviados.texto(request.POST.get("motivo"))
     _resolver(
         request,
         lambda: contratos.rechazar_cambio(request.user, cambio, motivo),

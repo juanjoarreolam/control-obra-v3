@@ -6,10 +6,19 @@ from decimal import Decimal as D
 
 import pytest
 from django.contrib.auth import get_user_model
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 
 from almacen import unidades
-from compras import comprometido, empresas, pedidos, previas, proveedores, requisiciones, saldo
+from compras import (
+    comprometido,
+    empresas,
+    libro_de_previas,
+    pedidos,
+    previas,
+    proveedores,
+    requisiciones,
+    saldo,
+)
 from compras.models import EstadoDeRenglon
 from compras.tests.libros import llenar, renglones
 from compras.tests.utiles import arboleda
@@ -52,6 +61,21 @@ def test_la_plantilla_trae_los_insumos_que_se_compran_y_las_partidas_de_la_obra(
     assert renglones(plantilla, "Compras previas") == []
 
 
+def test_en_la_plantilla_un_texto_que_empieza_con_igual_sale_como_texto():
+    insumos = [("=1+1", "=2+2", "=3", ""), ("MAT-CEM", "Cemento gris", "bulto", "TON")]
+    partidas_de_la_obra = [("=1+1", "", "Muros")]
+
+    plantilla = libro_de_previas.escribir(
+        "=Arboleda", datetime.date(2026, 9, 1), insumos, partidas_de_la_obra
+    )
+
+    libro = load_workbook(io.BytesIO(plantilla))
+    for hoja, filas in (("Insumos", insumos), ("Partidas", partidas_de_la_obra)):
+        celdas = [c for fila in libro[hoja].iter_rows(min_row=2) for c in fila]
+        assert [c.value for c in celdas] == [texto or None for fila in filas for texto in fila]
+        assert {c.data_type for c in celdas if c.value} == {"s"}
+
+
 CEMENTO = {
     "clave": "MAT-CEM",
     "cantidad": 10,
@@ -77,6 +101,51 @@ def test_un_archivo_con_una_clave_inexistente_se_rechaza_senalando_la_fila_y_no_
         (3, "La clave «MAT-XYZ» no existe en los presupuestos vigentes de la obra.")
     ]
     assert not previas.de(g.obra).exists()
+
+
+def test_lo_que_se_cita_de_una_celda_en_un_error_se_recorta_a_100_caracteres(g):
+    # Un mismo texto largo puede venir en miles de filas: cada error cita solo su principio.
+    cien, de_mas = "A" * 100, "A" * 100 + "B" * 50
+    largas = {
+        "clave": de_mas,
+        "cantidad": de_mas,
+        "fecha": de_mas,
+        "partida": de_mas,
+        "presupuesto": de_mas,
+        "lote": de_mas,
+    }
+    archivo = _archivo(g, {**CEMENTO, **largas}, {**CEMENTO, "clave": cien}, CEMENTO)
+
+    with pytest.raises(previas.ArchivoConErrores) as rechazo:
+        previas.cargar(g.compras, g.obra, archivo)
+
+    assert [(e.fila, e.mensaje) for e in rechazo.value.errores] == [
+        (2, f"La clave «{cien}…» no existe en los presupuestos vigentes de la obra."),
+        (2, f"La cantidad «{cien}…» no es un número."),
+        (2, f"La fecha «{cien}…» no es válida (usa año-mes-día)."),
+        (
+            2,
+            f"No hay partida de control «{cien}…» en «{cien}…», lote «{cien}…» (ver la hoja "
+            "Partidas).",
+        ),
+        # Justo 100 se citan completos.
+        (3, f"La clave «{cien}» no existe en los presupuestos vigentes de la obra."),
+    ]
+
+
+def test_el_nombre_largo_de_una_unidad_tambien_se_cita_recortado(g):
+    # Más largo que su columna: se rechaza antes de compararlo, con o sin factor.
+    cien = "U" * 100
+    larga = cien + "V" * 50
+    archivo = _archivo(g, {**CEMENTO, "unidad": larga}, {**CEMENTO, "unidad": larga, "factor": 2})
+
+    with pytest.raises(previas.ArchivoConErrores) as rechazo:
+        previas.cargar(g.compras, g.obra, archivo)
+
+    assert [(e.fila, e.mensaje) for e in rechazo.value.errores] == [
+        (2, f"La unidad «{cien}…» es muy larga (más de 40 letras)."),
+        (3, f"La unidad «{cien}…» es muy larga (más de 40 letras)."),
+    ]
 
 
 def test_una_compra_previa_con_partida_y_lote_baja_el_saldo_de_esa_partida_y_lote(g):
@@ -150,6 +219,9 @@ def test_pedir_en_parte_lo_requisitado_no_cambia_el_saldo_de_la_obra_junto_a_una
         ({"cantidad": 0}, "La cantidad debe ser mayor que cero."),
         ({"precio": None}, "Falta el precio."),
         ({"unidad": None}, "Falta la unidad."),
+        # De puros puntos no queda nombre que comparar, con factor o sin él.
+        ({"unidad": "...", "factor": 2}, "Falta la unidad."),
+        ({"unidad": ". ."}, "Falta la unidad."),
         (
             {"unidad": "saco"},
             "«saco» es una unidad nueva para MAT-CEM: falta su factor a bulto.",
@@ -263,6 +335,89 @@ def test_un_nombre_sin_parecidos_entra_al_catalogo_y_da_de_alta_la_unidad_de_la_
     # La unidad es de la clave: la ve otra obra con la misma arena.
     otra = arboleda(obra="Otra", sufijo="-otra")
     assert [str(u) for u in unidades.de(otra.insumo("MAT-ARE"))] == ["1 Cubeta = 0.019 m3"]
+
+
+def test_el_factor_de_una_unidad_nueva_es_de_su_clave_y_otra_clave_pide_el_suyo(g):
+    filas = (
+        {**CEMENTO, "unidad": "Saco", "factor": 2},
+        {**ARENA, "unidad": "Saco"},  # nueva también para la arena: no trae su factor
+        {**CEMENTO, "unidad": "saco"},  # el cemento ya lo trae de la fila 2
+    )
+
+    with pytest.raises(previas.ArchivoConErrores) as rechazo:
+        previas.cargar(g.compras, g.obra, _archivo(g, *filas))
+
+    assert [(e.fila, e.mensaje) for e in rechazo.value.errores] == [
+        (3, "«Saco» es una unidad nueva para MAT-ARE: falta su factor a m3.")
+    ]
+    assert not previas.de(g.obra).exists()
+
+
+def test_la_misma_unidad_nueva_lleva_en_cada_clave_su_factor(g):
+    filas = (
+        {**CEMENTO, "cantidad": 10, "unidad": "Saco", "factor": 2},
+        {**ARENA, "cantidad": 10, "unidad": "Saco", "factor": 0.5},
+        {**CEMENTO, "cantidad": 3, "unidad": "SACO."},
+        {**ARENA, "cantidad": 3, "unidad": "saco"},
+    )
+
+    cargadas = previas.cargar(g.compras, g.obra, _archivo(g, *filas))
+
+    assert [(c.insumo.clave, c.unidad, c.factor, c.cantidad_en_opus) for c in cargadas] == [
+        ("MAT-CEM", "Saco", D(2), D(20)),
+        ("MAT-ARE", "Saco", D("0.5"), D(5)),
+        ("MAT-CEM", "Saco", D(2), D(6)),
+        ("MAT-ARE", "Saco", D("0.5"), D("1.5")),
+    ]
+    assert [str(u) for u in unidades.de(g.insumo("MAT-CEM"))] == ["1 Saco = 2 bulto"]
+    assert [str(u) for u in unidades.de(g.insumo("MAT-ARE"))] == ["1 Saco = 0.5 m3"]
+
+
+def test_lo_que_queda_en_unidad_de_opus_cabe_hasta_antes_de_cien_billones(g):
+    # 14 enteros y 10 decimales: lo más que guarda la cantidad en unidad de Opus.
+    cabe = {**CEMENTO, "cantidad": "9999999999999.9999999999", "unidad": "Tarima", "factor": 10}
+
+    (cargada,) = previas.cargar(g.compras, g.obra, _archivo(g, cabe))
+
+    assert cargada.cantidad_en_opus == D("99999999999999.999999999")
+    assert previas.de(g.obra).get().cantidad_en_opus == D("99999999999999.999999999")
+
+
+@pytest.mark.parametrize(
+    ("cantidad", "factor"),
+    [
+        ("5000000", "20000000"),  # justo cien billones
+        # 99,999,999,999,999.99999999999999999999: a diez decimales sube a cien billones.
+        ("9999999.9999999999", "10000000.0000000001"),
+        ("9999999999999", "9999999999999"),
+    ],
+    ids=["justo", "al redondear", "muy grande"],
+)
+def test_la_cantidad_que_en_unidad_de_opus_no_cabe_se_rechaza_en_su_fila(g, cantidad, factor):
+    grande = {**ARENA, "cantidad": cantidad, "unidad": "Tarima", "factor": factor}
+
+    with pytest.raises(previas.ArchivoConErrores) as rechazo:
+        previas.cargar(g.compras, g.obra, _archivo(g, CEMENTO, grande))
+
+    assert [(e.fila, e.mensaje) for e in rechazo.value.errores] == [
+        (3, "La cantidad es demasiado grande.")
+    ]
+    assert not previas.de(g.obra).exists()
+
+
+def test_en_pantalla_la_cantidad_que_en_unidad_de_opus_no_cabe_se_rechaza_en_su_campo(g):
+    unidades.definir(g.compras, g.insumo("MAT-CEM"), "Tarima", D("20000000"))
+    datos = {**CEMENTO, "unidad": "tarima"}
+
+    with pytest.raises(previas.CompraRechazada) as rechazo:
+        previas.guardar(g.compras, g.obra, {**datos, "cantidad": "5000000"})
+
+    assert [(e.campo, e.mensaje) for e in rechazo.value.errores] == [
+        ("cantidad", "La cantidad es demasiado grande.")
+    ]
+    # Con una menos de las que no caben, se guarda.
+    guardada = previas.guardar(g.compras, g.obra, {**datos, "cantidad": "4999999.9999"})
+    assert guardada.cantidad_en_opus == D("99999999998000")
 
 
 def test_un_proveedor_que_no_existe_se_da_de_alta_una_sola_vez(g):

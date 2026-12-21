@@ -155,6 +155,277 @@ def test_un_complemento_de_pago_trae_un_renglon_por_documento_pagado():
     assert leer(INGRESO).documentos_pagados == ()  # una factura no paga nada (control)
 
 
+# El total es la suma de los importes: subtotal - descuento + trasladados - retenidos, con los
+# impuestos locales si los trae, a un centavo. Es la regla con que se timbra.
+
+
+def _con(original: bytes, *cambios: tuple[bytes, bytes]) -> bytes:
+    for antes, despues in cambios:
+        assert original.count(antes) == 1, antes
+        original = original.replace(antes, despues)
+    return original
+
+
+# Hospedaje (3 %) y cinco al millar sobre el subtotal de 9076.00.
+IMPUESTOS_LOCALES = (
+    b'<implocal:ImpuestosLocales xmlns:implocal="http://www.sat.gob.mx/implocal" version="1.0" '
+    b'TotaldeRetenciones="45.38" TotaldeTraslados="272.28"/>'
+)
+
+
+@pytest.mark.parametrize("total", ["9847.17", "9847.18", "9847.19"])
+def test_el_total_puede_diferir_un_centavo_de_la_suma_de_sus_importes(total):
+    leido = leer(_con(INGRESO, (b'Total="9847.18"', b'Total="%s"' % total.encode())))
+
+    assert leido.total == Decimal(total)
+
+
+@pytest.mark.parametrize(
+    ("xml", "antes", "despues"),
+    [
+        ("ingreso", b' Total="9847.18"', b' Total="9847.20"'),
+        ("ingreso", b' Total="9847.18"', b' Total="9847.16"'),
+        ("ingreso", b' Total="9847.18"', b' Total="9847.1901"'),
+        ("ingreso", b'SubTotal="9076.00"', b'SubTotal="0"'),
+        ("ingreso", b'Descuento="431.00" Moneda', b'Descuento="430.98" Moneda'),
+        ("ingreso", b'TotalImpuestosTrasladados="1310.24"', b""),
+        ("ingreso", b'TotalImpuestosRetenidos="108.06"', b'TotalImpuestosRetenidos="0"'),
+        ("egreso", b'SubTotal="500.00"', b'SubTotal="5000.00"'),
+    ],
+)
+def test_un_comprobante_cuyos_importes_no_suman_su_total_se_rechaza(xml, antes, despues):
+    with pytest.raises(CfdiRechazado, match="Sus importes no suman su total"):
+        leer(_con(_xml(xml), (antes, despues)))
+
+
+def test_el_rechazo_dice_cuanto_suman_los_importes_y_cuanto_dice_el_total():
+    with pytest.raises(CfdiRechazado) as rechazo:
+        leer(_con(INGRESO, (b'SubTotal="9076.00"', b'SubTotal="76.00"')))
+
+    assert str(rechazo.value) == (
+        "Sus importes no suman su total: subtotal, menos descuento, más impuestos trasladados, "
+        "menos retenidos, dan 847.18, y el total dice 9847.18."
+    )
+
+
+def test_los_impuestos_locales_cuentan_en_el_total():
+    # 9847.18 + 272.28 trasladados - 45.38 retenidos.
+    total = (b' Total="9847.18"', b' Total="10074.08"')
+    locales = (b"<tfd:TimbreFiscalDigital", IMPUESTOS_LOCALES + b"<tfd:TimbreFiscalDigital")
+
+    assert leer(_con(INGRESO, total, locales)).total == Decimal("10074.08")
+    for sin_uno in (total, locales):
+        with pytest.raises(CfdiRechazado, match="Sus importes no suman su total"):
+            leer(_con(INGRESO, sin_uno))
+
+
+@pytest.mark.parametrize(
+    ("retenciones", "traslados", "total"),
+    [
+        (b"0.00", b"-100.00", b"9747.18"),  # 9847.18 - 100.00
+        (b"-5.00", b"0.00", b"9852.18"),  # 9847.18 + 5.00
+        (b"-5.00", b"-100.00", b"9752.18"),
+    ],
+)
+def test_los_totales_de_impuestos_locales_pueden_ser_negativos_y_cuentan_con_su_signo(
+    retenciones, traslados, total
+):
+    # El esquema del complemento no les pone mínimo.
+    locales = IMPUESTOS_LOCALES.replace(b"45.38", retenciones).replace(b"272.28", traslados)
+    con_ellos = (b"<tfd:TimbreFiscalDigital", locales + b"<tfd:TimbreFiscalDigital")
+
+    leido = leer(_con(INGRESO, (b' Total="9847.18"', b' Total="%s"' % total), con_ellos))
+
+    assert leido.total == Decimal(total.decode())
+    with pytest.raises(CfdiRechazado, match="Sus importes no suman su total"):
+        leer(_con(INGRESO, con_ellos))  # con el total de antes ya no suman
+
+
+def test_un_complemento_de_pago_cuyos_importes_no_suman_tambien_se_rechaza():
+    # Uno timbrado va en cero y suma: la regla no lo exceptúa.
+    pago = _xml("pago")
+    assert leer(pago).total == 0
+
+    with pytest.raises(CfdiRechazado, match="Sus importes no suman su total"):
+        leer(_con(pago, (b' Total="0"', b' Total="11847.18"')))
+
+
+# La tarifa de uso de aeropuerto, de un complemento que el lector no lee.
+_DE_AEROLINEAS = (
+    b'<aerolineas:Aerolineas xmlns:aerolineas="http://www.sat.gob.mx/aerolineas" Version="1.0" '
+    b'TUA="350.00"/>'
+)
+
+
+def test_el_rechazo_avisa_del_complemento_que_no_se_lee_y_puede_traer_un_cargo():
+    con_tua = _con(
+        INGRESO,
+        (b' Total="9847.18"', b' Total="10197.18"'),
+        (b"<tfd:TimbreFiscalDigital", _DE_AEROLINEAS + b"<tfd:TimbreFiscalDigital"),
+    )
+
+    with pytest.raises(CfdiRechazado) as rechazo:
+        leer(con_tua)
+
+    assert str(rechazo.value) == (
+        "Sus importes no suman su total: subtotal, menos descuento, más impuestos trasladados, "
+        "menos retenidos, dan 9847.18, y el total dice 10197.18. Trae otro complemento, que no se "
+        "lee: si lleva un cargo que entra al total, por eso no suman."
+    )
+    # Sin faltarle nada al total, el otro complemento no estorba; y los que sí se leen (el
+    # timbre, los impuestos locales) no son «otro».
+    assert leer(_con(con_tua, (b' Total="10197.18"', b' Total="9847.18"'))).total == Decimal(
+        "9847.18"
+    )
+    con_locales = (b"<tfd:TimbreFiscalDigital", IMPUESTOS_LOCALES + b"<tfd:TimbreFiscalDigital")
+    with pytest.raises(CfdiRechazado) as sin_otro:
+        leer(_con(INGRESO, con_locales))
+    assert str(sin_otro.value).endswith("dan 10074.08, y el total dice 9847.18.")
+
+
+def test_importes_que_no_se_pueden_sumar_se_rechazan_sin_otro_error():
+    enorme = b"9E999999"
+    contenido = _con(
+        INGRESO,
+        (b'SubTotal="9076.00"', b'SubTotal="%s"' % enorme),
+        (b'TotalImpuestosTrasladados="1310.24"', b'TotalImpuestosTrasladados="%s"' % enorme),
+    )
+
+    with pytest.raises(CfdiRechazado, match="Sus importes no suman su total"):
+        leer(contenido)
+
+
+@pytest.mark.parametrize(
+    ("xml", "cambios", "motivo"),
+    [
+        # El total sí es la suma: se rechaza por el signo.
+        (
+            "ingreso",
+            [
+                (b'SubTotal="9076.00"', b'SubTotal="-99.00"'),
+                (b' Total="9847.18"', b' Total="672.18"'),
+            ],
+            "SubTotal en Comprobante es negativo: «-99.00».",
+        ),
+        (
+            "ingreso",
+            [
+                (b'Descuento="431.00" Moneda', b'Descuento="-0.01" Moneda'),
+                (b' Total="9847.18"', b' Total="10278.19"'),
+            ],
+            "Descuento en Comprobante es negativo: «-0.01».",
+        ),
+        (
+            "egreso",
+            [(b'SubTotal="500.00"', b'SubTotal="0"'), (b' Total="580.00"', b' Total="-80.00"')],
+            "Total en Comprobante es negativo: «-80.00».",
+        ),
+        (
+            "ingreso",
+            [
+                (b'TotalImpuestosTrasladados="1310.24"', b'TotalImpuestosTrasladados="-1.00"'),
+                (b' Total="9847.18"', b' Total="8535.94"'),
+            ],
+            "TotalImpuestosTrasladados en Impuestos es negativo: «-1.00».",
+        ),
+        (
+            "ingreso",
+            [
+                (b'TotalImpuestosRetenidos="108.06"', b'TotalImpuestosRetenidos="-1.00"'),
+                (b' Total="9847.18"', b' Total="9956.24"'),
+            ],
+            "TotalImpuestosRetenidos en Impuestos es negativo: «-1.00».",
+        ),
+        (
+            "ingreso",
+            [
+                (
+                    b'ValorUnitario="38.00" Importe="456.00"',
+                    b'ValorUnitario="38.00" Importe="-456.00"',
+                )
+            ],
+            "Importe en Concepto es negativo: «-456.00».",
+        ),
+        (
+            "ingreso",
+            [(b'ValorUnitario="38.00"', b'ValorUnitario="-38.00"')],
+            "ValorUnitario en Concepto es negativo: «-38.00».",
+        ),
+        (
+            "ingreso",
+            [(b'Descuento="431.00" ObjetoImp', b'Descuento="-431.00" ObjetoImp')],
+            "Descuento en Concepto es negativo: «-431.00».",
+        ),
+        (
+            "ingreso",
+            [(b'TasaOCuota="0.012500" Importe="5.70"', b'TasaOCuota="0.012500" Importe="-5.70"')],
+            "Importe en Retencion es negativo: «-5.70».",
+        ),
+        (
+            "ingreso",
+            [(b'Retencion Base="456.00"', b'Retencion Base="-456.00"')],
+            "Base en Retencion es negativo: «-456.00».",
+        ),
+        (
+            "pago",
+            [(b'ImpPagado="2000.00"', b'ImpPagado="-2000.00"')],
+            "ImpPagado en DoctoRelacionado es negativo: «-2000.00».",
+        ),
+        (
+            "pago",
+            [(b'ImpSaldoInsoluto="1200.00"', b'ImpSaldoInsoluto="-1200.00"')],
+            "ImpSaldoInsoluto en DoctoRelacionado es negativo: «-1200.00».",
+        ),
+    ],
+)
+def test_un_importe_negativo_se_rechaza_con_su_motivo(xml, cambios, motivo):
+    with pytest.raises(CfdiRechazado) as rechazo:
+        leer(_con(_xml(xml), *cambios))
+
+    assert str(rechazo.value) == motivo
+
+
+# Las fechas, de 2022 (el primer año del CFDI 4.0) a 2099.
+
+FECHA = b' Fecha="2026-10-31T23:47:05"'
+FECHA_DE_TIMBRADO = b'FechaTimbrado="2026-11-01T00:12:44"'
+
+
+@pytest.mark.parametrize("fecha", ["2022-01-01T00:00:00", "2099-12-31T23:59:59"])
+def test_la_emision_y_el_timbrado_van_de_2022_a_2099(fecha):
+    leido = leer(
+        _con(
+            INGRESO,
+            (FECHA, b' Fecha="%s"' % fecha.encode()),
+            (FECHA_DE_TIMBRADO, b'FechaTimbrado="%s"' % fecha.encode()),
+        )
+    )
+
+    assert leido.fecha_emision == datetime.fromisoformat(fecha)
+    assert leido.fecha_timbrado.replace(tzinfo=None) == datetime.fromisoformat(fecha)
+
+
+@pytest.mark.parametrize(
+    "fecha",
+    ["0001-01-01T00:00:00", "2021-12-31T23:59:59", "2100-01-01T00:00:00", "9999-12-31T23:59:00"],
+)
+@pytest.mark.parametrize(
+    ("antes", "atributo", "donde"),
+    [
+        (FECHA, " Fecha", "Fecha en Comprobante"),
+        (FECHA_DE_TIMBRADO, "FechaTimbrado", "FechaTimbrado en TimbreFiscalDigital"),
+    ],
+    ids=["emision", "timbrado"],
+)
+def test_una_fecha_fuera_de_2022_a_2099_se_rechaza(antes, atributo, donde, fecha):
+    with pytest.raises(CfdiRechazado) as rechazo:
+        leer(_con(INGRESO, (antes, f'{atributo}="{fecha}"'.encode())))
+
+    assert str(rechazo.value) == (
+        f"{donde} está fuera de lo que se lee, del 2022-01-01 al 2099-12-31: «{fecha}»."
+    )
+
+
 # Lo que se rechaza, cada uno con su motivo.
 
 DOS_MB = 2 * 1024 * 1024
@@ -319,3 +590,17 @@ def test_busca_por_espacio_de_nombres_y_no_por_prefijo():
     assert b"tfd:" not in otros_prefijos
 
     assert leer(otros_prefijos) == leer(INGRESO)
+
+
+def _con_un_espacio_de_nombres_de(largo: int) -> bytes:
+    """El ingreso con un espacio de nombres más, que nada usa, con la dirección de ese largo."""
+    assert INGRESO.count(b"<cfdi:Comprobante ") == 1
+    return INGRESO.replace(
+        b"<cfdi:Comprobante ", b'<cfdi:Comprobante xmlns:otro="%s" ' % (b"u" * largo)
+    )
+
+
+def test_la_direccion_de_un_espacio_de_nombres_mide_a_lo_mas_mil_caracteres():
+    assert leer(_con_un_espacio_de_nombres_de(1000)) == leer(INGRESO)
+    with pytest.raises(CfdiRechazado, match="espacio de nombres con una dirección de más de 1,000"):
+        leer(_con_un_espacio_de_nombres_de(1001))

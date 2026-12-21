@@ -11,7 +11,9 @@ Cada celda dice qué es por su tipo:
 - Una `Cantidad`: completa, sin redondear, con formato de cantidad (cuatro decimales a la vista).
 - Un `Factor` (el FSR): completo y sin formato.
 - Un `PorCiento`: a un decimal; vacío si no hay.
-- Una fecha, como fecha. Lo demás, como viene.
+- Una fecha, como fecha.
+- Un texto, siempre como texto, aunque empiece con «=»: openpyxl lo tomaría por una fórmula.
+- Lo demás, como viene.
 
 Sin «-0.00»: lo que redondea a cero es cero. El redondeo a centavos de la hoja es el único de
 esta capa (`cobro.contratos.centavos` queda arriba, donde `presupuesto` no alcanza)."""
@@ -29,6 +31,7 @@ IMPORTE = "#,##0.00"
 CANTIDAD = "#,##0.0000"
 POR_CIENTO = "0.0"
 FECHA = "dd/mm/yyyy"
+TEXTO = "s"  # el tipo de una celda de texto en openpyxl
 _CENTAVO = Decimal("0.01")
 _DECIMO = Decimal("0.1")
 
@@ -67,6 +70,8 @@ class Hoja:
         self.filas += 1
         for columna, original in enumerate(celdas, start=1):
             celda = self.hoja.cell(self.filas, columna, _valor(original))
+            if isinstance(original, str):
+                celda.data_type = TEXTO
             formato = _formato(original)
             if formato:
                 celda.number_format = formato

@@ -20,6 +20,7 @@ from almacen.unidades import Unidad, arranca_en, en_una_sola, no_es_la_de_hoy
 from compras.captura_por_insumo import insumo_del_campo
 from compras.cotizaciones import Condiciones, Precio
 from compras.models import (
+    TOPE_DE_LOS_DIAS_DE_CREDITO,
     UN_PASO_DE_LA_CAPTURA,
     ArticuloDeLaBolsa,
     BolsaDelArticulo,
@@ -30,6 +31,7 @@ from compras.models import (
 from compras.previas import A_NIVEL_OBRA
 from compras.requisiciones import LA_DE_CADA_RENGLON, EnCeldas, PorAgregar
 from cuentas import doble_envio, enviados
+from cuentas.campos import CampoDeFecha
 from presupuesto.models import PartidaDeControl
 
 
@@ -652,12 +654,9 @@ class FormularioDeCotizacion(forms.Form):
     `compras.cotizaciones`."""
 
     proveedor = forms.ModelChoiceField(queryset=None, empty_label="Elige el proveedor")
-    fecha = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
-    vigencia = forms.DateField(
-        required=False,
-        label="Vigencia",
-        help_text="Hasta cuándo vale el precio.",
-        widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+    fecha = CampoDeFecha()
+    vigencia = CampoDeFecha(
+        required=False, label="Vigencia", help_text="Hasta cuándo vale el precio."
     )
     dias_de_entrega = forms.IntegerField(
         required=False,
@@ -675,7 +674,7 @@ class FormularioDeCotizacion(forms.Form):
     dias_de_credito = forms.IntegerField(
         required=False,
         min_value=1,
-        max_value=999,
+        max_value=TOPE_DE_LOS_DIAS_DE_CREDITO,
         label="Días de crédito",
         help_text="Solo con crédito.",
         widget=forms.NumberInput(attrs={"inputmode": "numeric"}),
@@ -804,10 +803,7 @@ class FormularioDeCompraPrevia(forms.Form):
         help_text="En la unidad elegida.",
         widget=forms.NumberInput(attrs={"inputmode": "decimal", "step": "any"}),
     )
-    fecha = forms.DateField(
-        help_text="Anterior a la fecha de corte.",
-        widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
-    )
+    fecha = CampoDeFecha(help_text="Anterior a la fecha de corte.")
     proveedor = forms.CharField(
         max_length=200, required=False, help_text="Si no existe, se da de alta."
     )

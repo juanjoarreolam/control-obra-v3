@@ -722,6 +722,17 @@ def test_el_excel_trae_todo_lo_del_reporte_a_la_fecha_elegida(client, armada):
     assert datos["Importes"] == "Sin IVA"
 
 
+def test_en_el_excel_un_articulo_que_empieza_con_igual_sale_como_texto(client, g):
+    bolsa.pedir(g.residente, g.obra, "=1+1", "pieza", D("2"))
+    bolsa.pedir(g.residente, g.obra, "Guantes", "par", D("3"))
+    client.force_login(g.direccion)
+
+    hoja = _libro(client.get(_url_del_excel(g.obra)))
+
+    articulos = {c.value: c.data_type for c in hoja["B"] if c.value in ("=1+1", "Guantes")}
+    assert articulos == {"=1+1": "s", "Guantes": "s"}
+
+
 def test_cada_cifra_del_excel_es_la_de_la_pantalla(client, armada, pedir):
     pedir("Pijas", "pieza", "3", "1.005")  # 3.015: el renglón del pedido lo deja en 3.02
     client.force_login(armada.direccion)

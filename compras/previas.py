@@ -15,9 +15,10 @@ y corregir escribe sobre la misma compra: ninguna de las dos lleva token.
     cargar(quien, obra, archivo) -> [CompraPrevia]  # ArchivoConErrores: nada se carga
     insumo_por_clave(catalogo, clave) -> Insumo      # el de la captura en pantalla
     guardar(quien, obra, datos, compra=None, *, token=None)  # capturar o corregir una en
-                                                    # pantalla; token: el de la captura nueva
+                                                    # pantalla; token: el de la captura nueva;
+                                                    # corregir deja renglón en el historial
     formulario_de_la_nueva(obra) -> Formulario      # el de la captura nueva en el registro común
-    quitar(quien, compra)
+    quitar(quien, compra)                           # deja renglón en el historial
     de(obra) -> QuerySet[CompraPrevia]
     importes(obra, al) -> Importes                  # sin IVA, con fecha a más tardar `al`, sin
                                                     # el sobrante del inventario inicial
@@ -29,18 +30,44 @@ referencia y, opcionales, presupuesto, lote y partida (los nombres de la hoja Pa
 pantalla, `partida` puede ser la `PartidaDeControl`). La unidad es la de Opus, una unidad de compra
 que aplica al insumo o una nueva, que pide factor y se da de alta para la clave al cargar. Los
 nombres se comparan como en el catálogo de unidades (`almacen.unidades`): uno que no está y se
-parece a otro (del catálogo o de una fila anterior) se rechaza, y uno nuevo entra al catálogo. Una
+parece a otro (del catálogo o de una fila anterior) se rechaza, y uno nuevo entra al catálogo. El
+nombre, ya comparado, lleva a lo más las letras de su columna (`LARGO_DE_LA_UNIDAD`), y el nuevo,
+también como se escribió, porque así entra al catálogo; lo escrito se compara hasta
+`LARGO_DE_LA_UNIDAD_ESCRITA`, y sin nombre que comparar (puros puntos) falta la unidad. Un
+archivo trae a lo más `UNIDADES_NUEVAS_POR_ARCHIVO` nombres que no están en el catálogo (con más,
+el rechazo manda a agregarlos antes en el catálogo de unidades), y el rechazo de uno que se
+parece a otros cita a lo más `PARECIDOS_QUE_SE_CITAN`. Cada nombre se normaliza una vez por fila:
+los del catálogo y los de las filas anteriores se guardan ya normalizados. La cantidad, en unidad
+de Opus (por su factor), cabe en lo que guarda la compra (`_TOPE_EN_OPUS`). Una
 unidad que la clave ya tiene no admite otro factor: el mensaje manda a proponer la corrección en
 la página de unidades. En pantalla, el insumo se elige antes que lo demás (`insumo_por_clave`) y la
 unidad, en el selector: la de Opus o una que le aplica, por su nombre y sin factor (la nueva se da
 de alta antes, con «Otra unidad…»). Al corregir, también la que la compra ya tenía, por su pk en
 `unidad_de_compra`, aunque haya dejado de aplicar: conserva el nombre y el factor guardados.
+
+Corregir una compra previa y quitarla quedan en el historial de cambios: quién, la obra, el insumo y
+lo que decía antes y después, con el precio solo en el detalle (es un monto). Guardarla sin cambiar
+nada no deja renglón. La compra sigue a nombre de quien la capturó (`capturada_por`). Las dos toman
+antes la compra (ADR 0010), para que el renglón diga lo que de verdad había.
+
+La carga revisa cada fila sin preguntarle nada a la base y guarda juntas las compras del archivo
+(`_guardar_juntas`), con sus proveedores y sus unidades de compra nuevas dados de alta también
+juntos (`proveedores.obtener_o_dar_de_alta_varios`, `unidades.definir_varias`). La obra está
+tomada mientras tanto, y a la base se le pide lo mismo traiga el archivo las filas, los
+proveedores distintos y las claves con unidad nueva que traiga, salvo una tanda más por cada mil
+que se guardan.
+
+Capturar una nueva toma la obra (ADR 0010), como la carga, y la revisa con la fecha de corte que
+tiene ya tomada: cambiarla (`obras.parametros`) también la toma, así que ninguna compra previa queda
+con fecha del día de corte o posterior. Corregir no la necesita: la obra que tiene una compra previa
+ya no cambia su fecha de corte.
 """
 
 import datetime
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from functools import cached_property
+from itertools import islice
 
 from django.db import transaction
 from django.db.models import F, QuerySet, Sum
@@ -49,9 +76,12 @@ from django.urls import reverse
 from almacen import conteos, unidades
 from almacen.cifras import exacta
 from almacen.models import TipoDeDocumento, UnidadDeCompra
+from archivos import turno
 from compras import libro_de_previas, proveedores
 from compras.models import CompraPrevia, es_requisitable
-from cuentas import doble_envio
+from cuentas import doble_envio, historial
+from cuentas.fechas import fecha as escrita
+from cuentas.historial import Dato
 from obras.models import Obra
 from presupuesto import vigente
 from presupuesto.models import Insumo, PartidaDeControl
@@ -62,6 +92,22 @@ from presupuesto.models import Insumo, PartidaDeControl
 DECIMALES_DE_LA_CANTIDAD = CompraPrevia._meta.get_field("cantidad").decimal_places
 DECIMALES_DEL_PRECIO = CompraPrevia._meta.get_field("precio").decimal_places
 MINIMO = Decimal("0.0001")
+# Las letras que caben en la columna de la unidad, que son las del nombre en el catálogo de
+# unidades. Comparado como en el catálogo (sin espacios ni puntos), uno más largo no es ninguno
+# de los que hay; y uno nuevo entra al catálogo como se escribió, así que escrito tampoco pasa.
+LARGO_DE_LA_UNIDAD = CompraPrevia._meta.get_field("unidad").max_length
+# Lo más largo que se escribe una unidad para compararla: los espacios y los puntos no cuentan en
+# su nombre, pero una celda trae hasta 32,767 caracteres.
+LARGO_DE_LA_UNIDAD_ESCRITA = 200
+# Lo que guarda la compra en unidad de Opus (cantidad × factor, a sus decimales) queda debajo.
+_EN_OPUS = CompraPrevia._meta.get_field("cantidad_en_opus")
+_TOPE_EN_OPUS = Decimal(10) ** (_EN_OPUS.max_digits - _EN_OPUS.decimal_places)
+# Los nombres de unidad que no están en el catálogo que puede traer un archivo. Cada uno se
+# compara con todos los del catálogo y con los nuevos de las filas anteriores, con la obra tomada:
+# con más, la columna «Unidad» trae otra cosa.
+UNIDADES_NUEVAS_POR_ARCHIVO = 200
+# Los parecidos que cita el rechazo de un nombre; de los demás dice cuántos son.
+PARECIDOS_QUE_SE_CITAN = 5
 # {llave de la fila, que en pantalla es también su campo: (cómo la nombran los mensajes, decimales)}
 _SU_NOMBRE_Y_SUS_DECIMALES = {
     "cantidad": ("la cantidad", DECIMALES_DE_LA_CANTIDAD),
@@ -102,6 +148,13 @@ class Catalogo:
     partidas: list[PartidaConNombre]  # en el orden de los presupuestos y del árbol
     _por_clave: dict[str, Insumo] = field(init=False, repr=False)
     _por_nombres: dict[tuple[str, str, str], PartidaConNombre] = field(init=False, repr=False)
+    # Los nombres de unidad de cada insumo ya normalizados (`unidades.normalizado`), por su pk: el
+    # de su unidad de Opus y los de sus unidades de compra. Se normalizan la primera vez que una
+    # fila nombra al insumo.
+    _de_opus: dict[int, str] = field(init=False, repr=False, default_factory=dict)
+    _de_compra: dict[int, dict[str, UnidadDeCompra]] = field(
+        init=False, repr=False, default_factory=dict
+    )
 
     def __post_init__(self):
         self._por_clave = {_llave(i.clave): i for i in self.insumos}
@@ -125,15 +178,29 @@ class Catalogo:
     def insumo(self, clave: str) -> Insumo | None:
         return self._por_clave.get(_llave(clave))
 
-    def unidad(self, insumo: Insumo, nombre: str) -> UnidadDeCompra | None:
-        """La unidad de compra que aplica a `insumo` y se llama `nombre` (como en el catálogo)."""
-        suyas = self.unidades.get(insumo.pk, [])
-        return next((u for u in suyas if unidades.mismo_nombre(u.nombre, nombre)), None)
+    def es_la_de_opus(self, insumo: Insumo, normalizado: str) -> bool:
+        """¿Es `normalizado` (el nombre de una unidad, ya normalizado) el de la de Opus del
+        insumo?"""
+        if insumo.pk not in self._de_opus:
+            self._de_opus[insumo.pk] = unidades.normalizado(insumo.unidad)
+        return self._de_opus[insumo.pk] == normalizado
+
+    def unidad(self, insumo: Insumo, normalizado: str) -> UnidadDeCompra | None:
+        """La unidad de compra que aplica a `insumo` y se llama así: `normalizado` es su nombre ya
+        normalizado, como lo compara el catálogo."""
+        if insumo.pk not in self._de_compra:
+            suyas = self.unidades.get(insumo.pk, [])
+            # La primera de cada nombre, como al buscarla en su lista.
+            self._de_compra[insumo.pk] = {
+                unidades.normalizado(u.nombre): u for u in reversed(suyas)
+            }
+        return self._de_compra[insumo.pk].get(normalizado)
 
     @cached_property
-    def nombres_de_unidad(self) -> list[str]:
-        """El catálogo de unidades (`unidades.catalogo`), una vez por carga."""
-        return unidades.catalogo()
+    def nombres_de_unidad(self) -> dict[str, str]:
+        """El catálogo de unidades, cada nombre por su normalizado (`unidades.por_normalizado`),
+        una vez por carga."""
+        return unidades.por_normalizado()
 
     def partida(self, presupuesto: str, lote: str, ruta: str) -> PartidaConNombre | None:
         return self._por_nombres.get((_llave(presupuesto), _llave(lote), _llave(ruta)))
@@ -180,12 +247,18 @@ def _con_nombre(presupuesto) -> list[PartidaConNombre]:
 # Carga del archivo y captura en pantalla.
 
 
+# Lo que dice la liga de un error que se resuelve en la página de unidades de su clave.
+_A_LAS_UNIDADES = "Abrir la página de unidades"
+
+
 @dataclass(frozen=True)
 class ErrorDeFila:
     fila: int | None  # None: del archivo completo
     mensaje: str
-    liga: str = ""  # la página donde se resuelve, si es otra: la de unidades de la clave
+    # La página donde se resuelve, si es otra: la de unidades de la clave o el catálogo de unidades.
+    liga: str = ""
     campo: str = ""  # en pantalla, el campo bajo el que se pinta (vacío: con los generales)
+    liga_dice: str = _A_LAS_UNIDADES  # el texto de la liga
 
     def __str__(self) -> str:
         return self.mensaje if self.fila is None else f"Fila {self.fila}: {self.mensaje}"
@@ -193,15 +266,17 @@ class ErrorDeFila:
 
 class _Errores:
     """Lo que tiene mal una fila (`numero`; None si se captura en pantalla), cada cosa con la
-    página donde se resuelve, si es otra (`liga`), y el campo de la pantalla al que toca, si es
-    uno (`campo`)."""
+    página donde se resuelve, si es otra (`liga`, con su texto si no es la de unidades:
+    `liga_dice`), y el campo de la pantalla al que toca, si es uno (`campo`)."""
 
     def __init__(self, numero: int | None):
         self.numero = numero
         self.de_la_fila: list[ErrorDeFila] = []
 
-    def anotar(self, mensaje: str, *, liga: str = "", campo: str = "") -> None:
-        self.de_la_fila.append(ErrorDeFila(self.numero, mensaje, liga, campo))
+    def anotar(
+        self, mensaje: str, *, liga: str = "", campo: str = "", liga_dice: str = _A_LAS_UNIDADES
+    ) -> None:
+        self.de_la_fila.append(ErrorDeFila(self.numero, mensaje, liga, campo, liga_dice))
 
     def __bool__(self) -> bool:
         return bool(self.de_la_fila)
@@ -242,41 +317,69 @@ class _Revisada:
 class _Nuevas:
     """Lo nuevo que trajeron las filas anteriores del archivo: las unidades que la clave aún no
     tiene, {(pk del insumo, nombre normalizado): (factor, fila)}, y los nombres que aún no están
-    en el catálogo de unidades, {nombre como lo escribió la primera: fila}."""
+    en el catálogo de unidades y entrarán a él, {nombre normalizado: como lo escribió la primera},
+    cada uno con su fila (`filas`, por el nombre escrito).
+
+    `desconocidos`: cada nombre normalizado que no está en el catálogo, entre o no (el que se
+    parece a otro se rechaza), con los nombres que se le parecen (`_Parecidos`). Son a lo más
+    `UNIDADES_NUEVAS_POR_ARCHIVO`; `de_mas` dice si ya se avisó que el archivo trae más."""
 
     unidades: dict[tuple[int, str], tuple[Decimal, int]] = field(default_factory=dict)
-    nombres: dict[str, int | None] = field(default_factory=dict)
+    nombres: dict[str, str] = field(default_factory=dict)
+    filas: dict[str, int | None] = field(default_factory=dict)
+    desconocidos: dict[str, "_Parecidos"] = field(default_factory=dict)
+    de_mas: bool = False
+
+
+@dataclass
+class _Parecidos:
+    """Los nombres que se parecen a uno que no está en el catálogo: los del catálogo y, de los
+    nuevos del archivo, los que ya se compararon con él, que son los primeros `comparados`. Cada
+    nombre se compara con otro una sola vez, salga en las filas que salga."""
+
+    nombres: list[str]
+    comparados: int = 0
 
 
 def ya_se_cargaron(obra) -> bool:
     return CompraPrevia.objects.filter(obra=obra).exists()
 
 
-@transaction.atomic
 def cargar(quien, obra, archivo) -> list[CompraPrevia]:
     """Carga las compras previas del archivo, todas o ninguna. Se hace una vez por obra: después
-    se corrigen en pantalla. `ArchivoConErrores` si algo está mal (o si ya se cargaron)."""
-    Obra.objects.select_for_update(of=("self",)).get(pk=obra.pk)
-    if ya_se_cargaron(obra):
-        mensaje = "Las compras previas de la obra ya se cargaron: corrígelas en pantalla."
-        raise ArchivoConErrores([ErrorDeFila(None, mensaje)])
+    se corrigen en pantalla. `ArchivoConErrores` si algo está mal (o si ya se cargaron).
+
+    El archivo se lee antes de bloquear la obra, para que lo demás que la bloquea no espere a que
+    termine de leerse, y en su turno (`archivos.turno`: `Ocupado` si no le toca). Con la obra
+    bloqueada se vuelve a preguntar si ya se cargaron: otra carga pudo terminar mientras tanto."""
+    _exigir_que_no_se_hayan_cargado(obra)
     try:
-        filas = libro_de_previas.leer(archivo)
+        with turno.de_uno_en_uno():
+            filas = libro_de_previas.leer(archivo)
     except libro_de_previas.LibroIlegible as error:
         raise ArchivoConErrores([ErrorDeFila(None, str(error))]) from None
     if not filas:
         raise ArchivoConErrores([ErrorDeFila(None, "El archivo no trae compras previas.")])
-    catalogo = Catalogo.de(obra)
-    nuevas = _Nuevas()
-    revisadas, errores = [], []
-    for numero, fila in filas:
-        revisada, de_la_fila = _revisar(obra, catalogo, fila, nuevas, numero)
-        errores += de_la_fila.de_la_fila
-        revisadas.append((numero, revisada))
-    if errores:
-        raise ArchivoConErrores(errores)
-    alta = _Alta(quien)
-    return [_guardar(alta, obra, r, CompraPrevia(fila=numero)) for numero, r in revisadas]
+    with transaction.atomic():
+        # Como está ahora: su fecha de corte pudo cambiar mientras se leía el archivo.
+        obra = Obra.objects.select_for_update(of=("self",)).get(pk=obra.pk)
+        _exigir_que_no_se_hayan_cargado(obra)
+        catalogo = Catalogo.de(obra)
+        nuevas = _Nuevas()
+        revisadas, errores = [], []
+        for numero, fila in filas:
+            revisada, de_la_fila = _revisar(obra, catalogo, fila, nuevas, numero)
+            errores += de_la_fila.de_la_fila
+            revisadas.append((numero, revisada))
+        if errores:
+            raise ArchivoConErrores(errores)
+        return _guardar_juntas(quien, obra, revisadas)
+
+
+def _exigir_que_no_se_hayan_cargado(obra) -> None:
+    if ya_se_cargaron(obra):
+        mensaje = "Las compras previas de la obra ya se cargaron: corrígelas en pantalla."
+        raise ArchivoConErrores([ErrorDeFila(None, mensaje)])
 
 
 @transaction.atomic
@@ -302,13 +405,24 @@ def guardar(
     de este module.
 
     `token`: el de la captura nueva (`formulario_de_la_nueva`), que se aparta en el registro
-    común como lo primero, porque no hay documento que bloquear. Si ese formulario ya lo apartó,
-    lanza `doble_envio.YaSeEnvio` sin guardar nada, y si lo apartó otro, `doble_envio.Caduco`.
+    común como lo primero, antes de tomar la obra, porque no hay documento que bloquear. Si ese
+    formulario ya lo apartó, lanza `doble_envio.YaSeEnvio` sin guardar nada, y si lo apartó
+    otro, `doble_envio.Caduco`.
     Un rechazo deshace lo apartado. No anota nada: el segundo envío lleva a la lista de la obra.
-    Sin token no aparta nada. Corregir escribe sobre la misma compra y no lleva token."""
+    Sin token no aparta nada. Corregir escribe sobre la misma compra y no lleva token: queda en el
+    historial de cambios con lo que decía antes, y si alguien ya la quitó, `CompraRechazada`."""
     if token is not None and compra is not None:
         raise ValueError("Corregir una compra previa no lleva token: es el de la captura nueva.")
     doble_envio.apartar(token, formulario_de_la_nueva(obra), quien)
+    tomada = _tomar(compra) if compra else None
+    if compra and tomada is None:
+        mensaje = "La compra previa ya no existe: alguien la quitó."
+        raise CompraRechazada([ErrorDeFila(None, mensaje)])
+    if compra is None:
+        # Como está ahora: su fecha de corte pudo cambiar desde que se abrió la pantalla. Antes que
+        # los proveedores y las unidades que dé de alta, como la carga.
+        obra = Obra.objects.select_for_update(no_key=True, of=("self",)).get(pk=obra.pk)
+    antes = _datos(tomada) if tomada else {}
     conservable = compra.partida if compra else None
     pedida = datos.get("unidad_de_compra")
     con_su_unidad = compra if compra and pedida and pedida == compra.unidad_de_compra_id else None
@@ -317,7 +431,16 @@ def guardar(
     )
     if errores:
         raise CompraRechazada(errores.de_la_fila)
-    return _guardar(_Alta(quien), obra, revisada, compra or CompraPrevia())
+    guardada = _guardar(_Alta(quien), obra, revisada, compra or CompraPrevia())
+    if tomada:
+        historial.registrar_cambio(
+            quien,
+            f"Corrigió {_nombrada(tomada)}",
+            antes,
+            _datos(guardada),
+            detalle=_de_cual(tomada),
+        )
+    return guardada
 
 
 def formulario_de_la_nueva(obra) -> doble_envio.Formulario:
@@ -336,8 +459,56 @@ def insumo_por_clave(catalogo: Catalogo, clave: str) -> Insumo:
     return insumo
 
 
+@transaction.atomic
 def quitar(quien, compra: CompraPrevia) -> None:
-    compra.delete()
+    """Borra la compra previa, con su renglón en el historial de cambios. Si alguien ya la quitó,
+    no hace nada."""
+    tomada = _tomar(compra)
+    if tomada is None:
+        return
+    historial.registrar(
+        quien,
+        f"Quitó {_nombrada(tomada)}: {exacta(tomada.cantidad)} {tomada.unidad} del "
+        f"{escrita(tomada.fecha)}.",
+        detalle={**_de_cual(tomada), "antes": historial.en_el_detalle(_datos(tomada))},
+    )
+    tomada.delete()
+
+
+def _tomar(compra: CompraPrevia) -> CompraPrevia | None:
+    """La compra como está ahora, con solo su fila tomada (ADR 0010); None si ya no existe."""
+    consulta = CompraPrevia.objects.select_for_update(no_key=True, of=("self",))
+    return consulta.filter(pk=compra.pk).first()
+
+
+def _nombrada(compra: CompraPrevia) -> str:
+    return f"la compra previa de {_insumo_con_su_clave(compra.insumo)} en {compra.obra}"
+
+
+def _de_cual(compra: CompraPrevia) -> dict:
+    """De qué compra es el renglón del historial, en su detalle."""
+    return {"compra_previa": compra.pk, "obra": compra.obra_id, "insumo": compra.insumo.clave}
+
+
+def _insumo_con_su_clave(insumo: Insumo) -> str:
+    return f"{insumo.descripcion} ({insumo.clave})"
+
+
+def _datos(compra: CompraPrevia) -> dict[str, Dato]:
+    """Lo que dice la compra, para su renglón del historial."""
+    partida = compra.partida
+    donde = f"{partida.presupuesto} · {partida.en(compra.lote)}" if partida else A_NIVEL_OBRA
+    return {
+        "insumo": Dato("insumo", _insumo_con_su_clave(compra.insumo)),
+        "cantidad": Dato("cantidad", compra.cantidad),
+        "unidad": Dato("unidad", compra.unidad),
+        "factor": Dato("factor", compra.factor),
+        "precio": Dato("precio", compra.precio, es_monto=True),
+        "fecha": Dato("fecha", compra.fecha),
+        "proveedor": Dato("proveedor", compra.proveedor.nombre if compra.proveedor else ""),
+        "referencia": Dato("referencia", compra.referencia),
+        "partida": Dato("partida", donde, pk=compra.partida_id),
+    }
 
 
 def con_sin_partida(obra, insumos) -> set[int]:
@@ -440,14 +611,36 @@ def precio_por_insumo(obra) -> dict[int, Decimal]:
 
 
 class _Alta:
-    """Da de alta (una sola vez por nombre) los proveedores y las unidades nuevas al guardar."""
+    """Da de alta (una sola vez por nombre) los proveedores y las unidades nuevas al guardar: los
+    de una compra, cuando le toca; los de un archivo, todos de una vez antes de la primera
+    (`de_una_vez`)."""
 
     def __init__(self, quien):
         self.quien = quien
         self._unidades: dict[tuple[int, str], UnidadDeCompra] = {}
+        self._proveedores: dict[str, object] = {}
+
+    def de_una_vez(self, revisadas: list[_Revisada]) -> None:
+        """Da de alta juntos los proveedores y las unidades nuevas de las filas de un archivo,
+        en su orden (`proveedores.obtener_o_dar_de_alta_varios`, `unidades.definir_varias`):
+        queda lo que dejaría darlos de alta fila por fila, y después `proveedor` y `unidad` ya
+        no le piden nada a la base."""
+        nombres = [r.proveedor for r in revisadas if r.proveedor]
+        self._proveedores = proveedores.obtener_o_dar_de_alta_varios(self.quien, nombres)
+        nuevas = {}
+        for r in revisadas:
+            if _es_nueva_para_su_clave(r):
+                llave = (r.insumo.pk, unidades.normalizado(r.unidad))
+                nuevas.setdefault(llave, (r.insumo, r.unidad, r.factor))
+        dadas = unidades.definir_varias(self.quien, nuevas.values())
+        self._unidades = dict(zip(nuevas, dadas, strict=True))
 
     def proveedor(self, nombre: str):
-        return proveedores.obtener_o_dar_de_alta(self.quien, nombre) if nombre else None
+        if not nombre:
+            return None
+        if nombre not in self._proveedores:
+            self._proveedores[nombre] = proveedores.obtener_o_dar_de_alta(self.quien, nombre)
+        return self._proveedores[nombre]
 
     def unidad(self, insumo: Insumo, nombre: str, factor: Decimal) -> UnidadDeCompra:
         llave = (insumo.pk, unidades.normalizado(nombre))
@@ -457,8 +650,42 @@ class _Alta:
 
 
 def _guardar(alta: _Alta, obra, r: _Revisada, compra: CompraPrevia) -> CompraPrevia:
+    _poner(alta, obra, r, compra)
+    compra.save()
+    unidades.anotar(r.insumo, TipoDeDocumento.COMPRA_PREVIA, compra.unidad_de_compra)
+    return compra
+
+
+def _guardar_juntas(quien, obra, revisadas: list[tuple[int, _Revisada]]) -> list[CompraPrevia]:
+    """Guarda las compras de un archivo ya revisado, cada una con su fila, y da de alta sus
+    proveedores y sus unidades nuevas. A la base le pide lo mismo sean las compras, los
+    proveedores y las unidades que sean, salvo una tanda más por cada mil que se guardan
+    (`_POR_TANDA` y las de `proveedores` y `unidades`): la obra está tomada mientras tanto.
+    Queda lo que dejaría `_guardar` con cada una, en su orden."""
+    alta = _Alta(quien)
+    alta.de_una_vez([revisada for _, revisada in revisadas])
+    compras = []
+    for numero, revisada in revisadas:
+        compra = CompraPrevia(fila=numero)
+        _poner(alta, obra, revisada, compra)
+        compra.poner_en_opus()
+        compras.append(compra)
+    CompraPrevia.objects.bulk_create(compras, batch_size=_POR_TANDA)
+    unidades.anotar_varias(
+        TipoDeDocumento.COMPRA_PREVIA, [(c.insumo, c.unidad_de_compra) for c in compras]
+    )
+    return compras
+
+
+# Las compras que van en cada consulta al guardarlas juntas.
+_POR_TANDA = 1000
+
+
+def _poner(alta: _Alta, obra, r: _Revisada, compra: CompraPrevia) -> None:
+    """Le pone a `compra` lo que dice la fila revisada, sin guardarla; da de alta el proveedor y
+    la unidad nuevos."""
     de_compra = r.unidad_de_compra
-    if de_compra is None and not unidades.mismo_nombre(r.unidad, r.insumo.unidad):
+    if _es_nueva_para_su_clave(r):
         de_compra = alta.unidad(r.insumo, r.unidad, r.factor)
     compra.obra = obra
     compra.insumo = r.insumo
@@ -479,9 +706,12 @@ def _guardar(alta: _Alta, obra, r: _Revisada, compra: CompraPrevia) -> CompraPre
     compra.partida = r.partida
     if compra.pk is None:
         compra.capturada_por = alta.quien
-    compra.save()
-    unidades.anotar(r.insumo, TipoDeDocumento.COMPRA_PREVIA, de_compra)
-    return compra
+
+
+def _es_nueva_para_su_clave(r: _Revisada) -> bool:
+    """¿Va la fila revisada en una unidad que su clave aún no tiene? Ni la de Opus ni una de
+    compra que ya le aplica: se da de alta al guardar."""
+    return r.unidad_de_compra is None and not unidades.mismo_nombre(r.unidad, r.insumo.unidad)
 
 
 def _revisar(
@@ -507,6 +737,10 @@ def _revisar(
         unidad, factor, de_compra = en.nombre, en.factor, con_su_unidad.unidad_de_compra
     else:
         unidad, factor, de_compra = _unidad(catalogo, insumo, fila, nuevas, numero, errores)
+    if cantidad is not None and factor is not None:
+        en_opus = unidades.Cantidad(cantidad, unidades.Unidad(unidad, factor)).en_opus
+        if en_opus >= _TOPE_EN_OPUS:  # cada una cabe, pero no lo que son en unidad de Opus
+            errores.anotar("La cantidad es demasiado grande.", campo="cantidad")
     precio = _cantidad_o_precio(fila, "precio", errores)
     fecha = _fecha(obra, fila.get("fecha"), errores)
     proveedor = _texto(fila.get("proveedor"))
@@ -531,9 +765,13 @@ def _insumo(catalogo: Catalogo, valor, errores: _Errores) -> Insumo | None:
         return None
     insumo = catalogo.insumo(clave)
     if insumo is None and _llave(clave) in catalogo.otras_claves:
-        errores.anotar(f"«{clave}» no es un insumo que se compre (mano de obra o en porcentaje).")
+        errores.anotar(
+            f"«{_citado(clave)}» no es un insumo que se compre (mano de obra o en porcentaje)."
+        )
     elif insumo is None:
-        errores.anotar(f"La clave «{clave}» no existe en los presupuestos vigentes de la obra.")
+        errores.anotar(
+            f"La clave «{_citado(clave)}» no existe en los presupuestos vigentes de la obra."
+        )
     return insumo
 
 
@@ -550,15 +788,26 @@ def _unidad(catalogo: Catalogo, insumo, fila: dict, nuevas: _Nuevas, numero, err
     if not nombre:
         errores.anotar("Falta la unidad.")
         return nombre, None, None
+    # Antes de compararla, y el nombre se normaliza una sola vez por fila: los conocidos ya lo
+    # están (`Catalogo`, `_Nuevas`).
+    se_compara = len(nombre) <= LARGO_DE_LA_UNIDAD_ESCRITA
+    normalizado = unidades.normalizado(nombre) if se_compara else None
+    if normalizado is None or len(normalizado) > LARGO_DE_LA_UNIDAD:
+        errores.anotar(_muy_larga(nombre))
+        return nombre, None, None
+    de_opus = insumo is not None and catalogo.es_la_de_opus(insumo, normalizado)
+    if not normalizado and not de_opus:  # de puros puntos: no queda nombre que comparar
+        errores.anotar("Falta la unidad.")
+        return nombre, None, None
     if insumo is None:
         return nombre, None, None
-    if unidades.mismo_nombre(nombre, insumo.unidad):
+    if de_opus:
         if factor is not None and factor != 1:
             errores.anotar(
                 f"«{insumo.unidad}» es la unidad de Opus de {insumo.clave}: su factor es 1."
             )
         return insumo.unidad, Decimal(1), None
-    existente = catalogo.unidad(insumo, nombre)
+    existente = catalogo.unidad(insumo, normalizado)
     if existente is not None:
         if factor is not None and factor != existente.factor:
             mensaje = (
@@ -568,20 +817,26 @@ def _unidad(catalogo: Catalogo, insumo, fila: dict, nuevas: _Nuevas, numero, err
             )
             errores.anotar(mensaje, liga=_unidades_de(insumo))
         return existente.nombre, existente.factor, existente
-    llave = (insumo.pk, unidades.normalizado(nombre))
+    llave = (insumo.pk, normalizado)
     anterior = nuevas.unidades.get(llave)
     if anterior is None:
-        conocidos = [*catalogo.nombres_de_unidad, *nuevas.nombres]
-        if parecidos := unidades.parecidos(nombre, entre=conocidos):
-            mensaje = _se_parece(nombre, parecidos, nuevas.nombres, insumo)
-            errores.anotar(mensaje, liga=_unidades_de(insumo))
-            return nombre, None, None
-        if not any(unidades.mismo_nombre(n, nombre) for n in conocidos):
-            nuevas.nombres[nombre] = numero
+        if normalizado not in catalogo.nombres_de_unidad and normalizado not in nuevas.nombres:
+            if len(nombre) > LARGO_DE_LA_UNIDAD:  # entraría al catálogo como se escribió
+                errores.anotar(_muy_larga(nombre))
+                return nombre, None, None
+            parecidos = _parecidos(catalogo, nuevas, normalizado, errores)
+            if parecidos is None:  # ya no cabe en el archivo: no se comparó
+                return nombre, None, None
+            if parecidos:
+                mensaje = _se_parece(nombre, parecidos, nuevas.filas, insumo)
+                errores.anotar(mensaje, liga=_unidades_de(insumo))
+                return nombre, None, None
+            nuevas.nombres[normalizado] = nombre
+            nuevas.filas[nombre] = numero
         if factor is None:
             errores.anotar(
-                f"«{nombre}» es una unidad nueva para {insumo.clave}: falta su factor a "
-                f"{insumo.unidad}."
+                f"«{_citado(nombre)}» es una unidad nueva para {insumo.clave}: falta su factor "
+                f"a {insumo.unidad}."
             )
             return nombre, None, None
         nuevas.unidades[llave] = (factor, numero)
@@ -589,21 +844,59 @@ def _unidad(catalogo: Catalogo, insumo, fila: dict, nuevas: _Nuevas, numero, err
         factor = anterior[0]
     elif factor != anterior[0]:
         errores.anotar(
-            f"La unidad «{nombre}» de {insumo.clave} viene con factor {exacta(anterior[0])} en la "
-            f"fila {anterior[1]}."
+            f"La unidad «{_citado(nombre)}» de {insumo.clave} viene con factor "
+            f"{exacta(anterior[0])} en la fila {anterior[1]}."
         )
     return nombre, factor, None
 
 
+def _muy_larga(nombre: str) -> str:
+    return f"La unidad «{_citado(nombre)}» es muy larga (más de {LARGO_DE_LA_UNIDAD} letras)."
+
+
+def _parecidos(catalogo: Catalogo, nuevas: _Nuevas, normalizado: str, errores) -> list[str] | None:
+    """Los nombres que se parecen a este, que no está en el catálogo ni entre los nuevos del
+    archivo: los del catálogo y luego los nuevos, en su orden. None si es uno más de los
+    `UNIDADES_NUEVAS_POR_ARCHIVO` que caben en el archivo: al primero que no cabe se le dice, con
+    la liga al catálogo de unidades, donde se agregan antes si de verdad son nuevas (la carga se
+    hace una sola vez: el archivo no se parte en dos); a los siguientes ya no, y ninguno se
+    compara."""
+    suyos = nuevas.desconocidos.get(normalizado)
+    if suyos is None:
+        if len(nuevas.desconocidos) >= UNIDADES_NUEVAS_POR_ARCHIVO:
+            if not nuevas.de_mas:
+                nuevas.de_mas = True
+                errores.anotar(
+                    f"El archivo trae más de {UNIDADES_NUEVAS_POR_ARCHIVO} unidades que no están "
+                    "en el catálogo de unidades: revisa la columna «Unidad» o, si son unidades "
+                    "nuevas, agrégalas antes en el catálogo de unidades. De aquí en adelante no "
+                    "se revisaron las unidades nuevas.",
+                    liga=reverse("almacen:catalogo"),
+                    liga_dice="Abrir el catálogo de unidades",
+                )
+            return None
+        del_catalogo = unidades.parecidos_entre(normalizado, catalogo.nombres_de_unidad)
+        suyos = nuevas.desconocidos[normalizado] = _Parecidos(del_catalogo)
+    sin_comparar = dict(islice(nuevas.nombres.items(), suyos.comparados, None))
+    suyos.nombres += unidades.parecidos_entre(normalizado, sin_comparar)
+    suyos.comparados = len(nuevas.nombres)
+    return suyos.nombres
+
+
 def _se_parece(nombre: str, parecidos: list[str], del_archivo: dict, insumo) -> str:
-    """El rechazo de un nombre que se parece a otros; los de filas anteriores, con su fila."""
-    cuales = " y ".join(
-        f"«{n}»" + (f" (fila {del_archivo[n]})" if n in del_archivo else "") for n in parecidos
-    )
+    """El rechazo de un nombre que se parece a otros; los de filas anteriores, con su fila. Cita
+    los primeros `PARECIDOS_QUE_SE_CITAN` y dice cuántos más son."""
+    citados = [
+        f"«{_citado(n)}»" + (f" (fila {del_archivo[n]})" if n in del_archivo else "")
+        for n in parecidos[:PARECIDOS_QUE_SE_CITAN]
+    ]
+    if len(parecidos) > PARECIDOS_QUE_SE_CITAN:
+        citados.append(f"{len(parecidos) - PARECIDOS_QUE_SE_CITAN} más")
+    cuales = " y ".join(citados)
     usa = "ese nombre" if len(parecidos) == 1 else "uno de esos nombres"
     mensaje = (
-        f"«{nombre}» se parece a {cuales}: usa {usa} o, si es otra unidad, dala de alta antes en "
-        f"la página de unidades de {insumo.clave}."
+        f"«{_citado(nombre)}» se parece a {cuales}: usa {usa} o, si es otra unidad, dala de alta "
+        f"antes en la página de unidades de {insumo.clave}."
     )
     return mensaje
 
@@ -631,8 +924,10 @@ def _partida(
         return None
     encontrada = catalogo.partida(presupuesto, lote, ruta)
     if encontrada is None:
-        donde = f"«{presupuesto}»" + (f", lote «{lote}»" if lote else "")
-        errores.anotar(f"No hay partida de control «{ruta}» en {donde} (ver la hoja Partidas).")
+        donde = f"«{_citado(presupuesto)}»" + (f", lote «{_citado(lote)}»" if lote else "")
+        errores.anotar(
+            f"No hay partida de control «{_citado(ruta)}» en {donde} (ver la hoja Partidas)."
+        )
         return None
     return encontrada.partida
 
@@ -643,7 +938,7 @@ def _fecha(obra, valor, errores: _Errores) -> datetime.date | None:
         return None
     fecha = _como_fecha(valor)
     if fecha is None:
-        errores.anotar(f"La fecha «{_texto(valor)}» no es válida (usa año-mes-día).")
+        errores.anotar(f"La fecha «{_citado(_texto(valor))}» no es válida (usa año-mes-día).")
     elif fecha >= obra.fecha_de_corte:
         errores.anotar(
             f"La fecha {fecha:%Y-%m-%d} no es anterior a la fecha de corte de la obra "
@@ -711,7 +1006,7 @@ def _numero(
         if not numero.is_finite():
             raise InvalidOperation
     except InvalidOperation:
-        rechazar(f"{con_mayuscula} «{_texto(valor)}» no es un número.")
+        rechazar(f"{con_mayuscula} «{_citado(_texto(valor))}» no es un número.")
         return None
     if numero <= 0:
         rechazar(f"{con_mayuscula} debe ser mayor que cero.")
@@ -732,6 +1027,18 @@ def _texto(valor) -> str:
     if isinstance(valor, float) and valor.is_integer():
         valor = int(valor)
     return " ".join(str(valor).split())
+
+
+def _citado(texto: str) -> str:
+    """`texto` como se cita en un error: su principio, hasta `_LARGO_DE_LA_CITA`, y «…» si se
+    recortó. Una celda trae hasta 32,767 caracteres y el mismo texto puede venir en miles de
+    filas, cada una con su error."""
+    if len(texto) <= _LARGO_DE_LA_CITA:
+        return texto
+    return f"{texto[:_LARGO_DE_LA_CITA]}…"
+
+
+_LARGO_DE_LA_CITA = 100
 
 
 def _tiene_algo(valor) -> bool:
