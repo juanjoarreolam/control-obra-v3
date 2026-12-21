@@ -577,13 +577,24 @@ lote, sin separar por requisición (spec #745).
 Contabilidad (o quien tenga «Registrar pagos» en la obra) registra los **pagos** de un pedido
 emitido en su página de pagos (`compras:pagos_del_pedido`, ligada desde el pedido y desde
 **Pagos**, de General; `compras.pagos`): fecha (hoy o antes), monto con IVA, referencia y,
-opcional, el folio de la factura. Se paga en parcialidades y antes de recibir, sin pasarse del
-saldo; sin validación de CFDI.
+opcional, el folio de la factura. Se paga en parcialidades y antes de recibir, sin pasarse de lo
+que se puede pagar ya; sin validación de CFDI.
 
 - El **saldo por pagar** no se guarda: es lo por pagar del pedido (`compras.por_pagar`): lo que
   cobran sus facturas más lo por facturar, menos lo pagado. Si ya se había pagado más, el saldo
   queda **a favor**. De lo por facturar, cada factura resta lo que consume del pedido: su importe
   con IVA o, si es más, su total más lo retenido.
+- **Lo facturado de más** (`compras.facturado_de_mas`): si lo facturado del pedido rebasa el umbral
+  de hoy de su obra y lo que sigue pedido, lo que sus facturas cobran por encima de lo pedido
+  espera a quien autoriza pedidos en la obra, sin ser quien creó el pedido ni quien ligó sus
+  facturas (dirección sí). Lo pedido se paga; el saldo se sigue viendo completo, y la página de
+  pagos dice, bajo él, cuánto se puede pagar ya y cuánto espera autorización. Lo que se puede
+  pagar ya es el tope del pago y lo que se propone; si es cero, el formulario abre sin monto y lo
+  dice. El pedido lleva la sección «Facturado de más por autorizar» con las facturas que esperan
+  (los montos, solo a quien ve costos) y el botón «Autorizar lo facturado de más» a quien puede;
+  sale también en sus pendientes, y al ligar lo que deja algo en espera les llega un aviso sin
+  montos. Al autorizar, cada factura guarda su parte de más de ese momento: lo que llegue después
+  vuelve a esperar, y desligarla lo borra. No hay rechazo: la salida es desligar la factura.
 - Los pagos de un pedido los ven quienes tienen «Ver pagos» o «Registrar pagos» en la obra; los
   montos, solo quien puede ver costos. Su miga vuelve a **Pagos** con la obra elegida, solo a quien
   abre Pagos ahí: `compras` no conoce esa app, así que la vista le pide la liga a
@@ -1154,7 +1165,8 @@ el del contrato.
   sale solo a quien lo abre en la obra (`compras.pagos.liga_a_pagos`).
 - **Lo por pagar** de la bandeja es uno por obra con pedidos, estimaciones y anticipos con saldo,
   y su suma, para quien registra pagos y además ve costos en la obra; lleva a Pagos con esa obra
-  elegida.
+  elegida. De un pedido cuenta solo lo que se puede pagar ya: el que espera completo la
+  autorización de lo facturado de más no sale ahí.
 - **Por pagar a contratistas** (**General → Por pagar a contratistas**) es el PDF de una semana de
   lunes a domingo, la misma para todas las obras, que se le manda a recursos humanos: por obra, las
   estimaciones autorizadas en la semana (hora de Ciudad de México) que siguen con saldo y, aparte,
@@ -1171,6 +1183,10 @@ el del contrato.
 usuario tiene «Ver pagos» o «Registrar pagos» y además ve costos, con los filtros de empresa y de
 obra: cada factura con saldo y lo por facturar de cada pedido, cada estimación de subcontrato
 autorizada con saldo y cada anticipo al contratista que cuenta con saldo, y aparte lo a favor.
+Los renglones de un pedido con facturado de más en espera conservan su lugar, su color, sus fechas
+y su saldo, llevan la marca «Del pedido, $Y espera autorización» y proponen lo que se puede pagar
+ya; el filtro de empresa sigue ofreciendo la empresa aunque todo su saldo espere. El reporte y el
+pasivo al cierre de un día muestran todo lo que se debía.
 
 - **Días de crédito.** Los de un pedido se fijan al crearlo: los menores de las cotizaciones de
   sus renglones, o cero (de contado) si un renglón es de contado, no tiene cotización o la suya no

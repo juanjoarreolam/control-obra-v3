@@ -10,6 +10,8 @@ Qué espera a quién (la acción que lo pide; casi todos son de la obra de su re
 que no es de ninguna obra lo dice):
 
 - Pedido por autorizar: `AUTORIZAR_PEDIDOS`, salvo el que creó (dirección sí).
+- Facturado de más por autorizar, uno por pedido (`compras.facturado_de_mas`): `AUTORIZAR_PEDIDOS`,
+  salvo el pedido que creó o cuyas facturas que cuentan ligó (dirección sí).
 - Pedido por recibir (emitido): `EDITAR_ALMACEN`.
 - Traspaso por recibir (en tránsito): `EDITAR_ALMACEN` en el destino.
 - Ajuste suelto o conteo físico por autorizar: `AUTORIZAR_AJUSTES`, salvo lo que solicitó o
@@ -20,8 +22,9 @@ que no es de ninguna obra lo dice):
 - El conteo físico (o inventario inicial) que abrió y sigue en captura, si aún edita la familia
   de su clase (`almacen.acceso.conteos_que_captura`).
 - Lo por pagar de la obra, uno por obra: `REGISTRAR_PAGOS` y además `VER_COSTOS`, como Pagos
-  (spec #35). Los pedidos emitidos o cerrados con algo por pagar (`compras.por_pagar`: lo que
-  cobran sus facturas más lo por facturar, menos lo pagado; lo que otro tiene a favor no lo baja),
+  (spec #35). Los pedidos emitidos o cerrados con algo que se puede pagar ya (`compras.por_pagar`:
+  lo que cobran sus facturas más lo por facturar, menos lo pagado y menos lo facturado de más que
+  espera autorización; lo que otro tiene a favor no lo baja),
   las estimaciones de subcontrato autorizadas con saldo y los anticipos con saldo de los contratos
   con contratistas autorizados (`subcontratos.pagos`). Liga a Pagos con la obra elegida
   (`pagos.acceso.de_la_obra`).
@@ -93,7 +96,7 @@ from almacen.models import (
     Traspaso,
     UnidadDeCompra,
 )
-from compras import por_pagar, proveedores, recepciones
+from compras import facturado_de_mas, por_pagar, proveedores, recepciones
 from compras.acceso import SUBEN_FACTURAS
 from compras.insumo_del_pedido import CARGADO_PARA_CONTAR, insumos_para_contar
 from compras.models import (
@@ -270,6 +273,55 @@ def _armar_pedidos_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
                 hecho=None,
                 total=None,
                 desde=pedido.creado_en,
+            )
+        )
+    return pendientes
+
+
+# Lo facturado de más por autorizar.
+
+
+def _facturado_de_mas_por_autorizar(quien: _Quien, obra) -> QuerySet[Pedido]:
+    """Los pedidos con facturado de más que espera autorización (`compras.facturado_de_mas`), en
+    las obras donde `quien` autoriza pedidos, sin los que creó o cuyas facturas que cuentan ligó
+    (dirección sí): la base marca a los candidatos y la lectura decide
+    (`compras.por_pagar.de_los_que_esperan`)."""
+    consulta = _en(quien.donde_puede(Accion.AUTORIZAR_PEDIDOS, Pedido.objects.all()), obra)
+    lecturas = por_pagar.de_los_que_esperan(consulta.select_related("obra"))
+    suyos = [
+        pk
+        for pk, lectura in lecturas.items()
+        if facturado_de_mas.puede_autorizar(quien.usuario, lectura.pedido, lectura)
+    ]
+    return Pedido.objects.filter(pk__in=suyos)
+
+
+def _armar_facturado_de_mas(consulta, quien: _Quien) -> list[Pendiente]:
+    """Uno por pedido: las facturas que esperan y, a quien ve costos, cuánto espera."""
+    pendientes = []
+    pedidos = consulta.select_related("obra", "proveedor", "empresa")
+    for lectura in por_pagar.de_los_que_esperan(pedidos).values():
+        pedido, esperan = lectura.pedido, lectura.esperan
+        ve_costos = quien.ve_costos(pedido.obra_id)
+        ultima = max(esperan, key=lambda d: d.factura.decidida_en or pedido.creado_en).factura
+        pendientes.append(
+            Pendiente(
+                obra=pedido.obra,
+                folio=_folio_del_pedido(pedido),
+                que="Facturado de más por autorizar",
+                titulo=pedido.proveedor.nombre,
+                detalle=_lista([f"Factura {d.factura.folio_mostrado}" for d in esperan]),
+                cifra=pesos(lectura.en_espera) if ve_costos else str(len(esperan)),
+                unidad="" if ve_costos else _de(len(esperan), "factura", "facturas"),
+                url=reverse("compras:pedido", args=[pedido.pk]),
+                accion="Autorizar",
+                firmas=(
+                    Firma("Ligó", _nombre(ultima.decidida_por), ultima.decidida_en, False),
+                    _falta("Autoriza"),
+                ),
+                hecho=None,
+                total=None,
+                desde=min(d.factura.decidida_en or pedido.creado_en for d in esperan),
             )
         )
     return pendientes
@@ -658,12 +710,14 @@ def _armar_conteos_en_captura(consulta, quien: _Quien) -> list[Pendiente]:
 
 def _obras_con_saldo(quien: _Quien, obra) -> QuerySet[Obra]:
     """Las obras donde `quien` registra pagos y ve costos con algún documento con saldo: un pedido
-    con algo por pagar (`compras.por_pagar.con_saldo`, que lo decide en la base salvo al pedido
-    cuyo saldo depende de sus egresos, y a ese lo lee), una estimación o un anticipo con saldo."""
+    con algo que se puede pagar ya (`compras.por_pagar.con_algo_pagable`: con saldo, que lo decide
+    en la base salvo al pedido cuyo saldo depende de sus egresos, y a ese lo lee, y sin el que
+    espera completo la autorización de lo facturado de más), una estimación o un anticipo con
+    saldo."""
     en_la_obra = OuterRef("pk")
     sus_pedidos = _en(quien.donde_puede(Accion.REGISTRAR_PAGOS, Pedido.objects.all()), obra)
     con_saldo = Obra.objects.filter(
-        Exists(por_pagar.con_saldo(sus_pedidos).filter(obra=en_la_obra))
+        Exists(por_pagar.con_algo_pagable(sus_pedidos).filter(obra=en_la_obra))
         | Exists(pagos_de_contratos.estimaciones_por_pagar().filter(contrato__obra=en_la_obra))
         | Exists(pagos_de_contratos.anticipos_por_pagar().filter(obra=en_la_obra))
     )
@@ -692,10 +746,13 @@ def _armar_por_pagar(consulta, quien: _Quien) -> list[Pendiente]:
     )
     for lectura in por_pagar.de_los_que_deben(de_las_obras).values():
         pedido = lectura.pedido
+        # Solo lo que se puede pagar ya: lo facturado de más que espera autorización no cuenta.
+        if lectura.pagable <= 0:
+            continue
         pedidos[pedido.obra_id].append(
             _PorPagar(
                 pedido.proveedor.nombre,
-                lectura.por_pagar,
+                lectura.pagable,
                 pedido.emitido_en or pedido.creado_en,
             )
         )
@@ -1060,6 +1117,7 @@ def _pagina_de_unidades(insumo_pk: int, unidad: UnidadDeCompra) -> str:
 
 _FUENTES = (
     _Fuente(_pedidos_por_autorizar, _armar_pedidos_por_autorizar),
+    _Fuente(_facturado_de_mas_por_autorizar, _armar_facturado_de_mas),
     _Fuente(_pedidos_por_recibir, _armar_pedidos_por_recibir),
     _Fuente(_traspasos_por_recibir, _armar_traspasos_por_recibir),
     _Fuente(_ajustes_por_autorizar, _armar_ajustes_por_autorizar),

@@ -64,8 +64,9 @@ def cuadre_de_los_pedidos(request, obra_pk):
 
 
 def pagos_del_pedido(request, pk):
-    """Lo pagado y el saldo por pagar del pedido, y el registro de un pago nuevo, que propone su
-    por pagar (`pagos.monto_propuesto`) a quien ve costos.
+    """Lo pagado y el saldo por pagar del pedido, con lo que se puede pagar ya y lo que espera
+    autorización (lo facturado de más, `compras.facturado_de_mas`), y el registro de un pago nuevo,
+    que propone lo que se puede pagar ya (`pagos.monto_propuesto`) a quien ve costos.
 
     Al llegar un envío, después del permiso y antes que nada más (el estado del pedido, el
     formulario, su saldo por pagar), pregunta si su formulario ya se envió; si sí, lo dice y
@@ -82,10 +83,12 @@ def pagos_del_pedido(request, pk):
     if isinstance(enviado, doble_envio.YaSeEnvio):
         return _ya_se_habia_enviado(request, elegido)
     ve_costos = puede(request.user, Accion.VER_COSTOS, obra)
-    cuenta = pagos.cuenta_del(elegido) if ve_costos else None
+    del_pedido = pagos.cuenta_del(elegido)
+    cuenta = del_pedido if ve_costos else None
     form = None
     if registra and pagos.admite_pagos(elegido):
-        propuesto = pagos.monto_propuesto(cuenta.saldo, ve_costos=True) if cuenta else None
+        # Propone lo que se puede pagar ya: sin lo facturado de más que espera autorización.
+        propuesto = pagos.monto_propuesto(cuenta.pagable, ve_costos=True) if cuenta else None
         form = FormularioDePago(
             request.POST or None, initial={"fecha": timezone.localdate(), "monto": propuesto}
         )
@@ -118,6 +121,10 @@ def pagos_del_pedido(request, pk):
         "pagos": [{"pago": p, "monto": p.monto if ve_costos else None} for p in registrados],
         # Los montos ni siquiera llegan a la plantilla de quien no debe verlos.
         "cuenta": cuenta,
+        # Lo facturado de más que espera autorización (`compras.facturado_de_mas`): el aviso, sin
+        # cifras, también a quien no ve costos.
+        "espera_autorizacion": bool(del_pedido.en_espera),
+        "nada_pagable": bool(del_pedido.en_espera) and del_pedido.pagable <= 0,
         # La miga de regreso a Pagos, de General: solo a quien lo abre en la obra.
         "liga_a_pagos": pagos.liga_a_pagos(request.user, obra),
         **bloque_del_cuadre(request.user, elegido, ve_costos),

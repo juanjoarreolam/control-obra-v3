@@ -139,6 +139,7 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, models, transaction
 from django.db.models import prefetch_related_objects
 from django.template.defaultfilters import date
+from django.urls import reverse
 from django.utils import timezone
 
 import archivos
@@ -168,8 +169,10 @@ from compras.models import (
     TipoDeComprobante,
 )
 from cuentas import doble_envio, historial
+from cuentas.acciones import Accion
 from cuentas.listas import en_lista
 from cuentas.pesos import pesos
+from obras import avisos
 
 # Dónde quedan los XML originales en el bucket.
 PREFIJO = "facturas/"
@@ -859,6 +862,7 @@ def ligar(quien, factura: Comprobante, pedido: Pedido) -> None:
     if motivo:
         raise FacturaRechazada(motivo)
     _ligar(quien, factura, pedido, timezone.now())
+    _avisar_si_espera(quien, pedido)
 
 
 @transaction.atomic
@@ -897,7 +901,24 @@ def ligar_varias(
         no_disponibles=len(pks) - len(que_ve),
         cifras_cambiaron=cifras_cambiaron,
     )
+    _avisar_si_espera(quien, pedido)
     return Ligadas(ligadas, cuadre.de(pedido).falta_por_facturar)
+
+
+def _avisar_si_espera(quien, pedido: Pedido) -> None:
+    """Si lo que se acaba de ligar deja algo facturado de más en espera de autorización
+    (`compras.facturado_de_mas`), un aviso por tanda a quienes autorizan pedidos en la obra, sin
+    montos."""
+    if not por_pagar.de(pedido).en_espera:
+        return
+    avisos.avisar(
+        pedido.obra,
+        f"El {pedido} tiene facturado de más por autorizar: lo pedido se paga y lo demás espera.",
+        a_quienes_puedan=[Accion.AUTORIZAR_PEDIDOS],
+        de=quien,
+        enlace=reverse("compras:pedido", args=[pedido.pk]),
+        abre=acceso.PEDIDOS.abre,
+    )
 
 
 def _tomar_el_pedido(quien, pedido: Pedido, token=None) -> None:
@@ -1296,8 +1317,32 @@ def _por_ligar(factura: Comprobante) -> None:
     factura.pedido = factura.decidida_por = factura.decidida_en = None
     for campo in _FECHAS_PUESTAS:
         setattr(factura, campo, None)
+    # Lo facturado de más que se le autorizó es de su pedido: ligada otra vez, vuelve a esperar.
+    for campo in _DE_MAS_AUTORIZADO:
+        setattr(factura, campo, None)
     factura.save(
-        update_fields=["situacion", "pedido", "decidida_por", "decidida_en", *_FECHAS_PUESTAS]
+        update_fields=[
+            "situacion",
+            "pedido",
+            "decidida_por",
+            "decidida_en",
+            *_FECHAS_PUESTAS,
+            *_DE_MAS_AUTORIZADO,
+        ]
+    )
+
+
+# Lo facturado de más que se le autorizó en su pedido (`compras.facturado_de_mas`).
+_DE_MAS_AUTORIZADO = ["de_mas_autorizado", "de_mas_autorizado_por", "de_mas_autorizado_en"]
+
+
+def bloquear_las_ligadas(pedido: Pedido) -> list[Comprobante]:
+    """Las facturas ligadas a `pedido` (ya bloqueado: ADR 0010), con su candado, por pk y solo sus
+    filas: autorizar lo facturado de más las toma así, después del pedido."""
+    return list(
+        Comprobante.objects.select_for_update(of=("self",))
+        .filter(pedido=pedido, situacion=SituacionDeLaFactura.LIGADA)
+        .order_by("pk")
     )
 
 

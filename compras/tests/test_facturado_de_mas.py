@@ -1,0 +1,619 @@
+"""Lo facturado de más de un pedido espera a quien autoriza pedidos en su obra
+(`compras.facturado_de_mas`): cuando lo facturado rebasa el umbral de la obra y lo que sigue
+pedido, lo pedido se paga y lo que sus facturas cobran por encima espera autorización. Lo que se
+debe se sigue viendo completo; lo que se puede pagar ya (`PorPagar.pagable`) es el tope del pago y
+lo que se propone.
+
+Umbral de $50,000.00 salvo que se diga. Los pedidos son de la Constructora Robledo a Materiales CIMA
+(`compras.tests.lo_por_pagar`), de bultos de cemento a un precio que da su total: 50 a $200.00 dan
+$11,600.00. Las facturas llevan IVA de 16 %: la de $58,000.00 es $50,000.00 más $8,000.00.
+"""
+
+import datetime
+from decimal import Decimal as D
+
+import pytest
+from django.urls import reverse
+
+import archivos
+from compras import (
+    devoluciones,
+    facturado_de_mas,
+    facturas,
+    pagos,
+    pedidos,
+    por_pagar,
+    recepciones,
+    requisiciones,
+)
+from compras.models import Comprobante, EstadoDePedido, Pedido
+from compras.tests.lo_por_pagar import _FOTO, Arboleda, en_el_sat
+from config import pendientes
+from cuentas.acciones import Accion
+from cuentas.models import Cambio
+from cuentas.tests.montos import muestra_monto
+from obras import avisos
+from obras.tests.utiles import asignar, con_rol, crear_obra, crear_usuario
+from pagos import fechas, lo_por_pagar
+from tests.elementos import elemento, elementos, texto
+
+pytestmark = pytest.mark.django_db
+
+SECCION = "[data-facturado-de-mas]"
+
+
+class Caso(Arboleda):
+    """`Arboleda` con pedidos de cualquier total: `bultos` de cemento a `precio`."""
+
+    def de(self, bultos: str, precio: str, *, quien=None) -> Pedido:
+        """El pedido de `bultos` a `precio`, emitido (dirección lo autoriza si rebasa el umbral)."""
+        quien = quien or self.g.compras
+        cemento = self.g.insumo("MAT-CEM")
+        requisicion = requisiciones.crear(self.g.residente, self.obra)
+        requisiciones.agregar(requisicion, [self.g.muros(1)], cemento, D(bultos), motivo="Prueba")
+        requisiciones.enviar(self.g.residente, requisicion)
+        pedido = pedidos.crear(
+            quien,
+            self.obra,
+            self.cima,
+            self.robledo,
+            [pedidos.Renglon(requisicion.renglones.get(), D(bultos), D(precio))],
+            motivo_de_autorizacion="Colado del lunes",
+        )
+        if pedido.estado == EstadoDePedido.POR_AUTORIZAR:
+            pedidos.autorizar(self.g.direccion, pedido)
+        return Pedido.objects.get(pk=pedido.pk)
+
+    def de_11600(self, **opciones) -> Pedido:
+        return self.de("50", "200", **opciones)
+
+    def sin_ligar(self, folio: int, con_iva: str, **opciones) -> Comprobante:
+        """La factura subida, por ligar."""
+        return self.factura(None, folio, con_iva, **opciones)
+
+    def recibir(self, pedido: Pedido, bultos: str):
+        (renglon,) = pedido.renglones.all()
+        subida = archivos.subida(recepciones.prefijo_de_fotos(pedido), "image/jpeg", len(_FOTO))
+        self.archivos.subir(subida.url, _FOTO, subida.cabeceras)
+        return recepciones.recibir(
+            self.almacenista, pedido, {renglon: D(bultos)}, ficha_de_la_foto=subida.ficha
+        )
+
+
+@pytest.fixture
+def a(archivos_en_memoria):
+    return Caso(archivos_en_memoria)
+
+
+def _umbral(a, monto: str) -> None:
+    a.obra.umbral_de_autorizacion = D(monto)
+    a.obra.save()
+
+
+def _espera(pedido) -> tuple[D, D]:
+    """Lo que se puede pagar ya y lo que espera autorización."""
+    lectura = por_pagar.de(pedido)
+    return lectura.pagable, lectura.en_espera
+
+
+def _autorizar(quien, pedido) -> None:
+    facturado_de_mas.autorizar(quien, pedido, facturado_de_mas.por_autorizar(pedido).huella)
+
+
+def _dic(dia: int) -> str:
+    return f"2026-12-{dia:02d}T12:00:00"
+
+
+# 1 y 2: lo pedido se paga; lo demás espera, solo si lo facturado rebasa el umbral.
+
+
+def test_1_lo_pedido_se_paga_y_lo_facturado_de_mas_espera_a_direccion(a):
+    pedido = a.de_11600()
+    a.factura(pedido, 1, "58000.00")
+
+    assert _espera(pedido) == (D("11600.00"), D("46400.00"))
+    lectura = por_pagar.de(pedido)
+    assert (lectura.por_pagar, lectura.saldo) == (D("58000.00"), D("58000.00"))  # lo que se debe
+    with pytest.raises(pagos.PagoRechazado) as rechazo:
+        a.pagar(pedido, "11600.01")
+    assert str(rechazo.value) == (
+        f"El pago rebasa lo que se puede pagar ya del {pedido}: $11,600.00; $46,400.00 espera "
+        "autorización."
+    )
+    a.pagar(pedido, "11600.00")
+    assert _espera(pedido) == (D("0.00"), D("46400.00"))
+
+    _autorizar(a.g.direccion, pedido)
+
+    assert _espera(pedido) == (D("46400.00"), D("0"))
+    a.pagar(pedido, "46400.00")
+    assert por_pagar.de(pedido).saldo == D("0.00")
+
+
+def test_el_rechazo_sin_ver_costos_no_dice_cifras(a):
+    pedido = a.de_11600()
+    a.factura(pedido, 1, "58000.00")
+    registra = crear_usuario("registra-sin-costos")
+    con_rol(a.admin, registra, a.obra, Accion.REGISTRAR_PAGOS)
+
+    with pytest.raises(pagos.PagoRechazado) as rechazo:
+        a.pagar(pedido, "11600.01", quien=registra)
+
+    assert str(rechazo.value) == (
+        f"El pago rebasa lo que se puede pagar ya del {pedido}: parte de lo facturado espera "
+        "autorización."
+    )
+    a.pagar(pedido, "11600.00", quien=registra)  # control: lo pagable sí entra
+
+
+def test_2_la_factura_bajo_el_umbral_se_paga_completa(a):
+    pedido = a.de_11600()
+    a.factura(pedido, 1, "14000.00")
+
+    assert _espera(pedido) == (D("14000.00"), D("0"))
+    assert facturado_de_mas.por_autorizar(pedido) is None
+    a.pagar(pedido, "14000.00")
+
+
+# 3 y 4: bordes del umbral y del peso.
+
+
+@pytest.mark.parametrize(("factura", "espera"), [("50000.00", "0"), ("50000.01", "10000.01")])
+def test_3_lo_facturado_igual_al_umbral_no_rebasa(a, factura, espera):
+    pedido = a.de("1", "34482.76")
+    assert pedido.total == D("40000.00")
+    a.factura(pedido, 1, factura)
+
+    assert por_pagar.de(pedido).en_espera == D(espera)
+
+
+@pytest.mark.parametrize(("factura", "espera"), [("50000.40", "0"), ("50001.00", "1.50")])
+def test_4_un_peso_o_menos_de_mas_no_espera(a, factura, espera):
+    pedido = a.de("1", "43103.02")
+    assert pedido.total == D("49999.50")
+    a.factura(pedido, 1, factura)
+
+    assert por_pagar.de(pedido).en_espera == D(espera)
+
+
+# 5: un pedido autorizado sobre el umbral solo espera lo que pasa de lo pedido.
+
+
+@pytest.mark.parametrize(("factura", "espera"), [("60000.00", "0"), ("65000.00", "5000.00")])
+def test_5_el_pedido_autorizado_sobre_el_umbral_espera_solo_lo_de_mas(a, factura, espera):
+    pedido = a.de("1", "51724.14")
+    assert (pedido.total, pedido.estado) == (D("60000.00"), EstadoDePedido.EMITIDO)
+    a.factura(pedido, 1, factura)
+
+    assert por_pagar.de(pedido).en_espera == D(espera)
+
+
+# 6 y 7: la retención y los egresos.
+
+
+def test_6_con_retencion_espera_lo_de_mas_y_se_paga_lo_demas(a):
+    pedido = a.de_11600()
+    factura = a.factura(pedido, 1, "58000.00", retenido="500.00")
+    assert factura.total == D("57500.00")
+
+    assert _espera(pedido) == (D("11100.00"), D("46400.00"))
+
+
+def test_7_el_egreso_baja_lo_facturado_de_mas(a):
+    pedido = a.de_11600()
+    factura = a.factura(pedido, 1, "58000.00")
+    a.egreso(88, "5000.00", factura)
+
+    assert _espera(pedido) == (D("11600.00"), D("41400.00"))
+
+
+def test_7_con_el_egreso_de_lo_de_mas_nada_espera(a):
+    pedido = a.de_11600()
+    factura = a.factura(pedido, 1, "58000.00")
+    a.egreso(88, "46400.00", factura)
+
+    assert _espera(pedido) == (D("11600.00"), D("0"))
+
+
+# 8 y 9: varias facturas; lo autorizado es un monto por factura.
+
+
+def test_8_la_factura_nueva_espera_sola_y_la_autorizada_conserva_su_fecha(a):
+    pedido = a.de_11600()
+    a.factura(pedido, 1, "11600.00", fecha=_dic(1))
+    f2 = a.factura(pedido, 2, "46400.00", fecha=_dic(5))
+    fechas.mover_programada(a.contabilidad, f2, datetime.date(2026, 12, 20))
+    lectura = por_pagar.de(pedido)
+    assert lectura.en_espera == D("46400.00")
+    assert [(d.factura, d.espera) for d in lectura.esperan] == [(f2, D("46400.00"))]
+    f2.refresh_from_db()
+    assert fechas.programada(f2) == datetime.date(2026, 12, 20)
+
+    _autorizar(a.g.direccion, pedido)
+    f3 = a.factura(pedido, 3, "1000.00", fecha=_dic(10))
+
+    lectura = por_pagar.de(pedido)
+    assert lectura.en_espera == D("1000.00")
+    assert [(d.factura, d.espera) for d in lectura.esperan] == [(f3, D("1000.00"))]
+
+
+def test_9_la_factura_de_fecha_anterior_deja_esperando_a_otra_y_quien_la_ligo_no_autoriza(a):
+    pedido = a.de_11600()
+    f1 = a.factura(pedido, 1, "11600.00", fecha=_dic(1))
+    a.factura(pedido, 2, "46400.00", fecha=_dic(5))
+    _autorizar(a.g.direccion, pedido)
+    liga = crear_usuario("liga")
+    asignar(liga, "compras", a.obra)
+    con_rol(a.admin, liga, a.obra, Accion.AUTORIZAR_PEDIDOS)
+    f3 = a.sin_ligar(3, "1000.00", fecha="2026-11-30T12:00:00")
+    facturas.ligar(liga, f3, pedido)
+
+    lectura = por_pagar.de(pedido)
+    assert lectura.en_espera == D("1000.00")
+    assert [d.factura for d in lectura.esperan] == [f1]  # marcada f1, no f3
+    assert not facturado_de_mas.puede_autorizar(liga, pedido, lectura)
+    with pytest.raises(facturado_de_mas.FacturadoDeMasRechazado):
+        _autorizar(liga, pedido)
+    otro = crear_usuario("autoriza-otro")
+    con_rol(a.admin, otro, a.obra, Accion.AUTORIZAR_PEDIDOS)
+    assert facturado_de_mas.puede_autorizar(otro, pedido, lectura)  # control
+
+
+# 10 a 12: lo que baja lo pedido vuelve a esperar.
+
+
+def test_10_una_devolucion_que_baja_lo_pedido_vuelve_a_esperar(a):
+    pedido = a.de_11600()
+    a.factura(pedido, 1, "58000.00")
+    _autorizar(a.g.direccion, pedido)
+    assert por_pagar.de(pedido).en_espera == D("0")
+    recepcion = a.recibir(pedido, "50")
+
+    devoluciones.devolver(
+        a.almacenista, recepcion, {recepcion.renglones.get(): D("25")}, motivo="Rotos"
+    )
+
+    pedido = Pedido.objects.get(pk=pedido.pk)
+    assert pedido.total == D("5800.00")
+    assert por_pagar.de(pedido).en_espera == D("5800.00")
+
+
+def test_11_desligar_la_autorizada_y_volver_a_ligarla_espera_otra_vez(a):
+    pedido = a.de_11600()
+    factura = a.factura(pedido, 1, "58000.00")
+    _autorizar(a.g.direccion, pedido)
+    factura.refresh_from_db()
+    assert factura.de_mas_autorizado == D("46400.00")
+
+    facturas.desligar(a.g.compras, factura, pedido)
+    factura.refresh_from_db()
+    assert (factura.de_mas_autorizado, factura.de_mas_autorizado_por) == (None, None)
+    facturas.ligar(a.g.compras, factura, pedido)
+
+    assert por_pagar.de(pedido).en_espera == D("46400.00")
+
+
+def test_11_tras_cancelar_el_pedido_en_otro_pedido_espera_otra_vez(a):
+    pedido = a.de_11600()
+    factura = a.factura(pedido, 1, "58000.00")
+    _autorizar(a.g.direccion, pedido)
+
+    pedidos.cancelar(a.g.compras, pedido, "Lo surte otro")
+    otro = a.de_11600()
+    factura.refresh_from_db()
+    facturas.ligar(a.g.compras, factura, otro)
+
+    assert por_pagar.de(otro).en_espera == D("46400.00")
+
+
+def test_12_cerrado_con_faltante_espera_lo_que_ya_no_sigue_pedido(a):
+    pedido = a.de("100", "862.069")
+    assert pedido.total == D("100000.00")
+    a.recibir(pedido, "60")
+    recepciones.cerrar_con_faltante(a.g.compras, pedido, "El proveedor ya no tiene")
+    a.factura(pedido, 1, "100000.00")
+
+    pedido = Pedido.objects.get(pk=pedido.pk)
+    assert pedido.total == D("60000.00")
+    assert por_pagar.de(pedido).en_espera == D("40000.00")
+
+
+# 13: lo ya pagado no se reclama.
+
+
+def test_13_con_lo_pagado_todo_lo_por_pagar_espera_y_nada_se_reclama(a):
+    pedido = a.de_11600()
+    _umbral(a, "70000.00")
+    a.factura(pedido, 1, "58000.00")
+    a.pagar(pedido, "30000.00")
+    _umbral(a, "50000.00")
+
+    lectura = por_pagar.de(pedido)
+    assert (lectura.saldo, lectura.en_espera, lectura.pagable) == (
+        D("28000.00"),
+        D("28000.00"),
+        D("0.00"),
+    )
+    assert (lectura.pagado, lectura.a_favor) == (D("30000.00"), D("0"))
+
+
+# 14: quién autoriza.
+
+
+@pytest.fixture
+def ana_y_beto(a):
+    """Ana creó el pedido de $11,600.00 y Beto le ligó la factura de $58,000.00; los dos con el
+    permiso y sin dirección. Carla tiene el permiso."""
+    ana, beto, carla = (crear_usuario(n) for n in ("ana", "beto", "carla"))
+    for u in (ana, beto):
+        asignar(u, "compras", a.obra)
+    for u in (ana, beto, carla):
+        con_rol(a.admin, u, a.obra, Accion.AUTORIZAR_PEDIDOS, Accion.VER_PEDIDOS)
+    pedido = a.de_11600(quien=ana)
+    factura = a.sin_ligar(1, "58000.00")
+    facturas.ligar(beto, factura, pedido)
+    return pedido, ana, beto, carla
+
+
+def _de_mas_en_pendientes(usuario) -> list[str]:
+    return [p.url for p in pendientes.de(usuario) if p.que == "Facturado de más por autorizar"]
+
+
+def test_14_ni_quien_creo_el_pedido_ni_quien_ligo_lo_autorizan(a, ana_y_beto, client):
+    pedido, ana, beto, carla = ana_y_beto
+    url = reverse("compras:pedido", args=[pedido.pk])
+
+    for autor in (ana, beto):
+        assert _de_mas_en_pendientes(autor) == []
+        with pytest.raises(facturado_de_mas.FacturadoDeMasRechazado):
+            _autorizar(autor, pedido)
+    client.force_login(beto)
+    seccion = elemento(client.get(url).text, SECCION)
+    assert "Autorizar lo facturado de más" not in seccion
+    assert "espera a quien autoriza pedidos en la obra" in texto(seccion)
+
+    assert _de_mas_en_pendientes(carla) == [url]  # control
+    assert pendientes.contar(carla) == len(pendientes.de(carla))
+    _autorizar(carla, pedido)
+    assert por_pagar.de(pedido).en_espera == D("0")
+
+
+def test_14_direccion_autoriza_aunque_haya_ligado_ella(a):
+    pedido = a.de_11600()
+    factura = a.sin_ligar(1, "58000.00")
+    asignar(a.g.direccion, "compras", a.obra)  # para ligar
+    facturas.ligar(a.g.direccion, factura, pedido)
+
+    assert _de_mas_en_pendientes(a.g.direccion) == [reverse("compras:pedido", args=[pedido.pk])]
+    _autorizar(a.g.direccion, pedido)
+    assert por_pagar.de(pedido).en_espera == D("0")
+
+
+def test_14_con_el_permiso_solo_en_otra_obra_403(a, client):
+    pedido = a.de_11600()
+    a.factura(pedido, 1, "58000.00")
+    otra = crear_obra("Otra obra")
+    de_otra = crear_usuario("de-otra")
+    con_rol(a.admin, de_otra, otra, Accion.AUTORIZAR_PEDIDOS, Accion.VER_PEDIDOS)
+    huella = facturado_de_mas.por_autorizar(pedido).huella
+    url = reverse("compras:autorizar_facturado_de_mas", args=[pedido.pk])
+    client.force_login(de_otra)
+
+    assert client.post(url, {"huella": huella}).status_code == 403
+    assert por_pagar.de(pedido).en_espera == D("46400.00")
+    client.force_login(a.g.direccion)  # control
+    assert client.post(url, {"huella": huella}).status_code == 302
+    assert por_pagar.de(pedido).en_espera == D("0")
+
+
+# 15: sin ver costos, sin cifras.
+
+
+def test_15_sin_ver_costos_la_seccion_sale_sin_ninguna_cifra(a, client):
+    pedido = a.de_11600()
+    a.factura(pedido, 1, "58000.00")
+    url = reverse("compras:pedido", args=[pedido.pk])
+    sin_costos = crear_usuario("sin-costos")
+    con_rol(a.admin, sin_costos, a.obra, Accion.VER_PEDIDOS, Accion.AUTORIZAR_PEDIDOS)
+    client.force_login(sin_costos)
+
+    pagina = client.get(url).text
+    seccion = elemento(pagina, SECCION)
+    assert "A1" in texto(seccion)  # el folio de la factura
+    assert "Autorizar lo facturado de más" in seccion
+    assert not muestra_monto(pagina, "46400.00")
+    assert not muestra_monto(pagina, "58000.00")
+    assert "46400" not in pagina and "46,400" not in pagina
+
+    client.force_login(a.g.direccion)  # control: quien ve costos sí lee lo que espera
+    seccion = elemento(client.get(url).text, SECCION)
+    assert "Espera autorización $46,400.00" in texto(seccion)
+    assert "$46,400.00" in texto(elemento(seccion, "[data-facturas-que-esperan]"))
+
+
+def test_15_la_pantalla_autoriza_y_lo_dice(a, client):
+    pedido = a.de_11600()
+    a.factura(pedido, 1, "58000.00")
+    client.force_login(a.g.direccion)
+    url = reverse("compras:pedido", args=[pedido.pk])
+    formulario = elemento(client.get(url).text, "[data-autorizar-de-mas]")
+    huella = facturado_de_mas.por_autorizar(pedido).huella
+    assert f'value="{huella}"' in formulario
+
+    respuesta = client.post(
+        reverse("compras:autorizar_facturado_de_mas", args=[pedido.pk]),
+        {"huella": huella},
+        follow=True,
+    )
+
+    assert f"Se autorizó lo facturado de más del {pedido}." in texto(
+        elemento(respuesta.text, "[data-mensajes]")
+    )
+    assert "data-facturado-de-mas" not in respuesta.text
+
+
+# 16 y 17: lo que se vio y el doble clic.
+
+
+def test_16_si_ligan_otra_factura_entre_ver_y_autorizar_no_autoriza(a):
+    pedido = a.de_11600()
+    a.factura(pedido, 1, "58000.00")
+    vista = facturado_de_mas.por_autorizar(pedido).huella
+    a.factura(pedido, 2, "1000.00", fecha=_dic(10))
+
+    with pytest.raises(facturado_de_mas.FacturadoDeMasRechazado) as rechazo:
+        facturado_de_mas.autorizar(a.g.direccion, pedido, vista)
+
+    assert str(rechazo.value) == (
+        f"Lo facturado de más del {pedido} cambió desde que abriste la pantalla: revísalo y "
+        "vuelve a autorizar."
+    )
+    assert por_pagar.de(pedido).en_espera == D("47400.00")
+
+
+def test_17_doble_clic_una_autorizacion_y_un_renglon_en_el_historial(a):
+    pedido = a.de_11600()
+    a.factura(pedido, 1, "58000.00")
+    vista = facturado_de_mas.por_autorizar(pedido).huella
+
+    facturado_de_mas.autorizar(a.g.direccion, pedido, vista)
+    with pytest.raises(facturado_de_mas.FacturadoDeMasRechazado) as rechazo:
+        facturado_de_mas.autorizar(a.g.direccion, pedido, vista)
+
+    assert str(rechazo.value) == f"El {pedido} ya no tiene facturado de más por autorizar."
+    (cambio,) = Cambio.objects.filter(descripcion__startswith="Autorizó lo facturado de más")
+    assert cambio.detalle["facturas"] == {"A1": "46400.00"}
+    assert cambio.detalle["en_espera"] == "46400.00"
+
+
+def test_al_autorizar_avisa_sin_montos_a_quien_creo_el_pedido_y_a_quien_registra_pagos(a):
+    pedido = a.de_11600()
+    a.factura(pedido, 1, "58000.00")
+
+    _autorizar(a.g.direccion, pedido)
+
+    for usuario in (a.g.compras, a.contabilidad):
+        (aviso,) = [
+            r.aviso.texto for r in avisos.bandeja(usuario) if "facturado de más" in r.aviso.texto
+        ]
+        assert aviso == (
+            f"{a.g.direccion} autorizó lo facturado de más del {pedido}: ya se puede pagar "
+            "completo."
+        )
+
+
+def test_al_ligar_lo_que_queda_en_espera_avisa_sin_montos_a_quien_autoriza(a):
+    pedido = a.de_11600()
+    a.factura(pedido, 1, "11600.00")
+    assert [r for r in avisos.bandeja(a.g.direccion) if "facturado de más" in r.aviso.texto] == []
+
+    a.factura(pedido, 2, "46400.00", fecha=_dic(10))
+
+    (aviso,) = [
+        r.aviso.texto for r in avisos.bandeja(a.g.direccion) if "facturado de más" in r.aviso.texto
+    ]
+    assert aviso == (
+        f"El {pedido} tiene facturado de más por autorizar: lo pedido se paga y lo demás espera."
+    )
+
+
+# 18: lo que se debe se sigue viendo.
+
+
+def test_18_la_empresa_cuyo_unico_saldo_espera_sigue_en_el_filtro_de_pagos(a):
+    pedido = a.de_11600()
+    _umbral(a, "70000.00")
+    a.factura(pedido, 1, "58000.00")
+    a.pagar(pedido, "30000.00")
+    _umbral(a, "50000.00")
+    assert por_pagar.de(pedido).pagable == D("0.00")
+
+    assert list(lo_por_pagar.con_algo(a.contabilidad)) == [a.robledo]
+
+
+def test_lo_por_pagar_cuenta_solo_lo_pagable_en_pendientes(a):
+    pedido = a.de_11600()
+    a.factura(pedido, 1, "58000.00")
+
+    (por_pagar_,) = [p for p in pendientes.de(a.contabilidad) if p.que == "Lo por pagar"]
+    assert por_pagar_.cifra == "$11,600.00"
+
+    a.pagar(pedido, "11600.00")  # lo que queda espera completo: sale del pendiente
+    assert [p for p in pendientes.de(a.contabilidad) if p.que == "Lo por pagar"] == []
+    assert pendientes.contar(a.contabilidad) == len(pendientes.de(a.contabilidad))
+
+
+def test_los_pagos_del_pedido_dicen_lo_que_se_puede_pagar_ya_y_proponen_eso(a, client):
+    pedido = a.de_11600()
+    a.factura(pedido, 1, "58000.00")
+    client.force_login(a.contabilidad)
+    url = reverse("compras:pagos_del_pedido", args=[pedido.pk])
+
+    pagina = client.get(url).text
+    assert texto(elemento(pagina, "[data-pagable]")) == "$11,600.00"
+    assert texto(elemento(pagina, "[data-en-espera]")) == "$46,400.00"
+    assert 'value="11600.00"' in elemento(pagina, "[data-registrar-pago]")
+
+    a.pagar(pedido, "11600.00")
+    pagina = client.get(url).text
+    assert "Por ahora no se puede pagar nada" in texto(
+        elemento(pagina, "[data-espera-autorizacion]")
+    )
+    formulario = elemento(pagina, "[data-registrar-pago]")
+    assert 'name="monto"' in formulario and "46400" not in formulario
+
+
+def test_lo_por_pagar_marca_el_renglon_y_propone_lo_pagable(a, client):
+    pedido = a.de_11600()
+    a.factura(pedido, 1, "58000.00")
+
+    (renglon,) = lo_por_pagar.de(a.contabilidad).renglones
+    assert (renglon.saldo, renglon.propuesto) == (D("58000.00"), D("11600.00"))
+    client.force_login(a.contabilidad)
+    (fila,) = elementos(client.get(reverse("pagos:lo_por_pagar")).text, "[data-renglon]")
+    assert texto(elemento(fila, "[data-espera-autorizacion]")) == (
+        "Del pedido, $46,400.00 espera autorización"
+    )
+    assert "$58,000.00" in texto(elemento(fila, "[data-saldo]"))
+    # Al cierre de un día, todo lo que se debía, sin marca.
+    (al_cierre,) = lo_por_pagar.al_cierre(a.contabilidad, datetime.date.today()).renglones
+    assert al_cierre.en_espera_del_pedido is None
+
+
+# 19 y 20: el umbral de hoy, y solo lo que cuenta.
+
+
+def test_19_con_el_umbral_mas_alto_nada_espera(a):
+    pedido = a.de_11600()
+    a.factura(pedido, 1, "58000.00")
+    assert por_pagar.de(pedido).en_espera == D("46400.00")
+
+    _umbral(a, "70000.00")
+
+    assert _espera(pedido) == (D("58000.00"), D("0"))
+
+
+def test_20_la_factura_en_dolares_no_cuenta(a):
+    pedido = a.de_11600()
+    a.factura(pedido, 1, "58000.00", moneda="USD")
+
+    assert por_pagar.de(pedido).en_espera == D("0")
+
+
+def test_20_la_factura_cancelada_no_cuenta(a):
+    pedido = a.de_11600()
+    factura = a.factura(pedido, 1, "58000.00")
+    assert por_pagar.de(pedido).en_espera == D("46400.00")
+
+    en_el_sat(factura)
+
+    assert por_pagar.de(pedido).en_espera == D("0")
+
+
+def test_20_la_factura_sustituida_no_cuenta(a):
+    pedido = a.de_11600()
+    factura = a.factura(pedido, 1, "58000.00")
+
+    a.factura(pedido, 2, "11600.00", relaciona=(("04", factura.uuid),))
+
+    assert por_pagar.de(pedido).en_espera == D("0")

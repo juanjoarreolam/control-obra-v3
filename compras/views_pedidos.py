@@ -24,6 +24,7 @@ from almacen.unidades import Cantidad
 from compras import (
     autorizacion_del_pedido,
     comparativo,
+    facturado_de_mas,
     lo_que_volvio,
     pagos,
     pedidos,
@@ -45,7 +46,7 @@ from compras.views_cotizaciones import _vista, las_que_abre, url_del_comparativo
 from compras.views_pagos import bloque_del_cuadre
 from cuentas import doble_envio, enviados
 from cuentas.acciones import Accion
-from cuentas.permisos import exigir, puede
+from cuentas.permisos import exigir, puede, tiene
 from obras.models import Obra
 from presupuesto import vigente
 
@@ -290,10 +291,51 @@ def pedido(request, pk):
         # Lo que exige el cierre: que tenga recepciones, aunque se haya devuelto lo recibido.
         "cierra": edita and emitido and bool(sus_recepciones),
         "con_pdf": elegido.numero is not None and ve_costos,
+        "facturado_de_mas": _facturado_de_mas(request.user, elegido, ve_costos),
         **_pagos(request.user, elegido, ve_costos),
         **bloque_del_cuadre(request.user, elegido, ve_costos),
     }
     return render(request, "compras/pedido.html", contexto)
+
+
+def _facturado_de_mas(usuario, pedido: Pedido, ve_costos: bool) -> dict | None:
+    """La sección «Facturado de más por autorizar» (`compras.facturado_de_mas`), o None si nada
+    espera: las facturas que esperan, con su monto solo a quien ve costos, la huella de lo que se
+    ve y si `usuario` lo autoriza."""
+    if pedido.numero is None:
+        return None
+    espera = facturado_de_mas.por_autorizar(pedido)
+    if espera is None:
+        return None
+    return {
+        "esperan": [
+            {
+                "folio": d.factura.folio_mostrado,
+                "fecha": d.factura.fecha_emision,
+                "espera": d.espera if ve_costos else None,
+            }
+            for d in espera.esperan
+        ],
+        "en_espera": espera.en_espera if ve_costos else None,
+        "huella": espera.huella,
+        "autoriza": facturado_de_mas.puede_autorizar(usuario, pedido, espera.lectura),
+    }
+
+
+@require_POST
+def autorizar_facturado_de_mas(request, pk):
+    """Autoriza lo facturado de más del pedido (`compras.facturado_de_mas`). Quien no tiene el
+    permiso en su obra recibe un 403; el autor sin dirección, el rechazo con su razón."""
+    elegido = get_object_or_404(Pedido.objects.select_related("obra"), pk=pk)
+    if not tiene(request.user, Accion.AUTORIZAR_PEDIDOS, elegido.obra):
+        raise PermissionDenied
+    try:
+        facturado_de_mas.autorizar(request.user, elegido, request.POST.get("huella", ""))
+    except facturado_de_mas.FacturadoDeMasRechazado as error:
+        messages.error(request, str(error))
+    else:
+        messages.success(request, f"Se autorizó lo facturado de más del {elegido}.")
+    return redirect("compras:pedido", pk=elegido.pk)
 
 
 @require_POST

@@ -25,9 +25,12 @@ del anticipo se aplica a sus anticipos del más antiguo al más nuevo
 (`subcontratos.pagos.los_anticipos`), y lo pagado de más queda a favor del contrato, aparte.
 
 Cada renglón lleva el monto que propone la página donde se registra su pago (#45,
-`compras.pagos.monto_propuesto`): el por pagar de todo su pedido, el saldo de la estimación o lo
-que falta de todo el anticipo de su contrato; ninguno con saldo cero. Aquí siempre se propone,
-porque solo entran obras donde el usuario ve costos.
+`compras.pagos.monto_propuesto`): lo que se puede pagar ya de todo su pedido (su por pagar menos lo
+facturado de más que espera autorización, `compras.facturado_de_mas`), el saldo de la estimación o
+lo que falta de todo el anticipo de su contrato; ninguno con saldo cero. Los renglones de un pedido
+con algo en espera conservan su lugar, su color, sus fechas y su saldo, y llevan la marca de lo que
+espera en todo el pedido. Al cierre de un día no espera nada: se ve todo lo que se debía. Aquí
+siempre se propone, porque solo entran obras donde el usuario ve costos.
 
 Cada renglón lleva su fecha de vencimiento, su fecha programada y su color (#44), las de
 `pagos.fechas`. Vence:
@@ -157,6 +160,9 @@ class Renglon(_DeUnPedidoOUnContrato):
     color: Color | None = None  # contra el día de la consulta; lo pone `de`
     # Con el que se abre el registro de su pago (`para_registrar`); ninguno sin saldo.
     propuesto: Decimal | None = None
+    # Lo facturado de más de su pedido que espera autorización (`compras.facturado_de_mas`): la
+    # marca es del pedido, porque el pago se aplica a él. None si nada espera.
+    en_espera_del_pedido: Decimal | None = None
 
     @property
     def documento(self) -> fechas.Documento:
@@ -323,10 +329,17 @@ def _de_los_pedidos(
         for d in lectura.documentos:
             if d.factura is not None:
                 d.factura.pedido = pedido  # para su vencimiento, sin volver a leerlo
-        # Desde cualquiera de sus documentos se propone el por pagar de todo el pedido.
-        propuesto = monto_propuesto(lectura.saldo, ve_costos=True)
+        # Desde cualquiera de sus documentos se propone lo que se puede pagar ya de todo el
+        # pedido: sin lo facturado de más que espera autorización, que se marca en cada uno.
+        propuesto = monto_propuesto(lectura.pagable, ve_costos=True)
         renglones += [
-            Renglon(d.saldo, pedido=pedido, factura=d.factura, propuesto=propuesto)
+            Renglon(
+                d.saldo,
+                pedido=pedido,
+                factura=d.factura,
+                propuesto=propuesto,
+                en_espera_del_pedido=lectura.en_espera or None,
+            )
             for d in lectura.documentos
             if d.saldo > 0
         ]

@@ -1573,6 +1573,19 @@ class Comprobante(ConFechasPuestas):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
     )
     decidida_en = models.DateTimeField(null=True)
+    # Lo facturado de más que se autorizó de esta factura en su pedido (`compras.facturado_de_mas`):
+    # su parte de más completa al autorizar, quién y cuándo. Lo que pase de ese monto vuelve a
+    # esperar. Se borran al dejarla por ligar (desligarla o cancelar su pedido).
+    de_mas_autorizado = _del_cfdi(
+        verbose_name="facturado de más autorizado",
+        null=True,
+        editable=False,
+        help_text="Su parte de lo facturado de más de su pedido al autorizarla. Vacío: nada.",
+    )
+    de_mas_autorizado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
+    )
+    de_mas_autorizado_en = models.DateTimeField(null=True)
 
     class Meta:
         ordering = ["fecha_emision", "pk"]
