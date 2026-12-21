@@ -85,7 +85,7 @@ from compras.models import (
     Proveedor,
     RenglonDeTransferencia,
 )
-from compras.pagos import monto_propuesto
+from compras.pagos import en_la_obra_de_su_pedido, monto_propuesto
 from cuentas import periodos
 from cuentas.fechas import fecha as escrita
 from cuentas.models import Contratista
@@ -405,14 +405,17 @@ def empresas(usuario) -> list[Empresa | filtro.SinEmpresa]:
 
 def con_algo(usuario) -> QuerySet[Empresa]:
     """Las empresas con algo por pagar, pagado o retenido en las obras donde el usuario abre
-    Pagos, de un pedido o de un contrato con contratista, por nombre. Entre ellas se busca la que
-    pide la dirección (con otra, la pantalla se abre sin ese filtro y lo dice); la obra, entre
-    `obras`."""
+    Pagos, de un pedido o de un contrato con contratista, por nombre. Lo pagado de un pedido son
+    sus pagos sin factura y los renglones que nombran a sus facturas ligadas
+    (`compras.pagos.en_la_obra_de_su_pedido`). Entre ellas se busca la que pide la dirección (con
+    otra, la pantalla se abre sin ese filtro y lo dice); la obra, entre `obras`."""
     sus_obras = obras(usuario)
     de_sus_obras = Pedido.objects.filter(obra__in=sus_obras)
     con_saldo = por_pagar.con_saldo(de_sus_obras).values("empresa")
-    con_pagos = RenglonDeTransferencia.objects.filter(pedido__in=de_sus_obras).values(
-        "pedido__empresa"
+    con_pagos = (
+        en_la_obra_de_su_pedido()
+        .filter(obra_de_su_pedido__in=sus_obras.values("pk"))
+        .values("empresa_de_su_pedido")
     )
     contratos = _contratos_con_algo(sus_obras)
     con_retenido = lo_retenido.empresas(usuario).values("pk")

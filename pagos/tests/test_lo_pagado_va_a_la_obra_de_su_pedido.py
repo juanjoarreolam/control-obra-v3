@@ -14,10 +14,12 @@ import datetime
 from decimal import Decimal as D
 
 import pytest
+from django.urls import reverse
 
 from compras import facturas
 from pagos import reporte
 from pagos.reporte import SEMANA
+from tests.elementos import elemento, elementos, texto
 from tests.pagos_por_factura import DatosComunes, transferencia
 
 pytestmark = pytest.mark.django_db
@@ -87,6 +89,29 @@ def test_el_pago_de_1_000_que_nombra_f301_sale_solo_en_roble(c):
         (TORRE, ENCINAL): D("10000.00"),
     }
     assert reporte.de(c.rosa, SEMANA, DIC_12).pagado == D("14000.00")
+
+
+def test_con_solo_el_pago_que_nombra_f301_el_filtro_ofrece_a_roble_y_su_reporte_lo_lleva(client, c):
+    """IR-5 ya no debe nada: los $1,000.00 que nombran a F-301 la cubren, y Roble no tiene más
+    por pagar, pagado ni retenido. Ese renglón es lo pagado de Roble en Torre Arce: el filtro de
+    empresa la ofrece, y el reporte filtrado por ella se abre con él (con una empresa que el
+    filtro no ofrece, la pantalla se abre sin ese filtro, `pagos.views`)."""
+    transferencia(c.rosa, (c["F-301"], "1000.00"), fecha=DIC_10, referencia="TR-4")
+    client.force_login(c.rosa)
+
+    respuesta = client.get(
+        reverse("pagos:reporte"), {"periodo": "semana", "dia": "2026-12-12", "empresa": c.roble.pk}
+    )
+
+    assert respuesta.status_code == 200
+    html = respuesta.text
+    opciones = elementos(elemento(html, "[data-filtro-de-empresa]"), "[data-opcion]")
+    elegidas = [texto(o) for o in opciones if " selected" in o.split(">", 1)[0]]
+    assert elegidas == [ROBLE]
+    grupos = elementos(html, "[data-grupo]")
+    assert [texto(elemento(g, "[data-pagado]")) for g in grupos] == ["$1,000.00"]
+    # Control: Encinal, con su saldo, también se ofrece.
+    assert ENCINAL in [texto(o) for o in opciones]
 
 
 # ───── El renglón de una factura por ligar no cuenta en ninguna obra, y cuenta donde se liga ─────
