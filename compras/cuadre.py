@@ -12,7 +12,9 @@ que valen la pena.
     que_cuentan(pedidos) -> {pedido_pk: [Comprobante]}  # sus facturas que cuentan y sus egresos
                                                  # que restan, cada egreso con `acredita` (lo
                                                  # por pagar, `compras.por_pagar`)
-    pagado_de_varios(pedidos) -> {pedido_pk: Decimal}   # los que tienen pagos, en una consulta
+    pagos_de_varios(pedidos, al=None) -> {pedido_pk: Pagado}  # los que tienen pagos, en una
+                                                 # consulta: sin factura y por factura ligada
+    pagado_de_varios(pedidos, al=None) -> {pedido_pk: Decimal}  # su total
     ligadas(pedido) -> [Comprobante]             # sus facturas, sin cifras, cada una con
                                                  # `sustituida`
     de_los_que_depende(pedido) -> [Comprobante]  # los comprobantes de los que dependen sus
@@ -101,7 +103,7 @@ Quién lo ve lo decide la vista: quien ve costos en la obra del pedido.
 import datetime
 from collections import defaultdict
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 
 from django.db import models
@@ -569,16 +571,54 @@ def que_cuentan(pedidos) -> dict[int, list[Comprobante]]:
     }
 
 
-def pagado_de_varios(pedidos, al: datetime.date | None = None) -> dict[int, Decimal]:
-    """Lo pagado (sus pagos sin factura, `RenglonDeTransferencia`) de cada uno de `pedidos` (o
-    sus pk) que tenga pagos, en una consulta; con `al`, solo los de transferencias con fecha
+@dataclass(frozen=True)
+class Pagado:
+    """Lo pagado a un pedido: sus pagos sin factura y, por factura, los renglones que nombran a
+    sus facturas ligadas (cuenten o no)."""
+
+    sin_factura: Decimal = Decimal(0)
+    por_factura: dict[int, Decimal] = field(default_factory=dict)  # por el pk de la factura
+
+    @property
+    def total(self) -> Decimal:
+        return self.sin_factura + sum(self.por_factura.values(), Decimal(0))
+
+
+def pagos_de_varios(pedidos, al: datetime.date | None = None) -> dict[int, Pagado]:
+    """Lo pagado de cada uno de `pedidos` (o sus pk) que tenga pagos, en una consulta: sus
+    renglones sin factura (`RenglonDeTransferencia.pedido`) y los que nombran a una factura
+    ligada a él (el pedido de la liga de la factura: el renglón no lo guarda). El que nombra una
+    factura por ligar no es de ningún pedido. Con `al`, solo los de transferencias con fecha
     hasta ese día."""
-    pagos = RenglonDeTransferencia.objects.filter(pedido__in=pedidos)
+    pagos = RenglonDeTransferencia.objects.filter(
+        Q(pedido__in=pedidos)
+        | Q(factura__pedido__in=pedidos, factura__situacion=SituacionDeLaFactura.LIGADA)
+    )
     if al is not None:
         pagos = pagos.filter(transferencia__fecha__lte=al)
-    return dict(
-        pagos.values("pedido").annotate(suma=Sum("monto")).order_by().values_list("pedido", "suma")
+    sin_factura: dict[int, Decimal] = defaultdict(Decimal)
+    por_factura: dict[int, dict[int, Decimal]] = defaultdict(dict)
+    sumas = (
+        pagos.values("pedido", "factura", "factura__pedido")
+        .annotate(suma=Sum("monto"))
+        .order_by()
+        .values_list("pedido", "factura", "factura__pedido", "suma")
     )
+    for pedido, factura, de_la_factura, suma in sumas:
+        if factura is None:
+            sin_factura[pedido] += suma
+        else:
+            por_factura[de_la_factura][factura] = suma
+    return {
+        pk: Pagado(sin_factura.get(pk, Decimal(0)), por_factura.get(pk, {}))
+        for pk in sin_factura.keys() | por_factura.keys()
+    }
+
+
+def pagado_de_varios(pedidos, al: datetime.date | None = None) -> dict[int, Decimal]:
+    """Todo lo pagado (`Pagado.total`) de cada uno de `pedidos` (o sus pk) que tenga pagos, en
+    una consulta (`pagos_de_varios`)."""
+    return {pk: pagado.total for pk, pagado in pagos_de_varios(pedidos, al).items()}
 
 
 def de_su_pedido(egresos) -> dict[int, DeSuPedido]:
