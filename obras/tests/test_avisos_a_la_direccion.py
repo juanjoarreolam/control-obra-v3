@@ -6,6 +6,12 @@ sin enlace, a los usuarios activos con el rol Dirección, y nunca a quien lo hiz
 2. Restablecer la contraseña de alguien con algún rol: a quienes tienen Dirección en alguna obra
    donde esa persona tiene rol (en todas, si ella tiene uno en todas), también a ella si la tiene.
 3. Cambiar la cifra del umbral de una obra: a quienes tienen Dirección en esa obra o en todas.
+4. Dar otro rol que autoriza algo (pedidos, ajustes o contratos con contratistas): como dar
+   Dirección, con el nombre del rol. Un rol que solo ve no avisa.
+5. Agregarle una autorización a un rol que alguien ya tiene: a quienes tienen Dirección en las
+   obras donde está asignado (en todas, si está asignado en todas).
+6. Quitarle Dirección a alguien, o dar de baja a quien la tiene: a quienes la tenían antes del
+   cambio en esas obras (también a quien la pierde, que lo ve si le queda otro rol).
 
 El caso base: Iván es administrador sin rol; Marta tiene Dirección en todas las obras; Luis,
 Dirección solo en Torre Norte; Pablo, Residente solo en Lomas; Ana no tiene roles. Empieza sin
@@ -16,8 +22,8 @@ from decimal import Decimal
 import pytest
 from django.urls import reverse
 
-from cuentas import usuarios
-from cuentas.acciones import Accion
+from cuentas import roles, usuarios
+from cuentas.acciones import AUTORIZACIONES, Accion
 from cuentas.models import Cambio, Rol
 from obras import avisos, parametros
 from obras.asignaciones import asignar_rol, quitar_rol
@@ -280,3 +286,232 @@ def test_los_usuarios_de_baja_no_reciben_el_aviso(m):
 
     assert recibidos_por(m.luis) == []
     assert len(textos(m.marta)) == 1  # control
+
+
+# --- 4. Dar otro rol que autoriza algo ----------------------------------------------------------
+
+
+def _rol(nombre, *permisos):
+    return Rol.objects.create(nombre=nombre, permisos=[str(p) for p in permisos])
+
+
+def test_dar_a_ivan_un_rol_que_autoriza_pedidos_lo_saben_marta_y_luis(m):
+    apoyo = _rol("Apoyo", Accion.VER_PEDIDOS, Accion.AUTORIZAR_PEDIDOS)
+    antes = renglones()
+
+    asignar_rol(m.ivan, m.ivan, apoyo, m.torre_norte)
+
+    aviso = "ivan dio a ivan el rol Apoyo en Torre Norte."
+    assert textos(m.marta) == [aviso]
+    assert textos(m.luis) == [aviso]
+    assert recibidos_por(m.ivan) == []
+    assert Aviso.objects.get().obra == m.torre_norte
+    assert renglones() == antes + 1
+
+
+def test_dar_en_lomas_un_rol_que_autoriza_ajustes_no_lo_sabe_luis(m):
+    apoyo = _rol("Apoyo", Accion.AUTORIZAR_AJUSTES)
+
+    asignar_rol(m.ivan, m.pablo, apoyo, m.lomas)
+
+    assert textos(m.marta) == ["ivan dio a pablo el rol Apoyo en Lomas."]
+    assert recibidos_por(m.luis) == []
+    assert recibidos_por(m.pablo) == []
+
+
+def test_dar_en_todas_un_rol_que_autoriza_contratos_es_un_aviso_sin_obra(m):
+    apoyo = _rol("Apoyo", Accion.AUTORIZAR_SUBCONTRATOS)
+
+    asignar_rol(m.ivan, m.pablo, apoyo)
+
+    aviso = "ivan dio a pablo el rol Apoyo en todas las obras."
+    assert textos(m.marta) == [aviso]
+    assert textos(m.luis) == [aviso]
+    assert Aviso.objects.get().obra is None
+
+
+def test_dar_un_rol_que_solo_ve_costos_no_avisa(m):
+    antes = renglones()
+
+    asignar_rol(m.ivan, m.ivan, _rol("Solo costos", Accion.VER_COSTOS), m.torre_norte)
+
+    assert Aviso.objects.count() == 0
+    assert renglones() == antes + 1  # control: sí se dio
+
+
+# --- 5. Agregarle una autorización a un rol que alguien ya tiene --------------------------------
+
+
+@pytest.fixture
+def residente(m):
+    """El Residente de serie, sin autorizaciones ni «ver almacén» para empezar."""
+    rol = Rol.objects.get(clave="residente")
+    rol.permisos = [p for p in rol.permisos if p not in AUTORIZACIONES and p != Accion.VER_ALMACEN]
+    rol.save()
+    return rol
+
+
+def _agregar(m, rol, *permisos):
+    roles.cambiar_rol(m.ivan, rol, nombre=rol.nombre, permisos=[*rol.permisos, *permisos])
+
+
+def test_agregar_una_autorizacion_al_residente_lo_sabe_la_direccion_de_lomas(m, residente):
+    antes = renglones()
+
+    _agregar(m, residente, Accion.AUTORIZAR_AJUSTES)
+
+    aviso = "ivan agregó al rol Residente: Autorizar ajustes de inventario y conteos físicos."
+    assert textos(m.marta) == [aviso]
+    assert recibidos_por(m.luis) == []
+    assert recibidos_por(m.pablo) == []
+    assert recibidos_por(m.ivan) == []
+    assert Aviso.objects.get().obra is None
+    assert renglones() == antes + 1
+
+
+def test_agregarle_algo_que_no_autoriza_no_avisa(m, residente):
+    antes = renglones()
+
+    _agregar(m, residente, Accion.VER_ALMACEN)
+
+    assert Aviso.objects.count() == 0
+    assert renglones() == antes + 1  # control: sí cambió
+
+
+def test_agregar_una_autorizacion_a_un_rol_asignado_en_todas_lo_sabe_toda_la_direccion(
+    m, residente
+):
+    asignar(m.pablo, "residente")
+
+    _agregar(m, residente, Accion.AUTORIZAR_PEDIDOS, Accion.VER_ALMACEN)
+
+    aviso = "ivan agregó al rol Residente: Autorizar pedidos sobre el umbral de la obra."
+    assert textos(m.marta) == [aviso]
+    assert textos(m.luis) == [aviso]
+
+
+def test_agregar_una_autorizacion_a_un_rol_que_nadie_activo_tiene_no_avisa(m, residente):
+    m.pablo.is_active = False
+    m.pablo.save()
+    antes = renglones()
+
+    _agregar(m, residente, Accion.AUTORIZAR_AJUSTES)
+
+    assert Aviso.objects.count() == 0
+    assert renglones() == antes + 1
+
+
+def test_quitarle_una_autorizacion_a_un_rol_no_avisa(m):
+    dir_ = m.direccion
+    antes = renglones()
+
+    roles.cambiar_rol(
+        m.ivan,
+        dir_,
+        nombre=dir_.nombre,
+        permisos=[p for p in dir_.permisos if p != Accion.AUTORIZAR_AJUSTES],
+    )
+
+    assert Aviso.objects.count() == 0
+    assert renglones() == antes + 1
+
+
+# --- 6. Quitar Dirección o dar de baja a quien la tiene -----------------------------------------
+
+
+def test_quitarle_direccion_a_luis_en_torre_norte_lo_sabe_marta(m):
+    antes = renglones()
+
+    quitar_rol(m.ivan, Asignacion.objects.get(usuario=m.luis))
+
+    aviso = "ivan quitó a luis el rol Dirección en Torre Norte."
+    assert textos(m.marta) == [aviso]
+    assert Aviso.objects.get().obra == m.torre_norte
+    assert recibidos_por(m.ivan) == []
+    # Le llega a Luis, pero sin otro rol no lo ve.
+    assert recibidos_por(m.luis) == [aviso]
+    assert textos(m.luis) == []
+    assert renglones() == antes + 1
+
+
+def test_quitarle_direccion_a_luis_si_le_queda_otro_rol_lo_ve(m):
+    asignar(m.luis, "almacenista", m.torre_norte)
+
+    quitar_rol(m.ivan, Asignacion.objects.get(usuario=m.luis, rol=m.direccion))
+
+    assert textos(m.luis) == ["ivan quitó a luis el rol Dirección en Torre Norte."]
+
+
+def test_quitarle_direccion_en_todas_a_marta_lo_sabe_luis(m):
+    quitar_rol(m.ivan, Asignacion.objects.get(usuario=m.marta))
+
+    aviso = "ivan quitó a marta el rol Dirección en todas las obras."
+    assert textos(m.luis) == [aviso]
+    assert Aviso.objects.get().obra is None
+
+
+def test_quitar_otro_rol_no_avisa(m):
+    antes = renglones()
+
+    quitar_rol(m.ivan, Asignacion.objects.get(usuario=m.pablo))
+
+    assert Aviso.objects.count() == 0
+    assert renglones() == antes + 1  # control: sí se quitó
+
+
+def test_dar_de_baja_a_luis_lo_sabe_marta(m):
+    usuarios.cambiar(m.ivan, m.luis, is_active=False)
+
+    aviso = "ivan dio de baja a luis, que tenía el rol Dirección."
+    assert textos(m.marta) == [aviso]
+    assert recibidos_por(m.ivan) == []
+    assert Aviso.objects.get().obra is None
+
+
+def test_dar_de_baja_a_marta_lo_sabe_luis(m):
+    usuarios.cambiar(m.ivan, m.marta, is_active=False)
+
+    assert textos(m.luis) == ["ivan dio de baja a marta, que tenía el rol Dirección."]
+
+
+def test_dar_de_baja_a_quien_no_tiene_direccion_o_cambiar_otro_dato_no_avisa(m):
+    antes = renglones()
+
+    usuarios.cambiar(m.ivan, m.pablo, is_active=False)
+    usuarios.cambiar(m.ivan, m.luis, telefono="618 555 0101")
+
+    assert Aviso.objects.count() == 0
+    assert renglones() == antes + 2  # control: los dos cambios quedaron
+
+
+# --- Si el aviso de la parte B falla, nada cambia -----------------------------------------------
+
+
+def test_si_el_aviso_falla_no_queda_el_rol_que_autoriza(m, aviso_que_falla):
+    with pytest.raises(RuntimeError):
+        asignar_rol(m.ivan, m.ivan, _rol("Apoyo", Accion.AUTORIZAR_PEDIDOS), m.torre_norte)
+
+    assert not Asignacion.objects.filter(usuario=m.ivan).exists()
+
+
+def test_si_el_aviso_falla_el_rol_no_gana_la_autorizacion(m, residente, aviso_que_falla):
+    with pytest.raises(RuntimeError):
+        _agregar(m, residente, Accion.AUTORIZAR_AJUSTES)
+
+    residente.refresh_from_db()
+    assert Accion.AUTORIZAR_AJUSTES not in residente.permisos
+
+
+def test_si_el_aviso_falla_luis_conserva_direccion(m, aviso_que_falla):
+    with pytest.raises(RuntimeError):
+        quitar_rol(m.ivan, Asignacion.objects.get(usuario=m.luis))
+
+    assert Asignacion.objects.filter(usuario=m.luis, rol=m.direccion).exists()
+
+
+def test_si_el_aviso_falla_luis_sigue_activo(m, aviso_que_falla):
+    with pytest.raises(RuntimeError):
+        usuarios.cambiar(m.ivan, m.luis, is_active=False)
+
+    m.luis.refresh_from_db()
+    assert m.luis.is_active

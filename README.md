@@ -1237,8 +1237,10 @@ emisor (`abre=`, del module de acceso de su app); los demás reciben el aviso si
 puede no ser de una obra (`obra=None`): va solo a usuarios concretos, sin enlace ni asunto, lo ve
 quien tenga algún rol y la bandeja dice «General» en su obra. Así avisa a dirección
 `obras.asignaciones` (`con_direccion`: quién tiene Dirección en unas obras o en cualquiera) cuando
-alguien recibe Dirección, cuando se restablece la contraseña de alguien con rol y, con
-`obras.parametros`, cuando cambia el umbral de una obra.
+alguien recibe Dirección u otro rol que autoriza algo, cuando a alguien le quitan Dirección, cuando
+se restablece la contraseña de alguien con rol, cuando dan de baja a quien tiene Dirección, cuando a
+un rol asignado se le agrega una autorización (señales de `cuentas.usuarios` y `cuentas.roles`,
+conectadas en `ObrasConfig.ready`) y, con `obras.parametros`, cuando cambia el umbral de una obra.
 
 ```python
 avisos.avisar(

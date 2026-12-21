@@ -28,8 +28,10 @@ sin que `obras` la conozca. Para emitir uno:
   cambiar algo). `obras` no pregunta a ninguna app: la pregunta llega hecha.
 - El texto no lleva montos: lo lee gente que quizá no ve costos.
 - Sin obra (`obra=None`): un aviso que no es de una obra, como los de dirección al restablecer
-  una contraseña o al dar Dirección en todas las obras. Solo a usuarios concretos (`a`), sin
-  `a_quienes_puedan` ni `enlace` (`ValueError`), y sin asunto. En la bandeja dice «General».
+  una contraseña, al dar o quitar un rol en todas las obras, al dar de baja a quien tiene
+  Dirección o al agregarle una autorización a un rol (`obras.asignaciones`). Solo a usuarios
+  concretos (`a`), sin `a_quienes_puedan` ni `enlace` (`ValueError`), y sin asunto. En la
+  bandeja dice «General».
 
 Para leer: `bandeja(usuario)` (más nuevo primero), `sin_leer(usuario)`, `marcar_leido(usuario,
 recibido)` y `marcar_leidos(usuario)`. Quien ya no tiene rol en la obra deja de ver sus avisos; los

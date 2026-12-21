@@ -148,9 +148,13 @@ def rol(request, pk):
     elegido = get_object_or_404(Rol, pk=pk)
     form = FormularioDeRol(request.POST or None, rol=elegido)
     if request.method == "POST" and form.is_valid():
-        roles.cambiar_rol(request.user, elegido, **form.cleaned_data)
-        messages.success(request, f"Rol {form.cleaned_data['nombre']} guardado.")
-        return redirect("cuentas:roles")
+        try:
+            roles.cambiar_rol(request.user, elegido, **form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, f"Rol {form.cleaned_data['nombre']} guardado.")
+            return redirect("cuentas:roles")
     return render(request, "cuentas/rol.html", {"form": form, "rol": elegido})
 
 
