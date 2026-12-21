@@ -118,7 +118,7 @@ def cifras_del_cambio(cambio: Cambio) -> list[str]:
         marcados.items(), key=lambda par: cambio.descripcion.find(par[1]["nombre"])
     ):
         valores = [antes.get(clave)] + ([despues.get(clave)] if despues is not None else [])
-        escritos = [_cifra(valor, monto["en_pesos"]) for valor in valores]
+        escritos = [_valor_escrito(valor, monto["en_pesos"]) for valor in valores]
         cifras.append(f"{monto['nombre']}: {' → '.join(escritos)}")
     return cifras
 
@@ -127,7 +127,7 @@ def _es_numero(valor) -> bool:
     return isinstance(valor, int | float | Decimal) and not isinstance(valor, bool)
 
 
-def _cifra(valor, en_pesos: bool) -> str:
+def _valor_escrito(valor, en_pesos: bool) -> str:
     """Un valor del detalle como sale en las cifras: el número en pesos, el texto tal cual."""
     if valor is None or valor == "":
         return "vacío"
