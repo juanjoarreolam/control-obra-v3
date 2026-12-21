@@ -14,8 +14,9 @@ Windows (en PowerShell funcionan igual, salvo `cp`).
 ```bash
 uv sync                                  # dependencias exactas de uv.lock en .venv
 docker compose up -d --wait              # Postgres 16 de desarrollo (contenedor control-obra-v2-db)
-.\scripts\postgres-de-pruebas.ps1 instalar   # Postgres 16 nativo de las pruebas (PowerShell; ver abajo)
 cp .env.example .env                     # y ajusta POSTGRES_DB (ver abajo)
+.\scripts\postgres-de-pruebas.ps1 instalar   # Postgres 16 nativo de las pruebas (PowerShell; ver abajo)
+.\scripts\postgres-de-pruebas.ps1 env        # su usuario y su clave en el .env de cada worktree
 docker exec control-obra-v2-db createdb -U control_obra co_t29   # tu base; falla si ya existe
 uv run python manage.py migrate
 uv run python manage.py createsuperuser  # el email es opcional
@@ -46,6 +47,22 @@ guarda el script y deja una tarea que lo arranca al iniciar sesión; `estado`, `
 `quitar` hacen lo que dicen. Las pruebas lo toman de `POSTGRES_PRUEBAS_PORT=5433` en el `.env`: `config/settings.py` la usa solo bajo pytest,
 así que el servidor de desarrollo, con el mismo `.env`, sigue en el de Docker. Sin la variable,
 como en el CI, las pruebas van a `POSTGRES_PORT`.
+
+Las pruebas entran con su propio usuario, `control_obra_pruebas`, que no es superusuario: crea
+bases y roles (las pruebas crean roles sin `LOGIN` y entran a ellos con `SET ROLE`), pero no
+administra el servidor ni corre programas en él. El superusuario, `control_obra`, tiene una clave
+al azar que solo guarda `%LOCALAPPDATA%\control-obra-pg\clave-del-superusuario.txt` y que el
+script no muestra. `env` le pone al usuario de pruebas una clave nueva y la escribe, con
+`POSTGRES_PRUEBAS_USER` y `POSTGRES_PRUEBAS_PASSWORD`, en el `.env` de cada worktree de
+`git worktree list`, sin mostrarla; vuelve a correrlo tras crear un worktree, sin pruebas a medias
+(pierden la conexión). Avisa de la rama cuyo `config/settings.py` aún no lee esas variables: sus
+pruebas fallan al autenticar hasta que traiga `main`. Bajo pytest, `config/settings.py` las usa
+en lugar de `POSTGRES_USER` y `POSTGRES_PASSWORD`; sin ellas, como en el CI, usa las de siempre.
+
+Un Postgres instalado antes tiene la clave del de Docker en su superusuario: `rotar` se la cambia,
+crea el usuario de pruebas y, si lo confirmas, borra las bases `test_*`, que son del superusuario
+y el usuario de pruebas no puede rehacer (las que tengan conexiones se quedan: vuelve a correrlo).
+Cada worktree pierde una vez su `--reuse-db`. Luego, `env`.
 
 ## Pruebas, lint y arquitectura
 
@@ -1401,6 +1418,7 @@ En local se leen del `.env` del worktree; las del ambiente ganan.
 | `POSTGRES_USER`, `POSTGRES_PASSWORD` | `control_obra` | |
 | `POSTGRES_HOST`, `POSTGRES_PORT` | `127.0.0.1`, `5432` | `127.0.0.1` y no `localhost`, que en Windows prueba IPv6. |
 | `POSTGRES_PRUEBAS_PORT` | el de `POSTGRES_PORT` | Solo bajo pytest: `5433`, el Postgres nativo de las pruebas locales. El CI no la define. |
+| `POSTGRES_PRUEBAS_USER`, `POSTGRES_PRUEBAS_PASSWORD` | los de `POSTGRES_USER` y `POSTGRES_PASSWORD` | Solo bajo pytest: el usuario de las pruebas locales (`control_obra_pruebas`, sin superusuario) y su clave. Las escribe `scripts/postgres-de-pruebas.ps1 env`; vacías cuentan como ausentes. El CI no las define. |
 | `PROXIES_DE_CONFIANZA` | `0` | Proxies delante de la app, para leer la IP real de `X-Forwarded-For`. Vacía es como no tenerla; con algo que no es un número nada arranca, tampoco el build (`config/settings.py`). En Render el web no arranca si falta o es menor que 1 (`gunicorn.conf.py`); hoy es `2`. |
 | `COBRO_AL_CLIENTE` | apagado | El interruptor «Cobro al cliente» (#487): `1` enciende los contratos con el cliente, sus estimaciones, los firmantes y el programa de entregas. Apagado, sus ligas no salen y sus pantallas responden 404; lo capturado se queda guardado (`config/interruptores.py`). `render.yaml` no lo define: en Render se enciende agregándolo en el panel del servicio. Las pruebas corren encendidas (`conftest.py`). |
 | `R2_ENDPOINT_URL`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | vacías | Cloudflare R2 de las fotos (`archivos`, bucket `control-obra`): la llave del web, que solo alcanza ese bucket. En local, el S3 de Docker (ver «Fotos»); nunca credenciales reales. |
