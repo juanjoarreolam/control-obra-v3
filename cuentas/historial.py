@@ -21,6 +21,7 @@ Un renglón sin «montos» (los de antes de la marca, los que no cambiaron un mo
 cifras."""
 
 import datetime
+import re
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -109,18 +110,30 @@ def montos(datos: dict[str, Dato], *otros: dict[str, Dato]) -> dict:
 def cifras_del_cambio(cambio: Cambio) -> list[str]:
     """Las cifras de los montos del renglón, para quien ve costos en su obra: «nombre: antes →
     después» o, de lo que se quitó, «nombre: lo que tenía». En el orden en que la frase los
-    nombra. Ninguna si el detalle no trae «montos»."""
+    nombra (`_donde_lo_nombra`); los que no nombra, al final. Ninguna si el detalle no trae
+    «montos»."""
     detalle = cambio.detalle or {}
     marcados = detalle.get("montos") or {}
     antes, despues = detalle.get("antes") or {}, detalle.get("despues")
     cifras = []
     for clave, monto in sorted(
-        marcados.items(), key=lambda par: cambio.descripcion.find(par[1]["nombre"])
+        marcados.items(), key=lambda par: _donde_lo_nombra(cambio.descripcion, par[1]["nombre"])
     ):
         valores = [antes.get(clave)] + ([despues.get(clave)] if despues is not None else [])
         escritos = [_valor_escrito(valor, monto["en_pesos"]) for valor in valores]
         cifras.append(f"{monto['nombre']}: {' → '.join(escritos)}")
     return cifras
+
+
+def _donde_lo_nombra(descripcion: str, nombre: str) -> int:
+    """Dónde nombra la frase al monto `nombre`: como una parte entera («…: nombre; …» o «…;
+    nombre.», como las arma `registrar_cambio`), no dentro de otro nombre que lo contenga; si no
+    va así, donde aparezca primero; si no lo nombra, al final."""
+    parte = re.search(rf"(?<=[:;] ){re.escape(nombre)}(?=[;.])", descripcion)
+    if parte is not None:
+        return parte.start()
+    donde = descripcion.find(nombre)
+    return donde if donde >= 0 else len(descripcion)
 
 
 def _es_numero(valor) -> bool:
