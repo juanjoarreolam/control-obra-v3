@@ -395,7 +395,7 @@ def test_la_8_y_la_9_no_saben_cuanto_queda_y_no_dicen_que_no_vienen(client, e):
 
 
 def test_con_solo_la_de_otra_moneda_no_sale_ver_las_lineas_que_no_vienen(client, e):
-    """BV-2009, en dólares, no se compara (decisión 2 de #163): las 10 líneas del PE-412 no se
+    """BV-2009, en dólares, no se compara (decisión 6 de #163): las 10 líneas del PE-412 no se
     ofrecen como las que no vienen, ni sale «0 conceptos:»."""
     html = _parcial(client, e.tomas, e, "BV-2009").content.decode()
     pares = pares_de_la_barra(html)

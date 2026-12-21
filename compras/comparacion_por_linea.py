@@ -238,7 +238,10 @@ class Casillas:
     @property
     def texto(self) -> str:
         """Lo que dice su veredicto: «Coinciden SKU, cantidad y precio», «Solo coincide el SKU: no
-        asegura que sea la misma», «Coinciden el SKU y el precio; la cantidad es parcial»."""
+        asegura que sea la misma», «Coinciden el SKU y el precio; la cantidad es parcial». Sin
+        ninguna que coincida, el ámbar dice «No coincide nada: no asegura que sea la misma» y el
+        azul, solo lo que falta: «El pedido no tiene SKU; no se sabe cuánto queda; el precio no lo
+        ves» (decisión 1 de #163)."""
         veredicto = self.veredicto
         if veredicto == Veredicto.VERDE:
             return "Coinciden SKU, cantidad y precio"
@@ -539,6 +542,12 @@ class Comparacion:
         """La de la factura con ese pk, o None si no entró."""
         return next((f for f in self.facturas if f.factura.pk == pk), None)
 
+    @property
+    def conceptos_que_se_comparan(self) -> list[ConceptoComparado]:
+        """Los conceptos de las que se suman, en su orden, sin los anticipos, que no se comparan
+        por línea: ninguno con solo facturas en otra moneda (no se suman) o solo anticipos."""
+        return [c for f in self.se_suman for c in f.conceptos if not c.es_anticipo]
+
 
 # Las entradas.
 
@@ -732,7 +741,7 @@ def _factura(
     for concepto, posibles in empates.items():
         if not concepto.tiene_pareja:
             _empate(concepto, posibles)
-    _marcar(comparables, antes, ve_costos=ve_costos)
+    _juzgar(comparables, antes, ve_costos=ve_costos)
     return FacturaComparada(
         factura=factura,
         ligada=ligada,
@@ -924,9 +933,10 @@ def _sin_desglose(concepto: ConceptoComparado, lineas: list[_Linea]) -> None:
 # Las marcas, la nota del IVA y las casillas.
 
 
-def _marcar(conceptos: list[ConceptoComparado], antes: dict, *, ve_costos: bool) -> None:
-    """La marca de los conceptos de una factura sin pareja; la nota del IVA y las casillas de los
-    que tienen una línea o un grupo, los que caen en las mismas líneas, juntos."""
+def _juzgar(conceptos: list[ConceptoComparado], antes: dict, *, ve_costos: bool) -> None:
+    """Lo que se dice de los conceptos de una factura: la marca del que no tiene pareja; la nota
+    del IVA y las casillas de los que tienen una línea o un grupo, los que caen en las mismas
+    líneas, juntos."""
     juntos: dict[tuple, list[ConceptoComparado]] = defaultdict(list)
     for concepto in conceptos:
         if concepto.pareja in (Pareja.LINEA, Pareja.GRUPO):
