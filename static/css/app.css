@@ -4135,6 +4135,7 @@ details.cobro-ligadas > summary { width: fit-content; }
 .tabla--bitacora .bitacora__permisos > p { font-size: var(--t-chico); }
 .tabla--bitacora .bitacora__permisos ul { margin: 0; padding: 0; list-style: none; }
 .tabla--bitacora .bitacora__permisos li strong { font-weight: 600; }
+.tabla--bitacora .bitacora__cifras { margin: 0.375rem 0 0; padding: 0; list-style: none; font-size: var(--t-chico); color: var(--text-muted); font-variant-numeric: tabular-nums; }
 @media (max-width: 39.99rem) {
   .tabla--bitacora { overflow: visible; margin: 0 calc(-1 * var(--espacio)); border-width: 1px 0; border-radius: 0; }
   .tabla--bitacora thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

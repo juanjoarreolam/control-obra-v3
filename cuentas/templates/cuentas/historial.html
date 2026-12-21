@@ -43,6 +43,11 @@
                   {% endfor %}
                 {% else %}
                   {{ cambio.descripcion }}
+                  {% if cambio.cifras %}
+                    <ul class="bitacora__cifras" data-cifras-del-cambio>
+                      {% for cifra in cambio.cifras %}<li data-cifra>{{ cifra }}</li>{% endfor %}
+                    </ul>
+                  {% endif %}
                 {% endif %}
               </td>
             </tr>

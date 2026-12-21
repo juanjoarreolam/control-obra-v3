@@ -3,7 +3,8 @@
     cambiar(quien, obra, *, nombre, fecha_de_corte, umbral_de_autorizacion) -> None
 
 Cada cambio queda en el historial con lo que decía antes; el umbral es un monto, así que sus cifras
-van en el detalle del renglón y no en su frase. Guardar sin cambiar nada no deja renglón. Lo que se
+van en el detalle del renglón y no en su frase: debajo de ella las ve solo quien ve costos en la
+obra (`cuentas.historial.cifras_del_cambio`). Guardar sin cambiar nada no deja renglón. Lo que se
 puede escribir lo revisa el formulario (`obras.forms.FormularioDeObra`: el umbral va de 0 en
 adelante y la fecha de corte no se cambia si la obra ya la usa) y quién puede, la vista
 (`ADMINISTRAR_OBRAS`). Toma la obra como único candado de la operación (ADR 0010), para que el

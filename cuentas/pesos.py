@@ -3,6 +3,8 @@ el filtro `pesos` (`{% load de_la_pantalla %}{{ x|pesos }}`), en las pantallas. 
 `cuentas` (la capa de abajo) para que lo usen todas las apps.
 
     pesos(monto, sin_monto="") -> str  # 1234.567 → «$1,234.57»; -250, con el menos antes del «$»
+    pesos_con_sus_decimales(monto, sin_monto="") -> str  # 195.1234 → «$195.1234»; 210.5 →
+                                       # «$210.50»: al menos dos decimales y todos los que tenga
     CENTAVO                            # Decimal("0.01"): para redondear o exigir un monto a
                                        # centavos
 
@@ -11,6 +13,10 @@ signo menos tipográfico (U+2212) antes del peso, nunca después («$-250.00»),
 0021. Lo que redondea a cero va sin signo (-0.004 → «$0.00»). Sin monto (None, o el vacío en que
 una plantilla convierte una variable que no existe) escribe `sin_monto`: vacío, o la raya que
 pida quien lo llama. Presupuesto escribe aparte los decimales de Opus (`presupuesto.notas.pesos`).
+
+`pesos_con_sus_decimales` no redondea: es para las cifras de un cambio en el historial, donde un
+precio guarda cuatro decimales y a centavos un cambio de 195.1234 a 195.1249 se leería «$195.12 →
+$195.12». Lleva la misma coma de miles y el mismo signo menos.
 """
 
 from decimal import ROUND_HALF_UP, Decimal
@@ -28,3 +34,12 @@ def pesos(monto, sin_monto: str = "") -> str:
     )
     signo = _MENOS if redondeado < 0 else ""
     return f"{signo}${abs(redondeado):,.2f}"
+
+
+def pesos_con_sus_decimales(monto, sin_monto: str = "") -> str:
+    if monto is None or monto == "":
+        return sin_monto
+    cifra = Decimal(str(monto) if isinstance(monto, float) else monto)
+    decimales = max(2, -cifra.normalize().as_tuple().exponent)
+    signo = _MENOS if cifra < 0 else ""
+    return f"{signo}${abs(cifra):,.{decimales}f}"
