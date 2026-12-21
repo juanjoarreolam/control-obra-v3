@@ -11,8 +11,13 @@ incluidas: `archivos.zips`), se rechaza entero sin abrirse. De cada XML se lee a
 lo más un byte más de lo que admite el lector. Una subida lleva a lo más `COMPROBANTES_POR_SUBIDA`
 comprobantes: con uno más se rechaza entera (`SubidaRechazada`) antes de guardar nada.
 
-Cada XML se lee con `cfdi.lector` y, si es un comprobante nuevo, se guarda con todo lo que trae
-(`compras.models.Comprobante`) y su XML original en el bucket, en la empresa de su RFC receptor.
+Cada XML se lee con `cfdi.lector` y se verifica su sello (`cfdi.sello`, ADR 0038): solo entra si
+coincide con lo que trae. El que no coincide se rechaza con su motivo, a mano y por el script,
+antes de tocar la base o el bucket, así que uno alterado con el UUID de uno guardado sale
+rechazado, no repetido; el que firmó una autoridad del SAT que esta versión de la app no conoce, en
+una subida del script, queda «por reintentar» con ese motivo, y el script lo cuenta como falla. Si
+es un comprobante nuevo, se guarda con todo lo que trae (`compras.models.Comprobante`) y su XML
+original en el bucket, en la empresa de su RFC receptor.
 Solo entra si cumple la regla del ADR 0033 (`proveedores.permite`): su emisor es un proveedor
 validado al que esa empresa le emitió algún pedido. Se pregunta antes de tocar el bucket, con el
 RFC del receptor y el del emisor; lo que no la cumple no se guarda: a mano se rechaza y en una
@@ -152,7 +157,7 @@ from django.utils import timezone
 
 import archivos
 from archivos import turno, zips
-from cfdi import estatus, lector
+from cfdi import estatus, lector, sello
 from compras import (
     acceso,
     bandeja,
@@ -204,9 +209,10 @@ class QuePaso(models.TextChoices):
     NUEVA = "nueva", "Nueva"
     REPETIDA = "repetida", "Repetida"
     RECHAZADA = "rechazada", "Rechazada"
-    # Solo por el script: el receptor no es empresa de la app (casi siempre un alta que falta) o
-    # el emisor no cumple la regla del ADR 0033 (`proveedores.permite`). No se guarda nada y el
-    # script no la da por entregada; a mano, sale rechazada con el mismo motivo.
+    # Solo por el script: el receptor no es empresa de la app (casi siempre un alta que falta), el
+    # emisor no cumple la regla del ADR 0033 (`proveedores.permite`) o la firmó una autoridad del
+    # SAT que esta versión de la app no conoce (`sello.AUTORIDAD_DESCONOCIDA`, ADR 0038). No se
+    # guarda nada y el script no la da por entregada; a mano, sale rechazada con el mismo motivo.
     POR_REINTENTAR = "por_reintentar", "Por reintentar"
 
 
@@ -351,7 +357,7 @@ def _guardar(quien, archivos, por_el_script: bool) -> list[Resultado]:
                 f"Una subida lleva a lo más {COMPROBANTES_POR_SUBIDA} comprobantes y esta trae "
                 f"{comprobantes}: no se guardó ninguno."
             )
-        leidas = [_leer(pieza) for pieza in piezas]
+        leidas = [_leer(pieza, por_el_script) for pieza in piezas]
     proveedores.bloquear_por_rfc(leida.rfc_emisor for leida in leidas if isinstance(leida, _Leida))
     guardar = _guardado_de_la_subida()
     resultados = [_subir_uno(quien, leida, por_el_script, guardar) for leida in leidas]
@@ -438,16 +444,28 @@ class _Leida:
     rfc_emisor: str
 
 
-def _leer(pieza: _PorLeer | Resultado) -> _Leida | Resultado:
-    """Lee el XML de `pieza`: el comprobante, o por qué se rechaza (no se lee, o no es una
-    factura, un egreso ni un complemento de pago)."""
+def _leer(pieza: _PorLeer | Resultado, por_el_script: bool) -> _Leida | Resultado:
+    """Lee el XML de `pieza`: el comprobante, o por qué se rechaza (no se lee, su sello no
+    coincide con lo que trae, o no es una factura, un egreso ni un complemento de pago). El sello
+    se verifica antes de tocar la base o el bucket: el XML alterado con el UUID de uno guardado
+    sale rechazado, no repetido. El que firmó una autoridad del SAT que esta versión de la app no
+    conoce queda «por reintentar» si lo subió el script, para que lo reenvíe cada noche y lo cuente
+    como falla; a mano, se rechaza con el mismo motivo."""
     if isinstance(pieza, Resultado):  # rechazada sin abrirse
         return pieza
     try:
         contenido = pieza.leer()
         leido = lector.leer(contenido)
+        sello.verificar(contenido)
     except (_EntradaDanada, lector.CfdiRechazado) as error:
         return _rechazado(pieza.archivo, str(error))
+    except sello.SelloInvalido as error:
+        por_reintentar = error.reintentar and por_el_script
+        return Resultado(
+            pieza.archivo,
+            QuePaso.POR_REINTENTAR if por_reintentar else QuePaso.RECHAZADA,
+            motivo=error.motivo,
+        )
     if leido.tipo not in TipoDeComprobante.values:  # un traslado, una nómina…
         return _rechazado(
             pieza.archivo,

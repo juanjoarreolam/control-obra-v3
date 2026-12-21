@@ -405,15 +405,19 @@ Comprobante con el que un proveedor reconoce que le pagaron una factura. Se guar
 _Avoid_: Pago (es el registro de contabilidad)
 
 **Comprobante**:
-En pantalla, el genérico de factura, egreso y complemento de pago: lo que se sube, lo que cuenta el tope de una subida y lo que lista la pestaña de egresos y complementos. De uno solo se dice cuál es. Solo llega a la app el de un proveedor validado al que esa empresa le emitió algún pedido, aunque después se cerrara o se cancelara; no cuentan los pedidos por autorizar ni los rechazados, que nunca le llegaron. Los demás se quedan en resguardo.
+En pantalla, el genérico de factura, egreso y complemento de pago: lo que se sube, lo que cuenta el tope de una subida y lo que lista la pestaña de egresos y complementos. De uno solo se dice cuál es. Solo entra si su sello coincide con su contenido: el emisor lo firmó tal como llegó, con un certificado suyo, vigente en su fecha y de una autoridad del SAT; si algo se le cambió después de timbrarse, se rechaza. Solo llega a la app el de un proveedor validado al que esa empresa le emitió algún pedido, aunque después se cerrara o se cancelara; no cuentan los pedidos por autorizar ni los rechazados, que nunca le llegaron. Los demás se quedan en resguardo.
 _Avoid_: CFDI (en pantalla)
 
 **Estatus en el SAT**:
 Lo que el SAT responde de un comprobante al consultarlo, tal como lo dice: «Vigente», «Cancelado», «No Encontrado»… Se consulta al subirlo y al pulsar «Revisar estatus». Uno que aún no se consulta, o por el que el SAT no respondió, está sin consultar y cuenta como vigente, para que una caída del SAT no frene los pagos. Si el SAT contesta «No Encontrado», no cuenta, no resta ni se liga hasta que lo reconozca. Cada envío del script vuelve a consultar lo que sigue sin consultar y lo que el SAT no encontró. Cualquier otro estado se muestra tal cual y cuenta. A lo más dos consultas esperan al SAT a la vez: la siguiente dice que el SAT está ocupado y no cambia nada; la subida guarda lo suyo igual y lo deja sin consultar (ADR 0035).
 _Avoid_: Estado (a secas: es el del pedido)
 
+**Sello**:
+La firma con que el emisor cubre todo lo que trae un comprobante, salvo su timbre, hecha con su certificado de sello digital, que emite una autoridad del SAT. Coincide con su contenido si nadie le cambió nada después de timbrarse. La app la verifica al subir cada comprobante; la autoridad se reconoce en la fecha en que empezó el certificado.
+_Avoid_: Firma (es la de autorización de la obra y la de los contratos)
+
 **Por reintentar**:
-El comprobante que no se guarda porque aún no puede llegar y que vale la pena volver a intentar: el de una empresa que aún no está dada de alta en la app, que el script no envía y avisa que se dé de alta hasta que entra, o el de un emisor que no cumple lo que pide un comprobante para llegar, que el script deja en resguardo. Si le llega a la app, no lo guarda ni lo da por entregado; subido a mano, se rechaza con su motivo.
+El comprobante que no se guarda porque aún no puede llegar y que vale la pena volver a intentar: el de una empresa que aún no está dada de alta en la app, que el script no envía y avisa que se dé de alta hasta que entra, o el de un emisor que no cumple lo que pide un comprobante para llegar, que el script deja en resguardo, o el que firmó una autoridad del SAT que esa versión de la app no conoce, que el script reenvía cada noche y cuenta como falla hasta que la app la conozca. Si le llega a la app, no lo guarda ni lo da por entregado; subido a mano, se rechaza con su motivo.
 
 **En resguardo**:
 El comprobante que el script de descarga guarda en su equipo sin subirlo, porque su emisor no es un proveedor validado al que esa empresa le emitió algún pedido; también el que sale de la app cuando su proveedor pierde la validación. La app no sabe que existe; sube en la primera corrida después de que su emisor cumpla la regla.

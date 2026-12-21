@@ -140,7 +140,10 @@ que solo sirve para eso
 validado al que esa empresa le emitió algún pedido; las demás se quedan en resguardo en su cuenta
 ([ADR 0033](docs/adr/0033-solo-llegan-los-comprobantes-de-proveedores-validados-con-pedidos.md)). Corre en el equipo
 del administrador, en una cuenta de Windows creada solo para él y desde un clon propio de esa
-cuenta. Es el paquete `sat/`, que no es app de Django; sus dependencias van en el grupo `sat`.
+cuenta. Es el paquete `sat/`, que no es app de Django; sus dependencias propias (el Administrador
+de credenciales y `requests`) van en el grupo `sat`. `satcfdi`, con el que habla con el SAT, va
+en las de todos: la app lo usa para verificar el sello de cada comprobante
+([ADR 0038](docs/adr/0038-un-comprobante-solo-entra-si-su-sello-coincide-con-su-contenido.md)).
 
 ```bash
 uv run python -m sat descargar <configuración>   # la tarea de madrugada, en la cuenta del script
@@ -590,6 +593,26 @@ la facultad «Subir facturas» es suya y no se reparte entre roles), sueltos o e
 `compras.facturas.subir` lee cada XML con `cfdi.lector` y dice qué pasó con cada archivo; los de
 un ZIP llevan antes su nombre (`octubre.zip/A1532.xml`).
 
+Justo después de leerlo, antes de tocar la base o el bucket, verifica su **sello**
+(`cfdi.sello`, con `satcfdi`, sin red;
+[ADR 0038](docs/adr/0038-un-comprobante-solo-entra-si-su-sello-coincide-con-su-contenido.md)):
+el certificado del XML es del RFC del emisor, tiene el NoCertificado del XML, estaba vigente en la
+fecha del comprobante y lo emitió una autoridad del SAT, y el sello coincide con la cadena original
+del comprobante y con el SelloCFD del timbre. Así, un XML al que se le cambió algo después de
+timbrarse (el tipo, la moneda, un importe, un concepto, un CFDI relacionado) no entra; uno
+alterado con el UUID de uno guardado sale rechazado, no repetido. No se verifican el UUID del
+timbre ni el SelloSAT: un UUID cambiado pasa el sello, pero el SAT no lo encuentra al consultarlo.
+En pruebas, el doble `cfdi.memoria.SelloEnMemoria` (fixture `sello_en_memoria`, en todas) acepta
+los XML inventados; las del sello de verdad piden `sello_de_verdad`, que firma con una autoridad y
+un certificado de prueba (`cfdi/tests/firmados.py`).
+
+`uv run python -m cfdi <carpeta>` dice, de cada XML de la carpeta, «pasa» o por qué no entraría,
+sin copiar ni subir nada: sirve para probar la verificación con facturas reales sin que salgan del
+equipo. `manage.py verificar_sellos` lista, de solo lectura, los comprobantes ya guardados cuyo
+sello no pasa (UUID, folio, emisor, situación, pedido y motivo) y aparte los que no tienen su XML
+en el bucket; lo listado se resuelve sacándolo de la app o desligándolo. Se corre una vez en
+Render tras desplegar la verificación.
+
 A la app solo llega un comprobante si su emisor es un **proveedor validado al que la empresa que
 lo recibe le emitió algún pedido**, aunque después se cerrara o se cancelara; no cuentan los pedidos
 por autorizar ni los rechazados (ADR 0033, `proveedores.permite`). La subida lo pregunta con el
@@ -609,7 +632,8 @@ cumple no se guarda. Cada archivo sale con uno de cuatro resultados:
   totales de los impuestos locales sí pueden serlo, y cuentan con su signo), su fecha de emisión
   o de timbrado no va de 2022 a 2099, no es una
   factura, un egreso ni un complemento de pago (un traslado, una nómina), el receptor no es una
-  empresa del grupo, su emisor no cumple la regla («Su emisor
+  empresa del grupo, su sello no coincide con su contenido (el motivo dice cuál de las
+  comprobaciones falló), su emisor no cumple la regla («Su emisor
   no es un proveedor validado al que esa empresa le emitió algún pedido.»; se pregunta antes que
   lo que no cabe) o un dato no cabe en su campo (se revisa antes de guardar el XML en el bucket).
   Si los importes no suman y el comprobante trae un complemento que la app no lee, el motivo lo
@@ -619,12 +643,15 @@ cumple no se guarda. Cada archivo sale con uno de cuatro resultados:
   comprimir ni con deflate, que trae más de 1000 archivos o que
   descomprimido pesaría más de 40 MB, se rechaza entero. Si el bucket falla al guardar el XML,
   también se rechaza, con el motivo.
-- **Por reintentar**, solo en lo que sube el script, por una de dos causas: el receptor no es una
+- **Por reintentar**, solo en lo que sube el script, por una de tres causas: el receptor no es una
   empresa del grupo (el script baja lo que recibe cada empresa de su configuración, así que casi
-  siempre es un alta que falta, o un RFC tecleado distinto), o su emisor no cumple la regla. No se
-  guarda nada ni se toca el bucket. El script no envía lo de una empresa sin alta y deja en
-  resguardo lo que no cumple la regla: le llega solo si la lista cambió entre su pregunta y el
-  envío, y entonces lo deja en resguardo. A mano, la misma factura sale rechazada con el mismo
+  siempre es un alta que falta, o un RFC tecleado distinto), su emisor no cumple la regla, o la
+  firmó una autoridad del SAT que esta versión de la app no conoce. No se guarda nada ni se toca
+  el bucket. El script no envía lo de una empresa sin alta y deja en resguardo lo que no cumple la
+  regla: le llega solo si la lista cambió entre su pregunta y el envío, y entonces lo deja en
+  resguardo. La de la autoridad que la app no conoce la reenvía cada noche y la cuenta por subir y
+  como falla, para que el cuadro avise a la tercera noche: entra cuando la app se actualice con la
+  autoridad nueva (`satcfdi` la trae). A mano, la misma factura sale rechazada con el mismo
   motivo.
 
 Una subida lleva a lo más 20 comprobantes, sumando los de cada ZIP: con uno más se rechaza entera

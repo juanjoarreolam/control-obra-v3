@@ -1,4 +1,5 @@
-"""Doble del servicio de consulta del SAT para las pruebas (fixture `sat_en_memoria`).
+"""Dobles para las pruebas: el del servicio de consulta del SAT (fixture `sat_en_memoria`) y el de
+la verificación del sello (`SelloEnMemoria`, fixture `sello_en_memoria`).
 
 Responde lo que la prueba le pide de cada UUID (`responder`) y, si no le pidió nada, «Vigente».
 Guarda las expresiones que le preguntaron, en orden. No responde (`SinRespuesta`) por los UUID de
@@ -15,6 +16,8 @@ rompe.
 import threading
 
 from cfdi.estatus import Estatus, SinRespuesta
+from cfdi.lector import CfdiRechazado, leer
+from cfdi.sello import NO_COINCIDE, SelloInvalido
 
 # Lo más que espera una pregunta detenida, o la prueba a que lleguen: que nada se quede atorado.
 ESPERA = 30  # segundos
@@ -98,6 +101,31 @@ class SatEnMemoria:
 
     def reloj(self) -> float:
         return self._ahora
+
+
+class SelloEnMemoria:
+    """Doble de la verificación del sello (`cfdi.sello.usar`): los XML inventados de las pruebas y
+    de la guía no traen un sello de verdad. Acepta todo, salvo los UUID que la prueba le pide
+    rechazar (`rechazar`), con su motivo y, si se pide, para reintentar. Lee el UUID del timbre
+    con el lector; lo que el lector no lee, lo acepta: la subida ya lo rechazó. Guarda los UUID
+    que verificó, en orden."""
+
+    def __init__(self):
+        self.rechazos: dict[str, tuple[str, bool]] = {}  # por UUID, en mayúsculas
+        self.verificados: list[str] = []
+
+    def rechazar(self, uuid: str, motivo: str = NO_COINCIDE, *, reintentar: bool = False) -> None:
+        self.rechazos[uuid.upper()] = (motivo, reintentar)
+
+    def verificar(self, contenido: bytes) -> None:
+        try:
+            uuid = leer(contenido).uuid
+        except CfdiRechazado:
+            return
+        self.verificados.append(uuid)
+        if uuid in self.rechazos:
+            motivo, reintentar = self.rechazos[uuid]
+            raise SelloInvalido(motivo, reintentar=reintentar)
 
 
 def _partes(expresion: str) -> dict[str, str]:

@@ -14,8 +14,10 @@ services:
     branch: main
     # Despliega cada commit de main, pero solo cuando el CI de GitHub pasa.
     autoDeployTrigger: checksPass
+    # UV_COMPILE_BYTECODE=1: los .pyc se compilan al construir; sin ellos, la primera factura que
+    # se sube tras cada arranque espera a que Python compile `satcfdi` (cfdi.sello).
     buildCommand: >-
-      uv sync --locked --no-dev --no-group importador --no-group sat &&
+      UV_COMPILE_BYTECODE=1 uv sync --locked --no-dev --no-group importador --no-group sat &&
       uv run --no-sync python manage.py collectstatic --noinput
     preDeployCommand: uv run --no-sync python manage.py migrate --noinput
     startCommand: uv run --no-sync gunicorn config.wsgi  # opciones en gunicorn.conf.py
@@ -105,7 +107,7 @@ services:
     region: ohio
     branch: main
     autoDeployTrigger: checksPass
-    buildCommand: uv sync --locked --no-dev --no-group importador --no-group sat
+    buildCommand: UV_COMPILE_BYTECODE=1 uv sync --locked --no-dev --no-group importador --no-group sat
     startCommand: uv run --no-sync python manage.py avisar_sin_programa
     schedule: "0 12 * * *"  # en UTC: 06:00 en Ciudad de México (UTC-6 todo el año)
     envVars:
