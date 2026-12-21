@@ -60,8 +60,13 @@ def espera(pedido) -> tuple[D, D]:
     return lectura.pagable, lectura.en_espera
 
 
+def huella(pedido) -> str:
+    """La huella de lo que de `pedido` espera hoy: la que lleva su formulario."""
+    return facturado_de_mas.huella(facturado_de_mas.por_autorizar(pedido))
+
+
 def autorizar(quien, pedido) -> None:
-    facturado_de_mas.autorizar(quien, pedido, facturado_de_mas.por_autorizar(pedido).huella)
+    facturado_de_mas.autorizar(quien, pedido, huella(pedido))
 
 
 def dic(dia: int) -> str:

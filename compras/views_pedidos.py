@@ -317,8 +317,8 @@ def _facturado_de_mas(usuario, pedido: Pedido, ve_costos: bool) -> dict | None:
             for d in espera.esperan
         ],
         "en_espera": espera.en_espera if ve_costos else None,
-        "huella": espera.huella,
-        "autoriza": facturado_de_mas.puede_autorizar(usuario, pedido, espera.lectura),
+        "huella": facturado_de_mas.huella(espera),
+        "autoriza": facturado_de_mas.puede_autorizar(usuario, pedido, espera),
     }
 
 

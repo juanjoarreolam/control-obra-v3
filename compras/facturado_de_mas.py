@@ -2,7 +2,7 @@
 facturado rebasa el umbral de autorización de su obra. Lo pedido se paga como siempre; lo facturado
 de más espera a quien autoriza pedidos en esa obra.
 
-    por_autorizar(pedido) -> PorAutorizar | None   # lo que espera hoy; None si nada
+    por_autorizar(pedido) -> PorPagar | None       # la lectura, si algo espera hoy; None si nada
     autores(pedido, lectura) -> set[int]           # quienes no lo autorizan, salvo dirección
     puede_autorizar(quien, pedido, lectura) -> bool
     autorizar(quien, pedido, huella_vista)         # FacturadoDeMasRechazado si no
@@ -43,9 +43,6 @@ no se protege con el registro común (ADR 0032): el segundo envío encuentra que
 dice.
 """
 
-from dataclasses import dataclass
-from decimal import Decimal
-
 from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
@@ -66,30 +63,11 @@ class FacturadoDeMasRechazado(Exception):
     """No se autorizó; el mensaje es para quien lo intentó."""
 
 
-@dataclass(frozen=True)
-class PorAutorizar:
-    """Lo facturado de más de un pedido que espera autorización, con la lectura de lo por pagar de
-    la que sale."""
-
-    lectura: por_pagar.PorPagar
-
-    @property
-    def esperan(self) -> list[por_pagar.DeMas]:
-        return self.lectura.esperan
-
-    @property
-    def en_espera(self) -> Decimal:
-        return self.lectura.en_espera
-
-    @property
-    def huella(self) -> str:
-        return huella(self.lectura)
-
-
-def por_autorizar(pedido: Pedido) -> PorAutorizar | None:
-    """Lo que de `pedido` espera autorización hoy; None si nada espera."""
+def por_autorizar(pedido: Pedido) -> por_pagar.PorPagar | None:
+    """La lectura de lo por pagar de `pedido` (`esperan`, `en_espera`), si algo espera
+    autorización hoy; None si nada espera."""
     lectura = por_pagar.de(pedido)
-    return PorAutorizar(lectura) if lectura.en_espera else None
+    return lectura if lectura.en_espera else None
 
 
 def huella(lectura: por_pagar.PorPagar) -> str:

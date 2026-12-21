@@ -24,7 +24,7 @@ from compras import (
     recepciones,
 )
 from compras.models import Comprobante, EstadoDePedido, Pedido
-from compras.tests.facturado_de_mas import Caso, autorizar, dic, espera, umbral
+from compras.tests.facturado_de_mas import Caso, autorizar, dic, espera, huella, umbral
 from compras.tests.lo_por_pagar import en_el_sat
 from config import pendientes
 from cuentas.acciones import Accion
@@ -336,14 +336,14 @@ def test_14_con_el_permiso_solo_en_otra_obra_403(a, client):
     otra = crear_obra("Otra obra")
     de_otra = crear_usuario("de-otra")
     con_rol(a.admin, de_otra, otra, Accion.AUTORIZAR_PEDIDOS, Accion.VER_PEDIDOS)
-    huella = facturado_de_mas.por_autorizar(pedido).huella
+    vista = huella(pedido)
     url = reverse("compras:autorizar_facturado_de_mas", args=[pedido.pk])
     client.force_login(de_otra)
 
-    assert client.post(url, {"huella": huella}).status_code == 403
+    assert client.post(url, {"huella": vista}).status_code == 403
     assert por_pagar.de(pedido).en_espera == D("46400.00")
     client.force_login(a.g.direccion)  # control
-    assert client.post(url, {"huella": huella}).status_code == 302
+    assert client.post(url, {"huella": vista}).status_code == 302
     assert por_pagar.de(pedido).en_espera == D("0")
 
 
@@ -378,12 +378,12 @@ def test_15_la_pantalla_autoriza_y_lo_dice(a, client):
     client.force_login(a.g.direccion)
     url = reverse("compras:pedido", args=[pedido.pk])
     formulario = elemento(client.get(url).text, "[data-autorizar-de-mas]")
-    huella = facturado_de_mas.por_autorizar(pedido).huella
-    assert f'value="{huella}"' in formulario
+    vista = huella(pedido)
+    assert f'value="{vista}"' in formulario
 
     respuesta = client.post(
         reverse("compras:autorizar_facturado_de_mas", args=[pedido.pk]),
-        {"huella": huella},
+        {"huella": vista},
         follow=True,
     )
 
@@ -399,7 +399,7 @@ def test_15_la_pantalla_autoriza_y_lo_dice(a, client):
 def test_16_si_ligan_otra_factura_entre_ver_y_autorizar_no_autoriza(a):
     pedido = a.de_11600()
     a.factura(pedido, 1, "58000.00")
-    vista = facturado_de_mas.por_autorizar(pedido).huella
+    vista = huella(pedido)
     a.factura(pedido, 2, "1000.00", fecha=_dic(10))
 
     with pytest.raises(facturado_de_mas.FacturadoDeMasRechazado) as rechazo:
@@ -415,7 +415,7 @@ def test_16_si_ligan_otra_factura_entre_ver_y_autorizar_no_autoriza(a):
 def test_17_doble_clic_una_autorizacion_y_un_renglon_en_el_historial(a):
     pedido = a.de_11600()
     factura = a.factura(pedido, 1, "58000.00")
-    vista = facturado_de_mas.por_autorizar(pedido).huella
+    vista = huella(pedido)
 
     facturado_de_mas.autorizar(a.g.direccion, pedido, vista)
     with pytest.raises(facturado_de_mas.FacturadoDeMasRechazado) as rechazo:
