@@ -235,7 +235,9 @@ class Resultado:
     archivo: str  # su nombre, como se subió
     que_paso: QuePaso
     comprobante: Comprobante | None = None  # el guardado, o el que ya estaba si es repetido
-    motivo: str = ""  # por qué se rechazó o quedó por reintentar, o a qué pedido se ligó sola
+    # Por qué se rechazó o quedó por reintentar; de la que sustituye a una ligada, a qué pedido
+    # se ligó sola o por qué no se ligó sola.
+    motivo: str = ""
 
 
 class Subida(list):
@@ -563,37 +565,44 @@ def _si_sustituye(quien, resultado: Resultado, *, por_el_script: bool = False) -
     if resultado.que_paso not in (QuePaso.NUEVA, QuePaso.REPETIDA):
         return resultado
     with transaction.atomic():
-        motivo = _ligar_si_sustituye(quien, resultado.comprobante)
-    if motivo and not motivo.startswith(SE_LIGO_SOLA) and por_el_script:
-        motivo = NO_SE_LIGO_SOLA
-    return replace(resultado, motivo=motivo)
+        intento = _ligar_si_sustituye(quien, resultado.comprobante)
+    if intento.dice and not intento.se_ligo and por_el_script:
+        return replace(resultado, motivo=NO_SE_LIGO_SOLA)
+    return replace(resultado, motivo=intento.dice)
 
 
 # Lo que el script recibe de una factura que dice sustituir a una ligada y no se ligó sola: ni
 # cifras ni folios ajenos (ADR 0033: el token no ve importes).
 NO_SE_LIGO_SOLA = "No se ligó sola: queda por ligar; la razón está en la bandeja."
-SE_LIGO_SOLA = "Se ligó sola al "
 
 
-def _ligar_si_sustituye(quien, factura: Comprobante) -> str:
+@dataclass(frozen=True)
+class _Intento:
+    """Lo que pasó al evaluar una factura para ligarla sola: si `se_ligo`, y lo que `dice`: a
+    qué pedido se ligó y a qué sustituye o, si dice sustituir a una ligada y no se ligó, por qué;
+    "" si no dice sustituir a ninguna ligada, o si alguien más ya la decidió mientras se
+    consultaba el SAT."""
+
+    se_ligo: bool = False
+    dice: str = ""
+
+
+def _ligar_si_sustituye(quien, factura: Comprobante) -> _Intento:
     """Liga sola al pedido de lo que sustituye a una factura que se liga sola
-    (`por_que_no_se_liga_sola`), a nombre de quien la subió y en el historial de cambios. Dice a
-    cuál se ligó y a qué sustituye; si dice sustituir a una ligada y no se liga, por qué; "" si
-    no dice sustituir a ninguna ligada, o si alguien más ya la decidió mientras se consultaba el
-    SAT.
+    (`por_que_no_se_liga_sola`), a nombre de quien la subió y en el historial de cambios.
 
     Como `ligar`, bloquea el pedido (primero, ADR 0010) y luego la factura, y ya con los dos
     vuelve a leer todo: pudieron desligar lo que sustituye, o ligar otra que lo sustituye."""
     if factura.tipo != TipoDeComprobante.FACTURA:
-        return ""
+        return _Intento()
     pedido, motivo = _liga_sola(factura)
     if pedido is None:
-        return motivo
+        return _Intento(dice=motivo)
     pedidos.bloquear(pedido)
     factura = _bloquear(factura)
     de_nuevo, motivo = _liga_sola(factura)
     if de_nuevo != pedido:
-        return motivo
+        return _Intento(dice=motivo)
     sustituidas = _que_sustituye(factura)
     _ligada(quien, factura, pedido, timezone.now())
     sustituye = f"sustituye a {', '.join(f.folio_mostrado for f in sustituidas)}"
@@ -603,7 +612,7 @@ def _ligar_si_sustituye(quien, factura: Comprobante) -> str:
         f"al {pedido} de {pedido.obra}: {sustituye}.",
         detalle={"factura": factura.pk, "uuid": factura.uuid, "pedido": pedido.pk},
     )
-    return f"{SE_LIGO_SOLA}{pedido}: {sustituye}."
+    return _Intento(se_ligo=True, dice=f"Se ligó sola al {pedido}: {sustituye}.")
 
 
 def por_que_no_se_liga_sola(factura: Comprobante) -> str:
@@ -621,8 +630,9 @@ def _liga_sola(factura: Comprobante) -> tuple[Pedido | None, str]:
     pesos, y nada de eso lo sustituye ya otra ligada; no dice sustituir a una ligada de otro
     emisor o de otra empresa; no consume del pedido más que lo que consumen las que sustituye,
     aunque el SAT ya las cancelara, más `cuadre.UN_PESO`; y a mano se ligaría a ese pedido
-    (`_por_que_no_se_liga_a`). El motivo es el primero de `_MOTIVOS` que aplique. (None, "")
-    si no está por ligar, si ya está sustituida o si no dice sustituir a ninguna ligada."""
+    (`_por_que_no_se_liga_a`). Si varias razones aplican, el motivo es la primera en el orden
+    de la cadena de abajo. (None, "") si no está por ligar, si ya está sustituida o si no dice
+    sustituir a ninguna ligada."""
     (factura,) = cuadre.con_sustituta([factura])
     if factura.situacion != SituacionDeLaFactura.POR_LIGAR or factura.sustituida:
         return None, ""

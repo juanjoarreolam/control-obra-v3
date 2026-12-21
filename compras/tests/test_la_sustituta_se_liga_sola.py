@@ -167,6 +167,22 @@ def test_la_que_esta_en_dolares_no_se_liga_sola(c, sat_en_memoria, archivos_en_m
     assert _facturado(c) == D("2088.00")
 
 
+def test_la_que_sustituye_a_una_en_dolares_no_se_liga_sola(c, sat_en_memoria, archivos_en_memoria):
+    """A-5, ligada en dólares por 2,088.00, no cuenta en el pedido. S, en pesos por $2,000.00, no
+    pasa de esa cifra, pero son pesos contra dólares: no se comparan."""
+    _ligada(c, "A-5", "2088.00", "COD-7", moneda="USD")
+    assert _facturado(c) == D("2088.00")  # solo A-1
+
+    resultado = _subir(c, 33, "1724.14", "275.86", "A-5")  # $2,000.00
+
+    assert resultado.motivo == "Lo que sustituye está en dólares."
+    assert _se_ligo_al(resultado.comprobante) is None
+    assert _facturado(c) == D("2088.00")
+    # Control: la misma, sustituyendo a A-1, que está en pesos, sí se liga sola.
+    en_pesos = _subir(c, 34, "1724.14", "275.86", "A-1")
+    assert en_pesos.motivo == "Se ligó sola al pedido COD-7: sustituye a A-1."
+
+
 def test_la_que_el_sat_no_encuentra_no_se_liga_sola_y_a1_sigue_contando(
     c, sat_en_memoria, archivos_en_memoria
 ):
@@ -210,18 +226,26 @@ def test_la_que_sustituye_a_una_ya_sustituida_por_otra_ligada_no_se_liga_sola(
 def test_el_script_recibe_que_no_se_ligo_sola_sin_cifras_ni_folios(
     c, sat_en_memoria, archivos_en_memoria
 ):
-    relaciona = (("04", c.facturas["A-1"].uuid),)
-    no_se_liga, se_liga = facturas.subir(
+    _ligada(c, "A-3", "1160.00", "COD-7")
+    a_a1, a_a3 = ((("04", c.facturas[folio].uuid),) for folio in ("A-1", "A-3"))
+    no_se_liga, no_sustituye, se_liga = facturas.subir(
         c.admin,
         [
-            ("A29.xml", factura_por(29, "18000.00", "2880.00", relaciona=relaciona)),
+            ("A29.xml", factura_por(29, "18000.00", "2880.00", relaciona=a_a1)),
             ("A30.xml", factura_por(30, "1724.14", "275.86")),  # control: no sustituye nada
+            ("A35.xml", factura_por(35, "1000.00", "160.00", relaciona=a_a3)),  # $1,160.00
         ],
         por_el_script=True,
     )
 
     assert no_se_liga.motivo == "No se ligó sola: queda por ligar; la razón está en la bandeja."
-    assert se_liga.motivo == ""
+    assert no_sustituye.motivo == ""
+    # Control: la que sí se ligó sola lo dice completo, también al script.
+    assert se_liga.motivo == "Se ligó sola al pedido COD-7: sustituye a A-3."
+    assert (_se_ligo_al(no_se_liga.comprobante), _se_ligo_al(se_liga.comprobante)) == (
+        None,
+        "COD-7",
+    )
 
 
 def test_la_bandeja_dice_por_que_no_se_ligo_sola(client, c, sat_en_memoria, archivos_en_memoria):
