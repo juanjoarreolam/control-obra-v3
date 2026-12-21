@@ -19,12 +19,11 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from cfdi.estatus import SatOcupado
 from compras import cuadre, facturas, pagos
 from compras.acceso import CUADRE, LIGAN_FACTURAS, PAGOS, PEDIDOS, VEN_EL_CUADRE
 from compras.forms_pagos import FormularioDePago
 from compras.models import Pedido
-from compras.views_facturas import en_la_pestana
+from compras.views_facturas import en_la_pestana, preguntar_al_sat
 from cuentas import doble_envio
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
@@ -208,14 +207,18 @@ def revisar_estatus_del_pedido(request, pk):
     elegido = get_object_or_404(Pedido.objects.select_related("obra"), pk=pk)
     if not VEN_EL_CUADRE.en(request.user, elegido.obra) or elegido.numero is None:
         raise PermissionDenied
-    try:
-        revision = facturas.revisar_estatus_del_pedido(elegido)
-    except SatOcupado:
-        revision = None
-        messages.error(request, SatOcupado.MENSAJE)
-    if revision is None:
-        pass
-    elif revision.comprobantes == 0:
+    revision = preguntar_al_sat(request, lambda: facturas.revisar_estatus_del_pedido(elegido))
+    if revision is not None:
+        _lo_que_respondio_el_sat(request, revision)
+    volver = request.POST.get("volver")
+    if volver not in ("pedido", "pagos_del_pedido"):
+        volver = "pedido" if PEDIDOS.abre(request.user, elegido.obra) else "pagos_del_pedido"
+    return redirect(f"compras:{volver}", pk=elegido.pk)
+
+
+def _lo_que_respondio_el_sat(request, revision: facturas.Revision) -> None:
+    """El mensaje de «Revisar estatus» del cuadre del pedido, con lo que respondió el SAT."""
+    if revision.comprobantes == 0:
         # Le desligaron sus facturas con la pantalla abierta: no había nada que consultar, y cero
         # de cero no es un éxito.
         messages.info(
@@ -234,10 +237,6 @@ def revisar_estatus_del_pedido(request, pk):
             f"El SAT respondió por {revision.respondidos} de los {revision.comprobantes} "
             "comprobantes del pedido: los demás siguen como estaban.",
         )
-    volver = request.POST.get("volver")
-    if volver not in ("pedido", "pagos_del_pedido"):
-        volver = "pedido" if PEDIDOS.abre(request.user, elegido.obra) else "pagos_del_pedido"
-    return redirect(f"compras:{volver}", pk=elegido.pk)
 
 
 def _pasa(del_pedido: cuadre.Cuadre, filtro: str) -> bool:
