@@ -4,6 +4,8 @@
     de(usuario, empresa, proveedor, marcados=()) -> LoQueSeDebe
     clave(documento) -> str                            # cómo lo nombra la dirección
     direccion(empresa, proveedor, *documentos) -> url  # la pantalla con esos documentos marcados
+    documentos(claves) -> {clave: Comprobante | Pedido}  # los que nombran, al enviar
+    bien_escrita(texto) -> bool                        # ¿es una clave?
 
 Un documento es una factura (`Comprobante`) o un pedido, que aquí es su **lo por facturar** (como
 en `pagos.fechas`). Entran los pedidos de `empresa` a `proveedor` que admiten pagos (con folio,
@@ -40,12 +42,43 @@ from compras import acceso as de_compras
 from compras import por_pagar
 from compras.models import PEDIDOS_VIGENTES, Comprobante, Empresa, Pedido, Proveedor
 from compras.pagos import monto_propuesto
+from cuentas.enviados import entero
 from obras.models import Obra
 from pagos import acceso, fechas
 
 CERO = Decimal(0)
 FACTURA = "factura"
 POR_FACTURAR = "por-facturar"
+
+
+def documentos(claves: Iterable[str]) -> dict[str, Comprobante | Pedido]:
+    """Los documentos que nombran `claves`, por su clave: cada factura y cada pedido que sigue en
+    la app, sea de quien sea y se pague o no (eso lo decide el registro del pago,
+    `compras.pagos.registrar_transferencia`). Una clave mal escrita, o de un documento que ya no
+    está, no trae nada. Dos consultas."""
+    leidas = [leida for c in claves if (leida := _leida(c)) is not None]
+    de = {tipo: [pk for t, pk in leidas if t == tipo] for tipo in (FACTURA, POR_FACTURAR)}
+    hallados: list[Comprobante | Pedido] = [
+        *Comprobante.objects.filter(pk__in=de[FACTURA]),
+        *Pedido.objects.filter(pk__in=de[POR_FACTURAR]).select_related("empresa"),
+    ]
+    return {clave(d): d for d in hallados}
+
+
+def bien_escrita(texto: str) -> bool:
+    """¿Es `texto` una clave de documento (`factura-<pk>`, `por-facturar-<pk>`)?"""
+    return _leida(texto) is not None
+
+
+def _leida(texto) -> tuple[str, int] | None:
+    """El tipo y el pk de la clave `texto`; None si no es una."""
+    if not isinstance(texto, str):
+        return None
+    for tipo in (POR_FACTURAR, FACTURA):
+        resto = texto[len(tipo) + 1 :] if texto.startswith(f"{tipo}-") else ""
+        if resto.isascii() and resto.isdigit() and (pk := entero(resto)) is not None:
+            return tipo, pk
+    return None
 
 
 def clave(documento: Comprobante | Pedido) -> str:

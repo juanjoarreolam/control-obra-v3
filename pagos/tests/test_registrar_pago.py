@@ -2,7 +2,8 @@
 debe a un proveedor, de las obras donde quien la abre registra pagos. Lista las facturas ligadas
 que cuentan con saldo y los pedidos con algo por facturar; los documentos marcados llegan en la
 dirección (`?documento=factura-<pk>`, `?documento=por-facturar-<pk>`) con su saldo propuesto, y
-los montos los ve solo quien ve costos en su obra. Todavía no envía (#177).
+los montos los ve solo quien ve costos en su obra. Lo que pasa al enviar está en
+`test_registrar_pago_envia.py` (#177).
 
 Los datos son los comunes de la spec (`tests.pagos_por_factura`): Encinal le debe a Materiales del
 Bajío F-101 ($6,000.00) y F-102 ($4,000.00) de PE-10, F-201 ($3,000.00) de PE-11 y F-501

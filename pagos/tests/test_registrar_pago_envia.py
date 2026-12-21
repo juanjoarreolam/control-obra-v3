@@ -1,0 +1,300 @@
+"""«Registrar pago» envía (spec #172, ticket #177): registra la transferencia con los documentos
+marcados (`compras.pagos.registrar_transferencia`) y regresa a lo por pagar con un mensaje que dice
+la referencia, el monto y cuántos renglones aplicó. Un rechazo se pinta junto al renglón de su
+documento, o entre los errores generales si el documento ya no está en la lista, sin el saldo a
+quien no ve costos. El formulario lleva el token del registro común (ADR 0032): su segundo envío
+no registra otro pago y lleva a donde llevó el primero, con un mensaje informativo; sin token, o
+con el de otro formulario, «caducó». Lo de dos envíos a la vez está en
+`test_registrar_pago_una_vez_a_la_vez.py`.
+
+Los datos comunes y lo que dan están en `tests.pagos_por_factura`. El reloj se queda el 12 Dic
+2026 a mediodía.
+"""
+
+import datetime
+import re
+from decimal import Decimal as D
+
+import pytest
+from django.urls import reverse
+
+from compras import facturas, pagos
+from compras.models import RenglonDeTransferencia, Transferencia
+from pagos import registrar_pago
+from tests.elementos import elemento, elementos, mensajes_con_su_nivel, texto
+from tests.envio import PROTEGIDO, como_datos, envio_al_abrir, lo_que_manda
+from tests.pagos_por_factura import DatosComunes
+
+pytestmark = pytest.mark.django_db
+
+YA_SE_HABIA_ENVIADO = (
+    "Ese formulario ya se había enviado: no se registró otro pago. Para registrar otro, abre el "
+    "formulario de nuevo."
+)
+CADUCO = "El formulario caducó: vuelve a abrirlo."
+
+
+@pytest.fixture
+def c(archivos_en_memoria, time_machine):
+    time_machine.move_to(datetime.datetime(2026, 12, 12, 18, tzinfo=datetime.UTC), tick=False)
+    return DatosComunes(archivos_en_memoria)
+
+
+def _url(c, empresa=None, proveedor=None) -> str:
+    return reverse(
+        "pagos:registrar_pago", args=[(empresa or c.encinal).pk, (proveedor or c.bajio).pk]
+    )
+
+
+def _abierto(client, quien, c, *folios, empresa=None, proveedor=None, **datos):
+    """Lo que manda el formulario de «Registrar pago» (de Encinal a Materiales del Bajío, si no
+    se dice otra cosa) abierto por `quien` con los documentos de `folios` marcados en la
+    dirección, token incluido, con la referencia «SPEI-881» y lo que cambien `datos` (`monto`, o
+    `monto-<folio>` para el de un documento)."""
+    client.force_login(quien)
+    url = registrar_pago.direccion(
+        empresa or c.encinal, proveedor or c.bajio, *(c[folio] for folio in folios)
+    )
+    envio = envio_al_abrir(client, url)
+    for campo, valor in ({"referencia": "SPEI-881"} | datos).items():
+        if campo.startswith("monto-"):
+            campo = f"monto-{registrar_pago.clave(c[campo.removeprefix('monto-')])}"
+        envio[campo] = [valor]
+    return envio
+
+
+def _enviado(client, c, envio, **destino):
+    """Manda `envio` a «Registrar pago» y sigue a donde lleve."""
+    return client.post(_url(c, **destino), envio, follow=True)
+
+
+def _mensajes(respuesta) -> list[tuple[str, str]]:
+    return mensajes_con_su_nivel(respuesta.content.decode())
+
+
+def _errores_generales(respuesta) -> list[str]:
+    """Los errores generales del formulario de «Registrar pago», como se leen."""
+    hallados = elementos(respuesta.content.decode(), "[data-rechazo-del-pago]")
+    return _de_la_lista(hallados[0]) if hallados else []
+
+
+def _error_del_renglon(respuesta, documento) -> str:
+    """Lo que dice el renglón de `documento` en su lista de errores; vacío si no dice nada."""
+    renglon = elemento(
+        respuesta.content.decode(), f"[data-documento={registrar_pago.clave(documento)}]"
+    )
+    return " ".join(_de_la_lista(renglon))
+
+
+def _de_la_lista(html: str) -> list[str]:
+    """Cada error de las listas de errores (`errorlist`) de `html`, como se lee."""
+    listas = re.findall(r'<ul class="errorlist[^"]*"[^>]*>(.*?)</ul>', html, re.S)
+    return [texto(error) for lista in listas for error in re.findall(r"<li>(.*?)</li>", lista)]
+
+
+def _transferencias() -> list[tuple[str, D, list[D]]]:
+    """Cada transferencia registrada: su referencia, su monto y los montos de sus renglones."""
+    return [
+        (t.referencia, t.monto, [r.monto for r in t.renglones.order_by("pk")])
+        for t in Transferencia.objects.order_by("pk")
+    ]
+
+
+# Al registrar, regresa a lo por pagar con su mensaje.
+
+
+def test_la_de_13000_regresa_a_lo_por_pagar_con_spei_881_13000_y_3_renglones(client, c):
+    envio = _abierto(client, c.rosa, c, "F-101", "F-102", "F-201", monto="13000.00")
+
+    respuesta = _enviado(client, c, envio)
+
+    assert respuesta.redirect_chain == [(reverse("pagos:lo_por_pagar"), 302)]
+    assert _mensajes(respuesta) == [
+        ("Pago «SPEI-881» de $13,000.00 registrado, con 3 renglones.", "success")
+    ]
+    assert _transferencias() == [
+        ("SPEI-881", D("13000.00"), [D("6000.00"), D("4000.00"), D("3000.00")])
+    ]
+    assert pagos.pagado(c["PE-10"]) == D("10000.00")
+    assert pagos.pagado(c["PE-11"]) == D("3000.00")
+
+
+def test_la_de_un_renglon_lo_dice_en_singular(client, c):
+    envio = _abierto(client, c.rosa, c, "PE-12", monto="2500.00", referencia="TR-7")
+
+    respuesta = _enviado(client, c, envio)
+
+    assert _mensajes(respuesta) == [
+        ("Pago «TR-7» de $2,500.00 registrado, con 1 renglón.", "success")
+    ]
+
+
+def test_a_beto_que_no_abre_lo_por_pagar_lo_regresa_a_registrar_pago(client, c):
+    envio = _abierto(client, c.beto, c, "F-101", monto="6000.00", **{"monto-F-101": "6000.00"})
+
+    respuesta = _enviado(client, c, envio)
+
+    assert respuesta.redirect_chain == [(_url(c), 302)]
+    assert _mensajes(respuesta) == [
+        ("Pago «SPEI-881» de $6,000.00 registrado, con 1 renglón.", "success")
+    ]
+    assert _transferencias() == [("SPEI-881", D("6000.00"), [D("6000.00")])]
+
+
+def test_un_documento_sin_marcar_no_se_paga_aunque_traiga_monto(client, c):
+    envio = _abierto(client, c.rosa, c, "F-102", monto="4000.00", **{"monto-F-101": "6000.00"})
+
+    respuesta = _enviado(client, c, envio)
+
+    assert _mensajes(respuesta)[0][1] == "success"
+    assert [r.factura.folio_mostrado for r in RenglonDeTransferencia.objects.all()] == ["F-102"]
+
+
+# El rechazo se pinta junto al renglón de su documento y se corrige con el mismo formulario.
+
+
+def test_el_rechazo_de_un_renglon_va_junto_a_el_y_se_corrige_con_el_mismo_token(client, c):
+    envio = _abierto(client, c.rosa, c, "F-102", monto="4000.01", **{"monto-F-102": "4000.01"})
+
+    rechazo = _enviado(client, c, envio)
+
+    assert rechazo.status_code == 200
+    assert _error_del_renglon(rechazo, c["F-102"]) == (
+        "El pago rebasa el saldo por pagar de la factura F-102: $4,000.00."
+    )
+    assert _error_del_renglon(rechazo, c["F-101"]) == ""  # control: el de al lado no dice nada
+    assert not Transferencia.objects.exists()
+    corregido = como_datos(lo_que_manda(rechazo.content.decode(), PROTEGIDO))
+    assert corregido["token"] == envio["token"]
+    registrado = _enviado(
+        client, c, corregido | {"monto": ["4000.00"], f"monto-factura-{c['F-102'].pk}": ["4000.00"]}
+    )
+    assert _mensajes(registrado)[0][1] == "success"
+    assert _transferencias() == [("SPEI-881", D("4000.00"), [D("4000.00")])]
+
+
+def test_lo_que_falta_por_aplicar_va_entre_los_errores_generales(client, c):
+    envio = _abierto(client, c.rosa, c, "F-101", "F-201", monto="10000.00")
+
+    respuesta = _enviado(client, c, envio)
+
+    assert _errores_generales(respuesta) == [
+        "Faltan $1,000.00 por aplicar: los renglones deben sumar el monto de la transferencia."
+    ]
+    assert texto(elemento(respuesta.content.decode(), "[data-suma]")) == "$9,000.00"
+    assert not Transferencia.objects.exists()
+
+
+def test_f102_que_tomas_desligo_entre_abrir_y_enviar_se_rechaza_diciendolo(client, c):
+    envio = _abierto(client, c.rosa, c, "F-102", monto="4000.00")
+    facturas.desligar(c.tomas, c["F-102"], c["PE-10"])
+
+    respuesta = _enviado(client, c, envio)
+
+    assert _errores_generales(respuesta) == [
+        "La factura F-102 no está ligada a un pedido: solo se pagan las ligadas."
+    ]
+    assert not Transferencia.objects.exists()
+
+
+# El rechazo no le dice saldos a quien no ve costos.
+
+
+def test_a_beto_el_rechazo_de_6000_01_a_f101_la_nombra_junto_a_ella_sin_su_saldo(client, c):
+    envio = _abierto(client, c.beto, c, "F-101", monto="6000.01", **{"monto-F-101": "6000.01"})
+
+    respuesta = _enviado(client, c, envio)
+
+    assert _error_del_renglon(respuesta, c["F-101"]) == (
+        "El pago rebasa el saldo por pagar de la factura F-101."
+    )
+    assert "$6,000.00" not in respuesta.content.decode()
+    # Control: a Lupe, que ve costos en Torre Arce, el mismo rechazo sí le dice el saldo.
+    de_lupe = _enviado(
+        client,
+        c,
+        _abierto(client, c.lupe, c, "F-101", monto="6000.01", **{"monto-F-101": "6000.01"}),
+    )
+    assert _error_del_renglon(de_lupe, c["F-101"]) == (
+        "El pago rebasa el saldo por pagar de la factura F-101: $6,000.00."
+    )
+    assert not Transferencia.objects.exists()
+
+
+# El segundo envío del mismo formulario no registra otra vez.
+
+
+def test_el_mismo_envio_dos_veces_deja_una_transferencia_y_el_mensaje(client, c):
+    envio = _abierto(client, c.rosa, c, "F-102", monto="4000.00")
+    _enviado(client, c, envio)
+
+    segundo = _enviado(client, c, envio)
+
+    assert _transferencias() == [("SPEI-881", D("4000.00"), [D("4000.00")])]
+    assert segundo.redirect_chain == [(reverse("pagos:lo_por_pagar"), 302)]
+    assert _mensajes(segundo) == [(YA_SE_HABIA_ENVIADO, "info")]
+    assert "rebasa el saldo por pagar" not in segundo.content.decode()
+
+
+def test_atras_con_otro_monto_tampoco_registra(client, c):
+    envio = _abierto(client, c.rosa, c, "F-102", monto="4000.00")
+    _enviado(client, c, envio)
+
+    segundo = _enviado(client, c, envio | {"monto": ["1.00"], "referencia": [""]})
+
+    assert _transferencias() == [("SPEI-881", D("4000.00"), [D("4000.00")])]
+    assert _mensajes(segundo) == [(YA_SE_HABIA_ENVIADO, "info")]
+
+
+def test_abierto_de_nuevo_registra_otro(client, c):
+    _enviado(
+        client,
+        c,
+        _abierto(client, c.rosa, c, "F-102", monto="1000.00", **{"monto-F-102": "1000.00"}),
+    )
+
+    otro = _enviado(
+        client,
+        c,
+        _abierto(client, c.rosa, c, "F-102", monto="1000.00", **{"monto-F-102": "1000.00"}),
+    )
+
+    assert _mensajes(otro)[0][1] == "success"
+    assert Transferencia.objects.count() == 2
+
+
+@pytest.mark.parametrize("token", [None, "no-es-un-token"], ids=["sin-token", "ilegible"])
+def test_sin_token_caduca_y_no_queda_nada(client, c, token):
+    envio = _abierto(client, c.rosa, c, "F-102", monto="4000.00")
+    del envio["token"]
+    if token is not None:
+        envio["token"] = [token]
+
+    respuesta = _enviado(client, c, envio)
+
+    assert respuesta.status_code == 200
+    assert _errores_generales(respuesta) == [CADUCO]
+    assert not Transferencia.objects.exists()
+
+
+def test_el_token_de_la_de_otro_proveedor_caduca_y_no_queda_nada(client, c):
+    de_aceros = _abierto(client, c.rosa, c, "F-401", proveedor=c.aceros, monto="700.00")
+    _enviado(client, c, de_aceros, proveedor=c.aceros)
+    assert _transferencias() == [("SPEI-881", D("700.00"), [D("700.00")])]  # control: entró
+
+    envio = _abierto(client, c.rosa, c, "F-102", monto="4000.00") | {"token": de_aceros["token"]}
+    respuesta = _enviado(client, c, envio)
+
+    assert _errores_generales(respuesta) == [CADUCO]
+    assert _transferencias() == [("SPEI-881", D("700.00"), [D("700.00")])]
+
+
+# El permiso va antes que la pregunta por el token.
+
+
+def test_tomas_que_no_registra_pagos_recibe_403(client, c):
+    envio = _abierto(client, c.rosa, c, "F-102", monto="4000.00")
+    client.force_login(c.tomas)
+
+    assert client.post(_url(c), envio).status_code == 403
+    assert not Transferencia.objects.exists()

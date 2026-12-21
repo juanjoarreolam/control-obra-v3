@@ -3,6 +3,13 @@
     registrar(quien, pedido, *, fecha, monto, referencia, folio_de_factura="", token=None)
         -> RenglonDeTransferencia   # una transferencia de un renglón sin factura del pedido
     formulario(pedido) -> doble_envio.Formulario   # los pagos del pedido, para el doble envío
+    registrar_transferencia(quien, empresa, proveedor, *, fecha, referencia, monto, renglones,
+                            token=None) -> Transferencia   # «Registrar pago»: cada renglón
+                                         # (documento, monto), una factura o un pedido sin
+                                         # factura; todo o nada
+    formulario_de_registrar(empresa, proveedor) -> doble_envio.Formulario   # «Registrar pago»
+                                         # de esa empresa a ese proveedor, para el doble envío
+    RenglonRechazado                     # el rechazo por un renglón: `.documento`
     OTRO_PAGO                            # el resto del mensaje de su segundo envío (también el de
                                          # los pagos de un contrato)
     de(pedido) -> [RenglonDeTransferencia]   # sus pagos sin factura, con su transferencia
@@ -35,6 +42,15 @@ de pagos del pedido se registra una transferencia de un solo renglón sin factur
 lo pagado de un pedido es lo de sus pagos sin factura más lo de los renglones que nombran a sus
 facturas ligadas (`compras.cuadre.pagos_de_varios`).
 
+«Registrar pago», de General › Pagos (spec #172), registra una transferencia de una empresa a un
+proveedor con varios renglones, de facturas ligadas y de pedidos sin factura, de varias obras
+(`registrar_transferencia`): valida lo que todo pago lleva, el permiso en la obra de cada pedido
+que toca, que cada documento sea de esa empresa y ese proveedor y vaya una sola vez, que cada
+factura esté ligada y cuente y cada pedido admita pagos, el tope de cada renglón y que sumen el
+monto. Toma los candados de todos los pedidos que toca, por pk, y después los de sus facturas
+(ADR 0010), y lee los topes con ellos tomados. Su formulario en el registro común es el de esa
+empresa y ese proveedor (`formulario_de_registrar`).
+
 El formulario de los pagos de un pedido lleva el token del registro común de formularios ya
 enviados (`cuentas.doble_envio`, ADR 0032): `registrar` lo aparta con el pedido ya bloqueado, y
 su segundo envío no registra otro pago (`doble_envio.YaSeEnvio`). Sin token, como lo llaman las
@@ -46,7 +62,7 @@ de un contrato con contratista) la pide la vista a `LIGA_A_PAGOS`, donde `pagos`
 arrancar; solo sale a quien abre Pagos en la obra.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -55,8 +71,18 @@ from django.db.models import Q, QuerySet, Sum
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
-from compras import cuadre, pedidos, por_pagar
-from compras.models import PEDIDOS_VIGENTES, Pedido, RenglonDeTransferencia, Transferencia
+from compras import cuadre, facturas, pedidos, por_pagar
+from compras.models import (
+    PEDIDOS_VIGENTES,
+    Comprobante,
+    Empresa,
+    Pedido,
+    Proveedor,
+    RenglonDeTransferencia,
+    SituacionDeLaFactura,
+    TipoDeComprobante,
+    Transferencia,
+)
 from cuentas import doble_envio
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
@@ -70,6 +96,10 @@ CENTAVO = Decimal("0.01")
 # el pedido, es `formulario(pedido)`.
 PAGOS_DE_UN_PEDIDO = "pagos de un pedido"
 
+# La de «Registrar pago», la de una empresa a un proveedor: con ellos, es
+# `formulario_de_registrar(empresa, proveedor)`.
+REGISTRAR_PAGO = "registrar pago"
+
 # Lo que sigue al inicio común del mensaje del segundo envío (`doble_envio.informar`), en los pagos
 # de un pedido y en los de un contrato con contratista.
 OTRO_PAGO = "no se registró otro pago. Para registrar otro, abre el formulario de nuevo."
@@ -77,6 +107,15 @@ OTRO_PAGO = "no se registró otro pago. Para registrar otro, abre el formulario 
 
 class PagoRechazado(Exception):
     """El pago no se puede registrar; el mensaje es para quien lo intentó."""
+
+
+class RenglonRechazado(PagoRechazado):
+    """El pago no se puede registrar por uno de sus renglones: el de `documento` (la factura o
+    el pedido que nombra), para que su pantalla diga el rechazo junto a él."""
+
+    def __init__(self, documento, mensaje: str):
+        super().__init__(mensaje)
+        self.documento = documento
 
 
 @dataclass(frozen=True)
@@ -188,6 +227,293 @@ def registrar(
         monto=monto,
         folio_de_factura=(folio_de_factura or "").strip(),
     )
+
+
+@transaction.atomic
+def registrar_transferencia(
+    quien,
+    empresa: Empresa,
+    proveedor: Proveedor,
+    *,
+    fecha,
+    referencia: str,
+    monto: Decimal,
+    renglones: Iterable[tuple[Comprobante | Pedido, Decimal]],
+    token=None,
+) -> Transferencia:
+    """Quien registra pagos en las obras de los pedidos que toca registra un pago de `empresa` a
+    `proveedor`: una transferencia con su fecha (hoy o antes), su referencia y su monto con IVA, y
+    un renglón por cada `(documento, monto)` de `renglones`: una factura (`Comprobante`), que
+    nombra, o un pedido, que es un pago sin factura de él. Da la transferencia. Es todo o nada:
+    `PagoRechazado` sin registrar nada, con el primer motivo en este orden:
+
+    1. lo que todo pago lleva (`validar`) y, en cada renglón, un monto mayor que cero a centavos
+       (al menos un renglón);
+    2. el permiso de registrar pagos en la obra de cada pedido que toca (el sin factura, o el de
+       la liga de la factura);
+    3. que cada documento sea de `empresa` a `proveedor` y vaya en un solo renglón;
+    4. que cada factura esté ligada y cuente (en pesos, ni cancelada ni sustituida), y que cada
+       pedido admita pagos (`admite_pagos`);
+    5. el tope de cada renglón en la lectura de lo por pagar (`compras.por_pagar`): el saldo de su
+       factura, que ya descuenta lo que le tocó de los pagos sin factura, o lo que le queda por
+       facturar a su pedido. El rechazo dice el tope solo a quien ve costos en la obra;
+    6. que los renglones sumen el monto.
+
+    Los rechazos por un renglón son `RenglonRechazado`, con su documento. Toma los candados de
+    todos los pedidos que toca, por pk, y luego los de sus facturas (`_tomar`, ADR 0010), y con
+    ellos tomados aparta el `token` de su formulario (`formulario_de_registrar`,
+    `doble_envio.apartar`: `YaSeEnvio` si ya registró, `Caduco` si es de otro formulario) y lee
+    todo lo demás. Sin token, como en las pruebas, no aparta nada."""
+    referencia = (referencia or "").strip()
+    renglones = list(renglones)
+    validar(fecha, monto, referencia)
+    _validar_los_renglones(renglones)
+    tomados = _tomar(renglones)
+    doble_envio.apartar(token, formulario_de_registrar(empresa, proveedor), quien)
+    _exigir_el_permiso(quien, tomados)
+    _exigir_que_sean_suyos(empresa, proveedor, tomados)
+    _exigir_que_se_paguen(tomados)
+    _exigir_los_topes(quien, tomados)
+    _exigir_que_sumen(monto, renglones)
+    transferencia = Transferencia.objects.create(
+        empresa=empresa,
+        proveedor=proveedor,
+        fecha=fecha,
+        monto=monto,
+        referencia=referencia,
+        registrado_por=quien,
+    )
+    RenglonDeTransferencia.objects.bulk_create(
+        RenglonDeTransferencia(
+            transferencia=transferencia,
+            factura=r.factura,
+            pedido=None if r.factura else r.pedido,
+            monto=r.monto,
+        )
+        for r in tomados
+    )
+    return transferencia
+
+
+@dataclass(frozen=True)
+class _Tomado:
+    """Un renglón de la transferencia, con su documento releído con su candado: la factura que
+    nombra (`factura`, y su pedido, el de su liga, o ninguno) o, sin factura, el pedido."""
+
+    documento: Comprobante | Pedido  # como llegó: con él se nombra en los rechazos
+    monto: Decimal
+    factura: Comprobante | None
+    pedido: Pedido | None
+
+
+def _tomar(renglones: list[tuple[Comprobante | Pedido, Decimal]]) -> list[_Tomado]:
+    """Los candados de la transferencia, en el orden del ADR 0010: los de todos los pedidos que
+    toca (los sin factura y los de la liga de cada factura), por pk y en una sola consulta
+    (`pedidos.bloquear_varios`), y después los de sus facturas, por pk y en otra
+    (`facturas.bloquear_varias`). Da cada renglón con su documento releído con su candado.
+
+    `RenglonRechazado` si un documento ya no está en la app, o si una factura cambió de pedido
+    mientras se esperaban los candados: su pedido nuevo no está tomado, y tomarlo después de la
+    factura sería ir contra el orden."""
+    de_factura = [d.pk for d, _ in renglones if isinstance(d, Comprobante)]
+    sus_pedidos = set(
+        Comprobante.objects.filter(pk__in=de_factura, pedido__isnull=False).values_list(
+            "pedido", flat=True
+        )
+    )
+    sin_factura = {d.pk for d, _ in renglones if isinstance(d, Pedido)}
+    pedidos_tomados = {p.pk: p for p in pedidos.bloquear_varios(sin_factura | sus_pedidos)}
+    facturas_tomadas = {
+        f.pk: f for f in cuadre.con_sustituta(facturas.bloquear_varias(sorted(set(de_factura))))
+    }
+    tomados = []
+    for documento, cuanto in renglones:
+        if isinstance(documento, Pedido):
+            tomados.append(_Tomado(documento, cuanto, None, pedidos_tomados[documento.pk]))
+            continue
+        factura = facturas_tomadas.get(documento.pk)
+        if factura is None:
+            raise RenglonRechazado(
+                documento, f"{_al_inicio(_nombre(documento))} ya no está en la app."
+            )
+        if factura.pedido_id is not None and factura.pedido_id not in pedidos_tomados:
+            raise RenglonRechazado(
+                documento,
+                f"{_al_inicio(_nombre(documento))} cambió de pedido mientras se registraba el "
+                "pago: vuelve a intentarlo.",
+            )
+        pedido = pedidos_tomados.get(factura.pedido_id)
+        tomados.append(_Tomado(documento, cuanto, factura, pedido))
+    return tomados
+
+
+def _exigir_el_permiso(quien, tomados: list[_Tomado]) -> None:
+    """`quien` registra pagos en la obra de cada pedido que toca la transferencia: el de cada
+    pago sin factura y el de la liga de cada factura. Una factura por ligar no toca ninguno (la
+    rechaza `_exigir_que_se_paguen`)."""
+    for r in tomados:
+        if r.pedido is not None and not puede(quien, Accion.REGISTRAR_PAGOS, r.pedido.obra):
+            de = f"de la factura {r.factura.folio_mostrado}" if r.factura else f"del {r.pedido}"
+            raise RenglonRechazado(
+                r.documento, f"No puedes registrar pagos en {r.pedido.obra}, la obra {de}."
+            )
+
+
+def _exigir_que_sean_suyos(empresa: Empresa, proveedor: Proveedor, tomados: list[_Tomado]) -> None:
+    """Cada documento es de `empresa` a `proveedor` (una factura, por su receptor y el RFC de su
+    emisor; un pedido, por los suyos) y va en un solo renglón."""
+    vistos = set()
+    for r in tomados:
+        if r.factura is not None:
+            if r.factura.empresa_id != empresa.pk:
+                raise RenglonRechazado(
+                    r.documento,
+                    f"La factura {r.factura.folio_mostrado} se le emitió a {r.factura.empresa}, "
+                    f"no a {empresa}.",
+                )
+            if r.factura.rfc_emisor != proveedor.rfc:
+                raise RenglonRechazado(
+                    r.documento,
+                    f"La factura {r.factura.folio_mostrado} la emitió otro RFC "
+                    f"({r.factura.rfc_emisor}), no {proveedor}.",
+                )
+        elif r.pedido.empresa_id != empresa.pk:
+            raise RenglonRechazado(
+                r.documento, f"El {r.pedido} es de {r.pedido.empresa}, no de {empresa}."
+            )
+        elif r.pedido.proveedor_id != proveedor.pk:
+            raise RenglonRechazado(
+                r.documento, f"El {r.pedido} es a {r.pedido.proveedor}, no a {proveedor}."
+            )
+        cual = (Comprobante, r.factura.pk) if r.factura else (Pedido, r.pedido.pk)
+        if cual in vistos:
+            raise RenglonRechazado(
+                r.documento,
+                f"{_al_inicio(_nombre(r.documento))} va en más de un renglón: cada documento va "
+                "una sola vez.",
+            )
+        vistos.add(cual)
+
+
+def _exigir_que_se_paguen(tomados: list[_Tomado]) -> None:
+    """Cada factura es una factura ligada que cuenta (en pesos, ni cancelada en el SAT ni
+    sustituida: la regla del cuadre), y cada pedido que toca admite pagos (`admite_pagos`)."""
+    for r in tomados:
+        if (factura := r.factura) is not None:
+            folio = factura.folio_mostrado
+            if factura.tipo != TipoDeComprobante.FACTURA:
+                raise RenglonRechazado(
+                    r.documento, f"El comprobante {folio} no es una factura: no se paga."
+                )
+            if factura.situacion != SituacionDeLaFactura.LIGADA:
+                raise RenglonRechazado(
+                    r.documento,
+                    f"La factura {folio} no está ligada a un pedido: solo se pagan las ligadas.",
+                )
+            if factura.cancelado:
+                raise RenglonRechazado(
+                    r.documento, f"La factura {folio} está cancelada en el SAT: ya no se paga."
+                )
+            if factura.sustituida_por is not None:
+                raise RenglonRechazado(
+                    r.documento,
+                    f"La factura {folio} está sustituida por "
+                    f"{factura.sustituida_por.folio_mostrado}: ya no se paga.",
+                )
+            if factura.moneda != cuadre.PESOS:
+                raise RenglonRechazado(
+                    r.documento,
+                    f"La factura {folio} es en {factura.moneda}: solo se pagan las facturas en "
+                    "pesos.",
+                )
+        if not admite_pagos(r.pedido):
+            raise RenglonRechazado(
+                r.documento,
+                f"El {r.pedido} no se puede pagar: está {r.pedido.get_estado_display().lower()}.",
+            )
+
+
+def _exigir_los_topes(quien, tomados: list[_Tomado]) -> None:
+    """Ningún renglón pasa de su tope en la lectura de lo por pagar (`por_pagar.de_varios`),
+    leída con los candados tomados: el de una factura es su saldo, que ya descuenta lo que le
+    tocó de los pagos sin factura de su pedido; el de un pedido, lo que le queda por facturar. El
+    rechazo dice el tope solo a quien ve costos en la obra del pedido."""
+    lecturas = por_pagar.de_varios({r.pedido.pk: r.pedido for r in tomados}.values())
+    for r in tomados:
+        lectura = lecturas[r.pedido.pk]
+        ve_costos = puede(quien, Accion.VER_COSTOS, r.pedido.obra)
+        if r.factura is not None:
+            saldo = next((d.saldo for d in lectura.facturas if d.factura.pk == r.factura.pk), CERO)
+            if r.monto > saldo:
+                raise RenglonRechazado(
+                    r.documento,
+                    rebasa_el_saldo(
+                        f"factura {r.factura.folio_mostrado}",
+                        saldo,
+                        ve_costos=ve_costos,
+                        femenino=True,
+                    ),
+                )
+            continue
+        saldo = lectura.por_facturar.saldo if lectura.por_facturar else CERO
+        if r.monto > saldo:
+            cuanto = f": {pesos(saldo)}" if ve_costos else ""
+            raise RenglonRechazado(
+                r.documento,
+                f"El pago rebasa lo que le queda por facturar al {r.pedido}{cuanto}.",
+            )
+
+
+def _validar_los_renglones(renglones: list[tuple[Comprobante | Pedido, Decimal]]) -> None:
+    """Lo que todo renglón lleva: al menos uno, y cada uno un monto mayor que cero a centavos."""
+    if not renglones:
+        raise PagoRechazado("Marca lo que paga la transferencia: alguna factura o algún pedido.")
+    for documento, cuanto in renglones:
+        if cuanto is None:
+            raise RenglonRechazado(documento, f"Escribe el monto de {_nombre(documento)}.")
+        if cuanto <= 0:
+            raise RenglonRechazado(
+                documento, f"El monto de {_nombre(documento)} debe ser mayor que cero."
+            )
+        if cuanto != cuanto.quantize(CENTAVO):
+            raise RenglonRechazado(
+                documento, f"El monto de {_nombre(documento)} va en pesos y centavos."
+            )
+
+
+def _exigir_que_sumen(
+    monto: Decimal, renglones: list[tuple[Comprobante | Pedido, Decimal]]
+) -> None:
+    """Los renglones suman el monto de la transferencia, ni un centavo más ni uno menos."""
+    aplicado = sum((cuanto for _, cuanto in renglones), CERO)
+    if aplicado < monto:
+        raise PagoRechazado(
+            f"Faltan {pesos(monto - aplicado)} por aplicar: los renglones deben sumar el monto "
+            "de la transferencia."
+        )
+    if aplicado > monto:
+        raise PagoRechazado(
+            f"Sobra {pesos(aplicado - monto)}: los renglones pasan del monto de la transferencia."
+        )
+
+
+def _nombre(documento: Comprobante | Pedido) -> str:
+    """El documento de un renglón, como lo nombran sus rechazos: «la factura F-101», «lo por
+    facturar del pedido PE-12»."""
+    if isinstance(documento, Pedido):
+        return f"lo por facturar del {documento}"
+    return f"la factura {documento.folio_mostrado}"
+
+
+def _al_inicio(texto: str) -> str:
+    """`texto` al inicio de una frase: con mayúscula."""
+    return texto[:1].upper() + texto[1:]
+
+
+def formulario_de_registrar(empresa: Empresa, proveedor: Proveedor) -> doble_envio.Formulario:
+    """«Registrar pago» de `empresa` a `proveedor`, como formulario del registro común del doble
+    envío. El registro guarda un solo pk: la empresa va en la clase y el proveedor es el pk."""
+    return doble_envio.Formulario(f"{REGISTRAR_PAGO} de la empresa {empresa.pk}", proveedor.pk)
 
 
 def formulario(pedido: Pedido) -> doble_envio.Formulario:

@@ -7,18 +7,34 @@ from django import forms
 from cuentas import doble_envio
 from cuentas.pesos import CENTAVO
 from obras.models import Obra
+from pagos import registrar_pago
 from pagos.models import GastoIndirecto
 
 _MONTO = GastoIndirecto._meta.get_field("monto")
 
 
-class FormularioDePago(forms.Form):
+class _Marcados(forms.MultipleChoiceField):
+    """Las claves de los documentos marcados: las de la lista y cualquier otra bien escrita, la
+    de un documento que salió de la lista entre abrir y enviar (lo desligaron, lo cancelaron, ya
+    no tiene saldo), para que el registro diga por qué ya no se paga."""
+
+    def valid_value(self, value) -> bool:
+        return super().valid_value(value) or registrar_pago.bien_escrita(value)
+
+
+class FormularioDePago(doble_envio.ConToken):
     """Un pago a un proveedor (spec #172): la transferencia (su fecha, su referencia y su monto
     con IVA) y, por cada documento de lo que se le debe (`pagos.registrar_pago.Documento`), su
     casilla en `documento` (marcada, la nombra por su clave) y su monto en `monto-<clave>`. Con
     los documentos marcados en la dirección, llega con ellos marcados y, a quien ve costos, con su
     saldo propuesto. `filas` da cada documento con su casilla y su campo, en el orden de la
-    lista."""
+    lista. Lleva el token del registro común (`cuentas.doble_envio.ConToken`, ADR 0032).
+
+    Enviado, `renglones` da cada documento marcado con su monto, también el de uno que ya no está
+    en la lista (su monto se lee de lo enviado: no tiene campo). Lo que el monto de cada marcado
+    debe ser, y si los renglones suman el de la transferencia, lo dice el registro del pago
+    (`compras.pagos.registrar_transferencia`); `rechazar` pone su rechazo junto al renglón del
+    documento, si está en la lista."""
 
     fecha = forms.DateField(
         label="Fecha del pago", widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
@@ -36,7 +52,7 @@ class FormularioDePago(forms.Form):
             attrs={"inputmode": "decimal", "step": "0.01", "data-monto-de-la-transferencia": ""}
         ),
     )
-    documento = forms.MultipleChoiceField(
+    documento = _Marcados(
         required=False, widget=forms.CheckboxSelectMultiple, label="Lo que se paga"
     )
 
@@ -62,7 +78,43 @@ class FormularioDePago(forms.Form):
 
     @staticmethod
     def nombre_del_monto(documento) -> str:
-        return f"monto-{documento.clave}"
+        return _monto_de(documento.clave)
+
+    def renglones(self) -> list[tuple[str, Decimal | None]]:
+        """Tras validar: cada documento marcado, por su clave y una sola vez, con su monto; None si
+        no se escribió o no se lee."""
+        return [
+            (clave, self._monto(clave)) for clave in dict.fromkeys(self.cleaned_data["documento"])
+        ]
+
+    def suma(self) -> Decimal:
+        """Enviado, la suma de los montos de los marcados de la lista, como llegaron (lo que se
+        lee); sin enviar, la de lo propuesto a los marcados."""
+        if not self.is_bound:
+            return sum(
+                (d.propuesto or Decimal(0) for d in self.documentos if d.marcado), Decimal(0)
+            )
+        marcados = set(self.data.getlist("documento"))
+        return sum(
+            (
+                _leido(self.data.get(self.nombre_del_monto(d))) or Decimal(0)
+                for d in self.documentos
+                if d.clave in marcados
+            ),
+            Decimal(0),
+        )
+
+    def rechazar(self, clave: str, porque: str) -> None:
+        """El rechazo del registro, junto al monto del documento de `clave` si está en la lista;
+        si no, entre los errores generales."""
+        nombre = _monto_de(clave)
+        self.add_error(nombre if nombre in self.fields else None, porque)
+
+    def _monto(self, clave: str) -> Decimal | None:
+        nombre = _monto_de(clave)
+        if nombre in self.fields:
+            return self.cleaned_data.get(nombre)
+        return _leido(self.data.get(nombre))
 
     def filas(self) -> list[tuple]:
         """Cada documento con su casilla y el campo de su monto."""
@@ -71,6 +123,19 @@ class FormularioDePago(forms.Form):
             (d, casilla, self[self.nombre_del_monto(d)])
             for d, casilla in zip(self.documentos, casillas, strict=True)
         ]
+
+
+def _monto_de(clave: str) -> str:
+    """El nombre del campo del monto del documento de `clave`."""
+    return f"monto-{clave}"
+
+
+def _leido(valor) -> Decimal | None:
+    """El monto que llegó en `valor`, como cifra; None si no llegó o no se lee."""
+    try:
+        return forms.DecimalField(required=False).clean(valor)
+    except forms.ValidationError:
+        return None
 
 
 class FormularioDeFecha(forms.Form):
