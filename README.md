@@ -73,7 +73,9 @@ de la tabla como las encontró.
 En paralelo, cada proceso usa su propia base, `test_<POSTGRES_DB>_gw0`, `_gw1`…
 `--dist loadfile` manda cada archivo entero a un proceso: las fixtures de módulo, como el recorrido
 de `config/tests/test_el_menu_sigue_las_ligas.py` (entre 35 y 50 s en el CI), se arman una sola
-vez. En local van 8 procesos. La laptop (Intel Core Ultra 9 386H, 31 GB) tiene 16 núcleos que no
+vez. El barrido de permisos (`config/tests/barrido.py`, decisión Q22) pide cada ruta de la app sin
+sesión, sin rol, desde otra obra y sin costos, un archivo por actor (`test_barrido_*.py`) para que
+se repartan entre las partes del CI. En local van 8 procesos. La laptop (Intel Core Ultra 9 386H, 31 GB) tiene 16 núcleos que no
 son iguales: 4 de alto rendimiento, 8 equilibrados y 4 de bajo rendimiento. Medido el 24 nov 2026
 con una suite acotada (98 archivos, 1199 pruebas, 3 rondas, la mediana de cada una):
 

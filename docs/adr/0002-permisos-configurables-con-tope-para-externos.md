@@ -25,3 +25,4 @@ Lo que puede hacer cada rol no está fijo en la app. Un rol es un conjunto de pe
 - Cada pantalla y cada acción consulta permisos, no nombres de rol. "Dirección" es la única excepción, por la regla de autorizar lo propio.
 - Los cambios de roles y permisos quedan en el historial de cambios, porque es la única forma de reconstruir por qué alguien pudo hacer algo.
 - Las pruebas cubren la matriz por defecto y las cuatro reglas fijas, no todas las configuraciones posibles.
+- La red de seguridad es el barrido de permisos (`config/tests/barrido.py`, decisión Q22): cada ruta de la app, también las nuevas, se pide sin sesión, sin rol, desde otra obra y sin costos, y solo abre lo que sus listas escritas dicen, cada renglón con su razón.
