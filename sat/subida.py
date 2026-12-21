@@ -26,10 +26,11 @@ en mayúsculas y sin espacios, como la app:
 Una factura queda entregada cuando la app contesta su resultado (nueva, repetida o rechazada). Si
 contesta «por reintentar» (`SE_REINTENTAN`) a algo de una empresa suya y de un par permitido, la
 lista cambió entre la pregunta y el envío: queda en resguardo, sin falla ni aviso. Si lo contesta
-porque la firmó una autoridad del SAT que esa versión de la app no conoce
-(`cfdi.sello.AUTORIDAD_DESCONOCIDA`, ADR 0038), no es la regla: no queda entregada ni en
-resguardo, cuenta por subir y como falla de la noche, para que el aviso lo diga, y se reenvía cada
-noche hasta que la app la acepte. Si la app no
+porque la firmó una autoridad del SAT que esa versión de la app no conoce (ADR 0038), no es la
+regla: no queda entregada ni en resguardo, cuenta por subir y como falla de la noche, para que el
+aviso lo diga, y se reenvía cada noche hasta que la app la acepte. Esa causa se reconoce por el
+código que la app contesta junto al motivo (`cfdi.sello.CODIGO_DE_AUTORIDAD_DESCONOCIDA`), no por
+el texto del motivo, que la app puede redactar de otra forma. Si la app no
 responde a un envío, lo que falta se reintenta en la corrida siguiente; si rechaza el token, no se
 reintenta y se reporta.
 
@@ -44,7 +45,7 @@ from pathlib import Path
 from typing import Protocol
 
 from cfdi.lector import CfdiRechazado, leer
-from cfdi.sello import AUTORIDAD_DESCONOCIDA
+from cfdi.sello import CODIGO_DE_AUTORIDAD_DESCONOCIDA
 from sat import en_disco
 from sat.configuracion import Configuracion, limpio
 from sat.descarga import Registro
@@ -70,7 +71,8 @@ class Contestada:
 
     archivo: str  # su nombre, como se envió
     que_paso: str  # nueva, repetida, rechazada o por_reintentar
-    motivo: str = ""
+    motivo: str = ""  # para personas: va al registro tal cual, no se compara
+    codigo: str = ""  # el del motivo, si la app le da uno: lo que sí se compara
 
 
 @dataclass(frozen=True)
@@ -176,7 +178,8 @@ def subir(configuracion: Configuracion, *, app: App, registro: Registro) -> Entr
     if sin_autoridad:
         entrega.fallas.append(
             f"la app dejó por reintentar {_cuantos(sin_autoridad, 'factura', 'facturas')}: "
-            f"{AUTORIDAD_DESCONOCIDA[:1].lower()}{AUTORIDAD_DESCONOCIDA[1:]} "
+            f"{'la' if sin_autoridad == 1 else 'las'} firmó una autoridad del SAT que esta versión "
+            "de la app no conoce. "
             f"{'Se reenvía' if sin_autoridad == 1 else 'Se reenvían'} cada noche; "
             f"{'entra' if sin_autoridad == 1 else 'entran'} cuando la app se actualice."
         )
@@ -186,7 +189,7 @@ def subir(configuracion: Configuracion, *, app: App, registro: Registro) -> Entr
 
 def _sin_autoridad(contestada: Contestada) -> bool:
     """¿La app la dejó por reintentar porque no conoce a la autoridad del SAT que la firmó?"""
-    return contestada.motivo == AUTORIDAD_DESCONOCIDA
+    return contestada.codigo == CODIGO_DE_AUTORIDAD_DESCONOCIDA
 
 
 def _falla_de_la_noche(
@@ -241,7 +244,7 @@ QUE_PASO = {
 }
 # Lo que la app no guardó y pide reenviar: no queda entregado. Lo que se envía es de una empresa de
 # la app y de un par permitido, así que es la regla, que cambió entre la pregunta y el envío: queda
-# en resguardo; salvo que su motivo sea la autoridad que la app no conoce (`_sin_autoridad`).
+# en resguardo; salvo que su código sea el de la autoridad que la app no conoce (`_sin_autoridad`).
 SE_REINTENTAN = frozenset({"por_reintentar"})
 # Lo que la app contestó sin guardarlo y no vale la pena reenviar: sigue entregado aunque la app no
 # tenga su UUID.

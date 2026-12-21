@@ -58,9 +58,11 @@ OTRO_NUMERO = "El NoCertificado no es el número del certificado del XML."
 OTRO_RFC = "El certificado es de otro RFC."
 FUERA_DE_VIGENCIA = "El certificado no estaba vigente en la fecha de la factura."
 SIN_AUTORIDAD = "El certificado no lo emitió una autoridad del SAT."
-# El único motivo que `reintentar` acompaña: lo compara el script de descarga (`sat.subida`),
-# que cuenta esas facturas como falla de la noche para que el aviso lo diga.
+# El único motivo que `reintentar` acompaña. El script de descarga (`sat.subida`) cuenta esas
+# facturas como falla de la noche, para que el aviso lo diga, y las reconoce por el código, que
+# la app le contesta junto al motivo: el texto es para personas y su redacción puede cambiar.
 AUTORIDAD_DESCONOCIDA = "La firmó una autoridad del SAT que esta versión de la app no conoce."
+CODIGO_DE_AUTORIDAD_DESCONOCIDA = "autoridad_desconocida"
 SELLO_ILEGIBLE = "El sello del emisor no se puede leer."
 NO_COINCIDE = (
     "El sello del emisor no coincide con el contenido: el XML se alteró después de timbrarse."

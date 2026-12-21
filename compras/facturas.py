@@ -218,8 +218,9 @@ class QuePaso(models.TextChoices):
     RECHAZADA = "rechazada", "Rechazada"
     # Solo por el script: el receptor no es empresa de la app (casi siempre un alta que falta), el
     # emisor no cumple la regla del ADR 0033 (`proveedores.permite`) o la firmó una autoridad del
-    # SAT que esta versión de la app no conoce (`sello.AUTORIDAD_DESCONOCIDA`, ADR 0038). No se
-    # guarda nada y el script no la da por entregada; a mano, sale rechazada con el mismo motivo.
+    # SAT que esta versión de la app no conoce (`sello.AUTORIDAD_DESCONOCIDA`, con su código en
+    # `Resultado.codigo`, ADR 0038). No se guarda nada y el script no la da por entregada; a mano,
+    # sale rechazada con el mismo motivo.
     POR_REINTENTAR = "por_reintentar", "Por reintentar"
 
 
@@ -238,6 +239,9 @@ class Resultado:
     # Por qué se rechazó o quedó por reintentar; de la que sustituye a una ligada, a qué pedido
     # se ligó sola o por qué no se ligó sola.
     motivo: str = ""
+    # El del motivo que el script reconoce sin leer su redacción; hoy, solo
+    # `sello.CODIGO_DE_AUTORIDAD_DESCONOCIDA`.
+    codigo: str = ""
 
 
 class Subida(list):
@@ -459,7 +463,8 @@ def _leer(pieza: _PorLeer | Resultado, por_el_script: bool) -> _Leida | Resultad
     se verifica antes de tocar la base o el bucket: el XML alterado con el UUID de uno guardado
     sale rechazado, no repetido. El que firmó una autoridad del SAT que esta versión de la app no
     conoce queda «por reintentar» si lo subió el script, para que lo reenvíe cada noche y lo cuente
-    como falla; a mano, se rechaza con el mismo motivo."""
+    como falla; a mano, se rechaza con el mismo motivo. Lleva su código, que es lo que el script
+    compara."""
     if isinstance(pieza, Resultado):  # rechazada sin abrirse
         return pieza
     try:
@@ -474,6 +479,7 @@ def _leer(pieza: _PorLeer | Resultado, por_el_script: bool) -> _Leida | Resultad
             pieza.archivo,
             QuePaso.POR_REINTENTAR if por_reintentar else QuePaso.RECHAZADA,
             motivo=error.motivo,
+            codigo=sello.CODIGO_DE_AUTORIDAD_DESCONOCIDA if error.reintentar else "",
         )
     if leido.tipo not in TipoDeComprobante.values:  # un traslado, una nómina…
         return _rechazado(

@@ -226,12 +226,14 @@ def test_con_el_token_bueno_el_script_ve_en_json_lo_mismo_por_archivo_que_la_sub
                 "archivo": "octubre.zip/NC88.xml",
                 "que_paso": "nueva",
                 "motivo": "",
+                "codigo": "",
                 "uuid": "0B6E3D9A-4F1C-4A7E-9D2B-8C5F1E3A7D40",
             },
             {
                 "archivo": "octubre.zip/remision.pdf",
                 "que_paso": "rechazada",
                 "motivo": "De un ZIP solo se leen los .xml: este no se abrió.",
+                "codigo": "",
                 "uuid": None,
             },
             {
@@ -240,12 +242,14 @@ def test_con_el_token_bueno_el_script_ve_en_json_lo_mismo_por_archivo_que_la_sub
                 "que_paso": "por_reintentar",
                 "motivo": "Su emisor no es un proveedor validado al que esa empresa le emitió "
                 "algún pedido.",
+                "codigo": "",
                 "uuid": None,
             },
             {
                 "archivo": "copia de A1532.xml",
                 "que_paso": "repetida",
                 "motivo": "",
+                "codigo": "",
                 "uuid": "5F3C9A1E-7B2D-4C8E-9A41-0D6E2B7C3F18",
             },
         ]

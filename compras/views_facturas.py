@@ -1573,6 +1573,7 @@ def entrada_del_script(request):
                     "archivo": r.archivo,
                     "que_paso": r.que_paso,
                     "motivo": r.motivo,
+                    "codigo": r.codigo,
                     "uuid": r.comprobante.uuid if r.comprobante else None,
                 }
                 for r in resultados
