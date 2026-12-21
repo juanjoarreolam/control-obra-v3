@@ -75,6 +75,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
+from cfdi.estatus import SatOcupado
 from compras import (
     acceso,
     comparacion_por_linea,
@@ -190,6 +191,8 @@ def _bandeja(request, pedida, *, al_ligar: "_AlLigar | None" = None):
                 (p, _a_la_pestana(p.pedido, elegida, proveedor)) for p in propuestos.pedidos
             ]
         contexto["saltar"] = bandeja_de_facturas.siguiente(quien, elegida, proveedor)
+        # La que dice sustituir a una ligada y no se ligó sola, con la razón.
+        contexto["no_se_liga_sola"] = facturas.por_que_no_se_liga_sola(elegida)
     if elegida is not None and elegida.pedido_id:
         contexto["abre_el_pedido"] = acceso.PEDIDOS.abre(quien, elegida.pedido.obra)
         # Desligar vive en «Pedidos por facturar»: «Ligadas» enlaza a su pedido ahí, con el filtro
@@ -1059,16 +1062,23 @@ def revisar_estatus_de_las_marcadas(request, pk):
     `desplegada` y `resaltada`) y la barra plegada o desplegada, como estaba, que se repinta con
     todo recalculado. Solo arma la lista, consulta, guarda y redirige: la espera al SAT tiene su
     tope (25 s) dentro del minuto de la petición. Sin transacción, sin candados y sin el turno de
-    los trabajos pesados: esperar al SAT no pesa en memoria. La pulsa quien liga en la obra del
+    los trabajos pesados: esperar al SAT no pesa en memoria. Si el SAT está ocupado
+    (`estatus.SatOcupado`), lo dice y no consulta nada. La pulsa quien liga en la obra del
     pedido; a quien solo lo abre, 403."""
     quien = request.user
     pedido = _pedido_que_se_liga(quien, pk)
     seleccion = _Seleccion.enviada(request.POST)
     candidatas = facturas.candidatas_sin_conceptos(quien, pedido, seleccion.marcadas)
-    revision = facturas.revisar_estatus_de_las_marcadas(
-        pedido, [f for f in candidatas if f.pk in seleccion.marcadas]
-    )
-    if revision.comprobantes == 0:
+    try:
+        revision = facturas.revisar_estatus_de_las_marcadas(
+            pedido, [f for f in candidatas if f.pk in seleccion.marcadas]
+        )
+    except SatOcupado:
+        revision = None
+        messages.error(request, SatOcupado.MENSAJE)
+    if revision is None:
+        pass
+    elif revision.comprobantes == 0:
         messages.info(request, "Marca las facturas cuyo estatus quieres revisar.")
     elif revision.respondidos == revision.comprobantes:
         de_cuantos = (
@@ -1083,7 +1093,7 @@ def revisar_estatus_de_las_marcadas(request, pk):
             f"El SAT respondió por {revision.respondidos} de los {revision.comprobantes} "
             "comprobantes: los demás siguen como estaban.",
         )
-    if revision.cambiaron_las_cifras:
+    if revision is not None and revision.cambiaron_las_cifras:
         messages.warning(request, LAS_CIFRAS_CAMBIARON)
     resaltada = _resaltada_entre(candidatas, enviados.entero(request.POST.get("resaltada")))
     pares = _pares_en_la_pestana(
@@ -1314,8 +1324,9 @@ def desligar_factura(request, pk):
 def revisar_estatus_de_la_factura(request, pk):
     """Consulta al SAT, al momento, el estatus de la factura del detalle y el de su cadena de
     sustituciones (`facturas.revisar_estatus_con_su_cadena`), y vuelve a ella; el mensaje nombra
-    las otras de la cadena («También se revisó A1…», «También se revisaron A1 y A3…»). Lo revisa
-    quien abre la bandeja de facturas: quien ve el detalle."""
+    las otras de la cadena («También se revisó A1…», «También se revisaron A1 y A3…»). Si el SAT
+    está ocupado (`estatus.SatOcupado`), lo dice y no consulta nada. Lo revisa quien abre la
+    bandeja de facturas: quien ve el detalle."""
     acceso.FACTURAS.exigir_en_alguna(request.user)
     factura = get_object_or_404(
         bandeja_de_facturas.visibles(request.user).select_related("empresa"),
@@ -1323,7 +1334,19 @@ def revisar_estatus_de_la_factura(request, pk):
         tipo=TipoDeComprobante.FACTURA,
     )
     proveedor = _proveedor_enviado(request, factura)
-    revision = facturas.revisar_estatus_con_su_cadena(factura)
+    try:
+        revision = facturas.revisar_estatus_con_su_cadena(factura)
+    except SatOcupado:
+        messages.error(request, SatOcupado.MENSAJE)
+    else:
+        _lo_que_respondio_el_sat(request, factura, revision)
+    return redirect(
+        _en_la_bandeja(factura, _PESTANAS[factura.situacion], elegida=factura, proveedor=proveedor)
+    )
+
+
+def _lo_que_respondio_el_sat(request, factura: Comprobante, revision) -> None:
+    """El mensaje de «Revisar estatus» del detalle de `factura`, con lo que respondió el SAT."""
     folio = factura.folio_mostrado
     if revision.respondidos == revision.comprobantes:
         estatus = f"Estatus de la factura {folio} en el SAT: {factura.estatus}."
@@ -1345,9 +1368,6 @@ def revisar_estatus_de_la_factura(request, pk):
             f"El SAT no respondió: el estatus de la factura {folio}{de_su_cadena} sigue como "
             f"estaba ({factura.estatus}).",
         )
-    return redirect(
-        _en_la_bandeja(factura, _PESTANAS[factura.situacion], elegida=factura, proveedor=proveedor)
-    )
 
 
 # La pestaña de la bandeja de cada situación: cada regreso la nombra, porque sin ella la bandeja
@@ -1415,12 +1435,26 @@ def _empresa_pedida(empresas, pedida: str | None):
     return empresa
 
 
+# Lo que dice «Subir facturas» si el SAT estaba ocupado: lo subido se guardó sin consultar.
+SAT_OCUPADO_AL_SUBIR = (
+    "El SAT está ocupado: el estatus de lo que subiste quedó sin consultar; revísalo en un momento."
+)
+
+
 def subir_facturas(request):
+    """«Subir facturas»: sube los XML y dice qué pasó con cada uno; si el SAT estaba ocupado
+    (`facturas.Subida.sat_ocupado`), lo avisa."""
     acceso.exigir_que_suba_facturas(request.user)
     resultados, error = None, ""
     if request.method == "POST":
         resultados, error = _subir(request.user, request)
-    return _pantalla(request, resultados=resultados, error=error)
+    sat_ocupado = resultados is not None and resultados.sat_ocupado
+    return _pantalla(
+        request,
+        resultados=resultados,
+        error=error,
+        sat_ocupado=SAT_OCUPADO_AL_SUBIR if sat_ocupado else "",
+    )
 
 
 @require_POST
@@ -1514,9 +1548,7 @@ def _token_de(request) -> str:
 _SIN_ARCHIVOS = "Elige al menos un XML o un ZIP."
 
 
-def _subir(
-    quien, request, *, por_el_script: bool = False
-) -> tuple[list[facturas.Resultado] | None, str]:
+def _subir(quien, request, *, por_el_script: bool = False) -> tuple[facturas.Subida | None, str]:
     """Sube los archivos del campo `xml`: qué pasó con cada uno, o por qué no se subió nada."""
     elegidos = request.FILES.getlist("xml")
     if not elegidos:

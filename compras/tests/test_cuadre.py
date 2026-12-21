@@ -555,7 +555,7 @@ def test_un_egreso_con_facturas_de_dos_pedidos_sin_ligar_sin_subir_o_en_dolares_
 # Las sustituidas (#457): otra factura la relaciona con 04.
 
 
-def test_una_factura_sustituida_deja_de_contar_aunque_el_sat_aun_la_reporte_vigente(
+def test_una_ligada_deja_de_contar_cuando_se_liga_la_que_la_sustituye_aunque_siga_vigente(
     g, admin, contabilidad, demo, rosales, archivos_en_memoria
 ):
     pedido = _pedido(g, rosales, demo)
@@ -583,10 +583,11 @@ def test_una_factura_sustituida_deja_de_contar_aunque_el_sat_aun_la_reporte_vige
 
     del_pedido = cuadre.de(pedido)
 
-    assert [(f, f.sustituida) for f in del_pedido.facturas] == [(vieja, True)]
-    assert (del_pedido.sin_factura, del_pedido.diferencias) == (True, [])
+    # Mientras la que la sustituye sigue por ligar, la ligada cuenta (ADR 0035).
+    assert [(f, f.sustituida) for f in del_pedido.facturas] == [(vieja, False)]
+    assert (del_pedido.facturado, del_pedido.sin_factura) == (D("2900.00"), False)
 
-    # Control: ligada la que la sustituye, cuenta ella sola. Un egreso que la relaciona con 04 no
+    # Ligada la que la sustituye, cuenta ella sola. Un egreso que la relaciona con 04 no
     # la sustituye: solo otra factura (y este no resta, porque relaciona otra sin subir).
     facturas.ligar(g.compras, nueva, pedido)
     _subir(

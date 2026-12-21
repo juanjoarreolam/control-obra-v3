@@ -181,6 +181,8 @@ La documentación del SAT **no enumera** los valores de `Estado`, `EsCancelable`
 
 Por eso conviene que la app **guarde los textos tal como llegan** y derive de ellos solo dos cosas: «cancelada» (`Estado == "Cancelado"`) y «en proceso de cancelación» (`EstatusCancelacion == "En proceso"`), con cualquier otro texto tratado como desconocido y mostrado tal cual.
 
+> **Desde el 2026-12-21** ([ADR 0035](../adr/0035-el-estatus-en-el-sat-decide-que-cuenta-y-cuantas-consultas-esperan-a-la-vez.md)), la app deriva una tercera: «no encontrado» (`Estado == "No Encontrado"`, con `N - 601` o `N - 602`). Lo que el SAT no encuentra no cuenta, no resta ni se liga hasta que lo reconozca, y cada envío del script lo vuelve a consultar.
+
 ### Llamadas reales (2026-11-09)
 
 1. `?re=AAA010101AAA&rr=XAXX010101000&tt=1234.56&id=…` → `N - 601`, `Estado` «No Encontrado», `ValidacionEFOS` `200`. El RFC inventado del emisor hace inválida la expresión.

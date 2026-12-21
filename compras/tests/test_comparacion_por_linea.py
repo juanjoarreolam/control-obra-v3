@@ -926,7 +926,9 @@ def test_una_ligada_que_no_cuenta_no_entra_al_ya_facturado(e, pe417, como):
     if como == "cancelada":
         e.cancelar_en_el_sat(bv1354)
     elif como == "sustituida":
-        e.sustituir(bv1354)
+        # Ligada a otro pedido: una por ligar no le quita lo que cuenta (ADR 0035).
+        otro = e.pedido(Linea("Material de prueba", "1", "pz", "1.00"))
+        e.ligar(e.sustituir(bv1354), otro, en_la_app(9, 11))
     bv1360 = _tubos(e, "BV-1360", emitida=en_la_app(5))
 
     comparacion = comparacion_por_linea.de(pe417, [bv1360])

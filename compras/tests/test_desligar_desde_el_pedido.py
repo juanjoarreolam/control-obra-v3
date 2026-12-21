@@ -317,7 +317,8 @@ def test_una_ligada_sustituida_trae_su_desligar_y_no_mueve_lo_pagado(client, c):
         datetime.date(2026, 11, 29),
         empresa=c.e.promotora,
         emisor=VERTICE,
-        situacion=SituacionDeLaFactura.NO_ES_DE_PEDIDO,
+        situacion=LIGADA,  # una sustituta por ligar no le quita lo que cuenta (ADR 0035)
+        pedido=c.pedidos["PE-415"],
         sustituye=("CV-1098",),
     )
     html = _pantalla(client, c.marta, c["PE-412"])

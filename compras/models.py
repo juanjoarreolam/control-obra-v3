@@ -1611,6 +1611,19 @@ class Comprobante(ConFechasPuestas):
         return self.del_sat is not None and self.del_sat.cancelado
 
     @property
+    def no_encontrado(self) -> bool:
+        """El SAT, al consultarlo, no lo encuentra («No Encontrado»). Uno sin consultar no lo
+        está: cuenta como vigente."""
+        return self.del_sat is not None and self.del_sat.no_encontrado
+
+    @property
+    def no_cuenta_en_el_sat(self) -> bool:
+        """El SAT lo reporta cancelado o no lo encuentra: no cuenta en el cuadre, no resta ni se
+        liga mientras el SAT no lo reconozca. Uno sin consultar sí cuenta, para que una caída del
+        SAT no frene los pagos."""
+        return self.cancelado or self.no_encontrado
+
+    @property
     def estatus_sin_novedad(self) -> bool:
         """Vigente en el SAT y sin una cancelación pedida: su estatus no hace falta mostrarlo. Uno
         sin consultar no lo está, aunque cuente como vigente en el cuadre."""
