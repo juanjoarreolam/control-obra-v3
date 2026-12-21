@@ -7,8 +7,9 @@ pantalla sin ese filtro, con el mensaje `SIN_NADA`; el Excel, que no se baja con
 del pedido, a la pantalla del reporte.
 
     lo_por_pagar -> lo por pagar de sus obras (`pagos.lo_por_pagar`); cada renglón liga a
-                    registrar su pago (`Renglon.para_registrar`) en las obras donde el usuario
-                    registra pagos (`acceso.REGISTRA`)
+                    registrar su pago (`Renglon.para_registrar`: el de un pedido, «Registrar
+                    pago» con su documento marcado) en las obras donde el usuario registra pagos
+                    (`acceso.REGISTRA`)
     lo_retenido  -> lo retenido a los contratistas de sus obras (`pagos.lo_retenido`); el folio
                     de cada contrato liga a él donde el usuario ve los contratos
     reporte      -> el reporte de pagos (`pagos.reporte`) de la semana o la quincena que pide

@@ -20,7 +20,7 @@ from django.urls import reverse
 from cuentas import doble_envio
 from cuentas.models import FormularioEnviado
 from obras.models import AvisoRecibido
-from pagos import bolsa_de_indirectos, gastos_indirectos
+from pagos import bolsa_de_indirectos, gastos_indirectos, registrar_pago
 from pagos.models import GastoIndirecto
 from pagos.tests.casos_de_los_gastos_indirectos import (
     RENTA,
@@ -280,12 +280,22 @@ def test_sin_token_o_con_uno_ilegible_caduco_y_no_se_captura(client, c, token):
     assert _gastos(c.arboleda) == [(VIGILANCIA, D("850.50"))]
 
 
-def test_el_token_de_los_pagos_de_un_pedido_caduco(client, time_machine):
+def test_el_token_de_registrar_pago_caduco(client, time_machine):
+    """El de «Registrar pago» con lo por facturar de CA-1 marcado, ya enviado (el pago de un
+    pedido se registra ahí desde la spec #172)."""
     c = Gastos(time_machine, con_gastos=False, con_el_pedido=True)
-    pagos_de_ca1 = reverse("compras:pagos_del_pedido", args=[c.ca1.pk])
+    ca1 = c.ca1
     client.force_login(c.c1)
-    pago = {**envio_al_abrir(client, pagos_de_ca1), "monto": ["100.00"], "referencia": ["SPEI 2"]}
-    assert client.post(pagos_de_ca1, pago).status_code == 302
+    pago = {
+        **envio_al_abrir(client, registrar_pago.direccion(ca1.empresa, ca1.proveedor, ca1)),
+        "monto": ["100.00"],
+        f"monto-{registrar_pago.clave(ca1)}": ["100.00"],
+        "referencia": ["SPEI 2"],
+    }
+    enviado = client.post(
+        reverse("pagos:registrar_pago", args=[ca1.empresa.pk, ca1.proveedor.pk]), pago
+    )
+    assert enviado.status_code == 302
 
     respuesta = _enviada(client, {**_abierta(client, c.c1, c.arboleda), "token": pago["token"]})
 
