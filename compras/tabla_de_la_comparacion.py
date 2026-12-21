@@ -71,13 +71,6 @@ def _empates(comparacion: Comparacion) -> dict[int, list[ConceptoComparado]]:
 
 ICONOS = {Estado.COINCIDE: "✓", Estado.DISTINTO: "✗", Estado.PARCIAL: "◐", Estado.SIN_DATO: "—"}
 
-# Lo que se dice a quien no ve costos de lo que no encontró pareja.
-_SIN_PAREJA = "sin pareja por SKU ni cantidad"
-_LOS_SIN_PAREJA = "Sin pareja por SKU ni cantidad"
-_LOS_QUE_NO_ESTAN = "No están en el pedido"
-_NO_VIENE = "no viene en esta factura"
-_SIN_PAREJA_EN_ESTA = "sin pareja en esta factura"
-
 
 @dataclass(frozen=True)
 class CasillaDelPar:
@@ -178,6 +171,7 @@ class Pares:
 
 def pares(comparacion: Comparacion, *, ve_costos: bool) -> Pares:
     """Los pares de `comparacion` (la de las marcadas juntas, pedida con el mismo `ve_costos`)."""
+    textos = _textos(ve_costos)
     empates = _empates(comparacion)
     lineas = [
         _linea_de_la_barra(
@@ -205,47 +199,74 @@ def pares(comparacion: Comparacion, *, ve_costos: bool) -> Pares:
         sin_iva_de_los_que_no_estan=comparacion.sin_iva_de_los_que_no_estan if ve_costos else None,
         con_iva_de_los_que_no_estan=comparacion.con_iva_de_los_que_no_estan if ve_costos else None,
         no_vienen=no_vienen,
-        resumen=_resumen(comparacion, ve_costos=ve_costos),
-        titulo_de_los_que_no_estan=_LOS_QUE_NO_ESTAN if ve_costos else _LOS_SIN_PAREJA,
-        la_que_no_viene=_NO_VIENE if ve_costos else _SIN_PAREJA_EN_ESTA,
-        ver_las_que_no_vienen=_ver_las_que_no_vienen(len(no_vienen), ve_costos=ve_costos),
+        resumen=_resumen(comparacion, textos),
+        titulo_de_los_que_no_estan=textos.titulo_de_los_que_no_estan,
+        la_que_no_viene=textos.la_que_no_viene,
+        ver_las_que_no_vienen=textos.ver_las_que_no_vienen(len(no_vienen)),
     )
 
 
-def _ver_las_que_no_vienen(cuantas: int, *, ve_costos: bool) -> str:
-    """«Ver las 3 líneas que no vienen en estas facturas»; a quien no ve costos, «Ver las 3 líneas
-    sin pareja en estas facturas». Sin ninguna, ""."""
-    if not cuantas:
-        return ""
-    if ve_costos:
-        if cuantas == 1:
-            return "Ver la línea que no viene en estas facturas"
-        return f"Ver las {cuantas} líneas que no vienen en estas facturas"
-    if cuantas == 1:
-        return "Ver la línea sin pareja en estas facturas"
-    return f"Ver las {cuantas} líneas sin pareja en estas facturas"
-
-
-# Lo que dice el resumen de cada cuenta, en su orden: (singular, plural). La última, a quien no ve
-# costos, es «sin pareja» (`_EN_EL_RESUMEN_SIN_COSTOS`).
+# Lo que dice el resumen de cada cuenta, en su orden: (singular, plural).
 _EN_EL_RESUMEN = (
     (Veredicto.VERDE, "coincide en todo", "coinciden en todo"),
     (Veredicto.AZUL, "sin asegurar", "sin asegurar"),
     (Veredicto.AMBAR, "con diferencias", "con diferencias"),
     (Marca.NO_ESTA_EN_EL_PEDIDO, "no está en el pedido", "no están en el pedido"),
 )
-_EN_EL_RESUMEN_SIN_COSTOS = (
-    *_EN_EL_RESUMEN[:-1],
-    (Marca.NO_ESTA_EN_EL_PEDIDO, "sin pareja", "sin pareja"),
+
+
+@dataclass(frozen=True)
+class _Textos:
+    """Lo que se dice de lo que no encontró pareja, según quien mira (`_textos`, el único lugar
+    donde se elige): a quien ve costos, los textos de siempre; a quien no, que solo empareja por
+    SKU y por cantidad, lo que pasó, porque decir que no está en el pedido podría ser falso."""
+
+    sin_pareja: str | None  # lo que dice el concepto sin pareja; None: el texto de su marca
+    titulo_de_los_que_no_estan: str
+    la_que_no_viene: str  # lo que dice cada línea que no tocan
+    ver_una_que_no_viene: str  # lo que abre el bloque con una sola línea
+    ver_varias_que_no_vienen: str  # con varias: «{}» es cuántas
+    en_el_resumen: tuple[tuple[Veredicto | Marca, str, str], ...]
+
+    def ver_las_que_no_vienen(self, cuantas: int) -> str:
+        """Lo que abre el bloque de las líneas que no tocan. Sin ninguna, ""."""
+        if not cuantas:
+            return ""
+        return (
+            self.ver_una_que_no_viene
+            if cuantas == 1
+            else self.ver_varias_que_no_vienen.format(cuantas)
+        )
+
+
+_CON_COSTOS = _Textos(
+    sin_pareja=None,
+    titulo_de_los_que_no_estan="No están en el pedido",
+    la_que_no_viene="no viene en esta factura",
+    ver_una_que_no_viene="Ver la línea que no viene en estas facturas",
+    ver_varias_que_no_vienen="Ver las {} líneas que no vienen en estas facturas",
+    en_el_resumen=_EN_EL_RESUMEN,
+)
+_SIN_COSTOS = _Textos(
+    sin_pareja="sin pareja por SKU ni cantidad",
+    titulo_de_los_que_no_estan="Sin pareja por SKU ni cantidad",
+    la_que_no_viene="sin pareja en esta factura",
+    ver_una_que_no_viene="Ver la línea sin pareja en estas facturas",
+    ver_varias_que_no_vienen="Ver las {} líneas sin pareja en estas facturas",
+    en_el_resumen=(*_EN_EL_RESUMEN[:-1], (Marca.NO_ESTA_EN_EL_PEDIDO, "sin pareja", "sin pareja")),
 )
 
 
-def _resumen(comparacion: Comparacion, *, ve_costos: bool) -> str:
+def _textos(ve_costos: bool) -> _Textos:
+    return _CON_COSTOS if ve_costos else _SIN_COSTOS
+
+
+def _resumen(comparacion: Comparacion, textos: _Textos) -> str:
     """«10 conceptos: 2 coinciden en todo · 3 sin asegurar · 4 con diferencias · 1 no está en el
-    pedido» (a quien no ve costos, «… · 1 sin pareja»): cada concepto de las que se suman una vez,
-    sin los anticipos y sin las cuentas en cero. Sin ninguno que contar, "": no sale, ni «0
-    conceptos»."""
-    en_el_resumen = _EN_EL_RESUMEN if ve_costos else _EN_EL_RESUMEN_SIN_COSTOS
+    pedido» (a quien no ve costos, «… · 1 sin pareja»: lo dicen sus `textos`): cada concepto de
+    las que se suman una vez, sin los anticipos y sin las cuentas en cero. Sin ninguno que contar,
+    "": no sale, ni «0 conceptos»."""
+    en_el_resumen = textos.en_el_resumen
     cuentas = {cuenta: 0 for cuenta, _, _ in en_el_resumen}
     for concepto in comparacion.conceptos_que_se_comparan:
         cuentas[_cuenta(concepto)] += 1
@@ -332,8 +353,9 @@ def _por_que(concepto: ConceptoComparado, *, ve_costos: bool) -> str | None:
 def _sin_casillas(concepto: ConceptoComparado, *, ve_costos: bool) -> str:
     """El texto de su marca. A quien no ve costos, el concepto sin pareja dice «sin pareja por SKU
     ni cantidad»: que no está en el pedido podría ser falso."""
-    if concepto.marca == Marca.NO_ESTA_EN_EL_PEDIDO and not ve_costos:
-        return _SIN_PAREJA
+    sin_pareja = _textos(ve_costos).sin_pareja
+    if concepto.marca == Marca.NO_ESTA_EN_EL_PEDIDO and sin_pareja is not None:
+        return sin_pareja
     return concepto.texto
 
 

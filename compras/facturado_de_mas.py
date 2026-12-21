@@ -2,7 +2,7 @@
 facturado rebasa el umbral de autorización de su obra. Lo pedido se paga como siempre; lo facturado
 de más espera a quien autoriza pedidos en esa obra.
 
-    por_autorizar(pedido) -> PorAutorizar | None   # lo que espera hoy; None si nada
+    por_autorizar(pedido) -> PorPagar | None       # la lectura, si algo espera hoy; None si nada
     autores(pedido, lectura) -> set[int]           # quienes no lo autorizan, salvo dirección
     puede_autorizar(quien, pedido, lectura) -> bool
     autorizar(quien, pedido, huella_vista)         # FacturadoDeMasRechazado si no
@@ -33,17 +33,15 @@ llega otra factura, lo nuevo vuelve a esperar. Desligar la factura (también al 
 lo borra, y una sustituta no lo hereda. No hay rechazo ni motivo: lo no autorizado no se paga, y la
 salida es desligar la factura. El formulario lleva la huella de lo que se vio esperar, con clave y
 sin cifras legibles (la recibe también quien no ve costos): si al enviar ya es otra, no autoriza y
-pide revisar de nuevo. Queda en el historial de cambios (los folios y los montos, en el detalle) y
-avisa, sin montos, a quien creó el pedido y a quienes registran pagos en la obra.
+pide revisar de nuevo. Queda en el historial de cambios (en el detalle, cada factura que esperaba,
+por su pk, con su folio y su monto: dos facturas pueden traer el mismo folio) y avisa, sin montos,
+a quien creó el pedido y a quienes registran pagos en la obra.
 
 Toma el pedido (`pedidos.bloquear`) y luego sus facturas ligadas, por pk y solo sus filas
 (`facturas.bloquear_las_ligadas`): el orden del ADR 0010, sin candados nuevos. Frente al doble envío
 no se protege con el registro común (ADR 0032): el segundo envío encuentra que ya nada espera y lo
 dice.
 """
-
-from dataclasses import dataclass
-from decimal import Decimal
 
 from django.db import transaction
 from django.urls import reverse
@@ -65,30 +63,11 @@ class FacturadoDeMasRechazado(Exception):
     """No se autorizó; el mensaje es para quien lo intentó."""
 
 
-@dataclass(frozen=True)
-class PorAutorizar:
-    """Lo facturado de más de un pedido que espera autorización, con la lectura de lo por pagar de
-    la que sale."""
-
-    lectura: por_pagar.PorPagar
-
-    @property
-    def esperan(self) -> list[por_pagar.DeMas]:
-        return self.lectura.esperan
-
-    @property
-    def en_espera(self) -> Decimal:
-        return self.lectura.en_espera
-
-    @property
-    def huella(self) -> str:
-        return huella(self.lectura)
-
-
-def por_autorizar(pedido: Pedido) -> PorAutorizar | None:
-    """Lo que de `pedido` espera autorización hoy; None si nada espera."""
+def por_autorizar(pedido: Pedido) -> por_pagar.PorPagar | None:
+    """La lectura de lo por pagar de `pedido` (`esperan`, `en_espera`), si algo espera
+    autorización hoy; None si nada espera."""
     lectura = por_pagar.de(pedido)
-    return PorAutorizar(lectura) if lectura.en_espera else None
+    return lectura if lectura.en_espera else None
 
 
 def huella(lectura: por_pagar.PorPagar) -> str:
@@ -108,10 +87,7 @@ def autores(pedido: Pedido, lectura: por_pagar.PorPagar) -> set[int]:
 def puede_autorizar(quien, pedido: Pedido, lectura: por_pagar.PorPagar) -> bool:
     """¿Autoriza `quien` lo facturado de más de `pedido`? Con el permiso en su obra, y sin ser
     ninguno de sus autores, salvo dirección."""
-    return all(
-        puede(quien, Accion.AUTORIZAR_PEDIDOS, pedido.obra, autor=autor)
-        for autor in autores(pedido, lectura)
-    )
+    return puede(quien, Accion.AUTORIZAR_PEDIDOS, pedido.obra, autor=autores(pedido, lectura))
 
 
 @transaction.atomic
@@ -147,7 +123,14 @@ def autorizar(quien, pedido: Pedido, huella_vista: str) -> None:
             "pedido": pedido.pk,
             "obra": pedido.obra_id,
             "en_espera": f"{lectura.en_espera:.2f}",
-            "facturas": {d.factura.folio_mostrado: f"{d.espera:.2f}" for d in lectura.esperan},
+            "facturas": [
+                {
+                    "factura": d.factura.pk,
+                    "folio": d.factura.folio_mostrado,
+                    "espera": f"{d.espera:.2f}",
+                }
+                for d in lectura.esperan
+            ],
         },
     )
     avisos.avisar(

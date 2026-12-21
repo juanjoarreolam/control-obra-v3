@@ -29,7 +29,7 @@ from cuentas.acciones import Accion
 from cuentas.models import Cambio
 from cuentas.tests.montos import muestra_monto
 from obras.tests.utiles import asignar, avisos_de, con_rol, crear_obra, crear_usuario
-from tests.elementos import elemento
+from tests.elementos import elemento, mensajes, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -62,13 +62,9 @@ def precios_previos():
     conteos.registrar_precios_previos(anterior)
 
 
-def _texto(respuesta) -> str:
-    return " ".join(respuesta.content.decode().split())
-
-
 def _existencias(client, usuario, obra) -> str:
     client.force_login(usuario)
-    return _texto(client.get(reverse("almacen:existencias", args=[obra.pk])))
+    return client.get(reverse("almacen:existencias", args=[obra.pk])).content.decode()
 
 
 def _enviado(almacenista, obra, cantidades: dict):
@@ -129,7 +125,7 @@ def test_rechazado_no_cuenta_como_el_de_la_obra_y_se_abre_otro(
     )
     assert conteos.inventario_inicial(arboleda) is None
     pantalla = _existencias(client, almacenista, arboleda)
-    assert "Hacer el inventario inicial" in pantalla
+    assert "Hacer el inventario inicial" in elemento(pantalla, "[data-abrir-inventario]")
     assert "Seguir el inventario inicial" not in pantalla
     otro = conteos.crear_inventario_inicial(almacenista, arboleda)
     assert otro.inicial and otro.pk != conteo.pk
@@ -171,7 +167,8 @@ def test_uno_cerrado_antes_del_cambio_sigue_siendo_el_de_la_obra(
 
     assert conteos.inventario_inicial(arboleda) == conteo
     pantalla = _existencias(client, almacenista, arboleda)
-    assert f"Inventario inicial del {date(conteo.resuelto_en, 'j M Y')}" in pantalla
+    hecho = texto(elemento(pantalla, "[data-inventario-hecho]"))
+    assert f"Inventario inicial del {date(conteo.resuelto_en, 'j M Y')}" in hecho
     assert "Hacer el inventario inicial" not in pantalla
     (sobrante,) = conteos.sobrante_del_inventario_inicial(arboleda).values()
     assert sobrante.importe == D("1200")
@@ -226,7 +223,8 @@ def test_sin_diferencias_se_cierra_solo_sin_aviso(client, arboleda, almacenista,
     assert avisos_de(direccion) == []
     assert conteos.inventario_inicial(arboleda) == conteo
     pantalla = _existencias(client, almacenista, arboleda)
-    assert f"Inventario inicial del {date(conteo.resuelto_en, 'j M Y')}" in pantalla
+    hecho = texto(elemento(pantalla, "[data-inventario-hecho]"))
+    assert f"Inventario inicial del {date(conteo.resuelto_en, 'j M Y')}" in hecho
     assert "Hacer el inventario inicial" not in pantalla
 
 
@@ -251,7 +249,9 @@ def test_si_ya_no_alcanza_no_se_autoriza_nada_y_la_pantalla_dice_cuanto_hay(
 
     respuesta = client.post(reverse("almacen:autorizar_conteo", args=[conteo.pk]), follow=True)
 
-    assert "Sale más de la existencia: hay 5 bulto." in _texto(respuesta)
+    assert mensajes(respuesta.content.decode()) == [
+        "Insumo MAT-CEM: Sale más de la existencia: hay 5 bulto."
+    ]
     conteo.refresh_from_db()
     assert conteo.estado == EstadoDeConteo.POR_AUTORIZAR
     assert (libro.existencia(cemento), libro.existencia(arena)) == (D("5"), D("6"))
@@ -384,8 +384,8 @@ def test_la_pantalla_lo_envia_a_autorizar_y_lo_autoriza_direccion(
     assert [str(m) for m in enviado.context["messages"]] == [
         "Se envió el inventario inicial. Falta que lo autoricen."
     ]
-    assert "Autorizar el inventario inicial" in por_autorizar
-    assert "Rechazar el inventario inicial" in por_autorizar
+    assert "Autorizar el inventario inicial" in elemento(por_autorizar, "[data-autorizar-conteo]")
+    assert "Rechazar el inventario inicial" in elemento(por_autorizar, "#rechazar-conteo")
     assert "Envió" in elemento(por_autorizar, "[data-firmas]")
     assert "Cerró" not in elemento(por_autorizar, "[data-firmas]")
     client.post(reverse("almacen:autorizar_conteo", args=[conteo.pk]))

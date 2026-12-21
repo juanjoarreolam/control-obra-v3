@@ -17,7 +17,7 @@
     {% if autoriza %}
       <div class="cabecera__acciones">
         <button type="button" class="boton boton--secundario" popovertarget="rechazar-conteo">Rechazar</button>
-        <form method="post" action="{% url 'almacen:autorizar_conteo' conteo.pk %}">
+        <form method="post" action="{% url 'almacen:autorizar_conteo' conteo.pk %}" data-autorizar-conteo>
           {% csrf_token %}
           <button type="submit" class="boton">{% if conteo.inicial %}Autorizar el inventario inicial{% else %}Autorizar el conteo completo{% endif %}</button>
         </form>
