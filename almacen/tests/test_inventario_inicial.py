@@ -47,7 +47,7 @@ def precios_previos():
 def _contar(conteo, cantidades: dict):
     for insumo, cantidad in cantidades.items():
         renglon = conteo.renglones.get(insumo=insumo)
-        conteos.contar(renglon, D(cantidad))
+        conteos.contar(renglon.conteo.creado_por, renglon, D(cantidad))
 
 
 def test_50_registrados_y_30_contados_son_20_de_consumo_previo_sin_partida(arboleda, almacenista):
@@ -82,7 +82,7 @@ def test_el_sobrante_entra_al_precio_de_las_compras_previas(arboleda, almacenist
     arena = _insumo(arboleda, "MAT-ARE", unidad="m3")
     precios_previos[arena.pk] = D("350.123456789012")
     conteo = conteos.crear_inventario_inicial(almacenista, arboleda)
-    conteos.agregar(conteo, arena)
+    conteos.agregar(conteo.creado_por, conteo, arena)
     _contar(conteo, {arena: "8"})
 
     hacer_inventario_inicial(almacenista, conteo)
@@ -117,7 +117,7 @@ def test_lista_todos_los_insumos_con_existencia_y_se_le_agregan_otros(arboleda, 
     arena = _insumo(arboleda, "MAT-ARE")
 
     conteo = conteos.crear_inventario_inicial(almacenista, arboleda)
-    conteos.agregar(conteo, arena)
+    conteos.agregar(conteo.creado_por, conteo, arena)
 
     assert conteo.inicial
     assert set(conteo.renglones.values_list("insumo", flat=True)) == {
@@ -196,7 +196,7 @@ def test_queda_en_el_historial_con_su_importe_neto(arboleda, almacenista, precio
     arena = _insumo(arboleda, "MAT-ARE", unidad="m3")
     precios_previos[arena.pk] = D("300")
     conteo = conteos.crear_inventario_inicial(almacenista, arboleda)
-    conteos.agregar(conteo, arena)
+    conteos.agregar(conteo.creado_por, conteo, arena)
     _contar(conteo, {cemento: "30", arena: "4"})
 
     hacer_inventario_inicial(almacenista, conteo)

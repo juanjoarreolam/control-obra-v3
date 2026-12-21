@@ -301,6 +301,7 @@ def contratos_con_contratistas(d: Demo):
             retenciones=[contratos.RetencionDelAlta(contratos.RETENCION, D("5"))],
         )
         contratos.editar(
+            d.residente,
             d.destajo,
             contratos.Entra(muros.clave, en_lotes(muros, 1, 2, 3, 4), D("21000")),
             contratos.Anticipo(D("15000"), lunes(9, 28)),
@@ -390,6 +391,7 @@ def contratos_con_contratistas(d: Demo):
             retenciones=[contratos.RetencionDelAlta(contratos.RETENCION, D("5"))],
         )
         contratos.editar(
+            d.residente,
             d.subcontrato,
             contratos.Entra(
                 electrica.clave, en_lotes(electrica, 1, 2, 3, 4, 5, 6, 7, 8), D("8500")
@@ -429,6 +431,7 @@ def subcontrato_del_mezquital(d: Demo):
             retenciones=[contratos.RetencionDelAlta(contratos.RETENCION, D("5"))],
         )
         contratos.editar(
+            d.residente2,
             d.subcontrato_del_mezquital,
             contratos.Entra(hidro.clave, en_lotes(hidro, 1, 2, 3, 4), D("9800")),
             contratos.Anticipo(D("8000"), lunes(10, 14)),

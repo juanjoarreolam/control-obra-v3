@@ -88,8 +88,10 @@ def test_el_cuadre_cierra_exacto_con_traspasos_ajustes_e_inventario_inicial(
     cemento = g.entra("MAT-CEM", "10", costo="300")
     arena = g.entra("MAT-ARE", "5", costo="100")
     conteo = conteos.crear_inventario_inicial(g.almacenista, g.obra)
-    conteos.contar(conteo.renglones.get(insumo=cemento), D("8"))  # faltan 2: consumo previo
-    conteos.contar(conteo.renglones.get(insumo=arena), D("6"))  # sobra 1, a 120
+    conteos.contar(
+        conteo.creado_por, conteo.renglones.get(insumo=cemento), D("8")
+    )  # faltan 2: consumo previo
+    conteos.contar(conteo.creado_por, conteo.renglones.get(insumo=arena), D("6"))  # sobra 1, a 120
     hacer_inventario_inicial(g.almacenista, conteo)
     a_muros = salidas.registrar(g.almacenista, cemento, g.muros(1), D("4"), recibe=cabo)
     salidas.devolver(g.almacenista, a_muros, D("1"))

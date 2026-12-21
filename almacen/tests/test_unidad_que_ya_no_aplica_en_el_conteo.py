@@ -80,7 +80,7 @@ def conteo_con_pza(*, inicial: bool = False) -> Escenario:
         return conteo.renglones.get(insumo__clave=clave)
 
     capturado = {renglon("MAT-CEM"): (D("10"), pza), renglon("MAT-ARE"): (D("7"), None)}
-    assert conteos.capturar(conteo, capturado) == []
+    assert conteos.capturar(conteo.creado_por, conteo, capturado) == []
 
     archivo = subir(administrador, obra, "v2.json.gz", con_unidades_de_opus({"MAT-CEM": "KG"}))
     publicar(administrador, archivo, resoluciones={"MAT-CEM": TOMAR_LA_DEL_ARCHIVO})
@@ -242,11 +242,11 @@ def test_una_que_aun_aplica_tambien_conserva_el_nombre_y_el_factor_guardados(cli
 
 
 def test_elegir_una_unidad_sin_contar_no_guarda_su_factor_para_cuando_se_cuente(e):
-    conteos.contar(e.del_cemento, None, unidad=e.costal)
+    conteos.contar(e.del_cemento.conteo.creado_por, e.del_cemento, None, unidad=e.costal)
     unidades.cambiar_factor(e.administrador, e.costal, D("60"), obra=e.obra)
     e.costal.refresh_from_db()
 
-    conteos.contar(e.del_cemento, D("2"), unidad=e.costal)
+    conteos.contar(e.del_cemento.conteo.creado_por, e.del_cemento, D("2"), unidad=e.costal)
 
     assert _contado(e.del_cemento) == (e.costal, "COSTAL", D("60"), D("2"), D("120"), D("6"))
 
@@ -255,7 +255,7 @@ def _se_abre_otro_conteo(e: Escenario) -> RenglonDeConteo:
     """Se descarta el conteo y se abre otro con el cemento, sin contar."""
     conteos.descartar(e.conteo)
     e.conteo = conteos.crear(e.almacenista, e.obra)
-    return conteos.agregar(e.conteo, e.cemento)
+    return conteos.agregar(e.conteo.creado_por, e.conteo, e.cemento)
 
 
 def test_un_renglon_sin_contar_no_ofrece_la_que_ya_no_aplica_y_si_una_que_aplica(client, e):
@@ -276,7 +276,7 @@ def test_un_renglon_que_no_la_tenia_no_acepta_la_que_ya_no_aplica_y_si_una_que_a
     assert mensajes(respuesta.text) == ["Cemento gris: esa unidad no es del insumo."]
     assert _contado(renglon) == (None, "KG", D("1"), None, None, None)
     with pytest.raises(conteos.ConteoRechazado, match="no es una unidad"):
-        conteos.contar(renglon, D("5"), unidad=e.pza)
+        conteos.contar(renglon.conteo.creado_por, renglon, D("5"), unidad=e.pza)
     assert _contado(renglon) == (None, "KG", D("1"), None, None, None)
 
     # Control: el mismo renglón sí acepta una que aplica.
@@ -305,7 +305,7 @@ def test_vaciar_el_renglon_deja_de_ofrecer_la_que_ya_no_aplica(client, e):
     assert elegida(del_cemento) == ""
     assert "data-ya-no-aplica" not in del_cemento
     with pytest.raises(conteos.ConteoRechazado, match="no es una unidad"):
-        conteos.contar(e.del_cemento, D("3"), unidad=e.pza)
+        conteos.contar(e.del_cemento.conteo.creado_por, e.del_cemento, D("3"), unidad=e.pza)
 
     # Control: se vuelve a contar en una que aplica.
     _manda_la_tabla(

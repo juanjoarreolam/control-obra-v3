@@ -600,9 +600,16 @@ class Conteo(models.Model):
         null=True,
         blank=True,
         related_name="+",
-        help_text="Quien lo envió a autorizar (o lo cerró): el autor para autorizarlo.",
+        help_text="Quien lo envió a autorizar (o lo cerró): uno de sus autores.",
     )
     enviado_en = models.DateTimeField(null=True, blank=True)
+    intervinieron = models.ManyToManyField(
+        settings.AUTH_USER_MODEL,
+        related_name="+",
+        blank=True,
+        help_text="Quienes lo contaron: agregaron, quitaron, contaron o vaciaron un renglón. Con "
+        "quien lo abrió y quien lo envió, sus autores, que no lo autorizan salvo dirección.",
+    )
     resuelto_por = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )

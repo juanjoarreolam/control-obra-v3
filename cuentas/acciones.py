@@ -187,7 +187,7 @@ DEL_ADMINISTRADOR = frozenset(
 IMPLICITAS = frozenset({Accion.VER_OBRA})
 ACCIONES_DE_ROL = tuple(a for a in Accion if a not in DEL_ADMINISTRADOR | IMPLICITAS)
 
-# Nadie autoriza lo que creó, salvo dirección: `puede` exige `autor=` para estas.
+# Nadie autoriza lo que creó, llenó o envió, salvo dirección: `puede` exige `autor=` para estas.
 AUTORIZACIONES = frozenset(
     {Accion.AUTORIZAR_PEDIDOS, Accion.AUTORIZAR_AJUSTES, Accion.AUTORIZAR_SUBCONTRATOS}
 )
@@ -222,7 +222,7 @@ class GrupoDePermisos:
         """Lo que el administrador debe saber antes de repartir los permisos del grupo."""
         partes = [self.dependencia] if self.dependencia else []
         if any(p in AUTORIZACIONES for p in self.permisos):
-            partes.append("Nadie autoriza lo que creó, salvo dirección.")
+            partes.append("Nadie autoriza lo que creó, llenó o envió, salvo dirección.")
         return " ".join(partes)
 
 

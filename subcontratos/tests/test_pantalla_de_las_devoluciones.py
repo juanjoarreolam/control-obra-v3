@@ -71,7 +71,9 @@ def con_fondo(obra, control, direccion, muros, capturar, time_machine):
     # El anticipo, del 7 oct: posterior al día de su alta, cuenta aunque el contrato ya iba.
     elegido = de_la_spec_3(obra, control, direccion, muros, FONDO_DE_ANTES_Y_VICIOS, anticipo_del=7)
     capturar(1, 100)
-    estimaciones.agregar_deduccion(elegido, texto="Material surtido", monto=D("150"))
+    estimaciones.agregar_deduccion(
+        elegido.creado_por, elegido, texto="Material surtido", monto=D("150")
+    )
     return elegido
 
 
@@ -193,7 +195,9 @@ def test_quien_ve_sin_editar_no_agrega_ni_quita_devoluciones(
     client, obra, control, direccion, con_fondo
 ):
     fondo = con_fondo.retenciones.get(nombre=FONDO)
-    devolucion = estimaciones.agregar_devolucion(con_fondo, fondo, monto=D("1000"))
+    devolucion = estimaciones.agregar_devolucion(
+        con_fondo.creado_por, con_fondo, fondo, monto=D("1000")
+    )
     solo_ve = con_rol(obra, direccion, "Supervisor", "subcontratos.ver", "costos.ver")
     client.force_login(solo_ve)
     # Control: sí ve las estimaciones del contrato.
@@ -216,7 +220,7 @@ def test_direccion_ve_la_devolucion_al_autorizar_y_la_caratula_da_lo_devuelto_y_
     client, control, direccion, con_fondo
 ):
     fondo = con_fondo.retenciones.get(nombre=FONDO)
-    estimaciones.agregar_devolucion(con_fondo, fondo, monto=D("1000"))
+    estimaciones.agregar_devolucion(con_fondo.creado_por, con_fondo, fondo, monto=D("1000"))
     enviada = estimaciones.enviar(control, con_fondo)
     client.force_login(direccion)
 

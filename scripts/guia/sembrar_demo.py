@@ -960,8 +960,8 @@ def sembrar():
         conteo = conteos.crear(almacen, fresnos)
         # Lo contado: el cemento y la grava cuadran y faltan 35 kg de varilla.
         for clave, diferencia in (("MAT-CEM", "0"), ("MAT-VAR", "35"), ("MAT-GRA", "0")):
-            renglon = conteos.agregar(conteo, F(clave))
-            conteos.contar(renglon, libro.existencia(F(clave)) - D(diferencia))
+            renglon = conteos.agregar(almacen, conteo, F(clave))
+            conteos.contar(almacen, renglon, libro.existencia(F(clave)) - D(diferencia))
         conteos.terminar(almacen, conteo)
 
     # Bolsa de la obra y un traspaso en tránsito a Villas del Mezquital.

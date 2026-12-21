@@ -2,7 +2,9 @@
 
 Ver la bandeja y los conteos, y solicitar ajustes: la familia «Ajustes de inventario y conteos
 físicos» (`almacen.acceso.AJUSTES`). Autorizar o rechazar: `AUTORIZAR_AJUSTES`, salvo lo propio
-(dirección sí). Importes solo con `VER_COSTOS`.
+(dirección sí): del ajuste, lo que solicitó; del conteo, lo que abrió, contó o envió
+(`conteos.le_toca_autorizar`); a quien tiene el permiso pero es su autor, la pantalla del conteo
+le dice por qué no. Importes solo con `VER_COSTOS`.
 
 La pantalla del conteo le pregunta a la familia de su clase (`almacen.acceso.del_conteo`): la ve
 quien la abre, la captura quien la edita y regresa a la pantalla de esa familia. El inventario
@@ -39,7 +41,7 @@ from almacen.models import (
 )
 from cuentas import enviados
 from cuentas.acciones import Accion
-from cuentas.permisos import puede
+from cuentas.permisos import puede, tiene
 from obras.models import Obra
 from presupuesto.models import Insumo, que_se_compran
 
@@ -248,8 +250,11 @@ def conteo(request, pk):
         if fila.ajuste and importes is not None:
             fila.importe = importes.por_ajuste[fila.ajuste.pk]
         filas.append(fila)
-    autoriza = conteo.estado == EstadoDeConteo.POR_AUTORIZAR and puede(
-        request.user, Accion.AUTORIZAR_AJUSTES, obra, autor=conteo.enviado_por
+    por_autorizar = conteo.estado == EstadoDeConteo.POR_AUTORIZAR
+    autoriza = por_autorizar and conteos.le_toca_autorizar(request.user, conteo)
+    # Tiene el permiso, pero lo creó, lo contó o lo envió: la pantalla le dice por qué no.
+    es_su_autor = (
+        por_autorizar and not autoriza and tiene(request.user, Accion.AUTORIZAR_AJUSTES, obra)
     )
     volver, volver_a = _volver(conteo, request.user)
     contexto = {
@@ -263,6 +268,7 @@ def conteo(request, pk):
         "da_de_alta_unidades": any(enlaces.values()),
         "con_diferencia": len(hechos),
         "autoriza": autoriza,
+        "es_su_autor": es_su_autor,
         "importe": importes.neto if importes is not None else None,
     }
     return render(request, "almacen/conteo.html", contexto)
@@ -278,7 +284,7 @@ def agregar_al_conteo(request, pk):
         )
         _exigir_que_pase_por_el_almacen(insumo)
         try:
-            conteos.agregar(conteo, insumo)
+            conteos.agregar(request.user, conteo, insumo)
         except conteos.ConteoRechazado as error:
             messages.error(request, str(error))
         return redirect(f"{conteos.enlace(conteo)}#insumo-{insumo.pk}")
@@ -377,12 +383,12 @@ def _capturar(request, conteo: Conteo):
             capturado[r] = (_CONTADO.clean(texto), unidad)
         except ValidationError:
             errores.append(f"{r.insumo.descripcion}: «{texto}» no es una cantidad.")
-    errores += conteos.capturar(conteo, capturado)
+    errores += conteos.capturar(request.user, conteo, capturado)
     for error in errores:
         messages.error(request, error)
     if por_quitar is not None:
         try:
-            conteos.quitar(por_quitar)
+            conteos.quitar(request.user, por_quitar)
         except conteos.ConteoRechazado as error:
             messages.error(request, str(error))
         return redirect(destino)
@@ -458,7 +464,7 @@ def _conteo_que_resuelve(usuario, pk) -> Conteo:
     conteo = get_object_or_404(Conteo.objects.select_related("obra"), pk=pk)
     if conteo.enviado_por is None:  # aún se captura: no hay nada que resolver
         raise PermissionDenied
-    if not puede(usuario, Accion.AUTORIZAR_AJUSTES, conteo.obra, autor=conteo.enviado_por):
+    if not conteos.le_toca_autorizar(usuario, conteo):
         raise PermissionDenied
     return conteo
 

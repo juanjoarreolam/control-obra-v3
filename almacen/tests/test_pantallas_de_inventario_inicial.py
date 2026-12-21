@@ -121,8 +121,8 @@ def test_abrir_otra_vez_lleva_al_que_se_captura(client, arboleda, almacenista):
 
 def test_una_vez_autorizado_no_se_abre_otro(client, arboleda, almacenista):
     conteo = conteos.crear_inventario_inicial(almacenista, arboleda)
-    conteos.agregar(conteo, _insumo(arboleda))
-    conteos.contar(conteo.renglones.get(), D("3"))
+    conteos.agregar(conteo.creado_por, conteo, _insumo(arboleda))
+    conteos.contar(conteo.creado_por, conteo.renglones.get(), D("3"))
     hacer_inventario_inicial(almacenista, conteo)
     client.force_login(almacenista)
 
@@ -170,7 +170,7 @@ def test_quien_no_debe_ver_montos_no_los_ve_en_el_inventario_inicial(
 ):
     cemento = _con_existencia(arboleda, almacenista, "2", str(MONTO))
     conteo = conteos.crear_inventario_inicial(almacenista, arboleda)
-    conteos.contar(conteo.renglones.get(insumo=cemento), D("1"))
+    conteos.contar(conteo.creado_por, conteo.renglones.get(insumo=cemento), D("1"))
     conteos.terminar(almacenista, conteo)
     url = reverse("almacen:conteo", args=[conteo.pk])
 
@@ -187,7 +187,7 @@ def test_si_al_autorizar_ya_no_alcanza_la_existencia_se_dice_y_sigue_por_autoriz
     para el consumo previo, el libro lo rechaza y la pantalla lo dice."""
     cemento = _con_existencia(arboleda, almacenista, "50")
     conteo = conteos.crear_inventario_inicial(almacenista, arboleda)
-    conteos.contar(conteo.renglones.get(), D("10"))
+    conteos.contar(conteo.creado_por, conteo.renglones.get(), D("10"))
     conteos.terminar(almacenista, conteo)
     libro.registrar_salida(cemento, Cantidad(D("45")), origen=arboleda, quien=almacenista)
     client.force_login(direccion)

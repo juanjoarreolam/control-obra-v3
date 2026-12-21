@@ -105,7 +105,7 @@ def test_el_motivo_del_rechazo_se_guarda_sin_el_caracter_nulo(
     client.force_login(direccion)
     client.post(reverse("almacen:rechazar_ajuste", args=[ajuste.pk]), {"motivo": "Re\0cuenta"})
     conteo = conteos.crear(almacenista, arboleda, todos=True)
-    conteos.contar(conteo.renglones.get(), D("9"))
+    conteos.contar(conteo.creado_por, conteo.renglones.get(), D("9"))
     conteos.terminar(almacenista, conteo)
     client.post(reverse("almacen:rechazar_conteo", args=[conteo.pk]), {"motivo": "Re\0cuenten"})
 

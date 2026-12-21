@@ -43,7 +43,7 @@ def test_una_salida_registrada_antes_de_contar_no_es_consumo_previo(g, cuadrilla
     salidas.registrar(g.almacenista, cemento, g.muros(1), D("15"), recibe=cuadrilla)
     conteo = conteos.crear_inventario_inicial(g.almacenista, g.obra)
 
-    conteos.contar(conteo.renglones.get(), D("30"))
+    conteos.contar(conteo.creado_por, conteo.renglones.get(), D("30"))
     hacer_inventario_inicial(g.almacenista, conteo)
 
     consumo = conteo.ajustes.get()
@@ -55,7 +55,7 @@ def test_una_salida_registrada_antes_de_contar_no_es_consumo_previo(g, cuadrilla
 def test_lo_que_sale_entre_la_captura_y_la_autorizacion_se_descuenta_aparte(g, cuadrilla):
     cemento = g.entra("MAT-CEM", "50")
     conteo = conteos.crear_inventario_inicial(g.almacenista, g.obra)
-    conteos.contar(conteo.renglones.get(), D("30"))
+    conteos.contar(conteo.creado_por, conteo.renglones.get(), D("30"))
     salidas.registrar(g.almacenista, cemento, g.muros(1), D("4"), recibe=cuadrilla)
     _enviar_a_alameda(g, cemento, "6")
 
@@ -70,8 +70,8 @@ def test_si_el_consumo_previo_ya_no_alcanza_no_se_autoriza_y_no_aplica_nada(g, c
     arena = g.entra("MAT-ARE", "5")
     conteo = conteos.crear_inventario_inicial(g.almacenista, g.obra)
     renglones = {r.insumo_id: r for r in conteo.renglones.all()}
-    conteos.contar(renglones[cemento.pk], D("2"))
-    conteos.contar(renglones[arena.pk], D("7"))
+    conteos.contar(renglones[cemento.pk].conteo.creado_por, renglones[cemento.pk], D("2"))
+    conteos.contar(renglones[arena.pk].conteo.creado_por, renglones[arena.pk], D("7"))
     salidas.registrar(g.almacenista, cemento, g.muros(1), D("5"), recibe=cuadrilla)
     conteos.terminar(g.almacenista, conteo)
 
@@ -92,7 +92,7 @@ def test_lo_que_esta_en_transito_no_cuenta_en_el_inventario_inicial_de_ninguna_o
     en_alameda = renglon_de_traspaso.insumo_destino
 
     en_origen = conteos.crear_inventario_inicial(g.almacenista, g.obra)
-    conteos.contar(en_origen.renglones.get(), D("6"))
+    conteos.contar(en_origen.creado_por, en_origen.renglones.get(), D("6"))
     hacer_inventario_inicial(g.almacenista, en_origen)
     assert not en_origen.ajustes.exists()  # los 4 ya salieron de Arboleda
 
@@ -100,7 +100,11 @@ def test_lo_que_esta_en_transito_no_cuenta_en_el_inventario_inicial_de_ninguna_o
     asignar(almacenista_de_alameda, "almacenista", alameda)
     en_destino = conteos.crear_inventario_inicial(almacenista_de_alameda, alameda)
     assert not en_destino.renglones.exists()  # aún no entran a Alameda
-    conteos.contar(conteos.agregar(en_destino, en_alameda), D("0"))
+    conteos.contar(
+        en_destino.creado_por,
+        conteos.agregar(en_destino.creado_por, en_destino, en_alameda),
+        D("0"),
+    )
     hacer_inventario_inicial(almacenista_de_alameda, en_destino)
     assert not en_destino.ajustes.exists()
 
@@ -117,7 +121,7 @@ def test_no_se_cuenta_un_insumo_con_un_ajuste_por_autorizar(g):
     renglon = conteo.renglones.get()
 
     with pytest.raises(ajustes.AjusteRechazado, match="ajuste por autorizar"):
-        conteos.contar(renglon, D("7"))
+        conteos.contar(renglon.conteo.creado_por, renglon, D("7"))
 
     renglon.refresh_from_db()
     assert renglon.contado is None
@@ -132,6 +136,6 @@ def test_no_se_pide_un_ajuste_suelto_de_un_insumo_del_inventario_inicial(g):
     with pytest.raises(ajustes.AjusteRechazado, match="conteo físico abierto"):
         ajustes.solicitar(g.almacenista, cemento, D("1"), en_mas=False, motivo=MotivoDeAjuste.ROBO)
 
-    conteos.contar(conteo.renglones.get(), D("9"))
+    conteos.contar(conteo.creado_por, conteo.renglones.get(), D("9"))
     hacer_inventario_inicial(g.almacenista, conteo)
     assert libro.existencia(cemento) == D("9")

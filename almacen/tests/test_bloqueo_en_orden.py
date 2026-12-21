@@ -103,7 +103,7 @@ def test_autorizar_el_inventario_inicial_y_un_traspaso_con_los_mismos_insumos_se
     assert cemento.pk < arena.pk
     conteo = conteos.crear_inventario_inicial(almacenista, arboleda)
     for renglon in conteo.renglones.all():
-        conteos.contar(renglon, D("9"))
+        conteos.contar(renglon.conteo.creado_por, renglon, D("9"))
     assert [r.insumo for r in conteo.renglones.all()] == [arena, cemento]
     conteos.terminar(almacenista, conteo)
     direccion = direccion_de(arboleda)

@@ -274,7 +274,9 @@ def test_el_faltante_del_inventario_inicial_no_es_de_ninguna_partida(
     _recibir_cemento(g, almacenista, cemex, robledo, foto)  # 10 bultos a 200
     cemento = g.insumo("MAT-CEM")
     conteo = conteos.crear_inventario_inicial(almacenista, g.obra)
-    conteos.contar(conteo.renglones.get(insumo=cemento), D("9"))  # falta uno: 200
+    conteos.contar(
+        conteo.creado_por, conteo.renglones.get(insumo=cemento), D("9")
+    )  # falta uno: 200
     hacer_inventario_inicial(almacenista, conteo)
     salidas.registrar(almacenista, cemento, g.muros(1), D("3"), recibe=cabo)  # 600
 

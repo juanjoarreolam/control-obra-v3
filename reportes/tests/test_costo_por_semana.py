@@ -66,7 +66,7 @@ def por_semanas(g, almacenista, cemex, robledo, foto, cabo, rh, time_machine, ar
     _recibir_cemento(g, almacenista, cemex, robledo, foto)  # 10 bultos
     cemento = g.insumo("MAT-CEM")
     conteo = conteos.crear_inventario_inicial(almacenista, g.obra)
-    conteos.contar(conteo.renglones.get(insumo=cemento), D("9"))
+    conteos.contar(conteo.creado_por, conteo.renglones.get(insumo=cemento), D("9"))
     hacer_inventario_inicial(almacenista, conteo)
     a_muros = salidas.registrar(almacenista, cemento, g.muros(1), D("3"), recibe=cabo)
     capturar_con_foto(

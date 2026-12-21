@@ -939,7 +939,9 @@ dirección (`almacen.ajustes`).
   ya no se puede aplicar, no se aplica ninguno. Sin diferencias se cierra solo. No se envía con
   renglones vacíos (0 si no hay) y hay a lo más un conteo abierto por obra. No se cuenta un
   insumo con un ajuste por autorizar, ni se solicita un ajuste suelto de uno que está en el
-  conteo abierto (se contaría dos veces). En la captura, «Quitar» y «Agregar insumo» guardan
+  conteo abierto (se contaría dos veces). Quien lo abrió, quien lo contó (agregó, quitó, contó
+  o vació un renglón; guardar sin cambios no cuenta) y quien lo envió no lo autorizan ni lo
+  rechazan, salvo dirección; la pantalla les dice por qué. En la captura, «Quitar» y «Agregar insumo» guardan
   antes lo contado en los demás renglones, como «Guardar»; lo que no se puede guardar se
   avisa y la acción sigue.
 - **Lo que se mueve mientras esperan autorización** (salidas, traspasos enviados, devoluciones a
@@ -966,8 +968,8 @@ un `Conteo` con `inicial`, que arranca con todos los insumos que tienen existenc
 admite otros y se captura en la misma pantalla que el conteo físico. No se envía con renglones
 vacíos (0 si no hay) y **se autoriza como el conteo físico**, una sola vez por obra: al enviarlo,
 cada diferencia contra lo registrado al capturar cada insumo queda como un ajuste por autorizar,
-y quien autoriza ajustes (`AUTORIZAR_AJUSTES`; nadie autoriza lo que envió, salvo dirección) lo
-autoriza o lo rechaza completo. Sin diferencias se cierra solo. Quien lo autoriza sin abrir el
+y quien autoriza ajustes (`AUTORIZAR_AJUSTES`; nadie autoriza lo que abrió, contó o envió,
+salvo dirección: `conteos.le_toca_autorizar`) lo autoriza o lo rechaza completo. Sin diferencias se cierra solo. Quien lo autoriza sin abrir el
 almacén regresa a Ajustes. Mientras espera, Existencias dice «El inventario inicial espera
 autorización», no se abre otro conteo y no se ajusta suelto un insumo contado.
 
@@ -1017,7 +1019,9 @@ ayuda del alta. Folio `C-n` por obra. Dominio en `subcontratos.contratos`.
   cambio quitó): la base lo garantiza. Un borrador no la aparta, pero no se le agrega lo que ya
   es de otro contrato vigente (la app dice cuál).
 - Se **envía a autorización** y dirección (`subcontratos.autorizar`; nadie autoriza lo que
-  capturó o envió, salvo dirección) lo autoriza o lo rechaza con motivo, con lo que vuelve a
+  creó, llenó o envió, salvo dirección: `contratos.autores`, que ni un rechazo ni un reenvío
+  borran; llenarlo es cambiar su alcance, precios, datos, retenciones o anticipos en borrador, o
+  su empresa y sus días de crédito antes de autorizarse) lo autoriza o lo rechaza con motivo, con lo que vuelve a
   borrador y les llega un aviso con el motivo a quien lo capturó y a quien lo envió esa vez.
   Al autorizarse, cada partida × lote guarda su **paso base** (el validado ese día) y su fecha.
 - Autorizado ya no se edita: las modificaciones (lotes o posiciones que entran o salen, precio,
@@ -1116,7 +1120,9 @@ un destajo. Dominio en `subcontratos.estimaciones` y `subcontratos.caratula`.
   cada estimación, lo retenido, lo devuelto y lo por devolver de cada una.
 - **Enviar** congela renglones y carátula, con cada retención y sus devoluciones: un cambio
   posterior al % de una retención no la toca. Dirección (`subcontratos.autorizar`; nadie
-  autoriza lo que envió, salvo dirección) la **autoriza** o la **rechaza** con motivo desde la pantalla
+  autoriza lo que llenó o envió, salvo dirección: `estimaciones.autores`, que ni un rechazo ni un
+  reenvío borran; llenarla es capturarle periodo, amortización, retenciones, deducciones o
+  devoluciones, también quitarlas, no el avance) la **autoriza** o la **rechaza** con motivo desde la pantalla
   imprimible (`subcontratos:estimacion`) o la bandeja de pendientes; rechazada vuelve a borrador,
   se recalcula y quien la envió recibe un aviso con el motivo y la liga al borrador de la
   siguiente (sin liga si ya no ve o no edita los contratos). Autorizada no se edita ni se cancela y va al historial de cambios. Quién ve una

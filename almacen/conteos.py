@@ -8,12 +8,17 @@ corrige las existencias; el **inventario inicial** las fija en una obra en curso
     inventario_inicial(obra) -> Conteo | None        # el de la obra: en captura, por autorizar o
                                                      # hecho; nunca uno rechazado
     abierto(obra) -> Conteo | None                   # el que se captura o espera autorización
-    agregar(conteo, insumo) -> RenglonDeConteo
-    quitar(renglon)
-    contar(renglon, cantidad, *, unidad=None)        # None vacía el renglón
-    capturar(conteo, {renglon: (cantidad, unidad)}) -> list[str]  # solo lo que cambió; errores
+    agregar(quien, conteo, insumo) -> RenglonDeConteo
+    quitar(quien, renglon)
+    contar(quien, renglon, cantidad, *, unidad=None) # None vacía el renglón
+    capturar(quien, conteo, {renglon: (cantidad, unidad)}) -> list[str]  # solo lo que cambió;
+                                                     # errores
     terminar(quien, conteo) -> Conteo                # por autorizar o, sin diferencias, cerrado
     autorizar(quien, conteo) / rechazar(quien, conteo, motivo)
+    le_toca_autorizar(usuario, conteo) -> bool       # sin mirar el estado: ninguno de sus autores,
+                                                     # salvo dirección
+    autores(conteo) -> {pk}                          # quien lo abrió, quien lo envió y quienes lo
+                                                     # contaron
     importes(conteo) -> Importes                     # por ajuste y neto, sin IVA
     sobrante_del_inventario_inicial(obra) -> {pk del insumo: Sobrante}  # .importe, .registrado
     descartar(conteo)
@@ -43,7 +48,10 @@ una vez y por pk, y los ajustes se aplican dentro sin volver a bloquearlos. El p
 compras previas se lee antes de abrirla. Lo que el libro
 rechaza al aplicarlos llega tal cual (`libro.MovimientoRechazado`).
 Quién captura lo dice su familia en `almacen.acceso` (`del_conteo`); autorizar y rechazar se
-revisan aquí (`AUTORIZAR_AJUSTES`, autor = quien lo envió).
+revisan aquí (`AUTORIZAR_AJUSTES`, `le_toca_autorizar`): nadie que lo haya abierto, contado o
+enviado lo autoriza ni lo rechaza, salvo dirección en su obra (ADR 0002). Contar es agregar,
+quitar, contar o vaciar un renglón: se anota en `intervinieron` con el conteo ya bloqueado y solo
+si algo cambió (guardar sin cambios no cuenta); descartar el conteo se lleva su rastro.
 
 **Inventario inicial** (#49): el conteo con el que una obra en curso fija sus existencias en una
 fecha, una sola vez; las obras nuevas arrancan en cero y no lo necesitan. Se captura y se envía
@@ -187,9 +195,10 @@ def abierto(obra) -> Conteo | None:
 
 
 @transaction.atomic
-def agregar(conteo: Conteo, insumo) -> RenglonDeConteo:
+def agregar(quien, conteo: Conteo, insumo) -> RenglonDeConteo:
     """Agrega un insumo de la obra que pasa por el almacén (`ajustes.pasa_por_el_almacen`) al
-    conteo. Si ya estaba, devuelve su renglón, aunque el insumo haya dejado de pasar."""
+    conteo, con `quien` entre sus autores. Si ya estaba, devuelve su renglón, aunque el insumo
+    haya dejado de pasar, y no anota a nadie."""
     _bloquear_capturando(conteo)
     if insumo.obra_id != conteo.obra_id:
         raise ConteoRechazado("El insumo no es de la obra del conteo.")
@@ -197,24 +206,35 @@ def agregar(conteo: Conteo, insumo) -> RenglonDeConteo:
     if ya_estaba is not None:
         return ya_estaba
     ajustes.exigir_que_pase_por_el_almacen(insumo, ConteoRechazado)
-    return RenglonDeConteo.objects.create(conteo=conteo, insumo=insumo, unidad=insumo.unidad)
+    renglon = RenglonDeConteo.objects.create(conteo=conteo, insumo=insumo, unidad=insumo.unidad)
+    conteo.intervinieron.add(quien)
+    return renglon
 
 
 @transaction.atomic
-def quitar(renglon: RenglonDeConteo) -> None:
+def quitar(quien, renglon: RenglonDeConteo) -> None:
     _bloquear_capturando(renglon.conteo)
     renglon.delete()
+    renglon.conteo.intervinieron.add(quien)
 
 
 @transaction.atomic
-def contar(renglon: RenglonDeConteo, cantidad: Decimal | None, *, unidad=None) -> None:
+def contar(quien, renglon: RenglonDeConteo, cantidad: Decimal | None, *, unidad=None) -> None:
     """Captura lo contado (en `unidad`, o en la de Opus) y fija como registrado la existencia de
     ese momento. `None` vacía el renglón. `unidad` es una de las que le aplican al insumo o, por
     su pk, aquella en que el renglón ya está contado, aunque haya dejado de aplicar: esa conserva
-    el nombre y el factor guardados en él (ADR 0019)."""
+    el nombre y el factor guardados en él (ADR 0019). Si cambia lo contado o su unidad, `quien`
+    queda entre los autores del conteo."""
     _bloquear_capturando(renglon.conteo)
     if cantidad is not None and cantidad < 0:
         raise ConteoRechazado("Lo contado no puede ser negativo (0 si no hay).")
+    guardado = (
+        RenglonDeConteo.objects.filter(pk=renglon.pk)
+        .values_list("contado", "unidad_de_compra")
+        .first()
+    )
+    if guardado != (cantidad, unidad.pk if unidad else None):
+        renglon.conteo.intervinieron.add(quien)
     try:
         en_su_unidad = unidades.al_reabrir(
             unidad, renglon.insumo, renglon if renglon.contado is not None else None
@@ -242,7 +262,9 @@ def contar(renglon: RenglonDeConteo, cantidad: Decimal | None, *, unidad=None) -
 
 
 def capturar(
-    conteo: Conteo, capturado: dict[RenglonDeConteo, tuple[Decimal | None, UnidadDeCompra | None]]
+    quien,
+    conteo: Conteo,
+    capturado: dict[RenglonDeConteo, tuple[Decimal | None, UnidadDeCompra | None]],
 ) -> list[str]:
     """Captura varios renglones del conteo: `{renglon: (cantidad, unidad)}`, con la cantidad ya
     en `Decimal` (`None` vacía el renglón) y la unidad de compra (`None`, la de Opus). Salta los
@@ -260,7 +282,7 @@ def capturar(
         ):
             continue
         try:
-            contar(renglon, cantidad, unidad=unidad)
+            contar(quien, renglon, cantidad, unidad=unidad)
         except AjusteRechazado as error:
             mensaje = str(error)
             if renglon.insumo.descripcion not in mensaje:
@@ -496,10 +518,25 @@ def _exigir_por_autorizar(quien, conteo: Conteo) -> None:
     _bloquear(conteo)
     if conteo.estado != EstadoDeConteo.POR_AUTORIZAR:
         raise ConteoRechazado(f"El {conteo} no está por autorizar.")
-    if not puede(quien, Accion.AUTORIZAR_AJUSTES, conteo.obra_id, autor=conteo.enviado_por):
+    if not le_toca_autorizar(quien, conteo):
         raise ConteoRechazado(
-            "No puedes autorizar este conteo: nadie autoriza lo que envió, salvo dirección."
+            "No puedes autorizar este conteo: nadie autoriza lo que creó, llenó o envió, salvo "
+            "dirección."
         )
+
+
+def le_toca_autorizar(usuario, conteo: Conteo) -> bool:
+    """¿Le toca a `usuario` autorizar (o rechazar) el conteo? Sin mirar su estado: ninguno de sus
+    autores (`autores`) lo autoriza, salvo dirección en su obra. La pregunta del dominio y de la
+    pantalla."""
+    return puede(usuario, Accion.AUTORIZAR_AJUSTES, conteo.obra_id, autor=autores(conteo))
+
+
+def autores(conteo: Conteo) -> set[int]:
+    """Los pks de quien lo abrió, quien lo envió y quienes lo contaron (`intervinieron`)."""
+    suyos = {conteo.creado_por_id, conteo.enviado_por_id}
+    suyos.update(u.pk for u in conteo.intervinieron.all())
+    return suyos - {None}
 
 
 def _registrar_con_importe(quien, conteo: Conteo, que: str) -> None:

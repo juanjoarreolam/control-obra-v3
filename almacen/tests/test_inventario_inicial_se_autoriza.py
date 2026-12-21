@@ -76,8 +76,8 @@ def _enviado(almacenista, obra, cantidades: dict):
     conteo = conteos.crear_inventario_inicial(almacenista, obra)
     for insumo, cantidad in cantidades.items():
         if not conteo.renglones.filter(insumo=insumo).exists():
-            conteos.agregar(conteo, insumo)
-        conteos.contar(conteo.renglones.get(insumo=insumo), D(cantidad))
+            conteos.agregar(conteo.creado_por, conteo, insumo)
+        conteos.contar(conteo.creado_por, conteo.renglones.get(insumo=insumo), D(cantidad))
     conteos.terminar(almacenista, conteo)
     return conteo
 
@@ -150,8 +150,8 @@ def _cerrado_antes_del_cambio(almacenista, obra, cantidades: dict):
     conteo = conteos.crear_inventario_inicial(almacenista, obra)
     for insumo, cantidad in cantidades.items():
         if not conteo.renglones.filter(insumo=insumo).exists():
-            conteos.agregar(conteo, insumo)
-        conteos.contar(conteo.renglones.get(insumo=insumo), D(cantidad))
+            conteos.agregar(conteo.creado_por, conteo, insumo)
+        conteos.contar(conteo.creado_por, conteo.renglones.get(insumo=insumo), D(cantidad))
     renglones = conteos._con_diferencia(conteo)
     costo = conteos._precio_de_sobrante(obra)
     with libro.unidad_de_trabajo([r.insumo for r in renglones]) as trabajo:
@@ -262,8 +262,8 @@ def test_mientras_espera_no_se_abre_otro_conteo_ni_se_ajusta_lo_contado(arboleda
     cemento = _con_existencia(arboleda, almacenista, "50", "4100", unidad="bulto")
     arena = _con_existencia(arboleda, almacenista, "6", "300", clave="MAT-ARE", unidad="m3")
     conteo = conteos.crear_inventario_inicial(almacenista, arboleda)
-    conteos.quitar(conteo.renglones.get(insumo=arena))
-    conteos.contar(conteo.renglones.get(insumo=cemento), D("40"))
+    conteos.quitar(conteo.creado_por, conteo.renglones.get(insumo=arena))
+    conteos.contar(conteo.creado_por, conteo.renglones.get(insumo=cemento), D("40"))
     conteos.terminar(almacenista, conteo)
 
     with pytest.raises(conteos.ConteoRechazado, match="inventario inicial por autorizar"):
@@ -352,7 +352,7 @@ def test_en_pendientes_es_inventario_inicial_por_autorizar(arboleda, almacenista
     asignar(direccion, "direccion", fisico_en)
     otro = _con_existencia(fisico_en, almacenista, "5", "100")
     fisico = conteos.crear(almacenista, fisico_en, todos=True)
-    conteos.contar(fisico.renglones.get(insumo=otro), D("4"))
+    conteos.contar(fisico.creado_por, fisico.renglones.get(insumo=otro), D("4"))
     conteos.terminar(almacenista, fisico)
 
     ques = {p.obra.nombre: p.que for p in pendientes.de(direccion) if "autorizar" in p.que}

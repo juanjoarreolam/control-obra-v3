@@ -68,7 +68,9 @@ def por_autorizar(obra, control, muros, time_machine):
     elegido = contrato(obra, control)
     con_alcance(elegido, muros["Muro PB"], D("40000"), 1)
     con_alcance(elegido, muros["Muro N1"], D("60000"), 1)
-    contratos.editar(elegido, contratos.Anticipo(D("30000"), datetime.date(2026, 10, 5)))
+    contratos.editar(
+        elegido.creado_por, elegido, contratos.Anticipo(D("30000"), datetime.date(2026, 10, 5))
+    )
     return elegido
 
 
@@ -206,6 +208,7 @@ def test_el_anticipo_con_iva_va_a_centavos(obra, control, direccion, contabilida
     elegido = contrato(obra, control, iva=D("16"))
     con_alcance(elegido, muros["Muro PB"], D("40000"), 1)
     contratos.editar(
+        elegido.creado_por,
         elegido,
         contratos.Anticipo(D("100.03"), datetime.date(2026, 10, 5)),
         contratos.Anticipo(D("0.01"), datetime.date(2026, 10, 6)),

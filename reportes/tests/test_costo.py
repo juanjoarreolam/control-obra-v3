@@ -131,7 +131,9 @@ def _destajo_de_muros_del_edificio_2(g, *, ya_estimado="1000"):
         iva=D("0"),
         ya_estimado=D(ya_estimado),
     )
-    contratos.editar(elegido, contratos.Entra(muros.clave, [g.muros(2)], D("1500")))
+    contratos.editar(
+        elegido.creado_por, elegido, contratos.Entra(muros.clave, [g.muros(2)], D("1500"))
+    )
     contratos.enviar(control, elegido)
     contratos.autorizar(g.direccion, elegido)
     return elegido
@@ -298,7 +300,9 @@ def test_el_faltante_del_inventario_inicial_es_consumo_sin_partida_de_control(
     _recibir_cemento(g, almacenista, cemex, robledo, foto)  # 10 bultos a 200
     cemento = g.insumo("MAT-CEM")
     conteo = conteos.crear_inventario_inicial(almacenista, g.obra)
-    conteos.contar(conteo.renglones.get(insumo=cemento), D("9"))  # falta uno: 200
+    conteos.contar(
+        conteo.creado_por, conteo.renglones.get(insumo=cemento), D("9")
+    )  # falta uno: 200
     hacer_inventario_inicial(almacenista, conteo)
     salidas.registrar(almacenista, cemento, g.muros(1), D("3"), recibe=cabo)  # 600
 

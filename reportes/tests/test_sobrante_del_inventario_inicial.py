@@ -86,7 +86,11 @@ def _inventario_inicial(g, almacenista, contado: dict[str, str]) -> None:
     insumos que el almacén no tenía registrados."""
     conteo = conteos.crear_inventario_inicial(almacenista, g.obra)
     for clave, cantidad in contado.items():
-        conteos.contar(conteos.agregar(conteo, g.insumo(clave)), D(cantidad))
+        conteos.contar(
+            conteo.creado_por,
+            conteos.agregar(conteo.creado_por, conteo, g.insumo(clave)),
+            D(cantidad),
+        )
     hacer_inventario_inicial(almacenista, conteo)
 
 
@@ -241,7 +245,9 @@ def test_el_sobrante_de_un_conteo_fisico_no_se_descuenta_y_sigue_en_los_ajustes(
     _inventario_inicial(g, almacenista, {"MAT-ARE": "8"})
     _el_dia(time_machine, MIERCOLES_7)
     fisico = conteos.crear(almacenista, g.obra)
-    conteos.contar(conteos.agregar(fisico, g.insumo("MAT-ARE")), D("10"))
+    conteos.contar(
+        fisico.creado_por, conteos.agregar(fisico.creado_por, fisico, g.insumo("MAT-ARE")), D("10")
+    )
     conteos.terminar(almacenista, fisico)
     conteos.autorizar(g.direccion, fisico)
 

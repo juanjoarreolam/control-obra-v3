@@ -54,7 +54,7 @@ def direccion(arboleda):
 def _contar(conteo, cantidades: dict):
     renglones = {r.insumo_id: r for r in conteo.renglones.all()}
     for insumo, cantidad in cantidades.items():
-        conteos.contar(renglones[insumo.pk], D(cantidad))
+        conteos.contar(renglones[insumo.pk].conteo.creado_por, renglones[insumo.pk], D(cantidad))
 
 
 def test_un_conteo_con_tres_diferencias_genera_tres_ajustes_que_se_autorizan_juntos(
@@ -184,7 +184,7 @@ def test_nadie_autoriza_el_conteo_que_envio(arboleda, almacenista):
     _contar(conteo, {cemento: "9"})
     conteos.terminar(jefe, conteo)
 
-    with pytest.raises(conteos.ConteoRechazado, match="nadie autoriza lo que envió"):
+    with pytest.raises(conteos.ConteoRechazado, match="nadie autoriza lo que creó, llenó o envió"):
         conteos.autorizar(jefe, conteo)
 
     conteo.refresh_from_db()
@@ -240,8 +240,8 @@ def test_se_cuentan_algunos_insumos_y_se_agregan_otros_en_unidad_de_compra(
     rollo = unidades.definir(almacenista, malla, "rollo", D("6.072"))
     conteo = conteos.crear(almacenista, arboleda)
 
-    renglon = conteos.agregar(conteo, malla)
-    conteos.contar(renglon, D("2"), unidad=rollo)
+    renglon = conteos.agregar(conteo.creado_por, conteo, malla)
+    conteos.contar(renglon.conteo.creado_por, renglon, D("2"), unidad=rollo)
     conteos.terminar(almacenista, conteo)
     conteos.autorizar(direccion, conteo)
 
@@ -255,7 +255,7 @@ def test_no_se_agrega_un_insumo_de_otra_obra(arboleda, almacenista):
     conteo = conteos.crear(almacenista, arboleda)
 
     with pytest.raises(conteos.ConteoRechazado):
-        conteos.agregar(conteo, _insumo(crear_obra("Alameda")))
+        conteos.agregar(conteo.creado_por, conteo, _insumo(crear_obra("Alameda")))
 
 
 def test_no_se_cuenta_un_insumo_con_un_ajuste_por_autorizar(arboleda, almacenista, direccion):
@@ -357,7 +357,9 @@ def test_capturar_de_nuevo_lo_mismo_conserva_lo_registrado_y_lo_que_cambio_toma_
     conteo = conteos.crear(almacenista, arboleda, todos=True)
     renglones = {r.insumo_id: r for r in conteo.renglones.all()}
     primera = conteos.capturar(
-        conteo, {renglones[cemento.pk]: (D("2"), costal), renglones[arena.pk]: (D("7"), None)}
+        conteo.creado_por,
+        conteo,
+        {renglones[cemento.pk]: (D("2"), costal), renglones[arena.pk]: (D("7"), None)},
     )
     for insumo, cantidad in ((cemento, "5"), (arena, "3")):
         libro.registrar_entrada(
@@ -370,7 +372,9 @@ def test_capturar_de_nuevo_lo_mismo_conserva_lo_registrado_y_lo_que_cambio_toma_
     renglones = {r.insumo_id: r for r in conteo.renglones.all()}
 
     segunda = conteos.capturar(
-        conteo, {renglones[cemento.pk]: (D("2"), costal), renglones[arena.pk]: (D("8"), None)}
+        conteo.creado_por,
+        conteo,
+        {renglones[cemento.pk]: (D("2"), costal), renglones[arena.pk]: (D("8"), None)},
     )
 
     assert primera == segunda == []
@@ -393,12 +397,16 @@ def test_la_misma_cantidad_en_otra_unidad_si_se_captura(arboleda, almacenista):
     conteo = conteos.crear(almacenista, arboleda, todos=True)
     renglones = {r.insumo_id: r for r in conteo.renglones.all()}
     conteos.capturar(
-        conteo, {renglones[cemento.pk]: (D("4"), None), renglones[arena.pk]: (D("7"), None)}
+        conteo.creado_por,
+        conteo,
+        {renglones[cemento.pk]: (D("4"), None), renglones[arena.pk]: (D("7"), None)},
     )
     renglones = {r.insumo_id: r for r in conteo.renglones.all()}
 
     conteos.capturar(
-        conteo, {renglones[cemento.pk]: (D("4"), costal), renglones[arena.pk]: (D("7"), None)}
+        conteo.creado_por,
+        conteo,
+        {renglones[cemento.pk]: (D("4"), costal), renglones[arena.pk]: (D("7"), None)},
     )
 
     hechos = {
@@ -418,7 +426,7 @@ def test_los_importes_del_conteo_no_cuentan_los_ajustes_sueltos_de_la_obra(arbol
     arena = _con_existencia(arboleda, almacenista, "6", "2345.67", clave="MAT-ARE")
     suelto = ajustes.solicitar(almacenista, arena, D("2"), en_mas=False, motivo="merma")
     conteo = conteos.crear(almacenista, arboleda)
-    conteos.agregar(conteo, cemento)
+    conteos.agregar(conteo.creado_por, conteo, cemento)
     _contar(conteo, {cemento: "7"})
     conteos.terminar(almacenista, conteo)
 
@@ -449,6 +457,7 @@ def test_un_renglon_rechazado_no_impide_capturar_el_otro_y_su_mensaje_lleva_el_i
     renglones = {r.insumo_id: r for r in conteo.renglones.all()}
 
     errores = conteos.capturar(
+        conteo.creado_por,
         conteo,
         {renglones[cemento.pk]: (cemento_contado, None), renglones[arena.pk]: (D("7"), None)},
     )
@@ -467,11 +476,11 @@ def test_no_se_captura_un_renglon_de_otro_conteo(arboleda, almacenista):
     ajeno = conteos.crear(almacenista, alameda, todos=True).renglones.get()
 
     with pytest.raises(conteos.ConteoRechazado, match="no es de este conteo"):
-        conteos.capturar(conteo, {propio: (D("5"), None), ajeno: (D("9"), None)})
+        conteos.capturar(conteo.creado_por, conteo, {propio: (D("5"), None), ajeno: (D("9"), None)})
     propio.refresh_from_db()
     assert propio.contado is None  # con uno ajeno no se guarda ninguno
 
-    assert conteos.capturar(conteo, {propio: (D("9"), None)}) == []
+    assert conteos.capturar(conteo.creado_por, conteo, {propio: (D("9"), None)}) == []
     ajeno.refresh_from_db()
     propio.refresh_from_db()
     assert (ajeno.contado, propio.contado) == (None, D("9"))
@@ -531,7 +540,7 @@ def test_una_diferencia_de_menos_de_una_milmillonesima_de_unidad_de_opus_no_es_d
     cemento = _con_existencia(arboleda, almacenista, "10")
     kilo = unidades.definir(almacenista, cemento, "kilo", D("0.001"))
     conteo = _abrir(almacenista, arboleda, inicial=inicial)
-    conteos.contar(conteo.renglones.get(), D("10000.0000002"), unidad=kilo)
+    conteos.contar(conteo.creado_por, conteo.renglones.get(), D("10000.0000002"), unidad=kilo)
 
     conteos.terminar(almacenista, conteo)
 
@@ -547,7 +556,7 @@ def test_el_ajuste_de_un_conteo_deja_la_existencia_en_lo_contado(arboleda, almac
     cemento = _con_existencia(arboleda, almacenista, "10")
     caja = unidades.definir(almacenista, cemento, "caja", D("7"))
     conteo = conteos.crear(almacenista, arboleda, todos=True)
-    conteos.contar(conteo.renglones.get(), D("1"), unidad=caja)
+    conteos.contar(conteo.creado_por, conteo.renglones.get(), D("1"), unidad=caja)
 
     conteos.terminar(almacenista, conteo)
     conteos.autorizar(direccion, conteo)
@@ -574,7 +583,7 @@ def test_una_diferencia_que_no_cabe_en_la_unidad_del_renglon_se_ajusta_en_la_de_
     )
     caja = unidades.definir(almacenista, cemento, "caja", D("100"))
     conteo = _abrir(almacenista, arboleda, inicial=inicial)
-    conteos.contar(conteo.renglones.get(), D("0.1"), unidad=caja)
+    conteos.contar(conteo.creado_por, conteo.renglones.get(), D("0.1"), unidad=caja)
 
     conteos.terminar(almacenista, conteo)
     conteos.autorizar(direccion, conteo)

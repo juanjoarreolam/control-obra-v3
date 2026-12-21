@@ -15,12 +15,13 @@ salvo la que envió (dirección sí) (ADR 0002 y 0004).
 """
 
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from cuentas import enviados
 from cuentas.acciones import Accion
-from cuentas.permisos import exigir
+from cuentas.permisos import tiene
 from subcontratos import estimaciones, pagos, pantallas, vista_de_la_estimacion
 from subcontratos.forms import (
     NEGATIVO,
@@ -93,7 +94,7 @@ def periodo(request, pk):
     else:
         _capturar(
             request,
-            lambda: estimaciones.cambiar_periodo(elegido, **form.cleaned_data),
+            lambda: estimaciones.cambiar_periodo(request.user, elegido, **form.cleaned_data),
             "Periodo guardado.",
         )
     return redirect("subcontratos:borrador", elegido.pk)
@@ -108,7 +109,9 @@ def amortizacion(request, pk):
     else:
         _capturar(
             request,
-            lambda: estimaciones.sobrescribir_amortizacion(elegido, **form.cleaned_data),
+            lambda: estimaciones.sobrescribir_amortizacion(
+                request.user, elegido, **form.cleaned_data
+            ),
             "Amortización guardada.",
         )
     return redirect("subcontratos:borrador", elegido.pk)
@@ -140,7 +143,10 @@ def retencion(request, pk):
         return redirect("subcontratos:borrador", elegido.pk)
     try:
         suya = estimaciones.sobrescribir_retencion(
-            elegido, enviados.entero(request.POST.get("retencion")), **form.cleaned_data
+            request.user,
+            elegido,
+            enviados.entero(request.POST.get("retencion")),
+            **form.cleaned_data,
         )
     except estimaciones.EstimacionRechazada as rechazo:
         messages.error(request, str(rechazo))
@@ -170,7 +176,7 @@ def deducciones(request, pk):
     else:
         _capturar(
             request,
-            lambda: estimaciones.agregar_deduccion(elegido, **form.cleaned_data),
+            lambda: estimaciones.agregar_deduccion(request.user, elegido, **form.cleaned_data),
             "Deducción agregada.",
         )
     return redirect("subcontratos:borrador", elegido.pk)
@@ -183,7 +189,11 @@ def quitar_deduccion(request, pk):
     )
     elegido = deduccion.estimacion.contrato
     pantallas.exigir_que_lo_edite(request.user, elegido.obra)
-    _capturar(request, lambda: estimaciones.quitar_deduccion(deduccion), "Deducción quitada.")
+    _capturar(
+        request,
+        lambda: estimaciones.quitar_deduccion(request.user, deduccion),
+        "Deducción quitada.",
+    )
     return redirect("subcontratos:borrador", elegido.pk)
 
 
@@ -211,7 +221,7 @@ def devoluciones(request, pk):
         _capturar(
             request,
             lambda: estimaciones.agregar_devolucion(
-                elegido, datos["retencion"], monto=datos["monto"]
+                request.user, elegido, datos["retencion"], monto=datos["monto"]
             ),
             "Devolución agregada.",
         )
@@ -225,7 +235,11 @@ def quitar_devolucion(request, pk):
     )
     elegido = devolucion.estimacion.contrato
     pantallas.exigir_que_lo_edite(request.user, elegido.obra)
-    _capturar(request, lambda: estimaciones.quitar_devolucion(devolucion), "Devolución quitada.")
+    _capturar(
+        request,
+        lambda: estimaciones.quitar_devolucion(request.user, devolucion),
+        "Devolución quitada.",
+    )
     return redirect("subcontratos:borrador", elegido.pk)
 
 
@@ -255,7 +269,13 @@ def estimacion(request, pk):
         "estimacion": elegida,
         "contenido": (contenido := estimaciones.de(elegida)),
         "agrupada": _agrupada(request, contrato, contenido),
-        "autoriza": estimaciones.autorizable(request.user, elegida),
+        "autoriza": (autoriza := estimaciones.autorizable(request.user, elegida)),
+        # Tiene el permiso, pero la llenó o la envió: la pantalla le dice por qué no.
+        "es_su_autor": (
+            elegida.estado == EstadoDeEstimacion.POR_AUTORIZAR
+            and not autoriza
+            and tiene(request.user, Accion.AUTORIZAR_SUBCONTRATOS, contrato.obra)
+        ),
         # Quien ve la estimación ve sus montos: sus pagos, con monto.
         "pagos": pagos.de_la_estimacion(elegida) if autorizada else None,
         "saldo": pagos.saldo_por_pagar(contrato, elegida) if autorizada else None,
@@ -304,12 +324,10 @@ def _del_borrador(request, pk):
 def _para_autorizar(request, pk):
     elegida = pantallas.estimacion(pk)
     pantallas.exigir_que_vea_la_estimacion(request.user, elegida)
-    exigir(
-        request.user,
-        Accion.AUTORIZAR_SUBCONTRATOS,
-        elegida.contrato.obra,
-        autor=elegida.enviada_por,
-    )
+    if elegida.es_borrador:  # aún se captura: no hay nada que autorizar
+        raise PermissionDenied
+    if not estimaciones.le_toca_autorizar(request.user, elegida):
+        raise PermissionDenied
     return elegida
 
 

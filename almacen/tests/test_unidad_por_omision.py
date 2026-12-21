@@ -248,9 +248,13 @@ def test_el_conteo_fisico_y_el_inventario_inicial_anotan_su_unidad_como_conteo()
     lata = unidades.definir(almacenista, arena, "lata", D("0.019"))
 
     inicial = conteos.crear_inventario_inicial(almacenista, arboleda)
-    conteos.contar(inicial.renglones.get(insumo=cemento), D("180"), unidad=costal)
+    conteos.contar(
+        inicial.creado_por, inicial.renglones.get(insumo=cemento), D("180"), unidad=costal
+    )
     fisico = conteos.crear(almacenista, fresnos)
-    conteos.contar(conteos.agregar(fisico, arena), D("3"), unidad=lata)
+    conteos.contar(
+        fisico.creado_por, conteos.agregar(fisico.creado_por, fisico, arena), D("3"), unidad=lata
+    )
 
     assert unidades.por_omision([cemento, arena], CONTEO) == {cemento.pk: costal, arena.pk: lata}
     assert unidades.por_omision([cemento, arena], TipoDeDocumento.AJUSTE) == {}

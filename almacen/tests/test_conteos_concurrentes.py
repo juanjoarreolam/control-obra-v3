@@ -58,8 +58,8 @@ def _contado(arboleda, almacenista):
     cemento = _con_existencia(arboleda, almacenista, "10", clave="MAT-CEM")
     arena = _con_existencia(arboleda, almacenista, "6", clave="MAT-ARE")
     conteo = conteos.crear(almacenista, arboleda, todos=True)
-    conteos.contar(conteo.renglones.get(insumo=cemento), D("9"))
-    conteos.contar(conteo.renglones.get(insumo=arena), D("6"))
+    conteos.contar(conteo.creado_por, conteo.renglones.get(insumo=cemento), D("9"))
+    conteos.contar(conteo.creado_por, conteo.renglones.get(insumo=arena), D("6"))
     return conteo, cemento, arena
 
 
@@ -81,7 +81,7 @@ def test_capturar_un_renglon_mientras_otro_envia_el_conteo_se_rechaza(
     resultado = _mientras(
         detener(avisos, "avisar"),
         lambda: conteos.terminar(almacenista, Conteo.objects.get(pk=conteo.pk)),
-        lambda: conteos.contar(renglon, D("5")),
+        lambda: conteos.contar(renglon.conteo.creado_por, renglon, D("5")),
     )
 
     assert isinstance(resultado, conteos.ConteoRechazado)
@@ -100,7 +100,7 @@ def test_agregar_un_insumo_mientras_otro_envia_el_conteo_se_rechaza(detener, arb
     resultado = _mientras(
         detener(avisos, "avisar"),
         lambda: conteos.terminar(almacenista, Conteo.objects.get(pk=conteo.pk)),
-        lambda: conteos.agregar(visto, grava),
+        lambda: conteos.agregar(visto.creado_por, visto, grava),
     )
 
     assert isinstance(resultado, conteos.ConteoRechazado)
@@ -115,7 +115,7 @@ def test_quitar_un_renglon_mientras_otro_envia_el_conteo_se_rechaza(detener, arb
     resultado = _mientras(
         detener(avisos, "avisar"),
         lambda: conteos.terminar(almacenista, Conteo.objects.get(pk=conteo.pk)),
-        lambda: conteos.quitar(renglon),
+        lambda: conteos.quitar(renglon.conteo.creado_por, renglon),
     )
 
     assert isinstance(resultado, conteos.ConteoRechazado)
@@ -145,7 +145,7 @@ def test_descartar_el_inventario_inicial_mientras_otro_lo_envia_se_rechaza_y_no_
 ):
     cemento = _con_existencia(arboleda, almacenista, "50")
     inicial = conteos.crear_inventario_inicial(almacenista, arboleda)
-    conteos.contar(inicial.renglones.get(insumo=cemento), D("40"))
+    conteos.contar(inicial.creado_por, inicial.renglones.get(insumo=cemento), D("40"))
     visto = Conteo.objects.get(pk=inicial.pk)
 
     resultado = _mientras(

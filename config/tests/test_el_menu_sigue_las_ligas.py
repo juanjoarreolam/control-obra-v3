@@ -210,7 +210,9 @@ def _compras_y_almacen(g, con_todo, almacenista, alameda, memoria):
     salidas.registrar(almacenista, g.insumo("MAT-CEM"), g.muros(1), D("1"), recibe="Juan Pérez")
 
     conteo = conteos.crear(almacenista, g.obra)
-    conteos.contar(conteos.agregar(conteo, g.insumo("MAT-ARE")), D("1"))
+    conteos.contar(
+        conteo.creado_por, conteos.agregar(conteo.creado_por, conteo, g.insumo("MAT-ARE")), D("1")
+    )
     conteos.terminar(almacenista, conteo)
 
     # El traspaso de `de_todo` llega a Alameda y Alameda le regresa a Arboleda una parte.
@@ -239,6 +241,7 @@ def _subcontratos(g, con_todo, memoria):
     )
     muros = next(p for p in vigente.posiciones(g.presupuesto) if p.nombre == "Muros")
     subcontratos.editar(
+        borrador.creado_por,
         borrador,
         subcontratos.Entra(muros.clave, en_lotes(muros, 3), D("1500")),
         subcontratos.Anticipo(D("500"), HOY),
@@ -262,15 +265,19 @@ def _subcontratos(g, con_todo, memoria):
             )
             subcontratos.autorizar(g.direccion, elegido)
             capturar_con_foto(memoria, g.residente, g.obra, [g.cimentacion(edificios[0])], 100)
-        estimaciones_de_subcontrato.cambiar_periodo(elegido, inicio=dia, fin=dia)
+        estimaciones_de_subcontrato.cambiar_periodo(
+            elegido.creado_por, elegido, inicio=dia, fin=dia
+        )
         enviada = estimaciones_de_subcontrato.enviar(control, elegido)
         if len(edificios) > 1:
             estimaciones_de_subcontrato.autorizar(g.direccion, enviada)
             with _el_dia(miercoles_14):
                 capturar_con_foto(memoria, g.residente, g.obra, [g.cimentacion(edificios[1])], 100)
-            estimaciones_de_subcontrato.agregar_deduccion(elegido, texto="Limpieza", monto=D("100"))
+            estimaciones_de_subcontrato.agregar_deduccion(
+                elegido.creado_por, elegido, texto="Limpieza", monto=D("100")
+            )
             estimaciones_de_subcontrato.agregar_devolucion(
-                elegido, elegido.retenciones.get(), monto=D("10")
+                elegido.creado_por, elegido, elegido.retenciones.get(), monto=D("10")
             )
 
 

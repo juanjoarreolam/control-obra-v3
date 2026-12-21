@@ -130,7 +130,7 @@ def de_la_spec_3(
     con_alcance(elegido, muros["Muro PB"], Decimal(precio), *(edificios or (1,)))
     if anticipo_del is not None:
         fecha = datetime.date(2026, 10, anticipo_del)
-        contratos.editar(elegido, contratos.Anticipo(Decimal("1234.57"), fecha))
+        contratos.editar(elegido.creado_por, elegido, contratos.Anticipo(Decimal("1234.57"), fecha))
     return autorizado(elegido, control, direccion)
 
 
@@ -182,7 +182,11 @@ def en_lotes(posicion, *numeros: int) -> list:
 
 def con_alcance(elegido, posicion, precio, *numeros: int):
     """Agrega al borrador la posición a ese precio en esos edificios."""
-    contratos.editar(elegido, contratos.Entra(posicion.clave, en_lotes(posicion, *numeros), precio))
+    contratos.editar(
+        elegido.creado_por,
+        elegido,
+        contratos.Entra(posicion.clave, en_lotes(posicion, *numeros), precio),
+    )
     return elegido
 
 
@@ -216,7 +220,11 @@ def del_caso_base(
     resto = Decimal("60000") - saldos.get("ya_estimado", 0)
     con_alcance(elegido, muros["Muro N1"], resto, edificio)
     for monto, dia in anticipos:
-        contratos.editar(elegido, contratos.Anticipo(Decimal(monto), datetime.date(2026, 10, dia)))
+        contratos.editar(
+            elegido.creado_por,
+            elegido,
+            contratos.Anticipo(Decimal(monto), datetime.date(2026, 10, dia)),
+        )
     if not autorizar:
         contratos.enviar(control, elegido)
         return elegido
@@ -357,7 +365,9 @@ def con_anticipo(obra, control, direccion, muros, monto="100000", *, iva="8"):
     elegido = contrato(obra, control, iva=Decimal(iva), retencion=Decimal("5"))
     con_alcance(elegido, muros["Muro PB"], Decimal("400000"), 1)
     con_alcance(elegido, muros["Muro N1"], Decimal("600000"), 1)
-    contratos.editar(elegido, contratos.Anticipo(Decimal(monto), datetime.date(2026, 10, 5)))
+    contratos.editar(
+        elegido.creado_por, elegido, contratos.Anticipo(Decimal(monto), datetime.date(2026, 10, 5))
+    )
     return autorizado(elegido, control, direccion)
 
 
