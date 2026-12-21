@@ -47,6 +47,7 @@ from presupuesto.tests.utiles import (
     respaldo_de_los_cuatro,
 )
 from reportes import costo, de_la_bolsa
+from reportes.notas import REDONDEO_DE_LOS_SUBTOTALES
 from reportes.tests import accesos
 from reportes.tests import test_costo as base
 from reportes.tests.test_excel import _bloque, _filas, _libro, _liga_al_excel
@@ -839,9 +840,8 @@ def test_los_presupuestos_van_en_el_orden_comun_en_la_pantalla_y_el_excel(client
 
 
 # La nota del redondeo (#168): los subtotales por presupuesto van sin redondear y cada uno se
-# pinta al centavo; el total, al centavo una sola vez. No se redondean: se explica. Es la nota de
-# la pantalla de la bolsa de compras, cuyas pruebas fijan su texto.
-NOTA_DEL_REDONDEO = bolsa.REDONDEO
+# pinta al centavo; el total, al centavo una sola vez. No se redondean: se explica.
+NOTA_DEL_REDONDEO = REDONDEO_DE_LOS_SUBTOTALES
 
 
 def _con_dos_presupuestos(obra) -> None:
