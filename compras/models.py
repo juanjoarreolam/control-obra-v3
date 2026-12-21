@@ -1760,3 +1760,27 @@ class DocumentoPagado(models.Model):
 
     def __str__(self) -> str:
         return f"parcialidad {self.parcialidad} de {self.uuid_factura}"
+
+
+class ComprobanteSacado(models.Model):
+    """Un comprobante que el administrador sacó de la app porque no debió entrar
+    (`compras.sacar_comprobantes`): solo su UUID, quién, cuándo y por qué. Su fila, sus conceptos,
+    sus relacionados y su XML ya no están. Mientras esté aquí, el script de descarga no lo vuelve
+    a subir; el administrador sí puede subirlo a mano, y entonces sale de aquí."""
+
+    uuid = models.CharField(
+        "UUID", max_length=36, unique=True, help_text="Del timbre fiscal, en mayúsculas."
+    )
+    motivo = models.CharField(max_length=300)
+    sacado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    sacado_en = models.DateTimeField()
+
+    class Meta:
+        ordering = ["sacado_en", "pk"]
+        verbose_name = "comprobante sacado"
+        verbose_name_plural = "comprobantes sacados"
+
+    def __str__(self) -> str:
+        return f"comprobante sacado {self.uuid}"

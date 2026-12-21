@@ -14,9 +14,10 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from compras import empresas, facturas, proveedores, token_del_script
+from compras import empresas, facturas, proveedores, sacar_comprobantes, token_del_script
 from compras.models import (
     Comprobante,
+    ComprobanteSacado,
     EstadoDePedido,
     Pedido,
     SituacionDeLaFactura,
@@ -445,3 +446,34 @@ def test_lo_de_gamma_no_llega_a_la_entrada_sin_su_alta_y_sube_con_ella_su_provee
         0,
     )
     assert estado["empresas"]["GAMMA"]["entregadas"] == 1
+
+
+@pytest.mark.django_db
+def test_lo_que_saco_el_administrador_vuelve_esa_noche_rechazado_con_su_motivo_y_ya_no(noches):
+    proveedores.validar(noches.admin, noches.cementos)
+    noches.pedido(noches.alfa)
+    noches.archivo("A1.xml", _de_cementos(ALFA, 1))
+    noches.archivo("A6.xml", _de_cementos(ALFA, 6))
+    noches.noche()
+    a1 = Comprobante.objects.get(uuid="5F3C9A1E-7B2D-4C8E-9A41-000000000001")
+    sacar_comprobantes.sacar(noches.admin, a1, "El proveedor dice que no la timbró")
+    # A las 23:40 del 18 de diciembre en la hora de la app: el día es el 18, no el 19 en UTC.
+    sacado_en = timezone.make_aware(datetime(2026, 12, 18, 23, 40))
+    ComprobanteSacado.objects.update(sacado_en=sacado_en)
+
+    esa_noche = noches.noche()
+
+    # La app ya no lo guarda: el script lo vuelve a evaluar y lo reenvía; A6 no (control).
+    assert noches.envios == [[], ["A1.xml", "A6.xml"], [], ["A1.xml"]]
+    assert noches.entregadas() == {"A1.xml": "rechazada", "A6.xml": "nueva"}
+    assert esa_noche.entregadas == {"ALFA": 1}
+    assert (
+        "A1.xml, rechazada: Lo sacó el administrador el 18/12/2026: El proveedor dice que no la "
+        "timbró."
+    ) in noches.registro()
+    assert not Comprobante.objects.filter(uuid=a1.uuid).exists()
+
+    noches.noche()
+
+    assert noches.envios[4:] == [[]]  # la noche siguiente ya no lo envía
+    assert ComprobanteSacado.objects.filter(uuid=a1.uuid).exists()

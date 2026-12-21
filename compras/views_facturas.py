@@ -33,6 +33,9 @@ candado (su proveedor perdió la validación) también da 404 (`_404_si_salio_de
 regresar y desligar). «Revisar estatus» no toma candado: si sale mientras se consulta el
 SAT, la respuesta no se guarda (`facturas.revisar_estatus`) y vuelve a la bandeja, que ya no lo
 tiene.
+«Sacar de la app» (`sacar_comprobante`), también del administrador: un comprobante que no debió
+entrar, con su motivo (`sacar_comprobantes`); se llega desde el detalle de una factura y desde
+cada renglón de la pestaña de egresos y complementos de pago.
 «Subir facturas», de todas las empresas a la vez: del administrador (`acceso.SUBEN_FACTURAS`),
 que no se reparte entre roles; se llega desde la bandeja. Ahí mismo maneja el token del script.
 Con esa misma facultad ve, al pie de la bandeja, los proveedores por validar, aunque no edite
@@ -84,6 +87,7 @@ from compras import (
     lo_que_tiene_el_pedido,
     pedidos,
     proveedores,
+    sacar_comprobantes,
     skus,
     tabla_de_la_comparacion,
     token_del_script,
@@ -1348,6 +1352,56 @@ def revisar_estatus_de_la_factura(request, pk):
     return redirect(
         _en_la_bandeja(factura, _PESTANAS[factura.situacion], elegida=factura, proveedor=proveedor)
     )
+
+
+def sacar_comprobante(request, pk):
+    """«Sacar de la app» un comprobante que no debió entrar (`sacar_comprobantes.sacar`): solo el
+    administrador (`acceso.exigir_que_suba_facturas`; a los demás, 403). Abrirla muestra sus datos
+    y el campo del motivo; uno que no está, 404. Enviarla lo saca y vuelve a la bandeja de su
+    empresa, en su pestaña, con el mensaje; si se rechaza (sin motivo, ligada, o porque cambiaría
+    lo facturado de un pedido), pinta otra vez la pantalla con el motivo escrito y el rechazo, sin
+    cambiar nada. Si ya no está (el segundo envío, u otro lo sacó), vuelve a la bandeja con «Ese
+    comprobante ya salió de la app.»: no se protege contra el doble envío (ADR 0032)."""
+    acceso.exigir_que_suba_facturas(request.user)
+    suyos = bandeja_de_facturas.visibles(request.user).select_related("empresa")
+    if request.method != "POST":
+        return _pantalla_de_sacar(request, get_object_or_404(suyos, pk=pk))
+    comprobante = suyos.filter(pk=pk).first()
+    motivo = enviados.texto(request.POST.get("motivo"))
+    try:
+        if comprobante is None:
+            raise sacar_comprobantes.YaSalio
+        sacar_comprobantes.sacar(request.user, comprobante, motivo)
+    except sacar_comprobantes.YaSalio as ya_salio:
+        messages.info(request, str(ya_salio))
+        if comprobante is None:
+            return redirect("compras:facturas")
+        return redirect(_en_la_bandeja(comprobante, _pestana_de(comprobante)))
+    except sacar_comprobantes.SacarRechazado as rechazo:
+        return _pantalla_de_sacar(request, comprobante, motivo=motivo, error=str(rechazo))
+    messages.success(request, f"Sacaste de la app {sacar_comprobantes.cual(comprobante)}.")
+    return redirect(_en_la_bandeja(comprobante, _pestana_de(comprobante)))
+
+
+def _pantalla_de_sacar(request, comprobante: Comprobante, *, motivo: str = "", error: str = ""):
+    return render(
+        request,
+        "compras/sacar_comprobante.html",
+        {
+            "comprobante": comprobante,
+            "emisor": Proveedor.objects.filter(rfc=comprobante.rfc_emisor).first(),
+            "pestana": _pestana_de(comprobante),
+            "motivo": motivo,
+            "tope": sacar_comprobantes.TOPE_DEL_MOTIVO,
+            "error": error,
+        },
+    )
+
+
+def _pestana_de(comprobante: Comprobante) -> str:
+    """La pestaña de la bandeja donde está `comprobante`: la de su situación, si es factura; la
+    de egresos y complementos de pago, si no."""
+    return _PESTANAS.get(comprobante.situacion, "egresos_y_pagos")
 
 
 # La pestaña de la bandeja de cada situación: cada regreso la nombra, porque sin ella la bandeja

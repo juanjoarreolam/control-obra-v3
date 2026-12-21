@@ -189,6 +189,7 @@ urlpatterns = [
     path("facturas/<int:pk>/marcar/", views_facturas.marcar_factura, name="marcar_factura"),
     path("facturas/<int:pk>/regresar/", views_facturas.regresar_factura, name="regresar_factura"),
     path("facturas/<int:pk>/desligar/", views_facturas.desligar_factura, name="desligar_factura"),
+    path("facturas/<int:pk>/sacar/", views_facturas.sacar_comprobante, name="sacar_comprobante"),
     path(
         "facturas/<int:pk>/estatus/",
         views_facturas.revisar_estatus_de_la_factura,
