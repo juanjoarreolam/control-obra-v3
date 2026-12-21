@@ -22,7 +22,9 @@ env:
         github.event.action == 'opened' || github.event.action == 'ready_for_review' ||
         (github.event.action == 'labeled' && github.event.label.name == 'suite-completa') ||
         (github.event.action != 'labeled' &&
-          contains(github.event.pull_request.labels.*.name, 'suite-completa')))) }}
+          contains(github.event.pull_request.labels.*.name, 'suite-completa')) ||
+        (github.event.action == 'synchronize' &&
+          github.event.pull_request.user.login == 'dependabot[bot]'))) }}
 
 # Poner otra etiqueta a la PR dispara una corrida (solo lint) que no debe cancelar la suite que
 # va: lleva su propio grupo.
@@ -35,11 +37,13 @@ concurrency:
 # `lint` (el lint, la prueba de arquitectura y las migraciones) corre siempre. La suite completa
 # (`pruebas` y `navegador`) solo en una PR que no es borrador, cuando:
 #   - se abre ya lista o se marca lista (`gh pr ready`), o
-#   - lleva la etiqueta suite-completa: al ponérsela y en cada push mientras la tenga.
+#   - lleva la etiqueta suite-completa: al ponérsela y en cada push mientras la tenga, o
+#   - es de Dependabot: en cada push.
 # `/implement-spec` le pone la etiqueta al marcarla lista (CLAUDE.md, «Code review»): desde ahí
 # corre en cada push, el de las pasadas y el de traer main. En main no corre: la PR ya la pasó con
 # main adentro (a mano: workflow_dispatch). El repo es público: los minutos no se cobran, pero la
-# cuenta corre hasta 20 jobs a la vez; una suite son 12, y los de una segunda esperan turno.
+# cuenta corre hasta 20 jobs a la vez; una suite son 13 (con «Suite completa en verde»), y los de
+# una segunda esperan turno.
 #
 # Para que la suite tarde ~5 min, cada job corre en partes, una por máquina (4 núcleos y 16 GB):
 # `--parte K/N` (tests/partes.py, plugin de conftest.py) deja la parte K de N de lo que eligió
@@ -223,6 +227,36 @@ jobs:
         run: >-
           uv run pytest -m navegador -n 3 --dist loadfile
           --parte ${{ matrix.parte }}/${{ strategy.job-total }}
+
+  # El único check que exige la regla de main en GitHub: la PR entra solo si la suite completa
+  # corrió y pasó en su punta. Un job saltado cuenta como verde para GitHub; por eso no se exigen
+  # «Pruebas» ni «Pruebas en navegador», que en borrador o sin la etiqueta salen saltados, y este
+  # sale rojo si alguno no corrió. En borrador se salta: GitHub no deja fusionar un borrador. En
+  # workflow_dispatch corre y juzga, para que `gh workflow run CI --ref <rama>` no deje un saltado en
+  # la punta. En push a main se salta. Poner a una PR lista otra etiqueta que no sea suite-completa
+  # corre solo lint y deja este check en rojo hasta la siguiente suite: es a propósito. Las PR de
+  # Dependabot corren la suite en cada push sin la etiqueta (ver SUITE_COMPLETA).
+  suite-en-verde:
+    name: Suite completa en verde
+    needs: [lint, pruebas, navegador]
+    if: >-
+      always() && (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft))
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+
+    steps:
+      - name: Exigir que la suite haya corrido y pasado
+        env:
+          LINT: ${{ needs.lint.result }}
+          PRUEBAS: ${{ needs.pruebas.result }}
+          NAVEGADOR: ${{ needs.navegador.result }}
+        run: |
+          echo "lint=$LINT pruebas=$PRUEBAS navegador=$NAVEGADOR"
+          if [ "$PRUEBAS" = skipped ] || [ "$NAVEGADOR" = skipped ]; then
+            echo "La suite completa no corrió: en una PR lista, ponle la etiqueta suite-completa."
+          fi
+          [ "$LINT" = success ] && [ "$PRUEBAS" = success ] && [ "$NAVEGADOR" = success ]
 
   # En cada push a main (cada fusión), deja en la caché de main el Chromium y los paquetes de apt
   # de la imagen del día, para que la primera suite de cada PR ya los encuentre. Si ya están,
