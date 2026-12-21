@@ -173,7 +173,9 @@ def _bandeja(request, pedida, *, al_ligar: "_AlLigar | None" = None):
         contexto["egresos_y_pagos"] = bandeja_de_facturas.egresos_y_pagos(quien, comprobantes)
         return render(request, "compras/facturas.html", contexto)
 
-    lista = cuadre.con_sustituta(comprobantes)  # cada una, marcada si otra la sustituye
+    # Cada una, marcada si otra la sustituye, y con lo de los pagos que la nombran: de una por
+    # ligar, la bandeja dice que ya tiene pagos (se van con ella al pedido al que se ligue).
+    lista = cuadre.con_sus_pagos(cuadre.con_sustituta(comprobantes))
     elegida = next((f for f in lista if f.pk == factura_pedida), bandeja_de_facturas.primera(lista))
     contexto |= {
         "facturas": lista,
@@ -364,7 +366,8 @@ class _PorLigar:
     """Una factura por ligar del pedido elegido en la pestaña: si va marcada, desplegada y
     resaltada, la dirección que la despliega o la pliega sin tocar lo demás de la selección
     (`alternar`) y, si va marcada y ya no se liga, por qué (`facturas.ya_no_se_liga`, o "").
-    Marcar no la despliega."""
+    Marcar no la despliega. `con_pagos`: lo de los pagos que la nombran, que se van con ella al
+    pedido al que se ligue (cero, sin ellos)."""
 
     factura: Comprobante
     marcada: bool
@@ -372,6 +375,7 @@ class _PorLigar:
     resaltada: bool
     alternar: str
     ya_no_se_liga: str
+    con_pagos: Decimal
 
 
 def _facturas_por_ligar(
@@ -408,6 +412,7 @@ def _facturas_por_ligar(
         else None,
     )
     va_desplegada = _va_desplegada(barra)
+    con_pagos = cuadre.pagado_a_las_facturas([f.pk for f in candidatas])
     return {
         "por_ligar": [
             _PorLigar(
@@ -419,6 +424,7 @@ def _facturas_por_ligar(
                     pedido, proveedor, candidatas, seleccion, resaltada, f, va_desplegada
                 ),
                 ya_no_se_liga=en_pantalla.ya_no_se_ligan.get(f.pk, ""),
+                con_pagos=con_pagos.get(f.pk, Decimal(0)),
             )
             for f in candidatas
         ],

@@ -12,9 +12,11 @@ pendiente «Lo por pagar».
                                                  # algo por pagar, para filtrar en la base
     de_los_que_deben(pedidos) -> {pedido_pk: PorPagar}  # la lectura de esos mismos, leídos una
                                                  # sola vez
-    de_supuestos(pedido, supuestos) -> {llave: PorPagar}  # con cada conjunto supuesto de lo
-                                                 # que contaría (`cuadre.como_quedarian`): el
-                                                 # aviso de desligar una factura
+    de_supuestos(pedido, supuestos, *, se_van=None) -> {llave: PorPagar}  # con cada conjunto
+                                                 # supuesto de lo que contaría
+                                                 # (`cuadre.como_quedarian`), sin lo que nombra
+                                                 # a las facturas que se van: el aviso de
+                                                 # desligar una factura
 
 Sus documentos, en el orden en que se les aplica lo pagado:
 
@@ -172,14 +174,20 @@ def _de_varios(pedidos: list[Pedido], al: datetime.date | None = None) -> dict[i
     return {p.pk: _de(p, que_cuentan.get(p.pk, []), pagado.get(p.pk, _SIN_PAGOS)) for p in pedidos}
 
 
-def de_supuestos(pedido: Pedido, supuestos: dict) -> dict:
+def de_supuestos(pedido: Pedido, supuestos: dict, *, se_van: dict | None = None) -> dict:
     """Lo por pagar de `pedido` con cada conjunto supuesto de lo que contaría, por su llave: sus
     facturas que contarían y sus egresos que restarían, cada egreso con `acredita`
     (`cuadre.ComoQuedaria.que_cuentan`), con lo pagado de hoy y la misma cuenta que lo de la
-    base. No escribe nada: el aviso de desligar una factura dice así cómo quedaría lo pagado. Una
-    consulta, la de lo pagado."""
+    base. `se_van`, por llave: las facturas (sus pk) que en ese supuesto dejan el pedido; lo que
+    las nombra se va con ellas y no entra a lo pagado del pedido (ni a su bolsa). No escribe nada:
+    el aviso de desligar una factura dice así cómo quedaría lo pagado. Una consulta, la de lo
+    pagado."""
     pagado = cuadre.pagos_de_varios([pedido.pk]).get(pedido.pk, _SIN_PAGOS)
-    return {llave: _de(pedido, que_cuentan, pagado) for llave, que_cuentan in supuestos.items()}
+    se_van = se_van or {}
+    return {
+        llave: _de(pedido, que_cuentan, pagado.sin(se_van.get(llave, ())))
+        for llave, que_cuentan in supuestos.items()
+    }
 
 
 def con_saldo(pedidos: QuerySet[Pedido]) -> QuerySet[Pedido]:

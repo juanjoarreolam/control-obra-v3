@@ -15,6 +15,11 @@ que valen la pena.
     pagos_de_varios(pedidos, al=None) -> {pedido_pk: Pagado}  # los que tienen pagos, en una
                                                  # consulta: sin factura y por factura ligada
     pagado_de_varios(pedidos, al=None) -> {pedido_pk: Decimal}  # su total
+    pagado_a_las_facturas(facturas) -> {factura_pk: Decimal}  # lo de los renglones que nombran
+                                                 # a cada una, ligada o por ligar: el aviso de
+                                                 # desligar
+    con_sus_pagos(facturas) -> [Comprobante]     # cada una con `pagos_que_la_nombran` (la
+                                                 # bandeja: una por ligar que ya tiene pagos)
     ligadas(pedido) -> [Comprobante]             # sus facturas, sin cifras, cada una con
                                                  # `sustituida`
     de_los_que_depende(pedido) -> [Comprobante]  # los comprobantes de los que dependen sus
@@ -583,6 +588,15 @@ class Pagado:
     def total(self) -> Decimal:
         return self.sin_factura + sum(self.por_factura.values(), Decimal(0))
 
+    def sin(self, facturas: Iterable[int]) -> "Pagado":
+        """Lo pagado sin lo que nombra a `facturas` (sus pk): las que dejan el pedido, al
+        desligarlas, se llevan sus pagos."""
+        se_van = set(facturas)
+        return Pagado(
+            self.sin_factura,
+            {pk: monto for pk, monto in self.por_factura.items() if pk not in se_van},
+        )
+
 
 def pagos_de_varios(pedidos, al: datetime.date | None = None) -> dict[int, Pagado]:
     """Lo pagado de cada uno de `pedidos` (o sus pk) que tenga pagos, en una consulta: sus
@@ -613,6 +627,29 @@ def pagos_de_varios(pedidos, al: datetime.date | None = None) -> dict[int, Pagad
         pk: Pagado(sin_factura.get(pk, Decimal(0)), por_factura.get(pk, {}))
         for pk in sin_factura.keys() | por_factura.keys()
     }
+
+
+def pagado_a_las_facturas(facturas) -> dict[int, Decimal]:
+    """Lo de los renglones que nombran a cada una de `facturas` (o sus pk) que tenga pagos, por
+    su pk, en una consulta: estén ligadas o por ligar, cuenten o no. Un pago que nombra una
+    factura la sigue al desligarla y volverla a ligar."""
+    return dict(
+        RenglonDeTransferencia.objects.filter(factura__in=facturas)
+        .values("factura")
+        .annotate(suma=Sum("monto"))
+        .order_by()
+        .values_list("factura", "suma")
+    )
+
+
+def con_sus_pagos(facturas) -> list[Comprobante]:
+    """`facturas`, cada una con `pagos_que_la_nombran`: lo de los renglones que la nombran
+    (`pagado_a_las_facturas`; cero, sin ellos). Una consulta, para todas."""
+    facturas = list(facturas)
+    nombran = pagado_a_las_facturas([f.pk for f in facturas])
+    for factura in facturas:
+        factura.pagos_que_la_nombran = nombran.get(factura.pk, Decimal(0))
+    return facturas
 
 
 def pagado_de_varios(pedidos, al: datetime.date | None = None) -> dict[int, Decimal]:

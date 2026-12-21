@@ -1185,10 +1185,13 @@ class AlDesligar:
     fechas: list[tuple[str, datetime.date]]
     # Los egresos que hoy restan y ya no restarían (`cuadre.ComoQuedaria.dejan_de_restar`).
     dejan_de_restar: list[cuadre.EgresoQueCambia]
-    # Lo pagado, aplicado otra vez de la más antigua a la más nueva (ADR 0029): cada factura que
+    # Lo pagado, aplicado otra vez (ADR 0029) sin lo que nombra a la factura: cada factura que
     # seguiría ligada y contaría, y lo por facturar.
     pagado: list[LoPagado]
     a_favor: Decimal
+    # Lo de los pagos que nombran a la factura: se va con ella y, mientras esté por ligar, no
+    # cuenta en ninguna obra.
+    se_va: Decimal
 
     @property
     def las_fechas(self) -> str:
@@ -1201,15 +1204,19 @@ def al_desligar(pedido: Pedido, ligadas: list[Comprobante]) -> dict[int, AlDesli
     """Lo que movería desligar cada una de `ligadas` (las de `pedido`), por su pk, sin escribir
     nada: cómo quedaría el pedido sin ella (`cuadre.como_quedarian`, en un solo lote) y lo por
     pagar de lo que contaría entonces (`por_pagar.de_supuestos`), contra lo por pagar de hoy.
-    También de las que ya no cuentan: su aviso no mueve lo pagado. Un número fijo de consultas,
-    sean cuantas sean."""
+    Lo que nombra a la factura se va con ella (`se_va`): no queda en lo pagado del pedido. También
+    de las que ya no cuentan: su aviso no mueve más lo pagado que lo que se va con ella. Un número
+    fijo de consultas, sean cuantas sean."""
     if not ligadas:
         return {}
     supuestos = {f.pk: cuadre.Supuesto(pedido, menos=[f]) for f in ligadas}
     quedarian = cuadre.como_quedarian(supuestos.values())
     despues = por_pagar.de_supuestos(
-        pedido, {pk: quedarian[s].que_cuentan for pk, s in supuestos.items()}
+        pedido,
+        {pk: quedarian[s].que_cuentan for pk, s in supuestos.items()},
+        se_van={f.pk: [f.pk] for f in ligadas},
     )
+    nombran = cuadre.pagado_a_las_facturas(ligadas)
     hoy = {_de_cual(d): d for d in por_pagar.de(pedido).documentos}
     return {
         f.pk: AlDesligar(
@@ -1225,6 +1232,7 @@ def al_desligar(pedido: Pedido, ligadas: list[Comprobante]) -> dict[int, AlDesli
             dejan_de_restar=quedarian[supuestos[f.pk]].dejan_de_restar,
             pagado=[LoPagado(d, hoy.get(_de_cual(d))) for d in despues[f.pk].documentos],
             a_favor=despues[f.pk].a_favor,
+            se_va=nombran.get(f.pk, Decimal(0)),
         )
         for f in ligadas
     }

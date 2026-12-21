@@ -65,7 +65,7 @@
                     <tr data-pago>
                       <td><strong>{{ t.fecha|date:"j M Y" }}</strong></td>
                       <td data-etiqueta="Referencia">{{ t.referencia }}</td>
-                      <td data-etiqueta="Factura">{{ p.folio_de_factura }}</td>
+                      <td data-etiqueta="Factura">{% if p.factura %}{{ p.factura.folio_mostrado }}{% else %}{{ p.folio_de_factura }}{% endif %}</td>
                       <td data-etiqueta="Registró">{{ t.registrado_por }}</td>
                       {% if cuenta %}<td class="numero" data-etiqueta="Monto">{% if fila.monto is not None %}${{ fila.monto|floatformat:"2g" }}{% endif %}</td>{% endif %}
                     </tr>
