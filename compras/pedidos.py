@@ -436,10 +436,10 @@ def cancelar(quien, pedido: Pedido, motivo: str) -> Cancelacion:
     """Compras cancela, con motivo, un pedido por autorizar o emitido que no tenga recepciones;
     lo pedido vuelve a quedar por pedir y su total queda en cero (sus pagos sin factura quedan a
     favor, en el pedido). Un pedido emitido conserva su folio. Sus facturas ligadas vuelven a
-    quedar por ligar, con los pagos que las nombran, cada una en el historial de cambios (`facturas.del_pedido_cancelado`, que
-    las bloquea después del pedido, ADR 0010). Contesta, para decirlo (`Cancelacion`), lo que
-    volvió a quedar por pedir y esas facturas. Quién puede cancelar lo decide la vista
-    (`EDITAR_PEDIDOS`)."""
+    quedar por ligar, con los pagos que las nombran, cada una en el historial de cambios
+    (`facturas.del_pedido_cancelado`, que las bloquea después del pedido, ADR 0010). Contesta,
+    para decirlo (`Cancelacion`), lo que volvió a quedar por pedir y esas facturas. Quién puede
+    cancelar lo decide la vista (`EDITAR_PEDIDOS`)."""
     motivo = _motivo(motivo)
     bloquear(pedido)
     if pedido.estado not in _CANCELABLES:
