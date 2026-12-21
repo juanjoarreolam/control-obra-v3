@@ -148,7 +148,7 @@
                       <summary>Cotizaciones de este insumo ({{ d.comparativo.ofertas|length }})</summary>
                       <ul class="historial">
                         {% for o in d.comparativo.ofertas %}
-                          <li>{% if o.elegida %}<strong>{{ o.proveedor }}</strong>{% else %}{{ o.proveedor }}{% endif %}{% if o.precio is not None %} · ${{ o.precio|floatformat:"2g" }} / {{ o.unidad }}{% if o.diferencia is not None %} · Opus vigente {{ o.diferencia|porcentaje }}{% endif %}{% endif %} · {{ o.fecha|date:"j M Y" }}{% if o.cotizacion.vigencia or o.cotizacion.condiciones_en_palabras %}<br><span class="tenue">{% include "compras/_condiciones_de_cotizacion.html" with cot=o.cotizacion %}</span>{% endif %}</li>
+                          <li data-oferta>{% if o.elegida %}<strong>{{ o.proveedor }}</strong>{% else %}{{ o.proveedor }}{% endif %}{% if o.precio is not None %} · ${{ o.precio|floatformat:"2g" }} / {{ o.unidad }}{% if o.diferencia is not None %} · Opus vigente {{ o.diferencia|porcentaje }}{% endif %}{% endif %} · {{ o.fecha|date:"j M Y" }}{% if o.cotizacion.vigencia or o.cotizacion.condiciones_en_palabras %}<br><span class="tenue">{% include "compras/_condiciones_de_cotizacion.html" with cot=o.cotizacion %}</span>{% endif %}</li>
                         {% endfor %}
                       </ul>
                     </details>
