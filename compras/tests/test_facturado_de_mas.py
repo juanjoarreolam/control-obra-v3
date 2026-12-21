@@ -23,7 +23,7 @@ from compras import (
     por_pagar,
     recepciones,
 )
-from compras.models import EstadoDePedido, Pedido
+from compras.models import Comprobante, EstadoDePedido, Pedido
 from compras.tests.facturado_de_mas import Caso, autorizar, dic, espera, umbral
 from compras.tests.lo_por_pagar import en_el_sat
 from config import pendientes
@@ -414,7 +414,7 @@ def test_16_si_ligan_otra_factura_entre_ver_y_autorizar_no_autoriza(a):
 
 def test_17_doble_clic_una_autorizacion_y_un_renglon_en_el_historial(a):
     pedido = a.de_11600()
-    a.factura(pedido, 1, "58000.00")
+    factura = a.factura(pedido, 1, "58000.00")
     vista = facturado_de_mas.por_autorizar(pedido).huella
 
     facturado_de_mas.autorizar(a.g.direccion, pedido, vista)
@@ -423,7 +423,27 @@ def test_17_doble_clic_una_autorizacion_y_un_renglon_en_el_historial(a):
 
     assert str(rechazo.value) == f"El {pedido} ya no tiene facturado de más por autorizar."
     (cambio,) = Cambio.objects.filter(descripcion__startswith="Autorizó lo facturado de más")
-    assert cambio.detalle["facturas"] == {"A1": "46400.00"}
+    assert cambio.detalle["facturas"] == [
+        {"factura": factura.pk, "folio": "A1", "espera": "46400.00"}
+    ]
+    assert cambio.detalle["en_espera"] == "46400.00"
+
+
+def test_el_historial_guarda_cada_factura_aunque_dos_traigan_el_mismo_folio(a):
+    """El SAT no exige folios distintos: dos facturas del mismo emisor pueden traer la misma serie
+    y el mismo folio. El detalle guarda cada una con su cifra, sin que una pise a la otra."""
+    pedido = a.de_11600()
+    f1 = a.factura(pedido, 1, "30000.00", fecha=dic(1))
+    f2 = a.factura(pedido, 2, "28000.00", fecha=dic(5))
+    Comprobante.objects.filter(pk=f2.pk).update(serie=f1.serie, folio=f1.folio)
+
+    autorizar(a.g.direccion, pedido)
+
+    (cambio,) = Cambio.objects.filter(descripcion__startswith="Autorizó lo facturado de más")
+    assert cambio.detalle["facturas"] == [
+        {"factura": f1.pk, "folio": "A1", "espera": "18400.00"},
+        {"factura": f2.pk, "folio": "A1", "espera": "28000.00"},
+    ]
     assert cambio.detalle["en_espera"] == "46400.00"
 
 

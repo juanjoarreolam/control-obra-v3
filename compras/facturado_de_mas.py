@@ -33,8 +33,9 @@ llega otra factura, lo nuevo vuelve a esperar. Desligar la factura (también al 
 lo borra, y una sustituta no lo hereda. No hay rechazo ni motivo: lo no autorizado no se paga, y la
 salida es desligar la factura. El formulario lleva la huella de lo que se vio esperar, con clave y
 sin cifras legibles (la recibe también quien no ve costos): si al enviar ya es otra, no autoriza y
-pide revisar de nuevo. Queda en el historial de cambios (los folios y los montos, en el detalle) y
-avisa, sin montos, a quien creó el pedido y a quienes registran pagos en la obra.
+pide revisar de nuevo. Queda en el historial de cambios (en el detalle, cada factura que esperaba,
+por su pk, con su folio y su monto: dos facturas pueden traer el mismo folio) y avisa, sin montos,
+a quien creó el pedido y a quienes registran pagos en la obra.
 
 Toma el pedido (`pedidos.bloquear`) y luego sus facturas ligadas, por pk y solo sus filas
 (`facturas.bloquear_las_ligadas`): el orden del ADR 0010, sin candados nuevos. Frente al doble envío
@@ -147,7 +148,14 @@ def autorizar(quien, pedido: Pedido, huella_vista: str) -> None:
             "pedido": pedido.pk,
             "obra": pedido.obra_id,
             "en_espera": f"{lectura.en_espera:.2f}",
-            "facturas": {d.factura.folio_mostrado: f"{d.espera:.2f}" for d in lectura.esperan},
+            "facturas": [
+                {
+                    "factura": d.factura.pk,
+                    "folio": d.factura.folio_mostrado,
+                    "espera": f"{d.espera:.2f}",
+                }
+                for d in lectura.esperan
+            ],
         },
     )
     avisos.avisar(
