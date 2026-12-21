@@ -12,6 +12,8 @@ Y para los casos que piden algo más que los datos comunes (de Encinal a Materia
 
     c.otra_factura(folio, con_iva, dia=, ligada_a=None, moneda="MXN", sustituye=None)
         -> Comprobante     # F-<folio>: por ligar, o ligada a ese pedido; o la que sustituye a otra
+                           # (el folio puede llevar letras: «201B»)
+    c.egreso(folio, total, *acredita, dia=) -> Comprobante   # el que acredita esas facturas
     c.por_autorizar(g)  -> Pedido   # uno sobre el umbral de la obra de `g`, sin folio
 
 Los datos (los nombres son inventados):
@@ -69,7 +71,7 @@ from compras.models import (
     SituacionDeLaFactura,
     Transferencia,
 )
-from compras.tests.cfdis import EMISOR, OTRO_EMISOR, RECEPTOR, factura_por
+from compras.tests.cfdis import EMISOR, OTRO_EMISOR, RECEPTOR, egreso_por, factura_por
 from compras.tests.utiles import MOTIVO_DE_AUTORIZACION, arboleda
 from cuentas.acciones import Accion
 from obras.tests.utiles import asignar, con_rol, crear_administrador, crear_usuario
@@ -248,6 +250,18 @@ class DatosComunes:
         self.facturas[factura.folio_mostrado] = factura
         return factura
 
+    def egreso(self, folio: int, total: str, *acredita: Comprobante, dia: int) -> Comprobante:
+        """Sube el egreso `folio` de Materiales del Bajío a Encinal del `dia` de diciembre de
+        2026, de `total` (sin IVA ni retención), que acredita (01) esas facturas."""
+        xml = egreso_por(
+            folio,
+            total,
+            "0.00",
+            tuple(("01", f.uuid) for f in acredita),
+            fecha=f"2026-12-{dia:02d}T12:00:00",
+        )
+        return self._guardar(self.encinal, self.bajio, f"E-{folio}.xml", xml)
+
     def por_autorizar(self, g) -> Pedido:
         """Un pedido de Encinal a Materiales del Bajío en la obra de `g`, de $58,000.00 con IVA:
         rebasa el umbral de la obra, así que queda por autorizar y sin folio."""
@@ -278,10 +292,12 @@ class DatosComunes:
         relaciona: tuple[tuple[str, str], ...] = (),
     ) -> Comprobante:
         """Sube con su XML la factura F-`folio` de `proveedor` a `empresa` (validado para
-        ella), y la da como quedó: por ligar, o ligada sola si sustituye a una ligada."""
+        ella), y la da como quedó: por ligar, o ligada sola si sustituye a una ligada. Un folio con
+        letras («201B») lleva el UUID de su número con cada letra por su código (20166)."""
         subtotal = (D(con_iva) / _CON_IVA).quantize(_CENTAVO)
+        numero = int("".join(ch if ch.isdigit() else str(ord(ch)) for ch in folio))
         xml = factura_por(
-            int(folio),
+            numero,
             f"{subtotal}",
             f"{D(con_iva) - subtotal}",
             retenido=retenido,
@@ -289,19 +305,27 @@ class DatosComunes:
             moneda=moneda,
             relaciona=relaciona,
         )
+        cambios = [('Serie="A"', 'Serie="F-"'), (f'Folio="{numero}"', f'Folio="{folio}"')]
+        return self._guardar(empresa, proveedor, f"F-{folio}.xml", xml, cambios)
+
+    def _guardar(
+        self, empresa, proveedor: Proveedor, nombre: str, xml: bytes, cambios=()
+    ) -> Comprobante:
+        """Sube el XML de `proveedor` a `empresa` (validado para ella), con cada texto de
+        `cambios` por el suyo, y lo da como quedó."""
         for antes, despues in (
-            ('Serie="A"', 'Serie="F-"'),
+            *cambios,
             (f'Rfc="{RECEPTOR}"', f'Rfc="{empresa.rfc}"'),
             (f'Rfc="{EMISOR}" Nombre="MARIA ROSALES GOMEZ"', _emisor(proveedor)),
         ):
             assert antes.encode() in xml, antes
             xml = xml.replace(antes.encode(), despues.encode())
         proveedor_validado(empresa, proveedor.rfc, quien=self.admin)
-        (subida,) = facturas.subir(self.admin, [(f"F-{folio}.xml", xml)])
+        (subida,) = facturas.subir(self.admin, [(nombre, xml)])
         assert subida.que_paso == facturas.QuePaso.NUEVA, subida
-        factura = subida.comprobante
-        factura.refresh_from_db()
-        return factura
+        comprobante = subida.comprobante
+        comprobante.refresh_from_db()
+        return comprobante
 
 
 def _emisor(proveedor: Proveedor) -> str:
