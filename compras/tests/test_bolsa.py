@@ -86,6 +86,9 @@ def test_el_medio_centavo_del_total_sube(importes, total):
     [
         # 374.40 + 374.40 = 748.80 contra 748.81 (de 748.80576).
         ((("Arboleda", "374.40288"), ("Urbanización", "374.40288")), True),
+        # El dato del ticket: dos de 374.405. La mitad sube, así que cada subtotal es 374.41 (no
+        # 374.40) y suman 748.82, un centavo de más que el total, que es 748.81 justo.
+        ((("Arboleda", "374.405"), ("Urbanización", "374.405")), True),
         # Control: 100.00 + 200.00 contra 300.00.
         ((("Arboleda", "100.00"), ("Urbanización", "200.00")), False),
         # Control: con un solo presupuesto, su subtotal es el total.
