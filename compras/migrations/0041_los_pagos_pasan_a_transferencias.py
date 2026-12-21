@@ -78,7 +78,7 @@ def a_pagos(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("compras", "0039_transferencias"),
+        ("compras", "0040_transferencias"),
     ]
 
     operations = [

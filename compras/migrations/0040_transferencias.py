@@ -1,7 +1,7 @@
 """El pago a un proveedor como una transferencia con renglones (spec #172, ticket #173): la
 transferencia, de una empresa a un proveedor, con su fecha, su referencia y su monto, y cada
 renglón, de una factura o de un pedido sin factura, nunca los dos ni ninguno. Los pagos de antes
-pasan a ellas en `0040`, y `0041` quita el modelo de antes.
+pasan a ellas en `0041`, y `0042` quita el modelo de antes.
 """
 
 from decimal import Decimal
@@ -14,7 +14,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("compras", "0038_purga_de_lo_que_no_cumple_la_regla"),
+        ("compras", "0039_vigencia_de_la_cotizacion_en_el_renglon_de_pedido"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

@@ -741,7 +741,7 @@ def test_los_pagos_de_las_estimaciones_no_pasan_a_transferencias_a_proveedor(
     _pagar(contabilidad, del_block, "1500", estimacion=estimacion)
     assert pagos.saldo_por_pagar(del_block, estimacion) == D("6120.00")
 
-    with como_antes(("compras", "0038_purga_de_lo_que_no_cumple_la_regla")):
+    with como_antes(("compras", "0039_vigencia_de_la_cotizacion_en_el_renglon_de_pedido")):
         pass
 
     assert [(p.concepto, p.monto) for p in pagos.de(del_block)] == [("Estimación 1", D("1500.00"))]

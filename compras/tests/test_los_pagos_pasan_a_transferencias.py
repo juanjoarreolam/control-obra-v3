@@ -1,8 +1,8 @@
-"""La migración de los pagos de antes (spec #172, ticket #173: `0040`): cada pago pasa a una
+"""La migración de los pagos de antes (spec #172, ticket #173: `0041`): cada pago pasa a una
 transferencia de la empresa de su pedido a su proveedor, con un solo renglón sin factura de ese
 pedido, y da las mismas cifras; revertirla deja los pagos como estaban.
 
-La prueba regresa la base a `0038`, guarda los pagos con el modelo de entonces y migra otra vez
+La prueba regresa la base a `0039`, guarda los pagos con el modelo de entonces y migra otra vez
 hasta hoy (`tests.migraciones.como_antes`). Con los datos comunes de la spec
 (`tests.pagos_por_factura`): PE-10 con dos pagos, $5,000.00 del 6 Dic 2026, «TR-1», con el folio
 de factura «F-101», y $2,500.00 del 8 Dic, «TR-2», sin folio; PE-12 sin pagos. Mueve la estructura
@@ -19,7 +19,7 @@ from compras.models import RenglonDeTransferencia, Transferencia
 from tests.migraciones import como_antes
 from tests.pagos_por_factura import DatosComunes
 
-ANTES = ("compras", "0038_purga_de_lo_que_no_cumple_la_regla")
+ANTES = ("compras", "0039_vigencia_de_la_cotizacion_en_el_renglon_de_pedido")
 
 DIC_6, DIC_8 = datetime.date(2026, 12, 6), datetime.date(2026, 12, 8)
 # Cuándo se registró cada pago: lo conserva su transferencia.
