@@ -864,7 +864,12 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
 existencias al costo promedio y queda **en tránsito**, a la vista de las dos obras. El almacenista
 del destino lo recibe una vez, con lo que llegó (en la unidad en que se envió, nunca más), y entra
 a ese mismo costo; el **faltante** queda a la vista de ambas y no vuelve a ningún almacén. Sin
-autorización. Si el destino no tiene la clave del insumo, el envío la da de alta allí y el renglón
+autorización. Si de algún renglón llega menos de lo enviado (sin tolerancia, en su unidad), la
+nota de recepción es **obligatoria**: es el motivo («Por qué llegó menos» en el detalle), y un
+solo aviso, sin importes, les dice a quienes autorizan ajustes en el origen cuántos renglones
+llegaron incompletos y por qué, con la liga al traspaso desde el origen (a quien no abre el
+almacén, sin liga). No se vuelve ajuste ni cambia el cuadre. Si llega todo, la nota es opcional y
+no se avisa. Si el destino no tiene la clave del insumo, el envío la da de alta allí y el renglón
 se señala mientras no esté en sus presupuestos vigentes (`vigente.insumos(obra)`); si la tiene en
 otra unidad de Opus, el envío se rechaza.
 

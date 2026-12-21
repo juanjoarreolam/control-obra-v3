@@ -16,7 +16,7 @@
   <div class="titulo">
     <h1>Recibir {{ traspaso }}</h1>
     <p class="titulo__meta"><span>De {{ traspaso.origen }} a {{ traspaso.destino }}</span><span>enviado por {{ traspaso.enviado_por }} el {{ traspaso.enviado_en|date:"j M Y" }}</span></p>
-    <p class="tenue">Escribe lo que de verdad llegó. Lo que falte queda a la vista de las dos obras y no vuelve a ningún almacén.</p>
+    <p class="tenue">Escribe lo que de verdad llegó. Lo que falte queda a la vista de las dos obras y no vuelve a ningún almacén. Si algo llegó incompleto, escribe por qué: se les avisa a quienes autorizan ajustes en la obra que lo envió.</p>
   </div>
 
   <form method="post" class="formulario" data-recibir-traspaso>
@@ -46,7 +46,7 @@
       </table>
     </div>
     <div class="campos">
-      <div>{{ form.nota.as_field_group }}</div>
+      <div data-nota>{{ form.nota.as_field_group }}</div>
     </div>
     <button type="submit" class="boton boton--fijo">Registrar lo que llegó</button>
   </form>

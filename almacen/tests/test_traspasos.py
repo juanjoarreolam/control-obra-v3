@@ -72,7 +72,7 @@ def test_recibir_menos_de_lo_enviado_deja_el_faltante_para_ambas_obras(almacenis
     )
     (renglon,) = traspaso.renglones.all()
 
-    traspasos.recibir(almacenista, traspaso, {renglon: D("1.5")})
+    traspasos.recibir(almacenista, traspaso, {renglon: D("1.5")}, nota="Se mojó medio bulto")
 
     assert libro.existencia(cemento) == D("1")
     assert libro.existencia(traspasos.renglones(traspaso)[0].insumo_destino) == D("1.5")
@@ -188,7 +188,7 @@ def test_se_envia_y_se_recibe_en_una_unidad_de_compra(almacenista):
     )
     (renglon,) = traspasos.renglones(traspaso)
 
-    traspasos.recibir(almacenista, traspaso, {renglon: D("38")})
+    traspasos.recibir(almacenista, traspaso, {renglon: D("38")}, nota="Se rompieron 2 sacos")
 
     (renglon,) = traspasos.renglones(traspaso)
     assert (renglon.nombre_de_unidad, renglon.faltante) == ("saco", D("2"))
@@ -322,7 +322,8 @@ def test_el_traspaso_de_60_piezas_saca_los_10_m2_y_el_destino_recibe_lo_que_sali
     )
     (renglon,) = traspasos.renglones(traspaso)
 
-    traspasos.recibir(almacenista, traspaso, {renglon: D(llegan)})
+    # Lo que llega incompleto lleva su motivo.
+    traspasos.recibir(almacenista, traspaso, {renglon: D(llegan)}, nota="Se rompieron")
 
     (renglon,) = traspasos.renglones(traspaso)
     assert (renglon.salida.cantidad, renglon.salida.saldo) == (D("10"), D("0"))

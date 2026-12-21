@@ -213,7 +213,10 @@ def test_el_traspaso_anota_al_enviar_en_el_origen_y_al_recibir_en_el_destino():
     assert unidades.por_omision(en_alameda, RECEPCION_DE_TRASPASO) == {arena_alameda.pk: lata}
 
     traspasos.recibir(
-        almacenista, traspaso, {renglones[cemento.pk]: D("38"), renglones[arena.pk]: D("1")}
+        almacenista,
+        traspaso,
+        {renglones[cemento.pk]: D("38"), renglones[arena.pk]: D("1")},
+        nota="Se rompieron 2 sacos",
     )
 
     # El cemento llegó en sacos; la arena, en la de Opus.
