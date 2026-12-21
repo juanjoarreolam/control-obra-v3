@@ -36,6 +36,7 @@
       <div class="seccion__cab">
         <h2 id="que-paso">Qué pasó con cada archivo <span class="seccion__cuenta">{{ resultados|length }}</span></h2>
       </div>
+      {% if sat_ocupado %}<p class="aviso-exceso" role="status" data-sat-ocupado>{{ sat_ocupado }}</p>{% endif %}
       <div class="tabla tabla--lista">
         <table>
           <thead>

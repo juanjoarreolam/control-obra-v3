@@ -19,6 +19,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from cfdi.estatus import SatOcupado
 from compras import cuadre, facturas, pagos
 from compras.acceso import CUADRE, LIGAN_FACTURAS, PAGOS, PEDIDOS, VEN_EL_CUADRE
 from compras.forms_pagos import FormularioDePago
@@ -193,13 +194,20 @@ def _por_ligar(quien, pedido: Pedido, del_cuadre: cuadre.Cuadre) -> int | None:
 def revisar_estatus_del_pedido(request, pk):
     """Consulta al SAT, al momento, el estatus de los comprobantes de los que depende el cuadre del
     pedido (`cuadre.de_los_que_depende`), y vuelve a la pantalla de donde se pulsó (`volver`: el
-    pedido o sus pagos). Lo revisa quien ve el cuadre (`VEN_EL_CUADRE`): abre el pedido o sus
-    pagos y ve costos en la obra."""
+    pedido o sus pagos). Si el SAT está ocupado (`estatus.SatOcupado`), lo dice y no consulta
+    nada. Lo revisa quien ve el cuadre (`VEN_EL_CUADRE`): abre el pedido o sus pagos y ve costos
+    en la obra."""
     elegido = get_object_or_404(Pedido.objects.select_related("obra"), pk=pk)
     if not VEN_EL_CUADRE.en(request.user, elegido.obra) or elegido.numero is None:
         raise PermissionDenied
-    revision = facturas.revisar_estatus_del_pedido(elegido)
-    if revision.comprobantes == 0:
+    try:
+        revision = facturas.revisar_estatus_del_pedido(elegido)
+    except SatOcupado:
+        revision = None
+        messages.error(request, SatOcupado.MENSAJE)
+    if revision is None:
+        pass
+    elif revision.comprobantes == 0:
         # Le desligaron sus facturas con la pantalla abierta: no había nada que consultar, y cero
         # de cero no es un éxito.
         messages.info(

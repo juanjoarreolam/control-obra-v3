@@ -1,7 +1,8 @@
 """Facturas de los proveedores: los CFDI que llegan a la app.
 
-    subir(quien, archivos, *, por_el_script=False) -> list[Resultado]
-                                                # archivos: [(nombre, bytes o archivo abierto)]
+    subir(quien, archivos, *, por_el_script=False) -> Subida  # [Resultado], y si el SAT estaba
+                                                # ocupado; archivos: [(nombre, bytes o archivo
+                                                # abierto)]
 
 Cada archivo es un XML o un ZIP de XML, tal cual. De un ZIP se lee cada entrada `.xml` como si
 se subiera suelta; lo demás, y un ZIP dentro del ZIP, se rechaza sin abrirse, y uno que
@@ -52,8 +53,12 @@ un renglón del historial de cambios, que dice si la hizo el script.
 Ya guardados los nuevos de una subida, se consulta su estatus en el SAT (`cfdi.estatus`), y el de
 los repetidos que nunca se consultaron, con un tiempo límite por consulta y otro para todas: lo
 que no alcanza, o por lo que el SAT no responde, queda «sin consultar» y cuenta como vigente. Al
-revisarlo a mano, lo que no responde se queda con el que tenía. Una factura cancelada o
-sustituida (`cuadre.ya_no_cuenta`) sigue donde estaba, pero no cuenta en el cuadre ni se liga.
+revisarlo a mano, lo que no responde se queda con el que tenía. Cada revisión ocupa uno de los
+lugares del SAT (`estatus.LUGARES`) mientras espera, consulte lo que consulte: sin lugar, las
+revisiones a mano dejan pasar `estatus.SatOcupado` sin cambiar nada, y la vista lo dice; la
+subida guarda lo suyo igual, lo deja sin consultar y lo dice (`Subida.sat_ocupado`). Una factura
+cancelada o sustituida (`cuadre.ya_no_cuenta`) sigue donde estaba, pero no cuenta en el cuadre ni
+se liga.
 
     propuestos(quien, factura) -> Propuestos    # los pedidos a los que se liga, por folio, y
                                                 # cuántos más hay donde no liga
@@ -216,6 +221,15 @@ class Resultado:
     motivo: str = ""  # por qué se rechazó o quedó por reintentar, o a qué pedido se ligó sola
 
 
+class Subida(list):
+    """Lo que pasó con cada XML de una subida, en su orden (`Resultado`). `sat_ocupado`: no hubo
+    lugar para consultar al SAT (`estatus.SatOcupado`), así que lo guardado quedó sin consultar."""
+
+    def __init__(self, resultados: Iterable[Resultado] = (), *, sat_ocupado: bool = False):
+        super().__init__(resultados)
+        self.sat_ocupado = sat_ocupado
+
+
 @dataclass(frozen=True)
 class _PorLeer:
     """Un XML de la subida, suelto o de un ZIP, todavía sin leer."""
@@ -233,7 +247,7 @@ class SubidaInterrumpida(Exception):
     no se guarda ninguno y el script la reintenta entera. El mensaje dice por qué."""
 
 
-def subir(quien, archivos, *, por_el_script: bool = False) -> list[Resultado]:
+def subir(quien, archivos, *, por_el_script: bool = False) -> Subida:
     """Guarda los comprobantes nuevos de `archivos` (pares de nombre y contenido: los bytes o el
     archivo abierto de un XML o de un ZIP de XML) y dice qué pasó con cada XML, en su orden.
     `SubidaRechazada` si trae más de `COMPROBANTES_POR_SUBIDA`. `por_el_script`: los subió el
@@ -243,13 +257,21 @@ def subir(quien, archivos, *, por_el_script: bool = False) -> list[Resultado]:
     almacenamiento). `turno.Ocupado` si otro trabajo pesado no le deja turno.
 
     Ya guardados, consulta su estatus en el SAT (`revisar_estatus`), y el de los repetidos que
-    nunca se consultaron, fuera de la transacción: la espera no detiene a nadie más. Luego liga
-    sola cada factura nueva, o repetida por ligar, que sustituye a una ligada y que el SAT no
-    reporta cancelada."""
+    nunca se consultaron, fuera de la transacción: la espera no detiene a nadie más. Si el SAT
+    está ocupado (`estatus.SatOcupado`), lo guardado se queda sin consultar, cada resultado como
+    estaba, y `Subida.sat_ocupado` lo dice. Luego liga sola cada factura nueva, o repetida por
+    ligar, que sustituye a una ligada y que el SAT no reporta cancelada."""
     with turno.de_uno_en_uno():  # leer y guardar la subida pesa; esperar al SAT, no
         resultados = _guardar(quien, archivos, por_el_script)
-    revisar_estatus(r.comprobante for r in resultados if _por_consultar(r))
-    return [_si_sustituye(quien, resultado) for resultado in resultados]
+    try:
+        revisar_estatus(r.comprobante for r in resultados if _por_consultar(r))
+    except estatus.SatOcupado:
+        sat_ocupado = True
+    else:
+        sat_ocupado = False
+    return Subida(
+        [_si_sustituye(quien, resultado) for resultado in resultados], sat_ocupado=sat_ocupado
+    )
 
 
 def _por_consultar(resultado: Resultado) -> bool:
@@ -678,7 +700,8 @@ def revisar_estatus(comprobantes) -> Revision:
     """Consulta al SAT, al momento, el estatus de `comprobantes` (con su empresa) y guarda cada
     respuesta con la hora en que llegó. Al que el SAT no responde, o que ya no alcanza el tiempo,
     se le queda el que tenía: «sin consultar» si nunca se consultó. Al que salió de la app mientras
-    tanto no se le guarda nada."""
+    tanto no se le guarda nada. Ocupa un lugar del SAT mientras consulta; sin lugar,
+    `estatus.SatOcupado` sin consultar ni guardar nada. Sin comprobantes no lo ocupa."""
     comprobantes = list(comprobantes)
     respuestas = estatus.consultar(
         [_pregunta(c) for c in comprobantes],

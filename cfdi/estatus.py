@@ -1,7 +1,7 @@
 """El estatus de un CFDI en el SAT: el servicio público de consulta, sin credenciales.
 
     Pregunta(rfc_emisor, rfc_receptor, total, uuid, sello)  # lo que se pregunta de un CFDI
-    consultar(preguntas, *, por_consulta, en_total) -> [Estatus | None]
+    consultar(preguntas, *, por_consulta, en_total) -> [Estatus | None]  # SatOcupado
     usar(sat) -> anterior                                   # en pruebas, el doble
 
 Se le pregunta con la expresión del QR de la representación impresa (Anexo 20, rubro I.D) y
@@ -12,11 +12,21 @@ Si el SAT no responde a tiempo, o responde algo que no se entiende, esa pregunta
 respuesta (None) y las demás siguen. Cada consulta espera a lo más `por_consulta` segundos, y
 todas juntas, `en_total`: las que ya no alcanzan ni se preguntan.
 
+A lo más `LUGARES` consultas esperan al SAT a la vez: cada llamada a `consultar` ocupa un lugar
+mientras pregunta, haga las preguntas que haga, y lo suelta al terminar, también si algo falla a
+media consulta. La que llega sin lugar no espera ni pregunta nada: `SatOcupado`, con el mensaje
+para quien la pidió. Una llamada sin preguntas no ocupa lugar. Cada espera al SAT ocupa un hilo del
+web (`gunicorn.conf.py`), y con todos ocupados nadie más recibe respuesta, ni la revisión de salud
+de Render: el tope deja hilos libres para lo demás (ADR 0035). Es por proceso, como el turno de los
+trabajos pesados (`archivos.turno`); con un solo proceso en Render (`WEB_CONCURRENCY=1`), es el de
+toda la app.
+
 El servicio es el de verdad (`cfdi.soap.PorSoap`) o, en pruebas, el doble
 `cfdi.memoria.SatEnMemoria` (fixture `sat_en_memoria`, en todas): ninguna prueba toca el SAT.
 """
 
 import functools
+import threading
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Protocol
@@ -57,6 +67,21 @@ EFOS_EN_LA_LISTA = frozenset({"100", "101", "102", "103", "104"})
 
 class SinRespuesta(Exception):
     """El SAT no respondió a tiempo, o respondió algo que no se entiende."""
+
+
+# Cuántas consultas esperan al SAT a la vez, en este proceso.
+LUGARES = 2
+
+_lugares = threading.BoundedSemaphore(LUGARES)
+
+
+class SatOcupado(Exception):
+    """Ya hay `LUGARES` consultas esperando al SAT: esta no se hizo."""
+
+    MENSAJE = "El SAT está ocupado, intenta en un momento."
+
+    def __init__(self):
+        super().__init__(self.MENSAJE)
 
 
 @dataclass(frozen=True)
@@ -109,7 +134,21 @@ def consultar(
     preguntas: list[Pregunta], *, por_consulta: float, en_total: float
 ) -> list[Estatus | None]:
     """La respuesta a cada pregunta, en su orden; None a las que el SAT no respondió o ya no
-    alcanzaron el tiempo."""
+    alcanzaron el tiempo. `SatOcupado`, sin preguntar nada, si no hay lugar; sin preguntas, []
+    sin ocupar ninguno."""
+    if not preguntas:
+        return []
+    if not _lugares.acquire(blocking=False):
+        raise SatOcupado
+    try:
+        return _consultar(preguntas, por_consulta, en_total)
+    finally:
+        _lugares.release()
+
+
+def _consultar(
+    preguntas: list[Pregunta], por_consulta: float, en_total: float
+) -> list[Estatus | None]:
     sat = _sat()
     vence = sat.reloj() + en_total
     respuestas: list[Estatus | None] = []

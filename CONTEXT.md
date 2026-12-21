@@ -408,6 +408,10 @@ _Avoid_: Pago (es el registro de contabilidad)
 En pantalla, el genérico de factura, egreso y complemento de pago: lo que se sube, lo que cuenta el tope de una subida y lo que lista la pestaña de egresos y complementos. De uno solo se dice cuál es. Solo llega a la app el de un proveedor validado al que esa empresa le emitió algún pedido, aunque después se cerrara o se cancelara; no cuentan los pedidos por autorizar ni los rechazados, que nunca le llegaron. Los demás se quedan en resguardo.
 _Avoid_: CFDI (en pantalla)
 
+**Estatus en el SAT**:
+Lo que el SAT responde de un comprobante al consultarlo, tal como lo dice: «Vigente», «Cancelado», «No Encontrado»… Se consulta al subirlo y al pulsar «Revisar estatus». Uno que aún no se consulta, o por el que el SAT no respondió, está sin consultar y cuenta como vigente. A lo más dos consultas esperan al SAT a la vez: la siguiente dice que el SAT está ocupado y no cambia nada; la subida guarda lo suyo igual y lo deja sin consultar (ADR 0035).
+_Avoid_: Estado (a secas: es el del pedido)
+
 **Por reintentar**:
 El comprobante que no se guarda porque aún no puede llegar y que vale la pena volver a intentar: el de una empresa que aún no está dada de alta en la app, que el script no envía y avisa que se dé de alta hasta que entra, o el de un emisor que no cumple lo que pide un comprobante para llegar, que el script deja en resguardo. Si le llega a la app, no lo guarda ni lo da por entregado; subido a mano, se rechaza con su motivo.
 
