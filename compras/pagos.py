@@ -6,7 +6,7 @@
     OTRO_PAGO                            # el resto del mensaje de su segundo envío (también el de
                                          # los pagos de un contrato)
     de(pedido) -> [RenglonDeTransferencia]   # sus pagos sin factura, con su transferencia
-    pagado(pedido) -> Decimal            # lo de sus pagos sin factura
+    pagado(pedido) -> Decimal            # sus pagos sin factura y los que nombran a sus facturas
     pagado_en_la_obra(obra, al) -> Decimal   # de todos sus pedidos, con fecha hasta `al`
     saldo_por_pagar(pedido) -> Decimal   # su por pagar (`compras.por_pagar`); negativo: a favor
     admite_pagos(pedido) -> bool         # emitido (con folio) y vigente
@@ -30,7 +30,8 @@ pagado queda a favor. Sin validación de CFDI.
 El pago a un proveedor se guarda como una transferencia (`Transferencia`) con sus renglones
 (`RenglonDeTransferencia`), cada uno de una factura o de un pedido sin factura. Desde la página
 de pagos del pedido se registra una transferencia de un solo renglón sin factura de ese pedido, y
-lo pagado de un pedido es lo de sus pagos sin factura.
+lo pagado de un pedido es lo de sus pagos sin factura más lo de los renglones que nombran a sus
+facturas ligadas (`compras.cuadre.pagos_de_varios`).
 
 El formulario de los pagos de un pedido lleva el token del registro común de formularios ya
 enviados (`cuentas.doble_envio`, ADR 0032): `registrar` lo aparta con el pedido ya bloqueado, y
@@ -51,7 +52,7 @@ from django.db import transaction
 from django.db.models import Q, Sum
 from django.utils import timezone
 
-from compras import pedidos, por_pagar
+from compras import cuadre, pedidos, por_pagar
 from compras.models import PEDIDOS_VIGENTES, Pedido, RenglonDeTransferencia, Transferencia
 from cuentas import doble_envio
 from cuentas.acciones import Accion
@@ -207,8 +208,8 @@ def de(pedido: Pedido) -> list[RenglonDeTransferencia]:
 
 
 def pagado(pedido: Pedido) -> Decimal:
-    """Lo de sus pagos sin factura."""
-    return pedido.pagos_sin_factura.aggregate(suma=Sum("monto"))["suma"] or CERO
+    """Lo de sus pagos sin factura y lo de los renglones que nombran a sus facturas ligadas."""
+    return cuadre.pagado_de_varios([pedido.pk]).get(pedido.pk, CERO)
 
 
 def pagado_en_la_obra(obra, al) -> Decimal:
