@@ -8,6 +8,7 @@ from django.urls import reverse
 
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from presupuesto import partidas, vigente, viviendas
+from presupuesto.models import ViviendaDelLote
 from presupuesto.tests.utiles import (
     con_edificios,
     pantalla_de_partidas,
@@ -180,6 +181,131 @@ def test_si_la_cuenta_no_cambia_no_hay_aviso(client, obra, control, etiquetas, p
     # Control: el guardado sí contestó.
     assert len(avisos) == 1
     assert "vivienda" not in avisos[0]
+
+
+@pytest.mark.parametrize(
+    ("se_van", "vuelve", "antes", "despues"),
+    [
+        ({N2: "N3"}, {N2: "N2"}, 16, 24),
+        # Sin niveles hay 4, una por lote; con el primero que vuelve, sus dos en cada uno.
+        ({PB: "", N1: "", N2: ""}, {PB: "PB"}, 4, 8),
+    ],
+    ids=["con otros niveles", "es el primero"],
+)
+def test_si_vuelve_un_nivel_y_la_cuenta_sube_no_hay_aviso(
+    client, obra, control, se_van, vuelve, antes, despues
+):
+    presupuesto = _de_tres_niveles(obra, control, edificios=4)
+    _guardar(client, presupuesto, se_van)
+    assert _cuantas(presupuesto) == antes
+
+    avisos = _guardar(client, presupuesto, vuelve)
+
+    assert _cuantas(presupuesto) == despues
+    assert avisos == [_cambiadas(1, 3)]
+
+
+def test_si_un_nivel_se_va_y_otro_vuelve_cuenta_solo_las_del_que_se_va(client, obra, control):
+    presupuesto = _de_tres_niveles(
+        obra, control, edificios=4, por_nivel={"PB": ["Norte"], "N1": NORTE_Y_SUR, "N2": ["Sur"]}
+    )
+    _guardar(client, presupuesto, {N2: "N3"})
+    assert _cuantas(presupuesto) == 12
+
+    avisos = _guardar(client, presupuesto, {N1: "N3", N2: "N2"})
+
+    # Se van las 8 de N1 y vuelven las 4 de N2: la cuenta baja 4.
+    assert _cuantas(presupuesto) == 8
+    assert avisos == [
+        _cambiadas(2, 6),
+        "8 viviendas dejan de contar: el nivel N1 ya no está en el prototipo.",
+    ]
+
+
+def test_las_viviendas_de_un_lote_retirado_no_entran_en_el_aviso(client, obra, control):
+    presupuesto = _de_tres_niveles(obra, control, edificios=4)
+    publicar_sintetico(obra, con_edificios(4, niveles=TRES, sin=(3,)))
+    (retirado,) = vigente.lotes_retirados(presupuesto)
+    # Control: conserva las suyas, también las dos de N2.
+    assert ViviendaDelLote.objects.filter(lote=retirado, etiqueta="N2").count() == 2
+
+    avisos = _guardar(client, presupuesto, {N2: "N3"})
+
+    assert avisos[1:] == ["6 viviendas dejan de contar: el nivel N2 ya no está en el prototipo."]
+    assert _cuantas(presupuesto) == 12
+
+
+@pytest.mark.parametrize(
+    ("vuelven", "por_que"),
+    [
+        ({PB: "PB"}, "el prototipo ya tiene niveles."),
+        (
+            {PB: "PB", N1: "N1"},
+            "el prototipo ya tiene niveles y falta decir cuántas hay en cada uno.",
+        ),
+    ],
+    ids=["los que vuelven ya las traen", "a uno le faltan"],
+)
+def test_al_volver_a_poner_niveles_solo_dice_que_falta_decir_cuantas_si_falta(
+    client, obra, control, vuelven, por_que
+):
+    presupuesto = _de_tres_niveles(obra, control, edificios=4, por_nivel={"PB": ["Norte"]})
+    for lote in vigente.lotes(presupuesto)[1:3]:
+        (norte,) = viviendas.del_lote(lote).niveles[0].viviendas
+        viviendas.quitar(norte)
+    _guardar(client, presupuesto, {PB: "", N1: "", N2: ""})
+    assert _cuantas(presupuesto) == 4
+
+    avisos = _guardar(client, presupuesto, vuelven)
+
+    assert _cuantas(presupuesto) == 2
+    assert avisos[1:] == [f"2 viviendas dejan de contar: {por_que}"]
+
+
+def _elegir_en(client, presupuesto, edificio: int, muro: int, etiqueta: str) -> list[str]:
+    """Los mensajes de «Guardar» en la rama de ese edificio con el muro (su ID de Opus) marcado."""
+    lote = vigente.lotes(presupuesto)[edificio - 1]
+    pk = renglon_de_opus(presupuesto, muro).pk
+    datos = {"renglon": pk, f"etiqueta-renglon-{pk}": etiqueta}
+    return mensajes(client.post(pantalla_de_partidas(presupuesto, lote), datos, follow=True).text)
+
+
+def test_elegir_a_mano_en_otro_lote_no_le_pone_niveles_al_prototipo(client, obra, control):
+    presupuesto = _sin_partidas(obra, 4)
+    muro = renglon_de_opus(presupuesto, N1)
+    partidas.elegir(control, presupuesto, [muro], {muro: ""})  # el Edificio 1, la rama modelo
+
+    avisos = _elegir_en(client, presupuesto, 3, 3030, "N2")
+
+    assert avisos == ["1 partida de control elegida."]
+    assert partida_de_opus(3030).etiqueta == "N2"
+    assert _cuantas(presupuesto) == 4
+    # Control: el mismo nivel, elegido en la rama modelo, sí los pone.
+    assert _elegir_en(client, presupuesto, 1, PB, "PB")[-1] == (
+        "4 viviendas dejan de contar: el prototipo ya tiene niveles y falta decir cuántas hay en"
+        " cada uno."
+    )
+    assert _cuantas(presupuesto) == 0
+
+
+def test_si_al_elegir_nace_la_rama_modelo_avisa_por_los_niveles_que_ya_tenia_ese_lote(
+    client, obra, control
+):
+    presupuesto = _sin_partidas(obra, 3)
+    # De dos lotes a la vez no hay rama modelo, ni niveles.
+    muros = [renglon_de_opus(presupuesto, i) for i in (2010, 3020)]
+    partidas.elegir(control, presupuesto, muros, dict(zip(muros, ("PB", "N1"), strict=True)))
+    assert _cuantas(presupuesto) == 3
+
+    avisos = _elegir_en(client, presupuesto, 2, 2030, "")
+
+    # El Edificio 2 es ya la rama modelo, y su «Muro PB» le pone el nivel PB al prototipo.
+    assert vigente.etiquetas(presupuesto) == ["PB"]
+    assert _cuantas(presupuesto) == 0
+    assert avisos[-1] == (
+        "3 viviendas dejan de contar: el prototipo ya tiene niveles y falta decir cuántas hay en"
+        " cada uno."
+    )
 
 
 def test_en_urbanizacion_nunca_hay_aviso_de_viviendas(client, obra, control):

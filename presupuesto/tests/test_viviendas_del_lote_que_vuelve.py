@@ -326,7 +326,7 @@ def test_en_un_prototipo_horizontal_el_que_vuelve_conserva_su_orientacion(
     pantalla = _viviendas_de(client, control, presupuesto)
     ficha = client.get(reverse("presupuesto:lote", args=[tres.pk])).text
 
-    assert viviendas.prototipo(presupuesto).horizontal
+    assert viviendas.prototipo(presupuesto).sin_niveles
     assert 'value="Oriente"' in elemento(ficha, "#orientacion_del_lote")
     assert _de_la_obra(pantalla) == "3 viviendas en 3 lotes vigentes"
 
@@ -342,7 +342,7 @@ def test_en_un_prototipo_horizontal_el_que_vuelve_con_su_marca_de_excepcion_no_s
     for muro in (1010, 1020, 1030, 1040):
         partidas.quitar(control, partida_de_opus(muro))
     tres = _lote(presupuesto, 3)
-    assert viviendas.prototipo(presupuesto).horizontal
+    assert viviendas.prototipo(presupuesto).sin_niveles
     assert tres.viviendas_con_excepcion  # Control: conserva la marca de cuando era vertical.
 
     leidos = _publicar_en_pantalla(client, arboleda, con_edificios(4))

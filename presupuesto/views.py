@@ -323,10 +323,15 @@ def _guardar_partidas(request, elegido: Presupuesto) -> None:
                 if renglones
                 else None
             )
-            # Las etiquetas cambiaron en la misma lectura; las de lo elegido, que ella no trae, van
-            # aparte.
-            quedan = {*vigente.etiquetas(lectura.presupuesto, la_rama)}
-            quedan |= {p.etiqueta for p in eleccion.creadas if p.etiqueta} if eleccion else set()
+            # Las etiquetas cambiaron en la misma lectura, que no trae lo elegido: con ello, los
+            # niveles son los de la rama modelo de ahora, que pudo nacer al elegir. Lo elegido a
+            # mano en otro lote no le pone niveles al prototipo.
+            queda = la_rama
+            if eleccion is not None:
+                queda = vigente.rama_modelo(
+                    lectura.presupuesto, [*la_rama.vigentes, *eleccion.creadas]
+                )
+            quedan = vigente.etiquetas(lectura.presupuesto, queda)
             de_las_viviendas = viviendas.al_cambiar_los_niveles(
                 lectura.presupuesto, niveles, quedan
             )
