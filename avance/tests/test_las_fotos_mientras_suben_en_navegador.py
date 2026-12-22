@@ -1,7 +1,8 @@
 """Mientras sube una foto del avance no se elige otra ni se registra, en Chromium
 (static/js/fotos-de-avance.js y subir-foto.js): el selector y el botón vuelven al terminar, al
 fallar y al minuto sin avanzar, y una respuesta que llega después de darse por perdida no hace
-nada. La remisión, en `compras`; un adjunto, en `cobro`.
+nada. De varias, si una se da por perdida, las que faltaban ya no se intentan. La remisión, en
+`compras`; un adjunto, en `cobro`.
 
 El minuto se prueba con el reloj de la página en la mano de la prueba, sin esperar de verdad
 (`tests.bucket_en_el_navegador`). Datos: la hoja de treinta (`treinta`)."""
@@ -248,26 +249,70 @@ def test_la_subida_que_termina_tarde_no_mete_la_foto_ni_toca_el_boton(pagina, co
     controles.dice("1 de 5 fotos listas.")
 
 
-def test_de_varias_la_perdida_no_detiene_las_que_faltan(
+def test_tres_fotos_sin_senal_vuelven_al_minuto_y_no_al_minuto_tres(pagina, controles, h, subidas):
+    con_el_reloj_en_la_mano(pagina)
+    permisos = detener_el_permiso(pagina)
+    controles.elegir(fotos(3))
+    esperar(pagina, permisos)
+    adelantar(pagina, 45)
+    controles.se_espera()  # control: todavía no pasa el minuto
+
+    adelantar(pagina, 15)
+
+    controles.dice(f"{LA_FOTO_PERDIDA} 0 de 5 fotos listas.")
+    controles.ya_se_puede()
+    assert len(permisos) == 1  # ni la segunda ni la tercera se pidieron
+
+    # Lo escrito sigue ahí: con otra foto, se registra.
+    subidas.soltar()
+    controles.elegir(fotos(1, "nueva"))
+    esperar(pagina, permisos, 2)
+    permisos.pop().continue_()
+    controles.dice("1 de 5 fotos listas.")
+    mandar(pagina)
+    assert paso(h.a) == 45  # 18 de 40 M2
+
+
+def test_de_tres_la_perdida_deja_la_que_ya_subio_y_no_pide_la_que_falta(
     pagina, controles, subidas, archivos_en_memoria
 ):
     con_el_reloj_en_la_mano(pagina)
+    permisos = detener_el_permiso(pagina)
     controles.elegir(fotos(3))
+    esperar(pagina, permisos)
+    permisos[0].continue_()
     subidas.esperar(pagina)
+    subidas.soltar_una()
+    esperar(pagina, permisos, 2)
+    permisos[1].continue_()
+    subidas.esperar(pagina)  # la segunda
 
     adelantar(pagina, 60)
 
-    subidas.esperar(pagina, 2)  # la perdida y la segunda
-    controles.se_espera()
-    subidas.rutas.pop(0)
+    controles.dice(f"{LA_FOTO_PERDIDA} 1 de 5 fotos listas.")
+    controles.ya_se_puede()
+    expect(_listas(pagina)).to_have_count(1)
+    assert list(archivos_en_memoria.objetos.values()) == [b"foto 0"]
+    assert len(permisos) == 2  # la tercera no se pidió
+
+
+def test_de_tres_la_que_el_bucket_rechaza_no_detiene_la_que_falta(
+    pagina, controles, subidas, archivos_en_memoria
+):
+    controles.elegir(fotos(3))
+    subidas.esperar(pagina)
     subidas.soltar_una()
+    subidas.esperar(pagina)
+    subidas.rutas.pop()[1].fulfill(status=403, headers={"Access-Control-Allow-Origin": "*"})
     subidas.esperar(pagina)  # la tercera
     controles.se_espera()
     subidas.soltar_una()
-    controles.dice(LA_FOTO_PERDIDA)
+
+    controles.dice(
+        "El almacenamiento rechazó el archivo. Vuelve a intentarlo. 2 de 5 fotos listas."
+    )
     controles.ya_se_puede()
-    expect(_listas(pagina)).to_have_count(2)
-    assert list(archivos_en_memoria.objetos.values()) == [b"foto 1", b"foto 2"]
+    assert list(archivos_en_memoria.objetos.values()) == [b"foto 0", b"foto 2"]
 
 
 def test_el_boton_deshabilitado_por_otro_motivo_sigue_asi_al_terminar(pagina, controles, subidas):

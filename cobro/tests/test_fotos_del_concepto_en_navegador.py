@@ -12,7 +12,15 @@ from playwright.sync_api import expect
 
 from cobro import borradores
 from cobro.tests.utiles import a_mano
-from tests.bucket_en_el_navegador import admitir_el_bucket, con_el_bucket_en_memoria, fotos
+from tests.bucket_en_el_navegador import (
+    LA_FOTO_PERDIDA,
+    Controles,
+    adelantar,
+    admitir_el_bucket,
+    con_el_bucket_en_memoria,
+    con_el_reloj_en_la_mano,
+    fotos,
+)
 from tests.navegador import LAPTOP, abrir
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
@@ -45,3 +53,27 @@ def test_de_nueve_fotos_suben_ocho(pagina, archivos_en_memoria):
     expect(pagina.locator("[data-estado-fotos]")).to_contain_text("8 de 8 fotos listas.")
     expect(pagina.locator("[data-vistas] input[name=foto]")).to_have_count(8)
     assert len(archivos_en_memoria.objetos) == 8
+
+
+def test_de_tres_la_perdida_no_deja_intentar_la_que_falta_y_dice_cuantas_quedaron(
+    pagina, archivos_en_memoria, subidas
+):
+    con_el_bucket_en_memoria(pagina, archivos_en_memoria, subidas)  # ahora, retenidas
+    controles = Controles(
+        selector=pagina.locator("[data-fotos]"),
+        boton=pagina.get_by_role("button", name="Agregar las fotos"),
+        estado=pagina.locator("[data-estado-fotos]"),
+    )
+    con_el_reloj_en_la_mano(pagina)
+    controles.elegir(fotos(3))
+    subidas.esperar(pagina)
+    subidas.soltar_una()
+    subidas.esperar(pagina)  # la segunda
+    controles.se_espera()
+
+    adelantar(pagina, 60)
+
+    controles.dice(f"{LA_FOTO_PERDIDA} 1 de 8 fotos listas.")
+    controles.ya_se_puede()
+    expect(pagina.locator("[data-vistas] input[name=foto]")).to_have_count(1)
+    assert len(subidas.rutas) == 1  # la perdida; la tercera no se intentó

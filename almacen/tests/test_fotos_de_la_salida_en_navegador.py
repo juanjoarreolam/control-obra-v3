@@ -14,7 +14,15 @@ from playwright.sync_api import expect
 
 from almacen import salidas
 from almacen.tests.test_salidas import obra_con_almacen
-from tests.bucket_en_el_navegador import admitir_el_bucket, con_el_bucket_en_memoria, fotos
+from tests.bucket_en_el_navegador import (
+    LA_FOTO_PERDIDA,
+    Controles,
+    adelantar,
+    admitir_el_bucket,
+    con_el_bucket_en_memoria,
+    con_el_reloj_en_la_mano,
+    fotos,
+)
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
@@ -58,3 +66,32 @@ def test_tres_fotos_con_lugar_para_dos_suben_dos_y_la_pantalla_dice_que_no_caben
     pagina.wait_for_url(lambda direccion: "/salidas/nueva/" not in direccion)
     (salida,) = salidas.de_la_obra(g.obra)
     assert [foto.clave for foto in salida.fotos.all()] == list(archivos_en_memoria.objetos)
+
+
+def test_de_tres_la_perdida_no_deja_intentar_la_que_falta_y_dice_cuantas_quedaron(
+    navegador, g, archivos_en_memoria, bucket_a_la_vista, subidas
+):
+    cemento = g.entra("MAT-CEM", "10")
+    pagina = navegador(g.almacenista)
+    con_el_bucket_en_memoria(pagina, archivos_en_memoria, subidas)
+    url = reverse("almacen:nueva_salida", args=[g.obra.pk])
+    pagina.goto(f"{url}?insumo={cemento.pk}&p={g.muros(1).pk}")
+    selector = pagina.locator("[data-selector-de-fotos]")
+    controles = Controles(
+        selector=selector.locator("[data-fotos]"),
+        boton=pagina.get_by_role("button", name="Registrar salida"),
+        estado=selector.locator("[data-estado-fotos]"),
+    )
+    con_el_reloj_en_la_mano(pagina)
+    controles.elegir(fotos(3, "salida"))
+    subidas.esperar(pagina)
+    subidas.soltar_una()
+    subidas.esperar(pagina)  # la segunda
+    controles.se_espera()
+
+    adelantar(pagina, 60)
+
+    controles.dice(f"{LA_FOTO_PERDIDA} 1 de 5 fotos listas.")
+    controles.ya_se_puede()
+    expect(selector.locator("[data-vistas] input[name=foto]")).to_have_count(1)
+    assert len(subidas.rutas) == 1  # la perdida; la tercera no se intentó

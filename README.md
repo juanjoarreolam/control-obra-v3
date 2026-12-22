@@ -1211,7 +1211,8 @@ El navegador sube las fotos **directo al bucket** con una URL firmada, sin pasar
 máximo), reduce la foto a JPEG de 2000 px, hace el `PUT` y deja la ficha firmada en el formulario;
 al guardar, `archivos.confirmar` revisa la ficha y que el archivo llegó. Mientras sube un archivo,
 el selector y el botón de enviar están deshabilitados, y al minuto sin avanzar la subida se da por
-perdida (`static/js/subir-foto.js`). `archivos.url(clave)` da
+perdida (`static/js/subir-foto.js`) y, si se eligieron varias fotos, las que faltaban ya no se
+intentan (`static/js/fotos-de-avance.js`). `archivos.url(clave)` da
 una URL temporal para verla. La CSP permite el origen de `R2_ENDPOINT_URL` en `img-src` y
 `connect-src`, y el bucket necesita CORS para el dominio de la app (`PUT` y `GET` con
 `Content-Type`; lo configura el asistente de despliegue). Las fotos de remisión van con prefijo
