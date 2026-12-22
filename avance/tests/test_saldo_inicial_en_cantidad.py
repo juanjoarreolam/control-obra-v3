@@ -720,6 +720,7 @@ def test_copiar_deja_fuera_a_la_pendiente_para_control_de_obra_y_copia_las_demas
 
 
 def test_el_primer_lote_sigue_sin_copiar(client, s):
+    _en_el_1(s)
     assert 'name="copiar"' not in _pantalla(client, s, 1)
     assert 'name="copiar"' in _pantalla(client, s, 2)  # control: el segundo sí
 
@@ -837,8 +838,9 @@ def test_al_cerrar_0_39_de_40_no_crea_captura_y_0_40_si(s):
 
 @pytest.fixture
 def muros_en_18_de_40(s):
-    """Muros del Edificio 2 en 40 M2, guardado en 18 de 40 M2, y su Cimentación en 40 %: en el
-    Edificio 2 se ofrecen los dos atajos."""
+    """Muros del Edificio 2 en 40 M2, guardado en 18 de 40 M2, y su Cimentación en 40 %; el
+    Edificio 1, guardado: en el 2 se ofrecen los dos atajos."""
+    _en_el_1(s)
     medir(s.presupuesto, MUROS[2], "40", "M2")
     _guardar_en(s, 2, {s.muros[2]: reglas.Cantidad(D("18")), s.cimentacion[2]: 40})
     return s

@@ -19,6 +19,7 @@ ya capturada al corregir, rotulada si ya no aplica (`almacen.forms.selector_al_r
 cotización ni lee ni anota la unidad por omisión. Los artículos de la bolsa van en su unidad.
 """
 
+from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import NamedTuple
@@ -420,6 +421,7 @@ class _OfertaVisible:
     cotizacion: Cotizacion
     fecha: object
     unidad: str
+    equivale: str  # «1 kilo = 0.02 bulto», si en el comparativo hay otra unidad que se llama igual
     elegida: bool
     vencida: bool  # su cotización pasó su vigencia; se puede elegir igual
     # Montos: None para quien no puede ver costos.
@@ -446,12 +448,18 @@ class _ComparativoVisible:
 
 def _vista(resultado: comparativo.Comparativo, ve_costos: bool) -> _ComparativoVisible:
     """El comparativo con los montos solo si quien lo ve puede ver costos."""
+    factores = defaultdict(set)  # los de cada nombre de unidad que el comparativo pone lado a lado
+    for con_unidad in (resultado, *resultado.ofertas):
+        factores[unidades.normalizado(con_unidad.unidad)].add(con_unidad.factor)
     ofertas = [
         _OfertaVisible(
             proveedor=o.proveedor,
             cotizacion=o.cotizacion,
             fecha=o.fecha,
             unidad=o.unidad,
+            equivale=f"1 {o.unidad} = {exacta(o.factor)} {resultado.item.unidad}"
+            if len(factores[unidades.normalizado(o.unidad)]) > 1
+            else "",
             elegida=o == resultado.elegida,
             vencida=o.vencida,
             precio=o.precio if ve_costos else None,

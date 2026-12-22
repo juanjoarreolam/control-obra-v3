@@ -17,19 +17,22 @@ Sin `(%)mo`, Muros 4,440 y Cimentación 13,332.4444 en cada edificio; con ella, 
 import datetime
 import re
 from decimal import Decimal as D
+from types import SimpleNamespace
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.template import Context, Template
 from django.urls import reverse
 
-from avance.tests.utiles import el_maistro
+from avance.tests.utiles import MURO_DE_BLOCK_1, el_maistro
 from compras.tests.utiles import arboleda
 from nomina import previa
-from obras.tests.utiles import crear_usuario
+from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from presupuesto import partidas, vigente
 from presupuesto.tests.utiles import (
     arriba_de_los_lotes,
     de_otro_archivo,
+    prototipo_de_cimentacion_y_losas,
     publicar_sintetico,
     renglon_de_opus,
 )
@@ -155,6 +158,47 @@ def test_con_todas_las_partidas_al_100_las_dos_dicen_100(client, archivos_en_mem
     assert _fisico_de_por_semana(client, g) == "100.0 %"
     # Control: el de costo no se volvió el físico; sin costo real, sigue en cero.
     assert ">0.0 %<" in elemento(_ultima_de_por_semana(client, g), "[data-de-costo]")
+
+
+def test_a_la_mitad_de_una_decima_las_tres_redondean_hacia_arriba(client, archivos_en_memoria):
+    """Cuatro lotes de igual importe con uno al 25 %: 6.25 % justo."""
+    obra = crear_obra()
+    control, direccion = crear_usuario("control"), crear_usuario("direccion")
+    asignar(control, "control-de-obra", obra)
+    asignar(direccion, "direccion", obra)
+    presupuesto = prototipo_de_cimentacion_y_losas(obra, edificios=4)
+    partidas.elegir(control, presupuesto, [renglon_de_opus(presupuesto, MURO_DE_BLOCK_1)])
+    primera, *otras = vigente.partidas(presupuesto)
+    assert len(otras) == 3
+    g = SimpleNamespace(obra=obra, residente=control)
+    _capturar(g, archivos_en_memoria, primera, 25)
+    client.force_login(direccion)
+
+    filas = _filas(_libro(client.get(reverse("reportes:semanas_excel", args=[obra.pk]))))
+
+    assert _de_avance(client, g) == "6.3 %"
+    assert _fisico_de_por_semana(client, g) == "6.3 %"
+    assert D(str(_bloque(filas, "Semana del")[-1][7])) == D("6.3")
+
+
+@pytest.mark.parametrize(
+    ("real", "se_lee"),
+    [
+        ("99960.00", "0.0 %"),  # -0.04
+        ("100040.00", "0.0 %"),
+        ("100000.00", "0.0 %"),
+        ("99940.00", "\N{MINUS SIGN}0.1 %"),  # -0.06
+        ("99950.00", "\N{MINUS SIGN}0.1 %"),  # -0.05, la mitad
+        ("100060.00", "+0.1 %"),
+        ("106250.00", "+6.3 %"),
+    ],
+)
+def test_la_desviacion_que_redondea_a_cero_va_sin_signo(real, se_lee):
+    renglon = costo.RenglonDelCosto("Materiales y equipo", D("0"), D("100000.00"), D(real))
+
+    plantilla = Template("{% load reporte %}{{ r.desviacion|desviacion }}")
+
+    assert plantilla.render(Context({"r": renglon})) == se_lee
 
 
 def test_sin_partidas_ninguna_de_las_dos_inventa_un_porcentaje(client):

@@ -142,6 +142,10 @@ def saldo_del_presupuesto(request, pk):
     return _captura(request, presupuesto, None)
 
 
+# «Copiar del lote anterior» armado a mano: la pantalla no lo ofrece si allá no hay nada guardado.
+NADA_QUE_COPIAR = "No hay nada guardado en el lote anterior: no se copió nada."
+
+
 def _captura(request, presupuesto: Presupuesto, lote: Lote | None):
     obra = presupuesto.obra
     edita = SALDO_INICIAL.exigir(request.user, obra, envia=request.method == "POST")
@@ -150,6 +154,8 @@ def _captura(request, presupuesto: Presupuesto, lote: Lote | None):
         raise Http404
     filas = saldo_inicial.filas(presupuesto, lote)
     anterior, siguiente = saldo_inicial.vecinos(presupuesto, lote) if lote else (None, None)
+    if anterior and not saldo_inicial.hay_guardado(presupuesto, anterior):
+        anterior = None  # no hay qué copiar: el atajo no se ofrece
     aqui = (
         reverse("avance:saldo_del_lote", args=[presupuesto.pk, lote.pk])
         if lote
@@ -158,6 +164,8 @@ def _captura(request, presupuesto: Presupuesto, lote: Lote | None):
     error = ""
     if request.method == "POST":
         try:
+            if request.POST.get("copiar") and lote and anterior is None:
+                raise saldo_inicial.SaldoRechazado(NADA_QUE_COPIAR)
             valores = _valores_enviados(request, presupuesto, lote, filas)
             saldo_inicial.guardar(presupuesto, lote, valores)
         except saldo_inicial.SaldoRechazado as rechazo:
@@ -188,8 +196,8 @@ def _valores_enviados(request, presupuesto, lote, filas) -> dict:
     """Lo que se mandó de cada partida que entra en el saldo (`reglas.valor_elegido`: un %, una
     cantidad o None, sin cambio), con el atajo aplicado: «todo al 100 hasta esta partida»
     (`hasta`: la cantidad igual al total donde hay medida, 100 % donde no) o «copiar del lote
-    anterior» (`copiar`: el % de cada una). `SaldoRechazado` con su porqué si un valor no se
-    lee: no se guarda nada."""
+    anterior» (`copiar`: el % de cada una de las que allá están guardadas).
+    `SaldoRechazado` con su porqué si un valor no se lee: no se guarda nada."""
     entran = [fila for fila in filas if not fila.pendiente]
     try:
         valores = {fila.partida.pk: _valor(request, fila) for fila in entran}

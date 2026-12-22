@@ -23,7 +23,7 @@ pie.
 """
 
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import NamedTuple
 
 from avance.porcentajes import QUE_NO_ENTRA
@@ -346,14 +346,22 @@ def pesos(monto) -> str:
 
 
 def desviacion(porcentaje) -> str:
-    """32.96 es «+33.0 %» y -32.96, «33.0 %» con el signo menos; sin porcentaje, la raya."""
+    """32.96 es «+33.0 %» y -32.96, «33.0 %» con el signo menos; lo que redondea a cero, «0.0 %» sin
+    signo; sin porcentaje, la raya."""
     if porcentaje is None:
         return _RAYA
-    return f"{Decimal(porcentaje):+.1f} %".replace("-", _MENOS)
+    redondeado = _al_decimo(porcentaje)
+    return f"{redondeado:{'+' if redondeado else ''}.1f} %".replace("-", _MENOS)
 
 
 def por_ciento(porcentaje) -> str:
     """14.4773 es «14.5 %»; sin porcentaje, la raya."""
     if porcentaje is None:
         return _RAYA
-    return f"{Decimal(porcentaje):.1f} %".replace("-", _MENOS)
+    return f"{_al_decimo(porcentaje):.1f} %".replace("-", _MENOS)
+
+
+def _al_decimo(porcentaje) -> Decimal:
+    """A una décima, la mitad hacia arriba (6.25 es 6.3), como Avance y el Excel; sin «-0.0»."""
+    redondeado = Decimal(porcentaje).quantize(Decimal("0.1"), ROUND_HALF_UP)
+    return redondeado or abs(redondeado)

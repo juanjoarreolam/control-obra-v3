@@ -59,3 +59,30 @@ def test_tomar_peg_1l_se_confirma_dentro_del_par_sin_cerrar_la_barra(navegador, 
     assert parse_qs(urlsplit(pagina.url).query)["barra"] == ["desplegada"]
     linea = e.lineas["PE-412"][4]
     assert RenglonDePedido.objects.get(pk=linea.pk).sku == "PEG-1L"
+
+
+def test_la_linea_elegida_para_el_sku_se_conserva_y_es_la_que_se_confirma(navegador):
+    e = encinal(de_opus=True)
+    ruta = pestana_del_pedido(e["PE-412"], [("marcada", e["BV-2012"].pk), ("barra", "desplegada")])
+    pagina = abrir(navegador, e.tomas, ruta, LAPTOP)
+    no_esta = pagina.locator("[data-barra] [data-no-esta]").filter(has_text="TORNILLERÍA")
+    lista = no_esta.locator("[data-lineas-sin-sku]")
+    expect(lista.locator("option:checked")).to_have_text("5. Pegamento PVC 1 L")
+    pedidas = []
+    pagina.on("request", lambda peticion: pedidas.append(peticion.url))
+
+    lista.select_option(label="10. Coladera de piso")
+    pagina.wait_for_timeout(500)  # lo que tardaba en regresar sola a la primera
+
+    expect(lista.locator("option:checked")).to_have_text("10. Coladera de piso")
+    assert pedidas == []
+
+    no_esta.locator("[data-tomar-sku='TOR-1']").click()
+
+    expect(pagina.locator("[data-confirmar-sku] #tomar-sku-titulo")).to_have_text(
+        "Tomar TOR-1 como SKU de «Coladera de piso»"
+    )
+
+    # Control: desmarcar una casilla sí repinta la barra.
+    pagina.locator(f"[data-casillas] [name='marcada'][value='{e['BV-2012'].pk}']").uncheck()
+    expect(pagina.locator("[data-barra]")).to_have_count(0)

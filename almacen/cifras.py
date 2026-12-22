@@ -11,7 +11,8 @@ Sin ceros de relleno. `exacta` es para lo que se vuelve a capturar o se compara 
 formulario, un mensaje con la existencia justa). Lo escrito se lee con una sola regla,
 `sin_coma_de_miles`, la de la requisición: solo se quita la coma que va en grupos de tres en toda
 la cifra. Así leen «Contado» en el conteo, las celdas de «Agregar por insumo» y «Editar
-cantidades», y la conversión de una o de varias cantidades al cambiar de unidad.
+cantidades», la conversión de una o de varias cantidades al cambiar de unidad, los textos del Excel
+de compras previas y el volumen a mano de la estimación al cliente.
 """
 
 import re
