@@ -217,6 +217,8 @@ def _por_insumo(request, contexto, *, por_que=None):
             edicion.add_error(*por_que)
         for renglon in insumo.renglones:
             renglon.campo = edicion.campo(renglon)
+            # Con JavaScript, el máx con que el almacén lo convierte al cambiar de unidad.
+            renglon.cabe = topes.en_el_campo(renglon.rebase_de_hoy.cabe.normalize())
             renglon.unidad_del_campo = edicion.unidad_del_campo(renglon)
             renglon.ya_no_aplica = edicion.ya_no_aplica(renglon)
             renglon.no_es_la_de_hoy = edicion.no_es_la_de_hoy(renglon)

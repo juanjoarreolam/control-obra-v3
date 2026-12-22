@@ -296,8 +296,9 @@ class RenglonDeRequisicion(models.Model):
     @property
     def propuesta_en_su_unidad(self) -> Decimal | None:
         """Lo que propuso el programa, en la unidad del renglón y a los decimales de la captura,
-        al medio hacia arriba: 3 bulto propuestos son 0.4286 caja de 7. None si no es
-        propuesto."""
+        al medio hacia arriba: 3 bulto propuestos son 0.4286 caja de 7. Lo que se escribió hacia
+        abajo para no rebasar el saldo (0.4285) se guardó ya así
+        (`requisiciones.como_se_escribio`) y se lee igual. None si no es propuesto."""
         if self.cantidad_propuesta is None:
             return None
         return self.su_unidad.desde_opus(self.cantidad_propuesta, decimales=DECIMALES_DE_LA_CAPTURA)

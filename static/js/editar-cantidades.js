@@ -118,6 +118,7 @@
         valor: campo.value,
         original: campo.dataset.original,
         unidad: campo.dataset.unidad,
+        cabeEnOpus: campo.dataset.cabeEnOpus,
         yaNoAplica: campo.dataset.yaNoAplica,
         noEsLaDeHoy: campo.dataset.noEsLaDeHoy,
         en: campo.dataset.en,
@@ -147,6 +148,7 @@
         campo.name = nombre;
         campo.dataset.original = lo.original;
         if (lo.unidad !== undefined) campo.dataset.unidad = lo.unidad;
+        if (lo.cabeEnOpus !== undefined) campo.dataset.cabeEnOpus = lo.cabeEnOpus;
         if (lo.yaNoAplica !== undefined) campo.dataset.yaNoAplica = lo.yaNoAplica;
         if (lo.noEsLaDeHoy !== undefined) campo.dataset.noEsLaDeHoy = lo.noEsLaDeHoy;
         caja.appendChild(campo);

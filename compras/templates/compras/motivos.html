@@ -36,7 +36,7 @@
             {% for renglon in lote.filas %}
               <tr data-clave="{{ renglon.insumo.clave }}">
                 <td><label for="motivo-{{ renglon.pk }}"><strong>{{ renglon.insumo.descripcion }}</strong>: {{ renglon.cantidad|cifra }} {{ renglon.unidad }} · rebasa por {{ renglon.rebase_de_hoy.exceso|rebasa_por }} {{ renglon.insumo.unidad }}</label></td>
-                <td><textarea name="motivo-{{ renglon.pk }}" id="motivo-{{ renglon.pk }}" rows="2" required></textarea></td>
+                <td><textarea name="motivo-{{ renglon.pk }}" id="motivo-{{ renglon.pk }}" rows="2" required>{{ renglon.motivo_escrito }}</textarea></td>
               </tr>
             {% endfor %}
           </tbody>
