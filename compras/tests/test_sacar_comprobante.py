@@ -1,11 +1,13 @@
 """Sacar de la app un comprobante que no debió entrar (`compras.sacar_comprobantes`): el
 administrador lo saca con un motivo, queda en el historial de cambios y su XML sale del bucket.
-La factura ligada no se saca; un egreso o un complemento de pago, solo si sacarlo no cambia lo
-facturado de ningún pedido.
+La factura ligada no se saca; una sin ligar, un egreso o un complemento de pago, solo si sacarlo no
+cambia lo facturado ni lo pagado de ningún pedido.
 
 María Rosales Gómez (el emisor de los XML de `compras.tests.cfdis`) le factura a la Constructora
 Obra Demo (COD), que le emitió el pedido COD-7 en Torre Norte. A1 ($2,088.00) llega por ligar; A3
-($5,800.00) se liga al COD-7; el egreso E1 ($1,740.00) acredita a A3 y resta del COD-7.
+($5,800.00) se liga al COD-7; el egreso E1 ($1,740.00) acredita a A3 y resta del COD-7. Los casos de
+lo pagado usan los datos comunes de la spec #172 (`tests.pagos_por_factura`): el PE-10 de
+$20,000.00, con F-101 ($6,000.00) y F-102 ($4,000.00).
 """
 
 import datetime
@@ -15,8 +17,9 @@ import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from compras import cuadre, empresas, facturas, sacar_comprobantes
+from compras import cuadre, empresas, facturas, pedidos, por_pagar, sacar_comprobantes
 from compras.models import (
+    CfdiRelacionado,
     Comprobante,
     ComprobanteSacado,
     EstadoDePedido,
@@ -37,7 +40,7 @@ from cuentas.models import Cambio
 from obras.tests.utiles import asignar, crear_administrador, crear_obra, crear_usuario
 from tests import hilos
 from tests.elementos import elemento, elementos, mensajes
-from tests.pagos_por_factura import transferencia
+from tests.pagos_por_factura import DatosComunes, en_el_sat, saldos_de, transferencia
 from tests.proveedores_validados import proveedor_validado
 
 pytestmark = pytest.mark.django_db
@@ -482,6 +485,121 @@ def test_la_por_ligar_que_un_egreso_acredita_junto_con_una_ligada_sale_si_nada_c
     assert _facturado(cod7) == {cod7.pk: D("5800.00")}
 
 
+# La que sustituye a una desligada con pagos: mientras esté en la app, esa no cuenta y sus pagos se
+# quedan en su último pedido.
+
+
+@pytest.fixture
+def c(archivos_en_memoria):
+    return DatosComunes(archivos_en_memoria)
+
+
+def _pagada_y_desligada(c, factura: str, monto: str) -> None:
+    """Del PE-10: se paga `monto` de `factura` y Tomás la desliga."""
+    transferencia(c.rosa, (c[factura], monto), fecha=datetime.date(2026, 12, 9))
+    facturas.desligar(c.tomas, c[factura], c["PE-10"])
+
+
+def _no_sale(c, factura: Comprobante) -> str:
+    """El motivo con que se rechaza sacar `factura`, que sigue en la app sin registro de sacada."""
+    with pytest.raises(sacar_comprobantes.SacarRechazado) as rechazo:
+        sacar_comprobantes.sacar(c.admin, factura, MOTIVO)
+    assert Comprobante.objects.filter(pk=factura.pk).exists()
+    assert (ComprobanteSacado.objects.count(), _sacadas()) == (0, [])
+    return str(rechazo.value)
+
+
+@pytest.mark.parametrize("marcada", [False, True], ids=["por-ligar", "no-es-de-pedido"])
+def test_f103_no_sale_si_sin_ella_pe10_volveria_a_deber_los_4000_de_f102(c, marcada):
+    """F-103, por ligar, sustituye a F-102, desligada del PE-10 con $4,000.00 pagados: el PE-10 debe
+    $16,000.00. Sin F-103, F-102 volvería a contar y se llevaría su pago: el PE-10 debería
+    $20,000.00."""
+    _pagada_y_desligada(c, "F-102", "4000.00")
+    if marcada:
+        facturas.marcar(c.tomas, c["F-102"])
+    f103 = c.otra_factura("103", "9000.00", dia=6, sustituye=c["F-102"])
+    como_estaba = {"F-101": D("2000.00"), "por facturar": D("14000.00"), "a favor": D("0.00")}
+    assert saldos_de(c["PE-10"]) == como_estaba
+
+    assert _no_sale(c, f103) == (
+        "Sacarla cambiaría lo pagado del pedido PE-10: la factura F-102, a la que sustituye, "
+        "volvería a contar y se llevaría sus pagos."
+    )
+    assert saldos_de(c["PE-10"]) == como_estaba
+
+
+def test_f103_no_sale_si_sin_ella_pe10_cancelado_perderia_lo_que_tiene_a_favor(c):
+    _pagada_y_desligada(c, "F-102", "4000.00")
+    f103 = c.otra_factura("103", "9000.00", dia=6, sustituye=c["F-102"])
+    pedidos.cancelar(c.g_torre.compras, c["PE-10"], "Ya no se ocupa")
+    assert saldos_de(c["PE-10"]) == {"a favor": D("4000.00")}
+
+    assert "cambiaría lo pagado del pedido PE-10" in _no_sale(c, f103)
+    assert saldos_de(c["PE-10"]) == {"a favor": D("4000.00")}
+
+
+def test_el_rechazo_nombra_solo_a_las_que_volverian_a_contar_con_pagos(c):
+    """F-103 sustituye a F-101, a F-102 y a F-104. A F-104, también pagada y desligada del PE-10, la
+    sustituye además F-105: sin F-103 seguiría sin contar."""
+    f104 = c.otra_factura("104", "1500.00", dia=4, ligada_a="PE-10")
+    f103 = c.otra_factura("103", "9000.00", dia=6, sustituye=c["F-102"])
+    for otra in (c["F-101"], f104):
+        CfdiRelacionado.objects.create(
+            comprobante=f103, tipo_relacion=cuadre.SUSTITUCION, uuid=otra.uuid
+        )
+    for factura, monto in (("F-101", "2500.00"), ("F-102", "4000.00"), ("F-104", "1500.00")):
+        _pagada_y_desligada(c, factura, monto)
+    c.otra_factura("105", "9500.00", dia=7, sustituye=f104)
+    assert por_pagar.de(c["PE-10"]).pagado == D("8000.00")
+
+    assert _no_sale(c, f103) == (
+        "Sacarla cambiaría lo pagado del pedido PE-10: las facturas F-101 y F-102, a las que "
+        "sustituye, volverían a contar y se llevarían sus pagos."
+    )
+    assert por_pagar.de(c["PE-10"]).pagado == D("8000.00")
+
+
+def _sin_pagos(c) -> None:
+    facturas.desligar(c.tomas, c["F-102"], c["PE-10"])
+
+
+def _con_f102_ligada(c) -> None:
+    """Ligada, cuenta mientras F-103 siga por ligar."""
+    transferencia(c.rosa, (c["F-102"], "4000.00"), fecha=datetime.date(2026, 12, 9))
+
+
+def _con_otra_que_tambien_la_sustituye(c) -> None:
+    _pagada_y_desligada(c, "F-102", "4000.00")
+    c.otra_factura("105", "9500.00", dia=7, sustituye=c["F-102"])
+
+
+def _con_f103_cancelada(c) -> None:
+    """Cancelada en el SAT, ya no sustituye: F-102 cuenta y su pago ya se fue con ella."""
+    _pagada_y_desligada(c, "F-102", "4000.00")
+    en_el_sat(c["F-103"])
+
+
+@pytest.mark.parametrize(
+    ("armar", "debe"),
+    [
+        (_sin_pagos, "20000.00"),
+        (_con_f102_ligada, "15940.00"),
+        (_con_otra_que_tambien_la_sustituye, "16000.00"),
+        (_con_f103_cancelada, "20000.00"),
+    ],
+)
+def test_f103_que_sustituye_a_f102_sale_si_pe10_sigue_debiendo_lo_mismo(c, armar, debe):
+    f103 = c.otra_factura("103", "9000.00", dia=6, sustituye=c["F-102"])
+    assert f103.situacion == SituacionDeLaFactura.POR_LIGAR
+    armar(c)
+    assert por_pagar.de(c["PE-10"]).por_pagar == D(debe)
+
+    sacar_comprobantes.sacar(c.admin, f103, MOTIVO)
+
+    assert not Comprobante.objects.filter(pk=f103.pk).exists()
+    assert por_pagar.de(c["PE-10"]).por_pagar == D(debe)
+
+
 def test_el_que_ya_salio_dice_ya_salio(admin, subir):
     (a1,) = subir(_a1())
     sacar_comprobantes.sacar(admin, a1, MOTIVO)
@@ -611,6 +729,28 @@ def test_sacar_un_egreso_espera_al_pedido_de_la_factura_que_acredita(
     assert _facturado(cod7) == {}
 
 
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
+def test_sacar_la_sustituta_espera_al_pedido_de_la_que_sustituye(monkeypatch, c):
+    """Sacar F-103 toma primero el PE-10, el de F-102, a la que sustituye (ADR 0010): espera a quien
+    la está desligando y, ya desligada con sus pagos en el PE-10, F-103 no sale."""
+    transferencia(c.rosa, (c["F-102"], "4000.00"), fecha=datetime.date(2026, 12, 9))
+    f103 = c.otra_factura("103", "9000.00", dia=6, sustituye=c["F-102"])
+    ya_desligada = hilos.detener(monkeypatch, facturas.historial, "registrar")
+
+    desliga, saca = hilos.la_segunda_espera(
+        ya_desligada,
+        lambda: facturas.desligar(c.tomas, c["F-102"], c["PE-10"]),
+        lambda: sacar_comprobantes.sacar(c.admin, f103, MOTIVO),
+    )
+
+    desliga.resultado()
+    with pytest.raises(sacar_comprobantes.SacarRechazado) as rechazo:
+        saca.resultado()
+    assert "cambiaría lo pagado del pedido PE-10" in str(rechazo.value)
+    assert Comprobante.objects.filter(pk=f103.pk).exists()
+    assert por_pagar.de(c["PE-10"]).por_pagar == D("16000.00")
+
+
 # La pantalla.
 
 
@@ -646,6 +786,20 @@ def test_el_detalle_de_la_ligada_no_ofrece_sacarla(client, admin, compras, demo,
 
     assert "A3" in de_la_ligada and "data-sacar" not in de_la_ligada
     assert "A1" in de_la_por_ligar and "data-sacar" in de_la_por_ligar  # control
+
+
+def test_el_detalle_de_la_que_algun_pago_nombra_no_ofrece_sacarla(client, c):
+    _pagada_y_desligada(c, "F-102", "4000.00")
+    f103 = c.otra_factura("103", "9000.00", dia=6)
+
+    de_f102, de_f103 = (
+        elemento(_bandeja(client, c.admin, c.encinal, "por_ligar", factura), "[data-detalle]")
+        for factura in (c["F-102"], f103)
+    )
+
+    assert "Con pagos de $4,000.00" in elemento(de_f102, "[data-con-pagos]")
+    assert "data-sacar" not in de_f102
+    assert reverse("compras:sacar_comprobante", args=[f103.pk]) in elemento(de_f103, "[data-sacar]")
 
 
 def test_la_pantalla_muestra_sus_datos_y_el_motivo(client, admin, subir):

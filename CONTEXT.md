@@ -437,7 +437,7 @@ La firma con que el emisor cubre todo lo que trae un comprobante, salvo su timbr
 _Avoid_: Firma (es la de autorización de la obra y la de los contratos)
 
 **Comprobante sacado**:
-El comprobante que el administrador sacó de la app porque no debió entrar, con un motivo obligatorio que queda en el historial de cambios: una factura por ligar o «no es de pedido» (la ligada se desliga antes), un egreso o un complemento de pago, siempre que su salida no cambie lo facturado de ningún pedido. Sale con su XML; de él la app guarda solo su UUID, quién lo sacó, cuándo y el motivo. El script de descarga no lo vuelve a subir: si lo reenvía, la app lo rechaza con el día y el motivo. El administrador sí puede volver a subirlo a mano, y entonces entra como uno nuevo.
+El comprobante que el administrador sacó de la app porque no debió entrar, con un motivo obligatorio que queda en el historial de cambios: una factura por ligar o «no es de pedido» (la ligada se desliga antes), un egreso o un complemento de pago, siempre que su salida no cambie lo facturado ni lo pagado de ningún pedido. Sale con su XML; de él la app guarda solo su UUID, quién lo sacó, cuándo y el motivo. El script de descarga no lo vuelve a subir: si lo reenvía, la app lo rechaza con el día y el motivo. El administrador sí puede volver a subirlo a mano, y entonces entra como uno nuevo.
 _Avoid_: Borrado, cancelado (lo cancela el SAT), en resguardo (es lo que el script guarda porque su emisor no cumple la regla)
 
 **Por reintentar**:

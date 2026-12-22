@@ -247,7 +247,7 @@
                 <button type="submit" class="boton boton--secundario">Regresar a por ligar</button>
               </form>
             {% endif %}
-            {% if sube and f.situacion != "ligada" %}<p class="bandeja__decision"><a href="{% url 'compras:sacar_comprobante' f.pk %}" data-sacar>Sacar de la app</a> <span class="tenue">si no debió entrar</span></p>{% endif %}
+            {% if sube and f.situacion != "ligada" and not f.pagos_que_la_nombran %}<p class="bandeja__decision"><a href="{% url 'compras:sacar_comprobante' f.pk %}" data-sacar>Sacar de la app</a> <span class="tenue">si no debió entrar</span></p>{% endif %}
           </section>
         {% endwith %}
       </div>

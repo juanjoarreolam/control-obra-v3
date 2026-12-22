@@ -13,14 +13,17 @@ queda en el historial de cambios.
 Qué se saca: una factura por ligar o marcada «no es de pedido»; la ligada se rechaza, y hay que
 desligarla antes desde su pedido. La que algún pago nombra tampoco sale, ligada o no: el pago no se
 borra ni se queda sin la factura que nombra (`RenglonDeTransferencia.factura`, spec #172). Un egreso
-o un complemento de pago no se liga. Ninguno sale si sacarlo cambia lo facturado de algún pedido
-(`cuadre.facturado`). Se comprueba en los hechos: se lee lo facturado de los pedidos de las facturas
-ligadas que relacionan él y su cadena de sustituciones de egresos (en los dos sentidos) o, de una
-factura, los egresos que la relacionan y sus cadenas; se borra dentro de un savepoint, se vuelve a
-leer y, si cambió, se deshace y se rechaza. Así cuenta también lo que mueve por su cadena: un egreso
-en dólares que sustituye a otro no resta, pero sin él el sustituido vuelve a restar. Y lo que mueve
-una factura sin ligar: el egreso que la relaciona junto con una ligada resta o no de ese pedido
-según ella esté en la app.
+o un complemento de pago no se liga. Ninguno sale si sacarlo cambia lo facturado
+(`cuadre.facturado`) o lo pagado (`cuadre.pagos_de_varios`) de algún pedido. Se comprueba en los
+hechos: se leen los de los pedidos de las facturas ligadas que relacionan él y su cadena de
+sustituciones de egresos (en los dos sentidos) o, de una factura, los egresos que la relacionan y
+sus cadenas, y los de los pedidos de las facturas a las que ella sustituye; se borra dentro de un
+savepoint, se vuelven a leer y, si algo cambió, se deshace y se rechaza. Así cuenta también lo que
+mueve por su cadena: un egreso en dólares que sustituye a otro no resta, pero sin él el sustituido
+vuelve a restar. Y lo que mueve una factura sin ligar: el egreso que la relaciona junto con una
+ligada resta o no de ese pedido según ella esté en la app; y los pagos de una desligada a la que
+ella sustituye se quedan en su último pedido solo mientras esa no cuente: sin la sustituta se irían
+con ella, y el pedido volvería a deber lo ya pagado.
 
 Sacarlo borra su fila con sus conceptos, impuestos, relacionados y documentos pagados, y su XML del
 bucket al confirmarse la transacción (`archivos.borrar`, como `proveedores._sacar_de_la_app`;
@@ -65,6 +68,7 @@ from compras.models import (
 )
 from cuentas import historial
 from cuentas.fechas import fecha
+from cuentas.listas import en_lista
 
 # Lo más que lleva el motivo: el de `ComprobanteSacado`.
 TOPE_DEL_MOTIVO = ComprobanteSacado._meta.get_field("motivo").max_length
@@ -89,9 +93,8 @@ def sacar(quien, comprobante: Comprobante, motivo: str) -> ComprobanteSacado:
     """Saca `comprobante` de la app (ver arriba), con `motivo`, a nombre de `quien`: queda en
     `ComprobanteSacado` y en el historial de cambios, y su XML se borra del bucket al confirmarse.
     `SacarRechazado`, sin cambiar nada, si el motivo viene vacío o pasa de `TOPE_DEL_MOTIVO`, si
-    es una factura ligada o que algún pago nombra, o si sacarlo cambiaría lo facturado de algún
-    pedido. `YaSalio` si ya no
-    está, también si salió mientras se esperaba su candado."""
+    es una factura ligada o que algún pago nombra, o si sacarlo cambiaría lo facturado o lo pagado
+    de algún pedido. `YaSalio` si ya no está, también si salió mientras se esperaba su candado."""
     motivo = _motivo(motivo)
     tomados = _pedidos_que_relaciona(comprobante.pk)
     for pedido in Pedido.objects.filter(pk__in=tomados).order_by("pk"):
@@ -107,7 +110,7 @@ def sacar(quien, comprobante: Comprobante, motivo: str) -> ComprobanteSacado:
             f"La factura {tomado.folio_mostrado} tiene pagos registrados que la nombran: no sale "
             "de la app."
         )
-    _borrar_si_no_mueve_lo_facturado(tomado, tomados)
+    _borrar_si_no_mueve_a_ningun_pedido(tomado, tomados)
     sacado, _ = ComprobanteSacado.objects.update_or_create(
         uuid=tomado.uuid,
         defaults={"motivo": motivo, "sacado_por": quien, "sacado_en": timezone.now()},
@@ -136,27 +139,39 @@ def _motivo(motivo: str) -> str:
 def _ligada(factura: Comprobante) -> str:
     """Por qué no se saca una factura ligada. Nombra su pedido: el administrador lo abre en
     «Pedidos por facturar» aunque no tenga rol en su obra (`acceso.LIGAR_AL_PEDIDO`)."""
-    pedido = Pedido.objects.select_related("empresa").get(pk=factura.pedido_id)
     return (
-        f"La factura {factura.folio_mostrado} está ligada al {pedido}: deslígala antes, en "
-        "«Pedidos por facturar»."
+        f"La factura {factura.folio_mostrado} está ligada al {_pedido(factura.pedido_id)}: "
+        "deslígala antes, en «Pedidos por facturar»."
     )
 
 
-def _borrar_si_no_mueve_lo_facturado(comprobante: Comprobante, tomados: set[int]) -> None:
+def _borrar_si_no_mueve_a_ningun_pedido(comprobante: Comprobante, tomados: set[int]) -> None:
     """Borra `comprobante` (una factura sin ligar, un egreso o un complemento de pago) dentro de
-    un savepoint y, si con eso cambia lo facturado de algún pedido de los que depende (los
-    `tomados` y los de `_pedidos_que_relaciona` ya con él tomado), lo deshace y lo rechaza
+    un savepoint y, si con eso cambia lo facturado o lo pagado de algún pedido de los que depende
+    (los `tomados` y los de `_pedidos_que_relaciona` ya con él tomado), lo deshace y lo rechaza
     (`SacarRechazado`)."""
     suyos = sorted(tomados | _pedidos_que_relaciona(comprobante.pk))
-    antes = cuadre.facturado(suyos)
+    facturado, pagado = cuadre.facturado(suyos), cuadre.pagos_de_varios(suyos)
     with transaction.atomic():  # el savepoint: el rechazo lo deshace
         _borrar(comprobante)
-        despues = cuadre.facturado(suyos)
-        cambia = [pk for pk in suyos if antes.get(pk, 0) != despues.get(pk, 0)]
-        if cambia:
-            pedido = Pedido.objects.select_related("empresa").get(pk=cambia[0])
-            raise SacarRechazado(_mueve_lo_facturado(comprobante, pedido))
+        queda_facturado, queda_pagado = cuadre.facturado(suyos), cuadre.pagos_de_varios(suyos)
+        for pk in suyos:
+            if facturado.get(pk, 0) != queda_facturado.get(pk, 0):
+                raise SacarRechazado(_mueve_lo_facturado(comprobante, _pedido(pk)))
+            se_van = _facturas_con_pagos(pagado, pk) - _facturas_con_pagos(queda_pagado, pk)
+            if se_van:
+                raise SacarRechazado(_mueve_lo_pagado(_pedido(pk), se_van))
+
+
+def _facturas_con_pagos(pagado: dict[int, cuadre.Pagado], pk: int) -> set[int]:
+    """Los pk de las facturas cuyos pagos cuentan en el pedido `pk`, en `pagado`
+    (`cuadre.pagos_de_varios`)."""
+    return set(pagado[pk].por_factura) if pk in pagado else set()
+
+
+def _pedido(pk: int) -> Pedido:
+    """El pedido `pk`, con lo que lleva su folio."""
+    return Pedido.objects.select_related("empresa").get(pk=pk)
 
 
 def _mueve_lo_facturado(comprobante: Comprobante, pedido: Pedido) -> str:
@@ -167,6 +182,23 @@ def _mueve_lo_facturado(comprobante: Comprobante, pedido: Pedido) -> str:
             "pedido que un egreso relaciona junto con ella."
         )
     return f"Sacarlo cambiaría lo facturado del {pedido}: desliga antes la factura que acredita."
+
+
+def _mueve_lo_pagado(pedido: Pedido, se_van: set[int]) -> str:
+    """Por qué no se saca la factura que sustituye a las de `se_van` (sus pk): sin ella vuelven a
+    contar, y sus pagos, que se quedaron en `pedido`, se irían con ellas."""
+    folios = [
+        factura.folio_mostrado
+        for factura in Comprobante.objects.filter(pk__in=se_van).order_by("fecha_emision", "pk")
+    ]
+    if len(folios) == 1:
+        vuelven = f"la factura {folios[0]}, a la que sustituye, volvería a contar y se llevaría"
+    else:
+        vuelven = (
+            f"las facturas {en_lista(folios)}, a las que sustituye, volverían a contar y se "
+            "llevarían"
+        )
+    return f"Sacarla cambiaría lo pagado del {pedido}: {vuelven} sus pagos."
 
 
 def _borrar(comprobante: Comprobante) -> None:
@@ -180,9 +212,9 @@ def _pedidos_que_relaciona(pk: int) -> set[int]:
     """Los pk de los pedidos de los que depende lo que cambia al sacar el comprobante `pk`: de un
     egreso o un complemento de pago, los de las facturas ligadas que relacionan él y los egresos
     de su cadena de sustituciones, en los dos sentidos (`_su_cadena`); de una factura, el suyo, si
-    está ligada, y los de las facturas ligadas que relacionan los egresos que la relacionan a ella
-    y sus cadenas: de que ella esté en la app depende que esos egresos resten. Vacío si ya no
-    está."""
+    está ligada, los de las facturas ligadas que relacionan los egresos que la relacionan a ella
+    y sus cadenas (de que ella esté en la app depende que esos egresos resten), y los de las
+    facturas a las que sustituye (`_pedidos_de_las_que_sustituye`). Vacío si ya no está."""
     leido = Comprobante.objects.filter(pk=pk).values("uuid", "tipo", "pedido").first()
     if leido is None:
         return set()
@@ -192,10 +224,26 @@ def _pedidos_que_relaciona(pk: int) -> set[int]:
                 uuid=leido["uuid"], comprobante__tipo=TipoDeComprobante.EGRESO
             ).values_list("comprobante__uuid", flat=True)
         )
-        return ({leido["pedido"]} - {None}) | _pedidos_de_lo_que_relacionan(
-            _su_cadena(la_relacionan)
+        return (
+            ({leido["pedido"]} - {None})
+            | _pedidos_de_lo_que_relacionan(_su_cadena(la_relacionan))
+            | _pedidos_de_las_que_sustituye(pk)
         )
     return _pedidos_de_lo_que_relacionan(_su_cadena({leido["uuid"]}))
+
+
+def _pedidos_de_las_que_sustituye(pk: int) -> set[int]:
+    """Los pk de los pedidos de las facturas que la factura `pk` relaciona con `SUSTITUCION`: el
+    de su liga o, sin ella, el último que tuvo (`Comprobante.ultimo_pedido`), donde se quedan los
+    pagos de una desligada que ya no cuenta, y no cuenta porque `pk` está en la app. La ligada sí
+    cuenta mientras `pk` siga por ligar: su pedido va para esperar a quien la esté desligando."""
+    sustituye = CfdiRelacionado.objects.filter(
+        comprobante=pk, tipo_relacion=cuadre.SUSTITUCION
+    ).values("uuid")
+    pedidos_de_cada_una = Comprobante.objects.filter(
+        uuid__in=sustituye, tipo=TipoDeComprobante.FACTURA
+    ).values_list("pedido", "ultimo_pedido")
+    return {de_su_liga or ultimo for de_su_liga, ultimo in pedidos_de_cada_una} - {None}
 
 
 def _pedidos_de_lo_que_relacionan(cadena: set[str]) -> set[int]:
