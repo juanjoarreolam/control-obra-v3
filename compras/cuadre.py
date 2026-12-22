@@ -12,18 +12,24 @@ que valen la pena.
     que_cuentan(pedidos) -> {pedido_pk: [Comprobante]}  # sus facturas que cuentan y sus egresos
                                                  # que restan, cada egreso con `acredita` (lo
                                                  # por pagar, `compras.por_pagar`)
-    renglones_de(pedidos) -> QuerySet[RenglonDeTransferencia]  # sus pagos: sin factura y los que
-                                                 # nombran a sus facturas ligadas
-    de_su_pedido_en_la_base(campo) -> Coalesce   # un campo del pedido de cada renglón, para
+    renglones_de(pedidos) -> QuerySet[RenglonDeTransferencia]  # sus pagos: sin factura, los que
+                                                 # nombran a sus facturas ligadas y los de una
+                                                 # que ya no cuenta, sin liga, si él fue el último
+    de_su_pedido_en_la_base(campo) -> Case       # un campo del pedido de cada renglón, para
                                                  # anotarlo o filtrar
+    renglones_en_la_base() -> [QuerySet[RenglonDeTransferencia]]  # los de cada pedido de una
+                                                 # consulta de `Pedido`, en subconsultas que no
+                                                 # se repiten entre sí, para sumarlos
+    con_pagos() -> Q                             # los pedidos que tienen alguno, para filtrar
     pagos_de_varios(pedidos, al=None) -> {pedido_pk: Pagado}  # los que tienen pagos, en una
-                                                 # consulta: sin factura y por factura ligada
+                                                 # consulta: sin factura y por factura
     pagado_de_varios(pedidos, al=None) -> {pedido_pk: Decimal}  # su total
     pagado_a_las_facturas(facturas) -> {factura_pk: Decimal}  # lo de los renglones que nombran
                                                  # a cada una, ligada o por ligar: el aviso de
                                                  # desligar
-    con_sus_pagos(facturas) -> [Comprobante]     # cada una con `pagos_que_la_nombran` (la
-                                                 # bandeja: una por ligar que ya tiene pagos)
+    con_sus_pagos(facturas) -> [Comprobante]     # cada una con `pagos_que_la_nombran` y el
+                                                 # pedido en que cuentan, `sus_pagos_cuentan_en`
+                                                 # (la bandeja: una sin liga que ya tiene pagos)
     ligadas(pedido) -> [Comprobante]             # sus facturas, sin cifras, cada una con
                                                  # `sustituida`
     de_los_que_depende(pedido) -> [Comprobante]  # los comprobantes de los que dependen sus
@@ -43,7 +49,8 @@ que valen la pena.
                                                  # (la bandeja y ligar)
     sustituida() -> Exists                       # lo mismo, para filtrar
     ya_no_cuenta(factura) -> bool                # cancelada o sustituida: ni cuenta ni se liga
-    ya_no_cuentan() -> Q                         # lo mismo, para filtrar (la cuenta del menú)
+    ya_no_cuentan(de="") -> Q                    # lo mismo, para filtrar (la cuenta del menú); con
+                                                 # `de`, a través de una relación (`"factura__"`)
     cadena(factura) -> [Comprobante]             # las otras de su cadena de sustituciones, en
                                                  # los dos sentidos (revisar su estatus)
     cadenas(facturas) -> [Comprobante]           # las de varias, juntas, en un número fijo de
@@ -120,8 +127,17 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from django.db import models
-from django.db.models import Exists, OuterRef, Q, QuerySet, Sum, prefetch_related_objects
-from django.db.models.functions import Coalesce
+from django.db.models import (
+    Case,
+    Exists,
+    F,
+    OuterRef,
+    Q,
+    QuerySet,
+    Sum,
+    When,
+    prefetch_related_objects,
+)
 
 from cfdi import estatus
 from compras import recepciones
@@ -141,12 +157,6 @@ UN_PESO = Decimal("1.00")
 
 # Solo las facturas en pesos entran a las sumas.
 PESOS = "MXN"
-
-# Por dónde llega un renglón de transferencia a su pedido, el único lugar que lo dice: el que es sin
-# factura, al suyo; el que nombra una factura, al de la liga de hoy de su factura (el renglón no lo
-# guarda: la sigue al desligarla y volverla a ligar). Una factura por ligar no tiene pedido (en la
-# base, `comprobante_ligado_a_un_pedido`), así que el renglón que la nombra no es de ninguno.
-A_SU_PEDIDO = ("pedido", "factura__pedido")
 
 # El tipo de relación de un comprobante que sustituye a otro: una factura sustituida deja de
 # contar; un egreso sustituido, de restar.
@@ -595,7 +605,8 @@ def que_cuentan(pedidos) -> dict[int, list[Comprobante]]:
 @dataclass(frozen=True)
 class Pagado:
     """Lo pagado a un pedido: sus pagos sin factura y, por factura, los renglones que nombran a
-    sus facturas ligadas (cuenten o no)."""
+    sus facturas ligadas (cuenten o no) y a las que ya no cuentan, sin liga, cuyo último pedido es
+    él."""
 
     sin_factura: Decimal = Decimal(0)
     por_factura: dict[int, Decimal] = field(default_factory=dict)  # por el pk de la factura
@@ -614,19 +625,59 @@ class Pagado:
         )
 
 
+def _a_su_pedido() -> list[tuple[str, Q]]:
+    """Por dónde llega un renglón de transferencia a su pedido, el único lugar que lo dice: cada
+    camino, desde `RenglonDeTransferencia`, con cuándo vale. A lo más uno vale para cada renglón,
+    así que ninguno cuenta en dos pedidos:
+
+    - el que es sin factura, al suyo;
+    - el que nombra una factura ligada, al de la liga de hoy de su factura (el renglón no lo
+      guarda: la sigue al desligarla y volverla a ligar);
+    - el que nombra una factura sin liga (por ligar o «no es de pedido») que ya no cuenta
+      (`ya_no_cuentan`, según lo que vale hoy), al último al que estuvo ligada
+      (`Comprobante.ultimo_pedido`): ya no se liga a otro, y sin él lo pagado se perdería de vista
+      y su sustituta saldría por pagar completa.
+
+    El que nombra una factura sin liga que sí cuenta no es de ninguno hasta que se ligue."""
+    sin_liga = Q(factura__pedido__isnull=True)
+    return [
+        ("pedido", Q(pedido__isnull=False)),
+        ("factura__pedido", Q(factura__pedido__isnull=False)),
+        ("factura__ultimo_pedido", sin_liga & ya_no_cuentan("factura__")),
+    ]
+
+
 def renglones_de(pedidos) -> QuerySet[RenglonDeTransferencia]:
-    """Los pagos de `pedidos` (o sus pk): sus renglones sin factura y los que nombran a una
-    factura ligada a uno de ellos (`A_SU_PEDIDO`)."""
+    """Los pagos de `pedidos` (o sus pk): los renglones que llegan a uno de ellos
+    (`_a_su_pedido`)."""
     suyos = Q()
-    for camino in A_SU_PEDIDO:
-        suyos |= Q(**{f"{camino}__in": pedidos})
+    for camino, vale in _a_su_pedido():
+        suyos |= Q(**{f"{camino}__in": pedidos}) & vale
     return RenglonDeTransferencia.objects.filter(suyos)
 
 
-def de_su_pedido_en_la_base(campo: str) -> Coalesce:
-    """`campo` del pedido de cada renglón de transferencia (`A_SU_PEDIDO`), para una consulta de
-    `RenglonDeTransferencia`; vacío en el que nombra una factura por ligar."""
-    return Coalesce(*(f"{camino}__{campo}" for camino in A_SU_PEDIDO))
+def de_su_pedido_en_la_base(campo: str) -> Case:
+    """`campo` del pedido de cada renglón de transferencia (`_a_su_pedido`), para una consulta de
+    `RenglonDeTransferencia`; vacío en el que no es de ninguno."""
+    return Case(*(When(vale, then=F(f"{camino}__{campo}")) for camino, vale in _a_su_pedido()))
+
+
+def renglones_en_la_base() -> list[QuerySet[RenglonDeTransferencia]]:
+    """Los pagos de cada pedido de una consulta de `Pedido`, como subconsultas: una por camino
+    (`_a_su_pedido`), para que la base busque cada una por su llave. Ningún renglón está en dos:
+    lo pagado del pedido es la suma de las sumas."""
+    return [
+        RenglonDeTransferencia.objects.filter(vale, **{camino: OuterRef("pk")})
+        for camino, vale in _a_su_pedido()
+    ]
+
+
+def con_pagos() -> Q:
+    """Para filtrar pedidos: tiene algún pago (`renglones_en_la_base`)."""
+    con_alguno = Q()
+    for suyos in renglones_en_la_base():
+        con_alguno |= Q(Exists(suyos))
+    return con_alguno
 
 
 def pagos_de_varios(pedidos, al: datetime.date | None = None) -> dict[int, Pagado]:
@@ -657,8 +708,8 @@ def pagos_de_varios(pedidos, al: datetime.date | None = None) -> dict[int, Pagad
 
 def pagado_a_las_facturas(facturas) -> dict[int, Decimal]:
     """Lo de los renglones que nombran a cada una de `facturas` (o sus pk) que tenga pagos, por
-    su pk, en una consulta: estén ligadas o por ligar, cuenten o no. Un pago que nombra una
-    factura la sigue al desligarla y volverla a ligar."""
+    su pk, en una consulta: estén ligadas o por ligar, cuenten o no. En qué pedido cuentan lo dice
+    `_a_su_pedido`."""
     return dict(
         RenglonDeTransferencia.objects.filter(factura__in=facturas)
         .values("factura")
@@ -669,12 +720,24 @@ def pagado_a_las_facturas(facturas) -> dict[int, Decimal]:
 
 
 def con_sus_pagos(facturas) -> list[Comprobante]:
-    """`facturas`, cada una con `pagos_que_la_nombran`: lo de los renglones que la nombran
-    (`pagado_a_las_facturas`; cero, sin ellos). Una consulta, para todas."""
+    """`facturas`, cada una con `pagos_que_la_nombran`: lo de los renglones que la nombran (cero,
+    sin ellos); y con `sus_pagos_cuentan_en`: el pk del pedido en que cuentan (`_a_su_pedido`), o
+    None si en ninguno. Una consulta, para todas."""
     facturas = list(facturas)
-    nombran = pagado_a_las_facturas([f.pk for f in facturas])
+    nombran = {
+        factura: (suma, pedido)
+        for factura, pedido, suma in RenglonDeTransferencia.objects.filter(
+            factura__in=[f.pk for f in facturas]
+        )
+        .values("factura", su_pedido=de_su_pedido_en_la_base("pk"))
+        .annotate(suma=Sum("monto"))
+        .order_by()
+        .values_list("factura", "su_pedido", "suma")
+    }
     for factura in facturas:
-        factura.pagos_que_la_nombran = nombran.get(factura.pk, Decimal(0))
+        factura.pagos_que_la_nombran, factura.sus_pagos_cuentan_en = nombran.get(
+            factura.pk, (Decimal(0), None)
+        )
     return facturas
 
 
@@ -698,15 +761,16 @@ def de_su_pedido(egresos) -> dict[int, DeSuPedido]:
     }
 
 
-def sustituida() -> Exists:
-    """Para filtrar o anotar facturas: está sustituida (ver `_sustituciones`)."""
-    return Exists(_sustituciones().filter(uuid=OuterRef("uuid")))
+def sustituida(de: str = "") -> Exists:
+    """Para filtrar o anotar facturas: está sustituida (ver `_sustituciones`). Con `de`, la de esa
+    relación (`"factura__"`: la que nombra un renglón de transferencia)."""
+    return Exists(_sustituciones().filter(uuid=OuterRef(f"{de}uuid")))
 
 
-def ya_no_cuentan() -> Q:
+def ya_no_cuentan(de: str = "") -> Q:
     """`ya_no_cuenta`, para filtrar: cancelada en el SAT (como `Comprobante.cancelado`) o
-    sustituida."""
-    return Q(estado=estatus.CANCELADO) | Q(sustituida())
+    sustituida. Con `de`, la de esa relación, como en `sustituida`."""
+    return Q(**{f"{de}estado": estatus.CANCELADO}) | Q(sustituida(de))
 
 
 def con_sustituta(facturas) -> list[Comprobante]:

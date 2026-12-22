@@ -174,7 +174,7 @@ def _bandeja(request, pedida, *, al_ligar: "_AlLigar | None" = None):
         return render(request, "compras/facturas.html", contexto)
 
     # Cada una, marcada si otra la sustituye, y con lo de los pagos que la nombran: de una que no
-    # está ligada, la bandeja dice que ya tiene pagos (se van con ella al pedido al que se ligue).
+    # está ligada, la bandeja dice que ya tiene pagos, y su detalle, dónde cuentan.
     lista = cuadre.con_sus_pagos(cuadre.con_sustituta(comprobantes))
     elegida = next((f for f in lista if f.pk == factura_pedida), bandeja_de_facturas.primera(lista))
     contexto |= {
@@ -192,6 +192,8 @@ def _bandeja(request, pedida, *, al_ligar: "_AlLigar | None" = None):
                 (p, _a_la_pestana(p.pedido, elegida, proveedor)) for p in propuestos.pedidos
             ]
         contexto["saltar"] = bandeja_de_facturas.siguiente(quien, elegida, proveedor)
+    if elegida is not None and elegida.pagos_que_la_nombran and not elegida.pedido_id:
+        contexto["donde_cuentan_sus_pagos"] = _donde_cuentan_sus_pagos(quien, elegida)
     if elegida is not None and elegida.pedido_id:
         contexto["abre_el_pedido"] = acceso.PEDIDOS.abre(quien, elegida.pedido.obra)
         # Desligar vive en «Pedidos por facturar»: «Ligadas» enlaza a su pedido ahí, con el filtro
@@ -202,6 +204,21 @@ def _bandeja(request, pedida, *, al_ligar: "_AlLigar | None" = None):
             else None
         )
     return render(request, "compras/facturas.html", contexto)
+
+
+def _donde_cuentan_sus_pagos(quien, factura: Comprobante) -> str:
+    """Dónde cuentan los pagos que nombran a una factura sin liga (de `cuadre.con_sus_pagos`), para
+    su detalle: en el pedido en que se quedaron, si ella ya no cuenta, sin nombrarlo a quien no abre
+    los pedidos de su obra; si sí cuenta, en ninguno hasta que se ligue."""
+    if factura.sus_pagos_cuentan_en is not None:
+        pedido = Pedido.objects.select_related("obra").get(pk=factura.sus_pagos_cuentan_en)
+        cual = (
+            f"el {pedido}" if acceso.PEDIDOS.abre(quien, pedido.obra) else "un pedido de otra obra"
+        )
+        return f"cuentan en {cual}, como pago sin factura"
+    if factura.situacion == SituacionDeLaFactura.POR_LIGAR and not cuadre.ya_no_cuenta(factura):
+        return "al ligarla, se van con ella a su pedido"
+    return "no cuentan en ningún pedido"
 
 
 def _pestana_de_pedidos(
