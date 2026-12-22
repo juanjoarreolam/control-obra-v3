@@ -314,6 +314,35 @@ def test_a_beto_el_rechazo_de_6000_01_a_f101_la_nombra_junto_a_ella_sin_su_saldo
     assert not Transferencia.objects.exists()
 
 
+# Ni la obra de un documento a quien no la ve.
+
+
+def test_a_lupe_el_rechazo_de_f201_no_le_nombra_su_obra_que_no_ve(client, c):
+    """F-201 es de Bosque Sur, donde Lupe no tiene rol: su lista no la trae, y el formulario la
+    manda con otra dirección o a mano."""
+    envio = _abierto(client, c.lupe, c, "F-101", monto="9000.00", **{"monto-F-101": "6000.00"})
+    clave = registrar_pago.clave(c["F-201"])
+    de_las_dos = envio | {
+        "documento": [*envio["documento"], clave],
+        f"monto-{clave}": ["3000.00"],
+    }
+
+    respuesta = _enviado(client, c, de_las_dos)
+
+    assert _errores_generales(respuesta) == [
+        "No puedes registrar pagos en la obra de la factura F-201."
+    ]
+    assert "Bosque Sur" not in respuesta.content.decode()
+    # Control: el rechazo de lo que sí ve, de Torre Arce, le llega con su razón junto a F-101.
+    de_mas = envio | {f"monto-{registrar_pago.clave(c['F-101'])}": ["6000.01"]}
+    pagina = _enviado(client, c, de_mas | {"monto": ["6000.01"]})
+    assert _error_del_renglon(pagina, c["F-101"]) == (
+        "El pago rebasa el saldo por pagar de la factura F-101: $6,000.00."
+    )
+    assert "Torre Arce" in pagina.content.decode()
+    assert not Transferencia.objects.exists()
+
+
 # La fecha va de 2000 a 2100, como la de todo formulario (`cuentas.campos.CampoDeFecha`).
 
 

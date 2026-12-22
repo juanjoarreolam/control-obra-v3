@@ -352,13 +352,11 @@ def _tomar(renglones: list[tuple[Comprobante | Pedido, Decimal]]) -> list[_Tomad
 def _exigir_el_permiso(quien, tomados: list[_Tomado]) -> None:
     """`quien` registra pagos en la obra de cada pedido que toca la transferencia: el de cada
     pago sin factura y el de la liga de cada factura. Una factura por ligar no toca ninguno (la
-    rechaza `_exigir_que_se_paguen`)."""
+    rechaza `_exigir_que_se_paguen`). El rechazo no nombra la obra: quien envía puede no verla."""
     for r in tomados:
         if r.pedido is not None and not puede(quien, Accion.REGISTRAR_PAGOS, r.pedido.obra):
             de = f"de la factura {r.factura.folio_mostrado}" if r.factura else f"del {r.pedido}"
-            raise RenglonRechazado(
-                r.documento, f"No puedes registrar pagos en {r.pedido.obra}, la obra {de}."
-            )
+            raise RenglonRechazado(r.documento, f"No puedes registrar pagos en la obra {de}.")
 
 
 def _exigir_que_sean_suyos(empresa: Empresa, proveedor: Proveedor, tomados: list[_Tomado]) -> None:
