@@ -10,6 +10,13 @@ cada PUT del navegador va al doble con su firma.
                                           con `retenidas` (`Retenidas()`), las subidas esperan
                                           en ella hasta que la prueba las suelte
     Retenidas().soltar()               -> termina las subidas retenidas y deja pasar las demás
+    Retenidas().soltar_una()           -> termina la primera retenida; las demás siguen esperando
+    Retenidas().esperar(pagina, n=1)   -> espera a que haya `n` subidas retenidas
+    detener_el_permiso(pagina) -> list -> las peticiones del permiso para subir (`data-subida`),
+                                          detenidas hasta que la prueba las suelte
+    con_el_reloj_en_la_mano(pagina)    -> el reloj de la página ya abierta, para adelantarlo
+    adelantar(pagina, segundos)        -> pasan esos segundos sin esperarlos
+    avanzar(pagina)                    -> la última subida retenida avisa que mandó otro tramo
     fotos(cuantas, nombre)             -> lo que se elige de la galería: `cuantas` fotos distintas
 """
 
@@ -46,7 +53,52 @@ class Retenidas:
     def soltar(self) -> None:
         self.sueltas = True
         while self.rutas:
-            _subir(*self.rutas.pop(0))
+            self.soltar_una()
+
+    def soltar_una(self) -> None:
+        _subir(*self.rutas.pop(0))
+
+    def esperar(self, pagina, cuantas: int = 1) -> None:
+        esperar(pagina, self.rutas, cuantas)
+
+
+def esperar(pagina, retenidas: list, cuantas: int = 1) -> None:
+    for _ in range(100):
+        if len(retenidas) >= cuantas:
+            return
+        pagina.wait_for_timeout(50)
+    raise AssertionError(f"Se esperaban {cuantas} peticiones; llegaron {len(retenidas)}.")
+
+
+def detener_el_permiso(pagina) -> list:
+    detenidas = []
+    direccion = pagina.locator("form[data-subida]").first.evaluate(
+        "f => new URL(f.dataset.subida, location.href).href"
+    )
+    pagina.route(direccion, lambda ruta: detenidas.append(ruta))
+    return detenidas
+
+
+def con_el_reloj_en_la_mano(pagina) -> None:
+    pagina.clock.install()
+    pagina.evaluate(
+        """() => {
+          const mandar = XMLHttpRequest.prototype.send;
+          XMLHttpRequest.prototype.send = function (...datos) {
+            window.__ultimaSubida = this.upload;
+            return mandar.apply(this, datos);
+          };
+        }"""
+    )
+
+
+def adelantar(pagina, segundos: int) -> None:
+    pagina.clock.run_for(segundos * 1000)
+
+
+def avanzar(pagina) -> None:
+    """Chromium no manda nada de una subida retenida: el aviso de que avanzó lo da la prueba."""
+    pagina.evaluate("window.__ultimaSubida.dispatchEvent(new ProgressEvent('progress'))")
 
 
 def con_el_bucket_en_memoria(
