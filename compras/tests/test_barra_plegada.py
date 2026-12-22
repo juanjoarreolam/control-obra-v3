@@ -320,7 +320,8 @@ def test_las_casillas_piden_la_barra_al_cambiar_sin_hx_on(client, e):
     casillas = etiqueta(html, "[data-casillas]")
     url = reverse("compras:marcadas_al_ligar", args=[e["PE-412"].pk])
     assert f'hx-get="{url}"' in casillas
-    assert 'hx-trigger="change"' in casillas
+    # Solo las casillas: la lista de «Tomar … como SKU» no repinta la barra, que la regresaría.
+    assert 'hx-trigger="change target:[name=marcada]"' in casillas
     assert 'hx-target="#barra"' in casillas
     params = re.search(r'hx-params="([^"]*)"', casillas)[1].split(",")
     assert {"marcada", "desplegada", "resaltada", "proveedor"} <= set(params)

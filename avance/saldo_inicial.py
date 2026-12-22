@@ -9,7 +9,8 @@ y no lo necesitan. Como el inventario inicial: opcional y uno por obra.
     filas(presupuesto, lote=None) -> [PartidaEnElSaldo]  # el lote en el orden del presupuesto
     guardar(presupuesto, lote, {partida: valor})  # un %, una cantidad o None; valida con sus
                                                   # `filas`
-    del_lote_anterior(presupuesto, lote) -> {partida: paso}  # casadas por posición
+    del_lote_anterior(presupuesto, lote) -> {partida: paso}  # lo guardado, casado por posición
+    hay_guardado(presupuesto, lote) -> bool   # ¿tiene algo guardado el lote? Solo eso se copia
     vecinos(presupuesto, lote) -> (anterior, siguiente)       # en el orden del presupuesto
     panorama(obra) -> Panorama                # sus ubicaciones (cada lote, o el presupuesto sin
                                               # lotes, y si falta) y sus pendientes
@@ -216,8 +217,9 @@ def vecinos(presupuesto: Presupuesto, lote: Lote) -> tuple[Lote | None, Lote | N
 
 def del_lote_anterior(presupuesto: Presupuesto, lote: Lote) -> dict[int, int]:
     """Los pasos guardados en el lote anterior, por pk de la partida de este lote que ocupa la
-    misma posición (la réplica de la misma partida de la rama modelo); las que no casan no
-    vienen. Vacío en el primer lote."""
+    misma posición (la réplica de la misma partida de la rama modelo); las que no casan y las que
+    allá aún no se guardan no vienen: aquí se quedan como están. Un 0 guardado sí viene. Vacío en
+    el primer lote."""
     anterior, _ = vecinos(presupuesto, lote)
     if anterior is None:
         return {}
@@ -230,9 +232,14 @@ def del_lote_anterior(presupuesto: Presupuesto, lote: Lote) -> dict[int, int]:
     for posicion in vigente.posiciones(presupuesto):
         aqui = [p for p in posicion.partidas if p.lote_id == lote.pk]
         alla = [p for p in posicion.partidas if p.lote_id == anterior.pk]
-        if len(aqui) == len(alla) == 1:
-            copiados[aqui[0].pk] = guardados.get(alla[0].pk, 0)
+        if len(aqui) == len(alla) == 1 and alla[0].pk in guardados:
+            copiados[aqui[0].pk] = guardados[alla[0].pk]
     return copiados
+
+
+def hay_guardado(presupuesto: Presupuesto, lote: Lote) -> bool:
+    """¿El lote tiene algo guardado en el saldo inicial, aunque sea un 0?"""
+    return PasoDelSaldoInicial.objects.filter(saldo__obra=presupuesto.obra_id, lote=lote).exists()
 
 
 @dataclass

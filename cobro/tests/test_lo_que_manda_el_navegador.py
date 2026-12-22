@@ -41,7 +41,8 @@ def _del_generador(borrador) -> list[tuple[str, D]]:
     )
 
 
-@pytest.mark.parametrize("mala", [*NO_SON_CIFRAS, *NO_CABEN])
+# La coma que no es de miles («1,5») tampoco es una cantidad: `almacen.cifras.sin_coma_de_miles`.
+@pytest.mark.parametrize("mala", [*NO_SON_CIFRAS, *NO_CABEN, "1,5", "0,15"])
 @pytest.mark.parametrize("campo", ["volumen", "cantidad"])
 def test_lo_que_no_es_una_cantidad_vuelve_con_su_mensaje_y_no_guarda_nada(
     client, control, banqueta, borrador, campo, mala

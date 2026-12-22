@@ -35,6 +35,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 import archivos.pantallas
+from almacen.cifras import sin_coma_de_miles
 from archivos import turno
 from cobro import borradores, caratula, emision, estimaciones, firmantes, pantallas, pdf
 from cobro.forms import (
@@ -480,7 +481,7 @@ def _unidad(clave: str) -> tuple[int, str, str]:
 
 
 def _decimal(texto) -> Decimal | None:
-    texto = (texto or "").strip().replace(",", "")
+    texto = sin_coma_de_miles(texto)
     if not texto:
         return None
     if (leido := enviados.decimal(texto, _VOLUMEN)) is None:

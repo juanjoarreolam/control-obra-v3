@@ -15,13 +15,17 @@ import pytest
 from django.urls import reverse
 
 from almacen import libro
+from compras import proveedores
 from compras.models import RenglonDeRequisicion
 from compras.tests.utiles import (
     arboleda,
     campos_por_insumo,
     claves_recibidas,
+    constructora_robledo,
     envio_de_devolver,
     formulario_de_devolver,
+    pedido_de_cemento_en_kilos,
+    recibido_entero,
     recibir_el_caso_base,
 )
 from obras.tests.utiles import asignar, crear_usuario
@@ -137,6 +141,46 @@ def test_lo_devuelto_se_descuenta_en_orden_inverso_y_vuelve_a_quedar_por_pedir(
     assert respuesta.status_code == 302
     assert _por_pedir_del_cemento(g) == {"E1": 0, "E2": 5, "E3": 5}
     assert libro.existencia(g.insumo("MAT-CEM")) == D("5")
+
+
+def _lo_devuelto(client, recepcion) -> list[str]:
+    """«Lo devuelto» de cada devolución del detalle."""
+    seccion = elemento(_detalle(client, recepcion), "[data-devoluciones-de-la-recepcion]")
+    return [texto(celda) for celda in elementos(seccion, "[data-lo-devuelto]")]
+
+
+def test_una_devolucion_repartida_en_varios_lotes_se_lee_como_una_por_insumo(
+    client, g, almacenista, archivos_en_memoria
+):
+    recepcion = recibir_el_caso_base(g, almacenista, archivos_en_memoria, FOTO)
+    client.force_login(almacenista)
+
+    _devolver(client, recepcion, {"Cemento gris": "7"})
+    assert _lo_devuelto(client, recepcion) == ["Cemento gris · 7 bulto"]
+    # Control: son dos renglones, 5 de E3 y 2 de E2.
+    assert recepcion.devoluciones.get().renglones.count() == 2
+
+    # Otra devolución va aparte, y el otro insumo, por su lado.
+    _devolver(client, recepcion, {"Cemento gris": "6", "Arena": "0.3"})
+    assert sorted(_lo_devuelto(client, recepcion)) == [
+        "Arena · 0.3 m3, Cemento gris · 6 bulto",
+        "Cemento gris · 7 bulto",
+    ]
+
+
+def test_lo_devuelto_lleva_separador_de_miles(client, g, almacenista, archivos_en_memoria):
+    pedido = pedido_de_cemento_en_kilos(
+        g,
+        proveedores.obtener_o_dar_de_alta(g.compras, "Cemex"),
+        constructora_robledo(),
+        bultos="40",
+    )
+    recepcion = recibido_entero(almacenista, pedido, archivos_en_memoria, FOTO)
+    client.force_login(almacenista)
+
+    _devolver(client, recepcion, {"Cemento gris": "1500"})
+
+    assert _lo_devuelto(client, recepcion) == ["Cemento gris · 1,500 kilo"]
 
 
 def test_no_se_devuelve_mas_de_lo_que_queda_del_insumo_en_la_recepcion(

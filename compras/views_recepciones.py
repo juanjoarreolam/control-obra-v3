@@ -195,6 +195,11 @@ def recepcion(request, pk):
     except archivos.ArchivoRechazado:
         pass
     insumos = recibido_por_insumo.de_la_recepcion(elegida)
+    las_devoluciones = list(
+        elegida.devoluciones.select_related("devuelta_por").prefetch_related("renglones")
+    )
+    for una in las_devoluciones:
+        una.lo_devuelto = recibido_por_insumo.lo_devuelto(una, insumos)
     contexto = {
         "recepcion": elegida,
         "pedido": elegida.pedido,
@@ -202,9 +207,7 @@ def recepcion(request, pk):
         "foto": foto,
         "sin_foto": sin_foto,
         "insumos": insumos,
-        "devoluciones": elegida.devoluciones.select_related("devuelta_por").prefetch_related(
-            "renglones__renglon__renglon"
-        ),
+        "devoluciones": las_devoluciones,
         # Solo si a algún insumo le queda algo por devolver: lo que llegó directo al frente no
         # se devuelve al proveedor (no está en el almacén).
         "devuelve": views_devoluciones.devuelve(request.user, obra)

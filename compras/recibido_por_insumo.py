@@ -3,6 +3,7 @@ de la recepción y Devolver al proveedor. Es solo una lectura: en la base sigue 
 recepción por renglón de pedido.
 
     de_la_recepcion(recepcion) -> list[InsumoRecibido]
+    lo_devuelto(devolucion, insumos) -> list[LoDevuelto]   # una devolución, por insumo y unidad
     InsumoRecibido.recibidos      # sus renglones de recepción, en el orden del reparto
     InsumoRecibido.en_el_almacen  # los que llegaron al almacén, con lo que queda por devolver
     InsumoRecibido.por_devolver   # lo que queda por devolver entre ellos: el tope de Devolver
@@ -16,7 +17,7 @@ from decimal import Decimal
 
 from compras import devoluciones
 from compras.insumo_del_pedido import InsumoDelPedido, insumos_del_pedido
-from compras.models import Recepcion, RenglonDeRecepcion
+from compras.models import DevolucionAProveedor, Recepcion, RenglonDeRecepcion
 from presupuesto import vigente
 
 CERO = Decimal(0)
@@ -104,3 +105,28 @@ def de_la_recepcion(recepcion: Recepcion) -> list[InsumoRecibido]:
         InsumoRecibido(insumo, tuple(de_su_renglon[r.pk] for r in insumo.renglones))
         for insumo in insumos_del_pedido(r.renglon for r in recibidos)
     ]
+
+
+@dataclass(frozen=True)
+class LoDevuelto:
+    """Lo que una devolución lleva de un insumo, en la unidad en que se pidió."""
+
+    descripcion: str
+    cantidad: Decimal
+    unidad: str
+
+
+def lo_devuelto(
+    devolucion: DevolucionAProveedor, insumos: list[InsumoRecibido]
+) -> list[LoDevuelto]:
+    """Lo de `devolucion`, con sus renglones del mismo insumo y la misma unidad (nombre y factor)
+    en uno solo: Devolver reparte lo de un insumo entre sus renglones. `insumos`: los de su
+    recepción (`de_la_recepcion`)."""
+    de_su_recibido = {r.pk: suyo.insumo for suyo in insumos for r in suyo.recibidos}
+    juntos: dict[tuple, LoDevuelto] = {}
+    for renglon in devolucion.renglones.all():
+        insumo = de_su_recibido[renglon.renglon_id]
+        llave = (insumo.item, insumo.su_unidad)
+        ya = juntos[llave].cantidad if llave in juntos else CERO
+        juntos[llave] = LoDevuelto(insumo.descripcion, ya + renglon.cantidad, insumo.unidad)
+    return list(juntos.values())
