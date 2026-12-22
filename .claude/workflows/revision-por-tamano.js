@@ -85,7 +85,7 @@ const HALLAZGO = {
     relacionados: {
       type: 'array',
       items: { type: 'string' },
-      description: 'otras rutas que el arreglo va a tocar (el código que vigila la prueba, por ejemplo)',
+      description: 'otras rutas que el arreglo tiene que cambiar, además de «archivo»; no las que solo leíste o mutaste para comprobarlo',
     },
     ticket: { type: 'string', description: 'el ticket del criterio que rompe o vigila, si lo hay' },
     resumen: { type: 'string', description: 'qué está mal, en una o dos frases' },
@@ -126,11 +126,14 @@ const nombreDeRevisor = (r, intento) => r.id + '_' + sufijo + delIntento(intento
 
 // ---- Medir ----
 phase('Medir')
+// La sesión puede estar en una carpeta que no es la raíz del repo: las rutas van completas.
+const raiz = a.arbol || '<raíz>'
 const pedirMedida = () =>
   agent(
-    'Corre en tu directorio de trabajo, un comando por llamada y sin cambiar nada:\n' +
-      '1. git fetch origin\n' +
-      '2. python -I scripts/medir_diff.py origin/' + base + ' origin/' + a.rama + ' --raiz .' +
+    'Corre un comando por llamada y sin cambiar nada:\n' +
+      (a.arbol ? '' : 'Primero, git rev-parse --show-toplevel: lo que imprime es la <raíz> de los siguientes.\n') +
+      '1. git -C "' + raiz + '" fetch origin\n' +
+      '2. python -I "' + raiz + '/scripts/medir_diff.py" origin/' + base + ' origin/' + a.rama + ' --raiz "' + raiz + '"' +
       (tickets.length ? ' --tickets ' + tickets.join(',') : '') +
       ' --salida "' + a.carpeta + '"\n' +
       'Devuelve en el campo json lo que imprimió el segundo comando, tal cual: una sola línea, sin comentarios. ' +
@@ -204,7 +207,7 @@ function briefDeRevisor(r, intento) {
     )
   }
   partes.push(
-    '- Responde con el esquema pedido: un hallazgo por entrada, con la ruta (con «/», sin la línea) del archivo donde se arregla. Si un hallazgo se arregla en un archivo y lo vigila otro, pon el segundo en «relacionados».',
+    '- Responde con el esquema pedido: un hallazgo por entrada, con la ruta (con «/», sin la línea) del archivo donde se arregla. En «relacionados» van solo los otros archivos que el arreglo tiene que cambiar, no los que leíste o mutaste para comprobarlo.',
   )
   return partes.join('\n')
 }

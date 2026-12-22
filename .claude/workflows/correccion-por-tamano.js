@@ -1,13 +1,13 @@
 export const meta = {
   name: 'correccion-por-tamano',
   description:
-    'Corrige una lista de hallazgos con los correctores que pida su tamaño, sin que dos toquen el mismo archivo, y los fusiona en la rama',
+    'Corrige una lista de hallazgos con los correctores que pida su tamaño, con cargas parejas y cada archivo en un solo corrector, y los fusiona en la rama',
   whenToUse:
     'Al final de revision-por-tamano, que lo llama solo, o aparte con hallazgos de cualquier origen (un cierre, una suite roja, otra revisión). Ver docs/agents/revision-por-tamano.md',
   phases: [
     { title: 'Leer', detail: 'solo si los hallazgos llegan en archivos: los pasa a una lista', model: 'sonnet' },
-    { title: 'Corregir', detail: 'un corrector por cada grupo de archivos sin choque, en Opus xhigh, y su fusión', model: 'opus' },
-    { title: 'Cerrar', detail: 'una revisión de lo corregido, si arregló un grave o una mutación viva', model: 'opus' },
+    { title: 'Corregir', detail: 'los correctores que pida la carga, en Opus xhigh, y su fusión', model: 'opus' },
+    { title: 'Cerrar', detail: 'una revisión de lo corregido, si arregló un grave o una mutación viva, o si dos correctores chocaron', model: 'opus' },
   ],
 }
 
@@ -26,10 +26,14 @@ export const meta = {
 
 const MODELO_DEL_CORRECTOR = { model: 'opus', effort: 'xhigh' }
 const MODELO_DEL_CIERRE = { model: 'opus', effort: 'xhigh' }
+// Quien fusiona va en Sonnet mientras no haya choque; el choque junta dos arreglos y lo resuelve este.
+const MODELO_DEL_CHOQUE = { model: 'opus', effort: 'xhigh' }
 // Un corrector carga hasta 24: ocho hallazgos centrales (3 cada uno) o doce menores (2 cada uno).
 const CARGA_POR_CORRECTOR = 24
 const PESO_CENTRAL = 3
 const PESO_MENOR = 2
+// Lo que un corrector puede pasar de su parte pareja para no compartir un archivo con otro.
+const HOLGURA = 3
 const TOPE_DE_CORRECTORES = 6
 const CORRECTORES_A_LA_VEZ = 4
 
@@ -58,46 +62,52 @@ function conIdUnico(hallazgos) {
   })
 }
 
-// Los hallazgos que comparten un archivo (el suyo o uno de sus relacionados) van juntos: dos
-// correctores no deben tocar el mismo archivo a la vez.
+// Los hallazgos que se arreglan en el mismo archivo van juntos. Los «relacionados» no juntan: son
+// tantos que encadenan casi todos los hallazgos en un solo grupo (62 de 71 en la PR #182).
 function agruparPorArchivo(hallazgos) {
-  const padre = new Map()
-  const buscar = (x) => {
-    while (padre.get(x) !== x) {
-      padre.set(x, padre.get(padre.get(x)))
-      x = padre.get(x)
-    }
-    return x
-  }
-  for (const h of hallazgos) {
-    for (const f of [h.archivo, ...(h.relacionados || [])]) {
-      if (!padre.has(f)) padre.set(f, f)
-      padre.set(buscar(h.archivo), buscar(f))
-    }
-  }
   const grupos = new Map()
   for (const h of hallazgos) {
-    const raiz = buscar(h.archivo)
-    if (!grupos.has(raiz)) grupos.set(raiz, [])
-    grupos.get(raiz).push(h)
+    if (!grupos.has(h.archivo)) grupos.set(h.archivo, [])
+    grupos.get(h.archivo).push(h)
   }
   return [...grupos.values()]
 }
 
-// Un corrector por cada CARGA_POR_CORRECTOR, con tope, sin partir un grupo. Cada grupo va al corrector
-// que lleva menos, empezando por los grupos más pesados.
+// Todo lo que van a cambiar esos hallazgos: el archivo de cada uno y sus relacionados.
+function archivosDe(hallazgos) {
+  return [...new Set(hallazgos.flatMap((h) => [h.archivo, ...(h.relacionados || [])]))]
+}
+
+// Un corrector por cada CARGA_POR_CORRECTOR, con tope, sin partir un grupo. Cada grupo, empezando por
+// los más pesados, va al corrector con el que más archivos comparte de entre los que tienen lugar (su
+// parte pareja y la HOLGURA); si empatan, al que lleva menos. Sin lugar en ninguno, al que lleva menos.
+// «compartidos» son los archivos de un corrector que otro también puede cambiar.
 function planearCorrectores(hallazgos) {
   if (!hallazgos.length) return []
   const grupos = agruparPorArchivo(hallazgos).sort((x, y) => cargaDe(y) - cargaDe(x))
   const n = Math.min(TOPE_DE_CORRECTORES, Math.ceil(cargaDe(hallazgos) / CARGA_POR_CORRECTOR), grupos.length)
+  const cupo = Math.ceil(cargaDe(hallazgos) / n) + HOLGURA
   const cestas = Array.from({ length: n }, () => [])
+  const masLiviana = (x, y) => (cargaDe(y) < cargaDe(x) ? y : x)
   for (const g of grupos) {
-    const liviana = cestas.reduce((m, cesta) => (cargaDe(cesta) < cargaDe(m) ? cesta : m))
-    liviana.push(...g)
+    const comunes = (cesta) => archivosDe(cesta).filter((f) => archivosDe(g).includes(f)).length
+    const conLugar = cestas.filter((cesta) => cargaDe(cesta) + cargaDe(g) <= cupo)
+    const elegida = conLugar.length
+      ? conLugar.reduce((x, y) => (comunes(x) === comunes(y) ? masLiviana(x, y) : comunes(y) > comunes(x) ? y : x))
+      : cestas.reduce(masLiviana)
+    elegida.push(...g)
   }
-  return cestas.map((hs, i) => ({
-    numero: n === 1 ? 0 : i + 1,
+  const llenas = cestas.filter((cesta) => cesta.length)
+  return llenas.map((hs, i) => ({
+    numero: llenas.length === 1 ? 0 : i + 1,
     hallazgos: [...hs.filter(esCentral), ...hs.filter((h) => !esCentral(h))],
+    compartidos: archivosDe(hs)
+      .map((archivo) => ({
+        archivo,
+        esSuyo: hs.some((h) => h.archivo === archivo),
+        con: llenas.flatMap((otra, j) => (j !== i && archivosDe(otra).includes(archivo) ? [j + 1] : [])),
+      }))
+      .filter((c) => c.con.length),
   }))
 }
 
@@ -137,7 +147,7 @@ const HALLAZGO = {
     relacionados: {
       type: 'array',
       items: { type: 'string' },
-      description: 'otras rutas que el arreglo va a tocar (el código que vigila la prueba, por ejemplo)',
+      description: 'otras rutas que el arreglo tiene que cambiar, además de «archivo»; no las que solo leíste o mutaste para comprobarlo',
     },
     ticket: { type: 'string', description: 'el ticket del criterio que rompe o vigila, si lo hay' },
     resumen: { type: 'string', description: 'qué está mal, en una o dos frases' },
@@ -202,7 +212,7 @@ const FUSION = {
     ok: { type: 'boolean', description: 'true solo si el commit del corrector quedó dentro de la rama después de fusionar' },
     antes: { type: 'string', description: 'la punta de la rama antes de fusionar' },
     despues: { type: 'string', description: 'la punta después de fusionar' },
-    conflictos: { type: 'array', items: { type: 'string' }, description: 'los archivos con choque que resolviste' },
+    conflictos: { type: 'array', items: { type: 'string' }, description: 'los archivos que chocaron al fusionar' },
     pruebas: { type: 'string', description: 'lo que corriste y su resultado' },
   },
   required: ['ok', 'antes', 'despues', 'conflictos', 'pruebas'],
@@ -253,7 +263,9 @@ const correctores = planearCorrectores(hallazgos)
 resultado.reparto = correctores.map((c) => ({
   nombre: nombreDeCorrector(c, 1),
   hallazgos: c.hallazgos.map((h) => h.id),
-  archivos: [...new Set(c.hallazgos.map((h) => h.archivo))].length,
+  carga: cargaDe(c.hallazgos),
+  archivos: agruparPorArchivo(c.hallazgos).length,
+  compartidos: c.compartidos.map((s) => s.archivo),
 }))
 if (!correctores.length) {
   resultado.correccion = 'Sin hallazgos: no hay nada que corregir.'
@@ -271,6 +283,9 @@ function briefDeCorrector(c, intento) {
   const lista = c.hallazgos
     .map((h) => '- ' + h.id + ' [' + h.severidad + ', confianza ' + h.confianza + ', ' + h.tipo + '] ' + h.archivo + (h.linea ? ':' + h.linea : '') + ' — ' + h.resumen + (h.regla ? ' (regla: ' + h.regla + ')' : ''))
     .join('\n')
+  const compartidos = c.compartidos.map(
+    (s) => s.archivo + ' (' + (s.esSuyo ? 'es tuyo; también puede cambiarlo ' : 'también puede cambiarlo ') + s.con.map((numero) => nombreDeCorrector({ numero }, 1)).join(' y ') + ')',
+  )
   return [
     'Eres el corrector «' + nombre + '»: un implementador (tu archivo de agente) con un solo encargo, arreglar estos hallazgos en la rama ' + a.rama + '.',
     '- Tu ticket se llama «' + nombre + '»: tu rama es i' + nombre + ', tu base de pruebas co_t' + nombre + ', y parte de origin/' + a.rama + '. Las notas de la spec están en ' + a.carpeta + '; tus archivos, en ' + a.carpeta + '/i' + nombre + '/. Devuelve en «rama» la que usaste.',
@@ -281,7 +296,12 @@ function briefDeCorrector(c, intento) {
     '- Un hallazgo repetido (el mismo archivo y la misma falla) se arregla una vez.',
     '- Corre solo las pruebas de lo que tocan tus arreglos, sin corrida completa (esto reemplaza la corrida completa del paso 2 de «Al terminar»): la suite la corre el CI en cada push. Deja ruff format limpio, y que tus pruebas no importen ayudantes de pruebas de otra app.',
     '- Cada commit lleva solo sus archivos: git add <archivos> y luego git commit (la guarda del worktree rechaza git reset).' + lineas,
-    '- Ningún otro corrector toca tus archivos. Si al fusionar la punta (paso 2 de «Al terminar») choca algo, resuélvelo ahí.',
+    compartidos.length
+      ? '- Otros correctores trabajan a la vez. Estos archivos los puede cambiar más de uno: ' + compartidos.join('; ') + '. En los que no son tuyos cambia solo lo que pide tu hallazgo, sin mover ni reformatear lo demás.'
+      : '- Ningún otro corrector tiene hallazgos en tus archivos.',
+    '- En los pasos 2 y 3 de «Al terminar», la punta es ' +
+      (a.arbol ? 'la rama local ' + a.rama + ' (git merge ' + a.rama + ', sin origin/): ahí entran los correctores que terminaron antes que tú' : 'origin/' + a.rama) +
+      '. Si algo choca, conserva los dos arreglos y corre las pruebas de esos archivos; si otro ya arregló lo mismo que tú, deja uno solo.',
     '- Responde con el esquema pedido: los identificadores arreglados, tal cual los lista arriba; los descartados con su evidencia y los pendientes con su motivo.',
   ].join('\n')
 }
@@ -293,22 +313,31 @@ function enCola(tarea) {
   cola = p.catch(() => null)
   return p
 }
-function fusionar(nombre, r) {
-  return enCola(() =>
-    agent(
-      'En el árbol de trabajo ' + a.arbol + ' está sacada la rama de integración ' + a.rama + '. Un comando por llamada, siempre ahí:\n' +
-        '1. Anota la punta (git rev-parse HEAD): es «antes».\n' +
-        '2. git merge --no-ff ' + r.rama + ' -m "Fusiona al corrector ' + nombre + ' en ' + a.rama + '"' + (a.lineas ? ' (y ' + a.lineas + ' al final del mensaje)' : '') + '\n' +
-        '3. Si choca, resuélvelo conservando lo de las dos partes y corre solo las pruebas de los archivos donde resolviste: POSTGRES_DB=co_t' + nombre + ' PYTHONDONTWRITEBYTECODE=1 uv run python -m pytest <archivos> --reuse-db -q | tail.\n' +
-        '4. Corre siempre, haya o no choque: uv run python -m ruff check . ; uv run python -m ruff format --check . ; POSTGRES_DB=co_t' + nombre + ' uv run python manage.py makemigrations --check --dry-run ; POSTGRES_DB=co_t' + nombre + ' PYTHONDONTWRITEBYTECODE=1 uv run python -m pytest --collect-only -q | tail. Si alguna falla, arréglalo en un commit aparte solo si es obvio (un import movido, el formato); si no, déjalo y dilo en «pruebas».\n' +
-        '5. Comprueba que el commit ' + r.commit + ' quedó dentro de la rama: git merge-base --is-ancestor ' + r.commit + ' HEAD. «ok» es true solo si lo está.\n' +
-        '6. Anota la punta (git rev-parse HEAD): es «despues». No empujes nada: no hagas git push.',
-      { label: 'fusionar ' + nombre, phase: 'Corregir', model: 'sonnet', effort: 'medium', schema: FUSION },
-    ).then((f) => {
-      if (f) fusiones.push({ nombre, ...f })
-      return f
-    }),
+function briefDeFusion(nombre, r, chocan) {
+  return (
+    'En el árbol de trabajo ' + a.arbol + ' está sacada la rama de integración ' + a.rama + '. Un comando por llamada, siempre ahí:\n' +
+    '1. Anota la punta (git rev-parse HEAD): es «antes».\n' +
+    '2. git merge --no-ff ' + r.rama + ' -m "Fusiona al corrector ' + nombre + ' en ' + a.rama + '"' + (a.lineas ? ' (y ' + a.lineas + ' al final del mensaje)' : '') + '\n' +
+    (chocan
+      ? '3. Va a chocar en ' + chocan.join(', ') + ': ahí se juntan los arreglos de dos correctores. Lee por qué hizo cada uno el suyo (sus notas están en ' + a.carpeta + '/i<nombre del corrector>/ y en el mensaje de sus commits) y conserva los dos; si los dos arreglan lo mismo, deja uno solo. Corre las pruebas de esos archivos y las que los vigilan: POSTGRES_DB=co_t' + nombre + ' PYTHONDONTWRITEBYTECODE=1 uv run python -m pytest <archivos> --reuse-db -q | tail. Los archivos que resolviste van en «conflictos». Si no puedes resolverlo, git merge --abort y «ok» en false.\n'
+      : '3. Si choca, no lo resuelvas: pon en «conflictos» los archivos (git diff --name-only --diff-filter=U), corre git merge --abort y responde ya, con «ok» en false. Lo resuelve otro agente.\n') +
+    '4. Corre siempre: uv run python -m ruff check . ; uv run python -m ruff format --check . ; POSTGRES_DB=co_t' + nombre + ' uv run python manage.py makemigrations --check --dry-run ; POSTGRES_DB=co_t' + nombre + ' PYTHONDONTWRITEBYTECODE=1 uv run python -m pytest --collect-only -q | tail. Si alguna falla, arréglalo en un commit aparte solo si es obvio (un import movido, el formato); si no, déjalo y dilo en «pruebas».\n' +
+    '5. Comprueba que el commit ' + r.commit + ' quedó dentro de la rama: git merge-base --is-ancestor ' + r.commit + ' HEAD. «ok» es true solo si lo está.\n' +
+    '6. Anota la punta (git rev-parse HEAD): es «despues». No empujes nada: no hagas git push.'
   )
+}
+function fusionar(nombre, r) {
+  return enCola(async () => {
+    let f = await agent(briefDeFusion(nombre, r, null), { label: 'fusionar ' + nombre, phase: 'Corregir', model: 'sonnet', effort: 'medium', schema: FUSION })
+    if (f && !f.ok && f.conflictos.length) {
+      const chocan = f.conflictos
+      log(nombre + ' choca con otro corrector en ' + chocan.join(', ') + ': lo resuelve Opus')
+      f = (await agent(briefDeFusion(nombre, r, chocan), { label: 'resolver el choque de ' + nombre, phase: 'Corregir', ...MODELO_DEL_CHOQUE, schema: FUSION }).catch(() => null)) || f
+      f = { ...f, conflictos: chocan }
+    }
+    if (f) fusiones.push({ nombre, ...f })
+    return f
+  })
 }
 
 const nombres = new Array(correctores.length).fill('')
@@ -345,7 +374,7 @@ resultado.correccion = correctores.map((c, i) => ({
 resultado.sinCorregir = correctores.filter((c, i) => !correcciones[i]).map((c, i) => nombreDeCorrector(c, 1))
 if (resultado.sinCorregir.length) anotarEstado('CORRECCIÓN INCOMPLETA: ' + resultado.sinCorregir.join(', ') + ' falló dos veces y sus hallazgos siguen sin arreglar')
 
-// ---- Cerrar: lo fusionado, y una revisión de lo que arreglaron si fue grave o mutación viva ----
+// ---- Cerrar: lo fusionado, y una revisión de lo que arreglaron si fue grave o mutación viva, o si chocaron ----
 phase('Cerrar')
 const centralesArreglados = correctores.flatMap((c, i) =>
   correcciones[i] ? c.hallazgos.filter((h) => esCentral(h) && correcciones[i].arreglados.map((x) => String(x).trim()).includes(h.id)) : [],
@@ -365,8 +394,9 @@ if (sinFusionar.length || noFusionados.length) {
   anotarEstado('FUSIÓN INCOMPLETA: ' + [...sinFusionar, ...noFusionados].join(', ') + ' no quedó dentro de la rama')
 }
 const buenas = fusiones.filter((f) => f.ok)
-if (!centralesArreglados.length || !buenas.length) {
-  resultado.cierre = 'Sin revisión de cierre: ' + (centralesArreglados.length ? 'ninguna fusión quedó bien.' : 'los correctores no arreglaron graves ni mutaciones vivas.')
+const chocaron = buenas.filter((f) => f.conflictos.length)
+if (!buenas.length || !(centralesArreglados.length || chocaron.length)) {
+  resultado.cierre = 'Sin revisión de cierre: ' + (buenas.length ? 'los correctores no arreglaron graves ni mutaciones vivas, y ninguno chocó.' : 'ninguna fusión quedó bien.')
   return resultado
 }
 const antes = buenas[0].antes
@@ -379,6 +409,7 @@ const cierre = await conReintento((intento) =>
       'Eres el revisor «cierre», de los dos ejes, sobre lo que cambiaron los correctores de la rama ' + a.rama + '. Sigue tu archivo de agente (.claude/agents/revisor.md).',
       '- Lo que revisas es git diff ' + antes + '...' + despues + ' (los commits ya están en el repo: no hace falta fetch). Tu nombre es «' + nombreDelCierre(intento) + '»: tu rama de trabajo es rev-' + nombreDelCierre(intento) + ', a partir de ' + despues + '; tu base de pruebas, co_revisor_' + nombreDelCierre(intento) + '. Tu carpeta: ' + a.carpeta + '/' + nombreDelCierre(intento) + '/ (informe.md).',
       (informes.length ? '- Los hallazgos vienen de estos informes: ' + informes.join(', ') + '. Los' : '- Los informes') + ' de los correctores están en ' + a.carpeta + '/i<su nombre>/: ' + conRama.map((n) => 'i' + n).join(', ') + '.',
+      ...(chocaron.length ? ['- Empieza por donde chocaron dos correctores: ' + chocaron.map((f) => f.conflictos.join(', ') + ' (al fusionar ' + f.nombre + ')').join('; ') + '. ¿Quedaron los dos arreglos?'] : []),
       '- Pregunta: ¿cada arreglo resuelve su hallazgo sin romper otra cosa? Las pruebas nuevas, ¿se ponen rojas cuando se rompe lo que vigilan? No repases lo que no cambió.',
       '- Sin tope de palabras. Responde con el esquema pedido.',
     ].join('\n'),
