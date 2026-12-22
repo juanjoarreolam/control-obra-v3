@@ -228,11 +228,13 @@ def test_un_envio_del_script_consulta_lo_nuevo_lo_sin_consultar_y_lo_no_encontra
     assert [r.que_paso for r in resultados] == [facturas.QuePaso.NUEVA] * 3
     assert _consultados(sat_en_memoria) == [
         *nuevas,
+        # las 5 no encontradas de sus lugares, la que se consultó hace más primero
+        *(f.uuid for f in no_encontradas[:5]),
         # las dos sin consultar, la que se subió primero antes (S-2 el 8 nov, S-1 el 9)
         sin_consultar[1].uuid,
         sin_consultar[0].uuid,
-        # y las 15 no encontradas que se consultaron hace más
-        *(f.uuid for f in no_encontradas[:15]),
+        # y 10 no encontradas más, hasta 20
+        *(f.uuid for f in no_encontradas[5:15]),
     ]
     assert len(sat_en_memoria.expresiones) == 20
     assert [_de_nuevo(f).estado for f in no_encontradas] == ["Vigente"] * 15 + [
@@ -243,16 +245,21 @@ def test_un_envio_del_script_consulta_lo_nuevo_lo_sin_consultar_y_lo_no_encontra
 
 
 @pytest.mark.parametrize(
-    ("sin_consultar", "no_encontradas", "consultadas"),
-    [(30, 10, (15, 5)), (30, 2, (18, 2)), (3, 30, (3, 17)), (0, 0, (0, 0))],
+    ("sin_consultar", "no_encontradas", "orden"),
+    [
+        (30, 10, (("no encontradas", 5), ("sin consultar", 15))),
+        (30, 2, (("no encontradas", 2), ("sin consultar", 18))),
+        (3, 30, (("no encontradas", 5), ("sin consultar", 3), ("no encontradas", 12))),
+        (0, 0, ()),
+    ],
     ids=["30-y-10", "30-y-2", "3-y-30", "ninguna"],
 )
-def test_de_las_20_consultas_de_un_envio_hasta_5_son_para_lo_no_encontrado(
-    c, sat_en_memoria, archivos_en_memoria, sin_consultar, no_encontradas, consultadas
+def test_de_las_20_consultas_de_un_envio_hasta_5_son_para_lo_no_encontrado_y_van_primero(
+    c, sat_en_memoria, archivos_en_memoria, sin_consultar, no_encontradas, orden
 ):
-    """Lo que trae el envío ya se consultó (repetido): sus 20 lugares son de la reconsulta. Hasta 5
-    son para lo no encontrado; lo que no usen va a lo sin consultar, y lo que lo sin consultar no
-    llene, a lo no encontrado. En cada grupo, el orden de siempre."""
+    """Lo que trae el envío ya se consultó (repetido): sus 20 lugares son de la reconsulta. Primero
+    hasta 5 no encontradas; luego lo sin consultar, en los lugares que ellas no usen, y al final, en
+    los que lo sin consultar no llene, más no encontradas. En cada grupo, el orden de siempre."""
     facturas.subir(c.admin, facturas_distintas(1, 2))  # a mano: se consulta al subirla
     pendientes = [
         _factura(c, f"S-{n + 1}", "116.00", sat=SIN_CONSULTAR) for n in range(sin_consultar)
@@ -263,11 +270,34 @@ def test_de_las_20_consultas_de_un_envio_hasta_5_son_para_lo_no_encontrado(
     (repetida,) = facturas.subir(c.admin, facturas_distintas(1, 2), por_el_script=True)
 
     assert repetida.que_paso == facturas.QuePaso.REPETIDA
-    de_lo_sin_consultar, de_lo_no_encontrado = consultadas
+    grupos = {"sin consultar": iter(pendientes), "no encontradas": iter(no_encontradas_)}
     assert _consultados(sat_en_memoria)[antes:] == [
-        *(f.uuid for f in pendientes[:de_lo_sin_consultar]),
-        *(f.uuid for f in no_encontradas_[:de_lo_no_encontrado]),
+        next(grupos[grupo]).uuid for grupo, cuantas in orden for _ in range(cuantas)
     ]
+
+
+@pytest.mark.parametrize(
+    ("contesta", "preguntadas"), [(False, 10), (True, 20)], ids=["no-contesta", "control"]
+)
+def test_si_el_sat_no_contesta_lo_sin_consultar_lo_no_encontrado_ya_se_pregunto(
+    c, sat_en_memoria, archivos_en_memoria, contesta, preguntadas
+):
+    """30 sin consultar por las que el SAT nunca contesta (cada una agota sus 5 s, y a las 5 se
+    acaba el tiempo) y 10 no encontradas: las 5 no encontradas de sus lugares se preguntan antes.
+    Control: con el SAT contestando, se preguntan las 20."""
+    facturas.subir(c.admin, facturas_distintas(1, 2))  # a mano: se consulta al subirla
+    pendientes = [_factura(c, f"S-{n + 1}", "116.00", sat=SIN_CONSULTAR) for n in range(30)]
+    no_encontradas = _no_encontradas(c, 10)
+    if not contesta:
+        sat_en_memoria.sin_respuesta = {f.uuid.upper() for f in pendientes}
+    antes = len(sat_en_memoria.expresiones)
+
+    facturas.subir(c.admin, facturas_distintas(1, 2), por_el_script=True)
+
+    del_envio = _consultados(sat_en_memoria)[antes:]
+    assert del_envio[:5] == [f.uuid for f in no_encontradas[:5]]
+    assert len(del_envio) == preguntadas
+    assert [_de_nuevo(f).estado for f in no_encontradas] == ["Vigente"] * 5 + ["No Encontrado"] * 5
 
 
 @pytest.mark.parametrize(
@@ -277,7 +307,7 @@ def test_lo_que_sube_el_envio_va_primero_y_lo_no_encontrado_conserva_sus_lugares
     c, sat_en_memoria, archivos_en_memoria, nuevas, consultadas
 ):
     """Con 30 sin consultar y 10 no encontradas: lo nuevo se consulta todo, y de lo que queda de los
-    20, hasta 5 son para lo no encontrado."""
+    20, hasta 5 son para lo no encontrado, que va antes que lo sin consultar."""
     pendientes = [_factura(c, f"S-{n + 1}", "116.00", sat=SIN_CONSULTAR) for n in range(30)]
     no_encontradas = _no_encontradas(c, 10)
 
@@ -286,8 +316,8 @@ def test_lo_que_sube_el_envio_va_primero_y_lo_no_encontrado_conserva_sus_lugares
     de_lo_sin_consultar, de_lo_no_encontrado = consultadas
     assert _consultados(sat_en_memoria) == [
         *(r.comprobante.uuid for r in resultados),
-        *(f.uuid for f in pendientes[:de_lo_sin_consultar]),
         *(f.uuid for f in no_encontradas[:de_lo_no_encontrado]),
+        *(f.uuid for f in pendientes[:de_lo_sin_consultar]),
     ]
     assert len(sat_en_memoria.expresiones) == 20
 

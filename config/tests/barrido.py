@@ -418,7 +418,8 @@ def _nombres_de(obra) -> list[str]:
 
 def _del_mundo(hecho: Barrido) -> frozenset[D]:
     """Las cifras que el recorrido vio con su signo de pesos en las pantallas de quien tiene todo
-    y del administrador, como número, sin el cero: las que se buscan en un Excel."""
+    y del administrador, como número, sin el cero: las que `importes_en` busca también sin su
+    signo, en toda respuesta (en un Excel, como número)."""
     vistas = {
         D(importe.replace("$", "").replace(",", "").strip())
         for respuesta in hecho.de_quien_todo.values()

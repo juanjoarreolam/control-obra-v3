@@ -66,8 +66,8 @@ los repetidos que nunca se consultaron, con un tiempo límite por consulta y otr
 no alcanza, o por lo que el SAT no responde, queda «sin consultar» y cuenta como vigente. Cada envío
 del script con archivos, en la misma consulta, vuelve a consultar lo guardado que sigue sin
 consultar y lo que el SAT no encontró, hasta completar `COMPROBANTES_POR_SUBIDA`, con hasta
-`LUGARES_DE_LO_NO_ENCONTRADO` de esos para lo no encontrado (`_por_reconsultar`). Al revisarlo
-a mano, lo que no responde se queda con el que tenía. Cada
+`LUGARES_DE_LO_NO_ENCONTRADO` de esos para lo no encontrado, que se pregunta primero
+(`_por_reconsultar`). Al revisarlo a mano, lo que no responde se queda con el que tenía. Cada
 revisión ocupa uno de los lugares del SAT (`estatus.LUGARES`) mientras espera, consulte lo que
 consulte: sin lugar, las revisiones a mano dejan pasar `estatus.SatOcupado` sin cambiar nada, y la
 vista lo dice; la subida guarda lo suyo igual, lo deja sin consultar y lo dice
@@ -205,7 +205,8 @@ BYTES_POR_ARCHIVO = lector.TAMANO_MAXIMO + 1
 COMPROBANTES_POR_SUBIDA = 20
 
 # De lo que un envío del script vuelve a consultar (`_por_reconsultar`), los lugares para lo que
-# el SAT no encontró: lo sin consultar que no se acaba no los deja sin reconsulta.
+# el SAT no encontró, que se pregunta primero: lo sin consultar que no se acaba, o que el SAT no
+# contesta, no lo deja sin reconsulta.
 LUGARES_DE_LO_NO_ENCONTRADO = 5
 
 # Lo más que puede pesar un ZIP descomprimido: lo que pesarían sus comprobantes, todos del tamaño
@@ -316,14 +317,15 @@ def subir(quien, archivos, *, por_el_script: bool = False) -> Subida:
 
 def _por_reconsultar(de_la_subida: list[Comprobante]) -> list[Comprobante]:
     """Lo que un envío del script vuelve a consultar en el SAT además de `de_la_subida` (lo nuevo y
-    lo repetido sin consultar), hasta completar `COMPROBANTES_POR_SUBIDA`: los guardados sin
-    consultar, del primero que se subió al último, y los que el SAT no encontró, del que se
-    consultó hace más al más reciente. De lo que queda tras `de_la_subida`, hasta
-    `LUGARES_DE_LO_NO_ENCONTRADO` son para lo no encontrado; los que no use van a lo sin
-    consultar, y los que lo sin consultar no llene, a lo no encontrado. El script no vuelve a
-    mandar lo que ya entregó, así que sin esto lo que no se pudo consultar (el SAT caído u ocupado)
-    o lo que el SAT aún no tenía se quedaría así para siempre. Cabe en el mismo tiempo y el mismo
-    lugar del SAT que la subida."""
+    lo repetido sin consultar), hasta completar `COMPROBANTES_POR_SUBIDA`, en el orden en que se
+    pregunta: primero hasta `LUGARES_DE_LO_NO_ENCONTRADO` de los que el SAT no encontró; luego los
+    guardados sin consultar, en lo que queda; al final, en lo que lo sin consultar no llene, más
+    de lo no encontrado. Lo sin consultar va del primero que se subió al último; lo no encontrado,
+    del que se consultó hace más al más reciente. Lo no encontrado va antes porque lo que el SAT no
+    contesta agota el tiempo de la consulta (`SEGUNDOS_PARA_CONSULTAR`): después ya no se
+    preguntaría. El script no vuelve a mandar lo que ya entregó, así que sin esto lo que no se pudo
+    consultar (el SAT caído u ocupado) o lo que el SAT aún no tenía se quedaría así para siempre.
+    Cabe en el mismo tiempo y el mismo lugar del SAT que la subida."""
     cupo = COMPROBANTES_POR_SUBIDA - len(de_la_subida)
     if cupo <= 0:
         return []
@@ -339,7 +341,11 @@ def _por_reconsultar(de_la_subida: list[Comprobante]) -> list[Comprobante]:
     sin_consultar = list(
         guardados.filter(consultado_en__isnull=True).order_by("subido_en", "pk")[: cupo - apartados]
     )
-    return sin_consultar + no_encontrados[: cupo - len(sin_consultar)]
+    return (
+        no_encontrados[:apartados]
+        + sin_consultar
+        + no_encontrados[apartados : cupo - len(sin_consultar)]
+    )
 
 
 def _ya_cuenta_en_el_sat(comprobante: Comprobante) -> bool:
@@ -647,13 +653,14 @@ def por_que_no_se_liga_sola(factura: Comprobante) -> str:
 def _liga_sola(factura: Comprobante) -> tuple[Pedido | None, str]:
     """El pedido al que `factura` se ligaría sola y "", o None y por qué no. Se liga sola si
     está por ligar y nada la sustituye; el SAT la reporta exactamente «Vigente»; está en pesos;
-    lo que sustituye de su mismo emisor y su misma empresa está ligado, todo a un mismo pedido, en
-    pesos, y nada de eso lo sustituye ya otra ligada; no dice sustituir a una ligada de otro
-    emisor o de otra empresa; no consume del pedido más que lo que consumen las que sustituye,
-    aunque el SAT ya las cancelara, menos lo que hoy restan los egresos que con ella dejarían de
-    restar (`_lo_que_dejaria_de_restar`), más `cuadre.UN_PESO`: ligada sola, lo facturado del
-    pedido no sube; a mano se ligaría a ese pedido (`_por_que_no_se_liga_a`); y con ella ligada,
-    al pedido no le quedaría facturado de más esperando autorización (`_si_con_ella_esperaria`).
+    las que sustituye de su mismo emisor y su misma empresa y están ligadas son de un mismo pedido,
+    en pesos, y a ninguna la sustituye ya otra ligada (lo que sustituye y sigue por ligar no lo
+    impide); no dice sustituir a una ligada de otro emisor o de otra empresa; no consume del
+    pedido más que lo que consumen las que sustituye, aunque el SAT ya las cancelara, menos lo que
+    hoy restan los egresos que con ella dejarían de restar (`_lo_que_dejaria_de_restar`), más
+    `cuadre.UN_PESO`: ligada sola, lo facturado del pedido no sube; a mano se ligaría a ese pedido
+    (`_por_que_no_se_liga_a`); y con ella ligada, al pedido no le quedaría facturado de más
+    esperando autorización (`_si_con_ella_esperaria`).
     Si varias razones aplican, el motivo es la primera en el orden de la cadena de abajo.
     (None, "") si no está por ligar, si ya está sustituida o si no dice sustituir a ninguna
     ligada."""
