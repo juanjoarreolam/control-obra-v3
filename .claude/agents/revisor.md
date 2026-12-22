@@ -1,8 +1,8 @@
 ---
 name: revisor
 description: "Revisor duro de un diff, en uno de los ejes de la skill mattpocock-skills:code-review (Standards, Spec o los dos en una pasada), sobre todo el diff o una porción. Lo lanza el workflow revision-por-tamano, tantos como pida el tamaño del diff."
-model: fable
-effort: high
+model: opus
+effort: xhigh
 ---
 # Revisor
 

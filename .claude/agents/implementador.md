@@ -45,7 +45,7 @@ Corren varios implementadores a la vez en la misma máquina (16 núcleos, 32 GB)
 - Todas van con `-q` y `| tail`. Una corrida de un solo archivo va sin `-n`: arrancar los procesos tarda más que la prueba. Una de más de un archivo va con `-n 4 --dist loadfile`, corran o no otros implementadores.
 - Corre un pytest a la vez en tu worktree: dos a la vez comparten sus archivos y se rompen entre sí.
 - La suite completa la corre el CI del PR, al marcarla lista y con la etiqueta `suite-completa`.
-- Para esperar una corrida larga, usa una sola espera (`until grep -q … ; do sleep 20; done`), nunca llamadas repetidas para preguntar si ya terminó.
+- Para esperar una corrida larga, usa esperas de a lo más 4 minutos, repetidas hasta ver el resumen (`until grep -q … ; do sleep 20; done`, con el `timeout` de la llamada en 240000). A los 10 minutos sin salida, Claude Code da al agente por colgado y su pytest muere con él.
 - Lo que lances en segundo plano termina antes de tu informe; `runserver` no se arranca.
 - Si mutas un archivo para ver una prueba en rojo, borra su `.pyc` de `__pycache__` cada vez que lo cambies, al mutar y al revertir: con el mismo tamaño y en el mismo segundo, Python reusa el compilado viejo.
 

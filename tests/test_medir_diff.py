@@ -188,10 +188,10 @@ def _pares(*pares):
     return filas, detalle
 
 
-def _plan(pares, tickets=(), esfuerzo_alto=False, de_datos=()):
+def _plan(pares, tickets=(), de_datos=()):
     filas, detalle = _pares(*pares)
     resumen = medir_diff.resumir(filas, de_datos)
-    return medir_diff.planear(resumen, detalle, tickets, esfuerzo_alto)
+    return medir_diff.planear(resumen, detalle, tickets)
 
 
 def _ids(plan):
@@ -228,21 +228,15 @@ def test_el_riesgo_nunca_deja_menos_de_un_revisor_por_eje():
     assert _ids(_plan([pequeno])) == ["standards"]
 
 
-def test_el_esfuerzo_alto_no_vuelve_revisable_un_diff_sin_codigo():
-    # Con carga 40 (el borde) el esfuerzo alto no pide revisor; con 41 sí pide los dos ejes.
-    assert _ids(_plan([("compras/models.py", 40)], tickets=[10, 11], esfuerzo_alto=True)) == []
-    assert _ids(_plan([("compras/models.py", 41)], tickets=[10, 11], esfuerzo_alto=True)) == [
-        "standards",
-        "spec",
-    ]
-    # El control: un cambio de permisos de carga 5 sí pide revisor, con o sin esfuerzo.
+def test_un_cambio_de_permisos_pide_los_dos_ejes_aunque_la_carga_sea_minima():
+    # El control: la misma carga sin riesgo no pide revisor.
+    assert _ids(_plan([("compras/models.py", 5)], tickets=[10, 11])) == []
     assert _ids(_plan([("cuentas/permisos.py", 5)], tickets=[10, 11])) == ["standards", "spec"]
 
 
-def test_una_migracion_de_datos_y_el_esfuerzo_alto_cuentan_como_riesgo():
+def test_una_migracion_de_datos_cuenta_como_riesgo():
     chico = [("compras/models.py", 100)]
     assert _ids(_plan(chico, tickets=[10, 11])) == ["ambos"]
-    assert _ids(_plan(chico, tickets=[10, 11], esfuerzo_alto=True)) == ["standards", "spec"]
     con_datos = _plan(chico, tickets=[10, 11], de_datos=["compras/migrations/0003_d.py"])
     assert _ids(con_datos) == ["standards", "spec"]
     assert con_datos["riesgos"] == ["migracion_de_datos"]

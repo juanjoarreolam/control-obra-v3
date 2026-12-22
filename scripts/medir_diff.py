@@ -199,20 +199,16 @@ def _id(eje, numero, de):
     return eje if de == 1 else f"{eje}{numero}"
 
 
-def planear(resumen, detalle, tickets=(), esfuerzo_alto=False):
+def planear(resumen, detalle, tickets=()):
     """Qué revisores lanzar: cuántos, de qué eje y con qué parte del diff o de los tickets.
 
     Sin riesgo y con poca carga, nadie o uno solo (los dos ejes juntos); con riesgo, nunca menos de
     uno por eje; y a partir de ahí un revisor más por cada tramo de carga (Standards) o de tickets
-    (Spec), hasta `TOPE_POR_EJE` por eje. Sin tickets no hay eje Spec. `esfuerzo_alto` (algún ticket
-    con `esfuerzo:opus-xhigh` o más) cuenta como riesgo solo si el diff pasa de `CARGA_SIN_REVISOR`.
+    (Spec), hasta `TOPE_POR_EJE` por eje. Sin tickets no hay eje Spec.
     """
     carga = resumen["carga"]
     tickets = list(tickets)
     riesgos = list(resumen["riesgos"])
-    if esfuerzo_alto and carga > CARGA_SIN_REVISOR:
-        # Una etiqueta de esfuerzo no vuelve revisable un diff sin código: solo suma si hay qué leer
-        riesgos.append("esfuerzo_alto")
     plan = {"carga": carga, "riesgos": riesgos, "tickets": len(tickets)}
     if carga <= CARGA_SIN_REVISOR and not riesgos:
         return {**plan, "revisores": [], "motivo": f"carga {carga}: no hay código que revisar"}
@@ -305,15 +301,12 @@ def main(argv=None):
     parser.add_argument(
         "--tickets", default="", help="los números de los tickets, separados por comas"
     )
-    parser.add_argument(
-        "--esfuerzo-alto", action="store_true", help="algún ticket lleva esfuerzo:opus-xhigh o más"
-    )
     parser.add_argument("--salida", help="la carpeta donde dejar porciones.json")
     args = parser.parse_args(argv)
     tickets = [int(t.strip().lstrip("#")) for t in args.tickets.split(",") if t.strip()]
     medicion = medir(args.base, args.punta, args.raiz)
     detalle = medicion.pop("detalle")
-    plan = planear(medicion, detalle, tickets, args.esfuerzo_alto)
+    plan = planear(medicion, detalle, tickets)
     if args.salida:
         carpeta = Path(args.salida)
         carpeta.mkdir(parents=True, exist_ok=True)
