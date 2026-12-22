@@ -279,11 +279,11 @@ Monto para herramienta menor, equipo de seguridad y lo que no viene en el presup
 _Avoid_: Fondo, caja chica
 
 **Proveedor**:
-Empresa que vende material a la constructora; no entra a la app, y sus cotizaciones las captura compras. Su RFC es opcional: sin él es que no factura. Con él, sus comprobantes a una empresa del grupo llegan a la app si es un proveedor validado y esa empresa le emitió algún pedido (ver Comprobante); si no, se quedan en resguardo. Mientras tenga facturas ligadas a sus pedidos, su RFC no se cambia ni se quita.
+Empresa que vende material a la constructora; no entra a la app, y sus cotizaciones las captura compras. Su RFC es opcional: sin él es que no factura. Con él, sus comprobantes a una empresa del grupo llegan a la app si es un proveedor validado y esa empresa le emitió algún pedido (ver Comprobante); si no, se quedan en resguardo. Mientras tenga facturas ligadas a sus pedidos, o con pagos que las nombran, su RFC no se cambia ni se quita.
 _Avoid_: Contratista (ejecuta obra, no vende material)
 
 **Proveedor validado**:
-Proveedor del que el administrador decidió que sus comprobantes deben llegar a la app; la validación pide su RFC y vale para todas las empresas del grupo. Con RFC y algún pedido emitido pero sin validar, está por validar. Cambiar o quitar su RFC le quita la validación, y mientras tenga facturas ligadas no se le quita. Sin ella, lo suyo sale de la app.
+Proveedor del que el administrador decidió que sus comprobantes deben llegar a la app; la validación pide su RFC y vale para todas las empresas del grupo. Con RFC y algún pedido emitido pero sin validar, está por validar. Cambiar o quitar su RFC le quita la validación, y mientras tenga facturas ligadas, o con pagos que las nombran, no se le quita. Sin ella, lo suyo sale de la app.
 _Avoid_: Registrado (todo proveedor dado de alta lo está), autorizado (es lo que dirección hace con un pedido)
 
 **SKU**:
