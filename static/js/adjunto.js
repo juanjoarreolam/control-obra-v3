@@ -10,6 +10,8 @@
 //    firma, solo al administrador), se muestra debajo.
 // 3. Con data-enviar, el formulario se manda en cuanto el archivo subió (reemplazar un plano).
 //
+// Mientras sube, ni el selector ni el botón de enviar se pueden usar (mientrasSube).
+//
 // Si algo falla, se muestra el mensaje de la app (ya dice qué hacer) o uno propio, en
 // [data-estado] del formulario.
 //
@@ -34,9 +36,7 @@
         vista.remove();
         vista = null;
       }
-      if (boton) {
-        boton.disabled = true;
-      }
+      var yaSubio = window.mientrasSube(entrada, boton);
       estado.textContent = "Subiendo " + archivo.name + "…";
       window
         .subirArchivo(formulario, archivo)
@@ -58,11 +58,7 @@
           entrada.value = "";
           estado.textContent = error.message;
         })
-        .then(function () {
-          if (boton) {
-            boton.disabled = false;
-          }
-        });
+        .then(yaSubio);
     });
   });
 })();

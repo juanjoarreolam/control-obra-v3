@@ -151,9 +151,11 @@ def test_mientras_sube_una_foto_el_boton_esta_deshabilitado_y_al_terminar_se_hab
     pagina.locator("[data-fotos]").set_input_files(files=fotos(1, "salida"))
 
     expect(boton).to_be_disabled()
+    expect(pagina.locator("[data-fotos]")).to_be_disabled()
     retenidas.soltar()
     expect(pagina.locator("[data-estado-fotos]")).to_have_text("1 de 5 fotos listas.")
     expect(boton).to_be_enabled()
+    expect(pagina.locator("[data-fotos]")).to_be_enabled()
     # Y con la foto lista, un toque registra la salida con ella.
     boton.click()
     _salio(pagina)
