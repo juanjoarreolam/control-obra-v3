@@ -1,7 +1,7 @@
 """Lo por pagar de un pedido (ADR 0029): los saldos de sus facturas más lo por facturar. Es la
-única lectura de lo que se le debe al proveedor: la leen el tope del pago y su rechazo
-(`compras.pagos`), el «por pagar» del pedido y de sus pagos, lo por pagar de Pagos y la cifra del
-pendiente «Lo por pagar».
+única lectura de lo que se le debe al proveedor: la leen el tope de cada renglón de un pago y su
+rechazo (`compras.pagos`), el «por pagar» del pedido y de sus pagos, lo por pagar de Pagos y la
+cifra del pendiente «Lo por pagar».
 
     de(pedido) -> PorPagar
     de_varios(pedidos, *, al=None) -> {pedido_pk: PorPagar}
@@ -36,14 +36,13 @@ Sus documentos, en el orden en que se les aplica lo pagado:
 
 Lo pagado al pedido son sus pagos sin factura y los renglones que nombran a sus facturas ligadas
 (`cuadre.pagos_de_varios`; el que nombra una factura por ligar no es de ningún pedido). Cada
-renglón que nombra una factura que cuenta se aplica a esa factura, hasta lo que cobra. Lo demás (los
-pagos sin factura, lo que un renglón pagó de más a su factura y lo que nombra a una que ya no
-cuenta) se aplica a lo que quede de esos documentos en ese orden, a cada uno hasta lo que cobra; lo
-que aún sobra queda **a favor** del pedido: se muestra aparte y no compensa otro documento. El
-saldo de todo el pedido es el mismo que si todo se aplicara en orden: cambia solo a qué factura le
-toca lo pagado. Nada
-de esto se guarda: se lee, así que ligar, desligar, cancelar o sustituir una factura, o que llegue
-después del pago, vuelve a aplicar lo pagado.
+renglón que nombra una factura que cuenta se aplica a esa factura, hasta lo que cobra. Lo demás, la
+**bolsa del pedido** (los pagos sin factura, lo que un renglón pagó de más a su factura y lo que
+nombra a una que ya no cuenta), se aplica a lo que quede de esos documentos en ese orden, a cada uno
+hasta lo que cobra; lo que aún sobra queda **a favor** del pedido: se muestra aparte y no compensa
+otro documento. El saldo de todo el pedido es el mismo que si todo se aplicara en orden: cambia solo
+a qué factura le toca lo pagado. Nada de esto se guarda: se lee, así que ligar, desligar, cancelar o
+sustituir una factura, o que llegue después del pago, vuelve a aplicar lo pagado.
 
 **Al cierre de un día** (`al`, el pasivo del reporte de pagos de Pagos): con lo que la app sabe
 hoy, solo cuentan las facturas y los egresos de fecha hasta ese día (el día, en la hora de la app) y
@@ -140,7 +139,8 @@ class PorPagar:
 
     @property
     def saldo(self) -> Decimal:
-        """El por pagar o, si se pagó de más, lo a favor en negativo: el tope de un pago."""
+        """El por pagar de todo el pedido o, si se pagó de más, lo a favor en negativo. El tope de
+        un pago no es este: es el de cada renglón, el saldo de su documento."""
         return self.por_pagar - self.a_favor
 
 
@@ -181,9 +181,9 @@ def de_supuestos(pedido: Pedido, supuestos: dict, *, se_van: dict | None = None)
     facturas que contarían y sus egresos que restarían, cada egreso con `acredita`
     (`cuadre.ComoQuedaria.que_cuentan`), con lo pagado de hoy y la misma cuenta que lo de la
     base. `se_van`, por llave: las facturas (sus pk) que en ese supuesto dejan el pedido; lo que
-    las nombra se va con ellas y no entra a lo pagado del pedido (ni a su bolsa). No escribe nada:
-    el aviso de desligar una factura dice así cómo quedaría lo pagado. Una consulta, la de lo
-    pagado."""
+    las nombra se va con ellas y no entra a lo pagado del pedido (ni a la bolsa del pedido). No
+    escribe nada: el aviso de desligar una factura dice así cómo quedaría lo pagado. Una consulta,
+    la de lo pagado."""
     pagado = cuadre.pagos_de_varios([pedido.pk]).get(pedido.pk, _SIN_PAGOS)
     se_van = se_van or {}
     return {
@@ -239,13 +239,13 @@ def _de(pedido: Pedido, que_cuentan: list[Comprobante], pagado: cuadre.Pagado) -
         por_cobrar.append((None, por_facturar))
     # Primero, a cada factura lo que la nombra, hasta lo que cobra.
     a_su_factura = {f.pk: min(pagado.por_factura.get(f.pk, CERO), cobra[f.pk]) for f in facturas}
-    # Lo demás, la bolsa, a lo que quede de cada documento, en orden.
-    documentos, bolsa = [], pagado.total - sum(a_su_factura.values(), CERO)
+    # Lo demás, la bolsa del pedido, a lo que quede de cada documento, en orden.
+    documentos, bolsa_del_pedido = [], pagado.total - sum(a_su_factura.values(), CERO)
     for factura, monto in por_cobrar:
         directo = a_su_factura[factura.pk] if factura else CERO
-        de_la_bolsa = min(bolsa, monto - directo)
-        documentos.append(Documento(factura, monto, directo + de_la_bolsa))
-        bolsa -= de_la_bolsa
+        de_la_bolsa_del_pedido = min(bolsa_del_pedido, monto - directo)
+        documentos.append(Documento(factura, monto, directo + de_la_bolsa_del_pedido))
+        bolsa_del_pedido -= de_la_bolsa_del_pedido
     return PorPagar(pedido, documentos, pagado.total)
 
 
@@ -273,19 +273,15 @@ def _con_algo_sin_egresos(pedidos: QuerySet[Pedido]) -> QuerySet[Pedido]:
 
 def _sin_egresos():
     """Lo por pagar de cada pedido de una consulta como si ningún egreso restara: lo que cobran
-    sus facturas que cuentan, sin egresos, más lo por facturar, menos lo pagado (sus pagos sin
-    factura y los renglones que nombran a sus facturas ligadas, `cuadre.pagos_de_varios`).
+    sus facturas que cuentan, sin egresos, más lo por facturar, menos lo pagado: la suma de sus
+    renglones por cada camino a su pedido (`cuadre.A_SU_PEDIDO`), cada uno en su subconsulta.
     Negativo, a favor."""
     consumido = _de_sus_facturas(Comprobante.consume_del_pedido_en_la_base())
     por_facturar = Greatest(_lo_que_sigue_pedido() - consumido, Value(CERO))
-    sin_factura = RenglonDeTransferencia.objects.filter(pedido=OuterRef("pk"))
-    por_factura = RenglonDeTransferencia.objects.filter(
-        factura__pedido=OuterRef("pk"), factura__situacion=SituacionDeLaFactura.LIGADA
-    )
-    return ExpressionWrapper(
-        _de_sus_facturas(F("total")) + por_facturar - _suma(sin_factura) - _suma(por_factura),
-        output_field=_DINERO,
-    )
+    por_pagar = _de_sus_facturas(F("total")) + por_facturar
+    for camino in cuadre.A_SU_PEDIDO:
+        por_pagar -= _suma(RenglonDeTransferencia.objects.filter(**{camino: OuterRef("pk")}))
+    return ExpressionWrapper(por_pagar, output_field=_DINERO)
 
 
 def _suma(renglones: QuerySet[RenglonDeTransferencia]) -> Coalesce:

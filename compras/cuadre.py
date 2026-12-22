@@ -12,6 +12,10 @@ que valen la pena.
     que_cuentan(pedidos) -> {pedido_pk: [Comprobante]}  # sus facturas que cuentan y sus egresos
                                                  # que restan, cada egreso con `acredita` (lo
                                                  # por pagar, `compras.por_pagar`)
+    renglones_de(pedidos) -> QuerySet[RenglonDeTransferencia]  # sus pagos: sin factura y los que
+                                                 # nombran a sus facturas ligadas
+    de_su_pedido_en_la_base(campo) -> Coalesce   # un campo del pedido de cada renglón, para
+                                                 # anotarlo o filtrar
     pagos_de_varios(pedidos, al=None) -> {pedido_pk: Pagado}  # los que tienen pagos, en una
                                                  # consulta: sin factura y por factura ligada
     pagado_de_varios(pedidos, al=None) -> {pedido_pk: Decimal}  # su total
@@ -116,7 +120,8 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from django.db import models
-from django.db.models import Exists, OuterRef, Q, Sum, prefetch_related_objects
+from django.db.models import Exists, OuterRef, Q, QuerySet, Sum, prefetch_related_objects
+from django.db.models.functions import Coalesce
 
 from cfdi import estatus
 from compras import recepciones
@@ -136,6 +141,12 @@ UN_PESO = Decimal("1.00")
 
 # Solo las facturas en pesos entran a las sumas.
 PESOS = "MXN"
+
+# Por dónde llega un renglón de transferencia a su pedido, el único lugar que lo dice: el que es sin
+# factura, al suyo; el que nombra una factura, al de la liga de hoy de su factura (el renglón no lo
+# guarda: la sigue al desligarla y volverla a ligar). Una factura por ligar no tiene pedido (en la
+# base, `comprobante_ligado_a_un_pedido`), así que el renglón que la nombra no es de ninguno.
+A_SU_PEDIDO = ("pedido", "factura__pedido")
 
 # El tipo de relación de un comprobante que sustituye a otro: una factura sustituida deja de
 # contar; un egreso sustituido, de restar.
@@ -603,31 +614,41 @@ class Pagado:
         )
 
 
+def renglones_de(pedidos) -> QuerySet[RenglonDeTransferencia]:
+    """Los pagos de `pedidos` (o sus pk): sus renglones sin factura y los que nombran a una
+    factura ligada a uno de ellos (`A_SU_PEDIDO`)."""
+    suyos = Q()
+    for camino in A_SU_PEDIDO:
+        suyos |= Q(**{f"{camino}__in": pedidos})
+    return RenglonDeTransferencia.objects.filter(suyos)
+
+
+def de_su_pedido_en_la_base(campo: str) -> Coalesce:
+    """`campo` del pedido de cada renglón de transferencia (`A_SU_PEDIDO`), para una consulta de
+    `RenglonDeTransferencia`; vacío en el que nombra una factura por ligar."""
+    return Coalesce(*(f"{camino}__{campo}" for camino in A_SU_PEDIDO))
+
+
 def pagos_de_varios(pedidos, al: datetime.date | None = None) -> dict[int, Pagado]:
     """Lo pagado de cada uno de `pedidos` (o sus pk) que tenga pagos, en una consulta: sus
-    renglones sin factura (`RenglonDeTransferencia.pedido`) y los que nombran a una factura
-    ligada a él (el pedido de la liga de la factura: el renglón no lo guarda). El que nombra una
-    factura por ligar no es de ningún pedido. Con `al`, solo los de transferencias con fecha
-    hasta ese día."""
-    pagos = RenglonDeTransferencia.objects.filter(
-        Q(pedido__in=pedidos)
-        | Q(factura__pedido__in=pedidos, factura__situacion=SituacionDeLaFactura.LIGADA)
-    )
+    renglones (`renglones_de`), los sin factura y, por factura, los que la nombran. Con `al`, solo
+    los de transferencias con fecha hasta ese día."""
+    pagos = renglones_de(pedidos)
     if al is not None:
         pagos = pagos.filter(transferencia__fecha__lte=al)
     sin_factura: dict[int, Decimal] = defaultdict(Decimal)
     por_factura: dict[int, dict[int, Decimal]] = defaultdict(dict)
     sumas = (
-        pagos.values("pedido", "factura", "factura__pedido")
+        pagos.values("factura", su_pedido=de_su_pedido_en_la_base("pk"))
         .annotate(suma=Sum("monto"))
         .order_by()
-        .values_list("pedido", "factura", "factura__pedido", "suma")
+        .values_list("su_pedido", "factura", "suma")
     )
-    for pedido, factura, de_la_factura, suma in sumas:
+    for pedido, factura, suma in sumas:
         if factura is None:
-            sin_factura[pedido] += suma
+            sin_factura[pedido] = suma
         else:
-            por_factura[de_la_factura][factura] = suma
+            por_factura[pedido][factura] = suma
     return {
         pk: Pagado(sin_factura.get(pk, Decimal(0)), por_factura.get(pk, {}))
         for pk in sin_factura.keys() | por_factura.keys()
