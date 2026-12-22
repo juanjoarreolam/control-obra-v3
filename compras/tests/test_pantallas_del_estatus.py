@@ -184,7 +184,7 @@ def test_revisar_estatus_desde_el_detalle_lo_consulta_al_momento_y_vuelve_a_la_f
     )
     detalle = elemento(respuesta.text, "[data-detalle]")
     assert _texto(elemento(detalle, "[data-dato=estatus]")) == "Cancelado"
-    assert [e.split("&")[0] for e in sat_en_memoria.expresiones] == [f"?id={factura.uuid}"]
+    assert sat_en_memoria.consultados == [factura.uuid]
     assert "Estatus de la factura A2 en el SAT: Cancelado." in _texto(
         elemento(respuesta.text, "[data-mensajes]")
     )
@@ -240,11 +240,6 @@ def _revisar(client, quien, factura):
     )
 
 
-def _consultadas(sat_en_memoria) -> list[str]:
-    """Los UUID que recibió el SAT, en orden."""
-    return [e.split("&")[0].removeprefix("?id=") for e in sat_en_memoria.expresiones]
-
-
 def _mensajes(respuesta) -> list[tuple[str, str]]:
     """Cada mensaje de la pantalla, con su clase (success, warning, error)."""
     return [
@@ -281,7 +276,7 @@ def test_revisar_estatus_de_una_factura_en_cadena_consulta_las_de_su_cadena_y_la
     assert respuesta.redirect_chain[-1][0] == (
         f"{reverse('compras:facturas')}?empresa={demo.pk}&pestana=ligadas&factura={a2.pk}#detalle"
     )
-    assert _consultadas(sat_en_memoria) == [a1.uuid, a2.uuid, a3.uuid]
+    assert sat_en_memoria.consultados == [a1.uuid, a2.uuid, a3.uuid]
     cuadre = _cuadre(client, contabilidad, pedido)
     assert _facturado(cuadre) == "$1,566.00"
     assert _sobre_el_pedido(cuadre) == []
@@ -310,7 +305,7 @@ def test_revisar_estatus_desde_un_extremo_de_la_cadena_la_consulta_hasta_el_otro
 
     _revisar(client, g.compras, a1)
 
-    assert _consultadas(sat_en_memoria) == [a1.uuid, a2.uuid, a3.uuid]
+    assert sat_en_memoria.consultados == [a1.uuid, a2.uuid, a3.uuid]
 
 
 def test_con_dos_facturas_canceladas_el_pedido_queda_sin_factura(
@@ -350,7 +345,7 @@ def test_revisar_estatus_sigue_la_cadena_hacia_adelante_desde_la_que_sustituye(
 
     _revisar(client, g.compras, a2)
 
-    assert _consultadas(sat_en_memoria) == [a1.uuid, a2.uuid, a2_bis.uuid]
+    assert sat_en_memoria.consultados == [a1.uuid, a2.uuid, a2_bis.uuid]
     cuadre = _cuadre(client, contabilidad, pedido)
     assert _facturado(cuadre) == "$1,566.00"
     assert _sobre_el_pedido(cuadre) == []
@@ -380,7 +375,7 @@ def test_una_cadena_que_da_la_vuelta_consulta_cada_factura_una_vez(
 
     _revisar(client, g.compras, a1)
 
-    assert _consultadas(sat_en_memoria) == [a1.uuid, a2.uuid]
+    assert sat_en_memoria.consultados == [a1.uuid, a2.uuid]
 
 
 def test_el_mensaje_nombra_las_otras_facturas_de_la_cadena_que_se_revisaron(
@@ -465,7 +460,7 @@ def test_el_sat_recibe_la_cadena_por_fecha_de_emision_y_no_como_se_subio(
 
     respuesta = _revisar(client, g.compras, a2)
 
-    assert _consultadas(sat_en_memoria) == [a1.uuid, a2.uuid, a3.uuid]
+    assert sat_en_memoria.consultados == [a1.uuid, a2.uuid, a3.uuid]
     assert _mensajes(respuesta) == [
         (
             "success",
@@ -537,7 +532,7 @@ def test_una_factura_sin_cadena_se_consulta_sola_con_el_mensaje_de_siempre(
 
     respuesta = _revisar(client, g.compras, a5)
 
-    assert _consultadas(sat_en_memoria) == [a5.uuid]
+    assert sat_en_memoria.consultados == [a5.uuid]
     assert _mensajes(respuesta) == [("success", "Estatus de la factura A5 en el SAT: Vigente.")]
 
 
@@ -559,7 +554,7 @@ def test_si_el_sat_no_responde_por_una_factura_sin_cadena_el_mensaje_no_habla_de
             "El SAT no respondió: el estatus de la factura A5 sigue como estaba (Cancelado).",
         )
     ]
-    assert _consultadas(sat_en_memoria) == [a5.uuid]  # sí se preguntó, y solo por ella
+    assert sat_en_memoria.consultados == [a5.uuid]  # sí se preguntó, y solo por ella
 
 
 def test_la_cadena_la_revisa_quien_abre_la_bandeja_de_facturas_y_el_almacenista_no(
@@ -577,7 +572,7 @@ def test_la_cadena_la_revisa_quien_abre_la_bandeja_de_facturas_y_el_almacenista_
     assert sat_en_memoria.expresiones == []
 
     _revisar(client, g.compras, a2)  # control
-    assert _consultadas(sat_en_memoria) == [a1.uuid, a2.uuid, a3.uuid]
+    assert sat_en_memoria.consultados == [a1.uuid, a2.uuid, a3.uuid]
 
 
 def test_revisar_estatus_desde_el_detalle_lo_pulsa_quien_abre_la_bandeja(
@@ -791,7 +786,7 @@ def test_revisar_el_pedido_consulta_toda_la_cadena_de_egresos(
     assert mensaje == "El SAT respondió por los 4 comprobantes del pedido."
     # Cada uno una vez, por fecha de emisión: A1, del 31 oct; el 88 y el 90, del 4 nov; el 92,
     # del 8 nov.
-    assert _consultadas(sat_en_memoria) == [
+    assert sat_en_memoria.consultados == [
         a1.uuid,
         uuid_del_egreso(88),
         uuid_del_egreso(90),
@@ -896,7 +891,7 @@ def test_revisar_el_pedido_no_consulta_la_sustituta_que_la_app_ya_tiene_por_canc
     mensaje, cuadre = _revisar_el_pedido(client, contabilidad, pedido)
 
     assert mensaje == "El SAT respondió por el comprobante del pedido."
-    assert [e.split("&")[0] for e in sat_en_memoria.expresiones] == [f"?id={a1.uuid}"]
+    assert sat_en_memoria.consultados == [a1.uuid]
     assert _facturado(cuadre) == "$2,900.00"
 
 

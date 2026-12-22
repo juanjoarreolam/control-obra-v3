@@ -580,10 +580,6 @@ def test_a_mano_con_el_bucket_caido_cada_una_dice_su_motivo(
 # La consulta de estatus en el SAT se hace solo de lo guardado.
 
 
-def _consultados(sat_en_memoria) -> list[str]:
-    return [e.split("&")[0].removeprefix("?id=") for e in sat_en_memoria.expresiones]
-
-
 def test_solo_se_consulta_en_el_sat_lo_que_se_guardo(
     admin, script, torre, alfa, con_pedido, aceros, archivos_en_memoria, sat_en_memoria
 ):
@@ -591,7 +587,7 @@ def test_solo_se_consulta_en_el_sat_lo_que_se_guardo(
 
     script(("U1.xml", _cfdi(1, CEMENTOS, ALFA)), ("U2.xml", _cfdi(2, ACEROS, ALFA)))
 
-    assert _consultados(sat_en_memoria) == [_uuid(1)]
+    assert sat_en_memoria.consultados == [_uuid(1)]
 
 
 def test_una_guardada_sin_consultar_se_consulta_al_volver_a_llegar(
@@ -603,7 +599,7 @@ def test_una_guardada_sin_consultar_se_consulta_al_volver_a_llegar(
     sat_en_memoria.sin_respuesta.clear()
 
     assert _resultados(script(("U1.xml", _cfdi(1, CEMENTOS, ALFA)))) == ["repetida"]
-    assert _consultados(sat_en_memoria) == [_uuid(1), _uuid(1)]
+    assert sat_en_memoria.consultados == [_uuid(1), _uuid(1)]
     assert not Comprobante.objects.get().sin_consultar
 
 

@@ -133,7 +133,7 @@ def _html(respuesta) -> str:
 def _preguntados(sat, d) -> list[str]:
     """Los folios por los que se le preguntó al SAT, en orden."""
     folios = {c.uuid.upper(): folio for folio, c in d.facturas.items()}
-    return [folios[re.search(r"[?&]id=([^&]+)", x)[1].upper()] for x in sat.expresiones]
+    return [folios[uuid.upper()] for uuid in sat.consultados]
 
 
 def _consultado_en(d, folio: str):
