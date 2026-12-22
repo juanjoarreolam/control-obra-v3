@@ -1061,13 +1061,12 @@ def cambiar_conceptos(
 
     Sus réplicas, con la clave del lote que vuelve, se recalculan por la posición de sus conceptos
     nuevos: cada una lleva los que casan en su lote, y la que se queda sin ninguno se quita. Si es
-    la de la rama modelo
-    (`RamaModelo.de_la_rama`), cada lote vigente sin réplica donde ahora casa alguno recibe la
-    suya, como al juntar; una juntada a mano en otro lote o que una versión sacó de la rama modelo
-    sigue sin réplicas nuevas, y esto no vuelve rama modelo a ningún lote. Todo lote vigente
-    donde no casa ninguno va a `sin_casar`, tuviera réplica o no; uno retirado pierde la suya sin
-    anotarse. Uno que casa pero en ese lote ya es de otra
-    partida no va en la réplica: se avisa en `ya_ocupados`.
+    la de la rama modelo (`RamaModelo.de_la_rama`), cada lote vigente sin réplica donde ahora casa
+    alguno recibe la suya, como al juntar; una juntada a mano en otro lote o que una versión sacó de
+    la rama modelo sigue sin réplicas nuevas, y esto no vuelve rama modelo a ningún lote. Todo lote
+    vigente donde no casa ninguno va a `sin_casar`, tuviera réplica o no; uno retirado pierde la
+    suya sin anotarse. Uno que casa pero en ese lote ya es de otra partida no va en la réplica: se
+    avisa en `ya_ocupados`.
 
     Todo o nada: `EleccionRechazada` con el porqué de cada rechazo, también si ella o una réplica
     tiene algo cargado (lo que impide quitarla, `usos`), diciendo qué tiene, si es una réplica

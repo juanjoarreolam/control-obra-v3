@@ -841,15 +841,14 @@ def _por_pedir(renglon: pedidos.Renglon, cifra_por_pedir: Decimal) -> topes.EnUn
     pedido, que comparten unidad) en su unidad (la de la cotización), con su equivalente en la de
     Opus si es una unidad de compra.
 
-    Excepción declarada a la regla del tope (`almacen.unidades`: el máx se convierte hacia
-    abajo con `tope_desde_opus`): aquí el máx es lo por pedir de la propuesta tal cual, ya
-    convertido como `OrigenDelPedido.por_pedir_en` (HALF_UP y sin el resto de convertir), no
-    hacia abajo. Así el máx es la
-    misma cifra que propone el renglón. No se rechaza aunque, de regreso a la unidad del
-    renglón de requisición, pase un residuo de lo que falta: `comprometido` compara lo pedido
-    con lo que falta en la unidad del pedido, convertido igual, y lo que sobra de redondear es
-    residuo que cubre lo que falta (el renglón queda pedido). Hacia abajo, en cambio, dejaría
-    por pedir un resto."""
+    Excepción declarada a la regla del tope (`almacen.unidades`: el máx se convierte hacia abajo con
+    `tope_desde_opus`): aquí el máx es lo por pedir de la propuesta tal cual, ya convertido como
+    `OrigenDelPedido.por_pedir_en` (HALF_UP y sin el resto de convertir), no hacia abajo. Así el máx
+    es la misma cifra que propone el renglón. No se rechaza aunque, de regreso a la unidad del
+    renglón de requisición, pase un residuo de lo que falta: `comprometido` compara lo pedido con lo
+    que falta en la unidad del pedido, convertido igual, y lo que sobra de redondear es residuo que
+    cubre lo que falta (el renglón queda pedido). Hacia abajo, en cambio, dejaría por pedir un
+    resto."""
     de_compra = None  # en la de Opus, o de la bolsa
     if renglon.unidad_de_compra is not None:
         de_compra = Unidad(renglon.unidad, renglon.factor_a_opus)
