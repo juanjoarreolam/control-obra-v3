@@ -634,8 +634,8 @@ facturar a su pedido) y el de cada pedido (su saldo menos lo que espera). Sin va
   (los montos, solo a quien ve costos) y el botón «Autorizar lo facturado de más» a quien puede;
   sale también en sus pendientes, y al ligar lo que deja algo en espera les llega un aviso sin
   montos. Al autorizar, cada factura guarda su parte de más de ese momento y qué facturas
-  contaban: lo que llegue después vuelve a esperar, y si una de esas facturas se desliga, se cancela
-  o se sustituye, todo lo que quede de más vuelve a esperar. No hay rechazo: la salida es desligar la factura.
+  contaban: lo que llegue después vuelve a esperar, y si una de esas facturas se desliga, se cancela,
+  se sustituye o el SAT no la encuentra, todo lo que quede de más vuelve a esperar. No hay rechazo: la salida es desligar la factura.
 - Los pagos de un pedido los ven quienes tienen «Ver pagos» o «Registrar pagos» en la obra; los
   montos, solo quien puede ver costos. Su miga vuelve a **Pagos** con la obra elegida, solo a quien
   abre Pagos ahí: `compras` no conoce esa app, así que la vista le pide la liga a
@@ -730,13 +730,16 @@ proveedor de un comprobante no se guarda: es el que tiene el RFC del emisor.
 app» en el detalle de una factura de la bandeja y en cada renglón de la pestaña de egresos y
 complementos de pago. La pantalla muestra sus datos y pide el motivo (obligatorio, a lo más 300
 caracteres). Sale una factura por ligar o «no es de pedido»; la ligada se rechaza hasta
-desligarla en «Pedidos por facturar», y la que algún pago nombra no sale, ligada o no. Una factura sin ligar, un egreso o un complemento de pago
-sale si sacarlo no cambia lo facturado de ningún pedido: `compras.sacar_comprobantes` lo borra
-dentro de un savepoint, compara lo facturado de los pedidos de las facturas ligadas que relacionan
-él y su cadena de sustituciones (de una factura, los egresos que la relacionan), y si cambió lo
-deshace y lo rechaza. Sale con su XML del bucket; queda su UUID con
-quién, cuándo y el motivo (`ComprobanteSacado`), y un renglón del historial con su folio, su
-emisor y el motivo. Si el script lo reenvía, se rechaza («Lo sacó el administrador el
+desligarla en «Pedidos por facturar», y la que algún pago nombra no sale, ligada o no: a esas dos
+la bandeja no les ofrece «Sacar de la app». Una factura sin ligar, un egreso o un complemento de
+pago sale si sacarlo no cambia lo facturado ni lo pagado de ningún pedido:
+`compras.sacar_comprobantes` lo borra dentro de un savepoint, compara lo facturado y lo pagado de
+los pedidos de las facturas ligadas que relacionan él y su cadena de sustituciones (de una factura,
+los egresos que la relacionan) y de los de las facturas a las que ella sustituye, y si algo cambió
+lo deshace y lo rechaza. Por eso no sale la sustituta de una desligada con pagos: sin ella, esa
+volvería a contar y se llevaría sus pagos de su último pedido, que volvería a deber lo ya pagado.
+Sale con su XML del bucket; queda su UUID con quién, cuándo y el motivo (`ComprobanteSacado`), y un
+renglón del historial con su folio, su emisor y el motivo. Si el script lo reenvía, se rechaza («Lo sacó el administrador el
 18/12/2026: …») y el script lo da por entregado; subido a mano, entra como nuevo y el historial lo
 dice. Su segundo envío dice «Ese comprobante ya salió de la app.» (ADR 0032).
 
@@ -1330,9 +1333,11 @@ usuario tiene «Ver pagos» o «Registrar pagos» y además ve costos, con los f
 obra: cada factura con saldo y lo por facturar de cada pedido, cada estimación de subcontrato
 autorizada con saldo y cada anticipo al contratista que cuenta con saldo, y aparte lo a favor.
 Los renglones de un pedido con facturado de más en espera conservan su lugar, su color, sus fechas
-y su saldo, llevan la marca «Del pedido, $Y espera autorización» y proponen lo que se puede pagar
-ya; el filtro de empresa sigue ofreciendo la empresa aunque todo su saldo espere. El reporte y el
-pasivo al cierre de un día muestran todo lo que se debía.
+y su saldo, y «Registrar pago» propone de ellos lo que se puede pagar ya. La nota va solo en los que
+detiene, cada uno con lo suyo: «$X espera autorización» en la factura que espera, y «Su pedido tiene
+facturado de más por autorizar: …», con lo que hoy se le puede pagar, en lo que detiene su pedido.
+El filtro de empresa sigue ofreciendo la empresa aunque todo su saldo espere. El reporte y el pasivo
+al cierre de un día muestran todo lo que se debía.
 
 - **Días de crédito.** Los de un pedido se fijan al crearlo: los menores de las cotizaciones de
   sus renglones, o cero (de contado) si un renglón es de contado, no tiene cotización o la suya no

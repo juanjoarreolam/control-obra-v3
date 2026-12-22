@@ -22,10 +22,10 @@ emitido, lo que sigue pedido y lo recibido neto; «queda» se mide contra lo que
 cantidad y en importe sin IVA). Las facturas entran en este orden, y cada una toma lo que le dejó
 la anterior: primero las ligadas que cuentan, por su hora de ligar; después las que se suman, por
 fecha de emisión. Los empates se rompen por fecha de emisión, fecha de subida y pk. No entran las
-ligadas canceladas, sustituidas o en otra moneda (`cuadre.ya_no_cuenta`), ni las facturas en otra
-moneda, ni una que se suma y ya está ligada al pedido. Tampoco la ligada que una de las que se
-suman dice sustituir (`cuadre.la_sustituye`, si se ligara): no se cuentan juntas. Los egresos no se
-leen: restan solo del total, en el cuadre.
+ligadas canceladas, sustituidas o que el SAT no encuentra (`cuadre.ya_no_cuenta`), ni las facturas
+en otra moneda, ni una que se suma y ya está ligada al pedido. Tampoco la ligada que una de las que
+se suman dice sustituir (`cuadre.la_sustituye`, si se ligara): no se cuentan juntas. Los egresos no
+se leen: restan solo del total, en el cuadre.
 
 La regla para emparejar. Cada concepto, en el orden de su factura, pasa por cuatro pasos en orden
 fijo, y cada paso elige solo entre las líneas que dejó el anterior:

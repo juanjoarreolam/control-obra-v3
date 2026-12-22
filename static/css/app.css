@@ -1168,9 +1168,8 @@ p.espera { justify-content: flex-start; color: var(--warning-text); font-size: v
 .tabla--captura .captura__cantidad { min-width: 15rem; }
 .tabla--captura .captura__cantidad .en-linea { flex-wrap: nowrap; }
 .tabla--captura .captura__cantidad input[type="number"] { width: 7.5rem; flex: 1 1 7.5rem; }
-.tabla--captura .captura__cantidad > .tenue { display: block; margin-top: 0.25rem; }
+.tabla--captura .captura__cantidad > .tenue, .tabla--captura .celda--captura > .tenue { display: block; margin-top: 0.25rem; }
 .tabla--captura .captura__cantidad .mensaje { margin-top: 0.375rem; font-size: var(--t-chico); }
-.tabla--captura .celda--captura > .tenue { display: block; margin-top: 0.25rem; }
 @media (max-width: 39.99rem) {
   .tabla--captura .captura__cantidad { grid-column: 1; min-width: 0; }
   /* El campo de un renglón apilado (Registrar pago) va a todo el ancho, bajo su etiqueta. */

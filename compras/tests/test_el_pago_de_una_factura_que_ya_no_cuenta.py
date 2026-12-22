@@ -1,8 +1,8 @@
-"""El pago que nombra una factura que ya no cuenta (cancelada en el SAT o sustituida) es siempre de
-un pedido (spec #172, historias 34 y 41): ligada, el de su liga; sin liga, el último al que estuvo
-ligada. En los dos casos entra a la bolsa del pedido, como un pago sin factura, y así el dinero no
-se pierde de vista ni la sustituta sale por pagar completa. El de una factura que sí cuenta la
-sigue: sin liga, no cuenta en ningún pedido hasta que se ligue.
+"""El pago que nombra una factura que ya no cuenta (cancelada en el SAT, que el SAT no encuentra o
+sustituida) es siempre de un pedido (spec #172, historias 34 y 41): ligada, el de su liga; sin liga,
+el último al que estuvo ligada. En los dos casos entra a la bolsa del pedido, como un pago sin
+factura, y así el dinero no se pierde de vista ni la sustituta sale por pagar completa. El de una
+factura que sí cuenta la sigue: sin liga, no cuenta en ningún pedido hasta que se ligue.
 
 Los datos comunes y lo que dan están en `tests.pagos_por_factura`. Lo que dicen de esto el reporte,
 lo a favor y «Registrar pago» está en `pagos/tests/test_lo_pagado_de_una_que_ya_no_cuenta.py`.
@@ -17,9 +17,10 @@ from django.db.models import Sum
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from cfdi.estatus import VIGENTE
+from cfdi.estatus import CANCELADO, NO_ENCONTRADO, VIGENTE
 from compras import cuadre, facturas, pagos, pedidos, por_pagar
-from compras.models import Pedido, RenglonDeTransferencia, SituacionDeLaFactura
+from compras.models import Comprobante, Pedido, RenglonDeTransferencia, SituacionDeLaFactura
+from compras.tests.cfdis import OTRO_EMISOR
 from tests.elementos import elemento, elementos, texto
 from tests.pagos_por_factura import (
     DatosComunes,
@@ -153,15 +154,21 @@ def test_pe15_cancelado_no_sale_sin_pagos_ni_con_su_pago_en_f501_vigente(c, con_
     assert set(_cuentas(c)) == LOS_VIGENTES
 
 
-# Caso 4. Desligada, no cuenta en ninguno; si el SAT la cancela después, vuelve a su pedido.
+# Caso 4. Desligada, no cuenta en ninguno; si el SAT la cancela después, o deja de encontrarla,
+# vuelve a su pedido.
+
+NO_LA_CUENTA_EL_SAT = pytest.mark.parametrize(
+    "estado", [CANCELADO, NO_ENCONTRADO], ids=["cancelada", "no-encontrada"]
+)
 
 
-def test_4000_a_f102_desligada_que_el_sat_cancela_despues_vuelven_a_pe10(c):
+@NO_LA_CUENTA_EL_SAT
+def test_4000_a_f102_desligada_que_el_sat_deja_de_contar_despues_vuelven_a_pe10(c, estado):
     _pagar(c, (c["F-102"], "4000.00"))
     _desligar(c, "F-102", "PE-10")
     assert _pagado(c) == {}
 
-    en_el_sat(c["F-102"])
+    en_el_sat(c["F-102"], estado)
 
     assert _pagado(c) == {"PE-10": D("4000.00")}
     assert saldos_de(c["PE-10"]) == {
@@ -186,6 +193,28 @@ def test_3000_a_f201_desligada_cubren_a_f201b_que_llega_despues_y_tomas_liga_a_p
     assert saldos_de(c["PE-11"]) == {
         "F-201B": D("0.00"),
         "por facturar": D("5000.00"),
+        "a favor": D("0.00"),
+    }
+
+
+@pytest.mark.parametrize("de_otro", ["emisor", "empresa"])
+def test_una_de_otro_emisor_o_de_otra_empresa_que_dice_sustituirla_no_regresa_sus_4000_a_pe10(
+    c, de_otro
+):
+    """Solo la sustituye otra de su mismo emisor y de su misma empresa: si no, F-102 sigue contando
+    y su pago la sigue."""
+    _pagar(c, (c["F-102"], "4000.00"))
+    _desligar(c, "F-102", "PE-10")
+    f103 = c.otra_factura("103", "9000.00", dia=6, sustituye=c["F-102"])
+    assert _pagado(c) == {"PE-10": D("4000.00")}  # control: la de su emisor y su empresa sí
+
+    ajeno = {"rfc_emisor": OTRO_EMISOR} if de_otro == "emisor" else {"empresa": c.roble}
+    Comprobante.objects.filter(pk=f103.pk).update(**ajeno)
+
+    assert _pagado(c) == {}
+    assert saldos_de(c["PE-10"]) == {
+        "F-101": D("6000.00"),
+        "por facturar": D("14000.00"),
         "a favor": D("0.00"),
     }
 
@@ -266,10 +295,11 @@ def test_si_el_sat_cancela_f201b_f201_vuelve_a_contar_y_se_liga_otra_vez_con_sus
     }
 
 
-def test_si_el_sat_la_da_otra_vez_por_vigente_su_pago_deja_de_contar_en_pe10(c):
+@NO_LA_CUENTA_EL_SAT
+def test_si_el_sat_la_da_otra_vez_por_vigente_su_pago_deja_de_contar_en_pe10(c, estado):
     _pagar(c, (c["F-102"], "4000.00"))
     _desligar(c, "F-102", "PE-10")
-    en_el_sat(c["F-102"])
+    en_el_sat(c["F-102"], estado)
     assert _pagado(c) == {"PE-10": D("4000.00")}
 
     en_el_sat(c["F-102"], VIGENTE)

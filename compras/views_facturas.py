@@ -188,7 +188,8 @@ def _bandeja(request, pedida, *, al_ligar: "_AlLigar | None" = None):
         "conceptos": list(elegida.conceptos.all()) if elegida else [],
     }
     if elegida is not None and elegida.situacion == SituacionDeLaFactura.POR_LIGAR:
-        # Una cancelada en el SAT o sustituida ya no se liga: no se le proponen pedidos.
+        # Una cancelada en el SAT, sustituida o que el SAT no encuentra no se liga: no se le
+        # proponen pedidos.
         propuestos = None if cuadre.ya_no_cuenta(elegida) else facturas.propuestos(quien, elegida)
         contexto["propuestos"] = propuestos
         if propuestos is not None:
@@ -1416,10 +1417,11 @@ def sacar_comprobante(request, pk):
     """«Sacar de la app» un comprobante que no debió entrar (`sacar_comprobantes.sacar`): solo el
     administrador (`acceso.exigir_que_suba_facturas`; a los demás, 403). Abrirla muestra sus datos
     y el campo del motivo; uno que no está, 404. Enviarla lo saca y vuelve a la bandeja de su
-    empresa, en su pestaña, con el mensaje; si se rechaza (sin motivo, ligada, o porque cambiaría
-    lo facturado de un pedido), pinta otra vez la pantalla con el motivo escrito y el rechazo, sin
-    cambiar nada. Si ya no está (el segundo envío, u otro lo sacó), vuelve a la bandeja con «Ese
-    comprobante ya salió de la app.»: no se protege contra el doble envío (ADR 0032)."""
+    empresa, en su pestaña, con el mensaje; si se rechaza (sin motivo, ligada, que algún pago
+    nombra, o porque cambiaría lo facturado o lo pagado de un pedido), pinta otra vez la pantalla
+    con el motivo escrito y el rechazo, sin cambiar nada. Si ya no está (el segundo envío, u otro lo
+    sacó), vuelve a la bandeja con «Ese comprobante ya salió de la app.»: no se protege contra el
+    doble envío (ADR 0032)."""
     acceso.exigir_que_suba_facturas(request.user)
     suyos = bandeja_de_facturas.visibles(request.user).select_related("empresa")
     if request.method != "POST":

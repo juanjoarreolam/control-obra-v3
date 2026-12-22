@@ -52,10 +52,12 @@ que valen la pena.
                                                  # egresos de la bandeja de facturas)
     con_sustituta(facturas) -> [Comprobante]     # ligadas o no, cada una con `sustituida_por`
                                                  # (la bandeja y ligar)
-    sustituida() -> Exists                       # lo mismo, para filtrar
-    ya_no_cuenta(factura) -> bool                # cancelada o sustituida: ni cuenta ni se liga
-    ya_no_cuentan(de="") -> Q                    # lo mismo, para filtrar (la cuenta del menú); con
+    sustituida(de="") -> ExpressionWrapper       # si otra la sustituye, para filtrar o anotar; con
                                                  # `de`, a través de una relación (`"factura__"`)
+    ya_no_cuenta(factura) -> bool                # cancelada, no encontrada en el SAT o sustituida:
+                                                 # ni cuenta ni se liga
+    ya_no_cuentan(de="") -> Q                    # lo mismo, para filtrar (la cuenta del menú); con
+                                                 # `de`, como en `sustituida`
     cadena(factura) -> [Comprobante]             # las otras de su cadena de sustituciones, en
                                                  # los dos sentidos (revisar su estatus)
     cadenas(facturas) -> [Comprobante]           # las de varias, juntas, en un número fijo de
