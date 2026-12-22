@@ -52,6 +52,18 @@ def archivos_en_memoria():
     archivos.usar(anterior)
 
 
+@pytest.fixture
+def subidas(navegador):
+    """Las subidas al bucket retenidas hasta que la prueba las suelte: las de la página a la que
+    se le pasan (`tests.bucket_en_el_navegador.con_el_bucket_en_memoria`). Las que queden se
+    sueltan al terminar, antes de que se cierre el navegador."""
+    from tests.bucket_en_el_navegador import Retenidas
+
+    retenidas = Retenidas()
+    yield retenidas
+    retenidas.soltar()
+
+
 @pytest.fixture(autouse=True)
 def sat_en_memoria():
     """La consulta de estatus del SAT como un doble (`cfdi.memoria.SatEnMemoria`), en todas las

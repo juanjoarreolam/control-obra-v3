@@ -38,10 +38,10 @@ Son de todas las obras: quién los da de alta y los edita lo decide la vista
 nombre es único sin distinguir mayúsculas. El RFC es opcional (sin él es que no factura); se
 guarda en mayúsculas y sin espacios, con la forma del SAT, y no lo comparten dos.
 El proveedor de un comprobante no se guarda: es el que tiene el RFC de su emisor
-(`comprobantes`). Mientras tenga facturas ligadas a sus pedidos, su RFC no se cambia ni se quita;
-sin ellas, cambiarlo o quitarlo a uno validado le quita la validación y sus comprobantes salen de
-la app (facturas, egresos y complementos de pago), así que no se guarda sin confirmarlo
-(`PideConfirmar`).
+(`comprobantes`). Mientras tenga facturas ligadas a sus pedidos, o con pagos que las nombran, su
+RFC no se cambia ni se quita; sin ellas, cambiarlo o quitarlo a uno validado le quita la validación
+y sus comprobantes salen de la app (facturas, egresos y complementos de pago), así que no se guarda
+sin confirmarlo (`PideConfirmar`).
 
 La regla del ADR 0033 vive solo aquí (`pares_permitidos`, `permite`; la única excepción es la
 consulta propia de la migración de la purga): de un emisor llegan comprobantes a una empresa si es
@@ -68,7 +68,9 @@ del bucket al confirmarse la transacción (`_sacar_de_la_app`; fuera de la purga
 también borra comprobantes el administrador al sacar uno que no debió entrar:
 `compras.sacar_comprobantes`). Si el bucket falla, queda el aviso en la bitácora y las filas no
 vuelven: un XML sin fila no lo lee nadie. Mientras tenga facturas ligadas no se le quita, para no
-mover el cuadre, lo por pagar ni los pagos de sus pedidos.
+mover el cuadre, lo por pagar ni los pagos de sus pedidos; y mientras algún pago nombre una de sus
+facturas, ligada o no, tampoco: el pago no se borra ni se queda sin la factura que nombra
+(`RenglonDeTransferencia.factura`, spec #172).
 
 Candados (ADR 0010): la fila del proveedor la bloquea solo este module, con `FOR NO KEY UPDATE`
 (`_bloquear`), que no frena las altas con llave al proveedor (un pedido nuevo para él no espera).
@@ -91,6 +93,7 @@ from compras.models import (
     Comprobante,
     Pedido,
     Proveedor,
+    RenglonDeTransferencia,
     SituacionDeLaFactura,
     TipoDeComprobante,
 )
@@ -147,12 +150,13 @@ def cambiar(
     estaba validado y el RFC cambia o se quita, pierde la validación y sus comprobantes (los del
     RFC anterior) salen de la app (`_sacar_de_la_app`), con otro renglón que dice cuántos; sin
     `confirmado`, `PideConfirmar` sin cambiar nada. Devuelve cuántos salieron si perdió la
-    validación; None si no. `ProveedorRechazado` si el RFC cambia o se quita y tiene facturas
-    ligadas a sus pedidos (sacarlas movería su cuadre, lo por pagar y sus pagos), antes que
-    `PideConfirmar`. Si está validado, el RFC solo lo cambia o lo quita quien
+    validación; None si no. `ProveedorRechazado` si el RFC cambia o se quita y tiene facturas con
+    pagos que las nombran o ligadas a sus pedidos (sacarlas movería su cuadre, lo por pagar y sus
+    pagos), antes que `PideConfirmar`. Si está validado, el RFC solo lo cambia o lo quita quien
     `puede_cambiar_el_rfc` (el administrador; lo dice la vista): sin él,
-    `ProveedorRechazado(SOLO_EL_ADMINISTRADOR)` antes que todo lo demás, también de las ligadas,
-    sin cambiar nada; el nombre y el correo sí se guardan si el RFC no cambia.
+    `ProveedorRechazado(SOLO_EL_ADMINISTRADOR)` antes que todo lo demás, también de las ligadas y
+    de las que tienen pagos, sin cambiar nada; el nombre y el correo sí se guardan si el RFC no
+    cambia.
 
     Toma el proveedor (ADR 0010) y lo lee como está; si el RFC cambia, toma luego sus facturas y
     con ellas tomadas cuenta las ligadas: una que se liga a la vez ya se lee ligada, y una subida
@@ -167,7 +171,7 @@ def cambiar(
         raise ProveedorRechazado(SOLO_EL_ADMINISTRADOR, campo="rfc")
     salieron = None
     if anterior and rfc != anterior:  # sin RFC no tenía comprobantes
-        _rechazar_con_ligadas(tomado, _bloquear_sus_facturas(tomado))
+        _rechazar_el_cambio_de_rfc(tomado, _bloquear_sus_facturas(tomado))
         if tomado.validado:
             if not confirmado:
                 raise PideConfirmar(comprobantes(tomado).count())
@@ -323,9 +327,10 @@ def quitar_la_validacion(quien, proveedor: Proveedor) -> int | None:
     de su RFC: facturas, egresos y complementos de pago, de todas las empresas) salen de la app
     (`_sacar_de_la_app`), con un renglón en el historial a su nombre que dice cuántos. Devuelve
     cuántos salieron; None, sin cambiar nada, si ya no estaba validado (lo quitó alguien más, o es
-    un segundo envío). `ProveedorRechazado` si alguna de sus facturas está ligada a un pedido:
-    sacarla movería el cuadre, lo por pagar y los pagos. No revisa permisos: quién puede hacerlo lo
-    decide la vista. `proveedor` queda con su validación como está en la base.
+    un segundo envío). `ProveedorRechazado` si algún pago nombra una de sus facturas, aunque ya no
+    esté ligada, o si alguna está ligada a un pedido: sacarla movería el cuadre, lo por pagar y los
+    pagos. No revisa permisos: quién puede hacerlo lo decide la vista. `proveedor` queda con su
+    validación como está en la base.
 
     Toma el proveedor y luego sus facturas (ADR 0010), y con ellas tomadas cuenta las ligadas: una
     que se liga a la vez ya se lee ligada, y una subida que espera al proveedor ya no lo encuentra
@@ -334,7 +339,12 @@ def quitar_la_validacion(quien, proveedor: Proveedor) -> int | None:
     proveedor.validado_en, proveedor.validado_por = tomado.validado_en, tomado.validado_por
     if not tomado.validado:
         return None
-    if ligadas := _ligadas(_bloquear_sus_facturas(tomado)):
+    suyas = _bloquear_sus_facturas(tomado)
+    if pagadas := _con_pagos(suyas):
+        raise ProveedorRechazado(
+            f"El proveedor «{tomado}» tiene {pagadas}: no se le puede quitar la validación."
+        )
+    if ligadas := _ligadas(suyas):
         raise ProveedorRechazado(
             f"El proveedor «{tomado}» tiene {ligadas} a sus pedidos: no se le puede quitar la "
             "validación. Desliga antes las ligadas desde su pedido, en «Pedidos por facturar»."
@@ -439,9 +449,28 @@ def _ligadas(suyas: list[Comprobante]) -> str:
     return "1 factura ligada" if ligadas == 1 else f"{ligadas} facturas ligadas"
 
 
-def _rechazar_con_ligadas(proveedor: Proveedor, suyas: list[Comprobante]) -> None:
-    """`ProveedorRechazado` si alguna de `suyas`, las facturas de `proveedor`, está ligada a un
-    pedido."""
+def _con_pagos(suyas: list[Comprobante]) -> str:
+    """Cuántas de `suyas`, las facturas de un proveedor, nombra algún pago, ligadas o no: «1
+    factura con pagos que la nombran», «2 facturas con pagos que las nombran»; "" si ninguna. Se
+    pregunta con ellas tomadas: quien registra un pago toma la factura que nombra."""
+    pagadas = RenglonDeTransferencia.objects.filter(factura__in=suyas).values("factura")
+    cuantas = pagadas.order_by().distinct().count()
+    if not cuantas:
+        return ""
+    if cuantas == 1:
+        return "1 factura con pagos que la nombran"
+    return f"{cuantas} facturas con pagos que las nombran"
+
+
+def _rechazar_el_cambio_de_rfc(proveedor: Proveedor, suyas: list[Comprobante]) -> None:
+    """`ProveedorRechazado` si algún pago nombra una de `suyas`, las facturas de `proveedor`, o
+    si alguna está ligada a un pedido. Lo de los pagos va antes: desligar no lo arregla."""
+    if las_pagadas := _con_pagos(suyas):
+        raise ProveedorRechazado(
+            f"El proveedor «{proveedor}» tiene {las_pagadas}: su RFC no se cambia ni se quita. Da "
+            "de alta otro proveedor para el RFC nuevo.",
+            campo="rfc",
+        )
     if las_ligadas := _ligadas(suyas):
         raise ProveedorRechazado(
             f"El proveedor «{proveedor}» tiene {las_ligadas} a sus pedidos: su RFC no se cambia "

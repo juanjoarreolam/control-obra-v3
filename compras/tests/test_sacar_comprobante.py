@@ -37,6 +37,7 @@ from cuentas.models import Cambio
 from obras.tests.utiles import asignar, crear_administrador, crear_obra, crear_usuario
 from tests import hilos
 from tests.elementos import elemento, elementos, mensajes
+from tests.pagos_por_factura import transferencia
 from tests.proveedores_validados import proveedor_validado
 
 pytestmark = pytest.mark.django_db
@@ -213,6 +214,25 @@ def test_a3_ligada_al_cod_7_no_sale(admin, compras, subir, cod7):
     a3.refresh_from_db()
     assert (a3.situacion, a3.pedido) == (SituacionDeLaFactura.LIGADA, cod7)
     assert (ComprobanteSacado.objects.count(), _sacadas()) == (0, [])
+
+
+def test_a3_desligada_con_un_pago_que_la_nombra_no_sale(admin, compras, subir, cod7):
+    a3 = _a3_ligada(subir, compras, cod7)
+    pago = transferencia(admin, (a3, "700.00"), fecha=datetime.date(2026, 12, 9))
+    facturas.desligar(compras, a3, cod7)
+
+    with pytest.raises(sacar_comprobantes.SacarRechazado) as rechazo:
+        sacar_comprobantes.sacar(admin, a3, MOTIVO)
+
+    assert str(rechazo.value) == (
+        "La factura A3 tiene pagos registrados que la nombran: no sale de la app."
+    )
+    assert Comprobante.objects.filter(pk=a3.pk).exists()
+    assert (ComprobanteSacado.objects.count(), _sacadas()) == (0, [])
+    # Control: sin ese pago, la misma sí sale.
+    pago.delete()
+    sacar_comprobantes.sacar(admin, a3, MOTIVO)
+    assert not Comprobante.objects.filter(pk=a3.pk).exists()
 
 
 def test_e1_que_resta_del_cod_7_no_sale(admin, compras, subir, cod7):

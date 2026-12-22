@@ -47,6 +47,7 @@ def test_pregunta_con_la_expresion_del_qr_con_el_total_sin_ceros_de_mas(sat_en_m
         "?id=C1B8F0D2-6E4A-4B9C-A3D7-5E2F8A0B6C94&re=ROGM750312K45&rr=COD150311QX2"
         "&tt=0.1234&fe=q7Lw3A==",
     ]
+    assert sat_en_memoria.consultados == [UUID, OTRO, TERCERO]
 
 
 OTRO = "A7D2E4B9-1C3F-4E6A-8B5D-2F9C0E1A4B73"

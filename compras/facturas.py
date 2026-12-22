@@ -95,6 +95,8 @@ reconozca.
                                                 # `NoSeLigoNinguna`, con el motivo de cada una
     huella(cuadre) -> str                       # lo que se leyó de las cifras del pedido al pintar
     formulario_de_ligar(pedido) -> doble_envio.Formulario  # el de ligar de la barra
+    bloquear_varias(pks) -> [Comprobante]       # las de `pks`, con su candado, en una sola
+                                                # consulta y por pk (ADR 0010)
     marcar(quien, factura)                      # «no es de pedido», sin motivo
     regresar(quien, factura)                    # una marcada, a por ligar
     desligar(quien, factura, pedido)            # una ligada a `pedido`, a por ligar
@@ -777,7 +779,8 @@ class _Filas:
         for fila in self.todas():
             for campo in fila._meta.concrete_fields:
                 try:
-                    campo.run_validators(getattr(fila, campo.attname))
+                    if (valor := getattr(fila, campo.attname)) is not None:
+                        campo.run_validators(valor)
                 except ValidationError as error:
                     return (
                         f"No cabe en la app: {campo.verbose_name} del {fila._meta.verbose_name}. "
@@ -1133,7 +1136,7 @@ def ligar_varias(
     _tomar_el_pedido(quien, pedido, token)
     cifras_cambiaron = huella(cuadre.de(pedido)) != huella_vista
     esperaba = por_pagar.de(pedido).en_espera
-    tomadas = _bloquear_varias(pks)
+    tomadas = bloquear_varias(pks)
     que_ve = set(
         bandeja.visibles(quien).filter(pk__in=[f.pk for f in tomadas]).values_list("pk", flat=True)
     )
@@ -1163,7 +1166,8 @@ def _avisar_si_espera_mas(quien, pedido: Pedido, esperaba: Decimal) -> None:
         return
     avisos.avisar(
         pedido.obra,
-        f"El {pedido} tiene facturado de más por autorizar: lo pedido se paga y lo demás espera.",
+        f"El {pedido} tiene facturado de más por autorizar: lo que pasa de lo pedido espera "
+        "autorización.",
         a=facturado_de_mas.quienes_autorizan(pedido, lectura, excepto=quien),
         de=quien,
         enlace=reverse("compras:pedido", args=[pedido.pk]),
@@ -1240,12 +1244,13 @@ def formulario_de_ligar(pedido: Pedido) -> doble_envio.Formulario:
     return doble_envio.Formulario(LIGAR_FACTURAS, pedido.pk)
 
 
-def _bloquear_varias(pks: list[int]) -> list[Comprobante]:
+def bloquear_varias(pks: list[int]) -> list[Comprobante]:
     """Las facturas de `pks` que siguen en la app, con su candado, en una sola consulta y en el
-    orden de su pk: solo sus filas (ADR 0010). La que salió de la app mientras se esperaba su
-    candado ya no viene. Su pedido y su obra se leen después, ya con el candado: con la fila que
-    otro acaba de ligar, un `select_related` en la consulta del candado traería el pedido de
-    antes (ninguno)."""
+    orden de su pk: solo sus filas (ADR 0010). La toman `ligar_varias` y registrar un pago a un
+    proveedor (`compras.pagos.registrar_transferencia`), después del pedido o los pedidos. La que
+    salió de la app mientras se esperaba su candado ya no viene. Su pedido y su obra se leen
+    después, ya con el candado: con la fila que otro acaba de ligar, un `select_related` en la
+    consulta del candado traería el pedido de antes (ninguno)."""
     tomadas = list(
         Comprobante.objects.select_for_update(of=("self",)).filter(pk__in=pks).order_by("pk")
     )
@@ -1467,10 +1472,15 @@ class AlDesligar:
     fechas: list[tuple[str, datetime.date]]
     # Los egresos que hoy restan y ya no restarían (`cuadre.ComoQuedaria.dejan_de_restar`).
     dejan_de_restar: list[cuadre.EgresoQueCambia]
-    # Lo pagado, aplicado otra vez de la más antigua a la más nueva (ADR 0029): cada factura que
+    # Lo pagado, aplicado otra vez (ADR 0029) sin lo que nombra a la factura: cada factura que
     # seguiría ligada y contaría, y lo por facturar.
     pagado: list[LoPagado]
     a_favor: Decimal
+    # Lo de los pagos que nombran a la factura, en uno de los dos: se va con ella y, mientras esté
+    # por ligar, no cuenta en ninguna obra; o, si ya no cuenta (`cuadre.ya_no_cuenta`), se queda en
+    # el pedido.
+    se_va: Decimal
+    se_queda: Decimal
 
     @property
     def las_fechas(self) -> str:
@@ -1483,15 +1493,20 @@ def al_desligar(pedido: Pedido, ligadas: list[Comprobante]) -> dict[int, AlDesli
     """Lo que movería desligar cada una de `ligadas` (las de `pedido`), por su pk, sin escribir
     nada: cómo quedaría el pedido sin ella (`cuadre.como_quedarian`, en un solo lote) y lo por
     pagar de lo que contaría entonces (`por_pagar.de_supuestos`), contra lo por pagar de hoy.
-    También de las que ya no cuentan: su aviso no mueve lo pagado. Un número fijo de consultas,
-    sean cuantas sean."""
+    Lo que nombra a la factura se va con ella (`se_va`): no queda en lo pagado del pedido. Lo de una
+    que ya no cuenta se queda en él (`se_queda`): desligarla no mueve lo pagado. Un número fijo de
+    consultas, sean cuantas sean."""
     if not ligadas:
         return {}
+    se_van = {f.pk: [f.pk] for f in ligadas if not cuadre.ya_no_cuenta(f)}
     supuestos = {f.pk: cuadre.Supuesto(pedido, menos=[f]) for f in ligadas}
     quedarian = cuadre.como_quedarian(supuestos.values())
     despues = por_pagar.de_supuestos(
-        pedido, {pk: quedarian[s].que_cuentan for pk, s in supuestos.items()}
+        pedido,
+        {pk: quedarian[s].que_cuentan for pk, s in supuestos.items()},
+        se_van=se_van,
     )
+    nombran = cuadre.pagado_a_las_facturas(ligadas)
     hoy = {_de_cual(d): d for d in por_pagar.de(pedido).documentos}
     return {
         f.pk: AlDesligar(
@@ -1507,6 +1522,8 @@ def al_desligar(pedido: Pedido, ligadas: list[Comprobante]) -> dict[int, AlDesli
             dejan_de_restar=quedarian[supuestos[f.pk]].dejan_de_restar,
             pagado=[LoPagado(d, hoy.get(_de_cual(d))) for d in despues[f.pk].documentos],
             a_favor=despues[f.pk].a_favor,
+            se_va=nombran.get(f.pk, Decimal(0)) if f.pk in se_van else Decimal(0),
+            se_queda=Decimal(0) if f.pk in se_van else nombran.get(f.pk, Decimal(0)),
         )
         for f in ligadas
     }
@@ -1570,7 +1587,11 @@ _FECHAS_PUESTAS = [campo.name for campo in ConFechasPuestas._meta.fields]
 
 def _por_ligar(factura: Comprobante) -> None:
     """La deja por ligar, sin pedido ni decisión, y sin las fechas que contabilidad le puso en
-    Pagos: desligada (a mano o al cancelar su pedido), vuelve a vencer en su fecha calculada."""
+    Pagos: desligada (a mano o al cancelar su pedido), vuelve a vencer en su fecha calculada. El
+    pedido de su liga queda como el último que tuvo (`ultimo_pedido`); la que ya no tenía liga, una
+    marcada «no es de pedido» que se regresa, conserva el suyo."""
+    if factura.pedido_id is not None:
+        factura.ultimo_pedido_id = factura.pedido_id
     factura.situacion = SituacionDeLaFactura.POR_LIGAR
     factura.pedido = factura.decidida_por = factura.decidida_en = None
     for campo in _FECHAS_PUESTAS:
@@ -1582,6 +1603,7 @@ def _por_ligar(factura: Comprobante) -> None:
         update_fields=[
             "situacion",
             "pedido",
+            "ultimo_pedido",
             "decidida_por",
             "decidida_en",
             *_FECHAS_PUESTAS,
@@ -1591,7 +1613,12 @@ def _por_ligar(factura: Comprobante) -> None:
 
 
 # Lo facturado de más que se le autorizó en su pedido (`compras.facturado_de_mas`).
-_DE_MAS_AUTORIZADO = ["de_mas_autorizado", "de_mas_autorizado_por", "de_mas_autorizado_en"]
+_DE_MAS_AUTORIZADO = [
+    "de_mas_autorizado",
+    "de_mas_autorizado_por",
+    "de_mas_autorizado_en",
+    "de_mas_autorizado_con",
+]
 
 
 def bloquear_las_ligadas(pedido: Pedido) -> list[Comprobante]:

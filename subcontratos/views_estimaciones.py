@@ -66,6 +66,7 @@ def borrador(request, pk):
         "contenido": contenido,
         "agrupada": _agrupada(request, elegido, contenido),
         "estimacion": estimacion,
+        "falta_el_anticipo": pantallas.falta_el_anticipo_original(elegido, con_montos=True),
         "form_de_periodo": FormularioDePeriodo(
             initial={"inicio": contenido.inicio, "fin": contenido.fin}, auto_id="periodo_%s"
         ),
@@ -261,6 +262,8 @@ def estimacion(request, pk):
         return redirect("subcontratos:borrador", contrato.pk)
     pantallas.exigir_que_vea_la_estimacion(request.user, elegida)
     autorizada = elegida.estado == EstadoDeEstimacion.AUTORIZADA
+    saldo = pagos.saldo_por_pagar(contrato, elegida) if autorizada else None
+    registra = pantallas.PAGOS_DEL_CONTRATO.edita(request.user, contrato.obra)
     contexto = {
         "obra": contrato.obra,
         "contrato": contrato,
@@ -272,8 +275,13 @@ def estimacion(request, pk):
         "es_su_autor": estimaciones.no_autoriza_por_autor(request.user, elegida),
         # Quien ve la estimación ve sus montos: sus pagos, con monto.
         "pagos": pagos.de_la_estimacion(elegida) if autorizada else None,
-        "saldo": pagos.saldo_por_pagar(contrato, elegida) if autorizada else None,
-        "registra": autorizada and pantallas.PAGOS_DEL_CONTRATO.edita(request.user, contrato.obra),
+        "saldo": saldo,
+        # Pagada, ya no se registra otro pago.
+        "para_registrar": pagos.para_registrar(contrato, elegida) if registra and saldo else None,
+        # Quien ve la estimación ve costos. Autorizada ya no cambia: no avisa.
+        "falta_el_anticipo": (
+            "" if autorizada else pantallas.falta_el_anticipo_original(contrato, con_montos=True)
+        ),
     }
     return render(request, "subcontratos/estimacion.html", contexto)
 

@@ -118,8 +118,9 @@ def test_con_vivienda_y_el_nivel_2_publica_sus_3_lotes_y_lo_dice(client, obra, a
     assert presupuesto.nivel_de_lotificacion == 2
     assert len(vigente.lotes(presupuesto)) == 3
     (exito,) = [m for m in mensajes(publicada) if "publicada" in m]
-    assert exito.startswith("Versión 1 de Arboleda sintético publicada: ")
-    assert exito.endswith(" Publicado como presupuesto de vivienda.")
+    assert exito == (
+        "Versión 1 de Arboleda sintético publicada. Publicado como presupuesto de vivienda."
+    )
 
 
 def test_con_urbanizacion_publica_sin_lotes_aunque_llegue_un_nivel(client, obra, admin):

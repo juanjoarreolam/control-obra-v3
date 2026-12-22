@@ -6,9 +6,9 @@ from decimal import Decimal
 from django import forms
 
 from compras import empresas
-from compras.forms_pagos import FormularioDePago
 from compras.models import TOPE_DE_LOS_DIAS_DE_CREDITO
 from compras.pagos import monto_propuesto
+from cuentas import doble_envio
 from cuentas.campos import CampoDeFecha
 from cuentas.models import Contratista
 from cuentas.pesos import pesos
@@ -372,16 +372,26 @@ def _cero_o_mas(valor) -> None:
         raise forms.ValidationError("Es de cero o más.", code=NEGATIVO)
 
 
-class FormularioDePagoDelContrato(FormularioDePago):
-    """Un pago del anticipo o de una estimación autorizada: los datos de un pago de pedido más a
-    qué se paga (`documentos`: los de `subcontratos.pagos.cuenta`), escondido: la pantalla lo
-    elige con la liga «Pagar» de cada documento, que lo pone en la dirección (`?documento=`), y
-    nombra en el encabezado del registro el que lleva escondido (`elegido`). Viene elegido
-    `elegido` (`Documento.valor`) si es uno de ellos; si no, el primero que tiene saldo. Con
-    `propone` (quien ve costos), el monto se abre con el saldo del elegido
-    (`compras.pagos.monto_propuesto`)."""
+class FormularioDePagoDelContrato(doble_envio.ConToken):
+    """Un pago del anticipo o de una estimación autorizada: su fecha, su monto con IVA, su
+    referencia y, si se captura, el folio de su factura, más a qué se paga (`documentos`: los de
+    `subcontratos.pagos.cuenta`), escondido: la pantalla lo elige con la liga «Pagar» de cada
+    documento, que lo pone en la dirección (`?documento=`), y nombra en el encabezado del registro
+    el que lleva escondido (`elegido`). Viene elegido `elegido` (`Documento.valor`) si es uno de
+    ellos; si no, el primero que tiene saldo. Con `propone` (quien ve costos), el monto se abre
+    con el saldo del elegido (`compras.pagos.monto_propuesto`). Lleva el token del registro común
+    (`cuentas.doble_envio.ConToken`), nuevo cada vez que se abre: repetir el envío (doble toque,
+    reenvío del celular, «Atrás») no registra otro pago."""
 
     documento = forms.ChoiceField(label="Qué se paga", widget=forms.HiddenInput)
+    fecha = CampoDeFecha(label="Fecha del pago")
+    monto = _monto("Monto con IVA", min_value=UN_CENTAVO)
+    referencia = forms.CharField(
+        max_length=100, help_text="De la transferencia o el cheque.", label="Referencia"
+    )
+    folio_de_factura = forms.CharField(
+        max_length=60, required=False, label="Folio de la factura (opcional)"
+    )
     field_order = ["documento"]
 
     def __init__(self, *args, documentos, elegido: str | None = None, propone: bool, **kwargs):

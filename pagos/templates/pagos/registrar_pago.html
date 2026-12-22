@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% load de_la_pantalla static %}
+
+{% block titulo %}Registrar pago · {{ lectura.proveedor.nombre }} · Pagos · Control de Obra{% endblock %}
+
+{% block contenido %}
+  <header class="cabecera">
+    <nav aria-label="Ruta">
+      <ol class="migas" data-migas>
+        <li>General</li>
+        {% comment %}Lo por pagar, a quien lo abre: exige ver costos, y esta pantalla no.{% endcomment %}
+        <li>{% if lo_por_pagar %}<a href="{{ lo_por_pagar }}">Pagos</a>{% else %}Pagos{% endif %}</li>
+        <li><span aria-current="page">Registrar pago</span></li>
+      </ol>
+    </nav>
+  </header>
+
+  <div class="titulo">
+    <h1>Registrar pago</h1>
+    <p class="titulo__meta" data-de-quien><span>{{ lectura.proveedor.nombre }}</span><span>A nombre de {{ lectura.empresa.nombre }}</span></p>
+    <p class="tenue texto-corrido" data-que-lleva>Lo que {{ lectura.empresa.nombre }} le debe a {{ lectura.proveedor.nombre }} en las obras donde registras pagos, con IVA: cada factura ligada con saldo y lo que le queda por facturar a cada pedido. Marca lo que paga la transferencia y cuánto va a cada documento: lo marcado debe sumar el monto.</p>
+  </div>
+
+  {% comment %}La suma de lo marcado y su diferencia con el monto las sigue en vivo static/js/suma-del-pago.js; el servidor pinta la suma con que abre o con que vuelve un envío rechazado. Lo que se registra lo decide el servidor (compras.pagos.registrar_transferencia), con el token del registro común del doble envío (ADR 0032): la marca data-enviar-una-vez y static/js/enviar-una-vez.js solo deshabilitan el botón al enviar.{% endcomment %}
+  <form method="post" class="formulario" data-registrar-pago data-enviar-una-vez>
+    {% csrf_token %}
+    {{ form.token }}
+    {% if form.non_field_errors %}<div data-rechazo-del-pago>{{ form.non_field_errors }}</div>{% endif %}
+    <section class="seccion" aria-labelledby="transferencia" data-transferencia>
+      <div class="seccion__cab"><h2 id="transferencia">La transferencia</h2></div>
+      <div class="campos">
+        <div>{{ form.fecha.as_field_group }}</div>
+        <div>{{ form.referencia.as_field_group }}</div>
+        <div>{{ form.monto.as_field_group }}</div>
+      </div>
+      <dl class="propiedades" data-cuenta-de-lo-marcado aria-live="polite">
+        <dt>Suma de lo marcado</dt><dd><strong data-suma>{% if suma %}{{ suma|pesos }}{% else %}—{% endif %}</strong></dd>
+        <dt>Diferencia con el monto</dt><dd data-diferencia>—</dd>
+      </dl>
+    </section>
+
+    {% if lectura.documentos %}
+      <section class="seccion" aria-labelledby="facturas">
+        <div class="seccion__cab">
+          <h2 id="facturas">Facturas{% if lectura.facturas %} <span class="seccion__cuenta">{{ lectura.facturas|length }}</span>{% endif %}</h2>
+        </div>
+        {% if lectura.facturas %}
+          <div class="tabla tabla--apilada tabla--captura" data-facturas>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Factura</th>
+                  <th scope="col">Fecha</th>
+                  <th scope="col">Vence</th>
+                  <th scope="col">Pedido</th>
+                  <th scope="col">Obra</th>
+                  {% if lectura.con_montos %}<th scope="col" class="numero">Saldo con IVA</th>{% endif %}
+                  <th scope="col">Monto</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for documento, casilla, monto in form.filas %}{% if documento.factura %}{% include "pagos/_documento_por_pagar.html" with con_montos=lectura.con_montos %}{% endif %}{% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="vacio">Ninguna factura con saldo.</p>
+        {% endif %}
+      </section>
+
+      <section class="seccion" aria-labelledby="por-facturar">
+        <div class="seccion__cab">
+          <h2 id="por-facturar">Por facturar{% if lectura.por_facturar %} <span class="seccion__cuenta">{{ lectura.por_facturar|length }}</span>{% endif %}</h2>
+        </div>
+        {% if lectura.por_facturar %}
+          <div class="tabla tabla--apilada tabla--captura" data-por-facturar>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Pedido</th>
+                  <th scope="col">Obra</th>
+                  {% if lectura.con_montos %}<th scope="col" class="numero">Por facturar con IVA</th>{% endif %}
+                  <th scope="col">Monto</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for documento, casilla, monto in form.filas %}{% if not documento.factura %}{% include "pagos/_documento_por_pagar.html" with con_montos=lectura.con_montos %}{% endif %}{% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="vacio">Ningún pedido con algo por facturar.</p>
+        {% endif %}
+      </section>
+      {% if lectura.se_paga_algo %}
+        <button type="submit" class="boton boton--fijo" data-registrar>Registrar pago</button>
+      {% else %}
+        <p class="vacio" data-nada-se-paga>Por ahora no se puede pagar nada: lo que se debe es facturado de más y espera autorización.</p>
+      {% endif %}
+    {% else %}
+      <p class="vacio" data-vacio>{{ lectura.empresa.nombre }} no le debe nada a {{ lectura.proveedor.nombre }} en las obras donde registras pagos.</p>
+    {% endif %}
+  </form>
+  <script src="{% static 'js/enviar-una-vez.js' %}" defer></script>
+  <script src="{% static 'js/cantidad-escrita.js' %}" defer></script>
+  <script src="{% static 'js/una-vez-por-turno.js' %}" defer></script>
+  <script src="{% static 'js/suma-del-pago.js' %}" defer></script>
+{% endblock %}

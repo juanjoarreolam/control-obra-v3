@@ -32,13 +32,13 @@
     <div class="hoja__principal">
       <section class="seccion" aria-labelledby="viviendas">
         <div class="seccion__cab">
-          <h2 id="viviendas">Viviendas{% if not viviendas.retirado and not viviendas.horizontal %} <span class="seccion__cuenta">{{ viviendas.cuantas }}</span>{% endif %}</h2>
+          <h2 id="viviendas">Viviendas{% if not viviendas.retirado and not viviendas.sin_niveles %} <span class="seccion__cuenta">{{ viviendas.cuantas }}</span>{% endif %}</h2>
           <a class="seccion__liga" href="{% url 'presupuesto:viviendas' presupuesto.pk %}">Viviendas del prototipo</a>
         </div>
         {% if viviendas.retirado %}
           <p class="vacio">Lote retirado: no recibe viviendas.</p>
-        {% elif viviendas.horizontal %}
-          <p>Vivienda horizontal: el lote es la vivienda (1 vivienda).</p>
+        {% elif viviendas.sin_niveles %}
+          <p data-sin-niveles>{% if viviendas.sin_partidas %}El prototipo aún no tiene partidas de control: por ahora este lote cuenta como una vivienda.{% else %}Vivienda horizontal: el lote es la vivienda (1 vivienda).{% endif %}</p>
           {% if edita %}
             <form method="post" class="formulario formulario--angosto">
               {% csrf_token %}
@@ -94,7 +94,7 @@
             </table>
           </div>
           {% if viviendas.fuera %}
-            <p class="tenue">No cuentan, porque su nivel ya no está en el prototipo: {% for vivienda in viviendas.fuera %}{{ vivienda }}{% if not forloop.last %}, {% endif %}{% endfor %}.{% if edita %} Quítalas o vuelve al prototipo.{% endif %}</p>
+            <p class="tenue" data-no-cuentan>No cuentan, porque su nivel ya no está en el prototipo: {% for vivienda in viviendas.fuera %}{{ vivienda }}{% if not forloop.last %}, {% endif %}{% endfor %}.{% if edita %} Para que cuenten, vuelve a poner ese nivel a alguna partida en Partidas de control.{% endif %}</p>
           {% endif %}
           {% if edita %}
             <form method="post" class="formulario viviendas__agregar">

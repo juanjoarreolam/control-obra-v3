@@ -29,6 +29,8 @@
     {% csrf_token %}
     {% if error %}<div class="errores" role="alert" data-rechazo><p>{{ error }}</p></div>{% endif %}
     {% if captura and renglones %}<p class="tenue">En el orden del presupuesto. Cada partida arranca en 0; guarda las veces que haga falta y retoma después.</p>{% endif %}
+    {% comment %}Enter en un campo envía con el primer botón del formulario en el orden del HTML: este «Guardar» escondido va antes que los «Todo al 100 hasta esta partida».{% endcomment %}
+    {% if captura and renglones %}<button type="submit" class="solo-lector" tabindex="-1" aria-hidden="true">Guardar</button>{% endif %}
     <ul class="avance__lista">
       {% for renglon in renglones %}{% with fila=renglon.fila %}
         <li class="avance__renglon{% if fila.pendiente %} avance__renglon--solo{% endif %}" id="partida-{{ fila.partida.pk }}">

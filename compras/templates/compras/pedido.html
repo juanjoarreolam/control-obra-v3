@@ -90,7 +90,7 @@
         {% include "_icono.html" with nombre="pendientes" %}
         <div>
           <strong id="facturado-de-mas">Facturado de más por autorizar</strong>
-          <span data-a-quien-espera>Lo facturado rebasa lo pedido y el umbral de la obra: lo pedido se paga y lo demás {% if d.autoriza %}espera tu autorización.{% else %}espera a quien autoriza pedidos en la obra, sin ser quien hizo el pedido ni quien ligó sus facturas (dirección sí puede).{% endif %}</span>
+          <span data-a-quien-espera>Lo facturado rebasa lo pedido y el umbral de la obra: lo que pasa de lo pedido {% if d.autoriza %}espera tu autorización.{% else %}espera a quien autoriza pedidos en la obra, sin ser quien hizo el pedido ni quien ligó sus facturas (dirección sí puede).{% endif %}</span>
           <ul class="historial" data-facturas-que-esperan>
             {% for f in d.esperan %}<li>Factura {{ f.folio }} del {{ f.fecha|date:"j M Y" }}{% if f.espera is not None %}: ${{ f.espera|floatformat:"2g" }}{% endif %}</li>{% endfor %}
           </ul>

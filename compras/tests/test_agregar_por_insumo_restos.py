@@ -39,7 +39,7 @@ from compras.tests.test_agregar_por_insumo_cantidades import (
 )
 from compras.tests.utiles import arboleda
 from obras.tests.utiles import asignar, crear_usuario
-from tests.elementos import elemento, mensajes, texto
+from tests.elementos import elemento, etiqueta, mensajes, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -180,6 +180,11 @@ def test_con_solo_el_edificio_1_y_su_resto_no_hay_que_agregar(client, g, cemento
     assert _sin_saldo(html) == "2 sin saldo no salen"
     assert "data-agregar" not in html
     assert "Agregar a la requisición" not in html
+    # Enter no manda nada: el primer botón de envío está deshabilitado, y no pulsa «Agregar» otra
+    # partida, que sí sale.
+    formulario = elemento(html, "[data-captura-por-insumo]")
+    assert " disabled" in etiqueta(formulario, "[data-al-pulsar-enter]")
+    assert 0 < formulario.index("data-al-pulsar-enter") < formulario.index('name="agregar-otra"')
     # Control: con el Edificio 2 también marcado, salen sus dos celdas.
     con_el_2 = _paso(client, borrador, [cemento], _lotes(g, 1, 2)).text
     assert _celdas(con_el_2, cemento) == _del_edificio(g, 2)

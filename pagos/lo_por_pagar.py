@@ -14,9 +14,11 @@ empresa y de obra.
 Entran las obras donde el usuario abre Pagos (`acceso.PAGOS`: «Ver pagos» o «Registrar pagos», y
 además ver costos). Cada pedido con folio que no está cancelado (emitido o cerrado) da un renglón
 por cada factura con saldo y uno por lo por facturar, si queda algo: la lectura de
-`compras.por_pagar`, que aplica lo pagado a sus facturas de la más antigua a la más nueva y
-después a lo por facturar. Lo pagado de más queda **a favor** del pedido, aparte, también el de
-un pedido cancelado con pagos: no se descuenta de ningún renglón.
+`compras.por_pagar`, que aplica cada pago que nombra una factura a esa factura, hasta lo que cobra,
+y lo demás pagado al pedido (sus pagos sin factura, lo pagado de más a una factura y lo que nombra a
+una que ya no cuenta) a lo que quede de sus facturas, de la más antigua a la más nueva, y después a
+lo por facturar (ADR 0029). Lo que aún sobra queda **a favor** del pedido, aparte, también el de un
+pedido cancelado con pagos: no se descuenta de ningún renglón.
 
 Cada contrato con contratista (subcontrato o destajo) da un renglón por cada estimación autorizada
 con saldo (su líquido menos lo pagado) y, si está autorizado, uno por cada anticipo que cuenta con
@@ -25,12 +27,17 @@ del anticipo se aplica a sus anticipos del más antiguo al más nuevo
 (`subcontratos.pagos.los_anticipos`), y lo pagado de más queda a favor del contrato, aparte.
 
 Cada renglón lleva el monto que propone la página donde se registra su pago (#45,
-`compras.pagos.monto_propuesto`): lo que se puede pagar ya de todo su pedido (su por pagar menos lo
-facturado de más que espera autorización, `compras.facturado_de_mas`), el saldo de la estimación o
-lo que falta de todo el anticipo de su contrato; ninguno con saldo cero. Los renglones de un pedido
-con algo en espera conservan su lugar, su color, sus fechas y su saldo, y llevan la marca de lo que
-espera en todo el pedido. Al cierre de un día no espera nada: se ve todo lo que se debía. Aquí
-siempre se propone, porque solo entran obras donde el usuario ve costos.
+`compras.pagos.monto_propuesto`): lo que se puede pagar ya de su factura (su saldo menos lo que de
+ella o de su pedido espera autorización, `compras.por_pagar.PorPagar.pagable_de`) o de lo por
+facturar de su pedido, que «Registrar pago» trae marcado (spec #172), el saldo de la estimación o lo
+que falta de todo el anticipo de su contrato; ninguno con saldo cero o si nada se puede pagar ya.
+Aquí siempre se propone, porque solo entran obras donde el usuario ve costos.
+
+Con facturado de más en espera de autorización (`compras.facturado_de_mas`), el renglón conserva su
+lugar, su color, sus fechas y su saldo, y el total también. La nota va solo en los que detiene, cada
+uno con lo suyo: el que espera lleva cuánto espera de él (`espera`), y el que por él se podría
+pagar pero detiene o limita su pedido, cuánto se le puede pagar hoy al pedido
+(`pagable_del_pedido`). Al cierre de un día no espera nada: se ve todo lo que se debía.
 
 Cada renglón lleva su fecha de vencimiento, su fecha programada y su color (#44), las de
 `pagos.fechas`. Vence:
@@ -76,17 +83,16 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from django.db.models import Exists, OuterRef, Q, QuerySet
-from django.urls import reverse
 from django.utils import timezone
 
-from compras import por_pagar
-from compras.models import PEDIDOS_VIGENTES, Comprobante, Empresa, Pago, Pedido, Proveedor
-from compras.pagos import monto_propuesto
+from compras import cuadre, por_pagar
+from compras.models import PEDIDOS_VIGENTES, Comprobante, Empresa, Pedido, Proveedor
+from compras.pagos import en_la_obra_de_su_pedido, monto_propuesto
 from cuentas import periodos
 from cuentas.fechas import fecha as escrita
 from cuentas.models import Contratista
 from obras.models import Obra
-from pagos import acceso, fechas, filtro, lo_retenido
+from pagos import acceso, fechas, filtro, lo_retenido, registrar_pago
 from subcontratos import pagos as del_contrato
 from subcontratos.models import (
     AnticipoDelContrato,
@@ -158,11 +164,15 @@ class Renglon(_DeUnPedidoOUnContrato):
     estimacion: EstimacionDeSubcontrato | None = None  # de un contrato; None: un anticipo
     anticipo: AnticipoDelContrato | None = None
     color: Color | None = None  # contra el día de la consulta; lo pone `de`
-    # Con el que se abre el registro de su pago (`para_registrar`); ninguno sin saldo.
+    # Con el que se abre el registro de su pago (`para_registrar`); ninguno sin saldo, o si nada de
+    # él se puede pagar ya.
     propuesto: Decimal | None = None
-    # Lo facturado de más de su pedido que espera autorización (`compras.facturado_de_mas`): la
-    # marca es del pedido, porque el pago se aplica a él. None si nada espera.
-    en_espera_del_pedido: Decimal | None = None
+    # Lo que de su saldo espera autorización, por facturado de más (`compras.facturado_de_mas`);
+    # None si nada de él espera.
+    espera: Decimal | None = None
+    # Lo que se le puede pagar hoy a su pedido, si es menos de lo que se podría pagar de sus
+    # documentos: lo detiene o lo limita lo facturado de más de otra factura. None si no.
+    pagable_del_pedido: Decimal | None = None
 
     @property
     def documento(self) -> fechas.Documento:
@@ -226,11 +236,15 @@ class Renglon(_DeUnPedidoOUnContrato):
 
     @property
     def para_registrar(self) -> str:
-        """Dónde se registra su pago: la página de pagos del pedido, que propone lo por pagar de
-        todo el pedido, desde cualquiera de sus documentos; o la de pagos del contrato con la
-        estimación o el anticipo ya elegido, con su saldo propuesto."""
+        """Dónde se registra su pago, con su documento ya elegido y lo suyo propuesto: la de un
+        pedido, en «Registrar pago» de su empresa y su proveedor con su factura, o su lo por
+        facturar, marcado (`registrar_pago.direccion`; el que hoy no se puede pagar se ve ahí, sin
+        casilla); la de un contrato, en su página de pagos
+        con la estimación o el anticipo elegido."""
         if self.pedido:
-            return reverse("compras:pagos_del_pedido", args=[self.pedido.pk])
+            return registrar_pago.direccion(
+                self.pedido.empresa, self.pedido.proveedor, self.factura or self.pedido
+            )
         return del_contrato.para_registrar(self.contrato, self.estimacion)
 
 
@@ -311,7 +325,7 @@ def _de_los_pedidos(
     """Con `al`, los pedidos emitidos hasta ese día, como quedaron al cierre de él."""
     pedidos = (
         Pedido.objects.filter(obra__in=sus_obras, numero__isnull=False)
-        .filter(Q(estado__in=PEDIDOS_VIGENTES) | Exists(Pago.objects.filter(pedido=OuterRef("pk"))))
+        .filter(Q(estado__in=PEDIDOS_VIGENTES) | cuadre.con_pagos())
         .select_related("obra", "empresa", "proveedor")
         .order_by("obra__nombre", "empresa__clave", "numero")
     )
@@ -329,16 +343,16 @@ def _de_los_pedidos(
         for d in lectura.documentos:
             if d.factura is not None:
                 d.factura.pedido = pedido  # para su vencimiento, sin volver a leerlo
-        # Desde cualquiera de sus documentos se propone lo que se puede pagar ya de todo el
-        # pedido: sin lo facturado de más que espera autorización, que se marca en cada uno.
-        propuesto = monto_propuesto(lectura.pagable, ve_costos=True)
         renglones += [
             Renglon(
                 d.saldo,
                 pedido=pedido,
                 factura=d.factura,
-                propuesto=propuesto,
-                en_espera_del_pedido=lectura.en_espera or None,
+                propuesto=monto_propuesto(lectura.pagable_de(d), ve_costos=True),
+                espera=d.espera or None,
+                pagable_del_pedido=max(lectura.pagable, CERO)
+                if lectura.lo_detiene_el_pedido(d)
+                else None,
             )
             for d in lectura.documentos
             if d.saldo > 0
@@ -408,13 +422,18 @@ def empresas(usuario) -> list[Empresa | filtro.SinEmpresa]:
 
 def con_algo(usuario) -> QuerySet[Empresa]:
     """Las empresas con algo por pagar, pagado o retenido en las obras donde el usuario abre
-    Pagos, de un pedido o de un contrato con contratista, por nombre. Entre ellas se busca la que
+    Pagos, de un pedido o de un contrato con contratista, por nombre. Lo pagado cuenta en la
+    empresa de su pedido (`compras.pagos.en_la_obra_de_su_pedido`). Entre ellas se busca la que
     pide la dirección (con otra, la pantalla se abre sin ese filtro y lo dice); la obra, entre
     `obras`."""
     sus_obras = obras(usuario)
     de_sus_obras = Pedido.objects.filter(obra__in=sus_obras)
     con_saldo = por_pagar.con_saldo(de_sus_obras).values("empresa")
-    con_pagos = Pago.objects.filter(pedido__in=de_sus_obras).values("pedido__empresa")
+    con_pagos = (
+        en_la_obra_de_su_pedido()
+        .filter(obra_de_su_pedido__in=sus_obras.values("pk"))
+        .values("empresa_de_su_pedido")
+    )
     contratos = _contratos_con_algo(sus_obras)
     con_retenido = lo_retenido.empresas(usuario).values("pk")
     return Empresa.objects.filter(

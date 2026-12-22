@@ -459,7 +459,8 @@ class PartidaDeControl(models.Model):
         blank=True,
         editable=False,
         help_text="El nivel del edificio (PB, N1…) o el área de urbanización; vacía, todo el "
-        "edificio. Solo agrupa y reporta (ADR 0011).",
+        "edificio. Agrupa y reporta; en un prototipo, además, sus niveles definen qué viviendas "
+        "cuentan (ADR 0011).",
     )
     nombre_corto = models.CharField(
         max_length=120,
@@ -738,9 +739,7 @@ class RenglonDeVersion(models.Model):
     cantidad = _cantidad()
     precio_unitario = _cantidad()
     total = _cantidad()
-    nuevo = models.BooleanField(
-        help_text="No venía en la versión anterior: pendiente para control de obra."
-    )
+    nuevo = models.BooleanField(help_text="No venía en la versión anterior.")
 
     class Meta:
         verbose_name = "renglón de una versión"

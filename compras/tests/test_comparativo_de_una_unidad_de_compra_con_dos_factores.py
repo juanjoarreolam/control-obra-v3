@@ -25,7 +25,7 @@ from compras.tests.utiles import (
     otro_residente,
     tomar_la_unidad_del_archivo,
 )
-from tests.elementos import elegida, elemento, texto
+from tests.elementos import elegida, elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -129,6 +129,67 @@ def test_control_sin_corregir_el_factor_pide_lo_escrito(client, g, kilo):
     requisiciones.enviar(g.residente, requisicion)
 
     assert _por_pedir(client, g) == "200 kilo por pedir"
+
+
+# El precio dice de qué kilo es, si hay dos.
+
+
+def _cotizar(g: Arboleda, proveedor: str, precio: str, unidad) -> None:
+    quien = proveedores.obtener_o_dar_de_alta(g.compras, proveedor)
+    cemento = g.insumo("MAT-CEM")
+    cotizaciones.capturar(g.compras, g.obra, quien, [Precio(cemento, D(precio), unidad)])
+
+
+def _precios_e_importes(client, g: Arboleda) -> list[tuple[str, str, str]]:
+    """(proveedor, su precio, lo por pedir) de cada cotización, en el orden de la tabla."""
+    client.force_login(g.compras)
+    url = reverse("compras:comparativo_de_insumo", args=[g.insumo("MAT-CEM").pk])
+    return [
+        tuple(
+            texto(elemento(oferta, f"[data-{cual}]")) for cual in ("proveedor", "precio", "importe")
+        )
+        for oferta in elementos(client.get(url).text, "[data-oferta]")
+    ]
+
+
+def test_dos_kilos_de_distinto_factor_se_distinguen_en_el_precio(client, g, kilo):
+    _cotizar(g, "Alfa", "4.50", kilo)
+    corregir_el_factor(kilo, "0.025")
+    _cotizar(g, "Beta", "5.00", kilo)
+    requisicion = requisiciones.crear(g.residente, g.obra)
+    _capturar(g, requisicion, g.muros(1), "128", kilo)
+    requisiciones.enviar(g.residente, requisicion)
+
+    assert _precios_e_importes(client, g) == [
+        ("Beta", "$5.00 / kilo 1 kilo = 0.025 bulto", "$640.00 sin IVA"),
+        ("Alfa", "$4.50 / kilo 1 kilo = 0.02 bulto", "$720.00 sin IVA"),
+    ]
+
+
+def test_la_unica_cotizacion_en_el_kilo_viejo_tambien_lo_dice(client, g, kilo):
+    # Lo por pedir va en el kilo de hoy: otro que el del precio.
+    _cotizar(g, "Alfa", "4.50", kilo)
+    corregir_el_factor(kilo, "0.025")
+    requisicion = requisiciones.crear(g.residente, g.obra)
+    _capturar(g, requisicion, g.muros(1), "128", kilo)
+    requisiciones.enviar(g.residente, requisicion)
+
+    assert _precios_e_importes(client, g) == [
+        ("Alfa", "$4.50 / kilo 1 kilo = 0.02 bulto", "$720.00 sin IVA")
+    ]
+
+
+def test_control_dos_cotizaciones_en_el_mismo_kilo_no_dicen_su_factor(client, g, kilo):
+    _cotizar(g, "Alfa", "4.50", kilo)
+    _cotizar(g, "Beta", "5.00", kilo)
+    requisicion = requisiciones.crear(g.residente, g.obra)
+    _capturar(g, requisicion, g.muros(1), "128", kilo)
+    requisiciones.enviar(g.residente, requisicion)
+
+    assert _precios_e_importes(client, g) == [
+        ("Alfa", "$4.50 / kilo", "$576.00 sin IVA"),
+        ("Beta", "$5.00 / kilo", "$640.00 sin IVA"),
+    ]
 
 
 def _selector_del_cemento(pantalla: str, g: Arboleda) -> str:

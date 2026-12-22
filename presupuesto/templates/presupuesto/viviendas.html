@@ -18,12 +18,12 @@
     <p class="titulo__meta"><span>{{ obra.nombre }}</span><span data-cuantas-viviendas>{{ total }} vivienda{{ total|pluralize }} en {{ filas|length }} lote{{ filas|length|pluralize }} vigente{{ filas|length|pluralize }}</span></p>
   </div>
 
-  {% if prototipo.horizontal %}
-    <p class="texto-corrido">Vivienda horizontal: el prototipo no tiene niveles, así que cada lote es una vivienda. Su orientación se captura en la ficha de cada lote.</p>
+  {% if prototipo.sin_niveles %}
+    <p class="texto-corrido" data-sin-niveles>{% if prototipo.sin_partidas %}El prototipo aún no tiene partidas de control: por ahora cada lote cuenta como una vivienda.{% else %}Vivienda horizontal: el prototipo no tiene niveles, así que cada lote es una vivienda.{% endif %} Su orientación se captura en la ficha de cada lote.</p>
   {% endif %}
 
   <div class="hoja hoja--suelta">
-    {% if not prototipo.horizontal %}
+    {% if not prototipo.sin_niveles %}
       <aside class="hoja__lado" aria-labelledby="por-nivel">
         <section class="lado__bloque">
           <h2 id="por-nivel">Viviendas por nivel</h2>
@@ -61,19 +61,19 @@
           <div class="tabla tabla--ligada tabla--lista tabla--elegir">
             <table>
               <thead>
-                <tr><th scope="col">Lote</th>{% if prototipo.horizontal %}<th scope="col">Orientación</th>{% endif %}<th scope="col" class="numero">Viviendas</th></tr>
+                <tr><th scope="col">Lote</th>{% if prototipo.sin_niveles %}<th scope="col">Orientación</th>{% endif %}<th scope="col" class="numero">Viviendas</th></tr>
               </thead>
               <tbody>
                 {% for fila in filas %}
                   <tr data-viviendas-del-lote="{{ fila.lote.pk }}">
-                    <td class="celda--titulo" data-etiqueta="Lote"><a class="folio" href="{% url 'presupuesto:lote' fila.lote.pk %}">{{ fila.lote.nombre }}</a>{% if fila.lote.viviendas_con_excepcion and not prototipo.horizontal %} <span class="etiqueta">con excepción</span>{% endif %}</td>
-                    {% if prototipo.horizontal %}<td class="celda--folio" data-etiqueta="Orientación">{% if fila.lote.orientacion %}{{ fila.lote.orientacion }}{% else %}<span class="tenue">Sin capturar</span>{% endif %}</td>{% endif %}
+                    <td class="celda--titulo" data-etiqueta="Lote"><a class="folio" href="{% url 'presupuesto:lote' fila.lote.pk %}">{{ fila.lote.nombre }}</a>{% if fila.lote.viviendas_con_excepcion and not prototipo.sin_niveles %} <span class="etiqueta">con excepción</span>{% endif %}</td>
+                    {% if prototipo.sin_niveles %}<td class="celda--folio" data-etiqueta="Orientación">{% if fila.lote.orientacion %}{{ fila.lote.orientacion }}{% else %}<span class="tenue">Sin capturar</span>{% endif %}</td>{% endif %}
                     <td data-etiqueta="Viviendas" class="numero celda--monto">{{ fila.cuantas }}</td>
                   </tr>
                 {% endfor %}
               </tbody>
               <tfoot>
-                <tr><th scope="row"{% if prototipo.horizontal %} colspan="2"{% endif %}>Total</th><td class="numero">{{ total }}</td></tr>
+                <tr><th scope="row"{% if prototipo.sin_niveles %} colspan="2"{% endif %}>Total</th><td class="numero">{{ total }}</td></tr>
               </tfoot>
             </table>
           </div>

@@ -216,6 +216,10 @@ def test_pedir_en_parte_lo_requisitado_no_cambia_el_saldo_de_la_obra_junto_a_una
         ),
         ({"fecha": "ayer"}, "La fecha «ayer» no es válida (usa año-mes-día)."),
         ({"cantidad": "diez"}, "La cantidad «diez» no es un número."),
+        # La coma se lee con la regla de la app: solo la de miles se quita.
+        ({"cantidad": "1,5"}, "La cantidad «1,5» no es un número."),
+        ({"precio": "1,5"}, "El precio «1,5» no es un número."),
+        ({"unidad": "saco", "factor": "0,15"}, "El factor «0,15» no es un número."),
         ({"cantidad": 0}, "La cantidad debe ser mayor que cero."),
         ({"precio": None}, "Falta el precio."),
         ({"unidad": None}, "Falta la unidad."),
@@ -253,6 +257,23 @@ def test_cada_regla_del_archivo_senala_su_fila(g, cambios, mensaje):
         previas.cargar(g.compras, g.obra, archivo)
 
     assert [(e.fila, e.mensaje) for e in rechazo.value.errores] == [(3, mensaje)]
+
+
+def test_la_coma_de_miles_de_un_texto_se_quita_y_las_celdas_numericas_se_leen_como_vienen(g):
+    filas = (
+        {**CEMENTO, "cantidad": "1,500", "precio": "$1,000.5"},
+        {**CEMENTO, "cantidad": "1,000.5", "precio": "$ 200"},
+        {**CEMENTO, "cantidad": 1.5, "precio": 1500},
+    )
+
+    previas.cargar(g.compras, g.obra, _archivo(g, *filas))
+
+    cargadas = previas.de(g.obra).order_by("pk")
+    assert [(c.cantidad, c.precio) for c in cargadas] == [
+        (D("1500"), D("1000.5")),
+        (D("1000.5"), D("200")),
+        (D("1.5"), D("1500")),
+    ]
 
 
 def test_una_unidad_nueva_se_da_de_alta_con_su_factor_y_las_filas_siguientes_la_usan(g):

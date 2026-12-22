@@ -7,6 +7,9 @@
 //    que el archivo llegó. Sin JavaScript no hay foto, y sin foto la app no registra nada.
 //    La ficha solo sirve para este pedido y para una sola recepción.
 //
+// Mientras sube, ni el selector ni el botón de enviar se pueden usar (mientrasSube): al retomar la
+// foto queda la última que se tomó.
+//
 // Si algo falla, se muestra el mensaje de la app (ya dice qué hacer) o uno propio.
 //
 // Archivo estático y sin nada en línea: lo exige la CSP (config/settings.py).
@@ -30,7 +33,7 @@
     }
     ficha.value = "";
     vista.hidden = true;
-    boton.disabled = true;
+    var yaSubio = window.mientrasSube(entrada, boton);
     estado.textContent = "Subiendo la foto…";
     window
       .subirFoto(formulario, original)
@@ -44,8 +47,6 @@
         entrada.value = "";
         estado.textContent = error.message;
       })
-      .then(function () {
-        boton.disabled = false;
-      });
+      .then(yaSubio);
   });
 })();

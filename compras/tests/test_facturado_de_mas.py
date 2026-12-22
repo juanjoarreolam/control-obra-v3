@@ -1,8 +1,9 @@
 """Lo facturado de más de un pedido espera a quien autoriza pedidos en su obra
 (`compras.facturado_de_mas`): cuando lo facturado rebasa el umbral de la obra y lo que sigue
-pedido, lo pedido se paga y lo que sus facturas cobran por encima espera autorización. Lo que se
-debe se sigue viendo completo; lo que se puede pagar ya (`PorPagar.pagable`) es el tope del pago y
-lo que se propone.
+pedido, lo que sus facturas cobran por encima de lo pedido espera autorización. Lo que se debe se
+sigue viendo completo; lo que se puede pagar ya (`PorPagar.pagable`) es el tope del pedido y de ahí
+sale lo que se propone. Los dos topes juntos, el de cada factura y el del pedido, en
+`test_los_dos_topes_de_un_pago`.
 
 Umbral de $50,000.00 salvo que se diga. Los pedidos son de la Constructora Robledo a Materiales CIMA
 (`compras.tests.lo_por_pagar`), de bultos de cemento a un precio que da su total: 50 a $200.00 dan
@@ -33,7 +34,7 @@ from cuentas.models import Cambio
 from cuentas.tests.montos import muestra_monto
 from obras import avisos
 from obras.tests.utiles import asignar, con_rol, crear_obra, crear_usuario
-from tests.elementos import elemento, texto
+from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -45,7 +46,7 @@ def a(archivos_en_memoria):
     return Caso(archivos_en_memoria)
 
 
-# 1 y 2: lo pedido se paga; lo demás espera, solo si lo facturado rebasa el umbral.
+# 1 y 2: lo que pasa de lo pedido espera, solo si lo facturado rebasa el umbral.
 
 
 def test_1_lo_pedido_se_paga_y_lo_facturado_de_mas_espera_a_direccion(a):
@@ -590,7 +591,8 @@ def test_al_ligar_lo_que_queda_en_espera_avisa_sin_montos_a_quien_autoriza(a):
         r.aviso.texto for r in avisos.bandeja(a.g.direccion) if "facturado de más" in r.aviso.texto
     ]
     assert aviso == (
-        f"El {pedido} tiene facturado de más por autorizar: lo pedido se paga y lo demás espera."
+        f"El {pedido} tiene facturado de más por autorizar: lo que pasa de lo pedido espera "
+        "autorización."
     )
 
 
@@ -611,7 +613,8 @@ def test_al_ligar_varias_juntas_avisa_una_sola_vez_a_quien_autoriza(a):
 
     assert por_pagar.de(pedido).en_espera == D("46400.00")
     assert _avisos_de_que_espera(a.g.direccion) == [
-        f"El {pedido} tiene facturado de más por autorizar: lo pedido se paga y lo demás espera."
+        f"El {pedido} tiene facturado de más por autorizar: lo que pasa de lo pedido espera "
+        "autorización."
     ]
 
 
@@ -633,7 +636,8 @@ def test_el_aviso_de_lo_que_espera_solo_le_llega_a_quien_puede_autorizarlo(a):
     for autor in (ana, dani, beto):
         assert _avisos_de_que_espera(autor) == []
     aviso = [
-        f"El {pedido} tiene facturado de más por autorizar: lo pedido se paga y lo demás espera."
+        f"El {pedido} tiene facturado de más por autorizar: lo que pasa de lo pedido espera "
+        "autorización."
     ]
     assert _avisos_de_que_espera(carla) == aviso  # control: no creó ni ligó nada
     assert _avisos_de_que_espera(a.g.direccion) == aviso
@@ -668,7 +672,7 @@ def test_lo_por_pagar_cuenta_solo_lo_pagable_en_pendientes(a):
     assert pendientes.contar(a.contabilidad) == len(pendientes.de(a.contabilidad))
 
 
-def test_los_pagos_del_pedido_dicen_lo_que_se_puede_pagar_ya_y_proponen_eso(a, client):
+def test_los_pagos_del_pedido_dicen_lo_que_se_puede_pagar_ya_y_lo_que_espera(a, client):
     pedido = a.de_11600()
     a.factura(pedido, 1, "58000.00")
     client.force_login(a.contabilidad)
@@ -677,15 +681,21 @@ def test_los_pagos_del_pedido_dicen_lo_que_se_puede_pagar_ya_y_proponen_eso(a, c
     pagina = client.get(url).text
     assert texto(elemento(pagina, "[data-pagable]")) == "$11,600.00"
     assert texto(elemento(pagina, "[data-en-espera]")) == "$46,400.00"
-    assert 'value="11600.00"' in elemento(pagina, "[data-registrar-pago]")
+    assert texto(elemento(pagina, "[data-espera-autorizacion]")) == (
+        "Parte de lo facturado es de más y espera autorización: solo se puede pagar lo demás."
+    )
+    assert elementos(pagina, "[data-registrar-pago]") != []
 
     a.pagar(pedido, "11600.00")
     pagina = client.get(url).text
     assert "Por ahora no se puede pagar nada" in texto(
         elemento(pagina, "[data-espera-autorizacion]")
     )
-    formulario = elemento(pagina, "[data-registrar-pago]")
-    assert 'name="monto"' in formulario and "46400" not in formulario
+
+    autorizar(a.g.direccion, pedido)  # control: sin nada en espera, ni aviso ni cifras
+    pagina = client.get(url).text
+    for marca in ("[data-espera-autorizacion]", "[data-pagable]", "[data-en-espera]"):
+        assert elementos(pagina, marca) == []
 
 
 # 19 y 20: el umbral de hoy, y solo lo que cuenta.

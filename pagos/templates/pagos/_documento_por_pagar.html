@@ -1,0 +1,15 @@
+{% load de_la_pantalla %}{% comment %}El renglón de un documento en las dos tablas de «Registrar pago»: una factura con saldo o, sin factura, lo por facturar de un pedido. Lleva su casilla, lo suyo, su saldo (solo con `con_montos`; vacío si quien mira no ve costos en su obra) y el campo de su monto con su error. El que hoy no se puede pagar, porque espera autorización o porque lo detiene lo facturado de más de su pedido, no lleva casilla ni campo: dice por qué, y el folio de su pedido liga a donde se autoriza, a quien lo abre; el que se puede pagar en parte lo dice junto a su campo. Sin ver costos, lo mismo sin cifras. Las marcas `data-documento`, `data-propuesto` (lo que se le propone al marcarlo), `data-del-pedido` y `data-tope-del-pedido` (lo que se le puede pagar hoy a su pedido entre todos sus documentos, si algo espera) las lee static/js/suma-del-pago.js. Recibe `documento` (`pagos.registrar_pago.Documento`), `casilla`, `monto` (los dos, None en el que no se paga) y `con_montos`.{% endcomment %}
+<tr data-documento="{{ documento.clave }}"{% if documento.por_proponer is not None %} data-propuesto="{{ documento.por_proponer }}"{% endif %}{% if documento.tope_del_pedido is not None %} data-del-pedido="{{ documento.pedido.pk }}" data-tope-del-pedido="{{ documento.tope_del_pedido }}"{% endif %}>
+  <td class="captura__que">{% if casilla %}<label>{{ casilla.tag }} {% endif %}<strong {% if documento.factura %}data-folio{% else %}data-pedido{% endif %}>{{ documento.folio }}</strong>{% if casilla %}</label>{% endif %}</td>
+  {% if documento.factura %}
+    <td data-etiqueta="Fecha" data-fecha>{{ documento.fecha|date:"j M Y" }}</td>
+    <td data-etiqueta="Vence" data-vence>{{ documento.vence|date:"j M Y" }}</td>
+    <td data-etiqueta="Pedido" data-pedido>{% if documento.se_autoriza_en %}<a href="{{ documento.se_autoriza_en }}#facturado-de-mas" data-donde-se-autoriza>{{ documento.pedido.folio }}</a>{% else %}{{ documento.pedido.folio }}{% endif %}</td>
+  {% endif %}
+  <td data-etiqueta="Obra" data-obra>{{ documento.obra.nombre }}</td>
+  {% if con_montos %}<td class="numero celda--monto" data-etiqueta="{% if documento.factura %}Saldo con IVA{% else %}Por facturar con IVA{% endif %}" data-saldo>{% if documento.saldo is not None %}{{ documento.saldo|pesos }}{% endif %}</td>{% endif %}
+  <td class="celda--captura" data-etiqueta="Monto">{% if monto %}<label class="solo-lector" for="{{ monto.id_for_label }}">{{ monto.label }}</label>{{ monto }}{{ monto.errors }}{% endif %}
+    {% if documento.espera %}<span class="tenue" data-espera-autorizacion>{% if not documento.se_paga and not documento.lo_detiene_su_pedido %}Espera autorización{% elif documento.en_espera is not None %}{{ documento.en_espera|pesos }} espera autorización{% else %}Parte espera autorización{% endif %}</span>{% endif %}
+    {% if documento.lo_detiene_su_pedido %}<span class="tenue" data-lo-detiene-su-pedido>Su pedido tiene facturado de más por autorizar{% if documento.se_paga and documento.tope_del_pedido is not None %}: hoy se le pueden pagar {{ documento.tope_del_pedido|pesos }}{% endif %}</span>{% endif %}
+  </td>
+</tr>

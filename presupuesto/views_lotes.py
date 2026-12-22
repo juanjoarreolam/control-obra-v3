@@ -69,7 +69,7 @@ def lote(request, pk):
 
 
 def _ajustar_viviendas(request, elegido: Lote) -> None:
-    """Una excepción de las viviendas del lote (o la orientación de un lote horizontal)."""
+    """Una excepción de las viviendas del lote (o la orientación de un lote sin niveles)."""
     datos = request.POST
     try:
         if "quitar_vivienda" in datos:
@@ -115,7 +115,7 @@ class _FilaDeViviendas:
 
 def viviendas_del_prototipo(request, pk):
     """Las viviendas de cada nivel del prototipo, replicadas en sus lotes vigentes, con las de
-    cada lote. Sin niveles (horizontal), cada lote es una vivienda: no hay nada que capturar
+    cada lote. Sin niveles, cada lote es una vivienda: no hay nada que capturar
     aquí. Un presupuesto sin lotes no tiene viviendas."""
     elegido = get_object_or_404(
         Presupuesto.objects.select_related("obra"),
@@ -127,7 +127,7 @@ def viviendas_del_prototipo(request, pk):
     edita = LOTES.exigir(request.user, obra, envia=request.method == "POST")
     prototipo = viviendas.prototipo(elegido)
     capturado = {n.etiqueta: ", ".join(n.orientaciones) for n in prototipo.niveles}
-    if request.method == "POST" and not prototipo.horizontal:
+    if request.method == "POST" and not prototipo.sin_niveles:
         capturado = {e: enviados.texto(request.POST.get(f"en-{e}")) for e in capturado}
         if _guardar_el_prototipo(request, elegido, capturado):
             return redirect("presupuesto:viviendas", pk=elegido.pk)

@@ -19,7 +19,9 @@
     lectura_para_guardar(presupuesto, con_el_arbol=False) -> Lectura: bloquea el presupuesto y
                                           lee sus partidas una vez, para que quién manda,
                                           `etiquetar`, `nombrar` y, con el árbol, `elegir` la
-                                          compartan
+                                          compartan; la pantalla también la usa para leer, con el
+                                          candado, los niveles de un prototipo antes de quitar,
+                                          juntar, elegir de una vez o cambiar conceptos
     nivel_propuesto(nombre)               -> el nivel del edificio que dice un nombre de Opus
     Lectura(presupuesto, con_el_arbol=True) -> lo que la pantalla lee una vez por petición y
                                           comparte entre `pendientes`, `rama` y sus etiquetas
@@ -184,7 +186,8 @@ posición.
 Control de obra decide si deja así la pendiente o la quita.
 
 **Etiqueta de ubicación** (ADR 0011). El nivel del edificio o el área de urbanización de la
-partida: solo agrupa y reporta, no es donde se captura. Al elegir, la app la propone
+partida: agrupa y reporta, no es donde se captura; en un prototipo, además, sus niveles dicen qué
+viviendas cuentan (`presupuesto.viviendas`). Al elegir, la app la propone
 (`Opcion.propuesta`): en un prototipo, el nivel que dice el nombre de Opus (PB, N1…N9; sin
 pista, ninguna: todo el edificio); sin lotes, el nombre de su lugar (el agrupador del que
 cuelga), en texto libre. Control de obra la confirma o la corrige al elegir y la cambia después
@@ -699,7 +702,9 @@ class Lectura:
     Al guardar en la rama modelo (`lectura_para_guardar`) la comparten quién manda, `etiquetar`,
     `nombrar` y, si se marcó algo, `elegir`. Sin nada que elegir, `con_el_arbol=False`: las
     partidas se leen con su lugar en la vigente (`vigente.partidas_y_retiradas`) y no se arma el
-    árbol, así que no sirve para la rama, los pendientes ni `elegir`.
+    árbol, así que no sirve para la rama, los pendientes ni `elegir`. La pantalla también la usa
+    así para leer, con el candado, los niveles de un prototipo antes de `quitar`, `juntar`,
+    `elegir_los_conceptos_sin_partida` o `cambiar_conceptos`, que no la reciben: leen lo suyo.
 
     No se guarda entre peticiones: al publicar o al elegir quedaría vieja. Quien no la recibe
     pregunta por su cuenta."""
@@ -1044,8 +1049,8 @@ def _ligar(partidas: list[tuple[PartidaDeControl, list[Nodo]]]) -> None:
 @dataclass
 class ConceptosCambiados(LoQueNoSeReplico):
     """Lo que dejó `cambiar_conceptos`: la partida primero y luego sus réplicas, las que siguen y
-    las nuevas, con sus conceptos nuevos, y lo que no se replicó (en `sin_casar`, cada lote donde
-    no casa ninguno: el de la réplica que se quitó y el que no tenía)."""
+    las nuevas, con sus conceptos nuevos, y lo que no se replicó (en `sin_casar`, cada lote
+    vigente donde no casa ninguno: el de la réplica que se quitó y el que no tenía)."""
 
     cambiadas: list[PartidaDeControl] = field(default_factory=list)
 
@@ -1060,12 +1065,12 @@ def cambiar_conceptos(
 
     Sus réplicas, con la clave del lote que vuelve, se recalculan por la posición de sus conceptos
     nuevos: cada una lleva los que casan en su lote, y la que se queda sin ninguno se quita. Si es
-    la de la rama modelo
-    (`RamaModelo.de_la_rama`), cada lote vigente sin réplica donde ahora casa alguno recibe la
-    suya, como al juntar; una juntada a mano en otro lote o que una versión sacó de la rama modelo
-    sigue sin réplicas nuevas, y esto no vuelve rama modelo a ningún lote. Todo lote donde no casa
-    ninguno va a `sin_casar`, tuviera réplica o no. Uno que casa pero en ese lote ya es de otra
-    partida no va en la réplica: se avisa en `ya_ocupados`.
+    la de la rama modelo (`RamaModelo.de_la_rama`), cada lote vigente sin réplica donde ahora casa
+    alguno recibe la suya, como al juntar; una juntada a mano en otro lote o que una versión sacó de
+    la rama modelo sigue sin réplicas nuevas, y esto no vuelve rama modelo a ningún lote. Todo lote
+    vigente donde no casa ninguno va a `sin_casar`, tuviera réplica o no; uno retirado pierde la
+    suya sin anotarse. Uno que casa pero en ese lote ya es de otra partida no va en la réplica: se
+    avisa en `ya_ocupados`.
 
     Todo o nada: `EleccionRechazada` con el porqué de cada rechazo, también si ella o una réplica
     tiene algo cargado (lo que impide quitarla, `usos`), diciendo qué tiene, si es una réplica
@@ -1120,7 +1125,9 @@ def cambiar_conceptos(
             ligadas.append((replica, destinos))
         else:
             quitadas.append(replica)
-            resultado.sin_casar.append((replica.lote, partida))
+            # En un lote retirado no hay dónde elegirla a mano.
+            if replica.lote.renglon_id in contexto.lotes:
+                resultado.sin_casar.append((replica.lote, partida))
     # `_borrar`: si se va la clave del lote que vuelve, la toma esta partida y la llevan las demás.
     _borrar(la_rama, quitadas)
     partida.refresh_from_db(fields=["modelo"])
@@ -1227,8 +1234,11 @@ def _con_sus_replicas(
 def lectura_para_guardar(presupuesto: Presupuesto, *, con_el_arbol: bool = False) -> Lectura:
     """Bloquea el presupuesto, como cada orden que guarda partidas, y después lee sus partidas una
     vez (`Lectura`, del presupuesto ya bloqueado), para que quién manda, `etiquetar`, `nombrar`,
-    quien avisa lo que guardaron y, con `con_el_arbol`, `elegir` la compartan. Va dentro de la
-    transacción de esas órdenes; si no, el candado se suelta al volver."""
+    quien avisa lo que guardaron y, con `con_el_arbol`, `elegir` la compartan. La pantalla también
+    la usa para leer, con el candado, los niveles de un prototipo antes de `quitar`, `juntar`,
+    `elegir_los_conceptos_sin_partida` o `cambiar_conceptos`, que no la reciben, y avisar cuántas
+    viviendas dejan de contar. Va dentro de la transacción de esas órdenes; si no, el candado se
+    suelta al volver."""
     bloqueado = Presupuesto.objects.select_for_update(of=("self",)).get(pk=presupuesto.pk)
     return Lectura(bloqueado, con_el_arbol=con_el_arbol)
 
@@ -1245,7 +1255,8 @@ def etiquetar(
     `lectura_para_guardar`, si quien guarda la comparte; de ella salen quién manda y las réplicas,
     y sus partidas son las que cambian. Sin ella, se leen aquí.
 
-    Solo reagrupa: no mueve capturas ni cargos, así que se permite con avance capturado. Todo o
+    No mueve capturas ni cargos (sí los niveles del prototipo y, con ellos, qué viviendas cuentan:
+    `viviendas.al_cambiar_los_niveles`), así que se permite con avance capturado. Todo o
     nada: `EtiquetaRechazada` si alguna es réplica (se cambia en la rama modelo), es de otro
     presupuesto o no es un nivel del edificio en un prototipo.
     """

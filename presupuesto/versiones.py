@@ -50,7 +50,7 @@ class Nodo:
     cantidad: Decimal
     precio_unitario: Decimal
     total: Decimal
-    nuevo: bool  # No venía en la versión anterior: pendiente para control de obra.
+    nuevo: bool  # No venía en la versión anterior.
     recurso_id: int | None = None  # El `RecursoId` de Opus de un concepto (su explosión).
 
     @property
@@ -357,7 +357,7 @@ class Arbol:
             and not (n.es_concepto and n.padre_id == agrupadores[n.renglon_id])
         ]
 
-    def pendientes(self) -> list[Nodo]:
+    def nuevos(self) -> list[Nodo]:
         """Lo que no venía en la versión anterior (en la versión base, nada)."""
         return [n for n in self._nodos if n.nuevo]
 
@@ -893,7 +893,7 @@ def renglones_alrededor(version: Version, tramos: Iterable[Tramo]):
     return RenglonDeVersion.objects.filter(se_enciman, version=version).values("renglon")
 
 
-def pendientes_en(version: Version):
+def nuevos_en(version: Version):
     """Los renglones que no venían en la versión anterior, en orden."""
     return RenglonDeVersion.objects.filter(version=version, nuevo=True).order_by("orden")
 
@@ -912,12 +912,12 @@ class CambiosDeVersion:
     """Lo que una versión cambió respecto de la anterior, en número de renglones."""
 
     version: Version  # Con quien la publicó.
-    pendientes: int  # Los que no venían en la anterior (`pendientes_en`).
+    nuevos: int  # Los que no venían en la anterior (`nuevos_en`).
     retirados: int  # Los de la anterior que ella ya no trae (`retirados_en`); 0 en la base.
 
 
 def cambios_por_version(presupuesto) -> list[CambiosDeVersion]:
-    """Las cuentas de `pendientes_en` y `retirados_en` de cada versión del presupuesto (o su pk),
+    """Las cuentas de `nuevos_en` y `retirados_en` de cada versión del presupuesto (o su pk),
     de la más reciente a la base, en una consulta: no crecen con las versiones.
 
     Los retirados salen de cuántos renglones trae cada una: los de la anterior menos los que
@@ -936,7 +936,7 @@ def cambios_por_version(presupuesto) -> list[CambiosDeVersion]:
     return [
         CambiosDeVersion(
             version=v,
-            pendientes=v.cuantos_nuevos,
+            nuevos=v.cuantos_nuevos,
             retirados=(
                 renglones[v.numero - 1] - (v.cuantos_renglones - v.cuantos_nuevos)
                 if v.numero - 1 in renglones

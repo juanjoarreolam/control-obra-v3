@@ -18,6 +18,8 @@
     quitar_saldos(contrato, retenciones=())  # sin sus saldos a la fecha de alta ni lo retenido
                                              # a esa fecha de sus `retenciones`, para pintarlo a
                                              # quien no ve costos
+    falta_el_anticipo_original(contrato, con_montos) -> str  # el aviso de un contrato que ya iba y
+                                             # no lo tiene capturado; vacío si no aplica
     modificaciones(cambio, con_montos, plan=None) -> [str]   # qué cambia, en palabras
 
     estimacion(pk) -> EstimacionDeSubcontrato       # la de la ruta, con su contrato (404 si no)
@@ -50,7 +52,7 @@ from cuentas.permisos import puede
 from cuentas.pesos import pesos
 from obras.familias import Con, Familia
 from presupuesto import vigente
-from subcontratos import contratos, pagos
+from subcontratos import caratula, contratos, pagos
 from subcontratos.models import (
     CambioAlContrato,
     ContratoConContratista,
@@ -129,6 +131,26 @@ def quitar_saldos(contrato: ContratoConContratista, retenciones=()) -> None:
     contrato.ya_estimado = contrato.anticipo_por_amortizar = None
     for retencion in retenciones:
         retencion.retenido_al_alta = None
+
+
+def falta_el_anticipo_original(contrato: ContratoConContratista, *, con_montos: bool) -> str:
+    """El aviso de que un contrato que ya iba trae saldo del anticipo por amortizar
+    (`caratula.por_amortizar_del_alta`) y ningún anticipo con fecha hasta el día de su alta: el %
+    que se amortiza sale de los anticipos capturados, así que sin el original las estimaciones no
+    descuentan ese saldo. Solo avisa: no impide enviar ni autorizar. Vacío si no aplica. Se
+    pregunta antes de `quitar_saldos`."""
+    hay = caratula.por_amortizar_del_alta(contrato)
+    if not hay or pagos.tiene_anticipos_de_antes_del_alta(contrato):
+        return ""
+    if not con_montos:
+        return (
+            "Falta el anticipo original: sin él, las estimaciones no descuentan el anticipo por "
+            "amortizar."
+        )
+    return (
+        f"Falta el anticipo original: hay {pesos(hay)} por amortizar y ningún anticipo con fecha "
+        "hasta el alta. Sin él, las estimaciones no lo descuentan."
+    )
 
 
 def estimacion(pk) -> EstimacionDeSubcontrato:

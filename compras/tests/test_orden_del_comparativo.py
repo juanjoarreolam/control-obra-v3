@@ -71,7 +71,7 @@ def _comparativo(client, usuario, insumo) -> str:
 
 
 def _en_el_comparativo(tabla: str) -> list[str]:
-    return [texto(elemento(o, "[data-oferta-de]")) for o in elementos(tabla, "[data-oferta]")]
+    return [texto(elemento(o, "[data-proveedor]")) for o in elementos(tabla, "[data-oferta]")]
 
 
 def _antes_del_punto(ofertas: str) -> list[str]:
@@ -105,7 +105,7 @@ def test_la_elegida_a_mano_sale_en_su_lugar_por_nombre_y_marcada(client, g):
 
     assert _en_el_comparativo(tabla) == POR_NOMBRE
     segunda = elementos(tabla, "[data-oferta]")[1]
-    assert texto(elemento(segunda, "[data-oferta-de]")) == "Ángel Cementos"
+    assert texto(elemento(segunda, "[data-proveedor]")) == "Ángel Cementos"
     assert "Elegido" in texto(segunda)
     # Control: elegir no mueve el orden de quien ve costos.
     assert _en_el_comparativo(_comparativo(client, g.compras, g.cemento)) == POR_PRECIO

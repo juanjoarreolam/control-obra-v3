@@ -17,15 +17,18 @@ from cuentas.models import Contratista
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from presupuesto import lotificacion, partidas, vigente
 from presupuesto.models import Insumo, PartidaDeControl
+from presupuesto.tests import opus_sintetico
 from presupuesto.tests.utiles import (
     CONTRALIGAS,
     CT2_25X35,
+    archivo_sintetico,
     concepto_de_la_cimentacion,
     modificado_en_opus,
     muros_del_edificio_1_al_2,
     muros_dentro_de_la_cimentacion,
     prototipo_de_cimentacion_y_losas,
     publicar_sintetico,
+    recursos_con,
     renglon_de_opus,
 )
 from tests.muro_partido import muro_partido
@@ -72,9 +75,9 @@ class Almacen:
         )
 
 
-def obra_con_almacen(nombre: str = "Bosques Arboleda") -> Almacen:
+def obra_con_almacen(nombre: str = "Bosques Arboleda", contenido: bytes | None = None) -> Almacen:
     obra = crear_obra(nombre)
-    presupuesto = publicar_sintetico(obra, nivel_de_lotificacion=2).presupuesto
+    presupuesto = publicar_sintetico(obra, contenido, nivel_de_lotificacion=2).presupuesto
     control = crear_usuario(f"control-{obra.pk}")
     asignar(control, "control-de-obra", obra)
     partidas.elegir(control, presupuesto, [renglon_de_opus(presupuesto, i) for i in (21, 23)])
@@ -177,7 +180,7 @@ def test_fuera_de_explosion_no_cuenta_lo_de_una_partida_anidada(g, cuadrilla):
         g.almacenista, cemento, g.cimentacion(1), D("61.20204"), recibe=cuadrilla
     )
     rebasa = salidas.registrar(
-        g.almacenista, cemento, g.cimentacion(1), D("0.00001"), recibe=cuadrilla
+        g.almacenista, cemento, g.cimentacion(1), D("0.0001"), recibe=cuadrilla
     )
     muros = salidas.registrar(g.almacenista, cemento, g.muros(1), D("4"), recibe=cuadrilla)
 
@@ -577,14 +580,19 @@ def test_dos_medias_bolsas_vacian_la_bolsa_que_entro(g, cuadrilla):
 
 @pytest.mark.parametrize(
     ("existencia", "bolsas", "guarda", "fuera"),
-    [("4", "6", "4", False), ("5", "6.0003", "4.0002000002", True)],
-    ids=["se-lleva-la-existencia", "control-rebasa"],
+    [
+        ("4", "6", "4", False),
+        ("4.00003", "6.00009", "4.00003", False),
+        ("5", "6.0003", "4.0002000002", True),
+    ],
+    ids=["se-lleva-la-existencia", "lo-escrito-rebasa-y-lo-que-sale-no", "control-rebasa"],
 )
 def test_fuera_de_explosion_se_decide_con_lo_que_de_verdad_sale(
     g, cuadrilla, existencia, bolsas, guarda, fuera
 ):
     """6 bolsa son 4.0000000002 bulto; con 4 de existencia salen los 4 de la explosión de
-    Muros. Control: con 5, 6.0003 bolsa (4.0002000002) sí la rebasan."""
+    Muros. Con 4.00003, 6.00009 bolsa (4.0000600002) pasarían el tope del resto, pero salen los
+    4.00003. Control: con 5, 6.0003 bolsa (4.0002000002) sí la rebasan."""
     cemento, bolsa = _cemento_en(g, "bolsa", "0.6666666667", existencia)
 
     salida = salidas.registrar(
@@ -592,6 +600,211 @@ def test_fuera_de_explosion_se_decide_con_lo_que_de_verdad_sale(
     )
 
     assert (salida.cantidad_en_opus, salida.fuera_de_explosion) == (D(guarda), fuera)
+
+
+def _con_piso_en_la_explosion() -> bytes:
+    """El sintético con piso cerámico en M2, a 80, en lugar del cemento: Muros lleva 10 M2 (12.5 ×
+    0.02 × 40), y los importes no cambian."""
+    en_piso = {101: {601: "12.5", 702: "1.25"}}
+    componentes = [
+        c | {"Cantidad": D(en_piso[c["RecursoId"]][c["MatrizDeRecursosId"]])}
+        if c["RecursoId"] in en_piso
+        else c
+        for c in opus_sintetico.componentes()
+    ]
+    recursos = recursos_con(
+        "MAT-CEM",
+        Clave="MAT-PIS",
+        Descripcion="Piso cerámico",
+        UnidadMedida="M2",
+        CostoUnitario=D("80"),
+    )
+    return archivo_sintetico(recursos=recursos, componentes=componentes)
+
+
+def _piso_de_la_explosion(existencia: str, factor: str = "0.1666666667"):
+    """La obra con 10 M2 de piso en la explosión de Muros de cada edificio y `existencia` M2 en el
+    almacén, el piso y su PZA de `factor` M2 (6 piezas por M2)."""
+    g = obra_con_almacen(contenido=_con_piso_en_la_explosion())
+    piso = g.entra("MAT-PIS", existencia)
+    assert salidas.explotado(g.muros(1), piso) == D("10")
+    return g, piso, unidades.definir(g.almacenista, piso, "PZA", D(factor))
+
+
+@pytest.mark.parametrize(
+    ("envios", "fuera"),
+    [
+        (["60"], [False]),
+        (["61"], [True]),
+        (["30", "30"], [False] * 2),
+        (["30", "31"], [False, True]),
+    ],
+)
+def test_sacar_justo_lo_de_la_explosion_en_piezas_no_queda_fuera_de_explosion(
+    cuadrilla, envios, fuera
+):
+    """La explosión trae 10 M2 y hay 20: 60 PZA de «1 M2 = 6 PZA» son 10.000000002 M2, y lo que
+    pasa es solo el resto de convertir, de una vez o en partes. Control: 61 PZA sí la rebasan."""
+    g, piso, pza = _piso_de_la_explosion("20")
+
+    hechas = [
+        salidas.registrar(g.almacenista, piso, g.muros(1), D(c), unidad=pza, recibe=cuadrilla)
+        for c in envios
+    ]
+
+    assert [s.fuera_de_explosion for s in hechas] == fuera
+
+
+@pytest.mark.parametrize(
+    ("factor", "en_piezas", "en_m2", "fuera"),
+    [
+        ("0.1666666667", "30", "5", False),
+        ("0.1666666667", "54", "1", False),
+        ("0.0416666667", "120", "5", False),
+        ("0.1666666667", "30", "5.0001", True),
+    ],
+    ids=["30-y-5", "54-y-1", "de-24-por-m2", "control-rebasa"],
+)
+def test_sacar_justo_lo_de_la_explosion_en_piezas_y_en_m2_no_queda_fuera_de_explosion(
+    cuadrilla, factor, en_piezas, en_m2, fuera
+):
+    """30 PZA (5.000000001 M2) y 5 M2 pasan de los 10 M2 solo por el resto de convertir las piezas,
+    vayan primero (Edificio 1) o al último (Edificio 2). Control: con 5.0001 M2 sí los rebasan."""
+    g, piso, pza = _piso_de_la_explosion("40", factor)
+
+    def sale(partida, cantidad, unidad=None):
+        return salidas.registrar(
+            g.almacenista, piso, partida, D(cantidad), unidad=unidad, recibe=cuadrilla
+        ).fuera_de_explosion
+
+    assert [sale(g.muros(1), en_piezas, pza), sale(g.muros(1), en_m2)] == [False, fuera]
+    assert [sale(g.muros(2), en_m2), sale(g.muros(2), en_piezas, pza)] == [False, fuera]
+
+
+def test_el_envio_tampoco_cuenta_el_resto_de_lo_que_ya_salio_en_piezas(cuadrilla):
+    """Ya salieron 30 PZA a cada edificio: el envío en M2 completa los 10 del 1 con 5 y, control,
+    rebasa los del 2 con 5.0001."""
+    g, piso, pza = _piso_de_la_explosion("40")
+    for edificio in (1, 2):
+        salidas.registrar(
+            g.almacenista, piso, g.muros(edificio), D("30"), unidad=pza, recibe=cuadrilla
+        )
+
+    hechas = salidas.registrar_envio(
+        g.almacenista, piso, {g.muros(1): D("5"), g.muros(2): D("5.0001")}, recibe=cuadrilla
+    )
+
+    assert [s.fuera_de_explosion for s in hechas] == [False, True]
+
+
+@pytest.mark.parametrize(
+    ("en_m2", "fuera"), [("9.999999", False), ("10.005", True)], ids=["justo", "rebasa"]
+)
+def test_lo_que_salio_en_una_unidad_chica_no_agranda_lo_que_se_perdona(cuadrilla, en_m2, fuera):
+    """1 mm2 (0.000001 M2) ya salido no perdona los 0.005 M2 que después rebasan: el tope es fijo,
+    0.00005 M2."""
+    g, piso, _ = _piso_de_la_explosion("20")
+    mm2 = unidades.definir(g.almacenista, piso, "mm2", D("0.000001"))
+    salidas.registrar(g.almacenista, piso, g.muros(1), D("1"), unidad=mm2, recibe=cuadrilla)
+
+    salida = salidas.registrar(g.almacenista, piso, g.muros(1), D(en_m2), recibe=cuadrilla)
+
+    assert salida.fuera_de_explosion is fuera
+
+
+# «Fuera de explosión» solo si se pasa por más de 0.00005 en la unidad de Opus
+
+
+def directo_al_frente(g: Almacen, insumo, partida, cantidad: str, unidad) -> None:
+    """Llega `cantidad` del insumo, en `unidad`, directo al frente de `partida`."""
+    libro.registrar_entrega_directa(
+        insumo,
+        Cantidad.en(D(cantidad), unidad),
+        costo_unitario=D("80"),
+        partida=partida,
+        lote=partida.lote,
+        origen=g.obra,
+        quien=g.almacenista,
+    )
+
+
+@pytest.mark.parametrize(
+    ("salen", "cargado", "fuera"),
+    [("2", "4.0000000016", False), ("2.0001", "4.0001000016", True)],
+    ids=["justo", "control-rebasa"],
+)
+def test_lo_que_llego_directo_al_frente_en_piezas_no_marca_la_salida_que_completa_la_explosion(
+    g, cuadrilla, salen, cargado, fuera
+):
+    """Muros explota 4 bulto: 48 PZA de «1 bulto = 24 PZA» directo al frente (2.0000000016 bulto) y
+    luego 2 bulto son lo justo. Control: con 2.0001 bulto sí la rebasan."""
+    cemento, pza = _cemento_en(g, "PZA", "0.0416666667")
+    directo_al_frente(g, cemento, g.muros(1), "48", pza)
+
+    salida = salidas.registrar(g.almacenista, cemento, g.muros(1), D(salen), recibe=cuadrilla)
+
+    assert libro.cargado([g.muros(1)]) == {(g.muros(1).pk, cemento.pk): D(cargado)}
+    assert salida.fuera_de_explosion is fuera
+
+
+@pytest.mark.parametrize(
+    ("factor", "piezas"),
+    [("0.1666666667", "30"), ("0.0416666667", "120")],
+    ids=["de-6-por-m2", "de-24-por-m2"],
+)
+def test_5_m2_directos_al_frente_en_piezas_y_5_m2_que_salen_son_los_10_de_la_explosion(
+    cuadrilla, factor, piezas
+):
+    """Control: en el Edificio 2, con 5.0001 M2 sí los rebasan."""
+    g, piso, pza = _piso_de_la_explosion("40", factor)
+    for edificio in (1, 2):
+        directo_al_frente(g, piso, g.muros(edificio), piezas, pza)
+
+    justo = salidas.registrar(g.almacenista, piso, g.muros(1), D("5"), recibe=cuadrilla)
+    rebasa = salidas.registrar(g.almacenista, piso, g.muros(2), D("5.0001"), recibe=cuadrilla)
+
+    assert (justo.fuera_de_explosion, rebasa.fuera_de_explosion) == (False, True)
+
+
+@pytest.mark.parametrize(
+    ("sale", "fuera"), [("10.00005", False), ("10.0000500001", True), ("10.0001", True)]
+)
+def test_se_marca_lo_que_pasa_de_la_explosion_por_mas_de_0_00005(cuadrilla, sale, fuera):
+    g, piso, _ = _piso_de_la_explosion("20")
+
+    salida = salidas.registrar(g.almacenista, piso, g.muros(1), D(sale), recibe=cuadrilla)
+
+    assert (salida.cantidad_en_opus, salida.fuera_de_explosion) == (D(sale), fuera)
+
+
+def test_lo_que_pasa_de_la_explosion_se_mide_en_lo_cargado_y_no_en_cada_salida(cuadrilla):
+    """Con los 10 M2 ya cargados, 0.00004 M2 no se marcan; otros 0.00004 suman 0.00008 de más."""
+    g, piso, _ = _piso_de_la_explosion("20")
+
+    hechas = [
+        salidas.registrar(g.almacenista, piso, g.muros(1), D(c), recibe=cuadrilla)
+        for c in ("10", "0.00004", "0.00004")
+    ]
+
+    assert [s.fuera_de_explosion for s in hechas] == [False, False, True]
+
+
+def test_lo_que_no_esta_en_la_explosion_se_marca_aunque_salgan_0_00004(g, cuadrilla):
+    """Los clavos no están en la explosión de Muros: se marcan, en una salida y en un envío.
+    Control: 0.00004 bulto de más de cemento, que sí está, no."""
+    clavos = _insumo(g.obra, "MAT-CLA", "kg")
+    libro.registrar_entrada(
+        clavos, Cantidad(D("5")), costo_unitario=D("40"), origen=g.obra, quien=g.almacenista
+    )
+    cemento = g.entra("MAT-CEM", "10")
+
+    una = salidas.registrar(g.almacenista, clavos, g.muros(1), D("0.00004"), recibe=cuadrilla)
+    (del_envio,) = salidas.registrar_envio(
+        g.almacenista, clavos, {g.muros(2): D("0.00004")}, recibe=cuadrilla
+    )
+    si_esta = salidas.registrar(g.almacenista, cemento, g.muros(1), D("4.00004"), recibe=cuadrilla)
+
+    assert [s.fuera_de_explosion for s in (una, del_envio, si_esta)] == [True, True, False]
 
 
 @pytest.mark.parametrize("piezas", ["61", "60.0003", "60.0001"])
@@ -797,22 +1010,34 @@ def test_el_envio_lee_como_cero_la_existencia_que_es_un_resto_de_redondeo(g, cua
 
 
 @pytest.mark.parametrize(
-    ("existencia", "a_muros", "fuera"),
-    [("6", "3.9999999999", False), ("7", "4.0000000002", True)],
-    ids=["la-ultima-se-lleva-lo-que-queda", "control-rebasa"],
+    ("existencia", "bolsas", "a_muros", "fuera"),
+    [
+        ("6", "6", "3.9999999999", False),
+        ("6.00003", "6.00009", "4.0000299999", False),
+        ("7", "6", "4.0000000002", False),
+        ("7", "6.0003", "4.0002000002", True),
+    ],
+    ids=[
+        "la-ultima-se-lleva-lo-que-queda",
+        "lo-escrito-rebasa-y-lo-que-sale-no",
+        "solo-el-resto-de-convertir",
+        "control-rebasa",
+    ],
 )
 def test_en_el_envio_fuera_de_explosion_se_decide_con_lo_que_de_verdad_sale(
-    g, cuadrilla, existencia, a_muros, fuera
+    g, cuadrilla, existencia, bolsas, a_muros, fuera
 ):
     """3 bolsa a Cimentación y 6 a Muros del Edificio 1, en ese orden: 2.0000000001 y
     4.0000000002 bulto. Con 6 de existencia, Muros, la última, se lleva lo que queda, que no
-    rebasa sus 4 de explosión. Control: con 7, salen los 4.0000000002 y la rebasan."""
+    rebasa sus 4 de explosión; con 6.00003 y 6.00009 bolsa (4.0000600002), tampoco: se lleva
+    4.0000299999. Con 7 salen los 4.0000000002, que la pasan solo por el resto de convertir.
+    Control: con 7, 6.0003 bolsa (4.0002000002) sí la rebasan."""
     cemento, bolsa = _cemento_en(g, "bolsa", "0.6666666667", existencia)
 
     a_cimentacion, a_muros_1 = salidas.registrar_envio(
         g.almacenista,
         cemento,
-        {g.cimentacion(1): D("3"), g.muros(1): D("6")},
+        {g.cimentacion(1): D("3"), g.muros(1): D(bolsas)},
         recibe=cuadrilla,
         unidad=bolsa,
     )

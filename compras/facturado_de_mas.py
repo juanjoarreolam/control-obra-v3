@@ -1,6 +1,6 @@
 """Lo facturado de más de un pedido: lo que sus facturas cobran por encima de lo pedido, cuando lo
-facturado rebasa el umbral de autorización de su obra. Lo pedido se paga como siempre; lo facturado
-de más espera a quien autoriza pedidos en esa obra.
+facturado rebasa el umbral de autorización de su obra. Lo que pasa de lo pedido no se paga: espera a
+quien autoriza pedidos en esa obra.
 
     por_autorizar(pedido) -> PorPagar | None       # la lectura, si algo espera hoy; None si nada
     autores(pedido, lectura) -> set[int]           # quienes no lo autorizan, salvo dirección
@@ -17,14 +17,17 @@ Las facturas se ordenan como se les aplica lo pagado (fecha de emisión, subida 
 llena con las más antiguas, con su consumo neto (sin lo que les consumen los egresos que las
 acreditan, repartido como lo que cobran), y la parte de más de cada una es lo que de su consumo
 neto cae fuera de lo pedido, a lo más lo que cobra. Espera, de cada una, lo que pase de lo que ya
-se le autorizó (`Comprobante.de_mas_autorizado`); en total, a lo más lo por pagar. Si eso suma
-`cuadre.UN_PESO` o menos, no espera nada; si pasa, espera completo. Lo facturado se compara con su
-IVA real y solo con lo de ese pedido: no se suman los pedidos recientes al proveedor (ADR 0036).
+se le autorizó y sigue valiendo (`Comprobante.de_mas_autorizado`); en total, a lo más lo por pagar.
+Si eso suma `cuadre.UN_PESO` o menos, no espera nada; si pasa, espera completo. Lo facturado se
+compara con su IVA real y solo con lo de ese pedido: no se suman los pedidos recientes al proveedor
+(ADR 0036).
 
 Es una lectura: se recalcula si cambia el umbral, se liga o desliga una factura, llega un egreso,
 se cierra con faltante o se devuelve al proveedor. Lo que se le debe al proveedor no cambia (lo por
-pagar, el saldo y lo a favor se ven completos); lo que se puede pagar ya (`PorPagar.pagable`) sí:
-es el tope de un pago y lo que se propone. Lo programado no se toca y lo pagado no se reclama.
+pagar, el saldo y lo a favor se ven completos); lo que se puede pagar ya sí, y son los dos topes de
+un pago (`compras.pagos`, ADR 0029): de cada factura, su saldo menos lo que de ella espera
+(`Documento.pagable`), y de todo el pedido, su saldo menos lo que espera (`PorPagar.pagable`).
+Eso es también lo que se propone. Lo programado no se toca y lo pagado no se reclama.
 
 **Autorizar** lo hace quien tiene «Autorizar pedidos sobre el umbral de la obra» en la obra, salvo
 quien creó el pedido y quien ligó cualquiera de sus facturas ligadas, cuente o no (no solo las que
@@ -32,10 +35,16 @@ esperan: una factura de fecha anterior deja marcada a otra, y la que sustituye a
 sola, a nombre de quien la subió, en lugar de la que alguien ligó, aunque solo si con ella nada
 esperaría: `compras.facturas`); dirección siempre puede. Cuando ligar deja algo en espera, se les
 avisa a quienes lo autorizan (`quienes_autorizan`), no a todos los que tienen el permiso. Guarda
-en cada factura que cuenta su parte de más completa de ese momento, quién y cuándo: si después baja
-lo pedido o llega otra factura, lo nuevo vuelve a esperar. Desligar la factura (también al cancelar
-su pedido) lo borra, y una sustituta no lo hereda. No hay rechazo ni motivo: lo no autorizado no se
-paga, y la salida es desligar la factura. El formulario lleva la huella de lo que se vio esperar,
+en cada factura que cuenta su parte de más completa de ese momento, quién, cuándo y con qué facturas
+(`de_mas_autorizado_con`: las que contaban): si después baja lo pedido o llega otra factura, lo
+nuevo vuelve a esperar. **Lo autorizado se acaba si una de esas facturas se va**: si se desliga, el
+SAT la cancela o deja de encontrarla, o la sustituyen, lo que quede de más en el pedido vuelve a
+esperar completo, aunque lo de más esté en otra. Se compara al leer lo por pagar
+(`por_pagar._autorizado`), sin escribir en las demás filas: si la misma factura vuelve a contar, el
+pedido es otra vez el que se autorizó, y lo autorizado de las otras vuelve a valer. Un egreso no lo
+acaba. Desligar la factura (también al cancelar su pedido) borra lo suyo, que no revive al ligarla
+otra vez, y una sustituta no lo hereda. No hay rechazo ni motivo: lo no autorizado no se paga, y la
+salida es desligar la factura. El formulario lleva la huella de lo que se vio esperar,
 con clave y sin cifras legibles (la recibe también quien no ve costos): si al enviar ya es otra, no
 autoriza y pide revisar de nuevo. Queda en el historial de cambios (en el detalle, cada factura que
 esperaba, por su pk, con su folio y su monto: dos facturas pueden traer el mismo folio) y avisa,
@@ -128,9 +137,13 @@ def autorizar(quien, pedido: Pedido, huella_vista: str) -> None:
             "vuelve a autorizar."
         )
     ahora = timezone.now()
+    cuentan = sorted(d.factura.pk for d in lectura.facturas)
     for d in lectura.de_mas:
         Comprobante.objects.filter(pk=d.factura.pk).update(
-            de_mas_autorizado=d.de_mas, de_mas_autorizado_por=quien, de_mas_autorizado_en=ahora
+            de_mas_autorizado=d.de_mas,
+            de_mas_autorizado_por=quien,
+            de_mas_autorizado_en=ahora,
+            de_mas_autorizado_con=cuentan,
         )
     folios = ", ".join(d.factura.folio_mostrado for d in lectura.esperan)
     historial.registrar(

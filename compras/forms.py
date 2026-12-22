@@ -401,6 +401,20 @@ _CAMPO_DE_CANTIDAD = re.compile(r"cantidad-(\d+)")
 _LA_DE_CADA_RENGLON = "cada"
 
 
+class _CantidadDelRenglon(_CantidadConComaDeMiles):
+    """La cantidad de un renglón en «Editar cantidades»: la que ya `tiene` llega de vuelta tal cual
+    y vale, también con más decimales que los de la captura (una propuesta con su cantidad exacta,
+    `compras.propuestas`)."""
+
+    def __init__(self, *, tiene: Decimal | None, **opciones):
+        self._tiene = tiene
+        super().__init__(**opciones)
+
+    def run_validators(self, value):
+        if value != self._tiene:
+            super().run_validators(value)
+
+
 class FormularioDeEdicion(forms.Form):
     """«Editar cantidades» de un insumo de la requisición sin enviar
     (`requisiciones.editar_cantidades`): la cantidad de cada renglón (`cantidad-<pk>`; vacía o en
@@ -458,7 +472,8 @@ class FormularioDeEdicion(forms.Form):
             ]
         for pk in dict.fromkeys([*self._renglones, *self._enviados]):
             # Con la coma de miles, como las celdas de «Agregar por insumo».
-            self.fields[_campo(pk)] = _CantidadConComaDeMiles(
+            self.fields[_campo(pk)] = _CantidadDelRenglon(
+                tiene=self._renglones[pk].cantidad if pk in self._renglones else None,
                 required=False,
                 min_value=0,
                 max_digits=14,

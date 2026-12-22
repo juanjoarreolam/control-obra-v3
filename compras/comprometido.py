@@ -30,9 +30,12 @@ acumulados) y su requisición recalcula su estado; el artículo de la bolsa se p
 unidad. Un resto que es residuo de redondeo (`almacen.unidades`: un solo umbral, relativo a la
 magnitud) no cuenta: lo pedido que cubre lo que falta salvo un residuo deja el origen `PEDIDO`
 (entre dos unidades: `Cantidad.es_residuo_frente_a`), y lo que sigue pedido que es residuo
-queda en cero al regresar. En un renglón de requisición la magnitud es siempre la cantidad del
-renglón, porque el error de convertir se acumula sobre todo él: lo pedido de más o de menos y lo
-que queda por pedir al apartar, y lo que sigue pedido al regresar, se juzgan frente a ella.
+queda en cero al regresar; lo que quedaría por pedir que es residuo tampoco vuelve (se pidieron
+744.0000008333 piezas y llegaron 744: el renglón sigue `PEDIDO`). En un renglón de requisición la
+magnitud es siempre la cantidad del renglón, porque el error de convertir se acumula sobre todo él:
+lo pedido de más o de menos y lo que queda por pedir al apartar, y lo que sigue pedido y lo que
+vuelve al regresar, se juzgan frente a ella. Lo por pedir se pasa a la unidad de la cotización sin
+ese resto (`por_pedir_en`).
 Quien teclea el número redondo en otra unidad (1 500 rollos de 0.6666666667 m para 1 000 m, de
 una vez o en varios pedidos) cubre lo que falta, y regresar esos rollos, juntos o por partes,
 deja el renglón como estaba: todo por pedir y nada pedido. El artículo de la bolsa no convierte:
@@ -342,7 +345,11 @@ class _DeRequisicion(OrigenDelPedido):
         return {"renglon_de_requisicion": self.fila}
 
     def por_pedir_en(self, unidad: Unidad) -> Decimal:
-        return Cantidad(self.por_pedir, self.fila.su_unidad).convertida_a(unidad)
+        """Sin el resto de convertir (`Cantidad.lo_mas_corto_en`), juzgado frente a la cantidad del
+        renglón, como al apartar: es la cifra que guarda el pedido y contra la que se recibe."""
+        return Cantidad(self.por_pedir, self.fila.su_unidad).lo_mas_corto_en(
+            unidad, magnitud=self.fila.cantidad
+        )
 
     def factor_en_el_pedido(self, factor: Decimal) -> Decimal:
         return factor
@@ -483,19 +490,26 @@ def _sin_completar(origen: str) -> ComprometidoRechazado:
 
 def _regresar_renglon(origen: RenglonDeRequisicion, regresa: Cantidad) -> None:
     """`regresa` (en la unidad del renglón de pedido, por acumulados) vuelve a quedar por pedir;
-    lo que sigue pedido que es residuo de convertir entre las dos unidades queda en cero. Un
-    solo umbral, relativo a la cantidad del renglón: lo que sigue pedido se juzga frente a ella
+    lo que sigue pedido que es residuo de convertir entre las dos unidades queda en cero, y si lo
+    que queda por pedir es solo ese residuo, no vuelve: el renglón queda `PEDIDO`. Un solo
+    umbral, relativo a la cantidad del renglón: los dos se juzgan frente a ella
     (3 000 piezas de 0.3333333333 m regresan 999.9999999 de 1 000 m, juntas o por partes)."""
     if origen.estado not in VIVOS:
         raise ValueError(f"«{origen.insumo}» de {origen.requisicion} ya no está vivo.")
     suya = origen.su_unidad
+
+    def es_resto(cantidad: Decimal) -> bool:
+        return Cantidad(cantidad, suya).es_residuo_frente_a(
+            regresa.unidad, magnitud=origen.cantidad
+        )
+
     pedida = origen.cantidad_pedida - regresa.convertida_a(suya)
-    sigue = pedida > 0 and not Cantidad(pedida, suya).es_residuo_frente_a(
-        regresa.unidad, magnitud=origen.cantidad
-    )
-    origen.cantidad_pedida = pedida if sigue else CERO
-    if origen.por_pedir > 0:
-        origen.estado = EstadoDeRenglon.POR_PEDIR
+    if pedida <= 0 or es_resto(pedida):
+        pedida = CERO
+    elif es_resto(origen.cantidad - pedida):
+        pedida = origen.cantidad
+    origen.cantidad_pedida = pedida
+    origen.estado = EstadoDeRenglon.POR_PEDIR if origen.por_pedir > 0 else EstadoDeRenglon.PEDIDO
     origen.save(update_fields=["cantidad_pedida", "estado"])
 
 

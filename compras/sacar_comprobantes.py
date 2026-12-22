@@ -11,14 +11,16 @@ queda en el historial de cambios.
     cual(comprobante) -> str                    # «la factura A1», «el egreso E1»: los mensajes
 
 Qué se saca: una factura por ligar o marcada «no es de pedido»; la ligada se rechaza, y hay que
-desligarla antes desde su pedido. Un egreso o un complemento de pago no se liga. Ninguno sale si
-sacarlo cambia lo facturado de algún pedido (`cuadre.facturado`). Se comprueba en los hechos: se
-lee lo facturado de los pedidos de las facturas ligadas que relacionan él y su cadena de
-sustituciones de egresos (en los dos sentidos) o, de una factura, los egresos que la relacionan y
-sus cadenas; se borra dentro de un savepoint, se vuelve a leer y, si cambió, se deshace y se
-rechaza. Así cuenta también lo que mueve por su cadena: un egreso en dólares que sustituye a otro
-no resta, pero sin él el sustituido vuelve a restar. Y lo que mueve una factura sin ligar: el
-egreso que la relaciona junto con una ligada resta o no de ese pedido según ella esté en la app.
+desligarla antes desde su pedido. La que algún pago nombra tampoco sale, ligada o no: el pago no se
+borra ni se queda sin la factura que nombra (`RenglonDeTransferencia.factura`, spec #172). Un egreso
+o un complemento de pago no se liga. Ninguno sale si sacarlo cambia lo facturado de algún pedido
+(`cuadre.facturado`). Se comprueba en los hechos: se lee lo facturado de los pedidos de las facturas
+ligadas que relacionan él y su cadena de sustituciones de egresos (en los dos sentidos) o, de una
+factura, los egresos que la relacionan y sus cadenas; se borra dentro de un savepoint, se vuelve a
+leer y, si cambió, se deshace y se rechaza. Así cuenta también lo que mueve por su cadena: un egreso
+en dólares que sustituye a otro no resta, pero sin él el sustituido vuelve a restar. Y lo que mueve
+una factura sin ligar: el egreso que la relaciona junto con una ligada resta o no de ese pedido
+según ella esté en la app.
 
 Sacarlo borra su fila con sus conceptos, impuestos, relacionados y documentos pagados, y su XML del
 bucket al confirmarse la transacción (`archivos.borrar`, como `proveedores._sacar_de_la_app`;
@@ -57,6 +59,7 @@ from compras.models import (
     DocumentoPagado,
     Pedido,
     Proveedor,
+    RenglonDeTransferencia,
     SituacionDeLaFactura,
     TipoDeComprobante,
 )
@@ -86,7 +89,8 @@ def sacar(quien, comprobante: Comprobante, motivo: str) -> ComprobanteSacado:
     """Saca `comprobante` de la app (ver arriba), con `motivo`, a nombre de `quien`: queda en
     `ComprobanteSacado` y en el historial de cambios, y su XML se borra del bucket al confirmarse.
     `SacarRechazado`, sin cambiar nada, si el motivo viene vacío o pasa de `TOPE_DEL_MOTIVO`, si
-    es una factura ligada o si sacarlo cambiaría lo facturado de algún pedido. `YaSalio` si ya no
+    es una factura ligada o que algún pago nombra, o si sacarlo cambiaría lo facturado de algún
+    pedido. `YaSalio` si ya no
     está, también si salió mientras se esperaba su candado."""
     motivo = _motivo(motivo)
     tomados = _pedidos_que_relaciona(comprobante.pk)
@@ -98,6 +102,11 @@ def sacar(quien, comprobante: Comprobante, motivo: str) -> ComprobanteSacado:
     es_factura = tomado.tipo == TipoDeComprobante.FACTURA
     if es_factura and tomado.situacion == SituacionDeLaFactura.LIGADA:
         raise SacarRechazado(_ligada(tomado))
+    if RenglonDeTransferencia.objects.filter(factura=tomado).exists():
+        raise SacarRechazado(
+            f"La factura {tomado.folio_mostrado} tiene pagos registrados que la nombran: no sale "
+            "de la app."
+        )
     _borrar_si_no_mueve_lo_facturado(tomado, tomados)
     sacado, _ = ComprobanteSacado.objects.update_or_create(
         uuid=tomado.uuid,

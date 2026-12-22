@@ -297,5 +297,8 @@ def test_la_pagina_de_pagos_de_ca1_lleva_la_miga_a_pagos(client, c, quien):
 def test_quien_registra_sin_ver_costos_abre_los_pagos_de_ca1_sin_la_miga_a_pagos(client, c):
     html = _pantalla(client, c.registra_sin_costos, _pagos_del_pedido(c.ca1))
 
-    assert f'href="{PAGOS}' not in html
+    # Ninguna liga a lo por pagar, con filtros o sin ellos. El enlace a «Registrar pago», que
+    # también cuelga de Pagos, sí sale: ella registra pagos (spec #172, ticket #178).
+    assert not re.search(rf'href="{re.escape(PAGOS)}(\?[^"]*)?"', html)
     assert "CA-1" in texto(elemento(html, "[data-migas]"))  # control: sí lleva sus migas
+    assert elementos(html, "[data-registrar-pago]")

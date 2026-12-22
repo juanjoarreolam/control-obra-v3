@@ -60,11 +60,12 @@
             <tbody>
               {% for o in c.ofertas %}
                 <tr{% if o.elegida %} class="oferta--elegida"{% endif %} data-oferta>
-                  <td class="oferta__proveedor" data-oferta-de>{% if o.elegida %}<strong>{{ o.proveedor }}</strong>{% else %}{{ o.proveedor }}{% endif %}</td>
+                  <td class="oferta__proveedor" data-proveedor>{% if o.elegida %}<strong>{{ o.proveedor }}</strong>{% else %}{{ o.proveedor }}{% endif %}</td>
                   {% if con_montos %}
-                    <td class="numero oferta__precio" data-etiqueta="Precio sin IVA">
+                    <td class="numero oferta__precio" data-etiqueta="Precio sin IVA" data-precio>
                       {% if o.precio is not None %}
                         <span class="oferta__cifra">${{ o.precio|floatformat:"2g" }} / {{ o.unidad }}</span>
+                        {% if o.equivale %}<span class="oferta__linea tenue">{{ o.equivale }}</span>{% endif %}
                         {% if o.unidad != c.unidad %}<span class="oferta__linea tenue">= ${{ o.precio_comparable|floatformat:"2g" }} / {{ c.unidad }}</span>{% endif %}
                       {% endif %}
                     </td>
@@ -72,7 +73,7 @@
                       <td class="numero" data-etiqueta="Contra Opus">{% if o.precio is not None and o.costo_de_opus is not None %}<span class="oferta__cifra">{{ o.diferencia|porcentaje }}</span><span class="oferta__linea tenue">Opus ${{ o.costo_de_opus|floatformat:"2g" }} / {{ o.unidad }}</span>{% endif %}</td>
                     {% endif %}
                     {% if c.cantidad %}
-                      <td class="numero" data-etiqueta="Lo por pedir">{% if o.precio is not None %}<span class="oferta__cifra">${{ o.importe|floatformat:"2g" }}</span><span class="oferta__linea tenue">sin IVA</span>{% endif %}</td>
+                      <td class="numero" data-etiqueta="Lo por pedir" data-importe>{% if o.precio is not None %}<span class="oferta__cifra">${{ o.importe|floatformat:"2g" }}</span><span class="oferta__linea tenue">sin IVA</span>{% endif %}</td>
                     {% endif %}
                   {% endif %}
                   <td class="oferta__condiciones" data-etiqueta="Condiciones">

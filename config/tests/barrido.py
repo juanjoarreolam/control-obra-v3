@@ -111,6 +111,7 @@ GENERALES = {
     "nomina:maistro_nuevo": "los maistros mayores son un catálogo de todas las obras",
     "pagos:lo_por_pagar": _PAGOS,
     "pagos:lo_retenido": _PAGOS,
+    "pagos:registrar_pago": _PAGOS,
     "pagos:reporte": _PAGOS,
     "pagos:reporte_excel": _PAGOS,
     "pagos:gastos_indirectos": _PAGOS,

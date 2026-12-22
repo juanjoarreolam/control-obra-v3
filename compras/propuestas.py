@@ -20,15 +20,21 @@ propuesta no cuenta para la regla de un borrador por usuario y obra, y no tiene 
 descarta con `compras.requisiciones`, como un borrador.
 
 Cada renglón se crea en la unidad por omisión de requisición del insumo en la obra
-(`almacen.unidades.por_omision`; la propuesta no la anota), con la cantidad convertida a los
-decimales de la captura; si así no llega a ellos, en la de Opus. Guarda en `cantidad_propuesta`
-lo que propuso el programa, en unidad de Opus; `necesidades` es lo que pedía el programa al
-generarla, por insumo y partida de control, y `avance`, el avance validado del que partía, por
-partida y lote; se guardan para avisar si el programa cambió sin confundirlo con el avance que se
-capture después. Esa revisión es un punto de extensión (`programa` registra la suya): `revision`
-devuelve `None` si no hay fuente o si la requisición no es una propuesta sin enviar. Dice por
-separado dos motivos, el programa cambió o control de obra cerró el saldo inicial de avance
-después de generarla, y la pantalla dice un aviso por motivo y marca los renglones de los dos.
+(`almacen.unidades.por_omision`; la propuesta no la anota), con la cantidad exacta que se propone
+pasada a los decimales de la captura como al sumar o al editar
+(`requisiciones.a_la_unidad_del_renglon`): al medio hacia arriba, o hacia abajo si solo así cabe en
+el saldo por requisitar de su partida. Si en esa unidad queda en 0, en la de Opus; si tampoco en
+ella hay a esos decimales una cantidad que quepa, la exacta. Guarda en `cantidad_propuesta` lo que
+propuso el programa, en unidad de Opus (lo escrito, si fue hacia abajo:
+`requisiciones.como_se_escribio`), y lo exacto, por insumo y partida de control, en la requisición
+(`Requisicion.propuso`): de ahí parte al pasar a otra unidad. `necesidades` es lo que pedía el
+programa al generarla, por insumo y partida de control, y `avance`, el avance validado del que
+partía, por partida y lote; se guardan para avisar si el programa cambió sin confundirlo con el
+avance que se capture después. Esa revisión es un punto de extensión (`programa` registra la
+suya): `revision` devuelve `None` si no hay fuente o si la requisición no es una propuesta sin
+enviar. Dice por separado dos motivos, el programa cambió o control de obra cerró el saldo inicial
+de avance después de generarla, y la pantalla dice un aviso por motivo y marca los renglones de los
+dos.
 Con el saldo inicial de avance de la obra abierto, la revisión trae su aviso y ningún enlace para
 generarla de nuevo; la pantalla lo dice arriba.
 """
@@ -41,15 +47,16 @@ from decimal import Decimal
 from django.db import IntegrityError, transaction
 
 from almacen import unidades
-from almacen.models import TipoDeDocumento
-from almacen.unidades import Unidad
+from almacen.models import TipoDeDocumento, UnidadDeCompra
+from almacen.unidades import OPUS, Cantidad, Unidad
+from compras import requisiciones, saldo
 from compras.models import (
-    DECIMALES_DE_LA_CAPTURA,
     EstadoDeRequisicion,
     RenglonDeRequisicion,
     Requisicion,
     es_requisitable,
 )
+from compras.saldo import CERO, Saldo
 from cuentas.fechas import fecha
 from presupuesto import vigente
 from presupuesto.models import Insumo, PartidaDeControl
@@ -121,7 +128,10 @@ def crear(
     reemplazar: bool = False,
 ) -> Requisicion:
     """La propuesta de la `semana` con un renglón por cada `Propuesto`. `necesidades` y
-    `avance` se guardan para la revisión (`necesidades_al_generar`, `avance_al_generar`).
+    `avance` se guardan para la revisión (`necesidades_al_generar`, `avance_al_generar`) en
+    `Requisicion.programa`, que guarda también lo que propuso el programa, exacto y por insumo y
+    partida de control (`Requisicion.propuso`): de ahí se vuelve a sacar el «Propuesto: X» de un
+    renglón (`cantidad_propuesta`) al pasarlo a otra unidad.
 
     Si ya hay una, `YaHayPropuesta` o, con `reemplazar`, la borra con sus renglones y arma la
     nueva (que no conserva nada de la anterior). Sin nada que proponer, `PropuestaRechazada`.
@@ -155,6 +165,9 @@ def crear(
                         f"{partida}:{'' if lote is None else lote}": paso
                         for (partida, lote), paso in (avance or {}).items()
                     },
+                    "propuesto": {
+                        f"{uno.insumo.pk}:{uno.partida.pk}": str(uno.cantidad) for uno in propuestos
+                    },
                 },
             )
     except IntegrityError:  # Otro la generó al mismo tiempo.
@@ -162,11 +175,12 @@ def crear(
     por_omision = unidades.por_omision(
         {uno.insumo for uno in propuestos}, TipoDeDocumento.REQUISICION
     )
+    saldos = saldo.saldos({uno.partida for uno in propuestos})
     for uno in propuestos:
-        unidad = por_omision.get(uno.insumo.pk)
-        cantidad = Unidad.de(unidad).desde_opus(uno.cantidad, decimales=DECIMALES_DE_LA_CAPTURA)
-        if not cantidad:  # en esa unidad no llega a los decimales de la captura
-            unidad, cantidad = None, uno.cantidad
+        por_requisitar = saldos.get((uno.partida.pk, uno.insumo.pk), Saldo(CERO)).por_requisitar
+        unidad, cantidad = _como_se_escribe(
+            uno.cantidad, por_omision.get(uno.insumo.pk), OPUS.tope_desde_opus(por_requisitar)
+        )
         en = Unidad.de(unidad)
         RenglonDeRequisicion.objects.create(
             requisicion=propuesta,
@@ -177,9 +191,25 @@ def crear(
             unidad=en.nombre_en(uno.insumo),
             factor=en.factor,
             cantidad=cantidad,
-            cantidad_propuesta=uno.cantidad,
+            cantidad_propuesta=requisiciones.como_se_escribio(uno.cantidad, cantidad, en),
         )
     return propuesta
+
+
+def _como_se_escribe(
+    exacta: Decimal, unidad: UnidadDeCompra | None, cabe: Decimal
+) -> tuple[UnidadDeCompra | None, Decimal]:
+    """En qué unidad y con qué cantidad va el renglón de lo propuesto (`exacta`, en unidad de Opus)
+    si a su partida le caben `cabe`: en `unidad` o, si en ella queda en 0 o solo cabría 0, en la de
+    Opus; si tampoco ahí, la exacta, con más decimales que los de la captura (0.00007 bulto con
+    ese mismo saldo)."""
+    for en in (unidad, None):
+        a = Unidad.de(en)
+        cantidad = requisiciones.a_la_unidad_del_renglon(Cantidad(exacta), a, cabe)
+        rebasa_por_redondeo = exacta <= cabe < Cantidad(cantidad, a).en_opus
+        if cantidad and not rebasa_por_redondeo:
+            return en, cantidad
+    return None, exacta
 
 
 def _validar(obra, propuestos: list[Propuesto], semana: date) -> None:

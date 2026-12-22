@@ -373,7 +373,7 @@ def test_cada_ruta_que_una_liga_lista_existe_y_esta_en_una_sola(listas):
     # cambia la cuenta; la que entra lleva su prueba por pantalla
     # (`test_la_liga_de_cada_registro.py`) si sus migas no nombran la liga y la guarda del
     # recorrido no la alcanza.
-    assert sum(len(rutas) for _, _, rutas in listas) == 62
+    assert sum(len(rutas) for _, _, rutas in listas) == 63
 
 
 def test_una_ruta_mal_escrita_de_otra_liga_o_en_dos_ligas_sale_en_las_fallas(listas):

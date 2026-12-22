@@ -19,7 +19,8 @@
   `PEDIDO` quiere decir que ya no falta nada; un renglón pedido en parte sigue `POR_PEDIR`.
 - `Empresa`, `Pedido` y `RenglonDePedido`: se arman con `compras.empresas` y `compras.pedidos`.
   Cada renglón de pedido viene de un renglón de requisición o de un artículo de la bolsa.
-- `Pago`: lo que contabilidad pagó de un pedido (`compras.pagos`).
+- `Transferencia` y `RenglonDeTransferencia`: lo que contabilidad pagó a un proveedor, con lo
+  que paga de cada factura o de cada pedido sin factura (`compras.pagos`).
 - `Recepcion` y `DevolucionAProveedor`, con sus renglones: lo que llegó de un pedido y lo que
   regresó al proveedor (`compras.recepciones`, `compras.devoluciones`).
 - `Comprobante`: un CFDI de un proveedor (factura, egreso o complemento de pago), con sus
@@ -32,6 +33,7 @@ from collections.abc import Mapping
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.conf import settings
+from django.contrib.postgres.fields import ArrayField
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models.functions import Greatest, Lower
@@ -194,6 +196,15 @@ class Requisicion(models.Model):
         """De dónde salió, si fue del programa: «programa, semana del 26/10/2026»."""
         return f"programa, semana del {fecha(self.semana)}" if self.semana else ""
 
+    def propuso(self, renglon: "RenglonDeRequisicion") -> Decimal | None:
+        """Lo que propuso el programa en el cargo de `renglon`, exacto y en unidad de Opus, como se
+        guardó al generarla (en `programa`, `compras.propuestas.crear`): sigue ahí aunque
+        `cantidad_propuesta` guarde lo que se escribió hacia abajo. None si no lo propuso, o si se
+        generó antes de que se guardara."""
+        propuesto = (self.programa or {}).get("propuesto", {})
+        cantidad = propuesto.get(f"{renglon.insumo_id}:{renglon.partida_id}")
+        return None if cantidad is None else Decimal(cantidad)
+
 
 class RenglonDeRequisicion(models.Model):
     """Un insumo requisitado, cargado a una partida de control (y por ella, a un lote)."""
@@ -274,9 +285,13 @@ class RenglonDeRequisicion(models.Model):
 
     # Sin enviar, lo que rebasa hoy el saldo por requisitar y el motivo que le vale
     # (`requisiciones.Rebase`): lo deja en el renglón quien lo leyó con
-    # `requisiciones.lo_que_rebasa` (la pantalla de la requisición, y `enviar` en los que pide
-    # motivo). La enviada no lo lee: dice lo que registró al enviarse.
+    # `requisiciones.lo_que_rebasa` (la pantalla de la requisición, y `enviar` en los que lista
+    # «Antes de enviar»: los que piden motivo y los que rebasan con el suyo ya escrito). La enviada
+    # no lo lee: dice lo que registró al enviarse.
     rebase_de_hoy = None
+    # El motivo que ese envío traía escrito para el renglón (vacío si falta): no se guarda, lo deja
+    # `enviar` en los mismos para que «Antes de enviar» lo conserve.
+    motivo_escrito = ""
 
     @property
     def dice_que_rebasa(self) -> bool:
@@ -296,8 +311,9 @@ class RenglonDeRequisicion(models.Model):
     @property
     def propuesta_en_su_unidad(self) -> Decimal | None:
         """Lo que propuso el programa, en la unidad del renglón y a los decimales de la captura,
-        al medio hacia arriba: 3 bulto propuestos son 0.4286 caja de 7. None si no es
-        propuesto."""
+        al medio hacia arriba: 3 bulto propuestos son 0.4286 caja de 7. Lo que se escribió hacia
+        abajo para no rebasar el saldo (0.4285) se guardó ya así
+        (`requisiciones.como_se_escribio`) y se lee igual. None si no es propuesto."""
         if self.cantidad_propuesta is None:
             return None
         return self.su_unidad.desde_opus(self.cantidad_propuesta, decimales=DECIMALES_DE_LA_CAPTURA)
@@ -1342,28 +1358,76 @@ class SkuRecordado(models.Model):
         return f"{self.sku} ({self.clave} en {self.unidad_normalizada})"
 
 
-class Pago(models.Model):
-    """Registro de que contabilidad pagó (fecha, monto, referencia) parte de un pedido; el pago
-    ocurre fuera de la app. Se registra con `compras.pagos`; el saldo por pagar no se guarda:
-    sale de `pedido.total` (que baja con lo que vuelve a quedar por pedir) menos los pagos."""
+class Transferencia(models.Model):
+    """El pago a un proveedor: lo que contabilidad transfirió (fecha, monto, referencia) de una
+    empresa a un proveedor; el pago ocurre fuera de la app. Lo que paga va en sus renglones
+    (`RenglonDeTransferencia`), que suman su monto. Se registra con `compras.pagos`; el saldo
+    por pagar no se guarda: sale de `compras.por_pagar`."""
 
-    pedido = models.ForeignKey(Pedido, on_delete=models.PROTECT, related_name="pagos")
+    empresa = models.ForeignKey(Empresa, on_delete=models.PROTECT, related_name="transferencias")
+    proveedor = models.ForeignKey(
+        Proveedor, on_delete=models.PROTECT, related_name="transferencias"
+    )
     fecha = models.DateField()
     monto = _monto(validators=[MinValueValidator(Decimal("0.01"))], help_text="Con IVA.")
     referencia = models.CharField(max_length=100, help_text="De la transferencia o el cheque.")
-    folio_de_factura = models.CharField(max_length=60, blank=True)
     registrado_por = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
     )
     registrado_en = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ["pedido", "fecha", "pk"]
-        verbose_name = "pago"
-        verbose_name_plural = "pagos"
+        ordering = ["fecha", "pk"]
+        verbose_name = "transferencia"
+        verbose_name_plural = "transferencias"
 
     def __str__(self) -> str:
-        return f"pago de {self.pedido} · {fecha(self.fecha)}"
+        return f"transferencia {self.referencia} a {self.proveedor} · {fecha(self.fecha)}"
+
+
+class RenglonDeTransferencia(models.Model):
+    """Lo que una transferencia paga de un documento, con IVA: una factura (`factura`) o un
+    pedido sin factura (`pedido`: un anticipo o un contado), nunca los dos ni ninguno. El renglón
+    de factura no guarda el pedido: lo toma de la factura al leer (`compras.cuadre` dice cuál), así
+    que el pago la sigue si se desliga y se vuelve a ligar, y se queda en su último pedido si ya no
+    cuenta.
+
+    Los pagos registrados antes de que el pago nombrara facturas son renglones sin factura, cada
+    uno el único de su transferencia, con el folio de factura que se les capturó como texto
+    (`folio_de_factura`): solo se muestra."""
+
+    transferencia = models.ForeignKey(
+        Transferencia, on_delete=models.CASCADE, related_name="renglones"
+    )
+    factura = models.ForeignKey(
+        "Comprobante", on_delete=models.PROTECT, null=True, blank=True, related_name="pagos"
+    )
+    pedido = models.ForeignKey(
+        Pedido, on_delete=models.PROTECT, null=True, blank=True, related_name="pagos_sin_factura"
+    )
+    monto = _monto(validators=[MinValueValidator(Decimal("0.01"))], help_text="Con IVA.")
+    folio_de_factura = models.CharField(
+        max_length=60,
+        blank=True,
+        help_text="El folio de factura capturado como texto en un pago sin factura; solo se "
+        "muestra.",
+    )
+
+    class Meta:
+        ordering = ["transferencia", "pk"]
+        verbose_name = "renglón de transferencia"
+        verbose_name_plural = "renglones de transferencia"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(factura__isnull=False, pedido__isnull=True)
+                | models.Q(factura__isnull=True, pedido__isnull=False),
+                name="renglon_de_transferencia_de_una_factura_o_de_un_pedido",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        de = self.pedido if self.factura_id is None else self.factura
+        return f"pago de {de} · {fecha(self.transferencia.fecha)}"
 
 
 class Recepcion(models.Model):
@@ -1578,8 +1642,9 @@ class Comprobante(ConFechasPuestas):
     )
     decidida_en = models.DateTimeField(null=True)
     # Lo facturado de más que se autorizó de esta factura en su pedido (`compras.facturado_de_mas`):
-    # su parte de más completa al autorizar, quién y cuándo. Lo que pase de ese monto vuelve a
-    # esperar. Se borran al dejarla por ligar (desligarla o cancelar su pedido).
+    # su parte de más completa al autorizar, quién, cuándo y con qué facturas del pedido, las que
+    # contaban. Lo que pase de ese monto vuelve a esperar, y todo si una de esas facturas deja de
+    # contar. Se borran al dejarla por ligar (desligarla o cancelar su pedido).
     de_mas_autorizado = _del_cfdi(
         verbose_name="facturado de más autorizado",
         null=True,
@@ -1590,6 +1655,21 @@ class Comprobante(ConFechasPuestas):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
     )
     de_mas_autorizado_en = models.DateTimeField(null=True)
+    de_mas_autorizado_con = ArrayField(
+        models.PositiveBigIntegerField(),
+        null=True,
+        editable=False,
+        help_text="Las pk de las facturas del pedido que contaban al autorizarla, con la suya.",
+    )
+    # El último pedido del que se desligó, para el pago que la nombra si ya no cuenta
+    # (`compras.cuadre`). Lo escribe `compras.facturas` al quitarle la liga.
+    ultimo_pedido = models.ForeignKey(
+        Pedido,
+        on_delete=models.PROTECT,
+        null=True,
+        related_name="+",
+        help_text="El último pedido del que se desligó.",
+    )
 
     class Meta:
         ordering = ["fecha_emision", "pk"]

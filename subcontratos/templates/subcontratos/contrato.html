@@ -79,6 +79,8 @@
     <p class="mensaje mensaje--warning"><strong>Rechazado:</strong> {{ contrato.motivo_del_rechazo }} <span class="tenue">· {{ contrato.rechazado_por }}, {{ contrato.rechazado_en|date:"j M Y, H:i" }}</span></p>
   {% endif %}
 
+  {% include "subcontratos/_falta_el_anticipo_original.html" %}
+
   <div class="hoja">
     <div class="hoja__principal">
       <section class="seccion" aria-labelledby="alcance">

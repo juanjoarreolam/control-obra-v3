@@ -76,7 +76,7 @@ from django.db.models import F, QuerySet, Sum
 from django.urls import reverse
 
 from almacen import conteos, unidades
-from almacen.cifras import exacta
+from almacen.cifras import exacta, sin_coma_de_miles
 from almacen.models import TipoDeDocumento, UnidadDeCompra
 from archivos import turno
 from compras import libro_de_previas, proveedores
@@ -992,9 +992,10 @@ def _numero(
     minimo: Decimal | None = None,
     campo: str = "",
 ) -> Decimal | None:
-    """`valor` redondeado a `decimales`, la mitad hacia arriba; None si falta, no es un número,
-    no es mayor que cero, es demasiado grande o, ya redondeado, queda debajo de `minimo`. Lo que
-    tiene mal va a `errores`, todo para el `campo` de la pantalla."""
+    """`valor` redondeado a `decimales`, la mitad hacia arriba; de un texto se quitan el «$» y la
+    coma de miles (`almacen.cifras.sin_coma_de_miles`: «1,5» no es un número). None si falta, no
+    es un número, no es mayor que cero, es demasiado grande o, ya redondeado, queda debajo de
+    `minimo`. Lo que tiene mal va a `errores`, todo para el `campo` de la pantalla."""
 
     def rechazar(mensaje: str) -> None:
         errores.anotar(mensaje, campo=campo)
@@ -1009,7 +1010,8 @@ def _numero(
         elif isinstance(valor, int | Decimal):
             numero = Decimal(valor)
         else:
-            numero = Decimal(_texto(valor).replace("$", "").replace(",", "").replace(" ", ""))
+            escrito = _texto(valor).replace("$", "").replace(" ", "")
+            numero = Decimal(sin_coma_de_miles(escrito))
         if not numero.is_finite():
             raise InvalidOperation
     except InvalidOperation:

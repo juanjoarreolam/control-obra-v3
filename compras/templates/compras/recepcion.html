@@ -90,7 +90,7 @@
               <tbody>
                 {% for devolucion in devoluciones %}
                   <tr>
-                    <td><strong>{% for d in devolucion.renglones.all %}{{ d }}{% if not forloop.last %}, {% endif %}{% endfor %}</strong></td>
+                    <td data-lo-devuelto><strong>{% for d in devolucion.lo_devuelto %}{{ d.descripcion }} · {{ d.cantidad|cifra }} {{ d.unidad }}{% if not forloop.last %}, {% endif %}{% endfor %}</strong></td>
                     <td data-etiqueta="Motivo">{{ devolucion.motivo }}</td>
                     <td data-etiqueta="Devolvió">{{ devolucion.devuelta_por }}</td>
                     <td class="celda--fecha" data-etiqueta="Fecha"><time datetime="{{ devolucion.devuelta_en|date:'c' }}">{{ devolucion.devuelta_en|date:"j M, H:i" }}</time></td>

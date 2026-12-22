@@ -11,7 +11,9 @@ El documento que se paga lo dice la dirección (`?documento=`, `pagos.para_regis
 formulario viene con él elegido y, a quien ve costos, con su saldo propuesto como monto. Cada
 documento de la tabla lleva su liga «Pagar» a la página con él; el elegido no, se marca, y el
 encabezado del registro lo nombra. Elegir otro es una carga normal: lo capturado se olvida y el
-monto vuelve a la propuesta del documento nuevo.
+monto vuelve a la propuesta del documento nuevo. El documento que ya no debe nada no lleva liga,
+y en el contrato que ya no debe nada (`Cuenta.por_pagar` en cero, sin restar lo que esté a favor)
+una nota sin montos toma el lugar del registro.
 
 El registro lleva el token del registro común de formularios ya enviados (`cuentas.doble_envio`,
 ADR 0032): su segundo envío, con el documento que sea, no registra otro pago y vuelve a los pagos
@@ -45,8 +47,9 @@ def pagos_del_contrato(request, pk):
         return _ya_se_habia_enviado(request, elegido)
     cuenta = pagos.cuenta(elegido)
     ve_montos = pantallas.ve_montos(request.user, obra)
+    se_paga = registra and elegido.estado == EstadoDeContrato.AUTORIZADO and cuenta.documentos
     form = None
-    if registra and elegido.estado == EstadoDeContrato.AUTORIZADO and cuenta.documentos:
+    if se_paga and cuenta.por_pagar:
         form = FormularioDePagoDelContrato(
             request.POST or None,
             documentos=cuenta.documentos,
@@ -79,10 +82,13 @@ def pagos_del_contrato(request, pk):
         "obra": obra,
         "contrato": elegido,
         "form": form,
+        "nada_por_pagar": se_paga and not cuenta.por_pagar,
         # Los montos ni siquiera llegan a la plantilla de quien no debe verlos.
         "cuenta": cuenta if ve_montos else None,
         "documentos": [
-            {"documento": d, "cuenta": d if ve_montos else None} for d in cuenta.documentos
+            # `debe`, sin monto: si se ofrece pagarlo, también a quien no ve costos.
+            {"documento": d, "cuenta": d if ve_montos else None, "debe": d.saldo > 0}
+            for d in cuenta.documentos
         ],
         "pagos": [{"pago": p, "monto": p.monto if ve_montos else None} for p in pagos.de(elegido)],
         # Sin montos: la lee también quien no ve costos.

@@ -1,7 +1,7 @@
 """Lo por pagar de un pedido (ADR 0029): los saldos de sus facturas más lo por facturar. Es la
-única lectura de lo que se le debe al proveedor: la leen el tope del pago y su rechazo
-(`compras.pagos`), el «por pagar» del pedido y de sus pagos, lo por pagar de Pagos y la cifra del
-pendiente «Lo por pagar».
+única lectura de lo que se le debe al proveedor: la leen los topes de un pago y su
+rechazo (`compras.pagos`), el «por pagar» del pedido y de sus pagos, lo por pagar de Pagos y la
+cifra del pendiente «Lo por pagar».
 
     de(pedido) -> PorPagar
     de_varios(pedidos, *, al=None) -> {pedido_pk: PorPagar}
@@ -16,8 +16,10 @@ pendiente «Lo por pagar».
                                                  # facturado de más en espera de autorización
     de_los_que_deben(pedidos) -> {pedido_pk: PorPagar}  # la lectura de esos mismos, leídos una
                                                  # sola vez
-    de_supuestos(pedido, supuestos) -> {llave: PorPagar}  # con cada conjunto supuesto de lo
-                                                 # que contaría (`cuadre.como_quedarian`): el
+    de_supuestos(pedido, supuestos, *, se_van=None) -> {llave: PorPagar}  # con cada conjunto
+                                                 # supuesto de lo que contaría
+                                                 # (`cuadre.como_quedarian`), sin lo que nombra
+                                                 # a las facturas que se llevan sus pagos: el
                                                  # aviso de desligar una factura
 
 Sus documentos, en el orden en que se les aplica lo pagado:
@@ -36,10 +38,16 @@ Sus documentos, en el orden en que se les aplica lo pagado:
   de cero. Una factura que rebasa lo que sigue pedido se debe completa, y lo por facturar no baja
   de cero.
 
-Lo pagado al pedido se aplica a esos documentos en ese orden, a cada uno hasta lo que cobra; lo
-que aún sobra queda **a favor** del pedido: se muestra aparte y no compensa otro documento. Nada
-de esto se guarda: se lee, así que ligar, desligar, cancelar o sustituir una factura, o que llegue
-después del pago, vuelve a aplicar lo pagado.
+Lo pagado al pedido son sus pagos sin factura y los renglones que nombran a sus facturas, también
+los de una que ya no cuenta, ligada o no (`cuadre.pagos_de_varios`, que dice de qué pedido es cada
+renglón; el de una factura sin liga que sí cuenta no es de ninguno). Cada renglón que nombra una
+factura que cuenta se aplica a esa factura, hasta lo que cobra. Lo demás, la **bolsa del pedido**
+(los pagos sin factura, lo que un renglón pagó de más a su factura y lo que nombra a una que ya no
+cuenta), se aplica a lo que quede de esos documentos en ese orden, a cada uno hasta lo que cobra;
+lo que aún sobra queda **a favor** del pedido: se muestra aparte y no compensa otro documento. El
+saldo de todo el pedido es el mismo que si todo se aplicara en orden: cambia solo a qué factura le
+toca lo pagado. Nada de esto se guarda: se lee, así que ligar, desligar, cancelar o sustituir una
+factura, o que llegue después del pago, vuelve a aplicar lo pagado.
 
 **Lo facturado de más** (`compras.facturado_de_mas`, que dice la regla): cuando lo facturado rebasa
 el umbral de hoy de la obra y lo que sigue pedido, lo que sus facturas cobran por encima de lo
@@ -48,11 +56,19 @@ saldo y lo a favor no cambian: lo que se le debe al proveedor se sigue viendo co
 puede pagar ya (`PorPagar.pagable`, el saldo menos lo que espera) es el tope de un pago y lo que se
 propone. Los umbrales de los pedidos se leen en una consulta. Al cierre de un día no espera nada.
 
+**Los dos topes de un pago**, cuando algo espera. De cada factura se paga su saldo menos lo que de
+ella espera (`Documento.pagable`), y todo lo que un pago le pone al pedido, entre sus facturas y su
+lo por facturar, no pasa de su saldo menos lo que espera (`PorPagar.pagable`). Hacen falta los dos.
+Con solo el de la factura, pagada una completa, otra de fecha anterior que se liga después deja lo
+de más en la ya pagada y saldría libre. Con solo el del pedido, la factura de más se podría pagar
+primero y la espera caería en la que sí se pidió. `pagable_de` es lo que se puede pagar ya de un
+documento él solo, y `propuestas` reparte lo del pedido entre varios.
+
 **Al cierre de un día** (`al`, el pasivo del reporte de pagos de Pagos): con lo que la app sabe
 hoy, solo cuentan las facturas y los egresos de fecha hasta ese día (el día, en la hora de la app) y
-los pagos con fecha hasta ese día. Qué factura cuenta y qué egreso resta es lo de hoy (una
-sustituta de después deja fuera a la que sustituye también antes); lo pedido es lo de hoy. Si el
-pedido ya estaba emitido ese día lo decide quien lo pide.
+los pagos de transferencias con fecha hasta ese día. Qué factura cuenta y qué egreso resta es lo de
+hoy (una sustituta de después deja fuera a la que sustituye también antes); lo pedido es lo de hoy.
+Si el pedido ya estaba emitido ese día lo decide quien lo pide.
 
 `con_saldo` es la misma cuenta en la base, para la bandeja de pendientes, que cuenta los suyos en
 una sola consulta. Los egresos solo bajan lo que cobran las facturas que acreditan, y ninguna baja
@@ -64,6 +80,7 @@ porque qué egreso resta (sus cadenas de sustituciones) y cuánto solo lo sabe e
 """
 
 import datetime
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from decimal import Decimal
 
@@ -87,14 +104,15 @@ from compras.models import (
     PEDIDOS_VIGENTES,
     CfdiRelacionado,
     Comprobante,
-    Pago,
     Pedido,
     RenglonDePedido,
+    RenglonDeTransferencia,
     SituacionDeLaFactura,
     TipoDeComprobante,
 )
 
 CERO = Decimal(0)
+_SIN_PAGOS = cuadre.Pagado()
 _DINERO = DecimalField(max_digits=24, decimal_places=4)
 
 
@@ -106,10 +124,19 @@ class Documento:
     factura: Comprobante | None  # None: lo por facturar
     cobra: Decimal  # su total menos los egresos que la restan; o lo por facturar
     pagado: Decimal  # lo que le toca de lo pagado al pedido
+    # Lo que de su saldo espera autorización: su parte de lo facturado de más (`DeMas.espera`), a lo
+    # más su saldo. Cero si el pedido no tiene nada en espera; siempre, en lo por facturar.
+    espera: Decimal = CERO
 
     @property
     def saldo(self) -> Decimal:
         return self.cobra - self.pagado
+
+    @property
+    def pagable(self) -> Decimal:
+        """Su tope en un pago: su saldo menos lo que de él espera autorización. El del pedido
+        (`PorPagar.pagable`) puede dejar menos."""
+        return self.saldo - self.espera
 
 
 @dataclass(frozen=True)
@@ -149,9 +176,35 @@ class PorPagar:
 
     @property
     def pagable(self) -> Decimal:
-        """Lo que se puede pagar ya: el saldo menos lo que espera autorización. Es el tope de un
-        pago y lo que se propone."""
+        """Lo que se puede pagar ya: el saldo menos lo que espera autorización. Es el tope de todo
+        lo que un pago le pone al pedido, y lo más que se propone."""
         return self.saldo - self.en_espera
+
+    def pagable_de(self, documento: Documento) -> Decimal:
+        """Lo que se puede pagar ya de uno de sus documentos, él solo: el menor de los dos topes,
+        el suyo y el del pedido. Cero si no se le puede pagar nada."""
+        return max(min(documento.pagable, self.pagable), CERO)
+
+    def propuestas(self, documentos: Iterable[Documento]) -> list[tuple[Documento, Decimal]]:
+        """Lo que se propone pagar ya de cada uno de `documentos` (suyos), juntos: a cada uno, en
+        el orden en que llegan, lo que se puede pagar ya de él, sin que entre todos pasen de lo
+        que se puede pagar ya del pedido."""
+        queda, propuestas = self.pagable, []
+        for documento in documentos:
+            suyo = max(min(documento.pagable, queda), CERO)
+            queda -= suyo
+            propuestas.append((documento, suyo))
+        return propuestas
+
+    def lo_detiene_el_pedido(self, documento: Documento) -> bool:
+        """¿Hay algo de `documento` que se podría pagar por él y el tope del pedido lo detiene o
+        lo limita? Con lo facturado de más de otra factura (de una ya pagada, por ejemplo), lo que
+        se puede pagar ya del pedido no alcanza para lo de todos sus documentos."""
+        return (
+            self.en_espera > 0
+            and documento.pagable > 0
+            and sum((d.pagable for d in self.documentos), CERO) > self.pagable
+        )
 
     @property
     def facturas(self) -> list[Documento]:
@@ -173,7 +226,8 @@ class PorPagar:
 
     @property
     def saldo(self) -> Decimal:
-        """El por pagar o, si se pagó de más, lo a favor en negativo: el tope de un pago."""
+        """El por pagar de todo el pedido o, si se pagó de más, lo a favor en negativo. Los topes de
+        un pago son otros: `Documento.pagable` y `pagable`."""
         return self.por_pagar - self.a_favor
 
 
@@ -199,7 +253,7 @@ def _de_varios(pedidos: list[Pedido], al: datetime.date | None = None) -> dict[i
     if not pedidos:
         return {}
     pks = [p.pk for p in pedidos]
-    pagado = cuadre.pagado_de_varios(pks, al)
+    pagado = cuadre.pagos_de_varios(pks, al)
     leido = cuadre.ligadas_y_que_cuentan(pks)
     que_cuentan = {pk: cuentan for pk, (_, cuentan) in leido.items()}
     ligaron = {
@@ -215,7 +269,7 @@ def _de_varios(pedidos: list[Pedido], al: datetime.date | None = None) -> dict[i
     umbrales = _umbrales(pks) if al is None else {}
     return {
         p.pk: replace(
-            _de(p, que_cuentan.get(p.pk, []), pagado.get(p.pk, CERO), umbrales.get(p.pk)),
+            _de(p, que_cuentan.get(p.pk, []), pagado.get(p.pk, _SIN_PAGOS), umbrales.get(p.pk)),
             ligaron=ligaron.get(p.pk, frozenset()),
         )
         for p in pedidos
@@ -227,16 +281,20 @@ def _umbrales(pks: list[int]) -> dict[int, Decimal]:
     return dict(Pedido.objects.filter(pk__in=pks).values_list("pk", "obra__umbral_de_autorizacion"))
 
 
-def de_supuestos(pedido: Pedido, supuestos: dict) -> dict:
+def de_supuestos(pedido: Pedido, supuestos: dict, *, se_van: dict | None = None) -> dict:
     """Lo por pagar de `pedido` con cada conjunto supuesto de lo que contaría, por su llave: sus
     facturas que contarían y sus egresos que restarían, cada egreso con `acredita`
     (`cuadre.ComoQuedaria.que_cuentan`), con lo pagado de hoy y la misma cuenta que lo de la
-    base. No escribe nada: el aviso de desligar una factura dice así cómo quedaría lo pagado. Una
+    base. `se_van`, por llave: las facturas (sus pk) que en ese supuesto dejan el pedido y se
+    llevan sus pagos; lo que las nombra no entra a lo pagado del pedido (ni a la bolsa del pedido).
+    No escribe nada: el aviso de desligar una factura dice así cómo quedaría lo pagado. Una
     consulta, la de lo pagado."""
-    pagado = cuadre.pagado_de_varios([pedido.pk]).get(pedido.pk, CERO)
+    pagado = cuadre.pagos_de_varios([pedido.pk]).get(pedido.pk, _SIN_PAGOS)
     umbral = _umbrales([pedido.pk]).get(pedido.pk)
+    se_van = se_van or {}
     return {
-        llave: _de(pedido, que_cuentan, pagado, umbral) for llave, que_cuentan in supuestos.items()
+        llave: _de(pedido, que_cuentan, pagado.sin(se_van.get(llave, ())), umbral)
+        for llave, que_cuentan in supuestos.items()
     }
 
 
@@ -300,12 +358,15 @@ def de_los_que_deben(pedidos: QuerySet[Pedido]) -> dict[int, PorPagar]:
 
 
 def _de(
-    pedido: Pedido, que_cuentan: list[Comprobante], pagado: Decimal, umbral: Decimal | None
+    pedido: Pedido,
+    que_cuentan: list[Comprobante],
+    pagado: cuadre.Pagado,
+    umbral: Decimal | None,
 ) -> PorPagar:
-    """Sus documentos, con lo que cobra cada uno y lo que le toca de `pagado`, y lo facturado de
-    más contra `umbral` (el de su obra; None, al cierre de un día: no espera nada).
-    `que_cuentan`: sus facturas que cuentan y sus egresos que restan, del más antiguo al más
-    reciente, con `acredita` (`cuadre.que_cuentan`)."""
+    """Sus documentos, con lo que cobra cada uno, lo que le toca de `pagado` y lo que de él espera
+    autorización, con lo facturado de más contra `umbral` (el de su obra; None, al cierre de un
+    día: no espera nada). `que_cuentan`: sus facturas que cuentan y sus egresos que restan, del
+    más antiguo al más reciente, con `acredita` (`cuadre.que_cuentan`)."""
     facturas = sorted(
         (c for c in que_cuentan if c.tipo == TipoDeComprobante.FACTURA),
         key=lambda f: (f.fecha_emision, f.subido_en, f.pk),
@@ -318,18 +379,28 @@ def _de(
     por_facturar = pedido.total - sum((f.consume_del_pedido for f in facturas), CERO)
     if por_facturar > 0:
         por_cobrar.append((None, por_facturar))
-    documentos, sin_aplicar = [], pagado
+    # Primero, a cada factura lo que la nombra, hasta lo que cobra.
+    a_su_factura = {f.pk: min(pagado.por_factura.get(f.pk, CERO), cobra[f.pk]) for f in facturas}
+    # Lo demás, la bolsa del pedido, a lo que quede de cada documento, en orden.
+    documentos, bolsa_del_pedido = [], pagado.total - sum(a_su_factura.values(), CERO)
     for factura, monto in por_cobrar:
-        aplicado = min(sin_aplicar, monto)
-        documentos.append(Documento(factura, monto, aplicado))
-        sin_aplicar -= aplicado
-    sin_espera = PorPagar(pedido, documentos, pagado)
+        directo = a_su_factura[factura.pk] if factura else CERO
+        de_la_bolsa_del_pedido = min(bolsa_del_pedido, monto - directo)
+        documentos.append(Documento(factura, monto, directo + de_la_bolsa_del_pedido))
+        bolsa_del_pedido -= de_la_bolsa_del_pedido
+    sin_espera = PorPagar(pedido, documentos, pagado.total)
     de_mas = _de_mas(pedido, facturas, egresos, cobra, umbral)
     if not de_mas:
         return sin_espera
     suma = sum((d.espera for d in de_mas), CERO)
     en_espera = CERO if suma <= cuadre.UN_PESO else max(min(suma, sin_espera.por_pagar), CERO)
-    return PorPagar(pedido, documentos, pagado, tuple(de_mas), en_espera)
+    if en_espera:
+        espera = {d.factura.pk: d.espera for d in de_mas}
+        documentos = [
+            replace(d, espera=min(espera[d.factura.pk], d.saldo)) if d.factura else d
+            for d in documentos
+        ]
+    return PorPagar(pedido, documentos, pagado.total, tuple(de_mas), en_espera)
 
 
 def _menos_sus_egresos(
@@ -364,7 +435,7 @@ def _de_mas(
     rebasa el umbral y lo que sigue pedido. Lo pedido se llena con las facturas más antiguas, con
     su consumo neto (sin lo que les restan sus egresos, repartido como lo que cobran); la parte de
     más de cada una es lo que de su consumo neto cae fuera, a lo más lo que cobra, y espera lo que
-    pase de lo que ya se le autorizó."""
+    pase de lo que ya se le autorizó, si aún vale (`_autorizado`)."""
     if umbral is None or not facturas:
         return []
     facturado = sum((f.consume_del_pedido for f in facturas), CERO) - sum(
@@ -379,14 +450,24 @@ def _de_mas(
         {f.pk: f.consume_del_pedido for f in facturas},
         {e.pk: e.consume_del_pedido for e in egresos},
     )
+    cuentan = {f.pk for f in facturas}
     lo_pedido, de_mas = max(pedido_hoy, CERO), []
     for factura in facturas:
         cubre = min(neto[factura.pk], lo_pedido)
         lo_pedido -= cubre
         suya = max(min(neto[factura.pk] - cubre, cobra[factura.pk]), CERO)
-        autorizado = factura.de_mas_autorizado or CERO
-        de_mas.append(DeMas(factura, suya, max(suya - autorizado, CERO)))
+        de_mas.append(DeMas(factura, suya, max(suya - _autorizado(factura, cuentan), CERO)))
     return de_mas
+
+
+def _autorizado(factura: Comprobante, cuentan: set[int]) -> Decimal:
+    """Lo facturado de más que se le autorizó a `factura` y sigue valiendo. Vale mientras sigan
+    contando (`cuentan`, los pk de las que cuentan hoy en el pedido) todas las que contaban al
+    autorizar (`Comprobante.de_mas_autorizado_con`): lo que se vio de más era con ellas. Si una se
+    desligó, se canceló o se sustituyó, no vale nada; una de más, o un egreso, no la acaba."""
+    if factura.de_mas_autorizado is None or factura.de_mas_autorizado_con is None:
+        return CERO
+    return factura.de_mas_autorizado if cuentan.issuperset(factura.de_mas_autorizado_con) else CERO
 
 
 # La misma cuenta en la base, sin egresos.
@@ -413,22 +494,26 @@ def _con_algo_sin_egresos(pedidos: QuerySet[Pedido]) -> QuerySet[Pedido]:
 
 def _sin_egresos():
     """Lo por pagar de cada pedido de una consulta como si ningún egreso restara: lo que cobran
-    sus facturas que cuentan, sin egresos, más lo por facturar, menos lo pagado. Negativo, a
-    favor."""
+    sus facturas que cuentan, sin egresos, más lo por facturar, menos lo pagado: la suma de sus
+    renglones (`cuadre.renglones_en_la_base`). Negativo, a favor."""
     consumido = _de_sus_facturas(Comprobante.consume_del_pedido_en_la_base())
     por_facturar = Greatest(_lo_que_sigue_pedido() - consumido, Value(CERO))
-    pagado = (
-        Pago.objects.filter(pedido=OuterRef("pk"))
-        .values("pedido")
+    por_pagar = _de_sus_facturas(F("total")) + por_facturar
+    for renglones in cuadre.renglones_en_la_base():
+        por_pagar -= _suma(renglones)
+    return ExpressionWrapper(por_pagar, output_field=_DINERO)
+
+
+def _suma(renglones: QuerySet[RenglonDeTransferencia]) -> Coalesce:
+    """La suma de lo de `renglones` (una subconsulta), o cero."""
+    suma = (
+        renglones.order_by()
+        .annotate(uno=Value(1))
+        .values("uno")
         .annotate(suma=Sum("monto"))
         .values("suma")
     )
-    return ExpressionWrapper(
-        _de_sus_facturas(F("total"))
-        + por_facturar
-        - Coalesce(Subquery(pagado), Value(CERO), output_field=_DINERO),
-        output_field=_DINERO,
-    )
+    return Coalesce(Subquery(suma), Value(CERO), output_field=_DINERO)
 
 
 def _de_sus_facturas(campo, solo: Exists | None = None) -> Coalesce:

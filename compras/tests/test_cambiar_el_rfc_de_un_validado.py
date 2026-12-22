@@ -14,6 +14,7 @@ Los datos son los de `compras.tests.validacion` (`escenario` y `con_comprobantes
 edita pedidos; Ana Ruiz administra.
 """
 
+import datetime
 import re
 from html import unescape
 
@@ -28,6 +29,7 @@ from compras.tests.validacion import ACEROS, CEMENTOS, con_comprobantes, escenar
 from cuentas.models import Cambio
 from obras.tests.utiles import crear_administrador
 from tests.elementos import elemento, etiqueta, mensajes, texto
+from tests.pagos_por_factura import transferencia
 
 pytestmark = pytest.mark.django_db
 
@@ -446,5 +448,44 @@ def test_si_la_ligan_despues_de_abrir_la_confirmacion_al_confirmar_se_rechaza(cl
 
     assert respuesta.status_code == 200
     assert texto(elemento(respuesta.text, "#id_rfc_error")) == CON_UNA_LIGADA
+    assert _como_esta(g.cementos) == (CEMENTOS, True, 4)
+    assert _renglones() == []
+
+
+# Ni con pagos que nombran una de sus facturas, ligada o ya no (spec #172). Con ella ligada, el
+# motivo son los pagos: desligarla no lo arregla.
+
+CON_UNA_PAGADA = (
+    "El proveedor «Cementos del Valle» tiene 1 factura con pagos que la nombran: su RFC no se "
+    "cambia ni se quita. Da de alta otro proveedor para el RFC nuevo."
+)
+
+
+@pytest.mark.parametrize("rfc", [NUEVO, ""], ids=["cambiarlo", "quitarlo"])
+@pytest.mark.parametrize("ligada", [False, True], ids=["desligada", "ligada"])
+def test_con_pagos_que_nombran_una_factura_el_primer_envio_ya_se_rechaza(client, g, ligada, rfc):
+    facturas.ligar(g.luis, g.c.a1, g.c.pedido_de_alfa)
+    transferencia(g.ana, (g.c.a1, "700.00"), fecha=datetime.date(2026, 12, 9))
+    if not ligada:
+        facturas.desligar(g.luis, g.c.a1, g.c.pedido_de_alfa)
+
+    respuesta = _guardar(client, g.ana, g.cementos, rfc=rfc)
+
+    assert texto(elemento(respuesta.text, "#id_rfc_error")) == CON_UNA_PAGADA
+    assert "data-confirmacion" not in respuesta.text
+    assert _como_esta(g.cementos) == (CEMENTOS, True, 4)
+    assert _renglones() == []
+    # Control: el RFC de Aceros del Norte, sin pagos, sí pide confirmar.
+    assert "«Aceros del Norte»" in _confirmacion(_guardar(client, g.ana, g.aceros, rfc=rfc))
+
+
+def test_si_la_pagan_despues_de_abrir_la_confirmacion_al_confirmar_se_rechaza(client, g):
+    pide = _guardar(client, g.ana, g.cementos, rfc=NUEVO)
+    transferencia(g.ana, (g.c.a1, "700.00"), fecha=datetime.date(2026, 12, 9))
+
+    respuesta = _confirmar(client, pide)
+
+    assert respuesta.status_code == 200
+    assert texto(elemento(respuesta.text, "#id_rfc_error")) == CON_UNA_PAGADA
     assert _como_esta(g.cementos) == (CEMENTOS, True, 4)
     assert _renglones() == []

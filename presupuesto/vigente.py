@@ -740,8 +740,8 @@ def _en_el_orden_del_prototipo(la_rama: "RamaModelo") -> list[PartidaDeControl]:
 @dataclass(frozen=True)
 class Vivienda:
     """Una vivienda de un lote vigente. Su identidad es lote + nivel (`etiqueta`) + orientación;
-    no lleva número ni nombre. En un prototipo horizontal (sin niveles) el lote es la vivienda:
-    `etiqueta` vacía y la orientación de su ficha (vacía si no se ha capturado)."""
+    no lleva número ni nombre. En un prototipo sin niveles el lote es la vivienda: `etiqueta` vacía
+    y la orientación de su ficha (vacía si no se ha capturado)."""
 
     lote: Lote
     etiqueta: str
@@ -754,7 +754,7 @@ def viviendas(cuales) -> dict[int, list[Vivienda]]:
     Las de un lote vertical son las de su ficha (`presupuesto.viviendas`: la réplica del
     prototipo con sus excepciones) en los niveles de hoy del prototipo (`etiquetas`), en ese
     orden y, dentro del nivel, en el que se capturaron; las de un nivel que el prototipo ya no
-    tiene no cuentan. Un lote horizontal es una vivienda. Un lote retirado no tiene: los lotes
+    tiene no cuentan. Sin niveles, el lote es una vivienda. Un lote retirado no tiene: los lotes
     retirados no reciben viviendas (conservan las suyas, que no cuentan). El que una versión trae
     de vuelta recibe al publicarse las del prototipo de hoy, salvo que tenga excepciones: entonces
     conserva las suyas (`presupuesto.viviendas.al_publicar`). Unas cuatro consultas por

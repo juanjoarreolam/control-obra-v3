@@ -39,7 +39,7 @@ from presupuesto.tests.utiles import (
     renglon_de_opus,
     usos_dobles,
 )
-from tests.elementos import elemento, elementos
+from tests.elementos import elemento, elementos, mensajes_con_su_nivel
 
 pytestmark = pytest.mark.django_db
 
@@ -114,7 +114,9 @@ def test_control_de_obra_junta_las_contraligas_y_las_ve_en_un_renglon_debajo_de_
 
     assert _mensajes(respuesta) == [
         f"Partida de control «{CONTRALIGAS_DE}» creada con 4 conceptos y 2 réplicas en los "
-        "demás lotes."
+        "demás lotes.",
+        "3 viviendas dejan de contar: el prototipo ya tiene niveles y falta decir cuántas hay en"
+        " cada uno.",
     ]
     juntada = PartidaDeControl.objects.get(agrupador_id=agrupador)
     assert [str(p) for p in vigente.partidas(presupuesto)] == [
@@ -217,6 +219,51 @@ def test_juntar_y_cambiar_sus_conceptos_avisan_el_que_en_otro_lote_ya_es_partida
     ]
 
 
+def test_al_juntar_los_avisos_salen_en_orden_y_el_de_las_viviendas_al_final(client):
+    # El Edificio 3 no trae ninguna de las CT; la CT-2 del 2 se elige a mano ahí.
+    sin_conceptos = [concepto_de_la_cimentacion(3, c) for c in CONTRALIGAS]
+    presupuesto = prototipo_de_cimentacion_y_losas(
+        crear_obra(), edificios=3, sin_conceptos=sin_conceptos
+    )
+    control = _control_de(presupuesto)
+    for edificio, cual in ((1, EXCAVACION), (2, CT2_25X35)):
+        renglon = renglon_de_opus(presupuesto, concepto_de_la_cimentacion(edificio, cual))
+        partidas.elegir(control, presupuesto, [renglon])
+    client.force_login(control)
+    agrupador = _pk(presupuesto, cimentacion(1))
+    datos = {
+        "renglon": _contraligas(presupuesto)[:3],
+        "juntar": agrupador,
+        f"nombre-juntar-{agrupador}": "CT",
+        f"etiqueta-juntar-{agrupador}": "PB",
+    }
+
+    respuesta = client.post(_url(presupuesto), datos, follow=True)
+
+    nombre = "CIMENTACION EDIFICIO › CT"
+    assert mensajes_con_su_nivel(respuesta.text) == [
+        (
+            f"Partida de control «{nombre}» creada con 3 conceptos y 1 réplica en los demás lotes.",
+            "success",
+        ),
+        (
+            f"No casó: «{nombre}» en «Entrega de Edificio 3». Lo que haga falta se elige a mano en"
+            " ese lote.",
+            "warning",
+        ),
+        (
+            "«CIMENTACION EDIFICIO › Contraliga perimetral CT-2, 25x35» en «Entrega de Edificio 2»"
+            f" ya es partida de control: la réplica de «{nombre}» queda sin él.",
+            "warning",
+        ),
+        (
+            "3 viviendas dejan de contar: el prototipo ya tiene niveles y falta decir cuántas hay"
+            " en cada uno.",
+            "warning",
+        ),
+    ]
+
+
 def test_cambiar_sus_conceptos_avisa_el_lote_donde_no_casa_y_cuenta_la_replica_que_vuelve(client):
     # El Edificio 3 no trae la CT-2, y el 4 solo trae esa.
     sin_conceptos = [
@@ -287,6 +334,43 @@ def test_cambiar_sus_conceptos_avisa_tambien_junto_al_lote_que_pierde_su_replica
         f"No casaron: «{nombre}» en «Entrega de Edificio 3»; «{nombre}» en «Entrega de Edificio 4»."
         " Lo que haga falta se elige a mano en esos lotes.",
     ]
+
+
+@pytest.mark.parametrize("falta_en_el_3", [False, True], ids=["solo el retirado", "y uno vigente"])
+def test_cambiar_sus_conceptos_no_manda_a_elegir_en_un_lote_retirado(client, falta_en_el_3):
+    # En el Edificio 3, si `falta_en_el_3`, de las contraligas solo está la CT-0 de 25x40.
+    faltan = [concepto_de_la_cimentacion(3, c) for c in CONTRALIGAS[1:]] if falta_en_el_3 else []
+    obra = crear_obra()
+    presupuesto = prototipo_de_cimentacion_y_losas(obra, edificios=4, sin_conceptos=faltan)
+    client.force_login(_control_de(presupuesto))
+    agrupador = _pk(presupuesto, cimentacion(1))
+    ct0_25x40, ct0_25x35, _, ct3 = _contraligas(presupuesto)
+    _juntar_en(client, presupuesto, agrupador, [ct0_25x40, ct0_25x35], "CT")
+    publicar_sintetico(obra, con_cimentacion_y_losas(4, sin_edificios=(4,), sin_conceptos=faltan))
+    modelo = PartidaDeControl.objects.get(agrupador_id=agrupador, modelo=None)
+    del_retirado = PartidaDeControl.objects.filter(agrupador__opus_id=cimentacion(4))
+    assert del_retirado.exists()  # control: el Edificio 4 tenía su réplica
+
+    respuesta = client.post(
+        _url(presupuesto),
+        {"cambiar_conceptos": modelo.pk, f"conceptos-partida-{modelo.pk}": [ct0_25x35, ct3]},
+        follow=True,
+    )
+
+    nombre = "CIMENTACION EDIFICIO › CT"
+    replicas = "1 réplica" if falta_en_el_3 else "2 réplicas"
+    assert _mensajes(respuesta) == [
+        f"«{nombre}» queda con 2 conceptos y {replicas} en los demás lotes.",
+        *(
+            [
+                f"No casó: «{nombre}» en «Entrega de Edificio 3». Lo que haga falta se elige a mano"
+                " en ese lote."
+            ]
+            if falta_en_el_3
+            else []
+        ),
+    ]
+    assert not del_retirado.exists()
 
 
 def test_con_mas_de_cinco_conceptos_que_ya_son_de_otra_partida_el_aviso_los_cuenta(client):

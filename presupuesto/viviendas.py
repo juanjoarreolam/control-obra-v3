@@ -8,27 +8,32 @@ y, desde entonces, cambiar el prototipo ya no las replica en ese lote (avisa de 
 vuelve al prototipo.
 Los lotes que una versión nueva trae reciben la réplica al publicarse, y también el lote retirado
 que una versión trae de vuelta con sus mismos ID, salvo que tenga excepciones: ese conserva las
-suyas y su marca, y la publicación avisa de él. Un prototipo sin
-niveles es horizontal: el lote es la vivienda y su orientación se captura en la ficha del lote.
+suyas y su marca, y la publicación avisa de él. Un prototipo sin niveles es horizontal: el lote es
+la vivienda y su orientación se captura en la ficha del lote. Si aún no tiene partidas de control no
+se sabe si lo es: mientras tanto cuenta y se captura igual, y la pantalla no lo llama horizontal.
 Los lotes retirados no reciben viviendas ni se ajustan (conservan las suyas, que no cuentan).
 
 Contar y leer las viviendas, también desde otras apps: `vigente.viviendas` y
 `vigente.cuantas_viviendas`. Los permisos los pregunta la pantalla (`Accion.EDITAR_LOTES`, el
 de la ficha del lote), no este módulo. Toda escritura bloquea el presupuesto.
 
-- `prototipo(presupuesto) -> Prototipo`: sus niveles con sus orientaciones, si es horizontal.
+- `prototipo(presupuesto) -> Prototipo`: sus niveles con sus orientaciones, si los tiene.
 - `guardar_prototipo(quien, presupuesto, {nivel: [orientación]}) -> Replica`.
 - `del_lote(lote) -> DelLote`: lo que muestra la ficha del lote.
 - `agregar(lote, etiqueta, orientacion)`, `quitar(vivienda)`, `orientar(vivienda, orientacion)`:
   las excepciones de un lote vertical; `volver_al_prototipo(lote)` las deshace.
-- `orientar_el_lote(lote, orientacion)`: la de un lote horizontal.
+- `orientar_el_lote(lote, orientacion)`: la del lote de un prototipo sin niveles.
 - `al_publicar(presupuesto, lotes, que_vuelven) -> [Lote]`: la réplica en los lotes nuevos de una
   versión y en los que vuelve sin excepciones; devuelve los que vuelven con ellas.
+- `al_cambiar_los_niveles(presupuesto, antes, quedan) -> str`: el aviso de cuántas viviendas dejan
+  de contar al guardar otras etiquetas en Partidas de control, o al quitar, juntar, elegir de una
+  vez o cambiar de conceptos sus partidas; vacío si la cuenta no cambia.
 
 Lo que no se puede hacer sale como `ViviendasRechazadas`, con el mensaje para el usuario.
 """
 
-from collections.abc import Iterable, Mapping
+from collections import Counter
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from itertools import islice
 
@@ -56,13 +61,15 @@ class Nivel:
 
 @dataclass(frozen=True)
 class Prototipo:
-    """Las viviendas del prototipo por nivel, en el orden de sus niveles. Sin niveles es
-    horizontal (`niveles` vacía)."""
+    """Las viviendas del prototipo por nivel, en el orden de sus niveles. Sin ellos
+    (`sin_niveles`) es horizontal o, si aún no tiene partidas de control (`sin_partidas`), no se
+    sabe: mientras tanto cuenta igual, una vivienda por lote."""
 
     niveles: list[Nivel]
+    sin_partidas: bool
 
     @property
-    def horizontal(self) -> bool:
+    def sin_niveles(self) -> bool:
         return not self.niveles
 
     @property
@@ -83,12 +90,15 @@ def prototipo(presupuesto: Presupuesto) -> Prototipo:
     capturadas: dict[str, list[str]] = {}
     for fila in ViviendaDelPrototipo.objects.filter(presupuesto=presupuesto):
         capturadas.setdefault(fila.etiqueta, []).append(fila.orientacion)
-    return Prototipo(
-        [
-            Nivel(etiqueta, capturadas.get(etiqueta, []))
-            for etiqueta in vigente.etiquetas(presupuesto)
-        ]
-    )
+    niveles = [
+        Nivel(etiqueta, capturadas.get(etiqueta, [])) for etiqueta in vigente.etiquetas(presupuesto)
+    ]
+    return Prototipo(niveles, _sin_partidas(presupuesto, niveles))
+
+
+def _sin_partidas(presupuesto: Presupuesto, niveles: list) -> bool:
+    """Si el prototipo aún no tiene partidas de control; con niveles, las tiene."""
+    return not niveles and not vigente.cuantas_partidas(presupuesto)
 
 
 @transaction.atomic
@@ -133,11 +143,14 @@ class NivelDelLote:
 class DelLote:
     """Las viviendas de un lote como las muestra su ficha. Vertical: por cada nivel de hoy del
     prototipo, las suyas, y aparte las de niveles que el prototipo ya no tiene (no cuentan).
-    Horizontal: el lote es la vivienda (`lote.orientacion`). Un retirado no cuenta ninguna."""
+    Sin niveles (`sin_niveles`): el lote es la vivienda (`lote.orientacion`), porque es horizontal o
+    mientras el prototipo no tiene partidas de control (`sin_partidas`). Un retirado no cuenta
+    ninguna."""
 
     lote: Lote
     retirado: bool
-    horizontal: bool
+    sin_niveles: bool
+    sin_partidas: bool
     niveles: list[NivelDelLote]
     fuera: list[ViviendaDelLote]
     cuantas: int  # las que cuenta `vigente.cuantas_viviendas`, la misma regla en todas partes
@@ -156,7 +169,8 @@ def del_lote(lote) -> DelLote:
     return DelLote(
         lote=lote,
         retirado=not vigente.lotes(presupuesto, solo=[lote]),
-        horizontal=not niveles,
+        sin_niveles=not niveles,
+        sin_partidas=_sin_partidas(presupuesto, niveles),
         niveles=[NivelDelLote(e, [v for v in suyas if v.etiqueta == e]) for e in niveles],
         fuera=[v for v in suyas if v.etiqueta not in niveles],
         cuantas=vigente.cuantas_viviendas([lote]),
@@ -204,7 +218,8 @@ def volver_al_prototipo(lote: Lote) -> None:
 
 @transaction.atomic
 def orientar_el_lote(lote: Lote, orientacion: str) -> None:
-    """La orientación de un lote horizontal (el lote es la vivienda); vacía, sin capturar."""
+    """La orientación del lote de un prototipo sin niveles (el lote es la vivienda); vacía, sin
+    capturar."""
     presupuesto, lote = _vigente_con_su_presupuesto(lote)
     if vigente.etiquetas(presupuesto):
         raise ViviendasRechazadas(
@@ -221,7 +236,7 @@ def _presupuesto_de(lote) -> Presupuesto:
 
 def _para_ajustar(lote) -> tuple[Lote, list[str]]:
     """El lote (o su pk) releído con el presupuesto bloqueado, y los niveles del prototipo; o
-    `ViviendasRechazadas` si está retirado o el prototipo es horizontal."""
+    `ViviendasRechazadas` si está retirado o el prototipo no tiene niveles."""
     presupuesto, lote = _vigente_con_su_presupuesto(lote)
     return lote, _niveles(presupuesto)
 
@@ -279,6 +294,60 @@ def al_publicar(
     if con_excepcion and not vigente.etiquetas(presupuesto):
         return []
     return con_excepcion
+
+
+def al_cambiar_los_niveles(
+    presupuesto: Presupuesto, antes: list[str], quedan: Collection[str]
+) -> str:
+    """El aviso para quien, en Partidas de control, cambió los niveles del prototipo (las etiquetas
+    de sus partidas), al guardarlas o al crear o quitar partidas: cuántas viviendas de sus lotes
+    vigentes dejan de contar y por qué, o que cada lote cuenta ya como una. Con los primeros
+    niveles, dice que falta decir cuántas hay solo si a alguno le faltan en el prototipo: uno que
+    vuelve conserva las suyas. `antes` y `quedan`: sus niveles antes y después
+    (`vigente.etiquetas`). Vacío si la cuenta (`vigente.cuantas_viviendas`) no cambia o solo sube
+    por un nivel que vuelve, y sin lotes. No lee las partidas, y sin cambio de niveles no consulta
+    nada."""
+    if presupuesto.nivel_de_lotificacion is None or set(antes) == set(quedan):
+        return ""
+    lotes = vigente.lotes(presupuesto)
+    # Las capturadas en cada nivel, cuenten o no: cambiar las partidas no las toca.
+    de_cada_nivel = Counter(
+        ViviendaDelLote.objects.filter(lote__in=lotes).values_list("etiqueta", flat=True)
+    )
+
+    def cuentan(niveles: Collection[str]) -> int:
+        return sum(de_cada_nivel[n] for n in niveles) if niveles else len(lotes)
+
+    contaban, cuentan_hoy = cuentan(antes), cuentan(quedan)
+    if contaban == cuentan_hoy:
+        return ""
+    if not quedan:
+        return (
+            "El prototipo ya no tiene niveles: cada lote cuenta como una vivienda"
+            f" ({cuentan_hoy} en total)."
+        )
+    if not antes:
+        if cuentan_hoy > contaban:
+            return ""
+        con_viviendas = ViviendaDelPrototipo.objects.filter(presupuesto=presupuesto)
+        falta = set(quedan) - set(con_viviendas.values_list("etiqueta", flat=True))
+        return (
+            f"{_dejan_de_contar(contaban - cuentan_hoy)}: el prototipo ya tiene niveles"
+            f"{' y falta decir cuántas hay en cada uno' if falta else ''}."
+        )
+    se_van = [n for n in antes if n not in quedan and de_cada_nivel[n]]
+    if not se_van:
+        return ""
+    *primeros, ultimo = se_van
+    if primeros:
+        cuales = f"los niveles {', '.join(primeros)} y {ultimo} ya no están"
+    else:
+        cuales = f"el nivel {ultimo} ya no está"
+    return f"{_dejan_de_contar(cuentan(se_van))}: {cuales} en el prototipo."
+
+
+def _dejan_de_contar(n: int) -> str:
+    return "1 vivienda deja de contar" if n == 1 else f"{n} viviendas dejan de contar"
 
 
 def _replicar(presupuesto: Presupuesto, lotes: list[Lote]) -> None:

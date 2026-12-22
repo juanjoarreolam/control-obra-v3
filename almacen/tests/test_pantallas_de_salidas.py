@@ -12,7 +12,13 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from almacen import libro, salidas, unidades
-from almacen.tests.test_salidas import _piso, _varilla, obra_con_almacen
+from almacen.tests.test_salidas import (
+    _con_piso_en_la_explosion,
+    _piso,
+    _varilla,
+    obra_con_almacen,
+)
+from almacen.unidades import Cantidad
 from cuentas.models import Contratista
 from obras.tests.utiles import asignar, crear_usuario
 from presupuesto.tests.utiles import (
@@ -310,6 +316,45 @@ def test_la_salida_avisa_contra_lo_que_acepta_el_almacen_en_cada_unidad(client, 
     assert en_cada["PZA"]["tope"] == "59.999999988"
     assert en_cada["PZA"]["acepta"] == "60.000049988"
     assert en_cada["PZA"]["aviso"] == "Rebasa la existencia: 60 PZA = 10 M2 de Opus."
+
+
+@pytest.mark.parametrize(
+    ("llegan", "maximo", "fuera"),
+    [("60", "10.000000002", False), ("61", "10.1666666687", True)],
+    ids=["60-pza", "control-61-pza"],
+)
+def test_sacar_el_max_de_60_piezas_que_llegaron_no_queda_fuera_de_explosion(
+    client, llegan, maximo, fuera
+):
+    """La explosión de Muros trae 10 M2 y llegan 60 PZA de «1 M2 = 6 PZA»: «Máx» escribe en M2 los
+    10.000000002 que hay. Control: con 61 PZA, lo que escribe sí la rebasa."""
+    g = obra_con_almacen(contenido=_con_piso_en_la_explosion())
+    piso = g.insumo("MAT-PIS")
+    pza = unidades.definir(g.almacenista, piso, "PZA", D("0.1666666667"))
+    libro.registrar_entrada(
+        piso,
+        Cantidad.en(D(llegan), pza),
+        costo_unitario=D("80"),
+        origen=g.obra,
+        quien=g.almacenista,
+    )
+    client.force_login(g.almacenista)
+    en_m2 = _en_cada_unidad(client, g, piso)["M2"]
+    assert en_m2["tope"] == maximo
+
+    url = _nueva(g, insumo=piso.pk, p=g.muros(1).pk)
+    client.post(
+        url,
+        {
+            **envio_al_abrir(client, url),
+            "cantidad": en_m2["tope"],
+            "unidad": en_m2["opcion"],
+            "otro": "Don Chuy",
+        },
+    )
+
+    (salida,) = salidas.de_la_obra(g.obra)
+    assert (salida.cantidad_en_opus, salida.fuera_de_explosion) == (D(maximo), fuera)
 
 
 def test_con_un_factor_minimo_la_captura_de_la_salida_abre(client, g):

@@ -20,6 +20,8 @@
                                               # o cerrado
     sku_corregible(pedido) -> bool            # por autorizar, emitido o cerrado
     bloquear(pedido)                          # su candado; lo toma quien opera el pedido
+    bloquear_varios(pks) -> [Pedido]          # los de varios, por pk, releídos: registrar un
+                                              # pago que toca varios pedidos
     pdf(pedido) -> bytes                      # con folio; si se canceló, lo dice; sin
                                               # sus imágenes, PedidoRechazado
     correo(pedido) -> EmailMessage | None     # al proveedor con el PDF, sin mandarlo
@@ -116,7 +118,7 @@ from decimal import Decimal
 
 from django.core.mail import EmailMessage
 from django.db import transaction
-from django.db.models import Max
+from django.db.models import Max, prefetch_related_objects
 from django.urls import reverse
 from django.utils import timezone
 
@@ -493,11 +495,12 @@ class Cancelacion:
 @transaction.atomic
 def cancelar(quien, pedido: Pedido, motivo: str) -> Cancelacion:
     """Compras cancela, con motivo, un pedido por autorizar o emitido que no tenga recepciones;
-    lo pedido vuelve a quedar por pedir y su total queda en cero (lo pagado como anticipo queda a
-    favor, en el pedido). Un pedido emitido conserva su folio. Sus facturas ligadas vuelven a
-    quedar por ligar, cada una en el historial de cambios (`facturas.del_pedido_cancelado`, que
-    las bloquea después del pedido, ADR 0010). Contesta, para decirlo (`Cancelacion`), lo que
-    volvió a quedar por pedir y esas facturas. Quién puede cancelar lo decide la vista
+    lo pedido vuelve a quedar por pedir y su total queda en cero (sus pagos sin factura quedan a
+    favor, en el pedido, como los de una factura que ya no cuenta). Un pedido emitido conserva su
+    folio. Sus facturas ligadas vuelven a quedar por ligar, las que sí cuentan con los pagos que
+    las nombran, cada una en el historial de cambios (`facturas.del_pedido_cancelado`, que las
+    bloquea después del pedido, ADR 0010). Contesta, para decirlo (`Cancelacion`), lo que volvió a
+    quedar por pedir y esas facturas. Quién puede cancelar lo decide la vista
     (`EDITAR_PEDIDOS`)."""
     motivo = _motivo(motivo)
     bloquear(pedido)
@@ -620,6 +623,22 @@ def bloquear(pedido: Pedido) -> None:
     requisiciones: deadlock."""
     Pedido.objects.select_for_update(of=("self",)).filter(pk=pedido.pk).first()
     pedido.refresh_from_db()
+
+
+def bloquear_varios(pks) -> list[Pedido]:
+    """Toma los candados de los pedidos de `pks`, en una sola consulta y en el orden de su pk,
+    solo sus filas (ADR 0010), y los da releídos, con su obra, su empresa, su proveedor y sus
+    renglones (para su total). Así los toma registrar un pago que toca varios pedidos
+    (`compras.pagos.registrar_transferencia`): dos pagos que comparten pedidos, en cualquier
+    orden, se forman en fila sin interbloquearse. Lo de sus llaves se lee después del candado y no
+    con un `select_related` en la consulta que bloquea (ver `facturas.bloquear_varias`)."""
+    tomados = list(
+        Pedido.objects.select_for_update(of=("self",))
+        .filter(pk__in=sorted(set(pks)))
+        .order_by("pk")
+    )
+    prefetch_related_objects(tomados, "obra", "empresa", "proveedor", "renglones")
+    return tomados
 
 
 def _resolver(quien, pedido: Pedido, estado, motivo: str) -> list[comprometido.Regreso]:

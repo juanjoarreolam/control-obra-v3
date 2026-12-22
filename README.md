@@ -369,7 +369,11 @@ obra, que solo él ve; al enviarlo recibe su folio (`R-n`, consecutivo por obra)
 - **Saldo por requisitar** = explosión de la partida de control (en su lote) menos los
   descuentos, en unidad de Opus. Se calcula **solo** en `compras.saldo`; cada fuente de
   descuento («requisiciones», luego «compras previas») está en `saldo.DESCUENTOS`. Rebasarlo
-  pide motivo y, al enviar, avisa a quienes emiten o autorizan pedidos en la obra.
+  pide motivo y, al enviar, avisa a quienes emiten o autorizan pedidos en la obra. Al sumar a un
+  renglón, cambiarlo de unidad o generar la propuesta, la cantidad se convierte a los cuatro
+  decimales de la captura, al medio hacia arriba, o hacia abajo si solo así cabe en el saldo
+  (`requisiciones.a_la_unidad_del_renglon`): 3 bulto en caja de 7 son 0.4286 y, si solo caben 3,
+  0.4285. La propuesta que ni en la unidad de Opus cabe a esos decimales lleva su cantidad exacta.
 - Se requisitan material, herramienta, equipo y fletes; la mano de obra, los trabajos y lo
   que está en `(%)mo` no. La regla vive en `presupuesto.models` (`se_compra` para un insumo,
   `que_se_compran` para una consulta): `compras` (`es_requisitable`, `requisitables`) y el
@@ -456,7 +460,8 @@ bucket. Antes, la ficha pide confirmar y dice cuántos saldrán. Vuelven al vali
 en la corrida siguiente, y lo que se subió a mano y no esté ahí hay que subirlo de nuevo. Quitarla
 y perderla quedan en el historial de cambios, con cuántos comprobantes salieron. Mientras tenga
 facturas ligadas a sus pedidos, no se le quita la validación ni su RFC se cambia o se quita: se
-desligan antes o, para el RFC, se da de alta otro proveedor. En **Inicio → Cotizaciones** de la obra ve lo que está por pedir (renglones de requisiciones enviadas y artículos
+desligan antes o, para el RFC, se da de alta otro proveedor. Tampoco mientras algún pago nombre una
+de sus facturas, aunque ya no esté ligada (spec #172). En **Inicio → Cotizaciones** de la obra ve lo que está por pedir (renglones de requisiciones enviadas y artículos
 de la bolsa) y captura cada **cotización** en una sola pantalla: proveedor, fecha, condiciones y un
 precio sin IVA por cada cosa que cotizó, en la unidad de Opus o en una unidad de compra (los
 artículos de la bolsa, en su unidad). Cada renglón guarda unidad y factor.
@@ -601,11 +606,18 @@ lote, sin separar por requisición (spec #745).
 
 ### Pagos de pedidos
 
-Contabilidad (o quien tenga «Registrar pagos» en la obra) registra los **pagos** de un pedido
-emitido en su página de pagos (`compras:pagos_del_pedido`, ligada desde el pedido y desde
-**Pagos**, de General; `compras.pagos`): fecha (hoy o antes), monto con IVA, referencia y,
-opcional, el folio de la factura. Se paga en parcialidades y antes de recibir, sin pasarse de lo
-que se puede pagar ya; sin validación de CFDI.
+Contabilidad (o quien tenga «Registrar pagos» en la obra) registra los **pagos** a un proveedor
+en **Registrar pago**, de General › Pagos (`pagos:registrar_pago`, spec #172): una transferencia
+con sus renglones, cada uno una factura ligada o lo por facturar de un pedido. La página de pagos
+de un pedido (`compras:pagos_del_pedido`, ligada desde el pedido) es de consulta: lista lo pagado
+del pedido, sus pagos sin factura y los renglones que nombran a sus facturas, con la factura de
+cada uno (los de antes de la spec, sin factura y con el folio que se les capturó), y a quien
+registra pagos en la obra le da el enlace a «Registrar pago» con los documentos del pedido que se
+pueden pagar ya marcados (`compras.pagos.para_registrar`, con la fuente que `pagos` registra en
+`compras.pagos.REGISTRAR_PAGO_EN`). Cada renglón de **Pagos** lleva a «Registrar pago» con su
+documento marcado. Se paga en parcialidades y antes de recibir. Un pago cumple dos topes: el de cada
+renglón (el saldo de su factura menos lo que de ella espera autorización, o lo que le queda por
+facturar a su pedido) y el de cada pedido (su saldo menos lo que espera). Sin validación de CFDI.
 
 - El **saldo por pagar** no se guarda: es lo por pagar del pedido (`compras.por_pagar`): lo que
   cobran sus facturas más lo por facturar, menos lo pagado. Si ya se había pagado más, el saldo
@@ -614,14 +626,16 @@ que se puede pagar ya; sin validación de CFDI.
 - **Lo facturado de más** (`compras.facturado_de_mas`): si lo facturado del pedido rebasa el umbral
   de hoy de su obra y lo que sigue pedido, lo que sus facturas cobran por encima de lo pedido
   espera a quien autoriza pedidos en la obra, sin ser quien creó el pedido ni quien ligó sus
-  facturas (dirección sí). Lo pedido se paga; el saldo se sigue viendo completo, y la página de
-  pagos dice, bajo él, cuánto se puede pagar ya y cuánto espera autorización. Lo que se puede
-  pagar ya es el tope del pago y lo que se propone; si es cero, el formulario abre sin monto y lo
-  dice. El pedido lleva la sección «Facturado de más por autorizar» con las facturas que esperan
+  facturas (dirección sí). Lo que pasa de lo pedido no se paga; el saldo se sigue viendo completo, y
+  la página de pagos dice, bajo él, cuánto se puede pagar ya y cuánto espera autorización. Lo que se
+  puede pagar ya son los dos topes de un pago (el de cada factura y el del pedido) y lo que se
+  propone: en «Registrar pago», la factura de la que hoy no se puede pagar nada sale sin casilla ni
+  monto y dice por qué, y en **Pagos** la nota va solo en las detenidas. El pedido lleva la sección «Facturado de más por autorizar» con las facturas que esperan
   (los montos, solo a quien ve costos) y el botón «Autorizar lo facturado de más» a quien puede;
   sale también en sus pendientes, y al ligar lo que deja algo en espera les llega un aviso sin
-  montos. Al autorizar, cada factura guarda su parte de más de ese momento: lo que llegue después
-  vuelve a esperar, y desligarla lo borra. No hay rechazo: la salida es desligar la factura.
+  montos. Al autorizar, cada factura guarda su parte de más de ese momento y qué facturas
+  contaban: lo que llegue después vuelve a esperar, y si una de esas facturas se desliga, se cancela
+  o se sustituye, todo lo que quede de más vuelve a esperar. No hay rechazo: la salida es desligar la factura.
 - Los pagos de un pedido los ven quienes tienen «Ver pagos» o «Registrar pagos» en la obra; los
   montos, solo quien puede ver costos. Su miga vuelve a **Pagos** con la obra elegida, solo a quien
   abre Pagos ahí: `compras` no conoce esa app, así que la vista le pide la liga a
@@ -716,7 +730,7 @@ proveedor de un comprobante no se guarda: es el que tiene el RFC del emisor.
 app» en el detalle de una factura de la bandeja y en cada renglón de la pestaña de egresos y
 complementos de pago. La pantalla muestra sus datos y pide el motivo (obligatorio, a lo más 300
 caracteres). Sale una factura por ligar o «no es de pedido»; la ligada se rechaza hasta
-desligarla en «Pedidos por facturar». Una factura sin ligar, un egreso o un complemento de pago
+desligarla en «Pedidos por facturar», y la que algún pago nombra no sale, ligada o no. Una factura sin ligar, un egreso o un complemento de pago
 sale si sacarlo no cambia lo facturado de ningún pedido: `compras.sacar_comprobantes` lo borra
 dentro de un savepoint, compara lo facturado de los pedidos de las facturas ligadas que relacionan
 él y su cadena de sustituciones (de una factura, los egresos que la relacionan), y si cambió lo
@@ -738,7 +752,10 @@ el SAT no encontró (el que se consultó hace más, primero), hasta completar lo
 los lugares que deja lo que sube, hasta 5 son para lo no encontrado, y los que no use van a lo sin
 consultar (y al revés, si lo sin consultar no los llena); la subida a mano, la pregunta del script y «Revisar la instalación» no lo hacen. «Revisar
 estatus» lo pregunta al momento desde el detalle de la bandeja (quien la abre) y desde el cuadre
-del pedido y de sus pagos (quien lo ve), para sus facturas y egresos. A lo más dos consultas esperan
+del pedido y de sus pagos (quien lo ve), para los comprobantes de los que dependen sus cifras
+(`cuadre.de_los_que_depende`): sus facturas y egresos, las facturas que se le desligaron con pagos y
+las que sustituyen a unas o a otras, ligadas o no; por eso el botón sale también en un pedido sin
+ninguna ligada, si una desligada tiene pagos. A lo más dos consultas esperan
 al SAT a la vez (`cfdi.estatus.LUGARES`, ADR 0035): la siguiente dice «El SAT está ocupado,
 intenta en un momento.» sin cambiar nada, y la subida guarda lo suyo sin consultar y, a mano, lo
 avisa. Una factura cancelada, o que el SAT no encuentra («No Encontrado», con el código que traiga),
@@ -855,10 +872,14 @@ facturas por ligar (`facturas.candidatas`) en una sola lista
 al final las de otra moneda, por antigüedad; a quien ve costos, las dos primeras van antes por los
 pesos que emparejan y por lo cerca de cero que dejan la falta por facturar, y a quien no, solo por
 antigüedad) y sus ligadas (también las que ya no cuentan),
-cada una con **Desligar** y el aviso, con cifras, de cómo quedaría lo pagado
-(`facturas.al_desligar`). Al marcar sale la barra: se suma lo que las marcadas consumen del
-pedido, como en lo facturado del cuadre (`compras/lo_marcado.py`), y, desplegada, se comparan
-juntas línea por línea (`compras/comparacion_por_linea.py`, en los pares que arma
+cada una con **Desligar** y el aviso, con cifras, de cómo quedaría lo pagado y de cuánto de lo
+pagado nombra a esa factura (`facturas.al_desligar`): se va con ella y, mientras no esté ligada, no
+cuenta en ninguna obra; el de una que ya no cuenta (cancelada, sustituida o que el SAT no encuentra)
+se queda en el pedido (ADR 0029). De toda
+factura sin liga con pagos, la bandeja dice «Con pagos de…» y dónde cuentan. Al marcar sale la
+barra: se suma lo que las marcadas consumen del pedido, como en lo facturado del cuadre
+(`compras/lo_marcado.py`), y, desplegada, se comparan juntas línea por línea
+(`compras/comparacion_por_linea.py`, en los pares que arma
 `compras/tabla_de_la_comparacion.py`; a quien no ve costos, solo por SKU y por cantidad, y lo que
 no encuentra pareja dice «sin pareja por SKU ni cantidad», ADR 0034); a una línea sin SKU se le ofrece «Tomar …
 como SKU» con el número de identificación de un concepto (`compras/tomar_el_sku.py`). Las
@@ -962,12 +983,16 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
   pruebas.
 - La cantidad de un movimiento va en su unidad: el valor `almacen.unidades.Cantidad` (cantidad,
   unidad y factor; la unidad de Opus es una más, con factor 1, y vacía en el traspaso) convierte
-  a unidad de Opus y de regreso, siempre HALF_UP a diez decimales, y lo parcial por acumulados
-  (devolver toda una salida en partes deja en cero lo cargado). Un resto de menos de una
+  a unidad de Opus y de regreso, HALF_UP a diez decimales, y lo parcial por acumulados
+  (devolver toda una salida en partes deja en cero lo cargado). Lo que se escribe o se propone en
+  una captura va a menos decimales: los cuatro del campo al cambiar de unidad
+  (`unidades.convertir_lo_escrito`, y en los renglones de una requisición como dice «Saldo por
+  requisitar») y, en lo por pedir de un renglón, el número más corto que dice lo mismo
+  (`Cantidad.lo_mas_corto_en`: 1.5 y no 1.4999999997). Un resto de menos de una
   milmillonésima es residuo (`unidades.es_residuo`; entre dos unidades, medido en la más grande).
   El libro convierte él: salidas, devoluciones al almacén, traspasos, ajustes, conteos,
   recepciones y devoluciones a proveedor le mandan el valor. Compras convierte con el mismo valor
-  lo que aparta y regresa de cada origen del pedido, la cantidad propuesta en la unidad de la
+  lo que aparta y regresa de cada origen del pedido, lo por pedir en la unidad de la
   cotización, los precios del comparativo y las cantidades en unidad de Opus de requisiciones,
   compras previas, pedidos y recepciones. Nadie más multiplica ni divide por un factor
   (`tests/test_un_solo_redondeo.py`).
@@ -1009,7 +1034,10 @@ escrito (`almacen.salidas`).
   lo que queda de una salida regresa lo que salió menos lo ya devuelto. «Fuera de explosión» se
   decide con lo que de verdad sale. Si con ella lo cargado a la partida
   rebasa su explosión (o el insumo no está en ella), se registra igual y queda marcada
-  **«fuera de explosión»**. La explosión es la del saldo por requisitar: lo de una partida que
+  **«fuera de explosión»**. La rebasa solo si se pasa por más de 0.00005 en la unidad de Opus
+  (el mismo tope del resto), venga de donde venga: con 10 M2 en la explosión, 60 de esas PZA no
+  la rebasan, ni 30, de una salida o directo al frente, y luego 5 M2; un insumo que no está en
+  ella se marca siempre. La explosión es la del saldo por requisitar: lo de una partida que
   una versión dejó dentro de otra cuenta en la de adentro, y es la que muestra la captura. Una
   partida retirada del presupuesto vigente no admite salidas.
 - **Devolución al almacén**: desde el detalle de la salida, lo que sobró en el frente regresa
@@ -1129,7 +1157,10 @@ mayúsculas, y su % sobre el importe sin IVA; «Otra retención» agrega una fil
 anticipos (monto sin IVA y fecha) y, si ya iba antes de la app, sus saldos a la fecha de alta
 (importe ya estimado, saldo del anticipo por amortizar y lo retenido de cada retención); con
 ellos, los anticipos con fecha hasta el alta se dan por pagados y Pagos no los cobra, como dice la
-ayuda del alta. Folio `C-n` por obra. Dominio en `subcontratos.contratos`.
+ayuda del alta. Si hay saldo del anticipo por amortizar y ningún anticipo con fecha hasta el alta,
+el contrato y sus estimaciones sin autorizar avisan que falta el anticipo original: el % que se
+amortiza sale de los anticipos capturados. Folio `C-n` por obra. Dominio en
+`subcontratos.contratos`.
 
 - **Alcance por posición**: cada renglón es una posición de cualquier presupuesto de la obra
   (`vigente.Posicion`: la partida de la rama modelo con sus réplicas; en urbanización, la
@@ -1253,9 +1284,8 @@ un destajo. Dominio en `subcontratos.estimaciones` y `subcontratos.caratula`.
 
 Contabilidad (`pagos.registrar`) registra los pagos de un contrato autorizado desde **Pagos del
 contrato** (`subcontratos:pagos`, ligada desde el contrato, desde la estimación y desde Pagos), en
-parcialidades y con los mismos datos que un pago de pedido: a qué se paga (el
-**anticipo**, sin estimación, o una **estimación autorizada**), fecha, monto con IVA si el
-contrato lo lleva, referencia y factura opcional. Dominio en `subcontratos.pagos`; el candado es
+parcialidades: a qué se paga (el **anticipo**, sin estimación, o una **estimación autorizada**),
+fecha, monto con IVA si el contrato lo lleva, referencia y factura opcional. Dominio en `subcontratos.pagos`; el candado es
 el del contrato.
 
 - **Saldos derivados**: de una estimación, su líquido menos sus pagos; del anticipo, lo que sus
@@ -1271,7 +1301,9 @@ el del contrato.
   le debe»; un pago de ellos ya registrado queda a favor. La regla es la de la carátula
   (`caratula.ANTICIPOS_QUE_CUENTAN`) y la leen también Pagos, «Lo por pagar» y el tope del
   pago. No se paga de más, ni una estimación que no está autorizada, ni un contrato que
-  no lo está. La carátula amortiza desde el anticipo capturado, pagado o no.
+  no lo está. La carátula amortiza desde el anticipo capturado, pagado o no. El documento ya
+  pagado no ofrece «Pagar» ni su estimación, «Registrar pago»; si el contrato ya no debe nada, una
+  nota toma el lugar del registro.
 - Ven los pagos de un contrato quienes tienen «Ver pagos», «Registrar pagos» o «Ver contratos con
   contratistas»; los montos, solo con «Ver costos». Así control de obra y residente los siguen
   viendo desde el contrato, aunque ya no tengan Pagos. La liga a **Pagos** (con la obra elegida)
@@ -1326,7 +1358,10 @@ pasivo al cierre de un día muestran todo lo que se debía.
 El navegador sube las fotos **directo al bucket** con una URL firmada, sin pasar por la app:
 `static/js/remision.js` pide la subida (`archivos.subida`: tipo y tamaño firmados, 10 MB como
 máximo), reduce la foto a JPEG de 2000 px, hace el `PUT` y deja la ficha firmada en el formulario;
-al guardar, `archivos.confirmar` revisa la ficha y que el archivo llegó. `archivos.url(clave)` da
+al guardar, `archivos.confirmar` revisa la ficha y que el archivo llegó. Mientras sube un archivo,
+el selector y el botón de enviar están deshabilitados, y al minuto sin avanzar la subida se da por
+perdida (`static/js/subir-foto.js`) y, si se eligieron varias fotos, las que faltaban ya no se
+intentan (`static/js/fotos-de-avance.js`). `archivos.url(clave)` da
 una URL temporal para verla. La CSP permite el origen de `R2_ENDPOINT_URL` en `img-src` y
 `connect-src`, y el bucket necesita CORS para el dominio de la app (`PUT` y `GET` con
 `Content-Type`; lo configura el asistente de despliegue). Las fotos de remisión van con prefijo
@@ -1416,7 +1451,7 @@ avisos.avisar(
 | `programa/` (cont.) | El cumplimiento semanal, calculado al vuelo desde las capturas de avance (`programa/cumplimiento.py`: cumplidas / programadas por lote, presupuesto y obra en una semana congelada), y la reprogramación sugerida de lo no cumplido en la hoja del lote (`programa/sugerencia.py`), que se acepta de golpe o se descarta. Con el saldo inicial de avance de la obra abierto (`programa/reglas.py`, `avance_conocido`), el programa lee el avance en 0 y lo avisa, la requisición propuesta no se genera y ninguna semana tiene cumplimiento ni sugerencia hasta el cierre. |
 | `programa/` (cont.) | El programa de entregas por contrato (`programa/entregas.py`): la fecha comprometida de cada lote con su historial, la entrega con la fecha del acta, el semáforo y la leyenda de entregas para imprimir. Un lote con fecha o entrega ya no sale del contrato (lo registra `programa` en `cobro/contratos.py`). |
 | `nomina/` | La mano de obra propia (corte 7, ADR 0015): la pantalla de maistros mayores (alta, edición, baja lógica y obras) con «mantener los maistros», que de cada uno solo nombra las obras donde quien la abre los mantiene: el nombre, la categoría y la baja de uno que está en varias obras los cambia quien los mantiene en todas, quien los mantiene en parte solo lo pone o lo quita en las suyas, y su ficha dice quién lo cambió al último; la nómina semanal, un monto por obra, maistro y semana de la obra guardado en masa (`nomina/semanal.py`), y la nómina previa de la obra (`nomina/previa.py`), sin estados ni autorización. El valor ganado de mano de obra se calcula al consultar, por semana y maistro, con la versión vigente (`nomina/valor_ganado.py`: importe de mano de obra de Opus sin `(%)mo` a salario base, y al lado a salario real, × incremento de paso, redondeado a centavos una vez por semana y maistro, no por captura; si a alguna versión vigente de la obra le falta el salario base de alguna categoría (`vigente.les_falta_el_salario_base`), toda la obra va a salario real; lo capturado sin maistro cuenta «sin maistro» si no lleva la marca de un contratista (`de_contratista`, que la captura guarda si la partida × lote era de uno al capturar); el saldo inicial, que no la lleva, cuenta si la partida × lote no es hoy de un contratista), y la pantalla de pagado contra ganado lo compara con lo pagado (`nomina/comparacion.py`: semanas, acumulados por maistro, total de la obra y nómina previa contra el saldo inicial, la diferencia contra el ganado a salario base, o a salario real con un aviso que dice de cada presupuesto al que le falta el salario base su causa: se publicó antes de que el importador leyera salarios, o a tal categoría le falta el salario en Opus; el ganado y la diferencia piden «ver costos»). Una obra con nóminas semanales ya no cambia los días de su semana (lo registra `nomina` en `obras/ficha.py`). Las cuotas de mano de obra (`nomina/cuotas.py`, spec #36): lo pagado en un mes de IMSS, de Infonavit y de impuesto sobre nómina por obra, ya repartido entre obras, guardado en masa por obra y mes como la nómina semanal; cuentan en el costo real de mano de obra desde el último día de su mes. |
-| `pagos/` | Pagos, de General (spec #35): lo por pagar de todas las obras donde el usuario tiene «Ver pagos» o «Registrar pagos» y además ve costos (`pagos/acceso.py`). `pagos/lo_por_pagar.py` lo junta con los filtros de empresa y de obra: un renglón por cada factura con saldo y uno por lo por facturar de cada pedido con folio y vigente, leídos de `compras.por_pagar`, y uno por cada estimación de subcontrato autorizada con saldo y cada anticipo al contratista que cuenta con saldo, de `subcontratos.pagos`; cada renglón con su fecha de vencimiento, su fecha programada, su proximidad (vencido, esta semana, la próxima o después) y el monto que propone la página donde se registra su pago; aparte, lo a favor de cada pedido y de cada contrato, también el de un pedido cancelado con pagos. Las fechas de cada documento y moverlas, en `pagos/fechas.py`. `pagos/lo_retenido.py` lee lo retenido a los contratistas de esas obras (`subcontratos.retenido`) con los mismos filtros; el filtro de empresa (`pagos/filtro.py`) ofrece las empresas con algo por pagar, pagado o retenido, y «Sin empresa» si algún contrato con contratista de esas obras aún no la tiene; pedir en la dirección una obra que el filtro no ofrece da 404, como una que no existe, y con una empresa que no ofrece la pantalla se abre sin ese filtro y lo dice (el Excel del reporte lleva a su pantalla). El reporte de pagos de una semana o una quincena (`pagos/reporte.py`) y su Excel (`pagos/excel.py`). |
+| `pagos/` | Pagos, de General (spec #35): lo por pagar de todas las obras donde el usuario tiene «Ver pagos» o «Registrar pagos» y además ve costos (`pagos/acceso.py`). `pagos/lo_por_pagar.py` lo junta con los filtros de empresa y de obra: un renglón por cada factura con saldo y uno por lo por facturar de cada pedido con folio y vigente, leídos de `compras.por_pagar`, y uno por cada estimación de subcontrato autorizada con saldo y cada anticipo al contratista que cuenta con saldo, de `subcontratos.pagos`; cada renglón con su fecha de vencimiento, su fecha programada, su proximidad (vencido, esta semana, la próxima o después) y el monto que propone la página donde se registra su pago; aparte, lo a favor de cada pedido y de cada contrato, también el de un pedido cancelado con pagos. Las fechas de cada documento y moverlas, en `pagos/fechas.py`. «Registrar pago» de una empresa a un proveedor (spec #172, `pagos/registrar_pago.py`, con su formulario en `pagos/forms.py`): sus documentos con saldo en las obras donde quien paga registra pagos, los que llegan marcados y su captura, que registra `compras.pagos.registrar_transferencia`; se registra una sola vez (ADR 0032). `pagos/lo_retenido.py` lee lo retenido a los contratistas de esas obras (`subcontratos.retenido`) con los mismos filtros; el filtro de empresa (`pagos/filtro.py`) ofrece las empresas con algo por pagar, pagado o retenido, y «Sin empresa» si algún contrato con contratista de esas obras aún no la tiene; pedir en la dirección una obra que el filtro no ofrece da 404, como una que no existe, y con una empresa que no ofrece la pantalla se abre sin ese filtro y lo dice (el Excel del reporte lleva a su pantalla). El reporte de pagos de una semana o una quincena (`pagos/reporte.py`) y su Excel (`pagos/excel.py`). |
 | `pagos/` (cont.) | Los gastos indirectos de cada obra (spec #36), su único modelo (`GastoIndirecto`): lo que contabilidad carga a la bolsa de indirectos sin pasar por un pedido, ya pagado y sin IVA, así que no son por pagar; los captura, corrige y quita quien registra pagos en la obra (`pagos/gastos_indirectos.py`); la captura se registra una sola vez (ADR 0032). La bolsa de indirectos de una obra (`pagos/bolsa_de_indirectos.py`, ADR 0030): su total (el % de la obra sobre su importe de Opus sin la bolsa de la obra), lo cargado (lo recibido de los artículos de indirectos, menos lo devuelto, y los gastos indirectos, todo sin IVA), lo disponible, lo cargado a una fecha para el reporte de costo y el aviso de rebase, que revisa también cada recepción (`compras.recepciones.TRAS_RECIBIR`) y liga a la consulta que `reportes` le registra al arrancar. |
 | `reportes/` | El reporte de costo de cada obra (corte 8, ADR 0016), sin modelos: todo se calcula al consultar con la versión vigente, sin IVA y acumulado a la fecha que elige quien consulta («Acumulado al»; `reportes/costo.py`), con las notas de pantalla y Excel en `reportes/notas.py`. La vista de la obra compara por tipo de insumo (materiales y equipo, mano de obra, subcontrato) el presupuesto de las partidas de control, el presupuesto ganado (importe de Opus × paso validado) y el costo real (el consumo del almacén; las compras previas, sin lo que de ellas seguía en el almacén al hacer el inventario inicial, que cuenta cuando sale; la nómina previa, las semanales y las cuotas de mano de obra; el devengado de contratistas con lo ya estimado), con la bolsa, el renglón «Indirectos» (el total de la bolsa de indirectos, sin ganado, contra lo cargado a ella a la fecha), lo que no cubre ninguna partida y el cuadre del almacén (comprado + compras previas + traspasos + ajustes − en almacén = consumido, con lo consumido calculado aparte: el consumo y las compras previas; el sobrante que se les descuenta sale de los ajustes). Cada app dueña da su parte a una fecha: `almacen.libro.consumo` (por imputación) y `almacen.libro.consumo_por_dia` (el de la vista por semana, por día, en una lectura), `almacen.libro.cuadre` (las demás cifras del cuadre), `compras.recepciones.valuado`, `compras.previas.importes`, `subcontratos.devengado`, `nomina.semanal.por_semana`, `nomina.previa.monto_al`, `nomina.cuotas.por_ultimo_dia`, `pagos.bolsa_de_indirectos.cargado_al`. Lo ve quien tiene «ver reportes» y «ver costos». El reporte de la bolsa (`reportes/de_la_bolsa.py`) dice su total por presupuesto e insumo, lo comprometido y lo disponible de hoy, y lo recibido a una fecha y por semana de la obra; lo ve quien tiene «ver la bolsa». La consulta de la bolsa de indirectos de una obra (la vista `indirectos`, spec #36), sin Excel: su total, lo cargado y lo disponible, sus gastos y sus artículos con lo pedido y lo recibido; la abre quien abre el reporte de costo de la obra. El de ahorro de compra (`reportes/ahorro_de_compra.py`, spec #2) suma por pedido y por insumo el ahorro de compra de los pedidos emitidos o cerrados de la obra, con su Excel; lo ve quien tiene «ver costos» y además «ver reportes» o «ver la bolsa» (de serie, dirección, control de obra, contabilidad y compras; residente no). «Por pagar a contratistas», de General (`reportes/por_pagar.py`, su PDF con ReportLab en `reportes/pdf_por_pagar.py` y sus pantallas en `reportes/views_por_pagar.py`), lleva por obra lo que hay que pagarles a los contratistas en una semana de lunes a domingo, desde los saldos de `subcontratos.pagos`; lo ve quien abre los pagos de un contrato y ve costos en la obra. |
 | `archivos/` | Fotos, planos y firmas en el bucket (R2) con subida directa firmada; cada quien pide su formato (`FOTOS`, `PLANOS`, `FIRMAS`; el del logo de la empresa, `LOGOS`, vive en `compras.empresas`). El servidor guarda además los PDF emitidos y los XML de las facturas. `archivos/zips.py` abre los ZIP que alguien sube, con hasta 1,000 entradas, contadas antes de abrirlo, y todas sin comprimir o con deflate, y `archivos/xlsx.py` lee una hoja de un libro de Excel que alguien sube sin armar el libro: solo las partes que hacen falta, cada una una vez. No es app de Django ni capa: no conoce a ninguna. |
@@ -1487,8 +1522,8 @@ definida abajo), nunca al revés.
   se envió y la operación lo aparta dentro de su transacción. El segundo envío no registra nada y
   lleva a donde llevó el primero, con un mensaje informativo. Lo llevan doce formularios: la salida
   del almacén a una partida y a varios conceptos, la devolución al almacén, el envío de un
-  traspaso, la compra previa nueva, el pedido nuevo, Recibir, la devolución a proveedor, los pagos
-  de un pedido y de un contrato, la captura del gasto indirecto y ligar facturas al pedido (cada
+  traspaso, la compra previa nueva, el pedido nuevo, Recibir, la devolución a proveedor, «Registrar
+  pago», los pagos de un contrato, la captura del gasto indirecto y ligar facturas al pedido (cada
   app declara los suyos en
   `<app>/tests/pantallas_protegidas.py`). La marca de enviar una vez
   (`data-enviar-una-vez`, que deshabilita el botón) va solo con el campo del registro (lo vigila

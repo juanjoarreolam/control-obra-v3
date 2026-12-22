@@ -178,7 +178,9 @@ def _bandeja(request, pedida, *, al_ligar: "_AlLigar | None" = None):
         contexto["egresos_y_pagos"] = bandeja_de_facturas.egresos_y_pagos(quien, comprobantes)
         return render(request, "compras/facturas.html", contexto)
 
-    lista = cuadre.con_sustituta(comprobantes)  # cada una, marcada si otra la sustituye
+    # Cada una, marcada si otra la sustituye, y con lo de los pagos que la nombran: de una que no
+    # está ligada, la bandeja dice que ya tiene pagos, y su detalle, dónde cuentan.
+    lista = cuadre.con_sus_pagos(cuadre.con_sustituta(comprobantes))
     elegida = next((f for f in lista if f.pk == factura_pedida), bandeja_de_facturas.primera(lista))
     contexto |= {
         "facturas": lista,
@@ -197,6 +199,8 @@ def _bandeja(request, pedida, *, al_ligar: "_AlLigar | None" = None):
         contexto["saltar"] = bandeja_de_facturas.siguiente(quien, elegida, proveedor)
         # La que dice sustituir a una ligada y no se ligó sola, con la razón.
         contexto["no_se_liga_sola"] = facturas.por_que_no_se_liga_sola(elegida)
+    if elegida is not None and elegida.pagos_que_la_nombran and not elegida.pedido_id:
+        contexto["donde_cuentan_sus_pagos"] = _donde_cuentan_sus_pagos(quien, elegida)
     if elegida is not None and elegida.pedido_id:
         contexto["abre_el_pedido"] = acceso.PEDIDOS.abre(quien, elegida.pedido.obra)
         # Desligar vive en «Pedidos por facturar»: «Ligadas» enlaza a su pedido ahí, con el filtro
@@ -207,6 +211,21 @@ def _bandeja(request, pedida, *, al_ligar: "_AlLigar | None" = None):
             else None
         )
     return render(request, "compras/facturas.html", contexto)
+
+
+def _donde_cuentan_sus_pagos(quien, factura: Comprobante) -> str:
+    """Dónde cuentan los pagos que nombran a una factura sin liga (de `cuadre.con_sus_pagos`), para
+    su detalle: en el pedido en que se quedaron, si ella ya no cuenta, sin nombrarlo a quien no abre
+    los pedidos de su obra; si sí cuenta, en ninguno hasta que se ligue."""
+    if factura.sus_pagos_cuentan_en is not None:
+        pedido = Pedido.objects.select_related("obra").get(pk=factura.sus_pagos_cuentan_en)
+        cual = (
+            f"el {pedido}" if acceso.PEDIDOS.abre(quien, pedido.obra) else "un pedido de otra obra"
+        )
+        return f"cuentan en {cual}, como pago sin factura"
+    if factura.situacion == SituacionDeLaFactura.POR_LIGAR:
+        return "al ligarla, se van con ella a su pedido"
+    return "no cuentan en ningún pedido"
 
 
 def _pestana_de_pedidos(
@@ -371,7 +390,8 @@ class _PorLigar:
     """Una factura por ligar del pedido elegido en la pestaña: si va marcada, desplegada y
     resaltada, la dirección que la despliega o la pliega sin tocar lo demás de la selección
     (`alternar`) y, si va marcada y ya no se liga, por qué (`facturas.ya_no_se_liga`, o "").
-    Marcar no la despliega."""
+    Marcar no la despliega. `con_pagos`: lo de los pagos que la nombran, que se van con ella al
+    pedido al que se ligue (cero, sin ellos)."""
 
     factura: Comprobante
     marcada: bool
@@ -379,6 +399,7 @@ class _PorLigar:
     resaltada: bool
     alternar: str
     ya_no_se_liga: str
+    con_pagos: Decimal
 
 
 def _facturas_por_ligar(
@@ -415,6 +436,7 @@ def _facturas_por_ligar(
         else None,
     )
     va_desplegada = _va_desplegada(barra)
+    con_pagos = cuadre.pagado_a_las_facturas([f.pk for f in candidatas])
     return {
         "por_ligar": [
             _PorLigar(
@@ -426,6 +448,7 @@ def _facturas_por_ligar(
                     pedido, proveedor, candidatas, seleccion, resaltada, f, va_desplegada
                 ),
                 ya_no_se_liga=en_pantalla.ya_no_se_ligan.get(f.pk, ""),
+                con_pagos=con_pagos.get(f.pk, Decimal(0)),
             )
             for f in candidatas
         ],

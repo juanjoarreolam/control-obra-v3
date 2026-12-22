@@ -6,6 +6,7 @@ destajo con todo en cero (entonces el líquido es el importe).
     de(estimacion, renglones=()) -> Caratula   # renglones: los del borrador (`estimaciones`)
     amortizar(importe, anticipos, monto, *, saldo) / retener(importe, %) / iva(subtotal, %)
     por_amortizar_inicial(contrato) -> Decimal
+    por_amortizar_del_alta(contrato) -> Decimal   # lo que queda del saldo a la fecha de alta
     ANTICIPOS_QUE_CUENTAN: Q   # sobre AnticipoDelContrato; la leen también los pagos
     retenido_en_cada_estimacion() -> expresión   # Σ retenciones aplicadas de cada enviada de una
                                                  # consulta (la lee el reporte por pagar)
@@ -270,6 +271,19 @@ def por_amortizar_inicial(contrato: ContratoConContratista) -> Decimal:
     de fecha posterior al día de su alta."""
     anticipos = AnticipoDelContrato.objects.filter(contrato=contrato).filter(ANTICIPOS_QUE_CUENTAN)
     return contrato.anticipo_por_amortizar + sum((a.monto for a in anticipos), CERO)
+
+
+def por_amortizar_del_alta(contrato: ContratoConContratista) -> Decimal:
+    """Lo que queda del saldo del anticipo por amortizar a la fecha de alta tras lo amortizado
+    (calculado o sobrescrito) en las estimaciones autorizadas: nunca más que lo que le queda por
+    amortizar al contrato, ni menos de cero."""
+    if not contrato.anticipo_por_amortizar:
+        return CERO
+    amortizado = EstimacionDeSubcontrato.objects.filter(
+        contrato=contrato, estado=EstadoDeEstimacion.AUTORIZADA
+    ).aggregate(suma=Sum(Coalesce("amortizacion_sobrescrita", "amortizacion_calculada")))["suma"]
+    queda = por_amortizar_inicial(contrato) - (amortizado or CERO)
+    return max(min(contrato.anticipo_por_amortizar, queda), CERO)
 
 
 def de(estimacion: EstimacionDeSubcontrato, renglones=()) -> Caratula:

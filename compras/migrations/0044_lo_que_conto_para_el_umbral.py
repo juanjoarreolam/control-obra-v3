@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('compras', '0039_vigencia_de_la_cotizacion_en_el_renglon_de_pedido'),
+        ('compras', '0043_ultimo_pedido_de_la_factura'),
     ]
 
     operations = [
