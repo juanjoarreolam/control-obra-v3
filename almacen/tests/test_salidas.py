@@ -617,6 +617,15 @@ def _con_piso_en_la_explosion() -> bytes:
     return archivo_sintetico(recursos=recursos, componentes=componentes)
 
 
+def _piso_de_la_explosion(existencia: str, factor: str = "0.1666666667"):
+    """La obra con 10 M2 de piso en la explosión de Muros de cada edificio y `existencia` M2 en el
+    almacén, el piso y su PZA de `factor` M2 (6 piezas por M2)."""
+    g = obra_con_almacen(contenido=_con_piso_en_la_explosion())
+    piso = g.entra("MAT-PIS", existencia)
+    assert salidas.explotado(g.muros(1), piso) == D("10")
+    return g, piso, unidades.definir(g.almacenista, piso, "PZA", D(factor))
+
+
 @pytest.mark.parametrize(
     ("envios", "fuera"),
     [
@@ -631,10 +640,7 @@ def test_sacar_justo_lo_de_la_explosion_en_piezas_no_queda_fuera_de_explosion(
 ):
     """La explosión trae 10 M2 y hay 20: 60 PZA de «1 M2 = 6 PZA» son 10.000000002 M2, y lo que
     pasa es solo el resto de convertir, de una vez o en partes. Control: 61 PZA sí la rebasan."""
-    g = obra_con_almacen(contenido=_con_piso_en_la_explosion())
-    piso = g.entra("MAT-PIS", "20")
-    assert salidas.explotado(g.muros(1), piso) == D("10")
-    pza = unidades.definir(g.almacenista, piso, "PZA", D("0.1666666667"))
+    g, piso, pza = _piso_de_la_explosion("20")
 
     hechas = [
         salidas.registrar(g.almacenista, piso, g.muros(1), D(c), unidad=pza, recibe=cuadrilla)
@@ -642,6 +648,63 @@ def test_sacar_justo_lo_de_la_explosion_en_piezas_no_queda_fuera_de_explosion(
     ]
 
     assert [s.fuera_de_explosion for s in hechas] == fuera
+
+
+@pytest.mark.parametrize(
+    ("factor", "en_piezas", "en_m2", "fuera"),
+    [
+        ("0.1666666667", "30", "5", False),
+        ("0.1666666667", "54", "1", False),
+        ("0.0416666667", "120", "5", False),
+        ("0.1666666667", "30", "5.0001", True),
+    ],
+    ids=["30-y-5", "54-y-1", "de-24-por-m2", "control-rebasa"],
+)
+def test_sacar_justo_lo_de_la_explosion_en_piezas_y_en_m2_no_queda_fuera_de_explosion(
+    cuadrilla, factor, en_piezas, en_m2, fuera
+):
+    """30 PZA (5.000000001 M2) y 5 M2 pasan de los 10 M2 solo por el resto de convertir las piezas,
+    vayan primero (Edificio 1) o al último (Edificio 2). Control: con 5.0001 M2 sí los rebasan."""
+    g, piso, pza = _piso_de_la_explosion("40", factor)
+
+    def sale(partida, cantidad, unidad=None):
+        return salidas.registrar(
+            g.almacenista, piso, partida, D(cantidad), unidad=unidad, recibe=cuadrilla
+        ).fuera_de_explosion
+
+    assert [sale(g.muros(1), en_piezas, pza), sale(g.muros(1), en_m2)] == [False, fuera]
+    assert [sale(g.muros(2), en_m2), sale(g.muros(2), en_piezas, pza)] == [False, fuera]
+
+
+def test_el_envio_tampoco_cuenta_el_resto_de_lo_que_ya_salio_en_piezas(cuadrilla):
+    """Ya salieron 30 PZA a cada edificio: el envío en M2 completa los 10 del 1 con 5 y, control,
+    rebasa los del 2 con 5.0001."""
+    g, piso, pza = _piso_de_la_explosion("40")
+    for edificio in (1, 2):
+        salidas.registrar(
+            g.almacenista, piso, g.muros(edificio), D("30"), unidad=pza, recibe=cuadrilla
+        )
+
+    hechas = salidas.registrar_envio(
+        g.almacenista, piso, {g.muros(1): D("5"), g.muros(2): D("5.0001")}, recibe=cuadrilla
+    )
+
+    assert [s.fuera_de_explosion for s in hechas] == [False, True]
+
+
+@pytest.mark.parametrize(
+    ("en_m2", "fuera"), [("9.999999", False), ("10.005", True)], ids=["justo", "rebasa"]
+)
+def test_lo_que_salio_en_una_unidad_chica_solo_perdona_su_propio_resto(cuadrilla, en_m2, fuera):
+    """1 mm2 (0.000001 M2) no vuelve resto de convertir los 0.005 M2 que después rebasan: el resto
+    crece con lo que se convirtió, no con la explosión."""
+    g, piso, _ = _piso_de_la_explosion("20")
+    mm2 = unidades.definir(g.almacenista, piso, "mm2", D("0.000001"))
+    salidas.registrar(g.almacenista, piso, g.muros(1), D("1"), unidad=mm2, recibe=cuadrilla)
+
+    salida = salidas.registrar(g.almacenista, piso, g.muros(1), D(en_m2), recibe=cuadrilla)
+
+    assert salida.fuera_de_explosion is fuera
 
 
 @pytest.mark.parametrize("piezas", ["61", "60.0003", "60.0001"])
