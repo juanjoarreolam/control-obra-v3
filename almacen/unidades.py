@@ -206,7 +206,7 @@ from django.db import transaction
 from django.db.models import Min, QuerySet
 from django.utils import timezone
 
-from almacen.cifras import exacta
+from almacen.cifras import DECIMALES_EN_PANTALLA, exacta
 from almacen.models import (
     CambioDeUnidadDeCompra,
     CorreccionDeFactor,
@@ -232,8 +232,6 @@ _UMBRAL = Decimal("1E-9")
 # Lo escrito en una unidad de compra que difiere de la existencia en menos, en esa unidad y en la
 # de Opus, se lleva toda la existencia (`lo_que_sale`): medio cuarto decimal.
 TOPE_DEL_RESTO = Decimal("0.00005")
-# Los decimales con que las pantallas y el PDF dicen una cantidad (`almacen.cifras.cifra`).
-_DECIMALES_EN_PANTALLA = 4
 # Dígitos para multiplicar o dividir sin redondear antes de tiempo: 24 por cada número.
 _PRECISION = 60
 # Lo más que trae la búsqueda del catálogo.
@@ -268,7 +266,7 @@ class YaExiste(UnidadRechazada):
     def __init__(self, unidad: UnidadDeCompra, insumo: Insumo):
         self.unidad = unidad
         super().__init__(
-            f"La unidad «{unidad.nombre}» ya existe para la clave {insumo.clave}: {_texto(unidad)}."
+            f"La unidad «{unidad.nombre}» ya existe para la clave {insumo.clave}: {unidad}."
         )
 
 
@@ -382,7 +380,7 @@ class Cantidad:
 
     def lo_mas_corto_en(self, otra: Unidad, magnitud: Decimal = CERO) -> Decimal:
         """Convertida a `otra`, el número más corto que dice lo mismo: el de menos decimales, hasta
-        `_DECIMALES_EN_PANTALLA`, que difiere de la conversión solo en un residuo de convertir
+        `cifras.DECIMALES_EN_PANTALLA`, que difiere de la conversión solo en un residuo de convertir
         entre las dos. Si ninguno, es una fracción de verdad y queda la conversión. `magnitud` (en
         su misma unidad): la cantidad de la que es parte, como en `es_residuo_frente_a`. Con el
         mismo factor no hay resto que quitar, y lo que no es cero nunca queda en cero."""
@@ -390,7 +388,7 @@ class Cantidad:
         if otra.factor == self.unidad.factor:
             return convertida
         de_que = Cantidad(magnitud, self.unidad).convertida_a(otra)
-        for decimales in range(_DECIMALES_EN_PANTALLA + 1):
+        for decimales in range(DECIMALES_EN_PANTALLA + 1):
             corto = convertida.quantize(UNO.scaleb(-decimales), ROUND_HALF_UP)
             resto = Cantidad(corto - convertida, otra)
             if corto and resto.es_residuo_frente_a(self.unidad, magnitud=de_que):
@@ -753,7 +751,7 @@ def definir(quien, insumo: Insumo, nombre: str, factor: Decimal) -> UnidadDeComp
         obra=insumo.obra,
         dada_de_alta_por=quien,
     )
-    _registrar(quien, unidad, insumo.obra, f"Dio de alta {_texto(unidad)}.")
+    _registrar(quien, unidad, insumo.obra, f"Dio de alta {unidad}.")
     return unidad
 
 
@@ -815,7 +813,7 @@ def definir_varias(quien, altas: Iterable[tuple[Insumo, str, Decimal]]) -> list[
             CambioDeUnidadDeCompra(
                 unidad=unidad,
                 factor=unidad.factor,
-                descripcion=f"Dio de alta {_texto(unidad)}.",
+                descripcion=f"Dio de alta {unidad}.",
                 quien=quien,
                 obra_id=unidad.obra_id,
             )
@@ -911,7 +909,7 @@ def proponer(
     motivo = _motivo(motivo)
     unidad = _bloquear(unidad.pk)
     if factor == unidad.factor:
-        raise UnidadRechazada(f"{_texto(unidad)}: propón un factor distinto del actual.")
+        raise UnidadRechazada(f"{unidad}: propón un factor distinto del actual.")
     CorreccionDeFactor.objects.filter(unidad=unidad, estado=EstadoDeCorreccion.PENDIENTE).update(
         estado=EstadoDeCorreccion.REEMPLAZADA, resuelta_por=quien, resuelta_en=timezone.now()
     )
@@ -993,7 +991,7 @@ def revisar(quien, unidad: UnidadDeCompra, *, obra) -> None:
         return
     unidad = UnidadDeCompra.objects.select_related("del_catalogo").get(pk=unidad.pk)
     NombreDeUnidad.objects.filter(pk=unidad.del_catalogo_id).update(revisado=True)
-    _registrar(quien, unidad, obra, f"Revisó {_texto(unidad)}.")
+    _registrar(quien, unidad, obra, f"Revisó {unidad}.")
 
 
 def revisar_nombre(guardado: NombreDeUnidad) -> None:
@@ -1290,7 +1288,3 @@ def _registrar(quien, unidad: UnidadDeCompra, obra, descripcion: str) -> None:
     CambioDeUnidadDeCompra.objects.create(
         unidad=unidad, factor=unidad.factor, descripcion=descripcion, quien=quien, obra=obra
     )
-
-
-def _texto(unidad: UnidadDeCompra) -> str:
-    return f"1 {unidad.nombre} = {exacta(unidad.factor)} {unidad.unidad_de_opus}"

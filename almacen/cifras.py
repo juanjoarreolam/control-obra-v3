@@ -4,6 +4,7 @@
 
     cifra(valor, *, decimales=4, miles=True) -> str   # 1234.50000 → «1,234.5»
     exacta(valor) -> str                                # sin redondear ni separar miles
+    equivale(unidad, factor, otra) -> str               # «1 kilo = 0.02 bulto»
     con_sus_decimales(valor) -> str                     # 12.345678 → «12.345678»; con miles
     sin_coma_de_miles(texto) -> str                     # «1,234.5 » → «1234.5»; «1,5» se queda
 
@@ -18,8 +19,11 @@ de compras previas y el volumen a mano de la estimación al cliente.
 import re
 from decimal import Decimal
 
+# Los decimales con que las pantallas, los avisos y el PDF dicen una cantidad.
+DECIMALES_EN_PANTALLA = 4
 
-def cifra(valor, *, decimales: int | None = 4, miles: bool = True) -> str:
+
+def cifra(valor, *, decimales: int | None = DECIMALES_EN_PANTALLA, miles: bool = True) -> str:
     """Hasta `decimales` (None: todos los que tenga) y, con `miles`, con separador de miles.
     Vacío si no hay valor."""
     if valor is None or valor == "":
@@ -35,6 +39,11 @@ def cifra(valor, *, decimales: int | None = 4, miles: bool = True) -> str:
 
 def exacta(valor) -> str:
     return cifra(valor, decimales=None, miles=False)
+
+
+def equivale(unidad: str, factor, otra: str) -> str:
+    """Cuántas de `otra` es una de `unidad`, con el factor exacto: «1 kilo = 0.02 bulto»."""
+    return f"1 {unidad} = {exacta(factor)} {otra}"
 
 
 def con_sus_decimales(valor) -> str:

@@ -25,7 +25,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from almacen import topes, unidades
 from almacen.acceso import convierte_unidades, da_de_alta_unidades
-from almacen.cifras import cifra, exacta, sin_coma_de_miles
+from almacen.cifras import cifra, equivale, exacta, sin_coma_de_miles
 from almacen.forms import FormularioDeLaVentana, opcion_de_opus
 from almacen.models import Movimiento, UnidadDeCompra
 from cuentas import enviados
@@ -64,7 +64,7 @@ def equivalencia(request, insumo_pk):
     nueva, de_opus = form.cleaned_data["nombre"], insumo.unidad
     de, en = (nueva, de_opus) if form.al_reves else (de_opus, nueva)
     otra = unidades.al_reves(form.cleaned_data["factor"])
-    return JsonResponse({"lectura": f"1 {de} = {exacta(otra)} {en}"})
+    return JsonResponse({"lectura": equivale(de, otra, en)})
 
 
 @require_POST

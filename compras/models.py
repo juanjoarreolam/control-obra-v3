@@ -194,6 +194,15 @@ class Requisicion(models.Model):
         """De dónde salió, si fue del programa: «programa, semana del 26/10/2026»."""
         return f"programa, semana del {fecha(self.semana)}" if self.semana else ""
 
+    def propuso(self, renglon: "RenglonDeRequisicion") -> Decimal | None:
+        """Lo que propuso el programa en el cargo de `renglon`, exacto y en unidad de Opus, como se
+        guardó al generarla (en `programa`, `compras.propuestas.crear`): sigue ahí aunque
+        `cantidad_propuesta` guarde lo que se escribió hacia abajo. None si no lo propuso, o si se
+        generó antes de que se guardara."""
+        propuesto = (self.programa or {}).get("propuesto", {})
+        cantidad = propuesto.get(f"{renglon.insumo_id}:{renglon.partida_id}")
+        return None if cantidad is None else Decimal(cantidad)
+
 
 class RenglonDeRequisicion(models.Model):
     """Un insumo requisitado, cargado a una partida de control (y por ella, a un lote)."""
@@ -274,9 +283,13 @@ class RenglonDeRequisicion(models.Model):
 
     # Sin enviar, lo que rebasa hoy el saldo por requisitar y el motivo que le vale
     # (`requisiciones.Rebase`): lo deja en el renglón quien lo leyó con
-    # `requisiciones.lo_que_rebasa` (la pantalla de la requisición, y `enviar` en los que pide
-    # motivo). La enviada no lo lee: dice lo que registró al enviarse.
+    # `requisiciones.lo_que_rebasa` (la pantalla de la requisición, y `enviar` en los que lista
+    # «Antes de enviar»: los que piden motivo y los que rebasan con el suyo ya escrito). La enviada
+    # no lo lee: dice lo que registró al enviarse.
     rebase_de_hoy = None
+    # El motivo que ese envío traía escrito para el renglón (vacío si falta): no se guarda, lo deja
+    # `enviar` en los mismos para que «Antes de enviar» lo conserve.
+    motivo_escrito = ""
 
     @property
     def dice_que_rebasa(self) -> bool:

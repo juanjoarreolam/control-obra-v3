@@ -23,15 +23,18 @@ Cada renglón se crea en la unidad por omisión de requisición del insumo en la
 (`almacen.unidades.por_omision`; la propuesta no la anota), con la cantidad exacta que se propone
 pasada a los decimales de la captura como al sumar o al editar
 (`requisiciones.a_la_unidad_del_renglon`): al medio hacia arriba, o hacia abajo si solo así cabe en
-el saldo por requisitar de su partida. Si en esa unidad queda en 0, en la de Opus. Guarda en
-`cantidad_propuesta` lo que propuso el programa, en unidad de Opus (lo escrito, si fue hacia
-abajo: `requisiciones.como_se_escribio`); `necesidades` es lo que pedía el programa al
-generarla, por insumo y partida de control, y `avance`, el avance validado del que partía, por
-partida y lote; se guardan para avisar si el programa cambió sin confundirlo con el avance que se
-capture después. Esa revisión es un punto de extensión (`programa` registra la suya): `revision`
-devuelve `None` si no hay fuente o si la requisición no es una propuesta sin enviar. Dice por
-separado dos motivos, el programa cambió o control de obra cerró el saldo inicial de avance
-después de generarla, y la pantalla dice un aviso por motivo y marca los renglones de los dos.
+el saldo por requisitar de su partida. Si en esa unidad queda en 0, en la de Opus; si tampoco en
+ella hay a esos decimales una cantidad que quepa, la exacta. Guarda en `cantidad_propuesta` lo que
+propuso el programa, en unidad de Opus (lo escrito, si fue hacia abajo:
+`requisiciones.como_se_escribio`), y lo exacto, por insumo y partida de control, en la requisición
+(`Requisicion.propuso`): de ahí parte al pasar a otra unidad. `necesidades` es lo que pedía el
+programa al generarla, por insumo y partida de control, y `avance`, el avance validado del que
+partía, por partida y lote; se guardan para avisar si el programa cambió sin confundirlo con el
+avance que se capture después. Esa revisión es un punto de extensión (`programa` registra la
+suya): `revision` devuelve `None` si no hay fuente o si la requisición no es una propuesta sin
+enviar. Dice por separado dos motivos, el programa cambió o control de obra cerró el saldo inicial
+de avance después de generarla, y la pantalla dice un aviso por motivo y marca los renglones de los
+dos.
 Con el saldo inicial de avance de la obra abierto, la revisión trae su aviso y ningún enlace para
 generarla de nuevo; la pantalla lo dice arriba.
 """
@@ -159,6 +162,9 @@ def crear(
                         f"{partida}:{'' if lote is None else lote}": paso
                         for (partida, lote), paso in (avance or {}).items()
                     },
+                    "propuesto": {
+                        f"{uno.insumo.pk}:{uno.partida.pk}": str(uno.cantidad) for uno in propuestos
+                    },
                 },
             )
     except IntegrityError:  # Otro la generó al mismo tiempo.
@@ -192,7 +198,8 @@ def _como_se_escribe(
 ) -> tuple[UnidadDeCompra | None, Decimal]:
     """En qué unidad y con qué cantidad va el renglón de lo propuesto (`exacta`, en unidad de Opus)
     si a su partida le caben `cabe`: en `unidad` o, si en ella queda en 0 o solo cabría 0, en la de
-    Opus; si tampoco ahí, la exacta."""
+    Opus; si tampoco ahí, la exacta, con más decimales que los de la captura (0.00007 bulto con
+    ese mismo saldo)."""
     for en in (unidad, None):
         a = Unidad.de(en)
         cantidad = requisiciones.a_la_unidad_del_renglon(Cantidad(exacta), a, cabe)
