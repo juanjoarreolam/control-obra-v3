@@ -8,7 +8,7 @@ import pytest
 from django.urls import reverse
 
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
-from presupuesto import partidas, vigente, viviendas
+from presupuesto import lotificacion, partidas, views, vigente, viviendas
 from presupuesto.models import PartidaDeControl, Presupuesto, ViviendaDelLote
 from presupuesto.tests.utiles import (
     CIMBRA,
@@ -811,6 +811,27 @@ def test_en_vivienda_quitar_lee_las_partidas_antes_y_despues_para_comparar(clien
         client.post(pantalla_de_partidas(presupuesto), datos)
 
     assert contar(consultas).lecturas == 3
+
+
+def test_si_los_lotes_llegan_mientras_se_abre_la_operacion_el_aviso_sale(
+    client, obra, control, monkeypatch
+):
+    """Si hay viviendas lo dice el presupuesto ya bloqueado: le ponen su nivel de lotificación
+    entre que la petición lo lee y que la operación lo bloquea."""
+    presupuesto = _sin_partidas(obra, 4)
+    nivel = presupuesto.nivel_de_lotificacion
+    lotificacion.cambiar_nivel(control, presupuesto, None)
+    leer_lo_elegido = views.enviados.elegido
+
+    def mientras_llegan_los_lotes(*args, **kwargs):
+        ahora = Presupuesto.objects.get(pk=presupuesto.pk)
+        if ahora.nivel_de_lotificacion is None:
+            lotificacion.cambiar_nivel(control, ahora, nivel)
+        return leer_lo_elegido(*args, **kwargs)
+
+    monkeypatch.setattr(views.enviados, "elegido", mientras_llegan_los_lotes)
+
+    assert (FALTA_DECIR_CUANTAS, "warning") in _enviar(client, presupuesto, DE_UNA_VEZ)
 
 
 # --- La ficha del lote y las viviendas del prototipo ----------------------------------------

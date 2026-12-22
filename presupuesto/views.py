@@ -501,7 +501,9 @@ def _avisa_las_viviendas(operacion):
     def con_su_aviso(request, elegido: Presupuesto, *args) -> None:
         de_las_viviendas = ""
         with transaction.atomic():
-            if elegido.nivel_de_lotificacion is None:
+            # Con el candado: el de `elegido` se leyó antes y pudo cambiar.
+            bloqueado = Presupuesto.objects.select_for_update(of=("self",)).get(pk=elegido.pk)
+            if bloqueado.nivel_de_lotificacion is None:
                 pone_sus_mensajes = operacion(request, elegido, *args)
             else:
                 lectura = partidas.lectura_para_guardar(elegido)

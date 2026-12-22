@@ -580,14 +580,19 @@ def test_dos_medias_bolsas_vacian_la_bolsa_que_entro(g, cuadrilla):
 
 @pytest.mark.parametrize(
     ("existencia", "bolsas", "guarda", "fuera"),
-    [("4", "6", "4", False), ("5", "6.0003", "4.0002000002", True)],
-    ids=["se-lleva-la-existencia", "control-rebasa"],
+    [
+        ("4", "6", "4", False),
+        ("4.00003", "6.00009", "4.00003", False),
+        ("5", "6.0003", "4.0002000002", True),
+    ],
+    ids=["se-lleva-la-existencia", "lo-escrito-rebasa-y-lo-que-sale-no", "control-rebasa"],
 )
 def test_fuera_de_explosion_se_decide_con_lo_que_de_verdad_sale(
     g, cuadrilla, existencia, bolsas, guarda, fuera
 ):
     """6 bolsa son 4.0000000002 bulto; con 4 de existencia salen los 4 de la explosión de
-    Muros. Control: con 5, 6.0003 bolsa (4.0002000002) sí la rebasan."""
+    Muros. Con 4.00003, 6.00009 bolsa (4.0000600002) pasarían el tope del resto, pero salen los
+    4.00003. Control: con 5, 6.0003 bolsa (4.0002000002) sí la rebasan."""
     cemento, bolsa = _cemento_en(g, "bolsa", "0.6666666667", existencia)
 
     salida = salidas.registrar(
@@ -1008,18 +1013,25 @@ def test_el_envio_lee_como_cero_la_existencia_que_es_un_resto_de_redondeo(g, cua
     ("existencia", "bolsas", "a_muros", "fuera"),
     [
         ("6", "6", "3.9999999999", False),
+        ("6.00003", "6.00009", "4.0000299999", False),
         ("7", "6", "4.0000000002", False),
         ("7", "6.0003", "4.0002000002", True),
     ],
-    ids=["la-ultima-se-lleva-lo-que-queda", "solo-el-resto-de-convertir", "control-rebasa"],
+    ids=[
+        "la-ultima-se-lleva-lo-que-queda",
+        "lo-escrito-rebasa-y-lo-que-sale-no",
+        "solo-el-resto-de-convertir",
+        "control-rebasa",
+    ],
 )
 def test_en_el_envio_fuera_de_explosion_se_decide_con_lo_que_de_verdad_sale(
     g, cuadrilla, existencia, bolsas, a_muros, fuera
 ):
     """3 bolsa a Cimentación y 6 a Muros del Edificio 1, en ese orden: 2.0000000001 y
     4.0000000002 bulto. Con 6 de existencia, Muros, la última, se lleva lo que queda, que no
-    rebasa sus 4 de explosión. Con 7 salen los 4.0000000002, que la pasan solo por el resto de
-    convertir. Control: con 7, 6.0003 bolsa (4.0002000002) sí la rebasan."""
+    rebasa sus 4 de explosión; con 6.00003 y 6.00009 bolsa (4.0000600002), tampoco: se lleva
+    4.0000299999. Con 7 salen los 4.0000000002, que la pasan solo por el resto de convertir.
+    Control: con 7, 6.0003 bolsa (4.0002000002) sí la rebasan."""
     cemento, bolsa = _cemento_en(g, "bolsa", "0.6666666667", existencia)
 
     a_cimentacion, a_muros_1 = salidas.registrar_envio(
