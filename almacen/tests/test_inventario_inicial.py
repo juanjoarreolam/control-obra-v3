@@ -1,7 +1,8 @@
 """Inventario inicial: el conteo físico con el que una obra en curso fija sus existencias una sola
 vez. El faltante contra lo registrado es consumo previo al conteo (a la obra, sin partida); el
-sobrante entra al precio de las compras previas o, si no las hay, al costo de Opus. No se
-autoriza. Desde entonces toda salida se registra: un faltante ya pide un ajuste autorizado.
+sobrante entra al precio de las compras previas o, si no las hay, al costo de Opus. Se autoriza
+como el conteo físico (`hacer_inventario_inicial` lo termina y lo autoriza Dirección). Desde
+entonces toda salida se registra: un faltante ya pide un ajuste autorizado.
 
 El precio de las compras previas lo da `compras` (arriba): aquí se sustituye con
 `precios_previos`.
@@ -14,6 +15,7 @@ import pytest
 
 from almacen import conteos, libro
 from almacen.models import EstadoDeAjuste, EstadoDeConteo
+from almacen.tests.inventario_inicial import direccion_de, hacer_inventario_inicial
 from almacen.tests.test_ajustes import _con_existencia
 from almacen.tests.test_libro import _insumo
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
@@ -45,7 +47,7 @@ def precios_previos():
 def _contar(conteo, cantidades: dict):
     for insumo, cantidad in cantidades.items():
         renglon = conteo.renglones.get(insumo=insumo)
-        conteos.contar(renglon, D(cantidad))
+        conteos.contar(renglon.conteo.creado_por, renglon, D(cantidad))
 
 
 def test_50_registrados_y_30_contados_son_20_de_consumo_previo_sin_partida(arboleda, almacenista):
@@ -53,7 +55,7 @@ def test_50_registrados_y_30_contados_son_20_de_consumo_previo_sin_partida(arbol
 
     conteo = conteos.crear_inventario_inicial(almacenista, arboleda)
     _contar(conteo, {cemento: "30"})
-    conteos.terminar(almacenista, conteo)
+    hacer_inventario_inicial(almacenista, conteo)
 
     assert libro.existencias(arboleda) == {cemento.pk: D("30")}
     consumo = conteo.ajustes.get()
@@ -62,17 +64,17 @@ def test_50_registrados_y_30_contados_son_20_de_consumo_previo_sin_partida(arbol
     assert (salida.cantidad, salida.partida, salida.costo_unitario) == (D("20"), None, D("4100"))
 
 
-def test_se_cierra_sin_autorizacion_y_fija_la_fecha_del_conteo(arboleda, almacenista):
+def test_al_autorizarse_fija_la_fecha_del_conteo(arboleda, almacenista):
     cemento = _con_existencia(arboleda, almacenista, "50")
     conteo = conteos.crear_inventario_inicial(almacenista, arboleda)
     _contar(conteo, {cemento: "30"})
 
-    conteos.terminar(almacenista, conteo)
+    hacer_inventario_inicial(almacenista, conteo)
 
     conteo.refresh_from_db()
-    assert conteo.estado == EstadoDeConteo.CERRADO
-    assert conteo.resuelto_en is not None and conteo.resuelto_por == almacenista
-    assert {a.estado for a in conteo.ajustes.all()} == {EstadoDeAjuste.APLICADO}
+    assert conteo.estado == EstadoDeConteo.AUTORIZADO
+    assert conteo.resuelto_en is not None and conteo.resuelto_por == direccion_de(arboleda)
+    assert {a.estado for a in conteo.ajustes.all()} == {EstadoDeAjuste.AUTORIZADO}
     assert conteos.inventario_inicial(arboleda) == conteo
 
 
@@ -80,10 +82,10 @@ def test_el_sobrante_entra_al_precio_de_las_compras_previas(arboleda, almacenist
     arena = _insumo(arboleda, "MAT-ARE", unidad="m3")
     precios_previos[arena.pk] = D("350.123456789012")
     conteo = conteos.crear_inventario_inicial(almacenista, arboleda)
-    conteos.agregar(conteo, arena)
+    conteos.agregar(conteo.creado_por, conteo, arena)
     _contar(conteo, {arena: "8"})
 
-    conteos.terminar(almacenista, conteo)
+    hacer_inventario_inicial(almacenista, conteo)
 
     (entrada,) = libro.del_origen(conteo.ajustes.get())
     assert (entrada.cantidad, entrada.costo_unitario, entrada.partida) == (
@@ -102,7 +104,7 @@ def test_un_insumo_contado_sin_compras_previas_entra_al_costo_de_opus(
     conteo = conteos.crear_inventario_inicial(almacenista, arboleda)
     _contar(conteo, {cemento: "12"})
 
-    conteos.terminar(almacenista, conteo)
+    hacer_inventario_inicial(almacenista, conteo)
 
     (entrada,) = libro.del_origen(conteo.ajustes.get())
     assert (entrada.cantidad, entrada.costo_unitario) == (D("2"), cemento.costo)
@@ -115,7 +117,7 @@ def test_lista_todos_los_insumos_con_existencia_y_se_le_agregan_otros(arboleda, 
     arena = _insumo(arboleda, "MAT-ARE")
 
     conteo = conteos.crear_inventario_inicial(almacenista, arboleda)
-    conteos.agregar(conteo, arena)
+    conteos.agregar(conteo.creado_por, conteo, arena)
 
     assert conteo.inicial
     assert set(conteo.renglones.values_list("insumo", flat=True)) == {
@@ -142,7 +144,7 @@ def test_una_sola_vez_por_obra(arboleda, almacenista):
     cemento = _con_existencia(arboleda, almacenista, "50")
     conteo = conteos.crear_inventario_inicial(almacenista, arboleda)
     _contar(conteo, {cemento: "30"})
-    conteos.terminar(almacenista, conteo)
+    hacer_inventario_inicial(almacenista, conteo)
 
     with pytest.raises(conteos.ConteoRechazado, match="ya tiene su inventario inicial"):
         conteos.crear_inventario_inicial(almacenista, arboleda)
@@ -170,7 +172,7 @@ def test_desde_entonces_un_faltante_ya_no_es_consumo_previo_sino_un_ajuste_por_a
     cemento = _con_existencia(arboleda, almacenista, "50")
     inicial = conteos.crear_inventario_inicial(almacenista, arboleda)
     _contar(inicial, {cemento: "30"})
-    conteos.terminar(almacenista, inicial)
+    hacer_inventario_inicial(almacenista, inicial)
 
     conteo = conteos.crear(almacenista, arboleda, todos=True)
     _contar(conteo, {cemento: "28"})
@@ -194,13 +196,13 @@ def test_queda_en_el_historial_con_su_importe_neto(arboleda, almacenista, precio
     arena = _insumo(arboleda, "MAT-ARE", unidad="m3")
     precios_previos[arena.pk] = D("300")
     conteo = conteos.crear_inventario_inicial(almacenista, arboleda)
-    conteos.agregar(conteo, arena)
+    conteos.agregar(conteo.creado_por, conteo, arena)
     _contar(conteo, {cemento: "30", arena: "4"})
 
-    conteos.terminar(almacenista, conteo)
+    hacer_inventario_inicial(almacenista, conteo)
 
-    cambio = Cambio.objects.get(quien=almacenista)
-    assert f"Cerró el inventario inicial de {arboleda} (2 diferencias)" in cambio.descripcion
+    cambio = Cambio.objects.get(quien=direccion_de(arboleda), detalle__conteo=conteo.pk)
+    assert cambio.descripcion == f"Autorizó el {conteo} de {arboleda} (2 diferencias)."
     assert cambio.detalle["importe"] == "-800.00"  # -20 × 100 + 4 × 300
 
 
@@ -213,7 +215,7 @@ def test_un_inventario_cerrado_antes_de_la_medianoche_lleva_la_fecha_local(
 
     conteo = conteos.crear_inventario_inicial(almacenista, arboleda)
     _contar(conteo, {cemento: "30"})
-    conteos.terminar(almacenista, conteo)
+    hacer_inventario_inicial(almacenista, conteo)
 
     assert str(conteo) == "inventario inicial del 15/10/2026"
     with pytest.raises(conteos.ConteoRechazado, match=r"inventario inicial, del 15/10/2026:"):

@@ -144,9 +144,9 @@ class Cambio(models.Model):
 
 
 class IntentoFallido(models.Model):
-    """Un intento fallido de entrada o de «Cambiar contraseña», para el bloqueo por usuario y el
-    límite por IP. Se anota antes de revisar la contraseña y se borra si acierta
-    (`cuentas.acceso`)."""
+    """Un intento fallido de entrada o de «Cambiar contraseña», para el bloqueo por usuario, el
+    límite por IP y la cuenta aparte de cada navegador conocido. Se anota antes de revisar la
+    contraseña y se borra si acierta (`cuentas.acceso`)."""
 
     class Pantalla(models.TextChoices):
         ENTRADA = "entrada", "Entrada"
@@ -162,6 +162,16 @@ class IntentoFallido(models.Model):
         help_text="Cada una cuenta los suyos.",
     )
     ip = models.GenericIPAddressField(null=True, blank=True)
+    # Vacío, de un navegador desconocido; si no, el id del navegador conocido desde el que se
+    # intentó, que cuenta aparte (`cuentas.acceso.navegador_conocido`). También con su valor en la
+    # base, como `pantalla`.
+    navegador = models.CharField(
+        max_length=32,
+        blank=True,
+        default="",
+        db_default="",
+        help_text="El navegador conocido; vacío, uno desconocido.",
+    )
     creado = models.DateTimeField(auto_now_add=True)
 
     class Meta:

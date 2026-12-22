@@ -122,10 +122,10 @@ def test_entra_todo_lo_validado_hasta_el_fin_del_periodo_que_no_se_ha_estimado(
     )
     _hoy(time_machine, 10)
 
-    estimaciones.cambiar_periodo(del_block, inicio=_dia(8), fin=_dia(8))
+    estimaciones.cambiar_periodo(del_block.creado_por, del_block, inicio=_dia(8), fin=_dia(8))
     # Lo del 7 entra aunque es de antes del inicio (sin periodos cerrados); lo del 9, no.
     assert _renglones(estimaciones.borrador(del_block)) == [("Muro PB", 25, 50, D("250.00"))]
-    estimaciones.cambiar_periodo(del_block, inicio=_dia(8), fin=_dia(9))
+    estimaciones.cambiar_periodo(del_block.creado_por, del_block, inicio=_dia(8), fin=_dia(9))
     assert _renglones(estimaciones.borrador(del_block)) == [("Muro PB", 25, 75, D("500.00"))]
 
 
@@ -156,7 +156,7 @@ def test_el_periodo_del_subcontrato_va_de_la_fecha_de_alta_o_el_fin_de_la_anteri
     capturar_con_foto(
         archivos_en_memoria, residente, obra, en_lotes(pb, 1), 75, maistro=el_maistro(obra)
     )
-    estimaciones.cambiar_periodo(del_block, inicio=_dia(5), fin=_dia(9))
+    estimaciones.cambiar_periodo(del_block.creado_por, del_block, inicio=_dia(5), fin=_dia(9))
     estimacion_autorizada(del_block, control, direccion)
 
     _hoy(time_machine, 14)
@@ -164,7 +164,7 @@ def test_el_periodo_del_subcontrato_va_de_la_fecha_de_alta_o_el_fin_de_la_anteri
     borrador = estimaciones.borrador(del_block)
     assert (borrador.inicio, borrador.fin) == (_dia(10), _dia(14))
     with pytest.raises(estimaciones.EstimacionRechazada, match="fin antes del inicio"):
-        estimaciones.cambiar_periodo(del_block, inicio=_dia(14), fin=_dia(10))
+        estimaciones.cambiar_periodo(del_block.creado_por, del_block, inicio=_dia(14), fin=_dia(10))
 
 
 def test_la_fecha_de_alta_del_periodo_es_el_dia_de_la_obra_aunque_en_utc_ya_sea_el_siguiente(
@@ -184,14 +184,14 @@ def test_el_periodo_no_termina_despues_de_hoy_ni_empieza_antes_del_fin_de_la_ant
     _hoy(time_machine, 9)
     capturar_con_foto(archivos_en_memoria, residente, obra, en_lotes(pb, 1), 75)
     with pytest.raises(estimaciones.EstimacionRechazada, match="termina después de hoy"):
-        estimaciones.cambiar_periodo(del_block, inicio=_dia(5), fin=_dia(10))
-    estimaciones.cambiar_periodo(del_block, inicio=_dia(5), fin=_dia(9))
+        estimaciones.cambiar_periodo(del_block.creado_por, del_block, inicio=_dia(5), fin=_dia(10))
+    estimaciones.cambiar_periodo(del_block.creado_por, del_block, inicio=_dia(5), fin=_dia(9))
     estimacion_autorizada(del_block, control, direccion)
 
     _hoy(time_machine, 20)
     with pytest.raises(estimaciones.EstimacionRechazada, match="Estimación 1 llega al 09/10/2026"):
-        estimaciones.cambiar_periodo(del_block, inicio=_dia(9), fin=_dia(20))
-    estimaciones.cambiar_periodo(del_block, inicio=_dia(10), fin=_dia(20))
+        estimaciones.cambiar_periodo(del_block.creado_por, del_block, inicio=_dia(9), fin=_dia(20))
+    estimaciones.cambiar_periodo(del_block.creado_por, del_block, inicio=_dia(10), fin=_dia(20))
     borrador = estimaciones.borrador(del_block)
     assert (borrador.inicio, borrador.fin) == (_dia(10), _dia(20))
 
@@ -268,7 +268,7 @@ def test_la_semana_del_destajo_se_recorta_para_empezar_despues_de_la_anterior(
         archivos_en_memoria, residente, obra, en_lotes(pb, 1), 50, maistro=el_maistro(obra)
     )
     _hoy(time_machine, 14)  # la 1 se captura a mano hasta el miércoles de la semana en curso
-    estimaciones.cambiar_periodo(destajo, inicio=_dia(12), fin=_dia(14))
+    estimaciones.cambiar_periodo(destajo.creado_por, destajo, inicio=_dia(12), fin=_dia(14))
     assert estimacion_autorizada(destajo, control, direccion).importe == D("500.00")
 
     _hoy(time_machine, 15)  # jueves: la semana terminada (5 al 11) queda antes de la 1
@@ -407,7 +407,9 @@ def test_nadie_autoriza_la_estimacion_que_envio_salvo_direccion(
 
     assert not estimaciones.autorizable(gerente, suya)
     assert not estimaciones.autorizable(control, suya)
-    with pytest.raises(estimaciones.EstimacionRechazada, match="nadie autoriza lo que envió"):
+    with pytest.raises(
+        estimaciones.EstimacionRechazada, match="nadie autoriza lo que creó, llenó o envió"
+    ):
         estimaciones.autorizar(gerente, suya)
     estimaciones.rechazar(direccion, suya, "Otra vez")
 
@@ -425,7 +427,9 @@ def test_autorizarla_no_avisa_al_contratista_queda_en_el_historial_y_ya_no_se_ed
     capturar_con_foto(
         archivos_en_memoria, residente, obra, en_lotes(pb, 1), 75, maistro=el_maistro(obra)
     )
-    estimaciones.agregar_deduccion(del_block, texto="Cemento que surtimos", monto=D("100"))
+    estimaciones.agregar_deduccion(
+        del_block.creado_por, del_block, texto="Cemento que surtimos", monto=D("100")
+    )
     enviada = estimaciones.enviar(control, del_block)
     url = reverse("subcontratos:estimacion", args=[enviada.pk])
     client.force_login(direccion)
@@ -441,7 +445,10 @@ def test_autorizarla_no_avisa_al_contratista_queda_en_el_historial_y_ya_no_se_ed
     assert Cambio.objects.filter(descripcion__startswith="Autorizó la estimación 1").exists()
 
     with pytest.raises(estimaciones.EstimacionRechazada, match="autorizada"):
-        estimaciones.quitar_deduccion(autorizada.deducciones.get())
+        estimaciones.quitar_deduccion(
+            autorizada.deducciones.get().estimacion.contrato.creado_por,
+            autorizada.deducciones.get(),
+        )
     with pytest.raises(estimaciones.EstimacionRechazada, match="no está por autorizar"):
         estimaciones.rechazar(direccion, autorizada, "Ya no")
 
@@ -451,7 +458,7 @@ def test_un_contrato_sin_autorizar_no_tiene_estimaciones(obra, control, pb):
     with pytest.raises(estimaciones.EstimacionRechazada, match="no está autorizado"):
         estimaciones.borrador(elegido)
     with pytest.raises(estimaciones.EstimacionRechazada, match="no está autorizado"):
-        estimaciones.agregar_deduccion(elegido, texto="Préstamo", monto=D("10"))
+        estimaciones.agregar_deduccion(elegido.creado_por, elegido, texto="Préstamo", monto=D("10"))
 
 
 def test_deducciones_y_sobrescrituras_piden_texto_motivo_y_montos_validos(
@@ -459,16 +466,22 @@ def test_deducciones_y_sobrescrituras_piden_texto_motivo_y_montos_validos(
 ):
     _hoy(time_machine, 8)
     with pytest.raises(estimaciones.EstimacionRechazada, match="Escribe qué se deduce"):
-        estimaciones.agregar_deduccion(del_block, texto=" ", monto=D("10"))
+        estimaciones.agregar_deduccion(del_block.creado_por, del_block, texto=" ", monto=D("10"))
     with pytest.raises(estimaciones.EstimacionRechazada, match="mayor que cero"):
-        estimaciones.agregar_deduccion(del_block, texto="Préstamo", monto=D("0"))
+        estimaciones.agregar_deduccion(
+            del_block.creado_por, del_block, texto="Préstamo", monto=D("0")
+        )
     with pytest.raises(estimaciones.EstimacionRechazada, match="motivo"):
-        estimaciones.sobrescribir_amortizacion(del_block, monto=D("10"), motivo="")
+        estimaciones.sobrescribir_amortizacion(
+            del_block.creado_por, del_block, monto=D("10"), motivo=""
+        )
     with pytest.raises(estimaciones.EstimacionRechazada, match="cero o más"):
-        estimaciones.sobrescribir_amortizacion(del_block, monto=D("-1"), motivo="Así")
+        estimaciones.sobrescribir_amortizacion(
+            del_block.creado_por, del_block, monto=D("-1"), motivo="Así"
+        )
     with pytest.raises(estimaciones.EstimacionRechazada, match="motivo"):
         estimaciones.sobrescribir_retencion(
-            del_block, del_block.retenciones.first(), monto=D("10"), motivo=""
+            del_block.creado_por, del_block, del_block.retenciones.first(), monto=D("10"), motivo=""
         )
 
 

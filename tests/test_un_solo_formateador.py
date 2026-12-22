@@ -22,9 +22,9 @@ DONDE_VIVEN = {"almacen/cifras.py", "almacen/acceso.py"}
 
 # Cada permiso de ver y el module de acceso dueño de su familia: solo ahí se nombra. Las demás
 # pantallas, el menú y Pendientes le preguntan a ese module (`abre`, `edita`, `exigir`,
-# `obras_donde_abre`). Quedan fuera los transversales («ver costos», «ver precio de venta», «ver
-# la bolsa»), «ver la obra» (implícito) y los de editar, autorizar y capturar, que el dominio y
-# los avisos usan con razón.
+# `obras_donde_abre`). Quedan fuera los transversales («ver costos», «ver la bolsa»), «ver la
+# obra» (implícito) y los de editar, autorizar y capturar, que el dominio y los avisos usan con
+# razón.
 DUENOS = {
     "VER_REQUISICIONES": "compras/acceso.py",
     "VER_PEDIDOS": "compras/acceso.py",

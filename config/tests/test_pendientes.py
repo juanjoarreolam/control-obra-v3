@@ -296,7 +296,7 @@ def test_el_conteo_en_captura_le_espera_a_quien_lo_abrio_y_enviado_a_quien_autor
     assert pendientes.de(otro) == []
 
     (renglon,) = conteo.renglones.all()
-    conteos.contar(renglon, D("9"))
+    conteos.contar(renglon.conteo.creado_por, renglon, D("9"))
     conteos.terminar(almacenista, conteo)
 
     assert not any(q.startswith("Conteo") for q, _ in _que(almacenista))
@@ -659,7 +659,7 @@ def test_la_estimacion_de_subcontrato_autorizada_queda_por_pagar_con_su_liquido(
     subcontratos.autorizar(g.direccion, elegido)
     capturar_con_foto(archivos_en_memoria, g.residente, g.obra, [g.muros(1)], 100)
     hoy = timezone.localdate()
-    estimaciones_de_subcontrato.cambiar_periodo(elegido, inicio=hoy, fin=hoy)
+    estimaciones_de_subcontrato.cambiar_periodo(elegido.creado_por, elegido, inicio=hoy, fin=hoy)
     enviada = estimaciones_de_subcontrato.enviar(utiles.control_de_obra(g), elegido)
     assert "Lo por pagar" not in {p.que for p in pendientes.de(contabilidad)}
 
@@ -919,7 +919,7 @@ def test_la_estimacion_de_subcontrato_por_autorizar_le_espera_a_direccion_con_su
         archivos_en_memoria, g.residente, g.obra, [g.muros(1)], 100, maistro=el_maistro(g.obra)
     )
     hoy = timezone.localdate()  # un destajo propone la semana pasada: se estima la de hoy
-    estimaciones_de_subcontrato.cambiar_periodo(elegido, inicio=hoy, fin=hoy)
+    estimaciones_de_subcontrato.cambiar_periodo(elegido.creado_por, elegido, inicio=hoy, fin=hoy)
     enviada = estimaciones_de_subcontrato.enviar(control, elegido)
 
     que = "Estimación de subcontrato por autorizar"
@@ -1399,9 +1399,12 @@ def test_contar_es_una_consulta_mas_una_pregunta_de_permisos_por_accion(
     # (`compras.por_pagar.con_saldo`). El pedido emitido tiene un egreso que acredita su factura,
     # y lo decide la base: debe más de lo que esa factura cobra. Decisión del dueño (P1, ADR 0029):
     # un pedido cuyo saldo depende de sus egresos sube la cuenta en consultas fijas, sean cuantos
-    # sean (ver `test_lo_por_pagar_sale_de_las_facturas`); no se copia el cuadre en SQL.
-    assert _consultas(pendientes.contar, todos) <= 21
-    assert _consultas(pendientes.contar, g.residente) <= 21
+    # sean (ver `test_lo_por_pagar_sale_de_las_facturas`); no se copia el cuadre en SQL. Y 2 de
+    # lo facturado de más (`compras.facturado_de_mas`): la de los pedidos candidatos a tenerlo, en
+    # «Lo por pagar» (`por_pagar.con_algo_pagable`) y en su propia fuente
+    # (`por_pagar.de_los_que_esperan`); la lectura decide a los candidatos y no se copia en SQL.
+    assert _consultas(pendientes.contar, todos) <= 23
+    assert _consultas(pendientes.contar, g.residente) <= 23
     # Control: el pedido con el egreso sí está en lo por pagar, con lo que el egreso le dejó.
     assert _uno(contabilidad, "Lo por pagar").cifra == "$578.60"
 

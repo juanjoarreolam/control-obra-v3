@@ -36,6 +36,10 @@
             <dt>Saldo a favor</dt><dd><strong>${{ cuenta.saldo|floatformat:"2g"|cut:"-" }}</strong></dd>
           {% else %}
             <dt>Saldo por pagar</dt><dd><strong>${{ cuenta.saldo|floatformat:"2g" }}</strong></dd>
+            {% if cuenta.en_espera %}
+              <dt>Se puede pagar ya</dt><dd data-pagable>${{ cuenta.pagable|floatformat:"2g" }}</dd>
+              <dt>Espera autorización</dt><dd data-en-espera>${{ cuenta.en_espera|floatformat:"2g" }}</dd>
+            {% endif %}
           {% endif %}
         </dl>
       {% endif %}
@@ -88,6 +92,8 @@
         <section class="seccion formulario--angosto" aria-labelledby="registrar" data-registrar-pago>
           <div class="seccion__cab"><h2 id="registrar">Registrar pago</h2></div>
           <p class="tenue" data-como-se-aplica>El pago se aplica a las facturas del pedido de la más antigua a la más nueva y, al final, a lo que falta por facturar.</p>
+          {% comment %}Lo facturado de más espera a quien autoriza pedidos en la obra (`compras.facturado_de_mas`): sin cifras, también a quien no ve costos.{% endcomment %}
+          {% if espera_autorizacion %}<p class="mensaje mensaje--warning" data-espera-autorizacion>{% if nada_pagable %}Por ahora no se puede pagar nada: lo que se debe es facturado de más y espera autorización.{% else %}Parte de lo facturado es de más y espera autorización: solo se puede pagar lo demás.{% endif %}</p>{% endif %}
           {% include "_formulario.html" with boton="Registrar pago" enviar_una_vez=True %}
         </section>
         <script src="{% static 'js/enviar-una-vez.js' %}" defer></script>

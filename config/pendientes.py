@@ -10,27 +10,31 @@ Qué espera a quién (la acción que lo pide; casi todos son de la obra de su re
 que no es de ninguna obra lo dice):
 
 - Pedido por autorizar: `AUTORIZAR_PEDIDOS`, salvo el que creó (dirección sí).
+- Facturado de más por autorizar, uno por pedido (`compras.facturado_de_mas`): `AUTORIZAR_PEDIDOS`,
+  salvo el pedido que creó o cuyas facturas que cuentan ligó (dirección sí).
 - Pedido por recibir (emitido): `EDITAR_ALMACEN`.
 - Traspaso por recibir (en tránsito): `EDITAR_ALMACEN` en el destino.
-- Ajuste suelto o conteo físico por autorizar: `AUTORIZAR_AJUSTES`, salvo lo que solicitó o
-  envió (dirección sí). Los ajustes de un conteo se autorizan con él: no van sueltos.
+- Ajuste suelto, conteo físico o inventario inicial por autorizar: `AUTORIZAR_AJUSTES`, salvo el
+  ajuste que solicitó o el conteo que abrió, contó o envió (dirección sí). Los ajustes de un
+  conteo se autorizan con él: no van sueltos.
 - Lo por pedir de la obra (renglones de requisiciones enviadas y artículos de la bolsa), uno por
   obra: `EDITAR_PEDIDOS`.
 - Su requisición en borrador: `EDITAR_REQUISICIONES`.
 - El conteo físico (o inventario inicial) que abrió y sigue en captura, si aún edita la familia
   de su clase (`almacen.acceso.conteos_que_captura`).
 - Lo por pagar de la obra, uno por obra: `REGISTRAR_PAGOS` y además `VER_COSTOS`, como Pagos
-  (spec #35). Los pedidos emitidos o cerrados con algo por pagar (`compras.por_pagar`: lo que
-  cobran sus facturas más lo por facturar, menos lo pagado; lo que otro tiene a favor no lo baja),
+  (spec #35). Los pedidos emitidos o cerrados con algo que se puede pagar ya (`compras.por_pagar`:
+  lo que cobran sus facturas más lo por facturar, menos lo pagado y menos lo facturado de más que
+  espera autorización; lo que otro tiene a favor no lo baja),
   las estimaciones de subcontrato autorizadas con saldo y los anticipos con saldo de los contratos
   con contratistas autorizados (`subcontratos.pagos`). Liga a Pagos con la obra elegida
   (`pagos.acceso.de_la_obra`).
-- Contrato con contratista por autorizar: `AUTORIZAR_SUBCONTRATOS`, salvo el que capturó o
+- Contrato con contratista por autorizar: `AUTORIZAR_SUBCONTRATOS`, salvo el que creó, llenó o
   envió (dirección sí).
 - Cambio al contrato por autorizar: `AUTORIZAR_SUBCONTRATOS`, salvo el que propuso (dirección sí).
 - Estimación de subcontrato por autorizar: `AUTORIZAR_SUBCONTRATOS`, en las obras donde se abren
   las estimaciones (`subcontratos.pantallas.ESTIMACIONES`: son toda montos y piden además «ver
-  costos»), salvo la que envió (dirección sí).
+  costos»), salvo la que llenó o envió (dirección sí).
 - Unidad nueva por revisar (sin revisar todavía, y si su nombre también es nuevo en el catálogo)
   y corrección de factor por autorizar: al administrador (`almacen.acceso.ADMINISTRAN_UNIDADES`,
   fuera de los roles), en la obra desde la que se dio de alta o se propuso. Ligan a la página de
@@ -62,8 +66,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
-from functools import cached_property, reduce
-from operator import or_
+from functools import cached_property
 
 from django.db.models import (
     Count,
@@ -77,7 +80,7 @@ from django.db.models import (
 )
 from django.urls import reverse
 
-from almacen import unidades
+from almacen import conteos, unidades
 from almacen.acceso import ADMINISTRAN_UNIDADES, conteos_que_captura
 from almacen.cifras import cifra, exacta
 from almacen.models import (
@@ -93,7 +96,7 @@ from almacen.models import (
     Traspaso,
     UnidadDeCompra,
 )
-from compras import por_pagar, proveedores, recepciones
+from compras import facturado_de_mas, por_pagar, proveedores, recepciones
 from compras.acceso import SUBEN_FACTURAS
 from compras.insumo_del_pedido import CARGADO_PARA_CONTAR, insumos_para_contar
 from compras.models import (
@@ -117,6 +120,7 @@ from obras.models import Obra
 from pagos import acceso as de_pagos
 from presupuesto.models import Insumo
 from subcontratos import contratos as contratos_con_contratista
+from subcontratos import estimaciones as estimaciones_de_subcontrato
 from subcontratos import pagos as pagos_de_contratos
 from subcontratos import pantallas as de_subcontratos
 from subcontratos.models import (
@@ -182,6 +186,11 @@ class _Quien:
         self._obras = {}
         self._abre = {}
         self._vale = {}
+        # Lo facturado de más que le toca autorizar, por pk del pedido: su fuente lo lee para
+        # filtrar (`_facturado_de_mas_por_autorizar`) y su armado toma de aquí la lectura de cada
+        # pedido que recibe, sin leerlo otra vez. Un `_Quien` sirve a una sola carga: lo que hay
+        # aquí es lo de esa carga.
+        self.de_mas_que_le_toca: dict[int, por_pagar.PorPagar] = {}
 
     def obras(self, accion: Accion) -> QuerySet[Obra]:
         """Las obras donde puede `accion`, sin evaluar: van como subconsulta."""
@@ -242,7 +251,7 @@ def _pedidos_por_autorizar(quien: _Quien, obra) -> QuerySet[Pedido]:
     accion = Accion.AUTORIZAR_PEDIDOS
     por_autorizar = Pedido.objects.filter(estado=EstadoDePedido.POR_AUTORIZAR)
     consulta = _en(quien.donde_puede(accion, por_autorizar), obra)
-    return _sin_lo_propio(quien, accion, consulta, "creado_por")
+    return _sin_lo_propio(quien, accion, consulta, Q(creado_por=quien.usuario.pk))
 
 
 def _armar_pedidos_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
@@ -270,6 +279,60 @@ def _armar_pedidos_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
                 hecho=None,
                 total=None,
                 desde=pedido.creado_en,
+            )
+        )
+    return pendientes
+
+
+# Lo facturado de más por autorizar.
+
+
+def _facturado_de_mas_por_autorizar(quien: _Quien, obra) -> QuerySet[Pedido]:
+    """Los pedidos con facturado de más que espera autorización (`compras.facturado_de_mas`), en
+    las obras donde `quien` autoriza pedidos, sin los que creó o cuyas facturas que cuentan ligó
+    (dirección sí): la base marca a los candidatos y la lectura decide
+    (`compras.por_pagar.de_los_que_esperan`). La lectura de cada uno queda en
+    `quien.de_mas_que_le_toca`, para armarlo sin leerla otra vez."""
+    consulta = _en(quien.donde_puede(Accion.AUTORIZAR_PEDIDOS, Pedido.objects.all()), obra)
+    lecturas = por_pagar.de_los_que_esperan(consulta.select_related("obra", "proveedor", "empresa"))
+    suyos = {
+        pk: lectura
+        for pk, lectura in lecturas.items()
+        if facturado_de_mas.puede_autorizar(quien.usuario, lectura.pedido, lectura)
+    }
+    quien.de_mas_que_le_toca = suyos
+    return Pedido.objects.filter(pk__in=list(suyos))
+
+
+def _armar_facturado_de_mas(consulta, quien: _Quien) -> list[Pendiente]:
+    """Uno por pedido de `consulta`: las facturas que esperan y, a quien ve costos, cuánto espera.
+    Cada uno se arma con la lectura que su fuente guardó para `quien`
+    (`_facturado_de_mas_por_autorizar`), sin hacerla otra vez; de `consulta` solo se leen los pk.
+    Un pedido que esa fuente no leyó para `quien` es un error de programación (`KeyError`)."""
+    pendientes = []
+    for pk in consulta.values_list("pk", flat=True):
+        lectura = quien.de_mas_que_le_toca[pk]
+        pedido, esperan = lectura.pedido, lectura.esperan
+        ve_costos = quien.ve_costos(pedido.obra_id)
+        ultima = max(esperan, key=lambda d: d.factura.decidida_en or pedido.creado_en).factura
+        pendientes.append(
+            Pendiente(
+                obra=pedido.obra,
+                folio=_folio_del_pedido(pedido),
+                que="Facturado de más por autorizar",
+                titulo=pedido.proveedor.nombre,
+                detalle=_lista([f"Factura {d.factura.folio_mostrado}" for d in esperan]),
+                cifra=pesos(lectura.en_espera) if ve_costos else str(len(esperan)),
+                unidad="" if ve_costos else _de(len(esperan), "factura", "facturas"),
+                url=reverse("compras:pedido", args=[pedido.pk]),
+                accion="Autorizar",
+                firmas=(
+                    Firma("Ligó", _nombre(ultima.decidida_por), ultima.decidida_en, False),
+                    _falta("Autoriza"),
+                ),
+                hecho=None,
+                total=None,
+                desde=min(d.factura.decidida_en or pedido.creado_en for d in esperan),
             )
         )
     return pendientes
@@ -420,7 +483,8 @@ def _ajustes_por_autorizar(quien: _Quien, obra) -> QuerySet[Ajuste]:
     accion = Accion.AUTORIZAR_AJUSTES
     sueltos = Ajuste.objects.filter(estado=EstadoDeAjuste.POR_AUTORIZAR, conteo=None)
     consulta = _en(quien.donde_puede(accion, sueltos, "insumo__obra"), obra, "insumo__obra")
-    return _sin_lo_propio(quien, accion, consulta, "solicitado_por", obra="insumo__obra")
+    suyo = Q(solicitado_por=quien.usuario.pk)
+    return _sin_lo_propio(quien, accion, consulta, suyo, obra="insumo__obra")
 
 
 def _armar_ajustes_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
@@ -451,7 +515,7 @@ def _conteos_por_autorizar(quien: _Quien, obra) -> QuerySet[Conteo]:
     accion = Accion.AUTORIZAR_AJUSTES
     enviados = Conteo.objects.filter(estado=EstadoDeConteo.POR_AUTORIZAR)
     consulta = _en(quien.donde_puede(accion, enviados), obra)
-    return _sin_lo_propio(quien, accion, consulta, "enviado_por")
+    return _sin_lo_propio(quien, accion, consulta, conteos.donde_es_autor(quien.usuario))
 
 
 def _armar_conteos_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
@@ -463,7 +527,9 @@ def _armar_conteos_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
             Pendiente(
                 obra=conteo.obra,
                 folio="",
-                que="Conteo por autorizar",
+                que="Inventario inicial por autorizar"
+                if conteo.inicial
+                else "Conteo por autorizar",
                 titulo=_mayuscula(str(conteo)),
                 detalle=f"{conteo.insumos} {_de(conteo.insumos, 'insumo', 'insumos')} contados",
                 cifra=str(conteo.diferencias),
@@ -658,12 +724,14 @@ def _armar_conteos_en_captura(consulta, quien: _Quien) -> list[Pendiente]:
 
 def _obras_con_saldo(quien: _Quien, obra) -> QuerySet[Obra]:
     """Las obras donde `quien` registra pagos y ve costos con algún documento con saldo: un pedido
-    con algo por pagar (`compras.por_pagar.con_saldo`, que lo decide en la base salvo al pedido
-    cuyo saldo depende de sus egresos, y a ese lo lee), una estimación o un anticipo con saldo."""
+    con algo que se puede pagar ya (`compras.por_pagar.con_algo_pagable`: con saldo, que lo decide
+    en la base salvo al pedido cuyo saldo depende de sus egresos, y a ese lo lee, y sin el que
+    espera completo la autorización de lo facturado de más), una estimación o un anticipo con
+    saldo."""
     en_la_obra = OuterRef("pk")
     sus_pedidos = _en(quien.donde_puede(Accion.REGISTRAR_PAGOS, Pedido.objects.all()), obra)
     con_saldo = Obra.objects.filter(
-        Exists(por_pagar.con_saldo(sus_pedidos).filter(obra=en_la_obra))
+        Exists(por_pagar.con_algo_pagable(sus_pedidos).filter(obra=en_la_obra))
         | Exists(pagos_de_contratos.estimaciones_por_pagar().filter(contrato__obra=en_la_obra))
         | Exists(pagos_de_contratos.anticipos_por_pagar().filter(obra=en_la_obra))
     )
@@ -692,10 +760,13 @@ def _armar_por_pagar(consulta, quien: _Quien) -> list[Pendiente]:
     )
     for lectura in por_pagar.de_los_que_deben(de_las_obras).values():
         pedido = lectura.pedido
+        # Solo lo que se puede pagar ya: lo facturado de más que espera autorización no cuenta.
+        if lectura.pagable <= 0:
+            continue
         pedidos[pedido.obra_id].append(
             _PorPagar(
                 pedido.proveedor.nombre,
-                lectura.por_pagar,
+                lectura.pagable,
                 pedido.emitido_en or pedido.creado_en,
             )
         )
@@ -763,8 +834,8 @@ def _contratos_por_autorizar(quien: _Quien, obra) -> QuerySet[ContratoConContrat
     accion = Accion.AUTORIZAR_SUBCONTRATOS
     por_autorizar = ContratoConContratista.objects.filter(estado=EstadoDeContrato.POR_AUTORIZAR)
     consulta = _en(quien.donde_puede(accion, por_autorizar), obra)
-    autores = contratos_con_contratista.AUTORES_DEL_CONTRATO
-    return _sin_lo_propio(quien, accion, consulta, *autores)
+    suyo = contratos_con_contratista.donde_es_autor(quien.usuario)
+    return _sin_lo_propio(quien, accion, consulta, suyo)
 
 
 _EN_EL_ALCANCE = Q(renglones__partidas__isnull=False, renglones__partidas__quitada_el__isnull=True)
@@ -811,7 +882,8 @@ def _cambios_por_autorizar(quien: _Quien, obra) -> QuerySet[CambioAlContrato]:
     consulta = _en(
         quien.donde_puede(accion, por_autorizar, "contrato__obra"), obra, "contrato__obra"
     )
-    return _sin_lo_propio(quien, accion, consulta, "propuesto_por", obra="contrato__obra")
+    suyo = Q(propuesto_por=quien.usuario.pk)
+    return _sin_lo_propio(quien, accion, consulta, suyo, obra="contrato__obra")
 
 
 def _armar_cambios_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
@@ -849,7 +921,8 @@ def _estimaciones_por_autorizar(quien: _Quien, obra) -> QuerySet[EstimacionDeSub
     # Solo donde se abre: la estimación es toda montos y pide además «ver costos».
     que_abre = quien.donde_abre(de_subcontratos.ESTIMACIONES, por_autorizar, "contrato__obra")
     consulta = _en(quien.donde_puede(accion, que_abre, "contrato__obra"), obra, "contrato__obra")
-    return _sin_lo_propio(quien, accion, consulta, "enviada_por", obra="contrato__obra")
+    suyo = estimaciones_de_subcontrato.donde_es_autor(quien.usuario)
+    return _sin_lo_propio(quien, accion, consulta, suyo, obra="contrato__obra")
 
 
 def _armar_estimaciones_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
@@ -1060,6 +1133,7 @@ def _pagina_de_unidades(insumo_pk: int, unidad: UnidadDeCompra) -> str:
 
 _FUENTES = (
     _Fuente(_pedidos_por_autorizar, _armar_pedidos_por_autorizar),
+    _Fuente(_facturado_de_mas_por_autorizar, _armar_facturado_de_mas),
     _Fuente(_pedidos_por_recibir, _armar_pedidos_por_recibir),
     _Fuente(_traspasos_por_recibir, _armar_traspasos_por_recibir),
     _Fuente(_ajustes_por_autorizar, _armar_ajustes_por_autorizar),
@@ -1085,13 +1159,13 @@ def _en(consulta: QuerySet, obra, campo: str = "obra") -> QuerySet:
     return consulta if obra is None else consulta.filter(**{campo: getattr(obra, "pk", obra)})
 
 
-def _sin_lo_propio(quien: _Quien, accion, consulta: QuerySet, *autores: str, obra: str = "obra"):
+def _sin_lo_propio(quien: _Quien, accion, consulta: QuerySet, suyo: Q, *, obra: str = "obra"):
     """Nadie autoriza lo que creó, salvo dirección: quita lo del usuario en las obras donde
-    `puede(..., autor=usuario)` se lo niega (una pregunta por obra con algo suyo pendiente). Es
-    suyo si lo es en cualquiera de los campos de `autores` (del contrato, quien lo capturó y
-    quien lo envió)."""
+    `puede(..., autor=usuario)` se lo niega (una pregunta por obra con algo suyo pendiente).
+    `suyo` dice de qué filas de `consulta` es autor: el campo de quien lo creó, lo solicitó o lo
+    propuso o, donde también lo es quien lo llenó o lo envió (contratos, estimaciones y conteos),
+    lo que diga su dominio (`donde_es_autor`), el mismo que lo exige al autorizar."""
     usuario = quien.usuario
-    suyo = reduce(or_, (Q(**{campo: usuario.pk}) for campo in autores))
     propias = set(consulta.filter(suyo).values_list(obra, flat=True))
     vetadas = [o for o in propias if not puede(usuario, accion, o, autor=usuario)]
     if not vetadas:

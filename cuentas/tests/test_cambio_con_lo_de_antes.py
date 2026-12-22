@@ -1,5 +1,6 @@
 """Un cambio en el historial con lo que decía antes y lo que dice después
-(`historial.registrar_cambio`): la frase lleva los dos valores y un monto va solo en el detalle."""
+(`historial.registrar_cambio`): la frase lleva los dos valores y un monto va solo en el detalle,
+marcado en «montos»."""
 
 import datetime
 from decimal import Decimal as D
@@ -57,7 +58,11 @@ def test_un_monto_se_nombra_en_la_frase_y_sus_cifras_van_solo_en_el_detalle(quie
     )
 
     assert cambio.descripcion == "Cambió algo: precio."
-    assert cambio.detalle == {"antes": {"precio": "195"}, "despues": {"precio": "210.5"}}
+    assert cambio.detalle == {
+        "antes": {"precio": "195"},
+        "despues": {"precio": "210.5"},
+        "montos": {"precio": {"nombre": "precio", "en_pesos": True}},
+    }
 
 
 def test_sin_cambios_no_queda_renglon_aunque_el_numero_se_escriba_distinto(quien):

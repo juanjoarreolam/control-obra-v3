@@ -34,7 +34,9 @@ class Obra(models.Model):
         max_digits=14,
         decimal_places=2,
         validators=[MinValueValidator(Decimal(0))],
-        help_text="Los pedidos por encima de este importe requieren autorización de dirección.",
+        help_text="Un pedido que pasa de este importe requiere autorización de dirección. Cuenta "
+        "con IVA de 16 % y sin restar ajustes, junto con los pedidos de la obra al mismo "
+        "proveedor de los últimos 7 días.",
     )
     # El % de la bolsa de indirectos (ADR 0030): no es parámetro de control ni de la ficha. Lo fija
     # en la casa de la obra quien tiene «Fijar el % de indirectos» (`obras.indirectos`).
@@ -93,7 +95,11 @@ class Maistro(models.Model):
     """Maistro mayor: encabeza una cuadrilla de mano de obra propia que la empresa paga cada
     semana (ADR 0015). Es un catálogo de la constructora, sin usuario en la app; está en una o
     varias obras a la vez, sin historial. La baja es lógica: dado de baja ya no se elige, pero
-    sus capturas y su nómina se quedan. Para leerlo usa `obras.maistros`."""
+    sus capturas y su nómina se quedan. Su nombre, su categoría y su baja son los mismos en todas
+    sus obras: los cambia quien mantiene los maistros en todas ellas. Guarda solo su último cambio,
+    con quién y cuándo (`cambiado_por`, `cambiado_en`): vacíos en los que no se han cambiado
+    desde que se anota (también en los que se cambiaron antes). Para leerlo y cambiarlo usa
+    `obras.maistros`."""
 
     nombre = models.CharField(max_length=120)
     categoria = models.CharField(
@@ -107,6 +113,14 @@ class Maistro(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
     )
     creado_en = models.DateTimeField(auto_now_add=True)
+    cambiado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    cambiado_en = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["nombre", "pk"]
@@ -148,15 +162,25 @@ class Asignacion(models.Model):
 
 
 class Aviso(models.Model):
-    """Algo que alguien debe saber en una obra (un rechazo, un saldo rebasado…).
+    """Algo que alguien debe saber en una obra (un rechazo, un saldo rebasado…), o fuera de una
+    (sin obra: a dirección, que alguien restableció una contraseña, dio o quitó un rol en todas las
+    obras, dio de baja a quien tenía Dirección o le agregó una autorización a un rol).
 
     Se emite y se lee con `obras.avisos`; cada destinatario lo recibe en su bandeja
     (`AvisoRecibido`), con su propia marca de leído. Uno con asunto reemplaza, en la bandeja de
     cada destinatario, al anterior de la obra con ese asunto que aún no leyó. Una emisión puede
     crear dos: uno con enlace, para quienes abren su pantalla, y el mismo sin él, para los demás.
+    El que no es de una obra no lleva enlace ni asunto, y lo ve quien tenga algún rol.
     """
 
-    obra = models.ForeignKey(Obra, on_delete=models.PROTECT, related_name="avisos")
+    obra = models.ForeignKey(
+        Obra,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="avisos",
+        help_text="Vacía: no es de una obra.",
+    )
     texto = models.TextField()
     enlace = models.CharField(
         max_length=300, blank=True, help_text="Ruta de la app a la que lleva el aviso."

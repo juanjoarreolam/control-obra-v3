@@ -59,7 +59,9 @@ def con_fondo(obra, control, direccion, muros, capturar, time_machine):
     # El anticipo, del 7 oct: posterior al día de su alta, cuenta aunque el contrato ya iba.
     elegido = de_la_spec_3(obra, control, direccion, muros, FONDO_DE_ANTES_Y_VICIOS, anticipo_del=7)
     capturar(1, 100)
-    estimaciones.agregar_deduccion(elegido, texto="Material surtido", monto=D("150"))
+    estimaciones.agregar_deduccion(
+        elegido.creado_por, elegido, texto="Material surtido", monto=D("150")
+    )
     return elegido
 
 
@@ -68,7 +70,9 @@ def _retencion(elegido, nombre: str) -> RetencionDelContrato:
 
 
 def test_la_devolucion_suma_al_liquido_y_no_lleva_iva(con_fondo):
-    estimaciones.agregar_devolucion(con_fondo, _retencion(con_fondo, FONDO), monto=D("1000"))
+    estimaciones.agregar_devolucion(
+        con_fondo.creado_por, con_fondo, _retencion(con_fondo, FONDO), monto=D("1000")
+    )
 
     fila = estimaciones.borrador(con_fondo).caratula.actual
     assert (fila.subtotal, fila.iva, fila.retenido) == (D("11111.10"), D("1777.78"), D("864.19"))
@@ -82,20 +86,20 @@ def test_la_devolucion_es_de_un_monto_mayor_que_cero(con_fondo, monto):
     with pytest.raises(
         estimaciones.EstimacionRechazada, match="El monto de la devolución es mayor que cero"
     ):
-        estimaciones.agregar_devolucion(con_fondo, fondo, monto=monto)
+        estimaciones.agregar_devolucion(con_fondo.creado_por, con_fondo, fondo, monto=monto)
     assert estimaciones.borrador(con_fondo).devoluciones == ()
     # Control: de un centavo sí.
-    estimaciones.agregar_devolucion(con_fondo, fondo, monto=D("0.01"))
+    estimaciones.agregar_devolucion(con_fondo.creado_por, con_fondo, fondo, monto=D("0.01"))
     assert [d.monto for d in estimaciones.borrador(con_fondo).devoluciones] == [D("0.01")]
 
 
 def test_quitar_la_devolucion_del_borrador_la_saca_del_liquido(con_fondo):
     devolucion = estimaciones.agregar_devolucion(
-        con_fondo, _retencion(con_fondo, FONDO), monto=D("1000")
+        con_fondo.creado_por, con_fondo, _retencion(con_fondo, FONDO), monto=D("1000")
     )
     assert estimaciones.borrador(con_fondo).caratula.actual.liquido == D("12874.69")
 
-    estimaciones.quitar_devolucion(devolucion)
+    estimaciones.quitar_devolucion(devolucion.estimacion.contrato.creado_por, devolucion)
 
     fila = estimaciones.borrador(con_fondo).caratula.actual
     assert (fila.devoluciones, fila.liquido) == ((), D("11874.69"))
@@ -123,7 +127,9 @@ def test_la_devolucion_no_rebasa_lo_que_la_retencion_tiene_por_devolver(con_una_
         estimaciones.EstimacionRechazada,
         match=re.escape(f"{FONDO} tiene $3,617.28 por devolver: la devolución no lo rebasa."),
     ):
-        estimaciones.agregar_devolucion(con_una_autorizada, fondo, monto=D("3617.29"))
+        estimaciones.agregar_devolucion(
+            con_una_autorizada.creado_por, con_una_autorizada, fondo, monto=D("3617.29")
+        )
     assert estimaciones.borrador(con_una_autorizada).caratula.actual.devoluciones == ()
 
 
@@ -140,16 +146,22 @@ def test_a_la_devuelta_de_mas_la_rechaza_con_cero_por_devolver_y_el_tope_es_por_
     vicios = _retencion(con_una_autorizada, VICIOS)
 
     with pytest.raises(estimaciones.EstimacionRechazada) as rechazo:
-        estimaciones.agregar_devolucion(con_una_autorizada, fondo, monto=D("0.01"))
+        estimaciones.agregar_devolucion(
+            con_una_autorizada.creado_por, con_una_autorizada, fondo, monto=D("0.01")
+        )
     assert str(rechazo.value) == f"{FONDO} tiene $0.00 por devolver: la devolución no lo rebasa."
     assert estimaciones.borrador(con_una_autorizada).caratula.actual.devoluciones == ()
     # Control: Vicios ocultos tiene su propio tope.
     with pytest.raises(estimaciones.EstimacionRechazada) as rechazo:
-        estimaciones.agregar_devolucion(con_una_autorizada, vicios, monto=D("246.92"))
+        estimaciones.agregar_devolucion(
+            con_una_autorizada.creado_por, con_una_autorizada, vicios, monto=D("246.92")
+        )
     assert str(rechazo.value) == (
         f"{VICIOS} tiene $246.91 por devolver: la devolución no lo rebasa."
     )
-    estimaciones.agregar_devolucion(con_una_autorizada, vicios, monto=D("246.91"))
+    estimaciones.agregar_devolucion(
+        con_una_autorizada.creado_por, con_una_autorizada, vicios, monto=D("246.91")
+    )
     fila = estimaciones.borrador(con_una_autorizada).caratula.actual
     assert [(d.retencion.nombre, d.monto) for d in fila.devoluciones] == [(VICIOS, D("246.91"))]
 
@@ -159,7 +171,11 @@ def test_el_tope_de_la_devuelta_de_mas_no_cuenta_lo_que_el_borrador_le_retiene(
 ):
     fondo = _con_4000_devueltos_de_fondo(con_una_autorizada)
     estimaciones.sobrescribir_retencion(
-        con_una_autorizada, fondo, monto=D("500"), motivo="Lo pactado"
+        con_una_autorizada.creado_por,
+        con_una_autorizada,
+        fondo,
+        monto=D("500"),
+        motivo="Lo pactado",
     )
     # Control: la carátula del borrador sí cuenta los $500.00 que él retiene, y con ellos a Fondo
     # le quedan 3,617.28 + 500.00 - 4,000.00 por devolver. El tope no los cuenta.
@@ -171,7 +187,9 @@ def test_el_tope_de_la_devuelta_de_mas_no_cuenta_lo_que_el_borrador_le_retiene(
     assert en_la_caratula.por_devolver == D("117.28")
 
     with pytest.raises(estimaciones.EstimacionRechazada) as rechazo:
-        estimaciones.agregar_devolucion(con_una_autorizada, fondo, monto=D("0.01"))
+        estimaciones.agregar_devolucion(
+            con_una_autorizada.creado_por, con_una_autorizada, fondo, monto=D("0.01")
+        )
 
     assert str(rechazo.value) == f"{FONDO} tiene $0.00 por devolver: la devolución no lo rebasa."
     assert estimaciones.borrador(con_una_autorizada).caratula.actual.devoluciones == ()
@@ -185,7 +203,9 @@ def _por_devolver(contenido) -> dict[str, D]:
 def test_la_devolucion_puede_llegar_justo_a_lo_que_tiene_por_devolver(con_una_autorizada):
     fondo = _retencion(con_una_autorizada, FONDO)
 
-    estimaciones.agregar_devolucion(con_una_autorizada, fondo, monto=D("3617.28"))
+    estimaciones.agregar_devolucion(
+        con_una_autorizada.creado_por, con_una_autorizada, fondo, monto=D("3617.28")
+    )
 
     contenido = estimaciones.borrador(con_una_autorizada)
     assert contenido.caratula.actual.devuelto == D("3617.28")
@@ -210,15 +230,21 @@ def test_las_demas_devoluciones_del_borrador_cuentan_para_el_tope(
     con_una_autorizada, segunda, se_acepta
 ):
     fondo = _retencion(con_una_autorizada, FONDO)
-    estimaciones.agregar_devolucion(con_una_autorizada, fondo, monto=D("2000"))
+    estimaciones.agregar_devolucion(
+        con_una_autorizada.creado_por, con_una_autorizada, fondo, monto=D("2000")
+    )
 
     if se_acepta:
-        estimaciones.agregar_devolucion(con_una_autorizada, fondo, monto=D(segunda))
+        estimaciones.agregar_devolucion(
+            con_una_autorizada.creado_por, con_una_autorizada, fondo, monto=D(segunda)
+        )
     else:
         with pytest.raises(
             estimaciones.EstimacionRechazada, match=re.escape("$1,617.28 por devolver")
         ):
-            estimaciones.agregar_devolucion(con_una_autorizada, fondo, monto=D(segunda))
+            estimaciones.agregar_devolucion(
+                con_una_autorizada.creado_por, con_una_autorizada, fondo, monto=D(segunda)
+            )
 
     fila = estimaciones.borrador(con_una_autorizada).caratula.actual
     montos = [d.monto for d in fila.devoluciones]
@@ -227,13 +253,19 @@ def test_las_demas_devoluciones_del_borrador_cuentan_para_el_tope(
 
 def test_cada_retencion_tiene_su_propio_tope(con_una_autorizada):
     fondo, vicios = (_retencion(con_una_autorizada, n) for n in (FONDO, VICIOS))
-    estimaciones.agregar_devolucion(con_una_autorizada, fondo, monto=D("3617.28"))
+    estimaciones.agregar_devolucion(
+        con_una_autorizada.creado_por, con_una_autorizada, fondo, monto=D("3617.28")
+    )
 
     with pytest.raises(
         estimaciones.EstimacionRechazada, match=re.escape(f"{VICIOS} tiene $246.91")
     ):
-        estimaciones.agregar_devolucion(con_una_autorizada, vicios, monto=D("246.92"))
-    estimaciones.agregar_devolucion(con_una_autorizada, vicios, monto=D("246.91"))
+        estimaciones.agregar_devolucion(
+            con_una_autorizada.creado_por, con_una_autorizada, vicios, monto=D("246.92")
+        )
+    estimaciones.agregar_devolucion(
+        con_una_autorizada.creado_por, con_una_autorizada, vicios, monto=D("246.91")
+    )
 
     fila = estimaciones.borrador(con_una_autorizada).caratula.actual
     assert [(d.retencion.nombre, d.monto) for d in fila.devoluciones] == [
@@ -246,7 +278,9 @@ def test_lo_devuelto_en_las_autorizadas_ya_no_esta_por_devolver(
     con_una_autorizada, control, direccion, capturar, time_machine
 ):
     fondo = _retencion(con_una_autorizada, FONDO)
-    estimaciones.agregar_devolucion(con_una_autorizada, fondo, monto=D("1000"))
+    estimaciones.agregar_devolucion(
+        con_una_autorizada.creado_por, con_una_autorizada, fondo, monto=D("1000")
+    )
     estimaciones.autorizar(direccion, estimaciones.enviar(control, con_una_autorizada))
     a_mediodia(time_machine, 10)
 
@@ -267,11 +301,15 @@ def test_la_retencion_no_se_sobrescribe_en_negativo_sino_con_una_devolucion(con_
             "una devolución de retención."
         ),
     ):
-        estimaciones.sobrescribir_retencion(con_fondo, fondo, monto=D("-100"), motivo="Libera")
+        estimaciones.sobrescribir_retencion(
+            con_fondo.creado_por, con_fondo, fondo, monto=D("-100"), motivo="Libera"
+        )
     assert estimaciones.borrador(con_fondo).caratula.actual.retenciones[0].sobrescrita is None
 
     # Control: en cero sí se sobrescribe.
-    estimaciones.sobrescribir_retencion(con_fondo, fondo, monto=D("0"), motivo="Sin fondo")
+    estimaciones.sobrescribir_retencion(
+        con_fondo.creado_por, con_fondo, fondo, monto=D("0"), motivo="Sin fondo"
+    )
     (en_cero, _) = estimaciones.borrador(con_fondo).caratula.actual.retenciones
     assert (en_cero.retencion, en_cero.calculada, en_cero.aplicada) == (
         fondo,
@@ -290,7 +328,9 @@ def sin_avance(obra, control, direccion, muros, time_machine):
 
 
 def test_la_estimacion_que_solo_devuelve_se_envia_sin_avance(sin_avance, control):
-    estimaciones.agregar_devolucion(sin_avance, _retencion(sin_avance, FONDO), monto=D("1000"))
+    estimaciones.agregar_devolucion(
+        sin_avance.creado_por, sin_avance, _retencion(sin_avance, FONDO), monto=D("1000")
+    )
     assert estimaciones.borrador(sin_avance).importe == D("0.00")
 
     enviada = estimaciones.enviar(control, sin_avance)
@@ -316,7 +356,9 @@ def test_con_importe_negativo_no_se_envia_aunque_devuelva(
     estimaciones.autorizar(direccion, estimaciones.enviar(control, sin_avance))
     a_mediodia(time_machine, 8)
     capturar(1, 50, motivo="Se demolió")
-    estimaciones.agregar_devolucion(sin_avance, _retencion(sin_avance, FONDO), monto=D("1000"))
+    estimaciones.agregar_devolucion(
+        sin_avance.creado_por, sin_avance, _retencion(sin_avance, FONDO), monto=D("1000")
+    )
 
     contenido = estimaciones.borrador(sin_avance)
     assert (contenido.importe, contenido.caratula.actual.devuelto) == (D("-500.00"), D("1000.00"))
@@ -336,7 +378,9 @@ def test_enviar_congela_las_devoluciones_y_la_caratula_da_lo_devuelto_y_lo_por_d
     con_fondo, control, direccion
 ):
     fondo = _retencion(con_fondo, FONDO)
-    devolucion = estimaciones.agregar_devolucion(con_fondo, fondo, monto=D("1000"))
+    devolucion = estimaciones.agregar_devolucion(
+        con_fondo.creado_por, con_fondo, fondo, monto=D("1000")
+    )
 
     enviada = estimaciones.enviar(control, con_fondo)
 
@@ -346,9 +390,9 @@ def test_enviar_congela_las_devoluciones_y_la_caratula_da_lo_devuelto_y_lo_por_d
         (FONDO, D("1000.00"))
     ]
     with pytest.raises(estimaciones.EstimacionRechazada, match="solo se cambia el borrador"):
-        estimaciones.quitar_devolucion(devolucion)
+        estimaciones.quitar_devolucion(devolucion.estimacion.contrato.creado_por, devolucion)
     with pytest.raises(estimaciones.EstimacionRechazada, match="por autorizar"):
-        estimaciones.agregar_devolucion(con_fondo, fondo, monto=D("10"))
+        estimaciones.agregar_devolucion(con_fondo.creado_por, con_fondo, fondo, monto=D("10"))
 
     estimaciones.autorizar(direccion, enviada)
 

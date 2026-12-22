@@ -1,11 +1,17 @@
-"""Cambiar o quitar el RFC de un proveedor validado (ADR 0033, spec #110, ticket #121): lo edita
-quien edita proveedores (compras o el administrador), pero antes de guardar la ficha pide
-confirmar, porque el proveedor pierde la validación y sus comprobantes salen de la app; la cifra,
-solo al administrador. Nada se guarda sin la confirmación. Al confirmar, pierde la validación, sus
-comprobantes salen de la base y del bucket y el historial de cambios lo dice. Con facturas ligadas,
-su RFC no se cambia ni se quita, como siempre.
+"""Cambiar o quitar el RFC de un proveedor validado (ADR 0033, spec #110, ticket #121; enmienda
+del 2026-12-21): cambiarlo saca de la app sus comprobantes de todas las empresas, así que el RFC de
+un proveedor validado solo lo cambia o lo quita el administrador (la facultad «Subir facturas»).
+Quien edita pedidos lo ve en la ficha deshabilitado, con la razón, y sigue editando el nombre y el
+correo; lo que mande a mano con otro RFC se rechaza sin guardar nada. El de uno sin validar lo
+cambia compras de una vez, como siempre.
 
-Los datos son los de `compras.tests.validacion` (`escenario` y `con_comprobantes`).
+Al administrador, antes de guardar, la ficha le pide confirmar con la cifra de los comprobantes que
+saldrán. Nada se guarda sin la confirmación. Al confirmar, pierde la validación, sus comprobantes
+salen de la base y del bucket y el historial de cambios lo dice. Con facturas ligadas, su RFC no se
+cambia ni se quita, como siempre.
+
+Los datos son los de `compras.tests.validacion` (`escenario` y `con_comprobantes`): Luis Mora
+edita pedidos; Ana Ruiz administra.
 """
 
 import re
@@ -15,12 +21,13 @@ import pytest
 from django.db.models import Q
 from django.urls import reverse
 
-from compras import facturas
+from compras import facturas, proveedores
 from compras import rfc as rfc_
 from compras.models import Comprobante, Proveedor
 from compras.tests.validacion import ACEROS, CEMENTOS, con_comprobantes, escenario
 from cuentas.models import Cambio
-from tests.elementos import elemento, mensajes, texto
+from obras.tests.utiles import crear_administrador
+from tests.elementos import elemento, etiqueta, mensajes, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -29,6 +36,7 @@ PIDE = (
     "Cambiar el RFC le quita la validación a «Cementos del Valle» y sus comprobantes salen de la "
     "app. Vuelven si el administrador lo valida de nuevo."
 )
+SOLO_EL_ADMINISTRADOR = "Solo el administrador cambia el RFC de un proveedor validado. Pídeselo."
 YA_ES_DE_ACEROS = f"El RFC {ACEROS} ya es del proveedor «Aceros del Norte»."
 
 
@@ -79,52 +87,75 @@ def _dejar(g, cuantos: int) -> None:
     Comprobante.objects.filter(pk__in=[c.pk for c in g.c.de_cementos[cuantos:]]).delete()
 
 
-# Cambiar o quitar el RFC de un proveedor validado pide confirmar antes de guardar, y nada se
-# guarda sin la confirmación.
+def _renglones() -> list[str]:
+    """Los renglones del historial de los cambios al proveedor: el de siempre y el de perder la
+    validación."""
+    return list(
+        Cambio.objects.filter(
+            Q(descripcion__startswith="Cambió el proveedor")
+            | Q(descripcion__startswith="El proveedor")
+        )
+        .order_by("pk")
+        .values_list("descripcion", flat=True)
+    )
 
 
-def test_compras_cambia_el_rfc_y_la_ficha_pide_confirmar_sin_cifra_y_sin_guardar(client, g):
-    respuesta = _guardar(client, g.luis, g.cementos, rfc=NUEVO)
+def _deshabilitado(html: str, campo: str) -> bool:
+    return "disabled" in etiqueta(html, f"#id_{campo}")
 
-    assert _confirmacion(respuesta) == PIDE
+
+# Quien edita pedidos ve el RFC de un validado sin poder cambiarlo; el administrador, sí.
+
+
+def test_compras_ve_el_rfc_de_un_validado_deshabilitado_con_la_razon(client, g):
+    client.force_login(g.luis)
+
+    html = client.get(_ficha(g.cementos)).text
+
+    assert _deshabilitado(html, "rfc")
+    assert f'value="{CEMENTOS}"' in etiqueta(html, "#id_rfc")
+    assert texto(elemento(html, "#id_rfc_helptext")) == SOLO_EL_ADMINISTRADOR
+    # Control: el nombre y el correo sí los edita, y al administrador el RFC le sale editable.
+    assert not _deshabilitado(html, "nombre") and not _deshabilitado(html, "correo")
+    client.force_login(g.ana)
+    del_administrador = client.get(_ficha(g.cementos)).text
+    assert not _deshabilitado(del_administrador, "rfc")
+    assert SOLO_EL_ADMINISTRADOR not in del_administrador
+
+
+@pytest.mark.parametrize("rfc", [NUEVO, ""], ids=["otro", "vacio"])
+def test_compras_manda_otro_rfc_a_mano_y_se_rechaza_sin_guardar_nada(client, g, rfc):
+    respuesta = _guardar(client, g.luis, g.cementos, rfc=rfc, nombre="Cementos Valle")
+
+    assert respuesta.status_code == 200
+    assert texto(elemento(respuesta.text, "#id_rfc_error")) == SOLO_EL_ADMINISTRADOR
+    assert "data-confirmacion" not in respuesta.text
+    assert Proveedor.objects.get(pk=g.cementos.pk).nombre == "Cementos del Valle"
     assert _como_esta(g.cementos) == (CEMENTOS, True, 4)
+    assert _renglones() == []
+    # Al volver con el error, el campo pinta el RFC guardado.
+    assert f'value="{CEMENTOS}"' in etiqueta(respuesta.text, "#id_rfc")
 
 
-@pytest.mark.parametrize(
-    "cuantos, agrega",
-    [
-        (4, "Saldrán de la app 4 comprobantes."),
-        (1, "Saldrá de la app 1 comprobante."),
-        (0, "No tiene comprobantes en la app."),
-    ],
-)
-def test_al_administrador_la_confirmacion_le_agrega_cuantos_salen(client, g, cuantos, agrega):
-    _dejar(g, cuantos)
-
-    assert _confirmacion(_guardar(client, g.ana, g.cementos, rfc=NUEVO)) == f"{PIDE} {agrega}"
-    # Compras lee la misma con 4, con 1 y con 0: sin cifra y sin decir si hay.
-    confirmacion = _confirmacion(_guardar(client, g.luis, g.cementos, rfc=NUEVO))
-    assert confirmacion == PIDE
-    assert re.findall(r"\d", confirmacion) == []
-
-
-def test_quitar_el_rfc_pide_la_misma_confirmacion(client, g):
-    respuesta = _guardar(client, g.luis, g.cementos, rfc="")
-
-    assert _confirmacion(respuesta) == PIDE
-    assert _como_esta(g.cementos) == (CEMENTOS, True, 4)
-
-
-def test_un_envio_directo_con_el_rfc_nuevo_sin_la_confirmacion_no_lo_guarda(client, g):
+def test_compras_guarda_el_nombre_y_el_correo_sin_el_rfc_como_lo_manda_el_navegador(client, g):
     client.force_login(g.luis)
 
     respuesta = client.post(
-        _ficha(g.cementos), {"nombre": "Cementos del Valle", "correo": "", "rfc": NUEVO}
+        _ficha(g.cementos), {"nombre": "Cementos Valle", "correo": "ventas@cdv.mx"}
     )
 
-    assert respuesta.status_code == 200
+    assert respuesta.status_code == 302
+    assert mensajes(client.get(respuesta.url).text) == ["Cementos Valle guardado."]
+    cementos = Proveedor.objects.get(pk=g.cementos.pk)
+    assert (cementos.nombre, cementos.correo) == ("Cementos Valle", "ventas@cdv.mx")
     assert _como_esta(g.cementos) == (CEMENTOS, True, 4)
-    assert not Cambio.objects.filter(descripcion__startswith="Cambió el proveedor").exists()
+
+
+def test_el_mismo_rfc_en_minusculas_y_con_espacios_no_es_un_cambio(client, g):
+    respuesta = _guardar(client, g.luis, g.cementos, rfc="cdv190315ab1 ")
+
+    assert respuesta.status_code == 302
+    assert _como_esta(g.cementos) == (CEMENTOS, True, 4)
 
 
 def test_cambiar_solo_el_nombre_o_el_correo_se_guarda_de_una_vez_y_sigue_validado(client, g):
@@ -139,26 +170,130 @@ def test_cambiar_solo_el_nombre_o_el_correo_se_guarda_de_una_vez_y_sigue_validad
     assert Comprobante.objects.filter(rfc_emisor=CEMENTOS).count() == 4
 
 
-def test_el_mismo_rfc_en_minusculas_y_con_espacios_no_es_un_cambio(client, g):
-    respuesta = _guardar(client, g.luis, g.cementos, rfc="cdv190315ab1 ")
-
-    assert respuesta.status_code == 302
-    assert _como_esta(g.cementos) == (CEMENTOS, True, 4)
-
-
-def test_el_rfc_de_un_proveedor_sin_validar_cambia_de_una_vez(client, g):
+def test_el_rfc_de_un_proveedor_sin_validar_lo_cambia_compras_de_una_vez(client, g):
     Proveedor.objects.filter(pk=g.aceros.pk).update(validado_en=None, validado_por=None)
+    client.force_login(g.luis)
+    assert not _deshabilitado(client.get(_ficha(g.aceros)).text, "rfc")
 
     respuesta = _guardar(client, g.luis, g.aceros, rfc="ANO210101ZZ9")
 
     assert respuesta.status_code == 302
     assert Proveedor.objects.get(pk=g.aceros.pk).rfc == "ANO210101ZZ9"
-    # Control: el validado sí pide confirmar.
-    assert _confirmacion(_guardar(client, g.luis, g.cementos, rfc=NUEVO)) == PIDE
+    # Control: el del validado no.
+    rechazo = _guardar(client, g.luis, g.cementos, rfc=NUEVO)
+    assert texto(elemento(rechazo.text, "#id_rfc_error")) == SOLO_EL_ADMINISTRADOR
+
+
+def test_si_lo_validan_entre_abrir_y_enviar_la_ficha_se_rechaza_y_no_dice_guardado(client, g):
+    Proveedor.objects.filter(pk=g.aceros.pk).update(validado_en=None, validado_por=None)
+    client.force_login(g.luis)
+    assert not _deshabilitado(client.get(_ficha(g.aceros)).text, "rfc")
+    proveedores.validar(g.ana, Proveedor.objects.get(pk=g.aceros.pk))
+
+    respuesta = _guardar(client, g.luis, g.aceros, rfc="ANO210101ZZ9")
+
+    assert respuesta.status_code == 200
+    assert texto(elemento(respuesta.text, "#id_rfc_error")) == SOLO_EL_ADMINISTRADOR
+    assert "guardado" not in texto(respuesta.text)
+    aceros = Proveedor.objects.get(pk=g.aceros.pk)
+    assert (aceros.rfc, aceros.validado) == (ACEROS, True)
+
+
+def _validado_mientras_se_guarda(monkeypatch, g, proveedor) -> None:
+    """El administrador valida a `proveedor` justo antes de que `proveedores.cambiar` lo tome: la
+    ficha ya se leyó sin validar, así que su RFC no llega fijo y lo que decide es lo que la vista
+    le pasa a `cambiar`."""
+    cambiar = proveedores.cambiar
+
+    def validado_a_la_vez(quien, elegido, *args, **kwargs):
+        proveedores.validar(g.ana, Proveedor.objects.get(pk=proveedor.pk))
+        return cambiar(quien, elegido, *args, **kwargs)
+
+    monkeypatch.setattr(proveedores, "cambiar", validado_a_la_vez)
+
+
+def test_si_lo_validan_mientras_se_guarda_la_ficha_se_rechaza_igual(client, g, monkeypatch):
+    Proveedor.objects.filter(pk=g.aceros.pk).update(validado_en=None, validado_por=None)
+    _validado_mientras_se_guarda(monkeypatch, g, g.aceros)
+
+    respuesta = _guardar(client, g.luis, g.aceros, rfc="ANO210101ZZ9")
+
+    assert respuesta.status_code == 200
+    assert texto(elemento(respuesta.text, "#id_rfc_error")) == SOLO_EL_ADMINISTRADOR
+    assert "data-confirmacion" not in respuesta.text
+    aceros = Proveedor.objects.get(pk=g.aceros.pk)
+    assert (aceros.rfc, aceros.validado) == (ACEROS, True)
+
+
+def test_si_lo_validan_mientras_el_administrador_guarda_le_pide_confirmar(client, g, monkeypatch):
+    """Control de la de arriba: al administrador, el mismo envío le pide confirmar, sin guardar."""
+    Proveedor.objects.filter(pk=g.aceros.pk).update(validado_en=None, validado_por=None)
+    _validado_mientras_se_guarda(monkeypatch, g, g.aceros)
+
+    respuesta = _guardar(client, g.ana, g.aceros, rfc="ANO210101ZZ9")
+
+    assert _confirmacion(respuesta).startswith(
+        "Cambiar el RFC le quita la validación a «Aceros del Norte» y sus comprobantes salen"
+    )
+    aceros = Proveedor.objects.get(pk=g.aceros.pk)
+    assert (aceros.rfc, aceros.validado) == (ACEROS, True)
+
+
+def test_el_servicio_tampoco_lo_cambia_sin_el_permiso(g):
+    """`cambiar` no revisa permisos: la vista le dice si puede, y sin decirlo no puede."""
+    with pytest.raises(proveedores.ProveedorRechazado) as rechazo:
+        proveedores.cambiar(g.luis, g.cementos, g.cementos.nombre, rfc=NUEVO, confirmado=True)
+
+    assert (str(rechazo.value), rechazo.value.campo) == (SOLO_EL_ADMINISTRADOR, "rfc")
+    assert _como_esta(g.cementos) == (CEMENTOS, True, 4)
+    assert _renglones() == []
+    # Control: con el permiso, pide confirmar.
+    with pytest.raises(proveedores.PideConfirmar):
+        proveedores.cambiar(
+            g.ana, g.cementos, g.cementos.nombre, rfc=NUEVO, puede_cambiar_el_rfc=True
+        )
+
+
+# Al administrador, cambiar o quitar el RFC de un validado le pide confirmar antes de guardar, y
+# nada se guarda sin la confirmación.
+
+
+@pytest.mark.parametrize(
+    "cuantos, agrega",
+    [
+        (4, "Saldrán de la app 4 comprobantes."),
+        (1, "Saldrá de la app 1 comprobante."),
+        (0, "No tiene comprobantes en la app."),
+    ],
+)
+def test_la_confirmacion_del_administrador_dice_cuantos_salen(client, g, cuantos, agrega):
+    _dejar(g, cuantos)
+
+    assert _confirmacion(_guardar(client, g.ana, g.cementos, rfc=NUEVO)) == f"{PIDE} {agrega}"
+    assert _como_esta(g.cementos)[:2] == (CEMENTOS, True)
+
+
+def test_quitar_el_rfc_pide_la_misma_confirmacion(client, g):
+    respuesta = _guardar(client, g.ana, g.cementos, rfc="")
+
+    assert _confirmacion(respuesta) == f"{PIDE} Saldrán de la app 4 comprobantes."
+    assert _como_esta(g.cementos) == (CEMENTOS, True, 4)
+
+
+def test_un_envio_directo_con_el_rfc_nuevo_sin_la_confirmacion_no_lo_guarda(client, g):
+    client.force_login(g.ana)
+
+    respuesta = client.post(
+        _ficha(g.cementos), {"nombre": "Cementos del Valle", "correo": "", "rfc": NUEVO}
+    )
+
+    assert respuesta.status_code == 200
+    assert _como_esta(g.cementos) == (CEMENTOS, True, 4)
+    assert not Cambio.objects.filter(descripcion__startswith="Cambió el proveedor").exists()
 
 
 def test_cancelar_la_confirmacion_vuelve_a_la_ficha_sin_cambiar_nada(client, g):
-    respuesta = _guardar(client, g.luis, g.cementos, rfc=NUEVO)
+    respuesta = _guardar(client, g.ana, g.cementos, rfc=NUEVO)
 
     cancelar = elemento(respuesta.text, "[data-cancelar]")
     (destino,) = re.findall(r'href="([^"]+)"', cancelar)
@@ -177,7 +312,7 @@ def test_cancelar_la_confirmacion_vuelve_a_la_ficha_sin_cambiar_nada(client, g):
     ids=["de-otro", "sin-la-forma"],
 )
 def test_las_reglas_de_siempre_rechazan_en_lugar_de_la_confirmacion(client, g, rfc, rechazo):
-    respuesta = _guardar(client, g.luis, g.cementos, rfc=rfc)
+    respuesta = _guardar(client, g.ana, g.cementos, rfc=rfc)
 
     assert respuesta.status_code == 200
     assert texto(elemento(respuesta.text, "#id_rfc_error")) == rechazo
@@ -185,33 +320,25 @@ def test_las_reglas_de_siempre_rechazan_en_lugar_de_la_confirmacion(client, g, r
     assert _como_esta(g.cementos) == (CEMENTOS, True, 4)
 
 
+def test_quien_sube_facturas_sin_rol_en_ninguna_obra_si_lo_cambia(client, g):
+    otra = crear_administrador("otra-administradora")
+
+    respuesta = _confirmar(client, _guardar(client, otra, g.cementos, rfc=NUEVO))
+
+    assert respuesta.status_code == 302
+    cementos = Proveedor.objects.get(pk=g.cementos.pk)
+    assert (cementos.rfc, cementos.validado) == (NUEVO, False)
+
+
 # Al confirmar el cambio del RFC, el proveedor pierde la validación, sus comprobantes salen y el
 # historial lo registra.
 
-PERDIO_PARA_COMPRAS = (
-    "«Cementos del Valle» perdió la validación y sus comprobantes salieron de la app: vuelven si "
-    "el administrador lo valida de nuevo."
-)
 
-
-def _renglones() -> list[str]:
-    """Los renglones del historial de los cambios al proveedor: el de siempre y el de perder la
-    validación."""
-    return list(
-        Cambio.objects.filter(
-            Q(descripcion__startswith="Cambió el proveedor")
-            | Q(descripcion__startswith="El proveedor")
-        )
-        .order_by("pk")
-        .values_list("descripcion", flat=True)
-    )
-
-
-def test_compras_confirma_y_pierde_la_validacion_y_salen_sus_comprobantes_y_sus_xml(
+def test_al_confirmar_pierde_la_validacion_y_salen_sus_comprobantes_y_sus_xml(
     client, g, archivos_en_memoria, django_capture_on_commit_callbacks
 ):
     de_aceros = sorted(c.xml for c in g.c.de_aceros)
-    pide = _guardar(client, g.luis, g.cementos, rfc=NUEVO)
+    pide = _guardar(client, g.ana, g.cementos, rfc=NUEVO)
 
     with django_capture_on_commit_callbacks(execute=True):
         respuesta = _confirmar(client, pide)
@@ -223,7 +350,11 @@ def test_compras_confirma_y_pierde_la_validacion_y_salen_sus_comprobantes_y_sus_
     assert sorted(archivos_en_memoria.objetos) == de_aceros
     assert Comprobante.objects.filter(rfc_emisor=ACEROS).count() == 2
     dicen = mensajes(client.get(respuesta.url).text)
-    assert dicen == ["Cementos del Valle guardado.", PERDIO_PARA_COMPRAS]
+    assert dicen == [
+        "Cementos del Valle guardado.",
+        "«Cementos del Valle» perdió la validación y salieron de la app 4 comprobantes: "
+        "vuelven si lo validas de nuevo.",
+    ]
     assert not any("en cuanto un proveedor tenga ese RFC" in m for m in dicen)
 
 
@@ -253,24 +384,12 @@ def test_al_administrador_el_aviso_le_dice_cuantos_salieron(client, g, cuantos, 
     respuesta = _confirmar(client, _guardar(client, g.ana, g.cementos, rfc=NUEVO))
 
     assert mensajes(client.get(respuesta.url).text) == ["Cementos del Valle guardado.", aviso]
-    assert not Proveedor.objects.get(pk=g.cementos.pk).validado
-
-
-@pytest.mark.parametrize("cuantos", [4, 0])
-def test_a_compras_el_aviso_no_delata_si_habia_comprobantes(client, g, cuantos):
-    _dejar(g, cuantos)
-
-    respuesta = _confirmar(client, _guardar(client, g.luis, g.cementos, rfc=NUEVO))
-
-    assert mensajes(client.get(respuesta.url).text) == [
-        "Cementos del Valle guardado.",
-        PERDIO_PARA_COMPRAS,
-    ]
-    assert not Proveedor.objects.get(pk=g.cementos.pk).validado
+    assert _como_esta(g.cementos) == (NUEVO, False, 0)
+    assert len(_renglones()) == 2
 
 
 def test_el_historial_dice_el_cambio_y_que_perdio_la_validacion_con_cuantos_salieron(client, g):
-    _confirmar(client, _guardar(client, g.luis, g.cementos, rfc=NUEVO))
+    _confirmar(client, _guardar(client, g.ana, g.cementos, rfc=NUEVO))
 
     assert _renglones() == [
         f"Cambió el proveedor «Cementos del Valle» (RFC {CEMENTOS}): RFC {CEMENTOS} → {NUEVO}.",
@@ -279,11 +398,11 @@ def test_el_historial_dice_el_cambio_y_que_perdio_la_validacion_con_cuantos_sali
     ]
     assert list(
         Cambio.objects.filter(descripcion__contains="perdió").values_list("quien", flat=True)
-    ) == [g.luis.pk]
+    ) == [g.ana.pk]
 
 
 def test_al_quitarle_el_rfc_el_historial_lo_dice(client, g):
-    _confirmar(client, _guardar(client, g.luis, g.cementos, rfc=""))
+    _confirmar(client, _guardar(client, g.ana, g.cementos, rfc=""))
 
     cementos = Proveedor.objects.get(pk=g.cementos.pk)
     assert (cementos.rfc, cementos.validado) == ("", False)
@@ -302,18 +421,25 @@ CON_UNA_LIGADA = (
 )
 
 
-def test_con_una_factura_ligada_el_primer_envio_ya_se_rechaza_sin_confirmacion(client, g):
+def test_con_una_factura_ligada_el_administrador_lee_el_motivo_de_las_ligadas(client, g):
     facturas.ligar(g.luis, g.c.a1, g.c.pedido_de_alfa)
 
-    respuesta = _guardar(client, g.luis, g.cementos, rfc=NUEVO)
+    respuesta = _guardar(client, g.ana, g.cementos, rfc=NUEVO)
 
     assert texto(elemento(respuesta.text, "#id_rfc_error")) == CON_UNA_LIGADA
     assert "data-confirmacion" not in respuesta.text
     assert _como_esta(g.cementos) == (CEMENTOS, True, 4)
+    # Compras lee el suyo: el RFC de un validado no lo cambia, tenga o no facturas ligadas.
+    de_compras = _guardar(client, g.luis, g.cementos, rfc=NUEVO)
+    assert texto(elemento(de_compras.text, "#id_rfc_error")) == SOLO_EL_ADMINISTRADOR
+    with pytest.raises(proveedores.ProveedorRechazado) as rechazo:
+        proveedores.cambiar(g.luis, g.cementos, g.cementos.nombre, rfc=NUEVO)
+    assert str(rechazo.value) == SOLO_EL_ADMINISTRADOR
+    assert _como_esta(g.cementos) == (CEMENTOS, True, 4)
 
 
 def test_si_la_ligan_despues_de_abrir_la_confirmacion_al_confirmar_se_rechaza(client, g):
-    pide = _guardar(client, g.luis, g.cementos, rfc=NUEVO)
+    pide = _guardar(client, g.ana, g.cementos, rfc=NUEVO)
     facturas.ligar(g.luis, g.c.a1, g.c.pedido_de_alfa)
 
     respuesta = _confirmar(client, pide)

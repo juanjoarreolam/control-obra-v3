@@ -55,14 +55,47 @@ def archivos_en_memoria():
 @pytest.fixture(autouse=True)
 def sat_en_memoria():
     """La consulta de estatus del SAT como un doble (`cfdi.memoria.SatEnMemoria`), en todas las
-    pruebas: ninguna toca el SAT. Responde «Vigente» a todo, salvo lo que la prueba le pida."""
+    pruebas: ninguna toca el SAT. Responde «Vigente» a todo, salvo lo que la prueba le pida. Cada
+    prueba empieza con todos los lugares del SAT libres (`estatus.LUGARES`): una que se cortó con
+    una consulta detenida no se los quita a la siguiente (`estatus.liberar_los_lugares`)."""
     from cfdi import estatus
     from cfdi.memoria import SatEnMemoria
 
     doble = SatEnMemoria()
     anterior = estatus.usar(doble)
+    estatus.liberar_los_lugares()
     yield doble
+    doble.soltar()
     estatus.usar(anterior)
+
+
+@pytest.fixture(autouse=True)
+def sello_en_memoria():
+    """La verificación del sello (`cfdi.sello`) como un doble (`cfdi.memoria.SelloEnMemoria`), en
+    todas las pruebas: los XML inventados no traen un sello de verdad. Acepta todo, salvo los UUID
+    que la prueba le pida rechazar. Las pruebas del sello de verdad piden `sello_de_verdad`."""
+    from cfdi import sello
+    from cfdi.memoria import SelloEnMemoria
+
+    doble = SelloEnMemoria()
+    anterior = sello.usar(doble)
+    yield doble
+    sello.usar(anterior)
+
+
+@pytest.fixture
+def sello_de_verdad(sello_en_memoria):
+    """El sello se verifica de verdad (`cfdi.sello`), contra la autoridad de prueba
+    (`cfdi.tests.firmados.AUTORIDAD`) en lugar de las del SAT. Pide `sello_en_memoria` para
+    ponerse encima del doble y quitarse antes que él."""
+    from cfdi import sello
+    from cfdi.tests.firmados import AUTORIDAD
+
+    anterior = sello.usar(None)
+    anteriores = sello.usar_autoridades([AUTORIDAD.certificado])
+    yield
+    sello.usar_autoridades(anteriores)
+    sello.usar(anterior)
 
 
 # El dedo como único puntero de Chromium: grueso (2) y sin hover (1), el principal y todos.

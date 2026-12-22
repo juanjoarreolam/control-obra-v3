@@ -129,6 +129,7 @@ def sin_lotes(obra, control, residente, direccion, archivos_en_memoria):
     elegido = contrato(obra, control)
     precios = {"PB 1": D("100"), "N1 1": D("40"), "PB 2": D("8"), "N2 3": D("2000")}
     contratos.editar(
+        elegido.creado_por,
         elegido,
         *(
             contratos.Entra(posicion[n].clave, posicion[n].partidas, precio)

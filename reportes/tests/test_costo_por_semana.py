@@ -19,6 +19,7 @@ from decimal import Decimal as D
 import pytest
 
 from almacen import conteos, salidas
+from almacen.tests.inventario_inicial import hacer_inventario_inicial
 from avance import capturas, saldo_inicial
 from avance.tests.utiles import el_maistro
 from compras import previas
@@ -65,8 +66,8 @@ def por_semanas(g, almacenista, cemex, robledo, foto, cabo, rh, time_machine, ar
     _recibir_cemento(g, almacenista, cemex, robledo, foto)  # 10 bultos
     cemento = g.insumo("MAT-CEM")
     conteo = conteos.crear_inventario_inicial(almacenista, g.obra)
-    conteos.contar(conteo.renglones.get(insumo=cemento), D("9"))
-    conteos.terminar(almacenista, conteo)
+    conteos.contar(conteo.creado_por, conteo.renglones.get(insumo=cemento), D("9"))
+    hacer_inventario_inicial(almacenista, conteo)
     a_muros = salidas.registrar(almacenista, cemento, g.muros(1), D("3"), recibe=cabo)
     capturar_con_foto(
         archivos_en_memoria, g.residente, g.obra, [g.muros(1)], 25, maistro=el_maistro(g.obra)

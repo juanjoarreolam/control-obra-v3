@@ -23,7 +23,7 @@ from compras import cuadre, facturas, pagos
 from compras.acceso import CUADRE, LIGAN_FACTURAS, PAGOS, PEDIDOS, VEN_EL_CUADRE
 from compras.forms_pagos import FormularioDePago
 from compras.models import Pedido
-from compras.views_facturas import en_la_pestana
+from compras.views_facturas import en_la_pestana, preguntar_al_sat
 from cuentas import doble_envio
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
@@ -64,8 +64,9 @@ def cuadre_de_los_pedidos(request, obra_pk):
 
 
 def pagos_del_pedido(request, pk):
-    """Lo pagado y el saldo por pagar del pedido, y el registro de un pago nuevo, que propone su
-    por pagar (`pagos.monto_propuesto`) a quien ve costos.
+    """Lo pagado y el saldo por pagar del pedido, con lo que se puede pagar ya y lo que espera
+    autorización (lo facturado de más, `compras.facturado_de_mas`), y el registro de un pago nuevo,
+    que propone lo que se puede pagar ya (`pagos.monto_propuesto`) a quien ve costos.
 
     Al llegar un envío, después del permiso y antes que nada más (el estado del pedido, el
     formulario, su saldo por pagar), pregunta si su formulario ya se envió; si sí, lo dice y
@@ -82,10 +83,12 @@ def pagos_del_pedido(request, pk):
     if isinstance(enviado, doble_envio.YaSeEnvio):
         return _ya_se_habia_enviado(request, elegido)
     ve_costos = puede(request.user, Accion.VER_COSTOS, obra)
-    cuenta = pagos.cuenta_del(elegido) if ve_costos else None
+    del_pedido = pagos.cuenta_del(elegido)
+    cuenta = del_pedido if ve_costos else None
     form = None
     if registra and pagos.admite_pagos(elegido):
-        propuesto = pagos.monto_propuesto(cuenta.saldo, ve_costos=True) if cuenta else None
+        # Propone lo que se puede pagar ya: sin lo facturado de más que espera autorización.
+        propuesto = pagos.monto_propuesto(cuenta.pagable, ve_costos=True) if cuenta else None
         form = FormularioDePago(
             request.POST or None, initial={"fecha": timezone.localdate(), "monto": propuesto}
         )
@@ -118,6 +121,10 @@ def pagos_del_pedido(request, pk):
         "pagos": [{"pago": p, "monto": p.monto if ve_costos else None} for p in registrados],
         # Los montos ni siquiera llegan a la plantilla de quien no debe verlos.
         "cuenta": cuenta,
+        # Lo facturado de más que espera autorización (`compras.facturado_de_mas`): el aviso, sin
+        # cifras, también a quien no ve costos.
+        "espera_autorizacion": bool(del_pedido.en_espera),
+        "nada_pagable": bool(del_pedido.en_espera) and del_pedido.pagable <= 0,
         # La miga de regreso a Pagos, de General: solo a quien lo abre en la obra.
         "liga_a_pagos": pagos.liga_a_pagos(request.user, obra),
         **bloque_del_cuadre(request.user, elegido, ve_costos),
@@ -171,6 +178,7 @@ def bloque_del_cuadre(quien, pedido: Pedido, ve_costos: bool) -> dict:
                 "estatus": f.estatus,
                 "sin_novedad": f.estatus_sin_novedad,
                 "cancelado": f.cancelado,
+                "no_cuenta_en_el_sat": f.no_cuenta_en_el_sat,
             }
             for f in cuadre.ligadas(pedido)
         ],
@@ -193,12 +201,23 @@ def _por_ligar(quien, pedido: Pedido, del_cuadre: cuadre.Cuadre) -> int | None:
 def revisar_estatus_del_pedido(request, pk):
     """Consulta al SAT, al momento, el estatus de los comprobantes de los que depende el cuadre del
     pedido (`cuadre.de_los_que_depende`), y vuelve a la pantalla de donde se pulsó (`volver`: el
-    pedido o sus pagos). Lo revisa quien ve el cuadre (`VEN_EL_CUADRE`): abre el pedido o sus
-    pagos y ve costos en la obra."""
+    pedido o sus pagos). Si el SAT está ocupado (`estatus.SatOcupado`), lo dice y no consulta
+    nada. Lo revisa quien ve el cuadre (`VEN_EL_CUADRE`): abre el pedido o sus pagos y ve costos
+    en la obra."""
     elegido = get_object_or_404(Pedido.objects.select_related("obra"), pk=pk)
     if not VEN_EL_CUADRE.en(request.user, elegido.obra) or elegido.numero is None:
         raise PermissionDenied
-    revision = facturas.revisar_estatus_del_pedido(elegido)
+    revision = preguntar_al_sat(request, lambda: facturas.revisar_estatus_del_pedido(elegido))
+    if revision is not None:
+        _lo_que_respondio_el_sat(request, revision)
+    volver = request.POST.get("volver")
+    if volver not in ("pedido", "pagos_del_pedido"):
+        volver = "pedido" if PEDIDOS.abre(request.user, elegido.obra) else "pagos_del_pedido"
+    return redirect(f"compras:{volver}", pk=elegido.pk)
+
+
+def _lo_que_respondio_el_sat(request, revision: facturas.Revision) -> None:
+    """El mensaje de «Revisar estatus» del cuadre del pedido, con lo que respondió el SAT."""
     if revision.comprobantes == 0:
         # Le desligaron sus facturas con la pantalla abierta: no había nada que consultar, y cero
         # de cero no es un éxito.
@@ -218,10 +237,6 @@ def revisar_estatus_del_pedido(request, pk):
             f"El SAT respondió por {revision.respondidos} de los {revision.comprobantes} "
             "comprobantes del pedido: los demás siguen como estaban.",
         )
-    volver = request.POST.get("volver")
-    if volver not in ("pedido", "pagos_del_pedido"):
-        volver = "pedido" if PEDIDOS.abre(request.user, elegido.obra) else "pagos_del_pedido"
-    return redirect(f"compras:{volver}", pk=elegido.pk)
 
 
 def _pasa(del_pedido: cuadre.Cuadre, filtro: str) -> bool:

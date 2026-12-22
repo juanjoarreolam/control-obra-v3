@@ -60,7 +60,9 @@ def c1(obra, control, direccion, muros, time_machine):
     elegido = contrato(obra, control)
     con_alcance(elegido, muros["Muro PB"], D("40000"), 1)
     con_alcance(elegido, muros["Muro N1"], D("60000"), 1)
-    contratos.editar(elegido, contratos.Anticipo(D("30000"), datetime.date(2026, 10, 5)))
+    contratos.editar(
+        elegido.creado_por, elegido, contratos.Anticipo(D("30000"), datetime.date(2026, 10, 5))
+    )
     autorizado(elegido, control, direccion)
     _hoy(time_machine, 15)
     assert (elegido.folio, pagos.saldo_por_pagar(elegido)) == ("C-1", D("34800.00"))
@@ -83,7 +85,9 @@ def c2(obra, control, direccion, muros, c1, time_machine):
     _hoy(time_machine, 6)
     elegido = contrato(obra, control, HERRERIA)
     con_alcance(elegido, muros["Muro N2"], D("50000"), 2)
-    contratos.editar(elegido, contratos.Anticipo(D("10000"), datetime.date(2026, 10, 5)))
+    contratos.editar(
+        elegido.creado_por, elegido, contratos.Anticipo(D("10000"), datetime.date(2026, 10, 5))
+    )
     autorizado(elegido, control, direccion)
     _hoy(time_machine, 15)
     assert (elegido.folio, pagos.saldo_por_pagar(elegido)) == ("C-2", D("11600.00"))

@@ -1,4 +1,12 @@
 {
+  "permissions": {
+    "ask": [
+      "Bash(gh pr merge *)",
+      "PowerShell(gh pr merge *)",
+      "Bash(gh api *pulls/*/merge*)",
+      "PowerShell(gh api *pulls/*/merge*)"
+    ]
+  },
   "hooks": {
     "PreToolUse": [
       {

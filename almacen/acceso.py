@@ -6,8 +6,9 @@ ALMACEN             # recepciones, existencias, salidas y traspasos: lo abre qui
 AJUSTES             # ajustes de inventario y conteos físicos: los abre quien los ve, los
                     # solicita o los autoriza (autorizar abre lo que se autoriza); los edita
                     # quien los solicita
-INVENTARIO_INICIAL  # el inventario inicial: lo ve quien abre el almacén o los ajustes; lo
-                    # abre desde Existencias, lo captura y lo cierra quien edita el almacén
+INVENTARIO_INICIAL  # el inventario inicial: lo ve quien abre el almacén o los ajustes (también
+                    # quien solo los autoriza); lo abre desde Existencias, lo captura y lo envía
+                    # a autorizar quien edita el almacén
 DAN_DE_ALTA_UNIDADES  # la regla única para dar de alta una unidad de compra (o un nombre del
                       # catálogo), desde cualquier pantalla: quien edita requisiciones, pedidos
                       # o almacén en la obra del insumo
@@ -32,8 +33,9 @@ conteos_que_captura(usuario) -> Q          # los `Conteo` de cada clase en las o
                                            # usuario edita su familia (Pendientes)
 
 La pantalla del conteo la ve quien abre su familia, la captura quien la edita y regresa a la
-pantalla de su familia. Aquí, y solo aquí, se pregunta la clase del conteo para decidir quién
-entra. Autorizar y rechazar no son de la familia: `conteos`, con `puede(..., autor=...)`.
+pantalla de su familia (del inventario inicial, a Ajustes para quien no abre el almacén). Aquí,
+y solo aquí, se pregunta la clase del conteo para decidir quién entra. Autorizar y rechazar no
+son de la familia: `conteos`, con `puede(..., autor=...)`.
 """
 
 from functools import reduce

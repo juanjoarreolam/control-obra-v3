@@ -105,6 +105,7 @@ def test_mezcla_presupuestos_de_la_obra_y_sin_lotes_la_partida_va_sin_lote():
     elegido = contrato(g.obra, control)
 
     contratos.editar(
+        elegido.creado_por,
         elegido,
         contratos.Entra(muros.clave, [g.muros(1), g.muros(2)], D("500")),
         contratos.Entra(banqueta.clave, banqueta.partidas, D("2000")),
@@ -183,7 +184,9 @@ def test_nadie_autoriza_lo_que_creo_salvo_direccion(obra, direccion, gerente, mu
     suyo.refresh_from_db()
 
     assert not contratos.autorizable(gerente, suyo)
-    with pytest.raises(contratos.ContratoRechazado, match="nadie autoriza lo que capturó o envió"):
+    with pytest.raises(
+        contratos.ContratoRechazado, match="nadie autoriza lo que creó, llenó o envió"
+    ):
         contratos.autorizar(gerente, suyo)
 
     de_direccion = con_alcance(contrato(obra, direccion, HERRERIA), muros["Muro N1"], D("10"), 1)
@@ -286,7 +289,7 @@ def test_un_contrato_autorizado_no_se_edita_solo_cambia_con_cambios(
     with pytest.raises(contratos.ContratoRechazado, match="propone un cambio"):
         con_alcance(elegido, muros["Muro N1"], D("1000"), 1)
     with pytest.raises(contratos.ContratoRechazado, match="propone un cambio"):
-        contratos.cambiar_datos(elegido, iva=D("8"))
+        contratos.cambiar_datos(elegido.creado_por, elegido, iva=D("8"))
     assert contratos.monto(elegido) == D("1000")
 
 
@@ -304,7 +307,9 @@ def test_el_rechazo_vuelve_a_borrador_editable_con_el_motivo_y_queda_en_el_histo
     assert elegido.estado == EstadoDeContrato.BORRADOR
     assert elegido.motivo_del_rechazo == "El precio está por encima de Opus"
     assert elegido.rechazado_por == direccion
-    contratos.editar(elegido, contratos.Precio(muros["Muro PB"].clave, D("800")))  # editable
+    contratos.editar(
+        elegido.creado_por, elegido, contratos.Precio(muros["Muro PB"].clave, D("800"))
+    )  # editable
     contratos.enviar(control, elegido)
     contratos.autorizar(direccion, elegido)
 
@@ -444,7 +449,7 @@ def test_el_editor_del_renglon_propone_lo_que_entra_sale_y_el_precio(obra, contr
     modificaciones = contratos.modificaciones_del_renglon(
         elegido, pb.clave, precio=D("1200"), cargos=en_lotes(pb, 2, 3)
     )
-    contratos.editar(elegido, *modificaciones)
+    contratos.editar(elegido.creado_por, elegido, *modificaciones)
 
     (renglon,) = contratos.alcance(elegido)
     assert renglon.precio == D("1200")
@@ -453,6 +458,7 @@ def test_el_editor_del_renglon_propone_lo_que_entra_sale_y_el_precio(obra, contr
         "Entrega de Edificio 3",
     ]
     contratos.editar(
+        elegido.creado_por,
         elegido,
         *contratos.modificaciones_del_renglon(elegido, pb.clave, precio=D("1200"), cargos=[]),
     )
@@ -466,6 +472,7 @@ def test_en_borrador_cambiar_el_precio_y_todos_los_lotes_a_la_vez_guarda_el_prec
     elegido = con_alcance(contrato(obra, control), pb, D("1000"), 1)
 
     contratos.editar(
+        elegido.creado_por,
         elegido,
         *contratos.modificaciones_del_renglon(
             elegido, pb.clave, precio=D("1200"), cargos=en_lotes(pb, 2)
@@ -521,9 +528,15 @@ def test_lo_retirado_del_presupuesto_no_entra_al_alcance():
     muros = next(p for p in vigente.posiciones(g.presupuesto) if p.nombre == "Muros")
     # Dos contratos ya lo traían antes de la versión nueva: uno en borrador y otro por autorizar.
     en_borrador = contrato(g.obra, control)
-    contratos.editar(en_borrador, contratos.Entra(muros.clave, [muros_del_3], D("500")))
+    contratos.editar(
+        en_borrador.creado_por, en_borrador, contratos.Entra(muros.clave, [muros_del_3], D("500"))
+    )
     por_autorizar = contrato(g.obra, control, HERRERIA)
-    contratos.editar(por_autorizar, contratos.Entra(muros.clave, [muros_del_3], D("450")))
+    contratos.editar(
+        por_autorizar.creado_por,
+        por_autorizar,
+        contratos.Entra(muros.clave, [muros_del_3], D("450")),
+    )
     contratos.enviar(control, por_autorizar)
 
     publicar_sintetico(g.obra, modificado_en_opus())  # el Edificio 3 pierde «Muros»
@@ -536,7 +549,9 @@ def test_lo_retirado_del_presupuesto_no_entra_al_alcance():
     muros = next(p for p in vigente.posiciones(g.presupuesto) if p.nombre == "Muros")
     with pytest.raises(contratos.ContratoRechazado, match="no es de «Muros»"):
         contratos.editar(
-            contrato(g.obra, control), contratos.Entra(muros.clave, [muros_del_3], D("500"))
+            control,
+            contrato(g.obra, control),
+            contratos.Entra(muros.clave, [muros_del_3], D("500")),
         )
 
 
@@ -546,13 +561,17 @@ def test_sin_lotes_la_partida_es_su_propia_posicion_y_tambien_es_de_un_solo_cont
     edificio = vigente.posiciones(g.presupuesto)[0]
     (partida,) = edificio.partidas
     primero = contrato(g.obra, control)
-    contratos.editar(primero, contratos.Entra(edificio.clave, [partida], D("500")))
+    contratos.editar(
+        primero.creado_por, primero, contratos.Entra(edificio.clave, [partida], D("500"))
+    )
     autorizado(primero, control, direccion)
     segundo = contrato(g.obra, control, HERRERIA)
 
     assert [(f.lote_id, f.paso_base) for f in contratos.alcance(primero)[0].partidas] == [(None, 0)]
     with pytest.raises(contratos.ContratoRechazado, match=f"C-1 de {BLOCK}"):
-        contratos.editar(segundo, contratos.Entra(edificio.clave, [partida], D("500")))
+        contratos.editar(
+            segundo.creado_por, segundo, contratos.Entra(edificio.clave, [partida], D("500"))
+        )
 
 
 def test_la_fuente_de_alcance_responde_solo_lo_vigente_de_cada_contratista(
@@ -794,7 +813,7 @@ def test_quien_ya_no_abre_los_contratos_recibe_el_aviso_del_cambio_sin_liga(
 # Ni quien lo capturó ni quien lo envió lo autoriza, salvo dirección.
 
 NO_PUEDES_EL_C1 = (
-    "^No puedes autorizar el contrato C-1: nadie autoriza lo que capturó o envió, salvo "
+    "^No puedes autorizar el contrato C-1: nadie autoriza lo que creó, llenó o envió, salvo "
     "dirección\\.$"
 )
 
@@ -803,7 +822,7 @@ def test_quien_envio_el_contrato_que_capturo_otro_no_lo_autoriza_ni_lo_rechaza(
     obra, residente, direccion, gerente, muros
 ):
     c1 = capturado(obra, residente, muros["Muro PB"])
-    contratos.editar(c1, contratos.Precio(muros["Muro PB"].clave, D("1200")))
+    contratos.editar(c1.creado_por, c1, contratos.Precio(muros["Muro PB"].clave, D("1200")))
     contratos.enviar(gerente, c1)
     c1.refresh_from_db()
 

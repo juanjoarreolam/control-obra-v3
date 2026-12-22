@@ -359,8 +359,8 @@ def test_contar_exactamente_lo_que_se_recibio_no_genera_diferencia_ni_ajuste(
     )
 
     conteo = conteos.crear(almacenista, g.obra)
-    renglon = conteos.agregar(conteo, cemento)
-    conteos.contar(renglon, D("2.5"), unidad=saco)
+    renglon = conteos.agregar(conteo.creado_por, conteo, cemento)
+    conteos.contar(renglon.conteo.creado_por, renglon, D("2.5"), unidad=saco)
     conteos.terminar(almacenista, conteo)
 
     renglon.refresh_from_db()

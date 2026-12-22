@@ -31,7 +31,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from cfdi.estatus import CANCELADO
+from cfdi.estatus import CANCELADO, NO_ENCONTRADO
 from compras import cuadre, empresas, facturas, pedidos, por_pagar, requisiciones
 from compras.models import Comprobante, EstadoDePedido, Pedido, SituacionDeLaFactura
 from compras.tests.cfdis import EMISOR, RECEPTOR, egreso_por, factura_por, uuid_de_la_factura
@@ -115,8 +115,13 @@ def _subir(admin, *contenidos: bytes) -> list[Comprobante]:
 
 
 def _en_el_sat_cancelado(comprobante: Comprobante) -> None:
+    _en_el_sat(comprobante, CANCELADO)
+
+
+def _en_el_sat(comprobante: Comprobante, estado: str) -> None:
+    """El SAT reporta así al comprobante, ya consultado."""
     Comprobante.objects.filter(pk=comprobante.pk).update(
-        estado=CANCELADO, consultado_en=timezone.now()
+        estado=estado, consultado_en=timezone.now()
     )
 
 
@@ -249,6 +254,30 @@ def test_con_unas_facturas_mas_da_lo_facturado_la_falta_y_los_egresos_que_empeza
     assert _cifras(como) == (D(facturado), D(falta))
     assert _egresos(como.empiezan_a_restar) == empiezan
     assert (como.dejan_de_restar, como.no_empiezan, como.incompletos) == ([], [], [])
+
+
+# La que el SAT no encuentra no cuenta, ni de más ni ligada (ADR 0035).
+
+
+def test_la_de_mas_que_el_sat_no_encuentra_no_sube_lo_facturado(d):
+    _en_el_sat(d.bv[1311], NO_ENCONTRADO)
+
+    como = _como(d.pe412, mas=_de(d, 1311))
+
+    assert _cifras(como) == (D("12760.00"), D("10440.00"))  # como hoy: no cuenta
+    # Control: otra de más, que el SAT sí encuentra, cuenta.
+    assert _cifras(_como(d.pe412, mas=_de(d, 1311, 1310))) == (D("23200.00"), D("0.00"))
+
+
+def test_la_ligada_que_el_sat_no_encuentra_no_cuenta_y_su_egreso_no_resta(d):
+    _en_el_sat(d.bv[1301], NO_ENCONTRADO)  # $8,120.00, con NC-7 de $1,160.00
+
+    como = _como(d.pe412)
+
+    # 12,760.00 - 8,120.00 + 1,160.00: como en su cuadre de hoy.
+    assert _cifras(como) == (D("5800.00"), D("17400.00"))
+    assert cuadre.de(d.pe412).facturado == D("5800.00")
+    assert (como.empiezan_a_restar, como.dejan_de_restar) == ([], [])
 
 
 # Un egreso que acredita a varias facturas.
@@ -507,6 +536,10 @@ def test_la_forma_por_lotes_con_10_y_con_60_candidatas_hace_las_mismas_consultas
 
 def test_la_forma_por_lotes_con_1_y_con_30_pedidos_hace_las_mismas_consultas(d):
     candidatas = _candidatas(d, 3)
+    # Los 29 al mismo proveedor se miden juntos contra el umbral (ADR 0036): se sube para que se
+    # emitan al crearse.
+    d.sur.obra.umbral_de_autorizacion = D("1000000.00")
+    d.sur.obra.save()
     otros = [_pedido(d.sur, d.proveedor, d.ejemplar, "1000.00") for _ in range(29)]
     ligadas = _subir(d.admin, *(_bv(4000 + i, "100.00", "16.00") for i in range(29)))
     for pedido, ligada in zip(otros, ligadas, strict=True):

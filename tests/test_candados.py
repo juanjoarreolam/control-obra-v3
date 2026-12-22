@@ -5,8 +5,9 @@ no hay una), vuelve a bloquear uno por uno, en el orden en que le toca a quien l
 
 Todo candado de la app bloquea solo las filas de su modelo (`of=("self",)`, ADR 0010 §1): sin
 `of`, el `ordering` del modelo o un `select_related` arrastran al candado las filas de sus FK (la
-obra, el almacén). La obra no tiene un module dueño de su candado: la bloquean solo las nueve
-operaciones de `LA_OBRA` (enmiendas al ADR 0010), y una décima pone roja su guarda. La guarda ve
+obra, el almacén). La obra no tiene un module dueño de su candado: la bloquean solo las diez
+operaciones de `LA_OBRA` (enmiendas al ADR 0010; la décima, crear un pedido, que la toma al final
+para medirlo contra el umbral), y una undécima pone roja su guarda. La guarda ve
 cada consulta que bloquea la obra, por la función que la tiene: una operación nueva que la bloquee
 llamando a una de esas funciones (los `_bloquear` de `avance.capturas` y `avance.saldo_inicial`)
 no la pone roja, y quien la agregue la suma al ADR. Estas dos
@@ -21,8 +22,9 @@ Al proveedor lo bloquea solo `compras.proveedores` (enmienda del 2026-12-15 al A
 pone roja su guarda, en todo el código del repo.
 
 A la compra previa la bloquea solo `compras.previas` y a la cotización solo `compras.cotizaciones`
-(enmienda del 2026-12-18 al ADR 0010), para corregirlas y quitarlas con lo que de verdad decían: su
-guarda es la misma (`SU_MODULE`), en todo el código del repo.
+(enmienda del 2026-12-18 al ADR 0010), para corregirlas y quitarlas con lo que de verdad decían; al
+maistro, solo `obras.maistros` (enmienda del 2026-12-21), para comparar sus datos y sus obras ya
+tomados: su guarda es la misma (`SU_MODULE`), en todo el código del repo.
 
 El rechazo del almacén (`libro.MovimientoRechazado`) es uno solo y nadie lo traduce: lo atrapan
 las vistas. Y las pruebas concurrentes del almacén y de compras usan el arnés de hilos
@@ -43,6 +45,7 @@ EL_PROVEEDOR = "compras/proveedores.py"
 SU_MODULE = {
     "CompraPrevia": ("compras/previas.py", "la compra previa"),
     "Cotizacion": ("compras/cotizaciones.py", "la cotización"),
+    "Maistro": ("obras/maistros.py", "el maistro"),
 }
 ATAJOS = {"registrar_entrada", "registrar_salida", "registrar_entrega_directa", "bloquear"}
 DE_LAS_PRUEBAS = ("almacen/tests/", "compras/tests/")
@@ -56,6 +59,7 @@ LA_OBRA = [
     "avance/capturas.py:_bloquear",
     "avance/saldo_inicial.py:_bloquear",
     "programa/actividades.py:guardar",
+    "compras/pedidos.py:_medir_contra_el_umbral",
 ]
 
 
@@ -176,8 +180,9 @@ def candados_del_proveedor(relativo: str, codigo: str) -> list[str]:
 
 
 def candados_de_lo_que_se_corrige(relativo: str, codigo: str) -> list[str]:
-    """Los `select_for_update` de `CompraPrevia` y de `Cotizacion` (`_candados_de`) fuera de su
-    module (`SU_MODULE`, enmienda del 2026-12-18 al ADR 0010), en código que no es de pruebas."""
+    """Los `select_for_update` de `CompraPrevia`, de `Cotizacion` y de `Maistro` (`_candados_de`)
+    fuera de su module (`SU_MODULE`, enmiendas del 2026-12-18 y del 2026-12-21 al ADR 0010), en
+    código que no es de pruebas."""
     if _de_pruebas(relativo):
         return []
     encontrados = []
@@ -308,7 +313,7 @@ def test_solo_compras_proveedores_bloquea_al_proveedor():
     assert encontrados == []
 
 
-def test_solo_su_module_bloquea_la_compra_previa_y_la_cotizacion():
+def test_solo_su_module_bloquea_la_compra_previa_la_cotizacion_y_el_maistro():
     encontrados = [e for r, c in _todo_el_codigo() for e in candados_de_lo_que_se_corrige(r, c)]
 
     assert encontrados == []
@@ -340,7 +345,7 @@ def subir(rfcs):
     assert candados_del_contrato("cobro/borradores.py", sin_alias) == []
 
 
-def test_solo_las_nueve_operaciones_de_las_enmiendas_bloquean_la_obra():
+def test_solo_las_diez_operaciones_de_las_enmiendas_bloquean_la_obra():
     encontrados = [e for r, c in _todo_el_codigo() for e in candados_de_la_obra(r, c)]
 
     assert sorted(encontrados) == sorted(LA_OBRA)

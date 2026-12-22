@@ -911,9 +911,11 @@ class ConFechasPuestas(models.Model):
 
 class Pedido(models.Model):
     """Compromiso de compra a un proveedor, a nombre de una empresa, con renglones de
-    requisiciones o de la bolsa de una obra. Si su total con IVA rebasa el umbral de la obra, no
-    se emite (ni tiene folio) hasta que dirección lo autoriza. Al emitirse toma la firma de
-    autorización de su obra. Se arma con `compras.pedidos`."""
+    requisiciones o de la bolsa de una obra. Si al crearlo lo que cuenta para el umbral (con IVA de
+    16 % y sin restar ajustes), sumado a lo de los pedidos de la obra al mismo proveedor de los
+    últimos 7 días, rebasa el umbral de la obra, no se emite (ni tiene folio) hasta que dirección
+    lo autoriza (`compras.umbral`, ADR 0036). Al emitirse toma la firma de autorización de su obra.
+    Se arma con `compras.pedidos`."""
 
     obra = models.ForeignKey(Obra, on_delete=models.PROTECT, related_name="pedidos")
     proveedor = models.ForeignKey(Proveedor, on_delete=models.PROTECT, related_name="pedidos")
@@ -941,6 +943,40 @@ class Pedido(models.Model):
         editable=False,
         help_text="Por qué rebasa el umbral de la obra: lo escribe quien lo crea sobre el umbral "
         "y no se edita. Vacío bajo el umbral.",
+    )
+    # Cómo se midió contra el umbral de la obra al crearlo (ADR 0036, `compras.umbral`): lo que
+    # contó él, lo que contaron los pedidos recientes de la obra al mismo proveedor y cuáles
+    # fueron. Se guardan también si se emitió. Vacíos en los creados antes de que se guardaran.
+    valor_para_el_umbral = models.DecimalField(
+        "valor para el umbral",
+        max_digits=14,
+        decimal_places=2,
+        null=True,
+        editable=False,
+        help_text="Lo que contó al crearlo: lo mayor entre lo pedido con IVA de 16 % por renglón, "
+        "sin ajuste de IVA, y su total. Vacío en los de antes.",
+    )
+    recientes_para_el_umbral = models.DecimalField(
+        "recientes para el umbral",
+        max_digits=14,
+        decimal_places=2,
+        null=True,
+        editable=False,
+        help_text="Lo que contaron al crearlo los demás pedidos de la obra al mismo proveedor de "
+        "los últimos 7 días. Vacío en los de antes.",
+    )
+    # Sin llave foránea en la base: guardarlos no toma candado de los pedidos que suma, así que
+    # crear un pedido no espera a quien tiene bloqueado uno de ellos (cancelarlo, devolverle o
+    # cerrarlo con faltante), que a su vez espera las requisiciones que el nuevo ya tomó (ADR 0010).
+    sumados_al_umbral = models.ManyToManyField(
+        "self",
+        symmetrical=False,
+        blank=True,
+        editable=False,
+        related_name="+",
+        db_constraint=False,
+        verbose_name="sumados al umbral",
+        help_text="Los pedidos recientes que se le sumaron al crearlo.",
     )
     resuelto_por = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
@@ -1541,6 +1577,19 @@ class Comprobante(ConFechasPuestas):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
     )
     decidida_en = models.DateTimeField(null=True)
+    # Lo facturado de más que se autorizó de esta factura en su pedido (`compras.facturado_de_mas`):
+    # su parte de más completa al autorizar, quién y cuándo. Lo que pase de ese monto vuelve a
+    # esperar. Se borran al dejarla por ligar (desligarla o cancelar su pedido).
+    de_mas_autorizado = _del_cfdi(
+        verbose_name="facturado de más autorizado",
+        null=True,
+        editable=False,
+        help_text="Su parte de lo facturado de más de su pedido al autorizarla. Vacío: nada.",
+    )
+    de_mas_autorizado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
+    )
+    de_mas_autorizado_en = models.DateTimeField(null=True)
 
     class Meta:
         ordering = ["fecha_emision", "pk"]
@@ -1609,6 +1658,19 @@ class Comprobante(ConFechasPuestas):
         """El SAT dice que está cancelado: no cuenta en el cuadre ni se liga. Uno sin consultar
         cuenta como vigente."""
         return self.del_sat is not None and self.del_sat.cancelado
+
+    @property
+    def no_encontrado(self) -> bool:
+        """El SAT, al consultarlo, no lo encuentra («No Encontrado»). Uno sin consultar no lo
+        está: cuenta como vigente."""
+        return self.del_sat is not None and self.del_sat.no_encontrado
+
+    @property
+    def no_cuenta_en_el_sat(self) -> bool:
+        """El SAT lo reporta cancelado o no lo encuentra: no cuenta en el cuadre, no resta ni se
+        liga mientras el SAT no lo reconozca. Uno sin consultar sí cuenta, para que una caída del
+        SAT no frene los pagos."""
+        return self.cancelado or self.no_encontrado
 
     @property
     def estatus_sin_novedad(self) -> bool:
@@ -1760,3 +1822,27 @@ class DocumentoPagado(models.Model):
 
     def __str__(self) -> str:
         return f"parcialidad {self.parcialidad} de {self.uuid_factura}"
+
+
+class ComprobanteSacado(models.Model):
+    """Un comprobante que el administrador sacó de la app porque no debió entrar
+    (`compras.sacar_comprobantes`): solo su UUID, quién, cuándo y por qué. Su fila, sus conceptos,
+    sus relacionados y su XML ya no están. Mientras esté aquí, el script de descarga no lo vuelve
+    a subir; el administrador sí puede subirlo a mano, y entonces sale de aquí."""
+
+    uuid = models.CharField(
+        "UUID", max_length=36, unique=True, help_text="Del timbre fiscal, en mayúsculas."
+    )
+    motivo = models.CharField(max_length=300)
+    sacado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+    sacado_en = models.DateTimeField()
+
+    class Meta:
+        ordering = ["sacado_en", "pk"]
+        verbose_name = "comprobante sacado"
+        verbose_name_plural = "comprobantes sacados"
+
+    def __str__(self) -> str:
+        return f"comprobante sacado {self.uuid}"

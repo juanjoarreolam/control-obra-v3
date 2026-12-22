@@ -82,6 +82,34 @@
     </section>
   {% endif %}
 
+  {% if facturado_de_mas %}
+    {% comment %}Lo facturado de más que espera autorización (`compras.facturado_de_mas`): el folio y la fecha de cada factura que espera; los montos, solo a quien ve costos (a los demás ni siquiera les llegan). El botón, a quien puede autorizarlo, con la huella de lo que vio; a los demás, a quién espera.{% endcomment %}
+    {% with d=facturado_de_mas %}
+    <section class="espera" aria-labelledby="facturado-de-mas" data-facturado-de-mas>
+      <div class="espera__texto">
+        {% include "_icono.html" with nombre="pendientes" %}
+        <div>
+          <strong id="facturado-de-mas">Facturado de más por autorizar</strong>
+          <span data-a-quien-espera>Lo facturado rebasa lo pedido y el umbral de la obra: lo pedido se paga y lo demás {% if d.autoriza %}espera tu autorización.{% else %}espera a quien autoriza pedidos en la obra, sin ser quien hizo el pedido ni quien ligó sus facturas (dirección sí puede).{% endif %}</span>
+          <ul class="historial" data-facturas-que-esperan>
+            {% for f in d.esperan %}<li>Factura {{ f.folio }} del {{ f.fecha|date:"j M Y" }}{% if f.espera is not None %}: ${{ f.espera|floatformat:"2g" }}{% endif %}</li>{% endfor %}
+          </ul>
+          {% if d.en_espera is not None %}<span data-en-espera>Espera autorización ${{ d.en_espera|floatformat:"2g" }}</span>{% endif %}
+        </div>
+      </div>
+      {% if d.autoriza %}
+      <div class="acciones">
+        <form method="post" action="{% url 'compras:autorizar_facturado_de_mas' pedido.pk %}" data-autorizar-de-mas>
+          {% csrf_token %}
+          <input type="hidden" name="huella" value="{{ d.huella }}">
+          <button type="submit" class="boton">Autorizar lo facturado de más</button>
+        </form>
+      </div>
+      {% endif %}
+    </section>
+    {% endwith %}
+  {% endif %}
+
   <div class="hoja">
     <div class="hoja__principal">
       {% comment %}Por insumo del pedido (`compras.insumo_del_pedido`, spec #667), de solo lectura, con la forma de la
@@ -148,7 +176,7 @@
                       <summary>Cotizaciones de este insumo ({{ d.comparativo.ofertas|length }})</summary>
                       <ul class="historial">
                         {% for o in d.comparativo.ofertas %}
-                          <li>{% if o.elegida %}<strong>{{ o.proveedor }}</strong>{% else %}{{ o.proveedor }}{% endif %}{% if o.precio is not None %} · ${{ o.precio|floatformat:"2g" }} / {{ o.unidad }}{% if o.diferencia is not None %} · Opus vigente {{ o.diferencia|porcentaje }}{% endif %}{% endif %} · {{ o.fecha|date:"j M Y" }}{% if o.cotizacion.vigencia or o.cotizacion.condiciones_en_palabras %}<br><span class="tenue">{% include "compras/_condiciones_de_cotizacion.html" with cot=o.cotizacion %}</span>{% endif %}</li>
+                          <li data-oferta>{% if o.elegida %}<strong>{{ o.proveedor }}</strong>{% else %}{{ o.proveedor }}{% endif %}{% if o.precio is not None %} · ${{ o.precio|floatformat:"2g" }} / {{ o.unidad }}{% if o.diferencia is not None %} · Opus vigente {{ o.diferencia|porcentaje }}{% endif %}{% endif %} · {{ o.fecha|date:"j M Y" }}{% if o.cotizacion.vigencia or o.cotizacion.condiciones_en_palabras %}<br><span class="tenue">{% include "compras/_condiciones_de_cotizacion.html" with cot=o.cotizacion %}</span>{% endif %}</li>
                         {% endfor %}
                       </ul>
                     </details>

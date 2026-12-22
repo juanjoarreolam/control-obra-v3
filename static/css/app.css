@@ -4130,23 +4130,24 @@ details.cobro-ligadas > summary { width: fit-content; }
 }
 
 /* ───────────── Historial de cambios (cuentas/historial.html) ───────────── */
-.tabla--bitacora .bitacora__cuando, .tabla--bitacora .bitacora__quien { width: 1%; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.tabla--bitacora .bitacora__cuando { color: var(--text-muted); }
+.tabla--historial-de-cambios .historial-de-cambios__cuando, .tabla--historial-de-cambios .historial-de-cambios__quien { width: 1%; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tabla--historial-de-cambios .historial-de-cambios__cuando { color: var(--text-muted); }
 /* Los permisos de un cambio de rol: su verbo y un renglón por grupo del editor (#333). */
-.tabla--bitacora .bitacora__permisos { margin-top: 0.375rem; }
-.tabla--bitacora .bitacora__permisos > p { font-size: var(--t-chico); }
-.tabla--bitacora .bitacora__permisos ul { margin: 0; padding: 0; list-style: none; }
-.tabla--bitacora .bitacora__permisos li strong { font-weight: 600; }
+.tabla--historial-de-cambios .historial-de-cambios__permisos { margin-top: 0.375rem; }
+.tabla--historial-de-cambios .historial-de-cambios__permisos > p { font-size: var(--t-chico); }
+.tabla--historial-de-cambios .historial-de-cambios__permisos ul { margin: 0; padding: 0; list-style: none; }
+.tabla--historial-de-cambios .historial-de-cambios__permisos li strong { font-weight: 600; }
+.tabla--historial-de-cambios .historial-de-cambios__cifras { margin: 0.375rem 0 0; padding: 0; list-style: none; font-size: var(--t-chico); color: var(--text-muted); font-variant-numeric: tabular-nums; }
 @media (max-width: 39.99rem) {
-  .tabla--bitacora { overflow: visible; margin: 0 calc(-1 * var(--espacio)); border-width: 1px 0; border-radius: 0; }
-  .tabla--bitacora thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .tabla--bitacora table, .tabla--bitacora tbody { display: block; }
-  .tabla--bitacora tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.125rem 0.75rem; padding: 0.625rem var(--espacio); border-bottom: 1px solid var(--border); }
-  .tabla--bitacora tbody tr:last-child { border-bottom: 0; }
-  .tabla--bitacora tbody td { display: block; width: auto; padding: 0; border: 0; }
-  .tabla--bitacora .bitacora__cambio { grid-column: 1 / -1; grid-row: 1; }
-  .tabla--bitacora .bitacora__quien { grid-column: 1; grid-row: 2; font-size: var(--t-chico); color: var(--text-muted); }
-  .tabla--bitacora .bitacora__cuando { grid-column: 2; grid-row: 2; font-size: var(--t-chico); text-align: right; }
+  .tabla--historial-de-cambios { overflow: visible; margin: 0 calc(-1 * var(--espacio)); border-width: 1px 0; border-radius: 0; }
+  .tabla--historial-de-cambios thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .tabla--historial-de-cambios table, .tabla--historial-de-cambios tbody { display: block; }
+  .tabla--historial-de-cambios tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.125rem 0.75rem; padding: 0.625rem var(--espacio); border-bottom: 1px solid var(--border); }
+  .tabla--historial-de-cambios tbody tr:last-child { border-bottom: 0; }
+  .tabla--historial-de-cambios tbody td { display: block; width: auto; padding: 0; border: 0; }
+  .tabla--historial-de-cambios .historial-de-cambios__cambio { grid-column: 1 / -1; grid-row: 1; }
+  .tabla--historial-de-cambios .historial-de-cambios__quien { grid-column: 1; grid-row: 2; font-size: var(--t-chico); color: var(--text-muted); }
+  .tabla--historial-de-cambios .historial-de-cambios__cuando { grid-column: 2; grid-row: 2; font-size: var(--t-chico); text-align: right; }
 }
 
 /* ───────────── Avisos (obras/avisos.html) ─────────────

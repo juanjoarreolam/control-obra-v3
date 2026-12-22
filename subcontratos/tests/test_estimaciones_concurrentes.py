@@ -41,7 +41,7 @@ def _con_avance_por_estimar(archivos_en_memoria):
 def test_dos_envios_a_la_vez_dejan_una_sola_por_autorizar(monkeypatch, archivos_en_memoria):
     control, elegido = _con_avance_por_estimar(archivos_en_memoria)
     # Con una deducción el borrador ya tiene fila: los dos envían la misma.
-    estimaciones.agregar_deduccion(elegido, texto="Préstamo", monto=D("10"))
+    estimaciones.agregar_deduccion(elegido.creado_por, elegido, texto="Préstamo", monto=D("10"))
 
     detenida = hilos.detener(monkeypatch, caratula, "de")
     primero = hilos.en_otro_hilo(lambda: estimaciones.enviar(control, elegido))

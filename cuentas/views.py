@@ -8,8 +8,8 @@ from django.core.paginator import Paginator
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse_lazy
 
+from cuentas import acceso, roles, usuarios
 from cuentas import historial as historial_de_cambios
-from cuentas import roles, usuarios
 from cuentas.acciones import Accion
 from cuentas.forms import (
     FormularioDeAlta,
@@ -21,13 +21,25 @@ from cuentas.forms import (
     FormularioDeUsuario,
 )
 from cuentas.models import Cambio, Contratista, Rol, Usuario
-from cuentas.permisos import exigir
+from cuentas.permisos import exigir, puede
 
-entrar = auth_views.LoginView.as_view(
-    template_name="cuentas/entrar.html",
-    authentication_form=FormularioDeEntrada,
-    redirect_authenticated_user=True,
-)
+
+class _Entrar(auth_views.LoginView):
+    """Al acertar la contraseña, recuerda el navegador para ese usuario
+    (`acceso.recordar_navegador`): desde ahí sus fallos llevan su propia cuenta. Es el único lugar
+    que da la cookie; una sesión que ya estaba abierta no la recibe."""
+
+    template_name = "cuentas/entrar.html"
+    authentication_form = FormularioDeEntrada
+    redirect_authenticated_user = True
+
+    def form_valid(self, form):
+        respuesta = super().form_valid(form)
+        acceso.recordar_navegador(self.request, respuesta, form.get_user().get_username())
+        return respuesta
+
+
+entrar = _Entrar.as_view()
 
 
 class _Salir(auth_views.LogoutView):
@@ -136,9 +148,13 @@ def rol(request, pk):
     elegido = get_object_or_404(Rol, pk=pk)
     form = FormularioDeRol(request.POST or None, rol=elegido)
     if request.method == "POST" and form.is_valid():
-        roles.cambiar_rol(request.user, elegido, **form.cleaned_data)
-        messages.success(request, f"Rol {form.cleaned_data['nombre']} guardado.")
-        return redirect("cuentas:roles")
+        try:
+            roles.cambiar_rol(request.user, elegido, **form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, f"Rol {form.cleaned_data['nombre']} guardado.")
+            return redirect("cuentas:roles")
     return render(request, "cuentas/rol.html", {"form": form, "rol": elegido})
 
 
@@ -150,7 +166,22 @@ def historial(request):
         if historial_de_cambios.es_de_un_rol(cambio):
             cambio.titulo = historial_de_cambios.titulo_del_cambio(cambio)
             cambio.listas_por_grupo = historial_de_cambios.permisos_del_cambio(cambio)
+        if _ve_sus_cifras(request.user, cambio):
+            cambio.cifras = historial_de_cambios.cifras_del_cambio(cambio)
     return render(request, "cuentas/historial.html", {"pagina": pagina})
+
+
+def _ve_sus_cifras(usuario, cambio: Cambio) -> bool:
+    """¿Ve `usuario` las cifras del renglón? Solo si trae montos y dice de qué obra es (su pk), y
+    él ve costos en esa obra. Las de quien no las ve no llegan a la plantilla."""
+    detalle = cambio.detalle or {}
+    obra = detalle.get("obra")
+    return (
+        "montos" in detalle
+        and isinstance(obra, int)
+        and not isinstance(obra, bool)
+        and puede(usuario, Accion.VER_COSTOS, obra)
+    )
 
 
 def contratistas(request):

@@ -1,18 +1,20 @@
 """El contrato con contratista (subcontrato o destajo): alta, alcance por posición, anticipos,
 autorización y cambios al contrato (ADR 0002, 0003 y 0010). Los permisos de ver y editar los
-pregunta la pantalla; autorizar los pregunta este módulo: ni quien capturó el contrato ni quien
-lo envió lo autoriza, ni quien propuso el cambio, salvo dirección. Rechazar avisa, con el motivo,
-a quien lo capturó y a quien lo envió, o a quien propuso el cambio; autorizar no avisa.
+pregunta la pantalla; autorizar los pregunta este módulo: nadie que haya creado, llenado o enviado
+el contrato lo autoriza, ni quien propuso el cambio, salvo dirección (`autores`). Rechazar avisa,
+con el motivo, a quien lo capturó y a quien lo envió esa vez, o a quien propuso el cambio;
+autorizar no avisa.
 
     dar_de_alta(quien, obra, *, tipo, contratista, empresa, dias_de_credito, iva,
                 retenciones=(), ya_estimado=0, anticipo_por_amortizar=0) -> ContratoConContratista
     RetencionDelAlta(nombre, porcentaje, retenido=0)  # cada una de `retenciones`
-    cambiar_datos(contrato, **los mismos datos)       # solo en borrador; `retenciones`, la lista
-                                                      # entera
+    cambiar_datos(quien, contrato, **los mismos datos)  # solo en borrador; `retenciones`, la
+                                                        # lista entera
     datos_de(contrato) -> {dato: valor}               # los mismos datos, como los capturó
     cambiar_empresa_y_dias(quien, contrato, *, empresa, dias_de_credito)
                                                       # en cualquier estado, sin cambio al
                                                       # contrato; solo quien lo edita en su obra
+                                                      # (antes de autorizarse, cuenta como llenarlo)
     empresa_propuesta(contratista) -> Empresa | None  # la que el alta le propone: la de su último
                                                       # contrato con empresa, en cualquier obra
     empresas_propuestas() -> {pk del contratista: pk de la empresa}
@@ -24,7 +26,7 @@ a quien lo capturó y a quien lo envió, o a quien propuso el cambio; autorizar 
     modificar(quien, contrato, descripcion, *modificaciones) -> CambioAlContrato | None
                                                       # decide bajo el candado: aplica ya,
                                                       # propone el cambio o lo rechaza
-    editar(contrato, *modificaciones)                 # en borrador: se aplican ya
+    editar(quien, contrato, *modificaciones)          # en borrador: se aplican ya
     proponer_cambio(quien, contrato, descripcion, *modificaciones) -> CambioAlContrato
                                                       # autorizado: surten efecto al autorizarse
     Entra(posicion, cargos, precio=None) / Sale(cargos) / Precio(posicion, precio) /
@@ -41,10 +43,14 @@ a quien lo capturó y a quien lo envió, o a quien propuso el cambio; autorizar 
     autorizar(quien, contrato) / rechazar(quien, contrato, motivo)   # rechazado vuelve a borrador
     autorizar_cambio(quien, cambio) / rechazar_cambio(quien, cambio, motivo)
     autorizable(usuario, contrato_o_cambio) -> bool   # ¿está por autorizar y le toca?
-    le_toca_autorizar(usuario, contrato) -> bool      # sin mirar el estado: ni quien lo capturó
-                                                      # ni quien lo envió, salvo dirección
-    AUTORES_DEL_CONTRATO                              # sus campos: quien lo capturó y quien lo
-                                                      # envió (los lee también Pendientes)
+    le_toca_autorizar(usuario, contrato) -> bool      # sin mirar el estado: ninguno de sus
+                                                      # autores, salvo dirección
+    no_autoriza_por_autor(usuario, contrato) -> bool  # por autorizar, con el permiso, y no le
+                                                      # toca por ser su autor: la pantalla se lo
+                                                      # dice
+    autores(contrato) -> {pk}                         # quien lo creó, quien lo envió y quienes lo
+                                                      # llenaron o enviaron alguna vez
+    donde_es_autor(usuario) -> Q                      # lo mismo en la base, para filtrar contratos
     espera_al_saldo(contrato) -> str | None           # el aviso, si su autorización espera a que
                                                       # se cierre el saldo inicial de avance (el
                                                       # de un cambio lo dice su plan)
@@ -139,6 +145,13 @@ rechazaría, el plan dice por qué, con el mensaje de la autorización: primero 
 revisión y, si no, el saldo inicial de avance abierto cuando el cambio mete partidas. Quién puede
 autorizarlo no entra: lo dice `autorizable`, por persona.
 
+**Quién es su autor** (ADR 0002). Quien lo creó, quien lo envió y quien lo llenó en cualquier
+momento: ni un rechazo ni un reenvío lo borran (`intervinieron`). Llenar es cambiar sus datos o
+su alcance, precios, retenciones o anticipos en borrador (`cambiar_datos`, `editar`), o su
+empresa y sus días de crédito antes de autorizarse; enviarlo también cuenta. Guardar lo mismo que
+ya tenía no es llenarlo. Ninguno de ellos lo autoriza ni lo rechaza, salvo dirección en su obra.
+Se anota con el contrato ya bloqueado.
+
 Toda operación sobre un contrato toma primero su candado (`bloquear`), el único (ADR 0010).
 """
 
@@ -151,7 +164,7 @@ from decimal import Decimal
 from enum import Enum
 
 from django.db import IntegrityError, transaction
-from django.db.models import Max
+from django.db.models import Max, Q
 from django.urls import reverse
 from django.utils import timezone
 
@@ -162,7 +175,7 @@ from compras.models import TOPE_DE_LOS_DIAS_DE_CREDITO, Empresa
 from cuentas import historial
 from cuentas.acciones import Accion
 from cuentas.models import Contratista
-from cuentas.permisos import puede
+from cuentas.permisos import puede, tiene
 from obras import avisos
 from obras.models import Obra
 from presupuesto import vigente
@@ -191,8 +204,6 @@ SALDO_ABIERTO = (
     "La obra tiene abierto su saldo inicial de avance: el paso base de cada lote aún no se "
     "conoce. Se autoriza cuando control de obra lo cierre."
 )
-# Quiénes no autorizan el contrato, salvo dirección, y a quiénes avisa su rechazo (spec #805).
-AUTORES_DEL_CONTRATO = ("creado_por", "enviado_por")
 # El nombre de la retención al contratista que la migración les dio a los contratos que ya había.
 RETENCION = "Retención"
 FALTA_LA_EMPRESA = "Elige la empresa que le paga al contratista."
@@ -312,16 +323,20 @@ def dar_de_alta(quien, obra: Obra, **datos) -> ContratoConContratista:
 
 
 @transaction.atomic
-def cambiar_datos(contrato: ContratoConContratista, **datos) -> None:
+def cambiar_datos(quien, contrato: ContratoConContratista, **datos) -> None:
     """Tipo, contratista, IVA, retenciones y saldos a la fecha de alta; solo en borrador. Con
-    `retenciones`, la lista entera queda en su lugar: en borrador aún no ha retenido nada."""
+    `retenciones`, la lista entera queda en su lugar: en borrador aún no ha retenido nada.
+    Si alguno cambia, `quien` queda entre sus autores; guardar los mismos no es llenarlo."""
     contrato = _editable(contrato)
-    validados = _validar_datos(**(datos_de(contrato) | datos))
+    antes = datos_de(contrato)
+    validados = _validar_datos(**(antes | datos))
     for campo, valor in validados.del_contrato.items():
         setattr(contrato, campo, valor)
     contrato.save(update_fields=list(validados.del_contrato))
     if "retenciones" in datos:
         _poner_las_retenciones(contrato, validados.retenciones)
+    if datos_de(contrato) != antes:
+        contrato.intervinieron.add(quien)
 
 
 def datos_de(contrato: ContratoConContratista) -> dict:
@@ -350,7 +365,8 @@ def cambiar_empresa_y_dias(
     cambio al contrato: los cambia quien edita contratos con contratistas en su obra. La empresa no
     se vacía una vez puesta (sin ella, el de antes de la spec sigue sin empresa). Los días nuevos
     valen para las estimaciones que se autoricen después: las autorizadas ya congelaron los suyos.
-    Queda en el historial de cambios."""
+    Queda en el historial de cambios. Antes de autorizarse, cambiarlos es llenarlo: `quien` queda
+    entre sus autores, salvo que guarde la misma empresa y los mismos días."""
     contrato = bloquear(contrato)
     if not _edita_los_contratos(quien, contrato.obra):
         raise ContratoRechazado(
@@ -365,6 +381,8 @@ def cambiar_empresa_y_dias(
     antes = (contrato.empresa, contrato.dias_de_credito)
     contrato.empresa, contrato.dias_de_credito = empresa, dias
     contrato.save(update_fields=["empresa", "dias_de_credito"])
+    if contrato.estado != EstadoDeContrato.AUTORIZADO and (empresa, dias) != antes:
+        contrato.intervinieron.add(quien)
     historial.registrar(
         quien,
         f"Cambió la empresa y los días de crédito del contrato {contrato} en {contrato.obra}: de "
@@ -558,7 +576,7 @@ def modificar(
     contrato = bloquear(contrato)
     como = como_se_modifica(contrato)
     if como.modo == ModoDeModificar.DIRECTO:
-        editar(contrato, *modificaciones)
+        editar(quien, contrato, *modificaciones)
         return None
     if como.modo == ModoDeModificar.CON_UN_CAMBIO:
         return proponer_cambio(quien, contrato, descripcion, *modificaciones)
@@ -566,9 +584,12 @@ def modificar(
 
 
 @transaction.atomic
-def editar(contrato: ContratoConContratista, *modificaciones) -> None:
-    """Aplica las modificaciones a un contrato en borrador. Todo o nada."""
+def editar(quien, contrato: ContratoConContratista, *modificaciones) -> None:
+    """Aplica las modificaciones a un contrato en borrador. Todo o nada. Con alguna, `quien`
+    queda entre sus autores."""
     contrato = _editable(contrato)
+    if modificaciones:
+        contrato.intervinieron.add(quien)
     _aplicar(contrato, _planear(contrato, modificaciones), hoy=None)
 
 
@@ -636,6 +657,7 @@ def enviar(quien, contrato: ContratoConContratista) -> None:
     contrato.enviado_por = quien
     contrato.enviado_en = timezone.now()
     contrato.save(update_fields=["estado", "enviado_por", "enviado_en"])
+    contrato.intervinieron.add(quien)  # un reenvío de otro no lo borra
 
 
 @transaction.atomic
@@ -687,7 +709,8 @@ def rechazar(quien, contrato: ContratoConContratista, motivo: str) -> None:
     avisos.avisar(
         contrato.obra,
         f"{quien} rechazó el {contrato.folio}: {motivo}",
-        a=[getattr(contrato, campo) for campo in AUTORES_DEL_CONTRATO],
+        # A quien lo capturó y a quien lo envió esta vez (spec #805), no a todos sus autores.
+        a=[contrato.creado_por, contrato.enviado_por],
         de=quien,
         enlace=_enlace(contrato),
         abre=_abre_los_contratos,
@@ -748,16 +771,37 @@ def autorizable(usuario, registro: ContratoConContratista | CambioAlContrato) ->
 
 
 def le_toca_autorizar(usuario, contrato: ContratoConContratista) -> bool:
-    """¿Le toca a `usuario` autorizar (o rechazar) este contrato? Sin mirar su estado: ni quien
-    lo capturó ni quien lo envió lo autoriza, salvo dirección. `puede` pide un solo autor (spec
-    #270): se le pregunta por cada uno, y por quien lo envió solo si lo hay (un borrador que
-    nunca se envió no lo tiene)."""
-    autores = (getattr(contrato, f"{campo}_id") for campo in AUTORES_DEL_CONTRATO)
-    return all(
-        puede(usuario, Accion.AUTORIZAR_SUBCONTRATOS, contrato.obra_id, autor=autor)
-        for autor in autores
-        if autor is not None
+    """¿Le toca a `usuario` autorizar (o rechazar) este contrato? Sin mirar su estado: ninguno de
+    sus autores (`autores`) lo autoriza, salvo dirección en su obra. Una sola pregunta."""
+    return puede(usuario, Accion.AUTORIZAR_SUBCONTRATOS, contrato.obra_id, autor=autores(contrato))
+
+
+def no_autoriza_por_autor(usuario, contrato: ContratoConContratista) -> bool:
+    """¿Está por autorizar y `usuario`, que tiene el permiso de autorizarlo en su obra, no lo
+    autoriza por ser uno de sus autores? A él la pantalla le dice por qué; a quien no tiene el
+    permiso, no."""
+    return (
+        contrato.estado == EstadoDeContrato.POR_AUTORIZAR
+        and tiene(usuario, Accion.AUTORIZAR_SUBCONTRATOS, contrato.obra_id)
+        and not le_toca_autorizar(usuario, contrato)
     )
+
+
+def autores(contrato: ContratoConContratista) -> set[int]:
+    """Los pks de quienes no lo autorizan, salvo dirección: quien lo creó, quien lo envió y
+    quienes lo llenaron o lo enviaron alguna vez (`intervinieron`). En la base lo dice
+    `donde_es_autor`: un autor nuevo entra en las dos."""
+    suyos = {contrato.creado_por_id, contrato.enviado_por_id}
+    suyos.update(u.pk for u in contrato.intervinieron.all())  # lee lo ya traído con prefetch
+    return suyos - {None}
+
+
+def donde_es_autor(usuario) -> Q:
+    """Para filtrar contratos: aquellos de los que `usuario` es autor (`autores`, en la base).
+    Quienes intervinieron van en una subconsulta y no en un join, que repetiría cada contrato por
+    cada persona que intervino e inflaría lo que se cuente después."""
+    lo_lleno = ContratoConContratista.objects.filter(intervinieron=usuario.pk).values("pk")
+    return Q(creado_por=usuario.pk) | Q(enviado_por=usuario.pk) | Q(pk__in=lo_lleno)
 
 
 def _le_toca(usuario, registro: ContratoConContratista | CambioAlContrato) -> bool:
@@ -1733,7 +1777,7 @@ def _exigir_que_autorice(quien, registro: ContratoConContratista | CambioAlContr
     if isinstance(registro, CambioAlContrato):
         que, suyo = f"cambio {registro.numero}", "creó"
     else:
-        que, suyo = f"contrato {registro.folio}", "capturó o envió"
+        que, suyo = f"contrato {registro.folio}", "creó, llenó o envió"
     if registro.estado != "por_autorizar":
         raise ContratoRechazado(f"El {que} no está por autorizar.")
     if not _le_toca(quien, registro):
