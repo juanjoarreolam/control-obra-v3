@@ -48,7 +48,7 @@
     </aside>
 
     <div class="hoja__principal">
-      {% if espera_autorizacion %}<p class="mensaje mensaje--warning" data-espera-autorizacion>{% if nada_pagable %}Por ahora no se puede pagar nada: lo que se debe es facturado de más y espera autorización.{% else %}Parte de lo facturado es de más y espera autorización: solo se puede pagar lo demás.{% endif %}</p>{% endif %}
+      {% if espera_autorizacion %}<p class="mensaje mensaje--warning" data-espera-autorizacion>{% if nada_pagable %}{% include "compras/_nada_se_paga.html" %}{% else %}Parte de lo facturado es de más y espera autorización: solo se puede pagar lo demás.{% endif %}</p>{% endif %}
       <section class="seccion" aria-labelledby="registrados" data-pagos-registrados>
         <div class="seccion__cab">
           <h2 id="registrados">Pagos registrados{% if pagos %} <span class="seccion__cuenta">{{ pagos|length }}</span>{% endif %}</h2>

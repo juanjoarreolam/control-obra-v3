@@ -95,7 +95,7 @@
       {% if lectura.se_paga_algo %}
         <button type="submit" class="boton boton--fijo" data-registrar>Registrar pago</button>
       {% else %}
-        <p class="vacio" data-nada-se-paga>Por ahora no se puede pagar nada: lo que se debe es facturado de más y espera autorización.</p>
+        <p class="vacio" data-nada-se-paga>{% include "compras/_nada_se_paga.html" %}</p>
       {% endif %}
     {% else %}
       <p class="vacio" data-vacio>{{ lectura.empresa.nombre }} no le debe nada a {{ lectura.proveedor.nombre }} en las obras donde registras pagos.</p>
