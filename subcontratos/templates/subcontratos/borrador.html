@@ -40,6 +40,7 @@
   {% if estimacion.motivo_del_rechazo %}
     <p class="mensaje mensaje--warning" data-rechazada><strong>Rechazada:</strong> {{ estimacion.motivo_del_rechazo }} <span class="tenue">· {{ estimacion.rechazada_por }}, {{ estimacion.rechazada_en|date:"j M Y, H:i" }}</span></p>
   {% endif %}
+  {% include "subcontratos/_falta_el_anticipo_original.html" %}
   {% if not contenido.enviable %}
     <p class="mensaje mensaje--warning" data-por-que-no-se-envia>{{ contenido.por_que_no_se_envia }}</p>
   {% endif %}

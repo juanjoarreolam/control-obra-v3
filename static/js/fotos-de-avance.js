@@ -15,6 +15,11 @@
 //    sola llamada de captura (en la hoja, quedan en cada partida registrada); en la salida son
 //    opcionales.
 //
+// Mientras suben, ni el selector ni el botón de enviar se pueden usar (mientrasSube). La que pasa
+// un minuto sin avanzar se da por perdida y las que faltaban ya no se intentan; si falla por otro
+// motivo, sí. Si se eligieron varias, aunque solo quepa una, y alguna falló, el mensaje dice
+// también cuántas quedaron listas.
+//
 // Archivo estático y sin nada en línea: lo exige la CSP (config/settings.py).
 (function () {
   "use strict";
@@ -51,6 +56,7 @@
 
   entrada.addEventListener("change", function () {
     var archivos = Array.prototype.slice.call(entrada.files || []);
+    var eligioVarias = archivos.length > 1;
     var lugar = maximo - listas();
     var aviso = "";
     if (!archivos.length) {
@@ -71,12 +77,15 @@
       estado.textContent = aviso ? aviso + " " + texto : texto;
     }
 
-    boton.disabled = true;
+    var yaSubio = window.mientrasSube(entrada, boton);
     decir("Subiendo " + archivos.length + " foto(s)…");
     var cadena = Promise.resolve();
     var fallo = null;
     archivos.forEach(function (archivo) {
       cadena = cadena.then(function () {
+        if (fallo && fallo.perdida) {
+          return undefined;
+        }
         return window.subirFoto(formulario, archivo).then(agregar, function (error) {
           fallo = error;
         });
@@ -84,8 +93,13 @@
     });
     cadena.then(function () {
       entrada.value = "";
-      boton.disabled = false;
-      decir(fallo ? fallo.message : listas() + " de " + maximo + " fotos listas.");
+      yaSubio();
+      var cuantas = listas() + " de " + maximo + " fotos listas.";
+      if (fallo) {
+        decir(eligioVarias ? fallo.message + " " + cuantas : fallo.message);
+      } else {
+        decir(cuantas);
+      }
     });
   });
 })();

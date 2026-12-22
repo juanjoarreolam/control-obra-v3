@@ -27,7 +27,11 @@ unidad de Opus (`almacen.unidades.Cantidad`) y la saca al costo promedio. Nunca 
 existencia: lo que el libro rechaza llega tal cual (`libro.MovimientoRechazado`, con el insumo y
 la causa). La que cubre la existencia salvo el residuo de convertir se la lleva toda
 (`trabajo.lo_que_sale`): la salida guarda en `cantidad_en_opus` lo que el libro mueve, y con
-eso se decide «fuera de explosión». Quién puede lo decide la vista (`EDITAR_ALMACEN`).
+eso se decide «fuera de explosión»: solo si lo cargado a la partida pasa de su explosión por más
+de 0.00005 en la unidad de Opus (`unidades.TOPE_DEL_RESTO`), venga de donde venga; el insumo que no
+está en la explosión se marca siempre (`_rebasa`). 60 PZA de 0.1666666667 M2 no rebasan 10 M2, ni 30
+PZA, de una salida o directo al frente, y luego 5 M2. Quién puede lo decide la vista
+(`EDITAR_ALMACEN`).
 
 Un **envío** a varios conceptos (`registrar_envio`) es una salida por partida con la misma unidad
 y el mismo «quién recibe», en una sola transacción: todo o nada. Entre todas no rebasan la
@@ -144,7 +148,7 @@ def registrar(
     """Saca `cantidad` (en `unidad`, o en la de Opus si es None) del insumo y la carga a
     `partida`, con sus `fotos` (fichas de subidas de la obra, a lo más `FOTOS`). Si con ella lo
     cargado a la partida rebasa su explosión (o el insumo no está en ella) se registra igual,
-    marcada «fuera de explosión».
+    marcada «fuera de explosión» (`_rebasa`).
 
     `token`: el de su formulario (`formulario_de_la_salida_a_una_partida`), que se aparta en el
     registro común como lo primero, antes de confirmar las fotos; si ese formulario ya lo apartó,
@@ -188,8 +192,8 @@ def registrar_envio(
     la cubren salvo el residuo de convertir, la última se lleva lo que queda.
 
     Lo que `registrar` lee por salida (si la partida admite cargos, su explosión, lo cargado y el
-    saldo) se lee una vez para todas, y la unidad se anota una vez: por partida quedan la salida
-    y su movimiento. Cada una decide «fuera de explosión» con lo cargado antes del envío (las
+    saldo) se lee una vez para todas, y la unidad se anota una vez: por partida quedan la salida y
+    su movimiento. Cada una decide «fuera de explosión» con lo cargado antes del envío (las
     partidas no se repiten) y con lo que de verdad sale.
 
     `token`: el de su formulario (`formulario_de_la_salida_a_varios_conceptos`), que se aparta
@@ -264,7 +268,7 @@ def _sacar(
     """Una salida a `partida` y su movimiento en `fila`, con la cantidad capturada
     (`en_su_unidad`, en `unidad`): guarda lo que mueve el libro (`fila.lo_que_sale`) y, con
     eso, si queda «fuera de explosión» frente a `en_la_explosion` y lo `cargado` antes (en
-    unidad de Opus). Lo que rechace el libro llega tal cual."""
+    unidad de Opus, `_rebasa`). Lo que rechace el libro llega tal cual."""
     sale = fila.lo_que_sale(en_su_unidad)  # lo que mueve el libro
     salida = Salida.objects.create(
         insumo=insumo,
@@ -435,9 +439,14 @@ def propuestas(insumo, maximo: int | None = _MAXIMO_DE_PROPUESTAS) -> list[Parti
     return admiten if maximo is None else admiten[:maximo]
 
 
-def _rebasa(en_la_explosion: Decimal | None, cargado: Decimal, cantidad: Decimal) -> bool:
-    """¿`cantidad` más sobre lo `cargado` rebasa lo que trae la explosión (None: no está)?"""
-    return en_la_explosion is None or cargado + cantidad > en_la_explosion
+def _rebasa(en_la_explosion: Decimal | None, cargado: Decimal, sale: Decimal) -> bool:
+    """¿Lo que `sale`, sobre lo `cargado`, queda «fuera de explosión»? Si pasa de lo que trae la
+    explosión por más de `unidades.TOPE_DEL_RESTO`, todo en unidad de Opus: hasta ahí es resto de
+    convertir, sin importar en qué unidad ni cómo se cargó. Un insumo que no está en ella (None),
+    siempre."""
+    if en_la_explosion is None:
+        return True
+    return cargado + sale - en_la_explosion > unidades.TOPE_DEL_RESTO
 
 
 def explotado(partida, insumo) -> Decimal | None:

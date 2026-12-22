@@ -56,7 +56,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from django.utils.http import urlencode
 
-from almacen.cifras import cifra
+from almacen.cifras import DECIMALES_EN_PANTALLA, cifra
 from almacen.models import UnidadDeCompra
 from almacen.unidades import Cantidad, Unidad, hacia_abajo, lo_mas_que_sale
 
@@ -67,7 +67,6 @@ PARTE = "parte"  # el tope en la de Opus de una parte, una vez por parte
 DE_LA_OBRA = "de_la_obra"  # el saldo en la de Opus que limita el máx, si lo hay
 CON_MOTIVO = "con_motivo"  # si rebasar la suma de las partes pide motivo
 ACEPTA = "acepta"  # la existencia en la de Opus, si el aviso compara contra lo que acepta el libro
-_EN_EL_AVISO = 4  # los decimales con que el aviso escribe su tope
 
 
 @dataclass(frozen=True)
@@ -127,7 +126,7 @@ def en_el_campo(tope: Decimal) -> str:
 def en_el_aviso(tope: Decimal) -> str:
     """Un tope como lo escribe el aviso: hacia abajo a 4 decimales, para no decir una cifra que
     rebasa (2.142857145 caja: «2.1428», no «2.1429»)."""
-    return cifra(hacia_abajo(tope, _EN_EL_AVISO), decimales=_EN_EL_AVISO)
+    return cifra(hacia_abajo(tope, DECIMALES_EN_PANTALLA))
 
 
 def en_cada_unidad(

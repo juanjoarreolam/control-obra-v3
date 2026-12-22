@@ -252,4 +252,4 @@ def test_sin_niveles_cada_lote_es_una_vivienda_con_la_orientacion_de_su_ficha(ar
         [("", "")],
     ]
     assert vigente.cuantas_viviendas([uno, dos, tres]) == 3
-    assert viviendas.prototipo(presupuesto).horizontal
+    assert viviendas.prototipo(presupuesto).sin_niveles

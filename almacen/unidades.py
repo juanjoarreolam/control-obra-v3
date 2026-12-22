@@ -108,6 +108,7 @@ propuesta del programa la lee, pero no anota: no la captura nadie.
     Cantidad.en(cantidad, unidad_de_compra | None)
     cantidad.en_opus -> Decimal                         # cantidad × factor
     cantidad.convertida_a(otra_unidad) -> Decimal       # pasando por la de Opus
+    cantidad.lo_mas_corto_en(otra_unidad, magnitud=0) -> Decimal   # convertida, sin el resto
     cantidad.es_residuo_frente_a(otra_unidad, magnitud=0) -> bool   # de ir y venir entre dos
     es_residuo(cantidad, magnitud=0) -> bool   # menos de una milmillonésima por unidad de magnitud
     lo_que_sale(cantidad, existencia) -> Decimal   # la que cubre la existencia salvo el resto de
@@ -138,13 +139,14 @@ factor no hay nada que convertir. Un precio va al revés que una cantidad (`cost
 divide entre el factor) y de una unidad de compra a otra también pasa por la de Opus
 (`costo_en`). Un documento que la guarda vacía (el traspaso) la lee con `Unidad("", 1)` y la
 nombra con `nombre_en(insumo)`.
-Toda conversión redondea HALF_UP a diez decimales (`desde_opus`, a los que se le pidan: así
-escribe la propuesta del programa lo propuesto, a los de la captura), con la precisión que haga
-falta para que el producto o el cociente no se redondeen antes, salvo la de un **tope** (lo más
-que acepta una captura: la existencia, lo por requisitar…): `tope_desde_opus` lo pasa a la
-unidad hacia abajo, a los decimales del campo en que se captura, para que lo capturado, de
-regreso a la de Opus, nunca lo rebase (HALF_UP puede subirlo: 3 bulto son 0.4285714286 caja de
-7, que de regreso son 3.0000000002). **Lo parcial va por acumulados**: la parte de un
+Toda conversión redondea HALF_UP a diez decimales (`desde_opus`, a los que se le pidan: así se lee
+lo propuesto por el programa, a los de la captura; se escribe con `convertir_lo_escrito`, sin pasar
+del saldo por requisitar si cabía: `compras.requisiciones.a_la_unidad_del_renglon`), con la
+precisión que haga falta para que el producto o el cociente no se redondeen antes, salvo la de un
+**tope** (lo más que acepta una captura: la existencia, lo por requisitar…): `tope_desde_opus` lo
+pasa a la unidad hacia abajo, a los decimales del campo en que se captura, para que lo capturado, de
+regreso a la de Opus, nunca lo rebase (HALF_UP puede subirlo: 3 bulto son 0.4285714286 caja de 7,
+que de regreso son 3.0000000002). **Lo parcial va por acumulados**: la parte de un
 total que ya lleva `despues_de` (en la misma unidad) vale `en_opus(despues_de + cantidad) -
 en_opus(despues_de)`, así que n partes suman exactamente lo que el total.
 
@@ -167,6 +169,13 @@ cubre su redondeo a diez decimales, y en una más grande que la de Opus el umbra
 factores con periodo y en los dos sentidos, el resto del número redondo queda más de doce veces
 abajo del umbral. Entre dos con el mismo factor no hay nada que convertir ni error que crezca:
 el resto se juzga en su unidad y sin magnitud.
+
+**El número más corto que dice lo mismo** (`lo_mas_corto_en`): la conversión de una cantidad que se
+va a guardar y a comparar después, sin el resto de convertir. De los números de cero a cuatro
+decimales (los que muestran las pantallas), el de menos decimales que difiere de la conversión solo
+en un residuo de ir y venir (`es_residuo_frente_a`); si ninguno, la conversión tal cual: 10 M2 en
+PZA de 0.1666666667 M2 son 60, no 59.999999988, y 200 bulto en rollo de 7 siguen siendo
+28.5714285714. Así propone el pedido lo por pedir en la unidad de la cotización.
 
 **La salida que cubre la existencia** (`lo_que_sale`, que aplica `almacen.libro`): una cantidad
 en una unidad de factor distinto de 1 que difiere de la existencia en menos de `TOPE_DEL_RESTO`
@@ -197,7 +206,7 @@ from django.db import transaction
 from django.db.models import Min, QuerySet
 from django.utils import timezone
 
-from almacen.cifras import exacta
+from almacen.cifras import DECIMALES_EN_PANTALLA, exacta
 from almacen.models import (
     CambioDeUnidadDeCompra,
     CorreccionDeFactor,
@@ -221,7 +230,8 @@ _DIEZ_DECIMALES = Decimal("1E-10")
 # (las cantidades van a diez decimales).
 _UMBRAL = Decimal("1E-9")
 # Lo escrito en una unidad de compra que difiere de la existencia en menos, en esa unidad y en la
-# de Opus, se lleva toda la existencia (`lo_que_sale`): medio cuarto decimal.
+# de Opus, se lleva toda la existencia (`lo_que_sale`): medio cuarto decimal. Es también lo más que
+# lo cargado a una partida pasa de su explosión sin quedar «fuera de explosión» (`almacen.salidas`).
 TOPE_DEL_RESTO = Decimal("0.00005")
 # Dígitos para multiplicar o dividir sin redondear antes de tiempo: 24 por cada número.
 _PRECISION = 60
@@ -257,7 +267,7 @@ class YaExiste(UnidadRechazada):
     def __init__(self, unidad: UnidadDeCompra, insumo: Insumo):
         self.unidad = unidad
         super().__init__(
-            f"La unidad «{unidad.nombre}» ya existe para la clave {insumo.clave}: {_texto(unidad)}."
+            f"La unidad «{unidad.nombre}» ya existe para la clave {insumo.clave}: {unidad}."
         )
 
 
@@ -368,6 +378,23 @@ class Cantidad:
         with localcontext(prec=_PRECISION):
             hasta = self.despues_de + self.cantidad
         return total(hasta) - total(self.despues_de)
+
+    def lo_mas_corto_en(self, otra: Unidad, magnitud: Decimal = CERO) -> Decimal:
+        """Convertida a `otra`, el número más corto que dice lo mismo: el de menos decimales, hasta
+        `cifras.DECIMALES_EN_PANTALLA`, que difiere de la conversión solo en un residuo de convertir
+        entre las dos. Si ninguno, es una fracción de verdad y queda la conversión. `magnitud` (en
+        su misma unidad): la cantidad de la que es parte, como en `es_residuo_frente_a`. Con el
+        mismo factor no hay resto que quitar, y lo que no es cero nunca queda en cero."""
+        convertida = self.convertida_a(otra)
+        if otra.factor == self.unidad.factor:
+            return convertida
+        de_que = Cantidad(magnitud, self.unidad).convertida_a(otra)
+        for decimales in range(DECIMALES_EN_PANTALLA + 1):
+            corto = convertida.quantize(UNO.scaleb(-decimales), ROUND_HALF_UP)
+            resto = Cantidad(corto - convertida, otra)
+            if corto and resto.es_residuo_frente_a(self.unidad, magnitud=de_que):
+                return corto
+        return convertida
 
     def es_residuo_frente_a(self, otra: Unidad, magnitud: Decimal = CERO) -> bool:
         """¿Es residuo de convertir entre su unidad y `otra`? `magnitud` (en su misma unidad)
@@ -725,7 +752,7 @@ def definir(quien, insumo: Insumo, nombre: str, factor: Decimal) -> UnidadDeComp
         obra=insumo.obra,
         dada_de_alta_por=quien,
     )
-    _registrar(quien, unidad, insumo.obra, f"Dio de alta {_texto(unidad)}.")
+    _registrar(quien, unidad, insumo.obra, f"Dio de alta {unidad}.")
     return unidad
 
 
@@ -787,7 +814,7 @@ def definir_varias(quien, altas: Iterable[tuple[Insumo, str, Decimal]]) -> list[
             CambioDeUnidadDeCompra(
                 unidad=unidad,
                 factor=unidad.factor,
-                descripcion=f"Dio de alta {_texto(unidad)}.",
+                descripcion=f"Dio de alta {unidad}.",
                 quien=quien,
                 obra_id=unidad.obra_id,
             )
@@ -883,7 +910,7 @@ def proponer(
     motivo = _motivo(motivo)
     unidad = _bloquear(unidad.pk)
     if factor == unidad.factor:
-        raise UnidadRechazada(f"{_texto(unidad)}: propón un factor distinto del actual.")
+        raise UnidadRechazada(f"{unidad}: propón un factor distinto del actual.")
     CorreccionDeFactor.objects.filter(unidad=unidad, estado=EstadoDeCorreccion.PENDIENTE).update(
         estado=EstadoDeCorreccion.REEMPLAZADA, resuelta_por=quien, resuelta_en=timezone.now()
     )
@@ -965,7 +992,7 @@ def revisar(quien, unidad: UnidadDeCompra, *, obra) -> None:
         return
     unidad = UnidadDeCompra.objects.select_related("del_catalogo").get(pk=unidad.pk)
     NombreDeUnidad.objects.filter(pk=unidad.del_catalogo_id).update(revisado=True)
-    _registrar(quien, unidad, obra, f"Revisó {_texto(unidad)}.")
+    _registrar(quien, unidad, obra, f"Revisó {unidad}.")
 
 
 def revisar_nombre(guardado: NombreDeUnidad) -> None:
@@ -1262,7 +1289,3 @@ def _registrar(quien, unidad: UnidadDeCompra, obra, descripcion: str) -> None:
     CambioDeUnidadDeCompra.objects.create(
         unidad=unidad, factor=unidad.factor, descripcion=descripcion, quien=quien, obra=obra
     )
-
-
-def _texto(unidad: UnidadDeCompra) -> str:
-    return f"1 {unidad.nombre} = {exacta(unidad.factor)} {unidad.unidad_de_opus}"

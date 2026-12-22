@@ -347,7 +347,11 @@ obra, que solo él ve; al enviarlo recibe su folio (`R-n`, consecutivo por obra)
 - **Saldo por requisitar** = explosión de la partida de control (en su lote) menos los
   descuentos, en unidad de Opus. Se calcula **solo** en `compras.saldo`; cada fuente de
   descuento («requisiciones», luego «compras previas») está en `saldo.DESCUENTOS`. Rebasarlo
-  pide motivo y, al enviar, avisa a quienes emiten o autorizan pedidos en la obra.
+  pide motivo y, al enviar, avisa a quienes emiten o autorizan pedidos en la obra. Al sumar a un
+  renglón, cambiarlo de unidad o generar la propuesta, la cantidad se convierte a los cuatro
+  decimales de la captura, al medio hacia arriba, o hacia abajo si solo así cabe en el saldo
+  (`requisiciones.a_la_unidad_del_renglon`): 3 bulto en caja de 7 son 0.4286 y, si solo caben 3,
+  0.4285. La propuesta que ni en la unidad de Opus cabe a esos decimales lleva su cantidad exacta.
 - Se requisitan material, herramienta, equipo y fletes; la mano de obra, los trabajos y lo
   que está en `(%)mo` no. La regla vive en `presupuesto.models` (`se_compra` para un insumo,
   `que_se_compran` para una consulta): `compras` (`es_requisitable`, `requisitables`) y el
@@ -860,12 +864,16 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
   pruebas.
 - La cantidad de un movimiento va en su unidad: el valor `almacen.unidades.Cantidad` (cantidad,
   unidad y factor; la unidad de Opus es una más, con factor 1, y vacía en el traspaso) convierte
-  a unidad de Opus y de regreso, siempre HALF_UP a diez decimales, y lo parcial por acumulados
-  (devolver toda una salida en partes deja en cero lo cargado). Un resto de menos de una
+  a unidad de Opus y de regreso, HALF_UP a diez decimales, y lo parcial por acumulados
+  (devolver toda una salida en partes deja en cero lo cargado). Lo que se escribe o se propone en
+  una captura va a menos decimales: los cuatro del campo al cambiar de unidad
+  (`unidades.convertir_lo_escrito`, y en los renglones de una requisición como dice «Saldo por
+  requisitar») y, en lo por pedir de un renglón, el número más corto que dice lo mismo
+  (`Cantidad.lo_mas_corto_en`: 1.5 y no 1.4999999997). Un resto de menos de una
   milmillonésima es residuo (`unidades.es_residuo`; entre dos unidades, medido en la más grande).
   El libro convierte él: salidas, devoluciones al almacén, traspasos, ajustes, conteos,
   recepciones y devoluciones a proveedor le mandan el valor. Compras convierte con el mismo valor
-  lo que aparta y regresa de cada origen del pedido, la cantidad propuesta en la unidad de la
+  lo que aparta y regresa de cada origen del pedido, lo por pedir en la unidad de la
   cotización, los precios del comparativo y las cantidades en unidad de Opus de requisiciones,
   compras previas, pedidos y recepciones. Nadie más multiplica ni divide por un factor
   (`tests/test_un_solo_redondeo.py`).
@@ -902,7 +910,10 @@ escrito (`almacen.salidas`).
   lo que queda de una salida regresa lo que salió menos lo ya devuelto. «Fuera de explosión» se
   decide con lo que de verdad sale. Si con ella lo cargado a la partida
   rebasa su explosión (o el insumo no está en ella), se registra igual y queda marcada
-  **«fuera de explosión»**. La explosión es la del saldo por requisitar: lo de una partida que
+  **«fuera de explosión»**. La rebasa solo si se pasa por más de 0.00005 en la unidad de Opus
+  (el mismo tope del resto), venga de donde venga: con 10 M2 en la explosión, 60 de esas PZA no
+  la rebasan, ni 30, de una salida o directo al frente, y luego 5 M2; un insumo que no está en
+  ella se marca siempre. La explosión es la del saldo por requisitar: lo de una partida que
   una versión dejó dentro de otra cuenta en la de adentro, y es la que muestra la captura. Una
   partida retirada del presupuesto vigente no admite salidas.
 - **Devolución al almacén**: desde el detalle de la salida, lo que sobró en el frente regresa
@@ -1011,7 +1022,10 @@ mayúsculas, y su % sobre el importe sin IVA; «Otra retención» agrega una fil
 anticipos (monto sin IVA y fecha) y, si ya iba antes de la app, sus saldos a la fecha de alta
 (importe ya estimado, saldo del anticipo por amortizar y lo retenido de cada retención); con
 ellos, los anticipos con fecha hasta el alta se dan por pagados y Pagos no los cobra, como dice la
-ayuda del alta. Folio `C-n` por obra. Dominio en `subcontratos.contratos`.
+ayuda del alta. Si hay saldo del anticipo por amortizar y ningún anticipo con fecha hasta el alta,
+el contrato y sus estimaciones sin autorizar avisan que falta el anticipo original: el % que se
+amortiza sale de los anticipos capturados. Folio `C-n` por obra. Dominio en
+`subcontratos.contratos`.
 
 - **Alcance por posición**: cada renglón es una posición de cualquier presupuesto de la obra
   (`vigente.Posicion`: la partida de la rama modelo con sus réplicas; en urbanización, la
@@ -1148,7 +1162,9 @@ el del contrato.
   le debe»; un pago de ellos ya registrado queda a favor. La regla es la de la carátula
   (`caratula.ANTICIPOS_QUE_CUENTAN`) y la leen también Pagos, «Lo por pagar» y el tope del
   pago. No se paga de más, ni una estimación que no está autorizada, ni un contrato que
-  no lo está. La carátula amortiza desde el anticipo capturado, pagado o no.
+  no lo está. La carátula amortiza desde el anticipo capturado, pagado o no. El documento ya
+  pagado no ofrece «Pagar» ni su estimación, «Registrar pago»; si el contrato ya no debe nada, una
+  nota toma el lugar del registro.
 - Ven los pagos de un contrato quienes tienen «Ver pagos», «Registrar pagos» o «Ver contratos con
   contratistas»; los montos, solo con «Ver costos». Así control de obra y residente los siguen
   viendo desde el contrato, aunque ya no tengan Pagos. La liga a **Pagos** (con la obra elegida)
@@ -1198,7 +1214,10 @@ autorizada con saldo y cada anticipo al contratista que cuenta con saldo, y apar
 El navegador sube las fotos **directo al bucket** con una URL firmada, sin pasar por la app:
 `static/js/remision.js` pide la subida (`archivos.subida`: tipo y tamaño firmados, 10 MB como
 máximo), reduce la foto a JPEG de 2000 px, hace el `PUT` y deja la ficha firmada en el formulario;
-al guardar, `archivos.confirmar` revisa la ficha y que el archivo llegó. `archivos.url(clave)` da
+al guardar, `archivos.confirmar` revisa la ficha y que el archivo llegó. Mientras sube un archivo,
+el selector y el botón de enviar están deshabilitados, y al minuto sin avanzar la subida se da por
+perdida (`static/js/subir-foto.js`) y, si se eligieron varias fotos, las que faltaban ya no se
+intentan (`static/js/fotos-de-avance.js`). `archivos.url(clave)` da
 una URL temporal para verla. La CSP permite el origen de `R2_ENDPOINT_URL` en `img-src` y
 `connect-src`, y el bucket necesita CORS para el dominio de la app (`PUT` y `GET` con
 `Content-Type`; lo configura el asistente de despliegue). Las fotos de remisión van con prefijo

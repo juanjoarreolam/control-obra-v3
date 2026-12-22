@@ -7,6 +7,8 @@ son los costos de los conflictos de clave al publicar (`_conflictos`).
 """
 
 import datetime
+from collections.abc import Callable
+from functools import partial, wraps
 
 from django.contrib import messages
 from django.db import transaction
@@ -23,7 +25,15 @@ from cuentas.permisos import exigir, puede
 from obras.models import Obra
 from presupuesto import excel_de_la_explosion as en_excel
 from presupuesto import explosion as explosiones
-from presupuesto import lotificacion, partidas, publicacion, tipo_de_presupuesto, versiones, vigente
+from presupuesto import (
+    lotificacion,
+    partidas,
+    publicacion,
+    tipo_de_presupuesto,
+    versiones,
+    vigente,
+    viviendas,
+)
 from presupuesto.acceso import PARTIDAS, PRESUPUESTOS, PUBLICACION
 from presupuesto.forms import FormularioDeArchivo, FormularioDeNivel, FormularioDePublicacion
 from presupuesto.hoja_de_excel import descarga
@@ -82,12 +92,10 @@ def revisar(request, pk):
             form.add_error(None, str(error))
         else:
             version = publicada.version
-            pendientes = versiones.pendientes_en(version).count()
-            retirados = versiones.retirados_en(version).count()
             messages.success(
                 request,
-                f"Versión {version.numero} de {version.presupuesto} publicada: "
-                f"{_contar(pendientes, 'pendiente')} y {_contar(retirados, 'retirado')}. "
+                f"Versión {version.numero} de {version.presupuesto} publicada"
+                f"{_lo_que_cambio(version)}. "
                 f"Publicado como presupuesto de {version.presupuesto.tipo.label.lower()}.",
             )
             _avisar_los_que_vuelven_con_excepcion(request, publicada.vuelven_con_excepcion)
@@ -118,6 +126,16 @@ def revisar(request, pk):
         "conflictos": _conflictos(revision),
     }
     return render(request, "presupuesto/revisar.html", contexto)
+
+
+def _lo_que_cambio(version: Version) -> str:
+    """«: 4 renglones nuevos y 0 retirados», respecto de la versión anterior; vacío en la base, que
+    no tiene con cuál compararse."""
+    if version.es_base:
+        return ""
+    nuevos = versiones.nuevos_en(version).count()
+    renglones = "1 renglón nuevo" if nuevos == 1 else f"{nuevos} renglones nuevos"
+    return f": {renglones} y {_contar(versiones.retirados_en(version).count(), 'retirado')}"
 
 
 def _como_la_escribio_opus(fecha_respaldo: str) -> datetime.datetime | None:
@@ -160,7 +178,7 @@ def presupuesto(request, pk):
         "ve_arbol": ve,
         "publica": publica,
         "hijos": [],
-        "pendientes": [],
+        "nuevos": [],
         "retirados": [],
         "lotes": vigente.lotes(elegido),
         "lotes_retirados": vigente.lotes_retirados(elegido),
@@ -170,7 +188,7 @@ def presupuesto(request, pk):
         arbol = versiones.arbol_de(version)
         # Aquí no se muestran montos: solo los nombres y los enlaces a cada renglón.
         contexto["hijos"] = [_fila(n, costos=False) for n in arbol.hijos(arbol.raiz)]
-        contexto["pendientes"] = [_fila(n, costos=False) for n in arbol.pendientes()]
+        contexto["nuevos"] = [_fila(n, costos=False) for n in arbol.nuevos()]
         contexto["retirados"] = versiones.retirados_en(version).order_by("opus_id")
     return render(request, "presupuesto/presupuesto.html", contexto)
 
@@ -279,7 +297,7 @@ def _guardar_partidas(request, elegido: Presupuesto) -> None:
     """Las etiquetas que control de obra cambió (`etiqueta-partida-<pk>`), los nombres cortos que
     puso, cambió o borró (`nombre-partida-<pk>`) y los agrupadores y conceptos que marcó
     (`renglon`), con la etiqueta que confirmó para cada uno (`etiqueta-renglon-<pk>`). Todo o
-    nada."""
+    nada. Si con eso cambian los niveles del prototipo y cuántas viviendas cuentan, lo avisa."""
     ids = enviados.enteros(request.POST.getlist("renglon"))
     renglones = list(Renglon.objects.filter(presupuesto=elegido, pk__in=ids))
     confirmadas = {
@@ -297,6 +315,7 @@ def _guardar_partidas(request, elegido: Presupuesto) -> None:
             # lectura no conoce: de ellas `es_replica` responde por su modelo, sin releer.
             lectura = partidas.lectura_para_guardar(elegido, con_el_arbol=bool(renglones))
             la_rama = lectura.la_rama
+            niveles = vigente.etiquetas(lectura.presupuesto, la_rama)  # antes de cambiarlas
             cambiadas = (
                 partidas.etiquetar(request.user, elegido, cambios, lectura) if cambios else []
             )
@@ -305,6 +324,18 @@ def _guardar_partidas(request, elegido: Presupuesto) -> None:
                 partidas.elegir(request.user, elegido, renglones, confirmadas, lectura=lectura)
                 if renglones
                 else None
+            )
+            # Las etiquetas cambiaron en la misma lectura, que no trae lo elegido: con ello, los
+            # niveles son los de la rama modelo de ahora, que pudo nacer al elegir. Lo elegido a
+            # mano en otro lote no le pone niveles al prototipo.
+            queda = la_rama
+            if eleccion is not None:
+                queda = vigente.rama_modelo(
+                    lectura.presupuesto, [*la_rama.vigentes, *eleccion.creadas]
+                )
+            quedan = vigente.etiquetas(lectura.presupuesto, queda)
+            de_las_viviendas = viviendas.al_cambiar_los_niveles(
+                lectura.presupuesto, niveles, quedan
             )
     except (
         partidas.EtiquetaRechazada,
@@ -340,6 +371,8 @@ def _guardar_partidas(request, elegido: Presupuesto) -> None:
             "partidas de control elegidas",
         )
         _avisar_sin_casar(request, eleccion.sin_casar)
+    if de_las_viviendas:
+        messages.warning(request, de_las_viviendas)
 
 
 def _avisar_los_que_vuelven_con_excepcion(request, lotes: list[Lote]) -> None:
@@ -404,6 +437,16 @@ def _avisar_guardadas(
     en_singular: str,
     en_plural: str,
 ) -> None:
+    """El mensaje de las partidas que guardó control de obra (`_las_guardadas`)."""
+    messages.success(request, _las_guardadas(la_rama, guardadas, en_singular, en_plural))
+
+
+def _las_guardadas(
+    la_rama: vigente.RamaModelo,
+    guardadas: list[PartidaDeControl],
+    en_singular: str,
+    en_plural: str,
+) -> str:
     """«2 etiquetas de ubicación cambiadas y 4 réplicas en los demás lotes.»: las partidas que
     guardó control de obra (`en_singular` o `en_plural`, lo que se hizo con ellas) y, aparte,
     sus réplicas, que se guardan con ellas."""
@@ -411,7 +454,7 @@ def _avisar_guardadas(
     texto = f"{n} {en_singular if n == 1 else en_plural}"
     if replicas := len(guardadas) - n:
         texto += f" y {_contar(replicas, 'réplica')} en los demás lotes"
-    messages.success(request, texto + ".")
+    return texto + "."
 
 
 def _por_partida(datos, prefijo: str) -> dict[int, str]:
@@ -443,23 +486,65 @@ def _de_una_vez(rama: partidas.Rama, cuantos_lotes: int) -> dict | None:
     return {"boton": boton + replicas, "confirmacion": crea + replicas + "."}
 
 
-def _elegir_los_conceptos_sin_partida(request, elegido: Presupuesto, lote: Lote | None) -> None:
+def _avisa_las_viviendas(operacion):
+    """La operación de Partidas de control que crea o quita partidas y con eso puede cambiar los
+    niveles del prototipo, con el mismo aviso que «Guardar» (`_guardar_partidas`) después de sus
+    mensajes: cuántas viviendas dejan de contar. Los niveles de antes y de después se leen aquí para
+    todas, en la misma transacción y con el presupuesto ya bloqueado. Una operación rechazada no
+    los cambia, así que no avisa. Sin lotes no hay viviendas ni aviso: no se leen.
+
+    La operación no pone sus mensajes, ni el de su rechazo: devuelve la función que los pone, y se
+    llama aquí al terminar la transacción. Si algo truena antes, la base se deshace y no queda el
+    mensaje de algo que no se guardó."""
+
+    @wraps(operacion)
+    def con_su_aviso(request, elegido: Presupuesto, *args) -> None:
+        de_las_viviendas = ""
+        with transaction.atomic():
+            # Con el candado: el de `elegido` se leyó antes y pudo cambiar.
+            bloqueado = Presupuesto.objects.select_for_update(of=("self",)).get(pk=elegido.pk)
+            if bloqueado.nivel_de_lotificacion is None:
+                pone_sus_mensajes = operacion(request, elegido, *args)
+            else:
+                lectura = partidas.lectura_para_guardar(elegido)
+                niveles = vigente.etiquetas(lectura.presupuesto, lectura.la_rama)
+                pone_sus_mensajes = operacion(request, elegido, *args)
+                quedan = vigente.etiquetas(lectura.presupuesto)
+                de_las_viviendas = viviendas.al_cambiar_los_niveles(
+                    lectura.presupuesto, niveles, quedan
+                )
+        pone_sus_mensajes()
+        if de_las_viviendas:
+            messages.warning(request, de_las_viviendas)
+
+    return con_su_aviso
+
+
+@_avisa_las_viviendas
+def _elegir_los_conceptos_sin_partida(
+    request, elegido: Presupuesto, lote: Lote | None
+) -> Callable[[], None]:
     try:
         eleccion = partidas.elegir_los_conceptos_sin_partida(request.user, elegido, lote)
     except partidas.EleccionRechazada as error:
-        messages.error(request, str(error))
-        return
-    _avisar_guardadas(
-        request,
+        return partial(messages.error, request, str(error))
+    # Aquí y no al ponerlo: lee las partidas.
+    texto = _las_guardadas(
         vigente.rama_modelo(elegido),
         eleccion.creadas,
         "partida de control elegida",
         "partidas de control elegidas",
     )
-    _avisar_sin_casar(request, eleccion.sin_casar)
+
+    def sus_mensajes() -> None:
+        messages.success(request, texto)
+        _avisar_sin_casar(request, eleccion.sin_casar)
+
+    return sus_mensajes
 
 
-def _juntar(request, elegido: Presupuesto) -> None:
+@_avisa_las_viviendas
+def _juntar(request, elegido: Presupuesto) -> Callable[[], None]:
     """Los conceptos marcados (`renglon`, en el orden de la rama) del agrupador cuya ventana de
     juntar se envió (`juntar`) en una partida de varios conceptos, con lo que se escribió en
     ella: su nombre corto (`nombre-juntar-<pk>`) y su etiqueta (`etiqueta-juntar-<pk>`). Lo
@@ -476,17 +561,21 @@ def _juntar(request, elegido: Presupuesto) -> None:
             etiqueta=None if etiqueta is None else enviados.texto(etiqueta),
         )
     except partidas.EleccionRechazada as error:
-        messages.error(request, str(error))
-        return
+        return partial(messages.error, request, str(error))
     juntada, *replicas = eleccion.creadas
     texto = f"Partida de control «{juntada.nombre}» creada con {len(conceptos)} conceptos"
     if replicas:
         texto += f" y {_contar(len(replicas), 'réplica')} en los demás lotes"
-    messages.success(request, texto + ".")
-    _avisar_lo_que_no_se_replico(request, eleccion)
+
+    def sus_mensajes() -> None:
+        messages.success(request, texto + ".")
+        _avisar_lo_que_no_se_replico(request, eleccion)
+
+    return sus_mensajes
 
 
-def _cambiar_conceptos(request, elegido: Presupuesto) -> None:
+@_avisa_las_viviendas
+def _cambiar_conceptos(request, elegido: Presupuesto) -> Callable[[], None]:
     """Los conceptos de una partida de varios conceptos (`cambiar_conceptos`, su pk): los que
     quedaron marcados en su renglón (`conceptos-partida-<pk>`), suyos o de su agrupador."""
     partida = get_object_or_404(
@@ -498,14 +587,17 @@ def _cambiar_conceptos(request, elegido: Presupuesto) -> None:
     try:
         cambio = partidas.cambiar_conceptos(request.user, partida, conceptos)
     except partidas.EleccionRechazada as error:
-        messages.error(request, str(error))
-        return
+        return partial(messages.error, request, str(error))
     modelo, *replicas = cambio.cambiadas
     texto = f"«{modelo.nombre}» queda con {len(conceptos)} conceptos"
     if replicas:
         texto += f" y {_contar(len(replicas), 'réplica')} en los demás lotes"
-    messages.success(request, texto + ".")
-    _avisar_lo_que_no_se_replico(request, cambio)
+
+    def sus_mensajes() -> None:
+        messages.success(request, texto + ".")
+        _avisar_lo_que_no_se_replico(request, cambio)
+
+    return sus_mensajes
 
 
 def _del_agrupador(
@@ -531,17 +623,18 @@ def _marcados(request, elegido: Presupuesto, campo: str) -> list[Renglon]:
     return [por_pk[i] for i in dict.fromkeys(ids) if i in por_pk]
 
 
-def _quitar_partida(request, elegido: Presupuesto) -> None:
+@_avisa_las_viviendas
+def _quitar_partida(request, elegido: Presupuesto) -> Callable[[], None]:
     partida = get_object_or_404(
         PartidaDeControl, presupuesto=elegido, pk=enviados.entero(request.POST.get("quitar"))
     )
     try:
         quitadas = partidas.quitar(request.user, partida)
     except partidas.QuitarRechazado as error:
-        messages.error(request, str(error))
-        return
+        return partial(messages.error, request, str(error))
     n = len(quitadas)
-    messages.success(request, f"{_contar(n, 'partida')} de control quitada{'' if n == 1 else 's'}.")
+    texto = f"{_contar(n, 'partida')} de control quitada{'' if n == 1 else 's'}."
+    return partial(messages.success, request, texto)
 
 
 def renglon(request, pk, renglon_pk):

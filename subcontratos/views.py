@@ -117,6 +117,7 @@ def contrato(request, pk):
     opus, lectura_de_opus = {}, None
     ve_bolsa = puede(request.user, Accion.VER_BOLSA, obra)
     retenciones = list(elegido.retenciones.all())
+    falta_el_anticipo = pantallas.falta_el_anticipo_original(elegido, con_montos=ve_montos)
     if ve_montos:
         lectura_de_opus = contratos.lectura_de_opus(elegido)
         opus = contratos.importes_de_opus(
@@ -131,6 +132,7 @@ def contrato(request, pk):
         "obra": obra,
         "contrato": elegido,
         "retenciones": retenciones,
+        "falta_el_anticipo": falta_el_anticipo,
         "cuenta_de_renglones": len(renglones),
         "grupos": vista_del_alcance.agrupado(
             elegido, renglones, opus, con_montos=ve_montos, con_bolsa=ve_bolsa

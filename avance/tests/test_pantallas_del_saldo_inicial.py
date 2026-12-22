@@ -41,6 +41,9 @@ from tests.fotos_de_avance import capturar_con_foto, foto_de_avance
 
 pytestmark = pytest.mark.django_db
 
+# Lo que contesta un «copiar» que la pantalla no ofrece.
+CADUCO = "El formulario caducó: vuelve a abrirlo."
+
 
 @pytest.fixture
 def g():
@@ -222,13 +225,72 @@ def test_copiar_del_lote_anterior_casa_las_partidas_por_su_posicion(client):
 
 
 def test_el_primer_lote_no_tiene_de_donde_copiar(client, g, abierto, control):
+    saldo_inicial.guardar(g.presupuesto, g.muros(1).lote, {g.muros(1): 0})
     client.force_login(control)
 
     primero = client.get(_url_del_lote(g, 1)).content.decode()
     segundo = client.get(_url_del_lote(g, 2)).content.decode()
 
     assert 'name="copiar"' not in primero
-    assert 'name="copiar"' in segundo and "Entrega de Edificio 1" in segundo
+    formulario = elemento(segundo, "[data-saldo-del-lote]")
+    assert 'name="copiar"' in formulario and "Entrega de Edificio 1" in formulario
+
+
+def test_si_el_lote_anterior_no_tiene_nada_guardado_no_se_ofrece_copiar_ni_escribe_nada(
+    client, g, abierto, control
+):
+    saldo_inicial.guardar(g.presupuesto, g.muros(2).lote, {g.muros(2): 50})
+    client.force_login(control)
+
+    html = client.get(_url_del_lote(g, 2)).content.decode()
+    forzado = client.post(
+        _url_del_lote(g, 2),
+        {**_pasos((g.cimentacion(2), "25"), (g.muros(2), "75")), "copiar": "1"},
+    )
+
+    formulario = elemento(html, "[data-saldo-del-lote]")
+    assert 'name="copiar"' not in formulario and "lote anterior" not in formulario
+    # Control: los otros botones sí salen.
+    assert 'name="guardar"' in formulario and 'name="siguiente"' in formulario
+    assert texto(elemento(forzado.content.decode(), "[data-rechazo]")) == CADUCO
+    assert _guardados(g, 2) == [0, 50]
+    # El del Edificio 3 sí se ofrece: el 2 tiene algo guardado.
+    tercero = client.get(_url_del_lote(g, 3)).content.decode()
+    assert 'name="copiar"' in elemento(tercero, "[data-saldo-del-lote]")
+
+
+def test_un_copiar_forzado_en_el_primer_lote_no_escribe_nada(client, g, abierto, control):
+    client.force_login(control)
+    envio = _pasos((g.muros(1), "75"))
+
+    forzado = client.post(_url_del_lote(g, 1), {**envio, "copiar": "1"})
+
+    assert texto(elemento(forzado.content.decode(), "[data-rechazo]")) == CADUCO
+    assert _guardados(g, 1) == [0, 0]
+
+    # Control: lo mismo sin «copiar» sí se guarda.
+    client.post(_url_del_lote(g, 1), envio)
+
+    assert _guardados(g, 1) == [0, 75]
+
+
+def test_copiar_deja_como_estaba_la_que_el_lote_anterior_no_tiene_guardada(
+    client, g, abierto, control
+):
+    saldo_inicial.guardar(g.presupuesto, g.muros(1).lote, {g.cimentacion(1): 100})
+    saldo_inicial.guardar(g.presupuesto, g.muros(2).lote, {g.muros(2): 50})
+    client.force_login(control)
+    envio = {**_pasos((g.cimentacion(2), "0"), (g.muros(2), "50")), "copiar": "1"}
+
+    client.post(_url_del_lote(g, 2), envio)
+
+    assert _guardados(g, 2) == [100, 50]
+
+    # Control: con Muros en 0 % guardado en el Edificio 1, ese 0 sí se copia.
+    saldo_inicial.guardar(g.presupuesto, g.muros(1).lote, {g.muros(1): 0})
+    client.post(_url_del_lote(g, 2), envio)
+
+    assert _guardados(g, 2) == [100, 0]
 
 
 def test_la_obra_muestra_que_lotes_faltan(client, g, abierto, control):

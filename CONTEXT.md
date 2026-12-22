@@ -104,7 +104,7 @@ El lote en el que se captura el avance de una partida de control (un edificio en
 _Avoid_: Frente, zona, nivel
 
 **Etiqueta de ubicación**:
-El nivel del edificio o el área de urbanización al que pertenece una partida de control; control de obra la confirma en la rama modelo a partir del nombre de Opus (el de su agrupador, si la partida es un concepto o de varios conceptos) y se replica por posición. Sin etiqueta, la partida es de todo el edificio. Solo agrupa y reporta: no es donde se captura, y cambiarla no mueve capturas.
+El nivel del edificio o el área de urbanización al que pertenece una partida de control; control de obra la confirma en la rama modelo a partir del nombre de Opus (el de su agrupador, si la partida es un concepto o de varios conceptos) y se replica por posición. Sin etiqueta, la partida es de todo el edificio. Agrupa y reporta: no es donde se captura, y cambiarla no mueve capturas. En un prototipo, además, sus niveles definen qué viviendas cuentan: las de un nivel que se queda sin partidas dejan de contar.
 
 **Nombre corto**:
 Nombre que control de obra le pone a una partida de control para que se lea mejor que el de Opus («Fierro» en vez de «Malla electrosoldada 6-6/6-6…»); se pone en la rama modelo, se replica por posición, solo nombra y no cambia si Opus renombra el renglón. Una partida que es concepto o de varios conceptos se nombra siempre precedida de su agrupador («MURO N1 › Fierro», «CIMENTACION EDIFICIO › Contraligas»). La de varios conceptos lo lleva siempre, porque Opus no le da uno: se pide al juntar y después solo se cambia.

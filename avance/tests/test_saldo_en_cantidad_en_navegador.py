@@ -14,7 +14,7 @@ from django.urls import reverse
 
 from avance import saldo_inicial
 from avance.models import PasoDelSaldoInicial
-from avance.tests.utiles import MURO_DE_BLOCK_1, medir
+from avance.tests.utiles import MURO_DE_BLOCK_1, edificio_1_con_diez, medir
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from presupuesto import partidas
 from presupuesto.models import PartidaDeControl
@@ -60,6 +60,39 @@ def test_0_29_de_1_pza_dice_29_en_vivo_y_lo_mismo_al_guardar(navegador):
     guardado = pagina.locator(f"#partida-{m.muros.pk} [data-paso]").text_content().strip()
     assert guardado == "0.29 de 1 PZA · 29 %"
     assert _guardado(m.muros) == (29, D("0.29"), D("1"), "PZA")
+
+
+def test_enter_en_la_cantidad_de_la_primera_partida_guarda_18_de_40_y_no_40(navegador):
+    m = _muros("40", "M2")
+    pagina = abrir(navegador, m.control, m.url, LAPTOP)
+
+    cantidad = pagina.locator(f"[name='cantidad-{m.muros.pk}']")
+    cantidad.fill("18")
+    with pagina.expect_navigation():
+        cantidad.press("Enter")
+
+    assert _guardado(m.muros) == (45, D("18"), D("40"), "M2")
+
+
+def test_enter_en_otra_de_la_tercera_partida_no_pone_la_primera_al_100(navegador):
+    obra = crear_obra()
+    control = crear_usuario("control")
+    asignar(control, "control-de-obra", obra)
+    diez = edificio_1_con_diez(obra, control)  # Cimentación, Muros, Muro PB, Losa PB, …
+    saldo_inicial.abrir(control, obra)
+    muro_pb = diez[2]
+    url = reverse("avance:saldo_del_lote", args=[muro_pb.presupuesto.pk, muro_pb.lote_id])
+    pagina = abrir(navegador, control, url, LAPTOP)
+    renglon = pagina.locator(f"#partida-{muro_pb.pk}")
+
+    renglon.locator(f"[name='paso-{muro_pb.pk}'][value='otra']").check(force=True)
+    otra = renglon.locator(f"[name='otro-{muro_pb.pk}']")
+    otra.fill("40")
+    with pagina.expect_navigation():
+        otra.press("Enter")
+
+    filas = saldo_inicial.filas(muro_pb.presupuesto, muro_pb.lote)
+    assert [f.paso for f in filas] == [0, 0, 40, 0, 0, 0, 0, 0, 0, 0]
 
 
 def test_escribir_la_cantidad_desmarca_el_porcentaje_y_elegir_uno_la_borra(navegador):

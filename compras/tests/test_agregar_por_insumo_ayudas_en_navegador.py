@@ -285,6 +285,33 @@ def _renglones(borrador) -> set[tuple]:
     }
 
 
+def test_enter_en_una_celda_agrega_a_la_requisicion_y_no_otra_partida(navegador):
+    """La malla, el primer insumo, ofrece «Agregar otra partida»; Enter en una celda del cemento
+    agrega lo escrito, no pulsa el «Agregar» de la malla."""
+    m = _Muros()
+    malla, cemento = m.g.insumo("MAT-MALLA"), m.g.insumo("MAT-CEM")
+    borrador = requisiciones.crear(m.g.residente, m.g.obra)
+    del_1 = m.partida("Cimentación", 1)
+    ruta = reverse("compras:agregar_por_insumo", args=[borrador.pk])
+    consulta = {
+        "insumo": [malla.pk, cemento.pk],
+        "lote": [del_1.lote_id],
+        "cantidades": "1",
+        "ver": cemento.pk,
+        "en": del_1.lote_id,
+    }
+    paso = abrir(navegador, m.g.residente, f"{ruta}?{urlencode(consulta, doseq=True)}", LAPTOP)
+    # La malla sí trae el botón que Enter pulsaba.
+    expect(_seccion(paso, malla).locator('button[name="agregar-otra"]')).to_have_count(1)
+
+    _celda(paso, cemento, del_1).fill("10")
+    with paso.expect_navigation():
+        _celda(paso, cemento, del_1).press("Enter")
+
+    expect(paso.locator("[data-captura-por-insumo]")).to_have_count(0)
+    assert _renglones(borrador) == {("Cimentación", "Entrega de Edificio 1", D("10"), "")}
+
+
 def test_tras_agregar_otra_partida_elegir_otro_lote_la_conserva(navegador):
     """La malla en «Cimentación» con «Agregar otra partida», que vuelve a abrir la pantalla en el
     Edificio 1. Elegir después el Edificio 2 en la página no pierde la partida agregada: lo escrito

@@ -18,6 +18,11 @@ ese renglón, en su unidad, en lugar de crear otro; los repetidos de antes se co
 con un motivo para el insumo si así rebasa el saldo, y los pasa a una unidad, una para todos; su
 cargo no cambia. `quitar_insumo` quita todos los renglones de un insumo.
 
+**Al pasar a otra unidad**, lo que cabía en el saldo sigue cabiendo: sumar a un renglón, editar y
+proponer convierten con `a_la_unidad_del_renglon`, a los decimales de la captura, al medio hacia
+arriba salvo que así rebase lo que el renglón puede tomar y lo exacto quepa: entonces, hacia abajo.
+Lo escrito a mano no se ajusta: 0.4286 caja de 7 con 3 bulto de saldo pide motivo.
+
 Enviada, `rechazar_insumo` (compras) y `cancelar_insumo` (quien pidió) toman de una vez, con un
 motivo, lo por pedir de un insumo (`por_tomar`): sus renglones por pedir de los que nada se ha
 pedido. Al rechazar, quien pidió recibe un solo aviso por el insumo.
@@ -110,8 +115,9 @@ class FaltaMotivo(RequisicionRechazada):
 
     Al agregar, `por_insumo` dice qué insumos rebasan sin motivo (pk del insumo → mensaje para
     ese insumo) y, si se agregaba uno solo, `exceso` es cuánto rebasa, en la unidad en que se
-    capturó. Al enviar, `renglones` son los que rebasan y no tienen motivo, cada uno con lo que
-    rebasa hoy (`rebase_de_hoy`, en la unidad de Opus): lo que `enviar` registraría.
+    capturó. Al enviar, `renglones` son los que rebasan y no tienen motivo o lo traían escrito en
+    ese envío, cada uno con lo que rebasa hoy (`rebase_de_hoy`, en la unidad de Opus: lo que
+    `enviar` registraría) y lo escrito (`motivo_escrito`, vacío en el que falta).
     """
 
     def __init__(
@@ -359,13 +365,38 @@ def _sumas(requisicion, uno: PorAgregar, reparto, saldos, ya_tienen) -> list[_Su
     return sumas
 
 
+def a_la_unidad_del_renglon(cantidad: Cantidad, a: Unidad, cabe: Decimal) -> Decimal:
+    """`cantidad` en `a`, la unidad del renglón, a los decimales de la captura, al medio hacia
+    arriba, salvo que así rebase `cabe` (lo que el renglón puede tomar sin rebasar el saldo, en
+    unidad de Opus) y lo exacto quepa: entonces, hacia abajo. 3 bulto en caja de 7 son 0.4286 y, si
+    solo caben 3, 0.4285. Lo que ya no cabía se convierte como siempre. Si hacia abajo quedara en
+    0, también: no hay en `a` una cantidad que quepa."""
+    return convertir_lo_escrito(
+        cantidad.cantidad,
+        cantidad.unidad,
+        a,
+        decimales=DECIMALES_DE_LA_CAPTURA,
+        tope_de=cantidad.cantidad if cantidad.en_opus <= cabe else None,
+        tope_a=a.tope_desde_opus(cabe, DECIMALES_DE_LA_CAPTURA),
+    )
+
+
+def como_se_escribio(propuesta: Decimal, cantidad: Decimal, a: Unidad) -> Decimal:
+    """Lo que un renglón guarda como propuesto (`cantidad_propuesta`, en unidad de Opus) si
+    `propuesta` se escribió como `cantidad` en `a`: lo exacto o, si se escribió hacia abajo, lo
+    escrito, para que «Propuesto: …» y el motivo de la app (`motivo_de_la_app`) lean esa cifra."""
+    if a.desde_opus(propuesta, decimales=DECIMALES_DE_LA_CAPTURA) == cantidad:
+        return propuesta
+    return Cantidad(cantidad, a).en_opus
+
+
 def _a_su_unidad(
     uno: PorAgregar, cantidad: Decimal, renglon: RenglonDeRequisicion, por_requisitar: Decimal
 ) -> Decimal:
-    """`cantidad` de `uno` (en la unidad capturada) en la del renglón al que se suma, a los
-    decimales de la captura, al medio hacia arriba; lo que no pasaba de lo que le falta al lote
-    (`por_requisitar`, en unidad de Opus) tampoco pasa en la del renglón (`convertir_lo_escrito`
-    con sus topes): sumar el máx no pide motivo por un residuo del redondeo (`_reparto`).
+    """`cantidad` de `uno` (en la unidad capturada) en la del renglón al que se suma, sin pasar de
+    lo que le falta al lote (`por_requisitar`, en unidad de Opus) si no pasaba
+    (`a_la_unidad_del_renglon`): sumar el máx no pide motivo por un residuo del redondeo
+    (`_reparto`).
     `RequisicionRechazada` si la unidad del renglón ya no aplica (su factor va contra la unidad de
     Opus anterior, ADR 0019) o si en ella queda en 0."""
     if renglon.unidad_de_compra is not None and not aplica(renglon.unidad_de_compra, uno.insumo):
@@ -373,14 +404,8 @@ def _a_su_unidad(
             f"«{uno.insumo.descripcion}» ya está en {renglon.partida} en «{renglon.unidad}», que "
             "ya no aplica: pásalo a otra unidad con «Editar cantidades» antes de agregarle."
         )
-    de, a = Unidad.de(uno.unidad), renglon.su_unidad
-    sumado = convertir_lo_escrito(
-        cantidad,
-        de,
-        a,
-        decimales=DECIMALES_DE_LA_CAPTURA,
-        tope_de=de.tope_desde_opus(por_requisitar, DECIMALES_DE_LA_CAPTURA),
-        tope_a=a.tope_desde_opus(por_requisitar, DECIMALES_DE_LA_CAPTURA),
+    sumado = a_la_unidad_del_renglon(
+        Cantidad.en(cantidad, uno.unidad), renglon.su_unidad, por_requisitar
     )
     if sumado <= 0:
         raise RequisicionRechazada(
@@ -537,7 +562,8 @@ def enviar(quien, requisicion: Requisicion, *, motivos: dict[int, str] | None = 
 
     Vuelve a comparar con el saldo (otros pudieron enviar mientras tanto) con `lo_que_rebasa`: los
     renglones que lo rebasan necesitan motivo, el que les vale o uno en `motivos` (pk del renglón
-    → motivo); si falta alguno, `FaltaMotivo` con esos renglones, cada uno con cuánto rebasa
+    → motivo); si falta alguno, `FaltaMotivo` con esos renglones y los que rebasan con el suyo en
+    `motivos` (`motivo_escrito`: no se guarda, la pantalla lo conserva), cada uno con cuánto rebasa
     (`rebase_de_hoy`), y no se envía; a lo propuesto que no pasa de lo que propuso el programa el
     motivo se lo pone la app (`motivo_de_la_app`). Lo que rebasa queda en `renglon.exceso` y se
     avisa a compras y dirección (quienes pueden emitir o autorizar pedidos en la obra), con liga a
@@ -560,13 +586,18 @@ def enviar(quien, requisicion: Requisicion, *, motivos: dict[int, str] | None = 
     _exigir_cargos_vigentes(requisicion, renglones)
     motivos = {pk: m.strip() for pk, m in (motivos or {}).items() if m and m.strip()}
     rebases = lo_que_rebasa(requisicion, renglones)
-    sin_motivo = [r for r in renglones if rebases[r.pk].pide_motivo and not motivos.get(r.pk)]
-    if sin_motivo:
-        for renglon in sin_motivo:
-            renglon.rebase_de_hoy = rebases[renglon.pk]  # lo que «Antes de enviar» dice
+    if any(rebases[r.pk].pide_motivo and r.pk not in motivos for r in renglones):
+        por_escribir = [
+            r
+            for r in renglones
+            if rebases[r.pk].pide_motivo or (rebases[r.pk].exceso > 0 and r.pk in motivos)
+        ]
+        for renglon in por_escribir:  # lo que «Antes de enviar» dice
+            renglon.rebase_de_hoy = rebases[renglon.pk]
+            renglon.motivo_escrito = motivos.get(renglon.pk, "")
         raise FaltaMotivo(
             "Estos renglones rebasan el saldo por requisitar: escribe el motivo.",
-            renglones=sin_motivo,
+            renglones=por_escribir,
         )
     aviso_de_lotes = _aviso_de_lotes(renglones)
     for renglon in renglones:
@@ -794,7 +825,9 @@ def editar_cantidades(
     (`cantidades`: pk del renglón → su cantidad nueva, en su unidad). Una cantidad igual no lo
     toca; vacía (None) o cero lo quita (sin motivo: compras no lo ha visto). Los renglones que no
     vienen en `cantidades` no cambian de cantidad. La partida y el lote se quedan, y lo propuesto
-    conserva lo que propuso el programa (en unidad de Opus: se lee en la del renglón).
+    conserva lo que propuso el programa (en unidad de Opus: se lee en la del renglón), salvo que al
+    pasar a otra unidad se escriba hacia abajo para no rebasar (`como_se_escribio`); al volver, es
+    otra vez lo que propuso (`Requisicion.propuso`).
 
     `unidad`: la del insumo, una para todos sus renglones (None: la de Opus). Con
     `LA_DE_CADA_RENGLON` cada uno conserva la suya, con el nombre y el factor de su captura (ADR
@@ -830,28 +863,40 @@ def editar_cantidades(
     quitados = [pk for pk, cantidad in cantidades.items() if not cantidad]
     quedan = [r for pk, r in suyos.items() if pk not in quitados]
     nuevas = {pk: cantidad for pk, cantidad in cantidades.items() if cantidad}
-    de_unidad = {} if unidad is LA_DE_CADA_RENGLON else _a_la_unidad(insumo, quedan, unidad, nuevas)
+    # Antes de convertir: lo que se quita deja su saldo a los que quedan.
+    requisicion.renglones.filter(pk__in=quitados).delete()
+    de_unidad = (
+        {}
+        if unidad is LA_DE_CADA_RENGLON
+        else _a_la_unidad(requisicion, insumo, quedan, unidad, nuevas)
+    )
     nuevas |= de_unidad
     cambiados = [
         r for r in quedan if r.pk in de_unidad or (r.pk in nuevas and nuevas[r.pk] != r.cantidad)
     ]
-    requisicion.renglones.filter(pk__in=quitados).delete()
     for renglon in cambiados:
         renglon.cantidad = nuevas[renglon.pk]
         renglon.save()
     if cambiados:
-        _motivar_lo_cambiado(requisicion, cambiados, _excesos(quedan, requisicion), motivo)
+        excesos = _excesos(quedan, _sus_saldos(quedan, requisicion))
+        _motivar_lo_cambiado(requisicion, cambiados, excesos, motivo)
     if de_unidad:
         anotar(insumo, TipoDeDocumento.REQUISICION, unidad)
     return Edicion(cambiadas=len(cambiados), quitados=len(quitados))
 
 
-def _a_la_unidad(insumo, renglones, unidad: UnidadDeCompra | None, escritas) -> dict[int, Decimal]:
+def _a_la_unidad(
+    requisicion, insumo, renglones, unidad: UnidadDeCompra | None, escritas
+) -> dict[int, Decimal]:
     """Pasa a `unidad` (sin guardarlos) los `renglones` del insumo que no van ya en ella, y
     devuelve la cantidad de cada uno en ella: la de `escritas` (pk → cantidad, escrita ya en ella)
-    o, si no se escribió (con un lote elegido, la de los otros lotes), la que tenía convertida, a
-    los decimales de la captura. La que ya no aplica no se convierte: su factor va contra la unidad
-    de Opus anterior (ADR 0019).
+    o, si no se escribió (con un lote elegido, la de los otros lotes), la que tenía convertida,
+    sin rebasar el saldo si cabía (`a_la_unidad_del_renglon`). La que ya no aplica no se
+    convierte: su factor va contra la unidad de Opus anterior (ADR 0019).
+
+    En los propuestos pone además en `cantidad_propuesta` lo que propuso el programa como se
+    escribe en `unidad` (`como_se_escribio`), siempre desde lo exacto (`Requisicion.propuso`): así
+    ir a otra unidad y volver no lo cambia. En una propuesta que no lo guardó, no la toca.
 
     Ya va en ella el renglón que tiene su pk y, si le aplica al insumo, su nombre y su factor de hoy
     (`no_es_la_de_hoy`): el que se capturó en ella antes de que el catálogo se los cambiara pasa a
@@ -872,12 +917,18 @@ def _a_la_unidad(insumo, renglones, unidad: UnidadDeCompra | None, escritas) -> 
         }
     except NoLeAplica as error:
         raise RequisicionRechazada(f"«{unidad.nombre}» no es una unidad de «{insumo}».") from error
+    pasan = [r for r in renglones if r.pk in en]
+    saldos = _sus_saldos(pasan, requisicion)
     nuevas = {}
-    for renglon in (r for r in renglones if r.pk in en):
-        a = en[renglon.pk]
+    for renglon in pasan:
+        a, cabe = en[renglon.pk], _cabe(renglon, saldos)
         cantidad = escritas.get(renglon.pk)
         if cantidad is None:
-            cantidad = _convertida(insumo, renglon, a)
+            cantidad = _convertida(insumo, renglon, a, cabe)
+        propuso = requisicion.propuso(renglon) if renglon.es_propuesto else None
+        if propuso is not None:
+            escrita = a_la_unidad_del_renglon(Cantidad(propuso), a, cabe)
+            renglon.cantidad_propuesta = como_se_escribio(propuso, escrita, a)
         renglon.unidad_de_compra = unidad
         renglon.unidad = a.nombre_en(insumo)
         renglon.factor = a.factor
@@ -890,17 +941,16 @@ class NoSeConvierte(RequisicionRechazada):
     (con un lote elegido, la de otro lote): su unidad ya no aplica, o en la elegida queda en 0."""
 
 
-def _convertida(insumo, renglon, a: Unidad) -> Decimal:
-    """La cantidad del renglón, que nadie escribió, en la unidad `a`."""
+def _convertida(insumo, renglon, a: Unidad, cabe: Decimal) -> Decimal:
+    """La cantidad del renglón, que nadie escribió, en la unidad `a`; `cabe`, lo que puede tomar
+    (`_cabe`)."""
     if renglon.unidad_de_compra is not None and not aplica(renglon.unidad_de_compra, insumo):
         raise NoSeConvierte(
             f"«{renglon.unidad}» ya no aplica y no se convierte: para pasar "
             f"«{insumo.descripcion}» a {a.nombre_en(insumo)}, edítalo con «Todos los lotes» y "
             "escribe cada cantidad."
         )
-    cantidad = convertir_lo_escrito(
-        renglon.cantidad, renglon.su_unidad, a, decimales=DECIMALES_DE_LA_CAPTURA
-    )
+    cantidad = a_la_unidad_del_renglon(Cantidad(renglon.cantidad, renglon.su_unidad), a, cabe)
     if cantidad <= 0:
         raise NoSeConvierte(
             f"En {a.nombre_en(insumo)}, {renglon.cargado_a} queda en 0: escribe su cantidad."
@@ -964,10 +1014,10 @@ def motivo_de_la_app(requisicion: Requisicion, renglon: RenglonDeRequisicion) ->
     «programa de la semana del 26/10/2026», mientras su cantidad no pase de lo propuesto. Vacío
     si no es propuesto o si el residente la subió: entonces el motivo lo escribe él.
 
-    Se compara en la unidad del renglón, con lo propuesto escrito en ella a los decimales de la
-    captura, al medio hacia arriba (`propuesta_en_su_unidad`, como lo crea la propuesta): 3
-    bulto propuestos son 0.4286 caja de 7 (de regreso, 3.0002 bulto), y pasarlos a cajas no es
-    subirlos."""
+    Se compara en la unidad del renglón, con la cifra en que se escribió lo propuesto
+    (`propuesta_en_su_unidad`): 3 bulto propuestos son 0.4286 caja de 7 (de regreso, 3.0002
+    bulto), y pasarlos a cajas no es subirlos; si se escribieron 0.4285, porque solo cabían 3
+    (`a_la_unidad_del_renglon`), 0.4286 sí es subirlos."""
     if not renglon.es_propuesto or requisicion.semana is None:
         return ""
     if renglon.cantidad > renglon.propuesta_en_su_unidad:
@@ -1016,10 +1066,12 @@ class Rebase:
     """Lo que un renglón sin enviar rebasa hoy el saldo por requisitar (`lo_que_rebasa`):
     `exceso`, en la unidad de Opus (cero si no rebasa), y `motivo`, el que le vale al enviarse: el
     guardado o, en lo propuesto que no pasa de lo propuesto, el de la app (`motivo_de_la_app`);
-    vacío si no tiene ninguno."""
+    vacío si no tiene ninguno. `cabe`, en la unidad de Opus: lo que el renglón puede tomar sin
+    rebasar (`_cabe`), el máx con que «Editar cantidades» lo convierte al cambiar de unidad."""
 
     exceso: Decimal
     motivo: str
+    cabe: Decimal
 
     @property
     def pide_motivo(self) -> bool:
@@ -1039,9 +1091,14 @@ def lo_que_rebasa(requisicion: Requisicion, renglones=None) -> dict[int, Rebase]
     if renglones is None:
         renglones = requisicion.renglones.select_related("partida")
     renglones = list(renglones)
-    excesos = _excesos(renglones, requisicion) if renglones else {}
+    saldos = _sus_saldos(renglones, requisicion)
+    excesos = _excesos(renglones, saldos)
     return {
-        r.pk: Rebase(excesos[r.pk], r.motivo_de_exceso or motivo_de_la_app(requisicion, r))
+        r.pk: Rebase(
+            excesos[r.pk],
+            r.motivo_de_exceso or motivo_de_la_app(requisicion, r),
+            _cabe(r, saldos),
+        )
         for r in renglones
     }
 
@@ -1108,12 +1165,27 @@ def _exceso(cantidad_en_opus: Decimal, por_requisitar: Decimal) -> Decimal:
     return max(cantidad_en_opus - max(por_requisitar, CERO), CERO)
 
 
-def _excesos(renglones, requisicion) -> dict[int, Decimal]:
-    """Cuánto rebasa cada renglón, en unidad de Opus. Si varios renglones caen en la misma
-    partida e insumo (los de antes del ADR 0026), el exceso se carga primero a los que tienen
-    motivo escrito y luego a los demás, en cada grupo a los últimos que se agregaron (#761). El
-    motivo de la app no cuenta como escrito."""
-    saldos = saldo.saldos({r.partida for r in renglones}, borrador=requisicion)
+def _sus_saldos(renglones, requisicion) -> dict[saldo.Clave, Saldo]:
+    """El saldo de las partidas de esos renglones de la requisición sin enviar, que también
+    descuentan."""
+    if not renglones:
+        return {}
+    return saldo.saldos({r.partida for r in renglones}, borrador=requisicion)
+
+
+def _cabe(renglon, saldos) -> Decimal:
+    """Lo que el renglón puede tomar sin rebasar el saldo por requisitar, en unidad de Opus: lo que
+    ya toma más lo que le falta a su lote (o menos lo que se rebasa), hacia abajo a la precisión de
+    una cantidad."""
+    por_requisitar = saldos.get((renglon.partida_id, renglon.insumo_id), Saldo(CERO)).por_requisitar
+    return max(OPUS.tope_desde_opus(por_requisitar + renglon.cantidad_en_opus), CERO)
+
+
+def _excesos(renglones, saldos) -> dict[int, Decimal]:
+    """Cuánto rebasa cada renglón de los `saldos` (`_sus_saldos`), en unidad de Opus. Si varios
+    renglones caen en la misma partida e insumo (los de antes del ADR 0026), el exceso se carga
+    primero a los que tienen motivo escrito y luego a los demás, en cada grupo a los últimos que se
+    agregaron (#761). El motivo de la app no cuenta como escrito."""
     excesos = {}
     por_clave: dict[tuple[int, int], list[RenglonDeRequisicion]] = {}
     for renglon in renglones:

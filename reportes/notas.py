@@ -31,6 +31,7 @@ from compras import bolsa
 from cuentas.fechas import fecha
 from cuentas.pesos import pesos as en_pesos
 from presupuesto import partidas as de_partidas
+from presupuesto.hoja_de_excel import al_decimo
 
 _MENOS = "\N{MINUS SIGN}"
 _RAYA = "\N{EM DASH}"
@@ -346,14 +347,16 @@ def pesos(monto) -> str:
 
 
 def desviacion(porcentaje) -> str:
-    """32.96 es «+33.0 %» y -32.96, «33.0 %» con el signo menos; sin porcentaje, la raya."""
+    """32.96 es «+33.0 %» y -32.96, «33.0 %» con el signo menos; lo que redondea a cero, «0.0 %» sin
+    signo; sin porcentaje, la raya."""
     if porcentaje is None:
         return _RAYA
-    return f"{Decimal(porcentaje):+.1f} %".replace("-", _MENOS)
+    redondeado = al_decimo(porcentaje)
+    return f"{redondeado:{'+' if redondeado else ''}.1f} %".replace("-", _MENOS)
 
 
 def por_ciento(porcentaje) -> str:
     """14.4773 es «14.5 %»; sin porcentaje, la raya."""
     if porcentaje is None:
         return _RAYA
-    return f"{Decimal(porcentaje):.1f} %".replace("-", _MENOS)
+    return f"{al_decimo(porcentaje):.1f} %".replace("-", _MENOS)
