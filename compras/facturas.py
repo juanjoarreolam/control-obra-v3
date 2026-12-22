@@ -189,7 +189,6 @@ from compras.models import (
     TipoDeComprobante,
 )
 from cuentas import doble_envio, historial
-from cuentas.acciones import Accion
 from cuentas.listas import en_lista
 from cuentas.pesos import pesos
 from obras import avisos
@@ -1139,14 +1138,20 @@ def ligar_varias(
 def _avisar_si_espera_mas(quien, pedido: Pedido, esperaba: Decimal) -> None:
     """Si lo que se acaba de ligar deja facturado de más en espera de autorización
     (`compras.facturado_de_mas`) por encima de lo que ya esperaba (`esperaba`, leído antes de
-    ligar), un aviso por tanda a quienes autorizan pedidos en la obra, sin montos. La ligada que
-    no le agrega nada a lo que espera (la que no es en pesos) no vuelve a avisar."""
-    if por_pagar.de(pedido).en_espera <= esperaba:
+    ligar), un aviso por tanda, sin montos, a quienes lo autorizan (`quienes_autorizan`): no a
+    quien creó el pedido ni a quien ligó alguna de sus facturas, salvo dirección. La ligada que no
+    le agrega nada a lo que espera (la que no es en pesos) no vuelve a avisar."""
+    # `facturado_de_mas` importa este módulo (`bloquear_las_ligadas`): importarlo arriba lo
+    # cargaría a medias.
+    from compras import facturado_de_mas
+
+    lectura = por_pagar.de(pedido)
+    if lectura.en_espera <= esperaba:
         return
     avisos.avisar(
         pedido.obra,
         f"El {pedido} tiene facturado de más por autorizar: lo pedido se paga y lo demás espera.",
-        a_quienes_puedan=[Accion.AUTORIZAR_PEDIDOS],
+        a=facturado_de_mas.quienes_autorizan(pedido, lectura, excepto=quien),
         de=quien,
         enlace=reverse("compras:pedido", args=[pedido.pk]),
         abre=acceso.PEDIDOS.abre,

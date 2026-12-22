@@ -615,6 +615,30 @@ def test_al_ligar_varias_juntas_avisa_una_sola_vez_a_quien_autoriza(a):
     ]
 
 
+def test_el_aviso_de_lo_que_espera_solo_le_llega_a_quien_puede_autorizarlo(a):
+    """Ana creó el pedido, Dani le ligó la primera factura y Beto la que lo pasa: los tres tienen
+    el permiso, pero no autorizan lo facturado de más, así que no reciben el aviso."""
+    ana, dani, beto, carla = (crear_usuario(n) for n in ("ana", "dani", "beto", "carla"))
+    for u in (ana, dani, beto):
+        asignar(u, "compras", a.obra)
+    for u in (ana, dani, beto, carla):
+        con_rol(a.admin, u, a.obra, Accion.AUTORIZAR_PEDIDOS, Accion.VER_PEDIDOS)
+    pedido = a.de_11600(quien=ana)
+    facturas.ligar(dani, a.sin_ligar(1, "11600.00", fecha=dic(1)), pedido)
+    assert por_pagar.de(pedido).en_espera == D("0")
+
+    facturas.ligar(beto, a.sin_ligar(2, "46400.00", fecha=dic(5)), pedido)
+
+    assert por_pagar.de(pedido).en_espera == D("46400.00")
+    for autor in (ana, dani, beto):
+        assert _avisos_de_que_espera(autor) == []
+    aviso = [
+        f"El {pedido} tiene facturado de más por autorizar: lo pedido se paga y lo demás espera."
+    ]
+    assert _avisos_de_que_espera(carla) == aviso  # control: no creó ni ligó nada
+    assert _avisos_de_que_espera(a.g.direccion) == aviso
+
+
 def test_ligar_la_que_no_agrega_nada_a_lo_que_espera_no_avisa_otra_vez(a):
     pedido = a.de_11600()
     a.factura(pedido, 1, "58000.00", fecha=dic(1))

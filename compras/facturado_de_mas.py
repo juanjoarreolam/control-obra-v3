@@ -5,6 +5,7 @@ de más espera a quien autoriza pedidos en esa obra.
     por_autorizar(pedido) -> PorPagar | None       # la lectura, si algo espera hoy; None si nada
     autores(pedido, lectura) -> set[int]           # quienes no lo autorizan, salvo dirección
     puede_autorizar(quien, pedido, lectura) -> bool
+    quienes_autorizan(pedido, lectura, *, excepto=None) -> [usuario]  # a quienes se les avisa
     autorizar(quien, pedido, huella_vista)         # FacturadoDeMasRechazado si no
     huella(lectura) -> str                         # de lo que se vio esperar, con clave
 
@@ -54,7 +55,7 @@ from compras.acceso import PEDIDOS
 from compras.models import Comprobante, Pedido
 from cuentas import historial
 from cuentas.acciones import Accion
-from cuentas.permisos import puede
+from cuentas.permisos import ambito, puede, quienes_tienen
 from obras import avisos
 
 _SAL = "compras.facturado_de_mas"
@@ -89,6 +90,19 @@ def puede_autorizar(quien, pedido: Pedido, lectura: por_pagar.PorPagar) -> bool:
     """¿Autoriza `quien` lo facturado de más de `pedido`? Con el permiso en su obra, y sin ser
     ninguno de sus autores, salvo dirección."""
     return puede(quien, Accion.AUTORIZAR_PEDIDOS, pedido.obra, autor=autores(pedido, lectura))
+
+
+def quienes_autorizan(pedido: Pedido, lectura: por_pagar.PorPagar, *, excepto=None) -> list:
+    """Los usuarios activos que autorizan lo facturado de más de `pedido` (`puede_autorizar`),
+    por su pk, salvo `excepto`: a ellos, y no a todos los que tienen el permiso en la obra, les
+    avisa `compras.facturas` cuando lo ligado deja algo en espera."""
+    autor = autores(pedido, lectura)
+    with ambito():  # los roles de los candidatos se leen una vez
+        return [
+            usuario
+            for usuario in quienes_tienen([Accion.AUTORIZAR_PEDIDOS], pedido.obra, excepto=excepto)
+            if puede(usuario, Accion.AUTORIZAR_PEDIDOS, pedido.obra, autor=autor)
+        ]
 
 
 @transaction.atomic
