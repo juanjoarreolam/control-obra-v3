@@ -24,7 +24,7 @@ from compras import (
     por_pagar,
     recepciones,
 )
-from compras.models import Comprobante, EstadoDePedido, Pedido
+from compras.models import Comprobante, EstadoDePedido, Pedido, SituacionDeLaFactura
 from compras.tests.facturado_de_mas import Caso, autorizar, dic, espera, huella, umbral
 from compras.tests.lo_por_pagar import en_el_sat
 from config import pendientes
@@ -221,27 +221,99 @@ def test_9_la_factura_de_fecha_anterior_deja_esperando_a_otra_y_quien_la_ligo_no
     assert facturado_de_mas.puede_autorizar(otro, pedido, lectura)  # control
 
 
-def test_quien_ligo_la_factura_que_otra_sustituye_tampoco_autoriza(a, sat_en_memoria):
-    """La que sustituye a una ligada se liga sola, a nombre de quien la subió: quien ligó la
-    sustituida, que ya no cuenta, sigue sin autorizar lo que quedó facturado de más."""
-    pedido = a.de_11600()
-    liga, otro = crear_usuario("liga"), crear_usuario("autoriza-otro")
-    asignar(liga, "compras", a.obra)
-    for usuario in (liga, otro):
+# La que sustituye a una ligada no se liga sola si con ella algo esperaría autorización (ADR 0035):
+# ligada sola no la liga nadie, y quien ligó la sustituida, al desligarla, autorizaría lo que causó.
+
+CON_ELLA_ESPERARIA = "Con ella, lo facturado de más del pedido esperaría autorización."
+
+
+@pytest.fixture
+def pablo_y_marta(a):
+    """Pablo liga facturas y autoriza pedidos en la obra; Marta solo autoriza pedidos."""
+    pablo, marta = crear_usuario("pablo"), crear_usuario("marta")
+    asignar(pablo, "compras", a.obra)
+    for usuario in (pablo, marta):
         con_rol(a.admin, usuario, a.obra, Accion.AUTORIZAR_PEDIDOS)
-    f1 = a.sin_ligar(1, "58000.00", fecha=dic(1))
-    facturas.ligar(liga, f1, pedido)
-    assert not facturado_de_mas.puede_autorizar(liga, pedido, por_pagar.de(pedido))  # control
+    return pablo, marta
 
-    sustituta = a.sin_ligar(2, "57000.00", fecha=dic(5), relaciona=(("04", f1.uuid),))
 
-    assert (sustituta.pedido, sustituta.decidida_por) == (pedido, a.admin)  # se ligó sola
+def _con_a1_de_pablo(a, pablo, con_iva: str):
+    """El pedido de $11,600.00 con A1, de `con_iva`, ligada por Pablo."""
+    pedido = a.de_11600()
+    a1 = a.sin_ligar(1, con_iva, fecha=dic(1))
+    facturas.ligar(pablo, a1, pedido)
+    return pedido, Comprobante.objects.get(pk=a1.pk)
+
+
+def _sustituta_de(a, a1, con_iva: str) -> Comprobante:
+    """S, del mismo emisor y la misma empresa que A1, vigente, en pesos: la sustituye (04)."""
+    return a.sin_ligar(2, con_iva, fecha=dic(5), relaciona=(("04", a1.uuid),))
+
+
+def test_la_sustituta_que_dejaria_facturado_de_mas_esperando_queda_por_ligar(a, pablo_y_marta):
+    pablo, marta = pablo_y_marta
+    pedido, a1 = _con_a1_de_pablo(a, pablo, "57000.00")
+    assert por_pagar.de(pedido).en_espera == D("45400.00")
+
+    s = _sustituta_de(a, a1, "57000.00")
+
+    assert (s.situacion, s.pedido) == (SituacionDeLaFactura.POR_LIGAR, None)
+    assert facturas.por_que_no_se_liga_sola(s) == CON_ELLA_ESPERARIA
+    assert cuadre.de(pedido).facturado == D("57000.00")  # A1 sigue contando
     lectura = por_pagar.de(pedido)
-    assert [(d.factura, d.espera) for d in lectura.esperan] == [(sustituta, D("45400.00"))]
-    assert not facturado_de_mas.puede_autorizar(liga, pedido, lectura)
+    assert [(d.factura, d.espera) for d in lectura.esperan] == [(a1, D("45400.00"))]
+    assert not facturado_de_mas.puede_autorizar(pablo, pedido, lectura)
+    assert facturado_de_mas.puede_autorizar(marta, pedido, lectura)  # control
+
+
+def test_con_lo_de_mas_ya_autorizado_tampoco_se_liga_sola_porque_no_hereda_la_autorizacion(
+    a, pablo_y_marta
+):
+    """Lo autorizado es de A1: con S ligada en su lugar, sus $45,400.00 volverían a esperar."""
+    pablo, marta = pablo_y_marta
+    pedido, a1 = _con_a1_de_pablo(a, pablo, "57000.00")
+    autorizar(marta, pedido)
+    assert por_pagar.de(pedido).en_espera == D("0")
+
+    s = _sustituta_de(a, a1, "57000.00")
+
+    assert (s.situacion, s.pedido) == (SituacionDeLaFactura.POR_LIGAR, None)
+    assert facturas.por_que_no_se_liga_sola(s) == CON_ELLA_ESPERARIA
+    assert espera(pedido) == (D("57000.00"), D("0"))  # A1 cuenta, autorizada
+
+
+def test_sin_facturado_de_mas_la_sustituta_se_liga_sola(a, pablo_y_marta):
+    pablo, _ = pablo_y_marta
+    pedido, a1 = _con_a1_de_pablo(a, pablo, "11600.00")
+
+    s = _sustituta_de(a, a1, "11600.00")
+
+    assert (s.situacion, s.pedido, s.decidida_por) == (
+        SituacionDeLaFactura.LIGADA,
+        pedido,
+        a.admin,
+    )
+    assert cuadre.de(pedido).facturado == D("11600.00")
+    assert por_pagar.de(pedido).en_espera == D("0")
+
+
+def test_quien_liga_a_mano_la_sustituta_no_autoriza_lo_de_mas_aunque_desligue_la_sustituida(
+    a, pablo_y_marta
+):
+    pablo, marta = pablo_y_marta
+    pedido, a1 = _con_a1_de_pablo(a, pablo, "57000.00")
+    s = _sustituta_de(a, a1, "57000.00")
+
+    facturas.ligar(pablo, s, pedido)
+    facturas.desligar(pablo, Comprobante.objects.get(pk=a1.pk), pedido)
+
+    lectura = por_pagar.de(pedido)
+    assert [(d.factura, d.espera) for d in lectura.esperan] == [(s, D("45400.00"))]
+    assert not facturado_de_mas.puede_autorizar(pablo, pedido, lectura)
     with pytest.raises(facturado_de_mas.FacturadoDeMasRechazado):
-        autorizar(liga, pedido)
-    assert facturado_de_mas.puede_autorizar(otro, pedido, lectura)  # control
+        autorizar(pablo, pedido)
+    autorizar(marta, pedido)  # control: Marta no ligó nada
+    assert por_pagar.de(pedido).en_espera == D("0")
 
 
 # 10 a 12: lo que baja lo pedido vuelve a esperar.

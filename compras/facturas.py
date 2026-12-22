@@ -25,7 +25,8 @@ subida del script queda «por reintentar», con el mismo motivo, sin RFC (`NO_CU
 Una factura nueva queda por ligar. Una factura nueva que sustituye (04) a una ya ligada se liga sola
 al mismo pedido, y lo dice, solo si el SAT la reporta «Vigente», es del mismo emisor y de la misma
 empresa que lo que sustituye, está en pesos y no vale más que eso (sin lo que restan los egresos
-que con ella dejarían de restar, y con un peso de tolerancia), y con
+que con ella dejarían de restar, y con un peso de tolerancia), con ella el pedido no tendría
+facturado de más esperando autorización, y con
 las mismas reglas que a mano (`por_que_no_se_liga_sola`, ADR 0035); si no, queda por ligar con su
 razón (completa a mano; al script, sin cifras ni folios), y la sustituida sigue contando mientras la
 nueva siga por ligar. Si la sustituida no está ligada, la nueva queda por ligar como cualquiera, y
@@ -638,9 +639,11 @@ def _liga_sola(factura: Comprobante) -> tuple[Pedido | None, str]:
     emisor o de otra empresa; no consume del pedido más que lo que consumen las que sustituye,
     aunque el SAT ya las cancelara, menos lo que hoy restan los egresos que con ella dejarían de
     restar (`_lo_que_dejaria_de_restar`), más `cuadre.UN_PESO`: ligada sola, lo facturado del
-    pedido no sube; y a mano se ligaría a ese pedido (`_por_que_no_se_liga_a`). Si varias
-    razones aplican, el motivo es la primera en el orden de la cadena de abajo. (None, "") si no
-    está por ligar, si ya está sustituida o si no dice sustituir a ninguna ligada."""
+    pedido no sube; a mano se ligaría a ese pedido (`_por_que_no_se_liga_a`); y con ella ligada,
+    al pedido no le quedaría facturado de más esperando autorización (`_si_con_ella_esperaria`).
+    Si varias razones aplican, el motivo es la primera en el orden de la cadena de abajo.
+    (None, "") si no está por ligar, si ya está sustituida o si no dice sustituir a ninguna
+    ligada."""
     (factura,) = cuadre.con_sustituta([factura])
     if factura.situacion != SituacionDeLaFactura.POR_LIGAR or factura.sustituida:
         return None, ""
@@ -650,9 +653,10 @@ def _liga_sola(factura: Comprobante) -> tuple[Pedido | None, str]:
         return None, ""
     pedidos_de_las_propias = {f.pedido for f in propias}
     pedido = next(iter(pedidos_de_las_propias)) if len(pedidos_de_las_propias) == 1 else None
+    con_ella = cuadre.como_quedaria(pedido, mas=[factura]) if pedido is not None else None
     lo_que_sustituye = sum((f.consume_del_pedido for f in propias), cuadre.CERO)
-    if pedido is not None:
-        lo_que_sustituye -= _lo_que_dejaria_de_restar(pedido, factura)
+    if con_ella is not None:
+        lo_que_sustituye -= _lo_que_dejaria_de_restar(con_ella)
     motivo = ""
     if propias and factura.consume_del_pedido > lo_que_sustituye + cuadre.UN_PESO:
         motivo = (
@@ -675,16 +679,32 @@ def _liga_sola(factura: Comprobante) -> tuple[Pedido | None, str]:
     elif any(f.sustituida for f in propias):
         motivo = "Lo que sustituye ya lo sustituye otra factura ligada."
     else:
-        motivo = _por_que_no_se_liga_a(factura, pedido)
+        motivo = _por_que_no_se_liga_a(factura, pedido) or _si_con_ella_esperaria(pedido, con_ella)
     return (None, motivo) if motivo else (pedido, "")
 
 
-def _lo_que_dejaria_de_restar(pedido: Pedido, factura: Comprobante) -> Decimal:
-    """Lo que restan hoy de `pedido` los egresos que dejarían de restar si `factura` se le
-    ligara (`cuadre.como_quedaria`): los que solo acreditan lo que ella sustituye. Lo que
-    sustituye vale eso menos: sin descontarlo, ligarla sola subiría lo facturado del pedido."""
-    quedaria = cuadre.como_quedaria(pedido, mas=[factura])
-    return sum((-e.importe for e in quedaria.dejan_de_restar), cuadre.CERO)
+def _lo_que_dejaria_de_restar(con_ella: cuadre.ComoQuedaria) -> Decimal:
+    """Lo que restan hoy del pedido los egresos que dejarían de restar si la factura se le
+    ligara (`con_ella`, de `cuadre.como_quedaria`): los que solo acreditan lo que ella
+    sustituye. Lo que sustituye vale eso menos: sin descontarlo, ligarla sola subiría lo facturado
+    del pedido."""
+    return sum((-e.importe for e in con_ella.dejan_de_restar), cuadre.CERO)
+
+
+# Por qué no se liga sola la sustituta con la que el pedido tendría facturado de más esperando
+# autorización (`compras.facturado_de_mas`).
+CON_ELLA_ESPERARIA = "Con ella, lo facturado de más del pedido esperaría autorización."
+
+
+def _si_con_ella_esperaria(pedido: Pedido, con_ella: cuadre.ComoQuedaria) -> str:
+    """`CON_ELLA_ESPERARIA` si, con la factura ligada (`con_ella`, de `cuadre.como_quedaria`),
+    `pedido` tendría facturado de más esperando autorización (`por_pagar.de_supuestos`); "" si
+    no. Ligada sola no la ligaría nadie: quien ligó lo que sustituye, al desligarlo, ya no sería
+    autor y autorizaría lo que causó. La sustituta no hereda lo que se le autorizó a la que
+    sustituye, así que con ella vuelve a esperar. Queda por ligar: quien la ligue a mano no lo
+    autoriza."""
+    (lectura,) = por_pagar.de_supuestos(pedido, {"con_ella": con_ella.que_cuentan}).values()
+    return CON_ELLA_ESPERARIA if lectura.en_espera else ""
 
 
 def _moneda(moneda: str) -> str:
