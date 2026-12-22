@@ -998,7 +998,10 @@ mayúsculas, y su % sobre el importe sin IVA; «Otra retención» agrega una fil
 anticipos (monto sin IVA y fecha) y, si ya iba antes de la app, sus saldos a la fecha de alta
 (importe ya estimado, saldo del anticipo por amortizar y lo retenido de cada retención); con
 ellos, los anticipos con fecha hasta el alta se dan por pagados y Pagos no los cobra, como dice la
-ayuda del alta. Folio `C-n` por obra. Dominio en `subcontratos.contratos`.
+ayuda del alta. Si hay saldo del anticipo por amortizar y ningún anticipo con fecha hasta el alta,
+el contrato y sus estimaciones sin autorizar avisan que falta el anticipo original: el % que se
+amortiza sale de los anticipos capturados. Folio `C-n` por obra. Dominio en
+`subcontratos.contratos`.
 
 - **Alcance por posición**: cada renglón es una posición de cualquier presupuesto de la obra
   (`vigente.Posicion`: la partida de la rama modelo con sus réplicas; en urbanización, la
@@ -1136,7 +1139,9 @@ el del contrato.
   le debe»; un pago de ellos ya registrado queda a favor. La regla es la de la carátula
   (`caratula.ANTICIPOS_QUE_CUENTAN`) y la leen también Pagos, «Lo por pagar» y el tope del
   pago. No se paga de más, ni una estimación que no está autorizada, ni un contrato que
-  no lo está. La carátula amortiza desde el anticipo capturado, pagado o no.
+  no lo está. La carátula amortiza desde el anticipo capturado, pagado o no. El documento ya
+  pagado no ofrece «Pagar» ni su estimación, «Registrar pago»; si el contrato ya no debe nada, una
+  nota toma el lugar del registro.
 - Ven los pagos de un contrato quienes tienen «Ver pagos», «Registrar pagos» o «Ver contratos con
   contratistas»; los montos, solo con «Ver costos». Así control de obra y residente los siguen
   viendo desde el contrato, aunque ya no tengan Pagos. La liga a **Pagos** (con la obra elegida)

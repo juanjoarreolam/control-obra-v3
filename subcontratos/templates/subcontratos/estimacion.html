@@ -12,9 +12,9 @@
         <li><span aria-current="page">{{ estimacion.folio }}</span></li>
       </ol>
     </nav>
-    {% if registra %}
+    {% if para_registrar %}
       <div class="cabecera__acciones">
-        <a class="boton boton--secundario" href="{% url 'subcontratos:pagos' contrato.pk %}">Registrar pago</a>
+        <a class="boton boton--secundario" href="{{ para_registrar }}">Registrar pago</a>
       </div>
     {% endif %}
   </header>
@@ -31,6 +31,8 @@
       <span class="titulo__total">${{ estimacion.liquido|floatformat:"2g" }} líquido a pagar</span>
     </p>
   </div>
+
+  {% include "subcontratos/_falta_el_anticipo_original.html" %}
 
   {% if autoriza %}
     <section class="espera sin-imprimir" aria-labelledby="autorizacion" data-autorizacion>
