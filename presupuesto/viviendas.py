@@ -26,7 +26,8 @@ de la ficha del lote), no este módulo. Toda escritura bloquea el presupuesto.
 - `al_publicar(presupuesto, lotes, que_vuelven) -> [Lote]`: la réplica en los lotes nuevos de una
   versión y en los que vuelve sin excepciones; devuelve los que vuelven con ellas.
 - `al_cambiar_los_niveles(presupuesto, antes, quedan) -> str`: el aviso de cuántas viviendas dejan
-  de contar al guardar otras etiquetas en Partidas de control; vacío si la cuenta no cambia.
+  de contar al guardar otras etiquetas en Partidas de control, o al quitar, juntar, elegir de una
+  vez o cambiar de conceptos sus partidas; vacío si la cuenta no cambia.
 
 Lo que no se puede hacer sale como `ViviendasRechazadas`, con el mensaje para el usuario.
 """
@@ -298,17 +299,18 @@ def al_publicar(
 def al_cambiar_los_niveles(
     presupuesto: Presupuesto, antes: list[str], quedan: Collection[str]
 ) -> str:
-    """El aviso para quien, al guardar en Partidas de control, cambió los niveles del prototipo (las
-    etiquetas de sus partidas): cuántas viviendas de sus lotes vigentes dejan de contar y por qué, o
-    que cada lote cuenta ya como una. Con los primeros niveles, dice que falta decir cuántas hay
-    solo si a alguno le faltan en el prototipo: uno que vuelve conserva las suyas. `antes` y
-    `quedan`: sus niveles antes y después (`vigente.etiquetas`). Vacío si la cuenta
-    (`vigente.cuantas_viviendas`) no cambia o solo sube por un nivel que vuelve, y sin lotes. No lee
-    las partidas, y sin cambio de niveles no consulta nada."""
+    """El aviso para quien, en Partidas de control, cambió los niveles del prototipo (las etiquetas
+    de sus partidas), al guardarlas o al crear o quitar partidas: cuántas viviendas de sus lotes
+    vigentes dejan de contar y por qué, o que cada lote cuenta ya como una. Con los primeros
+    niveles, dice que falta decir cuántas hay solo si a alguno le faltan en el prototipo: uno que
+    vuelve conserva las suyas. `antes` y `quedan`: sus niveles antes y después
+    (`vigente.etiquetas`). Vacío si la cuenta (`vigente.cuantas_viviendas`) no cambia o solo sube
+    por un nivel que vuelve, y sin lotes. No lee las partidas, y sin cambio de niveles no consulta
+    nada."""
     if presupuesto.nivel_de_lotificacion is None or set(antes) == set(quedan):
         return ""
     lotes = vigente.lotes(presupuesto)
-    # Las capturadas en cada nivel, cuenten o no: guardar etiquetas no las toca.
+    # Las capturadas en cada nivel, cuenten o no: cambiar las partidas no las toca.
     de_cada_nivel = Counter(
         ViviendaDelLote.objects.filter(lote__in=lotes).values_list("etiqueta", flat=True)
     )

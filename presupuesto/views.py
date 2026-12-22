@@ -7,6 +7,7 @@ son los costos de los conflictos de clave al publicar (`_conflictos`).
 """
 
 import datetime
+from functools import wraps
 
 from django.contrib import messages
 from django.db import transaction
@@ -474,6 +475,30 @@ def _de_una_vez(rama: partidas.Rama, cuantos_lotes: int) -> dict | None:
     return {"boton": boton + replicas, "confirmacion": crea + replicas + "."}
 
 
+def _avisa_las_viviendas(operacion):
+    """La operación de Partidas de control que crea o quita partidas y con eso puede cambiar los
+    niveles del prototipo, con el mismo aviso que «Guardar» (`_guardar_partidas`) después de sus
+    mensajes: cuántas viviendas dejan de contar. Los niveles de antes y de después se leen aquí para
+    todas, en la misma transacción y con el presupuesto ya bloqueado. Una operación rechazada no
+    los cambia, así que no avisa."""
+
+    @wraps(operacion)
+    def con_su_aviso(request, elegido: Presupuesto, *args) -> None:
+        with transaction.atomic():
+            lectura = partidas.lectura_para_guardar(elegido)
+            niveles = vigente.etiquetas(lectura.presupuesto, lectura.la_rama)
+            operacion(request, elegido, *args)
+            quedan = vigente.etiquetas(lectura.presupuesto)
+            de_las_viviendas = viviendas.al_cambiar_los_niveles(
+                lectura.presupuesto, niveles, quedan
+            )
+        if de_las_viviendas:
+            messages.warning(request, de_las_viviendas)
+
+    return con_su_aviso
+
+
+@_avisa_las_viviendas
 def _elegir_los_conceptos_sin_partida(request, elegido: Presupuesto, lote: Lote | None) -> None:
     try:
         eleccion = partidas.elegir_los_conceptos_sin_partida(request.user, elegido, lote)
@@ -490,6 +515,7 @@ def _elegir_los_conceptos_sin_partida(request, elegido: Presupuesto, lote: Lote 
     _avisar_sin_casar(request, eleccion.sin_casar)
 
 
+@_avisa_las_viviendas
 def _juntar(request, elegido: Presupuesto) -> None:
     """Los conceptos marcados (`renglon`, en el orden de la rama) del agrupador cuya ventana de
     juntar se envió (`juntar`) en una partida de varios conceptos, con lo que se escribió en
@@ -517,6 +543,7 @@ def _juntar(request, elegido: Presupuesto) -> None:
     _avisar_lo_que_no_se_replico(request, eleccion)
 
 
+@_avisa_las_viviendas
 def _cambiar_conceptos(request, elegido: Presupuesto) -> None:
     """Los conceptos de una partida de varios conceptos (`cambiar_conceptos`, su pk): los que
     quedaron marcados en su renglón (`conceptos-partida-<pk>`), suyos o de su agrupador."""
@@ -562,6 +589,7 @@ def _marcados(request, elegido: Presupuesto, campo: str) -> list[Renglon]:
     return [por_pk[i] for i in dict.fromkeys(ids) if i in por_pk]
 
 
+@_avisa_las_viviendas
 def _quitar_partida(request, elegido: Presupuesto) -> None:
     partida = get_object_or_404(
         PartidaDeControl, presupuesto=elegido, pk=enviados.entero(request.POST.get("quitar"))
