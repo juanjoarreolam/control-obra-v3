@@ -234,8 +234,8 @@ class Renglon(_DeUnPedidoOUnContrato):
         """Dónde se registra su pago, con su documento ya elegido y lo suyo propuesto: la de un
         pedido, en «Registrar pago» de su empresa y su proveedor con su factura, o su lo por
         facturar, marcado (`registrar_pago.direccion`; el que hoy no se puede pagar se ve ahí, sin
-        casilla); la de un contrato, en su página de pagos
-        con la estimación o el anticipo elegido."""
+        casilla); la de un contrato, en su página de pagos con la estimación o el anticipo
+        elegido."""
         if self.pedido:
             return registrar_pago.direccion(
                 self.pedido.empresa, self.pedido.proveedor, self.factura or self.pedido

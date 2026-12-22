@@ -630,12 +630,13 @@ facturar a su pedido) y el de cada pedido (su saldo menos lo que espera). Sin va
   la página de pagos dice, bajo él, cuánto se puede pagar ya y cuánto espera autorización. Lo que se
   puede pagar ya son los dos topes de un pago (el de cada factura y el del pedido) y lo que se
   propone: en «Registrar pago», la factura de la que hoy no se puede pagar nada sale sin casilla ni
-  monto y dice por qué, y en **Pagos** la nota va solo en las detenidas. El pedido lleva la sección «Facturado de más por autorizar» con las facturas que esperan
-  (los montos, solo a quien ve costos) y el botón «Autorizar lo facturado de más» a quien puede;
-  sale también en sus pendientes, y al ligar lo que deja algo en espera les llega un aviso sin
-  montos. Al autorizar, cada factura guarda su parte de más de ese momento y qué facturas
-  contaban: lo que llegue después vuelve a esperar, y si una de esas facturas se desliga, se cancela,
-  se sustituye o el SAT no la encuentra, todo lo que quede de más vuelve a esperar. No hay rechazo: la salida es desligar la factura.
+  monto y dice por qué, y en **Pagos** la nota va solo en las detenidas. El pedido lleva la sección
+  «Facturado de más por autorizar» con las facturas que esperan (los montos, solo a quien ve costos)
+  y el botón «Autorizar lo facturado de más» a quien puede; sale también en sus pendientes, y al
+  ligar lo que deja algo en espera les llega un aviso sin montos. Al autorizar, cada factura guarda
+  su parte de más de ese momento y qué facturas contaban: lo que llegue después vuelve a esperar, y
+  si una de esas facturas se desliga, se cancela, se sustituye o el SAT no la encuentra, todo lo que
+  quede de más vuelve a esperar. No hay rechazo: la salida es desligar la factura.
 - Los pagos de un pedido los ven quienes tienen «Ver pagos» o «Registrar pagos» en la obra; los
   montos, solo quien puede ver costos. Su miga vuelve a **Pagos** con la obra elegida, solo a quien
   abre Pagos ahí: `compras` no conoce esa app, así que la vista le pide la liga a
