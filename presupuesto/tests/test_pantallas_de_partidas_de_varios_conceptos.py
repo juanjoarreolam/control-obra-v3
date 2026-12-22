@@ -289,6 +289,43 @@ def test_cambiar_sus_conceptos_avisa_tambien_junto_al_lote_que_pierde_su_replica
     ]
 
 
+@pytest.mark.parametrize("falta_en_el_3", [False, True], ids=["solo el retirado", "y uno vigente"])
+def test_cambiar_sus_conceptos_no_manda_a_elegir_en_un_lote_retirado(client, falta_en_el_3):
+    # En el Edificio 3, si `falta_en_el_3`, de las contraligas solo está la CT-0 de 25x40.
+    faltan = [concepto_de_la_cimentacion(3, c) for c in CONTRALIGAS[1:]] if falta_en_el_3 else []
+    obra = crear_obra()
+    presupuesto = prototipo_de_cimentacion_y_losas(obra, edificios=4, sin_conceptos=faltan)
+    client.force_login(_control_de(presupuesto))
+    agrupador = _pk(presupuesto, cimentacion(1))
+    ct0_25x40, ct0_25x35, _, ct3 = _contraligas(presupuesto)
+    _juntar_en(client, presupuesto, agrupador, [ct0_25x40, ct0_25x35], "CT")
+    publicar_sintetico(obra, con_cimentacion_y_losas(4, sin_edificios=(4,), sin_conceptos=faltan))
+    modelo = PartidaDeControl.objects.get(agrupador_id=agrupador, modelo=None)
+    del_retirado = PartidaDeControl.objects.filter(agrupador__opus_id=cimentacion(4))
+    assert del_retirado.exists()  # control: el Edificio 4 tenía su réplica
+
+    respuesta = client.post(
+        _url(presupuesto),
+        {"cambiar_conceptos": modelo.pk, f"conceptos-partida-{modelo.pk}": [ct0_25x35, ct3]},
+        follow=True,
+    )
+
+    nombre = "CIMENTACION EDIFICIO › CT"
+    replicas = "1 réplica" if falta_en_el_3 else "2 réplicas"
+    assert _mensajes(respuesta) == [
+        f"«{nombre}» queda con 2 conceptos y {replicas} en los demás lotes.",
+        *(
+            [
+                f"No casó: «{nombre}» en «Entrega de Edificio 3». Lo que haga falta se elige a mano"
+                " en ese lote."
+            ]
+            if falta_en_el_3
+            else []
+        ),
+    ]
+    assert not del_retirado.exists()
+
+
 def test_con_mas_de_cinco_conceptos_que_ya_son_de_otra_partida_el_aviso_los_cuenta(client):
     presupuesto = prototipo_de_cimentacion_y_losas(crear_obra(), edificios=3)
     control = _control_de(presupuesto)

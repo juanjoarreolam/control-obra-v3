@@ -47,9 +47,9 @@
       </div>
 
       <div class="desplegables">
-        <details class="desplegable">
-          <summary>{{ pendientes|length }} pendiente{{ pendientes|length|pluralize }} en esta versión</summary>
-          <p class="tenue">Renglones que no venían en la versión anterior; control de obra los revisa.</p>
+        <details class="desplegable" data-renglones-nuevos>
+          <summary>{{ pendientes|length }} rengl{{ pendientes|length|pluralize:"ón,ones" }} nuevo{{ pendientes|length|pluralize }} en esta versión</summary>
+          <p class="tenue">Renglones que no venían en la versión anterior.</p>
           {% if pendientes %}
             <div class="tabla tabla--ligada tabla--lista">
               <table>
@@ -158,7 +158,7 @@
               <td class="celda--titulo">{{ paso.version.origen.respaldo }}{% if paso.version.cambio_de_archivo %} <span class="tenue">· otro archivo de Opus</span>{% endif %}</td>
               <td class="celda--oculta">{{ paso.version.publicada_por }}</td>
               <td class="celda--fecha"><time datetime="{{ paso.version.publicada_en|date:'Y-m-d' }}">{{ paso.version.publicada_en|date:"j M Y, H:i" }}</time></td>
-              <td class="numero celda--monto presupuesto__cambios">{{ paso.pendientes }} pendiente{{ paso.pendientes|pluralize }} · {{ paso.retirados }} retirado{{ paso.retirados|pluralize }}</td>
+              <td class="numero celda--monto presupuesto__cambios">{{ paso.pendientes }} nuevo{{ paso.pendientes|pluralize }} · {{ paso.retirados }} retirado{{ paso.retirados|pluralize }}</td>
             </tr>
           {% endfor %}
         </tbody>

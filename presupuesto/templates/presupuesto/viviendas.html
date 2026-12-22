@@ -19,7 +19,7 @@
   </div>
 
   {% if prototipo.horizontal %}
-    <p class="texto-corrido">Vivienda horizontal: el prototipo no tiene niveles, así que cada lote es una vivienda. Su orientación se captura en la ficha de cada lote.</p>
+    <p class="texto-corrido" data-sin-niveles>{% if prototipo.sin_partidas %}El prototipo aún no tiene partidas de control: por ahora cada lote cuenta como una vivienda.{% else %}Vivienda horizontal: el prototipo no tiene niveles, así que cada lote es una vivienda.{% endif %} Su orientación se captura en la ficha de cada lote.</p>
   {% endif %}
 
   <div class="hoja hoja--suelta">

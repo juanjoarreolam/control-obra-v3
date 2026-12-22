@@ -290,5 +290,6 @@ def test_con_los_avisos_a_la_vista_publicar_funciona(
     nuevo = Presupuesto.objects.filter(obra=obra).latest("pk")
     assert nuevo.nivel_de_lotificacion == nivel
     (exito,) = [m for m in mensajes(publicada) if "publicada" in m]
-    assert exito.startswith(f"Versión 1 de {nuevo.nombre} publicada: ")
-    assert exito.endswith(f" Publicado como presupuesto de {tipo.lower()}.")
+    assert exito == (
+        f"Versión 1 de {nuevo.nombre} publicada. Publicado como presupuesto de {tipo.lower()}."
+    )
