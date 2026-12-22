@@ -230,7 +230,8 @@ _DIEZ_DECIMALES = Decimal("1E-10")
 # (las cantidades van a diez decimales).
 _UMBRAL = Decimal("1E-9")
 # Lo escrito en una unidad de compra que difiere de la existencia en menos, en esa unidad y en la
-# de Opus, se lleva toda la existencia (`lo_que_sale`): medio cuarto decimal.
+# de Opus, se lleva toda la existencia (`lo_que_sale`): medio cuarto decimal. Es también lo más que
+# lo cargado a una partida pasa de su explosión sin quedar «fuera de explosión» (`almacen.salidas`).
 TOPE_DEL_RESTO = Decimal("0.00005")
 # Dígitos para multiplicar o dividir sin redondear antes de tiempo: 24 por cada número.
 _PRECISION = 60

@@ -17,7 +17,7 @@ from django.test.utils import CaptureQueriesContext
 
 from almacen import libro, salidas, unidades
 from almacen.models import Movimiento
-from almacen.tests.test_salidas import _varilla, obra_con_almacen
+from almacen.tests.test_salidas import _varilla, directo_al_frente, obra_con_almacen
 from almacen.unidades import Cantidad
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from presupuesto import partidas
@@ -143,6 +143,39 @@ def test_fuera_de_explosion_cuenta_lo_cargado_antes_del_envio(g, almacenista, a_
 
     assert envio[g.muros(2)].fuera_de_explosion is fuera
     assert envio[g.muros(1)].fuera_de_explosion is False
+
+
+@pytest.mark.parametrize(
+    ("a_cimentacion", "a_muros"),
+    [("61.20204", "4.0001"), ("61.20209", "4.0000500001")],
+    ids=["justa-y-0.0001-de-mas", "0.00005-y-0.0000500001-de-mas"],
+)
+def test_cada_partida_del_envio_se_mide_contra_su_explosion(g, almacenista, a_cimentacion, a_muros):
+    """Cimentación explota 61.20204 bulto y Muros, 4: solo se marca la que se pasa por más de
+    0.00005 bulto."""
+    cemento = _cemento(g, almacenista)
+
+    envio = _envio(g, almacenista, cemento, {g.cimentacion(1): a_cimentacion, g.muros(1): a_muros})
+
+    assert envio[g.cimentacion(1)].fuera_de_explosion is False
+    assert envio[g.muros(1)].fuera_de_explosion is True
+
+
+def test_en_el_envio_lo_que_llego_directo_al_frente_en_piezas_tampoco_cuenta_su_resto(
+    g, almacenista
+):
+    """48 PZA de «1 bulto = 24 PZA» (2.0000000016 bulto) directo al frente de Muros de los Edificios
+    1 y 2, que explotan 4 bulto: el envío completa los del 1 con 2 y, control, rebasa los del 2 con
+    2.0001."""
+    cemento = _cemento(g, almacenista)
+    pza = unidades.definir(almacenista, cemento, "PZA", D("0.0416666667"))
+    for edificio in (1, 2):
+        directo_al_frente(g, cemento, g.muros(edificio), "48", pza)
+
+    envio = _envio(g, almacenista, cemento, {g.muros(1): "2", g.muros(2): "2.0001"})
+
+    assert envio[g.muros(1)].fuera_de_explosion is False
+    assert envio[g.muros(2)].fuera_de_explosion is True
 
 
 # Todo o nada
