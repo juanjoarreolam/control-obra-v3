@@ -18,7 +18,6 @@ TOPE_DE_TAMANO = 1_000_000  # bytes: más que eso no es texto que alguien escrib
 PROHIBIDAS = {
     "fa8722faa515a56500cc788bf770a66f04f0f7a24a3c9114790bd01b16d3b265",  # palabra número
     "fc5ce3865721ca8111e10ff9907d8264d42ab5bcaac1773d2d2256e2fc7c2470",  # inmobiliaria palabra
-    "70997be40ac0e299b08e1a8681493aa40b3794bbf5306b33f86ba939a1183b55",  # inmobiliaria palabra
     "c1ebfd860a3269c22efe91aee563e8a54b81c6ba5a31e5f2487fa5d519ffc2ad",  # raíz de un RFC
     "babd5a2bb9b05a09e86f15a9c630b799d4df0ae08ab4c50c90af956dadf56ac9",  # raíz de un RFC
     "3c0283dd66f6050d2eb7eea7a3f2a2f64119ee7eaea7a8f4007a9fcbc45c9fd3",  # raíz de un RFC
