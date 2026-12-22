@@ -20,6 +20,8 @@
                                               # o cerrado
     sku_corregible(pedido) -> bool            # por autorizar, emitido o cerrado
     bloquear(pedido)                          # su candado; lo toma quien opera el pedido
+    bloquear_varios(pks) -> [Pedido]          # los de varios, por pk, releídos: registrar un
+                                              # pago que toca varios pedidos
     pdf(pedido) -> bytes                      # con folio; si se canceló, lo dice; sin
                                               # sus imágenes, PedidoRechazado
     correo(pedido) -> EmailMessage | None     # al proveedor con el PDF, sin mandarlo

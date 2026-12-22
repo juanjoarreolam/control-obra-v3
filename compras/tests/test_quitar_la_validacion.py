@@ -9,6 +9,7 @@ segundo envío encuentra que ya no está validado y lo dice.
 Los datos son los de `compras.tests.validacion` (`escenario` y `con_comprobantes`).
 """
 
+import datetime
 import re
 
 import pytest
@@ -41,6 +42,7 @@ from cuentas import historial
 from cuentas.models import Cambio
 from obras.tests.utiles import crear_administrador, nombrar
 from tests.elementos import elemento, elementos, mensajes, texto
+from tests.pagos_por_factura import transferencia
 
 pytestmark = pytest.mark.django_db
 
@@ -475,6 +477,69 @@ def test_un_egreso_suyo_que_relaciona_una_ligada_de_otro_proveedor_no_frena_y_sa
         SituacionDeLaFactura.LIGADA,
         g.c.pedido_de_aceros,
     )
+
+
+# Ni a uno con pagos que nombran una de sus facturas, aunque ya no esté ligada: el pago se quedaría
+# sin la factura que nombra (spec #172).
+
+CON_UNA_PAGADA = (
+    "El proveedor «Cementos del Valle» tiene 1 factura con pagos que la nombran: no se le puede "
+    "quitar la validación."
+)
+
+
+def _pagar(g, *renglones):
+    return transferencia(g.ana, *renglones, fecha=datetime.date(2026, 12, 9))
+
+
+@pytest.mark.parametrize("como", ["ligada", "desligada", "no_es_de_pedido"])
+def test_con_pagos_que_nombran_una_factura_se_rechaza_y_no_cambia_nada(
+    client, g, archivos_en_memoria, como
+):
+    facturas.ligar(g.luis, g.c.a1, g.c.pedido_de_alfa)
+    _pagar(g, (g.c.a1, "700.00"))
+    if como != "ligada":
+        facturas.desligar(g.luis, g.c.a1, g.c.pedido_de_alfa)
+    if como == "no_es_de_pedido":
+        facturas.marcar(g.luis, g.c.a1)
+    claves = sorted(archivos_en_memoria.objetos)
+    antes = Cambio.objects.count()
+
+    respuesta = _quitar(client, g.ana, g.cementos)
+
+    assert respuesta.status_code == 302
+    assert mensajes(client.get(respuesta.url).text) == [CON_UNA_PAGADA]
+    assert _validado(g.cementos)
+    assert _suyos(g.cementos) == 4
+    assert sorted(archivos_en_memoria.objetos) == claves
+    assert Cambio.objects.count() == antes
+    # Control: a Aceros del Norte, sin pagos, sí se le quita.
+    _quitar(client, g.ana, g.aceros)
+    assert not _validado(g.aceros)
+    assert _suyos(g.aceros) == 0
+
+
+def test_con_pagos_que_nombran_dos_el_rechazo_dice_las_dos_y_no_cuenta_los_pagos(client, g):
+    _pagar(g, (g.c.a1, "700.00"), (g.c.a2, "300.00"))
+    _pagar(g, (g.c.a1, "50.00"))
+
+    respuesta = _quitar(client, g.ana, g.cementos)
+
+    assert mensajes(client.get(respuesta.url).text) == [
+        CON_UNA_PAGADA.replace(
+            "1 factura con pagos que la nombran", "2 facturas con pagos que las nombran"
+        )
+    ]
+    assert _validado(g.cementos)
+
+
+def test_un_pago_sin_factura_de_su_pedido_no_frena(client, g):
+    _pagar(g, (g.c.pedido_de_alfa, "500.00"))
+
+    _quitar(client, g.ana, g.cementos)
+
+    assert not _validado(g.cementos)
+    assert _suyos(g.cementos) == 0
 
 
 # Un segundo envío de «Quitar la validación» encuentra que ya no está validado y lo dice.

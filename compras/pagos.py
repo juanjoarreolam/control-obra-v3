@@ -37,16 +37,18 @@
                                          # registrar un pago (también la de un contrato)
 
 El saldo por pagar no se guarda: es lo por pagar del pedido (`compras.por_pagar`), lo que cobran
-sus facturas más lo por facturar, menos lo pagado, y es el tope de un pago (ADR 0029). Lo pagado
-de más queda a favor. Un pedido cancelado regresa todo y desliga sus facturas: ya no se debe, y lo
-pagado queda a favor. Sin validación de CFDI.
+sus facturas más lo por facturar, menos lo pagado. El tope de un pago es el de cada renglón: el
+saldo de su factura, o lo que le queda por facturar a su pedido (ADR 0029). Lo pagado de más queda a
+favor. Un pedido cancelado regresa todo y desliga sus facturas: ya no se debe, y lo pagado queda a
+favor. Sin validación de CFDI.
 
 El pago a un proveedor se guarda como una transferencia (`Transferencia`) con sus renglones
 (`RenglonDeTransferencia`), cada uno de una factura o de un pedido sin factura. Lo pagado de un
 pedido es lo de sus pagos sin factura más lo de los renglones que nombran a sus facturas ligadas
 (`compras.cuadre.pagos_de_varios`). `registrar` guarda una transferencia de un solo renglón sin
-factura de un pedido: la usan las siembras y las pruebas; en pantalla, todo pago se registra en
-«Registrar pago» (spec #172, ticket #178), y la página de pagos del pedido queda de consulta.
+factura de un pedido, con el tope de los pagos de antes, el saldo de todo el pedido: la usan las
+siembras y las pruebas; en pantalla, todo pago se registra en «Registrar pago» (spec #172, ticket
+#178), y la página de pagos del pedido queda de consulta.
 
 «Registrar pago», de General › Pagos (spec #172), registra una transferencia de una empresa a un
 proveedor con varios renglones, de facturas ligadas y de pedidos sin factura, de varias obras
@@ -70,7 +72,6 @@ from decimal import Decimal
 
 from django.db import transaction
 from django.db.models import Q, QuerySet, Sum
-from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from compras import cuadre, facturas, pedidos, por_pagar
@@ -326,14 +327,16 @@ def _tomar(renglones: list[tuple[Comprobante | Pedido, Decimal]]) -> list[_Tomad
     }
     tomados = []
     for documento, cuanto in renglones:
-        if isinstance(documento, Pedido):
-            tomados.append(_Tomado(documento, cuanto, None, pedidos_tomados[documento.pk]))
-            continue
-        factura = facturas_tomadas.get(documento.pk)
-        if factura is None:
+        de_un_pedido = isinstance(documento, Pedido)
+        tomado = (pedidos_tomados if de_un_pedido else facturas_tomadas).get(documento.pk)
+        if tomado is None:
             raise RenglonRechazado(
                 documento, f"{_al_inicio(_nombre(documento))} ya no está en la app."
             )
+        if de_un_pedido:
+            tomados.append(_Tomado(documento, cuanto, None, tomado))
+            continue
+        factura = tomado
         if factura.pedido_id is not None and factura.pedido_id not in pedidos_tomados:
             raise RenglonRechazado(
                 documento,
@@ -543,10 +546,7 @@ def de(pedido: Pedido) -> list[RenglonDeTransferencia]:
     ligadas (el de una factura va al pedido de su liga de hoy: la sigue al desligarla y volverla
     a ligar), por la fecha de su transferencia, cada uno con ella y con su factura."""
     return list(
-        RenglonDeTransferencia.objects.filter(
-            Q(pedido=pedido)
-            | Q(factura__pedido=pedido, factura__situacion=SituacionDeLaFactura.LIGADA)
-        )
+        cuadre.renglones_de([pedido.pk])
         .select_related("transferencia__registrado_por", "factura")
         .order_by("transferencia__fecha", "transferencia", "pk")
     )
@@ -564,8 +564,8 @@ def en_la_obra_de_su_pedido() -> QuerySet[RenglonDeTransferencia]:
     ligada hoy (la sigue al desligarla y volverla a ligar). Una factura por ligar no tiene
     pedido: el renglón que la nombra lleva las dos vacías y no cuenta en ninguna obra."""
     return RenglonDeTransferencia.objects.annotate(
-        obra_de_su_pedido=Coalesce("pedido__obra", "factura__pedido__obra"),
-        empresa_de_su_pedido=Coalesce("pedido__empresa", "factura__pedido__empresa"),
+        obra_de_su_pedido=cuadre.de_su_pedido_en_la_base("obra"),
+        empresa_de_su_pedido=cuadre.de_su_pedido_en_la_base("empresa"),
     )
 
 

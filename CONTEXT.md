@@ -377,6 +377,10 @@ _Avoid_: Fecha de vencimiento, fecha de pago (es la del pago registrado)
 Lo que contabilidad debe pagar: cada factura ligada a un pedido, por su saldo, con la fecha de vencimiento de su fecha más los días de crédito del pedido, congelados al crearse desde sus cotizaciones (de contado, su propia fecha); lo pedido aún sin factura, como por facturar, que no tiene fecha de vencimiento y nunca está vencido; cada estimación de subcontrato autorizada, que vence a los días de crédito de su contrato desde que se autoriza; y cada anticipo al contratista, que vence en su fecha. El pago que nombra una factura se aplica a esa factura, hasta su saldo (su total menos los egresos que la restan y lo ya pagado). El pago sin factura es del pedido, hasta lo que le queda por facturar, y cubre las facturas que el pedido tenga, de la más antigua a la más nueva; lo pagado de más en una factura queda a favor de su pedido y cubre igual las siguientes. El pago de una factura que deja de contar, cancelada o sustituida, pasa a ser pago sin factura de su pedido: así cubre a la que la sustituye en cuanto se liga. Los pagos registrados antes de que el pago nombrara facturas son pagos sin factura.
 _Avoid_: Cuentas por pagar (en pantalla), saldo (a secas)
 
+**Bolsa del pedido**:
+De lo pagado a un pedido, lo que no se queda en la factura que nombra: sus pagos sin factura, lo pagado de más en una factura y el pago de una factura ligada a él que dejó de contar, cancelada o sustituida. Cubre lo que quede de sus facturas, de la más antigua a la más nueva, y después lo por facturar; lo que sobra queda a favor del pedido. No se guarda: se lee con lo por pagar.
+_Avoid_: Bolsa (a secas: es la de la obra)
+
 **Pasivo**:
 Todo lo por pagar a una fecha, dividido en vencido y por vencer, con lo retenido a contratistas aparte.
 _Avoid_: Deuda, adeudo

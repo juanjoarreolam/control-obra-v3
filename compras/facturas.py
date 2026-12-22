@@ -1201,6 +1201,9 @@ class AlDesligar:
     # Lo de los pagos que nombran a la factura: se va con ella y, mientras esté por ligar, no
     # cuenta en ninguna obra.
     se_va: Decimal
+    # Cancelada o sustituida (`cuadre.ya_no_cuenta`): desligada, ya no se liga a ningún pedido, y
+    # lo que se va con ella no vuelve a contar.
+    ya_no_se_liga: bool
 
     @property
     def las_fechas(self) -> str:
@@ -1214,8 +1217,8 @@ def al_desligar(pedido: Pedido, ligadas: list[Comprobante]) -> dict[int, AlDesli
     nada: cómo quedaría el pedido sin ella (`cuadre.como_quedarian`, en un solo lote) y lo por
     pagar de lo que contaría entonces (`por_pagar.de_supuestos`), contra lo por pagar de hoy.
     Lo que nombra a la factura se va con ella (`se_va`): no queda en lo pagado del pedido. También
-    de las que ya no cuentan: su aviso no mueve más lo pagado que lo que se va con ella. Un número
-    fijo de consultas, sean cuantas sean."""
+    de las que ya no cuentan: su aviso no mueve más lo pagado que lo que se va con ella, que ya no
+    vuelve (`ya_no_se_liga`). Un número fijo de consultas, sean cuantas sean."""
     if not ligadas:
         return {}
     supuestos = {f.pk: cuadre.Supuesto(pedido, menos=[f]) for f in ligadas}
@@ -1242,6 +1245,7 @@ def al_desligar(pedido: Pedido, ligadas: list[Comprobante]) -> dict[int, AlDesli
             pagado=[LoPagado(d, hoy.get(_de_cual(d))) for d in despues[f.pk].documentos],
             a_favor=despues[f.pk].a_favor,
             se_va=nombran.get(f.pk, Decimal(0)),
+            ya_no_se_liga=cuadre.ya_no_cuenta(f),
         )
         for f in ligadas
     }

@@ -12,7 +12,7 @@ from django.urls import reverse
 from compras import facturas, pedidos
 from compras.tests.ligar_en_facturas import pestana_del_pedido
 from tests.elementos import elemento, elementos, texto
-from tests.pagos_por_factura import DatosComunes, transferencia
+from tests.pagos_por_factura import DatosComunes, en_el_sat, transferencia
 
 pytestmark = pytest.mark.django_db
 
@@ -92,13 +92,42 @@ def test_en_la_misma_pantalla_solo_el_aviso_de_la_que_nombra_el_pago_lo_dice(cli
     assert "$1,500.00, se va con ella" in texto(_aviso(client, c, c["PE-10"], c["F-102"]))
 
 
+@pytest.mark.parametrize("como", ["cancelada", "sustituida"])
+def test_el_aviso_de_desligar_una_que_ya_no_se_liga_no_promete_que_cuente_al_ligarla(
+    client, c, como
+):
+    _pagar(c, (c["F-102"], "4000.00"), (c["F-101"], "1500.00"))
+    _ya_no_se_liga(c, "F-102", como)
+
+    aviso = _aviso(client, c, c["PE-10"], c["F-102"])
+
+    assert texto(elemento(aviso, "[data-se-va]")) == (
+        "Lo pagado que nombra a F-102, $4,000.00, se va con ella y deja de contar: F-102 ya no se "
+        "liga a ningún pedido."
+    )
+    # Control: el de F-101, que sí se vuelve a ligar, dice lo de siempre.
+    assert texto(elemento(_aviso(client, c, c["PE-10"], c["F-101"]), "[data-se-va]")) == (
+        "Lo pagado que nombra a F-101, $1,500.00, se va con ella: mientras esté por ligar, no "
+        "cuenta en ninguna obra."
+    )
+
+
 # Criterio 2: la bandeja dice de una factura por ligar que ya tiene pagos.
 
 
-def _por_ligar(client, quien, c, **mas) -> str:
+def _ya_no_se_liga(c, folio: str, como: str) -> None:
+    """La factura `folio` deja de poder ligarse: el SAT la cancela, o F-102B la sustituye."""
+    if como == "cancelada":
+        en_el_sat(c[folio])
+    else:
+        c.otra_factura("102B", "4060.00", dia=8, sustituye=c[folio])
+
+
+def _por_ligar(client, quien, c, *, pestana="por_ligar", **mas) -> str:
+    """La bandeja de Encinal en su pestaña de por ligar, o en otra."""
     client.force_login(quien)
     respuesta = client.get(
-        reverse("compras:facturas"), {"empresa": c.encinal.pk, "pestana": "por_ligar", **mas}
+        reverse("compras:facturas"), {"empresa": c.encinal.pk, "pestana": pestana, **mas}
     )
     assert respuesta.status_code == 200
     return respuesta.text
@@ -142,6 +171,54 @@ def test_el_detalle_de_f102_dice_sus_pagos_y_el_de_f103_no(client, c, f102_desli
     assert "F-103" in texto(
         elemento(detalle, "#factura-elegida")
     )  # control: es el detalle de F-103
+    assert not elementos(detalle, "[data-con-pagos]")
+
+
+@pytest.mark.parametrize("como", ["cancelada", "sustituida"])
+def test_el_detalle_de_f102_que_ya_no_se_liga_no_promete_que_sus_pagos_se_van_al_ligarla(
+    client, c, f102_desligada, como
+):
+    _ya_no_se_liga(c, "F-102", como)
+
+    html = _por_ligar(client, c.tomas, c, factura=c["F-102"].pk)
+
+    detalle = elemento(html, "[data-detalle]")
+    # Control: es la que ya no se liga, y lo dice.
+    assert "ya no se liga a un pedido" in texto(elemento(detalle, f"[data-{como}]"))
+    assert texto(elemento(detalle, "[data-con-pagos]")) == (
+        "Con pagos de $4,000.00: no cuentan en ningún pedido."
+    )
+    assert "al ligarla" not in texto(detalle)
+    assert texto(elemento(_de_la_lista(html, "F-102"), "[data-con-pagos]")) == (
+        "Con pagos de $4,000.00"
+    )
+
+
+def test_marcada_no_es_de_pedido_f102_sigue_diciendo_que_tiene_pagos(client, c, f102_desligada):
+    facturas.marcar(c.tomas, c["F-102"])
+    facturas.marcar(c.tomas, f102_desligada)
+
+    html = _por_ligar(client, c.tomas, c, pestana="no_son_de_pedido", factura=c["F-102"].pk)
+
+    assert texto(elemento(_de_la_lista(html, "F-102"), "[data-con-pagos]")) == (
+        "Con pagos de $4,000.00"
+    )
+    assert texto(elemento(elemento(html, "[data-detalle]"), "[data-con-pagos]")) == (
+        "Con pagos de $4,000.00: no cuentan en ningún pedido."
+    )
+    # Control: F-103, marcada igual y sin pagos, no lo dice.
+    assert not elementos(_de_la_lista(html, "F-103"), "[data-con-pagos]")
+
+
+def test_ligada_f102_no_dice_en_la_bandeja_que_sus_pagos_se_van_al_ligarla(client, c):
+    _pagar(c, (c["F-102"], "4000.00"))
+
+    html = _por_ligar(client, c.tomas, c, pestana="ligadas", factura=c["F-102"].pk)
+
+    assert "$4,060.00" in texto(_de_la_lista(html, "F-102"))  # control: sale en la lista
+    assert not elementos(_de_la_lista(html, "F-102"), "[data-con-pagos]")
+    detalle = elemento(html, "[data-detalle]")
+    assert "PE-10" in texto(elemento(detalle, "[data-ligada]"))  # control: es su detalle
     assert not elementos(detalle, "[data-con-pagos]")
 
 

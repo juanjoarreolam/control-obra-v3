@@ -12,15 +12,22 @@ Bajío F-101 ($6,000.00) y F-102 ($4,000.00) de PE-10, F-201 ($3,000.00) de PE-1
 
 import datetime
 import re
-from html import unescape
 
 import pytest
 from django.urls import reverse
 
 from compras import facturas, pedidos
+from cuentas.acciones import Accion
+from cuentas.tests.montos import muestra_monto
+from obras.tests.utiles import asignar, con_rol, crear_usuario
 from pagos import registrar_pago
 from tests.elementos import elemento, elementos, texto
-from tests.pagos_por_factura import DatosComunes, en_el_sat, transferencia
+from tests.pagos_por_factura import (
+    DatosComunes,
+    documentos_en_registrar_pago,
+    en_el_sat,
+    transferencia,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -96,15 +103,12 @@ def _renglon(html: str, documento) -> str:
 
 
 def _marcado(html: str, documento) -> bool:
-    casilla = re.search(r'<input[^>]*name="documento"[^>]*>', _renglon(html, documento))[0]
-    return " checked" in casilla
+    return documentos_en_registrar_pago(html)[_clave(documento)][0]
 
 
 def _monto(html: str, documento) -> str:
     """Con qué valor llega el campo del monto del renglón de `documento`; vacío si no trae."""
-    campo = re.search(r'<input[^>]*name="monto-[^"]*"[^>]*>', _renglon(html, documento))[0]
-    hallado = re.search(r'value="([^"]*)"', campo)
-    return unescape(hallado[1]) if hallado else ""
+    return documentos_en_registrar_pago(html)[_clave(documento)][1]
 
 
 # Lista lo que se le debe a ese proveedor de esa empresa.
@@ -159,20 +163,22 @@ def test_en_la_de_encinal_y_aceros_del_norte_sale_f401_y_no_f101(client, c):
 # No lista lo que no se paga.
 
 
+@pytest.mark.parametrize("documento", ["F-201", "PE-11"], ids=["la-nombra", "sin-factura"])
 @pytest.mark.parametrize(
     ("pagado", "f201"),
     [("3000.00", None), ("2999.99", "$0.01")],
     ids=["pagada-completa", "le-falta-un-centavo"],
 )
-def test_f201_pagada_sale_solo_con_lo_que_le_falta(client, c, pagado, f201):
-    transferencia(c.rosa, (c["PE-11"], pagado), fecha=DIA_DE_PAGO)
+def test_f201_pagada_sale_solo_con_lo_que_le_falta(client, c, documento, pagado, f201):
+    """Con un pago que la nombra, o con uno sin factura de su pedido, que la cubre primero."""
+    transferencia(c.rosa, (c[documento], pagado), fecha=DIA_DE_PAGO)
 
     html = _abrir(client, c.rosa, c)
 
     saldos = {f[0]: f[5] for f in _facturas(html)}
     assert saldos.get("F-201") == f201
     assert saldos["F-101"] == "$6,000.00"  # control
-    # Lo que se le pagó de más a F-201 no baja lo por facturar de PE-11.
+    # Lo pagado cabe en F-201: no baja lo por facturar de PE-11.
     assert ("PE-11", "Bosque Sur", "$5,000.00") in _por_facturar(html)
 
 
@@ -343,6 +349,16 @@ def test_lo_que_la_direccion_no_nombra_bien_se_ignora(client, c):
     assert len(_folios(html)) == 7  # control: la pantalla sí se pintó
 
 
+def test_cada_monto_lleva_su_etiqueta_para_el_celular(client, c):
+    """Apilado, cada renglón pinta la etiqueta de sus celdas (`data-etiqueta`): la del monto dice
+    qué es la caja, también en lo por facturar."""
+    html = _abrir(client, c.rosa, c)
+
+    for folio in ("F-101", "PE-12"):
+        celda = elemento(_renglon(html, c[folio]), "[data-etiqueta=Monto]")
+        assert 'name="monto-' in celda, folio
+
+
 # Los montos solo a quien ve costos.
 
 
@@ -356,8 +372,8 @@ def test_beto_ve_f101_y_pe10_sin_saldos_ni_montos_propuestos(client, c):
     assert _marcado(html, c["F-101"])
     assert _monto(html, c["F-101"]) == ""
     assert _monto(html, pe10) == ""
-    assert "$" not in elemento(html, "[data-facturas]")
-    assert "$" not in elemento(html, "[data-por-facturar]")
+    for monto in ("6000.00", "4000.00", "3000.00", "9940.00"):
+        assert not muestra_monto(html, monto), monto
     assert "data-propuesto" not in html
 
 
@@ -377,6 +393,42 @@ def test_lupe_si_ve_los_saldos_y_los_montos_propuestos_de_f101_y_pe10(client, c)
     assert _por_facturar(html) == [("PE-10", "Torre Arce", "$9,940.00")]
     assert _monto(html, c["F-101"]) == "6000.00"
     assert _monto(html, pe10) == "9940.00"
+    # Control del de Beto: esos cuatro montos sí están en la página.
+    for monto in ("6000.00", "4000.00", "3000.00", "9940.00"):
+        assert muestra_monto(html, monto), monto
+
+
+def test_nora_ve_los_saldos_solo_en_la_obra_donde_ve_costos(client, c):
+    """Nora registra pagos en las dos obras y ve costos solo en Torre Arce: de Bosque Sur ve
+    F-201, PE-11 y PE-12 sin su saldo ni monto propuesto, aunque lleguen marcados."""
+    nora = crear_usuario("nora")
+    asignar(nora, "contabilidad", c.torre_arce)
+    con_rol(c.admin, nora, c.bosque_sur, Accion.VER_PAGOS, Accion.REGISTRAR_PAGOS)
+    marcados = [c["F-101"], c["F-201"], c["PE-10"], c["PE-12"]]
+
+    html = _abrir(client, nora, c, *(_clave(d) for d in marcados))
+
+    assert {f[0]: f[5] for f in _facturas(html)} == {
+        "F-101": "$6,000.00",
+        "F-102": "$4,000.00",
+        "F-201": "",
+        "F-501": "$3,000.00",
+    }
+    assert {p[0]: p[2] for p in _por_facturar(html)} == {
+        "PE-10": "$9,940.00",
+        "PE-11": "",
+        "PE-12": "",
+    }
+    assert [(_marcado(html, d), _monto(html, d)) for d in marcados] == [
+        (True, "6000.00"),
+        (True, ""),
+        (True, "9940.00"),
+        (True, ""),
+    ]
+    assert "data-propuesto" not in _renglon(html, c["F-201"])
+    assert "data-propuesto" in _renglon(html, c["F-101"])  # control
+    for monto in ("5000.00", "2500.00"):  # lo por facturar de PE-11 y el de PE-12
+        assert not muestra_monto(html, monto), monto
 
 
 # Marca «Pagos» en el menú y lleva sus migas.

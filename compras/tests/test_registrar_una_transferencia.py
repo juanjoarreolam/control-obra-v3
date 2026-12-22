@@ -13,6 +13,7 @@ Los datos comunes y lo que dan están en `tests.pagos_por_factura`. El reloj se 
 2026 a mediodía: «hoy» es ese día.
 """
 
+import copy
 import datetime
 import uuid
 from decimal import Decimal as D
@@ -21,11 +22,11 @@ import pytest
 from django.db import transaction
 
 from compras import facturas, pagos, pedidos, por_pagar
-from compras.models import RenglonDeTransferencia, Transferencia
+from compras.models import Comprobante, RenglonDeTransferencia, Transferencia
 from cuentas import doble_envio
 from cuentas.models import FormularioEnviado
 from tests.consultas import altas_de, anotar_consultas
-from tests.pagos_por_factura import DatosComunes, en_el_sat, transferencia
+from tests.pagos_por_factura import DatosComunes, en_el_sat, saldos_de, transferencia
 
 pytestmark = pytest.mark.django_db
 
@@ -69,17 +70,6 @@ def _cuantos() -> tuple[int, int]:
     return Transferencia.objects.count(), RenglonDeTransferencia.objects.count()
 
 
-def _saldos(pedido) -> dict[str, D]:
-    """El saldo de cada documento del pedido, por el folio de su factura («por facturar» el de
-    lo por facturar), y lo a favor."""
-    lectura = por_pagar.de(pedido)
-    saldos = {
-        d.factura.folio_mostrado if d.factura else "por facturar": d.saldo
-        for d in lectura.documentos
-    }
-    return {**saldos, "a favor": lectura.a_favor}
-
-
 def _renglones(hecha: Transferencia) -> list[tuple[str, D]]:
     """Cada renglón de la transferencia: el folio de su factura o de su pedido, y su monto."""
     return [
@@ -101,7 +91,7 @@ def test_rosa_paga_4000_a_f102_y_la_deja_en_cero_con_f101_en_6000(c):
         c.rosa,
     )
     assert _renglones(hecha) == [("F-102", D("4000.00"))]
-    saldos = _saldos(c["PE-10"])
+    saldos = saldos_de(c["PE-10"])
     assert (saldos["F-102"], saldos["F-101"]) == (D("0.00"), D("6000.00"))
 
 
@@ -131,7 +121,7 @@ def test_5500_a_f201_y_a_pe12_sin_factura_dejan_a_pe12_sin_nada_por_pagar_y_f201
     assert _renglones(hecha) == [("F-201", D("3000.00")), ("PE-12", D("2500.00"))]
     assert por_pagar.de(c["PE-12"]).saldo == D("0.00")
     assert pagos.pagado(c["PE-12"]) == D("2500.00")
-    assert _saldos(c["PE-11"])["F-201"] == D("0.00")
+    assert saldos_de(c["PE-11"])["F-201"] == D("0.00")
 
 
 # Los renglones suman el monto.
@@ -228,7 +218,7 @@ def test_tras_una_parcialidad_de_1500_a_f102_admite_2500_y_no_2500_01(c):
 
     assert porque == "El pago rebasa el saldo por pagar de la factura F-102: $2,500.00."
     _registrar(c, c.rosa, "2500.00", ("F-102", "2500.00"))
-    assert _saldos(c["PE-10"])["F-102"] == D("0.00")
+    assert saldos_de(c["PE-10"])["F-102"] == D("0.00")
 
 
 def test_con_un_pago_sin_factura_previo_de_7000_a_pe10_f102_admite_3000_y_no_3000_01(c):
@@ -238,7 +228,7 @@ def test_con_un_pago_sin_factura_previo_de_7000_a_pe10_f102_admite_3000_y_no_300
 
     assert porque == "El pago rebasa el saldo por pagar de la factura F-102: $3,000.00."
     _registrar(c, c.rosa, "3000.00", ("F-102", "3000.00"))
-    saldos = _saldos(c["PE-10"])
+    saldos = saldos_de(c["PE-10"])
     assert (saldos["F-101"], saldos["F-102"]) == (D("0.00"), D("0.00"))
 
 
@@ -284,6 +274,61 @@ def test_13000_01_con_f102_en_4000_01_no_deja_ningun_renglon_ni_la_transferencia
 
     assert porque == "El pago rebasa el saldo por pagar de la factura F-102: $4,000.00."
     assert pagos.pagado(c["PE-10"]) == pagos.pagado(c["PE-11"]) == D("0.00")
+
+
+# Con dos motivos a la vez, dice el que va primero en el orden de las validaciones.
+
+
+@pytest.mark.parametrize(
+    ("quien", "monto", "renglones", "datos", "porque"),
+    [
+        pytest.param(
+            "lupe",
+            "3000.00",
+            [("F-201", "3000.00")],
+            {"referencia": ""},
+            "Escribe la referencia del pago (transferencia, cheque…).",
+            id="lo-que-todo-pago-lleva-antes-que-el-permiso",
+        ),
+        pytest.param(
+            "lupe",
+            "4000.00",
+            [("F-301", "1000.00"), ("F-201", "3000.00")],
+            {},
+            "No puedes registrar pagos en Bosque Sur, la obra de la factura F-201.",
+            id="el-permiso-antes-que-ser-de-esa-empresa",
+        ),
+        pytest.param(
+            "rosa",
+            "3700.00",
+            [("F-501", "3000.00"), ("F-401", "700.00")],
+            {},
+            "La factura F-401 la emitió otro RFC (AMA0907223T8), no Materiales del Bajío.",
+            id="ser-de-ese-proveedor-antes-que-admitir-pagos",
+        ),
+        pytest.param(
+            "rosa",
+            "9000.01",
+            [("F-101", "6000.01"), ("F-501", "3000.00")],
+            {},
+            "La factura F-501 está cancelada en el SAT: ya no se paga.",
+            id="admitir-pagos-antes-que-los-topes",
+        ),
+        pytest.param(
+            "rosa",
+            "13000.00",
+            [("F-101", "6000.00"), ("F-102", "4000.01"), ("F-201", "3000.00")],
+            {},
+            "El pago rebasa el saldo por pagar de la factura F-102: $4,000.00.",
+            id="los-topes-antes-que-la-suma",
+        ),
+    ],
+)
+def test_con_dos_motivos_dice_el_primero_en_orden(c, quien, monto, renglones, datos, porque):
+    """F-501 está cancelada en el SAT: en los casos donde va, es uno de los dos motivos."""
+    en_el_sat(c["F-501"])
+
+    assert _rechazo(c, getattr(c, quien), monto, *renglones, **datos) == porque
 
 
 # Hace falta registrar pagos en la obra de cada pedido.
@@ -374,6 +419,33 @@ def test_f102_que_tomas_desligo_antes_del_envio_se_rechaza_diciendolo(c):
     assert porque == "La factura F-102 no está ligada a un pedido: solo se pagan las ligadas."
 
 
+def test_una_factura_que_salio_de_la_app_se_rechaza_diciendolo(c):
+    abierta = c.otra_factura("107", "500.00", dia=6)
+    Comprobante.objects.filter(pk=abierta.pk).delete()
+
+    porque = _rechazo(c, c.rosa, "4500.00", ("F-102", "4000.00"), ("F-107", "500.00"))
+
+    assert porque == "La factura F-107 ya no está en la app."
+
+
+def test_un_pedido_que_no_esta_en_la_app_se_rechaza_diciendolo(c):
+    """Ninguna operación borra un pedido: aquí, uno con un pk que no existe."""
+    c.pedidos["PE-99"] = copy.copy(c["PE-12"])
+    c.pedidos["PE-99"].pk = 999_999
+
+    porque = _rechazo(c, c.rosa, "2500.00", ("PE-99", "2500.00"))
+
+    assert porque == "Lo por facturar del pedido PE-12 ya no está en la app."
+
+
+def test_un_egreso_no_es_una_factura_y_se_rechaza_diciendolo(c):
+    c.facturas["E-88"] = c.egreso(88, "200.00", c["F-101"], dia=12)
+
+    porque = _rechazo(c, c.rosa, "4200.00", ("F-102", "4000.00"), ("E-88", "200.00"))
+
+    assert porque == (f"El comprobante {c['E-88'].folio_mostrado} no es una factura: no se paga.")
+
+
 def test_f102_cancelada_en_el_sat_se_rechaza_diciendolo(c):
     en_el_sat(c["F-102"])
 
@@ -411,7 +483,7 @@ def test_una_factura_ligada_en_dolares_se_rechaza(c):
 
 
 def test_una_factura_por_ligar_o_marcada_no_es_de_pedido_se_rechaza(c):
-    por_ligar = c.otra_factura("105", "500.00", dia=6)
+    c.otra_factura("105", "500.00", dia=6)
     marcada = c.otra_factura("106", "800.00", dia=6)
     facturas.marcar(c.tomas, marcada)
 
@@ -421,7 +493,6 @@ def test_una_factura_por_ligar_o_marcada_no_es_de_pedido_se_rechaza(c):
     assert _rechazo(c, c.rosa, "800.00", ("F-106", "800.00")) == (
         "La factura F-106 no está ligada a un pedido: solo se pagan las ligadas."
     )
-    assert por_ligar.pk != marcada.pk
 
 
 # El rechazo no le dice saldos a quien no ve costos.
@@ -490,15 +561,20 @@ def test_sin_token_registra_cada_vez_y_no_aparta_nada(c):
     assert not FormularioEnviado.objects.exists()
 
 
-def test_con_el_token_de_una_que_ya_entro_no_registra_otra(c):
+@pytest.mark.parametrize(
+    ("monto", "queda"), [("1000.00", D("3000.00")), ("4000.00", D("0.00"))], ids=["cabe", "no-cabe"]
+)
+def test_con_el_token_de_una_que_ya_entro_no_registra_otra(c, monto, queda):
+    """Aunque el segundo ya no quepa en el saldo de F-102: el token se aparta antes de leer los
+    topes, y su rechazo no le gana a «ya se había enviado»."""
     token = uuid.uuid4()
-    primera = _registrar(c, c.rosa, "1000.00", ("F-102", "1000.00"), token=token)
+    primera = _registrar(c, c.rosa, monto, ("F-102", monto), token=token)
 
     with pytest.raises(doble_envio.YaSeEnvio):
-        _registrar(c, c.rosa, "1000.00", ("F-102", "1000.00"), token=token)
+        _registrar(c, c.rosa, monto, ("F-102", monto), token=token)
 
     assert list(Transferencia.objects.all()) == [primera]
-    assert _saldos(c["PE-10"])["F-102"] == D("3000.00")
+    assert saldos_de(c["PE-10"])["F-102"] == queda
 
 
 def test_una_rechazada_no_gasta_su_token(c):

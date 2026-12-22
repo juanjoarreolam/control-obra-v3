@@ -18,11 +18,12 @@ from decimal import Decimal as D
 import pytest
 from django.urls import reverse
 
-from compras import facturas, pagos
+from compras import facturas, pagos, proveedores
 from compras.models import RenglonDeTransferencia, Transferencia
+from cuentas import doble_envio
 from pagos import registrar_pago
 from tests.elementos import elemento, elementos, mensajes_con_su_nivel, texto
-from tests.enviados import FECHAS_FUERA
+from tests.enviados import FECHAS_FUERA, MUY_LARGO, NO_SON_CIFRAS
 from tests.envio import PROTEGIDO, como_datos, envio_al_abrir, lo_que_manda
 from tests.pagos_por_factura import DatosComunes
 
@@ -33,6 +34,7 @@ YA_SE_HABIA_ENVIADO = (
     "formulario de nuevo."
 )
 CADUCO = "El formulario caducó: vuelve a abrirlo."
+YA_NO_ESTA = "Un documento que marcaste ya no está en la app: vuelve a abrirla."
 
 
 @pytest.fixture
@@ -151,6 +153,15 @@ def test_un_documento_sin_marcar_no_se_paga_aunque_traiga_monto(client, c):
     assert [r.factura.folio_mostrado for r in RenglonDeTransferencia.objects.all()] == ["F-102"]
 
 
+def test_la_transferencia_guarda_la_fecha_capturada_y_no_la_de_hoy(client, c):
+    envio = _abierto(client, c.rosa, c, "F-102", monto="4000.00", fecha="2026-12-10")
+
+    _enviado(client, c, envio)
+
+    (hecha,) = Transferencia.objects.all()
+    assert hecha.fecha == datetime.date(2026, 12, 10)  # hoy es 12
+
+
 # El rechazo se pinta junto al renglón de su documento y se corrige con el mismo formulario.
 
 
@@ -174,8 +185,24 @@ def test_el_rechazo_de_un_renglon_va_junto_a_el_y_se_corrige_con_el_mismo_token(
     assert _transferencias() == [("SPEI-881", D("4000.00"), [D("4000.00")])]
 
 
+def test_el_rechazo_de_lo_por_facturar_de_pe12_va_junto_a_el(client, c):
+    envio = _abierto(client, c.rosa, c, "PE-12", monto="2500.01", **{"monto-PE-12": "2500.01"})
+
+    rechazo = _enviado(client, c, envio)
+
+    assert _error_del_renglon(rechazo, c["PE-12"]) == (
+        "El pago rebasa lo que le queda por facturar al pedido PE-12: $2,500.00."
+    )
+    assert _error_del_renglon(rechazo, c["PE-11"]) == ""  # control: el de al lado no dice nada
+    assert _errores_generales(rechazo) == []
+    assert not Transferencia.objects.exists()
+
+
 def test_lo_que_falta_por_aplicar_va_entre_los_errores_generales(client, c):
-    envio = _abierto(client, c.rosa, c, "F-101", "F-201", monto="10000.00")
+    """La suma que vuelve pintada es la de lo marcado: F-102, con monto y sin marcar, no cuenta."""
+    envio = _abierto(
+        client, c.rosa, c, "F-101", "F-201", monto="10000.00", **{"monto-F-102": "4000.00"}
+    )
 
     respuesta = _enviado(client, c, envio)
 
@@ -196,6 +223,71 @@ def test_f102_que_tomas_desligo_entre_abrir_y_enviar_se_rechaza_diciendolo(clien
         "La factura F-102 no está ligada a un pedido: solo se pagan las ligadas."
     ]
     assert not Transferencia.objects.exists()
+
+
+@pytest.mark.parametrize("clave", ["factura-999999", "por-facturar-999999"])
+def test_un_documento_que_no_existe_se_rechaza_sin_error_500(client, c, clave):
+    envio = _abierto(client, c.rosa, c, "F-102", monto="4000.00")
+    envio["documento"] = [*envio["documento"], clave]
+
+    respuesta = _enviado(client, c, envio)
+
+    assert respuesta.status_code == 200
+    assert _errores_generales(respuesta) == [YA_NO_ESTA]
+    assert not Transferencia.objects.exists()
+
+
+def test_f401_que_salio_de_la_app_entre_abrir_y_enviar_se_rechaza_diciendolo(client, c):
+    """Tomás la desliga y al proveedor se le quita la validación: su factura sale de la app."""
+    envio = _abierto(client, c.rosa, c, "F-401", proveedor=c.aceros, monto="700.00")
+    facturas.desligar(c.tomas, c["F-401"], c["PE-13"])
+    assert proveedores.quitar_la_validacion(c.admin, c.aceros) == 1
+
+    respuesta = _enviado(client, c, envio, proveedor=c.aceros)
+
+    assert respuesta.status_code == 200
+    assert _errores_generales(respuesta) == [YA_NO_ESTA]
+    assert not Transferencia.objects.exists()
+
+
+# Un monto que no se lee, o que no cabe, no se registra ni da error 500: lo rechaza el campo de su
+# renglón o, si el documento ya no está en la lista, el registro.
+
+RAROS = [*NO_SON_CIFRAS, "1e30", "1e999999", "1e-30", MUY_LARGO]
+SUS_NOMBRES = [*NO_SON_CIFRAS, "1e30", "1e999999", "1e-30", "4301-cifras"]
+
+
+@pytest.mark.parametrize("monto", RAROS, ids=SUS_NOMBRES)
+def test_un_monto_que_no_cabe_se_rechaza_junto_a_su_documento(client, c, monto):
+    envio = _abierto(client, c.rosa, c, "F-102", monto="4000.00", **{"monto-F-102": monto})
+
+    respuesta = _enviado(client, c, envio)
+
+    assert respuesta.status_code == 200
+    assert _error_del_renglon(respuesta, c["F-102"])
+    assert _error_del_renglon(respuesta, c["F-101"]) == ""  # control: el de al lado no dice nada
+    assert not Transferencia.objects.exists()
+
+
+@pytest.mark.parametrize("monto", RAROS, ids=SUS_NOMBRES)
+def test_un_monto_que_no_cabe_de_un_documento_que_salio_de_la_lista_se_rechaza(client, c, monto):
+    envio = _abierto(client, c.rosa, c, "F-102", monto="4000.00", **{"monto-F-102": monto})
+    facturas.desligar(c.tomas, c["F-102"], c["PE-10"])
+
+    respuesta = _enviado(client, c, envio)
+
+    assert respuesta.status_code == 200
+    assert _errores_generales(respuesta) == ["Escribe el monto de la factura F-102."]
+    assert not Transferencia.objects.exists()
+
+
+def test_un_monto_con_medio_centavo_de_uno_que_salio_de_la_lista_no_se_redondea(client, c):
+    envio = _abierto(client, c.rosa, c, "F-102", monto="4000.00", **{"monto-F-102": "3999.995"})
+    facturas.desligar(c.tomas, c["F-102"], c["PE-10"])
+
+    respuesta = _enviado(client, c, envio)
+
+    assert _errores_generales(respuesta) == ["El monto de la factura F-102 va en pesos y centavos."]
 
 
 # El rechazo no le dice saldos a quien no ve costos.
@@ -268,6 +360,38 @@ def test_atras_con_otro_monto_tampoco_registra(client, c):
     assert _mensajes(segundo) == [(YA_SE_HABIA_ENVIADO, "info")]
 
 
+def _el_primero_termina_tras_la_pregunta(monkeypatch) -> None:
+    """La ventana de dos envíos a la vez del mismo formulario: el primero termina justo después
+    de que la pantalla, con el segundo, preguntó por su token. Su primera pregunta contesta como
+    si el primero no hubiera terminado (nada); las que siguen, lo que hay."""
+    original, preguntas = doble_envio.preguntar, []
+
+    def preguntar(token, *formularios):
+        preguntas.append(token)
+        return None if len(preguntas) == 1 else original(token, *formularios)
+
+    monkeypatch.setattr(doble_envio, "preguntar", preguntar)
+
+
+def test_el_rechazo_del_formulario_no_le_gana_al_mensaje(monkeypatch, client, c):
+    """Antes de pintar un rechazo, la pantalla vuelve a preguntar por el token."""
+    envio = _abierto(client, c.rosa, c, "F-102", monto="4000.00")
+    _enviado(client, c, envio)
+    _el_primero_termina_tras_la_pregunta(monkeypatch)
+
+    segundo = _enviado(client, c, envio | {"referencia": [""]})
+
+    assert segundo.redirect_chain == [(reverse("pagos:lo_por_pagar"), 302)]
+    assert _mensajes(segundo) == [(YA_SE_HABIA_ENVIADO, "info")]
+    assert "Este campo es obligatorio." not in segundo.text
+    assert _transferencias() == [("SPEI-881", D("4000.00"), [D("4000.00")])]
+    # Control: sin un primer envío, ese rechazo sí se pinta.
+    otro = _abierto(client, c.rosa, c, "F-101", monto="6000.00", referencia="")
+    assert "Este campo es obligatorio." in _de_la_lista(
+        elemento(_enviado(client, c, otro).text, "[data-transferencia]")
+    )
+
+
 def test_abierto_de_nuevo_registra_otro(client, c):
     _enviado(
         client,
@@ -311,6 +435,17 @@ def test_el_token_de_la_de_otro_proveedor_caduca_y_no_queda_nada(client, c):
     assert _transferencias() == [("SPEI-881", D("700.00"), [D("700.00")])]
 
 
+def test_el_token_de_otro_formulario_caduca_antes_que_cualquier_otro_rechazo(client, c):
+    de_aceros = _abierto(client, c.rosa, c, "F-401", proveedor=c.aceros, monto="700.00")
+    _enviado(client, c, de_aceros, proveedor=c.aceros)
+
+    envio = _abierto(client, c.rosa, c, "F-102", monto="4000.00", referencia="")
+    respuesta = _enviado(client, c, envio | {"token": de_aceros["token"]})
+
+    assert _errores_generales(respuesta) == [CADUCO]
+    assert _transferencias() == [("SPEI-881", D("700.00"), [D("700.00")])]
+
+
 # El permiso va antes que la pregunta por el token.
 
 
@@ -320,3 +455,15 @@ def test_tomas_que_no_registra_pagos_recibe_403(client, c):
 
     assert client.post(_url(c), envio).status_code == 403
     assert not Transferencia.objects.exists()
+
+
+def test_tomas_con_un_formulario_ya_enviado_recibe_403_y_no_el_mensaje(client, c):
+    envio = _abierto(client, c.rosa, c, "F-102", monto="4000.00")
+    _enviado(client, c, envio)
+    client.force_login(c.tomas)
+
+    assert client.post(_url(c), envio).status_code == 403
+    # Control: Rosa, con ese mismo envío, sí llega al mensaje.
+    client.force_login(c.rosa)
+    assert _mensajes(_enviado(client, c, envio)) == [(YA_SE_HABIA_ENVIADO, "info")]
+    assert _transferencias() == [("SPEI-881", D("4000.00"), [D("4000.00")])]

@@ -59,17 +59,7 @@
                 </tr>
               </thead>
               <tbody>
-                {% for documento, casilla, monto in form.filas %}{% if documento.factura %}
-                  <tr data-documento="{{ documento.clave }}"{% if documento.por_proponer is not None %} data-propuesto="{{ documento.por_proponer }}"{% endif %}>
-                    <td class="captura__que"><label>{{ casilla.tag }} <strong data-folio>{{ documento.folio }}</strong></label></td>
-                    <td data-etiqueta="Fecha" data-fecha>{{ documento.fecha|date:"j M Y" }}</td>
-                    <td data-etiqueta="Vence" data-vence>{{ documento.vence|date:"j M Y" }}</td>
-                    <td data-etiqueta="Pedido" data-pedido>{{ documento.pedido.folio }}</td>
-                    <td data-etiqueta="Obra" data-obra>{{ documento.obra.nombre }}</td>
-                    {% if lectura.con_montos %}<td class="numero celda--monto" data-etiqueta="Saldo con IVA" data-saldo>{% if documento.saldo is not None %}{{ documento.saldo|pesos }}{% endif %}</td>{% endif %}
-                    <td class="celda--captura"><label class="solo-lector" for="{{ monto.id_for_label }}">{{ monto.label }}</label>{{ monto }}{{ monto.errors }}</td>
-                  </tr>
-                {% endif %}{% endfor %}
+                {% for documento, casilla, monto in form.filas %}{% if documento.factura %}{% include "pagos/_documento_por_pagar.html" with con_montos=lectura.con_montos %}{% endif %}{% endfor %}
               </tbody>
             </table>
           </div>
@@ -94,14 +84,7 @@
                 </tr>
               </thead>
               <tbody>
-                {% for documento, casilla, monto in form.filas %}{% if not documento.factura %}
-                  <tr data-documento="{{ documento.clave }}"{% if documento.por_proponer is not None %} data-propuesto="{{ documento.por_proponer }}"{% endif %}>
-                    <td class="captura__que"><label>{{ casilla.tag }} <strong data-pedido>{{ documento.pedido.folio }}</strong></label></td>
-                    <td data-etiqueta="Obra" data-obra>{{ documento.obra.nombre }}</td>
-                    {% if lectura.con_montos %}<td class="numero celda--monto" data-etiqueta="Por facturar con IVA" data-saldo>{% if documento.saldo is not None %}{{ documento.saldo|pesos }}{% endif %}</td>{% endif %}
-                    <td class="celda--captura"><label class="solo-lector" for="{{ monto.id_for_label }}">{{ monto.label }}</label>{{ monto }}{{ monto.errors }}</td>
-                  </tr>
-                {% endif %}{% endfor %}
+                {% for documento, casilla, monto in form.filas %}{% if not documento.factura %}{% include "pagos/_documento_por_pagar.html" with con_montos=lectura.con_montos %}{% endif %}{% endfor %}
               </tbody>
             </table>
           </div>

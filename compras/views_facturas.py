@@ -173,8 +173,8 @@ def _bandeja(request, pedida, *, al_ligar: "_AlLigar | None" = None):
         contexto["egresos_y_pagos"] = bandeja_de_facturas.egresos_y_pagos(quien, comprobantes)
         return render(request, "compras/facturas.html", contexto)
 
-    # Cada una, marcada si otra la sustituye, y con lo de los pagos que la nombran: de una por
-    # ligar, la bandeja dice que ya tiene pagos (se van con ella al pedido al que se ligue).
+    # Cada una, marcada si otra la sustituye, y con lo de los pagos que la nombran: de una que no
+    # está ligada, la bandeja dice que ya tiene pagos (se van con ella al pedido al que se ligue).
     lista = cuadre.con_sus_pagos(cuadre.con_sustituta(comprobantes))
     elegida = next((f for f in lista if f.pk == factura_pedida), bandeja_de_facturas.primera(lista))
     contexto |= {
