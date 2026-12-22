@@ -80,8 +80,6 @@ def propuestos(
     renglones = []
     for fila in filas:
         cantidad = max(fila.cantidad - fila.existencia - fila.sin_recibir, CERO)
-        if not _se_captura(cantidad):
-            continue
         partes = [_parte(cantidad, cargo.cantidad, fila.cantidad) for cargo in fila.cargos]
         renglones += [
             Propuesto(fila.insumo, cargo.partida, parte)
