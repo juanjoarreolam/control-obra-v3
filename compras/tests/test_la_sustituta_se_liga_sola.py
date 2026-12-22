@@ -352,6 +352,42 @@ def test_la_bandeja_dice_por_que_no_se_ligo_sola(client, c, sat_en_memoria, arch
     assert "A-8" in texto(con_a8)
 
 
+def _detalle(client, c, factura) -> str:
+    """El detalle de `factura` en «Por ligar» de la bandeja, como lo ve Renata."""
+    client.force_login(c.renata)
+    html = client.get(
+        reverse("compras:facturas"),
+        {"empresa": c.promotora.pk, "pestana": "por_ligar", "factura": factura.pk},
+    ).text
+    return elemento(html, "#detalle")
+
+
+def test_la_que_ya_cumple_todo_tras_revisar_su_estatus_a_mano_dice_que_se_liga_a_mano(
+    client, c, sat_en_memoria, archivos_en_memoria
+):
+    """S llegó «Sin consultar» y quedó por ligar; «Revisar estatus» a mano la deja «Vigente», y
+    ni esa revisión ni el siguiente envío del script la ligan: la bandeja dice que se liga a
+    mano."""
+    s = _por_ligar(c, "S-1", "2000.00", sustituye=("A-1",), sat=SIN_CONSULTAR)
+    client.force_login(c.renata)
+
+    client.post(reverse("compras:revisar_estatus_de_la_factura", args=[s.pk]))
+
+    assert _de_nuevo(s).estado == "Vigente"
+    assert texto(elemento(_detalle(client, c, s), "[data-no-se-ligo-sola]")) == (
+        "No se ligó sola: Sustituye a A-1, ligada al pedido COD-7: se liga a mano."
+    )
+    assert _facturado(c) == D("2088.00")  # A1 sigue contando
+    facturas.subir(c.admin, facturas_distintas(1, 2), por_el_script=True)
+    assert _se_ligo_al(s) is None
+    assert _facturado(c) == D("2088.00")
+    # Control: la que vale más que A-1 dice su propia razón, no esa.
+    vale_mas = _subir(c, 45, "18000.00", "2880.00", "A-1").comprobante  # $20,880.00
+    assert texto(elemento(_detalle(client, c, vale_mas), "[data-no-se-ligo-sola]")) == (
+        "No se ligó sola: Vale $20,880.00 y lo que sustituye vale $2,088.00: se liga a mano."
+    )
+
+
 # Lo que dice sustituir una de otro emisor o de otra empresa.
 
 

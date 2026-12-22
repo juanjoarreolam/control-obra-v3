@@ -625,10 +625,18 @@ def _ligar_si_sustituye(quien, factura: Comprobante) -> _Intento:
 
 def por_que_no_se_liga_sola(factura: Comprobante) -> str:
     """Por qué una factura por ligar que dice sustituir (`cuadre.SUSTITUCION`) a una ligada no se
-    liga sola al pedido de esa; "" si se liga sola, o si no dice sustituir a ninguna ligada. Es lo
-    que dice la subida a mano y el detalle de la bandeja (ADR 0035). La subida, la bandeja y la
-    reconsulta del script la evalúan igual (`_liga_sola`)."""
-    return _liga_sola(factura)[1]
+    liga sola al pedido de esa; "" si no dice sustituir a ninguna ligada. Es lo que dice el
+    detalle de la bandeja (ADR 0035); la subida a mano dice lo mismo, y la subida, la bandeja y la
+    reconsulta del script la evalúan igual (`_liga_sola`). La que hoy cumple todo para ligarse
+    sola y sigue por ligar (pasó a «Vigente» con «Revisar estatus» a mano, que no liga, y ya no
+    entra a la reconsulta del script) dice que se liga a mano: «Sustituye a A-1, ligada al pedido
+    COD-7: se liga a mano.»."""
+    pedido, motivo = _liga_sola(factura)
+    if pedido is None:
+        return motivo
+    sustituidas = [f.folio_mostrado for f in _que_sustituye(factura)]
+    ligadas = "ligada" if len(sustituidas) == 1 else "ligadas"
+    return f"Sustituye a {en_lista(sustituidas)}, {ligadas} al {pedido}: se liga a mano."
 
 
 def _liga_sola(factura: Comprobante) -> tuple[Pedido | None, str]:
