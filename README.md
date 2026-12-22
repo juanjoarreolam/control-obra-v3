@@ -753,11 +753,12 @@ emparejan y, a quien ve costos, por lo cerca de cero que dejan la falta por fact
 no; al final las de otra moneda, por antigüedad) y sus ligadas (también las que ya no cuentan),
 cada una con **Desligar** y el aviso, con cifras, de cómo quedaría lo pagado y de cuánto de lo
 pagado nombra a esa factura (`facturas.al_desligar`): se va con ella y, mientras no esté ligada, no
-cuenta en ninguna obra; el de una cancelada o sustituida se queda en el pedido (ADR 0029). La
-bandeja dice de ella «Con pagos de…» y dónde cuentan. Al marcar sale la barra: se suma lo que las
-marcadas consumen del pedido, como en lo facturado del cuadre (`compras/lo_marcado.py`), y,
-desplegada, se comparan juntas línea por línea (`compras/comparacion_por_linea.py`, en los pares
-que arma `compras/tabla_de_la_comparacion.py`); a una línea sin SKU se le ofrece «Tomar …
+cuenta en ninguna obra; el de una cancelada o sustituida se queda en el pedido (ADR 0029). De toda
+factura sin liga con pagos, la bandeja dice «Con pagos de…» y dónde cuentan. Al marcar sale la
+barra: se suma lo que las marcadas consumen del pedido, como en lo facturado del cuadre
+(`compras/lo_marcado.py`), y, desplegada, se comparan juntas línea por línea
+(`compras/comparacion_por_linea.py`, en los pares que arma
+`compras/tabla_de_la_comparacion.py`); a una línea sin SKU se le ofrece «Tomar …
 como SKU» con el número de identificación de un concepto (`compras/tomar_el_sku.py`). Las
 marcadas se ligan de un golpe, todas o ninguna (`facturas.ligar_varias`), con la huella de las
 cifras que se leyeron al pintar: si cambiaron, o si alguna ya no se liga, se rechaza y la pestaña
