@@ -1,4 +1,4 @@
-{% comment %}El cuadre de un pedido emitido, en el lado de compras/pedido.html y de compras/pagos_del_pedido.html (`views_pagos.bloque_del_cuadre`): a quien ve costos, sus cuatro cifras, sus diferencias, sus facturas y sus egresos, estos en negativo, con lo que cada uno suma o resta en lo facturado (`Comprobante.consume_del_pedido`: con sus impuestos locales), cada uno con su estatus en el SAT y, el que no resta, con su motivo (`cuadre.NoResta`; en texto, que se parte en renglones: el más largo no cabe como etiqueta de estado en los 17rem del lado), «Revisar estatus» y, a quien liga en la obra, el atajo «Ligar facturas (N por ligar)» (`por_ligar`), a «Pedidos por facturar» con el pedido elegido (`ligar_en`); a quien no, solo sus facturas con su estatus, sin importes. Las sustituidas y las canceladas siguen a la vista, marcadas.{% endcomment %}
+{% comment %}El cuadre de un pedido emitido, en el lado de compras/pedido.html y de compras/pagos_del_pedido.html (`views_pagos.bloque_del_cuadre`): a quien ve costos, sus cuatro cifras, sus diferencias, sus facturas y sus egresos, estos en negativo, con lo que cada uno suma o resta en lo facturado (`Comprobante.consume_del_pedido`: con sus impuestos locales), cada uno con su estatus en el SAT y, el que no resta, con su motivo (`cuadre.NoResta`; en texto, que se parte en renglones: el más largo no cabe como etiqueta de estado en los 17rem del lado), «Revisar estatus» si hay algo que consultar (`revisa_estatus`: también sin ligadas, con una desligada con pagos, que aquí no se lista) y, a quien liga en la obra, el atajo «Ligar facturas (N por ligar)» (`por_ligar`), a «Pedidos por facturar» con el pedido elegido (`ligar_en`); a quien no, solo sus facturas con su estatus, sin importes. Las sustituidas y las canceladas siguen a la vista, marcadas.{% endcomment %}
 {% if cuadre %}
   <section class="lado__bloque" aria-labelledby="cuadre" data-cuadre>
     <h2 id="cuadre">Cuadre</h2>
@@ -29,7 +29,7 @@
         {% endfor %}
       </ul>
     {% endif %}
-    {% if cuadre.facturas %}
+    {% if revisa_estatus %}
       <form method="post" action="{% url 'compras:revisar_estatus_del_pedido' pedido.pk %}" data-revisar-estatus>
         {% csrf_token %}
         <input type="hidden" name="volver" value="{{ request.resolver_match.url_name }}">
