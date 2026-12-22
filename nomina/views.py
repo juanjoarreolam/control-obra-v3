@@ -1,6 +1,7 @@
 """Pantallas de la mano de obra propia (ADR 0015).
 
-    maistros       -> los maistros mayores de la constructora, activos primero, con sus obras
+    maistros       -> los maistros mayores de la constructora, activos primero, cada uno con sus
+                      obras donde quien lo abre los mantiene
     maistro_nuevo  -> alta de un maistro en las obras de quien lo da de alta
     maistro        -> edición: nombre, categoría, baja lógica y obras; su último cambio
     semanal        -> la nómina semanal de una obra en una semana (`?semana=`, por omisión la en
@@ -58,8 +59,11 @@ from programa.semanas import Semana
 
 
 def maistros(request):
+    """El catálogo: de cada maistro, si quien lo abre lo corrige y solo las obras suyas donde
+    está (las de `suyas`, donde mantiene los maistros); de las otras no dice el nombre: si solo
+    está en ellas, «En otras obras». La ficha sí las nombra, con su aviso."""
     suyas = set(_obras_para_maistros(request.user).values_list("pk", flat=True))
-    filas = [(m, _lo_corrige(m, suyas)) for m in catalogo.todos()]
+    filas = [(m, _lo_corrige(m, suyas), _obras_suyas(m, suyas)) for m in catalogo.todos()]
     return render(request, "nomina/maistros.html", {"filas": filas})
 
 
@@ -271,6 +275,11 @@ def _obras_para_maistros(usuario):
     """Las obras en las que el usuario mantiene los maistros; 403 si en ninguna."""
     acceso.MAISTROS.exigir_en_alguna(usuario)
     return acceso.MAISTROS.obras_donde_abre(usuario)
+
+
+def _obras_suyas(maistro: Maistro, suyas: set[int]) -> list[Obra]:
+    """Las obras del maistro que son de `suyas` (pks), en su orden (por nombre)."""
+    return [o for o in maistro.obras.all() if o.pk in suyas]
 
 
 def _lo_corrige(maistro: Maistro, suyas: set[int]) -> bool:
