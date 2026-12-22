@@ -874,8 +874,9 @@ pesos que emparejan y por lo cerca de cero que dejan la falta por facturar, y a 
 antigüedad) y sus ligadas (también las que ya no cuentan),
 cada una con **Desligar** y el aviso, con cifras, de cómo quedaría lo pagado y de cuánto de lo
 pagado nombra a esa factura (`facturas.al_desligar`): se va con ella y, mientras no esté ligada, no
-cuenta en ninguna obra; el de una que ya no cuenta (cancelada, sustituida o que el SAT no encuentra)
-se queda en el pedido (ADR 0029). De toda
+cuenta en ninguna obra; el de una que ya no cuenta (cancelada, sustituida o que el SAT no encuentra),
+o que por ligar ya no contaría porque la que la sustituye sigue por ligar, se queda en el pedido
+(ADR 0029). De toda
 factura sin liga con pagos, la bandeja dice «Con pagos de…» y dónde cuentan. Al marcar sale la
 barra: se suma lo que las marcadas consumen del pedido, como en lo facturado del cuadre
 (`compras/lo_marcado.py`), y, desplegada, se comparan juntas línea por línea
