@@ -98,7 +98,7 @@ def bloque_del_cuadre(quien, pedido: Pedido, ve_costos: bool) -> dict:
     lleva bloque.
 
     `revisa_estatus`, el botón «Revisar estatus en el SAT»: sale si hay algo que consultar
-    (`cuadre.de_los_que_depende`), con alguna ligada o, sin ninguna, con una desligada con pagos,
+    (`cuadre.depende_de_alguno`), con alguna ligada o, sin ninguna, con una desligada con pagos,
     que el bloque no lista.
 
     `por_ligar`, el atajo «Ligar facturas (N por ligar)»: cuántas candidatas tiene el pedido
@@ -114,8 +114,7 @@ def bloque_del_cuadre(quien, pedido: Pedido, ve_costos: bool) -> dict:
         return {
             "cuadre": del_cuadre,
             "facturas_sin_importes": None,
-            "revisa_estatus": bool(del_cuadre.facturas)
-            or cuadre.tiene_desligadas_con_pagos(pedido),
+            "revisa_estatus": cuadre.depende_de_alguno(pedido, del_cuadre),
             "por_ligar": por_ligar,
             "ligar_en": None if por_ligar is None else en_la_pestana(pedido),
         }
@@ -160,8 +159,8 @@ def revisar_estatus_del_pedido(request, pk):
         raise PermissionDenied
     revision = facturas.revisar_estatus_del_pedido(elegido)
     if revision.comprobantes == 0:
-        # Le desligaron sus facturas con la pantalla abierta: no había nada que consultar, y cero
-        # de cero no es un éxito.
+        # Con la pantalla abierta le desligaron sus facturas, sin pagos, o la desligada con pagos
+        # se ligó a otro pedido: no había nada que consultar, y cero de cero no es un éxito.
         messages.info(
             request, "El pedido ya no tiene comprobantes: no hay nada que revisar en el SAT."
         )

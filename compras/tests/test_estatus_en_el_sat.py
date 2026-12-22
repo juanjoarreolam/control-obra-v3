@@ -48,11 +48,6 @@ EN_PROCESO = Estatus(
 )
 
 
-def _consultados(sat_en_memoria) -> list[str]:
-    """Los UUID que recibió el SAT, en orden."""
-    return [e.split("&")[0].removeprefix("?id=") for e in sat_en_memoria.expresiones]
-
-
 def _sat(comprobante) -> tuple:
     comprobante.refresh_from_db()
     return (
@@ -141,7 +136,7 @@ def test_al_subir_no_consulta_la_de_un_emisor_que_no_cumple_la_regla_porque_no_s
 
     assert (de_otro.que_paso, de_otro.comprobante) == (facturas.QuePaso.RECHAZADA, None)
     # Solo se consulta la del proveedor validado (control: esa sí).
-    assert _consultados(sat_en_memoria) == [UUID_DEL_INGRESO]
+    assert sat_en_memoria.consultados == [UUID_DEL_INGRESO]
     assert _sat(registrada.comprobante)[1] == "Vigente"
 
 
@@ -477,7 +472,7 @@ def test_revisar_el_estatus_de_un_pedido_consulta_lo_que_lee_su_cuadre_y_nada_ma
     revision = facturas.revisar_estatus_del_pedido(pedido)
 
     assert revision == facturas.Revision(len(del_pedido), len(del_pedido))
-    consultados = _consultados(sat_en_memoria)
+    consultados = sat_en_memoria.consultados
     assert sorted(consultados) == sorted(del_pedido)  # cada uno una vez; ni A2 ni A3
 
 
@@ -496,7 +491,7 @@ def test_revisar_el_estatus_de_un_pedido_consulta_una_vez_la_sustituta_ligada(
     sat_en_memoria.expresiones.clear()
 
     assert facturas.revisar_estatus_del_pedido(pedido) == facturas.Revision(2, 2)
-    assert _consultados(sat_en_memoria) == [
+    assert sat_en_memoria.consultados == [
         vieja.uuid,
         sustituta.comprobante.uuid,
     ]
@@ -514,7 +509,7 @@ def test_revisar_el_estatus_de_un_pedido_consulta_una_vez_el_egreso_que_relacion
     sat_en_memoria.expresiones.clear()
 
     assert facturas.revisar_estatus_del_pedido(pedido) == facturas.Revision(3, 3)
-    assert _consultados(sat_en_memoria) == [
+    assert sat_en_memoria.consultados == [
         una.uuid,
         otra.uuid,
         uuid_del_egreso(88),
@@ -547,7 +542,7 @@ def test_revisar_el_estatus_de_un_pedido_consulta_por_fecha_de_emision_y_no_como
     sat_en_memoria.expresiones.clear()
 
     assert facturas.revisar_estatus_del_pedido(pedido) == facturas.Revision(4, 4)
-    assert _consultados(sat_en_memoria) == [
+    assert sat_en_memoria.consultados == [
         a2.uuid,
         a1.uuid,
         uuid_del_egreso(88),
@@ -569,4 +564,4 @@ def test_revisar_el_estatus_de_un_pedido_vuelve_a_consultar_los_egresos_que_la_a
     sat_en_memoria.expresiones.clear()
 
     assert facturas.revisar_estatus_del_pedido(pedido) == facturas.Revision(3, 3)
-    assert _consultados(sat_en_memoria) == [a1.uuid, el_88.uuid, el_90.uuid]
+    assert sat_en_memoria.consultados == [a1.uuid, el_88.uuid, el_90.uuid]

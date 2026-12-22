@@ -1,10 +1,10 @@
 """Doble del servicio de consulta del SAT para las pruebas (fixture `sat_en_memoria`).
 
 Responde lo que la prueba le pide de cada UUID (`responder`) y, si no le pidió nada, «Vigente».
-Guarda las expresiones que le preguntaron, en orden. No responde (`SinRespuesta`) por los UUID de
-`sin_respuesta`, ni a nadie con `caido = True`, ni si `tarda` más que el tiempo límite: entonces
-gasta el tiempo límite entero, como una consulta que se agota. Su reloj avanza lo que tarda cada
-consulta; no espera de verdad.
+Guarda las expresiones que le preguntaron, en orden (`consultados` da sus UUID). No responde
+(`SinRespuesta`) por los UUID de `sin_respuesta`, ni a nadie con `caido = True`, ni si `tarda` más
+que el tiempo límite: entonces gasta el tiempo límite entero, como una consulta que se agota. Su
+reloj avanza lo que tarda cada consulta; no espera de verdad.
 """
 
 from cfdi.estatus import Estatus, SinRespuesta
@@ -43,6 +43,11 @@ class SatEnMemoria:
 
     def responder(self, uuid: str, estatus: Estatus) -> None:
         self.respuestas[uuid.upper()] = estatus
+
+    @property
+    def consultados(self) -> list[str]:
+        """Los UUID por los que le preguntaron (`expresiones`), tal como llegaron y en orden."""
+        return [_partes(expresion)["id"] for expresion in self.expresiones]
 
     def consultar(self, expresion: str, tiempo_limite: float) -> Estatus:
         self.expresiones.append(expresion)

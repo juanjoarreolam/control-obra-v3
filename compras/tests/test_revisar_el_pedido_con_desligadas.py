@@ -16,12 +16,12 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from cfdi.memoria import CANCELADO
+from cfdi.memoria import CANCELADO, VIGENTE
 from compras import cuadre, facturas, pedidos
 from compras.models import SituacionDeLaFactura
 from compras.tests.test_pantallas_del_cuadre import PANTALLAS
 from tests.elementos import elemento, elementos, mensajes, texto
-from tests.envio import como_datos, lo_que_manda
+from tests.envio import a_donde_envia, como_datos, lo_que_manda
 from tests.pagos_por_factura import DatosComunes, saldos_de, transferencia
 
 pytestmark = pytest.mark.django_db
@@ -55,7 +55,7 @@ def _al_revisar(c, sat, pedido: str) -> list[str]:
     """Los UUID por los que se pregunta al SAT, en orden, al revisar el estatus de `pedido`."""
     sat.expresiones.clear()
     revision = facturas.revisar_estatus_del_pedido(c[pedido])
-    consultados = [e.split("&")[0].removeprefix("?id=") for e in sat.expresiones]
+    consultados = sat.consultados
     assert revision == facturas.Revision(len(consultados), len(consultados))
     return consultados
 
@@ -83,6 +83,23 @@ def test_f102_desligada_con_4000_que_el_sat_tiene_cancelada_vuelven_a_pe10_al_re
         "por facturar": D("14000.00"),
         "a favor": D("0.00"),
     }
+
+
+def test_f102_ya_cancelada_en_la_app_se_vuelve_a_consultar_y_vigente_se_lleva_sus_4000_de_pe10(
+    c, sat_en_memoria
+):
+    _pagar(c, "F-102", "4000.00")
+    _desligar(c, "F-102", "PE-10")
+    sat_en_memoria.responder(c["F-102"].uuid, CANCELADO)
+    _al_revisar(c, sat_en_memoria, "PE-10")
+    c["F-102"].refresh_from_db()
+    assert c["F-102"].cancelado  # control
+    assert _pagado(c, "PE-10") == D("4000.00")
+    sat_en_memoria.responder(c["F-102"].uuid, VIGENTE)
+
+    assert _al_revisar(c, sat_en_memoria, "PE-10") == _uuids(c, "F-101", "F-102")
+
+    assert _pagado(c, "PE-10") == D("0.00")
 
 
 def test_si_el_sat_cancela_a_f201b_los_3000_de_f201_dejan_pe11_al_revisarlo(c, sat_en_memoria):
@@ -174,6 +191,33 @@ def test_con_1_desligada_y_con_3_hace_las_mismas_consultas(c):
     assert (de_una, de_tres) == (["F-101", "F-102"], ["F-101", "F-102", "F-103", "F-104"])
 
 
+def test_depende_de_alguno_dice_si_hay_que_consultar_y_solo_pregunta_a_la_base_sin_ligadas(c):
+    _pagar(c, "F-201", "3000.00")
+    _desligar(c, "F-201", "PE-11")
+    _desligar(c, "F-501", "PE-15")  # sin pagos
+    folios = ["PE-10", "PE-11", "PE-12", "PE-15"]
+
+    def depende(folio: str) -> tuple[bool, int]:
+        su_cuadre = cuadre.de(c[folio])
+        with CaptureQueriesContext(connection) as hechas:
+            respuesta = cuadre.depende_de_alguno(c[folio], su_cuadre)
+        return respuesta, len(hechas)
+
+    assert {folio: depende(folio) for folio in folios} == {
+        "PE-10": (True, 0),  # con ligadas
+        "PE-11": (True, 1),  # sin ligadas, con una desligada con pagos
+        "PE-12": (False, 1),  # sin facturas
+        "PE-15": (False, 1),  # sin ligadas, con una desligada sin pagos
+    }
+    # Lo mismo que si se leyeran.
+    assert {folio: bool(cuadre.de_los_que_depende(c[folio])) for folio in folios} == {
+        "PE-10": True,
+        "PE-11": True,
+        "PE-12": False,
+        "PE-15": False,
+    }
+
+
 # El botón, en el cuadre del pedido.
 
 
@@ -182,12 +226,14 @@ def _cuadre(client, quien, nombre: str, pedido) -> str:
     return elemento(client.get(reverse(nombre, args=[pedido.pk])).text, "[data-cuadre]")
 
 
-def _pulsar(client, cuadre_del_pedido: str, pedido):
-    """Pulsa «Revisar estatus en el SAT» del bloque, que tiene que llevarlo, y sigue a donde
-    lleva."""
-    envio = como_datos(lo_que_manda(cuadre_del_pedido, "[data-revisar-estatus]"))
-    url = reverse("compras:revisar_estatus_del_pedido", args=[pedido.pk])
-    return client.post(url, envio, follow=True)
+def _pulsar(client, cuadre_del_pedido: str):
+    """Pulsa «Revisar estatus en el SAT» del bloque, que tiene que llevarlo: envía lo que manda a
+    donde dice su formulario, y sigue a donde lleva."""
+    formulario, boton = "[data-revisar-estatus]", "[data-revisar-comprobantes]"
+    metodo, direccion = a_donde_envia(cuadre_del_pedido, formulario, boton)
+    assert metodo == "post"
+    envio = como_datos(lo_que_manda(cuadre_del_pedido, formulario, boton))
+    return client.post(direccion, envio, follow=True)
 
 
 def _cifra_pagada(cuadre_del_pedido: str) -> str:
@@ -204,7 +250,7 @@ def test_rosa_revisa_pe11_sin_ninguna_ligada_y_su_pagado_pasa_de_3000_a_cero(
     assert _cifra_pagada(antes) == "$3,000.00"
     assert elementos(antes, "[data-factura]") == []  # el bloque no lista a la desligada
 
-    respuesta = _pulsar(client, antes, c["PE-11"])
+    respuesta = _pulsar(client, antes)
 
     assert respuesta.redirect_chain[-1][0] == reverse(
         "compras:pagos_del_pedido", args=[c["PE-11"].pk]
@@ -234,7 +280,29 @@ def test_pe15_cancelado_recupera_los_3000_de_f501_al_revisarlo_desde_su_pagina(
     antes = _cuadre(client, c.rosa, "compras:pedido", c["PE-15"])
     assert _cifra_pagada(antes) == "$0.00"
 
-    respuesta = _pulsar(client, antes, c["PE-15"])
+    respuesta = _pulsar(client, antes)
 
     assert mensajes(respuesta.text) == ["El SAT respondió por el comprobante del pedido."]
-    assert _cifra_pagada(elemento(respuesta.text, "[data-cuadre]")) == "$3,000.00"
+    despues = elemento(respuesta.text, "[data-cuadre]")
+    assert _cifra_pagada(despues) == "$3,000.00"
+    # F-501, ya cancelada en la app, se puede volver a revisar.
+    assert len(elementos(despues, "[data-revisar-estatus]")) == 1
+
+
+def test_si_f201_se_liga_a_pe10_con_pe11_abierto_revisar_pe11_avisa_que_no_hay_nada(
+    client, c, sat_en_memoria
+):
+    _pagar(c, "F-201", "3000.00")
+    _desligar(c, "F-201", "PE-11")
+    abierto = _cuadre(client, c.rosa, "compras:pagos_del_pedido", c["PE-11"])
+    facturas.ligar(c.tomas, c["F-201"], c["PE-10"])  # Tomás, desde su pantalla
+    sat_en_memoria.expresiones.clear()
+
+    respuesta = _pulsar(client, abierto)
+
+    assert mensajes(respuesta.text) == [
+        "El pedido ya no tiene comprobantes: no hay nada que revisar en el SAT."
+    ]
+    assert sat_en_memoria.consultados == []
+    # Control: F-201 se consulta en PE-10, con sus ligadas.
+    assert _al_revisar(c, sat_en_memoria, "PE-10") == _uuids(c, "F-101", "F-201", "F-102")
