@@ -218,7 +218,7 @@ def _pagado(
             transferencia__fecha__gte=periodo.inicio,
             transferencia__fecha__lte=periodo.fin,
         ),
-        empresa.pk if isinstance(empresa, Empresa) else empresa,  # la anotación lleva el pk
+        empresa,
         "empresa_de_su_pedido",
     )
     de_los_contratos = filtro.de_la_empresa(
