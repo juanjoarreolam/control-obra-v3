@@ -15,8 +15,14 @@ from django.urls import reverse
 from almacen import unidades
 from almacen.models import TipoDeDocumento
 from compras import propuestas, requisiciones, saldo
+from compras.models import RenglonDeRequisicion
 from compras.propuestas import Propuesto
-from compras.tests.utiles import arboleda, editar_el_insumo, otro_residente
+from compras.tests.utiles import (
+    arboleda,
+    editar_el_insumo,
+    envio_de_la_edicion,
+    otro_residente,
+)
 from cuentas.models import Usuario
 from obras import avisos
 from tests.elementos import elemento, texto
@@ -138,6 +144,28 @@ def test_editar_convierte_como_siempre_lo_que_ya_rebasaba_y_lo_que_cabe_con_holg
     assert _enviados(g, borrador) == [(D("0.0003"), "Merma"), (None, ""), (None, "")]
 
 
+def test_lo_que_se_quita_deja_su_saldo_al_repetido_que_se_convierte(g, cemento, caja):
+    """Dos renglones de cemento en «Muros» del Edificio 1, los de antes del ADR 0026: 1 y 3 bulto
+    con 3 de saldo. Sin el de 1, el de 3 ya cabe y se convierte sin rebasar."""
+    _dejar_saldo(g, cemento, muros_1="3")
+    borrador = requisiciones.crear(g.residente, g.obra)
+    (de_1,) = requisiciones.agregar(borrador, [g.muros(1)], cemento, D("1"))
+    RenglonDeRequisicion.objects.create(
+        requisicion=borrador,
+        insumo=cemento,
+        partida=g.muros(1),
+        lote=g.muros(1).lote,
+        unidad="bulto",
+        factor=D("1"),
+        cantidad=D("3"),
+    )
+
+    requisiciones.editar_cantidades(g.residente, borrador, cemento, {de_1.pk: None}, unidad=caja)
+
+    assert _escritos(borrador) == [(D("0.4285"), "caja")]
+    assert _enviados(g, borrador) == [(None, "")]
+
+
 def test_la_pantalla_de_editar_trae_lo_que_cada_renglon_puede_tomar(client, g, cemento):
     """Lo suyo más lo que le falta al lote: con 1 de 3, 3; el que ya rebasa (4 de 3.5), 3.5."""
     _dejar_saldo(g, cemento, muros_1="3", muros_2="3.5")
@@ -196,6 +224,29 @@ def test_si_hacia_abajo_queda_en_cero_se_propone_en_la_de_opus(g, cemento, caja)
     assert _enviados(g, propuesta) == [(None, ""), (None, "")]
 
 
+def test_si_tampoco_cabe_en_la_de_opus_se_propone_la_cantidad_exacta(client, g, cemento, caja):
+    """0.00007 bulto con ese mismo saldo: a los cuatro decimales de la captura es 0.0001, que
+    rebasa, o 0. «Editar cantidades» la acepta de vuelta al cambiar otro renglón; una nueva, con
+    hasta cuatro decimales."""
+    _dejar_saldo(g, cemento, muros_1="0.00007", muros_2="3")
+    propuesta = _proponer(g, cemento, (g.muros(1), "0.00007"), (g.muros(2), "2"), unidad=caja)
+    assert _escritos(propuesta) == [(D("0.00007"), "bulto"), (D("0.2857"), "caja")]
+    del_2 = propuesta.renglones.get(partida=g.muros(2))
+    client.force_login(g.residente)
+    url, edicion = editar_el_insumo(client, propuesta, cemento)
+
+    def guarda(**cambios):
+        # Llegan todos los campos, también el que no se tocó.
+        return client.post(url, envio_de_la_edicion(edicion, **cambios))
+
+    del_1 = propuesta.renglones.get(partida=g.muros(1))
+    rechazada = guarda(**{f"cantidad-{del_1.pk}": "0.00006", f"cantidad-{del_2.pk}": "0.1"})
+    assert "Lleva más de 4 decimales." in rechazada.text
+    assert guarda(**{f"cantidad-{del_2.pk}": "0.1"}).status_code == 302
+    assert _escritos(propuesta) == [(D("0.00007"), "bulto"), (D("0.1"), "caja")]
+    assert _enviados(g, propuesta) == [(None, ""), (None, "")]
+
+
 def _lo_propuesto(client, renglon) -> str:
     """«Propuesto: …», como lo dice el renglón en su lote."""
     url = reverse("compras:requisicion", args=[renglon.requisicion_id])
@@ -233,6 +284,50 @@ def test_pasar_lo_propuesto_a_otra_unidad_tambien_lo_escribe_sin_rebasar(client,
 
     client.force_login(g.residente)
     assert _lo_propuesto(client, renglon) == "Propuesto: 0.4285 caja"
+
+
+@pytest.mark.parametrize("al_generar", ["bulto", "caja"])
+def test_al_volver_a_su_unidad_lo_propuesto_es_lo_que_propuso_el_programa(
+    client, g, cemento, caja, al_generar
+):
+    """3 bulto propuestos, escritos 0.4285 caja (al generarla o al cambiar de unidad) para no
+    rebasar: de regreso en bulto son 3, no los 2.9995 de esas cajas, y pedirlos no los sube."""
+    _dejar_saldo(g, cemento, muros_1="3")
+    en_caja = al_generar == "caja"
+    propuesta = _proponer(g, cemento, (g.muros(1), "3"), unidad=caja if en_caja else None)
+    renglon = propuesta.renglones.get()
+
+    def pasa(cantidad, unidad):
+        requisiciones.editar_cantidades(
+            g.residente, propuesta, cemento, {renglon.pk: D(cantidad)}, unidad=unidad
+        )
+
+    client.force_login(g.residente)
+    if not en_caja:
+        pasa("0.4285", caja)
+    assert _lo_propuesto(client, renglon) == "Propuesto: 0.4285 caja"
+    pasa("3", None)
+
+    assert _lo_propuesto(client, renglon) == "Propuesto: 3 bulto"
+    _dejar_saldo(g, cemento, muros_1="2")
+    assert _enviados(g, propuesta) == [(D("1"), DE_LA_APP)]
+
+
+def test_en_una_propuesta_de_antes_cambiar_de_unidad_no_toca_lo_propuesto(client, g, cemento, caja):
+    """La generada antes de guardar aparte lo que propuso el programa lo tiene en el renglón."""
+    _dejar_saldo(g, cemento, muros_1="3")
+    propuesta = _proponer(g, cemento, (g.muros(1), "3"))
+    del propuesta.programa["propuesto"]
+    propuesta.save()
+    renglon = propuesta.renglones.get()
+
+    for cantidad, unidad in (("0.4285", caja), ("3", None)):
+        requisiciones.editar_cantidades(
+            g.residente, propuesta, cemento, {renglon.pk: D(cantidad)}, unidad=unidad
+        )
+
+    client.force_login(g.residente)
+    assert _lo_propuesto(client, renglon) == "Propuesto: 3 bulto"
 
 
 def test_una_propuesta_ya_generada_se_envia_sin_pedir_un_motivo_nuevo(client, g, cemento, caja):

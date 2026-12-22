@@ -826,7 +826,8 @@ def editar_cantidades(
     toca; vacía (None) o cero lo quita (sin motivo: compras no lo ha visto). Los renglones que no
     vienen en `cantidades` no cambian de cantidad. La partida y el lote se quedan, y lo propuesto
     conserva lo que propuso el programa (en unidad de Opus: se lee en la del renglón), salvo que al
-    pasar a otra unidad se escriba hacia abajo para no rebasar (`como_se_escribio`).
+    pasar a otra unidad se escriba hacia abajo para no rebasar (`como_se_escribio`); al volver, es
+    otra vez lo que propuso (`Requisicion.propuso`).
 
     `unidad`: la del insumo, una para todos sus renglones (None: la de Opus). Con
     `LA_DE_CADA_RENGLON` cada uno conserva la suya, con el nombre y el factor de su captura (ADR
@@ -893,6 +894,10 @@ def _a_la_unidad(
     sin rebasar el saldo si cabía (`a_la_unidad_del_renglon`). La que ya no aplica no se
     convierte: su factor va contra la unidad de Opus anterior (ADR 0019).
 
+    En los propuestos pone además en `cantidad_propuesta` lo que propuso el programa como se
+    escribe en `unidad` (`como_se_escribio`), siempre desde lo exacto (`Requisicion.propuso`): así
+    ir a otra unidad y volver no lo cambia. En una propuesta que no lo guardó, no la toca.
+
     Ya va en ella el renglón que tiene su pk y, si le aplica al insumo, su nombre y su factor de hoy
     (`no_es_la_de_hoy`): el que se capturó en ella antes de que el catálogo se los cambiara pasa a
     la de hoy. Los de otra unidad pasan con el nombre y el factor de `al_reabrir`."""
@@ -920,10 +925,10 @@ def _a_la_unidad(
         cantidad = escritas.get(renglon.pk)
         if cantidad is None:
             cantidad = _convertida(insumo, renglon, a, cabe)
-        if renglon.es_propuesto:
-            propuesta = renglon.cantidad_propuesta
-            escrita = a_la_unidad_del_renglon(Cantidad(propuesta), a, cabe)
-            renglon.cantidad_propuesta = como_se_escribio(propuesta, escrita, a)
+        propuso = requisicion.propuso(renglon) if renglon.es_propuesto else None
+        if propuso is not None:
+            escrita = a_la_unidad_del_renglon(Cantidad(propuso), a, cabe)
+            renglon.cantidad_propuesta = como_se_escribio(propuso, escrita, a)
         renglon.unidad_de_compra = unidad
         renglon.unidad = a.nombre_en(insumo)
         renglon.factor = a.factor

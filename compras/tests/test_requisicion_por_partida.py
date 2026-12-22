@@ -246,6 +246,55 @@ def test_al_regresar_conserva_el_motivo_escrito_y_pide_el_que_falta(client, g):
     }
 
 
+def test_al_regresar_conserva_el_escrito_del_que_ya_tenia_motivo_guardado(client, g):
+    """El cemento guarda «Merma» en los Edificios 1 y 2 y rebasa en los dos; al enviar se escribe
+    otro solo en el del 1. Falta el de la arena: vuelve con lo escrito, sin el del 2, que vale."""
+    cemento, arena = g.insumo("MAT-CEM"), g.insumo("MAT-ARE")
+    otro = otro_residente(g)
+    mia = requisiciones.crear(g.residente, g.obra)
+    (del_1,) = requisiciones.agregar(mia, [g.muros(1)], cemento, D("4"), motivo="Merma")
+    requisiciones.agregar(mia, [g.muros(2)], cemento, D("4"), motivo="Merma")
+    (de_la_arena,) = requisiciones.agregar(mia, [g.muros(1)], arena, D("0.8"))
+    suya = requisiciones.crear(otro, g.obra)
+    for edificio in (1, 2):
+        requisiciones.agregar(suya, [g.muros(edificio)], cemento, D("1"))
+    requisiciones.agregar(suya, [g.muros(1)], arena, D("0.3"))
+    requisiciones.enviar(otro, suya)
+    client.force_login(g.residente)
+
+    respuesta = client.post(_url("enviar", mia.pk), {f"motivo-{del_1.pk}": "Desperdicio"})
+
+    escritos = _motivos(respuesta.text)
+    assert escritos == {f"motivo-{del_1.pk}": "Desperdicio", f"motivo-{de_la_arena.pk}": ""}
+
+
+def test_al_regresar_ya_no_pide_el_motivo_del_que_dejo_de_rebasar(client, g):
+    """Mientras se escribe el motivo del cemento, quien se llevó su saldo cancela y otro envío se
+    lleva el de la arena: vuelve pidiendo solo el de la arena."""
+    cemento, arena = g.insumo("MAT-CEM"), g.insumo("MAT-ARE")
+    otro = otro_residente(g)
+    mia = requisiciones.crear(g.residente, g.obra)
+    (del_cemento,) = requisiciones.agregar(mia, [g.muros(1)], cemento, D("4"))
+    (de_la_arena,) = requisiciones.agregar(mia, [g.muros(1)], arena, D("0.8"))
+
+    def se_lleva(insumo, cantidad):
+        suya = requisiciones.crear(otro, g.obra)
+        requisiciones.agregar(suya, [g.muros(1)], insumo, D(cantidad))
+        requisiciones.enviar(otro, suya)
+        return suya
+
+    del_otro = se_lleva(cemento, "1")
+    client.force_login(g.residente)
+    respuesta = client.post(_url("enviar", mia.pk))
+    assert _motivos(respuesta.text) == {f"motivo-{del_cemento.pk}": ""}
+    requisiciones.cancelar(otro, del_otro, "Ya no se ocupa")
+    se_lleva(arena, "0.3")
+
+    respuesta = client.post(_url("enviar", mia.pk), {f"motivo-{del_cemento.pk}": "Merma"})
+
+    assert _motivos(respuesta.text) == {f"motivo-{de_la_arena.pk}": ""}
+
+
 def test_al_regresar_con_un_error_dice_la_misma_cifra(client, g):
     mia, renglones, suya, otro = _caso_base(g)
     requisiciones.enviar(otro, suya)
