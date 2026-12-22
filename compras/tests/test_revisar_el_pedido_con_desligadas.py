@@ -22,7 +22,7 @@ from compras.models import SituacionDeLaFactura
 from compras.tests.test_pantallas_del_cuadre import PANTALLAS
 from tests.elementos import elemento, elementos, mensajes, texto
 from tests.envio import a_donde_envia, como_datos, lo_que_manda
-from tests.pagos_por_factura import DatosComunes, saldos_de, transferencia
+from tests.pagos_por_factura import DatosComunes, en_el_sat, saldos_de, transferencia
 
 pytestmark = pytest.mark.django_db
 
@@ -194,8 +194,9 @@ def test_con_1_desligada_y_con_3_hace_las_mismas_consultas(c):
 def test_depende_de_alguno_dice_si_hay_que_consultar_y_solo_pregunta_a_la_base_sin_ligadas(c):
     _pagar(c, "F-201", "3000.00")
     _desligar(c, "F-201", "PE-11")
+    en_el_sat(c["F-401"])  # la única ligada de PE-13, cancelada
     _desligar(c, "F-501", "PE-15")  # sin pagos
-    folios = ["PE-10", "PE-11", "PE-12", "PE-15"]
+    folios = ["PE-10", "PE-11", "PE-12", "PE-13", "PE-15"]
 
     def depende(folio: str) -> tuple[bool, int]:
         su_cuadre = cuadre.de(c[folio])
@@ -207,6 +208,7 @@ def test_depende_de_alguno_dice_si_hay_que_consultar_y_solo_pregunta_a_la_base_s
         "PE-10": (True, 0),  # con ligadas
         "PE-11": (True, 1),  # sin ligadas, con una desligada con pagos
         "PE-12": (False, 1),  # sin facturas
+        "PE-13": (True, 0),  # con una ligada, aunque ya no cuente
         "PE-15": (False, 1),  # sin ligadas, con una desligada sin pagos
     }
     # Lo mismo que si se leyeran.
@@ -214,6 +216,7 @@ def test_depende_de_alguno_dice_si_hay_que_consultar_y_solo_pregunta_a_la_base_s
         "PE-10": True,
         "PE-11": True,
         "PE-12": False,
+        "PE-13": True,
         "PE-15": False,
     }
 
@@ -282,6 +285,7 @@ def test_pe15_cancelado_recupera_los_3000_de_f501_al_revisarlo_desde_su_pagina(
 
     respuesta = _pulsar(client, antes)
 
+    assert respuesta.redirect_chain[-1][0] == reverse("compras:pedido", args=[c["PE-15"].pk])
     assert mensajes(respuesta.text) == ["El SAT respondió por el comprobante del pedido."]
     despues = elemento(respuesta.text, "[data-cuadre]")
     assert _cifra_pagada(despues) == "$3,000.00"
