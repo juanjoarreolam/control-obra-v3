@@ -9,22 +9,28 @@ es R-1 E1 (4), R-1 E2 (6), R-2 E3 (5). Llega todo en una recepción: el cemento 
 arena directo al frente.
 """
 
+from dataclasses import replace
 from decimal import Decimal as D
 
 import pytest
 from django.urls import reverse
 
 from almacen import libro
-from compras import proveedores
+from compras import devoluciones, proveedores
 from compras.models import RenglonDeRequisicion
 from compras.tests.utiles import (
     arboleda,
     campos_por_insumo,
     claves_recibidas,
+    con_el_cemento_de_e3_en_kilos,
     constructora_robledo,
+    del_cemento,
+    emitido,
     envio_de_devolver,
     formulario_de_devolver,
+    kilo_del_cemento,
     pedido_de_cemento_en_kilos,
+    propuesta_del_caso_base,
     recibido_entero,
     recibir_el_caso_base,
 )
@@ -166,6 +172,62 @@ def test_una_devolucion_repartida_en_varios_lotes_se_lee_como_una_por_insumo(
         "Arena · 0.3 m3, Cemento gris · 6 bulto",
         "Cemento gris · 7 bulto",
     ]
+
+
+def _con_el_de(g, edificio: int, propuesta: list, **cambios) -> list:
+    """`propuesta` con `cambios` en su renglón de Muros del Edificio `edificio`."""
+    return [
+        replace(r, **cambios) if r.fila.partida_id == g.muros(edificio).pk else r for r in propuesta
+    ]
+
+
+def _devuelto_por_lote(g, cemex, almacenista, archivos_en_memoria, propuesta, cantidades: dict):
+    """El pedido a Cemex de `propuesta`, recibido entero, con una sola devolución de `cantidades`
+    ({edificio: cantidad del cemento, en la unidad de su renglón}). Da la recepción."""
+    pedido = emitido(g, cemex, constructora_robledo(), propuesta)
+    recepcion = recibido_entero(almacenista, pedido, archivos_en_memoria, FOTO)
+    devoluciones.devolver(
+        almacenista,
+        recepcion,
+        {
+            recepcion.renglones.get(renglon=del_cemento(g, pedido, edificio)): D(cantidad)
+            for edificio, cantidad in cantidades.items()
+        },
+        motivo="Bultos rotos",
+    )
+    return recepcion
+
+
+def test_lo_devuelto_de_un_insumo_en_bultos_y_en_kilos_no_se_suma(
+    client, g, almacenista, archivos_en_memoria
+):
+    cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
+    propuesta = propuesta_del_caso_base(g, cemex, solo_cemento=True)
+    propuesta = con_el_cemento_de_e3_en_kilos(g, _con_el_de(g, 2, propuesta, precio=D("190")))
+    recepcion = _devuelto_por_lote(
+        g, cemex, almacenista, archivos_en_memoria, propuesta, {1: "2", 2: "3", 3: "150"}
+    )
+    client.force_login(almacenista)
+
+    # Control: los bultos de E1 y E2 sí se juntan, aunque por su precio son dos insumos del pedido.
+    assert _lo_devuelto(client, recepcion) == ["Cemento gris · 5 bulto, Cemento gris · 150 kilo"]
+
+
+def test_lo_devuelto_en_dos_kilos_de_distinto_factor_no_se_suma(
+    client, g, almacenista, archivos_en_memoria
+):
+    """La misma unidad es nombre y factor: el kilo de E2 vale 0.025 bulto y el de E3, 0.02."""
+    cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
+    kilo = {"unidad_de_compra": kilo_del_cemento(g), "precio": D("4")}
+    propuesta = propuesta_del_caso_base(g, cemex, solo_cemento=True)
+    propuesta = _con_el_de(g, 2, propuesta, **kilo, factor=D("0.025"), cantidad=D("240"))
+    propuesta = _con_el_de(g, 3, propuesta, **kilo, factor=D("0.02"), cantidad=D("250"))
+    recepcion = _devuelto_por_lote(
+        g, cemex, almacenista, archivos_en_memoria, propuesta, {2: "100", 3: "150"}
+    )
+    client.force_login(almacenista)
+
+    assert _lo_devuelto(client, recepcion) == ["Cemento gris · 100 kilo, Cemento gris · 150 kilo"]
 
 
 def test_lo_devuelto_lleva_separador_de_miles(client, g, almacenista, archivos_en_memoria):
