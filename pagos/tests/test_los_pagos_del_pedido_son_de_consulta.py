@@ -3,7 +3,7 @@ pedido, sus pagos sin factura y los renglones que nombran a sus facturas, cada u
 su fecha, su referencia y su monto; de una transferencia de varios pedidos, solo lo suyo. Los
 pagos de antes salen sin factura, con el folio que se les capturó. Ya no registra: en lugar de su
 formulario, a quien registra pagos en su obra le da el enlace a «Registrar pago» de su empresa y
-su proveedor con los documentos del pedido con saldo marcados.
+su proveedor con los documentos del pedido que se pueden pagar ya marcados.
 
 Vive en las pruebas de `pagos` porque sigue el enlace hasta «Registrar pago» (`pagos`), que
 `compras` no conoce. Los datos son los comunes de la spec (`tests.pagos_por_factura`).
