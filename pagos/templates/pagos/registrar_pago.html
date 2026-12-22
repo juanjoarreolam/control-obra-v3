@@ -21,7 +21,7 @@
     <p class="tenue texto-corrido" data-que-lleva>Lo que {{ lectura.empresa.nombre }} le debe a {{ lectura.proveedor.nombre }} en las obras donde registras pagos, con IVA: cada factura ligada con saldo y lo que le queda por facturar a cada pedido. Marca lo que paga la transferencia y cuánto va a cada documento: lo marcado debe sumar el monto.</p>
   </div>
 
-  {% comment %}La suma de lo marcado y su diferencia con el monto las sigue en vivo static/js/suma-del-pago.js; el servidor pinta la suma con que abre o con que vuelve un envío rechazado. Lo que se registra lo decide el servidor (compras.pagos.registrar_transferencia), con el token del registro común del doble envío (ADR 0032): la marca data-enviar-una-vez y static/js/enviar-una-vez.js solo deshabilitan el botón al enviar.{% endcomment %}
+  {% comment %}La suma de lo marcado y su diferencia con el monto las sigue en vivo static/js/suma-del-pago.js; el servidor pinta la suma con que abre o con que vuelve un envío rechazado, y los dos dicen «—» mientras no sume nada. Lo que se registra lo decide el servidor (compras.pagos.registrar_transferencia), con el token del registro común del doble envío (ADR 0032): la marca data-enviar-una-vez y static/js/enviar-una-vez.js solo deshabilitan el botón al enviar.{% endcomment %}
   <form method="post" class="formulario" data-registrar-pago data-enviar-una-vez>
     {% csrf_token %}
     {{ form.token }}

@@ -9,12 +9,14 @@
 // además su pedido (data-del-pedido) y lo que se le puede pagar hoy (data-tope-del-pedido): lo
 // propuesto no pasa de lo que queda de eso después de los demás marcados del mismo pedido, y si no
 // queda nada no propone. El documento del que hoy no se puede pagar nada no tiene casilla ni campo.
-// La suma ([data-suma]) es la de los montos de los marcados, y la diferencia ([data-diferencia]) la
-// del monto de la transferencia (input[data-monto-de-la-transferencia]) menos esa suma: «Faltan $X por aplicar» si queda algo, «$0.00» si dan lo mismo, «Lo marcado pasa
-// del monto por $X» si se pasa, y «—» sin monto. Un monto vacío o que su campo no admite (lo que
-// no es cifra, más de dos decimales) cuenta cero. Se suma en centavos exactos (BigInt, con
-// static/js/cantidad-escrita.js), una vez por turno (static/js/una-vez-por-turno.js). Es una
-// ayuda: lo que se registra y si los renglones suman el monto lo decide el servidor.
+// La suma ([data-suma]) es la de los montos de los marcados, o «—» mientras no sume nada, como la
+// pinta la plantilla; y la diferencia ([data-diferencia]), la del monto de la transferencia
+// (input[data-monto-de-la-transferencia]) menos esa suma: «Faltan $X por aplicar» si queda algo,
+// «$0.00» si dan lo mismo, «Lo marcado pasa del monto por $X» si se pasa, y «—» sin monto. Un monto
+// vacío o que su campo no admite (lo que no es cifra, más de dos decimales) cuenta cero. Se suma en
+// centavos exactos (BigInt, con static/js/cantidad-escrita.js), una vez por turno
+// (static/js/una-vez-por-turno.js). Es una ayuda: lo que se registra y si los renglones suman el
+// monto lo decide el servidor.
 //
 // Archivo estático y sin nada en línea: lo exige la CSP (config/settings.py).
 (function () {
@@ -95,7 +97,7 @@
         total += centavos(suyo.monto) || CERO;
       }
     });
-    suma.textContent = enPesos(total);
+    suma.textContent = total > CERO ? enPesos(total) : "—";
     var monto = centavos(montoDeLaTransferencia);
     if (monto === null) {
       diferencia.textContent = "—";
