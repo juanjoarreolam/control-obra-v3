@@ -391,6 +391,40 @@ def test_la_por_ligar_no_sale_si_sin_ella_un_egreso_empezaria_a_restar(admin, co
     assert not Comprobante.objects.filter(pk=a2.pk).exists()
 
 
+def test_la_por_ligar_no_sale_si_sin_ella_el_egreso_que_sustituye_a_su_egreso_restaria(
+    admin, compras, subir, cod8
+):
+    """E1 relaciona con 04 solo a A2, por ligar, y E3 acredita solo a A4, del COD-8. E2 sustituye
+    a los dos y no relaciona nada más: hereda a A2 y a A4, que no son de un mismo pedido, y no
+    resta. Sin A2, E1 no acreditaría nada y E2 heredaría solo a A4: restaría del COD-8, al que E1
+    no relaciona; se llega por su cadena (quien lo sustituye, y a quién más sustituye ese)."""
+    (a4,) = subir(factura_por(4, "3000.00", "480.00"))  # $3,480.00
+    facturas.ligar(compras, a4, cod8)
+    (a2,) = subir(factura_por(2, "1000.00", "160.00"))
+    e3 = egreso_por(3, "1000.00", "160.00", (("01", a4.uuid),))  # $1,160.00
+    e2 = egreso_por(  # $580.00
+        2, "500.00", "80.00", (("04", uuid_del_egreso(1)), ("04", uuid_del_egreso(3)))
+    )
+    e1 = egreso_por(1, "1500.00", "240.00", (("04", a2.uuid),))  # $1,740.00
+    subir(e1, e3, e2)
+    assert _facturado(cod8) == {cod8.pk: D("3480.00")}
+
+    with pytest.raises(sacar_comprobantes.SacarRechazado) as rechazo:
+        sacar_comprobantes.sacar(admin, a2, MOTIVO)
+
+    assert str(rechazo.value) == (
+        "Sacarla cambiaría lo facturado del pedido COD-8: desliga antes la factura de ese pedido "
+        "que un egreso relaciona junto con ella."
+    )
+    assert Comprobante.objects.filter(pk=a2.pk).exists()
+    assert _facturado(cod8) == {cod8.pk: D("3480.00")}
+    assert (ComprobanteSacado.objects.count(), _sacadas()) == (0, [])
+    # Control: con A4 desligada ya no mueve lo facturado de ningún pedido, y sale.
+    facturas.desligar(compras, a4, cod8)
+    sacar_comprobantes.sacar(admin, a2, MOTIVO)
+    assert not Comprobante.objects.filter(pk=a2.pk).exists()
+
+
 def test_la_por_ligar_de_otro_emisor_no_sale_si_sin_ella_un_egreso_dejaria_de_restar(
     admin, compras, subir, cod7
 ):
