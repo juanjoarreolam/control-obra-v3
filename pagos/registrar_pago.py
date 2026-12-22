@@ -14,8 +14,8 @@ emitidos o cerrados: `compras.pagos.admite_pagos`) en las obras donde `usuario` 
 ADR 0029): cada factura ligada que cuenta con saldo, y lo por facturar, si queda algo. Las facturas
 van por su pedido (por folio) y, dentro, en el orden en que se les aplica lo pagado; después, los
 pedidos con algo por facturar, por folio. Lo que no se paga no sale: una factura por ligar, «no
-es de pedido», cancelada, sustituida o en otra moneda (no cuenta), un pedido cancelado o por
-autorizar, y un documento sin saldo.
+es de pedido», cancelada, sustituida, que el SAT no encuentra o en otra moneda (no cuenta), un
+pedido cancelado o por autorizar, y un documento sin saldo.
 
 **La dirección** nombra a los documentos marcados por su clave (`?documento=factura-<pk>`,
 `?documento=por-facturar-<pk del pedido>`, una vez por documento): así se llega con ellos desde
@@ -32,8 +32,9 @@ pago cumple el tope de cada documento y el de su pedido (ADR 0029). La lista los
 nada de lo que se debe:
 
 - el documento del que hoy no se puede pagar nada (`se_paga` falso) sale con su saldo, sin casilla
-  ni monto, porque espera él (`espera`) o porque lo detiene su pedido (`lo_detiene_su_pedido`: lo
-  de más está en otra de sus facturas). Aunque la dirección lo nombre, no llega marcado;
+  ni monto, porque espera él (`espera_autorizacion`) o porque lo detiene su pedido
+  (`lo_detiene_su_pedido`: lo de más está en otra de sus facturas). Aunque la dirección lo nombre,
+  no llega marcado;
 - el que se puede pagar en parte propone esa parte y dice por qué no todo.
 
 El folio de su pedido liga a donde se autoriza (el pedido), a quien abre los pedidos de la obra. A
@@ -55,8 +56,9 @@ from django.utils import timezone
 from compras import acceso as de_compras
 from compras import por_pagar
 from compras.models import PEDIDOS_VIGENTES, Comprobante, Empresa, Pedido, Proveedor
-from compras.pagos import CENTAVO, monto_propuesto
+from compras.pagos import monto_propuesto
 from cuentas.enviados import entero
+from cuentas.pesos import CENTAVO
 from obras.models import Obra
 from pagos import acceso, fechas
 
@@ -123,17 +125,16 @@ class Documento:
     # llega, si llega marcado. Los dos, None a quien no ve costos.
     por_proponer: Decimal | None
     propuesto: Decimal | None
-    se_paga: bool = True  # ¿se puede pagar hoy algo de él?
-    # Parte o todo él espera autorización, y cuánto (None a quien no ve costos).
-    espera: bool = False
-    en_espera: Decimal | None = None
+    se_paga: bool  # ¿se puede pagar hoy algo de él?
+    espera_autorizacion: bool  # ¿parte o todo él?
+    espera: Decimal | None  # cuánto; None si nada espera y a quien no ve costos
     # Lo detiene o lo limita lo facturado de más de otra factura de su pedido.
-    lo_detiene_su_pedido: bool = False
+    lo_detiene_su_pedido: bool
     # Lo que se le puede pagar hoy a su pedido entre todos sus documentos, si algo espera; None si
     # nada espera (su pedido no quita nada) y a quien no ve costos.
-    tope_del_pedido: Decimal | None = None
+    pagable_del_pedido: Decimal | None
     # La página de su pedido, donde se autoriza, si algo lo detiene y el usuario la abre.
-    se_autoriza_en: str | None = None
+    se_autoriza_en: str | None
 
     @property
     def clave(self) -> str:
@@ -219,12 +220,12 @@ def _del_pedido(
     pedido = lectura.pedido
     con_saldo = [d for d in lectura.documentos if d.saldo > 0]
     elegidos = [d for d in con_saldo if clave(d.factura or pedido) in marcados]
-    propuestas = {clave(d.factura or pedido): cuanto for d, cuanto in lectura.propuestas(elegidos)}
+    propuestas = dict(lectura.propuestas(elegidos))
     documentos = []
     for d in con_saldo:
         if d.factura is not None:
             d.factura.pedido = pedido  # para su vencimiento, sin volver a leerlo
-        propuesta = propuestas.get(clave(d.factura or pedido), CERO)
+        pagable, propuesta = lectura.pagable_de(d), propuestas.get(d, CERO)
         lo_detiene_su_pedido = lectura.lo_detiene_el_pedido(d)
         documentos.append(
             Documento(
@@ -232,13 +233,13 @@ def _del_pedido(
                 d.factura,
                 saldo=d.saldo if ve_costos else None,
                 marcado=propuesta > 0,
-                por_proponer=monto_propuesto(lectura.pagable_de(d), ve_costos=ve_costos),
+                por_proponer=monto_propuesto(pagable, ve_costos=ve_costos),
                 propuesto=monto_propuesto(propuesta, ve_costos=ve_costos),
-                se_paga=lectura.pagable_de(d) > 0,
-                espera=d.espera > 0,
-                en_espera=d.espera if ve_costos and d.espera else None,
+                se_paga=pagable > 0,
+                espera_autorizacion=d.espera > 0,
+                espera=d.espera if ve_costos and d.espera else None,
                 lo_detiene_su_pedido=lo_detiene_su_pedido,
-                tope_del_pedido=max(lectura.pagable, CERO).quantize(CENTAVO)
+                pagable_del_pedido=max(lectura.pagable, CERO).quantize(CENTAVO)
                 if ve_costos and lectura.en_espera
                 else None,
                 se_autoriza_en=reverse("compras:pedido", args=[pedido.pk])
