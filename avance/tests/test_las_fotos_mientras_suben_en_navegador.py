@@ -270,19 +270,24 @@ def test_la_subida_que_termina_tarde_no_mete_la_foto_ni_toca_el_boton(pagina, su
     expect(_estado(pagina)).to_have_text("1 de 5 fotos listas.")
 
 
-def test_de_varias_la_perdida_detiene_las_que_faltan_y_dice_cuantas_quedaron(pagina, subidas):
+def test_de_varias_la_perdida_no_detiene_las_que_faltan(pagina, subidas, archivos_en_memoria):
     con_el_reloj_en_la_mano(pagina)
     _elegir(pagina, 3)
-    subidas.esperar(pagina)
-    subidas.soltar_una()
-    expect(_listas(pagina)).to_have_count(1)
     subidas.esperar(pagina)
 
     adelantar(pagina, 60)
 
-    expect(_estado(pagina)).to_have_text(f"{PERDIDA} 1 de 5 fotos listas.")
+    subidas.esperar(pagina, 2)  # la perdida y la segunda
+    _se_espera(pagina)
+    subidas.rutas.pop(0)
+    subidas.soltar_una()
+    subidas.esperar(pagina)  # la tercera
+    _se_espera(pagina)
+    subidas.soltar_una()
+    expect(_estado(pagina)).to_have_text(PERDIDA)
     _ya_se_puede(pagina)
-    assert len(subidas.rutas) == 1  # la tercera no se intentó
+    expect(_listas(pagina)).to_have_count(2)
+    assert list(archivos_en_memoria.objetos.values()) == [b"foto 1", b"foto 2"]
 
 
 def test_el_boton_deshabilitado_por_otro_motivo_sigue_asi_al_terminar(pagina, subidas):

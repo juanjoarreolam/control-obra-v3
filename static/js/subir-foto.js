@@ -15,7 +15,7 @@
 //
 // Si algo falla, la promesa se rechaza con el mensaje de la app (ya dice qué hacer) o uno propio.
 // También si pasa un minuto sin avanzar (el tiempo sin avance, no el total): la subida se da por
-// perdida (`error.perdida`) y lo que llegue de ella después no hace nada.
+// perdida y lo que llegue de ella después no hace nada.
 //
 // Archivo estático y sin nada en línea: lo exige la CSP (config/settings.py).
 (function () {
@@ -68,7 +68,6 @@
       };
       function perder() {
         perdida = new Error(que.noSubio + ": pasó un minuto sin avanzar. Vuelve a " + que.vuelve);
-        perdida.perdida = true;
         rechazar(perdida);
         if (intento.peticion) {
           intento.peticion.abort();
