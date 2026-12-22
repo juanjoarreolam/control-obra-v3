@@ -128,7 +128,10 @@ def crear(
     reemplazar: bool = False,
 ) -> Requisicion:
     """La propuesta de la `semana` con un renglón por cada `Propuesto`. `necesidades` y
-    `avance` se guardan para la revisión (`necesidades_al_generar`, `avance_al_generar`).
+    `avance` se guardan para la revisión (`necesidades_al_generar`, `avance_al_generar`) en
+    `Requisicion.programa`, que guarda también lo que propuso el programa, exacto y por insumo y
+    partida de control (`Requisicion.propuso`): de ahí sale el «Propuesto: X» de cada renglón,
+    también al pasarlo a otra unidad.
 
     Si ya hay una, `YaHayPropuesta` o, con `reemplazar`, la borra con sus renglones y arma la
     nueva (que no conserva nada de la anterior). Sin nada que proponer, `PropuestaRechazada`.
