@@ -1,5 +1,6 @@
 """«Guardar» en Partidas de control avisa si cambia cuántas viviendas cuentan: los niveles del
 prototipo son las etiquetas de sus partidas, y una vivienda de un nivel que ya no está no cuenta.
+«Quitar», «Juntar», «Elegir los conceptos sin partida» y «Guardar sus conceptos» avisan igual.
 Y lo que dicen después la ficha del lote y las viviendas del prototipo, también antes de elegir
 las partidas de control."""
 
@@ -8,19 +9,30 @@ from django.urls import reverse
 
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from presupuesto import partidas, vigente, viviendas
-from presupuesto.models import ViviendaDelLote
+from presupuesto.models import Presupuesto, ViviendaDelLote
 from presupuesto.tests.utiles import (
+    CIMBRA,
+    CONCRETO,
+    MALLA,
+    NIVELES_DE_CUATRO,
+    cimentacion_del_edificio,
     con_edificios,
+    con_muros_de_conceptos,
+    concepto_del_muro,
     pantalla_de_partidas,
     partida_de_opus,
+    prototipo_de_muros,
     publicar_sintetico,
     renglon_de_opus,
+    usos_dobles,
 )
-from tests.elementos import elemento, elementos, mensajes, texto
+from presupuesto.tests.utiles import muro as muro_de_conceptos
+from tests.consultas import alrededor_del_candado, anotar_consultas, partidas_leidas
+from tests.elementos import elemento, elementos, mensajes, mensajes_con_su_nivel, texto
 
 pytestmark = pytest.mark.django_db
 
-PB, N1, N2 = 1010, 1020, 1030  # los muros del Edificio 1, la rama modelo
+PB, N1, N2, N3 = MUROS = 1010, 1020, 1030, 1040  # los del Edificio 1, la rama modelo
 TRES = ("PB", "N1", "N2")
 NORTE_Y_SUR = ["Norte", "Sur"]
 
@@ -38,17 +50,17 @@ def control(client, obra):
     return usuario
 
 
-def _sin_partidas(obra, edificios: int):
+def _sin_partidas(obra, edificios: int, muros: int = 3):
     return publicar_sintetico(
-        obra, con_edificios(edificios, niveles=TRES), nivel_de_lotificacion=2
+        obra, con_edificios(edificios, niveles=NIVELES_DE_CUATRO[:muros]), nivel_de_lotificacion=2
     ).presupuesto
 
 
 def _de_tres_niveles(obra, control, edificios: int = 10, etiquetas=TRES, por_nivel=None):
-    """Los tres muros del Edificio 1 elegidos con esas etiquetas y réplica en los demás, y dos
+    """Los muros del Edificio 1, uno por etiqueta, elegidos con ellas y réplica en los demás, y dos
     viviendas en cada nivel (o las de `por_nivel`)."""
-    presupuesto = _sin_partidas(obra, edificios)
-    muros = [renglon_de_opus(presupuesto, i) for i in (PB, N1, N2)]
+    presupuesto = _sin_partidas(obra, edificios, len(etiquetas))
+    muros = [renglon_de_opus(presupuesto, i) for i in MUROS[: len(etiquetas)]]
     partidas.elegir(control, presupuesto, muros, dict(zip(muros, etiquetas, strict=True)))
     niveles = [e for e in dict.fromkeys(etiquetas) if e]
     if niveles:
@@ -336,6 +348,314 @@ def test_partidas_de_control_dice_que_la_etiqueta_define_que_viviendas_cuentan(
     assert sobre_la_etiqueta(urbanizacion).endswith(
         "antes de guardar; solo agrupa la captura y los porcentajes."
     )
+
+
+# --- Quitar, juntar, elegir de una vez y cambiar conceptos ----------------------------------
+
+SE_VA_N2 = "20 viviendas dejan de contar: el nivel N2 ya no está en el prototipo."
+FALTA_DECIR_CUANTAS = (
+    "4 viviendas dejan de contar: el prototipo ya tiene niveles y falta decir cuántas hay en cada"
+    " uno."
+)
+
+
+def _enviar(client, presupuesto, datos: dict) -> list[tuple[str, str]]:
+    """Los mensajes, con su nivel, de ese envío en la rama modelo."""
+    respuesta = client.post(pantalla_de_partidas(presupuesto), datos, follow=True)
+    return mensajes_con_su_nivel(respuesta.text)
+
+
+def _quitar(client, presupuesto, opus_id: int) -> list[tuple[str, str]]:
+    return _enviar(client, presupuesto, {"quitar": partida_de_opus(opus_id).pk})
+
+
+def test_quitar_la_unica_partida_de_n2_avisa_las_20_viviendas(client, obra, control):
+    presupuesto = _de_tres_niveles(obra, control)
+    assert _cuantas(presupuesto) == 60
+
+    avisos = _quitar(client, presupuesto, N2)
+
+    assert _cuantas(presupuesto) == 40
+    assert avisos == [
+        ("10 partidas de control quitadas.", "success"),
+        (SE_VA_N2, "warning"),
+    ]
+
+
+def test_quitar_avisa_hasta_que_se_va_la_ultima_partida_del_nivel(client, obra, control):
+    presupuesto = _de_tres_niveles(obra, control, etiquetas=("PB", "N1", "N2", "N2"))
+    assert _cuantas(presupuesto) == 60
+
+    una = _quitar(client, presupuesto, N3)
+    assert _cuantas(presupuesto) == 60
+    la_otra = _quitar(client, presupuesto, N2)
+
+    assert _cuantas(presupuesto) == 40
+    quitadas = ("10 partidas de control quitadas.", "success")
+    assert una == [quitadas]
+    assert la_otra == [quitadas, (SE_VA_N2, "warning")]
+
+
+def test_quitar_la_ultima_que_tenia_nivel_avisa_que_cada_lote_cuenta_como_una(
+    client, obra, control
+):
+    presupuesto = _de_tres_niveles(obra, control, etiquetas=("", "", "N2"))
+    assert _cuantas(presupuesto) == 20
+
+    avisos = _quitar(client, presupuesto, N2)
+
+    assert _cuantas(presupuesto) == 10
+    assert avisos == [
+        ("10 partidas de control quitadas.", "success"),
+        (
+            "El prototipo ya no tiene niveles: cada lote cuenta como una vivienda (10 en total).",
+            "warning",
+        ),
+    ]
+
+
+def test_quitar_una_elegida_a_mano_en_otro_lote_no_avisa(client, obra, control):
+    presupuesto = _de_tres_niveles(obra, control)
+    # Control: la de la rama modelo sí avisa.
+    assert _quitar(client, presupuesto, N2)[1:] == [(SE_VA_N2, "warning")]
+    # A mano en el Edificio 3, con un nivel que tiene viviendas capturadas y ya no cuentan.
+    assert _elegir_en(client, presupuesto, 3, 3030, "N2") == ["1 partida de control elegida."]
+    assert _cuantas(presupuesto) == 40
+
+    avisos = _quitar(client, presupuesto, 3030)
+
+    assert avisos == [("1 partida de control quitada.", "success")]
+    assert _cuantas(presupuesto) == 40
+
+
+def test_si_no_se_puede_quitar_solo_sale_el_rechazo(client, obra, control):
+    presupuesto = _de_tres_niveles(obra, control)
+    with usos_dobles("partidas", "avance") as cargadas:
+        cargadas["avance"].add(partida_de_opus(N2).pk)
+
+        avisos = _quitar(client, presupuesto, N2)
+
+    assert avisos == [
+        (
+            "No se puede quitar «Muro N2 · Entrega de Edificio 1»: «Muro N2 · Entrega de Edificio"
+            " 1» tiene avance.",
+            "error",
+        )
+    ]
+    assert _cuantas(presupuesto) == 60
+    # Control: sin avance, la misma se quita y avisa.
+    assert _quitar(client, presupuesto, N2)[1:] == [(SE_VA_N2, "warning")]
+
+
+def _de_conceptos(obra, control):
+    """Diez edificios de muros de varios conceptos con dos viviendas por nivel y una partida en cada
+    uno: la «Cimentación» en PB, la cimbra del «MURO N1» en N1 y la malla del «MURO N2» en N2."""
+    presupuesto = prototipo_de_muros(obra, 10, con_cimentacion=True)
+    una_por_nivel = {
+        cimentacion_del_edificio(1): "PB",
+        concepto_del_muro(1, 1, CIMBRA): "N1",
+        concepto_del_muro(1, 2, MALLA): "N2",
+    }
+    etiquetas = {renglon_de_opus(presupuesto, i): e for i, e in una_por_nivel.items()}
+    partidas.elegir(control, presupuesto, list(etiquetas), etiquetas)
+    viviendas.guardar_prototipo(control, presupuesto, dict.fromkeys(TRES, NORTE_Y_SUR))
+    return presupuesto
+
+
+def _juntar(client, presupuesto, nivel: int, cuales, etiqueta: str) -> list[tuple[str, str]]:
+    """Los mensajes de «Juntar» esos conceptos del muro de ese nivel con esa etiqueta."""
+    agrupador = renglon_de_opus(presupuesto, muro_de_conceptos(1, nivel)).pk
+    datos = {
+        "renglon": [
+            renglon_de_opus(presupuesto, concepto_del_muro(1, nivel, cual)).pk for cual in cuales
+        ],
+        "juntar": agrupador,
+        f"nombre-juntar-{agrupador}": "Relleno",
+        f"etiqueta-juntar-{agrupador}": etiqueta,
+    }
+    return _enviar(client, presupuesto, datos)
+
+
+def test_juntar_avisa_si_la_partida_que_sustituye_se_lleva_su_nivel(client, obra, control):
+    presupuesto = _de_conceptos(obra, control)
+    assert _cuantas(presupuesto) == 60
+
+    # La malla ya es la partida de N2: la juntada la sustituye.
+    avisos = _juntar(client, presupuesto, 2, (MALLA, CONCRETO), "N1")
+
+    assert _cuantas(presupuesto) == 40
+    assert avisos == [
+        (
+            "Partida de control «MURO N2 › Relleno» creada con 2 conceptos y 9 réplicas en los"
+            " demás lotes.",
+            "success",
+        ),
+        (SE_VA_N2, "warning"),
+    ]
+
+
+def test_juntar_con_el_mismo_nivel_que_sustituye_no_avisa(client, obra, control):
+    presupuesto = _de_conceptos(obra, control)
+
+    avisos = _juntar(client, presupuesto, 2, (MALLA, CONCRETO), "N2")
+
+    # Control: sí se juntaron, y la malla dejó de ser partida.
+    assert avisos == [
+        (
+            "Partida de control «MURO N2 › Relleno» creada con 2 conceptos y 9 réplicas en los"
+            " demás lotes.",
+            "success",
+        )
+    ]
+    assert vigente.etiquetas(presupuesto) == ["N1", "N2", "PB"]
+    assert _cuantas(presupuesto) == 60
+
+
+def test_juntar_sin_partidas_todavia_avisa_que_falta_decir_cuantas_hay(client, obra, control):
+    presupuesto = prototipo_de_muros(obra, 4)
+    assert _cuantas(presupuesto) == 4
+
+    avisos = _juntar(client, presupuesto, 1, (MALLA, CONCRETO), "N1")
+
+    assert _cuantas(presupuesto) == 0
+    assert avisos[1:] == [(FALTA_DECIR_CUANTAS, "warning")]
+
+
+def _elegir_de_una_vez(client, presupuesto) -> list[tuple[str, str]]:
+    return _enviar(client, presupuesto, {"conceptos_sin_partida": ""})
+
+
+def test_elegir_los_conceptos_sin_partida_avisa_si_sus_nombres_dicen_el_nivel(
+    client, obra, control
+):
+    presupuesto = _sin_partidas(obra, 4)
+    assert _cuantas(presupuesto) == 4
+
+    avisos = _elegir_de_una_vez(client, presupuesto)
+
+    assert _cuantas(presupuesto) == 0
+    assert avisos == [
+        ("3 partidas de control elegidas y 9 réplicas en los demás lotes.", "success"),
+        (FALTA_DECIR_CUANTAS, "warning"),
+    ]
+
+
+def test_elegir_los_conceptos_sin_partida_con_nombres_sin_nivel_no_avisa(client, obra, control):
+    formas = dict.fromkeys(range(1, 5), ("Escalera", "Azotea"))
+    archivo = con_edificios(4, formas=formas)
+    presupuesto = publicar_sintetico(obra, archivo, nivel_de_lotificacion=2).presupuesto
+
+    avisos = _elegir_de_una_vez(client, presupuesto)
+
+    assert avisos == [
+        ("2 partidas de control elegidas y 6 réplicas en los demás lotes.", "success")
+    ]
+    assert _cuantas(presupuesto) == 4
+
+
+def _con_dos_del_muro_n1_juntos(obra, control):
+    """Diez edificios con la «Cimentación» en PB y, juntas en una partida de N1, la cimbra y la
+    malla del «MURO N1»: (el presupuesto, esa partida, el concreto de ese muro, sin partida)."""
+    presupuesto = prototipo_de_muros(obra, 10, con_cimentacion=True)
+    cimentacion = renglon_de_opus(presupuesto, cimentacion_del_edificio(1))
+    partidas.elegir(control, presupuesto, [cimentacion], {cimentacion: "PB"})
+    cimbra, malla, concreto = (
+        renglon_de_opus(presupuesto, concepto_del_muro(1, 1, cual))
+        for cual in (CIMBRA, MALLA, CONCRETO)
+    )
+    juntada, *_ = partidas.juntar(
+        control, presupuesto, [cimbra, malla], "Relleno", etiqueta="N1"
+    ).creadas
+    return presupuesto, juntada, concreto
+
+
+def _guardar_sus_conceptos(client, presupuesto, juntada, *de_mas) -> list[tuple[str, str]]:
+    """Los mensajes de «Guardar sus conceptos» con los que tiene y `de_mas`."""
+    suyos = [*juntada.conceptos.values_list("renglon", flat=True), *(r.pk for r in de_mas)]
+    datos = {"cambiar_conceptos": juntada.pk, f"conceptos-partida-{juntada.pk}": suyos}
+    return _enviar(client, presupuesto, datos)
+
+
+QUEDA_CON_TRES = (
+    "«MURO N1 › Relleno» queda con 3 conceptos y 9 réplicas en los demás lotes.",
+    "success",
+)
+
+
+def test_guardar_sus_conceptos_avisa_si_sustituye_a_la_unica_partida_de_un_nivel(
+    client, obra, control
+):
+    presupuesto, juntada, concreto = _con_dos_del_muro_n1_juntos(obra, control)
+    # La pantalla ya abierta ofrece el concreto, que después se elige en otra pestaña.
+    abierta = elemento(
+        client.get(pantalla_de_partidas(presupuesto)).text,
+        f"[data-partida-de-varios-conceptos={juntada.pk}]",
+    )
+    assert f'name="conceptos-partida-{juntada.pk}" value="{concreto.pk}"' in abierta
+    partidas.elegir(control, presupuesto, [concreto], {concreto: "N2"})
+    viviendas.guardar_prototipo(control, presupuesto, dict.fromkeys(TRES, NORTE_Y_SUR))
+    assert _cuantas(presupuesto) == 60
+
+    avisos = _guardar_sus_conceptos(client, presupuesto, juntada, concreto)
+
+    assert _cuantas(presupuesto) == 40
+    assert avisos == [QUEDA_CON_TRES, (SE_VA_N2, "warning")]
+
+
+def test_guardar_sus_conceptos_sin_sustituir_ninguna_no_avisa(client, obra, control):
+    presupuesto, juntada, concreto = _con_dos_del_muro_n1_juntos(obra, control)
+    viviendas.guardar_prototipo(control, presupuesto, dict.fromkeys(("PB", "N1"), NORTE_Y_SUR))
+
+    avisos = _guardar_sus_conceptos(client, presupuesto, juntada, concreto)
+
+    assert avisos == [QUEDA_CON_TRES]
+    assert _cuantas(presupuesto) == 40
+
+
+def test_en_urbanizacion_ninguna_de_las_cuatro_avisa(client, obra, control):
+    presupuesto = publicar_sintetico(obra, con_muros_de_conceptos(2)).presupuesto
+
+    juntar = _juntar(client, presupuesto, 1, (CIMBRA, MALLA), "Etapa 1")
+    assert vigente.etiquetas(presupuesto) == ["Etapa 1"]
+    (juntada,) = vigente.partidas(presupuesto)
+    concreto = renglon_de_opus(presupuesto, concepto_del_muro(1, 1, CONCRETO))
+    conceptos = _guardar_sus_conceptos(client, presupuesto, juntada, concreto)
+    elegir = _elegir_de_una_vez(client, presupuesto)
+    # Control: con las elegidas hay más áreas, y al quitar la juntada se va la suya.
+    assert len(vigente.etiquetas(presupuesto)) > 1
+    quitar = _enviar(client, presupuesto, {"quitar": juntada.pk})
+    assert "Etapa 1" not in vigente.etiquetas(presupuesto)
+
+    assert [juntar, conceptos, elegir, quitar] == [
+        [("Partida de control «MURO N1 › Relleno» creada con 2 conceptos.", "success")],
+        [("«MURO N1 › Relleno» queda con 3 conceptos.", "success")],
+        [("9 partidas de control elegidas.", "success")],
+        [("1 partida de control quitada.", "success")],
+    ]
+
+
+def test_los_niveles_de_antes_y_de_despues_se_leen_bajo_el_candado_de_la_operacion(
+    client, obra, control, monkeypatch
+):
+    presupuesto = _de_tres_niveles(obra, control, edificios=2)
+    pantalla, datos = pantalla_de_partidas(presupuesto), {"quitar": partida_de_opus(N2).pk}
+
+    def falla(*_):
+        raise RuntimeError("al contar")
+
+    # En la misma transacción: si la cuenta falla, la partida no se quita.
+    with monkeypatch.context() as m, pytest.raises(RuntimeError, match="al contar"):
+        m.setattr(viviendas, "al_cambiar_los_niveles", falla)
+        client.post(pantalla, datos)
+    assert vigente.etiquetas(presupuesto) == ["PB", "N1", "N2"]
+
+    with anotar_consultas() as consultas:
+        client.post(pantalla, datos)
+    antes, despues = alrededor_del_candado(consultas, de=Presupuesto)
+
+    assert vigente.etiquetas(presupuesto) == ["PB", "N1"]
+    assert partidas_leidas(antes) == 0
+    assert partidas_leidas(despues) > 0
 
 
 # --- La ficha del lote y las viviendas del prototipo ----------------------------------------

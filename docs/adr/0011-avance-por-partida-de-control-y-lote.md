@@ -17,7 +17,7 @@ La ubicación en la que se captura el avance de una partida de control es su **l
 
 ## Consequences
 
-- No hay tabla de ubicaciones: la clave del avance es la de compras y almacén, y los niveles de un prototipo son las etiquetas usadas en su rama modelo, en el orden del presupuesto. Las etiquetas se pueden cambiar con avance capturado: no mueven capturas. Cambian los niveles del prototipo y, con ellos, qué viviendas cuentan; al guardar, la app avisa cuántas dejan de contar.
+- No hay tabla de ubicaciones: la clave del avance es la de compras y almacén, y los niveles de un prototipo son las etiquetas usadas en su rama modelo, en el orden del presupuesto. Las etiquetas se pueden cambiar con avance capturado: no mueven capturas. Cambian los niveles del prototipo y, con ellos, qué viviendas cuentan; la app avisa cuántas dejan de contar al guardarlas y también al quitar, juntar o elegir partidas, o al cambiar sus conceptos, si con eso cambian los niveles.
 - Donde los ADR [0003](0003-alcance-de-externos-en-partidas-de-control.md), [0006](0006-estimacion-al-cliente-por-unidades-de-conteo.md) y [0008](0008-programa-semanal-capturado-sin-programa-general.md) dicen «partida de control × ubicación», la ubicación es el lote. La unidad de conteo «nivel» del ADR 0006 son las partidas de control del lote con esa etiqueta; la «vivienda», las de su nivel.
 - Las viviendas con orientación no hacen falta para el avance: se capturan con el contrato (corte 4). En el corte 3 la ficha del lote lleva solo manzana y etapa.
 - Una partida de urbanización que de verdad se ejecute por tramos que Opus no separó se separa en Opus (modificación de presupuesto), no con una tabla de áreas.

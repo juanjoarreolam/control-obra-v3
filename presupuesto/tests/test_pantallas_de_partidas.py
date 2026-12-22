@@ -1125,6 +1125,8 @@ def test_con_muchas_replicas_que_no_casan_solo_se_cuentan(client):
     assert _mensajes(respuesta) == [
         "8 partidas de control elegidas y 18 réplicas en los demás lotes.",
         "No casaron 6 réplicas, en 3 lotes. Lo que haga falta se elige a mano en esos lotes.",
+        "4 viviendas dejan de contar: el prototipo ya tiene niveles y falta decir cuántas hay en"
+        " cada uno.",
     ]
 
 
@@ -1142,7 +1144,8 @@ def test_las_replicas_que_no_casan_se_nombran_en_el_orden_del_arbol(client):
 
     respuesta = client.post(_url(presupuesto), _DE_UNA_VEZ, follow=True)
 
-    (_, no_casaron) = _mensajes(respuesta)
+    # Lo último es el aviso de las viviendas, por los primeros niveles del prototipo.
+    (_, no_casaron, _) = _mensajes(respuesta)
     assert no_casaron.startswith("No casaron: ")
     assert re.findall(r"en «([^»]+)»", no_casaron) == [
         "Entrega de Edificio 2",
@@ -1188,7 +1191,9 @@ def test_se_eligen_en_el_lote_que_se_ve_mientras_no_hay_rama_modelo_y_despues_so
 
     assert muros.rama_modelo == edificio_2
     assert _mensajes(elegidas) == [
-        "6 partidas de control elegidas y 12 réplicas en los demás lotes."
+        "6 partidas de control elegidas y 12 réplicas en los demás lotes.",
+        "3 viviendas dejan de contar: el prototipo ya tiene niveles y falta decir cuántas hay en"
+        " cada uno.",
     ]
     assert _mensajes(rechazo) == [
         "Los conceptos sin partida se eligen de una vez solo en la rama modelo, no en "
