@@ -40,7 +40,7 @@ concurrency:
 #   - lleva la etiqueta suite-completa: al ponérsela y en cada push mientras la tenga, o
 #   - es de Dependabot: en cada push.
 # `/implement-spec` le pone la etiqueta al marcarla lista (CLAUDE.md, «Code review»): desde ahí
-# corre en cada push, el de las pasadas y el de traer main. En main no corre: la PR ya la pasó con
+# corre en cada push, el de los correctores y el de traer main. En main no corre: la PR ya la pasó con
 # main adentro (a mano: workflow_dispatch). El repo es público: los minutos no se cobran, pero la
 # cuenta corre hasta 20 jobs a la vez; una suite son 13 (con «Suite completa en verde»), y los de
 # una segunda esperan turno.
