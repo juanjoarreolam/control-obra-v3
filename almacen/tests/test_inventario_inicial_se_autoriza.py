@@ -12,6 +12,7 @@ from decimal import Decimal as D
 import pytest
 from django.template.defaultfilters import date
 from django.urls import reverse
+from django.utils import timezone
 
 from almacen import ajustes, conteos, libro
 from almacen.models import (
@@ -168,7 +169,9 @@ def test_uno_cerrado_antes_del_cambio_sigue_siendo_el_de_la_obra(
     assert conteos.inventario_inicial(arboleda) == conteo
     pantalla = _existencias(client, almacenista, arboleda)
     hecho = texto(elemento(pantalla, "[data-inventario-hecho]"))
-    assert f"Inventario inicial del {date(conteo.resuelto_en, 'j M Y')}" in hecho
+    assert (
+        f"Inventario inicial del {date(timezone.localtime(conteo.resuelto_en), 'j M Y')}" in hecho
+    )
     assert "Hacer el inventario inicial" not in pantalla
     (sobrante,) = conteos.sobrante_del_inventario_inicial(arboleda).values()
     assert sobrante.importe == D("1200")
@@ -224,7 +227,9 @@ def test_sin_diferencias_se_cierra_solo_sin_aviso(client, arboleda, almacenista,
     assert conteos.inventario_inicial(arboleda) == conteo
     pantalla = _existencias(client, almacenista, arboleda)
     hecho = texto(elemento(pantalla, "[data-inventario-hecho]"))
-    assert f"Inventario inicial del {date(conteo.resuelto_en, 'j M Y')}" in hecho
+    assert (
+        f"Inventario inicial del {date(timezone.localtime(conteo.resuelto_en), 'j M Y')}" in hecho
+    )
     assert "Hacer el inventario inicial" not in pantalla
 
 
