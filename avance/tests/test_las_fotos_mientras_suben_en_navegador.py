@@ -296,6 +296,32 @@ def test_de_tres_la_perdida_deja_la_que_ya_subio_y_no_pide_la_que_falta(
     assert len(permisos) == 2  # la tercera no se pidió
 
 
+def test_si_elige_tres_y_se_pierde_la_unica_que_cabia_dice_cuantas_quedaron(
+    pagina, controles, subidas
+):
+    controles.elegir(fotos(4))
+    for _ in range(4):
+        subidas.esperar(pagina)
+        subidas.soltar_una()
+    controles.dice("4 de 5 fotos listas.")
+    con_el_reloj_en_la_mano(pagina)
+
+    controles.elegir(fotos(3, "de más"))
+    subidas.esperar(pagina)
+    adelantar(pagina, 60)
+
+    controles.dice(f"Una captura lleva a lo más 5 fotos. {LA_FOTO_PERDIDA} 4 de 5 fotos listas.")
+    controles.ya_se_puede()
+    expect(_listas(pagina)).to_have_count(4)
+
+    # Control: si elige una sola y se pierde, sin la cuenta.
+    controles.elegir(fotos(1, "sola"))
+    subidas.esperar(pagina, 2)
+    adelantar(pagina, 60)
+    controles.dice(LA_FOTO_PERDIDA)
+    controles.ya_se_puede()
+
+
 def test_de_tres_la_que_el_bucket_rechaza_no_detiene_la_que_falta(
     pagina, controles, subidas, archivos_en_memoria
 ):

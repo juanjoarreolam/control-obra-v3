@@ -17,7 +17,8 @@
 //
 // Mientras suben, ni el selector ni el botón de enviar se pueden usar (mientrasSube). La que pasa
 // un minuto sin avanzar se da por perdida y las que faltaban ya no se intentan; si falla por otro
-// motivo, sí. Si de varias alguna falló, el mensaje dice también cuántas quedaron listas.
+// motivo, sí. Si se eligieron varias, aunque solo quepa una, y alguna falló, el mensaje dice
+// también cuántas quedaron listas.
 //
 // Archivo estático y sin nada en línea: lo exige la CSP (config/settings.py).
 (function () {
@@ -55,6 +56,7 @@
 
   entrada.addEventListener("change", function () {
     var archivos = Array.prototype.slice.call(entrada.files || []);
+    var eligioVarias = archivos.length > 1;
     var lugar = maximo - listas();
     var aviso = "";
     if (!archivos.length) {
@@ -94,7 +96,7 @@
       yaSubio();
       var cuantas = listas() + " de " + maximo + " fotos listas.";
       if (fallo) {
-        decir(archivos.length > 1 ? fallo.message + " " + cuantas : fallo.message);
+        decir(eligioVarias ? fallo.message + " " + cuantas : fallo.message);
       } else {
         decir(cuantas);
       }
