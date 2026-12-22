@@ -84,8 +84,8 @@ def proveedor(request, pk):
     el RFC de uno validado no se guarda sin confirmar (`proveedores.PideConfirmar`): la ficha
     vuelve con la confirmación, que dice que pierde la validación y que sus comprobantes salen de
     la app (cuántos, solo al administrador), y lleva lo capturado para enviarlo otra vez con
-    `confirmar`. Las reglas de siempre del nombre, del RFC y de las facturas ligadas rechazan
-    antes de pedirla."""
+    `confirmar`. Las reglas de siempre del nombre, del RFC y de las facturas ligadas o con pagos
+    rechazan antes de pedirla."""
     elegido = get_object_or_404(Proveedor, pk=pk)
     exigir_proveedores(request.user, envia=True)
     valida = SUBEN_FACTURAS.en_alguna(request.user)
@@ -191,9 +191,10 @@ def quitar_la_validacion(request, pk):
     todas las empresas (`proveedores.quitar_la_validacion`). Abrirla muestra la confirmación, que
     dice cuántos comprobantes saldrán de la app y advierte, sin contarlo, que lo subido a mano que
     no esté en el equipo del script no regresará solo: la app no sabe qué se subió a mano.
-    Enviarla la quita y vuelve a la ficha; con facturas ligadas se rechaza con su motivo. 403 a
-    cualquier otro, al abrirla y al enviarla. No se protege contra el doble envío (ADR 0032): quita
-    algo, y el segundo envío encuentra que ya no está validado y lo dice."""
+    Enviarla la quita y vuelve a la ficha; con facturas ligadas, o con pagos que las nombran, se
+    rechaza con su motivo. 403 a cualquier otro, al abrirla y al enviarla. No se protege contra el
+    doble envío (ADR 0032): quita algo, y el segundo envío encuentra que ya no está validado y lo
+    dice."""
     exigir_que_suba_facturas(request.user)
     elegido = get_object_or_404(Proveedor, pk=pk)
     ficha = reverse("compras:proveedor", args=[elegido.pk])

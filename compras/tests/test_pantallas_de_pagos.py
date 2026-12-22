@@ -1,5 +1,7 @@
 """Pantallas de pagos de compras: el cuadre de los pedidos de la obra (era la cuenta de la obra
-hasta que Pagos salió de Compras, spec #35) y los pagos de cada pedido.
+hasta que Pagos salió de Compras, spec #35) y los pagos de cada pedido, ya de consulta (spec #172,
+ticket #178: el pago se registra en «Registrar pago», de General › Pagos, y lo que pasa al seguir
+su enlace está en `pagos/tests/test_los_pagos_del_pedido_son_de_consulta.py`).
 
 El pedido de las pruebas: 3 bultos de cemento a 195 sin IVA = 678.60 con IVA.
 """
@@ -27,7 +29,6 @@ from cuentas.tests.montos import muestra_monto
 from obras.asignaciones import asignar_rol
 from obras.tests.utiles import asignar, crear_administrador, crear_usuario
 from tests.elementos import elemento, texto
-from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -70,35 +71,34 @@ def pedido(g):
     return _pedido(g)
 
 
-def _pagar(client, pedido, **datos):
-    """Abre los pagos de `pedido` y manda su formulario, con su token (`cuentas.doble_envio`),
-    lleno con el pago de las pruebas y lo que cambien `datos`."""
-    url = reverse("compras:pagos_del_pedido", args=[pedido.pk])
-    datos = {"fecha": "2026-10-15", "monto": "300", "referencia": "SPEI 123"} | datos
-    return client.post(url, envio_al_abrir(client, url) | {c: [v] for c, v in datos.items()})
-
-
-def _mandar_sin_abrir(client, pedido, **datos):
-    """Manda un pago a los pagos de `pedido` sin abrirlos, sin token: lo que alcanza quien no
-    tiene el formulario."""
+def _mandar(client, pedido, **datos):
+    """Manda un pago a los pagos de `pedido`, como lo mandaba su formulario de antes: la página ya
+    no registra (spec #172, ticket #178)."""
     datos = {"fecha": "2026-10-15", "monto": "300", "referencia": "SPEI 123"} | datos
     return client.post(reverse("compras:pagos_del_pedido", args=[pedido.pk]), datos)
 
 
-def test_contabilidad_registra_un_pago_desde_el_pedido_y_ve_el_saldo(client, contabilidad, pedido):
-    client.force_login(contabilidad)
-    assert reverse("compras:pagos_del_pedido", args=[pedido.pk]) in (
-        client.get(reverse("compras:pedido", args=[pedido.pk])).text
+def test_contabilidad_llega_desde_el_pedido_a_sus_pagos_y_ve_lo_pagado_y_el_saldo(
+    client, contabilidad, pedido
+):
+    pagos.registrar(
+        contabilidad,
+        pedido,
+        fecha=HOY,
+        monto=D("300"),
+        referencia="SPEI 123",
+        folio_de_factura="A-998",
     )
+    client.force_login(contabilidad)
+    url = reverse("compras:pagos_del_pedido", args=[pedido.pk])
+    assert url in client.get(reverse("compras:pedido", args=[pedido.pk])).text
 
-    respuesta = _pagar(client, pedido, folio_de_factura="A-998")
+    pantalla = client.get(url).text
 
-    assert respuesta.status_code == 302
-    assert pagos.saldo_por_pagar(pedido) == D("378.60")
-    pantalla = client.get(respuesta.url).text
-    assert "SPEI 123" in pantalla
-    assert "A-998" in pantalla
-    assert "378.60" in pantalla
+    registrados = elemento(pantalla, "[data-pagos-registrados]")
+    assert "SPEI 123" in registrados
+    assert "A-998" in registrados
+    assert texto(elemento(pantalla, "[data-cuenta-del-pedido]")).endswith("Saldo por pagar $378.60")
 
 
 def test_direccion_ve_los_pagos_pero_no_los_registra(client, g, contabilidad, pedido):
@@ -111,9 +111,12 @@ def test_direccion_ve_los_pagos_pero_no_los_registra(client, g, contabilidad, pe
     pantalla = client.get(url).text
 
     assert "SPEI 123" in pantalla
-    assert "Registrar pago" not in pantalla
-    assert _mandar_sin_abrir(client, pedido, referencia="SPEI 124").status_code == 403
+    assert "data-registrar-pago" not in pantalla
+    assert _mandar(client, pedido, referencia="SPEI 124").status_code == 405
     assert pagos.saldo_por_pagar(pedido) == D("378.60")
+    # Control: a contabilidad, la misma página le da el enlace para registrar.
+    client.force_login(contabilidad)
+    assert "data-registrar-pago" in client.get(url).text
 
 
 def test_el_almacenista_no_ve_los_pagos(client, almacenista, pedido):
@@ -123,49 +126,34 @@ def test_el_almacenista_no_ve_los_pagos(client, almacenista, pedido):
         client.get(reverse("compras:pedido", args=[pedido.pk])).text
     )
     assert client.get(reverse("compras:pagos_del_pedido", args=[pedido.pk])).status_code == 403
-    assert _mandar_sin_abrir(client, pedido).status_code == 403
-
-
-def test_un_pago_que_rebasa_el_saldo_se_rechaza_en_la_pantalla(client, contabilidad, pedido):
-    client.force_login(contabilidad)
-
-    respuesta = _pagar(client, pedido, monto="700")
-
-    assert respuesta.status_code == 200
-    assert "rebasa el saldo por pagar" in respuesta.text
+    assert _mandar(client, pedido).status_code == 405
     assert pagos.de(pedido) == []
 
 
-def test_el_rechazo_con_saldo_a_favor_lo_dice_con_palabras_como_la_cuenta(
-    client, g, contabilidad, pedido
-):
+def test_con_saldo_a_favor_la_cuenta_lo_dice_con_palabras(client, g, contabilidad, pedido):
     pagos.registrar(contabilidad, pedido, fecha=HOY, monto=D("678.60"), referencia="SPEI 1")
     comprometido.regresar([(pedido.renglones.get(), D("1"))])  # queda en 452.40
     client.force_login(contabilidad)
 
-    respuesta = _pagar(client, pedido, monto="1", referencia="SPEI 2")
+    pantalla = client.get(reverse("compras:pagos_del_pedido", args=[pedido.pk])).text
 
-    assert respuesta.status_code == 200
-    rechazo = texto(elemento(respuesta.text, "[data-registrar-pago]"))
-    assert "El pedido CA-1 ya no tiene saldo por pagar: tiene $226.20 a favor." in rechazo
-    assert "\N{MINUS SIGN}" not in rechazo and "$-" not in rechazo
-    assert texto(elemento(respuesta.text, "[data-cuenta-del-pedido]")).endswith(
-        "Saldo a favor $226.20"
-    )
-    assert [p.referencia for p in pagos.de(pedido)] == ["SPEI 1"]
+    cuenta = texto(elemento(pantalla, "[data-cuenta-del-pedido]"))
+    assert cuenta.endswith("Saldo a favor $226.20")
+    assert "\N{MINUS SIGN}" not in cuenta and "$-" not in cuenta
 
 
-def test_un_pedido_cancelado_ya_no_admite_pagos_en_la_pantalla(client, g, contabilidad, pedido):
-    pedidos.cancelar(g.compras, pedido, "Ya no se necesita")
+def test_un_pedido_cancelado_no_lleva_el_enlace_para_registrar(client, g, contabilidad, pedido):
+    url = reverse("compras:pagos_del_pedido", args=[pedido.pk])
     client.force_login(contabilidad)
+    # Control: emitido, contabilidad sí tiene el enlace.
+    assert "data-registrar-pago" in client.get(url).text
+    pedidos.cancelar(g.compras, pedido, "Ya no se necesita")
 
-    assert (
-        "Registrar pago"
-        not in client.get(reverse("compras:pagos_del_pedido", args=[pedido.pk])).text
-    )
-    respuesta = _mandar_sin_abrir(client, pedido)
+    pantalla = client.get(url)
 
-    assert respuesta.status_code == 302
+    assert pantalla.status_code == 200
+    assert "data-registrar-pago" not in pantalla.text
+    assert _mandar(client, pedido).status_code == 405
     assert pagos.de(pedido) == []
 
 
@@ -267,26 +255,3 @@ def test_quien_no_debe_ver_montos_no_los_ve_en_los_pagos(client, g, contabilidad
     assert muestra_monto(client.get(pantallas[0]), PAGO)
     client.force_login(auditor)
     assert "SPEI 123" in client.get(pantallas[0]).text
-
-
-def test_quien_registra_pagos_sin_ver_costos_no_ve_el_saldo_al_rebasarlo(client, g, contabilidad):
-    g.obra.umbral_de_autorizacion = D("2000000")
-    g.obra.save()
-    pedido = _pedido(g, precio="400000")
-    pagos.registrar(contabilidad, pedido, fecha=HOY, monto=PAGO, referencia="SPEI 123")
-    # Registra pagos sin ver costos (ningún rol de serie es así).
-    cajero = crear_usuario("cajero")
-    asignar_rol(
-        crear_administrador("admin2"),
-        cajero,
-        Rol.objects.create(nombre="Caja", permisos=[Accion.REGISTRAR_PAGOS]),
-        g.obra,
-    )
-
-    client.force_login(contabilidad)
-    assert muestra_monto(_pagar(client, pedido, monto="9999999"), SALDO)
-    client.force_login(cajero)
-    respuesta = _pagar(client, pedido, monto="9999999")
-
-    assert "rebasa el saldo por pagar" in respuesta.text
-    assert not muestra_monto(respuesta, SALDO)

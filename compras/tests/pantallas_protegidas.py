@@ -2,9 +2,8 @@
 la guarda `tests/test_un_solo_registro_del_doble_envio.py` las pinta y comprueba que traen la
 marca de enviar una vez, el campo del registro y el script del botón (`tests.enviar_una_vez`).
 
-Los pagos de un pedido pintan su formulario con la plantilla común de formularios
-(`_formulario.html`), que lleva la marca solo cuando se la pide su parámetro (`enviar_una_vez`):
-por eso la declaran también.
+Los pagos de un pedido ya no están: su página quedó de consulta y el pago se registra en
+«Registrar pago», que declara `pagos` (spec #172, ticket #178).
 
 La bandeja de facturas («Pedidos por facturar» con un pedido elegido, ticket #156 de la spec #150)
 lleva el formulario de ligar en sus casillas, solo a quien liga: se declara abierta y pintada otra
@@ -19,9 +18,7 @@ from compras.cotizaciones import Precio
 from compras.tests.ligar_en_facturas import encinal, pestana_del_pedido
 from compras.tests.utiles import (
     arboleda,
-    constructora_robledo,
     pedido_a_cemex,
-    pedido_de_cemento,
     recibir_el_caso_base,
 )
 from obras.tests.utiles import asignar, crear_usuario
@@ -56,18 +53,6 @@ def _devolver(request):
     recepcion = recibir_el_caso_base(g, almacenista, archivos_en_memoria, FOTO)
     client.force_login(almacenista)
     return client.get(reverse("compras:devolver", args=[recepcion.pk]))
-
-
-def _pagos_del_pedido(request):
-    """Los pagos del pedido CA-1 de Arboleda (3 bultos de cemento, $678.60), abiertos por
-    contabilidad."""
-    client = request.getfixturevalue("client")
-    g = arboleda()
-    pedido = pedido_de_cemento(g, constructora_robledo(), "3")
-    contabilidad = crear_usuario("contabilidad")
-    asignar(contabilidad, "contabilidad", g.obra)
-    client.force_login(contabilidad)
-    return client.get(reverse("compras:pagos_del_pedido", args=[pedido.pk]))
 
 
 def _compra_previa_nueva(request):
@@ -132,11 +117,6 @@ def _la_pestana_con_bv_2001(e) -> str:
 PANTALLAS = [
     Pantalla("el pedido nuevo", ("compras/nuevo_pedido.html",), _pedido_nuevo),
     Pantalla("Devolver al proveedor", ("compras/devolver.html",), _devolver),
-    Pantalla(
-        "los pagos de un pedido",
-        ("compras/pagos_del_pedido.html", "_formulario.html"),
-        _pagos_del_pedido,
-    ),
     Pantalla("la compra previa nueva", ("compras/compra_previa.html",), _compra_previa_nueva),
     Pantalla(
         "la compra previa nueva rechazada",

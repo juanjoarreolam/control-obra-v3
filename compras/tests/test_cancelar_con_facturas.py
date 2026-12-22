@@ -168,7 +168,7 @@ def test_con_un_anticipo_pagado_la_factura_tambien_vuelve_y_el_pago_se_queda_en_
     pedido = _pedir(g, rosales, demo, cemento)
     (a101,) = base._ligar(g, admin, pedido, factura_por(101, "10000.00", "1600.00"))
     base._pagar(contabilidad, pedido, "5800.00")
-    (anticipo,) = pedido.pagos.all()
+    (anticipo,) = pedido.pagos_sin_factura.all()
 
     html = _cancelar(client, g.compras, pedido)
 
@@ -179,7 +179,7 @@ def test_con_un_anticipo_pagado_la_factura_tambien_vuelve_y_el_pago_se_queda_en_
     )
     anticipo.refresh_from_db()
     assert anticipo.pedido == pedido
-    assert list(pedido.pagos.all()) == [anticipo]
+    assert list(pedido.pagos_sin_factura.all()) == [anticipo]
 
 
 def test_sin_facturas_el_mensaje_dice_solo_lo_que_volvio_y_no_toca_las_de_otros_pedidos(

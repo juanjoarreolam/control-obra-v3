@@ -16,6 +16,8 @@ from django.apps import apps
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from compras import proveedores
+from compras.models import EstadoDePedido, Pedido, Transferencia
 from cuentas.acciones import Accion
 from cuentas.models import Rol
 from obras.asignaciones import asignar_rol
@@ -44,6 +46,7 @@ from subcontratos.tests.utiles import (
     sin_anticipo_por_cambio,
 )
 from tests.fotos_de_avance import capturar_con_foto
+from tests.migraciones import como_antes
 
 pytestmark = pytest.mark.django_db
 
@@ -726,3 +729,43 @@ def test_la_migracion_le_pone_cero_al_pago_del_anticipo_de_un_contrato_sin_iva(
     _llenar()
 
     assert [p.tasa_de_iva for p in pagos.de(sin_iva)] == [D("0.00")]
+
+
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
+def test_los_pagos_de_las_estimaciones_no_pasan_a_transferencias_a_proveedor(
+    contabilidad, del_block, estimacion
+):
+    """La migración que pasa los pagos de los pedidos a transferencias (spec #172, ticket #173)
+    no toca los de los contratos: el de $1,500.00 a la estimación 1 sigue ahí con su mismo saldo,
+    y la única transferencia a proveedor es la del pago de $2,300.00 a un pedido de la misma
+    empresa, el control de que la migración sí corrió sobre los pagos de antes. Regresa la base a
+    antes de las transferencias, guarda ese pago con el modelo de entonces y la migra otra vez
+    (`tests.migraciones.como_antes`)."""
+    _pagar(contabilidad, del_block, "1500", estimacion=estimacion)
+    assert pagos.saldo_por_pagar(del_block, estimacion) == D("6120.00")
+    pedido = Pedido.objects.create(
+        obra=del_block.obra,
+        proveedor=proveedores.dar_de_alta(contabilidad, "Materiales del Bajío"),
+        empresa=del_block.empresa,
+        estado=EstadoDePedido.EMITIDO,
+        emitido_en=timezone.now(),
+        creado_por=contabilidad,
+    )
+
+    with como_antes(
+        ("compras", "0039_vigencia_de_la_cotizacion_en_el_renglon_de_pedido")
+    ) as entonces:
+        entonces.get_model("compras", "Pago").objects.create(
+            pedido_id=pedido.pk,
+            fecha=HOY,
+            monto=D("2300"),
+            referencia="TR-1",
+            registrado_por_id=contabilidad.pk,
+        )
+
+    assert [(p.concepto, p.monto) for p in pagos.de(del_block)] == [("Estimación 1", D("1500.00"))]
+    assert pagos.saldo_por_pagar(del_block, estimacion) == D("6120.00")
+    assert [
+        (t.referencia, t.monto, [(r.pedido, r.monto) for r in t.renglones.all()])
+        for t in Transferencia.objects.all()
+    ] == [("TR-1", D("2300.00"), [(pedido, D("2300.00"))])]

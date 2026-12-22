@@ -147,17 +147,19 @@ def test_el_token_de_una_tanda_que_se_ligo_a_otro_pedido_caduco(client, e):
     assert _situaciones(e, *LAS_TRES) == [POR_LIGAR] * 3
 
 
-def test_el_token_de_un_pago_registrado_del_pedido_caduco(client, e):
+def test_el_token_de_un_pago_registrado_al_pedido_caduco(client, e):
     contabilidad = con_rol(
         e.ines, crear_usuario("marta"), e.torre_arce, Accion.REGISTRAR_PAGOS, Accion.VER_COSTOS
     )
     del_pago = uuid.uuid4()
-    pagos.registrar(
+    pagos.registrar_transferencia(
         contabilidad,
-        e.pe412,
+        e.pe412.empresa,
+        e.pe412.proveedor,
         fecha=datetime.date(2026, 12, 1),
-        monto=D("100.00"),
         referencia="SPEI 7",
+        monto=D("100.00"),
+        renglones=[(e.pe412, D("100.00"))],
         token=del_pago,
     )
     envio = _abierta(client, e, e.pe412, *LAS_TRES) | {"token": [str(del_pago)]}

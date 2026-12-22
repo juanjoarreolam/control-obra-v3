@@ -12,7 +12,6 @@ from html import unescape
 
 import pytest
 from django.urls import reverse
-from django.utils import timezone
 
 from cfdi import estatus
 from cfdi.memoria import CANCELADO
@@ -25,7 +24,6 @@ from cuentas.tests.montos import muestra_monto
 from obras.asignaciones import asignar_rol
 from obras.tests.utiles import crear_usuario
 from tests.elementos import elemento, elementos
-from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
 
@@ -642,17 +640,17 @@ def test_la_diferencia_de_pago_de_mas_sale_con_lo_que_acredita_el_egreso_que_sus
     ]
 
 
-def test_una_diferencia_no_impide_registrar_un_pago(client, contabilidad, pedido):
+def test_una_diferencia_no_quita_el_enlace_para_registrar_un_pago(client, contabilidad, pedido):
+    """La página de pagos ya no registra (spec #172, ticket #178): con la diferencia en su cuadre,
+    sigue llevando a «Registrar pago»."""
     client.force_login(contabilidad)
     url = reverse("compras:pagos_del_pedido", args=[pedido.pk])
 
-    hoy = timezone.localdate().isoformat()
-    pago = {"fecha": [hoy], "monto": ["100"], "referencia": ["SPEI 9"]}
-    respuesta = client.post(url, envio_al_abrir(client, url) | pago)
+    pantalla = client.get(url).text
 
-    assert respuesta.status_code == 302
-    assert pagos.pagado(pedido) == D("2581.61")
-    cuadre = elemento(client.get(url).text, "[data-cuadre]")
+    assert pagos.pagado(pedido) == D("2481.61")
+    cuadre = elemento(pantalla, "[data-cuadre]")
     assert _texto(elemento(cuadre, "[data-diferencia=pagado_sobre_facturado]")) == (
-        "Pagado mayor que lo facturado por $108.75"
+        "Pagado mayor que lo facturado por $8.75"
     )
+    assert elementos(pantalla, "[data-registrar-pago]")
