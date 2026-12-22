@@ -39,7 +39,7 @@ from presupuesto.tests.utiles import (
     renglon_de_opus,
     usos_dobles,
 )
-from tests.elementos import elemento, elementos
+from tests.elementos import elemento, elementos, mensajes_con_su_nivel
 
 pytestmark = pytest.mark.django_db
 
@@ -216,6 +216,51 @@ def test_juntar_y_cambiar_sus_conceptos_avisan_el_que_en_otro_lote_ya_es_partida
     assert _mensajes(cambiadas) == [
         f"«{nombre}» queda con 4 conceptos y 1 réplica en los demás lotes.",
         sin_la_ct2,
+    ]
+
+
+def test_al_juntar_los_avisos_salen_en_orden_y_el_de_las_viviendas_al_final(client):
+    # El Edificio 3 no trae ninguna de las CT; la CT-2 del 2 se elige a mano ahí.
+    sin_conceptos = [concepto_de_la_cimentacion(3, c) for c in CONTRALIGAS]
+    presupuesto = prototipo_de_cimentacion_y_losas(
+        crear_obra(), edificios=3, sin_conceptos=sin_conceptos
+    )
+    control = _control_de(presupuesto)
+    for edificio, cual in ((1, EXCAVACION), (2, CT2_25X35)):
+        renglon = renglon_de_opus(presupuesto, concepto_de_la_cimentacion(edificio, cual))
+        partidas.elegir(control, presupuesto, [renglon])
+    client.force_login(control)
+    agrupador = _pk(presupuesto, cimentacion(1))
+    datos = {
+        "renglon": _contraligas(presupuesto)[:3],
+        "juntar": agrupador,
+        f"nombre-juntar-{agrupador}": "CT",
+        f"etiqueta-juntar-{agrupador}": "PB",
+    }
+
+    respuesta = client.post(_url(presupuesto), datos, follow=True)
+
+    nombre = "CIMENTACION EDIFICIO › CT"
+    assert mensajes_con_su_nivel(respuesta.text) == [
+        (
+            f"Partida de control «{nombre}» creada con 3 conceptos y 1 réplica en los demás lotes.",
+            "success",
+        ),
+        (
+            f"No casó: «{nombre}» en «Entrega de Edificio 3». Lo que haga falta se elige a mano en"
+            " ese lote.",
+            "warning",
+        ),
+        (
+            "«CIMENTACION EDIFICIO › Contraliga perimetral CT-2, 25x35» en «Entrega de Edificio 2»"
+            f" ya es partida de control: la réplica de «{nombre}» queda sin él.",
+            "warning",
+        ),
+        (
+            "3 viviendas dejan de contar: el prototipo ya tiene niveles y falta decir cuántas hay"
+            " en cada uno.",
+            "warning",
+        ),
     ]
 
 

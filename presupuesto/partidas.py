@@ -19,7 +19,9 @@
     lectura_para_guardar(presupuesto, con_el_arbol=False) -> Lectura: bloquea el presupuesto y
                                           lee sus partidas una vez, para que quién manda,
                                           `etiquetar`, `nombrar` y, con el árbol, `elegir` la
-                                          compartan
+                                          compartan; la pantalla también la usa para leer, con el
+                                          candado, los niveles de un prototipo antes de quitar,
+                                          juntar, elegir de una vez o cambiar conceptos
     nivel_propuesto(nombre)               -> el nivel del edificio que dice un nombre de Opus
     Lectura(presupuesto, con_el_arbol=True) -> lo que la pantalla lee una vez por petición y
                                           comparte entre `pendientes`, `rama` y sus etiquetas
@@ -700,7 +702,9 @@ class Lectura:
     Al guardar en la rama modelo (`lectura_para_guardar`) la comparten quién manda, `etiquetar`,
     `nombrar` y, si se marcó algo, `elegir`. Sin nada que elegir, `con_el_arbol=False`: las
     partidas se leen con su lugar en la vigente (`vigente.partidas_y_retiradas`) y no se arma el
-    árbol, así que no sirve para la rama, los pendientes ni `elegir`.
+    árbol, así que no sirve para la rama, los pendientes ni `elegir`. La pantalla también la usa
+    así para leer, con el candado, los niveles de un prototipo antes de `quitar`, `juntar`,
+    `elegir_los_conceptos_sin_partida` o `cambiar_conceptos`, que no la reciben: leen lo suyo.
 
     No se guarda entre peticiones: al publicar o al elegir quedaría vieja. Quien no la recibe
     pregunta por su cuenta."""
@@ -1230,8 +1234,11 @@ def _con_sus_replicas(
 def lectura_para_guardar(presupuesto: Presupuesto, *, con_el_arbol: bool = False) -> Lectura:
     """Bloquea el presupuesto, como cada orden que guarda partidas, y después lee sus partidas una
     vez (`Lectura`, del presupuesto ya bloqueado), para que quién manda, `etiquetar`, `nombrar`,
-    quien avisa lo que guardaron y, con `con_el_arbol`, `elegir` la compartan. Va dentro de la
-    transacción de esas órdenes; si no, el candado se suelta al volver."""
+    quien avisa lo que guardaron y, con `con_el_arbol`, `elegir` la compartan. La pantalla también
+    la usa para leer, con el candado, los niveles de un prototipo antes de `quitar`, `juntar`,
+    `elegir_los_conceptos_sin_partida` o `cambiar_conceptos`, que no la reciben, y avisar cuántas
+    viviendas dejan de contar. Va dentro de la transacción de esas órdenes; si no, el candado se
+    suelta al volver."""
     bloqueado = Presupuesto.objects.select_for_update(of=("self",)).get(pk=presupuesto.pk)
     return Lectura(bloqueado, con_el_arbol=con_el_arbol)
 
