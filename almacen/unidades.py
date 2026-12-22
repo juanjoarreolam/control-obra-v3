@@ -108,6 +108,7 @@ propuesta del programa la lee, pero no anota: no la captura nadie.
     Cantidad.en(cantidad, unidad_de_compra | None)
     cantidad.en_opus -> Decimal                         # cantidad × factor
     cantidad.convertida_a(otra_unidad) -> Decimal       # pasando por la de Opus
+    cantidad.lo_mas_corto_en(otra_unidad, magnitud=0) -> Decimal   # convertida, sin el resto
     cantidad.es_residuo_frente_a(otra_unidad, magnitud=0) -> bool   # de ir y venir entre dos
     es_residuo(cantidad, magnitud=0) -> bool   # menos de una milmillonésima por unidad de magnitud
     lo_que_sale(cantidad, existencia) -> Decimal   # la que cubre la existencia salvo el resto de
@@ -169,6 +170,13 @@ factores con periodo y en los dos sentidos, el resto del número redondo queda m
 abajo del umbral. Entre dos con el mismo factor no hay nada que convertir ni error que crezca:
 el resto se juzga en su unidad y sin magnitud.
 
+**El número más corto que dice lo mismo** (`lo_mas_corto_en`): la conversión de una cantidad que se
+va a guardar y a comparar después, sin el resto de convertir. De los números de cero a cuatro
+decimales (los que muestran las pantallas), el de menos decimales que difiere de la conversión solo
+en un residuo de ir y venir (`es_residuo_frente_a`); si ninguno, la conversión tal cual: 10 M2 en
+PZA de 0.1666666667 M2 son 60, no 59.999999988, y 200 bulto en rollo de 7 siguen siendo
+28.5714285714. Así propone el pedido lo por pedir en la unidad de la cotización.
+
 **La salida que cubre la existencia** (`lo_que_sale`, que aplica `almacen.libro`): una cantidad
 en una unidad de factor distinto de 1 que difiere de la existencia en menos de `TOPE_DEL_RESTO`
 (0.00005, medio cuarto decimal: lo que muestran las pantallas), medida en esa unidad y en la de
@@ -224,6 +232,8 @@ _UMBRAL = Decimal("1E-9")
 # Lo escrito en una unidad de compra que difiere de la existencia en menos, en esa unidad y en la
 # de Opus, se lleva toda la existencia (`lo_que_sale`): medio cuarto decimal.
 TOPE_DEL_RESTO = Decimal("0.00005")
+# Los decimales con que las pantallas y el PDF dicen una cantidad (`almacen.cifras.cifra`).
+_DECIMALES_EN_PANTALLA = 4
 # Dígitos para multiplicar o dividir sin redondear antes de tiempo: 24 por cada número.
 _PRECISION = 60
 # Lo más que trae la búsqueda del catálogo.
@@ -369,6 +379,23 @@ class Cantidad:
         with localcontext(prec=_PRECISION):
             hasta = self.despues_de + self.cantidad
         return total(hasta) - total(self.despues_de)
+
+    def lo_mas_corto_en(self, otra: Unidad, magnitud: Decimal = CERO) -> Decimal:
+        """Convertida a `otra`, el número más corto que dice lo mismo: el de menos decimales, hasta
+        `_DECIMALES_EN_PANTALLA`, que difiere de la conversión solo en un residuo de convertir
+        entre las dos. Si ninguno, es una fracción de verdad y queda la conversión. `magnitud` (en
+        su misma unidad): la cantidad de la que es parte, como en `es_residuo_frente_a`. Con el
+        mismo factor no hay resto que quitar, y lo que no es cero nunca queda en cero."""
+        convertida = self.convertida_a(otra)
+        if otra.factor == self.unidad.factor:
+            return convertida
+        de_que = Cantidad(magnitud, self.unidad).convertida_a(otra)
+        for decimales in range(_DECIMALES_EN_PANTALLA + 1):
+            corto = convertida.quantize(UNO.scaleb(-decimales), ROUND_HALF_UP)
+            resto = Cantidad(corto - convertida, otra)
+            if corto and resto.es_residuo_frente_a(self.unidad, magnitud=de_que):
+                return corto
+        return convertida
 
     def es_residuo_frente_a(self, otra: Unidad, magnitud: Decimal = CERO) -> bool:
         """¿Es residuo de convertir entre su unidad y `otra`? `magnitud` (en su misma unidad)

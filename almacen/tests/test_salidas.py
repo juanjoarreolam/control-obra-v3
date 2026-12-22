@@ -17,15 +17,18 @@ from cuentas.models import Contratista
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
 from presupuesto import lotificacion, partidas, vigente
 from presupuesto.models import Insumo, PartidaDeControl
+from presupuesto.tests import opus_sintetico
 from presupuesto.tests.utiles import (
     CONTRALIGAS,
     CT2_25X35,
+    archivo_sintetico,
     concepto_de_la_cimentacion,
     modificado_en_opus,
     muros_del_edificio_1_al_2,
     muros_dentro_de_la_cimentacion,
     prototipo_de_cimentacion_y_losas,
     publicar_sintetico,
+    recursos_con,
     renglon_de_opus,
 )
 from tests.muro_partido import muro_partido
@@ -72,9 +75,9 @@ class Almacen:
         )
 
 
-def obra_con_almacen(nombre: str = "Bosques Arboleda") -> Almacen:
+def obra_con_almacen(nombre: str = "Bosques Arboleda", contenido: bytes | None = None) -> Almacen:
     obra = crear_obra(nombre)
-    presupuesto = publicar_sintetico(obra, nivel_de_lotificacion=2).presupuesto
+    presupuesto = publicar_sintetico(obra, contenido, nivel_de_lotificacion=2).presupuesto
     control = crear_usuario(f"control-{obra.pk}")
     asignar(control, "control-de-obra", obra)
     partidas.elegir(control, presupuesto, [renglon_de_opus(presupuesto, i) for i in (21, 23)])
@@ -594,6 +597,53 @@ def test_fuera_de_explosion_se_decide_con_lo_que_de_verdad_sale(
     assert (salida.cantidad_en_opus, salida.fuera_de_explosion) == (D(guarda), fuera)
 
 
+def _con_piso_en_la_explosion() -> bytes:
+    """El sintético con piso cerámico en M2, a 80, en lugar del cemento: Muros lleva 10 M2 (12.5 ×
+    0.02 × 40), y los importes no cambian."""
+    en_piso = {101: {601: "12.5", 702: "1.25"}}
+    componentes = [
+        c | {"Cantidad": D(en_piso[c["RecursoId"]][c["MatrizDeRecursosId"]])}
+        if c["RecursoId"] in en_piso
+        else c
+        for c in opus_sintetico.componentes()
+    ]
+    recursos = recursos_con(
+        "MAT-CEM",
+        Clave="MAT-PIS",
+        Descripcion="Piso cerámico",
+        UnidadMedida="M2",
+        CostoUnitario=D("80"),
+    )
+    return archivo_sintetico(recursos=recursos, componentes=componentes)
+
+
+@pytest.mark.parametrize(
+    ("envios", "fuera"),
+    [
+        (["60"], [False]),
+        (["61"], [True]),
+        (["30", "30"], [False] * 2),
+        (["30", "31"], [False, True]),
+    ],
+)
+def test_sacar_justo_lo_de_la_explosion_en_piezas_no_queda_fuera_de_explosion(
+    cuadrilla, envios, fuera
+):
+    """La explosión trae 10 M2 y hay 20: 60 PZA de «1 M2 = 6 PZA» son 10.000000002 M2, y lo que
+    pasa es solo el resto de convertir, de una vez o en partes. Control: 61 PZA sí la rebasan."""
+    g = obra_con_almacen(contenido=_con_piso_en_la_explosion())
+    piso = g.entra("MAT-PIS", "20")
+    assert salidas.explotado(g.muros(1), piso) == D("10")
+    pza = unidades.definir(g.almacenista, piso, "PZA", D("0.1666666667"))
+
+    hechas = [
+        salidas.registrar(g.almacenista, piso, g.muros(1), D(c), unidad=pza, recibe=cuadrilla)
+        for c in envios
+    ]
+
+    assert [s.fuera_de_explosion for s in hechas] == fuera
+
+
 @pytest.mark.parametrize("piezas", ["61", "60.0003", "60.0001"])
 def test_lo_que_de_verdad_rebasa_la_existencia_en_piezas_se_sigue_rechazando(g, cuadrilla, piezas):
     """Sin historia: 10 M2 son 59.999999988 PZA, y 60.0001 PZA difieren en 0.000100012 PZA, más que
@@ -797,22 +847,27 @@ def test_el_envio_lee_como_cero_la_existencia_que_es_un_resto_de_redondeo(g, cua
 
 
 @pytest.mark.parametrize(
-    ("existencia", "a_muros", "fuera"),
-    [("6", "3.9999999999", False), ("7", "4.0000000002", True)],
-    ids=["la-ultima-se-lleva-lo-que-queda", "control-rebasa"],
+    ("existencia", "bolsas", "a_muros", "fuera"),
+    [
+        ("6", "6", "3.9999999999", False),
+        ("7", "6", "4.0000000002", False),
+        ("7", "6.0003", "4.0002000002", True),
+    ],
+    ids=["la-ultima-se-lleva-lo-que-queda", "solo-el-resto-de-convertir", "control-rebasa"],
 )
 def test_en_el_envio_fuera_de_explosion_se_decide_con_lo_que_de_verdad_sale(
-    g, cuadrilla, existencia, a_muros, fuera
+    g, cuadrilla, existencia, bolsas, a_muros, fuera
 ):
     """3 bolsa a Cimentación y 6 a Muros del Edificio 1, en ese orden: 2.0000000001 y
     4.0000000002 bulto. Con 6 de existencia, Muros, la última, se lleva lo que queda, que no
-    rebasa sus 4 de explosión. Control: con 7, salen los 4.0000000002 y la rebasan."""
+    rebasa sus 4 de explosión. Con 7 salen los 4.0000000002, que la pasan solo por el resto de
+    convertir. Control: con 7, 6.0003 bolsa (4.0002000002) sí la rebasan."""
     cemento, bolsa = _cemento_en(g, "bolsa", "0.6666666667", existencia)
 
     a_cimentacion, a_muros_1 = salidas.registrar_envio(
         g.almacenista,
         cemento,
-        {g.cimentacion(1): D("3"), g.muros(1): D("6")},
+        {g.cimentacion(1): D("3"), g.muros(1): D(bolsas)},
         recibe=cuadrilla,
         unidad=bolsa,
     )

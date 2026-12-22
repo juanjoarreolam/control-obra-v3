@@ -27,7 +27,8 @@ unidad de Opus (`almacen.unidades.Cantidad`) y la saca al costo promedio. Nunca 
 existencia: lo que el libro rechaza llega tal cual (`libro.MovimientoRechazado`, con el insumo y
 la causa). La que cubre la existencia salvo el residuo de convertir se la lleva toda
 (`trabajo.lo_que_sale`): la salida guarda en `cantidad_en_opus` lo que el libro mueve, y con
-eso se decide «fuera de explosión». Quién puede lo decide la vista (`EDITAR_ALMACEN`).
+eso se decide «fuera de explosión», sin contar el resto de convertir (`_rebasa`): 60 PZA de
+0.1666666667 M2 no rebasan 10 M2. Quién puede lo decide la vista (`EDITAR_ALMACEN`).
 
 Un **envío** a varios conceptos (`registrar_envio`) es una salida por partida con la misma unidad
 y el mismo «quién recibe», en una sola transacción: todo o nada. Entre todas no rebasan la
@@ -275,7 +276,7 @@ def _sacar(
         factor=en_su_unidad.unidad.factor,
         cantidad=en_su_unidad.cantidad,
         cantidad_en_opus=sale,
-        fuera_de_explosion=_rebasa(en_la_explosion, cargado, sale),
+        fuera_de_explosion=_rebasa(en_la_explosion, cargado, sale, en_su_unidad.unidad),
         nota=(nota or "").strip(),
         registrada_por=quien,
         **quien_recibe,
@@ -435,9 +436,17 @@ def propuestas(insumo, maximo: int | None = _MAXIMO_DE_PROPUESTAS) -> list[Parti
     return admiten if maximo is None else admiten[:maximo]
 
 
-def _rebasa(en_la_explosion: Decimal | None, cargado: Decimal, cantidad: Decimal) -> bool:
-    """¿`cantidad` más sobre lo `cargado` rebasa lo que trae la explosión (None: no está)?"""
-    return en_la_explosion is None or cargado + cantidad > en_la_explosion
+def _rebasa(
+    en_la_explosion: Decimal | None, cargado: Decimal, cantidad: Decimal, unidad: unidades.Unidad
+) -> bool:
+    """¿`cantidad` más sobre lo `cargado` rebasa lo que trae la explosión (None: no está)? En
+    unidad de Opus, sin contar el resto de convertir desde `unidad`, la de la captura."""
+    if en_la_explosion is None:
+        return True
+    de_mas = cargado + cantidad - en_la_explosion
+    return de_mas > 0 and not unidades.Cantidad(de_mas).es_residuo_frente_a(
+        unidad, magnitud=en_la_explosion
+    )
 
 
 def explotado(partida, insumo) -> Decimal | None:

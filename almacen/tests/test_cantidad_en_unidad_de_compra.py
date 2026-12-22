@@ -293,3 +293,29 @@ def test_el_tope_convertido_nunca_rebasa_el_tope_de_regreso(factor, tope, decima
 
     assert Cantidad(convertido, unidad).en_opus <= D(tope)
     assert convertido.as_tuple().exponent == -decimales
+
+
+@pytest.mark.parametrize(
+    ("cantidad", "factor", "dice"),
+    [
+        ("10", "0.1666666667", "60"),  # 59.999999988
+        ("10", "0.0416666667", "240"),  # 239.999999808
+        ("5", "0.0067204301", "744"),  # 744.0000008333
+        ("0.25", "0.1666666667", "1.5"),  # 1.4999999997
+        ("200", "7", "28.5714285714"),
+        ("2.5", "1", "2.5"),
+    ],
+)
+def test_lo_mas_corto_que_dice_lo_mismo_solo_quita_el_resto_de_convertir(cantidad, factor, dice):
+    de_compra = Unidad("PZA", D(factor))
+
+    assert Cantidad(D(cantidad)).lo_mas_corto_en(de_compra, magnitud=D(cantidad)) == D(dice)
+
+
+def test_lo_mas_corto_nunca_deja_en_cero_lo_que_no_lo_es():
+    """0.0001 mg son 1E-13 TON, menos que cualquier umbral: aun así no son 0."""
+    tonelada, mg = Unidad("tonelada", D("1")), Unidad("mg", D("0.000000001"))
+
+    assert Cantidad(D("0.0000000001"), tonelada).lo_mas_corto_en(mg) == D("0.1")
+    assert Cantidad(D("0.0000000001"), OPUS).lo_mas_corto_en(Unidad("tonelada", D("2"))) > 0
+    assert Cantidad(D("0"), OPUS).lo_mas_corto_en(mg) == 0
