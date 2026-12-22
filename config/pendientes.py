@@ -11,7 +11,8 @@ que no es de ninguna obra lo dice):
 
 - Pedido por autorizar: `AUTORIZAR_PEDIDOS`, salvo el que creó (dirección sí).
 - Facturado de más por autorizar, uno por pedido (`compras.facturado_de_mas`): `AUTORIZAR_PEDIDOS`,
-  salvo el pedido que creó o cuyas facturas que cuentan ligó (dirección sí).
+  salvo el pedido que creó o al que ligó cualquiera de sus facturas ligadas, cuente o no
+  (dirección sí).
 - Pedido por recibir (emitido): `EDITAR_ALMACEN`.
 - Traspaso por recibir (en tránsito): `EDITAR_ALMACEN` en el destino.
 - Ajuste suelto, conteo físico o inventario inicial por autorizar: `AUTORIZAR_AJUSTES`, salvo el
@@ -289,8 +290,8 @@ def _armar_pedidos_por_autorizar(consulta, quien: _Quien) -> list[Pendiente]:
 
 def _facturado_de_mas_por_autorizar(quien: _Quien, obra) -> QuerySet[Pedido]:
     """Los pedidos con facturado de más que espera autorización (`compras.facturado_de_mas`), en
-    las obras donde `quien` autoriza pedidos, sin los que creó o cuyas facturas que cuentan ligó
-    (dirección sí): la base marca a los candidatos y la lectura decide
+    las obras donde `quien` autoriza pedidos, sin los que creó o a los que ligó cualquiera de sus
+    facturas ligadas, cuente o no (dirección sí): la base marca a los candidatos y la lectura decide
     (`compras.por_pagar.de_los_que_esperan`). La lectura de cada uno queda en
     `quien.de_mas_que_le_toca`, para armarlo sin leerla otra vez."""
     consulta = _en(quien.donde_puede(Accion.AUTORIZAR_PEDIDOS, Pedido.objects.all()), obra)

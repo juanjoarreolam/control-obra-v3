@@ -25,7 +25,8 @@ subida del script queda «por reintentar», con el mismo motivo, sin RFC (`NO_CU
 Una factura nueva queda por ligar. Una factura nueva que sustituye (04) a una ya ligada se liga sola
 al mismo pedido, y lo dice, solo si el SAT la reporta «Vigente», es del mismo emisor y de la misma
 empresa que lo que sustituye, está en pesos y no vale más que eso (sin lo que restan los egresos
-que con ella dejarían de restar, y con un peso de tolerancia), y con
+que con ella dejarían de restar, y con un peso de tolerancia), con ella el pedido no tendría
+facturado de más esperando autorización, y con
 las mismas reglas que a mano (`por_que_no_se_liga_sola`, ADR 0035); si no, queda por ligar con su
 razón (completa a mano; al script, sin cifras ni folios), y la sustituida sigue contando mientras la
 nueva siga por ligar. Si la sustituida no está ligada, la nueva queda por ligar como cualquiera, y
@@ -64,8 +65,9 @@ Ya guardados los nuevos de una subida, se consulta su estatus en el SAT (`cfdi.e
 los repetidos que nunca se consultaron, con un tiempo límite por consulta y otro para todas: lo que
 no alcanza, o por lo que el SAT no responde, queda «sin consultar» y cuenta como vigente. Cada envío
 del script con archivos, en la misma consulta, vuelve a consultar lo guardado que sigue sin
-consultar y lo que el SAT no encontró, hasta completar `COMPROBANTES_POR_SUBIDA`
-(`_por_reconsultar`). Al revisarlo a mano, lo que no responde se queda con el que tenía. Cada
+consultar y lo que el SAT no encontró, hasta completar `COMPROBANTES_POR_SUBIDA`, con hasta
+`LUGARES_DE_LO_NO_ENCONTRADO` de esos para lo no encontrado (`_por_reconsultar`). Al revisarlo
+a mano, lo que no responde se queda con el que tenía. Cada
 revisión ocupa uno de los lugares del SAT (`estatus.LUGARES`) mientras espera, consulte lo que
 consulte: sin lugar, las revisiones a mano dejan pasar `estatus.SatOcupado` sin cambiar nada, y la
 vista lo dice; la subida guarda lo suyo igual, lo deja sin consultar y lo dice
@@ -188,7 +190,6 @@ from compras.models import (
     TipoDeComprobante,
 )
 from cuentas import doble_envio, historial
-from cuentas.acciones import Accion
 from cuentas.listas import en_lista
 from cuentas.pesos import pesos
 from obras import avisos
@@ -202,6 +203,10 @@ BYTES_POR_ARCHIVO = lector.TAMANO_MAXIMO + 1
 
 # A lo más tantos comprobantes por subida, para que quepa en el tiempo del servidor.
 COMPROBANTES_POR_SUBIDA = 20
+
+# De lo que un envío del script vuelve a consultar (`_por_reconsultar`), los lugares para lo que
+# el SAT no encontró: lo sin consultar que no se acaba no los deja sin reconsulta.
+LUGARES_DE_LO_NO_ENCONTRADO = 5
 
 # Lo más que puede pesar un ZIP descomprimido: lo que pesarían sus comprobantes, todos del tamaño
 # más grande que lee el lector.
@@ -312,28 +317,29 @@ def subir(quien, archivos, *, por_el_script: bool = False) -> Subida:
 def _por_reconsultar(de_la_subida: list[Comprobante]) -> list[Comprobante]:
     """Lo que un envío del script vuelve a consultar en el SAT además de `de_la_subida` (lo nuevo y
     lo repetido sin consultar), hasta completar `COMPROBANTES_POR_SUBIDA`: los guardados sin
-    consultar, del primero que se subió al último, y luego los que el SAT no encontró, del que se
-    consultó hace más al más reciente. El script no vuelve a mandar lo que ya entregó, así que sin
-    esto lo que no se pudo consultar (el SAT caído u ocupado) o lo que el SAT aún no tenía se
-    quedaría así para siempre. Cabe en el mismo tiempo y el mismo lugar del SAT que la subida."""
+    consultar, del primero que se subió al último, y los que el SAT no encontró, del que se
+    consultó hace más al más reciente. De lo que queda tras `de_la_subida`, hasta
+    `LUGARES_DE_LO_NO_ENCONTRADO` son para lo no encontrado; los que no use van a lo sin
+    consultar, y los que lo sin consultar no llene, a lo no encontrado. El script no vuelve a
+    mandar lo que ya entregó, así que sin esto lo que no se pudo consultar (el SAT caído u ocupado)
+    o lo que el SAT aún no tenía se quedaría así para siempre. Cabe en el mismo tiempo y el mismo
+    lugar del SAT que la subida."""
     cupo = COMPROBANTES_POR_SUBIDA - len(de_la_subida)
     if cupo <= 0:
         return []
     guardados = Comprobante.objects.exclude(pk__in=[c.pk for c in de_la_subida]).select_related(
         "empresa"
     )
-    sin_consultar = list(
-        guardados.filter(consultado_en__isnull=True).order_by("subido_en", "pk")[:cupo]
-    )
-    cupo -= len(sin_consultar)
-    no_encontrados = (
+    no_encontrados = list(
         guardados.filter(consultado_en__isnull=False, estado=estatus.NO_ENCONTRADO).order_by(
             "consultado_en", "pk"
         )[:cupo]
-        if cupo
-        else []
     )
-    return sin_consultar + list(no_encontrados)
+    apartados = min(len(no_encontrados), LUGARES_DE_LO_NO_ENCONTRADO)  # ya a lo más el cupo
+    sin_consultar = list(
+        guardados.filter(consultado_en__isnull=True).order_by("subido_en", "pk")[: cupo - apartados]
+    )
+    return sin_consultar + no_encontrados[: cupo - len(sin_consultar)]
 
 
 def _ya_cuenta_en_el_sat(comprobante: Comprobante) -> bool:
@@ -624,10 +630,18 @@ def _ligar_si_sustituye(quien, factura: Comprobante) -> _Intento:
 
 def por_que_no_se_liga_sola(factura: Comprobante) -> str:
     """Por qué una factura por ligar que dice sustituir (`cuadre.SUSTITUCION`) a una ligada no se
-    liga sola al pedido de esa; "" si se liga sola, o si no dice sustituir a ninguna ligada. Es lo
-    que dice la subida a mano y el detalle de la bandeja (ADR 0035). La subida, la bandeja y la
-    reconsulta del script la evalúan igual (`_liga_sola`)."""
-    return _liga_sola(factura)[1]
+    liga sola al pedido de esa; "" si no dice sustituir a ninguna ligada. Es lo que dice el
+    detalle de la bandeja (ADR 0035); la subida a mano dice lo mismo, y la subida, la bandeja y la
+    reconsulta del script la evalúan igual (`_liga_sola`). La que hoy cumple todo para ligarse
+    sola y sigue por ligar (pasó a «Vigente» con «Revisar estatus» a mano, que no liga, y ya no
+    entra a la reconsulta del script) dice que se liga a mano: «Sustituye a A-1, ligada al pedido
+    COD-7: se liga a mano.»."""
+    pedido, motivo = _liga_sola(factura)
+    if pedido is None:
+        return motivo
+    sustituidas = [f.folio_mostrado for f in _que_sustituye(factura)]
+    ligadas = "ligada" if len(sustituidas) == 1 else "ligadas"
+    return f"Sustituye a {en_lista(sustituidas)}, {ligadas} al {pedido}: se liga a mano."
 
 
 def _liga_sola(factura: Comprobante) -> tuple[Pedido | None, str]:
@@ -638,9 +652,11 @@ def _liga_sola(factura: Comprobante) -> tuple[Pedido | None, str]:
     emisor o de otra empresa; no consume del pedido más que lo que consumen las que sustituye,
     aunque el SAT ya las cancelara, menos lo que hoy restan los egresos que con ella dejarían de
     restar (`_lo_que_dejaria_de_restar`), más `cuadre.UN_PESO`: ligada sola, lo facturado del
-    pedido no sube; y a mano se ligaría a ese pedido (`_por_que_no_se_liga_a`). Si varias
-    razones aplican, el motivo es la primera en el orden de la cadena de abajo. (None, "") si no
-    está por ligar, si ya está sustituida o si no dice sustituir a ninguna ligada."""
+    pedido no sube; a mano se ligaría a ese pedido (`_por_que_no_se_liga_a`); y con ella ligada,
+    al pedido no le quedaría facturado de más esperando autorización (`_si_con_ella_esperaria`).
+    Si varias razones aplican, el motivo es la primera en el orden de la cadena de abajo.
+    (None, "") si no está por ligar, si ya está sustituida o si no dice sustituir a ninguna
+    ligada."""
     (factura,) = cuadre.con_sustituta([factura])
     if factura.situacion != SituacionDeLaFactura.POR_LIGAR or factura.sustituida:
         return None, ""
@@ -650,9 +666,10 @@ def _liga_sola(factura: Comprobante) -> tuple[Pedido | None, str]:
         return None, ""
     pedidos_de_las_propias = {f.pedido for f in propias}
     pedido = next(iter(pedidos_de_las_propias)) if len(pedidos_de_las_propias) == 1 else None
+    con_ella = cuadre.como_quedaria(pedido, mas=[factura]) if pedido is not None else None
     lo_que_sustituye = sum((f.consume_del_pedido for f in propias), cuadre.CERO)
-    if pedido is not None:
-        lo_que_sustituye -= _lo_que_dejaria_de_restar(pedido, factura)
+    if con_ella is not None:
+        lo_que_sustituye -= _lo_que_dejaria_de_restar(con_ella)
     motivo = ""
     if propias and factura.consume_del_pedido > lo_que_sustituye + cuadre.UN_PESO:
         motivo = (
@@ -675,16 +692,32 @@ def _liga_sola(factura: Comprobante) -> tuple[Pedido | None, str]:
     elif any(f.sustituida for f in propias):
         motivo = "Lo que sustituye ya lo sustituye otra factura ligada."
     else:
-        motivo = _por_que_no_se_liga_a(factura, pedido)
+        motivo = _por_que_no_se_liga_a(factura, pedido) or _si_con_ella_esperaria(pedido, con_ella)
     return (None, motivo) if motivo else (pedido, "")
 
 
-def _lo_que_dejaria_de_restar(pedido: Pedido, factura: Comprobante) -> Decimal:
-    """Lo que restan hoy de `pedido` los egresos que dejarían de restar si `factura` se le
-    ligara (`cuadre.como_quedaria`): los que solo acreditan lo que ella sustituye. Lo que
-    sustituye vale eso menos: sin descontarlo, ligarla sola subiría lo facturado del pedido."""
-    quedaria = cuadre.como_quedaria(pedido, mas=[factura])
-    return sum((-e.importe for e in quedaria.dejan_de_restar), cuadre.CERO)
+def _lo_que_dejaria_de_restar(con_ella: cuadre.ComoQuedaria) -> Decimal:
+    """Lo que restan hoy del pedido los egresos que dejarían de restar si la factura se le
+    ligara (`con_ella`, de `cuadre.como_quedaria`): los que solo acreditan lo que ella
+    sustituye. Lo que sustituye vale eso menos: sin descontarlo, ligarla sola subiría lo facturado
+    del pedido."""
+    return sum((-e.importe for e in con_ella.dejan_de_restar), cuadre.CERO)
+
+
+# Por qué no se liga sola la sustituta con la que el pedido tendría facturado de más esperando
+# autorización (`compras.facturado_de_mas`).
+CON_ELLA_ESPERARIA = "Con ella, lo facturado de más del pedido esperaría autorización."
+
+
+def _si_con_ella_esperaria(pedido: Pedido, con_ella: cuadre.ComoQuedaria) -> str:
+    """`CON_ELLA_ESPERARIA` si, con la factura ligada (`con_ella`, de `cuadre.como_quedaria`),
+    `pedido` tendría facturado de más esperando autorización (`por_pagar.de_supuestos`); "" si
+    no. Ligada sola no la ligaría nadie: quien ligó lo que sustituye, al desligarlo, ya no sería
+    autor y autorizaría lo que causó. La sustituta no hereda lo que se le autorizó a la que
+    sustituye, así que con ella vuelve a esperar. Queda por ligar: quien la ligue a mano no lo
+    autoriza."""
+    (lectura,) = por_pagar.de_supuestos(pedido, {"con_ella": con_ella.que_cuentan}).values()
+    return CON_ELLA_ESPERARIA if lectura.en_espera else ""
 
 
 def _moneda(moneda: str) -> str:
@@ -1111,14 +1144,20 @@ def ligar_varias(
 def _avisar_si_espera_mas(quien, pedido: Pedido, esperaba: Decimal) -> None:
     """Si lo que se acaba de ligar deja facturado de más en espera de autorización
     (`compras.facturado_de_mas`) por encima de lo que ya esperaba (`esperaba`, leído antes de
-    ligar), un aviso por tanda a quienes autorizan pedidos en la obra, sin montos. La ligada que
-    no le agrega nada a lo que espera (la que no es en pesos) no vuelve a avisar."""
-    if por_pagar.de(pedido).en_espera <= esperaba:
+    ligar), un aviso por tanda, sin montos, a quienes lo autorizan (`quienes_autorizan`): no a
+    quien creó el pedido ni a quien ligó alguna de sus facturas, salvo dirección. La ligada que no
+    le agrega nada a lo que espera (la que no es en pesos) no vuelve a avisar."""
+    # `facturado_de_mas` importa este módulo (`bloquear_las_ligadas`): importarlo arriba lo
+    # cargaría a medias.
+    from compras import facturado_de_mas
+
+    lectura = por_pagar.de(pedido)
+    if lectura.en_espera <= esperaba:
         return
     avisos.avisar(
         pedido.obra,
         f"El {pedido} tiene facturado de más por autorizar: lo pedido se paga y lo demás espera.",
-        a_quienes_puedan=[Accion.AUTORIZAR_PEDIDOS],
+        a=facturado_de_mas.quienes_autorizan(pedido, lectura, excepto=quien),
         de=quien,
         enlace=reverse("compras:pedido", args=[pedido.pk]),
         abre=acceso.PEDIDOS.abre,

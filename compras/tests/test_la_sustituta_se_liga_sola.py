@@ -197,6 +197,31 @@ def test_el_egreso_que_seguiria_restando_no_le_quita_valor_a_lo_que_sustituye(
     assert _facturado(c) == D("2900.00")
 
 
+def test_la_que_sustituye_a_una_ligada_y_a_una_por_ligar_se_liga_sola_y_esa_ya_no_se_liga(
+    c, sat_en_memoria, archivos_en_memoria
+):
+    """Basta con que las que sustituye y están ligadas sean de un mismo pedido (ADR 0035): A-5,
+    por ligar, no le impide ligarse sola, y ya no se liga."""
+    a5 = _por_ligar(c, "A-5", "1160.00")
+    cod7 = c.pedidos["COD-7"]
+    assert facturas.candidatas(c.renata, cod7) == [a5]  # control: hoy se le liga
+
+    resultado = _subir(c, 44, "1724.14", "275.86", "A-1", "A-5")  # $2,000.00
+
+    assert resultado.motivo == "Se ligó sola al pedido COD-7: sustituye a A-1."
+    assert _se_ligo_al(resultado.comprobante) == "COD-7"
+    assert _facturado(c) == D("2000.00")
+    assert facturas.candidatas(c.renata, cod7) == []
+    with pytest.raises(facturas.FacturaRechazada) as rechazo:
+        facturas.ligar(c.renata, _de_nuevo(a5), cod7)
+    sustituta = resultado.comprobante.folio_mostrado
+    assert str(rechazo.value) == (
+        f"La factura A-5 está sustituida por {sustituta}: ya no se liga. Liga {sustituta} en su "
+        "lugar."
+    )
+    assert _de_nuevo(a5).situacion == SituacionDeLaFactura.POR_LIGAR
+
+
 # No se liga sola: su razón.
 
 
@@ -350,6 +375,42 @@ def test_la_bandeja_dice_por_que_no_se_ligo_sola(client, c, sat_en_memoria, arch
     con_a8 = detalle(sin_sustituir)
     assert "data-no-se-ligo-sola" not in con_a8
     assert "A-8" in texto(con_a8)
+
+
+def _detalle(client, c, factura) -> str:
+    """El detalle de `factura` en «Por ligar» de la bandeja, como lo ve Renata."""
+    client.force_login(c.renata)
+    html = client.get(
+        reverse("compras:facturas"),
+        {"empresa": c.promotora.pk, "pestana": "por_ligar", "factura": factura.pk},
+    ).text
+    return elemento(html, "#detalle")
+
+
+def test_la_que_ya_cumple_todo_tras_revisar_su_estatus_a_mano_dice_que_se_liga_a_mano(
+    client, c, sat_en_memoria, archivos_en_memoria
+):
+    """S llegó «Sin consultar» y quedó por ligar; «Revisar estatus» a mano la deja «Vigente», y
+    ni esa revisión ni el siguiente envío del script la ligan: la bandeja dice que se liga a
+    mano."""
+    s = _por_ligar(c, "S-1", "2000.00", sustituye=("A-1",), sat=SIN_CONSULTAR)
+    client.force_login(c.renata)
+
+    client.post(reverse("compras:revisar_estatus_de_la_factura", args=[s.pk]))
+
+    assert _de_nuevo(s).estado == "Vigente"
+    assert texto(elemento(_detalle(client, c, s), "[data-no-se-ligo-sola]")) == (
+        "No se ligó sola: Sustituye a A-1, ligada al pedido COD-7: se liga a mano."
+    )
+    assert _facturado(c) == D("2088.00")  # A1 sigue contando
+    facturas.subir(c.admin, facturas_distintas(1, 2), por_el_script=True)
+    assert _se_ligo_al(s) is None
+    assert _facturado(c) == D("2088.00")
+    # Control: la que vale más que A-1 dice su propia razón, no esa.
+    vale_mas = _subir(c, 45, "18000.00", "2880.00", "A-1").comprobante  # $20,880.00
+    assert texto(elemento(_detalle(client, c, vale_mas), "[data-no-se-ligo-sola]")) == (
+        "No se ligó sola: Vale $20,880.00 y lo que sustituye vale $2,088.00: se liga a mano."
+    )
 
 
 # Lo que dice sustituir una de otro emisor o de otra empresa.

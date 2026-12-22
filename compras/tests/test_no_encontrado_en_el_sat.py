@@ -242,6 +242,56 @@ def test_un_envio_del_script_consulta_lo_nuevo_lo_sin_consultar_y_lo_no_encontra
     assert cuadre.de(c.cod7).facturado == D("116.00")
 
 
+@pytest.mark.parametrize(
+    ("sin_consultar", "no_encontradas", "consultadas"),
+    [(30, 10, (15, 5)), (30, 2, (18, 2)), (3, 30, (3, 17)), (0, 0, (0, 0))],
+    ids=["30-y-10", "30-y-2", "3-y-30", "ninguna"],
+)
+def test_de_las_20_consultas_de_un_envio_hasta_5_son_para_lo_no_encontrado(
+    c, sat_en_memoria, archivos_en_memoria, sin_consultar, no_encontradas, consultadas
+):
+    """Lo que trae el envío ya se consultó (repetido): sus 20 lugares son de la reconsulta. Hasta 5
+    son para lo no encontrado; lo que no usen va a lo sin consultar, y lo que lo sin consultar no
+    llene, a lo no encontrado. En cada grupo, el orden de siempre."""
+    facturas.subir(c.admin, facturas_distintas(1, 2))  # a mano: se consulta al subirla
+    pendientes = [
+        _factura(c, f"S-{n + 1}", "116.00", sat=SIN_CONSULTAR) for n in range(sin_consultar)
+    ]
+    no_encontradas_ = _no_encontradas(c, no_encontradas)
+    antes = len(sat_en_memoria.expresiones)
+
+    (repetida,) = facturas.subir(c.admin, facturas_distintas(1, 2), por_el_script=True)
+
+    assert repetida.que_paso == facturas.QuePaso.REPETIDA
+    de_lo_sin_consultar, de_lo_no_encontrado = consultadas
+    assert _consultados(sat_en_memoria)[antes:] == [
+        *(f.uuid for f in pendientes[:de_lo_sin_consultar]),
+        *(f.uuid for f in no_encontradas_[:de_lo_no_encontrado]),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("nuevas", "consultadas"), [(12, (3, 5)), (17, (0, 3))], ids=["12-nuevas", "17-nuevas"]
+)
+def test_lo_que_sube_el_envio_va_primero_y_lo_no_encontrado_conserva_sus_lugares_en_lo_que_queda(
+    c, sat_en_memoria, archivos_en_memoria, nuevas, consultadas
+):
+    """Con 30 sin consultar y 10 no encontradas: lo nuevo se consulta todo, y de lo que queda de los
+    20, hasta 5 son para lo no encontrado."""
+    pendientes = [_factura(c, f"S-{n + 1}", "116.00", sat=SIN_CONSULTAR) for n in range(30)]
+    no_encontradas = _no_encontradas(c, 10)
+
+    resultados = facturas.subir(c.admin, facturas_distintas(1, nuevas + 1), por_el_script=True)
+
+    de_lo_sin_consultar, de_lo_no_encontrado = consultadas
+    assert _consultados(sat_en_memoria) == [
+        *(r.comprobante.uuid for r in resultados),
+        *(f.uuid for f in pendientes[:de_lo_sin_consultar]),
+        *(f.uuid for f in no_encontradas[:de_lo_no_encontrado]),
+    ]
+    assert len(sat_en_memoria.expresiones) == 20
+
+
 def test_la_reconsulta_que_reconoce_a_una_sustituta_por_ligar_la_liga_sola(
     c, sat_en_memoria, archivos_en_memoria
 ):
