@@ -8,6 +8,7 @@ $17,241.38, $20,000.00, y $17,241.39, $20,000.01.
 """
 
 import datetime
+from dataclasses import replace
 from decimal import Decimal as D
 
 import pytest
@@ -15,7 +16,7 @@ from django.urls import reverse
 
 from compras import cotizaciones, empresas, pedidos, proveedores, recepciones, umbral
 from compras.cotizaciones import Precio
-from compras.models import EstadoDePedido, Pedido
+from compras.models import EstadoDePedido, Pedido, TasaDeIva
 from compras.tests import test_recepciones as de_recepciones
 from compras.tests.utiles import (
     ahora_solo_con,
@@ -122,6 +123,38 @@ def test_b_suma_al_a_del_8_y_queda_por_autorizar(time_machine, client, g, cemex,
     )
     sumados = elemento(seccion, "[data-sumados-al-umbral]")
     assert a.folio in sumados and reverse("compras:pedido", args=[a.pk]) in sumados
+
+
+def test_la_cuenta_dice_lo_que_cuenta_el_pedido_a_0_no_su_total(
+    time_machine, client, g, cemex, robledo
+):
+    """A, del 10, de $30,000.00. B, hoy, un bulto a $21,551.72 con IVA de 0 %: su total es
+    $21,551.72 y para el umbral cuenta $25,000.00, como a 16 %. Quien lo autoriza lee lo que
+    cuenta, no su total."""
+    _el(time_machine, g, cemex, robledo, "25862.07", _dia(10))
+    requisitar(g, (g.muros(1), "MAT-CEM", "1"))
+    cotizaciones.capturar(g.compras, g.obra, cemex, [Precio(g.insumo("MAT-CEM"), D("21551.72"))])
+    a_cero = [replace(r, tasa_de_iva=TasaDeIva.CERO) for r in pedidos.propuesta(g.obra, cemex)]
+
+    b = pedidos.crear(g.compras, g.obra, cemex, robledo, a_cero, motivo_de_autorizacion=URGENTE)
+
+    assert (b.total, b.valor_para_el_umbral, b.recientes_para_el_umbral) == (
+        D("21551.72"),
+        D("25000.00"),
+        D("30000.00"),
+    )
+    client.force_login(g.direccion)
+    seccion = elemento(
+        client.get(reverse("compras:pedido", args=[b.pk])).text, "[data-autorizacion]"
+    )
+    assert texto(elemento(seccion, "[data-rebasa]")) == (
+        "Este pedido cuenta $25,000.00; el pedido a este proveedor de los últimos 7 días, "
+        "$30,000.00; rebasa por $5,000.00"
+    )
+    assert texto(elemento(seccion, "[data-valor-del-umbral]")) == (
+        "Total del pedido $21,551.72; para el umbral cuenta $25,000.00, con IVA de 16 % y sin "
+        "restar ajustes."
+    )
 
 
 def test_el_a_del_7_ya_no_suma(time_machine, g, cemex, robledo):

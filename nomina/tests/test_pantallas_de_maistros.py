@@ -41,6 +41,7 @@ def test_la_lista_muestra_los_maistros_con_su_categoria_sus_obras_y_los_dados_de
     crear_maistro(obra, valle, nombre="Chuy Ibarra", categoria="Albañil")
     baja = crear_maistro(obra, nombre="Abel Ruiz")  # por nombre iría antes que Chuy
     maistros.cambiar(rh, baja, nombre="Abel Ruiz", activo=False, obras=[obra], entre=[obra])
+    asignar(rh, "recursos-humanos", valle)  # los mantiene en las dos: las ve las dos
     client.force_login(rh)
 
     html = client.get(reverse("nomina:maistros")).text
@@ -50,6 +51,61 @@ def test_la_lista_muestra_los_maistros_con_su_categoria_sus_obras_y_los_dados_de
     assert "Bosques Arboleda, Real del Valle" in chuy
     assert "Abel Ruiz" in abel and "Dado de baja" in abel
     assert "<script>" not in html  # CSP: nada en línea
+
+
+def _obras_en_la_lista(html: str, maistro) -> str:
+    """Lo que dice la columna «Obras» del renglón de `maistro` en el catálogo."""
+    renglon = elemento(html, f"[data-maistro={maistro.pk}]")
+    return texto(elemento(renglon, "[data-obras-del-maistro]"))
+
+
+def test_el_catalogo_solo_nombra_las_obras_donde_quien_lo_abre_mantiene_los_maistros(
+    client, obra, lomas
+):
+    """Chuy Ibarra está en Lomas del Sur y en Bosques Arboleda. Luis mantiene los maistros solo en
+    Lomas del Sur: de Chuy ve «Lomas del Sur», no «Bosques Arboleda». Marta, en las dos, las ve las
+    dos. La ficha conserva su aviso: a Luis le dice que también está en Bosques Arboleda."""
+    chuy = crear_maistro(obra, lomas, nombre="Chuy Ibarra", categoria="Albañil")
+    luis = crear_usuario("luis")
+    asignar(luis, "recursos-humanos", lomas)
+    marta = crear_usuario("marta")
+    asignar(marta, "recursos-humanos", obra)
+    asignar(marta, "recursos-humanos", lomas)
+
+    client.force_login(luis)
+    de_luis = client.get(reverse("nomina:maistros")).text
+    ficha_de_luis = client.get(_url(chuy)).text
+    client.force_login(marta)
+    de_marta = client.get(reverse("nomina:maistros")).text
+
+    assert _obras_en_la_lista(de_luis, chuy) == "Lomas del Sur"
+    assert "Bosques Arboleda" not in de_luis
+    assert _obras_en_la_lista(de_marta, chuy) == "Bosques Arboleda, Lomas del Sur"
+    assert texto(elemento(ficha_de_luis, "[data-otras-obras]")).startswith(
+        "También está en Bosques Arboleda: aquí solo lo pones o lo quitas en tus obras."
+    )
+
+
+def test_de_un_maistro_solo_de_obras_ajenas_el_catalogo_no_nombra_ninguna(client, obra, lomas):
+    """Toño Ruiz solo está en Bosques Arboleda: Luis, que mantiene los maistros solo en Lomas del
+    Sur, lo ve «En otras obras», sin nombrarla y sin «En ninguna obra». Control: Pedro Soto, que no
+    está en ninguna, sí dice «En ninguna obra»; Marta, que los mantiene en Arboleda, la ve."""
+    tono = crear_maistro(obra, nombre="Toño Ruiz")
+    pedro = crear_maistro(nombre="Pedro Soto")
+    luis = crear_usuario("luis")
+    asignar(luis, "recursos-humanos", lomas)
+    marta = crear_usuario("marta")
+    asignar(marta, "recursos-humanos", obra)
+
+    client.force_login(luis)
+    de_luis = client.get(reverse("nomina:maistros")).text
+    client.force_login(marta)
+    de_marta = client.get(reverse("nomina:maistros")).text
+
+    assert _obras_en_la_lista(de_luis, tono) == "En otras obras"
+    assert "Bosques Arboleda" not in de_luis
+    assert _obras_en_la_lista(de_luis, pedro) == "En ninguna obra"
+    assert _obras_en_la_lista(de_marta, tono) == "Bosques Arboleda"
 
 
 def test_recursos_humanos_da_de_alta_un_maistro_en_sus_obras(client, obra, valle, rh):
