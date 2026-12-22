@@ -16,6 +16,7 @@ escondido va con la misma condición que los de los renglones."""
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NamedTuple
 
 from tests.recorrido import archivos
 
@@ -40,12 +41,19 @@ _NO_LO_ENVIA_ENTER = {"hidden", "button", "reset", "file", "submit", "image"}
 _ATRIBUTO = re.compile(r"(?<![-\w])([a-z][-a-z]*)=\"([^\"]*)\"")
 
 
+class _Boton(NamedTuple):
+    """Un botón de envío."""
+
+    lugar: int  # el de su pieza en la plantilla: el orden del HTML
+    etiqueta: str  # la que lo abre, completa
+    ciclos: tuple[int, ...]  # en los que va
+
+
 @dataclass
 class _Formulario:
     ciclos: tuple[int, ...]
     con_campo: bool = False  # ¿lleva algún campo donde Enter envía?
-    # (la etiqueta de cada botón de envío, los ciclos en que va), en el orden del HTML.
-    botones: list[tuple[str, tuple[int, ...]]] = field(default_factory=list)
+    botones: list[_Boton] = field(default_factory=list)  # en el orden del HTML
 
 
 def _piezas(texto: str, plantillas: dict[str, str], dentro_de: tuple[str, ...] = ()):
@@ -62,7 +70,7 @@ def _formularios(texto: str, plantillas: dict[str, str]) -> list[_Formulario]:
     """Los de la plantilla, cada uno con sus botones de envío."""
     todos: list[_Formulario] = []
     por_id: dict[str, _Formulario] = {}
-    de_fuera: dict[str, list] = {}  # los botones con `form`, antes de saber de quién son
+    de_fuera: dict[str, list[_Boton]] = {}  # los botones con `form`, antes de saber de quién son
     campos_de_fuera: set[str] = set()  # el `form` de cada campo que lo lleva
     ciclos: list[int] = []
     abierto = None
@@ -85,7 +93,7 @@ def _formularios(texto: str, plantillas: dict[str, str]) -> list[_Formulario]:
                 if "id" in atributos:
                     por_id[atributos["id"]] = abierto
             elif _envia(pieza["etiqueta"], atributos):
-                boton = (lugar, pieza[0], tuple(ciclos))
+                boton = _Boton(lugar, pieza[0], tuple(ciclos))
                 if "form" in atributos:
                     de_fuera.setdefault(atributos["form"], []).append(boton)
                 elif abierto is not None:
@@ -103,7 +111,7 @@ def _formularios(texto: str, plantillas: dict[str, str]) -> list[_Formulario]:
         if suyo in por_id:
             por_id[suyo].botones += botones
     for formulario in todos:
-        formulario.botones = [(b, c) for _, b, c in sorted(formulario.botones)]
+        formulario.botones.sort(key=lambda boton: boton.lugar)  # los de fuera, en su lugar
     return todos
 
 
@@ -117,11 +125,11 @@ def de_un_renglon(texto: str, plantillas: dict[str, str] | None = None) -> list[
     """El primer botón de envío de cada formulario de la plantilla con algún campo, si es el de un
     renglón: el que pulsa Enter."""
     return [
-        boton
+        boton.etiqueta
         for formulario in _formularios(texto, plantillas or {})
         if formulario.con_campo
-        for boton, ciclos in formulario.botones[:1]
-        if len(ciclos) > len(formulario.ciclos)
+        for boton in formulario.botones[:1]
+        if len(boton.ciclos) > len(formulario.ciclos)
     ]
 
 
@@ -145,7 +153,7 @@ def test_enter_no_pulsa_el_boton_de_un_renglon():
         "presupuesto/partidas.html",
     ):
         assert any(
-            len(f.botones) > 1 and f.con_campo and any(c != f.ciclos for _, c in f.botones)
+            len(f.botones) > 1 and f.con_campo and any(b.ciclos != f.ciclos for b in f.botones)
             for f in _formularios(plantillas[nombre], plantillas)
         ), nombre
 

@@ -17,6 +17,7 @@ from compras import propuestas as de_compras
 from compras import requisiciones, saldo
 from compras.models import EstadoDeRequisicion, RenglonDeRequisicion, Requisicion
 from compras.tests.utiles import arboleda, renglon_repetido
+from presupuesto.models import InsumoPorUnidad
 from programa import propuestas, semanas
 from programa.tests.test_suministros import _capturar, _congelada, _pedir
 from programa.tests.utiles import programar
@@ -554,3 +555,36 @@ def test_cada_renglon_se_redondea_desde_lo_exacto_sin_rebasar_su_saldo(g):
     justa = propuestas.generar(g.obra, _semana(g), reemplazar=True)
 
     assert _de(justa, "MAT-CEM") == [(cimentacion, D("61.2019"))]
+
+
+def test_al_que_en_el_reparto_le_toca_cero_a_cuatro_decimales_no_lleva_renglon(g):
+    """De cemento quedan 0.0005 bulto entre los 61.20204 de la cimentación y los 4 de los muros:
+    0.00047 y 0.00003. De revolvedora quedan 0.00004 hora entre las dos."""
+    cimentacion, muros = g.cimentacion(1), g.muros(1)
+    for partida in (cimentacion, muros):
+        programar(g.residente, g.obra, partida, 1, 100)
+    _entrada(g, "MAT-CEM", D("65.20154"))
+    _entrada(g, "EQ-REV", D("2.59998"))  # de 2.60002: 0.60002 de la cimentación y 2 de los muros
+
+    propuesta = propuestas.generar(g.obra, _semana(g))
+
+    assert _de(propuesta, "MAT-CEM") == [(cimentacion, D("0.0005"))]
+    assert _de(propuesta, "EQ-REV") == []
+    # Control: de la arena, que no está en el almacén, las dos llevan el suyo.
+    assert dict(_de(propuesta, "MAT-ARE")) == {cimentacion: D("0.2400"), muros: D("0.8")}
+
+
+def test_lo_que_pide_con_mas_de_diez_decimales_no_rebasa_el_saldo_al_repartirse(g):
+    """«Muros» de cada lote lleva 40 m2 × 0.1000016666667 = 4.000066666668 bulto. A diez decimales,
+    al medio hacia arriba, pasaría de lo que pide: 4.0001 a cuatro, que rebasan su saldo."""
+    InsumoPorUnidad.objects.filter(insumo__clave="MAT-CEM", cantidad=D("0.1")).update(
+        cantidad=D("0.1000016666667")
+    )
+    uno, dos = g.muros(1), g.muros(2)
+    programar(g.residente, g.obra, uno, 1, 100)  # todo su saldo
+    programar(g.residente, g.obra, dos, 1, 75)  # 3.000050000001: a su saldo le sobra
+
+    propuesta = propuestas.generar(g.obra, _semana(g))
+
+    # Control: el del Edificio 2, que cabe, va al medio hacia arriba.
+    assert _de(propuesta, "MAT-CEM") == [(uno, D("4")), (dos, D("3.0001"))]
