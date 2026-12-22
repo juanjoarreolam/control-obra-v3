@@ -4,7 +4,10 @@ Quien tiene el rol «Todo» en Arboleda y en Real de Minas (el de `config.tests.
 app desde el inicio y desde la casa de Arboleda, con el cobro al cliente encendido, siguiendo
 cada dirección interna de lo que recibe: `href`, `action`, `hx-get`, `hx-post` y los `data-*`,
 hasta `TOPE` direcciones. El administrador recorre lo que solo él abre (Administración). Las
-direcciones con `pk` salen de ese recorrido, nunca de probar números.
+direcciones con `pk` salen de ese recorrido, nunca de probar números. Las pantallas que solo se
+abren con una consulta que ninguna liga lleva entera (la bandeja de facturas y el lote elegido de
+una requisición ligan con `?…`) se arman con lo que el barrido siembra para alcanzarlas, y las
+abren los dos al final.
 
 Luego cada archivo `test_barrido_*.py` pide, por cada nombre de ruta, sus direcciones con GET y
 con POST vacío, como uno de cuatro actores (sin sesión, sin rol, de otra obra y sin costos). Cada
@@ -22,13 +25,15 @@ texto de un PDF. Ahí se buscan los nombres de Arboleda (`nombres_en`) y los imp
 
 import copy
 import datetime
+import functools
 import io
 import re
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
+from decimal import ROUND_HALF_UP
 from decimal import Decimal as D
 from html import unescape
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 import openpyxl
 import pypdf
@@ -37,9 +42,21 @@ from django.test import Client
 from django.urls import Resolver404, URLResolver, get_resolver, resolve, reverse
 from django.utils import timezone
 
-from compras import empresas, facturas, requisiciones, token_del_script
+import archivos
+from cobro import contratos as contratos_con_el_cliente
+from cobro.models import Contrato as ContratoConElCliente
+from compras import (
+    comprometido,
+    empresas,
+    facturas,
+    firmas_de_autorizacion,
+    por_insumo,
+    requisiciones,
+    token_del_script,
+)
 from compras.models import (
     ArticuloDeLaBolsa,
+    Comprobante,
     EstadoDePedido,
     Pedido,
     RenglonDePedido,
@@ -50,11 +67,13 @@ from compras.tests import cfdis
 from config.tests.mundo import armar
 from cuentas.acciones import ACCIONES_DE_ROL, Accion
 from cuentas.models import Cambio, Rol
+from obras import maistros
 from obras.asignaciones import asignar_rol
-from obras.tests.utiles import crear_administrador, crear_usuario
+from obras.tests.utiles import asignar, crear_administrador, crear_usuario
 from pagos import gastos_indirectos
 from presupuesto.models import Insumo, Lote
 from subcontratos.models import ContratoConContratista
+from tests.imagenes import png
 from tests.proveedores_validados import proveedor_validado
 
 # Las listas escritas, cada renglón con su razón.
@@ -85,7 +104,10 @@ GENERALES = {
     "compras:facturas": "la bandeja de facturas, de General: cada quien ve las de sus obras",
     "compras:proveedores": "el catálogo de proveedores es uno para todas las obras",
     "compras:proveedor": "el catálogo de proveedores es uno para todas las obras",
-    "nomina:maistros": "los maistros mayores son un catálogo de todas las obras",
+    "nomina:maistros": (
+        "los maistros mayores son un catálogo de todas las obras: de cada uno solo nombra las "
+        "obras donde quien lo abre los mantiene"
+    ),
     "nomina:maistro_nuevo": "los maistros mayores son un catálogo de todas las obras",
     "pagos:lo_por_pagar": _PAGOS,
     "pagos:lo_retenido": _PAGOS,
@@ -99,16 +121,10 @@ GENERALES = {
 MONTOS_A_PROPOSITO: dict[str, str] = {}
 # Las que el recorrido no alcanza: lo que el mundo no arma, lo que solo se envía desde un paso que
 # se llega con un POST y lo que ninguna pantalla liga. Una ruta sale de aquí en cuanto el mundo
-# trae el dato que la ofrece.
+# (o lo que siembra el barrido: `_para_alcanzar` y `_en_la_bandeja`) trae el dato que la ofrece.
 _SIN_LIGA = "ninguna pantalla liga a ella: la vigilan sus casos sin sesión"
 _SOLO_TRAS_UN_POST = "solo se llega redirigido tras un POST que crea el registro"
-_EN_EL_LOTE = (
-    "se ofrece en el lote elegido de una requisición enviada (`?insumo=…&lote=…`), que el "
-    "recorrido no abre"
-)
 _CATALOGO_CERRADO = "se ofrece con el catálogo original abierto; el del mundo ya se cerró"
-_BARRA = "va en la barra de comparación, que sale al marcar facturas; el recorrido no marca"
-_DETALLE = "va en el detalle de una factura de la bandeja, que el recorrido no abre"
 NO_ALCANZADAS = {
     "salud": _SIN_LIGA,
     "cuentas:entrar": "la entrada misma: el recorrido ya tiene sesión; la vigilan sus casos",
@@ -120,8 +136,6 @@ NO_ALCANZADAS = {
     "almacen:subida_de_foto": "va en la captura de una salida con su insumo ya elegido",
     "avance:abrir_saldo": "el saldo inicial del mundo ya se abrió y se cerró",
     "avance:cerrar_saldo": "el saldo inicial del mundo ya se abrió y se cerró",
-    "cobro:amortizacion": "el contrato con el cliente del mundo no lleva anticipos",
-    "cobro:quitar_anticipo": "el contrato con el cliente del mundo no lleva anticipos",
     "cobro:cerrar_catalogo": _CATALOGO_CERRADO,
     "cobro:quitar_concepto": _CATALOGO_CERRADO,
     "cobro:crear_borrador": "el contrato con el cliente del mundo ya tiene su borrador",
@@ -129,26 +143,8 @@ NO_ALCANZADAS = {
     "cobro:quitar_foto": "el borrador del mundo no tiene fotos subidas aparte",
     "cobro:quitar_renglon": "la carátula del borrador del mundo no tiene notas",
     "compras:nueva": "quien recorre ya tiene su borrador de requisición: se le ofrece seguirlo",
-    "compras:cancelar_renglon": _EN_EL_LOTE,
-    "compras:rechazar": _EN_EL_LOTE,
-    "compras:ligar_facturas": _BARRA,
-    "compras:revisar_estatus_de_las_marcadas": _BARRA,
-    "compras:tomar_sku": _BARRA,
-    "compras:marcar_factura": _DETALLE,
-    "compras:regresar_factura": _DETALLE,
-    "compras:revisar_estatus_de_la_factura": _DETALLE,
-    "compras:autorizar_facturado_de_mas": (
-        "se ofrece en un pedido con lo facturado de más por autorizar; el del mundo no lo tiene"
-    ),
-    "compras:sacar_comprobante": (
-        "se ofrece al administrador en el detalle de una factura y en la pestaña de egresos y "
-        "complementos, que el recorrido no abre"
-    ),
     "compras:plantilla_de_previas": "se ofrece mientras la obra no sube sus compras previas",
     "compras:proponer_factor": "las unidades de compra del mundo ya tienen su factor",
-    "compras:quitar_el_logo": "ninguna empresa del mundo tiene logo",
-    "compras:quitar_la_firma_de_autorizacion": "ninguna obra del mundo tiene firma de autorización",
-    "nomina:maistro": "el mundo no tiene maistros mayores",
     "programa:generar_propuesta": "se ofrece cuando la semana pide algo; la del mundo no",
 }
 # Lo que contesta quien no puede abrir una ruta. Un 405 (la ruta no acepta ese método) solo vale si
@@ -281,24 +277,36 @@ def _celdas(respuesta: Respuesta):
 
 def importes_en(respuesta: Respuesta, del_mundo: frozenset[D] = frozenset()) -> list[str]:
     """Los importes que trae una respuesta. En una pantalla, un JSON o un PDF: cada cifra con su
-    signo de pesos y las del pedido de Arboleda (`CIFRAS`), con o sin él. En un Excel, donde las
-    cifras van sin signo, cada número que sea del pedido o de `del_mundo` (las que el recorrido
-    vio con su signo, `Barrido.del_mundo`)."""
+    signo de pesos y, con él o sin él, con la coma de miles o sin ella, las del pedido de Arboleda
+    (`CIFRAS`) y las de `del_mundo` (las que el recorrido vio con su signo, `Barrido.del_mundo`):
+    el valor de un campo, un atributo o un JSON no lleva el signo. En un Excel, donde las cifras
+    van sin signo, cada número que, al centavo, sea del pedido o de `del_mundo`."""
+    vistas = del_mundo | _CIFRAS_COMO_NUMERO
     if "spreadsheet" in respuesta.tipo:
         numeros = {
-            D(str(valor))
+            _al_centavo(valor)
             for valor in _celdas(respuesta)
             if isinstance(valor, (int, float, D)) and not isinstance(valor, bool)
         }
-        return sorted(str(n) for n in numeros & (del_mundo | _CIFRAS_COMO_NUMERO))
+        return sorted(f"{n:.2f}" for n in numeros & vistas)
     texto = texto_de(respuesta)
     con_signo = set(_IMPORTE.findall(texto))
-    if respuesta.tipo.startswith("application/pdf"):  # en un PDF, a veces sin la coma de miles
-        sin_comas = texto.replace(",", "")
-        del_pedido = {c for c in CIFRAS if c in texto or c.replace(",", "") in sin_comas}
-    else:
-        del_pedido = {c for c in CIFRAS if c in texto}
-    return sorted(con_signo | del_pedido)
+    sin_signo = {cifra.replace(",", "") for cifra in _sin_signo(vistas).findall(texto)}
+    return sorted(con_signo | sin_signo)
+
+
+def _al_centavo(valor) -> D:
+    """El número de una celda, redondeado al centavo: una cuenta sin redondear es su cifra."""
+    return D(str(valor)).quantize(D("0.01"), rounding=ROUND_HALF_UP)
+
+
+@functools.lru_cache(maxsize=4)
+def _sin_signo(cifras: frozenset[D]) -> re.Pattern:
+    """Cada una de `cifras`, entera, con la coma de miles o sin ella («1,904.55» o «1904.55»):
+    no dentro de otra («11,904.55», «1904.555»)."""
+    escritas = {f"{c:,.2f}" for c in cifras} | {f"{c:.2f}" for c in cifras}
+    opciones = "|".join(re.escape(e) for e in sorted(escritas, key=len, reverse=True))
+    return re.compile(rf"(?<![\d.,])(?:{opciones})(?!\d)")
 
 
 def nombres_en(respuesta: Respuesta, nombres: list[str]) -> list[str]:
@@ -373,17 +381,10 @@ def armar_y_recorrer(memoria) -> Barrido:
         permisos=[str(p) for p in ACCIONES_DE_ROL if p not in SIN_COSTOS],
     )
     asignar_rol(admin, sin_costos, sin_ver_costos, b)
-    _para_alcanzar(admin, con_todo, b)
-    hecho = Barrido(
-        b,
-        a,
-        _pedido_con_factura(admin, con_todo, b),
-        con_todo,
-        admin,
-        intruso,
-        crear_usuario("sin-rol"),
-        sin_costos,
-    )
+    a_la_vista = _para_alcanzar(admin, con_todo, b, memoria)
+    pedido = _pedido_con_factura(admin, con_todo, b)
+    a_la_vista += _en_la_bandeja(admin, con_todo, pedido, memoria)
+    hecho = Barrido(b, a, pedido, con_todo, admin, intruso, crear_usuario("sin-rol"), sin_costos)
     # Las sesiones se abren aquí, en la transacción del archivo: las de cada prueba se deshacen.
     for usuario in (None, con_todo, admin, intruso, hecho.sin_rol, sin_costos):
         hecho.cliente(usuario)
@@ -392,6 +393,11 @@ def armar_y_recorrer(memoria) -> Barrido:
     # ve lo que solo él puede.
     de_cada_ruta = [urls[0] for urls in hecho.paginas.values()]
     _recorrer(hecho, hecho.admin, ["/", *de_cada_ruta], fuera=a)
+    # Las pantallas que solo se abren con una consulta que ninguna liga lleva entera (las de la
+    # bandeja y las del lote de una requisición son relativas, `?…`): las abren los dos, aunque
+    # su ruta ya tenga sus direcciones con consulta.
+    for usuario in (hecho.con_todo, hecho.admin):
+        _recorrer(hecho, usuario, a_la_vista, fuera=a, de_entrada=True)
     hecho.nombres_de_arboleda = _nombres_de(b)
     hecho.del_mundo = _del_mundo(hecho)
     return hecho
@@ -463,11 +469,14 @@ def _pedido_con_factura(admin, con_todo, obra) -> Pedido:
     return pedido
 
 
-def _para_alcanzar(admin, con_todo, obra) -> None:
+def _para_alcanzar(admin, con_todo, obra, memoria) -> list[str]:
     """Lo que el mundo no trae y abre acciones al recorrido: una requisición enviada de quien
     recorre, con su renglón por pedir (cancelarla, cancelar lo por pedir del insumo o del renglón,
     rechazarlo), y su borrador siguiente con un insumo (quitarlo); un gasto indirecto (corregirlo,
-    quitarlo) y el token del script vigente (revocarlo)."""
+    quitarlo), el token del script vigente (revocarlo), un maistro mayor en la obra (su ficha), un
+    anticipo del contrato con el cliente (quitarlo, sobrescribir su amortización en el borrador) y
+    la firma de autorización de la obra (quitarla). Da el lote elegido de la requisición enviada,
+    donde se cancela y se rechaza su renglón: se abre con su consulta."""
     borrador = requisiciones.borrador_de(con_todo, obra)
     partida = RenglonDeRequisicion.objects.filter(requisicion__obra=obra).first().partida
     cemento = Insumo.objects.get(obra=obra, clave="MAT-CEM")
@@ -479,6 +488,97 @@ def _para_alcanzar(admin, con_todo, obra) -> None:
         con_todo, obra, "Renta de la bodega", datetime.date(2026, 10, 19), D("1250.00")
     )
     token_del_script.generar(admin)
+    maistros.dar_de_alta(admin, "Chuy Ibarra", categoria="Albañil", obras=[obra])
+    contratos_con_el_cliente.agregar_anticipo(
+        ContratoConElCliente.objects.get(obra=obra),
+        numero="AN-1",
+        fecha=datetime.date(2026, 10, 5),
+        monto=D("5000.00"),
+    )
+    ficha = _subida(memoria, firmas_de_autorizacion.prefijo(obra), archivos.FIRMAS)
+    firmas_de_autorizacion.guardar(admin, obra, cargo="Director de obra", ficha=ficha)
+    renglon = borrador.renglones.get(insumo=cemento)
+    lote = urlencode({"insumo": cemento.pk, "lote": por_insumo.clave_del_lote(renglon)})
+    return [f"{reverse('compras:requisicion', args=[borrador.pk])}?{lote}"]
+
+
+def _en_la_bandeja(admin, con_todo, pedido: Pedido, memoria) -> list[str]:
+    """Lo que abre al recorrido las acciones de las facturas, junto al pedido de Arboleda: el
+    pedido 8 de la Constructora Obra Demo, de 50 varillas por 10,000.00 más 1,600.00 de IVA, que
+    creó el administrador y al que compras ligó una factura de 50,000.00 más 8,000.00 (lo facturado
+    de más espera a quien autoriza pedidos en la obra: quien recorre lo autoriza), una factura de
+    300.00 más 48.00 que quien recorre marcó como «no es de pedido» (regresarla) y el logo de la
+    empresa (quitarlo). Da las pantallas de la bandeja que solo se abren con su consulta: la
+    pestaña «Por ligar», con el detalle de la otra factura de 100.00 (marcarla, revisar su estatus
+    y, al administrador, sacarla de la app), la de «No son de pedido», con el de la marcada, y el
+    pedido de Arboleda en «Pedidos por facturar» con esa factura marcada, la barra desplegada y su
+    «Tomar … como SKU» por confirmar (ligarla, revisar el estatus de las marcadas, tomar el SKU)."""
+    demo = pedido.empresa
+    articulo = ArticuloDeLaBolsa.objects.create(
+        obra=pedido.obra,
+        numero=ArticuloDeLaBolsa.objects.filter(obra=pedido.obra).count() + 1,
+        pedido_por=admin,
+        descripcion="Varilla corrugada",
+        unidad="pieza",
+        cantidad=D(50),
+    )
+    con_de_mas = Pedido.objects.create(
+        obra=pedido.obra,
+        proveedor=pedido.proveedor,
+        empresa=demo,
+        numero=8,
+        estado=EstadoDePedido.EMITIDO,
+        emitido_en=timezone.now(),
+        creado_por=admin,
+    )
+    RenglonDePedido.objects.create(
+        pedido=con_de_mas,
+        articulo=articulo,
+        descripcion=articulo.descripcion,
+        unidad=articulo.unidad,
+        cantidad=D(50),
+        precio=D("200"),
+    )
+    subidas = facturas.subir(
+        admin,
+        [
+            ("A3.xml", cfdis.factura_por(3, "50000.00", "8000.00", fecha="2026-10-20T10:00:00")),
+            ("A4.xml", cfdis.factura_por(4, "300.00", "48.00", fecha="2026-10-20T10:00:00")),
+        ],
+    )
+    de_mas, no_es_de_pedido = (r.comprobante for r in subidas)
+    compras = crear_usuario("compras-del-barrido")
+    asignar(compras, "compras", pedido.obra)
+    facturas.ligar(compras, de_mas, con_de_mas)
+    facturas.marcar(con_todo, no_es_de_pedido)
+    ficha = _subida(memoria, empresas.prefijo_del_logo(demo), empresas.LOGOS)
+    empresas.poner_logo(admin, demo, ficha)
+    por_ligar = Comprobante.objects.get(uuid=cfdis.uuid_de_la_factura(2))
+    bandeja = reverse("compras:facturas")
+    barra = {
+        "empresa": demo.pk,
+        "pestana": "pedidos_por_facturar",
+        "pedido": pedido.pk,
+        "marcada": por_ligar.pk,
+        "barra": "desplegada",
+        # «Tomar CEM-50 como SKU» de la línea del cemento, que no lo tiene, pulsado: su
+        # confirmación (la liga que lo pide sale tras «Comparar las marcadas», un POST).
+        "tomar": por_ligar.conceptos.get(no_identificacion="CEM-50").pk,
+        "en": comprometido.origen_del_pedido(pedido.renglones.get().articulo).clave,
+    }
+    return [
+        f"{bandeja}?{urlencode({'empresa': demo.pk, 'pestana': 'por_ligar'})}",
+        f"{bandeja}?{urlencode({'empresa': demo.pk, 'pestana': 'no_son_de_pedido'})}",
+        f"{bandeja}?{urlencode(barra)}",
+    ]
+
+
+def _subida(memoria, prefijo: str, formato) -> str:
+    """La ficha de un PNG subido al bucket en memoria, como lo sube el navegador."""
+    datos = png(120, 60)
+    subida = archivos.subida(prefijo, "image/png", len(datos), formato=formato)
+    memoria.subir(subida.url, datos, subida.cabeceras)
+    return subida.ficha
 
 
 def _de_otra_obra(url: str, obra) -> bool:
@@ -489,20 +589,26 @@ def _de_otra_obra(url: str, obra) -> bool:
     return coincide.kwargs.get("obra_pk") == obra.pk
 
 
-def _recorrer(hecho: Barrido, usuario, inicios: list[str], *, fuera) -> None:
+def _recorrer(hecho: Barrido, usuario, inicios: list[str], *, fuera, de_entrada=False) -> None:
     """Sigue las direcciones internas desde `inicios` como `usuario`, sin las de la obra
     `fuera` (donde el intruso sí tiene rol) y a lo más `POR_RUTA` por ruta. Lo que otro
     recorrido ya abrió se vuelve a abrir para seguir sus ligas, sin guardarlo dos veces. Primero
-    va lo de las rutas que aún no abre, para que el tope no deje fuera una ruta."""
+    va lo de las rutas que aún no abre, para que el tope no deje fuera una ruta. Con
+    `de_entrada`, los `inicios` se guardan aunque su ruta ya no tenga lugar y, de lo ya guardado,
+    solo se vuelven a abrir ellos: lo demás ya se recorrió."""
     cliente = hecho.cliente(usuario)
     nuevas, resto, vistas = deque(inicios), deque(), set()
+    sin_tope = set(inicios) if de_entrada else set()
     while (nuevas or resto) and hecho.pedidas < TOPE:
         url = (nuevas or resto).popleft().split("#")[0]
         ruta = ruta_de(url)
         if url in vistas or ruta is None or ruta.startswith(_FUERA) or ruta in NO_PROBADAS:
             continue
         ya_guardada = url in hecho.de_quien_todo
-        if _de_otra_obra(url, fuera) or not (ya_guardada or _cabe(hecho.paginas[ruta], url)):
+        cabe = url in sin_tope or _cabe(hecho.paginas[ruta], url)
+        if _de_otra_obra(url, fuera) or not (ya_guardada or cabe):
+            continue
+        if de_entrada and ya_guardada and url not in sin_tope:
             continue
         vistas.add(url)
         hecho.pedidas += 1
