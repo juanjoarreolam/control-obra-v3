@@ -651,9 +651,12 @@ los cinco textos de la respuesta tal como llegan y cuándo llegaron. Espera a lo
 (`facturas.SEGUNDOS_POR_CONSULTA` y `SEGUNDOS_PARA_CONSULTAR`): lo
 que no alcanza, o si el SAT no responde, queda «sin consultar» y cuenta como vigente. «Revisar
 estatus» lo pregunta al momento desde el detalle de la bandeja (quien la abre) y desde el cuadre
-del pedido y de sus pagos (quien lo ve), para sus facturas y egresos. Una factura cancelada sigue a
-la vista, marcada, pero no cuenta en el cuadre ni se liga; un egreso cancelado deja de restar y una
-factura cancelada no sustituye a otra ni se liga sola. Si el SAT lista al emisor en el 69-B, el
+del pedido y de sus pagos (quien lo ve), para los comprobantes de los que dependen sus cifras
+(`cuadre.de_los_que_depende`): sus facturas y egresos, las facturas que se le desligaron con pagos y
+las que sustituyen a unas o a otras, ligadas o no; por eso el botón sale también en un pedido sin
+ninguna ligada, si una desligada tiene pagos. Una factura cancelada sigue a la vista, marcada, pero
+no cuenta en el cuadre ni se liga; un egreso cancelado deja de restar y una factura cancelada no
+sustituye a otra ni se liga sola. Si el SAT lista al emisor en el 69-B, el
 detalle de la factura lo dice. No hay cron que revise cancelaciones. En pruebas, el doble
 `cfdi.memoria.SatEnMemoria` (fixture `sat_en_memoria`, en todas) contesta en lugar del SAT. Sin
 confirmar con un CFDI real: el formato del total en la expresión y los textos exactos de la
@@ -753,11 +756,12 @@ emparejan y, a quien ve costos, por lo cerca de cero que dejan la falta por fact
 no; al final las de otra moneda, por antigüedad) y sus ligadas (también las que ya no cuentan),
 cada una con **Desligar** y el aviso, con cifras, de cómo quedaría lo pagado y de cuánto de lo
 pagado nombra a esa factura (`facturas.al_desligar`): se va con ella y, mientras no esté ligada, no
-cuenta en ninguna obra; el de una cancelada o sustituida se queda en el pedido (ADR 0029). La
-bandeja dice de ella «Con pagos de…» y dónde cuentan. Al marcar sale la barra: se suma lo que las
-marcadas consumen del pedido, como en lo facturado del cuadre (`compras/lo_marcado.py`), y,
-desplegada, se comparan juntas línea por línea (`compras/comparacion_por_linea.py`, en los pares
-que arma `compras/tabla_de_la_comparacion.py`); a una línea sin SKU se le ofrece «Tomar …
+cuenta en ninguna obra; el de una cancelada o sustituida se queda en el pedido (ADR 0029). De toda
+factura sin liga con pagos, la bandeja dice «Con pagos de…» y dónde cuentan. Al marcar sale la
+barra: se suma lo que las marcadas consumen del pedido, como en lo facturado del cuadre
+(`compras/lo_marcado.py`), y, desplegada, se comparan juntas línea por línea
+(`compras/comparacion_por_linea.py`, en los pares que arma
+`compras/tabla_de_la_comparacion.py`); a una línea sin SKU se le ofrece «Tomar …
 como SKU» con el número de identificación de un concepto (`compras/tomar_el_sku.py`). Las
 marcadas se ligan de un golpe, todas o ninguna (`facturas.ligar_varias`), con la huella de las
 cifras que se leyeron al pintar: si cambiaron, o si alguna ya no se liga, se rechaza y la pestaña
