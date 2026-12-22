@@ -114,7 +114,9 @@ def test_control_de_obra_junta_las_contraligas_y_las_ve_en_un_renglon_debajo_de_
 
     assert _mensajes(respuesta) == [
         f"Partida de control «{CONTRALIGAS_DE}» creada con 4 conceptos y 2 réplicas en los "
-        "demás lotes."
+        "demás lotes.",
+        "3 viviendas dejan de contar: el prototipo ya tiene niveles y falta decir cuántas hay en"
+        " cada uno.",
     ]
     juntada = PartidaDeControl.objects.get(agrupador_id=agrupador)
     assert [str(p) for p in vigente.partidas(presupuesto)] == [
