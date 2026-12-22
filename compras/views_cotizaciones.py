@@ -33,7 +33,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from almacen import otra_unidad, unidades
-from almacen.cifras import exacta
+from almacen.cifras import equivale, exacta
 from compras import comparativo, comprometido, cotizaciones, proveedores
 from compras.acceso import (
     COTIZACIONES,
@@ -457,7 +457,7 @@ def _vista(resultado: comparativo.Comparativo, ve_costos: bool) -> _ComparativoV
             cotizacion=o.cotizacion,
             fecha=o.fecha,
             unidad=o.unidad,
-            equivale=f"1 {o.unidad} = {exacta(o.factor)} {resultado.item.unidad}"
+            equivale=equivale(o.unidad, o.factor, resultado.item.unidad)
             if len(factores[unidades.normalizado(o.unidad)]) > 1
             else "",
             elegida=o == resultado.elegida,

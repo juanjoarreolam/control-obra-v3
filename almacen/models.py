@@ -24,6 +24,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.validators import MinValueValidator
 from django.db import models
 
+from almacen.cifras import equivale
 from cuentas.fechas import fecha
 from obras.models import Obra
 from presupuesto.models import Insumo, Lote, PartidaDeControl
@@ -184,7 +185,7 @@ class UnidadDeCompra(models.Model):
         ]
 
     def __str__(self) -> str:
-        return f"1 {self.nombre} = {self.factor.normalize():f} {self.unidad_de_opus}"
+        return equivale(self.nombre, self.factor, self.unidad_de_opus)
 
     @property
     def nombre(self) -> str:

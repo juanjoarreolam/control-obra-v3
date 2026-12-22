@@ -302,8 +302,10 @@ def test_el_tope_convertido_nunca_rebasa_el_tope_de_regreso(factor, tope, decima
         ("10", "0.0416666667", "240"),  # 239.999999808
         ("5", "0.0067204301", "744"),  # 744.0000008333
         ("0.25", "0.1666666667", "1.5"),  # 1.4999999997
+        ("0.20575", "0.1666666667", "1.2345"),  # 1.2344999998: hasta cuatro decimales
         ("200", "7", "28.5714285714"),
         ("2.5", "1", "2.5"),
+        ("2.0000000005", "1", "2.0000000005"),  # el mismo factor: no hay resto que quitar
     ],
 )
 def test_lo_mas_corto_que_dice_lo_mismo_solo_quita_el_resto_de_convertir(cantidad, factor, dice):
