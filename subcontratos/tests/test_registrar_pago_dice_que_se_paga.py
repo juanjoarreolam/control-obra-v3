@@ -16,11 +16,12 @@ from subcontratos import contratos, pagos
 from subcontratos.tests.utiles import (
     a_mediodia,
     con_rol,
+    del_caso_base,
     en_lotes,
     estimacion_autorizada,
     pago_del_anticipo,
 )
-from tests.elementos import elemento, elementos, mensajes, texto
+from tests.elementos import elemento, elementos, etiqueta, mensajes, texto
 from tests.envio import envio_al_abrir
 from tests.fotos_de_avance import capturar_con_foto
 
@@ -60,11 +61,14 @@ def _abrir(client, quien, url) -> str:
 
 
 def _liga_a_registrar(client, quien, estimacion) -> str | None:
-    """A dónde lleva «Registrar pago» en la página de la estimación; None si no sale."""
+    """A dónde lleva «Registrar pago» en las acciones de la página de la estimación; None si no
+    sale, ni ahí ni en el resto de la página."""
     html = _abrir(client, quien, reverse("subcontratos:estimacion", args=[estimacion.pk]))
     assert "líquido a pagar" in elemento(html, "#contenido")
-    liga = re.search(r'<a [^>]*href="([^"]*)"[^>]*>Registrar pago</a>', html)
-    return unescape(liga[1]) if liga else None
+    if "Registrar pago" not in html:
+        return None
+    acciones = elemento(html, "[data-acciones-de-la-estimacion]")
+    return unescape(re.search(r'<a [^>]*href="([^"]*)"[^>]*>Registrar pago</a>', acciones)[1])
 
 
 def _paga(quien, estimacion, monto) -> None:
@@ -102,6 +106,26 @@ def test_registrar_pago_de_la_estimacion_abre_su_pago_aunque_se_deba_el_anticipo
     assert 'value="34800.00"' in elemento(sin_documento, "#id_monto")
 
 
+def test_quien_ve_la_estimacion_y_no_registra_pagos_no_ve_registrar_pago(
+    client, direccion, contabilidad_de_serie, el_c1, e1
+):
+    assert _liga_a_registrar(client, direccion, e1) is None
+    # Control: la misma estimación, con su saldo, a quien sí registra.
+    assert _liga_a_registrar(client, contabilidad_de_serie, e1) == _url(el_c1, e1.pk)
+
+
+def test_sin_anticipo_ni_estimaciones_autorizadas_sigue_su_texto_y_no_la_nota(
+    client, obra, control, direccion, contabilidad_de_serie, muros
+):
+    sin_documentos = del_caso_base(obra, control, direccion, muros, anticipos=())
+
+    html = _abrir(client, contabilidad_de_serie, _url(sin_documentos))
+    assert texto(elemento(html, "[data-que-se-le-debe]")) == (
+        "Qué se le debe Sin anticipo ni estimaciones autorizadas."
+    )
+    assert NOTA not in html and "data-registrar-pago" not in html
+
+
 def test_con_todo_pagado_una_nota_toma_el_lugar_del_registro(
     client, obra, direccion, contabilidad_de_serie, el_c1, e1
 ):
@@ -127,9 +151,16 @@ def test_con_todo_pagado_una_nota_toma_el_lugar_del_registro(
     assert NOTA not in _abrir(client, direccion, _url(el_c1))
 
 
+@pytest.mark.parametrize(
+    ("pagado", "por_pagar"),
+    [(None, "7620.00"), ("7120", "500.00"), ("7520", "100.00")],
+    ids=["se-debe-mas", "se-debe-lo-mismo", "se-debe-menos"],
+)
 def test_lo_que_esta_a_favor_no_se_resta_de_lo_que_se_debe(
-    client, control, direccion, contabilidad_de_serie, el_c1, e1
+    client, control, direccion, contabilidad_de_serie, el_c1, e1, pagado, por_pagar
 ):
+    """$500.00 a favor en el anticipo: el neto del contrato es de más, de cero o de menos, y se
+    sigue registrando lo que falta de la estimación."""
     # Paga $29,500.00 y el anticipo de 30 000 se cambia por uno que con IVA es de $29,000.00.
     pago_del_anticipo(contabilidad_de_serie, el_c1, "29500")
     cambio = contratos.proponer_cambio(
@@ -141,11 +172,20 @@ def test_lo_que_esta_a_favor_no_se_resta_de_lo_que_se_debe(
     )
     contratos.autorizar_cambio(direccion, cambio)
     assert pagos.saldo_por_pagar(el_c1) == D("-500.00")
+    if pagado:
+        _paga(contabilidad_de_serie, e1, pagado)
 
     html = _abrir(client, contabilidad_de_serie, _url(el_c1))
     assert texto(elemento(html, "#registrar")) == "Registrar pago · Estimación 1"
+    assert f'value="{por_pagar}"' in elemento(html, "#id_monto")
     assert _se_ofrecen(html) == [str(e1.pk)]
     assert NOTA not in html
+
+    # Control: pagada la estimación, ya no se debe nada aunque sigan los $500.00 a favor.
+    _paga(contabilidad_de_serie, e1, por_pagar)
+    pagada = _abrir(client, contabilidad_de_serie, _url(el_c1))
+    assert texto(elemento(pagada, "[data-nada-por-pagar]")) == NOTA
+    assert "data-registrar-pago" not in pagada
 
 
 def test_un_envio_de_una_pestana_vieja_a_un_contrato_pagado_se_contesta_como_siempre(
@@ -169,19 +209,24 @@ def test_un_envio_de_una_pestana_vieja_a_un_contrato_pagado_se_contesta_como_sie
 
 
 def test_la_estimacion_pagada_no_ofrece_pagarla_y_la_pagada_en_parte_si(
-    client, contabilidad_de_serie, el_c1, e1, estima
+    client, obra, direccion, contabilidad_de_serie, el_c1, e1, estima
 ):
     e2 = estima(75, 9)
     pago_del_anticipo(contabilidad_de_serie, el_c1, "34800")
     _paga(contabilidad_de_serie, e1, "7000")
+    # A quien no ve costos se le ofrece lo mismo, sin montos.
+    sin_costos = con_rol(obra, direccion, "Paga", "pagos.registrar")
     # Control: la 1, pagada en parte.
-    html = _abrir(client, contabilidad_de_serie, _url(el_c1, e2.pk))
-    assert _se_ofrecen(html) == [str(e1.pk), str(e2.pk)]
+    for quien in (contabilidad_de_serie, sin_costos):
+        html = _abrir(client, quien, _url(el_c1, e2.pk))
+        assert _se_ofrecen(html) == [str(e1.pk), str(e2.pk)]
+    assert "$" not in elemento(html, "[data-que-se-le-debe]")
     assert _liga_a_registrar(client, contabilidad_de_serie, e1) == _url(el_c1, e1.pk)
 
     _paga(contabilidad_de_serie, e1, "620")
-    html = _abrir(client, contabilidad_de_serie, _url(el_c1))
-    assert _se_ofrecen(html) == [str(e2.pk)]
+    for quien in (contabilidad_de_serie, sin_costos):
+        html = _abrir(client, quien, _url(el_c1))
+        assert _se_ofrecen(html) == [str(e2.pk)]
     assert _liga_a_registrar(client, contabilidad_de_serie, e1) is None
     assert _liga_a_registrar(client, contabilidad_de_serie, e2) == _url(el_c1, e2.pk)
 
@@ -195,6 +240,10 @@ def test_una_direccion_vieja_de_la_estimacion_pagada_la_sigue_nombrando_y_rechaz
     vieja = _url(el_c1, e1.pk)
     html = _abrir(client, contabilidad_de_serie, vieja)
     assert texto(elemento(html, "#registrar")) == "Registrar pago · Estimación 1"
+    # Su renglón es el elegido: se marca y dice «Se paga», aunque ya no deba nada.
+    renglon = elemento(html, f"[data-documento={e1.pk}]")
+    assert 'aria-current="true"' in etiqueta(html, f"[data-documento={e1.pk}]")
+    assert texto(elemento(renglon, "[data-pagar]")) == "Se paga"
     datos = {"fecha": "2026-10-09", "referencia": "SPEI 2", "monto": "100"}
     rechazo = client.post(vieja, envio_al_abrir(client, vieja) | datos).text
     assert "rebasa el saldo por pagar de la Estimación 1" in elemento(

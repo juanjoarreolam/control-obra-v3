@@ -182,8 +182,9 @@ def test_con_solo_el_edificio_1_y_su_resto_no_hay_que_agregar(client, g, cemento
     assert "Agregar a la requisición" not in html
     # Enter no manda nada: el primer botón de envío está deshabilitado, y no pulsa «Agregar» otra
     # partida, que sí sale.
-    assert " disabled" in etiqueta(html, "[data-al-pulsar-enter]")
-    assert 0 < html.index("data-al-pulsar-enter") < html.index('name="agregar-otra"')
+    formulario = elemento(html, "[data-captura-por-insumo]")
+    assert " disabled" in etiqueta(formulario, "[data-al-pulsar-enter]")
+    assert 0 < formulario.index("data-al-pulsar-enter") < formulario.index('name="agregar-otra"')
     # Control: con el Edificio 2 también marcado, salen sus dos celdas.
     con_el_2 = _paso(client, borrador, [cemento], _lotes(g, 1, 2)).text
     assert _celdas(con_el_2, cemento) == _del_edificio(g, 2)
