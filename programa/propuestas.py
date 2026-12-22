@@ -10,16 +10,18 @@ guarda, edita y envía `compras` (`compras.propuestas`, `compras.requisiciones`)
 
     necesidad de la semana - existencia en el almacén - pedido sin recibir, nunca negativa
 
-redondeada a `DECIMALES` (los de la captura de una requisición) al medio hacia arriba; el insumo
-que queda en cero no entra. Lo requisitado que compras aún no pide **no** se resta: el ADR manda
-esa fórmula y la propuesta solo mira lo que ya está en camino (pedido) o en obra. Si el residente
-ya lo requisitó, lo verá en el saldo por requisitar, que sí lo descuenta, y edita o quita el
+exacta: a los decimales de la captura la pasa cada renglón, según el saldo de su partida
+(`compras.propuestas`). El insumo que a `DECIMALES` (los de la captura) queda en cero no
+entra. Lo requisitado que compras aún no pide **no** se resta: el ADR manda esa fórmula y la
+propuesta solo mira lo que ya está en camino (pedido) o en obra. Si el residente ya lo requisitó, lo verá en el saldo por requisitar, que sí lo descuenta, y edita o quita el
 renglón.
 
 **Reparto**: la cantidad de un insumo se reparte entre las partidas de control que lo piden (cada
-una en su lote) en proporción a lo que pide cada una, con `compras.requisiciones.repartir` a
-`DECIMALES` decimales: la suma es exactamente la cantidad y ninguna recibe más de lo que pide
-(necesidad 10 = 6 + 4, propuesta 3 → 1.8 y 1.2). Un cargo al que le toca cero no lleva renglón.
+una en su lote) en proporción a lo que pide cada una, a la precisión de una cantidad (diez
+decimales) y sin que ninguna reciba más de lo que pide (necesidad 10 = 6 + 4, propuesta 3 → 1.8 y
+1.2). Como cada renglón se redondea solo, su suma puede diferir de la cantidad en los decimales de
+la captura (1 entre tres iguales: 0.3333 cada una). Un cargo al que a `DECIMALES` le toca cero no
+lleva renglón.
 
 **Revisión**: al generar se guarda lo que pedía el programa por insumo y partida y el avance
 validado del que partía (`suministros.avance_de_la_semana`; el paso anterior es el mayor entre él
@@ -56,8 +58,9 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from django.urls import reverse
 
+from almacen.unidades import a_diez_decimales, hacia_abajo
 from avance import capturas, saldo_inicial
-from compras import propuestas, requisiciones
+from compras import propuestas
 from compras.models import Requisicion
 from compras.propuestas import PropuestaRechazada, Propuesto, Revision
 from programa import reglas, semanas, suministros
@@ -77,17 +80,26 @@ def propuestos(
     renglones = []
     for fila in filas:
         cantidad = max(fila.cantidad - fila.existencia - fila.sin_recibir, CERO)
-        cantidad = cantidad.quantize(_PASO, ROUND_HALF_UP)
-        if cantidad <= 0:
+        if not _se_captura(cantidad):
             continue
-        pide = [cargo.cantidad for cargo in fila.cargos]
-        partes = requisiciones.repartir(cantidad, pide, pide)
+        partes = [_parte(cantidad, cargo.cantidad, fila.cantidad) for cargo in fila.cargos]
         renglones += [
             Propuesto(fila.insumo, cargo.partida, parte)
             for cargo, parte in zip(fila.cargos, partes, strict=True)
-            if parte > 0
+            if _se_captura(parte)
         ]
     return renglones, _por_par(filas)
+
+
+def _se_captura(cantidad: Decimal) -> bool:
+    """¿Llega a los decimales de la captura, al medio hacia arriba?"""
+    return cantidad.quantize(_PASO, ROUND_HALF_UP) > 0
+
+
+def _parte(cantidad: Decimal, pide: Decimal, total: Decimal) -> Decimal:
+    """Lo que le toca de `cantidad` a quien pide `pide` de `total`: al medio hacia arriba a diez
+    decimales y nunca más de lo que pide."""
+    return hacia_abajo(min(a_diez_decimales(cantidad * pide / total), pide), 10)
 
 
 def generar(

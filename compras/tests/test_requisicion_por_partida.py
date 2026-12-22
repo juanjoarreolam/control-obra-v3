@@ -207,6 +207,45 @@ def test_con_un_motivo_en_cada_uno_se_envia_con_el_exceso_que_decia_la_pantalla(
     }
 
 
+def _motivos(html: str) -> dict[str, str]:
+    """{nombre del campo: lo que trae escrito} de «Antes de enviar»."""
+    tabla = elemento(html, "[data-renglones]")
+    return dict(re.findall(r'<textarea name="([^"]+)"[^>]*>([^<]*)</textarea>', tabla))
+
+
+def test_al_regresar_conserva_el_motivo_escrito_y_pide_el_que_falta(client, g):
+    """El borrador trae cemento y arena. Otro envío se lleva el saldo del cemento y, mientras se
+    escribe ese motivo, otro más se lleva el de la arena."""
+    cemento, arena = g.insumo("MAT-CEM"), g.insumo("MAT-ARE")
+    otro = otro_residente(g)
+    mia = requisiciones.crear(g.residente, g.obra)
+    (del_cemento,) = requisiciones.agregar(mia, [g.muros(1)], cemento, D("4"))
+    (de_la_arena,) = requisiciones.agregar(mia, [g.muros(1)], arena, D("0.8"))
+
+    def se_lleva(insumo, cantidad):
+        suya = requisiciones.crear(otro, g.obra)
+        requisiciones.agregar(suya, [g.muros(1)], insumo, D(cantidad))
+        requisiciones.enviar(otro, suya)
+
+    client.force_login(g.residente)
+    se_lleva(cemento, "1")
+    respuesta = client.post(_url("enviar", mia.pk))
+    assert _motivos(respuesta.text) == {f"motivo-{del_cemento.pk}": ""}
+    se_lleva(arena, "0.3")
+
+    respuesta = client.post(_url("enviar", mia.pk), {f"motivo-{del_cemento.pk}": "Merma"})
+
+    escritos = _motivos(respuesta.text)
+    assert escritos == {f"motivo-{del_cemento.pk}": "Merma", f"motivo-{de_la_arena.pk}": ""}
+    client.post(_url("enviar", mia.pk), escritos | {f"motivo-{de_la_arena.pk}": "Desperdicio"})
+    mia.refresh_from_db()
+    assert not mia.sin_enviar
+    assert set(mia.renglones.values_list("exceso", "motivo_de_exceso")) == {
+        (D("1"), "Merma"),
+        (D("0.3"), "Desperdicio"),
+    }
+
+
 def test_al_regresar_con_un_error_dice_la_misma_cifra(client, g):
     mia, renglones, suya, otro = _caso_base(g)
     requisiciones.enviar(otro, suya)
@@ -216,6 +255,7 @@ def test_al_regresar_con_un_error_dice_la_misma_cifra(client, g):
 
     assert respuesta.status_code == 200
     assert _renglones(respuesta.text) == {
+        ("Muros", EDIFICIO_1): ["Cemento gris: 4 bulto · rebasa por 1 bulto Merma"],
         ("Muros", "Entrega de Edificio 2"): ["Cemento gris: 4 bulto · rebasa por 2 bulto"],
     }
 

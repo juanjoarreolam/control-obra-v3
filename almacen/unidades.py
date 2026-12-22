@@ -138,10 +138,11 @@ factor no hay nada que convertir. Un precio va al revés que una cantidad (`cost
 divide entre el factor) y de una unidad de compra a otra también pasa por la de Opus
 (`costo_en`). Un documento que la guarda vacía (el traspaso) la lee con `Unidad("", 1)` y la
 nombra con `nombre_en(insumo)`.
-Toda conversión redondea HALF_UP a diez decimales (`desde_opus`, a los que se le pidan: así
-escribe la propuesta del programa lo propuesto, a los de la captura), con la precisión que haga
-falta para que el producto o el cociente no se redondeen antes, salvo la de un **tope** (lo más
-que acepta una captura: la existencia, lo por requisitar…): `tope_desde_opus` lo pasa a la
+Toda conversión redondea HALF_UP a diez decimales (`desde_opus`, a los que se le pidan: así se lee
+lo propuesto por el programa, a los de la captura; se escribe con `convertir_lo_escrito`, sin pasar
+del saldo por requisitar si cabía: `compras.requisiciones.a_la_unidad_del_renglon`), con la
+precisión que haga falta para que el producto o el cociente no se redondeen antes, salvo la de un
+**tope** (lo más que acepta una captura: la existencia, lo por requisitar…): `tope_desde_opus` lo pasa a la
 unidad hacia abajo, a los decimales del campo en que se captura, para que lo capturado, de
 regreso a la de Opus, nunca lo rebase (HALF_UP puede subirlo: 3 bulto son 0.4285714286 caja de
 7, que de regreso son 3.0000000002). **Lo parcial va por acumulados**: la parte de un

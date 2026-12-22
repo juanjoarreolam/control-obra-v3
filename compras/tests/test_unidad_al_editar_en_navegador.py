@@ -4,13 +4,13 @@ almacén (static/js/convertir-cantidades.js) y nombra la unidad nueva junto a ca
 renglón» los regresa a la suya; la unidad dada de alta en la ventana «Otra unidad…» queda elegida,
 con lo escrito convertido y sin perder el motivo. Mientras convierte, la pantalla dice «Convirtiendo
 las cantidades…» y «Guardar este insumo» no guarda; una conversión que falla o que llega tarde deja
-el selector, los campos y la espera en lo último que se eligió. Sin JavaScript:
-`test_unidad_al_editar.py`.
+el selector, los campos y la espera en lo último que se eligió. Lo que cabía
+en el saldo por requisitar sigue cabiendo. Sin JavaScript: `test_unidad_al_editar.py`.
 
 En el sintético, las unidades de compra del cemento gris «1 kilo = 0.02 bulto» y «1 caja = 7 bulto»,
 y el borrador del residente con cemento en Muros E1 2, Muros E2 1, Muros E3 3, Cimentación E1 4,
 Cimentación E2 5 y Cimentación E3 6 bulto. «Muros» pide 4 bulto por lote y «Cimentación» 61.20204:
-nada de lo que escriben estas pruebas rebasa ni pide motivo."""
+salvo en «Lo que cabía en el saldo», nada de lo que escriben estas pruebas rebasa ni pide motivo."""
 
 from decimal import Decimal as D
 
@@ -21,7 +21,7 @@ from playwright.sync_api import expect
 from almacen import unidades
 from compras import requisiciones
 from compras.models import RenglonDeRequisicion
-from compras.tests.utiles import arboleda
+from compras.tests.utiles import arboleda, otro_residente
 
 pytestmark = pytest.mark.django_db(transaction=True, serialized_rollback=True)
 
@@ -575,3 +575,36 @@ def test_cambiar_de_lote_a_media_conversion_convierte_el_formulario_nuevo(edicio
     expect(_aviso(edicion)).to_be_hidden()
     _guardado(edicion, "6 cantidades cambiadas")
     expect(_en_su_lote(edicion, r["Muros", 1])).to_have_text("100 kilo = 2 bulto")
+
+
+# ───── Lo que cabía en el saldo sigue cabiendo ─────
+
+
+def test_lo_que_pide_todo_el_saldo_no_rebasa_al_cambiar_de_unidad(
+    navegador, g, cemento, caja, pedidas
+):
+    """A «Muros» de los Edificios 1 y 2 le quedan 3 bulto (0.428571… caja) y el borrador los pide.
+    El renglón del Edificio 1 se escribe en su lote y viaja escondido al del 2, donde se elige la
+    caja: los dos se convierten a lo que cabe."""
+    otro = otro_residente(g)
+    suya = requisiciones.crear(otro, g.obra)
+    requisiciones.agregar(suya, [g.muros(1), g.muros(2)], cemento, D("2"))
+    requisiciones.enviar(otro, suya)
+    borrador = requisiciones.crear(g.residente, g.obra)
+    (del_1,) = requisiciones.agregar(borrador, [g.muros(1)], cemento, D("2"))
+    (del_2,) = requisiciones.agregar(borrador, [g.muros(2)], cemento, D("3"))
+    pagina = _abrir(navegador, g, borrador, cemento, pedidas, lote=del_1.lote_id)
+    _campo(pagina, del_1).fill("3")
+    _al_lote(pagina, del_2.lote_id)
+
+    _selector(pagina).select_option(str(caja.pk))
+
+    expect(_campo(pagina, del_2)).to_have_value("0.4285")
+    expect(pagina.locator(f'input[name="cantidad-{del_1.pk}"]')).to_have_value("0.4285")
+    # Escribir a mano 0.4286 (3.0002 bulto) sí pide motivo.
+    _campo(pagina, del_2).fill("0.4286")
+    pagina.get_by_role("button", name="Guardar este insumo").click()
+    expect(pagina.locator("[data-motivo]")).to_contain_text("escribe el motivo")
+    _campo(pagina, del_2).fill("0.4285")
+    _guardado(pagina, "2 cantidades cambiadas")
+    expect(_en_su_lote(pagina, del_1)).to_have_text("0.4285 caja = 2.9995 bulto")

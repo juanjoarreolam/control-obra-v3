@@ -531,8 +531,26 @@ def test_lo_que_en_la_ultima_unidad_no_llega_a_los_decimales_de_la_captura_va_en
 
     propuesta = propuestas.generar(g.obra, _semana(g))
 
-    # 0.0001 bulto son 0.000005 tonelada: a 4 decimales, nada. 0.8 m3 son 42.105263… latas.
+    # 0.0001 bulto son 0.000005 tonelada: a 4 decimales, nada. 0.8 m3 son 42.105263… latas:
+    # como siempre serían 42.1053, que rebasan por 0.0000070 m3 los 0.8 del saldo.
     assert [
         (r.insumo, r.cantidad, r.unidad, r.unidad_de_compra)
         for r in propuesta.renglones.filter(insumo__in=[cemento, arena]).order_by("insumo__clave")
-    ] == [(arena, D("42.1053"), "lata", lata), (cemento, D("0.0001"), "bulto", None)]
+    ] == [(arena, D("42.1052"), "lata", lata), (cemento, D("0.0001"), "bulto", None)]
+
+
+def test_cada_renglon_se_redondea_desde_lo_exacto_sin_rebasar_su_saldo(g):
+    """La cimentación pide 61.20204 bulto; con 0.00008 en el almacén, 61.20196: a 4 decimales,
+    61.2020, que rebasa si es justo lo que queda del saldo."""
+    cimentacion, cemento = g.cimentacion(1), g.insumo("MAT-CEM")
+    programar(g.residente, g.obra, cimentacion, 1, 100)
+    _entrada(g, "MAT-CEM", D("0.00008"))
+    con_holgura = propuestas.generar(g.obra, _semana(g))
+    assert _de(con_holgura, "MAT-CEM") == [(cimentacion, D("61.2020"))]  # control
+    requisitada = requisiciones.crear(g.residente, g.obra)
+    requisiciones.agregar(requisitada, [cimentacion], cemento, D("0.00008"))
+    requisiciones.enviar(g.residente, requisitada)
+
+    justa = propuestas.generar(g.obra, _semana(g), reemplazar=True)
+
+    assert _de(justa, "MAT-CEM") == [(cimentacion, D("61.2019"))]

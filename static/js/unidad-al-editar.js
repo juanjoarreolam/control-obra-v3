@@ -6,7 +6,9 @@
 // petición, con la pieza común static/js/convertir-cantidades.js (data-convertir-cantidades del
 // selector, a sus data-decimales): aquí no se multiplica ni se divide. Aquí se decide en qué unidad
 // va cada campo (data-en: la opción de su unidad) y qué se le pide al almacén de cada uno: su
-// cantidad o, si está vacío, solo el nombre de la unidad para su rótulo. «La de cada renglón»
+// cantidad, con lo que su renglón puede tomar sin rebasar el saldo por requisitar
+// (data-cabe-en-opus: lo que cabía sigue cabiendo al convertirse), o, si está vacío, solo el nombre
+// de la unidad para su rótulo. «La de cada renglón»
 // regresa cada campo a la unidad de su renglón (data-unidad del campo: su opción en el selector; el
 // nombre guardado, en data-suya del rótulo), y el que ya va en la elegida no se pide.
 //
@@ -102,7 +104,13 @@
       }
       // Sin cantidad, solo el nombre: la que ya no aplica no es de las del almacén.
       uno.entrada = conCantidad
-        ? { campo: campo, de: de, a: destino, cantidad: escrito }
+        ? {
+            campo: campo,
+            de: de,
+            a: destino,
+            cantidad: escrito,
+            tope_en_opus: campo.dataset.cabeEnOpus,
+          }
         : { campo: campo, a: destino };
       return uno;
     }
