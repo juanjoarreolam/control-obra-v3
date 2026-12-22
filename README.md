@@ -651,9 +651,12 @@ los cinco textos de la respuesta tal como llegan y cuándo llegaron. Espera a lo
 (`facturas.SEGUNDOS_POR_CONSULTA` y `SEGUNDOS_PARA_CONSULTAR`): lo
 que no alcanza, o si el SAT no responde, queda «sin consultar» y cuenta como vigente. «Revisar
 estatus» lo pregunta al momento desde el detalle de la bandeja (quien la abre) y desde el cuadre
-del pedido y de sus pagos (quien lo ve), para sus facturas y egresos. Una factura cancelada sigue a
-la vista, marcada, pero no cuenta en el cuadre ni se liga; un egreso cancelado deja de restar y una
-factura cancelada no sustituye a otra ni se liga sola. Si el SAT lista al emisor en el 69-B, el
+del pedido y de sus pagos (quien lo ve), para los comprobantes de los que dependen sus cifras
+(`cuadre.de_los_que_depende`): sus facturas y egresos, las facturas que se le desligaron con pagos y
+las que sustituyen a unas o a otras, ligadas o no; por eso el botón sale también en un pedido sin
+ninguna ligada, si una desligada tiene pagos. Una factura cancelada sigue a la vista, marcada, pero
+no cuenta en el cuadre ni se liga; un egreso cancelado deja de restar y una factura cancelada no
+sustituye a otra ni se liga sola. Si el SAT lista al emisor en el 69-B, el
 detalle de la factura lo dice. No hay cron que revise cancelaciones. En pruebas, el doble
 `cfdi.memoria.SatEnMemoria` (fixture `sat_en_memoria`, en todas) contesta en lugar del SAT. Sin
 confirmar con un CFDI real: el formato del total en la expresión y los textos exactos de la
