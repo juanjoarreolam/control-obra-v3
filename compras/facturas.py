@@ -778,6 +778,8 @@ class _Filas:
         La base lo rechazaría a medio guardar."""
         for fila in self.todas():
             for campo in fila._meta.concrete_fields:
+                # Un vacío siempre cabe, y no se pregunta: el campo de lista (`ArrayField`, el de
+                # `de_mas_autorizado_con`, que nace vacío) truena con TypeError al validar un None.
                 try:
                     if (valor := getattr(fila, campo.attname)) is not None:
                         campo.run_validators(valor)
@@ -1477,8 +1479,8 @@ class AlDesligar:
     pagado: list[LoPagado]
     a_favor: Decimal
     # Lo de los pagos que nombran a la factura, en uno de los dos: se va con ella y, mientras esté
-    # por ligar, no cuenta en ninguna obra; o, si ya no cuenta (`cuadre.ya_no_cuenta`), se queda en
-    # el pedido.
+    # por ligar, no cuenta en ninguna obra; o, si ella no contaría ya desligada
+    # (`cuadre.ComoQuedaria.desligadas_que_no_contarian`), se queda en el pedido.
     se_va: Decimal
     se_queda: Decimal
 
@@ -1494,13 +1496,17 @@ def al_desligar(pedido: Pedido, ligadas: list[Comprobante]) -> dict[int, AlDesli
     nada: cómo quedaría el pedido sin ella (`cuadre.como_quedarian`, en un solo lote) y lo por
     pagar de lo que contaría entonces (`por_pagar.de_supuestos`), contra lo por pagar de hoy.
     Lo que nombra a la factura se va con ella (`se_va`): no queda en lo pagado del pedido. Lo de una
-    que ya no cuenta se queda en él (`se_queda`): desligarla no mueve lo pagado. Un número fijo de
-    consultas, sean cuantas sean."""
+    que, ya por ligar, no contaría se queda en él (`se_queda`), también si hoy, ligada, cuenta
+    porque la que la sustituye sigue por ligar. Un número fijo de consultas, sean cuantas sean."""
     if not ligadas:
         return {}
-    se_van = {f.pk: [f.pk] for f in ligadas if not cuadre.ya_no_cuenta(f)}
     supuestos = {f.pk: cuadre.Supuesto(pedido, menos=[f]) for f in ligadas}
     quedarian = cuadre.como_quedarian(supuestos.values())
+    se_van = {
+        pk: [pk]
+        for pk, s in supuestos.items()
+        if pk not in quedarian[s].desligadas_que_no_contarian
+    }
     despues = por_pagar.de_supuestos(
         pedido,
         {pk: quedarian[s].que_cuentan for pk, s in supuestos.items()},

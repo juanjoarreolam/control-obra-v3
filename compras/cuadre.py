@@ -421,6 +421,10 @@ class ComoQuedaria:
     # Las ligadas de hoy que cuentan y dejarían de contar porque otra las sustituiría: una de las
     # de más que dice sustituirlas (`la_sustituye`), en el orden de las ligadas.
     dejan_de_contar: list["FacturaQueDejaDeContar"] = field(default_factory=list)
+    # De las de menos, los pk de las que, ya por ligar, no contarían: canceladas o no encontradas en
+    # el SAT, o sustituidas por otra, también si esa sigue por ligar y hoy, ligadas, sí cuentan. Los
+    # pagos que las nombran se quedan en el pedido (`_a_su_pedido`).
+    desligadas_que_no_contarian: frozenset[int] = frozenset()
 
     @property
     def falta_por_facturar(self) -> Decimal:
@@ -588,6 +592,9 @@ def _como_quedaria(
         ],
         incompletos=incompletos,
         que_cuentan=que_cuentan,
+        desligadas_que_no_contarian=frozenset(
+            f.pk for f in ligadas if f.pk in sin and no_contaria(f)
+        ),
     )
 
 
