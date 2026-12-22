@@ -165,3 +165,22 @@ def test_lo_pagado_de_pe10_es_lo_de_sus_pagos_sin_factura(con_los_dos_pagos):
     # Control: lo de PE-11 sí cuenta en el suyo y en su obra.
     assert pagos.pagado(c["PE-11"]) == D("1000.00")
     assert pagos.pagado_en_la_obra(c.bosque_sur, DIC_8) == D("1000.00")
+
+
+def test_los_pagos_de_pe10_van_por_la_fecha_de_la_transferencia_y_no_por_su_captura(
+    con_los_dos_pagos,
+):
+    """El tercero se captura al último con fecha de antes, y nombra a F-102; los del mismo día, en
+    el orden en que se capturaron."""
+    c = con_los_dos_pagos
+    transferencia(
+        c.rosa, (c["F-102"], "700.00"), fecha=datetime.date(2026, 12, 5), referencia="TR-3"
+    )
+    transferencia(c.rosa, (c["PE-10"], "300.00"), fecha=DIC_6, referencia="TR-4")
+
+    assert [(p.transferencia.referencia, p.monto) for p in pagos.de(c["PE-10"])] == [
+        ("TR-3", D("700.00")),
+        ("TR-1", D("5000.00")),
+        ("TR-4", D("300.00")),
+        ("TR-2", D("2500.00")),
+    ]
