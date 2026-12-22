@@ -145,6 +145,22 @@ def test_6_con_retencion_espera_lo_de_mas_y_se_paga_lo_demas(a):
     assert espera(pedido) == (D("11100.00"), D("46400.00"))
 
 
+def test_6_la_que_espera_con_retencion_espera_a_lo_mas_lo_que_cobra(a):
+    """B cae completa fuera de lo pedido: consume $23,200.00 y cobra $21,200.00. Espera lo que
+    cobra, y los $2,000.00 que retiene no bajan lo que se puede pagar ya de A."""
+    pedido = a.de("100", "1000")
+    assert pedido.total == D("116000.00")
+    fa = a.factura(pedido, 1, "116000.00", fecha=dic(1))
+    fb = a.factura(pedido, 2, "23200.00", retenido="2000.00", fecha=dic(5))
+    assert (fa.total, fb.total) == (D("116000.00"), D("21200.00"))
+
+    lectura = por_pagar.de(pedido)
+    assert [(d.factura, d.espera) for d in lectura.esperan] == [(fb, D("21200.00"))]
+    assert espera(pedido) == (D("116000.00"), D("21200.00"))
+    a.pagar(pedido, "116000.00")
+    assert espera(pedido) == (D("0.00"), D("21200.00"))
+
+
 def test_7_el_egreso_baja_lo_facturado_de_mas(a):
     pedido = a.de_11600()
     factura = a.factura(pedido, 1, "58000.00")
@@ -696,6 +712,40 @@ def test_los_pagos_del_pedido_dicen_lo_que_se_puede_pagar_ya_y_lo_que_espera(a, 
     pagina = client.get(url).text
     for marca in ("[data-espera-autorizacion]", "[data-pagable]", "[data-en-espera]"):
         assert elementos(pagina, marca) == []
+
+
+def test_los_pagos_del_pedido_avisan_sin_cifras_a_quien_no_ve_costos(a, client):
+    pedido = a.de_11600()
+    a.factura(pedido, 1, "58000.00")
+    registra = crear_usuario("registra-sin-costos")
+    con_rol(a.admin, registra, a.obra, Accion.VER_PAGOS, Accion.REGISTRAR_PAGOS)
+    url = reverse("compras:pagos_del_pedido", args=[pedido.pk])
+
+    def aviso() -> str:
+        """El aviso que le sale a `registra`, con su página sin ninguna de las cifras que sí
+        trae la de contabilidad."""
+        client.force_login(a.contabilidad)
+        con_costos = client.get(url).text
+        client.force_login(registra)
+        sin_costos = client.get(url).text
+        for monto in ("11600.00", "46400.00", "58000.00"):
+            assert muestra_monto(con_costos, monto), monto  # control
+            assert not muestra_monto(sin_costos, monto), monto
+        return texto(elemento(sin_costos, "[data-espera-autorizacion]"))
+
+    assert aviso() == (
+        "Parte de lo facturado es de más y espera autorización: solo se puede pagar lo demás."
+    )
+
+    a.pagar(pedido, "11600.00")
+    assert aviso() == (
+        "Por ahora no se puede pagar nada: lo que se debe es facturado de más y espera "
+        "autorización."
+    )
+
+    autorizar(a.g.direccion, pedido)  # control: sin nada en espera, sin aviso
+    client.force_login(registra)
+    assert elementos(client.get(url).text, "[data-espera-autorizacion]") == []
 
 
 # 19 y 20: el umbral de hoy, y solo lo que cuenta.
