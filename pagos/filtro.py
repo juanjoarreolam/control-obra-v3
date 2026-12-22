@@ -27,10 +27,10 @@ SIN_EMPRESA = SinEmpresa()
 
 
 def de_la_empresa(consulta: QuerySet, empresa, campo: str = "empresa") -> QuerySet:
-    """Lo de `consulta` de `empresa` (por su `campo`): sin ella, todo; con `SIN_EMPRESA`, lo
-    que no tiene."""
+    """Lo de `consulta` de `empresa` (por su `campo`, una relación o una anotación con su pk): sin
+    ella, todo; con `SIN_EMPRESA`, lo que no tiene."""
     if empresa is None:
         return consulta
     if empresa is SIN_EMPRESA:
         return consulta.filter(**{f"{campo}__isnull": True})
-    return consulta.filter(**{campo: empresa})
+    return consulta.filter(**{campo: empresa.pk})
