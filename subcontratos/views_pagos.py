@@ -86,7 +86,9 @@ def pagos_del_contrato(request, pk):
         # Los montos ni siquiera llegan a la plantilla de quien no debe verlos.
         "cuenta": cuenta if ve_montos else None,
         "documentos": [
-            {"documento": d, "cuenta": d if ve_montos else None} for d in cuenta.documentos
+            # `debe`, sin monto: si se ofrece pagarlo, también a quien no ve costos.
+            {"documento": d, "cuenta": d if ve_montos else None, "debe": d.saldo > 0}
+            for d in cuenta.documentos
         ],
         "pagos": [{"pago": p, "monto": p.monto if ve_montos else None} for p in pagos.de(elegido)],
         # Sin montos: la lee también quien no ve costos.

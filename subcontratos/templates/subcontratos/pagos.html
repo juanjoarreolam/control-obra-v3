@@ -64,7 +64,7 @@
                         <td class="numero" data-etiqueta="Pagado"><span class="tenue adeudos__prefijo">pagado</span> ${{ c.pagado|floatformat:"2g" }}</td>
                         <td class="numero adeudos__saldo" data-etiqueta="Saldo">{% if c.saldo < 0 %}a favor ${{ c.saldo|floatformat:"2g"|cut:"-" }}{% else %}<strong>${{ c.saldo|floatformat:"2g" }}</strong>{% endif %}</td>
                       {% endif %}
-                      {% if form and d.saldo <= 0 and d.valor != form.elegido.valor %}
+                      {% if form and not fila.debe and d.valor != form.elegido.valor %}
                         <td class="adeudos__accion"></td>
                       {% elif form %}
                         <td class="adeudos__accion" data-pagar>{% if d.valor == form.elegido.valor %}<span class="tenue">Se paga</span>{% else %}<a class="adeudos__pagar" href="?documento={{ d.valor|urlencode }}#registrar">Pagar<span class="solo-lector"> {{ d.concepto }}</span></a>{% endif %}</td>
