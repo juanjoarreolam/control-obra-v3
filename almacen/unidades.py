@@ -142,10 +142,10 @@ Toda conversión redondea HALF_UP a diez decimales (`desde_opus`, a los que se l
 lo propuesto por el programa, a los de la captura; se escribe con `convertir_lo_escrito`, sin pasar
 del saldo por requisitar si cabía: `compras.requisiciones.a_la_unidad_del_renglon`), con la
 precisión que haga falta para que el producto o el cociente no se redondeen antes, salvo la de un
-**tope** (lo más que acepta una captura: la existencia, lo por requisitar…): `tope_desde_opus` lo pasa a la
-unidad hacia abajo, a los decimales del campo en que se captura, para que lo capturado, de
-regreso a la de Opus, nunca lo rebase (HALF_UP puede subirlo: 3 bulto son 0.4285714286 caja de
-7, que de regreso son 3.0000000002). **Lo parcial va por acumulados**: la parte de un
+**tope** (lo más que acepta una captura: la existencia, lo por requisitar…): `tope_desde_opus` lo
+pasa a la unidad hacia abajo, a los decimales del campo en que se captura, para que lo capturado, de
+regreso a la de Opus, nunca lo rebase (HALF_UP puede subirlo: 3 bulto son 0.4285714286 caja de 7,
+que de regreso son 3.0000000002). **Lo parcial va por acumulados**: la parte de un
 total que ya lleva `despues_de` (en la misma unidad) vale `en_opus(despues_de + cantidad) -
 en_opus(despues_de)`, así que n partes suman exactamente lo que el total.
 
