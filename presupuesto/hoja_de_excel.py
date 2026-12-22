@@ -4,13 +4,15 @@ de los reportes (`reportes.excel`); vive aquí, en la capa más baja que las dos
 
     hoja = Hoja("Título"); hoja.fila(*celdas); hoja.vacia(); hoja.bytes() -> bytes
     descarga(libro, "nombre.xlsx") -> HttpResponse
+    al_decimo(porcentaje) -> Decimal   # el redondeo de un `PorCiento`, para quien lo escribe en
+                                       # texto (`reportes.notas`): la misma cifra que su Excel
 
 Cada celda dice qué es por su tipo:
 
 - Un `Decimal`: un importe, a centavos (la mitad hacia arriba) y con formato de importe.
 - Una `Cantidad`: completa, sin redondear, con formato de cantidad (cuatro decimales a la vista).
 - Un `Factor` (el FSR): completo y sin formato.
-- Un `PorCiento`: a un decimal; vacío si no hay.
+- Un `PorCiento`: a un decimal (la mitad hacia arriba); vacío si no hay.
 - Una fecha, como fecha.
 - Un texto, siempre como texto, aunque empiece con «=»: openpyxl lo tomaría por una fórmula.
 - Lo demás, como viene.
@@ -92,6 +94,11 @@ def descarga(libro: bytes, nombre: str) -> HttpResponse:
     return respuesta
 
 
+def al_decimo(porcentaje: Decimal) -> Decimal:
+    """A una décima, la mitad hacia arriba (6.25 es 6.3), como Avance; sin «-0.0»."""
+    return porcentaje.quantize(_DECIMO, ROUND_HALF_UP) + 0
+
+
 def _formato(celda) -> str | None:
     if isinstance(celda, PorCiento):
         return None if celda.valor is None else POR_CIENTO
@@ -106,7 +113,7 @@ def _formato(celda) -> str | None:
 
 def _valor(celda):
     if isinstance(celda, PorCiento):
-        celda = None if celda.valor is None else celda.valor.quantize(_DECIMO, ROUND_HALF_UP)
+        celda = None if celda.valor is None else al_decimo(celda.valor)
     elif isinstance(celda, Cantidad | Factor):
         celda = celda.valor
     elif isinstance(celda, Decimal):
