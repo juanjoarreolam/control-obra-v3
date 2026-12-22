@@ -22,7 +22,7 @@ El brief te da el ticket, la rama de integración (`<rama>`), la carpeta de nota
 ## Leer
 
 - De la spec, lee solo las secciones que el brief señala; las notas de exploración, antes que el código.
-- Para leer código usa `codegraph_explore` con `projectPath` = la raíz del checkout principal. Ese índice refleja la rama de integración; lo que cambies en tu worktree léelo directo, con Read y su `offset` y `limit`.
+- Para leer código usa `codegraph_explore` con `projectPath` = la raíz del checkout principal, nombrando en la consulta archivos o funciones (`compras/pagos.py saldo_por_pagar`): una frase puede traer otros archivos. Ese índice refleja la rama del checkout principal (casi siempre `main`), no la de integración: lo que la rama ya cambió (`git diff --name-only origin/main...HEAD`) y lo que cambies tú léelo en tu worktree, con Read y su `offset` y `limit`. Las plantillas (`.html`) no están en el índice: búscalas con Grep.
 
 ## Comandos en el worktree
 
