@@ -778,6 +778,8 @@ class _Filas:
         La base lo rechazaría a medio guardar."""
         for fila in self.todas():
             for campo in fila._meta.concrete_fields:
+                # Un vacío siempre cabe, y no se pregunta: el campo de lista (`ArrayField`, el de
+                # `de_mas_autorizado_con`, que nace vacío) truena con TypeError al validar un None.
                 try:
                     if (valor := getattr(fila, campo.attname)) is not None:
                         campo.run_validators(valor)
