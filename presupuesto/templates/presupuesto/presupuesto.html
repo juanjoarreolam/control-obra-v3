@@ -48,16 +48,16 @@
 
       <div class="desplegables">
         <details class="desplegable" data-renglones-nuevos>
-          <summary>{{ pendientes|length }} rengl{{ pendientes|length|pluralize:"ón,ones" }} nuevo{{ pendientes|length|pluralize }} en esta versión</summary>
+          <summary>{{ nuevos|length }} rengl{{ nuevos|length|pluralize:"ón,ones" }} nuevo{{ nuevos|length|pluralize }} en esta versión</summary>
           <p class="tenue">Renglones que no venían en la versión anterior.</p>
-          {% if pendientes %}
+          {% if nuevos %}
             <div class="tabla tabla--ligada tabla--lista">
               <table>
                 <thead>
                   <tr><th scope="col">Clave</th><th scope="col">Descripción</th></tr>
                 </thead>
                 <tbody>
-                  {% for fila in pendientes %}
+                  {% for fila in nuevos %}
                     <tr>
                       <td class="celda--folio"><span class="tenue">{{ fila.clave }}</span></td>
                       <td class="celda--titulo"><a class="folio" href="{% url 'presupuesto:renglon' presupuesto.pk fila.renglon_id %}{% include "presupuesto/_version.html" %}">{{ fila.descripcion }}</a></td>
@@ -158,7 +158,7 @@
               <td class="celda--titulo">{{ paso.version.origen.respaldo }}{% if paso.version.cambio_de_archivo %} <span class="tenue">· otro archivo de Opus</span>{% endif %}</td>
               <td class="celda--oculta">{{ paso.version.publicada_por }}</td>
               <td class="celda--fecha"><time datetime="{{ paso.version.publicada_en|date:'Y-m-d' }}">{{ paso.version.publicada_en|date:"j M Y, H:i" }}</time></td>
-              <td class="numero celda--monto presupuesto__cambios">{{ paso.pendientes }} nuevo{{ paso.pendientes|pluralize }} · {{ paso.retirados }} retirado{{ paso.retirados|pluralize }}</td>
+              <td class="numero celda--monto presupuesto__cambios">{{ paso.nuevos }} nuevo{{ paso.nuevos|pluralize }} · {{ paso.retirados }} retirado{{ paso.retirados|pluralize }}</td>
             </tr>
           {% endfor %}
         </tbody>

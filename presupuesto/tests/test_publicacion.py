@@ -50,10 +50,10 @@ def test_la_primera_version_es_la_base_y_queda_vigente():
         "Entrega de Edificio 3",
     ]
     assert len(arbol) == 18
-    assert arbol.pendientes() == []
+    assert arbol.nuevos() == []
 
 
-def test_publicar_dos_veces_el_mismo_respaldo_da_una_version_nueva_sin_pendientes_ni_retirados():
+def test_publicar_dos_veces_el_mismo_respaldo_da_una_version_nueva_sin_nuevos_ni_retirados():
     obra = crear_obra()
     base = publicar_sintetico(obra)
     edificio_1 = renglon_de_opus(base.presupuesto, 20)
@@ -64,13 +64,13 @@ def test_publicar_dos_veces_el_mismo_respaldo_da_una_version_nueva_sin_pendiente
     assert presupuesto == base.presupuesto
     assert (segunda.numero, segunda.es_base) == (2, False)
     assert versiones.vigente_de(presupuesto) == segunda  # la de la base, no la de memoria
-    assert _arbol(presupuesto).pendientes() == []
+    assert _arbol(presupuesto).nuevos() == []
     assert list(_retirados(presupuesto)) == []
     assert renglon_de_opus(presupuesto, 20) == edificio_1
     assert _arbol(presupuesto).nodo(edificio_1).descripcion == "Entrega de Edificio 1"
 
 
-def test_lo_que_desaparece_queda_retirado_y_lo_nuevo_pendiente():
+def test_lo_que_desaparece_queda_retirado_y_lo_que_llega_nuevo():
     obra = crear_obra()
     base = publicar_sintetico(obra)
     presupuesto = base.presupuesto
@@ -78,21 +78,21 @@ def test_lo_que_desaparece_queda_retirado_y_lo_nuevo_pendiente():
     segunda = publicar_sintetico(obra, modificado_en_opus())
 
     assert presupuesto.versiones.count() == 2
-    assert [n.opus_id for n in _arbol(presupuesto).pendientes()] == [40]
+    assert [n.opus_id for n in _arbol(presupuesto).nuevos()] == [40]
     retirados = _retirados(presupuesto)
     assert sorted(r.opus_id for r in retirados) == [31, 32]
     assert "Muros" in {r.descripcion for r in retirados}
     assert segunda.numero == 2
 
 
-def test_lo_retirado_que_regresa_vuelve_como_pendiente():
+def test_lo_retirado_que_regresa_vuelve_como_nuevo():
     obra = crear_obra()
     presupuesto = publicar_sintetico(obra).presupuesto
     publicar_sintetico(obra, modificado_en_opus())
 
     publicar_sintetico(obra)
 
-    assert sorted(n.opus_id for n in _arbol(presupuesto).pendientes()) == [31, 32]
+    assert sorted(n.opus_id for n in _arbol(presupuesto).nuevos()) == [31, 32]
     assert [r.opus_id for r in _retirados(presupuesto)] == [40]
 
 
@@ -196,7 +196,7 @@ def test_otro_archivo_de_opus_que_conserva_los_ids_sigue_al_presupuesto_con_avis
 
     assert revision.cambio_de_archivo
     assert (version.numero, version.cambio_de_archivo) == (2, True)
-    assert _arbol(presupuesto).pendientes() == []
+    assert _arbol(presupuesto).nuevos() == []
     # Desde ahí, ese archivo es el origen: sus respaldos siguientes van solos a este presupuesto.
     assert publicar_sintetico(obra, de_otro_archivo()).presupuesto == presupuesto
 
@@ -245,7 +245,7 @@ def test_un_renglon_que_cambia_en_opus_conserva_su_identidad():
     assert renglon_de_opus(presupuesto, 21) == muros
     assert muros.descripcion == "Muros de block"
     assert _arbol(presupuesto).nodo(muros).descripcion == "Muros de block"
-    assert _arbol(presupuesto).pendientes() == []
+    assert _arbol(presupuesto).nuevos() == []
 
 
 def test_dos_insumos_hoja_con_la_misma_clave_se_rechazan_con_un_mensaje_que_la_nombra():

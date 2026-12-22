@@ -131,7 +131,7 @@ def _lo_que_cambio(version: Version) -> str:
     no tiene con cuál compararse."""
     if version.es_base:
         return ""
-    nuevos = versiones.pendientes_en(version).count()
+    nuevos = versiones.nuevos_en(version).count()
     renglones = "1 renglón nuevo" if nuevos == 1 else f"{nuevos} renglones nuevos"
     return f": {renglones} y {_contar(versiones.retirados_en(version).count(), 'retirado')}"
 
@@ -176,7 +176,7 @@ def presupuesto(request, pk):
         "ve_arbol": ve,
         "publica": publica,
         "hijos": [],
-        "pendientes": [],
+        "nuevos": [],
         "retirados": [],
         "lotes": vigente.lotes(elegido),
         "lotes_retirados": vigente.lotes_retirados(elegido),
@@ -186,7 +186,7 @@ def presupuesto(request, pk):
         arbol = versiones.arbol_de(version)
         # Aquí no se muestran montos: solo los nombres y los enlaces a cada renglón.
         contexto["hijos"] = [_fila(n, costos=False) for n in arbol.hijos(arbol.raiz)]
-        contexto["pendientes"] = [_fila(n, costos=False) for n in arbol.pendientes()]
+        contexto["nuevos"] = [_fila(n, costos=False) for n in arbol.nuevos()]
         contexto["retirados"] = versiones.retirados_en(version).order_by("opus_id")
     return render(request, "presupuesto/presupuesto.html", contexto)
 
@@ -323,10 +323,15 @@ def _guardar_partidas(request, elegido: Presupuesto) -> None:
                 if renglones
                 else None
             )
-            # Las etiquetas cambiaron en la misma lectura; las de lo elegido, que ella no trae, van
-            # aparte.
-            quedan = {*vigente.etiquetas(lectura.presupuesto, la_rama)}
-            quedan |= {p.etiqueta for p in eleccion.creadas if p.etiqueta} if eleccion else set()
+            # Las etiquetas cambiaron en la misma lectura, que no trae lo elegido: con ello, los
+            # niveles son los de la rama modelo de ahora, que pudo nacer al elegir. Lo elegido a
+            # mano en otro lote no le pone niveles al prototipo.
+            queda = la_rama
+            if eleccion is not None:
+                queda = vigente.rama_modelo(
+                    lectura.presupuesto, [*la_rama.vigentes, *eleccion.creadas]
+                )
+            quedan = vigente.etiquetas(lectura.presupuesto, queda)
             de_las_viviendas = viviendas.al_cambiar_los_niveles(
                 lectura.presupuesto, niveles, quedan
             )

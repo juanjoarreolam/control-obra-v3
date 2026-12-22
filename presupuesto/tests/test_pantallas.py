@@ -114,7 +114,7 @@ def test_el_presupuesto_dice_renglones_nuevos_y_no_pendientes(client, obra):
     assert "3 nuevos · 1 retirado" in texto(elemento(de_la_3, "[data-version='3']"))
 
 
-def test_publicar_otra_vez_el_mismo_respaldo_avisa_que_no_deja_pendientes_ni_retirados(
+def test_publicar_otra_vez_el_mismo_respaldo_avisa_que_no_deja_nuevos_ni_retirados(
     como_admin, obra
 ):
     presupuesto = publicar_sintetico(obra).presupuesto
