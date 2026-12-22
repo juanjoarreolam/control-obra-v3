@@ -15,8 +15,9 @@
 //    sola llamada de captura (en la hoja, quedan en cada partida registrada); en la salida son
 //    opcionales.
 //
-// Mientras suben, ni el selector ni el botón de enviar se pueden usar (mientrasSube). Si de varias
-// una falla o se da por perdida, las que siguen se suben igual, y al final sale su mensaje.
+// Mientras suben, ni el selector ni el botón de enviar se pueden usar (mientrasSube). La que pasa
+// un minuto sin avanzar se da por perdida y las que faltaban ya no se intentan; si falla por otro
+// motivo, sí. Si de varias alguna falló, el mensaje dice también cuántas quedaron listas.
 //
 // Archivo estático y sin nada en línea: lo exige la CSP (config/settings.py).
 (function () {
@@ -80,6 +81,9 @@
     var fallo = null;
     archivos.forEach(function (archivo) {
       cadena = cadena.then(function () {
+        if (fallo && fallo.perdida) {
+          return undefined;
+        }
         return window.subirFoto(formulario, archivo).then(agregar, function (error) {
           fallo = error;
         });
@@ -88,7 +92,12 @@
     cadena.then(function () {
       entrada.value = "";
       yaSubio();
-      decir(fallo ? fallo.message : listas() + " de " + maximo + " fotos listas.");
+      var cuantas = listas() + " de " + maximo + " fotos listas.";
+      if (fallo) {
+        decir(archivos.length > 1 ? fallo.message + " " + cuantas : fallo.message);
+      } else {
+        decir(cuantas);
+      }
     });
   });
 })();
