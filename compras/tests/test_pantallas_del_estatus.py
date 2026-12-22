@@ -723,8 +723,9 @@ def test_revisar_estatus_desde_el_cuadre_lo_pulsa_quien_ve_el_cuadre(
 
 
 def _revisar_desde(client, quien, pedido, nombre: str = "compras:pedido"):
-    """Pulsa «Revisar estatus en el SAT» en el cuadre de la pantalla `nombre`, sin recargarla, y
-    sigue a donde lleva."""
+    """Envía «Revisar estatus en el SAT» como si se pulsara en el cuadre de la pantalla `nombre`,
+    sin abrirla, y sigue a donde lleva: que el botón envíe ahí lo vigila
+    `test_revisar_el_pedido_con_desligadas`, que lo pulsa."""
     client.force_login(quien)
     return client.post(
         reverse("compras:revisar_estatus_del_pedido", args=[pedido.pk]),

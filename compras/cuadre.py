@@ -36,8 +36,8 @@ que valen la pena.
                                                  # cifras, sin calcularlas (su «Revisar estatus
                                                  # en el SAT»), con las que se le desligaron con
                                                  # pagos
-    tiene_desligadas_con_pagos(pedido) -> bool   # con alguna de esas, tiene qué revisar en el
-                                                 # SAT aunque no tenga ligadas
+    depende_de_alguno(pedido, su_cuadre) -> bool  # si esa lista trae algo, sin leerla (si el
+                                                 # bloque lleva el botón)
     facturado(pedidos) -> {pedido_pk: Decimal}   # `Cuadre.facturado` de varios, en un número
                                                  # fijo de consultas (los pedidos propuestos de
                                                  # una factura)
@@ -584,11 +584,11 @@ def de_los_que_depende(pedido: Pedido) -> list[Comprobante]:
     )
 
 
-def tiene_desligadas_con_pagos(pedido: Pedido) -> bool:
-    """Lo pagado de `pedido` depende de alguna factura que se le desligó
-    (`_desligadas_con_pagos`): aunque no tenga ligadas, `de_los_que_depende` trae algo que
-    revisar en el SAT. Una consulta."""
-    return _desligadas_con_pagos(pedido).exists()
+def depende_de_alguno(pedido: Pedido, su_cuadre: Cuadre) -> bool:
+    """`de_los_que_depende` trae algo que revisar en el SAT, sin leerlo: `pedido`, cuyo cuadre es
+    `su_cuadre`, tiene alguna ligada o alguna desligada con pagos (`_desligadas_con_pagos`). Todo
+    lo demás que trae sale de unas u otras. Una consulta, y solo si no tiene ligadas."""
+    return bool(su_cuadre.facturas) or _desligadas_con_pagos(pedido).exists()
 
 
 def _desligadas_con_pagos(pedido: Pedido) -> QuerySet[Comprobante]:
