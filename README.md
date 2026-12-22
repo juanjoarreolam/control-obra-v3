@@ -740,9 +740,9 @@ los egresos que la relacionan) y de los de las facturas a las que ella sustituye
 lo deshace y lo rechaza. Por eso no sale la sustituta de una desligada con pagos: sin ella, esa
 volvería a contar y se llevaría sus pagos de su último pedido, que volvería a deber lo ya pagado.
 Sale con su XML del bucket; queda su UUID con quién, cuándo y el motivo (`ComprobanteSacado`), y un
-renglón del historial con su folio, su emisor y el motivo. Si el script lo reenvía, se rechaza («Lo sacó el administrador el
-18/12/2026: …») y el script lo da por entregado; subido a mano, entra como nuevo y el historial lo
-dice. Su segundo envío dice «Ese comprobante ya salió de la app.» (ADR 0032).
+renglón del historial con su folio, su emisor y el motivo. Si el script lo reenvía, se rechaza («Lo
+sacó el administrador el 18/12/2026: …») y el script lo da por entregado; subido a mano, entra como
+nuevo y el historial lo dice. Su segundo envío dice «Ese comprobante ya salió de la app.» (ADR 0032).
 
 **Estatus en el SAT.** Ya guardados, la subida pregunta al SAT si cada comprobante nuevo (y cada
 repetido que nunca se consultó) sigue vigente: el servicio público de consulta de CFDI, sin

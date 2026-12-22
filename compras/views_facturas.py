@@ -750,9 +750,9 @@ class _Seleccion:
 class _SeleccionEnPantalla:
     """La selección puesta sobre las candidatas de un pintado (la pestaña o la respuesta parcial
     de las casillas). Aquí se pregunta, una sola vez por pintado, cuáles ya no se ligan
-    (`facturas.ya_no_se_liga`: la marcada que el SAT reportó cancelada o que otra sustituye): se
-    quedan con su casilla y su motivo, y no entran a la barra: ni a su suma, ni a su botón, ni a
-    la comparación por línea."""
+    (`facturas.ya_no_se_liga`: la marcada que el SAT reportó cancelada o no encuentra, o que otra
+    sustituye): se quedan con su casilla y su motivo, y no entran a la barra: ni a su suma, ni a su
+    botón, ni a la comparación por línea."""
 
     candidatas: list[Comprobante]
     seleccion: _Seleccion
