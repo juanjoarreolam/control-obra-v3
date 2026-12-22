@@ -295,7 +295,7 @@ def test_13000_01_con_f102_en_4000_01_no_deja_ningun_renglon_ni_la_transferencia
             "4000.00",
             [("F-301", "1000.00"), ("F-201", "3000.00")],
             {},
-            "No puedes registrar pagos en Bosque Sur, la obra de la factura F-201.",
+            "No puedes registrar pagos en la obra de la factura F-201.",
             id="el-permiso-antes-que-ser-de-esa-empresa",
         ),
         pytest.param(
@@ -337,7 +337,7 @@ def test_con_dos_motivos_dice_el_primero_en_orden(c, quien, monto, renglones, da
 def test_lupe_no_registra_f101_y_f201_porque_no_registra_pagos_en_bosque_sur(c):
     porque = _rechazo(c, c.lupe, "9000.00", ("F-101", "6000.00"), ("F-201", "3000.00"))
 
-    assert porque == "No puedes registrar pagos en Bosque Sur, la obra de la factura F-201."
+    assert porque == "No puedes registrar pagos en la obra de la factura F-201."
     assert pagos.pagado(c["PE-10"]) == D("0.00")
 
 
@@ -350,13 +350,13 @@ def test_lupe_registra_solo_f101(c):
 def test_lupe_no_registra_un_pago_sin_factura_de_pe12(c):
     porque = _rechazo(c, c.lupe, "2500.00", ("PE-12", "2500.00"))
 
-    assert porque == "No puedes registrar pagos en Bosque Sur, la obra del pedido PE-12."
+    assert porque == "No puedes registrar pagos en la obra del pedido PE-12."
 
 
 def test_tomas_que_liga_facturas_y_no_registra_pagos_no_registra_f101(c):
     porque = _rechazo(c, c.tomas, "6000.00", ("F-101", "6000.00"))
 
-    assert porque == "No puedes registrar pagos en Torre Arce, la obra de la factura F-101."
+    assert porque == "No puedes registrar pagos en la obra de la factura F-101."
 
 
 # Solo documentos de esa empresa y ese proveedor, una vez cada uno.

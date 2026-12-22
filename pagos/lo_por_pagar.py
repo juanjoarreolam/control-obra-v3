@@ -78,15 +78,8 @@ from decimal import Decimal
 from django.db.models import Exists, OuterRef, Q, QuerySet
 from django.utils import timezone
 
-from compras import por_pagar
-from compras.models import (
-    PEDIDOS_VIGENTES,
-    Comprobante,
-    Empresa,
-    Pedido,
-    Proveedor,
-    RenglonDeTransferencia,
-)
+from compras import cuadre, por_pagar
+from compras.models import PEDIDOS_VIGENTES, Comprobante, Empresa, Pedido, Proveedor
 from compras.pagos import en_la_obra_de_su_pedido, monto_propuesto
 from cuentas import periodos
 from cuentas.fechas import fecha as escrita
@@ -317,10 +310,7 @@ def _de_los_pedidos(
     """Con `al`, los pedidos emitidos hasta ese día, como quedaron al cierre de él."""
     pedidos = (
         Pedido.objects.filter(obra__in=sus_obras, numero__isnull=False)
-        .filter(
-            Q(estado__in=PEDIDOS_VIGENTES)
-            | Exists(RenglonDeTransferencia.objects.filter(pedido=OuterRef("pk")))
-        )
+        .filter(Q(estado__in=PEDIDOS_VIGENTES) | cuadre.con_pagos())
         .select_related("obra", "empresa", "proveedor")
         .order_by("obra__nombre", "empresa__clave", "numero")
     )
@@ -414,10 +404,10 @@ def empresas(usuario) -> list[Empresa | filtro.SinEmpresa]:
 
 def con_algo(usuario) -> QuerySet[Empresa]:
     """Las empresas con algo por pagar, pagado o retenido en las obras donde el usuario abre
-    Pagos, de un pedido o de un contrato con contratista, por nombre. Lo pagado de un pedido son
-    sus pagos sin factura y los renglones que nombran a sus facturas ligadas
-    (`compras.pagos.en_la_obra_de_su_pedido`). Entre ellas se busca la que pide la dirección (con
-    otra, la pantalla se abre sin ese filtro y lo dice); la obra, entre `obras`."""
+    Pagos, de un pedido o de un contrato con contratista, por nombre. Lo pagado cuenta en la
+    empresa de su pedido (`compras.pagos.en_la_obra_de_su_pedido`). Entre ellas se busca la que
+    pide la dirección (con otra, la pantalla se abre sin ese filtro y lo dice); la obra, entre
+    `obras`."""
     sus_obras = obras(usuario)
     de_sus_obras = Pedido.objects.filter(obra__in=sus_obras)
     con_saldo = por_pagar.con_saldo(de_sus_obras).values("empresa")

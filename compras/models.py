@@ -1337,8 +1337,9 @@ class Transferencia(models.Model):
 class RenglonDeTransferencia(models.Model):
     """Lo que una transferencia paga de un documento, con IVA: una factura (`factura`) o un
     pedido sin factura (`pedido`: un anticipo o un contado), nunca los dos ni ninguno. El renglón
-    de factura no guarda el pedido: lo toma de la liga de la factura al leer, así que el pago sigue
-    a la factura si se desliga y se vuelve a ligar.
+    de factura no guarda el pedido: lo toma de la factura al leer (`compras.cuadre` dice cuál), así
+    que el pago la sigue si se desliga y se vuelve a ligar, y se queda en su último pedido si ya no
+    cuenta.
 
     Los pagos registrados antes de que el pago nombrara facturas son renglones sin factura, cada
     uno el único de su transferencia, con el folio de factura que se les capturó como texto
@@ -1589,6 +1590,15 @@ class Comprobante(ConFechasPuestas):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name="+"
     )
     decidida_en = models.DateTimeField(null=True)
+    # El último pedido del que se desligó, para el pago que la nombra si ya no cuenta
+    # (`compras.cuadre`). Lo escribe `compras.facturas` al quitarle la liga.
+    ultimo_pedido = models.ForeignKey(
+        Pedido,
+        on_delete=models.PROTECT,
+        null=True,
+        related_name="+",
+        help_text="El último pedido del que se desligó.",
+    )
 
     class Meta:
         ordering = ["fecha_emision", "pk"]

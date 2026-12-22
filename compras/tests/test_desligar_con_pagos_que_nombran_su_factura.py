@@ -1,18 +1,21 @@
 """Una factura con pagos que la nombran se desliga y el pago se va con ella (spec #172, ticket
-#179): el aviso de desligar dice cuánto de lo pagado la nombra; la bandeja dice de una factura por
-ligar que ya tiene pagos, y cuánto; ligada a otro pedido, sus pagos salen en los de ese pedido; y
-cancelar un pedido deja sus facturas por ligar con sus pagos, y sus pagos sin factura a favor del
-pedido. Con los datos comunes de los casos (`tests.pagos_por_factura`)."""
+#179), salvo el de una que ya no cuenta, que se queda en su pedido: el aviso de desligar dice cuánto
+de lo pagado la nombra y a dónde va; la bandeja dice de una factura por ligar que ya tiene pagos,
+cuánto y dónde cuentan; ligada a otro pedido, sus pagos salen en los de ese pedido; y cancelar un
+pedido deja sus facturas por ligar con sus pagos, y sus pagos sin factura a favor del pedido. Con
+los datos comunes de los casos (`tests.pagos_por_factura`)."""
 
 import datetime
+from decimal import Decimal as D
 
 import pytest
 from django.urls import reverse
 
 from compras import facturas, pedidos
 from compras.tests.ligar_en_facturas import pestana_del_pedido
+from obras.tests.utiles import asignar, crear_usuario
 from tests.elementos import elemento, elementos, texto
-from tests.pagos_por_factura import DatosComunes, en_el_sat, transferencia
+from tests.pagos_por_factura import DatosComunes, en_el_sat, saldos_de, transferencia
 
 pytestmark = pytest.mark.django_db
 
@@ -93,7 +96,7 @@ def test_en_la_misma_pantalla_solo_el_aviso_de_la_que_nombra_el_pago_lo_dice(cli
 
 
 @pytest.mark.parametrize("como", ["cancelada", "sustituida"])
-def test_el_aviso_de_desligar_una_que_ya_no_se_liga_no_promete_que_cuente_al_ligarla(
+def test_el_aviso_de_desligar_una_que_ya_no_se_liga_dice_que_su_pago_se_queda_en_el_pedido(
     client, c, como
 ):
     _pagar(c, (c["F-102"], "4000.00"), (c["F-101"], "1500.00"))
@@ -101,15 +104,52 @@ def test_el_aviso_de_desligar_una_que_ya_no_se_liga_no_promete_que_cuente_al_lig
 
     aviso = _aviso(client, c, c["PE-10"], c["F-102"])
 
-    assert texto(elemento(aviso, "[data-se-va]")) == (
-        "Lo pagado que nombra a F-102, $4,000.00, se va con ella y deja de contar: F-102 ya no se "
-        "liga a ningún pedido."
+    assert texto(elemento(aviso, "[data-se-queda]")) == (
+        "Lo pagado que nombra a F-102, $4,000.00, se queda en el pedido PE-10: F-102 ya no se liga."
     )
+    assert not elementos(aviso, "[data-se-va]")
     # Control: el de F-101, que sí se vuelve a ligar, dice lo de siempre.
-    assert texto(elemento(_aviso(client, c, c["PE-10"], c["F-101"]), "[data-se-va]")) == (
+    de_f101 = _aviso(client, c, c["PE-10"], c["F-101"])
+    assert texto(elemento(de_f101, "[data-se-va]")) == (
         "Lo pagado que nombra a F-101, $1,500.00, se va con ella: mientras esté por ligar, no "
         "cuenta en ninguna obra."
     )
+    assert not elementos(de_f101, "[data-se-queda]")
+
+
+def test_los_4000_de_f102_cancelada_siguen_en_las_demas_de_su_aviso_y_asi_quedan(client, c):
+    """El pago que se queda sigue cubriendo a F-101, y lo de $17,000.00 sin factura que no le cabe a
+    PE-10 sigue a favor: el aviso no quita los $4,000.00, y desligarla deja lo que dijo."""
+    _pagar(c, (c["F-102"], "4000.00"), (c["PE-10"], "17000.00"))
+    en_el_sat(c["F-102"])
+
+    aviso = _aviso(client, c, c["PE-10"], c["F-102"])
+
+    assert _documentos(aviso) == {
+        "F-101": "pagada.",
+        "Lo pedido aún sin factura ($14,000.00)": "pagado.",
+    }
+    assert texto(elemento(aviso, "[data-a-favor]")) == "Saldo a favor: $1,000.00."
+    facturas.desligar(c.tomas, c["F-102"], c["PE-10"])
+    assert saldos_de(c["PE-10"]) == {
+        "F-101": D("0.00"),
+        "por facturar": D("0.00"),
+        "a favor": D("1000.00"),
+    }
+
+
+def test_el_aviso_de_desligar_una_cancelada_sin_pagos_que_la_nombren_no_dice_que_se_queden(
+    client, c
+):
+    _pagar(c, (c["PE-10"], "2000.00"))
+    en_el_sat(c["F-102"])
+
+    aviso = _aviso(client, c, c["PE-10"], c["F-102"])
+
+    assert not elementos(aviso, "[data-se-queda]")
+    assert not elementos(aviso, "[data-se-va]")
+    # Control: el aviso sí cuenta el pago sin factura.
+    assert _documentos(aviso)["F-101"] == "pagada en parte por $2,000.00."
 
 
 # Criterio 2: la bandeja dice de una factura por ligar que ya tiene pagos.
@@ -175,7 +215,7 @@ def test_el_detalle_de_f102_dice_sus_pagos_y_el_de_f103_no(client, c, f102_desli
 
 
 @pytest.mark.parametrize("como", ["cancelada", "sustituida"])
-def test_el_detalle_de_f102_que_ya_no_se_liga_no_promete_que_sus_pagos_se_van_al_ligarla(
+def test_el_detalle_de_f102_que_ya_no_se_liga_dice_que_sus_pagos_cuentan_en_pe10(
     client, c, f102_desligada, como
 ):
     _ya_no_se_liga(c, "F-102", como)
@@ -186,11 +226,44 @@ def test_el_detalle_de_f102_que_ya_no_se_liga_no_promete_que_sus_pagos_se_van_al
     # Control: es la que ya no se liga, y lo dice.
     assert "ya no se liga a un pedido" in texto(elemento(detalle, f"[data-{como}]"))
     assert texto(elemento(detalle, "[data-con-pagos]")) == (
-        "Con pagos de $4,000.00: no cuentan en ningún pedido."
+        "Con pagos de $4,000.00: cuentan en el pedido PE-10, como pago sin factura."
     )
     assert "al ligarla" not in texto(detalle)
     assert texto(elemento(_de_la_lista(html, "F-102"), "[data-con-pagos]")) == (
         "Con pagos de $4,000.00"
+    )
+
+
+def test_a_quien_no_abre_los_pedidos_de_torre_arce_el_detalle_de_f102_no_le_nombra_el_pedido(
+    client, c, f102_desligada
+):
+    """Nora liga solo en Bosque Sur: ve F-102, del proveedor de PE-11, pero no los pedidos de
+    Torre Arce, como PE-10."""
+    nora = crear_usuario("nora")
+    asignar(nora, "compras", c.bosque_sur)
+    en_el_sat(c["F-102"])
+
+    html = _por_ligar(client, nora, c, factura=c["F-102"].pk)
+
+    detalle = elemento(html, "[data-detalle]")
+    assert "F-102" in texto(elemento(detalle, "#factura-elegida"))  # control: es su detalle
+    assert texto(elemento(detalle, "[data-con-pagos]")) == (
+        "Con pagos de $4,000.00: cuentan en un pedido de otra obra, como pago sin factura."
+    )
+    assert "PE-10" not in html
+    assert "Torre Arce" not in html
+
+
+def test_marcada_no_es_de_pedido_y_cancelada_f102_dice_que_sus_pagos_cuentan_en_pe10(
+    client, c, f102_desligada
+):
+    facturas.marcar(c.tomas, c["F-102"])
+    en_el_sat(c["F-102"])
+
+    html = _por_ligar(client, c.tomas, c, pestana="no_son_de_pedido", factura=c["F-102"].pk)
+
+    assert texto(elemento(elemento(html, "[data-detalle]"), "[data-con-pagos]")) == (
+        "Con pagos de $4,000.00: cuentan en el pedido PE-10, como pago sin factura."
     )
 
 

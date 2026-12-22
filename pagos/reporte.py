@@ -10,9 +10,9 @@ obra) o la quincena (del 1 al 15, o del 16 al fin de mes) que contiene `dia` (`c
 su cierre es su último día. Por empresa y obra junta:
 
 - **Lo pagado**: los pagos de pedidos, de estimaciones y del anticipo con fecha en el periodo.
-  Cada renglón de una transferencia cuenta en la obra y la empresa de su pedido: el sin factura,
-  en las del suyo; el que nombra una factura, en las del pedido al que está ligada (una
-  transferencia de dos obras se reparte entre ellas); el de una factura por ligar, en ninguna.
+  Cada renglón de una transferencia cuenta en la obra y la empresa de su pedido, el que dice
+  `compras.cuadre` (una transferencia de dos obras se reparte entre ellas); el que no es de
+  ninguno, el de una factura sin liga que sí cuenta, en ninguna.
 - **Lo programado**: los documentos de lo por pagar cuya fecha programada vigente (la que puso
   contabilidad o, si no puso ninguna, la de vencimiento) cae en el periodo, con el saldo que
   tenían al cierre; uno sin saldo al cierre no sale.

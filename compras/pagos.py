@@ -16,9 +16,9 @@
                                          # saldo marcados; None si no admite pagos
     REGISTRAR_PAGO_EN["Registrar pago"] = fuente   # fuente(empresa, proveedor, *documentos) -> url
                                          # (la app `pagos`, que la registra al arrancar)
-    de(pedido) -> [RenglonDeTransferencia]   # sus pagos sin factura y los que nombran a sus
-                                         # facturas, con su transferencia
-    pagado(pedido) -> Decimal            # sus pagos sin factura y los que nombran a sus facturas
+    de(pedido) -> [RenglonDeTransferencia]   # sus pagos, sin factura o de una factura
+                                         # (`cuadre.renglones_de`), con su transferencia
+    pagado(pedido) -> Decimal            # la suma de esos mismos
     pagado_en_la_obra(obra, al) -> Decimal   # de todos sus pedidos, con fecha hasta `al`
     en_la_obra_de_su_pedido() -> QuerySet[RenglonDeTransferencia]   # los que cuentan en un
                                          # pedido, con la obra y la empresa de ese pedido
@@ -40,15 +40,16 @@ El saldo por pagar no se guarda: es lo por pagar del pedido (`compras.por_pagar`
 sus facturas más lo por facturar, menos lo pagado. El tope de un pago es el de cada renglón: el
 saldo de su factura, o lo que le queda por facturar a su pedido (ADR 0029). Lo pagado de más queda a
 favor. Un pedido cancelado regresa todo y desliga sus facturas: ya no se debe, y lo pagado queda a
-favor. Sin validación de CFDI.
+favor, salvo lo que nombra a una factura que sí cuenta, que se va con ella. Sin validación de
+CFDI.
 
 El pago a un proveedor se guarda como una transferencia (`Transferencia`) con sus renglones
 (`RenglonDeTransferencia`), cada uno de una factura o de un pedido sin factura. Lo pagado de un
-pedido es lo de sus pagos sin factura más lo de los renglones que nombran a sus facturas ligadas
-(`compras.cuadre.pagos_de_varios`). `registrar` guarda una transferencia de un solo renglón sin
-factura de un pedido, con el tope de los pagos de antes, el saldo de todo el pedido: la usan las
-siembras y las pruebas; en pantalla, todo pago se registra en «Registrar pago» (spec #172, ticket
-#178), y la página de pagos del pedido queda de consulta.
+pedido es lo de sus pagos sin factura más lo de los renglones que nombran a sus facturas; de qué
+pedido es cada renglón lo dice `compras.cuadre` (`pagos_de_varios`). `registrar` guarda una
+transferencia de un solo renglón sin factura de un pedido, con el tope de los pagos de antes, el
+saldo de todo el pedido: la usan las siembras y las pruebas; en pantalla, todo pago se registra en
+«Registrar pago» (spec #172, ticket #178), y la página de pagos del pedido queda de consulta.
 
 «Registrar pago», de General › Pagos (spec #172), registra una transferencia de una empresa a un
 proveedor con varios renglones, de facturas ligadas y de pedidos sin factura, de varias obras
@@ -351,13 +352,11 @@ def _tomar(renglones: list[tuple[Comprobante | Pedido, Decimal]]) -> list[_Tomad
 def _exigir_el_permiso(quien, tomados: list[_Tomado]) -> None:
     """`quien` registra pagos en la obra de cada pedido que toca la transferencia: el de cada
     pago sin factura y el de la liga de cada factura. Una factura por ligar no toca ninguno (la
-    rechaza `_exigir_que_se_paguen`)."""
+    rechaza `_exigir_que_se_paguen`). El rechazo no nombra la obra: quien envía puede no verla."""
     for r in tomados:
         if r.pedido is not None and not puede(quien, Accion.REGISTRAR_PAGOS, r.pedido.obra):
             de = f"de la factura {r.factura.folio_mostrado}" if r.factura else f"del {r.pedido}"
-            raise RenglonRechazado(
-                r.documento, f"No puedes registrar pagos en {r.pedido.obra}, la obra {de}."
-            )
+            raise RenglonRechazado(r.documento, f"No puedes registrar pagos en la obra {de}.")
 
 
 def _exigir_que_sean_suyos(empresa: Empresa, proveedor: Proveedor, tomados: list[_Tomado]) -> None:
@@ -542,9 +541,8 @@ def admite_pagos(pedido: Pedido) -> bool:
 
 
 def de(pedido: Pedido) -> list[RenglonDeTransferencia]:
-    """Lo pagado del pedido: sus pagos sin factura y los renglones que nombran a sus facturas
-    ligadas (el de una factura va al pedido de su liga de hoy: la sigue al desligarla y volverla
-    a ligar), por la fecha de su transferencia, cada uno con ella y con su factura."""
+    """Lo pagado del pedido (`cuadre.renglones_de`), por la fecha de su transferencia, cada uno
+    con ella y con su factura."""
     return list(
         cuadre.renglones_de([pedido.pk])
         .select_related("transferencia__registrado_por", "factura")
@@ -553,16 +551,15 @@ def de(pedido: Pedido) -> list[RenglonDeTransferencia]:
 
 
 def pagado(pedido: Pedido) -> Decimal:
-    """Lo de sus pagos sin factura y lo de los renglones que nombran a sus facturas ligadas."""
+    """La suma de sus pagos (los de `de`)."""
     return cuadre.pagado_de_varios([pedido.pk]).get(pedido.pk, CERO)
 
 
 def en_la_obra_de_su_pedido() -> QuerySet[RenglonDeTransferencia]:
-    """Los renglones de las transferencias que cuentan en un pedido, anotados con la obra y la
-    empresa de ese pedido (sus pk: `obra_de_su_pedido`, `empresa_de_su_pedido`): el renglón sin
-    factura cuenta en su pedido; el que nombra una factura, en el pedido al que la factura está
-    ligada hoy (la sigue al desligarla y volverla a ligar). Una factura por ligar no tiene
-    pedido: el renglón que la nombra lleva las dos vacías y no cuenta en ninguna obra."""
+    """Los renglones de las transferencias, anotados con la obra y la empresa del pedido en que
+    cuentan (sus pk: `obra_de_su_pedido`, `empresa_de_su_pedido`), el que dice `cuadre`
+    (`de_su_pedido_en_la_base`). El que no es de ningún pedido, el de una factura sin liga que sí
+    cuenta, lleva las dos vacías y no cuenta en ninguna obra."""
     return RenglonDeTransferencia.objects.annotate(
         obra_de_su_pedido=cuadre.de_su_pedido_en_la_base("obra"),
         empresa_de_su_pedido=cuadre.de_su_pedido_en_la_base("empresa"),
@@ -587,11 +584,10 @@ def saldo_por_pagar(pedido: Pedido) -> Decimal:
 
 def cuenta(obra) -> list[Cuenta]:
     """Lo pagado y el saldo de cada pedido emitido de la obra (también de los cancelados que
-    tengan pagos: su saldo queda a favor), del más reciente al más antiguo."""
+    tengan pagos, `cuadre.con_pagos`: su saldo queda a favor), del más reciente al más antiguo."""
     elegidos = list(
         Pedido.objects.filter(obra=obra, numero__isnull=False)
-        .filter(Q(estado__in=PEDIDOS_VIGENTES) | Q(pagos_sin_factura__isnull=False))
-        .distinct()
+        .filter(Q(estado__in=PEDIDOS_VIGENTES) | cuadre.con_pagos())
         .select_related("proveedor", "empresa")
         .prefetch_related("renglones")
         .order_by("-creado_en", "-pk")

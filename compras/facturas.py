@@ -1198,12 +1198,11 @@ class AlDesligar:
     # seguiría ligada y contaría, y lo por facturar.
     pagado: list[LoPagado]
     a_favor: Decimal
-    # Lo de los pagos que nombran a la factura: se va con ella y, mientras esté por ligar, no
-    # cuenta en ninguna obra.
+    # Lo de los pagos que nombran a la factura, en uno de los dos: se va con ella y, mientras esté
+    # por ligar, no cuenta en ninguna obra; o, si ya no cuenta (`cuadre.ya_no_cuenta`), se queda en
+    # el pedido.
     se_va: Decimal
-    # Cancelada o sustituida (`cuadre.ya_no_cuenta`): desligada, ya no se liga a ningún pedido, y
-    # lo que se va con ella no vuelve a contar.
-    ya_no_se_liga: bool
+    se_queda: Decimal
 
     @property
     def las_fechas(self) -> str:
@@ -1216,17 +1215,18 @@ def al_desligar(pedido: Pedido, ligadas: list[Comprobante]) -> dict[int, AlDesli
     """Lo que movería desligar cada una de `ligadas` (las de `pedido`), por su pk, sin escribir
     nada: cómo quedaría el pedido sin ella (`cuadre.como_quedarian`, en un solo lote) y lo por
     pagar de lo que contaría entonces (`por_pagar.de_supuestos`), contra lo por pagar de hoy.
-    Lo que nombra a la factura se va con ella (`se_va`): no queda en lo pagado del pedido. También
-    de las que ya no cuentan: su aviso no mueve más lo pagado que lo que se va con ella, que ya no
-    vuelve (`ya_no_se_liga`). Un número fijo de consultas, sean cuantas sean."""
+    Lo que nombra a la factura se va con ella (`se_va`): no queda en lo pagado del pedido. Lo de una
+    que ya no cuenta se queda en él (`se_queda`): desligarla no mueve lo pagado. Un número fijo de
+    consultas, sean cuantas sean."""
     if not ligadas:
         return {}
+    se_van = {f.pk: [f.pk] for f in ligadas if not cuadre.ya_no_cuenta(f)}
     supuestos = {f.pk: cuadre.Supuesto(pedido, menos=[f]) for f in ligadas}
     quedarian = cuadre.como_quedarian(supuestos.values())
     despues = por_pagar.de_supuestos(
         pedido,
         {pk: quedarian[s].que_cuentan for pk, s in supuestos.items()},
-        se_van={f.pk: [f.pk] for f in ligadas},
+        se_van=se_van,
     )
     nombran = cuadre.pagado_a_las_facturas(ligadas)
     hoy = {_de_cual(d): d for d in por_pagar.de(pedido).documentos}
@@ -1244,8 +1244,8 @@ def al_desligar(pedido: Pedido, ligadas: list[Comprobante]) -> dict[int, AlDesli
             dejan_de_restar=quedarian[supuestos[f.pk]].dejan_de_restar,
             pagado=[LoPagado(d, hoy.get(_de_cual(d))) for d in despues[f.pk].documentos],
             a_favor=despues[f.pk].a_favor,
-            se_va=nombran.get(f.pk, Decimal(0)),
-            ya_no_se_liga=cuadre.ya_no_cuenta(f),
+            se_va=nombran.get(f.pk, Decimal(0)) if f.pk in se_van else Decimal(0),
+            se_queda=Decimal(0) if f.pk in se_van else nombran.get(f.pk, Decimal(0)),
         )
         for f in ligadas
     }
@@ -1309,13 +1309,24 @@ _FECHAS_PUESTAS = [campo.name for campo in ConFechasPuestas._meta.fields]
 
 def _por_ligar(factura: Comprobante) -> None:
     """La deja por ligar, sin pedido ni decisión, y sin las fechas que contabilidad le puso en
-    Pagos: desligada (a mano o al cancelar su pedido), vuelve a vencer en su fecha calculada."""
+    Pagos: desligada (a mano o al cancelar su pedido), vuelve a vencer en su fecha calculada. El
+    pedido de su liga queda como el último que tuvo (`ultimo_pedido`); la que ya no tenía liga, una
+    marcada «no es de pedido» que se regresa, conserva el suyo."""
+    if factura.pedido_id is not None:
+        factura.ultimo_pedido_id = factura.pedido_id
     factura.situacion = SituacionDeLaFactura.POR_LIGAR
     factura.pedido = factura.decidida_por = factura.decidida_en = None
     for campo in _FECHAS_PUESTAS:
         setattr(factura, campo, None)
     factura.save(
-        update_fields=["situacion", "pedido", "decidida_por", "decidida_en", *_FECHAS_PUESTAS]
+        update_fields=[
+            "situacion",
+            "pedido",
+            "ultimo_pedido",
+            "decidida_por",
+            "decidida_en",
+            *_FECHAS_PUESTAS,
+        ]
     )
 
 

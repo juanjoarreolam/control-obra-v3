@@ -15,8 +15,8 @@ cifra del pendiente «Lo por pagar».
     de_supuestos(pedido, supuestos, *, se_van=None) -> {llave: PorPagar}  # con cada conjunto
                                                  # supuesto de lo que contaría
                                                  # (`cuadre.como_quedarian`), sin lo que nombra
-                                                 # a las facturas que se van: el aviso de
-                                                 # desligar una factura
+                                                 # a las facturas que se llevan sus pagos: el
+                                                 # aviso de desligar una factura
 
 Sus documentos, en el orden en que se les aplica lo pagado:
 
@@ -34,15 +34,16 @@ Sus documentos, en el orden en que se les aplica lo pagado:
   de cero. Una factura que rebasa lo que sigue pedido se debe completa, y lo por facturar no baja
   de cero.
 
-Lo pagado al pedido son sus pagos sin factura y los renglones que nombran a sus facturas ligadas
-(`cuadre.pagos_de_varios`; el que nombra una factura por ligar no es de ningún pedido). Cada
-renglón que nombra una factura que cuenta se aplica a esa factura, hasta lo que cobra. Lo demás, la
-**bolsa del pedido** (los pagos sin factura, lo que un renglón pagó de más a su factura y lo que
-nombra a una que ya no cuenta), se aplica a lo que quede de esos documentos en ese orden, a cada uno
-hasta lo que cobra; lo que aún sobra queda **a favor** del pedido: se muestra aparte y no compensa
-otro documento. El saldo de todo el pedido es el mismo que si todo se aplicara en orden: cambia solo
-a qué factura le toca lo pagado. Nada de esto se guarda: se lee, así que ligar, desligar, cancelar o
-sustituir una factura, o que llegue después del pago, vuelve a aplicar lo pagado.
+Lo pagado al pedido son sus pagos sin factura y los renglones que nombran a sus facturas, también
+los de una que ya no cuenta, ligada o no (`cuadre.pagos_de_varios`, que dice de qué pedido es cada
+renglón; el de una factura sin liga que sí cuenta no es de ninguno). Cada renglón que nombra una
+factura que cuenta se aplica a esa factura, hasta lo que cobra. Lo demás, la **bolsa del pedido**
+(los pagos sin factura, lo que un renglón pagó de más a su factura y lo que nombra a una que ya no
+cuenta), se aplica a lo que quede de esos documentos en ese orden, a cada uno hasta lo que cobra;
+lo que aún sobra queda **a favor** del pedido: se muestra aparte y no compensa otro documento. El
+saldo de todo el pedido es el mismo que si todo se aplicara en orden: cambia solo a qué factura le
+toca lo pagado. Nada de esto se guarda: se lee, así que ligar, desligar, cancelar o sustituir una
+factura, o que llegue después del pago, vuelve a aplicar lo pagado.
 
 **Al cierre de un día** (`al`, el pasivo del reporte de pagos de Pagos): con lo que la app sabe
 hoy, solo cuentan las facturas y los egresos de fecha hasta ese día (el día, en la hora de la app) y
@@ -180,10 +181,10 @@ def de_supuestos(pedido: Pedido, supuestos: dict, *, se_van: dict | None = None)
     """Lo por pagar de `pedido` con cada conjunto supuesto de lo que contaría, por su llave: sus
     facturas que contarían y sus egresos que restarían, cada egreso con `acredita`
     (`cuadre.ComoQuedaria.que_cuentan`), con lo pagado de hoy y la misma cuenta que lo de la
-    base. `se_van`, por llave: las facturas (sus pk) que en ese supuesto dejan el pedido; lo que
-    las nombra se va con ellas y no entra a lo pagado del pedido (ni a la bolsa del pedido). No
-    escribe nada: el aviso de desligar una factura dice así cómo quedaría lo pagado. Una consulta,
-    la de lo pagado."""
+    base. `se_van`, por llave: las facturas (sus pk) que en ese supuesto dejan el pedido y se
+    llevan sus pagos; lo que las nombra no entra a lo pagado del pedido (ni a la bolsa del pedido).
+    No escribe nada: el aviso de desligar una factura dice así cómo quedaría lo pagado. Una
+    consulta, la de lo pagado."""
     pagado = cuadre.pagos_de_varios([pedido.pk]).get(pedido.pk, _SIN_PAGOS)
     se_van = se_van or {}
     return {
@@ -274,13 +275,12 @@ def _con_algo_sin_egresos(pedidos: QuerySet[Pedido]) -> QuerySet[Pedido]:
 def _sin_egresos():
     """Lo por pagar de cada pedido de una consulta como si ningún egreso restara: lo que cobran
     sus facturas que cuentan, sin egresos, más lo por facturar, menos lo pagado: la suma de sus
-    renglones por cada camino a su pedido (`cuadre.A_SU_PEDIDO`), cada uno en su subconsulta.
-    Negativo, a favor."""
+    renglones (`cuadre.renglones_en_la_base`). Negativo, a favor."""
     consumido = _de_sus_facturas(Comprobante.consume_del_pedido_en_la_base())
     por_facturar = Greatest(_lo_que_sigue_pedido() - consumido, Value(CERO))
     por_pagar = _de_sus_facturas(F("total")) + por_facturar
-    for camino in cuadre.A_SU_PEDIDO:
-        por_pagar -= _suma(RenglonDeTransferencia.objects.filter(**{camino: OuterRef("pk")}))
+    for renglones in cuadre.renglones_en_la_base():
+        por_pagar -= _suma(renglones)
     return ExpressionWrapper(por_pagar, output_field=_DINERO)
 
 
