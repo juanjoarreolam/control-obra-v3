@@ -843,7 +843,8 @@ def _por_pedir(renglon: pedidos.Renglon, cifra_por_pedir: Decimal) -> topes.EnUn
 
     Excepción declarada a la regla del tope (`almacen.unidades`: el máx se convierte hacia
     abajo con `tope_desde_opus`): aquí el máx es lo por pedir de la propuesta tal cual, ya
-    convertido como `OrigenDelPedido.por_pedir_en` (HALF_UP), no hacia abajo. Así el máx es la
+    convertido como `OrigenDelPedido.por_pedir_en` (HALF_UP y sin el resto de convertir), no
+    hacia abajo. Así el máx es la
     misma cifra que propone el renglón. No se rechaza aunque, de regreso a la unidad del
     renglón de requisición, pase un residuo de lo que falta: `comprometido` compara lo pedido
     con lo que falta en la unidad del pedido, convertido igual, y lo que sobra de redondear es
