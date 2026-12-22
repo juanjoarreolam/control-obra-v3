@@ -8,6 +8,14 @@ otra.
         -> Transferencia   # cada renglón (documento, monto): un pedido o una factura
     en_el_sat(factura)    # el SAT la reporta cancelada
 
+Y lo que las pruebas de esta spec leen de la lectura de lo por pagar y de «Registrar pago»:
+
+    saldos_de(pedido)     # {"F-101": 6000, "por facturar": 9940, "a favor": 0}
+    saldos_en(lectura)    # los mismos, de una lectura ya hecha
+    deben(c)              # qué pedidos de Encinal deben, en la lectura y en la base
+    documentos_en_registrar_pago(html)  # {clave: (marcado, monto con que llega)}
+    marcados_en_registrar_pago(html)    # {clave: monto con que llega}, solo los marcados
+
 Y para los casos que piden algo más que los datos comunes (de Encinal a Materiales del Bajío):
 
     c.otra_factura(folio, con_iva, dia=, ligada_a=None, moneda="MXN", sustituye=None)
@@ -56,12 +64,14 @@ Quién es quién:
 """
 
 import datetime
+import re
 from decimal import Decimal as D
+from html import unescape
 
 from django.utils import timezone
 
 from cfdi.estatus import CANCELADO
-from compras import empresas, facturas, pedidos, proveedores, requisiciones
+from compras import empresas, facturas, pedidos, por_pagar, proveedores, requisiciones
 from compras.models import (
     Comprobante,
     EstadoDePedido,
@@ -75,6 +85,7 @@ from compras.tests.cfdis import EMISOR, OTRO_EMISOR, RECEPTOR, egreso_por, factu
 from compras.tests.utiles import MOTIVO_DE_AUTORIZACION, arboleda
 from cuentas.acciones import Accion
 from obras.tests.utiles import asignar, con_rol, crear_administrador, crear_usuario
+from tests.elementos import elementos
 from tests.proveedores_validados import proveedor_validado
 
 ROBLE_RFC = "IRO010101AB1"
@@ -119,6 +130,55 @@ def transferencia(
 def en_el_sat(factura: Comprobante, estado: str = CANCELADO) -> None:
     """El SAT reporta así a `factura`, ya consultada: cancelada, si no se dice otra cosa."""
     Comprobante.objects.filter(pk=factura.pk).update(estado=estado, consultado_en=timezone.now())
+
+
+def saldos_de(pedido: Pedido) -> dict[str, D]:
+    """El saldo de cada documento del pedido, por el folio de su factura («por facturar» el de lo
+    por facturar), y lo a favor, en la lectura de lo por pagar (`por_pagar.de`)."""
+    return saldos_en(por_pagar.de(pedido))
+
+
+def saldos_en(lectura: por_pagar.PorPagar) -> dict[str, D]:
+    """`saldos_de`, de una lectura ya hecha."""
+    suyos = {
+        d.factura.folio_mostrado if d.factura else "por facturar": d.saldo
+        for d in lectura.documentos
+    }
+    return {**suyos, "a favor": lectura.a_favor}
+
+
+def deben(c: "DatosComunes") -> tuple[dict[str, D], set[str], dict[str, D]]:
+    """De los pedidos de Encinal, por su folio: lo por pagar de cada uno en su lectura, los que la
+    base cuenta como deudores (`por_pagar.con_saldo`) y lo por pagar de los que deben
+    (`por_pagar.de_los_que_deben`)."""
+    suyos = Pedido.objects.filter(empresa=c.encinal)
+    lecturas = {p.folio: por_pagar.de(p).por_pagar for p in suyos}
+    con_saldo = {p.folio for p in por_pagar.con_saldo(suyos)}
+    de_los_que_deben = {
+        lectura.pedido.folio: lectura.por_pagar
+        for lectura in por_pagar.de_los_que_deben(suyos).values()
+    }
+    return lecturas, con_saldo, de_los_que_deben
+
+
+def documentos_en_registrar_pago(html: str) -> dict[str, tuple[bool, str]]:
+    """Cada documento de la lista de «Registrar pago», por su clave (`pagos.registrar_pago.clave`)
+    y en su orden: si llega marcado y con qué monto (vacío si ninguno)."""
+    hallados = {}
+    for renglon in elementos(html, "[data-documento]"):
+        clave = re.search(r'data-documento="([^"]*)"', renglon)[1]
+        casilla = re.search(r'<input[^>]*name="documento"[^>]*>', renglon)[0]
+        campo = re.search(r'<input[^>]*name="monto-[^"]*"[^>]*>', renglon)[0]
+        monto = re.search(r'value="([^"]*)"', campo)
+        hallados[clave] = (" checked" in casilla, unescape(monto[1]) if monto else "")
+    return hallados
+
+
+def marcados_en_registrar_pago(html: str) -> dict[str, str]:
+    """Los documentos que «Registrar pago» trae marcados, por su clave, con el monto con que
+    llega cada uno (vacío si ninguno)."""
+    documentos = documentos_en_registrar_pago(html)
+    return {clave: monto for clave, (marcado, monto) in documentos.items() if marcado}
 
 
 class DatosComunes:

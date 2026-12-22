@@ -46,7 +46,6 @@ from cuentas.enviados import entero
 from obras.models import Obra
 from pagos import acceso, fechas
 
-CERO = Decimal(0)
 FACTURA = "factura"
 POR_FACTURAR = "por-facturar"
 
@@ -75,8 +74,8 @@ def _leida(texto) -> tuple[str, int] | None:
     if not isinstance(texto, str):
         return None
     for tipo in (POR_FACTURAR, FACTURA):
-        resto = texto[len(tipo) + 1 :] if texto.startswith(f"{tipo}-") else ""
-        if resto.isascii() and resto.isdigit() and (pk := entero(resto)) is not None:
+        inicio = f"{tipo}-"
+        if texto.startswith(inicio) and (pk := entero(texto.removeprefix(inicio))) is not None:
             return tipo, pk
     return None
 
@@ -150,15 +149,6 @@ class LoQueSeDebe:
     @property
     def documentos(self) -> list[Documento]:
         return self.facturas + self.por_facturar
-
-    @property
-    def marcados(self) -> list[Documento]:
-        return [d for d in self.documentos if d.marcado]
-
-    @property
-    def suma(self) -> Decimal:
-        """La suma de lo que se propone de los marcados."""
-        return sum((d.propuesto or CERO for d in self.marcados), CERO)
 
     @property
     def con_montos(self) -> bool:

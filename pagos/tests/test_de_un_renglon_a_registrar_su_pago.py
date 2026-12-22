@@ -18,7 +18,7 @@ from pagos import registrar_pago
 from pagos.tests.casos import Casos
 from pagos.tests.casos_de_contratos import AHORA, Base, Contratos
 from tests.elementos import elemento, elementos, etiqueta, texto
-from tests.pagos_por_factura import DatosComunes
+from tests.pagos_por_factura import DatosComunes, marcados_en_registrar_pago
 
 pytestmark = pytest.mark.django_db
 
@@ -76,21 +76,6 @@ def _elegido(html: str) -> str:
     return valor
 
 
-def _marcados(html: str) -> dict[str, str]:
-    """Los documentos que «Registrar pago» trae marcados, por su clave, con el monto con que
-    llega cada uno."""
-    marcados = {}
-    for renglon in elementos(html, "[data-documento]"):
-        casilla = re.search(r'<input[^>]*name="documento"[^>]*>', renglon)[0]
-        if " checked" in casilla:
-            campo = re.search(r'<input[^>]*name="monto-[^"]*"[^>]*>', renglon)[0]
-            hallado = re.search(r'value="([^"]*)"', campo)
-            marcados[re.search(r'data-documento="([^"]*)"', renglon)[1]] = (
-                unescape(hallado[1]) if hallado else ""
-            )
-    return marcados
-
-
 def _encabezado(html: str) -> str:
     """Lo que dice el encabezado del registro: qué se paga."""
     return texto(elemento(html, "#registrar"))
@@ -103,7 +88,7 @@ def test_desde_f102_llega_a_registrar_pago_de_encinal_y_bajio_con_f102_marcada_y
 
     assert liga.startswith(reverse("pagos:registrar_pago", args=[c.encinal.pk, c.bajio.pk]))
     assert liga == registrar_pago.direccion(c.encinal, c.bajio, c["F-102"])
-    assert _marcados(html) == {registrar_pago.clave(c["F-102"]): "4000.00"}
+    assert marcados_en_registrar_pago(html) == {registrar_pago.clave(c["F-102"]): "4000.00"}
     # F-101, del mismo pedido y con saldo, sale en la lista sin marcar.
     assert f'data-documento="{registrar_pago.clave(c["F-101"])}"' in html
 
@@ -114,7 +99,7 @@ def test_desde_lo_por_facturar_de_pe12_llega_con_pe12_marcado_y_2500(client, c):
     liga, html = _seguir(client, renglon)
 
     assert liga == registrar_pago.direccion(c.encinal, c.bajio, c["PE-12"])
-    assert _marcados(html) == {registrar_pago.clave(c["PE-12"]): "2500.00"}
+    assert marcados_en_registrar_pago(html) == {registrar_pago.clave(c["PE-12"]): "2500.00"}
 
 
 def test_cada_renglon_de_un_pedido_lleva_a_registrar_pago_con_solo_el_suyo(client, pedidos):
@@ -125,9 +110,9 @@ def test_cada_renglon_de_un_pedido_lleva_a_registrar_pago_con_solo_el_suyo(clien
     por_facturar = _seguir(client, _renglon(client, pedidos.contabilidad, "Por facturar CA-1"))
 
     assert de_f2[0] == registrar_pago.direccion(ca1.empresa, ca1.proveedor, pedidos.f2)
-    assert _marcados(de_f2[1]) == {registrar_pago.clave(pedidos.f2): "2032.50"}
+    assert marcados_en_registrar_pago(de_f2[1]) == {registrar_pago.clave(pedidos.f2): "2032.50"}
     assert por_facturar[0] == registrar_pago.direccion(ca1.empresa, ca1.proveedor, ca1)
-    assert _marcados(por_facturar[1]) == {registrar_pago.clave(ca1): "3480.00"}
+    assert marcados_en_registrar_pago(por_facturar[1]) == {registrar_pago.clave(ca1): "3480.00"}
     assert reverse("compras:pagos_del_pedido", args=[ca1.pk]) not in (de_f2[0], por_facturar[0])
 
 

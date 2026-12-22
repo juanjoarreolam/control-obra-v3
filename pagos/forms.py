@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from django import forms
 
+from compras.models import RenglonDeTransferencia
 from cuentas import doble_envio
 from cuentas.campos import CampoDeFecha
 from cuentas.pesos import CENTAVO
@@ -12,6 +13,23 @@ from pagos import registrar_pago
 from pagos.models import GastoIndirecto
 
 _MONTO = GastoIndirecto._meta.get_field("monto")
+_DEL_RENGLON = RenglonDeTransferencia._meta.get_field("monto")
+# Un pago va en pesos y centavos: los enteros que caben en su columna, con dos decimales.
+_DECIMALES = 2
+_DIGITOS = _DEL_RENGLON.max_digits - _DEL_RENGLON.decimal_places + _DECIMALES
+
+
+def _campo_de_monto(etiqueta: str, marca: str, **opciones) -> forms.DecimalField:
+    """El campo de un monto de «Registrar pago», con la `marca` por la que lo sigue la suma en
+    vivo (`static/js/suma-del-pago.js`)."""
+    return forms.DecimalField(
+        label=etiqueta,
+        min_value=CENTAVO,
+        max_digits=_DIGITOS,
+        decimal_places=_DECIMALES,
+        widget=forms.NumberInput(attrs={"inputmode": "decimal", "step": "0.01", marca: ""}),
+        **opciones,
+    )
 
 
 class _Marcados(forms.MultipleChoiceField):
@@ -41,15 +59,8 @@ class FormularioDePago(doble_envio.ConToken):
     referencia = forms.CharField(
         max_length=100, help_text="De la transferencia o el cheque.", label="Referencia"
     )
-    monto = forms.DecimalField(
-        min_value=CENTAVO,
-        max_digits=14,
-        decimal_places=2,
-        label="Monto con IVA",
-        help_text="El de la transferencia.",
-        widget=forms.NumberInput(
-            attrs={"inputmode": "decimal", "step": "0.01", "data-monto-de-la-transferencia": ""}
-        ),
+    monto = _campo_de_monto(
+        "Monto con IVA", "data-monto-de-la-transferencia", help_text="El de la transferencia."
     )
     documento = _Marcados(
         required=False, widget=forms.CheckboxSelectMultiple, label="Lo que se paga"
@@ -63,15 +74,10 @@ class FormularioDePago(doble_envio.ConToken):
         self.initial.setdefault("documento", [d.clave for d in documentos if d.marcado])
         for d in documentos:
             nombre = self.nombre_del_monto(d)
-            self.fields[nombre] = forms.DecimalField(
+            self.fields[nombre] = _campo_de_monto(
+                f"Monto de {d.folio}" if d.factura else f"Monto por facturar de {d.folio}",
+                "data-monto-del-documento",
                 required=False,
-                min_value=CENTAVO,
-                max_digits=14,
-                decimal_places=2,
-                label=f"Monto de {d.folio}" if d.factura else f"Monto por facturar de {d.folio}",
-                widget=forms.NumberInput(
-                    attrs={"inputmode": "decimal", "step": "0.01", "data-monto-del-documento": ""}
-                ),
             )
             self.initial.setdefault(nombre, d.propuesto)
 
@@ -130,9 +136,10 @@ def _monto_de(clave: str) -> str:
 
 
 def _leido(valor) -> Decimal | None:
-    """El monto que llegó en `valor`, como cifra; None si no llegó o no se lee."""
+    """El monto que llegó en `valor`, como cifra; None si no llegó, no se lee o no cabe en su
+    columna. Los decimales de más no se redondean: los rechaza el registro, con su motivo."""
     try:
-        return forms.DecimalField(required=False).clean(valor)
+        return forms.DecimalField(required=False, max_digits=_DIGITOS).clean(valor)
     except forms.ValidationError:
         return None
 

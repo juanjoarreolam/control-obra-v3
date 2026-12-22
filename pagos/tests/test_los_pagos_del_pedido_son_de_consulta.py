@@ -18,9 +18,10 @@ from django.urls import reverse
 
 from compras import pagos
 from compras.models import RenglonDeTransferencia, Transferencia
+from cuentas.tests.montos import muestra_monto
 from pagos import registrar_pago
 from tests.elementos import elemento, elementos, texto
-from tests.pagos_por_factura import DatosComunes, transferencia
+from tests.pagos_por_factura import DatosComunes, marcados_en_registrar_pago, transferencia
 
 pytestmark = pytest.mark.django_db
 
@@ -79,19 +80,6 @@ def _enlace(html: str) -> str | None:
     return unescape(re.search(r'href="([^"]*)"', hallados[0])[1])
 
 
-def _marcados(html: str) -> dict[str, str]:
-    """Los documentos que «Registrar pago» trae marcados, por su clave, con su monto."""
-    marcados = {}
-    for renglon in elementos(html, "[data-documento]"):
-        casilla = re.search(r'<input[^>]*name="documento"[^>]*>', renglon)[0]
-        if " checked" in casilla:
-            campo = re.search(r'<input[^>]*name="monto-[^"]*"[^>]*>', renglon)[0]
-            hallado = re.search(r'value="([^"]*)"', campo)
-            clave = re.search(r'data-documento="([^"]*)"', renglon)[1]
-            marcados[clave] = unescape(hallado[1]) if hallado else ""
-    return marcados
-
-
 # ───── Lista lo pagado del pedido, con la factura de cada pago ─────
 
 
@@ -113,7 +101,7 @@ def test_la_de_pe11_muestra_solo_f201_con_sus_3000(client, con_spei_881):
     html = _abrir(client, c.rosa, c["PE-11"])
 
     assert _pagos(html) == [("10 Dic 2026", "SPEI-881", "F-201", "$3,000.00")]
-    assert "13,000.00" not in elemento(html, "[data-pagos-registrados]")
+    assert not muestra_monto(elemento(html, "[data-pagos-registrados]"), "13000.00")
 
 
 def test_un_pago_de_antes_sale_sin_factura_con_el_folio_que_se_le_capturo(client, c):
@@ -165,7 +153,7 @@ def test_rosa_llega_desde_pe10_a_registrar_pago_con_f101_f102_y_su_por_facturar_
     assert enlace.startswith(reverse("pagos:registrar_pago", args=[c.encinal.pk, c.bajio.pk]))
     llegada = client.get(enlace)
     assert llegada.status_code == 200
-    assert _marcados(llegada.text) == {
+    assert marcados_en_registrar_pago(llegada.text) == {
         registrar_pago.clave(c["F-101"]): "6000.00",
         registrar_pago.clave(c["F-102"]): "4000.00",
         registrar_pago.clave(pe10): "9940.00",
@@ -179,7 +167,7 @@ def test_lo_que_ya_se_pago_no_llega_marcado(client, c):
 
     llegada = client.get(_enlace(_abrir(client, c.rosa, pe10)))
 
-    assert _marcados(llegada.text) == {
+    assert marcados_en_registrar_pago(llegada.text) == {
         registrar_pago.clave(c["F-102"]): "4000.00",
         registrar_pago.clave(pe10): "9940.00",
     }
@@ -191,12 +179,19 @@ def test_beto_que_registra_sin_ver_costos_llega_con_los_mismos_marcados_y_sin_mo
 
     llegada = client.get(_enlace(html))
 
-    assert _marcados(llegada.text) == {
+    assert marcados_en_registrar_pago(llegada.text) == {
         registrar_pago.clave(c["F-101"]): "",
         registrar_pago.clave(c["F-102"]): "",
         registrar_pago.clave(pe10): "",
     }
-    assert "9,940.00" not in html and "9940.00" not in html
+    # Ni en la página de PE-10 (su total y lo que se le debe) ni a donde llega (los saldos).
+    en_la_de_pe10, en_registrar_pago = ("20000.00", "19940.00"), ("6000.00", "4000.00", "9940.00")
+    assert not any(muestra_monto(html, monto) for monto in en_la_de_pe10)
+    assert not any(muestra_monto(llegada, monto) for monto in en_registrar_pago)
+    # Control: a Rosa, las dos sí se los dicen.
+    de_rosa = _abrir(client, c.rosa, pe10)
+    assert all(muestra_monto(de_rosa, monto) for monto in en_la_de_pe10)
+    assert all(muestra_monto(client.get(_enlace(html)), monto) for monto in en_registrar_pago)
 
 
 def test_direccion_que_ve_los_pagos_de_pe10_sin_registrarlos_no_ve_el_enlace(client, c):

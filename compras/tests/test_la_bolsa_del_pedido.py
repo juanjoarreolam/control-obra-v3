@@ -7,7 +7,8 @@ ligar no es de ningún pedido; cuando la factura se liga, cuenta en ese pedido. 
 cuentan las transferencias con fecha hasta ese día.
 
 Los datos comunes y lo que dan están en `tests.pagos_por_factura`. Los renglones que nombran una
-factura se arman directo en la base: la operación de registrarlos llega con otro ticket.
+factura se arman directo en la base, sin pasar por el registro del pago, que tiene sus pruebas en
+`test_registrar_una_transferencia.py`.
 """
 
 import datetime
@@ -19,7 +20,14 @@ from django.test.utils import CaptureQueriesContext
 
 from compras import cuadre, facturas, por_pagar
 from compras.models import Pedido, SituacionDeLaFactura
-from tests.pagos_por_factura import DatosComunes, en_el_sat, transferencia
+from tests.pagos_por_factura import (
+    DatosComunes,
+    deben,
+    en_el_sat,
+    saldos_de,
+    saldos_en,
+    transferencia,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -31,20 +39,6 @@ DESPUES = 12
 @pytest.fixture
 def c(archivos_en_memoria):
     return DatosComunes(archivos_en_memoria)
-
-
-def _saldos(pedido) -> dict[str, D]:
-    """El saldo de cada documento del pedido, por el folio de su factura («por facturar» el de
-    lo por facturar), y lo a favor."""
-    return _de(por_pagar.de(pedido))
-
-
-def _de(lectura: por_pagar.PorPagar) -> dict[str, D]:
-    saldos = {
-        d.factura.folio_mostrado if d.factura else "por facturar": d.saldo
-        for d in lectura.documentos
-    }
-    return {**saldos, "a favor": lectura.a_favor}
 
 
 def _pagado(pedido) -> D:
@@ -65,7 +59,7 @@ def test_4000_a_f102_y_un_egreso_de_500_que_la_acredita_bajan_f101_a_5500(c):
 
     f102 = next(d for d in lectura.facturas if d.factura == c["F-102"])
     assert (f102.cobra, f102.saldo) == (D("3500.00"), D("0.00"))
-    assert _de(lectura) == {
+    assert saldos_en(lectura) == {
         "F-101": D("5500.00"),
         "F-102": D("0.00"),
         "por facturar": D("9940.00"),
@@ -83,7 +77,7 @@ def test_3000_a_f501_y_un_egreso_de_200_que_la_acredita_dejan_200_a_favor_de_pe1
     lectura = por_pagar.de(c["PE-15"])
 
     assert (lectura.a_favor, lectura.saldo) == (D("200.00"), D("-200.00"))
-    assert _de(lectura) == {"F-501": D("0.00"), "a favor": D("200.00")}
+    assert saldos_en(lectura) == {"F-501": D("0.00"), "a favor": D("200.00")}
 
 
 def test_3000_a_f501_sin_el_egreso_no_dejan_nada_a_favor_de_pe15(c):
@@ -101,11 +95,11 @@ def test_3000_a_f501_sin_el_egreso_no_dejan_nada_a_favor_de_pe15(c):
 def test_4000_a_f102_que_el_sat_cancela_bajan_f101_a_2000_y_siguen_en_lo_pagado_de_pe10(c):
     transferencia(c.rosa, (c["F-102"], "4000.00"), fecha=DIA)
     # Control: antes de cancelarla, el pago es de F-102 y F-101 sigue completa.
-    assert _saldos(c["PE-10"])["F-101"] == D("6000.00")
+    assert saldos_de(c["PE-10"])["F-101"] == D("6000.00")
 
     en_el_sat(c["F-102"])
 
-    assert _saldos(c["PE-10"]) == {
+    assert saldos_de(c["PE-10"]) == {
         "F-101": D("2000.00"),
         "por facturar": D("14000.00"),
         "a favor": D("0.00"),
@@ -122,7 +116,7 @@ def test_3000_a_f201_que_sustituye_f201b_ligada_a_pe11_la_dejan_en_cero(c):
     f201b = c.otra_factura("201B", "3000.00", dia=6, sustituye=c["F-201"])
 
     assert f201b.pedido == c["PE-11"]  # se ligó sola
-    assert _saldos(c["PE-11"]) == {
+    assert saldos_de(c["PE-11"]) == {
         "F-201B": D("0.00"),
         "por facturar": D("5000.00"),
         "a favor": D("0.00"),
@@ -142,7 +136,7 @@ def test_con_f201b_aun_por_ligar_los_3000_de_f201_dejan_lo_por_facturar_de_pe11_
         D("8000.00"),
         D("5000.00"),
     )
-    assert _de(lectura) == {"por facturar": D("5000.00"), "a favor": D("0.00")}
+    assert saldos_en(lectura) == {"por facturar": D("5000.00"), "a favor": D("0.00")}
 
 
 def test_4000_a_f102_que_sustituye_f102b_van_primero_a_f101_y_f102b_no_hereda_el_pago(c):
@@ -151,7 +145,7 @@ def test_4000_a_f102_que_sustituye_f102b_van_primero_a_f101_y_f102b_no_hereda_el
     f102b = c.otra_factura("102B", "4000.00", dia=7, sustituye=c["F-102"])
 
     assert f102b.pedido == c["PE-10"]  # se ligó sola
-    assert _saldos(c["PE-10"]) == {
+    assert saldos_de(c["PE-10"]) == {
         "F-101": D("2000.00"),
         "F-102B": D("4000.00"),
         "por facturar": D("10000.00"),
@@ -175,7 +169,7 @@ def test_4000_a_f102_que_tomas_desliga_no_cuentan_en_ningun_pedido(c):
     facturas.desligar(c.tomas, c["F-102"], c["PE-10"])
 
     assert _pagado(c["PE-10"]) == D("0.00")
-    assert _saldos(c["PE-10"]) == {
+    assert saldos_de(c["PE-10"]) == {
         "F-101": D("6000.00"),
         "por facturar": D("14000.00"),
         "a favor": D("0.00"),
@@ -190,7 +184,7 @@ def test_f102_desligada_y_ligada_a_pe11_lleva_sus_4000_a_pe11(c):
     facturas.ligar(c.tomas, c["F-102"], c["PE-11"])
 
     assert _pagado(c["PE-11"]) == D("4000.00")
-    assert _saldos(c["PE-11"]) == {
+    assert saldos_de(c["PE-11"]) == {
         "F-201": D("3000.00"),
         "F-102": D("0.00"),
         "por facturar": D("940.00"),
@@ -201,7 +195,7 @@ def test_f102_desligada_y_ligada_a_pe11_lleva_sus_4000_a_pe11(c):
 
 def test_f102_vuelta_a_ligar_a_pe10_queda_como_antes_de_desligarla(c):
     transferencia(c.rosa, (c["F-102"], "4000.00"), fecha=DIA)
-    antes = _saldos(c["PE-10"])
+    antes = saldos_de(c["PE-10"])
     facturas.desligar(c.tomas, c["F-102"], c["PE-10"])
     facturas.ligar(c.tomas, c["F-102"], c["PE-11"])
     facturas.desligar(c.tomas, c["F-102"], c["PE-11"])
@@ -209,7 +203,7 @@ def test_f102_vuelta_a_ligar_a_pe10_queda_como_antes_de_desligarla(c):
     facturas.ligar(c.tomas, c["F-102"], c["PE-10"])
 
     assert (
-        _saldos(c["PE-10"])
+        saldos_de(c["PE-10"])
         == antes
         == {
             "F-101": D("6000.00"),
@@ -235,31 +229,18 @@ def test_4000_a_f102_del_10_dic_cuentan_desde_el_cierre_de_ese_dia(c, dia, debe)
 
     al_cierre = por_pagar.de_varios([pe10], al=datetime.date(2026, 12, dia))[pe10.pk]
 
-    saldos = _de(al_cierre)
+    saldos = saldos_en(al_cierre)
     assert (saldos["F-102"], saldos["F-101"]) == (debe, D("6000.00"))
 
 
 # El pendiente «Lo por pagar» decide igual que la lectura.
 
 
-def _deben(c) -> tuple[dict[str, D], set[str], dict[str, D]]:
-    """De los pedidos de Encinal: lo por pagar de cada uno en su lectura, los que la base cuenta
-    como deudores (`con_saldo`) y lo por pagar de los que deben (`de_los_que_deben`)."""
-    pedidos = Pedido.objects.filter(empresa=c.encinal)
-    lecturas = {p.folio: por_pagar.de(p).por_pagar for p in pedidos}
-    con_saldo = {p.folio for p in por_pagar.con_saldo(pedidos)}
-    de_los_que_deben = {
-        lectura.pedido.folio: lectura.por_pagar
-        for lectura in por_pagar.de_los_que_deben(pedidos).values()
-    }
-    return lecturas, con_saldo, de_los_que_deben
-
-
 def test_pe15_con_3000_a_f501_y_el_egreso_de_200_no_debe(c):
     transferencia(c.rosa, (c["F-501"], "3000.00"), fecha=DIA)
     c.egreso(88, "200.00", c["F-501"], dia=DESPUES)
 
-    lecturas, con_saldo, de_los_que_deben = _deben(c)
+    lecturas, con_saldo, de_los_que_deben = deben(c)
 
     assert lecturas["PE-15"] == D("0.00")
     assert "PE-15" not in con_saldo
@@ -272,10 +253,36 @@ def test_pe15_con_3000_a_f501_y_el_egreso_de_200_no_debe(c):
 def test_pe15_con_2800_a_f501_y_sin_egreso_debe_200(c):
     transferencia(c.rosa, (c["F-501"], "2800.00"), fecha=DIA)
 
-    lecturas, con_saldo, de_los_que_deben = _deben(c)
+    lecturas, con_saldo, de_los_que_deben = deben(c)
 
     assert lecturas["PE-15"] == de_los_que_deben["PE-15"] == D("200.00")
     assert "PE-15" in con_saldo
+
+
+def _que_el_sat_cancela(c) -> None:
+    en_el_sat(c["F-501"])
+
+
+def _que_sustituye_f501b(c) -> None:
+    c.otra_factura("501B", "3000.00", dia=6, sustituye=c["F-501"])
+
+
+@pytest.mark.parametrize("ya_no_cuenta", [_que_el_sat_cancela, _que_sustituye_f501b])
+@pytest.mark.parametrize(
+    ("monto", "debe"), [("3000.00", D("0.00")), ("2999.99", D("0.01"))], ids=["todo", "casi"]
+)
+def test_lo_pagado_a_f501_cuenta_en_pe15_aunque_f501_ya_no_cuente(c, ya_no_cuenta, monto, debe):
+    """El pago de una cancelada o sustituida sigue en lo pagado de su pedido: con los $3,000.00
+    PE-15 no debe; con un centavo menos, debe ese centavo. Lo mismo la lectura y la base."""
+    transferencia(c.rosa, (c["F-501"], monto), fecha=DIA)
+    ya_no_cuenta(c)
+
+    lecturas, con_saldo, de_los_que_deben = deben(c)
+
+    assert lecturas["PE-15"] == debe
+    assert de_los_que_deben.get("PE-15", D("0.00")) == debe
+    assert con_saldo - {"PE-15"} == {"PE-10", "PE-11", "PE-12", "PE-13"}  # control
+    assert ("PE-15" in con_saldo) == ("PE-15" in de_los_que_deben) == (debe > 0)
 
 
 # La lectura de varios pedidos da lo mismo que la de uno, en un número fijo de consultas.
@@ -311,9 +318,9 @@ def test_con_1_pedido_y_con_5_con_pagos_que_nombran_facturas_hace_las_mismas_con
 
     assert con_cinco == con_uno
     # Control: sí leyó, y cada pago fue a su factura.
-    assert _de(de_uno[c["PE-10"].pk]) == _de(de_cinco[c["PE-10"].pk])
+    assert saldos_en(de_uno[c["PE-10"].pk]) == saldos_en(de_cinco[c["PE-10"].pk])
     assert {
-        lectura.pedido.folio: _de(lectura)
+        lectura.pedido.folio: saldos_en(lectura)
         for lectura in de_cinco.values()
         if lectura.pedido.folio != "PE-10"
     } == {
@@ -337,9 +344,10 @@ def test_la_lectura_de_varios_y_la_cuenta_en_la_base_dan_lo_mismo_que_la_de_cada
     pedidos = Pedido.objects.filter(empresa=c.encinal)
 
     de_varios = {
-        lectura.pedido.folio: _de(lectura) for lectura in por_pagar.de_varios(pedidos).values()
+        lectura.pedido.folio: saldos_en(lectura)
+        for lectura in por_pagar.de_varios(pedidos).values()
     }
-    de_cada_uno = {p.folio: _saldos(p) for p in pedidos}
+    de_cada_uno = {p.folio: saldos_de(p) for p in pedidos}
 
     assert de_varios == de_cada_uno
     assert de_cada_uno == {
