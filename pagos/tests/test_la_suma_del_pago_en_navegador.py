@@ -164,10 +164,10 @@ def test_marcar_dos_facturas_no_propone_mas_que_el_tope_de_su_pedido(
 
 
 def test_lo_marcado_de_un_pedido_no_baja_lo_que_se_propone_del_otro(navegador, archivos_en_memoria):
-    """Con facturado de más por autorizar en dos pedidos, cada uno se mide aparte (ADR 0029). De PE-10
-    ($20,000.00), F-103 ($12,000.00) ya se pagó: de F-101 ($6,000.00) y F-102 ($4,000.00) hoy se
-    pueden pagar $7,940.00. De PE-11 ($8,000.00), F-204 ($4,500.00) ya se pagó: de F-201 ($3,000.00)
-    y F-203 ($2,000.00), $3,500.00."""
+    """Con facturado de más por autorizar en dos pedidos, cada uno se mide aparte (ADR 0029). De
+    PE-10 ($20,000.00), F-103 ($12,000.00) ya se pagó: de F-101 ($6,000.00) y F-102 ($4,000.00) hoy
+    se pueden pagar $7,940.00. De PE-11 ($8,000.00), F-204 ($4,500.00) ya se pagó: de F-201
+    ($3,000.00) y F-203 ($2,000.00), $3,500.00."""
     c = DatosComunes(archivos_en_memoria)
     f103 = c.otra_factura("103", "12000.00", dia=10, ligada_a="PE-10")
     c.otra_factura("203", "2000.00", dia=4, ligada_a="PE-11")
