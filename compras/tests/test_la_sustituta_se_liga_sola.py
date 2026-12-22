@@ -197,6 +197,31 @@ def test_el_egreso_que_seguiria_restando_no_le_quita_valor_a_lo_que_sustituye(
     assert _facturado(c) == D("2900.00")
 
 
+def test_la_que_sustituye_a_una_ligada_y_a_una_por_ligar_se_liga_sola_y_esa_ya_no_se_liga(
+    c, sat_en_memoria, archivos_en_memoria
+):
+    """Basta con que las que sustituye y están ligadas sean de un mismo pedido (ADR 0035): A-5,
+    por ligar, no le impide ligarse sola, y ya no se liga."""
+    a5 = _por_ligar(c, "A-5", "1160.00")
+    cod7 = c.pedidos["COD-7"]
+    assert facturas.candidatas(c.renata, cod7) == [a5]  # control: hoy se le liga
+
+    resultado = _subir(c, 44, "1724.14", "275.86", "A-1", "A-5")  # $2,000.00
+
+    assert resultado.motivo == "Se ligó sola al pedido COD-7: sustituye a A-1."
+    assert _se_ligo_al(resultado.comprobante) == "COD-7"
+    assert _facturado(c) == D("2000.00")
+    assert facturas.candidatas(c.renata, cod7) == []
+    with pytest.raises(facturas.FacturaRechazada) as rechazo:
+        facturas.ligar(c.renata, _de_nuevo(a5), cod7)
+    sustituta = resultado.comprobante.folio_mostrado
+    assert str(rechazo.value) == (
+        f"La factura A-5 está sustituida por {sustituta}: ya no se liga. Liga {sustituta} en su "
+        "lugar."
+    )
+    assert _de_nuevo(a5).situacion == SituacionDeLaFactura.POR_LIGAR
+
+
 # No se liga sola: su razón.
 
 

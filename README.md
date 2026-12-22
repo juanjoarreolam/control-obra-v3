@@ -733,9 +733,10 @@ los cinco textos de la respuesta tal como llegan y cuándo llegaron. Espera a lo
 (`facturas.SEGUNDOS_POR_CONSULTA` y `SEGUNDOS_PARA_CONSULTAR`): lo
 que no alcanza, o si el SAT no responde, queda «sin consultar» y cuenta como vigente, para que una
 caída del SAT no frene los pagos. Cada envío del script con archivos, en la misma consulta, vuelve a
-preguntar por lo guardado que sigue sin consultar (el primero que se subió, primero) y luego por lo
-que el SAT no encontró (el que se consultó hace más, primero), hasta completar los 20 de una subida;
-la subida a mano, la pregunta del script y «Revisar la instalación» no lo hacen. «Revisar
+preguntar por lo guardado que sigue sin consultar (el primero que se subió, primero) y por lo que
+el SAT no encontró (el que se consultó hace más, primero), hasta completar los 20 de una subida: de
+los lugares que deja lo que sube, hasta 5 son para lo no encontrado, y los que no use van a lo sin
+consultar (y al revés, si lo sin consultar no los llena); la subida a mano, la pregunta del script y «Revisar la instalación» no lo hacen. «Revisar
 estatus» lo pregunta al momento desde el detalle de la bandeja (quien la abre) y desde el cuadre
 del pedido y de sus pagos (quien lo ve), para sus facturas y egresos. A lo más dos consultas esperan
 al SAT a la vez (`cfdi.estatus.LUGARES`, ADR 0035): la siguiente dice «El SAT está ocupado,
@@ -825,11 +826,14 @@ estatus si no es vigente y, si está por ligar, los pedidos que se le proponen.
 - La que sustituye (04) a una ligada **se liga sola** al subirse (ADR 0035) solo si el SAT la
   reporta «Vigente», es del mismo emisor y de la misma empresa que lo que sustituye, está en pesos,
   no vale más que eso (sin lo que restan los egresos que con ella dejarían de restar, y con un peso
-  de tolerancia), lo que sustituye está todo en un mismo pedido y ninguna otra ligada lo sustituye
-  ya, y a mano se ligaría. Si no, queda por ligar y su detalle
+  de tolerancia), lo que sustituye y está ligado está todo en un mismo pedido y ninguna otra ligada
+  lo sustituye ya, a mano se ligaría, y con ella el pedido no tendría facturado de más esperando
+  autorización. Si no, queda por ligar y su detalle
   dice por qué («No se ligó sola: …»); la subida a mano lo dice igual, y el script recibe solo que
-  no se ligó sola. Mientras siga por ligar, la sustituida cuenta; ligada a mano, la sustituye, y la
-  barra lo dice antes («A-1 deja de contar: la sustituye S-1»). Lo que dice sustituir una factura
+  no se ligó sola. La que ya cumple todo y sigue por ligar (pasó a «Vigente» con «Revisar estatus»
+  a mano, que no liga) dice «Sustituye a A-1, ligada al pedido COD-7: se liga a mano.». Mientras
+  siga por ligar, la sustituida cuenta; ligada a mano, la sustituye, y la barra lo dice antes
+  («A-1 deja de contar: la sustituye S-1»). Lo que dice sustituir una factura
   de otro emisor o de otra empresa no se toma en cuenta.
 - Los egresos y complementos de pago dicen su importe (el egreso, con IVA y, si es otro, también
   su total), qué facturas relacionan, si el egreso resta de un pedido y su estatus si no es

@@ -29,7 +29,9 @@ es el tope de un pago y lo que se propone. Lo programado no se toca y lo pagado 
 **Autorizar** lo hace quien tiene «Autorizar pedidos sobre el umbral de la obra» en la obra, salvo
 quien creó el pedido y quien ligó cualquiera de sus facturas ligadas, cuente o no (no solo las que
 esperan: una factura de fecha anterior deja marcada a otra, y la que sustituye a una ligada se liga
-sola, a nombre de quien la subió, en lugar de la que alguien ligó); dirección siempre puede. Guarda
+sola, a nombre de quien la subió, en lugar de la que alguien ligó, aunque solo si con ella nada
+esperaría: `compras.facturas`); dirección siempre puede. Cuando ligar deja algo en espera, se les
+avisa a quienes lo autorizan (`quienes_autorizan`), no a todos los que tienen el permiso. Guarda
 en cada factura que cuenta su parte de más completa de ese momento, quién y cuándo: si después baja
 lo pedido o llega otra factura, lo nuevo vuelve a esperar. Desligar la factura (también al cancelar
 su pedido) lo borra, y una sustituta no lo hereda. No hay rechazo ni motivo: lo no autorizado no se
