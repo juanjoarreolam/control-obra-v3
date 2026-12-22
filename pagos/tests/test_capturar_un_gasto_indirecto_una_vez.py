@@ -66,11 +66,18 @@ def test_con_la_misma_marca_la_segunda_dice_que_ese_formulario_ya_se_envio(c):
     assert _rentas(c) == [D("1200.00"), D("1200.00")]
 
 
-def test_la_marca_ya_usada_por_los_pagos_de_un_pedido_caduco(time_machine):
+def test_la_marca_ya_usada_por_registrar_pago_caduco(time_machine):
     c = Gastos(time_machine, con_gastos=False, con_el_pedido=True)
     token = uuid.uuid4()
-    de_compras.registrar(
-        c.c1, c.ca1, fecha=dia(10, 20), monto=D("100.00"), referencia="SPEI 2", token=token
+    de_compras.registrar_transferencia(
+        c.c1,
+        c.ca1.empresa,
+        c.ca1.proveedor,
+        fecha=dia(10, 20),
+        referencia="SPEI 2",
+        monto=D("100.00"),
+        renglones=[(c.ca1, D("100.00"))],
+        token=token,
     )
 
     with pytest.raises(doble_envio.Caduco):

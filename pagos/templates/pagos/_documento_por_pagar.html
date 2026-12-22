@@ -1,0 +1,12 @@
+{% load de_la_pantalla %}{% comment %}El renglón de un documento en las dos tablas de «Registrar pago»: una factura con saldo o, sin factura, lo por facturar de un pedido. Lleva su casilla, lo suyo, su saldo (solo con `con_montos`; vacío si quien mira no ve costos en su obra) y el campo de su monto con su error. Las marcas `data-documento` y `data-propuesto` (lo que se le propone al marcarlo) las lee static/js/suma-del-pago.js. Recibe `documento` (`pagos.registrar_pago.Documento`), `casilla`, `monto` y `con_montos`.{% endcomment %}
+<tr data-documento="{{ documento.clave }}"{% if documento.por_proponer is not None %} data-propuesto="{{ documento.por_proponer }}"{% endif %}>
+  <td class="captura__que"><label>{{ casilla.tag }} <strong {% if documento.factura %}data-folio{% else %}data-pedido{% endif %}>{{ documento.folio }}</strong></label></td>
+  {% if documento.factura %}
+    <td data-etiqueta="Fecha" data-fecha>{{ documento.fecha|date:"j M Y" }}</td>
+    <td data-etiqueta="Vence" data-vence>{{ documento.vence|date:"j M Y" }}</td>
+    <td data-etiqueta="Pedido" data-pedido>{{ documento.pedido.folio }}</td>
+  {% endif %}
+  <td data-etiqueta="Obra" data-obra>{{ documento.obra.nombre }}</td>
+  {% if con_montos %}<td class="numero celda--monto" data-etiqueta="{% if documento.factura %}Saldo con IVA{% else %}Por facturar con IVA{% endif %}" data-saldo>{% if documento.saldo is not None %}{{ documento.saldo|pesos }}{% endif %}</td>{% endif %}
+  <td class="celda--captura" data-etiqueta="Monto"><label class="solo-lector" for="{{ monto.id_for_label }}">{{ monto.label }}</label>{{ monto }}{{ monto.errors }}</td>
+</tr>

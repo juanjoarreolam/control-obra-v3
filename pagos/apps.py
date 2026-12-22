@@ -13,6 +13,13 @@ class PagosConfig(AppConfig):
 
         LIGA_A_PAGOS["Pagos"] = acceso.liga
 
+        # Ni «Registrar pago»: la página de pagos de un pedido, ya de consulta, le pide su enlace
+        # con los documentos del pedido marcados.
+        from compras.pagos import REGISTRAR_PAGO_EN
+        from pagos import registrar_pago
+
+        REGISTRAR_PAGO_EN["Registrar pago"] = registrar_pago.direccion
+
         # Tampoco conoce la bolsa de indirectos: después de cada recepción, Pagos revisa si lo
         # recibido de sus artículos la dejó rebasada, y avisa.
         from compras.recepciones import TRAS_RECIBIR

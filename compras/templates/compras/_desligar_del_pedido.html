@@ -1,4 +1,4 @@
-{% load de_la_pantalla %}{% comment %}El Desligar de una ligada en el lado derecho de «Pedidos por facturar», solo a quien liga en la obra del pedido: el aviso de lo que movería (`facturas.AlDesligar`), con lo pagado al momento en que se pintó (`ahora`, en la hora de la app), y el botón que lo confirma. El formulario manda el pk del pedido elegido y el filtro por proveedor (`proveedor`), para volver a la pestaña con ellos. Recibe `f`, `aviso`, `pedido`, `ahora` y `proveedor`.{% endcomment %}
+{% load de_la_pantalla %}{% comment %}El Desligar de una ligada en el lado derecho de «Pedidos por facturar», solo a quien liga en la obra del pedido: el aviso de lo que movería (`facturas.AlDesligar`; lo pagado que nombra a la factura se va con ella, `se_va`, o se queda en el pedido si ella ya no cuenta, `se_queda`), con lo pagado al momento en que se pintó (`ahora`, en la hora de la app), y el botón que lo confirma. El formulario manda el pk del pedido elegido y el filtro por proveedor (`proveedor`), para volver a la pestaña con ellos. Recibe `f`, `aviso`, `pedido`, `ahora` y `proveedor`.{% endcomment %}
 <details class="accion" data-desligar="{{ f.pk }}">
   <summary class="boton boton--secundario">Desligar</summary>
   <div class="formulario" data-aviso-de-desligar>
@@ -6,6 +6,8 @@
     <ul>
       {% if aviso.fechas %}<li data-fechas>Se borra{{ aviso.fechas|pluralize:"n" }} {{ aviso.las_fechas }}, que contabilidad le puso en Pagos.</li>{% endif %}
       {% for e in aviso.dejan_de_restar %}<li data-deja-de-restar="{{ e.egreso.pk }}">{{ e.egreso.folio_mostrado }} de {{ e.importe|pesos }} deja de restar.</li>{% endfor %}
+      {% if aviso.se_va %}<li data-se-va>Lo pagado que nombra a {{ f.folio_mostrado }}, {{ aviso.se_va|pesos }}, se va con ella: mientras esté por ligar, no cuenta en ninguna obra.</li>{% endif %}
+      {% if aviso.se_queda %}<li data-se-queda>Lo pagado que nombra a {{ f.folio_mostrado }}, {{ aviso.se_queda|pesos }}, se queda en el {{ pedido }}: {{ f.folio_mostrado }} ya no se liga.</li>{% endif %}
       {% for d in aviso.pagado %}<li data-documento="{{ d.clave }}">{{ d.nombre }}: {{ d.como_queda }}{% if d.como_esta %} (hoy, {{ d.como_esta }}){% endif %}.</li>{% endfor %}
       <li data-a-favor>Saldo a favor: {{ aviso.a_favor|pesos }}.</li>
     </ul>

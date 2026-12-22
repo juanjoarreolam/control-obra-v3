@@ -5,6 +5,8 @@
               # ve costos, porque todo ahí son montos
     REGISTRA  # en qué obras registra pagos el usuario: la liga de cada renglón a registrar su
               # pago y a mover sus fechas
+    REGISTRAR_PAGO  # «Registrar pago» (`pagos.registrar_pago`): la abre quien registra pagos en
+                    # alguna obra, vea costos o no, y lista lo de las obras donde los registra
     FECHAS    # las fechas de un documento de lo por pagar: la abre quien abre Pagos en su obra,
               # y las mueve quien registra pagos ahí
     GASTOS_INDIRECTOS  # los gastos indirectos (`pagos.gastos_indirectos`): los ve quien abre
@@ -27,6 +29,7 @@ from obras.familias import Con, Familia
 
 PAGOS = Familia("Pagos", abre=de_compras.PAGOS.quien_abre & Con(Accion.VER_COSTOS))
 REGISTRA = de_compras.PAGOS.quien_edita
+REGISTRAR_PAGO = Familia("Registrar pago", abre=REGISTRA, edita=REGISTRA)
 FECHAS = Familia("Fechas de lo por pagar", abre=PAGOS.quien_abre, edita=REGISTRA)
 GASTOS_INDIRECTOS = Familia(
     "Gastos indirectos", abre=PAGOS.quien_abre, edita=PAGOS.quien_abre & REGISTRA

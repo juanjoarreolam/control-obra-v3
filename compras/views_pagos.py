@@ -3,28 +3,23 @@ con su cuadre.
 
 «Cuadre de los pedidos» la abre quien ve el cuadre (`compras.acceso.CUADRE`): abre los pedidos o
 sus pagos y ve costos. Lo por pagar de todas las obras ya no está aquí: está en Pagos, de General
-(spec #35). Los pagos de un pedido los abre y los registra `compras.acceso.PAGOS`; sus montos
-solo llegan a la plantilla de quien puede `VER_COSTOS`, el cuadre también, y la miga a Pagos, a
-quien lo abre en la obra (`pagos.liga_a_pagos`). «Revisar estatus», en el cuadre del pedido y en
-el de sus pagos, lo pulsa quien ve ese cuadre.
-
-El registro de un pago lleva el token del registro común de formularios ya enviados
-(`cuentas.doble_envio`, ADR 0032): su segundo envío no registra otro pago y vuelve a los pagos
-del pedido con el mensaje (`pagos.OTRO_PAGO`), sin validar nada más.
+(spec #35). Los pagos de un pedido los abre `compras.acceso.PAGOS` y son de consulta (spec #172,
+ticket #178): un pago se registra en «Registrar pago», de General › Pagos, al que la página
+enlaza solo a quien registra pagos en la obra (`pagos.para_registrar`). Sus montos solo llegan a
+la plantilla de quien puede `VER_COSTOS`, el cuadre también, y la miga a Pagos, a quien lo abre en
+la obra (`pagos.liga_a_pagos`). «Revisar estatus», en el cuadre del pedido y en el de sus pagos,
+lo pulsa quien ve ese cuadre.
 """
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect, render
-from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
-from compras import cuadre, facturas, pagos
+from compras import cuadre, facturas, pagos, por_pagar
 from compras.acceso import CUADRE, LIGAN_FACTURAS, PAGOS, PEDIDOS, VEN_EL_CUADRE
-from compras.forms_pagos import FormularioDePago
 from compras.models import Pedido
 from compras.views_facturas import en_la_pestana
-from cuentas import doble_envio
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
 from obras.models import Obra
@@ -63,58 +58,29 @@ def cuadre_de_los_pedidos(request, obra_pk):
     return render(request, "compras/cuadre_de_los_pedidos.html", contexto)
 
 
+@require_GET
 def pagos_del_pedido(request, pk):
-    """Lo pagado y el saldo por pagar del pedido, y el registro de un pago nuevo, que propone su
-    por pagar (`pagos.monto_propuesto`) a quien ve costos.
-
-    Al llegar un envío, después del permiso y antes que nada más (el estado del pedido, el
-    formulario, su saldo por pagar), pregunta si su formulario ya se envió; si sí, lo dice y
-    vuelve a los pagos del pedido. Antes de mostrar un rechazo, o de salir sin registrar, vuelve a
-    preguntar: el primer envío pudo terminar mientras tanto, y un rechazo nunca le gana al
-    mensaje."""
+    """Lo pagado del pedido y su saldo por pagar, de consulta: sus pagos sin factura y los
+    renglones que nombran a sus facturas (`pagos.de`), cada uno con su factura, su fecha, su
+    referencia y, a quien ve costos, su monto. Ya no registra: un envío da 405. A quien registra
+    pagos en la obra, el enlace a «Registrar pago» con los documentos del pedido con saldo
+    marcados (`pagos.para_registrar`), vea costos o no."""
     elegido = get_object_or_404(
         Pedido.objects.select_related("obra", "proveedor", "empresa"), pk=pk
     )
     obra = elegido.obra
-    envia = request.method == "POST"
-    registra = PAGOS.exigir(request.user, obra, envia=envia)
-    enviado = _preguntar(request, elegido) if envia else None
-    if isinstance(enviado, doble_envio.YaSeEnvio):
-        return _ya_se_habia_enviado(request, elegido)
+    registra = PAGOS.exigir(request.user, obra)
     ve_costos = puede(request.user, Accion.VER_COSTOS, obra)
     cuenta = pagos.cuenta_del(elegido) if ve_costos else None
-    form = None
-    if registra and pagos.admite_pagos(elegido):
-        propuesto = pagos.monto_propuesto(cuenta.saldo, ve_costos=True) if cuenta else None
-        form = FormularioDePago(
-            request.POST or None, initial={"fecha": timezone.localdate(), "monto": propuesto}
-        )
-    if envia and form is not None:
-        if isinstance(enviado, doble_envio.Caduco):
-            # El token es de otro formulario: no se registra nada.
-            form.add_error(None, str(enviado))
-        elif form.is_valid():
-            try:
-                pagos.registrar(request.user, elegido, **form.cleaned_data)
-            except doble_envio.YaSeEnvio:
-                return _ya_se_habia_enviado(request, elegido)
-            except (doble_envio.Caduco, pagos.PagoRechazado) as error:
-                form.add_error(None, str(error))
-            else:
-                messages.success(request, "Pago registrado.")
-                return redirect("compras:pagos_del_pedido", pk=elegido.pk)
-    if envia:
-        # No registró: antes del rechazo, o de salir, otra vez la pregunta.
-        if isinstance(_preguntar(request, elegido), doble_envio.YaSeEnvio):
-            return _ya_se_habia_enviado(request, elegido)
-        if form is None:
-            messages.error(request, f"El {elegido} no se puede pagar.")
-            return redirect("compras:pagos_del_pedido", pk=elegido.pk)
+    para_registrar = None
+    if registra:
+        lectura = cuenta.lo_por_pagar if cuenta else por_pagar.de(elegido)
+        para_registrar = pagos.para_registrar(lectura)
     registrados = pagos.de(elegido)
     contexto = {
         "pedido": elegido,
         "obra": obra,
-        "form": form,
+        "para_registrar": para_registrar,
         "pagos": [{"pago": p, "monto": p.monto if ve_costos else None} for p in registrados],
         # Los montos ni siquiera llegan a la plantilla de quien no debe verlos.
         "cuenta": cuenta,
@@ -123,18 +89,6 @@ def pagos_del_pedido(request, pk):
         **bloque_del_cuadre(request.user, elegido, ve_costos),
     }
     return render(request, "compras/pagos_del_pedido.html", contexto)
-
-
-def _preguntar(request, pedido: Pedido):
-    """Lo que el registro común contesta del token que llegó en el envío a los pagos de `pedido`
-    (`doble_envio.preguntar`)."""
-    return doble_envio.preguntar(request.POST.get("token"), pagos.formulario(pedido))
-
-
-def _ya_se_habia_enviado(request, pedido: Pedido):
-    """El segundo envío del formulario: el mensaje, informativo, y los pagos del pedido."""
-    doble_envio.informar(request, pagos.OTRO_PAGO)
-    return redirect("compras:pagos_del_pedido", pk=pedido.pk)
 
 
 def bloque_del_cuadre(quien, pedido: Pedido, ve_costos: bool) -> dict:

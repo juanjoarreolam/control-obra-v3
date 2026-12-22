@@ -614,7 +614,7 @@ MENU_GENERAL = (
         "Pagos",
         "pagos:lo_por_pagar",
         de_pagos.PAGOS.abre_en_alguna,
-        tambien=("compras:pagos_del_pedido",),
+        tambien=("compras:pagos_del_pedido", "pagos:registrar_pago"),
     ),
     LigaGeneral(
         "Por pagar a contratistas",

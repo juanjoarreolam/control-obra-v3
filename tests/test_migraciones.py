@@ -1,5 +1,6 @@
 """`tests.migraciones.como_antes` deja la base como la encontró: también las migraciones de otras
-apps que la ida deshizo por depender de lo que la migración de `antes` quita."""
+apps que la ida deshizo por depender de lo que la migración de `antes` quita, y las ya deshechas
+cuando una se niega a revertirse a medio camino."""
 
 import pytest
 from django.db import connection
@@ -25,3 +26,20 @@ def test_al_salir_vuelven_tambien_las_migraciones_de_otras_apps_que_la_ida_deshi
     assert DE_OTRA_APP in _aplicadas()
     ejecutor = MigrationExecutor(connection)
     assert ejecutor.migration_plan(ejecutor.loader.graph.leaf_nodes()) == []
+
+
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
+def test_si_una_migracion_se_niega_a_medio_camino_vuelven_las_que_ya_se_deshicieron(monkeypatch):
+    deshacer = MigrationExecutor.unapply_migration
+
+    def _se_niega_la_de_cobro(self, state, migration, fake=False):
+        if migration.app_label == ANTES[0]:
+            assert DE_OTRA_APP not in _aplicadas()  # control: esa ya se deshizo
+            raise RuntimeError("no se revierte")
+        return deshacer(self, state, migration, fake=fake)
+
+    monkeypatch.setattr(MigrationExecutor, "unapply_migration", _se_niega_la_de_cobro)
+    with pytest.raises(RuntimeError, match="no se revierte"), como_antes(ANTES):
+        pytest.fail("la migración de cobro se revirtió")
+
+    assert DE_OTRA_APP in _aplicadas()
