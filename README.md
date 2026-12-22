@@ -906,9 +906,10 @@ escrito (`almacen.salidas`).
   lo que queda de una salida regresa lo que salió menos lo ya devuelto. «Fuera de explosión» se
   decide con lo que de verdad sale. Si con ella lo cargado a la partida
   rebasa su explosión (o el insumo no está en ella), se registra igual y queda marcada
-  **«fuera de explosión»**. El resto de convertir no cuenta, ni el de esa salida ni el de las que ya
-  salieron a la partida en otra unidad: con 10 M2 en la explosión, 60 de esas PZA no la rebasan, ni
-  30 y luego 5 M2. La explosión es la del saldo por requisitar: lo de una partida que
+  **«fuera de explosión»**. La rebasa solo si se pasa por más de 0.00005 en la unidad de Opus
+  (el mismo tope del resto), venga de donde venga: con 10 M2 en la explosión, 60 de esas PZA no
+  la rebasan, ni 30, de una salida o directo al frente, y luego 5 M2; un insumo que no está en
+  ella se marca siempre. La explosión es la del saldo por requisitar: lo de una partida que
   una versión dejó dentro de otra cuenta en la de adentro, y es la que muestra la captura. Una
   partida retirada del presupuesto vigente no admite salidas.
 - **Devolución al almacén**: desde el detalle de la salida, lo que sobró en el frente regresa

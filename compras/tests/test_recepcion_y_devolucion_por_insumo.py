@@ -15,7 +15,7 @@ from decimal import Decimal as D
 import pytest
 from django.urls import reverse
 
-from almacen import libro
+from almacen import libro, unidades
 from compras import devoluciones, proveedores
 from compras.models import RenglonDeRequisicion
 from compras.tests.utiles import (
@@ -228,6 +228,28 @@ def test_lo_devuelto_en_dos_kilos_de_distinto_factor_no_se_suma(
     client.force_login(almacenista)
 
     assert _lo_devuelto(client, recepcion) == ["Cemento gris · 100 kilo, Cemento gris · 150 kilo"]
+
+
+def test_lo_devuelto_en_dos_unidades_de_igual_factor_y_distinto_nombre_no_se_suma(
+    client, g, almacenista, archivos_en_memoria
+):
+    """La misma unidad es nombre y factor: el kilo de E2 y el litro de E3 valen 0.02 bulto."""
+    cemex = proveedores.obtener_o_dar_de_alta(g.compras, "Cemex")
+    litro = unidades.definir(g.compras, g.insumo("MAT-CEM"), "litro", D("0.02"))
+    de_igual_factor = {"factor": D("0.02"), "precio": D("4")}
+    propuesta = propuesta_del_caso_base(g, cemex, solo_cemento=True)
+    propuesta = _con_el_de(
+        g, 2, propuesta, **de_igual_factor, unidad_de_compra=kilo_del_cemento(g), cantidad=D("300")
+    )
+    propuesta = _con_el_de(
+        g, 3, propuesta, **de_igual_factor, unidad_de_compra=litro, cantidad=D("250")
+    )
+    recepcion = _devuelto_por_lote(
+        g, cemex, almacenista, archivos_en_memoria, propuesta, {2: "100", 3: "150"}
+    )
+    client.force_login(almacenista)
+
+    assert _lo_devuelto(client, recepcion) == ["Cemento gris · 100 kilo, Cemento gris · 150 litro"]
 
 
 def test_lo_devuelto_lleva_separador_de_miles(client, g, almacenista, archivos_en_memoria):
