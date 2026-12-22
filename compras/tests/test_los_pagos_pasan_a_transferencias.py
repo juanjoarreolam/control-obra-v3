@@ -1,6 +1,7 @@
 """La migración de los pagos de antes (spec #172, ticket #173: `0041`): cada pago pasa a una
 transferencia de la empresa de su pedido a su proveedor, con un solo renglón sin factura de ese
-pedido, y da las mismas cifras; revertirla deja los pagos como estaban.
+pedido, y da las mismas cifras; revertirla deja los pagos como estaban, los que nombran una factura
+en el pedido al que está ligada, y se detiene si alguna no está ligada a ninguno.
 
 La prueba regresa la base a `0039`, guarda los pagos con el modelo de entonces y migra otra vez
 hasta hoy (`tests.migraciones.como_antes`). Con los datos comunes de la spec
@@ -14,10 +15,10 @@ from decimal import Decimal as D
 
 import pytest
 
-from compras import pagos, por_pagar
+from compras import facturas, pagos, por_pagar
 from compras.models import RenglonDeTransferencia, Transferencia
 from tests.migraciones import como_antes
-from tests.pagos_por_factura import DatosComunes
+from tests.pagos_por_factura import DatosComunes, transferencia
 
 ANTES = ("compras", "0039_vigencia_de_la_cotizacion_en_el_renglon_de_pedido")
 
@@ -149,3 +150,58 @@ def test_revertir_la_migracion_deja_los_dos_pagos_con_sus_mismos_datos(archivos_
             (c["PE-10"].pk, DIC_8, D("2500.00"), "TR-2", "", c.lupe.pk, REGISTRADO_TR2),
         ]
     )
+
+
+@transaccional
+def test_revertir_regresa_el_renglon_de_una_factura_al_pedido_de_su_liga(archivos_en_memoria):
+    c = DatosComunes(archivos_en_memoria)
+    # Una transferencia con facturas de dos pedidos, y un pago sin factura de otro.
+    de_dos = transferencia(
+        c.rosa,
+        (c["F-201"], "800.00"),
+        (c["F-101"], "1200.00"),
+        fecha=DIC_6,
+        referencia="SPEI-1",
+    )
+    de_pe12 = transferencia(c.lupe, (c["PE-12"], "500.00"), fecha=DIC_8, referencia="SPEI-2")
+
+    with como_antes(ANTES) as apps:
+        despues = [
+            (pedido, fecha, monto, referencia, quien, cuando)
+            for pedido, fecha, monto, referencia, _, quien, cuando in _pagos_de_antes(apps)
+        ]
+
+    rosa, lupe = c.rosa.pk, c.lupe.pk
+    assert despues == [
+        (c["PE-11"].pk, DIC_6, D("800.00"), "SPEI-1", rosa, de_dos.registrado_en),
+        (c["PE-10"].pk, DIC_6, D("1200.00"), "SPEI-1", rosa, de_dos.registrado_en),
+        (c["PE-12"].pk, DIC_8, D("500.00"), "SPEI-2", lupe, de_pe12.registrado_en),
+    ]
+
+
+@transaccional
+def test_revertir_se_detiene_sin_cambiar_nada_si_una_factura_pagada_no_esta_ligada(
+    archivos_en_memoria,
+):
+    c = DatosComunes(archivos_en_memoria)
+    f103 = c.otra_factura("103", "900.00", dia=4)  # por ligar
+    transferencia(c.rosa, (c["F-101"], "1200.00"), (f103, "900.00"), fecha=DIC_6)
+    renglones = list(RenglonDeTransferencia.objects.order_by("pk").values())
+    assert [(r["factura_id"], r["monto"]) for r in renglones] == [
+        (c["F-101"].pk, D("1200.00")),
+        (f103.pk, D("900.00")),
+    ]
+
+    with (
+        pytest.raises(RuntimeError, match=r"^1 renglones .* una factura sin ligar"),
+        como_antes(ANTES),
+    ):
+        pytest.fail("la migración se revirtió con una factura sin ligar")
+
+    assert list(RenglonDeTransferencia.objects.order_by("pk").values()) == renglones
+
+    # Control: ya ligada, como pide el mensaje, sí se revierte.
+    facturas.ligar(c.tomas, f103, c["PE-10"])
+    with como_antes(ANTES) as apps:
+        despues = [(pedido, monto) for pedido, _, monto, *_ in _pagos_de_antes(apps)]
+    assert despues == [(c["PE-10"].pk, D("1200.00")), (c["PE-10"].pk, D("900.00"))]
