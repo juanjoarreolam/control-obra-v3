@@ -1,7 +1,7 @@
 """Lo pagado del costo real de la obra cuenta cada renglón de una transferencia en la obra de su
 pedido (spec #172, ticket #180), como el reporte de pagos: el renglón sin factura, en la de su
 pedido; el que nombra una factura, en la del pedido al que la factura está ligada; el de una
-factura por ligar, en ninguna.
+factura por ligar que sí cuenta, en ninguna (`cuadre._a_su_pedido`).
 
 Con los datos comunes de la spec (`tests.pagos_por_factura`). La transferencia «TR-3», del 12 Dic
 2026, paga $13,000.00: F-101 $6,000.00 y F-102 $4,000.00 (de PE-10, Torre Arce) y F-201 $3,000.00

@@ -1,7 +1,7 @@
 """Lo pagado del reporte de pagos cuenta cada renglón de una transferencia en la obra de su pedido
 (spec #172, ticket #180): el renglón sin factura, en la de su pedido; el que nombra una factura, en
 la del pedido al que la factura está ligada. Una transferencia de dos obras se reparte entre ellas,
-y el renglón de una factura por ligar no cuenta en ninguna.
+y el renglón de una factura por ligar que sí cuenta no es de ninguna (`cuadre._a_su_pedido`).
 
 Con los datos comunes de la spec (`tests.pagos_por_factura`). La transferencia «TR-3», del sábado
 12 Dic 2026, paga $13,000.00: F-101 $6,000.00 y F-102 $4,000.00 (de PE-10, Torre Arce) y F-201
@@ -114,7 +114,7 @@ def test_con_solo_el_pago_que_nombra_f301_el_filtro_ofrece_a_roble_y_su_reporte_
     assert ENCINAL in [texto(o) for o in opciones]
 
 
-# ───── El renglón de una factura por ligar no cuenta en ninguna obra, y cuenta donde se liga ─────
+# ───── El pago de una por ligar que sí cuenta no es de ninguna obra, y cuenta donde se liga ─────
 
 
 def test_tomas_desliga_f102_y_sus_4_000_no_cuentan_en_ninguna_obra(c):
