@@ -23,7 +23,7 @@ from django.views.decorators.http import require_POST
 
 from avance import reglas, saldo_inicial
 from avance.acceso import SALDO_INICIAL
-from cuentas import enviados
+from cuentas import doble_envio, enviados
 from cuentas.fechas import fecha
 from obras.models import Obra
 from presupuesto import ficha_del_lote, vigente
@@ -142,10 +142,6 @@ def saldo_del_presupuesto(request, pk):
     return _captura(request, presupuesto, None)
 
 
-# «Copiar del lote anterior» armado a mano: la pantalla no lo ofrece si allá no hay nada guardado.
-NADA_QUE_COPIAR = "No hay nada guardado en el lote anterior: no se copió nada."
-
-
 def _captura(request, presupuesto: Presupuesto, lote: Lote | None):
     obra = presupuesto.obra
     edita = SALDO_INICIAL.exigir(request.user, obra, envia=request.method == "POST")
@@ -165,7 +161,9 @@ def _captura(request, presupuesto: Presupuesto, lote: Lote | None):
     if request.method == "POST":
         try:
             if request.POST.get("copiar") and lote and anterior is None:
-                raise saldo_inicial.SaldoRechazado(NADA_QUE_COPIAR)
+                # La pantalla de hoy no ofrece copiar (el primer lote, o el anterior sin nada
+                # guardado): lo que llegó no salió de ella.
+                raise saldo_inicial.SaldoRechazado(doble_envio.CADUCO)
             valores = _valores_enviados(request, presupuesto, lote, filas)
             saldo_inicial.guardar(presupuesto, lote, valores)
         except saldo_inicial.SaldoRechazado as rechazo:
