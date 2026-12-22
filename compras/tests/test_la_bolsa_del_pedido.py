@@ -3,8 +3,8 @@ facturas (lo que un renglón pagó por encima de lo que su factura cobra, por un
 después) y los renglones que nombran a una factura suya que ya no cuenta (cancelada o
 sustituida). Se aplica a lo que quede de las facturas, de la más antigua a la más nueva, después a
 lo por facturar, y lo que sobra queda a favor del pedido. El renglón que nombra una factura por
-ligar no es de ningún pedido; cuando la factura se liga, cuenta en ese pedido. Al cierre de un día
-cuentan las transferencias con fecha hasta ese día.
+ligar no es de ningún pedido mientras ella cuente (`cuadre._a_su_pedido`); cuando la factura se
+liga, cuenta en ese pedido. Al cierre de un día cuentan las transferencias con fecha hasta ese día.
 
 Los datos comunes y lo que dan están en `tests.pagos_por_factura`. Los renglones que nombran una
 factura se arman directo en la base, sin pasar por el registro del pago, que tiene sus pruebas en
@@ -153,7 +153,7 @@ def test_4000_a_f102_que_sustituye_f102b_van_primero_a_f101_y_f102b_no_hereda_el
     }
 
 
-# El pago de una factura por ligar no cuenta en ningún pedido y la sigue al ligarla.
+# El pago de una factura por ligar que sí cuenta no es de ningún pedido y la sigue al ligarla.
 
 
 def _pagado_de_encinal(c) -> dict[str, D]:

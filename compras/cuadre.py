@@ -34,7 +34,10 @@ que valen la pena.
                                                  # `sustituida`
     de_los_que_depende(pedido) -> [Comprobante]  # los comprobantes de los que dependen sus
                                                  # cifras, sin calcularlas (su «Revisar estatus
-                                                 # en el SAT»)
+                                                 # en el SAT»), con las que se le desligaron con
+                                                 # pagos
+    tiene_desligadas_con_pagos(pedido) -> bool   # con alguna de esas, tiene qué revisar en el
+                                                 # SAT aunque no tenga ligadas
     facturado(pedidos) -> {pedido_pk: Decimal}   # `Cuadre.facturado` de varios, en un número
                                                  # fijo de consultas (los pedidos propuestos de
                                                  # una factura)
@@ -551,29 +554,50 @@ def de_los_que_depende(pedido: Pedido) -> list[Comprobante]:
     emisión, con su empresa:
 
     - sus ligadas;
-    - las facturas guardadas que sustituyen a una de ellas y que la app no tiene por canceladas
-      (`_sustituciones`), ligadas o no: de ellas depende que la ligada cuente;
+    - las que se le desligaron con pagos (`_desligadas_con_pagos`), cuenten hoy o no: de que
+      cuenten depende que esos pagos sean suyos (`_a_su_pedido`);
+    - las facturas guardadas que sustituyen a una de esas o de sus ligadas y que la app no tiene
+      por canceladas (`_sustituciones`), ligadas o no: de ellas depende que la otra cuente;
     - sus egresos (los de `Cuadre.egresos`) y, de cada uno, los que van después de él en su
       cadena de sustituciones (`lo_siguen`), aunque resten de otro pedido o de ninguno y aunque
       estén cancelados: de ellos depende que el sustituido reste;
     - y todo egreso que relaciona una de sus ligadas, aunque no reste de él (el que acredita
       facturas de dos pedidos).
 
-    Dos consultas, más las de `_egresos_por_pedido`."""
+    Tres consultas, más las de `_egresos_por_pedido`."""
     suyas = ligadas(pedido)
+    desligadas = list(_desligadas_con_pagos(pedido))
     egresos = _egresos_por_pedido([pedido.pk])[pedido.pk]
     del_bloque = {e.pk for e in egresos} | {pk for e in egresos for pk in e.lo_siguen}
-    uuids = [f.uuid for f in suyas]
-    sustitutas = Q(pk__in=_sustituciones().filter(uuid__in=uuids).values("comprobante"))
-    relacionan = Q(tipo=TipoDeComprobante.EGRESO, relacionados__uuid__in=uuids)
+    facturas = suyas + desligadas
+    sustituyen = _sustituciones().filter(uuid__in=[f.uuid for f in facturas])
+    relacionan = Q(tipo=TipoDeComprobante.EGRESO, relacionados__uuid__in=[f.uuid for f in suyas])
     return list(
         Comprobante.objects.filter(
-            Q(pk__in={f.pk for f in suyas} | del_bloque) | sustitutas | relacionan
+            Q(pk__in={f.pk for f in facturas} | del_bloque)
+            | Q(pk__in=sustituyen.values("comprobante"))
+            | relacionan
         )
         .distinct()
         .select_related("empresa")
         .order_by("fecha_emision", "pk")
     )
+
+
+def tiene_desligadas_con_pagos(pedido: Pedido) -> bool:
+    """Lo pagado de `pedido` depende de alguna factura que se le desligó
+    (`_desligadas_con_pagos`): aunque no tenga ligadas, `de_los_que_depende` trae algo que
+    revisar en el SAT. Una consulta."""
+    return _desligadas_con_pagos(pedido).exists()
+
+
+def _desligadas_con_pagos(pedido: Pedido) -> QuerySet[Comprobante]:
+    """Las facturas sin liga (por ligar o «no es de pedido») cuyo último pedido es `pedido` y que
+    algún renglón de transferencia nombra, cuenten hoy o no: si dejan de contar, esos pagos son
+    suyos, y si vuelven a contar, dejan de serlo (`_a_su_pedido`). La desligada sin pagos no mueve
+    ninguna cifra."""
+    pagos = RenglonDeTransferencia.objects.filter(factura=OuterRef("pk"))
+    return Comprobante.objects.filter(Exists(pagos), pedido__isnull=True, ultimo_pedido=pedido)
 
 
 def facturado(pedidos) -> dict[int, Decimal]:

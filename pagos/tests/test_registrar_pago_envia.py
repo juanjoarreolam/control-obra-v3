@@ -339,7 +339,9 @@ def test_a_lupe_el_rechazo_de_f201_no_le_nombra_su_obra_que_no_ve(client, c):
     assert _error_del_renglon(pagina, c["F-101"]) == (
         "El pago rebasa el saldo por pagar de la factura F-101: $6,000.00."
     )
-    assert "Torre Arce" in pagina.content.decode()
+    f101 = f"[data-documento={registrar_pago.clave(c['F-101'])}]"
+    renglon = elemento(pagina.content.decode(), f101)
+    assert texto(elemento(renglon, "[data-obra]")) == "Torre Arce"
     assert not Transferencia.objects.exists()
 
 

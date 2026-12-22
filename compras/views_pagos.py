@@ -97,6 +97,10 @@ def bloque_del_cuadre(quien, pedido: Pedido, ve_costos: bool) -> dict:
     fecha de sus facturas, si está sustituida y su estatus en el SAT. Un pedido sin folio no
     lleva bloque.
 
+    `revisa_estatus`, el botón «Revisar estatus en el SAT»: sale si hay algo que consultar
+    (`cuadre.de_los_que_depende`), con alguna ligada o, sin ninguna, con una desligada con pagos,
+    que el bloque no lista.
+
     `por_ligar`, el atajo «Ligar facturas (N por ligar)»: cuántas candidatas tiene el pedido
     (`facturas.cuantas_candidatas`), solo a quien liga en su obra (`LIGAN_FACTURAS`), si el
     pedido se liga (está emitido o cerrado) y si tiene alguna ligada, aunque ya no cuente, o alguna
@@ -110,6 +114,8 @@ def bloque_del_cuadre(quien, pedido: Pedido, ve_costos: bool) -> dict:
         return {
             "cuadre": del_cuadre,
             "facturas_sin_importes": None,
+            "revisa_estatus": bool(del_cuadre.facturas)
+            or cuadre.tiene_desligadas_con_pagos(pedido),
             "por_ligar": por_ligar,
             "ligar_en": None if por_ligar is None else en_la_pestana(pedido),
         }

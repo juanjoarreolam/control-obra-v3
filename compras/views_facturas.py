@@ -216,7 +216,7 @@ def _donde_cuentan_sus_pagos(quien, factura: Comprobante) -> str:
             f"el {pedido}" if acceso.PEDIDOS.abre(quien, pedido.obra) else "un pedido de otra obra"
         )
         return f"cuentan en {cual}, como pago sin factura"
-    if factura.situacion == SituacionDeLaFactura.POR_LIGAR and not cuadre.ya_no_cuenta(factura):
+    if factura.situacion == SituacionDeLaFactura.POR_LIGAR:
         return "al ligarla, se van con ella a su pedido"
     return "no cuentan en ningún pedido"
 
