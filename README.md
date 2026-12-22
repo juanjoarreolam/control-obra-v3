@@ -347,7 +347,11 @@ obra, que solo él ve; al enviarlo recibe su folio (`R-n`, consecutivo por obra)
 - **Saldo por requisitar** = explosión de la partida de control (en su lote) menos los
   descuentos, en unidad de Opus. Se calcula **solo** en `compras.saldo`; cada fuente de
   descuento («requisiciones», luego «compras previas») está en `saldo.DESCUENTOS`. Rebasarlo
-  pide motivo y, al enviar, avisa a quienes emiten o autorizan pedidos en la obra.
+  pide motivo y, al enviar, avisa a quienes emiten o autorizan pedidos en la obra. Al sumar a un
+  renglón, cambiarlo de unidad o generar la propuesta, la cantidad se convierte a los cuatro
+  decimales de la captura, al medio hacia arriba, o hacia abajo si solo así cabe en el saldo
+  (`requisiciones.a_la_unidad_del_renglon`): 3 bulto en caja de 7 son 0.4286 y, si solo caben 3,
+  0.4285. La propuesta que ni en la unidad de Opus cabe a esos decimales lleva su cantidad exacta.
 - Se requisitan material, herramienta, equipo y fletes; la mano de obra, los trabajos y lo
   que está en `(%)mo` no. La regla vive en `presupuesto.models` (`se_compra` para un insumo,
   `que_se_compran` para una consulta): `compras` (`es_requisitable`, `requisitables`) y el
@@ -847,12 +851,16 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
   pruebas.
 - La cantidad de un movimiento va en su unidad: el valor `almacen.unidades.Cantidad` (cantidad,
   unidad y factor; la unidad de Opus es una más, con factor 1, y vacía en el traspaso) convierte
-  a unidad de Opus y de regreso, siempre HALF_UP a diez decimales, y lo parcial por acumulados
-  (devolver toda una salida en partes deja en cero lo cargado). Un resto de menos de una
+  a unidad de Opus y de regreso, HALF_UP a diez decimales, y lo parcial por acumulados
+  (devolver toda una salida en partes deja en cero lo cargado). Lo que se escribe o se propone en
+  una captura va a menos decimales: los cuatro del campo al cambiar de unidad
+  (`unidades.convertir_lo_escrito`, y en los renglones de una requisición como dice «Saldo por
+  requisitar») y, en lo por pedir de un renglón, el número más corto que dice lo mismo
+  (`Cantidad.lo_mas_corto_en`: 1.5 y no 1.4999999997). Un resto de menos de una
   milmillonésima es residuo (`unidades.es_residuo`; entre dos unidades, medido en la más grande).
   El libro convierte él: salidas, devoluciones al almacén, traspasos, ajustes, conteos,
   recepciones y devoluciones a proveedor le mandan el valor. Compras convierte con el mismo valor
-  lo que aparta y regresa de cada origen del pedido, la cantidad propuesta en la unidad de la
+  lo que aparta y regresa de cada origen del pedido, lo por pedir en la unidad de la
   cotización, los precios del comparativo y las cantidades en unidad de Opus de requisiciones,
   compras previas, pedidos y recepciones. Nadie más multiplica ni divide por un factor
   (`tests/test_un_solo_redondeo.py`).
@@ -889,7 +897,9 @@ escrito (`almacen.salidas`).
   lo que queda de una salida regresa lo que salió menos lo ya devuelto. «Fuera de explosión» se
   decide con lo que de verdad sale. Si con ella lo cargado a la partida
   rebasa su explosión (o el insumo no está en ella), se registra igual y queda marcada
-  **«fuera de explosión»**. La explosión es la del saldo por requisitar: lo de una partida que
+  **«fuera de explosión»**. El resto de convertir no cuenta, ni el de esa salida ni el de las que ya
+  salieron a la partida en otra unidad: con 10 M2 en la explosión, 60 de esas PZA no la rebasan, ni
+  30 y luego 5 M2. La explosión es la del saldo por requisitar: lo de una partida que
   una versión dejó dentro de otra cuenta en la de adentro, y es la que muestra la captura. Una
   partida retirada del presupuesto vigente no admite salidas.
 - **Devolución al almacén**: desde el detalle de la salida, lo que sobró en el frente regresa
