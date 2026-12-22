@@ -188,7 +188,8 @@ def _bandeja(request, pedida, *, al_ligar: "_AlLigar | None" = None):
         "conceptos": list(elegida.conceptos.all()) if elegida else [],
     }
     if elegida is not None and elegida.situacion == SituacionDeLaFactura.POR_LIGAR:
-        # Una cancelada en el SAT o sustituida ya no se liga: no se le proponen pedidos.
+        # Una cancelada en el SAT, sustituida o que el SAT no encuentra no se liga: no se le
+        # proponen pedidos.
         propuestos = None if cuadre.ya_no_cuenta(elegida) else facturas.propuestos(quien, elegida)
         contexto["propuestos"] = propuestos
         if propuestos is not None:

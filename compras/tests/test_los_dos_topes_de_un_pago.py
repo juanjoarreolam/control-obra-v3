@@ -13,7 +13,7 @@ from decimal import Decimal as D
 import pytest
 from django.db import transaction
 
-from cfdi.estatus import NO_ENCONTRADO
+from cfdi.estatus import NO_ENCONTRADO, VIGENTE
 from compras import devoluciones, facturas, pagos, por_pagar
 from compras.models import Comprobante, Pedido, SituacionDeLaFactura
 from compras.tests.facturado_de_mas import Caso, autorizar, dic, espera, umbral
@@ -189,6 +189,61 @@ def test_pagada_n_a_v_la_detiene_su_pedido_hasta_que_se_autoriza(a):
     assert _tope(a, v) == D("23200.00")
 
 
+def test_a_quien_no_ve_costos_el_rechazo_por_el_tope_del_pedido_no_dice_cifras(a):
+    pedido, _, v = _n_y_v(a, pagado="116000.00")
+    registra = crear_usuario("registra-sin-costos")
+    con_rol(a.admin, registra, a.obra, Accion.REGISTRAR_PAGOS)
+
+    with pytest.raises(pagos.RenglonRechazado) as rechazo:
+        _transferir(a, {v: "23200.00"}, quien=registra)
+
+    assert str(rechazo.value) == (
+        f"El pago rebasa lo que se puede pagar ya del {pedido}: parte de lo facturado espera "
+        "autorización."
+    )
+    assert rechazo.value.documento == v
+    autorizar(a.g.direccion, pedido)
+    _transferir(a, {v: "23200.00"}, quien=registra)  # control: autorizada, la paga
+
+
+# El rechazo dice el tope que manda, el menor de los dos: la cifra que dice se acepta.
+
+
+@pytest.mark.parametrize(
+    "monto", ["130000.00", "116000.00"], ids=["pasa-de-los-dos", "solo-del-de-su-pedido"]
+)
+def test_el_rechazo_de_la_que_limita_su_pedido_dice_lo_que_si_se_le_acepta(a, monto):
+    pedido = _de_116000(a)
+    n = a.factura(pedido, 1, "116000.00", fecha=dic(5))
+    _transferir(a, {n: "50000.00"})
+    v = a.factura(pedido, 2, "139999.99", fecha=dic(1))
+    # El tope de V misma es mayor: su saldo menos los $23,999.99 que de ella esperan.
+    (lo_de_v,) = [d for d in por_pagar.de(pedido).documentos if d.factura == v]
+    assert (lo_de_v.pagable, lo_de_v.espera) == (D("116000.00"), D("23999.99"))
+
+    with pytest.raises(pagos.RenglonRechazado) as rechazo:
+        _transferir(a, {v: monto})
+
+    assert str(rechazo.value) == (
+        f"El pago rebasa lo que se puede pagar ya del {pedido}: $66,000.00; $139,999.99 espera "
+        "autorización."
+    )
+    assert rechazo.value.documento == v
+    assert _tope(a, v) == D("66000.00")
+
+
+def test_el_rechazo_de_la_que_detiene_su_pedido_no_ofrece_su_saldo(a):
+    pedido, _, v = _n_y_v(a, pagado="116000.00")
+
+    with pytest.raises(pagos.RenglonRechazado) as rechazo:
+        _transferir(a, {v: "23200.01"})  # pasa también de su saldo, del que nada espera
+
+    assert str(rechazo.value) == (
+        f"El pago rebasa lo que se puede pagar ya del {pedido}: $0.00; $23,200.00 espera "
+        "autorización."
+    )
+
+
 def test_sin_pagar_n_ni_v_v_se_paga_completa_y_de_n_lo_que_queda_de_lo_pedido(a):
     pedido, n, v = _n_y_v(a)
 
@@ -220,10 +275,19 @@ def test_dos_anteriores_caben_cada_una_sola_y_juntas_solo_hasta_el_tope_del_pedi
         _transferir(a, {v1: "12000.00", v2: "11200.00"})
     # Lo que ya no cabe en el pedido es el renglón de V2, el segundo.
     assert rechazo.value.documento == v2
-    assert str(rechazo.value) == (
+    del_pedido = (
         f"El pago rebasa lo que se puede pagar ya del {pedido}: $16,000.00; $23,200.00 espera "
         "autorización."
     )
+    assert str(rechazo.value) == del_pedido
+    # Aunque V2 pase también de su saldo: con V1 en la transferencia, sus $11,200.00 no entran.
+    with pytest.raises(pagos.RenglonRechazado) as rechazo:
+        _transferir(a, {v1: "12000.00", v2: "20000.00"})
+    assert (rechazo.value.documento, str(rechazo.value)) == (v2, del_pedido)
+    # Sola, su tope es su saldo.
+    with pytest.raises(pagos.RenglonRechazado) as rechazo:
+        _transferir(a, {v2: "20000.00"})
+    assert str(rechazo.value) == ("El pago rebasa el saldo por pagar de la factura A3: $11,200.00.")
 
 
 def test_lo_propuesto_a_dos_anteriores_reparte_el_tope_del_pedido(a, n_v1_v2):
@@ -475,6 +539,41 @@ def test_al_desligar_una_de_tres_autorizadas_vuelve_a_esperar_la_que_queda_de_ma
     assert (_tope(a, fb), _tope(a, fc)) == (D("23200.00"), D("5000.00"))
 
     facturas.desligar(a.g.compras, _hoy(fc), pedido)
+
+    assert (_tope(a, fa), _tope(a, fb)) == (D("116000.00"), D("0.00"))
+    assert espera(pedido) == (D("116000.00"), D("23200.00"))
+
+
+# Si la misma factura que se fue vuelve a contar, el pedido es otra vez el que se autorizó.
+
+
+@pytest.mark.parametrize("como", ["se-desliga", "el-sat-no-la-encuentra"])
+def test_si_v_se_va_y_vuelve_a_contar_lo_autorizado_en_n_vuelve_a_valer(a, autorizado, como):
+    pedido, _, v = autorizado
+    if como == "se-desliga":
+        facturas.desligar(a.g.compras, _hoy(v), pedido)
+    else:
+        en_el_sat(v, NO_ENCONTRADO)
+    assert not _cabe(a, {v: "23200.00"})  # mientras no cuenta, no se paga
+
+    if como == "se-desliga":
+        facturas.ligar(a.g.compras, _hoy(v), pedido)
+    else:
+        en_el_sat(v, VIGENTE)
+
+    assert _tope(a, v) == D("23200.00")
+    assert espera(pedido) == (D("23200.00"), D("0"))
+
+
+def test_lo_autorizado_en_la_que_se_desliga_no_revive_al_ligarla(a, a_y_b):
+    pedido, fa, fb = a_y_b
+    autorizar(a.g.direccion, pedido)
+    # Lo autorizado se guarda en B, la que tiene lo de más.
+    assert (_hoy(fa).de_mas_autorizado, _hoy(fb).de_mas_autorizado) == (D("0"), D("23200.00"))
+    assert _tope(a, fb) == D("23200.00")
+
+    facturas.desligar(a.g.compras, _hoy(fb), pedido)
+    facturas.ligar(a.g.compras, _hoy(fb), pedido)
 
     assert (_tope(a, fa), _tope(a, fb)) == (D("116000.00"), D("0.00"))
     assert espera(pedido) == (D("116000.00"), D("23200.00"))

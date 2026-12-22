@@ -30,10 +30,7 @@
     rebasa_el_saldo(que, saldo, *, ve_costos, femenino=False) -> str  # el rechazo del pago que
                                          # pasa del saldo (también el de contratos)
     lo_que_se_puede_pagar(pedido) -> PorPagar  # lo que lee `registrar`, con lo pagable
-    rebasa_lo_pagable(que, pagable, espera, *, ve_costos, femenino=False) -> str  # el del pago
-                                         # que pasa de lo que se puede pagar ya de un pedido o de
-                                         # una factura, con lo facturado de más en espera
-    monto_propuesto(saldo, *, ve_costos) -> Decimal | None  # con qué monto se abre el registro
+    monto_propuesto(pagable, *, ve_costos) -> Decimal | None  # con qué monto se abre el registro
                                          # (también el de contratos)
     LIGA_A_PAGOS["Pagos"] = fuente       # fuente(usuario, obra) -> url | None: Pagos, de
                                          # General (la app `pagos`, que la registra al arrancar)
@@ -50,7 +47,8 @@ factura, su saldo menos lo que de ella espera autorización (`compras.facturado_
 pedido sin factura, lo que le queda por facturar. Y el de cada pedido: todo lo que la transferencia
 le pone, a sus facturas y a su lo por facturar, no pasa de su saldo menos lo que espera
 (`PorPagar.pagable`). Cada pedido se mide aparte: lo que espera en uno no baja lo de otro. Si nada
-espera, el del pedido no quita nada. Lo que se debe se sigue viendo completo.
+espera, el del pedido no quita nada. El rechazo dice el tope que manda, el menor de los dos: la
+cifra que dice es la que se acepta. Lo que se debe se sigue viendo completo.
 
 El pago a un proveedor se guarda como una transferencia (`Transferencia`) con sus renglones
 (`RenglonDeTransferencia`), cada uno de una factura o de un pedido sin factura. Lo pagado de un
@@ -101,10 +99,9 @@ from compras.models import (
 from cuentas import doble_envio
 from cuentas.acciones import Accion
 from cuentas.permisos import puede
-from cuentas.pesos import pesos
+from cuentas.pesos import CENTAVO, pesos
 
 CERO = Decimal(0)
-CENTAVO = Decimal("0.01")
 
 
 # La de «Registrar pago», la de una empresa a un proveedor: con ellos, es
@@ -173,14 +170,16 @@ def liga_a_pagos(usuario, obra) -> str | None:
     return next((url for fuente in LIGA_A_PAGOS.values() if (url := fuente(usuario, obra))), None)
 
 
-def monto_propuesto(saldo: Decimal, *, ve_costos: bool) -> Decimal | None:
-    """El monto con que el formulario de registro propone pagar un documento: su saldo por pagar
-    con IVA, a centavos, para confirmarlo o bajarlo en una parcialidad. Ninguno con saldo cero o a
-    favor, ni a quien no ve costos: sería un monto que no ve. Lo usan también los pagos de
-    subcontratos."""
-    if not ve_costos or saldo <= 0:
+def monto_propuesto(pagable: Decimal, *, ve_costos: bool) -> Decimal | None:
+    """El monto con que el formulario de registro propone pagar un documento: `pagable`, lo que se
+    puede pagar ya de él con IVA, a centavos, para confirmarlo o bajarlo en una parcialidad. De una
+    factura o de lo por facturar de un pedido es lo que dejan los dos topes
+    (`por_pagar.PorPagar.pagable_de`, `propuestas`); de un contrato, donde nada espera
+    autorización, su saldo. Ninguno si no se puede pagar nada, ni a quien no ve costos: sería un
+    monto que no ve."""
+    if not ve_costos or pagable <= 0:
         return None
-    return saldo.quantize(CENTAVO)
+    return pagable.quantize(CENTAVO)
 
 
 def rebasa_el_saldo(que: str, saldo: Decimal, *, ve_costos: bool, femenino: bool = False) -> str:
@@ -208,7 +207,7 @@ def lo_que_se_puede_pagar(pedido: Pedido) -> por_pagar.PorPagar:
     return por_pagar.de(pedido)
 
 
-def rebasa_lo_pagable(
+def _rebasa_lo_pagable(
     que: str, pagable: Decimal, espera: Decimal, *, ve_costos: bool, femenino: bool = False
 ) -> str:
     """El rechazo del pago que pasa de lo que se puede pagar ya de `que` (un pedido o, con
@@ -232,7 +231,7 @@ def _rebasa_lo_del_pedido(lectura: por_pagar.PorPagar, *, ve_costos: bool) -> st
     ya, si algo espera autorización; si no, el de su saldo."""
     pedido = str(lectura.pedido)
     if lectura.en_espera:
-        return rebasa_lo_pagable(pedido, lectura.pagable, lectura.en_espera, ve_costos=ve_costos)
+        return _rebasa_lo_pagable(pedido, lectura.pagable, lectura.en_espera, ve_costos=ve_costos)
     return rebasa_el_saldo(pedido, lectura.saldo, ve_costos=ve_costos)
 
 
@@ -313,7 +312,7 @@ def registrar_transferencia(
        saldo de su factura, que ya descuenta lo que le tocó de los pagos sin factura, menos lo que
        de ella espera autorización, o lo que le queda por facturar a su pedido; y el de cada
        pedido, lo que se puede pagar ya de él, para todo lo que la transferencia le pone. El
-       rechazo dice el tope solo a quien ve costos en la obra;
+       rechazo dice el menor de los dos, y solo a quien ve costos en la obra;
     6. que los renglones sumen el monto.
 
     Los rechazos por un renglón son `RenglonRechazado`, con su documento. Toma los candados de
@@ -498,52 +497,48 @@ def _exigir_que_se_paguen(tomados: list[_Tomado]) -> None:
 
 def _exigir_los_topes(quien, tomados: list[_Tomado]) -> None:
     """Los dos topes de un pago (ADR 0029), en la lectura de lo por pagar (`por_pagar.de_varios`)
-    leída con los candados tomados. El de cada renglón: de una factura, su saldo, que ya descuenta
-    lo que le tocó de los pagos sin factura de su pedido, menos lo que de ella espera
-    autorización (`Documento.pagable`); de un pedido sin factura, lo que le queda por facturar. Y,
-    ya con cada renglón en el suyo, el de cada pedido: lo que la transferencia le pone entre todos
-    sus renglones no pasa de lo que se puede pagar ya de él (`PorPagar.pagable`); se rechaza el
-    renglón con que se pasa. El rechazo dice el tope solo a quien ve costos en la obra del
+    leída con los candados tomados. El de cada renglón es el de su documento (`Documento.pagable`):
+    de una factura, su saldo, que ya descuenta lo que le tocó de los pagos sin factura de su
+    pedido, menos lo que de ella espera autorización; de un pedido sin factura, lo que le queda por
+    facturar. El de cada pedido (`PorPagar.pagable`) es para lo que la transferencia le pone entre
+    todos sus renglones. Cada renglón, en su orden, entra hasta el menor de los dos, sin lo que los
+    anteriores ya le pusieron a su pedido (`PorPagar.pagable_de`), y ese es el que dice el rechazo:
+    el otro sería una cifra que tampoco se acepta. Se dice solo a quien ve costos en la obra del
     pedido."""
     lecturas = por_pagar.de_varios({r.pedido.pk: r.pedido for r in tomados}.values())
-    con_costos = {
-        pk: puede(quien, Accion.VER_COSTOS, lectura.pedido.obra) for pk, lectura in lecturas.items()
-    }
-    for r in tomados:
-        _exigir_el_del_renglon(r, lecturas[r.pedido.pk], ve_costos=con_costos[r.pedido.pk])
     puesto: dict[int, Decimal] = defaultdict(Decimal)
     for r in tomados:
         lectura = lecturas[r.pedido.pk]
-        puesto[r.pedido.pk] += r.monto
-        if puesto[r.pedido.pk] > lectura.pagable:
-            raise RenglonRechazado(
-                r.documento, _rebasa_lo_del_pedido(lectura, ve_costos=con_costos[r.pedido.pk])
-            )
-
-
-def _exigir_el_del_renglon(r: _Tomado, lectura: por_pagar.PorPagar, *, ve_costos: bool) -> None:
-    """El renglón no pasa del tope de su documento en la lectura de su pedido
-    (`_exigir_los_topes`)."""
-    if r.factura is None:
-        saldo = lectura.por_facturar.saldo if lectura.por_facturar else CERO
-        if r.monto > saldo:
-            cuanto = f": {pesos(saldo)}" if ve_costos else ""
+        # Sin él en la lectura, como un pedido ya facturado completo, no se le debe nada.
+        suyo = next(
+            (d for d in lectura.documentos if d.factura == r.factura),
+            por_pagar.Documento(r.factura, cobra=CERO, pagado=CERO),
+        )
+        tope = lectura.pagable_de(suyo, puesto=puesto[r.pedido.pk])
+        if r.monto > tope:
+            ve_costos = puede(quien, Accion.VER_COSTOS, lectura.pedido.obra)
             raise RenglonRechazado(
                 r.documento,
-                f"El pago rebasa lo que le queda por facturar al {r.pedido}{cuanto}.",
+                _rebasa_lo_del_pedido(lectura, ve_costos=ve_costos)
+                if tope < suyo.pagable
+                else _rebasa_lo_del_renglon(r, suyo, ve_costos=ve_costos),
             )
-        return
-    suyo = next((d for d in lectura.facturas if d.factura.pk == r.factura.pk), None)
-    saldo, espera = (suyo.saldo, suyo.espera) if suyo else (CERO, CERO)
-    if r.monto <= saldo - espera:
-        return
+        puesto[r.pedido.pk] += r.monto
+
+
+def _rebasa_lo_del_renglon(r: _Tomado, suyo: por_pagar.Documento, *, ve_costos: bool) -> str:
+    """El rechazo del renglón que pasa del tope de `suyo`, su documento en la lectura de su
+    pedido: lo que le queda por facturar al pedido o, de una factura, lo que se puede pagar ya de
+    ella, si algo suyo espera autorización; si no, su saldo."""
+    if r.factura is None:
+        cuanto = f": {pesos(suyo.pagable)}" if ve_costos else ""
+        return f"El pago rebasa lo que le queda por facturar al {r.pedido}{cuanto}."
     cual = f"factura {r.factura.folio_mostrado}"
-    raise RenglonRechazado(
-        r.documento,
-        rebasa_lo_pagable(cual, saldo - espera, espera, ve_costos=ve_costos, femenino=True)
-        if espera
-        else rebasa_el_saldo(cual, saldo, ve_costos=ve_costos, femenino=True),
-    )
+    if suyo.espera:
+        return _rebasa_lo_pagable(
+            cual, suyo.pagable, suyo.espera, ve_costos=ve_costos, femenino=True
+        )
+    return rebasa_el_saldo(cual, suyo.saldo, ve_costos=ve_costos, femenino=True)
 
 
 def _validar_los_renglones(renglones: list[tuple[Comprobante | Pedido, Decimal]]) -> None:
