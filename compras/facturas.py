@@ -65,8 +65,9 @@ Ya guardados los nuevos de una subida, se consulta su estatus en el SAT (`cfdi.e
 los repetidos que nunca se consultaron, con un tiempo límite por consulta y otro para todas: lo que
 no alcanza, o por lo que el SAT no responde, queda «sin consultar» y cuenta como vigente. Cada envío
 del script con archivos, en la misma consulta, vuelve a consultar lo guardado que sigue sin
-consultar y lo que el SAT no encontró, hasta completar `COMPROBANTES_POR_SUBIDA`
-(`_por_reconsultar`). Al revisarlo a mano, lo que no responde se queda con el que tenía. Cada
+consultar y lo que el SAT no encontró, hasta completar `COMPROBANTES_POR_SUBIDA`, con hasta
+`LUGARES_DE_LO_NO_ENCONTRADO` de esos para lo no encontrado (`_por_reconsultar`). Al revisarlo
+a mano, lo que no responde se queda con el que tenía. Cada
 revisión ocupa uno de los lugares del SAT (`estatus.LUGARES`) mientras espera, consulte lo que
 consulte: sin lugar, las revisiones a mano dejan pasar `estatus.SatOcupado` sin cambiar nada, y la
 vista lo dice; la subida guarda lo suyo igual, lo deja sin consultar y lo dice
@@ -203,6 +204,10 @@ BYTES_POR_ARCHIVO = lector.TAMANO_MAXIMO + 1
 # A lo más tantos comprobantes por subida, para que quepa en el tiempo del servidor.
 COMPROBANTES_POR_SUBIDA = 20
 
+# De lo que un envío del script vuelve a consultar (`_por_reconsultar`), los lugares para lo que
+# el SAT no encontró: lo sin consultar que no se acaba no los deja sin reconsulta.
+LUGARES_DE_LO_NO_ENCONTRADO = 5
+
 # Lo más que puede pesar un ZIP descomprimido: lo que pesarían sus comprobantes, todos del tamaño
 # más grande que lee el lector.
 TOPE_DE_UN_ZIP = COMPROBANTES_POR_SUBIDA * lector.TAMANO_MAXIMO
@@ -312,28 +317,29 @@ def subir(quien, archivos, *, por_el_script: bool = False) -> Subida:
 def _por_reconsultar(de_la_subida: list[Comprobante]) -> list[Comprobante]:
     """Lo que un envío del script vuelve a consultar en el SAT además de `de_la_subida` (lo nuevo y
     lo repetido sin consultar), hasta completar `COMPROBANTES_POR_SUBIDA`: los guardados sin
-    consultar, del primero que se subió al último, y luego los que el SAT no encontró, del que se
-    consultó hace más al más reciente. El script no vuelve a mandar lo que ya entregó, así que sin
-    esto lo que no se pudo consultar (el SAT caído u ocupado) o lo que el SAT aún no tenía se
-    quedaría así para siempre. Cabe en el mismo tiempo y el mismo lugar del SAT que la subida."""
+    consultar, del primero que se subió al último, y los que el SAT no encontró, del que se
+    consultó hace más al más reciente. De lo que queda tras `de_la_subida`, hasta
+    `LUGARES_DE_LO_NO_ENCONTRADO` son para lo no encontrado; los que no use van a lo sin
+    consultar, y los que lo sin consultar no llene, a lo no encontrado. El script no vuelve a
+    mandar lo que ya entregó, así que sin esto lo que no se pudo consultar (el SAT caído u ocupado)
+    o lo que el SAT aún no tenía se quedaría así para siempre. Cabe en el mismo tiempo y el mismo
+    lugar del SAT que la subida."""
     cupo = COMPROBANTES_POR_SUBIDA - len(de_la_subida)
     if cupo <= 0:
         return []
     guardados = Comprobante.objects.exclude(pk__in=[c.pk for c in de_la_subida]).select_related(
         "empresa"
     )
-    sin_consultar = list(
-        guardados.filter(consultado_en__isnull=True).order_by("subido_en", "pk")[:cupo]
-    )
-    cupo -= len(sin_consultar)
-    no_encontrados = (
+    no_encontrados = list(
         guardados.filter(consultado_en__isnull=False, estado=estatus.NO_ENCONTRADO).order_by(
             "consultado_en", "pk"
         )[:cupo]
-        if cupo
-        else []
     )
-    return sin_consultar + list(no_encontrados)
+    apartados = min(len(no_encontrados), LUGARES_DE_LO_NO_ENCONTRADO)  # ya a lo más el cupo
+    sin_consultar = list(
+        guardados.filter(consultado_en__isnull=True).order_by("subido_en", "pk")[: cupo - apartados]
+    )
+    return sin_consultar + no_encontrados[: cupo - len(sin_consultar)]
 
 
 def _ya_cuenta_en_el_sat(comprobante: Comprobante) -> bool:
