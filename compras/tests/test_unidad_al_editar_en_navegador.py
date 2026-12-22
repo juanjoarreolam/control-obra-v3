@@ -4,8 +4,8 @@ almacén (static/js/convertir-cantidades.js) y nombra la unidad nueva junto a ca
 renglón» los regresa a la suya; la unidad dada de alta en la ventana «Otra unidad…» queda elegida,
 con lo escrito convertido y sin perder el motivo. Mientras convierte, la pantalla dice «Convirtiendo
 las cantidades…» y «Guardar este insumo» no guarda; una conversión que falla o que llega tarde deja
-el selector, los campos y la espera en lo último que se eligió. Lo que cabía
-en el saldo por requisitar sigue cabiendo. Sin JavaScript: `test_unidad_al_editar.py`.
+el selector, los campos y la espera en lo último que se eligió. Lo que cabía en el saldo por
+requisitar sigue cabiendo. Sin JavaScript: `test_unidad_al_editar.py`.
 
 En el sintético, las unidades de compra del cemento gris «1 kilo = 0.02 bulto» y «1 caja = 7 bulto»,
 y el borrador del residente con cemento en Muros E1 2, Muros E2 1, Muros E3 3, Cimentación E1 4,

@@ -176,10 +176,13 @@ def test_lo_amortizado_a_mano_en_una_autorizada_ya_no_esta_por_amortizar(
     assert _aviso(detalle(client, control, elegido)) == AVISO.replace("$60,000.00", "$45,000.00")
 
 
-def test_con_todo_amortizado_a_mano_ya_no_avisa(client, control, direccion, que_ya_iba, al_25):
+@pytest.mark.parametrize("monto", ["15000", "20000"], ids=["todo", "de-mas"])
+def test_con_todo_amortizado_a_mano_ya_no_avisa(
+    client, control, direccion, que_ya_iba, al_25, monto
+):
     elegido = autorizado(que_ya_iba(por_amortizar="15000"), control, direccion)
     al_25()
-    estimaciones.sobrescribir_amortizacion(elegido, monto=D("15000"), motivo="La de siempre")
+    estimaciones.sobrescribir_amortizacion(elegido, monto=D(monto), motivo="La de siempre")
     enviada = estimaciones.enviar(control, elegido)
     # Control: mientras no se autoriza, sigue por amortizar.
     assert "$15,000.00" in _aviso(detalle(client, control, elegido))

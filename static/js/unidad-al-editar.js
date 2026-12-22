@@ -8,9 +8,9 @@
 // va cada campo (data-en: la opción de su unidad) y qué se le pide al almacén de cada uno: su
 // cantidad, con lo que su renglón puede tomar sin rebasar el saldo por requisitar
 // (data-cabe-en-opus: lo que cabía sigue cabiendo al convertirse), o, si está vacío, solo el nombre
-// de la unidad para su rótulo. «La de cada renglón»
-// regresa cada campo a la unidad de su renglón (data-unidad del campo: su opción en el selector; el
-// nombre guardado, en data-suya del rótulo), y el que ya va en la elegida no se pide.
+// de la unidad para su rótulo. «La de cada renglón» regresa cada campo a la unidad de su renglón
+// (data-unidad del campo: su opción en el selector; el nombre guardado, en data-suya del rótulo), y
+// el que ya va en la elegida no se pide.
 //
 // Un renglón en una unidad que ya no aplica (data-ya-no-aplica del campo, ADR 0019) no se
 // convierte: su factor va contra la unidad de Opus anterior. Al dejarla, o al volver a ella, su

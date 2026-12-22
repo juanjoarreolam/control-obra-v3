@@ -14,13 +14,27 @@ cada PUT del navegador va al doble con su firma.
     Retenidas().esperar(pagina, n=1)   -> espera a que haya `n` subidas retenidas
     detener_el_permiso(pagina) -> list -> las peticiones del permiso para subir (`data-subida`),
                                           detenidas hasta que la prueba las suelte
+    esperar(pagina, detenidas, n=1)    -> espera a que haya `n` peticiones detenidas
     con_el_reloj_en_la_mano(pagina)    -> el reloj de la página ya abierta, para adelantarlo
     adelantar(pagina, segundos)        -> pasan esos segundos sin esperarlos
     avanzar(pagina)                    -> la última subida retenida avisa que mandó otro tramo
     fotos(cuantas, nombre)             -> lo que se elige de la galería: `cuantas` fotos distintas
-"""
+    Controles(selector, boton, estado) -> los de un formulario que sube archivos: `elegir`, si se
+                                          espera a la subida (`se_espera`, `ya_se_puede`) y lo
+                                          que dice (`dice`)
+    LA_FOTO_SIN_CONEXION, LA_FOTO_PERDIDA -> lo que dice de la foto que no subió
+
+El fixture `subidas` del `conftest.py` de la raíz da unas `Retenidas()` y suelta al terminar las
+que queden."""
+
+from dataclasses import dataclass
+
+from playwright.sync_api import Locator, expect
 
 from archivos.memoria import ORIGEN
+
+LA_FOTO_SIN_CONEXION = "La foto no subió. Revisa tu conexión y vuelve a elegirla."
+LA_FOTO_PERDIDA = "La foto no subió: pasó un minuto sin avanzar. Vuelve a elegirla."
 
 # Lo que el doble del bucket devuelve al pedirle una foto para verla: un GIF de 1 × 1.
 GIF = bytes.fromhex(
@@ -121,3 +135,26 @@ def fotos(cuantas: int, nombre: str = "foto") -> list[dict]:
         {"name": f"{nombre}-{i}.jpg", "mimeType": "image/jpeg", "buffer": f"{nombre} {i}".encode()}
         for i in range(cuantas)
     ]
+
+
+@dataclass(frozen=True)
+class Controles:
+    """El selector de archivo, el botón de enviar y el mensaje de un formulario que sube."""
+
+    selector: Locator
+    boton: Locator
+    estado: Locator
+
+    def elegir(self, archivos: list[dict]) -> None:
+        self.selector.set_input_files(files=archivos)
+
+    def se_espera(self) -> None:
+        expect(self.selector).to_be_disabled()
+        expect(self.boton).to_be_disabled()
+
+    def ya_se_puede(self) -> None:
+        expect(self.selector).to_be_enabled()
+        expect(self.boton).to_be_enabled()
+
+    def dice(self, texto: str) -> None:
+        expect(self.estado).to_have_text(texto)

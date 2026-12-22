@@ -11,7 +11,9 @@ from playwright.sync_api import expect
 
 from compras.tests import test_recibir_una_vez as una_vez
 from tests.bucket_en_el_navegador import (
-    Retenidas,
+    LA_FOTO_PERDIDA,
+    LA_FOTO_SIN_CONEXION,
+    Controles,
     adelantar,
     admitir_el_bucket,
     con_el_bucket_en_memoria,
@@ -33,100 +35,79 @@ g, almacenista, cemex, robledo, ca_1 = (
 
 
 @pytest.fixture
-def subidas():
-    return Retenidas()
-
-
-@pytest.fixture
 def pagina(navegador, settings, almacenista, ca_1, archivos_en_memoria, subidas):
     admitir_el_bucket(settings)
     pagina = navegador(almacenista)
     con_el_bucket_en_memoria(pagina, archivos_en_memoria, subidas)
     pagina.goto(reverse("compras:recibir", args=[ca_1.pk]))
-    yield pagina
-    subidas.soltar()
+    return pagina
 
 
-def _elegir(pagina, nombre: str) -> None:
-    pagina.locator("[data-foto]").set_input_files(files=fotos(1, nombre))
+@pytest.fixture
+def controles(pagina):
+    return Controles(
+        selector=pagina.locator("[data-foto]"),
+        boton=pagina.get_by_role("button", name="Registrar recepción"),
+        estado=pagina.locator("[data-estado-foto]"),
+    )
 
 
-def _boton(pagina):
-    return pagina.get_by_role("button", name="Registrar recepción")
-
-
-def _estado(pagina):
-    return pagina.locator("[data-estado-foto]")
-
-
-def _se_espera(pagina) -> None:
-    expect(pagina.locator("[data-foto]")).to_be_disabled()
-    expect(_boton(pagina)).to_be_disabled()
-
-
-def _ya_se_puede(pagina) -> None:
-    expect(pagina.locator("[data-foto]")).to_be_enabled()
-    expect(_boton(pagina)).to_be_enabled()
-
-
-def test_al_retomar_la_foto_queda_la_ultima_que_se_tomo(pagina, ca_1, subidas, archivos_en_memoria):
-    _ya_se_puede(pagina)  # control: antes de tomarla
+def test_al_retomar_la_foto_queda_la_ultima_que_se_tomo(
+    pagina, controles, ca_1, subidas, archivos_en_memoria
+):
+    controles.ya_se_puede()  # control: antes de tomarla
     for nombre in ("movida", "buena"):
-        _elegir(pagina, nombre)
+        controles.elegir(fotos(1, nombre))
         subidas.esperar(pagina)
-        _se_espera(pagina)
+        controles.se_espera()
         subidas.soltar_una()
-        expect(_estado(pagina)).to_have_text("Foto lista.")
-        _ya_se_puede(pagina)
+        controles.dice("Foto lista.")
+        controles.ya_se_puede()
 
     pagina.locator("[data-captura]", has_text="Cemento gris").locator("input[type=number]").fill(
         "7"
     )
-    _boton(pagina).click()
+    controles.boton.click()
     pagina.wait_for_url(lambda direccion: "/recibir/" not in direccion)
 
     assert archivos_en_memoria.objetos[ca_1.recepciones.get().foto] == b"buena 0"
 
 
-def test_si_falla_el_permiso_los_dos_vuelven_y_lo_dice_en_espanol(pagina):
+def test_si_falla_el_permiso_los_dos_vuelven_y_lo_dice_en_espanol(pagina, controles):
     permisos = detener_el_permiso(pagina)
-    _elegir(pagina, "remision")
+    controles.elegir(fotos(1, "remision"))
     esperar(pagina, permisos)
-    _se_espera(pagina)
+    controles.se_espera()
 
     permisos.pop().abort()
 
-    expect(_estado(pagina)).to_have_text(
-        "La foto no subió. Revisa tu conexión y vuelve a elegirla."
-    )
-    _ya_se_puede(pagina)
+    controles.dice(LA_FOTO_SIN_CONEXION)
+    controles.ya_se_puede()
 
 
-def test_al_minuto_sin_avanzar_los_dos_vuelven_y_lo_escrito_sigue_ahi(pagina, subidas):
+def test_al_minuto_sin_avanzar_los_dos_vuelven_y_lo_escrito_sigue_ahi(pagina, controles, subidas):
     con_el_reloj_en_la_mano(pagina)
     cemento = pagina.locator("[data-captura]", has_text="Cemento gris").locator(
         "input[type=number]"
     )
     cemento.fill("7")
-    _elegir(pagina, "remision")
+    controles.elegir(fotos(1, "remision"))
     subidas.esperar(pagina)
 
     adelantar(pagina, 60)
 
-    expect(_estado(pagina)).to_have_text(
-        "La foto no subió: pasó un minuto sin avanzar. Vuelve a elegirla."
-    )
-    _ya_se_puede(pagina)
+    controles.dice(LA_FOTO_PERDIDA)
+    controles.ya_se_puede()
     expect(cemento).to_have_value("7")
     expect(pagina.locator("[data-foto-de-remision] input[name=foto]")).to_have_value("")
 
 
-def test_el_boton_deshabilitado_por_otro_motivo_sigue_asi_al_terminar(pagina, subidas):
-    _boton(pagina).evaluate("boton => { boton.disabled = true; }")
-    _elegir(pagina, "remision")
+def test_el_boton_deshabilitado_por_otro_motivo_sigue_asi_al_terminar(pagina, controles, subidas):
+    controles.boton.evaluate("boton => { boton.disabled = true; }")
+    controles.elegir(fotos(1, "remision"))
     subidas.esperar(pagina)
     subidas.soltar_una()
 
-    expect(_estado(pagina)).to_have_text("Foto lista.")
-    expect(pagina.locator("[data-foto]")).to_be_enabled()
-    expect(_boton(pagina)).to_be_disabled()
+    controles.dice("Foto lista.")
+    expect(controles.selector).to_be_enabled()
+    expect(controles.boton).to_be_disabled()

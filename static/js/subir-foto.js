@@ -15,7 +15,7 @@
 //
 // Si algo falla, la promesa se rechaza con el mensaje de la app (ya dice qué hacer) o uno propio.
 // También si pasa un minuto sin avanzar (el tiempo sin avance, no el total): la subida se da por
-// perdida (`error.perdida`) y lo que llegue de ella después no hace nada.
+// perdida y lo que llegue de ella después no hace nada.
 //
 // Archivo estático y sin nada en línea: lo exige la CSP (config/settings.py).
 (function () {
@@ -24,8 +24,15 @@
   var LADO_MAXIMO = 2000;
   var CALIDAD = 0.85;
   var SIN_AVANZAR = 60 * 1000;
-  var FOTO = { noSubio: "La foto no subió", vuelve: "elegirla." };
-  var ARCHIVO = { noSubio: "El archivo no subió", vuelve: "elegirlo." };
+  // Lo que dice la pantalla cuando no sube, según lo que se eligió.
+  var MENSAJES_DE_LA_FOTO = {
+    sinConexion: "La foto no subió. Revisa tu conexión y vuelve a elegirla.",
+    perdida: "La foto no subió: pasó un minuto sin avanzar. Vuelve a elegirla.",
+  };
+  var MENSAJES_DEL_ARCHIVO = {
+    sinConexion: "El archivo no subió. Revisa tu conexión y vuelve a elegirlo.",
+    perdida: "El archivo no subió: pasó un minuto sin avanzar. Vuelve a elegirlo.",
+  };
 
   function reducir(archivo) {
     if (!window.createImageBitmap || !window.HTMLCanvasElement) {
@@ -52,7 +59,7 @@
 
   // Corre `pasos(intento)` y vigila que avance: cada paso llama a `intento.avanza()`, que vuelve
   // a contar el minuto, o que detiene los pasos si la subida ya se dio por perdida.
-  function vigilar(que, pasos) {
+  function vigilar(mensajes, pasos) {
     return new Promise(function (resolver, rechazar) {
       var reloj = null;
       var perdida = null;
@@ -67,8 +74,7 @@
         },
       };
       function perder() {
-        perdida = new Error(que.noSubio + ": pasó un minuto sin avanzar. Vuelve a " + que.vuelve);
-        perdida.perdida = true;
+        perdida = new Error(mensajes.perdida);
         rechazar(perdida);
         if (intento.peticion) {
           intento.peticion.abort();
@@ -83,7 +89,7 @@
     });
   }
 
-  function pedirSubida(formulario, archivo, que) {
+  function pedirSubida(formulario, archivo, mensajes) {
     var csrf = formulario.querySelector("input[name=csrfmiddlewaretoken]").value;
     var datos = new FormData();
     datos.append("tipo", archivo.type || "image/jpeg");
@@ -95,7 +101,7 @@
       credentials: "same-origin",
     })
       .catch(function () {
-        throw new Error(que.noSubio + ". Revisa tu conexión y vuelve a " + que.vuelve);
+        throw new Error(mensajes.sinConexion);
       })
       .then(function (respuesta) {
         return respuesta
@@ -138,24 +144,24 @@
     });
   }
 
-  function pedirYSubir(formulario, archivo, que, intento) {
+  function pedirYSubir(formulario, archivo, mensajes, intento) {
     intento.avanza();
-    return pedirSubida(formulario, archivo, que).then(function (subida) {
+    return pedirSubida(formulario, archivo, mensajes).then(function (subida) {
       intento.avanza();
       return subir(archivo, subida, intento);
     });
   }
 
   window.subirArchivo = function (formulario, archivo) {
-    return vigilar(ARCHIVO, function (intento) {
-      return pedirYSubir(formulario, archivo, ARCHIVO, intento);
+    return vigilar(MENSAJES_DEL_ARCHIVO, function (intento) {
+      return pedirYSubir(formulario, archivo, MENSAJES_DEL_ARCHIVO, intento);
     });
   };
 
   window.subirFoto = function (formulario, archivo) {
-    return vigilar(FOTO, function (intento) {
+    return vigilar(MENSAJES_DE_LA_FOTO, function (intento) {
       return reducir(archivo).then(function (reducido) {
-        return pedirYSubir(formulario, reducido, FOTO, intento);
+        return pedirYSubir(formulario, reducido, MENSAJES_DE_LA_FOTO, intento);
       });
     });
   };
