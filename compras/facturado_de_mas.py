@@ -13,14 +13,13 @@ quien autoriza pedidos en esa obra.
 pedido (`Pedido.total`, con su IVA y su ajuste), y F, lo facturado (`cuadre.Cuadre.facturado`: lo
 que consumen sus facturas que cuentan menos lo que consumen sus egresos que restan), solo hay
 facturado de más si F rebasa el umbral de hoy de la obra y rebasa T; F igual al umbral no rebasa.
-Las facturas se ordenan como se les aplica lo pagado (fecha de emisión, subida y pk); lo pedido se
-llena con las más antiguas, con su consumo neto (sin lo que les consumen los egresos que las
-acreditan, repartido como lo que cobran), y la parte de más de cada una es lo que de su consumo
-neto cae fuera de lo pedido, a lo más lo que cobra. Espera, de cada una, lo que pase de lo que ya
-se le autorizó y sigue valiendo (`Comprobante.de_mas_autorizado`); en total, a lo más lo por pagar.
-Si eso suma `cuadre.UN_PESO` o menos, no espera nada; si pasa, espera completo. Lo facturado se
-compara con su IVA real y solo con lo de ese pedido: no se suman los pedidos recientes al proveedor
-(ADR 0036).
+Lo pedido se llena con las facturas, de la más antigua a la más nueva (fecha de emisión, subida y
+pk), con su consumo neto (sin lo que les consumen los egresos que las acreditan, repartido como lo
+que cobran), y la parte de más de cada una es lo que de su consumo neto cae fuera de lo pedido, a
+lo más lo que cobra. Espera, de cada una, lo que pase de lo que ya se le autorizó y sigue valiendo
+(`Comprobante.de_mas_autorizado`); en total, a lo más lo por pagar. Si eso suma `cuadre.UN_PESO` o
+menos, no espera nada; si pasa, espera completo. Lo facturado se compara con su IVA real y solo con
+lo de ese pedido: no se suman los pedidos recientes al proveedor (ADR 0036).
 
 Es una lectura: se recalcula si cambia el umbral, se liga o desliga una factura, llega un egreso,
 se cierra con faltante o se devuelve al proveedor. Lo que se le debe al proveedor no cambia (lo por
