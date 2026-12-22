@@ -184,7 +184,8 @@ posición.
 Control de obra decide si deja así la pendiente o la quita.
 
 **Etiqueta de ubicación** (ADR 0011). El nivel del edificio o el área de urbanización de la
-partida: solo agrupa y reporta, no es donde se captura. Al elegir, la app la propone
+partida: agrupa y reporta, no es donde se captura; en un prototipo, además, sus niveles dicen qué
+viviendas cuentan (`presupuesto.viviendas`). Al elegir, la app la propone
 (`Opcion.propuesta`): en un prototipo, el nivel que dice el nombre de Opus (PB, N1…N9; sin
 pista, ninguna: todo el edificio); sin lotes, el nombre de su lugar (el agrupador del que
 cuelga), en texto libre. Control de obra la confirma o la corrige al elegir y la cambia después
@@ -1044,8 +1045,8 @@ def _ligar(partidas: list[tuple[PartidaDeControl, list[Nodo]]]) -> None:
 @dataclass
 class ConceptosCambiados(LoQueNoSeReplico):
     """Lo que dejó `cambiar_conceptos`: la partida primero y luego sus réplicas, las que siguen y
-    las nuevas, con sus conceptos nuevos, y lo que no se replicó (en `sin_casar`, cada lote donde
-    no casa ninguno: el de la réplica que se quitó y el que no tenía)."""
+    las nuevas, con sus conceptos nuevos, y lo que no se replicó (en `sin_casar`, cada lote
+    vigente donde no casa ninguno: el de la réplica que se quitó y el que no tenía)."""
 
     cambiadas: list[PartidaDeControl] = field(default_factory=list)
 
@@ -1063,8 +1064,9 @@ def cambiar_conceptos(
     la de la rama modelo
     (`RamaModelo.de_la_rama`), cada lote vigente sin réplica donde ahora casa alguno recibe la
     suya, como al juntar; una juntada a mano en otro lote o que una versión sacó de la rama modelo
-    sigue sin réplicas nuevas, y esto no vuelve rama modelo a ningún lote. Todo lote donde no casa
-    ninguno va a `sin_casar`, tuviera réplica o no. Uno que casa pero en ese lote ya es de otra
+    sigue sin réplicas nuevas, y esto no vuelve rama modelo a ningún lote. Todo lote vigente
+    donde no casa ninguno va a `sin_casar`, tuviera réplica o no; uno retirado pierde la suya sin
+    anotarse. Uno que casa pero en ese lote ya es de otra
     partida no va en la réplica: se avisa en `ya_ocupados`.
 
     Todo o nada: `EleccionRechazada` con el porqué de cada rechazo, también si ella o una réplica
@@ -1120,7 +1122,9 @@ def cambiar_conceptos(
             ligadas.append((replica, destinos))
         else:
             quitadas.append(replica)
-            resultado.sin_casar.append((replica.lote, partida))
+            # En un lote retirado no hay dónde elegirla a mano.
+            if replica.lote.renglon_id in contexto.lotes:
+                resultado.sin_casar.append((replica.lote, partida))
     # `_borrar`: si se va la clave del lote que vuelve, la toma esta partida y la llevan las demás.
     _borrar(la_rama, quitadas)
     partida.refresh_from_db(fields=["modelo"])
@@ -1245,7 +1249,8 @@ def etiquetar(
     `lectura_para_guardar`, si quien guarda la comparte; de ella salen quién manda y las réplicas,
     y sus partidas son las que cambian. Sin ella, se leen aquí.
 
-    Solo reagrupa: no mueve capturas ni cargos, así que se permite con avance capturado. Todo o
+    No mueve capturas ni cargos (sí los niveles del prototipo y, con ellos, qué viviendas cuentan:
+    `viviendas.al_cambiar_los_niveles`), así que se permite con avance capturado. Todo o
     nada: `EtiquetaRechazada` si alguna es réplica (se cambia en la rama modelo), es de otro
     presupuesto o no es un nivel del edificio en un prototipo.
     """

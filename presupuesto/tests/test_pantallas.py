@@ -29,7 +29,7 @@ from presupuesto.tests.utiles import (
     recursos_con,
     renglon_de_opus,
 )
-from tests.elementos import elemento, elementos, texto
+from tests.elementos import elemento, elementos, mensajes, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -68,7 +68,50 @@ def test_el_administrador_sube_revisa_y_publica_la_primera_version(como_admin, o
     presupuesto = Presupuesto.objects.get(obra=obra)
     assert presupuesto.nombre == "Prototipo A"
     assert publicada.url == reverse("presupuesto:presupuesto", args=[presupuesto.pk])
-    assert "Versión 1 de Prototipo A publicada" in como_admin.get(publicada.url).text
+    # Sin cuentas: en la versión 1 no hay una anterior con la cual comparar.
+    assert mensajes(como_admin.get(publicada.url).text) == [
+        "Versión 1 de Prototipo A publicada. Publicado como presupuesto de urbanización."
+    ]
+
+
+def test_publicar_cuenta_los_renglones_nuevos_y_no_los_llama_pendientes(como_admin, obra):
+    presupuesto = publicar_sintetico(obra).presupuesto
+
+    def publicar(contenido):
+        respuesta = _subir(como_admin, obra, contenido)
+        return como_admin.post(respuesta.url, {}, follow=True).text
+
+    con_uno = publicar(modificado_en_opus())
+    con_tres = publicar(muros_del_3_de_vuelta())
+
+    tipo = "Publicado como presupuesto de urbanización."
+    assert mensajes(con_uno) == [
+        f"Versión 2 de {presupuesto} publicada: 1 renglón nuevo y 2 retirados. {tipo}"
+    ]
+    assert mensajes(con_tres) == [
+        f"Versión 3 de {presupuesto} publicada: 3 renglones nuevos y 1 retirado. {tipo}"
+    ]
+
+
+def test_el_presupuesto_dice_renglones_nuevos_y_no_pendientes(client, obra):
+    presupuesto = publicar_sintetico(obra).presupuesto
+    publicar_sintetico(obra, modificado_en_opus())
+    publicar_sintetico(obra, muros_del_3_de_vuelta())
+    _ver(client, "control-de-obra", obra)
+    url = reverse("presupuesto:presupuesto", args=[presupuesto.pk])
+
+    de_la_3 = client.get(url).text
+    de_la_2 = client.get(url, {"version": "2"}).text
+
+    explicacion = "Renglones que no venían en la versión anterior."
+    nuevos_3, nuevos_2 = (elemento(h, "[data-renglones-nuevos]") for h in (de_la_3, de_la_2))
+    assert texto(nuevos_3).startswith(
+        f"3 renglones nuevos en esta versión {explicacion} Clave Descripción"
+    )
+    assert texto(nuevos_2).startswith(
+        f"1 renglón nuevo en esta versión {explicacion} Clave Descripción"
+    )
+    assert "3 nuevos · 1 retirado" in texto(elemento(de_la_3, "[data-version='3']"))
 
 
 def test_publicar_otra_vez_el_mismo_respaldo_avisa_que_no_deja_pendientes_ni_retirados(
@@ -83,7 +126,9 @@ def test_publicar_otra_vez_el_mismo_respaldo_avisa_que_no_deja_pendientes_ni_ret
     assert "Versión 2 de Arboleda sintético" in revision
     assert "0 renglones nuevos" in revision
     assert "0 retirados" in revision
-    assert "Versión 2 de Arboleda sintético publicada: 0 pendientes y 0 retirados." in publicada
+    assert (
+        "Versión 2 de Arboleda sintético publicada: 0 renglones nuevos y 0 retirados." in publicada
+    )
     assert presupuesto.versiones.count() == 2
 
 
@@ -287,7 +332,7 @@ def test_las_versiones_anteriores_se_siguen_consultando(client, obra):
     assert "Muros" not in vigente_3
     assert "Muros" in base_3
     assert "Versión base" in versiones
-    assert "1 pendiente · 2 retirados" in texto(elemento(versiones, "[data-version='2']"))
+    assert "1 nuevo · 2 retirados" in texto(elemento(versiones, "[data-version='2']"))
 
 
 def _version_mostrada(client, presupuesto, version: str):
@@ -329,12 +374,12 @@ def test_cada_version_cuenta_sus_renglones_nuevos_y_los_que_retira_de_la_anterio
     versiones = client.get(reverse("presupuesto:presupuesto", args=[presupuesto.pk])).text
 
     assert _cambios(versiones, 1)[-1] == "0 retirados"
-    assert _cambios(versiones, 1)[0].endswith(" 0 pendientes")
+    assert _cambios(versiones, 1)[0].endswith(" 0 nuevos")
     assert _cambios(versiones, 2)[-1] == "2 retirados"
-    assert _cambios(versiones, 2)[0].endswith(" 1 pendiente")
+    assert _cambios(versiones, 2)[0].endswith(" 1 nuevo")
     # Contados contra la base, serían 0 retirados: se cuentan contra la anterior.
     assert _cambios(versiones, 3)[-1] == "1 retirado"
-    assert _cambios(versiones, 3)[0].endswith(" 3 pendientes")
+    assert _cambios(versiones, 3)[0].endswith(" 3 nuevos")
 
 
 def _con_versiones(obra, cuantas):

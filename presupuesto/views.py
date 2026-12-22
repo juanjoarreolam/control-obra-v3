@@ -23,7 +23,15 @@ from cuentas.permisos import exigir, puede
 from obras.models import Obra
 from presupuesto import excel_de_la_explosion as en_excel
 from presupuesto import explosion as explosiones
-from presupuesto import lotificacion, partidas, publicacion, tipo_de_presupuesto, versiones, vigente
+from presupuesto import (
+    lotificacion,
+    partidas,
+    publicacion,
+    tipo_de_presupuesto,
+    versiones,
+    vigente,
+    viviendas,
+)
 from presupuesto.acceso import PARTIDAS, PRESUPUESTOS, PUBLICACION
 from presupuesto.forms import FormularioDeArchivo, FormularioDeNivel, FormularioDePublicacion
 from presupuesto.hoja_de_excel import descarga
@@ -82,12 +90,10 @@ def revisar(request, pk):
             form.add_error(None, str(error))
         else:
             version = publicada.version
-            pendientes = versiones.pendientes_en(version).count()
-            retirados = versiones.retirados_en(version).count()
             messages.success(
                 request,
-                f"Versión {version.numero} de {version.presupuesto} publicada: "
-                f"{_contar(pendientes, 'pendiente')} y {_contar(retirados, 'retirado')}. "
+                f"Versión {version.numero} de {version.presupuesto} publicada"
+                f"{_lo_que_cambio(version)}. "
                 f"Publicado como presupuesto de {version.presupuesto.tipo.label.lower()}.",
             )
             _avisar_los_que_vuelven_con_excepcion(request, publicada.vuelven_con_excepcion)
@@ -118,6 +124,16 @@ def revisar(request, pk):
         "conflictos": _conflictos(revision),
     }
     return render(request, "presupuesto/revisar.html", contexto)
+
+
+def _lo_que_cambio(version: Version) -> str:
+    """«: 4 renglones nuevos y 0 retirados», respecto de la versión anterior; vacío en la base, que
+    no tiene con cuál compararse."""
+    if version.es_base:
+        return ""
+    nuevos = versiones.pendientes_en(version).count()
+    renglones = "1 renglón nuevo" if nuevos == 1 else f"{nuevos} renglones nuevos"
+    return f": {renglones} y {_contar(versiones.retirados_en(version).count(), 'retirado')}"
 
 
 def _como_la_escribio_opus(fecha_respaldo: str) -> datetime.datetime | None:
@@ -279,7 +295,7 @@ def _guardar_partidas(request, elegido: Presupuesto) -> None:
     """Las etiquetas que control de obra cambió (`etiqueta-partida-<pk>`), los nombres cortos que
     puso, cambió o borró (`nombre-partida-<pk>`) y los agrupadores y conceptos que marcó
     (`renglon`), con la etiqueta que confirmó para cada uno (`etiqueta-renglon-<pk>`). Todo o
-    nada."""
+    nada. Si con eso cambian los niveles del prototipo y cuántas viviendas cuentan, lo avisa."""
     ids = enviados.enteros(request.POST.getlist("renglon"))
     renglones = list(Renglon.objects.filter(presupuesto=elegido, pk__in=ids))
     confirmadas = {
@@ -297,6 +313,7 @@ def _guardar_partidas(request, elegido: Presupuesto) -> None:
             # lectura no conoce: de ellas `es_replica` responde por su modelo, sin releer.
             lectura = partidas.lectura_para_guardar(elegido, con_el_arbol=bool(renglones))
             la_rama = lectura.la_rama
+            niveles = vigente.etiquetas(lectura.presupuesto, la_rama)  # antes de cambiarlas
             cambiadas = (
                 partidas.etiquetar(request.user, elegido, cambios, lectura) if cambios else []
             )
@@ -305,6 +322,13 @@ def _guardar_partidas(request, elegido: Presupuesto) -> None:
                 partidas.elegir(request.user, elegido, renglones, confirmadas, lectura=lectura)
                 if renglones
                 else None
+            )
+            # Las etiquetas cambiaron en la misma lectura; las de lo elegido, que ella no trae, van
+            # aparte.
+            quedan = {*vigente.etiquetas(lectura.presupuesto, la_rama)}
+            quedan |= {p.etiqueta for p in eleccion.creadas if p.etiqueta} if eleccion else set()
+            de_las_viviendas = viviendas.al_cambiar_los_niveles(
+                lectura.presupuesto, niveles, quedan
             )
     except (
         partidas.EtiquetaRechazada,
@@ -340,6 +364,8 @@ def _guardar_partidas(request, elegido: Presupuesto) -> None:
             "partidas de control elegidas",
         )
         _avisar_sin_casar(request, eleccion.sin_casar)
+    if de_las_viviendas:
+        messages.warning(request, de_las_viviendas)
 
 
 def _avisar_los_que_vuelven_con_excepcion(request, lotes: list[Lote]) -> None:

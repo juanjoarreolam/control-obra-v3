@@ -178,7 +178,7 @@
         {% if etiquetas %}<p>Áreas de urbanización: {{ etiquetas|join:", " }}</p>{% endif %}
       {% endif %}
       {% if edita %}
-        <p class="tenue">Cada partida lleva su etiqueta de ubicación: {% if rama.lote %}el nivel del edificio, propuesto con su nombre de Opus (sin nivel, es de todo el edificio){% else %}el área de urbanización, propuesta con el nombre de su lugar{% endif %}. Confírmala o corrígela antes de guardar; solo agrupa la captura y los porcentajes.</p>
+        <p class="tenue" data-sobre-la-etiqueta>Cada partida lleva su etiqueta de ubicación: {% if rama.lote %}el nivel del edificio, propuesto con su nombre de Opus (sin nivel, es de todo el edificio){% else %}el área de urbanización, propuesta con el nombre de su lugar{% endif %}. Confírmala o corrígela antes de guardar; {% if rama.lote %}agrupa la captura y los porcentajes, y define qué viviendas cuentan{% else %}solo agrupa la captura y los porcentajes{% endif %}.</p>
       {% endif %}
     </div>
 

@@ -338,7 +338,7 @@ def test_tras_el_rechazo_y_la_ida_y_vuelta_se_publica_con_lo_mandado(navegador):
 
     mensaje = _publicar(pagina)
 
-    assert mensaje.startswith(f"Versión 1 de {ETAPA_2} publicada:")
+    assert mensaje.startswith(f"Versión 1 de {ETAPA_2} publicada.")
     assert mensaje.endswith("Publicado como presupuesto de urbanización.")
     assert Presupuesto.objects.filter(obra=obra).count() == 3
     nuevo = Presupuesto.objects.get(obra=obra, nombre=ETAPA_2)
@@ -462,7 +462,7 @@ def test_tras_el_segundo_rechazo_se_publica_con_lo_del_primero(navegador):
 
     mensaje = _publicar(pagina)
 
-    assert mensaje.startswith(f"Versión 1 de {ETAPA_2} publicada:")
+    assert mensaje.startswith(f"Versión 1 de {ETAPA_2} publicada.")
     assert mensaje.endswith("Publicado como presupuesto de urbanización.")
     assert Presupuesto.objects.filter(obra=obra).count() == 3
     nuevo = Presupuesto.objects.get(obra=obra, nombre=ETAPA_2)
