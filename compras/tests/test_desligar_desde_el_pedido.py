@@ -32,6 +32,7 @@ from compras.models import (
     RenglonDeTransferencia,
     SituacionDeLaFactura,
     TipoDeComprobante,
+    Transferencia,
 )
 from compras.tests.ligar_al_pedido import CANCELADA, LIGADA, Escenario, _validado
 from compras.tests.ligar_en_facturas import href_en, pestana_del_pedido
@@ -102,6 +103,13 @@ class Caso:
         """Un pago sin factura al pedido, registrado el 12 Dic."""
         pagado = transferencia(self.e.admin, (self.pedidos[pedido], monto), fecha=dic(12))
         return pagado.renglones.get()
+
+    def en_lugar_de_lo_pagado(self, pedido: str, monto: str | None) -> None:
+        """Un solo pago al pedido, de `monto`, en lugar de los que tenía; con None, ninguno. Se
+        va la transferencia entera: sus renglones siempre suman su monto."""
+        Transferencia.objects.filter(renglones__pedido=self.pedidos[pedido]).delete()
+        if monto is not None:
+            self.pagar(pedido, monto)
 
     def poner_fechas(self, folio: str, *, vencimiento=None, programada=None) -> None:
         ahora = timezone.now()
@@ -420,7 +428,7 @@ def test_el_aviso_reparte_lo_pagado_con_el_total_que_ya_resta_la_retencion(clien
 
 
 def test_el_aviso_con_lo_pagado_que_alcanza_a_lo_por_facturar(client, c):
-    RenglonDeTransferencia.objects.filter(pedido=c.pedidos["PE-412"]).update(monto=D("80000.00"))
+    c.en_lugar_de_lo_pagado("PE-412", "80000.00")
     aviso = _aviso(_pantalla(client, c.marta, c["PE-412"]), c["CV-1103"])
 
     assert _documentos(aviso) == {
@@ -435,7 +443,7 @@ def test_el_aviso_con_lo_pagado_que_alcanza_a_lo_por_facturar(client, c):
 
 @pytest.mark.parametrize(("pagado", "a_favor"), [("25520.00", "$2,320.00"), ("23200.00", "$0.00")])
 def test_el_aviso_dice_el_saldo_a_favor_que_dejaria_desligar(client, c, pagado, a_favor):
-    RenglonDeTransferencia.objects.filter(pedido=c.pedidos["PE-418"]).update(monto=D(pagado))
+    c.en_lugar_de_lo_pagado("PE-418", pagado)
     aviso = _aviso(_pantalla(client, c.marta, c["PE-418"]), c["BV-1311"])
 
     documentos = _documentos(aviso)
@@ -445,7 +453,7 @@ def test_el_aviso_dice_el_saldo_a_favor_que_dejaria_desligar(client, c, pagado, 
 
 
 def test_el_aviso_sin_pagos_no_da_nada_por_pagado(client, c):
-    RenglonDeTransferencia.objects.filter(pedido=c.pedidos["PE-412"]).delete()
+    c.en_lugar_de_lo_pagado("PE-412", None)
     aviso = _aviso(_pantalla(client, c.marta, c["PE-412"]), c["CV-1103"])
 
     assert set(_documentos(aviso).values()) == {"sin pago."}
@@ -519,7 +527,7 @@ def test_desligar_cv_1103_con_80_000_pagados_dice_lo_pedido_aun_sin_factura_en_e
     client, c
 ):
     """Ticket #167: el mensaje nombra lo pedido aún sin factura, con el mismo reparto."""
-    RenglonDeTransferencia.objects.filter(pedido=c.pedidos["PE-412"]).update(monto=D("80000.00"))
+    c.en_lugar_de_lo_pagado("PE-412", "80000.00")
 
     respuesta = _desligar(client, c.marta, c["CV-1103"], c["PE-412"], seguir=True)
 
@@ -536,7 +544,7 @@ PALABRAS_QUE_NO_SALEN = ("cuadrar", "conciliación", "lo por facturar")
 
 
 def test_la_pestana_con_el_aviso_pintado_no_dice_lo_por_facturar(client, c):
-    RenglonDeTransferencia.objects.filter(pedido=c.pedidos["PE-412"]).update(monto=D("80000.00"))
+    c.en_lugar_de_lo_pagado("PE-412", "80000.00")
     html = _pantalla(client, c.marta, c["PE-412"])
 
     # Control: el aviso sí está y nombra el importe y lo pagado.
@@ -550,7 +558,7 @@ def test_la_pestana_con_el_aviso_pintado_no_dice_lo_por_facturar(client, c):
 
 
 def test_la_pestana_con_el_mensaje_de_desligar_no_dice_lo_por_facturar(client, c):
-    RenglonDeTransferencia.objects.filter(pedido=c.pedidos["PE-412"]).update(monto=D("80000.00"))
+    c.en_lugar_de_lo_pagado("PE-412", "80000.00")
 
     html = _desligar(client, c.marta, c["CV-1103"], c["PE-412"], seguir=True).content.decode()
 
