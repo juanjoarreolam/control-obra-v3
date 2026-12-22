@@ -14,9 +14,11 @@ empresa y de obra.
 Entran las obras donde el usuario abre Pagos (`acceso.PAGOS`: «Ver pagos» o «Registrar pagos», y
 además ver costos). Cada pedido con folio que no está cancelado (emitido o cerrado) da un renglón
 por cada factura con saldo y uno por lo por facturar, si queda algo: la lectura de
-`compras.por_pagar`, que aplica lo pagado a sus facturas de la más antigua a la más nueva y
-después a lo por facturar. Lo pagado de más queda **a favor** del pedido, aparte, también el de
-un pedido cancelado con pagos: no se descuenta de ningún renglón.
+`compras.por_pagar`, que aplica cada pago que nombra una factura a esa factura, hasta lo que cobra,
+y lo demás pagado al pedido (sus pagos sin factura, lo pagado de más a una factura y lo que nombra a
+una que ya no cuenta) a lo que quede de sus facturas, de la más antigua a la más nueva, y después a
+lo por facturar (ADR 0029). Lo que aún sobra queda **a favor** del pedido, aparte, también el de un
+pedido cancelado con pagos: no se descuenta de ningún renglón.
 
 Cada contrato con contratista (subcontrato o destajo) da un renglón por cada estimación autorizada
 con saldo (su líquido menos lo pagado) y, si está autorizado, uno por cada anticipo que cuenta con
