@@ -386,8 +386,10 @@ En una obra en curso, compras sube **una sola vez** lo comprado antes de la fech
 con las hojas `Insumos` y `Partidas` llenas con los de la obra; el modelo está en
 `docs/plantillas/`), la llena y la sube. `compras.previas.cargar` valida todo el archivo (clave
 en los presupuestos vigentes, fecha anterior al corte, factor si la unidad es nueva, partida y
-lote existentes) y, si algo está mal, no carga nada y señala cada fila. Después se corrigen,
-capturan o quitan en pantalla con las mismas reglas (`previas.guardar`, `previas.quitar`);
+lote existentes) y, si algo está mal, no carga nada y señala cada fila. La plantilla se ofrece
+mientras la obra no tenga ninguna compra previa, tampoco capturada a mano; con la primera, la
+página dice por qué ya no sale y que vuelve al quitarlas todas. Después se corrigen, capturan o
+quitan en pantalla con las mismas reglas (`previas.guardar`, `previas.quitar`);
 corregirlas y quitarlas queda en el historial de cambios con lo que decían antes. Los
 proveedores y las unidades de compra nuevas se dan de alta al cargar, juntos
 (`proveedores.obtener_o_dar_de_alta_varios`, `unidades.definir_varias`): con la obra tomada, a
