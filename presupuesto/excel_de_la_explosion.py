@@ -6,7 +6,7 @@ plantilla). No vuelve a filtrar, dividir ni sumar.
 
 - Arriba, los datos: la obra, el alcance, la versión, la fecha y las opciones elegidas (y, en la
   de la obra, los presupuestos marcados), con las notas de la pantalla (sin la bolsa y, con el
-  texto de `presupuesto.notas`, sin salario base).
+  texto de `presupuesto.notas`, los insumos de hoy en una versión no vigente y sin salario base).
 - Tras una fila vacía, el encabezado de la tabla y una fila por insumo y sección. La sección va
   en columnas propias, para filtrar y sumar en Excel: el presupuesto (solo en la de la obra
   dividida), la división (la partida de Opus, el concepto o la partida de control; por partida
@@ -40,13 +40,15 @@ _EN_LA_BOLSA = "bolsa de la obra"
 class Encabezado:
     """Lo que dice el archivo de dónde sale: la obra, el alcance (el presupuesto y el renglón, o
     la obra), la versión y la fecha en que se descarga. `numero`, el de la versión, en la de un
-    renglón: lo nombra la nota de la mano de obra sin salario base."""
+    renglón: lo nombra la nota de la mano de obra sin salario base. `insumos_de_hoy`, la nota de
+    una versión que no es la vigente (`notas.insumos_de_hoy`); vacía en la vigente."""
 
     obra: str
     alcance: str
     version: str
     fecha: datetime.date
     numero: int | None = None
+    insumos_de_hoy: str = ""
 
 
 def libro(explosion: Explosion, encabezado: Encabezado) -> bytes:
@@ -93,6 +95,8 @@ def _datos(hoja: Hoja, explosion: Explosion, encabezado: Encabezado) -> None:
     hoja.fila("Mano de obra a", _marcadas(explosion.salarios))
     hoja.fila("División", _marcadas(explosion.divisiones))
     hoja.fila("Cantidades", "en unidad de Opus")
+    if encabezado.insumos_de_hoy:
+        hoja.fila("Nota", encabezado.insumos_de_hoy)
     if explosion.sin_bolsa:
         hoja.fila("Nota", "Los importes no incluyen lo que va en porcentaje (bolsa de la obra).")
     # El aviso de la pantalla, palabra por palabra (`_sin_salarios_de_la_explosion.html`).

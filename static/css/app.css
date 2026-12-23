@@ -2805,7 +2805,7 @@ div.texto-corrido { display: flex; flex-direction: column; gap: 0.375rem; }
 .opciones-de-la-explosion input[type="checkbox"] { width: 1.125rem; height: 1.125rem; margin: 0; }
 .opciones-de-la-explosion .avance__pasos { display: flex; flex-wrap: wrap; }
 .opciones-de-la-explosion .avance__paso { min-height: var(--control); padding: 0 0.875rem; white-space: nowrap; }
-.mensaje.explosion__sin-salarios { margin-bottom: 1rem; }
+.mensaje:is(.explosion__sin-salarios, .explosion__insumos-de-hoy) { margin-bottom: 1rem; }
 
 /* Su hoja de impresión (presupuesto/impresion_de_la_explosion.html): una página sin el marco de
    la app, con el encabezado de datos y opciones arriba y las tablas abiertas. En papel, tamaño
