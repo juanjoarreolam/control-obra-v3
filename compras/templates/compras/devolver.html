@@ -63,13 +63,13 @@
         </div>
       </section>
       <div class="recibir__campo formulario--angosto" data-motivo-de-la-devolucion>{{ form.motivo.as_field_group }}</div>
-      <p class="tenue" data-pie-de-devolver>Lo devuelto vuelve a quedar por pedir en su requisición y baja el importe y el saldo por pagar del pedido, salvo dos casos: lo que llegó de más de lo pedido no cambia el pedido, y lo que cubre el excedente del pedido baja el importe y el saldo, pero no vuelve a quedar por pedir.</p>
+      <p class="tenue" data-pie-de-devolver>Lo devuelto vuelve a quedar por pedir en su requisición y baja el importe del pedido, salvo dos casos: lo que llegó de más de lo pedido no cambia el pedido, y lo que cubre el excedente del pedido baja el importe, pero no vuelve a quedar por pedir. Si el pedido ya está facturado, su saldo por pagar baja cuando llega el egreso del proveedor (su nota de crédito).</p>
       <button type="submit" class="boton boton--fijo">Registrar devolución</button>
     </form>
     <script src="{% static 'js/capturas.js' %}" defer></script>
     <script src="{% static 'js/enviar-una-vez.js' %}" defer></script>
   {% else %}
     <p class="vacio" data-nada-por-devolver>No hay nada de esta recepción que se pueda devolver desde el almacén.</p>
-    <p class="tenue" data-pie-de-devolver>Lo devuelto vuelve a quedar por pedir en su requisición y baja el importe y el saldo por pagar del pedido, salvo dos casos: lo que llegó de más de lo pedido no cambia el pedido, y lo que cubre el excedente del pedido baja el importe y el saldo, pero no vuelve a quedar por pedir.</p>
+    <p class="tenue" data-pie-de-devolver>Lo devuelto vuelve a quedar por pedir en su requisición y baja el importe del pedido, salvo dos casos: lo que llegó de más de lo pedido no cambia el pedido, y lo que cubre el excedente del pedido baja el importe, pero no vuelve a quedar por pedir. Si el pedido ya está facturado, su saldo por pagar baja cuando llega el egreso del proveedor (su nota de crédito).</p>
   {% endif %}
 {% endblock %}

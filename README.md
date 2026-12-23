@@ -953,8 +953,10 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
   cancela.
 - El almacenista o compras registran una **devolución a proveedor** desde la recepción
   (`compras.devoluciones`), con motivo: lo devuelto sale del almacén al costo promedio, vuelve a
-  quedar por pedir (como el faltante, sin el excedente del pedido) y deja de contar en el pedido
-  (baja su importe y su saldo por pagar; si ya estaba pagado, queda a favor). Va por insumo: lo
+  quedar por pedir (como el faltante, sin el excedente del pedido) y deja de contar en el pedido:
+  baja su importe y, con él, lo por facturar. Lo que ya está facturado se sigue debiendo hasta que
+  llega el egreso del proveedor (su nota de crédito, ADR 0029); si ya estaba pagado, entonces queda
+  a favor. Va por insumo: lo
   devuelto se descuenta de sus renglones en orden inverso, empezando por el último acreditado. Se
   devuelve también de un pedido cerrado, que sigue cerrado: lo devuelto se vuelve a pedir en otro
   pedido. Devolver lo que llegó **de más** no cambia el pedido: se cuenta por insumo, así que lo

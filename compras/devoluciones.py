@@ -39,11 +39,12 @@ partida: no se carga a ningún frente); lo de la bolsa no estaba en el almacén.
 **directo al frente** (#45) no está en el almacén ni se le dio salida: no se devuelve (se
 rechaza el renglón y no se registra nada). Luego vuelve a quedar por pedir en su requisición o
 artículo de la bolsa, salvo lo que consume el excedente del pedido, y deja de contar en el
-pedido: baja su importe y su saldo por pagar (`comprometido.regresar`, todo el lote al final,
-después de las salidas y dentro de la unidad de trabajo del almacén, que se abre de entrada con
-todos los insumos: los candados de los insumos antes que los de los orígenes, ADR 0010), como en
-el cierre con faltante. Lo que ya salió del almacén no se devuelve: el error del almacén
-(`libro.MovimientoRechazado`, con el insumo y la causa) llega tal cual a quien llama.
+pedido: baja su importe y lo por facturar; lo ya facturado se sigue debiendo hasta que llega el
+egreso del proveedor (`compras.por_pagar`, ADR 0029). Lo hace `comprometido.regresar`, todo el
+lote al final, después de las salidas y dentro de la unidad de trabajo del almacén, que se abre de
+entrada con todos los insumos (los candados de los insumos antes que los de los orígenes, ADR
+0010), como en el cierre con faltante. Lo que ya salió del almacén no se devuelve: el error del
+almacén (`libro.MovimientoRechazado`, con el insumo y la causa) llega tal cual a quien llama.
 Lo que llegó **de más** (más de lo que sigue pedido) nunca se pidió: devolverlo no cambia el
 pedido. Se cuenta por insumo del pedido, con todos sus renglones juntos (`_separar`): si el
 proveedor repuso lo malo en otro viaje, la reposición pudo acreditarse a otro lote, y devolver lo

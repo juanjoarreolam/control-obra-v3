@@ -32,10 +32,10 @@ pytestmark = pytest.mark.django_db
 g, cemex, robledo, caso, almacenista = base.g, base.cemex, base.robledo, base.caso, base.almacenista
 
 PIE = (
-    "Lo devuelto vuelve a quedar por pedir en su requisición y baja el importe y el saldo por "
-    "pagar del pedido, salvo dos casos: lo que llegó de más de lo pedido no cambia el pedido, y lo "
-    "que cubre el excedente del pedido baja el importe y el saldo, pero no vuelve a quedar por "
-    "pedir."
+    "Lo devuelto vuelve a quedar por pedir en su requisición y baja el importe del pedido, salvo "
+    "dos casos: lo que llegó de más de lo pedido no cambia el pedido, y lo que cubre el excedente "
+    "del pedido baja el importe, pero no vuelve a quedar por pedir. Si el pedido ya está "
+    "facturado, su saldo por pagar baja cuando llega el egreso del proveedor (su nota de crédito)."
 )
 PIE_DE_ANTES = "y deja de contar en el pedido: baja su importe y su saldo por pagar."
 
