@@ -229,7 +229,7 @@ class FormularioDeRecepcionDeTraspaso(forms.Form):
                 max_value=renglon.enviada,
                 max_digits=24,
                 decimal_places=10,
-                initial=renglon.enviada.normalize(),
+                initial=f"{renglon.enviada.normalize():f}",  # «100», no «1E+2»
                 label=f"Llegó ({renglon.nombre_de_unidad})",
                 widget=forms.NumberInput(attrs={"inputmode": "decimal", "step": "any"}),
             )

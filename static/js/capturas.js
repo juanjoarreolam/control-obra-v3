@@ -53,6 +53,11 @@
 // espera. Al terminar se envía al primer clic; no se envía solo. («Editar cantidades» de la requisición, con un selector para todos
 // los campos de un insumo, convierte con static/js/unidad-al-editar.js.)
 //
+// Al volver con «Atrás», el navegador puede reponer lo escrito y la unidad con que se dejó la captura
+// después de correr este script: al mostrarse la página se vuelve a leer en qué unidad va lo escrito,
+// y sus cifras la siguen. Si el campo de la cantidad vuelve a lo del servidor (autocomplete="off", el
+// conteo), su selector lo lleva también: vuelven juntos.
+//
 // Al reabrir algo capturado en una unidad que dejó de aplicar, el selector lleva su pk en
 // data-ya-no-aplica (almacen.forms.selector_al_reabrir). Su factor va contra la unidad de Opus
 // anterior y el almacén no la conoce, así que no se convierte: al dejarla, o al volver a ella, lo
@@ -286,6 +291,12 @@
     var enLaUnidad = selector.value; // la unidad en que va lo escrito
     var pedida = 0; // la última conversión: una respuesta vieja no pisa a la nueva
     var esperar = componente ? esperaDe(captura, componente, selector) : function () {};
+    window.addEventListener("pageshow", function () {
+      if (pedida === 0) {
+        enLaUnidad = selector.value;
+        mostrar(captura);
+      }
+    });
     selector.addEventListener("change", function () {
       var de = enLaUnidad;
       var a = selector.value;

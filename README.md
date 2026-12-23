@@ -462,9 +462,9 @@ y perderla quedan en el historial de cambios, con cuántos comprobantes salieron
 facturas ligadas a sus pedidos, no se le quita la validación ni su RFC se cambia o se quita: se
 desligan antes o, para el RFC, se da de alta otro proveedor. Tampoco mientras algún pago nombre una
 de sus facturas, aunque ya no esté ligada (spec #172). En **Inicio → Cotizaciones** de la obra ve lo que está por pedir (renglones de requisiciones enviadas y artículos
-de la bolsa) y captura cada **cotización** en una sola pantalla: proveedor, fecha, condiciones y un
-precio sin IVA por cada cosa que cotizó, en la unidad de Opus o en una unidad de compra (los
-artículos de la bolsa, en su unidad). Cada renglón guarda unidad y factor.
+de la bolsa) y captura cada **cotización** en una sola pantalla: proveedor, fecha (hoy o antes),
+condiciones y un precio sin IVA por cada cosa que cotizó, en la unidad de Opus o en una unidad de
+compra (los artículos de la bolsa, en su unidad). Cada renglón guarda unidad y factor.
 
 `compras.comparativo` confronta, por insumo o artículo, el último precio de cada proveedor en la
 unidad más usada en lo por pedir (contadas juntas las del mismo nombre; de un nombre con varios
@@ -615,9 +615,12 @@ cada uno (los de antes de la spec, sin factura y con el folio que se les captur�
 registra pagos en la obra le da el enlace a «Registrar pago» con los documentos del pedido que se
 pueden pagar ya marcados (`compras.pagos.para_registrar`, con la fuente que `pagos` registra en
 `compras.pagos.REGISTRAR_PAGO_EN`). Cada renglón de **Pagos** lleva a «Registrar pago» con su
-documento marcado. Se paga en parcialidades y antes de recibir. Un pago cumple dos topes: el de cada
-renglón (el saldo de su factura menos lo que de ella espera autorización, o lo que le queda por
-facturar a su pedido) y el de cada pedido (su saldo menos lo que espera). Sin validación de CFDI.
+documento marcado. Las dos pantallas avisan de los pagos que nombran una factura que se desligó de
+uno de sus pedidos y sigue sin ninguno (`compras.pagos.sin_pedido`): no cuentan en ninguna obra, y
+lo que pagaron vuelve a salir por pagar; el monto, solo a quien ve costos. Se paga en parcialidades
+y antes de recibir. Un pago cumple dos topes: el de cada renglón (el saldo de su factura menos lo
+que de ella espera autorización, o lo que le queda por facturar a su pedido) y el de cada pedido (su
+saldo menos lo que espera). Sin validación de CFDI.
 
 - El **saldo por pagar** no se guarda: es lo por pagar del pedido (`compras.por_pagar`): lo que
   cobran sus facturas más lo por facturar, menos lo pagado. Si ya se había pagado más, el saldo

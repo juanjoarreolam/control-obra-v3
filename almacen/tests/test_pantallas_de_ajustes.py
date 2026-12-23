@@ -14,7 +14,7 @@ from almacen.tests.test_libro import _insumo
 from almacen.unidades import Cantidad
 from cuentas.tests.montos import muestra_monto
 from obras.tests.utiles import asignar, crear_obra, crear_usuario
-from tests.elementos import elemento, texto
+from tests.elementos import elemento, elementos, texto
 
 pytestmark = pytest.mark.django_db
 
@@ -307,6 +307,90 @@ def test_el_boton_termina_el_conteo_y_el_mensaje_dice_como_quedo(
     assert [str(m) for m in respuesta.context["messages"]] == [mensaje]
     conteo.refresh_from_db()
     assert conteo.estado == estado
+
+
+def test_quien_consulta_un_conteo_en_captura_no_lee_si_hay_diferencia_hasta_que_se_envia(
+    client, arboleda, almacenista, direccion
+):
+    cemento = _con_existencia(arboleda, almacenista, "60", clave="MAT-CEM")
+    arena = _con_existencia(arboleda, almacenista, "6", clave="MAT-ARE")
+    conteo = conteos.crear(almacenista, arboleda, todos=True)
+    renglones = {r.insumo_id: r.pk for r in conteo.renglones.all()}
+    url = reverse("almacen:conteo", args=[conteo.pk])
+    contado = {f"c-{renglones[cemento.pk]}": "50", f"c-{renglones[arena.pk]}": "6"}
+    client.force_login(almacenista)
+    client.post(url, {**contado, "accion": "guardar"})
+    client.force_login(direccion)
+
+    en_captura = client.get(url).content.decode()
+
+    del_cemento = elemento(en_captura, f"#insumo-{cemento.pk}")
+    assert texto(elemento(del_cemento, "[data-etiqueta=Contado]")) == "50 ton"
+    assert texto(elemento(del_cemento, "[data-etiqueta=Registrado]")) == "60 ton"
+    assert "Sin diferencia" not in en_captura
+    assert "renglon--apagado" not in en_captura
+    # Control: enviado, el cemento dice la suya y la arena, que no tiene.
+    client.force_login(almacenista)
+    client.post(url, {**contado, "accion": "terminar"})
+    client.force_login(direccion)
+    enviado = client.get(url).content.decode()
+    del_cemento = elemento(enviado, f"#insumo-{cemento.pk}")
+    de_la_arena = elemento(enviado, f"#insumo-{arena.pk}")
+    assert "En menos 10 ton" in texto(del_cemento) and "renglon--apagado" not in del_cemento
+    assert "Sin diferencia" in texto(de_la_arena) and "renglon--apagado" in de_la_arena
+
+
+def _recientes(client, obra) -> tuple[str, list[int]]:
+    """«Ajustes recientes»: su encabezado y el pk del ajuste de cada renglón."""
+    pagina = client.get(reverse("almacen:ajustes", args=[obra.pk])).content.decode()
+    seccion = elemento(pagina, "[data-ajustes-recientes]")
+    pks = re.findall(r'<tr id="ajuste-(\d+)"', seccion)
+    return texto(elemento(seccion, "#recientes")), [int(pk) for pk in pks]
+
+
+def test_los_ajustes_recientes_van_por_cuando_se_resolvieron_y_dicen_si_hay_mas_de_30(
+    client, arboleda, almacenista, direccion
+):
+    """El aviso de un ajuste resuelto lleva a su renglón, aunque se haya solicitado antes que los
+    demás."""
+    cemento = _con_existencia(arboleda, almacenista, "10")
+    arena = _con_existencia(arboleda, almacenista, "6", clave="MAT-ARE")
+    el_mas_viejo = ajustes.solicitar(almacenista, arena, D("3"), en_mas=False, motivo="merma")
+    otros = []
+    for _ in range(30):
+        otro = ajustes.solicitar(almacenista, cemento, D("2"), en_mas=False, motivo="merma")
+        ajustes.rechazar(direccion, otro, "Recuenta")
+        otros.append(otro)
+    client.force_login(direccion)
+    assert _recientes(client, arboleda)[0] == "Ajustes recientes 30"  # justo 30: son todos
+
+    ajustes.rechazar(direccion, el_mas_viejo, "Recuenta la arena")
+
+    encabezado, renglones = _recientes(client, arboleda)
+    assert encabezado == "Ajustes recientes los últimos 30"
+    assert renglones == [a.pk for a in (el_mas_viejo, *reversed(otros[1:]))]
+
+
+def test_los_conteos_anteriores_dicen_si_hay_mas_de_30(client, arboleda, almacenista):
+    def anteriores() -> tuple[str, int]:
+        pagina = client.get(reverse("almacen:ajustes", args=[arboleda.pk])).content.decode()
+        seccion = elemento(pagina, "[data-conteos-anteriores]")
+        renglones = elementos(seccion, "[data-conteo]")
+        return texto(elemento(seccion, "#conteos-anteriores")), len(renglones)
+
+    def cerrar(cuantos):
+        for _ in range(cuantos):
+            Conteo.objects.create(
+                obra=arboleda, creado_por=almacenista, estado=EstadoDeConteo.CERRADO
+            )
+
+    client.force_login(almacenista)
+    cerrar(30)
+    assert anteriores() == ("Conteos anteriores", 30)
+
+    cerrar(1)
+
+    assert anteriores() == ("Conteos anteriores los últimos 30", 30)
 
 
 def test_guardar_otra_vez_lo_mismo_no_cambia_lo_registrado_al_contar(client, arboleda, almacenista):
