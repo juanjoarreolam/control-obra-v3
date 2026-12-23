@@ -2372,9 +2372,7 @@ details.desglose > .tabla + p { margin-top: 0.625rem; }
    Plegada ocupa un renglón: lo marcado a la izquierda y los botones a la derecha; en el celular,
    dos: arriba la falta con lo marcado y abajo Ligar, a todo el ancho; lo tenue no sale, y los avisos
    de lo que deja de contar sí, entre los dos. A diferencia de la barra de envío, sigue flotando en
-   la ventana baja: no tiene regla en ella. El panel deja abajo su alto, para que lo último de la
-   pantalla no quede bajo ella, y el margen de foco la cubre; con avisos, que la hacen más alta, los
-   dos dejan `--alto-de-los-avisos` más. */
+   la ventana baja: no tiene regla en ella. */
 .barra-comparar { position: fixed; z-index: 8; left: 0.5rem; right: 0.5rem; bottom: calc(var(--alto-navinf) + 0.5rem + env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; max-height: 70vh; padding: 0.625rem 0.625rem 0.625rem 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radio-panel); box-shadow: var(--sombra-flota); }
 .barra-comparar__suma { flex: 1 1 20rem; min-width: 0; display: flex; flex-direction: column; gap: 0.125rem; }
 .barra-comparar__suma p { margin: 0; font-variant-numeric: tabular-nums; }
@@ -2384,9 +2382,16 @@ details.desglose > .tabla + p { margin-top: 0.625rem; }
 /* El resumen por veredicto (ticket #158): entre lo marcado y los botones; en el celular, solo con
    la barra desplegada, para que plegada siga en dos renglones. */
 .barra-comparar__resumen { flex: 1 1 14rem; min-width: 0; margin: 0; font-size: var(--t-chico); color: var(--text-muted); font-variant-numeric: tabular-nums; }
-html:has([data-deja-de-contar]) { --alto-de-los-avisos: 4.5rem; }
-.contenido:has(.barra-comparar) { padding-bottom: calc(var(--alto-navinf) + 9rem + var(--alto-de-los-avisos, 0rem) + env(safe-area-inset-bottom)); }
-html:has(.barra-comparar) { scroll-padding-bottom: calc(var(--alto-navinf) + 7.5rem + var(--alto-de-los-avisos, 0rem) + env(safe-area-inset-bottom)); }
+/* Los avisos van juntos en un bloque con tope: cuatro renglones y pico (el que queda a medias dice
+   que hay más), que se recorren por dentro si no caben. */
+html:has(.barra-comparar__avisos) { --alto-de-los-avisos: calc(4.75 * 1.45 * var(--t-chico)); }
+.barra-comparar__avisos { display: flex; flex-direction: column; gap: 0.125rem; max-height: var(--alto-de-los-avisos); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+/* Lo que la barra plegada tapa al pie de la ventana, a lo más: con los botones en dos renglones,
+   como cuando Ligar dice por cuánto rebasa, y con los avisos en su tope. El panel lo deja abajo,
+   para que lo último de la pantalla no quede bajo ella, y el margen de foco la cubre; en una ventana
+   muy baja (el celular acostado), sin comerse el lugar de lo que toma el foco entre las barras. */
+html:has(.barra-comparar) { --bajo-la-barra: calc(var(--alto-navinf) + 10.25rem + var(--alto-de-los-avisos, 0rem) + env(safe-area-inset-bottom)); scroll-padding-bottom: min(var(--bajo-la-barra), 100dvh - var(--alto-barra) - 5.5rem); }
+.contenido:has(.barra-comparar) { padding-bottom: var(--bajo-la-barra); }
 @media (max-width: 63.99rem) {
   .barra-comparar__suma .tenue, .barra-comparar [data-revisar-marcadas] { display: none; }
   .barra-comparar__acciones { width: 100%; }
@@ -2395,8 +2400,7 @@ html:has(.barra-comparar) { scroll-padding-bottom: calc(var(--alto-navinf) + 7.5
 }
 @media (min-width: 64rem) {
   .barra-comparar { left: calc(var(--ancho-riel) + 1.25rem); right: 1.25rem; bottom: 1rem; }
-  .contenido:has(.barra-comparar) { padding-bottom: calc(8rem + var(--alto-de-los-avisos, 0rem)); }
-  html:has(.barra-comparar) { scroll-padding-bottom: calc(7rem + var(--alto-de-los-avisos, 0rem)); }
+  html:has(.barra-comparar) { --bajo-la-barra: calc(10.75rem + var(--alto-de-los-avisos, 0rem)); }
 }
 /* La barra desplegada (ticket #157): «Ver comparación» es un <details> entre los botones de la
    barra, que abre solo, también sin JavaScript. Su cuerpo, los pares, sube desde la barra, de su

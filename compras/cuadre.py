@@ -421,8 +421,7 @@ class ComoQuedaria:
     # Las ligadas de hoy que cuentan y dejarían de contar porque otra las sustituiría: una de las
     # de más que dice sustituirlas (`la_sustituye`). Primero las del pedido, en el orden de las
     # ligadas, y luego las de otro (`de_otro_pedido`), por fecha de emisión: las ligadas a él y
-    # las que ya se le desligaron con pagos (`ya_desligada`), que no contaban, pero lo pagado de
-    # ellas se queda ahí.
+    # las que ya no contaban y tienen pagos que se quedan ahí (`ya_no_contaba`).
     dejan_de_contar: list["FacturaQueDejaDeContar"] = field(default_factory=list)
     # De las de menos, los pk de las que, ya por ligar, no contarían: canceladas o no encontradas en
     # el SAT, o sustituidas por otra, también si esa sigue por ligar y hoy, ligadas, sí cuentan. Los
@@ -439,8 +438,8 @@ class ComoQuedaria:
 class FacturaQueDejaDeContar:
     """Una ligada que dejaría de contar con un conjunto supuesto de ligadas, y la que la
     sustituiría. `de_otro_pedido`: no está ligada al del supuesto, sino al suyo, y ahí deja de
-    contar, o ya se desligó de él con pagos (`ya_desligada`); cuál es y lo que se queda en él lo
-    dice `facturas.dejan_de_contar`, según quién lea."""
+    contar, o ya no contaba y tiene pagos en él (`ya_no_contaba`); cuál es y lo que se queda en él
+    lo dice `facturas.dejan_de_contar`, según quién lea."""
 
     factura: Comprobante
     sustituta: Comprobante
@@ -452,6 +451,12 @@ class FacturaQueDejaDeContar:
         sustituirla (`la_sustituye`), y sus pagos son del último pedido que tuvo
         (`_a_su_pedido`)."""
         return self.factura.pedido_id is None
+
+    @property
+    def ya_no_contaba(self) -> bool:
+        """De otro pedido, no contaba desde antes: ya se desligó de él, o sigue ligada y el SAT la
+        canceló o no la encuentra. Se avisa solo por sus pagos, que se quedan en su pedido."""
+        return self.ya_desligada or self.factura.no_cuenta_en_el_sat
 
     @property
     def su_pedido(self) -> Pedido:
@@ -485,8 +490,8 @@ def como_quedarian(supuestos: Iterable[Supuesto]) -> dict[Supuesto, ComoQuedaria
     Qué está sustituida también lo decide el conjunto supuesto (`la_sustituye`): una de más que
     dice sustituir a una ligada la sustituye, y una de menos ya no sustituye a nadie. La ligada que
     así dejaría de contar va en `ComoQuedaria.dejan_de_contar`, con la que la sustituiría; también
-    la ligada a otro pedido y la que ya se desligó de otro con pagos, que no mueven las cifras de
-    este.
+    la ligada a otro pedido y la que ya no contaba y tiene pagos en otro (ya desligada de él, o
+    ligada y cancelada o no encontrada en el SAT), que no mueven las cifras de este.
 
     Nueve consultas, sean cuantos sean los supuestos, los pedidos y las facturas: los renglones y
     el proveedor de los pedidos (si no los traen), las facturas, las que las de más dicen
@@ -511,7 +516,7 @@ def como_quedarian(supuestos: Iterable[Supuesto]) -> dict[Supuesto, ComoQuedaria
             Q(situacion=SituacionDeLaFactura.LIGADA) | _se_desligo_con_pagos(),
             uuid__in=_sustituciones().filter(comprobante__in=de_mas).values("uuid"),
         )
-        .annotate(sustituida=sustituida())
+        .annotate(sustituida=sustituida(), con_pagos=_la_nombra_un_pago())
         .order_by("fecha_emision", "pk")
     )
     por_pk = {f.pk: f for f in leidas}
@@ -545,8 +550,8 @@ def _como_quedaria(
 ) -> ComoQuedaria:
     """`como_quedarian` de un supuesto, en memoria: con las `ligadas` de hoy de su pedido, sus
     facturas `de_mas` como se leyeron, las `de_otros` pedidos que alguna factura de más dice
-    sustituir (ligadas, o ya desligadas con pagos), los `egresos` que acreditan a alguna (con
-    `acreditadas`, de `_con_el_pedido_del_que_restan`) y las `sustitutas` de todas
+    sustituir (ligadas, con `con_pagos`, o ya desligadas con pagos), los `egresos` que acreditan a
+    alguna (con `acreditadas`, de `_con_el_pedido_del_que_restan`) y las `sustitutas` de todas
     (`sustitutas_de`)."""
     pedido = supuesto.pedido
     sin = {f.pk for f in supuesto.menos}
@@ -610,8 +615,13 @@ def _como_quedaria(
             faltan.sort(key=lambda f: (f.fecha_emision, f.pk))
             incompletos.append(EgresoQueCambia(egreso, le_faltan=tuple(faltan)))
     que_cuentan = [f for f in facturas if f.moneda == PESOS and not no_contaria(f)] + restan
-    # De otro pedido se avisa la ligada que hoy cuenta y toda la que ya se desligó con pagos.
-    de_otros_por_avisar = [f for f in de_otros if f.pedido_id is None or _cuenta(f)]
+    # De otro pedido se avisa la ligada que hoy cuenta y, de las que ya no contaban, las que tienen
+    # pagos: las que ya se desligaron y las ligadas que el SAT canceló o no encuentra.
+    de_otros_por_avisar = [
+        f
+        for f in de_otros
+        if f.pedido_id is None or _cuenta(f) or (f.no_cuenta_en_el_sat and f.con_pagos)
+    ]
     return ComoQuedaria(
         pedido=pedido.total,
         facturado=_facturado(que_cuentan),
@@ -724,9 +734,13 @@ def _desligadas_con_pagos(pedido: Pedido) -> QuerySet[Comprobante]:
 
 def _se_desligo_con_pagos() -> Q:
     """Para filtrar facturas: sin liga (por ligar o «no es de pedido»), estuvo ligada a algún pedido
-    (`ultimo_pedido`) y algún renglón de transferencia la nombra."""
-    pagos = RenglonDeTransferencia.objects.filter(factura=OuterRef("pk"))
-    return Q(Exists(pagos), pedido__isnull=True, ultimo_pedido__isnull=False)
+    (`ultimo_pedido`) y algún pago la nombra."""
+    return Q(_la_nombra_un_pago(), pedido__isnull=True, ultimo_pedido__isnull=False)
+
+
+def _la_nombra_un_pago() -> Exists:
+    """Para filtrar o anotar facturas: algún renglón de transferencia la nombra."""
+    return Exists(RenglonDeTransferencia.objects.filter(factura=OuterRef("pk")))
 
 
 def facturado(pedidos) -> dict[int, Decimal]:

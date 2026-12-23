@@ -97,7 +97,7 @@ reconozca.
     dejan_de_contar(quien, dejan) -> [(Comprobante, str)]  # lo que la barra y el mensaje al
                                                 # ligar dicen de cada ligada que una marcada
                                                 # sustituye, también la de otro pedido, y de la
-                                                # que ya se desligó de otro con pagos
+                                                # que ya no contaba y tiene pagos en otro
     formulario_de_ligar(pedido) -> doble_envio.Formulario  # el de ligar de la barra
     bloquear_varias(pks) -> [Comprobante]       # las de `pks`, con su candado, en una sola
                                                 # consulta y por pk (ADR 0010)
@@ -1100,7 +1100,7 @@ class Ligadas:
     """Lo que ligó `ligar_varias`: las facturas, en el orden en que se ligaron, y la falta por
     facturar con que quedó el pedido (`cuadre.Cuadre.falta_por_facturar`). `en_otros_pedidos`: lo
     que se le dice a quien ligó de cada ligada a otro pedido que ellas sustituyen y así dejó de
-    contar, y de la que ya se desligó de otro y tiene pagos en él (`dejan_de_contar`)."""
+    contar, y de la que ya no contaba y tiene pagos en otro (`dejan_de_contar`)."""
 
     facturas: list[Comprobante]
     falta_por_facturar: Decimal
@@ -1191,15 +1191,17 @@ def dejan_de_contar(
     se queda en el COD-7». Lo pagado, solo si lo hay: algún pago nombra a A-1
     (`cuadre.pagado_a_las_facturas`), aunque un egreso ya la haya dejado en cero, o algo de lo
     pagado al COD-7 le toca (`por_pagar.Documento.pagado`, también de un pago sin factura). De la
-    que ya se desligó del COD-7 con pagos, «A-1, por ligar, tiene pagos en el COD-7: la sustituye
-    S-1 y lo pagado se queda en el COD-7». A quien no lee ese pedido (`_lee_el_pedido`) no se lo
-    nombra. Sin importes. Un número fijo de consultas, y solo si hay alguna de otro pedido."""
+    que ya no contaba y tiene pagos en el COD-7, «A-1, por ligar, tiene pagos en el COD-7: la
+    sustituye S-1 y lo pagado se queda en el COD-7», con su situación si ya se desligó de él o, si
+    sigue ligada, «cancelada en el SAT» o «que el SAT no encuentra». A quien no lee ese pedido
+    (`_lee_el_pedido`) no se lo nombra. Sin importes. Un número fijo de consultas, y solo si hay
+    alguna de otro pedido."""
     dejan = list(dejan)
     de_otros = [d.factura for d in dejan if d.de_otro_pedido]
     prefetch_related_objects(
         de_otros, "pedido__empresa", "pedido__renglones", "ultimo_pedido__empresa"
     )
-    ligadas = [f for f in de_otros if f.pedido is not None]
+    ligadas = [d.factura for d in dejan if d.de_otro_pedido and not d.ya_no_contaba]
     con_pago = set(cuadre.pagado_a_las_facturas(ligadas)) | {
         documento.factura.pk
         for lectura in por_pagar.de_varios({f.pedido for f in ligadas}).values()
@@ -1213,16 +1215,11 @@ def dejan_de_contar(
         factura, sustituta = deja.factura.folio_mostrado, deja.sustituta.folio_mostrado
         folio = deja.su_pedido.folio if _lee_el_pedido(quien, deja.su_pedido) else None
         se_queda_en = f"el {folio}" if folio else "ese pedido"
-        if deja.ya_desligada:
-            esta = (
-                "por ligar"
-                if deja.factura.situacion == SituacionDeLaFactura.POR_LIGAR
-                else "marcada como «no es de pedido»"
-            )
+        if deja.ya_no_contaba:
             donde = f"el {folio}" if folio else "un pedido de otra obra"
             return (
-                f"{factura}, {esta}, tiene pagos en {donde}: la sustituye {sustituta} y lo pagado "
-                f"se queda en {se_queda_en}"
+                f"{factura}, {_por_que_no_contaba(deja.factura)}, tiene pagos en {donde}: la "
+                f"sustituye {sustituta} y lo pagado se queda en {se_queda_en}"
             )
         del_pedido = f"del {folio}" if folio else "de un pedido de otra obra"
         texto = f"{factura}, {del_pedido}, deja de contar: la sustituye {sustituta}"
@@ -1231,6 +1228,16 @@ def dejan_de_contar(
         return texto
 
     return [(d.factura, dice(d)) for d in dejan]
+
+
+def _por_que_no_contaba(factura: Comprobante) -> str:
+    """Cómo está una sustituida que ya no contaba (`cuadre.FacturaQueDejaDeContar.ya_no_contaba`),
+    para decirlo tras su folio: sin liga, su situación; ligada, lo que dice de ella el SAT."""
+    if factura.situacion == SituacionDeLaFactura.POR_LIGAR:
+        return "por ligar"
+    if factura.situacion == SituacionDeLaFactura.NO_ES_DE_PEDIDO:
+        return "marcada como «no es de pedido»"
+    return "cancelada en el SAT" if factura.cancelado else "que el SAT no encuentra"
 
 
 def _avisar_si_espera_mas(quien, pedido: Pedido, esperaba: Decimal) -> None:

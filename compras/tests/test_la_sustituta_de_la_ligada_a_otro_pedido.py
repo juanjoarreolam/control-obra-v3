@@ -1,8 +1,9 @@
 """Marcar en «Pedidos por facturar» una factura que sustituye (04) a una ligada a otro pedido: la
 barra y el mensaje al ligar dicen cuál deja de contar, de qué pedido es y, si tiene algo pagado, que
-se queda en ese pedido (ADR 0035, «Cómo quedaría»). También dicen de la que ya se desligó de otro
-pedido y tiene pagos que se quedaron en él. A quien no abre los pedidos de su obra no le nombran el
-pedido. Solo avisa: se liga igual.
+se queda en ese pedido (ADR 0035, «Cómo quedaría»). También dicen de la que ya no contaba y tiene
+pagos que se quedan en otro pedido: la que ya se desligó de él, y la que sigue ligada a él y el SAT
+canceló o no encuentra. A quien no abre los pedidos de su obra no le nombran el pedido. Solo avisa:
+se liga igual.
 
 Los datos comunes están en `tests.pagos_por_factura`: F-501, de $3,000.00, ligada al PE-15 (Torre
 Arce). F-502, de $3,200.00, la sustituye y queda por ligar, porque vale más. PE-11 (Bosque Sur), de
@@ -14,7 +15,7 @@ import datetime
 import pytest
 from django.urls import reverse
 
-from cfdi.estatus import CANCELADO
+from cfdi.estatus import CANCELADO, NO_ENCONTRADO
 from compras import cuadre, facturas
 from compras.models import Comprobante, SituacionDeLaFactura
 from compras.tests.ligar_en_facturas import consultas_de, pedir_las_casillas, pestana_del_pedido
@@ -145,9 +146,11 @@ def test_la_marcada_que_no_sustituye_a_nadie_no_avisa_y_junto_a_la_que_si_lo_dic
     ]
 
 
-def test_la_que_ya_no_contaba_en_su_pedido_no_deja_de_contar(client, c):
+def test_la_que_el_sat_ya_cancelo_en_su_pedido_sin_pagos_no_avisa(client, c):
     assert len(_avisos(client, c, c.tomas, "PE-11", "F-502")) == 1  # control
     en_el_sat(c["F-501"], CANCELADO)
+    # Un pago sin factura del PE-15 no nombra a F-501.
+    _pagar(c, (c["PE-15"], "1000.00"))
 
     assert _avisos(client, c, c.tomas, "PE-11", "F-502") == []
 
@@ -242,6 +245,66 @@ def test_con_dos_ya_desligadas_las_mismas_consultas_que_con_una(client, c):
     assert len(_avisos(client, c, c.tomas, "PE-12", "F-502", "F-202")) == 2  # control
 
 
+# La sustituida que sigue ligada a su pedido y el SAT canceló o no encuentra: tampoco contaba, y sus
+# pagos se quedan en ese pedido.
+
+CANCELADA = (
+    "F-501, cancelada en el SAT, tiene pagos en el PE-15: la sustituye F-502 y lo pagado se queda "
+    "en el PE-15"
+)
+
+
+@pytest.mark.parametrize(
+    ("estado", "esta"),
+    [(CANCELADO, "cancelada en el SAT"), (NO_ENCONTRADO, "que el SAT no encuentra")],
+    ids=["cancelada", "no_encontrada"],
+)
+def test_de_la_ligada_que_ya_no_cuenta_en_el_sat_con_pagos_dice_en_que_pedido_se_quedan(
+    client, c, estado, esta
+):
+    _pagar(c, (c["F-501"], "3000.00"))
+    en_el_sat(c["F-501"], estado)
+
+    assert _avisos(client, c, c.tomas, "PE-11", "F-502") == [
+        f"F-501, {esta}, tiene pagos en el PE-15: la sustituye F-502 y lo pagado se queda en el "
+        "PE-15"
+    ]
+    assert _avisos(client, c, c.nora, "PE-11", "F-502") == [
+        f"F-501, {esta}, tiene pagos en un pedido de otra obra: la sustituye F-502 y lo pagado se "
+        "queda en ese pedido"
+    ]
+    # Control: para el pedido donde están sus pagos no hay nada que avisar.
+    assert _avisos(client, c, c.tomas, "PE-15", "F-502") == []
+
+
+def test_junto_a_una_que_deja_de_contar_cada_una_dice_lo_suyo(client, c):
+    """F-201, del PE-11, sigue contando, con $500.00 pagados; F-501, del PE-15, ya no contaba."""
+    c.otra_factura("202", "3100.00", dia=9, sustituye=c["F-201"])
+    _pagar(c, (c["F-501"], "3000.00"), (c["F-201"], "500.00"))
+    en_el_sat(c["F-501"], CANCELADO)
+
+    assert _avisos(client, c, c.tomas, "PE-12", "F-502", "F-202") == [
+        CANCELADA,
+        "F-201, del PE-11, deja de contar: la sustituye F-202; lo pagado de F-201 se queda en el "
+        "PE-11",
+    ]
+
+
+def test_con_dos_que_ya_no_cuentan_en_el_sat_las_mismas_consultas_que_con_una(client, c):
+    c.otra_factura("202", "3100.00", dia=9, sustituye=c["F-201"])
+    _pagar(c, (c["F-501"], "3000.00"), (c["F-201"], "500.00"))
+    en_el_sat(c["F-501"], CANCELADO)
+    en_el_sat(c["F-201"], NO_ENCONTRADO)
+    pe12, una, dos = c["PE-12"], [c["F-502"].pk], [c["F-502"].pk, c["F-202"].pk]
+    pedir_las_casillas(client, c.tomas, pe12, una)  # lo que la sesión lee una sola vez
+
+    con_una = consultas_de(lambda: pedir_las_casillas(client, c.tomas, pe12, una))
+    con_dos = consultas_de(lambda: pedir_las_casillas(client, c.tomas, pe12, dos))
+
+    assert con_una == con_dos
+    assert len(_avisos(client, c, c.tomas, "PE-12", "F-502", "F-202")) == 2  # control
+
+
 # El mensaje al ligar. Solo avisa: la liga.
 
 
@@ -283,6 +346,16 @@ def test_el_mensaje_al_ligar_dice_la_ya_desligada_con_pagos_y_la_liga(client, c)
         (f"Ligaste 1 factura al PE-11: falta por facturar $1,800.00. {YA_DESLIGADA}", "success")
     ]
     assert _ligada_a(c, "F-502") == "PE-11"
+
+
+def test_el_mensaje_al_ligar_dice_la_que_el_sat_cancelo_con_pagos_y_la_liga(client, c):
+    _pagar(c, (c["F-501"], "3000.00"))
+    en_el_sat(c["F-501"], CANCELADO)
+
+    assert _ligar(client, c, c.tomas, "PE-11", "F-502") == [
+        (f"Ligaste 1 factura al PE-11: falta por facturar $1,800.00. {CANCELADA}", "success")
+    ]
+    assert (_ligada_a(c, "F-502"), _ligada_a(c, "F-501")) == ("PE-11", "PE-15")
 
 
 def test_ligada_al_pedido_de_la_que_sustituye_el_mensaje_no_agrega_nada(client, c):
