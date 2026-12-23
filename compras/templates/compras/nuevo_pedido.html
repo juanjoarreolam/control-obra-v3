@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load cantidades static %}
+{% load cantidades de_la_pantalla static %}
 
 {% block titulo %}Pedido a {{ proveedor }} · {{ obra.nombre }} · Control de Obra{% endblock %}
 
@@ -52,7 +52,7 @@
                 <span class="folio por-insumo__clave" data-clave>{% if i.insumo.insumo %}{{ i.insumo.insumo.clave }}{% else %}{{ i.insumo.articulo.folio }}{% endif %}</span>
                 <span class="por-insumo__total" data-total-del-insumo><span data-cantidad-del-insumo>{{ i.cantidad|cifra }}</span> {{ i.insumo.unidad }}</span>
                 {% if ve_costos %}
-                  <span class="tenue por-insumo__precio" data-precio>${{ i.insumo.precio|floatformat:"2g" }} / {{ i.insumo.unidad }}</span>
+                  <span class="tenue por-insumo__precio" data-precio>{{ i.insumo.precio|precio }} / {{ i.insumo.unidad }}</span>
                   <span class="por-insumo__importe" data-importe>${{ i.importe|floatformat:"2g" }}</span>
                 {% endif %}
                 <span class="por-insumo__de-estado" data-fuera-del-pedido{% if not i.quitado %} hidden{% endif %}>Fuera del pedido</span>

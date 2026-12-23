@@ -4,16 +4,19 @@ Reporte fotográfico). El de borrador lleva la marca de agua y ninguna imagen de
 el definitivo (#206 lo emite) lleva las firmas y no la marca. Todo con datos inventados."""
 
 import datetime
+import io
+import re
 import time
 from decimal import Decimal as D
 
+import pypdf
 import pytest
 from reportlab import rl_config
 
 import archivos
-from cobro import borradores, contratos, estimaciones, pdf
+from cobro import borradores, catalogo, contratos, estimaciones, pdf
 from cobro.models import Firmante, FotoDeLaEstimacion, Papel, PlanoDeConjunto
-from cobro.tests.imagenes import paginas, plano_png, png, tamanos_de_imagenes
+from cobro.tests.imagenes import paginas, plano_pdf, plano_png, png, tamanos_de_imagenes
 from cobro.tests.utiles import a_mano, capturar, emitir, ligado
 
 pytestmark = pytest.mark.django_db
@@ -218,7 +221,72 @@ def test_cada_hoja_de_la_estimacion_lleva_su_total_y_el_acumulado(
     assert acumulados[0] == por_hoja[0] < D("6000")
 
 
+# Una descripción de tantas letras, en palabras numeradas: ninguna se pierde ni se repite.
+
+
+def _de_largo(letras: int) -> str:
+    palabras = [f"p{n:04d}" for n in range(1, letras // 6 + 2)]
+    return " ".join(palabras)[:letras].rsplit(" ", 1)[0]
+
+
+def _concepto_de_largo(contrato, quien, letras: int):
+    return catalogo.agregar(
+        quien,
+        contrato,
+        clave="URB-LARGO",
+        grupo="9 Urbanización",
+        descripcion=_de_largo(letras),
+        unidad="M2",
+        cantidad=D("250"),
+        precio_alzado=D("100"),
+    )
+
+
+# Con 1,600 letras su renglón ya mide más que la hoja; con 7,000, más que tres.
+@pytest.mark.parametrize("letras", [1600, 7000])
+@pytest.mark.parametrize("volumen", [None, D("2")], ids=["sin-volumen", "con-volumen"])
+def test_un_concepto_de_descripcion_larga_sigue_en_la_otra_hoja(
+    archivos_en_memoria, control, del_valle, letras, volumen
+):
+    largo = _concepto_de_largo(del_valle, control, letras)
+    corto = a_mano(del_valle, control, clave="URB-CORTO", precio=D("30"))
+    borrador = borradores.crear(control, del_valle)
+    borradores.a_mano(borrador, corto, volumen=D("1"), renglones=[("Calle", D("1"))])
+    if volumen is not None:
+        borradores.a_mano(borrador, largo, volumen=volumen, renglones=[("Calle", volumen)])
+
+    hojas = paginas(pdf.de_la_estimacion(borrador))
+
+    # Las de la sección, de su título al del Generador.
+    de_la_seccion = [
+        n
+        for n, hoja in enumerate(hojas)
+        if "Estimación" in hoja.splitlines() or "Total de la estimación" in hoja
+    ]
+    seccion = "\n".join(hojas[de_la_seccion[0] : de_la_seccion[-1] + 1])
+    assert re.findall(r"\bp\d{4}\b", seccion) == largo.descripcion.split()
+    # Su importe cuenta una sola vez, en la hoja donde empieza su renglón.
+    total = D("30") + 100 * (volumen or 0)
+    por_hoja = re.findall(r"Total de esta hoja \$([\d.]+) · Acumulado \$([\d.]+)", seccion)
+    assert sum(D(de_la_hoja) for de_la_hoja, _ in por_hoja) == total
+    assert D(por_hoja[-1][1]) == total
+
+
 # Croquis y reporte fotográfico.
+
+
+@pytest.mark.parametrize("letras", [60, 400, 1200, 2500, 7000])
+def test_las_cuatro_fotos_van_en_la_misma_hoja_aunque_la_descripcion_sea_larga(
+    archivos_en_memoria, control, del_valle, letras
+):
+    largo = _concepto_de_largo(del_valle, control, letras)
+    borrador = borradores.crear(control, del_valle)
+    borradores.a_mano(borrador, largo, volumen=D("1"), renglones=[("Calle", D("1"))])
+    _fotos(borrador, largo, 5)
+
+    fotos_por_hoja = [len(i) for i in tamanos_de_imagenes(pdf.de_la_estimacion(borrador))]
+
+    assert [cuantas for cuantas in fotos_por_hoja if cuantas] == [4, 1]
 
 
 def test_el_reporte_fotografico_pone_cuatro_fotos_por_hoja_reducidas(
@@ -246,8 +314,6 @@ def test_el_reporte_fotografico_pone_cuatro_fotos_por_hoja_reducidas(
 
 
 def test_un_plano_en_pdf_se_pega_en_su_hoja_del_croquis(archivos_en_memoria, control, del_valle):
-    from cobro.tests.imagenes import plano_pdf
-
     banqueta = a_mano(del_valle, control, clave="URB-9.1")
     banqueta.planos.add(
         _plano(
@@ -262,6 +328,68 @@ def test_un_plano_en_pdf_se_pega_en_su_hoja_del_croquis(archivos_en_memoria, con
     (croquis,) = [h for h in hojas if "Croquis" in h.splitlines()]
     assert "LOTIFICACION ETAPA UNO" in croquis
     assert all("Hoja" in h and "BORRADOR" in h for h in hojas)
+
+
+def _con_contrasena() -> bytes:
+    cerrado = pypdf.PdfWriter(clone_from=pypdf.PdfReader(io.BytesIO(plano_pdf("CERRADO"))))
+    cerrado.encrypt("abeto", algorithm="RC4-128")
+    return _escrito(cerrado)
+
+
+def _sin_medidas() -> bytes:
+    sin_ancho = pypdf.PdfWriter()
+    sin_ancho.add_blank_page(width=0, height=500)
+    return _escrito(sin_ancho)
+
+
+def _escrito(escritor: pypdf.PdfWriter) -> bytes:
+    salida = io.BytesIO()
+    escritor.write(salida)
+    return salida.getvalue()
+
+
+PLANOS_QUE_NO_SE_LEEN = {
+    "con contraseña": _con_contrasena,
+    "cortado": lambda: plano_pdf("CORTADO")[:400],
+    "no es PDF": lambda: b"<html>no es un plano</html>",
+    "sin páginas": lambda: _escrito(pypdf.PdfWriter()),
+    "sin medidas": _sin_medidas,
+}
+
+
+@pytest.fixture(params=PLANOS_QUE_NO_SE_LEEN)
+def con_un_plano_malo(request, archivos_en_memoria, control, del_valle):
+    """Un borrador con dos conceptos y su plano en PDF: el de URB-1 se lee; el de URB-2, no."""
+    bueno, malo = (a_mano(del_valle, control, clave=clave) for clave in ("URB-1", "URB-2"))
+    for concepto, nombre, datos in (
+        (bueno, "Etapa uno", plano_pdf("LOTIFICACION ETAPA UNO")),
+        (malo, "Etapa dos", PLANOS_QUE_NO_SE_LEEN[request.param]()),
+    ):
+        concepto.planos.add(_plano(del_valle, control, nombre, datos, "application/pdf"))
+    borrador = borradores.crear(control, del_valle)
+    for concepto in (bueno, malo):
+        borradores.a_mano(borrador, concepto, volumen=D("1"), renglones=[("Calle", D("1"))])
+    return borrador
+
+
+def test_el_borrador_sale_aunque_un_plano_en_pdf_no_se_pueda_leer(con_un_plano_malo):
+    hojas = paginas(pdf.de_la_estimacion(con_un_plano_malo))
+
+    (el_bueno,) = [h for h in hojas if "Plano de conjunto: Etapa uno" in h]
+    (el_malo,) = [h for h in hojas if "Plano de conjunto: Etapa dos" in h]
+    assert "No se pudo leer el plano." in el_malo
+    # Control: el que se lee sale pegado, sin el aviso.
+    assert "LOTIFICACION ETAPA UNO" in el_bueno
+    assert "No se pudo leer el plano." not in el_bueno
+
+
+def test_el_definitivo_no_sale_con_un_plano_en_pdf_que_no_se_puede_leer(con_un_plano_malo):
+    with pytest.raises(pdf.PdfRechazado) as rechazo:
+        pdf.de_la_estimacion(con_un_plano_malo, definitivo=True)
+
+    assert str(rechazo.value) == (
+        "El plano «Etapa dos» de URB-2 no se puede leer (¿pide contraseña o está dañado?)."
+    )
 
 
 FALTANTE = "fotos/ya-no-esta.jpg"  # la clave de una foto que ya no está en el bucket

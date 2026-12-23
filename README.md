@@ -386,8 +386,10 @@ En una obra en curso, compras sube **una sola vez** lo comprado antes de la fech
 con las hojas `Insumos` y `Partidas` llenas con los de la obra; el modelo está en
 `docs/plantillas/`), la llena y la sube. `compras.previas.cargar` valida todo el archivo (clave
 en los presupuestos vigentes, fecha anterior al corte, factor si la unidad es nueva, partida y
-lote existentes) y, si algo está mal, no carga nada y señala cada fila. Después se corrigen,
-capturan o quitan en pantalla con las mismas reglas (`previas.guardar`, `previas.quitar`);
+lote existentes) y, si algo está mal, no carga nada y señala cada fila. La plantilla se ofrece
+mientras la obra no tenga ninguna compra previa, tampoco capturada a mano; con la primera, la
+página dice por qué ya no sale y que vuelve al quitarlas todas. Después se corrigen, capturan o
+quitan en pantalla con las mismas reglas (`previas.guardar`, `previas.quitar`);
 corregirlas y quitarlas queda en el historial de cambios con lo que decían antes. Los
 proveedores y las unidades de compra nuevas se dan de alta al cargar, juntos
 (`proveedores.obtener_o_dar_de_alta_varios`, `unidades.definir_varias`): con la obra tomada, a
@@ -956,13 +958,17 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
   cancela.
 - El almacenista o compras registran una **devolución a proveedor** desde la recepción
   (`compras.devoluciones`), con motivo: lo devuelto sale del almacén al costo promedio, vuelve a
-  quedar por pedir (como el faltante, sin el excedente del pedido) y deja de contar en el pedido
-  (baja su importe y su saldo por pagar; si ya estaba pagado, queda a favor). Va por insumo: lo
+  quedar por pedir (como el faltante, sin el excedente del pedido) y deja de contar en el pedido:
+  baja su importe y, con él, lo por facturar. Lo que ya está facturado se sigue debiendo hasta que
+  llega el egreso del proveedor (su nota de crédito, ADR 0029); si ya estaba pagado, entonces queda
+  a favor. Va por insumo: lo
   devuelto se descuenta de sus renglones en orden inverso, empezando por el último acreditado. Se
   devuelve también de un pedido cerrado, que sigue cerrado: lo devuelto se vuelve a pedir en otro
-  pedido. Devolver lo que llegó **de más** no cambia el pedido. Lo recibido de un pedido ya
-  descuenta lo devuelto. Lo que llegó **directo al frente** no está en el almacén: no se ofrece ni
-  se acepta para devolver.
+  pedido. Devolver lo que llegó **de más** no cambia el pedido: se cuenta por insumo, así que lo
+  malo que el proveedor ya repuso no se vuelve a pedir aunque la reposición se haya acreditado a
+  otro lote, y el insumo completo no queda por recibir. Lo recibido de un pedido ya descuenta lo
+  devuelto. Lo que llegó **directo al frente** no está en el almacén: no se ofrece ni se acepta
+  para devolver.
 - Lo recibido de una requisición entra a las **existencias** del almacén de la obra en unidad de
   Opus (el libro convierte), al precio sin IVA por unidad de Opus; lo de la bolsa no entra. Sin
   existencias iniciales: solo cuenta lo recibido desde la fecha de corte.
@@ -1053,8 +1059,8 @@ escrito (`almacen.salidas`).
   ella se marca siempre. La explosión es la del saldo por requisitar: lo de una partida que
   una versión dejó dentro de otra cuenta en la de adentro, y es la que muestra la captura. Una
   partida retirada del presupuesto vigente no admite salidas.
-- **Devolución al almacén**: desde el detalle de la salida, lo que sobró en el frente regresa
-  (en la unidad de la salida, hasta lo que salió) al costo de esa salida y resta de su partida y
+- **Devolución al almacén**: desde el detalle de la salida (la lista las trae todas, en páginas),
+  lo que sobró en el frente regresa (en la unidad de la salida, hasta lo que salió) al costo de esa salida y resta de su partida y
   su lote. Lo cargado a cada partida es `almacen.libro.cargado` (salidas − devoluciones, en
   cantidades por insumo) y el consumo de la obra es `libro.consumo` (importes por partida y
   lote, con el faltante del inventario inicial en `(None, None)`, entre dos fechas locales).

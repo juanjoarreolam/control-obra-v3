@@ -9,8 +9,8 @@ pie de firmas en cada hoja.
   nombre y el cargo de los firmantes, **nunca** su imagen de firma (ADR 0007). Una foto o un
   plano que ya no está en el bucket o que no se puede leer (p. ej. una foto HEIC o en otro formato
   que no sea JPEG, PNG ni WebP, una con un EXIF que no se entiende, o una imagen de más megapíxeles
-  que los que abre `compras.imagenes.abrir`) sale como un recuadro con el aviso, para que el
-  borrador se pueda revisar igual.
+  que los que abre `compras.imagenes.abrir`, o un plano en PDF con contraseña, dañado o sin
+  páginas) sale como un recuadro con el aviso, para que el borrador se pueda revisar igual.
 - **Definitivo** (lo genera #206 al emitir, una sola vez): sin marca de agua y con la imagen de
   firma de cada firmante en cada hoja. Ahí una imagen que falta rechaza el PDF (`PdfRechazado`,
   con el concepto) en lugar de salir con un hueco.
@@ -78,6 +78,8 @@ PESO_MAXIMO = 20 * archivos.MEGA
 TOPE_POR_FOTO = 180 * 1024
 LADO_DE_FOTO = 1600
 FOTOS_POR_HOJA = 4
+_ALTO_MINIMO_DE_UNA_FOTO = 4 * cm
+_RELLENO_DE_LA_TABLA = 7  # arriba y abajo de cada renglón, 3 y 3, y un punto de holgura
 _PESO_BASE = 300 * 1024  # texto, tablas y fuentes de un PDF sin imágenes, de sobra
 
 PAGINA = landscape(letter)
@@ -514,7 +516,11 @@ class _Armado:
         estilo.append(("SPAN", (0, len(filas) - 1), (-2, len(filas) - 1)))
         anchos = [2.6, 5.6, 1.9, 2.0, 2.2, 2.6, 2.1, 2.1, 2.1, 2.1, 2.6]
         escala = ANCHO_UTIL / (sum(anchos) * cm)
-        tabla = Table(filas, colWidths=[a * cm * escala for a in anchos], repeatRows=1)
+        # `splitInRow`: la descripción de un concepto no tiene tope, y el renglón que no cabe en una
+        # hoja sigue en la otra. Su importe se dibuja (y se suma) una vez, donde empieza.
+        tabla = Table(
+            filas, colWidths=[a * cm * escala for a in anchos], repeatRows=1, splitInRow=1
+        )
         tabla.setStyle(TableStyle(estilo))
         return [Paragraph("Estimación", _SECCION), tabla]
 
@@ -605,20 +611,28 @@ class _Armado:
                 c.fotos[i : i + FOTOS_POR_HOJA] for i in range(0, len(c.fotos), FOTOS_POR_HOJA)
             ]
             for numero, fotos in enumerate(grupos or [[]], start=1):
-                partes += [
-                    PageBreak(),
-                    *self._titulo_por_concepto("Reporte fotográfico", c, partes),
-                ]
+                titulo = self._titulo_por_concepto("Reporte fotográfico", c, partes)
+                partes.append(PageBreak())
                 if not fotos:
-                    partes.append(Paragraph("El concepto no tiene fotos.", _AVISO))
+                    partes += [*titulo, Paragraph("El concepto no tiene fotos.", _AVISO)]
                     continue
                 if len(grupos) > 1:
-                    partes.append(Paragraph(f"Fotos, hoja {numero} de {len(grupos)}", _CHICO))
-                partes.append(self._cuadricula(c, fotos))
+                    titulo.append(Paragraph(f"Fotos, hoja {numero} de {len(grupos)}", _CHICO))
+                partes += [*titulo, *self._cuadricula(c, fotos, titulo)]
         return partes
 
-    def _cuadricula(self, c, fotos) -> Table:
-        alto = (self.alto_del_marco - 2.2 * cm) / 2
+    def _cuadricula(self, c, fotos, titulo: list) -> list:
+        """Las fotos de una hoja, a lo más `FOTOS_POR_HOJA`, en lo que deja libre su `titulo`; si la
+        descripción es tan larga que deja muy poco, en la hoja siguiente, para ellas solas."""
+        ocupado = sum(
+            p.wrap(ANCHO_UTIL, self.alto_del_marco)[1] + p.getSpaceAfter() for p in titulo
+        )
+        libre = self.alto_del_marco - ocupado
+        aparte = libre < 2 * _ALTO_MINIMO_DE_UNA_FOTO
+        if aparte:
+            libre = self.alto_del_marco
+        # Cada renglón lleva el relleno de la tabla; de más de lo de siempre no crece.
+        alto = min((self.alto_del_marco - 2.2 * cm) / 2, libre / 2 - _RELLENO_DE_LA_TABLA)
         ancho = ANCHO_UTIL / 2 - 0.4 * cm
         celdas = [
             _Imagen(ancho, alto, lambda f=f: self.imagenes.foto(f.clave, c.concepto)) for f in fotos
@@ -626,7 +640,7 @@ class _Armado:
         celdas += [""] * (FOTOS_POR_HOJA - len(celdas))
         tabla = Table([celdas[:2], celdas[2:]], colWidths=[ANCHO_UTIL / 2] * 2)
         tabla.setStyle(TableStyle([("ALIGN", (0, 0), (-1, -1), "CENTER")]))
-        return tabla
+        return [PageBreak(), tabla] if aparte else [tabla]
 
     def _titulo_por_concepto(self, seccion: str, c, partes: list) -> list:
         """El nombre de la sección (solo en su primera hoja) y el del concepto."""
@@ -714,8 +728,18 @@ class _Imagenes:
         return self._escribir(datos, "png" if _es_png(datos) else "jpg")
 
     def _preparar_plano(self, plano, concepto):
-        datos = self._leer(plano.archivo, f"El plano «{plano.nombre}» de {concepto.clave}")
-        if datos is None or plano.es_pdf:
+        que = f"El plano «{plano.nombre}» de {concepto.clave}"
+        datos = self._leer(plano.archivo, que)
+        if datos is None:
+            return None
+        if plano.es_pdf:
+            # Se abre aquí, donde todavía puede salir su recuadro; se pega al final.
+            try:
+                caja = _primera_pagina(datos).mediabox
+                if caja.width <= 0 or caja.height <= 0:
+                    raise ValueError("La primera página no tiene medidas.")
+            except Exception as error:  # pypdf lanza de todo con un archivo dañado
+                return self._ilegible(que, error, "¿pide contraseña o está dañado?")
             return datos
         try:
             imagen = imagenes_subidas.abrir(
@@ -724,7 +748,7 @@ class _Imagenes:
                 pixeles=imagenes_subidas.PIXELES_DE_UN_PLANO,
             )
         except imagenes_subidas.ImagenIlegible as error:
-            return self._ilegible(f"El plano «{plano.nombre}» de {concepto.clave}", error)
+            return self._ilegible(que, error)
         tope = (
             int(ANCHO_UTIL / 72 * _DPI_DEL_PLANO),
             int(PAGINA[1] / 72 * _DPI_DEL_PLANO),
@@ -748,11 +772,11 @@ class _Imagenes:
                 raise PdfRechazado(f"{que} ya no está en el almacenamiento.") from None
             return None
 
-    def _ilegible(self, que: str, error: Exception) -> None:
+    def _ilegible(
+        self, que: str, error: Exception, por_que: str = "¿HEIC, dañada o demasiado grande?"
+    ) -> None:
         if self.definitivo:
-            raise PdfRechazado(
-                f"{que} no se puede leer (¿HEIC, dañada o demasiado grande?)."
-            ) from error
+            raise PdfRechazado(f"{que} no se puede leer ({por_que}).") from error
         return None
 
     def _escribir(self, datos: bytes, extension: str) -> Path:
@@ -846,16 +870,21 @@ def _hueco(lienzo, ancho, alto, aviso: str) -> None:
     lienzo.restoreState()
 
 
+def _primera_pagina(datos: bytes) -> pypdf.PageObject:
+    """La primera página de un plano en PDF. Uno girado se pega como se ve."""
+    pagina = pypdf.PdfWriter(clone_from=pypdf.PdfReader(io.BytesIO(datos))).pages[0]
+    if pagina.rotation:
+        pagina.transfer_rotation_to_content()
+    return pagina
+
+
 def _pegar_planos(pdf: bytes, planos: list[_PlanoEnPdf]) -> bytes:
     """Pega la primera página de cada plano en PDF, vectorial, centrada en su caja."""
     escritor = pypdf.PdfWriter(clone_from=pypdf.PdfReader(io.BytesIO(pdf)))
     leidos: dict[bytes, pypdf.PageObject] = {}
     for plano in planos:
         if plano.datos not in leidos:
-            pagina = pypdf.PdfWriter(clone_from=pypdf.PdfReader(io.BytesIO(plano.datos))).pages[0]
-            if pagina.rotation:  # un plano girado se pega como se ve
-                pagina.transfer_rotation_to_content()
-            leidos[plano.datos] = pagina
+            leidos[plano.datos] = _primera_pagina(plano.datos)
         pagina = leidos[plano.datos]
         caja = pagina.mediabox
         x, y, ancho, alto = plano.caja

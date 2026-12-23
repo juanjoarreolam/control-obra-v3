@@ -69,7 +69,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 
 from compras import recepciones
-from compras.comprometido import origen_del_pedido
+from compras.comprometido import llave_del_insumo, origen_del_pedido
 from compras.models import ArticuloDeLaBolsa, Pedido, Recepcion, RenglonDePedido
 from compras.por_insumo import lugar_en_el_arbol
 from presupuesto import vigente
@@ -365,17 +365,11 @@ def _separar(renglones) -> tuple[list, list]:
 
 
 def _juntar(de_requisicion: list) -> list[list]:
-    """Los renglones que comparten insumo, unidad (su nombre y su factor), precio y tasa de IVA,
-    cada grupo en el orden en que llegan y los grupos en el orden de su primer renglón."""
+    """Los renglones del mismo insumo del pedido (`comprometido.llave_del_insumo`), cada grupo en
+    el orden en que llegan y los grupos en el orden de su primer renglón."""
     juntos: dict[tuple, list] = {}
     for renglon in de_requisicion:
-        llave = (
-            renglon.origen.insumo_id,
-            renglon.su_unidad,
-            renglon.precio,
-            renglon.tasa_de_iva,
-        )
-        juntos.setdefault(llave, []).append(renglon)
+        juntos.setdefault(llave_del_insumo(renglon), []).append(renglon)
     return list(juntos.values())
 
 

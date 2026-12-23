@@ -357,7 +357,7 @@ def _armar_pedidos_por_recibir(consulta, quien: _Quien) -> list[Pendiente]:
     pendientes = []
     for pedido in pedidos:
         renglones = list(pedido.renglones.all())
-        falta = {r.pk: recepciones.por_recibir(r, llegado.get(r.pk, CERO)) for r in renglones}
+        falta = recepciones.por_recibir(renglones, llegado)
         insumos = insumos_para_contar(renglones)
         cuanto, unidad, hecho, total, medida = _medidor(insumos, falta)
         if pedido.autorizado_por_id:

@@ -462,8 +462,6 @@ class FormularioDePedido(doble_envio.ConToken):
 
     def _en_el_formulario(self, insumo: InsumoDelPedido) -> InsumoEnElFormulario:
         total = _escrito(self[_total(insumo)], si_no=None)
-        if total is not None and total < 0:
-            total = None
         partes = _lo_que_se_pide(
             insumo.renglones,
             [
@@ -838,18 +836,14 @@ def _motivo_del_excedente(insumo: InsumoDelPedido) -> str:
 
 
 def _escrito(campo: forms.BoundField, si_no: Decimal | None = CERO) -> Decimal | None:
-    """Lo escrito en el campo de cantidad (o, sin enviar, lo propuesto); lo que no es una cantidad
-    mayor que cero cuenta como cero. Con `si_no=None`, lo vacío o lo que no se entiende es `None`
-    y el cero cuenta tal cual (el total del insumo)."""
+    """Lo escrito en el campo de cantidad (o, sin enviar, lo propuesto); lo que el campo no admite
+    (lo que no es un número finito, un negativo, más cifras de las que se guardan) cuenta como cero.
+    Con `si_no=None`, eso y lo vacío es `None` y el cero cuenta tal cual (el total del insumo)."""
     try:
-        valor = campo.field.to_python(campo.value())
+        valor = campo.field.clean(campo.value())
     except forms.ValidationError:
         return si_no
-    if valor is None:
-        return si_no
-    if si_no is None:
-        return valor
-    return valor if valor > 0 else CERO
+    return si_no if valor is None else valor
 
 
 def _tasa_escrita(campo: forms.BoundField) -> int:

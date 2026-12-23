@@ -188,18 +188,25 @@
     if (hoy && otro) hoy.replaceWith(document.importNode(otro, true));
   }
 
+  var ultima = 0;
+
   // Va a `url` sin recargar: pide su pantalla y cambia el detalle y las vistas. `conservar`: lo
-  // escrito sigue en el formulario nuevo. Si algo falla, va de la manera de siempre.
+  // escrito sigue en el formulario nuevo, también lo que se escribió mientras llegaba. Con otro clic
+  // antes de que llegue, solo cuenta el último: una respuesta vieja no pisa a la nueva. Si algo
+  // falla, va de la manera de siempre.
   function ir(url, conservar) {
-    var escrito = conservar ? loEscrito() : NADA;
+    ultima += 1;
+    var esta = ultima;
     fetch(url, { credentials: "same-origin", headers: { Accept: "text/html" } })
       .then(function (respuesta) {
         if (!respuesta.ok || respuesta.redirected) throw new Error(respuesta.url);
         return respuesta.text();
       })
       .then(function (texto) {
+        if (esta !== ultima) return;
         var nuevo = new DOMParser().parseFromString(texto, "text/html");
         if (!nuevo.querySelector("[data-detalle]")) throw new Error(url);
+        var escrito = conservar ? loEscrito() : NADA;
         cambiar("[data-detalle]", nuevo);
         cambiar("[data-vistas]", nuevo);
         history.replaceState(null, "", url);
@@ -209,6 +216,7 @@
         contar();
       })
       .catch(function () {
+        if (esta !== ultima) return;
         window.location.href = url;
       });
   }

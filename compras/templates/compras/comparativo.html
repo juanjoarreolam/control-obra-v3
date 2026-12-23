@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load cantidades %}
+{% load cantidades de_la_pantalla %}
 
 {% block titulo %}Comparativo · {{ c.item.descripcion }} · Control de Obra{% endblock %}
 
@@ -64,9 +64,9 @@
                   {% if con_montos %}
                     <td class="numero oferta__precio" data-etiqueta="Precio sin IVA" data-precio>
                       {% if o.precio is not None %}
-                        <span class="oferta__cifra">${{ o.precio|floatformat:"2g" }} / {{ o.unidad }}</span>
+                        <span class="oferta__cifra">{{ o.precio|precio }} / {{ o.unidad }}</span>
                         {% if o.equivale %}<span class="oferta__linea tenue">{{ o.equivale }}</span>{% endif %}
-                        {% if o.unidad != c.unidad %}<span class="oferta__linea tenue">= ${{ o.precio_comparable|floatformat:"2g" }} / {{ c.unidad }}</span>{% endif %}
+                        {% if o.unidad != c.unidad %}<span class="oferta__linea tenue">= {{ o.precio_comparable|precio }} / {{ c.unidad }}</span>{% endif %}
                       {% endif %}
                     </td>
                     {% if c.costo_de_opus is not None %}

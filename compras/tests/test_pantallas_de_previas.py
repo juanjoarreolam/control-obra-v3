@@ -24,7 +24,7 @@ from obras.tests.utiles import asignar, crear_usuario
 from presupuesto import vigente
 from presupuesto.tests.utiles import edificio_4_en_lugar_del_3, publicar_sintetico
 from tests.capturas import capturas, topes
-from tests.elementos import elemento, elementos, mensajes
+from tests.elementos import elemento, elementos, mensajes, texto
 from tests.envio import envio_al_abrir
 
 pytestmark = pytest.mark.django_db
@@ -396,6 +396,32 @@ VALUA_EL_SOBRANTE = (
     "su precio valúa ese sobrante, que cuenta en el costo real cuando sale. No crea pedidos ni "
     "pagos."
 )
+
+
+def test_tras_capturar_una_a_mano_la_pagina_dice_por_que_ya_no_sale_la_plantilla(client, g):
+    url = _url("previas", g.obra.pk)
+    client.force_login(g.compras)
+    antes = client.get(url).text
+    assert "súbela antes de capturar a mano" in texto(elemento(antes, "[data-subir-la-plantilla]"))
+    assert elementos(antes, "[data-sin-plantilla]") == []
+
+    previa = _compra(g)
+    con_una = client.get(url).text
+
+    assert elementos(con_una, "[data-subir-la-plantilla]") == []
+    assert texto(elemento(con_una, "[data-sin-plantilla]")) == (
+        "La plantilla ya no se puede subir: la obra ya tiene compras previas, cargadas o "
+        "capturadas a mano. Al quitarlas todas, vuelve a salir aquí."
+    )
+    # Quien la consulta sin editarla nunca la sube: no hay nada que explicarle.
+    client.force_login(g.residente)
+    de_consulta = client.get(url).text
+    assert "Cemento gris" in de_consulta
+    assert elementos(de_consulta, "[data-sin-plantilla]") == []
+    # Al quitarla, la plantilla vuelve, como dice la página.
+    client.force_login(g.compras)
+    client.post(_url("quitar_compra_previa", previa.pk))
+    assert len(elementos(client.get(url).text, "[data-subir-la-plantilla]")) == 1
 
 
 def _leeme(libro: bytes) -> list[str]:

@@ -1148,7 +1148,8 @@ class RenglonDePedido(models.Model):
     articulo = models.ForeignKey(
         ArticuloDeLaBolsa, on_delete=models.PROTECT, null=True, related_name="pedidos"
     )
-    descripcion = models.CharField(max_length=300, help_text="Como sale en el PDF.")
+    # Sin tope, como la del insumo: la copia al crear el pedido la guarda completa.
+    descripcion = models.TextField(help_text="La del insumo o el artículo al crear el pedido.")
     unidad_de_compra = models.ForeignKey(
         UnidadDeCompra,
         on_delete=models.PROTECT,

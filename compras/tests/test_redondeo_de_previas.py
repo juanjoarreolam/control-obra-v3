@@ -2,7 +2,8 @@
 carga del Excel y la pantalla «Compra previa»: se redondean (la cantidad a 10 decimales y el precio
 a 4, la mitad hacia arriba) y lo que queda debajo de 0.0001 se rechaza. La misma tabla de casos
 corre por las dos: la carga, directo contra `compras.previas`; la pantalla, con el cliente de
-pruebas, enviando lo que el formulario pinta.
+pruebas, enviando lo que el formulario pinta. El factor de una unidad nueva, que solo trae el Excel,
+se rechaza si redondeado a sus 10 decimales quedaría en cero.
 
 Caso base: una compra previa de «Cemento gris MAT-CEM», 10 bulto a $250.00 con fecha anterior a
 la de corte (2026-10-01); cada caso cambia solo el dato que nombra."""
@@ -139,6 +140,34 @@ def test_la_carga_rechaza_senalando_la_fila(g, campo, escrito, mensaje):
 
     assert [(e.fila, e.mensaje) for e in rechazo.value.errores] == [(2, mensaje)]
     assert not previas.de(g.obra).exists()
+
+
+# El factor de una unidad nueva se guarda a 10 decimales; el de una fórmula puede traer un residuo.
+@pytest.mark.parametrize(
+    ("escrito", "mensaje"),
+    [
+        (1e-11, "El factor debe ser al menos 0.0000000001."),
+        (0, "El factor debe ser mayor que cero."),
+    ],
+)
+def test_la_carga_rechaza_el_factor_que_se_guardaria_en_cero_senalando_la_fila(g, escrito, mensaje):
+    filas = _fila(None, None), _fila(None, None, unidad="caja", factor=escrito)
+
+    with pytest.raises(previas.ArchivoConErrores) as rechazo:
+        previas.cargar(g.compras, g.obra, _archivo(g, *filas))
+
+    assert [(e.fila, e.mensaje) for e in rechazo.value.errores] == [(3, mensaje)]
+    assert not previas.de(g.obra).exists()
+
+
+@pytest.mark.parametrize(("escrito", "guardado"), [(1e-10, D("1E-10")), (40, D("40"))])
+def test_la_carga_guarda_el_factor_de_una_unidad_nueva(g, escrito, guardado):
+    (compra,) = previas.cargar(
+        g.compras, g.obra, _archivo(g, _fila(None, None, unidad="caja", factor=escrito))
+    )
+
+    compra.refresh_from_db()
+    assert (compra.unidad, compra.factor) == ("caja", guardado)
 
 
 @pytest.mark.parametrize(("campo", "escrito", "mensaje"), RECHAZAN, ids=map(_id, RECHAZAN))
