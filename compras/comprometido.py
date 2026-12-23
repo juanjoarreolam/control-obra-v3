@@ -9,6 +9,7 @@ artículo de la bolsa quedó en pedidos y lo que falta por pedir.
     de_la_bolsa_por_articulo(obra) -> {articulo_pk: Decimal}   # el mismo, por artículo
     origen_del_pedido(fila) -> OrigenDelPedido   # el adapter de un renglón de requisición o
                                                  # de un artículo de la bolsa
+    llave_del_insumo(renglon) -> tuple   # la misma en los renglones de un insumo del pedido
     item(fila) -> Item       # el adapter de su item del comparativo (insumo o artículo)
     NoSeCotiza               # el item no se cotiza, o no en esa unidad (`Item`)
 
@@ -148,6 +149,16 @@ def origen_del_pedido(fila: RenglonDeRequisicion | ArticuloDeLaBolsa) -> OrigenD
     if isinstance(fila, RenglonDeRequisicion):
         return _DeRequisicion(fila)
     raise TypeError(f"{fila!r} no es un origen del pedido.")
+
+
+def llave_del_insumo(renglon) -> tuple:
+    """Lo que comparten los renglones de un pedido, o de una propuesta, que son el mismo insumo del
+    pedido (ADR 0027): insumo, unidad (su nombre y su factor), precio y tasa de IVA. Un artículo
+    de la bolsa es su propio insumo del pedido."""
+    origen = origen_del_pedido(renglon.origen)
+    if origen.insumo_id is None:
+        return (origen.clave,)
+    return (origen.insumo_id, renglon.su_unidad, renglon.precio, renglon.tasa_de_iva)
 
 
 @dataclass(frozen=True)

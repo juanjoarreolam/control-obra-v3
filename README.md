@@ -957,9 +957,11 @@ con algo por recibir (`compras.reparto`) y lo de más, al último.
   (baja su importe y su saldo por pagar; si ya estaba pagado, queda a favor). Va por insumo: lo
   devuelto se descuenta de sus renglones en orden inverso, empezando por el último acreditado. Se
   devuelve también de un pedido cerrado, que sigue cerrado: lo devuelto se vuelve a pedir en otro
-  pedido. Devolver lo que llegó **de más** no cambia el pedido. Lo recibido de un pedido ya
-  descuenta lo devuelto. Lo que llegó **directo al frente** no está en el almacén: no se ofrece ni
-  se acepta para devolver.
+  pedido. Devolver lo que llegó **de más** no cambia el pedido: se cuenta por insumo, así que lo
+  malo que el proveedor ya repuso no se vuelve a pedir aunque la reposición se haya acreditado a
+  otro lote, y el insumo completo no queda por recibir. Lo recibido de un pedido ya descuenta lo
+  devuelto. Lo que llegó **directo al frente** no está en el almacén: no se ofrece ni se acepta
+  para devolver.
 - Lo recibido de una requisición entra a las **existencias** del almacén de la obra en unidad de
   Opus (el libro convierte), al precio sin IVA por unidad de Opus; lo de la bolsa no entra. Sin
   existencias iniciales: solo cuenta lo recibido desde la fecha de corte.

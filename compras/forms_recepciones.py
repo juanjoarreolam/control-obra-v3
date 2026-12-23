@@ -106,6 +106,7 @@ class FormularioDeRecepcion(doble_envio.ConToken):
         cargado lo que pide `insumos_del_pedido`."""
         super().__init__(*args, **kwargs)
         self._recibido = {renglon.pk: recibido for renglon, recibido in renglones}
+        self._falta = recepciones.por_recibir([r for r, _ in renglones], self._recibido)
         self._insumos = insumos_del_pedido(renglon for renglon, _ in renglones)
         for insumo in self._insumos:
             self.fields[f"cantidad-{insumo.clave}"] = forms.DecimalField(
@@ -184,7 +185,6 @@ class FormularioDeRecepcion(doble_envio.ConToken):
         return acreditado
 
     def _por_recibir(self, renglon: RenglonDePedido) -> RenglonPorRecibir:
-        recibido = self._recibido[renglon.pk]
         return RenglonPorRecibir(
-            renglon, renglon.comprometida, recibido, recepciones.por_recibir(renglon, recibido)
+            renglon, renglon.comprometida, self._recibido[renglon.pk], self._falta[renglon.pk]
         )
