@@ -59,7 +59,11 @@ class UnidadesDelConteo(forms.Form):
         for renglon in renglones:
             elegida = elegidas.get(renglon.pk)
             campo = forms.ChoiceField(
-                required=False, label="Unidad", initial=str(elegida.pk) if elegida else ""
+                required=False,
+                label="Unidad",
+                initial=str(elegida.pk) if elegida else "",
+                # Como el campo de lo contado: con «Atrás» vuelven juntos a lo guardado.
+                widget=forms.Select(attrs={"autocomplete": "off"}),
             )
             selector_al_reabrir(
                 campo,
