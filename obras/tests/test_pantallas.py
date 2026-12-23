@@ -18,7 +18,7 @@ from obras.tests.utiles import (
     crear_obra,
     crear_usuario,
 )
-from tests.elementos import elemento
+from tests.elementos import elegida, elemento, elementos, mensajes, opciones
 
 pytestmark = pytest.mark.django_db
 
@@ -81,6 +81,9 @@ def test_el_administrador_da_de_alta_y_edita_obras(como_admin, client):
     )
     assert respuesta.status_code == 302
     obra = Obra.objects.get(nombre="Bosques Arboleda")
+    assert mensajes(como_admin.get(respuesta.url).text) == [
+        "Obra Bosques Arboleda dada de alta. Sigue: publicar su presupuesto y dar los roles."
+    ]
 
     como_admin.post(
         reverse("obras:editar", args=[obra.pk]),
@@ -101,6 +104,26 @@ def test_el_administrador_da_de_alta_y_edita_obras(como_admin, client):
     como(client, crear_usuario("residente"))
     assert client.get(reverse("obras:nueva")).status_code == 403
     assert client.get(reverse("obras:editar", args=[obra.pk])).status_code == 403
+
+
+def test_la_lista_de_obras_lleva_a_publicar_a_quien_publica_aunque_no_tenga_rol(client, admin):
+    arboleda, otra = crear_obra("Bosques Arboleda"), crear_obra("Real del Valle")
+    directora = crear_usuario("directora")
+    asignar(directora, "direccion", arboleda)
+
+    def en_la_lista(usuario, obra):
+        return elemento(
+            como(client, usuario).get(reverse("obras:lista")).text, f"[data-obra={obra.pk}]"
+        )
+
+    for obra in (arboleda, otra):
+        publicar = f'href="{reverse("presupuesto:subir", args=[obra.pk])}">Publicar versión</a>'
+        assert publicar in en_la_lista(admin, obra)
+        assert client.get(reverse("presupuesto:subir", args=[obra.pk])).status_code == 200
+    # Dirección ve su obra, sin la liga: no publica.
+    de_la_directora = en_la_lista(directora, arboleda)
+    assert reverse("obras:obra", args=[arboleda.pk]) in de_la_directora
+    assert "Publicar versión" not in de_la_directora
 
 
 def test_el_administrador_asigna_y_quita_roles_y_queda_en_el_historial(como_admin, admin):
@@ -127,14 +150,53 @@ def test_el_administrador_asigna_y_quita_roles_y_queda_en_el_historial(como_admi
     )
 
 
-def test_un_rol_sin_obra_se_asigna_en_todas_las_obras(como_admin):
+def test_un_rol_en_todas_las_obras_se_elige_a_proposito(como_admin):
     directora = crear_usuario("directora")
     rol = Rol.objects.get(clave="direccion")
+    url = reverse("obras:roles_de_usuario", args=[directora.pk])
 
-    como_admin.post(reverse("obras:roles_de_usuario", args=[directora.pk]), {"rol": rol.pk})
+    sin_obra = como_admin.post(url, {"rol": rol.pk, "obra": ""})
+
+    assert sin_obra.status_code == 200
+    assert elementos(sin_obra.text, "#id_obra_error")
+    assert not directora.asignaciones.exists()
+
+    como_admin.post(url, {"rol": rol.pk, "obra": "todas"})
 
     assert puede(directora, Accion.VER_COSTOS, crear_obra("Obra futura"))
     assert "todas las obras" in Cambio.objects.first().descripcion
+
+
+def test_dar_un_rol_abre_sin_obra_elegida_y_ofrece_todas_y_cada_una(como_admin):
+    arboleda, otra = crear_obra("Bosques Arboleda"), crear_obra("Real del Valle")
+    residente = crear_usuario("residente")
+
+    pagina = como_admin.get(reverse("obras:roles_de_usuario", args=[residente.pk])).text
+
+    campo = elemento(pagina, "#id_obra")
+    assert elegida(campo) == ""
+    assert opciones(campo) == [
+        ("", "Elige una obra"),
+        ("todas", "Todas las obras (incluidas las futuras)"),
+        (str(arboleda.pk), "Bosques Arboleda"),
+        (str(otra.pk), "Real del Valle"),
+    ]
+
+
+def test_al_dar_un_rol_dice_cual_y_en_donde_tambien_si_ya_lo_tenia(como_admin):
+    arboleda = crear_obra("Bosques Arboleda")
+    residente = crear_usuario("vero.prueba")
+    rol = Rol.objects.get(clave="residente")
+    url = reverse("obras:roles_de_usuario", args=[residente.pk])
+
+    def dar(obra):
+        respuesta = como_admin.post(url, {"rol": rol.pk, "obra": obra}, follow=True)
+        return mensajes(respuesta.text)
+
+    en_arboleda = ["vero.prueba ya es Residente en Bosques Arboleda."]
+    assert dar(arboleda.pk) == en_arboleda
+    assert dar(arboleda.pk) == en_arboleda
+    assert dar("todas") == ["vero.prueba ya es Residente en todas las obras, también las futuras."]
 
 
 def test_asignar_el_mismo_rol_dos_veces_no_duplica(como_admin):
@@ -231,7 +293,7 @@ def test_un_superusuario_da_y_quita_roles_a_otro_superusuario(client):
     como(client, jefe)
 
     assert 'name="rol"' in elemento(client.get(url).text, "#contenido")
-    client.post(url, {"rol": direccion.pk})
+    client.post(url, {"rol": direccion.pk, "obra": "todas"})
     suya = soporte.asignaciones.get()
     assert (suya.rol, suya.obra) == (direccion, None)
 

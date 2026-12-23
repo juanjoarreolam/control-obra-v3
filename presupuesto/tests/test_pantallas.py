@@ -251,6 +251,28 @@ def test_subir_y_revisar_un_presupuesto_van_de_uno_en_uno_con_lo_demas_pesado(
     assert _subir(como_admin, obra, modificado_en_opus()).status_code == 302
 
 
+def test_la_ruta_de_publicar_lleva_a_la_obra_solo_a_quien_la_ve(client, obra):
+    """El administrador publica sin rol en la obra: su ruta va a la lista de obras, que sí abre."""
+    administrador = crear_administrador()
+    client.force_login(administrador)
+    presupuesto = reverse("presupuesto:presupuesto", args=[publicar_sintetico(obra).presupuesto.pk])
+    revision = _subir(client, obra, modificado_en_opus()).url
+    pantallas = [reverse("presupuesto:subir", args=[obra.pk]), revision, presupuesto]
+    a_la_obra = f'href="{reverse("obras:obra", args=[obra.pk])}">{obra.nombre}</a>'
+    a_la_lista = f'href="{reverse("obras:lista")}">{obra.nombre}</a>'
+
+    def rutas():
+        return [elemento(client.get(url).text, "[data-migas]") for url in pantallas]
+
+    for ruta in rutas():
+        assert a_la_lista in ruta and a_la_obra not in ruta
+
+    asignar(administrador, "residente", obra)  # control: con rol en la obra
+
+    for ruta in rutas():
+        assert a_la_obra in ruta and a_la_lista not in ruta
+
+
 def test_solo_el_administrador_publica(client, obra):
     control = crear_usuario("control")
     asignar(control, "control-de-obra", obra)

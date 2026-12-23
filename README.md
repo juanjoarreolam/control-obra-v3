@@ -273,7 +273,8 @@ viven por diseño.
 
 ## Presupuestos publicados
 
-El administrador sube el archivo del importador en **Presupuesto → Publicar versión**, en el menú de la obra,
+El administrador sube el archivo del importador en **Presupuesto → Publicar versión**, en el menú de la obra
+(sin rol en ella no lo tiene: entra por **Administración → Obras → Publicar versión**),
 revisa a qué presupuesto va y qué cambia, y publica: la versión queda vigente al instante
 ([ADR 0005](docs/adr/0005-versiones-heredan-por-id-de-opus-sin-bloquear.md)).
 
