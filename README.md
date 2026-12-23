@@ -857,9 +857,11 @@ estatus si no es vigente y, si está por ligar, los pedidos que se le proponen.
   lee ese pedido, «…, ligada a un pedido de otra obra: …». Mientras siga por ligar, la sustituida
   cuenta; ligada a mano, la sustituye, y la barra lo dice antes («A-1 deja de contar: la sustituye
   S-1»). Si se marca para otro pedido, la barra y el mensaje al ligar dicen de cuál es la sustituida
-  y que lo pagado de ella se queda ahí («A-1, del COD-7, deja de contar: la sustituye S-1; lo pagado
-  de A-1 se queda en el COD-7»); a quien no lee ese pedido, «de un pedido de otra obra». Solo
-  avisan: se liga igual. Lo que dice sustituir una factura de otro emisor o de otra empresa no se
+  y, solo si tiene algo pagado, que se queda ahí («A-1, del COD-7, deja de contar: la sustituye S-1;
+  lo pagado de A-1 se queda en el COD-7»). También avisan de la que ya se desligó de otro pedido con
+  pagos («A-1, por ligar, tiene pagos en el COD-7: la sustituye S-1 y lo pagado se queda en el
+  COD-7»). A quien no lee ese pedido le dicen «un pedido de otra obra». Solo avisan: se liga igual;
+  en el celular la barra también los enseña. Lo que dice sustituir una factura de otro emisor o de otra empresa no se
   toma en cuenta.
 - Los egresos y complementos de pago dicen su importe (el egreso, con IVA y, si es otro, también
   su total), qué facturas relacionan, si el egreso resta de un pedido y su estatus si no es
