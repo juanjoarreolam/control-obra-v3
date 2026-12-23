@@ -27,7 +27,9 @@ de hoy; tampoco las de un lote que ya salió del contrato (ADR 0022). Un concept
 unidades o a mano, no por las dos (ADR 0006): si tiene posiciones ligadas, el borrador no cuenta su
 volumen a mano, y el de la cancelada no se trae (`a_mano_sin_traer`, aviso); si ya no las tiene, no
 trae las unidades de la cancelada. Una foto de avance cuenta mientras se proponga
-(`fotos_propuestas`): si deja de proponerse no sale, y vuelve si se vuelve a proponer.
+(`fotos_propuestas`): si deja de proponerse no sale, y vuelve si se vuelve a proponer. La unidad
+que entra terminada al fin del periodo y que una captura posterior bajó sigue entrando, también si
+viene de una cancelada: el borrador avisa a qué paso está hoy (`bajaron_despues`).
 **Emitida o cancelada**: las unidades que se congelaron al emitirla (`UnidadEstimada`), su volumen
 a mano aunque el concepto se haya ligado después y los conceptos que tenía el catálogo entonces,
 con sus datos contractuales de entonces (`ConceptoDeLaEstimacion`): su importe por concepto cuadra
@@ -43,7 +45,7 @@ from decimal import Decimal
 from functools import cached_property
 
 from avance import capturas
-from avance.models import FotoDeAvance
+from avance.models import FotoDeAvance, Paso
 from cobro import catalogo, contratos, unidades
 from cobro.models import (
     ConceptoDeLaEstimacion,
@@ -98,6 +100,9 @@ class EnLaEstimacion:
     volumen_anterior: Decimal  # el de la estimación emitida anterior
     acumulado_anterior: Decimal  # el de todas las emitidas anteriores
     fotos: list[FotoDeLaEstimacion]
+    # Las que entran, terminadas al fin del periodo, y una captura posterior bajó: cada una con el
+    # paso de hoy de la más atrasada de sus partidas (aviso).
+    bajaron_despues: list[tuple[Unidad, int]] = field(default_factory=list)
 
     @property
     def de_esta(self) -> Decimal:
@@ -257,7 +262,25 @@ def de(estimacion: EstimacionAlCliente) -> Contenido:
     contenido = Contenido(estimacion, conceptos, _viviendas(todas))
     if estimacion.es_borrador:
         _solo_fotos_de_avance_propuestas(contenido)
+        _anotar_las_que_bajaron_despues(contenido)
     return contenido
+
+
+def _anotar_las_que_bajaron_despues(contenido: Contenido) -> None:
+    """El borrador cuenta por lo capturado hasta el fin de su periodo, y una corrección lleva la
+    fecha del día en que se hace: lo que se bajó después entra igual, y aquí se anota para avisarlo
+    antes de cobrarlo. Las de la cancelada que ya llevan su aviso no se repiten. Una consulta, y
+    ninguna si no entra ninguna unidad."""
+    cargos = {(p, p.lote_id) for c in contenido.conceptos for u in c.unidades for p in u.partidas}
+    if not cargos:
+        return
+    de_hoy = capturas.pasos(cargos)
+    for c in contenido.conceptos:
+        avisadas = {u.clave for u in (*c.precargadas_sin_terminar, *c.precargadas_que_no_cuentan)}
+        for unidad in c.unidades:
+            paso = min((de_hoy[(p.pk, p.lote_id)] for p in unidad.partidas), default=Paso.COMPLETO)
+            if paso < Paso.COMPLETO and unidad.clave not in avisadas:
+                c.bajaron_despues.append((unidad, paso))
 
 
 def _solo_fotos_de_avance_propuestas(contenido: Contenido) -> None:
