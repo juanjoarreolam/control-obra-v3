@@ -493,9 +493,9 @@ class _Barra:
     """La barra de la pestaña (tickets #155 y #157), con al menos una marcada que se liga: cuántas
     son y, a quien ve costos en la obra del pedido, cómo dejarían el pedido (`marcado`,
     `lo_marcado.LoMarcado`; None a los demás) y lo que se avisa de cada ligada que dejaría de
-    contar y de la que ya se desligó de otro pedido con pagos (`dejan_de_contar`, con su factura:
-    `facturas.dejan_de_contar`). A quien liga (`liga`), Ligar, con las marcadas con que se pintó
-    (`del_boton`), y Revisar estatus.
+    contar y de la que ya no contaba y tiene pagos en otro pedido (`dejan_de_contar`, con su
+    factura: `facturas.dejan_de_contar`). A quien liga (`liga`), Ligar, con las marcadas con que se
+    pintó (`del_boton`), y Revisar estatus.
     Desplegada (`desplegada`, plegada o desplegada como estaba: viaja en el formulario de las
     casillas, `estado`, y en la dirección, `?barra=`, para que las acciones vuelvan con ella así,
     `_barra_desplegada`), los pares de la comparación de las marcadas que se ligan, juntas
