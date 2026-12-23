@@ -206,11 +206,13 @@
     });
   });
 
-  // De regreso con «Atrás», los campos vuelven a poder escribirse.
+  // De regreso con «Atrás», los campos vuelven a poder escribirse, y la lista y la tabla de lotes
+  // siguen lo que el navegador devolvió, después de que corrió este script y sin avisar.
   window.addEventListener("pageshow", function () {
     todos("input[name^=cantidad]").forEach(function (campo) {
       campo.disabled = false;
     });
+    resumir();
   });
 
   resumir();
