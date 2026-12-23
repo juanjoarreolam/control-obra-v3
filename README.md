@@ -462,9 +462,9 @@ y perderla quedan en el historial de cambios, con cuántos comprobantes salieron
 facturas ligadas a sus pedidos, no se le quita la validación ni su RFC se cambia o se quita: se
 desligan antes o, para el RFC, se da de alta otro proveedor. Tampoco mientras algún pago nombre una
 de sus facturas, aunque ya no esté ligada (spec #172). En **Inicio → Cotizaciones** de la obra ve lo que está por pedir (renglones de requisiciones enviadas y artículos
-de la bolsa) y captura cada **cotización** en una sola pantalla: proveedor, fecha, condiciones y un
-precio sin IVA por cada cosa que cotizó, en la unidad de Opus o en una unidad de compra (los
-artículos de la bolsa, en su unidad). Cada renglón guarda unidad y factor.
+de la bolsa) y captura cada **cotización** en una sola pantalla: proveedor, fecha (hoy o antes),
+condiciones y un precio sin IVA por cada cosa que cotizó, en la unidad de Opus o en una unidad de
+compra (los artículos de la bolsa, en su unidad). Cada renglón guarda unidad y factor.
 
 `compras.comparativo` confronta, por insumo o artículo, el último precio de cada proveedor en la
 unidad más usada en lo por pedir (contadas juntas las del mismo nombre; de un nombre con varios
