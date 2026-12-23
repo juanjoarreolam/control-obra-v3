@@ -346,6 +346,35 @@ def test_una_factura_ya_ligada_no_se_vuelve_a_ligar(
     assert factura.pedido == primero
 
 
+def test_a_quien_no_abre_los_pedidos_de_esa_obra_el_rechazo_no_le_nombra_el_pedido(
+    client, admin, obra, compras, demo, rosales, archivos_en_memoria
+):
+    """Nora liga en Los Arcos y en Real de Minas solo ve pagos y costos: abre el COD-1 en «Pedidos
+    por facturar», pero no los pedidos de esa obra. El rechazo dice lo que «Ligadas»."""
+    los_arcos = crear_obra("Los Arcos")
+    nora = con_rol(
+        admin, crear_usuario("nora"), los_arcos, Accion.EDITAR_PEDIDOS, Accion.VER_COSTOS
+    )
+    con_rol(admin, nora, obra, Accion.VER_PAGOS, Accion.VER_COSTOS)
+    (factura,) = _subir(admin, xml("ingreso"))
+    cod_1 = _pedido(admin, obra, rosales, demo, 1, "8582.59")
+    en_los_arcos = _pedido(admin, los_arcos, rosales, demo, 2, "9051.72")
+    facturas.ligar(compras, factura, cod_1)
+    client.force_login(nora)
+    bandeja = reverse("compras:facturas")
+    ligadas = {"empresa": demo.pk, "pestana": "ligadas", "factura": factura.pk}
+
+    with pytest.raises(facturas.FacturaRechazada) as rechazo:
+        facturas.ligar(nora, factura, en_los_arcos)
+
+    assert str(rechazo.value) == "La factura A1532 ya está ligada a un pedido de otra obra."
+    en_ligadas = elemento(client.get(bandeja, ligadas).text, "[data-ligada]")
+    assert "Ligada a un pedido de otra obra" in en_ligadas
+    # Control: sí lo abre en «Pedidos por facturar».
+    elegido = {"empresa": demo.pk, "pestana": "pedidos_por_facturar", "pedido": cod_1.pk}
+    assert "COD-1" in elemento(client.get(bandeja, elegido).text, "#detalle")
+
+
 # Con dos motivos a la vez, ligar una sola dice el de siempre (#137: «los mismos motivos de
 # hoy»): primero el del tipo de comprobante, luego el permiso, luego el de la factura y al final
 # el del pedido. Cada caso: el motivo que dice y, sin el primero, el segundo, que también estaba.
