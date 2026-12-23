@@ -57,6 +57,9 @@
 // regla con solo marcar su formulario, y su captura con un error, con solo marcarla con
 // data-trae-lo-mandado (DESIGN.md, «Selectores que recargan»).
 //
+// Al recargar, el foco regresa al selector que envió, sin mover la página: con el teclado, cada
+// flecha avanza una opción.
+//
 // Archivo estático y sin nada en línea: lo exige la CSP (config/settings.py).
 (function () {
   "use strict";
@@ -113,8 +116,9 @@
     return suBoton(formulario);
   }
 
-  // Envía el formulario como si se pulsara `boton`; sin él, como con Enter.
-  function someter(formulario, boton) {
+  // Envía el formulario de `selector` como si se pulsara `boton`; sin él, como con Enter.
+  function someter(formulario, boton, selector) {
+    anotarElFoco(selector);
     if (boton) {
       formulario.requestSubmit(boton);
     } else {
@@ -122,8 +126,8 @@
     }
   }
 
-  // Al cambiar cada selector del formulario, `alElegir` recibe el botón con que se envía. Ese
-  // botón se oculta si todo lo que el formulario muestra son selectores.
+  // Al cambiar cada selector del formulario, `alElegir` recibe el botón con que se envía y el
+  // selector. Ese botón se oculta si todo lo que el formulario muestra son selectores.
   function cablear(formulario, alElegir) {
     var ocultar = soloSelectores(formulario);
     controles(formulario).forEach(function (campo) {
@@ -135,15 +139,15 @@
         boton.hidden = true;
       }
       campo.addEventListener("change", function () {
-        alElegir(boton);
+        alElegir(boton, campo);
       });
     });
   }
 
   formularios.forEach(function (formulario) {
-    cablear(formulario, function (boton) {
+    cablear(formulario, function (boton, selector) {
       anotar(formulario);
-      someter(formulario, boton);
+      someter(formulario, boton, selector);
     });
   });
 
@@ -373,6 +377,44 @@
     });
   });
 
+  // ───────────── El foco, de regreso en el selector que envió ─────────────
+
+  var LLAVE_DEL_FOCO = "recargar-al-elegir:foco";
+
+  function anotarElFoco(selector) {
+    try {
+      window.sessionStorage.setItem(
+        LLAVE_DEL_FOCO,
+        JSON.stringify({ id: selector.id, nombre: selector.name })
+      );
+    } catch (error) {
+      // Sin almacenamiento, el foco se queda al inicio de la página.
+    }
+  }
+
+  // Lo anotado sirve para una sola carga, la que sigue al envío: recargar o «Atrás» lo olvidan.
+  (function devolverElFoco() {
+    var enviado = null;
+    try {
+      enviado = JSON.parse(window.sessionStorage.getItem(LLAVE_DEL_FOCO));
+      window.sessionStorage.removeItem(LLAVE_DEL_FOCO);
+    } catch (error) {
+      return;
+    }
+    if (!enviado || !porUnEnvio) {
+      return;
+    }
+    var selector = Array.prototype.filter.call(
+      document.querySelectorAll("select"),
+      function (campo) {
+        return campo.id === enviado.id && campo.name === enviado.nombre;
+      }
+    )[0];
+    if (selector) {
+      selector.focus({ preventScroll: true });
+    }
+  })();
+
   // ───────────── Los selectores que preguntan antes (ticket #661) ─────────────
   //
   // Formularios con data-preguntar-al-elegir="<id de una emergente>" (presupuesto/partidas.html,
@@ -387,7 +429,7 @@
     var emergente = document.getElementById(formulario.getAttribute("data-preguntar-al-elegir"));
     var confirmar = emergente && emergente.querySelector("[data-confirmar]");
     var puedePreguntar = Boolean(confirmar && typeof emergente.showPopover === "function");
-    var porEnviar = null; // El botón con que se envía si la emergente lo confirma.
+    var porEnviar = null; // Lo que se envía si la emergente lo confirma: {boton, selector}.
 
     // Lo cambiado y sin guardar en los demás formularios; su propio selector no cuenta.
     function sinGuardar() {
@@ -396,12 +438,12 @@
       });
     }
 
-    cablear(formulario, function (boton) {
+    cablear(formulario, function (boton, selector) {
       if (puedePreguntar && sinGuardar()) {
-        porEnviar = boton;
+        porEnviar = { boton: boton, selector: selector };
         emergente.showPopover();
       } else {
-        someter(formulario, boton);
+        someter(formulario, boton, selector);
       }
     });
 
@@ -420,7 +462,7 @@
     confirmar.addEventListener("click", function () {
       // La emergente se queda abierta mientras llega la página nueva: si la carga se detiene, sigue
       // ahí y cerrarla regresa el selector, como antes de confirmar.
-      someter(formulario, porEnviar);
+      someter(formulario, porEnviar.boton, porEnviar.selector);
     });
     // Cerrarla de cualquier modo regresa el selector: también tras un envío que no llegó (la carga
     // se detuvo, o la página volvió de la caché de atrás y adelante).
